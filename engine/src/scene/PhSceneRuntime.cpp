@@ -9,6 +9,7 @@
 #include "core/PhProviderServer.hpp"
 #include "event/PhEventQueue.hpp"
 #include "event/PhEventServer.hpp"
+#include "expression/PhExpressionRunner.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "gpu/PhGpuDevice.hpp"
 #include "gpu/PhGpuFence.hpp"
@@ -37,6 +38,7 @@
 #include "scene/PhScene.hpp"
 #include "scene/PhSceneBoard.hpp"
 #include "scene/PhSceneObjectDirectory.hpp"
+#include "scene/PhSceneServer.hpp"
 #include "scene/composite/PhLayer.hpp"
 #include "scene/composite/PhSceneComposite.hpp"
 #include "scene/composite/PhSceneCompositeRenderer.hpp"
@@ -1225,7 +1227,7 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
     // never handled before it, even when both land while this step runs.
     events = _impl->eventQueue.take();
   }
-  const bool tasksRan =
+  bool tasksRan =
       !_impl->processingTasks.empty() || _impl->ranSinceStep.exchange(false);
   std::vector<TaskCompletion> taskCompletions;
   taskCompletions.reserve(_impl->processingTasks.size());
@@ -1243,6 +1245,12 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
 
   const bool running =
       _impl->scene->sceneState() == PhScene::SceneState::Running;
+
+  // What is linked is drawn as one, right in this step; and one whose value is
+  // in another scene follows it while this one stands still. A scene that runs
+  // sees to it as it steps.
+  if (!running && _impl->scene->settleLinks(!tasksRan && !eventsRan))
+    tasksRan = true;
 
   // A static, idle scene need not re-render: only redraw when it is animating
   // (running), holds live streaming content (video/webcam), or something may
@@ -1868,6 +1876,7 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
           _impl->stepFences.push_back(std::move(fence));
 
   _impl->scene->flushPendingDeletions();
+  sendLinkEdits();
 
   // Republish the lifecycle snapshot and object directory only when the scene
   // may have changed this step. An idle, static scene would otherwise rebuild a
@@ -2415,13 +2424,33 @@ void PhSceneRuntime::checkModified(bool changed, bool running) {
   refreshModified();
 }
 
+// ⚠️ From a step only, never as the directory is published: that also happens
+// as a scene is registered, under the server's lock.
+void PhSceneRuntime::sendLinkEdits() {
+  const std::vector<PhLinkEdit> edits = _impl->scene->takeLinkEdits();
+  if (edits.empty())
+    return;
+  auto *server = PhEngine::instance().findSubsystem<PhSceneServer>();
+  for (const PhLinkEdit &edit : edits)
+    if (auto runtime =
+            server ? server->findRuntimeForObject(edit.objectId) : nullptr)
+      runtime->postTask([edit](PhScene &scene) {
+        edit.apply(scene.findObjectById(edit.objectId));
+      });
+    else
+      edit.apply(nullptr);
+}
+
 void PhSceneRuntime::publishObjectDirectory() {
   if (!_impl->scene)
     return;
   // What the expressions of a scene that does not run come to: a panel reads
   // it here, right after the edit, undo or load that changed it.
+  // While it plays, what is linked is brought together for the same reason.
   if (_impl->scene->sceneState() == PhScene::SceneState::Stopped)
     _impl->scene->previewExpressions();
+  else
+    _impl->scene->settleLinks();
   auto directory = std::make_shared<PhSceneObjectDirectory>(
       buildSceneObjectDirectory(*_impl->scene));
 

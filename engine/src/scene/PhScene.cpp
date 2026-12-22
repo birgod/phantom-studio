@@ -103,6 +103,15 @@ void PhScene::previewExpressions() {
   _impl->expressions.preview([this] { return expressionObjects(); });
 }
 
+bool PhScene::settleLinks(bool ifOthersChanged) {
+  return _impl->expressions.settle([this] { return expressionObjects(); },
+                                   ifOthersChanged);
+}
+
+std::vector<PhLinkEdit> PhScene::takeLinkEdits() {
+  return _impl->expressions.takeEdits();
+}
+
 std::vector<PhObject *> PhScene::expressionObjects() const {
   return collectObjects();
 }

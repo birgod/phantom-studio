@@ -19,6 +19,7 @@ class PhGpuCommandBuffer;
 class PhResource;
 class PhSceneNode;
 struct PhCameraFeedSource;
+struct PhLinkEdit;
 struct PhScenePointer;
 struct PhSceneObjectDirectory;
 
@@ -98,8 +99,15 @@ public:
   // runtime does it, whether the scene plays or not.
   void advanceContent(double seconds);
   // Works out the expressions on its objects (PhObjectExpressions) without
-  // changing anything, for the editor to show while the scene is stopped.
+  // changing anything but what is linked, for the editor to show while the
+  // scene is stopped.
   virtual void previewExpressions();
+  // Brings linked properties together after an edit, or, with
+  // `ifOthersChanged`, after another scene said something new. Whether any was
+  // set (PhExpressionRunner::settle).
+  virtual bool settleLinks(bool ifOthersChanged = false);
+  // What those of other scenes are to be set to, on their threads.
+  virtual std::vector<PhLinkEdit> takeLinkEdits();
   // The moment this step shows, for what moves by itself. ⚠️ Not the wall
   // clock: a step is drawn several times, for its views and its outputs, and
   // each must show the same moment. 0 in a scene nothing steps (a thumbnail).

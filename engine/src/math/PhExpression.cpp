@@ -836,6 +836,15 @@ const std::vector<PhExpressionReference> &PhExpression::references() const {
   return _program->references;
 }
 
+const PhExpressionReference *PhExpression::onlyReference() const {
+  const std::vector<Step> &steps = _program->steps;
+  if (steps.empty() || steps[0].what != Do::Read || steps.size() > 2)
+    return nullptr;
+  if (steps.size() == 2 && (steps[1].what != Do::Pick || steps[1].count != 1))
+    return nullptr;
+  return &_program->references[0];
+}
+
 std::optional<PhExpressionValue>
 PhExpression::evaluate(std::span<const PhExpressionValue> given,
                        std::string *error) const {

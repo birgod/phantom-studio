@@ -783,6 +783,13 @@ void PhGraph::onStop() {
 void PhGraph::previewExpressions() {
   _impl->expressions.preview([this] { return collectObjects(); });
 }
+bool PhGraph::settleLinks(bool ifOthersChanged) {
+  return _impl->expressions.settle([this] { return collectObjects(); },
+                                   ifOthersChanged);
+}
+std::vector<PhLinkEdit> PhGraph::takeLinkEdits() {
+  return _impl->expressions.takeEdits();
+}
 void PhGraph::onUpdate(double deltaTime) {
   if (!_impl->run)
     if (auto *runs = PhEngine::instance().findSubsystem<PhGraphRunServer>()) {

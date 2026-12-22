@@ -1,6 +1,7 @@
 #include "expression/PhExpressionNames.hpp"
 
 #include "core/PhObject.hpp"
+#include "expression/PhObjectExpressions.hpp"
 #include "graph/PhContainerNode.hpp"
 #include "graph/PhGraph.hpp"
 #include "graph/PhGraphNode.hpp"
@@ -329,6 +330,8 @@ std::string PhExpressionNames::find(const PhExpressionReference &reference,
 }
 
 std::string PhExpressionNames::stored(std::string_view text) const {
+  if (const auto linked = PhObjectExpressions::linkedTo(text))
+    return PhObjectExpressions::link(stored(*linked));
   std::string result(text);
   const PhExpression expression(text);
   const auto &references = expression.references();
@@ -343,6 +346,8 @@ std::string PhExpressionNames::stored(std::string_view text) const {
 }
 
 std::string PhExpressionNames::shown(std::string_view text) const {
+  if (const auto linked = PhObjectExpressions::linkedTo(text))
+    return PhObjectExpressions::link(shown(*linked));
   std::string result(text);
   const PhExpression expression(text);
   const auto &references = expression.references();

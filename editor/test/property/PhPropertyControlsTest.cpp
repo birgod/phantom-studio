@@ -507,9 +507,24 @@ TEST_F(PhPropertyRowTest, AnExpressionIsShownAndTypedUnderTheValue) {
   QCoreApplication::processEvents();
   EXPECT_TRUE(named("expressionError")->isVisible());
 
+  // A link stays one when what it is linked to is typed anew.
+  formula["error"] = "";
+  formula["link"] = true;
+  formula["text"] = "@Slider.value";
+  prop["expressions"] = QVariantList{formula};
+  root->setProperty("prop", prop);
+  QCoreApplication::processEvents();
+  EXPECT_EQ(field->property("text").toString(), "@Slider.value");
+  field->setProperty("text", "@Knob.value");
+  QMetaObject::invokeMethod(field, "editingFinished");
+  QCoreApplication::processEvents();
+  EXPECT_EQ(
+      root->property("sent").value<QJSValue>().toVariant().toList().back(),
+      "position.x=<-> @Knob.value");
+
   root->setProperty("compact", true);
   QCoreApplication::processEvents();
-  EXPECT_EQ(editor()->property("text").toString(), "X = time * 2");
+  EXPECT_EQ(editor()->property("text").toString(), "X \u2194 @Slider.value");
 }
 
 // ⚠️ A credential in a list is masked whichever editor its rows get. A map whose

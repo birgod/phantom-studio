@@ -4,16 +4,27 @@
 #include "reflection/PhApi.hpp"
 #include "reflection/PhVariant.hpp"
 
+#include <atomic>
 #include <cstdint>
 #include <map>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 class PhObject;
 class PhPropertyInfo;
+
+// What became of a value sent to a property of another scene, told by the
+// thread of that one.
+struct PhLinkReceipt {
+  std::atomic<bool> arrived{false};
+  // What the property then had: it may not take just any. Read once it has
+  // arrived.
+  std::optional<PhExpressionValue> took;
+};
 
 // The formulas an object's properties are worked out from while it plays:
 // "position.x" from "sin(time * 2)", "intensity" from "@Slider.value * 100".
@@ -23,6 +34,12 @@ class PhPropertyInfo;
 // the property only while it plays; the hand-set one is what is saved, what
 // comes back when it stops, and what is there while the expression has no
 // answer.
+//
+// Instead of a formula there may be a link, "<-> @Slider.value": the two
+// properties are then one value, which is the Slider's. Whichever of them is
+// changed, by a hand, an undo, a script or a timeline, the other follows, while
+// the scene plays and while it does not. One that cannot be set (what a sensor
+// reads, or what an expression drives) is only followed.
 //
 // Touched on the thread of the object it is on.
 class PH_API PhObjectExpressions
@@ -36,6 +53,17 @@ public:
     // What it last came to, and why it has no answer.
     PhVariant result;
     std::string error;
+
+    // Of a link: whether what is typed here goes nowhere, and the two values as
+    // they were last brought together. Which of them changed since says which
+    // way it goes.
+    bool link = false;
+    bool onlyFollows = false;
+    std::optional<PhExpressionValue> mine;
+    std::optional<PhExpressionValue> theirs;
+    // Sent to another scene, and not yet seen in what that one publishes.
+    std::shared_ptr<PhLinkReceipt> sent;
+    int patience = 0; // steps it is still waited for
   };
   // By what they are of: a property, or one number of it ("position.x").
   using Entries = std::map<std::string, Entry, std::less<>>;
@@ -45,7 +73,11 @@ public:
     std::string property;
     int part = -1; // 0 to 3; all of it when negative
     explicit Target(std::string_view key);
+    Target(std::string property, int part)
+        : property(std::move(property)), part(part) {}
     unsigned parts() const { return part < 0 ? 0b1111u : 1u << part; }
+    // Of all the numbers of the property, the ones meant.
+    PhExpressionValue of(const PhExpressionValue &all) const;
   };
 
   PhObjectExpressions() = default;
@@ -66,6 +98,11 @@ public:
   // vector or a colour that can be set.
   static std::string whyNot(const PhObject &object, std::string_view key);
 
+  // "<-> @Slider.value" from "@Slider.value", and back; nothing for a text that
+  // is no link.
+  static std::string link(std::string_view reference);
+  static std::optional<std::string_view> linkedTo(std::string_view text);
+
   // Whether any object has any, and a number that changes whenever the ones of
   // some object do.
   static bool any();
@@ -84,6 +121,12 @@ public:
 
   static void tell(PhObject &object, const std::string &key, PhVariant result,
                    std::string error);
+  // For the one that keeps links: null when there is no such entry.
+  static Entry *entry(PhObject &object, const std::string &key);
+  // Sets the property itself, as a hand does. What is wrong, empty when
+  // nothing.
+  static std::string assign(PhObject &object, const Target &target,
+                            const PhExpressionValue &value);
 
   // Keeps what is in the properties now as what was set by hand.
   static void begin(PhObject &object);
@@ -94,7 +137,8 @@ public:
   // the expression did.
   static void letGo(PhObject &object, const Target &target);
   static void letGo(PhObject &object);
-  // Whether the property has an expression's value in it now.
+  // Whether the property has a value in it now that is not a hand's to set: an
+  // expression's, or that of something it is linked to and only follows.
   static bool isDriving(const PhObject &object, std::string_view key);
 
   // What a file gets for a property that now has the value `current`.

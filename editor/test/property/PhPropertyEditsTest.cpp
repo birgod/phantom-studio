@@ -60,9 +60,11 @@
 #include "PhFakeShaderCompiler.hpp"
 #include "PhTestScripts.hpp"
 
+#include <QApplication>
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QJSEngine>
+#include <QMenu>
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -1367,6 +1369,85 @@ TEST_F(PhPropertyEditsTest, AnExpressionIsSetFromTheRow) {
   scenes->unregisterScene(sceneName);
 }
 
+// A reference copied from one row links another to it from that one's menu, and
+// from then on the row follows, though nothing plays.
+TEST_F(PhPropertyEditsTest, ACopiedReferenceLinksAnotherRow) {
+  auto *scenes = PhEngine::instance().findSubsystem<PhSceneServer>();
+  auto *commands = PhEngine::instance().findSubsystem<PhCommandServer>();
+  constexpr auto sceneName = "property-link-test";
+  auto scene = std::make_shared<PhScene3d>();
+  auto *slider = scene->createNode("Slider");
+  auto *a = scene->createNode("A");
+  slider->transform().setPosition({3.0f, 0.0f, 0.0f});
+  ASSERT_TRUE(scenes->registerScene(sceneName, scene));
+  auto runtime = scenes->findRuntimeForSceneId(scene->id());
+  runtime->setThreaded(true);
+  const auto onScene = [&](auto &&act) {
+    runtime->runTaskSync([&](PhScene &) { act(); });
+  };
+  // Picks "Title > part" in the menu of the row; whether it was there.
+  const auto pick = [&](PhPropertyModel &model, bool editable,
+                        const QString &title, const QString &part) {
+    model.showPropertyMenu("node", -1, "position", editable);
+    bool found = false;
+    for (QWidget *widget : QApplication::topLevelWidgets()) {
+      auto *menu = qobject_cast<QMenu *>(widget);
+      if (!menu || !menu->isVisible())
+        continue;
+      for (QAction *action : menu->actions())
+        if (action->text() == title && action->menu())
+          for (QAction *each : action->menu()->actions())
+            if (each->text() == part && !found) {
+              found = true;
+              each->trigger();
+            }
+      menu->close();
+    }
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    return found;
+  };
+  {
+    PhPropertyModel model;
+    model.setCommandServer(commands);
+    model.setNodeId(scene->id(), slider->id());
+    ASSERT_TRUE(pick(model, false, "Copy Reference", "X"))
+        << "also of one that cannot be set";
+    model.setNodeId(scene->id(), a->id());
+    ASSERT_TRUE(pick(model, true, "Link to @Slider.position.x", "Y"));
+    onScene([&] { EXPECT_FLOAT_EQ(a->transform().position().y(), 3.0f); });
+
+    const auto row = [&] {
+      const QVariant live = model.liveRows().value("node:position");
+      if (live.isValid())
+        return live.toMap();
+      for (const QVariant &each : model.transformRows())
+        if (each.toMap().value("name") == "position")
+          return each.toMap();
+      return QVariantMap();
+    };
+    const auto yIs = [&](double y) {
+      return pumpUntil(
+          [&] { return row()["value"].toMap()["y"].toDouble() == y; });
+    };
+    ASSERT_TRUE(yIs(3.0));
+    const QVariantMap entry = row()["expressions"].toList()[0].toMap();
+    EXPECT_TRUE(entry["link"].toBool());
+    EXPECT_EQ(entry["text"], "@Slider.position.x");
+    EXPECT_EQ(entry["part"], "Y");
+    onScene([&] { slider->transform().setPosition({5.0f, 0.0f, 0.0f}); });
+    EXPECT_TRUE(yIs(5.0));
+
+    onScene([&] { commands->undo(); });
+    onScene([&] {
+      EXPECT_FLOAT_EQ(a->transform().position().y(), 0.0f);
+      EXPECT_TRUE(PhObjectExpressions::of(*a).empty());
+    });
+  }
+  commands->clear();
+  runtime->setThreaded(false);
+  scenes->unregisterScene(sceneName);
+}
+
 // Adding or removing a component with several selected does it to each, as one
 // step to undo; a node that cannot take it is left out.
 TEST_F(PhPropertyEditsTest, AComponentGoesOnEverySelectedNodeThatTakesIt) {
@@ -1427,7 +1508,9 @@ int main(int argc, char **argv) {
   // Not GTest::gtest_main: the refreshes under test here arrive as queued
   // connections, and without a QCoreApplication processEvents() delivers
   // nothing -- every such test would "fail" for a reason that is not the code.
-  QCoreApplication app(argc, argv);
+  // One with widgets, for the menu of a row; it needs no display.
+  qputenv("QT_QPA_PLATFORM", "offscreen");
+  QApplication app(argc, argv);
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();
 }

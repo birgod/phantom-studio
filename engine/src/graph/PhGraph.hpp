@@ -20,6 +20,7 @@ class PhGraphPort;
 class PhGraphRun;
 class PhTypeInfo;
 struct PhGraphRunInfo;
+struct PhLinkEdit;
 enum class PhGraphRunState;
 
 // How a Graph Scene plays its graph. A Graph has none: whoever plays it
@@ -213,8 +214,11 @@ public:
   std::vector<PhObject *> collectObjects() const;
 
   // Works out the expressions on its nodes (PhObjectExpressions) without
-  // changing anything, for the editor to show while it stands still.
+  // changing anything but what is linked, for the editor to show while it
+  // stands still; and the rest of what PhScene has of these.
   void previewExpressions();
+  bool settleLinks(bool ifOthersChanged = false);
+  std::vector<PhLinkEdit> takeLinkEdits();
 
 protected:
   void onLoad() override;

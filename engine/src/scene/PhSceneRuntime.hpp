@@ -325,6 +325,8 @@ private:
   void capturePlayBaseline();
   void restorePlayBaseline();
   void publishObjectDirectory();
+  // Values for what is linked in other scenes, to their threads.
+  void sendLinkEdits();
   // After a step that may have changed the scene, compare it with its file
   // again -- not more often than every so often, as the whole scene is
   // serialized to answer.

@@ -1,5 +1,6 @@
 #include "command/property/PhSetExpressionCommand.hpp"
 
+#include "command/property/PhPropertyEditSession.hpp"
 #include "core/PhNode.hpp"
 #include "core/PhObject.hpp"
 #include "expression/PhExpressionNames.hpp"
@@ -19,6 +20,16 @@ PhSetExpressionCommand::PhSetExpressionCommand(PhObject *target,
     return;
   _before = PhObjectExpressions::texts(*target);
   _text = PhExpressionNames(*target).stored(_text);
+  if (PhObjectExpressions::linkedTo(_text)) {
+    void *at = target;
+    auto *type = target->typeInfo();
+    if (const auto *property =
+            type ? type->resolveProperty(
+                       PhObjectExpressions::Target(_key).property, at, &at)
+                 : nullptr)
+      _valueBefore = PhObjectExpressions::savedValue(*target, *property,
+                                                     property->getValue(at));
+  }
 }
 
 void PhSetExpressionCommand::execute() {
@@ -27,8 +38,13 @@ void PhSetExpressionCommand::execute() {
 }
 
 void PhSetExpressionCommand::undo() {
-  if (auto *target = _target.get())
-    PhObjectExpressions::setTexts(*target, _before);
+  auto *target = _target.get();
+  if (!target)
+    return;
+  PhObjectExpressions::setTexts(*target, _before);
+  if (_valueBefore.isValid())
+    PhPropertyEditSession::applyDirect(
+        target, PhObjectExpressions::Target(_key).property, _valueBefore);
 }
 
 std::string PhSetExpressionCommand::whyNot() const {
@@ -43,11 +59,22 @@ std::string PhSetExpressionCommand::whyNot() const {
   const std::string property = PhObjectExpressions::Target(_key).property;
   if (dynamic_cast<const PhNode *>(target)->isPropertyLocked(property))
     return std::format("{} is locked", property);
-  return _text.empty() ? std::string()
-                       : PhObjectExpressions::whyNot(*target, _key);
+  if (_text.empty())
+    return {};
+  if (const auto linked = PhObjectExpressions::linkedTo(_text)) {
+    const PhExpression expression(*linked);
+    if (const auto *to = expression.onlyReference();
+        to && to->byId && to->object == target->id() &&
+        to->property == property &&
+        (to->parts & PhObjectExpressions::Target(_key).parts()))
+      return "a property cannot be linked to itself";
+  }
+  return PhObjectExpressions::whyNot(*target, _key);
 }
 
 std::string PhSetExpressionCommand::name() const {
+  if (PhObjectExpressions::linkedTo(_text))
+    return std::format("Link {}", _key);
   return std::format("{} the Expression of {}",
                      _text.empty() ? "Remove" : "Set", _key);
 }
@@ -59,8 +86,10 @@ PH_REGISTRATION {
       .typeMeta(PhMeta::Description,
                 "Works a property out from a formula while the scene plays: "
                 "\"sin(time * 2)\", \"@Slider.value * 100\". The key is the "
-                "property, or one number of it: \"position.x\". No text takes "
-                "it away.")
+                "property, or one number of it: \"position.x\". "
+                "\"<-> @Slider.value\" links the two instead: they are one "
+                "value, whichever of them is changed, also while nothing "
+                "plays. No text takes either away.")
       .base<PhCommand>()
       .constructor<PhObject *, std::string, std::string>()
       .params({"target", "key", "text"});

@@ -49,6 +49,8 @@ public:
   std::vector<PhObject *> collectObjects() const override;
   PhObject *standInFor(const PhTypeInfo &type) override;
   void previewExpressions() override;
+  bool settleLinks(bool ifOthersChanged = false) override;
+  std::vector<PhLinkEdit> takeLinkEdits() override;
 
 protected:
   // The graph works them out, before its nodes run.

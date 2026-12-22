@@ -4,6 +4,7 @@
 #include "reflection/PhVariant.hpp"
 
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <memory>
 #include <optional>
@@ -45,6 +46,11 @@ struct PH_API PhExpressionReference {
   // Which of the property's numbers are used, a bit for each: those picked
   // right after it, or all.
   unsigned parts = 0b1111;
+
+  // 0 to 3 when it is one of them that is used, and -1 otherwise.
+  int part() const {
+    return std::has_single_bit(parts) ? std::countr_zero(parts) : -1;
+  }
 };
 
 // A formula someone typed: "sin(time * 2) * 0.5 + 0.5". It reads numbers and
@@ -76,6 +82,10 @@ public:
 
   // The properties it reads, in the order they are written.
   const std::vector<PhExpressionReference> &references() const;
+
+  // The one property it is, when it is nothing else: "@Slider.value", or one
+  // number of it, "@Cube.position.x". Null for any formula.
+  const PhExpressionReference *onlyReference() const;
 
   // Its value, with one of `given` for each of names() and then for each of
   // references(). Nothing when it could not be read, or the values do not go

@@ -97,6 +97,7 @@
 #include <scene/PhObjectPreset.hpp>
 #include <scene/PhPropertyClipboard.hpp>
 #include <scene/PhScene.hpp>
+#include <scene/PhSceneBoard.hpp>
 #include <scene/PhSceneMeta.hpp>
 #include <scene/PhSceneNode.hpp>
 #include <scene/PhSceneObjectDirectory.hpp>
@@ -653,13 +654,29 @@ void PhPropertyModel::refreshLiveRows() {
   if (readScenePlaying() && !_scenePlaying)
     refreshFromLocalEdit();
   // Of several nodes a row shows what they have in common.
-  auto runtime = _scenePlaying && _selectionOthers.empty()
-                     ? runtimeForSceneId(_sceneId)
-                     : nullptr;
+  auto runtime =
+      _selectionOthers.empty() ? runtimeForSceneId(_sceneId) : nullptr;
   const auto directory = runtime ? runtime->latestObjectDirectory() : nullptr;
-  if (!directory)
+  // What is linked follows the other end while nothing plays, too.
+  if (!directory || (!_scenePlaying && directory == _liveDirectory))
     return;
+  _liveDirectory = directory;
   QVariantMap live;
+  // ⚠️ Not under the hand: what a drag has just set would jump back to what
+  // was published a moment before.
+  const auto show = [&](const QString &key, const QVariantMap &fields) {
+    if (_editGestureActive && !fields.value("readonly").toBool()) {
+      if (_liveRows.contains(key))
+        live.insert(key, _liveRows.value(key));
+      return;
+    }
+    if (_scenePlaying ||
+        std::ranges::any_of(fields.value("expressions").toList(),
+                            [](const QVariant &each) {
+                              return each.toMap().value("link").toBool();
+                            }))
+      live.insert(key, fields);
+  };
   for (const QVariant &component :
        buildComponentSnapshot(*directory, _nodeId)) {
     const QVariantMap card = component.toMap();
@@ -667,14 +684,14 @@ void PhPropertyModel::refreshLiveRows() {
     for (const QVariant &row : card.value("properties").toList())
       if (const QVariantMap fields = row.toMap();
           fields.value("readonly").toBool() || fields.contains("expressions"))
-        live.insert(prefix + fields.value("name").toString(), fields);
+        show(prefix + fields.value("name").toString(), fields);
   }
   // A transform an expression moves.
   if (const auto node = buildNodeSnapshot(*directory, _nodeId))
     for (const QVariant &row : node->transformRows)
       if (const QVariantMap fields = row.toMap();
           fields.contains("expressions"))
-        live.insert("node:" + fields.value("name").toString(), fields);
+        show("node:" + fields.value("name").toString(), fields);
   if (live == _liveRows)
     return;
   _liveRows = std::move(live);
@@ -4414,8 +4431,8 @@ makeMemberEdit(PhObject *object, std::string_view row, const QVariant &typed) {
 namespace {
 
 // A row says which expressions its property has, by the names people gave the
-// objects in them: {key, part ("X", empty for all of it), text, result, error,
-// driving}.
+// objects in them: {key, part ("X", empty for all of it), text, link, result,
+// error, driving}. The text of a link is what it is linked to.
 void appendExpressions(QVariantList &rows,
                        const std::vector<PhSceneObjectExpression> &expressions,
                        const PhExpressionNames &names) {
@@ -4435,7 +4452,10 @@ void appendExpressions(QVariantList &rows,
           target.part < 0
               ? QString()
               : QString(QLatin1Char(parts[static_cast<size_t>(target.part)]));
-      map["text"] = QString::fromStdString(names.shown(each.text));
+      const auto linked = PhObjectExpressions::linkedTo(each.text);
+      map["link"] = linked.has_value();
+      map["text"] =
+          QString::fromStdString(names.shown(linked ? *linked : each.text));
       map["result"] = phPortValueText(each.result);
       map["error"] = QString::fromStdString(each.error);
       map["driving"] = each.driving;
@@ -6951,6 +6971,7 @@ void PhPropertyModel::showPropertyMenu(const QString &target, int index,
           });
     }
   }
+  addLinkActions(*menu, target, index, property, editable);
   if (editable)
     addExpressionActions(*menu, target, index, property);
   menu->popup(QCursor::pos());
@@ -6994,8 +7015,16 @@ void PhPropertyModel::addExpressionActions(QMenu &menu, const QString &target,
     if (!now || !PhObjectExpressions::whyNot(*object, property).empty())
       return;
     const auto &entries = PhObjectExpressions::of(*object);
+    const auto isLink = [&](const std::string &key) {
+      const auto entry = entries.find(key);
+      return entry != entries.end() && entry->second.link;
+    };
     choices.push_back(entries.contains(property)
-                          ? Choice{property, tr("Remove the Expression"), {}}
+                          ? Choice{property,
+                                   isLink(property)
+                                       ? tr("Remove the Link")
+                                       : tr("Remove the Expression"),
+                                   {}}
                           : Choice{property, tr("Set by an Expression"),
                                    phExpressionStart(*now)});
     const bool color =
@@ -7006,7 +7035,11 @@ void PhPropertyModel::addExpressionActions(QMenu &menu, const QString &target,
       const QString label = QString(QLatin1Char(part)).toUpper();
       choices.push_back(
           entries.contains(key)
-              ? Choice{key, tr("Remove the Expression of %1").arg(label), {}}
+              ? Choice{key,
+                       (isLink(key) ? tr("Remove the Link of %1")
+                                    : tr("Remove the Expression of %1"))
+                           .arg(label),
+                       {}}
               : Choice{key, tr("Set %1 by an Expression").arg(label),
                        phExpressionStart(now->v[static_cast<size_t>(i)])});
     }
@@ -7019,6 +7052,89 @@ void PhPropertyModel::addExpressionActions(QMenu &menu, const QString &target,
       setExpression(target, index, QString::fromStdString(choice.key),
                     QString::fromStdString(choice.start));
     });
+}
+
+void PhPropertyModel::addLinkActions(QMenu &menu, const QString &target,
+                                     int index, const std::string &property,
+                                     bool editable) {
+  const auto where = rowTarget(target, index);
+  const auto runtime = runtimeForSceneId(_sceneId);
+  if (!where || !runtime)
+    return;
+  const std::string clipboard = clipboardText().trimmed().toStdString();
+  QString reference;    // of this row
+  std::string parts;    // the names of its numbers, for a vector or a colour
+  std::string linkText; // what the clipboard has
+  QString linkName;
+  bool wholeFits = false;
+  bool partFits = false;
+  runtime->runTaskSync([&](PhScene &scene) {
+    const PhObject *object = where(scene);
+    const auto now =
+        object ? PhObjectExpressions::read(*object, property) : std::nullopt;
+    if (!now)
+      return;
+    reference = QString::fromStdString("@[" + object->id() + "]." + property);
+    if (now->width > 1)
+      parts =
+          std::string(object->getProperty(property).getAs<PhColor>() ? "rgba"
+                                                                     : "xyzw")
+              .substr(0, static_cast<size_t>(now->width));
+    if (!editable || !PhObjectExpressions::whyNot(*object, property).empty() ||
+        !clipboard.starts_with('@'))
+      return;
+    const PhExpressionNames names(*object);
+    linkText = names.stored(clipboard);
+    const PhExpression expression(linkText);
+    const PhExpressionReference *to = expression.onlyReference();
+    if (!to || !to->byId ||
+        (to->object == object->id() && to->property == property))
+      return;
+    linkName = QString::fromStdString(names.shown(linkText));
+    for (const PhSceneBoard::SceneEntry &each : PhSceneBoard::scenes())
+      if (const auto *entry =
+              each.directory ? each.directory->findObject(to->object) : nullptr)
+        if (const auto value = entry->propertyValues.find(to->property);
+            value != entry->propertyValues.end())
+          if (const auto numbers = PhExpressionValue::from(value->second)) {
+            const int width = to->part() < 0 ? numbers->width : 1;
+            wholeFits = width == now->width;
+            partFits = width == 1 && now->width > 1;
+          }
+  });
+  if (reference.isEmpty())
+    return;
+  menu.addSeparator();
+  // `key` for all of it and for each number.
+  const auto offer = [&](const QString &text, bool whole, bool each,
+                         const std::function<void(const QString &)> &act) {
+    const auto add = [&](QMenu &to, const QString &label, const QString &key) {
+      connect(to.addAction(label), &QAction::triggered, this,
+              [act, key] { act(key); });
+    };
+    if (!each) {
+      if (whole)
+        add(menu, text, {});
+      return;
+    }
+    QMenu *sub = menu.addMenu(text);
+    if (whole)
+      add(*sub, tr("All of It"), {});
+    for (const char part : parts)
+      add(*sub, QString(QLatin1Char(part)).toUpper(),
+          "." + QString(QLatin1Char(part)));
+  };
+  offer(tr("Copy Reference"), true, !parts.empty(),
+        [reference](const QString &part) {
+          if (QClipboard *board = QGuiApplication::clipboard())
+            board->setText(reference + part);
+        });
+  offer(tr("Link to %1").arg(linkName), wholeFits, partFits,
+        [=, this](const QString &part) {
+          setExpression(
+              target, index, QString::fromStdString(property) + part,
+              QString::fromStdString(PhObjectExpressions::link(linkText)));
+        });
 }
 
 void PhPropertyModel::setExpression(const QString &target, int index,

@@ -2,6 +2,9 @@
 
 #include "core/PhColor.hpp"
 #include "core/PhObject.hpp"
+#include "core/PhObjectRegistry.hpp"
+#include "core/PhString.hpp"
+#include "expression/PhExpressionNames.hpp"
 #include "math/PhVector.hpp"
 #include "reflection/PhPropertyInfo.hpp"
 #include "reflection/PhReflection.hpp"
@@ -28,6 +31,7 @@ struct Place {
   PhPropertyInfo *property = nullptr;
   void *at = nullptr;
 
+  Place() = default;
   Place(const PhObject &object, const std::string &name) {
     at = const_cast<PhObject *>(&object);
     if (auto *type = object.typeInfo())
@@ -96,6 +100,34 @@ PhObjectExpressions::Target::Target(std::string_view key) {
   property = key;
 }
 
+Value PhObjectExpressions::Target::of(const Value &all) const {
+  if (part < 0)
+    return all;
+  return Value(all.v[static_cast<size_t>(part)]);
+}
+
+namespace {
+constexpr std::string_view kLink = "<->";
+}
+
+std::string PhObjectExpressions::link(std::string_view reference) {
+  return std::format("{} {}", kLink, reference);
+}
+
+std::optional<std::string_view>
+PhObjectExpressions::linkedTo(std::string_view text) {
+  const auto trim = [&] {
+    while (!text.empty() && PhString::isAsciiSpace(text.front()))
+      text.remove_prefix(1);
+  };
+  trim();
+  if (!text.starts_with(kLink))
+    return std::nullopt;
+  text.remove_prefix(kLink.size());
+  trim();
+  return text;
+}
+
 PhObjectExpressions::~PhObjectExpressions() {
   if (!_entries.empty())
     --gHolders;
@@ -152,7 +184,9 @@ void PhObjectExpressions::setTexts(PhObject &object, const PhVariant &texts) {
         continue;
       Entry &entry = entries[key];
       entry.text = written;
-      entry.expression = PhExpression(written);
+      const auto linked = linkedTo(written);
+      entry.link = linked.has_value();
+      entry.expression = PhExpression(linked ? *linked : written);
       entry.error = entry.expression.error();
     }
   PhObjectExpressions *mine = object.expressions();
@@ -243,12 +277,43 @@ void PhObjectExpressions::tell(PhObject &object, const std::string &key,
     }
 }
 
+PhObjectExpressions::Entry *PhObjectExpressions::entry(PhObject &object,
+                                                       const std::string &key) {
+  PhObjectExpressions *mine = object.expressions();
+  if (!mine)
+    return nullptr;
+  const auto found = mine->_entries.find(key);
+  return found == mine->_entries.end() ? nullptr : &found->second;
+}
+
+std::string PhObjectExpressions::assign(PhObject &object, const Target &target,
+                                        const Value &value) {
+  const Place place(object, target.property);
+  if (!place)
+    return std::format("There is no property {}", target.property);
+  const PhVariant current = place.get();
+  const auto now = numbersOf(*place.property, current);
+  if (!now)
+    return "Only a number, a truth value, a vector or a colour can be linked";
+  std::string error;
+  const auto next = fit(object, target, *now, value, error);
+  if (!next)
+    return error;
+  if (same(*next, *now))
+    return {};
+  const PhPropertyResult result =
+      place.property->trySetValue(place.at, valueLike(current, *next));
+  return result.success ? std::string() : result.diagnostic;
+}
+
 void PhObjectExpressions::begin(PhObject &object) {
   PhObjectExpressions *mine = object.expressions();
   if (!mine)
     return;
   letGo(object);
   for (const auto &[key, entry] : mine->_entries) {
+    if (entry.link)
+      continue;
     const Target target(key);
     const auto now = read(object, target.property);
     if (!now)
@@ -361,16 +426,74 @@ bool PhObjectExpressions::isDriving(const PhObject &object,
   if (!mine)
     return false;
   const Target target(key);
+  for (const auto &[name, entry] : mine->_entries)
+    if (const Target other(name); entry.link && entry.onlyFollows &&
+                                  other.property == target.property &&
+                                  (other.parts() & target.parts()))
+      return true;
   const auto held = mine->_held.find(target.property);
   return held != mine->_held.end() && held->second.wrote &&
          (held->second.parts & target.parts());
 }
 
+namespace {
+
+// What a file gets for one that is linked: what it gets for the other, which
+// may have an expression's value in it just now.
+PhVariant linkedValue(const PhObject &object, const PhPropertyInfo &property,
+                      PhVariant current) {
+  // One not looked at yet may go round in a circle.
+  thread_local int depth = 0;
+  constexpr int kDeepest = 16;
+  if (depth >= kDeepest)
+    return current;
+  ++depth;
+  for (const auto &[key, entry] : PhObjectExpressions::of(object)) {
+    const PhExpressionReference *to =
+        entry.link ? entry.expression.onlyReference() : nullptr;
+    const PhObjectExpressions::Target target(key);
+    if (!to || !entry.error.empty() || target.property != property.name())
+      continue;
+    PhRef<PhObject> named;
+    if (to->byId)
+      named = PhObjectRegistry::find(to->object);
+    else if (to->object == "self")
+      named = PhRef<PhObject>(const_cast<PhObject *>(&object));
+    if (!named.get() || named.affinity() != object.affinity())
+      continue;
+    const PhObject *other = phPropertyHolder(*named.get(), *to);
+    const Place place = other ? Place(*other, to->property) : Place();
+    if (!place)
+      continue;
+    const PhVariant there = place.get();
+    const auto shows = numbersOf(*place.property, there);
+    const auto kept = numbersOf(
+        *place.property,
+        PhObjectExpressions::savedValue(*other, *place.property, there));
+    const auto now = numbersOf(property, current);
+    if (!shows || !kept || !now || same(*shows, *kept))
+      continue;
+    std::string error;
+    if (const auto fitted = PhObjectExpressions::fit(
+            object, target, *now,
+            PhObjectExpressions::Target(to->property, to->part()).of(*kept),
+            error))
+      current = valueLike(current, *fitted);
+  }
+  --depth;
+  return current;
+}
+
+} // namespace
+
 PhVariant PhObjectExpressions::savedValue(const PhObject &object,
                                           const PhPropertyInfo &property,
                                           PhVariant current) {
   const PhObjectExpressions *mine = object.expressions();
-  if (!mine || mine->_held.empty())
+  if (!mine)
+    return current;
+  current = linkedValue(object, property, std::move(current));
+  if (mine->_held.empty())
     return current;
   if (const auto found = mine->_held.find(property.name());
       found != mine->_held.end() && found->second.wrote) {
@@ -397,9 +520,12 @@ void phDeclareExpressionMembers(PhType<PhObject> &type) {
                 &PhObjectExpressions::setTexts)
       .meta(PhMeta::EditorVisible, false)
       .meta(PhMeta::OmitWhen, "empty")
-      .meta(PhMeta::Description,
-            "The formulas properties are worked out from while the scene "
-            "plays, by property: {\"position.x\": \"sin(time * 2)\", "
-            "\"scale\": \"@Slider.value * 0.5 + 1\"}. For the objects of a "
-            "scene and the nodes of a graph.");
+      .meta(
+          PhMeta::Description,
+          "The formulas properties are worked out from while the scene "
+          "plays, by property: {\"position.x\": \"sin(time * 2)\", "
+          "\"scale\": \"@Slider.value * 0.5 + 1\"}. For the objects of a "
+          "scene and the nodes of a graph. \"<-> @Slider.value\" links the two "
+          "instead: they are one value, whichever of them is changed, also "
+          "while nothing plays.");
 }

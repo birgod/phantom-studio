@@ -3,6 +3,7 @@
 #include "PhEngine.hpp"
 #include "asset/PhAssetMeta.hpp"
 #include "core/PhRef.hpp"
+#include "expression/PhExpressionRunner.hpp"
 #include "graph/PhGraphArchive.hpp"
 #include "graph/run/PhGraphRunServer.hpp"
 #include "reflection/PhReflection.hpp"
@@ -155,6 +156,14 @@ std::vector<PhObject *> PhGraphScene::collectObjects() const {
 }
 
 void PhGraphScene::previewExpressions() { _impl->graph.previewExpressions(); }
+
+bool PhGraphScene::settleLinks(bool ifOthersChanged) {
+  return _impl->graph.settleLinks(ifOthersChanged);
+}
+
+std::vector<PhLinkEdit> PhGraphScene::takeLinkEdits() {
+  return _impl->graph.takeLinkEdits();
+}
 
 PhObject *PhGraphScene::standInFor(const PhTypeInfo &type) {
   return _impl->graph.typeInfo()->isDerivedFrom(&type) ? &_impl->graph

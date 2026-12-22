@@ -359,7 +359,7 @@ GridLayout {
                     RowLayout {
                         Layout.fillWidth: true; spacing: 4
                         Text {
-                            text: (formula.entry.part ?? "") + " ="
+                            text: (formula.entry.part ?? "") + (formula.entry.link ? " ↔" : " =")
                             color: theme.color.accent
                             font.pixelSize: theme.font.size.small
                         }
@@ -381,7 +381,8 @@ GridLayout {
                                 sent = text
                                 var apply = field.commitExpression
                                 var key = formula.entry.key
-                                var written = text
+                                var written = formula.entry.link && text.trim() !== "" && !text.includes("<->")
+                                              ? "<-> " + text : text
                                 Qt.callLater(function() { apply(key, written) })
                             }
                             // Typing cuts the binding above.
@@ -391,7 +392,7 @@ GridLayout {
                             }
                         }
                         Text {
-                            visible: text !== "" && formula.error === ""
+                            visible: text !== "" && formula.error === "" && !formula.entry.link
                             text: formula.entry.result ?? ""
                             color: theme.color.textFaint
                             font.pixelSize: theme.font.size.small
@@ -417,7 +418,7 @@ GridLayout {
             readonly property string error:
                 field.pExpressions.map(e => e.error).filter(e => e !== "")[0] ?? ""
             text: field.pExpressions.map(e => (e.part !== "" ? e.part + " " : "")
-                                              + "= " + e.text).join("   ")
+                                              + (e.link ? "↔ " : "= ") + e.text).join("   ")
             color: error !== "" ? theme.color.error : theme.color.accent
             font.pixelSize: theme.font.size.small
             verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
