@@ -80,6 +80,8 @@ struct PhTlsStream::Impl {
   size_t offset = 0;
 
   std::atomic<bool> stopped = false;
+  // The last call's failure; a reader and a writer may both have one.
+  mutable std::mutex errorMutex;
   std::string error;
   bool timedOut = false;
 
@@ -117,15 +119,19 @@ struct PhTlsStream::Impl {
     offset = 0;
   }
 
-  bool fail(std::string why) {
+  void setError(std::string why, bool isTimeout) {
+    std::lock_guard lock(errorMutex);
     error = std::move(why);
-    timedOut = false;
+    timedOut = isTimeout;
+  }
+
+  bool fail(std::string why) {
+    setError(std::move(why), false);
     return false;
   }
 
   bool failTimedOut() {
-    error = "timed out";
-    timedOut = true;
+    setError("timed out", true);
     return false;
   }
 
@@ -272,11 +278,10 @@ bool PhTlsStream::connect(const std::string &host, uint16_t port,
     if (started && (tcp.lastError() != PhSocket::Error::WouldBlock ||
                     (_impl->wait(false, deadline) && tcp.finishConnect()))) {
       tcp.setNoDelay(true);
-      _impl->error.clear();
-      _impl->timedOut = false;
+      _impl->setError({}, false);
       return true;
     }
-    if (_impl->stopped.load() || _impl->timedOut)
+    if (_impl->stopped.load() || timedOut())
       break;
     _impl->fail(socketError(tcp.lastError()));
   }
@@ -341,7 +346,7 @@ bool PhTlsStream::startClientTls(const ClientTls &options,
       return impl.fail("the certificate is not for " + impl.host);
     }
   }
-  impl.error.clear();
+  impl.setError({}, false);
   return true;
 }
 
@@ -364,7 +369,7 @@ bool PhTlsStream::startServerTls(const std::string &certFile,
     impl.dropTls();
     return impl.session ? false : impl.fail("TLS is not available");
   }
-  impl.error.clear();
+  impl.setError({}, false);
   return true;
 }
 
@@ -484,8 +489,14 @@ void PhTlsStream::close() {
   _impl->stopped = false;
 }
 
-std::string PhTlsStream::error() const { return _impl->error; }
-bool PhTlsStream::timedOut() const { return _impl->timedOut; }
+std::string PhTlsStream::error() const {
+  std::lock_guard lock(_impl->errorMutex);
+  return _impl->error;
+}
+bool PhTlsStream::timedOut() const {
+  std::lock_guard lock(_impl->errorMutex);
+  return _impl->timedOut;
+}
 
 PhSocket::Handle PhTlsStream::handle() const {
   return _impl->socket ? _impl->socket->handle() : PhSocket::InvalidHandle;

@@ -1,0 +1,12 @@
+[plugin]
+id = "MQTT"
+name = "MQTT"
+version = "0.1.0"
+module = "MQTT"
+api = "1"
+author = "birgod.com and Phantom Studio contributors"
+description = "Messages through an MQTT broker: sensors, home automation and other machines, listened to by topic and published to from a graph."
+category = "Network"
+
+[build]
+ci = "pr"

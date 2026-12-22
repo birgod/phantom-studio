@@ -76,6 +76,8 @@
 !PhantomMariaDB/**
 !PhantomMIDI/
 !PhantomMIDI/**
+!PhantomMQTT/
+!PhantomMQTT/**
 !PhantomMujoco/
 !PhantomMujoco/**
 !PhantomNDI/
