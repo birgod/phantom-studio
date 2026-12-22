@@ -229,3 +229,15 @@ TEST_F(PhProceduralLayerRender, NoiseParametersStayInRange) {
   noise.setRoughness(2.0f);
   EXPECT_FLOAT_EQ(noise.roughness(), 1.0f);
 }
+
+// White noise colours at half opacity are half white over a black canvas.
+TEST_F(PhProceduralLayerRender, OpacityIsAppliedOnce) {
+  LayerFixture<PhNoiseLayerComponent> fixture;
+  const PhColor white(1.0f, 1.0f, 1.0f, 1.0f);
+  fixture.content->setLowColor(white);
+  fixture.content->setHighColor(white);
+  fixture.content->layer()->setOpacity(0.5f);
+  PhImage image;
+  ASSERT_TRUE(fixture.readBack(image));
+  EXPECT_NEAR(image.getPixel(4, 4).r, 0.5f, 0.01f);
+}

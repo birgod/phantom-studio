@@ -166,6 +166,8 @@ PhGpuPipeline *PhShapeRenderer2d::Impl::ensurePipeline(
     // dst * src, with nothing of src added. What is underneath is what gets
     // shaped -- an edge-blend ramp dims the finished image rather than drawing
     // anything of its own. Alpha is left alone: the surface keeps its coverage.
+    // The source's alpha takes no part here, so the shader fades the factor by
+    // it (phBlendOutput in color2d.hlsli).
     desc.srcColorBlendFactor = PhGpuBlendFactor::Zero;
     desc.dstColorBlendFactor = PhGpuBlendFactor::SrcColor;
     desc.srcAlphaBlendFactor = PhGpuBlendFactor::Zero;
@@ -348,7 +350,8 @@ bool PhShapeRenderer2d::draw(PhGpuCommandBuffer &cb, const PhShapeDraw2d &d) {
   cb.pushFragmentUniformData(
       0, material.fragmentUniform(d.opacity, hasTexture, d.tint));
   const PhColorBlock2d colorBlock =
-      phColorBlock2d(sourceLinear, phHoldsLinearLight(d.colorFormat));
+      phColorBlock2d(sourceLinear, phHoldsLinearLight(d.colorFormat),
+                     blend == PhBlendMode2d::Multiply);
   cb.pushFragmentUniformData(
       1, PhByteArray(reinterpret_cast<const uint8_t *>(&colorBlock),
                      sizeof(colorBlock)));

@@ -62,5 +62,5 @@ float4 main(Input input) : SV_Target
 #endif
     float4 outColor = texColor * phColorToTarget(tint);
     if (outColor.a < 0.001) discard;
-    return outColor;
+    return phBlendOutput(outColor);
 }

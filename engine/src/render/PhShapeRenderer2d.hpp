@@ -17,7 +17,8 @@ class PhShape2d;
 
 // The colour block every 2D material shader reads at fragment uniform slot 1
 // (shader/color2d.hlsli): whether the texture it samples holds linear light,
-// and whether the target takes it (phHoldsLinearLight of each's format).
+// and whether the target takes it (phHoldsLinearLight of each's format), and
+// whether the draw multiplies what is under it (PhBlendMode2d::Multiply).
 // PhShapeRenderer2d pushes it for every draw; anything else drawing with one
 // of those shaders (sprite.frag, say) pushes it itself.
 struct PhColorBlock2d {
@@ -25,8 +26,9 @@ struct PhColorBlock2d {
 };
 static_assert(sizeof(PhColorBlock2d) == 16);
 
-inline PhColorBlock2d phColorBlock2d(bool sourceLinear, bool targetLinear) {
-  return {{sourceLinear ? 1 : 0, targetLinear ? 1 : 0, 0, 0}};
+inline PhColorBlock2d phColorBlock2d(bool sourceLinear, bool targetLinear,
+                                     bool multiplies = false) {
+  return {{sourceLinear ? 1 : 0, targetLinear ? 1 : 0, multiplies ? 1 : 0, 0}};
 }
 
 // One 2D draw, said in full: no node, no siblings to ask. Whoever owns the

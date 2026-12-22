@@ -6,6 +6,8 @@
 #include <gpu/PhGpuSampler.hpp>
 #include <gpu/PhGpuServer.hpp>
 #include <gpu/PhGpuTexture.hpp>
+#include <render/PhColorAdjustMaterial2d.hpp>
+#include <render/PhEdgeBlendMaterial2d.hpp>
 #include <render/PhShape2d.hpp>
 #include <render/PhShapeRenderer2d.hpp>
 #include <render/PhSpriteMaterial2d.hpp>
@@ -80,8 +82,10 @@ protected:
     return sampler;
   }
 
-  // Draws `draw` into a cleared black target and reads it back (row 0 = top).
-  std::vector<uint8_t> render(PhShapeDraw2d draw, bool *drew = nullptr) {
+  // Draws `draw` over `behind` and reads it back (row 0 = top).
+  std::vector<uint8_t> render(PhShapeDraw2d draw, bool *drew = nullptr,
+                              const PhColor &behind = PhColor(0.0f, 0.0f, 0.0f,
+                                                              1.0f)) {
     auto target = _device->newTexture();
     target->setFormat(PhGpuTextureFormat::RGBA8);
     target->setSize(kSize, kSize);
@@ -95,7 +99,7 @@ protected:
     EXPECT_TRUE(cb && cb->isValid());
     PhGpuColorTargetInfo color;
     color.texture = target.get();
-    color.clearColor = PhColor(0.0f, 0.0f, 0.0f, 1.0f);
+    color.clearColor = behind;
     EXPECT_TRUE(cb->beginRenderPass(&color, 1));
     const bool ok = renderer.draw(*cb, draw);
     if (drew)
@@ -203,4 +207,60 @@ TEST_F(PhShapeRenderer2dRender, AnEmptyShapeDrawsNothing) {
   const auto pixels = render(draw, &drew);
   EXPECT_FALSE(drew);
   EXPECT_EQ(at(pixels, 16, 16)[0], 0);
+}
+
+// A white picture at half opacity is halfway to white over black, and leaves
+// white alone. An opacity in the colour as well as the alpha gives a quarter,
+// and greys the white.
+TEST_F(PhShapeRenderer2dRender, OpacityIsAppliedOnce) {
+  const PhShape2d shape = PhShape2d::rect();
+  const PhSpriteMaterial2d sprite;
+  const PhColorAdjustMaterial2d adjust;
+  for (const PhMaterial2d *material :
+       {static_cast<const PhMaterial2d *>(&sprite),
+        static_cast<const PhMaterial2d *>(&adjust)}) {
+    PhShapeDraw2d draw;
+    draw.shape = &shape;
+    draw.material = material;
+    draw.mvp = fullTarget();
+    draw.opacity = 0.5f;
+
+    const auto overBlack = render(draw);
+    EXPECT_NEAR(at(overBlack, 16, 16)[0], 128, 1) << material->shaderKey();
+    const auto overWhite =
+        render(draw, nullptr, PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+    EXPECT_NEAR(at(overWhite, 16, 16)[0], 255, 1) << material->shaderKey();
+  }
+}
+
+// Fading a multiplying layer out leaves what is under it as it was, rather
+// than taking it to black.
+TEST_F(PhShapeRenderer2dRender, OpacityFadesAMultiplyToNoChange) {
+  const PhShape2d shape = PhShape2d::rect();
+  const PhSpriteMaterial2d sprite;
+  PhShapeDraw2d draw;
+  draw.shape = &shape;
+  draw.material = &sprite;
+  draw.mvp = fullTarget();
+  draw.blend = PhBlendMode2d::Multiply;
+  draw.tint = PhColor(0.0f, 1.0f, 1.0f, 1.0f); // takes the red away
+  const PhColor white(1.0f, 1.0f, 1.0f, 1.0f);
+
+  EXPECT_EQ(at(render(draw, nullptr, white), 16, 16)[0], 0);
+  draw.opacity = 0.5f;
+  const auto half = render(draw, nullptr, white);
+  EXPECT_NEAR(at(half, 16, 16)[0], 128, 1);
+  EXPECT_EQ(at(half, 16, 16)[1], 255) << "what it does not dim is left alone";
+  draw.opacity = 0.0f;
+  EXPECT_EQ(at(render(draw, nullptr, white), 16, 16)[0], 255);
+
+  // An edge blend only ever multiplies: at its very edge the ramp is black.
+  PhEdgeBlendMaterial2d edge;
+  edge.blend.widthL = 1.0f;
+  draw.material = &edge;
+  draw.tint = white;
+  draw.opacity = 1.0f;
+  EXPECT_LT(at(render(draw, nullptr, white), 0, 16)[0], 32);
+  draw.opacity = 0.0f;
+  EXPECT_EQ(at(render(draw, nullptr, white), 0, 16)[0], 255);
 }

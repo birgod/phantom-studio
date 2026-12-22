@@ -9,5 +9,5 @@ float4 main() : SV_Target
 {
     float4 outColor = phColorToTarget(tint);
     if (outColor.a < 0.001) discard;
-    return outColor;
+    return phBlendOutput(outColor);
 }

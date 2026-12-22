@@ -60,6 +60,9 @@ public:
   // texture is bound (textured materials gate sampling on it). `tint` is the
   // renderer's universal colour modulation, multiplied into the material's own
   // base colour so a renderer tint applies to any content (sprite / text / …).
+  //
+  // ⚠️ `opacity` goes into the alpha and nowhere else. The blend scales the
+  // colour by the alpha, so an opacity in both is applied twice.
   virtual PhByteArray fragmentUniform(float opacity, bool hasTexture,
                                       const PhColor &tint) const = 0;
 

@@ -18,7 +18,8 @@
 
 cbuffer ColorBlock2d : register(b1, space3)
 {
-    // x: 1 when the texture holds linear light, y: 1 when the target takes it.
+    // x: 1 when the texture holds linear light, y: 1 when the target takes it,
+    // z: 1 when the draw multiplies what is under it.
     int4 colorSpaces;
 };
 
@@ -69,6 +70,16 @@ float3 phColorToTarget(float3 color)
 float4 phColorToTarget(float4 color)
 {
     return float4(phColorToTarget(color.rgb), color.a);
+}
+
+// What a 2D material returns: its colour, straight, in the target's terms. The
+// alpha fades a multiply towards 1, which is "no change"; every other blend
+// takes the alpha itself.
+float4 phBlendOutput(float4 color)
+{
+    if (colorSpaces.z != 0)
+        color.rgb = lerp((float3)1.0, color.rgb, saturate(color.a));
+    return color;
 }
 
 #endif

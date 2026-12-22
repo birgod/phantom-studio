@@ -25,5 +25,5 @@ float4 main(Input input) : SV_Target
     float alpha = tint.a * feather;
     if (alpha < 0.001)
         discard;
-    return float4(phColorToTarget(tint.rgb), alpha);
+    return phBlendOutput(float4(phColorToTarget(tint.rgb), alpha));
 }

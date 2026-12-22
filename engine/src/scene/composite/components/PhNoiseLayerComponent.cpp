@@ -48,20 +48,19 @@ public:
 
   PhByteArray fragmentUniform(float opacity, bool,
                               const PhColor &tint) const override {
-    const PhColor mod = tint * opacity;
-    const PhColor low = lowColor * mod;
-    const PhColor high = highColor * mod;
+    const PhColor low = lowColor * tint;
+    const PhColor high = highColor * tint;
     const double whole = std::floor(phase);
 
     NoiseFragUniform frag{};
     frag.lowColor[0] = low.r;
     frag.lowColor[1] = low.g;
     frag.lowColor[2] = low.b;
-    frag.lowColor[3] = low.a;
+    frag.lowColor[3] = low.a * opacity;
     frag.highColor[0] = high.r;
     frag.highColor[1] = high.g;
     frag.highColor[2] = high.b;
-    frag.highColor[3] = high.a;
+    frag.highColor[3] = high.a * opacity;
     frag.params[0] = cells.x();
     frag.params[1] = cells.y();
     frag.params[2] = static_cast<float>(phase - whole);

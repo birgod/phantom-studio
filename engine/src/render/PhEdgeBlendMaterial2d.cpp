@@ -16,9 +16,9 @@ PhByteArray PhEdgeBlendMaterial2d::fragmentUniform(float opacity,
                                                    bool hasTexture,
                                                    const PhColor &tint) const {
   EdgeBlendFragUniform frag{};
-  frag.tint[0] = tint.r * opacity;
-  frag.tint[1] = tint.g * opacity;
-  frag.tint[2] = tint.b * opacity;
+  frag.tint[0] = tint.r;
+  frag.tint[1] = tint.g;
+  frag.tint[2] = tint.b;
   frag.tint[3] = tint.a * opacity;
   frag.flags[0] = hasTexture ? 1 : 0;
   frag.widths[0] = blend.widthL;

@@ -36,5 +36,5 @@ float4 main(Input input) : SV_Target
     if (outColor.a < 0.001) discard;
     outColor.rgb *= phColorToTarget(
         (float3)phEdgeBlend(input.texCoord, widths, gammas));
-    return outColor;
+    return phBlendOutput(outColor);
 }
