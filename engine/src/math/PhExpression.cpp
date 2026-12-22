@@ -1,12 +1,12 @@
 #include "math/PhExpression.hpp"
 
 #include "core/PhColor.hpp"
+#include "core/PhString.hpp"
 #include "math/PhVector.hpp"
 #include "reflection/PhNumberText.hpp"
 
 #include <algorithm>
 #include <bit>
-#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <format>
@@ -191,12 +191,10 @@ struct Unreadable {
 
 // A letter of any script, so a pin can have a name in the person's own.
 bool startsName(char c) {
-  return std::isalpha(static_cast<unsigned char>(c)) || c == '_' ||
+  return PhString::isAsciiAlpha(c) || c == '_' ||
          static_cast<unsigned char>(c) >= 0x80;
 }
-bool inName(char c) {
-  return startsName(c) || std::isdigit(static_cast<unsigned char>(c));
-}
+bool inName(char c) { return startsName(c) || PhString::isAsciiDigit(c); }
 
 // The full-width sign or space an input method leaves behind, which looks like
 // the plain one and would be taken for a letter; 0 when there is none here.
@@ -249,8 +247,7 @@ private:
   };
 
   void next() {
-    while (_at < _text.size() &&
-           std::isspace(static_cast<unsigned char>(_text[_at])))
+    while (_at < _text.size() && PhString::isAsciiSpace(_text[_at]))
       ++_at;
     const std::string_view rest = _text.substr(_at);
     size_t length = 0;
@@ -267,8 +264,7 @@ private:
                                    rest.substr(0, wide))};
     const char c = rest[0];
     const auto digit = [&](size_t i) {
-      return i < rest.size() &&
-             std::isdigit(static_cast<unsigned char>(rest[i]));
+      return i < rest.size() && PhString::isAsciiDigit(rest[i]);
     };
     if (digit(0) || (c == '.' && digit(1))) {
       size_t end = 0;
@@ -474,7 +470,7 @@ private:
       expect(")", "A ( is not closed");
       return;
     }
-    if (std::isdigit(static_cast<unsigned char>(token[0])) ||
+    if (PhString::isAsciiDigit(token[0]) ||
         (token[0] == '.' && token.size() > 1)) {
       double number = 0.0;
       if (!PhNumberText::parseReal(token, number) || !std::isfinite(number))
