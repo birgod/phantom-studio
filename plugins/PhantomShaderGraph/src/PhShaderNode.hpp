@@ -25,6 +25,9 @@ public:
   // (PhShaderWriter::draw) and gives the pass that holds it. The picture the
   // layer shows, unless it says otherwise.
   virtual int drawPicture(PhShaderWriter &out) const;
+  // Whether that picture is four numbers as they are, not colours
+  // (PhShaderGraphPass::data). Asked before it is drawn, too.
+  virtual bool holdsData(PhShaderWriter & /*out*/) const { return false; }
 
 protected:
   // The pins' types: as many numbers as it is wide, "floatN" for as many as

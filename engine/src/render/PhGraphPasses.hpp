@@ -18,7 +18,8 @@ struct PhShaderGraphProgram;
 //
 // Holds the textures of one layer. One that nothing reads any more is drawn
 // into again by a later pass, so a long chain takes no more of them than are
-// read at once. The pipelines are shared by the process.
+// read at once. A pass that is read a frame later (PhShaderGraphPass::kept) has
+// two of its own, drawn into in turn. The pipelines are shared by the process.
 class PH_API PhGraphPasses {
 public:
   // The picture the layer shows; none is one that is not there.
@@ -37,15 +38,23 @@ public:
   // Draws every pass of `material`'s program, for a layer as `material` says
   // it is. Opens render passes, so call it outside one. False when one could
   // not be drawn; there are no textures then.
+  //
+  // `nextFrame`: what was drawn last is the frame before this one. Otherwise it
+  // is that frame drawn again, and the one before it stays what it was.
   bool render(PhGpuCommandBuffer &cb, const PhGraphMaterial2d &material,
-              const Picture &picture);
+              const Picture &picture, bool nextFrame);
+  // There is no frame before the next one.
+  void forget();
 
   // What pass `index` came to; null until it is drawn. Valid until the next
   // render().
   PhGpuTexture *texture(size_t index) const;
-  // What it is read with: smooth, and past its edge the edge goes on.
+  // The same as it was a frame earlier, for a pass that is kept: nothing, and
+  // see-through, when there was none, or one of another size or graph.
+  PhGpuTexture *previous(size_t index) const;
+  // What they are read with: smooth, and past its edge the edge goes on.
   PhGpuSampler *sampler() const;
-  // How many textures the passes share.
+  // How many textures the passes take.
   size_t textureCount() const;
 
   // Makes the pipelines the passes are drawn with (PhShapeRenderer2d::prepare).

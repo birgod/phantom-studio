@@ -75,6 +75,9 @@ public:
   void setResolution(PhShaderResolution v) {
     change(_resolution, v, "resolution");
   }
+  bool holdsData(PhShaderWriter &) const override {
+    return _content == Content::Data;
+  }
   Content content() const { return _content; }
   void setContent(Content v) { change(_content, v, "content"); }
 
@@ -98,6 +101,7 @@ public:
   PhShaderGaussianBlurNode();
   void write(PhShaderWriter &) const override {}
   int drawPicture(PhShaderWriter &out) const override;
+  bool holdsData(PhShaderWriter &out) const override;
 
   float radius() const { return _radius; }
   void setRadius(float v) { change(_radius, v, "radius"); }
@@ -109,4 +113,29 @@ public:
 private:
   float _radius = 32.0f;
   PhShaderResolution _resolution = PhShaderResolution::Full;
+};
+
+// ── From frame to frame ──────────────────────────────────────────────────────
+
+// A picture as it was a frame earlier: what makes a loop of wires one that can
+// be drawn.
+class PhShaderFeedbackNode : public PhShaderNode {
+public:
+  PhShaderFeedbackNode();
+  void write(PhShaderWriter &) const override {}
+  int drawPicture(PhShaderWriter &out) const override;
+  bool holdsData(PhShaderWriter &out) const override;
+};
+
+// How long the frame took, for what moves or fades by it to do so alike at any
+// frame rate.
+class PhShaderFrameTimeNode : public PhShaderNode {
+public:
+  PhShaderFrameTimeNode();
+  void write(PhShaderWriter &out) const override;
+  float halfLife() const { return _halfLife; }
+  void setHalfLife(float v) { change(_halfLife, v, "halfLife"); }
+
+private:
+  float _halfLife = 0.5f;
 };

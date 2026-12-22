@@ -28,7 +28,7 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr int64_t kRecordVersion = 2;
+constexpr int64_t kRecordVersion = 3;
 constexpr const char *kRecordFile = "shader.json";
 
 // The platform's form of a shader, which PhGpuShader reads a ".spv" path as.
@@ -118,7 +118,8 @@ std::vector<PhShaderGraphParameter> parametersFrom(const PhArchive &list) {
 PhArchive toArchive(const PhShaderGraphReads &reads) {
   return PhArchive::object({{"picture", reads.picture},
                             {"textures", PhArchive::arrayOf(reads.textures)},
-                            {"passes", PhArchive::arrayOf(reads.passes)}});
+                            {"passes", PhArchive::arrayOf(reads.passes)},
+                            {"previous", PhArchive::arrayOf(reads.previous)}});
 }
 
 std::vector<size_t> indexesFrom(const PhArchive &list) {
@@ -132,7 +133,8 @@ std::vector<size_t> indexesFrom(const PhArchive &list) {
 PhShaderGraphReads readsFrom(const PhArchive &file) {
   return {.picture = file.value("picture", false),
           .textures = indexesFrom(file["textures"]),
-          .passes = indexesFrom(file["passes"])};
+          .passes = indexesFrom(file["passes"]),
+          .previous = indexesFrom(file["previous"])};
 }
 
 // What was compiled, kept beside it: all that drawing with it takes, so that a
@@ -157,7 +159,8 @@ struct Record {
       passes.push(PhArchive::object({{"reads", ::toArchive(pass.reads)},
                                      {"divisor", pass.divisor},
                                      {"data", pass.data},
-                                     {"mipmaps", pass.mipmaps}}));
+                                     {"mipmaps", pass.mipmaps},
+                                     {"kept", pass.kept}}));
     return PhArchive::object(
         {{"version", kRecordVersion},
          {"model", model},
@@ -182,15 +185,18 @@ std::vector<std::string> namesFrom(const PhArchive &list) {
   return names;
 }
 
-// Whether what its shaders read is there, and drawn before them: a file may
-// say anything.
+// Whether what its shaders read is there, and drawn before them or kept from
+// the frame before: a file may say anything.
 bool isSound(const PhShaderGraphProgram &program) {
   const auto sound = [&](const PhShaderGraphReads &reads, size_t before) {
     return std::ranges::all_of(
                reads.textures,
                [&](size_t index) { return index < program.textures.size(); }) &&
            std::ranges::all_of(reads.passes,
-                               [&](size_t index) { return index < before; });
+                               [&](size_t index) { return index < before; }) &&
+           std::ranges::all_of(reads.previous, [&](size_t index) {
+             return index < program.passes.size() && program.passes[index].kept;
+           });
   };
   for (size_t i = 0; i < program.passes.size(); ++i)
     if (!sound(program.passes[i].reads, i))
@@ -224,7 +230,8 @@ std::optional<Record> readRecord(const Place &place) {
           {.reads = readsFrom(entry["reads"]),
            .divisor = static_cast<int>(entry.value("divisor", int64_t(1))),
            .data = entry.value("data", false),
-           .mipmaps = entry.value("mipmaps", false)});
+           .mipmaps = entry.value("mipmaps", false),
+           .kept = entry.value("kept", false)});
   if (!isSound(record.program) ||
       record.keys.size() != record.program.passes.size() + 1)
     return std::nullopt;

@@ -5121,6 +5121,7 @@ type SceneComposite.SceneComposite : Scene
   property viewportWidth: int [readonly]
 type SceneComposite.ShaderGraphLayerComponent : LayerComponent
   constructor()
+  method reset() -> void
   method setTexture(name: string, texture: TextureResource) -> void
   method setValue(name: string, value: Variant) -> void
   property graph: Ref<LayerShaderResource>

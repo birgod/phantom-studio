@@ -107,7 +107,7 @@ PhShaderGaussianBlurNode::PhShaderGaussianBlurNode() {
 int PhShaderGaussianBlurNode::drawPicture(PhShaderWriter &out) const {
   const int picture = out.passOf("picture", /*mipmaps=*/true);
   const PhShaderWriter::Target target{.divisor = static_cast<int>(_resolution),
-                                      .data = out.holdsData(picture)};
+                                      .data = holdsData(out)};
   const auto along = [&](int from, const char *way) {
     return out.draw(target, [&] {
       out.line(std::format("return phGraphGaussian({}, at.uv, {}, {});",
@@ -115,6 +115,36 @@ int PhShaderGaussianBlurNode::drawPicture(PhShaderWriter &out) const {
     });
   };
   return along(along(picture, "float2(1.0, 0.0)"), "float2(0.0, 1.0)");
+}
+bool PhShaderGaussianBlurNode::holdsData(PhShaderWriter &out) const {
+  return out.holdsData("picture");
+}
+
+PhShaderFeedbackNode::PhShaderFeedbackNode() {
+  setName("Feedback");
+  addInput("picture", kPhShaderPicture);
+  addOutput("picture", kPhShaderPicture);
+}
+int PhShaderFeedbackNode::drawPicture(PhShaderWriter &out) const {
+  out.usesTime();
+  return out.previous("picture");
+}
+bool PhShaderFeedbackNode::holdsData(PhShaderWriter &out) const {
+  return out.holdsData("picture");
+}
+
+PhShaderFrameTimeNode::PhShaderFrameTimeNode() {
+  setName("Frame Time");
+  addInput("halfLife", "float");
+  addOutput("seconds", "float");
+  addOutput("keep", "float");
+}
+void PhShaderFrameTimeNode::write(PhShaderWriter &out) const {
+  out.usesTime();
+  out.set("seconds", 1, "phGraphFrameTime()");
+  out.set("keep", 1,
+          std::format("exp2(-phGraphFrameTime() / max({}, 1e-6))",
+                      out.input("halfLife", 1)));
 }
 
 PH_REGISTRATION {
@@ -246,4 +276,35 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "What it is drawn at, for the layer's own size. A wide blur has "
             "nothing in it that Half or Quarter would lose.");
+  PhType<PhShaderFeedbackNode>("ShaderFeedbackNode")
+      .module("ShaderGraph")
+      .constructor<>()
+      .base<PhShaderNode>()
+      .typeMeta(PhMeta::GraphFamily, PhLayerShaderResource::kFamily)
+      .typeMeta(PhMeta::Category, "Picture")
+      .typeMeta(PhMeta::Description,
+                "The picture wired in as it was a frame earlier, for trails "
+                "and what grows out of itself: wire a Pass in, read this with "
+                "Sample, and have that Pass draw what comes of it. Nothing, "
+                "and see-through, in the "
+                "first frame. What reads it is redrawn all the time.");
+  PhType<PhShaderFrameTimeNode>("ShaderFrameTimeNode")
+      .module("ShaderGraph")
+      .constructor<>()
+      .base<PhShaderNode>()
+      .typeMeta(PhMeta::GraphFamily, PhLayerShaderResource::kFamily)
+      .typeMeta(PhMeta::Category, "Input")
+      .typeMeta(PhMeta::Description,
+                "How long ago the frame before was: multiply a speed by the "
+                "seconds, and what a Feedback gives by keep, for them to be "
+                "the same at any frame rate. 0 in the first frame, and a tenth "
+                "of a second at most.")
+      .property("halfLife", &PhShaderFrameTimeNode::halfLife,
+                &PhShaderFrameTimeNode::setHalfLife)
+      .meta(PhMeta::Unit, "s")
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Step, 0.01)
+      .meta(PhMeta::Description,
+            "Keep is what is left after the frame of something that halves in "
+            "this time.");
 }

@@ -44,6 +44,8 @@ PhGraphPoint phGraphPoint(PhGraphInput input)
 }
 
 float phGraphTime() { return phLayer.w; }
+// Seconds since the frame before.
+float phGraphFrameTime() { return phLayer.z; }
 
 // ── Textures ─────────────────────────────────────────────────────────────────
 
@@ -132,6 +134,19 @@ float4 phGraphTake(float4 stored)
 float4 phGraphSample(Texture2D picture, SamplerState samples, float2 uv)
 {
     return picture.Sample(samples, uv);
+}
+
+// What is read a frame later (PhShaderGraphPass::kept): within what it is
+// stored in, and nothing where it is no number. By its bits: a compiler may
+// take it that there are none such.
+float4 phGraphKeep(float4 drawn, float most)
+{
+    uint4 bits = asuint(drawn) & 0x7fffffff;
+    drawn = float4(bits.x > 0x7f800000 ? 0.0 : drawn.x,
+                   bits.y > 0x7f800000 ? 0.0 : drawn.y,
+                   bits.z > 0x7f800000 ? 0.0 : drawn.z,
+                   bits.w > 0x7f800000 ? 0.0 : drawn.w);
+    return clamp(drawn, -most, most);
 }
 
 // One way of a Gaussian blur, across or down: `radius`, in the layer's own size,

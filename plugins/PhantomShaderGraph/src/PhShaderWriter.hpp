@@ -22,6 +22,10 @@ class PhShaderOutputNode;
 // the node it comes from writes those (PhShaderNode::drawPicture), once however
 // many read it. A node that a shader and one of those before it both read is
 // written in each.
+//
+// Or it is what one of them drew a frame earlier (previous): then what drew it
+// is written last, when all that may read it has been, so that it can be made
+// of what it was itself.
 class PhShaderWriter {
 public:
   explicit PhShaderWriter(const PhGraph &graph);
@@ -74,6 +78,10 @@ public:
   // Has the shader being written read a pass: the names of its texture and its
   // sampler, as a call takes them.
   std::string readPass(int pass);
+  // Whether that picture is four numbers as they are (PhShaderGraphPass::data).
+  bool holdsData(const std::string &name);
+  // For drawPicture: the picture on that input as it was a frame earlier.
+  int previous(const std::string &name);
 
   struct Target {
     // How many times smaller than the layer.
@@ -86,7 +94,6 @@ public:
   // the pass is to hold (phGraphStore); input() and the rest are of that shader
   // while it runs.
   int draw(const Target &target, const std::function<void()> &body);
-  bool holdsData(int pass) const { return _source.program.passes[pass].data; }
 
   // Something is wrong at the node being written.
   void fail(const std::string &message);
@@ -106,6 +113,19 @@ private:
     size_t index = 0; // the node's, for its variables' names
   };
 
+  // A picture that is read a frame later. Its pass has a number only once it is
+  // written; until then it goes by kPrevious less its place in _kept, in what
+  // drawPicture gives, and by that place in PhShaderGraphReads::previous.
+  static constexpr int kPrevious = -2;
+  struct Kept {
+    const PhShaderNode *node = nullptr; // that asked, and its input
+    std::string input;
+    const PhGraphPort *source = nullptr;
+    int pass = kLayerPicture; // none yet
+    bool open = false;        // being written
+    bool mipmaps = false;
+  };
+
   const PhGraphPort *sourceOf(const PhGraphPort &input) const;
   Value read(const std::string &name);
   bool visit(const PhShaderNode &node);
@@ -113,13 +133,17 @@ private:
   bool canWrite(const PhShaderNode &node);
   void begin(const PhShaderNode &node);
   int pictureOn(const std::string &name);
+  int writeKept(size_t index);
+  void writeAllKept();
   bool hasRoom() const;
   // draw(), of code that is no node's.
   int drawShader(const Target &target, const std::function<void()> &body);
   bool belongs(const PhGraphNode &node) const;
   void failAt(const std::string &node, const std::string &message);
   const PhShaderOutputNode *findOutput();
-  std::string assemble(const Shader &shader, bool pass) const;
+  // `pass` it is, or none for the layer's own.
+  std::string assemble(const Shader &shader,
+                       const PhShaderGraphPass *pass) const;
 
   const PhGraph &_graph;
   PhShaderGraphCompiler::Source _source;
@@ -131,6 +155,8 @@ private:
   std::unordered_map<const PhGraphPort *, const PhGraphPort *> _wires;
   std::unordered_map<const PhShaderNode *, int> _pictures;
   int _copy = kLayerPicture; // the pass that copies the layer's picture
+  std::vector<Kept> _kept;
+  std::unordered_set<const PhShaderNode *> _asked; // by holdsData
   const PhShaderNode *_node = nullptr;
 };
 

@@ -73,9 +73,16 @@ public:
   // What the graph draws before the layer (PhShaderGraphProgram::passes).
   void renderOffscreen2d(PhGpuCommandBuffer &cb) override;
 
+  // Of a graph that reads what it drew a frame earlier: it starts over with
+  // nothing there. Also when the scene starts or stops, when the layer or the
+  // graph is another, and when a switcher shows the layer anew.
+  void reset();
+  void onRewind() override { reset(); }
+
   // PhMaterialProvider2d.
   PhMaterial2d *material() const override;
 
 protected:
+  void onStart() override;
   void onStop() override;
 };

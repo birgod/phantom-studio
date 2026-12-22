@@ -86,7 +86,8 @@ TEST(PhLayerShaderNodes, AreThoseOfTheGraphsKind) {
   for (const char *layers :
        {"ShaderLayerOutputNode", "ShaderPictureNode", "ShaderLayerInfoNode",
         "ShaderBlurNode", "ShaderPassNode", "ShaderSampleNode",
-        "ShaderGaussianBlurNode"}) {
+        "ShaderGaussianBlurNode", "ShaderFeedbackNode",
+        "ShaderFrameTimeNode"}) {
     EXPECT_TRUE(isOffered(layer.graph, layers)) << layers;
     EXPECT_FALSE(isOffered(surface.graph, layers)) << layers;
   }
@@ -192,6 +193,92 @@ TEST(PhLayerShaderWriter, NamesANodeThatReadsItsOwnPicture) {
   EXPECT_EQ(source.issues[0].node, read->id());
   EXPECT_NE(source.issues[0].message.find("circle"), std::string::npos);
   EXPECT_TRUE(source.code.empty());
+}
+
+// A pass made of what it was itself: the loop is one from frame to frame.
+TEST(PhLayerShaderWriter, AFeedbackIsThePassAFrameEarlier) {
+  LayerDrawing drawing;
+  auto *pass = drawing.add<PhShaderPassNode>();
+  pass->setResolution(PhShaderResolution::Half);
+  auto *back = drawing.add<PhShaderFeedbackNode>();
+  auto *read = drawing.add<PhShaderSampleNode>();
+  auto *shown = drawing.add<PhShaderSampleNode>();
+  drawing.wire(pass, "picture", back, "picture");
+  drawing.wire(back, "picture", read, "picture");
+  drawing.wire(read, "color", pass, "color");
+  drawing.wire(pass, "picture", shown, "picture");
+  drawing.wire(shown, "color", drawing.output, "color");
+  const auto source = written(drawing);
+  ASSERT_TRUE(source.issues.empty()) << text(source.issues);
+  const auto &program = source.program;
+  ASSERT_EQ(program.passes.size(), 1u) << "it takes no pass of its own";
+  EXPECT_TRUE(program.passes[0].kept);
+  EXPECT_EQ(program.passes[0].divisor, 2);
+  EXPECT_TRUE(program.passes[0].reads.passes.empty());
+  EXPECT_EQ(program.passes[0].reads.previous, std::vector<size_t>{0});
+  EXPECT_EQ(program.reads.passes, std::vector<size_t>{0});
+  EXPECT_TRUE(program.reads.previous.empty());
+  EXPECT_TRUE(program.usesTime) << "it goes on though nothing is changed";
+}
+
+// What is read of an earlier frame is drawn, though this frame has no use for
+// it; one that is blurred is kept with its smaller levels, and numbers stay
+// numbers through it all.
+TEST(PhLayerShaderWriter, AFeedbackHasItsPictureDrawn) {
+  LayerDrawing drawing;
+  auto *pass = drawing.add<PhShaderPassNode>();
+  pass->setContent(PhShaderPassNode::Content::Data);
+  auto *back = drawing.add<PhShaderFeedbackNode>();
+  auto *blur = drawing.add<PhShaderGaussianBlurNode>();
+  auto *read = drawing.add<PhShaderSampleNode>();
+  drawing.wire(pass, "picture", back, "picture");
+  drawing.wire(back, "picture", blur, "picture");
+  drawing.wire(blur, "picture", read, "picture");
+  drawing.wire(read, "color", drawing.output, "color");
+  const auto source = written(drawing);
+  ASSERT_TRUE(source.issues.empty()) << text(source.issues);
+  const auto &passes = source.program.passes;
+  ASSERT_EQ(passes.size(), 3u);
+  EXPECT_EQ(passes[0].reads.previous, std::vector<size_t>{2});
+  EXPECT_TRUE(passes[2].kept);
+  EXPECT_TRUE(passes[2].mipmaps);
+  for (const auto &each : passes)
+    EXPECT_TRUE(each.data);
+  EXPECT_EQ(source.code.find("phGraphTake"), std::string::npos);
+}
+
+// Two in a row are two frames; the layer's own picture has frames too.
+TEST(PhLayerShaderWriter, FeedbacksAddUp) {
+  LayerDrawing drawing;
+  auto *once = drawing.add<PhShaderFeedbackNode>();
+  auto *twice = drawing.add<PhShaderFeedbackNode>();
+  auto *read = drawing.add<PhShaderSampleNode>();
+  drawing.wire(once, "picture", twice, "picture");
+  drawing.wire(twice, "picture", read, "picture");
+  drawing.wire(read, "color", drawing.output, "color");
+  const auto source = written(drawing);
+  ASSERT_TRUE(source.issues.empty()) << text(source.issues);
+  const auto &program = source.program;
+  ASSERT_EQ(program.passes.size(), 2u);
+  EXPECT_TRUE(program.passes[0].reads.picture);
+  EXPECT_EQ(program.passes[1].reads.previous, std::vector<size_t>{0});
+  EXPECT_EQ(program.reads.previous, std::vector<size_t>{1});
+}
+
+TEST(PhLayerShaderWriter, NamesAFeedbackOfNothingButItself) {
+  LayerDrawing drawing;
+  auto *once = drawing.add<PhShaderFeedbackNode>();
+  auto *twice = drawing.add<PhShaderFeedbackNode>();
+  auto *read = drawing.add<PhShaderSampleNode>();
+  drawing.wire(once, "picture", twice, "picture");
+  drawing.wire(twice, "picture", once, "picture");
+  drawing.wire(twice, "picture", read, "picture");
+  drawing.wire(read, "color", drawing.output, "color");
+  const auto source = written(drawing);
+  ASSERT_EQ(source.issues.size(), 1u) << text(source.issues);
+  EXPECT_TRUE(source.issues[0].node == once->id() ||
+              source.issues[0].node == twice->id());
+  EXPECT_NE(source.issues[0].message.find("Pass"), std::string::npos);
 }
 
 TEST(PhLayerShaderWriter, HasAnEndToItsPasses) {
@@ -951,6 +1038,36 @@ float edge(float distance, float radius) {
   return 0.5f * std::erfc(distance / (radius * 0.5f * std::sqrt(2.0f)));
 }
 
+// What a pass drew a frame earlier, to be made a part of what it draws.
+PhShaderSampleNode *fedBack(LayerDrawing &drawing, PhShaderPassNode *pass) {
+  auto *back = drawing.add<PhShaderFeedbackNode>();
+  auto *read = drawing.add<PhShaderSampleNode>();
+  drawing.wire(pass, "picture", back, "picture");
+  drawing.wire(back, "picture", read, "picture");
+  return read;
+}
+
+PhShaderMathNode *calculated(LayerDrawing &drawing,
+                             PhShaderMathNode::Operation operation,
+                             float b = 0.0f) {
+  auto *node = drawing.add<PhShaderMathNode>();
+  node->setOperation(operation);
+  node->setB(b);
+  return node;
+}
+
+// A pass that is `step` more in every frame, on the layer.
+PhShaderPassNode *counting(LayerDrawing &drawing, float step) {
+  auto *pass = drawing.add<PhShaderPassNode>();
+  auto *more = calculated(drawing, PhShaderMathNode::Operation::Add, step);
+  drawing.wire(fedBack(drawing, pass), "color", more, "a");
+  drawing.wire(more, "out", pass, "color");
+  auto *shown = drawing.add<PhShaderSampleNode>();
+  drawing.wire(pass, "picture", shown, "picture");
+  drawing.wire(shown, "color", drawing.output, "color");
+  return pass;
+}
+
 std::shared_ptr<PhImageTextureResource> halves(const PhColor &left,
                                                const PhColor &right) {
   auto image = std::make_shared<PhImage>(2, 1, PhPixelFormat::RGBA8);
@@ -1253,7 +1370,7 @@ TEST_F(PhLayerShaderRender, PassesShareTheirTextures) {
   auto *device = PhEngine::instance().getSubsystem<PhGpuServer>().device();
   const auto render = [&] {
     auto cb = device->acquireCommandBuffer();
-    ASSERT_TRUE(passes.render(*cb, material, {}));
+    ASSERT_TRUE(passes.render(*cb, material, {}, /*nextFrame=*/true));
     cb->submit(/*waitForIdle=*/true);
   };
   render();
@@ -1296,6 +1413,241 @@ TEST_F(PhLayerShaderRender, PassesAreKeptWithTheShader) {
   EXPECT_TRUE(again->program()->passes[0].mipmaps);
   drawn->setGraph(PhRef<PhLayerShaderResource>(again));
   EXPECT_EQ(furthest(expected, stored(), false), 0);
+}
+
+TEST_F(PhLayerShaderRender, AFeedbackGoesOnFromFrameToFrame) {
+  LayerDrawing drawing;
+  counting(drawing, 0.1f);
+  show(drawing);
+  double now = 0.0;
+  const auto next = [&] {
+    scene.advanceContent(now += 1.0 / 60.0);
+    return center();
+  };
+  EXPECT_TRUE(drawn->hasLiveContent());
+  EXPECT_COLOR(next(), 0.1f, 0.1f, 0.1f);
+  EXPECT_COLOR(next(), 0.2f, 0.2f, 0.2f);
+  EXPECT_COLOR(next(), 0.3f, 0.3f, 0.3f);
+  // A capture draws the moment once more, and is no frame.
+  EXPECT_COLOR(center(), 0.3f, 0.3f, 0.3f);
+  EXPECT_COLOR(center(), 0.3f, 0.3f, 0.3f);
+  EXPECT_COLOR(next(), 0.4f, 0.4f, 0.4f);
+
+  // A number changed in the graph does not end what there is.
+  LayerDrawing faster;
+  counting(faster, 0.2f);
+  show(faster);
+  EXPECT_COLOR(next(), 0.6f, 0.6f, 0.6f);
+
+  drawn->reset();
+  EXPECT_COLOR(next(), 0.2f, 0.2f, 0.2f);
+  EXPECT_COLOR(next(), 0.4f, 0.4f, 0.4f);
+  // Shown anew by a switcher, or of another size.
+  layer->rewind();
+  EXPECT_COLOR(next(), 0.2f, 0.2f, 0.2f);
+  EXPECT_COLOR(next(), 0.4f, 0.4f, 0.4f);
+  layer->setSize({kSize / 1.0f, kSize - 2.0f});
+  EXPECT_COLOR(next(), 0.2f, 0.2f, 0.2f);
+  EXPECT_COLOR(next(), 0.4f, 0.4f, 0.4f);
+  scene.start();
+  EXPECT_COLOR(next(), 0.2f, 0.2f, 0.2f);
+  EXPECT_COLOR(next(), 0.4f, 0.4f, 0.4f);
+  scene.stop();
+  EXPECT_COLOR(next(), 0.2f, 0.2f, 0.2f);
+}
+
+// Each texel from its own place, however often: nothing creeps, nor blurs.
+TEST_F(PhLayerShaderRender, AFeedbackStaysWhereItIs) {
+  addPicture();
+  LayerDrawing drawing;
+  auto *back = drawing.add<PhShaderFeedbackNode>();
+  auto *read = drawing.add<PhShaderSampleNode>();
+  auto *pass = drawing.add<PhShaderPassNode>();
+  drawing.wire(pass, "picture", back, "picture");
+  drawing.wire(back, "picture", read, "picture");
+  // The layer's picture in the first frame, then what there is already.
+  auto *first = drawing.add<PhShaderPictureNode>();
+  for (const char *part : {"color", "alpha"}) {
+    auto *seen = drawing.add<PhShaderFloatNode>();
+    seen->setParameter("take");
+    auto *mix = drawing.add<PhShaderMixNode>();
+    drawing.wire(read, part, mix, "a");
+    drawing.wire(first, part, mix, "b");
+    drawing.wire(seen, "out", mix, "amount");
+    drawing.wire(mix, "out", pass, part);
+  }
+  auto *shown = drawing.add<PhShaderSampleNode>();
+  drawing.wire(pass, "picture", shown, "picture");
+  drawing.wire(shown, "color", drawing.output, "color");
+  drawing.wire(shown, "alpha", drawing.output, "opacity");
+  show(drawing);
+  drawn->setValue("take", PhVariant(1.0));
+  scene.advanceContent(1.0);
+  const PhByteArray expected = stored();
+  drawn->setValue("take", PhVariant(0.0));
+  for (int i = 0; i < 50; ++i) {
+    scene.advanceContent(2.0 + i);
+    stored();
+  }
+  EXPECT_LE(furthest(expected, stored(), false), 1);
+}
+
+TEST_F(PhLayerShaderRender, ATrailFadesAlikeAtAnyFrameRate) {
+  LayerDrawing drawing;
+  auto *pass = drawing.add<PhShaderPassNode>();
+  auto *time = drawing.add<PhShaderFrameTimeNode>();
+  time->setHalfLife(0.25f);
+  auto *fade = calculated(drawing, PhShaderMathNode::Operation::Multiply);
+  drawing.wire(fedBack(drawing, pass), "color", fade, "a");
+  drawing.wire(time, "keep", fade, "b");
+  auto *light = drawing.add<PhShaderFloatNode>();
+  light->setParameter("light");
+  auto *more = calculated(drawing, PhShaderMathNode::Operation::Max);
+  drawing.wire(fade, "out", more, "a");
+  drawing.wire(light, "out", more, "b");
+  drawing.wire(more, "out", pass, "color");
+  auto *shown = drawing.add<PhShaderSampleNode>();
+  drawing.wire(pass, "picture", shown, "picture");
+  drawing.wire(shown, "color", drawing.output, "color");
+  // 16 bits round a little away in each frame.
+  for (const auto [content, off] :
+       {std::pair(PhShaderPassNode::Content::Data, 0.004f),
+        std::pair(PhShaderPassNode::Content::Color, 0.015f)}) {
+    pass->setContent(content);
+    show(drawing);
+    for (const int rate : {24, 60, 240}) {
+      drawn->reset();
+      drawn->setValue("light", PhVariant(1.0));
+      scene.advanceContent(10.0);
+      EXPECT_COLOR(center(), 1.0f, 1.0f, 1.0f);
+      drawn->setValue("light", PhVariant(0.0));
+      for (int i = 1; i <= rate / 2; ++i) {
+        scene.advanceContent(10.0 + static_cast<double>(i) / rate);
+        stored();
+      }
+      const float left = center().r;
+      printf("%d a second: %.4f\n", rate, left);
+      EXPECT_NEAR(left, 0.25f, off) << rate;
+    }
+  }
+}
+
+// In the layer's own shader too, with no pass at all; and never a leap.
+TEST_F(PhLayerShaderRender, KnowsHowLongAFrameTook) {
+  LayerDrawing drawing;
+  auto *time = drawing.add<PhShaderFrameTimeNode>();
+  auto *tenfold =
+      calculated(drawing, PhShaderMathNode::Operation::Multiply, 10.0f);
+  drawing.wire(time, "seconds", tenfold, "a");
+  drawing.wire(tenfold, "out", drawing.output, "color");
+  show(drawing);
+  const auto at = [&](double moment) {
+    scene.advanceContent(moment);
+    return center();
+  };
+  EXPECT_COLOR(at(5.0), 0.0f, 0.0f, 0.0f);
+  EXPECT_COLOR(at(5.05), 0.5f, 0.5f, 0.5f);
+  EXPECT_COLOR(center(), 0.5f, 0.5f, 0.5f);
+  EXPECT_COLOR(at(5.07), 0.2f, 0.2f, 0.2f);
+  EXPECT_COLOR(at(60.0), 1.0f, 1.0f, 1.0f);
+}
+
+// What is no number would be there for good, and grow.
+TEST_F(PhLayerShaderRender, AFeedbackGetsOverWhatIsNoNumber) {
+  for (const auto content :
+       {PhShaderPassNode::Content::Data, PhShaderPassNode::Content::Color}) {
+    using Operation = PhShaderMathNode::Operation;
+    LayerDrawing drawing;
+    auto *pass = counting(drawing, 0.1f);
+    pass->setContent(content);
+    // 0 / 0 while `size` is 0, and 0 otherwise.
+    auto *zero = drawing.add<PhShaderFloatNode>();
+    zero->setParameter("zero");
+    auto *size = drawing.add<PhShaderFloatNode>();
+    size->setParameter("size");
+    auto *none = calculated(drawing, Operation::Divide);
+    drawing.wire(zero, "out", none, "a");
+    drawing.wire(size, "out", none, "b");
+    auto *sum = calculated(drawing, Operation::Add);
+    drawing.wire(fedBack(drawing, pass), "color", sum, "a");
+    drawing.wire(none, "out", sum, "b");
+    auto *more = calculated(drawing, Operation::Add, 0.1f);
+    drawing.wire(sum, "out", more, "a");
+    drawing.wire(more, "out", pass, "color");
+    show(drawing);
+    drawn->reset();
+    double now = 0.0;
+    const auto next = [&](double value) {
+      drawn->setValue("size", PhVariant(value));
+      scene.advanceContent(++now);
+      return center();
+    };
+    next(1.0);
+    EXPECT_COLOR(next(1.0), 0.2f, 0.2f, 0.2f);
+    next(0.0);
+    EXPECT_COLOR(next(1.0), 0.1f, 0.1f, 0.1f);
+  }
+}
+
+// A project without the compiler: what is kept, and read of it, is on record.
+TEST_F(PhLayerShaderRender, FeedbacksAreKeptWithTheShader) {
+  LayerDrawing drawing;
+  counting(drawing, 0.25f);
+  show(drawing);
+  const std::string file =
+      PhFilePath::toUtf8(project.path / "Count.layershader");
+  ASSERT_TRUE(graph->saveSource(file));
+  auto &providers = PhEngine::instance().getSubsystem<PhProviderServer>();
+  providers.remove("shaderGraph", "shadercross");
+  auto again = std::make_shared<PhLayerShaderResource>();
+  again->loadSource(file);
+  again->setId(graph->id());
+  again->load();
+  EXPECT_TRUE(again->waitBuilt(30s));
+  providers.add<PhShaderGraphCompiler>(
+      std::make_shared<PhShaderCross>(bundle()));
+  ASSERT_TRUE(again->program()) << again->status().message;
+  EXPECT_EQ(again->status().severity, PhSeverity::Ok);
+  drawn->setGraph(PhRef<PhLayerShaderResource>(again));
+  for (const float level : {0.25f, 0.5f, 0.75f}) {
+    scene.advanceContent(level);
+    EXPECT_COLOR(center(), level, level, level);
+  }
+}
+
+// Two for what is kept, that no other pass draws into.
+TEST_F(PhLayerShaderRender, AFeedbackTakesTwoTextures) {
+  LayerDrawing drawing;
+  counting(drawing, 0.1f);
+  show(drawing);
+  PhGraphMaterial2d material(graph->program());
+  material.size = {64.0f, 32.0f};
+  PhGraphPasses passes;
+  auto *device = PhEngine::instance().getSubsystem<PhGpuServer>().device();
+  const auto render = [&](bool nextFrame) {
+    auto cb = device->acquireCommandBuffer();
+    ASSERT_TRUE(passes.render(*cb, material, {}, nextFrame));
+    cb->submit(/*waitForIdle=*/true);
+  };
+  render(true);
+  const auto *first = passes.texture(0);
+  const auto *nothing = passes.previous(0);
+  EXPECT_EQ(passes.textureCount(), 2u);
+  EXPECT_NE(nothing, nullptr);
+  render(true);
+  EXPECT_EQ(passes.previous(0), first);
+  const auto *second = passes.texture(0);
+  EXPECT_NE(second, first);
+  render(false);
+  EXPECT_EQ(passes.previous(0), first);
+  EXPECT_EQ(passes.texture(0), second);
+  render(true);
+  EXPECT_EQ(passes.previous(0), second);
+  EXPECT_EQ(passes.texture(0), first);
+  passes.forget();
+  EXPECT_EQ(passes.texture(0), nullptr);
+  render(true);
+  EXPECT_EQ(passes.previous(0), nothing);
 }
 
 // No white, nor black, rectangle where the picture is still to come.

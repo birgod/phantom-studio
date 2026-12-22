@@ -26,10 +26,14 @@ struct PhShaderGraphReads {
   bool picture = false;         // the picture the layer shows
   std::vector<size_t> textures; // of PhShaderGraphProgram::textures
   std::vector<size_t> passes;   // of PhShaderGraphProgram::passes
+  // Of them too, as they were a frame earlier (PhShaderGraphPass::kept).
+  std::vector<size_t> previous;
 
   size_t count() const {
-    return (picture ? 1 : 0) + textures.size() + passes.size();
+    return (picture ? 1 : 0) + textures.size() + passes.size() +
+           previous.size();
   }
+  bool operator==(const PhShaderGraphReads &) const = default;
 };
 
 // A picture a layer's graph draws before the layer, with a shader over all of
@@ -45,6 +49,9 @@ struct PhShaderGraphPass {
   bool data = false;
   // Read smaller, too.
   bool mipmaps = false;
+  // Read a frame later, by any shader of the graph: one before it, too, or
+  // itself.
+  bool kept = false;
 };
 
 // A compiled shader graph: a fragment shader and what to bind for it.
@@ -61,7 +68,8 @@ struct PhShaderGraphPass {
 //
 // A layer's (Layer), of which PhGraphMaterial2d and PhShapeRenderer2d bind:
 //
-//   b0  float4 the layer's size (xy), time in seconds (w)
+//   b0  float4 the layer's size (xy), seconds since the frame before (z), time
+//              in seconds (w)
 //       float4 the renderer's tint, the layer's opacity in its alpha
 //       float4 where in the picture the layer's UV begins (xy) and how much of
 //              it there is across it (zw), negative when flipped
@@ -79,7 +87,8 @@ struct PhShaderGraphProgram {
   // Its path without the stage or an extension.
   std::string shader;
   Shading shading = Shading::Pbr;
-  // Reads the clock, so what it draws changes though nothing in the scene does.
+  // Reads the clock, or what it drew itself a frame earlier, so what it draws
+  // changes though nothing in the scene does.
   bool usesTime = false;
   // Reads the picture of the layer it draws, in one of its shaders.
   bool usesPicture = false;

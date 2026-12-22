@@ -81,6 +81,10 @@ PhGraphMaterial2d::extraTextures() const {
     extra.push_back({.required = true,
                      .drawn = passes ? passes->texture(index) : nullptr,
                      .drawnSampler = passes ? passes->sampler() : nullptr});
+  for (const size_t index : _program->reads.previous)
+    extra.push_back({.required = true,
+                     .drawn = passes ? passes->previous(index) : nullptr,
+                     .drawnSampler = passes ? passes->sampler() : nullptr});
   return extra;
 }
 
@@ -95,6 +99,7 @@ PhByteArray PhGraphMaterial2d::block(const PhShaderGraphReads &reads,
   GraphLayerBlock head{};
   head.layer[0] = size.x();
   head.layer[1] = size.y();
+  head.layer[2] = static_cast<float>(frameTime);
   head.layer[3] = PhShaderGraphInputs::shaderTime(time);
   head.tint[0] = tint.r;
   head.tint[1] = tint.g;

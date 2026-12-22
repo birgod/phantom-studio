@@ -198,7 +198,8 @@ int PhShaderWriter::texture(const std::string &name,
 }
 
 bool PhShaderWriter::hasRoom() const {
-  return _shader->reads.textures.size() + _shader->reads.passes.size() <
+  const PhShaderGraphReads &reads = _shader->reads;
+  return reads.count() - (reads.picture ? 1 : 0) <
          Program::maxTextures(_source.program.shading);
 }
 
@@ -307,8 +308,89 @@ std::string PhShaderWriter::sample(const std::string &name,
     return picture(uv);
   const std::string read = readPass(pass);
   return std::format("{}(phGraphSample({}, {}))",
-                     holdsData(pass) ? "" : "phGraphTake", read,
+                     holdsData(name) ? "" : "phGraphTake", read,
                      uv.empty() ? "at.uv" : uv);
+}
+
+// Of the nodes, not of a pass: that of an earlier frame is not written yet when
+// it is asked about.
+bool PhShaderWriter::holdsData(const std::string &name) {
+  const PhGraphPort *port = _node->findInput(name);
+  const PhGraphPort *source = port ? sourceOf(*port) : nullptr;
+  const auto *node =
+      source ? dynamic_cast<const PhShaderNode *>(source->node()) : nullptr;
+  // One come to again says what the others in the loop do.
+  if (!node || !_asked.insert(node).second)
+    return false;
+  const PhShaderNode *const around = std::exchange(_node, node);
+  const bool data = node->holdsData(*this);
+  _node = around;
+  _asked.erase(node);
+  return data;
+}
+
+int PhShaderWriter::previous(const std::string &name) {
+  const PhGraphPort *port = _node->findInput(name);
+  const PhGraphPort *source = port ? sourceOf(*port) : nullptr;
+  auto found = std::ranges::find(_kept, source, &Kept::source);
+  if (found == _kept.end()) {
+    _kept.push_back({.node = _node, .input = name, .source = source});
+    found = std::prev(_kept.end());
+  }
+  return kPrevious - static_cast<int>(found - _kept.begin());
+}
+
+// The pass that draws a picture that is read a frame later.
+int PhShaderWriter::writeKept(size_t index) {
+  // ⚠️ By its place each time: writing it may add others.
+  if (_kept[index].pass >= 0)
+    return _kept[index].pass;
+  const PhShaderNode *const around = std::exchange(_node, _kept[index].node);
+  int pass = kLayerPicture;
+  if (_kept[index].open) {
+    fail("Nothing is drawn between this node and itself: put a Pass there");
+  } else {
+    _kept[index].open = true;
+    pass = passOf(_kept[index].input, /*mipmaps=*/false);
+    if (const int earlier = pass; earlier <= kPrevious) {
+      // The frame before that: kept by a pass of its own, as large as the one
+      // it comes from.
+      if (const int from = writeKept(kPrevious - earlier); from >= 0) {
+        const PhShaderGraphPass &like = _source.program.passes[from];
+        pass = drawShader({.divisor = like.divisor, .data = like.data}, [&] {
+          line(std::format("return phGraphSample({}, at.uv);",
+                           readPass(earlier)));
+        });
+      }
+    }
+    _kept[index].open = false;
+    if (pass >= 0)
+      _kept[index].pass = pass;
+  }
+  _node = around;
+  return pass;
+}
+
+void PhShaderWriter::writeAllKept() {
+  // One thing wrong is enough: a loop is come upon at each of its nodes.
+  for (size_t i = 0; i < _kept.size() && _source.issues.empty(); ++i)
+    writeKept(i);
+  if (!_source.issues.empty())
+    return;
+  for (const Kept &kept : _kept) {
+    PhShaderGraphPass &pass = _source.program.passes[kept.pass];
+    pass.kept = true;
+    pass.mipmaps = pass.mipmaps || kept.mipmaps;
+  }
+  const auto name = [&](PhShaderGraphReads &reads) {
+    for (size_t &read : reads.previous)
+      read = static_cast<size_t>(_kept[read].pass);
+  };
+  name(_shader->reads);
+  for (PhShaderGraphPass &pass : _source.program.passes)
+    name(pass.reads);
+  for (Shader &shader : _passes)
+    name(shader.reads);
 }
 
 int PhShaderWriter::passOf(const std::string &name, bool mipmaps) {
@@ -320,14 +402,19 @@ int PhShaderWriter::passOf(const std::string &name, bool mipmaps) {
       });
     pass = _copy;
   }
-  if (mipmaps)
+  if (pass <= kPrevious) {
+    Kept &kept = _kept[kPrevious - pass];
+    kept.mipmaps = kept.mipmaps || mipmaps;
+  } else if (mipmaps) {
     _source.program.passes[pass].mipmaps = true;
+  }
   return pass;
 }
 
 std::string PhShaderWriter::readPass(int pass) {
-  auto &read = _shader->reads.passes;
-  const auto index = static_cast<size_t>(pass);
+  const bool before = pass <= kPrevious;
+  auto &read = before ? _shader->reads.previous : _shader->reads.passes;
+  const auto index = static_cast<size_t>(before ? kPrevious - pass : pass);
   auto found = std::ranges::find(read, index);
   if (found == read.end()) {
     if (!hasRoom()) {
@@ -339,7 +426,8 @@ std::string PhShaderWriter::readPass(int pass) {
     read.push_back(index);
     found = std::prev(read.end());
   }
-  return std::format("phPass{0}, phPassSampler{0}", found - read.begin());
+  return std::format("{0}{1}, {0}Sampler{1}", before ? "phPrevious" : "phPass",
+                     found - read.begin());
 }
 
 int PhShaderWriter::draw(const Target &target,
@@ -395,11 +483,14 @@ PhShaderGraphCompiler::Source PhShaderWriter::run() {
   _shader = &last;
   if (const PhShaderOutputNode *output = findOutput()) {
     _source.program.shading = output->shading();
-    if (visit(*output) && _source.issues.empty()) {
+    if (visit(*output))
+      writeAllKept();
+    if (_source.issues.empty()) {
       _source.program.reads = last.reads;
-      _source.code = assemble(last, /*pass=*/false);
-      for (const Shader &shader : _passes)
-        _source.passes.push_back({assemble(shader, /*pass=*/true), {}});
+      _source.code = assemble(last, nullptr);
+      for (size_t i = 0; i < _passes.size(); ++i)
+        _source.passes.push_back(
+            {assemble(_passes[i], &_source.program.passes[i]), {}});
     }
   }
   _shader = nullptr;
@@ -407,7 +498,8 @@ PhShaderGraphCompiler::Source PhShaderWriter::run() {
 }
 
 // PhShaderGraphProgram says what is bound where.
-std::string PhShaderWriter::assemble(const Shader &shader, bool pass) const {
+std::string PhShaderWriter::assemble(const Shader &shader,
+                                     const PhShaderGraphPass *pass) const {
   const Program &program = _source.program;
   const bool layer = program.shading == Program::Shading::Layer;
   const size_t textures = shader.reads.textures.size();
@@ -446,12 +538,23 @@ std::string PhShaderWriter::assemble(const Shader &shader, bool pass) const {
     declare(std::format("phTexture{}", i), std::format("phSampler{}", i));
   for (size_t i = 0; i < shader.reads.passes.size(); ++i)
     declare(std::format("phPass{}", i), std::format("phPassSampler{}", i));
+  for (size_t i = 0; i < shader.reads.previous.size(); ++i)
+    declare(std::format("phPrevious{}", i),
+            std::format("phPreviousSampler{}", i));
 
   code += layer ? "#include \"shader_graph_layer.hlsli\"\n"
                 : "#include \"shader_graph_surface.hlsli\"\n";
-  code += "float4 main(PhGraphInput input) : SV_Target\n{\n"
-          "    PhGraphPoint at = phGraphPoint(input);\n";
+  // What goes on from frame to frame is checked: a number that is none would
+  // stay, and spread.
+  const bool kept = pass && pass->kept;
+  code += kept ? "float4 phDrawn(PhGraphInput input)\n{\n"
+               : "float4 main(PhGraphInput input) : SV_Target\n{\n";
+  code += "    PhGraphPoint at = phGraphPoint(input);\n";
   code += shader.body;
   code += "}\n";
+  if (kept)
+    code += std::format("float4 main(PhGraphInput input) : SV_Target\n{{\n"
+                        "    return phGraphKeep(phDrawn(input), {});\n}}\n",
+                        pass->data ? "3.4e38" : "65504.0");
   return code;
 }

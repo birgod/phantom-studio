@@ -168,18 +168,60 @@ struct PhGraphPasses::Impl {
   struct Target {
     Form form;
     std::unique_ptr<PhGpuTexture> texture;
+    // Of a kept pass, which it is alone in: the frame before's.
+    std::unique_ptr<PhGpuTexture> before;
+    bool kept = false;
   };
   std::vector<Target> targets;
   std::vector<size_t> targetOf; // by pass
+  std::vector<Pass> passes;     // what they were made for
   bool drawn = false;
+  // Whether `before` holds a frame.
+  bool hasBefore = false;
 
   std::unique_ptr<PhGpuSampler> sampler;
-  // Stands in for a texture that is not there.
+  // Stand in for a texture that is not there, and for a frame that was not.
   std::unique_ptr<PhGpuTexture> white;
+  std::unique_ptr<PhGpuTexture> nothing;
 
   bool ensure(const PhShaderGraphProgram &program, const PhVector2f &layer);
   bool ensureShared(PhGpuDevice &device);
+  PhGpuTexture *previous(size_t pass) const {
+    return hasBefore ? targets[targetOf[pass]].before.get() : nothing.get();
+  }
 };
+
+namespace {
+
+std::unique_ptr<PhGpuTexture> makeTexel(PhGpuDevice &device, uint8_t value) {
+  auto made = device.newTexture();
+  made->setType(PhGpuTextureType::Texture2D);
+  made->setFormat(PhGpuTextureFormat::RGBA8);
+  made->setUsage(PhGpuTextureUsage::Sampler);
+  made->setSize(1, 1);
+  made->setMipLevels(1);
+  if (!made->create())
+    return nullptr;
+  PhImage image(1, 1, PhImage::Format::RGBA8);
+  image.fill(value, value, value, value);
+  auto cb = device.acquireCommandBuffer();
+  if (!cb || !cb->isValid())
+    return nullptr;
+  made->uploadFromImage(*cb, image);
+  cb->submit();
+  return made;
+}
+
+// Alike but for what the shaders say: the same graph with a number changed. A
+// trail goes on through that; what another graph left would only be in its way.
+bool sameShape(const std::vector<Pass> &a, const std::vector<Pass> &b) {
+  return std::ranges::equal(a, b, [](const Pass &x, const Pass &y) {
+    return x.reads == y.reads && x.divisor == y.divisor && x.data == y.data &&
+           x.mipmaps == y.mipmaps && x.kept == y.kept;
+  });
+}
+
+} // namespace
 
 bool PhGraphPasses::Impl::ensureShared(PhGpuDevice &device) {
   if (!sampler) {
@@ -193,29 +235,16 @@ bool PhGraphPasses::Impl::ensureShared(PhGpuDevice &device) {
       return false;
     sampler = std::move(made);
   }
-  if (!white) {
-    auto made = device.newTexture();
-    made->setType(PhGpuTextureType::Texture2D);
-    made->setFormat(PhGpuTextureFormat::RGBA8);
-    made->setUsage(PhGpuTextureUsage::Sampler);
-    made->setSize(1, 1);
-    made->setMipLevels(1);
-    if (!made->create())
-      return false;
-    PhImage image(1, 1, PhImage::Format::RGBA8);
-    image.fill(255, 255, 255, 255);
-    auto cb = device.acquireCommandBuffer();
-    if (!cb || !cb->isValid())
-      return false;
-    made->uploadFromImage(*cb, image);
-    cb->submit();
-    white = std::move(made);
-  }
-  return true;
+  if (!white)
+    white = makeTexel(device, 255);
+  if (!nothing)
+    nothing = makeTexel(device, 0);
+  return white && nothing;
 }
 
 // Which texture each pass draws into: one of its form that no pass still to
-// come reads, or another.
+// come reads, or another. What was kept of the frame before is dropped when it
+// is of no use to these passes.
 bool PhGraphPasses::Impl::ensure(const PhShaderGraphProgram &program,
                                  const PhVector2f &layer) {
   PhGpuDevice *gpu = device();
@@ -223,6 +252,11 @@ bool PhGraphPasses::Impl::ensure(const PhShaderGraphProgram &program,
     return false;
 
   const size_t count = program.passes.size();
+  if (!sameShape(passes, program.passes)) {
+    drawn = false;
+    hasBefore = false;
+  }
+  passes = program.passes;
   std::vector<size_t> lastRead(count, 0);
   for (size_t reader = 0; reader < count; ++reader)
     for (const size_t read : program.passes[reader].reads.passes)
@@ -235,26 +269,38 @@ bool PhGraphPasses::Impl::ensure(const PhShaderGraphProgram &program,
   std::vector<size_t> assigned(count);
   for (size_t pass = 0; pass < count; ++pass) {
     const Form form = formOf(program.passes[pass], layer);
-    size_t target = 0;
+    const bool kept = program.passes[pass].kept;
+    size_t target = kept ? wanted.size() : 0;
     while (target < wanted.size() &&
-           (wanted[target].form != form || readUntil[target] >= pass))
+           (wanted[target].kept || wanted[target].form != form ||
+            readUntil[target] >= pass))
       ++target;
     if (target == wanted.size()) {
-      wanted.push_back({form, nullptr});
+      wanted.push_back({.form = form, .kept = kept});
       readUntil.push_back(0);
     }
     readUntil[target] = lastRead[pass];
     assigned[pass] = target;
   }
 
-  // Those there are already, by their form.
+  // Those there are already, by their form. The kept ones of passes of the same
+  // shape are in the same order, so each finds its own.
   for (Target &target : wanted) {
-    const auto kept = std::ranges::find_if(targets, [&](const Target &old) {
-      return old.texture && old.form == target.form;
+    const auto old = std::ranges::find_if(targets, [&](const Target &had) {
+      return had.texture && had.form == target.form && had.kept == target.kept;
     });
-    target.texture = kept != targets.end() ? std::move(kept->texture)
-                                           : makeTexture(*gpu, target.form);
-    if (!target.texture) {
+    if (old != targets.end()) {
+      target.texture = std::move(old->texture);
+      target.before = std::move(old->before);
+    } else {
+      target.texture = makeTexture(*gpu, target.form);
+      if (target.kept) {
+        target.before = makeTexture(*gpu, target.form);
+        drawn = false;
+        hasBefore = false;
+      }
+    }
+    if (!target.texture || (target.kept && !target.before)) {
       PH_LOG_ERROR("PhGraphPasses: no {}x{} texture for a pass",
                    target.form.width, target.form.height);
       targets.clear();
@@ -277,15 +323,40 @@ PhGpuTexture *PhGraphPasses::texture(size_t index) const {
 
 PhGpuSampler *PhGraphPasses::sampler() const { return _impl->sampler.get(); }
 
-size_t PhGraphPasses::textureCount() const { return _impl->targets.size(); }
+PhGpuTexture *PhGraphPasses::previous(size_t index) const {
+  return _impl->drawn && index < _impl->targetOf.size() ? _impl->previous(index)
+                                                        : nullptr;
+}
+
+size_t PhGraphPasses::textureCount() const {
+  size_t count = 0;
+  for (const Impl::Target &target : _impl->targets)
+    count += target.kept ? 2 : 1;
+  return count;
+}
+
+void PhGraphPasses::forget() {
+  _impl->drawn = false;
+  _impl->hasBefore = false;
+}
 
 bool PhGraphPasses::render(PhGpuCommandBuffer &cb,
                            const PhGraphMaterial2d &material,
-                           const Picture &picture) {
-  _impl->drawn = false;
+                           const Picture &picture, bool nextFrame) {
   const PhShaderGraphProgram &program = *material.program();
-  if (!_impl->ensure(program, material.size))
+  if (!_impl->ensure(program, material.size)) {
+    forget();
     return false;
+  }
+  if (_impl->drawn && nextFrame) {
+    for (Impl::Target &target : _impl->targets)
+      if (target.kept)
+        std::swap(target.texture, target.before);
+    _impl->hasBefore = true;
+  }
+  // Until all are: what stops half way leaves no frame to go on from.
+  const bool hadBefore = std::exchange(_impl->hasBefore, false);
+  _impl->drawn = false;
 
   const bool hasPicture = picture.texture && picture.texture->isValid() &&
                           picture.sampler && picture.sampler->isValid();
@@ -328,6 +399,10 @@ bool PhGraphPasses::render(PhGpuCommandBuffer &cb,
     for (const size_t read : pass.reads.passes)
       bind(_impl->targets[_impl->targetOf[read]].texture.get(),
            _impl->sampler.get());
+    for (const size_t read : pass.reads.previous)
+      bind(hadBefore ? _impl->targets[_impl->targetOf[read]].before.get()
+                     : _impl->nothing.get(),
+           _impl->sampler.get());
 
     cb.pushFragmentUniformData(0,
                                material.block(pass.reads, 1.0f, hasPicture,
@@ -341,6 +416,7 @@ bool PhGraphPasses::render(PhGpuCommandBuffer &cb,
       cb.generateMipmaps(target);
   }
   _impl->drawn = true;
+  _impl->hasBefore = hadBefore;
   return true;
 }
 

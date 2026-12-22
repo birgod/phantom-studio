@@ -16,12 +16,17 @@
 #include "scene/composite/components/PhShapeProvider2d.hpp"
 #include "scene/composite/components/PhTextureProvider2d.hpp"
 
+#include <algorithm>
 #include <optional>
 #include <utility>
 
 namespace {
 
 using Program = PhShaderGraphProgram;
+
+// The longest a frame is said to take, in seconds. After a pause, or a while
+// out of sight, what moves by it goes on from where it was, not far from there.
+constexpr double kLongestFrame = 0.1;
 
 // What there is to see before the graph has a shader: the picture. The plain
 // sprite would fill a node without one with its tint.
@@ -49,6 +54,27 @@ struct PhShaderGraphLayerComponent::Impl {
   std::optional<PhGraphMaterial2d> framed;
   std::unique_ptr<PhGraphPasses> passes;
   uint64_t framedEpoch = 0;
+  // The moment of the frame last drawn, and how long after the one before it
+  // that was. ⚠️ A frame is a moment, not a draw: a capture draws one of them
+  // again, and that is no step further for what goes on from frame to frame.
+  std::optional<double> frame;
+  double frameTime = 0.0;
+
+  // Whether `moment` is another frame than the last.
+  bool beginFrame(double moment) {
+    if (frame == moment)
+      return false;
+    frameTime = frame ? std::clamp(moment - *frame, 0.0, kLongestFrame) : 0.0;
+    frame = moment;
+    return true;
+  }
+  void forgetFrames() {
+    frame.reset();
+    frameTime = 0.0;
+    framed.reset();
+    if (passes)
+      passes->forget();
+  }
 
   static std::optional<PhGraphMaterial2d>
   materialFor(const PhLayer *node, std::shared_ptr<const Program> program,
@@ -73,6 +99,7 @@ PhRef<PhLayerShaderResource> PhShaderGraphLayerComponent::graph() const {
 void PhShaderGraphLayerComponent::setGraph(PhRef<PhLayerShaderResource> graph) {
   if (!_impl->inputs.setGraph(graph.shared()))
     return;
+  reset();
   notifyPropertyChanged("graph");
   // What there is to set comes from the graph.
   notifyPropertyChanged("parameters");
@@ -160,6 +187,8 @@ PhMaterial2d *PhShaderGraphLayerComponent::material() const {
   } else {
     _impl->drawn =
         Impl::materialFor(layer(), std::move(program), std::move(given));
+    if (_impl->drawn)
+      _impl->drawn->frameTime = _impl->frameTime;
   }
   if (!_impl->drawn)
     return &_impl->picture;
@@ -178,6 +207,7 @@ void PhShaderGraphLayerComponent::renderOffscreen2d(PhGpuCommandBuffer &cb) {
     return;
   _impl->framed = Impl::materialFor(node, std::move(program), std::move(given));
   _impl->framedEpoch = scene ? scene->renderEpoch() : 0;
+  const bool nextFrame = _impl->beginFrame(scene ? scene->contentTime() : 0.0);
   if (!_impl->framed || _impl->framed->program()->passes.empty()) {
     _impl->passes.reset();
     return;
@@ -199,12 +229,20 @@ void PhShaderGraphLayerComponent::renderOffscreen2d(PhGpuCommandBuffer &cb) {
   if (!_impl->passes)
     _impl->passes = std::make_unique<PhGraphPasses>();
   _impl->framed->passes = _impl->passes.get();
-  _impl->passes->render(cb, *_impl->framed, picture);
+  _impl->framed->frameTime = _impl->frameTime;
+  _impl->passes->render(cb, *_impl->framed, picture, nextFrame);
+}
+
+void PhShaderGraphLayerComponent::reset() { _impl->forgetFrames(); }
+
+void PhShaderGraphLayerComponent::onStart() {
+  PhLayerComponent::onStart();
+  reset();
 }
 
 void PhShaderGraphLayerComponent::onStop() {
   PhLayerComponent::onStop();
-  _impl->framed.reset();
+  reset();
   _impl->drawn.reset();
   _impl->passes.reset();
 }
@@ -249,5 +287,10 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Set one value; no value is the graph's own default again.")
       .method("setTexture", &PhShaderGraphLayerComponent::setTexture)
-      .params({"name", "texture"});
+      .params({"name", "texture"})
+      .method("reset", &PhShaderGraphLayerComponent::reset)
+      .meta(PhMeta::ComponentAction, "Reset")
+      .meta(PhMeta::Description,
+            "Forget the frames before: a graph with a Feedback node starts "
+            "over from nothing.");
 }

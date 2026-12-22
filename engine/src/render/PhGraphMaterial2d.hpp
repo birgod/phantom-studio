@@ -29,6 +29,8 @@ public:
   PhVector2f size{1.0f, 1.0f};
   // The moment drawn (PhScene::contentTime).
   double time = 0.0;
+  // Seconds since the frame before it.
+  double frameTime = 0.0;
   // The UV rewrite of the draw (PhShapeDraw2d): the graph is told where on the
   // layer a pixel is, whatever part of the picture is there.
   PhRectf source{0.0f, 0.0f, 1.0f, 1.0f};
