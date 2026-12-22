@@ -17,6 +17,8 @@ struct PathState {
 
   std::filesystem::path assetsRoot;
   std::filesystem::path projectRoot;
+  // As userRootChosen: project:// is the current directory until one is set.
+  bool projectRootChosen = false;
   std::filesystem::path userRoot;
   // Set by setUserRoot, unlike userRoot, which also caches the default:
   // local:// follows a root someone chose.
@@ -120,7 +122,14 @@ std::filesystem::path PhFilePath::pluginRoot(const std::string &id) {
 
 void PhFilePath::setProjectRoot(std::filesystem::path rootPath) {
   std::lock_guard lock(stateMutex());
-  state().projectRoot = std::move(rootPath);
+  auto &s = state();
+  s.projectRoot = std::move(rootPath);
+  s.projectRootChosen = !s.projectRoot.empty();
+}
+
+bool PhFilePath::isProjectRootChosen() {
+  std::lock_guard lock(stateMutex());
+  return state().projectRootChosen;
 }
 
 void PhFilePath::setUserRoot(std::filesystem::path rootPath) {

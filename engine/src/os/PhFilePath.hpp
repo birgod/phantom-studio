@@ -46,6 +46,9 @@ public:
 
   static std::filesystem::path assetsRoot();
   static std::filesystem::path projectRoot();
+  // Whether setProjectRoot named one. Without, projectRoot() is the current
+  // directory, which is no project's.
+  static bool isProjectRootChosen();
   static std::filesystem::path userRoot();
   static std::filesystem::path localRoot();
   static std::filesystem::path cacheRoot();

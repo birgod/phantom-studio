@@ -3,6 +3,7 @@
 
 #include <core/PhObjectMeta.hpp>
 #include <gpu/PhGpuSettings.hpp>
+#include <os/PhFilePath.hpp>
 #include <reflection/PhReflection.hpp>
 #include <reflection/PhVariant.hpp>
 #include <scene/3d/PhScene3d.hpp>
@@ -252,6 +253,31 @@ TEST_F(PhSettingsTest, LeavesFilesOfPairsItOwnsNoSectionsFor) {
                                 PhSettingsDomain::Editor, file));
   EXPECT_NE(readFile(file).find("untouched"), std::string::npos)
       << "a file the settings layer owns no section in must be left alone";
+}
+
+TEST_F(PhSettingsTest, WithoutAProjectNothingIsWrittenWhereTheProcessIs) {
+  const fs::path project = PhFilePath::projectRoot();
+  const fs::path here = fs::current_path();
+  PhFilePath::setProjectRoot({});
+  fs::current_path(_dir);
+  {
+    std::ofstream out(path("settings.toml"));
+    out << "[TestSceneSettings]\nautoStart = true\n";
+  }
+
+  _server.loadScope(PhSettingsScope::Project);
+  EXPECT_FALSE(PhSettingsServer::section<TestSceneSettings>()->autoStart)
+      << "a file where the process is, read as the project's";
+  ASSERT_TRUE(_server.setValue(typeOf<TestSceneSettings>(), "fixedTimeStep",
+                               PhVariant(0.5)));
+  _server.saveScope(PhSettingsScope::Project);
+  EXPECT_EQ(readFile(path("settings.toml")).find("fixedTimeStep"),
+            std::string::npos);
+  EXPECT_FLOAT_EQ(PhSettingsServer::section<TestSceneSettings>()->fixedTimeStep,
+                  0.5f);
+
+  fs::current_path(here);
+  PhFilePath::setProjectRoot(project);
 }
 
 TEST_F(PhSettingsTest, AppliesAndNotifiesOnEdit) {

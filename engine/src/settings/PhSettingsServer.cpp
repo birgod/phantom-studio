@@ -385,12 +385,19 @@ bool PhSettingsServer::saveFile(PhSettingsScope scope, PhSettingsDomain domain,
                                /*text=*/true);
 }
 
+// Without a project, project:// is the current directory: the defaults are
+// read, and what is set stays in memory rather than in a file there.
 void PhSettingsServer::loadScope(PhSettingsScope scope) {
+  const bool noFile =
+      scope == PhSettingsScope::Project && !PhFilePath::isProjectRootChosen();
   for (auto domain : {PhSettingsDomain::Runtime, PhSettingsDomain::Editor})
-    loadFile(scope, domain, standardPath(scope, domain));
+    loadFile(scope, domain,
+             noFile ? std::string() : standardPath(scope, domain));
 }
 
 void PhSettingsServer::saveScope(PhSettingsScope scope) const {
+  if (scope == PhSettingsScope::Project && !PhFilePath::isProjectRootChosen())
+    return;
   for (auto domain : {PhSettingsDomain::Runtime, PhSettingsDomain::Editor})
     saveFile(scope, domain, standardPath(scope, domain));
 }
