@@ -12,7 +12,7 @@
 #include <string_view>
 #include <vector>
 
-class PhArchive;
+class PhAbsentValues;
 class PhObject;
 class PhObjectScript;
 class PhTypeInfo;
@@ -87,16 +87,11 @@ public:
   uint64_t propertyRevision() const;
   PhSignal<PhPropertyChangeEvent> &propertyChanged();
 
-  // --- What the file held that this run cannot make --------------------------
-  //
-  // A property's value that is an object of a type nothing loaded makes -- a
-  // plugin's, turned off for the project or not installed -- as the file had
-  // it. Serialization keeps it here and writes it back while the property is
-  // still empty, so opening and saving without the plugin does not lose it;
-  // opened again with the plugin, the value is built. Null when there is none.
-  const PhArchive *absentValue(const std::string &property) const;
-  void setAbsentValue(const std::string &property, const PhArchive &value);
-  bool hasAbsentValues() const;
+  // What the file held that this run cannot make, carried for serialization to
+  // write back. Null when there is none, which is nearly always; what it is
+  // and putting it here are the serialization layer's.
+  PhAbsentValues *absentValues() const;
+  void setAbsentValues(std::shared_ptr<PhAbsentValues> values);
 
   // What answers for this object where a `type` is wanted and it is not one:
   // a Graph Scene for its graph. Whoever names an object by id (an assistant,

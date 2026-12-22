@@ -39,6 +39,7 @@
 #include <scene/PhSceneNodeArchive.hpp>
 #include <scene/PhSceneObjectDirectory.hpp>
 #include <scene/PhSceneRuntime.hpp>
+#include <serialization/PhAbsentValues.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -2253,7 +2254,7 @@ TEST(PhScene3dArchiveTest, AnAbsentPluginsObjectInsideAComponentGoesWithACopy) {
   ASSERT_NE(copy, nullptr);
   auto worlds = copy->getComponents<PhPhysicsWorldComponent3d>();
   ASSERT_EQ(worlds.size(), 1u);
-  const PhArchive *kept = worlds[0]->absentValue("settings");
+  const PhArchive *kept = PhAbsentValues::find(*worlds[0], "settings");
   ASSERT_NE(kept, nullptr);
   EXPECT_EQ(*kept, absentPhysicsSettings());
 }

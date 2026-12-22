@@ -12,6 +12,7 @@
 #include "reflection/PhTypeRegistry.hpp"
 #include "reflection/PhVariant.hpp"
 #include "reflection/PhVariantCast.hpp"
+#include "serialization/PhAbsentValues.hpp"
 
 #include <map>
 #include <string>
@@ -198,9 +199,9 @@ void saveProperties(PhArchive &node, void *obj, PhTypeInfo *typeInfo,
     // Still empty where the file had an object no loaded plugin makes: that
     // object, as it was. Anything put in its place since is written instead.
     if (isEmpty(held))
-      if (const PhObject *owner = asObject(obj, typeInfo);
-          owner && owner->hasAbsentValues())
-        if (const PhArchive *absent = owner->absentValue(prop->name())) {
+      if (const PhObject *owner = asObject(obj, typeInfo))
+        if (const PhArchive *absent =
+                PhAbsentValues::find(*owner, prop->name())) {
           node[prop->name()] = *absent;
           continue;
         }
@@ -373,7 +374,7 @@ bool trySetProperty(void *obj, PhTypeInfo *typeInfo, const std::string &key,
       // empty and the object keeps what the file had, to write it back.
       if (isOfAnAbsentType(value))
         if (PhObject *owner = asObject(obj, typeInfo)) {
-          owner->setAbsentValue(key, value);
+          PhAbsentValues::keep(*owner, key, value);
           PH_LOG_WARN("{}.{}: no loaded plugin makes {}; it is kept as the "
                       "file has it until one does",
                       typeInfo->name(), key, value.find("__type")->asString());

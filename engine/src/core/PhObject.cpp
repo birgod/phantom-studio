@@ -4,11 +4,9 @@
 #include "core/PhObjectScript.hpp"
 #include "math/PhRandom.hpp"
 #include "reflection/PhReflection.hpp"
-#include "serialization/PhArchive.hpp"
 
 #include <atomic>
 #include <format>
-#include <map>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -31,8 +29,8 @@ struct PhObject::Impl {
   std::shared_ptr<PhObjectCell> self;
   // Null until something scripts this object, which is nearly always.
   std::unique_ptr<PhObjectScript> script;
-  // Null unless a file gave a property something no loaded type makes.
-  std::unique_ptr<std::map<std::string, PhArchive>> absent;
+  // Shared, not unique: that one would need the type to delete it.
+  std::shared_ptr<PhAbsentValues> absent;
 };
 
 PhObject::PhObject() : PhObject(PhRandom::randId()) {}
@@ -75,22 +73,10 @@ void PhObject::setId(std::string id) {
   notifyPropertyChanged("id");
 }
 
-const PhArchive *PhObject::absentValue(const std::string &property) const {
-  if (!_impl->absent)
-    return nullptr;
-  const auto it = _impl->absent->find(property);
-  return it != _impl->absent->end() ? &it->second : nullptr;
-}
+PhAbsentValues *PhObject::absentValues() const { return _impl->absent.get(); }
 
-void PhObject::setAbsentValue(const std::string &property,
-                              const PhArchive &value) {
-  if (!_impl->absent)
-    _impl->absent = std::make_unique<std::map<std::string, PhArchive>>();
-  (*_impl->absent)[property] = value;
-}
-
-bool PhObject::hasAbsentValues() const {
-  return _impl->absent && !_impl->absent->empty();
+void PhObject::setAbsentValues(std::shared_ptr<PhAbsentValues> values) {
+  _impl->absent = std::move(values);
 }
 
 PhObjectScript *PhObject::script() const { return _impl->script.get(); }
