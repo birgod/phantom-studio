@@ -14,6 +14,7 @@
 #include <QPointer>
 #include <QProgressBar>
 #include <QPushButton>
+#include <QResizeEvent>
 #include <QVBoxLayout>
 #include <algorithm>
 #include <atomic>
@@ -166,6 +167,30 @@ void PhMissingPluginsDialog::showList() {
   _status->setVisible(!status.isEmpty());
 
   setBusy(false);
+  fitHeight();
+}
+
+// A window keeps the height it was first shown at, and a wrapped label needs
+// more of it the narrower it is and the more it says -- which changes once the
+// dialog is up (what the release offers, a download's progress). Without this
+// the last lines were cut off.
+void PhMissingPluginsDialog::fitHeight() {
+  QLayout *box = layout();
+  box->activate();
+  const int w =
+      isVisible() ? width() : std::max(minimumWidth(), sizeHint().width());
+  const int needed = box->hasHeightForWidth() ? box->totalHeightForWidth(w)
+                                              : box->totalSizeHint().height();
+  setMinimumHeight(needed);
+  if (!isVisible())
+    resize(w, needed);
+}
+
+void PhMissingPluginsDialog::resizeEvent(QResizeEvent *event) {
+  QDialog::resizeEvent(event);
+  // Wider needs fewer lines, narrower more.
+  if (event->oldSize().width() != event->size().width())
+    fitHeight();
 }
 
 void PhMissingPluginsDialog::fetchCatalog() {
@@ -213,6 +238,7 @@ void PhMissingPluginsDialog::installOffered() {
   _messages.clear();
   _progress->setVisible(true);
   _progress->setRange(0, 0);
+  fitHeight();
 
   _worker = std::jthread([self = QPointer(this), offers](std::stop_token stop) {
     std::vector<std::string> files;
@@ -226,6 +252,7 @@ void PhMissingPluginsDialog::installOffered() {
                                     .arg(i + 1)
                                     .arg(count));
         dialog._status->setVisible(true);
+        dialog.fitHeight();
       });
       // Progress arrives far more often than it can be drawn.
       auto lastPercent = std::make_shared<std::atomic<int>>(-1);

@@ -28,6 +28,7 @@
 #include <core/PhObject.hpp>
 #include <core/PhObjectRegistry.hpp>
 #include <core/PhRef.hpp>
+#include <graph/PhAbsentGraphNode.hpp>
 #include <graph/PhAsyncGraphNode.hpp>
 #include <graph/PhContainerNode.hpp>
 #include <graph/PhGraphAudioPreview.hpp>
@@ -46,6 +47,7 @@
 #include <math/PhVector.hpp>
 #include <ml/PhTensor.hpp>
 #include <os/PhFilePath.hpp>
+#include <plugin/PhPluginServer.hpp>
 #include <reflection/PhBaseClassInfo.hpp>
 #include <reflection/PhEnumInfo.hpp>
 #include <reflection/PhMeta.hpp>
@@ -1476,6 +1478,31 @@ QVariantList buildNodeSnapshot(PhGraphContainer &container) {
                            status.severity == PhSeverity::Warning
                        ? QString::fromStdString(status.message)
                        : QString();
+    // A node whose plugin is off for the project or not installed stands in
+    // with its wires and does nothing. Drawn like any other, it reads as a node
+    // that has quietly stopped working.
+    if (const auto *absent = dynamic_cast<const PhAbsentGraphNode *>(n)) {
+      const QString type = QString::fromStdString(absent->absentType());
+      const auto *plugins = PhEditor::engine().findSubsystem<PhPluginServer>();
+      const QString plugin =
+          plugins ? QString::fromStdString(
+                        plugins->pluginForType(type.toStdString()))
+                  : QString();
+      m["typeLabel"] = plugin.isEmpty()
+                           ? QObject::tr("Missing plugin")
+                           : QObject::tr("Missing plugin: %1").arg(plugin);
+      m["problem"] =
+          plugin.isEmpty()
+              ? QObject::tr("No plugin on this machine makes %1, the kind of "
+                            "node this was saved as. It does nothing, and "
+                            "keeps its wires and values as saved.")
+                    .arg(type)
+              : QObject::tr("%1 makes this node and is not on in this "
+                            "project. Turn it on in Settings > Plugins and "
+                            "open the project again; until then the node does "
+                            "nothing, and keeps its wires and values as saved.")
+                    .arg(plugin);
+    }
     if (auto *anchor = dynamic_cast<PhGraphInterfaceNode *>(n)) {
       m["isAnchor"] = true;
       m["typeLabel"] = QString(); // its name says it

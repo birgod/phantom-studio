@@ -40,6 +40,9 @@ private:
   void finishDownloads(const std::vector<std::string> &files,
                        const std::string &error);
   void setBusy(bool busy);
+  // Tall enough for its wrapped lines at the width it has.
+  void fitHeight();
+  void resizeEvent(QResizeEvent *event) override;
 
   QString _project;
   std::vector<PhMissingPlugin> _missing;
