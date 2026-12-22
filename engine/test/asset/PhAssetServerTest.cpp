@@ -15,6 +15,7 @@
 #include <resource/text/PhTextResource.hpp>
 #include <resource/texture/PhImageTextureResource.hpp>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -23,6 +24,7 @@
 #include <memory>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -1325,6 +1327,39 @@ TEST(PhAssetWhileLoadingTest, ADeleteTakesTheData) {
   EXPECT_TRUE(p.session->as.deleteAsset((p.dir / "Slow.asset").string()));
   EXPECT_FALSE(fs::exists(p.dir / "Slow.asset"));
   EXPECT_FALSE(fs::exists(p.dir / "Slow.slow")) << "left without its asset";
+}
+
+// What is already under the new name -- an asset, or a data file of another
+// asset or of none -- is not written over: it would be gone for good.
+TEST(PhAssetServerTest, ARenameOntoATakenNameIsRefused) {
+  for (const char *taken : {"Other.slow", "Other.asset"}) {
+    SlowProject p;
+    p.expectRead();
+    std::ofstream(p.dir / taken) << "somebody else's";
+    EXPECT_FALSE(
+        p.session->as.renameAsset((p.dir / "Slow.asset").string(), "Other"))
+        << taken;
+    std::string kept;
+    std::ifstream in(p.dir / taken);
+    std::getline(in, kept);
+    EXPECT_EQ(kept, "somebody else's") << taken;
+    EXPECT_TRUE(fs::exists(p.dir / "Slow.asset")) << taken;
+    EXPECT_TRUE(fs::exists(p.dir / "Slow.slow")) << taken;
+  }
+}
+
+// On a file system that ignores case, the file found under the new name is the
+// asset's own.
+TEST(PhAssetServerTest, ARenameMayChangeOnlyTheCase) {
+  SlowProject p;
+  p.expectRead();
+  ASSERT_TRUE(
+      p.session->as.renameAsset((p.dir / "Slow.asset").string(), "SLOW"));
+  std::vector<std::string> names;
+  for (const auto &entry : fs::directory_iterator(p.dir))
+    names.push_back(entry.path().filename().string());
+  std::sort(names.begin(), names.end());
+  EXPECT_EQ(names, (std::vector<std::string>{"SLOW.asset", "SLOW.slow"}));
 }
 
 // A rename that cannot be done whole is not done: neither the asset nor its

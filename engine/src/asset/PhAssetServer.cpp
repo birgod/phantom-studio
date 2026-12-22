@@ -311,6 +311,13 @@ bool pathExists(const fs::path &path) {
   return fs::exists(path, ec);
 }
 
+// Whether something other than `from` itself is at `to`. It is `from` when
+// only the case of its name changes, where the file system ignores case.
+bool isTakenByAnother(const fs::path &to, const fs::path &from) {
+  std::error_code ec;
+  return pathExists(to) && !fs::equivalent(to, from, ec);
+}
+
 // `dir/<stem><extension>`, or the first free of "<stem> 1<extension>",
 // "<stem> 2<extension>"...: how a paste names what would otherwise land on
 // something already there.
@@ -1453,6 +1460,16 @@ bool PhAssetServer::renameAsset(const std::string &assetPath,
     }
   }
 
+  // Renaming a file onto another replaces it, and that one would be gone.
+  for (const auto &[from, to] :
+       {std::pair{data, newData}, std::pair{assetPath, newAssetPath}})
+    if (!to.empty() &&
+        isTakenByAnother(pathFromString(to), PhFilePath::resolve(from))) {
+      PH_LOG_WARN("PhAssetServer: cannot rename '{}' -- '{}' is already there",
+                  assetPath, to);
+      return false;
+    }
+
   // Both or neither: an asset and its data keep one name.
   if (!newData.empty() &&
       !changeFiles(openResources(resourceServer(), {updated.id}),
@@ -1545,8 +1562,7 @@ bool PhAssetServer::renameFolder(const std::string &dirPath,
   // has to follow the folder too.
   const fs::path source = pathFromString(canonicalPath(dirPath));
   const fs::path newDir = source.parent_path() / PhFilePath::fromUtf8(newName);
-  std::error_code ec;
-  if (pathExists(newDir) && !fs::equivalent(newDir, source, ec))
+  if (isTakenByAnother(newDir, source))
     return false;
   if (moveFolder(pathString(source), pathString(newDir)).empty())
     return false;
