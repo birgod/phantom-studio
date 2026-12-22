@@ -3,10 +3,12 @@
 #include "gpu/PhGpuTexture.hpp"
 #include "math/PhCubeFace.hpp"
 #include "render/PhLensWarp.hpp"
+#include "render/PhPostProcessChain.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
 #include "resource/texture/PhRenderTextureResource.hpp"
 #include "scene/3d/PhLightSource3d.hpp"
 #include "scene/3d/PhNode3d.hpp"
+#include "scene/3d/PhPostEffect3d.hpp"
 #include "scene/3d/PhScene3d.hpp"
 #include "scene/3d/PhScene3dImpl.hpp"
 #include "scene/3d/components/PhCameraComponent3d.hpp"
@@ -28,6 +30,7 @@
 #include <limits>
 #include <mutex>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 // One frame of this scene: walk the tree to find what lights it, what it
@@ -226,6 +229,22 @@ PhEnvironmentComponent3d *findEnvironment(PhNode3d *node,
     if (auto *found = findEnvironment(node->getChild(i), mode))
       return found;
   return nullptr;
+}
+
+void collectPostEffects(PhNode3d *node, PhScene3dRenderMode mode,
+                        PhPostEffects &out) {
+  if (!node || !node->isActiveInHierarchy())
+    return;
+  if (mode == PhScene3dRenderMode::Runtime &&
+      node->hasFlag(PhNodeFlag::EditorOnly))
+    return;
+  for (auto *effect : node->getComponents<PhPostEffect3d>())
+    if (effect && effect->isEnabled() &&
+        (mode != PhScene3dRenderMode::Runtime ||
+         !effect->hasFlag(PhComponentFlag::EditorOnly)))
+      effect->addTo(out);
+  for (size_t i = 0; i < node->childCount(); ++i)
+    collectPostEffects(node->getChild(i), mode, out);
 }
 
 void collectProjectorComponents(PhNode3d *node, PhScene3dRenderMode mode,
@@ -442,6 +461,22 @@ const PhEnvironmentRenderData *PhScene3d::frameEnvironment() const {
   return _impl->hasFrameEnvironment ? &_impl->frameEnvironment : nullptr;
 }
 
+void PhScene3d::gradeView(PhPostProcessChain &chain,
+                          const PhPanoramicCameraComponent3d *panorama) const {
+  if (_impl->hasFrameEnvironment) {
+    chain.setToneMapping(_impl->frameEnvironment.toneMapping);
+    chain.setExposure(_impl->frameEnvironment.exposure);
+  }
+  PhPostEffects effects = _impl->frameEffects;
+  if (panorama && effects.lens) {
+    effects.lens->vignette = 0.0f;
+    effects.lens->chromaticAberration = 0.0f;
+  }
+  chain.setEffects(std::move(effects));
+  chain.setWraps(panorama &&
+                 panorama->layout() == PhEnvironmentLayout::Equirectangular);
+}
+
 const PhRender3dRequests &PhScene3d::frameRequests() const {
   return _impl->frameRequests;
 }
@@ -452,6 +487,8 @@ void PhScene3d::prepareEnvironment(PhGpuCommandBuffer &commandBuffer,
 
   _impl->hasFrameEnvironment = false;
   _impl->frameEnvironment = PhEnvironmentRenderData{};
+  _impl->frameEffects = {};
+  collectPostEffects(rootNode(), mode, _impl->frameEffects);
 
   auto *environment = findEnvironment(rootNode(), mode);
   if (!environment)
@@ -820,6 +857,7 @@ void PhScene3d::renderPanoramicCameras(PhGpuCommandBuffer &commandBuffer) {
     PhGpuTexture *scene = rt->sceneTarget();
     if (!scene)
       continue;
+    gradeView(rt->postProcessChain(), camera);
     if (renderPanoramicViewLocked(commandBuffer, *camera, *scene) &&
         rt->postProcess(commandBuffer)) {
       rt->generateMipmaps(commandBuffer);
@@ -1025,6 +1063,7 @@ bool PhScene3d::renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
 
     // Exposure / tone mapping / FXAA from the HDR scene target into the colour
     // target other materials sample, FXAA as the camera asks.
+    gradeView(rt->postProcessChain());
     rt->postProcessChain().setFxaaEnabled(cam->usesFxaa());
     if (!rt->postProcess(commandBuffer))
       return false;

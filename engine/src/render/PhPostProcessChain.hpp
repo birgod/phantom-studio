@@ -3,6 +3,7 @@
 #include "gpu/PhGpuTexture.hpp"
 #include "math/PhMatrix.hpp"
 #include "reflection/PhApi.hpp"
+#include "render/PhPostEffects.hpp"
 #include "render/PhToneMapping.hpp"
 
 #include <cstdint>
@@ -11,14 +12,17 @@
 class PhGpuCommandBuffer;
 
 // Screen-space passes between the scene's HDR colour and the display image:
-// exposure and tone mapping, then FXAA over the result.
+// exposure and tone mapping, then FXAA over the result. The effects a scene
+// asks for (PhPostEffects) go where each is right: bloom is light, so it is
+// added before the tone curve; a grade is of the picture seen, so after it; and
+// what a lens and film leave comes after FXAA, which would smooth the grain
+// away. With any of them an 8-bit picture is dithered, or a glow would show
+// bands.
 //
 // The chain exists so tone mapping happens once. A lit material tone mapping
 // its own output caps every surface at one independently -- a highlight
 // cannot be brighter than a wall, and two materials cannot be compared.
 //
-// Ping-pongs between two intermediate targets so a pass never samples the
-// texture it is writing.
 class PH_API PhPostProcessChain {
 public:
   PhPostProcessChain();
@@ -53,6 +57,13 @@ public:
   // depth handed to render().
   void setEyeDome(float strength, float radiusPixels);
   float eyeDomeStrength() const;
+  // Replaces what was set before; none by default. Without any the picture is
+  // the same, bit for bit, as one that never heard of them.
+  void setEffects(PhPostEffects effects);
+  const PhPostEffects &effects() const;
+  // Whether the picture's left edge goes on from its right one (a full
+  // panorama), so that light spills across the seam.
+  void setWraps(bool wraps);
 
   // The scene's depth, for the passes that read it: the texture (Sampler
   // usage) and the projection it was drawn with.

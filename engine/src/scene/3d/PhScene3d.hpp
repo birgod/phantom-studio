@@ -29,6 +29,7 @@ class PhCameraComponent3d;
 class PhLightComponent3d;
 class PhPanoramicCameraComponent3d;
 class PhRenderTextureResource;
+class PhPostProcessChain;
 class PhGpuTexture;
 class PhGpuCommandBuffer;
 class PhMeshRenderBatch3d;
@@ -107,14 +108,23 @@ public:
 
   // Resolve the scene's environment and re-convolve its prefiltered lighting if
   // the source changed. Opens its own render passes, so it must run before the
-  // scene pass is begun; renderScene then uses what it found.
+  // scene pass is begun; renderScene then uses what it found. What the scene
+  // does to its finished picture (PhPostEffect3d) is collected here as well.
   void prepareEnvironment(PhGpuCommandBuffer &commandBuffer,
                           PhScene3dRenderMode mode);
 
   // The environment prepareEnvironment resolved, or null when the scene has
-  // none. Valid until the next call. What a view needs from it before opening
-  // its own pass -- the grading, which is the scene's and not the viewer's.
+  // none. Valid until the next call.
   const PhEnvironmentRenderData *frameEnvironment() const;
+
+  // Set a view's chain up as this scene has its picture finished: exposure,
+  // tone curve and post effects are the scene's and not the viewer's, so every
+  // view of it -- a viewport, a camera's texture, a panorama -- goes through
+  // here. Without an environment the chain keeps the curve it was given.
+  // `panorama` is the camera when the picture is one: it may go all the way
+  // round, and has no lens in front of it.
+  void gradeView(PhPostProcessChain &chain,
+                 const PhPanoramicCameraComponent3d *panorama = nullptr) const;
   // What the last scene pass's drawn things asked of the passes after it.
   // Valid until the next pass.
   const PhRender3dRequests &frameRequests() const;

@@ -16,6 +16,7 @@
 #include "scene/composite/PhLayer.hpp"
 #include "scene/composite/PhLayerRenderTarget.hpp"
 #include "scene/composite/PhSceneComposite.hpp"
+#include "scene/composite/components/PhGlowLayerComponent.hpp"
 #include "scene/composite/components/PhTextureProvider2d.hpp"
 
 struct PhCanvasLayerComponent::Impl {
@@ -190,7 +191,11 @@ bool PhCanvasLayerComponent::render(PhGpuCommandBuffer &cb) {
 
   std::vector<PhLayer *> nodes;
   phCollectDrawLayers(node, nodes);
-  if (!_impl->target.render(cb, *node, nodes))
+  auto *glow = node->getEnabledComponent<PhGlowLayerComponent>();
+  if (!(glow && glow->glows()
+            ? glow->render(cb, *node, nodes, _impl->backgroundColor,
+                           _impl->target)
+            : _impl->target.render(cb, *node, nodes)))
     return false;
 
   // Where this frame began: the oldest picture it shows from elsewhere -- a

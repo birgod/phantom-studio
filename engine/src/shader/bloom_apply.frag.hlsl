@@ -1,0 +1,45 @@
+// A picture with its bloom over it (PhBloom::apply), for a canvas: both are
+// premultiplied, and the light is added as light whatever the picture holds.
+
+#include "dither.hlsli"
+#include "glow.hlsli"
+
+Texture2D sourceMap : register(t0, space2);
+SamplerState sourceSmp : register(s0, space2);
+Texture2D lightMap : register(t1, space2);
+SamplerState lightSmp : register(s1, space2);
+
+cbuffer ApplyBlock : register(b0, space3)
+{
+    float4 lightScale; // rgb: tint x intensity, w: 1 = signal in and out
+};
+
+struct Input
+{
+    float2 uv : TEXCOORD0;
+    float4 position : SV_Position;
+};
+
+float4 main(Input input) : SV_Target
+{
+    float4 source = sourceMap.SampleLevel(sourceSmp, input.uv, 0.0);
+    float3 light = lightMap.SampleLevel(lightSmp, input.uv, 0.0).rgb * lightScale.rgb;
+    // What no light reaches stays as it was, to the bit.
+    if (max(light.r, max(light.g, light.b)) <= 1e-5)
+        return source;
+
+    float cover = saturate(source.a);
+    float3 color = cover > 0.0 ? source.rgb / cover : source.rgb;
+    const bool encoded = lightScale.w > 0.5;
+    if (encoded)
+        color = pow(max(color, 0.0), 2.2);
+    float3 lit = color + light;
+    if (encoded) {
+        lit = pow(saturate(lit), 1.0 / 2.2);
+        light = pow(saturate(light), 1.0 / 2.2);
+    }
+    float4 result = phLightOver(lit, light, cover);
+    if (encoded)
+        result.rgb = saturate(result.rgb + phDither8(input.position.xy));
+    return float4(result.rgb * result.a, result.a);
+}

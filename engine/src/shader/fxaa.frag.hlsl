@@ -28,6 +28,7 @@ SamplerState sourceSmp : register(s0, space2);
 cbuffer FxaaBlock : register(b0, space3)
 {
     float4 params; // xy=1/resolution, z=edge threshold, w=minimum threshold
+    float4 output; // x=1 leaves the result premultiplied, for another pass
 };
 
 // How far each step of the edge search goes, in pixels: FXAA 3.11's quality
@@ -62,7 +63,7 @@ float fxaaKey(float4 rgba)
 
 float4 straight(float4 premultiplied)
 {
-    return premultiplied.a > 0.0
+    return premultiplied.a > 0.0 && output.x < 0.5
                ? float4(premultiplied.rgb / premultiplied.a, premultiplied.a)
                : premultiplied;
 }

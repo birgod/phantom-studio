@@ -388,10 +388,7 @@ bool PhScene3dRenderer::render(PhScene3d &scene,
 
   scene.prepareLightMaps(*commandBuffer, PhScene3dRenderMode::Runtime);
   scene.prepareEnvironment(*commandBuffer, PhScene3dRenderMode::Runtime);
-  if (const auto *environment = scene.frameEnvironment()) {
-    _impl->postProcess.setToneMapping(environment->toneMapping);
-    _impl->postProcess.setExposure(environment->exposure);
-  }
+  scene.gradeView(_impl->postProcess, &camera);
 
   if (!scene.renderPanoramicView(*commandBuffer, camera, *_impl->sceneTarget))
     return false;
@@ -444,13 +441,10 @@ bool PhScene3dRenderer::renderImpl(
                                                ? PhScene3dRenderMode::Editor
                                                : PhScene3dRenderMode::Runtime);
 
-  // The scene says how it is graded; a view applies it. Set before the scene
-  // pass so the same frame is what gets tone mapped, and left alone when the
-  // scene has no environment so a caller's own choice still stands.
-  if (const auto *environment = scene.frameEnvironment()) {
-    _impl->postProcess.setToneMapping(environment->toneMapping);
-    _impl->postProcess.setExposure(environment->exposure);
-  }
+  scene.gradeView(_impl->postProcess);
+  // A view of the wires or the bare colours is for looking at those.
+  if (_impl->shadingMode != PhShadingMode::Full)
+    _impl->postProcess.setEffects({});
 
   // Render cameras with a target texture before the viewport pass.
   // Target textures see the same maps: they are a property of the scene and

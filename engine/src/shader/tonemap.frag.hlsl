@@ -24,7 +24,26 @@ cbuffer ToneMapBlock : register(b0, space3)
     // Rows 2 and 3 of the projection, z and w: what turns a depth back into a
     // distance along the view, perspective or orthographic alike.
     float4 depthToView; // P22, P23, P32, P33
+#ifdef PH_TONEMAP_EFFECTS
+    float4 bloom;       // rgb: tint x intensity, 0 without
+    float4 gradeR;      // The grade as sprite.frag.hlsl has it: the matrix's
+    float4 gradeG;      // rows, xyz coefficients and w offset
+    float4 gradeB;
+    float4 gradeParams; // x: 1 / gamma, y: how much of the table, z: 1 = grade
+    float4 lutGrid;     // x: table size, y: tile columns, z: tile rows
+#endif
 };
+
+#ifdef PH_TONEMAP_EFFECTS
+#include "coloradjust.hlsli"
+#include "dither.hlsli"
+#include "glow.hlsli"
+
+Texture2D bloomMap : register(t2, space2);
+SamplerState bloomSmp : register(s2, space2);
+Texture2D lutMap : register(t3, space2);
+SamplerState lutSmp : register(s3, space2);
+#endif
 
 #ifdef PH_TONEMAP_EDL
 Texture2D depthMap : register(t1, space2);
@@ -66,6 +85,9 @@ float eyeDomeShade(float2 uv)
 struct Input
 {
     float2 uv : TEXCOORD0;
+#ifdef PH_TONEMAP_EFFECTS
+    float4 position : SV_Position;
+#endif
 };
 
 // Narkowicz's fit to the ACES filmic curve. Cheap, and it rolls highlights off
@@ -80,16 +102,9 @@ float3 toneMapACES(float3 x)
     return saturate((x * (a * x + b)) / (x * (c * x + d) + e));
 }
 
-float4 main(Input input) : SV_Target
+// Exposed light, as the target shows it.
+float3 display(float3 color)
 {
-    float4 source = sourceMap.Sample(sourceSmp, input.uv);
-    // Only partial coverage is divided out. Nothing covers a pixel with no
-    // alpha, and whatever light is in it -- something additive over nothing --
-    // has no straight colour to be; alpha past one is additive blending piling
-    // up, and the pixel is simply covered.
-    float3 color = source.a > 0.0 && source.a < 1.0 ? source.rgb / source.a : source.rgb;
-    color *= params.x;
-
     int mode = (int)params.y;
     const bool linearOut = params.w > 0.5;
     if (mode == PH_TONEMAP_REINHARD)
@@ -104,9 +119,61 @@ float4 main(Input input) : SV_Target
     // mapping is off. A float target keeps the light as it is.
     if (!linearOut)
         color = pow(color, (float3)(1.0 / 2.2));
-#ifdef PH_TONEMAP_EDL
+    return color;
+}
+
+#ifdef PH_TONEMAP_EFFECTS
+// Corrected as a signal, whatever the target holds, as a layer's grade is.
+float3 graded(float3 color)
+{
+    const bool linearOut = params.w > 0.5;
+    if (linearOut)
+        color = pow(max(color, 0.0), 1.0 / 2.2);
+    color = phColorAdjust(color, gradeR, gradeG, gradeB, gradeParams.x);
+    if (gradeParams.y > 0.0) {
+        PhColorLutTaps taps = phColorLutTaps(color, lutGrid.xyz);
+        float3 looked = lerp(lutMap.SampleLevel(lutSmp, taps.uvLow, 0.0).rgb,
+                             lutMap.SampleLevel(lutSmp, taps.uvHigh, 0.0).rgb,
+                             taps.blend);
+        color = lerp(color, looked, gradeParams.y);
+    }
+    return linearOut ? pow(color, 2.2) : color;
+}
+#endif
+
+float4 main(Input input) : SV_Target
+{
+    float4 source = sourceMap.Sample(sourceSmp, input.uv);
+    // Only partial coverage is divided out. Nothing covers a pixel with no
+    // alpha, and whatever light is in it -- something additive over nothing --
+    // has no straight colour to be; alpha past one is additive blending piling
+    // up, and the pixel is simply covered.
+    float3 color = source.a > 0.0 && source.a < 1.0 ? source.rgb / source.a : source.rgb;
+    float alpha = saturate(source.a);
+#ifdef PH_TONEMAP_EFFECTS
+    if (max(bloom.r, max(bloom.g, bloom.b)) > 0.0) {
+        float3 light = bloomMap.SampleLevel(bloomSmp, input.uv, 0.0).rgb * bloom.rgb;
+        float4 over = phLightOver(display((color + light) * params.x),
+                                  display(light * params.x), alpha);
+        color = over.rgb;
+        alpha = over.a;
+    } else {
+        color = display(color * params.x);
+    }
+#else
+    color = display(color * params.x);
+#endif
+#ifdef PH_TONEMAP_EFFECTS
+    if (eyeDome.x > 0.0)
+        color *= eyeDomeShade(input.uv);
+    // The colour without its coverage: a grade that lifts black must not make
+    // something out of a hole.
+    if (gradeParams.z > 0.5)
+        color = graded(color);
+    if (params.w < 0.5)
+        color = saturate(color + phDither8(input.position.xy));
+#elif defined(PH_TONEMAP_EDL)
     color *= eyeDomeShade(input.uv);
 #endif
-    float alpha = saturate(source.a);
     return params.z > 0.5 ? float4(color * alpha, alpha) : float4(color, alpha);
 }

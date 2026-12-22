@@ -9,6 +9,7 @@
 #include "render/PhEnvironmentMap.hpp"
 #include "render/PhLightMapBaker.hpp"
 #include "render/PhPanoramaRenderer.hpp"
+#include "render/PhPostEffects.hpp"
 #include "render/PhSkyboxRenderer.hpp"
 #include "scene/3d/PhEditorOverlayRenderer.hpp"
 #include "scene/3d/PhScene3d.hpp"
@@ -89,6 +90,8 @@ struct PhScene3d::Impl {
   // until the next call. Empty when the scene has none.
   PhEnvironmentRenderData frameEnvironment;
   bool hasFrameEnvironment = false;
+  // Collected with it.
+  PhPostEffects frameEffects;
   PhRender3dRequests frameRequests;
 
   std::vector<PhComponent3d *> priorityHandlers;

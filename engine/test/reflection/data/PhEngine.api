@@ -4212,6 +4212,13 @@ type Scene3d.AudioSourceComponent3d : Component3d
   property playOnStart: bool
   property playing: bool
   property volume: float
+type Scene3d.BloomComponent3d : PostEffect3d
+  constructor()
+  property intensity: float
+  property radius: float
+  property softKnee: float
+  property threshold: float
+  property tint: Color
 type Scene3d.BonesComponent3d : Component3d
   constructor()
 type Scene3d.CalibrationBoardComponent3d : Component3d
@@ -4289,6 +4296,17 @@ type Scene3d.ColliderComponent3d : Component3d
   property surfaceAngularVelocity: Vector3f
   property surfaceLinearVelocity: Vector3f
   property trigger: bool
+type Scene3d.ColorGradingComponent3d : PostEffect3d
+  constructor()
+  property adjust: ColorAdjust
+  property brightness: float [transient]
+  property contrast: float [transient]
+  property gain: Color [transient]
+  property gamma: float [transient]
+  property hue: float [transient]
+  property lut: Ref<ColorLutResource>
+  property lutAmount: float
+  property saturation: float [transient]
 type Scene3d.Component3d : Component [scriptable]
   constructor()
   property node: Node3d [readonly]
@@ -4513,6 +4531,13 @@ type Scene3d.LegOdometryComponent3d : Component3d
   property status: Diagnostic [readonly] [transient]
   property travelled: double [m] [readonly] [transient]
   property yaw: double [deg] [readonly] [transient]
+type Scene3d.LensEffectsComponent3d : PostEffect3d
+  constructor()
+  property chromaticAberration: float
+  property grain: float
+  property grainSize: float
+  property vignette: float
+  property vignetteSoftness: float
 type Scene3d.LightComponent3d : LightSource3d
   constructor()
   property castShadows: bool
@@ -4677,6 +4702,7 @@ type Scene3d.PointCloudRendererComponent3d : Component3d
   property pointShape: PointShape
   property pointSize: float
   property sizeUnit: PointSizeUnit
+type Scene3d.PostEffect3d : Component3d [abstract]
 type Scene3d.ProjectorComponent3d : LightSource3d
   constructor()
   property aspectRatio: float [readonly]
@@ -4964,6 +4990,13 @@ type SceneComposite.EdgeBlendLayerComponent : LayerComponent
   property widthLeft: float [transient]
   property widthRight: float [transient]
   property widthTop: float [transient]
+type SceneComposite.GlowLayerComponent : LayerComponent
+  constructor()
+  property intensity: float
+  property radius: float
+  property softKnee: float
+  property threshold: float
+  property tint: Color
 type SceneComposite.GraphLayerComponent : LayerComponent
   constructor()
   method cancel() -> void

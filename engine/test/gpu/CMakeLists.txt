@@ -143,6 +143,19 @@ set_target_properties(PhPostProcessRenderTest PROPERTIES
 # Holds its own GPU device: one render test at a time (see the top).
 ph_gtest_discover_tests(PhPostProcessRenderTest PROPERTIES ${PH_GPU_TEST})
 
+add_executable(PhPostEffectsRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhPostEffectsRenderTest.cpp)
+
+target_link_libraries(PhPostEffectsRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhPostEffectsRenderTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+# Holds its own GPU device: one render test at a time (see the top).
+ph_gtest_discover_tests(PhPostEffectsRenderTest PROPERTIES ${PH_GPU_TEST})
+
 add_executable(PhSurfaceMaterialRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhSurfaceMaterialRenderTest.cpp)
 
 target_link_libraries(PhSurfaceMaterialRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)

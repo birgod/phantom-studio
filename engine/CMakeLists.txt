@@ -74,6 +74,10 @@ ph_compile_shaders(PhEngineShaders
         "sprite_grade_lut.frag|sprite.frag.hlsl|PH_SPRITE_GRADE PH_SPRITE_LUT"
         "tonemap.frag|tonemap.frag.hlsl|"
         "tonemap_edl.frag|tonemap.frag.hlsl|PH_TONEMAP_EDL"
+        "tonemap_effects.frag|tonemap.frag.hlsl|PH_TONEMAP_EDL PH_TONEMAP_EFFECTS"
+        "bloom_bright.frag|bloom.frag.hlsl|PH_BLOOM_BRIGHT"
+        "bloom_down.frag|bloom.frag.hlsl|PH_BLOOM_DOWN"
+        "bloom_up.frag|bloom.frag.hlsl|PH_BLOOM_UP"
         "ycocg_resolve.frag|ycocg_resolve.frag.hlsl|"
         "ycocg_resolve_alpha.frag|ycocg_resolve.frag.hlsl|PH_YCOCG_ALPHA"
 )
