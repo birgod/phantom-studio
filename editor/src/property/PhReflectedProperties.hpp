@@ -27,7 +27,7 @@ struct PhSceneObjectDirectoryEntry;
 // consumes:
 //
 //   {name, readonly, meta, typeName, typeLabel, value, (enumName/enumValues,
-//    refTypeName/valueName, elementKind/resizable, options)}
+//    refTypeName/valueName, elementKind/resizable, options, expressions)}
 //
 // typeName picks the editor; typeLabel names the reflected type for the row's
 // tooltip (an enum's own name, a reference's target type, List<T>).

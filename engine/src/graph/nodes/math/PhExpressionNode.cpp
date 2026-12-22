@@ -65,7 +65,12 @@ PhGraphPort *PhExpressionNode::pinNamed(const std::string &name) const {
 }
 
 void PhExpressionNode::syncPins() {
-  const std::string &error = _impl->expression.error();
+  // What it works with comes in at its pins, where a wire shows it.
+  const std::string error =
+      _impl->expression.references().empty()
+          ? _impl->expression.error()
+          : "@ is for the expression of a property: here, write a name and "
+            "wire the value to its pin";
   if (!error.empty())
     _impl->status.error(error);
   else
@@ -108,7 +113,8 @@ void PhExpressionNode::onUpdate(double deltaTime) {
 }
 
 void PhExpressionNode::process() {
-  if (!_impl->expression.error().empty())
+  if (!_impl->expression.error().empty() ||
+      !_impl->expression.references().empty())
     return;
   std::vector<PhExpressionValue> given;
   for (const std::string &name : _impl->expression.names()) {

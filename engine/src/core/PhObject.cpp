@@ -31,6 +31,7 @@ struct PhObject::Impl {
   std::unique_ptr<PhObjectScript> script;
   // Shared, not unique: that one would need the type to delete it.
   std::shared_ptr<PhAbsentValues> absent;
+  std::shared_ptr<PhObjectExpressions> expressions;
 };
 
 PhObject::PhObject() : PhObject(PhRandom::randId()) {}
@@ -77,6 +78,16 @@ PhAbsentValues *PhObject::absentValues() const { return _impl->absent.get(); }
 
 void PhObject::setAbsentValues(std::shared_ptr<PhAbsentValues> values) {
   _impl->absent = std::move(values);
+}
+
+PhObjectExpressions *PhObject::expressions() const {
+  return _impl->expressions.get();
+}
+
+void PhObject::setExpressions(
+    std::shared_ptr<PhObjectExpressions> expressions) {
+  _impl->expressions = std::move(expressions);
+  notifyPropertyChanged("expressions");
 }
 
 PhObjectScript *PhObject::script() const { return _impl->script.get(); }
@@ -196,6 +207,10 @@ void PhObject::notifyPropertyChanged(std::string_view property) {
   _impl->propertyChanged.notify(event);
 }
 
+// What PhObject's declaration says about its expressions, defined by the layer
+// that knows them (PhObjectExpressions); see phDeclareScriptMembers.
+void phDeclareExpressionMembers(PhType<PhObject> &type);
+
 PH_REGISTRATION {
   PhType<PhPropertyChangeEvent>("PropertyChangeEvent")
       .module("Core")
@@ -212,6 +227,7 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisible, false)
       .property("name", &PhObject::name, &PhObject::setName);
   phDeclareScriptMembers(type);
+  phDeclareExpressionMembers(type);
   type.method("reloadScript", &PhObject::reloadScript)
       .method("isInstanceOf", &PhObject::isInstanceOf)
       .params({"typeName"})

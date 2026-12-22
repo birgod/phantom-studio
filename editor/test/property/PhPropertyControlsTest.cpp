@@ -459,6 +459,59 @@ QtObject {
   }
 }
 
+// The formula of a row is typed under its value, and typing goes on while what
+// it comes to changes with every step.
+TEST_F(PhPropertyRowTest, AnExpressionIsShownAndTypedUnderTheValue) {
+  create(R"(prop: ({name: "position", typeName: "Vector3f",
+      value: {x: 1, y: 2, z: 3}, meta: {},
+      expressions: [{key: "position.x", part: "X", text: "time * 2",
+                     result: "4", error: "", driving: true}]})
+      property var sent: []
+      commitExpression: function(key, text) { sent.push(key + "=" + text) })");
+  const auto named = [&](const char *name) -> QQuickItem * {
+    QList<QQuickItem *> items;
+    collectItems(root.get(), items);
+    for (auto *item : items)
+      if (item->objectName() == name)
+        return item;
+    return nullptr;
+  };
+  auto *field = named("expression");
+  ASSERT_NE(field, nullptr);
+  EXPECT_EQ(field->property("text").toString(), "time * 2");
+  EXPECT_FALSE(named("expressionError")->isVisible());
+  EXPECT_FALSE(root->property("pDriven").toBool()) << "only its x is";
+
+  window.resize(400, 80);
+  window.show();
+  ASSERT_TRUE(QTest::qWaitForWindowExposed(&window));
+  field->forceActiveFocus();
+  field->setProperty("text", "time * 3");
+  QVariantMap prop =
+      root->property("prop").value<QJSValue>().toVariant().toMap();
+  QVariantMap formula = prop["expressions"].toList()[0].toMap();
+  formula["result"] = "5";
+  prop["expressions"] = QVariantList{formula};
+  root->setProperty("prop", prop);
+  QCoreApplication::processEvents();
+  ASSERT_EQ(named("expression"), field) << "not made anew under the hand";
+  EXPECT_EQ(field->property("text").toString(), "time * 3");
+  QMetaObject::invokeMethod(field, "editingFinished");
+  QCoreApplication::processEvents();
+  EXPECT_EQ(root->property("sent").value<QJSValue>().toVariant().toList(),
+            QVariantList{"position.x=time * 3"});
+
+  formula["error"] = "There is no object called Nobody";
+  prop["expressions"] = QVariantList{formula};
+  root->setProperty("prop", prop);
+  QCoreApplication::processEvents();
+  EXPECT_TRUE(named("expressionError")->isVisible());
+
+  root->setProperty("compact", true);
+  QCoreApplication::processEvents();
+  EXPECT_EQ(editor()->property("text").toString(), "X = time * 2");
+}
+
 // ⚠️ A credential in a list is masked whichever editor its rows get. A map whose
 // value type the panel could not read fell back to plain text rows, and the
 // RFID keys showed their bytes.

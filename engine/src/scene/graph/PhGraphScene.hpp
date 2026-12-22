@@ -48,8 +48,11 @@ public:
 
   std::vector<PhObject *> collectObjects() const override;
   PhObject *standInFor(const PhTypeInfo &type) override;
+  void previewExpressions() override;
 
 protected:
+  // The graph works them out, before its nodes run.
+  std::vector<PhObject *> expressionObjects() const override { return {}; }
   void onSceneLoad() override;
   void onSceneUnload() override;
   void onSceneStart() override;

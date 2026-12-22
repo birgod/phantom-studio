@@ -254,6 +254,7 @@ PH_REGISTRATION {
                 &PhNode3d::setEulerAngles)
       .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::Transient)
+      .meta(PhMeta::SavedAs, "rotation eulerHint")
       .meta(PhMeta::Label, "Rotation")
       .meta(PhMeta::Decimals, 2)
       .meta(PhMeta::Step, 0.1)

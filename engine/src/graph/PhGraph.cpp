@@ -4,6 +4,7 @@
 #include "audio/PhAudioBuffer.hpp"
 #include "core/PhLog.hpp"
 #include "core/PhString.hpp"
+#include "expression/PhExpressionRunner.hpp"
 #include "graph/PhContainerNode.hpp"
 #include "graph/PhGraphArchive.hpp"
 #include "graph/PhGraphAudioPreview.hpp"
@@ -128,6 +129,7 @@ struct PhGraph::Impl {
   bool ending = false;
   double time = 0.0;
   uint64_t frameIndex = 0;
+  PhExpressionRunner expressions;
   PhGraphExecution execution = PhGraphExecution::Continuous;
   std::shared_ptr<PhGraphRun> run;
   // PhGraphLibrary::revision as the parts were last brought up to date.
@@ -725,6 +727,7 @@ void PhGraph::onStart() {
   _impl->executor.startOver();
   _impl->time = 0.0;
   _impl->frameIndex = 0;
+  _impl->expressions.start([this] { return collectObjects(); });
   for (auto *n : _impl->container.nodes())
     if (_impl->plays(*n))
       n->startNode();
@@ -774,7 +777,11 @@ void PhGraph::onStop() {
   endGoingAndWait();
   for (auto *n : _impl->container.nodes())
     n->stopNode();
+  _impl->expressions.stop();
   _impl->executor.reset();
+}
+void PhGraph::previewExpressions() {
+  _impl->expressions.preview([this] { return collectObjects(); });
 }
 void PhGraph::onUpdate(double deltaTime) {
   if (!_impl->run)
@@ -787,6 +794,8 @@ void PhGraph::onUpdate(double deltaTime) {
   for (auto *n : _impl->container.nodes())
     n->updateNode(deltaTime);
   _impl->time += deltaTime;
+  // What a node is set to is current before it runs.
+  _impl->expressions.step([this] { return collectObjects(); }, deltaTime);
   if (_impl->execution == PhGraphExecution::OneShot && !_impl->run) {
     process();
     return;

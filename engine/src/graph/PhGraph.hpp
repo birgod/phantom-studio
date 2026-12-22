@@ -212,6 +212,10 @@ public:
   // The nodes at every depth, for whoever lists the objects it holds.
   std::vector<PhObject *> collectObjects() const;
 
+  // Works out the expressions on its nodes (PhObjectExpressions) without
+  // changing anything, for the editor to show while it stands still.
+  void previewExpressions();
+
 protected:
   void onLoad() override;
   void onUnload() override;

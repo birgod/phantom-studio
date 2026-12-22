@@ -2418,6 +2418,10 @@ void PhSceneRuntime::checkModified(bool changed, bool running) {
 void PhSceneRuntime::publishObjectDirectory() {
   if (!_impl->scene)
     return;
+  // What the expressions of a scene that does not run come to: a panel reads
+  // it here, right after the edit, undo or load that changed it.
+  if (_impl->scene->sceneState() == PhScene::SceneState::Stopped)
+    _impl->scene->previewExpressions();
   auto directory = std::make_shared<PhSceneObjectDirectory>(
       buildSceneObjectDirectory(*_impl->scene));
 

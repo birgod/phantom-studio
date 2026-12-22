@@ -155,6 +155,7 @@ std::optional<double> constantNamed(std::string_view name) {
 enum class Do : uint8_t {
   Push, // number
   Give, // given[index]
+  Read, // given[names + index]
   Negate,
   Not,
   Add,
@@ -211,8 +212,9 @@ size_t fullWidthAt(std::string_view text) {
 class Reader {
 public:
   Reader(std::string_view text, std::vector<Step> &steps,
-         std::vector<std::string> &names)
-      : _text(text), _steps(steps), _names(names) {}
+         std::vector<std::string> &names,
+         std::vector<PhExpressionReference> &references)
+      : _text(text), _steps(steps), _names(names), _references(references) {}
 
   void read() {
     next();
@@ -235,6 +237,7 @@ private:
   std::string_view _token; // empty at the end
   std::vector<Step> &_steps;
   std::vector<std::string> &_names;
+  std::vector<PhExpressionReference> &_references;
   int _depth = 0;
 
   struct Deeper {
@@ -282,13 +285,11 @@ private:
       }
       return end;
     }
-    if (startsName(c)) {
-      size_t end = 1;
-      while (end < rest.size() && inName(rest[end]) &&
-             !fullWidthAt(rest.substr(end)))
-        ++end;
-      return end;
-    }
+    if (startsName(c))
+      return nameLength(rest);
+    // Which object, all of it one token: "Front Light" is not two names there.
+    if (c == '@')
+      return objectLength(rest);
     for (const std::string_view two :
          {"**", "<=", ">=", "==", "!=", "&&", "||"})
       if (rest.starts_with(two))
@@ -302,6 +303,54 @@ private:
     if (c == '&' || c == '|')
       throw Unreadable{std::format("Write {}{}", c, c)};
     throw Unreadable{std::format("\"{}\" means nothing in an expression", c)};
+  }
+
+  static size_t nameLength(std::string_view rest) {
+    size_t end = 0;
+    while (end < rest.size() && inName(rest[end]) &&
+           !fullWidthAt(rest.substr(end)))
+      ++end;
+    return end;
+  }
+
+  // Of a name in quotes or without, with what is around it; 0 for none.
+  static size_t quotedLength(std::string_view rest) {
+    if (!rest.starts_with('"'))
+      return nameLength(rest);
+    const size_t end = rest.find('"', 1);
+    if (end == std::string_view::npos)
+      throw Unreadable{"A \" is not closed"};
+    return end + 1;
+  }
+
+  static size_t objectLength(std::string_view rest) {
+    constexpr std::string_view kNoName =
+        "After @ comes the name of an object: @Slider.value, or "
+        "@\"Front Light\".intensity";
+    size_t end = 1;
+    if (rest.substr(end).starts_with('[')) {
+      const size_t close = rest.find(']');
+      if (close == std::string_view::npos || close == end + 1)
+        throw Unreadable{std::string(kNoName)};
+      return close + 1;
+    }
+    for (;;) {
+      const size_t name = quotedLength(rest.substr(end));
+      if (name == 0)
+        throw Unreadable{std::string(kNoName)};
+      end += name;
+      if (!rest.substr(end).starts_with('/'))
+        break;
+      ++end;
+    }
+    if (rest.substr(end).starts_with('#')) {
+      const size_t type = nameLength(rest.substr(end + 1));
+      if (type == 0)
+        throw Unreadable{"After # comes the type of a component: "
+                         "@Lamp#LightComponent3d.intensity"};
+      end += 1 + type;
+    }
+    return end;
   }
 
   bool take(std::string_view token) {
@@ -433,6 +482,10 @@ private:
 
   void picked() {
     single();
+    parts();
+  }
+
+  void parts() {
     while (take(".")) {
       const std::string_view wanted = _token;
       int components = 0;
@@ -479,6 +532,10 @@ private:
       _steps.push_back({.number = number});
       return;
     }
+    if (token[0] == '@') {
+      reference();
+      return;
+    }
     if (!startsName(token[0]) || token == "and" || token == "or" ||
         token == "not")
       throw Unreadable{std::format("A value is missing before {}", token)};
@@ -487,6 +544,49 @@ private:
       call(token);
     else
       name(token);
+  }
+
+  // @Name.property; what follows that is parts of the property's value.
+  void reference() {
+    const std::string_view token = _token;
+    PhExpressionReference reference;
+    reference.at = static_cast<size_t>(token.data() - _text.data());
+    reference.length = token.size();
+    std::string_view object = token.substr(1);
+    if (object.starts_with('[')) {
+      reference.byId = true;
+      reference.object = object.substr(1, object.size() - 2);
+    } else {
+      bool quoted = false;
+      size_t end = 0;
+      for (; end < object.size() && (quoted || object[end] != '#'); ++end)
+        if (object[end] == '"')
+          quoted = !quoted;
+        else
+          reference.object += object[end];
+      if (end < object.size())
+        reference.component = object.substr(end + 1);
+    }
+    next();
+    if (!take(".") || _token.empty() || !startsName(_token[0]))
+      throw Unreadable{std::format("After {} comes a dot and one of its "
+                                   "properties, such as {}.value",
+                                   token, token)};
+    reference.property = _token;
+    next();
+    emit(Do::Read, static_cast<int>(_references.size()));
+    _references.push_back(std::move(reference));
+    const size_t mine = _references.size() - 1;
+    const size_t before = _steps.size();
+    if (_token == ".")
+      parts();
+    // The first parts taken of it are what is used of it.
+    if (_steps.size() > before) {
+      const Step &first = _steps[before];
+      _references[mine].parts = 0;
+      for (int i = 0; i < first.count; ++i)
+        _references[mine].parts |= 1u << ((first.index >> (2 * i)) & 3);
+    }
   }
 
   void call(std::string_view called) {
@@ -706,6 +806,7 @@ Value pickOf(const Value &from, int components, int count) {
 struct PhExpression::Program {
   std::vector<Step> steps;
   std::vector<std::string> names;
+  std::vector<PhExpressionReference> references;
   std::string error;
 };
 
@@ -714,10 +815,11 @@ PhExpression::PhExpression() : PhExpression(std::string_view{}) {}
 PhExpression::PhExpression(std::string_view text) {
   auto program = std::make_shared<Program>();
   try {
-    Reader(text, program->steps, program->names).read();
+    Reader(text, program->steps, program->names, program->references).read();
   } catch (const Unreadable &unreadable) {
     program->steps.clear();
     program->names.clear();
+    program->references.clear();
     program->error = unreadable.why;
   }
   _program = std::move(program);
@@ -727,6 +829,10 @@ const std::string &PhExpression::error() const { return _program->error; }
 
 const std::vector<std::string> &PhExpression::names() const {
   return _program->names;
+}
+
+const std::vector<PhExpressionReference> &PhExpression::references() const {
+  return _program->references;
 }
 
 std::optional<PhExpressionValue>
@@ -742,6 +848,8 @@ PhExpression::evaluate(std::span<const PhExpressionValue> given,
   if (given.size() < _program->names.size())
     return fail(
         std::format("There is no value for {}", _program->names[given.size()]));
+  if (given.size() < _program->names.size() + _program->references.size())
+    return fail("There is no value for the properties it reads");
 
   std::vector<Value> stack;
   const auto pop = [&] {
@@ -757,6 +865,10 @@ PhExpression::evaluate(std::span<const PhExpressionValue> given,
         break;
       case Do::Give:
         stack.push_back(given[static_cast<size_t>(step.index)]);
+        break;
+      case Do::Read:
+        stack.push_back(
+            given[_program->names.size() + static_cast<size_t>(step.index)]);
         break;
       case Do::Negate: {
         const Value value = pop();

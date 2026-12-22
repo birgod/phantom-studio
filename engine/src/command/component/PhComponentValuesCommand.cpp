@@ -83,7 +83,8 @@ void PhComponentValuesCommand::takeValuesFrom(PhObject &source) {
     if (a && b && *a == *b)
       continue;
     PhVariant value = PhPropertyEditSession::read(&source, key);
-    if (!value.isValid())
+    // Having no expressions is as much a value as having some.
+    if (!value.isValid() && key != "expressions")
       continue;
     _edits.push_back(
         std::make_unique<PhSetPropertyCommand>(target, key, std::move(value)));

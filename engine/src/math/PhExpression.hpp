@@ -30,6 +30,23 @@ struct PH_API PhExpressionValue {
   bool isFinite() const;
 };
 
+// A property of an object an expression reads: "@Slider.value". Which object
+// that is, is for whoever evaluates it to find (PhExpressionNames).
+struct PH_API PhExpressionReference {
+  // Where it says which object, from the @ up to the dot before the property.
+  size_t at = 0;
+  size_t length = 0;
+  // Its name, a path of names ("Group/Slider"), "self", or its id: "@[id]".
+  std::string object;
+  bool byId = false;
+  // The component of it that is meant, by its type: "@Lamp#LightComponent3d".
+  std::string component;
+  std::string property;
+  // Which of the property's numbers are used, a bit for each: those picked
+  // right after it, or all.
+  unsigned parts = 0b1111;
+};
+
 // A formula someone typed: "sin(time * 2) * 0.5 + 0.5". It reads numbers and
 // gives numbers, and there is nothing else it can do, so one that came with
 // somebody's project is safe to run.
@@ -41,7 +58,9 @@ struct PH_API PhExpressionValue {
 // down wraps like one that counts up.
 //
 // A name that is no function and no constant (pi, tau, true, false) is a value
-// whoever evaluates it gives: names() says which.
+// whoever evaluates it gives: names() says which. So is a property of an
+// object, @Name.property, with quotes when the name is more than letters and
+// digits: @"Front Light".intensity. references() says which.
 //
 // Read once, evaluated from any thread.
 class PH_API PhExpression {
@@ -55,8 +74,12 @@ public:
   // The names it asks for, each once, in the order they are written.
   const std::vector<std::string> &names() const;
 
-  // Its value, with one of `given` for each of names(). Nothing when it could
-  // not be read, or the values do not go together; `error` then says why.
+  // The properties it reads, in the order they are written.
+  const std::vector<PhExpressionReference> &references() const;
+
+  // Its value, with one of `given` for each of names() and then for each of
+  // references(). Nothing when it could not be read, or the values do not go
+  // together; `error` then says why.
   std::optional<PhExpressionValue>
   evaluate(std::span<const PhExpressionValue> given,
            std::string *error = nullptr) const;

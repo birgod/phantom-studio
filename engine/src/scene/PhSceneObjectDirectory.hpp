@@ -42,6 +42,15 @@ struct PH_API PhSceneAbsentComponent {
   int index = -1;
 };
 
+// An expression on the object (PhObjectExpressions).
+struct PH_API PhSceneObjectExpression {
+  std::string key; // "position.x"
+  std::string text;
+  PhVariant result; // nothing when it has no answer
+  std::string error;
+  bool driving = false; // the property has its value now
+};
+
 struct PH_API PhSceneObjectDirectoryEntry {
   std::string id;
   std::string parentId;
@@ -79,6 +88,7 @@ struct PH_API PhSceneObjectDirectoryEntry {
   // Graph nodes only. In the snapshot, so a caller wiring the graph reads the
   // ports with the rest of the tree instead of reaching into the live scene.
   std::vector<PhSceneObjectPort> ports;
+  std::vector<PhSceneObjectExpression> expressions;
   // Nodes only: the components it keeps for plugins that are not loaded.
   std::vector<PhSceneAbsentComponent> absentComponents;
   int siblingIndex = -1;
@@ -109,5 +119,7 @@ struct PH_API PhSceneObjectDirectory {
                bool includeHidden = false) const;
 };
 
+PH_API std::vector<PhSceneObjectExpression>
+describeExpressions(const PhObject &object);
 PH_API PhSceneObjectDirectoryEntry describeSceneObject(const PhObject &object);
 PH_API PhSceneObjectDirectory buildSceneObjectDirectory(const PhScene &scene);

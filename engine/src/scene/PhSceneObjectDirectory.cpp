@@ -2,6 +2,7 @@
 
 #include "PhEngine.hpp"
 #include "core/PhObject.hpp"
+#include "expression/PhObjectExpressions.hpp"
 #include "graph/PhContainerNode.hpp"
 #include "graph/PhGraphInterfaceNode.hpp"
 #include "graph/PhGraphNode.hpp"
@@ -192,34 +193,31 @@ void appendResourceReference(std::vector<PhSceneResourceReference> &out,
 std::vector<PhSceneResourceReference>
 resourceReferences(const PhObject &object) {
   std::vector<PhSceneResourceReference> out;
-  auto *type = object.typeInfo();
-  if (!type)
-    return out;
+  std::vector<std::string> seen;
+  forEachRowProperty(object, [&](const PhPropertyInfo &property, void *at) {
+    const PhTypeInfo *referred = property.refType();
+    const PhTypeInfo *element = property.elementRefType();
+    const std::string name = property.name();
+    if ((!referred && !element) || std::ranges::find(seen, name) != seen.end())
+      return;
+    seen.push_back(name);
+    PhVariant value = property.getValue(at);
 
-  for (size_t i = 0; i < type->propertyCount(); ++i) {
-    auto *property = type->getPropertyAt(i);
-    const std::string name = property->name();
-    PhVariant value = property->getValue(const_cast<PhObject *>(&object));
-
-    if (const PhTypeInfo *referred = property->refType()) {
+    if (referred) {
       appendResourceReference(out, name, referred->name(), value.objectRef());
-      continue;
+      return;
     }
-
-    const PhTypeInfo *element = property->elementRefType();
-    if (!element)
-      continue;
 
     void *containerPtr =
         value.isRawRef() ? value.rawPtr() : value.objectRef().get();
     if (!containerPtr)
-      continue;
+      return;
     auto *containerType = PhTypeRegistry::findType(&value.typeInfo());
     auto *containerInfo = containerType && containerType->isContainer()
                               ? containerType->containerInfo()
                               : nullptr;
     if (!containerInfo)
-      continue;
+      return;
 
     const size_t count = containerInfo->getSize(containerPtr);
     for (size_t index = 0; index < count; ++index) {
@@ -228,7 +226,7 @@ resourceReferences(const PhObject &object) {
           containerInfo->getAt(containerPtr, index).objectRef(),
           static_cast<int>(index));
     }
-  }
+  });
   return out;
 }
 
@@ -279,6 +277,18 @@ PhSceneObjectDirectory::childObjects(std::string_view parentId,
   return entries;
 }
 
+std::vector<PhSceneObjectExpression>
+describeExpressions(const PhObject &object) {
+  std::vector<PhSceneObjectExpression> out;
+  for (const auto &[key, entry] : PhObjectExpressions::of(object))
+    out.push_back({.key = key,
+                   .text = entry.text,
+                   .result = entry.result,
+                   .error = entry.error,
+                   .driving = PhObjectExpressions::isDriving(object, key)});
+  return out;
+}
+
 PhSceneObjectDirectoryEntry describeSceneObject(const PhObject &object) {
   PhSceneObjectDirectoryEntry entry;
   entry.id = object.id();
@@ -306,6 +316,7 @@ PhSceneObjectDirectoryEntry describeSceneObject(const PhObject &object) {
   entry.unsupportedFeature = unsupportedPhysicsFeature(object);
   entry.unsupportedProperties = unsupportedPhysicsProperties(object);
   entry.resourceReferences = resourceReferences(object);
+  entry.expressions = describeExpressions(object);
   if (auto *so = dynamic_cast<const PhNode *>(&object)) {
     entry.locked = so->isLocked();
     entry.lockedInHierarchy = so->isLockedInHierarchy();
@@ -389,6 +400,15 @@ PH_REGISTRATION {
       .property("dataType", &PhSceneObjectPort::dataType)
       .property("drivesProperty", &PhSceneObjectPort::drivesProperty);
 
+  PhType<PhSceneObjectExpression>("SceneObjectExpression")
+      .module("Scene")
+      .constructor<>()
+      .property("key", &PhSceneObjectExpression::key)
+      .property("text", &PhSceneObjectExpression::text)
+      .property("result", &PhSceneObjectExpression::result)
+      .property("error", &PhSceneObjectExpression::error)
+      .property("driving", &PhSceneObjectExpression::driving);
+
   PhType<PhSceneAbsentComponent>("SceneAbsentComponent")
       .module("Scene")
       .constructor<>()
@@ -420,6 +440,7 @@ PH_REGISTRATION {
       .property("unsupportedProperties",
                 &PhSceneObjectDirectoryEntry::unsupportedProperties)
       .property("ports", &PhSceneObjectDirectoryEntry::ports)
+      .property("expressions", &PhSceneObjectDirectoryEntry::expressions)
       .property("absentComponents",
                 &PhSceneObjectDirectoryEntry::absentComponents);
 

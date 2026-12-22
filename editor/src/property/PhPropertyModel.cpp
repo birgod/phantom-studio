@@ -32,6 +32,7 @@
 #include <command/component/PhMoveComponentCommand.hpp>
 #include <command/component/PhRemoveComponentCommand.hpp>
 #include <command/graph/PhPropertyPinCommand.hpp>
+#include <command/property/PhSetExpressionCommand.hpp>
 #include <core/PhColor.hpp>
 #include <core/PhDateTime.hpp>
 #include <core/PhDiagnostic.hpp>
@@ -41,6 +42,8 @@
 #include <core/PhObject.hpp>
 #include <core/PhObjectMeta.hpp>
 #include <core/PhObjectRegistry.hpp>
+#include <expression/PhExpressionNames.hpp>
+#include <expression/PhObjectExpressions.hpp>
 #include <graph/PhContainerNode.hpp>
 #include <graph/PhGraphConnection.hpp>
 #include <graph/PhGraphContainer.hpp>
@@ -663,9 +666,15 @@ void PhPropertyModel::refreshLiveRows() {
     const QString prefix = card.value("index").toString() + ':';
     for (const QVariant &row : card.value("properties").toList())
       if (const QVariantMap fields = row.toMap();
-          fields.value("readonly").toBool())
+          fields.value("readonly").toBool() || fields.contains("expressions"))
         live.insert(prefix + fields.value("name").toString(), fields);
   }
+  // A transform an expression moves.
+  if (const auto node = buildNodeSnapshot(*directory, _nodeId))
+    for (const QVariant &row : node->transformRows)
+      if (const QVariantMap fields = row.toMap();
+          fields.contains("expressions"))
+        live.insert("node:" + fields.value("name").toString(), fields);
   if (live == _liveRows)
     return;
   _liveRows = std::move(live);
@@ -4402,6 +4411,45 @@ makeMemberEdit(PhObject *object, std::string_view row, const QVariant &typed) {
 
 } // namespace
 
+namespace {
+
+// A row says which expressions its property has, by the names people gave the
+// objects in them: {key, part ("X", empty for all of it), text, result, error,
+// driving}.
+void appendExpressions(QVariantList &rows,
+                       const std::vector<PhSceneObjectExpression> &expressions,
+                       const PhExpressionNames &names) {
+  for (QVariant &row : rows) {
+    QVariantMap fields = row.toMap();
+    const std::string name = fields.value("name").toString().toStdString();
+    const std::string_view parts =
+        fields.value("typeName").toString() == "Color" ? "RGBA" : "XYZW";
+    QVariantList mine;
+    for (const PhSceneObjectExpression &each : expressions) {
+      const PhObjectExpressions::Target target(each.key);
+      if (target.property != name)
+        continue;
+      QVariantMap map;
+      map["key"] = QString::fromStdString(each.key);
+      map["part"] =
+          target.part < 0
+              ? QString()
+              : QString(QLatin1Char(parts[static_cast<size_t>(target.part)]));
+      map["text"] = QString::fromStdString(names.shown(each.text));
+      map["result"] = phPortValueText(each.result);
+      map["error"] = QString::fromStdString(each.error);
+      map["driving"] = each.driving;
+      mine.append(map);
+    }
+    if (mine.isEmpty())
+      continue;
+    fields["expressions"] = mine;
+    row = fields;
+  }
+}
+
+} // namespace
+
 // Single reflection-driven property builder shared by every inspectable object
 // (scene, resource, 2D/3D component) and by the settings panel. Produces a
 // uniform descriptor list: {name, readonly, meta, typeName, value,
@@ -4566,6 +4614,14 @@ QVariantList phReflectedPropertiesFor(void *object, PhTypeInfo *typeInfo) {
   }
 
   phLabelRowTypes(props, typeInfo);
+  static PhTypeInfo *const objectType = PhTypeRegistry::getType<PhObject>();
+  if (typeInfo->isDerivedFrom(objectType))
+    if (const auto *self =
+            static_cast<PhObject *>(typeInfo->castTo(object, objectType));
+        self && self->expressions())
+      if (const auto expressions = describeExpressions(*self);
+          !expressions.empty())
+        appendExpressions(props, expressions, PhExpressionNames(*self));
   return props;
 }
 
@@ -4885,6 +4941,8 @@ QVariantList phReflectedPropertiesFor(const PhSceneObjectDirectoryEntry &entry,
   }
 
   phLabelRowTypes(props, typeInfo);
+  if (!entry.expressions.empty())
+    appendExpressions(props, entry.expressions, PhExpressionNames(entry.id));
   return props;
 }
 
@@ -5171,8 +5229,9 @@ void phFillCardState(QVariantMap &m, const std::string &id,
            : QString();
   m["canReset"] = type && type->constructorCount() > 0;
   QVariantList actions;
-  if (type)
-    for (const PhMethodInfo &method : type->methods())
+  for (const PhTypeInfo *each :
+       type ? type->lineage() : std::vector<const PhTypeInfo *>())
+    for (const PhMethodInfo &method : each->methods())
       if (const std::string label = method.meta(PhMeta::ComponentAction);
           !label.empty())
         actions.append(QVariantMap{
@@ -6892,7 +6951,109 @@ void PhPropertyModel::showPropertyMenu(const QString &target, int index,
           });
     }
   }
+  if (editable)
+    addExpressionActions(*menu, target, index, property);
   menu->popup(QCursor::pos());
+}
+
+namespace {
+
+// What an expression begins as: the value there is.
+std::string phExpressionStart(const PhExpressionValue &value) {
+  if (value.truth)
+    return value.v[0] != 0.0 ? "true" : "false";
+  std::string text;
+  for (int i = 0; i < value.width; ++i)
+    text +=
+        (i ? ", " : "") +
+        QString::number(value.v[static_cast<size_t>(i)], 'g', 6).toStdString();
+  return value.width == 1
+             ? text
+             : "vec" + std::to_string(value.width) + "(" + text + ")";
+}
+
+} // namespace
+
+void PhPropertyModel::addExpressionActions(QMenu &menu, const QString &target,
+                                           int index,
+                                           const std::string &property) {
+  const auto where = rowTarget(target, index);
+  const auto runtime = runtimeForSceneId(_sceneId);
+  if (!where || !runtime)
+    return;
+  struct Choice {
+    std::string key;
+    QString text;
+    std::string start; // empty to take it away
+  };
+  std::vector<Choice> choices;
+  runtime->runTaskSync([&](PhScene &scene) {
+    const PhObject *object = where(scene);
+    const auto now =
+        object ? PhObjectExpressions::read(*object, property) : std::nullopt;
+    if (!now || !PhObjectExpressions::whyNot(*object, property).empty())
+      return;
+    const auto &entries = PhObjectExpressions::of(*object);
+    choices.push_back(entries.contains(property)
+                          ? Choice{property, tr("Remove the Expression"), {}}
+                          : Choice{property, tr("Set by an Expression"),
+                                   phExpressionStart(*now)});
+    const bool color =
+        object->getProperty(property).getAs<PhColor>() != nullptr;
+    for (int i = 0; now->width > 1 && i < now->width; ++i) {
+      const char part = (color ? "rgba" : "xyzw")[i];
+      const std::string key = property + "." + part;
+      const QString label = QString(QLatin1Char(part)).toUpper();
+      choices.push_back(
+          entries.contains(key)
+              ? Choice{key, tr("Remove the Expression of %1").arg(label), {}}
+              : Choice{key, tr("Set %1 by an Expression").arg(label),
+                       phExpressionStart(now->v[static_cast<size_t>(i)])});
+    }
+  });
+  if (choices.empty())
+    return;
+  menu.addSeparator();
+  for (const Choice &choice : choices)
+    connect(menu.addAction(choice.text), &QAction::triggered, this, [=, this] {
+      setExpression(target, index, QString::fromStdString(choice.key),
+                    QString::fromStdString(choice.start));
+    });
+}
+
+void PhPropertyModel::setExpression(const QString &target, int index,
+                                    const QString &key, const QString &text) {
+  const auto where = rowTarget(target, index);
+  const auto runtime = runtimeForSceneId(_sceneId);
+  if (!where || !runtime)
+    return;
+  runtime->runTaskSync([key = key.toStdString(),
+                        text = text.trimmed().toStdString(), where,
+                        others = _selectionOthers, cs = _cs](PhScene &scene) {
+    PhObject *object = where(scene);
+    if (!object)
+      return;
+    std::vector<PhObject *> objects = counterparts(
+        scene, object, others, PhObjectExpressions::Target(key).property);
+    objects.insert(objects.begin(), object);
+    std::vector<std::unique_ptr<PhCommand>> planned;
+    for (PhObject *each : objects) {
+      auto command = std::make_unique<PhSetExpressionCommand>(each, key, text);
+      if (command->whyNot().empty())
+        planned.push_back(std::move(command));
+    }
+    const PhCommandGroupScope group(cs, planned.size(), "Set Expressions");
+    for (auto &command : planned) {
+      if (cs)
+        cs->execute(std::move(command));
+      else
+        command->execute();
+    }
+  });
+  if (target == "object")
+    refreshObjectSnapshot(true);
+  else
+    refreshAfterRuntimePropertyEdit(runtime, [this] { refreshComponents(); });
 }
 
 void PhPropertyModel::showTransformMenu() {

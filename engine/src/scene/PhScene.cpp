@@ -1,6 +1,7 @@
 #include "scene/PhScene.hpp"
 
 #include "asset/PhAssetMeta.hpp"
+#include "expression/PhExpressionRunner.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "reflection/PhReflection.hpp"
 #include "scene/PhCameraFeed.hpp"
@@ -20,6 +21,7 @@ struct PhScene::Impl {
   uint32_t renderWidth = 1920;
   uint32_t renderHeight = 1080;
   double contentTime = 0.0;
+  PhExpressionRunner expressions;
 };
 
 PhScene::PhScene(SceneType type) : _impl(std::make_unique<Impl>()) {
@@ -68,6 +70,7 @@ void PhScene::start() {
     load();
   }
   _impl->sceneState = SceneState::Running;
+  _impl->expressions.start([this] { return expressionObjects(); });
   onSceneStart();
 }
 
@@ -76,6 +79,8 @@ void PhScene::stop() {
     return;
   }
   onSceneStop();
+  // After whatever sets properties as it stops: that stays.
+  _impl->expressions.stop();
   _impl->sceneState = SceneState::Stopped;
 }
 
@@ -83,10 +88,24 @@ void PhScene::update(double deltaTime) {
   if (_impl->sceneState != SceneState::Running) {
     return;
   }
-  onSceneUpdate(deltaTime);
+  step(deltaTime);
 }
 
-void PhScene::step(double deltaTime) { onSceneUpdate(deltaTime); }
+void PhScene::step(double deltaTime) {
+  onSceneUpdate(deltaTime);
+  // Last: what a graph, a script or a timeline put in the same property gives
+  // way, and what they put in others is read as it now is.
+  if (_impl->sceneState != SceneState::Stopped)
+    _impl->expressions.step([this] { return expressionObjects(); }, deltaTime);
+}
+
+void PhScene::previewExpressions() {
+  _impl->expressions.preview([this] { return expressionObjects(); });
+}
+
+std::vector<PhObject *> PhScene::expressionObjects() const {
+  return collectObjects();
+}
 
 void PhScene::advanceContent(double seconds) {
   _impl->contentTime = seconds;

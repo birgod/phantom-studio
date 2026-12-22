@@ -439,3 +439,15 @@ set_target_properties(PhExpressionNodeTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhExpressionNodeTest)
+
+add_executable(PhPropertyExpressionTest ${CMAKE_CURRENT_SOURCE_DIR}/PhPropertyExpressionTest.cpp)
+
+target_link_libraries(PhPropertyExpressionTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhPropertyExpressionTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhPropertyExpressionTest)

@@ -98,6 +98,9 @@ public:
   // The same, at `seconds` on the clock all scenes share. Every step of a
   // runtime does it, whether the scene plays or not.
   void advanceContent(double seconds);
+  // Works out the expressions on its objects (PhObjectExpressions) without
+  // changing anything, for the editor to show while the scene is stopped.
+  virtual void previewExpressions();
   // The moment this step shows, for what moves by itself. ⚠️ Not the wall
   // clock: a step is drawn several times, for its views and its outputs, and
   // each must show the same moment. 0 in a scene nothing steps (a thumbnail).
@@ -226,6 +229,9 @@ protected:
   virtual void onScenePause();
   virtual void onSceneResume();
   virtual void onSceneUpdate(double deltaTime);
+  // The objects whose expressions the scene works out; not those of something
+  // on it that does so itself.
+  virtual std::vector<PhObject *> expressionObjects() const;
 
   void setSceneState(SceneState state);
 };

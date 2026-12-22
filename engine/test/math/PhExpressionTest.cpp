@@ -266,3 +266,52 @@ TEST(PhExpressionTest, TakesWhatAWireCarries) {
   ASSERT_TRUE(vector);
   EXPECT_FLOAT_EQ(vector->y(), 2.0f);
 }
+
+// Which object a name is, is for whoever evaluates it; here only what is said.
+TEST(PhExpressionTest, ReadsPropertiesOfObjects) {
+  const std::string text = "@Slider.value * 2 + @\"Front Light\"."
+                           "color.r / @[a-1]#LightComponent3d.gain";
+  // An id says all there is to say.
+  EXPECT_NE(readError(text), "");
+
+  const PhExpression expression(
+      "@Slider.value * 2 + @\"Front Light\".color.rb.y "
+      "- @Left/Lamp#LightComponent3d.gain + @[a-1].x + time");
+  ASSERT_EQ(expression.error(), "");
+  const auto &references = expression.references();
+  ASSERT_EQ(references.size(), 4u);
+  EXPECT_EQ(references[0].object, "Slider");
+  EXPECT_EQ(references[0].property, "value");
+  EXPECT_EQ(references[0].at, 0u);
+  EXPECT_EQ(references[0].length, 7u);
+  EXPECT_EQ(references[0].parts, 0b1111u);
+  EXPECT_EQ(references[1].object, "Front Light");
+  EXPECT_EQ(references[1].property, "color");
+  EXPECT_EQ(references[1].parts, 0b0101u) << "red and blue";
+  EXPECT_EQ(references[2].object, "Left/Lamp");
+  EXPECT_EQ(references[2].component, "LightComponent3d");
+  EXPECT_TRUE(references[3].byId);
+  EXPECT_EQ(references[3].object, "a-1");
+  EXPECT_EQ(expression.names(), std::vector<std::string>{"time"});
+
+  Value color;
+  color.width = 4;
+  color.v = {0.1, 0.2, 0.3, 1.0};
+  // The names first, then the properties.
+  const std::vector<Value> given{100.0, 5.0, color, 1.0, 1000.0};
+  const auto value = expression.evaluate(given);
+  ASSERT_TRUE(value);
+  EXPECT_DOUBLE_EQ(value->v[0], 10.0 + 0.3 - 1.0 + 1000.0 + 100.0);
+}
+
+TEST(PhExpressionTest, SaysHowAPropertyIsWritten) {
+  EXPECT_NE(readError("@").find("name of an object"), std::string::npos);
+  EXPECT_NE(readError("@Slider").find("@Slider.value"), std::string::npos);
+  EXPECT_NE(readError("@Slider * 2").find("@Slider.value"), std::string::npos);
+  EXPECT_NE(readError("@\"Slider.value").find("not closed"), std::string::npos);
+  EXPECT_NE(readError("@[].value"), "");
+  EXPECT_NE(readError("@Lamp#.value").find("type of a component"),
+            std::string::npos);
+  // Divided by a number, not in a group.
+  EXPECT_DOUBLE_EQ(numberOf("@a.x/2", {6.0}), 3.0);
+}

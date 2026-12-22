@@ -154,6 +154,8 @@ std::vector<PhObject *> PhGraphScene::collectObjects() const {
   return _impl->graph.collectObjects();
 }
 
+void PhGraphScene::previewExpressions() { _impl->graph.previewExpressions(); }
+
 PhObject *PhGraphScene::standInFor(const PhTypeInfo &type) {
   return _impl->graph.typeInfo()->isDerivedFrom(&type) ? &_impl->graph
                                                        : nullptr;

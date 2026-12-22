@@ -8,6 +8,7 @@
 #include <command/PhCommandServer.hpp>
 #include <core/PhProviderServer.hpp>
 #include <core/PhRef.hpp>
+#include <expression/PhObjectExpressions.hpp>
 #include <graph/PhContainerNode.hpp>
 #include <graph/PhGraphNode.hpp>
 #include <graph/PhGraphPort.hpp>
@@ -25,6 +26,7 @@
 #include <resource/3d/PhGraphMaterial3dResource.hpp>
 #include <resource/3d/PhLitMaterial3dResource.hpp>
 #include <resource/3d/PhPrimitiveMeshResources.hpp>
+#include <resource/PhResourceServer.hpp>
 #include <resource/ai/PhAiModelResource.hpp>
 #include <resource/calibration/PhProjectorCalibratorResource.hpp>
 #include <resource/device/PhWebCameraResource.hpp>
@@ -36,6 +38,7 @@
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/3d/components/PhCameraComponent3d.hpp>
+#include <scene/3d/components/PhLightComponent3d.hpp>
 #include <scene/3d/components/PhMediaPlayerComponent3d.hpp>
 #include <scene/PhSceneObjectDirectory.hpp>
 #include <scene/PhSceneRuntime.hpp>
@@ -1280,6 +1283,90 @@ TEST_F(PhPropertyEditsTest, UndoingARotationTakesItsAnglesBack) {
   scenes->unregisterScene(sceneName);
 }
 
+// An expression typed in the panel goes on every selected object, keeps the
+// objects it names by id and shows them by name, and says what it comes to.
+TEST_F(PhPropertyEditsTest, AnExpressionIsSetFromTheRow) {
+  auto *scenes = PhEngine::instance().findSubsystem<PhSceneServer>();
+  auto *commands = PhEngine::instance().findSubsystem<PhCommandServer>();
+  constexpr auto sceneName = "property-expression-test";
+  auto scene = std::make_shared<PhScene3d>();
+  auto *slider = scene->createNode("Slider");
+  auto *a = scene->createNode("A");
+  auto *b = scene->createNode("B");
+  slider->transform().setPosition({3.0f, 0.0f, 0.0f});
+  a->transform().setPosition({1.0f, 0.0f, 0.0f});
+  a->addComponent(std::make_shared<PhLightComponent3d>());
+  ASSERT_TRUE(scenes->registerScene(sceneName, scene));
+  auto runtime = scenes->findRuntimeForSceneId(scene->id());
+  runtime->setThreaded(true);
+  const auto onScene = [&](auto &&act) {
+    runtime->runTaskSync([&](PhScene &) { act(); });
+  };
+  const auto count = [&](PhNode3d *node) {
+    size_t found = 0;
+    onScene([&] { found = PhObjectExpressions::of(*node).size(); });
+    return found;
+  };
+  {
+    PhSelectionModel selection;
+    selection.pick(PhSelectionModel::Kind::Node, scene->id(),
+                   std::vector<std::string>{a->id(), b->id()},
+                   PhSelectOp::Replace);
+    PhPropertyModel model;
+    model.setCommandServer(commands);
+    model.setSelection(selection.current());
+    model.setExpression("node", -1, "position.x", "@Slider.position.x * 2");
+    EXPECT_EQ(count(a), 1u);
+    EXPECT_EQ(count(b), 1u);
+    onScene([&] { commands->undo(); });
+    EXPECT_EQ(count(a) + count(b), 0u);
+    onScene([&] { commands->redo(); });
+  }
+  {
+    PhPropertyModel model;
+    model.setCommandServer(commands);
+    model.setNodeId(scene->id(), a->id());
+    const auto formula = [](const QVariant &row) {
+      const auto list = row.toMap().value("expressions").toList();
+      return list.isEmpty() ? QVariantMap() : list[0].toMap();
+    };
+    const auto position = [&]() -> QVariantMap {
+      for (const QVariant &row : model.transformRows())
+        if (row.toMap().value("name") == "position")
+          return formula(row);
+      return {};
+    };
+    ASSERT_TRUE(pumpUntil([&] { return position()["result"] == "6"; }));
+    EXPECT_EQ(position()["text"], "@Slider.position.x * 2");
+    EXPECT_EQ(position()["part"], "X");
+    EXPECT_FALSE(position()["driving"].toBool());
+
+    model.setExpression("component", 0, "intensity", "@Nobody.size");
+    ASSERT_TRUE(pumpUntil([&] {
+      for (const QVariant &component : model.components())
+        for (const QVariant &row :
+             component.toMap().value("properties").toList())
+          if (formula(row)["error"].toString().contains("Nobody"))
+            return true;
+      return false;
+    }));
+
+    // While it plays the row follows what drives it.
+    onScene([&] { scene->start(); });
+    EXPECT_TRUE(pumpUntil([&] {
+      return formula(model.liveRows().value("node:position"))["driving"]
+          .toBool();
+    }));
+    onScene([&] { scene->stop(); });
+    onScene([&] { EXPECT_FLOAT_EQ(a->transform().position().x(), 1.0f); });
+    model.setExpression("node", -1, "position.x", "");
+    EXPECT_EQ(count(a), 0u);
+  }
+  commands->clear();
+  runtime->setThreaded(false);
+  scenes->unregisterScene(sceneName);
+}
+
 // Adding or removing a component with several selected does it to each, as one
 // step to undo; a node that cannot take it is left out.
 TEST_F(PhPropertyEditsTest, AComponentGoesOnEverySelectedNodeThatTakesIt) {
@@ -1445,7 +1532,10 @@ TEST_F(PhPropertyEditsTest, AShaderGraphLayerHasARowForEachValueOfItsGraph) {
   while (!providers.getNames("shaderGraph").empty())
     providers.remove("shaderGraph", providers.getNames("shaderGraph").front());
   providers.add<PhShaderGraphCompiler>(std::make_shared<FakeShaderCompiler>());
-  auto graph = std::make_shared<PhLayerShaderResource>();
+  auto graph =
+      PhEngine::instance()
+          .getSubsystem<PhResourceServer>()
+          .create<PhLayerShaderResource>("property-shader-graph-layer-graph");
   graph->setModel(PhArchive::object());
   ASSERT_TRUE(graph->waitBuilt(std::chrono::seconds(10)));
   ASSERT_TRUE(graph->program()) << graph->status().message;
@@ -1455,7 +1545,6 @@ TEST_F(PhPropertyEditsTest, AShaderGraphLayerHasARowForEachValueOfItsGraph) {
   auto scene = std::make_shared<PhSceneComposite>();
   auto *layer = scene->createLayer("Layer");
   auto component = std::make_shared<PhShaderGraphLayerComponent>();
-  component->setGraph(PhRef<PhLayerShaderResource>(graph));
   layer->addComponent(component);
   ASSERT_TRUE(scenes->registerScene(sceneName, scene));
   auto runtime = scenes->findRuntimeForSceneId(scene->id());
@@ -1473,6 +1562,9 @@ TEST_F(PhPropertyEditsTest, AShaderGraphLayerHasARowForEachValueOfItsGraph) {
                     row)
         .value("value");
   };
+  model.setRefProperty(0, "graph", QString::fromStdString(graph->id()));
+  runtime->flush();
+  ASSERT_EQ(component->graph().get(), graph.get()) << "chosen in its row";
   EXPECT_DOUBLE_EQ(value("member:values/wear").toDouble(), 0.125);
   EXPECT_DOUBLE_EQ(value("member:values/tint").toMap()["g"].toDouble(), 0.5);
   model.setComponentProperty(0, "member:values/wear", 0.75);
@@ -1482,6 +1574,9 @@ TEST_F(PhPropertyEditsTest, AShaderGraphLayerHasARowForEachValueOfItsGraph) {
   ASSERT_TRUE(set && set->contains("wear"));
   EXPECT_DOUBLE_EQ(set->at("wear").toDouble(), 0.75);
 
+  // Its buttons are declared by the class both kinds of effect derive from.
+  EXPECT_FALSE(
+      model.components()[0].toMap().value("actions").toList().isEmpty());
   // The graph itself is a row of the class both kinds of effect derive from;
   // the layer it is on is no row.
   const QVariantList rows =

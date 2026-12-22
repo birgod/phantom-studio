@@ -14,6 +14,7 @@
 
 class PhAbsentValues;
 class PhObject;
+class PhObjectExpressions;
 class PhObjectScript;
 class PhTypeInfo;
 
@@ -92,6 +93,12 @@ public:
   // and putting it here are the serialization layer's.
   PhAbsentValues *absentValues() const;
   void setAbsentValues(std::shared_ptr<PhAbsentValues> values);
+
+  // The formulas its properties are worked out from. Null when it has none,
+  // which is nearly always; what they are and putting them here are
+  // PhObjectExpressions'.
+  PhObjectExpressions *expressions() const;
+  void setExpressions(std::shared_ptr<PhObjectExpressions> expressions);
 
   // What answers for this object where a `type` is wanted and it is not one:
   // a Graph Scene for its graph. Whoever names an object by id (an assistant,

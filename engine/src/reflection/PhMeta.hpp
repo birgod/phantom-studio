@@ -57,13 +57,18 @@ inline constexpr PhMetaKey<std::string> PathMode{"pathMode"};
 // Excluded from serialization; runtime state only.
 inline constexpr PhMetaFlag Transient{"transient"};
 // Property-level. Names a readonly bool on the property's own type that says
-// the value is still unset; serialization then leaves it out.
+// the value is still unset; serialization then leaves it out. One that takes
+// anything (a PhVariant) is unset when it holds nothing.
 //
 // For a property every object carries whether or not it is used -- the script
 // slot -- where writing it regardless would put a table nobody filled into
 // every entry of every scene file. It is the value that answers, not a
 // comparison here: what "unset" means belongs to the type that has to know it.
 inline constexpr PhMetaKey<std::string> OmitWhen{"omitWhen"};
+// Of a Transient property that is another way to write saved ones: their names,
+// separated by spaces. The angles of a rotation are the case: setting them
+// changes the rotation, and that is what a file has.
+inline constexpr PhMetaKey<std::string> SavedAs{"savedAs"};
 // Method-level. The engine calls this itself, at a point it chooses: lifecycle,
 // the safe-point pumps, loading code, the remote transport's own switches.
 // Remote callers (MCP tools, JSON-RPC) can neither call nor see it -- one call

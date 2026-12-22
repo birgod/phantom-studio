@@ -57,6 +57,9 @@ GridLayout {
     // Optional row menu, from a right-click on the label: function(name,
     // editable) -- Reset to Default, Copy Value, Paste Value.
     property var rowMenu: null
+    // Optional: function(key, text) -- sets the expression of the property, or
+    // of one number of it. Without it expressions are only shown.
+    property var commitExpression: null
     // Optional: run one of a diagnostic's actions (a method of the object the
     // row is of). Without it the actions are not offered.
     property var runAction: null
@@ -77,6 +80,10 @@ GridLayout {
     readonly property real pMin: pMeta.min !== undefined ? pMeta.min : -Infinity
     readonly property real pMax: pMeta.max !== undefined ? pMeta.max : Infinity
     readonly property bool pRefEditable: commitRef !== null && refCandidatesFor !== null
+    // The formulas the value is worked out from while the scene plays
+    // (PhObjectExpressions), and whether one of them has all of it now.
+    readonly property var pExpressions: prop.expressions ?? []
+    readonly property bool pDriven: pExpressions.some(e => e.part === "" && e.driving)
     // The selected objects disagree on this row; it shows the active one's.
     readonly property bool pMixed: prop.mixed ?? false
     // A vector's channels that disagree ({"y": true}), when the row says which:
@@ -148,6 +155,12 @@ GridLayout {
     }
 
     function editorFor() {
+        if (pExpressions.length > 0)
+            return compact ? expressionSummary : expressionEditor
+        return plainEditorFor()
+    }
+
+    function plainEditorFor() {
         var editor = fullEditorFor()
         // Text of one line is typed on the node as well; once it has several,
         // a one-line field would lose them, so the panel edits it.
@@ -320,6 +333,96 @@ GridLayout {
     Loader {
         Layout.fillWidth: true
         sourceComponent: field.editorFor()
+    }
+
+    // The value, and under it the formula of all of it or of each number that
+    // has one.
+    Component { id: expressionEditor
+        ColumnLayout {
+            spacing: 2
+            Loader {
+                Layout.fillWidth: true
+                enabled: !field.pDriven
+                sourceComponent: field.plainEditorFor()
+            }
+            Repeater {
+                // Counted, not listed: what they come to changes as the scene
+                // plays, and a list would make the fields anew under the hand.
+                model: field.pExpressions.length
+                delegate: ColumnLayout {
+                    id: formula
+                    required property int index
+                    readonly property var entry: field.pExpressions[index] ?? ({})
+                    readonly property string shown: entry.text ?? ""
+                    readonly property string error: entry.error ?? ""
+                    Layout.fillWidth: true; spacing: 0
+                    RowLayout {
+                        Layout.fillWidth: true; spacing: 4
+                        Text {
+                            text: (formula.entry.part ?? "") + " ="
+                            color: theme.color.accent
+                            font.pixelSize: theme.font.size.small
+                        }
+                        PhTextField {
+                            id: formulaText
+                            objectName: "expression"
+                            Layout.fillWidth: true
+                            text: formula.shown
+                            readOnly: field.commitExpression === null || field.pReadonly
+                            font.pixelSize: theme.font.size.small; color: theme.color.text
+                            leftPadding: 3; implicitHeight: 24
+                            background: Rectangle { color: theme.color.field.backgroundFlat; radius: theme.metric.radiusSmall }
+                            // What Enter already sent, as in stringEditor.
+                            property string sent: ""
+                            onActiveFocusChanged: if (activeFocus) sent = formula.shown
+                            onEditingFinished: {
+                                if (readOnly || text === sent || text === formula.shown)
+                                    return
+                                sent = text
+                                var apply = field.commitExpression
+                                var key = formula.entry.key
+                                var written = text
+                                Qt.callLater(function() { apply(key, written) })
+                            }
+                            // Typing cuts the binding above.
+                            Connections {
+                                target: formula
+                                function onShownChanged() { formulaText.text = formula.shown }
+                            }
+                        }
+                        Text {
+                            visible: text !== "" && formula.error === ""
+                            text: formula.entry.result ?? ""
+                            color: theme.color.textFaint
+                            font.pixelSize: theme.font.size.small
+                            Layout.maximumWidth: 110; elide: Text.ElideRight
+                        }
+                    }
+                    Text {
+                        objectName: "expressionError"
+                        visible: formula.error !== ""
+                        Layout.fillWidth: true
+                        text: formula.error; color: theme.color.error
+                        font.pixelSize: theme.font.size.small; wrapMode: Text.Wrap
+                    }
+                }
+            }
+        }
+    }
+
+    // On a graph node: that there is a formula, and what it is.
+    Component { id: expressionSummary
+        Text {
+            id: summary
+            readonly property string error:
+                field.pExpressions.map(e => e.error).filter(e => e !== "")[0] ?? ""
+            text: field.pExpressions.map(e => (e.part !== "" ? e.part + " " : "")
+                                              + "= " + e.text).join("   ")
+            color: error !== "" ? theme.color.error : theme.color.accent
+            font.pixelSize: theme.font.size.small
+            verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
+            PhToolTip { text: summary.error }
+        }
     }
 
     Component { id: readonlyEditor

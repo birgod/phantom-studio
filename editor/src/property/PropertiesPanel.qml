@@ -640,6 +640,7 @@ Rectangle {
                 commitListAppend: (n) => propertyModel.appendObjectListElement(n)
                 commitListRemove: (n, i) => propertyModel.removeObjectListElementAt(n, i)
                 rowMenu: (n, editable) => propertyModel.showPropertyMenu("object", -1, n, editable)
+                commitExpression: (key, text) => propertyModel.setExpression("object", -1, key, text)
                 editBegin: () => propertyModel.beginEdit()
                 editEnd: () => propertyModel.endEdit()
             }
@@ -847,12 +848,15 @@ Rectangle {
                 model: propertyModel.hasNode ? propertyModel.transformRows : []
                 delegate: PropertyField {
                     enabled: root.transformEditable
-                    prop: modelData
+                    prop: (modelData.expressions !== undefined
+                           ? propertyModel.liveRows["node:" + modelData.name]
+                           : undefined) ?? modelData
                     labelColumn: root.labels
                     revisionKey: propertyModel.revision
                     objectKey: propertyModel.nodeKey
                     commit: (n, v) => propertyModel.setTransformProperty(n, v)
                     rowMenu: (n, editable) => propertyModel.showPropertyMenu("node", -1, n, editable && root.transformEditable)
+                    commitExpression: (key, text) => propertyModel.setExpression("node", -1, key, text)
                     editBegin: () => propertyModel.beginEdit()
                     editEnd: () => propertyModel.endEdit()
                 }
@@ -967,7 +971,7 @@ Rectangle {
                         model: modelData.properties ?? []
                         delegate: PropertyField {
                             enabled: compDelegate.editable
-                            prop: (modelData.readonly === true
+                            prop: (modelData.readonly === true || modelData.expressions !== undefined
                                    ? propertyModel.liveRows[compDelegate.compIndex + ":" + modelData.name]
                                    : undefined) ?? modelData
                             labelColumn: root.labels
@@ -985,6 +989,7 @@ Rectangle {
                             commitListAppend: (n) => propertyModel.appendComponentListElement(compDelegate.compIndex, n)
                             commitListRemove: (n, i) => propertyModel.removeComponentListElementAt(compDelegate.compIndex, n, i)
                             rowMenu: (n, editable) => propertyModel.showPropertyMenu("component", compDelegate.compIndex, n, editable)
+                            commitExpression: (key, text) => propertyModel.setExpression("component", compDelegate.compIndex, key, text)
                             editBegin: () => propertyModel.beginEdit()
                             editEnd: () => propertyModel.endEdit()
                         }

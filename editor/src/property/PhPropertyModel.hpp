@@ -41,6 +41,7 @@ class PhTextureResource;
 class PhLiveTextureFeed;
 class PhMediaPlayback;
 class PhCommand;
+class QMenu;
 class QTimer;
 
 class PH_EDITOR_API PhPropertyModel : public QObject {
@@ -461,12 +462,17 @@ public:
   // the selection. What it covers is what the transform lock covers.
   Q_INVOKABLE void showTransformMenu();
   // A row's menu, from a right-click on its label: Reset to Default, Copy
-  // Value, Paste Value -- and for a graph node, Drive From a Pin / Remove the
-  // Pin. `target` says whose row it is: "node" (a transform
-  // row), "component" (the card at `index`), "object" (a graph node) or
-  // "resource". `editable` is false for a row that cannot be written.
+  // Value, Paste Value, Set by an Expression -- and for a graph node, Drive
+  // From a Pin / Remove the Pin. `target` says whose row it is: "node" (a
+  // transform row), "component" (the card at `index`), "object" (a graph node)
+  // or "resource". `editable` is false for a row that cannot be written.
   Q_INVOKABLE void showPropertyMenu(const QString &target, int index,
                                     const QString &name, bool editable);
+  // Has the row's property, or one number of it ("position.x"), worked out
+  // from a formula while the scene plays (PhObjectExpressions), on each
+  // selected object. No text takes the formula away. `target` as above.
+  Q_INVOKABLE void setExpression(const QString &target, int index,
+                                 const QString &key, const QString &text);
 
   Q_INVOKABLE void runScriptResource();
   Q_INVOKABLE void runScriptResourceWithCode(const QString &code);
@@ -747,6 +753,9 @@ private:
   // The row's value, read where it lives (Copy Value).
   std::string copyRowValue(const QString &target, int index,
                            const std::string &name);
+  // The row menu's part about expressions, for a property that can have one.
+  void addExpressionActions(QMenu &menu, const QString &target, int index,
+                            const std::string &property);
   // A value for the row of each selected object, from its own object.
   void setRowValue(const QString &target, int index, const std::string &name,
                    std::function<PhVariant(PhObject &)> valueFor);

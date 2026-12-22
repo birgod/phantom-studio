@@ -406,6 +406,8 @@ type Command.ReplaceWithGraphCommand : Command
   constructor(node: GraphNode, graph: string)
 type Command.ResetComponentCommand : Command
   constructor(component: Object)
+type Command.SetExpressionCommand : Command
+  constructor(target: Object, key: string, text: string)
 type Command.SetScanCameraCommand : Command
   constructor(procedure: Object, target: Object)
 type Command.TurnIntoForEachCommand : Command
@@ -517,6 +519,7 @@ type Core.Object
   method isInstanceOf(typeName: string) -> bool
   method reloadScript() -> bool
   method setProperty(name: string, value: Variant) -> bool
+  property expressions: Variant
   property id: string
   property name: string
   property script: ScriptSource
@@ -3915,6 +3918,7 @@ type Scene.SceneObjectDirectoryEntry
   property active: bool
   property editableProperties: List<string>
   property error: string
+  property expressions: List<SceneObjectExpression>
   property id: string
   property kind: string
   property locked: bool
@@ -3929,6 +3933,13 @@ type Scene.SceneObjectDirectoryEntry
   property type: string
   property unsupportedFeature: string
   property unsupportedProperties: Map<string, string>
+type Scene.SceneObjectExpression
+  constructor()
+  property driving: bool
+  property error: string
+  property key: string
+  property result: Variant
+  property text: string
 type Scene.SceneObjectPort
   constructor()
   property dataType: string

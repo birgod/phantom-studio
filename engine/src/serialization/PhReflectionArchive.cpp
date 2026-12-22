@@ -3,6 +3,7 @@
 #include "core/PhLog.hpp"
 #include "core/PhObject.hpp"
 #include "core/PhObjectMeta.hpp"
+#include "expression/PhObjectExpressions.hpp"
 #include "reflection/PhBaseClassInfo.hpp"
 #include "reflection/PhContainerInfo.hpp"
 #include "reflection/PhEnumInfo.hpp"
@@ -183,17 +184,25 @@ void saveProperties(PhArchive &node, void *obj, PhTypeInfo *typeInfo,
       continue; // read-only / computed state is not persisted
     if (prop->meta(PhMeta::Transient))
       continue; // writable runtime state explicitly excluded from persistence
-    const PhVariant held = prop->getValue(obj);
+    PhVariant held = prop->getValue(obj);
+    // What a person set, where an expression has put something else.
+    if (const PhObject *owner = asObject(obj, typeInfo);
+        owner && owner->expressions())
+      held = PhObjectExpressions::savedValue(*owner, *prop, std::move(held));
     // A value that says it is still unset is left out entirely. The property
     // exists on every object of the type; writing it regardless would put an
     // entry nobody filled into every object's file.
     if (const std::string omit = prop->meta(PhMeta::OmitWhen); !omit.empty()) {
+      if (!held.isValid()) // one of any type, given none
+        continue;
       PhTypeInfo *valueType = prop->type();
       void *value = held.isRawRef()      ? held.rawPtr()
                     : held.isObjectRef() ? held.objectRef().get()
                                          : nullptr;
-      if (valueType && value &&
-          valueType->getPropertyValue(value, omit).toBool())
+      const PhVariant unset = valueType && value
+                                  ? valueType->getPropertyValue(value, omit)
+                                  : PhVariant();
+      if (unset.isValid() && unset.toBool())
         continue;
     }
     // Still empty where the file had an object no loaded plugin makes, or an
