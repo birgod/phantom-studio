@@ -57,12 +57,17 @@
 #include <graph/nodes/math/PhBoolNode.hpp>
 #include <graph/nodes/math/PhClampNode.hpp>
 #include <graph/nodes/math/PhCompareNode.hpp>
+#include <graph/nodes/math/PhCurveMapNode.hpp>
+#include <graph/nodes/math/PhGradientMapNode.hpp>
 #include <graph/nodes/math/PhLerpNode.hpp>
 #include <graph/nodes/math/PhMapNode.hpp>
 #include <graph/nodes/math/PhMathNode.hpp>
 #include <graph/nodes/math/PhRandomNode.hpp>
+#include <graph/nodes/math/PhRateNode.hpp>
 #include <graph/nodes/math/PhSelectNode.hpp>
 #include <graph/nodes/math/PhSineNode.hpp>
+#include <graph/nodes/math/PhSmoothNode.hpp>
+#include <graph/nodes/math/PhSpringNode.hpp>
 #include <graph/nodes/math/PhValueNode.hpp>
 #include <graph/nodes/math/PhVec2Node.hpp>
 #include <graph/nodes/math/PhVec3Node.hpp>
@@ -85,6 +90,7 @@
 #include <graph/nodes/time/PhTimeNode.hpp>
 #include <graph/nodes/time/PhTimerNode.hpp>
 #include <graph/nodes/time/PhTweenNode.hpp>
+#include <graph/nodes/time/PhValueDelayNode.hpp>
 #include <math/PhVector.hpp>
 #include <resource/media/PhMovieResource.hpp>
 #include <scene/3d/PhNode3d.hpp>
@@ -1319,6 +1325,8 @@ TEST(PhGraphDataflowTest, BuiltinNodeExecutionPolicies) {
   expectNodePolicy<PhChangedNode>(P::OnInputChanged, "ChangedNode");
   expectNodePolicy<PhClampNode>(P::OnInputChanged, "ClampNode");
   expectNodePolicy<PhCompareNode>(P::OnInputChanged, "CompareNode");
+  expectNodePolicy<PhCurveMapNode>(P::OnInputChanged, "CurveMapNode");
+  expectNodePolicy<PhGradientMapNode>(P::OnInputChanged, "GradientMapNode");
   expectNodePolicy<PhDateTimeFromTextNode>(P::OnInputChanged,
                                            "DateTimeFromTextNode");
   expectNodePolicy<PhImageBlendNode>(P::OnInputChanged, "ImageBlendNode");
@@ -1334,8 +1342,12 @@ TEST(PhGraphDataflowTest, BuiltinNodeExecutionPolicies) {
   expectNodePolicy<PhLogNode>(P::OnInputChanged, "LogNode");
   expectNodePolicy<PhMapNode>(P::OnInputChanged, "MapNode");
   expectNodePolicy<PhMathNode>(P::OnInputChanged, "MathNode");
+  expectNodePolicy<PhRateNode>(P::OnInputChanged, "RateNode");
   expectNodePolicy<PhSelectNode>(P::OnInputChanged, "SelectNode");
   expectNodePolicy<PhSineNode>(P::OnInputChanged, "SineNode");
+  expectNodePolicy<PhSmoothNode>(P::OnInputChanged, "SmoothNode");
+  expectNodePolicy<PhSpringNode>(P::OnInputChanged, "SpringNode");
+  expectNodePolicy<PhValueDelayNode>(P::OnInputChanged, "ValueDelayNode");
   expectNodePolicy<PhValueNode>(P::OnInputChanged, "ValueNode");
   expectNodePolicy<PhVec2Node>(P::OnInputChanged, "Vec2Node");
   expectNodePolicy<PhVec3Node>(P::OnInputChanged, "Vec3Node");

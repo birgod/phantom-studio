@@ -2,27 +2,14 @@
 
 #include "graph/PhGraphPort.hpp"
 #include "graph/PhGraphValue.hpp"
-#include "math/PhExpression.hpp"
-#include "math/PhQuaternion.hpp"
+#include "graph/PhNumericValue.hpp"
 #include "reflection/PhReflection.hpp"
 
 #include <algorithm>
 #include <cmath>
-#include <optional>
 #include <utility>
 
 namespace {
-
-// The numbers a value is made of; nothing when it is no such value.
-std::optional<PhExpressionValue> numbersOf(const PhVariant &value) {
-  if (const auto q = value.getAs<PhQuaternionf>()) {
-    PhExpressionValue numbers;
-    numbers.width = 4;
-    numbers.v = {q->x(), q->y(), q->z(), q->w()};
-    return numbers;
-  }
-  return PhExpressionValue::from(value);
-}
 
 bool sameNumber(double a, double b, double threshold) {
   if (std::isnan(a) || std::isnan(b))
@@ -37,13 +24,13 @@ bool sameValue(const PhVariant &a, const PhVariant &b, double threshold) {
     return nothingA && nothingB;
   if (a.isString() || b.isString())
     return a.isString() && b.isString() && a.toString() == b.toString();
-  const auto x = numbersOf(a);
-  const auto y = numbersOf(b);
+  const auto x = PhNumericValue::from(a);
+  const auto y = PhNumericValue::from(b);
   if (x && y) {
-    if (x->width != y->width)
+    if (x->count != y->count)
       return false;
-    for (size_t i = 0; i < static_cast<size_t>(x->width); ++i)
-      if (!sameNumber(x->v[i], y->v[i], threshold))
+    for (size_t i = 0; i < x->count; ++i)
+      if (!sameNumber(x->numbers[i], y->numbers[i], threshold))
         return false;
     return true;
   }

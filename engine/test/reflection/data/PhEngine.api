@@ -792,6 +792,9 @@ type Graph.CountCrossingsNode : GraphNode
   property margin: float
   property minHits: int
   property minShare: float
+type Graph.CurveMapNode : GraphNode
+  constructor()
+  property curve: AnimationChannel
 type Graph.DateTimeFromTextNode : GraphNode
   constructor()
   property text: string
@@ -957,6 +960,9 @@ type Graph.GpioWriteNode : PinNode
   method pinOptions() -> string
   property activeLow: bool
   property pin: int
+type Graph.GradientMapNode : GraphNode
+  constructor()
+  property gradient: Gradient
 type Graph.Graph : Node
   constructor()
   method connect(arg0: GraphPort, arg1: GraphPort) -> GraphConnection
@@ -1404,6 +1410,9 @@ type Graph.RandomNode : GraphNode
   property pulseCount: unsigned long [readonly]
 type Graph.RangeSensorNode : SensorNode
   constructor()
+type Graph.RateNode : GraphNode
+  constructor()
+  property window: double [s]
 type Graph.ReadMailNode : GraphNode
   constructor()
 type Graph.RegisterPointCloudsNode : AsyncGraphNode
@@ -1548,6 +1557,10 @@ type Graph.SineNode : GraphNode
   constructor()
   property amplitude: double
   property frequency: double
+type Graph.SmoothNode : GraphNode
+  constructor()
+  property fallTime: double [s]
+  property riseTime: double [s]
 type Graph.SpeechToTextNode : AsyncGraphNode
   constructor()
   property awakeFor: double [s]
@@ -1560,6 +1573,10 @@ type Graph.SpiNode : PinNode
   property speed: int
 type Graph.SplitVec2Node : GraphNode
   constructor()
+type Graph.SpringNode : GraphNode
+  constructor()
+  property damping: double
+  property frequency: double [Hz]
 type Graph.SqlListenNode : GraphNode
   constructor()
   property channel: string
@@ -1709,6 +1726,9 @@ type Graph.UndistortNode : GraphNode
   property lens: Ref<Resource>
   property readsRings: bool [readonly] [transient]
   property zoom: float
+type Graph.ValueDelayNode : GraphNode
+  constructor()
+  property delay: double [s]
 type Graph.ValueNode : GraphNode
   constructor()
   property value: double
@@ -5976,6 +5996,9 @@ node CountCrossingsNode
   output label: string
   output net: number
   output summary: string
+node CurveMapNode
+  input x: number
+  output out: number
 node DateTimeFromTextNode
   input text: string
   output datetime: datetime
@@ -6159,6 +6182,9 @@ node GpioReadNode
 node GpioWriteNode
   input level: bool
   output state: bool
+node GradientMapNode
+  input x: number
+  output out: any
 node GraphInputNode
   output input: json
   output started: exec
@@ -6509,6 +6535,10 @@ node RangeSensorNode
   output received: exec
   output timestamp: number
   output valid: bool
+node RateNode
+  input value: any
+  output rate: any
+  output speed: number
 node ReadMailNode
   input raw: string
   output data: string
@@ -6707,6 +6737,9 @@ node SignalTanhNode
 node SineNode
   input x: number
   output out: number
+node SmoothNode
+  input value: any
+  output out: any
 node SpeechToTextNode
   input audio: audio
   input awake: bool
@@ -6730,6 +6763,9 @@ node SplitVec2Node
   input vec: vec2
   output x: number
   output y: number
+node SpringNode
+  input value: any
+  output out: any
 node SqlListenNode
   output channel: string
   output error: string
@@ -6935,6 +6971,9 @@ node UndistortNode
   input image: image
   output error: string
   output image: image
+node ValueDelayNode
+  input value: any
+  output out: any
 node ValueNode
   output out: number
 node Vec2Node
