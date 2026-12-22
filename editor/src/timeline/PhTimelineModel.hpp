@@ -181,7 +181,10 @@ private:
   };
 
   std::shared_ptr<PhSceneRuntime> runtime() const;
-  void runAndSnapshot(std::function<void(PhScene &, PhObject *)> edit);
+  // `published` is called here once the snapshot after it is shown.
+  void runAndSnapshot(std::function<void(PhScene &, PhObject *)> edit,
+                      std::function<void()> published = {});
+  void openTrackMenu(int track);
   // Undoable copy-edit of the owner's whole "timeline" property. The edit
   // answers whether it changed anything, so a no-op leaves no undo step. (A
   // drag in the panel is shown there and posted once, when it ends.)

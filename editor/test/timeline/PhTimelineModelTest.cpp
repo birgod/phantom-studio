@@ -7,22 +7,32 @@
 #include <animation/PhKeyframe.hpp>
 #include <animation/PhTimeline.hpp>
 #include <command/PhCommandServer.hpp>
+#include <core/PhProviderServer.hpp>
 #include <math/PhVector.hpp>
+#include <resource/graph/PhLayerShaderResource.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/3d/components/PhAnimationComponent3d.hpp>
 #include <scene/3d/components/PhTimelineComponent3d.hpp>
 #include <scene/PhSceneRuntime.hpp>
 #include <scene/PhSceneServer.hpp>
+#include <scene/composite/PhLayer.hpp>
+#include <scene/composite/PhSceneComposite.hpp>
+#include <scene/composite/components/PhShaderGraphLayerComponent.hpp>
+#include <scene/composite/components/PhTimelineLayerComponent.hpp>
 #include <scripting/PhScriptHost.hpp>
 #include <scripting/PhScriptType.hpp>
 #include <scripting/PhScriptingServer.hpp>
 #include "PhFakeScriptLanguage.hpp"
+#include "PhFakeShaderCompiler.hpp"
 #include "PhTestScripts.hpp"
 
 #include <QCoreApplication>
 #include <QStringList>
 #include <QVariantMap>
+#include <chrono>
+#include <filesystem>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -342,6 +352,111 @@ TEST_F(PhTimelineModelTest, AnAnimationComponentIsOneTrackOfItsClip) {
   settle();
   EXPECT_EQ(model.tracks().size(), 1);
   EXPECT_EQ(animation->clip().tracks().size(), 1u);
+}
+
+// The values a layer's graph declares are keyed one by one, by their names,
+// from what they are: what the layer sets, or else the graph's own.
+TEST_F(PhTimelineModelTest, AValueOfALayersGraphIsKeyedByItsName) {
+  namespace fs = std::filesystem;
+  using Members = std::map<std::string, PhVariant>;
+  const fs::path root = fs::temp_directory_path() / "PhTimelineGraphValues";
+  const fs::path before = PhFilePath::projectRoot();
+  fs::remove_all(root);
+  fs::create_directories(root);
+  PhFilePath::setProjectRoot(root);
+  auto &providers = PhEngine::instance().getSubsystem<PhProviderServer>();
+  while (!providers.getNames("shaderGraph").empty())
+    providers.remove("shaderGraph", providers.getNames("shaderGraph").front());
+  providers.add<PhShaderGraphCompiler>(std::make_shared<FakeShaderCompiler>());
+  auto graph = std::make_shared<PhLayerShaderResource>();
+
+  auto composite = std::make_shared<PhSceneComposite>();
+  auto *layer = composite->createLayer("Glow");
+  auto component = std::make_shared<PhShaderGraphLayerComponent>();
+  component->setGraph(PhRef<PhLayerShaderResource>(graph));
+  component->setValue("wear", PhVariant(0.75));
+  layer->addComponent(component);
+  auto timeline = std::make_shared<PhTimelineLayerComponent>();
+  timeline->setAutoPlay(false);
+  PhTimeline tl;
+  tl.addTrack(PhTimelineTrackKind::Animation, "Glow").target = component->id();
+  timeline->setTimeline(tl);
+  auto *host = composite->createLayer("Timeline");
+  host->addComponent(timeline);
+  ASSERT_TRUE(scenes->registerScene(sceneName, composite));
+  registered = true;
+  runtime = scenes->findRuntimeForSceneId(composite->id());
+  ASSERT_NE(runtime, nullptr);
+  model.setCommandServer(commands);
+  PhSelectionModel selection;
+  selection.pick(PhSelectionModel::Kind::Node, composite->id(),
+                 std::vector<std::string>{host->id()}, PhSelectOp::Replace);
+  model.setSelection(selection.current());
+  settle();
+  EXPECT_FALSE(keyablePaths(model, 0).contains("values[wear]"))
+      << "nothing is compiled yet";
+  graph->setModel(PhArchive::object());
+  ASSERT_TRUE(graph->waitBuilt(std::chrono::seconds(10)));
+  model.refresh();
+  settle();
+
+  QStringList labels;
+  for (const QVariant &p : trackAt(model, 0)["animatable"].toList())
+    labels << p.toMap()["label"].toString() + ":" +
+                  p.toMap()["typeName"].toString();
+  EXPECT_TRUE(labels.contains("tint:Color")) << labels.join(" ").toStdString();
+  EXPECT_TRUE(labels.contains("offset:Vector2f"));
+  EXPECT_TRUE(labels.contains("wear:float"));
+  EXPECT_FALSE(keyablePaths(model, 0).contains("values"));
+
+  // Two keys of each, two seconds apart.
+  for (const char *path : {"values[wear]", "values[tint]", "values[offset]"})
+    model.addKey(0, path);
+  settle();
+  model.setPlayhead(2.0);
+  settle();
+  // One at a time: an edit scrubs, and so plays what is keyed already.
+  component->setValue("wear", PhVariant(0.25));
+  model.addKey(0, "values[wear]");
+  settle();
+  component->setValue("tint",
+                      PhVariant(std::make_shared<std::vector<PhVariant>>(
+                          std::vector<PhVariant>{1.0, 1.0, 0.0, 1.0})));
+  model.addKey(0, "values[tint]");
+  settle();
+  EXPECT_EQ(keysOf(model, 0, "values[wear]").size(), 2);
+  EXPECT_EQ(propertiesOf(model, 0)[0].toMap()["label"].toString(), "wear");
+
+  const auto numbers = [&](const char *name) {
+    std::vector<double> out;
+    const auto members = component->values().getAs<Members>();
+    if (!members || !members->contains(name))
+      return out;
+    if (members->at(name).isNumeric())
+      return std::vector<double>{members->at(name).toDouble()};
+    if (const auto list = members->at(name).getAs<std::vector<PhVariant>>())
+      for (const PhVariant &number : *list)
+        out.push_back(number.toDouble());
+    return out;
+  };
+  model.setPlayhead(0.0);
+  settle();
+  EXPECT_EQ(numbers("wear"), std::vector<double>{0.75});
+  EXPECT_EQ(numbers("tint"), (std::vector<double>{0.25, 0.5, 0.75, 1.0}))
+      << "the graph's own, which the layer had not set";
+  EXPECT_EQ(numbers("offset"), (std::vector<double>{1.0, 2.0}));
+  model.setPlayhead(1.0);
+  settle();
+  ASSERT_EQ(numbers("wear").size(), 1u);
+  EXPECT_NEAR(numbers("wear")[0], 0.5, 1e-3);
+  ASSERT_EQ(numbers("tint").size(), 4u);
+  EXPECT_NEAR(numbers("tint")[0], 0.625, 1e-3);
+  EXPECT_NEAR(numbers("tint")[2], 0.375, 1e-3);
+
+  model.setSelection({});
+  providers.remove("shaderGraph", "fake");
+  PhFilePath::setProjectRoot(before);
+  fs::remove_all(root);
 }
 
 int main(int argc, char **argv) {

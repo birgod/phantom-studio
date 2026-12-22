@@ -21,4 +21,5 @@ cmake -B build -DPH_ENABLE_SHADERGRAPH=ON
 - A layer has one graph, and not beside a colour adjustment, a text or a vector shape: put those on a canvas and the graph on the layer that shows it.
 - Angles are in degrees, counterclockwise, as a layer's rotation is.
 - Blur reads the picture up to 128 times a pixel, in one pass: good for a radius of about 25 px, not for a wide glow.
+- A timeline keys the values a layer's graph names, on the layer's Shader Graph component. It cannot reach those of a material, which is an asset and no object of the scene.
 - Up to 12 textures a graph (16 when Unlit, 15 for a layer) and 64 values.

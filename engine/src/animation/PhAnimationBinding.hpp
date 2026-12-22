@@ -30,7 +30,8 @@ using PhAnimationNodeFinder = std::function<PhObject *(const std::string &)>;
 //
 // The property may name one entry of a map it holds, in brackets:
 // "Body#MorphTargetsComponent3d:weights[Smile]" -- the rest of the map stays as
-// it is.
+// it is. Of a property that is an object by name ("values[tint]", what a layer
+// sets for its graph) a member is plain data: a number, or a list of them.
 class PH_API PhAnimationBinding {
 public:
   PhAnimationBinding() = default;

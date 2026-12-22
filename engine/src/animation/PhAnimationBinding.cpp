@@ -1,11 +1,17 @@
 #include "animation/PhAnimationBinding.hpp"
 
+#include "animation/PhAnimationValueAdapter.hpp"
 #include "command/property/PhPropertyEditSession.hpp"
 #include "core/PhObject.hpp"
 #include "reflection/PhReflection.hpp"
 #include "reflection/PhTypeRegistry.hpp"
 #include "reflection/PhVariant.hpp"
 #include "scene/PhScene.hpp"
+
+#include <map>
+#include <memory>
+#include <utility>
+#include <vector>
 
 void PhAnimationBinding::setObjectId(std::string id) {
   if (id == _objectId)
@@ -21,6 +27,22 @@ namespace {
 size_t colonOf(std::string_view path) {
   const size_t colon = path.find(':');
   return colon < path.find('[') ? colon : std::string_view::npos;
+}
+
+// A sampled value as plain data has it: a vector or a colour is a list of its
+// numbers.
+PhVariant plainOf(const PhVariant &value) {
+  const PhTypeInfo *type = value.isNumeric() || value.isBool()
+                               ? nullptr
+                               : PhTypeRegistry::findType(&value.typeInfo());
+  const auto *adapter =
+      type ? PhAnimationAdapterRegistry::find(type->name()) : nullptr;
+  if (!adapter)
+    return value;
+  std::vector<double> numbers(static_cast<size_t>(adapter->channelCount()));
+  adapter->decompose(value, numbers);
+  return PhVariant(
+      std::make_shared<std::vector<PhVariant>>(numbers.begin(), numbers.end()));
 }
 
 } // namespace
@@ -88,6 +110,16 @@ void PhAnimationBinding::apply(const PhVariant &value) const {
   if (!prop)
     return;
   PhVariant map = prop->getValue(owner);
+  // An object by name, whatever its values are. ⚠️ A copy is changed: whoever
+  // read the property, an undo among them, holds the same map.
+  using Members = std::map<std::string, PhVariant>;
+  if (const auto held = map.getAs<Members>()) {
+    auto members = std::make_shared<Members>(*held);
+    (*members)[std::string(entry)] = plainOf(value);
+    PhPropertyEditSession::applyDirect(obj, name,
+                                       PhVariant(std::move(members)));
+    return;
+  }
   void *ptr = map.isRawRef()      ? map.rawPtr()
               : map.isObjectRef() ? map.objectRef().get()
                                   : nullptr;

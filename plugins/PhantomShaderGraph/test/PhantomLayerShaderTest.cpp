@@ -1,4 +1,6 @@
 #include <PhEngine.hpp>
+#include <animation/PhAnimationClip.hpp>
+#include <animation/PhTimeline.hpp>
 #include <asset/PhAsset.hpp>
 #include <asset/PhAssetServer.hpp>
 #include <asset/preview/PhLayerShaderPreviewProvider.hpp>
@@ -24,6 +26,7 @@
 #include <scene/composite/components/PhRendererLayerComponent.hpp>
 #include <scene/composite/components/PhShaderGraphLayerComponent.hpp>
 #include <scene/composite/components/PhSpriteLayerComponent.hpp>
+#include <scene/composite/components/PhTimelineLayerComponent.hpp>
 #include "PhShaderColorNodes.hpp"
 #include "PhShaderGraphTesting.hpp"
 #include "PhShaderInputNodes.hpp"
@@ -477,6 +480,49 @@ TEST_F(PhLayerShaderRender, ALayerSetsItsOwnValuesAndTextures) {
   EXPECT_COLOR(center(), 0.5f, 1.0f, 1.0f);
   drawn->setTexture("pattern", flatTexture(PhColor(0.6f, 0.4f, 0.2f, 1.0f)));
   EXPECT_COLOR(center(), 0.3f, 0.4f, 0.2f);
+  EXPECT_EQ(graph->program(), program) << "nothing is compiled for it";
+}
+
+TEST_F(PhLayerShaderRender, ATimelineMovesItsValues) {
+  LayerDrawing drawing;
+  auto *color = drawing.add<PhShaderColorNode>();
+  color->setParameter("tint");
+  auto *amount = drawing.add<PhShaderFloatNode>();
+  amount->setParameter("amount");
+  drawing.wire(color, "color", drawing.output, "color");
+  drawing.wire(amount, "out", drawing.output, "opacity");
+  show(drawing);
+  const auto program = graph->program();
+
+  auto timeline = std::make_shared<PhTimelineLayerComponent>();
+  timeline->setAutoPlay(false);
+  PhTimeline tl;
+  auto &track = tl.addTrack(PhTimelineTrackKind::Animation, "Layer");
+  track.target = drawn->id();
+  PhTimelineClip clip;
+  const auto key = [&](const char *path, const char *type,
+                       std::vector<std::pair<double, double>> channels) {
+    auto &keyed = clip.animation.track(path, type);
+    keyed.ensureChannels(channels.size());
+    for (size_t i = 0; i < channels.size(); ++i) {
+      keyed.channel(i).insertKey({0.0, channels[i].first, PhKeyInterp::Linear});
+      keyed.channel(i).insertKey(
+          {2.0, channels[i].second, PhKeyInterp::Linear});
+    }
+  };
+  key("values[tint]", "Color", {{1, 0}, {0, 1}, {0.2, 0.2}, {1, 1}});
+  key("values[amount]", "float", {{1.0, 0.0}});
+  track.clips.push_back(clip);
+  timeline->setTimeline(tl);
+  layer->addComponent(timeline);
+  const auto at = [&](double time) {
+    timeline->setTime(time);
+    timeline->evaluateNow();
+    return center();
+  };
+  EXPECT_COLOR(at(0.0), 1.0f, 0.0f, 0.2f);
+  EXPECT_COLOR(at(1.0), 0.25f, 0.25f, 0.1f);
+  EXPECT_COLOR(at(1.5), 0.0625f, 0.1875f, 0.05f);
   EXPECT_EQ(graph->program(), program) << "nothing is compiled for it";
 }
 

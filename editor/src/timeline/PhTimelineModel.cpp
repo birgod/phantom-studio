@@ -4,6 +4,7 @@
 #include "core/PhTimecode.hpp"
 #include "timeline/PhTimelineEdits.hpp"
 #include <PhEngine.hpp>
+#include <animation/PhAnimationBinding.hpp>
 #include <animation/PhAnimationClip.hpp>
 #include <animation/PhAnimationValueAdapter.hpp>
 #include <animation/PhTimeline.hpp>
@@ -354,9 +355,76 @@ QVariantMap candidatesOf(PhScene &scene) {
   return out;
 }
 
+// A value a graph declares, one member of a property that is an object by name
+// (PhMeta::Widget "parameters"), as a key of it goes by.
+struct Member {
+  std::string name;
+  std::string path;     // PhAnimationBinding's
+  std::string typeName; // the adapter's
+  PhVariant value;      // what it is now, of that type
+};
+
+std::vector<double> numbersOf(const PhVariant &value) {
+  if (value.isNumeric())
+    return {value.toDouble()};
+  std::vector<double> numbers;
+  if (const auto list = value.getAs<std::vector<PhVariant>>())
+    for (const PhVariant &number : *list)
+      numbers.push_back(number.isNumeric() ? number.toDouble() : 0.0);
+  return numbers;
+}
+
+std::vector<Member> membersOf(PhObject &obj, const PhPropertyInfo &property) {
+  using Members = std::map<std::string, PhVariant>;
+  // PhShaderGraphParameter::type, in the adapters' names.
+  static const std::map<std::string, std::string> types = {
+      {"float", "float"},
+      {"float2", "Vector2f"},
+      {"float3", "Vector3f"},
+      {"color", "Color"}};
+  std::vector<Member> out;
+  const std::string source = property.meta(PhMeta::WidgetSource);
+  if (source.empty() || !propertyOf(obj, source))
+    return out;
+  const auto declared = obj.getProperty(source).getAs<std::vector<PhVariant>>();
+  const auto set = obj.getProperty(property.name()).getAs<Members>();
+  if (!declared)
+    return out;
+  for (const PhVariant &entry : *declared) {
+    const auto fields = entry.getAs<Members>();
+    if (!fields || !fields->contains("name") || !fields->contains("type"))
+      continue;
+    const auto type = types.find(fields->at("type").toString());
+    if (type == types.end())
+      continue;
+    const std::string name = fields->at("name").toString();
+    // What is set, and the graph's own for the numbers that are not.
+    std::vector<double> numbers;
+    if (const auto own = fields->find("default"); own != fields->end())
+      numbers = numbersOf(own->second);
+    if (set && set->contains(name)) {
+      const std::vector<double> given = numbersOf(set->at(name));
+      numbers.resize(std::max(numbers.size(), given.size()));
+      std::copy(given.begin(), given.end(), numbers.begin());
+    }
+    auto *adapter = PhAnimationAdapterRegistry::find(type->second);
+    if (!adapter)
+      adapter = PhAnimationAdapterRegistry::scalarFallback();
+    numbers.resize(static_cast<size_t>(adapter->channelCount()));
+    out.push_back({name, property.name() + "[" + name + "]", type->second,
+                   adapter->compose(numbers)});
+  }
+  return out;
+}
+
+bool holdsMembers(const PhPropertyInfo &property) {
+  return property.meta(PhMeta::Widget) == "parameters";
+}
+
 // The properties of `obj` a key can be set on, its type's own first and then
 // each base's: writable, a row the panel shows, and of a type an animation
-// adapter takes (a vector, a colour, a rotation, a flag) or a plain number.
+// adapter takes (a vector, a colour, a rotation, a flag) or a plain number. The
+// values its graph declares are offered one by one.
 QVariantList animatableOf(PhObject *obj) {
   // 32- and 64-bit integers by the names reflection gives them
   // (PhTypeTraits::integerName): int64_t is "long" on every platform.
@@ -376,18 +444,47 @@ QVariantList animatableOf(PhObject *obj) {
       if (!seen.insert(name).second || masks.contains(name) ||
           property.isReadOnly() || !property.meta(PhMeta::EditorVisible))
         continue;
+      if (holdsMembers(property)) {
+        for (const Member &member : membersOf(*obj, property)) {
+          QVariantMap m;
+          m["path"] = QString::fromStdString(member.path);
+          m["label"] = QString::fromStdString(member.name);
+          m["typeName"] = QString::fromStdString(member.typeName);
+          m["declaredBy"] = QString::fromStdString(type->name());
+          out.push_back(m);
+        }
+        continue;
+      }
       const std::string typeName = typeNameOf(property);
       if (!PhAnimationAdapterRegistry::find(typeName) &&
           !numbers.contains(typeName))
         continue;
       QVariantMap m;
       m["path"] = QString::fromStdString(name);
+      m["label"] = m["path"];
       m["typeName"] = QString::fromStdString(typeName);
       m["declaredBy"] = QString::fromStdString(type->name());
       out.push_back(m);
     }
   }
   return out;
+}
+
+// What a key at `path` takes: the type it is keyed as, and the value now.
+std::optional<std::pair<std::string, PhVariant>>
+keyableAt(PhObject &obj, const std::string &path) {
+  const PhAnimationBinding binding(path, "");
+  const std::string name(binding.property());
+  const PhPropertyInfo *property = propertyOf(obj, name);
+  if (!property)
+    return std::nullopt;
+  if (binding.key().empty())
+    return std::pair(typeNameOf(*property), obj.getProperty(name));
+  if (holdsMembers(*property))
+    for (const Member &member : membersOf(obj, *property))
+      if (member.path == path)
+        return std::pair(member.typeName, member.value);
+  return std::nullopt;
 }
 
 // What a channel of a property is called: "x", "r", ... or "value".
@@ -401,7 +498,9 @@ QString channelName(const std::string &typeName, int channel) {
 // An Animation track's properties, as its rows show them: each path its clips
 // key, with its keys in timeline time (one per clip and time, for the row's
 // diamonds) and each channel's keys and sampled curve (for the graph view).
-QVariantList propertiesOf(const PhTimelineTrack &track) {
+// `animatable` has what they are called (animatableOf).
+QVariantList propertiesOf(const PhTimelineTrack &track,
+                          const QVariantList &animatable) {
   struct Row {
     std::string typeName;
     QVariantList keys;
@@ -478,6 +577,10 @@ QVariantList propertiesOf(const PhTimelineTrack &track) {
     }
     QVariantMap pm;
     pm["path"] = QString::fromStdString(path);
+    pm["label"] = pm["path"];
+    for (const QVariant &offered : animatable)
+      if (const QVariantMap m = offered.toMap(); m["path"] == pm["path"])
+        pm["label"] = m["label"];
     pm["typeName"] = QString::fromStdString(row.typeName);
     pm["keys"] = row.keys;
     pm["channels"] = channels;
@@ -531,8 +634,9 @@ QVariantList buildTracks(PhScene &scene, const PhTimeline &tl) {
       tm["targetName"] =
           target ? targetName(target) : QString::fromStdString(track.target);
       tm["targetMissing"] = !track.target.empty() && !target;
-      tm["properties"] = propertiesOf(track);
-      tm["animatable"] = animatableOf(target);
+      const QVariantList animatable = animatableOf(target);
+      tm["properties"] = propertiesOf(track, animatable);
+      tm["animatable"] = animatable;
     }
     out.push_back(tm);
   }
@@ -597,7 +701,8 @@ void PhTimelineModel::publishSnapshot(Snapshot snapshot) {
 }
 
 void PhTimelineModel::runAndSnapshot(
-    std::function<void(PhScene &, PhObject *)> edit) {
+    std::function<void(PhScene &, PhObject *)> edit,
+    std::function<void()> published) {
   auto rt = runtime();
   if (!rt) {
     publishSnapshot({});
@@ -605,7 +710,8 @@ void PhTimelineModel::runAndSnapshot(
   }
   QPointer<PhTimelineModel> guard(this);
   const std::string objectId = _objectId;
-  rt->postTask([guard, objectId, edit = std::move(edit)](PhScene &scene) {
+  rt->postTask([guard, objectId, edit = std::move(edit),
+                published = std::move(published)](PhScene &scene) {
     PhObject *owner = findOwner(scene, objectId);
     if (owner && edit)
       edit(scene, owner);
@@ -641,9 +747,11 @@ void PhTimelineModel::runAndSnapshot(
     if (guard)
       QMetaObject::invokeMethod(
           guard,
-          [guard, snapshot]() {
+          [guard, snapshot, published]() {
             if (guard)
               guard->publishSnapshot(snapshot);
+            if (guard && published)
+              published();
           },
           Qt::QueuedConnection);
   });
@@ -917,11 +1025,9 @@ void PhTimelineModel::addKey(int track, const QString &path) {
       return false;
     const std::string &target = tl.tracks()[static_cast<size_t>(track)].target;
     PhObject *obj = target.empty() ? nullptr : scene.findObjectById(target);
-    const PhPropertyInfo *property = obj ? propertyOf(*obj, p) : nullptr;
-    if (!property)
-      return false;
-    return PhTimelineEdits::addKey(tl, track, time, p, typeNameOf(*property),
-                                   obj->getProperty(p));
+    const auto keyable = obj ? keyableAt(*obj, p) : std::nullopt;
+    return keyable && PhTimelineEdits::addKey(tl, track, time, p,
+                                              keyable->first, keyable->second);
   });
   emit trackExpandRequested(track);
 }
@@ -1102,7 +1208,13 @@ void PhTimelineModel::showLaneMenu(int track, double time) {
   menu->popup(QCursor::pos());
 }
 
+// Of the target as it is when asked: what can be keyed on it changes without an
+// edit here, as when its graph has compiled.
 void PhTimelineModel::showTrackMenu(int track) {
+  runAndSnapshot({}, [this, track] { openTrackMenu(track); });
+}
+
+void PhTimelineModel::openTrackMenu(int track) {
   const QVariantMap t = trackAt(track);
   if (t.isEmpty())
     return;
@@ -1155,8 +1267,9 @@ void PhTimelineModel::showTrackMenu(int track) {
           add->addSeparator();
         declaredBy = by;
       }
-      add->addAction(tr("%1  (%2)").arg(path, m["typeName"].toString()), this,
-                     [this, track, path] { addKey(track, path); })
+      add->addAction(tr("%1  (%2)")
+                         .arg(m["label"].toString(), m["typeName"].toString()),
+                     this, [this, track, path] { addKey(track, path); })
           ->setEnabled(!keyed.contains(path));
     }
     menu->addSeparator();

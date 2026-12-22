@@ -1,14 +1,21 @@
 #include <animation/PhAnimationBinding.hpp>
 #include <animation/PhAnimationClip.hpp>
 #include <animation/PhKeyframe.hpp>
+#include <core/PhColor.hpp>
 #include <math/PhVector.hpp>
 #include <reflection/PhTypeRegistry.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/3d/components/PhAnimationComponent3d.hpp>
+#include <scene/composite/PhLayer.hpp>
+#include <scene/composite/components/PhShaderGraphLayerComponent.hpp>
 #include <serialization/PhReflectionArchive.hpp>
 
+#include <map>
+#include <memory>
+#include <string>
 #include <tuple>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -164,4 +171,45 @@ TEST(PhAnimationBinding, ReadsTheNodeThePropertyAndTheEntry) {
   EXPECT_EQ(parts("Body#MorphTargetsComponent3d:weights[Smile]"),
             std::tuple("Body#MorphTargetsComponent3d", "weights", "Smile"));
   EXPECT_EQ(parts("weights[a:b]"), std::tuple("", "weights", "a:b"));
+}
+
+// A property that is an object by name (a layer's values for its graph) gets
+// plain data, a number or a list, as everyone else writes it; and whoever read
+// it before has what it was, an undo as much as the panel.
+TEST(PhAnimationBinding, SetsOneMemberOfAnObjectByName) {
+  using Members = std::map<std::string, PhVariant>;
+  PhLayer layer("Layer");
+  auto component = std::make_shared<PhShaderGraphLayerComponent>();
+  layer.addComponent(component);
+  component->setValue("amount", PhVariant(0.25));
+  const PhVariant before = component->values();
+  const auto apply = [&](const char *path, const PhVariant &value) {
+    PhAnimationBinding binding(std::string(":") + path, "");
+    binding.resolve(nullptr,
+                    [&](const std::string &) { return component.get(); });
+    ASSERT_TRUE(binding.valid());
+    binding.apply(value);
+  };
+  apply("values[wear]", PhVariant(0.5));
+  apply("values[tint]",
+        PhVariant(std::make_shared<PhColor>(0.5f, 0.25f, 1.0f, 0.75f)));
+  apply("values[offset]", PhVariant(std::make_shared<PhVector2f>(3.0f, 4.0f)));
+
+  const auto numbers = [&](const char *name) {
+    std::vector<double> out;
+    const auto members = component->values().getAs<Members>();
+    if (members && members->contains(name))
+      if (const auto list = members->at(name).getAs<std::vector<PhVariant>>())
+        for (const PhVariant &number : *list)
+          out.push_back(number.toDouble());
+    return out;
+  };
+  const auto members = component->values().getAs<Members>();
+  ASSERT_TRUE(members);
+  EXPECT_EQ(members->size(), 4u);
+  EXPECT_DOUBLE_EQ(members->at("amount").toDouble(), 0.25);
+  EXPECT_DOUBLE_EQ(members->at("wear").toDouble(), 0.5);
+  EXPECT_EQ(numbers("tint"), (std::vector<double>{0.5, 0.25, 1.0, 0.75}));
+  EXPECT_EQ(numbers("offset"), (std::vector<double>{3.0, 4.0}));
+  EXPECT_EQ(before.getAs<Members>()->size(), 1u);
 }

@@ -846,7 +846,7 @@ Rectangle {
                                     elide: Text.ElideRight
                                     color: theme.color.timeline.trackName
                                     font.pixelSize: theme.font.size.small
-                                    text: propHeader.prop.path
+                                    text: propHeader.prop.label
                                 }
                                 Row {
                                     anchors.right: parent.right
@@ -1369,7 +1369,7 @@ Rectangle {
                     for (var c = 0; c < props[p].channels.length; ++c) {
                         var ch = props[p].channels[c];
                         out.push({ path: props[p].path, channel: ch.index,
-                                   label: props[p].path + (props[p].channels.length > 1 ? "." + ch.name : ""),
+                                   label: props[p].label + (props[p].channels.length > 1 ? "." + ch.name : ""),
                                    color: root.channelColors[ch.index % root.channelColors.length],
                                    keys: ch.keys, segments: ch.segments });
                     }
