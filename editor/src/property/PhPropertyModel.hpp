@@ -60,6 +60,10 @@ class PH_EDITOR_API PhPropertyModel : public QObject {
   Q_PROPERTY(bool hasNode READ hasNode NOTIFY nodeChanged)
   Q_PROPERTY(QVariantList transformRows READ transformRows NOTIFY nodeChanged)
   Q_PROPERTY(QVariantList components READ components NOTIFY nodeChanged)
+  // The components the node keeps for plugins that are not loaded: shown, not
+  // edited (each a map of typeName, type, plugin and message).
+  Q_PROPERTY(
+      QVariantList absentComponents READ absentComponents NOTIFY nodeChanged)
   // The scene the node is in plays (sceneRunning is of an inspected scene).
   Q_PROPERTY(bool scenePlaying READ scenePlaying NOTIFY scenePlayingChanged)
   // The components' rows that only tell something, as they are now while the
@@ -345,6 +349,7 @@ public:
   QVariantList transformRows() const;
 
   QVariantList components() const;
+  QVariantList absentComponents() const;
   // The components the panel's node can take (its PhMeta::ComponentBase's).
   QStringList componentTypes() const;
 
@@ -625,6 +630,9 @@ private:
   void attachResourcePropertyChangeConnection();
   void refreshFromNodeChange(uint64_t revision);
   void refreshFromLocalEdit();
+  // The node as it is once the tasks its runtime already has queued have run,
+  // read on the runtime's thread (the directory is a step behind).
+  void refreshNodeAfterQueuedTasks();
   // Read the just-toggled lock straight from the live scene object so the
   // pending state resolves deterministically, regardless of directory-publish
   // timing.
@@ -862,6 +870,7 @@ private:
   bool _scenePausedSnapshot = false;
   QVariantList _scenePropertiesSnapshot;
   QVariantList _componentsSnapshot;
+  QVariantList _absentComponentsSnapshot;
   uint64_t _resourcePropertyChangeConnectionId = 0;
   uint64_t _revision = 0;
   uint64_t _pendingRevision = 0;
@@ -872,4 +881,5 @@ private:
   PhResourceServer *_rs = nullptr;
   PhCommandServer *_cs = nullptr;
   uint64_t _historyCallbackId = 0;
+  uint64_t _pluginsCallbackId = 0;
 };

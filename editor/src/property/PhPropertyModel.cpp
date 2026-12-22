@@ -58,6 +58,7 @@
 #include <media/PhMediaPlayback.hpp>
 #include <ml/PhTensor.hpp>
 #include <os/PhFilePath.hpp>
+#include <plugin/PhPluginServer.hpp>
 #include <reflection/PhContainerInfo.hpp>
 #include <reflection/PhEnumInfo.hpp>
 #include <reflection/PhMeta.hpp>
@@ -79,6 +80,7 @@
 #include <resource/texture/PhTextureResource.hpp>
 #include <scene/3d/PhMaterial3dPreview.hpp>
 #include <scene/3d/PhScene3dPreview.hpp>
+#include <scene/PhAbsentComponent.hpp>
 #include <scene/PhComponent.hpp>
 #include <scene/PhComponentCatalog.hpp>
 #include <scene/PhComponentClipboard.hpp>
@@ -244,6 +246,8 @@ struct NodeSnapshot {
   bool transformLocked = false;
   QVariantList transformRows;
   QVariantList components;
+  // Kept for plugins that are not loaded (absentComponentCard).
+  QVariantList absentComponents;
 };
 
 struct ObjectSnapshot {
@@ -575,9 +579,25 @@ PhPropertyModel::PhPropertyModel(QObject *parent)
   // The first to hear it: the panel then finds no row of the node before.
   connect(this, &PhPropertyModel::nodeChanged, this,
           [this]() { restartLiveRows(); });
+  // A plugin turned on gives a node back the components it kept for it
+  // (PhSceneServer), on the scene's thread and not as a command: no history
+  // change says so.
+  if (auto *plugins = PhEditor::engine().findSubsystem<PhPluginServer>()) {
+    QPointer<PhPropertyModel> guard(this);
+    _pluginsCallbackId =
+        plugins->changed().connect([guard](const PhPluginsChangedEvent &event) {
+          if (!event.started.empty() && guard)
+            QMetaObject::invokeMethod(
+                guard, &PhPropertyModel::refreshNodeAfterQueuedTasks,
+                Qt::QueuedConnection);
+        });
+  }
 }
 
 PhPropertyModel::~PhPropertyModel() {
+  if (_pluginsCallbackId)
+    if (auto *plugins = PhEditor::engine().findSubsystem<PhPluginServer>())
+      plugins->changed().disconnect(_pluginsCallbackId);
   finishEdit(false);
   clearResourcePropertyChangeConnection();
   resetInteractivePreview();
@@ -1001,6 +1021,7 @@ void PhPropertyModel::refreshNodeSnapshot(bool emitChanged) {
     _nodeTransformLockedSnapshot = false;
     _transformRowsSnapshot.clear();
     _componentsSnapshot.clear();
+    _absentComponentsSnapshot.clear();
     if (emitChanged)
       emitNodeChanged();
     return;
@@ -1025,6 +1046,10 @@ void PhPropertyModel::refreshNodeSnapshot(bool emitChanged) {
     _nodeTransformLockedSnapshot = snapshot.transformLocked;
     _transformRowsSnapshot = std::move(snapshot.transformRows);
     _componentsSnapshot = std::move(snapshot.components);
+    // Of several nodes the panel shows what they share; these are one node's.
+    _absentComponentsSnapshot = _selectionOthers.empty()
+                                    ? std::move(snapshot.absentComponents)
+                                    : QVariantList();
   };
 
   auto runtime = runtimeForSceneId(_sceneId);
@@ -1044,23 +1069,7 @@ void PhPropertyModel::refreshNodeSnapshot(bool emitChanged) {
     // Directory has not published this node yet. Threaded runtimes resolve the
     // node in a runtime task and refresh asynchronously.
     if (runtime->isThreaded()) {
-      QPointer<PhPropertyModel> guard(this);
-      runtime->postTask([guard, nodeId](PhScene &runtimeScene) {
-        NodeSnapshot snapshot = buildNodeSnapshot(
-            findSceneNodeById<PhSceneNode>(runtimeScene, nodeId));
-        if (!guard)
-          return;
-        QMetaObject::invokeMethod(
-            guard,
-            [guard, nodeId, snapshot = std::move(snapshot)]() mutable {
-              if (!guard || guard->_nodeId != nodeId)
-                return;
-              guard->_transformRowsSnapshot = std::move(snapshot.transformRows);
-              guard->_componentsSnapshot = std::move(snapshot.components);
-              guard->emitNodeChanged();
-            },
-            Qt::QueuedConnection);
-      });
+      refreshNodeAfterQueuedTasks();
       return;
     }
   }
@@ -1070,6 +1079,33 @@ void PhPropertyModel::refreshNodeSnapshot(bool emitChanged) {
   mergeSelection(nullptr);
   if (emitChanged)
     emitNodeChanged();
+}
+
+void PhPropertyModel::refreshNodeAfterQueuedTasks() {
+  auto runtime = runtimeForSceneId(_sceneId);
+  if (!runtime || _nodeId.empty())
+    return;
+  QPointer<PhPropertyModel> guard(this);
+  runtime->postTask([guard, nodeId = _nodeId](PhScene &runtimeScene) {
+    NodeSnapshot snapshot =
+        buildNodeSnapshot(findSceneNodeById<PhSceneNode>(runtimeScene, nodeId));
+    if (!guard)
+      return;
+    QMetaObject::invokeMethod(
+        guard,
+        [guard, nodeId, snapshot = std::move(snapshot)]() mutable {
+          if (!guard || guard->_nodeId != nodeId)
+            return;
+          guard->_transformRowsSnapshot = std::move(snapshot.transformRows);
+          guard->_componentsSnapshot = std::move(snapshot.components);
+          guard->_absentComponentsSnapshot =
+              guard->_selectionOthers.empty()
+                  ? std::move(snapshot.absentComponents)
+                  : QVariantList();
+          guard->emitNodeChanged();
+        },
+        Qt::QueuedConnection);
+  });
 }
 
 void PhPropertyModel::refreshObjectSnapshot(bool emitChanged) {
@@ -5084,6 +5120,32 @@ std::vector<PhTypeInfo *> nodeKindChain(PhTypeInfo *type) {
   return chain;
 }
 
+// What the panel says of a component the node keeps for a plugin that is not
+// loaded: which plugin makes it, and that it does nothing until that one is on.
+// Shown by itself, with nothing to edit: its values are the file's.
+QVariantMap absentComponentCard(const std::string &typeName) {
+  const QString type = QString::fromStdString(typeName);
+  const auto *plugins = PhEditor::engine().findSubsystem<PhPluginServer>();
+  const QString plugin =
+      plugins ? QString::fromStdString(plugins->pluginForType(typeName))
+              : QString();
+  QVariantMap card;
+  card["typeName"] = type;
+  card["type"] = phDisplayTypeName(type);
+  card["plugin"] = plugin;
+  card["message"] =
+      plugin.isEmpty()
+          ? QObject::tr("No plugin on this machine makes %1. It does nothing, "
+                        "and keeps its values as saved.")
+                .arg(type)
+          : QObject::tr("%1 makes this component and is not on in this "
+                        "project. Turn it on in Settings > Plugins to bring it "
+                        "back; until then it does nothing, and keeps its "
+                        "values as saved.")
+                .arg(plugin);
+  return card;
+}
+
 NodeSnapshot buildNodeSnapshot(PhSceneNode *node) {
   NodeSnapshot snapshot;
   if (!node)
@@ -5103,6 +5165,9 @@ NodeSnapshot buildNodeSnapshot(PhSceneNode *node) {
     rows.append(phReflectedPropertiesFor(type->castTo(node, kind), kind));
   snapshot.transformRows = pickTransformRows(type, rows);
   snapshot.components = buildComponentSnapshot(node);
+  for (const PhAbsentComponent &absent : node->absentComponents())
+    snapshot.absentComponents.append(
+        absentComponentCard(absent.archive.value("__type", std::string())));
   return snapshot;
 }
 
@@ -5127,6 +5192,8 @@ buildNodeSnapshot(const PhSceneObjectDirectory &directory,
     rows.append(phReflectedPropertiesFor(*entry, kind));
   snapshot.transformRows = pickTransformRows(type, rows);
   snapshot.components = buildComponentSnapshot(directory, nodeId);
+  for (const PhSceneAbsentComponent &absent : entry->absentComponents)
+    snapshot.absentComponents.append(absentComponentCard(absent.typeName));
   return snapshot;
 }
 
@@ -5251,6 +5318,10 @@ void PhPropertyModel::setSceneProperty(const QString &name,
 }
 
 QVariantList PhPropertyModel::components() const { return _componentsSnapshot; }
+
+QVariantList PhPropertyModel::absentComponents() const {
+  return _absentComponentsSnapshot;
+}
 
 QStringList PhPropertyModel::componentTypes() const {
   auto *baseType = PhTypeRegistry::findType(phNodeComponentBase(

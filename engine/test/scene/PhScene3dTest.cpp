@@ -2125,6 +2125,21 @@ TEST(PhScene3dArchiveTest, AComponentOfAnAbsentPluginGoesWithACopy) {
   EXPECT_DOUBLE_EQ(absent.value("gain", 0.0), 0.25);
 }
 
+// The panel reads a node from the scene's directory: what the node keeps for an
+// absent plugin is there, to be shown for what it is.
+TEST(PhScene3dArchiveTest, AComponentOfAnAbsentPluginIsInTheDirectory) {
+  PhScene3d scene;
+  ASSERT_TRUE(PhScene3dArchive::loadScene(
+      scene, sceneWithAnAbsentPluginsComponent(), nullptr, nullptr));
+  const PhSceneObjectDirectory directory = buildSceneObjectDirectory(scene);
+  const auto *entry = directory.findObject(scene.rootNode()->getChild(0)->id());
+  ASSERT_NE(entry, nullptr);
+  ASSERT_EQ(entry->absentComponents.size(), 1u);
+  EXPECT_EQ(entry->absentComponents[0].typeName, "PhAbsentPluginComponent3d");
+  EXPECT_EQ(entry->absentComponents[0].id, "absent-component");
+  EXPECT_EQ(entry->absentComponents[0].index, 0);
+}
+
 // Turned on while the scene is open, the plugin gets its component back, in
 // the place the file had it.
 TEST(PhScene3dArchiveTest, AComponentOfAPluginTurnedOnComesBack) {

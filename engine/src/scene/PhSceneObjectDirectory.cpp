@@ -17,6 +17,7 @@
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/PhScene3d.hpp"
 #include "scene/3d/components/physics/PhPhysicsWorldComponent3d.hpp"
+#include "scene/PhAbsentComponent.hpp"
 #include "scene/PhComponent.hpp"
 #include "scene/PhScene.hpp"
 #include "scene/PhSceneMeta.hpp"
@@ -318,6 +319,11 @@ PhSceneObjectDirectoryEntry describeSceneObject(const PhObject &object) {
     entry.tag = node->tag();
     entry.siblingIndex = siblingIndexOf(node);
     entry.hiddenInHierarchy = node->hasFlag(PhNodeFlag::HiddenInHierarchy);
+    for (const PhAbsentComponent &absent : node->absentComponents())
+      entry.absentComponents.push_back(
+          {.typeName = absent.archive.value("__type", std::string()),
+           .id = absent.archive.value("id", std::string()),
+           .index = static_cast<int>(absent.index)});
   } else if (auto *component = dynamic_cast<const PhComponent *>(&object)) {
     entry.objectKind = PhSceneObjectKind::Component;
     if (auto *node = component->ownerNode())
@@ -383,6 +389,13 @@ PH_REGISTRATION {
       .property("dataType", &PhSceneObjectPort::dataType)
       .property("drivesProperty", &PhSceneObjectPort::drivesProperty);
 
+  PhType<PhSceneAbsentComponent>("SceneAbsentComponent")
+      .module("Scene")
+      .constructor<>()
+      .property("type", &PhSceneAbsentComponent::typeName)
+      .property("id", &PhSceneAbsentComponent::id)
+      .property("index", &PhSceneAbsentComponent::index);
+
   PhType<PhSceneObjectDirectoryEntry>("SceneObjectDirectoryEntry")
       .module("Scene")
       .constructor<>()
@@ -406,7 +419,9 @@ PH_REGISTRATION {
                 &PhSceneObjectDirectoryEntry::unsupportedFeature)
       .property("unsupportedProperties",
                 &PhSceneObjectDirectoryEntry::unsupportedProperties)
-      .property("ports", &PhSceneObjectDirectoryEntry::ports);
+      .property("ports", &PhSceneObjectDirectoryEntry::ports)
+      .property("absentComponents",
+                &PhSceneObjectDirectoryEntry::absentComponents);
 
   PhType<PhSceneObjectDirectory>("SceneObjectDirectory")
       .module("Scene")

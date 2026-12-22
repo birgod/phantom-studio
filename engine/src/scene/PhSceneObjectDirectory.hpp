@@ -32,6 +32,16 @@ struct PH_API PhSceneObjectPort {
   std::string drivesProperty; // the property this input drives, if any
 };
 
+// A component of a plugin that is not loaded, kept on its node as the file had
+// it (PhAbsentComponent): nothing runs it, and it cannot be edited until the
+// plugin is on again.
+struct PH_API PhSceneAbsentComponent {
+  std::string typeName;
+  std::string id;
+  // Where it sat among the node's components, counting these too.
+  int index = -1;
+};
+
 struct PH_API PhSceneObjectDirectoryEntry {
   std::string id;
   std::string parentId;
@@ -69,6 +79,8 @@ struct PH_API PhSceneObjectDirectoryEntry {
   // Graph nodes only. In the snapshot, so a caller wiring the graph reads the
   // ports with the rest of the tree instead of reaching into the live scene.
   std::vector<PhSceneObjectPort> ports;
+  // Nodes only: the components it keeps for plugins that are not loaded.
+  std::vector<PhSceneAbsentComponent> absentComponents;
   int siblingIndex = -1;
   bool active = true;
   bool hiddenInHierarchy = false;

@@ -977,6 +977,30 @@ Rectangle {
             }
         }
 
+        // Components the node keeps for plugins that are not loaded. Nothing
+        // here can read them, so there is no card to edit: only what they are
+        // and how to have them back.
+        Repeater {
+            model: propertyModel.hasNode ? propertyModel.absentComponents : []
+            delegate: ColumnLayout {
+                required property var modelData
+                Layout.fillWidth: true
+                Layout.leftMargin: 8; Layout.rightMargin: 8
+                Layout.topMargin: 4
+                spacing: 2
+                PhLabel {
+                    Layout.fillWidth: true
+                    text: (modelData.plugin ?? "") !== ""
+                          ? qsTr("%1 — missing plugin: %2").arg(modelData.type).arg(modelData.plugin)
+                          : qsTr("%1 — missing plugin").arg(modelData.type)
+                    font.bold: true
+                    elide: Text.ElideRight
+                    color: theme.color.textMuted
+                }
+                PhErrorBanner { Layout.fillWidth: true; text: modelData.message ?? "" }
+            }
+        }
+
         // Add Component button
         PhButton {
             visible: propertyModel.hasNode; text: "Add Component"
