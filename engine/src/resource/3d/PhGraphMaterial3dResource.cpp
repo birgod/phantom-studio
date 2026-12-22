@@ -145,7 +145,7 @@ void PhGraphMaterial3dResource::bindParameters(
   head.camera[0] = ctx.cameraPosition.x();
   head.camera[1] = ctx.cameraPosition.y();
   head.camera[2] = ctx.cameraPosition.z();
-  head.camera[3] = PhShaderGraphInputs::time();
+  head.camera[3] = PhShaderGraphInputs::shaderTime(ctx.time);
   head.params[0] = alphaCutoff();
   for (uint32_t slot = 0; slot < program->textures.size(); ++slot) {
     const auto texture = given->texture(program->textures[slot].name);

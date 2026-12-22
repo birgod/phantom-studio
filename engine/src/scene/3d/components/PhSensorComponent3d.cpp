@@ -350,6 +350,7 @@ void PhSensorComponent3d::renderSurface(const PhRender3dContext &context,
   ctx.modelMatrix = model;
   ctx.viewProjection = context.viewProjection;
   ctx.cameraPosition = context.cameraPosition;
+  ctx.time = context.time;
   ctx.lighting = context.lighting;
   ctx.shadingMode = context.shadingMode;
   ctx.topology = PhMesh3d::Topology::Triangles;

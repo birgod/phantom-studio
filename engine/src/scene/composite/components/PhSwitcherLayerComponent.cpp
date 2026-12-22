@@ -10,7 +10,6 @@
 #include "scene/composite/PhSceneComposite.hpp"
 
 #include <algorithm>
-#include <chrono>
 #include <optional>
 #include <string>
 
@@ -41,7 +40,7 @@ struct PhSwitcherLayerComponent::Impl {
   std::string outgoingId;
   bool transitioning = false;
   double progress = 0.0;
-  std::optional<std::chrono::steady_clock::time_point> lastStep;
+  std::optional<double> lastStep; // PhScene::contentTime
 
   PhLayerRenderTarget outgoingTarget;
   PhLayerRenderTarget incomingTarget;
@@ -171,13 +170,13 @@ void PhSwitcherLayerComponent::advance(double seconds) {
 void PhSwitcherLayerComponent::onUpdateContent() {
   if (!_impl->transitioning)
     return;
-  // Wall time, not the scene's: a transition runs in a stopped editor too, the
-  // way a movie does. The first step only starts the clock.
-  const auto now = std::chrono::steady_clock::now();
-  const double seconds =
-      _impl->lastStep
-          ? std::chrono::duration<double>(now - *_impl->lastStep).count()
-          : 0.0;
+  const auto *node = layer();
+  const auto *scene = node ? node->scene() : nullptr;
+  if (!scene)
+    return;
+  // The first step only starts the clock.
+  const double now = scene->contentTime();
+  const double seconds = _impl->lastStep ? now - *_impl->lastStep : 0.0;
   _impl->lastStep = now;
   advance(seconds);
 }

@@ -120,6 +120,8 @@ struct PhRender3dContext {
   // Null where nothing after the pass reads them (a depth pass, a render
   // texture).
   PhRender3dRequests *requests = nullptr;
+  // The moment drawn (PhScene::contentTime).
+  double time = 0.0;
 };
 
 // Context for PhComponent3d::renderGizmo. Editor-only visualizations append

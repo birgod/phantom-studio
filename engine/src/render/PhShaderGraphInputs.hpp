@@ -47,9 +47,9 @@ public:
   };
   std::shared_ptr<const Given> given() const { return _drawn.get(); }
 
-  // One clock for everything drawn with a graph, so that what shares one moves
-  // together. In seconds.
-  static float time();
+  // A scene's time (PhScene::contentTime) as a shader is given it: kept small
+  // enough for a float to tell frames apart.
+  static float shaderTime(double seconds);
 
   std::shared_ptr<PhCompiledGraphResource> graph() const;
   // False when it is that one already.

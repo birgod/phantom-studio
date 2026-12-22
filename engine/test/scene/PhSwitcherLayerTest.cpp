@@ -121,6 +121,20 @@ TEST(PhSwitcherLayer, ACrossfadeKeepsBothBranchesUntilItIsDone) {
   EXPECT_EQ(f.probes[0]->activity, std::vector<bool>{false});
 }
 
+TEST(PhSwitcherLayer, ATransitionRunsOnTheScenesTime) {
+  SwitcherFixture f;
+  f.switcher->setTransition(PhTransition::Crossfade);
+  f.switcher->setDuration(1.0);
+  f.switcher->setIndex(1);
+  // The first step after the change shows it not begun.
+  f.scene.advanceContent(50.0);
+  EXPECT_EQ(f.switcher->progress(), 0.0);
+  f.scene.advanceContent(50.25);
+  EXPECT_NEAR(f.switcher->progress(), 0.25, 1e-9);
+  f.scene.advanceContent(51.5);
+  EXPECT_FALSE(f.switcher->isTransitioning());
+}
+
 TEST(PhSwitcherLayer, ChangingMidwayLetsTheOldBranchGo) {
   SwitcherFixture f;
   f.switcher->setDuration(1.0);

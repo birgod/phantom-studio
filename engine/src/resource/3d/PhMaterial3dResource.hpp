@@ -22,6 +22,8 @@ struct PhMaterialRenderContext {
   PhMatrix4f modelMatrix;
   PhMatrix4f viewProjection;
   PhVector3f cameraPosition;
+  // The moment drawn (PhScene::contentTime).
+  double time = 0.0;
   // Scene lighting, owned by the caller for the whole view. Null when the
   // caller draws nothing lit; lit materials then bind an empty light block.
   // The environment, when there is one, hangs off it.

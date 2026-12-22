@@ -19,6 +19,7 @@ struct PhScene::Impl {
   PhSceneColorMode colorMode = PhSceneColorMode::Sdr;
   uint32_t renderWidth = 1920;
   uint32_t renderHeight = 1080;
+  double contentTime = 0.0;
 };
 
 PhScene::PhScene(SceneType type) : _impl(std::make_unique<Impl>()) {
@@ -86,6 +87,13 @@ void PhScene::update(double deltaTime) {
 }
 
 void PhScene::step(double deltaTime) { onSceneUpdate(deltaTime); }
+
+void PhScene::advanceContent(double seconds) {
+  _impl->contentTime = seconds;
+  updateContent();
+}
+
+double PhScene::contentTime() const { return _impl->contentTime; }
 
 void PhScene::pause() {
   if (_impl->sceneState != SceneState::Running) {

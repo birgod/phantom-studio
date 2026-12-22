@@ -300,6 +300,31 @@ TEST(PhSceneRuntimeTest, ProcessesTasksInFifoOrderWhileStopped) {
   EXPECT_EQ(scene->sceneState(), PhScene::SceneState::Stopped);
 }
 
+// What moves by itself is drawn at the step's moment: stopped or not, and on
+// one clock for all scenes, which show each other's pictures.
+TEST(PhSceneRuntimeTest, EveryStepHasAMomentOnTheScenesClock) {
+  struct ContentScene : RecordingScene {
+    std::vector<double> moments;
+    void updateContent() override { moments.push_back(contentTime()); }
+  };
+  auto one = std::make_shared<ContentScene>();
+  auto other = std::make_shared<ContentScene>();
+  PhSceneRuntime first(one), second(other);
+  const auto before = std::chrono::steady_clock::now();
+  first.stepOnce();
+  second.stepOnce();
+  std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  first.stepOnce();
+  const double took =
+      std::chrono::duration<double>(std::chrono::steady_clock::now() - before)
+          .count();
+  ASSERT_EQ(one->moments.size(), 2u);
+  ASSERT_EQ(other->moments.size(), 1u);
+  EXPECT_GE(other->moments[0], one->moments[0]);
+  EXPECT_GE(one->moments[1], other->moments[0] + 0.02);
+  EXPECT_LE(one->moments[1] - one->moments[0], took);
+}
+
 TEST(PhSceneRuntimeTest, FlushProcessesQueuedRuntimeWork) {
   auto scene = std::make_shared<DirectoryScene>();
   PhSceneRuntime runtime(scene);

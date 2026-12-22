@@ -5,7 +5,6 @@
 #include "resource/texture/PhTextureResource.hpp"
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <utility>
 
@@ -65,12 +64,7 @@ void PhShaderGraphInputs::Given::updateTextures() const {
       texture->update();
 }
 
-float PhShaderGraphInputs::time() {
-  static const auto start = std::chrono::steady_clock::now();
-  const double seconds =
-      std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
-          .count();
-  // Kept small enough for a float to tell frames apart.
+float PhShaderGraphInputs::shaderTime(double seconds) {
   return static_cast<float>(std::fmod(seconds, 3600.0));
 }
 

@@ -577,6 +577,7 @@ void PhScene3d::renderSceneViewLocked(
                             shadingMode,
                             PhRender3dPass::Opaque,
                             &meshBatch};
+  context.time = contentTime();
   _impl->frameRequests = {};
   context.requests = &_impl->frameRequests;
   renderNode(rootNode(), context);
@@ -611,6 +612,7 @@ void PhScene3d::renderOverlay(PhGpuCommandBuffer &commandBuffer,
                             PhShadingMode::Full,
                             PhRender3dPass::Overlay,
                             nullptr};
+  context.time = contentTime();
   renderNode(rootNode(), context);
 
   if (mode == PhScene3dRenderMode::Editor)
@@ -1040,6 +1042,7 @@ bool PhScene3d::renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
                               PhShadingMode::Full, PhRender3dPass::Opaque,
                               &meshBatch};
     context.sampleCount = sampleCount;
+    context.time = contentTime();
     renderNode(rootNode(), context);
     meshBatch.flush(context);
 

@@ -197,7 +197,8 @@ TEST_F(PhProceduralLayerRender, TheSeedDecidesThePicture) {
   EXPECT_GT(difference(a, c), 0.02f) << "a different seed drew the same one";
 }
 
-// Speed runs on wall time, so a never-started scene (an editor's) animates.
+// A step's content moves whether the scene plays or not, so an editor's noise
+// animates.
 TEST_F(PhProceduralLayerRender, NoiseMovesOnlyWhenItHasASpeed) {
   LayerFixture<PhNoiseLayerComponent> fixture;
   fixture.content->setScale(8.0f);
@@ -209,13 +210,20 @@ TEST_F(PhProceduralLayerRender, NoiseMovesOnlyWhenItHasASpeed) {
 
   fixture.content->setSpeed(20.0f);
   EXPECT_TRUE(fixture.content->hasLiveContent());
-  fixture.content->onUpdateContent();
-  std::this_thread::sleep_for(std::chrono::milliseconds(30));
-  fixture.content->onUpdateContent();
+  fixture.scene.load();
+  fixture.scene.advanceContent(100.0);
+  fixture.scene.advanceContent(100.03);
 
   PhImage after;
   ASSERT_TRUE(fixture.readBack(after));
   EXPECT_GT(difference(before, after), 0.02f) << "the noise did not evolve";
+
+  // However often a step is drawn, and however long that takes, it shows one
+  // moment.
+  std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  PhImage again;
+  ASSERT_TRUE(fixture.readBack(again));
+  EXPECT_EQ(difference(after, again), 0.0f);
 }
 
 TEST_F(PhProceduralLayerRender, NoiseParametersStayInRange) {

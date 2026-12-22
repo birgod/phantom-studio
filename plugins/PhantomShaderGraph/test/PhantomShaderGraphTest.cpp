@@ -430,6 +430,17 @@ TEST_F(PhShaderGraphRender, ReadingTheClockKeepsItMoving) {
   EXPECT_TRUE(material->hasLiveTexture());
 }
 
+TEST_F(PhShaderGraphRender, TimeIsTheScenes) {
+  Drawing drawing;
+  auto *surface = drawing.add<PhShaderSurfaceNode>();
+  surface->setShading(PhShaderSurfaceNode::Shading::Unlit);
+  drawing.wire(drawing.add<PhShaderTimeNode>(), "sine", surface, "baseColor");
+  show(drawing);
+  EXPECT_COLOR(center(), 0.0f, 0.0f, 0.0f);
+  scene.advanceContent(1.5707963);
+  EXPECT_COLOR(center(), 1.0f, 1.0f, 1.0f);
+}
+
 // An exported project: the shaders, and nothing that makes them.
 TEST_F(PhShaderGraphRender, DrawsWhatWasCompiledWithoutTheCompiler) {
   Drawing drawing;

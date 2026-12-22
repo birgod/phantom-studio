@@ -7,6 +7,7 @@
 #include "resource/graph/PhLayerShaderResource.hpp"
 #include "resource/texture/PhTextureResource.hpp"
 #include "scene/PhComponentRules.hpp"
+#include "scene/PhScene.hpp"
 #include "scene/PhSceneMeta.hpp"
 #include "scene/composite/PhLayer.hpp"
 #include "scene/composite/components/PhShapeProvider2d.hpp"
@@ -121,6 +122,8 @@ PhMaterial2d *PhShaderGraphLayerComponent::material() const {
   if (!node)
     return &material;
   material.size = node->size();
+  if (const auto *scene = node->scene())
+    material.time = scene->contentTime();
   if (const auto *source = node->getEnabledComponent<PhTextureProvider2d>()) {
     // As PhRendererLayerComponent draws it.
     material.source = source->sourceRect();

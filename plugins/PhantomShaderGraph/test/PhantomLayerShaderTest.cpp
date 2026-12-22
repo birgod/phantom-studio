@@ -374,6 +374,20 @@ TEST_F(PhLayerShaderRender, AColorComesOutAsItWasChosen) {
   EXPECT_COLOR(center(), 0.4f, 0.2f, 0.1f);
 }
 
+TEST_F(PhLayerShaderRender, TimeIsTheScenes) {
+  LayerDrawing drawing;
+  drawing.wire(drawing.add<PhShaderTimeNode>(), "sine", drawing.output,
+               "opacity");
+  drawing.output->setColor(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+  show(drawing);
+  // An hour is where the shader's own clock starts over.
+  for (const double time : {0.0, 0.5, 1.2, 3600.5}) {
+    scene.advanceContent(time);
+    const float level = static_cast<float>(std::sin(std::fmod(time, 3600.0)));
+    EXPECT_COLOR(center(), level, level, level);
+  }
+}
+
 // Its own UV, from the top left, whatever part of the picture it shows and
 // whichever way round.
 TEST_F(PhLayerShaderRender, UvIsTheLayersOwn) {

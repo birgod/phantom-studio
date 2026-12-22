@@ -203,6 +203,7 @@ void PhMediaPlayerComponent3d::render3d(const PhRender3dContext &context) {
   ctx.mvp = context.viewProjection * model;
   ctx.modelMatrix = model;
   ctx.cameraPosition = context.cameraPosition;
+  ctx.time = context.time;
   ctx.sampleCount = context.sampleCount;
 
   auto *vb = _impl->quad->vertexBuffer();

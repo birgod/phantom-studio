@@ -72,7 +72,7 @@ PhByteArray PhGraphMaterial2d::fragmentUniform(float opacity, bool hasTexture,
   GraphLayerBlock head{};
   head.layer[0] = size.x();
   head.layer[1] = size.y();
-  head.layer[3] = PhShaderGraphInputs::time();
+  head.layer[3] = PhShaderGraphInputs::shaderTime(time);
   head.tint[0] = tint.r;
   head.tint[1] = tint.g;
   head.tint[2] = tint.b;

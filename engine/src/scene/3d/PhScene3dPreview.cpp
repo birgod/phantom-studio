@@ -255,7 +255,7 @@ void PhScene3dPreview::setAnimationTime(double seconds) {
   _impl->animation->setTime(seconds);
   _impl->animation->evaluateNow();
   // Nothing ticks this scene: skins bend where a step would bend them.
-  _impl->scene->updateContent();
+  _impl->scene->advanceContent(seconds);
 }
 
 std::shared_ptr<PhImage> PhScene3dPreview::render(int size) {

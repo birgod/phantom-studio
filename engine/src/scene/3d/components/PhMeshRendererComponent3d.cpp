@@ -463,6 +463,7 @@ void PhMeshRenderBatch3d::flush(const PhRender3dContext &context) {
   materialContext.modelMatrix = PhMatrix4f::Identity();
   materialContext.viewProjection = context.viewProjection;
   materialContext.cameraPosition = context.cameraPosition;
+  materialContext.time = context.time;
   materialContext.lighting = context.lighting;
   materialContext.shadingMode = context.shadingMode;
   materialContext.sampleCount = context.sampleCount;
@@ -594,6 +595,7 @@ void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
   ctx.modelMatrix = modelMatrix;
   ctx.viewProjection = context.viewProjection;
   ctx.cameraPosition = context.cameraPosition;
+  ctx.time = context.time;
   ctx.lighting = context.lighting;
   ctx.shadingMode = context.shadingMode;
   ctx.topology = geometry.topology();

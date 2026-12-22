@@ -27,7 +27,7 @@ enum class PhNoiseType { White, Value, Perlin, Cellular };
  * across it. Resizing the node shows more noise rather than stretching it, and
  * the cells stay square whatever the node's shape.
  *
- * `speed` evolves it in cells per second of wall time, the way a movie plays: a
+ * `speed` evolves it in cells per second, the way a movie plays: a
  * stopped editor still moves, and an output running headless does too. At zero
  * nothing is redrawn.
  */

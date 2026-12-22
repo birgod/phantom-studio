@@ -95,6 +95,13 @@ public:
   // views there are (or whether there are any). Default does nothing; scene
   // types walk their own objects. See PhNode::updateContent.
   virtual void updateContent() {}
+  // The same, at `seconds` on the clock all scenes share. Every step of a
+  // runtime does it, whether the scene plays or not.
+  void advanceContent(double seconds);
+  // The moment this step shows, for what moves by itself. ⚠️ Not the wall
+  // clock: a step is drawn several times, for its views and its outputs, and
+  // each must show the same moment. 0 in a scene nothing steps (a thumbnail).
+  double contentTime() const;
 
   // A scene stepped by what arrives rather than by a clock: the live picture
   // it draws for (PhScene3d::plate), or a tracker's samples

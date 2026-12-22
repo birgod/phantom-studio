@@ -3,11 +3,11 @@
 #include "reflection/PhReflection.hpp"
 #include "render/PhMaterial2d.hpp"
 #include "scene/PhComponentRules.hpp"
+#include "scene/PhScene.hpp"
 #include "scene/PhSceneMeta.hpp"
 #include "scene/composite/PhLayer.hpp"
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <optional>
 
@@ -80,7 +80,7 @@ constexpr int kMaxOctaves = 8;
 struct PhNoiseLayerComponent::Impl {
   mutable NoiseMaterial2d material;
   float speed = 0.0f;
-  std::optional<std::chrono::steady_clock::time_point> lastStep;
+  std::optional<double> lastStep; // PhScene::contentTime
 };
 
 PhNoiseLayerComponent::PhNoiseLayerComponent()
@@ -149,18 +149,19 @@ bool PhNoiseLayerComponent::hasLiveContent() const {
 }
 
 void PhNoiseLayerComponent::onUpdateContent() {
-  // Wall time, not the scene's: it moves in a stopped editor, as a movie does.
   // The phase accumulates rather than being time x speed, so changing the speed
   // carries on from here instead of jumping.
   if (_impl->speed == 0.0f) {
     _impl->lastStep.reset();
     return;
   }
-  const auto now = std::chrono::steady_clock::now();
+  const auto *node = layer();
+  const auto *scene = node ? node->scene() : nullptr;
+  if (!scene)
+    return;
+  const double now = scene->contentTime();
   if (_impl->lastStep)
-    _impl->material.phase +=
-        std::chrono::duration<double>(now - *_impl->lastStep).count() *
-        _impl->speed;
+    _impl->material.phase += (now - *_impl->lastStep) * _impl->speed;
   _impl->lastStep = now;
 }
 
