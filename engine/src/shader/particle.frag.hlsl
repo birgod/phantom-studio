@@ -6,7 +6,8 @@ SamplerState pictureSampler : register(s0, space2);
 cbuffer ParticleBlock : register(b0, space3)
 {
     // x: it adds its light rather than covering; y: the picture holds linear
-    // light; z: its colour is scaled by its alpha already.
+    // light; z: its colour is scaled by its alpha already; w: the target takes
+    // a display's signal rather than linear light.
     float4 flags;
 };
 
@@ -33,7 +34,14 @@ float4 main(Input input) : SV_Target
     const float alpha = texel.a * input.color.a;
     if (alpha <= 0.0)
         discard;
-    const float3 light = texel.rgb * input.color.rgb * alpha;
+    float3 color = texel.rgb * input.color.rgb;
+    if (flags.w > 0.5) {
+        color = pow(max(color, 0.0), 1.0 / 2.2);
+        // What covers cannot be brighter than white there; what adds may.
+        if (flags.x < 0.5)
+            color = min(color, 1.0);
+    }
+    const float3 light = color * alpha;
     // Light alone over a transparent background would be lost: the tone curve
     // divides by the alpha. It covers as much as it is bright.
     if (flags.x > 0.5)

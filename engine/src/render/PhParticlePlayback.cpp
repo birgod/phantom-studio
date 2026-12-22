@@ -21,8 +21,15 @@ void PhParticlePlayback::advance(double seconds) {
 }
 
 void PhParticlePlayback::prepare(PhParticleResource *particles,
-                                 const PhMatrix4f &matrix) {
+                                 const PhParticleSystem::Source &source,
+                                 PhGpuCommandBuffer *commands) {
   _hasAsset = particles != nullptr;
+  // Held still, a source that has come is one the moment shown is born on.
+  if (source.isReady() != _sourceReady) {
+    _sourceReady = source.isReady();
+    if (_state != PhPlaybackState::Playing)
+      _system.clear();
+  }
   if (!particles || _state == PhPlaybackState::Stopped) {
     _system.clear();
     return;
@@ -36,9 +43,8 @@ void PhParticlePlayback::prepare(PhParticleResource *particles,
     if (_state != PhPlaybackState::Playing)
       _system.clear();
   }
-  _emitter.matrix = matrix;
   _system.moveTo(_position, _emitter);
-  _failed = !_system.prepare();
+  _failed = !_system.prepare(source, commands);
 }
 
 void PhParticlePlayback::draw(PhGpuCommandBuffer &commands,
@@ -66,6 +72,9 @@ PhDiagnostic PhParticlePlayback::diagnostic() const {
     return PhDiagnostic::info("No particles to show: choose an asset.");
   if (_failed)
     return PhDiagnostic::error("The GPU could not run the particles.");
+  if (!_sourceReady)
+    return PhDiagnostic::warning(
+        "Nothing at the source to send them out from.");
   if (_system.isOverflowing())
     return PhDiagnostic::warning(
         "More particles than the asset's Max Particles: the oldest go early.");

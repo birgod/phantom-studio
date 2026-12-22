@@ -59,6 +59,7 @@ bool PhGpuComputePipeline::create(const Desc &desc) {
   info.code_size = code.size();
   info.entrypoint = entry.c_str();
   info.format = format;
+  info.num_samplers = desc.samplers;
   info.num_readonly_storage_buffers = desc.readOnlyStorageBuffers;
   info.num_readwrite_storage_buffers = desc.readWriteStorageBuffers;
   info.num_uniform_buffers = desc.uniformBuffers;

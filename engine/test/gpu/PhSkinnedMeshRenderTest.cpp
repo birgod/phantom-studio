@@ -6,12 +6,14 @@
 #include <resource/3d/PhMesh3dResource.hpp>
 #include <resource/3d/PhSkin3dResource.hpp>
 #include <resource/3d/PhUnlitMaterial3dResource.hpp>
+#include <resource/particle/PhParticleResource.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/3d/PhScene3dRenderer.hpp>
 #include <scene/3d/components/PhCameraComponent3d.hpp>
 #include <scene/3d/components/PhMeshComponent3d.hpp>
 #include <scene/3d/components/PhMeshRendererComponent3d.hpp>
+#include <scene/3d/components/PhParticleComponent3d.hpp>
 #include <scene/3d/components/PhSkinComponent3d.hpp>
 
 #include <memory>
@@ -167,6 +169,51 @@ TEST_F(PhSkinnedMeshRender, WhatTheBonesBendIsWhatIsDrawn) {
   EXPECT_GT(std::abs(after.column - before.column), 5.0f)
       << "before " << before.column << ", after " << after.column;
   EXPECT_NEAR(after.count, before.count, before.count / 4);
+}
+
+// The vertices the bones bend are on the GPU alone: so are the particles they
+// give off.
+TEST_F(PhSkinnedMeshRender, ParticlesComeFromWhereTheBonesBendIt) {
+  SceneFixture fixture;
+  auto *model = fixture.scene.rootNode()->createChild("Model");
+  auto *bone = model->createChild("Bone");
+  auto *meshNode = fixture.drawn(model, "Mesh", square(true), true);
+  auto skin = std::make_shared<PhSkin3dResource>();
+  skin->setJoints({{"Bone", PhMatrix4f::Identity()}});
+  auto skinComponent = std::make_shared<PhSkinComponent3d>();
+  skinComponent->setSkin(PhRef<PhSkin3dResource>(skin));
+  skinComponent->setSkeleton(PhRef<PhNode3d>(model));
+  meshNode->addComponent(skinComponent);
+  bone->transform().setPosition({20.0f, 3.0f, 0.0f});
+
+  PhParticleSettings settings;
+  settings.rate = 0.0f;
+  settings.burst = 500;
+  settings.lifetime = PhVector2f(100.0f, 100.0f);
+  settings.speed = PhVector2f(0.0f, 0.0f);
+  auto asset = std::make_shared<PhParticleResource>();
+  asset->setSettings(settings);
+  auto emitter = std::make_shared<PhParticleComponent3d>();
+  emitter->setParticles(PhRef<PhParticleResource>(asset));
+  emitter->setSource(PhRef<PhNode3d>(meshNode));
+  fixture.scene.rootNode()->createChild("Emitter")->addComponent(emitter);
+  for (const bool gpu : {true, false}) {
+    skinComponent->setGpu(gpu);
+    emitter->stop();
+    emitter->seek(0.1);
+    {
+      std::lock_guard lock(PhGpuServer::renderMutex());
+      fixture.scene.updateContent();
+    }
+    if (gpu && !skinComponent->gpuSkinnedMesh())
+      continue;
+    const auto alive = emitter->system().read();
+    ASSERT_EQ(alive.size(), 500u) << emitter->status().message;
+    for (const auto &p : alive) {
+      ASSERT_NEAR(p.position[0], 20.0f, 2.0f) << gpu;
+      ASSERT_NEAR(p.position[1], 3.0f, 1e-3f) << gpu;
+    }
+  }
 }
 
 TEST_F(PhSkinnedMeshRender, AMirroredNodeShowsItsFaces) {

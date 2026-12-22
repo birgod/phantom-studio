@@ -294,6 +294,13 @@ uint32_t PhSensorComponent3d::pointCount() const {
   return count;
 }
 
+PhSensorComponent3d::ShownPoints PhSensorComponent3d::shownPoints() const {
+  for (const auto &visual : _impl->visuals)
+    if (visual.cloud && visual.cloud->pointCount() > 0)
+      return {visual.cloud, Impl::sensorToNode(visual)};
+  return {};
+}
+
 bool PhSensorComponent3d::hasLiveContent() const {
   return _impl->device.get() != nullptr;
 }

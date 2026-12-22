@@ -1,8 +1,16 @@
 #include <PhEngine.hpp>
 #include <core/PhImage.hpp>
+#include <core/PhMesh3d.hpp>
+#include <core/PhPointCloud.hpp>
 #include <core/PhTransport.hpp>
+#include <gpu/PhGpuCommandBuffer.hpp>
+#include <gpu/PhGpuDevice.hpp>
+#include <gpu/PhGpuServer.hpp>
+#include <gpu/PhGpuTexture.hpp>
 #include <render/PhParticleSystem.hpp>
 #include <render/PhPostProcessChain.hpp>
+#include <resource/3d/PhMesh3dResource.hpp>
+#include <resource/3d/PhPointCloudResource.hpp>
 #include <resource/particle/PhParticleResource.hpp>
 #include <resource/texture/PhImageTextureResource.hpp>
 #include <resource/texture/PhRenderTextureResource.hpp>
@@ -10,12 +18,21 @@
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/3d/PhScene3dRenderer.hpp>
 #include <scene/3d/components/PhCameraComponent3d.hpp>
+#include <scene/3d/components/PhMeshComponent3d.hpp>
 #include <scene/3d/components/PhParticleComponent3d.hpp>
+#include <scene/3d/components/PhPointCloudRendererComponent3d.hpp>
+#include <scene/composite/PhLayer.hpp>
+#include <scene/composite/PhSceneComposite.hpp>
+#include <scene/composite/components/PhCanvasLayerComponent.hpp>
+#include <scene/composite/components/PhParticleLayerComponent.hpp>
+#include <scene/composite/components/PhRendererLayerComponent.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <memory>
+#include <numbers>
 #include <utility>
 #include <vector>
 
@@ -504,4 +521,402 @@ TEST_F(PhParticleRender, AreDrawnBySeveralSamplesAsByOne) {
   EXPECT_GT(one.r, 0.8f);
   EXPECT_NEAR(several.r, one.r, 0.02f);
   EXPECT_NEAR(several.g, one.g, 0.02f);
+}
+
+namespace {
+
+// An emitter in the middle of a canvas, a metre of it 16 pixels.
+struct CanvasStage {
+  PhSceneComposite scene;
+  std::shared_ptr<PhCanvasLayerComponent> canvas;
+  std::shared_ptr<PhParticleResource> asset;
+  std::shared_ptr<PhParticleLayerComponent> emitter;
+  PhLayer *canvasLayer = nullptr;
+  PhLayer *layer = nullptr;
+  double now = 100.0;
+
+  explicit CanvasStage(const PhParticleSettings &settings,
+                       PhSceneColorMode mode = PhSceneColorMode::Sdr) {
+    scene.setColorMode(mode);
+    canvasLayer =
+        scene.rootLayer()->addChild(std::make_unique<PhLayer>("Canvas"));
+    canvasLayer->setSize({float(kSize), float(kSize)});
+    canvas = std::make_shared<PhCanvasLayerComponent>();
+    canvas->setBackgroundColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+    canvasLayer->addComponent(canvas);
+    layer = canvasLayer->addChild(std::make_unique<PhLayer>("Emitter"));
+    asset = std::make_shared<PhParticleResource>();
+    asset->setSettings(settings);
+    emitter = std::make_shared<PhParticleLayerComponent>();
+    emitter->setParticles(PhRef<PhParticleResource>(asset));
+    emitter->setPixelsPerUnit(16.0f);
+    layer->addComponent(emitter);
+    scene.load();
+    scene.advanceContent(now);
+  }
+
+  // The canvas after `seconds` more, its values as the texture holds them.
+  std::vector<PhColor> render(double seconds = 0.0) {
+    scene.advanceContent(now += seconds);
+    scene.beginRenderEpoch();
+    int width = 0, height = 0;
+    const auto texture = canvas->renderToTexture(width, height);
+    auto &gpu = PhEngine::instance().getSubsystem<PhGpuServer>();
+    auto commands = gpu.device()->acquireCommandBuffer();
+    if (!texture || width != kSize || height != kSize || !commands)
+      return {};
+    std::vector<PhColor> pixels(size_t(kSize) * kSize);
+    if (texture->format() == PhGpuTextureFormat::RGBA16F) {
+      std::vector<Eigen::half> halves(pixels.size() * 4);
+      if (!texture->download(*commands, halves.data()))
+        return {};
+      commands->submit(true);
+      for (size_t i = 0; i < pixels.size(); ++i)
+        pixels[i] = PhColor(float(halves[i * 4]), float(halves[i * 4 + 1]),
+                            float(halves[i * 4 + 2]), float(halves[i * 4 + 3]));
+    } else {
+      std::vector<uint8_t> bytes(pixels.size() * 4);
+      if (!texture->download(*commands, bytes.data()))
+        return {};
+      commands->submit(true);
+      for (size_t i = 0; i < pixels.size(); ++i)
+        pixels[i] =
+            PhColor(bytes[i * 4] / 255.0f, bytes[i * 4 + 1] / 255.0f,
+                    bytes[i * 4 + 2] / 255.0f, bytes[i * 4 + 3] / 255.0f);
+    }
+    return pixels;
+  }
+};
+
+// So far from the middle, up and to the right.
+PhColor at(const std::vector<PhColor> &pixels, int right, int up) {
+  const int x = kSize / 2 + right, y = kSize / 2 - up;
+  return pixels.empty() ? PhColor(-1.0f, -1.0f, -1.0f, -1.0f)
+                        : pixels[size_t(y) * kSize + x];
+}
+
+float light(float signal) { return std::pow(signal, 2.2f); }
+
+} // namespace
+
+TEST_F(PhParticleRender, ACanvasShowsTheColourTheyWereGivenInEitherMode) {
+  for (const auto blend : {PhParticleBlend::Alpha, PhParticleBlend::Additive}) {
+    PhParticleSettings s = still(PhColor(1.0f, 0.5f, 0.0f, 1.0f));
+    s.blend = blend;
+    CanvasStage sdr(s), hdr(s, PhSceneColorMode::Hdr);
+    for (auto *stage : {&sdr, &hdr})
+      stage->emitter->seek(0.5);
+    const auto signal = sdr.render(), linear = hdr.render();
+    EXPECT_NEAR(at(signal, 0, 0).r, 1.0f, 0.02f);
+    EXPECT_NEAR(at(signal, 0, 0).g, 0.5f, 0.02f);
+    EXPECT_NEAR(at(signal, 0, 0).b, 0.0f, 0.01f);
+    EXPECT_NEAR(at(linear, 0, 0).r, 1.0f, 0.02f);
+    EXPECT_NEAR(at(linear, 0, 0).g, light(0.5f), 0.02f);
+    // Two metres across are 32 pixels.
+    for (const auto *pixels : {&signal, &linear}) {
+      EXPECT_GT(at(*pixels, 11, 0).r, 0.05f);
+      EXPECT_GT(at(*pixels, 0, -11).r, 0.05f);
+      EXPECT_EQ(at(*pixels, 18, 0).r, 0.0f);
+      EXPECT_EQ(at(*pixels, 0, 18).r, 0.0f);
+    }
+  }
+}
+
+TEST_F(PhParticleRender, BrighterThanWhiteIsLightOnlyAnHdrCanvasKeeps) {
+  PhParticleSettings s = still(PhColor(1.0f, 1.0f, 1.0f, 0.5f));
+  s.brightness = 4.0f;
+  s.blend = PhParticleBlend::Alpha;
+  CanvasStage sdr(s), hdr(s, PhSceneColorMode::Hdr);
+  for (auto *stage : {&sdr, &hdr})
+    stage->emitter->seek(0.5);
+  EXPECT_NEAR(at(sdr.render(), 0, 0).r, 0.5f, 0.02f);
+  EXPECT_NEAR(at(hdr.render(), 0, 0).r, 2.0f, 0.05f);
+}
+
+TEST_F(PhParticleRender, ALayerFadesScalesAndTintsThem) {
+  PhParticleSettings s = still(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+  s.blend = PhParticleBlend::Alpha;
+  CanvasStage stage(s);
+  stage.emitter->setSpace(PhParticleSpace::Local);
+  stage.emitter->seek(0.5);
+  stage.layer->setOpacity(0.5f);
+  stage.emitter->setTint(PhColor(1.0f, 0.0f, 1.0f, 1.0f));
+  auto pixels = stage.render();
+  EXPECT_NEAR(at(pixels, 0, 0).r, 0.5f, 0.02f);
+  EXPECT_NEAR(at(pixels, 0, 0).g, 0.0f, 0.01f);
+  EXPECT_EQ(at(pixels, 18, 0).r, 0.0f);
+  // Twice as large with the layer, and not with the canvas, whose pixels it
+  // is drawn in.
+  stage.layer->setScale({2.0f, 2.0f});
+  EXPECT_GT(at(stage.render(), 22, 0).r, 0.02f);
+  EXPECT_EQ(at(stage.render(), 34, 0).r, 0.0f);
+  stage.canvasLayer->setScale({0.25f, 0.25f});
+  EXPECT_GT(at(stage.render(), 22, 0).r, 0.02f);
+  EXPECT_EQ(at(stage.render(), 34, 0).r, 0.0f);
+}
+
+TEST_F(PhParticleRender, TheWorldOfALayerIsItsCanvas) {
+  PhParticleSettings s = still(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+  s.size = PhVector2f(0.5f, 0.5f);
+  for (const auto space : {PhParticleSpace::World, PhParticleSpace::Local}) {
+    CanvasStage stage(s);
+    stage.emitter->setSpace(space);
+    stage.emitter->play();
+    stage.render();
+    stage.render(0.1);
+    stage.layer->setPosition({32.0f, 16.0f});
+    // Where the canvas lies in the scene is nothing to what is on it.
+    stage.canvasLayer->setPosition({300.0f, -200.0f});
+    stage.canvasLayer->setRotation(30.0f);
+    const auto pixels = stage.render(0.1);
+    const bool world = space == PhParticleSpace::World;
+    EXPECT_GT(world ? at(pixels, 0, 0).r : at(pixels, 32, 16).r, 0.8f) << world;
+    EXPECT_EQ(world ? at(pixels, 32, 16).r : at(pixels, 0, 0).r, 0.0f) << world;
+  }
+}
+
+TEST_F(PhParticleRender, OnACanvasTheyFallByMetresToo) {
+  PhParticleSettings s = still(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+  s.size = PhVector2f(0.5f, 0.5f);
+  s.gravity = PhVector3f(0.0f, -4.0f, 0.0f);
+  CanvasStage stage(s);
+  stage.emitter->seek(1.0);
+  // Two metres down in a second.
+  EXPECT_GT(at(stage.render(), 0, -32).r, 0.8f);
+}
+
+TEST_F(PhParticleRender, NoTimePassesForALayerNobodySees) {
+  PhParticleSettings s;
+  s.rate = 100.0f;
+  s.lifetime = PhVector2f(5.0f, 5.0f);
+  CanvasStage stage(s);
+  stage.emitter->play();
+  stage.render(1.0);
+  EXPECT_NEAR(stage.emitter->liveCount(), 100, 2);
+  EXPECT_EQ(stage.emitter->status().severity, PhSeverity::Ok);
+  stage.layer->setActive(false);
+  stage.render(3.0);
+  EXPECT_NEAR(stage.emitter->position(), 1.0, 1e-6);
+  stage.layer->setActive(true);
+  stage.render(0.0);
+  stage.render(1.0);
+  EXPECT_NEAR(stage.emitter->position(), 2.0, 1e-6);
+  EXPECT_NEAR(stage.emitter->liveCount(), 200, 2);
+
+  stage.emitter->onRewind();
+  EXPECT_TRUE(stage.emitter->isPlaying());
+  stage.render(0.5);
+  EXPECT_NEAR(stage.emitter->liveCount(), 50, 2);
+}
+
+namespace {
+
+// Many still particles, to see where they are born.
+PhParticleSettings born(int count) {
+  PhParticleSettings s = still(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+  s.burst = s.maxParticles = count;
+  s.spread = 0.0f;
+  return s;
+}
+
+// Two triangles in the plane y = 0, facing up, the right one's area three
+// times the left's: red on the left and green on the right.
+std::shared_ptr<PhMesh3d> twoTriangles() {
+  const PhVector3f up = PhVector3f::UnitY();
+  const PhColor red(1.0f, 0.0f, 0.0f, 1.0f), green(0.0f, 1.0f, 0.0f, 1.0f);
+  const PhVector2f uv(0.0f, 0.0f);
+  const PhMesh3d::Vertex vertices[] = {
+      {{-1.0f, 0.0f, 0.0f}, up, red, uv},  {{-1.0f, 0.0f, 1.0f}, up, red, uv},
+      {{0.0f, 0.0f, 0.0f}, up, red, uv},   {{0.0f, 0.0f, 0.0f}, up, green, uv},
+      {{0.0f, 0.0f, 1.0f}, up, green, uv}, {{3.0f, 0.0f, 0.0f}, up, green, uv}};
+  const uint32_t indices[] = {0, 1, 2, 3, 4, 5};
+  auto mesh = std::make_shared<PhMesh3d>();
+  mesh->setVertexData(PhByteArray(reinterpret_cast<const uint8_t *>(vertices),
+                                  sizeof(vertices)),
+                      6);
+  mesh->setIndexData(
+      PhByteArray(reinterpret_cast<const uint8_t *>(indices), sizeof(indices)),
+      6);
+  return mesh;
+}
+
+float half(uint32_t bits) {
+  Eigen::half h;
+  h.x = static_cast<uint16_t>(bits & 0xffff);
+  return float(h);
+}
+
+std::shared_ptr<PhImageTextureResource> textureOf(PhImage image) {
+  auto texture = std::make_shared<PhImageTextureResource>();
+  texture->setImage(std::make_shared<PhImage>(std::move(image)));
+  texture->prepareGpuResources();
+  texture->setMinFilter(PhTextureFilter::Nearest);
+  texture->setMagFilter(PhTextureFilter::Nearest);
+  return texture;
+}
+
+} // namespace
+
+TEST_F(PhParticleRender, TheyAreBornAllOverAMeshAlongItsNormals) {
+  PhParticleSettings s = born(4000);
+  s.speed = PhVector2f(1.0f, 1.0f);
+  Stage stage(s);
+  auto *source =
+      stage.scene.rootNode()->addChild(std::make_unique<PhNode3d>("Mesh"));
+  // On its side: up is the world's -x, its x the world's y.
+  source->transform().setPosition({10.0f, 0.0f, 0.0f});
+  source->transform().setRotation(
+      PhQuaternionf(Eigen::Quaternionf(Eigen::AngleAxisf(
+          std::numbers::pi_v<float> / 2.0f, Eigen::Vector3f::UnitZ()))));
+  auto mesh = std::make_shared<PhMeshComponent3d>();
+  mesh->setMesh(PhRef<PhMesh3dResource>(
+      std::make_shared<PhMesh3dResource>(twoTriangles())));
+  source->addComponent(mesh);
+  for (const auto space : {PhParticleSpace::World, PhParticleSpace::Local}) {
+    stage.emitter->setSpace(space);
+    stage.emitter->setSource(PhRef<PhNode3d>(source));
+    stage.emitter->seek(0.5);
+    stage.scene.updateContent();
+    EXPECT_EQ(stage.emitter->status().severity, PhSeverity::Info)
+        << stage.emitter->status().message;
+    const PhVector3f shift = space == PhParticleSpace::World
+                                 ? PhVector3f(0.0f, 0.0f, 0.0f)
+                                 : PhVector3f(0.0f, 0.0f, 5.0f);
+    const auto alive = stage.emitter->system().read();
+    ASSERT_EQ(alive.size(), 4000u);
+    int large = 0;
+    for (const Particle &p : alive) {
+      // Half a second along the normal, at a metre a second.
+      ASSERT_NEAR(p.position[0] + shift.x(), 9.5f, 1e-3f);
+      const float x = p.position[1], z = p.position[2] + shift.z();
+      ASSERT_GE(z, -1e-4f);
+      ASSERT_LE(z, x < 0.0f ? -x + 1e-4f : 1.0f - x / 3.0f + 1e-4f);
+      ASSERT_NEAR(p.velocity[0], -1.0f, 1e-4f);
+      large += x > 0.0f ? 1 : 0;
+      ASSERT_NEAR(half(p.color[0]), x > 0.0f ? 0.0f : 1.0f, 1e-3f);
+      ASSERT_NEAR(half(p.color[0] >> 16), x > 0.0f ? 1.0f : 0.0f, 1e-3f);
+    }
+    EXPECT_NEAR(large, 3000, 120);
+  }
+  stage.emitter->setSourceColor(false);
+  stage.scene.updateContent();
+  EXPECT_NEAR(half(stage.emitter->system().read().front().color[0] >> 16), 1.0f,
+              1e-3f);
+  EXPECT_NEAR(half(stage.emitter->system().read().front().color[0]), 1.0f,
+              1e-3f);
+}
+
+TEST_F(PhParticleRender, TheyAreBornOnThePointsOfACloud) {
+  Stage stage(born(3000));
+  auto *source =
+      stage.scene.rootNode()->addChild(std::make_unique<PhNode3d>("Cloud"));
+  source->transform().setPosition({0.0f, 7.0f, 0.0f});
+  auto resource = std::make_shared<PhPointCloudResource>();
+  auto cloud = std::make_shared<PhPointCloudRendererComponent3d>();
+  cloud->setPointCloud(PhRef<PhPointCloudResource>(resource));
+  source->addComponent(cloud);
+  stage.emitter->setSource(PhRef<PhNode3d>(source));
+  stage.emitter->seek(0.5);
+  stage.scene.updateContent();
+  // Nothing there yet, and nothing is made up.
+  EXPECT_TRUE(stage.emitter->system().read().empty());
+  EXPECT_EQ(stage.emitter->status().severity, PhSeverity::Warning);
+
+  // Held still, they are there as soon as the points are.
+  PhPointCloud points;
+  points.setPoints(
+      {{{1.0f, 0.0f, 0.0f}, PhColor(1.0f, 0.0f, 0.0f, 1.0f), 0.0f},
+       {{2.0f, 0.0f, 0.0f}, PhColor(0.0f, 1.0f, 0.0f, 1.0f), 0.0f},
+       {{3.0f, 0.0f, 0.0f}, PhColor(0.0f, 0.0f, 1.0f, 1.0f), 0.0f}});
+  resource->setPointCloud(std::move(points));
+  stage.scene.updateContent();
+  const auto alive = stage.emitter->system().read();
+  ASSERT_EQ(alive.size(), 3000u);
+  int at[4] = {};
+  for (const Particle &p : alive) {
+    const int which = static_cast<int>(std::lround(p.position[0]));
+    ASSERT_TRUE(which >= 1 && which <= 3);
+    EXPECT_NEAR(p.position[1], 7.0f, 1e-4f);
+    EXPECT_NEAR(half(p.color[1]), which == 3 ? 1.0f : 0.0f, 1e-3f);
+    ++at[which];
+  }
+  for (int which = 1; which <= 3; ++which)
+    EXPECT_NEAR(at[which], 1000, 120);
+}
+
+TEST_F(PhParticleRender, TheyAreBornWhereAPictureIsAndInItsColours) {
+  // Clear, dark, bright and bright green.
+  PhImage image(4, 1, PhPixelFormat::RGBA8);
+  const uint8_t texels[16] = {255, 255, 255, 0,   64, 64,  64, 255,
+                              255, 255, 255, 255, 0,  255, 0,  255};
+  std::memcpy(image.data(), texels, sizeof(texels));
+  Stage stage(born(4000));
+  stage.emitter->setSourceTexture(
+      PhRef<PhTextureResource>(textureOf(std::move(image))));
+  stage.emitter->seek(0.5);
+  const auto count = [&] {
+    stage.scene.updateContent();
+    std::array<int, 4> at{};
+    for (const Particle &p : stage.emitter->system().read()) {
+      // Four wide and one high, upright about the emitter.
+      EXPECT_NEAR(p.position[1], 0.0f, 0.5f);
+      EXPECT_NEAR(p.position[2], 5.0f, 1e-4f);
+      const int column = std::clamp(int(p.position[0] + 2.0f), 0, 3);
+      const float red = half(p.color[0]), green = half(p.color[0] >> 16);
+      EXPECT_NEAR(red, column == 1 ? 0.25f : column == 2 ? 1.0f : 0.0f, 0.01f);
+      EXPECT_NEAR(green, column == 1 ? 0.25f : 1.0f, 0.01f);
+      ++at[size_t(column)];
+    }
+    return at;
+  };
+  auto at = count();
+  EXPECT_EQ(at[0], 0);
+  for (int column = 1; column < 4; ++column)
+    EXPECT_NEAR(at[size_t(column)], 1333, 140);
+  stage.emitter->setSourceArea(PhParticleSourceArea::Bright);
+  at = count();
+  EXPECT_EQ(at[0], 0);
+  EXPECT_LT(at[1], 150);
+  EXPECT_NEAR(float(at[3]) / float(at[2]), 0.715f, 0.08f);
+}
+
+TEST_F(PhParticleRender, ALayersPictureIsWhereTheyAreBorn) {
+  for (const auto mode : {PhSceneColorMode::Sdr, PhSceneColorMode::Hdr})
+    for (const bool shown : {true, false}) {
+      PhParticleSettings s = born(3000);
+      s.size = PhVector2f(0.25f, 0.25f);
+      s.blend = PhParticleBlend::Alpha;
+      CanvasStage stage(s, mode);
+      auto *source =
+          stage.canvasLayer->addChild(std::make_unique<PhLayer>("Source"));
+      source->setSize({32.0f, 16.0f});
+      source->setPosition({-30.0f, 20.0f});
+      auto renderer = std::make_shared<PhRendererLayerComponent>();
+      renderer->setTint(PhColor(1.0f, 0.5f, 0.0f, 1.0f));
+      source->addComponent(renderer);
+      source->setActive(shown);
+      // The emitter is below it, and holds nothing of itself in the picture.
+      stage.emitter->setSource(PhRef<PhLayer>(source));
+      stage.emitter->seek(0.5);
+      stage.render();
+      const auto alive = stage.emitter->system().read();
+      ASSERT_EQ(alive.size(), 3000u) << shown;
+      for (const Particle &p : alive) {
+        // 16 pixels a metre.
+        ASSERT_NEAR(p.position[0] * 16.0f, -30.0f, 16.01f);
+        ASSERT_NEAR(p.position[1] * 16.0f, 20.0f, 8.01f);
+        ASSERT_NEAR(half(p.color[0] >> 16), 0.5f, 0.02f);
+      }
+      EXPECT_NEAR(at(stage.render(), -30, 20).r, 1.0f, 0.05f);
+    }
+}
+
+TEST_F(PhParticleRender, ALayerMayGiveOffWhatItShowsItself) {
+  CanvasStage stage(born(500));
+  stage.layer->setSize({32.0f, 32.0f});
+  stage.layer->addComponent(std::make_shared<PhRendererLayerComponent>());
+  stage.emitter->setSource(PhRef<PhLayer>(stage.layer));
+  stage.emitter->seek(0.5);
+  stage.render();
+  EXPECT_EQ(stage.emitter->system().read().size(), 500u);
 }

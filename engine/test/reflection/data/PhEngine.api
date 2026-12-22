@@ -4740,6 +4740,10 @@ type Scene3d.ParticleComponent3d : Component3d
   property rateScale: float
   property seed: int
   property sizeScale: float
+  property source: Ref<Node3d>
+  property sourceArea: ParticleSourceArea
+  property sourceColor: bool
+  property sourceTexture: Ref<TextureResource>
   property space: ParticleSpace
   property speedScale: float
   property status: Diagnostic [readonly]
@@ -5164,6 +5168,32 @@ type SceneComposite.OutputLayerComponent : LayerComponent
   property outputEnabled: bool
   property signal: OutputSignal
   property target: Ref<OutputResource>
+type SceneComposite.ParticleLayerComponent : LayerComponent
+  constructor()
+  method pause() -> void
+  method play() -> void
+  method seek(seconds: double) -> void
+  method stop() -> void
+  property emitDuration: double [s]
+  property liveCount: int [readonly]
+  property loop: bool
+  property particles: Ref<ParticleResource>
+  property pixelsPerUnit: float [px]
+  property playOnStart: bool
+  property playbackRate: double
+  property playing: bool [transient]
+  property position: double [s] [readonly]
+  property rateScale: float
+  property seed: int
+  property sizeScale: float
+  property source: Ref<Layer>
+  property sourceArea: ParticleSourceArea
+  property sourceColor: bool
+  property sourceTexture: Ref<TextureResource>
+  property space: ParticleSpace
+  property speedScale: float
+  property status: Diagnostic [readonly]
+  property tint: Color
 type SceneComposite.PlateSourceLayerComponent : LayerComponent
   constructor()
   method cameraLayerOptions() -> string [reads]
@@ -5647,6 +5677,7 @@ enum PaperSize: A5=0 A4=1 A3=2 A2=3 A1=4 A0=5 Letter=6 Tabloid=7
 enum ParticleBlend: Additive=0 Alpha=1
 enum ParticleFacing: Billboard=0 Stretched=1
 enum ParticleShape: Point=0 Sphere=1 Box=2 Cone=3 Circle=4 Line=5
+enum ParticleSourceArea: Opaque=0 Bright=1
 enum ParticleSpace: World=0 Local=1
 enum PhysicsActuatorType: Motor=0 Position=1 Velocity=2 Muscle=3
 enum PhysicsBodyMotion: Static=0 Kinematic=1 Dynamic=2

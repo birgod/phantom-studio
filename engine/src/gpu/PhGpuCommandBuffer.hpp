@@ -136,7 +136,11 @@ public:
   bool beginComputePass(std::span<PhGpuBuffer *const> written,
                         bool inPlace = false);
   void bindComputePipeline(PhGpuComputePipeline &pipeline);
-  // Read-only storage buffers from `firstSlot` (t.. in space0).
+  // A texture its dispatches sample (t[slot], s[slot] in space0).
+  void bindComputeSampler(uint32_t slot, PhGpuTexture &texture,
+                          PhGpuSampler &sampler);
+  // Read-only storage buffers from `firstSlot`, counted apart from the
+  // sampled textures they come after (t.. in space0).
   void bindComputeStorageBuffers(uint32_t firstSlot,
                                  std::span<PhGpuBuffer *const> buffers);
   void pushComputeUniformData(uint32_t slot, const PhByteArray &data);

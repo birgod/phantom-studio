@@ -28,6 +28,8 @@ struct PhGpuBufferDesc {
   uint32_t size = 0;
   // A vertex buffer a compute shader writes (skinning on the GPU).
   bool computeWritable = false;
+  // A vertex buffer a compute shader reads (particles sent out from a mesh).
+  bool computeReadable = false;
 };
 
 class PH_API PhGpuBuffer {
@@ -46,6 +48,7 @@ public:
   void setUsage(PhGpuBufferUsage usage);
   void setSize(uint32_t size);
   void setComputeWritable(bool writable);
+  void setComputeReadable(bool readable);
 
   // Create buffer using the current configuration
   bool create();

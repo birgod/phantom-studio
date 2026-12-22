@@ -6,11 +6,13 @@
 #include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
 #include "render/PhParticleSettings.hpp"
+#include "render/PhPostProcessChain.hpp"
 
 #include <cstdint>
 #include <memory>
 #include <vector>
 
+class PhGpuBuffer;
 class PhGpuCommandBuffer;
 class PhGpuSampler;
 class PhGpuTexture;
@@ -42,6 +44,34 @@ public:
     // comes at each beginning).
     double duration = 5.0;
     bool loop = true;
+    // From the source, when there is one, to that space too.
+    PhMatrix4f sourceMatrix = PhMatrix4f::Identity();
+  };
+
+  // What they are born on in place of the settings' shape. Whoever fills it
+  // holds what it names until prepare() is over.
+  struct Source {
+    enum class Kind {
+      None, // the shape
+      Mesh, // evenly over its surface, setting off along its normals
+      Points,
+      // A picture over the square from (0, 0) to (1, 1), its top at y = 1:
+      // the more, the more opaque it is there.
+      Texture,
+    };
+    Kind kind = Kind::None;
+    PhGpuBuffer *vertices = nullptr;  // PhMesh3d::Vertex
+    PhGpuBuffer *triangles = nullptr; // PhMeshSurfaceTable
+    PhGpuBuffer *points = nullptr;    // PhPointCloud::PackedPoint
+    uint32_t count = 0;               // of triangles, or of points
+    PhGpuTexture *texture = nullptr;
+    PhGpuSampler *sampler = nullptr;
+    bool premultiplied = false;
+    bool byBrightness = false; // and the more, the brighter
+    bool colored = true;       // they take the colour of where they are born
+
+    // Whether there is something to be born on now. Without it none are.
+    bool isReady() const;
   };
 
   struct Picture {
@@ -51,6 +81,9 @@ public:
   };
 
   struct View {
+    // The pass that is open. Without a depth buffer nothing hides them.
+    PhGpuTextureFormat colorFormat = PhPostProcessChain::HdrFormat;
+    bool hasDepth = true;
     // From the space the particles move in to the world.
     PhMatrix4f model = PhMatrix4f::Identity();
     PhMatrix4f viewProjection = PhMatrix4f::Identity();
@@ -90,15 +123,16 @@ public:
   // None, and the next moveTo() begins again.
   void clear();
 
-  // Runs the steps moveTo() left, as many as fit in a frame, in a command
-  // buffer of its own. In the content phase, outside any render pass. False
+  // Runs the steps moveTo() left, as many as fit in a frame, in `commands`
+  // or a command buffer of its own; outside any render pass. False
   // when the GPU would not.
-  bool prepare();
+  bool prepare() { return prepare(Source()); }
+  bool prepare(const Source &source, PhGpuCommandBuffer *commands = nullptr);
   // Steps are still left: what is drawn is behind the time asked for.
   bool isBehind() const;
 
-  // Inside a render pass onto PhPostProcessChain::HdrFormat with a depth
-  // buffer.
+  // Inside a render pass of `view`'s formats. A float target takes linear
+  // light, any other the signal of a display (phHoldsLinearLight).
   void draw(PhGpuCommandBuffer &commands, const View &view,
             const Picture &picture);
 

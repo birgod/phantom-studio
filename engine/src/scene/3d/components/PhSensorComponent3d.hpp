@@ -10,6 +10,7 @@
 #include <string>
 
 class PhMesh3dResource;
+class PhPointCloudResource;
 class PhSensorSourceResource;
 
 // Places a device in a 3D scene and shows what it measures, and where its
@@ -99,6 +100,14 @@ public:
 
   // Points shown now, over every sensor.
   uint32_t pointCount() const;
+
+  // The points of the first sensor that shows any, and where they are on the
+  // node. Null when none does.
+  struct ShownPoints {
+    std::shared_ptr<PhPointCloudResource> cloud;
+    PhMatrix4f toNode = PhMatrix4f::Identity();
+  };
+  ShownPoints shownPoints() const;
 
   bool hasLiveContent() const override;
   void render3d(const PhRender3dContext &context) override;

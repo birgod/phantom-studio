@@ -279,6 +279,17 @@ void PhGpuCommandBuffer::bindComputeStorageBuffers(
                                    static_cast<uint32_t>(native.size()));
 }
 
+void PhGpuCommandBuffer::bindComputeSampler(uint32_t slot,
+                                            PhGpuTexture &texture,
+                                            PhGpuSampler &sampler) {
+  if (!_impl->computePass || !texture.isValid() || !sampler.isValid())
+    return;
+  SDL_GPUTextureSamplerBinding binding{};
+  binding.texture = static_cast<SDL_GPUTexture *>(texture.nativeTexture());
+  binding.sampler = static_cast<SDL_GPUSampler *>(sampler.nativeSampler());
+  SDL_BindGPUComputeSamplers(_impl->computePass, slot, &binding, 1);
+}
+
 void PhGpuCommandBuffer::pushComputeUniformData(uint32_t slot,
                                                 const PhByteArray &data) {
   if (_impl->commandBuffer)

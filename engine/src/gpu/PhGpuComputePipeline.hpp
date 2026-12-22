@@ -10,8 +10,9 @@ struct SDL_GPUDevice;
 
 // A compute shader made ready to dispatch (PhGpuCommandBuffer's compute pass).
 // Authored in HLSL as `<name>.comp.hlsl` and compiled to the platform's form
-// like the other shaders; its resources follow SDL_GPU's spaces: read-only
-// storage buffers t[n] in space0, read-write ones u[n] in space1, uniform
+// like the other shaders; its resources follow SDL_GPU's spaces: sampled
+// textures t[n] with their samplers s[n], and after them the read-only storage
+// buffers, in space0, read-write ones u[n] in space1, uniform
 // buffers b[n] in space2. The counts and the thread group size given here are
 // the shader's: they are not read from it.
 class PH_API PhGpuComputePipeline {
@@ -21,6 +22,7 @@ public:
   struct Desc {
     std::string path; // "exe://shader/<name>.comp.spv"
     std::string entryPoint = "main";
+    uint32_t samplers = 0;
     uint32_t readOnlyStorageBuffers = 0;
     uint32_t readWriteStorageBuffers = 0;
     uint32_t uniformBuffers = 0;

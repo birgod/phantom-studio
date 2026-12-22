@@ -187,6 +187,7 @@ void PhPointCloudResource::prepareGpuResources() {
 
   auto buffer = gs->device()->newBuffer();
   buffer->setType(PhGpuBufferType::Vertex);
+  buffer->setComputeReadable(true);
   buffer->setUsage(_impl->dynamic ? PhGpuBufferUsage::Dynamic
                                   : PhGpuBufferUsage::Static);
   // Headroom for a dynamic cloud, whose size wobbles from frame to frame

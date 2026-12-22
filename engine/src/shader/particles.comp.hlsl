@@ -4,10 +4,30 @@
 // A particle is 48 bytes: position and age, velocity and life, its size, its
 // number and its colour as four halves. The table over life is 64 entries of
 // 32 bytes: colour, size, speed.
+//
+// They are born on the settings' shape, or with one of PH_PARTICLES_FROM_* on
+// something else (PhParticleSystem::Source).
 
 #include "particle_hash.hlsli"
 
+#if defined(PH_PARTICLES_FROM_TEXTURE)
+Texture2D picture : register(t0, space0);
+SamplerState pictureSampler : register(s0, space0);
+ByteAddressBuffer overLife : register(t1, space0);
+#else
 ByteAddressBuffer overLife : register(t0, space0);
+#endif
+#if defined(PH_PARTICLES_FROM_MESH)
+// PhMesh3d::Vertex, and PhMeshSurfaceTable's triangles.
+ByteAddressBuffer sourceVertices : register(t1, space0);
+ByteAddressBuffer sourceTriangles : register(t2, space0);
+#elif defined(PH_PARTICLES_FROM_POINTS)
+// PhPointCloud::PackedPoint.
+ByteAddressBuffer sourcePoints : register(t1, space0);
+#endif
+#if defined(PH_PARTICLES_FROM_MESH) || defined(PH_PARTICLES_FROM_POINTS) || defined(PH_PARTICLES_FROM_TEXTURE)
+#define PH_PARTICLES_FROM_SOURCE
+#endif
 RWByteAddressBuffer particles : register(u0, space1);
 
 cbuffer Params : register(b0, space2)
@@ -37,6 +57,14 @@ cbuffer Params : register(b0, space2)
     float4 swirl;
     float4 colorA;
     float4 colorB;
+    // From the source to the space they move in, at the step's start and end.
+    float4x4 sourceFrom;
+    float4x4 sourceTo;
+    // x: how many triangles or points; y: there is nothing to be born from;
+    // z: more where it is bright; w: they take its colour.
+    uint4 source;
+    // x: the picture holds linear light; y: its colour is scaled by its alpha.
+    uint4 sourcePicture;
 };
 
 static const float kPi = 3.14159265;
@@ -103,6 +131,92 @@ Birth birthOf(inout Random random)
         birth.direction = spreadFrom(birth.direction, angle, random);
     return birth;
 }
+
+#ifdef PH_PARTICLES_FROM_SOURCE
+struct Origin
+{
+    float3 position; // in the source's own space
+    float3 normal;   // zero where it has none
+    float4 color;    // as authored: a display's signal
+};
+
+float4 unpackColor(uint c)
+{
+    return float4(c & 0xff, (c >> 8) & 0xff, (c >> 16) & 0xff, c >> 24) / 255.0;
+}
+
+// False where nothing is born.
+bool originOf(inout Random random, out Origin origin)
+{
+    origin.position = 0;
+    origin.normal = 0;
+    origin.color = 1;
+#if defined(PH_PARTICLES_FROM_MESH)
+    // The first triangle whose share of the area reaches a number drawn from
+    // all 32 bits: a mesh may have more triangles than a float tells apart.
+    random.state = pcg(random.state);
+    uint low = 0, high = source.x - 1;
+    while (low < high) {
+        const uint middle = (low + high) / 2;
+        if (sourceTriangles.Load(middle * 16 + 12) < random.state)
+            low = middle + 1;
+        else
+            high = middle;
+    }
+    const uint3 corner = sourceTriangles.Load3(low * 16);
+    float3 weight;
+    const float r = sqrt(next(random));
+    const float s = next(random);
+    weight = float3(1.0 - r, r * (1.0 - s), r * s);
+    const float3 a = asfloat(sourceVertices.Load3(corner.x * 48));
+    const float3 b = asfloat(sourceVertices.Load3(corner.y * 48));
+    const float3 c = asfloat(sourceVertices.Load3(corner.z * 48));
+    origin.position = a * weight.x + b * weight.y + c * weight.z;
+    origin.normal = asfloat(sourceVertices.Load3(corner.x * 48 + 12)) * weight.x
+                  + asfloat(sourceVertices.Load3(corner.y * 48 + 12)) * weight.y
+                  + asfloat(sourceVertices.Load3(corner.z * 48 + 12)) * weight.z;
+    if (dot(origin.normal, origin.normal) < 1e-12)
+        origin.normal = cross(b - a, c - a);
+    origin.color = asfloat(sourceVertices.Load4(corner.x * 48 + 24)) * weight.x
+                 + asfloat(sourceVertices.Load4(corner.y * 48 + 24)) * weight.y
+                 + asfloat(sourceVertices.Load4(corner.z * 48 + 24)) * weight.z;
+    return true;
+#elif defined(PH_PARTICLES_FROM_POINTS)
+    const uint at = min((uint)(next(random) * source.x), source.x - 1) * 20;
+    origin.position = asfloat(sourcePoints.Load3(at));
+    origin.color = unpackColor(sourcePoints.Load(at + 12));
+    return true;
+#else
+    // Tried here and there until somewhere takes it: no table of a picture
+    // that changes every frame. One that shows little gives few.
+    for (int i = 0; i < 32; ++i) {
+        const float2 uv = float2(next(random), next(random));
+        float4 texel = picture.SampleLevel(pictureSampler, uv, 0);
+        if (sourcePicture.y != 0 && texel.a > 0.0)
+            texel.rgb /= texel.a;
+        const float3 light = sourcePicture.x != 0
+            ? max(texel.rgb, 0.0) : pow(max(texel.rgb, 0.0), 2.2);
+        float chance = texel.a;
+        if (source.z != 0)
+            chance *= dot(light, float3(0.2126, 0.7152, 0.0722));
+        if (next(random) < chance) {
+            origin.position = float3(uv.x, 1.0 - uv.y, 0.0);
+            origin.color = float4(pow(light, 1.0 / 2.2), 1.0);
+            return true;
+        }
+    }
+    return false;
+#endif
+}
+
+// A normal as `m` leaves it: at a right angle to what it was at one to.
+float3 turnNormal(float4x4 m, float3 n)
+{
+    const float3 a = m[0].xyz, b = m[1].xyz, c = m[2].xyz;
+    const float3 turned = float3(dot(cross(b, c), n), dot(cross(c, a), n), dot(cross(a, b), n));
+    return dot(a, cross(b, c)) < 0.0 ? -turned : turned;
+}
+#endif
 
 float3 gradientOf(uint h)
 {
@@ -179,14 +293,37 @@ void main(uint3 id : SV_DispatchThreadID)
         const float when = n < born.z
             ? 0.0 : saturate(timing.x + (n - born.z) * timing.y);
         Random random = randomOf(number, born.w, 0);
-        const Birth birth = birthOf(random);
         const float4x4 emitter = emitterFrom + (emitterTo - emitterFrom) * when;
+        float3 way;
+        float4 own = 1.0;
+        bool comes = source.y == 0;
+#ifdef PH_PARTICLES_FROM_SOURCE
+        Origin origin;
+        comes = originOf(random, origin) && comes;
+        const float4x4 placed = sourceFrom + (sourceTo - sourceFrom) * when;
+        position = mul(placed, float4(origin.position, 1.0)).xyz;
+        way = turnNormal(placed, origin.normal);
+        if (dot(way, way) < 1e-24)
+            way = mul((float3x3)emitter, float3(0, 1, 0));
+        way = spreadFrom(way / max(length(way), 1e-12), launch.z, random);
+        if (source.w != 0)
+            own = origin.color;
+#else
+        const Birth birth = birthOf(random);
         position = mul(emitter, float4(birth.position, 1.0)).xyz;
-        const float3 way = mul((float3x3)emitter, birth.direction);
+        way = mul((float3x3)emitter, birth.direction);
+#endif
+        if (!comes) {
+            // Dead from the start: its number is counted all the same.
+            particles.Store4(at, asuint(float4(position, 1.0)));
+            particles.Store4(at + 16, uint4(0, 0, 0, 0));
+            particles.Store4(at + 32, uint4(0, number, 0, 0));
+            return;
+        }
         velocity = way / max(length(way), 1e-6) * between(random, launch.xy);
         life = max(between(random, body.xy), 1e-3);
         const float size = between(random, body.zw);
-        const float4 color = lerp(colorA, colorB, next(random));
+        const float4 color = lerp(colorA, colorB, next(random)) * own;
         const uint4 halves = f32tof16(color);
         particles.Store4(at + 32, uint4(asuint(size), number,
                                         halves.x | (halves.y << 16),

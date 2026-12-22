@@ -5,12 +5,15 @@
 #include <device/depthcamera/PhDepthCamera.hpp>
 #include <device/sensor/PhTrackedObjects.hpp>
 #include <resource/device/PhSensorSourceResource.hpp>
+#include <resource/particle/PhParticleResource.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
+#include <scene/3d/components/PhParticleComponent3d.hpp>
 #include <scene/3d/components/PhSensorComponent3d.hpp>
 #include <scene/PhSceneCapture.hpp>
 #include <scene/PhSceneRuntime.hpp>
 
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <memory>
@@ -105,6 +108,47 @@ char dominantAround(const PhImage &image, int cx, int cy, int radius) {
 }
 
 } // namespace
+
+TEST_F(PhSensorRender, ParticlesComeFromWhatItMeasures) {
+  PhScene3d scene;
+  auto device = std::make_shared<WallCamera>();
+  device->publish();
+  auto *node = scene.rootNode()->addChild(std::make_unique<PhNode3d>("Sensor"));
+  node->transform().setPosition({0.0f, 5.0f, 0.0f});
+  auto sensor = std::make_shared<PhSensorComponent3d>();
+  sensor->setDevice(std::shared_ptr<PhSensorSourceResource>(device));
+  node->addComponent(sensor);
+
+  PhParticleSettings settings;
+  settings.rate = 0.0f;
+  settings.burst = 1000;
+  settings.lifetime = PhVector2f(100.0f, 100.0f);
+  settings.speed = PhVector2f(0.0f, 0.0f);
+  auto asset = std::make_shared<PhParticleResource>();
+  asset->setSettings(settings);
+  auto emitter = std::make_shared<PhParticleComponent3d>();
+  emitter->setParticles(PhRef<PhParticleResource>(asset));
+  emitter->setSource(PhRef<PhNode3d>(node));
+  scene.rootNode()
+      ->addChild(std::make_unique<PhNode3d>("Emitter"))
+      ->addComponent(emitter);
+  scene.load();
+  emitter->seek(0.1);
+  scene.updateContent();
+  const auto alive = emitter->system().read();
+  ASSERT_EQ(alive.size(), 1000u) << emitter->status().message;
+  for (const auto &p : alive) {
+    ASSERT_NEAR(p.position[2], 2.0f, 1e-3f);
+    // Red and yellow have the most red: top left and bottom right, as the
+    // camera sees them, looking along +z with +x to its right.
+    const bool top = p.position[1] > 5.0f, left = p.position[0] < 0.0f;
+    if (std::abs(p.position[0]) < 0.05f ||
+        std::abs(p.position[1] - 5.0f) < 0.05f)
+      continue;
+    ASSERT_EQ((p.color[0] & 0xffff) != 0, top == left)
+        << p.position[0] << ", " << p.position[1];
+  }
+}
 
 TEST_F(PhSensorRender, PointsLandInFrontOfTheNodeTheRightWayUp) {
   PhScene3d scene;

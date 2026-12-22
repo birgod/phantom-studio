@@ -11,13 +11,14 @@
 #include "gpu/PhGpuShader.hpp"
 #include "gpu/PhGpuTexture.hpp"
 #include "reflection/PhReflection.hpp"
-#include "render/PhPostProcessChain.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <compare>
 #include <cstring>
 #include <deque>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <numbers>
@@ -50,8 +51,12 @@ struct StepUniform {
   float swirl[4];
   float colorA[4];
   float colorB[4];
+  float sourceFrom[16];
+  float sourceTo[16];
+  uint32_t source[4];
+  uint32_t sourcePicture[4];
 };
-static_assert(sizeof(StepUniform) == 304);
+static_assert(sizeof(StepUniform) == 464);
 
 struct DrawUniform {
   float viewProjection[16];
@@ -96,14 +101,22 @@ template <typename T> PhByteArray bytesOf(const T &value) {
   return PhByteArray(reinterpret_cast<const uint8_t *>(&value), sizeof(T));
 }
 
+struct DrawKey {
+  PhGpuTextureFormat colorFormat;
+  bool hasDepth;
+  PhGpuSampleCount samples;
+  bool additive;
+  bool textured;
+  auto operator<=>(const DrawKey &) const = default;
+};
+
 // The pipelines, for the whole process: a scene may hold any number of
 // emitters. Dropped at device teardown, which it outlives.
 struct PipelineCache {
   std::mutex mutex;
-  std::unique_ptr<PhGpuComputePipeline> step;
-  std::array<std::unique_ptr<PhGpuShader>, 2> shaders; // [textured]
-  // [sample count][additive][textured]
-  std::array<std::unique_ptr<PhGpuPipeline>, 16> draws;
+  std::array<std::unique_ptr<PhGpuComputePipeline>, 4> steps; // [source]
+  std::array<std::unique_ptr<PhGpuShader>, 2> shaders;        // [textured]
+  std::map<DrawKey, std::unique_ptr<PhGpuPipeline>> draws;
   PhGpuServer *teardownServer = nullptr;
 };
 
@@ -126,56 +139,72 @@ void dropAtTeardown(PipelineCache &cache) {
   server.addDeviceTeardownHandler([] {
     auto &dropped = pipelineCache();
     std::lock_guard lock(dropped.mutex);
-    dropped.step.reset();
-    for (auto &pipeline : dropped.draws)
-      pipeline.reset();
+    for (auto &step : dropped.steps)
+      step.reset();
+    dropped.draws.clear();
     for (auto &shader : dropped.shaders)
       shader.reset();
     dropped.teardownServer = nullptr;
   });
 }
 
-PhGpuComputePipeline *stepPipeline(PhGpuDevice &device) {
+PhGpuComputePipeline *stepPipeline(PhGpuDevice &device,
+                                   PhParticleSystem::Source::Kind kind) {
+  using Kind = PhParticleSystem::Source::Kind;
   PipelineCache &cache = pipelineCache();
   std::lock_guard lock(cache.mutex);
-  if (cache.step)
-    return cache.step.get();
+  auto &slot = cache.steps[static_cast<size_t>(kind)];
+  if (slot)
+    return slot.get();
   dropAtTeardown(cache);
   auto made = device.newComputePipeline();
   PhGpuComputePipeline::Desc desc;
-  desc.path = "exe://shader/particles.comp.spv";
-  desc.readOnlyStorageBuffers = 1;
+  desc.readOnlyStorageBuffers = 1; // the table over life
+  switch (kind) {
+  case Kind::None:
+    desc.path = "exe://shader/particles.comp.spv";
+    break;
+  case Kind::Mesh:
+    desc.path = "exe://shader/particles_mesh.comp.spv";
+    desc.readOnlyStorageBuffers = 3;
+    break;
+  case Kind::Points:
+    desc.path = "exe://shader/particles_points.comp.spv";
+    desc.readOnlyStorageBuffers = 2;
+    break;
+  case Kind::Texture:
+    desc.path = "exe://shader/particles_texture.comp.spv";
+    desc.samplers = 1;
+    break;
+  }
   desc.readWriteStorageBuffers = 1;
   desc.uniformBuffers = 1;
   desc.threadsX = kThreads;
   if (!made->create(desc))
     return nullptr;
-  cache.step = std::move(made);
-  return cache.step.get();
+  slot = std::move(made);
+  return slot.get();
 }
 
-PhGpuPipeline *drawPipeline(PhGpuDevice &device, PhGpuSampleCount samples,
-                            bool additive, bool textured) {
+PhGpuPipeline *drawPipeline(PhGpuDevice &device, const DrawKey &key) {
   PipelineCache &cache = pipelineCache();
   std::lock_guard lock(cache.mutex);
-  auto &slot =
-      cache
-          .draws[size_t(samples) * 4 + (additive ? 2 : 0) + (textured ? 1 : 0)];
+  auto &slot = cache.draws[key];
   if (slot)
     return slot.get();
   dropAtTeardown(cache);
-  auto &shader = cache.shaders[textured ? 1 : 0];
+  auto &shader = cache.shaders[key.textured ? 1 : 0];
   if (!shader) {
     auto made = device.newShader();
     if (!made->loadVertexBytecodeFromFile("exe://shader/particle.vert.spv") ||
         !made->loadFragmentBytecodeFromFile(
-            textured ? "exe://shader/particle_textured.frag.spv"
-                     : "exe://shader/particle.frag.spv"))
+            key.textured ? "exe://shader/particle_textured.frag.spv"
+                         : "exe://shader/particle.frag.spv"))
       return nullptr;
     made->setVertexUniformBufferCount(1);
     made->setVertexStorageBufferCount(2);
     made->setFragmentUniformBufferCount(1);
-    made->setFragmentSamplerCount(textured ? 1 : 0);
+    made->setFragmentSamplerCount(key.textured ? 1 : 0);
     if (!made->create() || !made->isValid())
       return nullptr;
     shader = std::move(made);
@@ -183,15 +212,16 @@ PhGpuPipeline *drawPipeline(PhGpuDevice &device, PhGpuSampleCount samples,
   PhGpuGraphicsPipelineDesc desc;
   desc.shader = shader.get();
   desc.topology = PhGpuPrimitiveTopology::TriangleList;
-  desc.colorAttachmentFormats.push_back(PhPostProcessChain::HdrFormat);
-  desc.sampleCount = samples;
-  desc.depthTestEnable = true;
+  desc.colorAttachmentFormats.push_back(key.colorFormat);
+  desc.sampleCount = key.samples;
+  desc.depthTestEnable = key.hasDepth;
   desc.depthWriteEnable = false;
-  desc.depthAttachmentFormat = PhGpuTextureFormat::D32F;
+  if (key.hasDepth)
+    desc.depthAttachmentFormat = PhGpuTextureFormat::D32F;
   desc.blendEnable = true;
   desc.srcColorBlendFactor = PhGpuBlendFactor::One;
   desc.dstColorBlendFactor =
-      additive ? PhGpuBlendFactor::One : PhGpuBlendFactor::OneMinusSrcAlpha;
+      key.additive ? PhGpuBlendFactor::One : PhGpuBlendFactor::OneMinusSrcAlpha;
   desc.srcAlphaBlendFactor = PhGpuBlendFactor::One;
   desc.dstAlphaBlendFactor = PhGpuBlendFactor::OneMinusSrcAlpha;
   auto pipeline = device.newPipeline();
@@ -244,6 +274,7 @@ struct PhParticleSystem::Impl {
 
   double lastTime = 0.0;
   PhMatrix4f lastMatrix = PhMatrix4f::Identity();
+  PhMatrix4f lastSource = PhMatrix4f::Identity();
   float sinceStep = 0.0f;
 
   std::deque<StepUniform> pending;
@@ -294,8 +325,12 @@ struct PhParticleSystem::Impl {
     begun = true;
   }
 
-  void planStep(const Emitter &emitter, const PhMatrix4f &from,
-                const PhMatrix4f &to) {
+  // Where the emitter and its source are at one end of a step.
+  struct Place {
+    PhMatrix4f emitter, source;
+  };
+
+  void planStep(const Emitter &emitter, const Place &from, const Place &to) {
     const PhParticleSettings &s = *settings;
     const uint64_t step = planned++;
     const uint64_t period = durationSteps(emitter);
@@ -325,8 +360,10 @@ struct PhParticleSystem::Impl {
     const auto count = static_cast<uint32_t>(nextNumber - oldest);
 
     StepUniform u{};
-    std::memcpy(u.emitterFrom, from.data(), sizeof(u.emitterFrom));
-    std::memcpy(u.emitterTo, to.data(), sizeof(u.emitterTo));
+    std::memcpy(u.emitterFrom, from.emitter.data(), sizeof(u.emitterFrom));
+    std::memcpy(u.emitterTo, to.emitter.data(), sizeof(u.emitterTo));
+    std::memcpy(u.sourceFrom, from.source.data(), sizeof(u.sourceFrom));
+    std::memcpy(u.sourceTo, to.source.data(), sizeof(u.sourceTo));
     u.range[0] = static_cast<uint32_t>(oldest);
     u.range[1] = static_cast<uint32_t>(oldest % capacity);
     u.range[2] = count;
@@ -444,30 +481,48 @@ void PhParticleSystem::moveTo(double seconds, const Emitter &emitter) {
     _impl->begin(target > window ? target - window : 0, emitter);
     _impl->lastTime = seconds;
     _impl->lastMatrix = emitter.matrix;
+    _impl->lastSource = emitter.sourceMatrix;
     _impl->seed = emitter.seed;
   }
 
   // Where the emitter was in between is on the way from where it was.
   const double since = seconds - _impl->lastTime;
-  const auto matrixAt = [&](uint64_t step) {
+  const auto placeAt = [&](uint64_t step) {
     const double part =
         since > 0.0 ? (double(step) * Step - _impl->lastTime) / since : 1.0;
     const auto t = static_cast<float>(std::clamp(part, 0.0, 1.0));
-    PhMatrix4f matrix;
-    matrix.toEigen() =
-        (1.0f - t) * _impl->lastMatrix.toEigen() + t * emitter.matrix.toEigen();
-    return matrix;
+    const auto between = [t](const PhMatrix4f &from, const PhMatrix4f &to) {
+      return PhMatrix4f((1.0f - t) * from.toEigen() + t * to.toEigen());
+    };
+    return Impl::Place{between(_impl->lastMatrix, emitter.matrix),
+                       between(_impl->lastSource, emitter.sourceMatrix)};
   };
   while (_impl->planned < target)
-    _impl->planStep(emitter, matrixAt(_impl->planned),
-                    matrixAt(_impl->planned + 1));
+    _impl->planStep(emitter, placeAt(_impl->planned),
+                    placeAt(_impl->planned + 1));
   _impl->lastTime = seconds;
   _impl->lastMatrix = emitter.matrix;
+  _impl->lastSource = emitter.sourceMatrix;
   _impl->sinceStep = static_cast<float>(
       std::clamp(seconds - double(target) * Step, 0.0, Step));
 }
 
-bool PhParticleSystem::prepare() {
+bool PhParticleSystem::Source::isReady() const {
+  switch (kind) {
+  case Kind::None:
+    return true;
+  case Kind::Mesh:
+    return vertices && triangles && count > 0;
+  case Kind::Points:
+    return points && count > 0;
+  case Kind::Texture:
+    return texture && texture->isValid() && sampler;
+  }
+  return false;
+}
+
+bool PhParticleSystem::prepare(const Source &source,
+                               PhGpuCommandBuffer *given) {
   if (_impl->pending.empty() && (!_impl->tableStale || !_impl->particles))
     return true;
   PhGpuDevice *device = gpuDevice();
@@ -476,32 +531,52 @@ bool PhParticleSystem::prepare() {
   if (_impl->pending.empty())
     return true;
 
-  PhGpuComputePipeline *pipeline = stepPipeline(*device);
-  auto commands = device->acquireCommandBuffer();
+  using Kind = Source::Kind;
+  const bool ready = source.isReady();
+  const Kind kind = ready ? source.kind : Kind::None;
+  PhGpuComputePipeline *pipeline = stepPipeline(*device, kind);
+  std::unique_ptr<PhGpuCommandBuffer> own;
+  if (!given)
+    own = device->acquireCommandBuffer();
+  PhGpuCommandBuffer *const commands = given ? given : own.get();
   if (!pipeline || !commands)
     return false;
   PhGpuBuffer *const written[] = {_impl->particles.get()};
-  PhGpuBuffer *const read[] = {_impl->table.get()};
+  std::vector<PhGpuBuffer *> read{_impl->table.get()};
+  if (kind == Kind::Mesh)
+    read.insert(read.end(), {source.vertices, source.triangles});
+  else if (kind == Kind::Points)
+    read.push_back(source.points);
+  const bool linear =
+      kind == Kind::Texture && phHoldsLinearLight(source.texture->format());
   uint64_t moved = 0;
   size_t taken = 0;
   for (; taken < _impl->pending.size() && taken < kMostSteps; ++taken) {
-    const StepUniform &step = _impl->pending[taken];
+    StepUniform &step = _impl->pending[taken];
     const uint32_t count = step.range[2];
     if (taken >= kLeastSteps && moved + count > kParticlesPerFrame)
       break;
     if (count == 0)
       continue;
+    step.source[0] = source.count;
+    step.source[1] = ready ? 0 : 1;
+    step.source[2] = source.byBrightness ? 1 : 0;
+    step.source[3] = source.colored ? 1 : 0;
+    step.sourcePicture[0] = linear ? 1 : 0;
+    step.sourcePicture[1] = source.premultiplied ? 1 : 0;
     // A pass each: a step goes on from the last one's result.
     if (!commands->beginComputePass(written, true))
       return false;
     commands->bindComputePipeline(*pipeline);
     commands->bindComputeStorageBuffers(0, read);
+    if (kind == Kind::Texture)
+      commands->bindComputeSampler(0, *source.texture, *source.sampler);
     commands->pushComputeUniformData(0, bytesOf(step));
     commands->dispatch((count + kThreads - 1) / kThreads);
     commands->endComputePass();
     moved += count;
   }
-  if (!commands->submit(false))
+  if (own && !own->submit(false))
     return false;
   const StepUniform &last = _impl->pending[taken - 1];
   _impl->drawnSlot = last.range[1];
@@ -523,7 +598,8 @@ void PhParticleSystem::draw(PhGpuCommandBuffer &commands, const View &view,
   const bool textured = picture.texture && picture.sampler;
   PhGpuDevice *device = gpuDevice();
   PhGpuPipeline *pipeline =
-      device ? drawPipeline(*device, view.sampleCount, additive, textured)
+      device ? drawPipeline(*device, {view.colorFormat, view.hasDepth,
+                                      view.sampleCount, additive, textured})
              : nullptr;
   if (!pipeline)
     return;
@@ -575,7 +651,8 @@ void PhParticleSystem::draw(PhGpuCommandBuffer &commands, const View &view,
   const float flags[4] = {
       additive ? 1.0f : 0.0f,
       textured && phHoldsLinearLight(picture.texture->format()) ? 1.0f : 0.0f,
-      picture.premultiplied ? 1.0f : 0.0f, 0.0f};
+      picture.premultiplied ? 1.0f : 0.0f,
+      phHoldsLinearLight(view.colorFormat) ? 0.0f : 1.0f};
 
   commands.bindGraphicsPipeline(*pipeline);
   commands.pushVertexUniformData(0, bytesOf(u));

@@ -20,15 +20,18 @@ public:
   PhParticlePlayback(const PhParticlePlayback &) = delete;
   PhParticlePlayback &operator=(const PhParticlePlayback &) = delete;
 
-  // The owner's knobs on the emitter; its matrix is given to prepare().
+  // The owner's knobs on the emitter, and where it is.
   PhParticleSystem::Emitter &emitter() { return _emitter; }
   const PhParticleSystem::Emitter &emitter() const { return _emitter; }
 
   // `seconds` have passed for the owner. Nothing unless playing.
   void advance(double seconds);
-  // The particles of this moment on the GPU, with the emitter at `matrix`. In
-  // the content phase, after everything has moved.
-  void prepare(PhParticleResource *particles, const PhMatrix4f &matrix);
+  // The particles of this moment on the GPU, with the emitter where emitter()
+  // says and born on `source`. After everything has moved, outside any render
+  // pass; `commands` as PhParticleSystem::prepare's.
+  void prepare(PhParticleResource *particles,
+               const PhParticleSystem::Source &source = {},
+               PhGpuCommandBuffer *commands = nullptr);
   void draw(PhGpuCommandBuffer &commands, const PhParticleSystem::View &view,
             PhParticleResource *particles);
   // The picture is not finished with itself: playing, or behind.
@@ -66,6 +69,7 @@ private:
   std::shared_ptr<const PhParticleSettings> _settings;
   bool _hasAsset = false;
   bool _failed = false;
+  bool _sourceReady = true;
   PhPlaybackState _state = PhPlaybackState::Stopped;
   double _position = 0.0;
   double _rate = 1.0;

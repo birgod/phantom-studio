@@ -52,6 +52,7 @@ struct PhMesh3dResource::Geometry {
       buffer->setType(PhGpuBufferType::Vertex);
       buffer->setUsage(PhGpuBufferUsage::Static);
       buffer->setComputeWritable(gpuWritable);
+      buffer->setComputeReadable(true);
       buffer->setSize(vertexData.size());
       if (!buffer->create())
         return false;

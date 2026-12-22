@@ -62,6 +62,10 @@ void PhGpuBuffer::setComputeWritable(bool writable) {
   _impl->desc.computeWritable = writable;
 }
 
+void PhGpuBuffer::setComputeReadable(bool readable) {
+  _impl->desc.computeReadable = readable;
+}
+
 bool PhGpuBuffer::create() {
   const std::shared_ptr<SDL_GPUDevice> gpu = _impl->device.lock();
   if (!gpu)
@@ -79,6 +83,8 @@ bool PhGpuBuffer::create() {
     createInfo.usage = SDL_GPU_BUFFERUSAGE_VERTEX;
     if (_impl->desc.computeWritable)
       createInfo.usage |= SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE;
+    if (_impl->desc.computeReadable)
+      createInfo.usage |= SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ;
     break;
   case PhGpuBufferType::Index:
     createInfo.usage = SDL_GPU_BUFFERUSAGE_INDEX;
