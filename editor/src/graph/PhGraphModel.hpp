@@ -1,5 +1,6 @@
 #pragma once
 
+#include "common/PhEditorApi.hpp"
 #include "common/PhSelectionModel.hpp"
 #include <core/PhDiagnostic.hpp>
 #include <scene/PhSceneRuntime.hpp>
@@ -53,7 +54,7 @@ struct PhGraphPreviewSample {
 // snapshots (nodes/connections); every edit routes through engine operation
 // commands so undo/redo stays unified. Refreshes itself on command history
 // changes (undo/redo).
-class PhGraphModel : public QObject {
+class PH_EDITOR_API PhGraphModel : public QObject {
   Q_OBJECT
   // The runs of a graph that has them, and what its nodes did in one.
   Q_PROPERTY(QObject *runView READ runView CONSTANT)

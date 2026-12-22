@@ -1,5 +1,7 @@
 #pragma once
 
+#include "common/PhEditorApi.hpp"
+
 #include <QElapsedTimer>
 #include <QObject>
 #include <QString>
@@ -17,7 +19,7 @@ struct PhShaderGraphProgram;
 // of it on a ball, or a layer with it over a picture -- drawn again each time
 // it compiles, and what is wrong with the graph as a whole when it does not.
 // What is wrong at a node, the node says.
-class PhShaderGraphView : public QObject {
+class PH_EDITOR_API PhShaderGraphView : public QObject {
   Q_OBJECT
   // Whether the canvas shows a shader graph.
   Q_PROPERTY(bool available READ available NOTIFY changed)
