@@ -471,6 +471,13 @@ type Core.EngineConfig
   property safeMode: bool
   property sceneThreads: bool
   property userDir: string
+type Core.Gradient
+  constructor()
+  property stops: List<GradientStop>
+type Core.GradientStop
+  constructor()
+  property color: Color
+  property position: float
 type Core.Image
   constructor()
   constructor(arg0: int, arg1: int, arg2: PixelFormat)
@@ -3014,6 +3021,41 @@ type Resource.PaintMaskResource : TextureResource
   property height: int
   property picture: string
   property width: int
+type Resource.ParticleResource : Resource
+  constructor()
+  property attraction: float [m/s²]
+  property blend: ParticleBlend
+  property brightness: float
+  property burst: int
+  property color: Color
+  property colorOverLife: Gradient
+  property colorTo: Color
+  property drag: float [/s]
+  property facing: ParticleFacing
+  property gravity: Vector3f [m/s²]
+  property lifetime: Vector2f [s]
+  property maxParticles: int
+  property rate: float [/s]
+  property rotation: Vector2f [°]
+  property shape: ParticleShape
+  property shapeSize: Vector3f
+  property sheetColumns: int
+  property sheetRate: float [/s]
+  property sheetRows: int
+  property size: Vector2f [m]
+  property sizeOverLife: AnimationChannel
+  property speed: Vector2f [m/s]
+  property speedOverLife: AnimationChannel
+  property spin: Vector2f [°/s]
+  property spread: float [°]
+  property stretch: float [s]
+  property surfaceOnly: bool
+  property texture: Ref<TextureResource>
+  property turbulence: float [m/s²]
+  property turbulenceSize: float [m]
+  property turbulenceSpeed: float
+  property vortex: float [m/s²]
+  property wind: Vector3f [m/s]
 type Resource.PbrMaterial3dResource : SurfaceMaterial3dResource
   constructor()
   property baseColor: Color
@@ -4677,6 +4719,27 @@ type Scene3d.PanoramicProjectorComponent3d : LightSource3d
   property range: float
   property shadingMode: PanoramicProjectorShadingMode
   property texture: Ref<TextureResource>
+type Scene3d.ParticleComponent3d : Component3d
+  constructor()
+  method pause() -> void
+  method play() -> void
+  method seek(seconds: double) -> void
+  method stop() -> void
+  property emitDuration: double [s]
+  property liveCount: int [readonly]
+  property loop: bool
+  property particles: Ref<ParticleResource>
+  property playOnStart: bool
+  property playbackRate: double
+  property playing: bool [transient]
+  property position: double [s] [readonly]
+  property rateScale: float
+  property seed: int
+  property sizeScale: float
+  property space: ParticleSpace
+  property speedScale: float
+  property status: Diagnostic [readonly]
+  property tint: Color
 type Scene3d.PhysicsWorldComponent3d : Component3d
   constructor()
   method providerOptions() -> string
@@ -5574,6 +5637,10 @@ enum OutputSignal: Picture=0 Fill=1 UnshapedFill=2 Key=3
 enum PanoramicProjectorBlendMode: Normal=0 Additive=1 Multiply=2
 enum PanoramicProjectorShadingMode: Light=0 Decal=1
 enum PaperSize: A5=0 A4=1 A3=2 A2=3 A1=4 A0=5 Letter=6 Tabloid=7
+enum ParticleBlend: Additive=0 Alpha=1
+enum ParticleFacing: Billboard=0 Stretched=1
+enum ParticleShape: Point=0 Sphere=1 Box=2 Cone=3 Circle=4 Line=5
+enum ParticleSpace: World=0 Local=1
 enum PhysicsActuatorType: Motor=0 Position=1 Velocity=2 Muscle=3
 enum PhysicsBodyMotion: Static=0 Kinematic=1 Dynamic=2
 enum PhysicsCollisionFilterMode: Mutual=0 Either=1

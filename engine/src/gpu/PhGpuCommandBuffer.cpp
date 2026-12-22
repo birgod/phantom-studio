@@ -227,8 +227,8 @@ void PhGpuCommandBuffer::endRenderPass() {
   }
 }
 
-bool PhGpuCommandBuffer::beginComputePass(
-    std::span<PhGpuBuffer *const> written) {
+bool PhGpuCommandBuffer::beginComputePass(std::span<PhGpuBuffer *const> written,
+                                          bool inPlace) {
   if (!_impl->commandBuffer || _impl->renderPass || _impl->computePass)
     return false;
   std::vector<SDL_GPUStorageBufferReadWriteBinding> bindings;
@@ -237,7 +237,7 @@ bool PhGpuCommandBuffer::beginComputePass(
       return false;
     SDL_GPUStorageBufferReadWriteBinding binding{};
     binding.buffer = static_cast<SDL_GPUBuffer *>(buffer->nativeBuffer());
-    binding.cycle = true;
+    binding.cycle = !inPlace;
     bindings.push_back(binding);
   }
   _impl->computePass =

@@ -1,0 +1,78 @@
+#pragma once
+
+#include "animation/PhAnimationChannel.hpp"
+#include "core/PhColor.hpp"
+#include "core/PhGradient.hpp"
+#include "math/PhVector.hpp"
+
+// Where a particle begins and which way it sets off: a sphere's outwards, a
+// cone's up (+Y) and leaning out towards its rim, the others' up.
+enum class PhParticleShape { Point, Sphere, Box, Cone, Circle, Line };
+enum class PhParticleFacing {
+  Billboard, // towards the camera
+  Stretched, // towards it too, and as long as the particle is fast
+};
+enum class PhParticleBlend { Additive, Alpha };
+
+// What a kind of particle is: how it comes, moves, ages and looks. Lengths are
+// the space's own (metres in 3D), up is +Y. A pair is a range each particle
+// draws its own number from.
+struct PhParticleSettings {
+  static constexpr int MaxParticles = 4'000'000;
+
+  // ── Coming ────────────────────────────────────────────────────────────────
+  float rate = 50.0f; // a second
+  int burst = 0;      // at once, when the emitter begins and at every loop
+  int maxParticles = 10000;
+  PhVector2f lifetime{1.0f, 2.0f}; // seconds
+
+  PhParticleShape shape = PhParticleShape::Cone;
+  // Sphere, Cone, Circle: x is the radius. Box: the sides. Line: x is the
+  // length.
+  PhVector3f shapeSize{0.1f, 0.1f, 0.1f};
+  bool surfaceOnly = false;
+  // Degrees: how far from its direction a particle may set off, and how far
+  // out a cone's lean at its rim.
+  float spread = 15.0f;
+  PhVector2f speed{1.0f, 2.0f};
+
+  // ── Moving ────────────────────────────────────────────────────────────────
+  PhVector3f gravity{0.0f, 0.0f, 0.0f}; // acceleration
+  // The air: how fast it takes a particle along (a second), and its velocity.
+  // ⚠️ Without drag there is no air, and the wind does nothing.
+  float drag = 0.0f;
+  PhVector3f wind{0.0f, 0.0f, 0.0f};
+  // Curl noise: an acceleration that swirls without gathering particles up.
+  float turbulence = 0.0f;
+  float turbulenceSize = 1.0f; // of a swirl
+  float turbulenceSpeed = 0.2f;
+  // Accelerations round the emitter's +Y, and towards it.
+  float vortex = 0.0f;
+  float attraction = 0.0f;
+
+  // ── Looking ───────────────────────────────────────────────────────────────
+  PhVector2f size{0.05f, 0.1f};
+  PhVector2f rotation{0.0f, 0.0f}; // degrees
+  PhVector2f spin{0.0f, 0.0f};     // degrees a second
+  // A particle's own colour is somewhere between the two.
+  PhColor color{1.0f, 1.0f, 1.0f, 1.0f};
+  PhColor colorTo{1.0f, 1.0f, 1.0f, 1.0f};
+  float brightness = 1.0f;
+
+  // Over a particle's life, 0 at its birth and 1 at its end: factors on its
+  // size, speed and colour. A curve without keys is 1.
+  PhAnimationChannel sizeOverLife;
+  PhAnimationChannel speedOverLife;
+  PhGradient colorOverLife{{{0.0f, PhColor(1.0f, 1.0f, 1.0f, 1.0f)},
+                            {1.0f, PhColor(1.0f, 1.0f, 1.0f, 0.0f)}}};
+
+  PhParticleFacing facing = PhParticleFacing::Billboard;
+  // Stretched: seconds of its flight a particle is long, on top of its size.
+  float stretch = 0.05f;
+  PhParticleBlend blend = PhParticleBlend::Additive;
+  // The texture (PhParticleSystem::Picture) as a sheet of pictures, played
+  // once over the life, or at `sheetRate` a second when that is above 0.
+  int sheetColumns = 1;
+  int sheetRows = 1;
+  float sheetRate = 0.0f;
+};

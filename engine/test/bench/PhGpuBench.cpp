@@ -1,0 +1,142 @@
+// How long the GPU takes over what a show draws every frame. Not a test: run
+// it by hand before and after a change, with nothing else on the GPU. An
+// argument keeps only the cases whose name contains it.
+#include "PhEngine.hpp"
+#include "gpu/PhGpuCommandBuffer.hpp"
+#include "gpu/PhGpuDevice.hpp"
+#include "gpu/PhGpuServer.hpp"
+#include "gpu/PhGpuTexture.hpp"
+#include "render/PhParticleSystem.hpp"
+#include "render/PhPostProcessChain.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <format>
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace {
+
+std::string filter;
+constexpr uint32_t kWidth = 1920;
+constexpr uint32_t kHeight = 1080;
+
+bool wanted(const std::string &name) {
+  return filter.empty() || name.find(filter) != std::string::npos;
+}
+
+// `work` ends with the GPU idle; the times are of one `part` of it.
+void bench(const std::string &name, int runs, int parts,
+           const std::function<void()> &work) {
+  std::vector<double> times;
+  for (int i = 0; i <= runs; ++i) {
+    const auto start = std::chrono::steady_clock::now();
+    work();
+    const std::chrono::duration<double, std::milli> took =
+        std::chrono::steady_clock::now() - start;
+    if (i > 0) // the first warms up
+      times.push_back(took.count() / parts);
+  }
+  std::ranges::sort(times);
+  std::printf("%-44s %8.3f ms  (median %8.3f)\n", name.c_str(), times.front(),
+              times[times.size() / 2]);
+}
+
+std::unique_ptr<PhGpuTexture> target(PhGpuDevice &device,
+                                     PhGpuTextureFormat format,
+                                     PhGpuTextureUsage usage) {
+  auto texture = device.newTexture();
+  texture->setFormat(format);
+  texture->setSize(kWidth, kHeight);
+  texture->setUsage(usage);
+  return texture->create() ? std::move(texture) : nullptr;
+}
+
+void benchParticles(PhGpuDevice &device, int count, bool swirling) {
+  const std::string name =
+      std::format("particles {}k{}", count / 1000, swirling ? " swirling" : "");
+  if (!wanted(name))
+    return;
+  PhParticleSettings s;
+  s.maxParticles = count + count / 10;
+  s.lifetime = PhVector2f(10.0f, 10.0f);
+  s.rate = float(count) / 10.0f;
+  s.shape = PhParticleShape::Box;
+  s.shapeSize = PhVector3f(8.0f, 4.0f, 4.0f);
+  s.speed = PhVector2f(0.0f, 0.1f);
+  s.size = PhVector2f(0.005f, 0.01f);
+  s.drag = 0.5f;
+  s.turbulence = swirling ? 1.0f : 0.0f;
+  PhParticleSystem system;
+  system.setSettings(std::make_shared<const PhParticleSettings>(s));
+  const PhParticleSystem::Emitter emitter;
+  double now = 11.0;
+  const auto settle = [&] {
+    system.moveTo(now, emitter);
+    do
+      system.prepare();
+    while (system.isBehind());
+    device.acquireCommandBuffer()->submit(true);
+  };
+  settle();
+  constexpr int kSteps = 4;
+  bench(name + ", a step", 20, kSteps, [&] {
+    now += kSteps * PhParticleSystem::Step;
+    settle();
+  });
+
+  auto color = target(device, PhPostProcessChain::HdrFormat,
+                      PhGpuTextureUsage::ColorTarget);
+  auto depth = target(device, PhGpuTextureFormat::D32F,
+                      PhGpuTextureUsage::DepthStencilTarget);
+  if (!color || !depth)
+    return;
+  PhParticleSystem::View view;
+  // Six metres off, looking along +Z with 60 degrees from top to bottom.
+  Eigen::Matrix4f projection = Eigen::Matrix4f::Zero();
+  const float f = 1.7320508f;
+  projection(0, 0) = f * float(kHeight) / float(kWidth);
+  projection(1, 1) = f;
+  projection(2, 2) = 100.0f / 99.9f;
+  projection(2, 3) = -10.0f / 99.9f;
+  projection(3, 2) = 1.0f;
+  Eigen::Matrix4f eye = Eigen::Matrix4f::Identity();
+  eye(2, 3) = 6.0f;
+  view.viewProjection.toEigen() = projection * eye;
+  view.cameraPosition = PhVector3f(0.0f, 0.0f, -6.0f);
+  view.viewportHeight = float(kHeight);
+  bench(name + ", drawn", 20, 1, [&] {
+    auto commands = device.acquireCommandBuffer();
+    PhGpuColorTargetInfo colorInfo;
+    colorInfo.texture = color.get();
+    colorInfo.clearColor = PhColor(0.0f, 0.0f, 0.0f, 1.0f);
+    PhGpuDepthStencilTargetInfo depthInfo;
+    depthInfo.texture = depth.get();
+    commands->beginRenderPass(&colorInfo, 1, &depthInfo);
+    system.draw(*commands, view, {});
+    commands->endRenderPass();
+    commands->submit(true);
+  });
+}
+
+} // namespace
+
+int main(int argc, char **argv) {
+  if (argc > 1)
+    filter = argv[1];
+  PhEngine &engine = PhEngine::instance();
+  if (!engine.initialize()) {
+    std::fprintf(stderr, "The engine did not start.\n");
+    return 1;
+  }
+  if (PhGpuDevice *device = engine.getSubsystem<PhGpuServer>().device()) {
+    for (const int count : {100'000, 1'000'000})
+      for (const bool swirling : {false, true})
+        benchParticles(*device, count, swirling);
+  }
+  engine.finalize();
+  return 0;
+}

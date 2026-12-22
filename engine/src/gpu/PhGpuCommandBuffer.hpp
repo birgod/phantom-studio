@@ -129,8 +129,12 @@ public:
 
   // Compute pass: outside a render pass. `written` are the buffers its
   // dispatches write (bound read-write in order, u0.. in space1), each cycled
-  // -- a draw still reading the last contents keeps them.
-  bool beginComputePass(std::span<PhGpuBuffer *const> written);
+  // -- a draw still reading the last contents keeps them. `inPlace` does not:
+  // the dispatches read what is there and change it. ⚠️ Two dispatches of one
+  // pass may run at once; what goes on from another's result is in a pass of
+  // its own.
+  bool beginComputePass(std::span<PhGpuBuffer *const> written,
+                        bool inPlace = false);
   void bindComputePipeline(PhGpuComputePipeline &pipeline);
   // Read-only storage buffers from `firstSlot` (t.. in space0).
   void bindComputeStorageBuffers(uint32_t firstSlot,

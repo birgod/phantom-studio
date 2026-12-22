@@ -78,6 +78,8 @@ ph_compile_shaders(PhEngineShaders
         "bloom_bright.frag|bloom.frag.hlsl|PH_BLOOM_BRIGHT"
         "bloom_down.frag|bloom.frag.hlsl|PH_BLOOM_DOWN"
         "bloom_up.frag|bloom.frag.hlsl|PH_BLOOM_UP"
+        "particle.frag|particle.frag.hlsl|"
+        "particle_textured.frag|particle.frag.hlsl|PH_PARTICLE_TEXTURED"
         "ycocg_resolve.frag|ycocg_resolve.frag.hlsl|"
         "ycocg_resolve_alpha.frag|ycocg_resolve.frag.hlsl|PH_YCOCG_ALPHA"
 )

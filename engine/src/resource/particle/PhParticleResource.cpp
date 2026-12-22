@@ -1,0 +1,239 @@
+#include "resource/particle/PhParticleResource.hpp"
+
+#include "asset/PhAssetMeta.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/texture/PhTextureResource.hpp"
+
+#include <algorithm>
+#include <utility>
+
+PhParticleResource::PhParticleResource()
+    : _settings(std::make_shared<const PhParticleSettings>()) {}
+PhParticleResource::~PhParticleResource() = default;
+
+void PhParticleResource::setSettings(PhParticleSettings settings) {
+  settings.maxParticles =
+      std::clamp(settings.maxParticles, 1, PhParticleSettings::MaxParticles);
+  settings.rate = std::max(settings.rate, 0.0f);
+  settings.burst = std::clamp(settings.burst, 0, settings.MaxParticles);
+  _settings.set(std::make_shared<const PhParticleSettings>(settings));
+  markDirty();
+  notifyPropertyChanged();
+}
+
+PhRef<PhTextureResource> PhParticleResource::texture() const {
+  return _texture;
+}
+
+void PhParticleResource::setTexture(PhRef<PhTextureResource> texture) {
+  if (_texture.shared() == texture.shared())
+    return;
+  _texture = std::move(texture);
+  markDirty();
+  notifyPropertyChanged("texture");
+}
+
+namespace {
+
+// One of the settings, read and written as a property of the asset.
+template <auto Member> auto read() {
+  return [](const PhParticleResource &particles) {
+    return (*particles.settings()).*Member;
+  };
+}
+template <auto Member> auto write() {
+  return [](PhParticleResource &particles, const auto &value) {
+    PhParticleSettings settings = *particles.settings();
+    settings.*Member = value;
+    particles.setSettings(std::move(settings));
+  };
+}
+
+} // namespace
+
+PH_REGISTRATION {
+  using S = PhParticleSettings;
+  PhType<PhParticleResource>("ParticleResource")
+      .module("Resource")
+      .constructor<>()
+      .base<PhResource>()
+      .typeMeta(PhMeta::Category, "Effects")
+      .typeMeta(PhMeta::Creatable)
+      .typeMeta(PhMeta::Extensions, "particles")
+      .typeMeta(PhMeta::AssetIcon, "sparkles")
+      .typeMeta(PhMeta::AssetColor, "#e0a458")
+      .typeMeta(PhMeta::Description,
+                "A kind of particle: how it is born, moves, ages and looks. "
+                "A Particles component sends them out.")
+      .property("rate", read<&S::rate>(), write<&S::rate>())
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Max, 1000000)
+      .meta(PhMeta::Step, 10)
+      .meta(PhMeta::Unit, "/s")
+      .meta(PhMeta::Description, "How many are born a second.")
+      .property("burst", read<&S::burst>(), write<&S::burst>())
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Max, 4000000)
+      .meta(PhMeta::Description, "How many come at once when the emitter "
+                                 "begins, and again at every loop.")
+      .property("maxParticles", read<&S::maxParticles>(),
+                write<&S::maxParticles>())
+      .meta(PhMeta::Min, 1)
+      .meta(PhMeta::Max, 4000000)
+      .meta(PhMeta::Description,
+            "Room for how many alive at a time, 48 bytes each on the GPU. When "
+            "more are, the oldest go early.")
+      .property("lifetime", read<&S::lifetime>(), write<&S::lifetime>())
+      .meta(PhMeta::Min, 0.01)
+      .meta(PhMeta::Max, 600)
+      .meta(PhMeta::Step, 0.1)
+      .meta(PhMeta::Unit, "s")
+      .meta(PhMeta::Description,
+            "How long each lives: a random time between the two.")
+      .property("shape", read<&S::shape>(), write<&S::shape>())
+      .meta(PhMeta::Description,
+            "Where they are born, and which way they set off: a sphere's "
+            "outwards, a cone's up (+Y) and leaning out towards its rim, the "
+            "others' up.")
+      .property("shapeSize", read<&S::shapeSize>(), write<&S::shapeSize>())
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Step, 0.05)
+      .meta(PhMeta::Description,
+            "The shape's size: X is the radius of a sphere, a cone's base and "
+            "a circle, and the length of a line; a box takes all three.")
+      .property("surfaceOnly", read<&S::surfaceOnly>(),
+                write<&S::surfaceOnly>())
+      .meta(PhMeta::Description, "Born on the shape's surface (a circle's rim) "
+                                 "rather than anywhere inside.")
+      .property("spread", read<&S::spread>(), write<&S::spread>())
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Max, 180)
+      .meta(PhMeta::Unit, "°")
+      .meta(PhMeta::Description, "How far from its direction each may set off, "
+                                 "and how far out a cone leans at its rim.")
+      .property("speed", read<&S::speed>(), write<&S::speed>())
+      .meta(PhMeta::Step, 0.1)
+      .meta(PhMeta::Unit, "m/s")
+      .meta(PhMeta::Description,
+            "How fast each sets off: a random speed between the two.")
+      .property("gravity", read<&S::gravity>(), write<&S::gravity>())
+      .meta(PhMeta::Step, 0.1)
+      .meta(PhMeta::Unit, "m/s²")
+      .meta(PhMeta::Description, "A steady acceleration. Earth's is -9.81 on "
+                                 "Y; smoke rises with a little on +Y.")
+      .property("drag", read<&S::drag>(), write<&S::drag>())
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Step, 0.1)
+      .meta(PhMeta::Unit, "/s")
+      .meta(PhMeta::Description,
+            "How quickly the air takes them along: 0 is no air, 1 loses most "
+            "of the speed in a second or two.")
+      .property("wind", read<&S::wind>(), write<&S::wind>())
+      .meta(PhMeta::Step, 0.1)
+      .meta(PhMeta::Unit, "m/s")
+      .meta(PhMeta::Description,
+            "The air's own velocity. It carries them only where there is Drag.")
+      .property("turbulence", read<&S::turbulence>(), write<&S::turbulence>())
+      .meta(PhMeta::Step, 0.1)
+      .meta(PhMeta::Unit, "m/s²")
+      .meta(PhMeta::Description,
+            "How strongly swirls push them about. 0 is none.")
+      .property("turbulenceSize", read<&S::turbulenceSize>(),
+                write<&S::turbulenceSize>())
+      .meta(PhMeta::Min, 0.001)
+      .meta(PhMeta::Step, 0.05)
+      .meta(PhMeta::Unit, "m")
+      .meta(PhMeta::Description, "How large a swirl is.")
+      .property("turbulenceSpeed", read<&S::turbulenceSpeed>(),
+                write<&S::turbulenceSpeed>())
+      .meta(PhMeta::Step, 0.05)
+      .meta(PhMeta::Description, "How quickly the swirls change.")
+      .property("vortex", read<&S::vortex>(), write<&S::vortex>())
+      .meta(PhMeta::Step, 0.1)
+      .meta(PhMeta::Unit, "m/s²")
+      .meta(PhMeta::Description, "An acceleration round the emitter's up axis; "
+                                 "below 0 the other way round.")
+      .property("attraction", read<&S::attraction>(), write<&S::attraction>())
+      .meta(PhMeta::Step, 0.1)
+      .meta(PhMeta::Unit, "m/s²")
+      .meta(PhMeta::Description,
+            "An acceleration towards the emitter; below 0 away from it.")
+      .property("size", read<&S::size>(), write<&S::size>())
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Step, 0.01)
+      .meta(PhMeta::Unit, "m")
+      .meta(PhMeta::Description,
+            "How large each is: a random size between the two.")
+      .property("sizeOverLife", read<&S::sizeOverLife>(),
+                write<&S::sizeOverLife>())
+      .meta(PhMeta::Description,
+            "A factor on the size over each one's life: time 0 is its birth, 1 "
+            "its end. No keys is 1.")
+      .property("speedOverLife", read<&S::speedOverLife>(),
+                write<&S::speedOverLife>())
+      .meta(PhMeta::Description,
+            "A factor on the speed over each one's life: time 0 is its birth, "
+            "1 its end. No keys is 1.")
+      .property("texture", &PhParticleResource::texture,
+                &PhParticleResource::setTexture)
+      .meta(PhMeta::Description,
+            "What each one shows. A soft disc without one.")
+      .property("color", read<&S::color>(), write<&S::color>())
+      .meta(PhMeta::Description,
+            "One end of the colours a particle takes its own from.")
+      .property("colorTo", read<&S::colorTo>(), write<&S::colorTo>())
+      .meta(PhMeta::Description, "The other end of them.")
+      .property("colorOverLife", read<&S::colorOverLife>(),
+                write<&S::colorOverLife>())
+      .meta(PhMeta::Description, "What multiplies the colour over each one's "
+                                 "life, its alpha the fading.")
+      .property("brightness", read<&S::brightness>(), write<&S::brightness>())
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Step, 0.1)
+      .meta(PhMeta::Description, "A factor on the light. Above 1 is brighter "
+                                 "than white, which Bloom makes glow.")
+      .property("blend", read<&S::blend>(), write<&S::blend>())
+      .meta(PhMeta::Description,
+            "Additive adds their light (fire, sparks); Alpha covers what is "
+            "behind (smoke, dust), the newest over the oldest.")
+      .property("facing", read<&S::facing>(), write<&S::facing>())
+      .meta(PhMeta::Description, "Billboard faces the camera; Stretched does "
+                                 "too, and is drawn out along its flight.")
+      .property("stretch", read<&S::stretch>(), write<&S::stretch>())
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Step, 0.01)
+      .meta(PhMeta::Unit, "s")
+      .meta(PhMeta::EditorVisibleWhen, "facing")
+      .meta(PhMeta::EditorVisibleEquals, PhParticleFacing::Stretched)
+      .meta(PhMeta::Description, "How much of its flight a stretched one is "
+                                 "drawn out over, on top of its size.")
+      .property("rotation", read<&S::rotation>(), write<&S::rotation>())
+      .meta(PhMeta::Unit, "°")
+      .meta(PhMeta::EditorVisibleWhen, "facing")
+      .meta(PhMeta::EditorVisibleEquals, PhParticleFacing::Billboard)
+      .meta(PhMeta::Description,
+            "How far each is turned at birth: a random angle between the two.")
+      .property("spin", read<&S::spin>(), write<&S::spin>())
+      .meta(PhMeta::Unit, "°/s")
+      .meta(PhMeta::EditorVisibleWhen, "facing")
+      .meta(PhMeta::EditorVisibleEquals, PhParticleFacing::Billboard)
+      .meta(PhMeta::Description,
+            "How fast each turns: a random speed between the two.")
+      .property("sheetColumns", read<&S::sheetColumns>(),
+                write<&S::sheetColumns>())
+      .meta(PhMeta::Min, 1)
+      .meta(PhMeta::Max, 64)
+      .meta(PhMeta::Description,
+            "The texture is a sheet of pictures: how many side by side.")
+      .property("sheetRows", read<&S::sheetRows>(), write<&S::sheetRows>())
+      .meta(PhMeta::Min, 1)
+      .meta(PhMeta::Max, 64)
+      .meta(PhMeta::Description, "How many rows of pictures the sheet has.")
+      .property("sheetRate", read<&S::sheetRate>(), write<&S::sheetRate>())
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Step, 1)
+      .meta(PhMeta::Unit, "/s")
+      .meta(PhMeta::Description,
+            "How many of the sheet's pictures are shown a second. 0 plays the "
+            "sheet once over each one's life.");
+}

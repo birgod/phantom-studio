@@ -1,0 +1,72 @@
+#pragma once
+
+#include "core/PhDiagnostic.hpp"
+#include "core/PhTransport.hpp"
+#include "reflection/PhApi.hpp"
+#include "render/PhParticleSystem.hpp"
+
+#include <memory>
+
+class PhParticleResource;
+
+// An emitter being played: the asset, the clock and the particles
+// (PhParticleSystem). What whoever shows particles shares; where they are
+// shown, and when time passes, stays with the owner.
+class PH_API PhParticlePlayback : public PhTransport {
+public:
+  PhParticlePlayback();
+  ~PhParticlePlayback() override;
+
+  PhParticlePlayback(const PhParticlePlayback &) = delete;
+  PhParticlePlayback &operator=(const PhParticlePlayback &) = delete;
+
+  // The owner's knobs on the emitter; its matrix is given to prepare().
+  PhParticleSystem::Emitter &emitter() { return _emitter; }
+  const PhParticleSystem::Emitter &emitter() const { return _emitter; }
+
+  // `seconds` have passed for the owner. Nothing unless playing.
+  void advance(double seconds);
+  // The particles of this moment on the GPU, with the emitter at `matrix`. In
+  // the content phase, after everything has moved.
+  void prepare(PhParticleResource *particles, const PhMatrix4f &matrix);
+  void draw(PhGpuCommandBuffer &commands, const PhParticleSystem::View &view,
+            PhParticleResource *particles);
+  // The picture is not finished with itself: playing, or behind.
+  bool isLive() const;
+  PhDiagnostic diagnostic() const;
+  const PhParticleSystem &system() const { return _system; }
+  // The moment shown is worked out again from nothing.
+  void restart() { _system.clear(); }
+  void release();
+
+  // ── PhTransport ───────────────────────────────────────────────────────────
+  void play() override;
+  void pause() override;
+  void stop() override;
+  void seek(double seconds) override;
+  PhPlaybackState playbackState() const override { return _state; }
+  double position() const override { return _position; }
+  // How long it emits, and for one that does not loop until the last has died.
+  double duration() const override;
+  void setLoop(bool loop) override { _emitter.loop = loop; }
+  bool loop() const override { return _emitter.loop; }
+  void setRate(double rate) override;
+  double rate() const override { return _rate; }
+  // Particles make no sound.
+  void setMute(bool) override {}
+  bool mute() const override { return false; }
+  void setVolume(float) override {}
+  float volume() const override { return 1.0f; }
+
+private:
+  double end() const;
+
+  PhParticleSystem _system;
+  PhParticleSystem::Emitter _emitter;
+  std::shared_ptr<const PhParticleSettings> _settings;
+  bool _hasAsset = false;
+  bool _failed = false;
+  PhPlaybackState _state = PhPlaybackState::Stopped;
+  double _position = 0.0;
+  double _rate = 1.0;
+};

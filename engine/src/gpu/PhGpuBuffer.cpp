@@ -211,6 +211,47 @@ bool PhGpuBuffer::update(const PhByteArray &data, uint32_t offset) {
   return submitResult;
 }
 
+bool PhGpuBuffer::read(std::vector<uint8_t> &out) const {
+  const std::shared_ptr<SDL_GPUDevice> gpu = _impl->device.lock();
+  if (!gpu || !_impl->buffer)
+    return false;
+  SDL_GPUTransferBufferCreateInfo transferInfo{};
+  transferInfo.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
+  transferInfo.size = _impl->desc.size;
+  SDL_GPUTransferBuffer *transfer =
+      SDL_CreateGPUTransferBuffer(gpu.get(), &transferInfo);
+  if (!transfer)
+    return false;
+  bool copied = false;
+  if (SDL_GPUCommandBuffer *commands = SDL_AcquireGPUCommandBuffer(gpu.get())) {
+    SDL_GPUCopyPass *pass = SDL_BeginGPUCopyPass(commands);
+    SDL_GPUBufferRegion region{};
+    region.buffer = _impl->buffer;
+    region.size = _impl->desc.size;
+    SDL_GPUTransferBufferLocation target{};
+    target.transfer_buffer = transfer;
+    SDL_DownloadFromGPUBuffer(pass, &region, &target);
+    SDL_EndGPUCopyPass(pass);
+    if (SDL_GPUFence *fence =
+            SDL_SubmitGPUCommandBufferAndAcquireFence(commands)) {
+      copied = SDL_WaitForGPUFences(gpu.get(), true, &fence, 1);
+      SDL_ReleaseGPUFence(gpu.get(), fence);
+    }
+  }
+  if (copied) {
+    if (const void *mapped =
+            SDL_MapGPUTransferBuffer(gpu.get(), transfer, false)) {
+      const auto *bytes = static_cast<const uint8_t *>(mapped);
+      out.assign(bytes, bytes + _impl->desc.size);
+      SDL_UnmapGPUTransferBuffer(gpu.get(), transfer);
+    } else {
+      copied = false;
+    }
+  }
+  SDL_ReleaseGPUTransferBuffer(gpu.get(), transfer);
+  return copied;
+}
+
 void *PhGpuBuffer::nativeBuffer() const { return _impl->buffer; }
 
 PH_REGISTRATION {

@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <vector>
 
 class PhGpuDevice;
 struct SDL_GPUDevice;
@@ -59,6 +60,10 @@ public:
 
   // Update buffer data
   bool update(const PhByteArray &data, uint32_t offset = 0);
+
+  // What the GPU holds, once everything submitted so far has run. ⚠️ Waits for
+  // it: for tests and diagnosis, not for a frame.
+  bool read(std::vector<uint8_t> &out) const;
 
   // Native buffer access (for debugging/interop)
   void *nativeBuffer() const;

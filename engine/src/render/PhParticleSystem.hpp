@@ -1,0 +1,120 @@
+#pragma once
+
+#include "core/PhColor.hpp"
+#include "gpu/PhGpuPipeline.hpp"
+#include "math/PhMatrix.hpp"
+#include "math/PhVector.hpp"
+#include "reflection/PhApi.hpp"
+#include "render/PhParticleSettings.hpp"
+
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+class PhGpuCommandBuffer;
+class PhGpuSampler;
+class PhGpuTexture;
+
+// Particles that live on the GPU: a compute shader brings them forth and moves
+// them, the vertex shader places them, and nothing comes back.
+//
+// A particle's place in the buffer is its number, counted from the first ever
+// born, modulo the buffer's size. How many are born when follows from the
+// settings and no particle outlives the longest lifetime, so the CPU knows
+// which numbers can be alive without asking the GPU.
+//
+// Time goes in steps of a fixed length whatever the picture's rate, and what a
+// particle draws at random follows from its number and the seed: the same
+// moment is the same particles, played to or sought.
+class PH_API PhParticleSystem {
+public:
+  // The length of a step, in seconds.
+  static constexpr double Step = 1.0 / 60.0;
+
+  // What the one showing them adds to the settings.
+  struct Emitter {
+    // From the emitter to the space the particles move in.
+    PhMatrix4f matrix = PhMatrix4f::Identity();
+    float rateScale = 1.0f;
+    float speedScale = 1.0f;
+    uint32_t seed = 0;
+    // How long it emits for, and whether it begins again then (the burst
+    // comes at each beginning).
+    double duration = 5.0;
+    bool loop = true;
+  };
+
+  struct Picture {
+    PhGpuTexture *texture = nullptr; // a soft disc without one
+    PhGpuSampler *sampler = nullptr;
+    bool premultiplied = false;
+  };
+
+  struct View {
+    // From the space the particles move in to the world.
+    PhMatrix4f model = PhMatrix4f::Identity();
+    PhMatrix4f viewProjection = PhMatrix4f::Identity();
+    PhVector3f cameraPosition{0.0f, 0.0f, 0.0f};
+    float viewportHeight = 0.0f; // pixels
+    PhGpuSampleCount sampleCount = PhGpuSampleCount::Count1;
+    float sizeScale = 1.0f;
+    PhColor tint{1.0f, 1.0f, 1.0f, 1.0f};
+  };
+
+  // A particle as it is on the GPU.
+  struct Particle {
+    float position[3];
+    float age;
+    float velocity[3];
+    float life;
+    float size;
+    uint32_t number;
+    uint32_t color[2]; // four halves
+  };
+  static_assert(sizeof(Particle) == 48);
+
+  PhParticleSystem();
+  ~PhParticleSystem();
+
+  PhParticleSystem(const PhParticleSystem &) = delete;
+  PhParticleSystem &operator=(const PhParticleSystem &) = delete;
+
+  // Those alive go on under the new ones.
+  void setSettings(std::shared_ptr<const PhParticleSettings> settings);
+
+  // The particles as they are `seconds` after the emitter began. Later than
+  // the last time goes on from there; earlier, or so much later that nothing
+  // of the last is left, begins again from as far back as anything alive then
+  // was born. Decides the steps; prepare() runs them.
+  void moveTo(double seconds, const Emitter &emitter);
+  // None, and the next moveTo() begins again.
+  void clear();
+
+  // Runs the steps moveTo() left, as many as fit in a frame, in a command
+  // buffer of its own. In the content phase, outside any render pass. False
+  // when the GPU would not.
+  bool prepare();
+  // Steps are still left: what is drawn is behind the time asked for.
+  bool isBehind() const;
+
+  // Inside a render pass onto PhPostProcessChain::HdrFormat with a depth
+  // buffer.
+  void draw(PhGpuCommandBuffer &commands, const View &view,
+            const Picture &picture);
+
+  // How many numbers can be alive in what is drawn: some of them have died
+  // already, where lifetimes differ.
+  uint32_t liveCount() const;
+  // More were alive than there is room for: the oldest went early.
+  bool isOverflowing() const;
+
+  // Those alive now, oldest first. ⚠️ Waits for the GPU: for tests and
+  // diagnosis.
+  std::vector<Particle> read() const;
+
+  void release();
+
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+};
