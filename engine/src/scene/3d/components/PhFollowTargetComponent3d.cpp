@@ -364,21 +364,40 @@ void PhFollowTargetComponent3d::onUpdate(double) {
     const auto at = [](const PhTrackedObject &object) {
       return PhVector2f(object.position.x(), object.position.z());
     };
-    if ((!kept || !kept->seen) && impl.everTracked) {
-      // Lost by the tracker, or kept by it unseen while another track has
-      // taken them up (a leg seen alone a while): the nearest thing to where
-      // it would be now, going on as it went, within a circle that grows as
-      // it walks. Seen things first.
-      const float ahead = std::min(impl.lostFor + dt, impl.predictTime);
-      const PhVector2f expected = impl.lastSeen + impl.velocity * ahead;
-      const float radius =
-          impl.reacquireDistance + impl.velocity.length() * ahead;
+    // Where the target would be now, going on as it went, and how far from
+    // that it may be found: a circle that grows as it walks.
+    const float ahead = std::min(impl.lostFor + dt, impl.predictTime);
+    const PhVector2f expected = impl.lastSeen + impl.velocity * ahead;
+    const float radius =
+        impl.reacquireDistance + impl.velocity.length() * ahead;
+    const auto lookOf = [&](int id) {
+      const auto look = lookNow.find(id);
+      return look == lookNow.end() ? PhLegsLook::Maybe : look->second;
+    };
+    // Taken over by what is no person (a wall or a box corner beside them):
+    // a track that looks like no person, or one that has jumped further than
+    // they could be without looking like legs. Close up the legs say nothing
+    // (the view's top is too low), and a jump is all there is to go by.
+    const auto takenOver = [&](const PhTrackedObject &object) {
+      if (!impl.peopleOnly || !impl.everTracked || !object.seen)
+        return false;
+      const PhLegsLook look = lookOf(object.id);
+      return look == PhLegsLook::Not ||
+             (look != PhLegsLook::Legs &&
+              (at(object) - expected).length() > radius);
+    };
+    const bool keptTakenOver = kept && takenOver(*kept);
+    if ((!kept || !kept->seen || keptTakenOver) && impl.everTracked) {
+      // Lost by the tracker, kept by it unseen while another track has taken
+      // them up (a leg seen alone a while), or taken over: the nearest thing
+      // to where it would be now. Seen things first.
       const PhTrackedObject *nearest = nullptr;
       for (const bool seenOnly : {true, false}) {
         float best = radius;
         for (const PhTrackedObject &object : objects)
           if (const float d = (at(object) - expected).length();
-              wanted(object) && (object.seen || !seenOnly) && d <= best) {
+              wanted(object) && (object.seen || !seenOnly) && d <= best &&
+              &object != kept && !takenOver(object)) {
             best = d;
             nearest = &object;
           }
@@ -408,13 +427,9 @@ void PhFollowTargetComponent3d::onUpdate(double) {
       impl.target =
           PhVector3f(kept->position.x(), seen.floorY, kept->position.z());
       impl.targetSpeed = std::hypot(kept->velocity.x(), kept->velocity.z());
-      const auto now = lookNow.find(kept->id);
-      const bool hijacked = impl.peopleOnly && kept->seen &&
-                            now != lookNow.end() &&
-                            now->second == PhLegsLook::Not;
-      if (hijacked) {
-        // Taken over for a frame by what is no person (a wall beside them):
-        // where it was going, not where that is.
+      if (takenOver(*kept)) {
+        // Taken over, and no one seen where they would be: where it was
+        // going, not where that is.
         impl.lostFor += dt;
         const PhVector2f expected =
             impl.lastSeen +
