@@ -443,10 +443,17 @@ TEST(PhSensorRecordingAssets, ADeviceIsRecordedAndPlayedBackInItsPlace) {
   ASSERT_TRUE(recorder.isRecording());
   // The recorder runs the device.
   EXPECT_TRUE(device->isEnabled());
+  // 25 ms apart, or more on a busy machine: as long as it took is the take.
+  int64_t first = 0;
   for (int i = 0; i < 20; ++i) {
     device->scan->publish(scanNumbered(i));
+    if (i == 0)
+      first = device->scan->latest()->stamp.hostTimeNs;
     std::this_thread::sleep_for(std::chrono::milliseconds(25));
   }
+  const double recorded =
+      double(device->scan->latest()->stamp.hostTimeNs - first) * 1e-9;
+  ASSERT_GE(recorded, 19 * 0.025);
   recorder.stopRecording();
   EXPECT_FALSE(recorder.isRecording());
   EXPECT_FALSE(device->isEnabled());
@@ -464,19 +471,19 @@ TEST(PhSensorRecordingAssets, ADeviceIsRecordedAndPlayedBackInItsPlace) {
   ASSERT_TRUE(scan) << playback.status().message;
   EXPECT_TRUE(scan->toDevice().isApprox(phSensorScannerToOptical()));
   EXPECT_EQ(playback.sensors().size(), 1u);
-  EXPECT_NEAR(playback.duration(), 19 * 0.025f, 0.1f);
+  EXPECT_NEAR(playback.duration(), recorded, 0.01);
 
   playback.setRepeat(false);
   const auto start = std::chrono::steady_clock::now();
   playback.enable();
   ASSERT_TRUE(waitFor([&] { return scan->frameCount() >= 20; }))
       << playback.status().message;
-  // At the pace it was recorded: 20 scans 25 ms apart.
+  // At the pace it was recorded.
   const double took =
       std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
           .count();
-  EXPECT_GT(took, 0.35);
-  EXPECT_LT(took, 2.0);
+  EXPECT_GT(took, recorded - 0.125);
+  EXPECT_LT(took, recorded + 1.5);
   EXPECT_EQ(scan->latest()->ranges, scanNumbered(19).ranges);
   ASSERT_TRUE(waitFor([&] {
     return playback.status().message.find("end") != std::string::npos;

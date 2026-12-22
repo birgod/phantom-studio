@@ -21,6 +21,7 @@
 #include <memory>
 #include <mutex>
 #include <numbers>
+#include <thread>
 
 #include <gtest/gtest.h>
 
@@ -166,7 +167,14 @@ TEST_F(PhSimulatedCameraRender, MeasuresDepthWhenTheDeviceHasADepthSensor) {
 
   // Farther than the working range is no reading.
   stage.film->setMaxRange(2.0f);
-  updateContent(stage.scene);
+  // Filmed again once the rate allows it, which a fast frame comes before.
+  const auto start = std::chrono::steady_clock::now();
+  while (stage.film->frameCount() < 2 &&
+         std::chrono::steady_clock::now() - start < std::chrono::seconds(5)) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    updateContent(stage.scene);
+  }
+  ASSERT_EQ(stage.film->frameCount(), 2) << stage.film->status().message;
   const auto far = depth->latest();
   ASSERT_TRUE(far && far->depth);
   EXPECT_EQ(

@@ -7,9 +7,12 @@
 #include <atomic>
 #include <csetjmp>
 #include <csignal>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 
+#include <sys/wait.h>
 #include <unistd.h>
 
 // This executable stands in for a library with a runtime of its own: its
@@ -77,81 +80,106 @@ const void *loadThisModule() {
   return reinterpret_cast<const void *>(&faultHere);
 }
 
+// Handlers are left in place for good, so each test has a process of its own,
+// also when ctest does not give it one. What fails in there is printed there.
+void inAProcessOfItsOwn(const std::function<void()> &test) {
+  std::fflush(nullptr);
+  const pid_t child = fork();
+  ASSERT_NE(child, -1);
+  if (child == 0) {
+    test();
+    std::fflush(nullptr);
+    _exit(testing::Test::HasFailure() ? 1 : 0);
+  }
+  int status = 0;
+  ASSERT_EQ(waitpid(child, &status, 0), child);
+  EXPECT_TRUE(WIFEXITED(status)) << "ended by signal " << WTERMSIG(status);
+  EXPECT_EQ(WEXITSTATUS(status), 0);
+}
+
 } // namespace
 
-// Each in a process of its own: handlers are left in place for good.
-
 TEST(PhSignalRoutingTest, AFaultGoesToWhoseCodeRaisedIt) {
-  installSegv(&firstHandler);
-  phLoadRuntimeModule(&loadThisModule);
+  inAProcessOfItsOwn([] {
+    installSegv(&firstHandler);
+    phLoadRuntimeModule(&loadThisModule);
 
-  faultHere();
-  EXPECT_EQ(g_moduleFaults, 1);
-  EXPECT_EQ(g_firstFaults, 0);
-  faultInTheCLibrary();
-  EXPECT_EQ(g_moduleFaults, 1);
-  EXPECT_EQ(g_firstFaults, 1);
+    faultHere();
+    EXPECT_EQ(g_moduleFaults, 1);
+    EXPECT_EQ(g_firstFaults, 0);
+    faultInTheCLibrary();
+    EXPECT_EQ(g_moduleFaults, 1);
+    EXPECT_EQ(g_firstFaults, 1);
+  });
 }
 
 TEST(PhSignalRoutingTest, ARuntimeStartedAfterAModuleDoesNotComeBeforeIt) {
-  installSegv(&firstHandler);
-  phLoadRuntimeModule(&loadThisModule);
-  phStartRuntime([] {
-    g_replaced = installSegv(&passingHandler).sa_sigaction;
-    // Already while it starts.
+  inAProcessOfItsOwn([] {
+    installSegv(&firstHandler);
+    phLoadRuntimeModule(&loadThisModule);
+    phStartRuntime([] {
+      g_replaced = installSegv(&passingHandler).sa_sigaction;
+      // Already while it starts.
+      faultHere();
+      EXPECT_EQ(g_moduleFaults, 1);
+    });
+    EXPECT_EQ(g_runtimeFaults, 1);
+
     faultHere();
-    EXPECT_EQ(g_moduleFaults, 1);
+    EXPECT_EQ(g_moduleFaults, 2);
+    EXPECT_EQ(g_runtimeFaults, 1);
+
+    // Passed on to the handler before it, and not back to itself.
+    faultInTheCLibrary();
+    EXPECT_EQ(g_runtimeFaults, 2);
+    EXPECT_EQ(g_firstFaults, 1);
   });
-  EXPECT_EQ(g_runtimeFaults, 1);
-
-  faultHere();
-  EXPECT_EQ(g_moduleFaults, 2);
-  EXPECT_EQ(g_runtimeFaults, 1);
-
-  // Passed on to the handler before it, and not back to itself.
-  faultInTheCLibrary();
-  EXPECT_EQ(g_runtimeFaults, 2);
-  EXPECT_EQ(g_firstFaults, 1);
 }
 
 TEST(PhSignalRoutingTest, EveryModuleHearsTheUrgentSignal) {
-  phLoadRuntimeModule(&loadThisModule);
-  phLoadRuntimeModule([]() -> const void * {
-    std::signal(SIGURG, [](int) { g_urgent += 10; });
-    return reinterpret_cast<const void *>(&faultHere);
+  inAProcessOfItsOwn([] {
+    phLoadRuntimeModule(&loadThisModule);
+    phLoadRuntimeModule([]() -> const void * {
+      std::signal(SIGURG, [](int) { g_urgent += 10; });
+      return reinterpret_cast<const void *>(&faultHere);
+    });
+    raise(SIGURG);
+    EXPECT_EQ(g_urgent, 11);
   });
-  raise(SIGURG);
-  EXPECT_EQ(g_urgent, 11);
 }
 
 TEST(PhSignalRoutingTest, ALibraryThatDidNotLoadLeavesTheHandlersAlone) {
-  installSegv(&firstHandler);
-  phLoadRuntimeModule([]() -> const void * { return nullptr; });
-  struct sigaction after{};
-  sigaction(SIGSEGV, nullptr, &after);
-  EXPECT_EQ(after.sa_sigaction, &firstHandler);
+  inAProcessOfItsOwn([] {
+    installSegv(&firstHandler);
+    phLoadRuntimeModule([]() -> const void * { return nullptr; });
+    struct sigaction after{};
+    sigaction(SIGSEGV, nullptr, &after);
+    EXPECT_EQ(after.sa_sigaction, &firstHandler);
+  });
 }
 
 // What CoreCLR stops a thread with: on the alternate stack it does not work.
 TEST(PhSignalRoutingTest, AHandlerThatStopsAThreadIsAsItWas) {
+  inAProcessOfItsOwn([] {
 #ifdef __APPLE__
-  static const int kStop = SIGUSR1;
+    static const int kStop = SIGUSR1;
 #else
-  static const int kStop = SIGRTMIN;
+    static const int kStop = SIGRTMIN;
 #endif
-  std::signal(kStop, &urgentHandler);
-  phLoadRuntimeModule([]() -> const void * {
-    // As Go does to every handler it finds.
-    struct sigaction found{};
-    sigaction(kStop, nullptr, &found);
-    found.sa_flags |= SA_ONSTACK;
-    sigaction(kStop, &found, nullptr);
-    return reinterpret_cast<const void *>(&faultHere);
+    std::signal(kStop, &urgentHandler);
+    phLoadRuntimeModule([]() -> const void * {
+      // As Go does to every handler it finds.
+      struct sigaction found{};
+      sigaction(kStop, nullptr, &found);
+      found.sa_flags |= SA_ONSTACK;
+      sigaction(kStop, &found, nullptr);
+      return reinterpret_cast<const void *>(&faultHere);
+    });
+    struct sigaction after{};
+    sigaction(kStop, nullptr, &after);
+    EXPECT_EQ(after.sa_handler, &urgentHandler);
+    EXPECT_EQ(after.sa_flags & SA_ONSTACK, 0);
   });
-  struct sigaction after{};
-  sigaction(kStop, nullptr, &after);
-  EXPECT_EQ(after.sa_handler, &urgentHandler);
-  EXPECT_EQ(after.sa_flags & SA_ONSTACK, 0);
 }
 
 // With nobody else to answer, a fault still ends the process as it would have.
