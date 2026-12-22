@@ -70,6 +70,8 @@ void play(PhCanvasEncoder &encoder, int first, int count,
     if (keyframe && keyframe->exchange(false))
       encoder.requestKeyframe();
     const auto pixels = pattern(i);
+    while (!encoder.takesFrame())
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
     ASSERT_TRUE(encoder.sendVideo(pixels.data(), kWidth * 4, i / kFps))
         << encoder.lastError();
     for (int s = 0; s < 1600; ++s)
@@ -192,7 +194,12 @@ TEST(PhantomStreamingTest, RtspServesRtpThatDecodes) {
   auto stream = std::make_shared<PhRtspStream>([&] { keyframe = true; });
   server->publish("show", stream);
   PhCanvasEncoder encoder(smallStream(), *stream);
-  play(encoder, 0, 5); // the SDP needs the encoder's tracks
+  // The SDP needs the encoder's tracks, and packets come out only as more goes
+  // in: how many that takes is the machine's business.
+  int next = 0;
+  while (next < 500 &&
+         stream->sdp("127.0.0.1", std::chrono::milliseconds(0)).empty())
+    play(encoder, next++, 1);
 
   PhTcpSocket socket;
   ASSERT_TRUE(socket.connect(
@@ -256,7 +263,7 @@ TEST(PhantomStreamingTest, RtspServesRtpThatDecodes) {
             std::string::npos);
 
   // Keep encoding while reading the interleaved RTP.
-  std::thread producer([&] { play(encoder, 5, 90, &keyframe); });
+  std::thread producer([&] { play(encoder, next, 90, &keyframe); });
   std::map<int, int> packets;
   std::vector<uint8_t> au, fu;
   std::vector<std::vector<uint8_t>> frames;

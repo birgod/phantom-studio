@@ -54,10 +54,11 @@ protected:
   bool protocolCarriesHdr() const override { return true; }
   std::optional<double> frameTime(double seconds, double frameRate) override;
   void encodingFailed(const std::string &why) override;
+  void frameLeftOut() override;
   bool wanted() const override { return !_stopped; }
 
 private:
-  double now() const override { return secondsSinceOpen(); }
+  double now() const override { return timeline(); }
   void progressed() override;
   void reportProgress();
   std::string summary() const;

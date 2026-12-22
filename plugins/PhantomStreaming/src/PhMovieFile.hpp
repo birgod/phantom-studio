@@ -27,7 +27,7 @@ public:
   public:
     virtual ~Host() = default;
     // The time now, on the timeline the encoder's times are on: how long the
-    // last picture is held.
+    // last picture is held. In finish(), when the recording was stopped.
     virtual double now() const = 0;
     // Something was encoded, on the encoder's thread.
     virtual void progressed() {}

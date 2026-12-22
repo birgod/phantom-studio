@@ -34,6 +34,8 @@ bool PhEncodedOutputTarget::openOutput() {
   }
   _settings.color = _hdr ? phOutputColorSpace(outputColor()) : PhColorSpace{};
   _settings.hdr = hdrMetadata();
+  _leftOut = 0;
+  _closedAt.reset();
   std::string error;
   if (!openSink(error)) {
     PH_LOG_ERROR("PhantomStreaming: {}", error);
@@ -42,7 +44,12 @@ bool PhEncodedOutputTarget::openOutput() {
   return true;
 }
 
+double PhEncodedOutputTarget::timeline() const {
+  return _closedAt.value_or(secondsSinceOpen());
+}
+
 void PhEncodedOutputTarget::closeOutput() {
+  _closedAt = secondsSinceOpen();
   if (_encoder)
     _encoder->finish();
   _encoder.reset();
@@ -65,6 +72,14 @@ void PhEncodedOutputTarget::sendVideo(const uint8_t *pixels, int width, int) {
   // RGBA8 or, for HDR, RGB10A2: four bytes a pixel either way.
   if (!_encoder->sendVideo(pixels, width * 4, *time))
     encodingFailed(_encoder->lastError());
+  if (const uint64_t left = _encoder->leftOut(); left != _leftOut) {
+    if (_leftOut.exchange(left) == 0)
+      PH_LOG_WARN("PhantomStreaming: {}: encoding does not keep up with {}x{} "
+                  "at {:.2f} fps; frames are left out",
+                  describe(), _settings.width, _settings.height,
+                  _encoder->settings().frameRate);
+    frameLeftOut();
+  }
 }
 
 void PhEncodedOutputTarget::sendAudio(const float *interleaved, int frames,

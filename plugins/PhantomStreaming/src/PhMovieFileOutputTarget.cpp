@@ -136,7 +136,7 @@ void PhMovieFileOutputTarget::closeSink() {
                  _movie.error());
     _report->say(PhDiagnostic::error(
         std::format("{} The end is missing: {}.", text, _movie.error())));
-  } else if (droppedFrames() > 0 || !_encodingError.empty()) {
+  } else if (missedFrames() > 0 || !_encodingError.empty()) {
     _report->say(PhDiagnostic::warning(text));
   } else {
     _report->say(PhDiagnostic::ok(text));
@@ -163,12 +163,14 @@ void PhMovieFileOutputTarget::encodingFailed(const std::string &why) {
   reportProgress();
 }
 
+void PhMovieFileOutputTarget::frameLeftOut() { reportProgress(); }
+
 void PhMovieFileOutputTarget::progressed() { reportProgress(); }
 
 std::string PhMovieFileOutputTarget::summary() const {
   std::string text = std::format("{}, {}.", durationText(_movie.duration()),
                                  sizeText(_movie.written()));
-  if (const uint64_t dropped = droppedFrames())
+  if (const uint64_t dropped = missedFrames())
     text += std::format(" {} frames were dropped: this machine did not keep "
                         "up.",
                         dropped);
@@ -197,7 +199,7 @@ void PhMovieFileOutputTarget::reportProgress() {
   const std::string text = "Recording: " + summary();
   if (!_movie.hasPicture() && !_encodingError.empty())
     _report->say(PhDiagnostic::error("Cannot record: " + _encodingError + "."));
-  else if (droppedFrames() > 0 || !_encodingError.empty())
+  else if (missedFrames() > 0 || !_encodingError.empty())
     _report->say(PhDiagnostic::warning(text));
   else
     _report->say(PhDiagnostic::ok(text));

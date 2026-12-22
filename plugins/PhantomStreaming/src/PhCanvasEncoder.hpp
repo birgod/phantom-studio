@@ -72,7 +72,8 @@ public:
   static bool canEncodeHdr(int width, int height, std::string *error = nullptr);
 
   // Pixels of the configured size, ptsSec increasing: packed RGBA8, or
-  // RGB10A2 words (R in the low bits) in `color` when that is HDR.
+  // RGB10A2 words (R in the low bits) in `color` when that is HDR. True also
+  // when the frame was left out (leftOut()).
   bool sendVideo(const uint8_t *pixels, int stride, double ptsSec);
   // Interleaved float at any rate and channel count.
   void sendAudio(const float *interleaved, int frames, int channels,
@@ -82,6 +83,16 @@ public:
 
   const Settings &settings() const { return _settings; }
   bool hardware() const { return _hardware; }
+  // Frames sent and not come out yet, and how many there may be. A platform's
+  // encoder queues whatever it is given, whole frames, without an end: one that
+  // is slower than the pictures would fill the memory.
+  size_t waiting() const { return _waiting.size(); }
+  size_t mostWaiting() const;
+  // Whether a frame sent now is encoded rather than left out: for a sender
+  // that would sooner wait. Hands on what has come out.
+  bool takesFrame();
+  // Frames not encoded because that many were waiting.
+  uint64_t leftOut() const { return _leftOut; }
   const std::string &lastError() const { return _error; }
 
 private:
@@ -106,6 +117,14 @@ private:
   bool _finished = false;
   bool _hardware = false;
   std::string _error;
+
+  // By time rather than by count: an encoder may drop a frame itself.
+  std::deque<double> _waiting;
+  uint64_t _leftOut = 0;
+  // The encoder counts frames from one keyframe to the next; with some left
+  // out that is too long a time, and one is asked for when it is due.
+  double _keyframeDue = 0.0;
+  bool _keyframeLate = false;
 
   double _audioStart = 0.0;
   int64_t _audioSamples = 0;

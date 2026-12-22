@@ -14,6 +14,7 @@
 #include "PhMovieFileOutputResource.hpp"
 #include "PhMovieFileOutputTarget.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -23,6 +24,7 @@
 #include <memory>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -139,6 +141,8 @@ protected:
             : level | level << 8 | level << 16 | 255u << 24;
     for (size_t at = 0; at < pixels.size(); at += 4)
       std::memcpy(&pixels[at], &word, 4);
+    while (!encoder.takesFrame())
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
     ASSERT_TRUE(encoder.sendVideo(pixels.data(), kWidth * 4, index / kFps))
         << encoder.lastError();
     _now = (index + 1) / kFps;
@@ -378,6 +382,112 @@ TEST_F(PhantomMovieFileTest, AShortRecordingIsAFileToo) {
   ASSERT_TRUE(movie.opened) << movie.error;
   EXPECT_EQ(movie.times.size(), 3u);
   EXPECT_GE(movie.samples, 3 * kSamplesPerFrame);
+}
+
+// Pictures as fast as they can be made, far faster than they are encoded. What
+// waits is whole frames in memory, so there is an end to it, and every picture
+// is either in the file or counted.
+TEST_F(PhantomMovieFileTest, AnEncoderThatFallsBehindLeavesFramesOut) {
+  constexpr int kPictures = 120;
+  PhMovieFile file(*this);
+  std::string error;
+  ASSERT_TRUE(file.open(_directory / "take.mp4", error)) << error;
+  auto config = settings();
+  config.width = 1920;
+  config.height = 1080;
+  config.frameRate = 10.0;
+  PhCanvasEncoder encoder(config, file);
+  std::vector<uint8_t> pixels(size_t(1920) * 1080 * 4);
+  size_t most = 0;
+  for (int i = 0; i < kPictures; ++i) {
+    for (size_t at = 0; at < pixels.size(); at += 64)
+      pixels[at] = static_cast<uint8_t>(at * 31 + i * 7);
+    ASSERT_TRUE(encoder.sendVideo(pixels.data(), 1920 * 4, i / 10.0))
+        << encoder.lastError();
+    most = std::max(most, encoder.waiting());
+  }
+  EXPECT_LE(most, encoder.mostWaiting());
+  _now = kPictures / 10.0;
+  encoder.finish();
+  EXPECT_EQ(encoder.waiting(), 0u);
+  ASSERT_TRUE(file.close()) << file.error();
+  RecordProperty("leftOut", static_cast<int>(encoder.leftOut()));
+  const Movie movie = read(file.path());
+  ASSERT_TRUE(movie.opened) << movie.error;
+  EXPECT_EQ(movie.times.size() + encoder.leftOut(), size_t(kPictures));
+  // The one before a gap is held over it: the length stays that of the take.
+  EXPECT_NEAR(movie.info.duration, kPictures / 10.0, 0.15);
+}
+
+// A player joins at a keyframe and a stream is cut at them, so they come by the
+// clock however many frames are missing.
+TEST_F(PhantomMovieFileTest, FramesLeftOutDoNotPutKeyframesOff) {
+  struct Packets : PhCanvasEncoder::Sink {
+    std::vector<std::pair<double, bool>> pictures;
+    void configure(const PhCanvasEncoder::Config &) override {}
+    void video(const PhMediaPacket &p) override {
+      pictures.emplace_back(double(p.pts) / 90000.0, p.keyframe);
+    }
+    void audio(const PhMediaPacket &) override {}
+  } packets;
+  auto config = settings();
+  config.width = 1920;
+  config.height = 1080;
+  config.keyframeInterval = 1.0;
+  PhCanvasEncoder encoder(config, packets);
+  std::vector<uint8_t> pixels(size_t(1920) * 1080 * 4);
+  for (int i = 0; i < 300; ++i) {
+    for (size_t at = 0; at < pixels.size(); at += 64)
+      pixels[at] = static_cast<uint8_t>(at * 31 + i * 7);
+    ASSERT_TRUE(encoder.sendVideo(pixels.data(), 1920 * 4, i / kFps));
+  }
+  encoder.finish();
+  ASSERT_FALSE(packets.pictures.empty());
+  EXPECT_TRUE(packets.pictures.front().second);
+  double key = 0.0;
+  for (const auto &[time, keyframe] : packets.pictures) {
+    if (keyframe)
+      key = time;
+    EXPECT_LT(time - key, 1.0 + 0.5 / kFps) << time;
+  }
+}
+
+// Emptying an encoder that is behind takes seconds. They are not recorded.
+TEST_F(PhantomMovieFileTest, TheTimelineEndsWhereTheOutputWasClosed) {
+  class Target : public PhEncodedOutputTarget, PhCanvasEncoder::Sink {
+  public:
+    using PhEncodedOutputTarget::PhEncodedOutputTarget;
+    ~Target() override { close(); }
+    std::string describe() const override { return "test"; }
+    double time() const { return timeline(); }
+    double ended = 0.0;
+
+  private:
+    bool openSink(std::string &) override { return true; }
+    PhCanvasEncoder::Sink &sink() override { return *this; }
+    void closeSink() override {
+      std::this_thread::sleep_for(std::chrono::milliseconds(300));
+      ended = timeline();
+    }
+    void configure(const PhCanvasEncoder::Config &) override {}
+    void video(const PhMediaPacket &) override {}
+    void audio(const PhMediaPacket &) override {}
+  };
+  Target target(settings());
+  ASSERT_TRUE(target.open());
+  std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  const auto closing = std::chrono::steady_clock::now();
+  const double before = target.time();
+  EXPECT_GE(before, 0.05);
+  target.close();
+  const double took =
+      std::chrono::duration<double>(std::chrono::steady_clock::now() - closing)
+          .count();
+  EXPECT_GE(target.ended, before);
+  EXPECT_LE(target.ended, before + took - 0.29);
+  // And runs again for the next take.
+  ASSERT_TRUE(target.open());
+  EXPECT_LT(target.time(), before);
 }
 
 TEST_F(PhantomMovieFileTest, NoPictureLeavesNoFile) {

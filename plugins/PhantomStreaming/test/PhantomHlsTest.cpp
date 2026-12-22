@@ -127,12 +127,15 @@ uint16_t be16(const std::vector<uint8_t> &b, size_t at) {
   return static_cast<uint16_t>((b[at] << 8) | b[at + 1]);
 }
 
-// Feeds `count` frames (and their sound) starting at frame `first`; `hdr`
-// sends them as RGB10A2.
+// Feeds `count` frames (and their sound) starting at frame `first`, about three
+// times as fast as they would come, or as fast as they are encoded. `hdr` sends
+// them as RGB10A2.
 void feed(PhHlsEncoder &encoder, int first, int count, bool hdr = false) {
   std::vector<float> tone(1600 * 2);
   for (int i = first; i < first + count; ++i) {
     const auto pixels = hdr ? frame10(i) : frame(i);
+    while (!encoder.takesFrame())
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
     ASSERT_TRUE(encoder.sendVideo(pixels.data(), kWidth * 4, i / kFps))
         << encoder.lastError();
     for (int s = 0; s < 1600; ++s)
@@ -140,20 +143,20 @@ void feed(PhHlsEncoder &encoder, int first, int count, bool hdr = false) {
           0.3f * static_cast<float>(
                      std::sin(2 * 3.14159265 * 440 * (i * 1600 + s) / 48000.0));
     encoder.sendAudio(tone.data(), 1600, 2, 48000);
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
 }
 
-// Feeds frames from `next` at about three times real time until `done`, for
-// at most ten seconds, and returns the frame after the last. An encoder may
-// finish frames on its own thread (GStreamer) and hands them on only as the
-// next frame is sent, so a test waits for what it needs by feeding on.
+// Feeds frames from `next` until `done`, for at most ten seconds, and returns
+// the frame after the last. An encoder may finish frames on its own thread
+// (GStreamer) and hands them on only as the next frame is sent, so a test waits
+// for what it needs by feeding on.
 int feedUntil(PhHlsEncoder &encoder, int next,
               const std::function<bool()> &done, bool hdr = false) {
   const auto deadline =
       std::chrono::steady_clock::now() + std::chrono::seconds(10);
   while (!done() && std::chrono::steady_clock::now() < deadline) {
     feed(encoder, next++, 1, hdr);
-    std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
   return next;
 }

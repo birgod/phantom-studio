@@ -5,13 +5,21 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace {
 constexpr int kRate = 48000;
+constexpr double kVideoTimescale = 90000.0;
 // How far sound may trail the picture before silence makes up the rest.
 constexpr double kAudioSlack = 0.2;
 // Packets of sound kept for the first picture: ten seconds of them.
 constexpr size_t kMaxEarlyAudio = 470;
+// How much an encoder may have waiting: enough for it to start up and to ride
+// out a slow moment, and more than it holds back on its own account.
+constexpr double kMostWaitingSeconds = 0.5;
+constexpr size_t kLeastWaiting = 8;
+// What looking ahead and reordering hold back on top, without lowLatency.
+constexpr size_t kLookahead = 60;
 // HDR's YUV: BT.2020's matrix, video range, as players expect it.
 constexpr PhYuvEncoding kHdrYuv{PhYuvMatrix::BT2020, false};
 
@@ -91,15 +99,39 @@ bool PhCanvasEncoder::open(double ptsSec) {
   }
   _hardware = _video.info().hardware;
   _audioStart = ptsSec;
+  _keyframeDue = ptsSec;
   _audioSamples = 0;
   _open = true;
   return true;
+}
+
+size_t PhCanvasEncoder::mostWaiting() const {
+  const auto frames = static_cast<size_t>(std::max(0.0, _settings.frameRate) *
+                                          kMostWaitingSeconds);
+  return std::max(frames, kLeastWaiting) +
+         (_settings.lowLatency ? 0 : kLookahead);
+}
+
+bool PhCanvasEncoder::takesFrame() {
+  if (_open && !_finished)
+    drain();
+  return _waiting.size() < mostWaiting();
 }
 
 bool PhCanvasEncoder::sendVideo(const uint8_t *pixels, int stride,
                                 double ptsSec) {
   if (_finished || !open(ptsSec))
     return false;
+  if (!takesFrame()) {
+    ++_leftOut;
+    _keyframeLate = true;
+    return true;
+  }
+  if (ptsSec >= _keyframeDue) {
+    if (std::exchange(_keyframeLate, false))
+      _video.requestKeyframe();
+    _keyframeDue = ptsSec + _settings.keyframeInterval;
+  }
   PhMediaStreamResult sent;
   if (hdr()) {
     constexpr PhPixelFormat f = PhPixelFormat::P010;
@@ -120,6 +152,7 @@ bool PhCanvasEncoder::sendVideo(const uint8_t *pixels, int stride,
     _error = _video.lastError();
     return false;
   }
+  _waiting.push_back(ptsSec);
   const double audioNow = _audioStart + double(_audioSamples) / kRate;
   if (audioNow < ptsSec - kAudioSlack) {
     const int missing = static_cast<int>((ptsSec - audioNow) * kRate);
@@ -156,6 +189,10 @@ void PhCanvasEncoder::pushAudio48k(const float *stereo, int frames) {
 }
 
 void PhCanvasEncoder::deliverVideo(const PhMediaPacket &packet) {
+  // Half a millisecond: ticks do not hold a time exactly.
+  const double shown = double(packet.pts) / kVideoTimescale + 0.0005;
+  while (!_waiting.empty() && _waiting.front() <= shown)
+    _waiting.pop_front();
   if (!_configured) {
     const PhMediaStreamInfo video = _video.info();
     const PhMediaStreamInfo audio = _audio.info();

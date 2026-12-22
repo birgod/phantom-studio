@@ -4,6 +4,7 @@
 #include "PhCanvasEncoder.hpp"
 
 #include <atomic>
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
@@ -42,6 +43,15 @@ protected:
   // Sender thread: a frame could not be encoded.
   virtual void encodingFailed(const std::string &why) { (void)why; }
 
+  // Sender thread: the encoder does not keep up, and a frame was left out.
+  virtual void frameLeftOut() {}
+
+  // Seconds since open, standing still from close() on: emptying the encoder
+  // takes a while that is no part of what was sent.
+  double timeline() const;
+  // Frames since open that were not sent, wherever they were given up on.
+  uint64_t missedFrames() const { return droppedFrames() + _leftOut; }
+
   // The next frame becomes a keyframe: a client that just started needs one.
   // Any thread.
   void requestKeyframe() { _keyframe = true; }
@@ -62,4 +72,6 @@ private:
   std::unique_ptr<PhCanvasEncoder>
       _encoder; // sender thread, made at the first frame
   std::atomic<bool> _keyframe{false};
+  std::atomic<uint64_t> _leftOut{0};
+  std::optional<double> _closedAt; // main thread, the sender being gone
 };

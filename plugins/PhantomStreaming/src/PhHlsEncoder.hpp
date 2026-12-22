@@ -50,6 +50,7 @@ public:
                  int sampleRate) {
     _encoder.sendAudio(interleaved, frames, channels, sampleRate);
   }
+  bool takesFrame() { return _encoder.takesFrame(); }
   void finish() { _encoder.finish(); }
   bool hardware() const { return _encoder.hardware(); }
   const std::string &lastError() const { return _encoder.lastError(); }
