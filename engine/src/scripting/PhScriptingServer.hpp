@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/PhObject.hpp"
+#include "core/PhSignal.hpp"
 #include "core/PhSubsystem.hpp"
 #include "os/PhFileWatcher.hpp"
 #include "reflection/PhApi.hpp"
@@ -26,6 +27,13 @@ struct PH_API PhScriptAttachResult {
   std::string className;
   PhTypeInfo *type = nullptr;
   std::string diagnostic;
+};
+
+// A build of a language's scripts that ended. ⚠️ On the thread that was waiting
+// for it, which may be a scene's.
+struct PH_API PhScriptsBuiltEvent {
+  std::string language;
+  bool succeeded = false;
 };
 
 class PH_API PhScriptingServer : public PhSubsystem {
@@ -54,6 +62,8 @@ public:
 
   bool initialize() override;
   void finalize() override;
+
+  PhSignal<PhScriptsBuiltEvent> &built();
 
   void registerLanguage(const std::shared_ptr<PhScriptingLanguage> &backend);
   void unregisterLanguage(const std::string &languageName);

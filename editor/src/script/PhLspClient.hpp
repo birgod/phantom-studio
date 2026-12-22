@@ -4,6 +4,8 @@
 #include <QString>
 #include <QVariantList>
 #include <memory>
+#include <string>
+#include <vector>
 
 // Talks to a language server so the built-in editor can offer the same
 // completion and diagnostics an external editor does.
@@ -33,6 +35,9 @@ public:
   bool start(const QString &command, const QString &projectRoot,
              const QString &language);
 
+  // Whether it runs, started as this.
+  bool isServing(const QString &command, const QString &projectRoot) const;
+
   // The language this server was started for; empty when it is not running.
   const QString &language() const { return _language; }
   void stop();
@@ -44,6 +49,12 @@ public:
                     const QString &text);
   void changeDocument(const QString &path, const QString &text);
   void closeDocument(const QString &path);
+
+  // The files there are now that the project's scripts are built from. The
+  // server is told of those that came, went or were written since the last
+  // call: gopls does not look for itself, and without the go.mod it was not
+  // told of it completes nothing.
+  void setProjectFiles(const std::vector<std::string> &files);
 
   // Blocking completion request. Returns the same shape the editor's
   // completion popup already consumes, so the two sources are interchangeable.

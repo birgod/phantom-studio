@@ -161,6 +161,7 @@ bool PhCSharpDomain::prepareBuild(bool wait) {
 
   const PhCSharpProject::BuildResult built = _building.get();
   _building = {};
+  notifyBuilt(built.success);
 
   if (!built.success) {
     // Finished, just not well. The previous definitions stay exactly as they

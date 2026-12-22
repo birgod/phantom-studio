@@ -1,6 +1,8 @@
 #include "scripting/PhScriptDomain.hpp"
 
+#include "PhEngine.hpp"
 #include "reflection/PhReflection.hpp"
+#include "scripting/PhScriptingServer.hpp"
 
 PhScriptModuleResult
 PhScriptModuleResult::ok(std::string moduleId,
@@ -24,6 +26,11 @@ PhScriptResult PhScriptDomain::evaluate(const std::string &code,
   (void)code;
   (void)context;
   return PhScriptResult::fail("Language does not support evaluation");
+}
+
+void PhScriptDomain::notifyBuilt(bool succeeded) const {
+  if (auto *scripting = PhEngine::instance().findSubsystem<PhScriptingServer>())
+    scripting->built().notify({languageName(), succeeded});
 }
 
 PH_REGISTRATION {

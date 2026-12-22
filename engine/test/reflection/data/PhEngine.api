@@ -5359,6 +5359,11 @@ type Scripting.ScriptingServer : Subsystem
   method runString(code: string, languageName: string) -> ScriptResult
   method runStringWithContext(code: string, languageName: string, context: ScriptContext) -> ScriptResult
   method unregisterLanguage(languageName: string) -> void [internal]
+  signal built(ScriptsBuiltEvent)
+type Scripting.ScriptsBuiltEvent
+  constructor()
+  property language: string
+  property succeeded: bool
 type Serial.SerialServer : Subsystem
   method send(path: string, data: string) -> bool
 type Settings.CredentialSettings : Settings

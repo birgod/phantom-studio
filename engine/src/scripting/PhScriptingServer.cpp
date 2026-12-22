@@ -126,6 +126,7 @@ struct PhScriptingServer::Impl {
   // Where each module came from, to map a file event back to a module.
   std::unordered_map<std::string, std::string> modulePaths;
   PhFileWatcher watcher;
+  PhSignal<PhScriptsBuiltEvent> built;
   std::mutex reloadMutex;
   std::unordered_set<std::string> pendingReloads;
   // The last complaint per module, so scriptDiagnostic() can answer "why was
@@ -1250,7 +1251,21 @@ PhScriptingServer::Impl::registeredLanguageInfos() const {
   return languages;
 }
 
+PhSignal<PhScriptsBuiltEvent> &PhScriptingServer::built() {
+  return _impl->built;
+}
+
 PH_REGISTRATION {
+  PhType<PhScriptsBuiltEvent>("ScriptsBuiltEvent")
+      .module("Scripting")
+      .constructor<>()
+      .property("language", &PhScriptsBuiltEvent::language)
+      .meta(PhMeta::Description, "Whose scripts were built")
+      .property("succeeded", &PhScriptsBuiltEvent::succeeded)
+      .meta(PhMeta::Description,
+            "Whether they compiled; what a failed build said is in the log and "
+            "on the scripts");
+
   PhType<PhScriptingServer>("ScriptingServer")
       .module("Scripting")
       .constructor<>()
@@ -1291,5 +1306,6 @@ PH_REGISTRATION {
       .params({"path"})
       .method("registeredLanguages", &PhScriptingServer::registeredLanguages)
       .method("registeredLanguageInfos",
-              &PhScriptingServer::registeredLanguageInfos);
+              &PhScriptingServer::registeredLanguageInfos)
+      .signal("built", &PhScriptingServer::built);
 }

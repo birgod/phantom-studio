@@ -87,6 +87,13 @@ std::string PhScriptLibraryDomain::stagedLibraryPath() {
       .string();
 }
 
+std::vector<std::string> PhScriptLibraryDomain::buildFiles() const {
+  std::vector<std::string> files;
+  for (const fs::path &file : _project->buildInputs())
+    files.push_back(file.string());
+  return files;
+}
+
 bool PhScriptLibraryDomain::prepareBuild(bool wait) {
   // A fetch changed what the scripts depend on: the same sources build into
   // something else now.
@@ -153,6 +160,7 @@ bool PhScriptLibraryDomain::prepareBuild(bool wait) {
 
   const PhScriptLibraryProject::BuildResult built = _building.get();
   _building = {};
+  notifyBuilt(built.success);
 
   if (!built.success) {
     // Finished, just not well. The previous definitions stay exactly as they

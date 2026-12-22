@@ -93,10 +93,10 @@ public:
   static std::vector<PhScriptPackage>
   packagesOfRecord(const std::string &record);
 
-protected:
   // Every file a build takes: a change to one makes the library out of date.
   virtual std::vector<std::filesystem::path> buildInputs() const = 0;
 
+protected:
   std::filesystem::path assetRoot() const;
   std::filesystem::path stagedRoot() const;
   std::string fetchedPath() const;

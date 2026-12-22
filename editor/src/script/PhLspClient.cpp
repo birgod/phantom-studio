@@ -9,7 +9,9 @@
 #include <QUrl>
 #include <QVariantMap>
 #include <algorithm>
+#include <filesystem>
 #include <map>
+#include <system_error>
 
 namespace {
 
@@ -54,6 +56,9 @@ struct PhLspClient::Impl {
   // Documents have to carry a version that only ever increases, or a server is
   // entitled to ignore the change.
   std::map<QString, int> versions;
+  QString command;
+  // The project's files as the server was last told of them.
+  std::map<std::string, std::filesystem::file_time_type> files;
 };
 
 PhLspClient::PhLspClient(QObject *parent)
@@ -88,6 +93,7 @@ bool PhLspClient::start(const QString &command, const QString &projectRoot,
   _impl->transport = transport.get();
   _impl->peer = std::make_unique<PhJsonRpcPeer>(std::move(transport));
   _impl->rootPath = projectRoot;
+  _impl->command = command;
   // Only once it is really up: a client that is not running serves nothing.
   _language = language;
 
@@ -187,6 +193,13 @@ void PhLspClient::stop() {
   _impl->transport = nullptr;
   _impl->initialized = false;
   _impl->versions.clear();
+  _impl->files.clear();
+}
+
+bool PhLspClient::isServing(const QString &command,
+                            const QString &projectRoot) const {
+  return isRunning() && _impl->command == command &&
+         _impl->rootPath == projectRoot;
 }
 
 bool PhLspClient::isRunning() const {
@@ -232,6 +245,38 @@ void PhLspClient::closeDocument(const QString &path) {
       "textDocument/didClose",
       Json::object({{"textDocument",
                      Json::object({{"uri", pathToUri(path).toStdString()}})}}));
+}
+
+void PhLspClient::setProjectFiles(const std::vector<std::string> &files) {
+  if (!isRunning())
+    return;
+  // LSP's FileChangeType.
+  enum { Created = 1, Changed = 2, Deleted = 3 };
+  Json changes = Json::array();
+  const auto tell = [&](const std::string &file, int type) {
+    changes.push(Json::object(
+        {{"uri", pathToUri(QString::fromStdString(file)).toStdString()},
+         {"type", type}}));
+  };
+  std::map<std::string, std::filesystem::file_time_type> now;
+  for (const std::string &file : files) {
+    std::error_code ec;
+    const auto written = std::filesystem::last_write_time(file, ec);
+    if (ec)
+      continue;
+    now[file] = written;
+    if (const auto told = _impl->files.find(file); told == _impl->files.end())
+      tell(file, Created);
+    else if (told->second != written)
+      tell(file, Changed);
+  }
+  for (const auto &[file, written] : _impl->files)
+    if (!now.contains(file))
+      tell(file, Deleted);
+  _impl->files = std::move(now);
+  if (changes.size() > 0)
+    _impl->peer->notify("workspace/didChangeWatchedFiles",
+                        Json::object({{"changes", changes}}));
 }
 
 QVariantList PhLspClient::complete(const QString &path, int line,

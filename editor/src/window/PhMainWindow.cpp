@@ -587,12 +587,47 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
             if (const QString root = openProjectRoot();
                 (!event.started.empty() || !event.stopped.empty() ||
                  !event.offeringChanged.empty()) &&
-                !root.isEmpty())
+                !root.isEmpty()) {
               writeScriptStubs(root);
+              refreshLanguageServers(root);
+            }
             // A plugin's assets come and go from the browser with it: being
             // set aside is no asset event of its own.
             if (!event.offeringChanged.empty() && _assetModel)
               _assetModel->refresh();
+          });
+  _scriptsBuiltCallback =
+      engine.getSubsystem<PhScriptingServer>().built().connect(
+          [self =
+               QPointer<PhMainWindow>(this)](const PhScriptsBuiltEvent &event) {
+            // On the thread that waited for the build.
+            if (!self)
+              return;
+            QMetaObject::invokeMethod(
+                self,
+                [self, language = event.language] {
+                  if (self)
+                    self->tellLanguageServer(language);
+                },
+                Qt::QueuedConnection);
+          });
+  _settingsChangedCallback =
+      engine.getSubsystem<PhSettingsServer>().changed().connect(
+          [self = QPointer<PhMainWindow>(this)](
+              const PhSettingsChangedEvent &event) {
+            const PhPropertyInfo *property =
+                event.type ? event.type->findProperty(event.property) : nullptr;
+            if (!self || !property ||
+                property->meta(PhMeta::ScriptLanguageServer).empty())
+              return;
+            QMetaObject::invokeMethod(
+                self,
+                [self] {
+                  if (const QString root = self ? openProjectRoot() : QString();
+                      !root.isEmpty())
+                    self->refreshLanguageServers(root);
+                },
+                Qt::QueuedConnection);
           });
   _sceneOpenedCallback = engine.getSubsystem<PhSceneServer>().opened().connect(
       [self = QPointer<PhMainWindow>(this)](const PhSceneOpenedEvent &event) {
@@ -1054,6 +1089,10 @@ PhMainWindow::~PhMainWindow() {
   PhEditor::engine().projectOpened().disconnect(_projectOpenedCallback);
   if (auto *plugins = PhEditor::engine().findSubsystem<PhPluginServer>())
     plugins->changed().disconnect(_pluginsChangedCallback);
+  if (auto *scripting = PhEditor::engine().findSubsystem<PhScriptingServer>())
+    scripting->built().disconnect(_scriptsBuiltCallback);
+  if (auto *settings = PhEditor::engine().findSubsystem<PhSettingsServer>())
+    settings->changed().disconnect(_settingsChangedCallback);
   if (auto *ss = PhEditor::engine().findSubsystem<PhSceneServer>()) {
     ss->opened().disconnect(_sceneOpenedCallback);
     ss->modifiedChanged().disconnect(_sceneModifiedCallback);
@@ -1236,21 +1275,11 @@ void PhMainWindow::openAssetEditor(const QString &assetPath,
   }
 
   auto *model = new PhTextEditorModel(this);
-  // Only a server that speaks this document's language. Handing a C# file to a
-  // Python server does not degrade into "no completion" -- it reports every
-  // line as an error, starting with `using`. Anything else keeps the engine's
-  // own completion, which is language-agnostic.
-  auto &scripting = PhEditor::engine().getSubsystem<PhScriptingServer>();
-  const QString documentLanguage = QString::fromStdString(
-      scripting.getLanguageForPath(assetPath.toStdString()));
-  const auto server = _lspClients.find(documentLanguage);
-  model->setLspClient(documentLanguage.isEmpty() || server == _lspClients.end()
-                          ? nullptr
-                          : server->second);
   if (!model->open(assetPath)) {
     delete model;
     return;
   }
+  attachLanguageServer(*model);
 
   // Isolated: `textEditorModel` belongs to this one document, and a shared
   // engine means a shared root context -- publishing a second document would
@@ -3090,15 +3119,39 @@ void PhMainWindow::refreshLanguageServers(const QString &projectRoot) {
 
   for (const auto &[language, command] : commands) {
     auto &client = _lspClients[language];
-    if (!client)
-      client = new PhLspClient(this);
-    client->stop();
+    if (client && client->isServing(command, projectRoot))
+      continue;
+    // A new one for a new server: the documents tell it what they hold.
+    delete client;
+    client = new PhLspClient(this);
     if (!client->start(command, projectRoot, language)) {
       // Not installed: no server rather than a broken one.
       delete client;
       _lspClients.erase(language);
+      continue;
     }
+    tellLanguageServer(language.toStdString());
   }
+  for (const auto &[_, entry] : _textEntries)
+    attachLanguageServer(*entry.model);
+}
+
+// Only a server that speaks this document's language. Handing a C# file to a
+// Python server does not degrade into "no completion" -- it reports every line
+// as an error, starting with `using`. Anything else keeps the engine's own
+// completion, which is language-agnostic.
+void PhMainWindow::attachLanguageServer(PhTextEditorModel &model) {
+  const auto server = _lspClients.find(model.language());
+  model.setLspClient(server == _lspClients.end() ? nullptr : server->second);
+}
+
+void PhMainWindow::tellLanguageServer(const std::string &language) {
+  const auto server = _lspClients.find(QString::fromStdString(language));
+  if (server == _lspClients.end())
+    return;
+  if (const auto domain =
+          PhEditor::engine().getSubsystem<PhScriptingServer>().domain(language))
+    server->second->setProjectFiles(domain->buildFiles());
 }
 
 void PhMainWindow::restoreOpenScenes(bool withLaunchScenes) {

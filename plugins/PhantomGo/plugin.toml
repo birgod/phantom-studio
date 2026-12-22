@@ -14,8 +14,6 @@ resident = true
 [build]
 requires = ["tool:go"]
 ci = "changed"
-# Not finished: no completion in the editor yet.
-dist = false
 
 [export]
 # The scripts' library: the machine that runs the export needs no go.

@@ -123,6 +123,11 @@ public:
     return true;
   }
 
+  // Every file a build takes, the generated ones too. For a language server
+  // that is not going to look for itself; a language whose server does, or that
+  // is not built, names none.
+  virtual std::vector<std::string> buildFiles() const { return {}; }
+
   // Whether the last build threw away the objects this domain had handed out.
   //
   // A compiled language replaces its assembly wholesale, and everything built
@@ -149,6 +154,10 @@ public:
   // Only meaningful when the language declares `evaluate`.
   virtual PhScriptResult evaluate(const std::string &code,
                                   const PhScriptContext &context);
+
+protected:
+  // A build ended, well or not: PhScriptingServer::built.
+  void notifyBuilt(bool succeeded) const;
 
 private:
   ModuleResolver _moduleResolver;

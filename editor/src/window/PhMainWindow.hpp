@@ -208,8 +208,13 @@ private:
   void setLaunchScenes(const std::vector<std::string> &assetPaths);
   // Start a server for every language whose settings name one, and stop the
   // ones that no longer apply. Re-run on project load, since a server reads
-  // the project it is pointed at.
+  // the project it is pointed at, as a plugin brings a language or goes, and
+  // as the setting changes.
   void refreshLanguageServers(const QString &projectRoot);
+  // The files the language's scripts were just built from, for its server.
+  void tellLanguageServer(const std::string &language);
+  // The server of the document's language, or none.
+  void attachLanguageServer(PhTextEditorModel &model);
   // The engine's API for whichever editor the author uses, which reads the
   // files directly. The loaded plugins decide what that API is, so it is
   // written as a project opens and as a plugin starts.
@@ -387,6 +392,8 @@ private:
   uint64_t _projectClosingCallback = 0;
   uint64_t _projectOpenedCallback = 0;
   uint64_t _pluginsChangedCallback = 0;
+  uint64_t _scriptsBuiltCallback = 0;
+  uint64_t _settingsChangedCallback = 0;
   // Unsaved state, as the engine tells it (PhSceneServer / PhAssetServer).
   uint64_t _sceneModifiedCallback = 0;
   uint64_t _sceneStateCallback = 0;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QObject>
+#include <QPointer>
 #include <QString>
 #include <QVariantList>
 #include <memory>
@@ -90,5 +91,6 @@ private:
   bool _statusIsError = false;
   QString _status;
   QVariantList _diagnostics;
-  PhLspClient *_lsp = nullptr;
+  // The window's, which goes with the language's plugin.
+  QPointer<PhLspClient> _lsp;
 };

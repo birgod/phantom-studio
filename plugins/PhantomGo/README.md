@@ -2,8 +2,6 @@
 
 Go scripting, compiled to a shared library the engine loads.
 
-**In progress**: there is no completion in the editor yet.
-
 ```go
 package scripts
 
@@ -33,7 +31,7 @@ func (s *Spinner) OnUpdate(deltaTime float64) {
 - A field `Jumper *Jumper` tagged `ph:"export"` is another script: the one that runs, nil while it does not.
 - In a graph node, fields tagged `ph:"input"` and `ph:"output"` are pins, and those of type `phantom.Exec` exec pins.
 - A folder is a package: `import "project/assets/shared"`.
-- Modules are listed in the project's settings (Scripting > Go Modules) or the Packages panel, not with `go get`: `go.mod`
+- Modules are listed in the project's settings (Scripting > Go Package) or the Packages panel, not with `go get`: `go.mod`
   and `go.sum` at the project's folder are written from the list. Commit both. A folder of the project with a `go.mod`
   can be one, and a company's proxy can be named (its secret goes over https only).
 - Start goroutines with `phantom.Go`, and end them on `s.Context()`. A panic in one started with a bare `go` ends the
@@ -44,7 +42,11 @@ func (s *Spinner) OnUpdate(deltaTime float64) {
 
 - Go toolchain (not via Conan): `go` on the build machine and where scripts are compiled. An exported project carries
   its build and needs neither
-- A C compiler for cgo there too: gcc or clang, on Windows MinGW's
+- A C compiler for cgo there too: gcc or clang, on Windows MinGW's. Visual Studio's is not one Go can use
+- Both are looked for on `PATH` and where their installers put them
+- Completion and errors as you type, in the built-in editor and in others: `gopls`
+  (`go install golang.org/x/tools/gopls@latest`). Scripting > Go Editor in the preferences names another command. In a folder
+  whose name Go cannot import (spaces, Japanese), a script is completed but does not see the others beside it
 
 ## Build
 

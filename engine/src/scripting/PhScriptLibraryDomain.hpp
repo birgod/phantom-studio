@@ -28,6 +28,7 @@ public:
 
   void stageModule(const PhScriptModuleSource &source) override;
   bool prepareBuild(bool wait) override;
+  std::vector<std::string> buildFiles() const override;
   bool takeInstancesInvalidated() override;
 
   PhScriptModuleResult loadModule(const PhScriptModuleSource &source) override;
