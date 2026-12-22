@@ -1,0 +1,12 @@
+[plugin]
+id = "MIDI"
+name = "MIDI"
+version = "0.1.0"
+module = "MIDI"
+api = "1"
+author = "birgod.com and Phantom Studio contributors"
+description = "MIDI controllers, keyboards and instruments as devices: knobs, faders and notes into a graph, notes and controls out, and MIDI timecode to chase."
+category = "Hardware"
+
+[build]
+ci = "pr"

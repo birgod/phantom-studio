@@ -147,6 +147,9 @@ if(VENDOR_DEPS)
         endforeach()
     endif()
 
+    # ALSA is the host's too, wherever it was linked from: it reads its
+    # configuration from a path set as it was built, so a copy of a package's
+    # finds none on another machine.
     file(GET_RUNTIME_DEPENDENCIES
         LIBRARIES "${MODULE_FILE}"
         DIRECTORIES ${RUNTIME_DIRS}
@@ -161,6 +164,7 @@ if(VENDOR_DEPS)
             "^/lib" "^/lib64" "^/usr/lib" "^/usr/lib64"
             "^/System/Library" "^/usr/local/lib/lib(System|c\\+\\+)"
             "[Ss]ystem32"
+            "/libasound\\.so"
             "libPhEngine" "libPhantom" "Phantom[A-Za-z]*\\.dll$"
     )
 
