@@ -84,6 +84,16 @@ public:
   evaluate(std::span<const PhExpressionValue> given,
            std::string *error = nullptr) const;
 
+  // The same for single numbers and nothing else, as often as a sound has
+  // samples. Of vectors there is nothing here: numbersNeeded() says whether it
+  // can be worked out this way, and how much room it takes: nothing when not,
+  // with why in `error`.
+  std::optional<size_t> numbersNeeded(std::string *error = nullptr) const;
+  // Its value, with one of `given` for each of names() and room for
+  // numbersNeeded() at `room`. Allocates and throws nothing. What is no number
+  // is given back as it is.
+  double evaluateNumbers(const double *given, double *room) const;
+
   // Every function it knows, as "clamp(x, min, max)".
   static std::vector<std::string> functions();
 

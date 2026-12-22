@@ -82,6 +82,7 @@ constexpr Function kFunctions[] = {
     {"acos", "x", 1, 1, Shape::Each, PH_EACH(std::acos(a[0]))},
     {"atan", "x", 1, 1, Shape::Each, PH_EACH(std::atan(a[0]))},
     {"atan2", "y, x", 2, 2, Shape::Each, PH_EACH(std::atan2(a[0], a[1]))},
+    {"tanh", "x", 1, 1, Shape::Each, PH_EACH(std::tanh(a[0]))},
     {"radians", "degrees", 1, 1, Shape::Each,
      PH_EACH(a[0] * std::numbers::pi / 180.0)},
     {"degrees", "radians", 1, 1, Shape::Each,
@@ -911,6 +912,142 @@ PhExpression::evaluate(std::span<const PhExpressionValue> given,
     return fail("The result is not a number: a root or a logarithm of "
                 "something negative, or too large");
   return stack.back();
+}
+
+std::optional<size_t> PhExpression::numbersNeeded(std::string *error) const {
+  const auto fail = [&](std::string why) -> std::optional<size_t> {
+    if (error)
+      *error = std::move(why);
+    return std::nullopt;
+  };
+  if (!_program->error.empty())
+    return fail(_program->error);
+  size_t depth = 0;
+  size_t most = 0;
+  for (const Step &step : _program->steps) {
+    switch (step.what) {
+    case Do::Push:
+    case Do::Give:
+      most = std::max(most, ++depth);
+      break;
+    case Do::Negate:
+    case Do::Not:
+      break;
+    case Do::Choose:
+      depth -= 2;
+      break;
+    case Do::Read:
+      return fail("@ is for the expression of a property: here, write a name "
+                  "and wire the value to its pin");
+    case Do::Pick:
+      return fail("There are only single numbers here, which have no parts");
+    case Do::Call: {
+      const Function &function = kFunctions[step.index];
+      if (function.shape != Shape::Each && function.shape != Shape::Many)
+        return fail(std::format("{} is of vectors, and there are only single "
+                                "numbers here",
+                                function.name));
+      depth -= static_cast<size_t>(step.count) - 1;
+      break;
+    }
+    default:
+      --depth;
+      break;
+    }
+  }
+  return most;
+}
+
+double PhExpression::evaluateNumbers(const double *given, double *room) const {
+  double *top = room; // one past the last
+  for (const Step &step : _program->steps) {
+    switch (step.what) {
+    case Do::Push:
+      *top++ = step.number.v[0];
+      continue;
+    case Do::Give:
+      *top++ = given[step.index];
+      continue;
+    case Do::Negate:
+      top[-1] = -top[-1];
+      continue;
+    case Do::Not:
+      top[-1] = top[-1] == 0.0 ? 1.0 : 0.0;
+      continue;
+    case Do::Choose:
+      top -= 2;
+      top[-1] = top[-1] != 0.0 ? top[0] : top[1];
+      continue;
+    case Do::Read: // numbersNeeded() refuses these two
+    case Do::Pick:
+      continue;
+    case Do::Call: {
+      const Function &function = kFunctions[step.index];
+      top -= step.count;
+      if (function.shape == Shape::Many) {
+        for (int i = 1; i < step.count; ++i) {
+          const double both[2] = {top[0], top[i]};
+          top[0] = function.each(both);
+        }
+      } else {
+        top[0] = function.each(top);
+      }
+      ++top;
+      continue;
+    }
+    default:
+      break;
+    }
+    --top;
+    const double a = top[-1];
+    const double b = top[0];
+    double &result = top[-1];
+    switch (step.what) {
+    case Do::Add:
+      result = a + b;
+      break;
+    case Do::Subtract:
+      result = a - b;
+      break;
+    case Do::Multiply:
+      result = a * b;
+      break;
+    case Do::Divide:
+      result = divide(a, b);
+      break;
+    case Do::Wrap:
+      result = wrap(a, b);
+      break;
+    case Do::Power:
+      result = std::pow(a, b);
+      break;
+    case Do::Less:
+      result = a < b;
+      break;
+    case Do::LessEqual:
+      result = a <= b;
+      break;
+    case Do::Greater:
+      result = a > b;
+      break;
+    case Do::GreaterEqual:
+      result = a >= b;
+      break;
+    case Do::Equal:
+      result = a == b;
+      break;
+    case Do::NotEqual:
+      result = a != b;
+      break;
+    case Do::And:
+      result = a != 0.0 && b != 0.0;
+      break;
+    default:
+      result = a != 0.0 || b != 0.0;
+      break;
+    }
+  }
+  return top > room ? top[-1] : 0.0;
 }
 
 std::vector<std::string> PhExpression::functions() {

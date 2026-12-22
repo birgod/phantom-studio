@@ -1,5 +1,6 @@
 #include "graph/nodes/signal/PhSignalDelayLineNode.hpp"
 
+#include "audio/dsp/PhAudioMath.hpp"
 #include "graph/PhGraphMeta.hpp"
 #include "reflection/PhReflection.hpp"
 
@@ -47,16 +48,12 @@ private:
   float _maximumSeconds;
   int _sampleRate = 48000;
   int _blockSize = 128;
-  double _delay = 0.0; // in frames, on its way to where it was put
-  bool _started = false;
+  PhAudioGlide _delay; // in frames
 
   void write(const PhAudioProcessBlock &block, int frame, int at) {
     for (int c = 0; c < _line->channels; ++c) {
-      // One channel is heard on all, as everywhere; one the input does not
-      // have is silent.
-      const int from = block.inputChannels == 1 ? 0 : c;
-      _line->channel(c)[at] =
-          from < block.inputChannels ? block.input[from][frame] : 0.0f;
+      const float *from = phPinChannel(block, block.inputPort(0), c);
+      _line->channel(c)[at] = from ? from[frame] : 0.0f;
     }
   }
 
@@ -84,13 +81,13 @@ public:
           std::max(1, setup.outputChannels),
           static_cast<int>(std::ceil(_maximumSeconds * _sampleRate)) +
               _blockSize + 2);
-    _started = false;
+    // Most of the way in a tenth of a second.
+    _delay.prepare(0.03, _sampleRate);
   }
 
   void reset() override {
     if (_end != End::Write)
       _line->clear();
-    _started = false;
   }
 
   // What is held is the line's, which both ends of a loop have: the reading
@@ -103,8 +100,7 @@ public:
         from->_line->length != _line->length)
       return;
     std::swap(*_line, *from->_line);
-    _delay = from->_delay;
-    _started = from->_started;
+    _delay.takeOver(from->_delay);
   }
 
   void process(const PhAudioProcessBlock &block) override {
@@ -120,27 +116,25 @@ public:
     }
 
     const double shortest = _end == End::Read ? _blockSize : 0.0;
-    const double target = std::clamp(
-        static_cast<double>(block.params ? block.params[kParamTime] : 0.0f) *
-            _sampleRate,
-        shortest, std::max(shortest, static_cast<double>(line.length - 2)));
-    if (!_started) {
-      _delay = target;
-      _started = true;
-    }
-    // Most of the way in a tenth of a second.
-    const double pull = 1.0 - std::exp(-1.0 / (0.03 * _sampleRate));
+    const double longest =
+        std::max(shortest, static_cast<double>(line.length - 2));
+    _delay.setTarget(static_cast<double>(phParameter(block, kParamTime)) *
+                     _sampleRate);
+    // The reading end of a loop is not given what goes into the line.
+    const PhAudioPort modulation = block.inputPort(_end == End::Read ? 0 : 1);
     const int channels = std::min(block.outputChannels, line.channels);
 
     int at = line.at;
     for (int f = 0; f < block.frames; ++f) {
-      _delay += (target - _delay) * pull;
-      if (std::abs(target - _delay) < 1e-3)
-        _delay = target;
+      const double delay = _delay.next();
       if (_end == End::Both)
         write(block, f, at);
-      for (int c = 0; c < channels; ++c)
-        block.output[c][f] = read(c, at, _delay);
+      for (int c = 0; c < channels; ++c) {
+        const float *by = phPinChannel(block, modulation, c);
+        const double wanted = by ? delay + by[f] * _sampleRate : delay;
+        block.output[c][f] = read(
+            c, at, wanted > shortest ? std::min(wanted, longest) : shortest);
+      }
       at = (at + 1) % line.length;
     }
     for (int c = channels; c < block.outputChannels; ++c)
@@ -169,6 +163,7 @@ PhSignalDelayLineNode::PhSignalDelayLineNode()
   setName("Delay Line");
   setExecutionPolicy(PhGraphExecutionPolicy::Manual);
   addSignalInput("in");
+  addSignalInput("modulation");
   addSignalOutput("out");
   _impl->publish();
 }
@@ -229,7 +224,8 @@ PH_REGISTRATION {
       .typeMeta(PhMeta::LiveOnly)
       .typeMeta(PhMeta::Description,
                 "Gives back what it is given, later. In a loop with a gain "
-                "below 1, an echo.")
+                "below 1, an echo. What comes in at modulation is added to the "
+                "time, in seconds.")
       .property("time", &PhSignalDelayLineNode::time,
                 &PhSignalDelayLineNode::setTime)
       .meta(PhMeta::Description, "How much later, in seconds.")

@@ -42,8 +42,10 @@ PH_API PhSignalChainBuild phBuildSignalChain(const PhGraphContainer &container,
                                              const PhAudioProcessSetup &setup,
                                              const std::string &bus = {});
 
-// The buses the outputs of a container name, each once. Empty when it has no
-// output, and so nothing to be heard.
+// The buses the outputs of a container name, each once; the master mix when it
+// has none but something in it listens. Empty when there is nothing to run.
+//
+// What listens runs with the first of them.
 PH_API std::vector<std::string>
 phSignalBuses(const PhGraphContainer &container);
 

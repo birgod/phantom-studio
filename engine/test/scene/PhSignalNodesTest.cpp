@@ -1,0 +1,1211 @@
+// What the signal nodes do to a sound: each compiled into a chain and run, and
+// those that the graph talks to in a graph that plays.
+
+#include <PhEngine.hpp>
+#include <audio/PhAudioClip.hpp>
+#include <audio/device/PhAudioOutputLink.hpp>
+#include <audio/device/PhAudioServer.hpp>
+#include <audio/device/PhNullAudioBackend.hpp>
+#include <codec/PhCodecs.hpp>
+#include <graph/PhContainerNode.hpp>
+#include <graph/PhGraphArchive.hpp>
+#include <graph/PhGraphConnection.hpp>
+#include <graph/PhGraphContainer.hpp>
+#include <graph/PhGraphInterfaceNode.hpp>
+#include <graph/PhGraphMeta.hpp>
+#include <graph/PhGraphPort.hpp>
+#include <graph/PhSignalChainBuilder.hpp>
+#include <graph/PhSignalGraphNode.hpp>
+#include <graph/nodes/signal/PhSignalBiquadNode.hpp>
+#include <graph/nodes/signal/PhSignalChannelNodes.hpp>
+#include <graph/nodes/signal/PhSignalClipPlayerNode.hpp>
+#include <graph/nodes/signal/PhSignalCombNode.hpp>
+#include <graph/nodes/signal/PhSignalDelayLineNode.hpp>
+#include <graph/nodes/signal/PhSignalDeviceInputNode.hpp>
+#include <graph/nodes/signal/PhSignalDistortionNodes.hpp>
+#include <graph/nodes/signal/PhSignalDynamicsNodes.hpp>
+#include <graph/nodes/signal/PhSignalEnvelopeNode.hpp>
+#include <graph/nodes/signal/PhSignalFormulaNode.hpp>
+#include <graph/nodes/signal/PhSignalGainNode.hpp>
+#include <graph/nodes/signal/PhSignalMeterNodes.hpp>
+#include <graph/nodes/signal/PhSignalMixInputNode.hpp>
+#include <graph/nodes/signal/PhSignalOperatorNodes.hpp>
+#include <graph/nodes/signal/PhSignalOscillatorNode.hpp>
+#include <graph/nodes/signal/PhSignalOutputNode.hpp>
+#include <graph/nodes/signal/PhSignalPanNode.hpp>
+#include <graph/nodes/signal/PhSignalRecorderNode.hpp>
+#include <graph/nodes/signal/PhSignalReverbNode.hpp>
+#include <graph/nodes/signal/PhSignalStateVariableNode.hpp>
+#include <reflection/PhPropertyInfo.hpp>
+#include <reflection/PhTypeInfo.hpp>
+#include <reflection/PhTypeRegistry.hpp>
+#include <resource/audio/PhAudioClipResource.hpp>
+#include <resource/audio/PhMicrophoneResource.hpp>
+#include <scene/graph/PhGraphScene.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <filesystem>
+#include <format>
+#include <fstream>
+#include <iterator>
+#include <limits>
+#include <memory>
+#include <numbers>
+#include <vector>
+
+#include "../audio/PhFakeAudioBackend.hpp"
+#include <gtest/gtest.h>
+
+namespace {
+
+constexpr int kRate = 48000;
+
+using Sound = std::vector<float>;
+
+// A patch around the nodes under test. The Mix Input is what the test plays
+// into it, and the Audio Output what is heard.
+struct Patch {
+  PhGraphContainer container;
+  PhSignalMixInputNode *in = add<PhSignalMixInputNode>();
+  PhSignalOutputNode *out = add<PhSignalOutputNode>();
+  std::unique_ptr<PhAudioChain> chain;
+
+  template <typename T> T *add() {
+    auto node = std::make_shared<T>();
+    T *raw = node.get();
+    container.addNode(std::move(node));
+    return raw;
+  }
+
+  void wire(PhGraphNode *from, const char *output, PhGraphNode *to,
+            const char *input) {
+    ASSERT_NE(container.connect(from->findOutput(output), to->findInput(input)),
+              nullptr)
+        << output << " to " << input;
+  }
+
+  void compile() {
+    PhAudioProcessSetup setup;
+    setup.sampleRate = kRate;
+    PhSignalChainBuild build = phBuildSignalChain(container, setup);
+    ASSERT_TRUE(build.error.empty()) << build.error;
+    // As an edit does.
+    if (chain)
+      build.chain->takeOver(*chain);
+    chain = std::move(build.chain);
+  }
+
+  // `stereo` through it, interleaved.
+  Sound play(Sound stereo) {
+    if (!chain)
+      compile();
+    if (chain)
+      chain->processInterleaved(stereo.data(), 2,
+                                static_cast<int>(stereo.size() / 2));
+    return stereo;
+  }
+  Sound play(int frames, float level = 0.0f) {
+    return play(Sound(static_cast<size_t>(frames) * 2, level));
+  }
+};
+
+float left(const Sound &sound, int frame) {
+  return sound[static_cast<size_t>(frame) * 2];
+}
+float right(const Sound &sound, int frame) {
+  return sound[static_cast<size_t>(frame) * 2 + 1];
+}
+
+Sound tone(float hz, float level, int frames) {
+  Sound sound;
+  for (int f = 0; f < frames; ++f) {
+    const auto x = static_cast<float>(
+        level * std::sin(2.0 * std::numbers::pi * hz * f / kRate));
+    sound.push_back(x);
+    sound.push_back(x);
+  }
+  return sound;
+}
+
+// The loudest of the second half, once it has settled.
+float peakOf(const Sound &sound) {
+  float peak = 0.0f;
+  for (size_t i = sound.size() / 2; i < sound.size(); ++i)
+    peak = std::max(peak, std::abs(sound[i]));
+  return peak;
+}
+
+// How strong `hz` is in the left channel, as the level of a sine.
+double strength(const Sound &sound, double hz) {
+  double re = 0.0;
+  double im = 0.0;
+  double weight = 0.0;
+  const size_t frames = sound.size() / 2;
+  for (size_t f = 0; f < frames; ++f) {
+    const double w = 0.5 - 0.5 * std::cos(2.0 * std::numbers::pi * f / frames);
+    const double angle = 2.0 * std::numbers::pi * hz * f / kRate;
+    re += w * sound[f * 2] * std::cos(angle);
+    im += w * sound[f * 2] * std::sin(angle);
+    weight += w;
+  }
+  return 2.0 * std::sqrt(re * re + im * im) / weight;
+}
+
+// The response of one node with an `in` and an `output` to a tone.
+template <typename T, typename Set>
+float levelAt(float hz, const char *output, Set set) {
+  Patch patch;
+  T *node = patch.add<T>();
+  set(*node);
+  patch.wire(patch.in, "out", node, "in");
+  patch.wire(node, output, patch.out, "in");
+  return peakOf(patch.play(tone(hz, 0.1f, 9600))) / 0.1f;
+}
+
+} // namespace
+
+// --- Operators outside a group ----------------------------------------------
+
+TEST(PhSignalNodesTest, AnOperatorWorksByItself) {
+  Patch patch;
+  auto *times = patch.add<PhSignalMultiplyNode>();
+  auto *half = patch.add<PhSignalConstantNode>();
+  half->setValue(0.5f);
+  patch.wire(patch.in, "out", times, "a");
+  patch.wire(half, "out", times, "b");
+  patch.wire(times, "out", patch.out, "in");
+  const Sound sound = patch.play({0.2f, 0.4f, -0.6f, 0.8f});
+  EXPECT_FLOAT_EQ(sound[0], 0.1f);
+  EXPECT_FLOAT_EQ(sound[1], 0.2f) << "each channel by itself";
+  EXPECT_FLOAT_EQ(sound[2], -0.3f);
+  EXPECT_FLOAT_EQ(sound[3], 0.4f);
+}
+
+TEST(PhSignalNodesTest, TheOperatorsGiveWhatTheySay) {
+  const auto of = [](auto make, float a, float b) {
+    Patch patch;
+    auto *node = patch.add<typename decltype(make)::type>();
+    auto *first = patch.add<PhSignalConstantNode>();
+    auto *second = patch.add<PhSignalConstantNode>();
+    first->setValue(a);
+    second->setValue(b);
+    const auto inputs = node->inputs();
+    patch.wire(first, "out", node, inputs[0]->name().c_str());
+    if (inputs.size() > 1)
+      patch.wire(second, "out", node, inputs[1]->name().c_str());
+    patch.wire(node, "out", patch.out, "in");
+    return left(patch.play(4), 3);
+  };
+#define PH_OF(Node, a, b) of(std::type_identity<Node>{}, a, b)
+  EXPECT_NEAR(PH_OF(PhSignalModuloNode, -0.25f, 1.0f), 0.75f, 1e-6f);
+  EXPECT_FLOAT_EQ(PH_OF(PhSignalModuloNode, 1.0f, 0.0f), 0.0f);
+  EXPECT_FLOAT_EQ(PH_OF(PhSignalPowerNode, 3.0f, 2.0f), 9.0f);
+  EXPECT_FLOAT_EQ(PH_OF(PhSignalPowerNode, -1.0f, 0.5f), 0.0f) << "no number";
+  EXPECT_FLOAT_EQ(PH_OF(PhSignalLessNode, 1.0f, 2.0f), 1.0f);
+  EXPECT_FLOAT_EQ(PH_OF(PhSignalGreaterNode, 1.0f, 2.0f), 0.0f);
+  EXPECT_FLOAT_EQ(PH_OF(PhSignalEqualNode, 2.0f, 2.0f), 1.0f);
+  EXPECT_FLOAT_EQ(PH_OF(PhSignalSelectNode, 1.0f, 0.3f), 0.3f);
+  EXPECT_FLOAT_EQ(PH_OF(PhSignalSelectNode, 0.0f, 0.3f), 0.0f);
+  EXPECT_FLOAT_EQ(PH_OF(PhSignalFloorNode, -0.5f, 0.0f), -1.0f);
+  EXPECT_FLOAT_EQ(PH_OF(PhSignalSquareRootNode, 9.0f, 0.0f), 3.0f);
+  EXPECT_FLOAT_EQ(PH_OF(PhSignalSquareRootNode, -9.0f, 0.0f), 0.0f);
+  EXPECT_FLOAT_EQ(PH_OF(PhSignalExponentialNode, 0.0f, 0.0f), 1.0f);
+#undef PH_OF
+}
+
+TEST(PhSignalNodesTest, APhasorRisesFromNoughtToOne) {
+  Patch patch;
+  auto *phasor = patch.add<PhSignalPhasorNode>();
+  phasor->setFrequency(kRate / 8.0f);
+  patch.wire(phasor, "out", patch.out, "in");
+  Sound sound = patch.play(16);
+  for (int f = 0; f < 16; ++f)
+    EXPECT_NEAR(left(sound, f), (f % 8) / 8.0f, 1e-6f) << f;
+
+  auto *more = patch.add<PhSignalConstantNode>();
+  more->setValue(kRate / 8.0f);
+  patch.wire(more, "out", phasor, "fm");
+  patch.compile();
+  sound = patch.play(8);
+  EXPECT_NEAR(left(sound, 1) - left(sound, 0), 0.25f, 1e-6f)
+      << "what comes in is added";
+}
+
+TEST(PhSignalNodesTest, APhasorTooSlowForAFloatStillMoves) {
+  Patch patch;
+  auto *phasor = patch.add<PhSignalPhasorNode>();
+  phasor->setFrequency(0.001f);
+  patch.wire(phasor, "out", patch.out, "in");
+  patch.play(kRate * 4);
+  EXPECT_NEAR(left(patch.play(1), 0), 0.004f, 1e-5f);
+}
+
+TEST(PhSignalNodesTest, NoiseHasItsColour) {
+  const auto play = [](PhSignalNoiseColor color) {
+    Patch patch;
+    auto *noise = patch.add<PhSignalNoiseNode>();
+    noise->setColor(color);
+    patch.wire(noise, "out", patch.out, "in");
+    return patch.play(kRate);
+  };
+  // The energy of an octave, against that of one five octaves up.
+  const auto tilt = [](const Sound &sound) {
+    const auto octave = [&](double from) {
+      double sum = 0.0;
+      for (int i = 0; i < 60; ++i) {
+        const double s = strength(sound, from * (1.0 + i / 60.0));
+        sum += s * s;
+      }
+      return sum / 60.0 * from;
+    };
+    return 10.0 * std::log10(octave(200.0) / octave(6400.0));
+  };
+  const Sound white = play(PhSignalNoiseColor::White);
+  double sum = 0.0;
+  for (int f = 0; f < kRate; ++f)
+    sum += left(white, f);
+  EXPECT_NEAR(sum / kRate, 0.0, 0.02);
+  EXPECT_GT(peakOf(white), 0.95f);
+  EXPECT_LE(peakOf(white), 1.0f);
+  EXPECT_NEAR(tilt(white), -15.0, 5.0) << "each octave has twice as much";
+  EXPECT_NEAR(tilt(play(PhSignalNoiseColor::Pink)), 0.0, 5.0);
+  EXPECT_NEAR(tilt(play(PhSignalNoiseColor::Brown)), 15.0, 5.0);
+}
+
+TEST(PhSignalNodesTest, TwoNoisesAreNotOne) {
+  Patch patch;
+  auto *difference = patch.add<PhSignalSubtractNode>();
+  patch.wire(patch.add<PhSignalNoiseNode>(), "out", difference, "a");
+  patch.wire(patch.add<PhSignalNoiseNode>(), "out", difference, "b");
+  patch.wire(difference, "out", patch.out, "in");
+  EXPECT_GT(peakOf(patch.play(1024)), 0.5f);
+}
+
+TEST(PhSignalNodesTest, SampleAndHoldTakesWhatItIsWhenTheGateRises) {
+  Patch patch;
+  auto *hold = patch.add<PhSignalSampleHoldNode>();
+  auto *split = patch.add<PhSignalSplitNode>();
+  patch.wire(patch.in, "out", split, "in");
+  patch.wire(split, "1", hold, "in");
+  patch.wire(split, "2", hold, "gate");
+  patch.wire(hold, "out", patch.out, "in");
+  const Sound sound =
+      patch.play({0.1f, 0.0f, 0.2f, 1.0f, 0.3f, 1.0f, 0.4f, 0.0f, 0.5f, 1.0f});
+  EXPECT_FLOAT_EQ(left(sound, 0), 0.0f);
+  EXPECT_FLOAT_EQ(left(sound, 1), 0.2f);
+  EXPECT_FLOAT_EQ(left(sound, 2), 0.2f) << "not again while it is up";
+  EXPECT_FLOAT_EQ(left(sound, 3), 0.2f);
+  EXPECT_FLOAT_EQ(left(sound, 4), 0.5f);
+}
+
+TEST(PhSignalNodesTest, AValueGoesToTheNextInAStraightLine) {
+  Patch patch;
+  auto *value = patch.add<PhSignalValueNode>();
+  value->setValue(0.25f);
+  value->setTime(0.1f);
+  patch.wire(value, "out", patch.out, "in");
+  EXPECT_FLOAT_EQ(left(patch.play(1), 0), 0.25f) << "there from the start";
+
+  value->setValue(1.25f);
+  const Sound sound = patch.play(kRate / 5);
+  EXPECT_NEAR(left(sound, kRate / 20), 0.75f, 0.03f);
+  EXPECT_FLOAT_EQ(left(sound, kRate / 5 - 1), 1.25f);
+  for (int f = 1; f < kRate / 5; ++f)
+    ASSERT_GE(left(sound, f), left(sound, f - 1)) << f;
+}
+
+TEST(PhSignalNodesTest, ADelayIsAsManySamplesAsItSays) {
+  Patch patch;
+  auto *delay = patch.add<PhSignalDelayNode>();
+  delay->setSamples(5);
+  patch.wire(patch.in, "out", delay, "in");
+  patch.wire(delay, "out", patch.out, "in");
+  Sound click(512, 0.0f);
+  click[0] = 1.0f;
+  const Sound sound = patch.play(click);
+  for (int f = 0; f < 256; ++f)
+    ASSERT_FLOAT_EQ(left(sound, f), f == 5 ? 1.0f : 0.0f) << f;
+}
+
+// --- A group's own pins -----------------------------------------------------
+
+TEST(PhSignalNodesTest, AGroupsPinsAreItsInputsAndOutputs) {
+  Patch patch;
+  auto *group = new PhContainerNode("Fold");
+  patch.container.addNode(std::shared_ptr<PhGraphNode>(group));
+  group->addSlot(PhGraphPortDirection::Input, "a", "signal");
+  group->addSlot(PhGraphPortDirection::Input, "b", "signal");
+  group->addSlot(PhGraphPortDirection::Output, "sum", "signal");
+  group->addSlot(PhGraphPortDirection::Output, "difference", "signal");
+  auto *add = group->addNode(std::make_shared<PhSignalAddNode>());
+  auto *subtract = group->addNode(std::make_shared<PhSignalSubtractNode>());
+  const auto inside = [&](PhGraphPort *from, PhGraphPort *to) {
+    ASSERT_NE(group->container().connect(from, to), nullptr);
+  };
+  for (PhGraphNode *node : {add, subtract}) {
+    inside(group->inputAnchor()->findOutput("a"), node->findInput("a"));
+    inside(group->inputAnchor()->findOutput("b"), node->findInput("b"));
+  }
+  inside(add->findOutput("out"), group->outputAnchor()->findInput("sum"));
+  inside(subtract->findOutput("out"),
+         group->outputAnchor()->findInput("difference"));
+
+  auto *tenth = patch.add<PhSignalConstantNode>();
+  tenth->setValue(0.1f);
+  patch.wire(patch.in, "out", group, "a");
+  patch.wire(tenth, "out", group, "b");
+  patch.wire(group, "difference", patch.out, "in");
+  const Sound sound = patch.play({0.5f, 0.7f, 0.5f, 0.7f});
+  EXPECT_FLOAT_EQ(sound[0], 0.4f) << "the pin that is wired, not their sum";
+  EXPECT_FLOAT_EQ(sound[1], 0.6f) << "stereo stays stereo";
+}
+
+// --- Oscillator -------------------------------------------------------------
+
+TEST(PhSignalNodesTest, FrequencyAndPhaseAreModulated) {
+  Patch patch;
+  auto *oscillator = patch.add<PhSignalOscillatorNode>();
+  oscillator->setFrequency(1000.0f);
+  auto *more = patch.add<PhSignalConstantNode>();
+  more->setValue(500.0f);
+  patch.wire(more, "out", oscillator, "fm");
+  patch.wire(oscillator, "out", patch.out, "in");
+  const Sound sound = patch.play(kRate / 2);
+  EXPECT_NEAR(strength(sound, 1500.0), 0.5, 0.01);
+  EXPECT_LT(strength(sound, 1000.0), 0.01);
+
+  Patch turned;
+  auto *still = turned.add<PhSignalOscillatorNode>();
+  still->setFrequency(0.0f);
+  auto *quarter = turned.add<PhSignalConstantNode>();
+  quarter->setValue(0.25f);
+  turned.wire(quarter, "out", still, "pm");
+  turned.wire(still, "out", turned.out, "in");
+  EXPECT_NEAR(left(turned.play(4), 3), 0.5f, 1e-6f);
+}
+
+// A sawtooth at a rate it does not go into: what folds back lands between its
+// overtones, where there should be nothing.
+TEST(PhSignalNodesTest, ASawtoothHasNoTonesThatAreNotItsOwn) {
+  Patch patch;
+  auto *oscillator = patch.add<PhSignalOscillatorNode>();
+  oscillator->setWaveform(PhSignalWaveform::Sawtooth);
+  oscillator->setAmplitude(1.0f);
+  oscillator->setFrequency(5000.0f);
+  patch.wire(oscillator, "out", patch.out, "in");
+  const Sound sound = patch.play(kRate / 2);
+  EXPECT_NEAR(strength(sound, 5000.0), 2.0 / std::numbers::pi, 0.05);
+  // The seventh is at 35 kHz and comes back at 13: a plain ramp has 0.09 there.
+  EXPECT_LT(strength(sound, 13000.0), 0.03);
+}
+
+// --- Filters ----------------------------------------------------------------
+
+TEST(PhSignalNodesTest, TheFilterRaisesAndLowersParts) {
+  const auto level = [](PhSignalFilterType type, float hz) {
+    return levelAt<PhSignalBiquadNode>(hz, "out", [&](PhSignalBiquadNode &f) {
+      f.setFilterType(type);
+      f.setFrequency(1000.0f);
+      f.setGain(6.0f);
+    });
+  };
+  const float raised = std::pow(10.0f, 6.0f / 20.0f);
+  EXPECT_NEAR(level(PhSignalFilterType::Peak, 1000.0f), raised, 0.05f);
+  EXPECT_NEAR(level(PhSignalFilterType::Peak, 50.0f), 1.0f, 0.05f);
+  EXPECT_NEAR(level(PhSignalFilterType::LowShelf, 50.0f), raised, 0.05f);
+  EXPECT_NEAR(level(PhSignalFilterType::LowShelf, 15000.0f), 1.0f, 0.05f);
+  EXPECT_NEAR(level(PhSignalFilterType::HighShelf, 15000.0f), raised, 0.05f);
+  EXPECT_NEAR(level(PhSignalFilterType::HighShelf, 50.0f), 1.0f, 0.05f);
+  for (const float hz : {50.0f, 1000.0f, 10000.0f})
+    EXPECT_NEAR(level(PhSignalFilterType::AllPass, hz), 1.0f, 0.02f) << hz;
+}
+
+TEST(PhSignalNodesTest, TheStateVariableFilterSplitsTheSound) {
+  const auto level = [](const char *output, float hz) {
+    return levelAt<PhSignalStateVariableNode>(hz, output, [](auto &) {});
+  };
+  EXPECT_NEAR(level("lowPass", 100.0f), 1.0f, 0.02f);
+  EXPECT_LT(level("lowPass", 10000.0f), 0.02f);
+  EXPECT_LT(level("highPass", 100.0f), 0.02f);
+  EXPECT_NEAR(level("highPass", 10000.0f), 1.0f, 0.02f);
+  EXPECT_NEAR(level("bandPass", 1000.0f), 1.0f, 0.02f);
+  EXPECT_LT(level("notch", 1000.0f), 0.02f);
+  EXPECT_NEAR(level("notch", 50.0f), 1.0f, 0.02f);
+}
+
+TEST(PhSignalNodesTest, AFilterIsMovedInOctaves) {
+  Patch patch;
+  auto *filter = patch.add<PhSignalStateVariableNode>();
+  filter->setFrequency(250.0f);
+  auto *up = patch.add<PhSignalConstantNode>();
+  up->setValue(2.0f);
+  patch.wire(patch.in, "out", filter, "in");
+  patch.wire(up, "out", filter, "modulation");
+  patch.wire(filter, "bandPass", patch.out, "in");
+  EXPECT_NEAR(peakOf(patch.play(tone(1000.0f, 0.1f, 9600))), 0.1f, 0.002f);
+}
+
+TEST(PhSignalNodesTest, ACombRingsOnOrDoesNot) {
+  const auto play = [](PhSignalCombType type) {
+    Patch patch;
+    auto *comb = patch.add<PhSignalCombNode>();
+    comb->setCombType(type);
+    comb->setTime(10.0f / kRate);
+    comb->setGain(0.5f);
+    patch.wire(patch.in, "out", comb, "in");
+    patch.wire(comb, "out", patch.out, "in");
+    Sound click(80, 0.0f);
+    click[0] = 1.0f;
+    return patch.play(click);
+  };
+  const Sound back = play(PhSignalCombType::Feedback);
+  EXPECT_NEAR(left(back, 0), 1.0f, 1e-4f);
+  EXPECT_NEAR(left(back, 10), 0.5f, 1e-3f);
+  EXPECT_NEAR(left(back, 20), 0.25f, 1e-3f);
+  const Sound forward = play(PhSignalCombType::Feedforward);
+  EXPECT_NEAR(left(forward, 10), 0.5f, 1e-3f);
+  EXPECT_NEAR(left(forward, 20), 0.0f, 1e-3f);
+  const Sound all = play(PhSignalCombType::AllPass);
+  EXPECT_NEAR(left(all, 0), -0.5f, 1e-3f);
+  EXPECT_NEAR(left(all, 10), 0.75f, 1e-3f);
+}
+
+TEST(PhSignalNodesTest, ADelayLinesTimeIsModulated) {
+  Patch patch;
+  auto *line = patch.add<PhSignalDelayLineNode>();
+  line->setTime(0.001f);
+  auto *more = patch.add<PhSignalConstantNode>();
+  more->setValue(0.001f);
+  patch.wire(patch.in, "out", line, "in");
+  patch.wire(more, "out", line, "modulation");
+  patch.wire(line, "out", patch.out, "in");
+  Sound click(512, 0.0f);
+  click[0] = 1.0f;
+  const Sound sound = patch.play(click);
+  EXPECT_NEAR(left(sound, 96), 1.0f, 0.01f);
+  EXPECT_NEAR(left(sound, 48), 0.0f, 0.01f);
+}
+
+// The modulation of a line in a loop is not part of the loop.
+TEST(PhSignalNodesTest, ADelayLineInALoopIsModulatedToo) {
+  Patch patch;
+  auto *line = patch.add<PhSignalDelayLineNode>();
+  auto *gain = patch.add<PhSignalGainNode>();
+  gain->setGain(0.5f);
+  line->setTime(0.005f);
+  auto *more = patch.add<PhSignalConstantNode>();
+  more->setValue(0.005f);
+  patch.wire(patch.in, "out", line, "in");
+  patch.wire(more, "out", line, "modulation");
+  patch.wire(line, "out", gain, "in");
+  patch.wire(gain, "out", line, "in");
+  patch.wire(line, "out", patch.out, "in");
+  Sound click(2400, 0.0f);
+  click[0] = 1.0f;
+  const Sound sound = patch.play(click);
+  EXPECT_NEAR(left(sound, 480), 1.0f, 0.01f);
+  EXPECT_NEAR(left(sound, 960), 0.5f, 0.01f);
+}
+
+TEST(PhSignalNodesTest, AReverbDiesAwayInItsTime) {
+  Patch patch;
+  auto *reverb = patch.add<PhSignalReverbNode>();
+  reverb->setDecay(1.0f);
+  reverb->setDamping(0.0f);
+  reverb->setMix(1.0f);
+  patch.wire(patch.in, "out", reverb, "in");
+  patch.wire(reverb, "out", patch.out, "in");
+  // A burst of noise, and then nothing.
+  Sound burst(static_cast<size_t>(kRate) * 2, 0.0f);
+  uint32_t seed = 1;
+  for (int f = 0; f < 2400; ++f) {
+    seed = seed * 1664525 + 1013904223;
+    burst[f * 2] = burst[f * 2 + 1] =
+        static_cast<float>(seed >> 8) / (1 << 23) - 1.0f;
+  }
+  const Sound sound = patch.play(burst);
+  const auto energy = [&](double from) {
+    double sum = 0.0;
+    const int first = static_cast<int>(from * kRate);
+    for (int f = first; f < first + 4800; ++f)
+      sum +=
+          left(sound, f) * left(sound, f) + right(sound, f) * right(sound, f);
+    return 10.0 * std::log10(sum);
+  };
+  EXPECT_NEAR(energy(0.2) - energy(0.7), 30.0, 5.0) << "half of 60 dB";
+  EXPECT_GT(energy(0.2), -40.0) << "and it is heard";
+  double both = 0.0;
+  double apart = 0.0;
+  for (int f = 9600; f < 14400; ++f) {
+    both += left(sound, f) * right(sound, f);
+    apart += left(sound, f) * left(sound, f);
+  }
+  EXPECT_LT(std::abs(both / apart), 0.5) << "the two sides differ";
+}
+
+// --- Shapers and dynamics ---------------------------------------------------
+
+TEST(PhSignalNodesTest, DistortionBendsWhatIsLoud) {
+  const auto bent = [](PhSignalDistortionShape shape, float level) {
+    Patch patch;
+    auto *node = patch.add<PhSignalDistortionNode>();
+    node->setShape(shape);
+    node->setDrive(0.0f);
+    patch.wire(patch.in, "out", node, "in");
+    patch.wire(node, "out", patch.out, "in");
+    return left(patch.play(4, level), 3);
+  };
+  EXPECT_NEAR(bent(PhSignalDistortionShape::Soft, 0.5f), std::tanh(0.5f), 1e-5);
+  EXPECT_NEAR(bent(PhSignalDistortionShape::Hard, 1.5f), 1.0f, 1e-5);
+  EXPECT_NEAR(bent(PhSignalDistortionShape::Fold, 0.5f), 0.5f, 1e-5);
+  EXPECT_NEAR(bent(PhSignalDistortionShape::Fold, 1.25f), 0.75f, 1e-5);
+  EXPECT_NEAR(bent(PhSignalDistortionShape::Fold, -1.25f), -0.75f, 1e-5);
+  EXPECT_NEAR(bent(PhSignalDistortionShape::Wrap, 0.5f), 0.5f, 1e-5);
+  EXPECT_NEAR(bent(PhSignalDistortionShape::Wrap, 1.25f), -0.75f, 1e-5);
+}
+
+TEST(PhSignalNodesTest, ABitcrusherHasFewerStepsAndSamples) {
+  Patch patch;
+  auto *crusher = patch.add<PhSignalBitcrusherNode>();
+  crusher->setBits(3.0f);
+  crusher->setRate(kRate / 4.0f);
+  patch.wire(patch.in, "out", crusher, "in");
+  patch.wire(crusher, "out", patch.out, "in");
+  const Sound sound = patch.play(tone(200.0f, 1.0f, 480));
+  int changes = 0;
+  for (int f = 0; f < 480; ++f) {
+    const float steps = left(sound, f) * 4.0f;
+    ASSERT_NEAR(steps, std::round(steps), 1e-5f) << f;
+    if (f > 0 && left(sound, f) != left(sound, f - 1)) {
+      ++changes;
+      EXPECT_EQ(f % 4, 0);
+    }
+  }
+  EXPECT_GT(changes, 8);
+}
+
+TEST(PhSignalNodesTest, ACompressorTurnsDownWhatIsPastTheThreshold) {
+  const auto level = [](float in) {
+    Patch patch;
+    auto *compressor = patch.add<PhSignalCompressorNode>();
+    compressor->setThreshold(-20.0f);
+    compressor->setRatio(4.0f);
+    compressor->setKnee(0.0f);
+    patch.wire(patch.in, "out", compressor, "in");
+    patch.wire(compressor, "out", patch.out, "in");
+    return 20.0f * std::log10(left(patch.play(kRate / 2, in), kRate / 2 - 1));
+  };
+  EXPECT_NEAR(level(0.01f), -40.0f, 0.1f) << "below it nothing happens";
+  EXPECT_NEAR(level(1.0f), -15.0f, 0.1f) << "20 past it are 5";
+}
+
+TEST(PhSignalNodesTest, ACompressorFollowsItsKey) {
+  Patch patch;
+  auto *compressor = patch.add<PhSignalCompressorNode>();
+  compressor->setRatio(100.0f);
+  auto *kick = patch.add<PhSignalConstantNode>();
+  kick->setValue(1.0f);
+  patch.wire(patch.in, "out", compressor, "in");
+  patch.wire(compressor, "out", patch.out, "in");
+  const float alone = left(patch.play(kRate / 2, 0.05f), kRate / 2 - 1);
+  EXPECT_NEAR(alone, 0.05f, 1e-3f);
+  patch.wire(kick, "out", compressor, "key");
+  patch.compile();
+  EXPECT_LT(left(patch.play(kRate / 2, 0.05f), kRate / 2 - 1), 0.01f);
+}
+
+TEST(PhSignalNodesTest, NothingGetsPastALimiter) {
+  Patch patch;
+  auto *limiter = patch.add<PhSignalLimiterNode>();
+  limiter->setCeiling(-6.0f);
+  patch.wire(patch.in, "out", limiter, "in");
+  patch.wire(limiter, "out", patch.out, "in");
+  const float ceiling = std::pow(10.0f, -6.0f / 20.0f);
+
+  Sound sound = tone(440.0f, 0.1f, kRate);
+  for (int f = 10000; f < 10400; ++f)
+    sound[f * 2] = sound[f * 2 + 1] = f % 3 == 0 ? 4.0f : -2.5f;
+  const Sound limited = patch.play(sound);
+  for (float x : limited)
+    ASSERT_LE(std::abs(x), ceiling * 1.0001f);
+  // What was quiet anyway is only later: 5 ms.
+  EXPECT_NEAR(left(limited, 5000), left(sound, 5000 - 239), 1e-4f);
+  // It is down before the peak, not at it, so it does not jump.
+  float jump = 0.0f;
+  for (int f = 9800; f < 10230; ++f)
+    jump = std::max(jump, std::abs(left(limited, f) - left(limited, f - 1)));
+  EXPECT_LT(jump, 0.02f);
+}
+
+TEST(PhSignalNodesTest, ANoiseGateShutsOutTheQuiet) {
+  Patch patch;
+  auto *gate = patch.add<PhSignalNoiseGateNode>();
+  patch.wire(patch.in, "out", gate, "in");
+  patch.wire(gate, "out", patch.out, "in");
+  EXPECT_LT(left(patch.play(4800, 0.005f), 4799), 1e-4f);
+  EXPECT_NEAR(left(patch.play(4800, 0.5f), 4799), 0.5f, 1e-3f);
+  EXPECT_NEAR(left(patch.play(1200, 0.007f), 1199), 0.007f, 1e-4f)
+      << "still held";
+  EXPECT_LT(left(patch.play(kRate * 2, 0.004f), kRate * 2 - 1), 1e-4f);
+}
+
+// --- Channels ---------------------------------------------------------------
+
+TEST(PhSignalNodesTest, ChannelsAreTakenApartAndPutTogether) {
+  Patch patch;
+  auto *split = patch.add<PhSignalSplitNode>();
+  auto *merge = patch.add<PhSignalMergeNode>();
+  patch.wire(patch.in, "out", split, "in");
+  patch.wire(split, "1", merge, "2");
+  patch.wire(split, "2", merge, "1");
+  patch.wire(merge, "out", patch.out, "in");
+  const Sound sound = patch.play({0.1f, 0.2f, 0.3f, 0.4f});
+  EXPECT_EQ(sound, (Sound{0.2f, 0.1f, 0.4f, 0.3f}));
+}
+
+TEST(PhSignalNodesTest, PinsTakenAwayComeBackWithTheirWires) {
+  Patch patch;
+  auto *merge = patch.add<PhSignalMergeNode>();
+  auto *one = patch.add<PhSignalConstantNode>();
+  one->setValue(1.0f);
+  patch.wire(one, "out", merge, "2");
+  patch.wire(merge, "out", patch.out, "in");
+  EXPECT_FLOAT_EQ(right(patch.play(2), 1), 1.0f);
+  merge->setSources(1);
+  EXPECT_EQ(merge->findInput("2"), nullptr);
+  patch.compile();
+  EXPECT_FLOAT_EQ(right(patch.play(2), 1), 0.0f);
+  merge->setSources(3);
+  patch.compile();
+  EXPECT_FLOAT_EQ(right(patch.play(2), 1), 1.0f);
+}
+
+TEST(PhSignalNodesTest, ACrossfadeChoosesAndMixes) {
+  Patch patch;
+  auto *fade = patch.add<PhSignalCrossfadeNode>();
+  fade->setSources(3);
+  for (int i = 1; i <= 3; ++i) {
+    auto *level = patch.add<PhSignalConstantNode>();
+    level->setValue(0.1f * static_cast<float>(i));
+    patch.wire(level, "out", fade, std::to_string(i).c_str());
+  }
+  patch.wire(fade, "out", patch.out, "in");
+  EXPECT_FLOAT_EQ(left(patch.play(4), 3), 0.1f);
+  fade->setEqualPower(false);
+  fade->setBlend(2.5f);
+  patch.compile();
+  EXPECT_NEAR(left(patch.play(4800), 4799), 0.25f, 1e-5f);
+
+  fade->setBlend(1.0f);
+  const Sound sound = patch.play(4800);
+  float last = 0.25f;
+  for (int f = 0; f < 4800; ++f) {
+    ASSERT_LT(std::abs(left(sound, f) - last), 0.005f) << "a click at " << f;
+    last = left(sound, f);
+  }
+  EXPECT_NEAR(last, 0.1f, 1e-5f);
+}
+
+TEST(PhSignalNodesTest, PanPutsASoundBetweenTheSpeakers) {
+  const auto play = [](float at) {
+    Patch patch;
+    auto *pan = patch.add<PhSignalPanNode>();
+    pan->setPan(at);
+    auto *one = patch.add<PhSignalConstantNode>();
+    one->setValue(1.0f);
+    patch.wire(one, "out", pan, "in");
+    patch.wire(pan, "out", patch.out, "in");
+    return patch.play(1);
+  };
+  EXPECT_NEAR(play(-1.0f)[0], 1.0f, 1e-6f);
+  EXPECT_NEAR(play(-1.0f)[1], 0.0f, 1e-6f);
+  EXPECT_NEAR(play(0.0f)[0], std::sqrt(0.5f), 1e-6f);
+  EXPECT_NEAR(play(0.0f)[1], std::sqrt(0.5f), 1e-6f);
+  EXPECT_NEAR(play(1.0f)[1], 1.0f, 1e-6f);
+}
+
+// --- Envelope ---------------------------------------------------------------
+
+TEST(PhSignalNodesTest, AnEnvelopeFollowsItsGateToTheSample) {
+  Patch patch;
+  auto *envelope = patch.add<PhSignalEnvelopeNode>();
+  envelope->setAttack(0.01f);
+  envelope->setDecay(0.01f);
+  envelope->setSustain(0.5f);
+  envelope->setRelease(0.01f);
+  patch.wire(patch.in, "out", envelope, "gate");
+  patch.wire(envelope, "out", patch.out, "in");
+  Sound gate(static_cast<size_t>(kRate / 5) * 2, 0.0f);
+  for (int f = 1000; f < 4000; ++f)
+    gate[f * 2] = gate[f * 2 + 1] = 1.0f;
+  const Sound sound = patch.play(gate);
+  EXPECT_FLOAT_EQ(left(sound, 999), 0.0f);
+  EXPECT_GT(left(sound, 1000), 0.0f);
+  EXPECT_NEAR(left(sound, 1240), 0.5f, 0.01f);
+  EXPECT_NEAR(left(sound, 1480), 1.0f, 0.02f);
+  EXPECT_NEAR(left(sound, 3999), 0.5f, 0.001f);
+  EXPECT_NEAR(left(sound, 4480), 0.0f, 0.01f);
+}
+
+TEST(PhSignalNodesTest, ATriggerIsANoteWithNoLength) {
+  Patch patch;
+  auto *envelope = patch.add<PhSignalEnvelopeNode>();
+  envelope->setAttack(0.01f);
+  envelope->setRelease(0.01f);
+  patch.wire(envelope, "out", patch.out, "in");
+  EXPECT_FLOAT_EQ(peakOf(patch.play(960)), 0.0f);
+  envelope->process();
+  const Sound sound = patch.play(2400);
+  EXPECT_NEAR(left(sound, 479), 1.0f, 0.01f);
+  EXPECT_NEAR(left(sound, 1500), 0.0f, 0.01f);
+}
+
+// --- Signal Expression ------------------------------------------------------
+
+TEST(PhSignalNodesTest, AFormulaIsWorkedOutForEverySample) {
+  Patch patch;
+  auto *formula = patch.add<PhSignalFormulaNode>();
+  formula->setExpression("clamp(a * 2, -b, b) + (a > 0 ? 0.1 : 0)");
+  auto *most = patch.add<PhSignalConstantNode>();
+  most->setValue(0.5f);
+  patch.wire(patch.in, "out", formula, "a");
+  patch.wire(most, "out", formula, "b");
+  patch.wire(formula, "out", patch.out, "in");
+  const Sound sound = patch.play({0.1f, 0.4f, -0.1f, -0.4f});
+  EXPECT_NEAR(sound[0], 0.3f, 1e-6f);
+  EXPECT_NEAR(sound[1], 0.6f, 1e-6f);
+  EXPECT_NEAR(sound[2], -0.2f, 1e-6f);
+  EXPECT_NEAR(sound[3], -0.5f, 1e-6f);
+}
+
+TEST(PhSignalNodesTest, AFormulaKnowsWhatItGaveLast) {
+  Patch patch;
+  auto *formula = patch.add<PhSignalFormulaNode>();
+  formula->setExpression("last + (in - last) * 0.5");
+  EXPECT_EQ(formula->inputs().size(), 1u);
+  patch.wire(patch.in, "out", formula, "in");
+  patch.wire(formula, "out", patch.out, "in");
+  const Sound sound = patch.play(3, 1.0f);
+  EXPECT_FLOAT_EQ(left(sound, 0), 0.5f);
+  EXPECT_FLOAT_EQ(left(sound, 1), 0.75f);
+  EXPECT_FLOAT_EQ(left(sound, 2), 0.875f);
+}
+
+// --- Listening --------------------------------------------------------------
+
+TEST(PhSignalNodesTest, WhatOnlyListensLeavesTheBusAsItIs) {
+  PhGraphContainer container;
+  auto in = std::make_shared<PhSignalMixInputNode>();
+  auto meter = std::make_shared<PhSignalToValueNode>();
+  container.addNode(in);
+  container.addNode(meter);
+  ASSERT_NE(container.connect(in->findOutput("out"), meter->findInput("in")),
+            nullptr);
+  EXPECT_EQ(phSignalBuses(container), std::vector<std::string>{""});
+  PhSignalChainBuild build = phBuildSignalChain(container, {});
+  Sound io(256, 0.5f);
+  build.chain->processInterleaved(io.data(), 2, 128);
+  EXPECT_EQ(io, Sound(256, 0.5f));
+  meter->process();
+  EXPECT_NEAR(meter->findOutput("peak")->value().toReal(), 0.5, 1e-6);
+  EXPECT_NEAR(meter->findOutput("value")->value().toReal(), 0.5, 1e-6);
+
+  // And a patch that also plays something adds it.
+  auto constant = std::make_shared<PhSignalConstantNode>();
+  constant->setValue(0.25f);
+  auto out = std::make_shared<PhSignalOutputNode>();
+  container.addNode(constant);
+  container.addNode(out);
+  ASSERT_NE(
+      container.connect(constant->findOutput("out"), out->findInput("in")),
+      nullptr);
+  build = phBuildSignalChain(container, {});
+  build.chain->processInterleaved(io.data(), 2, 128);
+  EXPECT_EQ(io, Sound(256, 0.75f));
+}
+
+TEST(PhSignalNodesTest, LoudnessIsMeasured) {
+  Patch patch;
+  auto *meter = patch.add<PhSignalToValueNode>();
+  patch.wire(patch.in, "out", meter, "in");
+  patch.play(tone(1000.0f, 0.5f, kRate));
+  meter->process();
+  EXPECT_NEAR(meter->findOutput("rms")->value().toReal(), 0.5 / std::sqrt(2.0),
+              0.005);
+  EXPECT_NEAR(meter->findOutput("peak")->value().toReal(), 0.5, 0.005);
+  patch.play(kRate / 10);
+  meter->process();
+  EXPECT_LT(meter->findOutput("peak")->value().toReal(), 1e-6)
+      << "since the last look";
+}
+
+TEST(PhSignalNodesTest, ACrossingBetweenTwoFramesIsSeen) {
+  Patch patch;
+  auto *threshold = patch.add<PhSignalThresholdNode>();
+  patch.wire(patch.in, "out", threshold, "in");
+  Sound sound(4096, 0.0f);
+  sound[2000] = 1.0f; // one sample
+  patch.play(sound);
+  threshold->process();
+  EXPECT_EQ(threshold->findOutput("rose")->revision(), 1u);
+  EXPECT_EQ(threshold->findOutput("fell")->revision(), 1u);
+  EXPECT_FALSE(threshold->findOutput("above")->value().toBool());
+  // Between the two levels it is as it was.
+  patch.play(256, 0.45f);
+  threshold->process();
+  EXPECT_FALSE(threshold->findOutput("above")->value().toBool());
+  patch.play(256, 0.6f);
+  patch.play(256, 0.45f);
+  threshold->process();
+  EXPECT_TRUE(threshold->findOutput("above")->value().toBool());
+}
+
+// --- In a graph that plays --------------------------------------------------
+
+class PhSignalPlayingTest : public ::testing::Test {
+protected:
+  static void SetUpTestSuite() {
+    ASSERT_TRUE(PhEngine::instance().initialize());
+  }
+  static void TearDownTestSuite() { PhEngine::instance().finalize(); }
+
+  void SetUp() override {
+    auto *server = PhEngine::instance().findSubsystem<PhAudioServer>();
+    ASSERT_NE(server, nullptr);
+    server->registerBackend(std::make_shared<PhNullAudioBackend>());
+    server->setOutputDeviceId(
+        PhAudioServer::makeDeviceId(PhNullAudioBackend::kName));
+    device = static_cast<PhNullAudioDevice *>(server->outputDevice());
+    ASSERT_NE(device, nullptr);
+    channels = static_cast<size_t>(device->format().channels);
+    rate = device->format().sampleRate;
+  }
+  void TearDown() override {
+    scene.stop();
+    scene.unload();
+    device->pump(4096);
+  }
+
+  template <typename T> T *add() {
+    auto node = std::make_shared<T>();
+    T *raw = node.get();
+    scene.graph().addNode(std::move(node));
+    return raw;
+  }
+  void wire(PhGraphNode *from, const char *output, PhGraphNode *to,
+            const char *input) {
+    ASSERT_TRUE(
+        scene.graph().connect(from->findOutput(output), to->findInput(input)));
+  }
+  void run() {
+    scene.load();
+    scene.start();
+    scene.update(0.01);
+  }
+  // One frame of the graph, and `frames` of sound: the first channel.
+  Sound step(int frames) {
+    scene.update(0.01);
+    device->pump(frames);
+    Sound heard;
+    for (int f = 0; f < frames; ++f)
+      heard.push_back(device->buffer()[static_cast<size_t>(f) * channels]);
+    return heard;
+  }
+
+  // A clip that says where it is: each frame is its number, in thousandths.
+  std::shared_ptr<PhAudioClipResource> counting(int frames, int sampleRate) {
+    auto samples = std::make_shared<std::vector<float>>();
+    for (int f = 0; f < frames; ++f)
+      samples->push_back(static_cast<float>(f) / 1000.0f);
+    auto resource = std::make_shared<PhAudioClipResource>();
+    resource->setClip(
+        std::make_shared<PhAudioClip>(std::move(samples), 1, sampleRate));
+    return resource;
+  }
+
+  PhGraphScene scene;
+  PhNullAudioDevice *device = nullptr;
+  size_t channels = 2;
+  int rate = 48000;
+};
+
+TEST_F(PhSignalPlayingTest, AClipIsPlayedAndRunsOut) {
+  const auto clip = counting(1000, rate);
+  auto *player = add<PhSignalClipPlayerNode>();
+  player->setClip(clip);
+  player->setPlayOnStart(true);
+  wire(player, "out", add<PhSignalOutputNode>(), "in");
+  run();
+  const Sound heard = step(600);
+  for (int f = 0; f < 600; ++f)
+    ASSERT_NEAR(heard[f], f / 1000.0f, 1e-4f) << f;
+  scene.update(0.01);
+  EXPECT_TRUE(player->findOutput("playing")->value().toBool());
+  EXPECT_NEAR(player->findOutput("position")->value().toReal(), 600.0 / rate,
+              1e-6);
+
+  const Sound rest = step(2000);
+  EXPECT_NEAR(rest[399], 0.999f, 1e-4f);
+  EXPECT_FLOAT_EQ(rest[1999], 0.0f);
+  EXPECT_LT(std::abs(rest[400] - rest[399]), 0.02f) << "no click at the end";
+  scene.update(0.01);
+  EXPECT_FALSE(player->findOutput("playing")->value().toBool());
+  EXPECT_EQ(player->findOutput("ended")->revision(), 1u);
+}
+
+TEST_F(PhSignalPlayingTest, AClipGoesRoundAPartOfItself) {
+  const auto clip = counting(1000, rate);
+  auto *player = add<PhSignalClipPlayerNode>();
+  player->setClip(clip);
+  player->setPlayOnStart(true);
+  player->setLoop(true);
+  player->setLoopStart(200.0f / rate);
+  player->setLoopEnd(500.0f / rate);
+  wire(player, "out", add<PhSignalOutputNode>(), "in");
+  run();
+  const Sound heard = step(1200);
+  EXPECT_NEAR(heard[100], 0.1f, 1e-4f) << "what is before it, once";
+  EXPECT_NEAR(heard[499], 0.499f, 1e-4f);
+  EXPECT_NEAR(heard[500], 0.2f, 1e-4f);
+  EXPECT_NEAR(heard[850], 0.25f, 1e-4f);
+}
+
+TEST_F(PhSignalPlayingTest, AClipIsPlayedAtAnySpeed) {
+  const auto clip = counting(1000, rate / 2);
+  auto *player = add<PhSignalClipPlayerNode>();
+  player->setClip(clip);
+  player->setPlayOnStart(true);
+  wire(player, "out", add<PhSignalOutputNode>(), "in");
+  run();
+  Sound heard = step(256);
+  EXPECT_NEAR(heard[101], 0.0505f, 1e-4f) << "recorded at half the rate";
+  player->setRate(-1.0f);
+  heard = step(100);
+  EXPECT_NEAR(heard[99] - heard[0], -99.0f / 2000.0f, 1e-3f);
+}
+
+TEST_F(PhSignalPlayingTest, AnEditDoesNotStartAClipAgain) {
+  const auto clip = counting(4000, rate);
+  auto *player = add<PhSignalClipPlayerNode>();
+  auto *out = add<PhSignalOutputNode>();
+  player->setClip(clip);
+  player->setPlayOnStart(true);
+  wire(player, "out", out, "in");
+  run();
+  step(500);
+  wire(add<PhSignalConstantNode>(), "out", out, "in");
+  EXPECT_NEAR(step(100)[99], 0.599f, 1e-3f);
+}
+
+TEST_F(PhSignalPlayingTest, ASignalReadsAClip) {
+  const auto clip = counting(1001, rate);
+  auto *player = add<PhSignalClipPlayerNode>();
+  player->setClip(clip);
+  auto *place = add<PhSignalConstantNode>();
+  place->setValue(0.75f);
+  wire(place, "out", player, "scrub");
+  wire(player, "out", add<PhSignalOutputNode>(), "in");
+  run();
+  EXPECT_NEAR(step(64)[63], 0.75f, 1e-4f) << "though it is not playing";
+}
+
+TEST_F(PhSignalPlayingTest, WhatIsRecordedIsWhatWasHeard) {
+  const auto folder =
+      std::filesystem::temp_directory_path() / "PhSignalNodesTest-recorder";
+  std::filesystem::remove_all(folder);
+  auto *tone = add<PhSignalPhasorNode>();
+  tone->setFrequency(static_cast<float>(rate) / 1000.0f);
+  auto *recorder = add<PhSignalRecorderNode>();
+  recorder->setPath((folder / "take-{}.wav").string());
+  wire(tone, "out", recorder, "in"); // and to nothing else
+  run();
+  step(100);
+  recorder->findInput("start")->setValue(uint64_t{1});
+  scene.update(0.01);
+  EXPECT_TRUE(recorder->isRecording());
+  for (int i = 0; i < 10; ++i)
+    step(500);
+  recorder->findInput("stop")->setValue(uint64_t{1});
+  scene.update(0.01);
+  EXPECT_FALSE(recorder->isRecording());
+  EXPECT_EQ(recorder->findOutput("done")->revision(), 1u);
+
+  std::vector<std::filesystem::path> files;
+  for (const auto &entry : std::filesystem::directory_iterator(folder))
+    files.push_back(entry.path());
+  ASSERT_EQ(files.size(), 1u);
+  std::ifstream file(files[0], std::ios::binary);
+  const std::vector<char> bytes((std::istreambuf_iterator<char>(file)), {});
+  PhAudioDecodeResult take;
+  ASSERT_TRUE(PhDecodeAudio(reinterpret_cast<const uint8_t *>(bytes.data()),
+                            bytes.size(), take));
+  EXPECT_EQ(take.channels, 2);
+  EXPECT_EQ(take.sampleRate, rate);
+  ASSERT_EQ(take.frameCount(), 5000u);
+  for (size_t f = 1; f < 5000; ++f) {
+    const float step = take.samples[f * 2] - take.samples[(f - 1) * 2];
+    ASSERT_NEAR(step - std::floor(step), 0.001f, 1e-4f) << "a gap at " << f;
+  }
+  std::filesystem::remove_all(folder);
+}
+
+TEST_F(PhSignalPlayingTest, AnInputNobodyChoseIsSilent) {
+  auto *input = add<PhSignalDeviceInputNode>();
+  wire(input, "out", add<PhSignalOutputNode>(), "in");
+  run();
+  EXPECT_FLOAT_EQ(step(64)[63], 0.0f);
+  input->setInput(
+      PhRef<PhMicrophoneResource>(std::make_shared<PhMicrophoneResource>()));
+  EXPECT_FLOAT_EQ(step(64)[63], 0.0f);
+}
+
+// Saved and opened again, a node has the pins it was told to have, once, and
+// their wires.
+TEST_F(PhSignalPlayingTest, PinsThatWereMadeAreSaved) {
+  auto *merge = add<PhSignalMergeNode>();
+  merge->setSources(4);
+  auto *formula = add<PhSignalFormulaNode>();
+  formula->setExpression("x + y");
+  auto *constant = add<PhSignalConstantNode>();
+  wire(constant, "out", merge, "4");
+  wire(constant, "out", formula, "y");
+  const PhArchive saved = PhGraphArchive::saveGraph(scene.graph());
+
+  PhGraphScene opened;
+  ASSERT_TRUE(PhGraphArchive::loadGraph(opened.graph(), saved));
+  size_t wires = 0;
+  for (PhGraphNode *node : opened.graph().nodes()) {
+    if (auto *again = dynamic_cast<PhSignalMergeNode *>(node))
+      EXPECT_EQ(again->inputs().size(), 4u);
+    if (auto *again = dynamic_cast<PhSignalFormulaNode *>(node))
+      EXPECT_EQ(again->inputs().size(), 2u);
+  }
+  for (PhGraphConnection *connection :
+       opened.graph().rootContainer().connections())
+    wires += connection->fromPort() && connection->toPort() ? 1 : 0;
+  EXPECT_EQ(wires, 2u);
+}
+
+TEST_F(PhSignalPlayingTest, AHalfTypedFormulaGoesOnWithTheLast) {
+  auto *formula = add<PhSignalFormulaNode>();
+  auto *constant = add<PhSignalConstantNode>();
+  constant->setValue(0.5f);
+  wire(constant, "out", formula, "in");
+  wire(formula, "out", add<PhSignalOutputNode>(), "in");
+  run();
+  EXPECT_FLOAT_EQ(step(64)[63], 0.25f);
+  formula->setExpression("in * ");
+  EXPECT_EQ(formula->status().severity, PhSeverity::Error);
+  EXPECT_FLOAT_EQ(step(1024)[1023], 0.25f);
+  formula->setExpression("vec2(in, 1)");
+  EXPECT_EQ(formula->status().severity, PhSeverity::Error);
+  formula->setExpression("in * @Slider.value");
+  EXPECT_EQ(formula->status().severity, PhSeverity::Error);
+  EXPECT_FLOAT_EQ(step(1024)[1023], 0.25f);
+  formula->setExpression("in * 0.2");
+  EXPECT_FLOAT_EQ(step(1024)[1023], 0.1f);
+}
+
+TEST_F(PhSignalPlayingTest, AnInputIsHeardWhereThePatchSendsIt) {
+  auto *server = PhEngine::instance().findSubsystem<PhAudioServer>();
+  auto rack = std::make_shared<FakeBackend>("rack", "iface");
+  rack->hardwareChannels = 4;
+  server->registerBackend(rack);
+  auto microphone = std::make_shared<PhMicrophoneResource>();
+  microphone->setChannel(2);
+  server->setInputDevices({{microphone->id(), "rack:iface"}});
+
+  auto *input = add<PhSignalDeviceInputNode>();
+  input->setInput(PhRef<PhMicrophoneResource>(microphone));
+  auto *half = add<PhSignalGainNode>();
+  half->setGain(0.5f);
+  wire(input, "out", half, "in");
+  wire(half, "out", add<PhSignalOutputNode>(), "in");
+  run();
+  step(64);
+  ASSERT_NE(rack->last, nullptr);
+  for (int i = 0; i < 4; ++i) {
+    auto &captured = rack->last->buffer();
+    captured.resize(1024 * 4);
+    for (size_t s = 0; s < captured.size(); ++s)
+      captured[s] = 0.1f * static_cast<float>(s % 4 + 1);
+    rack->last->pump(1024);
+  }
+  const float level = 0.1f * static_cast<float>(microphone->channel() + 1);
+  EXPECT_NEAR(step(512)[511], level * 0.5f, 1e-3f);
+
+  scene.stop();
+  EXPECT_EQ(rack->openCount(), 0) << "nobody listens any more";
+  server->setInputDevices({});
+  server->unregisterBackend("rack");
+}
+
+// Every signal node there is, a plugin's too, with every number it has at one
+// end or the other: what comes out is a number, and after something that is
+// none has come in, it is one again.
+TEST_F(PhSignalPlayingTest, NoSettingAndNoSoundBreaksANode) {
+  int tried = 0;
+  for (PhTypeInfo *type : PhTypeRegistry::getAllDerivedTypes(
+           PhTypeRegistry::findType("GraphNode"))) {
+    if (type->isAbstract() || type->constructorCount() == 0)
+      continue;
+    for (int ends = 0; ends < 4; ++ends) {
+      PhGraphScene scene;
+      auto *node = dynamic_cast<PhSignalGraphNode *>(
+          scene.graph().createNode(type->name()));
+      if (!node || node->signalRole() != PhSignalRole::Processor)
+        break;
+      const std::string name =
+          std::format("{} with ends {}", type->name(), ends);
+      ++tried;
+      int index = 0;
+      for (const PhPropertyInfo &property : type->properties()) {
+        if (property.meta(PhMeta::Min) >= property.meta(PhMeta::Max) ||
+            property.isReadOnly())
+          continue;
+        const bool up = ends < 2 ? ends == 1 : (index++ + ends) % 2 == 0;
+        property.trySetValue(node,
+                             property.meta(up ? PhMeta::Max : PhMeta::Min));
+      }
+      auto *in = static_cast<PhSignalMixInputNode *>(
+          scene.graph().createNode("SignalMixInputNode"));
+      auto *out = static_cast<PhSignalOutputNode *>(
+          scene.graph().createNode("SignalOutputNode"));
+      PhGraphPort *heard = nullptr;
+      for (PhGraphPort *port : node->allPorts()) {
+        if (port->isExec() || port->dataType() != "signal")
+          continue;
+        if (port->isInput())
+          scene.graph().connect(in->findOutput("out"), port);
+        else if (!heard)
+          heard = port;
+      }
+      if (!heard)
+        continue; // a listener
+      ASSERT_TRUE(scene.graph().connect(heard, out->findInput("in"))) << name;
+      PhAudioProcessSetup setup;
+      setup.sampleRate = kRate;
+      PhSignalChainBuild build =
+          phBuildSignalChain(scene.graph().rootContainer(), setup);
+      ASSERT_TRUE(build.chain) << name << ": " << build.error;
+
+      const auto pass = [&](Sound sound) {
+        build.chain->processInterleaved(sound.data(), 2,
+                                        static_cast<int>(sound.size() / 2));
+        return sound;
+      };
+      for (int i = 0; i < 4; ++i)
+        for (float x : pass(tone(3000.0f, 1.0f, 4096)))
+          ASSERT_TRUE(std::isfinite(x) && std::abs(x) < 1e6f) << name;
+      Sound broken = tone(3000.0f, 1.0f, 256);
+      broken[100] = broken[101] = std::numeric_limits<float>::quiet_NaN();
+      broken[200] = broken[201] = std::numeric_limits<float>::infinity();
+      pass(broken);
+      pass(tone(3000.0f, 0.5f, kRate * 3));
+      for (float x : pass(tone(3000.0f, 0.5f, 4096)))
+        ASSERT_TRUE(std::isfinite(x)) << name << " does not get over a NaN";
+    }
+  }
+  EXPECT_GT(tried, 4 * 35);
+}

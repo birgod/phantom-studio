@@ -315,3 +315,44 @@ TEST(PhExpressionTest, SaysHowAPropertyIsWritten) {
   // Divided by a number, not in a group.
   EXPECT_DOUBLE_EQ(numberOf("@a.x/2", {6.0}), 3.0);
 }
+
+// The way a sound is worked out says the same as the way everything else is.
+TEST(PhExpressionTest, NumbersAloneGiveTheSameAsValues) {
+  for (const char *text :
+       {"a + b * 2 - a / b", "a % b", "a ** b", "-a", "min(a, b)", "tanh(a)",
+        "clamp(a, 0, b)", "a < b ? a : b", "a > b && b > 0 ? 1 : 2",
+        "sin(a) * cos(b)", "abs(a) + floor(b) + sqrt(abs(b))", "a == b",
+        "!(a >= b) || a != b"}) {
+    const PhExpression expression(text);
+    std::string error;
+    const auto room = expression.numbersNeeded(&error);
+    ASSERT_TRUE(room) << text << ": " << error;
+    std::vector<double> scratch(*room);
+    for (const double a : {-1.5, 0.0, 0.25, 3.0})
+      for (const double b : {0.5, 2.0, 3.0}) {
+        std::vector<double> given;
+        std::vector<Value> values;
+        for (const std::string &name : expression.names()) {
+          given.push_back(name == "a" ? a : b);
+          values.emplace_back(given.back());
+        }
+        const auto slow = expression.evaluate(values);
+        const double fast =
+            expression.evaluateNumbers(given.data(), scratch.data());
+        if (slow)
+          EXPECT_DOUBLE_EQ(fast, slow->v[0])
+              << text << " of " << a << ", " << b;
+        else
+          EXPECT_FALSE(std::isfinite(fast)) << text << " of " << a << ", " << b;
+      }
+  }
+}
+
+TEST(PhExpressionTest, WhatHasVectorsInItIsNotNumbersAlone) {
+  std::string error;
+  EXPECT_FALSE(PhExpression("vec2(a, 1)").numbersNeeded(&error));
+  EXPECT_FALSE(error.empty());
+  error.clear();
+  EXPECT_FALSE(PhExpression("a * @Slider.value").numbersNeeded(&error));
+  EXPECT_NE(error.find("@"), std::string::npos);
+}

@@ -14,8 +14,8 @@ enum class PhSignalWaveform {
   Square,
 };
 
-// Makes a tone. A source, so whatever is wired into its signal input is
-// ignored -- it writes rather than transforms.
+// Makes a tone. What comes in at `fm` is added to the frequency, in hertz, and
+// at `pm` to the phase, in turns.
 class PH_API PhSignalOscillatorNode : public PhSignalGraphNode {
 private:
   struct Impl;
@@ -29,6 +29,9 @@ public:
   void setWaveform(PhSignalWaveform waveform);
   float frequency() const;
   void setFrequency(float hz);
+  // How much of a period a square is up.
+  float pulseWidth() const;
+  void setPulseWidth(float width);
   float amplitude() const;
   void setAmplitude(float amplitude);
 

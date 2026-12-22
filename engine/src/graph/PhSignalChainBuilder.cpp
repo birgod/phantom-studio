@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <format>
 #include <functional>
+#include <iterator>
 #include <map>
 #include <set>
 #include <vector>
@@ -91,19 +92,15 @@ PhSignalRole roleOf(PhGraphNode *node) {
   return PhSignalRole::Processor;
 }
 
-// How many channels a folded group writes: one per output node inside it.
-int groupOutputChannels(PhContainerNode *group) {
-  int outputs = 0;
-  for (PhGraphNode *node : group->container().nodes())
-    if (roleOf(node) == PhSignalRole::DeviceOutput)
-      ++outputs;
-  return std::max(1, outputs);
+bool isListener(PhGraphNode *node) {
+  auto *signal = dynamic_cast<PhSignalGraphNode *>(node);
+  return signal && signal->isListener();
 }
 
-// The width of each buffer the node writes. A group has one, whatever pins it
-// has: its outputs are channels of it.
+// The width of each buffer the node writes. `widest` is that of the widest
+// input something is wired to, 0 with none.
 std::vector<int> outputWidths(PhGraphNode *node, const std::vector<int> &inputs,
-                              int deviceChannels) {
+                              int widest, int deviceChannels) {
   if (auto *signal = dynamic_cast<PhSignalGraphNode *>(node)) {
     std::vector<int> widths;
     const size_t count = signalPorts(node->outputs()).size();
@@ -113,8 +110,18 @@ std::vector<int> outputWidths(PhGraphNode *node, const std::vector<int> &inputs,
                                                  deviceChannels)));
     return widths;
   }
-  if (auto *group = asSignalGroup(node))
-    return {groupOutputChannels(group)};
+  if (auto *group = asSignalGroup(node)) {
+    // Its outputs are channels of one buffer when they are nodes in it, and
+    // pins as wide as what comes in when they are its own.
+    int channels = 0;
+    for (PhGraphNode *inside : group->container().nodes())
+      if (roleOf(inside) == PhSignalRole::DeviceOutput)
+        ++channels;
+    if (channels > 0)
+      return {channels};
+    return std::vector<int>(signalPorts(node->outputs()).size(),
+                            std::max(1, widest));
+  }
   return {};
 }
 
@@ -129,7 +136,7 @@ std::unique_ptr<PhAudioProcessor> processorOf(PhGraphNode *node,
     return nullptr;
 
   PhSignalExpressionBuild folded = phCompileSignalExpressions(
-      group->container(), setup.inputChannels, setup.outputChannels);
+      *group, setup.inputChannels, setup.outputChannels);
   if (!folded.error.empty()) {
     error = std::format("\"{}\": {}", group->name(), folded.error);
     return nullptr;
@@ -168,7 +175,7 @@ std::vector<Link> signalLinks(const PhGraphContainer &container) {
   return links;
 }
 
-// Whether what `node` gives comes back to it.
+// Whether what `node` gives comes back to its first input.
 bool isInLoop(PhGraphNode *node, const std::vector<Link> &links) {
   std::set<PhGraphNode *> seen;
   std::vector<PhGraphNode *> pending{node};
@@ -178,7 +185,7 @@ bool isInLoop(PhGraphNode *node, const std::vector<Link> &links) {
     for (const Link &link : links) {
       if (link.from != at)
         continue;
-      if (link.to == node)
+      if (link.to == node && link.input == 0)
         return true;
       if (seen.insert(link.to).second)
         pending.push_back(link.to);
@@ -204,6 +211,9 @@ std::vector<std::string> phSignalBuses(const PhGraphContainer &container) {
     if (std::ranges::find(buses, bus) == buses.end())
       buses.push_back(bus);
   }
+  // One that only listens still has to run somewhere.
+  if (buses.empty() && std::ranges::any_of(container.nodes(), isListener))
+    buses.emplace_back();
   return buses;
 }
 
@@ -219,8 +229,11 @@ uint64_t phSignalChainSignature(const PhGraphContainer &container) {
       seed = hashInto(seed, signal->processorSignature());
     // A group's whole interior is baked into one program, so an edit anywhere
     // inside it is a different program -- which the same walk finds.
-    if (auto *group = asSignalGroup(node))
+    if (auto *group = asSignalGroup(node)) {
       seed = hashInto(seed, phSignalChainSignature(group->container()));
+      for (const PhGraphInterfaceSlot &slot : group->interfaceSlots())
+        seed = hashInto(seed, slot.id + slot.dataType);
+    }
   }
   for (PhGraphConnection *conn : container.connections()) {
     const PhGraphPort *from = conn ? conn->fromPort() : nullptr;
@@ -247,12 +260,19 @@ PhSignalChainBuild phBuildSignalChain(const PhGraphContainer &container,
     if (roleOf(node) == PhSignalRole::DeviceOutput && playsTo(node, bus))
       outputs.push_back(node);
 
+  // What listens runs once, with the first of the buses: twice would be two
+  // recordings of one thing.
+  std::vector<PhGraphNode *> listeners;
+  if (const std::vector<std::string> buses = phSignalBuses(container);
+      !buses.empty() && buses.front() == bus)
+    std::ranges::copy_if(nodes, std::back_inserter(listeners), isListener);
+
   auto chain = std::make_unique<PhAudioChain>();
 
   // No destination, no program. This is what leaves the engine's own mix alone
   // until a patch says otherwise -- adding a filter should not silence
   // everything just because nothing yet says where its output goes.
-  if (outputs.empty()) {
+  if (outputs.empty() && listeners.empty()) {
     result.chain = std::move(chain);
     return result;
   }
@@ -263,16 +283,28 @@ PhSignalChainBuild phBuildSignalChain(const PhGraphContainer &container,
   for (const Link &link : links)
     feeders[link.to].push_back(link);
 
-  std::set<PhGraphNode *> reachable;
-  std::vector<PhGraphNode *> pending = outputs;
-  while (!pending.empty()) {
-    PhGraphNode *node = pending.back();
-    pending.pop_back();
-    if (!reachable.insert(node).second)
-      continue;
-    for (const Link &link : feeders[node])
-      pending.push_back(link.from);
-  }
+  const auto behind = [&](std::vector<PhGraphNode *> pending) {
+    std::set<PhGraphNode *> found;
+    while (!pending.empty()) {
+      PhGraphNode *node = pending.back();
+      pending.pop_back();
+      if (!found.insert(node).second)
+        continue;
+      for (const Link &link : feeders[node])
+        pending.push_back(link.from);
+    }
+    return found;
+  };
+  const std::set<PhGraphNode *> heard = behind(outputs);
+  std::set<PhGraphNode *> reachable = behind(listeners);
+  reachable.insert(heard.begin(), heard.end());
+
+  // A patch that has the bus only to listen to it leaves it as it is.
+  const auto takesBus = [](PhGraphNode *node) {
+    return roleOf(node) == PhSignalRole::DeviceInput;
+  };
+  chain->setAddsToInput(std::ranges::any_of(reachable, takesBus) &&
+                        std::ranges::none_of(heard, takesBus));
 
   // A loop is cut at the nodes that can hold it back: what one gives does not
   // depend on what it is given this block. Only there -- anywhere else a delay
@@ -283,6 +315,9 @@ PhSignalChainBuild phBuildSignalChain(const PhGraphContainer &container,
         signal && reachable.count(node) && signal->canCloseLoop() &&
         isInLoop(node, links))
       cut.insert(node);
+  const auto isCut = [&](const Link &link) {
+    return link.input == 0 && cut.count(link.to);
+  };
 
   // Kahn over the reachable nodes, seeded in document order so equally-ready
   // nodes keep the order a person sees.
@@ -291,8 +326,7 @@ PhSignalChainBuild phBuildSignalChain(const PhGraphContainer &container,
     if (reachable.count(node))
       indegree[node] = 0;
   for (const Link &link : links)
-    if (reachable.count(link.to) && reachable.count(link.from) &&
-        !cut.count(link.to))
+    if (reachable.count(link.to) && reachable.count(link.from) && !isCut(link))
       ++indegree[link.to];
 
   std::vector<PhGraphNode *> order;
@@ -305,8 +339,7 @@ PhSignalChainBuild phBuildSignalChain(const PhGraphContainer &container,
       emitted.insert(node);
       order.push_back(node);
       for (const Link &link : links)
-        if (link.from == node && reachable.count(link.to) &&
-            !cut.count(link.to))
+        if (link.from == node && reachable.count(link.to) && !isCut(link))
           --indegree[link.to];
       progress = true;
       break;
@@ -321,8 +354,9 @@ PhSignalChainBuild phBuildSignalChain(const PhGraphContainer &container,
   const int deviceChannels = std::max(1, setup.outputChannels);
 
   // Bus 0 is silence: what an unconnected signal input reads, as in Max, where
-  // an unconnected inlet is zero rather than whatever was last there.
-  const int silenceBus = chain->addBuffer(deviceChannels);
+  // an unconnected inlet is zero rather than whatever was last there. One
+  // channel, which is heard on all: what nothing says is not wide.
+  const int silenceBus = chain->addBuffer(1);
   chain->addClear(silenceBus);
 
   int deviceInputBus = -1;
@@ -360,10 +394,10 @@ PhSignalChainBuild phBuildSignalChain(const PhGraphContainer &container,
       chain->addSum(source, mixBus);
     return {mixBus, true};
   };
-  const auto resolveInputs = [&](PhGraphNode *node) {
+  const auto resolveInputs = [&](PhGraphNode *node, size_t first = 0) {
     std::vector<PhAudioChain::Port> inputs;
     const size_t count = signalPorts(node->inputs()).size();
-    for (size_t i = 0; i < count; ++i)
+    for (size_t i = first; i < count; ++i)
       inputs.push_back(resolveInput(node, static_cast<int>(i)));
     return inputs;
   };
@@ -424,8 +458,7 @@ PhSignalChainBuild phBuildSignalChain(const PhGraphContainer &container,
         own.outputChannels = deviceChannels;
         PhSignalLoopEnds ends = signal->createLoopEnds(own);
         const std::vector<int> buffers = addBuffers(widths);
-        chain->addProcess(std::move(ends.read),
-                          std::vector<PhAudioChain::Port>{}, buffers,
+        chain->addProcess(std::move(ends.read), resolveInputs(node, 1), buffers,
                           parametersOf(node), stepKey(node));
         busesOf[node] = buffers;
         loopEnds.push_back({node, std::move(ends.write)});
@@ -437,8 +470,12 @@ PhSignalChainBuild phBuildSignalChain(const PhGraphContainer &container,
       // was asked last time.
       const std::vector<PhAudioChain::Port> inputs = resolveInputs(node);
       const std::vector<int> inputWidths = widthsOf(inputs);
+      int widest = 0;
+      for (const PhAudioChain::Port &input : inputs)
+        if (input.connected)
+          widest = std::max(widest, chain->bufferChannels(input.buffer));
       const std::vector<int> widths =
-          outputWidths(node, inputWidths, deviceChannels);
+          outputWidths(node, inputWidths, widest, deviceChannels);
 
       PhAudioProcessSetup own = setup;
       own.inputChannels = sumOf(inputWidths);
@@ -464,18 +501,21 @@ PhSignalChainBuild phBuildSignalChain(const PhGraphContainer &container,
     }
   }
   for (LoopEnd &end : loopEnds)
-    chain->addProcess(std::move(end.write), resolveInputs(end.node),
+    chain->addProcess(std::move(end.write), {resolveInput(end.node, 0)},
                       std::vector<int>{}, parametersOf(end.node),
                       stepKey(end.node, true));
 
   // Always a fresh bus at the device's width, even for a single contributor:
   // what reaches the destination may be one channel, and the device is not,
   // so something has to widen it. Doing it here means one rule instead of two.
-  const int finalBus = chain->addBuffer(deviceChannels);
-  chain->addClear(finalBus);
-  for (int source : outputBuses)
-    chain->addSum(source, finalBus);
-  chain->setOutputBuffer(finalBus);
+  // Nothing to give is no output at all, which leaves the bus as it is.
+  if (!outputBuses.empty()) {
+    const int finalBus = chain->addBuffer(deviceChannels);
+    chain->addClear(finalBus);
+    for (int source : outputBuses)
+      chain->addSum(source, finalBus);
+    chain->setOutputBuffer(finalBus);
+  }
 
   chain->prepare(setup);
   result.chain = std::move(chain);

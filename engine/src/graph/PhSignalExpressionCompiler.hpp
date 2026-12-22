@@ -5,7 +5,9 @@
 
 #include <string>
 
+class PhContainerNode;
 class PhGraphContainer;
+class PhSignalExpressionNode;
 
 // What folding a group produced. `error` is set when the contents are not all
 // per-sample operators, which is the one thing that cannot be folded -- a
@@ -24,8 +26,22 @@ struct PhSignalExpressionBuild {
  * which is what lets two signals meet at one operator, and what lets a value
  * reach back a sample.
  *
- * Reads the group's interface: a signal input slot becomes an Input, a signal
- * output slot becomes an Output. Everything between is registers.
+ * The edge is the Audio Mix Input and Audio Output nodes in it, which are the
+ * channels that come in and go out, one each.
  */
 PH_API PhSignalExpressionBuild phCompileSignalExpressions(
     const PhGraphContainer &container, int inputChannels, int outputChannels);
+
+/**
+ * @brief The same of a group, whose edge can be its own pins
+ *
+ * With no Audio Output in it, a signal pin of the group is an input or an
+ * output of the program, and the program runs once for each channel of what is
+ * wired to them (PhAudioExpressionProgram::perChannel).
+ */
+PH_API PhSignalExpressionBuild phCompileSignalExpressions(
+    const PhContainerNode &group, int inputChannels, int outputChannels);
+
+// One operator by itself, its pins being the program's.
+PH_API PhAudioExpressionProgram
+phSignalOperatorProgram(const PhSignalExpressionNode &node);

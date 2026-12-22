@@ -1,5 +1,6 @@
 #include "graph/nodes/signal/PhSignalOscillatorNode.hpp"
 
+#include "audio/dsp/PhAudioMath.hpp"
 #include "graph/PhGraphMeta.hpp"
 #include "reflection/PhReflection.hpp"
 
@@ -12,12 +13,34 @@ namespace {
 // Parameter layout, named once and read by both sides.
 constexpr size_t kParamFrequency = 0;
 constexpr size_t kParamAmplitude = 1;
-constexpr size_t kParamCount = 2;
+constexpr size_t kParamPulseWidth = 2;
+constexpr size_t kParamCount = 3;
+
+// What to take off a jump of 2 at phase 0 so that it holds nothing above what
+// the rate can carry, which would be heard as other tones. `step` is how far a
+// sample moves the phase; only the sample on either side is changed.
+double softenedJump(double phase, double step) {
+  step = std::abs(step);
+  if (step <= 0.0 || step >= 0.5)
+    return 0.0;
+  if (phase < step) {
+    const double t = phase / step;
+    return t + t - t * t - 1.0;
+  }
+  if (phase > 1.0 - step) {
+    const double t = (phase - 1.0) / step;
+    return t * t + t + t + 1.0;
+  }
+  return 0.0;
+}
+
+double turn(double phase) { return phase - std::floor(phase); }
 
 class OscillatorProcessor : public PhAudioProcessor {
 private:
   PhSignalWaveform _waveform;
   double _phase = 0.0; // 0..1, one turn per period
+  bool _begun = false; // before the first sample there is nothing to jump from
   int _sampleRate = 48000;
 
 public:
@@ -28,35 +51,50 @@ public:
     _sampleRate = std::max(1, setup.sampleRate);
   }
 
-  void reset() override { _phase = 0.0; }
+  void reset() override {
+    _phase = 0.0;
+    _begun = false;
+  }
 
   void takeOver(PhAudioProcessor &previous) override {
-    if (const auto *from = dynamic_cast<OscillatorProcessor *>(&previous))
+    if (const auto *from = dynamic_cast<OscillatorProcessor *>(&previous)) {
       _phase = from->_phase;
+      _begun = from->_begun;
+    }
   }
 
   void process(const PhAudioProcessBlock &block) override {
     // Read once per block, not per sample: the phase has to advance by a
     // steady step within a block, or the pitch wobbles at the block rate.
-    const float frequency = block.params ? block.params[kParamFrequency] : 0.0f;
-    const float amplitude = block.params ? block.params[kParamAmplitude] : 0.0f;
-    const double step = static_cast<double>(frequency) / _sampleRate;
+    const float frequency = phParameter(block, kParamFrequency);
+    const float amplitude = phParameter(block, kParamAmplitude);
+    const double width = phParameter(block, kParamPulseWidth);
+    const float *fm = phPinChannel(block, block.inputPort(0), 0);
+    const float *pm = phPinChannel(block, block.inputPort(1), 0);
 
     for (int f = 0; f < block.frames; ++f) {
+      const double step =
+          (static_cast<double>(frequency) + (fm ? fm[f] : 0.0f)) / _sampleRate;
+      const double phase = pm ? turn(_phase + pm[f]) : _phase;
+      const double softened = _begun ? step : 0.0;
+      _begun = true;
       float value = 0.0f;
       switch (_waveform) {
       case PhSignalWaveform::Sine:
         value = static_cast<float>(
-            std::sin(_phase * 2.0 * std::numbers::pi_v<double>));
+            std::sin(phase * 2.0 * std::numbers::pi_v<double>));
         break;
       case PhSignalWaveform::Triangle:
-        value = static_cast<float>(4.0 * std::abs(_phase - 0.5) - 1.0);
+        value = static_cast<float>(4.0 * std::abs(phase - 0.5) - 1.0);
         break;
       case PhSignalWaveform::Sawtooth:
-        value = static_cast<float>(2.0 * _phase - 1.0);
+        value = static_cast<float>(2.0 * phase - 1.0 -
+                                   softenedJump(phase, softened));
         break;
       case PhSignalWaveform::Square:
-        value = _phase < 0.5 ? 1.0f : -1.0f;
+        value = static_cast<float>((phase < width ? 1.0 : -1.0) +
+                                   softenedJump(phase, softened) -
+                                   softenedJump(turn(phase - width), softened));
         break;
       }
       value *= amplitude;
@@ -65,9 +103,7 @@ public:
       for (int c = 0; c < block.outputChannels; ++c)
         block.output[c][f] = value;
 
-      _phase += step;
-      if (_phase >= 1.0)
-        _phase -= std::floor(_phase);
+      _phase = std::isfinite(step) ? turn(_phase + step) : 0.0;
     }
   }
 };
@@ -78,11 +114,12 @@ struct PhSignalOscillatorNode::Impl {
   PhSignalWaveform waveform = PhSignalWaveform::Sine;
   float frequency = 440.0f;
   float amplitude = 0.5f;
+  float pulseWidth = 0.5f;
   std::shared_ptr<PhAudioParameters> parameters =
       std::make_shared<PhAudioParameters>(kParamCount);
 
   void publish() const {
-    const float values[kParamCount] = {frequency, amplitude};
+    const float values[kParamCount] = {frequency, amplitude, pulseWidth};
     parameters->publish(values, kParamCount);
   }
 };
@@ -91,6 +128,8 @@ PhSignalOscillatorNode::PhSignalOscillatorNode()
     : _impl(std::make_unique<Impl>()) {
   setName("Oscillator");
   setExecutionPolicy(PhGraphExecutionPolicy::Manual);
+  addSignalInput("fm");
+  addSignalInput("pm");
   addSignalOutput("out");
   _impl->publish();
 }
@@ -114,6 +153,16 @@ void PhSignalOscillatorNode::setFrequency(float hz) {
   _impl->frequency = hz;
   _impl->publish();
   notifyPropertyChanged("frequency");
+}
+
+float PhSignalOscillatorNode::pulseWidth() const { return _impl->pulseWidth; }
+void PhSignalOscillatorNode::setPulseWidth(float width) {
+  width = std::isfinite(width) ? std::clamp(width, 0.01f, 0.99f) : 0.5f;
+  if (_impl->pulseWidth == width)
+    return;
+  _impl->pulseWidth = width;
+  _impl->publish();
+  notifyPropertyChanged("pulseWidth");
 }
 
 float PhSignalOscillatorNode::amplitude() const { return _impl->amplitude; }
@@ -159,10 +208,22 @@ PH_REGISTRATION {
       .base<PhGraphNode>()
       .typeMeta(PhMeta::Category, "Signal")
       .typeMeta(PhMeta::LiveOnly)
+      .typeMeta(PhMeta::Description,
+                "Makes a tone. What comes in at fm is added to its frequency, "
+                "in hertz, and at pm to its phase, in turns.")
       .property("waveform", &PhSignalOscillatorNode::waveform,
                 &PhSignalOscillatorNode::setWaveform)
       .property("frequency", &PhSignalOscillatorNode::frequency,
                 &PhSignalOscillatorNode::setFrequency)
+      .meta(PhMeta::Unit, "Hz")
+      .property("pulseWidth", &PhSignalOscillatorNode::pulseWidth,
+                &PhSignalOscillatorNode::setPulseWidth)
+      .meta(PhMeta::Description, "How much of a period a square is up.")
+      .meta(PhMeta::EditorVisibleWhen, "waveform")
+      .meta(PhMeta::EditorVisibleEquals, PhSignalWaveform::Square)
+      .meta(PhMeta::Min, 0.01)
+      .meta(PhMeta::Max, 0.99)
+      .meta(PhMeta::Step, 0.01)
       .property("amplitude", &PhSignalOscillatorNode::amplitude,
                 &PhSignalOscillatorNode::setAmplitude);
 }

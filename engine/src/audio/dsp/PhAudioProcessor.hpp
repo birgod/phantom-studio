@@ -106,7 +106,9 @@ public:
   // Audio thread.
   virtual void process(const PhAudioProcessBlock &block) = 0;
 
-  // Drop whatever state carries across time (delay lines, filter memory).
+  // Drop whatever state carries across time (delay lines, filter memory). On
+  // the audio thread too, by a chain whose processor gave something that is no
+  // number: allocates nothing.
   virtual void reset() {}
 
   // Audio thread, once, before the first block: go on from where `previous`

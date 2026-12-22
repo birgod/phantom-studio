@@ -4,17 +4,19 @@
 #include "graph/PhSignalGraphNode.hpp"
 #include "reflection/PhApi.hpp"
 
+#include <atomic>
+#include <memory>
+
 /**
  * @brief One per-sample operation, drawn as a node
  *
- * The operators a folded patch is built out of. They exist only inside a
- * signal group, the same way a gen~ operator exists only inside gen~, and for
- * the same reason: a chain runs whole blocks, so an operator on its own would
- * have to become a processor of its own, and a graph of those cannot express
- * either a two-signal operand or a value that travels backwards in time.
+ * The operators a folded patch is built out of. In a signal group they are
+ * instructions of the one program the group becomes, which is what lets a value
+ * travel backwards in time: last sample is a register that was kept.
  *
- * Folded, both are ordinary. Two operands are two registers, and last sample
- * is a register that was kept.
+ * Outside one, each is a program of its own and a step of the chain, working
+ * on whole blocks. What it computes is the same; what it cannot do there is be
+ * part of a loop.
  */
 class PH_API PhSignalExpressionNode : public PhSignalGraphNode {
 public:
@@ -24,12 +26,17 @@ public:
   virtual PhAudioOp expressionOp() const = 0;
   virtual int operandCount() const { return 2; }
   virtual float immediate() const { return 0.0f; }
-
-  // Nothing on its own. The compiler passes its input along, so a patch built
-  // outside a group is quiet rather than broken -- and the group is where the
-  // node is meant to be.
-  std::unique_ptr<PhAudioProcessor>
-  createProcessor(const PhAudioProcessSetup &) const override {
+  // How long a delay is.
+  virtual int delaySamples() const { return 1; }
+  // A number that is set while the program runs. It is added to the first
+  // operand.
+  virtual std::shared_ptr<const std::atomic<float>> liveValue() const {
     return nullptr;
   }
+
+  std::unique_ptr<PhAudioProcessor>
+  createProcessor(const PhAudioProcessSetup &setup) const override;
+  // As wide as the widest operand.
+  int outputPortChannels(int output, std::span<const int> inputs,
+                         int deviceChannels) const override;
 };

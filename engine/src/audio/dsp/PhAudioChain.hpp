@@ -89,6 +89,9 @@ public:
   // Whether it works on what it is given. One that does replaces it with what
   // it made of it; one that does not has a sound of its own, to be added.
   bool takesInput() const;
+  // Whether the output is added to the input rather than put in its place: of
+  // a patch that only listens to what comes in, and plays something else.
+  void setAddsToInput(bool adds);
 
   // Allocate the buffers and tell every processor the format. Must be called
   // before the chain is handed to the audio thread.

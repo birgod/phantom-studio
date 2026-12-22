@@ -1,6 +1,8 @@
 #include "audio/dsp/PhAudioChain.hpp"
 
 #include <algorithm>
+#include <bit>
+#include <cstdint>
 #include <utility>
 #include <vector>
 
@@ -37,6 +39,17 @@ struct Buffer {
   std::vector<float *> planes;
 };
 
+// Whether every sample is a number, looked at without branching so that a block
+// costs next to nothing.
+bool allNumbers(const float *samples, int count) {
+  uint32_t broken = 0;
+  for (int i = 0; i < count; ++i)
+    broken |= (std::bit_cast<uint32_t>(samples[i]) & 0x7fffffffu) >= 0x7f800000u
+                  ? 1u
+                  : 0u;
+  return broken == 0;
+}
+
 } // namespace
 
 struct PhAudioChain::Impl {
@@ -45,6 +58,7 @@ struct PhAudioChain::Impl {
   PhAudioProcessSetup setup;
   int inputBuffer = -1;
   int outputBuffer = -1;
+  bool addsToInput = false;
   // The steps that have a key, by it: found without searching while the audio
   // thread is changing chains.
   std::vector<std::pair<uint64_t, size_t>> keyed;
@@ -141,6 +155,7 @@ size_t PhAudioChain::stepCount() const { return _impl->steps.size(); }
 
 void PhAudioChain::setInputBuffer(int buffer) { _impl->inputBuffer = buffer; }
 void PhAudioChain::setOutputBuffer(int buffer) { _impl->outputBuffer = buffer; }
+void PhAudioChain::setAddsToInput(bool adds) { _impl->addsToInput = adds; }
 bool PhAudioChain::takesInput() const {
   return _impl->validBuffer(_impl->inputBuffer);
 }
@@ -237,6 +252,9 @@ bool PhAudioChain::processInterleaved(float *io, int channels, int frames) {
       for (int c = 0; c < channels; ++c)
         for (int f = 0; f < n; ++f)
           in[c][f] = chunk[f * channels + c];
+      for (int c = 0; c < channels; ++c)
+        if (!allNumbers(in[c], n))
+          std::fill_n(in[c], n, 0.0f);
     }
 
     for (Step &step : _impl->steps) {
@@ -285,6 +303,15 @@ bool PhAudioChain::processInterleaved(float *io, int channels, int frames) {
           block.paramCount = static_cast<int>(step.parameterValues.size());
         }
         step.processor->process(block);
+        // One sample that is no number would stay in every filter and echo
+        // after it for good, and take the bus with it. The node starts over.
+        if (!std::ranges::all_of(step.outputPlanes, [n](const float *plane) {
+              return allNumbers(plane, n);
+            })) {
+          for (float *plane : step.outputPlanes)
+            std::fill_n(plane, n, 0.0f);
+          step.processor->reset();
+        }
         break;
       }
       }
@@ -294,7 +321,9 @@ bool PhAudioChain::processInterleaved(float *io, int channels, int frames) {
       float *const *out = _impl->buffers[_impl->outputBuffer].planes.data();
       for (int c = 0; c < channels; ++c)
         for (int f = 0; f < n; ++f)
-          chunk[f * channels + c] = out[c][f];
+          chunk[f * channels + c] = _impl->addsToInput
+                                        ? chunk[f * channels + c] + out[c][f]
+                                        : out[c][f];
     }
   }
   return true;

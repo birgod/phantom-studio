@@ -52,8 +52,11 @@ public:
   // `channels` channels of its device starting at `firstChannel` are what is
   // carried -- an input is some of a device's channels, not the device.
   // Idempotent.
+  //
+  // With `onMix` false it is no source: whoever opened it reads it, on the
+  // thread that renders the mix, for as many frames as the block has.
   bool open(PhAudioServer &server, const std::string &input,
-            int firstChannel = 0, int channels = 1);
+            int firstChannel = 0, int channels = 1, bool onMix = true);
   void close();
   bool isOpen() const;
 

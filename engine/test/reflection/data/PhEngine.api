@@ -1501,46 +1501,157 @@ type Graph.SignalBiquadNode : GraphNode
   constructor()
   property filterType: SignalFilterType
   property frequency: float
+  property gain: float [dB]
+  property hasGain: bool [readonly]
   property resonance: float
+type Graph.SignalBitcrusherNode : GraphNode
+  constructor()
+  property bits: float
+  property mix: float
+  property rate: float [Hz]
+type Graph.SignalClipPlayerNode : GraphNode
+  constructor()
+  property clip: Ref<AudioClipResource>
+  property loop: bool
+  property loopEnd: float [s]
+  property loopStart: float [s]
+  property playOnStart: bool
+  property rate: float
+  property volume: float
+type Graph.SignalCombNode : GraphNode
+  constructor()
+  property combType: SignalCombType
+  property gain: float
+  property time: float [s]
+type Graph.SignalCompressorNode : GraphNode
+  constructor()
+  property attack: float [s]
+  property knee: float [dB]
+  property makeup: float [dB]
+  property ratio: float
+  property release: float [s]
+  property threshold: float [dB]
 type Graph.SignalConstantNode : GraphNode
   constructor()
   property value: float
 type Graph.SignalCosineNode : GraphNode
   constructor()
+type Graph.SignalCrossfadeNode : GraphNode
+  constructor()
+  property blend: float
+  property equalPower: bool
+  property sources: int
 type Graph.SignalDelayLineNode : GraphNode
   constructor()
   property maximumTime: float
   property time: float
 type Graph.SignalDelayNode : GraphNode
   constructor()
+  property samples: int
+type Graph.SignalDeviceInputNode : GraphNode
+  constructor()
+  property input: Ref<MicrophoneResource>
+  property latency: float [s]
+type Graph.SignalDistortionNode : GraphNode
+  constructor()
+  property drive: float [dB]
+  property level: float [dB]
+  property mix: float
+  property shape: SignalDistortionShape
 type Graph.SignalDivideNode : GraphNode
   constructor()
+type Graph.SignalEnvelopeNode : GraphNode
+  constructor()
+  property attack: float [s]
+  property decay: float [s]
+  property held: bool
+  property release: float [s]
+  property sustain: float
+type Graph.SignalEqualNode : GraphNode
+  constructor()
+type Graph.SignalExponentialNode : GraphNode
+  constructor()
+type Graph.SignalFloorNode : GraphNode
+  constructor()
+type Graph.SignalFormulaNode : GraphNode
+  constructor()
+  property expression: string
+  property status: Diagnostic [readonly]
 type Graph.SignalGainNode : GraphNode
   constructor()
   property gain: float
+type Graph.SignalGreaterNode : GraphNode
+  constructor()
+type Graph.SignalLessNode : GraphNode
+  constructor()
+type Graph.SignalLimiterNode : GraphNode
+  constructor()
+  property ceiling: float [dB]
+  property release: float [s]
 type Graph.SignalMaxNode : GraphNode
   constructor()
+type Graph.SignalMergeNode : GraphNode
+  constructor()
+  property sources: int
 type Graph.SignalMinNode : GraphNode
   constructor()
 type Graph.SignalMixInputNode : GraphNode
+  constructor()
+type Graph.SignalModuloNode : GraphNode
   constructor()
 type Graph.SignalMultiplyNode : GraphNode
   constructor()
 type Graph.SignalNegateNode : GraphNode
   constructor()
+type Graph.SignalNoiseGateNode : GraphNode
+  constructor()
+  property attack: float [s]
+  property hold: float [s]
+  property hysteresis: float [dB]
+  property range: float [dB]
+  property release: float [s]
+  property threshold: float [dB]
+type Graph.SignalNoiseNode : GraphNode
+  constructor()
+  property color: SignalNoiseColor
 type Graph.SignalOscillatorNode : GraphNode
   constructor()
   property amplitude: float
-  property frequency: float
+  property frequency: float [Hz]
+  property pulseWidth: float
   property waveform: SignalWaveform
 type Graph.SignalOutputNode : GraphNode
   constructor()
   property bus: string
+type Graph.SignalPanNode : GraphNode
+  constructor()
+  property pan: float
+type Graph.SignalPhasorNode : GraphNode
+  constructor()
+  property frequency: float
+type Graph.SignalPowerNode : GraphNode
+  constructor()
+type Graph.SignalRecorderNode : GraphNode
+  constructor()
+  property channels: int
+  property isRecording: bool [readonly]
+  property path: string
+type Graph.SignalReverbNode : GraphNode
+  constructor()
+  property damping: float
+  property decay: float [s]
+  property mix: float
+  property preDelay: float [s]
+  property size: float
+type Graph.SignalSampleHoldNode : GraphNode
+  constructor()
 type Graph.SignalScriptNode : GraphNode
   constructor()
   property bound: bool [readonly]
   property className: string
   property language: string
+type Graph.SignalSelectNode : GraphNode
+  constructor()
 type Graph.SignalSineNode : GraphNode
   constructor()
 type Graph.SignalSpatializeNode : GraphNode
@@ -1549,10 +1660,30 @@ type Graph.SignalSpatializeNode : GraphNode
   property distance: float
   property elevation: float
   property gain: float
+type Graph.SignalSplitNode : GraphNode
+  constructor()
+  property channels: int
+type Graph.SignalSquareRootNode : GraphNode
+  constructor()
+type Graph.SignalStateVariableNode : GraphNode
+  constructor()
+  property frequency: float [Hz]
+  property resonance: float
 type Graph.SignalSubtractNode : GraphNode
   constructor()
 type Graph.SignalTanhNode : GraphNode
   constructor()
+type Graph.SignalThresholdNode : GraphNode
+  constructor()
+  property hysteresis: float
+  property threshold: float
+type Graph.SignalToValueNode : GraphNode
+  constructor()
+  property window: float [s]
+type Graph.SignalValueNode : GraphNode
+  constructor()
+  property time: float
+  property value: float
 type Graph.SineNode : GraphNode
   constructor()
   property amplitude: double
@@ -5785,7 +5916,10 @@ enum SfmMatching: Exhaustive=0 Sequential=1
 enum ShaderMaterialBlendMode: Opaque=0 Transparent=1 Additive=2
 enum ShaderMaterialCullMode: Back=0 Front=1 None=2
 enum Shape2dType: Circle=0 Box=1 Capsule=2 Polygon=3
-enum SignalFilterType: LowPass=0 HighPass=1 BandPass=2 Notch=3
+enum SignalCombType: Feedback=0 Feedforward=1 AllPass=2
+enum SignalDistortionShape: Soft=0 Hard=1 Fold=2 Wrap=3
+enum SignalFilterType: LowPass=0 HighPass=1 BandPass=2 Notch=3 AllPass=4 Peak=5 LowShelf=6 HighShelf=7
+enum SignalNoiseColor: White=0 Pink=1 Brown=2
 enum SignalWaveform: Sine=0 Triangle=1 Sawtooth=2 Square=3
 enum SkinMethod: Linear=0 DualQuaternion=1
 enum SpeechWhenBusy: Queue=0 Interrupt=1
@@ -6679,33 +6813,104 @@ node SignalAddNode
 node SignalBiquadNode
   input in: signal
   output out: signal
+node SignalBitcrusherNode
+  input in: signal
+  output out: signal
+node SignalClipPlayerNode
+  input cue: exec
+  input from: number
+  input modulation: signal
+  input mute: bool
+  input pause: exec
+  input play: exec
+  input restart: exec
+  input scrub: signal
+  input stop: exec
+  output ended: exec
+  output out: signal
+  output playing: bool
+  output position: number
+node SignalCombNode
+  input in: signal
+  input modulation: signal
+  output out: signal
+node SignalCompressorNode
+  input in: signal
+  input key: signal
+  output out: signal
 node SignalConstantNode
   output out: signal
 node SignalCosineNode
   input in: signal
   output out: signal
+node SignalCrossfadeNode
+  input 1: signal
+  input 2: signal
+  output out: signal
 node SignalDelayLineNode
   input in: signal
+  input modulation: signal
   output out: signal
 node SignalDelayNode
+  input in: signal
+  output out: signal
+node SignalDeviceInputNode
+  output out: signal
+node SignalDistortionNode
   input in: signal
   output out: signal
 node SignalDivideNode
   input a: signal
   input b: signal
   output out: signal
+node SignalEnvelopeNode
+  input gate: signal
+  input trigger: exec
+  output out: signal
+node SignalEqualNode
+  input a: signal
+  input b: signal
+  output out: signal
+node SignalExponentialNode
+  input in: signal
+  output out: signal
+node SignalFloorNode
+  input in: signal
+  output out: signal
+node SignalFormulaNode
+  input in: signal
+  output out: signal
 node SignalGainNode
+  input in: signal
+  output out: signal
+node SignalGreaterNode
+  input a: signal
+  input b: signal
+  output out: signal
+node SignalLessNode
+  input a: signal
+  input b: signal
+  output out: signal
+node SignalLimiterNode
   input in: signal
   output out: signal
 node SignalMaxNode
   input a: signal
   input b: signal
   output out: signal
+node SignalMergeNode
+  input 1: signal
+  input 2: signal
+  output out: signal
 node SignalMinNode
   input a: signal
   input b: signal
   output out: signal
 node SignalMixInputNode
+  output out: signal
+node SignalModuloNode
+  input a: signal
+  input b: signal
   output out: signal
 node SignalMultiplyNode
   input a: signal
@@ -6714,12 +6919,51 @@ node SignalMultiplyNode
 node SignalNegateNode
   input in: signal
   output out: signal
+node SignalNoiseGateNode
+  input in: signal
+  input key: signal
+  output out: signal
+node SignalNoiseNode
+  output out: signal
 node SignalOscillatorNode
+  input fm: signal
+  input pm: signal
   output out: signal
 node SignalOutputNode
   input in: signal
+node SignalPanNode
+  input in: signal
+  input modulation: signal
+  output out: signal
+node SignalPhasorNode
+  input fm: signal
+  output out: signal
+node SignalPowerNode
+  input a: signal
+  input b: signal
+  output out: signal
+node SignalRecorderNode
+  input in: signal
+  input start: exec
+  input stop: exec
+  output done: exec
+  output duration: number
+  output failed: exec
+  output recording: bool
+node SignalReverbNode
+  input in: signal
+  output out: signal
+node SignalSampleHoldNode
+  input gate: signal
+  input in: signal
+  output out: signal
 node SignalScriptNode
   input in: signal
+  output out: signal
+node SignalSelectNode
+  input a: signal
+  input b: signal
+  input condition: signal
   output out: signal
 node SignalSineNode
   input in: signal
@@ -6727,12 +6971,38 @@ node SignalSineNode
 node SignalSpatializeNode
   input in: signal
   output out: signal
+node SignalSplitNode
+  input in: signal
+  output 1: signal
+  output 2: signal
+node SignalSquareRootNode
+  input in: signal
+  output out: signal
+node SignalStateVariableNode
+  input in: signal
+  input modulation: signal
+  output bandPass: signal
+  output highPass: signal
+  output lowPass: signal
+  output notch: signal
 node SignalSubtractNode
   input a: signal
   input b: signal
   output out: signal
 node SignalTanhNode
   input in: signal
+  output out: signal
+node SignalThresholdNode
+  input in: signal
+  output above: bool
+  output fell: exec
+  output rose: exec
+node SignalToValueNode
+  input in: signal
+  output peak: number
+  output rms: number
+  output value: number
+node SignalValueNode
   output out: signal
 node SineNode
   input x: number

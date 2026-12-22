@@ -1,5 +1,6 @@
 #include "graph/nodes/signal/PhSignalBiquadNode.hpp"
 
+#include "audio/dsp/PhAudioMath.hpp"
 #include "graph/PhGraphMeta.hpp"
 #include "reflection/PhReflection.hpp"
 
@@ -13,7 +14,8 @@ namespace {
 // Parameter layout, named once and read by both sides.
 constexpr size_t kParamFrequency = 0;
 constexpr size_t kParamResonance = 1;
-constexpr size_t kParamCount = 2;
+constexpr size_t kParamGain = 2;
+constexpr size_t kParamCount = 3;
 
 class BiquadProcessor : public PhAudioProcessor {
 private:
@@ -23,6 +25,7 @@ private:
   // What the coefficients below were designed for.
   float _frequency = 0.0f;
   float _q = 0.0f;
+  float _gain = 0.0f;
 
   // Direct form I coefficients, already normalised by a0.
   double _b0 = 1.0, _b1 = 0.0, _b2 = 0.0, _a1 = 0.0, _a2 = 0.0;
@@ -35,9 +38,11 @@ private:
   // A handful of trig, so it runs when the numbers actually change rather than
   // every block -- but it does run on the audio thread, which is the price of
   // a filter that can be swept.
-  void design(float frequency, float q) {
+  void design(float frequency, float resonance, float gain) {
     _frequency = frequency;
-    _q = std::max(0.0001f, q);
+    _q = resonance;
+    _gain = gain;
+    const double q = std::max(0.0001f, resonance);
 
     // Above Nyquist there is no filter to design, so clamp rather than emit
     // coefficients that ring.
@@ -46,12 +51,14 @@ private:
         std::clamp(static_cast<double>(_frequency), 1.0, rate * 0.49);
     const double w0 = 2.0 * std::numbers::pi_v<double> * freq / rate;
     const double cosW0 = std::cos(w0);
-    const double alpha = std::sin(w0) / (2.0 * _q);
+    const double alpha = std::sin(w0) / (2.0 * q);
 
     double b0 = 0.0, b1 = 0.0, b2 = 0.0;
-    const double a0 = 1.0 + alpha;
-    const double a1 = -2.0 * cosW0;
-    const double a2 = 1.0 - alpha;
+    double a0 = 1.0 + alpha;
+    double a1 = -2.0 * cosW0;
+    double a2 = 1.0 - alpha;
+    const double a = std::pow(10.0, gain / 40.0);
+    const double slope = 2.0 * std::sqrt(a) * alpha;
 
     switch (_type) {
     case PhSignalFilterType::LowPass:
@@ -73,6 +80,34 @@ private:
       b0 = 1.0;
       b1 = -2.0 * cosW0;
       b2 = 1.0;
+      break;
+    case PhSignalFilterType::AllPass:
+      b0 = 1.0 - alpha;
+      b1 = -2.0 * cosW0;
+      b2 = 1.0 + alpha;
+      break;
+    case PhSignalFilterType::Peak:
+      b0 = 1.0 + alpha * a;
+      b1 = -2.0 * cosW0;
+      b2 = 1.0 - alpha * a;
+      a0 = 1.0 + alpha / a;
+      a2 = 1.0 - alpha / a;
+      break;
+    case PhSignalFilterType::LowShelf:
+      b0 = a * ((a + 1.0) - (a - 1.0) * cosW0 + slope);
+      b1 = 2.0 * a * ((a - 1.0) - (a + 1.0) * cosW0);
+      b2 = a * ((a + 1.0) - (a - 1.0) * cosW0 - slope);
+      a0 = (a + 1.0) + (a - 1.0) * cosW0 + slope;
+      a1 = -2.0 * ((a - 1.0) + (a + 1.0) * cosW0);
+      a2 = (a + 1.0) + (a - 1.0) * cosW0 - slope;
+      break;
+    case PhSignalFilterType::HighShelf:
+      b0 = a * ((a + 1.0) + (a - 1.0) * cosW0 + slope);
+      b1 = -2.0 * a * ((a - 1.0) + (a + 1.0) * cosW0);
+      b2 = a * ((a + 1.0) + (a - 1.0) * cosW0 - slope);
+      a0 = (a + 1.0) - (a - 1.0) * cosW0 + slope;
+      a1 = 2.0 * ((a - 1.0) - (a + 1.0) * cosW0);
+      a2 = (a + 1.0) - (a - 1.0) * cosW0 - slope;
       break;
     }
 
@@ -107,10 +142,11 @@ public:
   }
 
   void process(const PhAudioProcessBlock &block) override {
-    const float frequency = block.params ? block.params[kParamFrequency] : 0.0f;
-    const float resonance = block.params ? block.params[kParamResonance] : 0.0f;
-    if (frequency != _frequency || resonance != _q)
-      design(frequency, resonance);
+    const float frequency = phParameter(block, kParamFrequency);
+    const float resonance = phParameter(block, kParamResonance);
+    const float gain = phParameter(block, kParamGain);
+    if (frequency != _frequency || resonance != _q || gain != _gain)
+      design(frequency, resonance, gain);
 
     const int channels = std::min({block.inputChannels, block.outputChannels,
                                    static_cast<int>(_state.size())});
@@ -142,11 +178,12 @@ struct PhSignalBiquadNode::Impl {
   PhSignalFilterType type = PhSignalFilterType::LowPass;
   float frequency = 1000.0f;
   float resonance = 0.707f; // Butterworth: flat, no peak at the corner
+  float gain = 0.0f;
   std::shared_ptr<PhAudioParameters> parameters =
       std::make_shared<PhAudioParameters>(kParamCount);
 
   void publish() const {
-    const float values[kParamCount] = {frequency, resonance};
+    const float values[kParamCount] = {frequency, resonance, gain};
     parameters->publish(values, kParamCount);
   }
 };
@@ -189,6 +226,22 @@ void PhSignalBiquadNode::setResonance(float q) {
   notifyPropertyChanged("resonance");
 }
 
+float PhSignalBiquadNode::gain() const { return _impl->gain; }
+void PhSignalBiquadNode::setGain(float decibels) {
+  decibels = std::isfinite(decibels) ? std::clamp(decibels, -60.0f, 60.0f) : 0;
+  if (_impl->gain == decibels)
+    return;
+  _impl->gain = decibels;
+  _impl->publish();
+  notifyPropertyChanged("gain");
+}
+
+bool PhSignalBiquadNode::hasGain() const {
+  return _impl->type == PhSignalFilterType::Peak ||
+         _impl->type == PhSignalFilterType::LowShelf ||
+         _impl->type == PhSignalFilterType::HighShelf;
+}
+
 std::unique_ptr<PhAudioProcessor>
 PhSignalBiquadNode::createProcessor(const PhAudioProcessSetup &) const {
   return std::make_unique<BiquadProcessor>(_impl->type);
@@ -211,7 +264,11 @@ PH_REGISTRATION {
       .value("LowPass", PhSignalFilterType::LowPass)
       .value("HighPass", PhSignalFilterType::HighPass)
       .value("BandPass", PhSignalFilterType::BandPass)
-      .value("Notch", PhSignalFilterType::Notch);
+      .value("Notch", PhSignalFilterType::Notch)
+      .value("AllPass", PhSignalFilterType::AllPass)
+      .value("Peak", PhSignalFilterType::Peak)
+      .value("LowShelf", PhSignalFilterType::LowShelf)
+      .value("HighShelf", PhSignalFilterType::HighShelf);
 
   PhType<PhSignalBiquadNode>("SignalBiquadNode")
       .module("Graph")
@@ -224,5 +281,16 @@ PH_REGISTRATION {
       .property("frequency", &PhSignalBiquadNode::frequency,
                 &PhSignalBiquadNode::setFrequency)
       .property("resonance", &PhSignalBiquadNode::resonance,
-                &PhSignalBiquadNode::setResonance);
+                &PhSignalBiquadNode::setResonance)
+      .property("gain", &PhSignalBiquadNode::gain, &PhSignalBiquadNode::setGain)
+      .meta(PhMeta::Description,
+            "How far a Peak or a shelf raises its part, or lowers it below 0.")
+      .meta(PhMeta::Unit, "dB")
+      .meta(PhMeta::EditorVisibleWhen, "hasGain")
+      .meta(PhMeta::Min, -60.0)
+      .meta(PhMeta::Max, 60.0)
+      .meta(PhMeta::Step, 0.5)
+      .readOnlyProperty("hasGain", &PhSignalBiquadNode::hasGain)
+      .meta(PhMeta::Description, "Whether this type has a gain.")
+      .meta(PhMeta::EditorVisible, false);
 }

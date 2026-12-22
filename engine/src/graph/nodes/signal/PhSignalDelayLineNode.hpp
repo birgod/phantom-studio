@@ -6,7 +6,9 @@
 #include <memory>
 
 // Gives back what it was given, `time` seconds later. The time may be moved
-// while it sounds: what is held is then read faster or slower, as tape is.
+// while it sounds: what is held is then read faster or slower, as tape is. What
+// comes in at `modulation` is added to it, in seconds: a slow oscillator a few
+// thousandths wide there is a chorus, or a flanger.
 //
 // It is also what lets a patch feed itself: an echo is a loop with a Delay Line
 // and a gain below 1 in it, and whatever else is put in the loop colours each

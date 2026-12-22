@@ -23,8 +23,10 @@ enum class PhSignalRole {
 // The two halves of a node that a loop runs through
 // (PhSignalGraphNode::createLoopEnds).
 struct PhSignalLoopEnds {
-  std::unique_ptr<PhAudioProcessor> read;  // no input; before the loop
-  std::unique_ptr<PhAudioProcessor> write; // no output; after it
+  // Before the loop; given every signal input but the first.
+  std::unique_ptr<PhAudioProcessor> read;
+  // After it; given the first, and has no output.
+  std::unique_ptr<PhAudioProcessor> write;
 };
 
 /**
@@ -91,9 +93,9 @@ public:
                           deviceChannels);
   }
 
-  // Whether a loop may run through this node, which then holds back what it is
-  // given by a block or more (a delay line). A chain runs a block at a time, so
-  // a loop with no such node in it means nothing.
+  // Whether a loop may run through this node's first signal input, which it
+  // then holds back by a block or more (a delay line). A chain runs a block at
+  // a time, so a loop with no such node in it means nothing.
   virtual bool canCloseLoop() const { return false; }
   // Asked in place of createProcessor() when one does: the two ends share what
   // is held, one giving what the last blocks left and one keeping this one's.
@@ -101,6 +103,11 @@ public:
   createLoopEnds(const PhAudioProcessSetup & /*setup*/) const {
     return {};
   }
+
+  // Whether it works for what it hears rather than for what it gives: a
+  // recorder, a meter. Such a node runs with nothing wired to its outputs,
+  // which is all that would otherwise bring it into the chain.
+  virtual bool isListener() const { return false; }
 
   // Numbers the processor reads every block. A node that has these can change
   // what it sounds like without the chain being rebuilt -- which is the only
