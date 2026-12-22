@@ -78,17 +78,26 @@ impl Value {
         // The handles come with it: an object read is the script's to keep.
         let result = Value::read(&value, true);
         if let Some(host) = host() {
-            if !value.text.is_null() {
-                (host.free_string)(value.text);
-            }
-            if !value.type_name.is_null() {
-                (host.free_string)(value.type_name);
-            }
-            if !value.items.is_null() {
-                (host.free_list)(value.items);
-            }
+            Value::free_from_host(host, &value);
         }
         result
+    }
+
+    // Each element of a list has strings of its own: freeing only the list
+    // leaks them.
+    unsafe fn free_from_host(host: &PhScriptHostApi, value: &PhScriptValue) {
+        if !value.text.is_null() {
+            (host.free_string)(value.text);
+        }
+        if !value.type_name.is_null() {
+            (host.free_string)(value.type_name);
+        }
+        if !value.items.is_null() {
+            for i in 0..value.count.max(0) as isize {
+                Value::free_from_host(host, &*value.items.offset(i));
+            }
+            (host.free_list)(value.items);
+        }
     }
 
     /// Reads without taking ownership of anything, for a value the caller still
@@ -247,10 +256,8 @@ pub unsafe fn free_wire(value: PhScriptValue) {
         drop(CString::from_raw(value.type_name as *mut c_char));
     }
     if !value.items.is_null() && value.count > 0 {
-        let slice = std::slice::from_raw_parts_mut(
-            value.items as *mut PhScriptValue,
-            value.count as usize,
-        );
+        let slice =
+            std::slice::from_raw_parts_mut(value.items as *mut PhScriptValue, value.count as usize);
         let boxed = Box::from_raw(slice as *mut [PhScriptValue]);
         for element in boxed.iter() {
             free_wire(*element);
@@ -419,5 +426,135 @@ impl FromValue for Value {
 impl ToValue for Value {
     fn to_value(&self) -> Value {
         self.clone()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ffi::c_void;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    static STRINGS: AtomicUsize = AtomicUsize::new(0);
+    static LISTS: AtomicUsize = AtomicUsize::new(0);
+
+    unsafe extern "C" fn free_string(text: *const c_char) {
+        drop(CString::from_raw(text as *mut c_char));
+        STRINGS.fetch_sub(1, Ordering::SeqCst);
+    }
+    // The test's lists are leaked: freeing one needs its length.
+    unsafe extern "C" fn free_list(_: *const PhScriptValue) {
+        LISTS.fetch_sub(1, Ordering::SeqCst);
+    }
+    unsafe extern "C" fn get_property(
+        _: *mut c_void,
+        _: *const c_char,
+        _: *const c_char,
+    ) -> PhScriptValue {
+        PhScriptValue::default()
+    }
+    unsafe extern "C" fn set_property(
+        _: *mut c_void,
+        _: *const c_char,
+        _: *const c_char,
+        _: PhScriptValue,
+    ) -> i32 {
+        0
+    }
+    unsafe extern "C" fn call_method(
+        _: *mut c_void,
+        _: *const c_char,
+        _: *const c_char,
+        _: *const PhScriptValue,
+        _: i32,
+    ) -> PhScriptValue {
+        PhScriptValue::default()
+    }
+    unsafe extern "C" fn type_name(_: *mut c_void) -> *const c_char {
+        std::ptr::null()
+    }
+    unsafe extern "C" fn object(_: *mut c_void) {}
+    unsafe extern "C" fn create_object(
+        _: *const c_char,
+        _: *const PhScriptValue,
+        _: i32,
+    ) -> PhScriptValue {
+        PhScriptValue::default()
+    }
+    unsafe extern "C" fn log(_: i32, _: *const c_char) {}
+    unsafe extern "C" fn output(_: *const c_char, _: i32, _: *const c_char) {}
+    unsafe extern "C" fn log_at(_: i32, _: *const c_char, _: i32, _: *const c_char) {}
+    unsafe extern "C" fn same(object: *mut c_void) -> *mut c_void {
+        object
+    }
+    unsafe extern "C" fn is_alive(_: *mut c_void) -> i32 {
+        1
+    }
+    unsafe extern "C" fn connect_signal(
+        _: *mut c_void,
+        _: *const c_char,
+        _: unsafe extern "C" fn(*mut c_void, PhScriptValue),
+        _: *mut c_void,
+        _: unsafe extern "C" fn(*mut c_void),
+    ) -> u64 {
+        0
+    }
+    unsafe extern "C" fn disconnect_signal(_: *mut c_void, _: *const c_char, _: u64) {}
+    unsafe extern "C" fn emit_signal(_: *mut c_void, _: *const c_char, _: PhScriptValue) {}
+
+    fn host_string(text: &str) -> *const c_char {
+        STRINGS.fetch_add(1, Ordering::SeqCst);
+        CString::new(text).unwrap().into_raw()
+    }
+
+    fn host_list(items: Vec<PhScriptValue>) -> PhScriptValue {
+        LISTS.fetch_add(1, Ordering::SeqCst);
+        let count = items.len() as i32;
+        PhScriptValue {
+            kind: PH_VALUE_LIST,
+            items: Box::leak(items.into_boxed_slice()).as_ptr(),
+            count,
+            ..Default::default()
+        }
+    }
+
+    // Catches every allocation inside a list the engine answered with being
+    // handed back, not only the list itself.
+    #[test]
+    fn a_taken_list_gives_back_everything_inside_it() {
+        let api = PhScriptHostApi {
+            get_property,
+            set_property,
+            call_method,
+            type_name,
+            free_string,
+            free_list,
+            release_object: object,
+            create_object,
+            log,
+            output,
+            log_at,
+            retain_object: same,
+            is_alive,
+            object_key: same,
+            connect_signal,
+            disconnect_signal,
+            emit_signal,
+        };
+        unsafe { install_host(&api) };
+
+        let word = |text: &str| PhScriptValue {
+            kind: PH_VALUE_STRING,
+            text: host_string(text),
+            ..Default::default()
+        };
+        let inner = host_list(vec![word("c")]);
+        let outer = host_list(vec![word("a"), word("b"), inner]);
+
+        let value = unsafe { Value::take_from_host(outer) };
+
+        assert!(matches!(value, Value::List(ref items) if items.len() == 3));
+        assert_eq!(STRINGS.load(Ordering::SeqCst), 0);
+        assert_eq!(LISTS.load(Ordering::SeqCst), 0);
     }
 }

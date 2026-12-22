@@ -14,3 +14,10 @@ set_target_properties(PhantomRustTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhantomRustTest)
+
+# The crate's own tests: the half of the boundary that runs inside a script.
+add_test(NAME PhantomRustCrateTest
+    COMMAND ${CARGO_EXECUTABLE} test --offline --lib --quiet
+        --manifest-path ${CMAKE_CURRENT_SOURCE_DIR}/../crate/phantom/Cargo.toml)
+set_tests_properties(PhantomRustCrateTest PROPERTIES
+    ENVIRONMENT "CARGO_TARGET_DIR=${CMAKE_CURRENT_BINARY_DIR}/crate")
