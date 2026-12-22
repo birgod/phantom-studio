@@ -84,6 +84,57 @@ bool isPathInside(const fs::path &path, const fs::path &root,
   return true;
 }
 
+// How long an asset still loading is waited for before its files are touched.
+constexpr std::chrono::seconds kLoadWait{30};
+
+std::vector<std::shared_ptr<PhResource>>
+openResources(const PhResourceServer *server,
+              const std::vector<std::string> &ids) {
+  std::vector<std::shared_ptr<PhResource>> open;
+  for (const std::string &id : ids)
+    if (auto resource = server ? server->findById(id) : nullptr)
+      open.push_back(std::move(resource));
+  return open;
+}
+
+// Windows neither moves nor deletes a file while something reads it. So
+// `change` is done once none of `open` is loading, and again when a load that
+// began meanwhile stopped it. False when it could not be done.
+template <typename Change>
+bool changeFiles(const std::vector<std::shared_ptr<PhResource>> &open,
+                 const Change &change) {
+  const auto deadline = std::chrono::steady_clock::now() + kLoadWait;
+  const auto waitForLoads = [&] {
+    bool waited = false;
+    for (const auto &resource : open) {
+      const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(
+          deadline - std::chrono::steady_clock::now());
+      if (left.count() <= 0)
+        return false;
+      if (resource->loadStatus() != PhResourceStatus::Loading)
+        continue;
+      resource->waitLoaded(left);
+      waited = true;
+    }
+    return waited;
+  };
+  waitForLoads();
+  while (!change())
+    if (!waitForLoads())
+      return false;
+  return true;
+}
+
+// Why a file stayed where it was, as far as it can be told.
+void warnNotMoved(const std::string &from, const std::string &to) {
+  if (std::error_code ec; fs::exists(pathFromString(to), ec))
+    PH_LOG_WARN("PhAssetServer: cannot move '{}' -- '{}' is in the way", from,
+                to);
+  else
+    PH_LOG_WARN("PhAssetServer: cannot move '{}' to '{}' -- it may be in use",
+                from, to);
+}
+
 // Types whose "New" writes a file of their own format. Declared on the type,
 // so a plugin's text-ish resource behaves the same with no changes here.
 bool createsSourceFile(const std::string &typeName) {
@@ -1118,7 +1169,7 @@ PhAssetServer::pendingSave(const std::string &canonicalPath, bool forSaving) {
   const auto resource = baseline.resource.lock();
   if (resource && forSaving &&
       resource->loadStatus() == PhResourceStatus::Loading)
-    resource->waitLoaded(std::chrono::seconds(30));
+    resource->waitLoaded(kLoadWait);
   if (!resource || resource->loadStatus() == PhResourceStatus::Loading)
     return pending;
 
@@ -1340,8 +1391,15 @@ bool PhAssetServer::deleteAsset(const std::string &assetPath) {
   // reference asset points at is never touched.
   if (!source.empty()) {
     const std::string src = PhFile::resolvePath(source);
-    if (PhFile::exists(src))
-      PhFile::moveToTrash(src);
+    // Kept with its asset when it cannot go: left alone it is a file nothing
+    // in the project names.
+    if (PhFile::exists(src) &&
+        !changeFiles(openResources(resourceServer(), {id}),
+                     [&] { return PhFile::moveToTrash(src); })) {
+      PH_LOG_WARN("PhAssetServer: cannot delete '{}' -- '{}' may be in use",
+                  assetPath, src);
+      return false;
+    }
   }
   // A script asset also defined types. Told after the file is gone, so a
   // language that recompiles the project does it without the deleted script.
@@ -1374,45 +1432,44 @@ bool PhAssetServer::renameAsset(const std::string &assetPath,
   const fs::path resolved = pathFromString(PhFile::resolvePath(assetPath));
   const fs::path dir = resolved.parent_path();
 
+  const std::string newAssetPath =
+      pathString(dir / PhFilePath::fromUtf8(newBaseName + ".asset"));
+
+  PhAsset updated = *asset;
+  std::string data;
+  std::string newData;
   if (!asset->source.empty()) {
-    PhAsset updated = *asset;
     updated.originalName = newBaseName; // base name; extension is in source
 
     // Only a project-owned data file follows the rename; a reference asset just
     // takes the new display name and keeps pointing at the external file.
-    const std::string srcResolved = PhFile::resolvePath(asset->source);
-    if (asset->ownsSource() && PhFile::exists(srcResolved)) {
-      const fs::path srcPath = pathFromString(srcResolved);
-      const std::string newName = newBaseName + pathString(srcPath.extension());
-      const fs::path newSrc =
-          srcPath.parent_path() / PhFilePath::fromUtf8(newName);
-      if (PhFile::rename(srcResolved, pathString(newSrc))) {
-        updated.source = makeAssetSourcePath(pathString(newSrc));
-
-        // An already-open resource keeps its identity across a rename, so the
-        // reload below hands back the cached object rather than building a new
-        // one -- it has to be told where its file went. Without this it still
-        // points at the old name, and the next save writes the file back under
-        // it, which looks exactly like the rename never happened.
-        // Instance data was never handed to the resource, so there is nothing
-        // for it to follow.
-        if (PhResourceServer *rs = resourceServer();
-            rs && !isInstanceData(pathString(newSrc)))
-          if (auto resource = rs->findById(asset->id))
-            followSourceMove(asset->id, *resource, pathString(newSrc));
-      }
+    data = PhFile::resolvePath(asset->source);
+    if (asset->ownsSource() && PhFile::exists(data)) {
+      const fs::path dataPath = pathFromString(data);
+      const std::string newName =
+          newBaseName + pathString(dataPath.extension());
+      newData =
+          pathString(dataPath.parent_path() / PhFilePath::fromUtf8(newName));
     }
-    updated.save(assetPath);
   }
 
-  unloadAsset(assetPath);
-  const fs::path newAssetPath =
-      dir / PhFilePath::fromUtf8(newBaseName + ".asset");
-  if (!PhFile::rename(assetPath, pathString(newAssetPath)))
+  // Both or neither: an asset and its data keep one name.
+  if (!newData.empty() &&
+      !changeFiles(openResources(resourceServer(), {updated.id}),
+                   [&] { return PhFile::rename(data, newData); })) {
+    warnNotMoved(data, newData);
     return false;
-  if (!loadAsset(pathString(newAssetPath)))
+  }
+  if (!PhFile::rename(assetPath, newAssetPath)) {
+    warnNotMoved(assetPath, newAssetPath);
+    if (!newData.empty())
+      PhFile::rename(newData, data);
     return false;
-  notifyMoved(assetPath, pathString(newAssetPath));
+  }
+  relocate(assetPath, newAssetPath, updated, newData);
+  if (!findByPath(newAssetPath))
+    return false;
+  notifyMoved(assetPath, newAssetPath);
   return true;
 }
 
@@ -1471,7 +1528,8 @@ bool PhAssetServer::deleteFolder(const std::string &dirPath) {
       scripting->forgetScriptAsset(id);
   for (const std::string &p : contained)
     unloadAsset(p);
-  if (!PhFile::moveToTrash(dirPath))
+  if (!changeFiles(openResources(resourceServer(), containedIds),
+                   [&] { return PhFile::moveToTrash(dirPath); }))
     return false;
   notifyChanged({dirPath});
   return true;
@@ -1735,9 +1793,14 @@ std::string PhAssetServer::moveAsset(const std::string &assetPath,
   }
 
   if (!newData.empty() &&
-      !PhFile::rename(pathString(data), pathString(newData)))
+      !changeFiles(openResources(resourceServer(), {asset.id}), [&] {
+        return PhFile::rename(pathString(data), pathString(newData));
+      })) {
+    warnNotMoved(pathString(data), pathString(newData));
     return {};
+  }
   if (!PhFile::rename(assetPath, target)) {
+    warnNotMoved(assetPath, target);
     if (!newData.empty()) // put it back rather than split the pair
       PhFile::rename(pathString(newData), pathString(data));
     return {};
@@ -1761,12 +1824,18 @@ std::string PhAssetServer::moveFolder(const std::string &dirPath,
 
   // Taken before the move, while the registry's paths still exist.
   std::vector<std::pair<std::string, PhAsset>> contained;
+  std::vector<std::string> containedIds;
   for (const auto &[path, asset] : _byPath)
-    if (isPathInside(pathFromString(path), source, relative))
+    if (isPathInside(pathFromString(path), source, relative)) {
       contained.emplace_back(path, asset);
+      containedIds.push_back(asset.id);
+    }
 
-  if (!PhFile::rename(dirPath, target))
+  if (!changeFiles(openResources(resourceServer(), containedIds),
+                   [&] { return PhFile::rename(dirPath, target); })) {
+    warnNotMoved(dirPath, target);
     return {};
+  }
 
   // Each asset follows the folder. Its data does too when the data was in the
   // folder -- and since a project-owned file is named from the assets root, not
@@ -1792,6 +1861,9 @@ std::string PhAssetServer::moveFolder(const std::string &dirPath,
 void PhAssetServer::followSourceMove(const std::string &assetId,
                                      PhResource &resource,
                                      const std::string &newPath) {
+  // A load begun since the file went looked for it at its old place.
+  if (resource.loadStatus() == PhResourceStatus::Loading)
+    resource.waitLoaded(kLoadWait);
   const PhArchive before = editableState(resource);
   resource.sourceMoved(newPath);
   const PhArchive moved = changedMembers(before, editableState(resource));
@@ -1799,6 +1871,8 @@ void PhAssetServer::followSourceMove(const std::string &assetId,
   if (auto it = _baselines.find(assetId);
       it != _baselines.end() && it->second.state && moved.isObject())
     it->second.state = withMembers(*it->second.state, moved);
+  if (resource.loadStatus() == PhResourceStatus::Failed)
+    resource.requestLoad();
 }
 
 void PhAssetServer::reviveAbsentValues() {
@@ -1868,8 +1942,11 @@ void PhAssetServer::relocate(const std::string &oldPath,
                              const std::string &newData) {
   if (!newData.empty()) {
     asset.source = makeAssetSourcePath(newData);
-    // An open resource keeps its identity across the move and has to be told
-    // where its file went, exactly as on a rename (see renameAsset).
+    // An open resource keeps its identity across the move, so loadAsset below
+    // hands back the cached object -- it has to be told where its file went.
+    // Without this the next save writes the file back at its old place, which
+    // looks exactly like the move never happened. Instance data was never
+    // handed to the resource, so there is nothing for it to follow.
     if (PhResourceServer *rs = resourceServer(); rs && !isInstanceData(newData))
       if (auto resource = rs->findById(asset.id))
         followSourceMove(asset.id, *resource, newData);

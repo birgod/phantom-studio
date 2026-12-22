@@ -109,6 +109,23 @@ TEST(PhFileTest, CopiesAndRenamesFiles) {
   EXPECT_TRUE(PhFile::remove("cache://renamed.bin"));
 }
 
+// A scanner or an indexer holds a new file for a moment, and Windows renames
+// none that is held.
+TEST(PhFileTest, ARenameOutlastsAMomentsHold) {
+  const auto root = tempRoot("phantom-file-held-test");
+  std::ofstream(root / "held.txt") << "held";
+  std::ifstream holder(root / "held.txt");
+  ASSERT_TRUE(holder.is_open());
+  std::thread letsGo([&] {
+    std::this_thread::sleep_for(std::chrono::milliseconds(60));
+    holder.close();
+  });
+  EXPECT_TRUE(PhFile::rename((root / "held.txt").string(),
+                             (root / "renamed.txt").string()));
+  letsGo.join();
+  EXPECT_TRUE(fs::exists(root / "renamed.txt"));
+}
+
 TEST(PhFileTest, HandlesUtf8Paths) {
   const auto root = tempRoot("phantom-file-utf8-test");
   PhFilePath::setUserRoot(root / "user");

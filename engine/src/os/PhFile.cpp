@@ -12,6 +12,8 @@
 #include <windows.h>
 #include <shellapi.h>
 // clang-format on
+#include <chrono>
+#include <thread>
 #elif defined(PH_PLATFORM_LINUX) || defined(PH_PLATFORM_MACOS)
 #include <chrono>
 #include <ctime>
@@ -488,7 +490,18 @@ bool PhFile::rename(const std::string &from, const std::string &to) {
     std::filesystem::create_directories(parent, ec);
   if (ec)
     return false;
-  std::filesystem::rename(PhFilePath::resolve(from), resolvedTo, ec);
+  const auto resolvedFrom = PhFilePath::resolve(from);
+  std::filesystem::rename(resolvedFrom, resolvedTo, ec);
+#if defined(PH_PLATFORM_WINDOWS)
+  // A scanner or an indexer briefly holding the file, or one in the folder,
+  // refuses the move; it lets go within moments.
+  for (int retry = 0; retry < 10 && (ec.value() == ERROR_SHARING_VIOLATION ||
+                                     ec.value() == ERROR_ACCESS_DENIED);
+       ++retry) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    std::filesystem::rename(resolvedFrom, resolvedTo, ec);
+  }
+#endif
   return !ec;
 }
 

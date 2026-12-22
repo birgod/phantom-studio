@@ -19,7 +19,9 @@
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <memory>
+#include <string>
 #include <thread>
 
 #include <gtest/gtest.h>
@@ -1222,7 +1224,127 @@ struct Session {
   ~Session() { rs.finalize(); }
 };
 
+// Reads its file on a loading thread and takes its time over it, the file open
+// all the while: a big picture on a slow disk.
+class SlowResource : public PhResource {
+public:
+  std::string path;
+  std::string content;
+  std::atomic<bool> reading{false};
+
+  bool loadSource(const std::string &source) override {
+    path = source;
+    return true;
+  }
+  void sourceMoved(const std::string &newPath) override { path = newPath; }
+  bool loadsInBackground() const override { return true; }
+
+protected:
+  void onLoad() override {
+    std::ifstream in(PhFilePath::resolve(path), std::ios::binary);
+    reading = true;
+    std::this_thread::sleep_for(std::chrono::milliseconds(150));
+    std::getline(in, content);
+  }
+};
+
+PH_REGISTRATION {
+  PhType<SlowResource>("TestSlowResource").constructor<>().base<PhResource>();
+}
+
+// A project with one such asset in assets/in, opened: `name`.asset beside its
+// data, `name`.slow.
+struct SlowProject : TempProject {
+  fs::path dir = assets / "in";
+  std::unique_ptr<Session> session;
+  std::shared_ptr<SlowResource> resource;
+
+  explicit SlowProject(bool untilItReads = true) {
+    PhFilePath::setAssetsRoot(assets.string());
+    fs::create_directories(dir);
+    std::ofstream(dir / "Slow.slow") << "all of it";
+    PhAsset asset;
+    asset.id = PhAsset::generateId();
+    asset.typeName = "TestSlowResource";
+    asset.originalName = "Slow";
+    asset.source = "assets://in/Slow.slow";
+    EXPECT_TRUE(asset.save((dir / "Slow.asset").string()));
+    session = std::make_unique<Session>(assets);
+    resource = std::dynamic_pointer_cast<SlowResource>(
+        session->as.openAsset((dir / "Slow.asset").string()));
+    while (untilItReads && resource && !resource->reading)
+      std::this_thread::yield();
+  }
+  // It has what its file holds, wherever the file went meanwhile.
+  void expectRead() const {
+    ASSERT_NE(resource, nullptr);
+    EXPECT_TRUE(resource->waitLoaded(std::chrono::seconds(5)));
+    EXPECT_EQ(resource->content, "all of it");
+  }
+};
+
 } // namespace
+
+// Windows moves no file something is reading. An asset still loading is waited
+// for: its data goes with it, whatever is done to it.
+TEST(PhAssetWhileLoadingTest, ARenameTakesTheData) {
+  for (const bool reading : {true, false}) {
+    SlowProject p(reading);
+    ASSERT_NE(p.resource, nullptr);
+    ASSERT_TRUE(
+        p.session->as.renameAsset((p.dir / "Slow.asset").string(), "Other"));
+    EXPECT_TRUE(fs::exists(p.dir / "Other.asset"));
+    EXPECT_TRUE(fs::exists(p.dir / "Other.slow"));
+    EXPECT_FALSE(fs::exists(p.dir / "Slow.slow"));
+    p.expectRead();
+  }
+}
+
+TEST(PhAssetWhileLoadingTest, AMoveTakesTheData) {
+  SlowProject p;
+  ASSERT_NE(p.resource, nullptr);
+  EXPECT_FALSE(
+      p.session->as.move((p.dir / "Slow.asset").string(), p.assets.string())
+          .empty());
+  EXPECT_TRUE(fs::exists(p.assets / "Slow.asset"));
+  EXPECT_TRUE(fs::exists(p.assets / "Slow.slow"));
+  p.expectRead();
+}
+
+TEST(PhAssetWhileLoadingTest, AFolderIsRenamed) {
+  SlowProject p;
+  ASSERT_NE(p.resource, nullptr);
+  EXPECT_TRUE(p.session->as.renameFolder(p.dir.string(), "out"));
+  EXPECT_TRUE(fs::exists(p.assets / "out" / "Slow.slow"));
+  p.expectRead();
+}
+
+TEST(PhAssetWhileLoadingTest, ADeleteTakesTheData) {
+  SlowProject p;
+  ASSERT_NE(p.resource, nullptr);
+  EXPECT_TRUE(p.session->as.deleteAsset((p.dir / "Slow.asset").string()));
+  EXPECT_FALSE(fs::exists(p.dir / "Slow.asset"));
+  EXPECT_FALSE(fs::exists(p.dir / "Slow.slow")) << "left without its asset";
+}
+
+// A rename that cannot be done whole is not done: neither the asset nor its
+// data is left under a name of its own.
+TEST(PhAssetServerTest, ARenameIsWholeOrNotAtAll) {
+  for (const char *inTheWay : {"Other.slow", "Other.asset"}) {
+    SlowProject p;
+    p.expectRead();
+    // No file replaces a folder with something in it.
+    fs::create_directories(p.dir / inTheWay / "full");
+    const std::string asset = (p.dir / "Slow.asset").string();
+    EXPECT_FALSE(p.session->as.renameAsset(asset, "Other")) << inTheWay;
+    EXPECT_TRUE(fs::exists(p.dir / "Slow.asset")) << inTheWay;
+    EXPECT_TRUE(fs::exists(p.dir / "Slow.slow")) << inTheWay;
+    const PhAsset *known = p.session->as.findByPath(asset);
+    ASSERT_NE(known, nullptr) << inTheWay;
+    EXPECT_EQ(known->originalName, "Slow") << inTheWay;
+    EXPECT_EQ(PhAsset::load(asset).source, "assets://in/Slow.slow") << inTheWay;
+  }
+}
 
 // An imported resource is rebuilt from its file every time it opens, so what
 // was changed on it has to be kept somewhere else -- the .asset, as what
