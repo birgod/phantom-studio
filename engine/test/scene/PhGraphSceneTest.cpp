@@ -103,6 +103,7 @@
 #include <scene/composite/components/PhMediaPlayerLayerComponent.hpp>
 #include <scene/graph/PhGraphScene.hpp>
 #include <scene/graph/nodes/scene/PhAssetNode.hpp>
+#include <scene/graph/nodes/scene/PhCallMethodNode.hpp>
 #include <scene/graph/nodes/scene/PhGetPropertyNode.hpp>
 #include <scene/graph/nodes/scene/PhSetPropertyNode.hpp>
 #include <serialization/PhArchive.hpp>
@@ -1381,6 +1382,7 @@ TEST(PhGraphDataflowTest, BuiltinNodeExecutionPolicies) {
   expectNodePolicy<PhManualTriggerNode>(P::Manual, "ManualTriggerNode");
 
   expectNodePolicy<PhAgentNode>(P::EveryFrame, "AgentNode");
+  expectNodePolicy<PhCallMethodNode>(P::EveryFrame, "CallMethodNode");
   expectNodePolicy<PhDateTimeNode>(P::EveryFrame, "DateTimeNode");
   expectNodePolicy<PhGetPropertyNode>(P::EveryFrame, "GetPropertyNode");
   expectNodePolicy<PhHttpServerNode>(P::EveryFrame, "HttpServerNode");

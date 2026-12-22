@@ -22,16 +22,7 @@
 #include <algorithm>
 #include <map>
 
-namespace {
-
-// A declared type as the graph names it. The vocabulary is the graph's own
-// ("number" covers every width of number, and a connection is allowed when the
-// words match), so it is spelled here rather than in each language backend --
-// which knows the declared type and nothing about pins.
-//
-// Anything unlisted is "any", which connects to everything: an annotation the
-// graph has no word for should not stop a wire from being drawn.
-std::string portDataTypeOf(const PhTypeInfo *type) {
+std::string phPortDataTypeOf(const PhTypeInfo *type) {
   if (!type)
     return "any";
   // Integers by the names reflection gives them (PhTypeTraits::integerName).
@@ -52,6 +43,8 @@ std::string portDataTypeOf(const PhTypeInfo *type) {
     return it->second;
   return "any";
 }
+
+namespace {
 
 const PhScriptClass *scriptClassOf(const PhObject &object) {
   return PhScriptType::classOf(object.typeInfo());
@@ -463,7 +456,7 @@ void PhGraphNode::onScriptClassChanged() {
     const std::string dataType =
         declared.exec
             ? "exec"
-            : (declared.dataType.empty() ? portDataTypeOf(declared.type)
+            : (declared.dataType.empty() ? phPortDataTypeOf(declared.type)
                                          : declared.dataType);
 
     // Adopted rather than rebuilt: the port id is what a connection refers to
@@ -557,7 +550,7 @@ PhGraphPort *PhGraphNode::exposeProperty(const std::string &property) {
   // anything; the rest are what their type says.
   const bool byText = info->refType() || info->enumInfo();
   PhGraphPort *pin =
-      addInput(property, byText ? "any" : portDataTypeOf(info->type()));
+      addInput(property, byText ? "any" : phPortDataTypeOf(info->type()));
   pin->setDrivesProperty(property);
   return pin;
 }

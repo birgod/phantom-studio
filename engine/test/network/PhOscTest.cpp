@@ -190,3 +190,54 @@ TEST(PhOscNodes, ASendReachesAReceiveAndEveryMessageIsCounted) {
   send.stopNode();
   server.finalize();
 }
+
+TEST(PhOscNodes, AReceiveLearnsTheAddressOfTheNextMessage) {
+  PhNetworkServer server;
+  ASSERT_TRUE(server.initialize());
+  const uint16_t port = freeUdpPort();
+
+  PhOscReceiveNode receive;
+  receive.setNetworkServer(&server);
+  receive.setPort(port);
+  receive.setAddress("/old");
+  receive.startNode();
+  const auto runUntil = [&](const auto &done) {
+    for (int i = 0; i < 200 && !done(); ++i) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+      receive.process();
+    }
+    return done();
+  };
+  const auto address = [&] {
+    return receive.findOutput("address")->value().toString();
+  };
+
+  // One that has come but is not read yet is not the next one.
+  sendTo(port, phOscEncode({"/old", {PhVariant(int32_t{1})}}));
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  receive.setLearn(true);
+  receive.process();
+  EXPECT_TRUE(receive.learn());
+
+  // The first of a bundle; the rest of it was for others.
+  const std::vector<PhOscMessage> bundle = {{"/fader/3", {PhVariant(0.5f)}},
+                                            {"/fader/4", {PhVariant(0.9f)}}};
+  sendTo(port, phOscEncodeBundle(bundle));
+  ASSERT_TRUE(runUntil([&] { return !receive.learn(); }));
+  EXPECT_EQ(receive.address(), "/fader/3");
+  EXPECT_EQ(address(), "/fader/3");
+  EXPECT_EQ(receive.findOutput("count")->value().toInteger(), 1)
+      << "the message it learns from counts";
+  EXPECT_FLOAT_EQ(
+      static_cast<float>(receive.findOutput("value")->value().toReal()), 0.5f);
+
+  // And from then on it is the only one.
+  sendTo(port, phOscEncode({"/fader/4", {PhVariant(0.1f)}}));
+  sendTo(port, phOscEncode({"/fader/3", {PhVariant(0.7f)}}));
+  ASSERT_TRUE(runUntil(
+      [&] { return receive.findOutput("value")->value().toReal() > 0.6; }));
+  EXPECT_EQ(address(), "/fader/3");
+  EXPECT_EQ(receive.address(), "/fader/3");
+  receive.stopNode();
+  server.finalize();
+}

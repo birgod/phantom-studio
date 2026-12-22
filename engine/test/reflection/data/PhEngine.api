@@ -1424,6 +1424,7 @@ type Graph.OpticalFlowNode : AsyncGraphNode
 type Graph.OscReceiveNode : GraphNode
   constructor()
   property address: string
+  property learn: bool [transient]
   property port: int
 type Graph.OscSendNode : GraphNode
   constructor()
@@ -5567,6 +5568,12 @@ type SceneComposite.WarpLayerComponent : LayerComponent
 type SceneGraph.AssetNode : GraphNode
   constructor()
   property asset: Ref<Resource>
+type SceneGraph.CallMethodNode : GraphNode
+  constructor()
+  method methodOptions() -> string [reads]
+  property asset: Ref<Resource>
+  property method: string
+  property targetId: string
 type SceneGraph.ForwardKinematicsNode : KinematicsNode
   constructor()
 type SceneGraph.GetPropertyNode : GraphNode
@@ -6177,6 +6184,13 @@ node BoolNode
   input a: bool
   input b: bool
   output out: bool
+node CallMethodNode
+  input trigger: exec
+  output done: exec
+  output error: string
+  output failed: exec
+  output result: any
+  output waiting: number
 node CameraFromPointsNode
   input image: image
   input imagePoints: tensor

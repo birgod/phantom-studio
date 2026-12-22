@@ -16,6 +16,16 @@ class PhGraphRun;
 class PhGraphRunHandoff;
 class PhGraph;
 class PhContainerNode;
+class PhTypeInfo;
+
+// A declared type as the graph names it. The vocabulary is the graph's own
+// ("number" covers every width of number, and a connection is allowed when the
+// words match), so it is spelled here rather than in each language backend --
+// which knows the declared type and nothing about pins.
+//
+// Anything unlisted is "any", which connects to everything: an annotation the
+// graph has no word for should not stop a wire from being drawn.
+PH_API std::string phPortDataTypeOf(const PhTypeInfo *type);
 
 enum class PhGraphExecutionPolicy {
   EveryFrame,

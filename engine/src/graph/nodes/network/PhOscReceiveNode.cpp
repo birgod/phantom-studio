@@ -19,12 +19,23 @@ constexpr size_t kMaxPending = 4096;
 struct PhOscReceiveNode::Impl {
   int port = 9000;
   std::string address;
+  bool learn = false;
   PhNetworkServer *injected = nullptr;
 
   std::mutex mutex;
   std::string pattern; // what the network thread matches against
   std::vector<PhOscMessage> pending;
   bool warned = false;
+
+  // Tells the network thread what is wanted now: all of it while learning.
+  // What came for another address is not this one's.
+  void listen() {
+    std::lock_guard lock(mutex);
+    pattern = learn ? std::string() : address;
+    std::erase_if(pending, [this](const PhOscMessage &message) {
+      return !phOscMatch(pattern, message.address);
+    });
+  }
 
   PhNetworkServer *server = nullptr;
   PhNetworkServer::UdpSubscription subscription = 0;
@@ -55,11 +66,22 @@ void PhOscReceiveNode::setAddress(const std::string &pattern) {
   if (_impl->address == pattern)
     return;
   _impl->address = pattern;
-  {
-    std::lock_guard lock(_impl->mutex);
-    _impl->pattern = pattern;
-  }
+  _impl->listen();
   notifyPropertyChanged("address");
+}
+
+bool PhOscReceiveNode::learn() const { return _impl->learn; }
+void PhOscReceiveNode::setLearn(bool learn) {
+  if (_impl->learn == learn)
+    return;
+  _impl->learn = learn;
+  if (learn) {
+    // The next message: not one that is waiting already.
+    std::lock_guard lock(_impl->mutex);
+    _impl->pending.clear();
+  }
+  _impl->listen();
+  notifyPropertyChanged("learn");
 }
 
 void PhOscReceiveNode::setNetworkServer(PhNetworkServer *server) {
@@ -75,8 +97,8 @@ void PhOscReceiveNode::onStart() {
   {
     std::lock_guard lock(_impl->mutex);
     _impl->pending.clear();
-    _impl->pattern = _impl->address;
   }
+  _impl->listen();
   _impl->server = server;
   Impl *impl = _impl.get();
   _impl->subscription = server->subscribeUdp(
@@ -117,6 +139,13 @@ void PhOscReceiveNode::process() {
     std::lock_guard lock(_impl->mutex);
     messages.swap(_impl->pending);
   }
+  if (_impl->learn && !messages.empty()) {
+    setAddress(messages.front().address);
+    setLearn(false);
+    std::erase_if(messages, [this](const PhOscMessage &message) {
+      return !phOscMatch(_impl->address, message.address);
+    });
+  }
   findOutput("count")->setValue(static_cast<int64_t>(messages.size()));
   if (messages.empty())
     return;
@@ -139,6 +168,11 @@ PH_REGISTRATION {
       .typeMeta(PhMeta::Label, "OSC Receive")
       .property("port", &PhOscReceiveNode::port, &PhOscReceiveNode::setPort)
       .meta(PhMeta::Description, "The UDP port to listen on.")
+      .property("learn", &PhOscReceiveNode::learn, &PhOscReceiveNode::setLearn)
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::Description,
+            "Turn on, then move the control on the other side: the node takes "
+            "on the address of the next message. Works while the graph runs.")
       .property("address", &PhOscReceiveNode::address,
                 &PhOscReceiveNode::setAddress)
       .meta(PhMeta::Description,

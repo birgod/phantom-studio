@@ -7,6 +7,7 @@
 
 class PhImage;
 class PhJsonRpcPeer;
+class PhParameterInfo;
 class PhPropertyInfo;
 class PhTypeInfo;
 class PhVariant;
@@ -86,6 +87,11 @@ public:
   static bool isReadOnlyCall(const Json &params);
   // Whether it names a method marked PhMeta::ChangesProject. Opens nothing.
   static bool isProjectCall(const Json &params);
+  // A loose value -- a string, a number, a list -- as what a parameter takes:
+  // an enum by its name, an object by its id. Throws PhJsonRpcPeer::Error or a
+  // std::exception when it cannot be one.
+  static PhVariant toArgument(const PhVariant &value,
+                              const PhParameterInfo &parameter);
 
   // Build an instance from { args?: [], kwargs?: {} }, coercing each argument
   // to the constructor's declared type (an id becomes the object it names).

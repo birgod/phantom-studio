@@ -51,6 +51,7 @@
 #include <scene/composite/components/PhMediaPlayerLayerComponent.hpp>
 #include <scene/composite/components/PhShaderGraphLayerComponent.hpp>
 #include <scene/composite/components/PhWarpLayerComponent.hpp>
+#include <scene/graph/nodes/scene/PhCallMethodNode.hpp>
 #include <scene/graph/nodes/scene/PhSetPropertyNode.hpp>
 #include <scripting/PhScriptHost.hpp>
 #include <scripting/PhScriptMeta.hpp>
@@ -954,6 +955,25 @@ TEST_F(PhPropertyEditsTest, AGroupsInputsAreSetWhereItIsPlaced) {
                        .toDouble(),
                    0.8);
   EXPECT_FALSE(phMakeValueEdit(&group, "pin:gone", 1.0));
+}
+
+// A method is chosen from those its target has, and its parameters are typed
+// where it is called.
+TEST_F(PhPropertyEditsTest, ACalledMethodsArgumentsAreRows) {
+  PhCallMethodNode node;
+  node.setAsset(std::static_pointer_cast<PhResource>(
+      std::make_shared<PhMovieResource>()));
+  EXPECT_FALSE(hasProperty(phGraphNodeProperties(&node), "pin:position"));
+  node.addInput("position", "number");
+  const auto edit = phMakeValueEdit(&node, "pin:position", 2.5);
+  ASSERT_TRUE(edit.has_value());
+  edit->target.get()->setProperty(edit->name, edit->value);
+  EXPECT_DOUBLE_EQ(rowNamed(phGraphNodeProperties(&node), "pin:position")
+                       .value("value")
+                       .toDouble(),
+                   2.5);
+  // The pulse is no setting.
+  EXPECT_FALSE(hasProperty(phGraphNodeProperties(&node), "pin:trigger"));
 }
 
 // ⚠️ An object reference stores the id it was given. The panel resolved every

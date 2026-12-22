@@ -390,15 +390,8 @@ std::vector<PhVariant> argsFromJson(const Json &params,
     std::vector<PhVariant> args;
     for (const auto &arg : params["args"].elements())
       args.push_back(PhReflectionRpc::fromJson(arg));
-    for (size_t i = 0; i < args.size() && i < types.size(); ++i) {
-      if (i < parameters.size()) {
-        if (const PhEnumInfo *enumInfo = parameters[i].enumInfo()) {
-          args[i] = coerceEnum(args[i], enumInfo);
-          continue;
-        }
-      }
-      args[i] = coerce(args[i], types[i]);
-    }
+    for (size_t i = 0; i < args.size() && i < parameters.size(); ++i)
+      args[i] = PhReflectionRpc::toArgument(args[i], parameters[i]);
     return args;
   }
 
@@ -414,17 +407,7 @@ std::vector<PhVariant> argsFromJson(const Json &params,
   bool hasSupplied = false;
 
   auto markSupplied = [&](size_t index, PhVariant value) {
-    if (index < parameters.size()) {
-      if (const PhEnumInfo *enumInfo = parameters[index].enumInfo()) {
-        values[index] = coerceEnum(value, enumInfo);
-      } else {
-        values[index] =
-            coerce(value, index < types.size() ? types[index] : nullptr);
-      }
-    } else {
-      values[index] =
-          coerce(value, index < types.size() ? types[index] : nullptr);
-    }
+    values[index] = PhReflectionRpc::toArgument(value, parameters[index]);
     supplied[index] = true;
     lastSupplied = hasSupplied ? std::max(lastSupplied, index) : index;
     hasSupplied = true;
@@ -1047,6 +1030,13 @@ bool PhReflectionRpc::isReadOnlyCall(const Json &params) {
 
 bool PhReflectionRpc::isProjectCall(const Json &params) {
   return callIs(params, PhMeta::ChangesProject);
+}
+
+PhVariant PhReflectionRpc::toArgument(const PhVariant &value,
+                                      const PhParameterInfo &parameter) {
+  if (const PhEnumInfo *enumInfo = parameter.enumInfo())
+    return coerceEnum(value, enumInfo);
+  return coerce(value, parameter.typeId());
 }
 
 Json PhReflectionRpc::callMethod(const Json &params) {

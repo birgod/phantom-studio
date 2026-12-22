@@ -28,6 +28,10 @@ public:
   void setPort(int port);
   const std::string &address() const;
   void setAddress(const std::string &pattern);
+  // Takes on the address of the next message that comes, whatever it is, and
+  // is off again.
+  bool learn() const;
+  void setLearn(bool learn);
 
   // Testing: a server other than the engine's.
   void setNetworkServer(PhNetworkServer *server);

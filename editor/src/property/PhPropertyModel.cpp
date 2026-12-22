@@ -104,6 +104,7 @@
 #include <scene/PhSceneRuntime.hpp>
 #include <scene/PhSceneServer.hpp>
 #include <scene/graph/PhGraphScene.hpp>
+#include <scene/graph/nodes/scene/PhCallMethodNode.hpp>
 #include <scripting/PhScriptHost.hpp>
 #include <scripting/PhScriptNaming.hpp>
 #include <scripting/PhScriptType.hpp>
@@ -4707,8 +4708,8 @@ constexpr std::string_view kPinRow = "pin:";
 
 // The inputs of a group, and of a node that is another graph, are its
 // settings: one nothing is wired to is set here, and shows the graph's own
-// default until then.
-void appendPinRows(const PhContainerNode &node, QVariantList &rows) {
+// default until then. So are the arguments of a method that is called.
+void appendPinRows(const PhGraphNode &node, QVariantList &rows) {
   const auto *part = dynamic_cast<const PhGraphPartNode *>(&node);
   std::unordered_set<const PhGraphPort *> wired;
   if (const auto *container = node.owningContainer())
@@ -4716,7 +4717,8 @@ void appendPinRows(const PhContainerNode &node, QVariantList &rows) {
       wired.insert(wire->toPort());
   for (const auto *pin : node.inputs()) {
     // A picture, a sound: nothing to type.
-    if (pin->isExec() || wired.contains(pin) || !isTypedKind(pin->dataType()))
+    if (pin->isExec() || wired.contains(pin) || !isTypedKind(pin->dataType()) ||
+        !pin->drivesProperty().empty())
       continue;
     const auto *parameter = part ? part->input(pin->name()) : nullptr;
     const PhVariant value = pin->value().isValid() || !parameter
@@ -4738,8 +4740,9 @@ QVariantList phGraphNodeProperties(PhGraphNode *node) {
     return rows;
   appendGraphNodeRows(node->typeInfo(), node,
                       PhTypeRegistry::getType<PhGraphNode>(), rows, seen);
-  if (const auto *group = dynamic_cast<const PhContainerNode *>(node))
-    appendPinRows(*group, rows);
+  if (dynamic_cast<const PhContainerNode *>(node) ||
+      dynamic_cast<const PhCallMethodNode *>(node))
+    appendPinRows(*node, rows);
   return rows;
 }
 
