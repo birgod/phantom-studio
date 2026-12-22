@@ -204,12 +204,30 @@ bool PhProcess::start(const std::string &program,
   }
   envBlock.push_back('\0'); // double-null terminate
 
-  STARTUPINFOA si{};
-  si.cb = sizeof(si);
-  si.dwFlags = STARTF_USESTDHANDLES;
-  si.hStdInput = inRead;
-  si.hStdOutput = outWrite;
-  si.hStdError = outWrite;
+  STARTUPINFOEXA si{};
+  si.StartupInfo.cb = sizeof(si);
+  si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+  si.StartupInfo.hStdInput = inRead;
+  si.StartupInfo.hStdOutput = outWrite;
+  si.StartupInfo.hStdError = outWrite;
+
+  // These two and no other. Told only to inherit, a child gets every
+  // inheritable handle there is at that moment: a file another thread is
+  // writing, which then stays open -- and closed to others -- for as long as
+  // the child runs, or the pipe of a child started beside it, whose end is
+  // then not seen.
+  HANDLE inherited[] = {inRead, outWrite};
+  SIZE_T attributesSize = 0;
+  InitializeProcThreadAttributeList(nullptr, 1, 0, &attributesSize);
+  std::vector<char> attributes(attributesSize);
+  si.lpAttributeList =
+      reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(attributes.data());
+  const bool listed = InitializeProcThreadAttributeList(si.lpAttributeList, 1,
+                                                        0, &attributesSize);
+  const bool ready =
+      listed && UpdateProcThreadAttribute(
+                    si.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+                    inherited, sizeof(inherited), nullptr, nullptr);
 
   std::vector<char> cmdMutable(cmd.begin(), cmd.end());
   cmdMutable.push_back('\0');
@@ -219,13 +237,16 @@ bool PhProcess::start(const std::string &program,
   // own -- would otherwise get a fresh one, flashing up on every launch.
   // A group starts suspended, so the child is in its job before it can start
   // anything that would escape it.
-  const DWORD flags =
-      CREATE_NO_WINDOW | (_impl->group ? CREATE_SUSPENDED : DWORD{0});
-  const BOOL ok = CreateProcessA(
-      nullptr, cmdMutable.data(), nullptr, nullptr, TRUE, flags,
-      envBlock.data(),
-      workingDirectory.empty() ? nullptr : workingDirectory.c_str(), &si,
-      &_impl->pi);
+  const DWORD flags = CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT |
+                      (_impl->group ? CREATE_SUSPENDED : DWORD{0});
+  const bool ok = ready && CreateProcessA(nullptr, cmdMutable.data(), nullptr,
+                                          nullptr, TRUE, flags, envBlock.data(),
+                                          workingDirectory.empty()
+                                              ? nullptr
+                                              : workingDirectory.c_str(),
+                                          &si.StartupInfo, &_impl->pi);
+  if (listed)
+    DeleteProcThreadAttributeList(si.lpAttributeList);
   // The child owns these ends now.
   CloseHandle(inRead);
   CloseHandle(outWrite);

@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <future>
 #include <string>
 
@@ -133,6 +134,26 @@ TEST(PhProcess, AProgramRunsInAFolderNamedInJapanese) {
 #endif
   EXPECT_EQ(proc.wait(), 0);
   EXPECT_TRUE(std::filesystem::is_directory(folder / "回る"));
+}
+
+// Windows refuses others a file that is open for writing, and a child that got
+// the handle along with its own keeps it open.
+TEST(PhProcess, AFileOpenWhenItStartsIsNotHeldByIt) {
+  const auto file =
+      std::filesystem::temp_directory_path() / "PhProcessTest-open-file.txt";
+  std::ofstream out(file);
+  ASSERT_TRUE(out);
+  PhProcess proc;
+#if defined(_WIN32)
+  ASSERT_TRUE(proc.start("cmd", {"/d", "/c", "ping -n 30 127.0.0.1"}));
+#else
+  ASSERT_TRUE(proc.start("sleep", {"30"}));
+#endif
+  out.close();
+  std::error_code error;
+  EXPECT_TRUE(std::filesystem::remove(file, error)) << error.message();
+  EXPECT_TRUE(proc.isRunning());
+  proc.terminate();
 }
 
 // Where the build machine had it, while that is here; else what PATH has.
