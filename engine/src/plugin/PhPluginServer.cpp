@@ -1450,6 +1450,11 @@ bool PhPluginServer::isUsedByProject(const std::string &id) const {
   return _impl->wanted.contains(id);
 }
 
+bool PhPluginServer::isSetAside(const std::string &id) const {
+  const auto *plugin = _impl->find(id);
+  return plugin && plugin->setAside;
+}
+
 std::vector<PhMissingPlugin>
 PhPluginServer::missingFor(const std::string &project) const {
   const PhPluginSettings settings = PhPluginSettings::of(project);

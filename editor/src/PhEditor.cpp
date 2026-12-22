@@ -571,6 +571,7 @@ void PhEditor::registerPanel(const PhPanelDescriptor &desc) {
     _host->realizePanel(desc);
   else
     _pendingPanels.push_back(desc);
+  emit panelRegistered(desc);
 }
 
 void PhEditor::registerWorkbench(const PhWorkbenchDescriptor &desc) {
@@ -578,6 +579,23 @@ void PhEditor::registerWorkbench(const PhWorkbenchDescriptor &desc) {
     _host->realizeWorkbench(desc);
   else
     _pendingWorkbenches.push_back(desc);
+  emit workbenchRegistered(desc);
+}
+
+void PhEditor::withdrawPanel(const PhPanelDescriptor &desc) {
+  std::erase_if(_pendingPanels, [&](const PhPanelDescriptor &pending) {
+    return pending.id == desc.id && pending.title == desc.title;
+  });
+  if (_host)
+    _host->removePanel(desc);
+}
+
+void PhEditor::withdrawWorkbench(const PhWorkbenchDescriptor &desc) {
+  std::erase_if(_pendingWorkbenches, [&](const PhWorkbenchDescriptor &pending) {
+    return pending.id == desc.id;
+  });
+  if (_host)
+    _host->removeWorkbench(desc);
 }
 
 QVariantMap PhEditor::openDialog(const QString &qmlUrl, const QString &title,

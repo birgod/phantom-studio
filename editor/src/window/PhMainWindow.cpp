@@ -265,6 +265,10 @@ const QString kScenePanelPrefix = QStringLiteral("scene:");
 const QString kTextPanelPrefix = QStringLiteral("text:");
 const QString kPluginPanelPrefix = QStringLiteral("plugin:");
 
+QString pluginPanelId(const PhPanelDescriptor &desc) {
+  return kPluginPanelPrefix + (desc.id.isEmpty() ? desc.title : desc.id);
+}
+
 // Where a panel goes when nothing says where, which is also where it is to
 // begin with: against a workspace as a whole, or beside another panel (and
 // in the main workspace while that one is closed).
@@ -1032,8 +1036,7 @@ void PhMainWindow::realizePanel(const PhPanelDescriptor &desc) {
   if (!_dockManager)
     return;
 
-  const QString id =
-      kPluginPanelPrefix + (desc.id.isEmpty() ? desc.title : desc.id);
+  const QString id = pluginPanelId(desc);
   if (_dockManager->hasPanel(id))
     return;
 
@@ -1083,6 +1086,38 @@ void PhMainWindow::realizeWorkbench(const PhWorkbenchDescriptor &desc) {
     PH_LOG_WARN("Workbench '{}' is there already", desc.id.toStdString());
     delete qw;
   }
+}
+
+void PhMainWindow::removePanel(const PhPanelDescriptor &desc) {
+  if (!_dockManager)
+    return;
+  const QString id = pluginPanelId(desc);
+  if (!_dockManager->hasPanel(id))
+    return;
+  if (const QFlexDock::DockResult gone = _dockManager->unregisterPanel(id);
+      !gone) {
+    PH_LOG_WARN("Panel '{}' was not removed: {}", desc.title.toStdString(),
+                gone.message().toStdString());
+    return;
+  }
+  _panelIds.removeAll(id);
+  dropContextObjects(desc.contextObjects);
+}
+
+void PhMainWindow::removeWorkbench(const PhWorkbenchDescriptor &desc) {
+  if (!_workbenches)
+    return;
+  _workbenches->remove(desc.id);
+  dropContextObjects(desc.contextObjects);
+}
+
+void PhMainWindow::dropContextObjects(
+    const QList<QPair<QString, QObject *>> &objects) {
+  // The context they are in is every panel's, and stays.
+  if (_qmlEngine)
+    for (const auto &[name, object] : objects)
+      _qmlEngine->rootContext()->setContextProperty(
+          name, static_cast<QObject *>(nullptr));
 }
 
 PhMainWindow::~PhMainWindow() {

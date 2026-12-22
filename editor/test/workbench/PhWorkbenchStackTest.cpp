@@ -4,6 +4,7 @@
 
 #include <QApplication>
 #include <QLabel>
+#include <QPointer>
 
 #include <gtest/gtest.h>
 
@@ -66,6 +67,27 @@ TEST(PhWorkbenchStack, HomeStaysChosenWhileAProjectIsOpen) {
   EXPECT_EQ(s.stack.current(), "home");
   EXPECT_FALSE(s.stack.setCurrent("no-such"));
   EXPECT_EQ(s.stack.current(), "home");
+}
+
+TEST(PhWorkbenchStack, OneRemovedWhileInFrontIsLeftForTheOneAbove) {
+  Stack s;
+  s.stack.setProjectOpen(true);
+  auto *content = new QLabel;
+  const QPointer<QLabel> alive(content);
+  ASSERT_TRUE(s.stack.add({"plugin", "Plugin", "tool", true, content}));
+  ASSERT_TRUE(s.stack.setCurrent("plugin"));
+
+  s.stack.remove("plugin");
+  EXPECT_EQ(s.stack.current(), "edit");
+  EXPECT_EQ(ids(s.state), (QStringList{"home", "edit"}));
+  EXPECT_TRUE(alive.isNull()) << "its content goes with it";
+  EXPECT_FALSE(s.stack.setCurrent("plugin"));
+
+  // Not in front, what is stays.
+  ASSERT_TRUE(s.stack.add({"plugin", "Plugin", "tool", true, new QLabel}));
+  s.stack.remove("plugin");
+  s.stack.remove("no-such");
+  EXPECT_EQ(s.stack.current(), "edit");
 }
 
 } // namespace

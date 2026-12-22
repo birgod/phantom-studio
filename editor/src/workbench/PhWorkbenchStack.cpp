@@ -5,6 +5,7 @@
 #include <QHBoxLayout>
 #include <QStackedWidget>
 #include <QVariantMap>
+#include <algorithm>
 
 PhWorkbenchStack::PhWorkbenchStack(PhEditorState *state, QWidget *bar,
                                    QWidget *parent)
@@ -31,6 +32,22 @@ bool PhWorkbenchStack::add(const PhWorkbench &workbench) {
     setCurrent(workbench.id);
   publish();
   return true;
+}
+
+void PhWorkbenchStack::remove(const QString &id) {
+  const auto it = std::ranges::find(_workbenches, id, &PhWorkbench::id);
+  if (it == _workbenches.end())
+    return;
+  const auto index = it - _workbenches.begin();
+  if (_current == id)
+    for (auto above = index; above-- > 0;)
+      if (setCurrent(_workbenches[above].id))
+        break;
+  QWidget *content = _workbenches[index].content;
+  _workbenches.removeAt(index);
+  _stack->removeWidget(content);
+  delete content;
+  publish();
 }
 
 bool PhWorkbenchStack::setCurrent(const QString &id) {

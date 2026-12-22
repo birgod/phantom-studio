@@ -69,6 +69,10 @@ public:
   virtual QWidget *hostWindow() = 0;
   virtual void realizePanel(const PhPanelDescriptor &desc) = 0;
   virtual void realizeWorkbench(const PhWorkbenchDescriptor &desc) = 0;
+  // Its content is destroyed before this returns: the code behind it may be
+  // about to go.
+  virtual void removePanel(const PhPanelDescriptor &desc) = 0;
+  virtual void removeWorkbench(const PhWorkbenchDescriptor &desc) = 0;
   // Show an asset in the asset browser: navigate to its folder and select it.
   // The host owns that panel; this is how anything else asks.
   virtual void revealAsset(const QString &assetPath) = 0;
@@ -145,6 +149,10 @@ public:
   // Extension point: contribute a workbench, below the editor's own in the
   // bar. Realized as a panel is.
   void registerWorkbench(const PhWorkbenchDescriptor &desc);
+  // Take one back, content and all. A panel's place is kept for when it is
+  // registered again.
+  void withdrawPanel(const PhPanelDescriptor &desc);
+  void withdrawWorkbench(const PhWorkbenchDescriptor &desc);
 
   // What plugins add to the editor (panels, widgets, settings pages, editor
   // modules), read once after the main window is up.
@@ -316,6 +324,10 @@ signals:
   // After every updateEngine(): a scene that stepped woke it, so what it drew
   // for a view is there to take.
   void engineUpdated();
+  // Whose a view is, PhEditorExtensions knows by listening while it loads a
+  // plugin.
+  void panelRegistered(const PhPanelDescriptor &desc);
+  void workbenchRegistered(const PhWorkbenchDescriptor &desc);
 
 private:
   PhEditor() = default;

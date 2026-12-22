@@ -1,6 +1,5 @@
 #include "PhEditorExtensions.hpp"
 
-#include "PhEditor.hpp"
 #include "PhEditorPlugin.hpp"
 #include <PhEngine.hpp>
 #include <core/PhLog.hpp>
@@ -12,6 +11,7 @@
 #include <QUrl>
 #include <filesystem>
 #include <iterator>
+#include <utility>
 
 namespace {
 
@@ -68,10 +68,10 @@ void PhEditorExtensions::load(PhEditor &editor) {
   loadStarted(editor);
   _pluginsCallback = plugins->changed().connect(
       [this, &editor](const PhPluginsChangedEvent &) { loadStarted(editor); });
-  _stoppingCallback =
-      plugins->stopping().connect([this](const PhPluginsStoppingEvent &event) {
+  _stoppingCallback = plugins->stopping().connect(
+      [this, &editor](const PhPluginsStoppingEvent &event) {
         for (const auto &plugin : event.plugins)
-          unloadPlugin(plugin);
+          unloadPlugin(editor, plugin);
       });
 }
 
@@ -83,6 +83,8 @@ void PhEditorExtensions::loadStarted(PhEditor &editor) {
       if (const std::string text = plugins->extension(info.id, "editor");
           !text.empty())
         loadPlugin(editor, info.id, info.name, info.bundleDir, text);
+  for (const auto &[plugin, views] : _views)
+    showViews(editor, plugin, !plugins->isSetAside(plugin));
 }
 
 void PhEditorExtensions::loadPlugin(PhEditor &editor, const std::string &plugin,
@@ -106,12 +108,22 @@ void PhEditorExtensions::loadPlugin(PhEditor &editor, const std::string &plugin,
   }
   const std::filesystem::path bundle = std::filesystem::path(bundleDir);
 
-  // Panels and workbenches outlive a plugin that went (see the header): used
-  // again, it does not give them twice.
-  const bool viewsGiven = !_viewsGiven.insert(plugin).second;
+  // Its module's as well as the table's.
+  Views &views = _views[plugin];
+  // A module may turn another plugin on, whose views are not this one's.
+  Views *const outer = std::exchange(_receiving, &views);
+  QObject listening;
+  QObject::connect(&editor, &PhEditor::panelRegistered, &listening,
+                   [&](const PhPanelDescriptor &panel) {
+                     if (_receiving == &views)
+                       views.panels.push_back(panel);
+                   });
+  QObject::connect(&editor, &PhEditor::workbenchRegistered, &listening,
+                   [&](const PhWorkbenchDescriptor &workbench) {
+                     if (_receiving == &views)
+                       views.workbenches.push_back(workbench);
+                   });
   for (const PhArchive &panel : table["panels"].elements()) {
-    if (viewsGiven)
-      break;
     if (!panel.isObject())
       continue;
     const std::string qml = panel.value("qml", "");
@@ -130,8 +142,6 @@ void PhEditorExtensions::loadPlugin(PhEditor &editor, const std::string &plugin,
   }
 
   for (const PhArchive &workbench : table["workbenches"].elements()) {
-    if (viewsGiven)
-      break;
     if (!workbench.isObject())
       continue;
     const std::string qml = workbench.value("qml", "");
@@ -168,6 +178,7 @@ void PhEditorExtensions::loadPlugin(PhEditor &editor, const std::string &plugin,
   if (const PhArchive &path = table["module"][PhPluginManifest::platformTag()];
       path.isString())
     loadModule(editor, plugin, (bundle / path.asString()).string());
+  _receiving = outer;
 }
 
 void PhEditorExtensions::loadModule(PhEditor &editor, const std::string &plugin,
@@ -243,7 +254,24 @@ void PhEditorExtensions::unloadModule(Module &module) {
   module.library->unload();
 }
 
-void PhEditorExtensions::unloadPlugin(const std::string &plugin) {
+void PhEditorExtensions::showViews(PhEditor &editor, const std::string &plugin,
+                                   bool shown) {
+  const auto it = _views.find(plugin);
+  if (it == _views.end() || std::exchange(it->second.shown, shown) == shown)
+    return;
+  const Views &views = it->second;
+  for (const auto &panel : views.panels)
+    shown ? editor.registerPanel(panel) : editor.withdrawPanel(panel);
+  for (const auto &workbench : views.workbenches)
+    shown ? editor.registerWorkbench(workbench)
+          : editor.withdrawWorkbench(workbench);
+}
+
+void PhEditorExtensions::unloadPlugin(PhEditor &editor,
+                                      const std::string &plugin) {
+  // Before the module: what is behind them may be its.
+  showViews(editor, plugin, false);
+  _views.erase(plugin);
   for (auto it = _modules.rbegin(); it != _modules.rend();) {
     if (it->plugin != plugin) {
       ++it;
@@ -257,6 +285,10 @@ void PhEditorExtensions::unloadPlugin(const std::string &plugin) {
       return false;
     _widgets.erase(entry.first);
     return true;
+  });
+  _contributions.removeIf([&](const QVariant &entry) {
+    return entry.toMap().value("plugin").toString() ==
+           QString::fromStdString(plugin);
   });
   // Read again if it is used again.
   _read.erase(plugin);
@@ -276,6 +308,7 @@ void PhEditorExtensions::unload() {
   _modules.clear();
   _widgets.clear();
   _widgetOwners.clear();
+  _views.clear();
   _read.clear();
 }
 

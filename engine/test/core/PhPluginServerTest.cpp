@@ -848,6 +848,7 @@ TEST_F(PluginSettings, AResidentOneAProjectDoesNotUseIsSetAside) {
   ASSERT_NE(engine.openProject(two), nullptr);
 
   EXPECT_EQ(setAside, std::vector<std::string>{"Alpha"});
+  EXPECT_TRUE(server().isSetAside("Alpha"));
   EXPECT_EQ(PhTypeRegistry::findType("TestPluginThing"), thing);
   EXPECT_FALSE(PhTypeRegistry::isOffered(thing));
   const auto all = PhTypeRegistry::allTypes();
@@ -861,6 +862,7 @@ TEST_F(PluginSettings, AResidentOneAProjectDoesNotUseIsSetAside) {
   ASSERT_NE(engine.openProject(one), nullptr);
   server().changed().disconnect(connection);
   EXPECT_EQ(setAside, std::vector<std::string>{"Alpha"});
+  EXPECT_FALSE(server().isSetAside("Alpha"));
   EXPECT_TRUE(PhTypeRegistry::isOffered(thing));
   EXPECT_EQ(count("A:fini"), 0);
 }

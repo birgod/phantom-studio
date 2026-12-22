@@ -144,6 +144,9 @@ public:
 
   // Whether the open project uses it: lists it, or lists one that needs it.
   bool isUsedByProject(const std::string &id) const;
+  // Whether it runs on without being used: what it gave is there and no longer
+  // offered.
+  bool isSetAside(const std::string &id) const;
 
   // What a project uses that cannot run here: not installed, or installed and
   // not runnable (another platform, held back, kept off on this machine). From

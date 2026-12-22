@@ -129,14 +129,86 @@ TEST_F(PhEditorExtensionsTest, AWidgetIsTheBundlesFileAndAMissingOneSaysSo) {
 class RecordingHost : public PhEditorHost {
 public:
   QWidget *hostWindow() override { return nullptr; }
-  void realizePanel(const PhPanelDescriptor &) override {}
+  void realizePanel(const PhPanelDescriptor &desc) override {
+    panels.push_back(desc);
+  }
   void realizeWorkbench(const PhWorkbenchDescriptor &desc) override {
     workbenches.push_back(desc);
   }
+  void removePanel(const PhPanelDescriptor &desc) override {
+    std::erase_if(panels, [&](const auto &each) { return each.id == desc.id; });
+    moduleAsItWent =
+        PhEditor::instance().property("phTestEditorModule").toString();
+  }
+  void removeWorkbench(const PhWorkbenchDescriptor &desc) override {
+    std::erase_if(workbenches,
+                  [&](const auto &each) { return each.id == desc.id; });
+  }
   void revealAsset(const QString &) override {}
   void revealSceneNode(const QString &, const QString &) override {}
+  QStringList panelIds() const {
+    QStringList ids;
+    for (const auto &panel : panels)
+      ids << panel.id;
+    return ids;
+  }
+  std::vector<PhPanelDescriptor> panels;
   std::vector<PhWorkbenchDescriptor> workbenches;
+  // What the test module last said of itself when a panel was removed.
+  QString moduleAsItWent;
 };
+
+// The table's views and the module's alike, and the module's while what they
+// read is still there. Used again, the plugin gives them again.
+TEST_F(PhEditorExtensionsTest, APluginsViewsGoWithItAndComeBack) {
+  write(bundle() / "qml" / "Tool.qml", "import QtQuick\nItem {}\n");
+  auto &editor = PhEditor::instance();
+  RecordingHost host;
+  editor.setHost(&host);
+  editor.setProperty("phTestEditorModulePanel", true);
+  {
+    PhEditorExtensions extensions;
+    const std::string table =
+        "api = \"" + std::to_string(PH_EDITOR_API_EPOCH) +
+        "\"\npanels = [{ id = \"tool\", qml = \"qml/Tool.qml\" }]\n"
+        "workbenches = [{ id = \"bench\", qml = \"qml/Tool.qml\" }]\n"
+        "[module]\n\"" +
+        PhPluginManifest::platformTag() + "\" = '" + PH_TEST_EDITOR_MODULE +
+        "'\n";
+    const std::string other =
+        "api = \"" + std::to_string(PH_EDITOR_API_EPOCH) +
+        "\"\npanels = [{ id = \"tool\", qml = \"qml/Tool.qml\" }]\n";
+    const QStringList all{"Other.tool", "Test.tool", "Test.module"};
+    extensions.loadPlugin(editor, "Other", "Other", bundle().string(), other);
+    extensions.loadPlugin(editor, "Test", "Test", bundle().string(), table);
+    EXPECT_EQ(host.panelIds(), all);
+    EXPECT_EQ(host.workbenches.size(), 1u);
+    const auto given = extensions.contributions().size();
+
+    // Set aside: off the window, and what is behind them stays.
+    extensions.showViews(editor, "Test", false);
+    EXPECT_EQ(host.panelIds(), QStringList{"Other.tool"});
+    EXPECT_TRUE(host.workbenches.empty());
+    EXPECT_EQ(editor.property("phTestEditorModule").toString(), "initialized");
+    extensions.showViews(editor, "Test", true);
+    extensions.showViews(editor, "Test", true);
+    EXPECT_EQ(host.panelIds(), all);
+    EXPECT_EQ(host.workbenches.size(), 1u);
+
+    extensions.unloadPlugin(editor, "Test");
+    EXPECT_EQ(host.panelIds(), QStringList{"Other.tool"});
+    EXPECT_TRUE(host.workbenches.empty());
+    EXPECT_EQ(host.moduleAsItWent, "initialized");
+    EXPECT_EQ(editor.property("phTestEditorModule").toString(), "finalized");
+
+    extensions.loadPlugin(editor, "Test", "Test", bundle().string(), table);
+    EXPECT_EQ(host.panelIds(), all);
+    EXPECT_EQ(host.workbenches.size(), 1u);
+    EXPECT_EQ(extensions.contributions().size(), given);
+  }
+  editor.setProperty("phTestEditorModulePanel", QVariant());
+  editor.setHost(nullptr);
+}
 
 TEST_F(PhEditorExtensionsTest, AWorkbenchIsTheBundlesQmlUnderThePluginsName) {
   write(bundle() / "qml" / "Survey.qml", "import QtQuick\nItem {}\n");

@@ -84,6 +84,8 @@ public:
   QWidget *hostWindow() override { return this; }
   void realizePanel(const PhPanelDescriptor &desc) override;
   void realizeWorkbench(const PhWorkbenchDescriptor &desc) override;
+  void removePanel(const PhPanelDescriptor &desc) override;
+  void removeWorkbench(const PhWorkbenchDescriptor &desc) override;
   void revealAsset(const QString &assetPath) override;
   void revealSceneNode(const QString &nodeId, const QString &sceneId) override;
 
@@ -274,6 +276,8 @@ private:
   // Without a project the tool panels have nothing to show: they are put
   // away, the floating ones too.
   void putPanelsAway();
+  // What a plugin's view was given to read, no longer there to be read.
+  void dropContextObjects(const QList<QPair<QString, QObject *>> &objects);
   // The Start page stands in the documents' place while none is open, so a
   // project with no scene open still says what to do. Queued: one look per
   // burst of layout changes.

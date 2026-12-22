@@ -38,8 +38,9 @@ public:
 
   // The main window is up: panels registered here are realized at once.
   virtual bool initialize(PhEditor &editor) = 0;
-  // The main window and every panel are gone; return whatever else the module
-  // left with the editor (callbacks, timers) before it is unmapped.
+  // The panels and workbenches registered in initialize() are gone, and at the
+  // end of the editor the main window too; return whatever else the module left
+  // with the editor (callbacks, timers) before it is unmapped.
   virtual void finalize() = 0;
 };
 

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "PhEditor.hpp"
+
 #include <QString>
 #include <QVariantList>
 #include <map>
@@ -8,7 +10,6 @@
 #include <string>
 #include <vector>
 
-class PhEditor;
 class PhEditorPlugin;
 class QLibrary;
 
@@ -31,9 +32,11 @@ class QLibrary;
 // for what QML cannot.
 //
 // Paths are bundle-relative. Read after the main window is there, and as a
-// plugin turned on later starts. A plugin the project stops using takes its
-// module and its widgets with it as it is unloaded (PhPluginServer::stopping);
-// its panels and workbenches are QML files only, and stay until the next start.
+// plugin turned on later starts. A plugin the project stops using takes all of
+// it back as it is unloaded (PhPluginServer::stopping). One that runs on unused
+// (PhPluginServer::isSetAside) keeps its module and its widgets, which what a
+// scene has of it is still edited with, and has its panels and workbenches
+// taken off the window until it is used again.
 class PhEditorExtensions {
 public:
   PhEditorExtensions();
@@ -46,8 +49,10 @@ public:
   void loadPlugin(PhEditor &editor, const std::string &plugin,
                   const std::string &name, const std::string &bundleDir,
                   const std::string &table);
-  // One plugin's module and widgets, before the plugin itself goes.
-  void unloadPlugin(const std::string &plugin);
+  // Everything one plugin gave, before the plugin itself goes.
+  void unloadPlugin(PhEditor &editor, const std::string &plugin);
+  // Its panels and workbenches on the window, or off it.
+  void showViews(PhEditor &editor, const std::string &plugin, bool shown);
   // Before the engine goes down: each module's finalize, then its unmapping.
   void unload();
 
@@ -73,6 +78,13 @@ private:
     void (*destroy)(PhEditorPlugin *) = nullptr;
   };
 
+  // The panels and workbenches a plugin gave, from its table and its module.
+  struct Views {
+    std::vector<PhPanelDescriptor> panels;
+    std::vector<PhWorkbenchDescriptor> workbenches;
+    bool shown = true;
+  };
+
   void loadStarted(PhEditor &editor);
   void loadModule(PhEditor &editor, const std::string &plugin,
                   const std::string &path);
@@ -89,8 +101,9 @@ private:
   std::map<QString, QString> _widgets;
   // Widget name -> the plugin that gave it.
   std::map<QString, std::string> _widgetOwners;
-  // The plugins whose panels and workbenches are registered.
-  std::set<std::string> _viewsGiven;
+  std::map<std::string, Views> _views;
+  // Of the plugin being loaded.
+  Views *_receiving = nullptr;
   std::vector<Module> _modules;
   QVariantList _contributions;
 };
