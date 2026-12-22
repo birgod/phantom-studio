@@ -4,6 +4,28 @@
 
 #include <cstring>
 
+namespace {
+
+bool setMembership(PhSocket::Handle handle, int option,
+                   const PhIpAddress &group, const PhIpAddress &local) {
+  ip_mreq request{};
+  std::memcpy(&request.imr_multiaddr, group.bytes().data(),
+              sizeof(request.imr_multiaddr));
+  if (local.family() == PhIpAddress::Family::IPv4)
+    std::memcpy(&request.imr_interface, local.bytes().data(),
+                sizeof(request.imr_interface));
+  return setsockopt(phnet::toNative(handle), IPPROTO_IP, option,
+                    reinterpret_cast<const char *>(&request),
+                    sizeof(request)) == 0;
+}
+
+bool isMulticast(const PhIpAddress &group) {
+  return group.family() == PhIpAddress::Family::IPv4 &&
+         (group.bytes()[0] & 0xF0) == 0xE0;
+}
+
+} // namespace
+
 PhUdpSocket::PhUdpSocket() = default;
 
 bool PhUdpSocket::open(PhIpAddress::Family family) {
@@ -106,6 +128,12 @@ bool PhUdpSocket::setBroadcast(bool enable) {
                     reinterpret_cast<const char *>(&v), sizeof(v)) == 0;
 }
 
+bool PhUdpSocket::setReceiveBuffer(int bytes) {
+  return isOpen() &&
+         setsockopt(phnet::toNative(_handle), SOL_SOCKET, SO_RCVBUF,
+                    reinterpret_cast<const char *>(&bytes), sizeof(bytes)) == 0;
+}
+
 bool PhUdpSocket::setMulticastInterface(const PhIpAddress &local) {
   if (!isOpen() || local.family() != PhIpAddress::Family::IPv4) {
     return false;
@@ -119,6 +147,38 @@ bool PhUdpSocket::setMulticastInterface(const PhIpAddress &local) {
     return false;
   }
   return true;
+}
+
+bool PhUdpSocket::joinMulticast(const PhIpAddress &group,
+                                const PhIpAddress &local) {
+  if (!isMulticast(group) || (!isOpen() && !open())) {
+    return false;
+  }
+  if (!setMembership(_handle, IP_ADD_MEMBERSHIP, group, local)) {
+    setLastErrorFromSystem();
+    return false;
+  }
+  return true;
+}
+
+bool PhUdpSocket::leaveMulticast(const PhIpAddress &group,
+                                 const PhIpAddress &local) {
+  return isOpen() && isMulticast(group) &&
+         setMembership(_handle, IP_DROP_MEMBERSHIP, group, local);
+}
+
+PhIpAddress PhUdpSocket::localAddressTo(const PhIpAddress &to) {
+  PhUdpSocket socket;
+  sockaddr_storage ss;
+  socklen_t len = 0;
+  // Any port: connecting a UDP socket only looks up the route.
+  if (!to.isValid() || !socket.open(to.family()) ||
+      !phnet::toSockaddr(PhEndpoint(to, 9), ss, len) ||
+      ::connect(phnet::toNative(socket._handle),
+                reinterpret_cast<sockaddr *>(&ss), len) != 0) {
+    return {};
+  }
+  return socket.localEndpoint().address();
 }
 
 PhEndpoint PhUdpSocket::localEndpoint() const {

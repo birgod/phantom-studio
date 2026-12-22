@@ -1,6 +1,6 @@
 # PhantomDMX
 
-Stage lighting over the network: DMX sent as sACN (ANSI E1.31) or Art-Net.
+Stage lighting over the network: DMX sent and received as sACN (ANSI E1.31) or Art-Net.
 
 ## Lights
 
@@ -29,9 +29,19 @@ sACN's universes begin at 1, Art-Net's at 0. The asset sends while something use
 
 A **DMX Send** node fills channels from an address on, over as many universes as it takes, from an image (red, green and blue of each pixel), a tensor or a number.
 
+## Consoles
+
+A **DMX Input** asset listens to a lighting console, or whatever else sends DMX. Give it the **Universes**, such as `1-4, 7`; each becomes a sensor of the asset.
+
+A **DMX Receive** node reads channels of one from an address on, as values from 0 to 1: **Fine** takes two channels a value (16 bits), and a **Count** past the end of the universe goes on in the next.
+
+When several send the same universe, those with the highest priority count (sACN), and of these each channel is the highest value. A universe nobody sends any more stays as it was, unless **Hold Last** is off.
+
+Consoles that look for Art-Net nodes find the asset. Not read: sACN's per-address priority and universe synchronization, and RDM.
+
 ## Network
 
-With no host, sACN goes out by multicast and Art-Net by broadcast. On a computer with several networks, set **Local Address** to its address on the lighting one.
+With no host, sACN goes out by multicast and Art-Net by broadcast. On a computer with several networks, set **Local Address** to its address on the lighting one, for sending and for receiving.
 
 ## Dependencies
 

@@ -46,6 +46,12 @@ public:
 
   UdpSubscription subscribeUdp(uint16_t port, DatagramCallback callback);
   void unsubscribeUdp(UdpSubscription subscription);
+  // Has a subscription's port also receive what is sent to a multicast group,
+  // until it is unsubscribed (PhUdpSocket::joinMulticast; any number of
+  // groups). The port's other subscribers hear it too, so each looks at what a
+  // datagram says it is. False when the group cannot be joined.
+  bool joinUdpMulticast(UdpSubscription subscription, const PhIpAddress &group,
+                        const PhIpAddress &local = {});
 
   // Asks the front end to open `url` in the person's browser (the editor
   // does); with nobody listening, it is logged for a person to open. Any

@@ -5,7 +5,7 @@ version = "0.1.0"
 module = "DMX"
 api = "1"
 author = "birgod.com and Phantom Studio contributors"
-description = "Stage lighting over the network: DMX sent as Art-Net or sACN (E1.31), with every channel of a list of fixtures as an actuator, and pixels sent as they are."
+description = "Stage lighting over the network: DMX sent as Art-Net or sACN (E1.31), with every channel of a list of fixtures as an actuator, and pixels sent as they are. Consoles received the same way."
 category = "Hardware"
 
 [build]

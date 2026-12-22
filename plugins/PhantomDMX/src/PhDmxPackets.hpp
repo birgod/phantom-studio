@@ -5,6 +5,7 @@
 #include <array>
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -51,3 +52,35 @@ phSacnDiscoveryPackets(const PhSacnSource &source,
                        const std::vector<int> &universes);
 // The group a universe is multicast to: 239.255.<high byte>.<low byte>.
 PhIpAddress phSacnMulticastAddress(int universe);
+
+// ── Received ───────────────────────────────────────────────────────────────
+
+// A universe's levels as one source sent them.
+struct PhDmxPacket {
+  std::string source; // who: sACN's id; Art-Net has none, so its address
+  std::string name;   // as it calls itself; Art-Net does not say
+  int universe = 0;
+  int priority = 100; // sACN's; one for all with Art-Net
+  int sequence = -1;  // -1: not counted
+  bool last = false;  // the source stops sending this universe
+  int count = 0;      // how many channels it sent, from the first on
+  PhDmxUniverse levels{};
+};
+// Nothing when it is another kind of packet, malformed, or not levels to be
+// shown: another start code, or a preview.
+std::optional<PhDmxPacket> phArtDmxRead(const std::string &packet);
+std::optional<PhDmxPacket> phSacnRead(const std::string &packet);
+
+// Whether it is the question who is there (ArtPoll), which consoles ask before
+// they send to anyone.
+bool phIsArtPoll(const std::string &packet);
+// The answer: this computer, at `address`, takes these universes. In as many
+// packets as they need, four of one sub-net at most in each.
+std::vector<std::string>
+phArtPollReplyPackets(const PhIpAddress &address, const std::string &name,
+                      const std::vector<int> &universes);
+
+// "1-4, 7" as numbers, in order and once each. Empty with `why` when it is not
+// that, or has a universe the protocol does not.
+std::vector<int> phDmxReadUniverses(const std::string &text,
+                                    PhDmxProtocol protocol, std::string &why);

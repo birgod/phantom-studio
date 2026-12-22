@@ -2,8 +2,8 @@
 
 #include <plugin/PhPlugin.hpp>
 
-// DMX lighting over the network as a device (PhDmxOutputResource.hpp) and a
-// graph node (PhDmxSendNode.hpp).
+// DMX lighting over the network as devices (PhDmxOutputResource.hpp,
+// PhDmxInputResource.hpp) and graph nodes.
 class PhDMXPlugin : public PhPlugin {
 public:
   bool initialize() override;

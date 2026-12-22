@@ -8,7 +8,10 @@
 #include <atomic>
 #include <chrono>
 #include <future>
+#include <mutex>
 #include <string>
+#include <thread>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -45,6 +48,73 @@ TEST(PhNetworkServer, UdpReadinessCallback) {
             std::future_status::ready);
   EXPECT_EQ(future.get(), "ping");
 
+  server.finalize();
+}
+
+// More groups than a socket may have on Linux; each is heard once however many
+// want it, and no longer once nobody does.
+TEST(PhNetworkServer, MulticastGroupsAreJoinedForTheirSubscribers) {
+  PhNetworkServer server;
+  ASSERT_TRUE(server.initialize());
+  const PhIpAddress here = PhIpAddress::loopback();
+  const auto group = [](int i) {
+    const uint8_t bytes[4] = {239, 255, 77, static_cast<uint8_t>(i)};
+    return PhIpAddress::fromBytes(PhIpAddress::Family::IPv4, bytes);
+  };
+  uint16_t port = 0;
+  {
+    PhUdpSocket free;
+    ASSERT_TRUE(free.bind(PhEndpoint(PhIpAddress::any(), 0)));
+    port = free.localEndpoint().port();
+  }
+  std::mutex mutex;
+  std::vector<std::string> heard;
+  const auto keep = [&](const std::string &data, const PhEndpoint &) {
+    std::lock_guard lock(mutex);
+    heard.push_back(data);
+  };
+  const auto count = [&] {
+    std::lock_guard lock(mutex);
+    return heard.size();
+  };
+  const auto hasCount = [&](size_t wanted) {
+    for (int i = 0; i < 400 && count() < wanted; ++i)
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    return count() == wanted;
+  };
+  const auto first = server.subscribeUdp(port, keep);
+  const auto second =
+      server.subscribeUdp(port, [](const std::string &, const PhEndpoint &) {});
+  ASSERT_TRUE(first && second);
+  for (int i = 0; i < 50; ++i)
+    ASSERT_TRUE(server.joinUdpMulticast(first, group(i), here)) << i;
+  EXPECT_TRUE(server.joinUdpMulticast(first, group(0), here));
+  EXPECT_TRUE(server.joinUdpMulticast(second, group(0), here));
+  EXPECT_FALSE(server.joinUdpMulticast(first, here, here)) << "no group";
+  EXPECT_FALSE(server.joinUdpMulticast(999, group(0), here));
+
+  PhUdpSocket sender;
+  ASSERT_TRUE(sender.open());
+  ASSERT_TRUE(sender.setMulticastInterface(here));
+  const auto send = [&](int i) {
+    const std::string text = std::to_string(i);
+    return sender.sendTo(text.data(), text.size(), PhEndpoint(group(i), port));
+  };
+  for (int i = 0; i < 50; ++i)
+    ASSERT_GT(send(i), 0);
+  EXPECT_TRUE(hasCount(50)) << count();
+
+  // The other leaves; then this one, and what comes back joins again.
+  server.unsubscribeUdp(second);
+  ASSERT_GT(send(0), 0);
+  EXPECT_TRUE(hasCount(51)) << count();
+  server.unsubscribeUdp(first);
+  const auto again = server.subscribeUdp(port, keep);
+  ASSERT_TRUE(server.joinUdpMulticast(again, group(49), here));
+  ASSERT_GT(send(3), 0);
+  ASSERT_GT(send(49), 0);
+  EXPECT_TRUE(hasCount(52)) << count();
   server.finalize();
 }
 

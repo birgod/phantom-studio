@@ -8,11 +8,13 @@
 #include "network/PhUdpSocket.hpp"
 #include "reflection/PhReflection.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <mutex>
 #include <string>
 #include <thread>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -36,9 +38,36 @@ struct PhNetworkServer::Impl {
   PhEndpoint wakeAddress;
   PhUdpSocket waker;
 
+  // A multicast group on one of this computer's networks, joined once for all
+  // who want it.
+  struct UdpGroup {
+    PhIpAddress group;
+    PhIpAddress local;
+    PhUdpSocket *joined = nullptr;
+    std::unordered_set<UdpSubscription> subscribers;
+  };
   struct UdpBinding {
     std::unique_ptr<PhUdpSocket> socket;
     std::unordered_map<UdpSubscription, DatagramCallback> subscribers;
+    // Sockets that receive nothing, for more groups than `socket` may have.
+    std::vector<std::unique_ptr<PhUdpSocket>> joiners;
+    std::vector<UdpGroup> groups;
+
+    PhUdpSocket *join(const PhIpAddress &group, const PhIpAddress &local) {
+      if (socket->joinMulticast(group, local))
+        return socket.get();
+#ifdef __linux__
+      // Linux counts groups by the socket, but gives a bound socket what any
+      // socket of this computer joined (IP_MULTICAST_ALL).
+      for (const auto &joiner : joiners)
+        if (joiner->joinMulticast(group, local))
+          return joiner.get();
+      auto another = std::make_unique<PhUdpSocket>();
+      if (another->joinMulticast(group, local))
+        return joiners.emplace_back(std::move(another)).get();
+#endif
+      return nullptr;
+    }
   };
   std::mutex udpMutex;
   std::unordered_map<uint16_t, UdpBinding> udpBindings;
@@ -168,6 +197,9 @@ PhNetworkServer::subscribeUdp(uint16_t port, DatagramCallback callback) {
       return 0;
     }
     socket->setBlocking(false);
+    // Lights and scanners send hundreds of datagrams at once, and the usual
+    // buffer holds some 150.
+    socket->setReceiveBuffer(4 << 20);
     const PhSocket::Handle handle = socket->handle();
     binding.socket = std::move(socket);
     watch(handle, PhSocketPoller::Read,
@@ -195,6 +227,13 @@ void PhNetworkServer::unsubscribeUdp(UdpSubscription subscription) {
       return;
     }
     bindingIt->second.subscribers.erase(subscription);
+    std::erase_if(bindingIt->second.groups, [&](Impl::UdpGroup &group) {
+      group.subscribers.erase(subscription);
+      if (!group.subscribers.empty())
+        return false;
+      group.joined->leaveMulticast(group.group, group.local);
+      return true;
+    });
     if (bindingIt->second.subscribers.empty()) {
       if (bindingIt->second.socket) {
         toUnwatch = bindingIt->second.socket->handle();
@@ -205,6 +244,28 @@ void PhNetworkServer::unsubscribeUdp(UdpSubscription subscription) {
   if (toUnwatch != PhSocket::InvalidHandle) {
     unwatch(toUnwatch);
   }
+}
+
+bool PhNetworkServer::joinUdpMulticast(UdpSubscription subscription,
+                                       const PhIpAddress &group,
+                                       const PhIpAddress &local) {
+  std::lock_guard<std::mutex> lock(_impl->udpMutex);
+  const auto port = _impl->subToPort.find(subscription);
+  if (port == _impl->subToPort.end())
+    return false;
+  auto &binding = _impl->udpBindings.at(port->second);
+  const auto same = [&](const Impl::UdpGroup &g) {
+    return g.group == group && g.local == local;
+  };
+  auto it = std::find_if(binding.groups.begin(), binding.groups.end(), same);
+  if (it == binding.groups.end()) {
+    PhUdpSocket *joined = binding.join(group, local);
+    if (!joined)
+      return false;
+    it = binding.groups.insert(it, {group, local, joined, {}});
+  }
+  it->subscribers.insert(subscription);
+  return true;
 }
 
 void PhNetworkServer::drainUdp(uint16_t port) {
