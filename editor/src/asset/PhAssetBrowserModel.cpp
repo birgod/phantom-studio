@@ -1443,9 +1443,9 @@ void PhAssetBrowserModel::createAssetInteractive(const QString &typeName,
   }
   // No dialog: create immediately with an auto-numbered friendly default name,
   // then drop straight into inline rename (Unity-style).
-  const QString base = QString::fromStdString(
-      _as->uniqueAssetBaseName(_currentNode->absolutePath.toStdString(),
-                               defaultAssetName(typeName).toStdString()));
+  const QString base = QString::fromStdString(_as->uniqueNewAssetName(
+      typeName.toStdString(), _currentNode->absolutePath.toStdString(),
+      defaultAssetName(typeName).toStdString(), sourceExtension.toStdString()));
   const QString newPath =
       QDir(_currentNode->absolutePath).filePath(base + ".asset");
   if (!createAsset(typeName, base + ".asset", sourceExtension, variant))

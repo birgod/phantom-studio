@@ -81,8 +81,13 @@ protected:
   }
 
   void TearDown() override {
-    if (_engineReady)
-      _bindings->bindings.clear();
+    if (!_engineReady)
+      return;
+    _bindings->bindings.clear();
+    // The next test makes devices of the same names.
+    _assets->unloadProjectAssets();
+    fs::remove_all(_root / "assets");
+    fs::create_directories(_root / "assets");
   }
 
   // A device asset, the way the asset browser's New menu makes one.

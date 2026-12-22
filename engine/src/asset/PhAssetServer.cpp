@@ -39,6 +39,7 @@
 #include <ranges>
 #include <sstream>
 #include <unordered_set>
+#include <vector>
 
 namespace fs = std::filesystem;
 
@@ -316,6 +317,47 @@ bool pathExists(const fs::path &path) {
 bool isTakenByAnother(const fs::path &to, const fs::path &from) {
   std::error_code ec;
   return pathExists(to) && !fs::equivalent(to, from, ec);
+}
+
+// The first of `baseName`, "<baseName> 1", "<baseName> 2"... that is taken by
+// no file with any of these extensions. The files of `own`, one for each
+// extension or empty, do not count.
+std::string freeBaseName(const fs::path &dir, const std::string &baseName,
+                         const std::vector<std::string> &extensions,
+                         const std::vector<fs::path> &own = {}) {
+  const auto taken = [&](const std::string &name) {
+    for (size_t i = 0; i < extensions.size(); ++i)
+      if (isTakenByAnother(dir / PhFilePath::fromUtf8(name + extensions[i]),
+                           i < own.size() ? own[i] : fs::path{}))
+        return true;
+    return false;
+  };
+  std::string name = baseName;
+  for (int n = 1; taken(name); ++n)
+    name = baseName + " " + std::to_string(n);
+  return name;
+}
+
+// The extension, dot and all, of the data file a new asset of this type gets.
+// Empty when nothing reads its format right now.
+std::string newDataExtension(const std::string &canonicalType,
+                             const std::string &sourceExtension) {
+  if (isSceneType(canonicalType))
+    return ".scene";
+  // Its data is a sibling .res TOML.
+  if (!createsSourceFile(canonicalType))
+    return ".res";
+  const auto &extensions = PhAssetTypes::describe(canonicalType).extensions;
+  if (extensions.empty())
+    return {};
+  // Only a format the type actually claims: a caller asking for one it does
+  // not would otherwise produce an asset nothing can open.
+  const std::string requested = sourceExtension.starts_with('.')
+                                    ? sourceExtension.substr(1)
+                                    : sourceExtension;
+  return "." + (std::ranges::find(extensions, requested) != extensions.end()
+                    ? requested
+                    : extensions.front());
 }
 
 // `dir/<stem><extension>`, or the first free of "<stem> 1<extension>",
@@ -802,10 +844,27 @@ bool PhAssetServer::createAsset(const std::string &typeName,
   asset.originalName =
       pathString(resolvedAssetPath.stem()); // base name, no ext
 
+  const std::string extension =
+      newDataExtension(canonicalType, sourceExtension);
+  // No format claimed (a script with no language plugin loaded): a file of
+  // some other kind would be an asset nothing can open.
+  if (extension.empty()) {
+    PH_LOG_WARN("PhAssetServer: nothing reads a new {} right now -- the "
+                "plugin for its format may be turned off",
+                canonicalType);
+    return false;
+  }
+  const fs::path dataPath =
+      fs::path(resolvedAssetPath).replace_extension(extension);
+  for (const fs::path &path : {resolvedAssetPath, dataPath})
+    if (pathExists(path)) {
+      PH_LOG_WARN("PhAssetServer: cannot create '{}' -- '{}' is already there",
+                  assetPath, pathString(path));
+      return false;
+    }
+  asset.source = makeAssetSourcePath(pathString(dataPath));
+
   if (isSceneType(canonicalType)) {
-    const auto dataPath =
-        fs::path(resolvedAssetPath).replace_extension(".scene");
-    asset.source = makeAssetSourcePath(pathString(dataPath));
     // An empty scene, written by its own type: each kind of scene keeps its
     // own format in a .scene.
     PhTypeInfo *sceneType = PhTypeRegistry::findType(canonicalType);
@@ -824,44 +883,19 @@ bool PhAssetServer::createAsset(const std::string &typeName,
     // A format the user edits directly: the asset gets a real file of that
     // kind. Anything else could not be opened in another editor, watched for
     // changes, or imported by name.
-    const auto &extensions = PhAssetTypes::describe(canonicalType).extensions;
-    // No format claimed (a script with no language plugin loaded): a file of
-    // some other kind would be an asset nothing can open.
-    if (extensions.empty()) {
-      PH_LOG_WARN("PhAssetServer: nothing reads a new {} right now -- the "
-                  "plugin for its format may be turned off",
-                  canonicalType);
-      return false;
-    }
-    std::string extension = extensions.front();
-    // Only a format the type actually claims: a caller asking for one it does
-    // not would otherwise produce an asset nothing can open.
-    if (!sourceExtension.empty()) {
-      const std::string requested = sourceExtension.front() == '.'
-                                        ? sourceExtension.substr(1)
-                                        : sourceExtension;
-      if (std::find(extensions.begin(), extensions.end(), requested) !=
-          extensions.end())
-        extension = requested;
-    }
-    const auto dataPath =
-        fs::path(resolvedAssetPath).replace_extension("." + extension);
     // Copy, not Internal: the file belongs to the project and dies with the
     // asset, exactly like an imported one.
     asset.mode = PhAssetMode::Copy;
-    asset.source = makeAssetSourcePath(pathString(dataPath));
     PhFile file(pathString(dataPath));
     if (!file.open(PhFile::WriteOnly | PhFile::Truncate | PhFile::Text))
       return false;
-    if (!file.write(sourceFileTemplate(canonicalType, extension,
+    if (!file.write(sourceFileTemplate(canonicalType, extension.substr(1),
                                        asset.originalName, variant,
                                        pathString(dataPath.parent_path()))))
       return false;
   } else {
     // Instance-backed resource: its data is a sibling .res TOML, rewritten
     // from the live resource by saveAssets() on project save.
-    const auto dataPath = fs::path(resolvedAssetPath).replace_extension(".res");
-    asset.source = makeAssetSourcePath(pathString(dataPath));
     if (!PhArchiveFile::write(pathString(dataPath), PhArchive::object(),
                               PhArchive::Format::TOML))
       return false;
@@ -1494,23 +1528,28 @@ std::string
 PhAssetServer::uniqueAssetBaseName(const std::string &dir,
                                    const std::string &baseName,
                                    const std::string &excludePath) const {
-  const fs::path dirPath = PhFilePath::resolve(dir);
-  const fs::path exclude =
-      excludePath.empty() ? fs::path{} : PhFilePath::resolve(excludePath);
-  auto taken = [&](const std::string &name) {
-    const fs::path p = dirPath / PhFilePath::fromUtf8(name + ".asset");
-    if (!fs::exists(p))
-      return false;
-    std::error_code ec; // p exists; the excluded asset (if any) is our own file
-    return exclude.empty() || !fs::equivalent(p, exclude, ec);
-  };
-  if (!taken(baseName))
-    return baseName;
-  for (int n = 1;; ++n) {
-    const std::string candidate = baseName + " " + std::to_string(n);
-    if (!taken(candidate))
-      return candidate;
+  std::vector<std::string> extensions{".asset"};
+  std::vector<fs::path> own;
+  if (!excludePath.empty()) {
+    own.push_back(PhFilePath::resolve(excludePath));
+    if (const PhAsset *asset = findByPath(excludePath);
+        asset && !asset->source.empty() && asset->ownsSource()) {
+      own.push_back(PhFilePath::resolve(asset->source));
+      extensions.push_back(pathString(own.back().extension()));
+    }
   }
+  return freeBaseName(PhFilePath::resolve(dir), baseName, extensions, own);
+}
+
+std::string PhAssetServer::uniqueNewAssetName(
+    const std::string &typeName, const std::string &dir,
+    const std::string &baseName, const std::string &sourceExtension) const {
+  std::vector<std::string> extensions{".asset"};
+  if (std::string data =
+          newDataExtension(canonicalAssetTypeName(typeName), sourceExtension);
+      !data.empty())
+    extensions.push_back(std::move(data));
+  return freeBaseName(PhFilePath::resolve(dir), baseName, extensions);
 }
 
 bool PhAssetServer::createFolder(const std::string &parentDir,

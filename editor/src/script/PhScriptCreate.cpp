@@ -63,8 +63,9 @@ PhNewScript phCreateScriptAsset(const QString &languageExtension,
 
   // The file name is free of collisions in its folder even though the class
   // name is: an asset of another type could be sitting on it.
-  base = QString::fromStdString(
-      assets.uniqueAssetBaseName(directory.toStdString(), base.toStdString()));
+  base = QString::fromStdString(assets.uniqueNewAssetName(
+      "ScriptResource", directory.toStdString(), base.toStdString(),
+      languageExtension.toStdString()));
   const QString assetPath = QDir(directory).filePath(base + ".asset");
   if (!assets.createAsset("ScriptResource", assetPath.toStdString(),
                           languageExtension.toStdString(),

@@ -1329,6 +1329,50 @@ TEST(PhAssetWhileLoadingTest, ADeleteTakesTheData) {
   EXPECT_FALSE(fs::exists(p.dir / "Slow.slow")) << "left without its asset";
 }
 
+// A new asset writes over nothing: not over an asset of its name, nor over a
+// file of its own format that lies there without one.
+TEST(PhAssetServerTest, ANewAssetWritesOverNothing) {
+  const std::pair<const char *, const char *> kinds[] = {
+      {"BoxMesh3dResource", "New.res"},
+      {"TextResource", "New.txt"},
+      {"Scene3d", "New.scene"},
+      {"BoxMesh3dResource", "New.asset"}};
+  for (const auto &[type, taken] : kinds) {
+    TempProject p;
+    PhAssetServer as;
+    as.initialize();
+    std::ofstream(p.assets / taken) << "somebody else's";
+    EXPECT_FALSE(as.createAsset(type, (p.assets / "New.asset").string()))
+        << taken;
+    std::string kept;
+    std::ifstream in(p.assets / taken);
+    std::getline(in, kept);
+    EXPECT_EQ(kept, "somebody else's") << taken;
+  }
+}
+
+// The names offered are ones that go through: free of the data file too, but
+// not of a file of some other format.
+TEST(PhAssetServerTest, AFreeNameIsFreeForTheDataToo) {
+  SlowProject p;
+  p.expectRead();
+  PhAssetServer &as = p.session->as;
+  const std::string dir = p.dir.string();
+  const std::string slow = (p.dir / "Slow.asset").string();
+  std::ofstream(p.dir / "New.res") << "x";
+  std::ofstream(p.dir / "New 1.asset") << "x";
+  std::ofstream(p.dir / "Other.slow") << "x";
+
+  EXPECT_EQ(as.uniqueNewAssetName("BoxMesh3dResource", dir, "New"), "New 2");
+  EXPECT_TRUE(
+      as.createAsset("BoxMesh3dResource", (p.dir / "New 2.asset").string()));
+  EXPECT_EQ(as.uniqueNewAssetName("Scene3d", dir, "New"), "New");
+
+  EXPECT_EQ(as.uniqueAssetBaseName(dir, "Slow", slow), "Slow");
+  EXPECT_EQ(as.uniqueAssetBaseName(dir, "Other", slow), "Other 1");
+  EXPECT_TRUE(as.renameAsset(slow, "Other 1"));
+}
+
 // What is already under the new name -- an asset, or a data file of another
 // asset or of none -- is not written over: it would be gone for good.
 TEST(PhAssetServerTest, ARenameOntoATakenNameIsRefused) {

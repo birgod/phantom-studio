@@ -2051,8 +2051,9 @@ void PhGraphModel::makeGraphOf(
   const QDir folder = QFileInfo(own).dir();
   auto &engine = PhEditor::engine();
   const std::string file =
-      engine.getSubsystem<PhAssetServer>().uniqueAssetBaseName(
-          folder.path().toStdString(), name.simplified().toStdString());
+      engine.getSubsystem<PhAssetServer>().uniqueNewAssetName(
+          "GraphResource", folder.path().toStdString(),
+          name.simplified().toStdString());
   const PhDiagnostic made = make(
       engine.getSubsystem<PhGraphRunServer>(),
       PhObjectRegistry::find(id.toStdString()).get(),

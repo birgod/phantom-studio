@@ -3500,8 +3500,8 @@ void PhMainWindow::createSceneAsset(const QString &typeName) {
   if (!PhEditor::engine().project() || root.isEmpty())
     return;
   auto &as = PhEditor::engine().getSubsystem<PhAssetServer>();
-  const std::string base = as.uniqueAssetBaseName(
-      root.toStdString(),
+  const std::string base = as.uniqueNewAssetName(
+      typeName.toStdString(), root.toStdString(),
       _assetModel->defaultAssetName(typeName).toStdString());
   const QString path = QDir(root).filePath(QString::fromStdString(base) +
                                            QStringLiteral(".asset"));

@@ -133,6 +133,9 @@ public:
   // `variant` is which of the things a type can be made as: for a script the
   // engine type it extends (empty takes the conventional one; the editor passes
   // one when the place it was created from implies it).
+  //
+  // False, and nothing is written, when the .asset or its data file is already
+  // there: uniqueNewAssetName gives a name that is free.
   bool createAsset(const std::string &typeName, const std::string &assetPath,
                    const std::string &sourceExtension = {},
                    const std::string &variant = {});
@@ -147,11 +150,18 @@ public:
 
   // A collision-free base name (no extension) in dir: returns baseName, or
   // "baseName N" for the smallest N>=1 whose "<dir>/<name>.asset" is free.
-  // excludePath (an existing .asset) is ignored, so renaming to the same name
-  // does not bump it.
+  // excludePath (an existing .asset) is the one being renamed: its own files
+  // are ignored, so renaming to the same name does not bump it, and the name
+  // is free for its data file too.
   std::string uniqueAssetBaseName(const std::string &dir,
                                   const std::string &baseName,
                                   const std::string &excludePath = {}) const;
+  // The same for an asset about to be made: free for the data file createAsset
+  // writes for this type (and `sourceExtension`) as well.
+  std::string uniqueNewAssetName(const std::string &typeName,
+                                 const std::string &dir,
+                                 const std::string &baseName,
+                                 const std::string &sourceExtension = {}) const;
 
   // Create a new folder named `name` under parentDir.
   bool createFolder(const std::string &parentDir, const std::string &name);

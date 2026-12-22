@@ -96,8 +96,9 @@ QString phCreateAskedAsset(const QString &typeName) {
   auto &assets = PhEditor::engine().getSubsystem<PhAssetServer>();
   // Free in its folder whatever it was called: an asset of another type could
   // be sitting on the name.
-  const QString base = QString::fromStdString(assets.uniqueAssetBaseName(
-      directory.toStdString(), info.completeBaseName().toStdString()));
+  const QString base = QString::fromStdString(
+      assets.uniqueNewAssetName(typeName.toStdString(), directory.toStdString(),
+                                info.completeBaseName().toStdString()));
   const QString assetPath = QDir(directory).filePath(base + ".asset");
   if (!assets.createAsset(typeName.toStdString(), assetPath.toStdString())) {
     PhEditor::instance().warn(title,
