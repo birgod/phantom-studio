@@ -7,6 +7,7 @@
 #include <core/PhLog.hpp>
 #include <core/PhPrimitiveMesh3d.hpp>
 #include <core/PhRef.hpp>
+#include <core/PhString.hpp>
 #include <math/PhTransform.hpp>
 #include <os/PhEnvironment.hpp>
 #include <os/PhFilePath.hpp>
@@ -65,8 +66,6 @@
 #define NOMINMAX
 #include <windows.h>
 #else
-#include "core/PhString.hpp"
-
 #include <dlfcn.h>
 #endif
 
