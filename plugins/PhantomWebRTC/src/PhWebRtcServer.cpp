@@ -1,11 +1,11 @@
 #include "PhWebRtcServer.hpp"
 
+#include "core/PhString.hpp"
 #include <core/PhLog.hpp>
 #include <network/PhEndpoint.hpp>
 #include <network/PhHttpServer.hpp>
 #include <network/PhIpAddress.hpp>
 
-#include <cctype>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -15,7 +15,8 @@ namespace {
 std::string urlEncode(const std::string &text) {
   std::string out;
   for (unsigned char c : text) {
-    if (std::isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') {
+    if (PhString::isAsciiAlnum(c) || c == '-' || c == '_' || c == '.' ||
+        c == '~') {
       out.push_back(static_cast<char>(c));
     } else {
       char buf[4];

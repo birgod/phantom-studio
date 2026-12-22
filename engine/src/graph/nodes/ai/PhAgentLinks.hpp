@@ -1,10 +1,10 @@
 #pragma once
 
+#include "core/PhString.hpp"
 #include "reflection/PhVariant.hpp"
 #include "serialization/PhArchive.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
@@ -36,8 +36,8 @@ enum class PhAgentValueType { Number, Integer, Bool, Text, Json, Pulse };
 // name cannot hold made an underscore.
 inline std::string phAgentKey(const std::string &name) {
   std::string key;
-  for (const unsigned char c : name)
-    key.push_back(std::isalnum(c) || c == '_' || c == '-' ? char(c) : '_');
+  for (const char c : name)
+    key.push_back(PhString::isAsciiAlnum(c) || c == '_' || c == '-' ? c : '_');
   return key.empty() ? std::string("unnamed") : key;
 }
 

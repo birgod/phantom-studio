@@ -1,9 +1,9 @@
 #include "network/PhRetry.hpp"
 
+#include "core/PhString.hpp"
 #include "network/PhMimeMessage.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 
 std::chrono::milliseconds phBackoff(std::chrono::milliseconds first,
@@ -17,11 +17,9 @@ std::chrono::milliseconds phBackoff(std::chrono::milliseconds first,
 }
 
 std::optional<std::chrono::milliseconds> phRetryAfter(std::string_view value) {
-  while (!value.empty() &&
-         std::isspace(static_cast<unsigned char>(value.front())))
+  while (!value.empty() && PhString::isAsciiSpace(value.front()))
     value.remove_prefix(1);
-  while (!value.empty() &&
-         std::isspace(static_cast<unsigned char>(value.back())))
+  while (!value.empty() && PhString::isAsciiSpace(value.back()))
     value.remove_suffix(1);
   if (value.empty())
     return std::nullopt;

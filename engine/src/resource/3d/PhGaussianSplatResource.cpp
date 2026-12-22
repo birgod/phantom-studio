@@ -5,6 +5,7 @@
 #include "codec/PhCodecs.hpp"
 #include "core/PhByteArray.hpp"
 #include "core/PhLog.hpp"
+#include "core/PhString.hpp"
 #include "gpu/PhGpuBuffer.hpp"
 #include "gpu/PhGpuDevice.hpp"
 #include "gpu/PhGpuServer.hpp"
@@ -14,7 +15,6 @@
 
 #include <algorithm>
 #include <atomic>
-#include <cctype>
 #include <cstring>
 #include <filesystem>
 #include <mutex>
@@ -170,7 +170,7 @@ bool PhGaussianSplatResource::saveSource(const std::string &path) const {
   if (!ext.empty() && ext.front() == '.')
     ext.erase(ext.begin());
   std::ranges::transform(ext, ext.begin(), [](unsigned char c) {
-    return static_cast<char>(std::tolower(c));
+    return PhString::toAsciiLower(c);
   });
   auto *codec = PhSplatCodecs().findIf(
       [&](const PhSplatCodecInterface &c) { return c.canEncode(ext); });

@@ -1,7 +1,8 @@
 #include "PhSqliteProvider.hpp"
 
+#include "core/PhString.hpp"
+
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -101,16 +102,14 @@ std::string sqlStateOf(int code) {
 bool isWord(std::string_view text) {
   return !text.empty() &&
          std::all_of(text.begin(), text.end(), [](unsigned char c) {
-           return std::isalnum(c) || c == '_' || c == '-' || c == '.';
+           return PhString::isAsciiAlnum(c) || c == '_' || c == '-' || c == '.';
          });
 }
 
 bool isBoolType(const char *declared) {
   if (!declared)
     return false;
-  std::string type(declared);
-  std::transform(type.begin(), type.end(), type.begin(),
-                 [](unsigned char c) { return std::toupper(c); });
+  const std::string type = PhString::toUpper(declared);
   return type == "BOOL" || type == "BOOLEAN";
 }
 

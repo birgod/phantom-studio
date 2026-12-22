@@ -1,9 +1,9 @@
 #include "PhOpenAIProtocol.hpp"
 
+#include "core/PhString.hpp"
 #include <codec/PhCodecs.hpp>
 
 #include <algorithm>
-#include <cctype>
 #include <utility>
 
 namespace {
@@ -386,7 +386,7 @@ PhOpenAIProtocol::speechVoices(const std::string &model) {
   std::vector<PhAiVoice> voices;
   const auto add = [&](const char *id) {
     std::string name = id;
-    name[0] = static_cast<char>(std::toupper(name[0]));
+    name[0] = PhString::toAsciiUpper(name[0]);
     voices.push_back({id, name, ""});
   };
   if (isTts1(model))

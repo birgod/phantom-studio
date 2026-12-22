@@ -1,5 +1,7 @@
 #include "network/PhBinaryFormat.hpp"
 
+#include "core/PhString.hpp"
+
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -240,7 +242,7 @@ bool PhBinaryFormat::parse(std::string_view text, std::string *error) {
   size_t i = 0;
   while (i < text.size()) {
     const char c = text[i];
-    if (std::isspace(static_cast<unsigned char>(c)) || c == ',') {
+    if (PhString::isAsciiSpace(c) || c == ',') {
       ++i;
       continue;
     }
@@ -332,8 +334,7 @@ bool PhBinaryFormat::parse(std::string_view text, std::string *error) {
       i = close + 1;
     } else {
       size_t j = i;
-      while (j < text.size() &&
-             !std::isspace(static_cast<unsigned char>(text[j])) &&
+      while (j < text.size() && !PhString::isAsciiSpace(text[j]) &&
              text[j] != ',' && text[j] != '[' && text[j] != ']')
         ++j;
       double n = 0.0;

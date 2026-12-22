@@ -1,6 +1,7 @@
 #include "graph/PhGraphHoles.hpp"
 
 #include "PhEditor.hpp"
+#include "core/PhString.hpp"
 #include "graph/PhGraphRunView.hpp"
 #include "property/PhReflectedProperties.hpp"
 #include <PhEngine.hpp>
@@ -18,7 +19,6 @@
 #include <graph/run/PhGraphRunServer.hpp>
 
 #include <algorithm>
-#include <cctype>
 #include <map>
 #include <memory>
 #include <set>
@@ -173,14 +173,14 @@ std::string nameFrom(const std::string &words) {
   std::string name;
   bool startsWord = false;
   for (const char c : words) {
-    const auto u = static_cast<unsigned char>(c);
-    if (u < 0x80 && !std::isalnum(u)) {
+    // A byte of a UTF-8 character is part of the name.
+    if (static_cast<unsigned char>(c) < 0x80 && !PhString::isAsciiAlnum(c)) {
       startsWord = !name.empty();
       continue;
     }
-    name += static_cast<char>(name.empty() ? std::tolower(u)
-                              : startsWord ? std::toupper(u)
-                                           : u);
+    name += name.empty() ? PhString::toAsciiLower(c)
+            : startsWord ? PhString::toAsciiUpper(c)
+                         : c;
     startsWord = false;
   }
   return name.empty() ? "value" : name;

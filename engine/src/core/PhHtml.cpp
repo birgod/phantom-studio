@@ -4,7 +4,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <cstdint>
 #include <map>
 
@@ -172,8 +171,7 @@ std::string phHtmlToText(std::string_view html, bool headings) {
       if (closing)
         tag.remove_prefix(1);
       size_t nameEnd = 0;
-      while (nameEnd < tag.size() &&
-             std::isalnum(static_cast<unsigned char>(tag[nameEnd])))
+      while (nameEnd < tag.size() && PhString::isAsciiAlnum(tag[nameEnd]))
         ++nameEnd;
       const std::string name = PhString::toLower(tag.substr(0, nameEnd));
       i = end + 1;

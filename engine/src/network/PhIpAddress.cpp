@@ -1,9 +1,9 @@
 #include "network/PhIpAddress.hpp"
 
+#include "core/PhString.hpp"
 #include "network/PhSocketPlatform.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <cstring>
 
 PhIpAddress::PhIpAddress() = default;
@@ -103,7 +103,7 @@ bool PhIpAddress::isLoopback() const {
 bool PhIpAddress::isLoopbackHost(std::string_view host) {
   std::string name(host);
   for (auto &c : name)
-    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    c = PhString::toAsciiLower(c);
   if (name.size() > 2 && name.front() == '[' && name.back() == ']')
     name = name.substr(1, name.size() - 2);
   if (name == "localhost" || name.ends_with(".localhost"))

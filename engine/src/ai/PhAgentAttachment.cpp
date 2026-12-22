@@ -4,6 +4,7 @@
 #include "core/PhBase64.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhImageOps.hpp"
+#include "core/PhString.hpp"
 #include "os/PhFile.hpp"
 
 #include <algorithm>
@@ -19,8 +20,7 @@ constexpr size_t kMaxTextBytes = 200 * 1024;
 
 std::string extensionOf(const std::string &path) {
   std::string ext = std::filesystem::path(path).extension().string();
-  std::transform(ext.begin(), ext.end(), ext.begin(),
-                 [](unsigned char c) { return std::tolower(c); });
+  ext = PhString::toLower(ext);
   return ext;
 }
 

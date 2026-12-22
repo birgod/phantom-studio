@@ -1,10 +1,10 @@
 #include "input/PhInput.hpp"
 
+#include "core/PhString.hpp"
 #include "reflection/PhReflection.hpp"
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <utility>
 
 namespace {
@@ -587,7 +587,7 @@ std::string_view phKeyName(PhKey key) {
 }
 
 PhKey phKeyFromName(std::string_view name) {
-  auto lower = [](unsigned char c) { return std::tolower(c); };
+  auto lower = [](char c) { return PhString::toAsciiLower(c); };
   for (const auto &[key, keyName] : kKeyNames) {
     const std::string_view candidate(keyName);
     if (candidate.size() == name.size() &&

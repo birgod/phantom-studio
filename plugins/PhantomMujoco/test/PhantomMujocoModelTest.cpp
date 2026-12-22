@@ -8,6 +8,7 @@
 #if defined(PH_TEST_JOLT)
 #include <PhJoltProvider.hpp>
 #endif
+#include "core/PhString.hpp"
 #include <physics/PhPhysicsProvider.hpp>
 #include <physics/PhPhysicsWorld.hpp>
 #include <resource/3d/PhMaterial3dResource.hpp>
@@ -285,7 +286,7 @@ std::string caseName(const std::string &model) {
   std::string name =
       std::filesystem::path(model).replace_extension().generic_string();
   for (char &c : name)
-    if (!std::isalnum(static_cast<unsigned char>(c)))
+    if (!PhString::isAsciiAlnum(c))
       c = '_';
   return name;
 }

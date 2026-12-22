@@ -9,6 +9,7 @@
 // This reads the source tree rather than the built library: the fact under test
 // is where a file sits, which reflection cannot see.
 
+#include "core/PhString.hpp"
 #include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhTypeRegistry.hpp>
 
@@ -47,8 +48,7 @@ std::string declaredCategory(const fs::path &cpp) {
   if (!std::regex_search(text, m, re))
     return {};
   std::string category = m[1].str();
-  std::transform(category.begin(), category.end(), category.begin(),
-                 [](unsigned char c) { return std::tolower(c); });
+  category = PhString::toLower(category);
   return category;
 }
 
@@ -63,8 +63,7 @@ std::vector<std::string> declaredCategories(const fs::path &cpp) {
   for (auto it = std::sregex_iterator(text.begin(), text.end(), re);
        it != std::sregex_iterator(); ++it) {
     std::string category = (*it)[1].str();
-    std::transform(category.begin(), category.end(), category.begin(),
-                   [](unsigned char c) { return std::tolower(c); });
+    category = PhString::toLower(category);
     categories.push_back(category);
   }
   return categories;
@@ -95,8 +94,7 @@ std::vector<std::string> declaredModules(const fs::path &cpp) {
 // engine/src/physics.
 bool isEngineGroup(const std::string &module) {
   std::string dir = module;
-  std::transform(dir.begin(), dir.end(), dir.begin(),
-                 [](unsigned char c) { return std::tolower(c); });
+  dir = PhString::toLower(dir);
   return fs::is_directory(fs::path(PH_ENGINE_SOURCE_DIR) / dir);
 }
 
@@ -782,4 +780,32 @@ TEST(PhSourceLayoutTest, ALocalIsNotNamedAsAGetter) {
     }
   EXPECT_TRUE(found.empty())
       << "locals named as the getter they are read from:\n  " << joined(found);
+}
+
+// The <cctype> classifiers answer for the process's locale: on macOS, under a
+// UTF-8 one, a byte of a Japanese character is a letter with a case, so a name
+// or a keyword read with them takes in half a character. isdigit and isxdigit
+// are left alone: those answer the same in every locale.
+TEST(PhSourceLayoutTest, LettersAreToldApartAsAscii) {
+  const std::regex classifier(
+      R"RX((std)?::(isalnum|isalpha|isspace|isupper|islower|ispunct|isprint|isgraph|tolower|toupper)\b|(^|[^\w:.>])(isalnum|isalpha|isspace|isupper|islower|ispunct|isprint|isgraph|tolower|toupper)\s*\()RX");
+  std::vector<std::string> found;
+  for (const fs::path &root : sourceRoots())
+    for (const auto &entry : fs::recursive_directory_iterator(root)) {
+      const auto extension = entry.path().extension();
+      if (!entry.is_regular_file() ||
+          (extension != ".cpp" && extension != ".hpp" && extension != ".h" &&
+           extension != ".mm"))
+        continue;
+      std::ifstream in(entry.path());
+      std::string line;
+      while (std::getline(in, line)) {
+        const std::string code = line.substr(0, line.find("//"));
+        if (std::regex_search(code, classifier))
+          found.push_back(entry.path().filename().string() + ": " + code);
+      }
+    }
+  EXPECT_TRUE(found.empty())
+      << "locale-dependent classifiers (use PhString::isAscii* / toAscii*):\n  "
+      << joined(found);
 }

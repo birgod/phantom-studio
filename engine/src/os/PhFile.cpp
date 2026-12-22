@@ -1,9 +1,9 @@
 #include "os/PhFile.hpp"
 
+#include "core/PhString.hpp"
 #include "os/PhEnvironment.hpp"
 #include "os/PhFilePath.hpp"
 
-#include <cctype>
 #include <sstream>
 #include <system_error>
 
@@ -82,8 +82,8 @@ std::string urlEncodePath(const std::string &p) {
   static const char *hex = "0123456789ABCDEF";
   std::string out;
   for (unsigned char c : p) {
-    if (std::isalnum(c) || c == '/' || c == '-' || c == '_' || c == '.' ||
-        c == '~')
+    if (PhString::isAsciiAlnum(c) || c == '/' || c == '-' || c == '_' ||
+        c == '.' || c == '~')
       out += static_cast<char>(c);
     else {
       out += '%';

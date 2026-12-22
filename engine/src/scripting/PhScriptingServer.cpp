@@ -22,7 +22,6 @@
 #include "scripting/PhScriptingLanguage.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <cstring>
 #include <filesystem>
 #include <format>
@@ -38,7 +37,7 @@ std::string normalizeExtension(std::string extension) {
   if (extension.front() != '.')
     extension.insert(extension.begin(), '.');
   std::ranges::transform(extension, extension.begin(), [](unsigned char ch) {
-    return static_cast<char>(std::tolower(ch));
+    return PhString::toAsciiLower(ch);
   });
   return extension;
 }
@@ -713,15 +712,13 @@ std::string phRenameTypeReferences(const std::string &text,
 
     // Back over the separator to the key that introduced this value.
     size_t cursor = found;
-    while (cursor > 0 &&
-           std::isspace(static_cast<unsigned char>(text[cursor - 1])))
+    while (cursor > 0 && PhString::isAsciiSpace(text[cursor - 1]))
       --cursor;
     const bool assigned =
         cursor > 0 && (text[cursor - 1] == '=' || text[cursor - 1] == ':');
     if (assigned) {
       --cursor;
-      while (cursor > 0 &&
-             std::isspace(static_cast<unsigned char>(text[cursor - 1])))
+      while (cursor > 0 && PhString::isAsciiSpace(text[cursor - 1]))
         --cursor;
       if (cursor > 0 && text[cursor - 1] == '"')
         --cursor; // a JSON key is quoted

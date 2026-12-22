@@ -2,11 +2,11 @@
 
 #include "core/PhImage.hpp"
 #include "core/PhImageOps.hpp"
+#include "core/PhString.hpp"
 #include "os/PhFile.hpp"
 #include "os/PhFilePath.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -67,7 +67,7 @@ PhSplatCodecInterface *PhSplatCodecFor(const std::string &path) {
   if (!ext.empty() && ext.front() == '.')
     ext.erase(ext.begin());
   std::ranges::transform(ext, ext.begin(), [](unsigned char c) {
-    return static_cast<char>(std::tolower(c));
+    return PhString::toAsciiLower(c);
   });
   // A PLY's header names its properties within its first few kilobytes.
   std::string head(4096, '\0');
@@ -100,8 +100,7 @@ std::string extensionKey(std::string_view extension) {
   if (extension.starts_with('.'))
     extension.remove_prefix(1);
   std::string key(extension);
-  std::ranges::transform(key, key.begin(),
-                         [](unsigned char c) { return std::tolower(c); });
+  key = PhString::toLower(key);
   return key;
 }
 } // namespace

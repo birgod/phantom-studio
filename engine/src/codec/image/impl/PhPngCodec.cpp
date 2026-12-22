@@ -1,9 +1,9 @@
 #include "codec/image/impl/PhPngCodec.hpp"
 
+#include "core/PhString.hpp"
 #include <core/PhByteArray.hpp>
 #include <reflection/PhReflection.hpp>
 
-#include <cctype>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -46,7 +46,7 @@ bool PhPngCodec::canDecode(const uint8_t *header, size_t headerSize,
   if (ext) {
     std::string e = ext;
     for (char &c : e) {
-      c = static_cast<char>(tolower(c));
+      c = PhString::toAsciiLower(c);
     }
     if (e == "png") {
       return true;
@@ -135,7 +135,7 @@ bool PhPngCodec::canEncode(const char *ext) const {
   }
   std::string e = ext;
   for (char &c : e) {
-    c = static_cast<char>(tolower(c));
+    c = PhString::toAsciiLower(c);
   }
   return e == "png";
 }

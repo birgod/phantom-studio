@@ -1,8 +1,9 @@
 #include "core/PhLog.hpp"
 
+#include "core/PhString.hpp"
+
 #include <algorithm>
 #include <atomic>
-#include <cctype>
 #include <chrono>
 #include <exception>
 #include <format>
@@ -198,8 +199,7 @@ std::string categoryOf(std::string_view file) {
       return std::string(name);
 
   std::string name(group);
-  name[0] =
-      static_cast<char>(std::toupper(static_cast<unsigned char>(name[0])));
+  name[0] = PhString::toAsciiUpper(name[0]);
   // Under scene/ the kind is part of the name: Scene3d, SceneComposite,
   // SceneGraph.
   if (group == "scene") {

@@ -38,7 +38,6 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <cctype>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -66,6 +65,8 @@
 #define NOMINMAX
 #include <windows.h>
 #else
+#include "core/PhString.hpp"
+
 #include <dlfcn.h>
 #endif
 
@@ -129,9 +130,7 @@ void loadMujocoPluginsFrom(const std::filesystem::path &directory) {
       continue;
     std::string filename = it->path().filename().string();
     std::string lowercase = filename;
-    std::ranges::transform(lowercase, lowercase.begin(), [](unsigned char c) {
-      return static_cast<char>(std::tolower(c));
-    });
+    lowercase = PhString::toLower(lowercase);
 #if defined(_WIN32)
     const bool dynamicLibrary = lowercase.ends_with(".dll");
 #elif defined(__APPLE__)
@@ -150,9 +149,7 @@ void loadMujocoPluginsFrom(const std::filesystem::path &directory) {
     // plugin names from different modules and MuJoCo aborts. A later directory
     // may still contribute custom libraries with distinct filenames.
     std::string filename = library.filename().string();
-    std::ranges::transform(filename, filename.begin(), [](unsigned char c) {
-      return static_cast<char>(std::tolower(c));
-    });
+    filename = PhString::toLower(filename);
     if (!loadedMujocoPluginLibraries.insert(filename).second)
       continue;
     mj_loadPluginLibrary(library.string().c_str());

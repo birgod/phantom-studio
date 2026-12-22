@@ -2,10 +2,10 @@
 
 #include "PhEngine.hpp"
 #include "core/PhProviderServer.hpp"
+#include "core/PhString.hpp"
 #include "reflection/PhReflection.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <filesystem>
 
 namespace {
@@ -65,9 +65,7 @@ public:
 
 std::string lowerExtension(const std::string &path) {
   std::string ext = std::filesystem::path(path).extension().string();
-  std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) {
-    return static_cast<char>(std::tolower(c));
-  });
+  ext = PhString::toLower(ext);
   return ext;
 }
 

@@ -1,5 +1,6 @@
 #include "scene/3d/components/PhExpressionsComponent3d.hpp"
 
+#include "core/PhString.hpp"
 #include "device/sensor/PhSensors.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
@@ -10,21 +11,10 @@
 #include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <format>
 #include <mutex>
 
-namespace {
-
-bool sameButCase(const std::string &a, const std::string &b) {
-  return a.size() == b.size() &&
-         std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) {
-           return std::tolower(static_cast<unsigned char>(x)) ==
-                  std::tolower(static_cast<unsigned char>(y));
-         });
-}
-
-} // namespace
+namespace {} // namespace
 
 struct PhExpressionsComponent3d::Impl {
   PhRef<PhSensorSourceResource> device;
@@ -139,11 +129,11 @@ void PhExpressionsComponent3d::onUpdateContent() {
     } else if (std::find(names.begin(), names.end(), expression) !=
                names.end()) {
       target = expression;
-    } else if (const auto near = std::find_if(names.begin(), names.end(),
-                                              [&](const std::string &n) {
-                                                return sameButCase(n,
-                                                                   expression);
-                                              });
+    } else if (const auto near = std::find_if(
+                   names.begin(), names.end(),
+                   [&](const std::string &n) {
+                     return PhString::equalsIgnoreCase(n, expression);
+                   });
                near != names.end()) {
       target = *near;
     } else {

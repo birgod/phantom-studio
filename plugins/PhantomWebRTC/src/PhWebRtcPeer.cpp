@@ -1,23 +1,15 @@
 #include "PhWebRtcPeer.hpp"
 
+#include "core/PhString.hpp"
 #include <core/PhLog.hpp>
 
 #include <algorithm>
-#include <cctype>
 #include <chrono>
 #include <future>
 #include <mutex>
 #include <random>
 
 namespace {
-
-bool equalsIgnoreCase(const std::string &a, const std::string &b) {
-  return a.size() == b.size() &&
-         std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) {
-           return std::tolower(static_cast<unsigned char>(x)) ==
-                  std::tolower(static_cast<unsigned char>(y));
-         });
-}
 
 std::string joined(const std::vector<std::string> &parts) {
   std::string out;
@@ -34,10 +26,10 @@ int phWebRtcFindPayloadType(const rtc::Description::Media &media,
   int bestScore = -1;
   for (int pt : media.payloadTypes()) {
     const auto *map = media.rtpMap(pt);
-    if (!map || !equalsIgnoreCase(map->format, format))
+    if (!map || !PhString::equalsIgnoreCase(map->format, format))
       continue;
     int score = 0;
-    if (equalsIgnoreCase(format, "H264")) {
+    if (PhString::equalsIgnoreCase(format, "H264")) {
       const std::string fmtp = joined(map->fmtps);
       if (fmtp.find("packetization-mode=1") == std::string::npos)
         continue;

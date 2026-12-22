@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/PhBase64.hpp"
+#include "core/PhString.hpp"
 #include "network/PhEndpoint.hpp"
 #include "network/PhIpAddress.hpp"
 #include "network/PhTcpListener.hpp"
@@ -8,7 +9,6 @@
 #include "network/PhTlsStream.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <chrono>
 #include <condition_variable>
 #include <format>
@@ -444,7 +444,7 @@ private:
 
   static std::string upper(std::string text) {
     for (auto &c : text)
-      c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+      c = PhString::toAsciiUpper(c);
     return text;
   }
   static std::string unquoted(const std::string &text) {

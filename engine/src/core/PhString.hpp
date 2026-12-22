@@ -34,6 +34,9 @@ constexpr bool isAsciiAlpha(char c) {
 constexpr bool isAsciiAlnum(char c) {
   return isAsciiAlpha(c) || isAsciiDigit(c);
 }
+constexpr bool isAsciiSpace(char c) {
+  return kWhitespace.find(c) != std::string_view::npos;
+}
 constexpr char toAsciiLower(char c) {
   return isAsciiUpper(c) ? static_cast<char>(c + ('a' - 'A')) : c;
 }

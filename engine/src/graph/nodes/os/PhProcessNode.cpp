@@ -6,7 +6,6 @@
 #include "reflection/PhReflection.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <chrono>
 #include <cstdint>
 #include <string>
@@ -43,7 +42,7 @@ bool splitArguments(const std::string &text, std::vector<std::string> &out,
       quote = c;
       continue;
     }
-    if (std::isspace(static_cast<unsigned char>(c)) != 0) {
+    if (PhString::isAsciiSpace(c)) {
       if (!current.empty()) {
         out.push_back(current);
         current.clear();

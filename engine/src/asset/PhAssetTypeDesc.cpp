@@ -1,5 +1,6 @@
 #include "asset/PhAssetTypeDesc.hpp"
 
+#include "core/PhString.hpp"
 #include <asset/PhAssetMeta.hpp>
 #include <codec/PhCodecs.hpp>
 #include <reflection/PhMeta.hpp>
@@ -115,8 +116,7 @@ std::vector<std::string> claimants(std::string_view extension) {
   if (extension.starts_with('.'))
     extension.remove_prefix(1);
   std::string key(extension);
-  std::ranges::transform(key, key.begin(),
-                         [](unsigned char c) { return std::tolower(c); });
+  key = PhString::toLower(key);
 
   std::lock_guard lock(g_mutex);
   if (!g_typeByExtensionBuilt) {

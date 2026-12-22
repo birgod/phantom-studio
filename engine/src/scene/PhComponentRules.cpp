@@ -1,5 +1,6 @@
 #include "scene/PhComponentRules.hpp"
 
+#include "core/PhString.hpp"
 #include "reflection/PhTypeInfo.hpp"
 #include "reflection/PhTypeRegistry.hpp"
 #include "scene/PhComponent.hpp"
@@ -7,7 +8,6 @@
 #include "scene/PhSceneNode.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <utility>
 
 namespace {
@@ -15,7 +15,7 @@ std::vector<std::string> splitWords(const std::string &list) {
   std::vector<std::string> words;
   std::string current;
   for (char c : list) {
-    if (std::isspace(static_cast<unsigned char>(c))) {
+    if (PhString::isAsciiSpace(c)) {
       if (!current.empty())
         words.push_back(std::exchange(current, {}));
     } else {

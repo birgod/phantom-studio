@@ -1,7 +1,8 @@
 #include "font/PhFontSystem.hpp"
 
+#include "core/PhString.hpp"
+
 #include <algorithm>
-#include <cctype>
 #include <mutex>
 
 #include <fontconfig/fontconfig.h>
@@ -20,8 +21,7 @@ bool isFontFile(const std::string &path) {
   if (dot == std::string::npos)
     return false;
   std::string ext = path.substr(dot + 1);
-  std::transform(ext.begin(), ext.end(), ext.begin(),
-                 [](unsigned char c) { return std::tolower(c); });
+  ext = PhString::toLower(ext);
   return ext == "ttf" || ext == "otf" || ext == "ttc" || ext == "otc";
 }
 

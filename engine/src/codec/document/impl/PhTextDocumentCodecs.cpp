@@ -6,7 +6,6 @@
 #include "reflection/PhReflection.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <cstring>
 #include <string_view>
 
@@ -55,9 +54,8 @@ std::string metaCharset(std::string_view html) {
   while (begin < head.size() && (head[begin] == '"' || head[begin] == '\''))
     ++begin;
   size_t end = begin;
-  while (end < head.size() &&
-         (std::isalnum(static_cast<unsigned char>(head[end])) ||
-          head[end] == '-' || head[end] == '_'))
+  while (end < head.size() && (PhString::isAsciiAlnum(head[end]) ||
+                               head[end] == '-' || head[end] == '_'))
     ++end;
   return head.substr(begin, end - begin);
 }

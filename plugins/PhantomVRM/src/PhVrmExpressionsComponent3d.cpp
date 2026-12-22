@@ -1,5 +1,6 @@
 #include "PhVrmExpressionsComponent3d.hpp"
 
+#include "core/PhString.hpp"
 #include <device/sensor/PhSensors.hpp>
 #include <reflection/PhReflection.hpp>
 #include <resource/3d/PhMesh3dResource.hpp>
@@ -16,21 +17,12 @@
 #include "PhVrmMToonMaterial3dResource.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <format>
 #include <functional>
 #include <unordered_map>
 #include <vector>
 
 namespace {
-
-bool sameButCase(std::string_view a, std::string_view b) {
-  return a.size() == b.size() &&
-         std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) {
-           return std::tolower(static_cast<unsigned char>(x)) ==
-                  std::tolower(static_cast<unsigned char>(y));
-         });
-}
 
 // The blend shape a bind moves, found on the avatar.
 struct Bind {
@@ -436,7 +428,7 @@ void PhVrmExpressionsComponent3d::show() {
   const auto &expressions = vrm->expressions;
   const auto indexOf = [&](std::string_view name) -> int {
     for (size_t e = 0; e < expressions.size(); ++e)
-      if (sameButCase(expressions[e].name, name))
+      if (PhString::equalsIgnoreCase(expressions[e].name, name))
         return static_cast<int>(e);
     return -1;
   };

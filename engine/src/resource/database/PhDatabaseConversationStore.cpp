@@ -1,7 +1,7 @@
+#include "core/PhString.hpp"
 #include "resource/database/PhDatabaseResource.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <chrono>
 #include <format>
 #include <stdexcept>
@@ -19,10 +19,10 @@ PhAiMessage said(const std::string &role, const std::string &content) {
 // A name SQL can take as it is, so a table name is never a way in.
 bool plainName(const std::string &name) {
   if (name.empty() || name.size() > 128 ||
-      !(std::isalpha(static_cast<unsigned char>(name[0])) || name[0] == '_'))
+      !(PhString::isAsciiAlpha(name[0]) || name[0] == '_'))
     return false;
   return std::all_of(name.begin(), name.end(), [](char c) {
-    return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '.';
+    return PhString::isAsciiAlnum(c) || c == '_' || c == '.';
   });
 }
 

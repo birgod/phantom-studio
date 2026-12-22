@@ -1,6 +1,7 @@
 #include "graph/nodes/device/PhOmniBaseNode.hpp"
 
 #include "core/PhLog.hpp"
+#include "core/PhString.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "graph/PhGraphTriggerState.hpp"
 #include "ml/PhTensor.hpp"
@@ -32,13 +33,12 @@ std::vector<float> anglesOf(const std::string &text) {
   std::vector<float> angles;
   size_t i = 0;
   while (i < text.size()) {
-    while (
-        i < text.size() &&
-        (text[i] == ',' || std::isspace(static_cast<unsigned char>(text[i]))))
+    while (i < text.size() &&
+           (text[i] == ',' || PhString::isAsciiSpace(text[i])))
       ++i;
     size_t end = i;
     while (end < text.size() && text[end] != ',' &&
-           !std::isspace(static_cast<unsigned char>(text[end])))
+           !PhString::isAsciiSpace(text[end]))
       ++end;
     float degrees = 0.0f;
     const auto [at, error] =

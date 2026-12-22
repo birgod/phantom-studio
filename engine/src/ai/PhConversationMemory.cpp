@@ -1,9 +1,9 @@
 #include "ai/PhConversationMemory.hpp"
 
+#include "core/PhString.hpp"
 #include "os/PhAtomicFile.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <deque>
 #include <format>
 #include <fstream>
@@ -94,7 +94,7 @@ PhFileConversationStore::fileOf(const std::string &key) const {
   // read the same once cleaned.
   std::string name;
   for (const char c : key)
-    if (std::isalnum(static_cast<unsigned char>(c)) || c == '-' || c == '_')
+    if (PhString::isAsciiAlnum(c) || c == '-' || c == '_')
       if (name.size() < 48)
         name += c;
   uint64_t hash = 1469598103934665603ull;

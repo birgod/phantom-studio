@@ -2,11 +2,11 @@
 
 #include "asset/PhAssetMeta.hpp"
 #include "core/PhLog.hpp"
+#include "core/PhString.hpp"
 #include "reflection/PhReflection.hpp"
 #include "reflection/PhTypeInfo.hpp"
 
 #include <atomic>
-#include <cctype>
 #include <condition_variable>
 #include <format>
 #include <limits>
@@ -308,8 +308,7 @@ std::string about(const std::string &what, const std::string &text) {
   if (what.empty()) {
     std::string sentence = text;
     if (!sentence.empty())
-      sentence[0] = static_cast<char>(
-          std::toupper(static_cast<unsigned char>(sentence[0])));
+      sentence[0] = PhString::toAsciiUpper(sentence[0]);
     return sentence;
   }
   return what + ": " + text;

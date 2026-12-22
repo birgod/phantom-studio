@@ -1,11 +1,11 @@
 #include "asset/PhAssetImporter.hpp"
 
+#include "core/PhString.hpp"
 #include <os/PhFile.hpp>
 #include <os/PhFilePath.hpp>
 #include <reflection/PhReflection.hpp>
 
 #include <algorithm>
-#include <cctype>
 #include <filesystem>
 
 namespace fs = std::filesystem;
@@ -21,8 +21,7 @@ PhImportProbe PhImportProbe::forPath(const std::string &sourcePath) {
       PhFilePath::toUtf8(PhFilePath::fromUtf8(sourcePath).extension());
   if (!ext.empty() && ext.front() == '.')
     ext.erase(ext.begin());
-  std::ranges::transform(ext, ext.begin(),
-                         [](unsigned char c) { return std::tolower(c); });
+  ext = PhString::toLower(ext);
   probe.extension = std::move(ext);
 
   PhFile file(sourcePath);

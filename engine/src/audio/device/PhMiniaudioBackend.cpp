@@ -1,10 +1,10 @@
 #include "audio/device/PhMiniaudioBackend.hpp"
 
 #include "core/PhLog.hpp"
+#include "core/PhString.hpp"
 
 #include <algorithm>
 #include <atomic>
-#include <cctype>
 #include <chrono>
 #include <iterator>
 #include <mutex>
@@ -116,15 +116,9 @@ const char *directionName(PhAudioDirection direction) {
 // The library matches its own spelling exactly ("PulseAudio"); a name typed
 // into a setting or a test should not have to.
 bool hostNamed(const std::string &name, ma_backend *host) {
-  const auto lower = [](std::string text) {
-    std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) {
-      return static_cast<char>(std::tolower(c));
-    });
-    return text;
-  };
   for (int i = 0; i <= static_cast<int>(ma_backend_null); ++i) {
     const auto candidate = static_cast<ma_backend>(i);
-    if (lower(ma_get_backend_name(candidate)) == lower(name)) {
+    if (PhString::equalsIgnoreCase(ma_get_backend_name(candidate), name)) {
       *host = candidate;
       return true;
     }

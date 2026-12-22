@@ -1,5 +1,6 @@
 #include "PhRtspServer.hpp"
 
+#include "core/PhString.hpp"
 #include <core/PhLog.hpp>
 #include <network/PhEndpoint.hpp>
 #include <network/PhIpAddress.hpp>
@@ -8,7 +9,6 @@
 #include "PhRtspStream.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <chrono>
 #include <cstdlib>
 #include <map>
@@ -29,7 +29,7 @@ struct Request {
 
 std::string lower(std::string s) {
   for (char &c : s)
-    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    c = PhString::toAsciiLower(c);
   return s;
 }
 

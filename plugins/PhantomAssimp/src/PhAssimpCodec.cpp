@@ -1,11 +1,11 @@
 #include "PhAssimpCodec.hpp"
 
+#include "core/PhString.hpp"
 #include <core/PhLog.hpp>
 #include <os/PhFilePath.hpp>
 #include <reflection/PhReflection.hpp>
 
 #include <algorithm>
-#include <cctype>
 #include <limits>
 
 #include <assimp/Importer.hpp>
@@ -32,8 +32,7 @@ constexpr FormatDefaults Formats[] = {
 };
 
 const FormatDefaults *formatFor(std::string extension) {
-  std::ranges::transform(extension, extension.begin(),
-                         [](unsigned char c) { return std::tolower(c); });
+  extension = PhString::toLower(extension);
   for (const auto &format : Formats)
     if (extension == format.extension)
       return &format;

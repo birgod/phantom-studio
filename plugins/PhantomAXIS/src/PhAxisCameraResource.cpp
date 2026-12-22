@@ -1,5 +1,6 @@
 #include "PhAxisCameraResource.hpp"
 
+#include "core/PhString.hpp"
 #include <asset/PhAssetMeta.hpp>
 #include <codec/PhCodecs.hpp>
 #include <core/PhHostClock.hpp>
@@ -17,7 +18,6 @@
 
 #include <algorithm>
 #include <atomic>
-#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
@@ -89,7 +89,8 @@ std::string urlEncoded(const std::string &text) {
   std::string out;
   for (const char ch : text) {
     const auto c = static_cast<unsigned char>(ch);
-    if (std::isalnum(c) || c == '-' || c == '.' || c == '_' || c == '~') {
+    if (PhString::isAsciiAlnum(c) || c == '-' || c == '.' || c == '_' ||
+        c == '~') {
       out += static_cast<char>(c);
     } else {
       static constexpr char kHex[] = "0123456789ABCDEF";

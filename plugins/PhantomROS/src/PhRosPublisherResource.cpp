@@ -4,6 +4,7 @@
 #include "core/PhHostClock.hpp"
 #include "core/PhLease.hpp"
 #include "core/PhObjectMeta.hpp"
+#include "core/PhString.hpp"
 #include "cv/PhOccupancyGrid.hpp"
 #include "device/range/PhRange.hpp"
 #include "device/sensor/PhTrackedObjects.hpp"
@@ -13,7 +14,6 @@
 #include "PhRosEncode.hpp"
 #include "PhRosRuntime.hpp"
 
-#include <cctype>
 #include <chrono>
 #include <condition_variable>
 #include <format>
@@ -393,10 +393,8 @@ std::string PhRosPublisherResource::topicFor(const std::string &topicNamespace,
       return trimmed(line.substr(space + 1));
   }
   std::string name;
-  for (const char c : sensor) {
-    const auto u = static_cast<unsigned char>(c);
-    name += std::isalnum(u) ? static_cast<char>(std::tolower(u)) : '_';
-  }
+  for (const char c : sensor)
+    name += PhString::isAsciiAlnum(c) ? PhString::toAsciiLower(c) : '_';
   std::string prefix = trimmed(topicNamespace);
   while (!prefix.empty() && prefix.back() == '/')
     prefix.pop_back();

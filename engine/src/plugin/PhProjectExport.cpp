@@ -6,6 +6,7 @@
 #include "core/PhLog.hpp"
 #include "core/PhObjectMeta.hpp"
 #include "core/PhProvided.hpp"
+#include "core/PhString.hpp"
 #include "ml/PhMlBackend.hpp"
 #include "os/PhFile.hpp"
 #include "os/PhFilePath.hpp"
@@ -65,7 +66,7 @@ std::string extensionOf(const fs::path &path) {
   if (!ext.empty() && ext.front() == '.')
     ext.erase(0, 1);
   std::ranges::transform(ext, ext.begin(), [](unsigned char c) {
-    return static_cast<char>(std::tolower(c));
+    return PhString::toAsciiLower(c);
   });
   return ext;
 }

@@ -1,5 +1,6 @@
 #include "kinematics/PhHumanoid.hpp"
 
+#include "core/PhString.hpp"
 #include "reflection/PhReflection.hpp"
 
 #include <algorithm>
@@ -161,17 +162,17 @@ Words wordsOf(std::string_view name) {
   };
   for (size_t i = 0; i < name.size(); ++i) {
     const unsigned char c = static_cast<unsigned char>(name[i]);
-    if (!std::isalnum(c)) {
+    if (!PhString::isAsciiAlnum(c)) {
       flush();
       continue;
     }
     if (!current.empty()) {
       const unsigned char last = static_cast<unsigned char>(current.back());
-      const bool next = i + 1 < name.size() &&
-                        std::islower(static_cast<unsigned char>(name[i + 1]));
+      const bool next =
+          i + 1 < name.size() && PhString::isAsciiLower(name[i + 1]);
       if ((std::isdigit(c) != 0) != (std::isdigit(last) != 0) ||
-          (std::isupper(c) && std::islower(last)) ||
-          (std::isupper(c) && std::isupper(last) && next))
+          (PhString::isAsciiUpper(c) && PhString::isAsciiLower(last)) ||
+          (PhString::isAsciiUpper(c) && PhString::isAsciiUpper(last) && next))
         flush();
     }
     current.push_back(static_cast<char>(c));
@@ -207,8 +208,7 @@ Words wordsOf(std::string_view name) {
 
   Words out;
   for (std::string word : raw) {
-    std::transform(word.begin(), word.end(), word.begin(),
-                   [](unsigned char c) { return std::tolower(c); });
+    word = PhString::toLower(word);
     if (std::isdigit(static_cast<unsigned char>(word.front()))) {
       out.number = std::stoi(word);
       continue;
@@ -342,28 +342,20 @@ std::string_view phHumanoidBoneName(PhHumanoidBone b) {
   return index(b) < kNames.size() ? kNames[index(b)] : std::string_view{};
 }
 
-namespace {
-
-bool sameName(std::string_view a, std::string_view b) {
-  return a.size() == b.size() &&
-         std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) {
-           return std::tolower(static_cast<unsigned char>(x)) ==
-                  std::tolower(static_cast<unsigned char>(y));
-         });
-}
-
-} // namespace
+namespace {} // namespace
 
 std::optional<PhHumanoidBone> phHumanoidBoneFromName(std::string_view name) {
   for (size_t i = 0; i < kNames.size(); ++i)
-    if (sameName(kNames[i], name))
+    if (PhString::equalsIgnoreCase(kNames[i], name))
       return bone(i);
   return std::nullopt;
 }
 
 std::optional<PhHumanoidBone>
 phHumanoidBoneFromUnityName(std::string_view name) {
-  const auto is = [&](std::string_view known) { return sameName(known, name); };
+  const auto is = [&](std::string_view known) {
+    return PhString::equalsIgnoreCase(known, name);
+  };
   if (is("leftThumbMetacarpal") || is("rightThumbMetacarpal"))
     return std::nullopt; // Unity has no such bone
   if (is("leftThumbProximal"))
@@ -897,7 +889,7 @@ PH_REGISTRATION {
   auto bones = PhEnum<PhHumanoidBone>("HumanoidBone").module("Kinematics");
   for (size_t i = 0; i < kPhHumanoidBoneCount; ++i) {
     std::string name(kNames[i]);
-    name.front() = static_cast<char>(std::toupper(name.front()));
+    name.front() = PhString::toAsciiUpper(name.front());
     bones.value(name, bone(i));
   }
 }

@@ -1,5 +1,6 @@
 #include "PhGPhoto2Camera.hpp"
 
+#include "core/PhString.hpp"
 #include <core/PhLog.hpp>
 #include "PhGPhoto2Library.hpp"
 
@@ -23,11 +24,10 @@ constexpr int kSecondFileWaitMs = 1000;
 constexpr int kEventsPerPoll = 32;
 
 std::string trimmed(std::string text) {
-  while (!text.empty() && std::isspace(static_cast<unsigned char>(text.back())))
+  while (!text.empty() && PhString::isAsciiSpace(text.back()))
     text.pop_back();
   size_t start = 0;
-  while (start < text.size() &&
-         std::isspace(static_cast<unsigned char>(text[start])))
+  while (start < text.size() && PhString::isAsciiSpace(text[start]))
     ++start;
   return text.substr(start);
 }

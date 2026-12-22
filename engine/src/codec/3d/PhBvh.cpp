@@ -1,8 +1,9 @@
 #include "codec/3d/PhBvh.hpp"
 
+#include "core/PhString.hpp"
+
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <charconv>
 #include <cmath>
 #include <format>
@@ -22,9 +23,7 @@ constexpr double kDegree = std::numbers::pi / 180.0;
 enum class Channel : uint8_t { PX, PY, PZ, RX, RY, RZ };
 
 std::optional<Channel> channelOf(std::string_view word) {
-  std::string lower(word);
-  std::transform(lower.begin(), lower.end(), lower.begin(),
-                 [](unsigned char c) { return std::tolower(c); });
+  const std::string lower = PhString::toLower(word);
   if (lower == "xposition")
     return Channel::PX;
   if (lower == "yposition")
@@ -63,12 +62,10 @@ public:
   explicit Tokens(std::string_view text) : _text(text) {}
 
   std::string_view next() {
-    while (_at < _text.size() &&
-           std::isspace(static_cast<unsigned char>(_text[_at])))
+    while (_at < _text.size() && PhString::isAsciiSpace(_text[_at]))
       ++_at;
     const size_t start = _at;
-    while (_at < _text.size() &&
-           !std::isspace(static_cast<unsigned char>(_text[_at])))
+    while (_at < _text.size() && !PhString::isAsciiSpace(_text[_at]))
       ++_at;
     return _text.substr(start, _at - start);
   }
@@ -80,8 +77,7 @@ public:
     while (_at < _text.size() && _text[_at] != '\n' && _text[_at] != '\r')
       ++_at;
     std::string_view line = _text.substr(start, _at - start);
-    while (!line.empty() &&
-           std::isspace(static_cast<unsigned char>(line.back())))
+    while (!line.empty() && PhString::isAsciiSpace(line.back()))
       line.remove_suffix(1);
     return line;
   }
@@ -96,8 +92,7 @@ public:
     return result.ec == std::errc() && result.ptr == word.data() + word.size();
   }
   bool done() {
-    while (_at < _text.size() &&
-           std::isspace(static_cast<unsigned char>(_text[_at])))
+    while (_at < _text.size() && PhString::isAsciiSpace(_text[_at]))
       ++_at;
     return _at >= _text.size();
   }
@@ -106,14 +101,6 @@ private:
   std::string_view _text;
   size_t _at = 0;
 };
-
-bool equalsWord(std::string_view a, std::string_view b) {
-  return a.size() == b.size() &&
-         std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) {
-           return std::tolower(static_cast<unsigned char>(x)) ==
-                  std::tolower(static_cast<unsigned char>(y));
-         });
-}
 
 struct ParsedJoint {
   std::string name;
@@ -163,31 +150,31 @@ bool phDecodeBvh(std::string_view text, PhBvhTake &out, double unitScale,
   };
   out = {};
   Tokens tokens(text);
-  if (!equalsWord(tokens.next(), "HIERARCHY"))
+  if (!PhString::equalsIgnoreCase(tokens.next(), "HIERARCHY"))
     return fail("not a BVH: it does not begin with HIERARCHY");
 
   std::vector<ParsedJoint> joints;
   std::vector<int> open; // joints whose braces are open
   std::string_view word = tokens.next();
-  while (!word.empty() && !equalsWord(word, "MOTION")) {
-    if (equalsWord(word, "ROOT") || equalsWord(word, "JOINT") ||
-        equalsWord(word, "End")) {
+  while (!word.empty() && !PhString::equalsIgnoreCase(word, "MOTION")) {
+    if (PhString::equalsIgnoreCase(word, "ROOT") ||
+        PhString::equalsIgnoreCase(word, "JOINT") ||
+        PhString::equalsIgnoreCase(word, "End")) {
       ParsedJoint joint;
       joint.parent = open.empty() ? -1 : open.back();
-      if (equalsWord(word, "End")) {
+      if (PhString::equalsIgnoreCase(word, "End")) {
         tokens.next(); // "Site"
         joint.endSite = true;
         joint.name =
             (joint.parent >= 0 ? joints[joint.parent].name : "Root") + "_End";
       } else {
-        if (!equalsWord(word, "ROOT") && open.empty())
+        if (!PhString::equalsIgnoreCase(word, "ROOT") && open.empty())
           return fail("a JOINT outside any ROOT");
         std::string name(tokens.restOfLine());
         // A brace on the same line as the name.
         if (const size_t brace = name.find('{'); brace != std::string::npos) {
           name.erase(brace);
-          while (!name.empty() &&
-                 std::isspace(static_cast<unsigned char>(name.back())))
+          while (!name.empty() && PhString::isAsciiSpace(name.back()))
             name.pop_back();
           joint.name = name;
           joints.push_back(std::move(joint));
@@ -201,7 +188,7 @@ bool phDecodeBvh(std::string_view text, PhBvhTake &out, double unitScale,
         return fail(std::format("'{}' is not followed by '{{'", joint.name));
       joints.push_back(std::move(joint));
       open.push_back(static_cast<int>(joints.size()) - 1);
-    } else if (equalsWord(word, "OFFSET")) {
+    } else if (PhString::equalsIgnoreCase(word, "OFFSET")) {
       if (open.empty())
         return fail("an OFFSET outside any joint");
       Vec3 &offset = joints[open.back()].offset;
@@ -209,7 +196,7 @@ bool phDecodeBvh(std::string_view text, PhBvhTake &out, double unitScale,
           !tokens.number(offset.z()))
         return fail(
             std::format("'{}' has a broken OFFSET", joints[open.back()].name));
-    } else if (equalsWord(word, "CHANNELS")) {
+    } else if (PhString::equalsIgnoreCase(word, "CHANNELS")) {
       if (open.empty())
         return fail("CHANNELS outside any joint");
       double count = 0;
@@ -238,12 +225,13 @@ bool phDecodeBvh(std::string_view text, PhBvhTake &out, double unitScale,
     return fail("the hierarchy ends with a joint still open");
 
   double frames = 0.0, frameTime = 0.0;
-  if (equalsWord(word, "MOTION")) {
-    if (!equalsWord(tokens.next(), "Frames:") || !tokens.number(frames) ||
-        frames < 0)
+  if (PhString::equalsIgnoreCase(word, "MOTION")) {
+    if (!PhString::equalsIgnoreCase(tokens.next(), "Frames:") ||
+        !tokens.number(frames) || frames < 0)
       return fail("MOTION does not say how many frames");
-    if (!equalsWord(tokens.next(), "Frame") ||
-        !equalsWord(tokens.next(), "Time:") || !tokens.number(frameTime))
+    if (!PhString::equalsIgnoreCase(tokens.next(), "Frame") ||
+        !PhString::equalsIgnoreCase(tokens.next(), "Time:") ||
+        !tokens.number(frameTime))
       return fail("MOTION does not say its frame time");
   }
 

@@ -3,7 +3,6 @@
 #include <charconv>
 #include <string>
 #if defined(__APPLE__)
-#include <cctype>
 #include <cerrno>
 #include <cmath>
 #include <cstdlib>
@@ -19,7 +18,8 @@ size_t parseReal(std::string_view text, double &value) {
   // does not take: whitespace or a plus sign in front, and hexadecimal, of
   // which from_chars reads the zero and stops.
   if (text.empty() || text.front() == '+' ||
-      std::isspace(static_cast<unsigned char>(text.front())))
+      std::string_view(" \t\n\v\f\r").find(text.front()) !=
+          std::string_view::npos)
     return 0;
   const size_t digits = text.front() == '-' ? 1 : 0;
   if (text.size() > digits + 1 && text[digits] == '0' &&

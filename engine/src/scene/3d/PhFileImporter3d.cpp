@@ -1,9 +1,9 @@
 #include "scene/3d/PhFileImporter3d.hpp"
 
+#include "core/PhString.hpp"
 #include "reflection/PhReflection.hpp"
 
 #include <algorithm>
-#include <cctype>
 
 PhCodecRegistry<PhFileImporter3dInterface> &PhFileImporters3d() {
   static PhCodecRegistry<PhFileImporter3dInterface> registry(
@@ -16,8 +16,7 @@ PhFileImporter3dForExtension(std::string_view extension) {
   if (extension.starts_with('.'))
     extension.remove_prefix(1);
   std::string key(extension);
-  std::ranges::transform(key, key.begin(),
-                         [](unsigned char c) { return std::tolower(c); });
+  key = PhString::toLower(key);
   if (key.empty())
     return nullptr;
   return PhFileImporters3d().findIf([&](const PhFileImporter3dInterface &each) {

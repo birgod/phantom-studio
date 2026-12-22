@@ -1,5 +1,6 @@
 #include "PhCSharpPackages.hpp"
 
+#include "core/PhString.hpp"
 #include <PhEngine.hpp>
 #include <core/PhLog.hpp>
 #include <os/PhAtomicFile.hpp>
@@ -15,7 +16,6 @@
 #include "PhCSharpProject.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <cstdlib>
 #include <filesystem>
 #include <map>
@@ -36,12 +36,9 @@ bool isControl(char c) { return static_cast<unsigned char>(c) < 0x20; }
 
 // A NuGet id; also what keeps one from being read as an option of dotnet's.
 bool isName(const std::string &text) {
-  return !text.empty() &&
-         (std::isalnum(static_cast<unsigned char>(text[0])) ||
-          text[0] == '_') &&
+  return !text.empty() && (PhString::isAsciiAlnum(text[0]) || text[0] == '_') &&
          std::ranges::all_of(text, [](char c) {
-           return std::isalnum(static_cast<unsigned char>(c)) || c == '.' ||
-                  c == '_' || c == '-';
+           return PhString::isAsciiAlnum(c) || c == '.' || c == '_' || c == '-';
          });
 }
 
@@ -49,13 +46,12 @@ bool isName(const std::string &text) {
 // MSBuild list; a tab or a newline the restored record.
 std::string invalidOf(const std::vector<PhScriptPackage> &packages) {
   for (const auto &package : packages) {
-    const bool versionOk =
-        !package.version.starts_with('-') &&
-        std::ranges::all_of(package.version, [](char c) {
-          return std::isalnum(static_cast<unsigned char>(c)) ||
-                 std::string_view(".-+*,[]() ").find(c) !=
-                     std::string_view::npos;
-        });
+    const bool versionOk = !package.version.starts_with('-') &&
+                           std::ranges::all_of(package.version, [](char c) {
+                             return PhString::isAsciiAlnum(c) ||
+                                    std::string_view(".-+*,[]() ").find(c) !=
+                                        std::string_view::npos;
+                           });
     const bool sourceOk = !package.source.starts_with('-') &&
                           std::ranges::none_of(package.source, [](char c) {
                             return c == ';' || isControl(c);
@@ -99,9 +95,7 @@ fs::path nugetCache() {
 }
 
 std::string lowered(std::string text) {
-  std::ranges::transform(text, text.begin(), [](unsigned char c) {
-    return static_cast<char>(std::tolower(c));
-  });
+  text = PhString::toLower(text);
   return text;
 }
 

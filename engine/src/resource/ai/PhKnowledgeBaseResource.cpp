@@ -9,13 +9,13 @@
 #include "asset/PhAssetMeta.hpp"
 #include "codec/PhCodecs.hpp"
 #include "core/PhObjectMeta.hpp"
+#include "core/PhString.hpp"
 #include "os/PhFilePath.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/database/PhDatabaseResource.hpp"
 
 #include <algorithm>
 #include <atomic>
-#include <cctype>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -84,7 +84,7 @@ Listing list(const std::vector<std::string> &sources) {
     if (!ext.empty())
       ext.erase(0, 1);
     std::ranges::transform(ext, ext.begin(), [](unsigned char c) {
-      return static_cast<char>(std::tolower(c));
+      return PhString::toAsciiLower(c);
     });
     return std::ranges::find(readable, ext) != readable.end();
   };

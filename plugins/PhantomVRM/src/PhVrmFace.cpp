@@ -1,7 +1,8 @@
 #include "PhVrmFace.hpp"
 
+#include "core/PhString.hpp"
+
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <numbers>
 
@@ -40,9 +41,7 @@ constexpr float kDegrees = 180.0f / std::numbers::pi_v<float>;
 
 std::string lowered(std::string_view name) {
   std::string out(name);
-  std::ranges::transform(out, out.begin(), [](unsigned char c) {
-    return static_cast<char>(std::tolower(c));
-  });
+  out = PhString::toLower(out);
   return out;
 }
 

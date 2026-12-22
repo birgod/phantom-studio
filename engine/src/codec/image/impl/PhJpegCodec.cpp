@@ -1,9 +1,9 @@
 #include "codec/image/impl/PhJpegCodec.hpp"
 
+#include "core/PhString.hpp"
 #include <core/PhByteArray.hpp>
 #include <reflection/PhReflection.hpp>
 
-#include <cctype>
 #include <csetjmp>
 #include <cstdio> // jpeglib.h uses FILE and does not include it
 #include <cstdlib>
@@ -134,7 +134,7 @@ bool PhJpegCodec::canDecode(const uint8_t *header, size_t headerSize,
   if (ext) {
     std::string e = ext;
     for (char &c : e) {
-      c = static_cast<char>(tolower(c));
+      c = PhString::toAsciiLower(c);
     }
     if (e == "jpg" || e == "jpeg") {
       return true;
@@ -197,7 +197,7 @@ bool PhJpegCodec::canEncode(const char *ext) const {
   }
   std::string e = ext;
   for (char &c : e) {
-    c = static_cast<char>(tolower(c));
+    c = PhString::toAsciiLower(c);
   }
   return e == "jpg" || e == "jpeg";
 }

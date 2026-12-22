@@ -1,7 +1,8 @@
 #include "core/PhCron.hpp"
 
+#include "core/PhString.hpp"
+
 #include <array>
-#include <cctype>
 #include <charconv>
 #include <ctime>
 #include <format>
@@ -38,7 +39,7 @@ std::optional<int> valueOf(std::string_view text, const Field &field) {
   if (field.names) {
     std::string upper;
     for (const char c : text)
-      upper += static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+      upper += PhString::toAsciiUpper(c);
     for (size_t i = 0; i < field.names->size(); ++i)
       if (!(*field.names)[i].empty() && (*field.names)[i] == upper)
         return field.low + static_cast<int>(i);
@@ -117,10 +118,9 @@ std::optional<PhCron> PhCron::parse(std::string_view text, std::string *error) {
       *error = std::move(why);
     return std::nullopt;
   };
-  while (!text.empty() &&
-         std::isspace(static_cast<unsigned char>(text.front())))
+  while (!text.empty() && PhString::isAsciiSpace(text.front()))
     text.remove_prefix(1);
-  while (!text.empty() && std::isspace(static_cast<unsigned char>(text.back())))
+  while (!text.empty() && PhString::isAsciiSpace(text.back()))
     text.remove_suffix(1);
   if (text == "@hourly")
     text = "0 * * * *";

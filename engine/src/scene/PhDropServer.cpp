@@ -48,7 +48,6 @@
 #include "scripting/PhScriptingServer.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <optional>
 
 namespace {
@@ -73,8 +72,7 @@ std::string extensionOf(const std::string &path) {
   std::string ext = PhFilePath::toUtf8(PhFilePath::fromUtf8(path).extension());
   if (!ext.empty() && ext.front() == '.')
     ext.erase(ext.begin());
-  std::ranges::transform(ext, ext.begin(),
-                         [](unsigned char c) { return std::tolower(c); });
+  ext = PhString::toLower(ext);
   return ext;
 }
 

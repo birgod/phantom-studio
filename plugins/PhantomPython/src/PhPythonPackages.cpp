@@ -1,5 +1,6 @@
 #include "PhPythonPackages.hpp"
 
+#include "core/PhString.hpp"
 #include <PhEngine.hpp>
 #include <core/PhLog.hpp>
 #include <os/PhAtomicFile.hpp>
@@ -134,10 +135,9 @@ std::string tomlString(const std::string &text) {
 // What PyPI allows in a name (PEP 508); also what keeps a name from being
 // read as one of pip's options.
 bool isName(const std::string &text) {
-  return !text.empty() && std::isalnum(static_cast<unsigned char>(text[0])) &&
+  return !text.empty() && PhString::isAsciiAlnum(text[0]) &&
          std::ranges::all_of(text, [](char c) {
-           return std::isalnum(static_cast<unsigned char>(c)) || c == '.' ||
-                  c == '_' || c == '-';
+           return PhString::isAsciiAlnum(c) || c == '.' || c == '_' || c == '-';
          });
 }
 

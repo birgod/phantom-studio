@@ -3,7 +3,6 @@
 #include "reflection/PhApi.hpp"
 
 #include <array>
-#include <cctype>
 #include <cstddef>
 #include <iterator>
 #include <memory>
@@ -77,8 +76,8 @@ PH_API std::string nameOf(const std::type_info &type);
 // Stripped in one place, because a name derived here (a reference's target
 // type, a container's element) has to match a name written in PH_REGISTRATION.
 inline std::string reflectedName(std::string name) {
-  if (name.size() > 2 && name[0] == 'P' && name[1] == 'h' &&
-      std::isupper(static_cast<unsigned char>(name[2])))
+  if (name.size() > 2 && name[0] == 'P' && name[1] == 'h' && name[2] >= 'A' &&
+      name[2] <= 'Z')
     name.erase(0, 2);
   return name;
 }

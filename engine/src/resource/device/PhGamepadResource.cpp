@@ -3,12 +3,12 @@
 #include "PhEngine.hpp"
 #include "asset/PhAssetMeta.hpp"
 #include "core/PhHostClock.hpp"
+#include "core/PhString.hpp"
 #include "input/PhInputServer.hpp"
 #include "reflection/PhReflection.hpp"
 
 #include <algorithm>
 #include <atomic>
-#include <cctype>
 #include <cmath>
 #include <mutex>
 
@@ -24,7 +24,7 @@ constexpr uint32_t kNoPad = 0;
 bool containsIgnoringCase(const std::string &text, const std::string &part) {
   if (part.empty())
     return true;
-  auto lower = [](unsigned char c) { return std::tolower(c); };
+  auto lower = [](char c) { return PhString::toAsciiLower(c); };
   return std::search(text.begin(), text.end(), part.begin(), part.end(),
                      [&](char a, char b) { return lower(a) == lower(b); }) !=
          text.end();

@@ -1,9 +1,9 @@
 #include "network/PhWebhook.hpp"
 
+#include "core/PhString.hpp"
 #include "reflection/PhReflection.hpp"
 
 #include <algorithm>
-#include <cctype>
 
 #include <nlohmann/json.hpp>
 
@@ -28,10 +28,10 @@ std::string textAt(const Json &json, std::initializer_list<const char *> path) {
 // "application/json; charset=utf-8" -> "application/json".
 std::string mediaType(const std::string &contentType) {
   std::string type = contentType.substr(0, contentType.find(';'));
-  while (!type.empty() && std::isspace(static_cast<unsigned char>(type.back())))
+  while (!type.empty() && PhString::isAsciiSpace(type.back()))
     type.pop_back();
   std::ranges::transform(type, type.begin(), [](unsigned char c) {
-    return static_cast<char>(std::tolower(c));
+    return PhString::toAsciiLower(c);
   });
   return type;
 }

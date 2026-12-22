@@ -1,12 +1,12 @@
 #include "PhUrdfDeviceResource.hpp"
 
+#include "core/PhString.hpp"
 #include <asset/PhAssetMeta.hpp>
 #include <core/PhLog.hpp>
 #include <os/PhFilePath.hpp>
 #include <reflection/PhReflection.hpp>
 #include "PhUrdfModel.hpp"
 
-#include <cctype>
 #include <memory>
 #include <set>
 #include <vector>
@@ -17,7 +17,7 @@ std::set<std::string> namesIn(const std::string &list) {
   std::set<std::string> names;
   std::string name;
   for (const char c : list + " ") {
-    if (std::isspace(static_cast<unsigned char>(c)) || c == ',') {
+    if (PhString::isAsciiSpace(c) || c == ',') {
       if (!name.empty())
         names.insert(std::move(name));
       name.clear();

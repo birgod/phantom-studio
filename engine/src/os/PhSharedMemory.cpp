@@ -1,7 +1,8 @@
 #include "os/PhSharedMemory.hpp"
 
+#include "core/PhString.hpp"
+
 #include <atomic>
-#include <cctype>
 #include <cstring>
 #include <string>
 
@@ -31,8 +32,7 @@ bool validName(std::string_view name) {
   if (name.empty() || name.size() > 200)
     return false;
   for (const char c : name)
-    if (!(std::isalnum(static_cast<unsigned char>(c)) || c == '-' || c == '_' ||
-          c == '.'))
+    if (!(PhString::isAsciiAlnum(c) || c == '-' || c == '_' || c == '.'))
       return false;
   return true;
 }

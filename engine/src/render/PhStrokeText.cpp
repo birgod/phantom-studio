@@ -1,11 +1,11 @@
 #include "render/PhStrokeText.hpp"
 
 #include "core/PhImagePainter.hpp"
+#include "core/PhString.hpp"
 #include "render/PhPrimitiveBatch.hpp"
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <string>
@@ -134,8 +134,7 @@ void phAddStrokeText(PhPrimitiveBatch &batch, const PhVector3f &origin,
   std::vector<PhVector3f> points;
   float x = 0.0f;
   for (const char raw : text) {
-    const char c =
-        static_cast<char>(std::tolower(static_cast<unsigned char>(raw)));
+    const char c = PhString::toAsciiLower(raw);
     if (const char *glyph = glyphOf(c)) {
       points.clear();
       const auto flush = [&] {
@@ -165,8 +164,7 @@ void phForEachStrokeSegment(
     const std::function<void(float, float, float, float)> &segment) {
   float x = 0.0f;
   for (const char raw : text) {
-    const char c =
-        static_cast<char>(std::tolower(static_cast<unsigned char>(raw)));
+    const char c = PhString::toAsciiLower(raw);
     if (const char *glyph = glyphOf(c)) {
       bool have = false;
       float px = 0.0f, py = 0.0f;

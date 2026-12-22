@@ -4,6 +4,7 @@
 #include "core/PhHostClock.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhLog.hpp"
+#include "core/PhString.hpp"
 #include "device/actuator/PhJointStates.hpp"
 #include "device/depthcamera/PhDepthCamera.hpp"
 #include "device/range/PhRange.hpp"
@@ -496,8 +497,7 @@ std::string topicOf(std::string name) {
   for (char &c : name) {
     const bool word = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
                       (c >= '0' && c <= '9') || c == '_';
-    c = word ? static_cast<char>(std::tolower(static_cast<unsigned char>(c)))
-             : '_';
+    c = word ? PhString::toAsciiLower(c) : '_';
   }
   return "/" + (name.empty() ? std::string("sensor") : name);
 }

@@ -1,12 +1,12 @@
 #include "PhUrdfPaths.hpp"
 
+#include "core/PhString.hpp"
 #include <os/PhEnvironment.hpp>
 #include <os/PhFilePath.hpp>
 #include <settings/PhSettingsServer.hpp>
 #include "PhRosRuntime.hpp"
 #include "PhRosSettings.hpp"
 
-#include <cctype>
 #include <filesystem>
 #include <string_view>
 
@@ -30,10 +30,9 @@ std::vector<std::string> splitPaths(std::string_view list, char separator) {
     std::string_view part = list.substr(start, end == std::string_view::npos
                                                    ? std::string_view::npos
                                                    : end - start);
-    while (!part.empty() && std::isspace(static_cast<unsigned char>(part[0])))
+    while (!part.empty() && PhString::isAsciiSpace(part[0]))
       part.remove_prefix(1);
-    while (!part.empty() &&
-           std::isspace(static_cast<unsigned char>(part.back())))
+    while (!part.empty() && PhString::isAsciiSpace(part.back()))
       part.remove_suffix(1);
     if (!part.empty())
       paths.emplace_back(part);
@@ -119,8 +118,8 @@ std::vector<std::string> rosPrefixes() {
 // of "file:///opt/arm.stl".
 std::string stripFileScheme(std::string_view uri) {
   uri.remove_prefix(std::string_view("file://").size());
-  if (uri.size() >= 3 && uri[0] == '/' &&
-      std::isalpha(static_cast<unsigned char>(uri[1])) && uri[2] == ':')
+  if (uri.size() >= 3 && uri[0] == '/' && PhString::isAsciiAlpha(uri[1]) &&
+      uri[2] == ':')
     uri.remove_prefix(1);
   return std::string(uri);
 }

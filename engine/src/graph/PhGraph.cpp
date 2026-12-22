@@ -3,6 +3,7 @@
 #include "PhEngine.hpp"
 #include "audio/PhAudioBuffer.hpp"
 #include "core/PhLog.hpp"
+#include "core/PhString.hpp"
 #include "graph/PhContainerNode.hpp"
 #include "graph/PhGraphArchive.hpp"
 #include "graph/PhGraphAudioPreview.hpp"
@@ -26,7 +27,6 @@
 #include "serialization/PhArchive.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <chrono>
 #include <functional>
 #include <map>
@@ -63,7 +63,7 @@ std::shared_ptr<PhGraphNode> constructGraphNode(const std::string &typeName) {
 
 std::string lowerText(std::string text) {
   for (char &ch : text)
-    ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    ch = PhString::toAsciiLower(ch);
   return text;
 }
 

@@ -1,5 +1,6 @@
 #include "PhRustPackages.hpp"
 
+#include "core/PhString.hpp"
 #include <PhEngine.hpp>
 #include <core/PhLog.hpp>
 #include <network/PhHttpClient.hpp>
@@ -14,7 +15,6 @@
 #include "PhRustProject.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <filesystem>
 #include <sstream>
 #include <string_view>
@@ -35,15 +35,13 @@ bool isControl(char c) { return static_cast<unsigned char>(c) < 0x20; }
 
 bool allOf(const std::string &text, std::string_view extra) {
   return std::ranges::all_of(text, [extra](char c) {
-    return std::isalnum(static_cast<unsigned char>(c)) ||
-           extra.find(c) != std::string_view::npos;
+    return PhString::isAsciiAlnum(c) || extra.find(c) != std::string_view::npos;
   });
 }
 
 // A crate name, as crates.io allows them.
 bool isName(const std::string &text) {
-  return !text.empty() && std::isalpha(static_cast<unsigned char>(text[0])) &&
-         allOf(text, "_-");
+  return !text.empty() && PhString::isAsciiAlpha(text[0]) && allOf(text, "_-");
 }
 
 // The crates of the plugin's own and the scripts' crate.
@@ -90,9 +88,7 @@ PhScriptPackageStatus failed(std::string message, std::string output) {
 
 // Where the sparse index keeps a crate: "se/rd/serde", "3/r/rand".
 std::string indexPathOf(std::string name) {
-  std::ranges::transform(name, name.begin(), [](unsigned char c) {
-    return static_cast<char>(std::tolower(c));
-  });
+  name = PhString::toLower(name);
   switch (name.size()) {
   case 1:
     return "/1/" + name;
@@ -127,10 +123,7 @@ PhRustPackages::environmentOf(const PhScriptPackageIndexes &indexes) {
   for (const auto &[name, secret] : indexes.secrets) {
     std::string variable = "CARGO_REGISTRIES_";
     for (char c : name)
-      variable +=
-          c == '-'
-              ? '_'
-              : static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+      variable += c == '-' ? '_' : PhString::toAsciiUpper(c);
     out.emplace_back(variable + "_TOKEN", secret);
   }
   return out;

@@ -1,5 +1,6 @@
 #include "PhApiSnapshot.hpp"
 
+#include "core/PhString.hpp"
 #include <graph/PhGraphNode.hpp>
 #include <graph/PhGraphPort.hpp>
 #include <reflection/PhTypeInfo.hpp>
@@ -142,10 +143,8 @@ TEST(PhApiSnapshot, PinsKeepOneVocabulary) {
         !name.empty() && std::ranges::all_of(name, [](unsigned char c) {
           return std::isdigit(c);
         });
-    if (!caseValue &&
-        (name.empty() || !std::islower(static_cast<unsigned char>(name[0])) ||
-         !std::ranges::all_of(name,
-                              [](unsigned char c) { return std::isalnum(c); })))
+    if (!caseValue && (name.empty() || !PhString::isAsciiLower(name[0]) ||
+                       !std::ranges::all_of(name, PhString::isAsciiAlnum)))
       found += "  " + node + "." + name + ": named in lowerCamelCase\n";
     if (type != "exec")
       continue;

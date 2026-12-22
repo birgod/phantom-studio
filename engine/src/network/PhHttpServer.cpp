@@ -1,10 +1,10 @@
 #include "network/PhHttpServer.hpp"
 
+#include "core/PhString.hpp"
 #include "network/PhHttpSseSink.hpp"
 
 #include <algorithm>
 #include <atomic>
-#include <cctype>
 #include <charconv>
 #include <condition_variable>
 #include <memory>
@@ -19,13 +19,8 @@
 std::string PhHttpServer::Request::header(const std::string &key) const {
   // Header names are case-insensitive, and clients do lowercase them (Node's
   // HTTP stack sends `authorization`).
-  const auto sameName = [&](const std::string &name) {
-    return std::ranges::equal(name, key, [](unsigned char a, unsigned char b) {
-      return std::tolower(a) == std::tolower(b);
-    });
-  };
   for (const auto &[name, value] : headers)
-    if (sameName(name))
+    if (PhString::equalsIgnoreCase(name, key))
       return value;
   return {};
 }

@@ -4,12 +4,13 @@
 #include "PhIso14443a.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <cerrno>
 #include <cstdio>
 #include <thread>
 
 #ifdef __linux__
+#include "core/PhString.hpp"
+
 #include <cstring>
 #include <filesystem>
 
@@ -111,15 +112,14 @@ bool phWedgeTakeIdentity(std::string &buffer, char key, std::string &identity) {
     buffer.clear();
     return true;
   }
-  if (std::isalnum(static_cast<unsigned char>(key)))
-    buffer += static_cast<char>(std::toupper(static_cast<unsigned char>(key)));
+  if (PhString::isAsciiAlnum(key))
+    buffer += PhString::toAsciiUpper(key);
   return false;
 }
 
 bool phWedgeNameLooksLikeAReader(const std::string &name) {
   std::string lowered = name;
-  std::transform(lowered.begin(), lowered.end(), lowered.begin(),
-                 [](unsigned char c) { return std::tolower(c); });
+  lowered = PhString::toLower(lowered);
   // Narrow on purpose. "Keyboard" is not in here, and neither is a vendor that
   // also makes keyboards: the cost of a false positive is that somebody's
   // keyboard stops working while a scene is open.

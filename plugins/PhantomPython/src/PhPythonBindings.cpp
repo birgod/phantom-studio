@@ -39,6 +39,8 @@
 #if !defined(_WIN32)
 #include <dlfcn.h>
 #endif
+#include "core/PhString.hpp"
+
 #include <pybind11/embed.h>
 #include <pybind11/functional.h>
 #include <pybind11/pybind11.h>
@@ -858,13 +860,6 @@ std::string reflectedTypeName(const std::type_info *type) {
   return PhTypeTraits::nameOf(*type);
 }
 
-std::string lowerText(std::string text) {
-  std::transform(text.begin(), text.end(), text.begin(), [](unsigned char ch) {
-    return static_cast<char>(std::tolower(ch));
-  });
-  return text;
-}
-
 std::string pythonTypeName(const std::type_info *type) {
   if (!type || *type == typeid(void))
     return "None";
@@ -881,7 +876,7 @@ std::string pythonTypeName(const std::type_info *type) {
       *type == typeid(size_t))
     return "int";
   std::string reflectedName = reflectedTypeName(type);
-  if (lowerText(reflectedName).find("string") != std::string::npos)
+  if (PhString::toLower(reflectedName).find("string") != std::string::npos)
     return "str";
   return reflectedName;
 }
@@ -1703,8 +1698,7 @@ size_t clampCursor(const std::string &code, int64_t cursor) {
 }
 
 bool isCompletionChar(char value) {
-  const auto ch = static_cast<unsigned char>(value);
-  return std::isalnum(ch) || value == '_' || value == '.';
+  return PhString::isAsciiAlnum(value) || value == '_' || value == '.';
 }
 
 std::pair<size_t, std::string> completionPrefix(const std::string &code,

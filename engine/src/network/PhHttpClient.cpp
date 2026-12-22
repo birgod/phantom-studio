@@ -1,5 +1,6 @@
 #include "network/PhHttpClient.hpp"
 
+#include "core/PhString.hpp"
 #include "network/PhIpAddress.hpp"
 #include "network/PhRetry.hpp"
 #include "network/PhUrl.hpp"
@@ -7,7 +8,6 @@
 
 #include <algorithm>
 #include <atomic>
-#include <cctype>
 #include <condition_variable>
 #include <mutex>
 #include <optional>
@@ -61,7 +61,7 @@ bool retryable(const PhHttpClient::Response &response) {
 
 std::string lower(std::string text) {
   for (auto &c : text)
-    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    c = PhString::toAsciiLower(c);
   return text;
 }
 
@@ -123,11 +123,7 @@ std::string PhHttpClient::Response::header(const std::string &key) const {
   if (auto it = headers.find(key); it != headers.end())
     return it->second;
   for (const auto &[name, value] : headers) {
-    if (name.size() == key.size() &&
-        std::equal(name.begin(), name.end(), key.begin(), [](char a, char b) {
-          return std::tolower(static_cast<unsigned char>(a)) ==
-                 std::tolower(static_cast<unsigned char>(b));
-        }))
+    if (PhString::equalsIgnoreCase(name, key))
       return value;
   }
   return {};

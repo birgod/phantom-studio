@@ -1,7 +1,8 @@
 #include "network/PhOsc.hpp"
 
+#include "core/PhString.hpp"
+
 #include <bit>
-#include <cctype>
 #include <charconv>
 #include <cmath>
 #include <cstring>
@@ -378,8 +379,7 @@ std::vector<PhVariant> phOscParseArguments(std::string_view text) {
   std::vector<PhVariant> out;
   size_t at = 0;
   while (at < text.size()) {
-    while (at < text.size() &&
-           std::isspace(static_cast<unsigned char>(text[at])))
+    while (at < text.size() && PhString::isAsciiSpace(text[at]))
       ++at;
     if (at >= text.size())
       break;
@@ -391,8 +391,7 @@ std::vector<PhVariant> phOscParseArguments(std::string_view text) {
       continue;
     }
     size_t end = at;
-    while (end < text.size() &&
-           !std::isspace(static_cast<unsigned char>(text[end])))
+    while (end < text.size() && !PhString::isAsciiSpace(text[end]))
       ++end;
     const std::string_view word = text.substr(at, end - at);
     at = end;

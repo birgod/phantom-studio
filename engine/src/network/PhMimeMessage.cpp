@@ -7,7 +7,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <chrono>
 #include <cstdio>
 #include <map>
@@ -469,8 +468,7 @@ std::optional<Word> encodedWordAt(std::string_view s, size_t at, size_t &end) {
   const size_t q1 = s.find('?', at + 2);
   if (q1 == std::string_view::npos || q1 + 2 >= s.size() || s[q1 + 2] != '?')
     return std::nullopt;
-  const char encoding =
-      static_cast<char>(std::toupper(static_cast<unsigned char>(s[q1 + 1])));
+  const char encoding = PhString::toAsciiUpper(s[q1 + 1]);
   if (encoding != 'B' && encoding != 'Q')
     return std::nullopt;
   const size_t close = s.find("?=", q1 + 3);
@@ -1169,18 +1167,16 @@ int64_t phParseMailDate(std::string_view text) {
   }
   std::vector<std::string> tokens;
   for (size_t at = 0; at < cleaned.size();) {
-    while (at < cleaned.size() &&
-           std::isspace(static_cast<unsigned char>(cleaned[at])))
+    while (at < cleaned.size() && PhString::isAsciiSpace(cleaned[at]))
       ++at;
     size_t end = at;
-    while (end < cleaned.size() &&
-           !std::isspace(static_cast<unsigned char>(cleaned[end])))
+    while (end < cleaned.size() && !PhString::isAsciiSpace(cleaned[end]))
       ++end;
     if (end > at)
       tokens.emplace_back(cleaned.substr(at, end - at));
     at = end;
   }
-  if (!tokens.empty() && std::isalpha(static_cast<unsigned char>(tokens[0][0])))
+  if (!tokens.empty() && PhString::isAsciiAlpha(tokens[0][0]))
     tokens.erase(tokens.begin()); // the weekday
   if (tokens.size() < 4)
     return 0;
@@ -1235,7 +1231,7 @@ int64_t phParseMailDate(std::string_view text) {
           {"PST", -8 * 60}, {"PDT", -7 * 60}, {"JST", 9 * 60}};
       std::string upper(zone);
       for (auto &ch : upper)
-        ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+        ch = PhString::toAsciiUpper(ch);
       if (const auto found = kZones.find(upper); found != kZones.end())
         offset = found->second;
     }

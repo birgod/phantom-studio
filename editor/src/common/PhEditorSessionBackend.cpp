@@ -1,5 +1,6 @@
 #include "common/PhEditorSessionBackend.hpp"
 
+#include "core/PhString.hpp"
 #include <core/PhLog.hpp>
 #include <os/PhAtomicFile.hpp>
 #include <os/PhFile.hpp>
@@ -7,7 +8,6 @@
 #include <serialization/PhArchive.hpp>
 
 #include <algorithm>
-#include <cctype>
 #include <string>
 #include <vector>
 
@@ -49,7 +49,7 @@ bool PhEditorSessionBackend::load(PhEditorSession &cfg,
                 path, why, aside);
   };
   if (std::all_of(text.begin(), text.end(), [](char c) {
-        return c == '\0' || std::isspace(static_cast<unsigned char>(c));
+        return c == '\0' || PhString::isAsciiSpace(c);
       })) {
     putAside(text.empty() ? "it is empty" : "it holds no text");
     return false;

@@ -1,5 +1,6 @@
 #include "script/PhLspTransport.hpp"
 
+#include "core/PhString.hpp"
 #include <core/PhLog.hpp>
 
 #include <charconv>
@@ -14,17 +15,15 @@ bool parseContentLength(const std::string &header, size_t &length) {
 
   std::string name = header.substr(0, colon);
   for (char &c : name)
-    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    c = PhString::toAsciiLower(c);
   if (name != "content-length")
     return false;
 
   size_t start = colon + 1;
-  while (start < header.size() &&
-         std::isspace(static_cast<unsigned char>(header[start])))
+  while (start < header.size() && PhString::isAsciiSpace(header[start]))
     ++start;
   size_t end = header.size();
-  while (end > start &&
-         std::isspace(static_cast<unsigned char>(header[end - 1])))
+  while (end > start && PhString::isAsciiSpace(header[end - 1]))
     --end;
 
   const auto result =

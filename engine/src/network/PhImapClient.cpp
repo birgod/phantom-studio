@@ -20,7 +20,7 @@ constexpr uint64_t kSlowestBytesPerSecond = 64 * 1024;
 std::string upper(std::string_view text) {
   std::string out(text);
   for (auto &c : out)
-    c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    c = PhString::toAsciiUpper(c);
   return out;
 }
 
@@ -47,7 +47,7 @@ std::optional<uint64_t> numberAfter(std::string_view text,
   size_t at = 0;
   while ((at = haystack.find(name, at)) != std::string::npos) {
     const bool startsWord =
-        at == 0 || !std::isalnum(static_cast<unsigned char>(haystack[at - 1]));
+        at == 0 || !PhString::isAsciiAlnum(haystack[at - 1]);
     const size_t after = at + name.size();
     if (startsWord && after < haystack.size() && haystack[after] == ' ') {
       size_t end = after + 1;

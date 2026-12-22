@@ -1,3 +1,4 @@
+#include "core/PhString.hpp"
 #include <ai/PhAiTypes.hpp>
 #include <audio/PhSpeechSegmenter.hpp>
 #include <audio/PhVoiceDetector.hpp>
@@ -7,7 +8,6 @@
 #include "PhWhisperTranscriberNode.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -60,8 +60,7 @@ bool readWav(const std::string &path, std::vector<float> &samples, int &rate) {
 }
 
 std::string lower(std::string text) {
-  std::transform(text.begin(), text.end(), text.begin(),
-                 [](unsigned char c) { return std::tolower(c); });
+  text = PhString::toLower(text);
   return text;
 }
 } // namespace

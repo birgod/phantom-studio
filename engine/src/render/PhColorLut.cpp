@@ -5,7 +5,6 @@
 #include "math/PhHalf.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -197,8 +196,7 @@ bool PhColorLut::parseCube(std::string_view text, PhColorLut &out,
 
     const auto parts = tokens(line);
     const std::string_view head = parts.front();
-    const bool keyword =
-        std::isalpha(static_cast<unsigned char>(head.front())) != 0;
+    const bool keyword = PhString::isAsciiAlpha(head.front());
     if (!keyword) {
       float rgb[3];
       if (!triple(parts, 0, rgb)) {

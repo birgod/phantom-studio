@@ -1,5 +1,6 @@
 #include "PhApiSnapshot.hpp"
 
+#include "core/PhString.hpp"
 #include "reflection/PhBaseClassInfo.hpp"
 #include "reflection/PhConstantInfo.hpp"
 #include "reflection/PhConstructorInfo.hpp"
@@ -91,15 +92,13 @@ std::string flags(std::initializer_list<std::pair<bool, const char *>> each) {
 }
 
 bool lowerCamel(const std::string &name) {
-  return !name.empty() && std::islower(static_cast<unsigned char>(name[0])) &&
-         std::ranges::all_of(
-             name, [](unsigned char c) { return std::isalnum(c) != 0; });
+  return !name.empty() && PhString::isAsciiLower(name[0]) &&
+         std::ranges::all_of(name, PhString::isAsciiAlnum);
 }
 
 bool upperCamel(const std::string &name) {
-  return !name.empty() && std::isupper(static_cast<unsigned char>(name[0])) &&
-         std::ranges::all_of(
-             name, [](unsigned char c) { return std::isalnum(c) != 0; });
+  return !name.empty() && PhString::isAsciiUpper(name[0]) &&
+         std::ranges::all_of(name, PhString::isAsciiAlnum);
 }
 
 // A name every binding can spell: letters, digits and underscores, not
@@ -107,13 +106,13 @@ bool upperCamel(const std::string &name) {
 bool identifier(const std::string &name) {
   return !name.empty() && !std::isdigit(static_cast<unsigned char>(name[0])) &&
          std::ranges::all_of(name, [](unsigned char c) {
-           return std::isalnum(c) != 0 || c == '_';
+           return PhString::isAsciiAlnum(c) || c == '_';
          });
 }
 
 bool startsWithWord(const std::string &name, const std::string &word) {
   return name.size() > word.size() && name.starts_with(word) &&
-         std::isupper(static_cast<unsigned char>(name[word.size()]));
+         PhString::isAsciiUpper(name[word.size()]);
 }
 
 // A number named as an angle: a scalar, or a vector of them (Euler angles).

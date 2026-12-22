@@ -2,6 +2,7 @@
 
 #include "PhEditor.hpp"
 #include "PhEngine.hpp"
+#include "core/PhString.hpp"
 #include "reflection/PhReflection.hpp"
 #include "scripting/PhScriptPackageServer.hpp"
 #include "scripting/PhScriptingServer.hpp"
@@ -12,7 +13,6 @@
 #include <QCoreApplication>
 #include <QPointer>
 #include <algorithm>
-#include <cctype>
 #include <string>
 
 namespace {
@@ -74,7 +74,7 @@ QString severityName(PhSeverity severity) {
 std::string normalized(std::string name, const QString &language) {
   const bool python = language == QStringLiteral("python");
   for (char &c : name) {
-    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    c = PhString::toAsciiLower(c);
     if (python && (c == '_' || c == '.'))
       c = '-';
   }

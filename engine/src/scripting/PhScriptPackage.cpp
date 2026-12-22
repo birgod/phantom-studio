@@ -5,7 +5,6 @@
 #include "settings/PhCredentialSettings.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <format>
 #include <set>
 
@@ -22,7 +21,7 @@ bool isIndexName(const std::string &name) {
 bool sendsInTheClear(const std::string &url) {
   std::string lower = url;
   std::ranges::transform(lower, lower.begin(), [](unsigned char c) {
-    return static_cast<char>(std::tolower(c));
+    return PhString::toAsciiLower(c);
   });
   if (lower.starts_with("sparse+"))
     lower.erase(0, 7);

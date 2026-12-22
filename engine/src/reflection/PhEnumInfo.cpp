@@ -4,7 +4,6 @@
 
 #include <algorithm>
 #include <bit>
-#include <cctype>
 #include <charconv>
 #include <ranges>
 #include <unordered_map>
@@ -92,12 +91,13 @@ std::optional<int64_t> PhEnumInfo::fromString(std::string_view str) const {
 
   // Then whatever the case. An exact match wins, so a deliberate pair that
   // differs only in case is unaffected.
-  const auto equalsIgnoringCase = [](std::string_view a, std::string_view b) {
-    return a.size() == b.size() &&
-           std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) {
-             return std::tolower(static_cast<unsigned char>(x)) ==
-                    std::tolower(static_cast<unsigned char>(y));
-           });
+  // ASCII alone, whatever the locale: core/PhString is above this layer.
+  const auto lower = [](char c) {
+    return c >= 'A' && c <= 'Z' ? static_cast<char>(c + ('a' - 'A')) : c;
+  };
+  const auto equalsIgnoringCase = [&](std::string_view a, std::string_view b) {
+    return std::ranges::equal(
+        a, b, [&](char x, char y) { return lower(x) == lower(y); });
   };
   for (const auto &[name, value] : _impl->nameToValue) {
     if (equalsIgnoringCase(name, str))

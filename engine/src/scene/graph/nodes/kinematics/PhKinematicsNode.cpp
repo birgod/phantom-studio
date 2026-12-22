@@ -3,6 +3,7 @@
 #include "PhEngine.hpp"
 #include "core/PhObjectMeta.hpp"
 #include "core/PhObjectRegistry.hpp"
+#include "core/PhString.hpp"
 #include "ml/PhTensor.hpp"
 #include "reflection/PhReflection.hpp"
 #include "scene/3d/PhKinematics3d.hpp"
@@ -26,7 +27,7 @@ std::vector<std::string> namesOf(const std::string &text) {
   std::vector<std::string> names;
   std::string name;
   for (const char c : text) {
-    if (c == ',' || std::isspace(static_cast<unsigned char>(c))) {
+    if (c == ',' || PhString::isAsciiSpace(c)) {
       if (!name.empty())
         names.push_back(std::move(name));
       name.clear();

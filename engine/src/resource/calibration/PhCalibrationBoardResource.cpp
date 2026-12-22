@@ -7,13 +7,13 @@
 #include "core/PhImage.hpp"
 #include "core/PhLog.hpp"
 #include "core/PhObjectMeta.hpp"
+#include "core/PhString.hpp"
 #include "os/PhFile.hpp"
 #include "os/PhFilePath.hpp"
 #include "reflection/PhReflection.hpp"
 
 #include <algorithm>
 #include <atomic>
-#include <cctype>
 #include <cmath>
 #include <format>
 #include <mutex>
@@ -287,7 +287,7 @@ bool PhCalibrationBoardResource::exportImage() {
   const size_t dot = path.find_last_of('.');
   std::string extension = dot == std::string::npos ? "" : path.substr(dot);
   std::ranges::transform(extension, extension.begin(), [](unsigned char c) {
-    return static_cast<char>(std::tolower(c));
+    return PhString::toAsciiLower(c);
   });
 
   float margin;

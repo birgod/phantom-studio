@@ -1,10 +1,10 @@
 #include "PhRdm6300.hpp"
 
+#include "core/PhString.hpp"
 #include <core/PhLog.hpp>
 #include <serial/PhSerial.hpp>
 #include <serial/PhSerialServer.hpp>
 
-#include <cctype>
 #include <mutex>
 #include <thread>
 
@@ -80,7 +80,7 @@ bool phRdm6300TakeFrame(std::string &buffer, PhRdm6300Frame &frame) {
 
     frame.uid = std::string(candidate, 1, 10);
     for (char &c : frame.uid)
-      c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+      c = PhString::toAsciiUpper(c);
     buffer.erase(0, kFrameLength);
     return true;
   }

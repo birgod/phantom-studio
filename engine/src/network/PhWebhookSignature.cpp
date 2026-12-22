@@ -1,11 +1,11 @@
 #include "network/PhWebhookSignature.hpp"
 
 #include "core/PhBase64.hpp"
+#include "core/PhString.hpp"
 #include "network/PhTls.hpp"
 #include "reflection/PhReflection.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <charconv>
 #include <cstdlib>
 #include <format>
@@ -55,23 +55,16 @@ std::optional<std::string> decode(PhDigestEncoding encoding,
 }
 
 std::string_view trimmed(std::string_view text) {
-  while (!text.empty() && std::isspace(static_cast<unsigned char>(text[0])))
+  while (!text.empty() && PhString::isAsciiSpace(text[0]))
     text.remove_prefix(1);
-  while (!text.empty() && std::isspace(static_cast<unsigned char>(text.back())))
+  while (!text.empty() && PhString::isAsciiSpace(text.back()))
     text.remove_suffix(1);
   return text;
 }
 
 bool startsWithNoCase(std::string_view text, std::string_view prefix) {
   return text.size() >= prefix.size() &&
-         std::ranges::equal(text.substr(0, prefix.size()), prefix,
-                            [](unsigned char a, unsigned char b) {
-                              return std::tolower(a) == std::tolower(b);
-                            });
-}
-
-bool sameNoCase(std::string_view a, std::string_view b) {
-  return a.size() == b.size() && startsWithNoCase(a, b);
+         PhString::equalsIgnoreCase(text.substr(0, prefix.size()), prefix);
 }
 
 std::optional<int64_t> number(std::string_view text) {
@@ -142,7 +135,7 @@ std::string refusal(const PhWebhookAuth &auth,
     std::string given = request.header(auth.tokenHeader);
     if (given.empty())
       return std::format("no token ({})", auth.tokenHeader);
-    if (sameNoCase(auth.tokenHeader, "Authorization")) {
+    if (PhString::equalsIgnoreCase(auth.tokenHeader, "Authorization")) {
       if (!startsWithNoCase(given, "Bearer "))
         return "the token is not a Bearer one";
       given = std::string(trimmed(std::string_view(given).substr(7)));
@@ -322,7 +315,7 @@ phWebhookSignatureHeaders(const PhWebhookAuth &auth, std::string_view body,
   if (auth.scheme == PhWebhookScheme::None || auth.secret.empty())
     return {};
   if (auth.scheme == PhWebhookScheme::Token) {
-    if (sameNoCase(auth.tokenHeader, "Authorization"))
+    if (PhString::equalsIgnoreCase(auth.tokenHeader, "Authorization"))
       return {{auth.tokenHeader, "Bearer " + auth.secret}};
     return {{auth.tokenHeader, auth.secret}};
   }
