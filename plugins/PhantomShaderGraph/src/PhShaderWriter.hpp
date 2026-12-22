@@ -28,6 +28,8 @@ public:
   // An input as `width` numbers: an expression to use as often as one likes.
   std::string input(const std::string &name, int width);
   bool wired(const std::string &name) const;
+  // The input "uv", or where the pixel is when nothing is wired into it.
+  std::string uv();
   // How wide the widest of these is: what a node of floatN pins works in.
   int widest(std::initializer_list<const char *> names);
   // Sets an output, `width` numbers wide.
@@ -48,6 +50,8 @@ public:
   void usesTime() { _source.program.usesTime = true; }
   // The layer's picture at `uv`, an expression; where the pixel is when empty.
   std::string picture(const std::string &uv);
+  // For code that reads phPicture itself.
+  void usesPicture() { _source.program.usesPicture = true; }
 
   // Something is wrong at the node being written.
   void fail(const std::string &message);

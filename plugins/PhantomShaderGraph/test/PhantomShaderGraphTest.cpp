@@ -185,6 +185,10 @@ TEST_F(PhShaderCrossTest, EveryNodeCompiles) {
       choice = "function", choices = 14;
     else if (name == "ShaderTextureNode")
       choice = "content", choices = 2;
+    else if (name == "ShaderGradientNode")
+      choice = "shape", choices = 3;
+    else if (name == "ShaderPolarNode")
+      choice = "conversion", choices = 2;
     for (int c = 0; c < choices; ++c)
       for (const bool wired : {false, true}) {
         Drawing drawing;

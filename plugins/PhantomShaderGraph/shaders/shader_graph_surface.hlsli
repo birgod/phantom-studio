@@ -3,6 +3,9 @@
 
 // A graph of a 3D surface: its colours are linear light.
 
+// The UV map's, whatever it is wrapped around.
+float phGraphAspect() { return 1.0; }
+
 #include "shader_graph.hlsli"
 
 // surface.vert.hlsl's outputs.

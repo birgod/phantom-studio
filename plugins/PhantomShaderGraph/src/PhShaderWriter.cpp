@@ -112,6 +112,10 @@ std::string PhShaderWriter::input(const std::string &name, int width) {
   return phShaderConvert(value.expression, value.width, width);
 }
 
+std::string PhShaderWriter::uv() {
+  return wired("uv") ? input("uv", 2) : "at.uv";
+}
+
 int PhShaderWriter::widest(std::initializer_list<const char *> names) {
   int width = 1;
   for (const char *name : names)
@@ -181,10 +185,11 @@ int PhShaderWriter::texture(const std::string &name,
 }
 
 std::string PhShaderWriter::picture(const std::string &uv) {
-  _source.program.usesPicture = true;
+  usesPicture();
   return std::format("phGraphPicture(phPicture.Sample(phPictureSampler, {}))",
-                     uv.empty() ? "at.pictureUv"
-                                : std::format("phGraphPictureUv({})", uv));
+                     uv.empty()
+                         ? "at.pictureUv"
+                         : std::format("phGraphPictureUv(phPicture, {})", uv));
 }
 
 // One pasted from a graph of another kind reads what there is not here.

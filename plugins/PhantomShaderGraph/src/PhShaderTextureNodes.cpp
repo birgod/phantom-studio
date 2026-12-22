@@ -10,11 +10,6 @@
 
 namespace {
 
-// The mesh's or the layer's own unless something is wired in.
-std::string uvOf(PhShaderWriter &out) {
-  return out.wired("uv") ? out.input("uv", 2) : "at.uv";
-}
-
 std::string sample(int slot, const std::string &uv) {
   return std::format("phTexture{0}.Sample(phSampler{0}, {1})", slot, uv);
 }
@@ -38,7 +33,7 @@ void PhShaderTextureNode::write(PhShaderWriter &out) const {
       "color", 4,
       std::format("{}({}, {})",
                   _content == Content::Color ? "phGraphColor" : "phGraphData",
-                  sample(slot, uvOf(out)), slot));
+                  sample(slot, out.uv()), slot));
   for (const char *channel : {"r", "g", "b", "a"})
     out.set(channel, 1, std::format("{}.{}", out.local("out_color"), channel));
 }
@@ -54,7 +49,7 @@ void PhShaderNormalMapNode::write(PhShaderWriter &out) const {
   if (slot < 0)
     return;
   const std::string uv = out.local("uv");
-  out.line(std::format("float2 {} = {};", uv, uvOf(out)));
+  out.line(std::format("float2 {} = {};", uv, out.uv()));
   // Sampled whether it is there or not: a sample behind a branch has no
   // derivatives to pick a mip by.
   const std::string sampled = out.local("sampled");
@@ -90,8 +85,33 @@ PhShaderCheckerNode::PhShaderCheckerNode() {
 }
 void PhShaderCheckerNode::write(PhShaderWriter &out) const {
   out.set("out", 1,
-          std::format("phGraphChecker(({}) * ({}))", uvOf(out),
+          std::format("phGraphChecker(({}) * ({}))", out.uv(),
                       out.input("scale", 1)));
+}
+
+PhShaderGradientNode::PhShaderGradientNode() {
+  setName("Gradient");
+  addInput("uv", "float2");
+  addInput("from", "float4");
+  addInput("to", "float4");
+  addInput("angle", "float");
+  addOutput("color", "float4");
+  addOutput("amount", "float");
+}
+void PhShaderGradientNode::write(PhShaderWriter &out) const {
+  const char *function = "phGraphLinear";
+  if (_shape == Shape::Radial)
+    function = "phGraphRadial";
+  else if (_shape == Shape::Angular)
+    function = "phGraphAngular";
+  out.set("amount", 1,
+          _shape == Shape::Radial
+              ? std::format("{}({})", function, out.uv())
+              : std::format("{}({}, {})", function, out.uv(),
+                            out.input("angle", 1)));
+  out.set("color", 4,
+          std::format("lerp({}, {}, {})", out.input("from", 4),
+                      out.input("to", 4), out.local("out_amount")));
 }
 
 PH_REGISTRATION {
@@ -165,4 +185,31 @@ PH_REGISTRATION {
                 "UV map or the layer. Mix two colours by it.")
       .property("scale", &PhShaderCheckerNode::scale,
                 &PhShaderCheckerNode::setScale);
+  PhType<PhShaderGradientNode>("ShaderGradientNode")
+      .module("ShaderGraph")
+      .constructor<>()
+      .base<PhShaderNode>()
+      .typeMeta(PhMeta::Category, "Texture")
+      .typeMeta(PhMeta::Description,
+                "From one colour to another across the UV map or the layer, "
+                "and how far along the pixel is: 0 to 1.")
+      .beginEnum<PhShaderGradientNode::Shape>("ShaderGradientShape")
+      .value("Linear", PhShaderGradientNode::Shape::Linear)
+      .value("Radial", PhShaderGradientNode::Shape::Radial)
+      .value("Angular", PhShaderGradientNode::Shape::Angular)
+      .endEnum()
+      .property("shape", &PhShaderGradientNode::shape,
+                &PhShaderGradientNode::setShape)
+      .meta(PhMeta::Description,
+            "Linear goes from edge to edge, Radial from the centre to the top "
+            "and bottom edges, Angular once around the centre.")
+      .property("from", &PhShaderGradientNode::from,
+                &PhShaderGradientNode::setFrom)
+      .property("to", &PhShaderGradientNode::to, &PhShaderGradientNode::setTo)
+      .property("angle", &PhShaderGradientNode::angle,
+                &PhShaderGradientNode::setAngle)
+      .meta(PhMeta::Unit, "deg")
+      .meta(PhMeta::Description,
+            "Which way Linear goes, or where Angular starts: 0 is to the "
+            "right, 90 up. Radial has none.");
 }

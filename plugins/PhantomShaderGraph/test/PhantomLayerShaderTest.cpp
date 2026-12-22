@@ -24,12 +24,15 @@
 #include <scene/composite/components/PhRendererLayerComponent.hpp>
 #include <scene/composite/components/PhShaderGraphLayerComponent.hpp>
 #include <scene/composite/components/PhSpriteLayerComponent.hpp>
+#include "PhShaderColorNodes.hpp"
 #include "PhShaderGraphTesting.hpp"
 #include "PhShaderInputNodes.hpp"
 #include "PhShaderLayerNodes.hpp"
 #include "PhShaderMathNodes.hpp"
 #include "PhShaderSurfaceNode.hpp"
 #include "PhShaderTextureNodes.hpp"
+#include "PhShaderUvNodes.hpp"
+#include "PhShaderVectorNodes.hpp"
 #include <PhProject.hpp>
 
 #include <algorithm>
@@ -66,13 +69,15 @@ bool isOffered(const PhGraph &graph, const std::string &name) {
 TEST(PhLayerShaderNodes, AreThoseOfTheGraphsKind) {
   const LayerDrawing layer;
   const Drawing surface;
-  for (const char *both : {"ShaderColorNode", "ShaderNoiseNode",
-                           "ShaderTextureNode", "ShaderMathNode"}) {
+  for (const char *both :
+       {"ShaderColorNode", "ShaderNoiseNode", "ShaderTextureNode",
+        "ShaderMathNode", "ShaderGradientNode", "ShaderRotateUvNode",
+        "ShaderPolarNode", "ShaderMosaicNode", "ShaderHsvNode"}) {
     EXPECT_TRUE(isOffered(layer.graph, both)) << both;
     EXPECT_TRUE(isOffered(surface.graph, both)) << both;
   }
-  for (const char *layers :
-       {"ShaderLayerOutputNode", "ShaderPictureNode", "ShaderLayerInfoNode"}) {
+  for (const char *layers : {"ShaderLayerOutputNode", "ShaderPictureNode",
+                             "ShaderLayerInfoNode", "ShaderBlurNode"}) {
     EXPECT_TRUE(isOffered(layer.graph, layers)) << layers;
     EXPECT_FALSE(isOffered(surface.graph, layers)) << layers;
   }
@@ -242,6 +247,12 @@ protected:
     layer->addComponent(drawn);
   }
 
+  // The upper half of the canvas.
+  void makeWide() {
+    layer->setSize({static_cast<float>(kSize), kSize / 2.0f});
+    layer->setPosition({0.0f, kSize / 4.0f});
+  }
+
   void addPicture() {
     sprite = std::make_shared<PhSpriteLayerComponent>();
     sprite->setTexture(PhRef<PhTextureResource>(pictureTexture()));
@@ -394,6 +405,32 @@ TEST_F(PhLayerShaderRender, UvIsTheLayersOwn) {
   EXPECT_LE(furthest(expected, stored(), false), 1);
 }
 
+// An image repeats when it is read past its edge; a layer's picture does not,
+// nor does its last texel take from the first.
+TEST_F(PhLayerShaderRender, PastItsEdgeThePictureGoesOn) {
+  addPicture();
+  auto image = std::make_shared<PhImage>(4, 1, PhPixelFormat::RGBA8);
+  for (int x = 0; x < 4; ++x)
+    image->setPixel(x, 0, PhColor(x < 2 ? 0.8f : 0.0f, 0.0f, 0.6f, 1.0f));
+  auto halves = std::make_shared<PhImageTextureResource>();
+  halves->pushImage(std::move(image));
+  halves->update();
+  sprite->setTexture(PhRef<PhTextureResource>(halves));
+  LayerDrawing drawing;
+  auto *uv = drawing.add<PhShaderUvNode>();
+  uv->setTiling({3.0f, 3.0f});
+  uv->setOffset({-1.0f, -1.0f});
+  auto *read = drawing.add<PhShaderPictureNode>();
+  drawing.wire(uv, "uv", read, "uv");
+  drawing.wire(read, "color", drawing.output, "color");
+  show(drawing);
+  const PhImage shown = picture();
+  for (const int x : {0, 10, 21, 22})
+    EXPECT_COLOR(shown.getPixel(x, 5), 0.8f, 0.0f, 0.6f);
+  for (const int x : {41, 42, 50, 63})
+    EXPECT_COLOR(shown.getPixel(x, 60), 0.0f, 0.0f, 0.6f);
+}
+
 TEST_F(PhLayerShaderRender, KnowsHowLargeTheLayerIs) {
   layer->setSize({static_cast<float>(kSize), kSize / 2.0f});
   LayerDrawing drawing;
@@ -484,6 +521,193 @@ TEST_F(PhLayerShaderRender, ACanvassColorsAreReadStraight) {
   own.wire(own.add<PhShaderPictureNode>(), "color", own.output, "color");
   show(own);
   EXPECT_COLOR(center(), 0.8f, 0.4f, 0.2f);
+}
+
+// ── What the nodes of a picture do ───────────────────────────────────────────
+
+TEST_F(PhLayerShaderRender, ItTurnsAsALayerDoes) {
+  addPicture();
+  drawn->setEnabled(false);
+  const PhByteArray upright = stored();
+  layer->setRotation(90.0f);
+  const PhByteArray turned = stored();
+  EXPECT_GT(furthest(upright, turned, false), 10);
+  layer->setRotation(0.0f);
+  drawn->setEnabled(true);
+
+  LayerDrawing drawing;
+  auto *rotate = drawing.add<PhShaderRotateUvNode>();
+  rotate->setAngle(90.0f);
+  auto *read = drawing.add<PhShaderPictureNode>();
+  drawing.wire(rotate, "uv", read, "uv");
+  drawing.wire(read, "color", drawing.output, "color");
+  drawing.wire(read, "alpha", drawing.output, "opacity");
+  show(drawing);
+  EXPECT_LE(furthest(turned, stored(), false), 1);
+}
+
+// Round on a layer twice as wide as high, and there and back is where it was.
+TEST_F(PhLayerShaderRender, PolarCoordinatesAreRoundOnAWideLayer) {
+  makeWide();
+  LayerDrawing drawing;
+  auto *polar = drawing.add<PhShaderPolarNode>();
+  drawing.wire(polar, "uv", drawing.output, "color");
+  show(drawing);
+  const PhImage image = picture();
+  // The centre is at 32, 16, half the height is 16.
+  const PhColor right = image.getPixel(40, 16);
+  const PhColor below = image.getPixel(32, 24);
+  EXPECT_NEAR(right.g, 8.5f / 16.0f, 0.01f);
+  EXPECT_NEAR(below.g, right.g, 0.01f);
+  EXPECT_NEAR(right.r, 0.99f, 0.01f);
+  EXPECT_NEAR(below.r, 0.75f, 0.015f) << "counterclockwise";
+  EXPECT_NEAR(image.getPixel(23, 16).r, 0.5f, 0.015f);
+
+  LayerDrawing there;
+  auto *to = there.add<PhShaderPolarNode>();
+  auto *back = there.add<PhShaderPolarNode>();
+  back->setConversion(PhShaderPolarNode::Conversion::FromPolar);
+  there.wire(to, "uv", back, "uv");
+  there.wire(back, "uv", there.output, "color");
+  show(there);
+  const PhImage again = picture();
+  for (const auto &[x, y] : {std::pair{3, 4}, {50, 9}, {33, 30}})
+    EXPECT_COLOR(again.getPixel(x, y), (x + 0.5f) / kSize,
+                 (y + 0.5f) / (kSize / 2), 0.0f);
+}
+
+TEST_F(PhLayerShaderRender, AGradientGoesFromEdgeToEdge) {
+  makeWide();
+  const PhColor from(1.0f, 0.0f, 0.2f, 1.0f);
+  const PhColor to(0.0f, 1.0f, 0.2f, 1.0f);
+  const auto gradient = [&](PhShaderGradientNode::Shape shape, float angle) {
+    LayerDrawing drawing;
+    auto *node = drawing.add<PhShaderGradientNode>();
+    node->setShape(shape);
+    node->setFrom(from);
+    node->setTo(to);
+    node->setAngle(angle);
+    drawing.wire(node, "color", drawing.output, "color");
+    show(drawing);
+    return picture();
+  };
+  using Shape = PhShaderGradientNode::Shape;
+  const auto at = [](const PhImage &image, int x, int y, float amount) {
+    EXPECT_COLOR(image.getPixel(x, y), 1.0f - amount, amount, 0.2f);
+  };
+  const PhImage across = gradient(Shape::Linear, 0.0f);
+  at(across, 0, 5, 0.5f / 64);
+  at(across, 48, 20, 48.5f / 64);
+  const PhImage up = gradient(Shape::Linear, 90.0f);
+  at(up, 7, 0, 31.5f / 32);
+  at(up, 60, 24, 7.5f / 32);
+  const PhImage aslant = gradient(Shape::Linear, 45.0f);
+  at(aslant, 0, 31, 1.0f / 96);
+  at(aslant, 63, 0, 95.0f / 96);
+  at(aslant, 40, 20, 52.0f / 96);
+  const PhImage round = gradient(Shape::Radial, 0.0f);
+  at(round, 40, 16, 8.51f / 16);
+  at(round, 32, 24, 8.51f / 16);
+  at(round, 1, 1, 1.0f);
+  const PhImage around = gradient(Shape::Angular, 90.0f);
+  at(around, 23, 16, 0.25f);
+  at(around, 32, 24, 0.51f);
+}
+
+TEST_F(PhLayerShaderRender, AColorIsChangedByItsHue) {
+  addPicture();
+  LayerDrawing plain;
+  plain.wire(plain.add<PhShaderPictureNode>(), "color", plain.output, "color");
+  show(plain);
+  const PhByteArray expected = stored();
+  LayerDrawing same;
+  auto *unchanged = same.add<PhShaderHsvNode>();
+  same.wire(same.add<PhShaderPictureNode>(), "color", unchanged, "color");
+  same.wire(unchanged, "color", same.output, "color");
+  show(same);
+  EXPECT_LE(furthest(expected, stored(), false), 1);
+
+  const auto changed = [&](float hue, float saturation, float value,
+                           const char *output) {
+    LayerDrawing drawing;
+    auto *node = drawing.add<PhShaderHsvNode>();
+    node->setColor(PhColor(0.8f, 0.4f, 0.4f, 1.0f));
+    node->setHue(hue);
+    node->setSaturation(saturation);
+    node->setValue(value);
+    if (std::string(output) == "color") {
+      drawing.wire(node, output, drawing.output, "color");
+    } else {
+      auto *part = drawing.add<PhShaderMathNode>();
+      part->setOperation(PhShaderMathNode::Operation::Divide);
+      part->setB(std::string(output) == "hue" ? 360.0f : 1.0f);
+      drawing.wire(node, output, part, "a");
+      drawing.wire(part, "out", drawing.output, "color");
+    }
+    show(drawing);
+    return center();
+  };
+  EXPECT_COLOR(changed(120.0f, 1.0f, 1.0f, "color"), 0.4f, 0.8f, 0.4f);
+  EXPECT_COLOR(changed(-120.0f, 1.0f, 1.0f, "color"), 0.4f, 0.4f, 0.8f);
+  EXPECT_COLOR(changed(60.0f, 2.0f, 0.5f, "color"), 0.4f, 0.4f, 0.0f);
+  EXPECT_COLOR(changed(0.0f, 0.0f, 1.0f, "color"), 0.8f, 0.8f, 0.8f);
+  EXPECT_NEAR(changed(90.0f, 1.0f, 1.0f, "hue").r, 0.25f, 0.01f);
+  EXPECT_NEAR(changed(0.0f, 1.0f, 1.0f, "saturation").r, 0.5f, 0.01f);
+  EXPECT_NEAR(changed(0.0f, 1.0f, 0.5f, "value").r, 0.4f, 0.01f);
+}
+
+TEST_F(PhLayerShaderRender, AMosaicIsOfSquares) {
+  makeWide();
+  LayerDrawing drawing;
+  auto *mosaic = drawing.add<PhShaderMosaicNode>();
+  mosaic->setCount(4.0f);
+  drawing.wire(mosaic, "uv", drawing.output, "color");
+  show(drawing);
+  const PhImage image = picture();
+  for (const auto &[x, y] : {std::pair{0, 0}, {7, 7}, {8, 7}, {63, 31}})
+    EXPECT_COLOR(image.getPixel(x, y), (x / 8 + 0.5f) / 8, (y / 8 + 0.5f) / 4,
+                 0.0f);
+}
+
+TEST_F(PhLayerShaderRender, ABlurKeepsColorsAndSoftensEdges) {
+  addPicture();
+  const auto blurred = [&](float radius) {
+    LayerDrawing drawing;
+    auto *blur = drawing.add<PhShaderBlurNode>();
+    blur->setRadius(radius);
+    drawing.wire(blur, "color", drawing.output, "color");
+    drawing.wire(blur, "alpha", drawing.output, "opacity");
+    show(drawing);
+    EXPECT_TRUE(graph->program()->usesPicture);
+  };
+  drawn->setEnabled(false);
+  const PhByteArray plain = stored();
+  drawn->setEnabled(true);
+  blurred(0.0f);
+  EXPECT_LE(furthest(plain, stored(), false), 1) << "of no reach, no blur";
+
+  // Red on the left; on the right nothing, whose green is not to be seen.
+  auto image = std::make_shared<PhImage>(2, 1, PhPixelFormat::RGBA8);
+  image->setPixel(0, 0, PhColor(0.8f, 0.0f, 0.0f, 1.0f));
+  image->setPixel(1, 0, PhColor(0.0f, 1.0f, 0.0f, 0.0f));
+  auto halves = std::make_shared<PhImageTextureResource>();
+  halves->setMinFilter(PhTextureFilter::Nearest);
+  halves->setMagFilter(PhTextureFilter::Nearest);
+  halves->pushImage(std::move(image));
+  halves->update();
+  sprite->setTexture(PhRef<PhTextureResource>(halves));
+  blurred(16.0f);
+  const PhImage soft = picture();
+  EXPECT_COLOR(soft.getPixel(2, 30), 0.8f, 0.0f, 0.0f);
+  EXPECT_COLOR(soft.getPixel(61, 30), 0.0f, 0.0f, 0.0f);
+  float before = 1.0f;
+  for (const int x : {18, 25, 32, 39, 46}) {
+    const PhColor here = soft.getPixel(x, 30);
+    EXPECT_LT(here.r, before) << x;
+    EXPECT_NEAR(here.g, 0.0f, 0.005f) << x;
+    before = here.r;
+  }
+  EXPECT_NEAR(soft.getPixel(32, 30).r, 0.4f, 0.05f);
 }
 
 // Until there is a shader: the picture, and without one nothing at all rather

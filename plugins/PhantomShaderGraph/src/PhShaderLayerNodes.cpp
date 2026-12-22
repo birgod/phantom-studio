@@ -5,6 +5,7 @@
 #include <resource/graph/PhLayerShaderResource.hpp>
 #include "PhShaderWriter.hpp"
 
+#include <algorithm>
 #include <format>
 
 PhShaderLayerOutputNode::PhShaderLayerOutputNode() {
@@ -40,6 +41,26 @@ PhShaderLayerInfoNode::PhShaderLayerInfoNode() {
 void PhShaderLayerInfoNode::write(PhShaderWriter &out) const {
   out.set("size", 2, "phLayer.xy");
   out.set("aspect", 1, "phLayer.x / max(phLayer.y, 1e-6)");
+}
+
+PhShaderBlurNode::PhShaderBlurNode() {
+  setName("Blur");
+  addInput("uv", "float2");
+  addInput("radius", "float");
+  addOutput("color", "float3");
+  addOutput("alpha", "float");
+}
+void PhShaderBlurNode::setSamples(int v) {
+  change(_samples, std::clamp(v, 4, 128), "samples");
+}
+void PhShaderBlurNode::write(PhShaderWriter &out) const {
+  out.usesPicture();
+  const std::string texel = out.local("texel");
+  out.line(std::format("float4 {} = phGraphBlur(phPicture, phPictureSampler, "
+                       "{}, {}, {});",
+                       texel, out.uv(), out.input("radius", 1), _samples));
+  out.set("color", 3, texel + ".rgb");
+  out.set("alpha", 1, texel + ".a");
 }
 
 PH_REGISTRATION {
@@ -83,4 +104,26 @@ PH_REGISTRATION {
       .typeMeta(PhMeta::Description,
                 "The layer that is drawn: its size, and how many times as wide "
                 "as high it is.");
+  PhType<PhShaderBlurNode>("ShaderBlurNode")
+      .module("ShaderGraph")
+      .constructor<>()
+      .base<PhShaderNode>()
+      .typeMeta(PhMeta::GraphFamily, PhLayerShaderResource::kFamily)
+      .typeMeta(PhMeta::Category, "Input")
+      .typeMeta(PhMeta::Description,
+                "The layer's picture (as Picture has it), blurred.")
+      .property("radius", &PhShaderBlurNode::radius,
+                &PhShaderBlurNode::setRadius)
+      .meta(PhMeta::Unit, "px")
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Description,
+            "How far it reaches, in the layer's own size. Wire a mask in to "
+            "blur a part of the picture.")
+      .property("samples", &PhShaderBlurNode::samples,
+                &PhShaderBlurNode::setSamples)
+      .meta(PhMeta::Min, 4.0)
+      .meta(PhMeta::Max, 128.0)
+      .meta(PhMeta::Description,
+            "Places read for each pixel; each costs. Too few for the radius "
+            "show as rings: 32 do up to about 10 px, 128 up to about 25.");
 }

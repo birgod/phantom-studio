@@ -1,5 +1,6 @@
 #pragma once
 
+#include <core/PhColor.hpp>
 #include "PhShaderNode.hpp"
 
 // A shader graph's textures: each is one a material sets, by its name.
@@ -68,4 +69,26 @@ public:
 
 private:
   float _scale = 8.0f;
+};
+
+class PhShaderGradientNode : public PhShaderNode {
+public:
+  enum class Shape { Linear, Radial, Angular };
+
+  PhShaderGradientNode();
+  void write(PhShaderWriter &out) const override;
+  Shape shape() const { return _shape; }
+  void setShape(Shape v) { change(_shape, v, "shape"); }
+  const PhColor &from() const { return _from; }
+  void setFrom(const PhColor &v) { change(_from, v, "from"); }
+  const PhColor &to() const { return _to; }
+  void setTo(const PhColor &v) { change(_to, v, "to"); }
+  float angle() const { return _angle; }
+  void setAngle(float v) { change(_angle, v, "angle"); }
+
+private:
+  Shape _shape = Shape::Linear;
+  PhColor _from = PhColor(0.0f, 0.0f, 0.0f, 1.0f);
+  PhColor _to = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
+  float _angle = 0.0f;
 };

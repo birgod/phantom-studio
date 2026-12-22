@@ -37,3 +37,18 @@ public:
   PhShaderLayerInfoNode();
   void write(PhShaderWriter &out) const override;
 };
+
+// The picture, blurred.
+class PhShaderBlurNode : public PhShaderNode {
+public:
+  PhShaderBlurNode();
+  void write(PhShaderWriter &out) const override;
+  float radius() const { return _radius; }
+  void setRadius(float v) { change(_radius, v, "radius"); }
+  int samples() const { return _samples; }
+  void setSamples(int v);
+
+private:
+  float _radius = 8.0f;
+  int _samples = 32;
+};

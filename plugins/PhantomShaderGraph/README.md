@@ -19,4 +19,6 @@ cmake -B build -DPH_ENABLE_SHADERGRAPH=ON
 - A graph shades the pixels of a mesh and does not move its vertices. Shadows are those of the whole mesh, whatever opacity the graph works out.
 - Colours are linear in a material's graph, and as seen on screen in a layer's.
 - A layer has one graph, and not beside a colour adjustment, a text or a vector shape: put those on a canvas and the graph on the layer that shows it.
+- Angles are in degrees, counterclockwise, as a layer's rotation is.
+- Blur reads the picture up to 128 times a pixel, in one pass: good for a radius of about 25 px, not for a wide glow.
 - Up to 12 textures a graph (16 when Unlit, 15 for a layer) and 64 values.
