@@ -419,6 +419,18 @@ Rectangle {
         return { x: px, y: py }
     }
 
+    // Wires: a cubic either way, whose handles say how far it goes level out of
+    // a pin before it turns. Outputs are on a node's right, inputs on its left.
+    readonly property bool curvedWires: graphModel.curvedWires
+    function wireHandle(dx, dy) {
+        if (!curvedWires)
+            return dx / 3
+        // Room to turn round in for one that goes back, or straight down.
+        return Math.max(Math.min(Math.abs(dx) / 2, dx < 0 ? 160 : Infinity),
+                        Math.min(Math.hypot(dx, dy) / 2, 80))
+    }
+    function wireHandleY(dy) { return curvedWires ? 0 : dy / 3 }
+
     // A small icon button in a node header. Takes its own press, so a click
     // on it neither selects nor drags the node.
     component HeaderToggle: Item {
@@ -1063,6 +1075,24 @@ Rectangle {
                     Math.hypot(lineDx, lineDy)
                 readonly property real lineAngle:
                     Math.atan2(lineDy, lineDx) * 180 / Math.PI
+                readonly property real handle: root.wireHandle(lineDx, lineDy)
+                readonly property bool hovered: lineHover.hovered
+                                                || curveHover.hovered
+
+                // Of a curved wire: where it is at t, 0 to 1, from its start,
+                // and which way and how fast it goes there.
+                function curveAt(t) {
+                    var u = 1 - t
+                    return Qt.point(3 * u * t * handle * (u - t)
+                                    + t * t * (3 - 2 * t) * lineDx,
+                                    t * t * (3 - 2 * t) * lineDy)
+                }
+                function curveWay(t) {
+                    var u = 1 - t
+                    return Qt.point(3 * handle * (1 - 6 * u * t)
+                                    + 6 * u * t * lineDx,
+                                    6 * u * t * lineDy)
+                }
                 visible: a !== null && b !== null
                 preferredRendererType: Shape.CurveRenderer
                 onPulseTokenChanged: {
@@ -1140,22 +1170,27 @@ Rectangle {
                 }
 
                 ShapePath {
-                    strokeColor: lineHover.hovered
+                    strokeColor: conn.hovered
                                  ? Qt.lighter(root.portIdColor(modelData.from),
                                               1.3)
                                  : root.portIdColor(modelData.from)
-                    strokeWidth: lineHover.hovered ? 3 : 2
+                    strokeWidth: conn.hovered ? 3 : 2
                     fillColor: "transparent"
                     startX: conn.a ? conn.a.x : 0
                     startY: conn.a ? conn.a.y : 0
-                    PathLine {
+                    PathCubic {
                         x: conn.b ? conn.b.x : 0
                         y: conn.b ? conn.b.y : 0
+                        relativeControl1X: conn.handle
+                        relativeControl1Y: root.wireHandleY(conn.lineDy)
+                        relativeControl2X: conn.lineDx - conn.handle
+                        relativeControl2Y:
+                            conn.lineDy - root.wireHandleY(conn.lineDy)
                     }
                 }
                 Item {
                     id: pulseFlow
-                    visible: conn.visible
+                    visible: conn.visible && !root.curvedWires
                              && (conn.execLine ? conn.pulseAlpha
                                                : conn.dataPulseAlpha) > 0
                              && conn.lineLength > 1
@@ -1211,11 +1246,59 @@ Rectangle {
                     }
                 }
 
+                // The same along a curve, in pieces short enough to follow it.
+                Loader {
+                    id: curveFlow
+                    readonly property bool flowing:
+                        conn.execLine ? conn.pulseActive : conn.dataPulseActive
+                    readonly property real progress:
+                        conn.execLine ? conn.pulseProgress
+                                      : conn.dataPulseProgress
+                    active: conn.visible && root.curvedWires && flowing
+                            && conn.lineLength > 1
+                    x: conn.a ? conn.a.x : 0
+                    y: conn.a ? conn.a.y : 0
+                    opacity: conn.execLine ? conn.pulseAlpha
+                                           : conn.dataPulseAlpha
+                    sourceComponent: Item {
+                        id: pieces
+                        readonly property int count: 12
+                        // How much of the wire is lit, of 1.
+                        readonly property real lit:
+                            Math.min(0.38, 72 / conn.lineLength)
+                        Repeater {
+                            model: pieces.count
+                            Rectangle {
+                                required property int index
+                                readonly property real along:
+                                    (index + 0.5) / pieces.count
+                                readonly property real t:
+                                    curveFlow.progress
+                                    + (along - 0.5) * pieces.lit
+                                readonly property point at: conn.curveAt(t)
+                                readonly property point way: conn.curveWay(t)
+                                visible: t >= 0 && t <= 1
+                                width: Math.hypot(way.x, way.y) * pieces.lit
+                                       / pieces.count + 0.5
+                                height: 2
+                                x: at.x - width / 2
+                                y: at.y - height / 2
+                                rotation: Math.atan2(way.y, way.x)
+                                          * 180 / Math.PI
+                                opacity: 1 - Math.abs(2 * along - 1)
+                                color: conn.execLine
+                                       ? Qt.rgba(1.0, 0.98, 0.75, 1.0)
+                                       : conn.dataFlowColor
+                            }
+                        }
+                    }
+                }
+
                 // Invisible hover strip along the segment so the delete handle
                 // only shows while the pointer is near the line.
                 Item {
                     id: hoverStrip
-                    visible: conn.visible
+                    visible: conn.visible && !root.curvedWires
                     readonly property real ax: conn.a ? conn.a.x : 0
                     readonly property real ay: conn.a ? conn.a.y : 0
                     x: ax; y: ay - height / 2
@@ -1225,7 +1308,49 @@ Rectangle {
                     HoverHandler { id: lineHover }
                 }
 
-                // Delete handle at the curve midpoint.
+                // The same near a curve: around all of it, and asked of the
+                // curve itself.
+                Item {
+                    id: curveStrip
+                    readonly property real reach: 7
+                    // Past its ends where it turns round; never further than
+                    // three quarters of a handle.
+                    readonly property real past:
+                        Math.max(0, conn.handle * 0.75) + reach
+                    visible: conn.visible && root.curvedWires
+                    x: (conn.a ? conn.a.x : 0) + Math.min(0, conn.lineDx) - past
+                    y: (conn.a ? conn.a.y : 0) + Math.min(0, conn.lineDy) - reach
+                    width: Math.abs(conn.lineDx) + 2 * past
+                    height: Math.abs(conn.lineDy) + 2 * reach
+                    containmentMask: QtObject {
+                        function contains(p: point): bool {
+                            if (p.x < 0 || p.y < 0 || p.x > curveStrip.width
+                                || p.y > curveStrip.height)
+                                return false
+                            var x = p.x + curveStrip.x - (conn.a ? conn.a.x : 0)
+                            var y = p.y + curveStrip.y - (conn.a ? conn.a.y : 0)
+                            var steps = 24
+                            var from = Qt.point(0, 0)
+                            for (var i = 1; i <= steps; ++i) {
+                                var to = conn.curveAt(i / steps)
+                                var dx = to.x - from.x, dy = to.y - from.y
+                                var along = ((x - from.x) * dx
+                                             + (y - from.y) * dy)
+                                            / Math.max(dx * dx + dy * dy, 1e-6)
+                                along = Math.max(0, Math.min(1, along))
+                                if (Math.hypot(from.x + along * dx - x,
+                                               from.y + along * dy - y)
+                                    <= curveStrip.reach)
+                                    return true
+                                from = to
+                            }
+                            return false
+                        }
+                    }
+                    HoverHandler { id: curveHover }
+                }
+
+                // Delete handle at the wire's middle, curved or not.
                 Rectangle {
                     width: 12; height: 12; radius: 6
                     color: del.containsMouse ? theme.color.error
@@ -1233,7 +1358,7 @@ Rectangle {
                     border.color: theme.color.error; border.width: 1
                     x: (conn.a && conn.b ? (conn.a.x + conn.b.x) / 2 : 0) - 6
                     y: (conn.a && conn.b ? (conn.a.y + conn.b.y) / 2 : 0) - 6
-                    visible: conn.visible && (lineHover.hovered || del.containsMouse)
+                    visible: conn.visible && (conn.hovered || del.containsMouse)
                     MouseArea {
                         id: del
                         anchors.fill: parent; hoverEnabled: true
@@ -1254,11 +1379,25 @@ Rectangle {
             visible: root.linking
             preferredRendererType: Shape.CurveRenderer
             property var a: { root.rev; root.linking ? root.portCenter(root.linkFromPort) : null }
+            readonly property real dx: a ? root.linkX - a.x : 0
+            readonly property real dy: a ? root.linkY - a.y : 0
+            // Drawn back from an input, it leaves that on the left.
+            readonly property bool fromInput:
+                !!root.portMap[root.linkFromPort]
+                && root.portMap[root.linkFromPort].side === "in"
+            readonly property real handle: fromInput ? -root.wireHandle(-dx, dy)
+                                                     : root.wireHandle(dx, dy)
             ShapePath {
                 strokeColor: root.portIdColor(root.linkFromPort); strokeWidth: 2; fillColor: "transparent"
                 startX: linkShape.a ? linkShape.a.x : 0
                 startY: linkShape.a ? linkShape.a.y : 0
-                PathLine { x: root.linkX; y: root.linkY }
+                PathCubic {
+                    x: root.linkX; y: root.linkY
+                    relativeControl1X: linkShape.handle
+                    relativeControl1Y: root.wireHandleY(linkShape.dy)
+                    relativeControl2X: linkShape.dx - linkShape.handle
+                    relativeControl2Y: linkShape.dy - root.wireHandleY(linkShape.dy)
+                }
             }
         }
 

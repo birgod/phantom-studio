@@ -4,6 +4,7 @@
 #include "PhEditor.hpp"
 #include "graph/PhGraphModel.hpp"
 #include "graph/PhShaderGraphView.hpp"
+#include "settings/PhGraphSettings.hpp"
 #include <PhEngine.hpp>
 #include <asset/PhAssetServer.hpp>
 #include <command/PhCommandServer.hpp>
@@ -11,9 +12,11 @@
 #include <os/PhFilePath.hpp>
 #include <plugin/PhPluginManifest.hpp>
 #include <plugin/PhProjectExport.hpp>
+#include <reflection/PhTypeRegistry.hpp>
 #include <resource/graph/PhCompiledGraphResource.hpp>
 #include <scene/PhSceneRuntime.hpp>
 #include <scene/PhSceneServer.hpp>
+#include <settings/PhSettingsServer.hpp>
 #include <PhProject.hpp>
 
 #include <QElapsedTimer>
@@ -150,6 +153,27 @@ TEST_F(PhShaderGraphEditTest, ShowsWhatItLooksLikeAndWhatIsWrongAtTheNode) {
     });
   }));
   EXPECT_FALSE(view->source().isEmpty()) << "what drew before goes on";
+}
+
+// How the wires are drawn is a setting, and an open graph follows it.
+TEST_F(PhShaderGraphEditTest, ItsWiresAreDrawnAsTheSettingSays) {
+  auto *settings = PhSettingsServer::section<PhGraphSettings>();
+  ASSERT_NE(settings, nullptr);
+  EXPECT_FALSE(model.curvedWires()) << "as they always were";
+  int told = 0;
+  QObject::connect(&model, &PhGraphModel::curvedWiresChanged,
+                   [&told] { ++told; });
+  const auto choose = [&](PhGraphWires wires) {
+    settings->wires = wires;
+    PhEngine::instance().getSubsystem<PhSettingsServer>().notifyChanged(
+        PhTypeRegistry::getType<PhGraphSettings>(), "wires");
+  };
+  choose(PhGraphWires::Curved);
+  EXPECT_TRUE(eventually([&] { return told == 1; }));
+  EXPECT_TRUE(model.curvedWires());
+  choose(PhGraphWires::Straight);
+  EXPECT_TRUE(eventually([&] { return told == 2; }));
+  EXPECT_FALSE(model.curvedWires());
 }
 
 TEST_F(PhLayerShaderEditTest, OffersOnlyTheNodesOfALayer) {

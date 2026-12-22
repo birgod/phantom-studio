@@ -9,6 +9,7 @@
 #include "graph/PhShaderGraphView.hpp"
 #include "property/PhReflectedProperties.hpp"
 #include "script/PhScriptCreate.hpp"
+#include "settings/PhGraphSettings.hpp"
 #include <PhEngine.hpp>
 #include <asset/PhAssetServer.hpp>
 #include <audio/PhAudioBuffer.hpp>
@@ -70,6 +71,7 @@
 #include <scripting/PhScriptNaming.hpp>
 #include <scripting/PhScriptType.hpp>
 #include <scripting/PhScriptingServer.hpp>
+#include <settings/PhSettingsServer.hpp>
 
 #include <QCursor>
 #include <QDateTime>
@@ -190,9 +192,21 @@ PhGraphModel::PhGraphModel(QObject *parent) : QObject(parent) {
                                       Qt::QueuedConnection);
         });
   }
+  if (auto *settings = PhEditor::engine().findSubsystem<PhSettingsServer>()) {
+    QPointer<PhGraphModel> guard(this);
+    _settingsCallbackId = settings->changed().connect(
+        [guard](const PhSettingsChangedEvent &event) {
+          if (guard && event.type == PhTypeRegistry::getType<PhGraphSettings>())
+            QMetaObject::invokeMethod(guard, &PhGraphModel::curvedWiresChanged,
+                                      Qt::QueuedConnection);
+        });
+  }
 }
 
 PhGraphModel::~PhGraphModel() {
+  if (_settingsCallbackId)
+    if (auto *settings = PhEditor::engine().findSubsystem<PhSettingsServer>())
+      settings->changed().disconnect(_settingsCallbackId);
   if (_pluginsCallbackId)
     if (auto *plugins = PhEditor::engine().findSubsystem<PhPluginServer>())
       plugins->changed().disconnect(_pluginsCallbackId);
@@ -200,6 +214,11 @@ PhGraphModel::~PhGraphModel() {
   clearNodePreviews();
   if (_cs && _historyCallbackId)
     _cs->historyChanged().disconnect(_historyCallbackId);
+}
+
+bool PhGraphModel::curvedWires() const {
+  const auto *settings = PhSettingsServer::section<PhGraphSettings>();
+  return settings && settings->wires == PhGraphWires::Curved;
 }
 
 void PhGraphModel::setSceneId(const std::string &sceneId) {

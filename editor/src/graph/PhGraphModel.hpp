@@ -59,6 +59,8 @@ class PhGraphModel : public QObject {
   Q_PROPERTY(QObject *runView READ runView CONSTANT)
   // What a shader graph looks like; not available for any other.
   Q_PROPERTY(QObject *shaderView READ shaderView CONSTANT)
+  // PhGraphSettings::wires.
+  Q_PROPERTY(bool curvedWires READ curvedWires NOTIFY curvedWiresChanged)
 
 public:
   explicit PhGraphModel(QObject *parent = nullptr);
@@ -71,6 +73,7 @@ public:
   void setSelectionModel(PhSelectionModel *selection);
   QObject *runView() const;
   QObject *shaderView() const;
+  bool curvedWires() const;
 
   // Snapshots for QML. Node: {id,name,type,x,y,
   //   inputs:[{id,name,dataType,value}], outputs:[...],
@@ -235,6 +238,7 @@ signals:
   void portValuesChanged();
   void nodePreviewsChanged();
   void breadcrumbChanged();
+  void curvedWiresChanged();
   // The canvas should mark these nodes as selected (empty clears).
   void selectionChanged(const QStringList &ids, const QString &activeId);
   // The canvas should center the view on this node (after any navigation).
@@ -336,6 +340,7 @@ private:
   std::vector<std::string> _previewNodeIds;
   uint64_t _historyCallbackId = 0;
   uint64_t _pluginsCallbackId = 0;
+  uint64_t _settingsCallbackId = 0;
   // Repaints the canvas on a timer while the scene is running so live port
   // values are visible (evaluation itself is driven by the engine loop).
   QTimer *_refreshTimer = nullptr;

@@ -5,6 +5,7 @@
 #include <PhEngine.hpp>
 #include <device/rfid/PhRfidSettings.hpp>
 #include <os/PhFilePath.hpp>
+#include <settings/PhGraphSettings.hpp>
 #include <settings/PhSettingsServer.hpp>
 #include <settings/PhViewportSettings.hpp>
 
@@ -92,6 +93,18 @@ protected:
 
 bool PhSettingsModelTest::_engineReady = false;
 fs::path PhSettingsModelTest::_root;
+
+TEST_F(PhSettingsModelTest, AChoiceIsMadeByItsRowAndSaved) {
+  auto *graph = PhSettingsServer::section<PhGraphSettings>();
+  ASSERT_NE(graph, nullptr);
+  model.setCurrentSection("GraphSettings");
+  EXPECT_FALSE(row(model, "wires").isEmpty());
+  model.commit("wires", 1);
+  EXPECT_EQ(graph->wires, PhGraphWires::Curved);
+  EXPECT_NE(read(PhSettingsDomain::Editor).find("wires"), std::string::npos);
+  model.resetCurrentSection();
+  EXPECT_EQ(graph->wires, PhGraphWires::Straight);
+}
 
 TEST_F(PhSettingsModelTest, AListSettingIsEditedRowByRowAndSaved) {
   model.setCurrentSection("RfidSettings");
