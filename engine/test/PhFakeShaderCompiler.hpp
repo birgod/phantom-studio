@@ -22,7 +22,7 @@ public:
     return source;
   }
   std::vector<PhShaderGraphIssue>
-  compile(const Source &, const std::string &path) const override {
+  compile(const std::string &, const std::string &path) const override {
     std::ofstream(PhFilePath::fromUtf8(path)) << "shader";
     return {};
   }

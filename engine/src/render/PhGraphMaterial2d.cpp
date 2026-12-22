@@ -119,16 +119,16 @@ PhByteArray PhGraphMaterial2d::block(const PhShaderGraphReads &reads,
   head.source[2] = flipHorizontal ? -width : width;
   head.source[3] = flipVertical ? -height : height;
   for (size_t slot = 0; slot < reads.textures.size(); ++slot) {
-    const auto texture = this->texture(reads.textures[slot]);
+    const auto held = this->texture(reads.textures[slot]);
     // White otherwise (PhShapeRenderer2d), which is neither of the others.
-    const PhGpuTexture *gpu = texture ? texture->gpuTexture() : nullptr;
+    const PhGpuTexture *gpu = held ? held->gpuTexture() : nullptr;
     if (!gpu || !gpu->isValid())
       continue;
     const int32_t bit = 1 << slot;
     head.textures[0] |= bit;
     if (phHoldsLinearLight(gpu->format()))
       head.textures[1] |= bit;
-    if (texture->isPremultiplied())
+    if (held->isPremultiplied())
       head.textures[2] |= bit;
   }
   head.textures[3] =

@@ -1,8 +1,9 @@
 #include "PhShaderCode.hpp"
 
+#include "core/PhString.hpp"
+
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <format>
 #include <optional>
 #include <string_view>
@@ -22,12 +23,8 @@ struct Error {
   std::string message;
 };
 
-bool isWordStart(char c) {
-  return std::isalpha(static_cast<unsigned char>(c)) || c == '_';
-}
-bool isWord(char c) {
-  return isWordStart(c) || std::isdigit(static_cast<unsigned char>(c));
-}
+bool isWordStart(char c) { return PhString::isAsciiAlpha(c) || c == '_'; }
+bool isWord(char c) { return isWordStart(c) || PhString::isAsciiDigit(c); }
 bool isName(const Token &token) { return isWordStart(token.text.front()); }
 
 // Words and signs, without comments; what the preprocessor is told apart.
@@ -45,7 +42,7 @@ public:
       if (c == '\n') {
         lineStart = true;
         step();
-      } else if (std::isspace(static_cast<unsigned char>(c))) {
+      } else if (PhString::isAsciiSpace(c)) {
         step();
       } else if (_code.substr(_at).starts_with("//")) {
         while (_at < _code.size() && _code[_at] != '\n')
