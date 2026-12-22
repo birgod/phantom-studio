@@ -28,6 +28,10 @@ public:
   // server is not installed, which is expected and not an error: the caller
   // falls back to the engine's own completion.
   //
+  // Returns once the process runs, without waiting for the server to answer:
+  // some take seconds to load a project, and this runs on the UI thread. It
+  // serves from `ready`, or gives up with `failed`.
+  //
   // A server understands one language. Handing it a document written in
   // another does not degrade gracefully -- it reports every line as a mistake,
   // which is worse than having no server at all -- so the language it serves
@@ -35,7 +39,7 @@ public:
   bool start(const QString &command, const QString &projectRoot,
              const QString &language);
 
-  // Whether it runs, started as this.
+  // Whether it runs, or is starting, as this.
   bool isServing(const QString &command, const QString &projectRoot) const;
 
   // The language this server was started for; empty when it is not running.
@@ -61,6 +65,12 @@ public:
   QVariantList complete(const QString &path, int line, int character);
 
 signals:
+  // The server answered and now serves. Documents opened before are not known
+  // to it yet: announce them now.
+  void ready();
+  // The server never answered, and is stopped.
+  void failed();
+
   // Diagnostics arrive unprompted, whenever the server has re-analysed.
   // Each entry: {line, character, endLine, endCharacter, severity, message}.
   void diagnosticsChanged(const QString &path, const QVariantList &diagnostics);

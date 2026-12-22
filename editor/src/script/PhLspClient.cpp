@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <map>
 #include <system_error>
+#include <thread>
 
 namespace {
 
@@ -59,6 +60,10 @@ struct PhLspClient::Impl {
   QString command;
   // The project's files as the server was last told of them.
   std::map<std::string, std::filesystem::file_time_type> files;
+  // Waits for the answer to `initialize`. Joined before the peer goes.
+  std::jthread starting;
+  // An answer queued for a start that was since stopped is not this one's.
+  int generation = 0;
 };
 
 PhLspClient::PhLspClient(QObject *parent)
@@ -162,24 +167,45 @@ bool PhLspClient::start(const QString &command, const QString &projectRoot,
                    {"publishDiagnostics",
                     Json::object({{"relatedInformation", false}})}})}})}});
 
-  const auto result = _impl->peer->call("initialize", initialize, 15000);
-  if (!result.ok) {
-    // Not having completion is a degraded editor, not a broken one.
-    const std::string output = _impl->transport->lastStrayOutput();
-    PH_LOG_WARN("Language server '{}' did not initialize: {}{}",
-                parts.first().toStdString(), result.errorMessage,
-                output.empty() ? std::string() : " (" + output + ")");
-    stop();
-    return false;
-  }
-
-  _impl->peer->notify("initialized", Json::object());
-  _impl->initialized = true;
+  const int generation = ++_impl->generation;
+  _impl->starting = std::jthread(
+      [this, generation, initialize, name = parts.first().toStdString(),
+       peer = _impl->peer.get()](std::stop_token cancel) {
+        const auto result = peer->call("initialize", initialize, 15000, cancel);
+        if (cancel.stop_requested())
+          return;
+        QMetaObject::invokeMethod(
+            this,
+            [this, generation, name, ok = result.ok,
+             error = result.errorMessage]() {
+              if (generation != _impl->generation || !_impl->peer)
+                return;
+              if (!ok) {
+                // Not having completion is a degraded editor, not a broken one.
+                const std::string output = _impl->transport->lastStrayOutput();
+                PH_LOG_WARN("Language server '{}' did not initialize: {}{}",
+                            name, error,
+                            output.empty() ? std::string()
+                                           : " (" + output + ")");
+                stop();
+                emit failed();
+                return;
+              }
+              _impl->peer->notify("initialized", Json::object());
+              _impl->initialized = true;
+              emit ready();
+            },
+            Qt::QueuedConnection);
+      });
   return true;
 }
 
 void PhLspClient::stop() {
   _language.clear();
+  if (_impl->starting.joinable()) {
+    _impl->starting.request_stop();
+    _impl->starting.join();
+  }
   if (!_impl->peer)
     return;
   if (_impl->initialized) {
@@ -198,8 +224,8 @@ void PhLspClient::stop() {
 
 bool PhLspClient::isServing(const QString &command,
                             const QString &projectRoot) const {
-  return isRunning() && _impl->command == command &&
-         _impl->rootPath == projectRoot;
+  return _impl->transport && _impl->transport->isRunning() &&
+         _impl->command == command && _impl->rootPath == projectRoot;
 }
 
 bool PhLspClient::isRunning() const {

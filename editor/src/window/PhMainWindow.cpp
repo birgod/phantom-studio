@@ -3141,7 +3141,15 @@ void PhMainWindow::refreshLanguageServers(const QString &projectRoot) {
       _lspClients.erase(language);
       continue;
     }
-    tellLanguageServer(language.toStdString());
+    connect(client, &PhLspClient::ready, this,
+            [this, language] { tellLanguageServer(language.toStdString()); });
+    connect(client, &PhLspClient::failed, this, [this, language, client] {
+      if (const auto it = _lspClients.find(language);
+          it != _lspClients.end() && it->second == client)
+        _lspClients.erase(it);
+      // Not from inside its own signal.
+      client->deleteLater();
+    });
   }
   for (const auto &[_, entry] : _textEntries)
     attachLanguageServer(*entry.model);

@@ -12,6 +12,8 @@
 #include <iterator>
 #include <random>
 #include <string>
+#include <thread>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -29,10 +31,10 @@ namespace {
 
 std::string gProgram;
 
-// A language server that answers every request with an empty object and writes
-// what it is told of the project's files to `log`, a line each: the type of
-// the change and the file's name.
-int serve(const std::string &log) {
+// A language server that answers every request with an empty object, the
+// first after `delay`, and writes what it is told of the project's files to
+// `log`, a line each: the type of the change and the file's name.
+int serve(const std::string &log, std::chrono::milliseconds delay) {
 #ifdef _WIN32
   _setmode(_fileno(stdin), _O_BINARY);
   _setmode(_fileno(stdout), _O_BINARY);
@@ -59,6 +61,7 @@ int serve(const std::string &log) {
              << std::flush;
       }
     if (message.find("id")) {
+      std::this_thread::sleep_for(std::exchange(delay, {}));
       const std::string answer =
           std::format(R"({{"jsonrpc":"2.0","id":{},"result":{{}}}})",
                       message.value("id", 0));
@@ -69,12 +72,76 @@ int serve(const std::string &log) {
   return 0;
 }
 
-} // namespace
+QString serverCommand(const fs::path &log, int delayMs = 0) {
+  return QString::fromStdString(std::format(
+      "\"{}\" --serve \"{}\" {}", gProgram, log.generic_string(), delayMs));
+}
 
-TEST(PhLspClientTest, TheServerHearsWhichOfTheProjectsFilesChanged) {
+// Runs the events the client queues until it serves, or a while has passed.
+bool waitUntilServing(const PhLspClient &client) {
+  const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::seconds(10);
+  while (!client.isRunning() && std::chrono::steady_clock::now() < deadline) {
+    QCoreApplication::processEvents();
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  return client.isRunning();
+}
+
+fs::path scratchFolder() {
   const fs::path folder = fs::temp_directory_path() / "PhLspClientTest" /
                           std::to_string(std::random_device{}());
   fs::create_directories(folder);
+  return folder;
+}
+
+} // namespace
+
+// Catches the UI thread waiting for a server that takes its time to load the
+// project.
+TEST(PhLspClientTest, StartingDoesNotWaitForTheServerToAnswer) {
+  const fs::path folder = scratchFolder();
+  PhLspClient client;
+  int readies = 0;
+  QObject::connect(&client, &PhLspClient::ready, [&] { ++readies; });
+
+  const auto before = std::chrono::steady_clock::now();
+  ASSERT_TRUE(client.start(serverCommand(folder / "told.txt", 1500),
+                           QString::fromStdString(folder.string()), "go"));
+  EXPECT_LT(std::chrono::steady_clock::now() - before, std::chrono::seconds(1));
+  EXPECT_FALSE(client.isRunning());
+  EXPECT_TRUE(client.isServing(serverCommand(folder / "told.txt", 1500),
+                               QString::fromStdString(folder.string())));
+
+  EXPECT_TRUE(waitUntilServing(client));
+  EXPECT_EQ(readies, 1);
+  client.stop();
+  std::error_code ec;
+  fs::remove_all(folder, ec);
+}
+
+TEST(PhLspClientTest, AStartStoppedBeforeTheAnswerNeverServes) {
+  const fs::path folder = scratchFolder();
+  PhLspClient client;
+  int readies = 0;
+  QObject::connect(&client, &PhLspClient::ready, [&] { ++readies; });
+  ASSERT_TRUE(client.start(serverCommand(folder / "told.txt", 300),
+                           QString::fromStdString(folder.string()), "go"));
+  client.stop();
+
+  const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+  while (std::chrono::steady_clock::now() < until) {
+    QCoreApplication::processEvents();
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  EXPECT_EQ(readies, 0);
+  EXPECT_FALSE(client.isRunning());
+  std::error_code ec;
+  fs::remove_all(folder, ec);
+}
+
+TEST(PhLspClientTest, TheServerHearsWhichOfTheProjectsFilesChanged) {
+  const fs::path folder = scratchFolder();
   const fs::path log = folder / "told.txt";
   const std::string manifest = (folder / "go.mod").string();
   const std::string script = (folder / "spin.go").string();
@@ -82,10 +149,9 @@ TEST(PhLspClientTest, TheServerHearsWhichOfTheProjectsFilesChanged) {
   std::ofstream(script) << "package scripts\n";
 
   PhLspClient client;
-  ASSERT_TRUE(client.start(
-      QString::fromStdString(
-          std::format("\"{}\" --serve \"{}\"", gProgram, log.generic_string())),
-      QString::fromStdString(folder.string()), "go"));
+  ASSERT_TRUE(client.start(serverCommand(log),
+                           QString::fromStdString(folder.string()), "go"));
+  ASSERT_TRUE(waitUntilServing(client));
 
   client.setProjectFiles({manifest, script});
   client.setProjectFiles({manifest, script}); // nothing new
@@ -107,8 +173,8 @@ TEST(PhLspClientTest, TheServerHearsWhichOfTheProjectsFilesChanged) {
 }
 
 int main(int argc, char **argv) {
-  if (argc == 3 && std::string(argv[1]) == "--serve")
-    return serve(argv[2]);
+  if (argc == 4 && std::string(argv[1]) == "--serve")
+    return serve(argv[2], std::chrono::milliseconds(std::stoi(argv[3])));
   gProgram = fs::absolute(argv[0]).generic_string();
   QCoreApplication app(argc, argv);
   ::testing::InitGoogleTest(&argc, argv);

@@ -44,6 +44,7 @@ void PhTextEditorModel::setLspClient(PhLspClient *client) {
             _diagnostics = diagnostics;
             emit diagnosticsChanged();
           });
+  connect(_lsp, &PhLspClient::ready, this, &PhTextEditorModel::openInLsp);
 
   // A document opened before the server was ready still has to be announced.
   if (!_assetPath.isEmpty())
