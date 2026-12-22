@@ -1482,6 +1482,16 @@ TEST_F(PhPropertyEditsTest, AShaderGraphLayerHasARowForEachValueOfItsGraph) {
   ASSERT_TRUE(set && set->contains("wear"));
   EXPECT_DOUBLE_EQ(set->at("wear").toDouble(), 0.75);
 
+  // The graph itself is a row of the class both kinds of effect derive from;
+  // the layer it is on is no row.
+  const QVariantList rows =
+      model.components()[0].toMap().value("properties").toList();
+  EXPECT_FALSE(rowNamed(rows, "graph").isEmpty());
+  EXPECT_TRUE(rowNamed(rows, "layer").isEmpty());
+  model.setRefProperty(0, "graph", QString());
+  runtime->flush();
+  EXPECT_FALSE(component->graph());
+
   scenes->unregisterScene(sceneName);
   providers.remove("shaderGraph", "fake");
   PhFilePath::setProjectRoot(before);

@@ -4002,8 +4002,8 @@ bool isObjectRefListProperty(const QVariantList &components, int index,
     return false;
   auto *type = PhTypeRegistry::findType(
       components.at(index).toMap().value("typeName").toString().toStdString());
-  return type &&
-         phIsObjectRefElement(type->findProperty(propName.toStdString()));
+  return type && phIsObjectRefElement(type->resolveProperty(
+                     propName.toStdString(), nullptr, nullptr));
 }
 
 bool isObjectRefProperty(const QVariantList &components, int index,
@@ -4015,7 +4015,8 @@ bool isObjectRefProperty(const QVariantList &components, int index,
   auto *type = PhTypeRegistry::findType(
       components.at(index).toMap().value("typeName").toString().toStdString());
   const auto *prop =
-      type ? type->findProperty(propName.toStdString()) : nullptr;
+      type ? type->resolveProperty(propName.toStdString(), nullptr, nullptr)
+           : nullptr;
   return phIsObjectRef(prop);
 }
 
@@ -4366,15 +4367,17 @@ makeMemberEdit(PhObject *object, std::string_view row, const QVariant &typed) {
   const std::string propertyName(row.substr(0, slash));
   const std::string name(row.substr(slash + 1));
   auto *type = object->typeInfo();
-  const auto *property = type->findProperty(propertyName);
+  void *owner = object;
+  const auto *property = type->resolveProperty(propertyName, object, &owner);
   if (!property || property->isReadOnly())
     return std::nullopt;
   std::string kind;
   PhVariant current; // the graph's own default, until one is given
-  if (const auto *source =
-          type->findProperty(property->meta(PhMeta::WidgetSource)))
+  void *sourceOwner = object;
+  if (const auto *source = type->resolveProperty(
+          property->meta(PhMeta::WidgetSource), object, &sourceOwner))
     if (const auto list =
-            source->getValue(object).getAs<std::vector<PhVariant>>())
+            source->getValue(sourceOwner).getAs<std::vector<PhVariant>>())
       for (const PhVariant &item : *list)
         if (const auto parameter = item.getAs<Members>();
             parameter && memberText(*parameter, "name") == name) {
@@ -4384,7 +4387,7 @@ makeMemberEdit(PhObject *object, std::string_view row, const QVariant &typed) {
         }
   if (kind.empty())
     return std::nullopt;
-  const auto given = property->getValue(object).getAs<Members>();
+  const auto given = property->getValue(owner).getAs<Members>();
   auto changed = std::make_shared<Members>(given ? *given : Members());
   if (given && given->contains(name))
     current = given->at(name);
@@ -5180,6 +5183,37 @@ void phFillCardState(QVariantMap &m, const std::string &id,
   m["actions"] = actions;
 }
 
+// A component's rows: those of the classes it derives from, then its own. A
+// property moved to a base stays on the card. The kinds of component
+// (Component3d, LayerComponent) say only which node it is on.
+QVariantList
+componentRows(PhTypeInfo *type,
+              const std::function<QVariantList(PhTypeInfo *)> &rowsOf) {
+  const auto *component = PhTypeRegistry::getType<PhComponent>();
+  const auto isKind = [component](const PhTypeInfo *base) {
+    return std::ranges::any_of(
+        base->baseClasses(),
+        [component](const auto &of) { return of.type() == component; });
+  };
+  QVariantList rows;
+  QSet<QString> seen;
+  if (!type)
+    return rows;
+  for (PhTypeInfo *base : type->lineage())
+    if (base == type || (base != component && base->isDerivedFrom(component) &&
+                         !isKind(base))) {
+      QVariantList declared;
+      for (const QVariant &row : rowsOf(base))
+        if (const QString name = row.toMap().value("name").toString();
+            !seen.contains(name)) {
+          seen.insert(name);
+          declared.append(row);
+        }
+      rows = declared + rows;
+    }
+  return rows;
+}
+
 QVariantList buildComponentSnapshot(PhSceneNode *node) {
   if (!node)
     return {};
@@ -5204,7 +5238,9 @@ QVariantList buildComponentSnapshot(PhSceneNode *node) {
                  : QString("Unknown");
     m["error"] = phObjectError(comp);
     phFillScriptSlot(m, comp);
-    m["properties"] = phReflectedProperties(comp);
+    m["properties"] = componentRows(typeInfo, [&](PhTypeInfo *base) {
+      return phReflectedPropertiesFor(typeInfo->castTo(comp, base), base);
+    });
 
     list.append(m);
   }
@@ -5232,7 +5268,10 @@ QVariantList buildComponentSnapshot(const PhSceneObjectDirectory &directory,
             : phDisplayTypeName(QString::fromStdString(entry->typeName));
     m["error"] = QString::fromStdString(entry->error);
     phFillScriptSlot(m, *entry);
-    m["properties"] = phReflectedPropertiesFor(*entry);
+    m["properties"] = componentRows(
+        PhTypeRegistry::findType(entry->typeName), [&](PhTypeInfo *base) {
+          return phReflectedPropertiesFor(*entry, base);
+        });
     list.append(m);
   }
   return list;
@@ -5788,7 +5827,7 @@ makeRefPropertyEdit(PhObject *comp, std::string propName,
   if (!typeInfo)
     return std::nullopt;
 
-  auto *prop = typeInfo->findProperty(propName);
+  auto *prop = typeInfo->resolveProperty(propName, comp, nullptr);
   if (!prop || prop->isReadOnly())
     return std::nullopt;
   if (resource && !resourceMatches(prop->refType(), *resource))
