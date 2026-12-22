@@ -51,6 +51,77 @@ std::string resourceType(const fs::path &path) {
              : std::string{};
 }
 
+bool isSameFile(const fs::path &a, const fs::path &b) {
+  std::error_code ec;
+  return fs::equivalent(a, b, ec) && !ec;
+}
+
+// Where one file goes: its data -- the source itself when it is not copied, or
+// lies there already -- and the .asset beside it.
+struct FileTarget {
+  fs::path data;
+  fs::path asset;
+  bool copied = false;
+};
+
+// What is there already and would be written over. The .asset that is this
+// data's own is not: it is the same asset, imported again.
+std::vector<std::string> inTheWay(const FileTarget &target) {
+  std::vector<std::string> taken;
+  std::error_code ec;
+  if (target.copied && fs::exists(target.data, ec))
+    taken.push_back(pathString(target.data));
+  if (fs::exists(target.asset, ec)) {
+    const PhAsset there = PhAsset::load(pathString(target.asset));
+    const auto canonical = [](const fs::path &path) {
+      std::error_code failed;
+      const fs::path found = fs::weakly_canonical(path, failed);
+      return failed ? path : found;
+    };
+    if (!there.isValid() ||
+        canonical(PhFilePath::resolve(there.source)) != canonical(target.data))
+      taken.push_back(pathString(target.asset));
+  }
+  return taken;
+}
+
+FileTarget fileTarget(const PhImportContext &context) {
+  const fs::path src = PhFilePath::resolve(context.sourcePath);
+  const fs::path dir = PhFilePath::resolve(context.targetDir);
+  const std::string stem = pathString(src.stem());
+  const std::string extension = pathString(src.extension());
+  const bool copied = context.mode != PhAssetMode::Reference &&
+                      !isSameFile(src, dir / src.filename());
+  const auto named = [&](const std::string &data, const std::string &asset) {
+    return FileTarget{copied ? dir / PhFilePath::fromUtf8(data + extension)
+                             : src,
+                      dir / PhFilePath::fromUtf8(asset + ".asset"), copied};
+  };
+  FileTarget target = named(stem, stem);
+  if (!context.keepExisting || inTheWay(target).empty())
+    return target;
+  // Only the .asset's name is another's (mug.png's, for a mug.obj): the data
+  // keeps the name other files know it by, as in an imported folder.
+  target = named(stem, stem + extension);
+  for (int n = 1; !inTheWay(target).empty(); ++n) {
+    const std::string name = stem + " " + std::to_string(n);
+    target = named(name, name);
+  }
+  return target;
+}
+
+fs::path folderTarget(const PhImportContext &context) {
+  const fs::path src = PhFilePath::resolve(context.sourcePath);
+  const fs::path dir = PhFilePath::resolve(context.targetDir);
+  const std::string name = pathString(src.filename());
+  fs::path target = dir / src.filename();
+  std::error_code ec;
+  if (context.keepExisting && !isSameFile(src, target))
+    for (int n = 1; fs::exists(target, ec); ++n)
+      target = dir / PhFilePath::fromUtf8(name + " " + std::to_string(n));
+  return target;
+}
+
 struct FolderCandidate {
   fs::path dataPath;
   std::string typeName;
@@ -90,6 +161,11 @@ canonicalCandidate(const std::vector<FolderCandidate> &candidates) {
 
 } // namespace
 
+std::vector<std::string>
+PhFileAssetImporter::wouldReplace(const PhImportContext &context) const {
+  return inTheWay(fileTarget(context));
+}
+
 PhImportResult PhFileAssetImporter::import(const PhImportContext &context) {
   PhImportResult result;
   const fs::path src = PhFilePath::resolve(context.sourcePath);
@@ -97,25 +173,29 @@ PhImportResult PhFileAssetImporter::import(const PhImportContext &context) {
       PhFile::isDirectory(context.sourcePath))
     return result;
 
-  const fs::path targetDir = PhFilePath::resolve(context.targetDir);
-  const fs::path assetPath =
-      targetDir / PhFilePath::fromUtf8(pathString(src.stem()) + ".asset");
-
   // A copy brings the data file into the project; a reference leaves it where
   // it is and only records the path.
-  fs::path dataPath = src;
-  if (context.mode != PhAssetMode::Reference) {
-    dataPath = targetDir / src.filename();
-    std::error_code ec;
-    if (!fs::equivalent(src, dataPath, ec) || ec)
-      if (!PhFile::copy(pathString(src), pathString(dataPath)))
-        return result;
-  }
+  const FileTarget target = fileTarget(context);
+  if (target.copied && !PhFile::copy(pathString(src), pathString(target.data)))
+    return result;
 
-  result.assets.push_back(makeAssetFor(dataPath, assetPath, context.mode));
+  result.assets.push_back(makeAssetFor(target.data, target.asset, context.mode,
+                                       pathString(target.asset.stem())));
   result.mainAssetId = result.assets.front().asset.id;
+  result.path = result.assets.front().assetPath;
   result.succeeded = true;
   return result;
+}
+
+// The whole folder, whatever is in it: what comes in is mixed with it.
+std::vector<std::string>
+PhFolderAssetImporter::wouldReplace(const PhImportContext &context) const {
+  const fs::path target = folderTarget(context);
+  std::error_code ec;
+  if (!fs::exists(target, ec) ||
+      isSameFile(PhFilePath::resolve(context.sourcePath), target))
+    return {};
+  return {pathString(target)};
 }
 
 PhImportResult PhFolderAssetImporter::import(const PhImportContext &context) {
@@ -125,8 +205,8 @@ PhImportResult PhFolderAssetImporter::import(const PhImportContext &context) {
       !PhFile::isDirectory(context.sourcePath))
     return result;
 
-  const fs::path destRoot =
-      PhFilePath::resolve(context.targetDir) / src.filename();
+  const fs::path destRoot = folderTarget(context);
+  result.path = pathString(destRoot);
 
   std::error_code ec;
   // Bring the whole tree so a model's sibling data (meshes/textures referenced

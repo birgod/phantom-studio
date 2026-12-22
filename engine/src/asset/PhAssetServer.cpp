@@ -707,18 +707,33 @@ PhImportResult PhAssetServer::importAsset(const std::string &sourcePath,
                                           const std::string &assetDir,
                                           PhAssetMode mode,
                                           const std::string &options) {
-  if (refuseReadOnly(assetDir, "import into"))
-    return PhImportResult::failure();
+  return runImport({sourcePath, assetDir, mode, options, false});
+}
 
-  PhAssetImporter *importer = importerFor(sourcePath);
+PhImportResult PhAssetServer::importBeside(const std::string &sourcePath,
+                                           const std::string &assetDir,
+                                           PhAssetMode mode,
+                                           const std::string &options) {
+  return runImport({sourcePath, assetDir, mode, options, true});
+}
+
+std::vector<std::string>
+PhAssetServer::importWouldReplace(const std::string &sourcePath,
+                                  const std::string &assetDir,
+                                  PhAssetMode mode) const {
+  const PhAssetImporter *importer = importerFor(sourcePath);
   if (!importer || !PhFile::exists(sourcePath))
+    return {};
+  return importer->wouldReplace({sourcePath, assetDir, mode, {}, false});
+}
+
+PhImportResult PhAssetServer::runImport(const PhImportContext &context) {
+  if (refuseReadOnly(context.targetDir, "import into"))
     return PhImportResult::failure();
 
-  PhImportContext context;
-  context.sourcePath = sourcePath;
-  context.targetDir = assetDir;
-  context.mode = mode;
-  context.options = options;
+  PhAssetImporter *importer = importerFor(context.sourcePath);
+  if (!importer || !PhFile::exists(context.sourcePath))
+    return PhImportResult::failure();
 
   PhImportResult result = importer->import(context);
   if (!result.succeeded)
@@ -758,7 +773,7 @@ PhImportResult PhAssetServer::importAsset(const std::string &sourcePath,
   std::vector<std::string> registered;
   for (auto &imported : result.assets) {
     imported.asset.importer = importer->name();
-    imported.asset.importOptions = options;
+    imported.asset.importOptions = context.options;
     if (imported.asset.save(imported.assetPath)) {
       loadAsset(imported.assetPath);
       registered.push_back(imported.assetPath);
@@ -801,6 +816,12 @@ bool PhAssetServer::reimport(const std::string &assetPath) {
   if (!result.succeeded || result.assets.empty())
     return false;
 
+  // One source, one asset: this one, whatever it is called by now. The importer
+  // names it after its file, which may be another asset's name.
+  if (result.assets.size() == 1) {
+    result.assets.front().assetPath = assetPath;
+    result.assets.front().asset.originalName = previous.originalName;
+  }
   // Keep the original id so every existing reference stays valid.
   for (auto &imported : result.assets) {
     if (imported.assetPath == previous.source ||

@@ -963,14 +963,44 @@ bool PhAssetBrowserModel::importAsset(const QString &sourceUrl,
   return importSources({{sourceUrl, mode}});
 }
 
-bool PhAssetBrowserModel::importSources(
-    const std::vector<std::pair<QString, PhAssetMode>> &sources) {
+bool PhAssetBrowserModel::importSources(const ImportSources &sources) {
+  QStringList clashing;
+  if (_as && _currentNode)
+    for (const auto &[url, mode] : sources)
+      for (const std::string &path : _as->importWouldReplace(
+               normalizeUrl(url).toStdString(),
+               _currentNode->absolutePath.toStdString(), mode))
+        clashing << QString::fromStdString(path);
+  clashing.removeDuplicates();
+  PhImportClash clash = PhImportClash::KeepBoth;
+  if (!clashing.isEmpty()) {
+    const std::optional<PhImportClash> chosen = askImportClash(clashing);
+    if (!chosen)
+      return false;
+    clash = *chosen;
+  }
+  return importSources(sources, clash);
+}
+
+bool PhAssetBrowserModel::importSources(const ImportSources &sources,
+                                        PhImportClash clash) {
   if (!_as || !_currentNode || _currentNode->absolutePath.isEmpty()) {
     emit importFailed("No project open.");
     return false;
   }
   const QString dir = _currentNode->absolutePath;
-  QStringList names;
+  const auto wouldReplace = [&](const QString &url, PhAssetMode mode) {
+    return _as->importWouldReplace(normalizeUrl(url).toStdString(),
+                                   dir.toStdString(), mode);
+  };
+  // What may go, each once: after that it is a file of this very import.
+  std::unordered_set<std::string> replaceable;
+  if (clash == PhImportClash::Replace)
+    for (const auto &[url, mode] : sources)
+      for (const std::string &path : wouldReplace(url, mode))
+        replaceable.insert(path);
+
+  QStringList landed;
   QStringList failed;
   for (const auto &[url, mode] : sources) {
     const QString src = normalizeUrl(url);
@@ -979,8 +1009,16 @@ bool PhAssetBrowserModel::importSources(
       failed << info.fileName();
       continue;
     }
+    const std::vector<std::string> there = wouldReplace(url, mode);
+    const bool replace =
+        std::ranges::all_of(there, [&](const std::string &path) {
+          return replaceable.contains(path);
+        });
+    for (const std::string &path : there)
+      replaceable.erase(path);
     const PhImportResult result =
-        _as->importAsset(src.toStdString(), dir.toStdString(), mode);
+        replace ? _as->importAsset(src.toStdString(), dir.toStdString(), mode)
+                : _as->importBeside(src.toStdString(), dir.toStdString(), mode);
     if (!result.succeeded) {
       failed << info.fileName();
       continue;
@@ -989,19 +1027,22 @@ bool PhAssetBrowserModel::importSources(
     // live; a folder import reveals the folder itself.
     for (const auto &imported : result.assets)
       _as->openAsset(imported.assetPath);
-    names << info.completeBaseName();
+    // Always straight under `dir`, spelled the way the tree spells it.
+    landed << QDir(dir).filePath(
+        result.path.empty()
+            ? info.completeBaseName() + ".asset"
+            : QFileInfo(QString::fromStdString(result.path)).fileName());
   }
   // Said once for the lot, not once a file.
   if (!failed.isEmpty())
     emit importFailed(tr("Failed to import: %1").arg(failed.join(", ")));
-  if (names.isEmpty())
+  if (landed.isEmpty())
     return false;
 
   refresh();
   QStringList made;
-  for (const QString &name : names)
-    if (const QString path = pathForRow(rowForChildName(name));
-        !path.isEmpty() && !made.contains(path))
+  for (const QString &path : landed)
+    if (findNode(path) && !made.contains(path))
       made << path;
   // All of it selected, the last shown where it landed in whichever view is
   // up -- the tree opens the folders above it, which a drop into a collapsed
@@ -1084,6 +1125,53 @@ PhAssetBrowserModel::askImportMode(const QStringList &fileUrls,
     return PhAssetMode::Reference;
   if (msgBox.clickedButton() == copyBtn)
     return PhAssetMode::Copy;
+  return std::nullopt;
+}
+
+std::optional<PhImportClash>
+PhAssetBrowserModel::askImportClash(const QStringList &paths) const {
+  constexpr qsizetype kNamesShown = 8;
+  QStringList names;
+  bool folders = false;
+  for (const QString &path : paths) {
+    const QFileInfo info(path);
+    folders |= info.isDir();
+    if (names.size() < kNamesShown)
+      names << info.fileName() + (info.isDir() ? "/" : "");
+  }
+  if (paths.size() > kNamesShown)
+    names << tr("and %1 more").arg(paths.size() - kNamesShown);
+
+  QMessageBox msgBox;
+  msgBox.setIcon(QMessageBox::Warning);
+  msgBox.setWindowTitle(tr("Import Assets"));
+  msgBox.setText(
+      paths.size() == 1
+          ? tr("\"%1\" is already in this folder.").arg(names.front())
+          : tr("%1 of these are already in this folder.").arg(paths.size()));
+  QString info = tr("Keep Both — what comes in gets a name of its own.\n"
+                    "Replace — what is there now is lost.");
+  if (folders)
+    info += "\n" + tr("A folder is not emptied: only files of the same names "
+                      "in it are replaced.");
+  if (paths.size() > 1)
+    info = names.join("\n") + "\n\n" +
+           tr("The choice applies to all of them.") + "\n" + info;
+  msgBox.setInformativeText(info);
+
+  QPushButton *keepBtn =
+      msgBox.addButton(tr("Keep Both"), QMessageBox::AcceptRole);
+  QPushButton *replaceBtn =
+      msgBox.addButton(tr("Replace"), QMessageBox::ActionRole);
+  msgBox.addButton(tr("Cancel"), QMessageBox::RejectRole);
+  msgBox.setDefaultButton(keepBtn);
+
+  PhEditor::instance().execDialog(msgBox);
+
+  if (msgBox.clickedButton() == keepBtn)
+    return PhImportClash::KeepBoth;
+  if (msgBox.clickedButton() == replaceBtn)
+    return PhImportClash::Replace;
   return std::nullopt;
 }
 

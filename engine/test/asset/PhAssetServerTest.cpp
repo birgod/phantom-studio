@@ -796,6 +796,123 @@ TEST(PhAssetImporterTest, ImportingTheSameSourceAgainHandsBackTheKeptId) {
 }
 
 // An internally authored asset has no importer to replay.
+namespace {
+
+std::string firstLine(const fs::path &path) {
+  std::string line;
+  std::ifstream in(path);
+  std::getline(in, line);
+  return line;
+}
+
+} // namespace
+
+// An import says what it would write over before it does, and can be told to
+// leave it: a file of the same name, and an asset of another file with it.
+TEST(PhAssetImporterTest, AnImportSaysWhatItWouldReplaceAndCanKeepIt) {
+  TempProject p;
+  PhAssetServer as;
+  as.initialize();
+  const std::string dir = p.assets.string();
+  const std::string first =
+      writeFile(p.root / "a" / "mug.png", "first").string();
+  const std::string second =
+      writeFile(p.root / "b" / "mug.png", "second").string();
+  const std::string model =
+      writeFile(p.root / "a" / "mug.obj", "model").string();
+  const auto names = [&](const std::string &source, PhAssetMode mode) {
+    std::vector<std::string> found;
+    for (const std::string &path : as.importWouldReplace(source, dir, mode))
+      found.push_back(fs::path(path).filename().string());
+    return found;
+  };
+  using Names = std::vector<std::string>;
+
+  EXPECT_EQ(names(first, PhAssetMode::Copy), Names{});
+  ASSERT_TRUE(as.importAsset(first, dir).succeeded);
+  const std::string id = as.findByPath((p.assets / "mug.asset").string())->id;
+  EXPECT_EQ(names(second, PhAssetMode::Copy), Names{"mug.png"});
+  EXPECT_EQ(names(second, PhAssetMode::Reference), Names{"mug.asset"});
+  EXPECT_EQ(names(model, PhAssetMode::Copy), Names{"mug.asset"});
+
+  const PhImportResult copy = as.importBeside(second, dir);
+  ASSERT_TRUE(copy.succeeded);
+  EXPECT_EQ(fs::path(copy.path).filename(), "mug 1.asset");
+  EXPECT_EQ(firstLine(p.assets / "mug 1.png"), "second");
+  // The model keeps its file's name, as it does in an imported folder.
+  const PhImportResult obj = as.importBeside(model, dir);
+  ASSERT_TRUE(obj.succeeded);
+  EXPECT_EQ(fs::path(obj.path).filename(), "mug.obj.asset");
+  EXPECT_EQ(firstLine(p.assets / "mug.obj"), "model");
+  const PhImportResult linked =
+      as.importBeside(second, dir, PhAssetMode::Reference);
+  ASSERT_TRUE(linked.succeeded);
+  EXPECT_EQ(fs::path(linked.path).filename(), "mug.png.asset");
+
+  EXPECT_EQ(firstLine(p.assets / "mug.png"), "first");
+  EXPECT_EQ(as.findByPath((p.assets / "mug.asset").string())->id, id);
+
+  // Replacing is still there for a newer version of the file: the same asset.
+  ASSERT_TRUE(as.importAsset(second, dir).succeeded);
+  EXPECT_EQ(firstLine(p.assets / "mug.png"), "second");
+  EXPECT_EQ(as.findByPath((p.assets / "mug.asset").string())->id, id);
+}
+
+// What lies in the folder already is not in its own way.
+TEST(PhAssetImporterTest, AFileImportedWhereItLiesStaysThere) {
+  TempProject p;
+  PhAssetServer as;
+  as.initialize();
+  const std::string loose = writeFile(p.assets / "mug.png", "loose").string();
+  EXPECT_TRUE(as.importWouldReplace(loose, p.assets.string()).empty());
+  ASSERT_TRUE(as.importBeside(loose, p.assets.string()).succeeded);
+  EXPECT_TRUE(as.importWouldReplace(loose, p.assets.string()).empty());
+  ASSERT_TRUE(as.importBeside(loose, p.assets.string()).succeeded);
+  EXPECT_FALSE(fs::exists(p.assets / "mug 1.png"));
+  EXPECT_FALSE(fs::exists(p.assets / "mug.png.asset"));
+}
+
+TEST(PhAssetImporterTest, AFolderCanBeKeptApartFromOneOfItsName) {
+  TempProject p;
+  PhAssetServer as;
+  as.initialize();
+  const std::string dir = p.assets.string();
+  writeFile(p.root / "a" / "model" / "mug.png", "first");
+  writeFile(p.root / "b" / "model" / "mug.png", "second");
+  ASSERT_TRUE(as.importAsset((p.root / "a" / "model").string(), dir).succeeded);
+  const std::string second = (p.root / "b" / "model").string();
+  const auto there = as.importWouldReplace(second, dir);
+  ASSERT_EQ(there.size(), 1u);
+  EXPECT_EQ(fs::path(there.front()).filename(), "model");
+
+  const PhImportResult made = as.importBeside(second, dir);
+  ASSERT_TRUE(made.succeeded);
+  EXPECT_EQ(fs::path(made.path).filename(), "model 1");
+  EXPECT_EQ(firstLine(p.assets / "model" / "mug.png"), "first");
+  EXPECT_EQ(firstLine(p.assets / "model 1" / "mug.png"), "second");
+}
+
+// Its importer would call it mug.asset, which is another asset by now.
+TEST(PhAssetImporterTest, ReimportStaysWithTheAssetWhateverItsName) {
+  TempProject p;
+  PhAssetServer as;
+  as.initialize();
+  const std::string dir = p.assets.string();
+  ASSERT_TRUE(
+      as.importAsset(writeFile(p.root / "a" / "mug.png", "png").string(), dir)
+          .succeeded);
+  const PhImportResult obj =
+      as.importBeside(writeFile(p.root / "a" / "mug.obj", "obj").string(), dir);
+  ASSERT_TRUE(obj.succeeded);
+  const std::string picture =
+      as.findByPath((p.assets / "mug.asset").string())->id;
+
+  ASSERT_TRUE(as.reimport(obj.path));
+  ASSERT_NE(as.findByPath(obj.path), nullptr);
+  EXPECT_EQ(as.findByPath(obj.path)->id, obj.mainAssetId);
+  EXPECT_EQ(as.findByPath((p.assets / "mug.asset").string())->id, picture);
+}
+
 TEST(PhAssetImporterTest, ReimportRejectsInternalAssets) {
   TempProject p;
   PhAssetServer as;

@@ -12,6 +12,8 @@ public:
   bool canImport(const PhImportProbe &probe) const override {
     return !probe.isDirectory;
   }
+  std::vector<std::string>
+  wouldReplace(const PhImportContext &context) const override;
   PhImportResult import(const PhImportContext &context) override;
 };
 
@@ -26,5 +28,7 @@ public:
   bool canImport(const PhImportProbe &probe) const override {
     return probe.isDirectory;
   }
+  std::vector<std::string>
+  wouldReplace(const PhImportContext &context) const override;
   PhImportResult import(const PhImportContext &context) override;
 };

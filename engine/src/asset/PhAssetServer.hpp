@@ -118,6 +118,15 @@ public:
                              const std::string &assetDir,
                              PhAssetMode mode = PhAssetMode::Copy,
                              const std::string &options = {});
+  // The same, writing over nothing: what comes in takes names that are free.
+  PhImportResult importBeside(const std::string &sourcePath,
+                              const std::string &assetDir,
+                              PhAssetMode mode = PhAssetMode::Copy,
+                              const std::string &options = {});
+  // What importAsset would write over: files, or a folder it would mix with.
+  std::vector<std::string>
+  importWouldReplace(const std::string &sourcePath, const std::string &assetDir,
+                     PhAssetMode mode = PhAssetMode::Copy) const;
 
   // Re-run the importer that produced this asset, with the options it was
   // imported with. Keeps the asset's id so existing references survive.
@@ -336,6 +345,7 @@ private:
   // entry point above goes through it, the way every gated property edit goes
   // through postPropertyEdit.
   bool refuseReadOnly(const std::string &path, const char *action) const;
+  PhImportResult runImport(const PhImportContext &context);
   // The two halves of copy(), past its checks on destDir.
   std::string copyAsset(const std::string &assetPath,
                         const std::string &destDir);

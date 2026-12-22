@@ -28,6 +28,9 @@ struct PH_API PhImportContext {
   // Importer-specific settings, TOML. Persisted on the asset and handed back
   // verbatim on reimport.
   std::string options;
+  // Leave what the import would replace (wouldReplace), and take names that
+  // are free instead.
+  bool keepExisting = false;
 };
 
 struct PH_API PhImportedAsset {
@@ -43,6 +46,9 @@ struct PH_API PhImportResult {
   bool succeeded = false;
   std::vector<PhImportedAsset> assets;
   std::string mainAssetId; // the asset the caller should reveal/select, if any
+  // Where it landed: a file's .asset, the folder a folder was copied to. Empty
+  // from an importer that does not say.
+  std::string path;
 
   static PhImportResult failure() { return {}; }
 };
@@ -67,6 +73,16 @@ public:
   // Reflected type describing this importer's options, or null when it has
   // none. The editor builds the import-settings form from it.
   virtual PhTypeInfo *optionsType() const { return nullptr; }
+
+  // The files (or the folder) already there that import() would write over, for
+  // whoever asks before it does. Not the .asset of the same source: that one
+  // keeps its id and its edits. An importer that answers here honours
+  // PhImportContext::keepExisting.
+  virtual std::vector<std::string>
+  wouldReplace(const PhImportContext &context) const {
+    (void)context;
+    return {};
+  }
 
   virtual PhImportResult import(const PhImportContext &context) = 0;
 };

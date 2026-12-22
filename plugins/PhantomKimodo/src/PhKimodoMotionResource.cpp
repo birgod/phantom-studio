@@ -367,8 +367,8 @@ bool PhKimodoMotionResource::generate() {
                         failed);
           const PhImportResult imported =
               failed ? PhImportResult::failure()
-                     : assets->importAsset(PhFilePath::toUtf8(named), folder,
-                                           PhAssetMode::Copy);
+                     : assets->importBeside(PhFilePath::toUtf8(named), folder,
+                                            PhAssetMode::Copy);
           if (imported.succeeded && !imported.assets.empty())
             motion = PhFilePath::shorten(imported.assets.front().assetPath);
           else

@@ -191,6 +191,49 @@ TEST_F(PhAssetLabelsTest, TheTreeIsWholeWhenTheListResets) {
   EXPECT_EQ(order, expected);
 }
 
+// Files brought in together, where one of their names is there already: Replace
+// takes the one that was there, and never one that has just come in.
+TEST_F(PhAssetLabelsTest, AnImportNeverReplacesWhatItBroughtIn) {
+  namespace fs = std::filesystem;
+  auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>();
+  ASSERT_NE(assets, nullptr);
+  const auto line = [](const fs::path &path) {
+    std::string text;
+    std::ifstream in(path);
+    std::getline(in, text);
+    return text;
+  };
+  for (const PhImportClash clash :
+       {PhImportClash::KeepBoth, PhImportClash::Replace}) {
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const fs::path root = dir.path().toStdString();
+    for (const char *folder : {"assets", "a", "b"}) {
+      fs::create_directories(root / folder);
+      std::ofstream(root / folder / "notes.txt") << folder;
+    }
+    model.setAssetServer(assets);
+    model.setRootPath(dir.filePath("assets"));
+    ASSERT_TRUE(
+        model.importSources({{dir.filePath("a/notes.txt"), PhAssetMode::Copy},
+                             {dir.filePath("b/notes.txt"), PhAssetMode::Copy}},
+                            clash));
+
+    const fs::path in = root / "assets";
+    if (clash == PhImportClash::Replace) {
+      EXPECT_EQ(line(in / "notes.txt"), "a");
+      EXPECT_EQ(line(in / "notes 1.txt"), "b");
+      EXPECT_FALSE(fs::exists(in / "notes 2.txt"));
+    } else {
+      EXPECT_EQ(line(in / "notes.txt"), "assets");
+      EXPECT_EQ(line(in / "notes 1.txt"), "a");
+      EXPECT_EQ(line(in / "notes 2.txt"), "b");
+      EXPECT_TRUE(model.hasPath(dir.filePath("assets/notes 2.asset")));
+    }
+    assets->unloadProjectAssets();
+  }
+}
+
 // The rule the scene labels broke, over every type the menu offers: a label
 // that another type in the same submenu already uses picks nothing.
 TEST_F(PhAssetLabelsTest, NoTwoEntriesInASubmenuReadTheSame) {

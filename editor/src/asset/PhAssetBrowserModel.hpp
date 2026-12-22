@@ -14,6 +14,9 @@ class PhResourceServer;
 class PhAssetServer;
 class PhPreviewServer;
 
+// What an import does about files of its names that are there already.
+enum class PhImportClash { KeepBoth, Replace };
+
 class PhAssetBrowserModel : public QAbstractListModel {
   Q_OBJECT
   Q_PROPERTY(
@@ -180,10 +183,14 @@ public:
   // Import through the engine's importer registry, into the folder the grid
   // shows. The mode-specific wrappers exist for QML; everything funnels into
   // importSources(), which takes a set at once: one refresh, one message for
-  // what failed, and all of what came in selected.
+  // what failed, and all of what came in selected. It asks first, once for the
+  // set, when the import would write over something.
+  using ImportSources = std::vector<std::pair<QString, PhAssetMode>>;
   bool importAsset(const QString &sourceUrl, PhAssetMode mode);
-  bool
-  importSources(const std::vector<std::pair<QString, PhAssetMode>> &sources);
+  bool importSources(const ImportSources &sources);
+  // The same with the answer given. Replace is for what was there before:
+  // of two files in the set with one name, the second is kept beside the first.
+  bool importSources(const ImportSources &sources, PhImportClash clash);
   Q_INVOKABLE bool importAsReference(const QString &sourceUrl);
   Q_INVOKABLE bool importAsCopy(const QString &sourceUrl);
   // Re-run the importer that produced this asset.
@@ -315,6 +322,8 @@ private:
   // `withFolders` says the drop also holds folders, which are always copied.
   std::optional<PhAssetMode> askImportMode(const QStringList &fileUrls,
                                            bool withFolders) const;
+  // Replace or Keep Both, asked once for all of `paths`; none on Cancel.
+  std::optional<PhImportClash> askImportClash(const QStringList &paths) const;
   // Build the shared asset context menu. `treePath` non-empty routes the Rename
   // action through renameRequestedPath (tree view); empty uses renameRequested
   // with `row` (grid view).
