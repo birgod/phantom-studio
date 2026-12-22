@@ -409,6 +409,37 @@ TEST(PhGraphSceneTest, TypeMismatchRejected) {
   EXPECT_EQ(scene.graph().connect(aout, bin), nullptr);
 }
 
+// A shader's pins are worked out on the GPU: numbers of any width go into one
+// another, and nothing a graph that runs has goes into them.
+TEST(PhGraphSceneTest, ShaderPinsConnectAmongThemselves) {
+  PhGraphNode from;
+  PhGraphNode to;
+  const auto connects = [&](const char *out, const char *in) {
+    return PhGraphContainer::canConnect(from.addDataOutput(out, out),
+                                        to.addInput(in, in));
+  };
+  EXPECT_TRUE(connects("float3", "float"));
+  EXPECT_TRUE(connects("float", "floatN"));
+  EXPECT_TRUE(connects("texture2d", "texture2d"));
+  EXPECT_FALSE(connects("texture2d", "float4"));
+  EXPECT_FALSE(connects("number", "float"));
+  EXPECT_FALSE(connects("any", "float"));
+  EXPECT_FALSE(connects("float", "any"));
+}
+
+// What a shader is made of is no node of a graph that runs, nor the other way.
+TEST(PhGraphSceneTest, AFamilyOfGraphsHasNodesOfItsOwn) {
+  PhGraph plays;
+  PhGraph shader;
+  shader.setFamily("shader");
+  const auto has = [](const PhGraph &graph, const std::string &type) {
+    const auto names = graph.nodeTypeNames();
+    return std::ranges::find(names, type) != names.end();
+  };
+  EXPECT_TRUE(has(plays, "MathNode"));
+  EXPECT_FALSE(has(shader, "MathNode"));
+}
+
 TEST(PhGraphSceneTest, PortKindMismatchRejected) {
   PhGraphScene scene;
   auto *a = scene.graph().addNode(std::make_shared<PhGraphNode>("A"));

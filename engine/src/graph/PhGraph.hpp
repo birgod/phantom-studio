@@ -85,6 +85,7 @@ public:
   PhObject *findObjectById(const std::string &id) const;
   std::vector<PhGraphNode *> allNodesRecursive() const;
   std::vector<PhGraphConnection *> allConnectionsRecursive() const;
+  // The node kinds it can have (family).
   std::vector<std::string> nodeTypeNames() const;
   std::vector<PhVariant> nodeTypeCatalog() const;
   std::map<std::string, PhVariant>
@@ -129,6 +130,12 @@ public:
 
   // Re-resolve connection endpoints to live ports (after load).
   void rebindConnections();
+
+  // The nodes it is made of (PhMeta::GraphFamily): empty for a graph that
+  // plays, "shader" for one that is made into a shader. Whoever holds the graph
+  // says so; it is no part of its file.
+  const std::string &family() const;
+  void setFamily(const std::string &family);
 
   PhGraphExecution execution() const;
   void setExecution(PhGraphExecution execution);

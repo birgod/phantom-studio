@@ -18,8 +18,9 @@
 // Which plugins: every type the project's files name, the codec that reads
 // each asset's source file, the provider a property names (PhMeta::
 // ProviderKind), what a type works through (PhMeta::UsesProviders), and the
-// manifests' dependencies. PhExportSettings adds and removes by id for what
-// none of that sees.
+// manifests' dependencies. One that is only for making things stays behind, and
+// what it made is shipped (PhPluginManifest::exportShips). PhExportSettings
+// adds and removes by id for what none of that sees.
 
 // Plugins the export ships whatever it finds (include) or never (exclude).
 // Project scope: the same project ships the same set from any machine.
@@ -50,6 +51,9 @@ struct PH_API PhExportReport {
   std::vector<PhExportPlugin> plugins;
   // Installed plugins that are not shipped.
   std::vector<std::string> leftOut;
+  // What those made in the project for it to run on without them
+  // (PhPluginManifest::exportShips), relative to the project: copied there.
+  std::vector<std::string> files;
   // Files from outside the project that were copied in.
   std::vector<std::string> copied;
   std::vector<std::string> warnings;

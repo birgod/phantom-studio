@@ -83,6 +83,16 @@ bool PhGraphContainer::canConnect(const PhGraphPort *from,
   if ((from->dataType() == "signal") != (to->dataType() == "signal"))
     return false;
 
+  // A shader's pins carry no value either: what is on the wire is worked out on
+  // the GPU for every pixel. Numbers of any width go into one another; a
+  // texture is only a texture.
+  const auto shader = [](const std::string &type) {
+    return type.starts_with("float") || type == "texture2d";
+  };
+  if (shader(from->dataType()) || shader(to->dataType()))
+    return shader(from->dataType()) && shader(to->dataType()) &&
+           (from->dataType() == "texture2d") == (to->dataType() == "texture2d");
+
   if (from->dataType() == "any" || to->dataType() == "any" ||
       from->dataType() == to->dataType())
     return true;

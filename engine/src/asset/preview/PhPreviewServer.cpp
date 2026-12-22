@@ -182,6 +182,8 @@ bool PhPreviewServer::initialize() {
                    std::make_shared<PhScene3dPreviewProvider>());
   registerProvider("Material3dResource",
                    std::make_shared<PhMaterialPreviewProvider>());
+  registerProvider("ShaderGraphResource",
+                   std::make_shared<PhMaterialPreviewProvider>());
   registerProvider("LensResource", std::make_shared<PhLensPreviewProvider>());
   registerProvider("Scene3d", std::make_shared<PhScenePreviewProvider>());
   registerProvider("SceneComposite",

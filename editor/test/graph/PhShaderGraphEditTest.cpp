@@ -1,0 +1,151 @@
+// A shader graph on the canvas: only its own nodes to add, what the compiler
+// has against one shown at it, and a picture of what it looks like.
+
+#include "PhEditor.hpp"
+#include "graph/PhGraphModel.hpp"
+#include "graph/PhShaderGraphView.hpp"
+#include <PhEngine.hpp>
+#include <asset/PhAssetServer.hpp>
+#include <command/PhCommandServer.hpp>
+#include <core/PhProviderServer.hpp>
+#include <os/PhFilePath.hpp>
+#include <resource/graph/PhShaderGraphResource.hpp>
+#include <scene/PhSceneRuntime.hpp>
+#include <scene/PhSceneServer.hpp>
+
+#include <QElapsedTimer>
+#include <QGuiApplication>
+#include <algorithm>
+#include <chrono>
+#include <filesystem>
+#include <functional>
+#include <thread>
+
+#include <gtest/gtest.h>
+
+namespace {
+
+namespace fs = std::filesystem;
+
+const bool g_engineAttached =
+    (PhEditor::attachEngine(&PhEngine::instance()), true);
+
+class PhShaderGraphEditTest : public ::testing::Test {
+protected:
+  static void SetUpTestSuite() {
+    ASSERT_TRUE(PhEngine::instance().initialize());
+  }
+  static void TearDownTestSuite() { PhEngine::instance().finalize(); }
+
+  void SetUp() override {
+    auto &engine = PhEngine::instance();
+    if (engine.getSubsystem<PhProviderServer>().getNames("shaderGraph").empty())
+      GTEST_SKIP() << "no ShaderGraph plugin beside the tests";
+    projectBefore = PhFilePath::projectRoot();
+    assetsBefore = PhFilePath::assetsRoot();
+    root = fs::temp_directory_path() /
+           (std::string("PhShaderGraphEditTest_") +
+            ::testing::UnitTest::GetInstance()->current_test_info()->name());
+    fs::remove_all(root);
+    fs::create_directories(root / "assets");
+    PhFilePath::setProjectRoot(root);
+    PhFilePath::setAssetsRoot(root / "assets");
+
+    auto &assets = engine.getSubsystem<PhAssetServer>();
+    ASSERT_TRUE(assets.createAsset("ShaderGraphResource", path));
+    graph = std::dynamic_pointer_cast<PhShaderGraphResource>(
+        assets.openAsset(path));
+    ASSERT_TRUE(graph);
+    const std::string scene =
+        engine.getSubsystem<PhSceneServer>().openSceneAsset(path);
+    ASSERT_FALSE(scene.empty());
+    // As the editor opens one.
+    engine.getSubsystem<PhSceneServer>()
+        .findRuntimeForSceneId(scene)
+        ->setThreaded(true);
+    model.setCommandServer(engine.findSubsystem<PhCommandServer>());
+    model.setSceneId(scene);
+  }
+  void TearDown() override {
+    if (root.empty())
+      return;
+    model.setSceneId({});
+    PhEngine::instance().getSubsystem<PhSceneServer>().unregisterScene(path);
+    PhFilePath::setProjectRoot(projectBefore);
+    PhFilePath::setAssetsRoot(assetsBefore);
+    std::error_code error;
+    fs::remove_all(root, error);
+  }
+
+  static bool eventually(const std::function<bool()> &done) {
+    QElapsedTimer timer;
+    timer.start();
+    while (!done()) {
+      if (timer.elapsed() > 8000)
+        return false;
+      PhEngine::instance().update();
+      QCoreApplication::processEvents();
+      std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    return true;
+  }
+
+  QVariantMap node(const QString &type) const {
+    for (const QVariant &node : model.nodes())
+      if (node.toMap().value("type").toString() == type)
+        return node.toMap();
+    return {};
+  }
+
+  const std::string path = "assets://Paint.asset";
+  fs::path root;
+  fs::path projectBefore;
+  fs::path assetsBefore;
+  std::shared_ptr<PhShaderGraphResource> graph;
+  PhGraphModel model;
+};
+
+} // namespace
+
+TEST_F(PhShaderGraphEditTest, OffersOnlyTheNodesOfAShader) {
+  ASSERT_TRUE(eventually([&] { return !model.nodes().isEmpty(); }));
+  const QStringList kinds = model.nodeCatalog();
+  EXPECT_TRUE(kinds.contains("ShaderSurfaceNode"));
+  EXPECT_TRUE(kinds.contains("ShaderMathNode"));
+  EXPECT_FALSE(kinds.contains("MathNode"));
+  EXPECT_FALSE(kinds.contains("LogNode"));
+}
+
+TEST_F(PhShaderGraphEditTest, ShowsWhatItLooksLikeAndWhatIsWrongAtTheNode) {
+  auto *view = qobject_cast<PhShaderGraphView *>(model.shaderView());
+  ASSERT_NE(view, nullptr);
+  ASSERT_TRUE(eventually([&] { return !view->source().isEmpty(); }))
+      << graph->status().message;
+  EXPECT_TRUE(view->available());
+  EXPECT_TRUE(view->problem().isEmpty()) << view->problem().toStdString();
+  EXPECT_TRUE(node("ShaderSurfaceNode").value("problem").toString().isEmpty());
+
+  // An edit draws it again.
+  const QString before = view->source();
+  model.setNodeProperty(
+      node("ShaderColorNode").value("id").toString(), "value",
+      QVariantMap{{"r", 0.1}, {"g", 0.2}, {"b", 0.9}, {"a", 1.0}});
+  EXPECT_TRUE(eventually([&] { return view->source() != before; }));
+
+  // Two surfaces: which is meant is not known.
+  model.addNode("ShaderSurfaceNode", 0, 0);
+  EXPECT_TRUE(eventually([&] {
+    return std::ranges::any_of(model.nodes(), [](const QVariant &node) {
+      return !node.toMap().value("problem").toString().isEmpty();
+    });
+  }));
+  EXPECT_FALSE(view->source().isEmpty()) << "what drew before goes on";
+}
+
+// The canvas follows the graph by a timer, which runs in an application.
+int main(int argc, char **argv) {
+  qputenv("QT_QPA_PLATFORM", "offscreen");
+  QGuiApplication app(argc, argv);
+  ::testing::InitGoogleTest(&argc, argv);
+  return RUN_ALL_TESTS();
+}

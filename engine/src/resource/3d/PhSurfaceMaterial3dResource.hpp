@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <memory>
 #include <span>
+#include <string>
 
 class PhTextureResource;
 class PhGpuCommandBuffer;
@@ -65,6 +66,12 @@ public:
 
   static constexpr size_t MaxInstancesPerDraw = 32;
 
+  // Lets go of every pipeline made with the fragment shader `name` (as
+  // fragmentShaderName() says it), for a shader that is replaced while the
+  // program runs: the built-in ones are few and stay. Materials still drawing
+  // with it make theirs again. Takes the GPU lock.
+  static void dropShader(const std::string &name);
+
   // Bind `texture` at fragment sampler `slot`, falling back to the shared white
   // texture when it is absent or not resident yet. Public for a material
   // drawn with another's parameters (an outline pass binding its surface's).
@@ -80,6 +87,10 @@ public:
                     const std::shared_ptr<PhTextureResource> &texture) const;
 
 protected:
+  // First in every draw, under the GPU lock: for a material whose shader can
+  // change, to settle on the one this draw is made with. What it is asked
+  // next (fragmentShaderName() on) has to agree until the draw is made.
+  virtual void beginDraw() {}
   // Fragment shader this material draws with, without its stage and
   // extension: "surface_pbr" loads exe://shader/surface_pbr.frag.spv; a name
   // with a scheme is a path of its own ("plugin://VRM/shaders/mtoon" loads

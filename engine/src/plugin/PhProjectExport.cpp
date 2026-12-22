@@ -15,6 +15,7 @@
 #include "plugin/PhPluginSettings.hpp"
 #include "reflection/PhReflection.hpp"
 #include "reflection/PhTypeInfo.hpp"
+#include "resource/graph/PhShaderGraphResource.hpp"
 #include "scene/PhSceneServer.hpp"
 #include "scripting/PhScriptingServer.hpp"
 #include "serialization/PhArchiveFile.hpp"
@@ -23,8 +24,10 @@
 #include "PhProject.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <format>
 #include <fstream>
+#include <iterator>
 #include <map>
 #include <set>
 #include <sstream>
@@ -37,6 +40,10 @@ namespace {
 
 // Reasons kept per plugin: enough to see why, not the whole project.
 constexpr size_t kReasonsShown = 4;
+
+// For every shader graph of a project to compile: tens of milliseconds each,
+// unless something is stuck.
+constexpr std::chrono::seconds kShaderTimeout{60};
 
 // The report's own file, which also marks a folder as an earlier export that
 // may be replaced.
@@ -92,6 +99,7 @@ struct Planner {
   // plugin -> a compiled language of its the project's scripts are in.
   std::map<std::string, std::string> compiledLanguages;
   bool hasMovies = false;
+  std::vector<fs::path> shaderGraphs; // their .asset files
 
   std::string relative(const fs::path &path) const {
     return PhFilePath::toUtf8(path.lexically_relative(root));
@@ -209,6 +217,8 @@ struct Planner {
     const std::string assetType =
         doc.find("type") ? doc.find("type")->asString() : std::string{};
     type(assetType, where);
+    if (assetType == "ShaderGraphResource")
+      shaderGraphs.push_back(path);
     const PhArchive *src = doc.find("source");
     if (!src || src->asString().empty())
       return;
@@ -265,6 +275,52 @@ struct Planner {
     }
   }
 
+  // The shaders of the project's graphs, compiled here: the machine that runs
+  // the export has no compiler. One made on another machine, or never opened on
+  // this one, has none yet.
+  void shaders() {
+    auto &assets = PhEngine::instance().getSubsystem<PhAssetServer>();
+    std::vector<std::pair<std::string, std::shared_ptr<PhShaderGraphResource>>>
+        graphs;
+    // All asked for first, so that they compile side by side.
+    for (const fs::path &path : shaderGraphs) {
+      auto graph = std::dynamic_pointer_cast<PhShaderGraphResource>(
+          assets.openAsset(PhFilePath::toUtf8(path)));
+      if (!graph) {
+        report.errors.push_back(
+            std::format("{} could not be opened", relative(path)));
+        continue;
+      }
+      graph->load();
+      graphs.emplace_back(relative(path), std::move(graph));
+    }
+    for (const auto &[where, graph] : graphs) {
+      if (!graph->waitBuilt(kShaderTimeout)) {
+        report.errors.push_back(std::format("{} is still compiling", where));
+        continue;
+      }
+      const PhDiagnostic status = graph->status();
+      if (status.severity == PhSeverity::Error)
+        report.errors.push_back(std::format("{}: {}", where, status.message));
+      else if (status.severity == PhSeverity::Warning)
+        report.warnings.push_back(std::format("{}: {}", where, status.message));
+    }
+  }
+
+  // The files a plugin made in the project that go where it runs.
+  std::vector<std::string> filesOf(const std::string &id) const {
+    std::vector<std::string> files;
+    if (const PhPluginManifest *manifest = plugins.manifestOf(id))
+      for (std::string file : manifest->exportFiles) {
+        if (const auto at = file.find("{platform}"); at != std::string::npos)
+          file.replace(at, 10, PhPluginManifest::platformTag());
+        std::error_code error;
+        if (fs::exists(root / PhFilePath::fromUtf8(file), error))
+          files.push_back(std::move(file));
+      }
+    return files;
+  }
+
   // What the settings, the manifests and the machine add to what was found.
   void settle() {
     const auto *settings = PhSettingsServer::section<PhExportSettings>();
@@ -296,6 +352,14 @@ struct Planner {
 
     for (const auto &[id, reasons] : needs) {
       const std::string why = *reasons.begin();
+      const PhPluginManifest *manifest = plugins.manifestOf(id);
+      if (manifest && !manifest->exportShips &&
+          !reasons.contains("Export settings: include")) {
+        // Its work is done: what it made goes, whatever the project says of
+        // the plugin itself.
+        std::ranges::move(filesOf(id), std::back_inserter(report.files));
+        continue;
+      }
       if (settings &&
           std::ranges::find(settings->exclude, id) != settings->exclude.end()) {
         if (!reasons.contains("Export settings: include"))
@@ -329,14 +393,7 @@ struct Planner {
         }
         shipped.reasons.push_back(reason);
       }
-      if (const PhPluginManifest *manifest = plugins.manifestOf(id))
-        for (std::string file : manifest->exportFiles) {
-          if (const auto at = file.find("{platform}"); at != std::string::npos)
-            file.replace(at, 10, PhPluginManifest::platformTag());
-          std::error_code error;
-          if (fs::exists(root / PhFilePath::fromUtf8(file), error))
-            shipped.files.push_back(std::move(file));
-        }
+      shipped.files = filesOf(id);
       // A compiled language ships its build ([export] project_files, under
       // .phantom/); without one, the machine that runs it has to build.
       if (const auto compiled = compiledLanguages.find(id);
@@ -391,6 +448,8 @@ PhExportReport plan() {
                   .root = PhFilePath::fromUtf8(project->root()),
                   .assets = PhFilePath::assetsRoot()};
   planner.scan();
+  // Before what the plugins made is listed: this is some of it.
+  planner.shaders();
   planner.settle();
 
   if (!engine.getSubsystem<PhSceneServer>().modifiedScenes().empty())
@@ -528,18 +587,20 @@ void copyPlugins(const fs::path &folder, PhExportReport &report) {
 
 void copyPluginFiles(const fs::path &folder, PhExportReport &report) {
   const fs::path root = PhFilePath::fromUtf8(report.project);
-  std::error_code error;
+  std::vector<std::string> files = report.files;
   for (const auto &plugin : report.plugins)
-    for (const auto &file : plugin.files) {
-      const fs::path relative = PhFilePath::fromUtf8(file);
-      report.bytes +=
-          copyTree(root / relative, folder / "project" / relative, error);
-      if (error) {
-        report.errors.push_back(std::format("Could not copy {} for {}: {}",
-                                            file, plugin.id, error.message()));
-        return;
-      }
+    files.insert(files.end(), plugin.files.begin(), plugin.files.end());
+  std::error_code error;
+  for (const auto &file : files) {
+    const fs::path relative = PhFilePath::fromUtf8(file);
+    report.bytes +=
+        copyTree(root / relative, folder / "project" / relative, error);
+    if (error) {
+      report.errors.push_back(
+          std::format("Could not copy {}: {}", file, error.message()));
+      return;
     }
+  }
 }
 
 // A file name beside `dir` that nothing else uses yet.
@@ -662,6 +723,7 @@ void writeReport(const fs::path &folder, const PhExportReport &report) {
                                   {"files", list(plugin.files)}});
   root.insert("plugins", std::move(plugins));
   root.insert("leftOut", list(report.leftOut));
+  root.insert("files", list(report.files));
   root.insert("copied", list(report.copied));
   root.insert("warnings", list(report.warnings));
   root.insert("bytes", report.bytes);
@@ -744,6 +806,10 @@ PH_REGISTRATION {
       .meta(PhMeta::Description, "The plugins shipped, and why each")
       .property("leftOut", &PhExportReport::leftOut)
       .meta(PhMeta::Description, "Installed plugins that are not shipped")
+      .property("files", &PhExportReport::files)
+      .meta(PhMeta::Description,
+            "What plugins that are not shipped made in the project for it to "
+            "run on without them, relative to the project: shipped there")
       .property("copied", &PhExportReport::copied)
       .meta(PhMeta::Description,
             "Files from outside the project that were copied in")

@@ -241,6 +241,7 @@ PhPluginManifest PhPluginManifest::load(const std::string &bundleDir,
     for (const auto &value : *files)
       if (auto path = value.value<std::string>())
         manifest.exportFiles.push_back(*path);
+  manifest.exportShips = table["export"]["ship"].value_or(true);
 
   if (table["assets"].as_table())
     manifest.assetRoot = stringAt(table["assets"]["root"]);
@@ -293,5 +294,9 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "What the plugin made in the open project and needs where an "
             "export of it runs, relative to the project; {platform} is the "
-            "platform tag");
+            "platform tag")
+      .property("exportShips", &PhPluginManifest::exportShips)
+      .meta(PhMeta::Description,
+            "Whether an export carries the plugin where the project uses it; "
+            "what it made for the project is carried either way");
 }

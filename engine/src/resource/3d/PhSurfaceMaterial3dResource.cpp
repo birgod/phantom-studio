@@ -22,6 +22,7 @@
 #include <cstddef>
 #include <cstring>
 #include <map>
+#include <mutex>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -73,6 +74,9 @@ struct SurfacePipelineCache {
   std::shared_ptr<PhTextureResource> fallbackTex;
   // The server whose teardown this cache is hooked into; null once torn down.
   PhGpuServer *teardownServer = nullptr;
+  // Goes up whenever pipelines are let go: the materials' pointers to them
+  // are good for one generation.
+  uint64_t generation = 0;
 };
 
 SurfacePipelineCache &surfacePipelineCache() {
@@ -90,6 +94,7 @@ void ensureTeardownRegistered(PhGpuServer &server) {
   server.addDeviceTeardownHandler([] {
     auto &cache = surfacePipelineCache();
     cache.pipelines.clear();
+    ++cache.generation;
     cache.fallbackTex.reset();
     cache.teardownServer = nullptr;
   });
@@ -114,6 +119,8 @@ struct PhSurfaceMaterial3dResource::Impl {
   bool pipelineDoubleSided = true;
   bool pipelineTransparent = false;
   bool pipelineTransparentDepth = false;
+  std::string pipelineShader;
+  uint64_t pipelineGeneration = 0;
   PhShadingMode pipelineMode = PhShadingMode::Full;
   PhMesh3d::Topology pipelineTopology = PhMesh3d::Topology::Triangles;
   PhGpuSampleCount pipelineSampleCount = PhGpuSampleCount::Count1;
@@ -243,21 +250,26 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
   // A material drawn as another's pass (an outline) is as transparent as it.
   const bool transparent = isTransparent();
   const bool transparentDepth = transparent && writesDepthWhenTransparent();
-  const bool sameState = _impl->pipelineDoubleSided == doubleSided &&
-                         _impl->pipelineTransparent == transparent &&
-                         _impl->pipelineTransparentDepth == transparentDepth &&
-                         _impl->pipelineMode == mode &&
-                         _impl->pipelineTopology == ctx.topology &&
-                         _impl->pipelineSampleCount == ctx.sampleCount &&
-                         _impl->pipelineMirrored == ctx.mirrored;
+  const char *shader = shaderNameFor(ctx);
+  const bool sameState =
+      _impl->pipelineGeneration == surfacePipelineCache().generation &&
+      _impl->pipelineShader == shader &&
+      _impl->pipelineDoubleSided == doubleSided &&
+      _impl->pipelineTransparent == transparent &&
+      _impl->pipelineTransparentDepth == transparentDepth &&
+      _impl->pipelineMode == mode && _impl->pipelineTopology == ctx.topology &&
+      _impl->pipelineSampleCount == ctx.sampleCount &&
+      _impl->pipelineMirrored == ctx.mirrored;
   PhGpuPipeline *&activePipeline =
       instanced ? _impl->instancedPipeline : _impl->pipeline;
-  if (activePipeline && activePipeline->isValid() && sameState)
+  if (sameState && activePipeline && activePipeline->isValid())
     return true;
   if (!sameState) {
     _impl->pipeline = nullptr;
     _impl->instancedPipeline = nullptr;
   }
+  _impl->pipelineShader = shader;
+  _impl->pipelineGeneration = surfacePipelineCache().generation;
   _impl->pipelineDoubleSided = doubleSided;
   _impl->pipelineTransparent = transparent;
   _impl->pipelineTransparentDepth = transparentDepth;
@@ -286,10 +298,17 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
   _impl->fallbackTex = cache.fallbackTex.get();
 
   const bool wireframe = mode == PhShadingMode::Wireframe;
-  const SurfacePipelineKey key{
-      shaderNameFor(ctx), doubleSided,       transparent,     ctx.sampleCount,
-      instanced,          wireframe,         ctx.topology,    ctx.mirrored,
-      vertexShaderName(), cullsFrontFaces(), transparentDepth};
+  const SurfacePipelineKey key{shader,
+                               doubleSided,
+                               transparent,
+                               ctx.sampleCount,
+                               instanced,
+                               wireframe,
+                               ctx.topology,
+                               ctx.mirrored,
+                               vertexShaderName(),
+                               cullsFrontFaces(),
+                               transparentDepth};
   auto &entry = cache.pipelines[key];
   if (!entry.pipeline || !entry.pipeline->isValid()) {
     const std::string vertPath = shaderPath(std::string(std::get<8>(key)) +
@@ -430,6 +449,7 @@ void PhSurfaceMaterial3dResource::bindParametersForMode(
 
 bool PhSurfaceMaterial3dResource::bind(PhGpuCommandBuffer &cb,
                                        const PhMaterialRenderContext &ctx) {
+  beginDraw();
   if (!ensurePipeline(false, ctx))
     return false;
   cb.bindGraphicsPipeline(*_impl->pipeline);
@@ -449,8 +469,10 @@ bool PhSurfaceMaterial3dResource::bind(PhGpuCommandBuffer &cb,
 bool PhSurfaceMaterial3dResource::bindInstanced(
     PhGpuCommandBuffer &cb, const PhMaterialRenderContext &ctx,
     std::span<const PhMatrix4f> modelMatrices) {
-  if (modelMatrices.empty() || modelMatrices.size() > MaxInstancesPerDraw ||
-      !ensurePipeline(true, ctx))
+  if (modelMatrices.empty() || modelMatrices.size() > MaxInstancesPerDraw)
+    return false;
+  beginDraw();
+  if (!ensurePipeline(true, ctx))
     return false;
   cb.bindGraphicsPipeline(*_impl->instancedPipeline);
 
@@ -466,6 +488,15 @@ bool PhSurfaceMaterial3dResource::bindInstanced(
   bindParametersForMode(cb, ctx);
   bindSceneLighting(cb, ctx);
   return true;
+}
+
+void PhSurfaceMaterial3dResource::dropShader(const std::string &name) {
+  const std::lock_guard render(PhGpuServer::renderMutex());
+  auto &cache = surfacePipelineCache();
+  if (std::erase_if(cache.pipelines, [&](const auto &entry) {
+        return std::get<0>(entry.first) == name;
+      }) > 0)
+    ++cache.generation;
 }
 
 void PhSurfaceMaterial3dResource::bindSceneLighting(

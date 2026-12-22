@@ -6,6 +6,7 @@
 #include "common/PhLiveImageProvider.hpp"
 #include "common/PhSelectionEdits.hpp"
 #include "graph/PhGraphRunView.hpp"
+#include "graph/PhShaderGraphView.hpp"
 #include "property/PhReflectedProperties.hpp"
 #include "script/PhScriptCreate.hpp"
 #include <PhEngine.hpp>
@@ -35,6 +36,7 @@
 #include <graph/PhGraphConnection.hpp>
 #include <graph/PhGraphContainer.hpp>
 #include <graph/PhGraphInterfaceNode.hpp>
+#include <graph/PhGraphMeta.hpp>
 #include <graph/PhGraphNode.hpp>
 #include <graph/PhGraphPort.hpp>
 #include <graph/PhGroupNode.hpp>
@@ -57,6 +59,7 @@
 #include <reflection/PhVariant.hpp>
 #include <resource/PhResource.hpp>
 #include <resource/PhResourceServer.hpp>
+#include <resource/graph/PhShaderGraphResource.hpp>
 #include <resource/script/PhScriptResource.hpp>
 #include <scene/PhScene.hpp>
 #include <scene/PhSceneObjectDirectory.hpp>
@@ -89,7 +92,8 @@
 namespace {
 QVariantList buildNodeSnapshot(PhGraphContainer &container);
 QVariantMap buildPortValuesSnapshot(PhGraphContainer &container);
-uint64_t paramSignature(PhGraphContainer &container);
+uint64_t paramSignature(PhGraphScene &scene, PhGraphContainer &container);
+void showShaderIssues(const PhShaderGraphResource &graph, QVariantList &nodes);
 QVariantList buildConnectionSnapshot(PhGraphContainer &container);
 QString nodeTypeLabel(const QString &typeName);
 
@@ -162,6 +166,7 @@ PhGraphModel::PhGraphModel(QObject *parent) : QObject(parent) {
   _runView = new PhGraphRunView(this);
   connect(_runView, &PhGraphRunView::changed, this,
           &PhGraphModel::portValuesChanged);
+  _shaderView = new PhShaderGraphView(this);
   _refreshTimer = new QTimer(this);
   _refreshTimer->setInterval(33);
   connect(_refreshTimer, &QTimer::timeout, this, [this]() {
@@ -169,6 +174,7 @@ PhGraphModel::PhGraphModel(QObject *parent) : QObject(parent) {
       return;
     rebuildPortValues();
     _runView->poll();
+    _shaderView->poll();
   });
   _refreshTimer->start();
 }
@@ -213,6 +219,7 @@ void PhGraphModel::setCommandServer(PhCommandServer *cs) {
 void PhGraphModel::refresh() { rebuildSnapshots(true); }
 
 QObject *PhGraphModel::runView() const { return _runView; }
+QObject *PhGraphModel::shaderView() const { return _shaderView; }
 
 bool PhGraphModel::hasCurrentGraphScene() const {
   if (_sceneId.empty())
@@ -385,11 +392,18 @@ void PhGraphModel::rebuildSnapshots(bool emitChanged) {
     connections = buildConnectionSnapshot(*container);
     portValues = buildPortValuesSnapshot(*container);
     breadcrumb = buildBreadcrumb(graph, effectivePath);
-    // A Graph's model: its runs and the nodes that are it have its values.
     QVariantMap root = breadcrumb.front().toMap();
-    root["isModel"] = scene.editsGraph();
+    root["family"] = QString::fromStdString(graph.family());
+    // A Graph's model: its runs and the nodes that are it have its values. A
+    // shader graph is an asset too, and has no runs.
+    root["isModel"] = scene.editsGraph() && graph.family().empty();
+    if (const auto shader = std::dynamic_pointer_cast<PhShaderGraphResource>(
+            scene.editedResource())) {
+      root["shaderGraphId"] = QString::fromStdString(shader->id());
+      showShaderIssues(*shader, nodes);
+    }
     breadcrumb.front() = root;
-    params = paramSignature(*container);
+    params = paramSignature(scene, *container);
   };
 
   if (auto runtime = runtimeForScene()) {
@@ -476,6 +490,13 @@ void PhGraphModel::showRunsOfView() {
       !_breadcrumbSnapshot.isEmpty() &&
       _breadcrumbSnapshot.front().toMap().value("isModel").toBool();
   _runView->setView(graphId, isOneShot, isModel, std::move(inside));
+  _shaderView->setGraph(_breadcrumbSnapshot.isEmpty()
+                            ? std::string()
+                            : _breadcrumbSnapshot.front()
+                                  .toMap()
+                                  .value("shaderGraphId")
+                                  .toString()
+                                  .toStdString());
 }
 
 void PhGraphModel::rebuildPortValues() {
@@ -502,11 +523,12 @@ void PhGraphModel::rebuildPortValues() {
           [&values, &samples, &params, &previewIds, resolve](PhScene &scene) {
             if (scene.sceneType() != PhScene::SceneType::SceneGraph)
               return;
-            auto &graph = static_cast<PhGraphScene &>(scene).graph();
+            auto &graphScene = static_cast<PhGraphScene &>(scene);
+            auto &graph = graphScene.graph();
             auto *container = resolve(graph);
             values = buildPortValuesSnapshot(*container);
             samples = buildPreviewSamples(graph, *container, previewIds);
-            params = paramSignature(*container);
+            params = paramSignature(graphScene, *container);
           });
       _portValuesSnapshot = std::move(values);
       emit portValuesChanged();
@@ -520,12 +542,13 @@ void PhGraphModel::rebuildPortValues() {
     runtime->postTask([guard, sceneId, previewIds, resolve](PhScene &scene) {
       if (scene.sceneType() != PhScene::SceneType::SceneGraph)
         return;
-      auto &graph = static_cast<PhGraphScene &>(scene).graph();
+      auto &graphScene = static_cast<PhGraphScene &>(scene);
+      auto &graph = graphScene.graph();
       auto *container = resolve(graph);
       QVariantMap values = buildPortValuesSnapshot(*container);
       PhPreviewSamples samples =
           buildPreviewSamples(graph, *container, previewIds);
-      const uint64_t params = paramSignature(*container);
+      const uint64_t params = paramSignature(graphScene, *container);
       if (!guard)
         return;
       QMetaObject::invokeMethod(
@@ -1200,7 +1223,8 @@ void PhGraphModel::showAddMenu(qreal worldX, qreal worldY) {
   }
 
   // Group the current selection, if any, from the canvas background too.
-  if (const QStringList sel = selectedNodeIds(); !sel.isEmpty())
+  const bool plays = graphFamily().isEmpty();
+  if (const QStringList sel = selectedNodeIds(); plays && !sel.isEmpty())
     menu.addAction(tr("Group Selection (%1)").arg(sel.size()), this,
                    [this, sel] { groupNodes(sel); });
   if (PhSelectionEdits(_selection).canPaste(_sceneId))
@@ -1231,7 +1255,8 @@ void PhGraphModel::showAddMenu(qreal worldX, qreal worldY) {
   // Listed even when the project has no script node yet, because that is
   // exactly when someone is looking for how to make the first one.
   static const QString kScriptCategory = QStringLiteral("Script");
-  byCategory[kScriptCategory];
+  if (plays)
+    byCategory[kScriptCategory];
   static const QString kGraphCategory = QStringLiteral("Graph");
 
   // Render alphabetically, but keep the catch-all "Other" submenu last.
@@ -1566,8 +1591,26 @@ QVariantList buildNodeSnapshot(PhGraphContainer &container) {
 // The nodes and their property revisions, folded: changes when a property
 // does, however it was changed, and when a graph shown as a part is made again
 // from its file.
-uint64_t paramSignature(PhGraphContainer &container) {
+// What the compiler has against a node, as the node's own problem: drawn as a
+// node that cannot do what it is for.
+void showShaderIssues(const PhShaderGraphResource &graph, QVariantList &nodes) {
+  for (const PhShaderGraphIssue &issue : graph.issues())
+    for (QVariant &node : nodes) {
+      QVariantMap m = node.toMap();
+      if (m.value("id").toString().toStdString() != issue.node ||
+          !m.value("problem").toString().isEmpty())
+        continue;
+      m["problem"] = QString::fromStdString(issue.message);
+      node = m;
+    }
+}
+
+uint64_t paramSignature(PhGraphScene &scene, PhGraphContainer &container) {
   uint64_t signature = 1469598103934665603ull;
+  // A shader graph compiled, or did not: its nodes say which.
+  if (dynamic_cast<PhShaderGraphResource *>(scene.editedResource().get()))
+    signature =
+        (signature ^ scene.editedResource()->version()) * 1099511628211ull;
   for (auto *n : container.nodes())
     signature = (signature ^ std::hash<std::string>{}(n->id()) ^
                  n->propertyRevision()) *
@@ -1987,9 +2030,16 @@ QVariantMap PhGraphModel::nodePreviews() const { return _nodePreviewsSnapshot; }
 
 QVariantList PhGraphModel::connections() const { return _connectionsSnapshot; }
 
+QString PhGraphModel::graphFamily() const {
+  return _breadcrumbSnapshot.isEmpty()
+             ? QString()
+             : _breadcrumbSnapshot.front().toMap().value("family").toString();
+}
+
 QStringList PhGraphModel::nodeCatalog() const {
   // The PhGraphNode base itself is excluded: a port-less node is useless.
   QStringList out;
+  const std::string family = graphFamily().toStdString();
   PhTypeInfo *base = PhTypeRegistry::findType("GraphNode");
   if (!base)
     return out;
@@ -1997,7 +2047,8 @@ QStringList PhGraphModel::nodeCatalog() const {
     // Interface anchors are managed by their group, never added directly.
     if (ti->name() == "GraphInterfaceNode")
       continue;
-    if (!ti->isAbstract() && ti->constructorCount() > 0)
+    if (!ti->isAbstract() && ti->constructorCount() > 0 &&
+        ti->inheritedMeta(PhMeta::GraphFamily) == family)
       out << QString::fromStdString(ti->name());
   }
   out.removeDuplicates();

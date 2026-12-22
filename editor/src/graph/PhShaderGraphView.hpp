@@ -1,0 +1,60 @@
+#pragma once
+
+#include <QElapsedTimer>
+#include <QObject>
+#include <QString>
+#include <memory>
+#include <string>
+
+class PhGraphMaterial3dResource;
+class PhMaterial3dPreview;
+class PhShaderGraphResource;
+struct PhShaderGraphProgram;
+
+// What the shader graph a canvas shows looks like as it is edited: a material
+// of it on a ball, drawn again each time it compiles, and what is wrong with
+// the graph as a whole when it does not. What is wrong at a node, the node
+// says.
+class PhShaderGraphView : public QObject {
+  Q_OBJECT
+  // Whether the canvas shows a shader graph.
+  Q_PROPERTY(bool available READ available NOTIFY changed)
+  // The picture's URL; empty until there is one.
+  Q_PROPERTY(QString source READ source NOTIFY changed)
+  // Empty while it compiles.
+  Q_PROPERTY(QString problem READ problem NOTIFY changed)
+
+public:
+  explicit PhShaderGraphView(QObject *parent = nullptr);
+  ~PhShaderGraphView() override;
+
+  // The asset the canvas is open on; empty for a graph that is none, or is no
+  // shader graph.
+  void setGraph(const std::string &assetId);
+  // Follows the graph: called every so often while the canvas is there.
+  void poll();
+
+  bool available() const { return _graph != nullptr; }
+  const QString &source() const { return _source; }
+  const QString &problem() const { return _problem; }
+
+  // Turns the ball, by pixels dragged.
+  Q_INVOKABLE void rotate(qreal dx, qreal dy);
+
+signals:
+  void changed();
+
+private:
+  void render();
+
+  std::shared_ptr<PhShaderGraphResource> _graph;
+  std::string _assetId;
+  std::shared_ptr<PhGraphMaterial3dResource> _material;
+  std::unique_ptr<PhMaterial3dPreview> _preview;
+  // The one drawn last.
+  std::shared_ptr<const PhShaderGraphProgram> _drawn;
+  QElapsedTimer _sinceDrawn;
+  QString _key;
+  QString _source;
+  QString _problem;
+};

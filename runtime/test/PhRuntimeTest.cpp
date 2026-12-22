@@ -13,6 +13,9 @@
 #include <os/PhFile.hpp>
 #include <os/PhFilePath.hpp>
 #include <os/PhProcess.hpp>
+#include <plugin/PhPluginServer.hpp>
+#include <plugin/PhPluginSettings.hpp>
+#include <resource/graph/PhShaderGraphResource.hpp>
 #include <resource/network/PhWebhookReceiverResource.hpp>
 #include <scene/2d/PhNode2d.hpp>
 #include <scene/2d/PhScene2d.hpp>
@@ -409,6 +412,76 @@ TEST_F(PhRuntimeTest, AnExportRunsOnItsOwnWithWhatTheProjectUses) {
     EXPECT_TRUE(process.interrupt());
     EXPECT_EQ(exitCode(process), 0) << seen;
   }
+}
+
+// The compiler of shader graphs stays behind: what goes is what it made, and
+// with that the graph draws.
+TEST_F(PhRuntimeTest, AnExportCarriesShadersAndNotTheirCompiler) {
+  auto &engine = PhEngine::instance();
+  auto &plugins = engine.getSubsystem<PhPluginServer>();
+  if (!plugins.manifestOf("ShaderGraph"))
+    GTEST_SKIP() << "no ShaderGraph plugin beside the tests";
+  makeProject(true);
+  PhSettingsServer::section<PhPluginSettings>()->enabled.push_back(
+      "ShaderGraph");
+  engine.getSubsystem<PhSettingsServer>().saveScope(PhSettingsScope::Project);
+  plugins.applySettings();
+  auto *assets = engine.findSubsystem<PhAssetServer>();
+  const fs::path folder = root / "project" / "assets";
+  ASSERT_TRUE(assets->createAsset("ShaderGraphResource",
+                                  PhFilePath::toUtf8(folder / "Paint.asset")));
+  const auto graph = std::dynamic_pointer_cast<PhShaderGraphResource>(
+      assets->openAsset(PhFilePath::toUtf8(folder / "Paint.asset")));
+  ASSERT_TRUE(graph);
+  // As it comes from another machine: nothing compiled.
+  graph->load();
+  ASSERT_TRUE(graph->waitBuilt(60s));
+  ASSERT_TRUE(graph->program()) << graph->status().message;
+  fs::remove_all(root / "project" / ".phantom" / "shaders");
+
+  const auto exported = [&](const fs::path &out, std::string &seen) {
+    PhProcess process;
+    EXPECT_TRUE(start(process, {PhFilePath::toUtf8(root / "project"),
+                                "--export", PhFilePath::toUtf8(out)}));
+    waitForLine(process, "Exported to", 300s, seen);
+    return exitCode(process);
+  };
+  const fs::path out = root / "export";
+  std::string seen;
+  ASSERT_EQ(exported(out, seen), 0) << seen;
+  EXPECT_FALSE(fs::exists(out / "plugins" / "ShaderGraph"));
+  size_t shaders = 0;
+  for (const auto &entry : fs::recursive_directory_iterator(
+           out / "project" / ".phantom" / "shaders"))
+    shaders +=
+        entry.is_regular_file() && entry.path().filename() != "shader.json";
+  EXPECT_EQ(shaders, 1u);
+
+  // The project still lists the plugin; that it is not there stops nothing.
+  {
+    PhProcess process;
+    ASSERT_TRUE(process.start(
+        PhFilePath::toUtf8(
+            out /
+            PhFilePath::fromUtf8(executable("PhantomRuntime")).filename()),
+        {"--user-dir", PhFilePath::toUtf8(root / "user")},
+        {{"SDL_VIDEO_DRIVER", "offscreen"}, {"SDL_AUDIO_DRIVER", "dummy"}}));
+    std::string log;
+    ASSERT_TRUE(waitForLine(process, "PhantomRuntime: running", 120s, log))
+        << log;
+    EXPECT_TRUE(process.interrupt());
+    EXPECT_EQ(exitCode(process), 0) << log;
+  }
+
+  // One that does not compile stops the export rather than the show.
+  auto broken = graph->model();
+  broken["nodes"] = PhArchive::array();
+  broken["connections"] = PhArchive::array();
+  graph->setModel(broken);
+  ASSERT_TRUE(
+      graph->saveSource(PhFilePath::toUtf8(folder / "Paint.shadergraph")));
+  EXPECT_EQ(exported(root / "broken", seen), 1) << seen;
+  EXPECT_NE(seen.find("Paint"), std::string::npos) << seen;
 }
 
 // An export writes only into a folder that is empty, absent, or an earlier

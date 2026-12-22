@@ -1,0 +1,88 @@
+#pragma once
+
+#include <core/PhColor.hpp>
+#include <math/PhVector.hpp>
+#include "PhShaderNode.hpp"
+
+// Where a shader graph starts: its values, and what it knows of the pixel.
+
+class PhShaderFloatNode : public PhShaderValueNode {
+public:
+  PhShaderFloatNode();
+  void write(PhShaderWriter &out) const override;
+  float value() const { return _value; }
+  void setValue(float v) { change(_value, v, "value"); }
+
+private:
+  float _value = 0.0f;
+};
+
+class PhShaderVector2Node : public PhShaderValueNode {
+public:
+  PhShaderVector2Node();
+  void write(PhShaderWriter &out) const override;
+  const PhVector2f &value() const { return _value; }
+  void setValue(const PhVector2f &v) { change(_value, v, "value"); }
+
+private:
+  PhVector2f _value = PhVector2f::Zero();
+};
+
+class PhShaderVector3Node : public PhShaderValueNode {
+public:
+  PhShaderVector3Node();
+  void write(PhShaderWriter &out) const override;
+  const PhVector3f &value() const { return _value; }
+  void setValue(const PhVector3f &v) { change(_value, v, "value"); }
+
+private:
+  PhVector3f _value = PhVector3f::Zero();
+};
+
+class PhShaderColorNode : public PhShaderValueNode {
+public:
+  PhShaderColorNode();
+  void write(PhShaderWriter &out) const override;
+  const PhColor &value() const { return _value; }
+  void setValue(const PhColor &v) { change(_value, v, "value"); }
+
+private:
+  PhColor _value = PhColor(0.8f, 0.8f, 0.8f, 1.0f);
+};
+
+class PhShaderTimeNode : public PhShaderNode {
+public:
+  PhShaderTimeNode();
+  void write(PhShaderWriter &out) const override;
+  float speed() const { return _speed; }
+  void setSpeed(float v) { change(_speed, v, "speed"); }
+
+private:
+  float _speed = 1.0f;
+};
+
+class PhShaderUvNode : public PhShaderNode {
+public:
+  PhShaderUvNode();
+  void write(PhShaderWriter &out) const override;
+  const PhVector2f &tiling() const { return _tiling; }
+  void setTiling(const PhVector2f &v) { change(_tiling, v, "tiling"); }
+  const PhVector2f &offset() const { return _offset; }
+  void setOffset(const PhVector2f &v) { change(_offset, v, "offset"); }
+
+private:
+  PhVector2f _tiling = PhVector2f(1.0f, 1.0f);
+  PhVector2f _offset = PhVector2f::Zero();
+};
+
+class PhShaderGeometryNode : public PhShaderNode {
+public:
+  PhShaderGeometryNode();
+  void write(PhShaderWriter &out) const override;
+};
+
+class PhShaderCameraNode : public PhShaderNode {
+public:
+  PhShaderCameraNode();
+  void write(PhShaderWriter &out) const override;
+};

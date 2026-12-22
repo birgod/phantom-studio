@@ -29,7 +29,8 @@ QtObject {
             return theme.color.port.image
         if (t.indexOf("texture") >= 0)
             return theme.color.port.texture
-        if (t.indexOf("vec") >= 0 || t.indexOf("vector") >= 0)
+        // A shader's: float2 to float4, and floatN, as wide as what is wired.
+        if (t.indexOf("float") === 0 || t.indexOf("vec") >= 0 || t.indexOf("vector") >= 0)
             return theme.color.port.vector
         if (t.indexOf("agent") === 0)
             return theme.color.port.agent

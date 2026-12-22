@@ -30,9 +30,9 @@ void postToScene(const PhRef<PhObject> &scene,
 
 struct PhGraphScene::Impl {
   PhGraph graph;
-  // The Graph it edits, when it is open on one rather than being a Graph
-  // Scene: its model takes every edit, so what plays it follows unsaved.
-  std::shared_ptr<PhGraphResource> edited;
+  // The graph asset it edits, when it is open on one rather than being a Graph
+  // Scene: its model takes every edit, so what uses it follows unsaved.
+  std::shared_ptr<PhGraphModelResource> edited;
   // Graphs it has as parts change while it stands still too.
   PhSignal<PhGraphsChangedEvent>::ConnectionId partsChanged = 0;
 
@@ -78,16 +78,18 @@ void PhGraphScene::setExecution(PhGraphExecution execution) {
 bool PhGraphScene::editsGraph() const { return _impl->edited != nullptr; }
 
 bool PhGraphScene::editResource(std::shared_ptr<PhResource> resource) {
-  auto graph = std::dynamic_pointer_cast<PhGraphResource>(resource);
+  auto graph = std::dynamic_pointer_cast<PhGraphModelResource>(resource);
   if (!graph)
     return false;
   _impl->edited = std::move(graph);
-  // Never played: its Graph Input's button runs the Graph, as a trial whose
-  // values its canvas shows.
-  _impl->graph.setTrial([id = _impl->edited->id()](const PhVariant &input) {
-    if (auto *runs = PhEngine::instance().findSubsystem<PhGraphRunServer>())
-      runs->start(id, input);
-  });
+  _impl->graph.setFamily(_impl->edited->graphFamily());
+  // Never played: a Graph's Graph Input's button runs the Graph, as a trial
+  // whose values its canvas shows.
+  if (std::dynamic_pointer_cast<PhGraphResource>(_impl->edited))
+    _impl->graph.setTrial([id = _impl->edited->id()](const PhVariant &input) {
+      if (auto *runs = PhEngine::instance().findSubsystem<PhGraphRunServer>())
+        runs->start(id, input);
+    });
   const PhArchive model = _impl->edited->model();
   // A new Graph has none yet: an empty graph.
   return model.isNull() || PhGraphArchive::loadGraph(_impl->graph, model);
@@ -210,8 +212,8 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisible, false)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
-            "Whether it is a Graph opened to be edited: its file is the "
-            "Graph's, and holds the graph alone.")
+            "Whether it is a graph asset opened to be edited: its file is "
+            "the asset's, and holds the graph alone.")
       .readOnlyProperty("graph",
                         [](const PhGraphScene &s) {
                           return const_cast<PhGraph *>(&s.graph());

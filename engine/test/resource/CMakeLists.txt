@@ -112,3 +112,15 @@ set_target_properties(PhGraphResourceTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhGraphResourceTest)
+
+add_executable(PhShaderGraphResourceTest ${CMAKE_CURRENT_SOURCE_DIR}/PhShaderGraphResourceTest.cpp)
+
+target_link_libraries(PhShaderGraphResourceTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhShaderGraphResourceTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhShaderGraphResourceTest)

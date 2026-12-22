@@ -414,10 +414,12 @@ set(LICENSE_COLLECTOR [==[@LICENSE_COLLECTOR@]==])
     # runs from <plugins>/<Id>/ is the layout that ships. Debugger files are
     # the one thing in it that belongs to the build rather than to the bundle.
     # A component of its own: the application's package carries no plugin, and
-    # each ships as a .phplugin (cmake/PhPackage.cmake).
+    # each ships as a .phplugin (cmake/PhPackage.cmake). With the permissions it
+    # has: a program a bundle runs has to stay one.
     install(DIRECTORY "${BUNDLE_DIR}"
         DESTINATION "${PH_INSTALL_DIR}/plugins"
         COMPONENT Plugin${PLUGIN_ID}
+        USE_SOURCE_PERMISSIONS
         PATTERN "*.pdb" EXCLUDE
         PATTERN "*.ilk" EXCLUDE
     )

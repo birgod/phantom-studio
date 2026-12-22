@@ -1,0 +1,58 @@
+#pragma once
+
+#include <core/PhColor.hpp>
+#include <graph/PhShaderGraphCompiler.hpp>
+#include "PhShaderNode.hpp"
+
+// What the graph comes to: the surface a material shows. A graph has one.
+class PhShaderSurfaceNode : public PhShaderNode {
+public:
+  using Shading = PhShaderGraphProgram::Shading;
+
+  PhShaderSurfaceNode();
+  void write(PhShaderWriter &out) const override;
+
+  Shading shading() const { return _shading; }
+  void setShading(Shading shading) { change(_shading, shading, "shading"); }
+
+  const PhColor &baseColor() const { return _baseColor; }
+  void setBaseColor(const PhColor &v) { change(_baseColor, v, "baseColor"); }
+  float opacity() const { return _opacity; }
+  void setOpacity(float v) { change(_opacity, v, "opacity"); }
+  float metalness() const { return _metalness; }
+  void setMetalness(float v) { change(_metalness, v, "metalness"); }
+  float roughness() const { return _roughness; }
+  void setRoughness(float v) { change(_roughness, v, "roughness"); }
+  float occlusion() const { return _occlusion; }
+  void setOcclusion(float v) { change(_occlusion, v, "occlusion"); }
+  const PhColor &emission() const { return _emission; }
+  void setEmission(const PhColor &v) { change(_emission, v, "emission"); }
+  float emissionLuminance() const { return _emissionLuminance; }
+  void setEmissionLuminance(float v) {
+    change(_emissionLuminance, v, "emissionLuminance");
+  }
+  float specularWeight() const { return _specularWeight; }
+  void setSpecularWeight(float v) {
+    change(_specularWeight, v, "specularWeight");
+  }
+  float specularIor() const { return _specularIor; }
+  void setSpecularIor(float v) { change(_specularIor, v, "specularIor"); }
+  float coatWeight() const { return _coatWeight; }
+  void setCoatWeight(float v) { change(_coatWeight, v, "coatWeight"); }
+  float coatRoughness() const { return _coatRoughness; }
+  void setCoatRoughness(float v) { change(_coatRoughness, v, "coatRoughness"); }
+
+private:
+  Shading _shading = Shading::Pbr;
+  PhColor _baseColor = PhColor(0.8f, 0.8f, 0.8f, 1.0f);
+  float _opacity = 1.0f;
+  float _metalness = 0.0f;
+  float _roughness = 0.5f;
+  float _occlusion = 1.0f;
+  PhColor _emission = PhColor(0.0f, 0.0f, 0.0f, 1.0f);
+  float _emissionLuminance = 1.0f;
+  float _specularWeight = 1.0f;
+  float _specularIor = 1.5f;
+  float _coatWeight = 0.0f;
+  float _coatRoughness = 0.0f;
+};

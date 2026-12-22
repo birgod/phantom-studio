@@ -465,6 +465,11 @@ project_files = [".phantom/exporting/{platform}", "exporting.toml"]
   EXPECT_EQ(manifest.exportFiles,
             (std::vector<std::string>{".phantom/exporting/{platform}",
                                       "exporting.toml"}));
+  EXPECT_TRUE(manifest.exportShips);
+
+  // One that only makes them says it need not be there itself.
+  std::ofstream(bundle / "plugin.toml", std::ios::app) << "ship = false\n";
+  EXPECT_FALSE(PhPluginManifest::load(PhFilePath::toUtf8(bundle)).exportShips);
   fs::remove_all(bundle);
 }
 
@@ -844,8 +849,8 @@ TEST_F(PluginSettings, AResidentOneAProjectDoesNotUseIsSetAside) {
   const auto all = PhTypeRegistry::allTypes();
   EXPECT_EQ(std::ranges::find(all, thing), all.end());
   // A settings section of it is no longer offered either.
-  EXPECT_FALSE(
-      PhTypeRegistry::isOffered(PhTypeRegistry::findType("TestPluginSettings")));
+  EXPECT_FALSE(PhTypeRegistry::isOffered(
+      PhTypeRegistry::findType("TestPluginSettings")));
   EXPECT_TRUE(PhTypeRegistry::isOffered(PhTypeRegistry::getType<PhSettings>()));
 
   setAside.clear();

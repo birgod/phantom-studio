@@ -2180,6 +2180,14 @@ Rectangle {
         view: graphModel ? graphModel.runView : null
     }
 
+    ShaderGraphView {
+        anchors.right: parent.right
+        anchors.bottom: zoomText.top
+        anchors.margins: 6
+        z: 5
+        view: graphModel ? graphModel.shaderView : null
+    }
+
     GraphChat {
         anchors.right: parent.right
         anchors.bottom: zoomText.top

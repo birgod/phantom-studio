@@ -6,6 +6,7 @@
 #include "property/PhReflectedProperties.hpp"
 #include <PhEngine.hpp>
 #include <command/PhCommandServer.hpp>
+#include <core/PhProviderServer.hpp>
 #include <core/PhRef.hpp>
 #include <graph/PhContainerNode.hpp>
 #include <graph/PhGraphNode.hpp>
@@ -15,16 +16,19 @@
 #include <graph/nodes/device/PhRfidBlockNode.hpp>
 #include <graph/nodes/graph/PhGraphInputNode.hpp>
 #include <graph/nodes/text/PhLookupNode.hpp>
+#include <os/PhFilePath.hpp>
 #include <reflection/PhContainerInfo.hpp>
 #include <reflection/PhPropertyInfo.hpp>
 #include <reflection/PhReflection.hpp>
 #include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhTypeRegistry.hpp>
+#include <resource/3d/PhGraphMaterial3dResource.hpp>
 #include <resource/3d/PhLitMaterial3dResource.hpp>
 #include <resource/3d/PhPrimitiveMeshResources.hpp>
 #include <resource/ai/PhAiModelResource.hpp>
 #include <resource/calibration/PhProjectorCalibratorResource.hpp>
 #include <resource/device/PhWebCameraResource.hpp>
+#include <resource/graph/PhShaderGraphResource.hpp>
 #include <resource/media/PhMovieResource.hpp>
 #include <scene/3d/PhComponent3d.hpp>
 #include <scene/3d/PhNode3d.hpp>
@@ -55,6 +59,8 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <filesystem>
+#include <fstream>
 #include <map>
 #include <memory>
 #include <numbers>
@@ -1312,6 +1318,69 @@ TEST(PhPropertyEdits, AModelAssetRowSaysWhatItsDefaultIs) {
         << row.value("emptyName").toString().toStdString();
     EXPECT_TRUE(row.contains("candidateIds"));
   }
+}
+
+// "Compiles" any shader graph into one with a value of each kind.
+class FakeShaderCompiler : public PhShaderGraphCompiler {
+public:
+  std::string name() const override { return "fake"; }
+  std::string version() const override { return "1"; }
+  Source generate(const PhArchive &) const override {
+    Source source;
+    source.key = "key";
+    source.program.values = {
+        {"tint", "color", "What it is tinted", {0.25f, 0.5f, 0.75f, 1.0f}},
+        {"offset", "float2", "", {1.0f, 2.0f}},
+        {"wear", "float", "", {0.125f}}};
+    return source;
+  }
+  std::vector<PhShaderGraphIssue>
+  compile(const Source &, const std::string &path) const override {
+    std::ofstream(PhFilePath::fromUtf8(path)) << "shader";
+    return {};
+  }
+};
+
+// ⚠️ A colour or vector edit brings only the channels that changed: the others
+// stay the graph's own until the material has said one.
+TEST_F(PhPropertyEditsTest, AGraphMaterialHasARowForEachValueOfItsGraph) {
+  namespace fs = std::filesystem;
+  const fs::path root = fs::temp_directory_path() / "PhGraphMaterialRows";
+  const fs::path before = PhFilePath::projectRoot();
+  fs::remove_all(root);
+  fs::create_directories(root);
+  PhFilePath::setProjectRoot(root);
+  auto &providers = PhEngine::instance().getSubsystem<PhProviderServer>();
+  while (!providers.getNames("shaderGraph").empty())
+    providers.remove("shaderGraph", providers.getNames("shaderGraph").front());
+  providers.add<PhShaderGraphCompiler>(std::make_shared<FakeShaderCompiler>());
+  auto graph = std::make_shared<PhShaderGraphResource>();
+  graph->setModel(PhArchive::object());
+  ASSERT_TRUE(graph->waitBuilt(std::chrono::seconds(10)));
+  ASSERT_TRUE(graph->program()) << graph->status().message;
+
+  auto material = std::make_shared<PhGraphMaterial3dResource>();
+  material->setGraph(PhRef<PhShaderGraphResource>(graph));
+  const auto value = [&](const char *row) {
+    return rowNamed(phResourceProperties(material.get()), row).value("value");
+  };
+  EXPECT_DOUBLE_EQ(value("member:values/wear").toDouble(), 0.125);
+  EXPECT_DOUBLE_EQ(value("member:values/tint").toMap()["g"].toDouble(), 0.5);
+  EXPECT_DOUBLE_EQ(value("member:values/offset").toMap()["y"].toDouble(), 2.0);
+
+  PhPropertyModel model;
+  model.setResource(material);
+  model.setResourceProperty("member:values/offset", QVariantMap{{"x", 5.0}});
+  EXPECT_DOUBLE_EQ(value("member:values/offset").toMap()["x"].toDouble(), 5.0);
+  EXPECT_DOUBLE_EQ(value("member:values/offset").toMap()["y"].toDouble(), 2.0);
+  model.setResourceProperty("member:values/offset", QVariantMap{{"y", 7.0}});
+  EXPECT_DOUBLE_EQ(value("member:values/offset").toMap()["x"].toDouble(), 5.0);
+  model.setResourceProperty("member:values/wear", 0.75);
+  EXPECT_DOUBLE_EQ(value("member:values/wear").toDouble(), 0.75);
+
+  providers.remove("shaderGraph", "fake");
+  PhFilePath::setProjectRoot(before);
+  fs::remove_all(root);
 }
 
 // A property moved to a base has to stay on the panel: a material's

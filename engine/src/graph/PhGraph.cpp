@@ -10,6 +10,7 @@
 #include "graph/PhGraphConnection.hpp"
 #include "graph/PhGraphContainer.hpp"
 #include "graph/PhGraphExecutor.hpp"
+#include "graph/PhGraphMeta.hpp"
 #include "graph/PhGraphNode.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "graph/PhGraphRun.hpp"
@@ -121,6 +122,7 @@ struct PhGraph::Impl {
   PhGraphExecutor executor{container};
   // The run it is when it is a Graph's instance a run steps (beginSession).
   PhGraphSession session{container, executor};
+  std::string family;
   bool ending = false;
   double time = 0.0;
   uint64_t frameIndex = 0;
@@ -296,7 +298,8 @@ std::vector<PhGraphConnection *> PhGraph::allConnectionsRecursive() const {
 std::vector<std::string> PhGraph::nodeTypeNames() const {
   std::vector<std::string> names;
   for (auto *type : PhTypeRegistry::allTypes())
-    if (isConstructibleGraphNodeType(type))
+    if (isConstructibleGraphNodeType(type) &&
+        type->inheritedMeta(PhMeta::GraphFamily) == _impl->family)
       names.push_back(type->name());
   std::ranges::sort(names);
   return names;
@@ -486,6 +489,9 @@ void PhGraph::rebindConnections() {
         part->dropAbsentPins();
   });
 }
+
+const std::string &PhGraph::family() const { return _impl->family; }
+void PhGraph::setFamily(const std::string &family) { _impl->family = family; }
 
 PhGraphExecution PhGraph::execution() const { return _impl->execution; }
 
@@ -850,6 +856,12 @@ PH_REGISTRATION {
                           return static_cast<int64_t>(g.connectionCount());
                         })
       .readOnlyProperty("allConnections", &PhGraph::allConnectionsRecursive)
+      .readOnlyProperty("family", &PhGraph::family)
+      .meta(PhMeta::EditorVisible, false)
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::Description,
+            "The kind of nodes it is made of: empty for a graph that plays, "
+            "\"shader\" for one that is made into a shader.")
       .readOnlyProperty("nodeTypeNames", &PhGraph::nodeTypeNames)
       .readOnlyProperty("nodeTypeCatalog", &PhGraph::nodeTypeCatalog)
       .method("describeNodeType", &PhGraph::describeNodeType)

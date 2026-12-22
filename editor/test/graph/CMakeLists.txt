@@ -13,3 +13,16 @@ set_target_properties(PhGraphHolesTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhGraphHolesTest)
+
+add_executable(PhShaderGraphEditTest ${CMAKE_CURRENT_SOURCE_DIR}/PhShaderGraphEditTest.cpp)
+
+target_link_libraries(PhShaderGraphEditTest PRIVATE
+    PhEditor PhEngine Qt6::Core Qt6::Gui GTest::gtest)
+
+set_target_properties(PhShaderGraphEditTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhShaderGraphEditTest)

@@ -359,7 +359,8 @@ bool PhGraphArchive::loadGraph(PhGraph &graph, const PhArchive &archive,
 }
 
 PhArchive::Format PhGraphArchive::formatFor(const std::string &path) {
-  if (path.ends_with(".graph") || path.ends_with(".prefab"))
+  if (path.ends_with(".graph") || path.ends_with(".shadergraph") ||
+      path.ends_with(".prefab"))
     return PhArchive::Format::YAML;
   return PhArchive::inferFormat(path);
 }

@@ -1,0 +1,235 @@
+#include <PhEngine.hpp>
+#include <core/PhProviderServer.hpp>
+#include <graph/PhGraph.hpp>
+#include <graph/PhGraphArchive.hpp>
+#include <graph/PhGraphContainer.hpp>
+#include <graph/PhGraphNode.hpp>
+#include <graph/PhGraphPort.hpp>
+#include <os/PhFilePath.hpp>
+#include <resource/3d/PhGraphMaterial3dResource.hpp>
+#include <resource/graph/PhShaderGraphResource.hpp>
+#include <resource/texture/PhImageTextureResource.hpp>
+
+#include <atomic>
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <memory>
+
+#include <gtest/gtest.h>
+
+namespace fs = std::filesystem;
+using namespace std::chrono_literals;
+
+// The part of a shader graph that is the engine's: when it is compiled, what is
+// kept, and what is drawn meanwhile. The compiler here is a stand-in; the real
+// one is the Shader Graph plugin's, tested there.
+namespace {
+
+// "Compiles" the graph's `name` value: "bad" does not compile.
+class FakeCompiler : public PhShaderGraphCompiler {
+public:
+  std::string built = "1";
+  mutable std::atomic<int> generated = 0;
+  mutable std::atomic<int> compiled = 0;
+
+  std::string name() const override { return "fake"; }
+  std::string version() const override { return built; }
+  Source generate(const PhArchive &model) const override {
+    ++generated;
+    Source source;
+    source.code = model.value("look", "");
+    source.key = source.code + "-" + built;
+    if (source.code == "wrong")
+      source.issues = {{"node", "makes no sense"}};
+    source.program.usesTime = true;
+    source.program.shading = PhShaderGraphProgram::Shading::Unlit;
+    source.program.values = {
+        {"tint", "color", "What it is tinted", {0.25f, 0.5f, 0.75f, 1.0f}},
+        {"wear", "float", "", {0.125f}}};
+    source.program.textures = {{"picture", "texture2d", "", {}}};
+    return source;
+  }
+  std::vector<PhShaderGraphIssue>
+  compile(const Source &source, const std::string &path) const override {
+    ++compiled;
+    if (source.code == "bad")
+      return {{"node", "does not compile"}};
+    std::ofstream(PhFilePath::fromUtf8(path)) << source.code;
+    return {};
+  }
+};
+
+PhArchive look(const std::string &name) {
+  return PhArchive::object({{"look", name}});
+}
+
+class PhShaderGraphResourceTest : public ::testing::Test {
+protected:
+  static bool _engineReady;
+  static void SetUpTestSuite() {
+    _engineReady = PhEngine::instance().initialize();
+  }
+  static void TearDownTestSuite() {
+    if (_engineReady)
+      PhEngine::instance().finalize();
+  }
+
+  fs::path root;
+  fs::path rootBefore;
+  std::shared_ptr<FakeCompiler> compiler = std::make_shared<FakeCompiler>();
+  PhProviderServer *providers = nullptr;
+
+  void SetUp() override {
+    if (!_engineReady)
+      GTEST_SKIP() << "engine init failed (no display/GPU)";
+    root = fs::temp_directory_path() /
+           (std::string("ph-shader-graph-resource-") +
+            ::testing::UnitTest::GetInstance()->current_test_info()->name());
+    fs::remove_all(root);
+    fs::create_directories(root);
+    rootBefore = PhFilePath::projectRoot();
+    PhFilePath::setProjectRoot(root);
+    providers = PhEngine::instance().findSubsystem<PhProviderServer>();
+    // The plugin's own, where it is built, would be asked first.
+    while (!providers->getNames("shaderGraph").empty())
+      providers->remove("shaderGraph",
+                        providers->getNames("shaderGraph").front());
+    providers->add<PhShaderGraphCompiler>(compiler);
+  }
+  void TearDown() override {
+    if (!providers)
+      return;
+    providers->remove("shaderGraph", "fake");
+    PhFilePath::setProjectRoot(rootBefore);
+    std::error_code error;
+    fs::remove_all(root, error);
+  }
+
+  static void built(PhShaderGraphResource &graph) {
+    ASSERT_TRUE(graph.waitBuilt(10s));
+  }
+};
+
+bool PhShaderGraphResourceTest::_engineReady = false;
+
+} // namespace
+
+TEST_F(PhShaderGraphResourceTest, AnEditIsCompiledAndDescribed) {
+  PhShaderGraphResource graph;
+  EXPECT_EQ(graph.program(), nullptr);
+  graph.setModel(look("red"));
+  built(graph);
+  ASSERT_TRUE(graph.program()) << graph.status().message;
+  EXPECT_EQ(graph.status().severity, PhSeverity::Ok);
+  EXPECT_TRUE(graph.program()->shader.starts_with("project://.phantom/"));
+
+  const auto parameters = graph.parameters().getAs<std::vector<PhVariant>>();
+  ASSERT_TRUE(parameters);
+  ASSERT_EQ(parameters->size(), 2u);
+  const auto tint = (*parameters)[0].getAs<std::map<std::string, PhVariant>>();
+  EXPECT_EQ(tint->at("name").toString(), "tint");
+  EXPECT_EQ(tint->at("default").getAs<std::vector<PhVariant>>()->size(), 4u);
+}
+
+TEST_F(PhShaderGraphResourceTest, WhatDrewBeforeGoesOnWhileAnEditDoesNot) {
+  PhShaderGraphResource graph;
+  graph.setModel(look("red"));
+  built(graph);
+  const auto red = graph.program();
+  ASSERT_TRUE(red);
+  for (const char *broken : {"wrong", "bad"}) {
+    graph.setModel(look(broken));
+    built(graph);
+    EXPECT_EQ(graph.program(), red);
+    ASSERT_EQ(graph.issues().size(), 1u);
+    EXPECT_EQ(graph.issues()[0].node, "node");
+    EXPECT_EQ(graph.status().severity, PhSeverity::Error);
+  }
+  graph.setModel(look("red"));
+  built(graph);
+  EXPECT_TRUE(graph.issues().empty());
+  EXPECT_EQ(compiler->compiled, 2) << "red is there already";
+}
+
+TEST_F(PhShaderGraphResourceTest, OpenedAgainItIsNotCompiledAgain) {
+  const std::string file = PhFilePath::toUtf8(root / "Red.shadergraph");
+  std::string id;
+  {
+    PhShaderGraphResource graph;
+    graph.setModel(look("red"));
+    built(graph);
+    ASSERT_TRUE(graph.saveSource(file));
+    id = graph.id();
+  }
+  // As the asset server opens one: its source, then its id, then the load.
+  const auto open = [&](PhShaderGraphResource &graph) {
+    graph.loadSource(file);
+    graph.setId(id);
+    graph.load();
+    built(graph);
+  };
+  {
+    PhShaderGraphResource graph;
+    open(graph);
+    ASSERT_TRUE(graph.program());
+    EXPECT_EQ(graph.program()->values.size(), 2u);
+    EXPECT_EQ(graph.program()->values[0].value[2], 0.75f);
+    EXPECT_EQ(graph.program()->textures[0].name, "picture");
+    EXPECT_TRUE(graph.program()->usesTime);
+    EXPECT_EQ(graph.program()->shading, PhShaderGraphProgram::Shading::Unlit);
+    EXPECT_EQ(compiler->generated, 1);
+  }
+  // By another compiler it is another shader.
+  compiler->built = "2";
+  {
+    PhShaderGraphResource graph;
+    open(graph);
+    EXPECT_EQ(compiler->compiled, 2);
+  }
+  // Without one, the shader there is does.
+  providers->remove("shaderGraph", "fake");
+  PhShaderGraphResource shipped;
+  open(shipped);
+  EXPECT_TRUE(shipped.program());
+  EXPECT_EQ(shipped.status().severity, PhSeverity::Ok);
+  PhShaderGraphResource never;
+  never.setModel(look("green"));
+  built(never);
+  EXPECT_FALSE(never.program());
+  EXPECT_EQ(never.status().severity, PhSeverity::Error);
+}
+
+TEST_F(PhShaderGraphResourceTest, KeepsTheLastTwoShaders) {
+  PhShaderGraphResource graph;
+  for (const char *name : {"red", "green", "blue", "white"}) {
+    graph.setModel(look(name));
+    built(graph);
+  }
+  size_t shaders = 0;
+  for (const auto &entry : fs::directory_iterator(
+           PhFilePath::resolve(graph.program()->shader).parent_path()))
+    shaders += entry.path().filename() != "shader.json";
+  EXPECT_EQ(shaders, 2u);
+}
+
+TEST_F(PhShaderGraphResourceTest, AMaterialKeepsItsValuesByName) {
+  auto graph = std::make_shared<PhShaderGraphResource>();
+  graph->setModel(look("red"));
+  built(*graph);
+  PhGraphMaterial3dResource material;
+  material.setGraph(PhRef<PhShaderGraphResource>(graph));
+  material.setValue("wear", PhVariant(0.5));
+  material.setValue("gone", PhVariant(1.0));
+  auto values = material.values().getAs<std::map<std::string, PhVariant>>();
+  EXPECT_EQ(values->size(), 2u) << "one the graph does not have is kept";
+  material.setValue("wear", PhVariant());
+  values = material.values().getAs<std::map<std::string, PhVariant>>();
+  EXPECT_FALSE(values->contains("wear"));
+
+  EXPECT_EQ(material.textures().size(), 1u);
+  auto texture = std::make_shared<PhImageTextureResource>();
+  material.setTexture("picture", texture);
+  EXPECT_EQ(material.textures().at("picture"), texture);
+}

@@ -25,6 +25,7 @@ class PhGraphRunServer;
 class PhGraphRunView;
 class PhObject;
 class PhScriptResource;
+class PhShaderGraphView;
 class PhCommandServer;
 class PhImage;
 class PhSceneRuntime;
@@ -56,6 +57,8 @@ class PhGraphModel : public QObject {
   Q_OBJECT
   // The runs of a graph that has them, and what its nodes did in one.
   Q_PROPERTY(QObject *runView READ runView CONSTANT)
+  // What a shader graph looks like; not available for any other.
+  Q_PROPERTY(QObject *shaderView READ shaderView CONSTANT)
 
 public:
   explicit PhGraphModel(QObject *parent = nullptr);
@@ -67,6 +70,7 @@ public:
   // highlight reflects its current selection.
   void setSelectionModel(PhSelectionModel *selection);
   QObject *runView() const;
+  QObject *shaderView() const;
 
   // Snapshots for QML. Node: {id,name,type,x,y,
   //   inputs:[{id,name,dataType,value}], outputs:[...],
@@ -93,6 +97,7 @@ public:
   // Nothing is read for any other node, so a closed or scrolled-away preview
   // costs nothing.
   Q_INVOKABLE void setPreviewNodes(const QStringList &ids);
+  // The node kinds the graph shown can have (PhGraph::family).
   Q_INVOKABLE QStringList nodeCatalog() const;
 
   // Breadcrumb path from the graph root to the currently open group, as
@@ -256,6 +261,8 @@ private:
   // What a menu on node `id` acts on: the selection when `id` is part of it.
   QStringList nodesFor(const QString &id) const;
   bool hasCurrentGraphScene() const;
+  // PhGraph::family of the graph shown.
+  QString graphFamily() const;
   QString sceneAssetPath() const;
   // The project's other graphs: name and path.
   QList<std::pair<QString, QString>> projectGraphs() const;
@@ -293,6 +300,7 @@ private:
 private:
   std::string _sceneId;
   PhGraphRunView *_runView = nullptr;
+  PhShaderGraphView *_shaderView = nullptr;
   // Group ids from the graph root to the currently open sub-graph (empty =
   // root). All snapshots and structural edits are scoped to this container.
   std::vector<std::string> _containerPath;

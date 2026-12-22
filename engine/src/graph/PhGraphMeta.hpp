@@ -16,4 +16,8 @@ inline constexpr PhMetaFlag LiveOnly{"liveOnly"};
 // gives the event that run is for. LiveOnly does not keep it out of one, but
 // out of a For Each.
 inline constexpr PhMetaFlag StartsRuns{"startsRuns"};
+// Type-level, on the type a family of node kinds derives from: the graphs its
+// nodes are for (PhGraph::family), which offer these and no others. Without it
+// a node is for a graph that plays.
+inline constexpr PhMetaKey<std::string> GraphFamily{"graphFamily"};
 } // namespace PhMeta

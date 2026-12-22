@@ -64,6 +64,11 @@ struct PH_API PhPluginManifest {
   // it compiled), relative to the project's root. "{platform}" is the platform
   // tag. The export copies those there are to the same place.
   std::vector<std::string> exportFiles;
+  // [export] ship: whether an export carries the plugin where the project uses
+  // it. False for one that is only for making things (a compiler), whose
+  // exportFiles are what it leaves for the project to run on without it.
+  // PhExportSettings::include ships it all the same.
+  bool exportShips = true;
 
   // [extensions.*] verbatim, keyed by sub-table name. The engine never
   // interprets these: PhantomPython reads "python", an ML plugin reads its own.

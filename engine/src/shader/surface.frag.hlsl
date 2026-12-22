@@ -17,6 +17,10 @@
 // variant declares, so where they land depends on how many maps come before
 // them. Lit has three, PBR has five plus the environment's two.
 #ifdef PH_SURFACE_PBR
+#define PH_IRRADIANCE_TEX_REG t5
+#define PH_IRRADIANCE_SMP_REG s5
+#define PH_REFLECTION_TEX_REG t6
+#define PH_REFLECTION_SMP_REG s6
 #define PH_SHADOW_TEX_REG t7
 #define PH_SHADOW_SMP_REG s7
 #define PH_COOKIE_TEX_REG t8
@@ -27,9 +31,12 @@
 #define PH_COOKIE_TEX_REG t4
 #define PH_COOKIE_SMP_REG s4
 #endif
-#include "brdf.hlsli"
+#ifdef PH_SURFACE_PBR
+#include "pbr_surface.hlsli"
+#else
 #include "environment.hlsli"
 #include "lighting.hlsli"
+#endif
 #endif
 
 struct Input
@@ -61,13 +68,7 @@ Texture2D metalnessRoughnessMap : register(t3, space2);
 SamplerState metalnessRoughnessSmp : register(s3, space2);
 Texture2D geometryOcclusionMap : register(t4, space2);
 SamplerState geometryOcclusionSmp : register(s4, space2);
-
-// Prefiltered scene environment. Bound for every lit material, standing in for
-// the light arriving from directions no light source accounts for.
-Texture2D envIrradianceMap : register(t5, space2);
-SamplerState envIrradianceSmp : register(s5, space2);
-Texture2D envReflectionMap : register(t6, space2);
-SamplerState envReflectionSmp : register(s6, space2);
+// The environment's two are pbr_surface.hlsli's, at the registers named above.
 #endif
 
 // ── Material parameters ───────────────────────────────────────────────────────
@@ -223,7 +224,6 @@ float4 main(Input input) : SV_Target
 
     float3 N = surfaceNormal(input, uv);
     float3 V = normalize(cameraPos.xyz - input.worldPos);
-    float NdotV = max(dot(N, V), 1e-4);
 
 #ifdef PH_SURFACE_LIT
     float specularStrength = litParams.x;
@@ -266,124 +266,27 @@ float4 main(Input input) : SV_Target
         metalness *= mr.b;
         specularRoughness *= mr.g;
     }
-    specularRoughness = clamp(specularRoughness, 0.03, 1.0);
-    float alphaR = specularRoughness * specularRoughness;
 
     float occlusion = surfaceParams.z;
     if (flags.w != 0)
         occlusion *= geometryOcclusionMap.Sample(geometryOcclusionSmp, uv).r;
 
-    float specularWeight = specularParams.x;
-    float baseDiffuseRoughness = specularParams.z;
-
-    // Dielectric reflectance from the index of refraction, tinted and scaled by
-    // the specular controls; metals reflect their own base colour instead.
-    float dielectricF0 = phF0FromIor(max(specularParams.y, 1.0));
-    float3 F0 = lerp(dielectricF0 * specularWeight * specularColor.rgb, albedo,
-                     metalness);
-    float3 energy = phEnergyCompensation(F0, NdotV, specularRoughness);
-
-    float coatWeight = coatParams.x;
-    float coatRoughness = clamp(coatParams.y, 0.03, 1.0);
-    float coatAlpha = coatRoughness * coatRoughness;
-    float coatF0 = phF0FromIor(max(coatParams.z, 1.0));
-    // What the coat lets through, averaged over the hemisphere well enough for
-    // a real-time layer: everything below is attenuated by it.
-    float coatAttenuation =
-        1.0 - coatWeight * coatF0 * (1.0 - phEnvBRDFApprox(NdotV, coatRoughness).y);
-
-    float3 Lo = (float3)0.0;
-    for (int i = 0; i < lightCount.x; ++i)
-    {
-        PhLightSample light;
-        if (!phSampleLight(i, input.worldPos, light))
-            continue;
-
-        float NdotL = max(dot(N, light.L), 0.0);
-        if (NdotL <= 0.0)
-            continue;
-
-        float shadow = phShadowFactor(i, input.worldPos, NdotL);
-        if (shadow <= 0.0)
-            continue;
-
-        float3 H = normalize(V + light.L);
-        float NdotH = max(dot(N, H), 0.0);
-        float VdotH = max(dot(V, H), 0.0);
-
-        float3 F = phFresnelSchlick(VdotH, F0);
-        float D = phDistributionGGX(NdotH, alphaR);
-        float Vis = phVisibilitySmithGGXCorrelated(NdotV, NdotL, alphaR);
-        float3 specular = D * Vis * F * energy;
-
-        float3 kD = ((float3)1.0 - F) * (1.0 - metalness);
-        float diffuseTerm = phDiffuseOrenNayar(NdotL, NdotV, dot(light.L, V),
-                                               baseDiffuseRoughness);
-        float3 diffuse = kD * albedo * (diffuseTerm / PH_PI);
-
-        float3 contribution = (diffuse + specular) * coatAttenuation;
-
-        if (coatWeight > 0.0)
-        {
-            float coatF = coatF0 + (1.0 - coatF0) *
-                          pow(clamp(1.0 - VdotH, 0.0, 1.0), 5.0);
-            float coatD = phDistributionGGX(NdotH, coatAlpha);
-            float coatVis =
-                phVisibilitySmithGGXCorrelated(NdotV, NdotL, coatAlpha);
-            contribution += (float3)(coatD * coatVis * coatF * coatWeight);
-        }
-
-        Lo += contribution * light.radiance * NdotL * shadow;
-    }
-
-    // Indirect light. With an environment bound this is real image-based
-    // lighting: the diffuse half reads the cosine-convolved irradiance for the
-    // surface normal, the specular half reads the reflection prefiltered at
-    // this roughness and weights it by the analytic BRDF response. Without one
-    // it falls back to the flat ambient colour, which is the same term with all
-    // the direction thrown away.
-    float3 ambient;
-    if (phHasEnvironment())
-    {
-        float rotation = environmentParams.y;
-        float3 envScale = environmentTint.rgb * environmentParams.x;
-
-        float2 irradianceUv =
-            phEnvEquirectangularUv(phEnvRotateAboutY(N, rotation));
-        float3 irradiance =
-            envIrradianceMap.SampleLevel(envIrradianceSmp, irradianceUv, 0).rgb *
-            envScale;
-
-        float3 R = reflect(-V, N);
-        float2 reflectionUv =
-            phEnvEquirectangularUv(phEnvRotateAboutY(R, rotation));
-        // Roughness picks the mip: level 0 is the mirror, the last is fully
-        // diffuse. Trilinear filtering blends between them.
-        float mip = specularRoughness * max(environmentParams.z - 1.0, 0.0);
-        float3 prefiltered =
-            envReflectionMap.SampleLevel(envReflectionSmp, reflectionUv, mip).rgb *
-            envScale;
-
-        // Split sum: the prefiltered radiance times the BRDF's response over
-        // the hemisphere. Fresnel here uses the roughness-aware form, so a
-        // rough surface does not gain a rim it should not have.
-        float3 F_ibl = F0 + (max((float3)(1.0 - specularRoughness), F0) - F0) *
-                                pow(clamp(1.0 - NdotV, 0.0, 1.0), 5.0);
-        float2 dfg = phEnvBRDFApprox(NdotV, specularRoughness);
-        float3 specularIBL = prefiltered * (F_ibl * dfg.x + dfg.y);
-
-        float3 kD_ibl = ((float3)1.0 - F_ibl) * (1.0 - metalness);
-        float3 diffuseIBL = kD_ibl * albedo * irradiance;
-
-        ambient = (diffuseIBL + specularIBL) * occlusion * coatAttenuation;
-    }
-    else
-    {
-        ambient = ambientColor.rgb * albedo * occlusion * coatAttenuation;
-    }
-    float3 emissive = surfaceEmissive(uv, emissionColor.rgb, surfaceParams.w,
-                                      flags2.x != 0);
-    return float4(ambient + Lo + emissive, alpha);
+    PhPbrSurface surface;
+    surface.baseColor = albedo;
+    surface.metalness = metalness;
+    surface.roughness = specularRoughness;
+    surface.diffuseRoughness = specularParams.z;
+    surface.specularWeight = specularParams.x;
+    surface.specularIor = specularParams.y;
+    surface.specularColor = specularColor.rgb;
+    surface.coatWeight = coatParams.x;
+    surface.coatRoughness = coatParams.y;
+    surface.coatIor = coatParams.z;
+    surface.occlusion = occlusion;
+    surface.normal = N;
+    surface.emission = surfaceEmissive(uv, emissionColor.rgb, surfaceParams.w,
+                                       flags2.x != 0);
+    return float4(phShadePbr(surface, input.worldPos, V), alpha);
 #endif
 
 #endif // PH_SURFACE_UNLIT

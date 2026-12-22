@@ -134,6 +134,10 @@
 #include <unordered_set>
 
 namespace {
+// What a row's name starts with when it is one member of a property that is an
+// object by the names of a graph's inputs or outputs (PhMeta::Widget
+// "parameters"): "member:<property>/<name>".
+constexpr std::string_view kMemberRow = "member:";
 
 // What a type says it is called (PhMeta::Label), as the New menu shows it.
 std::optional<QString> typeLabel(const PhTypeInfo *type) {
@@ -3119,6 +3123,15 @@ void PhPropertyModel::setResourceProperty(const QString &name,
   if (!_resource)
     return;
 
+  // A value the resource's graph declares: no property of its own by that name.
+  if (name.startsWith(QLatin1StringView(kMemberRow))) {
+    applyResourceListEdit([name = name.toStdString(),
+                           value = phPlainQmlValue(value)](PhObject *object) {
+      return phMakeValueEdit(object, name, value);
+    });
+    return;
+  }
+
   PhVariant phValue;
   auto *prop =
       phResolveAndConvert(_resource.get(), name.toStdString(), value, phValue);
@@ -3901,11 +3914,6 @@ QVariantMap heldReference(const PhVariant &element) {
   return row;
 }
 
-// What a row's name starts with when it is one member of a property that is an
-// object by the names of a graph's inputs or outputs (PhMeta::Widget
-// "parameters"): "member:<property>/<name>".
-constexpr std::string_view kMemberRow = "member:";
-
 // Whether a component's property holds an object id rather than a resource
 // reference. Read from reflection through the snapshot's type name, so it needs
 // neither the live object nor its runtime thread.
@@ -4117,7 +4125,38 @@ bool isTypedKind(const std::string &kind) {
   return kTyped.contains(kind);
 }
 
-// A row that edits a value of a graph's pin type (PhGraphParameter::type).
+// The names a shader graph's vectors and colours have their numbers by in a
+// row's value; empty for a kind that is no list of numbers.
+std::string_view channelsOf(std::string_view kind) {
+  if (kind == "color")
+    return "rgba";
+  if (kind == "float2")
+    return "xy";
+  if (kind == "float3")
+    return "xyz";
+  if (kind == "float4")
+    return "xyzw";
+  return {};
+}
+
+// Whether a value a graph declares (PhMeta::Widget "parameters") has a row.
+bool isParameterKind(const std::string &kind) {
+  return isTypedKind(kind) || kind == "float" || !channelsOf(kind).empty();
+}
+
+QVariantMap channelValues(std::string_view channels, const PhVariant &value) {
+  QVariantMap numbers;
+  const auto list = value.getAs<std::vector<PhVariant>>();
+  for (size_t i = 0; i < channels.size(); ++i)
+    numbers[QString(QLatin1Char(channels[i]))] =
+        list && i < list->size() && (*list)[i].isNumeric()
+            ? (*list)[i].toDouble()
+            : 0.0;
+  return numbers;
+}
+
+// A row that edits a value of a graph's pin type (PhGraphParameter::type), or
+// one a shader graph declares (PhShaderGraphParameter::type).
 QVariantMap typedRow(const std::string &rowName, const std::string &name,
                      const std::string &kind, const std::string &description,
                      const PhVariant &value,
@@ -4131,7 +4170,12 @@ QVariantMap typedRow(const std::string &rowName, const std::string &name,
       description.empty()
           ? QVariantMap{}
           : QVariantMap{{"description", QString::fromStdString(description)}};
-  if (kind == "number") {
+  if (const auto channels = channelsOf(kind); !channels.empty()) {
+    row["typeName"] = kind == "color"
+                          ? QStringLiteral("Color")
+                          : QStringLiteral("Vector%1f").arg(channels.size());
+    row["value"] = channelValues(channels, value);
+  } else if (kind == "number" || kind == "float") {
     row["typeName"] = QStringLiteral("double");
     row["value"] = value.isNumeric() ? value.toDouble() : 0.0;
   } else if (kind == "bool") {
@@ -4149,9 +4193,20 @@ QVariantMap typedRow(const std::string &rowName, const std::string &name,
 }
 
 // What was typed for a value of a pin type; for one that takes anything it is
-// JSON when it reads as it, and text otherwise.
-PhVariant valueOfKind(const std::string &kind, const QVariant &typed) {
-  if (kind == "number")
+// JSON when it reads as it, and text otherwise. An edit of a vector may bring
+// only the numbers that changed: the others are `current`'s.
+PhVariant valueOfKind(const std::string &kind, const QVariant &typed,
+                      const PhVariant &current = {}) {
+  if (const auto channels = channelsOf(kind); !channels.empty()) {
+    QVariantMap numbers = channelValues(channels, current);
+    numbers.insert(typed.toMap());
+    auto list = std::make_shared<std::vector<PhVariant>>();
+    for (const char channel : channels)
+      list->emplace_back(
+          numbers.value(QString(QLatin1Char(channel))).toDouble());
+    return PhVariant(std::move(list));
+  }
+  if (kind == "number" || kind == "float")
     return PhVariant(typed.toDouble());
   if (kind == "bool")
     return PhVariant(typed.toBool());
@@ -4186,7 +4241,7 @@ void appendMemberRows(const PhPropertyInfo *property, const PhVariant &value,
         continue;
       const std::string name = memberText(*parameter, "name");
       const std::string kind = memberText(*parameter, "type");
-      if (!isTypedKind(kind))
+      if (!isParameterKind(kind))
         continue;
       PhVariant shown;
       if (given && given->contains(name))
@@ -4237,19 +4292,25 @@ makeMemberEdit(PhObject *object, std::string_view row, const QVariant &typed) {
   if (!property || property->isReadOnly())
     return std::nullopt;
   std::string kind;
+  PhVariant current; // the graph's own default, until one is given
   if (const auto *source =
           type->findProperty(property->meta(PhMeta::WidgetSource)))
     if (const auto list =
             source->getValue(object).getAs<std::vector<PhVariant>>())
       for (const PhVariant &item : *list)
         if (const auto parameter = item.getAs<Members>();
-            parameter && memberText(*parameter, "name") == name)
+            parameter && memberText(*parameter, "name") == name) {
           kind = memberText(*parameter, "type");
+          if (parameter->contains("default"))
+            current = parameter->at("default");
+        }
   if (kind.empty())
     return std::nullopt;
   const auto given = property->getValue(object).getAs<Members>();
   auto changed = std::make_shared<Members>(given ? *given : Members());
-  PhVariant value = valueOfKind(kind, typed);
+  if (given && given->contains(name))
+    current = given->at(name);
+  PhVariant value = valueOfKind(kind, typed, current);
   if (!typed.isValid() || (value.isString() && value.toString().empty()))
     changed->erase(name);
   else

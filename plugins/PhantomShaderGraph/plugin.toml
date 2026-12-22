@@ -1,0 +1,18 @@
+[plugin]
+id = "ShaderGraph"
+name = "Shader Graph"
+version = "0.2.0"
+module = "ShaderGraph"
+api = "1"
+author = "birgod.com and Phantom Studio contributors"
+description = "Materials drawn as nodes: the nodes of a shader graph and the compiler that makes a shader of them as they are edited. An exported project carries the shaders and not the plugin."
+category = "Rendering"
+
+[build]
+ci = "pr"
+
+[export]
+# The compiler alone is tens of megabytes, and where the export runs there is
+# nothing left to compile.
+ship = false
+project_files = [".phantom/shaders/{platform}"]

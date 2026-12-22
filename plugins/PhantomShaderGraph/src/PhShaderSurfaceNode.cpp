@@ -1,0 +1,117 @@
+#include "PhShaderSurfaceNode.hpp"
+
+#include <reflection/PhReflection.hpp>
+#include "PhShaderWriter.hpp"
+
+#include <format>
+
+PhShaderSurfaceNode::PhShaderSurfaceNode() {
+  setName("Surface");
+  addInput("baseColor", "float3");
+  addInput("opacity", "float");
+  addInput("metalness", "float");
+  addInput("roughness", "float");
+  addInput("normal", "float3");
+  addInput("occlusion", "float");
+  addInput("emission", "float3");
+  addInput("emissionLuminance", "float");
+  addInput("specularWeight", "float");
+  addInput("specularIor", "float");
+  addInput("coatWeight", "float");
+  addInput("coatRoughness", "float");
+}
+
+void PhShaderSurfaceNode::write(PhShaderWriter &out) const {
+  // A cutout: what is not there is not drawn, depth included.
+  out.line(std::format("float alpha = {};", out.input("opacity", 1)));
+  out.line("if (phParams.x > 0.0 && alpha < phParams.x) discard;");
+  const std::string emission =
+      std::format("({}) * ({})", out.input("emission", 3),
+                  out.input("emissionLuminance", 1));
+  if (_shading == Shading::Unlit) {
+    out.line(std::format("return float4(({}) + {}, alpha);",
+                         out.input("baseColor", 3), emission));
+    return;
+  }
+  out.line("PhPbrSurface surface;");
+  const auto field = [&](const char *name, const std::string &value) {
+    out.line(std::format("surface.{} = {};", name, value));
+  };
+  const auto number = [&](const char *name) {
+    return std::format("saturate({})", out.input(name, 1));
+  };
+  // Light a surface gives back is neither less than none nor endless.
+  field("baseColor", std::format("max({}, 0.0)", out.input("baseColor", 3)));
+  field("metalness", number("metalness"));
+  field("roughness", number("roughness"));
+  field("diffuseRoughness", "0.0");
+  field("specularWeight", number("specularWeight"));
+  field("specularIor", out.input("specularIor", 1));
+  field("specularColor", "(float3)1.0");
+  field("coatWeight", number("coatWeight"));
+  field("coatRoughness", number("coatRoughness"));
+  field("coatIor", "1.6");
+  field("occlusion", number("occlusion"));
+  field("normal", out.wired("normal")
+                      ? std::format("phGraphNormalize({}, at.normal)",
+                                    out.input("normal", 3))
+                      : "at.normal");
+  field("emission", emission);
+  out.line("return float4(phShadePbr(surface, at.position, at.view), alpha);");
+}
+
+PH_REGISTRATION {
+  // A number from none to all of it.
+  const auto part = [](auto &&type) -> decltype(auto) {
+    return type.meta(PhMeta::Min, 0.0)
+        .meta(PhMeta::Max, 1.0)
+        .meta(PhMeta::Step, 0.01);
+  };
+  PhType<PhShaderSurfaceNode> type("ShaderSurfaceNode");
+  type.module("ShaderGraph")
+      .constructor<>()
+      .base<PhShaderNode>()
+      .typeMeta(PhMeta::Category, "Output")
+      .typeMeta(PhMeta::Description,
+                "What the graph comes to: the surface a material shows. An "
+                "input with nothing wired in is the property of its name.")
+      .beginEnum<PhShaderSurfaceNode::Shading>("ShaderSurfaceShading")
+      .value("Unlit", PhShaderSurfaceNode::Shading::Unlit)
+      .value("Pbr", PhShaderSurfaceNode::Shading::Pbr)
+      .endEnum()
+      .property("shading", &PhShaderSurfaceNode::shading,
+                &PhShaderSurfaceNode::setShading)
+      .meta(PhMeta::Description,
+            "Pbr is lit by the scene as the PBR material is. Unlit shows the "
+            "base colour and the emission as they are.")
+      .property("baseColor", &PhShaderSurfaceNode::baseColor,
+                &PhShaderSurfaceNode::setBaseColor)
+      .meta(PhMeta::Description, "Linear, as every colour in the graph.");
+  part(type.property("opacity", &PhShaderSurfaceNode::opacity,
+                     &PhShaderSurfaceNode::setOpacity))
+      .meta(PhMeta::Description,
+            "Seen by a material that is transparent or has an alpha cutoff. "
+            "Its shadow stays that of the whole mesh.");
+  part(type.property("metalness", &PhShaderSurfaceNode::metalness,
+                     &PhShaderSurfaceNode::setMetalness));
+  part(type.property("roughness", &PhShaderSurfaceNode::roughness,
+                     &PhShaderSurfaceNode::setRoughness));
+  part(type.property("occlusion", &PhShaderSurfaceNode::occlusion,
+                     &PhShaderSurfaceNode::setOcclusion));
+  type.property("emission", &PhShaderSurfaceNode::emission,
+                &PhShaderSurfaceNode::setEmission)
+      .property("emissionLuminance", &PhShaderSurfaceNode::emissionLuminance,
+                &PhShaderSurfaceNode::setEmissionLuminance)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Description, "How bright the emission is; it multiplies.");
+  part(type.property("specularWeight", &PhShaderSurfaceNode::specularWeight,
+                     &PhShaderSurfaceNode::setSpecularWeight));
+  type.property("specularIor", &PhShaderSurfaceNode::specularIor,
+                &PhShaderSurfaceNode::setSpecularIor)
+      .meta(PhMeta::Min, 1.0)
+      .meta(PhMeta::Max, 3.0);
+  part(type.property("coatWeight", &PhShaderSurfaceNode::coatWeight,
+                     &PhShaderSurfaceNode::setCoatWeight));
+  part(type.property("coatRoughness", &PhShaderSurfaceNode::coatRoughness,
+                     &PhShaderSurfaceNode::setCoatRoughness));
+}

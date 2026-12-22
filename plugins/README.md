@@ -58,6 +58,9 @@ file = "licenses/foo-lib/LICENSE"  # in the bundle: ship it in licenses/
 # relative to the project. {platform} is the platform exported for.
 [export]
 project_files = [".phantom/foo/{platform}"]
+# false for a plugin only the editor needs (a compiler): the export carries its
+# project_files and not the plugin. true is the default.
+ship = true
 
 # Optional: Python packages the plugin's scripts import. Needs [[depends]]
 # id = "Python". At build time the Python that plugin carries installs the

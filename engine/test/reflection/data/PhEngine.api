@@ -973,6 +973,7 @@ type Graph.Graph : Node
   property connectionCount: long [readonly]
   property connections: List<GraphConnection> [readonly]
   property execution: GraphExecution
+  property family: string [readonly] [transient]
   property nodeCount: long [readonly]
   property nodeTypeCatalog: List<Variant> [readonly]
   property nodeTypeNames: List<string> [readonly]
@@ -2096,6 +2097,7 @@ type Plugin.ExportReport
   property bytes: long
   property copied: List<string>
   property errors: List<string>
+  property files: List<string>
   property folder: string
   property leftOut: List<string>
   property plugins: List<ExportPlugin>
@@ -2174,6 +2176,7 @@ type Plugin.PluginManifest
   property depends: List<PluginDependency>
   property description: string
   property exportFiles: List<string>
+  property exportShips: bool
   property icon: string
   property id: string
   property licenses: List<PluginLicense>
@@ -2600,10 +2603,19 @@ type Resource.GaussianSplatResource : Resource
   property shDegree: int [readonly]
   property sourcePath: string
   property splatCount: unsigned int [readonly]
-type Resource.GraphResource : Resource
+type Resource.GraphMaterial3dResource : SurfaceMaterial3dResource
+  constructor()
+  method setTexture(name: string, texture: TextureResource) -> void
+  method setValue(name: string, value: Variant) -> void
+  property graph: Ref<ShaderGraphResource>
+  property parameters: Variant [readonly] [transient]
+  property textures: List<Ref<TextureResource>>
+  property values: Variant
+type Resource.GraphModelResource : Resource
+  property sourcePath: string [readonly]
+type Resource.GraphResource : GraphModelResource
   constructor()
   method newFile(variant: string) -> string [static] [internal]
-  property sourcePath: string [readonly]
 type Resource.HandEyeCalibratorResource : BoardCalibratorResource
   constructor()
   method capture() -> bool
@@ -3401,6 +3413,12 @@ type Resource.ServoResource : PinActuatorResource
   property minAngle: float [deg]
   property minPulse: float
   property pin: int
+type Resource.ShaderGraphResource : GraphModelResource
+  constructor()
+  method build() -> void
+  method newFile(variant: string) -> string [static]
+  property parameters: Variant [readonly] [transient]
+  property status: Diagnostic [readonly] [transient]
 type Resource.ShaderMaterial3dResource : Material3dResource
   constructor()
   property blendMode: ShaderMaterialBlendMode
