@@ -1,4 +1,6 @@
 #include <PhEngine.hpp>
+#include <asset/PhAssetServer.hpp>
+#include <command/component/PhAddComponentByTypeCommand.hpp>
 #include <core/PhProvided.hpp>
 #include <core/PhVersion.hpp>
 #include <network/PhEndpoint.hpp>
@@ -14,6 +16,7 @@
 #include <plugin/PhPluginServer.hpp>
 #include <plugin/PhPluginSettings.hpp>
 #include <reflection/PhReflection.hpp>
+#include <scene/3d/PhNode3d.hpp>
 #include <settings/PhSettingsServer.hpp>
 
 #include <algorithm>
@@ -514,8 +517,9 @@ TEST_F(PluginLifecycle, WhatAPluginRegistersIsItsOwn) {
   server.loadPluginsFromDirectory(PH_TEST_PLUGIN_DIR);
 
   EXPECT_EQ(server.typesOf("TestA"),
-            (std::vector<std::string>{"TestPluginKind", "TestPluginSettings",
-                                      "TestPluginThing"}));
+            (std::vector<std::string>{
+                "TestPluginComponent3d", "TestPluginKind", "TestPluginResource",
+                "TestPluginSettings", "TestPluginThing"}));
   EXPECT_EQ(server.pluginForType("TestPluginThing"), "TestA");
   EXPECT_TRUE(server.pluginForType("PluginServer").empty());
   EXPECT_TRUE(server.pluginForType("NoSuchType").empty());
@@ -859,6 +863,46 @@ TEST_F(PluginSettings, AResidentOneAProjectDoesNotUseIsSetAside) {
   EXPECT_EQ(setAside, std::vector<std::string>{"Alpha"});
   EXPECT_TRUE(PhTypeRegistry::isOffered(thing));
   EXPECT_EQ(count("A:fini"), 0);
+}
+
+// Naming one of its types makes nothing either, since a script or an agent
+// names a type without having been offered it.
+TEST_F(PluginSettings, NothingIsMadeByNameOfOneSetAside) {
+  writeBundle("Alpha", "A", {"resident = true\n"});
+  const std::string one = writeProject("One", "\"Alpha\"");
+  const std::string two = writeProject("Two", "");
+  auto &engine = PhEngine::instance();
+  ASSERT_TRUE(engine.initialize(_config));
+  auto &assets = engine.getSubsystem<PhAssetServer>();
+
+  ASSERT_NE(engine.openProject(one), nullptr);
+  PhNode3d node("N");
+  EXPECT_NE(node.createNodeComponent("TestPluginComponent3d"), nullptr);
+  PhAddComponentByTypeCommand before(&node, "TestPluginComponent3d");
+  before.execute();
+  EXPECT_EQ(node.componentCount(), 2u);
+  before.undo();
+  EXPECT_EQ(node.componentCount(), 1u);
+  EXPECT_TRUE(
+      assets.createAsset("TestPluginResource", "assets://Made.asset", "", ""));
+
+  ASSERT_NE(engine.openProject(two), nullptr);
+  ASSERT_NE(PhTypeRegistry::findType("TestPluginComponent3d"), nullptr);
+  EXPECT_EQ(node.createNodeComponent("TestPluginComponent3d"), nullptr);
+  PhAddComponentByTypeCommand refused(&node, "TestPluginComponent3d");
+  refused.execute();
+  EXPECT_EQ(node.componentCount(), 1u);
+  EXPECT_FALSE(
+      assets.createAsset("TestPluginResource", "assets://Made.asset", "", ""));
+  EXPECT_FALSE(fs::exists(fs::path(two) / "assets" / "Made.asset"));
+  // One made while it was in use goes back when that is done again.
+  before.execute();
+  EXPECT_EQ(node.componentCount(), 2u);
+
+  ASSERT_NE(engine.openProject(one), nullptr);
+  EXPECT_NE(node.createNodeComponent("TestPluginComponent3d"), nullptr);
+  EXPECT_TRUE(
+      assets.createAsset("TestPluginResource", "assets://Again.asset", "", ""));
 }
 
 // A project from before the list turned plugins off instead: until it is

@@ -64,6 +64,16 @@ PH_REGISTRATION {
       .typeMeta(PhMeta::SettingsDomain, "Runtime")
       .property("quality", &PhTestPluginSettings::quality);
 
+  PhType<PhTestPluginComponent3d>("TestPluginComponent3d")
+      .module("TestPlugin")
+      .base<PhComponent3d>()
+      .constructor<>();
+
+  PhType<PhTestPluginResource>("TestPluginResource")
+      .module("TestPlugin")
+      .base<PhResource>()
+      .constructor<>();
+
   PhModule("TestPlugin")
       .constant("ANSWER", 42)
       .function("doubled", &doubled)

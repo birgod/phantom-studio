@@ -1,6 +1,8 @@
 #pragma once
 
 #include <reflection/PhReflection.hpp>
+#include <resource/PhResource.hpp>
+#include <scene/3d/PhComponent3d.hpp>
 #include <settings/PhSettings.hpp>
 #include <settings/PhSettingsMeta.hpp>
 
@@ -19,6 +21,10 @@ class PhTestPluginSettings : public PhSettings {
 public:
   int quality = 1;
 };
+
+class PhTestPluginComponent3d : public PhComponent3d {};
+
+class PhTestPluginResource : public PhResource {};
 
 // A static of vague linkage: GCC gives it a symbol that is unique in the
 // process, and the loader keeps such a library after its last dlclose(). Most
