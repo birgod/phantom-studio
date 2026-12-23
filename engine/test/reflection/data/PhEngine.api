@@ -799,6 +799,9 @@ type Graph.AudioSpectrumNode : GraphNode
   property lowest: double [Hz]
   property scale: SpectrumScale
   property window: double [s]
+type Graph.AudioToListNode : GraphNode
+  constructor()
+  property channel: int
 type Graph.AudioToTensorNode : GraphNode
   constructor()
   property planar: bool
@@ -841,6 +844,8 @@ type Graph.ClockNode : GraphNode
   constructor()
   method everyOptions() -> string
   property every: string
+type Graph.CodesToTextNode : TextCodeNode
+  constructor()
 type Graph.CollectNode : GraphNode
   constructor()
   property collect: Collect
@@ -915,6 +920,8 @@ type Graph.CountCrossingsNode : GraphNode
   property margin: float
   property minHits: int
   property minShare: float
+type Graph.CountValuesNode : GraphNode
+  constructor()
 type Graph.CounterNode : GraphNode
   constructor()
   property atEnd: CounterEnd
@@ -1469,6 +1476,9 @@ type Graph.ListNode : GraphNode
   property operation: ListOperation
 type Graph.ListStatisticsNode : GraphNode
   constructor()
+type Graph.ListToAudioNode : GraphNode
+  constructor()
+  property sampleRate: int [Hz]
 type Graph.ListsToDictionaryNode : GraphNode
   constructor()
 type Graph.LlmNode : RequestGraphNode
@@ -2356,6 +2366,8 @@ type Graph.TensorToImageNode : GraphNode
   property layout: TensorLayout
   property mean: float
   property std: float
+type Graph.TextCodeNode : GraphNode
+  property code: TextCode
 type Graph.TextNode : GraphNode
   constructor()
   property text: string
@@ -2366,6 +2378,8 @@ type Graph.TextSearchNode : GraphNode
   property ignoreCase: bool
   property regularExpression: bool
   property status: Diagnostic [readonly]
+type Graph.TextToCodesNode : TextCodeNode
+  constructor()
 type Graph.TextToSpeechNode : AsyncGraphNode
   constructor()
   property whenBusy: SpeechWhenBusy
@@ -6293,6 +6307,13 @@ type SceneComposite.AudioPlayerLayerComponent : LayerComponent
   property playOnStart: bool
   property playing: bool [transient]
   property volume: float
+type SceneComposite.BlendPadLayerComponent : ControlLayerComponent
+  constructor()
+  property movable: bool
+  property points: List<string>
+  property shared: bool
+  property value: Vector2f
+  property weights: List<double> [readonly] [transient]
 type SceneComposite.ButtonLayerComponent : ControlLayerComponent
   constructor()
   property value: bool [readonly] [transient]
@@ -6438,6 +6459,16 @@ type SceneComposite.ListLayerComponent : ControlLayerComponent
   property selected: string [readonly]
   property table: Ref<TableResource>
   property value: int
+type SceneComposite.MatrixLayerComponent : ControlLayerComponent
+  constructor()
+  property cells: List<double>
+  property columnNames: List<string>
+  property columns: int
+  property levels: bool
+  property onePerColumn: bool
+  property onePerRow: bool
+  property rowNames: List<string>
+  property rows: int
 type SceneComposite.MediaPlayerLayerComponent : LayerComponent
   constructor()
   method pause() -> void
@@ -6571,6 +6602,13 @@ type SceneComposite.RangeSliderLayerComponent : ControlLayerComponent
   property minimum: double
   property step: double
   property value: Vector2f
+type SceneComposite.RangesLayerComponent : ControlLayerComponent
+  constructor()
+  property maximum: double
+  property minimum: double
+  property most: int
+  property ranges: List<double>
+  property step: double
 type SceneComposite.RendererLayerComponent : LayerComponent
   constructor()
   property blendMode: Renderer2dBlendMode
@@ -7210,6 +7248,7 @@ enum TestPatternArea: All=0 TopLeft=1 TopRight=2 BottomLeft=3 BottomRight=4
 enum TestPatternKind: Black=0 White=1 GrayCode=2 CircleGrid=3 Color=4 Crosshair=5
 enum TextAlign: Left=0 Center=1 Right=2
 enum TextChange: Uppercase=0 Lowercase=1 Capitalize=2 Trim=3 Reverse=4
+enum TextCode: Characters=0 Bytes=1
 enum TextEncoding: None=0 Url=1 Json=2 Html=3
 enum TextureFilter: Nearest=0 Linear=1
 enum TextureWrap: Repeat=0 ClampToEdge=1 MirroredRepeat=2
@@ -7391,6 +7430,12 @@ node AudioSpectrumNode
   input audio: audio
   input signal: signal
   output bands: channels
+node AudioToListNode
+  input audio: audio
+  input length: number
+  input start: number
+  output list: json
+  output sampleRate: number
 node AudioToTensorNode
   input audio: audio
   output tensor: tensor
@@ -7454,6 +7499,9 @@ node ClockNode
   output position: number
   output tempo: number
   output ticked: exec
+node CodesToTextNode
+  input codes: json
+  output text: string
 node CollectNode
   input in: exec
   input reset: exec
@@ -7517,6 +7565,16 @@ node CountCrossingsNode
   output label: string
   output net: number
   output summary: string
+node CountValuesNode
+  input in: exec
+  input reset: exec
+  input value: any
+  output counts: json
+  output most: any
+  output out: exec
+  output times: number
+  output total: number
+  output values: json
 node CounterNode
   input in: exec
   input reset: exec
@@ -7970,6 +8028,10 @@ node ListStatisticsNode
   output median: number
   output min: number
   output sum: number
+node ListToAudioNode
+  input list: json
+  output audio: audio
+  output duration: number
 node ListsToDictionaryNode
   input names: any
   input values: any
@@ -8954,6 +9016,9 @@ node TextPartNode
   input text: string
   output length: number
   output text: string
+node TextToCodesNode
+  input text: string
+  output codes: json
 node TextToSpeechNode
   input speak: exec
   input stop: exec

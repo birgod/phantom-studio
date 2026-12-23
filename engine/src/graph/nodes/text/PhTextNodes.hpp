@@ -126,3 +126,33 @@ public:
 
   void process() override;
 };
+
+enum class PhTextCode {
+  Characters, // the number of each in Unicode
+  Bytes,      // of the text as UTF-8, as a file or a device has it
+};
+
+// A text as numbers, and numbers as a text.
+class PH_API PhTextCodeNode : public PhGraphNode {
+private:
+  PhTextCode _code = PhTextCode::Characters;
+
+public:
+  PhTextCode code() const { return _code; }
+  void setCode(PhTextCode code);
+};
+
+class PH_API PhTextToCodesNode : public PhTextCodeNode {
+public:
+  PhTextToCodesNode();
+
+  void process() override;
+};
+
+// What is no character, or no whole one, becomes U+FFFD.
+class PH_API PhCodesToTextNode : public PhTextCodeNode {
+public:
+  PhCodesToTextNode();
+
+  void process() override;
+};

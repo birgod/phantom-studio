@@ -2,11 +2,14 @@
 // makes of what it is given.
 
 #include <asset/PhAssetServer.hpp>
+#include <audio/PhAudioBuffer.hpp>
+#include <core/PhCharset.hpp>
 #include <core/PhCodePoints.hpp>
 #include <core/PhColor.hpp>
 #include <graph/PhChannels.hpp>
 #include <graph/PhGraphValue.hpp>
 #include <graph/PhListValue.hpp>
+#include <graph/nodes/audio/PhAudioListNodes.hpp>
 #include <graph/nodes/data/PhDictionaryNodes.hpp>
 #include <graph/nodes/data/PhListNodes.hpp>
 #include <graph/nodes/data/PhTableNodes.hpp>
@@ -581,6 +584,98 @@ TEST_F(PhDataNodesTest, CollectGathersWhatComes) {
   };
   EXPECT_EQ(collected(PhCollect::Groups), "[1][1,2][1,2,3][4][4,5]/1");
   EXPECT_EQ(collected(PhCollect::Latest), "[1][1,2][1,2,3][2,3,4][3,4,5]/3");
+}
+
+TEST_F(PhDataNodesTest, EachValueIsCounted) {
+  PhGraphScene scene;
+  auto *counts = add<PhCountValuesNode>(scene);
+  Button in(scene, counts, "in"), reset(scene, counts, "reset");
+  scene.start();
+  scene.update(kStep);
+  const auto press = [&](const PhVariant &value) {
+    counts->findInput("value")->setValue(value);
+    in.press();
+  };
+  const auto at = [&](const char *output) {
+    return shown(counts->findOutput(output)->value());
+  };
+  for (const double note : {64.0, 60.0, 64.0, 67.0, 60.0, 64.0})
+    press(note);
+  press(text("door"));
+  press(json("[1,2]"));
+  press(PhVariant(int64_t{60}));
+  EXPECT_EQ(at("times"), "3") << "60 and 60.0 are the same";
+  EXPECT_EQ(at("total"), "9");
+  EXPECT_EQ(at("values"), R"([60,64,67,"door",[1,2]])");
+  EXPECT_EQ(at("counts"), "[3,3,1,1,1]");
+  EXPECT_EQ(at("most"), "60") << "the first of two";
+  press({});
+  EXPECT_EQ(at("total"), "9") << "nothing is no value";
+  EXPECT_EQ(at("times"), "0");
+  reset.press();
+  EXPECT_EQ(at("values"), "[]");
+  EXPECT_EQ(at("total"), "0");
+  press(64.0);
+  EXPECT_EQ(at("counts"), "[1]");
+  scene.stop();
+}
+
+TEST_F(PhDataNodesTest, ATextIsItsNumbersAndBack) {
+  Of<PhTextToCodesNode> to;
+  Of<PhCodesToTextNode> from;
+  EXPECT_EQ(to.set("text", text("A夜😀"))["codes"], "[65,22812,128512]");
+  from.set("codes", to.value("codes"));
+  EXPECT_EQ(from.value("text").toString(), "A夜😀");
+  EXPECT_EQ(from.set("codes", json("[65,-1,55296,\"x\",1e300]"))
+                .value("text")
+                .toString(),
+            "A\uFFFD\uFFFD\uFFFD\uFFFD");
+  EXPECT_EQ(from.set("codes", {}).value("text").toString(), "");
+
+  to.node.setCode(PhTextCode::Bytes);
+  from.node.setCode(PhTextCode::Bytes);
+  EXPECT_EQ(to["codes"], "[65,229,164,156,240,159,152,128]");
+  from.set("codes", to.value("codes"));
+  EXPECT_EQ(from.value("text").toString(), "A夜😀");
+  const std::string broken =
+      from.set("codes", json("[65,229,164,66,300]")).value("text").toString();
+  EXPECT_EQ(broken, phValidUtf8(broken)) << "whatever it is given";
+  EXPECT_EQ(broken.front(), 'A');
+}
+
+TEST_F(PhDataNodesTest, AudioIsAListAndBack) {
+  Of<PhListToAudioNode> to;
+  Of<PhAudioToListNode> from;
+  to.node.setSampleRate(1000);
+  const PhVariant stereo =
+      to.set("list", json("[[0,0.5,1,0.25],[1,0.5]]")).value("audio");
+  const auto audio = stereo.getAs<PhAudioBuffer>();
+  ASSERT_TRUE(audio);
+  EXPECT_EQ(audio->channels(), 2);
+  EXPECT_EQ(audio->frameCount(), 4);
+  EXPECT_NEAR(to.value("duration").toReal(), 0.004, 1e-9);
+
+  from.set("audio", stereo);
+  EXPECT_EQ(from["list"], "[0.5,0.5,0.5,0.125]") << "the middle of both";
+  from.node.setChannel(1);
+  EXPECT_EQ(from["list"], "[0,0.5,1,0.25]");
+  EXPECT_EQ(from["sampleRate"], "1000");
+  from.set("start", 0.001).set("length", 0.002);
+  EXPECT_EQ(from["list"], "[0.5,1]");
+  EXPECT_EQ(from.set("length", 99.0)["list"], "[0.5,1,0.25]");
+  EXPECT_EQ(from.set("start", 99.0)["list"], "[]");
+  EXPECT_EQ(from.set("start", -1.0).set("length", {})["list"],
+            "[0,0.5,1,0.25]");
+  from.node.setChannel(3);
+  EXPECT_EQ(from["list"], "[]") << "it has no third";
+  EXPECT_EQ(from.set("audio", {})["list"], "[]");
+
+  const auto one = to.set("list", json("[1,\"x\",0.5]"))
+                       .value("audio")
+                       .getAs<PhAudioBuffer>();
+  ASSERT_TRUE(one);
+  EXPECT_EQ(one->samples(), (std::vector<float>{1.0f, 0.0f, 0.5f}));
+  EXPECT_FALSE(to.set("list", json("[]")).value("audio").isValid());
 }
 
 // --- Tables ------------------------------------------------------------------

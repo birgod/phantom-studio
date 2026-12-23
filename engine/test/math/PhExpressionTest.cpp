@@ -106,6 +106,14 @@ TEST(PhExpressionTest, KnowsItsFunctions) {
   EXPECT_DOUBLE_EQ(numberOf("log2(8) + log10(100) + pow(2, 3)"), 13.0);
 }
 
+TEST(PhExpressionTest, OneOrTheOtherAndNotBoth) {
+  EXPECT_DOUBLE_EQ(numberOf("xor(1, 0) + xor(0, 1)"), 2.0);
+  EXPECT_DOUBLE_EQ(numberOf("xor(0, 0) + xor(2, 5)"), 0.0)
+      << "whatever number it is, what is not 0 is true";
+  EXPECT_DOUBLE_EQ(numberOf("xor(1 < 2, 3 < 2)"), 1.0);
+  EXPECT_DOUBLE_EQ(numberOf("xor(1, 1, 1)"), 1.0) << "an odd number of them";
+}
+
 TEST(PhExpressionTest, WorksOnTheBitsOfWholeNumbers) {
   EXPECT_DOUBLE_EQ(numberOf("bitand(12, 10)"), 8.0);
   EXPECT_DOUBLE_EQ(numberOf("bitor(12, 10)"), 14.0);

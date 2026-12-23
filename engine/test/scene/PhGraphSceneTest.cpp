@@ -1428,6 +1428,7 @@ TEST(PhGraphDataflowTest, BuiltinNodeExecutionPolicies) {
   expectNodePolicy<PhWebSocketServerNode>(P::OnExecute, "WebSocketServerNode");
 
   expectNodePolicy<PhCollectNode>(P::OnExecute, "CollectNode");
+  expectNodePolicy<PhCountValuesNode>(P::OnExecute, "CountValuesNode");
   expectNodePolicy<PhCounterNode>(P::OnExecute, "CounterNode");
   expectNodePolicy<PhPickNode>(P::OnExecute, "PickNode");
   expectNodePolicy<PhRandomWalkNode>(P::OnExecute, "RandomWalkNode");

@@ -724,6 +724,96 @@ void PhCollectNode::onStart() {
   _impl->seenReset = findInput("reset")->revision();
 }
 
+// --- Count Values ------------------------------------------------------------
+
+struct PhCountValuesNode::Impl {
+  struct Seen {
+    PhVariant value;
+    int64_t times = 0;
+  };
+  std::vector<Seen> seen; // in the order a sorted list has
+  int64_t total = 0;
+  uint64_t seenIn = 0;
+  uint64_t seenReset = 0;
+
+  // Where it is, or would be, and whether it is there. Of values that no order
+  // tells apart there may be several.
+  std::pair<std::vector<Seen>::iterator, bool> find(const PhVariant &value) {
+    const auto range = std::ranges::equal_range(
+        seen, value,
+        [](const PhVariant &a, const PhVariant &b) {
+          return phCompareValues(a, b) < 0;
+        },
+        &Seen::value);
+    const auto at = std::ranges::find_if(range, [&](const Seen &each) {
+      return phSameValue(each.value, value);
+    });
+    return {at, at != range.end()};
+  }
+};
+
+PhCountValuesNode::PhCountValuesNode() : _impl(std::make_unique<Impl>()) {
+  setName("Count Values");
+  setExecutionPolicy(PhGraphExecutionPolicy::OnExecute);
+  addExecInput("in");
+  addExecInput("reset");
+  addInput("value", "any");
+  addOutput("times", "number");
+  addOutput("total", "number");
+  addOutput("most", "any");
+  addOutput("values", "json");
+  addOutput("counts", "json");
+  addExecOutput("out");
+}
+
+PhCountValuesNode::~PhCountValuesNode() = default;
+
+void PhCountValuesNode::process() {
+  Impl &s = *_impl;
+  const uint64_t reset = findInput("reset")->revision();
+  const uint64_t in = findInput("in")->revision();
+  const bool resets = std::exchange(s.seenReset, reset) != reset;
+  const bool takes = std::exchange(s.seenIn, in) != in;
+  if (!resets && !takes)
+    return;
+  if (resets) {
+    s.seen.clear();
+    s.total = 0;
+  }
+  const PhVariant &value = findInput("value")->value();
+  auto [at, isThere] = s.find(value);
+  if (takes && !isNothing(value) && (isThere || s.seen.size() < kMost)) {
+    if (!isThere)
+      at = s.seen.insert(at, {value, 0});
+    isThere = true;
+    ++at->times;
+    ++s.total;
+  }
+  give(*this, "times", PhVariant(isThere ? at->times : int64_t{0}));
+  give(*this, "total", PhVariant(s.total));
+
+  PhValueList values, counts;
+  for (const Impl::Seen &each : s.seen) {
+    values.push_back(each.value);
+    counts.emplace_back(each.times);
+  }
+  // The first of those that came as often as each other.
+  const auto most = std::ranges::max_element(s.seen, {}, &Impl::Seen::times);
+  give(*this, "most", most == s.seen.end() ? PhVariant() : most->value);
+  give(*this, "values", std::move(values));
+  give(*this, "counts", std::move(counts));
+  if (takes)
+    trigger("out");
+}
+
+void PhCountValuesNode::onStart() {
+  PhGraphNode::onStart();
+  _impl->seen.clear();
+  _impl->total = 0;
+  _impl->seenIn = findInput("in")->revision();
+  _impl->seenReset = findInput("reset")->revision();
+}
+
 PH_REGISTRATION {
   PhType<PhMakeListNode>("MakeListNode")
       .module("Graph")
@@ -916,4 +1006,15 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Groups starts a new list once it is full. Latest always has the "
             "last ones, and is full with each from then on.");
+
+  PhType<PhCountValuesNode>("CountValuesNode")
+      .module("Graph")
+      .constructor<>()
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Data")
+      .typeMeta(PhMeta::Label, "Count Values")
+      .typeMeta(PhMeta::Description,
+                "How often each value has come, one with each pulse of in: how "
+                "many times this one, the one that came most, and a list of "
+                "all of them with a list of how many times each did.");
 }

@@ -114,6 +114,8 @@ constexpr Function kFunctions[] = {
     {"bitnot", "x", 1, 1, Shape::Each, PH_EACH(phBitNot(a[0]))},
     {"bitshift", "x, places", 2, 2, Shape::Each,
      PH_EACH(phBitShift(a[0], a[1]))},
+    {"xor", "a, b, ...", 2, kAnyNumber, Shape::Many,
+     PH_EACH((a[0] != 0.0) != (a[1] != 0.0) ? 1.0 : 0.0)},
     {"random", "seed", 1, 1, Shape::Each, PH_EACH(PhNoise::random(a[0]))},
     {"noise", "x", 1, 1, Shape::Each, PH_EACH(PhNoise::smooth(a[0]))},
     {"vec2", "x, y", 1, 2, Shape::Build},

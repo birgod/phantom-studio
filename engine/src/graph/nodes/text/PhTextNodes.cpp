@@ -1,5 +1,6 @@
 #include "graph/nodes/text/PhTextNodes.hpp"
 
+#include "core/PhCharset.hpp"
 #include "core/PhCodePoints.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "graph/PhGraphValue.hpp"
@@ -471,7 +472,66 @@ void PhReplaceTextNode::process() {
   give(*this, "count", PhVariant(count));
 }
 
+// --- Text as numbers ---------------------------------------------------------
+
+void PhTextCodeNode::setCode(PhTextCode code) {
+  if (_code == code)
+    return;
+  _code = code;
+  notifyPropertyChanged("code");
+}
+
+PhTextToCodesNode::PhTextToCodesNode() {
+  setName("Text to Codes");
+  setExecutionPolicy(PhGraphExecutionPolicy::OnInputChanged);
+  addInput("text", "string");
+  addOutput("codes", "json");
+}
+
+void PhTextToCodesNode::process() {
+  const std::string text = textOf(*this, "text");
+  PhValueList codes;
+  if (code() == PhTextCode::Bytes)
+    for (const char byte : text)
+      codes.emplace_back(int64_t{static_cast<unsigned char>(byte)});
+  else
+    for (const char32_t point : phCodePoints(text))
+      codes.emplace_back(static_cast<int64_t>(point));
+  give(*this, "codes", phListValue(std::move(codes)));
+}
+
+PhCodesToTextNode::PhCodesToTextNode() {
+  setName("Codes to Text");
+  setExecutionPolicy(PhGraphExecutionPolicy::OnInputChanged);
+  addInput("codes", "json");
+  addOutput("text", "string");
+}
+
+void PhCodesToTextNode::process() {
+  std::string bytes;
+  std::u32string points;
+  for (const PhVariant &item : phItemsOf(findInput("codes")->value())) {
+    const double number = item.isNumeric() ? std::floor(item.toReal()) : -1.0;
+    if (code() == PhTextCode::Bytes)
+      // 0xFF is never in UTF-8.
+      bytes += static_cast<char>(static_cast<unsigned char>(
+          number >= 0.0 && number <= 255.0 ? number : 255.0));
+    else
+      points += number >= 0.0 && number <= 0x10FFFF
+                    ? static_cast<char32_t>(number)
+                    : U'\uFFFD';
+  }
+  give(*this, "text",
+       PhVariant(code() == PhTextCode::Bytes ? phValidUtf8(bytes)
+                                             : phFromCodePoints(points)));
+}
+
 PH_REGISTRATION {
+  PhEnum<PhTextCode>("TextCode")
+      .module("Graph")
+      .value("Characters", PhTextCode::Characters)
+      .value("Bytes", PhTextCode::Bytes);
+
   PhEnum<PhTextChange>("TextChange")
       .module("Graph")
       .value("Uppercase", PhTextChange::Uppercase)
@@ -576,4 +636,32 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "What to put there. Of a regular expression, $1 is what its first "
             "brackets matched and $& the whole match.");
+
+  PhType<PhTextCodeNode>("TextCodeNode")
+      .module("Graph")
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Text")
+      .property("code", &PhTextCodeNode::code, &PhTextCodeNode::setCode)
+      .meta(PhMeta::Description,
+            "Characters is the number each has in Unicode, 65 for A. Bytes is "
+            "the text as UTF-8, up to four for each character, as files and "
+            "devices have it.");
+
+  PhType<PhTextToCodesNode>("TextToCodesNode")
+      .module("Graph")
+      .constructor<>()
+      .base<PhTextCodeNode>()
+      .typeMeta(PhMeta::Category, "Text")
+      .typeMeta(PhMeta::Label, "Text to Codes")
+      .typeMeta(PhMeta::Description, "A text as a list of numbers.");
+
+  PhType<PhCodesToTextNode>("CodesToTextNode")
+      .module("Graph")
+      .constructor<>()
+      .base<PhTextCodeNode>()
+      .typeMeta(PhMeta::Category, "Text")
+      .typeMeta(PhMeta::Label, "Codes to Text")
+      .typeMeta(PhMeta::Description,
+                "The text a list of numbers is. One that is no character "
+                "becomes a question mark in a diamond.");
 }

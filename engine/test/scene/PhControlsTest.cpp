@@ -7,6 +7,7 @@
 #include <expression/PhObjectExpressions.hpp>
 #include <font/PhFontFace.hpp>
 #include <font/PhFontSystem.hpp>
+#include <graph/PhChannels.hpp>
 #include <graph/PhGraphContainer.hpp>
 #include <graph/PhGraphPort.hpp>
 #include <graph/PhGraphValue.hpp>
@@ -33,12 +34,14 @@
 #include <scene/composite/components/PhFaderLayerComponents.hpp>
 #include <scene/composite/components/PhMenuLayerComponent.hpp>
 #include <scene/composite/components/PhMeterLayerComponents.hpp>
+#include <scene/composite/components/PhPatternLayerComponents.hpp>
 #include <scene/composite/components/PhPropertyPanelLayerComponent.hpp>
 #include <scene/composite/components/PhSolidColorLayerComponent.hpp>
 #include <scene/graph/PhGraphScene.hpp>
 #include <scene/graph/nodes/music/PhKeyboardNotesNode.hpp>
 #include <scene/graph/nodes/network/PhCanvasPageNode.hpp>
 #include <scene/graph/nodes/scene/PhControlNode.hpp>
+#include <serialization/PhReflectionArchive.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -452,6 +455,240 @@ TEST(PhControls, AStrokeDrawsAcrossAMultiSlider) {
   panel.scene->updateContent();
   EXPECT_NE(row->lookRevision(), before);
   EXPECT_DOUBLE_EQ(row->values()[0], 1.0);
+}
+
+void expectNumbers(const std::vector<double> &are,
+                   const std::vector<double> &wanted, const char *why = "") {
+  ASSERT_EQ(are.size(), wanted.size()) << why;
+  for (size_t i = 0; i < are.size(); ++i)
+    EXPECT_NEAR(are[i], wanted[i], 1e-3) << why << " at " << i;
+}
+
+// Drawn where there is none, moved no further than the next, and gone when its
+// ends meet or it is double-clicked.
+TEST(PhControls, RangesAreDrawnMovedAndTakenAway) {
+  Panel panel;
+  auto *row = panel.add<PhRangesLayerComponent>(0, 0, 200, 40);
+  panel.play();
+  const auto drag = [&](float from, float to, int pointer = 0) {
+    ASSERT_TRUE(panel.point(Phase::Press, from, 20, pointer));
+    panel.point(Phase::Move, to, 20, pointer);
+    panel.point(Phase::Release, to, 20, pointer);
+  };
+  drag(20, 80);
+  expectNumbers(row->ranges(), {0.1, 0.4});
+  drag(140, 140);
+  expectNumbers(row->ranges(), {0.1, 0.4}, "a tap makes none");
+  drag(180, 40);
+  expectNumbers(row->ranges(), {0.1, 0.4, 0.4, 0.9}, "up to the one before");
+  row->setRanges({0.7, 0.9, 0.4, 0.1});
+  expectNumbers(row->ranges(), {0.1, 0.4, 0.7, 0.9}, "in order");
+  drag(50, 90);
+  expectNumbers(row->ranges(), {0.3, 0.6, 0.7, 0.9}, "all of it");
+  drag(90, 190);
+  expectNumbers(row->ranges(), {0.4, 0.7, 0.7, 0.9}, "as far as the next");
+  drag(182, 200);
+  expectNumbers(row->ranges(), {0.4, 0.7, 0.7, 1.0}, "one end");
+  drag(82, 199);
+  expectNumbers(row->ranges(), {0.7, 1.0}, "drawn together it is gone");
+
+  // A second finger waits for the first.
+  ASSERT_TRUE(panel.point(Phase::Press, 20, 20, 1));
+  ASSERT_TRUE(panel.point(Phase::Press, 60, 20, 2));
+  panel.point(Phase::Move, 100, 20, 2);
+  panel.point(Phase::Move, 40, 20, 1);
+  panel.point(Phase::Release, 100, 20, 2);
+  panel.point(Phase::Release, 40, 20, 1);
+  expectNumbers(row->ranges(), {0.1, 0.2, 0.7, 1.0});
+
+  drag(170, 170);
+  drag(170, 170);
+  expectNumbers(row->ranges(), {0.1, 0.2}, "a double click");
+
+  row->setMost(1);
+  drag(100, 160);
+  expectNumbers(row->ranges(), {0.1, 0.2}, "no more than that");
+}
+
+TEST(PhControls, RangesKeepToTheirStepsAndLieApart) {
+  Panel panel;
+  auto *row = panel.add<PhRangesLayerComponent>(0, 0, 200, 40);
+  row->setMaximum(100.0);
+  row->setStep(10.0);
+  panel.play();
+  ASSERT_TRUE(panel.point(Phase::Press, 21, 20));
+  panel.point(Phase::Move, 87, 20);
+  panel.point(Phase::Release, 87, 20);
+  expectNumbers(row->ranges(), {10, 40});
+  row->setRanges({10, 40, 30, 60, 60, 80, NAN, 90, 5});
+  expectNumbers(row->ranges(), {10, 60, 60, 80},
+                "over each other they are one");
+  row->setMaximum(50.0);
+  expectNumbers(row->ranges(), {10, 50, 50, 50});
+  row->setMaximum(100.0);
+  expectNumbers(row->ranges(), {10, 60, 60, 80}, "nothing was lost");
+}
+
+// Near a point counts for it, and a Control node has each by its name.
+TEST(PhControls, ABlendPadSaysHowNearEachPointIs) {
+  Panel panel;
+  auto *pad = panel.add<PhBlendPadLayerComponent>(0, 0, 200, 200);
+  pad->setPoints(
+      {"Warm = 0.25, 0.5, 0.5", "Cold = 0.75, 0.5, 0.5", "Far=1,1,.1"});
+  panel.play();
+  expectNumbers(pad->weights(), {0.5, 0.5, 0.0});
+
+  PhGraphScene graph;
+  auto *control = static_cast<PhControlNode *>(
+      graph.graph().addNode(std::make_shared<PhControlNode>()));
+  control->setTargetId(pad->layer()->id());
+  graph.load();
+  graph.start();
+  ASSERT_TRUE(panel.point(Phase::Press, 50, 100));
+  graph.update(0.01);
+  const auto named = control->findOutput("value")->value().getAs<PhChannels>();
+  ASSERT_TRUE(named);
+  EXPECT_NEAR(named->value("Warm").value_or(-1), 1.0, 1e-3);
+  EXPECT_NEAR(named->value("Cold").value_or(-1), 0.0, 1e-3);
+  graph.stop();
+  panel.point(Phase::Move, 75, 100);
+  expectNumbers(pad->weights(), {0.75, 0.25, 0.0});
+  panel.point(Phase::Release, 75, 100);
+
+  pad->setPoints({"A = 0, 0, 0.5", "B = 0.5, 0, 0.5"});
+  pad->setValue({0.1f, 0.0f});
+  expectNumbers(pad->weights(), {0.8, 0.2});
+  pad->setValue({0.8f, 0.0f});
+  expectNumbers(pad->weights(), {0.0, 0.4});
+  pad->setShared(true);
+  expectNumbers(pad->weights(), {0.0, 1.0}, "together they are all of it");
+  pad->setValue({0.0f, 1.0f});
+  expectNumbers(pad->weights(), {0.0, 0.0}, "none is reached");
+
+  // A point under the finger moves only when it may, and keeps its size.
+  ASSERT_TRUE(panel.point(Phase::Press, 100, 196));
+  panel.point(Phase::Move, 100, 100);
+  panel.point(Phase::Release, 100, 100);
+  EXPECT_EQ(pad->points()[1], "B = 0.5, 0, 0.5");
+  EXPECT_NEAR(pad->value().y(), 0.5f, 1e-3);
+  pad->setMovable(true);
+  ASSERT_TRUE(panel.point(Phase::Press, 100, 196));
+  panel.point(Phase::Move, 150, 100);
+  panel.point(Phase::Release, 150, 100);
+  EXPECT_EQ(pad->points()[1], "B = 0.75, 0.5, 0.5");
+  EXPECT_NEAR(pad->value().x(), 0.5f, 1e-3) << "the hand stayed";
+}
+
+// What cannot be read of a line is as it is without it.
+TEST(PhControls, ABlendPadReadsItsPointsAsFarAsItCan) {
+  PhBlendPadLayerComponent pad;
+  EXPECT_TRUE(pad.state()->reading().value.getAs<PhChannels>())
+      << "before a hand came near it";
+  pad.setPoints({"夜", "= 0.5, 0.5, 0.5", "x = 0.5 oops", "x"});
+  expectNumbers(pad.weights(), {1.0, 1.0, 1.0, 1.0});
+  const auto named = pad.state()->reading().value.getAs<PhChannels>();
+  ASSERT_TRUE(named);
+  EXPECT_EQ(*named->names(), (std::vector<std::string>{"夜", "2", "x", "x_2"}));
+}
+
+TEST(PhControls, AStrokeSwitchesTheCellsOfAMatrixAlike) {
+  Panel panel;
+  auto *grid = panel.add<PhMatrixLayerComponent>(0, 0, 200, 100);
+  grid->setColumns(4);
+  grid->setRows(2);
+  panel.play();
+  const auto drag = [&](float x, float y, float toX, float toY) {
+    ASSERT_TRUE(panel.point(Phase::Press, x, y));
+    panel.point(Phase::Move, toX, toY);
+    panel.point(Phase::Release, toX, toY);
+  };
+  drag(75, 25, 75, 25);
+  expectNumbers(grid->cells(), {0, 1, 0, 0, 0, 0, 0, 0});
+  drag(25, 25, 175, 25);
+  expectNumbers(grid->cells(), {1, 1, 1, 1, 0, 0, 0, 0}, "one that was on too");
+  drag(125, 25, 175, 25);
+  expectNumbers(grid->cells(), {1, 1, 0, 0, 0, 0, 0, 0}, "off all the way");
+  grid->setColumns(3);
+  expectNumbers(grid->cells(), {1, 1, 0, 0, 0, 0}, "each stays in its place");
+
+  grid->setOnePerRow(true);
+  grid->setColumns(4);
+  grid->setCells({});
+  drag(25, 25, 25, 25);
+  drag(125, 25, 125, 25);
+  drag(25, 75, 25, 75);
+  expectNumbers(grid->cells(), {0, 0, 1, 0, 1, 0, 0, 0});
+  grid->setOnePerColumn(true);
+  drag(125, 75, 125, 75);
+  expectNumbers(grid->cells(), {0, 0, 0, 0, 0, 0, 1, 0}, "nor two in a column");
+
+  // Names are beside the cells and switch nothing.
+  grid->setRowNames({"Kick", "Snare"});
+  const auto before = grid->cells();
+  drag(10, 25, 10, 25);
+  expectNumbers(grid->cells(), before);
+  drag(60, 25, 60, 25);
+  EXPECT_DOUBLE_EQ(grid->cells()[0], 1.0) << "the first is after the names";
+}
+
+TEST(PhControls, ACellOfAMatrixTakesALevel) {
+  Panel panel;
+  auto *grid = panel.add<PhMatrixLayerComponent>(0, 0, 200, 200);
+  grid->setColumns(2);
+  grid->setRows(2);
+  grid->setLevels(true);
+  panel.play();
+  ASSERT_TRUE(panel.point(Phase::Press, 50, 150));
+  panel.point(Phase::Move, 150, 125);
+  expectNumbers(grid->cells(), {0, 0, 0.25, 0}, "the cell that was pressed");
+  panel.point(Phase::Move, 150, -80);
+  panel.point(Phase::Release, 150, -80);
+  expectNumbers(grid->cells(), {0, 0, 1, 0});
+  ASSERT_TRUE(panel.point(Phase::Press, 50, 150));
+  expectNumbers(grid->cells(), {0, 0, 0, 0}, "a double click");
+  panel.point(Phase::Release, 50, 150);
+  grid->setCells({0.5, 2.0, -1.0, NAN, 1.0});
+  expectNumbers(grid->cells(), {0.5, 1, 0, 0});
+}
+
+// Read back from a file, in whatever order that has them.
+TEST(PhControls, PatternsAreKeptInAFile) {
+  const auto copied = [](auto &from, auto &to) {
+    PhReflectionArchive::load(
+        &to, to.typeInfo(),
+        PhArchive::parse(PhReflectionArchive::save(&from, from.typeInfo())
+                             .dump(PhArchive::Format::JSON),
+                         PhArchive::Format::JSON));
+  };
+  PhRangesLayerComponent ranges, rangesRead;
+  ranges.setMost(40);
+  ranges.setMaximum(127.0);
+  ranges.setStep(1.0);
+  std::vector<double> zones;
+  for (int i = 0; i < 40; ++i)
+    zones.insert(zones.end(), {i * 3.0, i * 3.0 + 2.0});
+  ranges.setRanges(zones);
+  copied(ranges, rangesRead);
+  expectNumbers(rangesRead.ranges(), zones);
+
+  PhBlendPadLayerComponent pad, padRead;
+  pad.setPoints({"Warm = 0.1, 0.2, 0.3", "Cold = 0.4, 0.5, 0.6"});
+  pad.setValue({0.2f, 0.3f});
+  pad.setShared(true);
+  copied(pad, padRead);
+  EXPECT_EQ(padRead.points(), pad.points());
+  expectNumbers(padRead.weights(), pad.weights());
+
+  PhMatrixLayerComponent grid, gridRead;
+  grid.setColumns(3);
+  grid.setRows(12);
+  std::vector<double> cells(36, 0.0);
+  cells[4] = cells[35] = 1.0;
+  grid.setCells(cells);
+  grid.setOnePerRow(true);
+  copied(grid, gridRead);
+  EXPECT_EQ(gridRead.columns(), 3);
+  expectNumbers(gridRead.cells(), cells);
 }
 
 TEST(PhControls, APadGivesBothItsNumbers) {

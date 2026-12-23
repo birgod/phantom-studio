@@ -224,3 +224,23 @@ public:
 protected:
   void onStart() override;
 };
+
+// How often each value has come: which there are, in order, and how many times
+// each was there.
+class PH_API PhCountValuesNode : public PhGraphNode {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  // Others than this many are not counted.
+  static constexpr size_t kMost = 1 << 14;
+
+  PhCountValuesNode();
+  ~PhCountValuesNode() override;
+
+  void process() override;
+
+protected:
+  void onStart() override;
+};

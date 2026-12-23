@@ -16,6 +16,7 @@
 #include <scene/composite/components/PhListLayerComponent.hpp>
 #include <scene/composite/components/PhMenuLayerComponent.hpp>
 #include <scene/composite/components/PhMeterLayerComponents.hpp>
+#include <scene/composite/components/PhPatternLayerComponents.hpp>
 
 #include <cmath>
 #include <fstream>
@@ -214,9 +215,51 @@ TEST_F(PhPanelRender, ARowIsCutWhereTheListEnds) {
   EXPECT_LT(image.getPixel(50, 58).r, 0.1f);
 }
 
+// The first row is the upper one, and a level fills its cell from the bottom.
+TEST_F(PhPanelRender, AMatrixShowsItsCellsWhereTheyAre) {
+  Panel panel(200.0f, 200.0f);
+  auto *grid = panel.add<PhMatrixLayerComponent>(0.0f, 0.0f, 200.0f, 200.0f);
+  grid->setColumns(2);
+  grid->setRows(2);
+  grid->setBackground({0.0f, 0.0f, 1.0f, 1.0f});
+  grid->setTextColor({0.0f, 0.0f, 1.0f, 1.0f});
+  grid->setColor({1.0f, 0.0f, 0.0f, 1.0f});
+  grid->setCells({0.0, 1.0, 0.5, 0.0});
+  PhImage image;
+  ASSERT_TRUE(panel.readBack(image));
+  EXPECT_LT(image.getPixel(50, 50).r, 0.1f);
+  EXPECT_GT(image.getPixel(150, 50).r, 0.9f);
+  EXPECT_LT(image.getPixel(50, 125).r, 0.1f);
+  EXPECT_GT(image.getPixel(50, 175).r, 0.9f);
+  EXPECT_LT(image.getPixel(150, 150).r, 0.1f);
+}
+
 // For looking at: every control there is, on one panel.
 TEST_F(PhPanelRender, DISABLED_DumpAPanel) {
-  Panel panel(1000.0f, 720.0f);
+  Panel panel(1000.0f, 1200.0f);
+  auto *zones = panel.add<PhRangesLayerComponent>(20, 920, 620, 50, "Zones");
+  zones->setMaximum(127.0);
+  zones->setStep(1.0);
+  zones->setRanges({0, 40, 41, 72, 90, 96, 100, 127});
+  auto *looks = panel.add<PhBlendPadLayerComponent>(20, 980, 260, 210, "Looks");
+  looks->setPoints(
+      {"Warm = 0.3, 0.35, 0.4", "夜 = 0.7, 0.4, 0.45", "Fog = 0.5, 0.8, 0.3"});
+  looks->setValue({0.45f, 0.5f});
+  auto *patch = panel.add<PhMatrixLayerComponent>(300, 980, 340, 210);
+  patch->setRowNames({"Mic", "Synth", "Drums", "映像"});
+  patch->setColumnNames({"1", "2", "3", "4", "5", "6", "Sub", "Rec"});
+  patch->setLevels(true);
+  std::vector<double> sends(32, 0.0);
+  for (size_t i = 0; i < sends.size(); i += 3)
+    sends[i] = static_cast<double>(i) / 30.0;
+  patch->setCells(sends);
+  auto *beat = panel.add<PhMatrixLayerComponent>(660, 920, 320, 270);
+  beat->setColumns(16);
+  beat->setRows(12);
+  std::vector<double> hits(192, 0.0);
+  for (size_t i = 0; i < hits.size(); i += 7)
+    hits[i] = 1.0;
+  beat->setCells(hits);
   panel.add<PhSliderLayerComponent>(20, 20, 60, 260, "Bass")->setValue(0.35);
   panel.add<PhSliderLayerComponent>(90, 20, 60, 260, "Mid")->setValue(0.8);
   auto *cut = panel.add<PhSliderLayerComponent>(20, 300, 300, 50, "Cutoff");
