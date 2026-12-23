@@ -56,12 +56,13 @@ struct PhAudioPluginSetup {
   bool operator==(const PhAudioPluginSetup &) const = default;
 };
 
-// One beyond the first: the snare of a drum machine.
-struct PhAudioPluginOutput {
+// An output beyond the first, the snare of a drum machine; or an input beyond
+// the sidechain, one of the voices a vocoder is sung by.
+struct PhAudioPluginBus {
   std::string name;
   int channels = 0;
 
-  bool operator==(const PhAudioPluginOutput &) const = default;
+  bool operator==(const PhAudioPluginBus &) const = default;
 };
 
 // How many channels go in and come out.
@@ -69,12 +70,21 @@ struct PhAudioPluginShape {
   int inputs = 0;
   int sidechain = 0;
   int outputs = 0;
-  std::vector<PhAudioPluginOutput> further = {};
+  std::vector<PhAudioPluginBus> further = {};
+  std::vector<PhAudioPluginBus> furtherInputs = {};
 
   // The channels of all outputs, one output after the other.
   int made() const {
     int channels = outputs;
-    for (const PhAudioPluginOutput &each : further)
+    for (const PhAudioPluginBus &each : further)
+      channels += each.channels;
+    return channels;
+  }
+
+  // The channels of the further inputs, one input after the other.
+  int taken() const {
+    int channels = 0;
+    for (const PhAudioPluginBus &each : furtherInputs)
       channels += each.channels;
     return channels;
   }
@@ -92,6 +102,8 @@ public:
 struct PhAudioPluginBlock {
   const float *const *input = nullptr; // shape().inputs of them
   const float *const *sidechain = nullptr;
+  // shape().taken(). Null, where nobody gives any, is silence.
+  const float *const *furtherInput = nullptr;
   // shape().made(), silent as they come. Those of a further output are null
   // where nobody hears it.
   float *const *output = nullptr;
@@ -99,6 +111,7 @@ struct PhAudioPluginBlock {
   // the one they were made for.
   int inputs = 0;
   int sidechains = 0;
+  int furtherInputs = 0;
   int outputs = 0;
   int frames = 0;
   const PhAudioEventList *notes = nullptr;

@@ -57,6 +57,7 @@ protected:
   std::vector<std::vector<float>> output;
   PhAudioEventList played;
   bool hearsAll = false; // the further outputs too
+  float extra = 0.0f;    // what goes in at the further input; none at 0
 
   void SetUp() override {
     const auto found = format.candidates();
@@ -96,6 +97,8 @@ protected:
     const std::vector<const float *> from(shape.inputs, input.data());
     const std::vector<const float *> keys(shape.sidechain, key.data());
     output.assign(shape.made(), std::vector<float>(kFrames, 0.0f));
+    const std::vector<float> beyond(kFrames, extra);
+    const std::vector<const float *> more(shape.taken(), beyond.data());
     std::vector<float *> to;
     for (auto &channel : output)
       to.push_back(channel.data());
@@ -105,6 +108,8 @@ protected:
     PhAudioPluginBlock block;
     block.input = from.data();
     block.sidechain = keys.data();
+    if (extra != 0.0f)
+      block.furtherInput = more.data();
     block.output = to.data();
     block.frames = kFrames;
     block.notes = &notes;
@@ -280,7 +285,8 @@ TEST_F(PhantomCLAPTest, TheEngineOutlivesWhatItLooksInto) {
 
 TEST_F(PhantomCLAPTest, AnEffectWorksOnTheSound) {
   open("test.gain");
-  EXPECT_EQ(plugin->shape(), (PhAudioPluginShape{2, 1, 2, {{"Direct", 2}}}));
+  EXPECT_EQ(plugin->shape(),
+            (PhAudioPluginShape{2, 1, 2, {{"Direct", 2}}, {{"Extra", 2}}}));
   EXPECT_EQ(plugin->latency(), 64);
   EXPECT_FLOAT_EQ(play(), 0.25f);
   EXPECT_FLOAT_EQ(play({}, {{7, 2.0}}), 0.5f);
@@ -293,6 +299,16 @@ TEST_F(PhantomCLAPTest, AnEffectWorksOnTheSound) {
   EXPECT_FLOAT_EQ(play({}, {{9, 0.0}}), 0.5f);
   EXPECT_TRUE(plugin->start({44100, kFrames}));
   EXPECT_FLOAT_EQ(play(), 0.5f);
+}
+
+TEST_F(PhantomCLAPTest, FurtherInputsAreHeard) {
+  open("test.gain");
+  EXPECT_FLOAT_EQ(play(), 0.25f);
+  extra = 0.01f;
+  EXPECT_FLOAT_EQ(play(), 0.35f);
+  EXPECT_FLOAT_EQ(output[1].front(), 0.35f);
+  extra = 0.0f;
+  EXPECT_FLOAT_EQ(play(), 0.25f);
 }
 
 TEST_F(PhantomCLAPTest, FurtherOutputsAreHeardByThemselves) {

@@ -391,8 +391,7 @@ private:
 
   void activateBuses() {
     for (int32 i = 0; i < static_cast<int32>(_inputs.size()); ++i)
-      _component->activateBus(Vst::kAudio, Vst::kInput, i,
-                              i == _mainInput || i == _sidechain);
+      _component->activateBus(Vst::kAudio, Vst::kInput, i, true);
     for (int32 i = 0; i < static_cast<int32>(_outputs.size()); ++i)
       // Whether anyone hears it or not: that may change while it plays.
       _component->activateBus(Vst::kAudio, Vst::kOutput, i, true);
@@ -428,6 +427,10 @@ private:
     }
   }
 
+  // Of the inputs.
+  bool isFurther(int bus) const {
+    return bus != _mainInput && bus != _sidechain;
+  }
   static int channelsOf(const std::vector<Bus> &buses, int index) {
     return index >= 0 ? static_cast<int>(
                             buses[static_cast<size_t>(index)].channels.size())
@@ -685,6 +688,11 @@ public:
       if (const Bus &bus = _outputs[b]; !bus.channels.empty())
         shape.further.push_back(
             {bus.name, static_cast<int>(bus.channels.size())});
+    for (size_t b = 0; b < _inputs.size(); ++b)
+      if (const Bus &bus = _inputs[b];
+          isFurther(static_cast<int>(b)) && !bus.channels.empty())
+        shape.furtherInputs.push_back(
+            {bus.name, static_cast<int>(bus.channels.size())});
     return shape;
   }
 
@@ -834,10 +842,13 @@ public:
         to[b].channelBuffers32 = bus.channels.data();
       }
     };
+    size_t further = 0; // channels
     connect(_inputs, _in, [&](int bus, size_t c) {
-      return bus == _mainInput   ? const_cast<float *>(block.input[c])
-             : bus == _sidechain ? const_cast<float *>(block.sidechain[c])
-                                 : silent;
+      const float *from = bus == _mainInput    ? block.input[c]
+                          : bus == _sidechain  ? block.sidechain[c]
+                          : block.furtherInput ? block.furtherInput[further++]
+                                               : silent;
+      return const_cast<float *>(from);
     });
     connect(_outputs, _out, [&](int bus, size_t c) {
       float *to = block.output[static_cast<size_t>(

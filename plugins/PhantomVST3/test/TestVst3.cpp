@@ -181,8 +181,8 @@ public:
     return kResultOk;
   }
   int32 PLUGIN_API getBusCount(Vst::MediaType type,
-                               Vst::BusDirection) override {
-    return type == Vst::kAudio ? 2 : 0;
+                               Vst::BusDirection direction) override {
+    return type != Vst::kAudio ? 0 : direction == Vst::kInput ? 3 : 2;
   }
   tresult PLUGIN_API getBusInfo(Vst::MediaType type,
                                 Vst::BusDirection direction, int32 index,
@@ -194,6 +194,8 @@ public:
     bus.busType = index == 0 ? Vst::kMain : Vst::kAux;
     if (direction == Vst::kOutput && index == 1)
       std::copy_n(u"Direct", 7, bus.name);
+    if (direction == Vst::kInput && index == 2)
+      std::copy_n(u"Extra", 6, bus.name);
     return kResultOk;
   }
   tresult PLUGIN_API activateBus(Vst::MediaType type,
@@ -201,14 +203,14 @@ public:
                                  TBool state) override {
     expect(type == Vst::kAudio && !active);
     if (state)
-      _on.insert(direction * 2 + index);
+      _on.insert(direction * 3 + index);
     else
-      _on.erase(direction * 2 + index);
+      _on.erase(direction * 3 + index);
     return kResultOk;
   }
   tresult PLUGIN_API setActive(TBool state) override {
     if (state) {
-      expect(_on == std::set<int32>{0, 1, 2, 3});
+      expect(_on == std::set<int32>{0, 1, 2, 3, 4});
       // A word to the other half.
       Vst::IHostApplication *host = nullptr;
       _context->queryInterface(Vst::IHostApplication::iid.toTUID(),
@@ -269,13 +271,14 @@ public:
     }
     if (data.numSamples == 0)
       return kResultOk;
-    expect(data.numInputs == 2 && data.numOutputs == 2);
+    expect(data.numInputs == 3 && data.numOutputs == 2);
     for (int32 f = 0; f < data.numSamples; ++f)
       for (int c = 0; c < 2; ++c) {
         data.outputs[0].channelBuffers32[c][f] =
             data.inputs[0].channelBuffers32[c][f] *
                 static_cast<float>(_gain * 2.0) +
-            data.inputs[1].channelBuffers32[0][f];
+            data.inputs[1].channelBuffers32[0][f] +
+            data.inputs[2].channelBuffers32[c][f] * 10.0f;
         data.outputs[1].channelBuffers32[c][f] = 100.0f;
       }
     return kResultOk;

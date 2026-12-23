@@ -408,6 +408,10 @@ private:
                         (CLAP_NOTE_DIALECT_MIDI | CLAP_NOTE_DIALECT_MIDI_MPE));
   }
 
+  // Of the inputs.
+  bool isFurther(int bus) const {
+    return bus != _mainInput && bus != _sidechain;
+  }
   static int channelsOf(const std::vector<Bus> &buses, int index) {
     return index >= 0 ? static_cast<int>(
                             buses[static_cast<size_t>(index)].channels.size())
@@ -469,6 +473,11 @@ public:
     for (size_t b = 1; b < _outputs.size(); ++b)
       if (const Bus &bus = _outputs[b]; !bus.channels.empty())
         shape.further.push_back(
+            {bus.name, static_cast<int>(bus.channels.size())});
+    for (size_t b = 0; b < _inputs.size(); ++b)
+      if (const Bus &bus = _inputs[b];
+          isFurther(static_cast<int>(b)) && !bus.channels.empty())
+        shape.furtherInputs.push_back(
             {bus.name, static_cast<int>(bus.channels.size())});
     return shape;
   }
@@ -585,10 +594,13 @@ public:
         to[b].channel_count = static_cast<uint32_t>(bus.channels.size());
       }
     };
+    size_t further = 0; // channels
     connect(_inputs, _in, [&](int bus, size_t c) {
-      return bus == _mainInput   ? const_cast<float *>(block.input[c])
-             : bus == _sidechain ? const_cast<float *>(block.sidechain[c])
-                                 : silent;
+      const float *from = bus == _mainInput    ? block.input[c]
+                          : bus == _sidechain  ? block.sidechain[c]
+                          : block.furtherInput ? block.furtherInput[further++]
+                                               : silent;
+      return const_cast<float *>(from);
     });
     connect(_outputs, _out, [&](int bus, size_t c) {
       float *to = block.output[static_cast<size_t>(

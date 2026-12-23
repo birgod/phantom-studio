@@ -11,6 +11,9 @@
 #include <graph/PhGraphContainer.hpp>
 #include <graph/PhGraphExecutor.hpp>
 #include <graph/PhGraphPort.hpp>
+#include <graph/PhSignalChainBuilder.hpp>
+#include <graph/nodes/music/PhVoicesNode.hpp>
+#include <graph/nodes/signal/PhSignalOperatorNodes.hpp>
 #include <graph/nodes/signal/PhSignalOscillatorNode.hpp>
 #include <graph/nodes/signal/PhSignalOutputNode.hpp>
 #include <graph/nodes/signal/PhSignalPluginNode.hpp>
@@ -62,7 +65,13 @@ struct FakePlugin : PhAudioPlugin {
   // Whether it is as late as it says.
   static inline bool isSlow = false;
   // Each gives ten times the one before it.
-  static inline std::vector<PhAudioPluginOutput> further;
+  static inline std::vector<PhAudioPluginBus> further;
+  // Each is heard ten times as loud as the one before it.
+  static inline std::vector<PhAudioPluginBus> furtherInputs;
+  // How many there can be at once.
+  static inline int most = 1000;
+  // That were on in any of them.
+  static inline std::atomic<int> mostNotes{0};
   std::vector<float> held = std::vector<float>(480 * 2);
   size_t heldAt = 0;
 
@@ -81,7 +90,7 @@ struct FakePlugin : PhAudioPlugin {
   }
 
   PhAudioPluginShape shape() const override {
-    return {instrument ? 0 : 2, instrument ? 0 : 1, 2, further};
+    return {instrument ? 0 : 2, instrument ? 0 : 1, 2, further, furtherInputs};
   }
   std::vector<PhAudioPluginParameter> parameters() const override {
     return knobs;
@@ -141,6 +150,7 @@ struct FakePlugin : PhAudioPlugin {
         notes += event.type == PhAudioEventType::NoteOn    ? 1
                  : event.type == PhAudioEventType::NoteOff ? -1
                                                            : 0;
+        mostNotes = std::max(mostNotes.load(), notes);
         if (block.played)
           block.played->add(event);
       }
@@ -149,6 +159,12 @@ struct FakePlugin : PhAudioPlugin {
             instrument ? static_cast<float>(notes)
                        : block.input[c][f] * static_cast<float>(values[7]) +
                              block.sidechain[0][f];
+      float louder = 10.0f;
+      for (int c = 0; const PhAudioPluginBus &each : furtherInputs) {
+        for (int n = 0; n < each.channels; ++n, ++c)
+          block.output[n % 2][f] += louder * block.furtherInput[c][f];
+        louder *= 10.0f;
+      }
       for (int c = 0; isSlow && c < 2; ++c) {
         std::swap(held[heldAt], block.output[c][f]);
         heldAt = (heldAt + 1) % held.size();
@@ -156,7 +172,7 @@ struct FakePlugin : PhAudioPlugin {
     }
     int channel = 2;
     float level = 0.001f;
-    for (const PhAudioPluginOutput &each : further) {
+    for (const PhAudioPluginBus &each : further) {
       for (int c = 0; c < each.channels; ++c, ++channel)
         if (float *to = block.output[channel])
           std::fill_n(to, block.frames, level);
@@ -196,6 +212,10 @@ struct FakeFormat : PhAudioPluginFormat {
                                       std::string &why) override {
     if (info.id != "test.effect" && info.id != "test.synth") {
       why = "it is none of ours";
+      return nullptr;
+    }
+    if (FakePlugin::alive >= FakePlugin::most) {
+      why = "it is there often enough";
       return nullptr;
     }
     return std::make_unique<FakePlugin>(host, info.instrument);
@@ -395,7 +415,7 @@ TEST_F(PhAudioPluginTest, WhatIsAroundItWaitsForIt) {
   EXPECT_NE(player.node.processorSignature(), before) << "a new chain";
   PhAudioProcessSetup voice;
   voice.voices = 4;
-  EXPECT_EQ(player.node.latency(voice), 0) << "where it is not heard";
+  EXPECT_EQ(player.node.latency(voice), 480);
 
   // What it lets by comes when what it makes does.
   player.node.setMix(0.0f);
@@ -526,11 +546,259 @@ TEST_F(PhAudioPluginTest, FurtherOutputsHavePinsOfTheirOwn) {
   device->pump(4096);
 }
 
+TEST_F(PhAudioPluginTest, FurtherInputsHavePinsOfTheirOwn) {
+  auto &audio = PhEngine::instance().getSubsystem<PhAudioServer>();
+  audio.registerBackend(std::make_shared<PhNullAudioBackend>());
+  audio.setOutputDeviceId(
+      PhAudioServer::makeDeviceId(PhNullAudioBackend::kName));
+  auto *device = static_cast<PhNullAudioDevice *>(audio.outputDevice());
+  ASSERT_NE(device, nullptr);
+  FakePlugin::furtherInputs = {{"Voice", 2}, {"", 2}, {"in", 2}, {"Gain", 2}};
+  {
+    PhGraphScene scene;
+    PhGraphExecutor executor(scene.graph().rootContainer());
+    const auto plugin = std::make_shared<PhSignalPluginNode>();
+    plugin->setPlugin(asset("Fake:test.effect"));
+    EXPECT_EQ(plugin->inputOptions(), "Voice\nInput 4\nin 2\nGain 3")
+        << "beside the pins and the knobs";
+    plugin->setAddInput("Input 4");
+    plugin->setAddKnob("Gain"); // no pin for sound
+    plugin->setAddInput("Voice");
+    plugin->setAddInput("sidechain"); // it has that
+    EXPECT_EQ(plugin->moreInputs(),
+              (std::vector<std::string>{"Input 4", "Voice"}));
+    const auto out = std::make_shared<PhSignalOutputNode>();
+    const auto tone = std::make_shared<PhSignalConstantNode>();
+    tone->setValue(0.001f);
+    scene.graph().addNode(plugin);
+    scene.graph().addNode(out);
+    scene.graph().addNode(tone);
+    ASSERT_NE(
+        scene.graph().connect(plugin->findOutput("out"), out->findInput("in")),
+        nullptr);
+    const auto heard = [&](const char *to) {
+      if (to)
+        EXPECT_NE(scene.graph().connect(tone->findOutput("out"),
+                                        plugin->findInput(to)),
+                  nullptr);
+      for (int i = 0; i < 10; ++i) {
+        PhEngine::instance().update();
+        executor.update({});
+        device->pump(1024);
+      }
+      return device->buffer().back();
+    };
+    EXPECT_NEAR(heard("Voice"), 0.01f, 1e-5f);
+    EXPECT_NEAR(heard("Input 4"), 0.11f, 1e-5f);
+    EXPECT_NEAR(heard("in"), 0.111f, 1e-5f);
+    // Its wire is there again when it is.
+    plugin->setMoreInputs({"Voice"});
+    EXPECT_NEAR(heard(nullptr), 0.011f, 1e-5f);
+    plugin->setMoreInputs({"Voice", "Input 4"});
+    EXPECT_NEAR(heard(nullptr), 0.111f, 1e-5f);
+    EXPECT_EQ(plugin->status().severity, PhSeverity::Ok);
+
+    FakePlugin::furtherInputs = {{"Voice", 2}};
+    FakePlugin::last->host.restartNeeded();
+    EXPECT_NEAR(heard(nullptr), 0.011f, 1e-5f);
+    EXPECT_EQ(plugin->status().severity, PhSeverity::Warning) << "Input 4";
+  }
+  FakePlugin::furtherInputs.clear();
+  device->pump(4096);
+}
+
+// A patch with one in a Voices: each voice has its own, and a chord is as many
+// notes of one each.
+class PhAudioPluginVoicesTest : public PhAudioPluginTest {
+protected:
+  std::shared_ptr<PhVoicesNode> voices = std::make_shared<PhVoicesNode>();
+  std::shared_ptr<PhSignalPluginNode> plugin =
+      std::make_shared<PhSignalPluginNode>();
+  PhAudioProcessSetup setup;
+
+  void put(const std::shared_ptr<PhAudioPluginResource> &held, int count) {
+    voices->setVoices(count);
+    plugin->setPlugin(held);
+    voices->container().addNode(plugin);
+  }
+  // As the chain of the patch does it.
+  std::vector<std::unique_ptr<PhAudioProcessor>> made;
+  void make() {
+    made.clear();
+    for (int i = 0; i < voices->voices(); ++i) {
+      PhAudioProcessSetup own = setup;
+      own.voice = i;
+      own.voices = voices->voices();
+      made.push_back(plugin->createProcessor(own));
+      made.back()->prepare(own);
+    }
+  }
+};
+
+TEST_F(PhAudioPluginVoicesTest, EachVoiceHasOneOfItsOwn) {
+  const auto held = asset("Fake:test.synth");
+  held->setParameter("Gain", 1.5);
+  put(held, 4);
+  make();
+  EXPECT_EQ(plugin->status().severity, PhSeverity::Info);
+  settle(2);
+  const uint64_t before = plugin->processorSignature();
+  EXPECT_GT(FakePlugin::alive, 1);
+  EXPECT_EQ(held->instance()->voices(), 1) << "all of them at once";
+  settle();
+  EXPECT_NE(plugin->processorSignature(), before) << "a new chain, with all";
+  EXPECT_EQ(FakePlugin::alive, 4);
+  make();
+  settle(1);
+  EXPECT_EQ(plugin->status().severity, PhSeverity::Ok);
+  const auto first = held->instance();
+  EXPECT_EQ(first->voices(), 4);
+  EXPECT_EQ(first->voice(4), nullptr);
+  for (int i = 1; i < 4; ++i) {
+    ASSERT_NE(first->voice(i), nullptr);
+    EXPECT_EQ(first->voice(i)->value(0), 1.5) << "set as the first is";
+  }
+
+  // A knob turned is turned in all, and so is one turned in the window.
+  held->setParameter("Gain", 0.5);
+  EXPECT_EQ(first->voice(3)->value(0), 0.5);
+  settle();
+  // Nothing of it is anybody else's to save.
+  const std::string saved = held->state();
+  EXPECT_FALSE(saved.empty());
+
+  // Nobody plays it any more: they go, but not at once.
+  made.clear();
+  settle();
+  EXPECT_EQ(FakePlugin::alive, 4);
+  std::this_thread::sleep_for(2100ms);
+  settle();
+  EXPECT_EQ(FakePlugin::alive, 1);
+  EXPECT_EQ(first->voices(), 1);
+}
+
+TEST_F(PhAudioPluginVoicesTest, AnotherStateIsThatOfAll) {
+  const auto other = asset("Fake:test.effect");
+  other->setParameter("Gain", 1.75);
+  settle();
+  const std::string preset = other->state();
+  other->unload();
+
+  const auto held = asset("Fake:test.effect");
+  put(held, 3);
+  make();
+  settle(8);
+  const auto first = held->instance();
+  ASSERT_EQ(first->voices(), 3);
+  held->setState(preset);
+  settle();
+  EXPECT_EQ(first->value(0), 1.75);
+  std::this_thread::sleep_for(550ms);
+  settle();
+  EXPECT_EQ(first->voice(1)->value(0), 1.75);
+  EXPECT_EQ(first->voice(2)->value(0), 1.75);
+
+  // The asset goes, and all of them with it.
+  held->unload();
+  settle();
+  EXPECT_EQ(FakePlugin::alive, 0);
+}
+
+TEST_F(PhAudioPluginVoicesTest, OneThatCannotBeOpenedSoOftenSaysSo) {
+  FakePlugin::most = 2;
+  const auto held = asset("Fake:test.synth");
+  put(held, 4);
+  make();
+  settle(8);
+  EXPECT_EQ(FakePlugin::alive, 2);
+  EXPECT_EQ(held->instance()->voices(), 2) << "those that could be";
+  EXPECT_EQ(plugin->status().severity, PhSeverity::Warning);
+  FakePlugin::most = 1000;
+}
+
+// Notes that go on from the first block.
+class ChordNode : public PhSignalGraphNode {
+public:
+  int count = 3;
+
+  ChordNode() { addEventOutput("notes"); }
+  std::unique_ptr<PhAudioProcessor>
+  createProcessor(const PhAudioProcessSetup &) const override {
+    struct Processor : PhAudioProcessor {
+      int left = 0;
+      void process(const PhAudioProcessBlock &block) override {
+        for (; left > 0; --left) {
+          PhAudioEvent on;
+          on.note = static_cast<uint32_t>(left);
+          on.number = static_cast<int16_t>(60 + left);
+          on.value = 1.0f;
+          block.eventsOut()->add(on);
+        }
+      }
+    };
+    auto made = std::make_unique<Processor>();
+    made->left = count;
+    return made;
+  }
+};
+
+// The whole of it, through the chain of a patch.
+TEST_F(PhAudioPluginVoicesTest, AChordIsOneNoteForEach) {
+  put(asset("Fake:test.synth"), 4);
+  PhGraphContainer &inside = voices->container();
+  PhGraphNode *in = nullptr;
+  PhGraphNode *result = nullptr;
+  for (PhGraphNode *node : inside.nodes()) {
+    if (node->findOutput("notes"))
+      in = node;
+    else if (node != plugin.get())
+      result = node;
+  }
+  ASSERT_NE(in, nullptr);
+  ASSERT_NE(result, nullptr);
+  ASSERT_NE(inside.connect(in->findOutput("notes"), plugin->findInput("notes")),
+            nullptr);
+  ASSERT_NE(inside.connect(plugin->findOutput("out"), result->findInput("out")),
+            nullptr);
+  PhGraphContainer patch;
+  const auto chord = std::make_shared<ChordNode>();
+  const auto out = std::make_shared<PhSignalOutputNode>();
+  patch.addNode(chord);
+  patch.addNode(voices);
+  patch.addNode(out);
+  ASSERT_NE(
+      patch.connect(chord->findOutput("notes"), voices->findInput("notes")),
+      nullptr);
+  ASSERT_NE(patch.connect(voices->findOutput("out"), out->findInput("in")),
+            nullptr);
+
+  const uint64_t before = phSignalChainSignature(patch);
+  ASSERT_EQ(phBuildSignalChain(patch, setup).error, "");
+  settle(8);
+  EXPECT_NE(phSignalChainSignature(patch), before);
+  PhSignalChainBuild build = phBuildSignalChain(patch, setup);
+  ASSERT_EQ(build.error, "");
+  settle(1);
+  FakePlugin::mostNotes = 0;
+  std::vector<float> sound(128 * 2);
+  PhAudioTransport now;
+  for (int i = 0; i < 20; ++i) {
+    std::ranges::fill(sound, 0.0f);
+    build.chain->processInterleaved(sound.data(), 2, 128, now);
+    now = now.after(128);
+  }
+  EXPECT_NEAR(sound.back(), 3.0f, 1e-3f);
+  EXPECT_EQ(FakePlugin::mostNotes, 1) << "not all of them of one plugin";
+  EXPECT_EQ(voices->playing(), 3);
+  EXPECT_EQ(plugin->status().severity, PhSeverity::Ok);
+}
+
 TEST_F(PhAudioPluginTest, ItsPinsAreSavedWithTheirWires) {
   PhGraphScene scene;
   const auto plugin = std::make_shared<PhSignalPluginNode>();
   const auto out = std::make_shared<PhSignalOutputNode>();
   plugin->setKnobs({"Gain"});
+  plugin->setMoreInputs({"Voice"});
   plugin->setMoreOutputs({"Snare", "Room"});
   scene.graph().addNode(plugin);
   scene.graph().addNode(out);
@@ -546,6 +814,7 @@ TEST_F(PhAudioPluginTest, ItsPinsAreSavedWithTheirWires) {
       dynamic_cast<PhSignalPluginNode *>(opened.graph().findNode(plugin->id()));
   ASSERT_NE(node, nullptr);
   EXPECT_EQ(node->moreOutputs(), (std::vector<std::string>{"Snare", "Room"}));
+  EXPECT_EQ(node->moreInputs(), std::vector<std::string>{"Voice"});
   EXPECT_EQ(node->inputs().size(), plugin->inputs().size());
   ASSERT_EQ(node->outputs().size(), 4u) << "each once";
   const auto wires = opened.graph().rootContainer().connections();
@@ -593,11 +862,6 @@ TEST_F(PhAudioPluginTest, OnePlaysItAtATime) {
   for (int i = 0; i < 80; ++i)
     second.play();
   EXPECT_NEAR(second.play(), 0.5f, 1e-4f);
-
-  Player chord(held);
-  chord.setup.voices = 4;
-  chord.play();
-  EXPECT_EQ(chord.node.status().severity, PhSeverity::Warning);
 }
 
 TEST_F(PhAudioPluginTest, KnobsHaveNamesOfTheirOwnAndEnds) {

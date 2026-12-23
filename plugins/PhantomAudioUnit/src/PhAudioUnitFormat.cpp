@@ -138,6 +138,12 @@ private:
 
   PhAudioPluginShape _shape;
   std::vector<AudioUnitElement> _furtherBuses; // of those in _shape
+  // Of every input: what it is given, of the channels of all of its kind.
+  struct Source {
+    int first = 0;
+    int channels = 0;
+  };
+  std::vector<Source> _sources;
   bool _active = false;
   int _framesMost = 0;
   double _sampleRate = 48000.0;
@@ -207,11 +213,15 @@ private:
                        AudioBufferList *to) {
     const auto &plugin = *static_cast<AudioUnitPlugin *>(self);
     const PhAudioPluginBlock *block = plugin._block;
+    const Source source =
+        bus < plugin._sources.size() ? plugin._sources[bus] : Source{};
     const float *const *from = !block     ? nullptr
                                : bus == 0 ? block->input
-                                          : block->sidechain;
-    const int channels =
-        bus == 0 ? plugin._shape.inputs : plugin._shape.sidechain;
+                               : bus == 1 ? block->sidechain
+                                          : block->furtherInput;
+    if (from)
+      from += source.first;
+    const int channels = source.channels;
     const bool fits = from && frames <= static_cast<UInt32>(block->frames);
     for (UInt32 c = 0; c < to->mNumberBuffers; ++c) {
       AudioBuffer &buffer = to->mBuffers[c];
@@ -343,6 +353,12 @@ private:
                : 0;
   }
 
+  std::string nameOf(AudioUnitScope scope, AudioUnitElement bus) const {
+    CFStringRef name = nullptr;
+    get(kAudioUnitProperty_ElementName, name, scope, bus);
+    return takeText(name);
+  }
+
   // While it is not active.
   void readBuses() {
     _shape = {};
@@ -354,23 +370,30 @@ private:
       const int made = channelsOf(kAudioUnitScope_Output, element, true);
       if (made <= 0)
         continue;
-      CFStringRef name = nullptr;
-      get(kAudioUnitProperty_ElementName, name, kAudioUnitScope_Output,
-          element);
-      _shape.further.push_back({takeText(name), made});
+      _shape.further.push_back({nameOf(kAudioUnitScope_Output, element), made});
       _furtherBuses.push_back(element);
     }
     const int inputs = isInstrument(_type) || _type == kAudioUnitType_Generator
                            ? 0
                            : busesOf(kAudioUnitScope_Input);
-    if (inputs > 0)
-      _shape.inputs = channelsOf(kAudioUnitScope_Input, 0);
-    if (inputs > 1)
-      _shape.sidechain = channelsOf(kAudioUnitScope_Input, 1);
+    _sources.assign(static_cast<size_t>(std::max(inputs, 0)), {});
     AURenderCallbackStruct callback{pull, this};
-    for (int bus = 0; bus < std::min(inputs, 2); ++bus)
+    for (int bus = 0; bus < inputs; ++bus) {
+      const auto element = static_cast<AudioUnitElement>(bus);
+      Source &source = _sources[element];
+      source.channels = channelsOf(kAudioUnitScope_Input, element, bus > 1);
+      if (bus == 0) {
+        _shape.inputs = source.channels;
+      } else if (bus == 1) {
+        _shape.sidechain = source.channels;
+      } else if (source.channels > 0) {
+        source.first = _shape.taken();
+        _shape.furtherInputs.push_back(
+            {nameOf(kAudioUnitScope_Input, element), source.channels});
+      }
       set(kAudioUnitProperty_SetRenderCallback, callback, kAudioUnitScope_Input,
-          static_cast<AudioUnitElement>(bus));
+          element);
+    }
     const auto channels = static_cast<size_t>(_shape.made());
     _buffersRoom.assign(offsetof(AudioBufferList, mBuffers) +
                             sizeof(AudioBuffer) * std::max<size_t>(channels, 1),

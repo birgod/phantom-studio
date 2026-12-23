@@ -108,6 +108,18 @@ void PhAudioPluginServer::update() {
   const auto instances = _impl->instances;
   for (const auto &instance : instances)
     instance->update();
+  // Once more for a voice; one at a time, as well.
+  const auto wanting =
+      std::ranges::find_if(instances, &PhAudioPluginInstance::wantsVoice);
+  if (wanting != instances.end()) {
+    PhAudioPluginInstance &first = **wanting;
+    std::string why;
+    auto voice = open(first.info().key(), first.state(), why);
+    if (!voice)
+      PH_LOG_WARN("Audio plugins: {} cannot be opened for another voice: {}",
+                  first.info().name, why);
+    first.addVoice(std::move(voice));
+  }
   if (changed)
     _impl->changed.notify({});
 }
@@ -116,7 +128,7 @@ bool PhAudioPluginServer::isBusy() const {
   return _impl->library &&
          (_impl->library->isLooking() ||
           std::ranges::any_of(_impl->instances, [](const auto &instance) {
-            return instance->isWindowOpen();
+            return instance->isWindowOpen() || instance->wantsVoice();
           }));
 }
 

@@ -15,7 +15,8 @@ class PhAudioPluginResource;
 // An instrument or effect made for other programs, in the graph: the notes and
 // the sound go to it, and its sound comes out. The knobs named have pins, for
 // the values of the graph to turn, and so do the outputs named beyond the
-// first.
+// first and the inputs beyond the sidechain. In a Voices it is there once for
+// each voice.
 class PH_API PhSignalPluginNode : public PhSignalSettingsNode {
 private:
   struct Impl;
@@ -35,6 +36,12 @@ public:
   std::string addKnob() const { return {}; }
   void setAddKnob(const std::string &knob);
   std::string knobOptions() const;
+
+  std::vector<std::string> moreInputs() const;
+  void setMoreInputs(const std::vector<std::string> &inputs);
+  std::string addInput() const { return {}; }
+  void setAddInput(const std::string &input);
+  std::string inputOptions() const;
 
   std::vector<std::string> moreOutputs() const;
   void setMoreOutputs(const std::vector<std::string> &outputs);

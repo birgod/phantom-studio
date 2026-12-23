@@ -11,8 +11,10 @@
 #include <algorithm>
 #include <atomic>
 #include <bit>
+#include <format>
 #include <map>
 #include <ranges>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -23,29 +25,34 @@ using Answer = PhAudioPluginInstance::Answer;
 // Between the node and its processors: who they play for, and what came of it.
 struct Desk {
   std::atomic<Answer> answer{Answer::NotReady};
-  std::atomic<bool> inVoices{false};
+  std::atomic<int> voices{1}; // that it is to be there for
 };
 
-// A pin beyond the first, and what of the plugin comes out there.
+// A pin beyond the plugin's own, and what of the plugin it is.
 struct Further {
-  int first = -1; // of the channels the plugin makes; -1 when it has none such
+  // Of the channels the plugin makes, or of those it takes at further inputs;
+  // -1 when it has none such.
+  int first = -1;
   int channels = 1;
 };
 
 class PluginProcessor : public PhAudioProcessor {
 private:
   std::shared_ptr<PhAudioPluginInstance> _plugin;
+  std::shared_ptr<const int> _need; // of voices, while this is there
   std::shared_ptr<Desk> _desk;
   PhAudioPluginShape _shape;
+  int _latency = 0;
+  std::vector<Further> _furtherIn;
   std::vector<Further> _further;
   int _sampleRate = 48000;
-  bool _allowed = true;
 
   // One channel after the other.
   std::vector<float> _made;
   std::vector<float> _silence;
   std::vector<const float *> _in;
   std::vector<const float *> _side;
+  std::vector<const float *> _more;
   std::vector<float *> _out;
   // What came in, as late as what the plugin makes of it.
   PhAudioWait _wait;
@@ -55,7 +62,7 @@ private:
   PhAudioGlide _mix;
   PhAudioGlide _volume;
 
-  void route(std::vector<const float *> &to, const PhAudioProcessBlock &block,
+  void route(std::span<const float *> to, const PhAudioProcessBlock &block,
              const PhAudioPort &from) const {
     for (size_t c = 0; c < to.size(); ++c) {
       const float *channel =
@@ -66,23 +73,26 @@ private:
   }
 
 public:
+  // `plugin` is the one of this voice, which may not be there yet; `latency`
+  // that of all of them.
   PluginProcessor(std::shared_ptr<PhAudioPluginInstance> plugin,
-                  PhAudioPluginShape shape, std::vector<Further> further,
-                  std::shared_ptr<Desk> desk)
-      : _plugin(std::move(plugin)), _desk(std::move(desk)),
-        _shape(std::move(shape)), _further(std::move(further)) {}
+                  std::shared_ptr<const int> need, PhAudioPluginShape shape,
+                  int latency, std::vector<Further> furtherIn,
+                  std::vector<Further> further, std::shared_ptr<Desk> desk)
+      : _plugin(std::move(plugin)), _need(std::move(need)),
+        _desk(std::move(desk)), _shape(std::move(shape)), _latency(latency),
+        _furtherIn(std::move(furtherIn)), _further(std::move(further)) {}
 
   void prepare(const PhAudioProcessSetup &setup) override {
     _sampleRate = std::max(setup.sampleRate, 1);
-    // One plugin cannot be all the notes of a chord at once.
-    _allowed = setup.voices <= 1;
-    _desk->inVoices = !_allowed;
     const auto frames = static_cast<size_t>(std::max(setup.blockSize, 1));
-    if (_plugin && _allowed)
+    if (_plugin)
       _plugin->want({_sampleRate, setup.blockSize});
     _silence.assign(frames, 0.0f);
     _in.assign(static_cast<size_t>(std::max(_shape.inputs, 0)), nullptr);
     _side.assign(static_cast<size_t>(std::max(_shape.sidechain, 0)), nullptr);
+    _more.assign(static_cast<size_t>(std::max(_shape.taken(), 0)),
+                 _silence.data());
     // Room for the first output, and for those that have a pin.
     _out.assign(static_cast<size_t>(std::max(_shape.made(), 0)), nullptr);
     std::vector<size_t> heard;
@@ -98,8 +108,7 @@ public:
     for (size_t i = 0; i < heard.size(); ++i)
       _out[heard[i]] = _made.data() + i * frames;
     const auto channels = static_cast<size_t>(std::max(own, 0));
-    _wait.prepare(_plugin && _allowed ? _plugin->latency() : 0,
-                  static_cast<int>(channels));
+    _wait.prepare(_latency, static_cast<int>(channels));
     _late.assign(frames * channels, 0.0f);
     _came.assign(channels, nullptr);
     _dry.resize(channels);
@@ -120,16 +129,23 @@ public:
   void process(const PhAudioProcessBlock &block) override {
     const PhAudioPort in = block.inputPort(0);
     Answer answer = Answer::NotReady;
-    if (_plugin && _allowed) {
+    if (_plugin) {
       route(_in, block, in);
       route(_side, block, block.inputPort(1));
+      for (size_t i = 0; i < _furtherIn.size(); ++i)
+        if (const Further &each = _furtherIn[i]; each.first >= 0)
+          route(std::span(_more).subspan(static_cast<size_t>(each.first),
+                                         static_cast<size_t>(each.channels)),
+                block, block.inputPort(static_cast<int>(i) + 2));
       std::ranges::fill(_made, 0.0f);
       PhAudioPluginBlock to;
       to.input = _in.data();
       to.sidechain = _side.data();
+      to.furtherInput = _more.data();
       to.output = _out.data();
       to.inputs = _shape.inputs;
       to.sidechains = _shape.sidechain;
+      to.furtherInputs = static_cast<int>(_more.size());
       to.outputs = static_cast<int>(_out.size());
       to.frames = block.frames;
       to.notes = &block.eventsIn();
@@ -137,8 +153,8 @@ public:
       to.transport = block.transport;
       to.sampleRate = _sampleRate;
       answer = _plugin->process(_desk.get(), to);
+      _desk->answer.store(answer, std::memory_order_relaxed);
     }
-    _desk->answer.store(answer, std::memory_order_relaxed);
 
     _mix.setTarget(phParameter(block, 0));
     _volume.setTarget(phDecibelsToGain(phParameter(block, 1)));
@@ -198,8 +214,10 @@ std::vector<std::string> eachOnce(const std::vector<std::string> &names) {
 struct PhSignalPluginNode::Impl {
   PhRef<PhAudioPluginResource> plugin;
   std::vector<std::string> knobs;
+  std::vector<std::string> inputs;  // beyond the sidechain
   std::vector<std::string> outputs; // beyond the first
   std::map<std::string, std::shared_ptr<PhGraphPort>> formerPins;
+  std::map<std::string, std::shared_ptr<PhGraphPort>> formerInputs;
   std::map<std::string, std::shared_ptr<PhGraphPort>> formerOutputs;
   // What each pin last turned its knob to, and of which plugin: a wire whose
   // value rests leaves the knob to whoever turns it by hand.
@@ -212,23 +230,38 @@ struct PhSignalPluginNode::Impl {
     auto held = resource ? resource->instance() : nullptr;
     return held && !held->isGone() ? held : nullptr;
   }
+  // What of `buses`, whose channels begin at `first`, is at the pin.
+  static Further find(const std::vector<PhAudioPluginBus> &buses, int first,
+                      const std::string &pin) {
+    for (const PhAudioPluginBus &each : buses) {
+      if (each.name == pin)
+        return {first, each.channels};
+      first += each.channels;
+    }
+    return {};
+  }
   // By pin, in the order the pins have.
   static std::vector<Further> furtherOf(const PhSignalPluginNode &node,
                                         const PhAudioPluginShape &shape) {
     std::vector<Further> found;
-    for (const PhGraphPort *port : node.outputs()) {
-      if (isOwnOutput(port->name()) || port->dataType() != "signal")
-        continue;
-      Further further;
-      int first = shape.outputs;
-      for (const PhAudioPluginOutput &each : shape.further) {
-        if (each.name == port->name())
-          further = {first, each.channels};
-        first += each.channels;
-      }
-      found.push_back(further);
-    }
+    for (const PhGraphPort *port : node.outputs())
+      if (!isOwnOutput(port->name()) && port->dataType() == "signal")
+        found.push_back(find(shape.further, shape.outputs, port->name()));
     return found;
+  }
+  static std::vector<Further> furtherInOf(const PhSignalPluginNode &node,
+                                          const PhAudioPluginShape &shape) {
+    std::vector<Further> found;
+    for (const PhGraphPort *port : node.inputs())
+      if (!isOwn(port->name()) && port->dataType() == "signal")
+        found.push_back(find(shape.furtherInputs, 0, port->name()));
+    return found;
+  }
+  static std::string optionsOf(const std::vector<PhAudioPluginBus> &buses) {
+    std::string text;
+    for (const PhAudioPluginBus &each : buses)
+      text += (text.empty() ? "" : "\n") + each.name;
+    return text;
   }
 };
 
@@ -293,7 +326,43 @@ std::string PhSignalPluginNode::knobOptions() const {
   return resource ? resource->parameterOptions() : "";
 }
 
-// ── Outputs ──────────────────────────────────────────────────────────────────
+// ── Inputs and outputs ───────────────────────────────────────────────────────
+
+std::vector<std::string> PhSignalPluginNode::moreInputs() const {
+  return _impl->inputs;
+}
+
+void PhSignalPluginNode::setMoreInputs(const std::vector<std::string> &inputs) {
+  std::vector<std::string> wanted = eachOnce(inputs);
+  std::erase_if(wanted, isOwn);
+  if (_impl->inputs == wanted)
+    return;
+  // As the knobs.
+  for (const std::string &input : _impl->inputs)
+    if (PhGraphPort *port = findInput(input))
+      _impl->formerInputs[input] = detachPort(port);
+  _impl->inputs = std::move(wanted);
+  for (const std::string &input : _impl->inputs) {
+    if (findInput(input))
+      continue; // read from a file with it
+    if (auto former = _impl->formerInputs.extract(input))
+      addPort(std::move(former.mapped()));
+    else
+      addSignalInput(input);
+  }
+  notifyPropertyChanged("moreInputs");
+}
+
+void PhSignalPluginNode::setAddInput(const std::string &input) {
+  std::vector<std::string> more = _impl->inputs;
+  more.push_back(input);
+  setMoreInputs(more);
+}
+
+std::string PhSignalPluginNode::inputOptions() const {
+  const auto plugin = _impl->instance();
+  return plugin ? Impl::optionsOf(plugin->shape().furtherInputs) : "";
+}
 
 std::vector<std::string> PhSignalPluginNode::moreOutputs() const {
   return _impl->outputs;
@@ -328,11 +397,8 @@ void PhSignalPluginNode::setAddOutput(const std::string &output) {
 }
 
 std::string PhSignalPluginNode::outputOptions() const {
-  std::string text;
-  if (const auto plugin = _impl->instance())
-    for (const PhAudioPluginOutput &each : plugin->shape().further)
-      text += (text.empty() ? "" : "\n") + each.name;
-  return text;
+  const auto plugin = _impl->instance();
+  return plugin ? Impl::optionsOf(plugin->shape().further) : "";
 }
 
 void PhSignalPluginNode::process() {
@@ -365,9 +431,16 @@ PhDiagnostic PhSignalPluginNode::status() const {
   const auto plugin = _impl->instance();
   if (!plugin)
     return there;
-  if (_impl->desk->inVoices)
-    return PhDiagnostic::warning(
-        "A plugin plays chords by itself: it is not heard inside a Voices.");
+  if (const int voices = _impl->desk->voices, open = plugin->voices();
+      open < voices) {
+    if (plugin->isShortOfVoices() || open >= PhAudioPluginInstance::kMostVoices)
+      return PhDiagnostic::warning(
+          std::format("The plugin is open {} times and cannot be more often: "
+                      "that many of the {} voices have it.",
+                      open, voices));
+    return PhDiagnostic::info(
+        std::format("Opening the plugin once for each of {} voices.", voices));
+  }
   if (_impl->desk->answer == Answer::Taken)
     return PhDiagnostic::warning("Another node plays this asset. Each needs "
                                  "an Audio Plugin asset of its own.");
@@ -376,8 +449,13 @@ PhDiagnostic PhSignalPluginNode::status() const {
       return PhDiagnostic::warning("The plugin has no knob named \"" + knob +
                                    "\".");
   const PhAudioPluginShape shape = plugin->shape();
+  for (const std::string &input : _impl->inputs)
+    if (std::ranges::find(shape.furtherInputs, input,
+                          &PhAudioPluginBus::name) == shape.furtherInputs.end())
+      return PhDiagnostic::warning("The plugin has no input named \"" + input +
+                                   "\".");
   for (const std::string &output : _impl->outputs)
-    if (std::ranges::find(shape.further, output, &PhAudioPluginOutput::name) ==
+    if (std::ranges::find(shape.further, output, &PhAudioPluginBus::name) ==
         shape.further.end())
       return PhDiagnostic::warning("The plugin has no output named \"" +
                                    output + "\".");
@@ -399,9 +477,9 @@ int PhSignalPluginNode::outputPortChannels(int output,
   return made > 0 ? made : std::max(1, inputs.empty() ? 1 : inputs.front());
 }
 
-int PhSignalPluginNode::latency(const PhAudioProcessSetup &setup) const {
+int PhSignalPluginNode::latency(const PhAudioProcessSetup &) const {
   const auto plugin = _impl->instance();
-  return plugin && _compensate && setup.voices <= 1 ? plugin->latency() : 0;
+  return plugin && _compensate ? plugin->latency() : 0;
 }
 
 void PhSignalPluginNode::setCompensate(bool compensate) {
@@ -411,7 +489,8 @@ void PhSignalPluginNode::setCompensate(bool compensate) {
   notifyPropertyChanged("compensate");
 }
 
-// Another plugin, or one that has other channels or is later by now.
+// Another plugin, or one that has other channels, is later or is there more
+// often by now.
 uint64_t PhSignalPluginNode::processorSignature() const {
   const auto plugin = _impl->instance();
   if (!plugin)
@@ -419,23 +498,37 @@ uint64_t PhSignalPluginNode::processorSignature() const {
   const PhAudioPluginShape shape = plugin->shape();
   uint64_t late =
       static_cast<uint64_t>(plugin->latency()) * 2 + (_compensate ? 1 : 0);
-  for (const Further &each : Impl::furtherOf(*this, shape))
-    late = late * 1000033 +
-           static_cast<uint64_t>((each.first + 1) * 257 + each.channels);
+  late = late * 1000033 + static_cast<uint64_t>(plugin->voices());
+  for (const auto &pins :
+       {Impl::furtherInOf(*this, shape), Impl::furtherOf(*this, shape)})
+    for (const Further &each : pins)
+      late = late * 1000033 +
+             static_cast<uint64_t>((each.first + 1) * 257 + each.channels);
   return (std::bit_cast<uintptr_t>(plugin.get()) * 31 +
           static_cast<uint64_t>(shape.inputs * 10007 + shape.sidechain * 101 +
-                                shape.outputs + shape.made() * 31)) *
+                                shape.outputs + shape.made() * 31 +
+                                shape.taken() * 1009)) *
              1000003 +
          late;
 }
 
 std::unique_ptr<PhAudioProcessor>
-PhSignalPluginNode::createProcessor(const PhAudioProcessSetup &) const {
+PhSignalPluginNode::createProcessor(const PhAudioProcessSetup &setup) const {
   auto plugin = _impl->instance();
   PhAudioPluginShape shape = plugin ? plugin->shape() : PhAudioPluginShape{};
+  const int latency = plugin ? plugin->latency() : 0;
+  auto furtherIn = Impl::furtherInOf(*this, shape);
   auto further = Impl::furtherOf(*this, shape);
-  return std::make_unique<PluginProcessor>(std::move(plugin), std::move(shape),
-                                           std::move(further), _impl->desk);
+  _impl->desk->voices = setup.voices;
+  std::shared_ptr<const int> need;
+  if (plugin && setup.voices > 1) {
+    need = plugin->needVoices(setup.voices);
+    if (setup.voice > 0)
+      plugin = plugin->voice(setup.voice);
+  }
+  return std::make_unique<PluginProcessor>(
+      std::move(plugin), std::move(need), std::move(shape), latency,
+      std::move(furtherIn), std::move(further), _impl->desk);
 }
 
 PH_REGISTRATION {
@@ -453,11 +546,14 @@ PH_REGISTRATION {
                 "notes it plays itself come out at played.")
       .method("knobOptions", &N::knobOptions)
       .meta(PhMeta::ReadOnly)
+      .method("inputOptions", &N::inputOptions)
+      .meta(PhMeta::ReadOnly)
       .method("outputOptions", &N::outputOptions)
       .meta(PhMeta::ReadOnly)
       .property("plugin", &N::plugin, &N::setPlugin)
       .meta(PhMeta::Description,
-            "The Audio Plugin asset. One node plays it at a time.")
+            "The Audio Plugin asset. One node plays it at a time. In a "
+            "Voices the plugin is opened once for each voice, all set alike.")
       .property("knobs", &N::knobs, &N::setKnobs)
       .meta(PhMeta::Description,
             "The names of the plugin's knobs that have a pin here. What is "
@@ -468,6 +564,16 @@ PH_REGISTRATION {
       .meta(PhMeta::SavedAs, "knobs")
       .meta(PhMeta::OptionsMethod, "knobOptions")
       .meta(PhMeta::Description, "Choose a knob to give it a pin.")
+      .property("moreInputs", &N::moreInputs, &N::setMoreInputs)
+      .meta(PhMeta::Description,
+            "The names of the plugin's inputs beyond the sidechain that have a "
+            "pin here. It hears silence at one without a pin.")
+      .property("addInput", &N::addInput, &N::setAddInput)
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::SavedAs, "moreInputs")
+      .meta(PhMeta::OptionsMethod, "inputOptions")
+      .meta(PhMeta::Description,
+            "Choose a further input of the plugin to give it a pin.")
       .property("moreOutputs", &N::moreOutputs, &N::setMoreOutputs)
       .meta(PhMeta::Description,
             "The names of the plugin's outputs beyond the first that have a "

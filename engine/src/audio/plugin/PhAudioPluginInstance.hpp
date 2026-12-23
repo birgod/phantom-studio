@@ -32,6 +32,10 @@ struct PhAudioPluginNews {
  * format it is of was turned off): it is silent then.
  *
  * Opened by the server (PhAudioPluginServer), which also updates it.
+ *
+ * Played by several voices at once, it is there once for each: the server opens
+ * it again, as it is set, and those are its voices(). They follow it: what is
+ * turned here is turned there.
  */
 class PH_API PhAudioPluginInstance final : private PhAudioPluginHost {
 private:
@@ -63,6 +67,17 @@ public:
   // Has it start for `setup`, soon.
   void want(const PhAudioPluginSetup &setup);
 
+  // More than these are not opened.
+  static constexpr int kMostVoices = 64;
+  // Has it there so many times, soon, for as long as what this gives is held.
+  std::shared_ptr<const int> needVoices(int count);
+  // How many there are, this one among them. They come all at once.
+  int voices() const;
+  // The first is not asked for: it is this one. Null where there is none.
+  std::shared_ptr<PhAudioPluginInstance> voice(int index) const;
+  // The plugin would not be opened as often as it is needed.
+  bool isShortOfVoices() const;
+
   // ── Main thread ───────────────────────────────────────────────────────────
 
   bool open(PhAudioPluginFormat &format, std::string &why);
@@ -77,6 +92,10 @@ public:
   bool isWindowOpen() const;
 
   void update();
+  // Whether it is to be opened again, and what came of it: null when it could
+  // not be.
+  bool wantsVoice() const;
+  void addVoice(std::shared_ptr<PhAudioPluginInstance> voice);
   // In update(), and so on the main thread.
   PhSignal<PhAudioPluginNews> &news();
 
@@ -92,6 +111,8 @@ public:
   Answer process(const void *player, PhAudioPluginBlock &block);
 
 private:
+  void updateVoices();
+
   void parameterMoved(uint32_t id, double value) override;
   void stateChanged() override;
   void parametersChanged() override;

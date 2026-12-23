@@ -9,7 +9,9 @@ Install the plugins as their makers say, then create an **Audio Plugin** asset a
 - An effect takes the sound at **in**; what steers it (a compressor's key) goes to **sidechain**.
 - An instrument takes notes, from a Step Sequencer, a Note Clip Player, or a keyboard through MIDI to Notes.
 - **Add Knob** puts one of the plugin's knobs on the node as an input.
+- **Add Input** gives an input of the plugin beyond the sidechain a pin.
 - **Add Output** gives another output of the plugin a pin: the drums of a drum machine, each by itself.
+- In a **Voices** group the plugin is opened once for each voice, and each plays one note. All of them are set as the asset is.
 
 **Open Window** shows the plugin's own window. Everything set there is saved with the project; the plugin itself is not, and has to be installed wherever the project is opened.
 
@@ -28,7 +30,6 @@ Each is looked into once, by a program of its own that runs beside Phantom Studi
 ## Not supported
 
 - A plugin's own window on Linux. Its knobs are in the inspector.
-- Inputs beyond the second.
 - Presets of the format's own kind. Snapshots, or copies of the asset, do the same.
 
 ## Dependencies

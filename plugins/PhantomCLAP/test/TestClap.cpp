@@ -149,7 +149,7 @@ struct Plugin {
   clap_process_status process(const clap_process *block) {
     audio();
     expect(active && processing && block->frames_count <= most);
-    expect(block->audio_inputs_count == (synth ? 0u : 2u));
+    expect(block->audio_inputs_count == (synth ? 0u : 3u));
     expect(block->audio_outputs_count == (synth ? 1u : 2u));
     if (block->transport) {
       quarter = static_cast<double>(block->transport->song_pos_beats) /
@@ -180,7 +180,8 @@ struct Plugin {
           out = static_cast<float>(on.size()) + bend + pressure;
         else
           out = block->audio_inputs[0].data32[c][f] * static_cast<float>(gain) +
-                block->audio_inputs[1].data32[0][f];
+                block->audio_inputs[1].data32[0][f] +
+                block->audio_inputs[2].data32[c][f] * 10.0f;
       }
       if (!synth) // the second bus
         for (uint32_t c = 0; c < block->audio_outputs[1].channel_count; ++c)
@@ -195,7 +196,7 @@ struct Plugin {
 const void *Plugin::extension(const clap_plugin *plugin, const char *id) {
   static const clap_plugin_audio_ports ports{
       [](const clap_plugin *plugin, bool input) -> uint32_t {
-        return of(plugin).synth ? (input ? 0 : 1) : 2;
+        return of(plugin).synth ? (input ? 0 : 1) : (input ? 3 : 2);
       },
       [](const clap_plugin *, uint32_t index, bool input,
          clap_audio_port_info *info) {
@@ -204,6 +205,8 @@ const void *Plugin::extension(const clap_plugin *plugin, const char *id) {
         info->channel_count = input && index == 1 ? 1 : 2;
         if (!input && index == 1)
           std::strncpy(info->name, "Direct", sizeof(info->name) - 1);
+        if (input && index == 2)
+          std::strncpy(info->name, "Extra", sizeof(info->name) - 1);
         info->in_place_pair = CLAP_INVALID_ID;
         return true;
       }};

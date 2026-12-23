@@ -2066,13 +2066,16 @@ type Graph.SignalPitchShiftNode : GraphNode
   property size: int
 type Graph.SignalPluginNode : GraphNode
   constructor()
+  method inputOptions() -> string [reads]
   method knobOptions() -> string [reads]
   method outputOptions() -> string [reads]
+  property addInput: string [transient]
   property addKnob: string [transient]
   property addOutput: string [transient]
   property compensate: bool
   property knobs: List<string>
   property mix: float
+  property moreInputs: List<string>
   property moreOutputs: List<string>
   property plugin: Ref<AudioPluginResource>
   property status: Diagnostic [readonly]

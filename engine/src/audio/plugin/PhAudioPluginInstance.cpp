@@ -106,22 +106,38 @@ public:
   bool lost() { return _lost.exchange(false, std::memory_order_relaxed); }
 };
 
-// As the plugin has it, each output called something that no other is.
-PhAudioPluginShape namedShape(PhAudioPluginShape shape) {
-  std::set<std::string> names{"out", "played"}; // the node's own
-  int number = 1;
-  for (PhAudioPluginOutput &each : shape.further) {
+// Each called something that no other is, nor any of `names`.
+void name(std::vector<PhAudioPluginBus> &buses, std::set<std::string> names,
+          std::string_view kind, int before) {
+  int number = before;
+  for (PhAudioPluginBus &each : buses) {
     ++number;
     const std::string base =
-        each.name.empty() ? std::format("Output {}", number) : each.name;
+        each.name.empty() ? std::format("{} {}", kind, number) : each.name;
     each.name = base;
     for (int n = 2; !names.insert(each.name).second; ++n)
       each.name = std::format("{} {}", base, n);
   }
+}
+
+// As the plugin has it, with names that can be those of a node's pins: beside
+// its own, and beside the knobs that may have one.
+PhAudioPluginShape namedShape(PhAudioPluginShape shape, const Knobs &knobs) {
+  name(shape.further, {"out", "played"}, "Output", 1);
+  std::set<std::string> taken{"in", "sidechain", "notes"};
+  if (!shape.furtherInputs.empty())
+    for (const PhAudioPluginParameter &each : knobs.list)
+      taken.insert(each.name);
+  name(shape.furtherInputs, std::move(taken), "Input", 2);
   return shape;
 }
 
 constexpr int kLongestLatency = 10; // seconds
+// So long the voices stay though nobody plays them: a graph that is being
+// worked on may ask for them again at once.
+constexpr auto kVoicesStay = std::chrono::seconds(2);
+// So long after the plugin last had another state the voices are given it.
+constexpr auto kStateRests = std::chrono::milliseconds(500);
 
 uint64_t packed(const PhAudioPluginSetup &setup) {
   return static_cast<uint64_t>(setup.sampleRate) << 32 |
@@ -151,7 +167,18 @@ struct PhAudioPluginInstance::Impl {
   int64_t playedTo = 0;
   std::array<PhAudioPluginChange, 256> changes;
 
-  mutable std::mutex mutex; // the two below; written with `gate` too
+  using Voices = std::vector<std::shared_ptr<PhAudioPluginInstance>>;
+  std::vector<std::weak_ptr<const int>> needs; // `mutex`
+  Voices voices;                               // `mutex`; those beside this one
+  Voices coming; // main thread, until all are there
+  std::atomic<int> voicesNeeded{1};
+  std::atomic<bool> isShort{false};
+  Clock::time_point neededAt{}; // `mutex`; so many of them
+  bool stateMoved = false;      // main thread; the voices are to hear of it
+  Clock::time_point stateMovedAt{};
+
+  // This, and the two below; those are written with `gate` too.
+  mutable std::mutex mutex;
   std::shared_ptr<Knobs> knobs =
       std::make_shared<Knobs>(std::vector<PhAudioPluginParameter>{});
   PhAudioPluginShape shape;
@@ -170,6 +197,19 @@ struct PhAudioPluginInstance::Impl {
   std::shared_ptr<Knobs> held() const {
     std::lock_guard lock(mutex);
     return knobs;
+  }
+
+  Voices heldVoices() const {
+    std::lock_guard lock(mutex);
+    return voices;
+  }
+  void tellVoices(size_t index, double value) const {
+    for (const auto &voice : heldVoices())
+      voice->setValue(index, value, false);
+  }
+  void moveState() {
+    stateMoved = true;
+    stateMovedAt = Clock::now();
   }
 
   // Every value as the plugin has it now.
@@ -204,8 +244,8 @@ struct PhAudioPluginInstance::Impl {
 
   // With the gate held.
   void readShape() {
-    PhAudioPluginShape now = namedShape(plugin->shape());
     std::lock_guard lock(mutex);
+    PhAudioPluginShape now = namedShape(plugin->shape(), *knobs);
     if (shape != now)
       next.running = true;
     shape = std::move(now);
@@ -284,6 +324,7 @@ void PhAudioPluginInstance::setValue(size_t index, double value, bool keeps) {
     return;
   knobs->turn(index, value);
   _impl->turned.store(true, std::memory_order_relaxed);
+  _impl->tellVoices(index, value);
   if (keeps)
     _impl->keeps.store(true, std::memory_order_relaxed);
 }
@@ -294,6 +335,31 @@ bool PhAudioPluginInstance::isGone() const { return _impl->gone.load(); }
 void PhAudioPluginInstance::want(const PhAudioPluginSetup &setup) {
   _impl->wanted.store(packed(setup), std::memory_order_relaxed);
 }
+
+std::shared_ptr<const int> PhAudioPluginInstance::needVoices(int count) {
+  count = std::clamp(count, 1, kMostVoices);
+  auto need = std::make_shared<const int>(count);
+  std::lock_guard lock(_impl->mutex);
+  _impl->needs.push_back(need);
+  _impl->neededAt = Clock::now();
+  _impl->voicesNeeded.store(std::max(count, _impl->voicesNeeded.load()));
+  return need;
+}
+
+int PhAudioPluginInstance::voices() const {
+  std::lock_guard lock(_impl->mutex);
+  return static_cast<int>(_impl->voices.size()) + 1;
+}
+
+std::shared_ptr<PhAudioPluginInstance>
+PhAudioPluginInstance::voice(int index) const {
+  std::lock_guard lock(_impl->mutex);
+  return index >= 1 && index <= static_cast<int>(_impl->voices.size())
+             ? _impl->voices[static_cast<size_t>(index - 1)]
+             : nullptr;
+}
+
+bool PhAudioPluginInstance::isShortOfVoices() const { return _impl->isShort; }
 
 // ── Main thread ──────────────────────────────────────────────────────────────
 
@@ -314,6 +380,17 @@ bool PhAudioPluginInstance::open(PhAudioPluginFormat &format,
 
 void PhAudioPluginInstance::close() {
   closeWindow();
+  {
+    Impl::Voices all = std::exchange(_impl->coming, {});
+    {
+      std::lock_guard lock(_impl->mutex);
+      all.insert(all.end(), _impl->voices.begin(), _impl->voices.end());
+      _impl->voices.clear();
+    }
+    for (const auto &voice : all)
+      voice->close();
+    _impl->isShort = false;
+  }
   std::unique_ptr<PhAudioPlugin> plugin;
   {
     std::lock_guard lock(_impl->gate);
@@ -366,6 +443,7 @@ bool PhAudioPluginInstance::setState(std::span<const uint8_t> state) {
     }
   }
   _impl->readParameters();
+  _impl->moveState();
   return true;
 }
 
@@ -421,6 +499,73 @@ bool PhAudioPluginInstance::isWindowOpen() const {
   return _impl->window != nullptr;
 }
 
+bool PhAudioPluginInstance::wantsVoice() const {
+  return _impl->plugin && !_impl->isShort &&
+         voices() + static_cast<int>(_impl->coming.size()) <
+             _impl->voicesNeeded;
+}
+
+void PhAudioPluginInstance::addVoice(
+    std::shared_ptr<PhAudioPluginInstance> voice) {
+  if (voice)
+    _impl->coming.push_back(std::move(voice));
+  else
+    _impl->isShort = true;
+}
+
+// Those there are, as many as are needed and set as this one is.
+void PhAudioPluginInstance::updateVoices() {
+  Impl &d = *_impl;
+  const auto now = Clock::now();
+  size_t beside = 0; // how many of them, without this one
+  {
+    std::lock_guard lock(d.mutex);
+    int needed = 1;
+    std::erase_if(d.needs, [&](const std::weak_ptr<const int> &each) {
+      const auto need = each.lock();
+      needed = std::max(needed, need ? *need : 1);
+      return !need;
+    });
+    if (needed >= d.voicesNeeded)
+      d.neededAt = now;
+    if (needed >= d.voicesNeeded || now - d.neededAt > kVoicesStay)
+      d.voicesNeeded = needed;
+    beside = static_cast<size_t>(d.voicesNeeded - 1);
+    if (d.voices.size() > beside)
+      d.voices.resize(beside);
+    if (beside == 0)
+      d.isShort = false; // asked again, the next time
+    if (d.voices.size() + d.coming.size() > beside)
+      d.coming.resize(beside - d.voices.size());
+  }
+
+  if (std::exchange(d.stateMoved, false)) {
+    if (now - d.stateMovedAt < kStateRests) {
+      d.stateMoved = true;
+    } else if (Impl::Voices all = d.heldVoices();
+               !all.empty() || !d.coming.empty()) {
+      all.insert(all.end(), d.coming.begin(), d.coming.end());
+      const std::vector<uint8_t> bytes = state();
+      // Knobs they have been told of already.
+      for (const auto &voice : all)
+        if (voice->state() != bytes)
+          voice->setState(bytes);
+    }
+  }
+
+  // All at once: whoever plays them is made anew when there are more.
+  if (d.coming.empty() || wantsVoice())
+    return;
+  const auto knobs = d.held();
+  for (const auto &voice : d.coming)
+    for (size_t i = 0; i < knobs->list.size(); ++i)
+      voice->setValue(i, knobs->now[i].load(std::memory_order_relaxed), false);
+  std::lock_guard lock(d.mutex);
+  for (auto &voice : std::exchange(d.coming, {}))
+    d.voices.push_back(std::move(voice));
+  d.next.running = true;
+}
+
 void PhAudioPluginInstance::update() {
   Impl &d = *_impl;
   if (d.plugin) {
@@ -442,6 +587,7 @@ void PhAudioPluginInstance::update() {
     if (std::exchange(d.listChanged, false)) {
       d.readParameters();
       d.next.state = true;
+      d.moveState();
     }
 
     // What it turned itself. What it only says again of what it was told is no
@@ -453,8 +599,10 @@ void PhAudioPluginInstance::update() {
           std::abs(knobs->now[found->second].exchange(move->value) -
                    move->value) > 1e-9) {
         d.next.values = true;
-        if (!knobs->list[found->second].readOnly)
+        if (!knobs->list[found->second].readOnly) {
           d.next.state = true;
+          d.tellVoices(found->second, move->value);
+        }
       }
     if (d.moves.lost())
       d.readValues();
@@ -472,6 +620,7 @@ void PhAudioPluginInstance::update() {
         d.plugin->apply({d.changes.data(), count});
     }
     d.plugin->idle();
+    updateVoices();
   }
 
   if (d.window) {
@@ -506,10 +655,14 @@ void PhAudioPluginInstance::parameterMoved(uint32_t id, double value) {
   if (found == knobs->ids.end())
     return;
   knobs->now[found->second].store(value, std::memory_order_relaxed);
+  _impl->tellVoices(found->second, value);
   _impl->next.values = true;
   _impl->next.state = true;
 }
-void PhAudioPluginInstance::stateChanged() { _impl->next.state = true; }
+void PhAudioPluginInstance::stateChanged() {
+  _impl->next.state = true;
+  _impl->moveState();
+}
 void PhAudioPluginInstance::parametersChanged() { _impl->listChanged = true; }
 void PhAudioPluginInstance::restartNeeded() { _impl->restart = true; }
 void PhAudioPluginInstance::editorResized(PhAudioPluginSize size) {
@@ -537,7 +690,7 @@ PhAudioPluginInstance::process(const void *player, PhAudioPluginBlock &block) {
   d.playedTo = frame + block.frames;
 
   if (block.inputs != d.shape.inputs || block.sidechains != d.shape.sidechain ||
-      block.outputs != d.shape.made())
+      block.furtherInputs != d.shape.taken() || block.outputs != d.shape.made())
     return Answer::NotReady; // whoever plays it is made anew
   if (!d.plugin || !d.started || block.sampleRate != d.setup.sampleRate ||
       block.frames > d.setup.blockSize) {

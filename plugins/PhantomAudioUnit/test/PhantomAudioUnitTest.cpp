@@ -291,6 +291,110 @@ struct Drums {
   }
 };
 
+// An effect of three inputs, each ten times as loud as the one before it. None
+// of Apple's has as many.
+struct Blend : Drums {
+  static inline AURenderCallbackStruct from[3]{};
+
+  static OSStatus get(void *self, AudioUnitPropertyID id, AudioUnitScope scope,
+                      AudioUnitElement bus, void *to, UInt32 *size) {
+    if (id == kAudioUnitProperty_ElementCount) {
+      *static_cast<UInt32 *>(to) = scope == kAudioUnitScope_Output  ? 1
+                                   : scope == kAudioUnitScope_Input ? 3
+                                                                    : 0;
+      *size = sizeof(UInt32);
+      return noErr;
+    }
+    if (id == kAudioUnitProperty_ElementName && bus == 2) {
+      *static_cast<CFStringRef *>(to) =
+          CFStringCreateWithCString(nullptr, "Extra", kCFStringEncodingUTF8);
+      *size = sizeof(CFStringRef);
+      return noErr;
+    }
+    // Every bus is as the first output is.
+    return id == kAudioUnitProperty_StreamFormat
+               ? Drums::get(self, id, kAudioUnitScope_Output, 0, to, size)
+               : static_cast<OSStatus>(kAudioUnitErr_InvalidProperty);
+  }
+  static OSStatus set(void *self, AudioUnitPropertyID id, AudioUnitScope scope,
+                      AudioUnitElement bus, const void *value, UInt32 size) {
+    if (id == kAudioUnitProperty_SetRenderCallback) {
+      if (scope != kAudioUnitScope_Input || bus > 2)
+        return kAudioUnitErr_InvalidElement;
+      std::memcpy(&from[bus], value, size);
+      return noErr;
+    }
+    return Drums::set(self, id, kAudioUnitScope_Output, 0, value, size);
+  }
+  static OSStatus render(void *, AudioUnitRenderActionFlags *flags,
+                         const AudioTimeStamp *time, UInt32, UInt32 frames,
+                         AudioBufferList *to) {
+    std::vector<float> sum(frames, 0.0f);
+    float level = 1.0f;
+    for (UInt32 bus = 0; bus < 3; ++bus, level *= 10.0f) {
+      struct {
+        AudioBufferList list;
+        AudioBuffer second;
+      } in{};
+      in.list.mNumberBuffers = 2;
+      if (from[bus].inputProc(from[bus].inputProcRefCon, flags, time, bus,
+                              frames, &in.list) != noErr)
+        continue; // nobody gives any
+      for (UInt32 f = 0; f < frames; ++f)
+        sum[f] += level * static_cast<const float *>(in.second.mData)[f];
+    }
+    for (UInt32 c = 0; c < to->mNumberBuffers; ++c)
+      std::copy(sum.begin(), sum.end(),
+                static_cast<float *>(to->mBuffers[c].mData));
+    return noErr;
+  }
+  static AudioComponentMethod lookup(SInt16 selector) {
+    switch (selector) {
+    case kAudioUnitGetPropertySelect:
+      return reinterpret_cast<AudioComponentMethod>(get);
+    case kAudioUnitSetPropertySelect:
+      return reinterpret_cast<AudioComponentMethod>(set);
+    case kAudioUnitRenderSelect:
+      return reinterpret_cast<AudioComponentMethod>(render);
+    default:
+      return Drums::lookup(selector);
+    }
+  }
+  static AudioComponentPlugInInterface *
+  make(const AudioComponentDescription *of) {
+    AudioComponentPlugInInterface *made = Drums::make(of);
+    made->Lookup = lookup;
+    return made;
+  }
+};
+
+TEST_F(PhantomAudioUnitTest, FurtherInputsAreHeard) {
+  const AudioComponentDescription blend{kAudioUnitType_Effect, 'blnd', 'Phnt',
+                                        0, 0};
+  ASSERT_NE(
+      AudioComponentRegister(&blend, CFSTR("Phantom: Blend"), 1, Blend::make),
+      nullptr);
+  open("aufx:blnd:Phnt");
+  EXPECT_EQ(plugin->shape(), (PhAudioPluginShape{2, 2, 2, {}, {{"Extra", 2}}}));
+  const auto play = [&](bool hasExtra) {
+    const std::vector<float> in(kFrames, 0.001f), more(kFrames, 0.002f);
+    const float *const pair[] = {in.data(), in.data()};
+    const float *const extra[] = {more.data(), more.data()};
+    std::vector<float> l(kFrames), r(kFrames);
+    float *const to[] = {l.data(), r.data()};
+    PhAudioPluginBlock block;
+    block.input = pair;
+    block.sidechain = pair;
+    block.furtherInput = hasExtra ? extra : nullptr;
+    block.output = to;
+    block.frames = kFrames;
+    plugin->process(block);
+    return r.back();
+  };
+  EXPECT_NEAR(play(true), 0.211f, 1e-6f);
+  EXPECT_NEAR(play(false), 0.011f, 1e-6f);
+}
+
 TEST_F(PhantomAudioUnitTest, FurtherOutputsAreHeardByThemselves) {
   const AudioComponentDescription drums{kAudioUnitType_MusicDevice, 'drum',
                                         'Phnt', 0, 0};
