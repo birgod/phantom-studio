@@ -5,6 +5,8 @@
 #include <audio/dsp/PhAudioChain.hpp>
 #include <audio/dsp/PhAudioNotes.hpp>
 #include <expression/PhObjectExpressions.hpp>
+#include <font/PhFontFace.hpp>
+#include <font/PhFontSystem.hpp>
 #include <graph/PhGraphContainer.hpp>
 #include <graph/PhGraphPort.hpp>
 #include <graph/PhGraphValue.hpp>
@@ -36,6 +38,7 @@
 #include <scene/graph/nodes/network/PhCanvasPageNode.hpp>
 #include <scene/graph/nodes/scene/PhControlNode.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <functional>
@@ -241,6 +244,21 @@ TEST(PhControls, ButtonsTogglesAndSelectors) {
   panel.scene->stop();
   EXPECT_FALSE(button->value());
   EXPECT_FALSE(button->state()->reading().held);
+}
+
+// Where a font with Japanese is installed a panel is in that, so that what is
+// typed can be read.
+TEST(PhControls, APanelsFontHasJapaneseWhereThereIsOne) {
+  const auto families = PhFontSystem::listFamilies();
+  if (std::ranges::none_of(families, [](const std::string &family) {
+        return family == "ヒラギノ角ゴシック" || family == "Yu Gothic UI" ||
+               family == "Noto Sans CJK JP";
+      }))
+    GTEST_SKIP() << "none on this machine";
+  const auto face = PhPanelPainter::systemFace();
+  ASSERT_TRUE(face);
+  EXPECT_TRUE(face->hasGlyph(U'夜'));
+  EXPECT_TRUE(face->hasGlyph(U'A'));
 }
 
 // One stroke over many: those between two moves are drawn too. And a table is

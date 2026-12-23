@@ -361,22 +361,34 @@ std::shared_ptr<const PhFontFace> PhPanelPainter::systemFace() {
   static const std::shared_ptr<const PhFontFace> found =
       []() -> std::shared_ptr<const PhFontFace> {
     const std::vector<std::string> installed = PhFontSystem::listFamilies();
-    // Ones that also have Japanese first, then whatever there is.
-    for (const char *family :
-         {"Hiragino Sans", "Yu Gothic UI", "Noto Sans CJK JP", "Noto Sans",
-          "Segoe UI", "DejaVu Sans", "Arial", "sans-serif"}) {
-      // One that is not installed is not to be stood in for by another, which
-      // may have no Japanese; that is for the last of them.
-      const std::string_view name = family;
-      if (name != "sans-serif" && !std::ranges::binary_search(installed, name))
-        continue;
-      const std::string file = PhFontSystem::resolve(family);
-      if (file.empty())
-        continue;
-      auto face = std::make_shared<PhFontFace>();
-      if (face->open(file) && face->hasGlyph(U'A') && face->hasGlyph(U'0'))
-        return face;
-    }
+    // One that also has Japanese, which a person may well type into a field;
+    // then whatever there is. A family goes by the name its file has first,
+    // which on a Mac is in Japanese for the Japanese ones.
+    struct Family {
+      const char *name;
+      const char *style = "";
+    };
+    for (const bool japanese : {true, false})
+      for (const Family &family :
+           {Family{"ヒラギノ角ゴシック", "W3"}, Family{"Hiragino Sans", "W3"},
+            Family{"Yu Gothic UI"}, Family{"Noto Sans CJK JP"},
+            Family{"Noto Sans"}, Family{"Segoe UI"}, Family{"DejaVu Sans"},
+            Family{"Arial"}, Family{"sans-serif"}}) {
+        // One that is not installed is not to be stood in for by another; that
+        // is for the last of them.
+        const std::string_view name = family.name;
+        if (name != "sans-serif" &&
+            !std::ranges::binary_search(installed, name))
+          continue;
+        const std::string file =
+            PhFontSystem::resolve(family.name, family.style);
+        if (file.empty())
+          continue;
+        auto face = std::make_shared<PhFontFace>();
+        if (face->open(file) && face->hasGlyph(U'A') && face->hasGlyph(U'0') &&
+            (!japanese || (face->hasGlyph(U'あ') && face->hasGlyph(U'夜'))))
+          return face;
+      }
     return nullptr;
   }();
   return found;
