@@ -2031,6 +2031,14 @@ type Graph.SignalGainNode : GraphNode
   property gain: float
 type Graph.SignalGreaterNode : GraphNode
   constructor()
+type Graph.SignalImageNode : GraphNode
+  constructor()
+  property bipolar: bool
+  property smooth: bool
+  property status: Diagnostic [readonly]
+  property wrap: bool
+  property x: float
+  property y: float
 type Graph.SignalLessNode : GraphNode
   constructor()
 type Graph.SignalLimiterNode : GraphNode
@@ -2198,6 +2206,16 @@ type Graph.SignalThresholdNode : GraphNode
   constructor()
   property hysteresis: float
   property threshold: float
+type Graph.SignalToImageNode : GraphNode
+  constructor()
+  property bipolar: bool
+  property duration: float [s]
+  property fade: float [s]
+  property fill: bool
+  property imageHeight: int
+  property imageWidth: int
+  property precise: bool
+  property scroll: bool
 type Graph.SignalToValueNode : GraphNode
   constructor()
   property window: float [s]
@@ -8473,6 +8491,14 @@ node SignalGreaterNode
   input a: signal
   input b: signal
   output out: signal
+node SignalImageNode
+  input image: image
+  input x: signal
+  input y: signal
+  output blue: signal
+  output brightness: signal
+  output green: signal
+  output red: signal
 node SignalLessNode
   input a: signal
   input b: signal
@@ -8625,6 +8651,12 @@ node SignalThresholdNode
   output above: bool
   output fell: exec
   output rose: exec
+node SignalToImageNode
+  input clear: exec
+  input in: signal
+  input x: signal
+  input y: signal
+  output image: image
 node SignalToValueNode
   input in: signal
   output peak: number
