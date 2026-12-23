@@ -79,14 +79,15 @@ std::vector<uint32_t> filled(const std::vector<std::vector<uint32_t>> &rings,
   // Rather than slivers between points in one line.
   tessSetOption(tess, TESS_CONSTRAINED_DELAUNAY_TRIANGULATION, 1);
   std::vector<uint32_t> given;
-  std::vector<float> numbers;
+  // As the library was built, which it cannot tell of what it is given.
+  std::vector<TESSreal> numbers;
   for (const auto &ring : rings) {
     numbers.clear();
     for (const uint32_t point : ring) {
       given.push_back(point);
       numbers.insert(numbers.end(), at[point].data(), at[point].data() + 3);
     }
-    tessAddContour(tess, 3, numbers.data(), sizeof(float) * 3,
+    tessAddContour(tess, 3, numbers.data(), sizeof(TESSreal) * 3,
                    static_cast<int>(ring.size()));
   }
   const TESSreal way[3] = {normal.x(), normal.y(), normal.z()};
@@ -101,8 +102,9 @@ std::vector<uint32_t> filled(const std::vector<std::vector<uint32_t>> &rings,
         continue;
       }
       pointOf.push_back(static_cast<uint32_t>(at.size()));
-      at.emplace_back(vertices[i * 3], vertices[i * 3 + 1],
-                      vertices[i * 3 + 2]);
+      at.emplace_back(static_cast<float>(vertices[i * 3]),
+                      static_cast<float>(vertices[i * 3 + 1]),
+                      static_cast<float>(vertices[i * 3 + 2]));
     }
     const TESSindex *triangles = tessGetElements(tess);
     for (int i = 0; i < tessGetElementCount(tess) * 3; i += 3) {
