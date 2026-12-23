@@ -159,7 +159,8 @@ TEST_F(PhShaderCrossTest, SaysAtWhichNodeTheCompilerStopped) {
   ASSERT_NE(at, std::string::npos) << source.code;
   source.code.insert(at + mark.size(), "nonsense = 1.0;\n");
   const auto issues = compiler.compile(
-      source.code, PhFilePath::toUtf8(project.path / "broken"));
+      source.code, PhFilePath::toUtf8(project.path / "broken"),
+      PhShaderGraphCompiler::Stage::Fragment);
   ASSERT_FALSE(issues.empty());
   EXPECT_EQ(issues[0].node, color->id());
   EXPECT_NE(issues[0].message.find("nonsense"), std::string::npos);

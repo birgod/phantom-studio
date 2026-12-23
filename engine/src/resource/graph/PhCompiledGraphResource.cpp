@@ -5,10 +5,10 @@
 #include "core/PhObjectMeta.hpp"
 #include "core/PhProviderServer.hpp"
 #include "core/PhRef.hpp"
+#include "graph/PhShaderPlace.hpp"
 #include "network/PhWebhookSignature.hpp"
 #include "os/PhFile.hpp"
 #include "os/PhFilePath.hpp"
-#include "plugin/PhPluginManifest.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/PhResourceServer.hpp"
 #include "serialization/PhArchive.hpp"
@@ -19,6 +19,7 @@
 #include <filesystem>
 #include <format>
 #include <future>
+#include <iterator>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -31,33 +32,8 @@ namespace {
 constexpr int64_t kRecordVersion = 3;
 constexpr const char *kRecordFile = "shader.json";
 
-// The platform's form of a shader, which PhGpuShader reads a ".spv" path as.
-constexpr const char *kShaderExtension =
-#if defined(PH_PLATFORM_WINDOWS)
-    ".frag.dxil";
-#elif defined(PH_PLATFORM_MACOS)
-    ".frag.msl";
-#else
-    ".frag.spv";
-#endif
-
-// Where the shaders of one graph are, as a path that resolves later and as the
-// folder now: a virtual path is resolved on the thread that may move it.
-struct Place {
-  std::string name;
-  fs::path folder;
-};
-
-Place placeFor(const std::string &id) {
-  // Without a project there is no folder of its to write into.
-  const std::string root =
-      PhFilePath::isProjectRootChosen() ? "project://.phantom" : "cache://";
-  Place place;
-  place.name = std::format("{}/shaders/{}/{}", root,
-                           PhPluginManifest::platformTag(), id);
-  place.folder = PhFilePath::resolve(place.name);
-  return place;
-}
+using Place = PhShaderPlace;
+constexpr auto kStage = PhShaderGraphCompiler::Stage::Fragment;
 
 // Which graph it is: the same across runs and machines, unlike std::hash, and
 // the same for the graph being edited as for what its file reads back as (a 1.0
@@ -238,49 +214,9 @@ std::optional<Record> readRecord(const Place &place) {
   record.nameShaders(place);
   std::error_code error;
   for (const std::string &key : record.keys)
-    if (!fs::exists(place.folder / (key + kShaderExtension), error))
+    if (!fs::exists(place.file(key, kStage), error))
       return std::nullopt;
   return record;
-}
-
-// Compiles one shader into its file, unless it is there. What is wrong.
-std::vector<PhShaderGraphIssue>
-compileInto(const PhShaderGraphCompiler &compiler,
-            const PhShaderGraphCompiler::PassSource &shader,
-            const fs::path &folder) {
-  std::error_code error;
-  const fs::path target = folder / (shader.key + kShaderExtension);
-  if (fs::exists(target, error))
-    return {};
-  // Under another name until it is whole: a program killed while compiling
-  // would otherwise find half a shader under the right one.
-  const fs::path partial = folder / (shader.key + ".partial");
-  if (auto issues = compiler.compile(shader.code, PhFilePath::toUtf8(partial));
-      !issues.empty()) {
-    fs::remove(partial, error);
-    return issues;
-  }
-  fs::rename(partial, target, error);
-  if (error)
-    return {{"", std::format("Could not write {}: {}",
-                             PhFilePath::toUtf8(target), error.message())}};
-  return {};
-}
-
-// The one before stays: undo asks for it next.
-void removeOldShaders(const Place &place, const Record &record) {
-  std::error_code error;
-  for (const auto &entry : fs::directory_iterator(place.folder, error)) {
-    const std::string file = PhFilePath::toUtf8(entry.path().filename());
-    if (!file.ends_with(kShaderExtension))
-      continue;
-    const std::string key =
-        file.substr(0, file.size() - std::string_view(kShaderExtension).size());
-    if (std::ranges::find(record.keys, key) == record.keys.end() &&
-        std::ranges::find(record.previousKeys, key) ==
-            record.previousKeys.end())
-      fs::remove(entry.path(), error);
-  }
 }
 
 } // namespace
@@ -388,7 +324,7 @@ PhCompiledGraphResource::Impl::Outcome PhCompiledGraphResource::Impl::compile(
     std::vector<std::future<std::vector<PhShaderGraphIssue>>> running;
     for (size_t i = begin; i < std::min(begin + kAtOnce, shaders.size()); ++i)
       running.push_back(std::async(std::launch::async, [&, i] {
-        return compileInto(compiler, shaders[i], place.folder);
+        return place.compile(compiler, shaders[i], kStage);
       }));
     std::vector<PhShaderGraphIssue> issues;
     for (auto &shader : running)
@@ -414,7 +350,10 @@ PhCompiledGraphResource::Impl::Outcome PhCompiledGraphResource::Impl::compile(
                             record.toArchive(), PhArchive::Format::JSON))
     PH_LOG_WARN("Could not write {}: the shader is compiled again next time",
                 PhFilePath::toUtf8(place.folder / kRecordFile));
-  removeOldShaders(place, record);
+  // The one before stays: undo asks for it next.
+  std::vector<std::string> staying = record.keys;
+  std::ranges::copy(record.previousKeys, std::back_inserter(staying));
+  place.removeOthers(staying, kStage);
   return {.program = std::make_shared<const PhShaderGraphProgram>(
               std::move(record.program)),
           .issues = {},
@@ -474,7 +413,7 @@ void PhCompiledGraphResource::build() {
     std::lock_guard lock(_impl->mutex);
     _impl->model = std::move(asked);
     _impl->family = graphFamily();
-    _impl->place = placeFor(id());
+    _impl->place = PhShaderPlace::of(id());
     _impl->wanted = true;
     if (_impl->running)
       return;

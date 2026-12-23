@@ -76,7 +76,8 @@ inline std::vector<PhShaderGraphIssue> compiled(const PhShaderCross &compiler,
   shaders.push_back({source.code, source.key});
   for (const auto &[code, key] : shaders)
     if (auto issues =
-            compiler.compile(code, PhFilePath::toUtf8(folder / (key + ".out")));
+            compiler.compile(code, PhFilePath::toUtf8(folder / (key + ".out")),
+                             PhShaderGraphCompiler::Stage::Fragment);
         !issues.empty())
       return issues;
   return {};

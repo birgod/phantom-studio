@@ -9,7 +9,14 @@
 // wrong with it.
 //
 //   float4 main(float2 uv, Picture source, float amount = 0.5) { ... }
+//
+// or, of the points of a graph:
+//
+//   void main(inout Point p, float amount = 0.5) { ... }
 struct PhShaderCode {
+  // What main() is run for.
+  enum class Of { Pixel, Point };
+
   struct Argument {
     std::string name;
     std::string type; // "float" to "float4", "int", "bool" or "Picture"
@@ -22,6 +29,7 @@ struct PhShaderCode {
     // As many numbers as it is.
     int width() const;
   };
+  // ⚠️ Without the point itself, which comes first.
   std::vector<Argument> arguments;
   // What it returns: as an argument's type, or "void".
   std::string returns;
@@ -34,9 +42,14 @@ struct PhShaderCode {
   // Reads a picture smaller than it is: SampleLevel() of more than level 0.
   bool usesLevels = false;
 
+  // Mentions the clock (time, deltaTime, frame), or the step before
+  // (previous): a point's code has them without asking.
+  bool usesClock = false;
+  bool usesPrevious = false;
+
   // Not empty: it cannot be called, and why ("Line 3: ...").
   std::string error;
 
-  static PhShaderCode read(const std::string &code);
+  static PhShaderCode read(const std::string &code, Of of = Of::Pixel);
   static std::string at(int line, const std::string &message);
 };

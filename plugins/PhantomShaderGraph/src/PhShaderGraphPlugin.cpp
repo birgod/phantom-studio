@@ -4,6 +4,7 @@
 #include <core/PhLog.hpp>
 #include <core/PhProviderServer.hpp>
 #include <os/PhFilePath.hpp>
+#include <render/PhPointCode.hpp>
 #include <resource/PhResourceServer.hpp>
 #include <resource/graph/PhCompiledGraphResource.hpp>
 #include "PhShaderCross.hpp"
@@ -25,7 +26,8 @@ bool PhShaderGraphPlugin::initialize() {
   providers->add<PhShaderGraphCompiler>(std::move(compiler));
   _initialized = true;
 
-  // The graphs already open waited for a compiler.
+  // The graphs and the code already open waited for a compiler.
+  PhPointCode::buildAll();
   if (auto *resources = PhEngine::instance().findSubsystem<PhResourceServer>())
     for (const std::string &id : resources->createdIds())
       if (auto graph = std::dynamic_pointer_cast<PhCompiledGraphResource>(

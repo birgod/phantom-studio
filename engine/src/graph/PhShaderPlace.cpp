@@ -1,0 +1,85 @@
+#include "graph/PhShaderPlace.hpp"
+
+#include "os/PhFilePath.hpp"
+#include "plugin/PhPluginManifest.hpp"
+
+#include <algorithm>
+#include <atomic>
+#include <cstdint>
+#include <format>
+#include <string_view>
+#include <system_error>
+
+namespace fs = std::filesystem;
+
+namespace {
+
+// The platform's form of a shader, which PhGpuShader and PhGpuComputePipeline
+// read a ".spv" path as.
+std::string_view extensionOf(PhShaderPlace::Stage stage) {
+  const bool compute = stage == PhShaderPlace::Stage::Compute;
+#if defined(PH_PLATFORM_WINDOWS)
+  return compute ? ".comp.dxil" : ".frag.dxil";
+#elif defined(PH_PLATFORM_MACOS)
+  return compute ? ".comp.msl" : ".frag.msl";
+#else
+  return compute ? ".comp.spv" : ".frag.spv";
+#endif
+}
+
+} // namespace
+
+PhShaderPlace PhShaderPlace::of(const std::string &id) {
+  // Without a project there is no folder of its to write into.
+  const std::string root =
+      PhFilePath::isProjectRootChosen() ? "project://.phantom" : "cache://";
+  PhShaderPlace place;
+  place.name = std::format("{}/shaders/{}/{}", root,
+                           PhPluginManifest::platformTag(), id);
+  place.folder = PhFilePath::resolve(place.name);
+  return place;
+}
+
+fs::path PhShaderPlace::file(const std::string &key, Stage stage) const {
+  return folder / (key + std::string(extensionOf(stage)));
+}
+
+std::vector<PhShaderGraphIssue>
+PhShaderPlace::compile(const PhShaderGraphCompiler &compiler,
+                       const PhShaderGraphCompiler::PassSource &shader,
+                       Stage stage) const {
+  std::error_code error;
+  const fs::path target = file(shader.key, stage);
+  if (fs::exists(target, error))
+    return {};
+  // Under another name until it is whole: a program killed while compiling
+  // would otherwise find half a shader under the right one. One of its own:
+  // code undone and redone may be compiled twice at once.
+  static std::atomic<uint32_t> count = 0;
+  const fs::path partial =
+      folder / std::format("{}.{}.partial", shader.key, ++count);
+  if (auto issues =
+          compiler.compile(shader.code, PhFilePath::toUtf8(partial), stage);
+      !issues.empty()) {
+    fs::remove(partial, error);
+    return issues;
+  }
+  fs::rename(partial, target, error);
+  if (error)
+    return {{"", std::format("Could not write {}: {}",
+                             PhFilePath::toUtf8(target), error.message())}};
+  return {};
+}
+
+void PhShaderPlace::removeOthers(const std::vector<std::string> &keys,
+                                 Stage stage) const {
+  const std::string_view extension = extensionOf(stage);
+  std::error_code error;
+  for (const auto &entry : fs::directory_iterator(folder, error)) {
+    const std::string name = PhFilePath::toUtf8(entry.path().filename());
+    if (name.ends_with(extension) &&
+        std::ranges::find(
+            keys, name.substr(0, name.size() - extension.size())) == keys.end())
+      fs::remove(entry.path(), error);
+  }
+}

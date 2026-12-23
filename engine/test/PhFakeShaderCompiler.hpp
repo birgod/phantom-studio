@@ -21,8 +21,11 @@ public:
         {"wear", "float", "", {0.125f}}};
     return source;
   }
+  PointSource readPoints(const std::string &) const override {
+    return {.code = {}, .key = "key", .program = {}, .error = {}};
+  }
   std::vector<PhShaderGraphIssue>
-  compile(const std::string &, const std::string &path) const override {
+  compile(const std::string &, const std::string &path, Stage) const override {
     std::ofstream(PhFilePath::fromUtf8(path)) << "shader";
     return {};
   }

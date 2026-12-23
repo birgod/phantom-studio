@@ -14,7 +14,7 @@ cmake -B build -DPH_ENABLE_SHADERGRAPH=ON
 
 ## Notes
 
-- An exported project does not carry the plugin (`[export] ship = false`), only the shaders compiled here.
+- An exported project does not carry the plugin (`[export] ship = false`), only the shaders compiled here. Code a script sets on a Point Code node as the project runs is not among them.
 - Compiled shaders are kept in the project's `.phantom/shaders/<platform>`, which is not committed. A project opened without the plugin on a machine that has none shows its graph materials in a flat placeholder colour and its layers as they are without the graph.
 - A graph shades the pixels of a mesh and does not move its vertices. Shadows are those of the whole mesh, whatever opacity the graph works out.
 - Colours are linear in a material's graph, and as seen on screen in a layer's.
@@ -47,6 +47,21 @@ cmake -B build -DPH_ENABLE_SHADERGRAPH=ON
 
   The arguments of `main` are the inputs: `float` to `float4`, `int`, `bool` and, for a layer, `Picture`. With nothing wired in, one is its value after `=`, or 0; `float2 uv` is where the pixel is, and a Picture the layer's own. What `main` returns is the output `out` (and `alpha`, the fourth number of a `float4`), and each `out` argument is one more. A Picture has `Sample(uv)`, `SampleLevel(uv, level)`, `Load(pixel)` for one pixel as it is, and `Size()` in pixels; colours are as Sample's are.
 - Around `main` there can be functions, structs, `#define` and `static const` values, seen by that node alone, but no `#include`, `cbuffer` or textures. What is wrong is said at the node, with the line. GLSL is to be rewritten: `vec2` is `float2`, `mix` is `lerp`, `fract` is `frac`, `mod` of a positive number `fmod`, and v goes down.
+- A **Point Code** node, in a scene's graph under Points, is HLSL run for every point that stays on the GPU:
+
+  ```hlsl
+  void main(inout Point p, float pull = 1.0, float3 to)
+  {
+      if (frame > 0)
+          p = previous();
+      p.velocity += (to - p.position) * pull * deltaTime;
+      p.position += p.velocity * deltaTime;
+  }
+  ```
+
+  `p` comes in as the points wired in are, and goes on as `main` leaves it: `position`, `size` (0 is not shown), `rotation` (a quaternion), `color`, `velocity`, `intensity` and `custom`, four numbers for any use. The arguments after it, up to 16, are the inputs: `float` to `float4`, `int` or `bool`. With nothing wired in, the points are as many as Count says, all at the origin.
+- A point's code has without asking: `index` and `count`; `time`, `deltaTime` and `frame`, 0 in the first step; `previous()`, the point as the step before left it, and `previous(i)` and `incoming(i)`, another point (past the last, one that is not shown); `random(n)`, another number from 0 to 1 for each point and `n`, always the same; `noise(p)`, about -1 to 1, and `swirl(p)`, a flow that never bunches up; `turnAbout(axis, radians)`, `turnBy(rotation, vector)` and `turnAfter(last, first)`.
+- Code that uses the clock or `previous` is run every frame, or as often a second as Step Rate says, which gives the same at any frame rate; other code only when something that comes in changes. `previous` begins anew with the scene and with `reset`.
 - ⚠️ Code runs on the GPU as it is written. A loop that does not end, or takes too long, can hang the GPU, the whole computer's: save before trying one.
 - A timeline keys the values a layer's graph names, on the layer's Shader Graph component. It cannot reach those of a material, which is an asset and no object of the scene.
 - Up to 12 textures a graph (16 when Unlit) and 64 values. A layer reads up to 15 textures and pictures at once, in each of its passes.

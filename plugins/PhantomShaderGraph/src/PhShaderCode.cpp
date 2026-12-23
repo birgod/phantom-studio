@@ -35,6 +35,12 @@ public:
   std::vector<Token> tokens;
   std::vector<std::string> macros;
 
+  // Whether the code has the word, a macro of it too.
+  bool mentions(std::string_view word) const {
+    return std::ranges::find(tokens, word, &Token::text) != tokens.end() ||
+           std::ranges::find(_told, word) != _told.end();
+  }
+
   void run() {
     bool lineStart = true;
     while (_at < _code.size()) {
@@ -119,9 +125,15 @@ private:
       if (std::string name = word();
           !name.empty() && std::ranges::find(macros, name) == macros.end())
         macros.push_back(std::move(name));
+    while (!told.empty())
+      if (std::string name = word(); !name.empty())
+        _told.push_back(std::move(name));
+      else
+        told.remove_prefix(1);
   }
 
   std::string_view _code;
+  std::vector<std::string> _told; // the words of what is for the preprocessor
   size_t _at = 0;
   int _line = 1;
 };
@@ -176,26 +188,35 @@ std::string_view hlslFor(std::string_view type) {
   return {};
 }
 
-void checkType(const Token &type) {
-  if (std::ranges::find(kTypes, type.text) != kTypes.end())
+void checkType(const Token &type, PhShaderCode::Of of) {
+  const bool pictures = of == PhShaderCode::Of::Pixel;
+  if (std::ranges::find(kTypes, type.text) != kTypes.end() &&
+      (pictures || type.text != "Picture"))
     return;
-  if (const auto hlsl = hlslFor(type.text); !hlsl.empty())
+  if (const auto hlsl = hlslFor(type.text);
+      !hlsl.empty() && (pictures || hlsl != "Picture"))
     throw Error{type.line,
                 std::format("Write {} for {} here", hlsl, type.text)};
   throw Error{type.line,
               std::format("A pin cannot be a {}: float, float2, float3, "
-                          "float4, int, bool or Picture",
-                          type.text)};
+                          "float4, int{}",
+                          type.text,
+                          pictures ? ", bool or Picture" : " or bool")};
 }
 
 // Of the tokens from `begin` up to `end`, which are one argument's.
 PhShaderCode::Argument argumentFrom(const std::string &code,
                                     const std::vector<Token> &tokens,
-                                    size_t begin, size_t end) {
+                                    size_t begin, size_t end,
+                                    PhShaderCode::Of of) {
+  const bool point = of == PhShaderCode::Of::Point;
   PhShaderCode::Argument argument;
   size_t at = begin;
   for (; at < end; ++at) {
     const std::string_view word = tokens[at].text;
+    if (point && (word == "out" || word == "inout"))
+      throw Error{tokens[at].line, "Only the point goes back out: what is to "
+                                   "go on with it can be in its custom"};
     if (word == "out")
       argument.output = true;
     else if (word == "inout")
@@ -207,16 +228,21 @@ PhShaderCode::Argument argumentFrom(const std::string &code,
   const int line = tokens[std::min(at, tokens.size() - 1)].line;
   if (at + 1 >= end || !isName(tokens[at]) || !isName(tokens[at + 1]))
     throw Error{line, "An argument is a type and a name: float amount"};
-  checkType(tokens[at]);
+  checkType(tokens[at], of);
   argument.type = tokens[at].text;
   argument.name = tokens[at + 1].text;
   argument.line = line;
   if (argument.output && argument.isPicture())
     throw Error{line, "A Picture only goes in: give a float4 back, and wire it "
                       "into a Pass"};
-  // The node's own property, which the pin would be taken for.
-  if (argument.name == "code")
-    throw Error{line, "An argument cannot be called code"};
+  // The node's own properties and pins, which the pin would be taken for.
+  constexpr std::string_view kOfPoints[] = {"points", "reset", "count",
+                                            "stepRate"};
+  if (argument.name == "code" ||
+      (point && std::ranges::find(kOfPoints, argument.name) !=
+                    std::ranges::end(kOfPoints)))
+    throw Error{line,
+                std::format("An argument cannot be called {}", argument.name)};
   at += 2;
   if (at == end)
     return argument;
@@ -278,7 +304,18 @@ bool usesLevels(const std::vector<Token> &tokens) {
   return false;
 }
 
-PhShaderCode understood(const std::string &code) {
+constexpr const char *kPointMain = "void main(inout Point p) { ... }";
+
+// The first argument of a point's main, up to `end`.
+void checkPoint(const std::vector<Token> &tokens, size_t begin, size_t end) {
+  if (end - begin != 3 || tokens[begin].text != "inout" ||
+      tokens[begin + 1].text != "Point" || !isName(tokens[begin + 2]))
+    throw Error{tokens[begin].line,
+                std::format("The first argument is the point: {}", kPointMain)};
+}
+
+PhShaderCode understood(const std::string &code, PhShaderCode::Of of) {
+  const bool point = of == PhShaderCode::Of::Point;
   Reader reader(code);
   reader.run();
   const std::vector<Token> &tokens = reader.tokens;
@@ -306,8 +343,12 @@ PhShaderCode understood(const std::string &code) {
                       "After the arguments of main comes a {"};
         arguments = {i, close};
         const Token &type = tokens[i - 2];
+        if (point && type.text != "void")
+          throw Error{type.line,
+                      std::format("The point goes back by being written to: {}",
+                                  kPointMain)};
         if (type.text != "void")
-          checkType(type);
+          checkType(type, of);
         if (type.text == "Picture")
           throw Error{type.line, "Give a float4 back, and wire it into a Pass"};
         result.returns = type.text;
@@ -326,10 +367,13 @@ PhShaderCode understood(const std::string &code) {
   if (begin < tokens.size())
     throw Error{tokens.back().line, "Something is missing at the end: a ;"};
   if (!arguments)
-    throw Error{1, "Write a main: float4 main(float2 uv) { ... }"};
+    throw Error{
+        1, std::format("Write a main: {}",
+                       point ? kPointMain : "float4 main(float2 uv) { ... }")};
 
   const auto [open, close] = *arguments;
   begin = open + 1;
+  bool first = point;
   for (size_t i = begin; i <= close; ++i) {
     if (closing(tokens[i])) {
       i = closeOf(tokens, i);
@@ -337,15 +381,23 @@ PhShaderCode understood(const std::string &code) {
     }
     if (i < close && tokens[i].text != ",")
       continue;
+    if (std::exchange(first, false)) {
+      checkPoint(tokens, begin, i);
+      begin = i + 1;
+      if (i == close)
+        break;
+      continue;
+    }
     // main() has none.
-    if (i == close && begin == close && result.arguments.empty())
+    if (!point && i == close && begin == close && result.arguments.empty())
       break;
     // main(void) has none either.
-    if (i == close && begin + 1 == close && tokens[begin].text == "void")
+    if (!point && i == close && begin + 1 == close &&
+        tokens[begin].text == "void")
       break;
     if (begin == i)
       throw Error{tokens[i].line, "There is an argument missing here"};
-    auto argument = argumentFrom(code, tokens, begin, i);
+    auto argument = argumentFrom(code, tokens, begin, i, of);
     if (std::ranges::find(result.arguments, argument.name,
                           &PhShaderCode::Argument::name) !=
         result.arguments.end())
@@ -363,12 +415,15 @@ PhShaderCode understood(const std::string &code) {
     result.arguments.push_back(std::move(argument));
     begin = i + 1;
   }
-  if (result.returns == "void" &&
+  if (!point && result.returns == "void" &&
       std::ranges::none_of(result.arguments, &PhShaderCode::Argument::output))
     throw Error{tokens[open].line,
                 "main gives nothing back: return a value, or have an argument "
                 "with out"};
   result.usesLevels = usesLevels(tokens);
+  result.usesPrevious = reader.mentions("previous");
+  result.usesClock = reader.mentions("time") || reader.mentions("deltaTime") ||
+                     reader.mentions("frame");
   return result;
 }
 
@@ -382,9 +437,9 @@ std::string PhShaderCode::at(int line, const std::string &message) {
   return std::format("Line {}: {}", line, message);
 }
 
-PhShaderCode PhShaderCode::read(const std::string &code) {
+PhShaderCode PhShaderCode::read(const std::string &code, Of of) {
   try {
-    return understood(code);
+    return understood(code, of);
   } catch (const Error &error) {
     PhShaderCode result;
     result.error = at(error.line, error.message);

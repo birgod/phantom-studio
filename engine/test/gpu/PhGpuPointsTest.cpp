@@ -586,6 +586,7 @@ TEST_F(PhGpuPointsTest, ASurveyCountsWhatIsShown) {
       sum += p.position.toEigen().cast<double>();
     }
     EXPECT_EQ(result.count, count);
+    EXPECT_EQ(result.largest, 1.0f);
     EXPECT_TRUE(near(result.min, box.min, 0.0f)) << count;
     EXPECT_TRUE(near(result.max, box.max, 0.0f)) << count;
     EXPECT_TRUE(

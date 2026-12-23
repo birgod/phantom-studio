@@ -649,6 +649,7 @@ std::optional<PhPointSurvey::Result> PhPointSurvey::take() {
         PhVector3f(part.sum[0] * each, part.sum[1] * each, part.sum[2] * each);
     result.min = PhVector3f(part.low[0], part.low[1], part.low[2]);
     result.max = PhVector3f(part.high[0], part.high[1], part.high[2]);
+    result.largest = part.high[3];
   }
   return result;
 }

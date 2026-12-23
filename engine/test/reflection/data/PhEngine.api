@@ -1672,6 +1672,12 @@ type Graph.PointCloudSensorNode : SensorNode
 type Graph.PointCloudToResourceNode : GraphNode
   constructor()
   property pointCloud: Ref<PointCloudResource>
+type Graph.PointCodeNode : GraphNode
+  constructor()
+  property code: string
+  property count: int
+  property status: Diagnostic [readonly]
+  property stepRate: float [Hz]
 type Graph.PointsFromDepthNode : GraphNode
   constructor()
   property axes: SensorAxes
@@ -7862,6 +7868,10 @@ node PointCloudSensorNode
   output timestamp: number
 node PointCloudToResourceNode
   input pointCloud: pointCloud
+node PointCodeNode
+  input points: points
+  input reset: exec
+  output points: points
 node PointsFromDepthNode
   input frame: depthFrame
   output points: points

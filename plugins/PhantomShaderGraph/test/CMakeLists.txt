@@ -3,7 +3,7 @@ file(GLOB PH_SHADER_GRAPH_SOURCES CONFIGURE_DEPENDS
 list(FILTER PH_SHADER_GRAPH_SOURCES EXCLUDE REGEX "PhShaderGraphPlugin\\.cpp$")
 
 foreach(test IN ITEMS PhantomShaderGraphTest PhantomLayerShaderTest
-        PhantomShaderCodeTest)
+        PhantomShaderCodeTest PhantomPointCodeTest)
     add_executable(${test}
         ${CMAKE_CURRENT_SOURCE_DIR}/${test}.cpp
         ${PH_SHADER_GRAPH_SOURCES}

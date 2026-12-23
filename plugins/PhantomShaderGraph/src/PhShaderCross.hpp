@@ -15,13 +15,18 @@ public:
   std::string version() const override { return _version; }
   Source generate(const PhArchive &model,
                   const std::string &family) const override;
-  std::vector<PhShaderGraphIssue>
-  compile(const std::string &code, const std::string &path) const override;
+  PointSource readPoints(const std::string &code) const override;
+  std::vector<PhShaderGraphIssue> compile(const std::string &code,
+                                          const std::string &path,
+                                          Stage stage) const override;
 
   // Whether the tool is there.
   bool isAvailable() const;
 
 private:
+  // The name of all that `code` comes out as, by this compiler here.
+  std::string keyOf(const std::string &code) const;
+
   std::string _tool;
   std::string _headers;
   std::string _version;

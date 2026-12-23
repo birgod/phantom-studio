@@ -57,8 +57,10 @@ public:
     source.program.textures = {{"picture", "texture2d", "", {}}};
     return source;
   }
-  std::vector<PhShaderGraphIssue>
-  compile(const std::string &code, const std::string &path) const override {
+  PointSource readPoints(const std::string &) const override { return {}; }
+  std::vector<PhShaderGraphIssue> compile(const std::string &code,
+                                          const std::string &path,
+                                          Stage) const override {
     ++compiled;
     if (code == "bad")
       return {{"node", "does not compile"}};

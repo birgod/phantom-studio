@@ -15,6 +15,7 @@
 #include "plugin/PhPluginSettings.hpp"
 #include "reflection/PhReflection.hpp"
 #include "reflection/PhTypeInfo.hpp"
+#include "render/PhPointCode.hpp"
 #include "resource/graph/PhCompiledGraphResource.hpp"
 #include "scene/PhSceneServer.hpp"
 #include "scripting/PhScriptingServer.hpp"
@@ -100,6 +101,8 @@ struct Planner {
   std::map<std::string, std::string> compiledLanguages;
   bool hasMovies = false;
   std::vector<fs::path> shaderGraphs; // their .asset files
+  // The code of its Point Code nodes, and where it is.
+  std::map<std::string, std::string> pointCodes;
 
   std::string relative(const fs::path &path) const {
     return PhFilePath::toUtf8(path.lexically_relative(root));
@@ -165,6 +168,9 @@ struct Planner {
     if (const PhArchive *declared = node.find("__type");
         declared && declared->isString()) {
       type(declared->asString(), where);
+      if (const PhArchive *code = node.find("code");
+          code && code->isString() && declared->asString() == "PointCodeNode")
+        pointCodes.emplace(code->asString(), where);
       owner = PhTypeRegistry::findType(declared->asString());
     }
 
@@ -275,9 +281,9 @@ struct Planner {
     }
   }
 
-  // The shaders of the project's graphs, compiled here: the machine that runs
-  // the export has no compiler. One made on another machine, or never opened on
-  // this one, has none yet.
+  // The shaders of the project's graphs and points, compiled here: the machine
+  // that runs the export has no compiler. One made on another machine, or never
+  // opened on this one, has none yet.
   void shaders() {
     auto &assets = PhEngine::instance().getSubsystem<PhAssetServer>();
     std::vector<
@@ -295,16 +301,29 @@ struct Planner {
       graph->load();
       graphs.emplace_back(relative(path), std::move(graph));
     }
+    std::vector<std::pair<std::string, std::shared_ptr<PhPointCode>>> codes;
+    for (const auto &[text, where] : pointCodes) {
+      codes.emplace_back(where, PhPointCode::of(text));
+      codes.back().second->build();
+    }
+    const auto tell = [&](const std::string &where,
+                          const PhDiagnostic &status) {
+      if (status.severity == PhSeverity::Error)
+        report.errors.push_back(std::format("{}: {}", where, status.message));
+      else if (status.severity == PhSeverity::Warning)
+        report.warnings.push_back(std::format("{}: {}", where, status.message));
+    };
+    for (const auto &[where, code] : codes)
+      if (code->waitBuilt(kShaderTimeout))
+        tell(where, code->status());
+      else
+        report.errors.push_back(std::format("{} is still compiling", where));
     for (const auto &[where, graph] : graphs) {
       if (!graph->waitBuilt(kShaderTimeout)) {
         report.errors.push_back(std::format("{} is still compiling", where));
         continue;
       }
-      const PhDiagnostic status = graph->status();
-      if (status.severity == PhSeverity::Error)
-        report.errors.push_back(std::format("{}: {}", where, status.message));
-      else if (status.severity == PhSeverity::Warning)
-        report.warnings.push_back(std::format("{}: {}", where, status.message));
+      tell(where, graph->status());
     }
   }
 

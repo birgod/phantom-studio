@@ -130,6 +130,7 @@ public:
     PhVector3f center{0.0f, 0.0f, 0.0f};
     PhVector3f min{0.0f, 0.0f, 0.0f};
     PhVector3f max{0.0f, 0.0f, 0.0f};
+    float largest = 0.0f; // the size of the largest
   };
 
   PhPointSurvey();

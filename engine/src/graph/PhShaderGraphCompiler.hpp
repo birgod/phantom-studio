@@ -118,6 +118,35 @@ struct PhShaderGraphProgram {
   }
 };
 
+// Compiled code of one point (PhPointCode): a compute shader that runs it for
+// 64 points a group, and what to bind for it.
+//
+//   t0  the points that come in (points.hlsli)
+//   t1  those of the step before, with usesPrevious alone
+//   u0  the points it makes
+//   b0  uint4  how many points there are (x), the number of the step (y), a bit
+//              per value: given at all (z)
+//       uint4  how many points came in (x), and in the step before (y)
+//       float4 time in seconds (x), seconds since the step before (y)
+//       uint4 per value, in the order of `values`: floats by their bits, an int
+//              and a bool as they are
+struct PhPointProgram {
+  struct Value {
+    std::string name;
+    std::string type; // "float" to "float4", "int" or "bool"
+    bool operator==(const Value &) const = default;
+  };
+  // Its path without the stage or an extension.
+  std::string shader;
+  std::vector<Value> values;
+  // Reads the clock or the step before, so the points change though nothing
+  // that comes in does.
+  bool goesOn = false;
+  bool usesPrevious = false;
+
+  static constexpr size_t MaxValues = 16;
+};
+
 // Something wrong with a graph, and at which of its nodes (an id; empty when it
 // is the graph as a whole).
 struct PhShaderGraphIssue {
@@ -152,6 +181,18 @@ public:
     std::vector<PhShaderGraphIssue> issues;
   };
 
+  enum class Stage { Fragment, Compute };
+
+  // What code of one point takes, and the shader it is made into.
+  struct PointSource {
+    // As Source has them.
+    std::string code;
+    std::string key;
+    PhPointProgram program;
+    // Not empty: it cannot be read, and why ("Line 3: ...").
+    std::string error;
+  };
+
   // Changes when the same graph may come out differently (its headers, its
   // compiler): what was compiled by another is compiled again.
   virtual std::string version() const = 0;
@@ -160,8 +201,11 @@ public:
   // may be open.
   virtual Source generate(const PhArchive &model,
                           const std::string &family) const = 0;
+  // `code` as someone wrote it. Reads and does not compile, so it is quick.
+  virtual PointSource readPoints(const std::string &code) const = 0;
   // Compiles the text of one shader for this platform into `path` (its folder
   // exists), whatever the extension. What is wrong, nothing when it was made.
-  virtual std::vector<PhShaderGraphIssue>
-  compile(const std::string &code, const std::string &path) const = 0;
+  virtual std::vector<PhShaderGraphIssue> compile(const std::string &code,
+                                                  const std::string &path,
+                                                  Stage stage) const = 0;
 };

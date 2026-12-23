@@ -1,4 +1,5 @@
-// How many points are shown, the sum of where they are and the box they are in
+// How many points are shown, the sum of where they are, the box they are in and
+// the size of the largest
 // (PhPointSurvey): a group of 256 to one part of 48 bytes, and so on of the
 // parts until there is one.
 
@@ -19,6 +20,7 @@ struct Part
     uint count;
     float3 low;
     float3 high;
+    float largest;
 };
 
 static const float kFar = 3.4e38;
@@ -30,6 +32,7 @@ Part nothing()
     part.count = 0;
     part.low = kFar;
     part.high = -kFar;
+    part.largest = 0;
     return part;
 }
 
@@ -42,6 +45,7 @@ Part partOf(uint i)
     part.count = from.Load(at + 12);
     part.low = asfloat(from.Load3(at + 16));
     part.high = asfloat(from.Load3(at + 32));
+    part.largest = asfloat(from.Load(at + 44));
     return part;
 #else
     Part part = nothing();
@@ -49,6 +53,7 @@ Part partOf(uint i)
     if (positionSize.w > 0.0) {
         part.sum = part.low = part.high = positionSize.xyz;
         part.count = 1;
+        part.largest = positionSize.w;
     }
     return part;
 #endif
@@ -60,6 +65,7 @@ Part together(Part a, Part b)
     a.count += b.count;
     a.low = min(a.low, b.low);
     a.high = max(a.high, b.high);
+    a.largest = max(a.largest, b.largest);
     return a;
 }
 
@@ -83,5 +89,5 @@ void main(uint3 group : SV_GroupID, uint thread : SV_GroupIndex)
     const uint at = group.x * 48;
     parts.Store4(at, uint4(asuint(part.sum), part.count));
     parts.Store4(at + 16, uint4(asuint(part.low), 0));
-    parts.Store4(at + 32, uint4(asuint(part.high), 0));
+    parts.Store4(at + 32, uint4(asuint(part.high), asuint(part.largest)));
 }

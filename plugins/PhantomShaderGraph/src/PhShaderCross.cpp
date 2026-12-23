@@ -8,6 +8,7 @@
 #include <os/PhProcess.hpp>
 #include <plugin/PhPluginManifest.hpp>
 #include <serialization/PhIdRemap.hpp>
+#include "PhPointSource.hpp"
 #include "PhShaderCode.hpp"
 #include "PhShaderWriter.hpp"
 
@@ -118,8 +119,7 @@ PhShaderCross::generate(const PhArchive &model,
       from = (*it)[0].second;
     }
     code = restored.append(from, code.cend());
-    return hashOf(code + _version + PhPluginManifest::platformTag())
-        .substr(0, 32);
+    return keyOf(code);
   };
   source.key = finish(source.code);
   for (PassSource &pass : source.passes)
@@ -127,8 +127,22 @@ PhShaderCross::generate(const PhArchive &model,
   return source;
 }
 
-std::vector<PhShaderGraphIssue>
-PhShaderCross::compile(const std::string &code, const std::string &path) const {
+std::string PhShaderCross::keyOf(const std::string &code) const {
+  return hashOf(code + _version + PhPluginManifest::platformTag())
+      .substr(0, 32);
+}
+
+PhShaderGraphCompiler::PointSource
+PhShaderCross::readPoints(const std::string &code) const {
+  PointSource source = phPointSource(code);
+  if (source.error.empty())
+    source.key = keyOf(source.code);
+  return source;
+}
+
+std::vector<PhShaderGraphIssue> PhShaderCross::compile(const std::string &code,
+                                                       const std::string &path,
+                                                       Stage stage) const {
   const std::string text = path + ".hlsl";
   struct Remove {
     const std::string &path;
@@ -152,8 +166,9 @@ PhShaderCross::compile(const std::string &code, const std::string &path) const {
   arguments.insert(arguments.end(), {"--dest", "SPIRV"});
 #endif
   arguments.insert(arguments.end(),
-                   {"--stage", "fragment", "--entrypoint", "main", "--include",
-                    _headers, "--output", path});
+                   {"--stage", stage == Stage::Compute ? "compute" : "fragment",
+                    "--entrypoint", "main", "--include", _headers, "--output",
+                    path});
 
   PhProcess tool;
   if (!tool.start(_tool, arguments))
