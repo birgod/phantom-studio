@@ -182,6 +182,19 @@ set_target_properties(PhGpuPointsTest PROPERTIES
 # Holds its own GPU device: one render test at a time (see the top).
 ph_gtest_discover_tests(PhGpuPointsTest PROPERTIES ${PH_GPU_TEST})
 
+add_executable(PhNearPointsTest ${CMAKE_CURRENT_SOURCE_DIR}/PhNearPointsTest.cpp)
+
+target_link_libraries(PhNearPointsTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhNearPointsTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+# Holds its own GPU device: one render test at a time (see the top).
+ph_gtest_discover_tests(PhNearPointsTest PROPERTIES ${PH_GPU_TEST})
+
 add_executable(PhParticleMeshRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhParticleMeshRenderTest.cpp)
 
 target_link_libraries(PhParticleMeshRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)

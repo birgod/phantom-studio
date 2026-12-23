@@ -14,6 +14,7 @@
 #include "render/PhFog.hpp"
 #include "render/PhGpuSort.hpp"
 #include "render/PhMeshPlacements.hpp"
+#include "render/PhPointGrid.hpp"
 #include "render/PhSceneDepth.hpp"
 #include "render/PhSight.hpp"
 
@@ -46,6 +47,8 @@ constexpr uint32_t kTrailPointBytes = 12;
 constexpr uint64_t kParticlesPerFrame = 8'000'000;
 constexpr size_t kLeastSteps = 4;
 constexpr size_t kMostSteps = 240;
+// How many of them one costs that looks for those near it.
+constexpr uint64_t kFlockingCost = 16;
 // Two ways of adding frames up to the same moment differ by this much.
 constexpr double kSameMoment = 1e-6;
 
@@ -72,8 +75,10 @@ struct StepUniform {
   float rebound[2];
   float meeting[4];
   uint32_t pulled[4];
+  float flocking[4];
+  float cruising[4];
 };
-static_assert(sizeof(StepUniform) == 528);
+static_assert(sizeof(StepUniform) == 560);
 
 // As particle_collide.hlsli reads it.
 struct ColliderEntry {
@@ -148,6 +153,12 @@ struct PlaceUniform {
 };
 static_assert(sizeof(PlaceUniform) == 128);
 
+struct PointsUniform {
+  uint32_t range[4];
+  float looks[4];
+  bool operator==(const PointsUniform &) const = default;
+};
+
 float radians(float degrees) {
   return degrees * std::numbers::pi_v<float> / 180.0f;
 }
@@ -200,6 +211,7 @@ struct PipelineCache {
   std::array<std::unique_ptr<PhGpuComputePipeline>, 4> steps; // [source]
   std::unique_ptr<PhGpuComputePipeline> keys;
   std::unique_ptr<PhGpuComputePipeline> place;
+  std::unique_ptr<PhGpuComputePipeline> points;
   // [form][textured][soft]
   std::array<std::array<std::array<std::unique_ptr<PhGpuShader>, 2>, 2>, 3>
       shaders;
@@ -230,6 +242,7 @@ void dropAtTeardown(PipelineCache &cache) {
       step.reset();
     dropped.keys.reset();
     dropped.place.reset();
+    dropped.points.reset();
     dropped.draws.clear();
     dropped.shaders = {};
     dropped.teardownServer = nullptr;
@@ -247,19 +260,19 @@ PhGpuComputePipeline *stepPipeline(PhGpuDevice &device,
   dropAtTeardown(cache);
   auto made = device.newComputePipeline();
   PhGpuComputePipeline::Desc desc;
-  // The table over life, the colliders, the forces.
-  desc.readOnlyStorageBuffers = 3;
+  // The table over life, the colliders, the forces, the grid's two.
+  desc.readOnlyStorageBuffers = 5;
   switch (kind) {
   case Kind::None:
     desc.path = "exe://shader/particles.comp.spv";
     break;
   case Kind::Mesh:
     desc.path = "exe://shader/particles_mesh.comp.spv";
-    desc.readOnlyStorageBuffers = 5;
+    desc.readOnlyStorageBuffers = 7;
     break;
   case Kind::Points:
     desc.path = "exe://shader/particles_points.comp.spv";
-    desc.readOnlyStorageBuffers = 4;
+    desc.readOnlyStorageBuffers = 6;
     break;
   case Kind::Texture:
     desc.path = "exe://shader/particles_texture.comp.spv";
@@ -412,6 +425,8 @@ struct PhParticleSystem::Impl {
   // What `placed` holds, and how many times it has changed.
   std::optional<PlaceUniform> placedFor;
   uint64_t placedVersion = 0;
+  // What `links` were found for.
+  std::optional<PointsUniform> linkedFor;
 
   // ── The GPU's ─────────────────────────────────────────────────────────────
   std::unique_ptr<PhGpuBuffer> particles;
@@ -420,8 +435,11 @@ struct PhParticleSystem::Impl {
   std::unique_ptr<PhGpuBuffer> table;
   std::unique_ptr<PhGpuBuffer> colliders; // ColliderEntry
   std::unique_ptr<PhGpuBuffer> forces;    // ForceEntry
+  PhPointGrid grid;                       // of those alive before a step
   std::unique_ptr<PhGpuBuffer> order;     // PhGpuSort's pairs
   std::unique_ptr<PhGpuBuffer> placed;    // PhMeshPlacements
+  std::unique_ptr<PhGpuBuffer> points;    // PhGpuPoint, for `links`
+  PhPointLinks links;
   bool tableStale = true;
 
   // How long something of one can be seen.
@@ -652,6 +670,14 @@ struct PhParticleSystem::Impl {
     u.meeting[1] =
         static_cast<float>((to.part - from.part) / PhParticleSystem::Step);
     u.meeting[2] = 0.5f * std::max(s.collisionSize * emitter.metres, 0.0f);
+    u.pulled[1] = s.isFlocking() ? 1 : 0;
+    u.flocking[0] = s.neighborDistance;
+    u.flocking[1] = s.repulsion;
+    u.flocking[2] = s.cohesion;
+    u.flocking[3] = std::max(s.alignment, 0.0f);
+    u.cruising[0] = std::max(s.cruiseSpeed, 0.0f);
+    // Not at once: what pushes them is to be seen.
+    u.cruising[1] = 2.0f;
     pending.push_back(u);
   }
 
@@ -686,6 +712,7 @@ struct PhParticleSystem::Impl {
     }
     tableStale = !table->update(bytesOf(entries));
     placedFor.reset();
+    linkedFor.reset();
     return !tableStale;
   }
 
@@ -776,6 +803,7 @@ void PhParticleSystem::setSettings(
     clear();
   _impl->settings = std::move(settings);
   _impl->tableStale = true;
+  _impl->linkedFor.reset();
   const auto capacity = static_cast<uint32_t>(std::clamp(
       _impl->settings->maxParticles, 1, PhParticleSettings::MaxParticles));
   // Every place changes with the size.
@@ -793,7 +821,9 @@ void PhParticleSystem::clear() {
   _impl->lastForces.clear();
   _impl->sortedFor.reset();
   _impl->placedFor.reset();
+  _impl->linkedFor.reset();
   _impl->overflowing = false;
+  _impl->links.clear();
 }
 
 void PhParticleSystem::moveTo(double seconds, const Emitter &emitter) {
@@ -895,6 +925,9 @@ bool PhParticleSystem::prepare(const Source &source,
   else if (kind == Kind::Points)
     read.push_back(source.points);
   read.insert(read.end(), {_impl->colliders.get(), _impl->forces.get()});
+  // The grid's two, made anew for each step. Without one the table stands in.
+  read.insert(read.end(), 2, _impl->table.get());
+  const std::span<PhGpuBuffer *> gridded = std::span(read).last(2);
   const bool linear =
       kind == Kind::Texture && phHoldsLinearLight(source.texture->format());
   uint64_t moved = 0;
@@ -902,7 +935,11 @@ bool PhParticleSystem::prepare(const Source &source,
   for (; taken < _impl->pending.size() && taken < kMostSteps; ++taken) {
     StepUniform &step = _impl->pending[taken];
     const uint32_t count = step.range[2];
-    if (taken >= kLeastSteps && moved + count > kParticlesPerFrame)
+    // Those that were there before it.
+    const uint32_t old = std::min(step.born[0], count);
+    const bool flocking = step.pulled[1] != 0 && old > 1;
+    const uint64_t cost = count * (flocking ? kFlockingCost : 1);
+    if (taken >= kLeastSteps && moved + cost > kParticlesPerFrame)
       break;
     if (count == 0)
       continue;
@@ -915,6 +952,21 @@ bool PhParticleSystem::prepare(const Source &source,
     step.sourcePicture[1] = source.premultiplied ? 1 : 0;
     step.met[0] = static_cast<uint32_t>(_impl->meets.size());
     step.pulled[0] = static_cast<uint32_t>(_impl->pulls.size());
+    step.pulled[1] = flocking ? 1 : 0;
+    if (flocking) {
+      PhPointGrid::Source alive;
+      alive.buffer = _impl->particles.get();
+      alive.particles = true;
+      alive.first = step.range[1];
+      alive.slots = step.range[3];
+      alive.count = old;
+      if (!_impl->grid.build(*commands, alive, step.flocking[0],
+                             _impl->capacity))
+        return false;
+      gridded[0] = _impl->grid.points();
+      gridded[1] = _impl->grid.places();
+      step.pulled[2] = _impl->grid.placeMask();
+    }
     // A pass each: a step goes on from the last one's result.
     if (!commands->beginComputePass(written, true))
       return false;
@@ -925,7 +977,7 @@ bool PhParticleSystem::prepare(const Source &source,
     commands->pushComputeUniformData(0, bytesOf(step));
     commands->dispatch((count + kThreads - 1) / kThreads);
     commands->endComputePass();
-    moved += count;
+    moved += cost;
   }
   if (own && !own->submit(false))
     return false;
@@ -934,6 +986,7 @@ bool PhParticleSystem::prepare(const Source &source,
   _impl->drawnCount = last.range[2];
   _impl->sortedFor.reset();
   _impl->placedFor.reset();
+  _impl->linkedFor.reset();
   _impl->pending.erase(_impl->pending.begin(),
                        _impl->pending.begin() + std::ptrdiff_t(taken));
   return true;
@@ -1088,7 +1141,25 @@ void PhParticleSystem::draw(PhGpuCommandBuffer &commands, const View &view,
     commands.bindIndexBuffer(*_impl->trailQuads, 0, false);
     commands.drawIndexed(kTrailPoints * 6, _impl->drawnCount, 0, 0, 0);
   }
-  if (view.trailsOnly)
+  if (!_impl->links.isEmpty()) {
+    PhPointLinks::View lines;
+    lines.colorFormat = view.colorFormat;
+    lines.hasDepth = view.hasDepth;
+    lines.sampleCount = view.sampleCount;
+    lines.model = view.model;
+    lines.viewProjection = view.viewProjection;
+    lines.cameraPosition = view.cameraPosition;
+    lines.viewportHeight = view.viewportHeight;
+    lines.fog = view.fog;
+    lines.sceneDepth = view.sceneDepth;
+    lines.softness = s.softness;
+    lines.width = s.linkWidth * modelScale;
+    lines.tint = view.tint;
+    lines.brightness = s.brightness;
+    lines.additive = additive;
+    _impl->links.draw(commands, lines);
+  }
+  if (view.bandsOnly)
     return;
   // Six vertices each rather than an instance each: many GPUs fill their
   // vertex batches from one instance at a time.
@@ -1156,6 +1227,65 @@ bool PhParticleSystem::place(const Placing &placing,
   return true;
 }
 
+bool PhParticleSystem::link(PhGpuCommandBuffer *given) {
+  const PhParticleSettings &s = *_impl->settings;
+  if (!(s.linkDistance > 0.0f) || s.linkMost < 1 || _impl->drawnCount < 2 ||
+      !_impl->particles || !_impl->table) {
+    _impl->links.clear();
+    _impl->linkedFor.reset();
+    return true;
+  }
+  PointsUniform u{};
+  u.range[0] = _impl->drawnSlot;
+  u.range[1] = _impl->capacity;
+  u.range[2] = std::min(_impl->drawnCount, PhPointLinks::MostPoints);
+  u.looks[0] = _impl->sinceDrawn();
+  // Held still, they stay.
+  if (_impl->linkedFor == u)
+    return true;
+  _impl->linkedFor.reset();
+  _impl->links.clear();
+  const uint32_t room = std::min(_impl->capacity, PhPointLinks::MostPoints);
+  PhGpuDevice *device = gpuDevice();
+  PhGpuComputePipeline *pipeline =
+      device ? readingPipeline(*device, &PipelineCache::points,
+                               "exe://shader/particle_points.comp.spv")
+             : nullptr;
+  if (!pipeline ||
+      !Impl::ensureStorage(*device, _impl->points, room * PhGpuPoints::Stride))
+    return false;
+  std::unique_ptr<PhGpuCommandBuffer> own;
+  if (!given)
+    own = device->acquireCommandBuffer();
+  PhGpuCommandBuffer *const commands = given ? given : own.get();
+  PhGpuBuffer *const written[] = {_impl->points.get()};
+  if (!commands || !commands->beginComputePass(written, true))
+    return false;
+  PhGpuBuffer *const read[] = {_impl->particles.get(), _impl->table.get()};
+  commands->bindComputePipeline(*pipeline);
+  commands->bindComputeStorageBuffers(0, read);
+  commands->pushComputeUniformData(0, bytesOf(u));
+  commands->dispatch((u.range[2] + kThreads - 1) / kThreads);
+  commands->endComputePass();
+  PhPointLinks::Finding finding;
+  finding.points = _impl->points.get();
+  finding.count = u.range[2];
+  finding.distance = s.linkDistance;
+  finding.most = s.linkMost;
+  finding.opacity = s.linkOpacity;
+  const bool found = _impl->links.find(*commands, finding, room);
+  if ((own && !own->submit(false)) || !found) {
+    _impl->links.clear();
+    return false;
+  }
+  _impl->linkedFor = u;
+  return true;
+}
+
+std::vector<PhPointLinks::Line> PhParticleSystem::readLinks() const {
+  return _impl->links.read();
+}
+
 PhMeshPlacements PhParticleSystem::placements() const {
   PhMeshPlacements placements;
   if (_impl->placedFor) {
@@ -1201,6 +1331,9 @@ void PhParticleSystem::release() {
   _impl->forces.reset();
   _impl->order.reset();
   _impl->placed.reset();
+  _impl->points.reset();
+  _impl->grid.release();
+  _impl->links.release();
   _impl->tableStale = true;
 }
 

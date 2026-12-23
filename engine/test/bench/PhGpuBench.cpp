@@ -214,6 +214,50 @@ void benchPoints(PhGpuDevice &device, int count) {
   });
 }
 
+// Those near one another, `near` of them round each on average.
+void benchNear(PhGpuDevice &device, int count, int near) {
+  const std::string name = std::format("near {}k by {}", count / 1000, near);
+  if (!wanted(name))
+    return;
+  constexpr float kDistance = 0.1f;
+  const float side = std::cbrt(float(count) * 4.18879f * kDistance * kDistance *
+                               kDistance / float(near));
+  PhParticleSettings s;
+  s.rate = 0.0f;
+  s.burst = s.maxParticles = count;
+  s.lifetime = PhVector2f(1000.0f, 1000.0f);
+  s.shape = PhParticleShape::Box;
+  s.shapeSize = PhVector3f(side, side, side);
+  s.speed = PhVector2f(0.0f, 0.0f);
+  s.neighborDistance = s.linkDistance = kDistance;
+  // Next to nothing, so that they stay as they are spread.
+  s.repulsion = 1e-6f;
+  PhParticleSystem system;
+  system.setSettings(std::make_shared<const PhParticleSettings>(s));
+  const PhParticleSystem::Emitter emitter;
+  double now = 0.1;
+  const auto settle = [&] {
+    system.moveTo(now, emitter);
+    do
+      system.prepare();
+    while (system.isBehind());
+    device.acquireCommandBuffer()->submit(true);
+  };
+  settle();
+  constexpr int kSteps = 4;
+  bench(name + ", a step", 20, kSteps, [&] {
+    now += kSteps * PhParticleSystem::Step;
+    settle();
+  });
+  now += 0.1 * PhParticleSystem::Step;
+  bench(name + ", linked", 20, 1, [&] {
+    // Another moment within the step, or there is nothing to do.
+    system.moveTo(now += 1e-6, emitter);
+    system.link();
+    device.acquireCommandBuffer()->submit(true);
+  });
+}
+
 void benchFog(PhGpuDevice &device, int lamps) {
   const std::string name =
       lamps > 0 ? std::format("fog with shafts of {}", lamps) : "fog";
@@ -291,6 +335,9 @@ int main(int argc, char **argv) {
       benchParticles(*device, 100'000, false, 0.0f, colliders);
     for (const int forces : {4, 32})
       benchParticles(*device, 100'000, false, 0.0f, 0, forces);
+    for (const int count : {10'000, 100'000, 1'000'000})
+      for (const int near : {5, 30})
+        benchNear(*device, count, near);
     for (const int lamps : {0, 1, 4})
       benchFog(*device, lamps);
     for (int count : {10'000, 100'000, 1'000'000})

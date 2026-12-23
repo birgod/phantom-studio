@@ -14,10 +14,9 @@
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/PhPlacedMeshDraw3d.hpp"
 #include "scene/3d/PhShapeOutline3d.hpp"
+#include "scene/3d/PhShownPoints3d.hpp"
 #include "scene/3d/components/PhMeshComponent3d.hpp"
 #include "scene/3d/components/PhParticleForceComponent3d.hpp"
-#include "scene/3d/components/PhPointCloudRendererComponent3d.hpp"
-#include "scene/3d/components/PhSensorComponent3d.hpp"
 #include "scene/3d/components/physics/PhColliderComponent3d.hpp"
 #include "scene/PhSceneMeta.hpp"
 
@@ -146,9 +145,10 @@ std::shared_ptr<PhMesh3dResource> PhParticleComponent3d::mesh() const {
   return shown ? shown->mesh().shared() : nullptr;
 }
 
-bool PhParticleComponent3d::hasTrails() const {
+bool PhParticleComponent3d::hasBands() const {
   const auto shown = particles();
-  return shown && shown->settings()->trail > 0.0f;
+  return shown && (shown->settings()->trail > 0.0f ||
+                   shown->settings()->linkDistance > 0.0f);
 }
 
 std::shared_ptr<PhSurfaceMaterial3dResource>
@@ -222,7 +222,7 @@ void PhParticleComponent3d::onUpdateContent() {
 
 bool PhParticleComponent3d::drawsInPass(PhRender3dPass pass) const {
   if (pass == PhRender3dPass::Transparent)
-    return !mesh() || material()->isTransparent() || hasTrails();
+    return !mesh() || material()->isTransparent() || hasBands();
   return pass == PhRender3dPass::Opaque && mesh() &&
          !material()->isTransparent();
 }
@@ -257,16 +257,10 @@ void PhParticleComponent3d::lateUpdateContent() {
       }
     } else {
       from.kind = Kind::Points;
-      if (auto *cloud =
-              owner->getComponent<PhPointCloudRendererComponent3d>()) {
-        if (auto *resource = cloud->pointCloud().get())
-          points = resource->takeDraw();
-      } else if (auto *sensor = owner->getComponent<PhSensorComponent3d>()) {
-        const auto shown = sensor->shownPoints();
-        if (shown.cloud)
-          points = shown.cloud->takeDraw();
-        fromWorld = fromWorld * shown.toNode;
-      }
+      const auto [cloud, toWorld] = PhShownPoints3d::of(*owner);
+      if (cloud)
+        points = cloud->takeDraw();
+      fromWorld = toWorld;
       from.points = points.buffer.get();
       from.layout = points.layout;
       from.count = points.count;
@@ -305,14 +299,14 @@ void PhParticleComponent3d::prepareView3d(const PhRender3dContext &context) {
 bool PhParticleComponent3d::readsSceneDepth() const {
   const auto shown = particles();
   return shown && shown->settings()->softness > 0.0f && liveCount() > 0 &&
-         (!mesh() || hasTrails());
+         (!mesh() || hasBands());
 }
 
 void PhParticleComponent3d::render3d(const PhRender3dContext &context) {
   const bool copies = mesh() != nullptr;
-  if (context.pass == PhRender3dPass::Transparent && (!copies || hasTrails())) {
+  if (context.pass == PhRender3dPass::Transparent && (!copies || hasBands())) {
     PhParticleSystem::View view = viewOf(context);
-    view.trailsOnly = copies;
+    view.bandsOnly = copies;
     drawParticles(context.commandBuffer, view);
   }
   if (copies)

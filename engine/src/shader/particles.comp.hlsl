@@ -30,17 +30,25 @@ ByteAddressBuffer sourcePoints : register(t1, space0);
 #if defined(PH_PARTICLES_FROM_MESH) || defined(PH_PARTICLES_FROM_POINTS) || defined(PH_PARTICLES_FROM_TEXTURE)
 #define PH_PARTICLES_FROM_SOURCE
 #endif
-// After the others, what they run into and what moves them.
+// After the others, what they run into and what moves them, then those alive by
+// where they are.
 #if defined(PH_PARTICLES_FROM_MESH)
 ByteAddressBuffer colliders : register(t3, space0);
 ByteAddressBuffer forces : register(t4, space0);
+#define PH_GRID_POINTS t5
+#define PH_GRID_PLACES t6
 #elif defined(PH_PARTICLES_FROM_SOURCE)
 ByteAddressBuffer colliders : register(t2, space0);
 ByteAddressBuffer forces : register(t3, space0);
+#define PH_GRID_POINTS t4
+#define PH_GRID_PLACES t5
 #else
 ByteAddressBuffer colliders : register(t1, space0);
 ByteAddressBuffer forces : register(t2, space0);
+#define PH_GRID_POINTS t3
+#define PH_GRID_PLACES t4
 #endif
+#include "point_grid.hlsli"
 #ifdef PH_PARTICLES_FROM_MESH
 #define PH_SURFACE_OF_MESH
 #endif
@@ -98,8 +106,15 @@ cbuffer Params : register(b0, space2)
     // x: where in the colliders' and the forces' frame the step begins; y: how
     // much of it goes by a second; z: a particle's radius, of its size.
     float4 meeting;
-    // x: how many forces there are.
+    // x: how many forces there are; y: they take notice of one another;
+    // z: the grid's places, less one.
     uint4 pulled;
+    // x: how near they are when they do; y: repulsion; z: cohesion; w: how
+    // fast they take after one another's velocity, a second.
+    float4 flocking;
+    // x: the speed they keep up, 0 for none; y: how fast they come to it, a
+    // second.
+    float4 cruising;
 };
 
 #include "particle_collide.hlsli"
@@ -233,6 +248,7 @@ bool originOf(inout Random random, out Origin origin)
 #endif
 
 #include "particle_forces.hlsli"
+#include "particle_flock.hlsli"
 
 // On the size and the speed.
 float2 factorsAt(float u)
@@ -360,9 +376,26 @@ void main(uint3 id : SV_DispatchThreadID)
             drag += pull.grip;
         }
     }
+    // Those born in this step are in no grid yet.
+    if (pulled.y != 0 && i < born.x) {
+        const Flock flock = flockAt(position, i, flocking.x, pulled.z, born.w);
+        if (flock.any) {
+            float3 push = flock.push * flocking.y + flock.pull * flocking.z;
+            // In a crowd it would throw them past everyone in one step.
+            const float most = 0.5 * flocking.x / (timing.z * timing.z);
+            const float much = length(push);
+            force += much > most ? push * (most / much) : push;
+            velocity = lerp(flock.pace, velocity, exp(-flocking.w * dt));
+        }
+    }
     // What the air does over the step exactly, however strong it is.
     if (drag > 0.0)
         velocity = wind + (velocity - wind) * exp(-drag * dt);
+    if (cruising.x > 0.0) {
+        const float speed = length(velocity);
+        if (speed > 1e-6)
+            velocity *= lerp(cruising.x, speed, exp(-cruising.y * dt)) / speed;
+    }
     velocity += force * dt;
     const float2 factors = factorsAt(age / life);
     age += dt;

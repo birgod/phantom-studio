@@ -1,3 +1,6 @@
+#ifndef PH_PARTICLE_HASH_HLSLI
+#define PH_PARTICLE_HASH_HLSLI
+
 // What a particle draws at random: numbers that follow from its own and the
 // seed alone, so it is the same one however it is come to.
 
@@ -32,3 +35,5 @@ float between(inout Random random, float2 range)
 {
     return lerp(range.x, range.y, next(random));
 }
+
+#endif // PH_PARTICLE_HASH_HLSLI

@@ -12,9 +12,8 @@
 #include "resource/3d/PhSurfaceMaterial3dResource.hpp"
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/PhPlacedMeshDraw3d.hpp"
+#include "scene/3d/PhShownPoints3d.hpp"
 #include "scene/3d/components/PhMeshComponent3d.hpp"
-#include "scene/3d/components/PhPointCloudRendererComponent3d.hpp"
-#include "scene/3d/components/PhSensorComponent3d.hpp"
 #include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
@@ -170,16 +169,10 @@ std::optional<Ground> PhMeshCopiesComponent3d::Impl::ground() {
     if (const PhAABB &box = drawn->localBounds(); box.isValid())
       ground.bounds = boundsOf(box, affine(from.matrix));
   } else {
-    std::shared_ptr<PhPointCloudResource> cloud;
-    if (auto *shown = owner->getComponent<PhPointCloudRendererComponent3d>()) {
-      cloud = shown->pointCloud().shared();
-    } else if (auto *sensor = owner->getComponent<PhSensorComponent3d>()) {
-      const auto measured = sensor->shownPoints();
-      cloud = measured.cloud;
-      from.matrix = from.matrix * measured.toNode;
-    }
+    const auto [cloud, toWorld] = PhShownPoints3d::of(*owner);
     if (!cloud)
       return std::nullopt;
+    from.matrix = toWorld;
     ground.points = cloud->takeDraw();
     from.kind = Kind::Points;
     from.points = ground.points.buffer.get();

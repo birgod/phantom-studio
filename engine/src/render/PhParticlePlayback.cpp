@@ -44,7 +44,7 @@ void PhParticlePlayback::prepare(PhParticleResource *particles,
       _system.clear();
   }
   _system.moveTo(_position, _emitter);
-  _failed = !_system.prepare(source, commands);
+  _failed = !_system.prepare(source, commands) || !_system.link(commands);
 }
 
 void PhParticlePlayback::draw(PhGpuCommandBuffer &commands,

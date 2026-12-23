@@ -8,6 +8,7 @@
 #include "render/PhGpuPoints.hpp"
 #include "render/PhParticleForce.hpp"
 #include "render/PhParticleSettings.hpp"
+#include "render/PhPointLinks.hpp"
 #include "render/PhPostProcessChain.hpp"
 
 #include <cstdint>
@@ -144,8 +145,9 @@ public:
     // softness needs.
     PhGpuTexture *sceneDepth = nullptr;
     const PhFogUniform *fog = nullptr;
-    // Their trails alone, for those shown some other way (place()).
-    bool trailsOnly = false;
+    // Their trails and the lines between them alone, for those shown some
+    // other way (place()).
+    bool bandsOnly = false;
   };
 
   // A particle as it is on the GPU.
@@ -211,6 +213,13 @@ public:
   PhMeshPlacements placements() const;
   // Different whenever the placements may be.
   uint64_t placementsVersion() const;
+
+  // Finds which are near enough to one another for a line between them, as
+  // they are at the moment drawn: draw() then draws it. Nothing when the
+  // settings have none. After prepare(), and `commands` as there.
+  bool link(PhGpuCommandBuffer *commands = nullptr);
+  // ⚠️ Waits for the GPU, as read().
+  std::vector<PhPointLinks::Line> readLinks() const;
 
   // How many numbers can be alive in what is drawn: some of them have died
   // already, where lifetimes differ.

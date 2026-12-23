@@ -64,6 +64,20 @@ struct PhParticleSettings {
   // How large they are to what they hit, of their size.
   float collisionSize = 0.5f;
 
+  // ── One another ───────────────────────────────────────────────────────────
+  // How near two are when they take notice of one another, those of one
+  // emitter.
+  float neighborDistance = 0.3f;
+  float repulsion = 0.0f; // acceleration from one that is in the same place
+  float cohesion = 0.0f;  // and to the middle of them all, at the distance
+  float alignment = 0.0f; // how fast one takes after their velocity, a second
+  // The speed each keeps up by itself, whichever way it goes; 0 for none.
+  float cruiseSpeed = 0.0f;
+  bool isFlocking() const {
+    return neighborDistance > 0.0f &&
+           (repulsion != 0.0f || cohesion != 0.0f || alignment > 0.0f);
+  }
+
   // ── Looking ───────────────────────────────────────────────────────────────
   PhVector2f size{0.05f, 0.1f};
   PhVector2f rotation{0.0f, 0.0f}; // degrees
@@ -91,6 +105,12 @@ struct PhParticleSettings {
   // Metres in front of a surface over which they fade into it, in 3D; 0 cuts
   // them off where they meet.
   float softness = 0.0f;
+  // Lines from each to those near it, in the colours of the two, fading out up
+  // to `linkDistance`; 0 for none.
+  float linkDistance = 0.0f;
+  int linkMost = 3; // of each to younger ones: the nearest
+  float linkWidth = 0.005f;
+  float linkOpacity = 0.5f;
   // The texture (PhParticleSystem::Picture) as a sheet of pictures, played
   // once over the life, or at `sheetRate` a second when that is above 0.
   int sheetColumns = 1;

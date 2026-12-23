@@ -50,7 +50,8 @@ private:
   // The mesh they are copies of, if any, and what it is made of.
   std::shared_ptr<PhMesh3dResource> mesh() const;
   std::shared_ptr<PhSurfaceMaterial3dResource> material() const;
-  bool hasTrails() const;
+  // Trails, or lines between them.
+  bool hasBands() const;
   PhMatrix4f modelMatrix() const;
   // How large one of size 1 is, in the space they move in.
   float unitSize() const;

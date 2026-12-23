@@ -3753,25 +3753,35 @@ type Resource.PanelControl
   property variables: Ref<VariablesResource>
 type Resource.ParticleResource : Resource
   constructor()
+  property alignment: float [/s]
   property attraction: float [m/s²]
   property blend: ParticleBlend
   property bounce: float
   property brightness: float
   property burst: int
+  property cohesion: float [m/s²]
   property collision: ParticleCollision
   property collisionSize: float
   property color: Color
   property colorOverLife: Gradient
   property colorTo: Color
+  property cruiseSpeed: float [m/s]
   property drag: float [/s]
   property facing: ParticleFacing
   property friction: float
   property gravity: Vector3f [m/s²]
+  property isLinked: bool [readonly] [transient]
   property lifetime: Vector2f [s]
+  property linkDistance: float [m]
+  property linkMost: int
+  property linkOpacity: float
+  property linkWidth: float [m]
   property material: Ref<SurfaceMaterial3dResource>
   property maxParticles: int
   property mesh: Ref<Mesh3dResource>
+  property neighborDistance: float [m]
   property rate: float [/s]
+  property repulsion: float [m/s²]
   property rotation: Vector2f [°]
   property shape: ParticleShape
   property shapeSize: Vector3f
@@ -5677,6 +5687,17 @@ type Scene3d.PointCloudRendererComponent3d : Component3d
   property pointShape: PointShape
   property pointSize: float
   property sizeUnit: PointSizeUnit
+type Scene3d.PointLinksComponent3d : Component3d
+  constructor()
+  property blend: ParticleBlend
+  property brightness: float
+  property color: Color
+  property distance: float [m]
+  property most: int
+  property source: Ref<Node3d>
+  property sourceColor: bool
+  property status: Diagnostic [readonly]
+  property width: float [m]
 type Scene3d.PostEffect3d : Component3d [abstract]
 type Scene3d.ProjectorComponent3d : LightSource3d
   constructor()

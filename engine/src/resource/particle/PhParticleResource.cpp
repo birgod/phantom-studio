@@ -2,6 +2,7 @@
 
 #include "asset/PhAssetMeta.hpp"
 #include "reflection/PhReflection.hpp"
+#include "render/PhPointLinks.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
 #include "resource/3d/PhSurfaceMaterial3dResource.hpp"
 #include "resource/texture/PhTextureResource.hpp"
@@ -19,6 +20,10 @@ void PhParticleResource::setSettings(PhParticleSettings settings) {
   settings.rate = std::max(settings.rate, 0.0f);
   settings.softness = std::max(settings.softness, 0.0f);
   settings.trail = std::max(settings.trail, 0.0f);
+  settings.neighborDistance = std::max(settings.neighborDistance, 0.0f);
+  settings.linkDistance = std::max(settings.linkDistance, 0.0f);
+  settings.linkMost =
+      std::clamp(settings.linkMost, 1, int(PhPointLinks::MostOfEach));
   settings.burst = std::clamp(settings.burst, 0, settings.MaxParticles);
   _settings.set(std::make_shared<const PhParticleSettings>(settings));
   markDirty();
@@ -214,6 +219,41 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "How large they are to what they hit, as a part of their size: 1 "
             "is a ball as wide as they are drawn, 0 a point.")
+      .property("neighborDistance", read<&S::neighborDistance>(),
+                write<&S::neighborDistance>())
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Step, 0.05)
+      .meta(PhMeta::Unit, "m")
+      .meta(PhMeta::Description,
+            "How near two of one emitter are when Repulsion, Cohesion and "
+            "Alignment act on them. Finding who is near takes the GPU longer "
+            "the more there are within it: keep it to a few neighbours.")
+      .property("repulsion", read<&S::repulsion>(), write<&S::repulsion>())
+      .meta(PhMeta::Step, 0.1)
+      .meta(PhMeta::Unit, "m/s²")
+      .meta(PhMeta::Description,
+            "How strongly each pushes those near it away, less and less up to "
+            "Neighbor Distance. 0 is not at all.")
+      .property("cohesion", read<&S::cohesion>(), write<&S::cohesion>())
+      .meta(PhMeta::Step, 0.1)
+      .meta(PhMeta::Unit, "m/s²")
+      .meta(PhMeta::Description,
+            "How strongly each is drawn to the middle of those near it.")
+      .property("alignment", read<&S::alignment>(), write<&S::alignment>())
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Step, 0.1)
+      .meta(PhMeta::Unit, "/s")
+      .meta(PhMeta::Description,
+            "How quickly each takes after the way those near it go: with a "
+            "little Repulsion and Cohesion, they fly as a flock.")
+      .property("cruiseSpeed", read<&S::cruiseSpeed>(),
+                write<&S::cruiseSpeed>())
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Step, 0.1)
+      .meta(PhMeta::Unit, "m/s")
+      .meta(PhMeta::Description,
+            "The speed each comes back to by itself, whichever way it goes: "
+            "what keeps a flock flying. 0 is none.")
       .property("size", read<&S::size>(), write<&S::size>())
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Step, 0.01)
@@ -301,6 +341,42 @@ PH_REGISTRATION {
       .meta(PhMeta::Step, 0.05)
       .meta(PhMeta::Description,
             "How wide a trail begins, as a part of the particle's size.")
+      .property("linkDistance", read<&S::linkDistance>(),
+                write<&S::linkDistance>())
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Step, 0.05)
+      .meta(PhMeta::Unit, "m")
+      .meta(PhMeta::Description,
+            "Draws a line between two that are nearer than this, fading out up "
+            "to there. 0 is no lines. Only the oldest 500,000 have them.")
+      .readOnlyProperty("isLinked",
+                        [](const PhParticleResource &p) {
+                          return p.settings()->linkDistance > 0.0f;
+                        })
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::EditorVisible, false)
+      .property("linkMost", read<&S::linkMost>(), write<&S::linkMost>())
+      .meta(PhMeta::Min, 1)
+      .meta(PhMeta::Max, PhPointLinks::MostOfEach)
+      .meta(PhMeta::EditorVisibleWhen, "isLinked")
+      .meta(PhMeta::Description,
+            "How many lines each has at most to younger ones: to the nearest.")
+      .property("linkWidth", read<&S::linkWidth>(), write<&S::linkWidth>())
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Step, 0.001)
+      .meta(PhMeta::Unit, "m")
+      .meta(PhMeta::EditorVisibleWhen, "isLinked")
+      .meta(PhMeta::Description,
+            "How wide the lines are. One thinner than the picture can show is "
+            "fainter instead.")
+      .property("linkOpacity", read<&S::linkOpacity>(),
+                write<&S::linkOpacity>())
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Max, 1)
+      .meta(PhMeta::Step, 0.05)
+      .meta(PhMeta::EditorVisibleWhen, "isLinked")
+      .meta(PhMeta::Description,
+            "How much there is of a line between two in one place.")
       .property("rotation", read<&S::rotation>(), write<&S::rotation>())
       .meta(PhMeta::Unit, "°")
       .meta(PhMeta::EditorVisibleWhen, "facing")
