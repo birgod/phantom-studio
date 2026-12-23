@@ -307,6 +307,7 @@ public:
                                            const QString &objectId);
   Q_INVOKABLE void appendObjectListElement(const QString &name);
   Q_INVOKABLE void removeObjectListElementAt(const QString &name, int index);
+  Q_INVOKABLE void moveObjectListElement(const QString &name, int from, int to);
   Q_INVOKABLE void setObjectListElementValue(const QString &name, int index,
                                              const QVariant &value);
   Q_INVOKABLE void setObjectListElementKey(const QString &name, int index,
@@ -393,6 +394,9 @@ public:
   Q_INVOKABLE void removeComponentListElementAt(int componentIndex,
                                                 const QString &propName,
                                                 int index);
+  Q_INVOKABLE void moveComponentListElement(int componentIndex,
+                                            const QString &propName, int from,
+                                            int to);
   Q_INVOKABLE void setComponentListElementValue(int componentIndex,
                                                 const QString &propName,
                                                 int index,
@@ -413,6 +417,8 @@ public:
                                                       const QString &assetPath);
   Q_INVOKABLE void appendResourceListElement(const QString &name);
   Q_INVOKABLE void removeResourceListElementAt(const QString &name, int index);
+  Q_INVOKABLE void moveResourceListElement(const QString &name, int from,
+                                           int to);
   Q_INVOKABLE void setResourceListElementValue(const QString &name, int index,
                                                const QVariant &value);
   Q_INVOKABLE void setResourceListElementKey(const QString &name, int index,

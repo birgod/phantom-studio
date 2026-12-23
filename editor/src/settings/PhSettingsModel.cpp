@@ -141,11 +141,18 @@ void PhSettingsModel::removeListElementAt(const QString &property, int index) {
                       property.toStdString(), /*append=*/false, index));
 }
 
+void PhSettingsModel::moveListElement(const QString &property, int from,
+                                      int to) {
+  store(property, phListMoved(currentSectionPtr(), currentType(),
+                              property.toStdString(), from, to));
+}
+
 void PhSettingsModel::setListElementValue(const QString &property, int index,
                                           const QVariant &value) {
+  const QVariant plain = phPlainQmlValue(value);
   store(property, phListElementFromQml(currentSectionPtr(), currentType(),
-                                       property.toStdString(), index,
-                                       phPlainQmlValue(value)));
+                                       property.toStdString(), index, plain,
+                                       phReferredByRowEdit(plain)));
 }
 
 void PhSettingsModel::setListElementKey(const QString &property, int index,

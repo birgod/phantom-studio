@@ -572,6 +572,83 @@ Item {
   EXPECT_EQ(host->property("shown").toString(), "Alpha");
 }
 
+// A row that is an object of its own has the rows of its properties, which say
+// what they changed; and an edit does not make them anew under the hand.
+TEST_F(PhPropertyRowTest, ARecordHasRowsAndSaysWhichOfThemChanged) {
+  const auto cues = [](const char *second) {
+    return QString(R"(({name: "cues", typeName: "list", elementKind: "record",
+        resizable: true, meta: {}, value: [
+          [{name: "name", typeName: "string", value: "Dark", meta: {}},
+           {name: "duration", typeName: "double", value: 1, meta: {}}],
+          [{name: "name", typeName: "string", value: "%1", meta: {}},
+           {name: "preset", typeName: "ref", refTypeName: "X", value: "",
+            valueName: "None", meta: {}}]]}))")
+        .arg(second);
+  };
+  create("property var calls: []\nfunction shown(text) { prop = eval(text) }\n"
+         "prop: " +
+         cues("Day") + R"(
+    refCandidatesFor: t => []
+    commitListElementValue: (n, i, v) => calls.push([n, i, v])
+    commitListMove: (n, from, to) => calls.push([n, from, to])
+    commitListRemove: (n, i) => calls.push([n, "remove", i])
+    editEnd: () => calls.push(["end"]))");
+  const auto rows = [&](const char *name) {
+    QList<QQuickItem *> items, found;
+    collectItems(root.get(), items);
+    for (auto *item : items)
+      if (item->property("pName").toString() == name)
+        found << item;
+    return found;
+  };
+  const auto calls = [&] {
+    QCoreApplication::processEvents();
+    return root->property("calls").value<QJSValue>().toVariant().toList();
+  };
+  ASSERT_EQ(rows("name").size(), 2);
+  ASSERT_EQ(rows("duration").size(), 1);
+  ASSERT_EQ(rows("preset").size(), 1);
+  EXPECT_TRUE(rows("preset")[0]->property("pRefEditable").toBool());
+
+  QMetaObject::invokeMethod(rows("name")[1], "doCommit",
+                            Q_ARG(QVariant, QVariant("Dawn")));
+  QMetaObject::invokeMethod(rows("name")[1], "doEditEnd");
+  QVariantList sent = calls();
+  ASSERT_EQ(sent.size(), 2);
+  EXPECT_EQ(sent[0].toList()[0].toString(), "cues");
+  EXPECT_EQ(sent[0].toList()[1].toInt(), 1);
+  EXPECT_EQ(sent[0].toList()[2].toMap()["member"].toString(), "name");
+  EXPECT_EQ(sent[0].toList()[2].toMap()["value"].toString(), "Dawn");
+  EXPECT_EQ(sent[1].toList()[0].toString(), "end") << "after what it is of";
+
+  const auto before = rows("name");
+  QMetaObject::invokeMethod(root.get(), "shown",
+                            Q_ARG(QVariant, QVariant(cues("Dawn"))));
+  EXPECT_EQ(rows("name"), before) << "the same fields go on";
+  EXPECT_EQ(before[1]
+                ->property("prop")
+                .value<QJSValue>()
+                .toVariant()
+                .toMap()["value"]
+                .toString(),
+            "Dawn");
+
+  // Up by one, which the first cannot go.
+  QList<QQuickItem *> items, up;
+  collectItems(root.get(), items);
+  for (auto *item : items)
+    if (item->objectName() == "moveUp")
+      up << item;
+  ASSERT_EQ(up.size(), 2);
+  EXPECT_FALSE(up[0]->isEnabled());
+  ASSERT_TRUE(up[1]->isEnabled());
+  QMetaObject::invokeMethod(up[1], "click");
+  sent = calls();
+  ASSERT_EQ(sent.size(), 3);
+  EXPECT_EQ(sent[2].toList()[1].toInt(), 1);
+  EXPECT_EQ(sent[2].toList()[2].toInt(), 0);
+}
+
 TEST_F(PhPropertyRowTest, ASecretListNeverShowsItsValues) {
   for (const char *kind : {"string", ""}) {
     create(QString(R"(prop: ({name: "keys", typeName: "list", keyed: true,

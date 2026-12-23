@@ -60,6 +60,7 @@ public:
   // row edits the property panel makes, stored straight into the section.
   Q_INVOKABLE void appendListElement(const QString &property);
   Q_INVOKABLE void removeListElementAt(const QString &property, int index);
+  Q_INVOKABLE void moveListElement(const QString &property, int from, int to);
   Q_INVOKABLE void setListElementValue(const QString &property, int index,
                                        const QVariant &value);
   Q_INVOKABLE void setListElementKey(const QString &property, int index,

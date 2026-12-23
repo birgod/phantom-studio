@@ -18,6 +18,7 @@
 #include <graph/nodes/device/PhRfidBlockNode.hpp>
 #include <graph/nodes/graph/PhGraphInputNode.hpp>
 #include <graph/nodes/text/PhLookupNode.hpp>
+#include <graph/nodes/variables/PhCueListNode.hpp>
 #include <graph/nodes/variables/PhMorphPresetsNode.hpp>
 #include <graph/nodes/variables/PhSetVariableNode.hpp>
 #include <os/PhFilePath.hpp>
@@ -1736,6 +1737,66 @@ TEST_F(PhPropertyEditsTest, APresetHasARowForEachVariableAndStoresThem) {
       rowNamed(phGraphNodeProperties(&morph), "presets");
   EXPECT_EQ(presets["elementKind"].toString(), "ref");
   EXPECT_TRUE(presets["resizable"].toBool());
+}
+
+// A cue is an object in a list: each has rows of its own, and one member of it
+// is edited at a time.
+TEST_F(PhPropertyEditsTest, ACueListHasRowsForEachOfItsCues) {
+  PhCueListNode node;
+  const auto apply = [&](const std::optional<PhScenePropertyEdit> &edit) {
+    ASSERT_TRUE(edit.has_value());
+    node.setProperty(edit->name, edit->value);
+  };
+  apply(phMakeListResizeEdit(&node, "cues", true, -1));
+  apply(phMakeListResizeEdit(&node, "cues", true, -1));
+  ASSERT_EQ(node.cues().size(), 2u);
+  apply(phMakeListValueEdit(
+      &node, "cues", 0, QVariantMap{{"member", "name"}, {"value", "Dark"}}));
+  apply(phMakeListValueEdit(&node, "cues", 1,
+                            QVariantMap{{"member", "name"}, {"value", "Day"}}));
+  apply(phMakeListValueEdit(
+      &node, "cues", 1, QVariantMap{{"member", "duration"}, {"value", 2.5}}));
+  apply(phMakeListValueEdit(
+      &node, "cues", 1,
+      QVariantMap{{"member", "easing"},
+                  {"value", static_cast<int>(PhTweenEasing::Linear)}}));
+
+  // A reference takes what it is for, and nothing else.
+  auto preset = std::make_shared<PhVariablesPresetResource>();
+  const QVariantMap to{{"member", "preset"},
+                       {"ref", QString::fromStdString(preset->id())}};
+  apply(phMakeListValueEdit(&node, "cues", 1, to, preset));
+  EXPECT_EQ(node.cues()[1].preset.shared(), preset);
+  EXPECT_FALSE(phMakeListValueEdit(&node, "cues", 1, to,
+                                   std::make_shared<PhVariablesResource>()));
+  EXPECT_FALSE(phMakeListValueEdit(&node, "cues", 1, to))
+      << "one that is not to be found is not none";
+  EXPECT_FALSE(phMakeListValueEdit(
+      &node, "cues", 1, QVariantMap{{"member", "gone"}, {"value", 1}}));
+
+  const QVariantMap list = rowNamed(phGraphNodeProperties(&node), "cues");
+  EXPECT_EQ(list["elementKind"].toString(), "record");
+  EXPECT_TRUE(list["resizable"].toBool());
+  const QVariantList cues = list["value"].toList();
+  ASSERT_EQ(cues.size(), 2);
+  const QVariantList second = cues[1].toList();
+  EXPECT_EQ(rowNamed(second, "name")["value"].toString(), "Day");
+  EXPECT_DOUBLE_EQ(rowNamed(second, "duration")["value"].toDouble(), 2.5);
+  EXPECT_EQ(rowNamed(second, "easing")["typeName"].toString(), "enum");
+  EXPECT_EQ(rowNamed(second, "preset")["value"].toString().toStdString(),
+            preset->id());
+  EXPECT_TRUE(rowNamed(second, "wait").isEmpty())
+      << "only for one the next follows";
+
+  apply(phMakeListMoveEdit(&node, "cues", 1, 0));
+  EXPECT_EQ(node.cues()[0].name, "Day");
+  EXPECT_EQ(node.cues()[0].preset.shared(), preset);
+  EXPECT_EQ(node.cues()[1].name, "Dark");
+  EXPECT_FALSE(phMakeListMoveEdit(&node, "cues", 0, -1));
+  EXPECT_FALSE(phMakeListMoveEdit(&node, "cues", 0, 2));
+  apply(phMakeListValueEdit(&node, "cues", 0,
+                            QVariantMap{{"member", "preset"}, {"ref", ""}}));
+  EXPECT_FALSE(node.cues()[0].preset);
 }
 
 // The same on a layer, where the rows are a component's.

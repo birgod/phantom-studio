@@ -47,6 +47,7 @@ GridLayout {
     property var commitListElementKey: null    // function(name, index, key)
     property var commitListAppend: null        // function(name)
     property var commitListRemove: null        // function(name, index)
+    property var commitListMove: null          // function(name, from, to)
     // Optional: what offers the values a text can be written from
     // (PhPropertyModel's hole functions). Without it such a text is plain.
     property var holes: null
@@ -1044,6 +1045,8 @@ GridLayout {
                 ? () => field.commitListAppend(pName) : null
             removeElement: field.commitListRemove !== null
                 ? (i) => field.commitListRemove(pName, i) : null
+            moveElement: field.commitListMove !== null
+                ? (from, to) => field.commitListMove(pName, from, to) : null
             editBegin: field.editBegin
             editEnd: field.editEnd
         } }

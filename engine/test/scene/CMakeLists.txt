@@ -587,3 +587,16 @@ set_target_properties(PhVariablesPresetTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhVariablesPresetTest)
+
+add_executable(PhCueListNodeTest
+    ${CMAKE_CURRENT_SOURCE_DIR}/PhCueListNodeTest.cpp)
+
+target_link_libraries(PhCueListNodeTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhCueListNodeTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhCueListNodeTest)

@@ -31,6 +31,7 @@ Rectangle {
         commitListElementKey: root.resourceHooks.commitListElementKey
         commitListAppend: root.resourceHooks.commitListAppend
         commitListRemove: root.resourceHooks.commitListRemove
+        commitListMove: root.resourceHooks.commitListMove
         codeComplete: root.resourceHooks.codeComplete
         codeRun: root.resourceHooks.codeRun
         editBegin: root.resourceHooks.editBegin
@@ -71,6 +72,7 @@ Rectangle {
         commitListElementKey: (n, i, k) => propertyModel.setResourceListElementKey(n, i, k),
         commitListAppend: (n) => propertyModel.appendResourceListElement(n),
         commitListRemove: (n, i) => propertyModel.removeResourceListElementAt(n, i),
+        commitListMove: (n, from, to) => propertyModel.moveResourceListElement(n, from, to),
         codeComplete: (n, code, cursor) => propertyModel.completeScriptResource(code, cursor),
         codeRun: (n, code) => n === "text" ? propertyModel.runScriptResourceWithCode(code)
                                            : propertyModel.runScriptResource(),
@@ -639,6 +641,7 @@ Rectangle {
                 commitListElementKey: (n, i, k) => propertyModel.setObjectListElementKey(n, i, k)
                 commitListAppend: (n) => propertyModel.appendObjectListElement(n)
                 commitListRemove: (n, i) => propertyModel.removeObjectListElementAt(n, i)
+                commitListMove: (n, from, to) => propertyModel.moveObjectListElement(n, from, to)
                 rowMenu: (n, editable) => propertyModel.showPropertyMenu("object", -1, n, editable)
                 commitExpression: (key, text) => propertyModel.setExpression("object", -1, key, text)
                 editBegin: () => propertyModel.beginEdit()
@@ -988,6 +991,7 @@ Rectangle {
                             commitListElementKey: (n, i, k) => propertyModel.setComponentListElementKey(compDelegate.compIndex, n, i, k)
                             commitListAppend: (n) => propertyModel.appendComponentListElement(compDelegate.compIndex, n)
                             commitListRemove: (n, i) => propertyModel.removeComponentListElementAt(compDelegate.compIndex, n, i)
+                            commitListMove: (n, from, to) => propertyModel.moveComponentListElement(compDelegate.compIndex, n, from, to)
                             rowMenu: (n, editable) => propertyModel.showPropertyMenu("component", compDelegate.compIndex, n, editable)
                             commitExpression: (key, text) => propertyModel.setExpression("component", compDelegate.compIndex, key, text)
                             editBegin: () => propertyModel.beginEdit()

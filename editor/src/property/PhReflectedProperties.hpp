@@ -90,13 +90,20 @@ phMakeRefListElementEdit(PhObject *object, std::string propName, int index,
                          std::shared_ptr<PhResource> resource);
 // One row of a container written from a value QML edited, as the container's
 // new value (a settings section stores it directly).
-std::optional<PhVariant> phListElementFromQml(void *object, PhTypeInfo *type,
-                                              const std::string &propName,
-                                              int index, const QVariant &value);
-std::optional<PhScenePropertyEdit> phMakeListValueEdit(PhObject *object,
-                                                       std::string propName,
-                                                       int index,
-                                                       const QVariant &value);
+//
+// A row that is an object of its own is given one of its properties at a time:
+// {member, value}, or for a reference {member, ref: id} or {member, asset:
+// path}, with what that is as `referred`.
+std::optional<PhVariant> phListElementFromQml(
+    void *object, PhTypeInfo *type, const std::string &propName, int index,
+    const QVariant &value, const std::shared_ptr<PhResource> &referred = {});
+std::optional<PhScenePropertyEdit>
+phMakeListValueEdit(PhObject *object, std::string propName, int index,
+                    const QVariant &value,
+                    const std::shared_ptr<PhResource> &referred = {});
+// What such an edit refers to, opened if need be; null for any other value.
+// GUI thread, as phResolveResourceById is.
+std::shared_ptr<PhResource> phReferredByRowEdit(const QVariant &value);
 
 // QML hands values across as a QJSValue wrapped in a QVariant, which must be
 // resolved on the GUI thread before it travels anywhere.

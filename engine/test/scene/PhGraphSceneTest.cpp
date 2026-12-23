@@ -91,6 +91,7 @@
 #include <graph/nodes/time/PhTimerNode.hpp>
 #include <graph/nodes/time/PhTweenNode.hpp>
 #include <graph/nodes/time/PhValueDelayNode.hpp>
+#include <graph/nodes/variables/PhCueListNode.hpp>
 #include <graph/nodes/variables/PhGetVariableNode.hpp>
 #include <graph/nodes/variables/PhGoToPresetNode.hpp>
 #include <graph/nodes/variables/PhMorphPresetsNode.hpp>
@@ -1390,6 +1391,7 @@ TEST(PhGraphDataflowTest, BuiltinNodeExecutionPolicies) {
   expectNodePolicy<PhGetVariableNode>(P::EveryFrame, "GetVariableNode");
   expectNodePolicy<PhSetVariableNode>(P::EveryFrame, "SetVariableNode");
   expectNodePolicy<PhGoToPresetNode>(P::EveryFrame, "GoToPresetNode");
+  expectNodePolicy<PhCueListNode>(P::EveryFrame, "CueListNode");
   expectNodePolicy<PhMorphPresetsNode>(P::OnInputChanged, "MorphPresetsNode");
   expectNodePolicy<PhDateTimeNode>(P::EveryFrame, "DateTimeNode");
   expectNodePolicy<PhGetPropertyNode>(P::EveryFrame, "GetPropertyNode");

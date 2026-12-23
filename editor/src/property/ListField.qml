@@ -14,6 +14,9 @@ ColumnLayout {
     id: field
 
     // "ref" | "bool" | "int" | "float" | "string" | "Color" | "PhVector2f|3f|4f" | ""
+    // "record": each element is an object of its own, given as the rows of its
+    // properties. What is committed for one is {member, value}, or for a
+    // reference {member, ref: id} or {member, asset: path}.
     property string elementKind: ""
     property string refTypeName: ""
     property var elements: []        // [{id,name}] for ref; raw values for scalars
@@ -35,6 +38,7 @@ ColumnLayout {
     property var commitElementKey: null     // function(index, key)
     property var appendElement: null        // function()
     property var removeElement: null        // function(index)
+    property var moveElement: null          // function(from, to)
     property var editBegin: function() {}
     property var editEnd: function() {}
 
@@ -44,6 +48,8 @@ ColumnLayout {
     readonly property real pMax: meta.max !== undefined ? meta.max : Infinity
     readonly property bool canAdd: resizable && appendElement !== null
     readonly property bool canRemove: resizable && removeElement !== null
+    readonly property bool canMove: resizable && moveElement !== null && !keyed
+                                    && (elements ?? []).length > 1
 
     spacing: 2
 
@@ -52,11 +58,89 @@ ColumnLayout {
     function doRef(i, id)  { Qt.callLater(function() { if (field.commitElementRef) field.commitElementRef(i, id) }) }
     function doAsset(i, p) { Qt.callLater(function() { if (field.commitElementAsset) field.commitElementAsset(i, p) }) }
     function doRemove(i)   { Qt.callLater(function() { if (field.removeElement) field.removeElement(i) }) }
+    function doMove(i, to) { Qt.callLater(function() { if (field.moveElement) field.moveElement(i, to) }) }
     function doAppend()    { Qt.callLater(function() { if (field.appendElement) field.appendElement() }) }
     function doKey(i, k)   { Qt.callLater(function() { if (field.commitElementKey) field.commitElementKey(i, k) }) }
 
+    // Up by one: any order is reached that way, with one button to a row.
+    component MoveButton: PhToolButton {
+        required property int from
+        objectName: "moveUp"
+        visible: field.canMove
+        enabled: from > 0
+        opacity: enabled ? 1 : 0.3
+        text: "\u2191"; font.pixelSize: theme.font.size.normal
+        toolTip: qsTr("Move Up")
+        implicitWidth: 18; implicitHeight: 18
+        onClicked: field.doMove(from, from - 1)
+    }
+
     Repeater {
-        model: field.elements ?? []
+        // Counted, not listed: an edit of one row makes a new list, and the
+        // field being typed in is not to go with the old one.
+        model: field.elementKind === "record" ? (field.elements ?? []).length : 0
+        delegate: ColumnLayout {
+            id: record
+            required property int index
+            readonly property var rows: field.elements?.[index] ?? []
+            Layout.fillWidth: true
+            spacing: 2
+
+            RowLayout {
+                Layout.fillWidth: true; spacing: 2
+                Text {
+                    text: (record.index + 1) + "."
+                    color: theme.color.textFaint; font.pixelSize: theme.font.size.small
+                }
+                Rectangle {
+                    Layout.fillWidth: true; Layout.leftMargin: 4
+                    implicitHeight: 1; color: theme.color.field.backgroundFlat
+                }
+                MoveButton { from: record.index }
+                PhToolButton {
+                    objectName: "removeRow"
+                    visible: field.canRemove
+                    text: "×"; font.pixelSize: theme.font.size.normal
+                    implicitWidth: 18; implicitHeight: 18
+                    onClicked: field.doRemove(record.index)
+                }
+            }
+            Repeater {
+                model: record.rows.length
+                delegate: Loader {
+                    id: member
+                    required property int index
+                    readonly property var row: record.rows[index] ?? ({})
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 8
+                    Layout.minimumHeight: 24
+                    // By its file: a PropertyField has a ListField in it.
+                    source: "PropertyField.qml"
+                    onLoaded: {
+                        const at = record.index
+                        const list = field
+                        item.prop = Qt.binding(() => member.row)
+                        item.revisionKey = Qt.binding(() => list.revisionKey)
+                        item.objectKey = Qt.binding(() => list.objectKey)
+                        // PropertyField has put it off already, so that it
+                        // comes before the end of its gesture.
+                        item.commit = (n, v) => {
+                            if (list.commitElementValue)
+                                list.commitElementValue(at, {member: n, value: v})
+                        }
+                        item.refCandidatesFor = list.refCandidatesFor
+                        item.commitRef = (n, id) => list.doValue(at, {member: n, ref: id})
+                        item.commitRefAsset = (n, p) => list.doValue(at, {member: n, asset: p})
+                        item.editBegin = () => list.editBegin()
+                        item.editEnd = () => list.editEnd()
+                    }
+                }
+            }
+        }
+    }
+
+    Repeater {
+        model: field.elementKind === "record" ? [] : field.elements ?? []
         delegate: RowLayout {
             id: row
             required property var modelData
@@ -98,6 +182,7 @@ ColumnLayout {
                 Layout.fillWidth: true
                 sourceComponent: row.editorFor()
             }
+            MoveButton { from: row.index }
             PhToolButton {
                 visible: field.canRemove
                 text: "×"; font.pixelSize: theme.font.size.normal

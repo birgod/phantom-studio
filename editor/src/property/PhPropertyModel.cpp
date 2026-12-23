@@ -2943,9 +2943,17 @@ void PhPropertyModel::removeObjectListElementAt(const QString &name,
 
 void PhPropertyModel::setObjectListElementValue(const QString &name, int index,
                                                 const QVariant &value) {
-  applyObjectEdit([name = name.toStdString(), index,
-                   value = phPlainQmlValue(value)](PhObject *object) {
-    return phMakeListValueEdit(object, name, index, value);
+  const QVariant plain = phPlainQmlValue(value);
+  applyObjectEdit([name = name.toStdString(), index, plain,
+                   referred = phReferredByRowEdit(plain)](PhObject *object) {
+    return phMakeListValueEdit(object, name, index, plain, referred);
+  });
+}
+
+void PhPropertyModel::moveObjectListElement(const QString &name, int from,
+                                            int to) {
+  applyObjectEdit([name = name.toStdString(), from, to](PhObject *object) {
+    return phMakeListMoveEdit(object, name, from, to);
   });
 }
 
@@ -3341,10 +3349,20 @@ void PhPropertyModel::removeResourceListElementAt(const QString &name,
 void PhPropertyModel::setResourceListElementValue(const QString &name,
                                                   int index,
                                                   const QVariant &value) {
-  applyResourceListEdit([name = name.toStdString(), index,
-                         value = phPlainQmlValue(value)](PhObject *object) {
-    return phMakeListValueEdit(object, name, index, value);
-  });
+  const QVariant plain = phPlainQmlValue(value);
+  applyResourceListEdit(
+      [name = name.toStdString(), index, plain,
+       referred = phReferredByRowEdit(plain)](PhObject *object) {
+        return phMakeListValueEdit(object, name, index, plain, referred);
+      });
+}
+
+void PhPropertyModel::moveResourceListElement(const QString &name, int from,
+                                              int to) {
+  applyResourceListEdit(
+      [name = name.toStdString(), from, to](PhObject *object) {
+        return phMakeListMoveEdit(object, name, from, to);
+      });
 }
 
 void PhPropertyModel::setResourceListElementKey(const QString &name, int index,
@@ -4065,6 +4083,18 @@ QVariantMap heldReference(const PhVariant &element) {
   return row;
 }
 
+// What a row of a list shows: its value, or the rows of its own properties.
+QVariant listRowValue(const QString &kind, const PhVariant &element) {
+  if (kind != "record")
+    return phVariantToQVariant(element);
+  void *record = element.isRawRef()      ? element.rawPtr()
+                 : element.isObjectRef() ? element.objectRef().get()
+                                         : nullptr;
+  PhTypeInfo *type =
+      record ? PhTypeRegistry::findType(&element.typeInfo()) : nullptr;
+  return type ? QVariant(phReflectedPropertiesFor(record, type)) : QVariant();
+}
+
 // Whether a component's property holds an object id rather than a resource
 // reference. Read from reflection through the snapshot's type name, so it needs
 // neither the live object nor its runtime thread.
@@ -4639,7 +4669,7 @@ QVariantList phReflectedPropertiesFor(void *object, PhTypeInfo *typeInfo) {
           pm["elementKind"] = kind;
           for (size_t k = 0; k < count; ++k)
             elems.append(
-                phVariantToQVariant(phContainerElementAt(ci, cptr, k, keys)));
+                listRowValue(kind, phContainerElementAt(ci, cptr, k, keys)));
           // No scalar editor for this element type -> show read-only.
           if (kind.isEmpty())
             pm["readonly"] = true;
@@ -4976,7 +5006,7 @@ QVariantList phReflectedPropertiesFor(const PhSceneObjectDirectoryEntry &entry,
           pm["elementKind"] = kind;
           for (size_t k = 0; k < count; ++k)
             elems.append(
-                phVariantToQVariant(phContainerElementAt(ci, cptr, k, keys)));
+                listRowValue(kind, phContainerElementAt(ci, cptr, k, keys)));
           if (kind.isEmpty())
             pm["readonly"] = true;
         }
@@ -6040,36 +6070,80 @@ makeRefListElementEdit(PhObject *comp, std::string propName, int index,
                              std::move(cur)};
 }
 
+std::shared_ptr<PhResource> phReferredByRowEdit(const QVariant &value) {
+  const QVariantMap edit = value.toMap();
+  if (edit.contains("ref"))
+    return phResolveResourceById(edit["ref"].toString());
+  if (edit.contains("asset"))
+    return phResolveAssetResource(edit["asset"].toString());
+  return nullptr;
+}
+
+// Sets one property of a row that is an object of its own.
+static bool setRecordMember(PhTypeInfo *type, void *record,
+                            const QVariantMap &edit,
+                            const std::shared_ptr<PhResource> &referred) {
+  void *owner = record;
+  auto *prop = type->resolveProperty(edit["member"].toString().toStdString(),
+                                     record, &owner);
+  if (!prop || prop->isReadOnly())
+    return false;
+  if (PhTypeInfo *wanted = prop->refType()) {
+    const bool cleared =
+        edit.contains("ref") && edit["ref"].toString().isEmpty();
+    if (referred ? !resourceMatches(wanted, *referred) : !cleared)
+      return false;
+    return prop->setValue(owner, PhVariant::fromSharedPtr(
+                                     std::static_pointer_cast<void>(referred),
+                                     &wanted->typeInfo()));
+  }
+  if (prop->enumInfo())
+    return prop->setValue(
+        owner, PhVariant(static_cast<int64_t>(edit["value"].toLongLong())));
+  PhVariant value;
+  return phVariantFromQVariant(prop->getValue(owner), edit["value"], value) &&
+         prop->setValue(owner, value);
+}
+
 // Replace one scalar element's value (from the inspector), commit whole list.
 //
 // The one edit that stays here rather than in PhPropertyEdits: it is the only
 // one that has to read a value QML wrote, and that conversion is this file's.
-std::optional<PhVariant> phListElementFromQml(void *object, PhTypeInfo *type,
-                                              const std::string &propName,
-                                              int index,
-                                              const QVariant &qvalue) {
+std::optional<PhVariant> phListElementFromQml(
+    void *object, PhTypeInfo *type, const std::string &propName, int index,
+    const QVariant &qvalue, const std::shared_ptr<PhResource> &referred) {
   PhVariant cur;
   void *ptr = nullptr;
-  auto *ci = phResolveListProperty(object, type, propName, cur, ptr);
+  const PhPropertyInfo *prop = nullptr;
+  auto *ci = phResolveListProperty(object, type, propName, cur, ptr, &prop);
   if (!ci || index < 0 || index >= static_cast<int>(ci->getSize(ptr)))
     return std::nullopt;
   const std::vector<PhVariant> keys = phContainerKeys(ci, ptr);
   PhVariant newElem;
-  if (!phVariantFromQVariant(
-          phContainerElementAt(ci, ptr, static_cast<size_t>(index), keys),
-          qvalue, newElem))
+  if (phElementKind(prop, ci) == "record") {
+    newElem = phContainerElementAt(ci, ptr, static_cast<size_t>(index), keys);
+    PhTypeInfo *record = newElem.isObjectRef()
+                             ? PhTypeRegistry::findType(&newElem.typeInfo())
+                             : nullptr;
+    if (!record || !setRecordMember(record, newElem.objectRef().get(),
+                                    qvalue.toMap(), referred))
+      return std::nullopt;
+  } else if (!phVariantFromQVariant(
+                 phContainerElementAt(ci, ptr, static_cast<size_t>(index),
+                                      keys),
+                 qvalue, newElem))
     return std::nullopt;
   if (!phSetContainerElementAt(ci, ptr, index, newElem))
     return std::nullopt;
   return cur;
 }
 
-std::optional<PhScenePropertyEdit> phMakeListValueEdit(PhObject *comp,
-                                                       std::string propName,
-                                                       int index,
-                                                       const QVariant &qvalue) {
+std::optional<PhScenePropertyEdit>
+phMakeListValueEdit(PhObject *comp, std::string propName, int index,
+                    const QVariant &qvalue,
+                    const std::shared_ptr<PhResource> &referred) {
   auto value = comp ? phListElementFromQml(comp, comp->typeInfo(), propName,
-                                           index, qvalue)
+                                           index, qvalue, referred)
                     : std::nullopt;
   return phAsPropertyEdit(comp, std::move(propName), std::move(value));
 }
@@ -6329,11 +6403,23 @@ void PhPropertyModel::setComponentListElementValue(int componentIndex,
                                                    const QString &propName,
                                                    int index,
                                                    const QVariant &value) {
-  applyComponentListEdit(componentIndex, propName,
-                         [pn = propName.toStdString(), index,
-                          value = phPlainQmlValue(value)](PhObject *comp) {
-                           return phMakeListValueEdit(comp, pn, index, value);
-                         });
+  const QVariant plain = phPlainQmlValue(value);
+  applyComponentListEdit(
+      componentIndex, propName,
+      [pn = propName.toStdString(), index, plain,
+       referred = phReferredByRowEdit(plain)](PhObject *comp) {
+        return phMakeListValueEdit(comp, pn, index, plain, referred);
+      });
+}
+
+void PhPropertyModel::moveComponentListElement(int componentIndex,
+                                               const QString &propName,
+                                               int from, int to) {
+  applyComponentListEdit(
+      componentIndex, propName,
+      [pn = propName.toStdString(), from, to](PhObject *comp) {
+        return phMakeListMoveEdit(comp, pn, from, to);
+      });
 }
 
 void PhPropertyModel::setRefProperty(int componentIndex,

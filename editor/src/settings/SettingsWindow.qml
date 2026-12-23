@@ -266,6 +266,7 @@ Rectangle {
                                 commitListElementKey: (n, i, k) => settingsModel.setListElementKey(n, i, k)
                                 commitListAppend: n => settingsModel.appendListElement(n)
                                 commitListRemove: (n, i) => settingsModel.removeListElementAt(n, i)
+                                commitListMove: (n, from, to) => settingsModel.moveListElement(n, from, to)
                             }
                         }
 

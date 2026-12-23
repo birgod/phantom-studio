@@ -59,8 +59,9 @@ const std::type_info *phContainerRowTypeId(PhContainerInfo *container);
 // carries beside it.
 QString phScalarElementKind(const std::type_info *elementType);
 QString phElementKindByName(std::string_view typeName);
-// The editor one row of a container gets: "ref", a scalar's, or empty for a row
-// nothing can edit.
+// The editor one row of a container gets: "ref", a scalar's, "record" for an
+// object whose properties are rows of their own (PhMeta::Widget "records"), or
+// empty for a row nothing can edit.
 QString phElementKind(const PhPropertyInfo *property, PhContainerInfo *ci);
 
 // What a newly added row starts as.
@@ -79,6 +80,11 @@ bool phIsObjectRefElement(const PhPropertyInfo *property);
 std::optional<PhVariant> phListResized(void *object, PhTypeInfo *type,
                                        const std::string &propertyName,
                                        bool append, int eraseIndex);
+// One row put where another is, those between moving up to fill its place. A
+// map has no order to change.
+std::optional<PhVariant> phListMoved(void *object, PhTypeInfo *type,
+                                     const std::string &propertyName, int from,
+                                     int to);
 std::optional<PhVariant> phListElementSet(void *object, PhTypeInfo *type,
                                           const std::string &propertyName,
                                           int index, const PhVariant &value);
@@ -95,6 +101,10 @@ phAsPropertyEdit(PhObject *object, std::string propertyName,
 std::optional<PhScenePropertyEdit>
 phMakeListResizeEdit(PhObject *object, std::string propertyName, bool append,
                      int eraseIndex);
+
+std::optional<PhScenePropertyEdit> phMakeListMoveEdit(PhObject *object,
+                                                      std::string propertyName,
+                                                      int from, int to);
 
 // Point one row of an object-reference container at an id.
 std::optional<PhScenePropertyEdit>

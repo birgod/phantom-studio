@@ -39,6 +39,9 @@ PhVariant phDefaultElementVariant(const QString &kind,
     return PhVariant(std::make_shared<PhVector3i>());
   if (kind == "Vector4i")
     return PhVariant(std::make_shared<PhVector4i>());
+  if (kind == "record")
+    if (PhTypeInfo *type = elemTi ? PhTypeRegistry::findType(elemTi) : nullptr)
+      return type->create();
   // Reference / unknown element: an empty (null) slot of the element type.
   return PhVariant::fromSharedPtr(std::shared_ptr<void>(),
                                   elemTi ? elemTi : &typeid(PhResource));
@@ -69,6 +72,8 @@ const std::type_info *phContainerRowTypeId(PhContainerInfo *ci) {
 QString phElementKind(const PhPropertyInfo *property, PhContainerInfo *ci) {
   if (property->elementRefType())
     return "ref";
+  if (property->meta(PhMeta::Widget) == "records")
+    return "record";
   // A script's list is type-erased -- one container type for every element
   // type, because the engine has no vector<T> to instantiate from a name it
   // learns at runtime -- so what it holds is said beside it.
@@ -225,6 +230,28 @@ std::optional<PhVariant> phListResized(void *object, PhTypeInfo *type,
   return cur;
 }
 
+std::optional<PhVariant> phListMoved(void *object, PhTypeInfo *type,
+                                     const std::string &propName, int from,
+                                     int to) {
+  PhVariant cur;
+  void *ptr = nullptr;
+  auto *ci = phResolveListProperty(object, type, propName, cur, ptr);
+  if (!ci || ci->type() != PhContainerType::Sequential || from == to)
+    return std::nullopt;
+  const int count = static_cast<int>(ci->getSize(ptr));
+  if (from < 0 || from >= count || to < 0 || to >= count)
+    return std::nullopt;
+  const int step = from < to ? 1 : -1;
+  const PhVariant moved = ci->getAt(ptr, static_cast<size_t>(from));
+  for (int row = from; row != to; row += step)
+    if (!phSetContainerElementAt(
+            ci, ptr, row, ci->getAt(ptr, static_cast<size_t>(row + step))))
+      return std::nullopt;
+  if (!phSetContainerElementAt(ci, ptr, to, moved))
+    return std::nullopt;
+  return cur;
+}
+
 std::optional<PhVariant> phListElementSet(void *object, PhTypeInfo *type,
                                           const std::string &propName,
                                           int index, const PhVariant &value) {
@@ -275,6 +302,13 @@ std::optional<PhScenePropertyEdit> phMakeListResizeEdit(PhObject *comp,
   auto value =
       comp ? phListResized(comp, comp->typeInfo(), propName, append, eraseIndex)
            : std::nullopt;
+  return phAsPropertyEdit(comp, std::move(propName), std::move(value));
+}
+
+std::optional<PhScenePropertyEdit>
+phMakeListMoveEdit(PhObject *comp, std::string propName, int from, int to) {
+  auto value = comp ? phListMoved(comp, comp->typeInfo(), propName, from, to)
+                    : std::nullopt;
   return phAsPropertyEdit(comp, std::move(propName), std::move(value));
 }
 

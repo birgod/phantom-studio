@@ -822,6 +822,18 @@ type Graph.CountCrossingsNode : GraphNode
   property margin: float
   property minHits: int
   property minShare: float
+type Graph.Cue
+  constructor()
+  property autoNext: bool
+  property duration: double [s]
+  property easing: TweenEasing
+  property name: string
+  property preset: Ref<VariablesPresetResource>
+  property wait: double [s]
+type Graph.CueListNode : GraphNode
+  constructor()
+  property cues: List<Cue>
+  property loop: bool
 type Graph.CurveMapNode : GraphNode
   constructor()
   property curve: AnimationChannel
@@ -6429,6 +6441,21 @@ node CountCrossingsNode
   output label: string
   output net: number
   output summary: string
+node CueListNode
+  input cue: any
+  input go: exec
+  input next: exec
+  input previous: exec
+  input reset: exec
+  output done: exec
+  output ended: exec
+  output error: string
+  output failed: exec
+  output name: string
+  output number: number
+  output progress: number
+  output started: exec
+  output upcoming: string
 node CurveMapNode
   input x: number
   output out: number
