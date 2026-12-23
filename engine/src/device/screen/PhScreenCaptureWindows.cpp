@@ -27,11 +27,13 @@
 #include "video/PhVideoFramePool.hpp"
 
 #include <algorithm>
-#include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <format>
 #include <optional>
+#include <sstream>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -71,14 +73,20 @@ struct Place {
   HMONITOR screen = nullptr;
   HWND window = nullptr;
   std::wstring device;               // of a screen: the device's own name
+  DWORD process = 0;                 // of a window
   std::wstring program, kind, title; // of a window
 
+  // A window goes by itself for as long as it is open, whatever its title
+  // becomes, and by its names after that.
   std::string token() const {
     const std::wstring text =
         screen ? L"screen\n" + device
-               : L"window\n" + program + L"\n" + kind + L"\n" + title;
+               : std::format(L"window {} {}\n{}\n{}\n{}",
+                             reinterpret_cast<uintptr_t>(window), process,
+                             program, kind, title);
     return winrt::to_string(text);
   }
+  bool isThere() const;
   // Null when Windows will not have it captured.
   capture::GraphicsCaptureItem item() const {
     const auto factory =
@@ -121,9 +129,16 @@ std::vector<Place> screens() {
   return found;
 }
 
-std::wstring programOf(HWND window) {
-  DWORD id = 0;
-  GetWindowThreadProcessId(window, &id);
+bool Place::isThere() const {
+  if (window)
+    return IsWindow(window);
+  const std::vector<Place> now = screens();
+  return std::any_of(now.begin(), now.end(), [&](const Place &place) {
+    return place.device == device;
+  });
+}
+
+std::wstring programOf(DWORD id) {
   const HANDLE process =
       OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, id);
   if (!process)
@@ -160,7 +175,8 @@ std::vector<Place> windows() {
         place.window = window;
         place.title.assign(title, length);
         place.kind.assign(kind, std::max(kindLength, 0));
-        place.program = programOf(window);
+        GetWindowThreadProcessId(window, &place.process);
+        place.program = programOf(place.process);
         reinterpret_cast<std::vector<Place> *>(list)->push_back(
             std::move(place));
         return TRUE;
@@ -170,21 +186,23 @@ std::vector<Place> windows() {
 }
 
 // Which one the picker's is. It does not say, but the same made here is called
-// the same and as large. Empty when none is.
-std::string tokenOf(const capture::GraphicsCaptureItem &picked) {
+// the same and as large. Several are when windows are alike.
+std::vector<Place> placesOf(const capture::GraphicsCaptureItem &picked) {
   const winrt::hstring name = picked.DisplayName();
   const auto size = picked.Size();
   const auto same = [&](const Place &place) {
     const auto item = place.item();
     return item && item.DisplayName() == name && item.Size() == size;
   };
-  for (const Place &place : windows())
+  std::vector<Place> found;
+  for (Place &place : windows())
     if (place.title == name && same(place))
-      return place.token();
-  for (const Place &place : screens())
-    if (same(place))
-      return place.token();
-  return {};
+      found.push_back(std::move(place));
+  if (found.empty())
+    for (Place &place : screens())
+      if (same(place))
+        found.push_back(std::move(place));
+  return found;
 }
 
 // What a token stands for now, or why there is none.
@@ -203,18 +221,29 @@ std::optional<Place> placeOf(const std::string &token, std::string &why) {
     why = "The screen that was chosen is not connected.";
     return std::nullopt;
   }
-  // A title changes with what is open in it; the program's front window is the
-  // next best.
-  std::optional<Place> next;
+  // The very one; or one of that title; or, as a title changes with what is
+  // open in it, the program's front window, which goes by the old title still.
+  uintptr_t handle = 0;
+  DWORD process = 0;
+  std::wistringstream(parts[0].substr(parts[0].find(L' ') + 1)) >> handle >>
+      process;
+  std::optional<Place> titled, next;
   for (Place &place : windows()) {
     if (place.program != parts[1] || place.kind != parts[2])
       continue;
-    if (place.title == parts[3])
+    if (reinterpret_cast<uintptr_t>(place.window) == handle &&
+        place.process == process)
       return std::move(place);
-    if (!next)
+    if (!titled && place.title == parts[3])
+      titled = std::move(place);
+    else if (!next)
       next = std::move(place);
   }
-  if (!next)
+  if (titled)
+    return titled;
+  if (next)
+    next->title = parts[3];
+  else
     why = std::format("The window that was chosen is not open: {} ({}).",
                       winrt::to_string(parts[3]), winrt::to_string(parts[1]));
   return next;
@@ -224,14 +253,26 @@ std::optional<Place> placeOf(const std::string &token, std::string &why) {
 
 class ItemGrant final : public PhScreenGrant {
 public:
-  ItemGrant(capture::GraphicsCaptureItem item, std::string token)
-      : _item(std::move(item)), _token(std::move(token)) {}
-  std::string token() const override { return _token; }
+  ItemGrant(capture::GraphicsCaptureItem item, std::vector<Place> places)
+      : _item(std::move(item)), _places(std::move(places)) {}
+  // None when it may be any of several: another one would be captured the next
+  // time.
+  std::string token() const override {
+    return _places.size() == 1 ? _places.front().token() : std::string();
+  }
   const capture::GraphicsCaptureItem &item() const { return _item; }
+  bool isScreen() const { return !_places.empty() && _places.front().screen; }
+  // ⚠️ Looked up, as the item's Closed is no help: it comes to the thread that
+  // made the item, when that takes its messages. The one that asked has ended.
+  bool isGone() const {
+    return !_places.empty() &&
+           std::none_of(_places.begin(), _places.end(),
+                        [](const Place &place) { return place.isThere(); });
+  }
 
 private:
   capture::GraphicsCaptureItem _item;
-  std::string _token;
+  std::vector<Place> _places; // what it is, or may be
 };
 
 // The window the picker belongs to: ours in front, or any of ours.
@@ -249,6 +290,46 @@ HWND ownWindow() {
   return GetDesktopWindow();
 }
 
+// The pickers that are open, of whatever program: each a frame of the shell's
+// around a window of the picker's own.
+std::vector<HWND> pickers() {
+  std::vector<HWND> found;
+  EnumWindows(
+      [](HWND window, LPARAM list) -> BOOL {
+        wchar_t kind[64];
+        if (!IsWindowVisible(window) ||
+            GetClassNameW(window, kind, static_cast<int>(std::size(kind))) <=
+                0 ||
+            std::wstring_view(kind) != L"ApplicationFrameWindow")
+          return TRUE;
+        DWORD id = 0;
+        if (const HWND inner = FindWindowExW(
+                window, nullptr, L"Windows.UI.Core.CoreWindow", nullptr))
+          GetWindowThreadProcessId(inner, &id);
+        if (id && programOf(id) == L"CapturePicker.exe")
+          reinterpret_cast<std::vector<HWND> *>(list)->push_back(window);
+        return TRUE;
+      },
+      reinterpret_cast<LPARAM>(&found));
+  return found;
+}
+
+// Closes the picker that has come since there were `before`. Cancelling what
+// was asked leaves it open, with nobody to hear what is picked. It may only be
+// on its way yet.
+void closePicker(const std::vector<HWND> &before) {
+  const auto end =
+      std::chrono::steady_clock::now() + std::chrono::milliseconds(300);
+  for (bool closed = false;
+       !closed && std::chrono::steady_clock::now() < end;) {
+    for (const HWND picker : pickers())
+      if (std::find(before.begin(), before.end(), picker) == before.end())
+        closed = PostMessageW(picker, WM_CLOSE, 0, 0) || closed;
+    if (!closed)
+      Sleep(20);
+  }
+}
+
 // Null when nothing was picked, or `waiting` ended it. The picker wants a
 // thread with an apartment and messages of its own.
 capture::GraphicsCaptureItem pick(const std::function<bool()> &waiting) {
@@ -261,10 +342,12 @@ capture::GraphicsCaptureItem pick(const std::function<bool()> &waiting) {
   const capture::GraphicsCapturePicker picker;
   winrt::check_hresult(
       picker.as<::IInitializeWithWindow>()->Initialize(ownWindow()));
+  const std::vector<HWND> before = pickers();
   const auto picking = picker.PickSingleItemAsync();
   while (picking.Status() == winrt::Windows::Foundation::AsyncStatus::Started) {
     if (!waiting()) {
       picking.Cancel();
+      closePicker(before);
       return nullptr;
     }
     MsgWaitForMultipleObjectsEx(0, nullptr, 50, QS_ALLINPUT,
@@ -283,7 +366,6 @@ capture::GraphicsCaptureItem pick(const std::function<bool()> &waiting) {
 // Set from the system's threads, which may be at it while a capture goes.
 struct Signal {
   HANDLE event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-  std::atomic<bool> closed{false};
   Signal() = default;
   ~Signal() { CloseHandle(event); }
   Signal(const Signal &) = delete;
@@ -298,13 +380,7 @@ public:
         _listener(std::move(listener)) {}
   ~WindowsCapture() override {
     try {
-      _closed.revoke();
-      _arrived.revoke();
-      _frame = nullptr;
-      if (_session)
-        _session.Close();
-      if (_frames)
-        _frames.Close();
+      end();
     } catch (const winrt::hresult_error &error) {
       PH_LOG_WARN("Screen Capture: {}", said(error));
     }
@@ -312,31 +388,31 @@ public:
 
   void start() {
     makeDevice();
-    const auto &item = _grant->item();
-    _size = item.Size();
-    _frames = capture::Direct3D11CaptureFramePool::CreateFreeThreaded(
-        _wrapped, kPixels, kFrames, _size);
-    _arrived = _frames.FrameArrived(
-        winrt::auto_revoke, [signal = _signal](const auto &, const auto &) {
-          SetEvent(signal->event);
-        });
-    _closed = item.Closed(winrt::auto_revoke,
-                          [signal = _signal](const auto &, const auto &) {
-                            signal->closed = true;
-                            SetEvent(signal->event);
-                          });
-    _session = _frames.CreateCaptureSession(item);
-    setUp(_session);
-    _session.StartCapture();
+    _size = _grant->item().Size();
+    begin();
   }
 
   State pump(std::chrono::milliseconds budget) override {
     WaitForSingleObject(_signal->event,
                         static_cast<DWORD>(_pacing.wait(budget).count()));
+    if (const auto now = std::chrono::steady_clock::now(); now >= _look) {
+      _look = now + kLookEvery;
+      if (_grant->isGone()) {
+        if (!_grant->isScreen())
+          return State::Ended;
+        // One comes back, unlike a window.
+        _error = "The screen that was captured is not connected any more.";
+        return State::Failed;
+      }
+    }
     try {
       collect();
-      if (_signal->closed)
-        return State::Ended;
+      if (_owed && std::chrono::steady_clock::now() >= *_owed) {
+        // It does not come by itself. The first of a new session always does.
+        _owed.reset();
+        end();
+        begin();
+      }
       if (_pacing.take())
         give();
     } catch (const winrt::hresult_error &error) {
@@ -355,6 +431,28 @@ public:
 private:
   // One is held here, and another is on its way.
   static constexpr int kFrames = 3;
+  static constexpr std::chrono::milliseconds kLookEvery{500};
+  static constexpr std::chrono::milliseconds kOwedWithin{100};
+
+  void begin() {
+    _frames = capture::Direct3D11CaptureFramePool::CreateFreeThreaded(
+        _wrapped, kPixels, kFrames, _size);
+    _arrived = _frames.FrameArrived(
+        winrt::auto_revoke, [signal = _signal](const auto &, const auto &) {
+          SetEvent(signal->event);
+        });
+    _session = _frames.CreateCaptureSession(_grant->item());
+    setUp(_session);
+    _session.StartCapture();
+  }
+  void end() {
+    _arrived.revoke();
+    _frame = nullptr;
+    if (_session)
+      _session.Close();
+    if (_frames)
+      _frames.Close();
+  }
 
   void makeDevice() {
     HRESULT result = E_FAIL;
@@ -411,9 +509,15 @@ private:
       // The window is another size. The frames so far go with the change.
       fetch();
       if (size.Width > 0 && size.Height > 0) {
+        // Of a larger one a part is missing until the next frame. ⚠️ Of a
+        // window where nothing moves there may be none.
+        if (_copied != size)
+          _owed = std::chrono::steady_clock::now() + kOwedWithin;
         _size = size;
         _frames.Recreate(_wrapped, kPixels, kFrames, _size);
       }
+    } else {
+      _owed.reset();
     }
   }
 
@@ -486,13 +590,15 @@ private:
   capture::Direct3D11CaptureFramePool _frames{nullptr};
   capture::GraphicsCaptureSession _session{nullptr};
   capture::Direct3D11CaptureFramePool::FrameArrived_revoker _arrived;
-  capture::GraphicsCaptureItem::Closed_revoker _closed;
   winrt::Windows::Graphics::SizeInt32 _size{};
 
   capture::Direct3D11CaptureFrame _frame{nullptr}; // held, not yet copied
   winrt::com_ptr<ID3D11Texture2D> _copy;
   winrt::Windows::Graphics::SizeInt32 _copied{};
   int64_t _time = 0;
+  std::chrono::steady_clock::time_point _look{}; // whether it is still there
+  // When the rest of a window that grew is to be there.
+  std::optional<std::chrono::steady_clock::time_point> _owed;
   PhScreenPacing _pacing;
   PhVideoFramePool _pool;
   std::string _error;
@@ -512,7 +618,7 @@ PhScreenCapture::ask(const Request &request,
       return nullptr;
     }
     if (!request.token.empty()) {
-      const auto place = placeOf(request.token, why);
+      auto place = placeOf(request.token, why);
       if (!place)
         return nullptr;
       auto item = place->item();
@@ -520,13 +626,14 @@ PhScreenCapture::ask(const Request &request,
         why = "Windows does not let what was chosen be captured.";
         return nullptr;
       }
-      return std::make_shared<ItemGrant>(std::move(item), request.token);
+      return std::make_shared<ItemGrant>(std::move(item),
+                                         std::vector<Place>{*std::move(place)});
     }
     auto item = pick(waiting);
     if (!item)
       return nullptr;
-    std::string token = tokenOf(item);
-    return std::make_shared<ItemGrant>(std::move(item), std::move(token));
+    std::vector<Place> places = placesOf(item);
+    return std::make_shared<ItemGrant>(std::move(item), std::move(places));
   } catch (const winrt::hresult_error &error) {
     why = std::format("Windows does not let a screen be chosen: {}.",
                       said(error));
