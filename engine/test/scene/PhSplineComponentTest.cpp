@@ -220,6 +220,30 @@ TEST(PhFollowSpline, GoesOnByTheScenesTime) {
   EXPECT_NEAR(at(5.0), 10.0f, 1e-3f);
 }
 
+// Still on the spline as its node goes, with whoever holds the follower: with
+// the node alone, and with a scene that was loaded.
+TEST(PhFollowSpline, GoesWithItsNode) {
+  std::shared_ptr<PhFollowSplineComponent3d> kept;
+  {
+    Line line;
+    line.point({0, 0, 0});
+    line.point({4, 0, 0});
+    line.follow(line.scene.rootNode()->createChild("Cart"));
+    line.scene.advanceContent(0.0);
+  }
+  {
+    Line line;
+    line.point({0, 0, 0});
+    line.point({4, 0, 0});
+    line.scene.load();
+    line.scene.start();
+    kept = line.follow();
+    line.scene.advanceContent(0.0);
+    EXPECT_EQ(kept->status().severity, PhSeverity::Ok);
+  }
+  EXPECT_EQ(kept->node(), nullptr);
+}
+
 TEST(PhFollowSpline, LeavesThePoseUnderItAsItWas) {
   Line line;
   line.point({5, 0, 0});

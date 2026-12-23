@@ -30,6 +30,9 @@ PhNode3d::PhNode3d(const std::string &name) : _impl(std::make_unique<Impl>()) {
 }
 
 PhNode3d::~PhNode3d() {
+  // Its components go after what is its own here, and one that still holds its
+  // pose (PhPoseOverride3d) would let go of a node that is half gone.
+  invalidateRefs();
   _impl->transform.setOnChangedCallback(nullptr);
   // The children's transforms hang from this one, which goes first.
   for (auto *child : children())
