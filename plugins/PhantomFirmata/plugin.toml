@@ -1,0 +1,12 @@
+[plugin]
+id = "Firmata"
+name = "Firmata"
+version = "0.1.0"
+module = "Firmata"
+api = "1"
+author = "birgod.com and Phantom Studio contributors"
+description = "An Arduino or another microcontroller that runs Firmata, on a serial port: its digital pins, analog inputs, PWM, servos and I2C, without writing a sketch."
+category = "Hardware"
+
+[build]
+ci = "pr"

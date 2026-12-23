@@ -52,6 +52,8 @@
 !PhantomFastDDS/**
 !PhantomFeetech/
 !PhantomFeetech/**
+!PhantomFirmata/
+!PhantomFirmata/**
 !PhantomFreeD/
 !PhantomFreeD/**
 !PhantomFTDI/
