@@ -1,0 +1,12 @@
+[plugin]
+id = "PJLink"
+name = "PJLink"
+version = "0.1.0"
+module = "PJLink"
+api = "1"
+author = "birgod.com and Phantom Studio contributors"
+description = "Projectors and displays that speak PJLink: switched on and off, their input chosen, picture and sound muted, and how they are doing, lamps and warnings."
+category = "Hardware"
+
+[build]
+ci = "pr"

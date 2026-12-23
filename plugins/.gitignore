@@ -114,6 +114,8 @@
 !PhantomPCL/**
 !PhantomPinocchio/
 !PhantomPinocchio/**
+!PhantomPJLink/
+!PhantomPJLink/**
 !PhantomPostgreSQL/
 !PhantomPostgreSQL/**
 !PhantomPython/
