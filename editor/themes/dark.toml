@@ -245,7 +245,7 @@ snap = "#e6c84f"
 # The timeline's end: where it stops, or loops back.
 end = "$gray75"
 # Cycled by track kind index.
-kinds = ["#5a9fd4", "#66bb6a", "#e2564d", "#e6c84f", "#b070d0", "#3fb8af"]
+kinds = ["#5a9fd4", "#66bb6a", "#e2564d", "#e6c84f", "#b070d0", "#3fb8af", "#d48a5a"]
 # Cycled by animation channel index (x/y/z/w).
 channels = ["#e2564d", "#66bb6a", "#5a9fd4", "#e6c84f"]
 

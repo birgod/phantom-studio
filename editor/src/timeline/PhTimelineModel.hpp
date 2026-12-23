@@ -1,5 +1,6 @@
 #pragma once
 
+#include "common/PhEditorApi.hpp"
 #include "common/PhSelectionModel.hpp"
 
 #include <QObject>
@@ -37,7 +38,7 @@ class QMenu;
 // each with its keys in timeline time and its curves sampled for the graph
 // view) and the ones its target could key ("animatable"). Key edits name the
 // clip and the key's local time, as the clip stores it.
-class PhTimelineModel : public QObject {
+class PH_EDITOR_API PhTimelineModel : public QObject {
   Q_OBJECT
 
   Q_PROPERTY(bool hasTarget READ hasTarget NOTIFY changed)
@@ -121,6 +122,10 @@ public:
                            const QString &reference);
   Q_INVOKABLE void setClip(int track, int clip, double start, double duration,
                            const QString &reference);
+  // How fast it plays the timeline it names.
+  Q_INVOKABLE void setClipSpeed(int track, int clip, double speed);
+  // Selects the node of the timeline the clip plays.
+  Q_INVOKABLE void openTimelineOf(int track, int clip);
   // `action` is a PhTimelineMarkerAction.
   Q_INVOKABLE void setMarkerAction(int track, int clip, int action,
                                    const QString &jumpTo);
@@ -165,6 +170,8 @@ signals:
   void clipSelectionRequested(int track, int clip);
   void trackRenameRequested(int track);
   void trackExpandRequested(int track);
+  // The node of a timeline a clip plays is to be selected, and so shown here.
+  void nodeRequested(const QString &nodeId, const QString &sceneId);
 
 private:
   struct Snapshot {

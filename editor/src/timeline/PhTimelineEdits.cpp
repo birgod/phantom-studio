@@ -207,6 +207,19 @@ bool moveTrack(PhTimeline &timeline, int track, int to) {
   return true;
 }
 
+bool setClipSpeed(PhTimeline &timeline, int track, int clip, double speed) {
+  auto tracks = timeline.tracks();
+  if (!validTrack(tracks, track) || speed <= 0.0)
+    return false;
+  auto &clips = tracks[static_cast<size_t>(track)].clips;
+  if (clip < 0 || clip >= static_cast<int>(clips.size()) ||
+      clips[static_cast<size_t>(clip)].timeScale == speed)
+    return false;
+  clips[static_cast<size_t>(clip)].timeScale = speed;
+  timeline.setTracks(std::move(tracks));
+  return true;
+}
+
 bool setTrackRecord(PhTimeline &timeline, int track, bool record) {
   auto tracks = timeline.tracks();
   if (!validTrack(tracks, track))

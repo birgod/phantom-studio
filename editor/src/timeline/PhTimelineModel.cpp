@@ -239,6 +239,8 @@ QString kindName(PhTimelineTrackKind kind) {
     return QStringLiteral("Marker");
   case PhTimelineTrackKind::Music:
     return QStringLiteral("Music");
+  case PhTimelineTrackKind::Timeline:
+    return QStringLiteral("Timeline");
   }
   return {};
 }
@@ -254,6 +256,8 @@ QString candidateKey(PhTimelineTrackKind kind) {
     return QStringLiteral("media");
   case PhTimelineTrackKind::Activation:
     return QStringLiteral("nodes");
+  case PhTimelineTrackKind::Timeline:
+    return QStringLiteral("timelines");
   default:
     return {};
   }
@@ -340,9 +344,37 @@ PhObject *targetOf(PhScene &scene, const std::string &id) {
   return binding.object();
 }
 
+// The node a component is on; the object itself when it is none.
+PhObject *nodeOf(PhObject *obj) {
+  if (auto *c3 = dynamic_cast<PhComponent3d *>(obj); c3 && c3->node())
+    return c3->node();
+  if (auto *c2 = dynamic_cast<PhLayerComponent *>(obj); c2 && c2->layer())
+    return c2->layer();
+  return obj;
+}
+
+const PhTimelinePlayer *playerOf(PhObject *obj) {
+  if (auto *c3 = dynamic_cast<PhTimelineComponent3d *>(obj))
+    return &c3->player();
+  if (auto *c2 = dynamic_cast<PhTimelineLayerComponent *>(obj))
+    return &c2->player();
+  return nullptr;
+}
+
+// Whether a clip of `owner`'s timeline can play `obj`: another timeline, that
+// does not play this one in its turn.
+bool canPlay(PhScene &scene, PhObject *owner, PhObject *obj) {
+  const PhTimelinePlayer *mine = playerOf(owner);
+  const auto *other =
+      dynamic_cast<const PhTimelinePlayer *>(phFindTransport(obj));
+  return mine && other && other != mine &&
+         !PhTimelinePlayer::conducts(&scene, *other, *mine);
+}
+
 // `variables` are the project's Variables assets, as the pickers list them.
-QVariantMap candidatesOf(PhScene &scene, const QVariantList &variables) {
-  QVariantList audio, media, nodes, objects;
+QVariantMap candidatesOf(PhScene &scene, PhObject *owner,
+                         const QVariantList &variables) {
+  QVariantList audio, media, nodes, timelines, objects;
   for (PhObject *obj : scene.collectObjects()) {
     if (!obj || isEditorObject(obj))
       continue;
@@ -363,6 +395,11 @@ QVariantMap candidatesOf(PhScene &scene, const QVariantList &variables) {
                dynamic_cast<PhMediaPlayerComponent3d *>(obj)) {
       entry["duration"] = playerLength(obj);
       media.push_back(entry);
+    } else if (isTimeline(obj)) {
+      if (canPlay(scene, owner, obj)) {
+        entry["duration"] = playerLength(obj);
+        timelines.push_back(entry);
+      }
     } else if (dynamic_cast<PhNode3d *>(obj) || dynamic_cast<PhLayer *>(obj)) {
       // The scene lists no root, so every node here is one a person made.
       entry["duration"] = 0.0;
@@ -376,6 +413,7 @@ QVariantMap candidatesOf(PhScene &scene, const QVariantList &variables) {
   std::sort(audio.begin(), audio.end(), byName);
   std::sort(media.begin(), media.end(), byName);
   std::sort(nodes.begin(), nodes.end(), byName);
+  std::sort(timelines.begin(), timelines.end(), byName);
   for (const QVariant &asset : variables) {
     QVariantMap target = asset.toMap();
     target["duration"] = 0.0;
@@ -386,6 +424,7 @@ QVariantMap candidatesOf(PhScene &scene, const QVariantList &variables) {
   out["audio"] = audio;
   out["media"] = media;
   out["nodes"] = nodes;
+  out["timelines"] = timelines;
   out["objects"] = objects;
   return out;
 }
@@ -645,7 +684,8 @@ QVariantList propertiesOf(const PhTimelineTrack &track,
   return out;
 }
 
-QVariantList buildTracks(PhScene &scene, const PhTimeline &tl) {
+QVariantList buildTracks(PhScene &scene, PhObject *owner,
+                         const PhTimeline &tl) {
   QVariantList out;
   int trackIndex = 0;
   for (const auto &track : tl.tracks()) {
@@ -664,10 +704,11 @@ QVariantList buildTracks(PhScene &scene, const PhTimeline &tl) {
       QString label;
       bool missing = false;
       if (pointsAtObject && !clip.reference.empty()) {
-        if (PhObject *obj = scene.findObjectById(clip.reference))
+        PhObject *obj = scene.findObjectById(clip.reference);
+        if (obj)
           label = displayName(obj);
-        else
-          missing = true;
+        missing = !obj || (track.kind == PhTimelineTrackKind::Timeline &&
+                           !canPlay(scene, owner, obj));
       }
       if (label.isEmpty())
         label = clip.reference.empty() ? kindName(track.kind)
@@ -684,6 +725,9 @@ QVariantList buildTracks(PhScene &scene, const PhTimeline &tl) {
       }
       cm["label"] = label;
       cm["missing"] = missing;
+      if (track.kind == PhTimelineTrackKind::Timeline)
+        if (PhObject *obj = scene.findObjectById(clip.reference))
+          cm["node"] = QString::fromStdString(nodeOf(obj)->id());
       clips.push_back(cm);
     }
     QVariantMap tm;
@@ -792,11 +836,11 @@ void PhTimelineModel::runAndSnapshot(
       snapshot.readOnly = playsAnAsset(owner);
       snapshot.targetable = isTimeline(owner) || propertyOf(*owner, "targetId");
       const PhTimeline tl = timelineOf(owner);
-      snapshot.tracks = buildTracks(scene, tl);
+      snapshot.tracks = buildTracks(scene, owner, tl);
       snapshot.duration = tl.effectiveDuration();
       snapshot.timelineDuration = tl.duration();
       snapshot.clipsEnd = PhTimelineEdits::clipsEnd(tl);
-      snapshot.candidates = candidatesOf(scene, variables);
+      snapshot.candidates = candidatesOf(scene, owner, variables);
       snapshot.time = timeOf(owner);
       snapshot.playing = playingOf(owner);
       snapshot.loop = loopOf(owner);
@@ -1008,9 +1052,14 @@ void PhTimelineModel::addClip(int track, double start, double duration,
           // own thread where the player lives.
           clip.duration = 0.0;
           if (target.kind == PhTimelineTrackKind::Audio ||
-              target.kind == PhTimelineTrackKind::Media) {
+              target.kind == PhTimelineTrackKind::Media ||
+              target.kind == PhTimelineTrackKind::Timeline) {
             if (PhObject *obj = scene.findObjectById(ref))
               clip.duration = playerLength(obj);
+            // One with nothing in it yet is as good as an empty clip.
+            if (clip.duration <= 0.0 &&
+                target.kind == PhTimelineTrackKind::Timeline)
+              clip.duration = kDefaultActivationLength;
           } else if (target.kind == PhTimelineTrackKind::Activation ||
                      target.kind == PhTimelineTrackKind::Music ||
                      target.kind == PhTimelineTrackKind::Animation) {
@@ -1030,6 +1079,19 @@ void PhTimelineModel::setClip(int track, int clip, double start,
       [track, clip, start, duration, ref](PhScene &, PhTimeline &tl) {
         return PhTimelineEdits::setClip(tl, track, clip, start, duration, ref);
       });
+}
+
+void PhTimelineModel::setClipSpeed(int track, int clip, double speed) {
+  postTimelineEdit([track, clip, speed](PhScene &, PhTimeline &tl) {
+    return PhTimelineEdits::setClipSpeed(tl, track, clip, speed);
+  });
+}
+
+void PhTimelineModel::openTimelineOf(int track, int clip) {
+  const QString node =
+      trackAt(track)["clips"].toList().value(clip).toMap()["node"].toString();
+  if (!node.isEmpty())
+    emit nodeRequested(node, QString::fromStdString(_sceneId));
 }
 
 void PhTimelineModel::setMarkerAction(int track, int clip, int action,
@@ -1247,6 +1309,8 @@ void PhTimelineModel::addClipActions(QMenu &menu, int track, double time) {
   if (candidates.isEmpty()) {
     menu.addAction(kind == PhTimelineTrackKind::Activation
                        ? tr("No nodes in this scene")
+                   : kind == PhTimelineTrackKind::Timeline
+                       ? tr("No other timelines in this scene to play")
                        : tr("No %1 players in this scene")
                              .arg(kindName(kind).toLower()))
         ->setEnabled(false);
@@ -1282,6 +1346,9 @@ void PhTimelineModel::showClipMenu(int track, int clip) {
   menu->setAttribute(Qt::WA_DeleteOnClose);
   menu->addAction(tr("Move Playhead to Start"), this,
                   [this, start] { setPlayhead(start); });
+  if (!c["node"].toString().isEmpty())
+    menu->addAction(tr("Open Timeline"), this,
+                    [this, track, clip] { openTimelineOf(track, clip); });
   // A clip owner's one clip is not arranged: there is nothing more to do.
   if (_snapshot.single) {
     menu->popup(QCursor::pos());

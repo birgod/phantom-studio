@@ -520,6 +520,51 @@ TEST_F(PhTimelineModelTest, AVariableIsKeyedAsAPropertyIs) {
   EXPECT_EQ(tl.sampleTrack(0, 0.0).at(0).value.toReal(), 0.5);
 }
 
+// Other timelines are what a Timeline track's clips play, but for those that
+// play this one.
+TEST_F(PhTimelineModelTest, ATimelineIsAClipOfAnother) {
+  auto *show = addTimeline({});
+  show->node()->setName("Show");
+  auto *part = addTimeline({cube->id()});
+  part->node()->setName("Part");
+  PhTimeline tl = part->timeline();
+  tl.setDuration(3.0);
+  part->setTimeline(tl);
+  open();
+  select(show->node());
+  const int kind = static_cast<int>(PhTimelineTrackKind::Timeline);
+  const auto offered = [&] { return model.candidates()["timelines"].toList(); };
+  ASSERT_EQ(offered().size(), 1) << "not itself";
+  EXPECT_EQ(offered()[0].toMap()["name"].toString(), "Part");
+  model.addTrack(kind, "Timelines");
+  model.addClip(0, 1.0, 0.0, QString::fromStdString(part->id()));
+  settle();
+  const auto clip = [&] {
+    return trackAt(model, 0)["clips"].toList().value(0).toMap();
+  };
+  EXPECT_EQ(clip()["label"].toString(), "Part");
+  EXPECT_EQ(clip()["duration"].toDouble(), 3.0) << "as long as it is";
+  EXPECT_FALSE(clip()["missing"].toBool());
+  model.setClipSpeed(0, 0, 2.0);
+  settle();
+  EXPECT_EQ(clip()["timeScale"].toDouble(), 2.0);
+
+  QString asked;
+  QObject::connect(&model, &PhTimelineModel::nodeRequested, &model,
+                   [&](const QString &node, const QString &) { asked = node; });
+  model.openTimelineOf(0, 0);
+  EXPECT_EQ(asked.toStdString(), part->node()->id());
+
+  // From the other side: that one has nothing to play, and says so of a clip
+  // that is there all the same.
+  select(part->node());
+  EXPECT_TRUE(offered().isEmpty());
+  model.addTrack(kind, "Timelines");
+  model.addClip(1, 0.0, 1.0, QString::fromStdString(show->id()));
+  settle();
+  EXPECT_TRUE(
+      trackAt(model, 1)["clips"].toList()[0].toMap()["missing"].toBool());
+}
 int main(int argc, char **argv) {
   // The snapshots under test arrive as queued connections, and without a
   // QCoreApplication processEvents() delivers nothing.

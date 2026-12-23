@@ -332,3 +332,13 @@ TEST(PhTimelineEdits, OnlyAnAnimationTrackIsRecordedOn) {
   EXPECT_TRUE(timeline.tracks()[1].record);
   EXPECT_FALSE(PhTimelineEdits::setTrackRecord(timeline, 1, true));
 }
+
+TEST(PhTimelineEdits, AClipIsPlayedFasterAndTakesUpAsMuch) {
+  PhTimeline timeline = audioTimeline({clipAt(1.0, 4.0, "a")});
+  EXPECT_TRUE(PhTimelineEdits::setClipSpeed(timeline, 0, 0, 2.0));
+  EXPECT_EQ(clipOf(timeline, 0, 0).timeScale, 2.0);
+  EXPECT_EQ(clipOf(timeline, 0, 0).footprint(), 4.0);
+  EXPECT_FALSE(PhTimelineEdits::setClipSpeed(timeline, 0, 0, 2.0));
+  EXPECT_FALSE(PhTimelineEdits::setClipSpeed(timeline, 0, 0, 0.0));
+  EXPECT_FALSE(PhTimelineEdits::setClipSpeed(timeline, 0, 1, 2.0));
+}

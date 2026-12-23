@@ -17,7 +17,8 @@ enum class PhTimelineTrackKind {
   Media,      // clips reference a media source resource
   Activation, // clips toggle an object active over a range
   Marker,     // point signals
-  Music, // clips play the musical clock (PhMusicalClock) from its beginning
+  Music,    // clips play the musical clock (PhMusicalClock) from its beginning
+  Timeline, // clips play another timeline, as a part of this one
 };
 
 // What the timeline does as it plays up to a marker, besides saying so.
@@ -34,7 +35,8 @@ struct PH_API PhTimelineClip {
   double duration = 0.0;     // explicit footprint (0 = derive from payload)
   PhAnimationClip animation; // Animation kind: the embedded clip
   // Per-kind string reference: Audio/Media = resource id, Activation = target
-  // object id, Marker = marker name. Empty for pure Animation clips.
+  // object id, Marker = marker name, Timeline = the object that plays it. Empty
+  // for pure Animation clips.
   std::string reference;
   // Marker kind. One with a duration is a range, which the playhead is in or
   // is not; what it does it does where it begins.

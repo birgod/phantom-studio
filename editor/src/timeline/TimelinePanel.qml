@@ -43,6 +43,7 @@ Rectangle {
     readonly property var channelColors: theme.color.timeline.channels
     readonly property int kindAnimation: 0
     readonly property int kindMarker: 4
+    readonly property int kindTimeline: 6
 
     property var trackData: []
     property var candidates: ({})
@@ -129,6 +130,7 @@ Rectangle {
         if (kind === 1) return candidates.audio || [];
         if (kind === 2) return candidates.media || [];
         if (kind === 3) return candidates.nodes || [];
+        if (kind === kindTimeline) return candidates.timelines || [];
         return [];
     }
     // What a lane of `kind` takes from a drop: a clip's player, or for an
@@ -513,6 +515,7 @@ Rectangle {
                 PhMenuItem { text: "Activation"; onTriggered: timelineModel.addTrack(3, "Activation") }
                 PhMenuItem { text: "Marker";     onTriggered: timelineModel.addTrack(4, "Marker") }
                 PhMenuItem { text: "Music";      onTriggered: timelineModel.addTrack(5, "Music") }
+                PhMenuItem { text: "Timeline";   onTriggered: timelineModel.addTrack(6, "Timelines") }
             }
         }
         PhButton {
@@ -1772,6 +1775,27 @@ Rectangle {
                     root.forceActiveFocus();
                 }
             }
+            // How fast another timeline is played, and the way into it.
+            PhLabel { anchors.verticalCenter: parent.verticalCenter
+                      visible: clipSpeed.visible
+                      color: theme.color.timeline.label; text: "Speed" }
+            TimeField {
+                id: clipSpeed
+                objectName: "clipSpeed"
+                anchors.verticalCenter: parent.verticalCenter
+                visible: inspector.kind === root.kindTimeline
+                value: inspector.clipData.timeScale ?? 1
+                onCommit: function (v) { timelineModel.setClipSpeed(root.selTrack, root.selClip, v); }
+                onFinished: root.forceActiveFocus()
+            }
+            PhButton {
+                objectName: "openTimeline"
+                anchors.verticalCenter: parent.verticalCenter
+                visible: inspector.kind === root.kindTimeline && !!inspector.clipData.node
+                text: "Open"
+                toolTip: "Show the timeline it plays"
+                onClicked: timelineModel.openTimelineOf(root.selTrack, root.selClip)
+            }
             // A marker's name.
             PhTextField {
                 id: markerName
@@ -1842,8 +1866,8 @@ Rectangle {
             }
             PhButton {
                 anchors.verticalCenter: parent.verticalCenter
-                // A marker's bar is long enough: its menu has this too.
-                visible: inspector.kind !== root.kindMarker
+                // These bars are long enough: the clip's menu has this too.
+                visible: inspector.kind !== root.kindMarker && inspector.kind !== root.kindTimeline
                 text: "Close Gap"
                 toolTip: "Move it to where the clip before it ends"
                 onClicked: timelineModel.packClip(root.selTrack, root.selClip)

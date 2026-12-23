@@ -1,12 +1,15 @@
 #include "animation/PhTimelinePlayer.hpp"
 
 #include "animation/PhAnimationValueAdapter.hpp"
+#include "core/PhObject.hpp"
+#include "core/PhTransportProvider.hpp"
 #include "reflection/PhVariant.hpp"
 #include "scene/PhScene.hpp"
 #include "scene/PhSceneTransport.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <numeric>
 #include <utility>
 
@@ -28,6 +31,16 @@ constexpr size_t kMarkersKept = 64;
 constexpr int kMostJumps = 32;
 // What the clips of Music tracks are taken to name; no object's id.
 const std::string kMusic = "\x01music";
+
+bool namesPlayer(PhTimelineTrackKind kind) {
+  return kind == PhTimelineTrackKind::Media ||
+         kind == PhTimelineTrackKind::Audio ||
+         kind == PhTimelineTrackKind::Timeline;
+}
+
+PhTimelinePlayer *timelineOf(PhTransport *transport) {
+  return dynamic_cast<PhTimelinePlayer *>(transport);
+}
 } // namespace
 
 void PhTimelinePlayer::setTimeline(PhTimeline timeline) {
@@ -86,8 +99,7 @@ template <typename F> void PhTimelinePlayer::forEachConducted(F &&f) const {
       }
       continue;
     }
-    if (track.muted || (track.kind != PhTimelineTrackKind::Media &&
-                        track.kind != PhTimelineTrackKind::Audio))
+    if (track.muted || !namesPlayer(track.kind))
       continue;
     for (const auto &clip : track.clips)
       if (PhTransport *t = transport(clip.reference))
@@ -120,9 +132,16 @@ double PhTimelinePlayer::wrap(double time) const {
 
 // ── Commands ────────────────────────────────────────────────────────────────
 
+void PhTimelinePlayer::release() {
+  _part.reset();
+  _resting = false;
+  _idle = false;
+}
+
 void PhTimelinePlayer::play() {
   if (_state == PhPlaybackState::Playing)
     return;
+  release();
   if (_state == PhPlaybackState::Ended)
     _time = 0.0;
   _state = PhPlaybackState::Playing;
@@ -135,6 +154,7 @@ void PhTimelinePlayer::play() {
 void PhTimelinePlayer::playAt(double mixTime, double position) {
   if (_state == PhPlaybackState::Playing)
     pause();
+  release();
   _time = position;
   _heldAt.reset();
   _state = PhPlaybackState::Playing;
@@ -147,8 +167,11 @@ void PhTimelinePlayer::playAt(double mixTime, double position) {
 void PhTimelinePlayer::pause() {
   if (_state != PhPlaybackState::Playing)
     return;
-  if (!_starting)
-    _time = wrap(std::max(timeAt(now()), _anchorTime));
+  if (!_starting) {
+    const double clock = _part ? std::min(now(), _part->until) : now();
+    _time = wrap(std::max(timeAt(clock), _anchorTime));
+  }
+  _part.reset();
   _state = PhPlaybackState::Paused;
   _starting = false;
   pauseAll();
@@ -158,10 +181,12 @@ void PhTimelinePlayer::pause() {
 
 void PhTimelinePlayer::stop() {
   pause();
+  release();
   endRanges();
   _time = 0.0;
   _heldAt.reset();
   _state = PhPlaybackState::Stopped;
+  _cueValid = false;
 }
 
 void PhTimelinePlayer::seek(double seconds) {
@@ -172,11 +197,13 @@ void PhTimelinePlayer::seek(double seconds) {
     play();
     return;
   }
+  release();
   _time = seconds;
 }
 
 void PhTimelinePlayer::cue(double position) {
   pause();
+  release();
   _time = position;
   _heldAt.reset();
   _cueValid = false;
@@ -220,6 +247,8 @@ void PhTimelinePlayer::setRate(double rate) {
     const double clock = now();
     _anchorTime = timeAt(clock);
     _anchorClock = clock;
+    _rate = rate;
+    retimeParts(clock);
   }
   _rate = rate;
 }
@@ -234,13 +263,18 @@ void PhTimelinePlayer::resolve(PhScene *scene) {
   const auto previous = std::exchange(_transports, {});
   if (scene)
     for (const auto &track : activeTimeline().tracks()) {
-      if (track.kind != PhTimelineTrackKind::Media &&
-          track.kind != PhTimelineTrackKind::Audio)
+      if (!namesPlayer(track.kind))
         continue;
-      for (const auto &clip : track.clips)
-        if (!clip.reference.empty() && !_pinned.contains(clip.reference))
-          if (PhTransport *t = phFindTransport(scene, clip.reference))
-            _transports[clip.reference] = t;
+      for (const auto &clip : track.clips) {
+        if (clip.reference.empty() || _pinned.contains(clip.reference))
+          continue;
+        PhTransport *t = phFindTransport(scene, clip.reference);
+        PhTimelinePlayer *part = timelineOf(t);
+        if (!t || (!part && track.kind == PhTimelineTrackKind::Timeline) ||
+            (part && (part == this || conducts(scene, *part, *this))))
+          continue;
+        _transports[clip.reference] = t;
+      }
     }
   if (_transports != previous)
     joinNewcomers(previous);
@@ -261,12 +295,22 @@ void PhTimelinePlayer::joinNewcomers(
   forEachConducted([&](const PhTimelineClip &clip, PhTransport &t) {
     const auto before = previous.find(clip.reference);
     if ((before != previous.end() && before->second == &t) ||
-        _pinned.contains(clip.reference) || clip.reference == kMusic ||
-        !clip.activeAt(at))
+        _pinned.contains(clip.reference) || clip.reference == kMusic)
       return;
-    // The unwrapped moment this pass of the clip began.
-    const double began = time - (at - clip.start);
-    t.playAt(clockAt(began), 0.0);
+    PhTimelinePlayer *part = timelineOf(&t);
+    if (!clip.activeAt(at)) {
+      if (part && !isBusy(clip.reference))
+        part->rest();
+      return;
+    }
+    if (part) {
+      // From where it would be: what it had to say before that is past.
+      start(clip, t, clockAt(time), clip.localTime(at));
+    } else {
+      // The unwrapped moment this pass of the clip began.
+      const double began = time - (at - clip.start);
+      t.playAt(clockAt(began), 0.0);
+    }
     if (std::find(_engaged.begin(), _engaged.end(), clip.reference) ==
         _engaged.end())
       _engaged.push_back(clip.reference);
@@ -276,6 +320,7 @@ void PhTimelinePlayer::joinNewcomers(
 void PhTimelinePlayer::pauseAll() {
   forEachConducted([](const PhTimelineClip &, PhTransport &t) { t.pause(); });
   _pending.clear();
+  _deferred.clear();
   _engaged.clear();
 }
 
@@ -290,17 +335,36 @@ void PhTimelinePlayer::cueAt(double time) {
   };
   forEachConducted([&](const PhTimelineClip &clip, PhTransport &t) {
     if (clip.activeAt(time)) {
-      t.cue(clip.localTime(time));
+      if (PhTimelinePlayer *part = timelineOf(&t))
+        part->cuePart(clip.localTime(time), true);
+      else
+        t.cue(clip.localTime(time));
       if (!cued(clip.reference))
         _cueing.push_back(clip.reference);
     }
   });
+  _engaged = _cueing; // what the next ones must keep their hands off
   forEachConducted([&](const PhTimelineClip &clip, PhTransport &t) {
+    PhTimelinePlayer *part = timelineOf(&t);
     if (clip.start > time && clip.start <= time + kCueAhead &&
-        !cued(clip.reference)) {
-      t.cue(0.0);
+        !cued(clip.reference) && !sharesBusy(clip.reference, t)) {
+      if (part)
+        part->cuePart(0.0, false);
+      else
+        t.cue(0.0);
       _cueing.push_back(clip.reference);
+      _engaged.push_back(clip.reference);
     }
+  });
+  _engaged.clear();
+  forEachConducted([&](const PhTimelineClip &clip, PhTransport &t) {
+    PhTimelinePlayer *part = timelineOf(&t);
+    if (!part)
+      return;
+    if (cued(clip.reference))
+      part->evaluate(_scene); // which cues its players, and shows it
+    else
+      part->rest();
   });
   _cuedAt = time;
   _cueValid = true;
@@ -320,11 +384,12 @@ void PhTimelinePlayer::go(double clock) {
   _jumpCued.clear();
   updateRanges(false);
   _pending.clear();
+  _deferred.clear();
   _engaged.clear();
   forEachConducted([&](const PhTimelineClip &clip, PhTransport &t) {
     if (!clip.activeAt(_time))
       return;
-    t.playAt(clock, clip.localTime(_time));
+    start(clip, t, clock, clip.localTime(_time));
     _engaged.push_back(clip.reference);
   });
   _scheduledTo = _time;
@@ -350,9 +415,13 @@ static void forEachStart(const PhTimelineClip &clip, double from, double to,
 void PhTimelinePlayer::schedule(double until) {
   const double loopLength = _loop ? duration() : 0.0;
   forEachConducted([&](const PhTimelineClip &clip, PhTransport &t) {
-    forEachStart(clip, _scheduledTo, until, loopLength, [&](double start) {
-      t.playAt(clockAt(start), 0.0);
-      _pending[clip.reference] = start;
+    forEachStart(clip, _scheduledTo, until, loopLength, [&](double begin) {
+      if (timelineOf(&t) &&
+          (isBusy(clip.reference) || sharesBusy(clip.reference, t)))
+        _deferred[clip.reference] = {clip, begin};
+      else
+        start(clip, t, clockAt(begin), 0.0);
+      _pending[clip.reference] = begin;
     });
   });
   _scheduledTo = std::max(_scheduledTo, until);
@@ -369,7 +438,11 @@ void PhTimelinePlayer::cueAhead(double until) {
   forEachConducted([&](const PhTimelineClip &clip, PhTransport &t) {
     forEachStart(clip, _cuedTo, until, loopLength, [&](double) {
       // Still playing an earlier clip: its start will seek, and catch up.
-      if (!isBusy(clip.reference))
+      if (isBusy(clip.reference) || sharesBusy(clip.reference, t))
+        return;
+      if (PhTimelinePlayer *part = timelineOf(&t))
+        part->cuePart(0.0, false);
+      else
         t.cue(0.0);
     });
   });
@@ -378,7 +451,22 @@ void PhTimelinePlayer::cueAhead(double until) {
 
 // Clips that have begun are playing; a player whose clip has ended, with no
 // next one handed to it, is paused.
-void PhTimelinePlayer::releaseFinished(double time) {
+void PhTimelinePlayer::releaseFinished(double time, double clock) {
+  // A timeline that is over plays up to its end before anything else begins.
+  for (const std::string &reference : _engaged)
+    if (PhTimelinePlayer *part = timelineOf(transport(reference));
+        part && part->isOver(clock))
+      part->evaluate(_scene);
+  std::erase_if(_deferred, [&](const auto &each) {
+    const auto &[reference, deferred] = each;
+    if (deferred.start > time)
+      return false;
+    if (PhTimelinePlayer *part = timelineOf(transport(reference))) {
+      start(deferred.clip, *part, clockAt(deferred.start), 0.0);
+      part->evaluate(_scene);
+    }
+    return true;
+  });
   for (auto it = _pending.begin(); it != _pending.end();) {
     if (it->second <= time) {
       if (std::find(_engaged.begin(), _engaged.end(), it->first) ==
@@ -398,7 +486,10 @@ void PhTimelinePlayer::releaseFinished(double time) {
     });
     if (covered)
       return false;
-    if (PhTransport *t = transport(reference))
+    PhTransport *t = transport(reference);
+    if (PhTimelinePlayer *part = timelineOf(t))
+      part->rest();
+    else if (t)
       t->pause();
     return true;
   });
@@ -432,19 +523,21 @@ void PhTimelinePlayer::follow(double clock) {
   _markerFrom = std::max(_markerFrom, time);
   // What comes after it is stopped or taken elsewhere does not come.
   const auto turn = nextTurn(std::max(time, _markerFrom), time + kCueAhead);
-  const double last = turn ? turn->at - 1e-9 : time + kCueAhead;
+  double last = turn ? turn->at - 1e-9 : time + kCueAhead;
+  if (_part)
+    last = std::min(last, timeAt(_part->until) - 1e-9);
   schedule(std::min(time + kScheduleAhead, last));
   cueAhead(last);
   if (turn && turn->to)
     cueJump(*turn, time);
-  releaseFinished(time);
+  releaseFinished(time, clock);
 }
 
 // ── Stopping and jumping ────────────────────────────────────────────────────
 
 std::optional<PhTimelinePlayer::Turn>
 PhTimelinePlayer::nextTurn(double from, double to) const {
-  if (_chase)
+  if (_chase || (_part && !_part->turns))
     return std::nullopt;
   const double dur = duration();
   const double loopLength = _loop ? dur : 0.0;
@@ -489,7 +582,11 @@ void PhTimelinePlayer::jump(const Turn &turn) {
       goOn.push_back(&t);
   });
   forEachConducted([&](const PhTimelineClip &, PhTransport &t) {
-    if (std::find(goOn.begin(), goOn.end(), &t) == goOn.end())
+    if (std::find(goOn.begin(), goOn.end(), &t) != goOn.end())
+      return;
+    if (PhTimelinePlayer *part = timelineOf(&t))
+      part->rest();
+    else
       t.pause();
   });
   go(clock);
@@ -504,6 +601,7 @@ void PhTimelinePlayer::cueJump(const Turn &turn, double time) {
   forEachConducted([&](const PhTimelineClip &clip, PhTransport &t) {
     const auto cued = _jumpCued.find(clip.reference);
     if (!clip.activeAt(to) || isBusy(clip.reference) ||
+        sharesBusy(clip.reference, t) ||
         (cued != _jumpCued.end() && cued->second == turn.at))
       return;
     bool plays = false;
@@ -514,12 +612,200 @@ void PhTimelinePlayer::cueJump(const Turn &turn, double time) {
     });
     if (plays)
       return;
-    t.cue(clip.localTime(to));
+    if (PhTimelinePlayer *part = timelineOf(&t))
+      part->cuePart(clip.localTime(to), false);
+    else
+      t.cue(clip.localTime(to));
     _jumpCued[clip.reference] = turn.at;
   });
 }
 
+// ── Within another timeline ─────────────────────────────────────────────────
+
+void PhTimelinePlayer::start(const PhTimelineClip &clip, PhTransport &transport,
+                             double clock, double position) {
+  PhTimelinePlayer *part = timelineOf(&transport);
+  if (!part) {
+    transport.playAt(clock, position);
+    return;
+  }
+  const double scale = clip.timeScale > 1e-9 ? clip.timeScale : 1.0;
+  const double length = clip.footprint();
+  part->playPart({.clock = clock,
+                  .position = position,
+                  .rate = speed() * scale,
+                  .until = length > 0.0
+                               ? clock + (length - position / scale) / speed()
+                               : std::numeric_limits<double>::infinity(),
+                  .turns = !_chase && (!_part || _part->turns)});
+}
+
+void PhTimelinePlayer::playPart(const Part &part) {
+  playAt(part.clock, wrap(part.position));
+  _part = part;
+  _resting = true; // it is not there yet
+}
+
+void PhTimelinePlayer::cuePart(double position, bool shown) {
+  cue(wrap(position));
+  _resting = !shown;
+}
+
+void PhTimelinePlayer::rest() {
+  if (_idle)
+    return;
+  pause();
+  endRanges();
+  _part.reset();
+  _resting = true;
+  _idle = true;
+  _left = true;
+  forEachConducted([](const PhTimelineClip &, PhTransport &t) {
+    if (PhTimelinePlayer *part = timelineOf(&t))
+      part->rest();
+  });
+}
+
+void PhTimelinePlayer::retime(double rate, double until) {
+  if (!_part)
+    return;
+  const double clock = now();
+  if (_state == PhPlaybackState::Playing && !_starting &&
+      clock > _anchorClock) {
+    _anchorTime = timeAt(clock);
+    _anchorClock = clock;
+  }
+  _part->rate = rate;
+  _part->until = until;
+  if (_state == PhPlaybackState::Playing && !_starting)
+    retimeParts(clock);
+}
+
+// The parts being played, at the speed there is now.
+void PhTimelinePlayer::retimeParts(double clock) {
+  const double time = wrap(timeAt(clock));
+  forEachConducted([&](const PhTimelineClip &clip, PhTransport &t) {
+    PhTimelinePlayer *part = timelineOf(&t);
+    if (!part || !clip.activeAt(time) ||
+        std::find(_engaged.begin(), _engaged.end(), clip.reference) ==
+            _engaged.end())
+      return;
+    const double scale = clip.timeScale > 1e-9 ? clip.timeScale : 1.0;
+    const double length = clip.footprint();
+    part->retime(speed() * scale,
+                 length > 0.0 ? clock + (clip.start + length - time) / speed()
+                              : std::numeric_limits<double>::infinity());
+  });
+}
+
+void PhTimelinePlayer::collectPlayers(std::set<const void *> &players) const {
+  forEachConducted([&](const PhTimelineClip &clip, PhTransport &t) {
+    // There is one musical clock, whoever plays it.
+    const void *player =
+        clip.reference == kMusic ? static_cast<const void *>(&kMusic) : &t;
+    if (!players.insert(player).second)
+      return;
+    if (const PhTimelinePlayer *part = timelineOf(&t))
+      part->collectPlayers(players);
+  });
+}
+
+bool PhTimelinePlayer::sharesBusy(const std::string &reference,
+                                  const PhTransport &transport) const {
+  const auto *part = dynamic_cast<const PhTimelinePlayer *>(&transport);
+  if (!part)
+    return false;
+  std::set<const void *> mine;
+  part->collectPlayers(mine);
+  const auto has = [&](const std::string &other) {
+    if (other == reference)
+      return false;
+    if (other == kMusic)
+      return mine.contains(&kMusic);
+    PhTransport *t = this->transport(other);
+    std::set<const void *> theirs{t};
+    if (const PhTimelinePlayer *timeline = timelineOf(t))
+      timeline->collectPlayers(theirs);
+    return std::ranges::any_of(
+        theirs, [&](const void *player) { return mine.contains(player); });
+  };
+  return std::ranges::any_of(_engaged, has) ||
+         std::ranges::any_of(_pending,
+                             [&](const auto &each) { return has(each.first); });
+}
+
+// What the timelines that have come to rest activated is not active any more,
+// but for what one that plays now does.
+void PhTimelinePlayer::deactivateLeft(double clock) {
+  std::vector<PhTimelinePlayer *> left;
+  std::set<std::string> kept;
+  forEachConducted([&](const PhTimelineClip &, PhTransport &t) {
+    PhTimelinePlayer *part = timelineOf(&t);
+    if (!part)
+      return;
+    const bool begun = part->_part && clock >= part->_part->clock;
+    const bool was = std::exchange(part->_left, false);
+    if (part->_resting && !begun) {
+      if (was)
+        left.push_back(part);
+    } else {
+      for (const PhAnimationBinding &binding : part->_activationBindings)
+        kept.insert(binding.objectId());
+    }
+  });
+  for (PhTimelinePlayer *part : left) {
+    part->resolve(_scene); // it may not have looked yet
+    for (const PhAnimationBinding &binding : part->_activationBindings)
+      if (!kept.contains(binding.objectId()))
+        binding.apply(PhVariant(false));
+  }
+}
+
+namespace {
+
+bool reaches(PhScene *scene, const PhTimelinePlayer &from,
+             const PhTimelinePlayer &to,
+             std::set<const PhTimelinePlayer *> &seen) {
+  for (const auto &track : from.activeTimeline().tracks()) {
+    if (track.muted || !namesPlayer(track.kind))
+      continue;
+    for (const auto &clip : track.clips) {
+      const PhTimelinePlayer *part =
+          timelineOf(phFindTransport(scene, clip.reference));
+      if (part && (part == &to || (seen.insert(part).second &&
+                                   reaches(scene, *part, to, seen))))
+        return true;
+    }
+  }
+  return false;
+}
+
+} // namespace
+
+bool PhTimelinePlayer::conducts(PhScene *scene,
+                                const PhTimelinePlayer &timeline,
+                                const PhTimelinePlayer &other) {
+  std::set<const PhTimelinePlayer *> seen;
+  return reaches(scene, timeline, other, seen);
+}
+
+bool PhTimelinePlayer::isConducted(PhScene *scene,
+                                   const PhTimelinePlayer &timeline) {
+  if (!scene)
+    return false;
+  for (PhObject *object : scene->collectObjects()) {
+    auto *provider = dynamic_cast<PhTransportProvider *>(object);
+    const PhTimelinePlayer *other =
+        provider ? timelineOf(provider->transport()) : nullptr;
+    if (other && other != &timeline && conducts(scene, *other, timeline) &&
+        !conducts(scene, timeline, *other))
+      return true;
+  }
+  return false;
+}
+
 void PhTimelinePlayer::evaluate(PhScene *scene) {
+  _scene = scene;
   resolve(scene);
   const double clock = now();
   _moved = false;
@@ -538,12 +824,15 @@ void PhTimelinePlayer::evaluate(PhScene *scene) {
       go(_startAsked);
     else if (isCued() || clock - _startAsked >= kCueTimeout)
       go(clock + kStartLead);
-  } else if (_state != PhPlaybackState::Playing &&
+  } else if (_state != PhPlaybackState::Playing && !_idle &&
              (!_cueValid || _cuedAt != _time)) {
     cueAt(_time);
   }
-  if (_state == PhPlaybackState::Playing && !_starting)
-    follow(clock);
+  if (_state == PhPlaybackState::Playing && !_starting) {
+    if (clock >= _anchorClock)
+      _resting = false;
+    follow(_part ? std::min(clock, _part->until) : clock);
+  }
   // Started for a moment to come, it is not there yet.
   updateRanges(_state == PhPlaybackState::Playing && !_starting &&
                clock >= _anchorClock);
@@ -554,10 +843,18 @@ void PhTimelinePlayer::evaluate(PhScene *scene) {
     if (_moved || _time < before || _state != PhPlaybackState::Playing)
       endTakes();
   }
-  applyAnimationTracks(scene);
-  if (records())
-    watch(scene);
-  dispatchActivation();
+  if (_resting) {
+    _watched.clear();
+  } else {
+    applyAnimationTracks(scene);
+    if (records())
+      watch(scene);
+    dispatchActivation();
+  }
+  if (isOver(clock))
+    rest();
+  deactivateLeft(clock);
+  _scene = nullptr;
 }
 
 void PhTimelinePlayer::applyAnimationTracks(PhScene *scene) {

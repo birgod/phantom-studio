@@ -183,6 +183,7 @@ PH_REGISTRATION {
       .value("Activation", PhTimelineTrackKind::Activation)
       .value("Marker", PhTimelineTrackKind::Marker)
       .value("Music", PhTimelineTrackKind::Music)
+      .value("Timeline", PhTimelineTrackKind::Timeline)
       .endEnum()
       .property("kind", &PhTimelineTrack::kind)
       .property("name", &PhTimelineTrack::name)

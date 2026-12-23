@@ -752,6 +752,12 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
             activateSceneForId(sel.sceneId);
             _timelineModel->setSelection(sel);
           });
+  connect(_timelineModel, &PhTimelineModel::nodeRequested, this,
+          [this](const QString &nodeId, const QString &sceneId) {
+            _selection->selectObjectId(PhSelectionModel::Kind::Node,
+                                       nodeId.toStdString(),
+                                       sceneId.toStdString());
+          });
   // A Properties view may be replaced through a route that is not represented
   // by the scene selection (for example, selecting an asset). Re-applying the
   // current selection on every explicit pick makes clicking an already-current

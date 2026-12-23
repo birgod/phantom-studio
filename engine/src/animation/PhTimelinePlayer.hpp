@@ -62,6 +62,14 @@ class PhScene;
  * until then is a take (PhTimelineTake), which plays from then on. The rest
  * play as they are. The takes are the host's to put into its timeline.
  *
+ * **A timeline within a timeline.** A clip may name another timeline, which is
+ * then played as a part of this one (Part): on this one's clock and at its
+ * speed, from the clip's beginning to its end. Before, between and after its
+ * parts it rests: it leaves the properties it keys to whoever sets them, so
+ * parts that follow each other can animate the same objects. What it activates
+ * is not active then. One that would play itself, through others, is not
+ * played.
+ *
  * Commands (play / pause / cue / playAt) say what is wanted; evaluate(), which
  * has the scene, does it. Players are looked up by object id on every evaluate
  * rather than held, so one deleted under the timeline is simply not there.
@@ -152,6 +160,29 @@ public:
   void resolve(PhScene *scene);
   void evaluate(PhScene *scene);
 
+  // A stretch of this timeline that is a clip of another.
+  struct Part {
+    double clock = 0.0;    // the moment it begins
+    double position = 0.0; // where in this timeline
+    double rate = 1.0;     // instead of its own
+    double until = 0.0;    // the moment it is over; it then rests
+    bool turns = true;     // whether its markers stop it or take it elsewhere
+  };
+  void playPart(const Part &part);
+  // Ready to play from there; only a `shown` one sets what it keys.
+  void cuePart(double position, bool shown);
+  // No part of it is due: it plays nothing and sets nothing, until it is told
+  // to do something.
+  void rest();
+  bool resting() const { return _resting; }
+
+  // Whether `timeline` plays `other`, itself or through those it plays, by what
+  // its clips name in `scene`.
+  static bool conducts(PhScene *scene, const PhTimelinePlayer &timeline,
+                       const PhTimelinePlayer &other);
+  // Whether one of the timelines in `scene` plays it.
+  static bool isConducted(PhScene *scene, const PhTimelinePlayer &timeline);
+
   // ── PhTransport ───────────────────────────────────────────────────────────
   void play() override;
   void pause() override;
@@ -193,11 +224,12 @@ private:
 
   // The timeline time `clock` falls on, unwrapped (past the end of a loop).
   double timeAt(double clock) const {
-    return _anchorTime + (clock - _anchorClock) * _rate;
+    return _anchorTime + (clock - _anchorClock) * speed();
   }
   double clockAt(double time) const {
-    return _anchorClock + (time - _anchorTime) / _rate;
+    return _anchorClock + (time - _anchorTime) / speed();
   }
+  double speed() const { return _part ? _part->rate : _rate; }
   double wrap(double time) const;
 
   void cueAt(double time);
@@ -205,11 +237,27 @@ private:
   void follow(double clock);
   void schedule(double until);
   void cueAhead(double until);
-  void releaseFinished(double time);
+  void releaseFinished(double time, double clock);
   void joinNewcomers(const std::map<std::string, PhTransport *> &previous);
   void pauseAll();
   void chase(double clock);
   bool isBusy(const std::string &reference) const;
+
+  // Starts `clip` at `position` of what it plays on the moment `clock`.
+  void start(const PhTimelineClip &clip, PhTransport &transport, double clock,
+             double position);
+  // Nobody's to command any more but whoever does now.
+  void release();
+  bool isOver(double clock) const { return _part && clock >= _part->until; }
+  void retime(double rate, double until);
+  void retimeParts(double clock);
+  // Every player it plays, those of the timelines it plays among them.
+  void collectPlayers(std::set<const void *> &players) const;
+  // Whether a timeline plays with a player that something else that plays now
+  // has, and so must not touch it before that is over.
+  bool sharesBusy(const std::string &reference,
+                  const PhTransport &transport) const;
+  void deactivateLeft(double clock);
 
   // A property that is recorded, by its target and path.
   using Watched = std::pair<std::string, std::string>;
@@ -281,6 +329,19 @@ private:
   double _anchorTime = 0.0;
   double _scheduledTo = 0.0;
   double _cuedTo = 0.0;
+  // The part of another timeline it is playing, if it is.
+  std::optional<Part> _part;
+  bool _resting = false;     // sets nothing
+  bool _idle = false;        // nor touches its players
+  bool _left = false;        // what it activated is still to be let go of
+  PhScene *_scene = nullptr; // while it evaluates
+  // Timelines that could not be handed their start ahead, by reference.
+  struct Deferred {
+    PhTimelineClip clip;
+    double start = 0.0; // unwrapped
+  };
+  std::map<std::string, Deferred> _deferred;
+
   // Players started on the clock but whose clip has not begun yet, by
   // reference, with the unwrapped time it begins.
   std::map<std::string, double> _pending;

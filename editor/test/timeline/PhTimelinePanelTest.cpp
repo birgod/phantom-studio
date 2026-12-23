@@ -208,6 +208,32 @@ TEST_F(PhTimelinePanelTest, ATrackIsMarkedAndThenRecordedOn) {
   EXPECT_FALSE(timeline->recording());
 }
 
+TEST_F(PhTimelinePanelTest, AClipThatPlaysATimelineHasItsSpeedAndAWayIn) {
+  auto *part = static_cast<PhTimelineComponent3d *>(
+      scene->createNode("Part")->createComponent("TimelineComponent3d"));
+  model.addTrack(static_cast<int>(PhTimelineTrackKind::Timeline), "Scenes");
+  model.addClip(1, 1.0, 4.0, QString::fromStdString(part->id()));
+  settle();
+  select(0);
+  EXPECT_FALSE(box("clipSpeed")->isVisible()) << "a marker";
+  panel->setProperty("selTrack", 1);
+  settle();
+  EXPECT_TRUE(box("clipSpeed")->isVisible());
+  QQuickItem *open = box("openTimeline");
+  ASSERT_NE(open, nullptr);
+  EXPECT_TRUE(open->isVisible());
+  // The last of the bar, too, is in the window.
+  QQuickItem *last = open->parentItem()->childItems().back();
+  EXPECT_LE(last->mapToScene({last->width(), 0}).x(), window.width());
+  QString asked;
+  QObject::connect(&model, &PhTimelineModel::nodeRequested, &model,
+                   [&](const QString &node, const QString &) { asked = node; });
+  QMetaObject::invokeMethod(open, "clicked");
+  EXPECT_EQ(asked.toStdString(), part->node()->id());
+  if (const QString file = qEnvironmentVariable("PH_PANEL_IMAGE");
+      !file.isEmpty())
+    EXPECT_TRUE(window.grabWindow().save(file));
+}
 int main(int argc, char **argv) {
   qputenv("QT_QPA_PLATFORM", "offscreen");
   qputenv("QT_QUICK_BACKEND", "software");

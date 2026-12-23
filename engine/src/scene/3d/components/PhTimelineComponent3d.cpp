@@ -103,7 +103,10 @@ void PhTimelineComponent3d::onStart() {
     _player.setMusic(std::make_shared<PhMusicalTransport>(audio->music()));
   }
   applyChase();
-  if (_autoPlay && !_player.chasing())
+  // One that another timeline plays does nothing until that one says so.
+  if (!_player.chasing() && PhTimelinePlayer::isConducted(scene(), _player))
+    _player.rest();
+  else if (_autoPlay && !_player.chasing())
     _player.play();
 }
 
