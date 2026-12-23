@@ -35,6 +35,11 @@ void PhControlState::setValue(const PhVariant &value) {
   ++_reading.changes;
 }
 
+void PhControlState::begin(const PhVariant &value) {
+  std::lock_guard lock(_mutex);
+  _reading.value = value;
+}
+
 void PhControlState::press() {
   std::lock_guard lock(_mutex);
   ++_reading.presses;

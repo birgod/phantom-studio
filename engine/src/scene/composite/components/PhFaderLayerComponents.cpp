@@ -177,12 +177,16 @@ PhVector2f PhRangeSliderLayerComponent::value() const {
   return {std::min(a, b), std::max(a, b)};
 }
 
+PhVariant PhRangeSliderLayerComponent::told() const {
+  return PhVariant(std::make_shared<PhVector2f>(value()));
+}
+
 void PhRangeSliderLayerComponent::changed(const PhVector2f &before) {
   touch();
   const PhVector2f now = value();
   if (now == before)
     return;
-  tell("value", PhVariant(std::make_shared<PhVector2f>(now)));
+  tell("value", told());
   if (now.x() != before.x())
     notifyPropertyChanged("low");
   if (now.y() != before.y())
@@ -395,10 +399,14 @@ PhVector2f PhXyPadLayerComponent::value() const {
   return out;
 }
 
+PhVariant PhXyPadLayerComponent::told() const {
+  return PhVariant(std::make_shared<PhVector2f>(value()));
+}
+
 void PhXyPadLayerComponent::changed(const PhVector2f &before) {
   touch();
   if (value() != before)
-    tell("value", PhVariant(std::make_shared<PhVector2f>(value())));
+    tell("value", told());
 }
 
 #define PH_PAD(Set, field, name)                                               \
@@ -523,7 +531,7 @@ void PhMultiSliderLayerComponent::setCount(int count) {
   if (count == this->count())
     return;
   _impl->values.resize(static_cast<size_t>(count), _impl->minimum);
-  tell("values", listOf(values()));
+  tell("values", told());
   notifyPropertyChanged("count");
 }
 
@@ -541,6 +549,8 @@ std::vector<double> PhMultiSliderLayerComponent::values() const {
   return all;
 }
 
+PhVariant PhMultiSliderLayerComponent::told() const { return listOf(values()); }
+
 void PhMultiSliderLayerComponent::setValues(const std::vector<double> &values) {
   std::vector<double> kept = values;
   if (kept.empty())
@@ -554,7 +564,7 @@ void PhMultiSliderLayerComponent::setValues(const std::vector<double> &values) {
     return;
   const bool resized = kept.size() != _impl->values.size();
   _impl->values = std::move(kept);
-  tell("values", listOf(this->values()));
+  tell("values", told());
   if (resized)
     notifyPropertyChanged("count");
 }
@@ -567,8 +577,11 @@ double PhMultiSliderLayerComponent::step() const { return _impl->step; }
   void PhMultiSliderLayerComponent::Set(double given) {                        \
     if (!std::isfinite(given) || _impl->field == (accepted))                   \
       return;                                                                  \
+    const std::vector<double> before = values();                               \
     _impl->field = (accepted);                                                 \
     touch();                                                                   \
+    if (values() != before)                                                    \
+      tell("values", told());                                                  \
     notifyPropertyChanged(#field);                                             \
   }
 
@@ -608,7 +621,7 @@ void PhMultiSliderLayerComponent::onUpdateContent() {
     if (const uint64_t changes = table->changes();
         changes != _impl->tableSeen) {
       _impl->tableSeen = changes;
-      tell("values", listOf(values()));
+      tell("values", told());
     }
   PhControlLayerComponent::onUpdateContent();
 }

@@ -54,6 +54,7 @@ public:
 protected:
   void pointed(const PhLayerPointer &pointer) override;
   void onStop() override;
+  PhVariant told() const override { return PhVariant(value()); }
   void paint(PhPanelPainter &painter, const PhVector2f &size) const override;
 
 private:

@@ -32,6 +32,7 @@
 #include <scene/composite/components/PhButtonLayerComponents.hpp>
 #include <scene/composite/components/PhCanvasLayerComponent.hpp>
 #include <scene/composite/components/PhFaderLayerComponents.hpp>
+#include <scene/composite/components/PhListLayerComponent.hpp>
 #include <scene/composite/components/PhMenuLayerComponent.hpp>
 #include <scene/composite/components/PhMeterLayerComponents.hpp>
 #include <scene/composite/components/PhPatternLayerComponents.hpp>
@@ -791,6 +792,82 @@ TEST(PhControls, AGraphHearsOfAControl) {
   EXPECT_EQ(pulses("released"), released + 1);
   EXPECT_EQ(pulses("changed"), changed + 1);
   EXPECT_FALSE(control->findOutput("held")->value().toBool());
+  graph.stop();
+}
+
+// Where each is, before anybody touched it; and that is no change.
+TEST(PhControls, AGraphKnowsWhereAnUntouchedControlIs) {
+  Panel panel;
+  auto *slider = panel.add<PhSliderLayerComponent>(0, 0, 20, 20);
+  slider->setMinimum(-2.0);
+  slider->setMaximum(2.0);
+  auto *toggle = panel.add<PhToggleLayerComponent>(20, 0, 20, 20);
+  auto *button = panel.add<PhButtonLayerComponent>(40, 0, 20, 20);
+  auto *selector = panel.add<PhSelectorLayerComponent>(60, 0, 20, 20);
+  auto *menu = panel.add<PhMenuLayerComponent>(80, 0, 20, 20);
+  auto *text = panel.add<PhTextFieldLayerComponent>(100, 0, 20, 20);
+  auto *keys = panel.add<PhKeyboardLayerComponent>(120, 0, 20, 20);
+  auto *range = panel.add<PhRangeSliderLayerComponent>(140, 0, 20, 20);
+  auto *pad = panel.add<PhXyPadLayerComponent>(160, 0, 20, 20);
+  auto *sliders = panel.add<PhMultiSliderLayerComponent>(180, 0, 20, 20);
+  auto *meter = panel.add<PhMeterLayerComponent>(200, 0, 20, 20);
+  auto *scope = panel.add<PhScopeLayerComponent>(220, 0, 20, 20);
+  auto *list = panel.add<PhListLayerComponent>(240, 0, 20, 20);
+  // As a file may have it: the values before the end they are under.
+  sliders->setValues({0.5, 3.0});
+  sliders->setMaximum(4.0);
+  panel.play();
+
+  PhGraphScene graph;
+  auto *control = static_cast<PhControlNode *>(
+      graph.graph().addNode(std::make_shared<PhControlNode>()));
+  graph.load();
+  graph.start();
+  const auto of = [&](const PhLayerComponent *one) {
+    control->setTargetId(one->layer()->id());
+    graph.update(0.01);
+    return control->findOutput("value")->value();
+  };
+  const auto changed = control->findOutput("changed")->revision();
+  EXPECT_DOUBLE_EQ(of(slider).toDouble(), slider->value());
+  EXPECT_TRUE(of(slider).isValid());
+  for (const PhLayerComponent *one :
+       std::initializer_list<const PhLayerComponent *>{toggle, button}) {
+    ASSERT_TRUE(of(one).isValid());
+    EXPECT_FALSE(of(one).toBool());
+  }
+  for (const PhLayerComponent *one :
+       std::initializer_list<const PhLayerComponent *>{selector, menu, meter,
+                                                       scope}) {
+    ASSERT_TRUE(of(one).isValid());
+    EXPECT_DOUBLE_EQ(of(one).toDouble(), 0.0);
+  }
+  ASSERT_TRUE(of(text).isValid());
+  EXPECT_EQ(of(text).toString(), "");
+  ASSERT_TRUE(of(keys).isValid());
+  EXPECT_EQ(static_cast<int>(of(keys).toDouble()), keys->value());
+  ASSERT_TRUE(of(list).isValid());
+  EXPECT_EQ(static_cast<int>(of(list).toDouble()), list->value());
+  const auto stretch = of(range).getAs<PhVector2f>();
+  ASSERT_TRUE(stretch);
+  EXPECT_EQ(*stretch, range->value());
+  const auto spot = of(pad).getAs<PhVector2f>();
+  ASSERT_TRUE(spot);
+  EXPECT_EQ(*spot, pad->value());
+  const auto row = of(sliders).getAs<std::vector<PhVariant>>();
+  ASSERT_TRUE(row);
+  ASSERT_EQ(row->size(), 2u);
+  EXPECT_DOUBLE_EQ((*row)[1].toDouble(), 3.0);
+  EXPECT_EQ(control->findOutput("changed")->revision(), changed);
+
+  // An end that is moved in over the values moves them.
+  sliders->setMaximum(2.0);
+  graph.update(0.01);
+  const auto less =
+      control->findOutput("value")->value().getAs<std::vector<PhVariant>>();
+  ASSERT_TRUE(less);
+  EXPECT_DOUBLE_EQ((*less)[1].toDouble(), 2.0);
+  EXPECT_EQ(control->findOutput("changed")->revision(), changed + 1);
   graph.stop();
 }
 

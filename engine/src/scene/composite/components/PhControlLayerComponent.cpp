@@ -140,6 +140,8 @@ void PhControlLayerComponent::onUpdateContent() {
   if (_impl->postedAs != id() || _impl->postedLayer != node->id()) {
     _impl->postedAs = id();
     _impl->postedLayer = node->id();
+    if (const PhVariant now = told(); now.isValid())
+      _impl->state->begin(now);
     PhControlBoard::post(_impl->postedAs, _impl->state);
     PhControlBoard::post(_impl->postedLayer, _impl->state);
   }

@@ -100,6 +100,10 @@ protected:
   // The value is another: whoever listens is told, and it is drawn again.
   void tell(const char *property, const PhVariant &value);
 
+  // What it is at now, as tell() has it: a graph is given that from the
+  // beginning, before anything moved it. Nothing for one that tells nothing.
+  virtual PhVariant told() const { return {}; }
+
   virtual void paint(PhPanelPainter &painter, const PhVector2f &size) const = 0;
   // While the scene plays. A press is heard by nobody else until its release.
   virtual void pointed(const PhLayerPointer & /*pointer*/) {}
@@ -148,6 +152,7 @@ protected:
   float part() const;
   void setPart(double part);
   std::string valueText() const;
+  PhVariant told() const override { return PhVariant(value()); }
 
   void pointed(const PhLayerPointer &pointer) override;
   void onStop() override;

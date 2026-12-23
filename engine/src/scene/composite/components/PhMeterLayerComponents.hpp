@@ -33,6 +33,7 @@ public:
   void onUpdateContent() override;
 
 protected:
+  PhVariant told() const override { return PhVariant(value()); }
   void paint(PhPanelPainter &painter, const PhVector2f &size) const override;
 };
 
@@ -66,5 +67,6 @@ public:
 protected:
   void onUpdate(double deltaTime) override;
   void onStart() override;
+  PhVariant told() const override { return PhVariant(value()); }
   void paint(PhPanelPainter &painter, const PhVector2f &size) const override;
 };

@@ -28,6 +28,8 @@ public:
   std::shared_ptr<const PhAudioEventLog> notes() const;
 
   void setValue(const PhVariant &value);
+  // What it is at without having been moved: no change to anybody.
+  void begin(const PhVariant &value);
   void press();
   void release();
   void setNotes(std::shared_ptr<const PhAudioEventLog> notes);
