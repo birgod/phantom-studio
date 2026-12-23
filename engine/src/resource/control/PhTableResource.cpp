@@ -397,6 +397,32 @@ void PhTableResource::setValue(int64_t row, const std::string &column,
   notifyPropertyChanged("current");
 }
 
+void PhTableResource::setNumbers(
+    const std::string &column,
+    std::span<const std::pair<int64_t, double>> numbers, int64_t rows) {
+  {
+    std::lock_guard lock(_impl->mutex);
+    const Rows &table = _impl->shown();
+    const bool isMade = table.columns.empty() && !column.empty();
+    const auto in = isMade ? 0 : Impl::columnIn(table, column);
+    if (!in)
+      throw std::invalid_argument("the table has no column " + column);
+    Rows &written = _impl->written();
+    if (isMade)
+      written.columns.push_back(column);
+    const size_t wanted =
+        std::min(static_cast<size_t>(std::max<int64_t>(rows, 0)), kMostRows);
+    if (written.rows.size() < wanted)
+      written.rows.resize(wanted, PhValueList(written.columns.size()));
+    for (const auto &[row, number] : numbers)
+      if (row >= 0 && static_cast<size_t>(row) < written.rows.size() &&
+          std::isfinite(number))
+        written.rows[static_cast<size_t>(row)][*in] = PhVariant(number);
+    _impl->changed();
+  }
+  notifyPropertyChanged("current");
+}
+
 void PhTableResource::setRow(int64_t row, const PhVariant &values) {
   {
     std::lock_guard lock(_impl->mutex);

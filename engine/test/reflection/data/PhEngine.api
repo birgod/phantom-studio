@@ -2039,6 +2039,8 @@ type Graph.SignalPowerNode : GraphNode
 type Graph.SignalRecorderNode : GraphNode
   constructor()
   property channels: int
+  property clip: Ref<AudioClipResource>
+  property duration: double [s]
   property isRecording: bool [readonly]
   property path: string
 type Graph.SignalReverbNode : GraphNode
@@ -2093,6 +2095,18 @@ type Graph.SignalTableNode : GraphNode
   property status: Diagnostic [readonly]
   property table: Ref<TableResource>
   property wrap: bool
+type Graph.SignalTableWriteNode : GraphNode
+  constructor()
+  method columnOptions() -> string [reads]
+  property column: string
+  property duration: float [s]
+  property fill: bool
+  property keep: TableKeep
+  property loop: bool
+  property rows: int
+  property status: Diagnostic [readonly]
+  property table: Ref<TableResource>
+  property writeOnStart: bool
 type Graph.SignalTanhNode : GraphNode
   constructor()
 type Graph.SignalThresholdNode : GraphNode
@@ -6868,6 +6882,7 @@ enum SplineInterpolation: Linear=0 Bezier=1 CatmullRom=2 Monotone=3
 enum SqlAccess: Read=0 Write=1
 enum TableBetween: Step=0 Linear=1 Smooth=2
 enum TableEdit: SetValue=0 SetRow=1 AddRow=2 RemoveRow=3 Clear=4 Reset=5
+enum TableKeep: Last=0 Mean=1 Loudest=2
 enum TensorLayout: NCHW=1 NHWC=2
 enum TestPatternArea: All=0 TopLeft=1 TopRight=2 BottomLeft=3 BottomRight=4
 enum TestPatternKind: Black=0 White=1 GrayCode=2 CircleGrid=3 Color=4 Crosshair=5
@@ -8341,6 +8356,15 @@ node SignalSubtractNode
 node SignalTableNode
   input at: signal
   output out: signal
+node SignalTableWriteNode
+  input at: signal
+  input gate: signal
+  input in: signal
+  input start: exec
+  input stop: exec
+  output done: exec
+  output position: number
+  output writing: bool
 node SignalTanhNode
   input in: signal
   output out: signal

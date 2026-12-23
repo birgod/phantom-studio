@@ -7,8 +7,10 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 // Rows of values under named columns, which graphs read and write while they
@@ -65,6 +67,12 @@ public:
   // These throw std::invalid_argument for a row or a column there is none of,
   // and for what no cell can hold.
   void setValue(int64_t row, const std::string &column, const PhVariant &value);
+  // Many numbers of one column at once, each with its row; those of rows there
+  // are none of are left out. Before that the table is given what it lacks of
+  // `rows`, and one with no columns this one.
+  void setNumbers(const std::string &column,
+                  std::span<const std::pair<int64_t, double>> numbers,
+                  int64_t rows = 0);
   // An object by columns, which leaves the others as they are, or a list in
   // their order.
   void setRow(int64_t row, const PhVariant &values);

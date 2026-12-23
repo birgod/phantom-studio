@@ -7,6 +7,8 @@
 #include <audio/device/PhAudioServer.hpp>
 #include <audio/device/PhNullAudioBackend.hpp>
 #include <codec/PhCodecs.hpp>
+#include <codec/audio/PhWavFile.hpp>
+#include <core/PhTransport.hpp>
 #include <graph/PhContainerNode.hpp>
 #include <graph/PhGraphArchive.hpp>
 #include <graph/PhGraphConnection.hpp>
@@ -39,14 +41,18 @@
 #include <graph/nodes/signal/PhSignalSpatializeNode.hpp>
 #include <graph/nodes/signal/PhSignalSpreadNodes.hpp>
 #include <graph/nodes/signal/PhSignalStateVariableNode.hpp>
+#include <graph/nodes/signal/PhSignalTableNode.hpp>
+#include <graph/nodes/signal/PhSignalTableWriteNode.hpp>
 #include <reflection/PhPropertyInfo.hpp>
 #include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhTypeRegistry.hpp>
 #include <resource/audio/PhAudioClipResource.hpp>
 #include <resource/audio/PhMicrophoneResource.hpp>
+#include <resource/control/PhTableResource.hpp>
 #include <scene/graph/PhGraphScene.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <filesystem>
 #include <format>
@@ -55,6 +61,7 @@
 #include <limits>
 #include <memory>
 #include <numbers>
+#include <thread>
 #include <vector>
 
 #include "../audio/PhFakeAudioBackend.hpp"
@@ -1258,6 +1265,247 @@ TEST_F(PhSignalPlayingTest, WhatIsRecordedIsWhatWasHeard) {
     ASSERT_NEAR(step - std::floor(step), 0.001f, 1e-4f) << "a gap at " << f;
   }
   std::filesystem::remove_all(folder);
+}
+
+// --- To an Audio Clip and to a Table ----------------------------------------
+
+TEST_F(PhSignalPlayingTest, WhatIsRecordedToAClipIsPlayedAtOnce) {
+  auto clip = std::make_shared<PhAudioClipResource>();
+  auto *tone = add<PhSignalPhasorNode>();
+  tone->setFrequency(static_cast<float>(rate) / 1000.0f);
+  auto *recorder = add<PhSignalRecorderNode>();
+  recorder->setClip(clip);
+  recorder->setChannels(1);
+  recorder->setDuration(1234.0 / rate);
+  wire(tone, "out", recorder, "in");
+  auto *player = add<PhSignalClipPlayerNode>();
+  player->setClip(clip);
+  wire(player, "out", add<PhSignalOutputNode>(), "in");
+  run();
+  step(100);
+  recorder->findInput("start")->setValue(uint64_t{1});
+  for (int i = 0; i < 3; ++i) {
+    step(500);
+    EXPECT_TRUE(recorder->isRecording());
+    EXPECT_EQ(clip->frameCount(), 0) << "not before it is done";
+  }
+  scene.update(0.01);
+  EXPECT_FALSE(recorder->isRecording());
+  EXPECT_EQ(recorder->findOutput("done")->revision(), 1u);
+  EXPECT_NEAR(recorder->findOutput("duration")->value().toReal(), 1234.0 / rate,
+              1e-9);
+  ASSERT_EQ(clip->frameCount(), 1234) << "to the sample";
+  EXPECT_EQ(clip->channels(), 1);
+  const auto take = clip->clip()->samples();
+  for (size_t f = 1; f < take->size(); ++f) {
+    const float up = (*take)[f] - (*take)[f - 1];
+    ASSERT_NEAR(up - std::floor(up), 0.001f, 1e-4f) << "a gap at " << f;
+  }
+
+  player->transport()->play();
+  const Sound heard = step(1234);
+  // Past the moment in which it comes in without a click.
+  for (size_t f = 480; f < heard.size(); ++f)
+    ASSERT_NEAR(heard[f], (*take)[f], 1e-4f) << f;
+
+  // Until stop, and it says how long that was.
+  recorder->setDuration(0.0);
+  recorder->findInput("start")->setValue(uint64_t{2});
+  step(300);
+  recorder->findInput("stop")->setValue(uint64_t{1});
+  scene.update(0.01);
+  EXPECT_EQ(clip->frameCount(), 300);
+  EXPECT_NEAR(recorder->findOutput("duration")->value().toReal(), 300.0 / rate,
+              1e-9);
+}
+
+TEST_F(PhSignalPlayingTest, AClipOfAFileIsThatFileAgain) {
+  const auto folder =
+      std::filesystem::temp_directory_path() / "PhSignalNodesTest-clip";
+  std::filesystem::remove_all(folder);
+  std::filesystem::create_directories(folder);
+  const auto path = folder / "own.wav";
+  {
+    const std::vector<float> samples(777, 0.25f);
+    PhWavFile file;
+    ASSERT_TRUE(file.open(path.string(), 1, rate));
+    ASSERT_TRUE(file.write(samples.data(), samples.size()));
+    ASSERT_TRUE(file.close());
+  }
+  auto clip = std::make_shared<PhAudioClipResource>();
+  clip->setSourcePath(path.string());
+  clip->load();
+  const auto isLoaded = [&](int frames) {
+    for (int i = 0; i < 500 && clip->frameCount() != frames; ++i) {
+      PhEngine::instance().update();
+      std::this_thread::sleep_for(std::chrono::milliseconds(4));
+    }
+    return clip->frameCount() == frames;
+  };
+  ASSERT_TRUE(isLoaded(777));
+
+  auto *recorder = add<PhSignalRecorderNode>();
+  recorder->setClip(clip);
+  wire(add<PhSignalOscillatorNode>(), "out", recorder, "in");
+  run();
+  recorder->findInput("start")->setValue(uint64_t{1});
+  step(200);
+  recorder->findInput("stop")->setValue(uint64_t{1});
+  scene.update(0.01);
+  EXPECT_EQ(clip->frameCount(), 200);
+  // One that is not finished is none.
+  recorder->findInput("start")->setValue(uint64_t{2});
+  step(100);
+  scene.stop();
+  EXPECT_TRUE(isLoaded(777));
+  std::filesystem::remove_all(folder);
+}
+
+TEST_F(PhSignalPlayingTest, SoundIsWrittenToATableRowByRow) {
+  auto table = std::make_shared<PhTableResource>(); // with nothing in it
+  const auto clip = counting(4000, rate);
+  auto *player = add<PhSignalClipPlayerNode>();
+  player->setClip(clip);
+  auto *write = add<PhSignalTableWriteNode>();
+  write->setTable(table);
+  write->setColumn("loud");
+  write->setRows(100);
+  write->setDuration(1000.0f / static_cast<float>(rate)); // ten to a row
+  wire(player, "out", write, "in");
+  run();
+  EXPECT_EQ(write->status().severity, PhSeverity::Ok);
+  step(100);
+  EXPECT_EQ(table->rowCount(), 0) << "nothing was asked for";
+
+  const auto pass = [&](uint64_t time) {
+    player->transport()->stop();
+    step(4800); // it goes out without a click
+    player->transport()->play();
+    write->findInput("start")->setValue(time);
+    step(450);
+    scene.update(0.01);
+    EXPECT_TRUE(write->findOutput("writing")->value().toBool());
+    EXPECT_NEAR(write->findOutput("position")->value().toReal(), 0.45, 1e-6);
+    step(1000);
+    scene.update(0.01);
+    EXPECT_FALSE(write->findOutput("writing")->value().toBool());
+    EXPECT_EQ(write->findOutput("done")->revision(), time);
+    return table->numbers("loud");
+  };
+  auto rows = pass(1);
+  ASSERT_EQ(rows.size(), 100u);
+  for (size_t row = 0; row < rows.size(); ++row)
+    ASSERT_NEAR(rows[row], (static_cast<double>(row) * 10 + 9) / 1000, 1e-5)
+        << row;
+  write->setKeep(PhTableKeep::Mean);
+  rows = pass(2);
+  for (size_t row = 0; row < rows.size(); ++row)
+    ASSERT_NEAR(rows[row], (static_cast<double>(row) * 10 + 4.5) / 1000, 1e-5)
+        << row;
+
+  // More rows than there are samples: a line through all of them.
+  write->setKeep(PhTableKeep::Last);
+  write->setRows(3000);
+  scene.update(0.01);
+  rows = pass(3);
+  ASSERT_EQ(rows.size(), 3000u);
+  for (size_t row = 0; row < 2997; ++row)
+    ASSERT_NEAR(rows[row], static_cast<double>(row) / 3000.0, 1e-4) << row;
+  EXPECT_NEAR(rows.back(), 0.999, 1e-4);
+}
+
+TEST_F(PhSignalPlayingTest, ATurnOfAToneIsAWaveform) {
+  auto table = std::make_shared<PhTableResource>();
+  auto *tone = add<PhSignalOscillatorNode>();
+  tone->setFrequency(441.0f);
+  tone->setAmplitude(0.5f);
+  auto *where = add<PhSignalPhasorNode>();
+  where->setFrequency(441.0f);
+  auto *write = add<PhSignalTableWriteNode>();
+  write->setTable(table);
+  write->setColumn("y");
+  write->setRows(512);
+  write->setWriteOnStart(true);
+  wire(tone, "out", write, "in");
+  wire(where, "out", write, "at");
+  // Read back as fast, it is the tone.
+  auto *read = add<PhSignalTableNode>();
+  read->setTable(table);
+  read->setColumn("y");
+  read->setWrap(true);
+  wire(where, "out", read, "at");
+  wire(read, "out", add<PhSignalOutputNode>(), "in");
+  run();
+  for (int i = 0; i < 4; ++i)
+    step(1000);
+  EXPECT_EQ(write->findOutput("done")->revision(), 0u) << "it has no end";
+  const auto turn = table->numbers("y");
+  ASSERT_EQ(turn.size(), 512u);
+  for (size_t row = 0; row < turn.size(); ++row)
+    ASSERT_NEAR(turn[row],
+                0.5 * std::sin(2.0 * std::numbers::pi *
+                               (static_cast<double>(row) + 0.5) / 512.0),
+                0.02)
+        << row;
+  const Sound heard = step(4000);
+  float loudest = 0.0f;
+  for (const float x : heard)
+    loudest = std::max(loudest, std::abs(x));
+  EXPECT_NEAR(loudest, 0.5f, 0.01f);
+
+  // Nothing more after stop.
+  write->findInput("stop")->setValue(uint64_t{1});
+  step(100);
+  step(100);
+  tone->setAmplitude(0.1f);
+  step(2000);
+  scene.update(0.01);
+  EXPECT_NEAR(std::ranges::max(table->numbers("y")), 0.5, 0.01);
+}
+
+TEST_F(PhSignalPlayingTest, ATableIsWrittenOnlyWhereItIsToBe) {
+  auto table = std::make_shared<PhTableResource>();
+  table->setTable("name, y\na, 7\nb, 7\nc, 7\nd, 7\n");
+  auto *in = add<PhSignalConstantNode>();
+  in->setValue(-0.5f);
+  auto *where = add<PhSignalConstantNode>();
+  where->setValue(0.5f); // the third of four
+  auto *gate = add<PhSignalConstantNode>();
+  gate->setValue(0.0f);
+  auto *write = add<PhSignalTableWriteNode>();
+  write->setTable(table);
+  write->setColumn("y");
+  write->setWriteOnStart(true);
+  wire(in, "out", write, "in");
+  wire(where, "out", write, "at");
+  wire(gate, "out", write, "gate");
+  run();
+  const auto after = [&] {
+    // The constants take a moment to get there.
+    step(4000);
+    scene.update(0.01);
+    return table->numbers("y");
+  };
+  EXPECT_EQ(after(), (std::vector<double>{7, 7, 7, 7})) << "the gate is shut";
+  gate->setValue(1.0f);
+  EXPECT_EQ(after(), (std::vector<double>{7, 7, -0.5, 7}));
+  EXPECT_EQ(table->value(2, "name").toString(), "c");
+
+  // Rows that are taken away stay away, and what is no more is said.
+  table->removeRow(0);
+  table->removeRow(0);
+  EXPECT_EQ(after().size(), 2u);
+  write->setColumn("gone");
+  after();
+  EXPECT_EQ(write->status().severity, PhSeverity::Error);
+  EXPECT_EQ(table->columns().size(), 2u);
+  table->clear();
+  write->setColumn("y");
+  after();
+  EXPECT_EQ(write->status().severity, PhSeverity::Warning);
+  EXPECT_EQ(table->rowCount(), 0);
+  EXPECT_EQ(table->table(), "name, y\na, 7\nb, 7\nc, 7\nd, 7\n")
+      << "what it starts with is as it was";
 }
 
 TEST_F(PhSignalPlayingTest, AnInputNobodyChoseIsSilent) {
