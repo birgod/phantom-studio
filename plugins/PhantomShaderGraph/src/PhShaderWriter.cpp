@@ -554,6 +554,10 @@ std::string PhShaderWriter::assemble(const Shader &shader,
     }
     code += "#include \"pbr_surface.hlsli\"\n";
   }
+  if (!layer)
+    code += std::format("#define PH_FOG_REG b{}\n#define PH_FOG_SPACE space3\n"
+                        "#include \"fog.hlsli\"\n",
+                        program.shading == Program::Shading::Pbr ? 2 : 1);
   code += "cbuffer MaterialBlock : register(b0, space3)\n{\n";
   code += layer ? "    float4 phLayer;\n    float4 phTint;\n"
                   "    float4 phSource;\n"

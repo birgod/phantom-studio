@@ -14,6 +14,9 @@
 #define PH_COOKIE_SMP_REG s11
 #include "environment.hlsli"
 #include "lighting.hlsli"
+#define PH_FOG_REG b2
+#define PH_FOG_SPACE space3
+#include "fog.hlsli"
 
 struct Input
 {
@@ -164,8 +167,8 @@ float4 main(Input input) : SV_Target
     float3 color = direct + gi;
 
 #ifdef PH_MTOON_OUTLINE
-    return float4(outlineColor.rgb * lerp((float3)1.0, color, outlineColor.a),
-                  opacity);
+    return float4(phFogged(outlineColor.rgb * lerp((float3)1.0, color, outlineColor.a),
+                           input.worldPos), opacity);
 #else
     // The matcap from the normal as the camera sees it; the rim at the edge
     // of the silhouette.
@@ -180,6 +183,6 @@ float4 main(Input input) : SV_Target
     rimLight *= lerp((float3)1.0, lightColor + even, rimColor.a);
 
     float3 emission = emissive.rgb * decoded(emissiveMap.Sample(emissiveSmp, uv).rgb);
-    return float4(color + rimLight + emission, opacity);
+    return float4(phFogged(color + rimLight + emission, input.worldPos), opacity);
 #endif
 }

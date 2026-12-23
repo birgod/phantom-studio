@@ -13,6 +13,7 @@
 #include <vector>
 
 class PhGpuBuffer;
+struct PhFogUniform;
 struct PhMeshPlacements;
 class PhGpuCommandBuffer;
 class PhGpuSampler;
@@ -119,6 +120,7 @@ public:
     // How far what is behind them is (PhSceneDepth), which the settings'
     // softness needs.
     PhGpuTexture *sceneDepth = nullptr;
+    const PhFogUniform *fog = nullptr;
     // Their trails alone, for those shown some other way (place()).
     bool trailsOnly = false;
   };

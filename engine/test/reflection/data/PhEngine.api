@@ -4862,6 +4862,18 @@ type Scene3d.ExpressionsComponent3d : Component3d
   property targets: Map<string, string>
   property weight: double
 type Scene3d.FileImporter3dInterface [abstract]
+type Scene3d.FogComponent3d : Component3d
+  constructor()
+  property brightness: float
+  property color: Color
+  property density: float [/m]
+  property falloff: float [/m]
+  property height: float [m]
+  property shaftDistance: float [m]
+  property shaftFocus: float
+  property shafts: float
+  property sky: float
+  property startDistance: float [m]
 type Scene3d.FollowTargetComponent3d : Component3d
   constructor()
   method depthSensorOptions() -> string

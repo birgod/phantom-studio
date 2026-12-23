@@ -13,6 +13,7 @@
 #include "scene/3d/PhScene3dImpl.hpp"
 #include "scene/3d/components/PhCameraComponent3d.hpp"
 #include "scene/3d/components/PhEnvironmentComponent3d.hpp"
+#include "scene/3d/components/PhFogComponent3d.hpp"
 #include "scene/3d/components/PhLightComponent3d.hpp"
 #include "scene/3d/components/PhMeshComponent3d.hpp"
 #include "scene/3d/components/PhMeshRendererComponent3d.hpp"
@@ -205,28 +206,27 @@ void applyLightMaps(const std::vector<PhScene3dShadowAssignment> &shadows,
   }
 }
 
-// The scene's environment, or null. First one in document order wins: an
-// environment is the whole surroundings, so a second would have to mean
-// something the renderer has no way to express.
-PhEnvironmentComponent3d *findEnvironment(PhNode3d *node,
-                                          PhScene3dRenderMode mode) {
+// What a scene has one of, or null: its environment, its fog. First one in
+// document order wins: each is the whole surroundings, so a second would have
+// to mean something the renderer has no way to express.
+template <typename T> T *findFirst(PhNode3d *node, PhScene3dRenderMode mode) {
   if (!node || !node->isActiveInHierarchy())
     return nullptr;
   if (mode == PhScene3dRenderMode::Runtime &&
       node->hasFlag(PhNodeFlag::EditorOnly))
     return nullptr;
 
-  for (auto *environment : node->getComponents<PhEnvironmentComponent3d>()) {
-    if (!environment || !environment->isEnabled())
+  for (T *component : node->getComponents<T>()) {
+    if (!component || !component->isEnabled())
       continue;
     if (mode == PhScene3dRenderMode::Runtime &&
-        environment->hasFlag(PhComponentFlag::EditorOnly))
+        component->hasFlag(PhComponentFlag::EditorOnly))
       continue;
-    return environment;
+    return component;
   }
 
   for (size_t i = 0; i < node->childCount(); ++i)
-    if (auto *found = findEnvironment(node->getChild(i), mode))
+    if (auto *found = findFirst<T>(node->getChild(i), mode))
       return found;
   return nullptr;
 }
@@ -511,7 +511,12 @@ void PhScene3d::prepareEnvironment(PhGpuCommandBuffer &commandBuffer,
   _impl->frameEffects = {};
   collectPostEffects(rootNode(), mode, _impl->frameEffects);
 
-  auto *environment = findEnvironment(rootNode(), mode);
+  _impl->frameFog.reset();
+  if (const auto *fog = findFirst<PhFogComponent3d>(rootNode(), mode);
+      fog && fog->density() > 0.0f)
+    _impl->frameFog = fog->settings();
+
+  auto *environment = findFirst<PhEnvironmentComponent3d>(rootNode(), mode);
   if (!environment)
     return;
 
@@ -652,14 +657,38 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
                                target.tile ? &*target.tile : nullptr))
       context.sceneDepth = _impl->sceneDepth.texture();
   };
+  // Over the opaque part; what blends over that fogs itself.
+  const PhFogSettings *const fog =
+      _impl->frameFog && view.shadingMode == PhShadingMode::Full
+          ? &*_impl->frameFog
+          : nullptr;
+  PhFogUniform air;
+  PhFogRenderer::View fogView;
+  const auto prepareFog = [&] {
+    if (!fog)
+      return;
+    air = phPackFog(*fog, view.viewProjection, view.cameraPosition);
+    fogView.viewProjection = view.viewProjection;
+    fogView.eye = view.cameraPosition;
+    fogView.x = static_cast<int>(viewport.x);
+    fogView.y = static_cast<int>(viewport.y);
+    fogView.width = static_cast<int>(viewport.w);
+    fogView.height = static_cast<int>(viewport.h);
+    fogView.sampleCount = context.sampleCount;
+    fogView.sceneDepth = context.sceneDepth;
+    fogView.lighting = &lighting;
+    _impl->fog.prepare(commandBuffer, *fog, fogView);
+  };
 
   context.pass = PhRender3dPass::Transparent;
   const std::vector<PhComponent3d *> transparent =
       drawnComponents(rootNode(), context);
   for (auto *component : transparent)
     component->prepareView3d(context);
-  const bool depthRead = std::ranges::any_of(
-      transparent, [](const auto *c) { return c->readsSceneDepth(); });
+  const bool depthRead =
+      fog || std::ranges::any_of(transparent, [](const auto *c) {
+        return c->readsSceneDepth();
+      });
 
   // SDL samples no multisampled texture, so the depth comes from the opaque
   // things drawn once more, by one sample: into the target the real pass
@@ -672,6 +701,7 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
     drawOpaque(single);
     commandBuffer.endRenderPass();
     takeDepth();
+    prepareFog();
   }
 
   const bool broken = depthRead && !msaa;
@@ -690,8 +720,13 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
   if (broken) {
     commandBuffer.endRenderPass();
     takeDepth();
+    prepareFog();
     if (!begin(color, nullptr, depth, false, target.keepsDepth))
       return false;
+  }
+  if (fog) {
+    _impl->fog.draw(commandBuffer, *fog, fogView);
+    context.fog = &air;
   }
   for (auto *component : transparent)
     component->render3d(context);
@@ -700,6 +735,7 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
     context.pass = PhRender3dPass::Overlay;
     context.projectors = nullptr;
     context.sceneDepth = nullptr;
+    context.fog = nullptr;
     context.overlayFormat = PhPostProcessChain::HdrFormat;
     renderNode(rootNode(), context);
   }

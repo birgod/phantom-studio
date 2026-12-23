@@ -11,6 +11,7 @@
 #include "gpu/PhGpuShader.hpp"
 #include "gpu/PhGpuTexture.hpp"
 #include "reflection/PhReflection.hpp"
+#include "render/PhFog.hpp"
 #include "render/PhLighting3d.hpp"
 #include "render/PhMeshPlacements.hpp"
 #include "render/PhPostProcessChain.hpp"
@@ -338,8 +339,9 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
     gpuShader->setVertexSamplerCount(vertexSamplerCount());
     gpuShader->setVertexStorageBufferCount(placing == Placing::Placed ? 2 : 0);
     gpuShader->setFragmentSamplerCount(samplers);
-    // 0: per-draw material parameters, 1: per-frame scene lighting.
-    gpuShader->setFragmentUniformBufferCount(lit ? 2 : 1);
+    // 0: per-draw material parameters, 1: per-frame scene lighting where it is
+    // lit, then the fog (one that declares none stays clear of it).
+    gpuShader->setFragmentUniformBufferCount(lit ? 3 : 2);
     if (!gpuShader->create() || !gpuShader->isValid())
       return false;
 
@@ -549,6 +551,10 @@ void PhSurfaceMaterial3dResource::bindSceneLighting(
       substituted ? shader == std::string("surface_lit") : usesLighting();
   const bool bindsEnvironment = substituted ? false : usesEnvironment();
 
+  const PhFogUniform fog = ctx.fog ? *ctx.fog : PhFogUniform();
+  cb.pushFragmentUniformData(
+      lit ? 2 : 1,
+      PhByteArray(reinterpret_cast<const uint8_t *>(&fog), sizeof(fog)));
   if (!lit)
     return;
 

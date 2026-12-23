@@ -11,6 +11,7 @@
 #include "gpu/PhGpuShader.hpp"
 #include "gpu/PhGpuTexture.hpp"
 #include "reflection/PhReflection.hpp"
+#include "render/PhFog.hpp"
 #include "render/PhGpuSort.hpp"
 #include "render/PhMeshPlacements.hpp"
 #include "render/PhSceneDepth.hpp"
@@ -313,7 +314,7 @@ PhGpuPipeline *drawPipeline(PhGpuDevice &device, const DrawKey &key) {
             (key.textured ? "_textured" : "") + (key.soft ? "_soft" : "") +
             ".frag.spv"))
       return nullptr;
-    made->setVertexUniformBufferCount(1);
+    made->setVertexUniformBufferCount(2);
     made->setVertexStorageBufferCount(key.form == Form::Ribbon ? 2 : 3);
     made->setFragmentUniformBufferCount(1);
     made->setFragmentSamplerCount((key.textured ? 1 : 0) + (key.soft ? 1 : 0));
@@ -985,6 +986,8 @@ void PhParticleSystem::draw(PhGpuCommandBuffer &commands, const View &view,
       phHoldsLinearLight(view.colorFormat) ? 0.0f : 1.0f,
       soft ? 1.0f / s.softness : 0.0f};
 
+  const PhFogUniform fog = view.fog ? *view.fog : PhFogUniform();
+
   // `third`: what the form reads beside the particles and the table. False
   // when there is no pipeline to draw with.
   const auto bindAs = [&](Form form, bool pictured, PhGpuBuffer *third) {
@@ -995,6 +998,7 @@ void PhParticleSystem::draw(PhGpuCommandBuffer &commands, const View &view,
       return false;
     commands.bindGraphicsPipeline(*pipeline);
     commands.pushVertexUniformData(0, bytesOf(u));
+    commands.pushVertexUniformData(1, bytesOf(fog));
     commands.pushFragmentUniformData(0, bytesOf(look));
     PhGpuBuffer *const buffers[] = {_impl->particles.get(), _impl->table.get(),
                                     third};

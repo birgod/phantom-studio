@@ -21,6 +21,7 @@ class PhPrimitiveBatch;
 class PhGpuSampler;
 class PhGpuTexture;
 class PhMeshRenderBatch3d;
+struct PhFogUniform;
 
 // Which pass render3d is being driven from. Lets components branch on context
 // (e.g. draw editor-only helpers) without the scene needing per-type knowledge.
@@ -125,6 +126,9 @@ struct PhRender3dContext {
   // How far the opaque things behind are, in the Transparent pass, when
   // something in it reads that (readsSceneDepth); see PhSceneDepth.
   PhGpuTexture *sceneDepth = nullptr;
+  // The air between, in the Transparent pass: what is drawn there fogs itself
+  // (shader/fog.hlsli), as the opaque things have been. Null for none.
+  const PhFogUniform *fog = nullptr;
 };
 
 // Context for PhComponent3d::renderGizmo. Editor-only visualizations append

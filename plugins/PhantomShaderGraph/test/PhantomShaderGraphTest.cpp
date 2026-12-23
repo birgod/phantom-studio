@@ -18,6 +18,7 @@
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/3d/PhScene3dRenderer.hpp>
 #include <scene/3d/components/PhCameraComponent3d.hpp>
+#include <scene/3d/components/PhFogComponent3d.hpp>
 #include <scene/3d/components/PhLightComponent3d.hpp>
 #include <scene/3d/components/PhMeshComponent3d.hpp>
 #include <scene/3d/components/PhMeshRendererComponent3d.hpp>
@@ -335,6 +336,33 @@ TEST_F(PhShaderGraphRender, APbrSurfaceIsThePbrMaterials) {
       EXPECT_GT(expected.r, 0.05f);
       EXPECT_COLOR(center(), expected.r, expected.g, expected.b);
     }
+}
+
+// One that blends fogs itself, one that covers is fogged with the picture.
+TEST_F(PhShaderGraphRender, IsAsFarInTheFogBlendingAsCovering) {
+  auto fog = std::make_shared<PhFogComponent3d>();
+  fog->setColor(PhColor(0.2f, 0.4f, 0.8f, 1.0f));
+  fog->setFalloff(0.0f);
+  scene.rootNode()
+      ->addChild(std::make_unique<PhNode3d>("Fog"))
+      ->addComponent(fog);
+  Drawing drawing;
+  auto *surface = drawing.add<PhShaderSurfaceNode>();
+  surface->setBaseColor(PhColor(0.7f, 0.3f, 0.1f, 1.0f));
+  for (const auto shading : {PhShaderSurfaceNode::Shading::Unlit,
+                             PhShaderSurfaceNode::Shading::Pbr}) {
+    surface->setShading(shading);
+    show(drawing);
+    ASSERT_TRUE(graph->program()) << graph->status().message;
+    fog->setDensity(0.0f);
+    material->setTransparent(false);
+    const PhColor clear = center();
+    fog->setDensity(0.1f);
+    const PhColor covering = center();
+    EXPECT_GT(covering.b, clear.b + 0.1f);
+    material->setTransparent(true);
+    EXPECT_COLOR(center(), covering.r, covering.g, covering.b);
+  }
 }
 
 TEST_F(PhShaderGraphRender, AMaterialSetsItsOwnValuesOfASharedShader) {

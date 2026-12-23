@@ -31,7 +31,8 @@ void PhShaderSurfaceNode::write(PhShaderWriter &out) const {
       std::format("({}) * ({})", out.input("emission", 3),
                   out.input("emissionLuminance", 1));
   if (_shading == Shading::Unlit) {
-    out.line(std::format("return float4(({}) + {}, alpha);",
+    out.line(std::format("return float4(phFogged(({}) + {}, at.position), "
+                         "alpha);",
                          out.input("baseColor", 3), emission));
     return;
   }
@@ -59,7 +60,8 @@ void PhShaderSurfaceNode::write(PhShaderWriter &out) const {
                                     out.input("normal", 3))
                       : "at.normal");
   field("emission", emission);
-  out.line("return float4(phShadePbr(surface, at.position, at.view), alpha);");
+  out.line("return float4(phFogged(phShadePbr(surface, at.position, at.view), "
+           "at.position), alpha);");
 }
 
 PH_REGISTRATION {

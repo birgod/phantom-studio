@@ -356,6 +356,7 @@ void PhParticleComponent3d::drawMeshes(const PhRender3dContext &context) {
   drawn.viewProjection = context.viewProjection;
   drawn.cameraPosition = context.cameraPosition;
   drawn.time = context.time;
+  drawn.fog = context.fog;
   drawn.lighting = context.lighting;
   drawn.shadingMode = context.shadingMode;
   drawn.topology = view.mesh().topology();
@@ -405,6 +406,7 @@ PhParticleComponent3d::viewOf(const PhRender3dContext &context) const {
   view.viewportHeight = context.viewportHeight;
   view.sampleCount = context.sampleCount;
   view.sceneDepth = context.sceneDepth;
+  view.fog = context.fog;
   return view;
 }
 

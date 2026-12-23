@@ -27,6 +27,7 @@ struct Input
 {
     float4 color : TEXCOORD0;
     float3 at : TEXCOORD1;
+    float4 fog : TEXCOORD2;
 #ifdef PH_PARTICLE_SOFT
     float4 position : SV_Position;
 #endif
@@ -54,7 +55,10 @@ float4 main(Input input) : SV_Target
 #endif
     if (alpha <= 0.0)
         discard;
-    float3 color = texel.rgb * input.color.rgb;
+    // One that adds its light adds none of the fog's: that is there already.
+    float3 color = texel.rgb * input.color.rgb * (1.0 - input.fog.a);
+    if (flags.x < 0.5)
+        color += input.fog.rgb;
     if (flags.w > 0.5) {
         color = pow(max(color, 0.0), 1.0 / 2.2);
         // What covers cannot be brighter than white there; what adds may.

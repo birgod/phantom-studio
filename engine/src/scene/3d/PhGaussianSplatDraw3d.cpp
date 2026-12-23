@@ -9,6 +9,7 @@
 #include "gpu/PhGpuPipeline.hpp"
 #include "gpu/PhGpuServer.hpp"
 #include "gpu/PhGpuShader.hpp"
+#include "render/PhFog.hpp"
 #include "render/PhPostProcessChain.hpp"
 #include "resource/3d/PhGaussianSplatResource.hpp"
 
@@ -26,8 +27,9 @@ struct SplatUniform {
   float viewport[4];
   float camera[4];
   float params[4];
+  float model[16];
 };
-static_assert(sizeof(SplatUniform) == 112);
+static_assert(sizeof(SplatUniform) == 176);
 
 // A new order is asked for once the camera has turned this far (the cosine)
 // or moved this far in the splats' space.
@@ -105,7 +107,7 @@ struct PhGaussianSplatDraw3d::Impl {
           !made->loadFragmentBytecodeFromFile(
               "exe://shader/gaussian_splat.frag.spv"))
         return nullptr;
-      made->setVertexUniformBufferCount(1);
+      made->setVertexUniformBufferCount(2);
       made->setVertexStorageBufferCount(3);
       if (!made->create() || !made->isValid())
         return nullptr;
@@ -220,12 +222,16 @@ void PhGaussianSplatDraw3d::draw(const PhRender3dContext &context,
       std::clamp(std::min(style.shDegree, taken.shDegree), 0, 3));
   uniform.params[0] = style.scale;
   uniform.params[1] = static_cast<float>(taken.shStride);
+  std::memcpy(uniform.model, model.data(), sizeof(uniform.model));
+  const PhFogUniform fog = context.fog ? *context.fog : PhFogUniform();
 
   auto &cb = context.commandBuffer;
   cb.bindGraphicsPipeline(*pipeline);
   cb.pushVertexUniformData(
       0, PhByteArray(reinterpret_cast<const uint8_t *>(&uniform),
                      sizeof(uniform)));
+  cb.pushVertexUniformData(
+      1, PhByteArray(reinterpret_cast<const uint8_t *>(&fog), sizeof(fog)));
   // No harmonics: the splats stand in, never read.
   PhGpuBuffer *buffers[3] = {taken.splats.get(),
                              taken.sh ? taken.sh.get() : taken.splats.get(),

@@ -15,6 +15,7 @@
 
 class PhGpuCommandBuffer;
 class PhTextureResource;
+struct PhFogUniform;
 
 // Per-draw render context passed to PhMaterial3dResource::bind()
 struct PhMaterialRenderContext {
@@ -28,6 +29,9 @@ struct PhMaterialRenderContext {
   // caller draws nothing lit; lit materials then bind an empty light block.
   // The environment, when there is one, hangs off it.
   const PhFrameLighting *lighting = nullptr;
+  // The air in front of what is drawn; null where there is none, or it comes
+  // over the picture later (PhRender3dContext::fog).
+  const PhFogUniform *fog = nullptr;
   // How this view wants surfaces shaded. A material may answer with a
   // different shader than its own; see PhSurfaceMaterial3dResource.
   PhShadingMode shadingMode = PhShadingMode::Full;

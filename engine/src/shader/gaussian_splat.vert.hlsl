@@ -23,7 +23,12 @@ cbuffer SplatBlock : register(b0, space1)
     float4 camera;
     // x: how much bigger than they are (1); y: words of harmonics a splat.
     float4 params;
+    float4x4 model;
 };
+
+#define PH_FOG_REG b1
+#define PH_FOG_SPACE space1
+#include "fog.hlsli"
 
 struct Input
 {
@@ -146,6 +151,7 @@ Output main(Input input)
     // which the post chain puts back with the same 2.2.
     const float3 seen = color.rgb + shading(index,
         normalize(positionOpacity.xyz - camera.xyz), (int)camera.w);
-    output.color = float4(pow(max(seen, 0.0), 2.2), positionOpacity.w);
+    const float3 world = mul(model, float4(positionOpacity.xyz, 1.0)).xyz;
+    output.color = float4(phFogged(pow(max(seen, 0.0), 2.2), world), positionOpacity.w);
     return output;
 }

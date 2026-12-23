@@ -41,11 +41,17 @@ cbuffer ParticleBlock : register(b0, space1)
     uint4 band;
 };
 
+#define PH_FOG_REG b1
+#define PH_FOG_SPACE space1
+#include "fog.hlsli"
+
 struct Output
 {
     float4 color : TEXCOORD0;
     // xy: where in the picture; z: metres along the view.
     float3 at : TEXCOORD1;
+    // rgb: the light of the fog before it; a: how much that hides.
+    float4 fog : TEXCOORD2;
     float4 position : SV_Position;
 };
 
@@ -56,6 +62,7 @@ Output nothing()
     output.position = float4(2.0, 2.0, 2.0, 1.0);
     output.color = 0;
     output.at = 0;
+    output.fog = 0;
     return output;
 }
 
@@ -116,6 +123,8 @@ Output placed(float3 world, float2 uv, float4 color)
     Output output;
     output.position = mul(viewProjection, float4(world, 1.0));
     output.at = float3(uv, dot(away, float4(world, 1.0)));
+    const float hidden = phFogCoverOf(world);
+    output.fog = float4(fogLight.rgb * hidden, hidden);
     // Authored for the display, drawn as light: the 2.2 the post chain puts
     // back.
     output.color = float4(pow(max(color.rgb, 0.0), 2.2) * looks.z, saturate(color.a));

@@ -39,6 +39,14 @@
 #endif
 #endif
 
+#ifdef PH_SURFACE_SHADED
+#define PH_FOG_REG b2
+#else
+#define PH_FOG_REG b1
+#endif
+#define PH_FOG_SPACE space3
+#include "fog.hlsli"
+
 struct Input
 {
     float3 worldPos : TEXCOORD0;
@@ -204,7 +212,8 @@ float4 main(Input input) : SV_Target
     // taken as it is; the colours still decode (a power law carries the
     // product through, so a signal map gives what it always did).
     float3 texLight = (flags.x != 0) ? baseColorToLinear(texColor.rgb) : (float3)1.0;
-    return float4(texLight * pow(max(tinted.rgb, 0.0), (float3)2.2), alpha);
+    return float4(phFogged(texLight * pow(max(tinted.rgb, 0.0), (float3)2.2),
+                           input.worldPos), alpha);
 #else
 
     // The fallback white texture is bound wherever a map is absent, so the
@@ -253,7 +262,7 @@ float4 main(Input input) : SV_Target
     float3 ambient = ambientColor.rgb * albedo;
     float3 emissive = surfaceEmissive(uv, emissionColor.rgb, litParams.z,
                                       flags.z != 0);
-    return float4(ambient + Lo + emissive, alpha);
+    return float4(phFogged(ambient + Lo + emissive, input.worldPos), alpha);
 #endif
 
 #ifdef PH_SURFACE_PBR
@@ -286,7 +295,8 @@ float4 main(Input input) : SV_Target
     surface.normal = N;
     surface.emission = surfaceEmissive(uv, emissionColor.rgb, surfaceParams.w,
                                        flags2.x != 0);
-    return float4(phShadePbr(surface, input.worldPos, V), alpha);
+    return float4(phFogged(phShadePbr(surface, input.worldPos, V), input.worldPos),
+                  alpha);
 #endif
 
 #endif // PH_SURFACE_UNLIT

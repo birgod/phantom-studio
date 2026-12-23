@@ -7,6 +7,7 @@
 #include "math/PhVector.hpp"
 #include "media/PhMediaPlayback.hpp"
 #include "render/PhEnvironmentMap.hpp"
+#include "render/PhFog.hpp"
 #include "render/PhLightMapBaker.hpp"
 #include "render/PhPanoramaRenderer.hpp"
 #include "render/PhPostEffects.hpp"
@@ -17,6 +18,7 @@
 
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <unordered_map>
 #include <vector>
 
@@ -108,9 +110,11 @@ struct PhScene3d::Impl {
   bool hasFrameEnvironment = false;
   // Collected with it.
   PhPostEffects frameEffects;
+  std::optional<PhFogSettings> frameFog;
   PhRender3dRequests frameRequests;
   // The view being drawn's.
   PhSceneDepth sceneDepth;
+  PhFogRenderer fog;
 
   std::vector<PhComponent3d *> priorityHandlers;
 

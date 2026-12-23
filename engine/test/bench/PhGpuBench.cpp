@@ -6,8 +6,11 @@
 #include "gpu/PhGpuDevice.hpp"
 #include "gpu/PhGpuServer.hpp"
 #include "gpu/PhGpuTexture.hpp"
+#include "render/PhFog.hpp"
+#include "render/PhLighting3d.hpp"
 #include "render/PhParticleSystem.hpp"
 #include "render/PhPostProcessChain.hpp"
+#include "render/PhSceneDepth.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -160,6 +163,63 @@ void benchParticles(PhGpuDevice &device, int count, bool swirling,
   });
 }
 
+void benchFog(PhGpuDevice &device, int lamps) {
+  const std::string name =
+      lamps > 0 ? std::format("fog with shafts of {}", lamps) : "fog";
+  if (!wanted(name))
+    return;
+  const auto sampled = PhGpuTextureUsage::ColorTarget;
+  auto color = target(device, PhPostProcessChain::HdrFormat, sampled);
+  auto far = target(device, PhGpuTextureFormat::R32F,
+                    sampled | PhGpuTextureUsage::Sampler);
+  auto depth = target(device, PhGpuTextureFormat::D32F,
+                      PhGpuTextureUsage::DepthStencilTarget);
+  if (!color || !far || !depth)
+    return;
+  PhFogSettings fog;
+  fog.shafts = lamps > 0 ? 1.0f : 0.0f;
+  PhFrameLighting lighting;
+  // Every lamp shines on all of the view, by a depth map nothing stands in.
+  lighting.shadowAtlas = far.get();
+  lighting.shadowSampler = PhSceneDepth::sampler();
+  for (int i = 0; i < lamps; ++i) {
+    PhLightRenderData lamp;
+    lamp.kind = PhLightKind::Directional;
+    lamp.castsShadows = true;
+    lighting.lights.push_back(lamp);
+  }
+  PhFogRenderer renderer;
+  PhFogRenderer::View view;
+  Eigen::Matrix4f projection = Eigen::Matrix4f::Zero();
+  const float f = 1.7320508f;
+  projection(0, 0) = f * float(kHeight) / float(kWidth);
+  projection(1, 1) = f;
+  projection(2, 2) = 100.0f / 99.9f;
+  projection(2, 3) = -10.0f / 99.9f;
+  projection(3, 2) = 1.0f;
+  view.viewProjection.toEigen() = projection;
+  view.width = int(kWidth);
+  view.height = int(kHeight);
+  view.sceneDepth = far.get();
+  view.lighting = &lighting;
+  bench(name, 30, 1, [&] {
+    auto commands = device.acquireCommandBuffer();
+    PhGpuColorTargetInfo into;
+    into.texture = far.get();
+    into.clearColor = PhColor(20.0f, 0.0f, 0.0f, 1.0f);
+    commands->beginRenderPass(&into, 1);
+    commands->endRenderPass();
+    renderer.prepare(*commands, fog, view);
+    into.texture = color.get();
+    PhGpuDepthStencilTargetInfo depthInfo;
+    depthInfo.texture = depth.get();
+    commands->beginRenderPass(&into, 1, &depthInfo);
+    renderer.draw(*commands, fog, view);
+    commands->endRenderPass();
+    commands->submit(true);
+  });
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -178,6 +238,8 @@ int main(int argc, char **argv) {
       benchParticles(*device, count, false, 0.5f);
     for (const int colliders : {4, 32})
       benchParticles(*device, 100'000, false, 0.0f, colliders);
+    for (const int lamps : {0, 1, 4})
+      benchFog(*device, lamps);
   }
   engine.finalize();
   return 0;
