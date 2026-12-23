@@ -65,6 +65,8 @@ struct PhDmxInputResource::Impl {
   std::string universesText = "1";
   std::string problem; // with that
   std::string localAddress;
+  std::string serialPort;
+  PhDmxUsbPro::Opener usbOpener;
   bool holdLast = true;
   int port = 0;
   PhNetworkServer *injected = nullptr;
@@ -126,6 +128,18 @@ struct PhDmxInputResource::Impl {
       publish(it->first, it->second);
   }
 
+  // Its one universe, on the device's thread.
+  void receive(PhDmxPacket packet, const std::string &from) {
+    std::lock_guard lock(mutex);
+    if (universes.empty())
+      return;
+    auto &[number, universe] = *universes.begin();
+    packet.source = packet.name = from;
+    packet.universe = number;
+    if (universe.merger.take(packet, Clock::now()))
+      publish(number, universe);
+  }
+
   // How things stand, having let go of who went silent.
   PhDiagnostic look(bool &live) {
     std::lock_guard lock(mutex);
@@ -152,8 +166,11 @@ struct PhDmxInputResource::Impl {
     live = sent > 0;
     if (heard == 0)
       return PhDiagnostic::info(
-          std::format("Listening for {}; nothing heard yet.",
-                      protocol == PhDmxProtocol::ArtNet ? "Art-Net" : "sACN"));
+          protocol == PhDmxProtocol::UsbPro
+              ? "Listening to the DMX USB Pro on " + serialPort +
+                    "; nothing heard yet."
+              : std::format("Listening for {}; nothing heard yet.",
+                            phDmxNameOf(protocol)));
     std::string text;
     if (live)
       text = std::format("Receiving {} of {} universes from {}.", sent,
@@ -218,8 +235,7 @@ public:
     }
     _joinedAt = Clock::now();
     _what = std::format("Listening for {} on UDP port {}",
-                        protocol == PhDmxProtocol::ArtNet ? "Art-Net" : "sACN",
-                        port);
+                        phDmxNameOf(protocol), port);
     if (protocol != PhDmxProtocol::Sacn)
       return true;
     _joins = true;
@@ -276,6 +292,42 @@ private:
   Clock::time_point _joinedAt; // or last heard something
 };
 
+class UsbInputDriver final : public PhDeviceResource::Driver {
+public:
+  UsbInputDriver(Impl &impl, PhStatus &status,
+                 std::unique_ptr<PhDmxUsbPro::Widget> widget)
+      : _impl(impl), _status(status), _widget(std::move(widget)) {}
+
+  std::string describe() const override { return _widget->name(); }
+  bool streams() const override { return _live; }
+
+  bool pump(std::chrono::milliseconds) override {
+    std::vector<PhDmxUsbPro::Message> messages;
+    // As long as frames come it is asked again and again, so how it stands is
+    // looked at by the clock.
+    const auto end = Clock::now() + 50ms;
+    for (auto now = Clock::now(); now < end; now = Clock::now()) {
+      if (!_widget->read(messages, std::chrono::ceil<std::chrono::milliseconds>(
+                                       end - now)))
+        return false;
+      for (const auto &message : messages)
+        if (auto packet = PhDmxUsbPro::received(message))
+          _impl.receive(std::move(*packet), _widget->name());
+    }
+    const PhDiagnostic status = _impl.look(_live);
+    _status.report(_widget->isSilent()
+                       ? PhDiagnostic::warning(_widget->whatIsSilent())
+                       : status);
+    return true;
+  }
+
+private:
+  Impl &_impl;
+  PhStatus &_status;
+  std::unique_ptr<PhDmxUsbPro::Widget> _widget;
+  bool _live = false;
+};
+
 } // namespace
 
 PhDmxInputResource::PhDmxInputResource() : _impl(std::make_shared<Impl>()) {
@@ -314,9 +366,11 @@ void PhDmxInputResource::rebuild() {
 std::unique_ptr<PhDeviceResource::Driver>
 PhDmxInputResource::openDriver(std::string &why) {
   std::string problem;
+  bool usb = false;
   {
     std::lock_guard lock(_impl->mutex);
     problem = _impl->problem;
+    usb = _impl->protocol == PhDmxProtocol::UsbPro;
     _impl->name = name();
     // Who was heard before may be gone, or count from elsewhere.
     for (auto &[number, universe] : _impl->universes)
@@ -326,10 +380,36 @@ PhDmxInputResource::openDriver(std::string &why) {
     statusReporter().info(problem);
     return nullptr;
   }
+  if (usb)
+    return openUsb(why);
   auto driver = std::make_unique<DmxInputDriver>(*_impl, statusReporter());
   if (!driver->open(why))
     return nullptr;
   return driver;
+}
+
+std::unique_ptr<PhDeviceResource::Driver>
+PhDmxInputResource::openUsb(std::string &why) {
+  std::string serialPort;
+  PhDmxUsbPro::Opener opener;
+  {
+    std::lock_guard lock(_impl->mutex);
+    serialPort = _impl->serialPort;
+    opener = _impl->usbOpener;
+  }
+  if (serialPort.empty()) {
+    statusReporter().info("Choose the serial port the DMX USB Pro is on.");
+    return nullptr;
+  }
+  auto widget = PhDmxUsbPro::Widget::open(opener, serialPort, why);
+  if (!widget)
+    return nullptr;
+  if (!widget->write(PhDmxUsbPro::listen())) {
+    why = std::format("Cannot write to serial port {}.", serialPort);
+    return nullptr;
+  }
+  return std::make_unique<UsbInputDriver>(*_impl, statusReporter(),
+                                          std::move(widget));
 }
 
 PhDmxProtocol PhDmxInputResource::protocol() const {
@@ -346,6 +426,25 @@ void PhDmxInputResource::setProtocol(PhDmxProtocol protocol) {
   }
   rebuild();
   notifyPropertyChanged("protocol");
+  notifyPropertyChanged("isNetworked");
+}
+bool PhDmxInputResource::isNetworked() const {
+  return protocol() != PhDmxProtocol::UsbPro;
+}
+
+std::string PhDmxInputResource::serialPort() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->serialPort;
+}
+void PhDmxInputResource::setSerialPort(const std::string &port) {
+  {
+    std::lock_guard lock(_impl->mutex);
+    if (_impl->serialPort == port)
+      return;
+    _impl->serialPort = port;
+  }
+  restartDriver();
+  notifyPropertyChanged("serialPort");
 }
 
 std::string PhDmxInputResource::universes() const {
@@ -414,6 +513,14 @@ void PhDmxInputResource::setPort(int port) {
   restartDriver();
 }
 
+void PhDmxInputResource::setUsbOpener(PhDmxUsbPro::Opener opener) {
+  {
+    std::lock_guard lock(_impl->mutex);
+    _impl->usbOpener = std::move(opener);
+  }
+  restartDriver();
+}
+
 void PhDmxInputResource::setNetworkServer(PhNetworkServer *server) {
   {
     std::lock_guard lock(_impl->mutex);
@@ -433,13 +540,24 @@ PH_REGISTRATION {
       .typeMeta(PhMeta::Label, "DMX Input")
       .property("protocol", &R::protocol, &R::setProtocol)
       .meta(PhMeta::Description,
-            "What the console sends: sACN (E1.31) or Art-Net. sACN's "
-            "universes begin at 1, Art-Net's at 0.")
+            "What the console sends: sACN (E1.31) or Art-Net on the network, "
+            "or DMX itself into a DMX USB Pro. sACN's universes begin at 1, "
+            "Art-Net's at 0.")
+      .readOnlyProperty("isNetworked", &R::isNetworked)
+      .meta(PhMeta::EditorVisible, false)
+      .meta(PhMeta::Transient)
+      .property("serialPort", &R::serialPort, &R::setSerialPort)
+      .meta(PhMeta::Widget, "serialPort")
+      .meta(PhMeta::EditorVisibleWhen, "protocol")
+      .meta(PhMeta::EditorVisibleEquals, PhDmxProtocol::UsbPro)
+      .meta(PhMeta::Description,
+            "Where the ENTTEC DMX USB Pro is, or one that speaks as it does.")
       .property("universes", &R::universes, &R::setUniverses)
       .meta(PhMeta::Description,
             "The universes to listen to, such as 1-4, 7. Each is a sensor of "
-            "this asset.")
+            "this asset. A DMX USB Pro hears one, by any number.")
       .property("localAddress", &R::localAddress, &R::setLocalAddress)
+      .meta(PhMeta::EditorVisibleWhen, "isNetworked")
       .meta(PhMeta::Description,
             "This computer's address on the lighting network, such as "
             "10.0.0.2, when it is on several networks. Empty lets the system "

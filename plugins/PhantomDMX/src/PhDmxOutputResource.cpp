@@ -28,10 +28,6 @@ using Clock = PhDeviceResource::Clock;
 constexpr int kFailing = 3;
 constexpr int kMostFailures = 10;
 
-const char *protocolName(PhDmxProtocol protocol) {
-  return protocol == PhDmxProtocol::ArtNet ? "Art-Net" : "sACN";
-}
-
 // Made for each asset object and not saved: two computers that run one project
 // (a show and its backup) are two sources.
 std::array<uint8_t, 16> randomId() {
@@ -82,6 +78,9 @@ struct PhDmxOutputResource::Impl {
   PhDmxProtocol protocol = PhDmxProtocol::Sacn;
   std::string host;
   std::string localAddress;
+  std::string serialPort;
+  int universe = 1; // the one of the USB interface
+  PhDmxUsbPro::Opener usbOpener;
   std::string fixtures;
   float rate = 40.0f;
   int priority = 100;
@@ -135,31 +134,13 @@ struct PhDmxOutputResource::Impl {
 
 namespace {
 
-// Sends for as long as it lives, on the device's thread.
-class OutputDriver final : public PhDeviceResource::Driver {
+// Sends for as long as it lives, on the device's thread. How it gets out is a
+// derived one's, which calls finish() as it goes.
+class OutputDriver : public PhDeviceResource::Driver {
 public:
   OutputDriver(PhDmxOutputResource::Impl &impl, PhStatus &status,
-               PhDmxTransmitter::Settings settings, bool everyone,
-               PhEndpoint to, PhUdpSocket socket)
-      : _impl(impl), _status(status), _protocol(settings.protocol),
-        _everyone(everyone), _to(std::move(to)), _socket(std::move(socket)),
-        _transmitter(std::move(settings)) {}
-
-  ~OutputDriver() override {
-    bool hold = false;
-    {
-      std::lock_guard lock(_impl.mutex);
-      hold = _impl.onStop == PhDmxOnStop::Hold;
-    }
-    _transmitter.finish(_impl.levels(!hold), sender());
-  }
-
-  std::string describe() const override {
-    return std::format("{} to {}", protocolName(_protocol),
-                       !_everyone ? _to.address().toString()
-                       : _protocol == PhDmxProtocol::Sacn ? "multicast"
-                                                          : "broadcast");
-  }
+               PhDmxTransmitter::Settings settings)
+      : _impl(impl), _status(status), _transmitter(std::move(settings)) {}
 
   bool pump(std::chrono::milliseconds budget) override {
     const auto end = Clock::now() + budget;
@@ -186,12 +167,14 @@ public:
     _transmitter.setSource(source);
     _transmitter.setRate(rate);
     const PhDmxLevels levels = _impl.levels();
-    _transmitter.step(Clock::now(), levels, sender());
+    _transmitter.step(Clock::now(), carried(levels), sender());
+    if (!isThere())
+      return false;
     if (_failures >= kFailing)
       _status.error(
           std::format("Cannot send {}: is the network there?", describe()));
     else
-      report(levels);
+      _status.report(how(levels));
     return _failures < kMostFailures;
   }
 
@@ -199,19 +182,41 @@ public:
     return asset.empty() ? "Phantom Studio" : "Phantom Studio - " + asset;
   }
 
+protected:
+  virtual bool send(int universe, const std::string &packet) = 0;
+  // describe(), as "Sending ..." goes on.
+  virtual std::string way() const = 0;
+  // What of the levels goes this way.
+  virtual PhDmxLevels carried(const PhDmxLevels &levels) const {
+    return levels;
+  }
+  virtual bool isThere() { return true; }
+  // What is wrong with the way itself.
+  virtual std::string trouble(const PhDmxLevels &levels) const {
+    (void)levels;
+    return {};
+  }
+
+  // What the lights are left with.
+  void finish() {
+    bool hold = false;
+    {
+      std::lock_guard lock(_impl.mutex);
+      hold = _impl.onStop == PhDmxOnStop::Hold;
+    }
+    _transmitter.finish(carried(_impl.levels(!hold)), sender());
+  }
+
+  PhDmxOutputResource::Impl &_impl;
+
 private:
   PhDmxTransmitter::Send sender() {
     return [this](int universe, const std::string &packet) {
-      PhEndpoint to = _to;
-      if (_everyone && _protocol == PhDmxProtocol::Sacn)
-        to.setAddress(phSacnMulticastAddress(universe));
-      const bool sent = _socket.sendTo(packet.data(), packet.size(), to) ==
-                        static_cast<long>(packet.size());
-      _failures = sent ? 0 : _failures + 1;
+      _failures = send(universe, packet) ? 0 : _failures + 1;
     };
   }
 
-  void report(const PhDmxLevels &levels) {
+  PhDiagnostic how(const PhDmxLevels &levels) const {
     std::string problem;
     size_t problems = 0;
     {
@@ -219,31 +224,109 @@ private:
       problem = _impl.problem;
       problems = _impl.problems;
     }
-    if (problems > 0) {
-      _status.warning(problems == 1
-                          ? std::format("Fixtures, {}.", problem)
-                          : std::format("Fixtures, {} -- and {} more.", problem,
-                                        problems - 1));
-      return;
-    }
-    if (levels.empty()) {
-      _status.info("Nothing to send yet: list the fixtures, or write to it "
-                   "with a DMX Send node.");
-      return;
-    }
-    _status.ok(std::format("Sending universe{} {} as {}.",
-                           levels.size() == 1 ? "" : "s", rangesOf(levels),
-                           describe()));
+    if (problems > 0)
+      return PhDiagnostic::warning(
+          problems == 1 ? std::format("Fixtures, {}.", problem)
+                        : std::format("Fixtures, {} -- and {} more.", problem,
+                                      problems - 1));
+    if (const std::string wrong = trouble(levels); !wrong.empty())
+      return PhDiagnostic::warning(wrong);
+    if (levels.empty())
+      return PhDiagnostic::info("Nothing to send yet: list the fixtures, or "
+                                "write to it with a DMX Send node.");
+    return PhDiagnostic::ok(std::format("Sending universe{} {} {}.",
+                                        levels.size() == 1 ? "" : "s",
+                                        rangesOf(levels), way()));
   }
 
-  PhDmxOutputResource::Impl &_impl;
   PhStatus &_status;
+  PhDmxTransmitter _transmitter;
+  int _failures = 0;
+};
+
+class NetworkOutput final : public OutputDriver {
+public:
+  NetworkOutput(PhDmxOutputResource::Impl &impl, PhStatus &status,
+                PhDmxTransmitter::Settings settings, bool everyone,
+                PhEndpoint to, PhUdpSocket socket)
+      : OutputDriver(impl, status, settings), _protocol(settings.protocol),
+        _everyone(everyone), _to(std::move(to)), _socket(std::move(socket)) {}
+  ~NetworkOutput() override { finish(); }
+
+  std::string describe() const override {
+    return std::format("{} to {}", phDmxNameOf(_protocol),
+                       !_everyone ? _to.address().toString()
+                       : _protocol == PhDmxProtocol::Sacn ? "multicast"
+                                                          : "broadcast");
+  }
+
+protected:
+  std::string way() const override { return "as " + describe(); }
+  bool send(int universe, const std::string &packet) override {
+    PhEndpoint to = _to;
+    if (_everyone && _protocol == PhDmxProtocol::Sacn)
+      to.setAddress(phSacnMulticastAddress(universe));
+    return _socket.sendTo(packet.data(), packet.size(), to) ==
+           static_cast<long>(packet.size());
+  }
+
+private:
   const PhDmxProtocol _protocol;
   const bool _everyone;
   const PhEndpoint _to;
   PhUdpSocket _socket;
-  PhDmxTransmitter _transmitter;
-  int _failures = 0;
+};
+
+class UsbOutput final : public OutputDriver {
+public:
+  UsbOutput(PhDmxOutputResource::Impl &impl, PhStatus &status,
+            PhDmxTransmitter::Settings settings,
+            std::unique_ptr<PhDmxUsbPro::Widget> widget)
+      : OutputDriver(impl, status, std::move(settings)),
+        _widget(std::move(widget)) {}
+  ~UsbOutput() override { finish(); }
+
+  std::string describe() const override { return _widget->name(); }
+
+protected:
+  std::string way() const override { return "to " + describe(); }
+  bool send(int, const std::string &packet) override {
+    _isThere = _isThere && _widget->write(packet);
+    return _isThere;
+  }
+  // Its one universe, dark when nothing is in it: the interface goes on with
+  // what it was last told.
+  PhDmxLevels carried(const PhDmxLevels &levels) const override {
+    const int universe = number();
+    const auto found = levels.find(universe);
+    return {
+        {universe, found == levels.end() ? PhDmxUniverse{} : found->second}};
+  }
+  bool isThere() override {
+    std::vector<PhDmxUsbPro::Message> said;
+    return _isThere && _widget->read(said, std::chrono::milliseconds(0));
+  }
+  std::string trouble(const PhDmxLevels &levels) const override {
+    if (_widget->isSilent())
+      return _widget->whatIsSilent();
+    PhDmxLevels others = levels;
+    others.erase(number());
+    if (others.empty())
+      return {};
+    return std::format("Sending universe {} {}; universe{} {} is not sent: it "
+                       "has one socket.",
+                       number(), way(), others.size() == 1 ? "" : "s",
+                       rangesOf(others));
+  }
+
+private:
+  int number() const {
+    std::lock_guard lock(_impl.mutex);
+    return _impl.universe;
+  }
+
+  std::unique_ptr<PhDmxUsbPro::Widget> _widget;
+  bool _isThere = true;
 };
 
 } // namespace
@@ -260,6 +343,7 @@ PhDmxOutputResource::openDriver(std::string &why) {
   std::string host;
   std::string local;
   int port = 0;
+  bool usb = false;
   {
     std::lock_guard lock(_impl->mutex);
     _impl->name = name();
@@ -267,10 +351,13 @@ PhDmxOutputResource::openDriver(std::string &why) {
     settings.source = {_impl->id, OutputDriver::sourceName(_impl->name),
                        _impl->priority};
     settings.rate = _impl->rate;
+    usb = settings.protocol == PhDmxProtocol::UsbPro;
     host = _impl->host;
     local = _impl->localAddress;
     port = _impl->port;
   }
+  if (usb)
+    return openUsb(why);
   const bool artNet = settings.protocol == PhDmxProtocol::ArtNet;
   if (port == 0)
     port = artNet ? kArtNetPort : kPhSacnPort;
@@ -319,9 +406,32 @@ PhDmxOutputResource::openDriver(std::string &why) {
   }
   // A subnet's own broadcast address may be given as the host, too.
   socket.setBroadcast(true);
-  return std::make_unique<OutputDriver>(
+  return std::make_unique<NetworkOutput>(
       *_impl, statusReporter(), std::move(settings), everyone,
       PhEndpoint(to, static_cast<uint16_t>(port)), std::move(socket));
+}
+
+std::unique_ptr<PhDeviceResource::Driver>
+PhDmxOutputResource::openUsb(std::string &why) {
+  PhDmxTransmitter::Settings settings;
+  settings.protocol = PhDmxProtocol::UsbPro;
+  std::string serialPort;
+  PhDmxUsbPro::Opener opener;
+  {
+    std::lock_guard lock(_impl->mutex);
+    settings.rate = _impl->rate;
+    serialPort = _impl->serialPort;
+    opener = _impl->usbOpener;
+  }
+  if (serialPort.empty()) {
+    statusReporter().info("Choose the serial port the DMX USB Pro is on.");
+    return nullptr;
+  }
+  auto widget = PhDmxUsbPro::Widget::open(opener, serialPort, why);
+  if (!widget)
+    return nullptr;
+  return std::make_unique<UsbOutput>(*_impl, statusReporter(),
+                                     std::move(settings), std::move(widget));
 }
 
 void PhDmxOutputResource::onDisable() {
@@ -359,8 +469,8 @@ void PhDmxOutputResource::rebuild() {
         fixture.universe > phDmxLastUniverse(protocol))
       problems.push_back(std::format(
           "'{}' is in universe {}, and {} has {} to {}", fixture.name,
-          fixture.universe, protocolName(protocol),
-          phDmxFirstUniverse(protocol), phDmxLastUniverse(protocol)));
+          fixture.universe, phDmxNameOf(protocol), phDmxFirstUniverse(protocol),
+          phDmxLastUniverse(protocol)));
     for (const PhDmxChannel &channel : fixture.channels) {
       const std::string name = fixture.name + "/" + channel.name;
       const auto type =
@@ -411,6 +521,10 @@ void PhDmxOutputResource::setProtocol(PhDmxProtocol protocol) {
   rebuild(); // the universes it may use are others
   restartDriver();
   notifyPropertyChanged("protocol");
+  notifyPropertyChanged("isNetworked");
+}
+bool PhDmxOutputResource::isNetworked() const {
+  return protocol() != PhDmxProtocol::UsbPro;
 }
 
 std::string PhDmxOutputResource::host() const {
@@ -441,6 +555,38 @@ void PhDmxOutputResource::setLocalAddress(const std::string &address) {
   }
   restartDriver();
   notifyPropertyChanged("localAddress");
+}
+
+std::string PhDmxOutputResource::serialPort() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->serialPort;
+}
+void PhDmxOutputResource::setSerialPort(const std::string &port) {
+  {
+    std::lock_guard lock(_impl->mutex);
+    if (_impl->serialPort == port)
+      return;
+    _impl->serialPort = port;
+  }
+  restartDriver();
+  notifyPropertyChanged("serialPort");
+}
+
+int PhDmxOutputResource::universe() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->universe;
+}
+void PhDmxOutputResource::setUniverse(int universe) {
+  universe = std::clamp(universe, phDmxFirstUniverse(PhDmxProtocol::UsbPro),
+                        phDmxLastUniverse(PhDmxProtocol::UsbPro));
+  {
+    std::lock_guard lock(_impl->mutex);
+    if (_impl->universe == universe)
+      return;
+    _impl->universe = universe;
+  }
+  _impl->touch();
+  notifyPropertyChanged("universe");
 }
 
 std::string PhDmxOutputResource::fixtures() const {
@@ -515,6 +661,14 @@ void PhDmxOutputResource::setPort(int port) {
   restartDriver();
 }
 
+void PhDmxOutputResource::setUsbOpener(PhDmxUsbPro::Opener opener) {
+  {
+    std::lock_guard lock(_impl->mutex);
+    _impl->usbOpener = std::move(opener);
+  }
+  restartDriver();
+}
+
 // ── Levels as they are ─────────────────────────────────────────────────────
 
 void PhDmxOutputResource::write(int universe, int address,
@@ -578,7 +732,8 @@ PH_REGISTRATION {
   PhEnum<PhDmxProtocol>("DmxProtocol")
       .module("DMX")
       .value("ArtNet", PhDmxProtocol::ArtNet)
-      .value("Sacn", PhDmxProtocol::Sacn);
+      .value("Sacn", PhDmxProtocol::Sacn)
+      .value("UsbPro", PhDmxProtocol::UsbPro);
   PhEnum<PhDmxOnStop>("DmxOnStop")
       .module("DMX")
       .value("Idle", PhDmxOnStop::Idle)
@@ -594,15 +749,37 @@ PH_REGISTRATION {
       .property("protocol", &PhDmxOutputResource::protocol,
                 &PhDmxOutputResource::setProtocol)
       .meta(PhMeta::Description,
-            "What the lights listen for: sACN (E1.31) or Art-Net. sACN's "
-            "universes begin at 1, Art-Net's at 0.")
+            "What the lights listen for: sACN (E1.31) or Art-Net on the "
+            "network, or DMX itself out of a DMX USB Pro. sACN's universes "
+            "begin at 1, Art-Net's at 0.")
+      .readOnlyProperty("isNetworked", &PhDmxOutputResource::isNetworked)
+      .meta(PhMeta::EditorVisible, false)
+      .meta(PhMeta::Transient)
+      .property("serialPort", &PhDmxOutputResource::serialPort,
+                &PhDmxOutputResource::setSerialPort)
+      .meta(PhMeta::Widget, "serialPort")
+      .meta(PhMeta::EditorVisibleWhen, "protocol")
+      .meta(PhMeta::EditorVisibleEquals, PhDmxProtocol::UsbPro)
+      .meta(PhMeta::Description,
+            "Where the ENTTEC DMX USB Pro is, or one that speaks as it does.")
+      .property("universe", &PhDmxOutputResource::universe,
+                &PhDmxOutputResource::setUniverse)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Max, 63999)
+      .meta(PhMeta::EditorVisibleWhen, "protocol")
+      .meta(PhMeta::EditorVisibleEquals, PhDmxProtocol::UsbPro)
+      .meta(PhMeta::Description,
+            "Which universe of the fixtures comes out of it: it has one "
+            "socket.")
       .property("host", &PhDmxOutputResource::host,
                 &PhDmxOutputResource::setHost)
+      .meta(PhMeta::EditorVisibleWhen, "isNetworked")
       .meta(PhMeta::Description,
             "Who to send to: a node's address or name. Empty sends to "
             "everyone, by multicast with sACN and by broadcast with Art-Net.")
       .property("localAddress", &PhDmxOutputResource::localAddress,
                 &PhDmxOutputResource::setLocalAddress)
+      .meta(PhMeta::EditorVisibleWhen, "isNetworked")
       .meta(PhMeta::Description,
             "This computer's address on the lighting network, such as "
             "10.0.0.2, when it is on several networks. Empty lets the system "

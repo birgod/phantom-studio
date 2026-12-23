@@ -118,8 +118,20 @@ constexpr size_t kMostUniverses = 512;
 
 } // namespace
 
+const char *phDmxNameOf(PhDmxProtocol protocol) {
+  switch (protocol) {
+  case PhDmxProtocol::ArtNet:
+    return "Art-Net";
+  case PhDmxProtocol::Sacn:
+    return "sACN";
+  case PhDmxProtocol::UsbPro:
+    return "DMX USB Pro";
+  }
+  return "";
+}
+
 int phDmxFirstUniverse(PhDmxProtocol protocol) {
-  return protocol == PhDmxProtocol::ArtNet ? 0 : 1;
+  return protocol == PhDmxProtocol::Sacn ? 1 : 0;
 }
 
 int phDmxLastUniverse(PhDmxProtocol protocol) {
@@ -327,8 +339,7 @@ std::vector<int> phDmxReadUniverses(const std::string &text,
     if (first < phDmxFirstUniverse(protocol) ||
         last > phDmxLastUniverse(protocol)) {
       why = std::format("{} has universes {} to {}: '{}' is not one.",
-                        protocol == PhDmxProtocol::ArtNet ? "Art-Net" : "sACN",
-                        phDmxFirstUniverse(protocol),
+                        phDmxNameOf(protocol), phDmxFirstUniverse(protocol),
                         phDmxLastUniverse(protocol), part);
       return {};
     }
@@ -342,5 +353,9 @@ std::vector<int> phDmxReadUniverses(const std::string &text,
   }
   if (universes.empty())
     why = "Give the universes to listen to, such as 1-4, 7.";
+  if (universes.size() > 1 && protocol == PhDmxProtocol::UsbPro) {
+    why = "A DMX USB Pro hears one universe: give one number.";
+    return {};
+  }
   return {universes.begin(), universes.end()};
 }

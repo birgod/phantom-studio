@@ -17,14 +17,18 @@ using PhDmxUniverse = std::array<uint8_t, kPhDmxChannels>;
 // Universes by their number.
 using PhDmxLevels = std::map<int, PhDmxUniverse>;
 
-enum class PhDmxProtocol : uint8_t { ArtNet, Sacn };
+// How the levels go: in a datagram, or over USB to an interface that has a DMX
+// socket (PhDmxUsbPro.hpp).
+enum class PhDmxProtocol : uint8_t { ArtNet, Sacn, UsbPro };
+const char *phDmxNameOf(PhDmxProtocol protocol);
 
 inline constexpr uint16_t kPhSacnPort = 5568;
 // Where a source lists its universes.
 inline constexpr int kPhSacnDiscoveryUniverse = 64214;
 
 // The universe numbers a protocol has: Art-Net's port addresses, 0 to 32767
-// (net, sub-net and universe in one number), and sACN's 1 to 63999.
+// (net, sub-net and universe in one number), and sACN's 1 to 63999. Over USB a
+// number is only a name: either's will do.
 int phDmxFirstUniverse(PhDmxProtocol protocol);
 int phDmxLastUniverse(PhDmxProtocol protocol);
 
@@ -81,6 +85,6 @@ phArtPollReplyPackets(const PhIpAddress &address, const std::string &name,
                       const std::vector<int> &universes);
 
 // "1-4, 7" as numbers, in order and once each. Empty with `why` when it is not
-// that, or has a universe the protocol does not.
+// that, or has a universe the protocol does not. Over USB there is one.
 std::vector<int> phDmxReadUniverses(const std::string &text,
                                     PhDmxProtocol protocol, std::string &why);

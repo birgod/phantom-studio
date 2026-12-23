@@ -2,6 +2,7 @@
 
 #include <resource/device/PhDeviceResource.hpp>
 #include "PhDmxPackets.hpp"
+#include "PhDmxUsbPro.hpp"
 
 #include <memory>
 #include <string>
@@ -14,8 +15,9 @@ enum class PhDmxOnStop : uint8_t {
   Hold, // the last look
 };
 
-// A lighting rig on the network, as a device: DMX sent as sACN (E1.31) or
-// Art-Net to consoles' nodes, dimmers and LED controllers.
+// A lighting rig, as a device: DMX sent as sACN (E1.31) or Art-Net to consoles'
+// nodes, dimmers and LED controllers on the network, or out of a DMX USB Pro
+// on this computer.
 //
 // Its list of fixtures (PhDmxFixtures.hpp) makes every channel an actuator, a
 // Level from 0 to 1 or a Switch, called "<fixture>/<channel>": the Actuator
@@ -53,6 +55,16 @@ public:
   std::string localAddress() const;
   void setLocalAddress(const std::string &address);
 
+  // Whether it goes over the network, rather than out of a USB interface.
+  bool isNetworked() const;
+
+  // Where the USB interface is ("COM3", "/dev/ttyUSB0"), and which of the
+  // universes comes out of it: it has one socket.
+  std::string serialPort() const;
+  void setSerialPort(const std::string &port);
+  int universe() const;
+  void setUniverse(int universe);
+
   std::string fixtures() const;
   void setFixtures(const std::string &fixtures);
 
@@ -88,11 +100,15 @@ public:
   // The UDP port to send to in place of the protocol's; 0 is the protocol's.
   // For a test.
   void setPort(int port);
+  // What opens the USB interface in place of the system's serial ports. For a
+  // test.
+  void setUsbOpener(PhDmxUsbPro::Opener opener);
 
 protected:
   std::unique_ptr<Driver> openDriver(std::string &why) override;
   void onDisable() override;
 
 private:
+  std::unique_ptr<Driver> openUsb(std::string &why);
   void rebuild();
 };

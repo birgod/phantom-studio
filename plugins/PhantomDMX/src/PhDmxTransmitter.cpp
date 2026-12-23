@@ -1,5 +1,7 @@
 #include "PhDmxTransmitter.hpp"
 
+#include "PhDmxUsbPro.hpp"
+
 #include <algorithm>
 
 namespace {
@@ -15,15 +17,23 @@ void PhDmxTransmitter::transmit(int universe, Stream &stream, const Send &send,
   // Art-Net's 0 means "not counted".
   if (++stream.sequence == 0 && _settings.protocol == PhDmxProtocol::ArtNet)
     stream.sequence = 1;
-  send(universe, _settings.protocol == PhDmxProtocol::ArtNet
-                     ? phArtDmxPacket(universe, stream.sequence, stream.levels)
-                     : phSacnDataPacket(_settings.source, universe,
-                                        stream.sequence, stream.levels, last));
+  switch (_settings.protocol) {
+  case PhDmxProtocol::ArtNet:
+    send(universe, phArtDmxPacket(universe, stream.sequence, stream.levels));
+    break;
+  case PhDmxProtocol::Sacn:
+    send(universe, phSacnDataPacket(_settings.source, universe, stream.sequence,
+                                    stream.levels, last));
+    break;
+  case PhDmxProtocol::UsbPro:
+    send(universe, PhDmxUsbPro::send(stream.levels));
+    break;
+  }
 }
 
 void PhDmxTransmitter::end(int universe, Stream &stream, const Send &send) {
   if (_settings.protocol != PhDmxProtocol::Sacn)
-    return; // Art-Net has no word for it
+    return; // the others have no word for it
   for (int i = 0; i < kEndings; ++i)
     transmit(universe, stream, send, true);
 }

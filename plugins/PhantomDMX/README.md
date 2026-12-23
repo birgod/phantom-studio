@@ -1,6 +1,6 @@
 # PhantomDMX
 
-Stage lighting over the network: DMX sent and received as sACN (ANSI E1.31) or Art-Net.
+Stage lighting: DMX sent and received over the network, as sACN (ANSI E1.31) or Art-Net, or through a USB interface.
 
 ## Lights
 
@@ -38,6 +38,14 @@ A **DMX Receive** node reads channels of one from an address on, as values from 
 When several send the same universe, those with the highest priority count (sACN), and of these each channel is the highest value. A universe nobody sends any more stays as it was, unless **Hold Last** is off.
 
 Consoles that look for Art-Net nodes find the asset. Not read: sACN's per-address priority and universe synchronization, and RDM.
+
+## USB
+
+With **Protocol** on Usb Pro, both assets use an ENTTEC DMX USB Pro, or an interface that speaks as it does, plugged into this computer: choose its **Serial Port**. It has one socket, so a DMX Output sends one **Universe** of its fixtures through it, or a DMX Input hears one, and not both at once.
+
+It goes on sending what it was last told by itself, also when this program ends.
+
+Not supported: plain adapters whose timing the computer has to keep (Open DMX USB), the second socket of a Mk2, and RDM.
 
 ## Network
 
