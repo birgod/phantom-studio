@@ -1,0 +1,496 @@
+#include "resource/control/PhVariablesResource.hpp"
+
+#include "asset/PhAssetMeta.hpp"
+#include "core/PhObjectMeta.hpp"
+#include "graph/PhGraphValue.hpp"
+#include "graph/PhNumericValue.hpp"
+#include "graph/run/PhGraphDefinition.hpp"
+#include "graph/run/PhGraphParameterPorts.hpp"
+#include "reflection/PhReflection.hpp"
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <map>
+#include <mutex>
+#include <optional>
+#include <stdexcept>
+
+namespace {
+
+using Clock = std::chrono::steady_clock;
+using Members = std::map<std::string, PhVariant>;
+
+// Of all there are. A scene's thread looks one up while the main thread closes
+// a project.
+struct Registry {
+  std::mutex mutex;
+  std::vector<PhVariablesResource *> all;
+  std::atomic<int> playing{0};
+  std::atomic<uint64_t> changes{1};
+};
+Registry &registry() {
+  // Never freed: an asset may outlive every static there is.
+  static auto *instance = new Registry;
+  return *instance;
+}
+
+// How many numbers a value of this type is; 0 for one that is none.
+size_t numbersIn(const std::string &type) {
+  return type == "color"    ? 4
+         : type == "vec3"   ? 3
+         : type == "vec2"   ? 2
+         : type == "number" ? 1
+                            : 0;
+}
+
+// `value` as the variable has it; nothing when it cannot be that.
+std::optional<PhVariant> taken(const PhGraphParameter &variable,
+                               const PhVariant &value) {
+  if (!value.isValid() || value.isNull())
+    return std::nullopt;
+  if (const size_t count = numbersIn(variable.type)) {
+    auto numbers = PhNumericValue::from(value);
+    if (!numbers || !numbers->isFinite() ||
+        numbers->kind == PhNumericValue::Kind::Rotation)
+      return std::nullopt;
+    const bool opaque = variable.type == "color" && numbers->count == 3;
+    if (opaque)
+      numbers->numbers[3] = 1.0;
+    else if (numbers->count != count)
+      return std::nullopt;
+    if (variable.min && variable.max)
+      for (double &number : numbers->all())
+        number = std::clamp(number, *variable.min, *variable.max);
+    if (count == 1)
+      return PhVariant(numbers->numbers[0]);
+    numbers->count = count;
+    numbers->kind = variable.type == "color" ? PhNumericValue::Kind::Color
+                                             : PhNumericValue::Kind::Vector;
+    return numbers->toVariant();
+  }
+  if (variable.type == "bool") {
+    if (value.isString() &&
+        (value.toString() == "true" || value.toString() == "false"))
+      return PhVariant(value.toString() == "true");
+    const auto number = PhNumericValue::from(value);
+    if (!number || number->count != 1)
+      return std::nullopt;
+    return PhVariant(number->numbers[0] != 0.0);
+  }
+  if (variable.type == "any" || variable.type == "json")
+    return value;
+  // A text, or the id of an asset or a node.
+  if (value.isObjectRef() && !phIsStructured(value))
+    return std::nullopt;
+  return PhVariant(phValueText(value));
+}
+
+// The value as a file and the panel have it.
+PhVariant plain(const std::string &type, const PhVariant &value) {
+  if (numbersIn(type) < 2)
+    return value;
+  const auto numbers = PhNumericValue::from(value);
+  if (!numbers)
+    return {};
+  auto list = std::make_shared<std::vector<PhVariant>>();
+  for (const double number : numbers->all())
+    list->emplace_back(number);
+  return PhVariant(std::move(list));
+}
+
+// What one starts with that nobody gave anything.
+PhVariant blank(const PhGraphParameter &variable) {
+  switch (numbersIn(variable.type)) {
+  case 1:
+    return *taken(variable, PhVariant(0.0));
+  case 2:
+  case 3: {
+    PhNumericValue zero;
+    zero.kind = PhNumericValue::Kind::Vector;
+    zero.count = numbersIn(variable.type);
+    return *taken(variable, zero.toVariant());
+  }
+  case 4: {
+    PhNumericValue black;
+    black.kind = PhNumericValue::Kind::Color;
+    black.count = 4;
+    black.numbers = {0.0, 0.0, 0.0, 1.0};
+    return *taken(variable, black.toVariant());
+  }
+  default:
+    break;
+  }
+  if (variable.type == "bool")
+    return PhVariant(false);
+  if (variable.type == "any" || variable.type == "json")
+    return {};
+  return PhVariant(std::string());
+}
+
+} // namespace
+
+struct PhVariablesResource::Impl {
+  // What one was set to in this run.
+  struct Set {
+    PhVariant value;
+    // On its way there from `from`, for as long as it takes.
+    std::optional<PhNumericValue> from;
+    Clock::time_point start;
+    double seconds = 0.0;
+    PhTweenEasing easing = PhTweenEasing::Linear;
+
+    double progress(Clock::time_point now) const {
+      return from && seconds > 0.0
+                 ? std::chrono::duration<double>(now - start).count() / seconds
+                 : 1.0;
+    }
+    PhVariant at(Clock::time_point now) const {
+      const double t = progress(now);
+      const auto to = PhNumericValue::from(value);
+      if (t >= 1.0 || !to || !from || !to->isLike(*from))
+        return value;
+      PhNumericValue between = *to;
+      for (size_t i = 0; i < between.count; ++i)
+        between.numbers[i] =
+            PhTween::evaluate(from->numbers[i], to->numbers[i], t, easing);
+      return between.toVariant();
+    }
+  };
+
+  mutable std::mutex mutex;
+  std::vector<std::string> lines;
+  std::vector<PhGraphParameter> variables;
+  Members starts;
+  bool resetWhenStopped = true;
+
+  std::map<std::string, Set> set;
+  // How often each was set, on top of how often all of them changed.
+  std::map<std::string, uint64_t> changes;
+  uint64_t allChanges = 1;
+
+  // --- The caller holds the mutex. ------------------------------------------
+
+  const PhGraphParameter *find(const std::string &name) const {
+    const auto it = std::ranges::find(variables, name, &PhGraphParameter::name);
+    return it == variables.end() ? nullptr : &*it;
+  }
+
+  PhVariant startOf(const PhGraphParameter &variable) const {
+    if (const auto it = starts.find(variable.name); it != starts.end())
+      if (auto value = taken(variable, it->second))
+        return std::move(*value);
+    return taken(variable, variable.fallback).value_or(blank(variable));
+  }
+
+  PhVariant valueOf(const PhGraphParameter &variable,
+                    Clock::time_point now) const {
+    // Its line may have been changed to something else since it was set.
+    if (const auto it = set.find(variable.name); it != set.end())
+      if (auto value = taken(variable, it->second.at(now)))
+        return std::move(*value);
+    return startOf(variable);
+  }
+
+  void changedOne(const std::string &name) {
+    ++changes[name];
+    ++registry().changes;
+  }
+  void changedAll() {
+    ++allChanges;
+    ++registry().changes;
+  }
+
+  void put(const std::string &name, const PhVariant &value, double seconds,
+           PhTweenEasing easing) {
+    const PhGraphParameter *variable = find(name);
+    if (!variable)
+      throw std::invalid_argument("there is no variable " + name);
+    if (!value.isValid()) {
+      set.erase(name);
+      changedOne(name);
+      return;
+    }
+    auto wanted = taken(*variable, value);
+    if (!wanted)
+      throw std::invalid_argument(name + " is a " + variable->type +
+                                  ", and cannot be " + phValueText(value));
+    const auto now = Clock::now();
+    Set made{.value = std::move(*wanted), .start = now, .easing = easing};
+    if (seconds > 0.0 && numbersIn(variable->type) > 0) {
+      made.from = PhNumericValue::from(valueOf(*variable, now));
+      made.seconds = seconds;
+    }
+    set[name] = std::move(made);
+    changedOne(name);
+  }
+};
+
+PhVariablesResource::PhVariablesResource() : _impl(std::make_unique<Impl>()) {
+  std::lock_guard lock(registry().mutex);
+  registry().all.push_back(this);
+}
+
+PhVariablesResource::~PhVariablesResource() {
+  std::lock_guard lock(registry().mutex);
+  std::erase(registry().all, this);
+}
+
+std::vector<std::string> PhVariablesResource::variables() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->lines;
+}
+
+void PhVariablesResource::setVariables(const std::vector<std::string> &lines) {
+  auto variables = phGraphParameters(lines);
+  // A pulse is no value.
+  std::erase_if(variables, [](const auto &each) { return each.isExec(); });
+  {
+    std::lock_guard lock(_impl->mutex);
+    if (_impl->lines == lines)
+      return;
+    _impl->lines = lines;
+    _impl->variables = std::move(variables);
+    _impl->changedAll();
+  }
+  notifyPropertyChanged("variables");
+}
+
+PhVariant PhVariablesResource::values() const {
+  std::lock_guard lock(_impl->mutex);
+  return PhVariant(std::make_shared<Members>(_impl->starts));
+}
+
+void PhVariablesResource::setValues(const PhVariant &values) {
+  const auto given = values.getAs<Members>();
+  {
+    std::lock_guard lock(_impl->mutex);
+    _impl->starts = given ? *given : Members();
+    _impl->changedAll();
+  }
+  notifyPropertyChanged("values");
+}
+
+bool PhVariablesResource::resetWhenStopped() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->resetWhenStopped;
+}
+
+void PhVariablesResource::setResetWhenStopped(bool reset) {
+  {
+    std::lock_guard lock(_impl->mutex);
+    if (_impl->resetWhenStopped == reset)
+      return;
+    _impl->resetWhenStopped = reset;
+  }
+  notifyPropertyChanged("resetWhenStopped");
+}
+
+PhVariant PhVariablesResource::parameters() const {
+  std::vector<PhGraphParameter> described;
+  {
+    std::lock_guard lock(_impl->mutex);
+    described = _impl->variables;
+  }
+  for (PhGraphParameter &each : described)
+    each.fallback =
+        plain(each.type, taken(each, each.fallback).value_or(blank(each)));
+  return phDescribeParameters(described);
+}
+
+std::string PhVariablesResource::variableOptions() const {
+  std::lock_guard lock(_impl->mutex);
+  std::string options;
+  for (const PhGraphParameter &each : _impl->variables)
+    options += each.name + "\n";
+  return options;
+}
+
+bool PhVariablesResource::has(const std::string &name) const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->find(name) != nullptr;
+}
+
+std::string PhVariablesResource::typeOf(const std::string &name) const {
+  std::lock_guard lock(_impl->mutex);
+  const PhGraphParameter *variable = _impl->find(name);
+  return variable ? variable->type : std::string();
+}
+
+PhVariant PhVariablesResource::value(const std::string &name) const {
+  std::lock_guard lock(_impl->mutex);
+  const PhGraphParameter *variable = _impl->find(name);
+  return variable ? _impl->valueOf(*variable, Clock::now()) : PhVariant();
+}
+
+void PhVariablesResource::setValue(const std::string &name,
+                                   const PhVariant &value) {
+  fadeTo(name, value, 0.0, PhTweenEasing::Linear);
+}
+
+void PhVariablesResource::fadeTo(const std::string &name,
+                                 const PhVariant &value, double seconds,
+                                 PhTweenEasing easing) {
+  {
+    std::lock_guard lock(_impl->mutex);
+    _impl->put(name, value, seconds, easing);
+  }
+  notifyPropertyChanged("current");
+}
+
+bool PhVariablesResource::isFading(const std::string &name) const {
+  std::lock_guard lock(_impl->mutex);
+  const auto now = Clock::now();
+  return std::ranges::any_of(_impl->set, [&](const auto &each) {
+    return (name.empty() || each.first == name) &&
+           each.second.progress(now) < 1.0;
+  });
+}
+
+void PhVariablesResource::reset() {
+  {
+    std::lock_guard lock(_impl->mutex);
+    if (_impl->set.empty())
+      return;
+    _impl->set.clear();
+    _impl->changedAll();
+  }
+  notifyPropertyChanged("current");
+}
+
+PhVariant PhVariablesResource::current() const {
+  auto all = std::make_shared<Members>();
+  std::lock_guard lock(_impl->mutex);
+  const auto now = Clock::now();
+  for (const PhGraphParameter &each : _impl->variables)
+    (*all)[each.name] = plain(each.type, _impl->valueOf(each, now));
+  return PhVariant(std::move(all));
+}
+
+void PhVariablesResource::setCurrent(const PhVariant &values) {
+  const auto given = values.getAs<Members>();
+  if (!given)
+    return;
+  {
+    std::lock_guard lock(_impl->mutex);
+    for (const auto &[name, value] : *given)
+      _impl->put(name, value, 0.0, PhTweenEasing::Linear);
+  }
+  notifyPropertyChanged("current");
+}
+
+bool PhVariablesResource::isLive() const {
+  std::lock_guard lock(_impl->mutex);
+  return registry().playing > 0 || !_impl->set.empty();
+}
+
+uint64_t PhVariablesResource::changesOf(const std::string &name) const {
+  std::lock_guard lock(_impl->mutex);
+  const auto it = _impl->changes.find(name);
+  return _impl->allChanges + (it == _impl->changes.end() ? 0 : it->second);
+}
+
+uint64_t PhVariablesResource::changes() { return registry().changes; }
+
+std::vector<std::shared_ptr<PhVariablesResource>> PhVariablesResource::all() {
+  std::vector<std::shared_ptr<PhVariablesResource>> found;
+  std::lock_guard lock(registry().mutex);
+  // One on its way out has nobody left to share it with.
+  for (PhVariablesResource *each : registry().all)
+    if (auto shared = each->weak_from_this().lock())
+      found.push_back(std::move(shared));
+  return found;
+}
+
+std::shared_ptr<PhVariablesResource>
+PhVariablesResource::find(const std::string &id) {
+  for (auto &each : all())
+    if (each->id() == id)
+      return std::move(each);
+  return nullptr;
+}
+
+void PhVariablesResource::sceneStarted() {
+  if (registry().playing++ == 0)
+    for (const auto &each : all())
+      each->notifyPropertyChanged("live");
+}
+
+void PhVariablesResource::sceneStopped() {
+  if (--registry().playing > 0)
+    return;
+  for (const auto &each : all()) {
+    if (each->resetWhenStopped())
+      each->reset();
+    each->notifyPropertyChanged("live");
+  }
+}
+
+PH_REGISTRATION {
+  using R = PhVariablesResource;
+  PhType<R>("VariablesResource")
+      .module("Resource")
+      .constructor<>()
+      .base<PhResource>()
+      .typeMeta(PhMeta::Category, "Control")
+      .typeMeta(PhMeta::AssetIcon, "adjustments")
+      .typeMeta(PhMeta::Label, "Variables")
+      .typeMeta(PhMeta::Description,
+                "Values all scenes share: a graph reads and sets them with "
+                "Get Variable and Set Variable, and an expression reads one "
+                "as @Show.brightness, by the asset's name. What they are set "
+                "to while scenes play is not saved.")
+      .property("variables", &R::variables, &R::setVariables)
+      .meta(PhMeta::Description,
+            "One a line, as in \"brightness (number 0..1) = 0.5: of "
+            "everything\". The type is number, bool, text, color, vec2, vec3, "
+            "asset, node or json; the range, the start and the description "
+            "may be left out.")
+      .property("values", &R::values, &R::setValues)
+      .meta(PhMeta::Widget, "parameters")
+      .meta(PhMeta::WidgetSource, "parameters")
+      .meta(PhMeta::EditorVisibleWhen, "live")
+      .meta(PhMeta::EditorVisibleEquals, PhVariant(false))
+      .meta(PhMeta::Description,
+            "What the variables start with, by their names, where it is not "
+            "what their line says. A vector or a colour is a list of numbers.")
+      .property("current", &R::current, &R::setCurrent)
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::Widget, "parameters")
+      .meta(PhMeta::WidgetSource, "parameters")
+      .meta(PhMeta::EditorVisibleWhen, "live")
+      .meta(PhMeta::Description,
+            "What the variables are now. Setting it sets those it names, and "
+            "leaves the others.")
+      .property("resetWhenStopped", &R::resetWhenStopped,
+                &R::setResetWhenStopped)
+      .meta(PhMeta::Description,
+            "When the last scene stops, all are back at what they start "
+            "with. Off, they stay as they are until the project is closed.")
+      .readOnlyProperty("live", &R::isLive)
+      .meta(PhMeta::EditorVisible, false)
+      .meta(PhMeta::Transient)
+      .readOnlyProperty("parameters", &R::parameters)
+      .meta(PhMeta::EditorVisible, false)
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::Description,
+            "The variables: a list of {name, type, description, default, min, "
+            "max}.")
+      .method("variableOptions", &R::variableOptions)
+      .meta(PhMeta::ReadOnly)
+      .method("value", &R::value)
+      .params({"name"})
+      .meta(PhMeta::ReadOnly)
+      .meta(PhMeta::Description, "What a variable is now.")
+      .method("setValue", &R::setValue)
+      .params({"name", "value"})
+      .meta(PhMeta::Description,
+            "Set a variable; no value is what it starts with again.")
+      .method("fadeTo", &R::fadeTo)
+      .params({"name", "value", "seconds", "easing"})
+      .defaults({PhVariant(static_cast<int64_t>(PhTweenEasing::SmoothStep))})
+      .meta(PhMeta::Description,
+            "Set a variable, getting there in so many seconds.")
+      .method("reset", &R::reset)
+      .meta(PhMeta::Description, "All back at what they start with.");
+}

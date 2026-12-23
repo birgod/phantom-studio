@@ -17,6 +17,9 @@ class PhObject;
 // "@Left/Slider.value", or the name of the scene. The property is looked for on
 // the object, then on its components: "@Lamp.intensity" is the intensity of the
 // light on Lamp. "@Lamp#LightComponent3d.intensity" says which component.
+//
+// What no object is called may be a Variables asset (PhVariablesResource):
+// "@Show.brightness" is the brightness of the one whose name is Show.
 class PH_API PhExpressionNames {
 public:
   // Looks at the live objects around `owner`: on the thread of its scene.

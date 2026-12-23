@@ -9,6 +9,7 @@
 #include "graph/PhGraphValue.hpp"
 #include "graph/nodes/flow/PhForEachNode.hpp"
 #include "graph/run/PhGraphParameterPorts.hpp"
+#include "reflection/PhNumberText.hpp"
 #include "reflection/PhReflection.hpp"
 #include "reflection/PhTypeInfo.hpp"
 
@@ -38,7 +39,33 @@ std::string pinType(std::string_view word) {
     return "json";
   if (word == "pulse" || word == "event")
     return "exec";
+  if (word == "colour")
+    return "color";
+  if (word == "vector2")
+    return "vec2";
+  if (word == "vector" || word == "vector3")
+    return "vec3";
   return word.empty() ? "any" : std::string(word);
+}
+
+// "number 0..1": the range is taken off, and is the parameter's.
+std::string_view withoutRange(std::string_view word,
+                              PhGraphParameter &parameter) {
+  const size_t space = word.find_first_of(" \t");
+  const size_t dots = word.find("..");
+  if (space == std::string_view::npos || dots == std::string_view::npos ||
+      dots < space)
+    return word;
+  const std::string_view from = trimmed(word.substr(space, dots - space));
+  const std::string_view to = trimmed(word.substr(dots + 2));
+  double min = 0.0;
+  double max = 0.0;
+  if (from.empty() || PhNumberText::parseReal(from, min) != from.size() ||
+      to.empty() || PhNumberText::parseReal(to, max) != to.size() || min > max)
+    return word;
+  parameter.min = min;
+  parameter.max = max;
+  return word.substr(0, space);
 }
 
 std::vector<PhGraphParameter> parametersOf(const PhArchive &node,
@@ -161,8 +188,10 @@ std::optional<PhGraphParameter> PhGraphParameter::parse(std::string_view line) {
                                            : line.substr(nameEnd);
   if (line.starts_with('(')) {
     const size_t close = line.find(')');
-    parameter.type = pinType(trimmed(
-        line.substr(1, close == std::string_view::npos ? close : close - 1)));
+    parameter.type = pinType(withoutRange(
+        trimmed(line.substr(1, close == std::string_view::npos ? close
+                                                               : close - 1)),
+        parameter));
     line = trimmed(close == std::string_view::npos ? std::string_view()
                                                    : line.substr(close + 1));
   }
@@ -200,6 +229,10 @@ phDescribeParameters(const std::vector<PhGraphParameter> &parameters) {
     (*item)["description"] = parameter.description;
     if (parameter.fallback.isValid())
       (*item)["default"] = parameter.fallback;
+    if (parameter.min)
+      (*item)["min"] = *parameter.min;
+    if (parameter.max)
+      (*item)["max"] = *parameter.max;
     list->push_back(PhVariant(std::move(item)));
   }
   return PhVariant(std::move(list));
@@ -216,6 +249,10 @@ PhArchive phParameterSchema(const std::vector<PhGraphParameter> &parameters) {
     const auto add = [&](const char *note) {
       about += (about.empty() ? "" : " ") + std::string(note);
     };
+    if (parameter.min)
+      schema["minimum"] = *parameter.min;
+    if (parameter.max)
+      schema["maximum"] = *parameter.max;
     if (parameter.type == "number")
       schema["type"] = "number";
     else if (parameter.type == "bool")

@@ -9,6 +9,7 @@
 #include "reflection/PhPropertyInfo.hpp"
 #include "reflection/PhTypeInfo.hpp"
 #include "reflection/PhTypeRegistry.hpp"
+#include "resource/control/PhVariablesResource.hpp"
 #include "scene/PhComponent.hpp"
 #include "scene/PhSceneBoard.hpp"
 #include "scene/PhSceneNode.hpp"
@@ -253,6 +254,29 @@ struct PhExpressionNames::Impl {
     return std::format("@\"{}\"", name);
   }
 
+  // The same among the Variables assets.
+  static std::string findVariables(const PhExpressionReference &reference,
+                                   bool &named, std::string &error) {
+    std::string id;
+    int count = 0;
+    for (const auto &variables : PhVariablesResource::all())
+      if (variables->name() == reference.object) {
+        named = true;
+        ++count;
+        if (reference.component.empty() && variables->has(reference.property))
+          id = variables->id();
+      }
+    if (count > 1) {
+      error = std::format("{} Variables assets are called {}", count,
+                          reference.object);
+      return {};
+    }
+    if (named && id.empty())
+      error = std::format("{} has no variable {}", reference.object,
+                          reference.property);
+    return id;
+  }
+
   std::string nameOf(const PhExpressionNames &names,
                      const PhExpressionReference &reference) const {
     const World *world = &own;
@@ -261,8 +285,18 @@ struct PhExpressionNames::Impl {
       world = &*it;
       item = it->at(reference.object);
     }
-    if (!item)
-      return {};
+    if (!item) {
+      const auto variables = PhVariablesResource::find(reference.object);
+      if (!variables)
+        return {};
+      const std::string text = written(variables->name());
+      const PhExpression read(text + "." + reference.property);
+      std::string error;
+      return read.references().size() == 1 &&
+                     names.find(read.references()[0], error) == variables->id()
+                 ? text
+                 : std::string();
+    }
     const World::Item *component = item->component ? item : nullptr;
     const World::Item *node = component ? world->at(component->parentId) : item;
     if (!node)
@@ -322,6 +356,10 @@ std::string PhExpressionNames::find(const PhExpressionReference &reference,
   if (!named)
     if (const std::string id =
             _impl->findIn(_impl->others, reference, named, error);
+        !id.empty())
+      return id;
+  if (!named)
+    if (const std::string id = Impl::findVariables(reference, named, error);
         !id.empty())
       return id;
   if (error.empty())

@@ -223,6 +223,15 @@ TEST(PhGraphParameter, ALineDeclaresAPin) {
   EXPECT_EQ(speed.type, "number");
   EXPECT_EQ(speed.fallback.toReal(), 0.5);
   EXPECT_EQ(speed.description, "how fast, in m/s: slowly");
+  EXPECT_FALSE(speed.min);
+
+  const PhGraphParameter level = parse("level (number -0.5 .. 1) = 0.25: all");
+  EXPECT_EQ(level.type, "number");
+  EXPECT_EQ(level.min, -0.5);
+  EXPECT_EQ(level.max, 1.0);
+  EXPECT_EQ(level.fallback.toReal(), 0.25);
+  EXPECT_EQ(level.description, "all");
+  EXPECT_FALSE(parse("level (number 1..0)").min) << "no range";
 
   EXPECT_EQ(parse("url (text) = http://host:80/x: where").fallback.toString(),
             "http://host:80/x");

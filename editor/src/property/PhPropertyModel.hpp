@@ -645,6 +645,7 @@ private:
   // timing.
   void confirmHeaderLockFromRuntime();
   void refreshFromResourceChange(uint64_t revision);
+  void followFades();
   void refreshFromResourceLocalEdit();
   void scheduleResourceRefresh(uint64_t revision);
   void refreshNodeSnapshot(bool emitChanged);
@@ -891,6 +892,7 @@ private:
   uint64_t _revision = 0;
   uint64_t _pendingRevision = 0;
   bool _resourceRefreshPending = false;
+  bool _followingFades = false;
   // True between beginEdit()/endEdit(): suppresses panel rebuilds mid-gesture.
   bool _editGestureActive = false;
   PhAssetServer *_as = nullptr;

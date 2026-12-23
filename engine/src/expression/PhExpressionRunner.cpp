@@ -9,6 +9,7 @@
 #include "reflection/PhPropertyInfo.hpp"
 #include "reflection/PhTypeInfo.hpp"
 #include "reflection/PhTypeRegistry.hpp"
+#include "resource/control/PhVariablesResource.hpp"
 #include "scene/PhComponent.hpp"
 #include "scene/PhSceneBoard.hpp"
 #include "scene/PhSceneNode.hpp"
@@ -55,6 +56,8 @@ struct Source {
   // One of another scene's, read from what that scene last published: its
   // objects are touched on its own thread only.
   std::string foreignId;
+  // A variable, which any thread may read.
+  std::shared_ptr<const PhVariablesResource> variables;
   std::string property;
   unsigned parts = 0;
   int part = -1;
@@ -153,6 +156,7 @@ struct PhExpressionRunner::Impl {
   // on its way to them.
   std::vector<std::shared_ptr<const PhSceneObjectDirectory>> seen;
   std::vector<PhLinkEdit> edits;
+  uint64_t seenVariables = 0;
 
   // Brings `bindings` up to date. False when there is nothing to work out.
   // `lookNow` for what is asked seldom, and stands for what there is now.
@@ -238,6 +242,13 @@ struct PhExpressionRunner::Impl {
       id = names->find(reference, why);
       if (id.empty())
         return fail(std::move(why));
+    }
+    if (auto variables = PhVariablesResource::find(id)) {
+      if (!variables->has(reference.property))
+        return fail(std::format("{} has no variable {}", variables->name(),
+                                reference.property));
+      source.variables = std::move(variables);
+      return source;
     }
     if (const PhRef<PhObject> own = PhObjectRegistry::find(id);
         own.get() && own.affinity() == owner.affinity()) {
@@ -456,6 +467,9 @@ struct PhExpressionRunner::Impl {
   }
 
   bool canSet(const Source &source) {
+    // Any scene's to read, and set by those that say so: a Set Variable node.
+    if (source.variables)
+      return false;
     if (const PhObject *object = source.object.get())
       return !cannotBeSet(*object, source.target());
     const auto *entry = foreign(source.foreignId);
@@ -565,6 +579,7 @@ struct PhExpressionRunner::Impl {
   bool settle(bool stepped) {
     if (std::ranges::none_of(bindings, &Binding::link))
       return false;
+    seenVariables = PhVariablesResource::changes();
     bool any = give();
     for (Binding &binding : bindings)
       if (binding.link && take(binding, stepped))
@@ -577,8 +592,14 @@ struct PhExpressionRunner::Impl {
   bool othersChanged() {
     bool leads = false;
     for (const Binding &binding : bindings) {
-      if (!binding.link || binding.sources.empty() ||
-          binding.sources[0].foreignId.empty())
+      if (!binding.link || binding.sources.empty())
+        continue;
+      if (const Source &source = binding.sources[0];
+          source.variables &&
+          (seenVariables != PhVariablesResource::changes() ||
+           source.variables->isFading(source.property)))
+        return true;
+      if (binding.sources[0].foreignId.empty())
         continue;
       leads = true;
       if (const PhObject *object = binding.object.get())
@@ -629,6 +650,17 @@ struct PhExpressionRunner::Impl {
 
   std::optional<Value> valueOf(const Source &source, bool applying,
                                std::string &error) {
+    if (source.variables) {
+      if (const auto value = source.variables->value(source.property);
+          value.isValid())
+        if (const auto numbers = Value::from(value))
+          return numbers;
+      // Its line may be gone, and come back.
+      lookAgain = true;
+      error = std::format("{} has no number, vector or colour {}",
+                          source.variables->name(), source.property);
+      return std::nullopt;
+    }
     if (source.foreignId.empty()) {
       const PhObject *object = source.object.get();
       if (!object) {

@@ -52,6 +52,7 @@
 #include <graph/PhGraphPort.hpp>
 #include <graph/PhGraphValue.hpp>
 #include <graph/nodes/graph/PhGraphPartNode.hpp>
+#include <graph/nodes/variables/PhSetVariableNode.hpp>
 #include <graph/run/PhGraphDefinition.hpp>
 #include <graph/run/PhGraphRunServer.hpp>
 #include <math/PhMath.hpp>
@@ -82,6 +83,7 @@
 #include <resource/PhResourceServer.hpp>
 #include <resource/animation/PhAnimationClipResource.hpp>
 #include <resource/audio/PhAudioClipResource.hpp>
+#include <resource/control/PhVariablesResource.hpp>
 #include <resource/particle/PhParticleResource.hpp>
 #include <resource/script/PhScriptResource.hpp>
 #include <resource/texture/PhPaintMaskResource.hpp>
@@ -1451,6 +1453,21 @@ void PhPropertyModel::refreshFromResourceChange(uint64_t revision) {
   _revision = revision;
   emitResourceChanged();
   emitRevisionChanged();
+  followFades();
+}
+
+// A variable on its way somewhere says so as it sets out, and not again.
+void PhPropertyModel::followFades() {
+  const auto *variables =
+      dynamic_cast<const PhVariablesResource *>(_resource.get());
+  if (!variables || !variables->isFading() || _followingFades)
+    return;
+  _followingFades = true;
+  QTimer::singleShot(100, this, [this] {
+    _followingFades = false;
+    emitResourceChanged();
+    followFades();
+  });
 }
 
 void PhPropertyModel::refreshFromResourceLocalEdit() {
@@ -3216,6 +3233,25 @@ void PhPropertyModel::setResourceProperty(const QString &name,
 
   // A value the resource's graph declares: no property of its own by that name.
   if (name.startsWith(QLatin1StringView(kMemberRow))) {
+    // What a variable is now is played with, not edited: only that one is set,
+    // others may be on their way somewhere, and there is nothing to undo.
+    static const std::string kNow = std::string(kMemberRow) + "current/";
+    if (auto *variables = dynamic_cast<PhVariablesResource *>(_resource.get());
+        variables && name.startsWith(QLatin1StringView(kNow))) {
+      const std::string row = name.toStdString();
+      const std::string variable = row.substr(kNow.size());
+      if (const auto edit =
+              phMakeValueEdit(variables, row, phPlainQmlValue(value)))
+        if (const auto all =
+                edit->value.getAs<std::map<std::string, PhVariant>>();
+            all && variables->has(variable)) {
+          const auto given = all->find(variable);
+          variables->setValue(variable, given == all->end() ? PhVariant()
+                                                            : given->second);
+        }
+      refreshFromResourceLocalEdit();
+      return;
+    }
     applyResourceListEdit([name = name.toStdString(),
                            value = phPlainQmlValue(value)](PhObject *object) {
       return phMakeValueEdit(object, name, value);
@@ -4236,9 +4272,9 @@ bool isTypedKind(const std::string &kind) {
 std::string_view channelsOf(std::string_view kind) {
   if (kind == "color")
     return "rgba";
-  if (kind == "float2")
+  if (kind == "float2" || kind == "vec2")
     return "xy";
-  if (kind == "float3")
+  if (kind == "float3" || kind == "vec3")
     return "xyz";
   if (kind == "float4")
     return "xyzw";
@@ -4358,6 +4394,13 @@ void appendMemberRows(const PhPropertyInfo *property, const PhVariant &value,
                                  memberText(*parameter, "description"), shown,
                                  QObject::tr("This node"));
       row["readonly"] = readOnly;
+      if (parameter->contains("min") && parameter->contains("max")) {
+        QVariantMap meta = row["meta"].toMap();
+        meta["min"] = parameter->at("min").toDouble();
+        meta["max"] = parameter->at("max").toDouble();
+        meta["widget"] = QStringLiteral("slider");
+        row["meta"] = meta;
+      }
       rows.append(row);
     }
     return;
@@ -4708,16 +4751,21 @@ constexpr std::string_view kPinRow = "pin:";
 
 // The inputs of a group, and of a node that is another graph, are its
 // settings: one nothing is wired to is set here, and shows the graph's own
-// default until then. So are the arguments of a method that is called.
+// default until then. So are the arguments of a method that is called, and
+// what a variable is set to.
 void appendPinRows(const PhGraphNode &node, QVariantList &rows) {
   const auto *part = dynamic_cast<const PhGraphPartNode *>(&node);
+  // A variable takes a list of numbers for its vector or colour.
+  const bool lists = dynamic_cast<const PhSetVariableNode *>(&node);
   std::unordered_set<const PhGraphPort *> wired;
   if (const auto *container = node.owningContainer())
     for (const auto *wire : container->connectionsForNode(&node))
       wired.insert(wire->toPort());
   for (const auto *pin : node.inputs()) {
     // A picture, a sound: nothing to type.
-    if (pin->isExec() || wired.contains(pin) || !isTypedKind(pin->dataType()) ||
+    if (pin->isExec() || wired.contains(pin) ||
+        !(lists ? isParameterKind(pin->dataType())
+                : isTypedKind(pin->dataType())) ||
         !pin->drivesProperty().empty())
       continue;
     const auto *parameter = part ? part->input(pin->name()) : nullptr;
@@ -4741,7 +4789,8 @@ QVariantList phGraphNodeProperties(PhGraphNode *node) {
   appendGraphNodeRows(node->typeInfo(), node,
                       PhTypeRegistry::getType<PhGraphNode>(), rows, seen);
   if (dynamic_cast<const PhContainerNode *>(node) ||
-      dynamic_cast<const PhCallMethodNode *>(node))
+      dynamic_cast<const PhCallMethodNode *>(node) ||
+      dynamic_cast<const PhSetVariableNode *>(node))
     appendPinRows(*node, rows);
   return rows;
 }
@@ -6006,8 +6055,9 @@ phMakeValueEdit(PhObject *object, std::string propName, const QVariant &value) {
                     : nullptr;
     if (!pin)
       return std::nullopt;
-    return PhScenePropertyEdit{PhRef<PhObject>(pin), "value",
-                               valueOfKind(pin->dataType(), value)};
+    return PhScenePropertyEdit{
+        PhRef<PhObject>(pin), "value",
+        valueOfKind(pin->dataType(), value, pin->value())};
   }
   if (propName.starts_with(kMemberRow))
     return makeMemberEdit(object, propName, value);

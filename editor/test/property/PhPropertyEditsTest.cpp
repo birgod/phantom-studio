@@ -17,6 +17,7 @@
 #include <graph/nodes/device/PhRfidBlockNode.hpp>
 #include <graph/nodes/graph/PhGraphInputNode.hpp>
 #include <graph/nodes/text/PhLookupNode.hpp>
+#include <graph/nodes/variables/PhSetVariableNode.hpp>
 #include <os/PhFilePath.hpp>
 #include <reflection/PhContainerInfo.hpp>
 #include <reflection/PhPropertyInfo.hpp>
@@ -29,6 +30,7 @@
 #include <resource/PhResourceServer.hpp>
 #include <resource/ai/PhAiModelResource.hpp>
 #include <resource/calibration/PhProjectorCalibratorResource.hpp>
+#include <resource/control/PhVariablesResource.hpp>
 #include <resource/device/PhWebCameraResource.hpp>
 #include <resource/graph/PhLayerShaderResource.hpp>
 #include <resource/graph/PhShaderGraphResource.hpp>
@@ -1621,6 +1623,51 @@ TEST_F(PhPropertyEditsTest, AGraphMaterialHasARowForEachValueOfItsGraph) {
   providers.remove("shaderGraph", "fake");
   PhFilePath::setProjectRoot(before);
   fs::remove_all(root);
+}
+
+// What they start with is edited while nothing plays, and what they are now
+// while something does.
+TEST_F(PhPropertyEditsTest, VariablesHaveARowEach) {
+  auto show = std::make_shared<PhVariablesResource>();
+  show->setVariables({"level (number 0..1) = 0.5: of everything",
+                      "tint (color) = [1, 0.5, 0.25]"});
+  const auto row = [&](const char *name) {
+    return rowNamed(phResourceProperties(show.get()), name);
+  };
+  EXPECT_DOUBLE_EQ(row("member:values/level")["value"].toDouble(), 0.5);
+  const QVariantMap meta = row("member:values/level")["meta"].toMap();
+  EXPECT_EQ(meta["widget"].toString(), "slider");
+  EXPECT_DOUBLE_EQ(meta["max"].toDouble(), 1.0);
+  EXPECT_TRUE(row("member:current/level").isEmpty());
+
+  PhPropertyModel model;
+  model.setResource(show);
+  model.setResourceProperty("member:values/level", 0.75);
+  model.setResourceProperty("member:values/tint", QVariantMap{{"b", 1.0}});
+  EXPECT_DOUBLE_EQ(show->value("level").toReal(), 0.75);
+  EXPECT_FLOAT_EQ(show->value("tint").getAs<PhColor>()->b, 1.0f);
+  EXPECT_FLOAT_EQ(show->value("tint").getAs<PhColor>()->g, 0.5f);
+
+  PhVariablesResource::sceneStarted();
+  EXPECT_TRUE(row("member:values/level").isEmpty());
+  show->fadeTo("tint", show->value("tint"), 60.0);
+  model.setResourceProperty("member:current/level", 0.25);
+  EXPECT_DOUBLE_EQ(row("member:current/level")["value"].toDouble(), 0.25);
+  EXPECT_TRUE(show->isFading("tint")) << "the others go on as they were";
+  PhVariablesResource::sceneStopped();
+  EXPECT_DOUBLE_EQ(row("member:values/level")["value"].toDouble(), 0.75);
+
+  // What one is set to is typed on the node, by its type.
+  PhSetVariableNode node;
+  node.setVariables(PhRef<PhVariablesResource>(show));
+  node.setVariable("tint");
+  const auto edit =
+      phMakeValueEdit(&node, "pin:value", QVariantMap{{"r", 1.0}});
+  ASSERT_TRUE(edit.has_value());
+  edit->target.get()->setProperty(edit->name, edit->value);
+  EXPECT_EQ(rowNamed(phGraphNodeProperties(&node), "pin:value")["typeName"]
+                .toString(),
+            "Color");
 }
 
 // The same on a layer, where the rows are a component's.

@@ -971,6 +971,12 @@ type Graph.GateNode : GraphNode
   constructor()
   property blockedCount: unsigned long [readonly]
   property pulseCount: unsigned long [readonly]
+type Graph.GetVariableNode : GraphNode
+  constructor()
+  method variableOptions() -> string [reads]
+  property status: Diagnostic [readonly]
+  property variable: string
+  property variables: Ref<VariablesResource>
 type Graph.GpioReadNode : PinNode
   constructor()
   method pinOptions() -> string
@@ -1560,6 +1566,13 @@ type Graph.SerialWriteNode : GraphNode
   property appendNewline: bool
   property baud: int
   property path: string
+type Graph.SetVariableNode : GraphNode
+  constructor()
+  method variableOptions() -> string [reads]
+  property duration: double [s]
+  property easing: TweenEasing
+  property variable: string
+  property variables: Ref<VariablesResource>
 type Graph.SharedMemoryReadNode : GraphNode
   constructor()
   property memoryName: string
@@ -3953,6 +3966,19 @@ type Resource.UnlitMaterial3dResource : SurfaceMaterial3dResource
   constructor()
   property baseColor: Color
   property baseColorMap: Ref<TextureResource>
+type Resource.VariablesResource : Resource
+  constructor()
+  method fadeTo(name: string, value: Variant, seconds: double, easing: TweenEasing = default) -> void
+  method reset() -> void
+  method setValue(name: string, value: Variant) -> void
+  method value(name: string) -> Variant [reads]
+  method variableOptions() -> string [reads]
+  property current: Variant [transient]
+  property live: bool [readonly] [transient]
+  property parameters: Variant [readonly] [transient]
+  property resetWhenStopped: bool
+  property values: Variant
+  property variables: List<string>
 type Resource.VideoTimecodeResource : ProcessorResource
   constructor()
   method sourceOptions() -> string [reads]
@@ -6441,6 +6467,8 @@ node GateNode
   output out: exec
 node GetPropertyNode
   output value: any
+node GetVariableNode
+  output value: any
 node GpioReadNode
   output falling: exec
   output level: bool
@@ -6961,6 +6989,12 @@ node SetPropertyNode
   output done: exec
   output failed: exec
   output success: bool
+node SetVariableNode
+  input trigger: exec
+  input value: any
+  output done: exec
+  output error: string
+  output failed: exec
 node SharedMemoryReadNode
   output data: string
   output open: bool

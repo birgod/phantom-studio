@@ -33,6 +33,7 @@ enum class PhGraphRunState {
 //   name
 //   name: what it is
 //   speed (number) = 0.5: how fast, in m/s
+//   level (number 0..1) = 0.5
 //   address (text) = "http://host:80/"
 //   arm (asset)
 //   robot (node): a node of a scene, by its id
@@ -42,6 +43,10 @@ struct PhGraphParameter {
   std::string description;
   // What it is when nobody gives it.
   PhVariant fallback;
+  // What a number goes from and to, for whoever makes a slider of it: nobody
+  // is held to it.
+  std::optional<double> min;
+  std::optional<double> max;
 
   bool isExec() const { return type == "exec"; }
 
@@ -50,7 +55,7 @@ struct PhGraphParameter {
 };
 
 // The same as values, for a panel or an assistant: a list of {name, type,
-// description, default}, `pulse` for one that is fired.
+// description, default, min, max}, `pulse` for one that is fired.
 PH_API PhVariant
 phDescribeParameters(const std::vector<PhGraphParameter> &parameters);
 // And as the JSON Schema of an object of them, for a tool; pulses are left

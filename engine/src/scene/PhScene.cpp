@@ -4,6 +4,7 @@
 #include "expression/PhExpressionRunner.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "reflection/PhReflection.hpp"
+#include "resource/control/PhVariablesResource.hpp"
 #include "scene/PhCameraFeed.hpp"
 #include "scene/PhSceneSettings.hpp"
 #include "settings/PhSettingsServer.hpp"
@@ -70,6 +71,7 @@ void PhScene::start() {
     load();
   }
   _impl->sceneState = SceneState::Running;
+  PhVariablesResource::sceneStarted();
   _impl->expressions.start([this] { return expressionObjects(); });
   onSceneStart();
 }
@@ -82,6 +84,7 @@ void PhScene::stop() {
   // After whatever sets properties as it stops: that stays.
   _impl->expressions.stop();
   _impl->sceneState = SceneState::Stopped;
+  PhVariablesResource::sceneStopped();
 }
 
 void PhScene::update(double deltaTime) {

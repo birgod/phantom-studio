@@ -91,6 +91,8 @@
 #include <graph/nodes/time/PhTimerNode.hpp>
 #include <graph/nodes/time/PhTweenNode.hpp>
 #include <graph/nodes/time/PhValueDelayNode.hpp>
+#include <graph/nodes/variables/PhGetVariableNode.hpp>
+#include <graph/nodes/variables/PhSetVariableNode.hpp>
 #include <math/PhVector.hpp>
 #include <resource/media/PhMovieResource.hpp>
 #include <scene/3d/PhNode3d.hpp>
@@ -1383,6 +1385,8 @@ TEST(PhGraphDataflowTest, BuiltinNodeExecutionPolicies) {
 
   expectNodePolicy<PhAgentNode>(P::EveryFrame, "AgentNode");
   expectNodePolicy<PhCallMethodNode>(P::EveryFrame, "CallMethodNode");
+  expectNodePolicy<PhGetVariableNode>(P::EveryFrame, "GetVariableNode");
+  expectNodePolicy<PhSetVariableNode>(P::EveryFrame, "SetVariableNode");
   expectNodePolicy<PhDateTimeNode>(P::EveryFrame, "DateTimeNode");
   expectNodePolicy<PhGetPropertyNode>(P::EveryFrame, "GetPropertyNode");
   expectNodePolicy<PhHttpServerNode>(P::EveryFrame, "HttpServerNode");
