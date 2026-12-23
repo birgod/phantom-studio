@@ -208,6 +208,11 @@ uint64_t mediaDuration(const PhMp4SampleTable &table) {
   return sum;
 }
 
+// Where a track's first sample is in the movie; before its start, negative.
+int64_t movieStart(const PhCmafTrack &t, const PhMp4SampleTable *table) {
+  return (table ? table->start : 0) - t.lead;
+}
+
 uint64_t inMovieTime(uint64_t ticks, uint32_t timescale) {
   return (ticks * kMovieTimescale + timescale / 2) / timescale;
 }
@@ -289,14 +294,16 @@ void sampleTables(Writer &w, const PhMp4SampleTable &table) {
 void trak(Writer &w, const PhCmafTrack &t, uint32_t id,
           const PhMp4SampleTable *table = nullptr) {
   const uint64_t media = table ? mediaDuration(*table) : 0;
-  const uint64_t start = table ? static_cast<uint64_t>(table->start) : 0;
+  const int64_t start = movieStart(t, table);
+  const uint64_t end = static_cast<uint64_t>(
+      std::max<int64_t>(0, start + static_cast<int64_t>(media)));
   const size_t trak = w.begin("trak");
   const size_t tkhd = w.beginFull("tkhd", 0, 0x000003); // enabled, in movie
   w.u32(0);
   w.u32(0);
   w.u32(id);
   w.u32(0);
-  w.u32(static_cast<uint32_t>(inMovieTime(start + media, t.timescale)));
+  w.u32(static_cast<uint32_t>(inMovieTime(end, t.timescale)));
   w.zeros(8);
   w.u16(0);                    // layer
   w.u16(t.video ? 0 : 1);      // alternate group
@@ -312,11 +319,23 @@ void trak(Writer &w, const PhCmafTrack &t, uint32_t id,
     const size_t edts = w.begin("edts");
     const size_t elst = w.beginFull("elst", 0, 0);
     w.u32(2);
-    w.u32(static_cast<uint32_t>(inMovieTime(start, t.timescale)));
+    w.u32(static_cast<uint32_t>(
+        inMovieTime(static_cast<uint64_t>(start), t.timescale)));
     w.u32(0xffffffff); // nothing
     w.u32(0x00010000);
     w.u32(static_cast<uint32_t>(inMovieTime(media, t.timescale)));
     w.u32(0);
+    w.u32(0x00010000);
+    w.end(elst);
+    w.end(edts);
+  } else if (start < 0) {
+    // One whose beginning is not played. In fragments the length is not known
+    // yet, which 0 says.
+    const size_t edts = w.begin("edts");
+    const size_t elst = w.beginFull("elst", 0, 0);
+    w.u32(1);
+    w.u32(static_cast<uint32_t>(inMovieTime(end, t.timescale)));
+    w.u32(static_cast<uint32_t>(-start));
     w.u32(0x00010000);
     w.end(elst);
     w.end(edts);
@@ -403,11 +422,14 @@ void movie(Writer &w, const std::vector<PhCmafTrack> &tracks,
            const std::vector<PhMp4SampleTable> *tables = nullptr) {
   uint64_t duration = 0;
   if (tables)
-    for (size_t i = 0; i < tracks.size(); ++i)
-      duration = std::max(
-          duration, inMovieTime(static_cast<uint64_t>((*tables)[i].start) +
-                                    mediaDuration((*tables)[i]),
-                                tracks[i].timescale));
+    for (size_t i = 0; i < tracks.size(); ++i) {
+      const int64_t end = movieStart(tracks[i], &(*tables)[i]) +
+                          static_cast<int64_t>(mediaDuration((*tables)[i]));
+      duration =
+          std::max(duration,
+                   inMovieTime(static_cast<uint64_t>(std::max<int64_t>(0, end)),
+                               tracks[i].timescale));
+    }
   const size_t moov = w.begin("moov");
   const size_t mvhd = w.beginFull("mvhd", 0, 0);
   w.u32(0);

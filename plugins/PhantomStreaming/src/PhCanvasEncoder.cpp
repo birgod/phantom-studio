@@ -211,6 +211,7 @@ void PhCanvasEncoder::deliverVideo(const PhMediaPacket &packet) {
     config.sampleRate = kRate;
     config.channels = 2;
     config.audioSpecificConfig = audio.extraData;
+    config.audioDelay = audio.encoderDelay;
     _sink.configure(config);
     _configured = true;
   }

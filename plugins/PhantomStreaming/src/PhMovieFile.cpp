@@ -64,6 +64,7 @@ void PhMovieFile::configure(const PhCanvasEncoder::Config &config) {
   audio.sampleRate = config.sampleRate;
   audio.channels = config.channels;
   audio.config = config.audioSpecificConfig;
+  audio.lead = _audioLead = config.audioDelay;
   _sampleRate = config.sampleRate;
   if (config.frameRate > 0.0)
     _frameTicks = std::max<int64_t>(
@@ -135,16 +136,18 @@ void PhMovieFile::video(const PhMediaPacket &packet) {
 }
 
 void PhMovieFile::audio(const PhMediaPacket &packet) {
-  // Sound from before the first picture is left out.
-  if (!_muxer || !_pending || packet.data.empty() || packet.pts < _audioStart)
+  // Sound from before the first picture is left out, but for the priming the
+  // first of it is decoded from.
+  if (!_muxer || !_pending || packet.data.empty() ||
+      packet.pts < _audioStart - _audioLead)
     return;
   PhCmafSample sample;
   sample.data = packet.data;
-  sample.dts = packet.pts - _audioStart;
+  sample.dts = packet.pts - _audioStart + _audioLead;
   sample.duration =
       static_cast<uint32_t>(packet.duration > 0 ? packet.duration : 1024);
   sample.keyframe = true;
-  _audioEnd = sample.dts + sample.duration;
+  _audioEnd = sample.dts + sample.duration - _audioLead;
   _audio.push_back(std::move(sample));
   if (_audioEnd - _audioCut >= kStillSeconds * _sampleRate)
     cut();

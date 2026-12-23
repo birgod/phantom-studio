@@ -52,6 +52,7 @@ public:
     int sampleRate = 48000;
     int channels = 2;
     std::vector<uint8_t> audioSpecificConfig;
+    int audioDelay = 0; // samples of priming before the first one sent
   };
 
   class Sink {

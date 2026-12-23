@@ -69,6 +69,7 @@ private:
   uint64_t _size = 0; // of the file, with what is still queued
   std::vector<PhMp4SampleTable> _tables;
   int _sampleRate = 48000;
+  int64_t _audioLead = 0; // samples of priming kept before the movie's zero
   int64_t _frameTicks = 3000;
 
   // Of the first picture, in video ticks and in samples: the movie's zero.

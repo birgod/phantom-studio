@@ -25,6 +25,9 @@ struct PhCmafTrack {
   PhHdrMetadata hdr;
   int sampleRate = 0; // audio
   int channels = 0;
+  // How much of the track, from its zero, lies before the movie begins and is
+  // decoded without being played: an encoder's priming. In the timescale.
+  int64_t lead = 0;
   // avcC or hvcC for video, AudioSpecificConfig for AAC.
   std::vector<uint8_t> config;
 };
