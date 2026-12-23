@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/PhColor.hpp"
+#include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
 #include "render/PhColorAdjust.hpp"
 
@@ -47,10 +48,26 @@ struct PhLensEffectsSettings {
   double time = 0.0;
 };
 
-// What is done to a scene's picture after it is drawn, for PhPostProcessChain.
-// One left out costs nothing and changes nothing. In what order they go is the
-// chain's: most of them are only right in one place.
+// What a lens leaves unsharp. How much follows from the lens: the camera's
+// field of view and `sensorHeight` make its focal length.
+struct PhDepthOfFieldSettings {
+  // Metres along the view to what is sharp, unless there is a point to be.
+  float distance = 5.0f;
+  std::optional<PhVector3f> point; // in the world
+  float aperture = 2.8f;           // the f-number: the smaller, the more blur
+  float sensorHeight = 24.0f;      // millimetres
+  // The furthest a point is spread, as a share of the picture's height.
+  float maxBlur = 0.03f;
+  // A camera's measured lens says the distance and the aperture instead.
+  bool useLens = true;
+};
+
+// What is done to a scene's picture after it is drawn. One left out costs
+// nothing and changes nothing. In what order they go is not a setting: most of
+// them are only right in one place. Those that go by the depth are done with
+// the view (PhScene3d), the others by PhPostProcessChain.
 struct PhPostEffects {
+  std::optional<PhDepthOfFieldSettings> depthOfField;
   std::optional<PhBloomSettings> bloom;
   std::optional<PhColorGradingSettings> grading;
   std::optional<PhLensEffectsSettings> lens;

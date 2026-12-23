@@ -31,6 +31,7 @@
 #include <cmath>
 #include <limits>
 #include <mutex>
+#include <optional>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -246,6 +247,48 @@ void collectPostEffects(PhNode3d *node, PhScene3dRenderMode mode,
       effect->addTo(out);
   for (size_t i = 0; i < node->childCount(); ++i)
     collectPostEffects(node->getChild(i), mode, out);
+}
+
+// What the settings come to for one camera, by the thin lens: a point at `d`
+// metres is spread by f / (2 N) * f / (D - f) * (1 - D / d) on the sensor.
+std::optional<PhFocus> focusOf(const PhDepthOfFieldSettings &settings,
+                               const PhCameraComponent3d &camera,
+                               const PhMatrix4f &viewProjection,
+                               const PhVector3f &eye, const PhVector3f &ahead,
+                               float viewHeight) {
+  const PhMatrix4f projection = camera.projectionMatrix();
+  // Every line of a view without perspective goes the same way: no lens.
+  if (projection(3, 3) != 0.0f)
+    return std::nullopt;
+  float metres = settings.distance;
+  float aperture = settings.aperture;
+  if (settings.useLens && camera.focusDistance() > 0.0f)
+    metres = camera.focusDistance();
+  if (settings.useLens && camera.aperture() > 0.0f)
+    aperture = camera.aperture();
+  if (settings.point)
+    metres = (*settings.point - eye).dot(ahead);
+
+  const float halfPicture = 1.0f / std::abs(projection(1, 1));
+  const float focal = settings.sensorHeight * 0.0005f / halfPicture;
+  // Nothing nearer than the focal length can be sharp.
+  metres = std::max(metres, focal * 1.01f);
+
+  // The view may show more than the camera sees, or less (a lens that bends, a
+  // target of another shape), so a pixel's size is its own: what one step up
+  // adds, without the lens shift, which is along the way ahead.
+  const Eigen::Vector3f up =
+      viewProjection.toEigen().row(1).head<3>().transpose();
+  const Eigen::Vector3f forward = ahead.toEigen();
+  const float pixels =
+      (up - forward * up.dot(forward)).norm() * viewHeight * 0.5f;
+
+  PhFocus focus;
+  focus.metres = metres;
+  focus.farRadius =
+      focal / (2.0f * std::max(aperture, 0.01f) * (metres - focal)) * pixels;
+  focus.maxRadius = settings.maxBlur * 2.0f * halfPicture * pixels;
+  return focus;
 }
 
 void collectProjectorComponents(PhNode3d *node, PhScene3dRenderMode mode,
@@ -571,6 +614,13 @@ bool PhScene3d::renderScene(PhGpuCommandBuffer &commandBuffer,
   view.mode = mode;
   view.shadingMode = shadingMode;
   view.requests = &_impl->frameRequests;
+  if (_impl->frameEffects.depthOfField &&
+      mode == PhScene3dRenderMode::Runtime &&
+      shadingMode == PhShadingMode::Full && target.color)
+    view.focus =
+        focusOf(*_impl->frameEffects.depthOfField, camera, view.viewProjection,
+                view.cameraPosition, view.cameraForward,
+                static_cast<float>(target.color->height()));
   return renderSceneViewLocked(commandBuffer, view, target);
 }
 
@@ -699,11 +749,12 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
       fog || std::ranges::any_of(transparent, [](const auto *c) {
         return c->readsSceneDepth();
       });
+  const bool blurs = view.focus.has_value();
 
   // SDL samples no multisampled texture, so the depth comes from the opaque
   // things drawn once more, by one sample: into the target the real pass
   // resolves over.
-  if (depthRead && msaa) {
+  if ((depthRead || blurs) && msaa) {
     if (!begin(target.color, nullptr, target.depth, target.clear, true))
       return false;
     PhRender3dContext single = context;
@@ -718,7 +769,7 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
   PhGpuTexture *const color = msaa ? target.msaaColor : target.color;
   PhGpuTexture *const depth = msaa ? target.msaaDepth : target.depth;
   if (!begin(color, msaa ? target.color : nullptr, depth, target.clear,
-             broken || (target.keepsDepth && !msaa)))
+             broken || ((target.keepsDepth || blurs) && !msaa)))
     return false;
   // The backdrop goes down first, with depth off, so the geometry covers it.
   if (_impl->hasFrameEnvironment && _impl->frameEnvironment.showBackground)
@@ -731,7 +782,7 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
     commandBuffer.endRenderPass();
     takeDepth();
     prepareFog();
-    if (!begin(color, nullptr, depth, false, target.keepsDepth))
+    if (!begin(color, nullptr, depth, false, target.keepsDepth || blurs))
       return false;
   }
   if (fog) {
@@ -741,6 +792,24 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
   for (auto *component : transparent) {
     PhStepProfile::Work work(*component, PhStepWork::Drawing);
     component->render3d(context);
+  }
+
+  if (blurs) {
+    commandBuffer.endRenderPass();
+    if (!depthRead && !msaa)
+      takeDepth();
+    if (context.sceneDepth) {
+      if (!_impl->depthOfField)
+        _impl->depthOfField = std::make_unique<PhDepthOfField>();
+      _impl->depthOfField->render(commandBuffer, *target.color,
+                                  *context.sceneDepth, *view.focus);
+    }
+    if (!view.withOverlay)
+      return true;
+    // Over the finished picture, which has one sample.
+    if (!begin(target.color, nullptr, target.depth, false, target.keepsDepth))
+      return false;
+    context.sampleCount = PhGpuSampleCount::Count1;
   }
 
   if (view.withOverlay) {
@@ -1140,6 +1209,12 @@ bool PhScene3d::renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
     // scene: a grid placed in a scene is meant to be seen as the camera sees
     // it.
     view.withOverlay = warp != nullptr;
+    // A projector throws its picture through a lens of its own.
+    if (_impl->frameEffects.depthOfField && withProjectors)
+      view.focus =
+          focusOf(*_impl->frameEffects.depthOfField, *cam, view.viewProjection,
+                  view.cameraPosition, view.cameraForward,
+                  static_cast<float>(into.color->height()));
     if (!renderSceneViewLocked(commandBuffer, view, into))
       return false;
 

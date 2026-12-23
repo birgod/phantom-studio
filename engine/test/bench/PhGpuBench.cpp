@@ -7,6 +7,7 @@
 #include "gpu/PhGpuDevice.hpp"
 #include "gpu/PhGpuServer.hpp"
 #include "gpu/PhGpuTexture.hpp"
+#include "render/PhDepthOfField.hpp"
 #include "render/PhFog.hpp"
 #include "render/PhLighting3d.hpp"
 #include "render/PhParticleSystem.hpp"
@@ -315,6 +316,39 @@ void benchFog(PhGpuDevice &device, int lamps) {
   });
 }
 
+// Every point as far out of focus as it gets, which is the slowest.
+void benchDepthOfField(PhGpuDevice &device, float maxBlur) {
+  const std::string name =
+      std::format("depth of field, {} % of the height", maxBlur * 100.0f);
+  if (!wanted(name))
+    return;
+  const auto usage = PhGpuTextureUsage::ColorTarget;
+  auto color = target(device, PhPostProcessChain::HdrFormat,
+                      usage | PhGpuTextureUsage::Sampler);
+  auto far = target(device, PhGpuTextureFormat::R32F,
+                    usage | PhGpuTextureUsage::Sampler);
+  if (!color || !far)
+    return;
+  PhFocus focus;
+  focus.metres = 1.0f;
+  focus.farRadius = 1000.0f;
+  focus.maxRadius = maxBlur * kHeight;
+  PhDepthOfField blur;
+  bench(name, 30, 1, [&] {
+    auto commands = device.acquireCommandBuffer();
+    PhGpuColorTargetInfo into;
+    into.texture = far.get();
+    into.clearColor = PhColor(20.0f, 0.0f, 0.0f, 1.0f);
+    commands->beginRenderPass(&into, 1);
+    commands->endRenderPass();
+    into.texture = color.get();
+    commands->beginRenderPass(&into, 1);
+    commands->endRenderPass();
+    blur.render(*commands, *color, *far, focus);
+    commands->submit(true);
+  });
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -340,6 +374,8 @@ int main(int argc, char **argv) {
         benchNear(*device, count, near);
     for (const int lamps : {0, 1, 4})
       benchFog(*device, lamps);
+    for (const float maxBlur : {0.01f, 0.03f, 0.1f})
+      benchDepthOfField(*device, maxBlur);
     for (int count : {10'000, 100'000, 1'000'000})
       benchPoints(*device, count);
   }

@@ -5377,6 +5377,14 @@ type Scene3d.DeformableComponent3d : Component3d
   property vertices: List<Vector3f>
   property yieldStrain: Vector2f
   property young: float
+type Scene3d.DepthOfFieldComponent3d : PostEffect3d
+  constructor()
+  property aperture: float
+  property focusDistance: float [m]
+  property focusTarget: Ref<Node3d>
+  property maxBlur: float
+  property sensorHeight: float [mm]
+  property useLens: bool
 type Scene3d.EnvironmentComponent3d : Component3d
   constructor()
   property exposure: float

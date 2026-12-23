@@ -140,7 +140,7 @@ struct PhGpuGraphicsPipelineDesc {
   PhGpuColorComponent colorWriteMask = PhGpuColorComponent::RGBA;
 
   // Render target
-  uint32_t colorAttachmentCount = 1;
+  // One for each colour target of the pass; none is one of RGBA8.
   std::vector<PhGpuTextureFormat> colorAttachmentFormats;
 
   // MSAA: must match the render target's sample count.

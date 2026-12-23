@@ -6,6 +6,7 @@
 #include "math/PhMatrix.hpp"
 #include "math/PhVector.hpp"
 #include "media/PhMediaPlayback.hpp"
+#include "render/PhDepthOfField.hpp"
 #include "render/PhEnvironmentMap.hpp"
 #include "render/PhFog.hpp"
 #include "render/PhLightMapBaker.hpp"
@@ -67,6 +68,8 @@ struct PhScene3d::SceneView {
   bool withProjectors = true;
   // The Overlay pass's things too, in the scene's light.
   bool withOverlay = false;
+  // Through a lens that is sharp at one distance only.
+  std::optional<PhFocus> focus;
   // Null where nothing after the pass reads them.
   PhRender3dRequests *requests = nullptr;
 };
@@ -115,6 +118,7 @@ struct PhScene3d::Impl {
   // The view being drawn's.
   PhSceneDepth sceneDepth;
   PhFogRenderer fog;
+  std::unique_ptr<PhDepthOfField> depthOfField; // once a view asks for it
 
   std::vector<PhComponent3d *> priorityHandlers;
 

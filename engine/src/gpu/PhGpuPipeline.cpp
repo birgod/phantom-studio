@@ -249,9 +249,7 @@ bool PhGpuPipeline::create() {
       formats.push_back(phToSdlTextureFormat(format));
     }
   } else {
-    for (uint32_t i = 0; i < _impl->desc.colorAttachmentCount; ++i) {
-      formats.push_back(SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM);
-    }
+    formats.push_back(SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM);
   }
 
   SDL_GPUColorTargetBlendState blendState{};
@@ -270,9 +268,9 @@ bool PhGpuPipeline::create() {
       convertColorWriteMask(_impl->desc.colorWriteMask);
 
   std::vector<SDL_GPUColorTargetDescription> colorTargetDescs;
-  for (uint32_t i = 0; i < _impl->desc.colorAttachmentCount; ++i) {
+  for (const SDL_GPUTextureFormat format : formats) {
     SDL_GPUColorTargetDescription colorTargetDesc{};
-    colorTargetDesc.format = formats[i];
+    colorTargetDesc.format = format;
     colorTargetDesc.blend_state = blendState;
     colorTargetDescs.push_back(colorTargetDesc);
   }

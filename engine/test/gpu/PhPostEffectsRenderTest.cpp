@@ -19,6 +19,7 @@
 #include <scene/3d/components/PhBloomComponent3d.hpp>
 #include <scene/3d/components/PhCameraComponent3d.hpp>
 #include <scene/3d/components/PhColorGradingComponent3d.hpp>
+#include <scene/3d/components/PhDepthOfFieldComponent3d.hpp>
 #include <scene/3d/components/PhEnvironmentComponent3d.hpp>
 #include <scene/3d/components/PhLensEffectsComponent3d.hpp>
 #include <scene/3d/components/PhMeshComponent3d.hpp>
@@ -35,6 +36,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <numbers>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -523,4 +525,228 @@ TEST_F(PhPostEffectsRender, AGlowsFalloffHasNoBands) {
     EXPECT_LT(step, 1.5f * kStep) << x;
   }
   EXPECT_GT(turns, 0) << "a clean staircase: not dithered";
+}
+
+// ── Depth of field
+// ─────────────────────────────────────────────────────────────
+
+namespace {
+
+// The light of a picture's middle row, right of the middle.
+std::vector<float> rightHalf(const PhImage &image) {
+  std::vector<float> row;
+  for (int x = kMiddle; x < kSize; ++x)
+    row.push_back(light(image.getPixel(x, kMiddle).r));
+  return row;
+}
+
+double lightOf(const PhImage &image) {
+  double sum = 0.0;
+  for (int y = 0; y < image.height(); ++y)
+    for (int x = 0; x < image.width(); ++x)
+      sum += light(image.getPixel(x, y).r);
+  return sum;
+}
+
+} // namespace
+
+// The disc a far light becomes is as wide as the lens says, evenly lit, and as
+// much light as before.
+TEST_F(PhPostEffectsRender, DepthOfFieldSpreadsALightIntoADisc) {
+  Stage stage;
+  const float signal = std::pow(20.0f, 1.0f / 2.2f);
+  stage.ball({0.0f, 0.0f, 40.0f}, 0.4f, PhColor(signal, signal, signal, 1.0f));
+  auto blur = stage.add<PhDepthOfFieldComponent3d>();
+  blur->setFocusDistance(40.0f);
+  blur->setMaxBlur(0.1f);
+  const PhImage sharp = stage.render();
+  if (!sharp.isValid())
+    GTEST_SKIP() << "offscreen render unavailable";
+  blur->setEnabled(false);
+  EXPECT_EQ(difference(sharp, stage.render()), 0) << "what is in focus stays";
+  blur->setEnabled(true);
+
+  // f = 12 mm / tan 30 = 20.8 mm, so at 1 m a point at 40 m is spread over
+  // f / (2 N) / (1 - f) * (1 - 1 / 40) of the focal length.
+  blur->setFocusDistance(1.0f);
+  blur->setAperture(0.1f);
+  const float focalPixels = kMiddle / std::tan(std::numbers::pi_v<float> / 6);
+  const float radius = 0.0208f / (0.2f * 0.9792f) * 0.975f * focalPixels;
+  ASSERT_NEAR(radius, 11.5f, 0.3f);
+  // As much light as the ball sends (2 x 2 pixels), evenly over the disc.
+  const float level =
+      20.0f * 4.0f / (std::numbers::pi_v<float> * radius * radius);
+  const std::vector<float> row = rightHalf(stage.render());
+  for (int x = 0; x < static_cast<int>(radius) - 3; ++x)
+    EXPECT_NEAR(row[x], level, 0.5f * level) << x;
+  EXPECT_LT(row[static_cast<int>(radius) + 5], 0.1f * level);
+}
+
+TEST_F(PhPostEffectsRender, DepthOfFieldKeepsAsMuchLight) {
+  Stage stage;
+  stage.ball({0.0f, 0.0f, 20.0f}, 2.0f, PhColor(0.8f, 0.8f, 0.8f, 1.0f));
+  const PhImage sharp = stage.render();
+  if (!sharp.isValid())
+    GTEST_SKIP() << "offscreen render unavailable";
+  auto blur = stage.add<PhDepthOfFieldComponent3d>();
+  blur->setMaxBlur(0.1f);
+  blur->setAperture(0.2f);
+  for (const float focus : {1.5f, 200.0f}) {
+    // Behind what is sharp, then before it.
+    blur->setFocusDistance(focus);
+    blur->setAperture(focus < 20.0f ? 0.4f : 0.02f);
+    const PhImage blurred = stage.render();
+    EXPECT_GT(difference(sharp, blurred), 40) << focus;
+    EXPECT_NEAR(lightOf(blurred) / lightOf(sharp), 1.0, 0.1) << focus;
+  }
+}
+
+// A sharp thing keeps its edge against a blurred background, and its colour
+// does not run out into that.
+TEST_F(PhPostEffectsRender, DepthOfFieldDoesNotSpreadWhatIsSharp) {
+  Stage stage;
+  stage.ball({0.0f, 0.0f, 5.0f}, 1.0f, PhColor(1.0f, 0.0f, 0.0f, 1.0f));
+  stage.wall(PhColor(0.0f, 0.0f, 1.0f, 1.0f));
+  const PhImage sharp = stage.render();
+  if (!sharp.isValid())
+    GTEST_SKIP() << "offscreen render unavailable";
+  auto blur = stage.add<PhDepthOfFieldComponent3d>();
+  // The nearest of the ball, which is what the middle row's edge is close to.
+  blur->setFocusDistance(4.9f);
+  blur->setAperture(0.2f);
+  blur->setMaxBlur(0.1f);
+  const PhImage blurred = stage.render();
+  int edge = kMiddle;
+  while (sharp.getPixel(edge, kMiddle).r > 0.5f)
+    ++edge;
+  for (int x = edge + 2; x < edge + 12; ++x)
+    EXPECT_LT(blurred.getPixel(x, kMiddle).r, 0.25f) << x - edge;
+  for (int x = kMiddle; x < edge - 2; ++x)
+    EXPECT_GT(blurred.getPixel(x, kMiddle).r, 0.95f) << edge - x;
+}
+
+// What is near is spread over the sharp things beside it.
+TEST_F(PhPostEffectsRender, DepthOfFieldSpreadsTheNearOverTheSharp) {
+  Stage stage;
+  stage.ball({0.0f, 0.0f, 1.0f}, 0.2f, PhColor(1.0f, 0.0f, 0.0f, 1.0f));
+  stage.wall(PhColor(0.0f, 0.0f, 1.0f, 1.0f));
+  const PhImage sharp = stage.render();
+  if (!sharp.isValid())
+    GTEST_SKIP() << "offscreen render unavailable";
+  auto blur = stage.add<PhDepthOfFieldComponent3d>();
+  blur->setFocusDistance(10.0f);
+  blur->setAperture(0.1f);
+  blur->setMaxBlur(0.08f);
+  const PhImage blurred = stage.render();
+  int edge = kMiddle;
+  while (sharp.getPixel(edge, kMiddle).r > 0.5f)
+    ++edge;
+  const PhColor beside = blurred.getPixel(edge + 4, kMiddle);
+  EXPECT_GT(beside.r, 0.2f);
+  EXPECT_GT(beside.b, 0.2f);
+  // Half its light crosses the edge.
+  EXPECT_NEAR(light(blurred.getPixel(edge, kMiddle).r), 0.5f, 0.2f);
+  EXPECT_LT(blurred.getPixel(kSize - 2, kMiddle).r, 0.05f);
+}
+
+// Over nothing the blurred edge is see-through, and over black the same
+// picture as with a black background.
+TEST_F(PhPostEffectsRender, DepthOfFieldOverNothingIsSeeThrough) {
+  auto draw = [](float backgroundAlpha) {
+    Stage stage;
+    stage.ball({0.0f, 0.0f, 20.0f}, 2.0f, PhColor(0.8f, 0.6f, 0.4f, 1.0f));
+    auto blur = stage.add<PhDepthOfFieldComponent3d>();
+    blur->setFocusDistance(1.5f);
+    blur->setAperture(0.4f);
+    blur->setMaxBlur(0.1f);
+    stage.scene.setClearColor(PhColor(0.0f, 0.0f, 0.0f, backgroundAlpha));
+    return stage.render();
+  };
+  const PhImage black = draw(1.0f);
+  if (!black.isValid())
+    GTEST_SKIP() << "offscreen render unavailable";
+  const PhImage nothing = draw(0.0f);
+  int partly = 0;
+  for (int x = kMiddle; x < kSize; ++x) {
+    const PhColor over = nothing.getPixel(x, kMiddle);
+    partly += over.a > 0.1f && over.a < 0.9f;
+    EXPECT_NEAR(light(over.r) * over.a, light(black.getPixel(x, kMiddle).r),
+                6 * kStep)
+        << x;
+  }
+  EXPECT_GE(partly, 3);
+}
+
+TEST_F(PhPostEffectsRender, DepthOfFieldFollowsItsTarget) {
+  Stage stage;
+  stage.ball({0.0f, 0.0f, 20.0f}, 2.0f, PhColor(0.8f, 0.8f, 0.8f, 1.0f));
+  const PhImage sharp = stage.render();
+  if (!sharp.isValid())
+    GTEST_SKIP() << "offscreen render unavailable";
+  auto blur = stage.add<PhDepthOfFieldComponent3d>();
+  blur->setFocusDistance(1.0f);
+  blur->setAperture(0.4f);
+  blur->setMaxBlur(0.1f);
+  EXPECT_GT(difference(sharp, stage.render()), 40);
+
+  auto *mark =
+      stage.scene.rootNode()->addChild(std::make_unique<PhNode3d>("Mark"));
+  // Beside the ball and as far along the view, though further from the eye.
+  mark->transform().setPosition({15.0f, 0.0f, 20.0f});
+  blur->setFocusTarget(PhRef<PhNode3d>(mark));
+  EXPECT_LE(difference(sharp, stage.render()), 1);
+  mark->transform().setPosition({15.0f, 0.0f, 1.0f});
+  EXPECT_GT(difference(sharp, stage.render()), 40);
+
+  // The view things are arranged in stays sharp.
+  PhScene3dRenderer editor;
+  editor.setSize(kSize, kSize);
+  editor.setClearColor(stage.scene.clearColor());
+  editor.postProcess().setFxaaEnabled(false);
+  editor.postProcess().setToneMapping(PhToneMapping::None);
+  ASSERT_TRUE(editor.renderEditor(stage.scene, *stage.camera, {}));
+  EXPECT_LT(light(editor.image()->getPixel(kSize - 20, kMiddle).r), 0.02f);
+}
+
+// A camera's texture is blurred the same with several samples, and through a
+// lens that bends.
+TEST_F(PhPostEffectsRender, DepthOfFieldInACamerasTexture) {
+  auto draw = [](bool msaa, bool bends) {
+    Stage stage;
+    stage.ball({0.0f, 0.0f, 20.0f}, 2.0f, PhColor(0.8f, 0.8f, 0.8f, 1.0f));
+    auto blur = stage.add<PhDepthOfFieldComponent3d>();
+    blur->setFocusDistance(1.5f);
+    blur->setAperture(0.4f);
+    blur->setMaxBlur(0.1f);
+    auto target = std::make_shared<PhRenderTextureResource>();
+    target->setSize(kSize, kSize);
+    target->setClearColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+    stage.camera->setTargetTexture(PhRef<PhRenderTextureResource>(target));
+    stage.camera->setAntiAliasing(
+        msaa ? PhCameraComponent3d::AntiAliasing::MSAA4x
+             : PhCameraComponent3d::AntiAliasing::None);
+    if (bends) {
+      // As good as none in the middle, but drawn the long way round.
+      stage.camera->setDistortion(PhLensDistortion::BrownConrady);
+      stage.camera->setDistortionCoefficients({0.01f, 0.0f, 0.0f, 0.0f, 0.0f});
+      stage.camera->setDrawDistortion(true);
+    }
+    stage.scene.load();
+    stage.render();
+    const auto image = target->acquireImage();
+    PhImage copy;
+    if (image && image->isValid()) {
+      copy = PhImage(kSize, kSize, PhPixelFormat::RGBA8);
+      std::memcpy(copy.data(), image->data(), size_t(kSize) * kSize * 4);
+    }
+    return copy;
+  };
+  const PhImage plain = draw(false, false);
+  if (!plain.isValid())
+    GTEST_SKIP() << "offscreen render unavailable";
+  // Blurred at all: the ball alone would end 11 pixels from the middle.
+  EXPECT_GT(light(plain.getPixel(kMiddle + 13, kMiddle).r), 0.02f);
+  EXPECT_LT(difference(plain, draw(true, false)), 24);
+  EXPECT_LT(difference(plain, draw(false, true)), 24);
+  EXPECT_LT(difference(plain, draw(true, true)), 24);
 }

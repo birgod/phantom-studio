@@ -73,7 +73,6 @@ PhGpuPipeline *depthPipeline(bool cutout, bool placed) {
   PhGpuGraphicsPipelineDesc desc;
   desc.shader = shader.get();
   desc.topology = PhGpuPrimitiveTopology::TriangleList;
-  desc.colorAttachmentCount = 1;
   desc.colorAttachmentFormats.push_back(PhGpuTextureFormat::R8);
   desc.sampleCount = PhGpuSampleCount::Count1;
   desc.depthTestEnable = true;
