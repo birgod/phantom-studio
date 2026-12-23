@@ -169,8 +169,13 @@ PH_API PhKey phKeyFromName(std::string_view name);
 // native scan code, plus 8).
 PH_API PhKey phKeyFromEvdev(uint32_t code);
 // Windows set-1 scan codes, 0x100 set for the E0-prefixed ones -- the form
-// Raw Input reports (MakeCode + RI_KEY_E0) and Qt passes as nativeScanCode.
+// a key message has them in and Qt passes as nativeScanCode.
 PH_API PhKey phKeyFromWindowsScanCode(uint32_t code);
+// The same codes as Raw Input reports them (RAWKEYBOARD's MakeCode, its two
+// prefix flags and VKey): what the keyboard sent, where a key message has Num
+// Lock and Pause the other way round and one code for each key.
+PH_API PhKey phKeyFromRawInput(uint32_t makeCode, bool e0, bool e1,
+                               uint32_t virtualKey);
 // macOS virtual key codes (kVK_*), which Qt passes as nativeVirtualKey.
 PH_API PhKey phKeyFromMacKeyCode(uint32_t code);
 

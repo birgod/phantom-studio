@@ -13,8 +13,14 @@
 #include <resource/device/PhGamepadResource.hpp>
 
 #include <chrono>
+#include <functional>
 #include <memory>
 #include <thread>
+
+#ifdef _WIN32
+#define NOMINMAX
+#include <windows.h>
+#endif
 
 #include <SDL3/SDL.h>
 #include <gtest/gtest.h>
@@ -109,6 +115,23 @@ TEST(PhKey, EachPlatformsCodesMeanTheSameKeys) {
   EXPECT_EQ(phKeyFromMacKeyCode(0x7E), PhKey::ArrowUp);
   EXPECT_EQ(phKeyFromMacKeyCode(0x68), PhKey::Lang1);
   EXPECT_EQ(phKeyFromEvdev(9999), PhKey::None);
+}
+
+TEST(PhKey, RawInputTellsNumLockFromPause) {
+  EXPECT_EQ(phKeyFromRawInput(0x1E, false, false, 'A'), PhKey::A);
+  EXPECT_EQ(phKeyFromRawInput(0x48, true, false, 0x26), PhKey::ArrowUp);
+  EXPECT_EQ(phKeyFromRawInput(0x45, false, false, 0x90), PhKey::NumLock);
+  // Pause comes as two reports, and is one key.
+  EXPECT_EQ(phKeyFromRawInput(0x1D, false, true, 0x13), PhKey::Pause);
+  EXPECT_EQ(phKeyFromRawInput(0x45, false, false, 0xFF), PhKey::None);
+  // The key message's form has them the other way round.
+  EXPECT_EQ(phKeyFromWindowsScanCode(0x45), PhKey::Pause);
+  EXPECT_EQ(phKeyFromWindowsScanCode(0x145), PhKey::NumLock);
+  // With Ctrl and with Alt these two change their codes.
+  EXPECT_EQ(phKeyFromRawInput(0x46, true, false, 0x03), PhKey::Pause);
+  EXPECT_EQ(phKeyFromRawInput(0x54, false, false, 0x2C), PhKey::PrintScreen);
+  // The Shift a keyboard makes up around an arrow key is nobody's.
+  EXPECT_EQ(phKeyFromRawInput(0x2A, true, false, 0xFF), PhKey::None);
 }
 
 TEST(PhInputServer, AKeyAtAViewIsAlsoAtTheApplication) {
@@ -656,6 +679,176 @@ TEST(PhGlobalInput, ReadsTheKeyboardsOfThisMachine) {
     GTEST_SKIP() << whyNot;
   EXPECT_FALSE(backend->deviceNames().empty());
   backend->stop();
+}
+#endif
+
+#ifdef _WIN32
+namespace {
+
+bool waitFor(const std::function<bool()> &done) {
+  for (int i = 0; i < 200 && !done(); ++i)
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  return done();
+}
+
+// F24, which no keyboard has and no program minds.
+bool sendF24(bool down) {
+  INPUT input{};
+  input.type = INPUT_KEYBOARD;
+  input.ki.wVk = VK_F24;
+  input.ki.wScan = 0x76;
+  input.ki.dwFlags = down ? 0 : KEYEVENTF_KEYUP;
+  return SendInput(1, &input, sizeof input) == 1;
+}
+
+// Whether what is sent arrives at all: not on a locked machine, nor in a
+// service's session.
+bool canSendInput() {
+  const bool arrived = sendF24(true) && waitFor([] {
+                         return (GetAsyncKeyState(VK_F24) & 0x8000) != 0;
+                       });
+  sendF24(false);
+  return arrived;
+}
+
+} // namespace
+
+// This process has no window in front, so what arrives was heard from behind.
+TEST(PhGlobalInput, HearsAKeyWithAnotherApplicationInFront) {
+  if (!canSendInput())
+    GTEST_SKIP() << "nothing can be typed in this session";
+  PhInputServer input;
+  auto backend = PhGlobalInput::create(input);
+  ASSERT_TRUE(backend);
+  std::string whyNot;
+  ASSERT_TRUE(backend->start(whyNot)) << whyNot;
+
+  ASSERT_TRUE(sendF24(true));
+  EXPECT_TRUE(
+      waitFor([&] { return input.isKeyDown(PhKey::F24, Scope::System); }));
+  EXPECT_FALSE(input.isKeyDown(PhKey::F24, Scope::Application));
+  ASSERT_TRUE(sendF24(false));
+  EXPECT_TRUE(
+      waitFor([&] { return !input.isKeyDown(PhKey::F24, Scope::System); }));
+
+  // Another desktop in front (the lock screen) hears the release instead.
+  ASSERT_TRUE(sendF24(true));
+  EXPECT_TRUE(
+      waitFor([&] { return input.isKeyDown(PhKey::F24, Scope::System); }));
+  NotifyWinEvent(EVENT_SYSTEM_DESKTOPSWITCH, GetDesktopWindow(), OBJID_WINDOW,
+                 CHILDID_SELF);
+  EXPECT_TRUE(
+      waitFor([&] { return !input.isKeyDown(PhKey::F24, Scope::System); }));
+  sendF24(false);
+
+  // Stopped with a key down: it does not stay down, and no more is heard.
+  ASSERT_TRUE(sendF24(true));
+  EXPECT_TRUE(
+      waitFor([&] { return input.isKeyDown(PhKey::F24, Scope::System); }));
+  backend->stop();
+  EXPECT_FALSE(input.isKeyDown(PhKey::F24, Scope::System));
+  sendF24(false);
+  const uint64_t cursor = input.keyCursor();
+  sendF24(true);
+  sendF24(false);
+  std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  EXPECT_EQ(input.keyCursor(), cursor);
+
+  // And it starts again.
+  ASSERT_TRUE(backend->start(whyNot)) << whyNot;
+}
+
+// Moves the real pointer and clicks with it, on a window of its own: run with
+// --gtest_also_run_disabled_tests, and the mouse left alone.
+TEST(PhGlobalInput, DISABLED_HearsTheMouse) {
+  if (!canSendInput())
+    GTEST_SKIP() << "nothing can be sent in this session";
+  SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+  PhInputServer input;
+  auto backend = PhGlobalInput::create(input);
+  std::string whyNot;
+  ASSERT_TRUE(backend->start(whyNot)) << whyNot;
+  for (const auto &name : backend->deviceNames())
+    std::printf("device '%s'\n", name.c_str());
+
+  POINT start;
+  ASSERT_TRUE(GetCursorPos(&start));
+  HWND shield = CreateWindowExW(
+      WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, L"STATIC", L"",
+      WS_POPUP | WS_VISIBLE | SS_NOTIFY, start.x - 60, start.y - 60, 120, 120,
+      nullptr, nullptr, nullptr, nullptr);
+  ASSERT_NE(shield, nullptr);
+  const auto pump = [] {
+    MSG message;
+    while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE))
+      DispatchMessageW(&message);
+  };
+  const auto send = [&](DWORD flags, LONG dx, LONG dy, DWORD data) {
+    INPUT event{};
+    event.type = INPUT_MOUSE;
+    event.mi = {dx, dy, data, flags, 0, 0};
+    EXPECT_EQ(SendInput(1, &event, sizeof event), 1u);
+    for (int i = 0; i < 10; ++i) {
+      pump();
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+  };
+
+  uint64_t cursor = input.pointerCursor();
+  send(MOUSEEVENTF_MOVE, 7, -3, 0);
+  auto records = input.pointerRecordsSince(cursor);
+  ASSERT_FALSE(records.empty());
+  EXPECT_FLOAT_EQ(records.front().dx, 7.0f);
+  EXPECT_FLOAT_EQ(records.front().dy, -3.0f);
+  // Where it came to rest, as Application input would say it.
+  POINT now;
+  ASSERT_TRUE(GetCursorPos(&now));
+  MONITORINFO monitor{};
+  monitor.cbSize = sizeof monitor;
+  GetMonitorInfoW(MonitorFromPoint(now, MONITOR_DEFAULTTONEAREST), &monitor);
+  const float scale = static_cast<float>(GetDpiForWindow(shield)) / 96.0f;
+  EXPECT_TRUE(records.back().hasPosition);
+  EXPECT_NEAR(records.back().x,
+              monitor.rcMonitor.left + (now.x - monitor.rcMonitor.left) / scale,
+              0.01f);
+  EXPECT_NEAR(records.back().y,
+              monitor.rcMonitor.top + (now.y - monitor.rcMonitor.top) / scale,
+              0.01f);
+  std::printf("scale %.2f, pointer at %ld,%ld -> %.2f,%.2f in %zu records\n",
+              scale, now.x, now.y, records.back().x, records.back().y,
+              records.size());
+
+  const bool swapped = GetSystemMetrics(SM_SWAPBUTTON) != 0;
+  const struct {
+    DWORD down, up, data;
+    PhMouseButton button;
+  } buttons[] = {
+      {MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, 0,
+       swapped ? PhMouseButton::Right : PhMouseButton::Left},
+      {MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, 0,
+       swapped ? PhMouseButton::Left : PhMouseButton::Right},
+      {MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, 0, PhMouseButton::Middle},
+      {MOUSEEVENTF_XDOWN, MOUSEEVENTF_XUP, XBUTTON1, PhMouseButton::Back},
+      {MOUSEEVENTF_XDOWN, MOUSEEVENTF_XUP, XBUTTON2, PhMouseButton::Forward},
+  };
+  for (const auto &[down, up, data, button] : buttons) {
+    send(down, 0, 0, data);
+    EXPECT_TRUE(input.isMouseButtonDown(button, Scope::System));
+    EXPECT_FALSE(input.isMouseButtonDown(button, Scope::Application));
+    send(up, 0, 0, data);
+    EXPECT_FALSE(input.isMouseButtonDown(button, Scope::System));
+  }
+
+  cursor = input.pointerCursor();
+  send(MOUSEEVENTF_WHEEL, 0, 0, static_cast<DWORD>(-2 * WHEEL_DELTA));
+  send(MOUSEEVENTF_HWHEEL, 0, 0, WHEEL_DELTA);
+  records = input.pointerRecordsSince(cursor);
+  ASSERT_EQ(records.size(), 2u);
+  EXPECT_FLOAT_EQ(records[0].dy, -2.0f);
+  EXPECT_FLOAT_EQ(records[1].dx, 1.0f);
+
+  SetCursorPos(start.x, start.y);
+  DestroyWindow(shield);
 }
 #endif
 

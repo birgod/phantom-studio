@@ -1388,13 +1388,14 @@ PH_REGISTRATION {
             "application is in front: what the System scope of the Keyboard "
             "and Mouse nodes listens to. Everything typed on this machine "
             "reaches the engine while it is on, passwords in other programs "
-            "included. Linux reads /dev/input, which needs the 'input' group.")
+            "included. Linux reads /dev/input, which needs the 'input' group; "
+            "Windows needs nothing; macOS has none yet.")
       .property("grabDevices", &PhInputSettings::grabDevices)
       .meta(PhMeta::LocalOnly)
       .meta(PhMeta::Description,
             "Devices taken away from every other program while global input "
             "runs (names as InputServer.globalInputDevices lists them). A "
-            "grabbed keyboard types into nothing else.");
+            "grabbed keyboard types into nothing else. Linux only.");
 
   // Keys and pointers are Internal: a script reads them, a remote caller
   // cannot -- with global input on they are whatever is typed on the machine.

@@ -270,6 +270,9 @@ target_link_libraries(PhEngine
         $<$<PLATFORM_ID:Windows>:ws2_32>
         $<$<PLATFORM_ID:Windows>:dxgi>
         $<$<PLATFORM_ID:Windows>:powrprof>
+        # PhGlobalInput: the devices' names, the screens' scale
+        $<$<PLATFORM_ID:Windows>:hid>
+        $<$<PLATFORM_ID:Windows>:shcore>
 )
 
 # The display link a display's refresh is taken from (PhDisplayClock) is

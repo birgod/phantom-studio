@@ -604,6 +604,22 @@ PhKey phKeyFromWindowsScanCode(uint32_t code) {
   return lookup(kWindowsIndex, code);
 }
 
+PhKey phKeyFromRawInput(uint32_t makeCode, bool e0, bool e1,
+                        uint32_t virtualKey) {
+  // Pause is E1 1D and then a 45 that belongs to it (VKey FF); 45 on its own
+  // is Num Lock, and Ctrl+Pause is E0 46.
+  if (e1)
+    return makeCode == 0x1D ? PhKey::Pause : PhKey::None;
+  if (makeCode == 0x45 && !e0)
+    return virtualKey == 0xFF ? PhKey::None : PhKey::NumLock;
+  if (makeCode == 0x46 && e0)
+    return PhKey::Pause;
+  // Alt+Print Screen has a code of its own.
+  if (makeCode == 0x54 && !e0)
+    return PhKey::PrintScreen;
+  return phKeyFromWindowsScanCode(makeCode | (e0 ? 0x100u : 0u));
+}
+
 PhKey phKeyFromMacKeyCode(uint32_t code) { return lookup(kMacIndex, code); }
 
 PH_REGISTRATION {

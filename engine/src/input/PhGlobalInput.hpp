@@ -15,7 +15,7 @@ class PhInputServer;
 //
 //   Linux    evdev (/dev/input/event*): the same under X11 and Wayland, which
 //            gives a client no other way. Needs the "input" group.
-//   Windows  Raw Input with RIDEV_INPUTSINK (not implemented yet)
+//   Windows  Raw Input with RIDEV_INPUTSINK. Needs nothing, and cannot grab.
 //   macOS    a listen-only CGEventTap, behind the Input Monitoring permission
 //            (not implemented yet)
 //
@@ -35,7 +35,7 @@ public:
   // The keyboards and pointers being read, by name.
   virtual std::vector<std::string> deviceNames() const = 0;
   // Take these devices away from everything else (named as deviceNames()
-  // does); the rest are only observed.
+  // does); the rest are only observed. Linux only: on Windows every device is.
   virtual void setGrabbed(std::vector<std::string> names) = 0;
 
   // This platform's backend, feeding `server`; null where there is none.
@@ -55,7 +55,7 @@ public:
   // Devices taken away from the rest of the system while global input runs,
   // by name (InputServer.globalInputDevices). A grabbed keyboard types
   // into nothing else: name only a device that is the show's own (a numpad
-  // used as a control surface, a second mouse).
+  // used as a control surface, a second mouse). Linux only.
   std::vector<std::string> grabDevices;
 
   void applied() override;
