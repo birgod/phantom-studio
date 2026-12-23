@@ -146,7 +146,9 @@ PH_REGISTRATION {
             "quietest, or none, and the new one is not heard.")
       .property("pedal", &PhVoicesNode::pedal, &PhVoicesNode::setPedal)
       .meta(PhMeta::Description,
-            "The sustain pedal (controller 64) holds the notes.")
+            "The pedals work as a piano's do: sustain (controller 64) holds "
+            "every note, sostenuto (66) those that are on as it goes down, and "
+            "soft (67) makes those that begin softer.")
       .property("tail", &PhVoicesNode::tail, &PhVoicesNode::setTail)
       .meta(PhMeta::Description,
             "The longest silence there is in a note that has ended, between "

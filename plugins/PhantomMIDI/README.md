@@ -20,6 +20,8 @@ Make a **MIDI Device** asset and choose the port to listen to (**Input**), the p
 
 To play an instrument of the graph from a keyboard, use MIDI to Notes: MIDI Note steps with the picture, and is for starting things.
 
+To play an MPE instrument, put **Expressive Notes** before Notes to MIDI and leave its **Channel** at 0: each note then has a channel of its own, and is bent and pressed by itself. **Control to Notes** makes a bend or a pressure of a number of the graph.
+
 To choose what a Control or Note node follows, turn on its **Learn** while the graph runs, and move the knob or press the key.
 
 A knob can also set a property without a graph. Right-click the property, choose **Learn a Controller** and the device, and move the knob. The property then has an expression that reads the knob, such as `mix(0, 10, @Faders.cc21_ch1)`, which can be changed like any other. While the scene plays, the knob sets the property once it has been moved; until then the property keeps its own value. The names an expression can read, each from 0 to 1:

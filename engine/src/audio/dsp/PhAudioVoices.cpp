@@ -11,8 +11,13 @@ namespace {
 
 // Below this a sound is over: a hundred decibels down.
 constexpr float kSilence = 1e-5f;
-constexpr int kPedal = 64;       // of the controllers
 constexpr size_t kChannels = 17; // counted from 1
+
+// The three pedals of a piano, of the controllers.
+constexpr int kSustain = 64;
+constexpr int kSostenuto = 66; // holds the notes that are on as it goes down
+constexpr int kSoft = 67;      // makes those that begin while it is down softer
+constexpr float kSoftly = 2.0f / 3.0f;
 
 size_t channelOf(const PhAudioEvent &event) {
   return static_cast<size_t>(std::clamp<int>(event.channel, 0, 16));
@@ -25,7 +30,8 @@ struct Voice {
   size_t channel = 0;
   size_t pin = 0;
   bool held = false;
-  bool pedalled = false; // let go of, and held by the pedal
+  bool pedalled = false; // let go of, and held by a pedal
+  bool caught = false;   // on as the sostenuto pedal went down, which holds it
   bool awake = false;
   bool pressed = false; // told of a pressure that is only its note's
   uint64_t began = 0;   // in the order the notes came
@@ -90,7 +96,9 @@ struct PhAudioVoicesProcessor::Impl {
   std::shared_ptr<std::atomic<int>> playing;
 
   std::unique_ptr<Knobs> knobs = std::make_unique<Knobs>();
-  std::array<bool, kChannels> pedal{};
+  std::array<bool, kChannels> sustain{};
+  std::array<bool, kChannels> sostenuto{};
+  std::array<float, kChannels> soft{};
   uint64_t notes = 0;
   int sampleRate = 48000;
   int latency = 0;
@@ -110,8 +118,7 @@ struct PhAudioVoicesProcessor::Impl {
     Voice &voice = voices[index];
     if (!voice.isOn())
       return;
-    voice.held = false;
-    voice.pedalled = false;
+    voice.held = voice.pedalled = voice.caught = false;
     PhAudioEvent event;
     event.type = PhAudioEventType::NoteOff;
     event.offset = offset;
@@ -148,7 +155,8 @@ struct PhAudioVoicesProcessor::Impl {
     return best;
   }
 
-  void begin(const PhAudioEvent &event, size_t pin, PhVoiceStealing stealing) {
+  void begin(PhAudioEvent event, size_t pin, PhVoiceStealing stealing,
+             bool hasPedal) {
     const size_t index = choose(stealing);
     if (index >= voices.size())
       return;
@@ -178,6 +186,8 @@ struct PhAudioVoicesProcessor::Impl {
     // Not the quietest for having only just begun.
     voice.level = 1.0f;
     voice.silent = 0;
+    if (hasPedal)
+      event.value *= 1.0f - (1.0f - kSoftly) * soft[channel];
     listOf(index, pin).append(event);
   }
 
@@ -186,14 +196,14 @@ struct PhAudioVoicesProcessor::Impl {
     const size_t channel = channelOf(event);
     switch (event.type) {
     case PhAudioEventType::NoteOn:
-      begin(event, pin, stealing);
+      begin(event, pin, stealing, hasPedal);
       return;
     case PhAudioEventType::NoteOff:
       for (size_t i = 0; i < voices.size(); ++i) {
         Voice &voice = voices[i];
         if (!voice.held || voice.note != event.note)
           continue;
-        if (hasPedal && pedal[voice.channel]) {
+        if (hasPedal && (sustain[voice.channel] || voice.caught)) {
           voice.held = false;
           voice.pedalled = true;
         } else {
@@ -202,21 +212,31 @@ struct PhAudioVoicesProcessor::Impl {
       }
       return;
     case PhAudioEventType::Silence:
-      pedal.fill(false);
+      sustain.fill(false);
+      sostenuto.fill(false);
       for (size_t i = 0; i < voices.size(); ++i) {
         if (voices[i].pin != pin)
           continue;
-        voices[i].held = false;
-        voices[i].pedalled = false;
+        voices[i].held = voices[i].pedalled = voices[i].caught = false;
         if (voices[i].awake)
           listOf(i, pin).append(event);
       }
       return;
     case PhAudioEventType::Control:
-      if (event.number == kPedal) {
-        pedal[channel] = event.value >= 0.5f;
-        if (!pedal[channel])
-          release(channel, event.offset);
+      if (event.number == kSustain) {
+        sustain[channel] = event.value >= 0.5f;
+        release(channel, event.offset);
+      } else if (event.number == kSostenuto) {
+        // Down again while it is down, it catches nothing more.
+        const bool isDown = event.value >= 0.5f;
+        if (isDown != sostenuto[channel])
+          for (Voice &voice : voices)
+            if (voice.channel == channel)
+              voice.caught = isDown && voice.isOn();
+        sostenuto[channel] = isDown;
+        release(channel, event.offset);
+      } else if (event.number == kSoft) {
+        soft[channel] = std::clamp(event.value, 0.0f, 1.0f);
       }
       break;
     default:
@@ -235,9 +255,11 @@ struct PhAudioVoicesProcessor::Impl {
       }
   }
 
+  // What no pedal holds any longer ends.
   void release(size_t channel, int offset) {
     for (size_t i = 0; i < voices.size(); ++i)
-      if (voices[i].pedalled && voices[i].channel == channel)
+      if (voices[i].pedalled && voices[i].channel == channel &&
+          !sustain[channel] && !voices[i].caught)
         end(i, offset);
   }
 };
@@ -290,10 +312,13 @@ void PhAudioVoicesProcessor::takeOver(PhAudioProcessor &previous) {
     _impl->chains[i]->takeOver(*from->_impl->chains[i]);
     _impl->voices[i] = from->_impl->voices[i];
     if (_impl->voices[i].pin >= _impl->pins)
-      _impl->voices[i].held = _impl->voices[i].pedalled = false;
+      _impl->voices[i].held = _impl->voices[i].pedalled =
+          _impl->voices[i].caught = false;
   }
   _impl->knobs.swap(from->_impl->knobs);
-  _impl->pedal = from->_impl->pedal;
+  _impl->sustain = from->_impl->sustain;
+  _impl->sostenuto = from->_impl->sostenuto;
+  _impl->soft = from->_impl->soft;
   _impl->notes = from->_impl->notes;
 }
 
@@ -308,8 +333,9 @@ void PhAudioVoicesProcessor::process(const PhAudioProcessBlock &block) {
       static_cast<int>(phParameter(block, PhVoicesParamStealing)));
   const bool hasPedal = phParameter(block, PhVoicesParamPedal) != 0.0f;
   if (!hasPedal)
-    for (size_t channel = 0; channel < kChannels; ++channel)
-      impl.release(channel, 0);
+    for (size_t i = 0; i < impl.voices.size(); ++i)
+      if (impl.voices[i].pedalled)
+        impl.end(i, 0);
   for (size_t pin = 0; pin < impl.pins; ++pin)
     for (const PhAudioEvent &event : block.eventsIn(static_cast<int>(pin)))
       impl.take(event, pin, stealing, hasPedal);

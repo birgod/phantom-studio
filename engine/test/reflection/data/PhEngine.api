@@ -878,6 +878,11 @@ type Graph.ControlPanelNode : GraphNode
   method buttonOptions() -> string [reads]
   property button: string
   property panel: Ref<ControlPanelResource>
+type Graph.ControlToNotesNode : GraphNode
+  constructor()
+  property channel: int
+  property control: PlayedControl
+  property number: int
 type Graph.ControlToSignalNode : GraphNode
   constructor()
   property control: PlayedControl
@@ -1045,6 +1050,10 @@ type Graph.ExpressionNode : GraphNode
   constructor()
   property expression: string
   property status: Diagnostic [readonly]
+type Graph.ExpressiveNotesNode : GraphNode
+  constructor()
+  property bendRange: float
+  property voices: int
 type Graph.FaceSensorNode : SensorNode
   constructor()
 type Graph.FailNode : GraphNode
@@ -1593,6 +1602,10 @@ type Graph.NoteRecorderNode : GraphNode
   constructor()
   property isRecording: bool [readonly]
   property path: string
+type Graph.NotesToChordNode : GraphNode
+  constructor()
+  property atLeast: int
+  property window: float [s]
 type Graph.NotesToSignalNode : GraphNode
   constructor()
   property bendRange: float
@@ -1820,6 +1833,11 @@ type Graph.ScheduleNode : GraphNode
   constructor()
   property cron: string
   property interval: double
+type Graph.ScoreFollowerNode : GraphNode
+  constructor()
+  property clip: Ref<NoteClipResource>
+  property leads: bool
+  property track: int
 type Graph.SegmentNode : AsyncGraphNode
   constructor()
   property classes: string
@@ -7371,6 +7389,9 @@ node ControlPanelNode
   output name: string
   output pressed: exec
   output viewers: number
+node ControlToNotesNode
+  input value: number
+  output notes: events
 node ControlToSignalNode
   input notes: events
   output out: signal
@@ -7525,6 +7546,9 @@ node ExpressionNode
   input a: any
   input b: any
   output out: any
+node ExpressiveNotesNode
+  input notes: events
+  output out: events
 node FaceSensorNode
   output appeared: exec
   output count: number
@@ -7970,6 +7994,12 @@ node NoteRecorderNode
   output failed: exec
   output file: string
   output recording: bool
+node NotesToChordNode
+  input notes: events
+  output count: number
+  output numbers: channels
+  output played: exec
+  output velocities: channels
 node NotesToSignalNode
   input notes: events
   output frequency: signal
@@ -8267,6 +8297,15 @@ node ScheduleNode
   output next: datetime
   output time: datetime
   output unix: number
+node ScoreFollowerNode
+  input notes: events
+  input restart: exec
+  output bar: number
+  output done: exec
+  output matched: exec
+  output position: number
+  output progress: number
+  output tempo: number
 node SegmentNode
   input image: image
   output count: number

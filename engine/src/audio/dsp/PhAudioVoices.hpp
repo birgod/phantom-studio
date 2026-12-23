@@ -19,7 +19,7 @@ enum class PhVoiceStealing {
 // The numbers a PhAudioVoicesProcessor reads.
 enum : size_t {
   PhVoicesParamStealing = 0, // a PhVoiceStealing
-  PhVoicesParamPedal = 1,    // whether controller 64 holds the notes
+  PhVoicesParamPedal = 1,    // whether the pedals do what a piano's do
   PhVoicesParamTail = 2,     // seconds of silence a voice may have in it
   PhVoicesParamCount = 3,
 };
@@ -31,7 +31,9 @@ enum : size_t {
  * out: a note goes to a voice that rests, else to the quietest that is only
  * fading, else to one that is taken from another note. What moves a whole
  * channel -- a knob, the pitch wheel -- goes to the voices whose note is on it,
- * and a voice that is given a note is told how they stand.
+ * and a voice that is given a note is told how they stand. The pedals of a
+ * piano work as on one: controller 64 holds every note, 66 those that are on as
+ * it goes down, and 67 makes those that begin softer.
  *
  * A voice whose note has ended runs until it has been silent for a while, and
  * then costs nothing. With no event pin there is nobody to deal to, and all of

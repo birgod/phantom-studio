@@ -306,6 +306,59 @@ TEST(PhVoicesTest, ThePedalHoldsWhatIsLetGoOf) {
   EXPECT_LT(loudest(without.play(4800)), 1e-3);
 }
 
+TEST(PhVoicesTest, TheMiddlePedalHoldsOnlyWhatIsOn) {
+  Instrument patch;
+  patch.player->on(0, 1, 60);
+  patch.player->add(1000, Type::Control, 0, 66, 1.0f);
+  patch.player->on(2000, 2, 64);
+  patch.player->off(3000, 1, 60);
+  patch.player->off(3000, 2, 64);
+  auto sound = patch.play(kRate);
+  EXPECT_NEAR(strength(sound, hertz(60), 9600), 0.1, 0.01);
+  EXPECT_LT(strength(sound, hertz(64), 9600), 0.01);
+
+  // The other pedal comes and goes, and it is still held.
+  const int64_t now = patch.now.frame;
+  patch.player->add(now, Type::Control, 0, 64, 1.0f);
+  patch.player->add(now + 1000, Type::Control, 0, 64, 0.0f);
+  sound = patch.play(kRate);
+  EXPECT_NEAR(strength(sound, hertz(60), 9600), 0.1, 0.01);
+  patch.player->add(patch.now.frame, Type::Control, 0, 66, 0.0f);
+  patch.play(4800);
+  EXPECT_LT(loudest(patch.play(4800)), 1e-3);
+}
+
+TEST(PhVoicesTest, AKeyStillDownOutlastsTheMiddlePedal) {
+  Instrument patch;
+  patch.player->on(0, 1, 60);
+  patch.player->add(1000, Type::Control, 0, 66, 1.0f);
+  patch.player->add(2000, Type::Control, 0, 66, 0.0f);
+  EXPECT_NEAR(strength(patch.play(kRate), hertz(60), 4800), 0.1, 0.01);
+  patch.player->off(patch.now.frame, 1, 60);
+  patch.play(4800);
+  EXPECT_LT(loudest(patch.play(4800)), 1e-3);
+}
+
+TEST(PhVoicesTest, TheSoftPedalMakesNotesSofter) {
+  // What comes out is how hard the note is.
+  const auto level = [](bool pedal) {
+    Patch patch;
+    auto *player = patch.add<Player>();
+    auto *voices = patch.add<PhVoicesNode>();
+    auto *notes = addTo<PhNotesToSignalNode>(*voices);
+    wireIn(*voices, nodeOf<PhGraphInputNode>(*voices), "notes", notes, "notes");
+    wireIn(*voices, notes, "velocity", nodeOf<PhGraphOutputNode>(*voices),
+           "out");
+    patch.wire(player, "notes", voices, "notes");
+    patch.wire(voices, "out", patch.add<PhSignalOutputNode>(), "in");
+    voices->setPedal(pedal);
+    player->add(0, Type::Control, 0, 67, 1.0f);
+    player->on(100, 1, 60);
+    return loudest(patch.play(4800));
+  };
+  EXPECT_NEAR(level(true) / level(false), 2.0 / 3.0, 0.01);
+}
+
 TEST(PhVoicesTest, ThePedalIsThatOfItsChannel) {
   Instrument patch;
   patch.player->add(0, Type::Control, 0, 64, 1.0f, 2);

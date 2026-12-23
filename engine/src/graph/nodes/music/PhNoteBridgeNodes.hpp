@@ -1,6 +1,7 @@
 #pragma once
 
 #include "graph/PhSignalSettingsNode.hpp"
+#include "graph/nodes/music/PhVoiceSignalNodes.hpp"
 #include "reflection/PhApi.hpp"
 
 #include <memory>
@@ -59,6 +60,69 @@ public:
   std::unique_ptr<PhAudioProcessor>
   createProcessor(const PhAudioProcessSetup &setup) const override;
   bool isListener() const override { return true; }
+
+protected:
+  void onStart() override;
+};
+
+// Notes that are played together, as one: a pulse for the whole chord, once it
+// is known to be whole, and what is in it from the lowest up.
+class PH_API PhNotesToChordNode : public PhSignalSettingsNode {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  PhNotesToChordNode();
+  ~PhNotesToChordNode() override;
+
+  // How long after the first the others may come.
+  float window() const { return setting(0); }
+  void setWindow(float seconds) {
+    setSetting(0, seconds, 0.001f, 2.0f, "window");
+  }
+  // Fewer than this are none.
+  int atLeast() const { return static_cast<int>(setting(1)); }
+  void setAtLeast(int count) {
+    setSetting(1, static_cast<float>(count), 1.0f, 64.0f, "atLeast");
+  }
+
+  void process() override;
+
+  std::unique_ptr<PhAudioProcessor>
+  createProcessor(const PhAudioProcessSetup &setup) const override;
+  bool isListener() const override { return true; }
+
+protected:
+  void onStart() override;
+};
+
+// A number of the graph as a knob, a pressure or the pitch wheel, for whatever
+// plays the notes: the other way round from Control to Signal.
+class PH_API PhControlToNotesNode : public PhSignalSettingsNode {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  PhControlToNotesNode();
+  ~PhControlToNotesNode() override;
+
+  PhPlayedControl control() const;
+  void setControl(PhPlayedControl control);
+  int number() const { return static_cast<int>(setting(1)); }
+  void setNumber(int number) {
+    setSetting(1, static_cast<float>(number), 0.0f, 127.0f, "number");
+  }
+  int channel() const { return static_cast<int>(setting(2)); }
+  void setChannel(int channel) {
+    setSetting(2, static_cast<float>(channel), 1.0f, 16.0f, "channel");
+  }
+
+  void process() override;
+
+  std::unique_ptr<PhAudioProcessor>
+  createProcessor(const PhAudioProcessSetup &setup) const override;
 
 protected:
   void onStart() override;

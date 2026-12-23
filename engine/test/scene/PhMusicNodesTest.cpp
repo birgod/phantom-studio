@@ -8,10 +8,13 @@
 #include <audio/PhMusicalText.hpp>
 #include <audio/PhMusicalTransport.hpp>
 #include <audio/PhNoteClip.hpp>
+#include <audio/PhScoreFollower.hpp>
 #include <audio/PhTapTempo.hpp>
 #include <audio/device/PhAudioServer.hpp>
 #include <audio/device/PhNullAudioBackend.hpp>
 #include <audio/dsp/PhAudioNotes.hpp>
+#include <audio/plugin/PhAudioPluginMidi.hpp>
+#include <graph/PhChannels.hpp>
 #include <graph/PhGraphConnection.hpp>
 #include <graph/PhGraphContainer.hpp>
 #include <graph/PhGraphPort.hpp>
@@ -19,9 +22,11 @@
 #include <graph/nodes/graph/PhGraphInputNode.hpp>
 #include <graph/nodes/graph/PhGraphOutputNode.hpp>
 #include <graph/nodes/music/PhClockNodes.hpp>
+#include <graph/nodes/music/PhExpressiveNotesNode.hpp>
 #include <graph/nodes/music/PhNoteBridgeNodes.hpp>
 #include <graph/nodes/music/PhNoteClipNodes.hpp>
 #include <graph/nodes/music/PhNoteEffectNodes.hpp>
+#include <graph/nodes/music/PhScoreFollowerNode.hpp>
 #include <graph/nodes/music/PhSequencerNodes.hpp>
 #include <graph/nodes/music/PhVoicesNode.hpp>
 #include <graph/nodes/signal/PhSignalClipPlayerNode.hpp>
@@ -960,6 +965,321 @@ TEST(PhMusicNodesTest, NotesAreMovedOntoAScale) {
   }
 }
 
+namespace {
+
+// What an instrument hears of a channel: its notes, and how it is bent and
+// pressed as each begins.
+struct Expressive : Patch {
+  Player *source = add<Player>();
+  PhExpressiveNotesNode *node = add<PhExpressiveNotesNode>();
+  Listener *heard = add<Listener>();
+
+  Expressive() {
+    wire(source, "notes", node, "notes");
+    wire(node, "out", heard, "notes");
+  }
+  void on(int64_t frame, uint32_t note, int number, int channel) {
+    source->on(frame, note, number);
+    source->score->back().event.channel = static_cast<int16_t>(channel);
+  }
+  void turn(int64_t frame, Type type, int number, float value, int channel) {
+    source->add(frame, type, 0, number, value);
+    source->score->back().event.channel = static_cast<int16_t>(channel);
+  }
+  // Those of a kind, without what says how the channels are used.
+  std::vector<PhAudioEvent> of(Type type) const {
+    std::vector<PhAudioEvent> events;
+    for (const Played &played : *heard->take)
+      if (played.event.type == type &&
+          (type != Type::Control ||
+           (played.event.number != 6 && played.event.number < 98)))
+        events.push_back(played.event);
+    return events;
+  }
+};
+
+} // namespace
+
+TEST(PhMusicNodesTest, AnExpressiveInstrumentIsToldOfItsChannels) {
+  Expressive patch;
+  patch.node->setVoices(5);
+  patch.play(512);
+  std::vector<std::vector<int>> bytes;
+  for (const Played &played : *patch.heard->take) {
+    uint8_t said[3];
+    ASSERT_EQ(phMidiOfEvent(played.event, said), 3);
+    bytes.push_back({said[0], said[1], said[2]});
+  }
+  EXPECT_EQ(bytes, (std::vector<std::vector<int>>{{0xB0, 101, 0},
+                                                  {0xB0, 100, 6},
+                                                  {0xB0, 6, 5},
+                                                  {0xB0, 101, 127},
+                                                  {0xB0, 100, 127}}));
+  // Again after a long rest, before the note that ends it, and not else.
+  patch.source->on(kRate, 1, 60);
+  patch.source->off(kRate + 100, 1, 60);
+  patch.source->on(kRate * 2, 2, 60);
+  patch.source->off(kRate * 2 + 100, 2, 60);
+  patch.play(kRate * 3);
+  EXPECT_EQ(std::ranges::count(*patch.heard->take, 6,
+                               [](const Played &p) { return p.event.number; }),
+            1);
+  patch.source->on(kRate * 20, 3, 60);
+  patch.play(kRate * 18);
+  EXPECT_EQ(std::ranges::count(*patch.heard->take, 6,
+                               [](const Played &p) { return p.event.number; }),
+            2);
+  EXPECT_EQ(leftOn(*patch.heard->take), 1);
+}
+
+TEST(PhMusicNodesTest, EachNoteHasAChannelOfItsOwn) {
+  Expressive patch;
+  patch.node->setVoices(3);
+  for (uint32_t i = 0; i < 4; ++i)
+    patch.source->on(i * 100, i + 1, 60 + static_cast<int>(i));
+  patch.source->off(1000, 2, 61);
+  patch.source->off(1100, 3, 62);
+  patch.source->on(1200, 5, 70);
+  patch.play(2048);
+  std::vector<int> channels;
+  for (const PhAudioEvent &event : patch.of(Type::NoteOn))
+    channels.push_back(event.channel);
+  EXPECT_EQ(channels, (std::vector<int>{2, 3, 4, 2, 3}))
+      << "one too many shares, and the one that rests longest is next";
+  const auto ends = patch.of(Type::NoteOff);
+  ASSERT_EQ(ends.size(), 2u);
+  EXPECT_EQ(ends[0].channel, 3);
+  EXPECT_EQ(ends[1].channel, 4);
+  EXPECT_EQ(leftOn(*patch.heard->take), 3);
+}
+
+TEST(PhMusicNodesTest, NotesAreBentApart) {
+  Expressive patch;
+  patch.on(0, 1, 60, 1);
+  patch.on(0, 2, 64, 2);
+  patch.turn(1000, Type::PitchBend, 0, 1.0f, 2); // two semitones
+  patch.source->add(2000, Type::Pressure, 1, 60, 0.5f);
+  patch.turn(3000, Type::Control, 74, 0.25f, 1);
+  patch.turn(3000, Type::Control, 7, 0.5f, 2);
+  patch.play(4096);
+  auto bends = patch.of(Type::PitchBend);
+  ASSERT_EQ(bends.size(), 3u) << "each as it begins, and then the one";
+  EXPECT_EQ(bends[0].value, 0.0f);
+  EXPECT_EQ(bends[2].channel, 3);
+  EXPECT_FLOAT_EQ(bends[2].value, 2.0f / 48.0f);
+  const auto pressures = patch.of(Type::Pressure);
+  ASSERT_EQ(pressures.size(), 3u);
+  EXPECT_EQ(pressures[2].channel, 2);
+  EXPECT_EQ(pressures[2].note, 0u) << "of the channel, which is the note's";
+  EXPECT_FLOAT_EQ(pressures[2].value, 0.5f);
+  const auto controls = patch.of(Type::Control);
+  ASSERT_EQ(controls.size(), 2u);
+  EXPECT_EQ(controls[0].number, 74);
+  EXPECT_EQ(controls[0].channel, 2);
+  EXPECT_EQ(controls[1].number, 7);
+  EXPECT_EQ(controls[1].channel, 1) << "of the whole instrument";
+
+  // A note that comes on a bent channel begins bent.
+  patch.source->off(patch.now.frame, 1, 60);
+  patch.on(patch.now.frame + 10, 3, 67, 2);
+  patch.play(512);
+  bends = patch.of(Type::PitchBend);
+  ASSERT_EQ(bends.size(), 4u);
+  EXPECT_EQ(bends[3].channel, patch.of(Type::NoteOn).back().channel);
+  EXPECT_FLOAT_EQ(bends[3].value, 2.0f / 48.0f);
+}
+
+TEST(PhMusicNodesTest, NotesPlayedTogetherAreAChord) {
+  Patch patch;
+  auto *source = patch.add<Player>();
+  auto *chord = patch.add<PhNotesToChordNode>();
+  patch.wire(source, "notes", chord, "notes");
+  // Three within the window, one alone, and two that are far apart.
+  source->on(1000, 1, 67, 0.5f);
+  source->on(1500, 2, 60, 1.0f);
+  source->on(3000, 3, 64, 0.25f);
+  source->on(20000, 4, 70);
+  source->on(30000, 5, 71);
+  source->on(40000, 6, 72);
+  source->on(40000, 7, 76);
+  chord->startNode();
+  patch.play(3200);
+  chord->process();
+  EXPECT_EQ(chord->findOutput("played")->revision(), 0u) << "not yet whole";
+  patch.play(3000);
+  chord->process();
+  EXPECT_EQ(chord->findOutput("played")->revision(), 1u);
+  EXPECT_EQ(chord->findOutput("count")->value().toReal(), 3.0);
+  const auto valuesOf = [&](const char *output) {
+    const auto channels =
+        chord->findOutput(output)->value().getAs<PhChannels>();
+    return channels ? channels->values() : std::vector<double>();
+  };
+  EXPECT_EQ(valuesOf("numbers"), (std::vector<double>{60, 64, 67}));
+  EXPECT_EQ(valuesOf("velocities"), (std::vector<double>{1.0, 0.25, 0.5}));
+  patch.play(kRate);
+  chord->process();
+  chord->process();
+  EXPECT_EQ(chord->findOutput("played")->revision(), 2u);
+  EXPECT_EQ(valuesOf("numbers"), (std::vector<double>{72, 76}));
+}
+
+TEST(PhMusicNodesTest, ANumberOfTheGraphIsAKnob) {
+  Patch patch;
+  auto *knob = patch.add<PhControlToNotesNode>();
+  auto *heard = patch.add<Listener>();
+  patch.wire(knob, "notes", heard, "notes");
+  knob->setChannel(3);
+  knob->setNumber(74);
+  knob->startNode();
+  patch.play(1024);
+  EXPECT_TRUE(heard->take->empty()) << "nothing was said yet";
+  knob->findInput("value")->setValue(0.25);
+  knob->process();
+  patch.play(2048);
+  ASSERT_EQ(heard->take->size(), 1u) << "once";
+  EXPECT_EQ((*heard->take)[0].event.type, Type::Control);
+  EXPECT_EQ((*heard->take)[0].event.number, 74);
+  EXPECT_EQ((*heard->take)[0].event.channel, 3);
+  EXPECT_FLOAT_EQ((*heard->take)[0].event.value, 0.25f);
+  knob->setControl(PhPlayedControl::PitchBend);
+  knob->findInput("value")->setValue(-2.0);
+  knob->process();
+  patch.play(1024);
+  ASSERT_EQ(heard->take->size(), 2u);
+  EXPECT_EQ((*heard->take)[1].event.type, Type::PitchBend);
+  EXPECT_FLOAT_EQ((*heard->take)[1].event.value, -1.0f);
+}
+
+// --- Following somebody who plays --------------------------------------------
+
+namespace {
+
+// A note a quarter, from middle C up a scale and down again.
+const std::vector<int> kTune = {60, 62, 64, 65, 67, 69, 71, 72,
+                                71, 69, 67, 65, 64, 62, 60};
+std::vector<PhNoteClip::Note> tune() {
+  std::vector<PhNoteClip::Note> notes;
+  for (size_t i = 0; i < kTune.size(); ++i)
+    notes.push_back({static_cast<double>(i), 0.9, kTune[i], 0.8f, 1, 0});
+  return notes;
+}
+
+} // namespace
+
+TEST(PhMusicNodesTest, AFollowerSaysWhereAndWhenItIsOver) {
+  Patch patch;
+  auto *source = patch.add<Player>();
+  auto *follower = patch.add<PhScoreFollowerNode>();
+  patch.wire(source, "notes", follower, "notes");
+  follower->setClip(PhRef<PhNoteClipResource>(clipOf(tune(), 15.0)));
+  follower->startNode();
+  for (size_t i = 0; i < kTune.size(); ++i)
+    source->on(static_cast<int64_t>(i) * 1000, static_cast<uint32_t>(i + 1),
+               kTune[i]);
+  patch.play(13500);
+  follower->process();
+  EXPECT_EQ(follower->findOutput("matched")->revision(), 14u);
+  EXPECT_EQ(follower->findOutput("done")->revision(), 0u);
+  EXPECT_EQ(follower->findOutput("position")->value().toReal(), 13.0);
+  EXPECT_EQ(follower->findOutput("bar")->value().toReal(), 4.0);
+  patch.play(1000);
+  follower->process();
+  EXPECT_EQ(follower->findOutput("done")->revision(), 1u);
+  follower->findInput("restart")->setValue(PhVariant(1));
+  follower->process();
+  EXPECT_EQ(follower->findOutput("position")->value().toReal(), 0.0);
+  EXPECT_EQ(follower->findOutput("done")->revision(), 1u);
+}
+
+TEST(PhScoreFollowerTest, KnowsWhereAndHowFast) {
+  PhScoreFollower follower;
+  EXPECT_FALSE(follower.hear(60, 0.0)) << "nothing to follow";
+  follower.setNotes(tune(), 120.0);
+  for (size_t i = 0; i < kTune.size(); ++i) {
+    EXPECT_FALSE(follower.isAtEnd());
+    const auto at = follower.hear(kTune[i], 1.0 + 0.6 * i); // at 100
+    ASSERT_TRUE(at) << i;
+    EXPECT_EQ(*at, static_cast<double>(i));
+  }
+  EXPECT_TRUE(follower.isAtEnd());
+  EXPECT_FALSE(follower.next());
+  EXPECT_NEAR(follower.tempo(), 100.0, 0.1);
+  EXPECT_NEAR(follower.quarterAt(1.0 + 0.6 * 14.5), 14.5, 1e-3);
+  follower.restart();
+  EXPECT_FALSE(follower.hasBegun());
+  EXPECT_EQ(*follower.next(), 0.0);
+}
+
+TEST(PhScoreFollowerTest, ForgivesWhatIsNotWritten) {
+  PhScoreFollower follower;
+  follower.setNotes(tune(), 120.0);
+  auto hear = [&, seconds = 0.0](int number) mutable {
+    return follower.hear(number, seconds += 0.5);
+  };
+  EXPECT_EQ(hear(60), 0.0);
+  EXPECT_FALSE(hear(61)) << "wrong";
+  EXPECT_EQ(hear(62), 1.0);
+  EXPECT_FALSE(hear(62)) << "twice";
+  EXPECT_EQ(hear(65), 3.0) << "one left out";
+  EXPECT_EQ(hear(67), 4.0);
+  // The same key is in the score twice: it is the nearer one.
+  EXPECT_EQ(hear(69), 5.0);
+}
+
+TEST(PhScoreFollowerTest, FindsWhoBeginsElsewhere) {
+  PhScoreFollower follower;
+  std::vector<PhNoteClip::Note> notes = tune();
+  const std::vector<int> other = {48, 55, 51, 58, 53, 50, 57, 49};
+  for (size_t i = 0; i < other.size(); ++i)
+    notes.push_back({40.0 + i, 0.9, other[i], 0.8f, 1, 0});
+  follower.setNotes(notes, 120.0);
+  double seconds = 0.0;
+  for (const int number : {60, 62, 64})
+    follower.hear(number, seconds += 0.5);
+  for (const int number : other)
+    follower.hear(number, seconds += 0.5);
+  EXPECT_EQ(follower.quarter(), 47.0);
+  for (const int number : kTune)
+    follower.hear(number, seconds += 0.5);
+  EXPECT_EQ(follower.quarter(), 14.0) << "and back";
+}
+
+TEST(PhScoreFollowerTest, AChordIsOnePlace) {
+  PhScoreFollower follower;
+  follower.setNotes({{0.0, 1.0, 60, 0.8f, 1, 0},
+                     {0.0, 1.0, 64, 0.8f, 1, 0},
+                     {0.01, 1.0, 67, 0.8f, 1, 0},
+                     {1.0, 1.0, 60, 0.8f, 1, 0},
+                     {1.0, 1.0, 64, 0.8f, 1, 0},
+                     {2.0, 1.0, 64, 0.8f, 1, 0}},
+                    120.0);
+  EXPECT_EQ(follower.hear(67, 0.0), 0.0) << "in any order";
+  EXPECT_FALSE(follower.hear(60, 0.01));
+  EXPECT_FALSE(follower.hear(64, 0.02));
+  EXPECT_EQ(follower.hear(64, 0.5), 1.0);
+  EXPECT_FALSE(follower.hear(60, 0.51));
+  EXPECT_EQ(follower.hear(64, 1.0), 2.0);
+  // Only the tune of it.
+  follower.restart();
+  EXPECT_EQ(follower.hear(67, 5.0), 0.0);
+  EXPECT_EQ(follower.hear(60, 5.5), 1.0);
+  EXPECT_EQ(follower.hear(64, 6.0), 1.0 + 1.0);
+}
+
+TEST(PhScoreFollowerTest, AWaitIsNoTempo) {
+  PhScoreFollower follower;
+  follower.setNotes(tune(), 120.0);
+  double seconds = 0.0;
+  for (size_t i = 0; i < 5; ++i)
+    follower.hear(kTune[i], seconds += 0.5);
+  follower.hear(kTune[5], seconds += 5.0);
+  EXPECT_NEAR(follower.tempo(), 120.0, 0.1);
+  follower.hear(kTune[6], seconds += 0.6);
+  follower.hear(kTune[7], seconds += 0.6);
+  EXPECT_NEAR(follower.tempo(), 100.0, 0.1);
+}
+
 TEST(PhMusicNodesTest, NotesAreSignalsToTheSample) {
   Patch patch;
   auto *player = patch.add<Player>();
@@ -1226,6 +1546,53 @@ TEST_F(PhMusicPlayingTest, TheGraphPlaysNotesAndHearsThem) {
   scene.update(0.01);
   EXPECT_EQ(hear->findOutput("pressed")->revision(), 2u);
   EXPECT_EQ(hear->findOutput("released")->revision(), 2u);
+}
+
+TEST_F(PhMusicPlayingTest, TheMusicGoesWithWhoeverPlays) {
+  auto *player = add<Player>();
+  auto *follower = add<PhScoreFollowerNode>();
+  std::vector<PhNoteClip::Note> notes = tune();
+  notes.push_back({0.0, 1.0, 40, 0.8f, 1, 1}); // the accompaniment
+  follower->setClip(PhRef<PhNoteClipResource>(clipOf(notes, 15.0)));
+  follower->setTrack(1);
+  follower->setLeads(true);
+  wire(player, "notes", follower, "notes");
+  const int64_t begin = server->mixFrame() + rate / 10;
+  const auto quarter = static_cast<int64_t>(rate * 0.6); // at 100
+  for (size_t i = 0; i < 8; ++i)
+    player->on(begin + quarter * static_cast<int64_t>(i),
+               static_cast<uint32_t>(i + 1), kTune[i]);
+  run();
+  auto &music = server->music();
+  const auto until = [&](int64_t frame) {
+    while (server->mixFrame() < frame)
+      step(rate / 100);
+  };
+  until(begin - rate / 50);
+  EXPECT_FALSE(music.isPlaying()) << "nobody plays yet";
+  until(begin + quarter * 7 + quarter / 4);
+  EXPECT_TRUE(music.isPlaying());
+  EXPECT_NEAR(music.position(), 7.25, 0.1);
+  EXPECT_NEAR(music.tempo(), 100.0, 5.0);
+  EXPECT_EQ(follower->findOutput("matched")->revision(), 8u);
+  EXPECT_EQ(follower->findOutput("bar")->value().toReal(), 2.0);
+  EXPECT_NEAR(follower->findOutput("tempo")->value().toReal(), 100.0, 1.0);
+
+  // The next does not come: the music waits for it, and goes on with it.
+  until(begin + quarter * 10);
+  EXPECT_FALSE(music.isPlaying());
+  EXPECT_EQ(follower->findOutput("position")->value().toReal(), 8.0);
+  const int64_t late = server->mixFrame() + rate / 10;
+  player->on(late, 20, kTune[8]);
+  until(late + quarter / 2);
+  EXPECT_TRUE(music.isPlaying());
+  EXPECT_NEAR(music.position(), 8.5, 0.1);
+
+  // Stopped by hand, it stays so until the next note.
+  music.stop();
+  step(rate / 100);
+  step(rate / 100);
+  EXPECT_FALSE(music.isPlaying());
 }
 
 TEST_F(PhMusicPlayingTest, AGraphSeesTheBeat) {

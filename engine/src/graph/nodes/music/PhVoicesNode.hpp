@@ -32,7 +32,8 @@ public:
   void setVoices(int count);
   PhVoiceStealing stealing() const;
   void setStealing(PhVoiceStealing stealing);
-  // Whether the sustain pedal, controller 64, holds the notes.
+  // Whether the pedals do what a piano's do: sustain (controller 64),
+  // sostenuto (66) and soft (67).
   bool pedal() const;
   void setPedal(bool pedal);
   // The longest silence in the sound of a note that has ended: after it, the

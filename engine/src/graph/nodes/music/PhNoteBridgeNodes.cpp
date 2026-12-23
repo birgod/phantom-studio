@@ -3,6 +3,7 @@
 #include "audio/PhMusicalText.hpp"
 #include "audio/dsp/PhAudioMath.hpp"
 #include "audio/dsp/PhAudioNotes.hpp"
+#include "graph/PhChannels.hpp"
 #include "graph/PhGraphMeta.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "reflection/PhReflection.hpp"
@@ -11,6 +12,8 @@
 #include <array>
 #include <cmath>
 #include <deque>
+#include <limits>
+#include <vector>
 
 namespace {
 
@@ -84,6 +87,115 @@ public:
           (isNote && (wanted < 0 || event.number == wanted)))
         _log->add(event, block.transport.frame + event.offset);
     }
+  }
+};
+
+// Each chord as its notes and then a Silence, which says that it is whole.
+class ChordProcessor : public PhAudioProcessor {
+private:
+  std::shared_ptr<PhAudioEventLog> _log;
+  std::array<PhAudioEvent, 64> _notes;
+  size_t _count = 0;
+  int64_t _first = 0;
+  int _sampleRate = 48000;
+
+  void finish(size_t least) {
+    if (_count >= least) {
+      for (size_t i = 0; i < _count; ++i)
+        _log->add(_notes[i], _first);
+      PhAudioEvent end;
+      end.type = PhAudioEventType::Silence;
+      _log->add(end, _first);
+    }
+    _count = 0;
+  }
+
+public:
+  explicit ChordProcessor(std::shared_ptr<PhAudioEventLog> log)
+      : _log(std::move(log)) {}
+
+  void prepare(const PhAudioProcessSetup &setup) override {
+    _sampleRate = std::max(1, setup.sampleRate);
+  }
+  void takeOver(PhAudioProcessor &previous) override {
+    if (const auto *from = dynamic_cast<ChordProcessor *>(&previous)) {
+      _notes = from->_notes;
+      _count = from->_count;
+      _first = from->_first;
+    }
+  }
+  void process(const PhAudioProcessBlock &block) override {
+    const auto window = static_cast<int64_t>(
+        static_cast<double>(phParameter(block, 0)) * _sampleRate);
+    const auto least =
+        static_cast<size_t>(std::max(1.0f, phParameter(block, 1)));
+    const int64_t begin = block.transport.frame;
+    for (const PhAudioEvent &event : block.eventsIn()) {
+      if (event.type != PhAudioEventType::NoteOn)
+        continue;
+      const int64_t at = begin + event.offset;
+      if (_count > 0 && at - _first > window)
+        finish(least);
+      if (_count == 0)
+        _first = at;
+      if (_count < _notes.size())
+        _notes[_count++] = event;
+    }
+    if (_count > 0 && begin + block.frames - _first > window)
+      finish(least);
+  }
+};
+
+// Where a number of the graph is; none before it is anywhere.
+struct Knob {
+  static constexpr float kNowhere = std::numeric_limits<float>::quiet_NaN();
+  std::atomic<float> value{kNowhere};
+};
+
+class KnobProcessor : public PhAudioProcessor {
+private:
+  std::shared_ptr<const Knob> _knob;
+  PhAudioEvent _said; // the last; of no number while there is none
+
+public:
+  explicit KnobProcessor(std::shared_ptr<const Knob> knob)
+      : _knob(std::move(knob)) {
+    _said.value = Knob::kNowhere;
+  }
+
+  void takeOver(PhAudioProcessor &previous) override {
+    if (const auto *from = dynamic_cast<KnobProcessor *>(&previous))
+      _said = from->_said;
+  }
+  void process(const PhAudioProcessBlock &block) override {
+    PhAudioEventList *out = block.eventsOut();
+    const float value = _knob->value.load(std::memory_order_relaxed);
+    if (!out || std::isnan(value))
+      return;
+    PhAudioEvent event;
+    switch (
+        static_cast<PhPlayedControl>(static_cast<int>(phParameter(block, 0)))) {
+    case PhPlayedControl::Controller:
+      event.type = PhAudioEventType::Control;
+      break;
+    case PhPlayedControl::Pressure:
+      event.type = PhAudioEventType::Pressure;
+      break;
+    case PhPlayedControl::PitchBend:
+      event.type = PhAudioEventType::PitchBend;
+      break;
+    }
+    event.number = event.type == PhAudioEventType::Control
+                       ? static_cast<int16_t>(phParameter(block, 1))
+                       : int16_t{0};
+    event.channel = static_cast<int16_t>(phParameter(block, 2));
+    event.value = std::clamp(
+        value, event.type == PhAudioEventType::PitchBend ? -1.0f : 0.0f, 1.0f);
+    if (event.type == _said.type && event.number == _said.number &&
+        event.channel == _said.channel && event.value == _said.value)
+      return;
+    _said = event;
+    out->add(event);
   }
 };
 
@@ -361,6 +473,107 @@ PhNotesToTriggerNode::createProcessor(const PhAudioProcessSetup &) const {
   return std::make_unique<TriggerProcessor>(_impl->log);
 }
 
+struct PhNotesToChordNode::Impl {
+  std::shared_ptr<PhAudioEventLog> log = std::make_shared<PhAudioEventLog>();
+  uint64_t place = 0;
+  std::vector<PhAudioEvent> notes; // of the one that is being read
+  uint64_t played = 0;
+};
+
+PhNotesToChordNode::PhNotesToChordNode()
+    : PhSignalSettingsNode("Notes to Chord", {0.05f, 2.0f}),
+      _impl(std::make_unique<Impl>()) {
+  setExecutionPolicy(PhGraphExecutionPolicy::EveryFrame);
+  addEventInput("notes");
+  addExecOutput("played");
+  addOutput("numbers", "channels");
+  addOutput("velocities", "channels");
+  addOutput("count", "number");
+}
+
+PhNotesToChordNode::~PhNotesToChordNode() = default;
+
+void PhNotesToChordNode::onStart() {
+  _impl->place = _impl->log->end();
+  _impl->notes.clear();
+}
+
+void PhNotesToChordNode::process() {
+  PhAudioEvent event;
+  int64_t frame = 0;
+  std::vector<PhAudioEvent> &notes = _impl->notes;
+  // One a step, as Notes to Trigger gives its notes.
+  while (_impl->log->read(_impl->place, event, frame)) {
+    if (event.type == PhAudioEventType::NoteOn) {
+      notes.push_back(event);
+      continue;
+    }
+    if (notes.empty())
+      continue;
+    std::ranges::stable_sort(notes, {}, &PhAudioEvent::number);
+    std::vector<double> numbers;
+    std::vector<double> velocities;
+    for (const PhAudioEvent &note : notes) {
+      numbers.push_back(note.number);
+      velocities.push_back(static_cast<double>(note.value));
+    }
+    notes.clear();
+    const auto names = PhChannels::numbered(numbers.size());
+    findOutput("count")->setValue(static_cast<double>(numbers.size()));
+    findOutput("numbers")->setValue(
+        PhVariant(std::make_shared<PhChannels>(names, std::move(numbers))));
+    findOutput("velocities")
+        ->setValue(PhVariant(
+            std::make_shared<PhChannels>(names, std::move(velocities))));
+    findOutput("played")->setValue(++_impl->played);
+    return;
+  }
+}
+
+std::unique_ptr<PhAudioProcessor>
+PhNotesToChordNode::createProcessor(const PhAudioProcessSetup &) const {
+  return std::make_unique<ChordProcessor>(_impl->log);
+}
+
+struct PhControlToNotesNode::Impl {
+  std::shared_ptr<Knob> knob = std::make_shared<Knob>();
+};
+
+PhControlToNotesNode::PhControlToNotesNode()
+    : PhSignalSettingsNode("Control to Notes", {0.0f, 1.0f, 1.0f}),
+      _impl(std::make_unique<Impl>()) {
+  setExecutionPolicy(PhGraphExecutionPolicy::OnInputChanged);
+  addInput("value", "number");
+  addEventOutput("notes");
+}
+
+PhControlToNotesNode::~PhControlToNotesNode() = default;
+
+PhPlayedControl PhControlToNotesNode::control() const {
+  return static_cast<PhPlayedControl>(static_cast<int>(setting(0)));
+}
+void PhControlToNotesNode::setControl(PhPlayedControl control) {
+  setSetting(0, static_cast<float>(control), 0.0f, 2.0f, "control");
+}
+
+void PhControlToNotesNode::onStart() {
+  _impl->knob->value.store(Knob::kNowhere);
+}
+
+void PhControlToNotesNode::process() {
+  const PhVariant &value = findInput("value")->value();
+  if (!value.isValid() || value.isNull())
+    return;
+  if (const auto number = static_cast<float>(value.toReal());
+      std::isfinite(number))
+    _impl->knob->value.store(number, std::memory_order_relaxed);
+}
+
+std::unique_ptr<PhAudioProcessor>
+PhControlToNotesNode::createProcessor(const PhAudioProcessSetup &) const {
+  return std::make_unique<KnobProcessor>(_impl->knob);
+}
+
 PhNotesToSignalNode::PhNotesToSignalNode()
     : PhSignalSettingsNode("Notes to Signal", {0.0f, 0.0f, 2.0f, 440.0f}) {
   addEventInput("notes");
@@ -422,6 +635,59 @@ PH_REGISTRATION {
       .meta(PhMeta::Description, "Only this key; -1 is any.")
       .meta(PhMeta::Min, -1)
       .meta(PhMeta::Max, 127);
+
+  PhType<PhNotesToChordNode>("NotesToChordNode")
+      .module("Graph")
+      .constructor<>()
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Music")
+      .typeMeta(PhMeta::LiveOnly)
+      .typeMeta(PhMeta::Description,
+                "Notes that are played together, as one: a pulse for the "
+                "whole chord, and its notes from the lowest up.")
+      .property("window", &PhNotesToChordNode::window,
+                &PhNotesToChordNode::setWindow)
+      .meta(PhMeta::Description,
+            "How long after the first note the others may come. The chord is "
+            "given when that is over.")
+      .meta(PhMeta::Unit, "s")
+      .meta(PhMeta::Min, 0.001)
+      .meta(PhMeta::Max, 2.0)
+      .meta(PhMeta::Step, 0.01)
+      .property("atLeast", &PhNotesToChordNode::atLeast,
+                &PhNotesToChordNode::setAtLeast)
+      .meta(PhMeta::Description,
+            "How many notes there have to be. Fewer are passed over.")
+      .meta(PhMeta::Min, 1)
+      .meta(PhMeta::Max, 64);
+
+  PhType<PhControlToNotesNode>("ControlToNotesNode")
+      .module("Graph")
+      .constructor<>()
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Music")
+      .typeMeta(PhMeta::LiveOnly)
+      .typeMeta(PhMeta::Description,
+                "A number of the graph as a knob, a pressure or the pitch "
+                "wheel, for what plays the notes: wire it to the same pin as "
+                "they are.")
+      .property("control", &PhControlToNotesNode::control,
+                &PhControlToNotesNode::setControl)
+      .meta(PhMeta::Description,
+            "What is moved: a knob or a pressure from 0 to 1, and the wheel "
+            "from -1 to 1.")
+      .property("number", &PhControlToNotesNode::number,
+                &PhControlToNotesNode::setNumber)
+      .meta(PhMeta::Description, "Which controller: 1 is the mod wheel.")
+      .meta(PhMeta::EditorVisibleWhen, "control")
+      .meta(PhMeta::EditorVisibleEquals, PhPlayedControl::Controller)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Max, 127)
+      .property("channel", &PhControlToNotesNode::channel,
+                &PhControlToNotesNode::setChannel)
+      .meta(PhMeta::Description, "The channel whose notes it is for.")
+      .meta(PhMeta::Min, 1)
+      .meta(PhMeta::Max, 16);
 
   PhType<PhNotesToSignalNode>("NotesToSignalNode")
       .module("Graph")

@@ -639,6 +639,36 @@ TEST_F(PhMidiMixTest, AScoreIsPlayedAsItIsHeard) {
   EXPECT_EQ(rig.ports->sent().back(), (Bytes{0x82, 60, 0}));
 }
 
+// What Expressive Notes says, as it is on the wire.
+TEST_F(PhMidiMixTest, AnExpressiveScoreKeepsItsChannels) {
+  Rig rig;
+  auto log = std::make_shared<PhAudioEventLog>();
+  rig.device->addScore(log);
+  PhAudioEvent event;
+  event.type = PhAudioEventType::Control;
+  event.number = 6;
+  event.value = 15.0f / 127.0f; // how many channels there are for notes
+  log->add(event, 0);
+  event.type = PhAudioEventType::PitchBend;
+  event.number = 0;
+  event.channel = 3;
+  event.value = 0.5f;
+  log->add(event, 0);
+  event.type = PhAudioEventType::Pressure;
+  log->add(event, 0);
+  event.type = PhAudioEventType::NoteOn;
+  event.number = 60;
+  event.note = phNextNote();
+  event.value = 1.0f;
+  log->add(event, 0);
+  ASSERT_TRUE(eventually([&] { return rig.ports->sent().size() == 4; }));
+  EXPECT_EQ(rig.ports->sent()[0], (Bytes{0xB0, 6, 15}));
+  EXPECT_EQ(rig.ports->sent()[1], (Bytes{0xE2, 0, 96}));
+  EXPECT_EQ(rig.ports->sent()[2], (Bytes{0xD2, 64}));
+  EXPECT_EQ(rig.ports->sent()[3], (Bytes{0x92, 60, 127}));
+  rig.device->removeScore(log);
+}
+
 TEST_F(PhMidiMixTest, TheMusicGoesAsTheClockThatIsHeard) {
   Rig rig;
   rig.device->setFollowsClock(true);
