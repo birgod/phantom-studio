@@ -1503,7 +1503,7 @@ TEST(PhSignalNodesTest, StepsAreReadWhereASignalSays) {
 TEST(PhSignalNodesTest, ABeatIsPlayedInAnotherOrder) {
   constexpr int kPass = 4000;
   // Each sample tells when it was.
-  const auto heard = [](auto set, int passes, int rampFrames = kPass) {
+  const auto heard = [](auto set, int passes, int rampFrames) {
     Patch patch;
     auto *node = addSplit<PhSignalRearrangeNode>(patch, "in", "ramp");
     node->setPieces(4);
@@ -1524,7 +1524,7 @@ TEST(PhSignalNodesTest, ABeatIsPlayedInAnotherOrder) {
     return [=](PhSignalRearrangeNode &node) { node.setOrder(order); };
   };
   // From the second pass on, one as it was a pass before.
-  const auto same = heard(as({}), 4);
+  const auto same = heard(as({}), 4, kPass);
   EXPECT_FLOAT_EQ(same[100], 0.0f) << "nothing was heard yet";
   for (int f = 2 * kPass; f < 4 * kPass; ++f)
     ASSERT_NEAR(same[static_cast<size_t>(f)], static_cast<float>(f - kPass),
@@ -1532,13 +1532,13 @@ TEST(PhSignalNodesTest, ABeatIsPlayedInAnotherOrder) {
         << f;
   // And through the fades, which are between one sound and itself.
   const auto faded =
-      heard([](PhSignalRearrangeNode &node) { node.setFade(0.01f); }, 4);
+      heard([](PhSignalRearrangeNode &node) { node.setFade(0.01f); }, 4, kPass);
   for (int f = 2 * kPass; f < 4 * kPass; ++f)
     ASSERT_NEAR(faded[static_cast<size_t>(f)], static_cast<float>(f - kPass),
                 0.05f)
         << f;
 
-  const auto turned = heard(as({4, -1, 0, 2}), 3);
+  const auto turned = heard(as({4, -1, 0, 2}), 3, kPass);
   const auto in = [&](int place, int frame) {
     return turned[static_cast<size_t>(2 * kPass + place * 1000 + frame)] -
            kPass;
