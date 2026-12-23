@@ -1,5 +1,6 @@
 #include "graph/nodes/signal/PhSignalDynamicsNodes.hpp"
 
+#include "audio/dsp/PhAudioDynamics.hpp"
 #include "audio/dsp/PhAudioMath.hpp"
 #include "graph/PhGraphMeta.hpp"
 #include "reflection/PhReflection.hpp"
@@ -34,17 +35,17 @@ void scale(const PhAudioProcessBlock &block, int frame, float gain) {
 
 class CompressorProcessor : public PhAudioProcessor {
 private:
-  double _reduction = 0.0; // decibels, 0 or below
+  PhAudioReduction _reduction;
   PhAudioGlide _makeup;
   int _sampleRate = 48000;
 
 public:
   void prepare(const PhAudioProcessSetup &setup) override {
     _sampleRate = std::max(1, setup.sampleRate);
-    _reduction = 0.0;
+    _reduction = {};
     _makeup.prepare(0.005, _sampleRate);
   }
-  void reset() override { _reduction = 0.0; }
+  void reset() override { _reduction = {}; }
 
   void takeOver(PhAudioProcessor &previous) override {
     if (const auto *from = dynamic_cast<CompressorProcessor *>(&previous)) {
@@ -56,26 +57,20 @@ public:
   void process(const PhAudioProcessBlock &block) override {
     const PhAudioPort key = block.inputPort(1);
     const PhAudioPort followed = key.connected ? key : block.inputPort(0);
-    const float threshold = phParameter(block, 0);
-    const float slope = 1.0f / std::max(1.0f, phParameter(block, 1)) - 1.0f;
-    const float knee = phParameter(block, 2);
-    const double attack = phApproach(phParameter(block, 3), _sampleRate);
-    const double release = phApproach(phParameter(block, 4), _sampleRate);
+    const PhAudioReduction::Settings settings{
+        .threshold = phParameter(block, 0),
+        .ratio = phParameter(block, 1),
+        .knee = phParameter(block, 2),
+        .attack = phApproach(phParameter(block, 3), _sampleRate),
+        .release = phApproach(phParameter(block, 4), _sampleRate),
+    };
     _makeup.setTarget(phParameter(block, 5));
 
     for (int f = 0; f < block.frames; ++f) {
-      const float over =
-          phGainToDecibels(loudest(block, followed, f)) - threshold;
-      float wanted = 0.0f;
-      if (2.0f * over > knee)
-        wanted = slope * over;
-      else if (knee > 0.0f && 2.0f * over > -knee)
-        wanted =
-            slope * (over + knee / 2.0f) * (over + knee / 2.0f) / (2.0f * knee);
-      _reduction +=
-          (wanted - _reduction) * (wanted < _reduction ? attack : release);
+      const double reduction = _reduction.next(
+          phGainToDecibels(loudest(block, followed, f)), settings);
       scale(block, f,
-            phDecibelsToGain(static_cast<float>(_reduction + _makeup.next())));
+            phDecibelsToGain(static_cast<float>(reduction + _makeup.next())));
     }
   }
 };

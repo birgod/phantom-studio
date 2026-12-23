@@ -209,6 +209,17 @@ type Audio.AudioSettings : Settings
   property outputDevice: string
   property outputs: List<AudioOutputBinding>
   property sampleRate: int
+type Audio.FilterBand
+  constructor()
+  property enabled: bool
+  property frequency: float [Hz]
+  property gain: float [dB]
+  property q: float
+  property slope: int [dB]
+  property type: SignalFilterType
+type Audio.FilterCurve
+  constructor()
+  property bands: List<FilterBand>
 type CV.Detection
   constructor()
   property height: float
@@ -848,6 +859,14 @@ type Graph.CompareNode : GraphNode
   constructor()
   property epsilon: double
   property operation: CompareOperation
+type Graph.CompressorBand
+  constructor()
+  property attack: float [s]
+  property makeup: float [dB]
+  property ratio: float
+  property release: float [s]
+  property threshold: float [dB]
+  property upTo: float [Hz]
 type Graph.ComputerPowerNode : GraphNode
   constructor()
   property action: PowerAction
@@ -1917,6 +1936,9 @@ type Graph.SignalCrossfadeNode : GraphNode
   property blend: float
   property equalPower: bool
   property sources: int
+type Graph.SignalCrossoverNode : GraphNode
+  constructor()
+  property frequency: float [Hz]
 type Graph.SignalCurveNode : GraphNode
   constructor()
   property curve: AnimationChannel
@@ -1952,6 +1974,10 @@ type Graph.SignalEnvelopeNode : GraphNode
   property sustain: float
 type Graph.SignalEqualNode : GraphNode
   constructor()
+type Graph.SignalEqualizerNode : GraphNode
+  constructor()
+  property curve: FilterCurve
+  property gain: float [dB]
 type Graph.SignalExponentialNode : GraphNode
   constructor()
 type Graph.SignalFloorNode : GraphNode
@@ -1997,6 +2023,11 @@ type Graph.SignalMixdownNode : GraphNode
   property width: float
 type Graph.SignalModuloNode : GraphNode
   constructor()
+type Graph.SignalMultibandCompressorNode : GraphNode
+  constructor()
+  property bands: List<CompressorBand>
+  property knee: float [dB]
+  property solo: int
 type Graph.SignalMultiplyNode : GraphNode
   constructor()
 type Graph.SignalNegateNode : GraphNode
@@ -8315,6 +8346,10 @@ node SignalCrossfadeNode
   input 1: signal
   input 2: signal
   output out: signal
+node SignalCrossoverNode
+  input in: signal
+  output high: signal
+  output low: signal
 node SignalCurveNode
   input at: signal
   input gate: signal
@@ -8343,6 +8378,9 @@ node SignalEnvelopeNode
 node SignalEqualNode
   input a: signal
   input b: signal
+  output out: signal
+node SignalEqualizerNode
+  input in: signal
   output out: signal
 node SignalExponentialNode
   input in: signal
@@ -8399,6 +8437,9 @@ node SignalMixdownNode
 node SignalModuloNode
   input a: signal
   input b: signal
+  output out: signal
+node SignalMultibandCompressorNode
+  input in: signal
   output out: signal
 node SignalMultiplyNode
   input a: signal

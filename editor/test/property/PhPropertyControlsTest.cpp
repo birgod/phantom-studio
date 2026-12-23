@@ -1,6 +1,8 @@
 #include "PhEditor.hpp"
 #include "PhEngine.hpp"
 #include "animation/PhAnimationChannel.hpp"
+#include "audio/dsp/PhAudioFilter.hpp"
+#include "common/PhFilterResponse.hpp"
 #include "core/PhGradient.hpp"
 #include "theme/PhTheme.hpp"
 
@@ -377,6 +379,96 @@ TEST_F(PhShapedRowTest, AGradientsStopIsDraggedAddedAndTakenAway) {
   EXPECT_EQ(sent("stops").size(), 2);
   EXPECT_EQ(calls().count("begin"), 3);
   EXPECT_EQ(calls().count("end"), 3);
+}
+
+const QString kFilterRow = R"({name: "curve", typeName: "FilterCurve",
+    meta: {}, value: {bands: [
+      {type: "LowPass", frequency: 8000, gain: 0, q: 0.707, slope: 24,
+       enabled: true},
+      {type: "Peak", frequency: 1000, gain: 6, q: 1, slope: 12,
+       enabled: true}]}})";
+
+TEST_F(PhShapedRowTest, AFilterIsDraggedNarrowedAddedAndTakenAway) {
+  show(kFilterRow);
+  auto *plot = findNamed(root.get(), "filterPlot");
+  ASSERT_NE(plot, nullptr);
+  const auto at = [&](double hz, double decibels) {
+    QVariant y;
+    QMetaObject::invokeMethod(plot, "yOf", Q_RETURN_ARG(QVariant, y),
+                              Q_ARG(QVariant, decibels));
+    return on(plot, "xOf", hz, y.toDouble());
+  };
+  drag(at(1000, 6), at(250, -9));
+  QVariantList bands = sent("bands");
+  ASSERT_EQ(bands.size(), 2);
+  EXPECT_NEAR(bands[1].toMap()["frequency"].toDouble(), 250.0, 8.0);
+  EXPECT_NEAR(bands[1].toMap()["gain"].toDouble(), -9.0, 0.5);
+  EXPECT_EQ(bands[0].toMap()["frequency"].toDouble(), 8000.0);
+  EXPECT_EQ(calls().count("begin"), 1);
+  EXPECT_EQ(calls().back(), "end");
+
+  // A low pass has no gain: up is how much it rises at its corner.
+  drag(at(8000, -3), at(4000, 6));
+  bands = sent("bands");
+  EXPECT_NEAR(bands[0].toMap()["frequency"].toDouble(), 4000.0, 120.0);
+  EXPECT_NEAR(bands[0].toMap()["q"].toDouble(), 2.0, 0.15);
+  EXPECT_EQ(bands[0].toMap()["gain"].toDouble(), 0.0);
+
+  QTest::mouseDClick(&window, Qt::LeftButton, Qt::NoModifier, at(60, 12));
+  bands = sent("bands");
+  ASSERT_EQ(bands.size(), 3);
+  EXPECT_EQ(bands[2].toMap()["type"].toString(), "Peak");
+  EXPECT_NEAR(bands[2].toMap()["frequency"].toDouble(), 60.0, 3.0);
+  EXPECT_NEAR(bands[2].toMap()["gain"].toDouble(), 12.0, 0.5);
+
+  QTest::mousePress(&window, Qt::LeftButton, Qt::AltModifier, at(60, 12));
+  QTest::mouseEvent(QTest::MouseMove, &window, Qt::LeftButton, Qt::AltModifier,
+                    at(60, 12) - QPoint(0, 25));
+  QTest::mouseRelease(&window, Qt::LeftButton, Qt::AltModifier,
+                      at(60, 12) - QPoint(0, 25));
+  bands = sent("bands");
+  EXPECT_NEAR(bands[2].toMap()["q"].toDouble(), 2.0, 0.1);
+  EXPECT_NEAR(bands[2].toMap()["gain"].toDouble(), 12.0, 0.5);
+
+  QTest::keyClick(&window, Qt::Key_Delete);
+  EXPECT_EQ(sent("bands").size(), 2);
+}
+
+// A pass that was a bell is flat up to its corner, to begin with.
+TEST_F(PhShapedRowTest, AFiltersTypeIsChosen) {
+  show(kFilterRow);
+  editor()->setProperty("selected", 1);
+  QMetaObject::invokeMethod(editor(), "setType",
+                            Q_ARG(QVariant, QStringLiteral("HighPass")));
+  const QVariantList bands = sent("bands");
+  ASSERT_EQ(bands.size(), 2);
+  EXPECT_EQ(bands[1].toMap()["type"].toString(), "HighPass");
+  EXPECT_NEAR(bands[1].toMap()["q"].toDouble(), 0.707, 1e-6);
+}
+
+TEST(PhFilterResponse, ItIsWhatTheEngineMakesOfIt) {
+  const PhAudioFilterCurve curve(
+      {{PhAudioFilterType::HighPass, 100.0f, 0.0f, 0.707f, 48},
+       {PhAudioFilterType::Peak, 1000.0f, 6.0f, 2.0f},
+       {PhAudioFilterType::HighShelf, 5000.0f, -12.0f, 0.707f, 12, false}});
+  const QVariantList bands{
+      QVariantMap{{"type", "HighPass"},
+                  {"frequency", 100},
+                  {"q", 0.707},
+                  {"slope", 48}},
+      QVariantMap{{"type", "Peak"}, {"frequency", 1000}, {"gain", 6}, {"q", 2}},
+      QVariantMap{{"type", "HighShelf"},
+                  {"frequency", 5000},
+                  {"gain", -12},
+                  {"q", 0.707},
+                  {"enabled", false}}};
+  const QVariantList levels =
+      PhFilterResponse().decibels(bands, 10.0, 10000.0, 4);
+  ASSERT_EQ(levels.size(), 4);
+  for (int i = 0; i < 4; ++i)
+    EXPECT_NEAR(levels[i].toDouble(),
+                curve.decibels(10.0 * std::pow(10.0, i), 48000.0), 1e-3);
+  EXPECT_NEAR(levels[2].toDouble(), 6.0, 0.05);
 }
 
 // What the field draws before the engine has the edit is what the engine

@@ -6,7 +6,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <numbers>
 #include <vector>
 
 namespace {
@@ -27,13 +26,9 @@ private:
   float _q = 0.0f;
   float _gain = 0.0f;
 
-  // Direct form I coefficients, already normalised by a0.
-  double _b0 = 1.0, _b1 = 0.0, _b2 = 0.0, _a1 = 0.0, _a2 = 0.0;
-
-  struct State {
-    double x1 = 0.0, x2 = 0.0, y1 = 0.0, y2 = 0.0;
-  };
-  std::vector<State> _state; // one per channel: they are separate signals
+  PhAudioBiquad _filter;
+  // One per channel: they are separate signals.
+  std::vector<PhAudioBiquad::State> _state;
 
   // A handful of trig, so it runs when the numbers actually change rather than
   // every block -- but it does run on the audio thread, which is the price of
@@ -42,80 +37,8 @@ private:
     _frequency = frequency;
     _q = resonance;
     _gain = gain;
-    const double q = std::max(0.0001f, resonance);
-
-    // Above Nyquist there is no filter to design, so clamp rather than emit
-    // coefficients that ring.
-    const double rate = _sampleRate;
-    const double freq =
-        std::clamp(static_cast<double>(_frequency), 1.0, rate * 0.49);
-    const double w0 = 2.0 * std::numbers::pi_v<double> * freq / rate;
-    const double cosW0 = std::cos(w0);
-    const double alpha = std::sin(w0) / (2.0 * q);
-
-    double b0 = 0.0, b1 = 0.0, b2 = 0.0;
-    double a0 = 1.0 + alpha;
-    double a1 = -2.0 * cosW0;
-    double a2 = 1.0 - alpha;
-    const double a = std::pow(10.0, gain / 40.0);
-    const double slope = 2.0 * std::sqrt(a) * alpha;
-
-    switch (_type) {
-    case PhSignalFilterType::LowPass:
-      b0 = (1.0 - cosW0) / 2.0;
-      b1 = 1.0 - cosW0;
-      b2 = b0;
-      break;
-    case PhSignalFilterType::HighPass:
-      b0 = (1.0 + cosW0) / 2.0;
-      b1 = -(1.0 + cosW0);
-      b2 = b0;
-      break;
-    case PhSignalFilterType::BandPass:
-      b0 = alpha;
-      b1 = 0.0;
-      b2 = -alpha;
-      break;
-    case PhSignalFilterType::Notch:
-      b0 = 1.0;
-      b1 = -2.0 * cosW0;
-      b2 = 1.0;
-      break;
-    case PhSignalFilterType::AllPass:
-      b0 = 1.0 - alpha;
-      b1 = -2.0 * cosW0;
-      b2 = 1.0 + alpha;
-      break;
-    case PhSignalFilterType::Peak:
-      b0 = 1.0 + alpha * a;
-      b1 = -2.0 * cosW0;
-      b2 = 1.0 - alpha * a;
-      a0 = 1.0 + alpha / a;
-      a2 = 1.0 - alpha / a;
-      break;
-    case PhSignalFilterType::LowShelf:
-      b0 = a * ((a + 1.0) - (a - 1.0) * cosW0 + slope);
-      b1 = 2.0 * a * ((a - 1.0) - (a + 1.0) * cosW0);
-      b2 = a * ((a + 1.0) - (a - 1.0) * cosW0 - slope);
-      a0 = (a + 1.0) + (a - 1.0) * cosW0 + slope;
-      a1 = -2.0 * ((a - 1.0) + (a + 1.0) * cosW0);
-      a2 = (a + 1.0) + (a - 1.0) * cosW0 - slope;
-      break;
-    case PhSignalFilterType::HighShelf:
-      b0 = a * ((a + 1.0) + (a - 1.0) * cosW0 + slope);
-      b1 = -2.0 * a * ((a - 1.0) + (a + 1.0) * cosW0);
-      b2 = a * ((a + 1.0) + (a - 1.0) * cosW0 - slope);
-      a0 = (a + 1.0) - (a - 1.0) * cosW0 + slope;
-      a1 = 2.0 * ((a - 1.0) - (a + 1.0) * cosW0);
-      a2 = (a + 1.0) - (a - 1.0) * cosW0 - slope;
-      break;
-    }
-
-    _b0 = b0 / a0;
-    _b1 = b1 / a0;
-    _b2 = b2 / a0;
-    _a1 = a1 / a0;
-    _a2 = a2 / a0;
+    _filter =
+        PhAudioBiquad::design(_type, frequency, resonance, gain, _sampleRate);
   }
 
 public:
@@ -130,7 +53,7 @@ public:
   }
 
   void reset() override {
-    for (State &state : _state)
+    for (auto &state : _state)
       state = {};
   }
 
@@ -151,17 +74,10 @@ public:
     const int channels = std::min({block.inputChannels, block.outputChannels,
                                    static_cast<int>(_state.size())});
     for (int c = 0; c < channels; ++c) {
-      State &s = _state[c];
-      for (int f = 0; f < block.frames; ++f) {
-        const double x = block.input[c][f];
-        const double y =
-            _b0 * x + _b1 * s.x1 + _b2 * s.x2 - _a1 * s.y1 - _a2 * s.y2;
-        s.x2 = s.x1;
-        s.x1 = x;
-        s.y2 = s.y1;
-        s.y1 = y;
-        block.output[c][f] = static_cast<float>(y);
-      }
+      auto &state = _state[c];
+      for (int f = 0; f < block.frames; ++f)
+        block.output[c][f] =
+            static_cast<float>(_filter.run(state, block.input[c][f]));
     }
 
     // A channel the filter was not prepared for is passed through rather than
@@ -237,9 +153,7 @@ void PhSignalBiquadNode::setGain(float decibels) {
 }
 
 bool PhSignalBiquadNode::hasGain() const {
-  return _impl->type == PhSignalFilterType::Peak ||
-         _impl->type == PhSignalFilterType::LowShelf ||
-         _impl->type == PhSignalFilterType::HighShelf;
+  return phFilterHasGain(_impl->type);
 }
 
 std::unique_ptr<PhAudioProcessor>
@@ -259,17 +173,6 @@ uint64_t PhSignalBiquadNode::processorSignature() const {
 }
 
 PH_REGISTRATION {
-  PhEnum<PhSignalFilterType>("SignalFilterType")
-      .module("Graph")
-      .value("LowPass", PhSignalFilterType::LowPass)
-      .value("HighPass", PhSignalFilterType::HighPass)
-      .value("BandPass", PhSignalFilterType::BandPass)
-      .value("Notch", PhSignalFilterType::Notch)
-      .value("AllPass", PhSignalFilterType::AllPass)
-      .value("Peak", PhSignalFilterType::Peak)
-      .value("LowShelf", PhSignalFilterType::LowShelf)
-      .value("HighShelf", PhSignalFilterType::HighShelf);
-
   PhType<PhSignalBiquadNode>("SignalBiquadNode")
       .module("Graph")
       .constructor<>()

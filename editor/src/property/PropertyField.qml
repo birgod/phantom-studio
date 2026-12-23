@@ -96,7 +96,8 @@ GridLayout {
 
     // What is drawn on wants the panel's whole width: under its label.
     readonly property bool stacked: !compact && !pReadonly
-                                    && (pType === "AnimationChannel" || pType === "Gradient")
+                                    && (pType === "AnimationChannel" || pType === "Gradient"
+                                        || pType === "FilterCurve")
     columns: stacked ? 1 : 2
     columnSpacing: 4; rowSpacing: theme.metric.spacingTiny
     Layout.fillWidth: true; Layout.minimumHeight: 24
@@ -170,7 +171,7 @@ GridLayout {
                                                               : summaryEditor
         if (compact && (editor === listEditor || editor === codeEditor
                         || editor === matrixEditor || editor === curveEditor
-                        || editor === gradientEditor))
+                        || editor === gradientEditor || editor === filterEditor))
             return summaryEditor
         return editor
     }
@@ -230,6 +231,7 @@ GridLayout {
         case "Color": return colorEditor
         case "AnimationChannel": return curveEditor
         case "Gradient": return gradientEditor
+        case "FilterCurve": return filterEditor
         case "Vector2f": return vec2Editor
         case "Vector3f": return vec3Editor
         case "Vector4f": return vec4Editor
@@ -299,6 +301,10 @@ GridLayout {
         case "Gradient": {
             var stops = (v?.stops ?? []).length
             return stops + (stops === 1 ? " stop" : " stops")
+        }
+        case "FilterCurve": {
+            var filters = (v?.bands ?? []).length
+            return filters + (filters === 1 ? " filter" : " filters")
         }
         case "ref": return prop.valueName ?? "None"
         case "list": return "(" + (prop.value ?? []).length + ")"
@@ -876,6 +882,15 @@ GridLayout {
             syncKey: field.revisionKey; forceSyncKey: field.objectKey
             stops: prop.value?.stops ?? []
             onCommit: stops => field.doCommit({stops: stops})
+            onEditBegin: field.doEditBegin()
+            onEditEnd: field.doEditEnd()
+        } }
+
+    Component { id: filterEditor
+        PhFilterField {
+            syncKey: field.revisionKey; forceSyncKey: field.objectKey
+            bands: prop.value?.bands ?? []
+            onCommit: bands => field.doCommit({bands: bands})
             onEditBegin: field.doEditBegin()
             onEditEnd: field.doEditEnd()
         } }

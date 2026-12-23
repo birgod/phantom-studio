@@ -18,6 +18,7 @@
 #include <graph/PhGraphPort.hpp>
 #include <graph/PhSignalChainBuilder.hpp>
 #include <graph/PhSignalGraphNode.hpp>
+#include <graph/nodes/signal/PhSignalBandNodes.hpp>
 #include <graph/nodes/signal/PhSignalBiquadNode.hpp>
 #include <graph/nodes/signal/PhSignalChannelNodes.hpp>
 #include <graph/nodes/signal/PhSignalClipPlayerNode.hpp>
@@ -28,6 +29,7 @@
 #include <graph/nodes/signal/PhSignalDistortionNodes.hpp>
 #include <graph/nodes/signal/PhSignalDynamicsNodes.hpp>
 #include <graph/nodes/signal/PhSignalEnvelopeNode.hpp>
+#include <graph/nodes/signal/PhSignalEqualizerNode.hpp>
 #include <graph/nodes/signal/PhSignalFormulaNode.hpp>
 #include <graph/nodes/signal/PhSignalGainNode.hpp>
 #include <graph/nodes/signal/PhSignalMeterNodes.hpp>
@@ -50,6 +52,7 @@
 #include <resource/audio/PhMicrophoneResource.hpp>
 #include <resource/control/PhTableResource.hpp>
 #include <scene/graph/PhGraphScene.hpp>
+#include <serialization/PhReflectionArchive.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -431,6 +434,131 @@ TEST(PhSignalNodesTest, TheFilterRaisesAndLowersParts) {
     EXPECT_NEAR(level(PhSignalFilterType::AllPass, hz), 1.0f, 0.02f) << hz;
 }
 
+// What is drawn of a curve is what is heard of it.
+TEST(PhSignalNodesTest, AnEqualizerDoesWhatItsCurveSays) {
+  const PhAudioFilterCurve curve(
+      {{PhAudioFilterType::HighPass, 100.0f, 0.0f, 0.707f, 24},
+       {PhAudioFilterType::Peak, 1000.0f, 9.0f, 2.0f},
+       {PhAudioFilterType::HighShelf, 5000.0f, -12.0f, 0.707f},
+       {PhAudioFilterType::Peak, 300.0f, 24.0f, 1.0f, 12, false}});
+  for (const float hz : {50.0f, 100.0f, 300.0f, 1000.0f, 5000.0f, 12000.0f}) {
+    Patch patch;
+    auto *equalizer = patch.add<PhSignalEqualizerNode>();
+    equalizer->setCurve(curve);
+    equalizer->setGain(-3.0f);
+    patch.wire(patch.in, "out", equalizer, "in");
+    patch.wire(equalizer, "out", patch.out, "in");
+    // The last second: it has settled.
+    const Sound sound = patch.play(tone(hz, 0.1f, 2 * kRate));
+    const Sound settled(sound.end() - 2 * kRate, sound.end());
+    EXPECT_NEAR(20.0 * std::log10(strength(settled, hz) / 0.1),
+                curve.decibels(hz, kRate) - 3.0, 0.1)
+        << hz;
+  }
+}
+
+TEST(PhSignalNodesTest, ASteepPassIsFlatUpToItsCorner) {
+  for (const int slope : {12, 24, 36, 48}) {
+    const PhAudioFilterBand low{PhAudioFilterType::LowPass, 1000.0f, 0.0f,
+                                0.70710678f, slope};
+    EXPECT_NEAR(low.decibels(1000.0, kRate), -3.01, 0.01) << slope;
+    EXPECT_NEAR(low.decibels(100.0, kRate), 0.0, 0.01) << slope;
+    EXPECT_NEAR(low.decibels(2000.0, kRate) - low.decibels(4000.0, kRate),
+                slope, slope * 0.08)
+        << slope;
+  }
+}
+
+// Moved, switched and added while a tone is heard: no step in it is larger
+// than the tone's own.
+TEST(PhSignalNodesTest, AnEqualizerIsChangedWithoutAClick) {
+  Patch patch;
+  auto *equalizer = patch.add<PhSignalEqualizerNode>();
+  patch.wire(patch.in, "out", equalizer, "in");
+  patch.wire(equalizer, "out", patch.out, "in");
+  const Sound sound = tone(200.0f, 0.1f, kRate);
+  const float before = peakOf(patch.play(sound));
+  EXPECT_NEAR(before, 0.1f, 1e-3f) << "flat, to begin with";
+
+  const PhAudioFilterBand bell{PhAudioFilterType::Peak, 200.0f, 12.0f, 1.0f};
+  PhAudioFilterBand off = bell;
+  off.enabled = false;
+  PhAudioFilterBand far = bell;
+  far.frequency = 4000.0f;
+  far.gain = -12.0f;
+  float last = 0.0f;
+  float step = 0.0f;
+  // A second is a whole number of its turns, so the tone goes on.
+  for (const auto &bands : std::vector<std::vector<PhAudioFilterBand>>{
+           {bell}, {far}, {bell, bell}, {off, bell}, {}}) {
+    equalizer->setCurve(PhAudioFilterCurve(bands));
+    const Sound heard = patch.play(sound);
+    for (int f = 0; f < kRate; ++f) {
+      step = std::max(step, std::abs(left(heard, f) - last));
+      last = left(heard, f);
+    }
+  }
+  // 24 dB up it is 1.6 high and 0.042 a frame at its steepest.
+  EXPECT_LT(step, 0.05f);
+  EXPECT_NEAR(peakOf(patch.play(sound)), 0.1f, 1e-3f) << "none is flat";
+}
+
+TEST(PhSignalNodesTest, FiltersAndBandsAreKeptInAFile) {
+  PhSignalEqualizerNode equalizer;
+  equalizer.setCurve(PhAudioFilterCurve(
+      {{PhAudioFilterType::HighPass, 80.0f, 0.0f, 0.9f, 48},
+       {PhAudioFilterType::Notch, 440.0f, 0.0f, 12.0f, 12, false}}));
+  PhSignalEqualizerNode read;
+  PhReflectionArchive::load(
+      &read, read.typeInfo(),
+      PhReflectionArchive::save(&equalizer, equalizer.typeInfo()));
+  EXPECT_EQ(read.curve(), equalizer.curve());
+
+  PhSignalMultibandCompressorNode compressor;
+  compressor.setBands({{.upTo = 300.0f, .ratio = 8.0f}, {.makeup = 4.0f}});
+  PhSignalMultibandCompressorNode other;
+  PhReflectionArchive::load(
+      &other, other.typeInfo(),
+      PhReflectionArchive::save(&compressor, compressor.typeInfo()));
+  EXPECT_EQ(other.bands(), compressor.bands());
+}
+
+TEST(PhSignalNodesTest, ACurveKeepsToWhatAFilterCanBe) {
+  PhAudioFilterBand odd;
+  odd.frequency = std::numeric_limits<float>::quiet_NaN();
+  odd.gain = 1000.0f;
+  odd.q = 0.0f;
+  odd.slope = 30;
+  const PhAudioFilterCurve curve(std::vector<PhAudioFilterBand>(20, odd));
+  ASSERT_EQ(curve.bands().size(), PhAudioFilterCurve::kMostBands);
+  EXPECT_EQ(curve.bands()[0].frequency, 1000.0f);
+  EXPECT_EQ(curve.bands()[0].gain, 60.0f);
+  EXPECT_GT(curve.bands()[0].q, 0.0f);
+  EXPECT_EQ(curve.bands()[0].slope, 36);
+}
+
+// Taken apart and put together again it is as loud as it was, everywhere.
+TEST(PhSignalNodesTest, ACrossoversPartsMakeTheWhole) {
+  const auto level = [](float hz, bool low, bool high) {
+    Patch patch;
+    auto *crossover = patch.add<PhSignalCrossoverNode>();
+    crossover->setFrequency(1000.0f);
+    patch.wire(patch.in, "out", crossover, "in");
+    if (low)
+      patch.wire(crossover, "low", patch.out, "in");
+    if (high)
+      patch.wire(crossover, "high", patch.out, "in");
+    const Sound sound = patch.play(tone(hz, 0.1f, kRate / 2));
+    return peakOf(Sound(sound.begin() + kRate / 2, sound.end())) / 0.1f;
+  };
+  for (const float hz : {60.0f, 700.0f, 1000.0f, 1400.0f, 9000.0f})
+    EXPECT_NEAR(level(hz, true, true), 1.0f, 0.01f) << hz;
+  EXPECT_NEAR(level(1000.0f, true, false), 0.5f, 0.01f);
+  EXPECT_NEAR(level(1000.0f, false, true), 0.5f, 0.01f);
+  EXPECT_LT(level(4000.0f, true, false), 0.01f);
+  EXPECT_LT(level(250.0f, false, true), 0.01f);
+}
+
 TEST(PhSignalNodesTest, TheStateVariableFilterSplitsTheSound) {
   const auto level = [](const char *output, float hz) {
     return levelAt<PhSignalStateVariableNode>(hz, output, [](auto &) {});
@@ -608,6 +736,73 @@ TEST(PhSignalNodesTest, ACompressorTurnsDownWhatIsPastTheThreshold) {
   };
   EXPECT_NEAR(level(0.01f), -40.0f, 0.1f) << "below it nothing happens";
   EXPECT_NEAR(level(1.0f), -15.0f, 0.1f) << "20 past it are 5";
+}
+
+TEST(PhSignalNodesTest, AMultibandCompressorTurnsDownOnlyWhatIsLoud) {
+  Patch patch;
+  auto *compressor = patch.add<PhSignalMultibandCompressorNode>();
+  auto bands = compressor->bands();
+  ASSERT_EQ(bands.size(), 4u);
+  for (auto &band : bands) {
+    band.threshold = -20.0f;
+    band.ratio = 4.0f;
+    band.attack = 0.001f;
+    band.release = 1.0f;
+  }
+  compressor->setBands(bands);
+  compressor->setKnee(0.0f);
+  patch.wire(patch.in, "out", compressor, "in");
+  patch.wire(compressor, "out", patch.out, "in");
+  // A loud low one and a quiet high one.
+  Sound sound = tone(30.0f, 0.8f, kRate);
+  const Sound quiet = tone(3000.0f, 0.05f, kRate);
+  for (size_t i = 0; i < sound.size(); ++i)
+    sound[i] += quiet[i];
+  const Sound heard = patch.play(sound);
+  const Sound settled(heard.begin() + kRate, heard.end());
+  EXPECT_NEAR(strength(settled, 3000.0), 0.05, 0.002);
+  // 18 dB past it are 4.5.
+  EXPECT_NEAR(20.0 * std::log10(strength(settled, 30.0)), -15.5, 1.0);
+
+  // One alone, and none of the others.
+  compressor->setSolo(3);
+  patch.play(sound);
+  const Sound alone = patch.play(sound);
+  // A little of it is in the parts beside it.
+  EXPECT_NEAR(strength(alone, 3000.0), 0.05, 0.005);
+  EXPECT_LT(strength(alone, 30.0), 1e-4);
+}
+
+// With nothing past its threshold it changes nothing, wherever it is taken
+// apart: also where two of its corners are one, or in the wrong order.
+TEST(PhSignalNodesTest, AMultibandCompressorsPartsMakeTheWhole) {
+  const auto level = [](float hz, const std::vector<float> &corners) {
+    return levelAt<PhSignalMultibandCompressorNode>(
+        hz, "out", [&](PhSignalMultibandCompressorNode &node) {
+          std::vector<PhSignalCompressorBand> bands;
+          for (const float corner : corners)
+            bands.push_back({.upTo = corner, .threshold = 0.0f});
+          bands.push_back({.threshold = 0.0f});
+          node.setBands(bands);
+          node.setKnee(0.0f);
+        });
+  };
+  for (const float hz : {60.0f, 120.0f, 500.0f, 1000.0f, 3000.0f, 9000.0f}) {
+    EXPECT_NEAR(level(hz, {}), 1.0f, 0.03f) << hz;
+    EXPECT_NEAR(level(hz, {120.0f, 1000.0f, 6000.0f}), 1.0f, 0.05f) << hz;
+    EXPECT_NEAR(level(hz, {100.0f, 300.0f, 900.0f, 2700.0f, 8000.0f}), 1.0f,
+                0.05f)
+        << hz;
+    EXPECT_NEAR(level(hz, {1000.0f, 1000.0f, 200.0f}), 1.0f, 0.05f) << hz;
+  }
+}
+
+TEST(PhSignalNodesTest, AMultibandCompressorHasOneBandAtTheLeast) {
+  PhSignalMultibandCompressorNode node;
+  node.setBands({});
+  EXPECT_EQ(node.bands().size(), 1u);
+  node.setBands(std::vector<PhSignalCompressorBand>(9));
+  EXPECT_EQ(node.bands().size(), 6u);
 }
 
 TEST(PhSignalNodesTest, ACompressorFollowsItsKey) {

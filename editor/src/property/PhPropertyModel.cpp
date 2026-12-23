@@ -26,6 +26,7 @@
 #include <asset/PhAssetTypeDesc.hpp>
 #include <asset/preview/PhPreviewServer.hpp>
 #include <audio/PhAudioPlayer.hpp>
+#include <audio/dsp/PhAudioFilter.hpp>
 #include <command/PhCommandServer.hpp>
 #include <command/PhReflectedCommand.hpp>
 #include <command/component/PhAddComponentCommand.hpp>
@@ -3727,7 +3728,8 @@ std::shared_ptr<Matrix> phMatrixFromMap(const PhVariant &current,
 // A value made of lists of values, which its editor sends back whole. It
 // crosses as the engine's own JSON of it, both ways.
 static bool isShapedValue(const std::type_info &type) {
-  return type == typeid(PhAnimationChannel) || type == typeid(PhGradient);
+  return type == typeid(PhAnimationChannel) || type == typeid(PhGradient) ||
+         type == typeid(PhAudioFilterCurve);
 }
 
 QString phVariantTypeName(const PhVariant &v) {
@@ -3780,6 +3782,8 @@ QString phVariantTypeName(const PhVariant &v) {
       return "AnimationChannel";
     if (ti == typeid(PhGradient))
       return "Gradient";
+    if (ti == typeid(PhAudioFilterCurve))
+      return "FilterCurve";
     return "object";
   }
   default:

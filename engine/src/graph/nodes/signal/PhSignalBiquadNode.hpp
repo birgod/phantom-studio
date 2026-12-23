@@ -1,27 +1,15 @@
 #pragma once
 
+#include "audio/dsp/PhAudioFilter.hpp"
 #include "graph/PhSignalGraphNode.hpp"
 #include "reflection/PhApi.hpp"
 
 #include <memory>
 
-enum class PhSignalFilterType {
-  LowPass,
-  HighPass,
-  BandPass,
-  Notch,
-  AllPass, // every frequency as loud as it was, and turned around the corner
-  // These raise or lower a part by `gain`: a band, what is below the corner,
-  // what is above it. A few in a row are an equaliser.
-  Peak,
-  LowShelf,
-  HighShelf,
-};
+using PhSignalFilterType = PhAudioFilterType;
 
-// A second-order filter, the shape every tone control is made of. Coefficients
-// follow the Audio EQ Cookbook, which is the form these are published in --
-// naming them anything else would only make the reference harder to check
-// against.
+// One filter (PhAudioBiquad), with a corner that can be moved while it plays.
+// Several in a row, drawn as what they do together: Equalizer.
 class PH_API PhSignalBiquadNode : public PhSignalGraphNode {
 private:
   struct Impl;
