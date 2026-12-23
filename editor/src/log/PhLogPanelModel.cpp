@@ -14,6 +14,7 @@
 #include <QMenu>
 #include <QWidget>
 #include <algorithm>
+#include <utility>
 
 PhLogPanelModel::PhLogPanelModel(QObject *parent) : QAbstractListModel(parent) {
   // Severity tints come from the theme, and the view caches them per row, so
@@ -107,20 +108,29 @@ void PhLogPanelModel::appendEntry(int level, const QString &time,
   if (category.isEmpty() && !file.isEmpty())
     category = QStringLiteral("Script");
 
-  const qint64 seq = _base + _entries.size();
-  _entries.append({seq, level, time, message, category, file, line});
   ++_counts[bucketOf(level)];
-  if (_categoryCounts[category]++ == 0)
-    emit categoriesChanged();
   if (bucketOf(level) != Info)
     _lastProblem = {{"message", message},
                     {"isError", bucketOf(level) == Error}};
   emit levelCountsChanged();
   if (bucketOf(level) == Error)
     emit errorAppended();
+  append({0, level, time, message, category, file, line, false});
+}
 
-  if (accepts(_entries.back()))
-    addRow(_entries.back(), true);
+void PhLogPanelModel::appendTyped(int level, const QString &time,
+                                  const QString &message) {
+  append({0, level, time, message, QStringLiteral("Prompt"), {}, 0, true});
+}
+
+void PhLogPanelModel::append(PhLogEntry added) {
+  added.seq = _base + _entries.size();
+  _entries.append(std::move(added));
+  const PhLogEntry &e = _entries.back();
+  if (_categoryCounts[e.category]++ == 0)
+    emit categoriesChanged();
+  if (accepts(e))
+    addRow(e, true);
   trimHistory();
 }
 
@@ -357,7 +367,8 @@ int PhLogPanelModel::rowOf(qint64 seq) const {
 }
 
 bool PhLogPanelModel::accepts(const PhLogEntry &e) const {
-  if (!_shown[bucketOf(e.level)] || _hiddenCategories.contains(e.category))
+  if ((!e.typed && !_shown[bucketOf(e.level)]) ||
+      _hiddenCategories.contains(e.category))
     return false;
   if (_filterText.isEmpty())
     return true;
@@ -390,7 +401,7 @@ void PhLogPanelModel::rebuild() {
 }
 
 void PhLogPanelModel::addRow(const PhLogEntry &e, bool notify) {
-  if (_collapse) {
+  if (_collapse && !e.typed) {
     const auto key = qMakePair(e.level, e.message);
     if (auto it = _groupRows.constFind(key); it != _groupRows.cend()) {
       Row &row = _rows[*it];
@@ -429,7 +440,8 @@ void PhLogPanelModel::trimHistory() {
   bool categoriesGone = false;
   for (qsizetype i = 0; i < drop; ++i) {
     const PhLogEntry &e = _entries[i];
-    --_counts[bucketOf(e.level)];
+    if (!e.typed)
+      --_counts[bucketOf(e.level)];
     if (--_categoryCounts[e.category] == 0) {
       _categoryCounts.remove(e.category);
       categoriesGone = true;

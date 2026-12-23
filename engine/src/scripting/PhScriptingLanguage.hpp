@@ -12,7 +12,7 @@ class PhScriptDomain;
 // language does not, but defines classes. Capabilities let both live behind one
 // interface instead of pretending every language is a REPL.
 struct PH_API PhScriptLanguageCaps {
-  bool evaluate = false;   // run a string (console, expression node)
+  bool evaluate = false;   // run a string (prompt, expression node)
   bool classes = false;    // define classes the engine can instantiate
   bool imports = false;    // modules may reference each other
   bool hotReload = false;  // a module can be replaced while running
@@ -35,7 +35,7 @@ public:
   virtual ~PhScriptingLanguage() = default;
   virtual const std::string &name() = 0;
   // The primary extension, used when one has to be named (a New Script file,
-  // the language list in the console).
+  // the language list).
   virtual const std::string &extension() = 0;
   // Every extension this language claims. Defaults to just the primary one, so
   // a backend only overrides it when it has alternates (.py / .pyw).

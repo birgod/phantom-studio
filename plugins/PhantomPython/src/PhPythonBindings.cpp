@@ -2951,9 +2951,8 @@ void PhPythonBindings::initializeModule() {
 // Send print() to the engine log instead of the process stdout.
 //
 // Without this a script's output only exists in the terminal the editor was
-// launched from -- which for a GUI build is nowhere at all. The console's own
-// capture still swaps these out while it runs a statement, so what the user
-// typed is answered in the console rather than the log.
+// launched from -- which for a GUI build is nowhere at all. Running a string
+// swaps these out meanwhile: what it printed is in its result.
 void PhPythonBindings::flushOutput() { g_output.flush(); }
 
 void PhPythonBindings::installOutputStreams() {

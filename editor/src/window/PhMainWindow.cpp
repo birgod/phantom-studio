@@ -10,10 +10,10 @@
 #include "common/PhIconProvider.hpp"
 #include "common/PhLiveImageProvider.hpp"
 #include "common/PhSelectionModel.hpp"
-#include "console/PhConsoleModel.hpp"
 #include "graph/PhGraphModel.hpp"
 #include "history/PhCommandHistoryModel.hpp"
 #include "log/PhLogPanelModel.hpp"
+#include "log/PhLogPrompt.hpp"
 #include "log/PhQtLogSink.hpp"
 #include "network/PhNetworkServer.hpp"
 #include "outliner/PhOutlinerModel.hpp"
@@ -309,8 +309,6 @@ QString panelIconName(const QString &key) {
     return "report";
   if (key == "history")
     return "history";
-  if (key == "console")
-    return "terminal-2";
   if (key == "Mapping")
     return "layout-board-split";
   if (key == "timeline")
@@ -534,11 +532,11 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   _outlinerModel->setSceneOrderProvider([this] { return sceneTabOrder(); });
   _propertyModel = new PhPropertyModel(this);
   _logModel = new PhLogPanelModel(this);
+  _logPrompt = new PhLogPrompt(_logModel, this);
   _historyModel = new PhCommandHistoryModel(this);
   _sceneFlowModel = new PhSceneFlowModel(this);
   _statusBarModel = new PhStatusBarModel(_logModel, this);
   _performanceModel = new PhPerformanceModel(_selection, this);
-  _consoleModel = new PhConsoleModel(this);
   // Before a project opens: its packages must wait for approval from the
   // first job on.
   _packagesModel = new PhPackagesModel(this);
@@ -914,7 +912,7 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   // The middle, between the outliner and the properties, with the other tool
   // tabs; the documents open above it (documentPlacement).
   _logPanel = createPanel(kLogPanel, tr("Log"), "qrc:/src/log/LogPanel.qml",
-                          {{"logModel", _logModel}},
+                          {{"logModel", _logModel}, {"logPrompt", _logPrompt}},
                           inWorkspace(kMainWorkspace, DockArea::Center));
   connect(_logModel, &PhLogPanelModel::sourceRequested, this,
           &PhMainWindow::openSourceLocation);
@@ -947,10 +945,6 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   createPanel(QStringLiteral("history"), tr("History"),
               "qrc:/src/history/CommandHistoryPanel.qml",
               {{"historyModel", _historyModel}},
-              besidePanel(kLogPanel, DockArea::Center));
-  createPanel(QStringLiteral("console"), tr("Console"),
-              "qrc:/src/console/ConsolePanel.qml",
-              {{"consoleModel", _consoleModel}},
               besidePanel(kLogPanel, DockArea::Center));
   // The Timeline panel edits a Timeline component's tracks, and an Animation
   // component's (or node's) clip as one of them.

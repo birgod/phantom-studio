@@ -150,8 +150,8 @@ public:
   virtual std::unique_ptr<PhScriptInstance>
   instantiate(const std::string &className, PhObject *host) = 0;
 
-  // Free-form evaluation, for the console and the graph's expression node.
-  // Only meaningful when the language declares `evaluate`.
+  // Free-form evaluation, for the editor's prompt and the graph's expression
+  // node. Only meaningful when the language declares `evaluate`.
   virtual PhScriptResult evaluate(const std::string &code,
                                   const PhScriptContext &context);
 

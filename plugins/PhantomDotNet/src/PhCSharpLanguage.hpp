@@ -8,7 +8,7 @@
 // C# as a scripting language for the engine.
 //
 // A compiled language, so it declares no `evaluate`: there is no expression to
-// run without a build, and pretending otherwise would leave the console and the
+// run without a build, and pretending otherwise would leave the prompt and the
 // expression node offering something that cannot work. Everything else a script
 // asset needs -- classes, references between scripts, hot reload -- it does
 // have.

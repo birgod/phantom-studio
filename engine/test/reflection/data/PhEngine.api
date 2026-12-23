@@ -6664,43 +6664,6 @@ type SceneGraph.TimelineMarkerNode : GraphNode
 type SceneGraph.TransportNode : GraphNode
   constructor()
   property targetId: string
-type Scripting.ConsoleEntry
-  constructor()
-  property diagnostic: string
-  property error: string
-  property input: string
-  property language: string
-  property output: string
-  property sequence: unsigned long
-  property success: bool
-  property value: Variant
-type Scripting.ConsoleServer : Subsystem
-  constructor()
-  method closeAllSessions() -> void
-  method closeSession(id: string) -> void
-  method createSession(id: string) -> ConsoleSession
-  method finalize() -> void
-  method findSession(id: string) -> ConsoleSession
-  method initialize() -> bool
-  method sessionIds() -> List<string>
-type Scripting.ConsoleSession : Object
-  constructor()
-  method clear() -> void
-  method complete(code: string, cursor: long = default) -> ScriptCompletionResult
-  method lastEntry() -> ConsoleEntry
-  method runPrelude() -> ScriptResult
-  method snapshot() -> ConsoleSnapshot
-  method submit(code: string) -> ConsoleEntry
-  method submitWithContext(code: string, context: ScriptContext) -> ConsoleEntry
-  property entries: List<ConsoleEntry> [readonly]
-  property language: string
-  property maxEntries: unsigned long
-  property prelude: string
-  property prompt: string
-type Scripting.ConsoleSnapshot
-  constructor()
-  property entries: List<ConsoleEntry>
-  property nextSequence: unsigned long
 type Scripting.ScriptClass
   constructor()
   method hasMethod(name: string) -> bool

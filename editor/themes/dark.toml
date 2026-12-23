@@ -279,11 +279,6 @@ warn = "#dcdcaa"
 error = "$red"
 critical = "#ff0000"
 
-# Console transcript entries: a faint success/failure tint on the row border.
-[color.console]
-okBorder = "#2d3a32"
-failBorder = "#4a2b2b"
-
 # Inline callout banners (agent approvals, notices). Tinted surfaces rather
 # than plain panels, so they carry their own background/border/text triple.
 [color.banner]

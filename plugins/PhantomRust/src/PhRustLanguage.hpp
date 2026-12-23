@@ -8,7 +8,7 @@
 // Rust as a scripting language for the engine.
 //
 // A compiled language, so it declares no `evaluate`: there is no expression to
-// run without a build, and pretending otherwise would leave the console
+// run without a build, and pretending otherwise would leave the prompt
 // offering something that cannot work. Completion is not declared either --
 // rust-analyzer is what answers that, through the editor's LSP client, and a
 // backend claiming it would put a second, worse answer in front of the same

@@ -100,10 +100,6 @@ function = "#7a6a20"
 warn = "#8a6d0a"
 critical = "#b00000"
 
-[color.console]
-okBorder = "#bcd9c4"
-failBorder = "#e5bdbd"
-
 [color.banner]
 warningBackground = "#fdf3d6"
 warningBorder = "#d8b64a"

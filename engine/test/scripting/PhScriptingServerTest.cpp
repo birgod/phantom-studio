@@ -36,6 +36,15 @@ public:
     return PhScriptingLanguage::runFile(path);
   }
 
+  PhScriptCompletionResult complete(const std::string &code,
+                                    int64_t cursor) override {
+    lastCode = code;
+    PhScriptCompletion item;
+    item.text = "helloWorld";
+    item.replacementEnd = cursor;
+    return PhScriptCompletionResult::ok({item});
+  }
+
   std::string lastCode;
   std::string lastPath;
   PhScriptContext lastContext;
@@ -98,6 +107,24 @@ TEST(PhScriptingServerTest, RunStringWithContextPassesValues) {
   EXPECT_TRUE(language->lastContext.hasValue("answer"));
   EXPECT_EQ(language->lastContext.value("answer").toInteger(), 42);
   EXPECT_EQ(language->lastContext.value("label").toString(), "hello");
+}
+
+TEST(PhScriptingServerTest, CompletionIsTheLanguagesOwn) {
+  PhScriptingServer server;
+  ASSERT_TRUE(server.initialize());
+
+  auto language = std::make_shared<TestLanguage>();
+  server.registerLanguage(language);
+
+  const PhScriptCompletionResult result =
+      server.completeWithContext("hello", "test", 3, {});
+  ASSERT_TRUE(result.success) << result.diagnostic;
+  ASSERT_EQ(result.items.size(), 1u);
+  EXPECT_EQ(result.items.front().text, "helloWorld");
+  EXPECT_EQ(result.items.front().replacementEnd, 3);
+  EXPECT_EQ(language->lastCode, "hello");
+
+  EXPECT_FALSE(server.completeWithContext("hello", "missing", 3, {}).success);
 }
 
 TEST(PhScriptingServerTest, LanguageForExtensionUsesRegisteredBackend) {

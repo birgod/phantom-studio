@@ -26,8 +26,6 @@
 #include <scene/PhSceneServer.hpp>
 #include <scene/composite/PhLayer.hpp>
 #include <scene/composite/PhLayerComponent.hpp>
-#include <scripting/PhConsoleServer.hpp>
-#include <scripting/PhConsoleSession.hpp>
 #include <scripting/PhScriptHost.hpp>
 #include <scripting/PhScriptInstance.hpp>
 #include <scripting/PhScriptMeta.hpp>
@@ -90,9 +88,87 @@ private:
   int _probe = 0;
 };
 
+// An object with a bit of everything a binding has to carry: properties that
+// are written and one that is not, methods with and without arguments, records
+// and lists returned. It runs Python in globals of its own.
+class PhPythonRunner : public PhObject {
+public:
+  std::string language = "python";
+  std::string label;
+
+  const std::vector<PhScriptResult> &results() const { return _results; }
+
+  PhScriptResult submit(const std::string &code) {
+    return submitWithContext(code, {});
+  }
+  PhScriptResult submitWithContext(const std::string &code,
+                                   const PhScriptContext &context) {
+    _results.push_back(
+        server().runStringWithContext(code, language, scoped(context)));
+    return _results.back();
+  }
+  PhScriptCompletionResult complete(const std::string &code, int64_t cursor) {
+    return server().completeWithContext(code, language, cursor, scoped({}));
+  }
+  void clearResults() { _results.clear(); }
+
+private:
+  static PhScriptingServer &server() {
+    return PhEngine::instance().getSubsystem<PhScriptingServer>();
+  }
+  PhScriptContext scoped(PhScriptContext context) const {
+    context.setValue(PhScriptContext::ScopeName, "runner:" + id());
+    return context;
+  }
+
+  std::vector<PhScriptResult> _results;
+};
+
+// Hands out objects it keeps.
+class PhPythonRunnerPool : public PhObject {
+public:
+  std::shared_ptr<PhPythonRunner> createRunner(const std::string &id) {
+    auto &runner = _runners[id];
+    if (!runner)
+      runner = std::make_shared<PhPythonRunner>();
+    return runner;
+  }
+  std::shared_ptr<PhPythonRunner> findRunner(const std::string &id) const {
+    const auto it = _runners.find(id);
+    return it != _runners.end() ? it->second : nullptr;
+  }
+
+private:
+  std::map<std::string, std::shared_ptr<PhPythonRunner>> _runners;
+};
+
 void registerPythonBindingProbe() {
   static std::once_flag once;
   std::call_once(once, [] {
+    PhType<PhPythonRunner>("PythonRunner")
+        .module("Scripting")
+        .constructor<>()
+        .base<PhObject>()
+        .property("language", &PhPythonRunner::language)
+        .property("label", &PhPythonRunner::label)
+        .readOnlyProperty("results", &PhPythonRunner::results)
+        .method("submit", &PhPythonRunner::submit)
+        .params({"code"})
+        .method("submitWithContext", &PhPythonRunner::submitWithContext)
+        .params({"code", "context"})
+        .method("complete", &PhPythonRunner::complete)
+        .params({"code", "cursor"})
+        .defaults({-1})
+        .method("clearResults", &PhPythonRunner::clearResults);
+    PhType<PhPythonRunnerPool>("PythonRunnerPool")
+        .module("Scripting")
+        .constructor<>()
+        .base<PhObject>()
+        .method("createRunner", &PhPythonRunnerPool::createRunner)
+        .params({"id"})
+        .method("findRunner", &PhPythonRunnerPool::findRunner)
+        .params({"id"});
+
     PhType<PhThreadProbeComponent>("ThreadProbeComponent")
         .constructor<>()
         .base<PhComponent3d>()
@@ -162,8 +238,8 @@ TEST_F(PhantomPythonTest, PrintReachesTheEngineLog) {
   auto sink = std::make_shared<PhPythonLogProbe>();
   PhLog::addSink(sink);
 
-  // Not through runString: the console captures its own output, so this has to
-  // be a call the way a lifecycle hook arrives.
+  // Not through runString: that captures the output for its result, so this has
+  // to be a call the way a lifecycle hook arrives.
   auto domain = scriptingServer->domain("python");
   ASSERT_NE(domain, nullptr);
 
@@ -1497,7 +1573,7 @@ print("SUCCESS: PhantomEngine module imported")
 
 TEST_F(PhantomPythonTest, RunStringAutoImportsPhEngineModule) {
   PhScriptResult result = scriptingServer->runString(
-      "PhantomEngine.has_type('ConsoleSession')", "python");
+      "PhantomEngine.has_type('PythonRunner')", "python");
 
   ASSERT_TRUE(result.success) << result.diagnostic;
   EXPECT_TRUE(result.value.toBool());
@@ -1555,8 +1631,8 @@ TEST_F(PhantomPythonTest, ReflectionIntrospection) {
 import PhantomEngine
 
 types = PhantomEngine.list_types()
-assert "ConsoleSession" in types
-assert PhantomEngine.has_type("ConsoleSession")
+assert "PythonRunner" in types
+assert PhantomEngine.has_type("PythonRunner")
 assert not PhantomEngine.has_type("__missing_type__")
 graph_node_types = PhantomEngine.list_types(base="GraphNode", constructible_only=True,
                                        include_abstract=False)
@@ -1575,8 +1651,8 @@ try:
 except RuntimeError as e:
     assert "Base" in str(e)
 
-desc = PhantomEngine.describe_type("ConsoleSession")
-assert desc["name"] == "ConsoleSession"
+desc = PhantomEngine.describe_type("PythonRunner")
+assert desc["name"] == "PythonRunner"
 assert "Reflected Phantom type" in desc["doc"]
 assert desc["singleton"] is False
 assert desc["container"] is False
@@ -1584,28 +1660,28 @@ assert desc["containerKind"] is None
 assert desc["baseTypes"] == desc["bases"]
 assert isinstance(desc["metadata"], dict)
 assert len(desc["constructors"]) >= 1
-assert "ConsoleSession(" in desc["constructors"][0]["signature"]
+assert "PythonRunner(" in desc["constructors"][0]["signature"]
 assert desc["constructors"][0]["textSignature"].startswith("(")
 
 properties = {p["name"]: p for p in desc["properties"]}
 assert "language" in properties
-assert "prelude" in properties
-assert properties["entries"]["readOnly"] is True
+assert "label" in properties
+assert properties["results"]["readOnly"] is True
 assert "pythonType" in properties["language"]
 assert "Reflected" in properties["language"]["doc"], properties["language"]
 assert isinstance(properties["language"]["metadata"], dict)
 
 methods = {m["name"]: m for m in desc["methods"]}
 assert "submit" in methods
-assert "run_prelude" in methods
+assert "clear_results" in methods
 assert methods["submit"]["static"] is False
 assert len(methods["submit"]["parameters"]) == 1
 assert methods["submit"]["parameters"][0]["pythonType"] == "str", methods["submit"]
 assert "submit(self, code: str)" in methods["submit"]["signature"], methods["submit"]
 assert methods["submit"]["textSignature"] == "(self, code)", methods["submit"]
 assert "Reflected instance method" in methods["submit"]["doc"], methods["submit"]
-assert methods["submit"]["pythonReturnType"] == "ConsoleEntry", methods["submit"]
-assert methods["submit"]["declaringType"] == "ConsoleSession"
+assert methods["submit"]["pythonReturnType"] == "ScriptResult", methods["submit"]
+assert methods["submit"]["declaringType"] == "PythonRunner"
 assert isinstance(methods["submit"]["metadata"], dict)
 assert isinstance(methods["submit"]["parameters"][0]["metadata"], dict)
 
@@ -1627,9 +1703,9 @@ assert "id" in all_properties
 assert all_properties["id"]["declaringType"] == "Object"
 assert all_properties["id"]["metadata"]["editorVisible"] is False
 
-session = PhantomEngine.Scripting.PhConsoleSession()
+session = PhantomEngine.Scripting.PhPythonRunner()
 session_repr = repr(session)
-assert "ConsoleSession" in session_repr
+assert "PythonRunner" in session_repr
 assert "id=" in session_repr
 assert str(session) == session_repr
 session_dir = dir(session)
@@ -1641,15 +1717,15 @@ assert "id" in PhantomEngine.property_names(session)
 assert "submit" in PhantomEngine.method_names(session)
 assert "is_instance_of" in PhantomEngine.method_names(session)
 assert "language" in PhantomEngine.property_names(session)
-assert "submit" in PhantomEngine.method_names("ConsoleSession")
+assert "submit" in PhantomEngine.method_names("PythonRunner")
 object_desc = PhantomEngine.describe_object(session)
-assert object_desc["name"] == "ConsoleSession"
+assert object_desc["name"] == "PythonRunner"
 assert object_desc["baseTypes"] == object_desc["bases"]
 assert isinstance(object_desc["metadata"], dict)
 object_methods = {m["name"]: m for m in object_desc["methods"]}
 assert "submit" in object_methods
 
-sequential_desc = PhantomEngine.describe_type(properties["entries"]["type"])
+sequential_desc = PhantomEngine.describe_type(properties["results"]["type"])
 assert sequential_desc["container"] is True, sequential_desc
 assert sequential_desc["containerKind"] == "sequential", sequential_desc
 assert sequential_desc["elementType"] is not None, sequential_desc
@@ -1659,14 +1735,14 @@ assert "pythonValueType" in sequential_desc
 
 language_property = PhantomEngine.describe_property(session, "language")
 assert language_property["name"] == "language"
-assert language_property["declaringType"] == "ConsoleSession"
+assert language_property["declaringType"] == "PythonRunner"
 assert language_property["readOnly"] is False
 assert "pythonType" in language_property
 assert "language:" in language_property["doc"]
 
-submit_method = PhantomEngine.describe_method("ConsoleSession", "submit")
+submit_method = PhantomEngine.describe_method("PythonRunner", "submit")
 assert submit_method["name"] == "submit"
-assert submit_method["declaringType"] == "ConsoleSession"
+assert submit_method["declaringType"] == "PythonRunner"
 assert len(submit_method["parameters"]) == 1
 assert submit_method["parameters"][0]["name"] == "code"
 assert submit_method["signature"] == methods["submit"]["signature"]
@@ -1702,17 +1778,17 @@ TEST_F(PhantomPythonTest, ReflectionDocstringsExposeSignatures) {
   PhScriptResult result = scriptingServer->runString(R"PY(
 import PhantomEngine
 
-type_doc = PhantomEngine.Scripting.PhConsoleSession.__doc__
-assert "ConsoleSession" in type_doc
+type_doc = PhantomEngine.Scripting.PhPythonRunner.__doc__
+assert "PythonRunner" in type_doc
 assert "submit(code:" in type_doc
 assert "language:" in type_doc
 
-method_doc = PhantomEngine.Scripting.PhConsoleSession.submit.__doc__
+method_doc = PhantomEngine.Scripting.PhPythonRunner.submit.__doc__
 assert "submit(self, code:" in method_doc
 assert "Reflected instance method" in method_doc
-assert PhantomEngine.Scripting.PhConsoleSession.submit.__text_signature__ == "(self, code)"
+assert PhantomEngine.Scripting.PhPythonRunner.submit.__text_signature__ == "(self, code)"
 
-property_doc = PhantomEngine.Scripting.PhConsoleSession.language.__doc__
+property_doc = PhantomEngine.Scripting.PhPythonRunner.language.__doc__
 assert "language:" in property_doc
 assert "read/write" in property_doc
 )PY",
@@ -1871,16 +1947,15 @@ date = PhantomEngine.Core.PhDateTime.from_unix_seconds(0)
 assert date.__class__.__name__ == "PhDateTime"
 assert date.to_iso8601().startswith("1970-")
 
-server = PhantomEngine.Scripting.PhConsoleServer()
-session = server.create_session("python-return-wrapper-test")
-assert session.__class__.__name__ == "PhConsoleSession"
+pool = PhantomEngine.Scripting.PhPythonRunnerPool()
+session = pool.create_runner("python-return-wrapper-test")
+assert session.__class__.__name__ == "PhPythonRunner"
 session.language = "python"
-session.prompt = "wrapped> "
-same_session = server.find_session("python-return-wrapper-test")
-assert same_session.__class__.__name__ == "PhConsoleSession"
+session.label = "wrapped"
+same_session = pool.find_runner("python-return-wrapper-test")
+assert same_session.__class__.__name__ == "PhPythonRunner"
 assert same_session.language == "python"
-assert same_session.prompt == "wrapped> "
-server.close_session("python-return-wrapper-test")
+assert same_session.label == "wrapped"
 )PY",
                                                      "python");
 
@@ -1891,15 +1966,15 @@ TEST_F(PhantomPythonTest, ReflectedMethodsAcceptKeywordArguments) {
   PhScriptResult result = scriptingServer->runString(R"PY(
 import PhantomEngine
 
-server = PhantomEngine.Scripting.PhConsoleServer()
-session = server.create_session(id="python-keyword-args-test")
+pool = PhantomEngine.Scripting.PhPythonRunnerPool()
+session = pool.create_runner(id="python-keyword-args-test")
 session.language = "python"
 
 entry = session.submit(code="print('keyword args ok')")
 assert entry.success
 assert "keyword args ok" in entry.output
 
-same = server.find_session(id="python-keyword-args-test")
+same = pool.find_runner(id="python-keyword-args-test")
 assert same.language == "python"
 
 try:
@@ -1909,8 +1984,6 @@ except RuntimeError as e:
     msg = str(e)
     assert "submit" in msg
     assert "unexpected keyword" in msg
-
-server.close_session(id="python-keyword-args-test")
 )PY",
                                                      "python");
 
@@ -2312,43 +2385,35 @@ raise RuntimeError('boom')
   EXPECT_NE(result.diagnostic.find("boom"), std::string::npos);
 }
 
-TEST_F(PhantomPythonTest, ConsoleSessionRunsPython) {
-  auto *consoleServer = PhEngine::instance().findSubsystem<PhConsoleServer>();
-  ASSERT_NE(consoleServer, nullptr);
+TEST_F(PhantomPythonTest, AScopeKeepsWhatRanInItAndSharesNothing) {
+  auto session = std::make_shared<PhPythonRunner>();
 
-  const std::string sessionId = "phantom-python-console-test";
-  consoleServer->closeSession(sessionId);
-  auto session = consoleServer->createSession(sessionId);
-  ASSERT_TRUE(session);
-  session->setLanguage("python");
-
-  PhConsoleEntry entry =
-      session->submit("__phantom_console_value = 6 * 7\n"
-                      "result = {'answer': __phantom_console_value, "
-                      "'label': 'console'}\n"
-                      "print(f'answer {__phantom_console_value}')");
+  PhScriptResult entry =
+      session->submit("__phantom_scope_value = 6 * 7\n"
+                      "result = {'answer': __phantom_scope_value, "
+                      "'label': 'scoped'}\n"
+                      "print(f'answer {__phantom_scope_value}')");
 
   ASSERT_TRUE(entry.success) << entry.diagnostic;
-  EXPECT_EQ(entry.language, "python");
   auto value = entry.value.getAs<std::map<std::string, PhVariant>>();
   ASSERT_TRUE(value);
   EXPECT_EQ(value->at("answer").toInteger(), 42);
-  EXPECT_EQ(value->at("label").toString(), "console");
+  EXPECT_EQ(value->at("label").toString(), "scoped");
   EXPECT_NE(entry.output.find("answer 42"), std::string::npos);
   EXPECT_TRUE(entry.error.empty());
   EXPECT_TRUE(entry.diagnostic.empty());
 
-  PhConsoleEntry second = session->submit("print(__phantom_console_value)");
+  PhScriptResult second = session->submit("print(__phantom_scope_value)");
   ASSERT_TRUE(second.success) << second.diagnostic;
   EXPECT_FALSE(second.value.isValid());
   EXPECT_NE(second.output.find("42"), std::string::npos);
 
-  PhConsoleEntry expression = session->submit("__phantom_console_value + 1");
+  PhScriptResult expression = session->submit("__phantom_scope_value + 1");
   ASSERT_TRUE(expression.success) << expression.diagnostic;
   EXPECT_EQ(expression.value.toInteger(), 43);
   EXPECT_TRUE(expression.output.empty());
 
-  PhConsoleEntry contextual =
+  PhScriptResult contextual =
       session->submitWithContext("print(label)\nvalue + 1", [&] {
         PhScriptContext context;
         context.setValue("value", int64_t(10));
@@ -2359,20 +2424,16 @@ TEST_F(PhantomPythonTest, ConsoleSessionRunsPython) {
   EXPECT_EQ(contextual.value.toInteger(), 11);
   EXPECT_NE(contextual.output.find("contextual"), std::string::npos);
 
-  PhConsoleEntry cleanup = session->submit("assert 'value' not in globals()\n"
+  PhScriptResult cleanup = session->submit("assert 'value' not in globals()\n"
                                            "assert 'label' not in globals()\n");
   ASSERT_TRUE(cleanup.success) << cleanup.diagnostic;
-  EXPECT_EQ(session->entries().size(), 5u);
+  EXPECT_EQ(session->results().size(), 5u);
 
-  const std::string secondSessionId = "phantom-python-console-test-second";
-  consoleServer->closeSession(secondSessionId);
-  auto secondSession = consoleServer->createSession(secondSessionId);
-  ASSERT_TRUE(secondSession);
-  secondSession->setLanguage("python");
+  auto secondSession = std::make_shared<PhPythonRunner>();
 
-  PhConsoleEntry isolated = secondSession->submit(R"PY(
+  PhScriptResult isolated = secondSession->submit(R"PY(
 try:
-    __phantom_console_value
+    __phantom_scope_value
     result = "leaked"
 except NameError:
     result = "isolated"
@@ -2380,48 +2441,31 @@ except NameError:
   ASSERT_TRUE(isolated.success) << isolated.diagnostic;
   EXPECT_EQ(isolated.value.toString(), "isolated");
 
-  PhConsoleEntry stillPresent = session->submit("__phantom_console_value");
+  PhScriptResult stillPresent = session->submit("__phantom_scope_value");
   ASSERT_TRUE(stillPresent.success) << stillPresent.diagnostic;
   EXPECT_EQ(stillPresent.value.toInteger(), 42);
 
-  consoleServer->closeSession(secondSessionId);
-
-  consoleServer->closeSession(sessionId);
   session.reset();
-  auto resetSession = consoleServer->createSession(sessionId);
-  ASSERT_TRUE(resetSession);
-  resetSession->setLanguage("python");
-  PhConsoleEntry resetIsolated = resetSession->submit(R"PY(
+  auto resetSession = std::make_shared<PhPythonRunner>();
+  PhScriptResult resetIsolated = resetSession->submit(R"PY(
 try:
-    __phantom_console_value
+    __phantom_scope_value
     result = "leaked"
 except NameError:
     result = "reset"
 )PY");
   ASSERT_TRUE(resetIsolated.success) << resetIsolated.diagnostic;
   EXPECT_EQ(resetIsolated.value.toString(), "reset");
-
-  consoleServer->closeSession(sessionId);
 }
 
-TEST_F(PhantomPythonTest, ConsoleSessionAutoImportsPhEnginePrelude) {
-  auto *consoleServer = PhEngine::instance().findSubsystem<PhConsoleServer>();
-  ASSERT_NE(consoleServer, nullptr);
+TEST_F(PhantomPythonTest, AScopeHasTheEngineModule) {
+  auto session = std::make_shared<PhPythonRunner>();
 
-  const std::string sessionId = "phantom-python-console-prelude-test";
-  consoleServer->closeSession(sessionId);
-  auto session = consoleServer->createSession(sessionId);
-  ASSERT_TRUE(session);
-  session->setLanguage("python");
-
-  PhConsoleEntry entry =
-      session->submit("PhantomEngine.has_type('ConsoleSession')");
+  PhScriptResult entry =
+      session->submit("PhantomEngine.has_type('PythonRunner')");
 
   ASSERT_TRUE(entry.success) << entry.diagnostic;
   EXPECT_TRUE(entry.value.toBool());
-  ASSERT_EQ(session->entries().size(), 1u);
-  EXPECT_EQ(session->entries().front().input,
-            "PhantomEngine.has_type('ConsoleSession')");
 
   const std::string code = "PhantomEngine.";
   PhScriptCompletionResult completions =
@@ -2433,21 +2477,12 @@ TEST_F(PhantomPythonTest, ConsoleSessionAutoImportsPhEnginePrelude) {
                                        "PhantomEngine.describe_type") !=
                                    std::string::npos;
                           }));
-
-  consoleServer->closeSession(sessionId);
 }
 
-TEST_F(PhantomPythonTest, ConsoleSessionCompletesPythonSymbols) {
-  auto *consoleServer = PhEngine::instance().findSubsystem<PhConsoleServer>();
-  ASSERT_NE(consoleServer, nullptr);
+TEST_F(PhantomPythonTest, AScopeCompletesItsSymbols) {
+  auto session = std::make_shared<PhPythonRunner>();
 
-  const std::string sessionId = "phantom-python-completion-test";
-  consoleServer->closeSession(sessionId);
-  auto session = consoleServer->createSession(sessionId);
-  ASSERT_TRUE(session);
-  session->setLanguage("python");
-
-  const std::string code = "PhantomEngine.Scripting.PhConsoleSession.";
+  const std::string code = "PhantomEngine.Scripting.PhPythonRunner.";
   PhScriptCompletionResult completions =
       session->complete(code, static_cast<int64_t>(code.size()));
 
@@ -2489,7 +2524,7 @@ TEST_F(PhantomPythonTest, ConsoleSessionCompletesPythonSymbols) {
   EXPECT_TRUE(std::none_of(
       moduleCompletions.items.begin(), moduleCompletions.items.end(),
       [](const PhScriptCompletion &item) {
-        return item.text.starts_with("PhantomEngine.PhConsoleSession");
+        return item.text.starts_with("PhantomEngine.PhPythonRunner");
       }));
 
   auto functionCompletion = std::find_if(
@@ -2508,15 +2543,14 @@ TEST_F(PhantomPythonTest, ConsoleSessionCompletesPythonSymbols) {
   auto typeCompletion = std::find_if(
       scriptingCompletions.items.begin(), scriptingCompletions.items.end(),
       [](const PhScriptCompletion &item) {
-        return item.text.starts_with(
-            "PhantomEngine.Scripting.PhConsoleSession");
+        return item.text.starts_with("PhantomEngine.Scripting.PhPythonRunner");
       });
   ASSERT_NE(typeCompletion, scriptingCompletions.items.end());
   EXPECT_EQ(typeCompletion->kind, "type");
 
-  PhConsoleEntry setup =
+  PhScriptResult setup =
       session->submit("import PhantomEngine\nsession = "
-                      "PhantomEngine.Scripting.PhConsoleSession()");
+                      "PhantomEngine.Scripting.PhPythonRunner()");
   ASSERT_TRUE(setup.success) << setup.diagnostic;
 
   const std::string instanceCode = "session.";
@@ -2563,7 +2597,7 @@ TEST_F(PhantomPythonTest, ConsoleSessionCompletesPythonSymbols) {
   EXPECT_NE(isInstanceOfCompletion->detail.find("is_instance_of("),
             std::string::npos);
 
-  PhConsoleEntry localSymbol =
+  PhScriptResult localSymbol =
       session->submit("session_local_completion_value = 123");
   ASSERT_TRUE(localSymbol.success) << localSymbol.diagnostic;
 
@@ -2578,11 +2612,7 @@ TEST_F(PhantomPythonTest, ConsoleSessionCompletesPythonSymbols) {
                            std::string::npos;
                   }));
 
-  const std::string otherSessionId = "phantom-python-completion-test-second";
-  consoleServer->closeSession(otherSessionId);
-  auto otherSession = consoleServer->createSession(otherSessionId);
-  ASSERT_TRUE(otherSession);
-  otherSession->setLanguage("python");
+  auto otherSession = std::make_shared<PhPythonRunner>();
   PhScriptCompletionResult isolatedCompletions =
       otherSession->complete(localCode, static_cast<int64_t>(localCode.size()));
   ASSERT_TRUE(isolatedCompletions.success) << isolatedCompletions.diagnostic;
@@ -2592,18 +2622,15 @@ TEST_F(PhantomPythonTest, ConsoleSessionCompletesPythonSymbols) {
         return item.text.find("session_local_completion_value") !=
                std::string::npos;
       }));
-
-  consoleServer->closeSession(otherSessionId);
-  consoleServer->closeSession(sessionId);
 }
 
-TEST_F(PhantomPythonTest, ReflectedConsoleCompletionIsPythonAccessible) {
+TEST_F(PhantomPythonTest, CompletionIsPythonAccessible) {
   PhScriptResult result = scriptingServer->runString(R"PY(
 import PhantomEngine
 
-console = PhantomEngine.Scripting.PhConsoleSession()
-code = "PhantomEngine.Scripting.PhConsoleSession."
-result = console.complete(code, len(code))
+runner = PhantomEngine.Scripting.PhPythonRunner()
+code = "PhantomEngine.Scripting.PhPythonRunner."
+result = runner.complete(code, len(code))
 assert result.success
 texts = [item.text for item in result.items]
 assert any("submit" in text for text in texts)
@@ -2614,7 +2641,7 @@ assert result.items[0].replacement_start == 0
 assert result.items[0].replacement_end == len(code)
 
 module_code = "PhantomEngine."
-module_result = console.complete(module_code, len(module_code))
+module_result = runner.complete(module_code, len(module_code))
 assert module_result.success
 module_item = next(item for item in module_result.items if item.text == "PhantomEngine.Scripting")
 assert module_item.kind == "module"
@@ -2622,14 +2649,14 @@ function_item = next(item for item in module_result.items if "PhantomEngine.desc
 assert function_item.kind == "function"
 
 scripting_code = "PhantomEngine.Scripting."
-scripting_result = console.complete(scripting_code, len(scripting_code))
+scripting_result = runner.complete(scripting_code, len(scripting_code))
 assert scripting_result.success
-type_item = next(item for item in scripting_result.items if item.text.startswith("PhantomEngine.Scripting.PhConsoleSession"))
+type_item = next(item for item in scripting_result.items if item.text.startswith("PhantomEngine.Scripting.PhPythonRunner"))
 assert type_item.kind == "type"
 
-console.submit("import PhantomEngine\nsession = PhantomEngine.Scripting.PhConsoleSession()")
+runner.submit("import PhantomEngine\nsession = PhantomEngine.Scripting.PhPythonRunner()")
 instance_code = "session."
-instance_result = console.complete(instance_code, len(instance_code))
+instance_result = runner.complete(instance_code, len(instance_code))
 assert instance_result.success
 language = next(item for item in instance_result.items if "session.language" in item.text)
 assert language.kind == "property"
@@ -2801,23 +2828,23 @@ TEST_F(PhantomPythonTest, ReflectedMethodFailureRaisesDiagnostic) {
   PhScriptResult result = scriptingServer->runString(R"PY(
 import PhantomEngine
 
-console = PhantomEngine.Scripting.PhConsoleSession()
-console.language = "python"
-assert console.language == "python"
+runner = PhantomEngine.Scripting.PhPythonRunner()
+runner.language = "python"
+assert runner.language == "python"
 
-entry = console.submit("print('bound method ok')")
+entry = runner.submit("print('bound method ok')")
 assert entry.success
 assert "bound method ok" in entry.output
-value_entry = console.submit("result = {'x': 5, 'label': 'ok'}")
+value_entry = runner.submit("result = {'x': 5, 'label': 'ok'}")
 assert value_entry.success
 assert value_entry.value["x"] == 5, value_entry.value
 assert value_entry.value["label"] == "ok", value_entry.value
-context_entry = console.submit_with_context("result = value * 2", {"value": 4})
+context_entry = runner.submit_with_context("result = value * 2", {"value": 4})
 assert context_entry.success, context_entry.diagnostic
 assert context_entry.value == 8, context_entry.value
 
 try:
-    console.submit()
+    runner.submit()
     raise AssertionError("expected argument count failure")
 except RuntimeError as e:
     msg = str(e)
@@ -2825,7 +2852,7 @@ except RuntimeError as e:
     assert "expects" in msg
 
 try:
-    console.submit(123)
+    runner.submit(123)
     raise AssertionError("expected type mismatch failure")
 except RuntimeError as e:
     msg = str(e)
@@ -2833,7 +2860,7 @@ except RuntimeError as e:
     assert "type mismatch" in msg
 
 try:
-    console.language = 123
+    runner.language = 123
     raise AssertionError("expected property type mismatch")
 except RuntimeError as e:
     msg = str(e)
@@ -2841,11 +2868,11 @@ except RuntimeError as e:
     assert "type mismatch" in msg
 
 try:
-    PhantomEngine.Scripting.PhConsoleSession(123)
+    PhantomEngine.Scripting.PhPythonRunner(123)
     raise AssertionError("expected constructor failure")
 except RuntimeError as e:
     msg = str(e)
-    assert "ConsoleSession" in msg
+    assert "PythonRunner" in msg
     assert "constructor" in msg
 )PY",
                                                      "python");
@@ -3618,13 +3645,11 @@ TEST_F(PhantomPythonTest, ScriptEnumsBecomeChoices) {
 from enum import Enum
 from PhantomEngine.SceneComposite import PhLayerComponent
 
-
 class Season(Enum):
     SPRING = 1
     SUMMER = 2
     AUTUMN = 3
     WINTER = 4
-
 
 class Calendar(PhLayerComponent):
     season: Season = Season.AUTUMN
@@ -4254,11 +4279,9 @@ from PhantomEngine import export, signal
 from PhantomEngine.Core import PhSignal
 from PhantomEngine.Scene3d import PhComponent3d
 
-
 class Landing(Enum):
     SOFT = 1
     HARD = 2
-
 
 class Judge(PhComponent3d):
     jumper: Jumper = None
@@ -4282,7 +4305,6 @@ class Judge(PhComponent3d):
 
     def report(self) -> str:
         return f"{self.heard} {self.held} {self.bumps} {self.jumper.secret} {len(self.others)}"
-
 
 class Jumper(PhComponent3d):
     landed: PhSignal[float] = signal("It came down, this hard.")
@@ -4371,7 +4393,6 @@ TEST_F(PhantomPythonTest, AScriptsSignalOutlivesItsInstance) {
 from PhantomEngine import signal
 from PhantomEngine.Core import PhSignal
 from PhantomEngine.Scene3d import PhComponent3d
-
 
 class Beating(PhComponent3d):
     ticked: PhSignal[int] = signal()

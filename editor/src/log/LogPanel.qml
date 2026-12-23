@@ -388,6 +388,166 @@ Rectangle {
                 }
             }
         }
+
+        // The prompt: runs a line, answered in the list above. Only while the
+        // project has a language that can.
+        Rectangle {
+            id: prompt
+            objectName: "prompt"
+            property var completions: []
+            property int completionIndex: -1
+
+            function dropCompletions() {
+                completions = []
+                completionIndex = -1
+            }
+
+            function run() {
+                if (input.text.trim().length === 0)
+                    return
+                logPrompt.run(input.text)
+                input.clear()
+                // Whoever asks wants the answer, wherever the list was.
+                logList.followTail = true
+            }
+
+            function show(line) {
+                input.text = line
+                input.cursorPosition = line.length
+            }
+
+            function apply(item) {
+                input.remove(item.replacementStart, item.replacementEnd)
+                input.insert(item.replacementStart, item.text)
+                dropCompletions()
+                input.forceActiveFocus()
+            }
+
+            // After a word only: with none there is nothing to complete, and
+            // at the start of a further line Tab indents.
+            function complete() {
+                const before = input.text.slice(0, input.cursorPosition)
+                if (!/[\w.]$/.test(before)) {
+                    if (/\n[ \t]*$/.test(before))
+                        input.insert(input.cursorPosition, "    ")
+                    return
+                }
+                const items = logPrompt.complete(input.text, input.cursorPosition)
+                if (items.length === 1) {
+                    apply(items[0])
+                    return
+                }
+                completions = items
+                completionIndex = items.length > 0 ? 0 : -1
+            }
+
+            function moveCompletion(delta) {
+                const count = completions.length
+                completionIndex = (completionIndex + delta + count) % count
+            }
+
+            visible: logPrompt.languages.length > 0
+            Layout.fillWidth: true
+            // Grows with what is typed, up to a few lines.
+            implicitHeight: Math.max(26, Math.min(input.implicitHeight, 110))
+            color: theme.color.surface
+            border.color: input.activeFocus ? theme.color.focusRing
+                                            : theme.color.borderSubtle
+            radius: theme.metric.radius
+
+            PhCompletionPopup {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.top
+                anchors.bottomMargin: 4
+                items: prompt.completions
+                currentIndex: prompt.completionIndex
+                maximumHeight: Math.min(220, prompt.y - 8)
+                applyCompletion: item => prompt.apply(item)
+                moveCurrentIndex: index => prompt.completionIndex = index
+            }
+
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 8
+                spacing: 2
+
+                Text {
+                    Layout.alignment: Qt.AlignTop
+                    Layout.topMargin: input.topPadding
+                    text: ">>>"
+                    color: theme.color.syntax.value
+                    font: input.font
+                }
+
+                PhScrollView {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    clip: true
+
+                    PhTextArea {
+                        id: input
+                        objectName: "promptInput"
+                        textFormat: TextEdit.PlainText
+                        wrapMode: TextEdit.Wrap
+                        color: theme.color.textStrong
+                        font.pixelSize: theme.font.size.normal
+                        font.family: theme.font.mono
+                        topPadding: 5
+                        bottomPadding: 5
+                        placeholderText: "Run " + logPrompt.language
+                                         + "  (Tab completes, Shift+Enter adds a line)"
+                        // What was offered was for the text as it stood.
+                        onTextChanged: prompt.dropCompletions()
+
+                        Keys.onPressed: event => {
+                            const offered = prompt.completions.length > 0
+                            const enter = event.key === Qt.Key_Return
+                                          || event.key === Qt.Key_Enter
+                            event.accepted = true
+                            if (enter && (event.modifiers & Qt.ShiftModifier))
+                                input.insert(input.cursorPosition, "\n")
+                            else if (offered && (enter || event.key === Qt.Key_Tab))
+                                prompt.apply(prompt.completions[prompt.completionIndex])
+                            else if (enter)
+                                prompt.run()
+                            else if (event.key === Qt.Key_Tab)
+                                prompt.complete()
+                            else if (offered && event.key === Qt.Key_Escape)
+                                prompt.dropCompletions()
+                            else if (offered && event.key === Qt.Key_Down)
+                                prompt.moveCompletion(1)
+                            else if (offered && event.key === Qt.Key_Up)
+                                prompt.moveCompletion(-1)
+                            else if (event.key === Qt.Key_Up
+                                     && input.text.lastIndexOf("\n", input.cursorPosition - 1) < 0)
+                                prompt.show(logPrompt.previousHistory(input.text))
+                            else if (event.key === Qt.Key_Down
+                                     && input.text.indexOf("\n", input.cursorPosition) < 0)
+                                prompt.show(logPrompt.nextHistory(input.text))
+                            else
+                                event.accepted = false
+                        }
+
+                        MouseArea {
+                            anchors.fill: parent
+                            acceptedButtons: Qt.RightButton
+                            onClicked: editor.showEditMenu(input)
+                        }
+                    }
+                }
+
+                PhComboBox {
+                    visible: logPrompt.languages.length > 1
+                    Layout.preferredWidth: 100
+                    Layout.preferredHeight: 22
+                    Layout.rightMargin: 2
+                    model: logPrompt.languages
+                    currentIndex: logPrompt.languages.indexOf(logPrompt.language)
+                    onActivated: logPrompt.language = currentText
+                }
+            }
+        }
     }
 
     // Filtering or collapsing resets the model, which drops the scroll position.

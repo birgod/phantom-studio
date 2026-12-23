@@ -19,6 +19,7 @@ struct PhLogEntry {
   QString category;
   QString file; // absolute; empty when the message names no place
   int line;
+  bool typed; // of the prompt, not of the engine (PhLogPrompt)
 };
 
 // Keeps the newest entries up to PhLogSettings::historyLimit; the rows are the
@@ -108,6 +109,10 @@ public:
 public slots:
   void appendEntry(int level, const QString &time, const QString &message,
                    const QString &file, int line);
+  // What was typed at the prompt, or an answer to it. The one who typed it is
+  // looking: it shows whatever the level toggles say, is never folded into an
+  // earlier row, and is no message, warning or error of the engine's to count.
+  void appendTyped(int level, const QString &time, const QString &message);
 
 signals:
   void countChanged();
@@ -134,6 +139,7 @@ private:
   static QColor colorForLevel(int level);
   const PhLogEntry &entry(qint64 seq) const { return _entries[seq - _base]; }
   int rowOf(qint64 seq) const;
+  void append(PhLogEntry entry);
   bool accepts(const PhLogEntry &entry) const;
   bool hasSource(const QString &file) const;
   void setShown(Bucket bucket, bool show);

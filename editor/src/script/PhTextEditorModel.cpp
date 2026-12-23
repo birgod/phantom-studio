@@ -201,7 +201,7 @@ QVariantList PhTextEditorModel::complete(const QString &text,
                                          int cursor) const {
   // A language server analyses the text and so knows about `self`, locals and
   // the file's own imports. The engine's completer works against a live
-  // namespace instead, which is right for the console and weak for a file, so
+  // namespace instead, which is right for the prompt and weak for a file, so
   // it is only the fallback.
   if (_lsp && _lsp->isRunning() && !sourceFilePath().isEmpty()) {
     const int clamped = std::clamp(cursor, 0, int(text.size()));
