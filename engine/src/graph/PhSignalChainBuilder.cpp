@@ -490,6 +490,8 @@ std::string phWhyNotVoice(const PhGraphContainer &container) {
       why = std::format("\"{}\" would hear every voice at once: put it after "
                         "the voices.",
                         node->name());
+    else if (const auto *signal = dynamic_cast<PhSignalGraphNode *>(node))
+      why = signal->whyNotVoice();
   });
   return why;
 }

@@ -33,6 +33,7 @@
 #include <graph/nodes/signal/PhSignalEqualizerNode.hpp>
 #include <graph/nodes/signal/PhSignalFormulaNode.hpp>
 #include <graph/nodes/signal/PhSignalGainNode.hpp>
+#include <graph/nodes/signal/PhSignalLooperNode.hpp>
 #include <graph/nodes/signal/PhSignalMeterNodes.hpp>
 #include <graph/nodes/signal/PhSignalMixInputNode.hpp>
 #include <graph/nodes/signal/PhSignalOperatorNodes.hpp>
@@ -59,6 +60,7 @@
 #include <serialization/PhReflectionArchive.hpp>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <filesystem>
@@ -2212,6 +2214,87 @@ TEST_F(PhSignalPlayingTest, WhatIsRecordedIsWhatWasHeard) {
     ASSERT_NEAR(step - std::floor(step), 0.001f, 1e-4f) << "a gap at " << f;
   }
   std::filesystem::remove_all(folder);
+}
+
+// --- A loop -----------------------------------------------------------------
+
+TEST_F(PhSignalPlayingTest, ALoopIsRecordedPlayedAndRecordedOver) {
+  auto *level = add<PhSignalValueNode>();
+  level->setTime(0.0f);
+  level->setValue(0.25f);
+  auto *looper = add<PhSignalLooperNode>();
+  looper->setThrough(false);
+  wire(level, "out", looper, "in");
+  auto *out = add<PhSignalOutputNode>();
+  wire(looper, "out", out, "in");
+  run();
+  step(256);
+  uint64_t pulses = 0;
+  const auto press = [&](const char *name) {
+    looper->findInput(name)->setValue(++pulses);
+  };
+  const auto state = [&] {
+    scene.update(0.01);
+    return looper->findOutput("state")->value().toString();
+  };
+  EXPECT_EQ(state(), "Empty");
+  press("record");
+  EXPECT_FLOAT_EQ(step(4096)[4000], 0.0f);
+  EXPECT_EQ(state(), "Recording");
+  EXPECT_TRUE(looper->findOutput("recording")->value().toBool());
+  press("record");
+  EXPECT_NEAR(step(4096)[2000], 0.25f, 1e-4f);
+  EXPECT_EQ(state(), "Playing");
+  EXPECT_NEAR(looper->findOutput("length")->value().toReal(), 4096.0 / rate,
+              1e-9);
+  EXPECT_EQ(looper->findOutput("began")->revision(), 1u);
+  press("record");
+  EXPECT_EQ(looper->findOutput("undos")->value().toReal(), 0.0);
+  step(4096);
+  press("record");
+  EXPECT_NEAR(step(4096)[2000], 0.5f, 1e-4f);
+  EXPECT_EQ(state(), "Playing");
+  EXPECT_EQ(looper->findOutput("undos")->value().toReal(), 1.0);
+  press("undo");
+  EXPECT_NEAR(step(4096)[2000], 0.25f, 1e-4f);
+
+  // Something else is wired, and it plays on.
+  auto *gain = add<PhSignalGainNode>();
+  wire(looper, "phase", gain, "in");
+  auto *also = add<PhSignalOutputNode>();
+  also->setBus("Loop Phase");
+  wire(gain, "out", also, "in");
+  EXPECT_NEAR(step(4096)[2000], 0.25f, 1e-4f);
+  EXPECT_EQ(state(), "Playing");
+
+  press("stop");
+  EXPECT_FLOAT_EQ(step(4096)[2000], 0.0f);
+  EXPECT_EQ(state(), "Stopped");
+  press("play");
+  EXPECT_NEAR(step(4096)[2000], 0.25f, 1e-4f);
+  press("clear");
+  EXPECT_FLOAT_EQ(step(4096)[2000], 0.0f);
+  EXPECT_EQ(state(), "Empty");
+
+  // Nothing of it is left for the next run.
+  press("record");
+  step(4096);
+  press("record");
+  step(4096);
+  scene.stop();
+  scene.start();
+  scene.update(0.01);
+  EXPECT_FLOAT_EQ(step(4096)[2000], 0.0f);
+  EXPECT_EQ(state(), "Empty");
+}
+
+TEST(PhSignalNodesTest, ALooperIsForTheWholeMix) {
+  PhGraphContainer voice;
+  auto looper = std::make_shared<PhSignalLooperNode>();
+  voice.addNode(looper);
+  EXPECT_NE(phWhyNotVoice(voice), "");
+  EXPECT_EQ(looper->outputPortChannels(0, std::array{6, 1}, 2), 6);
+  EXPECT_EQ(looper->outputPortChannels(1, std::array{6, 1}, 2), 1);
 }
 
 // --- To an Audio Clip and to a Table ----------------------------------------

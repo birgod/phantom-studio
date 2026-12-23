@@ -19,6 +19,15 @@ set_target_properties(PhAudioSpatializerTest PROPERTIES
 )
 ph_gtest_discover_tests(PhAudioSpatializerTest)
 
+add_executable(PhAudioLooperTest ${CMAKE_CURRENT_SOURCE_DIR}/PhAudioLooperTest.cpp)
+target_link_libraries(PhAudioLooperTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+set_target_properties(PhAudioLooperTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+ph_gtest_discover_tests(PhAudioLooperTest)
+
 add_executable(PhAudioNativeProcessorTest ${CMAKE_CURRENT_SOURCE_DIR}/PhAudioNativeProcessorTest.cpp)
 target_link_libraries(PhAudioNativeProcessorTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 set_target_properties(PhAudioNativeProcessorTest PROPERTIES

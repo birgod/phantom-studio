@@ -2079,6 +2079,16 @@ type Graph.SignalLimiterNode : GraphNode
   constructor()
   property ceiling: float [dB]
   property release: float [s]
+type Graph.SignalLooperNode : GraphNode
+  constructor()
+  property bars: int
+  property inputDelay: float [s]
+  property isQuantized: bool [readonly] [transient]
+  property keep: float
+  property longest: float [s]
+  property quantize: SignalLooperStart
+  property through: bool
+  property undoSteps: int
 type Graph.SignalLoudnessNode : GraphNode
   constructor()
   method reset() -> void
@@ -7332,6 +7342,7 @@ enum Shape2dType: Circle=0 Box=1 Capsule=2 Polygon=3
 enum SignalCombType: Feedback=0 Feedforward=1 AllPass=2
 enum SignalDistortionShape: Soft=0 Hard=1 Fold=2 Wrap=3
 enum SignalFilterType: LowPass=0 HighPass=1 BandPass=2 Notch=3 AllPass=4 Peak=5 LowShelf=6 HighShelf=7
+enum SignalLooperStart: Immediately=0 Beat=1 Bar=2
 enum SignalNoiseColor: White=0 Pink=1 Brown=2
 enum SignalParticleEdge: Bounce=0 Wrap=1 Stay=2 End=3
 enum SignalSpatialOutput: Speakers=0 Headphones=1
@@ -8826,6 +8837,22 @@ node SignalLessNode
 node SignalLimiterNode
   input in: signal
   output out: signal
+node SignalLooperNode
+  input clear: exec
+  input in: signal
+  input pedal: signal
+  input play: exec
+  input record: exec
+  input redo: exec
+  input stop: exec
+  input undo: exec
+  output began: exec
+  output length: number
+  output out: signal
+  output phase: signal
+  output recording: bool
+  output state: string
+  output undos: number
 node SignalLoudnessNode
   input in: signal
   input reset: exec

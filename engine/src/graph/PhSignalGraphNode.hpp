@@ -118,6 +118,9 @@ public:
   // which is all that would otherwise bring it into the chain.
   virtual bool isListener() const { return false; }
 
+  // Why there cannot be one for each voice of a Voices, empty when there can.
+  virtual std::string whyNotVoice() const { return {}; }
+
   // Numbers the processor reads every block. A node that has these can change
   // what it sounds like without the chain being rebuilt -- which is the only
   // way a value that moves every frame, like a position, can be followed at
