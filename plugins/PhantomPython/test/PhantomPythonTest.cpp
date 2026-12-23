@@ -5,6 +5,7 @@
 #include <core/PhLog.hpp>
 #include <core/PhObject.hpp>
 #include <core/PhObjectMeta.hpp>
+#include <graph/PhChannels.hpp>
 #include <network/PhHttpServer.hpp>
 #include <network/PhWebhookSignature.hpp>
 #include <os/PhFilePath.hpp>
@@ -829,6 +830,33 @@ TEST_F(PhantomPythonTest, AMethodSaysWhatItsAnnotationsSay) {
 
   PhScriptType::undefine("Signed");
   scriptingServer->unloadModule("python", "signature_probe");
+}
+
+// What comes on a wire of channels: a dict, in the order they are in.
+TEST_F(PhantomPythonTest, ChannelsArriveAsADict) {
+  PhScriptModuleSource source;
+  source.id = "channels_probe";
+  source.code = "from PhantomEngine.Scene3d import PhComponent3d\n"
+                "\n"
+                "class Mixer(PhComponent3d):\n"
+                "    def told(self, faders: object) -> str:\n"
+                "        return ' '.join(f'{k}={v}' for k, v in "
+                "faders.items())\n";
+  const PhScriptModuleResult loaded =
+      scriptingServer->loadModule("python", source);
+  ASSERT_TRUE(loaded.success) << loaded.diagnostic;
+  PhComponent3d host;
+  auto instance =
+      scriptingServer->domain("python")->instantiate("Mixer", &host);
+  ASSERT_NE(instance, nullptr);
+  const std::vector<PhVariant> arguments{PhVariant(
+      std::make_shared<PhChannels>(std::make_shared<const PhChannels::Names>(
+                                       PhChannels::Names{"low", "high"}),
+                                   std::vector<double>{0.5, 2.0}))};
+  EXPECT_EQ(instance->call("told", arguments).toString(), "low=0.5 high=2.0");
+  instance.reset();
+  PhScriptType::undefine("Mixer");
+  scriptingServer->unloadModule("python", "channels_probe");
 }
 
 // Containers, annotated the way Python annotates them. What a container holds
@@ -3075,7 +3103,7 @@ assert math["category"] == "Math"
 assert math["inputCount"] >= 2
 assert math["outputCount"] >= 1
 assert any(
-    port["name"] == "out" and port["dataType"] == "number"
+    port["name"] == "out" and port["dataType"] == "channels"
     for port in math["outputs"]
 ), math["outputs"]
 assert scene.graph.describe_node_type("__missing_node_type__") == {}

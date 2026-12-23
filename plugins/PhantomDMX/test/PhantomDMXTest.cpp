@@ -1,4 +1,5 @@
 #include <core/PhImage.hpp>
+#include <graph/PhChannels.hpp>
 #include <graph/PhGraphPort.hpp>
 #include <ml/PhTensor.hpp>
 #include <network/PhUdpSocket.hpp>
@@ -491,6 +492,27 @@ TEST(PhDmxSendNode, PixelsRunOnOverUniverses) {
 
   node.stopNode();
   EXPECT_TRUE(output->levels().empty());
+}
+
+TEST(PhDmxSendNode, ChannelsAreLevelsInTheirOrder) {
+  auto output = std::make_shared<PhDmxOutputResource>();
+  output->setFixtures("");
+  PhDmxSendNode node;
+  node.setDevice(PhRef<PhDmxOutputResource>(output));
+  node.setUniverse(1);
+  node.setAddress(3);
+  node.startNode();
+  node.findInput("values")->setValue(PhVariant(
+      std::make_shared<PhChannels>(std::make_shared<const PhChannels::Names>(
+                                       PhChannels::Names{"red", "green"}),
+                                   std::vector<double>{1.0, 0.2})));
+  node.process();
+  EXPECT_EQ(node.findOutput("channels")->value().toInt32(), 2);
+  const auto levels = output->levels();
+  ASSERT_EQ(levels.size(), 1u);
+  EXPECT_EQ(levels.at(1)[2], 255);
+  EXPECT_EQ(levels.at(1)[3], 51);
+  node.stopNode();
 }
 
 TEST(PhDmxSendNode, HeldPixelsStay) {

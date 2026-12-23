@@ -27,7 +27,7 @@ sACN's universes begin at 1, Art-Net's at 0. The asset sends while something use
 
 ## Pixels
 
-A **DMX Send** node fills channels from an address on, over as many universes as it takes, from an image (red, green and blue of each pixel), a tensor or a number.
+A **DMX Send** node fills channels from an address on, over as many universes as it takes, from an image (red, green and blue of each pixel), a tensor, a set of channels or a number.
 
 ## Consoles
 

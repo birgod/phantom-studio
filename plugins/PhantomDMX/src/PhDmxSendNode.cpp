@@ -2,6 +2,7 @@
 
 #include <core/PhImage.hpp>
 #include <graph/PhGraphPort.hpp>
+#include <graph/PhNumericValue.hpp>
 #include <ml/PhTensor.hpp>
 #include <ml/PhTensorOps.hpp>
 #include <reflection/PhReflection.hpp>
@@ -51,9 +52,10 @@ std::vector<uint8_t> bytesOf(const PhVariant &value) {
     const auto tensor = PhTensorOps::imageToTensor(*image, pixels);
     return tensor ? bytesOf(*tensor) : std::vector<uint8_t>{};
   }
-  if (value.isNumeric())
-    return {byteOf(value.toReal())};
-  return {};
+  const auto numbers = PhNumericValue::from(value);
+  return numbers ? bytesOf(numbers->numbers.data(),
+                           static_cast<int64_t>(numbers->count()))
+                 : std::vector<uint8_t>{};
 }
 
 } // namespace

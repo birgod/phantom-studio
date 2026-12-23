@@ -27,9 +27,10 @@ bool sameValue(const PhVariant &a, const PhVariant &b, double threshold) {
   const auto x = PhNumericValue::from(a);
   const auto y = PhNumericValue::from(b);
   if (x && y) {
-    if (x->count != y->count)
+    if (x->count() != y->count() ||
+        (x->names && y->names && *x->names != *y->names))
       return false;
-    for (size_t i = 0; i < x->count; ++i)
+    for (size_t i = 0; i < x->count(); ++i)
       if (!sameNumber(x->numbers[i], y->numbers[i], threshold))
         return false;
     return true;

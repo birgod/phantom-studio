@@ -1,6 +1,10 @@
 #include "graph/PhGraphValue.hpp"
 
 #include "core/PhDateTime.hpp"
+#include "graph/PhChannels.hpp"
+#include "graph/PhNumericValue.hpp"
+#include "math/PhVector.hpp"
+#include "ml/PhTensor.hpp"
 
 #include <charconv>
 #include <cmath>
@@ -50,6 +54,10 @@ std::optional<PhVariant> stepInto(const PhVariant &value,
     return found == object->end() ? std::nullopt
                                   : std::optional<PhVariant>(found->second);
   }
+  if (const auto channels = value.getAs<PhChannels>()) {
+    const auto found = channels->value(step);
+    return found ? std::optional<PhVariant>(*found) : std::nullopt;
+  }
   if (const auto list = value.getAs<List>()) {
     size_t index = 0;
     const auto [end, error] =
@@ -65,7 +73,8 @@ std::optional<PhVariant> stepInto(const PhVariant &value,
 } // namespace
 
 bool phIsStructured(const PhVariant &value) {
-  return value.isObjectRef() && (value.getAs<Object>() || value.getAs<List>());
+  return value.isObjectRef() && (value.getAs<Object>() || value.getAs<List>() ||
+                                 value.getAs<PhChannels>());
 }
 
 std::optional<PhVariant> phValueFromJson(std::string_view json) {
@@ -77,6 +86,13 @@ std::optional<PhVariant> phValueFromJson(std::string_view json) {
 }
 
 PhArchive phValueToArchive(const PhVariant &value) {
+  if (const auto channels = value.getAs<PhChannels>()) {
+    PhArchive object = PhArchive::object();
+    for (size_t i = 0; i < channels->size(); ++i)
+      object.members().emplace_back((*channels->names())[i],
+                                    PhArchive(channels->values()[i]));
+    return object;
+  }
   return value.isValid() ? PhArchive::fromVariant(value) : PhArchive();
 }
 
@@ -104,6 +120,60 @@ std::string phValueJson(const PhVariant &value) {
   if (value.isNumeric() && !value.isBool())
     return phValueText(value);
   return phValueToArchive(value).toJson();
+}
+
+PhVariant phValueForPin(const PhVariant &value, std::string_view dataType) {
+  if (!value.isObjectRef())
+    return value;
+  if (dataType == "string")
+    return phIsStructured(value) ? PhVariant(phValueText(value)) : value;
+  if (dataType == "json") {
+    if (const auto tensor = value.getAs<PhTensor>()) {
+      const auto numbers =
+          tensor->rank() == 1 ? PhChannels::numbersOf(*tensor) : std::nullopt;
+      return numbers ? PhVariant(std::make_shared<List>(numbers->begin(),
+                                                        numbers->end()))
+                     : value;
+    }
+    const auto channels = value.getAs<PhChannels>();
+    if (!channels)
+      return value;
+    auto object = std::make_shared<Object>();
+    for (size_t i = 0; i < channels->size(); ++i)
+      object->emplace((*channels->names())[i],
+                      PhVariant(channels->values()[i]));
+    return PhVariant(std::move(object));
+  }
+  if (dataType == "number") {
+    const auto numbers = PhNumericValue::from(value);
+    return numbers
+               ? PhVariant(numbers->count() ? numbers->numbers.front() : 0.0)
+               : value;
+  }
+  if (dataType == "tensor") {
+    if (value.getAs<PhTensor>())
+      return value;
+    auto numbers = PhNumericValue::from(value);
+    if (!numbers || numbers->count() == 0)
+      return value;
+    numbers->kind = PhNumericValue::Kind::Tensor;
+    numbers->shape = {static_cast<int64_t>(numbers->count())};
+    return numbers->toVariant();
+  }
+  if (dataType == "vec2" || dataType == "vec3") {
+    const size_t wide = dataType == "vec2" ? 2 : 3;
+    auto numbers = PhNumericValue::from(value);
+    // One too short has no place to stand for.
+    if (!numbers || numbers->count() < wide ||
+        numbers->kind == PhNumericValue::Kind::Rotation ||
+        (numbers->kind == PhNumericValue::Kind::Vector &&
+         numbers->count() == wide))
+      return value;
+    numbers->kind = PhNumericValue::Kind::Vector;
+    numbers->numbers.resize(wide);
+    return numbers->toVariant();
+  }
+  return value;
 }
 
 std::optional<PhVariant> phValueAt(const PhVariant &value,

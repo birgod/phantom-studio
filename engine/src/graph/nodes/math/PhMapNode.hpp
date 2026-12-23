@@ -5,7 +5,8 @@
 
 #include <memory>
 
-// Transform node: remap x from [inMin, inMax] to [outMin, outMax].
+// Transform node: remap x from [inMin, inMax] to [outMin, outMax]; of channels
+// and the like, each of them.
 class PH_API PhMapNode : public PhGraphNode {
 private:
   struct Impl;

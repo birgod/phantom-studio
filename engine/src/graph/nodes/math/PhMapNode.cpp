@@ -1,7 +1,10 @@
 #include "graph/nodes/math/PhMapNode.hpp"
 
 #include "graph/PhGraphPort.hpp"
+#include "graph/PhNumericValue.hpp"
 #include "reflection/PhReflection.hpp"
+
+#include <array>
 
 struct PhMapNode::Impl {
   double inMin = 0.0;
@@ -13,8 +16,8 @@ struct PhMapNode::Impl {
 PhMapNode::PhMapNode() : _impl(std::make_unique<Impl>()) {
   setName("Map");
   setExecutionPolicy(PhGraphExecutionPolicy::OnInputChanged);
-  addInput("x", "number");
-  addOutput("out", "number");
+  addInput("x", "channels");
+  addOutput("out", "channels");
 }
 
 PhMapNode::~PhMapNode() = default;
@@ -41,14 +44,13 @@ void PhMapNode::setOutMax(double v) {
 }
 
 void PhMapNode::process() {
-  auto ins = inputs();
-  auto outs = outputs();
-  if (ins.empty() || outs.empty())
-    return;
-  const double x = ins.front()->value().toReal();
   const double span = _impl->inMax - _impl->inMin;
-  const double t = span != 0.0 ? (x - _impl->inMin) / span : 0.0;
-  outs.front()->setValue(_impl->outMin + t * (_impl->outMax - _impl->outMin));
+  findOutput("out")->setValue(phForEachNumber<1>(
+      {&findInput("x")->value()}, PhChannelMatch::Position,
+      [&](const std::array<double, 1> &x) {
+        const double t = span != 0.0 ? (x[0] - _impl->inMin) / span : 0.0;
+        return _impl->outMin + t * (_impl->outMax - _impl->outMin);
+      }));
 }
 
 PH_REGISTRATION {
@@ -57,6 +59,9 @@ PH_REGISTRATION {
       .constructor<>()
       .base<PhGraphNode>()
       .typeMeta(PhMeta::Category, "Math")
+      .typeMeta(PhMeta::Description,
+                "Takes a number, or every channel of a set, a vector or a "
+                "colour, from one range to another.")
       .property("inMin", &PhMapNode::inMin, &PhMapNode::setInMin)
       .property("inMax", &PhMapNode::inMax, &PhMapNode::setInMax)
       .property("outMin", &PhMapNode::outMin, &PhMapNode::setOutMin)

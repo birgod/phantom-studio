@@ -5,11 +5,11 @@
 #include "reflection/PhReflection.hpp"
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <numbers>
 #include <optional>
 #include <utility>
+#include <vector>
 
 namespace {
 
@@ -68,7 +68,7 @@ struct PhSpringNode::Impl {
   double damping = 0.4;
 
   std::optional<PhNumericValue> current;
-  std::array<double, 4> speed{};
+  std::vector<double> speed; // of each number of `current`
   bool moving = false;
   // The time `current` has not moved for yet.
   double due = 0.0;
@@ -123,7 +123,7 @@ void PhSpringNode::process() {
       for (double &speed : s.speed)
         speed = -speed;
     const Spring spring(s.frequency, s.damping, seconds);
-    for (size_t i = 0; i < target->count; ++i) {
+    for (size_t i = 0; i < target->count(); ++i) {
       const double to = target->numbers[i];
       double away = s.current->numbers[i] - to;
       spring.move(away, s.speed[i]);
@@ -134,14 +134,14 @@ void PhSpringNode::process() {
   }
   if (!s.moving) {
     s.current = target;
-    s.speed.fill(0.0);
+    s.speed.assign(target->count(), 0.0);
   }
   findOutput("out")->setValue(s.current->toVariant());
 }
 
 void PhSpringNode::onStart() {
   _impl->current.reset();
-  _impl->speed.fill(0.0);
+  _impl->speed.clear();
   _impl->moving = false;
   _impl->due = 0.0;
 }
@@ -160,8 +160,8 @@ PH_REGISTRATION {
       .base<PhGraphNode>()
       .typeMeta(PhMeta::Category, "Math")
       .typeMeta(PhMeta::Description,
-                "Follows a number, a vector, a colour or a rotation as if on a "
-                "spring: past it, and back.")
+                "Follows a number, a vector, a colour, a rotation or a set of "
+                "channels as if on a spring: past it, and back.")
       .property("frequency", &PhSpringNode::frequency,
                 &PhSpringNode::setFrequency)
       .meta(PhMeta::Min, 0.01)

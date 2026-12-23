@@ -695,6 +695,8 @@ type Graph.AgentToolNode : GraphNode
   property timeout: double
 type Graph.AgentToolResultNode : GraphNode
   constructor()
+type Graph.AnalyzeChannelsNode : GraphNode
+  constructor()
 type Graph.AnimationNode : GraphNode
   constructor()
   property autoPlay: bool
@@ -1257,6 +1259,7 @@ type Graph.LensEncoderSensorNode : SensorNode
   constructor()
 type Graph.LerpNode : GraphNode
   constructor()
+  property match: ChannelMatch
 type Graph.LlmNode : RequestGraphNode
   constructor()
   property prompt: string
@@ -1289,6 +1292,7 @@ type Graph.MatchFeaturesNode : AsyncGraphNode
   constructor()
 type Graph.MathNode : GraphNode
   constructor()
+  property match: ChannelMatch
   property operation: MathOperation
 type Graph.MattingNode : AsyncGraphNode
   constructor()
@@ -1315,6 +1319,10 @@ type Graph.MediaAudioNode : GraphNode
   constructor()
   property playOnStart: bool
   property source: Ref<MovieResource>
+type Graph.MergeChannelsNode : GraphNode
+  constructor()
+  property inputNames: string
+  property status: Diagnostic [readonly]
 type Graph.MetronomeNode : RhythmNode
   constructor()
   property barNote: int
@@ -1504,6 +1512,11 @@ type Graph.RegisterPointCloudsNode : AsyncGraphNode
   property refine: bool
   property upright: bool
   property voxel: float [m]
+type Graph.RenameChannelsNode : GraphNode
+  constructor()
+  property from: string
+  property status: Diagnostic [readonly]
+  property to: string
 type Graph.RequestGraphNode : AsyncGraphNode [abstract]
   property attempts: int [readonly]
   property retries: int
@@ -1545,6 +1558,10 @@ type Graph.SegmentNode : AsyncGraphNode
   property minPixels: int
   property minScore: float
   property model: Ref<ModelResource>
+type Graph.SelectChannelsNode : GraphNode
+  constructor()
+  property channels: string
+  property status: Diagnostic [readonly]
 type Graph.SelectNode : GraphNode
   constructor()
 type Graph.SendMailNode : GraphNode
@@ -5939,6 +5956,7 @@ enum CalibrationBoardSizing: Paper=0 Screen=1 Custom=2
 enum CameraAntiAliasing: None=0 FXAA=1 MSAA2x=2 MSAA4x=3 MSAA8x=4
 enum CameraSourceFitMode: Fill=0 Fit=1 Stretch=2
 enum CameraSourceResolutionMode: Camera=0 Layer=1
+enum ChannelMatch: Position=0 Name=1
 enum CollisionShapeType: Box=0 Sphere=1 Capsule=2 Cylinder=3 Ellipsoid=4 Plane=5 ConvexHull=6 TriangleMesh=7 HeightField=8
 enum ColorMode: Attribute=0 Constant=1 Intensity=2 Height=3
 enum CompareOperation: Greater=0 Less=1 GreaterEqual=2 LessEqual=3 Equal=4 NotEqual=5 ApproximatelyEqual=6 ApproximatelyNotEqual=7
@@ -6199,6 +6217,14 @@ node AgentToolResultNode
   input call: agentCall
   input result: any
   input return: exec
+node AnalyzeChannelsNode
+  input in: channels
+  output average: number
+  output count: number
+  output highest: string
+  output maximum: number
+  output minimum: number
+  output sum: number
 node AnimationNode
   input play: exec
   input stop: exec
@@ -6287,8 +6313,8 @@ node ChatTriggerNode
   output received: exec
   output session: string
 node ClampNode
-  input x: number
-  output out: number
+  input x: channels
+  output out: channels
 node ClockControlNode
   input play: exec
   input rewind: exec
@@ -6637,10 +6663,10 @@ node LensEncoderSensorNode
   output timestamp: number
   output zoom: number
 node LerpNode
-  input a: number
-  input b: number
-  input t: number
-  output out: number
+  input a: channels
+  input b: channels
+  input t: channels
+  output out: channels
 node LineCrossingsNode
   output backward: exec
   output backwardCount: number
@@ -6685,8 +6711,8 @@ node MailReceiveNode
 node ManualTriggerNode
   output fired: exec
 node MapNode
-  input x: number
-  output out: number
+  input x: channels
+  output out: channels
 node MatchFeaturesNode
   input first: image
   input second: image
@@ -6696,9 +6722,9 @@ node MatchFeaturesNode
   output image: image
   output matches: tensor
 node MathNode
-  input a: number
-  input b: number
-  output out: number
+  input a: channels
+  input b: channels
+  output out: channels
 node MattingNode
   input image: image
   output done: exec
@@ -6726,6 +6752,10 @@ node MediaAudioNode
   output audio: audio
   output playing: bool
   output position: number
+node MergeChannelsNode
+  input in1: channels
+  input in2: channels
+  output out: channels
 node MetronomeNode
   output notes: events
 node MicrophoneNode
@@ -6931,6 +6961,9 @@ node RegisterPointCloudsNode
   output rmse: number
   output rotation: vec3
   output transform: tensor
+node RenameChannelsNode
+  input in: channels
+  output out: channels
 node RetrieveNode
   input embedder: embedder
   input query: string
@@ -6990,6 +7023,9 @@ node SegmentNode
   output milliseconds: number
   output names: string
   output segments: tensor
+node SelectChannelsNode
+  input in: channels
+  output out: channels
 node SelectNode
   input a: any
   input b: any

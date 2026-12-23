@@ -9,6 +9,7 @@
 #include "core/PhObject.hpp"
 #include "core/PhObjectMeta.hpp"
 #include "core/PhObjectRegistry.hpp"
+#include "graph/PhChannels.hpp"
 #include "ml/PhTensor.hpp"
 #include "network/PhJsonRpcPeer.hpp"
 #include "reflection/PhBaseClassInfo.hpp"
@@ -847,6 +848,12 @@ Json PhReflectionRpc::toJson(const PhVariant &value) {
       return image->isValid() ? imageJson(*image) : Json(nullptr);
     if (auto tensor = value.getAs<PhTensor>())
       return tensorJson(*tensor);
+    if (auto channels = value.getAs<PhChannels>()) {
+      Json result = Json::object();
+      for (size_t i = 0; i < channels->size(); ++i)
+        result[(*channels->names())[i]] = channels->values()[i];
+      return result;
+    }
     if (auto values = value.getAs<std::vector<PhVariant>>()) {
       Json result = Json::array();
       for (const auto &item : *values)

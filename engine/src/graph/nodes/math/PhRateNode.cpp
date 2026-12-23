@@ -39,7 +39,7 @@ struct PhRateNode::Impl {
     PhNumericValue result = samples.back().value;
     if (result.kind == PhNumericValue::Kind::Color)
       result.kind = PhNumericValue::Kind::Vector;
-    result.numbers.fill(0.0);
+    std::ranges::fill(result.numbers, 0.0);
     if (samples.size() < 2)
       return result;
     // A frame longer than the window is measured whole.
@@ -50,7 +50,7 @@ struct PhRateNode::Impl {
     const Sample &a = samples[0];
     const Sample &b = samples[1];
     const double along = (from - a.time) / (b.time - a.time);
-    for (size_t i = 0; i < result.count; ++i) {
+    for (size_t i = 0; i < result.count(); ++i) {
       const double then =
           std::lerp(a.value.numbers[i], b.value.numbers[i], along);
       result.numbers[i] =
@@ -130,7 +130,8 @@ PH_REGISTRATION {
       .base<PhGraphNode>()
       .typeMeta(PhMeta::Category, "Math")
       .typeMeta(PhMeta::Description,
-                "How fast a number, a vector or a colour changes, a second.")
+                "How fast a number, a vector, a colour or each of a set of "
+                "channels changes, a second.")
       .property("window", &PhRateNode::window, &PhRateNode::setWindow)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Step, 0.05)

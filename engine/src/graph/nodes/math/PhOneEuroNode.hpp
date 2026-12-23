@@ -7,7 +7,7 @@
 
 // Takes the jitter out of a value from a sensor without lagging when it moves:
 // much smoothing when it is still, little when it is quick. A number, or each
-// channel of a vector.
+// of those a vector, a colour, a rotation or channels are made of.
 class PH_API PhOneEuroNode : public PhGraphNode {
 private:
   struct Impl;

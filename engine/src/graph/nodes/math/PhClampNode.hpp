@@ -5,7 +5,8 @@
 
 #include <memory>
 
-// Transform node: out = clamp(x, min, max).
+// Transform node: out = clamp(x, min, max); of channels and the like, each of
+// them.
 class PH_API PhClampNode : public PhGraphNode {
 private:
   struct Impl;

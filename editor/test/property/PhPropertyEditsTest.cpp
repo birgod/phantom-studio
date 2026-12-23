@@ -9,6 +9,7 @@
 #include <core/PhProviderServer.hpp>
 #include <core/PhRef.hpp>
 #include <expression/PhObjectExpressions.hpp>
+#include <graph/PhChannels.hpp>
 #include <graph/PhContainerNode.hpp>
 #include <graph/PhGraphNode.hpp>
 #include <graph/PhGraphPort.hpp>
@@ -936,8 +937,8 @@ TEST_F(PhPropertyEditsTest, AGroupsInputsAreSetWhereItIsPlaced) {
   PhGroupNode group;
   for (auto *node : group.container().nodes())
     if (auto *input = dynamic_cast<PhGraphInputNode *>(node))
-      input->setParameters(
-          {"speed (number)", "note (json)", "camera (texture)"});
+      input->setParameters({"speed (number)", "note (json)", "camera (texture)",
+                            "levels (channels)"});
   const QVariantList before = phGraphNodeProperties(&group);
   EXPECT_EQ(rowNamed(before, "pin:speed").value("typeName"), "double");
   // Nothing to type for a picture.
@@ -957,6 +958,25 @@ TEST_F(PhPropertyEditsTest, AGroupsInputsAreSetWhereItIsPlaced) {
                        .toDouble(),
                    0.8);
   EXPECT_FALSE(phMakeValueEdit(&group, "pin:gone", 1.0));
+
+  // One number is typed for all the channels.
+  EXPECT_EQ(rowNamed(before, "pin:levels").value("typeName"), "double");
+  set("pin:levels", 0.5);
+  EXPECT_DOUBLE_EQ(group.findInput("levels")->value().toDouble(), 0.5);
+}
+
+// Channels are shown by their names, as many as there is room for.
+TEST_F(PhPropertyEditsTest, ChannelsReadAsTheirNamesAndNumbers) {
+  const auto shown = [](PhChannels::Names names, std::vector<double> values) {
+    return phPortValueText(PhVariant(std::make_shared<PhChannels>(
+        std::make_shared<const PhChannels::Names>(std::move(names)),
+        std::move(values))));
+  };
+  EXPECT_EQ(shown({"low", "high"}, {0.5, 2.0}), "low 0.5, high 2");
+  const QString many = shown({}, std::vector<double>(512, 1.0));
+  EXPECT_TRUE(many.startsWith("ch1 1, ch2 1, "));
+  EXPECT_TRUE(many.endsWith("(512 channels)"));
+  EXPECT_LT(many.size(), 160);
 }
 
 // A method is chosen from those its target has, and its parameters are typed

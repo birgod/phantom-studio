@@ -1,9 +1,11 @@
 #include "graph/nodes/math/PhClampNode.hpp"
 
 #include "graph/PhGraphPort.hpp"
+#include "graph/PhNumericValue.hpp"
 #include "reflection/PhReflection.hpp"
 
 #include <algorithm>
+#include <array>
 
 struct PhClampNode::Impl {
   double minValue = 0.0;
@@ -13,8 +15,8 @@ struct PhClampNode::Impl {
 PhClampNode::PhClampNode() : _impl(std::make_unique<Impl>()) {
   setName("Clamp");
   setExecutionPolicy(PhGraphExecutionPolicy::OnInputChanged);
-  addInput("x", "number");
-  addOutput("out", "number");
+  addInput("x", "channels");
+  addOutput("out", "channels");
 }
 
 PhClampNode::~PhClampNode() = default;
@@ -31,13 +33,13 @@ void PhClampNode::setMaxValue(double v) {
 }
 
 void PhClampNode::process() {
-  auto ins = inputs();
-  auto outs = outputs();
-  const double x = ins.empty() ? 0.0 : ins.front()->value().toReal();
   const double lo = std::min(_impl->minValue, _impl->maxValue);
   const double hi = std::max(_impl->minValue, _impl->maxValue);
-  if (!outs.empty())
-    outs.front()->setValue(std::clamp(x, lo, hi));
+  findOutput("out")->setValue(
+      phForEachNumber<1>({&findInput("x")->value()}, PhChannelMatch::Position,
+                         [&](const std::array<double, 1> &x) {
+                           return std::clamp(x[0], lo, hi);
+                         }));
 }
 
 PH_REGISTRATION {
@@ -46,6 +48,9 @@ PH_REGISTRATION {
       .constructor<>()
       .base<PhGraphNode>()
       .typeMeta(PhMeta::Category, "Math")
+      .typeMeta(PhMeta::Description,
+                "Keeps a number, or every channel of a set, a vector or a "
+                "colour, between two others.")
       .property("min", &PhClampNode::minValue, &PhClampNode::setMinValue)
       .property("max", &PhClampNode::maxValue, &PhClampNode::setMaxValue);
 }

@@ -220,7 +220,7 @@ namespace {
 // What the plugin of graphWithAnAbsentPluginsNode() makes, once it is on.
 class AbsentPluginNode : public PhGraphNode {
 public:
-  AbsentPluginNode() { addOutput("out", "number"); }
+  AbsentPluginNode() { addOutput("out", "channels"); }
   double gain = 0.0;
 };
 
@@ -257,6 +257,7 @@ TEST(PhGraphArchive, ANodeOfAPluginTurnedOnComesBack) {
   // Of the node the file was made with, not of the plugin's; and written last,
   // where the plugin's node has it first.
   moved["nodes"][0].remove("operation");
+  moved["nodes"][0].remove("match");
   moved["nodes"][0].remove("gain");
   EXPECT_EQ(PhGraphArchive::reviveAbsentNodes(*graph), 0u) << "still off";
 

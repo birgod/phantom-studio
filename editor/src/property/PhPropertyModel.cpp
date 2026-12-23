@@ -44,6 +44,7 @@
 #include <core/PhObjectRegistry.hpp>
 #include <expression/PhExpressionNames.hpp>
 #include <expression/PhObjectExpressions.hpp>
+#include <graph/PhChannels.hpp>
 #include <graph/PhContainerNode.hpp>
 #include <graph/PhGraphConnection.hpp>
 #include <graph/PhGraphContainer.hpp>
@@ -4263,8 +4264,14 @@ void offerNodes(QVariantMap &row, const QString &value, const QString &unset) {
 // picture, nor a sound.
 bool isTypedKind(const std::string &kind) {
   static const std::unordered_set<std::string_view> kTyped = {
-      "number", "bool", "string", "text", "json", "asset", "node", "any"};
+      "number", "channels", "bool", "string", "text",
+      "json",   "asset",    "node", "any"};
   return kTyped.contains(kind);
+}
+
+// Channels, of which one number is typed for all.
+bool isNumberKind(std::string_view kind) {
+  return kind == "number" || kind == "float" || kind == "channels";
 }
 
 // The names a shader graph's vectors and colours have their numbers by in a
@@ -4317,7 +4324,7 @@ QVariantMap typedRow(const std::string &rowName, const std::string &name,
                           ? QStringLiteral("Color")
                           : QStringLiteral("Vector%1f").arg(channels.size());
     row["value"] = channelValues(channels, value);
-  } else if (kind == "number" || kind == "float") {
+  } else if (isNumberKind(kind)) {
     row["typeName"] = QStringLiteral("double");
     row["value"] = value.isNumeric() ? value.toDouble() : 0.0;
   } else if (kind == "bool") {
@@ -4348,7 +4355,7 @@ PhVariant valueOfKind(const std::string &kind, const QVariant &typed,
           numbers.value(QString(QLatin1Char(channel))).toDouble());
     return PhVariant(std::move(list));
   }
-  if (kind == "number" || kind == "float")
+  if (isNumberKind(kind))
     return PhVariant(typed.toDouble());
   if (kind == "bool")
     return PhVariant(typed.toBool());
@@ -4733,6 +4740,18 @@ QString phPortValueText(const PhVariant &v) {
       dims << QString::number(d);
     return QStringLiteral("tensor [%1] %2")
         .arg(dims.join(','), QString::fromLatin1(phDTypeName(t->dtype())));
+  }
+  if (auto channels = v.getAs<PhChannels>()) {
+    // As many as there is room for: a DMX universe has 512.
+    constexpr size_t kMostShown = 16;
+    QStringList each;
+    for (size_t i = 0; i < std::min(channels->size(), kMostShown); ++i)
+      each << QStringLiteral("%1 %2").arg(
+          QString::fromStdString((*channels->names())[i]),
+          QString::number(channels->values()[i], 'g', 4));
+    if (channels->size() > kMostShown)
+      each << QObject::tr("… (%1 channels)").arg(channels->size());
+    return each.join(QStringLiteral(", "));
   }
   if (v.isReal())
     return QString::number(v.toReal(), 'g', 6);

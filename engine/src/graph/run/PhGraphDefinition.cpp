@@ -257,9 +257,12 @@ PhArchive phParameterSchema(const std::vector<PhGraphParameter> &parameters) {
       schema["type"] = "number";
     else if (parameter.type == "bool")
       schema["type"] = "boolean";
-    else if (parameter.type != "json" && parameter.type != "any")
+    else if (parameter.type != "json" && parameter.type != "any" &&
+             parameter.type != "channels")
       schema["type"] = "string";
-    if (parameter.type == "asset")
+    if (parameter.type == "channels")
+      add("(a number, or an object of numbers by their names)");
+    else if (parameter.type == "asset")
       add("(an asset, by its path or id)");
     else if (parameter.type == "node")
       add("(a node of an open scene, by its id)");

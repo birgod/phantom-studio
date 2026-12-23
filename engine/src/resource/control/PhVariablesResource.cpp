@@ -54,17 +54,16 @@ std::optional<PhVariant> taken(const PhGraphParameter &variable,
     if (!numbers || !numbers->isFinite() ||
         numbers->kind == PhNumericValue::Kind::Rotation)
       return std::nullopt;
-    const bool opaque = variable.type == "color" && numbers->count == 3;
+    const bool opaque = variable.type == "color" && numbers->count() == 3;
     if (opaque)
-      numbers->numbers[3] = 1.0;
-    else if (numbers->count != count)
+      numbers->numbers.push_back(1.0);
+    else if (numbers->count() != count)
       return std::nullopt;
     if (variable.min && variable.max)
       for (double &number : numbers->all())
         number = std::clamp(number, *variable.min, *variable.max);
     if (count == 1)
       return PhVariant(numbers->numbers[0]);
-    numbers->count = count;
     numbers->kind = variable.type == "color" ? PhNumericValue::Kind::Color
                                              : PhNumericValue::Kind::Vector;
     return numbers->toVariant();
@@ -74,7 +73,7 @@ std::optional<PhVariant> taken(const PhGraphParameter &variable,
         (value.toString() == "true" || value.toString() == "false"))
       return PhVariant(value.toString() == "true");
     const auto number = PhNumericValue::from(value);
-    if (!number || number->count != 1)
+    if (!number || number->count() != 1)
       return std::nullopt;
     return PhVariant(number->numbers[0] != 0.0);
   }
@@ -108,13 +107,12 @@ PhVariant blank(const PhGraphParameter &variable) {
   case 3: {
     PhNumericValue zero;
     zero.kind = PhNumericValue::Kind::Vector;
-    zero.count = numbersIn(variable.type);
+    zero.numbers.assign(numbersIn(variable.type), 0.0);
     return *taken(variable, zero.toVariant());
   }
   case 4: {
     PhNumericValue black;
     black.kind = PhNumericValue::Kind::Color;
-    black.count = 4;
     black.numbers = {0.0, 0.0, 0.0, 1.0};
     return *taken(variable, black.toVariant());
   }
@@ -151,7 +149,7 @@ struct PhVariablesResource::Impl {
       if (t >= 1.0 || !to || !from || !to->isLike(*from))
         return value;
       PhNumericValue between = *to;
-      for (size_t i = 0; i < between.count; ++i)
+      for (size_t i = 0; i < between.count(); ++i)
         between.numbers[i] =
             PhTween::evaluate(from->numbers[i], to->numbers[i], t, easing);
       return between.toVariant();

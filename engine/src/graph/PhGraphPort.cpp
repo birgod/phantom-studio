@@ -1,5 +1,6 @@
 #include "graph/PhGraphPort.hpp"
 
+#include "graph/PhChannels.hpp"
 #include "graph/PhGraph.hpp"
 #include "graph/PhGraphNode.hpp"
 #include "reflection/PhReflection.hpp"
@@ -19,8 +20,14 @@ bool samePortValue(const PhVariant &a, const PhVariant &b) {
     return a.toReal() == b.toReal();
   if (a.isString())
     return a.toString() == b.toString();
-  if (a.isObjectRef())
-    return a.objectRef() == b.objectRef();
+  if (a.isObjectRef()) {
+    if (a.objectRef() == b.objectRef())
+      return true;
+    // Made anew every step by most that make them.
+    const auto channels = a.getAs<PhChannels>();
+    const auto others = channels ? b.getAs<PhChannels>() : nullptr;
+    return others && *channels == *others;
+  }
   if (a.isRawRef())
     return a.rawPtr() == b.rawPtr();
   return false;

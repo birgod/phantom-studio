@@ -4,18 +4,20 @@
 #include "reflection/PhReflection.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 struct PhMathNode::Impl {
   Operation operation = Operation::Add;
+  PhChannelMatch match = PhChannelMatch::Position;
 };
 
 PhMathNode::PhMathNode() : _impl(std::make_unique<Impl>()) {
   setName("Math");
   setExecutionPolicy(PhGraphExecutionPolicy::OnInputChanged);
-  addInput("a", "number");
-  addInput("b", "number");
-  addOutput("out", "number");
+  addInput("a", "channels");
+  addInput("b", "channels");
+  addOutput("out", "channels");
 }
 
 PhMathNode::~PhMathNode() = default;
@@ -28,40 +30,40 @@ void PhMathNode::setOperation(Operation operation) {
   notifyPropertyChanged("operation");
 }
 
+PhChannelMatch PhMathNode::match() const { return _impl->match; }
+void PhMathNode::setMatch(PhChannelMatch match) {
+  if (_impl->match == match)
+    return;
+  _impl->match = match;
+  notifyPropertyChanged("match");
+}
+
 void PhMathNode::process() {
-  auto ins = inputs();
-  auto outs = outputs();
-  const double a = ins.size() > 0 ? ins[0]->value().toReal() : 0.0;
-  const double b = ins.size() > 1 ? ins[1]->value().toReal() : 0.0;
-  double r = 0.0;
-  switch (_impl->operation) {
-  case Operation::Add:
-    r = a + b;
-    break;
-  case Operation::Subtract:
-    r = a - b;
-    break;
-  case Operation::Multiply:
-    r = a * b;
-    break;
-  case Operation::Divide:
-    r = b != 0.0 ? a / b : 0.0;
-    break;
-  case Operation::Modulo:
-    r = b != 0.0 ? std::fmod(a, b) : 0.0;
-    break;
-  case Operation::Power:
-    r = std::pow(a, b);
-    break;
-  case Operation::Min:
-    r = std::min(a, b);
-    break;
-  case Operation::Max:
-    r = std::max(a, b);
-    break;
-  }
-  if (!outs.empty())
-    outs.front()->setValue(r);
+  const auto work = [this](const std::array<double, 2> &numbers) {
+    const auto [a, b] = numbers;
+    switch (_impl->operation) {
+    case Operation::Add:
+      return a + b;
+    case Operation::Subtract:
+      return a - b;
+    case Operation::Multiply:
+      return a * b;
+    case Operation::Divide:
+      return b != 0.0 ? a / b : 0.0;
+    case Operation::Modulo:
+      return b != 0.0 ? std::fmod(a, b) : 0.0;
+    case Operation::Power:
+      return std::pow(a, b);
+    case Operation::Min:
+      return std::min(a, b);
+    case Operation::Max:
+      return std::max(a, b);
+    }
+    return 0.0;
+  };
+  findOutput("out")->setValue(
+      phForEachNumber<2>({&findInput("a")->value(), &findInput("b")->value()},
+                         _impl->match, work));
 }
 
 PH_REGISTRATION {
@@ -70,6 +72,9 @@ PH_REGISTRATION {
       .constructor<>()
       .base<PhGraphNode>()
       .typeMeta(PhMeta::Category, "Math")
+      .typeMeta(PhMeta::Description,
+                "Works on two numbers, or on every channel of a set, a vector "
+                "or a colour.")
       .beginEnum<PhMathNode::Operation>("MathOperation")
       .value("Add", PhMathNode::Operation::Add)
       .value("Subtract", PhMathNode::Operation::Subtract)
@@ -80,5 +85,10 @@ PH_REGISTRATION {
       .value("Min", PhMathNode::Operation::Min)
       .value("Max", PhMathNode::Operation::Max)
       .endEnum()
-      .property("operation", &PhMathNode::operation, &PhMathNode::setOperation);
+      .property("operation", &PhMathNode::operation, &PhMathNode::setOperation)
+      .property("match", &PhMathNode::match, &PhMathNode::setMatch)
+      .meta(PhMeta::Description,
+            "Which channel goes with which when more than one input has "
+            "several: the first with the first, or those of the same name. A "
+            "single number goes with all of them.");
 }

@@ -110,6 +110,15 @@ bool PhGraphContainer::canConnect(const PhGraphPort *from,
   if (from->dataType() == "any" || to->dataType() == "any" ||
       from->dataType() == to->dataType())
     return true;
+  // Channels are any count of numbers, one too: what is numbers goes in, and
+  // comes out as the input reads it (phValueForPin).
+  const auto numbers = [](const std::string &type) {
+    return type == "number" || type == "json" || type == "tensor" ||
+           type == "vec2" || type == "vec3";
+  };
+  if ((from->dataType() == "channels" && numbers(to->dataType())) ||
+      (numbers(from->dataType()) && to->dataType() == "channels"))
+    return true;
   // An asset, and a node of a scene, are on a wire as their ids.
   const auto named = [](const std::string &type) {
     return type == "asset" || type == "node";

@@ -74,7 +74,7 @@ void PhSmoothNode::process() {
 
   if (s.current && s.current->isLike(*target)) {
     s.current->turnTowards(*target);
-    for (size_t i = 0; i < target->count; ++i) {
+    for (size_t i = 0; i < target->count(); ++i) {
       double &at = s.current->numbers[i];
       const double to = target->numbers[i];
       const double time = to > at ? s.riseTime : s.fallTime;
@@ -112,8 +112,8 @@ PH_REGISTRATION {
       .base<PhGraphNode>()
       .typeMeta(PhMeta::Category, "Math")
       .typeMeta(PhMeta::Description,
-                "Follows a number, a vector, a colour or a rotation a little "
-                "behind, so that one that jumps glides.")
+                "Follows a number, a vector, a colour, a rotation or a set of "
+                "channels a little behind, so that one that jumps glides.")
       .property("riseTime", &PhSmoothNode::riseTime, &PhSmoothNode::setRiseTime)
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Step, 0.05)

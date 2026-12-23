@@ -515,6 +515,18 @@ set_target_properties(PhValueNodesTest PROPERTIES
 
 ph_gtest_discover_tests(PhValueNodesTest)
 
+add_executable(PhChannelNodesTest ${CMAKE_CURRENT_SOURCE_DIR}/PhChannelNodesTest.cpp)
+
+target_link_libraries(PhChannelNodesTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhChannelNodesTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhChannelNodesTest)
+
 add_executable(PhCallMethodNodeTest ${CMAKE_CURRENT_SOURCE_DIR}/PhCallMethodNodeTest.cpp)
 
 target_link_libraries(PhCallMethodNodeTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)

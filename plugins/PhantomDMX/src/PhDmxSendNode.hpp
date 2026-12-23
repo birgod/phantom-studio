@@ -15,6 +15,7 @@ class PhDmxOutputResource;
 // full:
 //   an image   red, green and blue of each pixel, row by row from the top left
 //   a tensor   its elements in order: 0 to 1, or bytes as they are
+//   channels, a list, a vector   each number one channel, 0 to 1
 //   a number   one channel, 0 to 1
 // `channelsPerUniverse` is where a universe counts as full: LED controllers
 // commonly take 510, 170 whole pixels.

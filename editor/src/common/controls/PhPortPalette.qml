@@ -19,7 +19,8 @@ QtObject {
             return theme.color.port.exec
 
         var t = normalizedType(port)
-        if (t === "number" || t === "float" || t === "double" || t === "int")
+        // Channels are numbers, and one of them is a number.
+        if (t === "channels" || t === "number" || t === "float" || t === "double" || t === "int")
             return theme.color.port.number
         if (t === "bool" || t === "boolean")
             return theme.color.port.bool

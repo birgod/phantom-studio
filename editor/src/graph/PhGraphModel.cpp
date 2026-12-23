@@ -947,7 +947,7 @@ void PhGraphModel::showNodeMenu(const QString &id) {
       menu.addSeparator();
       const QStringList dataTypes = {"any",  "number", "string", "bool",
                                      "json", "asset",  "node",   "vec2",
-                                     "vec3", "image",  "tensor"};
+                                     "vec3", "image",  "tensor", "channels"};
       for (const auto &pin : pins) {
         const auto pm = pin.toMap();
         const QString portId = pm.value("id").toString();
@@ -1380,7 +1380,7 @@ int previewRank(const PhGraphPort &port) {
     return 0;
   if (type == "audio")
     return 1;
-  if (type == "number" || type == "bool")
+  if (type == "number" || type == "channels" || type == "bool")
     return 2;
   return 3;
 }

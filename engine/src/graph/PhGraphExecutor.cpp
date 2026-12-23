@@ -287,9 +287,12 @@ struct PhGraphExecutor::Impl {
     programs.clear();
   }
 
-  // See textFor(), by the output's id.
-  std::unordered_map<std::string, std::pair<std::shared_ptr<void>, PhVariant>>
-      texts;
+  // See valueFor(), by the output's id: what was made, by the type it is for.
+  struct Written {
+    std::shared_ptr<void> of;
+    std::map<std::string, PhVariant> as;
+  };
+  std::unordered_map<std::string, Written> written;
 
   std::unordered_map<std::string, uint64_t> inputRevisions;
   std::unordered_map<std::string, uint64_t> execOutputRevisions;
@@ -344,16 +347,25 @@ struct PhGraphExecutor::Impl {
       face->setValue(producer->value());
   }
 
-  // What an output gives a text pin: a list or an object as its JSON, written
-  // out once for as long as it is the same one.
-  PhVariant textFor(const PhGraphPort &output) {
+  // What an output gives an input of that type (phValueForPin), made once for
+  // as long as it is of the same one: to the input it is then the same, too.
+  PhVariant valueFor(const PhGraphPort &output, const std::string &dataType) {
     const PhVariant &value = output.value();
-    if (!phIsStructured(value))
+    if (!value.isObjectRef() || dataType == "any" || dataType == "channels")
       return value;
-    auto &text = texts[output.id()];
-    if (text.first != value.objectRef())
-      text = {value.objectRef(), PhVariant(phValueText(value))};
-    return text.second;
+    const auto of = value.objectRef();
+    if (const auto known = written.find(output.id());
+        known != written.end() && known->second.of == of)
+      if (const auto as = known->second.as.find(dataType);
+          as != known->second.as.end())
+        return as->second;
+    PhVariant made = phValueForPin(value, dataType);
+    if (made.isObjectRef() && made.objectRef() == of)
+      return value;
+    Written &kept = written[output.id()];
+    if (kept.of != of)
+      kept = {of, {}};
+    return kept.as[dataType] = std::move(made);
   }
 
   // Brings the values `node` is about to read up to date: what works out an
@@ -386,8 +398,7 @@ struct PhGraphExecutor::Impl {
         continue;
       if (auto it = plan.dataFeeders.find(input);
           it != plan.dataFeeders.end() && it->second)
-        input->setValue(input->dataType() == "string" ? textFor(*it->second)
-                                                      : it->second->value());
+        input->setValue(valueFor(*it->second, input->dataType()));
     }
     // A property driven by a pin is current before the node reads it, however
     // it runs -- a model node is never run, only read.
@@ -789,7 +800,7 @@ void PhGraphExecutor::reset() {
   _impl->silence();
   _impl->followed.reset();
   _impl->pulsed.clear();
-  _impl->texts.clear();
+  _impl->written.clear();
   _impl->inputRevisions.clear();
   _impl->execOutputRevisions.clear();
   _impl->execQueue.clear();

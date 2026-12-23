@@ -1,18 +1,20 @@
 #include "graph/nodes/math/PhOneEuroNode.hpp"
 
 #include "graph/PhGraphPort.hpp"
+#include "graph/PhNumericValue.hpp"
 #include "math/PhOneEuroFilter.hpp"
-#include "math/PhVector.hpp"
 #include "reflection/PhReflection.hpp"
 
 #include <algorithm>
 #include <chrono>
 #include <optional>
+#include <vector>
 
 struct PhOneEuroNode::Impl {
   float minCutoff = 1.0f;
   float beta = 0.05f;
-  PhOneEuroFilter filters[4];
+  std::vector<PhOneEuroFilter> filters; // one for each number
+  std::optional<PhNumericValue> before; // what they last gave
   std::optional<std::chrono::steady_clock::time_point> last;
 };
 
@@ -46,8 +48,8 @@ void PhOneEuroNode::setBeta(float beta) {
 }
 
 void PhOneEuroNode::onStart() {
-  for (PhOneEuroFilter &filter : _impl->filters)
-    filter.primed = false;
+  _impl->filters.clear();
+  _impl->before.reset();
   _impl->last.reset();
 }
 
@@ -58,21 +60,30 @@ void PhOneEuroNode::process() {
                   : 0.0f;
   _impl->last = now;
 
-  const PhVariant in = findInput("value")->value();
-  const auto apply = [&](int channel, float x) {
-    return _impl->filters[channel](x, dt, _impl->minCutoff, _impl->beta);
-  };
-  PhVariant out;
-  if (const auto v2 = in.getAs<PhVector2f>()) {
-    out = PhVariant(
-        std::make_shared<PhVector2f>(apply(0, v2->x()), apply(1, v2->y())));
-  } else if (const auto v3 = in.getAs<PhVector3f>()) {
-    out = PhVariant(std::make_shared<PhVector3f>(
-        apply(0, v3->x()), apply(1, v3->y()), apply(2, v3->z())));
-  } else if (in.isValid()) {
-    out = static_cast<double>(apply(0, static_cast<float>(in.toReal())));
+  const PhVariant &in = findInput("value")->value();
+  PhGraphPort &out = *findOutput("out");
+  if (!in.isValid()) {
+    out.setValue(PhVariant());
+    return;
   }
-  findOutput("out")->setValue(out);
+  auto value = PhNumericValue::from(in);
+  if (!value) {
+    value.emplace();
+    value->numbers.front() = in.toReal();
+  }
+  // Other channels than before are not where those were.
+  if (_impl->before && !_impl->before->isLike(*value)) {
+    _impl->filters.clear();
+    _impl->before.reset();
+  }
+  if (_impl->before)
+    value->turnTowards(*_impl->before);
+  _impl->filters.resize(value->count());
+  for (size_t i = 0; i < value->count(); ++i)
+    value->numbers[i] = _impl->filters[i](static_cast<float>(value->numbers[i]),
+                                          dt, _impl->minCutoff, _impl->beta);
+  out.setValue(value->toVariant());
+  _impl->before = std::move(value);
 }
 
 PH_REGISTRATION {
@@ -82,6 +93,9 @@ PH_REGISTRATION {
       .base<PhGraphNode>()
       .typeMeta(PhMeta::Category, "Math")
       .typeMeta(PhMeta::Label, "One Euro")
+      .typeMeta(PhMeta::Description,
+                "Takes the jitter out of a value from a sensor: a number, a "
+                "vector, a colour, a rotation or a set of channels.")
       .property("minCutoff", &PhOneEuroNode::minCutoff,
                 &PhOneEuroNode::setMinCutoff)
       .meta(PhMeta::Min, 0.001)

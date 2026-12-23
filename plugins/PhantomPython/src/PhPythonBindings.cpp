@@ -5,6 +5,7 @@
 #include <core/PhLog.hpp>
 #include <core/PhObject.hpp>
 #include <core/PhObjectAffinity.hpp>
+#include <graph/PhChannels.hpp>
 #include <reflection/PhContainerInfo.hpp>
 #include <reflection/PhEnumInfo.hpp>
 #include <reflection/PhMeta.hpp>
@@ -2333,6 +2334,12 @@ py::object PhPythonBindings::toPyObject(const PhVariant &var,
     }
     if (auto values = var.getAs<std::map<std::string, int>>())
       return py::cast(*values);
+    if (auto channels = var.getAs<PhChannels>()) {
+      py::dict result; // in their order
+      for (size_t i = 0; i < channels->size(); ++i)
+        result[py::str((*channels->names())[i])] = channels->values()[i];
+      return result;
+    }
 
     // Check if it's a container type
     auto *typeInfo = PhTypeRegistry::findType(&var.typeInfo());
