@@ -246,6 +246,10 @@ if(${PH_ENABLE_TESTING})
         # than the developer's.
         target_sources(${target} PRIVATE
             "${CMAKE_SOURCE_DIR}/engine/test/PhTestDirectories.cpp")
+        # Its timeBeginPeriod.
+        if(WIN32)
+            target_link_libraries(${target} PRIVATE winmm)
+        endif()
         # The helpers tests share (PhTestProviders.hpp, PhTestScripts.hpp), included
         # by name.
         target_include_directories(${target} PRIVATE

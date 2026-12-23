@@ -2,6 +2,7 @@
 
 #include "os/PhEnvironment.hpp"
 #include "os/PhFilePath.hpp"
+#include "os/PhThread.hpp"
 
 #include <cstdlib>
 #include <filesystem>
@@ -9,6 +10,15 @@
 #include <string>
 
 #include <gtest/gtest.h>
+
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+
+#include <timeapi.h>
+#endif
 
 // Compiled into every test executable.
 //
@@ -68,6 +78,16 @@ private:
   PhEnvironment::set("PH_GPU_VALIDATION", "1");
   return true;
 }();
+
+#if defined(_WIN32)
+// The clock an engine runs by (PhEngine::initialize), for the many tests that
+// start none: left alone, Windows ends a sleep on a tick of about 15.6ms, and
+// a scene stepping at 60 a second is up to a frame late.
+[[maybe_unused]] const bool fineTimer = [] {
+  PhThread::exemptProcessFromBackgroundThrottling();
+  return timeBeginPeriod(1) == TIMERR_NOERROR;
+}();
+#endif
 
 } // namespace
 
