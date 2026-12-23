@@ -4,8 +4,10 @@
 
 #include <filesystem>
 #include <random>
+#include <string_view>
 
 #include <gtest/gtest.h>
+#include <torch/cuda.h>
 #include <torch/script.h>
 
 namespace {
@@ -34,7 +36,11 @@ TEST(PhTorchBackendTest, Metadata) {
   ASSERT_EQ(exts.size(), 2u);
   EXPECT_EQ(exts[0], ".pt");
   EXPECT_TRUE(backend.supportsDevice(PhMlDevice::Cpu));
-  EXPECT_FALSE(backend.supportsDevice(PhMlDevice::Cuda));
+  // A GPU build runs on it only where there is a GPU it can use.
+  const std::string_view device = PH_TEST_TORCH_DEVICE;
+  EXPECT_EQ(backend.supportsDevice(PhMlDevice::Cuda),
+            device != "cpu" && torch::cuda::is_available())
+      << device;
 }
 
 TEST(PhTorchBackendTest, MissingModelYieldsNoSession) {

@@ -19,6 +19,10 @@ target_link_libraries(PhantomTorchTest PRIVATE
     GTest::gtest_main
 )
 
+# Which libtorch it runs against, as the package itself says.
+target_compile_definitions(PhantomTorchTest PRIVATE
+    PH_TEST_TORCH_DEVICE="${TORCH_DEVICE}")
+
 # Built with it, so the test cannot pass against code the module does not
 # contain.
 add_dependencies(PhantomTorchTest PhantomTorch)
