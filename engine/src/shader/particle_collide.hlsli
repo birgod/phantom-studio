@@ -23,7 +23,9 @@ float3x4 rowsAt(uint at)
 // not give.
 float3 along(float3 from, float3 to, float part)
 {
-    return from + (to - from) * part;
+    // As written: put together another way it is off by a rounding.
+    precise const float3 at = from + (to - from) * part;
+    return at;
 }
 
 // xyz: the way out of a shape at `p`; w: how far out it is, below 0 inside.
