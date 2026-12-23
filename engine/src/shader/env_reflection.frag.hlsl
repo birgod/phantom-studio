@@ -6,24 +6,33 @@
 // This is the prefiltered half of the split-sum approximation. The other half,
 // the BRDF response, is the analytic phEnvBRDFApprox in brdf.hlsli rather than
 // a lookup table, so there is no second texture to generate or bind.
+//
+// The lobe is walked in few steps, so each reads the gathered light (env_gather)
+// from the mip level whose texels are as large as the step: a small sun is then
+// spread over the lobe, rather than hit by one sample in thousands.
 
 #include "brdf.hlsli"
 #include "environment.hlsli"
 
-Texture2D sourceMap : register(t0, space2);
-SamplerState sourceSmp : register(s0, space2);
+Texture2D lightMap : register(t0, space2);
+SamplerState lightSmp : register(s0, space2);
 
 cbuffer EnvBlock : register(b0, space3)
 {
-    float4 params; // x=layout, y=rotation (radians), z=roughness, w=sampleCount
-    float4 source; // x=1 when the source holds linear light already
+    float4 params; // xy=texels across and down the gathered light,
+                   // z=roughness, w=sampleCount
+    float4 source; // y=the mip level as fine as the map written here
 };
 
-// The source as linear light, as in the irradiance pass.
-float3 sourceLight(float2 uv)
+// The light from a direction, averaged over so much sky (steradians) around it.
+float3 lightFrom(float3 dir, float sky)
 {
-    float3 sampled = sourceMap.SampleLevel(sourceSmp, uv, 0).rgb;
-    return source.x > 0.5 ? max(sampled, 0.0) : pow(max(sampled, 0.0), (float3)2.2);
+    float2 uv = phEnvEquirectangularUv(dir);
+    // A texel's own share, which shrinks towards the poles.
+    float texel = 2.0 * PH_ENV_PI * PH_ENV_PI / (params.x * params.y) *
+                  max(sqrt(saturate(1.0 - dir.y * dir.y)), 1.0 / params.y);
+    float level = max(0.5 * log2(max(sky / texel, 1.0)), source.y);
+    return lightMap.SampleLevel(lightSmp, uv, level).rgb;
 }
 
 struct Input
@@ -60,12 +69,14 @@ float3 phImportanceSampleGGX(float2 xi, float3 N, float alpha)
 
 float4 main(Input input) : SV_Target
 {
-    int layout = (int)params.x;
-    float rotation = params.y;
     float roughness = params.z;
     uint sampleCount = (uint)max(params.w, 1.0);
 
     float3 N = normalize(phEnvEquirectangularDirection(input.uv));
+    // A mirror's lobe is one direction, too narrow for the sums below to hold.
+    if (roughness <= 0.0)
+        return float4(lightFrom(N, 0.0), 1.0);
+
     // The prefilter cannot know the view direction, so it assumes the surface is
     // seen head-on: V = R = N. This is the standard concession -- it costs the
     // stretched reflection at grazing angles and buys a map that every view can
@@ -87,18 +98,18 @@ float4 main(Input input) : SV_Target
         if (NdotL <= 0.0)
             continue;
 
-        float2 uv = phEnvDirectionToUv(phEnvRotateAboutY(L, rotation), layout);
-        // Linear light, as in the irradiance pass.
-        color += sourceLight(uv) * NdotL;
+        // How thickly the samples lie here, seen head-on: D / 4.
+        float density = phDistributionGGX(saturate(dot(N, H)), alpha) / 4.0;
+        // Each reads twice the sky that is its own, so that they overlap.
+        color += lightFrom(L, 2.0 / (sampleCount * max(density, 1e-6))) * NdotL;
         weight += NdotL;
     }
 
     if (weight <= 0.0)
     {
-        // Mirror-smooth, or every sample landed below the horizon: just read the
-        // reflected direction.
-        float2 uv = phEnvDirectionToUv(phEnvRotateAboutY(N, rotation), layout);
-        return float4(sourceLight(uv), 1.0);
+        // Every sample landed below the horizon: just read the reflected
+        // direction.
+        return float4(lightFrom(N, 0.0), 1.0);
     }
 
     return float4(color / weight, 1.0);

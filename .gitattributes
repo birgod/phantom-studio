@@ -12,3 +12,5 @@ tools/icon/index.json linguist-generated
 *.png binary
 *.ico binary
 *.icns binary
+*.exr binary
+*.hdr binary

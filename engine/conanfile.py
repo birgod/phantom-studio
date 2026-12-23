@@ -20,6 +20,7 @@ class PhantomEngineConan(ConanFile):
         self.requires("pugixml/1.16")
         self.requires("libjpeg-turbo/3.2.2")
         self.requires("libpng/1.6.59")
+        self.requires("openexr/3.5.5")
         self.requires("libyuv/1997")
         self.requires("freetype/2.15.0")
         # Linux uses the system's (engine/CMakeLists.txt says why).
@@ -38,6 +39,10 @@ class PhantomEngineConan(ConanFile):
 
     def configure(self):
         self.options["libyuv"].with_jpeg = "libjpeg-turbo"
+        # For OpenEXR, which wants the library alone: the tools bring libtiff,
+        # and with it a libjpeg beside libjpeg-turbo.
+        self.options["openjph"].with_executables = False
+        self.options["openjph"].with_tiff = False
         self.options["spdlog"].use_std_fmt = True
         self.options["sdl"].audio = False
         self.options["sdl"].opengl = False

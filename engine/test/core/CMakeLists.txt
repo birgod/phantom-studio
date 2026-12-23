@@ -366,3 +366,14 @@ set_target_properties(PhLineEditorTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhLineEditorTest)
+
+add_executable(PhLightPictureTest ${CMAKE_CURRENT_SOURCE_DIR}/PhLightPictureTest.cpp)
+target_link_libraries(PhLightPictureTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+target_compile_definitions(PhLightPictureTest PRIVATE
+    PH_CORE_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data")
+set_target_properties(PhLightPictureTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+ph_gtest_discover_tests(PhLightPictureTest)

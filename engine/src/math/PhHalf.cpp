@@ -31,3 +31,20 @@ uint16_t phFloatToHalf(float value) {
     ++half;
   return static_cast<uint16_t>(sign | half);
 }
+
+float phHalfToFloat(uint16_t half) {
+  const uint32_t sign = static_cast<uint32_t>(half & 0x8000u) << 16;
+  const uint32_t exponent = (half >> 10) & 0x1fu;
+  const uint32_t mantissa = half & 0x3ffu;
+  if (exponent == 0) {
+    // Zero, or so many of the smallest step.
+    const float value = static_cast<float>(mantissa) * 0x1p-24f;
+    return sign ? -value : value;
+  }
+  const uint32_t bits =
+      sign | (mantissa << 13) |
+      (exponent == 0x1fu ? 0x7f800000u : (exponent + 127 - 15) << 23);
+  float value;
+  std::memcpy(&value, &bits, sizeof(value));
+  return value;
+}

@@ -2,10 +2,16 @@
 #include <core/PhColor.hpp>
 #include <core/PhImage.hpp>
 #include <core/PhPrimitiveMesh3d.hpp>
+#include <gpu/PhGpuCommandBuffer.hpp>
+#include <gpu/PhGpuDevice.hpp>
+#include <gpu/PhGpuServer.hpp>
+#include <gpu/PhGpuTexture.hpp>
+#include <math/PhHalf.hpp>
 #include <reflection/PhEnumInfo.hpp>
 #include <reflection/PhPropertyInfo.hpp>
 #include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhTypeRegistry.hpp>
+#include <render/PhEnvironmentMap.hpp>
 #include <render/PhPostProcessChain.hpp>
 #include <resource/3d/PhMesh3dResource.hpp>
 #include <resource/3d/PhPbrMaterial3dResource.hpp>
@@ -15,10 +21,15 @@
 #include <scene/3d/PhScene3dRenderer.hpp>
 #include <scene/3d/components/PhCameraComponent3d.hpp>
 #include <scene/3d/components/PhEnvironmentComponent3d.hpp>
+#include <scene/3d/components/PhLightComponent3d.hpp>
 #include <scene/3d/components/PhMeshComponent3d.hpp>
 #include <scene/3d/components/PhMeshRendererComponent3d.hpp>
 
+#include <algorithm>
+#include <cmath>
 #include <memory>
+#include <numbers>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -580,4 +591,166 @@ TEST_F(PhEnvironmentRender, NoEnvironmentFallsBackToAmbient) {
 
   EXPECT_GT(center.g, center.r + 0.05f);
   EXPECT_GT(center.g, center.b + 0.05f);
+}
+
+// ── A picture of light ───────────────────────────────────────────────────────
+
+namespace {
+
+struct Sun {
+  std::shared_ptr<PhImageTextureResource> texture;
+  PhVector3f direction;
+  float light = 0.0f; // of all of it: its brightness times how much sky it is
+};
+
+// The sun as a photographed sky has it, half a degree wide and nearly as bright
+// as a half goes, in one that is black but for it: a few of two million pixels.
+// Or as much light from a disc of another size, so many degrees from its middle
+// to its edge.
+Sun sunAt(float height, float size = 0.27f) {
+  constexpr int kWidth = 2048, kHeight = 1024;
+  const float kBright = 50000.0f * (0.27f * 0.27f) / (size * size);
+  constexpr float kPi = std::numbers::pi_v<float>;
+  Sun sun;
+  const float up = height * kPi / 180.0f;
+  sun.direction = {std::cos(up) * 0.6f, std::sin(up), std::cos(up) * -0.8f};
+  auto image =
+      std::make_shared<PhImage>(kWidth, kHeight, PhPixelFormat::RGBA16F);
+  image->setColorSpace({.transfer = PhColorTransfer::Linear});
+  auto *halves = reinterpret_cast<uint16_t *>(image->data());
+  for (int y = 0; y < kHeight; ++y)
+    for (int x = 0; x < kWidth; ++x) {
+      const PhVector2f uv((x + 0.5f) / kWidth, (y + 0.5f) / kHeight);
+      PhVector3f direction;
+      phEnvUvToDirection(uv, PhEnvironmentLayout::Equirectangular, direction);
+      const bool lit =
+          direction.dot(sun.direction) > std::cos(size * kPi / 180.0f);
+      uint16_t *p = halves + (size_t(y) * kWidth + x) * 4;
+      p[0] = p[1] = p[2] = phFloatToHalf(lit ? kBright : 0.0f);
+      p[3] = phFloatToHalf(1.0f);
+      if (lit)
+        sun.light += kBright * std::sin(uv.y() * kPi) * (kPi / kHeight) *
+                     (2.0f * kPi / kWidth);
+    }
+  sun.texture = std::make_shared<PhImageTextureResource>();
+  sun.texture->setImage(image);
+  sun.texture->prepareGpuResources();
+  return sun;
+}
+
+// The red of a map of light.
+std::vector<float> redOf(PhGpuTexture &texture) {
+  auto *device = PhEngine::instance().getSubsystem<PhGpuServer>().device();
+  std::vector<uint16_t> raw(size_t(texture.width()) * texture.height() * 4);
+  auto commands = device->acquireCommandBuffer();
+  if (!commands || !texture.download(*commands, raw.data()))
+    return {};
+  std::vector<float> red(raw.size() / 4);
+  for (size_t i = 0; i < red.size(); ++i)
+    red[i] = phHalfToFloat(raw[i * 4]);
+  return red;
+}
+
+} // namespace
+
+// All of a sky's light can be in a few of its pixels. Every surface has to get
+// it, each as much as it faces the sun -- not those whose samples happen to
+// hit.
+TEST_F(PhEnvironmentRender, ASmallSunLightsEverySurfaceAsMuchAsItFacesIt) {
+  for (const float height : {5.0f, 45.0f, 80.0f}) {
+    const Sun sun = sunAt(height);
+    PhEnvironmentMap map;
+    if (!map.update(*sun.texture, PhEnvironmentLayout::Equirectangular))
+      GTEST_SKIP() << "no GPU";
+    const int width = int(map.irradiance()->width());
+    const int rows = int(map.irradiance()->height());
+    const auto light = redOf(*map.irradiance());
+    ASSERT_FALSE(light.empty());
+    const float full = sun.light / std::numbers::pi_v<float>;
+    float worst = 0.0f;
+    for (int y = 0; y < rows; ++y)
+      for (int x = 0; x < width; ++x) {
+        PhVector3f normal;
+        phEnvUvToDirection(PhVector2f((x + 0.5f) / width, (y + 0.5f) / rows),
+                           PhEnvironmentLayout::Equirectangular, normal);
+        const float facing = std::max(normal.dot(sun.direction), 0.0f);
+        worst = std::max(
+            worst, std::abs(light[size_t(y) * width + x] / full - facing));
+      }
+    EXPECT_LT(worst, 0.04f) << "the sun " << height << " degrees up";
+  }
+}
+
+// A rough surface's reflection of the sun is so wide that the sun's own size
+// makes no difference to it: as much light from a disc fifteen times as wide
+// looks the same. It did not where some of the samples hit the sun by chance.
+TEST_F(PhEnvironmentRender, ARoughReflectionOfASmallSunHasAllOfItsLight) {
+  for (const float roughness : {0.5f, 0.75f, 1.0f}) {
+    std::vector<std::vector<float>> pictures;
+    for (const float size : {0.27f, 4.0f}) {
+      EnvSceneFixture fixture;
+      fixture.environment->setShowBackground(false);
+      fixture.material->setBaseMetalness(1.0f);
+      fixture.material->setSpecularRoughness(roughness);
+      Sun sun = sunAt(35.0f, size);
+      // In front of the ball, where the camera sees it reflected.
+      fixture.environment->setRotation(150.0f);
+      // A scene without a light gets one at the camera: here is one, dark.
+      auto light = std::make_shared<PhLightComponent3d>();
+      light->setColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+      fixture.scene.rootNode()
+          ->addChild(std::make_unique<PhNode3d>("Dark"))
+          ->addComponent(std::move(light));
+      // A lobe twice as rough is some sixteen times as dim.
+      fixture.environment->setLightingIntensity(0.6f *
+                                                std::pow(roughness, 4.0f));
+      fixture.use(sun.texture);
+      PhScene3dRenderer renderer;
+      renderer.setSize(128, 128);
+      renderer.setClearColor(kClearColor);
+      renderer.postProcess().setFxaaEnabled(false);
+      if (!renderer.render(fixture.scene))
+        GTEST_SKIP() << "offscreen render unavailable";
+      auto &picture = pictures.emplace_back();
+      for (int y = 0; y < 128; ++y)
+        for (int x = 0; x < 128; ++x)
+          picture.push_back(std::pow(renderer.image()->getPixel(x, y).r, 2.2f));
+    }
+    const float brightest = std::ranges::max(pictures[1]);
+    EXPECT_GT(brightest, 0.1f);
+    EXPECT_LT(brightest, 0.95f);
+    float worst = 0.0f;
+    for (size_t i = 0; i < pictures[0].size(); ++i)
+      worst = std::max(worst, std::abs(pictures[0][i] - pictures[1][i]));
+    EXPECT_LT(worst / brightest, 0.1f) << "roughness " << roughness;
+  }
+}
+
+// A mirror shows the picture as it is: only what is close to the sun is any
+// brighter for it. (Some is: no surface is drawn smoother than 0.03.)
+TEST_F(PhEnvironmentRender, AMirrorShowsASmallSunSmall) {
+  EnvSceneFixture fixture;
+  fixture.environment->setShowBackground(false);
+  fixture.material->setBaseMetalness(1.0f);
+  fixture.material->setSpecularRoughness(0.0f);
+  Sun sun = sunAt(35.0f);
+  fixture.environment->setRotation(150.0f);
+  auto light = std::make_shared<PhLightComponent3d>();
+  light->setColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+  fixture.scene.rootNode()
+      ->addChild(std::make_unique<PhNode3d>("Dark"))
+      ->addComponent(std::move(light));
+  fixture.use(sun.texture);
+  PhScene3dRenderer renderer;
+  renderer.setSize(128, 128);
+  renderer.setClearColor(kClearColor);
+  renderer.postProcess().setFxaaEnabled(false);
+  if (!renderer.render(fixture.scene))
+    GTEST_SKIP() << "offscreen render unavailable";
+  int lit = 0;
+  for (int y = 0; y < 128; ++y)
+    for (int x = 0; x < 128; ++x)
+      lit += renderer.image()->getPixel(x, y).r > 0.1f;
+  EXPECT_GT(lit, 0);
+  EXPECT_LT(lit, 400); // of the ball's 3000
 }

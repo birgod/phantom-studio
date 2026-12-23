@@ -50,8 +50,9 @@ public:
   // until then. A picture handed over in code is uploaded where it is drawn.
   bool loadsInBackground() const override;
   // The image as readable pixels: a pushed video frame may be one the GPU
-  // reads as it is (blocks, YUV), which is expanded here -- once per frame,
-  // and only for whoever asks.
+  // reads as it is (blocks, YUV), and an EXR or HDR file is light rather than
+  // a picture for display. Either is converted here -- once per frame, and
+  // only for whoever asks; image() has what is drawn.
   std::shared_ptr<const PhImage> acquireImage() const override;
 
   // Pixels as the container this texture belongs to read them from its file

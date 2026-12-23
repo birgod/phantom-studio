@@ -312,6 +312,8 @@ type Codec.AudioCodecInterface [abstract]
 type Codec.BvhCodec : Ph3dCodecInterface
   constructor()
 type Codec.DocumentCodecInterface [abstract]
+type Codec.ExrCodec : ImageCodecInterface
+  constructor()
 type Codec.FbxCodec : Ph3dCodecInterface
   constructor()
 type Codec.GltfCodec : Ph3dCodecInterface
@@ -332,6 +334,8 @@ type Codec.PlyCodec : PointCloudCodecInterface
 type Codec.PngCodec : ImageCodecInterface
   constructor()
 type Codec.PointCloudCodecInterface [abstract]
+type Codec.RadianceCodec : ImageCodecInterface
+  constructor()
 type Codec.SplatCodecInterface [abstract]
 type Codec.SplatFileCodec : SplatCodecInterface
   constructor()

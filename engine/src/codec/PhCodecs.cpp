@@ -180,23 +180,26 @@ bool PhDecodeImage(const uint8_t *data, size_t size, PhImage &out,
   if (!codec || !codec->decode(data, size, result, params))
     return false;
 
-  PhPixelFormat format = PhPixelFormat::Unknown;
-  switch (result.channels) {
-  case 1:
-    format = PhPixelFormat::R8;
-    break;
-  case 3:
-    format = PhPixelFormat::RGB8;
-    break;
-  case 4:
-    format = PhPixelFormat::RGBA8;
-    break;
-  default:
-    return false;
+  PhPixelFormat format = result.format;
+  if (format == PhPixelFormat::Unknown) {
+    switch (result.channels) {
+    case 1:
+      format = PhPixelFormat::R8;
+      break;
+    case 3:
+      format = PhPixelFormat::RGB8;
+      break;
+    case 4:
+      format = PhPixelFormat::RGBA8;
+      break;
+    default:
+      return false;
+    }
   }
   PhImage image(std::move(result.data), result.width, result.height, format);
   if (!image.isValid())
     return false;
+  image.setColorSpace(result.colorSpace);
   out = std::move(image);
   return true;
 }

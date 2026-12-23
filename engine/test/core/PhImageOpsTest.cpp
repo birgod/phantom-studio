@@ -1,5 +1,6 @@
 #include "core/PhImageOps.hpp"
 
+#include "core/PhColorSpace.hpp"
 #include "core/PhImage.hpp"
 
 #include <algorithm>
@@ -66,9 +67,36 @@ TEST(PhImageOpsTest, ConvertRgbToGrayAndBack) {
   EXPECT_NEAR(rgba->getPixel(0, 0).a, 1.0f, 0.01f);
 }
 
-TEST(PhImageOpsTest, ConvertRejectsFloat) {
-  PhImage img(2, 2, PhPixelFormat::RGBA32F);
-  EXPECT_EQ(PhImageOps::convert(img, PhPixelFormat::RGBA8), nullptr);
+TEST(PhImageOpsTest, ConvertRejectsNumbersThatAreNoPicture) {
+  for (const auto format : {PhPixelFormat::R32F, PhPixelFormat::RG32F}) {
+    PhImage img(2, 2, format);
+    EXPECT_EQ(PhImageOps::convert(img, PhPixelFormat::RGBA8), nullptr);
+  }
+}
+
+// By way of a table, but as phToneMapToSdr has it.
+TEST(PhImageOpsTest, LightIsConvertedAsItIsTonedDownEverywhere) {
+  constexpr int kWidth = 512;
+  PhImage light(kWidth, 1, PhPixelFormat::RGBA32F);
+  light.setColorSpace({.transfer = PhColorTransfer::Linear});
+  auto *values = reinterpret_cast<float *>(light.data());
+  for (int x = 0; x < kWidth; ++x) {
+    const float bright = std::pow(2.0f, x / 16.0f - 14.0f); // to 200000
+    const float pixel[4] = {bright, bright * 0.4f, bright * -0.1f, 1.0f};
+    std::copy_n(pixel, 4, values + x * 4);
+  }
+  const auto sdr = PhImageOps::convert(light, PhPixelFormat::RGBA8);
+  ASSERT_TRUE(sdr);
+  for (int x = 0; x < kWidth; ++x) {
+    const float *in = values + x * 4;
+    const PhRgbF wanted = phToneMapToSdr({in[0], in[1], in[2]});
+    const uint8_t *out = sdr->data() + x * 4;
+    EXPECT_NEAR(out[0], std::pow(wanted.r, 1.0f / 2.2f) * 255.0f, 1.0f) << x;
+    // The largest half is 65504: past it only the hue is off, by little.
+    if (in[0] < 65504.0f)
+      EXPECT_NEAR(out[1], std::pow(wanted.g, 1.0f / 2.2f) * 255.0f, 1.0f) << x;
+    EXPECT_EQ(out[2], 0) << x;
+  }
 }
 
 TEST(PhImageOpsTest, BlendNormalOpaqueReplacesBase) {

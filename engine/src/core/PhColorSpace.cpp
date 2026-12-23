@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include <Eigen/Dense>
+
 namespace {
 
 // ST 2084's constants, as the standard writes them.
@@ -61,7 +63,41 @@ PhRgbF hlgDisplayToScene(const PhRgbF &display, PhColorPrimaries primaries) {
   return each(display, [&](double f) { return f * gain; });
 }
 
+Eigen::Vector3d xyzOf(const PhChromaticity &at) {
+  return {at.x, at.y, 1.0 - at.x - at.y};
+}
+
+// Of a brightness of one.
+Eigen::Vector3d whiteOf(const PhChromaticity &at) { return xyzOf(at) / at.y; }
+
+Eigen::Matrix3d rgbToXyz(const PhHdrMasteringPrimaries &primaries) {
+  Eigen::Matrix3d m;
+  m << xyzOf(primaries.red), xyzOf(primaries.green), xyzOf(primaries.blue);
+  // As much of each as makes white.
+  const Eigen::Vector3d scale = m.inverse() * whiteOf(primaries.white);
+  return m * scale.asDiagonal();
+}
+
 } // namespace
+
+std::array<float, 9> phPrimariesToBt709(const PhHdrMasteringPrimaries &from) {
+  const PhHdrMasteringPrimaries bt709{
+      {0.64, 0.33}, {0.30, 0.60}, {0.15, 0.06}, {0.3127, 0.3290}};
+  Eigen::Matrix3d cones;
+  cones << 0.8951, 0.2664, -0.1614, //
+      -0.7502, 1.7135, 0.0367,      //
+      0.0389, -0.0685, 1.0296;
+  const Eigen::Vector3d gain =
+      (cones * whiteOf(bt709.white)).cwiseQuotient(cones * whiteOf(from.white));
+  const Eigen::Matrix3d m = rgbToXyz(bt709).inverse() * cones.inverse() *
+                            gain.asDiagonal() * cones * rgbToXyz(from);
+  std::array<float, 9> rows{};
+  for (int i = 0; i < 9; ++i)
+    rows[static_cast<size_t>(i)] = std::isfinite(m(i / 3, i % 3))
+                                       ? static_cast<float>(m(i / 3, i % 3))
+                                       : (i % 4 == 0 ? 1.0f : 0.0f);
+  return rows;
+}
 
 float phPqToNits(float signal) {
   const double e = std::pow(std::clamp<double>(signal, 0.0, 1.0), 1.0 / kPqM2);

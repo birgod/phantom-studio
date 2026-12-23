@@ -5,26 +5,22 @@
 //
 // Rasterized into a small equirectangular map. It is smooth by construction --
 // the convolution throws away all the detail -- so a low resolution costs
-// nothing in quality and makes the sampling below affordable.
+// nothing in quality and makes the sum below affordable.
+//
+// The sum is over the texels of the gathered light (env_gather), each one once,
+// rather than over a walk of the hemisphere, whose steps would count some of
+// them twice and others not at all.
 
 #include "environment.hlsli"
 
-Texture2D sourceMap : register(t0, space2);
-SamplerState sourceSmp : register(s0, space2);
+Texture2D lightMap : register(t0, space2);
+SamplerState lightSmp : register(s0, space2);
 
 cbuffer EnvBlock : register(b0, space3)
 {
-    float4 params; // x=layout, y=rotation (radians), z=sample step (radians)
-    float4 source; // x=1 when the source holds linear light already
+    float4 params; // xy=texels across and down the gathered light
+    float4 source;
 };
-
-// The source as linear light: a picture for display decodes, a float one (an
-// HDR picture, a render texture) already is.
-float3 sourceLight(float2 uv)
-{
-    float3 sampled = sourceMap.SampleLevel(sourceSmp, uv, 0).rgb;
-    return source.x > 0.5 ? max(sampled, 0.0) : pow(max(sampled, 0.0), (float3)2.2);
-}
 
 struct Input
 {
@@ -33,39 +29,27 @@ struct Input
 
 float4 main(Input input) : SV_Target
 {
-    int layout = (int)params.x;
-    float rotation = params.y;
-    float step = params.z;
-
     float3 N = normalize(phEnvEquirectangularDirection(input.uv));
-
-    // An orthonormal basis around N to walk the hemisphere in.
-    float3 up = abs(N.y) < 0.999 ? float3(0.0, 1.0, 0.0) : float3(1.0, 0.0, 0.0);
-    float3 right = normalize(cross(up, N));
-    up = cross(N, right);
+    int columns = (int)params.x;
+    int rows = (int)params.y;
 
     float3 irradiance = (float3)0.0;
     float weight = 0.0;
-
-    for (float phi = 0.0; phi < 2.0 * PH_ENV_PI; phi += step)
+    for (int y = 0; y < rows; ++y)
     {
-        for (float theta = 0.0; theta < 0.5 * PH_ENV_PI; theta += step)
+        float v = (y + 0.5) / rows;
+        // As much sky as a texel of this row stands for.
+        float sky = sin(v * PH_ENV_PI);
+        for (int x = 0; x < columns; ++x)
         {
-            float sinTheta = sin(theta);
-            float cosTheta = cos(theta);
-            float3 tangent =
-                float3(sinTheta * cos(phi), sinTheta * sin(phi), cosTheta);
-            float3 dir = tangent.x * right + tangent.y * up + tangent.z * N;
-
-            float2 uv = phEnvDirectionToUv(phEnvRotateAboutY(dir, rotation), layout);
-            // sin weights the solid angle of the ring, cos is Lambert's law.
-            // Linear light: averaging display-encoded values would weight
-            // the bright parts wrongly and come out too dark.
-            float3 radiance = sourceLight(uv);
-            irradiance += radiance * cosTheta * sinTheta;
-            weight += cosTheta * sinTheta;
+            float2 uv = float2((x + 0.5) / columns, v);
+            float facing = dot(N, phEnvEquirectangularDirection(uv));
+            if (facing <= 0.0)
+                continue;
+            // cos is Lambert's law.
+            irradiance += lightMap.SampleLevel(lightSmp, uv, 0).rgb * (facing * sky);
+            weight += facing * sky;
         }
     }
-
     return float4(irradiance / max(weight, 1e-4), 1.0);
 }

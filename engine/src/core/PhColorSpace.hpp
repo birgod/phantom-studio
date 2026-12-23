@@ -3,6 +3,8 @@
 #include "core/PhImage.hpp"
 #include "reflection/PhApi.hpp"
 
+#include <array>
+
 // Between a picture's signal (PhColorSpace: its primaries and transfer) and
 // the light the engine works in when a scene is HDR: linear, on BT.709
 // primaries, 1.0 being reference white (PhColorTransfer::Linear). The same
@@ -75,6 +77,12 @@ PH_API float phSceneToHlg(float scene);
 // colour one set cannot show comes out negative, not clipped.
 PH_API PhRgbF phConvertPrimaries(const PhRgbF &rgb, PhColorPrimaries from,
                                  PhColorPrimaries to);
+
+// The rows of the matrix that takes linear RGB on any primaries to the engine's
+// (BT.709), white staying white: where the two differ in it, adapted as the eye
+// does (Bradford). For files that say what theirs are.
+PH_API std::array<float, 9>
+phPrimariesToBt709(const PhHdrMasteringPrimaries &from);
 
 // A signal's RGB as the engine's linear light, and back. Neither clips: an SDR
 // signal past 1, or a colour outside the target primaries, comes through as

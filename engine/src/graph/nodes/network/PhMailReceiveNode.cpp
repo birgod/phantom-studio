@@ -2,6 +2,7 @@
 
 #include "codec/PhCodecs.hpp"
 #include "core/PhImage.hpp"
+#include "core/PhImageOps.hpp"
 #include "graph/PhGraphMeta.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "graph/PhGraphRun.hpp"
@@ -42,7 +43,9 @@ std::shared_ptr<PhImage> firstImage(const PhReceivedMail &mail) {
     auto decoded = std::make_shared<PhImage>();
     if (PhDecodeImage(reinterpret_cast<const uint8_t *>(attachment.data.data()),
                       attachment.data.size(), *decoded))
-      return decoded;
+      return PhImageOps::needsExpansion(decoded->format())
+                 ? PhImageOps::convert(*decoded, PhPixelFormat::RGBA8)
+                 : decoded;
   }
   return nullptr;
 }

@@ -57,6 +57,8 @@ PH_API bool PhEncodeAudio(const PhAudioEncodeInput &in,
 
 // Decodes an image with the codec its first bytes or the extension (with or
 // without the dot, any case) pick. False, `out` as it was, when none reads it.
+// An EXR or a Radiance HDR comes as the light it holds (RGBA16F, linear);
+// PhImageOps::convert makes the picture for display of it.
 PH_API bool PhDecodeImage(const uint8_t *data, size_t size, PhImage &out,
                           std::string_view extension = {},
                           const PhImageDecodeParams &params = {});

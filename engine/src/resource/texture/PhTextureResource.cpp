@@ -74,7 +74,9 @@ PhGpuTextureFormat gpuFormatFor(PhPixelFormat format) {
     // frames over in this order, and the GPU reads it natively.
     return PhGpuTextureFormat::BGRA8;
   case PhPixelFormat::RGBA16F:
-    // Data rather than a picture (a colour lookup table), uploaded verbatim.
+    // Data (a colour lookup table) or linear light (an HDR picture), uploaded
+    // verbatim: what draws a float texture takes it for light
+    // (phHoldsLinearLight).
     return PhGpuTextureFormat::RGBA16F;
   default:
     return PhGpuTextureFormat::Unknown;

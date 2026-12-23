@@ -16,11 +16,13 @@
 #include <cmath>
 #include <numbers>
 
-// Fragment uniform block — must match env_irradiance.frag.hlsl and
-// env_reflection.frag.hlsl EnvBlock.
+// Fragment uniform block — must match the EnvBlock of env_gather.frag.hlsl,
+// env_irradiance.frag.hlsl and env_reflection.frag.hlsl.
 struct EnvPrefilterBlock {
   float params[4];
-  float source[4]; // x=1 when the source holds linear light (filled by runPass)
+  // x=1 when the source holds linear light (filled by runPass), y=the mip level
+  // the reflection starts at.
+  float source[4];
 };
 static_assert(sizeof(EnvPrefilterBlock) == 32,
               "EnvPrefilterBlock must be 32 bytes");
@@ -38,22 +40,48 @@ constexpr int ReflectionWidth = 256;
 constexpr int ReflectionHeight = 128;
 constexpr uint32_t ReflectionMipCount = 6;
 
-// Hemisphere walk step for the irradiance convolution, in radians. About 2500
-// samples per texel -- affordable because the map is small and only
-// re-convolved when the source changes.
-constexpr float IrradianceStep = 0.025f;
+// The light gathered from the source, which the convolutions read instead of
+// it: finer than either map, with mips for the reflection's wide lobes.
+constexpr int LightWidth = 1024;
+constexpr int LightHeight = 512;
+constexpr uint32_t LightMipCount = 9;
+// The mip level of it a texel of the reflection's mip 0 covers.
+constexpr float ReflectionLevel = 2.0f;
 
-// Importance samples per texel of the reflection prefilter. Rougher levels
-// spread their lobe wider and need more of them to stop sparkling.
-uint32_t reflectionSampleCount(uint32_t mip) { return 32u + 32u * mip; }
+// And gathered again for the irradiance, which sums all of it for every texel.
+constexpr int CoarseWidth = 128;
+constexpr int CoarseHeight = 64;
+
+// Samples a texel each way, for every pixel of the source to be in one. Beyond
+// this (a source of 16384 pixels) some are left out rather than have a frame
+// wait.
+constexpr int MaxGatherCount = 16;
+
+int gatherCount(uint32_t sourceWidth, uint32_t sourceHeight, int width,
+                int height) {
+  const auto pixels = [](uint32_t source, int target) {
+    return (static_cast<int>(source) + target - 1) / target;
+  };
+  return std::clamp(
+      std::max(pixels(sourceWidth, width), pixels(sourceHeight, height)), 1,
+      MaxGatherCount);
+}
+
+// Importance samples per texel of the reflection prefilter: few enough for a
+// video to be the surroundings, enough for a sun in them to be smooth.
+constexpr uint32_t ReflectionSampleCount = 256;
 
 } // namespace
 
 struct PhEnvironmentMap::Impl {
+  std::unique_ptr<PhGpuTexture> light;
+  std::unique_ptr<PhGpuTexture> coarseLight;
   std::unique_ptr<PhGpuTexture> irradiance;
   std::unique_ptr<PhGpuTexture> reflection;
   std::unique_ptr<PhGpuSampler> sampler;
 
+  std::unique_ptr<PhGpuShader> gatherShader;
+  std::shared_ptr<PhGpuPipeline> gatherPipeline;
   std::unique_ptr<PhGpuShader> irradianceShader;
   std::shared_ptr<PhGpuPipeline> irradiancePipeline;
   std::unique_ptr<PhGpuShader> reflectionShader;
@@ -113,6 +141,16 @@ bool PhEnvironmentMap::Impl::ensureResources() {
     return texture;
   };
 
+  if (!light) {
+    light = makeTarget(LightWidth, LightHeight, LightMipCount);
+    if (!light)
+      return false;
+  }
+  if (!coarseLight) {
+    coarseLight = makeTarget(CoarseWidth, CoarseHeight, 1);
+    if (!coarseLight)
+      return false;
+  }
   if (!irradiance) {
     irradiance = makeTarget(IrradianceWidth, IrradianceHeight, 1);
     if (!irradiance)
@@ -161,7 +199,9 @@ bool PhEnvironmentMap::Impl::ensureResources() {
     return true;
   };
 
-  return build("exe://shader/env_irradiance.frag.spv", irradianceShader,
+  return build("exe://shader/env_gather.frag.spv", gatherShader,
+               gatherPipeline) &&
+         build("exe://shader/env_irradiance.frag.spv", irradianceShader,
                irradiancePipeline) &&
          build("exe://shader/env_reflection.frag.spv", reflectionShader,
                reflectionPipeline);
@@ -241,30 +281,46 @@ bool PhEnvironmentMap::update(PhTextureResource &source,
   if (!cb || !cb->isValid())
     return false;
 
-  const auto layoutValue = static_cast<float>(static_cast<int32_t>(layout));
   // The rotation is applied where the environment is read, not baked in, so the
   // maps survive a turn of the sky without re-convolving.
-  constexpr float rotation = 0.0f;
+  const auto gather = [&](PhGpuTexture &from, PhGpuSampler &sampler,
+                          PhEnvironmentLayout fromLayout, PhGpuTexture &to) {
+    const int width = static_cast<int>(to.width());
+    const int height = static_cast<int>(to.height());
+    EnvPrefilterBlock block{};
+    block.params[0] = static_cast<float>(static_cast<int32_t>(fromLayout));
+    block.params[1] = static_cast<float>(
+        gatherCount(from.width(), from.height(), width, height));
+    block.params[2] = 1.0f / static_cast<float>(width);
+    block.params[3] = 1.0f / static_cast<float>(height);
+    return _impl->runPass(*cb, *_impl->gatherPipeline, from, sampler, to, 0,
+                          block);
+  };
+  if (!gather(*sourceTexture, *sourceSampler, layout, *_impl->light) ||
+      !gather(*_impl->light, *_impl->sampler,
+              PhEnvironmentLayout::Equirectangular, *_impl->coarseLight))
+    return false;
+  cb->generateMipmaps(*_impl->light);
 
   EnvPrefilterBlock irradianceBlock{};
-  irradianceBlock.params[0] = layoutValue;
-  irradianceBlock.params[1] = rotation;
-  irradianceBlock.params[2] = IrradianceStep;
-  if (!_impl->runPass(*cb, *_impl->irradiancePipeline, *sourceTexture,
-                      *sourceSampler, *_impl->irradiance, 0, irradianceBlock))
+  irradianceBlock.params[0] = static_cast<float>(CoarseWidth);
+  irradianceBlock.params[1] = static_cast<float>(CoarseHeight);
+  if (!_impl->runPass(*cb, *_impl->irradiancePipeline, *_impl->coarseLight,
+                      *_impl->sampler, *_impl->irradiance, 0, irradianceBlock))
     return false;
 
   for (uint32_t mip = 0; mip < ReflectionMipCount; ++mip) {
     EnvPrefilterBlock block{};
-    block.params[0] = layoutValue;
-    block.params[1] = rotation;
+    block.params[0] = static_cast<float>(LightWidth);
+    block.params[1] = static_cast<float>(LightHeight);
+    block.source[1] = ReflectionLevel + static_cast<float>(mip);
     block.params[2] = ReflectionMipCount > 1
                           ? static_cast<float>(mip) /
                                 static_cast<float>(ReflectionMipCount - 1)
                           : 0.0f;
-    block.params[3] = static_cast<float>(reflectionSampleCount(mip));
-    if (!_impl->runPass(*cb, *_impl->reflectionPipeline, *sourceTexture,
-                        *sourceSampler, *_impl->reflection, mip, block))
+    block.params[3] = static_cast<float>(ReflectionSampleCount);
+    if (!_impl->runPass(*cb, *_impl->reflectionPipeline, *_impl->light,
+                        *_impl->sampler, *_impl->reflection, mip, block))
       return false;
   }
 
@@ -280,11 +336,15 @@ bool PhEnvironmentMap::update(PhTextureResource &source,
 }
 
 void PhEnvironmentMap::invalidate() {
+  _impl->gatherPipeline.reset();
+  _impl->gatherShader.reset();
   _impl->irradiancePipeline.reset();
   _impl->irradianceShader.reset();
   _impl->reflectionPipeline.reset();
   _impl->reflectionShader.reset();
   _impl->sampler.reset();
+  _impl->light.reset();
+  _impl->coarseLight.reset();
   _impl->irradiance.reset();
   _impl->reflection.reset();
   _impl->convolvedSource = nullptr;

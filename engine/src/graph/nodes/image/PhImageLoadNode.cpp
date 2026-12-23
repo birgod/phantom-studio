@@ -2,6 +2,7 @@
 
 #include "codec/PhCodecs.hpp"
 #include "core/PhImage.hpp"
+#include "core/PhImageOps.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "os/PhFilePath.hpp"
 #include "reflection/PhReflection.hpp"
@@ -51,6 +52,9 @@ void PhImageLoadNode::process() {
     } else {
       auto image = std::make_shared<PhImage>();
       _impl->image = PhReadImage(_impl->path, *image) ? image : nullptr;
+      // The image nodes work on 8 bits; an Image Texture keeps the light.
+      if (_impl->image && PhImageOps::needsExpansion(_impl->image->format()))
+        _impl->image = PhImageOps::convert(*_impl->image, PhPixelFormat::RGBA8);
     }
   }
 
@@ -75,5 +79,6 @@ PH_REGISTRATION {
       .property("path", &PhImageLoadNode::path, &PhImageLoadNode::setPath)
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathFilter,
-            "Images (*.png *.jpg *.jpeg *.bmp *.tga *.gif *.webp)");
+            "Images (*.png *.jpg *.jpeg *.bmp *.tga *.gif *.webp *.exr "
+            "*.hdr)");
 }

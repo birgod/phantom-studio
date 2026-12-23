@@ -1,10 +1,13 @@
 #include "core/PhImageOps.hpp"
 
 #include "core/PhBlockCompression.hpp"
+#include "core/PhColorSpace.hpp"
 #include "core/PhYuvConversion.hpp"
+#include "math/PhHalf.hpp"
 #include "simd/PhSimdBlend.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <type_traits>
@@ -195,6 +198,89 @@ template <typename Fn> bool withPixelBytes(int bytes, Fn &&fn) {
   }
 }
 
+// Linear light as the 8 bits an SDR display shows it for (phToneMapToSdr, then
+// the 2.2 curve), looked up by the light's half, which is finer than the 8 bits
+// everywhere: a large picture has no time for an exponential and three powers a
+// pixel.
+class LightToSdr {
+public:
+  LightToSdr() : _gains(kLargest + 1), _bytes(kWhite + 1) {
+    for (size_t half = 1; half < _gains.size(); ++half) {
+      const float peak = phHalfToFloat(static_cast<uint16_t>(half));
+      _gains[half] = phToneMapToSdr({peak, peak, peak}).r / peak;
+    }
+    for (size_t half = 0; half < _bytes.size(); ++half)
+      _bytes[half] = static_cast<uint8_t>(
+          std::pow(phHalfToFloat(static_cast<uint16_t>(half)), 1.0f / 2.2f) *
+              255.0f +
+          0.5f);
+  }
+
+  void operator()(const PhRgbF &light, uint8_t *out) const {
+    const float peak = std::max({light.r, light.g, light.b});
+    // Up to the knee nothing is toned down.
+    const float gain =
+        peak > 0.75f ? _gains[std::min(phFloatToHalf(peak), kLargest)] : 1.0f;
+    out[0] = byte(light.r * gain);
+    out[1] = byte(light.g * gain);
+    out[2] = byte(light.b * gain);
+  }
+
+private:
+  static constexpr uint16_t kLargest = 0x7bff;
+  static constexpr uint16_t kWhite = 0x3c00;
+
+  uint8_t byte(float light) const {
+    if (!(light > 0.0f))
+      return 0;
+    return light >= 1.0f ? 255 : _bytes[phFloatToHalf(light)];
+  }
+
+  std::vector<float> _gains; // by the brightest channel
+  std::vector<uint8_t> _bytes;
+};
+
+// An RGBA16F or RGBA32F picture as an SDR one.
+bool floatToRgba8(const PhImage &src, PhImage &dst) {
+  static const LightToSdr lightToSdr;
+  const bool halves = src.format() == PhPixelFormat::RGBA16F;
+  const PhColorSpace space = src.colorSpace();
+  const bool sdr = space == PhColorSpace{};
+  const bool linear =
+      space == PhColorSpace{PhColorPrimaries::BT709, PhColorTransfer::Linear};
+  dst.resize(src.width(), src.height(), PhPixelFormat::RGBA8);
+  if (!dst.isValid())
+    return false;
+  const auto unit = [](float v) {
+    return static_cast<uint8_t>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f);
+  };
+  const size_t count = static_cast<size_t>(src.width()) * src.height();
+  const uint8_t *from = src.data();
+  uint8_t *out = dst.data();
+  for (size_t i = 0; i < count; ++i, out += 4) {
+    float rgba[4];
+    if (halves) {
+      uint16_t raw[4];
+      std::memcpy(raw, from + i * sizeof(raw), sizeof(raw));
+      for (int c = 0; c < 4; ++c)
+        rgba[c] = phHalfToFloat(raw[c]);
+    } else {
+      std::memcpy(rgba, from + i * sizeof(rgba), sizeof(rgba));
+    }
+    for (float &value : rgba)
+      value = std::isfinite(value) ? value : 0.0f;
+    if (sdr) {
+      for (int c = 0; c < 3; ++c)
+        out[c] = unit(rgba[c]);
+    } else {
+      const PhRgbF light{rgba[0], rgba[1], rgba[2]};
+      lightToSdr(linear ? light : phSignalToLinear(light, space), out);
+    }
+    out[3] = unit(rgba[3]);
+  }
+  return true;
+}
+
 } // namespace
 
 namespace PhImageOps {
@@ -264,6 +350,14 @@ std::shared_ptr<PhImage> convert(const PhImage &src, PhPixelFormat target) {
                               ? phConvertYuvImage(src, *rgba)
                               : phDecompressBlockImage(src, *rgba);
     if (!expanded)
+      return nullptr;
+    return target == PhPixelFormat::RGBA8 ? rgba : convert(*rgba, target);
+  }
+
+  if (src.isValid() && (src.format() == PhPixelFormat::RGBA16F ||
+                        src.format() == PhPixelFormat::RGBA32F)) {
+    auto rgba = std::make_shared<PhImage>();
+    if (!floatToRgba8(src, *rgba))
       return nullptr;
     return target == PhPixelFormat::RGBA8 ? rgba : convert(*rgba, target);
   }

@@ -14,6 +14,8 @@ endif()
 find_package(Eigen3 REQUIRED CONFIG)
 find_package(libjpeg-turbo REQUIRED CONFIG)
 find_package(PNG REQUIRED CONFIG)
+find_package(Imath REQUIRED CONFIG)
+find_package(OpenEXR REQUIRED CONFIG)
 find_package(libyuv REQUIRED CONFIG)
 find_package(SDL3 REQUIRED CONFIG)
 find_package(TinyGLTF REQUIRED CONFIG)
@@ -234,6 +236,11 @@ target_link_libraries(PhEngine
         libyuv::libyuv
         ${JPEG_TARGET}
         PNG::PNG
+        # The C library alone: files are read chunk by chunk, by threads of
+        # ours, and none of the C++ one's stay behind. Its headers read
+        # Imath's configuration without its target saying so.
+        OpenEXR::OpenEXRCore
+        Imath::ImathConfig
         tinygltf::tinygltf
         ufbx::ufbx
         libtess2::libtess2

@@ -1865,8 +1865,9 @@ void PhAssetBrowserModel::showPasted(const QString &dir,
 void PhAssetBrowserModel::importFileInteractive() {
   const QStringList files = PhEditor::instance().openFiles(
       tr("Import Asset"),
-      tr("All supported (*.png *.jpg *.jpeg *.bmp *.tga *.glb *.gltf *.fbx "
-         "*.obj);;Images (*.png *.jpg *.jpeg *.bmp *.tga);;3D Models (*.glb "
+      tr("All supported (*.png *.jpg *.jpeg *.bmp *.tga *.exr *.hdr *.glb "
+         "*.gltf *.fbx *.obj);;Images (*.png *.jpg *.jpeg *.bmp *.tga *.exr "
+         "*.hdr);;3D Models (*.glb "
          "*.gltf *.fbx *.obj)"));
   if (files.isEmpty())
     return;
