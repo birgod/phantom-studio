@@ -2,6 +2,7 @@
 
 #include "os/PhAtomicFile.hpp"
 #include "os/PhFile.hpp"
+#include "os/PhFilePath.hpp"
 #include "scripting/PhScriptAbi.hpp"
 #include "scripting/PhScriptBuildRecord.hpp"
 
@@ -18,6 +19,14 @@ std::string readText(const fs::path &path) {
   PhFile file(path.string());
   return file.open(PhFile::ReadOnly | PhFile::Text) ? file.readAll()
                                                     : std::string();
+}
+
+std::set<std::string> linesOf(const std::string &text) {
+  std::set<std::string> lines;
+  std::istringstream in(text);
+  for (std::string line; std::getline(in, line);)
+    lines.insert(line);
+  return lines;
 }
 
 } // namespace
@@ -163,8 +172,22 @@ bool PhScriptLibraryProject::prebuiltMatches() const {
   std::error_code ec;
   const std::string recorded =
       readText(fs::path(_buildRoot) / "bin" / "sources");
-  return fs::exists(prebuiltLibraryPath(), ec) && !recorded.empty() &&
-         recorded == sourceRecord();
+  if (!fs::exists(prebuiltLibraryPath(), ec) || recorded.empty())
+    return false;
+
+  std::set<std::string> built = linesOf(recorded);
+  for (const std::string &line : linesOf(sourceRecord()))
+    if (built.erase(line) == 0)
+      return false;
+  // A script kept inside its asset is written out only once something runs it,
+  // so one the build had and this project has not yet is no change.
+  const std::string staged =
+      PhFilePath::toUtf8(
+          stagedRoot().lexically_relative(_projectRoot).generic_string()) +
+      "/";
+  return std::ranges::all_of(built, [&staged](const std::string &line) {
+    return line.starts_with(staged);
+  });
 }
 
 std::string PhScriptLibraryProject::prebuiltPackagesText() const {

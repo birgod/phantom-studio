@@ -98,6 +98,43 @@ TEST_F(PhScriptLibraryProjectTest, AnEditWhileItBuildsIsNotBuilt) {
   EXPECT_FALSE(project.prebuiltMatches());
 }
 
+// An export carries the assets and the build, and a script kept inside its
+// asset is written out only when something there runs it: one after another,
+// and the build is of them all along.
+TEST_F(PhScriptLibraryProjectTest, ABuildStandsBeforeItsStagedScriptsAreThere) {
+  FakeProject project(root / "here");
+  write(root / "here" / "assets" / "a.fk", "one");
+  ASSERT_TRUE(project.stageSource("asset:1", "first"));
+  ASSERT_TRUE(project.stageSource("asset:2", "second"));
+  ASSERT_TRUE(project.build().success);
+
+  const fs::path moved = root / "there";
+  fs::create_directories(moved / ".phantom" / "fake");
+  fs::copy(root / "here" / "assets", moved / "assets",
+           fs::copy_options::recursive);
+  fs::copy(fs::path(project.buildRoot()) / "bin",
+           moved / ".phantom" / "fake" / "bin");
+  FakeProject there(moved);
+  EXPECT_TRUE(there.prebuiltMatches());
+  ASSERT_TRUE(there.stageSource("asset:1", "first"));
+  EXPECT_TRUE(there.prebuiltMatches());
+  ASSERT_TRUE(there.stageSource("asset:2", "second"));
+  EXPECT_TRUE(there.prebuiltMatches());
+
+  // Other text than was built, or a script the build never had, is a change.
+  ASSERT_TRUE(there.stageSource("asset:2", "edited"));
+  EXPECT_FALSE(there.prebuiltMatches());
+  ASSERT_TRUE(there.stageSource("asset:2", "second"));
+  ASSERT_TRUE(there.stageSource("asset:3", "third"));
+  EXPECT_FALSE(there.prebuiltMatches());
+  there.unstageSource("asset:3");
+  EXPECT_TRUE(there.prebuiltMatches());
+
+  // A script of the assets that is gone still is one.
+  fs::remove(moved / "assets" / "a.fk");
+  EXPECT_FALSE(there.prebuiltMatches());
+}
+
 TEST_F(PhScriptLibraryProjectTest, WhatAnotherSessionStagedIsSwept) {
   {
     FakeProject before(root);
