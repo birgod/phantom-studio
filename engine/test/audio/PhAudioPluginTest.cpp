@@ -27,6 +27,7 @@
 #include <fstream>
 #include <map>
 #include <memory>
+#include <random>
 #include <string>
 #include <thread>
 #include <vector>
@@ -207,7 +208,9 @@ protected:
   std::shared_ptr<FakeFormat> format = std::make_shared<FakeFormat>();
 
   static void SetUpTestSuite() {
-    folder = std::filesystem::temp_directory_path() / "PhAudioPluginTest";
+    // This process's own: the tests of a suite run beside each other.
+    folder = std::filesystem::temp_directory_path() /
+             ("PhAudioPluginTest_" + std::to_string(std::random_device{}()));
     std::filesystem::remove_all(folder);
   }
   static void TearDownTestSuite() { std::filesystem::remove_all(folder); }
