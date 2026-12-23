@@ -32,6 +32,11 @@ PH_API std::string phFormPageHtml(const std::string &title,
                                   const std::vector<PhWebFormField> &fields,
                                   const std::string &submitLabel);
 
+// The controls of a Control Panel asset. The page is told what they are, and
+// what they say, by the events at "<its address>/events" (panel, values,
+// refused), and POSTs {control, revision, value} as JSON to its own address.
+PH_API std::string phControlPanelPageHtml(const std::string &title);
+
 // What a form says once sent: `message` as text, line breaks kept, and the way
 // back to the form.
 PH_API std::string phMessagePageHtml(const std::string &title,

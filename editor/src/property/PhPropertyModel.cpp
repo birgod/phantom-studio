@@ -84,6 +84,7 @@
 #include <resource/PhResourceServer.hpp>
 #include <resource/animation/PhAnimationClipResource.hpp>
 #include <resource/audio/PhAudioClipResource.hpp>
+#include <resource/control/PhControlPanelResource.hpp>
 #include <resource/control/PhVariablesPresetResource.hpp>
 #include <resource/control/PhVariablesResource.hpp>
 #include <resource/particle/PhParticleResource.hpp>
@@ -3077,6 +3078,16 @@ void PhPropertyModel::runResourceAction(const QString &method) {
           dynamic_cast<const PhVariablesPresetResource *>(_resource.get());
       preset && method == QLatin1StringView("store")) {
     applyResourceProperty(_resource.get(), "values", preset->captured());
+    refreshFromResourceLocalEdit();
+    return;
+  }
+  if (const auto *panel =
+          dynamic_cast<const PhControlPanelResource *>(_resource.get());
+      panel && method == QLatin1StringView("fill")) {
+    applyResourceProperty(
+        _resource.get(), "controls",
+        PhVariant(
+            std::make_shared<std::vector<PhPanelControl>>(panel->filled())));
     refreshFromResourceLocalEdit();
     return;
   }

@@ -600,3 +600,17 @@ set_target_properties(PhCueListNodeTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhCueListNodeTest)
+
+add_executable(PhControlPanelTest
+    ${CMAKE_CURRENT_SOURCE_DIR}/PhControlPanelTest.cpp)
+
+target_link_libraries(PhControlPanelTest PRIVATE PhEngine GTest::gtest GTest::gtest_main
+    nlohmann_json::nlohmann_json)
+
+set_target_properties(PhControlPanelTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhControlPanelTest)

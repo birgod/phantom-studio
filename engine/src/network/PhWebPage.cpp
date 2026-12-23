@@ -211,3 +211,183 @@ std::string phMessagePageHtml(const std::string &title,
                           phHtmlEscape(title), isError ? " muted" : "",
                           phHtmlEscape(message)));
 }
+
+std::string phControlPanelPageHtml(const std::string &title) {
+  static constexpr const char *kPanelStyle = R"CSS(
+main{max-width:1200px}
+header{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+header h1{flex:1;overflow:hidden;text-overflow:ellipsis}
+#state{font-size:13px;color:#d9534f;text-align:right}
+nav{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+nav:empty{display:none}
+.plain{border:1px solid var(--line)!important}
+.on{background:var(--accent)!important;color:#fff!important}
+#controls{display:grid;gap:12px;align-items:start;
+grid-template-columns:repeat(auto-fill,minmax(240px,1fr))}
+.offline #controls{opacity:.45;pointer-events:none}
+.control{background:var(--card);border:1px solid var(--line);
+border-radius:10px;padding:12px}
+.head{display:flex;gap:8px;margin-bottom:8px;font-weight:600}
+.head span:first-child{flex:1;overflow-wrap:anywhere}
+.head .value{color:var(--muted);font-weight:400;
+font-variant-numeric:tabular-nums}
+.control button{min-height:48px;width:100%;overflow-wrap:anywhere}
+.press:active{filter:brightness(.8)}
+.choices{display:flex;flex-wrap:wrap;gap:6px}
+.choices button{flex:1 1 auto;width:auto}
+input[type=range]{padding:0;height:44px;border:0;background:none;
+accent-color:var(--accent);touch-action:none}
+input[type=color]{height:48px;padding:4px}
+.pad{position:relative;aspect-ratio:1;border-radius:8px;background:var(--bg);
+border:1px solid var(--line);touch-action:none;cursor:crosshair}
+.dot{position:absolute;width:22px;height:22px;margin:-11px;border-radius:50%;
+background:var(--accent);pointer-events:none}
+.shown{min-height:24px;white-space:pre-wrap;overflow-wrap:anywhere}
+)CSS";
+  static constexpr const char *kScript = R"JS(
+const byId=id=>document.getElementById(id);
+const make=(tag,cls,text)=>{const e=document.createElement(tag);
+if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e};
+const show=n=>typeof n==='number'?String(+n.toPrecision(4)):String(n??'');
+let panel=null,tab='',values=[],shows=[];
+const held=new Map();
+const say=text=>{byId('state').textContent=text};
+
+// What is to be sent: the newest value of each control, every press, one at a
+// time. What could not be sent is dropped: late is worse than not at all.
+let queue=[],sending=false;
+async function send(){
+if(sending)return;sending=true;
+while(queue.length){
+const {control,revision,value,press}=queue.shift();
+const body=press?{control,revision}:{control,revision,value};
+try{
+const r=await fetch(location.pathname,{method:'POST',
+headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+if(r.ok)say('');
+else say((await r.json().catch(()=>({}))).error||('HTTP '+r.status));
+}catch(e){queue=[];say('Not sent.')}
+}
+sending=false}
+function put(control,value){
+hold(control);
+const waiting=queue.find(q=>!q.press&&q.control===control&&
+q.revision===panel.revision);
+if(waiting)waiting.value=value;
+else queue.push({control,revision:panel.revision,value});
+send()}
+function press(control){
+queue.push({control,revision:panel.revision,press:true});send()}
+
+// A control in somebody's hand does not follow what comes in, or it would be
+// pulled from under it; it does once it was let go of for a moment.
+function hold(i){
+clearTimeout(held.get(i));
+held.set(i,setTimeout(()=>{held.delete(i);show1(i)},400))}
+function show1(i){if(!held.has(i)&&shows[i]&&values[i]!==undefined)
+shows[i](values[i])}
+
+const makers={
+slider(c,i,box,head){
+const input=make('input');input.type='range';input.min=c.min;input.max=c.max;
+input.step=(c.max-c.min)/1000||'any';input.setAttribute('aria-label',c.name);
+input.addEventListener('input',()=>{head.textContent=show(+input.value);
+put(i,+input.value)});
+box.append(input);
+return v=>{input.value=v;head.textContent=show(v)}},
+field(c,i,box){
+const input=make('input');input.setAttribute('aria-label',c.name);
+if(c.numeric){input.type='number';input.step='any'}
+input.addEventListener('change',()=>{
+if(!c.numeric)put(i,input.value);
+else if(input.value!=='')put(i,+input.value)});
+box.append(input);
+return v=>{if(document.activeElement!==input)input.value=v}},
+toggle(c,i,box){
+const button=make('button','plain');let on=false;
+const set=v=>{on=!!v;button.textContent=on?'On':'Off';
+button.classList.toggle('on',on);button.setAttribute('aria-pressed',on)};
+button.setAttribute('aria-label',c.name);
+button.addEventListener('click',()=>{set(!on);put(i,on)});
+box.append(button);return set},
+choice(c,i,box){
+const row=make('div','choices');
+const set=v=>{for(const b of row.children)
+b.classList.toggle('on',b.textContent===v)};
+for(const text of c.choices){const b=make('button','plain',text);
+b.addEventListener('click',()=>{set(text);put(i,text)});row.append(b)}
+box.append(row);return set},
+color(c,i,box){
+const input=make('input');input.type='color';let alpha=1;
+input.setAttribute('aria-label',c.name);
+input.addEventListener('input',()=>{const h=input.value;
+put(i,[1,3,5].map(k=>parseInt(h.slice(k,k+2),16)/255).concat(alpha))});
+box.append(input);
+return v=>{alpha=v[3]??1;input.value='#'+v.slice(0,3).map(x=>
+Math.round(Math.min(1,Math.max(0,x))*255).toString(16).padStart(2,'0'))
+.join('')}},
+pad(c,i,box,head){
+const area=make('div','pad'),dot=make('div','dot');area.append(dot);
+const size=(c.max-c.min)||1;
+const set=v=>{dot.style.left=100*(v[0]-c.min)/size+'%';
+dot.style.top=100-100*(v[1]-c.min)/size+'%';
+head.textContent=v.map(show).join(', ')};
+const move=e=>{const r=area.getBoundingClientRect();
+const at=[(e.clientX-r.left)/r.width,1-(e.clientY-r.top)/r.height]
+.map(t=>c.min+Math.min(1,Math.max(0,t))*size);set(at);put(i,at)};
+area.addEventListener('pointerdown',e=>{area.setPointerCapture(e.pointerId);
+move(e)});
+area.addEventListener('pointermove',e=>{if(area.hasPointerCapture(e.pointerId))
+move(e)});
+box.append(area);return set},
+button(c,i,box){
+const button=make('button','press',c.name);
+button.addEventListener('click',()=>press(i));
+box.append(button);return ()=>{}},
+display(c,i,box){
+const text=make('div','shown');box.append(text);
+return v=>{text.textContent=show(v)}}};
+
+function draw(){
+const pages=[...new Set(panel.controls.map(c=>c.page))];
+if(!pages.includes(tab))tab=pages[0]??'';
+const nav=byId('tabs');nav.replaceChildren();
+if(pages.length>1)for(const name of pages){
+const b=make('button','plain'+(name===tab?' on':''),name||'Main');
+b.addEventListener('click',()=>{tab=name;draw()});nav.append(b)}
+const grid=byId('controls');grid.replaceChildren();shows=[];
+panel.controls.forEach((c,i)=>{
+if(c.page!==tab)return;
+const box=make('section','control'),head=make('span','value');
+if(c.kind!=='button'){const top=make('div','head');
+top.append(make('span','',c.name),head);box.append(top)}
+shows[i]=(makers[c.kind]||makers.display)(c,i,box,head);
+if(c.description)box.append(make('div','muted',c.description));
+grid.append(box);show1(i)})}
+
+function follow(){
+const events=new EventSource(location.pathname.replace(/\/$/,'')+'/events');
+const offline=on=>document.body.classList.toggle('offline',on);
+offline(true);
+events.addEventListener('panel',e=>{
+panel=JSON.parse(e.data);values=[];queue=[];
+for(const timer of held.values())clearTimeout(timer);held.clear();
+document.title=panel.title;byId('title').textContent=panel.title;
+offline(false);say('');draw()});
+events.addEventListener('values',e=>{
+for(const [i,v] of Object.entries(JSON.parse(e.data))){
+values[i]=v;show1(+i)}});
+events.addEventListener('refused',e=>{events.close();offline(true);
+say(JSON.parse(e.data))});
+events.addEventListener('error',()=>{offline(true);queue=[];
+say('Not connected.');
+if(events.readyState===EventSource.CLOSED)setTimeout(follow,2000)})}
+follow();
+)JS";
+  return page(title, kPanelStyle,
+              std::format("<main><header><h1 id=\"title\">{}</h1><span "
+                          "id=\"state\" role=\"status\"></span></header>"
+                          "<nav id=\"tabs\"></nav><div id=\"controls\"></div>"
+                          "</main><script>{}</script>",
+                          phHtmlEscape(title), kScript));
+}

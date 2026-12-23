@@ -796,6 +796,11 @@ type Graph.CompareNode : GraphNode
   property epsilon: double
   property operation: CompareOperation
 type Graph.ContainerNode : GraphNode
+type Graph.ControlPanelNode : GraphNode
+  constructor()
+  method buttonOptions() -> string [reads]
+  property button: string
+  property panel: Ref<ControlPanelResource>
 type Graph.ControlToSignalNode : GraphNode
   constructor()
   property control: PlayedControl
@@ -2875,6 +2880,22 @@ type Resource.ConeMesh3dResource : PrimitiveMesh3dResource
   property height: float
   property radius: float
   property segments: int
+type Resource.ControlPanelResource : DeviceResource
+  constructor()
+  method buttonOptions() -> string [reads]
+  method fill() -> void
+  property address: string
+  property controls: List<PanelControl>
+  property credential: string
+  property path: string
+  property port: int
+  property title: string
+  property tlsCertificate: string
+  property tlsKey: string
+  property url: string [readonly]
+  property user: string
+  property variables: Ref<VariablesResource>
+  property viewers: int [readonly] [transient]
 type Resource.CylinderMesh3dResource : PrimitiveMesh3dResource
   constructor()
   property height: float
@@ -3418,6 +3439,20 @@ type Resource.PaintMaskResource : TextureResource
   property height: int
   property picture: string
   property width: int
+type Resource.PanelControl
+  constructor()
+  method variableOptions() -> string [reads]
+  property choices: string
+  property duration: double [s]
+  property easing: TweenEasing
+  property hasVariable: bool [readonly] [transient]
+  property isButton: bool [readonly] [transient]
+  property kind: PanelControlKind
+  property name: string
+  property page: string
+  property preset: Ref<VariablesPresetResource>
+  property variable: string
+  property variables: Ref<VariablesResource>
 type Resource.ParticleResource : Resource
   constructor()
   property attraction: float [m/s²]
@@ -6438,6 +6473,11 @@ node CompareNode
   input a: any
   input b: any
   output out: bool
+node ControlPanelNode
+  output error: string
+  output name: string
+  output pressed: exec
+  output viewers: number
 node ControlToSignalNode
   input notes: events
   output out: signal

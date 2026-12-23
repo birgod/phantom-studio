@@ -1,6 +1,6 @@
 #include "resource/network/PhWebPageResource.hpp"
 
-#include "core/PhBase64.hpp"
+#include "network/PhHttpAccess.hpp"
 #include "network/PhHttpPendingReply.hpp"
 #include "network/PhHttpRouter.hpp"
 #include "network/PhIpAddress.hpp"
@@ -140,19 +140,7 @@ struct PhWebPageResource::Impl {
       std::lock_guard lock(mutex);
       password = this->password;
     }
-    if (password.empty())
-      return true;
-    const std::string header = request.header("Authorization");
-    if (!header.starts_with("Basic "))
-      return false;
-    const auto decoded = phBase64Decode(header.substr(6));
-    if (!decoded)
-      return false;
-    const size_t colon = decoded->find(':');
-    if (colon == std::string::npos)
-      return false;
-    return (s.user.empty() || decoded->substr(0, colon) == s.user) &&
-           decoded->substr(colon + 1) == password;
+    return phGivesPassword(request, s.user, password);
   }
 
   void serve(const Settings &s, const PhHttpServer::Request &request,
@@ -168,9 +156,7 @@ void PhWebPageResource::Impl::serve(const Settings &s,
     return;
   }
   if (!allowed(s, request)) {
-    reply.set(401, "Unauthorized");
-    reply.headers.emplace_back("WWW-Authenticate",
-                               "Basic realm=\"Phantom\", charset=\"UTF-8\"");
+    phAskForPassword(reply);
     return;
   }
   const auto inbox = served();
