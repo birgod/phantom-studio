@@ -24,6 +24,7 @@
 #include <scene/3d/components/PhLensEffectsComponent3d.hpp>
 #include <scene/3d/components/PhMeshComponent3d.hpp>
 #include <scene/3d/components/PhMeshRendererComponent3d.hpp>
+#include <scene/3d/components/PhMotionBlurComponent3d.hpp>
 #include <scene/3d/components/PhPanoramicCameraComponent3d.hpp>
 #include <scene/composite/PhLayer.hpp>
 #include <scene/composite/PhSceneComposite.hpp>
@@ -37,6 +38,7 @@
 #include <cstring>
 #include <memory>
 #include <numbers>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -749,4 +751,249 @@ TEST_F(PhPostEffectsRender, DepthOfFieldInACamerasTexture) {
   EXPECT_LT(difference(plain, draw(true, false)), 24);
   EXPECT_LT(difference(plain, draw(false, true)), 24);
   EXPECT_LT(difference(plain, draw(true, true)), 24);
+}
+
+// ── Motion blur
+// ────────────────────────────────────────────────────────────────
+
+namespace {
+
+// A stage whose camera is somewhere else a frame (1/60 s) before what is drawn.
+struct MovingStage : Stage {
+  std::shared_ptr<PhMotionBlurComponent3d> blur;
+
+  MovingStage() {
+    blur = add<PhMotionBlurComponent3d>();
+    blur->setShutterAngle(360.0f);
+    blur->setMaxBlur(0.2f);
+    EXPECT_FLOAT_EQ(scene.resolvedFps(), 60.0f);
+  }
+  PhImage drawAt(double time) {
+    scene.advanceContent(time);
+    return render();
+  }
+  PhImage move(const PhVector3f &from, const PhVector3f &to,
+               double seconds = 1.0 / 60.0) {
+    camera->node()->transform().setPosition(from);
+    drawAt(1.0);
+    camera->node()->transform().setPosition(to);
+    return drawAt(1.0 + seconds);
+  }
+};
+
+// The first and the last lit pixel of the middle row.
+std::pair<int, int> litSpan(const PhImage &image, float atLeast = 0.02f) {
+  int first = kSize, last = -1;
+  for (int x = 0; x < kSize; ++x)
+    if (light(image.getPixel(x, kMiddle).r) > atLeast) {
+      first = std::min(first, x);
+      last = x;
+    }
+  return {first, last};
+}
+
+// Pixels a metre is wide at `metres`.
+float pixelsAt(float metres) {
+  return kMiddle / std::tan(std::numbers::pi_v<float> / 6) / metres;
+}
+
+} // namespace
+
+// A thing is drawn out as far as the camera moved past it, evenly, to both
+// sides of where it is now, and keeps its light.
+TEST_F(PhPostEffectsRender, MotionBlurIsAsLongAsTheMovement) {
+  MovingStage stage;
+  stage.ball({0.0f, 0.0f, 10.0f}, 0.2f, PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+  const PhImage sharp = stage.drawAt(0.5);
+  if (!sharp.isValid())
+    GTEST_SKIP() << "offscreen render unavailable";
+  const auto [first, last] = litSpan(sharp);
+
+  // 1.4 m past something 10 m away.
+  const PhImage blurred = stage.move({-1.4f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f});
+  const float way = 1.4f * pixelsAt(10.0f);
+  ASSERT_NEAR(way, 15.5f, 0.2f);
+  const auto [from, to] = litSpan(blurred);
+  EXPECT_NEAR(first - from, way / 2, 1.6f);
+  EXPECT_NEAR(to - last, way / 2, 1.6f);
+  EXPECT_NEAR(lightOf(blurred) / lightOf(sharp), 1.0, 0.12);
+  // Not above or below.
+  for (int y = 0; y < kSize; ++y)
+    if (std::abs(y - kMiddle) > 5) {
+      EXPECT_LT(blurred.getPixel(kMiddle, y).r, 0.02f) << y;
+    }
+}
+
+// Half the shutter, half the way; the same movement in twice the time as much
+// again less; and no more than it may.
+TEST_F(PhPostEffectsRender, MotionBlurIsWhatTheShutterSees) {
+  MovingStage stage;
+  stage.ball({0.0f, 0.0f, 10.0f}, 0.2f, PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+  const PhVector3f from(-1.4f, 0.0f, 0.0f), to(0.0f, 0.0f, 0.0f);
+  const auto length = [](const PhImage &image) {
+    const auto [first, last] = litSpan(image);
+    return last - first + 1;
+  };
+  const PhImage sharp = stage.drawAt(0.5);
+  if (!sharp.isValid())
+    GTEST_SKIP() << "offscreen render unavailable";
+  const int own = length(sharp);
+  const int all = length(stage.move(from, to)) - own;
+  EXPECT_NEAR(length(stage.move(from, to, 2.0 / 60.0)) - own, all / 2, 2);
+  stage.blur->setShutterAngle(180.0f);
+  EXPECT_NEAR(length(stage.move(from, to)) - own, all / 2, 2);
+  stage.blur->setShutterAngle(360.0f);
+  stage.blur->setMaxBlur(0.05f);
+  EXPECT_NEAR(length(stage.move(from, to)) - own, 0.05f * kSize, 2);
+}
+
+// Turning draws out what is infinitely far, and moving does not.
+TEST_F(PhPostEffectsRender, MotionBlurTellsNearFromFar) {
+  MovingStage stage;
+  stage.ball({0.0f, 0.0f, 90.0f}, 2.0f, PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+  const PhImage sharp = stage.drawAt(0.5);
+  if (!sharp.isValid())
+    GTEST_SKIP() << "offscreen render unavailable";
+  EXPECT_LT(
+      difference(sharp, stage.move({-0.05f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f})),
+      3);
+  PhNode3d &eye = *stage.camera->node();
+  eye.setEulerAngles({0.0f, 6.0f, 0.0f});
+  stage.drawAt(1.0);
+  eye.setEulerAngles({0.0f, 0.0f, 0.0f});
+  const auto [first, last] = litSpan(stage.drawAt(1.0 + 1.0 / 60.0));
+  const auto [from, to] = litSpan(sharp);
+  const float way =
+      std::tan(6.0f * std::numbers::pi_v<float> / 180.0f) * pixelsAt(1.0f);
+  EXPECT_NEAR((last - first) - (to - from), way, 2.5f);
+}
+
+// What is near is drawn out over the far, which stays as it is where it shows.
+TEST_F(PhPostEffectsRender, MotionBlurDrawsTheNearOverTheFar) {
+  MovingStage stage;
+  stage.ball({0.0f, 0.0f, 2.0f}, 0.2f, PhColor(1.0f, 0.0f, 0.0f, 1.0f));
+  stage.wall(PhColor(0.0f, 0.0f, 1.0f, 1.0f));
+  const PhImage sharp = stage.drawAt(0.5);
+  if (!sharp.isValid())
+    GTEST_SKIP() << "offscreen render unavailable";
+  const PhImage blurred = stage.move({-0.2f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f});
+  int edge = kMiddle;
+  while (sharp.getPixel(edge, kMiddle).r > 0.5f)
+    ++edge;
+  // Half of the time it is past where its edge is now, and never both there
+  // and not.
+  EXPECT_NEAR(light(blurred.getPixel(edge, kMiddle).r), 0.5f, 0.15f);
+  for (int x = kMiddle; x < kMiddle + 30; ++x) {
+    const PhColor at = blurred.getPixel(x, kMiddle);
+    EXPECT_NEAR(light(at.r) + light(at.b), 1.0f, 0.1f) << x;
+  }
+  EXPECT_LT(blurred.getPixel(edge + 10, kMiddle).r, 0.05f);
+}
+
+// Nothing for a camera that is still, one that cut to another place, or one
+// drawn again at the same moment without having moved in it.
+TEST_F(PhPostEffectsRender, MotionBlurNeedsMovement) {
+  MovingStage stage;
+  stage.ball({0.0f, 0.0f, 10.0f}, 0.2f, PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+  const PhVector3f here(0.0f, 0.0f, 0.0f);
+  const PhImage sharp = stage.drawAt(0.5);
+  if (!sharp.isValid())
+    GTEST_SKIP() << "offscreen render unavailable";
+  EXPECT_EQ(difference(sharp, stage.move(here, here)), 0) << "still";
+  EXPECT_EQ(difference(sharp, stage.move({-1.4f, 0.0f, 0.0f}, here, 5.0)), 0)
+      << "not looked through meanwhile";
+
+  PhNode3d &eye = *stage.camera->node();
+  eye.setEulerAngles({0.0f, 90.0f, 0.0f});
+  stage.drawAt(10.0);
+  eye.setEulerAngles({0.0f, 0.0f, 0.0f});
+  EXPECT_EQ(difference(sharp, stage.drawAt(10.0 + 1.0 / 60.0)), 0) << "a cut";
+
+  // Every drawing of a step shows the step's movement.
+  const PhImage blurred = stage.move({-1.4f, 0.0f, 0.0f}, here);
+  EXPECT_GT(difference(sharp, blurred), 40);
+  EXPECT_EQ(difference(blurred, stage.render()), 0);
+  // Back in time is a new beginning.
+  EXPECT_EQ(difference(sharp, stage.drawAt(0.9)), 0);
+
+  // The view things are arranged in stays sharp.
+  stage.move({-1.4f, 0.0f, 0.0f}, here);
+  PhScene3dRenderer editor;
+  editor.setSize(kSize, kSize);
+  editor.setClearColor(stage.scene.clearColor());
+  editor.postProcess().setFxaaEnabled(false);
+  editor.postProcess().setToneMapping(PhToneMapping::None);
+  ASSERT_TRUE(editor.renderEditor(stage.scene, *stage.camera, {}));
+  EXPECT_LT(light(editor.image()->getPixel(kMiddle + 6, kMiddle).r), 0.02f);
+}
+
+// Through a lens that bends, with several samples, in a texture of another
+// shape than the camera's, and without perspective.
+TEST_F(PhPostEffectsRender, MotionBlurInACamerasTexture) {
+  enum Kind { Plain, Msaa, Bends, Wide };
+  auto draw = [](Kind kind, bool moves) {
+    MovingStage stage;
+    stage.ball({0.0f, 0.0f, 10.0f}, 0.3f, PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+    auto target = std::make_shared<PhRenderTextureResource>();
+    target->setSize(kind == Wide ? kSize * 2 : kSize, kSize);
+    target->setClearColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+    stage.camera->setTargetTexture(PhRef<PhRenderTextureResource>(target));
+    stage.camera->setAntiAliasing(
+        kind == Msaa ? PhCameraComponent3d::AntiAliasing::MSAA4x
+                     : PhCameraComponent3d::AntiAliasing::None);
+    if (kind == Bends) {
+      stage.camera->setDistortion(PhLensDistortion::BrownConrady);
+      stage.camera->setDistortionCoefficients({0.01f, 0.0f, 0.0f, 0.0f, 0.0f});
+      stage.camera->setDrawDistortion(true);
+    }
+    stage.scene.load();
+    const PhVector3f here(0.0f, 0.0f, 0.0f);
+    stage.move(moves ? PhVector3f(-1.0f, 0.0f, 0.0f) : here, here);
+    int lit = 0;
+    if (const auto image = target->acquireImage(); image && image->isValid())
+      for (int x = 0; x < image->width(); ++x)
+        lit += light(image->getPixel(x, kMiddle).r) > 0.02f;
+    return lit;
+  };
+  if (draw(Plain, false) == 0)
+    GTEST_SKIP() << "offscreen render unavailable";
+  const float way = 1.0f * pixelsAt(10.0f);
+  for (const Kind kind : {Plain, Msaa, Bends})
+    EXPECT_NEAR(draw(kind, true) - draw(kind, false), way, 2.5f) << kind;
+  // Twice as wide shows the middle half of the height, twice as large.
+  EXPECT_NEAR(draw(Wide, true) - draw(Wide, false), 2.0f * way, 3.5f);
+}
+
+TEST_F(PhPostEffectsRender, MotionBlurWithoutPerspective) {
+  for (const float metres : {3.0f, 60.0f}) {
+    MovingStage other;
+    other.camera->setOrthographic(-4.0f, 4.0f, -4.0f, 4.0f, 0.1f, 100.0f);
+    other.ball({0.0f, 0.0f, metres}, 0.3f, PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+    const PhImage sharp = other.drawAt(0.5);
+    if (!sharp.isValid())
+      GTEST_SKIP() << "offscreen render unavailable";
+    const auto [first, last] = litSpan(sharp);
+    const auto [from, to] =
+        litSpan(other.move({-1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}));
+    // 8 m across the picture.
+    EXPECT_NEAR((to - from) - (last - first), kSize / 8.0f, 2.0f) << metres;
+  }
+}
+
+// What the edge of the picture cuts through fades across its outline as
+// anywhere: inside and outside of that are worked out apart.
+TEST_F(PhPostEffectsRender, MotionBlurHasNoStepAtThePicturesEdge) {
+  MovingStage stage;
+  stage.ball({-1.15f, 0.0f, 2.0f}, 0.2f, PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+  const PhImage sharp = stage.drawAt(0.5);
+  if (!sharp.isValid())
+    GTEST_SKIP() << "offscreen render unavailable";
+  ASSERT_GT(light(sharp.getPixel(0, kMiddle).r), 0.9f);
+  const PhImage blurred = stage.move({-0.4f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f});
+  float most = 0.0f;
+  for (int x = 1; x < kMiddle; ++x)
+    most = std::max(most, std::abs(light(blurred.getPixel(x, kMiddle).r) -
+                                   light(blurred.getPixel(x - 1, kMiddle).r)));
+  // Evenly over some 22 pixels.
+  EXPECT_LT(most, 0.12f);
 }

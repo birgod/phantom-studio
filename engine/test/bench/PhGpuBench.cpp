@@ -10,6 +10,7 @@
 #include "render/PhDepthOfField.hpp"
 #include "render/PhFog.hpp"
 #include "render/PhLighting3d.hpp"
+#include "render/PhMotionBlur.hpp"
 #include "render/PhParticleSystem.hpp"
 #include "render/PhPointOps.hpp"
 #include "render/PhPostProcessChain.hpp"
@@ -23,6 +24,8 @@
 #include <memory>
 #include <string>
 #include <vector>
+
+#include <Eigen/Geometry>
 
 namespace {
 
@@ -349,6 +352,43 @@ void benchDepthOfField(PhGpuDevice &device, float maxBlur) {
   });
 }
 
+// All of the picture drawn out as far as it may be.
+void benchMotionBlur(PhGpuDevice &device, float maxBlur) {
+  const std::string name =
+      std::format("motion blur, {} % of the height", maxBlur * 100.0f);
+  if (!wanted(name))
+    return;
+  const auto usage = PhGpuTextureUsage::ColorTarget;
+  auto color = target(device, PhPostProcessChain::HdrFormat,
+                      usage | PhGpuTextureUsage::Sampler);
+  auto far = target(device, PhGpuTextureFormat::R32F,
+                    usage | PhGpuTextureUsage::Sampler);
+  if (!color || !far)
+    return;
+  PhViewMotion motion;
+  Eigen::Matrix4f view = Eigen::Matrix4f::Identity();
+  view.row(3) << 0.0f, 0.0f, 1.0f, 0.0f;
+  const Eigen::Affine3f turn(Eigen::AngleAxisf(0.5f, Eigen::Vector3f::UnitY()));
+  motion.viewProjection = PhMatrix4f(view);
+  motion.previous = PhMatrix4f(Eigen::Matrix4f(view * turn.matrix()));
+  motion.share = 1.0f;
+  motion.maxRadius = maxBlur * 0.5f * kHeight;
+  PhMotionBlur blur;
+  bench(name, 30, 1, [&] {
+    auto commands = device.acquireCommandBuffer();
+    PhGpuColorTargetInfo into;
+    into.texture = far.get();
+    into.clearColor = PhColor(20.0f, 0.0f, 0.0f, 1.0f);
+    commands->beginRenderPass(&into, 1);
+    commands->endRenderPass();
+    into.texture = color.get();
+    commands->beginRenderPass(&into, 1);
+    commands->endRenderPass();
+    blur.render(*commands, *color, *far, motion);
+    commands->submit(true);
+  });
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -376,6 +416,8 @@ int main(int argc, char **argv) {
       benchFog(*device, lamps);
     for (const float maxBlur : {0.01f, 0.03f, 0.1f})
       benchDepthOfField(*device, maxBlur);
+    for (const float maxBlur : {0.02f, 0.05f, 0.1f})
+      benchMotionBlur(*device, maxBlur);
     for (int count : {10'000, 100'000, 1'000'000})
       benchPoints(*device, count);
   }

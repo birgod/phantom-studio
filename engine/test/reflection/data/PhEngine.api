@@ -5782,6 +5782,10 @@ type Scene3d.MorphTargetsComponent3d : Component3d
   method setWeight(target: string, weight: double) -> void
   property status: Diagnostic [readonly] [transient]
   property weights: Map<string, double>
+type Scene3d.MotionBlurComponent3d : PostEffect3d
+  constructor()
+  property maxBlur: float
+  property shutterAngle: float [deg]
 type Scene3d.MotionRecorderComponent3d : Component3d
   constructor()
   property frameCount: int [readonly] [transient]

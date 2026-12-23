@@ -10,6 +10,7 @@
 #include "render/PhEnvironmentMap.hpp"
 #include "render/PhFog.hpp"
 #include "render/PhLightMapBaker.hpp"
+#include "render/PhMotionBlur.hpp"
 #include "render/PhPanoramaRenderer.hpp"
 #include "render/PhPostEffects.hpp"
 #include "render/PhSceneDepth.hpp"
@@ -20,6 +21,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -57,6 +59,15 @@ struct PhScene3dCookieAssignment {
   bool linear = false; // PhLightMapPlacement::cookieLinear
 };
 
+// Where a camera was at the last two moments it was drawn at.
+struct PhScene3dCameraTrack {
+  double time = 0.0; // PhScene::contentTime
+  PhMatrix4f viewProjection = PhMatrix4f::Identity();
+  double previousTime = 0.0;
+  PhMatrix4f previous = PhMatrix4f::Identity();
+  bool moving = false; // there is a previous one
+};
+
 // Where a scene is seen from and how, one picture of it.
 struct PhScene3d::SceneView {
   PhMatrix4f viewProjection = PhMatrix4f::Identity();
@@ -70,6 +81,8 @@ struct PhScene3d::SceneView {
   bool withOverlay = false;
   // Through a lens that is sharp at one distance only.
   std::optional<PhFocus> focus;
+  // Moving while the shutter is open.
+  std::optional<PhViewMotion> motion;
   // Null where nothing after the pass reads them.
   PhRender3dRequests *requests = nullptr;
 };
@@ -118,7 +131,11 @@ struct PhScene3d::Impl {
   // The view being drawn's.
   PhSceneDepth sceneDepth;
   PhFogRenderer fog;
-  std::unique_ptr<PhDepthOfField> depthOfField; // once a view asks for it
+  // Once a view asks for them.
+  std::unique_ptr<PhDepthOfField> depthOfField;
+  std::unique_ptr<PhMotionBlur> motionBlur;
+  // By the camera's id, while there is motion blur.
+  std::unordered_map<std::string, PhScene3dCameraTrack> cameraTracks;
 
   std::vector<PhComponent3d *> priorityHandlers;
 

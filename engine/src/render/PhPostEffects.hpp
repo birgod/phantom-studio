@@ -62,12 +62,21 @@ struct PhDepthOfFieldSettings {
   bool useLens = true;
 };
 
+// What moving a camera leaves unsharp.
+struct PhMotionBlurSettings {
+  // How long the shutter is open, in degrees of a frame: 360 is all of it.
+  float shutterAngle = 180.0f;
+  // The longest a point is drawn out, as a share of the picture's height.
+  float maxBlur = 0.1f;
+};
+
 // What is done to a scene's picture after it is drawn. One left out costs
 // nothing and changes nothing. In what order they go is not a setting: most of
 // them are only right in one place. Those that go by the depth are done with
 // the view (PhScene3d), the others by PhPostProcessChain.
 struct PhPostEffects {
   std::optional<PhDepthOfFieldSettings> depthOfField;
+  std::optional<PhMotionBlurSettings> motionBlur;
   std::optional<PhBloomSettings> bloom;
   std::optional<PhColorGradingSettings> grading;
   std::optional<PhLensEffectsSettings> lens;

@@ -350,6 +350,8 @@ private:
                                  PhPanoramicCameraComponent3d &camera,
                                  PhGpuTexture &target);
   struct SceneView;
+  void lookThroughLocked(SceneView &view, const PhCameraComponent3d &camera,
+                         uint32_t height);
   bool renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
                              const SceneView &view,
                              const PhScene3dTarget &target);

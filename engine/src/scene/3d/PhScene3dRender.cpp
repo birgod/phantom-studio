@@ -291,6 +291,70 @@ std::optional<PhFocus> focusOf(const PhDepthOfFieldSettings &settings,
   return focus;
 }
 
+// A camera that turned further than this between two pictures did not turn: it
+// is another shot.
+constexpr float kCutCosine = 0.7f;
+// Nor did one that was not looked through for so long, in seconds.
+constexpr double kLongestStep = 0.5;
+
+// How `camera` moved up to `time`, for a view of it drawn with
+// `viewProjection`, and nothing when it did not. ⚠️ A step is drawn several
+// times, for its views and its outputs: each sees the movement since the step
+// before, not since the last drawing.
+std::optional<PhViewMotion>
+motionOf(const PhMotionBlurSettings &settings,
+         std::unordered_map<std::string, PhScene3dCameraTrack> &tracks,
+         const PhCameraComponent3d &camera, double time, double frameSeconds,
+         const PhMatrix4f &viewProjection, const PhVector3f &eye,
+         float viewHeight) {
+  std::erase_if(tracks, [&](const auto &entry) {
+    return std::abs(time - entry.second.time) > kLongestStep;
+  });
+  const PhMatrix4f now = camera.viewProjectionMatrix();
+  const auto [entry, added] = tracks.try_emplace(camera.id());
+  PhScene3dCameraTrack &track = entry->second;
+  if (added || time < track.time) {
+    track = {};
+  } else if (time > track.time) {
+    track.previous = track.viewProjection;
+    track.previousTime = track.time;
+    track.moving = true;
+  }
+  track.time = time;
+  track.viewProjection = now;
+  if (!track.moving || now.toEigen() == track.previous.toEigen())
+    return std::nullopt;
+
+  const auto ahead = [](const PhMatrix4f &matrix) {
+    const Eigen::Vector3f along = matrix.toEigen().row(3).head<3>();
+    return along.squaredNorm() > 1e-12f ? Eigen::Vector3f(along.normalized())
+                                        : Eigen::Vector3f(matrix.toEigen()
+                                                              .row(2)
+                                                              .head<3>()
+                                                              .transpose()
+                                                              .normalized());
+  };
+  if (ahead(now).dot(ahead(track.previous)) < kCutCosine)
+    return std::nullopt;
+
+  // This view is the camera's own picture cropped or widened, by the same now
+  // as then.
+  const Eigen::Matrix4d shown = viewProjection.toEigen().cast<double>() *
+                                now.toEigen().cast<double>().inverse();
+  if (!shown.allFinite())
+    return std::nullopt;
+  PhViewMotion motion;
+  motion.viewProjection = viewProjection;
+  motion.eye = eye;
+  motion.previous = PhMatrix4f(Eigen::Matrix4f(
+      (shown * track.previous.toEigen().cast<double>()).cast<float>()));
+  // A step that took longer than a frame moved further than one is open for.
+  motion.share = static_cast<float>(settings.shutterAngle / 360.0 *
+                                    frameSeconds / (time - track.previousTime));
+  motion.maxRadius = settings.maxBlur * 0.5f * viewHeight;
+  return motion;
+}
+
 void collectProjectorComponents(PhNode3d *node, PhScene3dRenderMode mode,
                                 std::vector<PhProjectorComponent3d *> &out) {
   if (!node || !node->isActiveInHierarchy())
@@ -614,14 +678,25 @@ bool PhScene3d::renderScene(PhGpuCommandBuffer &commandBuffer,
   view.mode = mode;
   view.shadingMode = shadingMode;
   view.requests = &_impl->frameRequests;
-  if (_impl->frameEffects.depthOfField &&
-      mode == PhScene3dRenderMode::Runtime &&
+  if (mode == PhScene3dRenderMode::Runtime &&
       shadingMode == PhShadingMode::Full && target.color)
-    view.focus =
-        focusOf(*_impl->frameEffects.depthOfField, camera, view.viewProjection,
-                view.cameraPosition, view.cameraForward,
-                static_cast<float>(target.color->height()));
+    lookThroughLocked(view, camera, target.color->height());
   return renderSceneViewLocked(commandBuffer, view, target);
+}
+
+// What `view` has of being taken by a real camera, for a picture so high.
+void PhScene3d::lookThroughLocked(SceneView &view,
+                                  const PhCameraComponent3d &camera,
+                                  uint32_t height) {
+  const PhPostEffects &effects = _impl->frameEffects;
+  const float pixels = static_cast<float>(height);
+  if (effects.depthOfField)
+    view.focus = focusOf(*effects.depthOfField, camera, view.viewProjection,
+                         view.cameraPosition, view.cameraForward, pixels);
+  if (effects.motionBlur)
+    view.motion = motionOf(*effects.motionBlur, _impl->cameraTracks, camera,
+                           contentTime(), 1.0 / std::max(resolvedFps(), 1.0f),
+                           view.viewProjection, view.cameraPosition, pixels);
 }
 
 // The one way a view is drawn, whoever looks: the viewport, a camera's texture
@@ -749,7 +824,7 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
       fog || std::ranges::any_of(transparent, [](const auto *c) {
         return c->readsSceneDepth();
       });
-  const bool blurs = view.focus.has_value();
+  const bool blurs = view.focus || view.motion;
 
   // SDL samples no multisampled texture, so the depth comes from the opaque
   // things drawn once more, by one sample: into the target the real pass
@@ -798,11 +873,19 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
     commandBuffer.endRenderPass();
     if (!depthRead && !msaa)
       takeDepth();
-    if (context.sceneDepth) {
+    if (context.sceneDepth && view.focus) {
       if (!_impl->depthOfField)
         _impl->depthOfField = std::make_unique<PhDepthOfField>();
       _impl->depthOfField->render(commandBuffer, *target.color,
                                   *context.sceneDepth, *view.focus);
+    }
+    if (context.sceneDepth && view.motion) {
+      if (!_impl->motionBlur)
+        _impl->motionBlur = std::make_unique<PhMotionBlur>();
+      PhViewMotion motion = *view.motion;
+      motion.multisampled = msaa;
+      _impl->motionBlur->render(commandBuffer, *target.color,
+                                *context.sceneDepth, motion);
     }
     if (!view.withOverlay)
       return true;
@@ -1210,11 +1293,8 @@ bool PhScene3d::renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
     // it.
     view.withOverlay = warp != nullptr;
     // A projector throws its picture through a lens of its own.
-    if (_impl->frameEffects.depthOfField && withProjectors)
-      view.focus =
-          focusOf(*_impl->frameEffects.depthOfField, *cam, view.viewProjection,
-                  view.cameraPosition, view.cameraForward,
-                  static_cast<float>(into.color->height()));
+    if (withProjectors)
+      lookThroughLocked(view, *cam, into.color->height());
     if (!renderSceneViewLocked(commandBuffer, view, into))
       return false;
 
