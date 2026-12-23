@@ -83,6 +83,8 @@ public:
   bool holdsData(const std::string &name);
   // For drawPicture: the picture on that input as it was a frame earlier.
   int previous(const std::string &name);
+  // And the one the node itself draws, as it was then.
+  int previousOwn();
 
   struct Target {
     // How many times smaller than the layer.
@@ -135,7 +137,8 @@ private:
   // drawPicture gives, and by that place in PhShaderGraphReads::previous.
   static constexpr int kPrevious = -2;
   struct Kept {
-    const PhShaderNode *node = nullptr; // that asked, and its input
+    // That asked, and its input; with none it is the node's own.
+    const PhShaderNode *node = nullptr;
     std::string input;
     const PhGraphPort *source = nullptr;
     int pass = kLayerPicture; // none yet

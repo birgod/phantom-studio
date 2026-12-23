@@ -35,6 +35,7 @@
 #include "PhShaderCodeNode.hpp"
 #include "PhShaderColorNodes.hpp"
 #include "PhShaderCompositingNodes.hpp"
+#include "PhShaderEffectNodes.hpp"
 #include "PhShaderGraphTesting.hpp"
 #include "PhShaderInputNodes.hpp"
 #include "PhShaderLayerNodes.hpp"
@@ -95,7 +96,9 @@ TEST(PhLayerShaderNodes, AreThoseOfTheGraphsKind) {
        {"ShaderLayerOutputNode", "ShaderPictureNode", "ShaderLayerInfoNode",
         "ShaderBlurNode", "ShaderPassNode", "ShaderSampleNode",
         "ShaderGaussianBlurNode", "ShaderFeedbackNode", "ShaderFrameTimeNode",
-        "ShaderDisplaceNode", "ShaderEdgeNode"}) {
+        "ShaderDisplaceNode", "ShaderEdgeNode", "ShaderSharpenNode",
+        "ShaderBilateralNode", "ShaderKuwaharaNode", "ShaderRgbShiftNode",
+        "ShaderHalftoneNode", "ShaderVhsNode", "ShaderTrailNode"}) {
     EXPECT_TRUE(isOffered(layer.graph, layers)) << layers;
     EXPECT_FALSE(isOffered(surface.graph, layers)) << layers;
   }
@@ -2576,4 +2579,208 @@ TEST_F(PhCanvasEffectRender, ASceneKeepsWhatItSets) {
               each->values().getAs<std::map<std::string, PhVariant>>())
         amounts.push_back(values->at("amount").toDouble());
   EXPECT_EQ(amounts, (std::vector<double>{0.25, 0.75}));
+}
+
+// ── Effects ──────────────────────────────────────────────────────────────────
+
+namespace {
+
+std::shared_ptr<PhImageTextureResource>
+textureOf(const std::function<PhColor(int, int)> &at) {
+  auto image = std::make_shared<PhImage>(kSize, kSize, PhPixelFormat::RGBA8);
+  for (int y = 0; y < kSize; ++y)
+    for (int x = 0; x < kSize; ++x)
+      image->setPixel(x, y, at(x, y));
+  auto texture = std::make_shared<PhImageTextureResource>();
+  texture->pushImage(std::move(image));
+  texture->update();
+  return texture;
+}
+
+// An effect alone, on the layer's picture.
+template <typename T, typename Set> void only(LayerDrawing &drawing, Set set) {
+  auto *effect = drawing.add<T>();
+  set(*effect);
+  drawing.wire(effect, "color", drawing.output, "color");
+  drawing.wire(effect, "alpha", drawing.output, "opacity");
+}
+
+// Dark on the left and bright on the right, with noise in both.
+PhColor noisyHalves(int x, int y) {
+  const float noise = (x * 7 + y * 13) % 5 * 0.02f - 0.04f;
+  const float level = (x < kSize / 2 ? 0.25f : 0.75f) + noise;
+  return {level, level, level, 1.0f};
+}
+float spreadIn(const PhImage &picture, int from, int to) {
+  float least = 1.0f, most = 0.0f;
+  for (int y = 16; y < 48; ++y)
+    for (int x = from; x < to; ++x) {
+      least = std::min(least, picture.getPixel(x, y).r);
+      most = std::max(most, picture.getPixel(x, y).r);
+    }
+  return most - least;
+}
+
+} // namespace
+
+TEST_F(PhLayerShaderRender, SharpenMakesAnEdgeCrisper) {
+  addPicture();
+  // A slope, of four pixels.
+  sprite->setTexture(PhRef<PhTextureResource>(textureOf([](int x, int) {
+    const float level = 0.3f + 0.1f * std::clamp(x - 30, 0, 4);
+    return PhColor(level, level, level, 1.0f);
+  })));
+  LayerDrawing drawing;
+  only<PhShaderSharpenNode>(drawing, [](auto &node) { node.setAmount(2.0f); });
+  show(drawing);
+  const PhImage sharp = picture();
+  EXPECT_COLOR(sharp.getPixel(10, 30), 0.3f, 0.3f, 0.3f);
+  EXPECT_COLOR(sharp.getPixel(50, 30), 0.7f, 0.7f, 0.7f);
+  EXPECT_COLOR(sharp.getPixel(32, 30), 0.5f, 0.5f, 0.5f);
+  EXPECT_NEAR(sharp.getPixel(30, 30).r, 0.25f, 0.01f) << "darker at its foot";
+  EXPECT_NEAR(sharp.getPixel(34, 30).r, 0.75f, 0.01f);
+}
+
+TEST_F(PhLayerShaderRender, BilateralAndKuwaharaSmoothButForEdges) {
+  addPicture();
+  sprite->setTexture(PhRef<PhTextureResource>(textureOf(noisyHalves)));
+  LayerDrawing bilateral;
+  only<PhShaderBilateralNode>(bilateral, [](auto &node) {
+    node.setRadius(6.0f);
+    node.setTolerance(0.15f);
+  });
+  LayerDrawing kuwahara;
+  only<PhShaderKuwaharaNode>(kuwahara,
+                             [](auto &node) { node.setRadius(5.0f); });
+  for (const LayerDrawing *drawing : {&bilateral, &kuwahara}) {
+    show(*drawing);
+    const PhImage smooth = picture();
+    EXPECT_LT(spreadIn(smooth, 10, 28), 0.035f) << "it was 0.08";
+    EXPECT_LT(spreadIn(smooth, 36, 54), 0.035f);
+    // From one pixel to the next it is still an edge.
+    EXPECT_NEAR(smooth.getPixel(31, 30).r, 0.25f, 0.04f);
+    EXPECT_NEAR(smooth.getPixel(32, 30).r, 0.75f, 0.04f);
+  }
+}
+
+TEST_F(PhLayerShaderRender, RgbShiftMovesRedAndBlueApart) {
+  addPicture();
+  sprite->setTexture(PhRef<PhTextureResource>(textureOf([](int x, int y) {
+    const float level = x == 32 && y == 32 ? 1.0f : 0.0f;
+    return PhColor(level, level, level, 1.0f);
+  })));
+  LayerDrawing drawing;
+  only<PhShaderRgbShiftNode>(drawing,
+                             [](auto &node) { node.setShift({5.0f, 3.0f}); });
+  show(drawing);
+  const PhImage shifted = picture();
+  EXPECT_COLOR(shifted.getPixel(32, 32), 0.0f, 1.0f, 0.0f);
+  EXPECT_COLOR(shifted.getPixel(37, 29), 1.0f, 0.0f, 0.0f);
+  EXPECT_COLOR(shifted.getPixel(27, 35), 0.0f, 0.0f, 1.0f);
+}
+
+// As dark as the picture is, taken together.
+TEST_F(PhLayerShaderRender, HalftoneIsAsDarkAsWhatItPrints) {
+  addPicture();
+  for (const bool colored : {true, false})
+    for (const float level : {0.0f, 0.4f, 0.6f, 0.8f, 1.0f}) {
+      sprite->setTexture(PhRef<PhTextureResource>(
+          flatTexture(PhColor(level, level, level, 1.0f))));
+      LayerDrawing drawing;
+      only<PhShaderHalftoneNode>(drawing, [&](auto &node) {
+        node.setColored(colored);
+        node.setAngle(0.0f);
+      });
+      show(drawing);
+      const PhImage printed = picture();
+      double sum = 0.0;
+      for (int y = 0; y < kSize; ++y)
+        for (int x = 0; x < kSize; ++x)
+          sum += printed.getPixel(x, y).b;
+      EXPECT_NEAR(sum / (kSize * kSize), level, 0.08)
+          << level << (colored ? " in colour" : "");
+      if (level == 0.0f || level == 1.0f) {
+        EXPECT_NEAR(sum / (kSize * kSize), level, 0.02);
+      }
+    }
+}
+
+TEST_F(PhLayerShaderRender, VhsOfNoAmountIsThePicture) {
+  addPicture();
+  const auto worn = [&](float amount) {
+    LayerDrawing drawing;
+    only<PhShaderVhsNode>(drawing, [&](auto &node) { node.setAmount(amount); });
+    show(drawing);
+    return stored();
+  };
+  EXPECT_TRUE(worn(0.0f).size() > 0);
+  const PhByteArray plain = worn(0.0f);
+  EXPECT_TRUE(drawn->hasLiveContent()) << "a tape runs";
+  drawn->setEnabled(false);
+  EXPECT_LE(furthest(plain, stored(), false), 1);
+  drawn->setEnabled(true);
+  EXPECT_GT(furthest(plain, worn(1.0f), false), 5);
+}
+
+TEST_F(PhLayerShaderRender, ATrailFadesByTimeAndNotByFrames) {
+  addPicture();
+  const auto white = flatTexture(PhColor(0.8f, 0.8f, 0.8f, 1.0f));
+  const auto dark = flatTexture(PhColor(0.2f, 0.2f, 0.2f, 1.0f));
+  double now = 0.0;
+  for (const auto mode :
+       {PhShaderTrailNode::Mode::Trail, PhShaderTrailNode::Mode::Smooth})
+    for (const int rate : {30, 60}) {
+      LayerDrawing drawing;
+      auto *trail = drawing.add<PhShaderTrailNode>();
+      trail->setMode(mode);
+      trail->setHalfLife(0.5f);
+      auto *sample = drawing.add<PhShaderSampleNode>();
+      drawing.wire(trail, "picture", sample, "picture");
+      drawing.wire(sample, "color", drawing.output, "color");
+      show(drawing);
+      drawn->reset();
+      const auto pass = [&](int frames) {
+        PhColor last;
+        for (int i = 0; i < frames; ++i) {
+          scene.advanceContent(now += 1.0 / rate);
+          last = center();
+        }
+        return last;
+      };
+      sprite->setTexture(PhRef<PhTextureResource>(white));
+      EXPECT_COLOR(pass(1), 0.8f, 0.8f, 0.8f); // there at once
+      sprite->setTexture(PhRef<PhTextureResource>(dark));
+      const PhColor half = pass(rate / 2);
+      const bool fades = mode == PhShaderTrailNode::Mode::Trail;
+      EXPECT_NEAR(half.r, fades ? 0.4f : 0.5f, 0.015f) << rate;
+      pass(rate);
+      EXPECT_NEAR(pass(rate).r, 0.2f, fades ? 0.005f : 0.03f);
+    }
+}
+
+// Read twice, and made of another picture that is.
+TEST(PhLayerShaderWriter, ATrailKeepsWhatItDraws) {
+  LayerDrawing drawing;
+  auto *blur = drawing.add<PhShaderGaussianBlurNode>();
+  auto *trail = drawing.add<PhShaderTrailNode>();
+  auto *again = drawing.add<PhShaderTrailNode>();
+  auto *back = drawing.add<PhShaderFeedbackNode>();
+  auto *sample = drawing.add<PhShaderSampleNode>();
+  auto *earlier = drawing.add<PhShaderSampleNode>();
+  auto *blend = drawing.add<PhShaderBlendNode>();
+  drawing.wire(blur, "picture", trail, "picture");
+  drawing.wire(trail, "picture", again, "picture");
+  drawing.wire(trail, "picture", back, "picture");
+  drawing.wire(again, "picture", sample, "picture");
+  drawing.wire(back, "picture", earlier, "picture");
+  drawing.wire(sample, "color", blend, "base");
+  drawing.wire(earlier, "color", blend, "top");
+  drawing.wire(blend, "color", drawing.output, "color");
+  const auto source = written(drawing);
+  ASSERT_TRUE(source.issues.empty()) << text(source.issues);
+  EXPECT_EQ(
+      std::ranges::count(source.program.passes, true, &PhShaderGraphPass::kept),
+      2);
+  EXPECT_EQ(source.program.passes.size(), 5u)
+      << "a copy, two of the blur and the trails";
 }

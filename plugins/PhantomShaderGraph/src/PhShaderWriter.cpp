@@ -341,6 +341,19 @@ int PhShaderWriter::previous(const std::string &name) {
   return kPrevious - static_cast<int>(found - _kept.begin());
 }
 
+int PhShaderWriter::previousOwn() {
+  const PhGraphPort *own = nullptr;
+  for (const PhGraphPort *port : _node->outputs())
+    if (!own && port->dataType() == kPhShaderPicture)
+      own = port;
+  auto found = std::ranges::find(_kept, own, &Kept::source);
+  if (found == _kept.end()) {
+    _kept.push_back({.node = _node, .source = own});
+    found = std::prev(_kept.end());
+  }
+  return kPrevious - static_cast<int>(found - _kept.begin());
+}
+
 // The pass that draws a picture that is read a frame later.
 int PhShaderWriter::writeKept(size_t index) {
   // ⚠️ By its place each time: writing it may add others.
@@ -348,7 +361,13 @@ int PhShaderWriter::writeKept(size_t index) {
     return _kept[index].pass;
   const PhShaderNode *const around = std::exchange(_node, _kept[index].node);
   int pass = kLayerPicture;
-  if (_kept[index].open) {
+  if (_kept[index].input.empty()) {
+    // It asked while it was being drawn.
+    if (const auto own = _pictures.find(_node); own != _pictures.end())
+      pass = own->second;
+    if (pass >= 0)
+      _kept[index].pass = pass;
+  } else if (_kept[index].open) {
     fail("Nothing is drawn between this node and itself: put a Pass there");
   } else {
     _kept[index].open = true;

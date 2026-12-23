@@ -275,6 +275,187 @@ float phGraphEdge(Picture picture, float2 uv, float reach)
     return max(max(steep.x, steep.y), max(steep.z, steep.w));
 }
 
+// ── Effects ──────────────────────────────────────────────────────────────────
+
+// The sum of colours each as much as it is there, back as a colour.
+float3 phGraphMean(float4 sum, float3 otherwise)
+{
+    return sum.a > 0.0 ? sum.rgb / sum.a : otherwise;
+}
+
+// As far off what is around it as it is already, and as much further.
+float4 phGraphSharpen(Picture picture, float2 uv, float radius, float amount)
+{
+    const float4 here = picture.SampleLevel(uv, 0.0);
+    const float2 next = max(radius, 0.0) / max(phLayer.xy, 1e-6);
+    float4 sum = (float4)0.0;
+    for (int i = 0; i < 9; ++i)
+    {
+        const int2 at = int2(i % 3 - 1, i / 3 - 1);
+        const float weight = (2.0 - abs(at.x)) * (2.0 - abs(at.y));
+        const float4 texel = picture.SampleLevel(uv + next * at, 0.0);
+        sum += float4(texel.rgb * texel.a, texel.a) * weight;
+    }
+    const float3 around = phGraphMean(sum, here.rgb);
+    return float4(max(here.rgb + (here.rgb - around) * amount, 0.0), here.a);
+}
+
+// The mean of what is near and alike: what is flat gets flatter, and an edge
+// stays one.
+float4 phGraphBilateral(Picture picture, float2 uv, float radius,
+                        float tolerance, int count)
+{
+    const float2x2 next = float2x2(-0.73736888, -0.67549029,
+                                   0.67549029, -0.73736888);
+    const float2 reach = max(radius, 0.0) / max(phLayer.xy, 1e-6);
+    const float4 here = picture.SampleLevel(uv, 0.0);
+    const float falls = -0.5 / max(tolerance * tolerance, 1e-8);
+    float2 way = float2(1.0, 0.0);
+    float4 sum = float4(here.rgb * here.a, here.a);
+    for (int i = 0; i < count; ++i)
+    {
+        const float part = (i + 0.5) / count;
+        const float4 texel =
+            picture.SampleLevel(uv + way * sqrt(part) * reach, 0.0);
+        const float3 off = texel.rgb - here.rgb;
+        const float weight = exp(-2.0 * part + dot(off, off) * falls);
+        sum += float4(texel.rgb * texel.a, texel.a) * weight;
+        way = mul(next, way);
+    }
+    return float4(phGraphMean(sum, here.rgb), here.a);
+}
+
+// Of the four squares a pixel is a corner of, the mean of the one that is most
+// alike in itself: dabs of a brush, that end where things do.
+float4 phGraphKuwahara(Picture picture, float2 uv, float radius)
+{
+    const int kSteps = 5;
+    const float2 next =
+        max(radius, 0.0) / (kSteps - 1) / max(phLayer.xy, 1e-6);
+    const float4 here = picture.SampleLevel(uv, 0.0);
+    float3 best = here.rgb;
+    float least = 1e30;
+    for (int corner = 0; corner < 4; ++corner)
+    {
+        const float2 way = float2(corner % 2 * 2 - 1, corner / 2 * 2 - 1);
+        float4 sum = (float4)0.0;
+        float3 squares = (float3)0.0;
+        for (int i = 0; i < kSteps * kSteps; ++i)
+        {
+            const float4 texel = picture.SampleLevel(
+                uv + way * float2(i % kSteps, i / kSteps) * next, 0.0);
+            sum += float4(texel.rgb * texel.a, texel.a);
+            squares += texel.rgb * texel.rgb * texel.a;
+        }
+        if (sum.a <= 0.0)
+            continue;
+        const float3 mean = sum.rgb / sum.a;
+        const float3 spread = max(squares / sum.a - mean * mean, 0.0);
+        const float unlike = spread.r + spread.g + spread.b;
+        if (unlike < least)
+        {
+            least = unlike;
+            best = mean;
+        }
+    }
+    return float4(best, here.a);
+}
+
+// Red to one side and blue to the other, green where it was.
+float4 phGraphShiftColors(Picture picture, float2 uv, float2 way)
+{
+    const float2 off = way * float2(1.0, -1.0) / max(phLayer.xy, 1e-6);
+    const float4 red = picture.SampleLevel(uv - off, 0.0);
+    const float4 green = picture.SampleLevel(uv, 0.0);
+    const float4 blue = picture.SampleLevel(uv + off, 0.0);
+    const float alpha = max(green.a, max(red.a, blue.a));
+    const float3 color =
+        float3(red.r * red.a, green.g * green.a, blue.b * blue.a);
+    return alpha > 0.0 ? float4(color / alpha, alpha) : (float4)0.0;
+}
+
+// How much of a dot of ink there is at `place`, in cells, for a cell that is
+// to be so dark.
+float phGraphDot(float2 place, float ink, float pixel)
+{
+    // Its area is the ink, until the dots meet; from there they fill the
+    // corners between them.
+    ink = saturate(ink);
+    const float meet = kPhGraphTurn / 8.0;
+    const float reach = ink < meet
+                            ? sqrt(ink * 2.0 / kPhGraphTurn)
+                            : lerp(0.5, 0.7072, (ink - meet) / (1.0 - meet));
+    const float from = length(place - 0.5);
+    return saturate((reach - from) / max(pixel, 1e-4) + 0.5) *
+           saturate(ink * 64.0);
+}
+
+// Printed: dots in rows, larger where it is darker. In colour there is a screen
+// for each ink, turned so that they do not fall on one another.
+float4 phGraphHalftone(Picture picture, float2 uv, float size, float angle,
+                       bool colored)
+{
+    size = max(size, 1.0);
+    const float4 here = picture.SampleLevel(uv, 0.0);
+    const float3 turns = colored ? float3(15.0, 75.0, 0.0) : (float3)0.0;
+    float3 paper = (float3)1.0;
+    for (int ink = 0; ink < (colored ? 3 : 1); ++ink)
+    {
+        const float turn = radians(angle + turns[ink]);
+        const float2 along = float2(cos(turn), sin(turn));
+        const float2x2 to = float2x2(along.x, -along.y, along.y, along.x);
+        const float2 cell = mul(to, uv * phLayer.xy) / size;
+        const float2 middle = mul(floor(cell) + 0.5, to) * size;
+        const float4 texel =
+            picture.SampleLevel(middle / max(phLayer.xy, 1e-6), 0.0);
+        const float light = colored ? texel[ink] : phGraphLuma(texel.rgb);
+        const float dab =
+            phGraphDot(cell - floor(cell), 1.0 - light, 1.0 / size);
+        if (colored)
+            paper[ink] -= dab;
+        else
+            paper -= dab;
+    }
+    return float4(paper, here.a);
+}
+
+// A tape that was played too often: lines that slip, colours that have run,
+// noise, and a band of it that wanders up.
+float4 phGraphVhs(Picture picture, float2 uv, float amount, float time)
+{
+    amount = max(amount, 0.0);
+    // A tape has two hundred and forty lines, thirty times a second.
+    const float lines = 240.0;
+    const int row = (int)floor(uv.y * lines);
+    const int frame = (int)floor(phGraphFraction(time / 100.0) * 3000.0);
+    const float slip = phGraphHash(int3(row, frame, 1)) - 0.5;
+    const float sway = phGraphValueNoise(float3(uv.y * 6.0, time * 1.7, 0.0)) -
+                       0.5;
+    // Where the band is, and how much of it a line has.
+    const float place = phGraphFraction(uv.y + time * 0.11);
+    const float band = smoothstep(0.90, 0.97, place) *
+                       (1.0 - smoothstep(0.97, 1.0, place));
+    float2 at = uv;
+    at.x += (slip * 0.003 + sway * 0.006 + band * slip * 0.12) * amount;
+
+    const float4 here = picture.SampleLevel(at, 0.0);
+    // Brightness is sharp, colour is not, and comes late.
+    float3 run = (float3)0.0;
+    for (int i = 0; i < 8; ++i)
+        run += picture.SampleLevel(
+            at - float2(0.0025 * i * amount, 0.0), 0.0).rgb;
+    run /= 8.0;
+    float3 color = lerp(here.rgb,
+                        run - phGraphLuma(run) + phGraphLuma(here.rgb),
+                        saturate(amount));
+    const int column = (int)floor(uv.x * 320.0);
+    const float snow = phGraphHash(int3(column, row, frame + 7)) - 0.5;
+    color += snow * (0.10 + band * 0.7) * amount;
+    color *= 1.0 - 0.10 * saturate(amount) *
+                       (0.5 - 0.5 * cos(uv.y * lines * kPhGraphTurn));
+    return float4(max(color, 0.0), here.a);
+}
+
 // ── What the graph comes to ──────────────────────────────────────────────────
 
 // Tinted and faded as any layer is (sprite.frag.hlsl).
