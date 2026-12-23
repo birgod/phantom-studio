@@ -9,3 +9,23 @@
  typedef int TESSindex;
  typedef struct TESStesselator TESStesselator;
  typedef struct TESSalloc TESSalloc;
+@@ -205,7 +205,7 @@
+ //   pointer - pointer to the first coordinate of the first vertex in the array.
+ //   stride - defines offset in bytes between consecutive vertices.
+ //   count - number of vertices in contour.
+-void tessAddContour( TESStesselator *tess, int size, const void* pointer, int stride, int count );
++void tessAddContour( TESStesselator *tess, int size, const TESSreal* pointer, int stride, int count );
+ 
+ // tessSetOption() - Toggles optional tessellation parameters
+ // Parameters:
+--- a/Source/tess.c
++++ b/Source/tess.c
+@@ -924,7 +924,7 @@
+       coord >= TESS_MIN_VALID_INPUT_VALUE;
+ }
+ 
+-void tessAddContour( TESStesselator *tess, int size, const void* vertices,
++void tessAddContour( TESStesselator *tess, int size, const TESSreal* vertices,
+ 					int stride, int numVertices )
+ {
+ 	const unsigned char *src = (const unsigned char*)vertices;

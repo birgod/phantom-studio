@@ -9,8 +9,7 @@ required_conan_version = ">=2.1"
 
 # Not on conan-center, and its builds (premake, Bazel) are not ones used here:
 # the CMakeLists here builds Source/*.c. Patched to double precision: TESSreal
-# is a double here, also in the points given to tessAddContour, which takes any
-# pointer.
+# is a double here, also in the points given to tessAddContour.
 class LibTess2Conan(ConanFile):
     name = "libtess2"
     description = "Polygon tesselator, a refactored version of the SGI GLU tesselator"

@@ -6,4 +6,4 @@ sources:
 patches:
   "cci.20251015":
     - patch_file: "patches/cci.20251015-0001-double-precision.patch"
-      patch_description: "Works in double precision, which the library offers as this one typedef. In floats the crossings of edges that lie along each other, as those of shapes drawn side by side do, are rounded past one another, and whole corners of the result go missing."
+      patch_description: "Works in double precision, which the library offers as one typedef. In floats the crossings of edges that lie along each other, as those of shapes drawn side by side do, are rounded past one another, and whole corners of the result go missing. tessAddContour takes doubles and nothing else, or whoever still gives it floats would not be told."
