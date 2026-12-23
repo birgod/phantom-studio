@@ -386,10 +386,11 @@ TEST_F(PhParticleMeshRender, TheNearCoverTheFarWhereTheyBlend) {
   stage.camera->node()->transform().lookAt(PhVector3f(0.0f, 1.0f, 0.0f));
   stage.emitterNode->transform().setPosition({0.0f, 1.0f, 0.0f});
   stage.send(s, box(1.0f, 1.0f, 0.001f), material);
+  // An Eigen::half is a number on ARM and its bits elsewhere: either way its
+  // bits are these.
   const auto half = [](uint32_t bits) {
-    Eigen::half h;
-    h.x = static_cast<uint16_t>(bits & 0xffff);
-    return float(h);
+    return float(Eigen::numext::bit_cast<Eigen::half>(
+        static_cast<uint16_t>(bits & 0xffff)));
   };
   for (int seed = 0; seed < 4; ++seed) {
     stage.emitter->setSeed(seed);

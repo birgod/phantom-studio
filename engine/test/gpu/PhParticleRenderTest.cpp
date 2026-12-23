@@ -744,10 +744,11 @@ std::shared_ptr<PhMesh3d> twoTriangles() {
   return mesh;
 }
 
+// An Eigen::half is a number on ARM and its bits elsewhere: either way its bits
+// are these.
 float half(uint32_t bits) {
-  Eigen::half h;
-  h.x = static_cast<uint16_t>(bits & 0xffff);
-  return float(h);
+  return float(Eigen::numext::bit_cast<Eigen::half>(
+      static_cast<uint16_t>(bits & 0xffff)));
 }
 
 std::shared_ptr<PhImageTextureResource> textureOf(PhImage image) {

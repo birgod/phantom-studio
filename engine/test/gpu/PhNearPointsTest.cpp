@@ -74,10 +74,11 @@ bool PhNearPoints::_engineReady = false;
 Vec positionOf(const Particle &p) { return Vec(p.position); }
 Vec velocityOf(const Particle &p) { return Vec(p.velocity); }
 
+// An Eigen::half is a number on ARM and its bits elsewhere: either way its bits
+// are these.
 float half(uint32_t bits) {
-  Eigen::half h;
-  h.x = static_cast<uint16_t>(bits & 0xffff);
-  return float(h);
+  return float(Eigen::numext::bit_cast<Eigen::half>(
+      static_cast<uint16_t>(bits & 0xffff)));
 }
 PhColor colorOf(const Line::End &end) {
   return {half(end.color[0]), half(end.color[0] >> 16), half(end.color[1]),
