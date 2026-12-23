@@ -395,6 +395,9 @@ TEST_F(PhLogPromptQmlTest, ItIsThereOnlyWhileALanguageCanRunALine) {
 int main(int argc, char **argv) {
   qputenv("QT_QPA_PLATFORM", "offscreen");
   qputenv("QT_QUICK_BACKEND", "software");
+  // The editor's own. The Mac's draws with controls of the Mac, which are not
+  // there without its display.
+  qputenv("QT_QUICK_CONTROLS_STYLE", "PhantomStyle");
   QApplication app(argc, argv);
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();
