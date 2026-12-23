@@ -2,10 +2,11 @@
 
 #include "reflection/PhReflection.hpp"
 
-std::string phPinOptions(const std::vector<PhPinInfo> &pins, bool pwmOnly) {
+std::string phPinOptions(const std::vector<PhPinInfo> &pins, PhPinUse use) {
   std::string list;
   for (const PhPinInfo &pin : pins) {
-    if (pwmOnly && !pin.supportsPwm)
+    if ((use == PhPinUse::Pwm && !pin.supportsPwm) ||
+        (use == PhPinUse::Analog && !pin.supportsAnalog))
       continue;
     if (!list.empty())
       list += '\n';

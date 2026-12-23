@@ -7,8 +7,8 @@
 // drive a header), the header device (PhPinHeaderResource), its service
 // (PhPinAccess) and the graph nodes all share one vocabulary -- the same split
 // PhSerial.hpp uses for UART. Covers what a Raspberry Pi / Jetson 40-pin
-// header or a USB adapter offers: GPIO, PWM, I2C, SPI. (UART stays with
-// PhSerial.)
+// header, a USB adapter or a microcontroller offers: GPIO, PWM, analog in, I2C,
+// SPI. (UART stays with PhSerial.)
 
 enum class PhPinDirection {
   Input,
@@ -83,6 +83,7 @@ struct PhPinInfo {
   int physical = -1;
   std::string label;
   bool supportsPwm = false;
+  bool supportsAnalog = false; // measures a voltage
 
   bool operator==(const PhPinInfo &) const = default;
 };

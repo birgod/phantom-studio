@@ -31,6 +31,15 @@ public:
   virtual bool enable(bool on) = 0;
 };
 
+class PH_API PhAnalogInput {
+public:
+  virtual ~PhAnalogInput() = default;
+
+  // The voltage on the pin over what it measures at most, 0..1. False while
+  // there is no measurement yet.
+  virtual bool read(float &level) = 0;
+};
+
 class PH_API PhI2cBus {
 public:
   virtual ~PhI2cBus() = default;

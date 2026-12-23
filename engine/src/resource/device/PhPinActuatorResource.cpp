@@ -127,7 +127,9 @@ void PhPinActuatorResource::setPin(int pin) {
 std::string PhPinActuatorResource::pinOptions() const {
   auto *header = _impl->header.get();
   auto pins = header ? header->findService<PhPinAccess>() : nullptr;
-  return pins ? phPinOptions(pins->pins(), needsPwm()) : std::string{};
+  return pins ? phPinOptions(pins->pins(),
+                             needsPwm() ? PhPinUse::Pwm : PhPinUse::Any)
+              : std::string{};
 }
 
 std::shared_ptr<PhActuator> PhPinActuatorResource::actuator() const {

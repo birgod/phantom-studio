@@ -27,6 +27,9 @@ struct PhSerialConfig {
   PhSerialParity parity = PhSerialParity::None;
   PhSerialStopBits stopBits = PhSerialStopBits::One;
   PhSerialFlowControl flowControl = PhSerialFlowControl::None;
+  // Raise DTR, which a microcontroller with USB of its own waits for before it
+  // says anything. Opening a port raises it by itself except on Windows.
+  bool raiseDtr = false;
 
   bool operator==(const PhSerialConfig &) const = default;
 };

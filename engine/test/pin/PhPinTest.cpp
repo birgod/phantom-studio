@@ -1,6 +1,7 @@
 #include "device/pin/PhPinAccess.hpp"
 #include "device/pin/PhPinHandles.hpp"
 #include "graph/PhGraphPort.hpp"
+#include "graph/nodes/device/PhAnalogReadNode.hpp"
 #include "graph/nodes/device/PhGpioReadNode.hpp"
 #include "graph/nodes/device/PhGpioWriteNode.hpp"
 #include "graph/nodes/device/PhI2cNode.hpp"
@@ -31,6 +32,7 @@ public:
     std::mutex mutex;
     std::map<int, bool> gpio;
     std::map<int, float> pwm;
+    std::map<int, float> analog;
     std::map<int, std::string> i2c;
     int opens = 0;
   };
@@ -71,6 +73,7 @@ protected:
       pin.number = bcm;
       pin.label = "GPIO" + std::to_string(bcm);
       pin.supportsPwm = bcm == 12 || bcm == 13 || bcm == 18 || bcm == 19;
+      pin.supportsAnalog = bcm == 26 || bcm == 27;
       pins.push_back(pin);
     }
     return pins;
@@ -95,6 +98,12 @@ protected:
     auto channel = std::make_unique<Pwm>(state, pin);
     channel->setDuty(config.duty);
     return channel;
+  }
+
+  std::unique_ptr<PhAnalogInput> openAnalog(int pin) override {
+    return attached && (pin == 26 || pin == 27)
+               ? std::make_unique<Analog>(state, pin)
+               : nullptr;
   }
 
   std::unique_ptr<PhI2cBus> openI2c(const PhI2cConfig &) override {
@@ -137,6 +146,24 @@ private:
     }
     bool setFrequency(int) override { return true; }
     bool enable(bool) override { return true; }
+
+  private:
+    std::shared_ptr<State> _state;
+    int _pin;
+  };
+
+  class Analog : public PhAnalogInput {
+  public:
+    Analog(std::shared_ptr<State> state, int pin)
+        : _state(std::move(state)), _pin(pin) {}
+    bool read(float &level) override {
+      std::lock_guard<std::mutex> lock(_state->mutex);
+      const auto it = _state->analog.find(_pin);
+      if (it == _state->analog.end())
+        return false;
+      level = it->second;
+      return true;
+    }
 
   private:
     std::shared_ptr<State> _state;
@@ -200,7 +227,7 @@ TEST(PhPinHeaderResource, ListsItsPinsForAPicker) {
   const std::string all = header.pinOptions();
   EXPECT_NE(all.find("17\tGPIO17"), std::string::npos);
 
-  const std::string pwm = phPinOptions(pinsOf(header)->pins(), true);
+  const std::string pwm = phPinOptions(pinsOf(header)->pins(), PhPinUse::Pwm);
   EXPECT_EQ(pwm, "12\tGPIO12\n13\tGPIO13\n18\tGPIO18\n19\tGPIO19");
 }
 
@@ -520,6 +547,46 @@ TEST(PhPwmWriteNode, DrivesDutyFromInput) {
 
   node.stopNode();
   EXPECT_FALSE(pinsOf(*header)->isPwmAcquired(18));
+  node.unloadNode();
+}
+
+TEST(PhAnalogReadNode, PutsOutTheVoltageOnceMeasured) {
+  auto header = std::make_shared<MockHeader>();
+  PhAnalogReadNode node;
+  node.setDevice(asDevice(header));
+  EXPECT_EQ(node.analogPinOptions(), "26\tGPIO26\n27\tGPIO27");
+  node.setPin(26);
+  node.loadNode();
+  node.startNode();
+  ASSERT_TRUE(pinsOf(*header)->isAnalogAcquired(26));
+  EXPECT_FALSE(pinsOf(*header)->acquireAnalog(26));
+
+  node.process();
+  EXPECT_FALSE(node.outputs()[0]->value().isValid());
+
+  {
+    std::lock_guard<std::mutex> lock(header->state->mutex);
+    header->state->analog[26] = 0.25f;
+  }
+  node.process();
+  EXPECT_FLOAT_EQ(node.outputs()[0]->value().toFloat(), 0.25f);
+
+  node.stopNode();
+  EXPECT_FALSE(pinsOf(*header)->isAnalogAcquired(26));
+  node.unloadNode();
+}
+
+// A pin that measures nothing is refused, not read as zero.
+TEST(PhAnalogReadNode, WithADigitalPinPutsOutNothing) {
+  auto header = std::make_shared<MockHeader>();
+  PhAnalogReadNode node;
+  node.setDevice(asDevice(header));
+  node.setPin(5);
+  node.loadNode();
+  node.startNode();
+  node.process();
+  EXPECT_FALSE(node.outputs()[0]->value().isValid());
+  node.stopNode();
   node.unloadNode();
 }
 

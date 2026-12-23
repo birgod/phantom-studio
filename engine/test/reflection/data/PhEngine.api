@@ -709,6 +709,10 @@ type Graph.AgentToolNode : GraphNode
   property timeout: double
 type Graph.AgentToolResultNode : GraphNode
   constructor()
+type Graph.AnalogReadNode : PinNode
+  constructor()
+  method analogPinOptions() -> string
+  property pin: int
 type Graph.AnalyzeChannelsNode : GraphNode
   constructor()
 type Graph.AnalyzePointsNode : GraphNode
@@ -7017,6 +7021,8 @@ node AgentToolResultNode
   input call: agentCall
   input result: any
   input return: exec
+node AnalogReadNode
+  output value: number
 node AnalyzeChannelsNode
   input in: channels
   output average: number

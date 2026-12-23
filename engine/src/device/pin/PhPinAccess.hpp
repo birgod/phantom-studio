@@ -10,13 +10,14 @@
 // The service a pin header device offers: its pin map, and exclusive use of
 // its lines and buses. Found on a device with findService<PhPinAccess>(),
 // whatever plugin drives the header -- a board's own 40-pin header, a USB
-// adapter, or anything else that can be asked for GPIO, PWM, I2C or SPI.
+// adapter, or anything else that can be asked for GPIO, PWM, a voltage, I2C or
+// SPI.
 //
 // Everything is claimed before it is used and released after: a line held by
 // one node is refused to the next, the way two programs cannot both drive one
-// wire. Claims are by pin (GPIO, PWM), by bus (I2C) and by bus + chip select
-// (SPI), all within this one device -- pin 17 of another header is another
-// line.
+// wire. Claims are by pin (GPIO, PWM, analog), by bus (I2C) and by bus + chip
+// select (SPI), all within this one device -- pin 17 of another header is
+// another line.
 //
 // What a claim asked for is kept with it, so a header whose settings change
 // underneath (another cable chosen) reopens the claim with the same settings on
@@ -49,6 +50,13 @@ public:
   virtual bool setPwmDuty(int pin, float duty) = 0; // 0..1
   virtual bool setPwmFrequency(int pin, int frequencyHz) = 0;
 
+  // ── Analog in (exclusive per pin) ──────────────────────────────────────
+  virtual bool acquireAnalog(int pin) = 0;
+  virtual void releaseAnalog(int pin) = 0;
+  virtual bool isAnalogAcquired(int pin) const = 0;
+  // 0..1 of what the pin measures at most. False while nothing was measured.
+  virtual bool readAnalog(int pin, float &level) = 0;
+
   // ── I2C (exclusive per bus) ────────────────────────────────────────────
   virtual bool acquireI2c(const PhI2cConfig &config) = 0;
   virtual void releaseI2c(int bus) = 0;
@@ -66,7 +74,13 @@ public:
                            std::string &rx) = 0;
 };
 
+enum class PhPinUse {
+  Any,
+  Pwm,
+  Analog,
+};
+
 // A pin map as a pin property's choices (PhMeta::OptionsMethod):
-// "number\tlabel" per line. `pwmOnly` keeps the pins with a PWM generator.
+// "number\tlabel" per line, of the pins that can be put to `use`.
 PH_API std::string phPinOptions(const std::vector<PhPinInfo> &pins,
-                                bool pwmOnly = false);
+                                PhPinUse use = PhPinUse::Any);

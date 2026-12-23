@@ -10,6 +10,7 @@
 
 class PhGpioLine;
 class PhPwmChannel;
+class PhAnalogInput;
 class PhI2cBus;
 class PhSpiBus;
 
@@ -61,6 +62,7 @@ protected:
                                                const PhGpioConfig &config) = 0;
   virtual std::unique_ptr<PhPwmChannel> openPwm(int pin,
                                                 const PhPwmConfig &config);
+  virtual std::unique_ptr<PhAnalogInput> openAnalog(int pin);
   virtual std::unique_ptr<PhI2cBus> openI2c(const PhI2cConfig &config);
   virtual std::unique_ptr<PhSpiBus> openSpi(const PhSpiConfig &config);
 

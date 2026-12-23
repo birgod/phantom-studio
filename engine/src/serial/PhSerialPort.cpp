@@ -93,6 +93,8 @@ bool PhSerialPort::open(const std::string &path, const PhSerialConfig &config) {
                         ? RTS_CONTROL_HANDSHAKE
                         : RTS_CONTROL_ENABLE;
   dcb.fOutX = dcb.fInX = config.flowControl == PhSerialFlowControl::XonXoff;
+  if (config.raiseDtr)
+    dcb.fDtrControl = DTR_CONTROL_ENABLE;
   if (!SetCommState(h, &dcb)) {
     CloseHandle(h);
     return false;

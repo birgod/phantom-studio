@@ -7,6 +7,7 @@
 #include <map>
 #include <mutex>
 #include <utility>
+#include <variant>
 
 namespace {
 
@@ -107,6 +108,29 @@ struct PhPinHeaderResource::Impl {
       });
     }
 
+    bool acquireAnalog(int pin) override {
+      return with([&](Impl &impl) {
+        return impl.acquire(
+            impl.analog, pin, std::monostate{},
+            [&](PhPinHeaderResource &h) { return h.openAnalog(pin); });
+      });
+    }
+    void releaseAnalog(int pin) override {
+      with([&](Impl &impl) { return impl.analog.erase(pin) > 0; });
+    }
+    bool isAnalogAcquired(int pin) const override {
+      return with([&](Impl &impl) { return impl.analog.contains(pin); });
+    }
+    bool readAnalog(int pin, float &level) override {
+      return with([&](Impl &impl) {
+        auto *input = impl.use(impl.analog, pin,
+                               [&](PhPinHeaderResource &h, std::monostate) {
+                                 return h.openAnalog(pin);
+                               });
+        return input && input->read(level);
+      });
+    }
+
     bool acquireI2c(const PhI2cConfig &config) override {
       return with([&](Impl &impl) {
         return impl.acquire(
@@ -192,6 +216,7 @@ struct PhPinHeaderResource::Impl {
 
   std::map<int, Claim<PhGpioLine, PhGpioConfig>> gpio;
   std::map<int, Claim<PhPwmChannel, PhPwmConfig>> pwm;
+  std::map<int, Claim<PhAnalogInput, std::monostate>> analog;
   std::map<int, Claim<PhI2cBus, PhI2cConfig>> i2c;
   std::map<std::pair<int, int>, Claim<PhSpiBus, PhSpiConfig>> spi;
 
@@ -227,6 +252,8 @@ struct PhPinHeaderResource::Impl {
       claim.handle.reset();
     for (auto &[key, claim] : i2c)
       claim.handle.reset();
+    for (auto &[key, claim] : analog)
+      claim.handle.reset();
     for (auto &[key, claim] : pwm)
       claim.handle.reset();
     for (auto &[key, claim] : gpio)
@@ -236,6 +263,7 @@ struct PhPinHeaderResource::Impl {
   void forgetClaims() {
     spi.clear();
     i2c.clear();
+    analog.clear();
     pwm.clear();
     gpio.clear();
   }
@@ -284,6 +312,10 @@ void PhPinHeaderResource::closeAll(
 std::unique_ptr<PhPwmChannel>
 PhPinHeaderResource::openPwm(int pin, const PhPwmConfig &) {
   (void)pin;
+  return nullptr;
+}
+
+std::unique_ptr<PhAnalogInput> PhPinHeaderResource::openAnalog(int) {
   return nullptr;
 }
 
