@@ -261,6 +261,8 @@ public:
   StepTimes stepTimes() const;
   // What they spend it on, for as long as somebody watches. Any thread.
   PhStepProfile &profile() const;
+  // The one whose step is under way on this thread; null where none is.
+  static PhSceneRuntime *stepping();
 
   // Measured loop rate, averaged over each half second. The target rate is
   // owned by the scene (resolvedFps), read on the runtime thread each step.

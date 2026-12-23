@@ -94,7 +94,13 @@ protected:
     const std::string scene =
         PhFilePath::toUtf8(root / "project" / "assets" / "Show.asset");
     ASSERT_TRUE(assets->createAsset("GraphScene", scene));
-    scenes->findRuntimeForSceneId(scenes->openSceneAsset(scene))->start();
+    const std::string sceneId = scenes->openSceneAsset(scene);
+    if (launchFps > 0.0f)
+      scenes->findRuntimeForSceneId(sceneId)->runTaskSync([this](PhScene &it) {
+        it.setFrameRate(PhFrameRate::Fps_Custom);
+        it.setCustomFrameRate(launchFps);
+      });
+    scenes->findRuntimeForSceneId(sceneId)->start();
     ASSERT_TRUE(scenes->saveSceneAsset(scene));
     scenes->unregisterScene(scene);
     auto *launchSettings = PhSettingsServer::section<PhLaunchSettings>();
@@ -169,6 +175,7 @@ protected:
   }
 
   fs::path root;
+  float launchFps = 0.0f; // of its launch scene; 0: as scenes are made
 };
 
 } // namespace
@@ -187,6 +194,20 @@ TEST_F(PhRuntimeTest, RunsTheLaunchScenesUntilToldToStop) {
   EXPECT_TRUE(process.interrupt());
   EXPECT_TRUE(waitForLine(process, "PhantomRuntime: stopping", 60s, seen))
       << seen;
+  EXPECT_EQ(exitCode(process), 0) << seen;
+}
+
+// What went wrong in the night is in the log in the morning.
+TEST_F(PhRuntimeTest, WritesTheSlowFramesIntoItsLogWhenAsked) {
+  // A frame of a microsecond is too short for anything.
+  launchFps = 1'000'000.0f;
+  makeProject(true);
+  PhProcess process;
+  ASSERT_TRUE(start(
+      process, {PhFilePath::toUtf8(root / "project"), "--log-slow-frames"}));
+  std::string seen;
+  EXPECT_TRUE(waitForLine(process, "Slow: Show: ", 120s, seen)) << seen;
+  EXPECT_TRUE(process.interrupt());
   EXPECT_EQ(exitCode(process), 0) << seen;
 }
 

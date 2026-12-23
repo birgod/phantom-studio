@@ -90,6 +90,20 @@ struct CommandHost {
 // may be waiting for this very thread.
 thread_local const CommandHost *tRunningCommandHost = nullptr;
 
+// PhSceneRuntime::stepping().
+thread_local PhSceneRuntime *tStepping = nullptr;
+
+struct Stepping {
+  explicit Stepping(PhSceneRuntime *runtime)
+      : _previous(std::exchange(tStepping, runtime)) {}
+  ~Stepping() { tStepping = _previous; }
+  Stepping(const Stepping &) = delete;
+  Stepping &operator=(const Stepping &) = delete;
+
+private:
+  PhSceneRuntime *_previous;
+};
+
 class RunningCommandHost {
 public:
   RunningCommandHost(const std::shared_ptr<CommandHost> &host,
@@ -1057,6 +1071,8 @@ PhSceneRuntime::StepTimes PhSceneRuntime::stepTimes() const {
 
 PhStepProfile &PhSceneRuntime::profile() const { return _impl->profile; }
 
+PhSceneRuntime *PhSceneRuntime::stepping() { return tStepping; }
+
 float PhSceneRuntime::currentFPS() const {
   return _impl->currentFPS.load(std::memory_order_acquire);
 }
@@ -1296,6 +1312,7 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
   // Every path into a step comes through here, and here is the runtime thread
   // by definition -- which is the only thread allowed to ask the scene.
   RunningCommandHost commandHost(_impl->commandHost, _impl->commandDispatch);
+  const Stepping stepping(this);
   // When this step began: what the room left for its views is counted from.
   const int64_t stepStartNs = PhHostClock::now();
   _impl->stepWaitedNs = 0;

@@ -53,6 +53,9 @@ struct PH_API PhSceneInfo {
   bool modified = false;
   // Played at all: not one open on a model (PhScene::plays).
   bool plays = true;
+
+  // For a person: the name is the path of its asset.
+  std::string title() const;
 };
 
 class PH_API PhSceneServer : public PhSubsystem {

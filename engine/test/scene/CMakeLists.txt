@@ -749,3 +749,14 @@ set_target_properties(PhOscQueryTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhOscQueryTest)
+
+add_executable(PhPerformanceNodeTest ${CMAKE_CURRENT_SOURCE_DIR}/PhPerformanceNodeTest.cpp)
+
+target_link_libraries(PhPerformanceNodeTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhPerformanceNodeTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+ph_gtest_discover_tests(PhPerformanceNodeTest)

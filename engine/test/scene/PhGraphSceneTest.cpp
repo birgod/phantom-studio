@@ -118,6 +118,7 @@
 #include <scene/composite/PhSceneComposite.hpp>
 #include <scene/composite/components/PhMediaPlayerLayerComponent.hpp>
 #include <scene/graph/PhGraphScene.hpp>
+#include <scene/graph/nodes/debug/PhPerformanceNode.hpp>
 #include <scene/graph/nodes/scene/PhAssetNode.hpp>
 #include <scene/graph/nodes/scene/PhCallMethodNode.hpp>
 #include <scene/graph/nodes/scene/PhGetPropertyNode.hpp>
@@ -1437,6 +1438,7 @@ TEST(PhGraphDataflowTest, BuiltinNodeExecutionPolicies) {
 
   expectNodePolicy<PhAgentNode>(P::EveryFrame, "AgentNode");
   expectNodePolicy<PhComputerPowerNode>(P::EveryFrame, "ComputerPowerNode");
+  expectNodePolicy<PhPerformanceNode>(P::EveryFrame, "PerformanceNode");
   expectNodePolicy<PhCallMethodNode>(P::EveryFrame, "CallMethodNode");
   expectNodePolicy<PhGetVariableNode>(P::EveryFrame, "GetVariableNode");
   expectNodePolicy<PhSetVariableNode>(P::EveryFrame, "SetVariableNode");

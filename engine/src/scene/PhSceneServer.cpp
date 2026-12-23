@@ -367,6 +367,10 @@ PhSceneServer::findRuntimeForObject(const std::string &objectId) const {
   return nullptr;
 }
 
+std::string PhSceneInfo::title() const {
+  return PhFilePath::toUtf8(PhFilePath::fromUtf8(name).stem());
+}
+
 std::vector<PhSceneInfo> PhSceneServer::sceneInfos() const {
   struct SnapshotEntry {
     std::string name;

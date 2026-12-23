@@ -6438,6 +6438,10 @@ type SceneGraph.LineCrossingsNode : GraphNode
 type SceneGraph.MorphSnapshotsNode : GraphNode
   constructor()
   property snapshots: Ref<SnapshotsResource>
+type SceneGraph.PerformanceNode : GraphNode
+  constructor()
+  method sceneOptions() -> string [reads]
+  property sceneId: string
 type SceneGraph.PlaceCopiesNode : GraphNode
   constructor()
   property targetId: string
@@ -7901,6 +7905,18 @@ node PackBinaryNode
   output failed: exec
   output packed: exec
   output size: number
+node PerformanceNode
+  output droppedFrames: number
+  output fps: number
+  output frameTime: number
+  output gpuLoad: number
+  output gpuMemory: number
+  output gpuTime: number
+  output late: bool
+  output load: number
+  output longestFrameTime: number
+  output memory: number
+  output targetFps: number
 node PickNode
   input in: exec
   input list: any

@@ -13,6 +13,9 @@
 //                                          a password or key an asset names
 //                                          (PH_SECRET_<NAME> too; a flag
 //                                          shows in the process list)
+//                  [--log-slow-frames]     write the frames that take too
+//                                          long into the log, with what was
+//                                          heaviest in them
 //                  [--headless]            never look for a display
 //                  [--gpu required|optional|off]
 //                                          what to do without a GPU
@@ -62,6 +65,7 @@
 #include <plugin/PhPluginServer.hpp>
 #include <scene/PhLaunchSettings.hpp>
 #include <scene/PhSceneServer.hpp>
+#include <scene/PhSlowStepLog.hpp>
 #include <settings/PhSettingsServer.hpp>
 #include <PhProject.hpp>
 
@@ -97,6 +101,7 @@ struct Arguments {
   std::vector<std::string> scenes;
   std::string exportFolder;
   std::vector<std::string> installs;
+  bool logsSlowFrames = false;
   PhMovieRenderSettings render; // when it has a file
   // What the engine is started with; the environment first, the flags over it.
   PhEngineConfig engine = PhEngineConfig::fromEnvironment();
@@ -110,6 +115,7 @@ void printUsage() {
       "                      [--user-dir <folder>]\n"
       "                      [--safe-mode] [--disable-plugin <id>]...\n"
       "                      [--secret <name>=<secret>]...\n"
+      "                      [--log-slow-frames]\n"
       "                      [--headless] [--gpu required|optional|off]\n"
       "                      [--export <folder>]\n"
       "                      [--render <file> --duration <seconds>\n"
@@ -219,7 +225,9 @@ bool parse(int argc, char *argv[], Arguments &out) {
         std::fprintf(stderr, "PhantomRuntime: --secret is <name>=<secret>\n");
         return false;
       }
-    } else if (argument == "--headless")
+    } else if (argument == "--log-slow-frames")
+      out.logsSlowFrames = true;
+    else if (argument == "--headless")
       out.engine.display = PhEngineDisplay::Off;
     else if (argument == "--gpu" && i + 1 < argc) {
       const std::string mode = argv[++i];
@@ -496,7 +504,11 @@ int main(int argc, char *argv[]) {
     } else {
       PH_LOG_INFO("PhantomRuntime: running '{}' ({} scene{})", project->name(),
                   running, running == 1 ? "" : "s");
+      std::optional<PhSlowStepLog> slowSteps;
+      if (arguments.logsSlowFrames)
+        slowSteps.emplace();
       engine.run();
+      slowSteps.reset();
       PH_LOG_INFO("PhantomRuntime: stopping");
     }
   }
