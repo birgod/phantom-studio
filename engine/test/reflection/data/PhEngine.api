@@ -1370,6 +1370,12 @@ type Graph.ImageCropNode : GraphNode
   property cropWidth: int
   property x: int
   property y: int
+type Graph.ImageHistogramNode : GraphNode
+  constructor()
+  property highest: double
+  property ignored: double
+  property lowest: double
+  property steps: int
 type Graph.ImageLoadNode : GraphNode
   constructor()
   property path: string
@@ -1386,6 +1392,9 @@ type Graph.ImageResizeNode : GraphNode
 type Graph.ImageSaveNode : GraphNode
   constructor()
   property path: string
+type Graph.ImageSpectrumNode : GraphNode
+  constructor()
+  property resolution: int [px]
 type Graph.ImageToBase64Node : GraphNode
   constructor()
   property format: Base64Format
@@ -7819,6 +7828,19 @@ node ImageConvertNode
 node ImageCropNode
   input image: image
   output image: image
+node ImageHistogramNode
+  input image: image
+  output blue: channels
+  output brightest: number
+  output brightness: channels
+  output color: any
+  output contrast: number
+  output darkest: number
+  output green: channels
+  output image: image
+  output mean: number
+  output median: number
+  output red: channels
 node ImageLoadNode
   output height: number
   output image: image
@@ -7834,6 +7856,13 @@ node ImageSaveNode
   output done: exec
   output failed: exec
   output success: bool
+node ImageSpectrumNode
+  input image: image
+  output angle: number
+  output bands: channels
+  output directed: number
+  output fineness: number
+  output image: image
 node ImageToBase64Node
   input image: image
   output base64: string

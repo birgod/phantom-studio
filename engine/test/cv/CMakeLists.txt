@@ -94,6 +94,18 @@ set_target_properties(PhOpticalFlowTest PROPERTIES
 
 ph_gtest_discover_tests(PhOpticalFlowTest)
 
+add_executable(PhPictureMeasureTest ${CMAKE_CURRENT_SOURCE_DIR}/PhPictureMeasureTest.cpp)
+
+target_link_libraries(PhPictureMeasureTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhPictureMeasureTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhPictureMeasureTest)
+
 add_executable(PhBoxTrackingTest ${CMAKE_CURRENT_SOURCE_DIR}/PhBoxTrackingTest.cpp)
 
 target_link_libraries(PhBoxTrackingTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
