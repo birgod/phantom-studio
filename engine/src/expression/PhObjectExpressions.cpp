@@ -146,8 +146,10 @@ void PhObjectExpressions::changed(size_t before) {
 
 const PhObjectExpressions::Entries &
 PhObjectExpressions::of(const PhObject &object) {
-  static const Entries none;
-  return object.expressions() ? object.expressions()->_entries : none;
+  // Never freed: scenes still open as the process ends are closed by the
+  // engine's destructor, which runs after that of a static made later.
+  static const auto *none = new Entries;
+  return object.expressions() ? object.expressions()->_entries : *none;
 }
 
 void PhObjectExpressions::set(PhObject &object, const std::string &key,
