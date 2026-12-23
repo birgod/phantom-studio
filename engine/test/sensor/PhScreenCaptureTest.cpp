@@ -4,6 +4,7 @@
 
 #include <core/PhDiagnostic.hpp>
 #include <core/PhImage.hpp>
+#include <device/screen/PhScreenPacing.hpp>
 #include <device/screen/PhScreenPicture.hpp>
 #include <device/sensor/PhSensors.hpp>
 #include <media/PhMediaPlayback.hpp>
@@ -69,6 +70,43 @@ TEST(PhScreenPicture, ACropLeavesOutItsEdgesAndNeverEverything) {
   EXPECT_EQ(pixel(*image, 0, 0), 0x070000FFu);
 
   EXPECT_FALSE(phScreenPicture({}, {}, pool));
+}
+
+TEST(PhScreenPacing, GivesOutEachPictureAndEachCropOnce) {
+  PhScreenPacing pacing;
+  using std::chrono::milliseconds;
+  EXPECT_FALSE(pacing.take());
+  pacing.setCrop({1, 0, 0, 0}); // of nothing there is nothing to give out
+  EXPECT_FALSE(pacing.take());
+  EXPECT_EQ(pacing.wait(milliseconds(50)), milliseconds(50));
+  pacing.holds();
+  EXPECT_EQ(pacing.wait(milliseconds(50)), milliseconds(0));
+  EXPECT_TRUE(pacing.take());
+  EXPECT_FALSE(pacing.take());
+  pacing.setCrop({1, 0, 0, 0});
+  EXPECT_FALSE(pacing.take());
+  pacing.setCrop({2, 0, 0, 0});
+  EXPECT_TRUE(pacing.take());
+  pacing.holds();
+  pacing.holdsNone();
+  EXPECT_FALSE(pacing.take());
+}
+
+TEST(PhScreenPacing, KeepsTheRateAndWaitsNoLongerThanItIsDue) {
+  PhScreenPacing pacing;
+  using std::chrono::milliseconds;
+  pacing.setMaxRate(20.0);
+  pacing.holds();
+  EXPECT_TRUE(pacing.take()); // the first at once
+  pacing.holds();
+  EXPECT_FALSE(pacing.take());
+  EXPECT_LE(pacing.wait(milliseconds(1000)), milliseconds(50));
+  EXPECT_EQ(pacing.wait(milliseconds(0)), milliseconds(0));
+  std::this_thread::sleep_for(milliseconds(51));
+  EXPECT_TRUE(pacing.take());
+  pacing.holds();
+  pacing.setMaxRate(0.0);
+  EXPECT_TRUE(pacing.take());
 }
 
 TEST(PhScreenCaptureResource, GoesWhereverACameraGoes) {

@@ -279,22 +279,35 @@ target_link_libraries(PhEngine
         # PhGlobalInput: the devices' names, the screens' scale
         $<$<PLATFORM_ID:Windows>:hid>
         $<$<PLATFORM_ID:Windows>:shcore>
+        # PhScreenCapture: Windows.Graphics.Capture, by way of C++/WinRT
+        $<$<PLATFORM_ID:Windows>:d3d11>
+        $<$<PLATFORM_ID:Windows>:dwmapi>
+        $<$<PLATFORM_ID:Windows>:ole32>
+        $<$<PLATFORM_ID:Windows>:oleaut32>
+        $<$<PLATFORM_ID:Windows>:runtimeobject>
         $<$<PLATFORM_ID:Linux>:PkgConfig::PH_DBUS>
         $<$<PLATFORM_ID:Linux>:PipeWire::Headers>
         $<$<PLATFORM_ID:Linux>:${CMAKE_DL_LIBS}>
 )
 
 # The display link a display's refresh is taken from (PhDisplayClock) is
-# AppKit's, which is spoken in Objective-C: that one file is compiled as
-# Objective-C++, the rest stays C++.
+# AppKit's, and a screen is captured by ScreenCaptureKit; both are spoken in
+# Objective-C: those files are compiled as Objective-C++, the rest stays C++.
 if(APPLE)
     set_source_files_properties(
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/device/screen/PhScreenCaptureMac.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/src/output/PhDisplayClock.cpp
         PROPERTIES COMPILE_OPTIONS "-xobjective-c++;-fobjc-arc")
     # PhCharset: macOS's iconv is a library of its own (glibc's is in libc).
     target_link_libraries(PhEngine PRIVATE
         "-framework AppKit"
+        "-framework ColorSync"
+        "-framework CoreGraphics"
+        "-framework CoreMedia"
+        "-framework CoreVideo"
+        "-framework Foundation"
         "-framework QuartzCore"
+        "-framework ScreenCaptureKit"
         iconv
     )
 endif()

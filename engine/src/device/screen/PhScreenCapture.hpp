@@ -24,8 +24,12 @@ public:
 // Takes pictures of what is on a screen or in a window. Used from one thread at
 // a time.
 //
-// Linux asks through the desktop's portal (xdg-desktop-portal) and gets the
-// pictures over PipeWire, under Wayland and X11 alike.
+// Linux    asks through the desktop's portal (xdg-desktop-portal) and gets the
+//          pictures over PipeWire, under Wayland and X11 alike.
+// Windows  asks with the picker of Windows.Graphics.Capture. What was chosen is
+//          found again by its name, which needs nobody's leave there.
+// macOS    asks with ScreenCaptureKit's picker. Finding it again takes the
+//          Screen Recording permission; without that nothing is remembered.
 class PH_API PhScreenCapture {
 public:
   virtual ~PhScreenCapture();
@@ -46,9 +50,10 @@ public:
   // it does not say). Called from within pump().
   using PictureListener =
       std::function<void(std::shared_ptr<const PhImage>, int64_t deviceTimeNs)>;
+  // ⚠️ On Linux the pointer is as it was asked for.
   static std::unique_ptr<PhScreenCapture>
-  open(std::shared_ptr<PhScreenGrant> grant, PictureListener listener,
-       std::string &why);
+  open(std::shared_ptr<PhScreenGrant> grant, bool cursor,
+       PictureListener listener, std::string &why);
 
   // Takes what has come, waiting for up to `budget` for it. A screen on which
   // nothing moves sends none.

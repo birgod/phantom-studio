@@ -236,7 +236,9 @@ PhScreenCaptureResource::openDriver(std::string &why) {
       _impl->askToChoose("Choose the screen or the window to capture.");
       return nullptr;
     }
-    statusReporter().info("Asking the desktop for what was chosen before.");
+    // What went wrong the last time stands until it goes right.
+    if (statusReporter().severity() != PhSeverity::Error)
+      statusReporter().info("Asking the desktop for what was chosen before.");
     grant = PhScreenCapture::ask(request, waiting, why);
     if (!grant) {
       // Not allowed any more, and not to be asked for over and over.
@@ -247,7 +249,7 @@ PhScreenCaptureResource::openDriver(std::string &why) {
     keepToken(chosen, grant->token());
   }
   auto capture = PhScreenCapture::open(
-      grant,
+      grant, request.cursor,
       [sensor = _impl->color](std::shared_ptr<const PhImage> image,
                               int64_t deviceTimeNs) {
         PhCameraFrame frame;
@@ -378,7 +380,9 @@ PH_REGISTRATION {
       .meta(PhMeta::AssetAction, "Choose Screen or Window...")
       .meta(PhMeta::Description,
             "Opens the system's window to choose what is captured. This "
-            "machine remembers it, where the system lets it.")
+            "machine remembers it, where the system lets it: macOS does once "
+            "the application is allowed Screen Recording (System Settings, "
+            "Privacy & Security).")
       .method("forget", &C::forget)
       .meta(PhMeta::AssetAction, "Forget What Was Chosen")
       .meta(PhMeta::Description, "Captures nothing until it is chosen anew.")

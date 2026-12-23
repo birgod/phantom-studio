@@ -1,13 +1,12 @@
 #ifdef __linux__
 
-#include "core/PhHostClock.hpp"
 #include "core/PhImage.hpp"
 #include "device/screen/PhPipeWire.hpp"
 #include "device/screen/PhScreenCapture.hpp"
+#include "device/screen/PhScreenPacing.hpp"
 #include "device/screen/PhScreenPortal.hpp"
 #include "video/PhVideoFramePool.hpp"
 
-#include <algorithm>
 #include <cerrno>
 #include <cstring>
 #include <format>
@@ -89,8 +88,10 @@ public:
       };
       events.remove_buffer = [](void *self, pw_buffer *buffer) {
         auto *me = static_cast<PipeWireCapture *>(self);
-        if (me->_held == buffer)
+        if (me->_held == buffer) {
           me->_held = nullptr;
+          me->_pacing.holdsNone();
+        }
       };
       events.process = [](void *self) {
         static_cast<PipeWireCapture *>(self)->take();
@@ -136,16 +137,10 @@ public:
   }
 
   State pump(std::chrono::milliseconds budget) override {
-    // One that is due is given out on time, and not when the next one comes.
-    auto wait = budget;
-    if (_fresh)
-      wait =
-          std::clamp(std::chrono::duration_cast<std::chrono::milliseconds>(
-                         std::chrono::nanoseconds(_due - PhHostClock::now())),
-                     std::chrono::milliseconds(0), budget);
     pw_loop *loop = _pw.pw_main_loop_get_loop(_loop);
     pw_loop_enter(loop);
-    const int result = pw_loop_iterate(loop, static_cast<int>(wait.count()));
+    const int result =
+        pw_loop_iterate(loop, static_cast<int>(_pacing.wait(budget).count()));
     pw_loop_leave(loop);
     if (result < 0 && result != -EINTR)
       fail(std::strerror(-result));
@@ -155,7 +150,7 @@ public:
       return State::Failed;
     if (_gone)
       return State::Ended;
-    if (_fresh && PhHostClock::now() >= _due)
+    if (_pacing.take())
       give();
     return State::Running;
   }
@@ -164,16 +159,8 @@ public:
   int width() const override { return _width; }
   int height() const override { return _height; }
 
-  void setCrop(const PhScreenCrop &crop) override {
-    if (_crop == crop)
-      return;
-    _crop = crop;
-    _fresh = _held != nullptr;
-  }
-  void setMaxRate(double perSecond) override {
-    _apart = perSecond > 0.0 ? static_cast<int64_t>(1e9 / perSecond) : 0;
-    _due = _given + _apart;
-  }
+  void setCrop(const PhScreenCrop &crop) override { _pacing.setCrop(crop); }
+  void setMaxRate(double perSecond) override { _pacing.setMaxRate(perSecond); }
 
 private:
   void fail(const char *why) {
@@ -199,7 +186,7 @@ private:
     // Of the format before; its buffers go next.
     if (_held)
       _pw.pw_stream_queue_buffer(_stream, std::exchange(_held, nullptr));
-    _fresh = false;
+    _pacing.holdsNone();
     spa_video_info_raw info{};
     if (!param || spa_format_video_raw_parse(param, &info) < 0)
       return;
@@ -251,14 +238,11 @@ private:
         _pw.pw_stream_queue_buffer(_stream, _held);
       _held = buffer;
       _heldTime = header ? header->pts : 0;
-      _fresh = true;
+      _pacing.holds();
     }
   }
 
   void give() {
-    _fresh = false;
-    if (!_held)
-      return;
     const spa_data &data = _held->buffer->datas[0];
     // Of a window the buffer may have more than the window.
     spa_region part{{0, 0}, _format};
@@ -287,13 +271,12 @@ private:
     pixels.height = static_cast<int>(part.size.height);
     pixels.stride = stride;
     pixels.blueFirst = _blueFirst;
-    std::shared_ptr<PhImage> image = phScreenPicture(pixels, _crop, _pool);
+    std::shared_ptr<PhImage> image =
+        phScreenPicture(pixels, _pacing.crop(), _pool);
     if (!image)
       return;
     _width = pixels.width;
     _height = pixels.height;
-    _given = PhHostClock::now();
-    _due = _given + _apart;
     _listener(std::move(image), _heldTime);
   }
 
@@ -312,9 +295,7 @@ private:
   spa_rectangle _format{};
   pw_buffer *_held = nullptr;
   int64_t _heldTime = 0;
-  bool _fresh = false; // what is held has not been given out
-  int64_t _given = 0, _due = 0, _apart = 0;
-  PhScreenCrop _crop;
+  PhScreenPacing _pacing;
   PhVideoFramePool _pool;
   int _width = 0, _height = 0;
 };
@@ -333,7 +314,7 @@ PhScreenCapture::ask(const Request &request,
 }
 
 std::unique_ptr<PhScreenCapture>
-PhScreenCapture::open(std::shared_ptr<PhScreenGrant> grant,
+PhScreenCapture::open(std::shared_ptr<PhScreenGrant> grant, bool,
                       PictureListener listener, std::string &why) {
   auto portal = std::dynamic_pointer_cast<PhScreenPortal>(std::move(grant));
   if (!portal || !PhPipeWire::get()) {
