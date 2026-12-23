@@ -94,18 +94,19 @@ std::shared_ptr<PhGpuPipeline> buildPipeline(PhGpuDevice &device,
     PhGpuVertexAttribute second;
     second.location = 1;
     second.binding = 0;
-    second.format = key.layout == PhVertexLayout2d::PosUV
-                        ? PhGpuVertexFormat::Float2
-                        : PhGpuVertexFormat::Float;
+    second.format =
+        key.layout == PhVertexLayout2d::PosUV      ? PhGpuVertexFormat::Float2
+        : key.layout == PhVertexLayout2d::PosPaint ? PhGpuVertexFormat::Float4
+                                                   : PhGpuVertexFormat::Float;
     second.offset = sizeof(float) * 2;
     desc.vertexAttributes.push_back(second);
   }
 
   PhGpuVertexBinding vb;
   vb.binding = 0;
-  vb.stride = key.layout == PhVertexLayout2d::PosUV      ? 16u
-              : key.layout == PhVertexLayout2d::PosAlpha ? 12u
-                                                         : 8u;
+  PhShape2d ofLayout;
+  ofLayout.layout = key.layout;
+  vb.stride = ofLayout.stride();
   vb.inputRate = PhGpuVertexInputRate::Vertex;
   desc.vertexBindings.push_back(vb);
 

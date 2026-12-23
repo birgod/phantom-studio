@@ -28,6 +28,7 @@
 #include "resource/texture/PhMediaTextureResource.hpp"
 #include "resource/texture/PhRenderTextureResource.hpp"
 #include "resource/texture/PhTextureResource.hpp"
+#include "resource/vector/PhSvgResource.hpp"
 #include "scene/2d/PhNode2d.hpp"
 #include "scene/2d/components/PhSpriteComponent2d.hpp"
 #include "scene/3d/PhComponent3d.hpp"
@@ -44,6 +45,7 @@
 #include "scene/composite/components/PhMediaPlayerLayerComponent.hpp"
 #include "scene/composite/components/PhRendererLayerComponent.hpp"
 #include "scene/composite/components/PhSpriteLayerComponent.hpp"
+#include "scene/composite/components/PhSvgLayerComponent.hpp"
 #include "scripting/PhScriptHost.hpp"
 #include "scripting/PhScriptingServer.hpp"
 
@@ -308,6 +310,15 @@ std::unique_ptr<PhLayer> layerFor(PhDropServer &server,
     player->setSource(PhRef<PhResource>(std::move(resource)));
     return newLayer(name, std::move(player), size);
   }
+  if (auto picture = std::dynamic_pointer_cast<PhSvgResource>(resource)) {
+    // Read now: the layer is as large as it says.
+    picture->load();
+    const PhVector2f size = picture->size();
+    auto svg = std::make_shared<PhSvgLayerComponent>();
+    svg->setPicture(PhRef<PhSvgResource>(std::move(picture)));
+    return newLayer(name, std::move(svg),
+                    size.x() > 0.0f ? std::optional(size) : std::nullopt);
+  }
   return nullptr;
 }
 
@@ -531,6 +542,7 @@ bool PhDropServer::canAccept(PhDropTarget target, const PhDropPayload &payload,
     return endsWith(payload.path, ".prefab") ||
            _impl->factories2d.find(payload.typeName) != nullptr ||
            PhTypeRegistry::isDerivedFrom(payload.typeName, "TextureResource") ||
+           PhTypeRegistry::isDerivedFrom(payload.typeName, "SvgResource") ||
            PhMediaPlayback::isSourceType(payload.typeName);
 
   case PhDropTarget::Scene2d:

@@ -891,3 +891,12 @@ set_target_properties(PhSimulatedCameraRenderTest PROPERTIES
 
 # Holds its own GPU device: one render test at a time (see the top).
 ph_gtest_discover_tests(PhSimulatedCameraRenderTest PROPERTIES ${PH_GPU_TEST})
+
+add_executable(PhSvgLayerRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhSvgLayerRenderTest.cpp)
+target_link_libraries(PhSvgLayerRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+set_target_properties(PhSvgLayerRenderTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+ph_gtest_discover_tests(PhSvgLayerRenderTest PROPERTIES ${PH_GPU_TEST})

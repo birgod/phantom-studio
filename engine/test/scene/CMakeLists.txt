@@ -823,3 +823,12 @@ set_target_properties(PhPerformanceNodeTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 ph_gtest_discover_tests(PhPerformanceNodeTest)
+
+add_executable(PhSvgComponent3dTest ${CMAKE_CURRENT_SOURCE_DIR}/PhSvgComponent3dTest.cpp)
+target_link_libraries(PhSvgComponent3dTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+set_target_properties(PhSvgComponent3dTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+ph_gtest_discover_tests(PhSvgComponent3dTest)

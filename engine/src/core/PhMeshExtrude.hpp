@@ -1,7 +1,7 @@
 #pragma once
 
 #include "core/PhMesh3d.hpp"
-#include "math/PhVector.hpp"
+#include "core/PhOutlines.hpp"
 #include "reflection/PhApi.hpp"
 
 #include <cstdint>
@@ -12,8 +12,7 @@
 // front is towards -Z, where X is to the right and Y up.
 namespace PhMeshExtrude {
 
-// Closed, without its first point again at the end.
-using Outline = std::vector<PhVector2f>;
+using PhOutlines::Outline;
 
 struct PH_API Settings {
   // From front to back, half of it on either side of z = 0. At 0 there are the
@@ -32,9 +31,9 @@ struct PH_API Settings {
 
 // The indices of its triangles, wound out, in two lots: the faces, front and
 // back, and what is between them, the bevels included. No vertex is in both.
-// Texture coordinates are lengths: on the faces the place seen from the front,
-// on the sides along the outline and from the front to the back; the second
-// grows downwards.
+// Those of the faces come first. Texture coordinates are lengths: on the faces
+// the place seen from the front, on the sides along the outline and from the
+// front to the back; the second grows downwards.
 struct PH_API Solid {
   std::vector<PhMesh3d::Vertex> vertices;
   std::vector<uint32_t> faces;
@@ -44,7 +43,11 @@ struct PH_API Solid {
 // What the outlines enclose, by the non-zero rule fonts go by: one inside
 // another and drawn the other way round is a hole, and ones that overlap are
 // one shape. The solid is closed.
+//
+// The faces are cut along `cuts`, for faces in several colours: none of their
+// triangles lies on both sides of one. They go round as enclosed() gives them.
 PH_API Solid extrude(std::span<const Outline> outlines,
-                     const Settings &settings);
+                     const Settings &settings,
+                     std::span<const Outline> cuts = {});
 
 } // namespace PhMeshExtrude

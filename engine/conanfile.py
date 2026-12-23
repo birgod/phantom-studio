@@ -27,6 +27,7 @@ class PhantomEngineConan(ConanFile):
         if self.settings.os != "Linux":
             self.requires("fontconfig/2.18.4")
         self.requires("libtess2/cci.20251015")
+        self.requires("nanosvg/cci.20231025")
         self.requires("miniaudio/0.11.26")
         self.requires("cpp-httplib/0.72.0")
         self.requires("mbedtls/4.3.0")

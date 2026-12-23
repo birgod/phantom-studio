@@ -270,3 +270,24 @@ TEST(PhMeshExtrude, NothingComesOfNothing) {
   EXPECT_EQ(solid.faces.size() / 3, 4u);
   EXPECT_TRUE(solid.sides.empty());
 }
+
+// Cut along lines that end in the middle of its edges: the sides have points
+// there too.
+TEST(PhMeshExtrudeTest, CutFacesAreStillClosed) {
+  const std::vector<Outline> shape = {box(0, 0, 4, 2),
+                                      circle(1, 1, 0.4f, 24, true)};
+  const std::vector<Outline> cuts = {box(0, 0, 1.3f, 2),
+                                     box(1.3f, 0, 4, 0.7f),
+                                     {{2, 0.7f}, {4, 1.1f}, {3.1f, 2}}};
+  for (const float bevel : {0.0f, 0.05f}) {
+    Settings settings;
+    settings.depth = 0.5f;
+    settings.bevel = bevel;
+    const Solid whole = PhMeshExtrude::extrude(shape, settings);
+    const Solid cut = PhMeshExtrude::extrude(shape, settings, cuts);
+    EXPECT_GT(cut.faces.size(), whole.faces.size());
+    EXPECT_EQ(openEdges(cut), 0) << "bevel " << bevel;
+    EXPECT_EQ(turnedOver(cut), 0) << "bevel " << bevel;
+    EXPECT_NEAR(volumeOf(cut), volumeOf(whole), 1e-3);
+  }
+}

@@ -11,6 +11,7 @@ enum class PhVertexLayout2d {
   PosUV, // float2 position + float2 uv (textured: sprite / warp / text atlas)
   PosAlpha, // float2 position + float  alpha (solid shape: mask)
   Pos,      // float2 position only (solid geometry: polygon text)
+  PosPaint, // float2 position + float4 of its paint (PhPictureShape2d)
 };
 
 /**
@@ -35,6 +36,8 @@ public:
       return 3u;
     case PhVertexLayout2d::Pos:
       return 2u;
+    case PhVertexLayout2d::PosPaint:
+      return 6u;
     }
     return 4u;
   }

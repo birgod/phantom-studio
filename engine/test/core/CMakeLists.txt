@@ -401,3 +401,30 @@ set_target_properties(PhLightPictureTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 ph_gtest_discover_tests(PhLightPictureTest)
+
+add_executable(PhOutlinesTest ${CMAKE_CURRENT_SOURCE_DIR}/PhOutlinesTest.cpp)
+target_link_libraries(PhOutlinesTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+set_target_properties(PhOutlinesTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+ph_gtest_discover_tests(PhOutlinesTest)
+
+add_executable(PhVectorPictureTest ${CMAKE_CURRENT_SOURCE_DIR}/PhVectorPictureTest.cpp)
+target_link_libraries(PhVectorPictureTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+set_target_properties(PhVectorPictureTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+ph_gtest_discover_tests(PhVectorPictureTest)
+
+add_executable(PhSvgTest ${CMAKE_CURRENT_SOURCE_DIR}/PhSvgTest.cpp)
+target_link_libraries(PhSvgTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+set_target_properties(PhSvgTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+ph_gtest_discover_tests(PhSvgTest)

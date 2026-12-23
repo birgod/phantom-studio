@@ -13,14 +13,17 @@
 #include <resource/media/PhMovieResource.hpp>
 #include <resource/texture/PhImageTextureResource.hpp>
 #include <resource/texture/PhRenderTextureResource.hpp>
+#include <resource/vector/PhSvgResource.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/components/PhGaussianSplatRendererComponent3d.hpp>
 #include <scene/3d/components/PhPointCloudRendererComponent3d.hpp>
+#include <scene/3d/components/PhSvgComponent3d.hpp>
 #include <scene/PhDropServer.hpp>
 #include <scene/composite/PhLayer.hpp>
 #include <scene/composite/components/PhMediaPlayerLayerComponent.hpp>
 #include <scene/composite/components/PhRendererLayerComponent.hpp>
 #include <scene/composite/components/PhSpriteLayerComponent.hpp>
+#include <scene/composite/components/PhSvgLayerComponent.hpp>
 
 #include <filesystem>
 #include <fstream>
@@ -121,6 +124,10 @@ TEST(PhDropServerTest, SceneCompositeAcceptsTexturesAndMedia) {
   EXPECT_FALSE(
       drops.canAccept(PhDropTarget::SceneComposite,
                       assetPayload("/p/pad.asset", "GamepadResource")));
+  EXPECT_TRUE(drops.canAccept(PhDropTarget::SceneComposite,
+                              assetPayload("/p/logo.asset", "SvgResource")));
+  EXPECT_TRUE(drops.canAccept(PhDropTarget::Scene3d,
+                              assetPayload("/p/logo.asset", "SvgResource")));
   EXPECT_TRUE(drops.canAccept(PhDropTarget::SceneComposite,
                               assetPayload("/p/thing.prefab", "")));
   EXPECT_FALSE(drops.canAccept(
@@ -286,6 +293,37 @@ TEST(PhDropServerTest, SceneCompositeDropBuildsALayer) {
               nullptr);
     EXPECT_EQ(outcome.node2d->size().x(), 1920.0f);
     EXPECT_EQ(outcome.node2d->size().y(), 1080.0f);
+  }
+
+  {
+    const fs::path file = fs::temp_directory_path() / "PhDropServerTest.svg";
+    std::ofstream(file) << "<svg xmlns='http://www.w3.org/2000/svg' "
+                           "width='320' height='200'><rect width='9' "
+                           "height='9'/></svg>";
+    auto picture = std::dynamic_pointer_cast<PhSvgResource>(
+        rs->createInternal("drop-layer-svg", [&] {
+          auto made = std::make_shared<PhSvgResource>();
+          made->loadSource(file.string());
+          return made;
+        }));
+    ASSERT_NE(picture, nullptr);
+    const auto payload = objectPayload("drop-layer-svg", "SvgResource");
+    auto outcome = drops.resolve(PhDropTarget::SceneComposite, payload);
+    ASSERT_NE(outcome.node2d, nullptr);
+    auto *svg = outcome.node2d->getComponent<PhSvgLayerComponent>();
+    ASSERT_NE(svg, nullptr);
+    EXPECT_EQ(svg->picture().get(), picture.get());
+    EXPECT_NE(outcome.node2d->getComponent<PhRendererLayerComponent>(),
+              nullptr);
+    EXPECT_EQ(outcome.node2d->size().x(), 320.0f);
+    EXPECT_EQ(outcome.node2d->size().y(), 200.0f);
+
+    auto solid = drops.resolve(PhDropTarget::Scene3d, payload);
+    ASSERT_NE(solid.node3d, nullptr);
+    auto *shown = solid.node3d->getComponent<PhSvgComponent3d>();
+    ASSERT_NE(shown, nullptr);
+    EXPECT_EQ(shown->picture().get(), picture.get());
+    fs::remove(file);
   }
 
   engine.finalize();

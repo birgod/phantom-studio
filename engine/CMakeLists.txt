@@ -43,6 +43,7 @@ find_package(httplib REQUIRED CONFIG)
 find_package(miniaudio REQUIRED CONFIG)
 find_package(ufbx REQUIRED CONFIG)
 find_package(libtess2 REQUIRED CONFIG)
+find_package(nanosvg REQUIRED CONFIG)
 find_package(meshoptimizer REQUIRED CONFIG)
 find_package(mcap REQUIRED CONFIG)
 find_package(zstd REQUIRED CONFIG)
@@ -248,6 +249,7 @@ target_link_libraries(PhEngine
         tinygltf::tinygltf
         ufbx::ufbx
         libtess2::libtess2
+        nanosvg::nanosvg
         meshoptimizer::meshoptimizer
         mcap::mcap
         zstd::libzstd_static

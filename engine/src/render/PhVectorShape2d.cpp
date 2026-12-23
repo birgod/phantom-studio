@@ -105,13 +105,13 @@ void triangulateInterior(const std::vector<PhVector2f> &ring,
   TESStesselator *tess = tessNewTess(nullptr);
   if (!tess)
     return;
-  std::vector<float> pts;
+  std::vector<TESSreal> pts;
   pts.reserve(ring.size() * 2);
   for (const PhVector2f &p : ring) {
     pts.push_back(p.x());
     pts.push_back(p.y());
   }
-  tessAddContour(tess, 2, pts.data(), sizeof(float) * 2,
+  tessAddContour(tess, 2, pts.data(), sizeof(TESSreal) * 2,
                  static_cast<int>(ring.size()));
   if (tessTesselate(tess, TESS_WINDING_NONZERO, TESS_POLYGONS, 3, 2, nullptr)) {
     const TESSreal *verts = tessGetVertices(tess);
@@ -119,7 +119,8 @@ void triangulateInterior(const std::vector<PhVector2f> &ring,
     const TESSindex *elems = tessGetElements(tess);
     const int ecount = tessGetElementCount(tess);
     for (int i = 0; i < vcount; ++i) {
-      mesh.positions.emplace_back(verts[i * 2], verts[i * 2 + 1]);
+      mesh.positions.emplace_back(static_cast<float>(verts[i * 2]),
+                                  static_cast<float>(verts[i * 2 + 1]));
       mesh.alphas.push_back(1.0f);
     }
     for (int i = 0; i < ecount; ++i) {

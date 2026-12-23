@@ -107,19 +107,19 @@ void buildMesh(const PhGlyphContours &contours, PhGlyphMesh &mesh) {
   if (!tess)
     return;
 
-  std::vector<std::vector<float>> rings;
+  std::vector<std::vector<TESSreal>> rings;
   rings.reserve(contours.size());
   for (const std::vector<PhVector2f> &c : contours) {
     if (c.size() < 3)
       continue;
-    std::vector<float> pts;
+    std::vector<TESSreal> pts;
     pts.reserve(c.size() * 2);
     for (const PhVector2f &p : c) {
       pts.push_back(p.x());
       pts.push_back(p.y());
     }
     rings.push_back(std::move(pts));
-    tessAddContour(tess, 2, rings.back().data(), sizeof(float) * 2,
+    tessAddContour(tess, 2, rings.back().data(), sizeof(TESSreal) * 2,
                    static_cast<int>(c.size()));
   }
 
@@ -131,7 +131,8 @@ void buildMesh(const PhGlyphContours &contours, PhGlyphMesh &mesh) {
 
     mesh.vertices.reserve(vcount);
     for (int i = 0; i < vcount; ++i)
-      mesh.vertices.emplace_back(verts[i * 2], verts[i * 2 + 1]);
+      mesh.vertices.emplace_back(static_cast<float>(verts[i * 2]),
+                                 static_cast<float>(verts[i * 2 + 1]));
 
     mesh.indices.reserve(ecount * 3);
     for (int i = 0; i < ecount; ++i) {

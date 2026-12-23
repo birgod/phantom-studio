@@ -3,3 +3,7 @@ sources:
   "cci.20251015":
     url: "https://github.com/memononen/libtess2/archive/8dbd6483e920311a58c9af10a10beb278efebc36.tar.gz"
     sha256: "083f507dd3b27eba01fa540b9efe3bbeed36d5bd4ea0e8869897d21f52c5f98b"
+patches:
+  "cci.20251015":
+    - patch_file: "patches/cci.20251015-0001-double-precision.patch"
+      patch_description: "Works in double precision, which the library offers as this one typedef. In floats the crossings of edges that lie along each other, as those of shapes drawn side by side do, are rounded past one another, and whole corners of the result go missing."

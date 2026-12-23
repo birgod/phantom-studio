@@ -4562,6 +4562,12 @@ type Resource.SurfaceMaterial3dResource : Material3dResource [abstract]
   property alphaCutoff: float
   property doubleSided: bool
   property transparent: bool
+type Resource.SvgResource : Resource
+  constructor()
+  property shapeCount: int [readonly]
+  property size: Vector2f [readonly]
+  property sourcePath: string
+  property status: Diagnostic [readonly]
 type Resource.SystemFontResource : FontResource
   constructor()
   method familyOptions() -> string
@@ -6147,6 +6153,15 @@ type Scene3d.SplineComponent3d : Component3d
 type Scene3d.SplinePointComponent3d : Component3d
   constructor()
   property corner: bool
+type Scene3d.SvgComponent3d : MeshModifierComponent3d
+  constructor()
+  property bevel: float [m]
+  property bevelSteps: int
+  property bevelled: bool [readonly] [transient]
+  property colored: bool
+  property depth: float [m]
+  property picture: Ref<SvgResource>
+  property size: float [m]
 type Scene3d.TactileSensorComponent3d : Component3d
   constructor()
   property taxelNormals: List<Vector3f>
@@ -6597,6 +6612,11 @@ type SceneComposite.SpriteLayerComponent : LayerComponent
   property flipHorizontal: bool
   property flipVertical: bool
   property texture: Ref<TextureResource>
+type SceneComposite.SvgLayerComponent : LayerComponent
+  constructor()
+  property color: Color
+  property picture: Ref<SvgResource>
+  property singleColor: bool
 type SceneComposite.SwitcherLayerComponent : LayerComponent
   constructor()
   property angle: float [deg]

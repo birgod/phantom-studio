@@ -1,0 +1,11 @@
+--- a/Include/tesselator.h
++++ b/Include/tesselator.h
+@@ -129,7 +129,7 @@
+ 	TESS_REVERSE_CONTOURS
+ };
+ 
+-typedef float TESSreal;
++typedef double TESSreal;
+ typedef int TESSindex;
+ typedef struct TESStesselator TESStesselator;
+ typedef struct TESSalloc TESSalloc;

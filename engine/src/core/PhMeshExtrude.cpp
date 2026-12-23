@@ -2,10 +2,11 @@
 
 #include <algorithm>
 #include <cmath>
-#include <memory>
+#include <cstdint>
+#include <limits>
+#include <map>
 #include <numbers>
-
-#include <tesselator.h>
+#include <utility>
 
 namespace PhMeshExtrude {
 
@@ -43,22 +44,63 @@ struct Ring {
   Vec moved(size_t i) const { return at[i] + way[i] * inset[i]; }
 };
 
-struct TessDelete {
-  void operator()(TESStesselator *tess) const { tessDeleteTess(tess); }
-};
-using Tess = std::unique_ptr<TESStesselator, TessDelete>;
-
-void addTo(TESStesselator *tess, const std::vector<Vec> &points) {
-  std::vector<float> flat;
-  flat.reserve(points.size() * 2);
-  for (const Vec &p : points) {
-    flat.push_back(static_cast<float>(p.x));
-    flat.push_back(static_cast<float>(p.y));
+// The sides of rings by where they are, to look only at those near a place.
+class Near {
+public:
+  struct Side {
+    uint32_t ring, at;
+  };
+  // Of the rings as they are, or drawn in.
+  Near(const std::vector<Ring> &rings, bool moved) {
+    _least = {kFar, kFar};
+    Vec most{-kFar, -kFar};
+    size_t count = 0;
+    const auto place = [&](const Ring &ring, size_t i) {
+      return moved ? ring.moved(i) : ring.at[i];
+    };
+    for (const Ring &ring : rings) {
+      count += ring.size();
+      for (size_t i = 0; i < ring.size(); ++i) {
+        const Vec p = place(ring, i);
+        _least = {std::min(_least.x, p.x), std::min(_least.y, p.y)};
+        most = {std::max(most.x, p.x), std::max(most.y, p.y)};
+      }
+    }
+    _across = std::clamp(static_cast<int>(std::sqrt(count)), 1, 512);
+    _scale = _across / std::max({most.x - _least.x, most.y - _least.y, 1e-9});
+    _cells.resize(static_cast<size_t>(_across) * _across);
+    for (uint32_t r = 0; r < rings.size(); ++r)
+      for (uint32_t i = 0; i < rings[r].size(); ++i) {
+        const Vec a = place(rings[r], i), b = place(rings[r], rings[r].next(i));
+        each({std::min(a.x, b.x), std::min(a.y, b.y)},
+             {std::max(a.x, b.x), std::max(a.y, b.y)},
+             [&](std::vector<Side> &cell) { cell.push_back({r, i}); });
+      }
   }
-  // It copies them.
-  tessAddContour(tess, 2, flat.data(), sizeof(float) * 2,
-                 static_cast<int>(points.size()));
-}
+  // Those that may be in a box, some more than once.
+  template <typename Visit> void in(Vec least, Vec most, Visit &&visit) {
+    each(least, most, [&](std::vector<Side> &cell) {
+      for (const Side &side : cell)
+        visit(side);
+    });
+  }
+
+private:
+  static constexpr double kFar = 1e300;
+  int cell(double at) const {
+    return static_cast<int>(
+        std::clamp(std::floor(at * _scale), 0.0, _across - 1.0));
+  }
+  template <typename Visit> void each(Vec least, Vec most, Visit &&visit) {
+    for (int y = cell(least.y - _least.y); y <= cell(most.y - _least.y); ++y)
+      for (int x = cell(least.x - _least.x); x <= cell(most.x - _least.x); ++x)
+        visit(_cells[static_cast<size_t>(y) * _across + x]);
+  }
+  Vec _least;
+  double _scale = 1.0;
+  int _across = 1;
+  std::vector<std::vector<Side>> _cells;
+};
 
 // Without the points that say nothing: ones on top of the one before, and ones
 // that are as good as on the line between those kept.
@@ -100,34 +142,11 @@ std::vector<Vec> thinned(const std::vector<Vec> &points, double tolerance) {
 // and each has the inside on its left.
 std::vector<Ring> cleaned(std::span<const Outline> outlines, double tolerance) {
   std::vector<Ring> rings;
-  const Tess tess(tessNewTess(nullptr));
-  if (!tess)
-    return rings;
-  bool any = false;
-  for (const Outline &outline : outlines) {
-    std::vector<Vec> points;
-    points.reserve(outline.size());
-    for (const PhVector2f &p : outline)
-      if (std::isfinite(p.x()) && std::isfinite(p.y()))
-        points.push_back({p.x(), p.y()});
-    if (points.size() < 3)
-      continue;
-    addTo(tess.get(), points);
-    any = true;
-  }
-  // Told which way it faces, or it goes by the outlines' own.
-  const TESSreal front[3] = {0, 0, 1};
-  if (!any || !tessTesselate(tess.get(), TESS_WINDING_NONZERO,
-                             TESS_BOUNDARY_CONTOURS, 0, 2, front))
-    return rings;
-  const TESSreal *points = tessGetVertices(tess.get());
-  const TESSindex *ranges = tessGetElements(tess.get());
-  for (int i = 0; i < tessGetElementCount(tess.get()); ++i) {
+  for (const Outline &outline : PhOutlines::enclosed(outlines)) {
     std::vector<Vec> ring;
-    for (int k = 0; k < ranges[i * 2 + 1]; ++k) {
-      const TESSreal *p = points + (ranges[i * 2] + k) * 2;
-      ring.push_back({p[0], p[1]});
-    }
+    ring.reserve(outline.size());
+    for (const PhVector2f &p : outline)
+      ring.push_back({p.x(), p.y()});
     ring = thinned(ring, tolerance);
     double area = 0.0;
     for (size_t k = 0; k < ring.size(); ++k)
@@ -156,61 +175,62 @@ std::vector<Ring> cleaned(std::span<const Outline> outlines, double tolerance) {
 // How far point `i` of `ring` can go along `way`: until a circle around where
 // it is, touching the side it left, touches anything else. Ways that end there
 // cross no other, whatever the shape. More than `enough` is not looked for.
-double roomAlong(const std::vector<Ring> &rings, const Ring &ring, size_t i,
-                 Vec way, double enough) {
+double roomAlong(const std::vector<Ring> &rings, Near &sides, const Ring &ring,
+                 size_t i, Vec way, double enough) {
   double room = enough;
   const Vec p = ring.at[i];
   // Nothing further off than this comes near that circle.
   const double reach = (way.length() + 1.0) * enough;
   const double longer = way.dot(way) - 1.0;
-  for (const Ring &other : rings) {
-    const bool own = &other == &ring;
-    for (size_t k = 0; k < other.size(); ++k) {
-      const Vec from = other.at[k], to = other.at[other.next(k)];
-      if (std::min(from.x, to.x) > p.x + reach ||
-          std::max(from.x, to.x) < p.x - reach ||
-          std::min(from.y, to.y) > p.y + reach ||
-          std::max(from.y, to.y) < p.y - reach)
-        continue;
-      // A point of it.
-      const bool near =
-          own && (k == i || k == ring.before(i) || k == ring.next(i));
-      const Vec off = p - from;
-      if (!near) {
-        const double b = 2.0 * way.dot(off), c = off.dot(off);
-        const double under = b * b - 4.0 * longer * c;
-        if (b < 0.0 && under >= 0.0)
-          room = std::min(room, 2.0 * c / (-b + std::sqrt(under)));
-      }
-      // The side from there on.
-      if (own && (k == i || k == ring.before(i)))
-        continue;
-      const Vec inwards = other.inwards[k];
-      const double away = inwards.dot(off);
-      const double nearing = 1.0 - inwards.dot(way);
-      if (away < 0.0 || nearing < 1e-9)
-        continue;
-      const double met = away / nearing;
-      if (met >= room)
-        continue;
-      const Vec side = to - from;
-      const double along = (off + way * met).dot(side);
-      if (along >= 0.0 && along <= side.dot(side))
-        room = met;
-    }
-  }
+  sides.in({p.x - reach, p.y - reach}, {p.x + reach, p.y + reach},
+           [&](const Near::Side &side) {
+             const Ring &other = rings[side.ring];
+             const bool own = &other == &ring;
+             const size_t k = side.at;
+             const Vec from = other.at[k], to = other.at[other.next(k)];
+             if (std::min(from.x, to.x) > p.x + reach ||
+                 std::max(from.x, to.x) < p.x - reach ||
+                 std::min(from.y, to.y) > p.y + reach ||
+                 std::max(from.y, to.y) < p.y - reach)
+               return;
+             // A point of it.
+             const bool near =
+                 own && (k == i || k == ring.before(i) || k == ring.next(i));
+             const Vec off = p - from;
+             if (!near) {
+               const double b = 2.0 * way.dot(off), c = off.dot(off);
+               const double under = b * b - 4.0 * longer * c;
+               if (b < 0.0 && under >= 0.0)
+                 room = std::min(room, 2.0 * c / (-b + std::sqrt(under)));
+             }
+             // The side from there on.
+             if (own && (k == i || k == ring.before(i)))
+               return;
+             const Vec inwards = other.inwards[k];
+             const double away = inwards.dot(off);
+             const double nearing = 1.0 - inwards.dot(way);
+             if (away < 0.0 || nearing < 1e-9)
+               return;
+             const double met = away / nearing;
+             if (met >= room)
+               return;
+             const Vec run = to - from;
+             const double along = (off + way * met).dot(run);
+             if (along >= 0.0 && along <= run.dot(run))
+               room = met;
+           });
   return room;
 }
 
-double roomFor(const std::vector<Ring> &rings, const Ring &ring, size_t i,
-               double enough) {
+double roomFor(const std::vector<Ring> &rings, Near &sides, const Ring &ring,
+               size_t i, double enough) {
   const Vec a = ring.inwards[ring.before(i)], b = ring.inwards[i];
-  double room = roomAlong(rings, ring, i, ring.way[i], enough);
+  double room = roomAlong(rings, sides, ring, i, ring.way[i], enough);
   // In an inner corner its two sides have to find room as well: where the bar
   // of an H meets a stem, the corner itself goes past the one across.
   if (a.cross(b) < 0.0 && a.dot(b) < kStraightCos)
-    room = std::min({room, roomAlong(rings, ring, i, a, enough),
-                     roomAlong(rings, ring, i, b, enough)});
+    room = std::min({room, roomAlong(rings, sides, ring, i, a, enough),
+                     roomAlong(rings, sides, ring, i, b, enough)});
   return room;
 }
 
@@ -232,14 +252,17 @@ bool cross(Vec a, Vec b, Vec c, Vec d) {
 
 // How far each point goes in: `bevel`, or as far as there is room.
 void drawIn(std::vector<Ring> &rings, double bevel) {
+  Near sides(rings, false);
   for (Ring &ring : rings)
     for (size_t i = 0; i < ring.size(); ++i)
-      ring.inset[i] = kMostInset * roomFor(rings, ring, i, bevel / kMostInset);
+      ring.inset[i] =
+          kMostInset * roomFor(rings, sides, ring, i, bevel / kMostInset);
 
   // The points have room, and between two of them a long side may still run
   // into something: those go less far until it does not.
   constexpr int kTries = 12;
   for (int attempt = 0; attempt <= kTries; ++attempt) {
+    Near drawn(rings, true);
     std::vector<std::vector<bool>> less(rings.size());
     for (size_t r = 0; r < rings.size(); ++r)
       less[r].assign(rings[r].size(), false);
@@ -253,17 +276,19 @@ void drawIn(std::vector<Ring> &rings, double bevel) {
         const Vec a = one.moved(i), b = one.moved(one.next(i));
         if ((b - a).dot(one.at[one.next(i)] - one.at[i]) <= 0.0)
           mark(r, i);
-        for (size_t s = r; s < rings.size(); ++s) {
-          const Ring &two = rings[s];
-          for (size_t k = s == r ? i + 2 : 0; k < two.size(); ++k) {
-            if (s == r && two.next(k) == i)
-              continue;
-            if (cross(a, b, two.moved(k), two.moved(two.next(k)))) {
-              mark(r, i);
-              mark(s, k);
-            }
-          }
-        }
+        drawn.in({std::min(a.x, b.x), std::min(a.y, b.y)},
+                 {std::max(a.x, b.x), std::max(a.y, b.y)},
+                 [&](const Near::Side &side) {
+                   const auto [s, k] = side;
+                   const Ring &two = rings[s];
+                   // Each pair once, and none that have a point in common.
+                   if (s < r || (s == r && (k < i + 2 || two.next(k) == i)))
+                     return;
+                   if (cross(a, b, two.moved(k), two.moved(two.next(k)))) {
+                     mark(r, i);
+                     mark(s, k);
+                   }
+                 });
       }
     }
     if (!any)
@@ -287,37 +312,128 @@ PhMesh3d::Vertex vertexAt(double x, double y, double z, Vec outwards,
   return vertex;
 }
 
-void addFaces(const std::vector<Ring> &rings, double half, Solid &solid) {
-  const Tess tess(tessNewTess(nullptr));
-  if (!tess)
-    return;
-  tessSetOption(tess.get(), TESS_CONSTRAINED_DELAUNAY_TRIANGULATION, 1);
-  for (const Ring &ring : rings) {
-    std::vector<Vec> drawn(ring.size());
-    for (size_t i = 0; i < ring.size(); ++i)
-      drawn[i] = ring.moved(i);
-    addTo(tess.get(), drawn);
+// Puts the points of the faces that are on one of their edges into the ring
+// there: were they not points of the sides too, there would be cracks.
+void split(std::vector<Ring> &rings, const std::vector<PhVector2f> &points,
+           double scale) {
+  struct Place {
+    size_t at;
+    double share;
+    Vec point;
+  };
+  std::vector<std::vector<Place>> places(rings.size());
+  Near sides(rings, true);
+  for (const PhVector2f &point : points) {
+    const Vec p{point.x(), point.y()};
+    double nearest = scale * 1e-4;
+    Near::Side best{};
+    double share = 0.0;
+    sides.in(
+        {p.x - nearest, p.y - nearest}, {p.x + nearest, p.y + nearest},
+        [&](const Near::Side &side) {
+          const Ring &ring = rings[side.ring];
+          const Vec a = ring.moved(side.at);
+          const Vec along = ring.moved(ring.next(side.at)) - a;
+          const double length = along.dot(along);
+          const double t =
+              length > 0.0 ? std::clamp((p - a).dot(along) / length, 0.0, 1.0)
+                           : 0.0;
+          if (const double off = (p - a - along * t).length(); off < nearest) {
+            nearest = off;
+            best = side;
+            share = t;
+          }
+        });
+    if (share > 0.0 && share < 1.0)
+      places[best.ring].push_back({best.at, share, p});
   }
-  const TESSreal front[3] = {0, 0, 1};
-  if (!tessTesselate(tess.get(), TESS_WINDING_NONZERO, TESS_POLYGONS, 3, 2,
-                     front))
-    return;
-  const auto first = static_cast<uint32_t>(solid.vertices.size());
-  const auto count = static_cast<uint32_t>(tessGetVertexCount(tess.get()));
-  const TESSreal *points = tessGetVertices(tess.get());
-  for (const double side : {1.0, -1.0})
-    for (uint32_t i = 0; i < count; ++i) {
-      const double x = points[i * 2], y = points[i * 2 + 1];
-      solid.vertices.push_back(vertexAt(x, y, side * half, {}, side, x, -y));
-    }
-  const TESSindex *triangles = tessGetElements(tess.get());
-  for (int i = 0; i < tessGetElementCount(tess.get()); ++i) {
-    const TESSindex *t = triangles + i * 3;
-    if (t[0] == TESS_UNDEF || t[1] == TESS_UNDEF || t[2] == TESS_UNDEF)
+  for (size_t r = 0; r < rings.size(); ++r) {
+    if (places[r].empty())
       continue;
-    const uint32_t a = first + static_cast<uint32_t>(t[0]);
-    const uint32_t b = first + static_cast<uint32_t>(t[1]);
-    const uint32_t c = first + static_cast<uint32_t>(t[2]);
+    std::ranges::sort(places[r], [](const Place &a, const Place &b) {
+      return std::pair(a.at, a.share) < std::pair(b.at, b.share);
+    });
+    const Ring whole = std::move(rings[r]);
+    Ring &ring = rings[r] = {};
+    auto place = places[r].begin();
+    for (size_t i = 0; i < whole.size(); ++i) {
+      const auto put = [&](Vec at, Vec way, double inset) {
+        ring.at.push_back(at);
+        ring.way.push_back(way);
+        ring.inset.push_back(inset);
+        ring.inwards.push_back(whole.inwards[i]);
+      };
+      put(whole.at[i], whole.way[i], whole.inset[i]);
+      const size_t to = whole.next(i);
+      for (; place != places[r].end() && place->at == i; ++place) {
+        const Vec edge =
+            whole.at[i] + (whole.at[to] - whole.at[i]) * place->share;
+        const double inset =
+            whole.inset[i] + (whole.inset[to] - whole.inset[i]) * place->share;
+        // Where it is on the face to the last digit, bevel or none.
+        put(inset > 0.0 ? edge : place->point,
+            inset > 0.0 ? (place->point - edge) * (1.0 / inset) : Vec{}, inset);
+      }
+    }
+  }
+}
+
+void addFaces(std::vector<Ring> &rings, double half,
+              std::span<const Outline> cuts, Solid &solid) {
+  std::vector<Outline> outlines;
+  std::map<std::pair<float, float>, bool> known;
+  for (const Ring &ring : rings) {
+    Outline &outline = outlines.emplace_back();
+    for (size_t i = 0; i < ring.size(); ++i) {
+      const Vec p = ring.moved(i);
+      outline.push_back({static_cast<float>(p.x), static_cast<float>(p.y)});
+      known[{outline.back().x(), outline.back().y()}] = true;
+    }
+  }
+  PhOutlines::Triangles made;
+  if (cuts.empty()) {
+    made = PhOutlines::triangles(outlines, true);
+  } else {
+    const PhOutlines::Inside inside(outlines);
+    outlines.insert(outlines.end(), cuts.begin(), cuts.end());
+    made = PhOutlines::triangles(outlines, false);
+    std::vector<uint32_t> kept;
+    std::map<std::pair<uint32_t, uint32_t>, int> edges;
+    for (size_t i = 0; i < made.indices.size(); i += 3) {
+      const uint32_t *t = &made.indices[i];
+      if (!inside.contains(PhVector2f(
+              (made.points[t[0]] + made.points[t[1]] + made.points[t[2]]) *
+              (1.0f / 3.0f))))
+        continue;
+      kept.insert(kept.end(), t, t + 3);
+      for (int k = 0; k < 3; ++k)
+        ++edges[std::minmax(t[k], t[(k + 1) % 3])];
+    }
+    made.indices = std::move(kept);
+    std::vector<PhVector2f> added;
+    for (const auto &[edge, count] : edges)
+      if (count == 1)
+        for (const uint32_t end : {edge.first, edge.second}) {
+          const PhVector2f &p = made.points[end];
+          if (known.try_emplace({p.x(), p.y()}, true).second)
+            added.push_back(p);
+        }
+    if (!added.empty()) {
+      const PhVector2f across(inside.most() - inside.least());
+      split(rings, added, std::max(across.x(), across.y()));
+    }
+  }
+
+  const auto first = static_cast<uint32_t>(solid.vertices.size());
+  const auto count = static_cast<uint32_t>(made.points.size());
+  for (const double side : {1.0, -1.0})
+    for (const PhVector2f &p : made.points)
+      solid.vertices.push_back(
+          vertexAt(p.x(), p.y(), side * half, {}, side, p.x(), -p.y()));
+  for (size_t i = 0; i < made.indices.size(); i += 3) {
+    const uint32_t a = first + made.indices[i];
+    const uint32_t b = first + made.indices[i + 1];
+    const uint32_t c = first + made.indices[i + 2];
     solid.faces.insert(solid.faces.end(),
                        {a, b, c, a + count, c + count, b + count});
   }
@@ -418,7 +534,8 @@ void addSides(const Ring &ring, const std::vector<Row> &rows, double bevel,
 
 } // namespace
 
-Solid extrude(std::span<const Outline> outlines, const Settings &settings) {
+Solid extrude(std::span<const Outline> outlines, const Settings &settings,
+              std::span<const Outline> cuts) {
   Solid solid;
   std::vector<Ring> rings = cleaned(outlines, settings.tolerance);
   if (rings.empty())
@@ -428,7 +545,7 @@ Solid extrude(std::span<const Outline> outlines, const Settings &settings) {
       std::min(static_cast<double>(std::max(settings.bevel, 0.0f)), half);
   if (bevel > 0.0)
     drawIn(rings, bevel);
-  addFaces(rings, half, solid);
+  addFaces(rings, half, cuts, solid);
   if (half <= 0.0)
     return solid;
   const std::vector<Row> rows =
