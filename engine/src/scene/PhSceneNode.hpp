@@ -160,6 +160,10 @@ public:
   // Made by name, with the companions its type declares
   // (PhMeta::CompanionComponents).
   PhComponent *createNodeComponent(const std::string &typeName);
+  // Makes the companions of one that is here, those the node has none of, and
+  // theirs. Returns the ones made, in the order they were added.
+  std::vector<std::shared_ptr<PhComponent>>
+  createCompanions(const PhComponent &component);
   PhComponent *createNodeComponentWithProperties(
       const std::string &typeName,
       const std::map<std::string, PhVariant> &properties);

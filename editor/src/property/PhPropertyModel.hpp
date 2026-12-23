@@ -759,10 +759,12 @@ private:
   // step to undo. Adding gives each node a component of its own from each of
   // `makers` (made here: making one may load an asset); a node it would
   // conflict with, or that lacks what it requires, or that is locked, is left
-  // out. Removing takes the active node's component at `index` and, from the
-  // others, their first of the same type.
+  // out. A new one brings its companions (PhAddComponentCommand), a pasted one
+  // does not. Removing takes the active node's component at `index` and, from
+  // the others, their first of the same type.
   bool addToSelection(
-      const std::vector<std::function<std::shared_ptr<PhComponent>()>> &makers);
+      const std::vector<std::function<std::shared_ptr<PhComponent>()>> &makers,
+      bool withCompanions);
   void removeFromSelection(int index);
   // The component values commands (reset, paste values) on the active node's
   // component at `index` and its counterparts, as one step to undo.

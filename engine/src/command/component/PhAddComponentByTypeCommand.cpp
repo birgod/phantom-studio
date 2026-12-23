@@ -5,6 +5,10 @@
 #include "scene/PhComponent.hpp"
 #include "scene/PhSceneNode.hpp"
 
+#include <cstdint>
+#include <memory>
+#include <utility>
+
 PhAddComponentByTypeCommand::PhAddComponentByTypeCommand(PhSceneNode *node,
                                                          std::string typeName)
     : _nodeRef(node), _typeName(std::move(typeName)) {}
@@ -13,7 +17,7 @@ void PhAddComponentByTypeCommand::execute() {
   PhSceneNode *node = _nodeRef.get();
   if (!node)
     return;
-  if (!_component) {
+  if (!_add) {
     PhTypeInfo *type = PhTypeRegistry::findType(_typeName);
     if (!type)
       return;
@@ -31,20 +35,18 @@ void PhAddComponentByTypeCommand::execute() {
       return;
     // The type is what the caller named; a type that is not a component of
     // this node's kind does not become one by being asked for.
-    _component = std::dynamic_pointer_cast<PhComponent>(
+    auto component = std::dynamic_pointer_cast<PhComponent>(
         std::static_pointer_cast<PhObject>(instance));
-    if (!_component || !node->acceptsComponent(*_component)) {
-      _component.reset();
+    if (!component || !node->acceptsComponent(*component))
       return;
-    }
+    _add.emplace(node, std::move(component), SIZE_MAX, true);
   }
-  node->insertNodeComponent(_component, SIZE_MAX);
+  _add->execute();
 }
 
 void PhAddComponentByTypeCommand::undo() {
-  PhSceneNode *node = _nodeRef.get();
-  if (node && _component)
-    node->removeComponent(_component.get());
+  if (_add)
+    _add->undo();
 }
 
 PH_REGISTRATION {

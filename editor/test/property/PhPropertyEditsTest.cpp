@@ -50,6 +50,8 @@
 #include <scene/3d/components/PhCameraComponent3d.hpp>
 #include <scene/3d/components/PhLightComponent3d.hpp>
 #include <scene/3d/components/PhMediaPlayerComponent3d.hpp>
+#include <scene/3d/components/PhMeshComponent3d.hpp>
+#include <scene/3d/components/PhMeshRendererComponent3d.hpp>
 #include <scene/PhSceneObjectDirectory.hpp>
 #include <scene/PhSceneRuntime.hpp>
 #include <scene/PhSceneServer.hpp>
@@ -1616,6 +1618,47 @@ TEST_F(PhPropertyEditsTest, AComponentGoesOnEverySelectedNodeThatTakesIt) {
   runtime->flush();
   EXPECT_EQ(guides(a), 0u);
   EXPECT_EQ(guides(b), 0u);
+
+  scenes->unregisterScene(sceneName);
+}
+
+// Add Component brings what the new one is drawn with, as New does, on every
+// selected node and as one step to undo.
+TEST_F(PhPropertyEditsTest, AnAddedComponentBringsItsCompanions) {
+  auto *scenes = PhEngine::instance().findSubsystem<PhSceneServer>();
+  ASSERT_NE(scenes, nullptr);
+  constexpr auto sceneName = "property-companions-test";
+  auto scene = std::make_shared<PhScene3d>();
+  auto *a = scene->createNode("A");
+  auto *b = scene->createNode("B");
+  // B has a mesh of its own already.
+  b->addComponent(std::make_shared<PhMeshComponent3d>());
+  auto *own = b->getComponent<PhMeshComponent3d>();
+  ASSERT_TRUE(scenes->registerScene(sceneName, scene));
+  auto runtime = scenes->findRuntimeForSceneId(scene->id());
+  ASSERT_NE(runtime, nullptr);
+  auto *commands = PhEngine::instance().findSubsystem<PhCommandServer>();
+  ASSERT_NE(commands, nullptr);
+
+  PhSelectionModel selection;
+  selection.pick(PhSelectionModel::Kind::Node, scene->id(),
+                 std::vector<std::string>{a->id(), b->id()},
+                 PhSelectOp::Replace);
+  PhPropertyModel model;
+  model.setCommandServer(commands);
+  model.setSelection(selection.current());
+
+  model.addComponent("TubeComponent3d");
+  runtime->flush();
+  EXPECT_EQ(a->componentCount(), 3u);
+  EXPECT_TRUE(a->getComponent<PhMeshComponent3d>());
+  EXPECT_TRUE(a->getComponent<PhMeshRendererComponent3d>());
+  EXPECT_EQ(b->componentCount(), 2u) << "it has a mesh, drawn or not";
+  EXPECT_EQ(b->getComponent<PhMeshComponent3d>(), own);
+
+  commands->undo();
+  EXPECT_EQ(a->componentCount(), 0u) << "one step";
+  EXPECT_EQ(b->componentCount(), 1u);
 
   scenes->unregisterScene(sceneName);
 }

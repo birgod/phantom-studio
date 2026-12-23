@@ -3,17 +3,37 @@
 #include "scene/PhComponent.hpp"
 #include "scene/PhSceneNode.hpp"
 
+#include <ranges>
+#include <utility>
+
 PhAddComponentCommand::PhAddComponentCommand(
-    PhSceneNode *node, std::shared_ptr<PhComponent> component, size_t index)
-    : _nodeRef(node), _component(std::move(component)), _index(index) {}
+    PhSceneNode *node, std::shared_ptr<PhComponent> component, size_t index,
+    bool withCompanions)
+    : _nodeRef(node), _component(std::move(component)), _index(index),
+      _withCompanions(withCompanions) {}
 
 void PhAddComponentCommand::execute() {
-  if (auto *node = _nodeRef.get(); node && _component)
-    node->insertNodeComponent(_component, _index);
+  auto *node = _nodeRef.get();
+  if (!node || !_component)
+    return;
+  node->insertNodeComponent(_component, _index);
+  // Refused: nothing for others to go with.
+  if (!_withCompanions || _component->ownerNode() != node)
+    return;
+  // Done again, the ones made the first time go back.
+  if (!std::exchange(_done, true))
+    _companions = node->createCompanions(*_component);
+  else
+    for (const auto &companion : _companions)
+      node->insertNodeComponent(companion, SIZE_MAX);
 }
 
 void PhAddComponentCommand::undo() {
-  // The command keeps _component alive, so plain removal is safe.
-  if (auto *node = _nodeRef.get(); node && _component)
-    node->removeComponent(_component.get());
+  // The command keeps them alive, so plain removal is safe.
+  auto *node = _nodeRef.get();
+  if (!node || !_component)
+    return;
+  for (const auto &companion : std::views::reverse(_companions))
+    node->removeComponent(companion.get());
+  node->removeComponent(_component.get());
 }

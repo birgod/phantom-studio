@@ -365,12 +365,18 @@ PhComponent *PhSceneNode::createNodeComponent(const std::string &typeName) {
   insertNodeComponent(std::move(component), SIZE_MAX);
   if (raw->ownerNode() != this)
     return nullptr;
+  createCompanions(*raw);
+  return raw;
+}
 
+std::vector<std::shared_ptr<PhComponent>>
+PhSceneNode::createCompanions(const PhComponent &component) {
+  const auto before = _impl->components;
   // Pull in companion components declared via
   // PhMeta::CompanionComponents, skipping any already
   // present. Recursion is bounded because companions we add are then present
   // for their own companions' existence check (breaks cycles).
-  if (auto *type = PhTypeRegistry::findType(typeName); type) {
+  if (const PhTypeInfo *type = component.typeInfo()) {
     const std::string list = type->meta(PhMeta::CompanionComponents);
     size_t i = 0;
     while (i < list.size()) {
@@ -392,7 +398,11 @@ PhComponent *PhSceneNode::createNodeComponent(const std::string &typeName) {
         createNodeComponent(name);
     }
   }
-  return raw;
+  std::vector<std::shared_ptr<PhComponent>> made;
+  for (const auto &each : _impl->components)
+    if (std::ranges::find(before, each) == before.end())
+      made.push_back(each);
+  return made;
 }
 
 PhComponent *PhSceneNode::createNodeComponentWithProperties(

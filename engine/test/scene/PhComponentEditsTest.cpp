@@ -1,4 +1,6 @@
 #include <command/PhCommandServer.hpp>
+#include <command/component/PhAddComponentByTypeCommand.hpp>
+#include <command/component/PhAddComponentCommand.hpp>
 #include <command/component/PhComponentValuesCommand.hpp>
 #include <command/component/PhMoveComponentCommand.hpp>
 #include <command/component/PhRemoveComponentCommand.hpp>
@@ -13,6 +15,8 @@
 #include <scene/3d/components/PhCameraComponent3d.hpp>
 #include <scene/3d/components/PhLightComponent3d.hpp>
 #include <scene/3d/components/PhMeshComponent3d.hpp>
+#include <scene/3d/components/PhMeshRendererComponent3d.hpp>
+#include <scene/3d/components/PhTubeComponent3d.hpp>
 #include <scene/PhComponentClipboard.hpp>
 #include <scene/PhComponentEdits.hpp>
 #include <scene/PhPropertyClipboard.hpp>
@@ -77,6 +81,59 @@ TEST(PhComponentEditsTest, MovingReordersInOneStepAndUndoes) {
   t.commands.undo();
   EXPECT_EQ(t.order(), (std::vector<float>{1, 2, 3}));
   EXPECT_EQ(t.node->getComponent<PhLightComponent3d>(), t.lights[0]);
+}
+
+TEST(PhComponentEditsTest, ANewOneBringsWhatItIsDrawnWithInOneStep) {
+  PhScene3d scene;
+  PhCommandServer commands;
+  PhNode3d *node = scene.createNode("Tube");
+  const auto add = [&](const char *type) {
+    commands.execute(std::make_unique<PhAddComponentByTypeCommand>(node, type));
+  };
+  add("TubeComponent3d");
+  ASSERT_EQ(node->componentCount(), 3u);
+  EXPECT_TRUE(node->getComponent<PhTubeComponent3d>());
+  auto *mesh = node->getComponent<PhMeshComponent3d>();
+  auto *renderer = node->getComponent<PhMeshRendererComponent3d>();
+  EXPECT_TRUE(mesh);
+  EXPECT_TRUE(renderer) << "the mesh's own companion";
+
+  commands.undo();
+  EXPECT_EQ(node->componentCount(), 0u);
+  commands.redo();
+  ASSERT_EQ(node->componentCount(), 3u);
+  EXPECT_EQ(node->getComponent<PhMeshComponent3d>(), mesh) << "the same ones";
+  EXPECT_EQ(node->getComponent<PhMeshRendererComponent3d>(), renderer);
+  commands.undo();
+
+  // Those that are there stay, whatever becomes of the new one.
+  add("MeshRendererComponent3d");
+  renderer = node->getComponent<PhMeshRendererComponent3d>();
+  add("TubeComponent3d");
+  EXPECT_EQ(node->componentCount(), 3u);
+  EXPECT_EQ(node->getComponent<PhMeshRendererComponent3d>(), renderer);
+  commands.undo();
+  EXPECT_EQ(node->componentCount(), 1u);
+  EXPECT_EQ(node->getComponent<PhMeshRendererComponent3d>(), renderer);
+
+  // One that is moved or pasted comes alone.
+  PhNode3d *other = scene.createNode("Other");
+  commands.execute(std::make_unique<PhAddComponentCommand>(
+      other, std::make_shared<PhMeshComponent3d>()));
+  EXPECT_EQ(other->componentCount(), 1u);
+}
+
+TEST(PhComponentEditsTest, OneThatIsRefusedBringsNothing) {
+  PhScene3d scene;
+  PhCommandServer commands;
+  PhNode3d *node = scene.createNode("Tube");
+  node->addComponent(std::make_shared<PhTubeComponent3d>());
+  // One to a node.
+  commands.execute(
+      std::make_unique<PhAddComponentByTypeCommand>(node, "TubeComponent3d"));
+  EXPECT_EQ(node->componentCount(), 1u);
+  commands.undo();
+  EXPECT_EQ(node->componentCount(), 1u);
 }
 
 TEST(PhComponentEditsTest, UndoingARemovalPutsItBackWhereItWas) {

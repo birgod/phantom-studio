@@ -5824,7 +5824,8 @@ void PhPropertyModel::showAddComponentMenu() {
 }
 
 bool PhPropertyModel::addToSelection(
-    const std::vector<std::function<std::shared_ptr<PhComponent>()>> &makers) {
+    const std::vector<std::function<std::shared_ptr<PhComponent>()>> &makers,
+    bool withCompanions) {
   if (_nodeId.empty() || makers.empty() || !hasSceneId(_sceneId))
     return false;
   std::vector<std::pair<std::string, std::shared_ptr<PhComponent>>> planned;
@@ -5840,7 +5841,7 @@ bool PhPropertyModel::addToSelection(
   auto *commandServer = _cs;
   postSceneMutationTask(
       _sceneId,
-      [planned, commandServer](PhScene &scene) {
+      [planned, commandServer, withCompanions](PhScene &scene) {
         PhCommandGroupScope group(commandServer, planned.size(),
                                   "Add Component");
         for (const auto &[id, component] : planned) {
@@ -5854,11 +5855,12 @@ bool PhPropertyModel::addToSelection(
                                              phPresentComponentTypes(*node))
                    .empty())
             continue;
+          auto add = std::make_unique<PhAddComponentCommand>(
+              node, component, SIZE_MAX, withCompanions);
           if (commandServer)
-            commandServer->execute(
-                std::make_unique<PhAddComponentCommand>(node, component));
+            commandServer->execute(std::move(add));
           else
-            node->insertNodeComponent(component, SIZE_MAX);
+            add->execute();
         }
       },
       [this] { refreshFromLocalEdit(); });
@@ -5913,7 +5915,7 @@ void PhPropertyModel::removeFromSelection(int index) {
 void PhPropertyModel::addComponent(const QString &typeName) {
   const std::string type = typeName.toStdString();
   addToSelection(
-      {[type] { return phCreateComponentInstance<PhComponent>(type); }});
+      {[type] { return phCreateComponentInstance<PhComponent>(type); }}, true);
 }
 
 void PhPropertyModel::removeComponentAt(int idx) { removeFromSelection(idx); }
@@ -6666,7 +6668,7 @@ bool PhPropertyModel::addScriptComponents(
     makers.push_back([&drops, payload, slot] {
       return drops.resolve(PhDropTarget::Component, payload, slot).component;
     });
-  return addToSelection(makers);
+  return addToSelection(makers, true);
 }
 
 // ──────────────────────────────────────────────────────────────────────────
@@ -6794,7 +6796,7 @@ void PhPropertyModel::copyComponent(int index) {
 void PhPropertyModel::pasteComponentAsNew() {
   // Made here, one per node: making one may resolve a script (an asset read).
   const std::string text = clipboardText().toStdString();
-  addToSelection({[text] { return phPasteComponent(text); }});
+  addToSelection({[text] { return phPasteComponent(text); }}, false);
 }
 
 void PhPropertyModel::duplicateComponent(int index) {
