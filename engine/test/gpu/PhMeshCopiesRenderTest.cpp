@@ -19,6 +19,7 @@
 #include <scene/3d/components/PhLightComponent3d.hpp>
 #include <scene/3d/components/PhMeshComponent3d.hpp>
 #include <scene/3d/components/PhMeshCopiesComponent3d.hpp>
+#include <scene/3d/components/PhMeshModifierComponents3d.hpp>
 #include <scene/3d/components/PhMeshRendererComponent3d.hpp>
 #include <scene/3d/components/PhMorphTargetsComponent3d.hpp>
 #include <scene/3d/components/PhPointCloudRendererComponent3d.hpp>
@@ -637,6 +638,29 @@ TEST_F(PhMeshCopiesRender, SaysWhatItIsMissing) {
   EXPECT_GT(differing(stage.render(), Stage().render()), -1);
 }
 
+TEST_F(PhMeshCopiesRender, WithNoMeshChosenTheOneBesideItIsCopied) {
+  const auto red = pbr({0.9f, 0.1f, 0.1f, 1.0f});
+  Stage chosen, beside, twisted;
+  chosen.copy(box(0.5f, 0.5f, 0.5f), {red});
+  for (Stage *stage : {&beside, &twisted}) {
+    auto shape = std::make_shared<PhMeshComponent3d>();
+    shape->setMesh(PhRef<PhMesh3dResource>(box(0.5f, 0.5f, 0.5f)));
+    stage->node->addComponent(shape);
+    stage->copies->setMaterials({red});
+  }
+  const PhImage expected = chosen.render();
+  EXPECT_GT(differing(expected, Stage().render()), kEdges);
+  expectSame(expected, beside.render());
+  EXPECT_EQ(beside.copies->copyCount(), 25);
+  EXPECT_EQ(beside.copies->worldBounds().max, chosen.copies->worldBounds().max);
+  // As it is after what is done to it.
+  auto deform = std::make_shared<PhMeshDeformComponent3d>();
+  deform->setAngle(90.0f);
+  twisted.node->addComponent(deform);
+  twisted.scene.advanceContent(0.0);
+  EXPECT_GT(differing(expected, twisted.render()), kEdges);
+}
+
 TEST_F(PhMeshCopiesRender, WhatAGraphSaidIsGoneWhenTheSceneStops) {
   Stage stage;
   stage.copy(box(0.5f, 0.5f, 0.5f), {});
@@ -941,10 +965,9 @@ TEST_F(PhMeshCopiesRender, AnEffectorThatAimsTurnsTheirFrontToIt) {
       EXPECT_NEAR(axisOf(full[i], 0).y(), 0.0f, 1e-3f);
       EXPECT_GT(axisOf(full[i], 1).y(), 0.0f);
       EXPECT_NEAR(axisOf(full[i], 0).norm(), 1.0f, 1e-4f);
-      EXPECT_NEAR(axisOf(full[i], 0)
-                      .cross(axisOf(full[i], 1))
-                      .dot(axisOf(full[i], 2)),
-                  mirror, 1e-3f);
+      EXPECT_NEAR(
+          axisOf(full[i], 0).cross(axisOf(full[i], 1)).dot(axisOf(full[i], 2)),
+          mirror, 1e-3f);
       EXPECT_LT(apart(placeOf(full[i]), placeOf(before[i])), 1e-5f);
     }
     // Half of the way there is as far from either end.
@@ -1102,8 +1125,8 @@ TEST_F(PhMeshCopiesRender, TheBoundsHoldWhatEffectorsMakeOfThem) {
       stage.show(box(2.0f, 1.0f, 2.0f), pbr({0.5f, 0.5f, 0.5f, 1.0f}));
   stage.copies->setSource(PhRef<PhNode3d>(ground));
   std::vector<std::shared_ptr<PhCopyEffectorComponent3d>> effectors;
-  for (const Kind kind : {Kind::Move, Kind::Random, Kind::Noise, Kind::Wave,
-                          Kind::Aim}) {
+  for (const Kind kind :
+       {Kind::Move, Kind::Random, Kind::Noise, Kind::Wave, Kind::Aim}) {
     effectors.push_back(stage.affect(kind));
     put(*effectors.back(), &E::offset, PhVector3f(0.5f, 1.0f, -0.7f));
     put(*effectors.back(), &E::rotation, PhVector3f(30.0f, 60.0f, 90.0f));

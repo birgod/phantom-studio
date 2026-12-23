@@ -6132,6 +6132,17 @@ type Scene3d.TendonComponent3d : Component3d
   property springYield: float
   property stiffness: float
   property tensionReference: PhysicsTendonTensionReference
+type Scene3d.TextComponent3d : MeshModifierComponent3d
+  constructor()
+  property align: TextAlign
+  property bevel: float [m]
+  property bevelSteps: int
+  property bevelled: bool [readonly] [transient]
+  property depth: float [m]
+  property font: Ref<FontResource>
+  property lineSpacing: float
+  property size: float [m]
+  property text: string
 type Scene3d.TimelineComponent3d : Component3d
   constructor()
   method cue(time: double) -> void

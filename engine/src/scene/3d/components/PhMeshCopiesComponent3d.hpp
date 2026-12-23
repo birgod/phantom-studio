@@ -31,6 +31,7 @@ public:
   PhMeshCopiesComponent3d(const PhMeshCopiesComponent3d &) = delete;
   PhMeshCopiesComponent3d &operator=(const PhMeshCopiesComponent3d &) = delete;
 
+  // With none, what the Mesh component beside this one draws is copied.
   PhRef<PhMesh3dResource> mesh() const;
   void setMesh(PhRef<PhMesh3dResource> mesh);
   // By the mesh's slots; a slot without one is drawn with the first, and all of

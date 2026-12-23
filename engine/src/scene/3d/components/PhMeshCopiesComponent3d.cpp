@@ -96,6 +96,7 @@ struct Ground {
 } // namespace
 
 struct PhMeshCopiesComponent3d::Impl {
+  const PhMeshCopiesComponent3d *self = nullptr;
   PhRef<PhMesh3dResource> mesh;
   std::vector<std::shared_ptr<PhSurfaceMaterial3dResource>> materials;
   std::shared_ptr<PhPbrMaterial3dResource> plain =
@@ -153,6 +154,17 @@ struct PhMeshCopiesComponent3d::Impl {
     return isOnSpline() ? PhMatrix4f::Identity() : node.worldMatrix();
   }
 
+  // What is copied: the mesh chosen, or what the Mesh beside it draws, with all
+  // that is done to it there. That one belongs to its component, as it does for
+  // the renderer that draws it.
+  std::shared_ptr<PhMesh3dResource> shape() const {
+    if (mesh)
+      return mesh.shared();
+    const PhNode3d *owner = self->node();
+    const auto *beside =
+        owner ? owner->getComponent<PhMeshComponent3d>() : nullptr;
+    return {std::shared_ptr<void>(), beside ? beside->drawnMesh() : nullptr};
+  }
   std::optional<Ground> ground();
   void measure();
   PhAABB boundsWith(const std::vector<PhMeshCopies::Effector> &effectors,
@@ -217,8 +229,8 @@ std::optional<Ground> PhMeshCopiesComponent3d::Impl::ground() {
 // How far the copies reach, each as large as the mesh is.
 void PhMeshCopiesComponent3d::Impl::measure() {
   extent = {};
-  const PhMesh3dResource *shape = mesh.get();
-  const PhAABB box = shape ? shape->localBounds() : PhAABB{};
+  const auto copied = shape();
+  const PhAABB box = copied ? copied->localBounds() : PhAABB{};
   if (!box.isValid())
     return;
   const Eigen::Vector3f center = (box.min.toEigen() + box.max.toEigen()) * 0.5f;
@@ -281,6 +293,7 @@ PhAABB PhMeshCopiesComponent3d::Impl::boundsWith(
 
 PhMeshCopiesComponent3d::PhMeshCopiesComponent3d()
     : _impl(std::make_unique<Impl>()) {
+  _impl->self = this;
   _impl->status.setOwner(this);
 }
 PhMeshCopiesComponent3d::~PhMeshCopiesComponent3d() = default;
@@ -392,7 +405,7 @@ void PhMeshCopiesComponent3d::lateUpdateContent() {
   if (!owner)
     return;
   const bool onSource = d.settings.isOnSource();
-  const auto shape = d.mesh.shared();
+  const auto shape = d.shape();
   std::optional<Ground> ground;
   if (shape && onSource)
     ground = d.ground();
@@ -464,7 +477,7 @@ void PhMeshCopiesComponent3d::lateUpdateContent() {
   }
 
   if (!shape)
-    d.status.info("Choose the mesh to copy.");
+    d.status.info("Choose the mesh to copy, or add a Mesh beside it.");
   else if (!placed)
     d.status.error("The GPU could not place the copies.");
   else if (onSource && !d.source)
@@ -519,7 +532,7 @@ void PhMeshCopiesComponent3d::prepareView3d(const PhRender3dContext &context) {
 
 void PhMeshCopiesComponent3d::render3d(const PhRender3dContext &context) {
   // Held for the whole draw (see PhMesh3dResource::View).
-  const auto shape = _impl->mesh.shared();
+  const auto shape = _impl->shape();
   if (!shape || !node())
     return;
   phDrawPlacedMesh(context, shape->view(), _impl->copies.placements(),
@@ -528,7 +541,7 @@ void PhMeshCopiesComponent3d::render3d(const PhRender3dContext &context) {
 }
 
 uint64_t PhMeshCopiesComponent3d::depthSignature() const {
-  const auto shape = _impl->mesh.shared();
+  const auto shape = _impl->shape();
   if (!_impl->castShadows || !shape || !_impl->copies.placements())
     return 0;
   uint64_t signature = 0;
@@ -543,7 +556,7 @@ uint64_t PhMeshCopiesComponent3d::depthSignature() const {
 
 void PhMeshCopiesComponent3d::renderDepth3d(
     const PhDepthRender3dContext &context) {
-  if (const auto shape = _impl->mesh.shared(); _impl->castShadows && shape)
+  if (const auto shape = _impl->shape(); _impl->castShadows && shape)
     phDrawMeshDepth(context.commandBuffer, shape->view(),
                     context.viewProjection, _impl->copies.placements(),
                     [this](size_t slot) { return _impl->materialAt(slot); });
@@ -585,7 +598,7 @@ float PhMeshCopiesComponent3d::pick(const PhPickContext &context) const {
   const PhMatrix4f world = d.frame(*node());
   if (d.isOutOfSight() || copyCount() == 0)
     return context.hitMarker(originOf(node()->worldMatrix()), kMarkerRadiusPx);
-  const auto shape = d.mesh.shared();
+  const auto shape = d.shape();
   const PhAABB box = shape ? shape->localBounds() : PhAABB{};
   if (!box.isValid() || affine(world).linear().determinant() == 0.0f)
     return -1.0f;
@@ -626,7 +639,7 @@ bool PhMeshCopiesComponent3d::pickRect(const PhRectPickContext &context) const {
   const PhMatrix4f world = d.frame(*node());
   if (d.isOutOfSight() || copyCount() == 0)
     return context.containsPoint(originOf(node()->worldMatrix()));
-  const auto shape = d.mesh.shared();
+  const auto shape = d.shape();
   const PhAABB box = shape ? shape->localBounds() : PhAABB{};
   if (!box.isValid())
     return false;
@@ -669,7 +682,9 @@ PH_REGISTRATION {
                 "line, along a spline, all over what another node shows, or "
                 "where a graph says (Place Copies).")
       .property("mesh", &C::mesh, &C::setMesh)
-      .meta(PhMeta::Description, "The mesh to copy.")
+      .meta(PhMeta::Description,
+            "The mesh to copy. With none, what the Mesh or the Text 3D beside "
+            "it shows; without a renderer, that itself is not drawn.")
       .property("materials", &C::materials, &C::setMaterials)
       .meta(PhMeta::Description,
             "What each part of the mesh is made of. A part without one takes "

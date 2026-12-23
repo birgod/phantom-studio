@@ -788,6 +788,18 @@ set_target_properties(PhMeshModifiersTest PROPERTIES
 
 ph_gtest_discover_tests(PhMeshModifiersTest)
 
+add_executable(PhTextComponent3dTest ${CMAKE_CURRENT_SOURCE_DIR}/PhTextComponent3dTest.cpp)
+
+target_link_libraries(PhTextComponent3dTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhTextComponent3dTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhTextComponent3dTest)
+
 add_executable(PhOscQueryTest ${CMAKE_CURRENT_SOURCE_DIR}/PhOscQueryTest.cpp)
 
 target_link_libraries(PhOscQueryTest PRIVATE PhEngine GTest::gtest GTest::gtest_main
