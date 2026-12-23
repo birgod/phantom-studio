@@ -64,6 +64,9 @@ public:
   // How wide what a Dissolve changes at once is, in pixels.
   void setGrain(float pixels);
   float grain() const;
+  // Of Tiles.
+  void setTiles(int down);
+  int tiles() const;
   // What a Dip goes through.
   void setColor(const PhColor &color);
   PhColor color() const;
@@ -73,6 +76,7 @@ public:
   // Which of these the transition has, for the panel.
   bool hasAngle() const;
   bool hasEdge() const;
+  bool hasReverse() const;
 
   // Whether a child starts over when it is chosen, or carries on from where it
   // was when it was last put away.

@@ -25,4 +25,15 @@ enum class PhTransition : int32_t {
   Dip = 7,
   // Where another picture is dark first, and where it is bright last.
   Pattern = 8,
+  // Square by square, each opening from its middle, one after the other the way
+  // the angle says.
+  Tiles = 9,
+  // Through the old one, which grows, into the new, which has come from afar.
+  Zoom = 10,
+  // The same, turning.
+  Spin = 11,
+  // The old one goes off to a point, or reversed, the new one comes from there.
+  Shrink = 12,
+  // Colour by colour of the old one, red first, and what is grey last.
+  Hue = 13,
 };

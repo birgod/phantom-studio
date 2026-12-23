@@ -200,7 +200,9 @@ TEST_F(PhSwitcherRender, EachOfThemGoesAllTheWay) {
     for (const float angle : {0.0f, 30.0f, 180.0f})
       for (const PhTransition transition :
            {PhTransition::Dissolve, PhTransition::Wipe, PhTransition::Slide,
-            PhTransition::Push, PhTransition::Iris, PhTransition::Dip}) {
+            PhTransition::Push, PhTransition::Iris, PhTransition::Dip,
+            PhTransition::Tiles, PhTransition::Zoom, PhTransition::Spin,
+            PhTransition::Shrink, PhTransition::Hue}) {
         f.switcher->setSoftness(softness);
         f.switcher->setAngle(angle);
         for (const double progress : {0.0, 0.9999}) {
@@ -293,4 +295,37 @@ TEST_F(PhSwitcherRender, APatternSaysWhatIsFirst) {
   EXPECT_NEAR(turnedAt(picture, 61, 2), 0.0, 0.02);
   EXPECT_NEAR(turnedAt(picture, 2, 61), 1.0, 0.02);
   EXPECT_NEAR(turnedAt(picture, 61, 61), 1.0, 0.02);
+}
+
+TEST_F(PhSwitcherRender, TilesOpenOneAfterTheOther) {
+  SwitcherFixture f(kBlack, kRed, kGreen);
+  f.switcher->setTiles(4); // 16 pixels each
+  const PhImage picture = changed(f, PhTransition::Tiles, 0.5);
+  EXPECT_NEAR(turnedAt(picture, 8, 8), 1.0, 0.02);
+  EXPECT_NEAR(turnedAt(picture, 0, 0), 1.0, 0.02) << "all of the first";
+  EXPECT_NEAR(turnedAt(picture, 40, 40), 1.0, 0.02) << "the middle of this";
+  EXPECT_NEAR(turnedAt(picture, 47, 47), 0.0, 0.02) << "and not its corner";
+  EXPECT_NEAR(turnedAt(picture, 56, 8), 0.0, 0.02);
+}
+
+TEST_F(PhSwitcherRender, ShrinkGoesToAPointAndComesFromIt) {
+  SwitcherFixture f(kBlack, kRed, kGreen);
+  PhImage picture = changed(f, PhTransition::Shrink, 0.5);
+  EXPECT_NEAR(turnedAt(picture, 32, 32), 0.0, 0.02);
+  EXPECT_NEAR(turnedAt(picture, 18, 18), 0.0, 0.02);
+  EXPECT_NEAR(turnedAt(picture, 13, 32), 1.0, 0.02);
+  f.switcher->setReverse(true);
+  picture = changed(f, PhTransition::Shrink, 0.25);
+  EXPECT_NEAR(turnedAt(picture, 32, 32), 1.0, 0.02);
+  EXPECT_NEAR(turnedAt(picture, 20, 32), 0.0, 0.02);
+}
+
+TEST_F(PhSwitcherRender, AHueGoesColourByColour) {
+  // Red is first of all, and grey last.
+  SwitcherFixture red(kBlack, kRed, kGreen);
+  EXPECT_NEAR(changed(red, PhTransition::Hue, 0.2).getPixel(32, 32).g, 1.0,
+              0.02);
+  SwitcherFixture grey(kBlack, PhColor(0.5f, 0.5f, 0.5f, 1.0f), kGreen);
+  EXPECT_NEAR(changed(grey, PhTransition::Hue, 0.9).getPixel(32, 32).g, 0.5,
+              0.02);
 }

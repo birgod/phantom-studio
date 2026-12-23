@@ -163,6 +163,15 @@ void PhSwitcherLayerComponent::setGrain(float pixels) {
 }
 float PhSwitcherLayerComponent::grain() const { return _impl->look.grain; }
 
+void PhSwitcherLayerComponent::setTiles(int down) {
+  down = std::clamp(down, 1, 256);
+  if (_impl->look.tiles == down)
+    return;
+  _impl->look.tiles = down;
+  notifyPropertyChanged("tiles");
+}
+int PhSwitcherLayerComponent::tiles() const { return _impl->look.tiles; }
+
 void PhSwitcherLayerComponent::setColor(const PhColor &color) {
   if (_impl->look.color == color)
     return;
@@ -184,13 +193,21 @@ PhRef<PhTextureResource> PhSwitcherLayerComponent::pattern() const {
 bool PhSwitcherLayerComponent::hasAngle() const {
   return _impl->transition == PhTransition::Wipe ||
          _impl->transition == PhTransition::Slide ||
-         _impl->transition == PhTransition::Push;
+         _impl->transition == PhTransition::Push ||
+         _impl->transition == PhTransition::Tiles;
 }
 bool PhSwitcherLayerComponent::hasEdge() const {
   return _impl->transition == PhTransition::Wipe ||
          _impl->transition == PhTransition::Iris ||
          _impl->transition == PhTransition::Dissolve ||
-         _impl->transition == PhTransition::Pattern;
+         _impl->transition == PhTransition::Pattern ||
+         _impl->transition == PhTransition::Tiles ||
+         _impl->transition == PhTransition::Hue;
+}
+bool PhSwitcherLayerComponent::hasReverse() const {
+  return hasEdge() || _impl->transition == PhTransition::Zoom ||
+         _impl->transition == PhTransition::Spin ||
+         _impl->transition == PhTransition::Shrink;
 }
 
 void PhSwitcherLayerComponent::setRestartOnSelect(bool restart) {
@@ -355,17 +372,26 @@ PH_REGISTRATION {
       .value("Iris", PhTransition::Iris)
       .value("Dip", PhTransition::Dip)
       .value("Pattern", PhTransition::Pattern)
+      .value("Tiles", PhTransition::Tiles)
+      .value("Zoom", PhTransition::Zoom)
+      .value("Spin", PhTransition::Spin)
+      .value("Shrink", PhTransition::Shrink)
+      .value("Hue", PhTransition::Hue)
       .endEnum()
       .property("transition", &PhSwitcherLayerComponent::transition,
                 &PhSwitcherLayerComponent::setTransition)
       .meta(PhMeta::Description,
             "How the one child gives way to the other: at once, mixed, grain "
             "by grain, behind an edge or a circle that crosses the picture, "
-            "moved in, through a colour, or in the order another picture "
-            "gives, its dark places first.")
+            "moved in, through a colour, in the order another picture gives, "
+            "its dark places first, square by square, through the old one as "
+            "it grows or turns, as it goes off to a point, or colour by "
+            "colour, red first.")
       .readOnlyProperty("hasAngle", &PhSwitcherLayerComponent::hasAngle)
       .meta(PhMeta::EditorVisible, false)
       .readOnlyProperty("hasEdge", &PhSwitcherLayerComponent::hasEdge)
+      .meta(PhMeta::EditorVisible, false)
+      .readOnlyProperty("hasReverse", &PhSwitcherLayerComponent::hasReverse)
       .meta(PhMeta::EditorVisible, false)
       .property("angle", &PhSwitcherLayerComponent::angle,
                 &PhSwitcherLayerComponent::setAngle)
@@ -390,9 +416,10 @@ PH_REGISTRATION {
             "picture.")
       .property("reverse", &PhSwitcherLayerComponent::reverse,
                 &PhSwitcherLayerComponent::setReverse)
-      .meta(PhMeta::EditorVisibleWhen, "hasEdge")
+      .meta(PhMeta::EditorVisibleWhen, "hasReverse")
       .meta(PhMeta::Description,
-            "What would change last changes first: an Iris closes.")
+            "What would change last changes first: an Iris closes, a "
+            "Zoom goes the other way, and with Shrink the new one grows.")
       .property("grain", &PhSwitcherLayerComponent::grain,
                 &PhSwitcherLayerComponent::setGrain)
       .meta(PhMeta::EditorVisibleWhen, "transition")
@@ -401,6 +428,13 @@ PH_REGISTRATION {
       .meta(PhMeta::Min, 1.0)
       .meta(PhMeta::Max, 4096.0)
       .meta(PhMeta::Description, "How wide what changes at once is.")
+      .property("tiles", &PhSwitcherLayerComponent::tiles,
+                &PhSwitcherLayerComponent::setTiles)
+      .meta(PhMeta::EditorVisibleWhen, "transition")
+      .meta(PhMeta::EditorVisibleEquals, PhTransition::Tiles)
+      .meta(PhMeta::Min, 1)
+      .meta(PhMeta::Max, 256)
+      .meta(PhMeta::Description, "How many there are down the picture.")
       .property("color", &PhSwitcherLayerComponent::color,
                 &PhSwitcherLayerComponent::setColor)
       .meta(PhMeta::EditorVisibleWhen, "transition")

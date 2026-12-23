@@ -22,6 +22,8 @@ struct PhTransitionLook {
   bool reverse = false;
   // How wide a grain of a Dissolve is, in pixels of the pictures.
   float grain = 4.0f;
+  // How many Tiles there are down the picture.
+  int tiles = 6;
   // What a Dip goes through, as seen on screen.
   PhColor color{0.0f, 0.0f, 0.0f, 1.0f};
   // The picture of a Pattern; without one it is a Crossfade.

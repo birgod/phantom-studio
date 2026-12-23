@@ -93,12 +93,19 @@ TEST(PhLayerShaderNodes, AreThoseOfTheGraphsKind) {
     EXPECT_TRUE(isOffered(surface.graph, both)) << both;
   }
   for (const char *layers :
-       {"ShaderLayerOutputNode", "ShaderPictureNode", "ShaderLayerInfoNode",
-        "ShaderBlurNode", "ShaderPassNode", "ShaderSampleNode",
-        "ShaderGaussianBlurNode", "ShaderFeedbackNode", "ShaderFrameTimeNode",
-        "ShaderDisplaceNode", "ShaderEdgeNode", "ShaderSharpenNode",
-        "ShaderBilateralNode", "ShaderKuwaharaNode", "ShaderRgbShiftNode",
-        "ShaderHalftoneNode", "ShaderVhsNode", "ShaderTrailNode"}) {
+       {"ShaderLayerOutputNode",  "ShaderPictureNode",
+        "ShaderLayerInfoNode",    "ShaderBlurNode",
+        "ShaderPassNode",         "ShaderSampleNode",
+        "ShaderGaussianBlurNode", "ShaderFeedbackNode",
+        "ShaderFrameTimeNode",    "ShaderDisplaceNode",
+        "ShaderEdgeNode",         "ShaderSharpenNode",
+        "ShaderBilateralNode",    "ShaderKuwaharaNode",
+        "ShaderRgbShiftNode",     "ShaderHalftoneNode",
+        "ShaderVhsNode",          "ShaderTrailNode",
+        "ShaderCrtNode",          "ShaderPixelSortNode",
+        "ShaderFlowNode",         "ShaderDirectionalBlurNode",
+        "ShaderRadialBlurNode",   "ShaderTiltShiftNode",
+        "ShaderPosterizeNode",    "ShaderPictureMosaicNode"}) {
     EXPECT_TRUE(isOffered(layer.graph, layers)) << layers;
     EXPECT_FALSE(isOffered(surface.graph, layers)) << layers;
   }
@@ -2720,6 +2727,178 @@ TEST_F(PhLayerShaderRender, VhsOfNoAmountIsThePicture) {
   EXPECT_LE(furthest(plain, stored(), false), 1);
   drawn->setEnabled(true);
   EXPECT_GT(furthest(plain, worn(1.0f), false), 5);
+}
+
+namespace {
+
+// Of every brightness, in no order, but for a dark column on the left.
+PhColor shuffled(int x, int y) {
+  const float level = x < 8 ? 0.1f : 0.3f + 0.01f * ((x * 29 + y * 7) % 64);
+  return {level, level, level, 1.0f};
+}
+double meanOf(const PhImage &picture) {
+  double sum = 0.0;
+  for (int y = 0; y < kSize; ++y)
+    for (int x = 0; x < kSize; ++x)
+      sum += picture.getPixel(x, y).g;
+  return sum / (kSize * kSize);
+}
+PhColor aDot(int x, int y) {
+  const float level = x == 32 && y == 32 ? 1.0f : 0.0f;
+  return {level, level, level, 1.0f};
+}
+
+} // namespace
+
+TEST_F(PhLayerShaderRender, PixelSortPutsEachRowInOrder) {
+  addPicture();
+  sprite->setTexture(PhRef<PhTextureResource>(textureOf(shuffled)));
+  for (const bool reversed : {false, true}) {
+    LayerDrawing drawing;
+    only<PhShaderPixelSortNode>(drawing, [&](auto &node) {
+      node.setThreshold(0.2f);
+      node.setLength(64.0f);
+      node.setReversed(reversed);
+    });
+    show(drawing);
+    const PhImage sorted = picture();
+    for (const int y : {0, 17, 63}) {
+      EXPECT_NEAR(sorted.getPixel(3, y).r, 0.1f, 0.01f) << "too dark to go";
+      // The same ones, and at most one place where a run begins.
+      std::vector<int> before, after;
+      int backwards = 0;
+      for (int x = 0; x < kSize; ++x) {
+        before.push_back(std::lround(shuffled(x, y).r * 255.0f));
+        after.push_back(std::lround(sorted.getPixel(x, y).r * 255.0f));
+        if (x > 8)
+          backwards += reversed ? after[x] > after[x - 1] + 4
+                                : after[x] < after[x - 1] - 4;
+      }
+      EXPECT_LE(backwards, 1);
+      std::ranges::sort(before);
+      std::ranges::sort(after);
+      EXPECT_EQ(before, after);
+    }
+  }
+}
+
+TEST_F(PhLayerShaderRender, DirectionalAndRadialBlursGoTheirWay) {
+  addPicture();
+  sprite->setTexture(PhRef<PhTextureResource>(textureOf(aDot)));
+  LayerDrawing along;
+  only<PhShaderDirectionalBlurNode>(along, [](auto &node) {
+    node.setRadius(8.0f);
+    node.setAngle(90.0f);
+  });
+  show(along);
+  PhImage blurred = picture();
+  EXPECT_GT(blurred.getPixel(32, 28).r, 0.03f);
+  EXPECT_GT(blurred.getPixel(32, 36).r, 0.03f);
+  EXPECT_NEAR(blurred.getPixel(28, 32).r, 0.0f, 0.005f);
+
+  for (const bool around : {false, true}) {
+    LayerDrawing radial;
+    only<PhShaderRadialBlurNode>(radial, [&](auto &node) {
+      node.setCenter({0.0f, 0.5f});
+      node.setAmount(0.4f);
+      node.setAround(around);
+    });
+    show(radial);
+    blurred = picture();
+    // From the left the dot is drawn out sideways, or up and down.
+    EXPECT_EQ(blurred.getPixel(36, 32).r > 0.02f, !around);
+    EXPECT_EQ(blurred.getPixel(32, 28).r > 0.02f, around);
+  }
+}
+
+TEST_F(PhLayerShaderRender, TiltShiftIsSharpInItsBand) {
+  addPicture();
+  sprite->setTexture(PhRef<PhTextureResource>(textureOf([](int x, int) {
+    const float level = x / 2 % 2 ? 0.8f : 0.2f;
+    return PhColor(level, level, level, 1.0f);
+  })));
+  LayerDrawing drawing;
+  only<PhShaderTiltShiftNode>(drawing,
+                              [](auto &node) { node.setRadius(8.0f); });
+  show(drawing);
+  const PhImage tilted = picture();
+  EXPECT_NEAR(tilted.getPixel(32, 32).r, 0.2f, 0.01f);
+  EXPECT_NEAR(tilted.getPixel(34, 32).r, 0.8f, 0.01f);
+  EXPECT_NEAR(tilted.getPixel(32, 3).r, 0.5f, 0.08f);
+  EXPECT_NEAR(tilted.getPixel(34, 60).r, 0.5f, 0.08f);
+}
+
+TEST_F(PhLayerShaderRender, PosterizeKeepsTheMeanWithItsDots) {
+  addPicture();
+  for (const float level : {0.1f, 0.4f, 0.75f}) {
+    sprite->setTexture(PhRef<PhTextureResource>(
+        flatTexture(PhColor(level, level, level, 1.0f))));
+    LayerDrawing drawing;
+    only<PhShaderPosterizeNode>(drawing, [](auto &node) {
+      node.setLevels(2.0f);
+      node.setDotSize(1.0f);
+    });
+    show(drawing);
+    const PhImage dotted = picture();
+    EXPECT_NEAR(meanOf(dotted), level, 0.035) << level;
+    const float one = dotted.getPixel(5, 9).g;
+    EXPECT_TRUE(one < 0.01f || one > 0.99f);
+  }
+}
+
+TEST_F(PhLayerShaderRender, CrtAndFlowKeepAPlainPicture) {
+  addPicture();
+  sprite->setTexture(
+      PhRef<PhTextureResource>(flatTexture(PhColor(0.4f, 0.4f, 0.4f, 1.0f))));
+  LayerDrawing crt;
+  only<PhShaderCrtNode>(crt, [](auto &node) { node.setLines(16.0f); });
+  show(crt);
+  const PhImage tube = picture();
+  EXPECT_NEAR(meanOf(tube), 0.4, 0.06) << "as bright, but for its corners";
+  EXPECT_NEAR(tube.getPixel(0, 0).g, 0.0f, 0.02f) << "beyond the glass";
+  EXPECT_GT(spreadIn(tube, 16, 48), 0.15f) << "lines";
+  for (const auto follow :
+       {PhShaderFlowNode::Follow::Contours, PhShaderFlowNode::Follow::Noise}) {
+    LayerDrawing flow;
+    only<PhShaderFlowNode>(flow, [&](auto &node) { node.setFollow(follow); });
+    show(flow);
+    EXPECT_NEAR(center().g, 0.4f, 0.01f);
+    EXPECT_FALSE(graph->program()->usesTime) << "it keeps still";
+  }
+}
+
+// Along an edge there is nothing else to mix with, and it stays one.
+TEST_F(PhLayerShaderRender, FlowGoesAlongTheEdges) {
+  addPicture();
+  sprite->setTexture(PhRef<PhTextureResource>(textureOf(noisyHalves)));
+  LayerDrawing drawing;
+  only<PhShaderFlowNode>(drawing, [](auto &node) {
+    node.setReach(24.0f);
+    node.setStrokeSize(12.0f);
+  });
+  show(drawing);
+  const PhImage painted = picture();
+  EXPECT_NEAR(painted.getPixel(29, 32).g, 0.25f, 0.08f);
+  EXPECT_NEAR(painted.getPixel(34, 32).g, 0.75f, 0.08f);
+}
+
+TEST_F(PhLayerShaderRender, APictureMosaicIsMadeOfItself) {
+  addPicture();
+  sprite->setTexture(PhRef<PhTextureResource>(textureOf([](int x, int) {
+    return x < kSize / 2 ? PhColor(0.0f, 0.0f, 0.0f, 1.0f)
+                         : PhColor(1.0f, 1.0f, 1.0f, 1.0f);
+  })));
+  LayerDrawing drawing;
+  only<PhShaderPictureMosaicNode>(drawing, [](auto &node) {
+    node.setCount(4.0f);
+    node.setTint(0.0f);
+  });
+  show(drawing);
+  const PhImage small = picture();
+  for (const int cell : {0, 1, 2, 3}) {
+    EXPECT_NEAR(small.getPixel(cell * 16 + 3, 20).g, 0.0f, 0.05f);
+    EXPECT_NEAR(small.getPixel(cell * 16 + 12, 20).g, 1.0f, 0.05f);
+  }
 }
 
 TEST_F(PhLayerShaderRender, ATrailFadesByTimeAndNotByFrames) {

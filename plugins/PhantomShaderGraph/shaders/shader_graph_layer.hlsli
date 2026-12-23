@@ -456,6 +456,298 @@ float4 phGraphVhs(Picture picture, float2 uv, float amount, float time)
     return float4(max(color, 0.0), here.a);
 }
 
+// A tube: lines with dark between them, thicker where it is brighter, stripes
+// of red, green and blue, and glass that bulges. As bright as the picture is.
+float4 phGraphCrt(Picture picture, float2 uv, float lines, float curve,
+                  float amount)
+{
+    lines = max(lines, 1.0);
+    amount = saturate(amount);
+    const float2 off = uv * 2.0 - 1.0;
+    const float2 bent = off * (1.0 + curve * 0.25 * off.yx * off.yx);
+    const float2 at = bent * 0.5 + 0.5;
+    const float4 here = picture.SampleLevel(at, 0.0);
+
+    // The beam is as wide as it is strong; what the lines around give adds up
+    // to what is there.
+    const float row = at.y * lines;
+    float3 lit = (float3)0.0;
+    for (int i = -1; i <= 1; ++i)
+    {
+        const float middle = floor(row) + i + 0.5;
+        const float3 beam =
+            picture.SampleLevel(float2(at.x, middle / lines), 0.0).rgb;
+        const float3 wide = lerp(0.2, 0.42, saturate(beam));
+        const float3 far = (row - middle) / wide;
+        lit += beam * exp(-0.5 * far * far) / (wide * 2.5066283);
+    }
+    // Lines finer than the layer has pixels for would only flicker.
+    const float room = phLayer.y / lines;
+    lit = lerp(here.rgb, lit, amount * smoothstep(1.5, 3.0, room));
+
+    const int stripe = (int)floor(uv.x * phLayer.x) % 3;
+    const float3 mask = stripe == 0   ? float3(1.0, 0.0, 0.0)
+                        : stripe == 1 ? float3(0.0, 1.0, 0.0)
+                                      : float3(0.0, 0.0, 1.0);
+    lit *= 1.0 + amount * 0.35 * (mask * 1.5 - 0.5);
+    lit *= 1.0 - amount * 0.25 * saturate(dot(off, off) * 0.5);
+
+    // Beyond the glass there is nothing.
+    const float2 edge = (1.0 - abs(bent)) * 0.5 * phLayer.xy;
+    return float4(lit, here.a * saturate(min(edge.x, edge.y) + 0.5));
+}
+
+static const int kPhGraphLongestRun = 256;
+
+// The pixels of a row, or of a column, put in order from dark to bright: from
+// one that is darker than `threshold` to the next, and no more at a time than
+// `most`. Each stays in its run, so all of the picture is still there. In the
+// layer's own pixels.
+float4 phGraphPixelSort(Picture picture, float2 uv, float threshold, float most,
+                        bool down, bool reversed)
+{
+    const int2 size = (int2)max(round(phLayer.xy), 1.0);
+    const int2 here = clamp((int2)floor(uv * size), 0, size - 1);
+    const int2 way = down ? int2(0, 1) : int2(1, 0);
+    const int along = down ? here.y : here.x;
+    const int row = down ? here.x : here.y;
+    const int count = down ? size.y : size.x;
+    const int run = clamp((int)round(most), 1, kPhGraphLongestRun);
+    const float4 own = picture.SampleLevel((here + 0.5) / (float2)size, 0.0);
+    if (run < 2 || phGraphLuma(own.rgb) * own.a < threshold)
+        return own;
+
+    // Where a run ends that has no dark place to end at: elsewhere in each row,
+    // or there would be a line down the picture.
+    const int shift = (int)(phGraphHash(int3(row, 11, 5)) * run) % run;
+    const int block = (along + shift) / run * run - shift;
+    const int first = max(block, 0) - along;
+    const int last = min(block + run, count) - 1 - along;
+
+    const int kBins = 64;
+    int bins[64];
+    int b;
+    for (b = 0; b < kBins; ++b)
+        bins[b] = 0;
+    int from = 0;
+    int to = 0;
+    int i;
+    // Both ways from here, as far as it is bright.
+    [loop] for (i = 0; i >= first; --i)
+    {
+        const float4 texel = picture.SampleLevel(
+            (here + way * i + 0.5) / (float2)size, 0.0);
+        const float light = phGraphLuma(texel.rgb) * texel.a;
+        if (light < threshold)
+            break;
+        from = i;
+        ++bins[clamp((int)(light * kBins), 0, kBins - 1)];
+    }
+    [loop] for (i = 1; i <= last; ++i)
+    {
+        const float4 texel = picture.SampleLevel(
+            (here + way * i + 0.5) / (float2)size, 0.0);
+        const float light = phGraphLuma(texel.rgb) * texel.a;
+        if (light < threshold)
+            break;
+        to = i;
+        ++bins[clamp((int)(light * kBins), 0, kBins - 1)];
+    }
+    // The one that has as many before it as this place has; of equal ones, the
+    // one that came first.
+    int rank = reversed ? to : -from;
+    int bin = 0;
+    [loop] for (; bin < kBins - 1 && rank >= bins[bin]; ++bin)
+        rank -= bins[bin];
+    [loop] for (i = from; i <= to; ++i)
+    {
+        const float4 texel = picture.SampleLevel(
+            (here + way * i + 0.5) / (float2)size, 0.0);
+        const float light = phGraphLuma(texel.rgb) * texel.a;
+        if (clamp((int)(light * kBins), 0, kBins - 1) != bin)
+            continue;
+        if (rank == 0)
+            return texel;
+        --rank;
+    }
+    return own;
+}
+
+// Which way a stroke goes at a place, one long: along the contours of the
+// picture, or with a noise. `before` where the picture says nothing, and never
+// back against it.
+float2 phGraphStroke(Picture picture, float2 uv, float size, bool contours,
+                     float time, float2 before)
+{
+    float2 way;
+    if (contours)
+    {
+        const float2 next = max(size * 0.25, 1.0) / max(phLayer.xy, 1e-6);
+        const float2 rise = float2(
+            phGraphLuma(picture.SampleLevel(uv + next * float2(1, 0), 0.0).rgb) -
+                phGraphLuma(
+                    picture.SampleLevel(uv - next * float2(1, 0), 0.0).rgb),
+            phGraphLuma(picture.SampleLevel(uv + next * float2(0, 1), 0.0).rgb) -
+                phGraphLuma(
+                    picture.SampleLevel(uv - next * float2(0, 1), 0.0).rgb));
+        const float steep = length(rise);
+        if (steep < 0.004)
+            return before;
+        way = float2(-rise.y, rise.x) / steep;
+    }
+    else
+    {
+        const float turn =
+            phGraphNoise(float3(uv * phLayer.xy / max(size, 1.0), time), 2) *
+            kPhGraphTurn * 2.0;
+        way = float2(cos(turn), sin(turn));
+    }
+    return dot(way, before) < 0.0 ? -way : way;
+}
+
+// Each pixel mixed with those along the stroke it is on: a picture painted with
+// a brush, or one that flows.
+float4 phGraphFlow(Picture picture, float2 uv, float reach, float size,
+                   bool contours, float time)
+{
+    const int kSteps = 10;
+    const float2 next = max(reach, 0.0) * 0.5 / kSteps / max(phLayer.xy, 1e-6);
+    const float4 here = picture.SampleLevel(uv, 0.0);
+    // Level, where there is nothing to go by at all.
+    const float2 begin = phGraphStroke(picture, uv, size, contours, time,
+                                       float2(1.0, 0.0));
+    float4 sum = float4(here.rgb * here.a, here.a);
+    float total = 1.0;
+    for (int side = 0; side < 2; ++side)
+    {
+        float2 way = side == 0 ? begin : -begin;
+        float2 at = uv;
+        for (int i = 1; i <= kSteps; ++i)
+        {
+            at += way * next;
+            const float4 texel = picture.SampleLevel(at, 0.0);
+            const float weight = 1.0 - (float)i / (kSteps + 1);
+            sum += float4(texel.rgb * texel.a, texel.a) * weight;
+            total += weight;
+            way = phGraphStroke(picture, at, size, contours, time, way);
+        }
+    }
+    return float4(phGraphMean(sum, here.rgb), sum.a / total);
+}
+
+// Along a line, as a camera has it that moved.
+float4 phGraphDirectionalBlur(Picture picture, float2 uv, float radius,
+                              float angle)
+{
+    const int kReads = 32;
+    const float2 way =
+        float2(cos(radians(angle)), -sin(radians(angle))) * max(radius, 0.0) /
+        max(phLayer.xy, 1e-6);
+    float4 sum = (float4)0.0;
+    float total = 0.0;
+    for (int i = 0; i < kReads; ++i)
+    {
+        const float part = (i + 0.5) / kReads * 2.0 - 1.0;
+        const float weight = exp(-2.0 * part * part);
+        const float4 texel = picture.SampleLevel(uv + way * part, 0.0);
+        sum += float4(texel.rgb * texel.a, texel.a) * weight;
+        total += weight;
+    }
+    return float4(phGraphMean(sum, (float3)0.0), sum.a / total);
+}
+
+// Out from a point, or around it: the further off, the longer, `amount` times
+// as long as it is far.
+float4 phGraphRadialBlur(Picture picture, float2 uv, float2 center,
+                         float amount, bool around)
+{
+    const int kReads = 48;
+    const float2 from = phGraphFrom(uv, center);
+    float4 sum = (float4)0.0;
+    for (int i = 0; i < kReads; ++i)
+    {
+        const float part = ((i + 0.5) / kReads - 0.5) * amount;
+        float2 at = from * (1.0 + part);
+        if (around)
+        {
+            const float c = cos(part);
+            const float s = sin(part);
+            at = float2(from.x * c - from.y * s, from.x * s + from.y * c);
+        }
+        const float4 texel = picture.SampleLevel(phGraphBack(at, center), 0.0);
+        sum += float4(texel.rgb * texel.a, texel.a);
+    }
+    return float4(phGraphMean(sum, (float3)0.0), sum.a / kReads);
+}
+
+// Sharp in a band across it and blurred beyond, as something small is that is
+// seen from close by.
+float4 phGraphTiltShift(Picture picture, float2 uv, float place, float width,
+                        float angle, float radius)
+{
+    const float2 off =
+        (uv - float2(0.5, place)) * float2(phGraphAspect(), -1.0);
+    const float2 across = float2(-sin(radians(angle)), cos(radians(angle)));
+    const float beyond = abs(dot(off, across)) - max(width, 0.0) * 0.5;
+    // All of it a quarter of the height further.
+    const float reach = max(radius, 0.0) * smoothstep(0.0, 0.25, beyond);
+    const float4 here = picture.SampleLevel(uv, 0.0);
+    if (reach < 0.5)
+        return here;
+
+    const int kReads = 64;
+    const float2x2 next = float2x2(-0.73736888, -0.67549029,
+                                   0.67549029, -0.73736888);
+    float2 way = float2(1.0, 0.0);
+    float4 sum = (float4)0.0;
+    for (int i = 0; i < kReads; ++i)
+    {
+        // A disc and no bell: a lens has it that way.
+        const float2 at = uv + way * sqrt((i + 0.5) / kReads) * reach /
+                                   max(phLayer.xy, 1e-6);
+        const float4 texel = picture.SampleLevel(at, 0.0);
+        sum += float4(texel.rgb * texel.a, texel.a);
+        way = mul(next, way);
+    }
+    return float4(phGraphMean(sum, here.rgb), sum.a / kReads);
+}
+
+// So many levels of each colour and none between them, but for a pattern of
+// dots that has as much of the one as of the other.
+float4 phGraphPosterize(Picture picture, float2 uv, float levels, float dither,
+                        float size)
+{
+    const float4 here = picture.SampleLevel(uv, 0.0);
+    const float steps = max(round(levels), 2.0) - 1.0;
+    const int2 cell = (int2)floor(uv * phLayer.xy / max(size, 1.0));
+    // Bayer's, of four by four: each half of the last, laid between.
+    const int2 a = cell & 1;
+    const int2 b = (cell >> 1) & 1;
+    const int order = 4 * (2 * (a.x ^ a.y) + a.y) + 2 * (b.x ^ b.y) + b.y;
+    const float off = ((order + 0.5) / 16.0 - 0.5) * saturate(dither);
+    return float4(saturate(floor(saturate(here.rgb) * steps + 0.5 + off) /
+                           steps),
+                  here.a);
+}
+
+// The picture made of itself: small ones side by side, each in the colour that
+// is there in the large one.
+float4 phGraphPictureMosaic(Picture picture, float2 uv, float count,
+                            float tint)
+{
+    count = max(round(count), 1.0);
+    const float2 cell = floor(uv * count);
+    const float4 whole = picture.SampleLevel(uv, 0.0);
+    // Smaller levels, or little of it would be read.
+    const float level = max(log2(count * picture.Size().x /
+                                 max(phLayer.x, 1.0)), 0.0);
+    const float4 small = picture.SampleLevel(uv * count - cell, level);
+    const float4 there = picture.SampleLevel(
+        (cell + 0.5) / count, log2(max(picture.Size().x / count, 1.0)));
+    const float3 colored = there.rgb * (0.5 + phGraphLuma(small.rgb));
+    return float4(lerp(small.rgb, colored, saturate(tint)), whole.a);
+}
+
 // ── What the graph comes to ──────────────────────────────────────────────────
 
 // Tinted and faded as any layer is (sprite.frag.hlsl).

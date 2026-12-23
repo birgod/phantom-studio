@@ -29,7 +29,7 @@ struct VertUniform {
 struct FragUniform {
   float params[4];        // progress, opacity, softness, grain
   float way[4];           // cosine and sine, width by height, height in pixels
-  float color[4];         // as seen on screen
+  float color[4];         // as seen on screen; of Tiles, how many
   int32_t colorSpaces[4]; // x: pictures hold linear light, y: target takes it,
                           // z: the transition, w: reversed
 };
@@ -193,6 +193,8 @@ void PhTransitionRenderer::draw(PhGpuCommandBuffer &cb, const PhMatrix4f &mvp,
   fu.color[1] = look.color.g;
   fu.color[2] = look.color.b;
   fu.color[3] = look.color.a;
+  if (kind == PhTransition::Tiles)
+    fu.color[0] = static_cast<float>(std::max(look.tiles, 1));
   fu.colorSpaces[0] = phHoldsLinearLight(from.format()) ? 1 : 0;
   fu.colorSpaces[1] = phHoldsLinearLight(colorFormat) ? 1 : 0;
   fu.colorSpaces[2] = static_cast<int32_t>(kind);

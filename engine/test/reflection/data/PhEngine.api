@@ -6573,11 +6573,13 @@ type SceneComposite.SwitcherLayerComponent : LayerComponent
   property grain: float [px]
   property hasAngle: bool [readonly]
   property hasEdge: bool [readonly]
+  property hasReverse: bool [readonly]
   property index: int
   property pattern: Ref<TextureResource>
   property restartOnSelect: bool
   property reverse: bool
   property softness: float
+  property tiles: int
   property transition: Transition
   property transitioning: bool [readonly]
 type SceneComposite.TextFieldLayerComponent : ControlLayerComponent
@@ -7149,7 +7151,7 @@ enum TimelineMarkerAction: None=0 Pause=1 Jump=2
 enum TimelineTrackKind: Animation=0 Audio=1 Media=2 Activation=3 Marker=4 Music=5 Timeline=6
 enum ToneMapping: None=0 Reinhard=1 ACES=2
 enum TrackingMapView: Top=0 Around=1
-enum Transition: Cut=0 Crossfade=1 Dissolve=2 Wipe=3 Slide=4 Push=5 Iris=6 Dip=7 Pattern=8
+enum Transition: Cut=0 Crossfade=1 Dissolve=2 Wipe=3 Slide=4 Push=5 Iris=6 Dip=7 Pattern=8 Tiles=9 Zoom=10 Spin=11 Shrink=12 Hue=13
 enum TweenEasing: Linear=0 SmoothStep=1 SmootherStep=2 EaseInQuad=3 EaseOutQuad=4 EaseInOutQuad=5 EaseInCubic=6 EaseOutCubic=7 EaseInOutCubic=8
 enum TypeKind: Primitive=0 Class=1 Enum=2 Container=3
 enum UndistortFit: SameLens=0 Inside=1 Whole=2
