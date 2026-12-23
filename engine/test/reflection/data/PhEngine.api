@@ -1922,6 +1922,9 @@ type Graph.SignalAbsoluteNode : GraphNode
   constructor()
 type Graph.SignalAddNode : GraphNode
   constructor()
+type Graph.SignalBendRampNode : GraphNode
+  constructor()
+  property bend: float
 type Graph.SignalBiquadNode : GraphNode
   constructor()
   property filterType: SignalFilterType
@@ -2052,6 +2055,12 @@ type Graph.SignalGainNode : GraphNode
   property gain: float
 type Graph.SignalGreaterNode : GraphNode
   constructor()
+type Graph.SignalHoldStepsNode : GraphNode
+  constructor()
+  property order: SignalStepOrder
+  property seed: int
+  property size: int
+  property smooth: bool
 type Graph.SignalImageNode : GraphNode
   constructor()
   property bipolar: bool
@@ -2104,6 +2113,11 @@ type Graph.SignalNoiseGateNode : GraphNode
 type Graph.SignalNoiseNode : GraphNode
   constructor()
   property color: SignalNoiseColor
+type Graph.SignalNormalizeNode : GraphNode
+  constructor()
+  property level: float [dB]
+  property most: float [dB]
+  property release: float [s]
 type Graph.SignalOscillatorNode : GraphNode
   constructor()
   property amplitude: float
@@ -2117,6 +2131,17 @@ type Graph.SignalOutputNode : GraphNode
 type Graph.SignalPanNode : GraphNode
   constructor()
   property pan: float
+type Graph.SignalParticleNode : GraphNode
+  constructor()
+  property edge: SignalParticleEdge
+  property interval: float [s]
+  property maximum: float
+  property minimum: float
+  property seed: int
+  property speed: float
+  property speedSpread: float
+  property start: float
+  property startSpread: float
 type Graph.SignalPhasorNode : GraphNode
   constructor()
   property frequency: float
@@ -2143,6 +2168,8 @@ type Graph.SignalPluginNode : GraphNode
   property volume: float [dB]
 type Graph.SignalPowerNode : GraphNode
   constructor()
+type Graph.SignalRampTimeNode : GraphNode
+  constructor()
 type Graph.SignalReadRowNode : GraphNode
   constructor()
   method columnOptions() -> string [reads]
@@ -2150,6 +2177,13 @@ type Graph.SignalReadRowNode : GraphNode
   property status: Diagnostic [readonly]
   property table: Ref<TableResource>
   property wrap: bool
+type Graph.SignalRearrangeNode : GraphNode
+  constructor()
+  property fade: float [s]
+  property freeze: bool
+  property longest: float [s]
+  property order: List<int>
+  property pieces: int
 type Graph.SignalRecorderNode : GraphNode
   constructor()
   property channels: int
@@ -7247,8 +7281,10 @@ enum SignalCombType: Feedback=0 Feedforward=1 AllPass=2
 enum SignalDistortionShape: Soft=0 Hard=1 Fold=2 Wrap=3
 enum SignalFilterType: LowPass=0 HighPass=1 BandPass=2 Notch=3 AllPass=4 Peak=5 LowShelf=6 HighShelf=7
 enum SignalNoiseColor: White=0 Pink=1 Brown=2
+enum SignalParticleEdge: Bounce=0 Wrap=1 Stay=2 End=3
 enum SignalSpatialOutput: Speakers=0 Headphones=1
 enum SignalSpreadPattern: Same=0 Steps=1 Even=2 Random=3 Harmonics=4
+enum SignalStepOrder: Forward=0 Backward=1 Random=2 Shuffle=3
 enum SignalWaveform: Sine=0 Triangle=1 Sawtooth=2 Square=3
 enum SkinMethod: Linear=0 DualQuaternion=1
 enum SpectrumScale: Loudness=0 Amplitude=1
@@ -8589,6 +8625,10 @@ node SignalAddNode
   input a: signal
   input b: signal
   output out: signal
+node SignalBendRampNode
+  input modulation: signal
+  input ramp: signal
+  output out: signal
 node SignalBiquadNode
   input in: signal
   output out: signal
@@ -8708,6 +8748,13 @@ node SignalGreaterNode
   input a: signal
   input b: signal
   output out: signal
+node SignalHoldStepsNode
+  input at: signal
+  input in: signal
+  input next: signal
+  input reset: exec
+  input write: signal
+  output out: signal
 node SignalImageNode
   input image: image
   input x: signal
@@ -8768,6 +8815,10 @@ node SignalNoiseGateNode
   output out: signal
 node SignalNoiseNode
   output out: signal
+node SignalNormalizeNode
+  input in: signal
+  input reset: exec
+  output out: signal
 node SignalOscillatorNode
   input fm: signal
   input pm: signal
@@ -8777,6 +8828,10 @@ node SignalOutputNode
 node SignalPanNode
   input in: signal
   input modulation: signal
+  output out: signal
+node SignalParticleNode
+  input ramp: signal
+  output alive: signal
   output out: signal
 node SignalPhasorNode
   input fm: signal
@@ -8795,8 +8850,17 @@ node SignalPowerNode
   input a: signal
   input b: signal
   output out: signal
+node SignalRampTimeNode
+  input ramp: signal
+  output elapsed: signal
+  output remaining: signal
+  output start: signal
 node SignalReadRowNode
   input row: signal
+  output out: signal
+node SignalRearrangeNode
+  input in: signal
+  input ramp: signal
   output out: signal
 node SignalRecorderNode
   input in: signal

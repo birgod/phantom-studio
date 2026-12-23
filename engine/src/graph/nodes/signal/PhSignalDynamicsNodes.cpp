@@ -7,8 +7,10 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <memory>
 #include <numbers>
 #include <utility>
 #include <vector>
@@ -239,6 +241,61 @@ public:
   }
 };
 
+class NormalizeProcessor : public PhAudioProcessor {
+private:
+  std::shared_ptr<const std::atomic<uint32_t>> _resets;
+  uint32_t _seen;
+  double _heard = 0.0; // the loudest so far
+  double _gain = 1.0;
+  int _sampleRate = 48000;
+
+public:
+  explicit NormalizeProcessor(
+      std::shared_ptr<const std::atomic<uint32_t>> resets)
+      : _resets(std::move(resets)), _seen(_resets->load()) {}
+
+  void prepare(const PhAudioProcessSetup &setup) override {
+    _sampleRate = std::max(1, setup.sampleRate);
+  }
+  void reset() override {
+    _heard = 0.0;
+    _gain = 1.0;
+  }
+  void takeOver(PhAudioProcessor &previous) override {
+    if (const auto *from = dynamic_cast<NormalizeProcessor *>(&previous)) {
+      _seen = from->_seen;
+      _heard = from->_heard;
+      _gain = from->_gain;
+    }
+  }
+
+  void process(const PhAudioProcessBlock &block) override {
+    if (const uint32_t now = _resets->load(std::memory_order_acquire);
+        now != _seen) {
+      _seen = now;
+      _heard = 0.0;
+    }
+    const PhAudioPort in = block.inputPort(0);
+    const double level = phDecibelsToGain(phParameter(block, 0));
+    const double most = phDecibelsToGain(phParameter(block, 1));
+    const double release = phParameter(block, 2);
+    const double forget =
+        release > 0.0 ? phApproach(release, _sampleRate) : 0.0;
+    const double up = phApproach(0.05, _sampleRate);
+    for (int f = 0; f < block.frames; ++f) {
+      const double peak = loudest(block, in, f);
+      if (std::isfinite(peak))
+        _heard = std::max(peak, _heard - _heard * forget);
+      // Before there was anything it is as it is.
+      const double wanted =
+          _heard > 1e-9 ? std::min(level / _heard, most) : 1.0;
+      // Down at once, or it would be louder than was wanted.
+      _gain = wanted < _gain ? wanted : _gain + (wanted - _gain) * up;
+      scale(block, f, static_cast<float>(_gain));
+    }
+  }
+};
+
 } // namespace
 
 PhSignalCompressorNode::PhSignalCompressorNode()
@@ -280,6 +337,30 @@ PhSignalNoiseGateNode::PhSignalNoiseGateNode()
 std::unique_ptr<PhAudioProcessor>
 PhSignalNoiseGateNode::createProcessor(const PhAudioProcessSetup &) const {
   return std::make_unique<NoiseGateProcessor>();
+}
+
+struct PhSignalNormalizeNode::Impl {
+  std::shared_ptr<std::atomic<uint32_t>> resets =
+      std::make_shared<std::atomic<uint32_t>>(0);
+};
+
+PhSignalNormalizeNode::PhSignalNormalizeNode()
+    : PhSignalSettingsNode("Normalize", {-1.0f, 40.0f, 0.0f}),
+      _impl(std::make_unique<Impl>()) {
+  setExecutionPolicy(PhGraphExecutionPolicy::OnExecute);
+  addExecInput("reset");
+  addSignalInput("in");
+  addSignalOutput("out");
+}
+PhSignalNormalizeNode::~PhSignalNormalizeNode() = default;
+
+void PhSignalNormalizeNode::process() {
+  _impl->resets->fetch_add(1, std::memory_order_release);
+}
+
+std::unique_ptr<PhAudioProcessor>
+PhSignalNormalizeNode::createProcessor(const PhAudioProcessSetup &) const {
+  return std::make_unique<NormalizeProcessor>(_impl->resets);
 }
 
 PH_REGISTRATION {
@@ -414,4 +495,39 @@ PH_REGISTRATION {
       .meta(PhMeta::Min, 0.001)
       .meta(PhMeta::Max, 5.0)
       .meta(PhMeta::Step, 0.01);
+
+  PhType<PhSignalNormalizeNode>("SignalNormalizeNode")
+      .module("Graph")
+      .constructor<>()
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Signal")
+      .typeMeta(PhMeta::LiveOnly)
+      .typeMeta(PhMeta::Label, "Normalize")
+      .typeMeta(PhMeta::Description,
+                "Turns a sound up or down by the loudest it has been so far, "
+                "to be as loud as is wanted and never louder. A pulse at reset "
+                "has it listen anew.")
+      .property("level", &PhSignalNormalizeNode::level,
+                &PhSignalNormalizeNode::setLevel)
+      .meta(PhMeta::Description, "How loud its loudest part is to be.")
+      .meta(PhMeta::Unit, "dB")
+      .meta(PhMeta::Min, -60.0)
+      .meta(PhMeta::Max, 0.0)
+      .meta(PhMeta::Step, 0.1)
+      .property("most", &PhSignalNormalizeNode::most,
+                &PhSignalNormalizeNode::setMost)
+      .meta(PhMeta::Description,
+            "How far up it turns what is quiet, at the most.")
+      .meta(PhMeta::Unit, "dB")
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 80.0)
+      .meta(PhMeta::Step, 1.0)
+      .property("release", &PhSignalNormalizeNode::release,
+                &PhSignalNormalizeNode::setRelease)
+      .meta(PhMeta::Description,
+            "How long it takes to forget how loud it was. 0 never does.")
+      .meta(PhMeta::Unit, "s")
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 600.0)
+      .meta(PhMeta::Step, 0.1);
 }

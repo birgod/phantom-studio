@@ -91,3 +91,34 @@ public:
   std::unique_ptr<PhAudioProcessor>
   createProcessor(const PhAudioProcessSetup &setup) const override;
 };
+
+// As loud as is wanted, whatever comes in: turned up or down by the loudest
+// there has been so far. It is never louder than that, and once it has heard
+// the loudest part it changes nothing any more.
+class PH_API PhSignalNormalizeNode : public PhSignalSettingsNode {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  PhSignalNormalizeNode();
+  ~PhSignalNormalizeNode() override;
+
+  float level() const { return setting(0); }
+  void setLevel(float decibels) {
+    setSetting(0, decibels, -60.0f, 0.0f, "level");
+  }
+  // No further up than this: silence has a hum in it.
+  float most() const { return setting(1); }
+  void setMost(float decibels) { setSetting(1, decibels, 0.0f, 80.0f, "most"); }
+  // 0 never forgets how loud it was, until it is told to.
+  float release() const { return setting(2); }
+  void setRelease(float seconds) {
+    setSetting(2, seconds, 0.0f, 600.0f, "release");
+  }
+
+  void process() override;
+
+  std::unique_ptr<PhAudioProcessor>
+  createProcessor(const PhAudioProcessSetup &setup) const override;
+};

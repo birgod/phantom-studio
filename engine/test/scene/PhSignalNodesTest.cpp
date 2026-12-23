@@ -38,6 +38,8 @@
 #include <graph/nodes/signal/PhSignalOscillatorNode.hpp>
 #include <graph/nodes/signal/PhSignalOutputNode.hpp>
 #include <graph/nodes/signal/PhSignalPanNode.hpp>
+#include <graph/nodes/signal/PhSignalPiecesNodes.hpp>
+#include <graph/nodes/signal/PhSignalRampNodes.hpp>
 #include <graph/nodes/signal/PhSignalRecorderNode.hpp>
 #include <graph/nodes/signal/PhSignalReverbNode.hpp>
 #include <graph/nodes/signal/PhSignalSpatializeNode.hpp>
@@ -1002,6 +1004,385 @@ float steepest(const Sound &sound) {
 }
 
 } // namespace
+
+// --- Ramps, and what is kept in pieces --------------------------------------
+
+namespace {
+
+// A ramp on the left and something else on the right, for two pins.
+Sound besides(const std::vector<float> &a, const std::vector<float> &b) {
+  Sound sound;
+  for (size_t i = 0; i < a.size(); ++i) {
+    sound.push_back(a[i]);
+    sound.push_back(b[i]);
+  }
+  return sound;
+}
+
+// `node` with what is on the left at one input and on the right at another.
+template <typename T>
+T *addSplit(Patch &patch, const char *first, const char *second) {
+  T *node = patch.add<T>();
+  auto *split = patch.add<PhSignalSplitNode>();
+  patch.wire(patch.in, "out", split, "in");
+  patch.wire(split, split->outputs()[0]->name().c_str(), node, first);
+  patch.wire(split, split->outputs()[1]->name().c_str(), node, second);
+  return node;
+}
+
+std::vector<float> rampOf(int period, int frames) {
+  std::vector<float> ramp;
+  for (int f = 0; f < frames; ++f)
+    ramp.push_back(static_cast<float>(f % period) / static_cast<float>(period));
+  return ramp;
+}
+
+} // namespace
+
+TEST(PhSignalNodesTest, ARampIsToldInSeconds) {
+  const auto timed = [](const char *output, const Sound &ramp) {
+    Patch patch;
+    auto *time = patch.add<PhSignalRampTimeNode>();
+    patch.wire(patch.in, "out", time, "ramp");
+    patch.wire(time, output, patch.out, "in");
+    return patch.play(ramp);
+  };
+  const std::vector<float> up = rampOf(4800, 14400); // a tenth of a second
+  std::vector<float> down;
+  for (const float x : up)
+    down.push_back(1.0f - x);
+  const Sound both = besides(up, down);
+  const Sound elapsed = timed("elapsed", both);
+  const Sound remaining = timed("remaining", both);
+  const Sound start = timed("start", both);
+  EXPECT_NEAR(left(elapsed, 4800 + 1200), 0.025f, 1e-4f);
+  EXPECT_NEAR(left(remaining, 4800 + 1200), 0.075f, 1e-3f);
+  EXPECT_NEAR(right(elapsed, 4800 + 1200), 0.025f, 1e-4f) << "down as well";
+  EXPECT_NEAR(right(remaining, 4800 + 1200), 0.075f, 1e-3f);
+  EXPECT_NEAR(left(remaining, 9599), 1.0f / kRate, 1e-5f);
+  int starts = 0;
+  for (int f = 0; f < 14400; ++f)
+    starts += left(start, f) > 0.0f ? 1 : 0;
+  EXPECT_EQ(starts, 3);
+  EXPECT_FLOAT_EQ(left(start, 4800), 1.0f);
+  EXPECT_FLOAT_EQ(left(start, 9600), 1.0f);
+
+  // Slow, it is nearly the same number from one sample to the next.
+  std::vector<float> slow;
+  for (int f = 0; f < kRate; ++f)
+    slow.push_back(0.9f + static_cast<float>(f) / (20.0f * kRate));
+  EXPECT_NEAR(left(timed("remaining", besides(slow, slow)), kRate - 1), 1.0f,
+              0.05f);
+
+  // Once, and back to where it waits: that is not another beginning.
+  std::vector<float> once(12000, 0.0f);
+  for (int f = 0; f < 4800; ++f)
+    once[static_cast<size_t>(2400 + f)] = static_cast<float>(f) / 4800.0f;
+  std::fill(once.begin() + 7200, once.begin() + 9600, 1.0f);
+  const Sound alone = besides(once, once);
+  const Sound begins = timed("start", alone);
+  float sum = 0.0f;
+  for (int f = 0; f < 12000; ++f)
+    sum += left(begins, f);
+  EXPECT_FLOAT_EQ(sum, 1.0f);
+  EXPECT_FLOAT_EQ(left(begins, 2401), 1.0f);
+  EXPECT_NEAR(left(timed("elapsed", alone), 4800), 0.05f, 1e-4f);
+  EXPECT_FLOAT_EQ(left(timed("elapsed", alone), 9000), 0.0f) << "it waits";
+  EXPECT_FLOAT_EQ(left(timed("remaining", alone), 1000), 0.0f);
+}
+
+TEST(PhSignalNodesTest, ABentRampStillGoesFromOneEndToTheOther) {
+  const auto bent = [](float bend) {
+    Patch patch;
+    auto *node = patch.add<PhSignalBendRampNode>();
+    node->setBend(bend);
+    patch.wire(patch.in, "out", node, "ramp");
+    patch.wire(node, "out", patch.out, "in");
+    return patch.play({0.0f, 0.0f, 0.25f, 0.25f, 0.5f, 0.5f, 1.0f, 1.0f});
+  };
+  for (const float bend : {-1.0f, -0.3f, 0.0f, 0.3f, 1.0f}) {
+    const Sound sound = bent(bend);
+    EXPECT_NEAR(left(sound, 0), 0.0f, 1e-6f) << bend;
+    EXPECT_NEAR(left(sound, 3), 1.0f, 1e-6f) << bend;
+  }
+  EXPECT_NEAR(left(bent(0.0f), 2), 0.5f, 1e-6f);
+  EXPECT_LT(left(bent(0.3f), 2), 0.25f) << "slow at first";
+  EXPECT_GT(left(bent(-0.3f), 2), 0.75f);
+  EXPECT_NEAR(left(bent(0.3f), 2) + left(bent(-0.3f), 2), 1.0f, 1e-5f);
+}
+
+TEST(PhSignalNodesTest, AParticleDriftsForAsLongAsItsRamp) {
+  const auto drift = [](auto set, const char *output = "out",
+                        Sound ramp =
+                            besides(rampOf(4800, 48000), rampOf(4800, 48000))) {
+    Patch patch;
+    auto *node = patch.add<PhSignalParticleNode>();
+    node->setMinimum(-1.0f);
+    node->setMaximum(2.0f);
+    set(*node);
+    patch.wire(patch.in, "out", node, "ramp");
+    patch.wire(node, output, patch.out, "in");
+    return patch.play(std::move(ramp));
+  };
+  const auto fast = [](PhSignalParticleNode &node) {
+    node.setSpeedSpread(100.0f);
+    node.setInterval(0.01f);
+  };
+  const Sound sound = drift(fast);
+  EXPECT_GE(*std::ranges::min_element(sound), -1.0f);
+  EXPECT_LE(*std::ranges::max_element(sound), 2.0f);
+  EXPECT_GT(*std::ranges::max_element(sound) - *std::ranges::min_element(sound),
+            1.0f);
+  EXPECT_EQ(sound, drift(fast)) << "the same chance";
+  EXPECT_NE(left(sound, 3000), right(sound, 3000)) << "each its own";
+  EXPECT_NE(sound, drift([&](PhSignalParticleNode &node) {
+              fast(node);
+              node.setSeed(1);
+            }));
+
+  // Without any chance in it: from the start on, as fast as it is told.
+  const auto straight = [](PhSignalParticleNode &node) {
+    node.setStart(0.0f);
+    node.setStartSpread(0.0f);
+    node.setSpeed(10.0f);
+    node.setSpeedSpread(0.0f);
+  };
+  const Sound line = drift(straight);
+  EXPECT_NEAR(left(line, 4800), 0.0f, 1e-6f) << "another begins";
+  EXPECT_NEAR(left(line, 4800 + 2400), 0.5f, 1e-3f);
+  EXPECT_NEAR(left(line, 4800 + 4799), 1.0f, 1e-3f);
+
+  const auto at = [&](PhSignalParticleEdge edge, const char *output = "out") {
+    // A third of its life at 30 a second is 1; the top is 2.
+    return left(drift(
+                    [&](PhSignalParticleNode &node) {
+                      straight(node);
+                      node.setSpeed(30.0f);
+                      node.setEdge(edge);
+                    },
+                    output),
+                4800 + 3840); // 2.4 on
+  };
+  EXPECT_NEAR(at(PhSignalParticleEdge::Bounce), 1.6f, 0.01f);
+  EXPECT_NEAR(at(PhSignalParticleEdge::Wrap), -0.6f, 0.01f);
+  EXPECT_NEAR(at(PhSignalParticleEdge::Stay), 2.0f, 1e-6f);
+  EXPECT_FLOAT_EQ(at(PhSignalParticleEdge::Stay, "alive"), 1.0f);
+  EXPECT_NEAR(at(PhSignalParticleEdge::End), 2.0f, 1e-6f);
+  EXPECT_FLOAT_EQ(at(PhSignalParticleEdge::End, "alive"), 0.0f);
+
+  EXPECT_FLOAT_EQ(peakOf(drift(straight, "alive", Sound(9600, 0.0f))), 0.0f)
+      << "a ramp that waits has none";
+}
+
+TEST(PhSignalNodesTest, WhatIsNormalizedIsAsLoudAsIsWanted) {
+  Patch patch;
+  auto *node = patch.add<PhSignalNormalizeNode>();
+  node->setLevel(-6.0206f); // half
+  patch.wire(patch.in, "out", node, "in");
+  patch.wire(node, "out", patch.out, "in");
+  EXPECT_NEAR(peakOf(patch.play(tone(480.0f, 0.05f, kRate))), 0.5f, 0.005f);
+  const Sound loud = patch.play(tone(480.0f, 0.8f, 9600));
+  for (const float x : loud)
+    ASSERT_LE(std::abs(x), 0.5001f) << "never louder, not at first either";
+  // It remembers how loud it was, until it is told to forget.
+  EXPECT_NEAR(peakOf(patch.play(tone(480.0f, 0.08f, kRate))), 0.05f, 0.002f);
+  node->process();
+  EXPECT_NEAR(peakOf(patch.play(tone(480.0f, 0.08f, kRate))), 0.5f, 0.005f);
+  // No further up than it may.
+  node->setMost(20.0f);
+  node->process();
+  EXPECT_NEAR(peakOf(patch.play(tone(480.0f, 0.001f, kRate))), 0.01f, 1e-4f);
+  // Or it forgets by itself.
+  node->setMost(40.0f);
+  node->setRelease(0.05f);
+  patch.play(tone(480.0f, 1.0f, 4800));
+  EXPECT_GT(peakOf(patch.play(tone(480.0f, 0.1f, kRate))), 0.45f);
+}
+
+TEST(PhSignalNodesTest, BothSidesAreNormalizedAlike) {
+  Patch patch;
+  auto *node = patch.add<PhSignalNormalizeNode>();
+  node->setLevel(0.0f);
+  patch.wire(patch.in, "out", node, "in");
+  patch.wire(node, "out", patch.out, "in");
+  Sound sound = tone(480.0f, 0.4f, kRate);
+  for (size_t i = 1; i < sound.size(); i += 2)
+    sound[i] *= 0.25f;
+  sound = patch.play(sound);
+  EXPECT_NEAR(left(sound, kRate - 25), 4.0f * right(sound, kRate - 25), 1e-4f);
+}
+
+TEST(PhSignalNodesTest, StepsAreKeptAndGivenOneByOne) {
+  // On the left what is kept, and on the right when: written while it is 1,
+  // and asked for while it is -1, which another node turns over.
+  const auto steps = [](auto set, const std::vector<float> &values, int asked) {
+    Patch patch;
+    auto *node = addSplit<PhSignalHoldStepsNode>(patch, "in", "write");
+    set(*node);
+    auto *turned = patch.add<PhSignalNegateNode>();
+    auto *split = patch.add<PhSignalSplitNode>();
+    patch.wire(patch.in, "out", split, "in");
+    patch.wire(split, split->outputs()[1]->name().c_str(), turned, "in");
+    patch.wire(turned, "out", node, "next");
+    patch.wire(node, "out", patch.out, "in");
+    std::vector<float> in, when;
+    for (const float value : values)
+      for (const float gate : {1.0f, 1.0f, 0.0f}) {
+        in.push_back(value);
+        when.push_back(gate);
+      }
+    for (int i = 0; i < asked; ++i)
+      for (const float gate : {-1.0f, 0.0f}) {
+        in.push_back(9.0f);
+        when.push_back(gate);
+      }
+    const Sound sound = patch.play(besides(in, when));
+    std::vector<float> given;
+    for (int i = 0; i < asked; ++i)
+      given.push_back(
+          left(sound, static_cast<int>(values.size()) * 3 + i * 2 + 1));
+    return given;
+  };
+  using Order = PhSignalStepOrder;
+  using Values = std::vector<float>;
+  const auto by = [](Order order, int size = 8) {
+    return [=](PhSignalHoldStepsNode &node) {
+      node.setOrder(order);
+      node.setSize(size);
+    };
+  };
+  EXPECT_EQ(steps(by(Order::Forward), {.1f, .2f, .3f}, 5),
+            (Values{.1f, .2f, .3f, .1f, .2f}));
+  EXPECT_EQ(steps(by(Order::Backward), {.1f, .2f, .3f}, 4),
+            (Values{.3f, .2f, .1f, .3f}));
+  EXPECT_EQ(steps(by(Order::Forward, 2), {.1f, .2f, .3f}, 3),
+            (Values{.2f, .3f, .2f}))
+      << "the oldest is gone";
+  EXPECT_EQ(steps(by(Order::Forward), {}, 2), (Values{0.0f, 0.0f}));
+  const Values shuffled = steps(by(Order::Shuffle), {.1f, .2f, .3f, .4f}, 40);
+  for (size_t i = 0; i < shuffled.size(); i += 4) {
+    Values round(shuffled.begin() + static_cast<std::ptrdiff_t>(i),
+                 shuffled.begin() + static_cast<std::ptrdiff_t>(i) + 4);
+    std::ranges::sort(round);
+    EXPECT_EQ(round, (Values{.1f, .2f, .3f, .4f})) << "each once";
+  }
+  const Values random = steps(by(Order::Random), {.1f, .2f, .3f}, 60);
+  for (const float value : {.1f, .2f, .3f})
+    EXPECT_GT(std::ranges::count(random, value), 5);
+}
+
+TEST(PhSignalNodesTest, StepsAreReadWhereASignalSays) {
+  Patch patch;
+  auto *node = addSplit<PhSignalHoldStepsNode>(patch, "in", "write");
+  auto *place = patch.add<PhSignalConstantNode>();
+  patch.wire(place, "out", node, "at");
+  patch.wire(node, "out", patch.out, "in");
+  patch.play(besides({.1f, .1f, .2f, .2f, .4f, .4f}, {1, 0, 1, 0, 1, 0}));
+  const auto at = [&](float across) {
+    place->setValue(across);
+    patch.compile(); // as an edit does: what it keeps goes over
+    return left(patch.play(1), 0);
+  };
+  EXPECT_FLOAT_EQ(at(0.0f), 0.1f);
+  EXPECT_FLOAT_EQ(at(0.5f), 0.2f);
+  EXPECT_FLOAT_EQ(at(1.0f), 0.4f);
+  EXPECT_FLOAT_EQ(at(7.0f), 0.4f);
+  node->setSmooth(true);
+  EXPECT_NEAR(at(0.75f), 0.3f, 1e-6f);
+  node->process();
+  EXPECT_FLOAT_EQ(at(0.5f), 0.0f) << "forgotten";
+}
+
+TEST(PhSignalNodesTest, ABeatIsPlayedInAnotherOrder) {
+  constexpr int kPass = 4000;
+  // Each sample tells when it was.
+  const auto heard = [](auto set, int passes, int rampFrames = kPass) {
+    Patch patch;
+    auto *node = addSplit<PhSignalRearrangeNode>(patch, "in", "ramp");
+    node->setPieces(4);
+    node->setFade(0.0f);
+    set(*node);
+    patch.wire(node, "out", patch.out, "in");
+    std::vector<float> in;
+    for (int f = 0; f < passes * rampFrames; ++f)
+      in.push_back(static_cast<float>(f) / 65536.0f);
+    const Sound sound =
+        patch.play(besides(in, rampOf(rampFrames, passes * rampFrames)));
+    std::vector<float> frames;
+    for (int f = 0; f < passes * rampFrames; ++f)
+      frames.push_back(left(sound, f) * 65536.0f);
+    return frames;
+  };
+  const auto as = [](std::vector<int> order) {
+    return [=](PhSignalRearrangeNode &node) { node.setOrder(order); };
+  };
+  // From the second pass on, one as it was a pass before.
+  const auto same = heard(as({}), 4);
+  EXPECT_FLOAT_EQ(same[100], 0.0f) << "nothing was heard yet";
+  for (int f = 2 * kPass; f < 4 * kPass; ++f)
+    ASSERT_NEAR(same[static_cast<size_t>(f)], static_cast<float>(f - kPass),
+                0.05f)
+        << f;
+  // And through the fades, which are between one sound and itself.
+  const auto faded =
+      heard([](PhSignalRearrangeNode &node) { node.setFade(0.01f); }, 4);
+  for (int f = 2 * kPass; f < 4 * kPass; ++f)
+    ASSERT_NEAR(faded[static_cast<size_t>(f)], static_cast<float>(f - kPass),
+                0.05f)
+        << f;
+
+  const auto turned = heard(as({4, -1, 0, 2}), 3);
+  const auto in = [&](int place, int frame) {
+    return turned[static_cast<size_t>(2 * kPass + place * 1000 + frame)] -
+           kPass;
+  };
+  EXPECT_NEAR(in(0, 10), 3010.0f, 0.1f);
+  EXPECT_NEAR(in(1, 10), 989.0f, 0.1f) << "backwards";
+  EXPECT_NEAR(in(1, 999), 0.0f, 0.1f);
+  EXPECT_FLOAT_EQ(in(2, 500), -static_cast<float>(kPass)) << "silence";
+  EXPECT_NEAR(in(3, 500), 1500.0f, 0.1f);
+
+  // There is only so much room.
+  const auto longer = heard(
+      [](PhSignalRearrangeNode &node) { node.setLongest(0.1f); }, 3, 9600);
+  EXPECT_NEAR(longer[2 * 9600 + 4000], 9600.0f + 4000.0f, 0.1f);
+  EXPECT_FLOAT_EQ(longer[2 * 9600 + 6000], 0.0f);
+}
+
+TEST(PhSignalNodesTest, PiecesDoNotClickAndCanBeFrozen) {
+  constexpr int kPass = 4800;
+  Patch patch;
+  auto *node = addSplit<PhSignalRearrangeNode>(patch, "in", "ramp");
+  node->setPieces(4);
+  node->setOrder({3, -2, 0, 1});
+  patch.wire(node, "out", patch.out, "in");
+  const auto pass = [&](float level, float hz) {
+    std::vector<float> in;
+    for (int f = 0; f < kPass * 4; ++f)
+      in.push_back(static_cast<float>(
+          level * std::sin(2.0 * std::numbers::pi * hz * f / kRate)));
+    return patch.play(besides(in, rampOf(kPass, kPass * 4)));
+  };
+  // In a sine of 110 Hz one sample is at most 0.0072 from the next.
+  const Sound sound = pass(0.5f, 110.0f);
+  EXPECT_GT(peakOf(sound), 0.4f);
+  float most = 0.0f;
+  for (int f = 1; f < kPass * 4; ++f)
+    most = std::max(most, std::abs(left(sound, f) - left(sound, f - 1)));
+  EXPECT_LT(most, 0.03f);
+
+  node->setFreeze(true);
+  const Sound kept = pass(0.0f, 110.0f);
+  EXPECT_GT(peakOf(kept), 0.4f) << "goes on with what it has";
+  EXPECT_NEAR(left(kept, 3 * kPass + 700), left(kept, 2 * kPass + 700), 1e-4f);
+  node->setFreeze(false);
+  EXPECT_NEAR(peakOf(pass(0.0f, 110.0f)), 0.0f, 1e-6f);
+
+  // A ramp that waits plays nothing, and what it waits for is not kept.
+  EXPECT_NEAR(peakOf(patch.play(besides(std::vector<float>(9600, 0.5f),
+                                        std::vector<float>(9600, 0.0f)))),
+              0.0f, 1e-6f);
+}
 
 TEST(PhSignalNodesTest, ADrawnCurveIsGoneThroughWaitsAndEnds) {
   Patch patch;
