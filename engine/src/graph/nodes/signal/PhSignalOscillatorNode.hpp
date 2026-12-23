@@ -39,5 +39,6 @@ public:
   createProcessor(const PhAudioProcessSetup &setup) const override;
   std::shared_ptr<const PhAudioParameters> parameters() const override;
   uint64_t processorSignature() const override;
-  int outputChannels(int inputChannels, int deviceChannels) const override;
+  int outputPortChannels(int output, std::span<const int> inputs,
+                         int deviceChannels) const override;
 };

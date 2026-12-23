@@ -56,6 +56,13 @@ private:
            event.type == PhAudioEventType::Silence;
   }
 
+  bool hasRoomFor(const PhAudioEvent &event) {
+    if (_count < (isEnd(event) ? kRoom : kRoom - kRoomForEnds))
+      return true;
+    ++_dropped;
+    return false;
+  }
+
 public:
   void clear() { _count = 0; }
   size_t size() const { return _count; }
@@ -69,10 +76,8 @@ public:
   // that begin, so that a key played again is let go of first; a note that ends
   // as it begins ends after.
   void add(const PhAudioEvent &event) {
-    if (_count >= (isEnd(event) ? kRoom : kRoom - kRoomForEnds)) {
-      ++_dropped;
+    if (!hasRoomFor(event))
       return;
-    }
     size_t at = _count;
     while (at > 0 &&
            (_events[at - 1].offset > event.offset ||
@@ -87,8 +92,25 @@ public:
     ++_count;
   }
   void add(const PhAudioEventList &others) {
+    // After all there is, they stay in the order they have.
+    const bool follows =
+        others._count > 0 &&
+        (_count == 0 || _events[_count - 1].offset < others._events[0].offset);
     for (const PhAudioEvent &event : others)
+      if (follows)
+        append(event);
+      else
+        add(event);
+  }
+  // Put after those of its sample: of what is already in order, the order is
+  // what it means.
+  void append(const PhAudioEvent &event) {
+    if (_count > 0 && _events[_count - 1].offset > event.offset) {
       add(event);
+      return;
+    }
+    if (hasRoomFor(event))
+      _events[_count++] = event;
   }
 };
 

@@ -62,6 +62,7 @@ struct PhAudioExpressionProcessor::Impl {
   // What was kept from last sample, one channel after the other. Double, or a
   // slow phasor would stand still.
   std::vector<double> memory;
+  int voice = 0;
   int channels = 1; // how many times the program runs
   int sampleRate = 48000;
   uint64_t frame = 0; // where every delay is in its slots
@@ -100,6 +101,7 @@ PhAudioExpressionProcessor::~PhAudioExpressionProcessor() = default;
 void PhAudioExpressionProcessor::prepare(const PhAudioProcessSetup &setup) {
   const PhAudioExpressionProgram &program = _impl->program;
   _impl->sampleRate = std::max(1, setup.sampleRate);
+  _impl->voice = setup.voice;
   _impl->channels = 1;
   if (program.perChannel) {
     int pins = 0;
@@ -302,8 +304,10 @@ void PhAudioExpressionProcessor::Impl::run(const PhAudioProcessBlock &block,
         break;
       case PhAudioOp::Noise:
         if (double *own = memoryOf(in))
-          value = noise(own, static_cast<int>(in.immediate),
-                        in.seed + (static_cast<uint64_t>(channel + 1) << 52));
+          value =
+              noise(own, static_cast<int>(in.immediate),
+                    in.seed + (static_cast<uint64_t>(channel + 1) << 52) +
+                        static_cast<uint64_t>(voice) * 0x9e3779b97f4a7c15ull);
         break;
       case PhAudioOp::Latch:
         if (double *own = memoryOf(in)) {

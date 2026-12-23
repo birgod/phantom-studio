@@ -46,6 +46,7 @@
 #include <graph/nodes/flow/PhStateMachineNode.hpp>
 #include <graph/nodes/graph/PhGraphPartNode.hpp>
 #include <graph/nodes/math/PhExpressionNode.hpp>
+#include <graph/nodes/music/PhVoicesNode.hpp>
 #include <graph/run/PhGraphLibrary.hpp>
 #include <graph/run/PhGraphRunServer.hpp>
 #include <math/PhVector.hpp>
@@ -1541,11 +1542,13 @@ QVariantList buildNodeSnapshot(PhGraphContainer &container) {
     const auto *each = dynamic_cast<PhForEachNode *>(n);
     m["isEach"] = each != nullptr;
     const auto *group = dynamic_cast<PhGroupNode *>(n);
+    const auto *voices = dynamic_cast<PhVoicesNode *>(n);
     const auto *formula = dynamic_cast<PhExpressionNode *>(n);
     const PhDiagnostic status = part      ? part->status()
                                 : each    ? each->status()
                                 : machine ? machine->status()
                                 : group   ? group->status()
+                                : voices  ? voices->status()
                                 : formula ? formula->status()
                                           : PhDiagnostic();
     m["problem"] = status.severity == PhSeverity::Error ||

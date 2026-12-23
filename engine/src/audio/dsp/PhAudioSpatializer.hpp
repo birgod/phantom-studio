@@ -73,3 +73,12 @@ enum : size_t {
  * renderer cannot do.
  */
 PH_API std::unique_ptr<PhAudioSpatializer> phCreatePanningSpatializer();
+
+/**
+ * @brief For two ears with nothing between them and the sound
+ *
+ * What a head and its ears do to a sound that comes from somewhere, on the
+ * first two channels whatever the layout is: also above, below and behind. For
+ * headphones only -- over speakers the listener's own head does it again.
+ */
+PH_API std::unique_ptr<PhAudioSpatializer> phCreateHeadphoneSpatializer();

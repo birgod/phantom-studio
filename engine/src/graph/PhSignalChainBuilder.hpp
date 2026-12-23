@@ -35,6 +35,9 @@ struct PhSignalChainBuild {
  * mapping is many nodes to possibly fewer processors -- a node contributing
  * nothing simply is not there.
  *
+ * A group's nodes are in it as if they were here, but for one that is all
+ * per-sample operators, which is folded into one processor.
+ *
  * What is compiled is what reaches the outputs of one bus, as `setup` says it
  * is: a patch that plays to several is a chain for each (phSignalBuses).
  */
@@ -48,6 +51,10 @@ PH_API PhSignalChainBuild phBuildSignalChain(const PhGraphContainer &container,
 // What listens runs with the first of them.
 PH_API std::vector<std::string>
 phSignalBuses(const PhGraphContainer &container);
+
+// Why these cannot be the contents of a voice (PhVoicesNode); empty when they
+// can. What listens, or has the bus, is there once and not for each note.
+PH_API std::string phWhyNotVoice(const PhGraphContainer &container);
 
 /**
  * @brief A cheap hash of the signal topology and what each node is set to

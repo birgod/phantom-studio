@@ -786,6 +786,12 @@ type Graph.CompareNode : GraphNode
   property epsilon: double
   property operation: CompareOperation
 type Graph.ContainerNode : GraphNode
+type Graph.ControlToSignalNode : GraphNode
+  constructor()
+  property control: PlayedControl
+  property initial: float
+  property number: int
+  property smoothing: float [s]
 type Graph.ConversationMemoryNode : GraphNode
   constructor()
   method clear() -> void
@@ -1597,6 +1603,9 @@ type Graph.SignalBitcrusherNode : GraphNode
   property bits: float
   property mix: float
   property rate: float [Hz]
+type Graph.SignalChooseNode : GraphNode
+  constructor()
+  property channels: string
 type Graph.SignalClipPlayerNode : GraphNode
   constructor()
   property clip: Ref<AudioClipResource>
@@ -1685,6 +1694,10 @@ type Graph.SignalMinNode : GraphNode
   constructor()
 type Graph.SignalMixInputNode : GraphNode
   constructor()
+type Graph.SignalMixdownNode : GraphNode
+  constructor()
+  property channels: int
+  property width: float
 type Graph.SignalModuloNode : GraphNode
   constructor()
 type Graph.SignalMultiplyNode : GraphNode
@@ -1748,9 +1761,18 @@ type Graph.SignalSpatializeNode : GraphNode
   property distance: float
   property elevation: float
   property gain: float
+  property output: SignalSpatialOutput
+  property width: float
 type Graph.SignalSplitNode : GraphNode
   constructor()
   property channels: int
+type Graph.SignalSpreadNode : GraphNode
+  constructor()
+  property amount: float
+  property channels: int
+  property pattern: SignalSpreadPattern
+  property seed: int
+  property value: float
 type Graph.SignalSquareRootNode : GraphNode
   constructor()
 type Graph.SignalStateVariableNode : GraphNode
@@ -1987,6 +2009,17 @@ type Graph.VoiceActivityNode : GraphNode
 type Graph.VoiceDetectorNode : GraphNode [abstract]
   property threshold: float
 type Graph.VoiceNode : GraphNode [abstract]
+type Graph.VoiceNumberNode : GraphNode
+  constructor()
+type Graph.VoicesNode : StartableNode
+  constructor()
+  property apart: bool
+  property pedal: bool
+  property playing: int [readonly]
+  property status: Diagnostic [readonly]
+  property stealing: VoiceStealing
+  property tail: float [s]
+  property voices: int
 type Graph.VoxelizeNode : GraphNode
   constructor()
   property minPoints: int
@@ -4549,6 +4582,7 @@ type Scene3d.AnimationComponent3d : Component3d
   property targetId: string
 type Scene3d.AudioListenerComponent3d : Component3d
   constructor()
+  property headphones: bool
 type Scene3d.AudioSourceComponent3d : Component3d
   constructor()
   property bus: string
@@ -6009,6 +6043,7 @@ enum PinEdge: None=0 Rising=1 Falling=2 Both=3
 enum PinPull: None=0 Up=1 Down=2
 enum PixelFormat: Unknown=0 R8=1 RG8=2 RGB8=3 RGBA8=4 BGR8=5 BGRA8=6 R16F=7 RGBA16F=8 R32F=9 RG32F=10 RGBA32F=11 BC1_RGB=12 BC3_RGBA=13 BC3_YCoCg=14 BC4_R=15 BC3_YCoCg_BC4_A=16 NV12=17 UYVY=18 P010=19 V210=20 R16=21 RG16=22
 enum PlaybackState: Stopped=0 Playing=1 Paused=2 Ended=3
+enum PlayedControl: Controller=0 Pressure=1 PitchBend=2
 enum PluginState: Discovered=0 Disabled=1 Unsupported=2 Incompatible=3 Unresolved=4 Failed=5 Loaded=6 Active=7
 enum PointCloudEncoding: Raw=0 PointCloud2=1 Pcd=2
 enum PointShape: Square=0 Round=1 Cube=2
@@ -6053,6 +6088,8 @@ enum SignalCombType: Feedback=0 Feedforward=1 AllPass=2
 enum SignalDistortionShape: Soft=0 Hard=1 Fold=2 Wrap=3
 enum SignalFilterType: LowPass=0 HighPass=1 BandPass=2 Notch=3 AllPass=4 Peak=5 LowShelf=6 HighShelf=7
 enum SignalNoiseColor: White=0 Pink=1 Brown=2
+enum SignalSpatialOutput: Speakers=0 Headphones=1
+enum SignalSpreadPattern: Same=0 Steps=1 Even=2 Random=3 Harmonics=4
 enum SignalWaveform: Sine=0 Triangle=1 Sawtooth=2 Square=3
 enum SkinMethod: Linear=0 DualQuaternion=1
 enum SpeechWhenBusy: Queue=0 Interrupt=1
@@ -6077,6 +6114,7 @@ enum UndistortFit: SameLens=0 Inside=1 Whole=2
 enum UnsavedChanges: Refuse=0 Save=1 Discard=2
 enum VisionFormat: PNG=0 JPEG=1
 enum VoiceActivityMode: Voice=0 Hold=1
+enum VoiceStealing: Oldest=0 Quietest=1 None=2
 enum VoxelPoint: Centroid=0 Centre=1
 enum WarpMode: Keystone=0 Warp=1
 enum WarpScanFit: CameraView=0 ModelUv=1
@@ -6268,6 +6306,9 @@ node CompareNode
   input a: any
   input b: any
   output out: bool
+node ControlToSignalNode
+  input notes: events
+  output out: signal
 node ConversationMemoryNode
   output conversation: chatMemory
 node CountCrossingsNode
@@ -7020,6 +7061,9 @@ node SignalBiquadNode
 node SignalBitcrusherNode
   input in: signal
   output out: signal
+node SignalChooseNode
+  input in: signal
+  output out: signal
 node SignalClipPlayerNode
   input cue: exec
   input from: number
@@ -7113,6 +7157,9 @@ node SignalMinNode
   output out: signal
 node SignalMixInputNode
   output out: signal
+node SignalMixdownNode
+  input in: signal
+  output out: signal
 node SignalModuloNode
   input a: signal
   input b: signal
@@ -7180,6 +7227,9 @@ node SignalSplitNode
   input in: signal
   output 1: signal
   output 2: signal
+node SignalSpreadNode
+  input in: signal
+  output out: signal
 node SignalSquareRootNode
   input in: signal
   output out: signal
@@ -7497,6 +7547,12 @@ node VoiceActivityNode
   output speaking: bool
   output started: exec
   output utterance: audio
+node VoiceNumberNode
+  output number: signal
+  output position: signal
+node VoicesNode
+  input notes: events
+  output out: signal
 node VoxelizeNode
   input pointCloud: pointCloud
   output count: number

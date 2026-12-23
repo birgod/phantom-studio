@@ -1,11 +1,14 @@
 #include "graph/PhSignalChainBuilder.hpp"
 
+#include "audio/dsp/PhAudioVoices.hpp"
 #include "graph/PhContainerNode.hpp"
 #include "graph/PhGraphConnection.hpp"
 #include "graph/PhGraphContainer.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "graph/PhSignalExpressionCompiler.hpp"
+#include "graph/PhSignalExpressionNode.hpp"
 #include "graph/PhSignalGraphNode.hpp"
+#include "graph/nodes/music/PhVoicesNode.hpp"
 #include "graph/nodes/signal/PhSignalOutputNode.hpp"
 
 #include <algorithm>
@@ -73,29 +76,69 @@ int indexIn(const std::vector<PhGraphPort *> &ports, const PhGraphPort *port) {
   return at != ports.end() ? static_cast<int>(at - ports.begin()) : -1;
 }
 
-// What a node's step is called from one chain to the next.
-uint64_t stepKey(const PhGraphNode *node, bool isLoopEnd = false) {
-  const uint64_t key = std::hash<std::string>{}(node->id());
-  return std::max<uint64_t>(1, isLoopEnd ? ~key : key);
+bool hasPin(const PhGraphNode &node, bool (*is)(const PhGraphPort *)) {
+  return std::ranges::any_of(node.allPorts(), is);
 }
 
-// A group joins the signal graph when its interface carries signal, and what
-// it contributes is one processor: its contents are folded into a single
-// per-sample program rather than compiled into steps of this chain. That is
-// the whole point of a group here -- two signals meeting at one operator, and
-// a value reaching back a sample, neither of which a chain can express.
+PhSignalRole roleOf(PhGraphNode *node);
+
+// What a container is to the chain.
+enum class Within {
+  // Nothing in it makes a sound here: it runs apart, or has none.
+  Nothing,
+  // One processor: arithmetic folded into a single program that runs a sample
+  // at a time, which is what lets a value reach back by one.
+  Folded,
+  // As if its nodes were here.
+  Spliced,
+  // One processor that is its contents many times over.
+  Voices,
+};
+
+Within withinOf(const PhContainerNode &group) {
+  if (dynamic_cast<const PhVoicesNode *>(&group))
+    return Within::Voices;
+  if (group.runsApart())
+    return hasPin(group, isSignalPort) ? Within::Folded : Within::Nothing;
+  if (!hasPin(group, isSignalPort) || hasPin(group, isEventPort))
+    return Within::Spliced;
+
+  bool isArithmetic = true;
+  bool givesByNode = false;
+  for (PhGraphNode *node : group.container().nodes()) {
+    if (const auto *inside = dynamic_cast<PhContainerNode *>(node)) {
+      if (hasPin(*inside, isSignalPort) || hasPin(*inside, isEventPort))
+        isArithmetic = false;
+      continue;
+    }
+    if (!dynamic_cast<PhSignalGraphNode *>(node))
+      continue;
+    if (roleOf(node) == PhSignalRole::DeviceOutput)
+      givesByNode = true;
+    else if (roleOf(node) == PhSignalRole::Processor &&
+             !dynamic_cast<PhSignalExpressionNode *>(node))
+      isArithmetic = false;
+  }
+  if (isArithmetic)
+    return Within::Folded;
+  // An Audio Output in a group that gives a signal is a channel of what it
+  // gives, and that is a thing only a folded one has: folding it says why not.
+  const bool gives = std::ranges::any_of(group.outputs(), isSignalPort);
+  return givesByNode && gives ? Within::Folded : Within::Spliced;
+}
+
+// One that is a step of the chain itself.
 PhContainerNode *asSignalGroup(PhGraphNode *node) {
   auto *group = dynamic_cast<PhContainerNode *>(node);
   if (!group)
     return nullptr;
-  for (PhGraphPort *port : group->allPorts())
-    if (isSignalPort(port))
-      return group;
-  return nullptr;
+  const Within within = withinOf(*group);
+  return within == Within::Folded || within == Within::Voices ? group : nullptr;
 }
 
-bool isSignalUnit(PhGraphNode *node) {
-  return dynamic_cast<PhSignalGraphNode *>(node) || asSignalGroup(node);
+PhContainerNode *asSpliced(PhGraphNode *node) {
+  auto *group = dynamic_cast<PhContainerNode *>(node);
+  return group && withinOf(*group) == Within::Spliced ? group : nullptr;
 }
 
 PhSignalRole roleOf(PhGraphNode *node) {
@@ -158,42 +201,135 @@ std::unique_ptr<PhAudioProcessor> processorOf(PhGraphNode *node,
 }
 
 std::shared_ptr<const PhAudioParameters> parametersOf(PhGraphNode *node) {
+  if (const auto *voices = dynamic_cast<const PhVoicesNode *>(node))
+    return voices->voicesParameters();
   auto *signal = dynamic_cast<PhSignalGraphNode *>(node);
   return signal ? signal->parameters() : nullptr;
 }
 
-std::vector<PhGraphNode *> signalNodes(const PhGraphContainer &container) {
-  std::vector<PhGraphNode *> nodes;
-  for (PhGraphNode *node : container.nodes())
-    if (isSignalUnit(node))
-      nodes.push_back(node);
-  return nodes;
-}
+// The nodes that are steps of the chain and the links between them, those of
+// the groups that are spliced in as if they were here.
+class Patch {
+private:
+  std::vector<PhGraphNode *> _nodes;
+  std::vector<Link> _links;
+  std::map<const PhGraphNode *, uint64_t> _keys;
+  // From an input to all that is wired to it.
+  std::map<const PhGraphPort *, std::vector<const PhGraphPort *>> _wires;
+  // From a pin on one side of a spliced group's edge to the one on the other
+  // whose wires feed it.
+  std::map<const PhGraphPort *, const PhGraphPort *> _across;
 
-std::vector<Link> signalLinks(const PhGraphContainer &container) {
-  std::vector<Link> links;
-  for (PhGraphConnection *conn : container.connections()) {
-    const PhGraphPort *from = conn ? conn->fromPort() : nullptr;
-    const PhGraphPort *to = conn ? conn->toPort() : nullptr;
-    PhGraphNode *fromNode = from ? from->node() : nullptr;
-    PhGraphNode *toNode = to ? to->node() : nullptr;
-    if (isEventPort(from) && isEventPort(to)) {
-      if (dynamic_cast<PhSignalGraphNode *>(fromNode) &&
-          dynamic_cast<PhSignalGraphNode *>(toNode))
-        links.push_back({fromNode,
-                         indexIn(eventPorts(fromNode->outputs()), from), toNode,
-                         indexIn(eventPorts(toNode->inputs()), to), true});
-      continue;
+  void collect(const PhGraphContainer &container, uint64_t within) {
+    for (PhGraphNode *node : container.nodes()) {
+      uint64_t key = std::hash<std::string>{}(node->id());
+      if (within != 0)
+        key = hashInto(within, key);
+      if (const PhContainerNode *group = asSpliced(node)) {
+        for (const PhGraphInterfaceSlot &slot : group->interfaceSlots()) {
+          const PhGraphPort *outside = group->findPort(slot.externalPortId);
+          const PhGraphPort *inside = group->proxyPort(slot);
+          if (!isSignalPort(outside) && !isEventPort(outside))
+            continue;
+          if (slot.direction == PhGraphPortDirection::Input)
+            _across[inside] = outside;
+          else
+            _across[outside] = inside;
+        }
+        collect(group->container(), std::max<uint64_t>(1, key));
+      } else if (dynamic_cast<PhSignalGraphNode *>(node) ||
+                 asSignalGroup(node)) {
+        _nodes.push_back(node);
+        _keys[node] = key;
+      }
     }
-    if (!isSignalPort(from) || !isSignalPort(to))
-      continue;
-    if (fromNode && toNode && isSignalUnit(fromNode) && isSignalUnit(toNode))
-      links.push_back({fromNode,
-                       indexIn(signalPorts(fromNode->outputs()), from), toNode,
-                       indexIn(signalPorts(toNode->inputs()), to)});
+    for (PhGraphConnection *conn : container.connections()) {
+      const PhGraphPort *from = conn ? conn->fromPort() : nullptr;
+      const PhGraphPort *to = conn ? conn->toPort() : nullptr;
+      if ((isSignalPort(from) && isSignalPort(to)) ||
+          (isEventPort(from) && isEventPort(to)))
+        _wires[to].push_back(from);
+    }
   }
-  return links;
-}
+
+  // Every link into `port`, through however many edges.
+  void follow(const PhGraphPort *port, Link link,
+              std::set<const PhGraphPort *> &seen,
+              const std::map<const PhGraphPort *, int> &faces) {
+    const auto wired = _wires.find(port);
+    if (!seen.insert(port).second || wired == _wires.end())
+      return;
+    for (const PhGraphPort *from : wired->second) {
+      if (const auto across = _across.find(from); across != _across.end()) {
+        follow(across->second, link, seen, faces);
+        continue;
+      }
+      if (const auto face = faces.find(from); face != faces.end()) {
+        link.from = nullptr;
+        link.output = face->second;
+      } else {
+        link.from = from->node();
+        if (!link.from || !_keys.contains(link.from))
+          continue;
+        link.output = indexIn(link.events ? eventPorts(link.from->outputs())
+                                          : signalPorts(link.from->outputs()),
+                              from);
+      }
+      _links.push_back(link);
+    }
+  }
+
+public:
+  // `face` is the node whose contents they are, when what comes in and goes
+  // out are its pins: the links to and from it have no node at that end.
+  explicit Patch(const PhGraphContainer &container,
+                 const PhContainerNode *face = nullptr) {
+    collect(container, 0);
+
+    std::map<const PhGraphPort *, int> faces;
+    if (face)
+      for (const bool events : {false, true}) {
+        const auto ports =
+            events ? eventPorts(face->inputs()) : signalPorts(face->inputs());
+        for (size_t i = 0; i < ports.size(); ++i)
+          if (const auto *slot = face->slotForPort(ports[i]->id()))
+            faces[face->proxyPort(*slot)] = static_cast<int>(i);
+      }
+
+    const auto into = [&](const PhGraphPort *port, PhGraphNode *node, int input,
+                          bool events) {
+      std::set<const PhGraphPort *> seen;
+      Link link;
+      link.to = node;
+      link.input = input;
+      link.events = events;
+      follow(port, link, seen, faces);
+    };
+    for (PhGraphNode *node : _nodes)
+      for (const bool events : {false, true}) {
+        const auto ports =
+            events ? eventPorts(node->inputs()) : signalPorts(node->inputs());
+        for (size_t i = 0; i < ports.size(); ++i)
+          into(ports[i], node, static_cast<int>(i), events);
+      }
+    if (face)
+      for (const bool events : {false, true}) {
+        const auto ports =
+            events ? eventPorts(face->outputs()) : signalPorts(face->outputs());
+        for (size_t i = 0; i < ports.size(); ++i)
+          if (const auto *slot = face->slotForPort(ports[i]->id()))
+            into(face->proxyPort(*slot), nullptr, static_cast<int>(i), events);
+      }
+  }
+
+  const std::vector<PhGraphNode *> &nodes() const { return _nodes; }
+  const std::vector<Link> &links() const { return _links; }
+  // What a node's step is called from one chain to the next.
+  uint64_t keyOf(const PhGraphNode *node, bool isLoopEnd = false) const {
+    const uint64_t key = _keys.at(node);
+    return std::max<uint64_t>(1, isLoopEnd ? ~key : key);
+  }
+};
 
 // Whether what `node` gives comes back to its first input.
 bool isInLoop(PhGraphNode *node, const std::vector<Link> &links) {
@@ -203,7 +339,7 @@ bool isInLoop(PhGraphNode *node, const std::vector<Link> &links) {
     PhGraphNode *at = pending.back();
     pending.pop_back();
     for (const Link &link : links) {
-      if (link.from != at)
+      if (link.from != at || !link.to)
         continue;
       if (link.to == node && link.input == 0 && !link.events)
         return true;
@@ -219,41 +355,69 @@ bool playsTo(PhGraphNode *node, const std::string &bus) {
   return output ? output->bus() == bus : bus.empty();
 }
 
+// The nodes themselves, for what is asked of a graph every frame.
+template <typename Each>
+void eachSignalNode(const PhGraphContainer &container, Each &&each) {
+  for (PhGraphNode *node : container.nodes())
+    if (const PhContainerNode *group = asSpliced(node))
+      eachSignalNode(group->container(), each);
+    else if (dynamic_cast<PhSignalGraphNode *>(node))
+      each(node);
+}
+
 } // namespace
 
 std::vector<std::string> phSignalBuses(const PhGraphContainer &container) {
   std::vector<std::string> buses;
-  for (PhGraphNode *node : container.nodes()) {
+  bool listens = false;
+  eachSignalNode(container, [&](PhGraphNode *node) {
+    listens = listens || isListener(node);
     if (roleOf(node) != PhSignalRole::DeviceOutput)
-      continue;
+      return;
     const auto *output = dynamic_cast<const PhSignalOutputNode *>(node);
     const std::string bus = output ? output->bus() : std::string();
     if (std::ranges::find(buses, bus) == buses.end())
       buses.push_back(bus);
-  }
+  });
   // One that only listens still has to run somewhere.
-  if (buses.empty() && std::ranges::any_of(container.nodes(), isListener))
+  if (buses.empty() && listens)
     buses.emplace_back();
   return buses;
 }
 
 uint64_t phSignalChainSignature(const PhGraphContainer &container) {
-  uint64_t seed = 14695981039346656037ull;
+  constexpr uint64_t kNothing = 14695981039346656037ull;
+  uint64_t seed = kNothing;
 
   // Document order is the container's own, and it is what the compile falls
   // back on, so it belongs in the signature rather than being sorted away.
-  for (PhGraphNode *node : signalNodes(container)) {
-    seed = hashInto(seed, node->id());
-    seed = hashInto(seed, static_cast<uint64_t>(roleOf(node)));
-    if (auto *signal = dynamic_cast<PhSignalGraphNode *>(node))
+  for (PhGraphNode *node : container.nodes()) {
+    if (auto *signal = dynamic_cast<PhSignalGraphNode *>(node)) {
+      seed = hashInto(seed, node->id());
+      seed = hashInto(seed, static_cast<uint64_t>(roleOf(node)));
       seed = hashInto(seed, signal->processorSignature());
-    // A group's whole interior is baked into one program, so an edit anywhere
-    // inside it is a different program -- which the same walk finds.
-    if (auto *group = asSignalGroup(node)) {
-      seed = hashInto(seed, phSignalChainSignature(group->container()));
-      for (const PhGraphInterfaceSlot &slot : group->interfaceSlots())
-        seed = hashInto(seed, slot.id + slot.dataType);
+      continue;
     }
+    // An edit anywhere inside a group is another program, which the same walk
+    // finds.
+    const auto *group = dynamic_cast<PhContainerNode *>(node);
+    if (!group)
+      continue;
+    const Within within = withinOf(*group);
+    if (within == Within::Nothing)
+      continue;
+    const uint64_t inside = phSignalChainSignature(group->container());
+    if (inside == kNothing && !hasPin(*group, isSignalPort) &&
+        !hasPin(*group, isEventPort))
+      continue;
+    seed = hashInto(seed, node->id());
+    seed = hashInto(seed, static_cast<uint64_t>(within));
+    seed = hashInto(seed, inside);
+    if (const auto *voices = dynamic_cast<const PhVoicesNode *>(group))
+      seed = hashInto(seed, voices->voicesSignature());
+    for (const PhGraphInterfaceSlot &slot : group->interfaceSlots())
+      seed = hashInto(seed,
+                      slot.externalPortId + slot.proxyPortId + slot.dataType);
   }
   for (PhGraphConnection *conn : container.connections()) {
     const PhGraphPort *from = conn ? conn->fromPort() : nullptr;
@@ -267,16 +431,104 @@ uint64_t phSignalChainSignature(const PhGraphContainer &container) {
   return seed;
 }
 
+std::string phWhyNotVoice(const PhGraphContainer &container) {
+  std::string why;
+  eachSignalNode(container, [&](PhGraphNode *node) {
+    if (!why.empty())
+      return;
+    if (roleOf(node) != PhSignalRole::Processor)
+      why =
+          std::format("\"{}\" is for the whole mix: take the sound in and out "
+                      "of a voice through its Graph Input and Output.",
+                      node->name());
+    else if (isListener(node))
+      why = std::format("\"{}\" would hear every voice at once: put it after "
+                        "the voices.",
+                        node->name());
+  });
+  return why;
+}
+
+namespace {
+
+// Of the contents of a node, what its pins bring in: how wide each signal is,
+// and whether there is one.
+struct Face {
+  const PhContainerNode *node = nullptr;
+  std::vector<int> widths;
+  std::vector<bool> connected;
+};
+
+PhSignalChainBuild build(const PhGraphContainer &container,
+                         const PhAudioProcessSetup &setup,
+                         const std::string &bus, const Face *face);
+
+// The contents of a Voices once for each of them, and how wide each output is.
+struct VoicesBuild {
+  std::unique_ptr<PhAudioProcessor> processor;
+  std::vector<int> widths;
+  std::string error;
+};
+VoicesBuild buildVoices(const PhVoicesNode &node, PhAudioProcessSetup setup,
+                        const std::vector<PhAudioChain::Port> &inputs,
+                        const std::vector<int> &widths) {
+  VoicesBuild result;
+  if (const std::string why = phWhyNotVoice(node.container()); !why.empty()) {
+    result.error = std::format("\"{}\": {}", node.name(), why);
+    return result;
+  }
+  Face face{&node, widths, {}};
+  for (const PhAudioChain::Port &input : inputs)
+    face.connected.push_back(input.connected);
+
+  std::vector<std::unique_ptr<PhAudioChain>> voices;
+  for (int i = 0; i < node.voices(); ++i) {
+    setup.voice = i;
+    setup.voices = node.voices();
+    PhSignalChainBuild one = build(node.container(), setup, {}, &face);
+    if (!one.error.empty()) {
+      result.error = std::format("\"{}\": {}", node.name(), one.error);
+      return result;
+    }
+    voices.push_back(std::move(one.chain));
+  }
+  for (const int output : voices.front()->edge().outputs)
+    result.widths.push_back(voices.front()->bufferChannels(output) *
+                            (node.isApart() ? node.voices() : 1));
+  result.processor = std::make_unique<PhAudioVoicesProcessor>(
+      std::move(voices), node.isApart(), node.playingCount());
+  return result;
+}
+
+} // namespace
+
 PhSignalChainBuild phBuildSignalChain(const PhGraphContainer &container,
                                       const PhAudioProcessSetup &setup,
                                       const std::string &bus) {
-  PhSignalChainBuild result;
+  PhSignalChainBuild result = build(container, setup, bus, nullptr);
   result.signature = phSignalChainSignature(container);
+  if (result.chain)
+    result.chain->prepare(setup);
+  return result;
+}
 
-  const std::vector<PhGraphNode *> nodes = signalNodes(container);
-  const std::vector<Link> links = signalLinks(container);
+namespace {
 
+// Not prepared yet: a voice is told which one it is as it is.
+PhSignalChainBuild build(const PhGraphContainer &container,
+                         const PhAudioProcessSetup &setup,
+                         const std::string &bus, const Face *face) {
+  PhSignalChainBuild result;
+
+  const Patch patch(container, face ? face->node : nullptr);
+  const std::vector<PhGraphNode *> &nodes = patch.nodes();
+  const std::vector<Link> &links = patch.links();
+
+  // What is heard: the outputs to the bus, or what is wired to the pins.
   std::vector<PhGraphNode *> outputs;
+  for (const Link &link : links)
+    if (!link.to && link.from)
+      outputs.push_back(link.from);
   for (PhGraphNode *node : nodes)
     if (roleOf(node) == PhSignalRole::DeviceOutput && playsTo(node, bus))
       outputs.push_back(node);
@@ -284,7 +536,8 @@ PhSignalChainBuild phBuildSignalChain(const PhGraphContainer &container,
   // What listens runs once, with the first of the buses: twice would be two
   // recordings of one thing.
   std::vector<PhGraphNode *> listeners;
-  if (const std::vector<std::string> buses = phSignalBuses(container);
+  if (const std::vector<std::string> buses =
+          face ? std::vector<std::string>() : phSignalBuses(container);
       !buses.empty() && buses.front() == bus)
     std::ranges::copy_if(nodes, std::back_inserter(listeners), isListener);
 
@@ -293,7 +546,7 @@ PhSignalChainBuild phBuildSignalChain(const PhGraphContainer &container,
   // No destination, no program. This is what leaves the engine's own mix alone
   // until a patch says otherwise -- adding a filter should not silence
   // everything just because nothing yet says where its output goes.
-  if (outputs.empty() && listeners.empty()) {
+  if (!face && outputs.empty() && listeners.empty()) {
     result.chain = std::move(chain);
     return result;
   }
@@ -312,7 +565,8 @@ PhSignalChainBuild phBuildSignalChain(const PhGraphContainer &container,
       if (!found.insert(node).second)
         continue;
       for (const Link &link : feeders[node])
-        pending.push_back(link.from);
+        if (link.from)
+          pending.push_back(link.from);
     }
     return found;
   };
@@ -386,12 +640,34 @@ PhSignalChainBuild phBuildSignalChain(const PhGraphContainer &container,
   // And where it plays, by event pin.
   std::map<PhGraphNode *, std::vector<int>> eventsOf;
 
+  // What comes in over the edge is given by no node. A pin nothing is wired to
+  // outside is one nothing is wired to in here.
+  PhAudioChain::Edge edge;
+  std::vector<PhAudioChain::Port> edgeInputs;
+  if (face) {
+    for (size_t i = 0; i < face->widths.size(); ++i) {
+      edge.inputs.push_back(chain->addBuffer(face->widths[i]));
+      edgeInputs.push_back(
+          {edge.inputs.back(), static_cast<bool>(face->connected[i])});
+    }
+    const size_t events = eventPorts(face->node->inputs()).size();
+    for (size_t i = 0; i < events; ++i)
+      edge.eventInputs.push_back(chain->addEventBuffer());
+    eventsOf[nullptr] = edge.eventInputs;
+  }
+
   const auto resolveInput = [&](PhGraphNode *node,
                                 int input) -> PhAudioChain::Port {
     std::vector<int> sources;
     for (const Link &link : feeders[node]) {
       if (link.events || link.input != input)
         continue;
+      if (!link.from) {
+        if (const auto &pin = edgeInputs[static_cast<size_t>(link.output)];
+            pin.connected)
+          sources.push_back(pin.buffer);
+        continue;
+      }
       const auto it = busesOf.find(link.from);
       if (it == busesOf.end() || it->second.empty())
         continue;
@@ -426,7 +702,8 @@ PhSignalChainBuild phBuildSignalChain(const PhGraphContainer &container,
   };
   const auto wireEvents = [&](PhGraphNode *node) {
     PhAudioChain::Events events;
-    events.inputs.resize(eventPorts(node->inputs()).size());
+    events.inputs.resize(
+        eventPorts(node ? node->inputs() : face->node->outputs()).size());
     for (const Link &link : feeders[node]) {
       if (!link.events || link.input < 0)
         continue;
@@ -434,7 +711,7 @@ PhSignalChainBuild phBuildSignalChain(const PhGraphContainer &container,
         events.inputs[static_cast<size_t>(link.input)].push_back(
             it->second[static_cast<size_t>(link.output)]);
     }
-    const size_t count = eventPorts(node->outputs()).size();
+    const size_t count = node ? eventPorts(node->outputs()).size() : 0;
     for (size_t i = 0; i < count; ++i)
       events.outputs.push_back(chain->addEventBuffer());
     if (count > 0)
@@ -499,7 +776,8 @@ PhSignalChainBuild phBuildSignalChain(const PhGraphContainer &container,
         PhSignalLoopEnds ends = signal->createLoopEnds(own);
         const std::vector<int> buffers = addBuffers(widths);
         chain->addProcess(std::move(ends.read), resolveInputs(node, 1), buffers,
-                          parametersOf(node), stepKey(node), wireEvents(node));
+                          parametersOf(node), patch.keyOf(node),
+                          wireEvents(node));
         busesOf[node] = buffers;
         loopEnds.push_back({node, std::move(ends.write)});
         break;
@@ -514,15 +792,23 @@ PhSignalChainBuild phBuildSignalChain(const PhGraphContainer &container,
       for (const PhAudioChain::Port &input : inputs)
         if (input.connected)
           widest = std::max(widest, chain->bufferChannels(input.buffer));
-      const std::vector<int> widths =
-          outputWidths(node, inputWidths, widest, deviceChannels);
-
       PhAudioProcessSetup own = setup;
       own.inputChannels = sumOf(inputWidths);
-      own.outputChannels = sumOf(widths);
 
       std::string failure;
-      auto processor = processorOf(node, own, failure);
+      std::vector<int> widths;
+      std::unique_ptr<PhAudioProcessor> processor;
+      if (const auto *voices = dynamic_cast<PhVoicesNode *>(node)) {
+        own.outputChannels = deviceChannels;
+        VoicesBuild many = buildVoices(*voices, own, inputs, inputWidths);
+        processor = std::move(many.processor);
+        widths = std::move(many.widths);
+        failure = std::move(many.error);
+      } else {
+        widths = outputWidths(node, inputWidths, widest, deviceChannels);
+        own.outputChannels = sumOf(widths);
+        processor = processorOf(node, own, failure);
+      }
       if (!failure.empty()) {
         result.error = failure;
         return result;
@@ -534,7 +820,8 @@ PhSignalChainBuild phBuildSignalChain(const PhGraphContainer &container,
       }
       const std::vector<int> buffers = addBuffers(widths);
       chain->addProcess(std::move(processor), inputs, buffers,
-                        parametersOf(node), stepKey(node), wireEvents(node));
+                        parametersOf(node), patch.keyOf(node),
+                        wireEvents(node));
       busesOf[node] = buffers;
       break;
     }
@@ -543,7 +830,22 @@ PhSignalChainBuild phBuildSignalChain(const PhGraphContainer &container,
   for (LoopEnd &end : loopEnds)
     chain->addProcess(std::move(end.write), {resolveInput(end.node, 0)},
                       std::vector<int>{}, parametersOf(end.node),
-                      stepKey(end.node, true));
+                      patch.keyOf(end.node, true));
+
+  if (face) {
+    const size_t signals = signalPorts(face->node->outputs()).size();
+    for (size_t i = 0; i < signals; ++i) {
+      const PhAudioChain::Port given =
+          resolveInput(nullptr, static_cast<int>(i));
+      edge.outputs.push_back(given.buffer);
+    }
+    const PhAudioChain::Events given = wireEvents(nullptr);
+    for (const std::vector<int> &sources : given.inputs)
+      edge.eventOutputs.push_back(sources);
+    chain->setEdge(std::move(edge));
+    result.chain = std::move(chain);
+    return result;
+  }
 
   // Always a fresh bus at the device's width, even for a single contributor:
   // what reaches the destination may be one channel, and the device is not,
@@ -557,7 +859,8 @@ PhSignalChainBuild phBuildSignalChain(const PhGraphContainer &container,
     chain->setOutputBuffer(finalBus);
   }
 
-  chain->prepare(setup);
   result.chain = std::move(chain);
   return result;
 }
+
+} // namespace

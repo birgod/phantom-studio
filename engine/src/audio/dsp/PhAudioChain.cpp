@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <cmath>
 #include <cstdint>
 #include <utility>
 #include <vector>
@@ -52,6 +53,9 @@ struct Buffer {
   std::vector<float *> planes;
 };
 
+// Who plays what comes in over the edge.
+constexpr uint64_t kOutside = ~uint64_t{0};
+
 // Whether every sample is a number, looked at without branching so that a block
 // costs next to nothing.
 bool allNumbers(const float *samples, int count) {
@@ -77,6 +81,11 @@ struct PhAudioChain::Impl {
   // thread is changing chains.
   std::vector<std::pair<uint64_t, size_t>> keyed;
 
+  PhAudioChain::Edge edge;
+
+  // Every step, once. `n` is no more than a block.
+  void run(int n, const PhAudioTransport &transport);
+
   bool validBuffer(int buffer) const {
     return buffer >= 0 && buffer < static_cast<int>(buffers.size());
   }
@@ -92,6 +101,87 @@ struct PhAudioChain::Impl {
     }
   }
 };
+
+void PhAudioChain::Impl::run(int n, const PhAudioTransport &transport) {
+  for (Step &step : steps) {
+    switch (step.kind) {
+    case Step::Kind::Clear: {
+      if (!validBuffer(step.a))
+        break;
+      Buffer &buffer = buffers[step.a];
+      for (int c = 0; c < buffer.channels; ++c)
+        std::fill_n(buffer.planes[c], n, 0.0f);
+      break;
+    }
+    case Step::Kind::Sum: {
+      if (!validBuffer(step.a) || !validBuffer(step.b))
+        break;
+      const Buffer &src = buffers[step.a];
+      Buffer &dst = buffers[step.b];
+      if (src.channels == 1) {
+        // One channel is a position, not a left: it belongs everywhere.
+        for (int c = 0; c < dst.channels; ++c)
+          for (int f = 0; f < n; ++f)
+            dst.planes[c][f] += src.planes[0][f];
+        break;
+      }
+      const int shared = std::min(src.channels, dst.channels);
+      for (int c = 0; c < shared; ++c)
+        for (int f = 0; f < n; ++f)
+          dst.planes[c][f] += src.planes[c][f];
+      break;
+    }
+    case Step::Kind::Process: {
+      PhAudioProcessBlock block;
+      block.input = step.inputPlanes.data();
+      block.output = step.outputPlanes.data();
+      block.inputChannels = static_cast<int>(step.inputPlanes.size());
+      block.outputChannels = static_cast<int>(step.outputPlanes.size());
+      block.inputPorts = step.inputPorts.data();
+      block.outputPorts = step.outputPorts.data();
+      block.inputPortCount = static_cast<int>(step.inputPorts.size());
+      block.outputPortCount = static_cast<int>(step.outputPorts.size());
+      block.frames = n;
+      block.transport = transport;
+      for (size_t i = 0; i < step.eventSources.size(); ++i) {
+        PhAudioEventList &put = *step.eventsPut[i];
+        put.clear();
+        if (step.silences[i]) {
+          step.silences[i] = 0;
+          PhAudioEvent silence;
+          silence.type = PhAudioEventType::Silence;
+          put.add(silence);
+        }
+        for (const int source : step.eventSources[i])
+          put.add(*events[source]);
+      }
+      for (PhAudioEventList *output : step.eventOutputLists)
+        output->clear();
+      block.eventInputs = step.eventInputs.data();
+      block.eventOutputs = step.eventOutputLists.data();
+      block.eventInputCount = static_cast<int>(step.eventInputs.size());
+      block.eventOutputCount = static_cast<int>(step.eventOutputLists.size());
+      if (step.parameters) {
+        step.parameters->read(step.parameterValues.data(),
+                              step.parameterValues.size());
+        block.params = step.parameterValues.data();
+        block.paramCount = static_cast<int>(step.parameterValues.size());
+      }
+      step.processor->process(block);
+      // One sample that is no number would stay in every filter and echo
+      // after it for good, and take the bus with it. The node starts over.
+      if (!std::ranges::all_of(step.outputPlanes, [n](const float *plane) {
+            return allNumbers(plane, n);
+          })) {
+        for (float *plane : step.outputPlanes)
+          std::fill_n(plane, n, 0.0f);
+        step.processor->reset();
+      }
+      break;
+    }
+    }
+  }
+}
 
 PhAudioChain::PhAudioChain() : _impl(std::make_unique<Impl>()) {}
 
@@ -186,6 +276,8 @@ size_t PhAudioChain::stepCount() const { return _impl->steps.size(); }
 void PhAudioChain::setInputBuffer(int buffer) { _impl->inputBuffer = buffer; }
 void PhAudioChain::setOutputBuffer(int buffer) { _impl->outputBuffer = buffer; }
 void PhAudioChain::setAddsToInput(bool adds) { _impl->addsToInput = adds; }
+void PhAudioChain::setEdge(Edge edge) { _impl->edge = std::move(edge); }
+const PhAudioChain::Edge &PhAudioChain::edge() const { return _impl->edge; }
 bool PhAudioChain::takesInput() const {
   return _impl->validBuffer(_impl->inputBuffer);
 }
@@ -233,6 +325,10 @@ void PhAudioChain::prepare(const PhAudioProcessSetup &setup) {
         for (const int output : other.eventOutputs)
           if (std::ranges::find(sources, output) != sources.end())
             players.push_back(other.key);
+      // And whoever plays into the chain it is in.
+      for (const int input : _impl->edge.eventInputs)
+        if (std::ranges::find(sources, input) != sources.end())
+          players.push_back(kOutside);
       std::ranges::sort(players);
     }
     step.silences.assign(step.eventSources.size(), 0);
@@ -310,84 +406,7 @@ bool PhAudioChain::processInterleaved(float *io, int channels, int frames,
           std::fill_n(in[c], n, 0.0f);
     }
 
-    for (Step &step : _impl->steps) {
-      switch (step.kind) {
-      case Step::Kind::Clear: {
-        if (!_impl->validBuffer(step.a))
-          break;
-        Buffer &buffer = _impl->buffers[step.a];
-        for (int c = 0; c < buffer.channels; ++c)
-          std::fill_n(buffer.planes[c], n, 0.0f);
-        break;
-      }
-      case Step::Kind::Sum: {
-        if (!_impl->validBuffer(step.a) || !_impl->validBuffer(step.b))
-          break;
-        const Buffer &src = _impl->buffers[step.a];
-        Buffer &dst = _impl->buffers[step.b];
-        if (src.channels == 1) {
-          // One channel is a position, not a left: it belongs everywhere.
-          for (int c = 0; c < dst.channels; ++c)
-            for (int f = 0; f < n; ++f)
-              dst.planes[c][f] += src.planes[0][f];
-          break;
-        }
-        const int shared = std::min(src.channels, dst.channels);
-        for (int c = 0; c < shared; ++c)
-          for (int f = 0; f < n; ++f)
-            dst.planes[c][f] += src.planes[c][f];
-        break;
-      }
-      case Step::Kind::Process: {
-        PhAudioProcessBlock block;
-        block.input = step.inputPlanes.data();
-        block.output = step.outputPlanes.data();
-        block.inputChannels = static_cast<int>(step.inputPlanes.size());
-        block.outputChannels = static_cast<int>(step.outputPlanes.size());
-        block.inputPorts = step.inputPorts.data();
-        block.outputPorts = step.outputPorts.data();
-        block.inputPortCount = static_cast<int>(step.inputPorts.size());
-        block.outputPortCount = static_cast<int>(step.outputPorts.size());
-        block.frames = n;
-        block.transport = transport.after(offset);
-        for (size_t i = 0; i < step.eventSources.size(); ++i) {
-          PhAudioEventList &put = *step.eventsPut[i];
-          put.clear();
-          if (step.silences[i]) {
-            step.silences[i] = 0;
-            PhAudioEvent silence;
-            silence.type = PhAudioEventType::Silence;
-            put.add(silence);
-          }
-          for (const int source : step.eventSources[i])
-            put.add(*_impl->events[source]);
-        }
-        for (PhAudioEventList *output : step.eventOutputLists)
-          output->clear();
-        block.eventInputs = step.eventInputs.data();
-        block.eventOutputs = step.eventOutputLists.data();
-        block.eventInputCount = static_cast<int>(step.eventInputs.size());
-        block.eventOutputCount = static_cast<int>(step.eventOutputLists.size());
-        if (step.parameters) {
-          step.parameters->read(step.parameterValues.data(),
-                                step.parameterValues.size());
-          block.params = step.parameterValues.data();
-          block.paramCount = static_cast<int>(step.parameterValues.size());
-        }
-        step.processor->process(block);
-        // One sample that is no number would stay in every filter and echo
-        // after it for good, and take the bus with it. The node starts over.
-        if (!std::ranges::all_of(step.outputPlanes, [n](const float *plane) {
-              return allNumbers(plane, n);
-            })) {
-          for (float *plane : step.outputPlanes)
-            std::fill_n(plane, n, 0.0f);
-          step.processor->reset();
-        }
-        break;
-      }
-      }
-    }
+    _impl->run(n, transport.after(offset));
 
     if (_impl->validBuffer(_impl->outputBuffer)) {
       float *const *out = _impl->buffers[_impl->outputBuffer].planes.data();
@@ -399,4 +418,47 @@ bool PhAudioChain::processInterleaved(float *io, int channels, int frames,
     }
   }
   return true;
+}
+
+float PhAudioChain::processBlock(const PhAudioProcessBlock &block) {
+  const int n = std::min(block.frames, _impl->setup.blockSize);
+  if (n <= 0)
+    return 0.0f;
+  const Edge &edge = _impl->edge;
+
+  for (size_t i = 0; i < edge.inputs.size(); ++i) {
+    Buffer &buffer = _impl->buffers[edge.inputs[i]];
+    const PhAudioPort pin = block.inputPort(static_cast<int>(i));
+    for (int c = 0; c < buffer.channels; ++c)
+      if (c < pin.channels)
+        std::copy_n(block.input[pin.first + c], n, buffer.planes[c]);
+      else
+        std::fill_n(buffer.planes[c], n, 0.0f);
+  }
+  for (size_t i = 0; i < edge.eventInputs.size(); ++i) {
+    PhAudioEventList &events = *_impl->events[edge.eventInputs[i]];
+    events.clear();
+    events.add(block.eventsIn(static_cast<int>(i)));
+  }
+
+  _impl->run(n, block.transport);
+
+  float highest = 0.0f;
+  for (size_t i = 0; i < edge.outputs.size(); ++i) {
+    const Buffer &buffer = _impl->buffers[edge.outputs[i]];
+    const PhAudioPort pin = block.outputPort(static_cast<int>(i));
+    for (int c = 0; c < std::min(buffer.channels, pin.channels); ++c) {
+      const float *from = buffer.planes[c];
+      float *to = block.output[pin.first + c];
+      for (int f = 0; f < n; ++f) {
+        highest = std::max(highest, std::abs(from[f]));
+        to[f] += from[f];
+      }
+    }
+  }
+  for (size_t i = 0; i < edge.eventOutputs.size(); ++i)
+    if (PhAudioEventList *out = block.eventsOut(static_cast<int>(i)))
+      for (const int source : edge.eventOutputs[i])
+        out->add(*_impl->events[source]);
+  return highest;
 }

@@ -133,6 +133,38 @@ TEST_F(PhAudio3dTest, DistanceIsMeasuredFromTheListenerNotTheOrigin) {
   scene.unload();
 }
 
+TEST_F(PhAudio3dTest, OnHeadphonesBothEarsHearWhatIsToTheSide) {
+  PhScene3d scene;
+  PhNode3d *listenerNode = scene.createNode("Listener");
+  auto ears = std::make_shared<PhAudioListenerComponent3d>();
+  listenerNode->addComponent(ears);
+  PhNode3d *sourceNode = scene.createNode("Source");
+  auto source = std::make_shared<PhAudioSourceComponent3d>();
+  sourceNode->addComponent(source);
+  source->setClip(constantClip(server->format().sampleRate));
+  source->setLoop(true);
+  scene.load();
+  scene.start();
+  sourceNode->transform().setPosition(PhVector3f(3.0f, 0.0f, 0.0f));
+  source->onUpdate(0.0);
+  const auto room = settle();
+  EXPECT_LT(room.first, 0.7f * room.second);
+
+  // What does not move at all goes around the head without loss.
+  ears->setHeadphones(true);
+  source->onUpdate(0.0);
+  const auto head = settle();
+  EXPECT_GT(head.first, 0.1f);
+  EXPECT_NEAR(head.first, head.second, 1e-3f);
+
+  ears->setHeadphones(false);
+  source->onUpdate(0.0);
+  EXPECT_NEAR(settle().second, room.second, 1e-3f);
+
+  scene.stop();
+  scene.unload();
+}
+
 TEST_F(PhAudio3dTest, WithoutAListenerTheSoundStillPlays) {
   PhScene3d scene;
   PhNode3d *sourceNode = scene.createNode("Source");

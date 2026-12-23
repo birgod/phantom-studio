@@ -103,6 +103,17 @@ public:
   // a patch that only listens to what comes in, and plays something else.
   void setAddsToInput(bool adds);
 
+  // The ends of a chain that is a part of another: by pin, the buffers that
+  // what comes in lands in, and those that go out. No step writes the first.
+  struct Edge {
+    std::vector<int> inputs;
+    std::vector<int> outputs;
+    std::vector<int> eventInputs;
+    std::vector<std::vector<int>> eventOutputs; // any number play into one
+  };
+  void setEdge(Edge edge);
+  const Edge &edge() const;
+
   // Allocate the buffers and tell every processor the format. Must be called
   // before the chain is handed to the audio thread.
   void prepare(const PhAudioProcessSetup &setup);
@@ -126,6 +137,11 @@ public:
   // `transport` is where the music is at the first frame.
   bool processInterleaved(float *io, int channels, int frames,
                           const PhAudioTransport &transport = {});
+
+  // Runs one block, no longer than it was prepared for, between the pins of
+  // `block` and the edge. What it gives is added to what the outputs have.
+  // Returns the highest sample of it.
+  float processBlock(const PhAudioProcessBlock &block);
 
   // Each step goes on from where the step of the same key in `previous`, which
   // is not run again, was. Before the first block. One that other nodes play

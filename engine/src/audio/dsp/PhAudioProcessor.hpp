@@ -19,8 +19,17 @@ struct PhAudioProcessSetup {
   int blockSize = 128;
   int inputChannels = 2;
   int outputChannels = 2;
+  // Which of how many it is, of what is there once for each note
+  // (PhAudioVoicesProcessor): chance is not the same in all of them.
+  int voice = 0;
+  int voices = 1;
 
-  bool operator==(const PhAudioProcessSetup &) const = default;
+  // Whether what was made for the one fits the other.
+  bool operator==(const PhAudioProcessSetup &other) const {
+    return sampleRate == other.sampleRate && blockSize == other.blockSize &&
+           inputChannels == other.inputChannels &&
+           outputChannels == other.outputChannels;
+  }
 };
 
 // Which of a block's channels belong to one pin. A processor with several

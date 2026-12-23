@@ -35,6 +35,8 @@
 #include <graph/nodes/signal/PhSignalPanNode.hpp>
 #include <graph/nodes/signal/PhSignalRecorderNode.hpp>
 #include <graph/nodes/signal/PhSignalReverbNode.hpp>
+#include <graph/nodes/signal/PhSignalSpatializeNode.hpp>
+#include <graph/nodes/signal/PhSignalSpreadNodes.hpp>
 #include <graph/nodes/signal/PhSignalStateVariableNode.hpp>
 #include <reflection/PhPropertyInfo.hpp>
 #include <reflection/PhTypeInfo.hpp>
@@ -1208,4 +1210,155 @@ TEST_F(PhSignalPlayingTest, NoSettingAndNoSoundBreaksANode) {
     }
   }
   EXPECT_GT(tried, 4 * 35);
+}
+
+// --- Many channels ----------------------------------------------------------
+
+namespace {
+
+// What each of `channels` is after `frames`, once it has settled.
+std::vector<float> channelsOf(Patch &patch, PhGraphNode *from, int channels,
+                              int frames = kRate / 10) {
+  std::vector<float> values;
+  auto *choose = patch.add<PhSignalChooseNode>();
+  patch.wire(from, "out", choose, "in");
+  patch.wire(choose, "out", patch.out, "in");
+  for (int c = 0; c < channels; ++c) {
+    choose->setChannels(std::format("{} 0", c + 1));
+    patch.compile();
+    values.push_back(left(patch.play(frames), frames - 1));
+  }
+  return values;
+}
+
+} // namespace
+
+TEST(PhSignalNodesTest, ValuesAreLaidOutOverChannels) {
+  const auto laid = [](PhSignalSpreadPattern pattern, int seed = 1) {
+    Patch patch;
+    auto *spread = patch.add<PhSignalSpreadNode>();
+    spread->setChannels(3);
+    spread->setPattern(pattern);
+    spread->setValue(60.0f);
+    spread->setAmount(1.0f);
+    spread->setSeed(seed);
+    auto *more = patch.add<PhSignalConstantNode>();
+    more->setValue(40.0f);
+    patch.wire(more, "out", spread, "in");
+    return channelsOf(patch, spread, 3);
+  };
+  using Pattern = PhSignalSpreadPattern;
+  const auto near = [](const std::vector<float> &got,
+                       const std::vector<float> &wanted) {
+    for (size_t i = 0; i < wanted.size(); ++i)
+      EXPECT_NEAR(got[i], wanted[i], 1e-2) << i;
+  };
+  near(laid(Pattern::Same), {100.0f, 100.0f, 100.0f});
+  near(laid(Pattern::Steps), {100.0f, 101.0f, 102.0f});
+  near(laid(Pattern::Even), {99.5f, 100.0f, 100.5f});
+  near(laid(Pattern::Harmonics), {100.0f, 200.0f, 300.0f});
+  const auto chance = laid(Pattern::Random);
+  for (const float value : chance)
+    EXPECT_NEAR(value, 100.0f, 1.0f);
+  EXPECT_NE(chance[0], chance[1]);
+  EXPECT_EQ(chance, laid(Pattern::Random)) << "the same each time";
+  EXPECT_NE(chance, laid(Pattern::Random, 2));
+}
+
+TEST(PhSignalNodesTest, ManyFrequenciesAreManyOscillators) {
+  Patch patch;
+  auto *spread = patch.add<PhSignalSpreadNode>();
+  spread->setChannels(4);
+  spread->setPattern(PhSignalSpreadPattern::Harmonics);
+  spread->setValue(300.0f);
+  auto *oscillator = patch.add<PhSignalOscillatorNode>();
+  oscillator->setFrequency(0.0f);
+  auto *mixdown = patch.add<PhSignalMixdownNode>();
+  mixdown->setChannels(1);
+  patch.wire(spread, "out", oscillator, "fm");
+  patch.wire(oscillator, "out", mixdown, "in");
+  patch.wire(mixdown, "out", patch.out, "in");
+  const Sound sound = patch.play(kRate);
+  for (const double hz : {300.0, 600.0, 900.0, 1200.0})
+    EXPECT_NEAR(strength(sound, hz), 0.25, 0.01) << hz;
+  EXPECT_LT(strength(sound, 1500.0), 0.01);
+}
+
+TEST(PhSignalNodesTest, AGateForEachChannelIsAnEnvelopeForEach) {
+  Patch patch;
+  auto *one = patch.add<PhSignalConstantNode>();
+  one->setValue(1.0f);
+  auto *zero = patch.add<PhSignalConstantNode>();
+  zero->setValue(0.0f);
+  auto *merge = patch.add<PhSignalMergeNode>();
+  auto *envelope = patch.add<PhSignalEnvelopeNode>();
+  envelope->setSustain(1.0f);
+  patch.wire(one, "out", merge, "1");
+  patch.wire(zero, "out", merge, "2");
+  patch.wire(merge, "out", envelope, "gate");
+  patch.wire(envelope, "out", patch.out, "in");
+  const Sound sound = patch.play(kRate);
+  EXPECT_FLOAT_EQ(left(sound, kRate - 1), 1.0f);
+  EXPECT_FLOAT_EQ(right(sound, kRate - 1), 0.0f);
+}
+
+TEST(PhSignalNodesTest, AMixdownLaysChannelsFromFirstToLast) {
+  Patch patch;
+  auto *spread = patch.add<PhSignalSpreadNode>();
+  spread->setChannels(3);
+  spread->setPattern(PhSignalSpreadPattern::Steps); // 0, 1 and 2
+  auto *mixdown = patch.add<PhSignalMixdownNode>();
+  patch.wire(spread, "out", mixdown, "in");
+  patch.wire(mixdown, "out", patch.out, "in");
+  Sound sound = patch.play(kRate);
+  const double each = 1.0 / std::sqrt(3.0);
+  const double half = std::numbers::sqrt2 / 2.0;
+  EXPECT_NEAR(left(sound, kRate - 1), half * each, 1e-4);
+  EXPECT_NEAR(right(sound, kRate - 1), (half + 2.0) * each, 1e-4);
+  mixdown->setWidth(0.0f);
+  sound = patch.play(kRate);
+  EXPECT_NEAR(left(sound, kRate - 1), 3.0 * half * each, 1e-4);
+  EXPECT_NEAR(left(sound, kRate - 1), right(sound, kRate - 1), 1e-4);
+}
+
+TEST(PhSignalNodesTest, ChannelsAreChosenByNumber) {
+  const auto chosen = [](const char *text, int channels) {
+    Patch patch;
+    auto *spread = patch.add<PhSignalSpreadNode>();
+    spread->setChannels(8);
+    spread->setPattern(PhSignalSpreadPattern::Steps);
+    spread->setValue(1.0f); // each channel is its number
+    auto *choose = patch.add<PhSignalChooseNode>();
+    choose->setChannels(text);
+    EXPECT_EQ(choose->outputChannels(8, 2), channels) << text;
+    patch.wire(spread, "out", choose, "in");
+    return channelsOf(patch, choose, channels);
+  };
+  using Numbers = std::vector<float>;
+  EXPECT_EQ(chosen("2 1", 2), (Numbers{2, 1}));
+  EXPECT_EQ(chosen("1, 3, 5-8", 6), (Numbers{1, 3, 5, 6, 7, 8}));
+  EXPECT_EQ(chosen("3-1 0 12", 5), (Numbers{3, 2, 1, 0, 0}));
+  EXPECT_EQ(chosen("1 - 3", 3), (Numbers{1, 2, 3}));
+  EXPECT_EQ(chosen("", 1), (Numbers{0}));
+}
+
+// --- Places -----------------------------------------------------------------
+
+TEST(PhSignalNodesTest, ACrowdIsLaidOutOnAnArc) {
+  Patch patch;
+  auto *ones = patch.add<PhSignalSpreadNode>();
+  ones->setChannels(2);
+  ones->setPattern(PhSignalSpreadPattern::Steps); // 0 and 1
+  auto *place = patch.add<PhSignalSpatializeNode>();
+  patch.wire(ones, "out", place, "in");
+  patch.wire(place, "out", patch.out, "in");
+  Sound sound = patch.play(kRate);
+  EXPECT_NEAR(left(sound, kRate - 1), right(sound, kRate - 1), 1e-4)
+      << "one sound, ahead";
+  place->setWidth(2.0f * std::numbers::pi_v<float> / 3.0f);
+  patch.compile();
+  sound = patch.play(kRate);
+  EXPECT_NEAR(left(sound, kRate - 1), 0.0f, 1e-4);
+  EXPECT_NEAR(right(sound, kRate - 1), std::numbers::sqrt2 / 2.0, 1e-4)
+      << "the second is where the right speaker is";
 }

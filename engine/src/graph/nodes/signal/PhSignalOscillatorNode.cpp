@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <vector>
 
 namespace {
 
@@ -39,7 +40,7 @@ double turn(double phase) { return phase - std::floor(phase); }
 class OscillatorProcessor : public PhAudioProcessor {
 private:
   PhSignalWaveform _waveform;
-  double _phase = 0.0; // 0..1, one turn per period
+  std::vector<double> _phases; // 0..1, one turn per period; of each channel
   bool _begun = false; // before the first sample there is nothing to jump from
   int _sampleRate = 48000;
 
@@ -49,16 +50,18 @@ public:
 
   void prepare(const PhAudioProcessSetup &setup) override {
     _sampleRate = std::max(1, setup.sampleRate);
+    _phases.assign(static_cast<size_t>(std::max(0, setup.outputChannels)), 0.0);
   }
 
   void reset() override {
-    _phase = 0.0;
+    std::ranges::fill(_phases, 0.0);
     _begun = false;
   }
 
   void takeOver(PhAudioProcessor &previous) override {
-    if (const auto *from = dynamic_cast<OscillatorProcessor *>(&previous)) {
-      _phase = from->_phase;
+    if (auto *from = dynamic_cast<OscillatorProcessor *>(&previous);
+        from && from->_phases.size() == _phases.size()) {
+      _phases.swap(from->_phases);
       _begun = from->_begun;
     }
   }
@@ -69,15 +72,27 @@ public:
     const float frequency = phParameter(block, kParamFrequency);
     const float amplitude = phParameter(block, kParamAmplitude);
     const double width = phParameter(block, kParamPulseWidth);
-    const float *fm = phPinChannel(block, block.inputPort(0), 0);
-    const float *pm = phPinChannel(block, block.inputPort(1), 0);
+    const bool begun = _begun;
+    _begun = true;
+    const int channels =
+        std::min(block.outputChannels, static_cast<int>(_phases.size()));
+    for (int c = 0; c < channels; ++c)
+      run(block, c, begun, frequency, amplitude, width);
+  }
+
+private:
+  // A source overwrites: what is on its input bus is not its business.
+  void run(const PhAudioProcessBlock &block, int channel, bool begun,
+           float frequency, float amplitude, double width) {
+    const float *fm = phPinChannel(block, block.inputPort(0), channel);
+    const float *pm = phPinChannel(block, block.inputPort(1), channel);
+    double &at = _phases[static_cast<size_t>(channel)];
 
     for (int f = 0; f < block.frames; ++f) {
       const double step =
           (static_cast<double>(frequency) + (fm ? fm[f] : 0.0f)) / _sampleRate;
-      const double phase = pm ? turn(_phase + pm[f]) : _phase;
-      const double softened = _begun ? step : 0.0;
-      _begun = true;
+      const double phase = pm ? turn(at + pm[f]) : at;
+      const double softened = begun || f > 0 ? step : 0.0;
       float value = 0.0f;
       switch (_waveform) {
       case PhSignalWaveform::Sine:
@@ -97,13 +112,8 @@ public:
                                    softenedJump(turn(phase - width), softened));
         break;
       }
-      value *= amplitude;
-
-      // A source overwrites: what is on its input bus is not its business.
-      for (int c = 0; c < block.outputChannels; ++c)
-        block.output[c][f] = value;
-
-      _phase = std::isfinite(step) ? turn(_phase + step) : 0.0;
+      block.output[channel][f] = value * amplitude;
+      at = std::isfinite(step) ? turn(at + step) : 0.0;
     }
   }
 };
@@ -190,8 +200,11 @@ uint64_t PhSignalOscillatorNode::processorSignature() const {
   return static_cast<uint64_t>(_impl->waveform);
 }
 
-int PhSignalOscillatorNode::outputChannels(int, int) const {
-  return 1; // a tone has no left and right until something places it
+// A tone has no left and right until something places it; a frequency for each
+// of many channels is a tone in each.
+int PhSignalOscillatorNode::outputPortChannels(int, std::span<const int> inputs,
+                                               int) const {
+  return inputs.empty() ? 1 : std::ranges::max(inputs);
 }
 
 PH_REGISTRATION {
@@ -210,7 +223,8 @@ PH_REGISTRATION {
       .typeMeta(PhMeta::LiveOnly)
       .typeMeta(PhMeta::Description,
                 "Makes a tone. What comes in at fm is added to its frequency, "
-                "in hertz, and at pm to its phase, in turns.")
+                "in hertz, and at pm to its phase, in turns. Many channels "
+                "coming in are as many tones.")
       .property("waveform", &PhSignalOscillatorNode::waveform,
                 &PhSignalOscillatorNode::setWaveform)
       .property("frequency", &PhSignalOscillatorNode::frequency,

@@ -208,6 +208,15 @@ set_target_properties(PhMusicNodesTest PROPERTIES
 )
 ph_gtest_discover_tests(PhMusicNodesTest)
 
+add_executable(PhVoicesTest ${CMAKE_CURRENT_SOURCE_DIR}/PhVoicesTest.cpp)
+target_link_libraries(PhVoicesTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+set_target_properties(PhVoicesTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+ph_gtest_discover_tests(PhVoicesTest)
+
 add_executable(PhAudio3dTest ${CMAKE_CURRENT_SOURCE_DIR}/PhAudio3dTest.cpp)
 target_link_libraries(PhAudio3dTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 set_target_properties(PhAudio3dTest PROPERTIES

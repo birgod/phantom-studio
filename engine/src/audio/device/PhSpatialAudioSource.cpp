@@ -18,6 +18,7 @@ struct PhSpatialAudioSource::Impl {
   int sampleRate = 48000;
   int channels = 2;
 
+  bool headphones = false;
   std::unique_ptr<PhAudioSpatializer> spatializer;
   std::unique_ptr<PhAudioProcessor> processor;
   PhAudioSpeakerLayout layout;
@@ -37,7 +38,8 @@ struct PhSpatialAudioSource::Impl {
 
   void rebuild() {
     if (!spatializer)
-      spatializer = phCreatePanningSpatializer();
+      spatializer = headphones ? phCreateHeadphoneSpatializer()
+                               : phCreatePanningSpatializer();
     processor = spatializer->createSourceProcessor(layout);
 
     blockFrames = static_cast<int>(kScratchSeconds * sampleRate);
@@ -59,11 +61,12 @@ struct PhSpatialAudioSource::Impl {
 };
 
 PhSpatialAudioSource::PhSpatialAudioSource(PhAudioSource *inner, int sampleRate,
-                                           int channels)
+                                           int channels, bool headphones)
     : _impl(std::make_unique<Impl>()) {
   _impl->inner = inner;
   _impl->sampleRate = std::max(1, sampleRate);
   _impl->channels = std::max(1, channels);
+  _impl->headphones = headphones;
   _impl->layout = phDefaultSpeakerLayout(_impl->channels);
   _impl->rebuild();
 

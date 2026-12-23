@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <vector>
 
 namespace {
 
@@ -18,10 +19,13 @@ private:
 
   std::shared_ptr<const Triggers> _triggers;
   uint32_t _seen;
-  Stage _stage = Stage::Away;
-  bool _wasOpen = false;
-  bool _struck = false; // by a trigger: away once it is up
-  double _level = 0.0;
+  struct Shape {
+    Stage stage = Stage::Away;
+    bool wasOpen = false;
+    bool struck = false; // by a trigger: away once it is up
+    double level = 0.0;
+  };
+  std::vector<Shape> _shapes; // of each channel
   int _sampleRate = 48000;
 
   // A curve that is all but there in `seconds`.
@@ -35,26 +39,20 @@ public:
 
   void prepare(const PhAudioProcessSetup &setup) override {
     _sampleRate = std::max(1, setup.sampleRate);
+    _shapes.assign(static_cast<size_t>(std::max(0, setup.outputChannels)), {});
   }
 
-  void reset() override {
-    _stage = Stage::Away;
-    _wasOpen = false;
-    _level = 0.0;
-  }
+  void reset() override { std::ranges::fill(_shapes, Shape{}); }
 
   void takeOver(PhAudioProcessor &previous) override {
-    if (const auto *from = dynamic_cast<EnvelopeProcessor *>(&previous)) {
+    if (auto *from = dynamic_cast<EnvelopeProcessor *>(&previous);
+        from && from->_shapes.size() == _shapes.size()) {
       _seen = from->_seen;
-      _stage = from->_stage;
-      _wasOpen = from->_wasOpen;
-      _struck = from->_struck;
-      _level = from->_level;
+      _shapes.swap(from->_shapes);
     }
   }
 
   void process(const PhAudioProcessBlock &block) override {
-    const float *gate = phPinChannel(block, block.inputPort(0), 0);
     const bool held = phParameter(block, 4) != 0.0f;
     const double rise =
         1.0 /
@@ -66,41 +64,47 @@ public:
     if (const uint32_t now = _triggers->load(std::memory_order_acquire);
         now != _seen) {
       _seen = now;
-      _stage = Stage::Attack;
-      _struck = true;
+      for (Shape &shape : _shapes) {
+        shape.stage = Stage::Attack;
+        shape.struck = true;
+      }
     }
 
-    for (int f = 0; f < block.frames; ++f) {
-      const bool open = held || (gate && gate[f] > 0.0f);
-      if (open && !_wasOpen) {
-        _stage = Stage::Attack;
-        _struck = false;
-      }
-      if (!open && !_struck)
-        _stage = Stage::Away;
-      _wasOpen = open;
-
-      switch (_stage) {
-      case Stage::Attack:
-        _level += rise;
-        if (_level >= 1.0) {
-          _level = 1.0;
-          _stage = open ? Stage::Hold : Stage::Away;
-          _struck = false;
+    const int channels =
+        std::min(block.outputChannels, static_cast<int>(_shapes.size()));
+    for (int c = 0; c < channels; ++c) {
+      const float *gate = phPinChannel(block, block.inputPort(0), c);
+      Shape &shape = _shapes[static_cast<size_t>(c)];
+      for (int f = 0; f < block.frames; ++f) {
+        const bool open = held || (gate && gate[f] > 0.0f);
+        if (open && !shape.wasOpen) {
+          shape.stage = Stage::Attack;
+          shape.struck = false;
         }
-        break;
-      case Stage::Hold:
-        _level += (sustain - _level) * decay;
-        break;
-      case Stage::Away:
-        _level -= _level * release;
-        if (_level < 1e-5)
-          _level = 0.0;
-        break;
+        if (!open && !shape.struck)
+          shape.stage = Stage::Away;
+        shape.wasOpen = open;
+
+        switch (shape.stage) {
+        case Stage::Attack:
+          shape.level += rise;
+          if (shape.level >= 1.0) {
+            shape.level = 1.0;
+            shape.stage = open ? Stage::Hold : Stage::Away;
+            shape.struck = false;
+          }
+          break;
+        case Stage::Hold:
+          shape.level += (sustain - shape.level) * decay;
+          break;
+        case Stage::Away:
+          shape.level -= shape.level * release;
+          if (shape.level < 1e-5)
+            shape.level = 0.0;
+          break;
+        }
+        block.output[c][f] = static_cast<float>(shape.level);
       }
-      const auto value = static_cast<float>(_level);
-      for (int c = 0; c < block.outputChannels; ++c)
-        block.output[c][f] = value;
     }
   }
 };
@@ -131,7 +135,10 @@ PhSignalEnvelopeNode::createProcessor(const PhAudioProcessSetup &) const {
   return std::make_unique<EnvelopeProcessor>(_impl->triggers);
 }
 
-int PhSignalEnvelopeNode::outputChannels(int, int) const { return 1; }
+// One for each channel of the gate.
+int PhSignalEnvelopeNode::outputChannels(int inputChannels, int) const {
+  return inputChannels;
+}
 
 PH_REGISTRATION {
   PhType<PhSignalEnvelopeNode>("SignalEnvelopeNode")

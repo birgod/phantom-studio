@@ -22,4 +22,6 @@ public:
 
   std::unique_ptr<PhAudioProcessor>
   createProcessor(const PhAudioProcessSetup &setup) const override;
+  int outputPortChannels(int output, std::span<const int> inputs,
+                         int deviceChannels) const override;
 };

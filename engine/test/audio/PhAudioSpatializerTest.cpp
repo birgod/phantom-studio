@@ -257,3 +257,119 @@ TEST(PhAudioSpatializerTest, DistanceAttenuatesButNeverDividesByZero) {
   // Closer than a metre does not keep getting louder: the roof stays on.
   EXPECT_NEAR(levelAt(0.0f), 1.0f, 0.01f);
 }
+
+// ── Headphones ──────────────────────────────────────────────────────────────
+
+namespace {
+
+// What the two ears are given of a click, from a direction.
+struct Ears {
+  std::vector<float> left;
+  std::vector<float> right;
+};
+Ears heard(float azimuth, float elevation = 0.0f, float distance = 1.0f) {
+  constexpr int kFrames = 4096;
+  auto processor = phCreateHeadphoneSpatializer()->createSourceProcessor({});
+  processor->prepare(setupFor(2));
+  const float params[PhSpatialParamCount] = {azimuth, elevation, distance,
+                                             1.0f};
+  std::vector<float> click(kFrames, 0.0f);
+  click[0] = 1.0f;
+  Ears ears{std::vector<float>(kFrames), std::vector<float>(kFrames)};
+  const float *in = click.data();
+  float *out[2] = {ears.left.data(), ears.right.data()};
+  PhAudioProcessBlock block;
+  block.input = &in;
+  block.output = out;
+  block.inputChannels = 1;
+  block.outputChannels = 2;
+  block.frames = kFrames;
+  block.params = params;
+  block.paramCount = PhSpatialParamCount;
+  processor->process(block);
+  return ears;
+}
+int firstHeard(const std::vector<float> &ear) {
+  const auto at = std::ranges::find_if(
+      ear, [](float sample) { return std::abs(sample) > 0.05f; });
+  return static_cast<int>(at - ear.begin());
+}
+double energy(const std::vector<float> &ear) {
+  double sum = 0.0;
+  for (const float sample : ear)
+    sum += sample * sample;
+  return sum;
+}
+double difference(const Ears &a, const Ears &b) {
+  double sum = 0.0;
+  for (size_t i = 0; i < a.left.size(); ++i)
+    sum += std::abs(a.left[i] - b.left[i]) + std::abs(a.right[i] - b.right[i]);
+  return sum;
+}
+
+} // namespace
+
+TEST(PhAudioHeadphonesTest, TheNearerEarHearsItSoonerAndLouder) {
+  const Ears right = heard(kPi / 2.0f);
+  // Around a head 17.5 cm wide: about two thirds of a millisecond.
+  EXPECT_NEAR(firstHeard(right.left) - firstHeard(right.right), 31, 3);
+  EXPECT_GT(energy(right.right), 4.0 * energy(right.left));
+
+  const Ears left = heard(-kPi / 2.0f);
+  for (size_t i = 0; i < left.left.size(); ++i)
+    ASSERT_NEAR(left.left[i], right.right[i], 1e-5) << "the same, mirrored";
+}
+
+TEST(PhAudioHeadphonesTest, AheadBothEarsHearTheSame) {
+  const Ears ahead = heard(0.0f);
+  for (size_t i = 0; i < ahead.left.size(); ++i)
+    ASSERT_NEAR(ahead.left[i], ahead.right[i], 1e-6);
+  EXPECT_NEAR(energy(heard(0.0f, 0.0f, 2.0f).left), energy(ahead.left) / 4.0,
+              1e-4)
+      << "twice as far is half as loud";
+}
+
+TEST(PhAudioHeadphonesTest, AboveAndBehindAreNotAhead) {
+  // No difference between the ears tells these apart: the echoes do.
+  const Ears ahead = heard(0.0f);
+  EXPECT_GT(difference(ahead, heard(kPi)), 0.5);
+  EXPECT_GT(difference(ahead, heard(0.0f, kPi / 2.0f)), 0.5);
+  EXPECT_GT(difference(heard(kPi), heard(0.0f, kPi / 2.0f)), 0.5);
+}
+
+TEST(PhAudioHeadphonesTest, MovingAroundTheHeadDoesNotClick) {
+  auto processor = phCreateHeadphoneSpatializer()->createSourceProcessor({});
+  PhAudioProcessSetup setup = setupFor(2);
+  setup.blockSize = 128;
+  processor->prepare(setup);
+  std::vector<float> tone(128);
+  std::vector<float> left(128);
+  std::vector<float> right(128);
+  const float *in = tone.data();
+  float *out[2] = {left.data(), right.data()};
+  float last = 0.0f;
+  float steepest = 0.0f;
+  for (int b = 0; b < 400; ++b) {
+    for (int f = 0; f < 128; ++f)
+      tone[static_cast<size_t>(f)] = std::sin(
+          2.0f * kPi * 200.0f * static_cast<float>(b * 128 + f) / 48000.0f);
+    // From side to side all at once, and under the feet.
+    const float params[PhSpatialParamCount] = {
+        b % 80 < 40 ? 1.5f : -1.5f, b % 160 < 80 ? 0.0f : -1.55f, 1.0f, 1.0f};
+    PhAudioProcessBlock block;
+    block.input = &in;
+    block.output = out;
+    block.inputChannels = 1;
+    block.outputChannels = 2;
+    block.frames = 128;
+    block.params = params;
+    block.paramCount = PhSpatialParamCount;
+    processor->process(block);
+    for (const float sample : left) {
+      ASSERT_TRUE(std::isfinite(sample));
+      steepest = std::max(steepest, std::abs(sample - last));
+      last = sample;
+    }
+  }
+  EXPECT_LT(steepest, 0.08f) << "a sine of this is 0.03 at its steepest";
+}

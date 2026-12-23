@@ -106,6 +106,7 @@ private:
   std::array<double, 17> _bends{};
   size_t _channel = 0;
   bool _began = false; // whether a note has ever been played
+  bool _open = false;  // the gate, a sample ago
   bool _breathes = false;
   int _sampleRate = 48000;
 
@@ -129,7 +130,8 @@ private:
         std::copy(_held.begin() + 1, _held.end(), _held.begin());
         --_count;
       }
-      _breathes = _count > 0 && !legato;
+      // Also when the last one ends as this one begins.
+      _breathes = _open && !legato;
       _held[_count++] = {event.note, event.number, event.value, channel};
       goTo(_held[_count - 1], _began, glide);
       _began = true;
@@ -190,7 +192,8 @@ public:
       }
       block.output[0][f] = _began ? hertz : 0.0f;
       // Closed for a sample between two notes, for an envelope to begin again.
-      block.output[1][f] = _count > 0 && !_breathes ? 1.0f : 0.0f;
+      _open = _count > 0 && !_breathes;
+      block.output[1][f] = _open ? 1.0f : 0.0f;
       block.output[2][f] = _velocity;
       _breathes = false;
     }

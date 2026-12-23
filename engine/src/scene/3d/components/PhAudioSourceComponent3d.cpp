@@ -39,6 +39,7 @@ struct PhAudioSourceComponent3d::Impl {
   std::unique_ptr<PhSpatialAudioSource> placed;
   PhAudioServer *server = nullptr;
   std::string bus;
+  bool headphones = false;
 
   // Put the player's voice in the mix, panned across the bus it names. Built
   // at that bus's width, since the speakers a sound is placed among are the
@@ -48,7 +49,8 @@ struct PhAudioSourceComponent3d::Impl {
     if (!server || !player.voice())
       return;
     placed = std::make_unique<PhSpatialAudioSource>(
-        player.voice(), server->format().sampleRate, server->busChannels(bus));
+        player.voice(), server->format().sampleRate, server->busChannels(bus),
+        headphones);
     server->addSource(placed.get(), bus);
   }
 
@@ -173,6 +175,15 @@ void PhAudioSourceComponent3d::onUpdate(double deltaTime) {
   auto *scene = dynamic_cast<PhScene3d *>(node()->scene());
   PhAudioListenerComponent3d *listener =
       scene ? findListener(scene->rootNode()) : nullptr;
+
+  // Put on or taken off, they are another way of placing it.
+  if (const bool headphones = listener && listener->headphones();
+      headphones != _impl->headphones) {
+    _impl->headphones = headphones;
+    _impl->place();
+    if (!_impl->placed)
+      return;
+  }
 
   const PhVector3f source = worldPos(node()->worldMatrix());
 

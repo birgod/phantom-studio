@@ -26,8 +26,10 @@ private:
 
 public:
   // `inner` is pulled for one channel and stays owned by the caller, which
-  // must outlive this.
-  PhSpatialAudioSource(PhAudioSource *inner, int sampleRate, int channels);
+  // must outlive this. For `headphones` it is as two ears hear it, on the first
+  // two channels, rather than between speakers.
+  PhSpatialAudioSource(PhAudioSource *inner, int sampleRate, int channels,
+                       bool headphones = false);
   ~PhSpatialAudioSource() override;
 
   PhSpatialAudioSource(const PhSpatialAudioSource &) = delete;

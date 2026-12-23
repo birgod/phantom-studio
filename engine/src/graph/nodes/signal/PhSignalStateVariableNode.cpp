@@ -103,6 +103,13 @@ PhSignalStateVariableNode::createProcessor(const PhAudioProcessSetup &) const {
   return std::make_unique<StateVariableProcessor>();
 }
 
+// One sound swept in many ways is many sounds.
+int PhSignalStateVariableNode::outputPortChannels(int,
+                                                  std::span<const int> inputs,
+                                                  int) const {
+  return inputs.empty() ? 1 : std::ranges::max(inputs);
+}
+
 PH_REGISTRATION {
   PhType<PhSignalStateVariableNode>("SignalStateVariableNode")
       .module("Graph")

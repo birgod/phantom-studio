@@ -15,12 +15,16 @@
 #include <graph/PhGraphContainer.hpp>
 #include <graph/PhGraphPort.hpp>
 #include <graph/PhSignalChainBuilder.hpp>
+#include <graph/nodes/graph/PhGraphInputNode.hpp>
+#include <graph/nodes/graph/PhGraphOutputNode.hpp>
 #include <graph/nodes/music/PhClockNodes.hpp>
 #include <graph/nodes/music/PhNoteBridgeNodes.hpp>
 #include <graph/nodes/music/PhNoteClipNodes.hpp>
 #include <graph/nodes/music/PhNoteEffectNodes.hpp>
 #include <graph/nodes/music/PhSequencerNodes.hpp>
+#include <graph/nodes/music/PhVoicesNode.hpp>
 #include <graph/nodes/signal/PhSignalClipPlayerNode.hpp>
+#include <graph/nodes/signal/PhSignalEnvelopeNode.hpp>
 #include <graph/nodes/signal/PhSignalOperatorNodes.hpp>
 #include <graph/nodes/signal/PhSignalOutputNode.hpp>
 #include <os/PhFile.hpp>
@@ -1056,6 +1060,52 @@ TEST_F(PhMusicPlayingTest, ADrumIsOnTheBeat) {
     EXPECT_EQ(hits[i] - hits[i - 1], rate / 5) << i;
   EXPECT_NEAR(heard[hits[0]] + heard[hits[1]], 0.75f, 0.01f)
       << "as hard as the notes are";
+}
+
+TEST_F(PhMusicPlayingTest, AChordIsPlayedByAGraph) {
+  auto *voices = add<PhVoicesNode>();
+  const auto inside = [&](std::shared_ptr<PhGraphNode> node) {
+    return voices->addNode(std::move(node));
+  };
+  PhGraphNode *in = nullptr;
+  PhGraphNode *out = nullptr;
+  for (PhGraphNode *node : voices->container().nodes())
+    (dynamic_cast<PhGraphInputNode *>(node) ? in : out) = node;
+  auto *gate = inside(std::make_shared<PhNotesToSignalNode>());
+  auto *envelope = static_cast<PhSignalEnvelopeNode *>(
+      inside(std::make_shared<PhSignalEnvelopeNode>()));
+  envelope->setDecay(0.01f);
+  envelope->setSustain(0.1f);
+  envelope->setRelease(0.01f);
+  auto &contents = voices->container();
+  ASSERT_TRUE(
+      contents.connect(in->findOutput("notes"), gate->findInput("notes")));
+  ASSERT_TRUE(
+      contents.connect(gate->findOutput("gate"), envelope->findInput("gate")));
+  ASSERT_TRUE(
+      contents.connect(envelope->findOutput("out"), out->findInput("out")));
+  wire(voices, "out", add<PhSignalOutputNode>(), "in");
+  std::vector<PhPlayNoteNode *> plays;
+  for (const int note : {60, 64, 67}) {
+    plays.push_back(add<PhPlayNoteNode>());
+    plays.back()->setNote(note);
+    plays.back()->setLength("");
+    wire(plays.back(), "notes", voices, "notes");
+  }
+  run();
+  step(256);
+  EXPECT_EQ(voices->playing(), 0);
+  for (PhPlayNoteNode *play : plays)
+    pulse(play, "play");
+  EXPECT_NEAR(step(rate / 10).back(), 0.3f, 1e-3f) << "an envelope for each";
+  EXPECT_EQ(voices->playing(), 3);
+  pulse(plays[0], "release");
+  EXPECT_NEAR(step(rate / 2).back(), 0.2f, 1e-3f);
+  EXPECT_EQ(voices->playing(), 2);
+  pulse(plays[1], "release");
+  pulse(plays[2], "release");
+  EXPECT_NEAR(step(rate / 2).back(), 0.0f, 1e-3f);
+  EXPECT_EQ(voices->playing(), 0);
 }
 
 TEST_F(PhMusicPlayingTest, TheGraphPlaysNotesAndHearsThem) {
