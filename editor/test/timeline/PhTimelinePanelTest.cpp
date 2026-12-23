@@ -67,6 +67,13 @@ protected:
     model.setSelection(selection.current());
 
     ASSERT_TRUE(theme.load("dark"));
+    // What the controls' style reads it as.
+    qmlRegisterSingletonType<QObject>(
+        "Phantom", 1, 0, "Theme",
+        [this](QQmlEngine *, QJSEngine *) -> QObject * {
+          QQmlEngine::setObjectOwnership(&theme, QQmlEngine::CppOwnership);
+          return &theme;
+        });
     engine.rootContext()->setContextProperty("theme", &theme);
     engine.rootContext()->setContextProperty("timelineModel", &model);
     QQmlComponent component(&engine,
@@ -100,8 +107,17 @@ protected:
     settle();
   }
 
-  QQuickItem *box(const char *name) {
-    return panel->findChild<QQuickItem *>(name);
+  // As it is shown: a row of a list is no child object of the panel.
+  QQuickItem *box(const QString &name) const {
+    return under(panel.get(), name);
+  }
+  static QQuickItem *under(QQuickItem *item, const QString &name) {
+    if (item->objectName() == name)
+      return item;
+    for (QQuickItem *child : item->childItems())
+      if (QQuickItem *found = under(child, name))
+        return found;
+    return nullptr;
   }
   // Picks a row, as its popup does.
   void pick(QQuickItem *box, int row) {
@@ -164,6 +180,32 @@ TEST_F(PhTimelinePanelTest, AMarkerIsToldWhatToDoInTheBar) {
   if (const QString file = qEnvironmentVariable("PH_PANEL_IMAGE");
       !file.isEmpty())
     EXPECT_TRUE(window.grabWindow().save(file));
+}
+
+TEST_F(PhTimelinePanelTest, ATrackIsMarkedAndThenRecordedOn) {
+  QQuickItem *record = box("record");
+  ASSERT_NE(record, nullptr);
+  EXPECT_GT(record->height(), 10.0);
+  EXPECT_FALSE(record->isEnabled()) << "nothing to record on";
+  model.addTrack(0, "Moves");
+  settle();
+  QQuickItem *mark = box("trackRecord1");
+  ASSERT_NE(mark, nullptr);
+  EXPECT_FALSE(box("trackRecord0")->isVisible()) << "a Marker track";
+  QMetaObject::invokeMethod(mark, "clicked");
+  settle();
+  EXPECT_TRUE(timeline->timeline().tracks()[1].record);
+  EXPECT_TRUE(record->isEnabled());
+  QMetaObject::invokeMethod(record, "clicked");
+  settle();
+  EXPECT_TRUE(timeline->recording());
+  EXPECT_TRUE(model.recording());
+  if (const QString file = qEnvironmentVariable("PH_PANEL_IMAGE");
+      !file.isEmpty())
+    EXPECT_TRUE(window.grabWindow().save(file));
+  QMetaObject::invokeMethod(record, "clicked");
+  settle();
+  EXPECT_FALSE(timeline->recording());
 }
 
 int main(int argc, char **argv) {

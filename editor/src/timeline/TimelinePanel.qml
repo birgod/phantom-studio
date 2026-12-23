@@ -79,6 +79,7 @@ Rectangle {
     readonly property bool editable: timelineModel.hasTarget && !timelineModel.readOnly
     // Clips and tracks can be arranged: a clip owner's one clip cannot.
     readonly property bool arrangeable: editable && !timelineModel.single
+    readonly property bool canRecord: arrangeable && trackData.some(function (t) { return t.record; })
 
     readonly property real viewWidth: Math.max(lanesView.width, 1)
     // What the lanes span: the timeline, its clips and the playhead.
@@ -104,6 +105,21 @@ Rectangle {
     readonly property var selectedClipData: selectedTrackData && selClip >= 0
                                             && selClip < selectedTrackData.clips.length
                                             ? selectedTrackData.clips[selClip] : null
+
+    // What is recorded on, and whether it is being recorded.
+    component RecordDot: Item {
+        property bool on: false
+        property bool faint: false
+        implicitWidth: 10; implicitHeight: 10
+        Rectangle {
+            anchors.centerIn: parent
+            width: 10; height: 10; radius: 5
+            opacity: parent.faint ? 0.4 : 1
+            color: parent.on ? theme.color.timeline.recording : "transparent"
+            border.width: 1.5
+            border.color: parent.on ? theme.color.timeline.recording : theme.color.timeline.trackName
+        }
+    }
 
     function xOf(time) { return time * pxPerSec; }
     function timeOfX(px) { return Math.max(0, px / pxPerSec); }
@@ -474,6 +490,17 @@ Rectangle {
             onClicked: timelineModel.stop()
         }
         PhButton {
+            objectName: "record"
+            anchors.verticalCenter: parent.verticalCenter
+            width: 34
+            enabled: timelineModel.recording || root.canRecord
+            contentItem: RecordDot { on: timelineModel.recording; faint: !parent.enabled }
+            toolTip: timelineModel.recording ? "Stop recording"
+                   : enabled ? "Record: what is changed while it plays becomes keys, on the ● tracks"
+                             : "Mark an Animation track with ● to record on it"
+            onClicked: timelineModel.setRecording(!timelineModel.recording)
+        }
+        PhButton {
             anchors.verticalCenter: parent.verticalCenter
             text: "+ Track"
             enabled: root.arrangeable
@@ -765,7 +792,7 @@ Rectangle {
                                 }
                                 Item {
                                     anchors.verticalCenter: parent.verticalCenter
-                                    width: parent.width - 64
+                                    width: parent.width - (trackRecord.visible ? 92 : 64)
                                     height: root.laneH - 4
 
                                     Column {
@@ -812,6 +839,16 @@ Rectangle {
                                         onActiveFocusChanged: if (!activeFocus && visible) root.renamingTrack = -1
                                         Keys.onEscapePressed: { root.renamingTrack = -1; root.forceActiveFocus(); }
                                     }
+                                }
+                                PhButton {
+                                    id: trackRecord
+                                    objectName: "trackRecord" + index
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 24; height: 20
+                                    visible: headerGroup.animation && root.arrangeable
+                                    contentItem: RecordDot { on: modelData.record === true }
+                                    toolTip: modelData.record ? "Recorded on" : "Record what its keyed properties do"
+                                    onClicked: timelineModel.setTrackRecord(modelData.index, !modelData.record)
                                 }
                                 PhButton {
                                     anchors.verticalCenter: parent.verticalCenter

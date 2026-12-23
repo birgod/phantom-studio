@@ -1,11 +1,13 @@
 #include "animation/PhTimelinePlayer.hpp"
 
+#include "animation/PhAnimationValueAdapter.hpp"
 #include "reflection/PhVariant.hpp"
 #include "scene/PhScene.hpp"
 #include "scene/PhSceneTransport.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <numeric>
 #include <utility>
 
 namespace {
@@ -30,6 +32,8 @@ const std::string kMusic = "\x01music";
 
 void PhTimelinePlayer::setTimeline(PhTimeline timeline) {
   _timeline = std::move(timeline);
+  if (_overlay)
+    overlayTakes();
 }
 
 void PhTimelinePlayer::setTimelineOverride(const PhTimeline *timeline) {
@@ -305,6 +309,7 @@ void PhTimelinePlayer::cueAt(double time) {
 // Start everything the playhead is over on `clock`, and count from there.
 void PhTimelinePlayer::go(double clock) {
   _starting = false;
+  _moved = true;
   _anchorClock = clock;
   _anchorTime = _time;
   // A marker the playhead starts on is played through, but for one that
@@ -517,6 +522,10 @@ void PhTimelinePlayer::cueJump(const Turn &turn, double time) {
 void PhTimelinePlayer::evaluate(PhScene *scene) {
   resolve(scene);
   const double clock = now();
+  _moved = false;
+  // As things are before they move on.
+  const Readings readings = readWatched();
+  const double before = _time;
   if (_chase)
     chase(clock);
   if (_starting) {
@@ -539,18 +548,30 @@ void PhTimelinePlayer::evaluate(PhScene *scene) {
   updateRanges(_state == PhPlaybackState::Playing && !_starting &&
                clock >= _anchorClock);
 
+  if (records()) {
+    if (!_moved && _time >= before)
+      record(readings);
+    if (_moved || _time < before || _state != PhPlaybackState::Playing)
+      endTakes();
+  }
   applyAnimationTracks(scene);
+  if (records())
+    watch(scene);
   dispatchActivation();
 }
 
 void PhTimelinePlayer::applyAnimationTracks(PhScene *scene) {
-  const PhTimeline &tl = activeTimeline();
+  const PhTimeline &tl = _overlay ? *_overlay : activeTimeline();
   for (size_t i = 0; i < tl.tracks().size(); ++i) {
     const std::string &target = tl.tracks()[i].target;
     if (target.empty() || tl.tracks()[i].kind != PhTimelineTrackKind::Animation)
       continue;
     for (const auto &sample : tl.sampleTrack(i, _time)) {
       if (!sample.value.isValid())
+        continue;
+      // It is somebody else's now.
+      if (const auto it = _watched.find(Watched{target, sample.path});
+          it != _watched.end() && it->second.touched)
         continue;
       PhAnimationBinding &binding =
           _trackBindings.try_emplace({target, sample.path}, sample.path, target)
@@ -646,6 +667,152 @@ void PhTimelinePlayer::chase(double clock) {
     drift = std::remainder(drift, dur);
   if (std::abs(drift) > _chaseTolerance)
     playAt(clock + lead, wrap(target + lead * c->speed));
+}
+
+// ── Recording ───────────────────────────────────────────────────────────────
+
+double PhTimelinePlayer::duration() const {
+  const PhTimeline &timeline = activeTimeline();
+  if (records() && !_loop && timeline.duration() <= 0.0 &&
+      _state == PhPlaybackState::Playing) {
+    double other = 0.0;
+    bool any = false;
+    for (const PhTimelineTrack &track : timeline.tracks()) {
+      any |= track.record;
+      if (!track.record)
+        for (const PhTimelineClip &clip : track.clips)
+          other = std::max(other, clip.start + clip.footprint());
+    }
+    if (any && other <= 0.0)
+      return 0.0;
+  }
+  return timeline.effectiveDuration();
+}
+
+void PhTimelinePlayer::setRecording(bool recording) {
+  if (_recording == recording)
+    return;
+  if (!recording)
+    endTakes();
+  _watched.clear();
+  _recording = recording;
+}
+
+std::vector<PhTimelineTake> PhTimelinePlayer::takeRecorded() {
+  _overlay.reset();
+  return std::exchange(_takes, {});
+}
+
+std::vector<double> PhTimelinePlayer::numbersOf(const Watched &key,
+                                                const Watch &watch) const {
+  const auto binding = _trackBindings.find(key);
+  if (binding == _trackBindings.end())
+    return {};
+  const PhVariant value = binding->second.read();
+  if (!value.isValid())
+    return {};
+  const auto *adapter = PhAnimationAdapterRegistry::find(watch.take.typeName);
+  if (!adapter)
+    adapter = PhAnimationAdapterRegistry::scalarFallback();
+  std::vector<double> numbers(static_cast<size_t>(adapter->channelCount()));
+  // A member that is plain data is a list of its numbers.
+  if (const auto list = value.getAs<std::vector<PhVariant>>()) {
+    for (size_t i = 0; i < std::min(numbers.size(), list->size()); ++i)
+      numbers[i] = (*list)[i].toReal();
+    return numbers;
+  }
+  adapter->decompose(value, numbers);
+  return numbers;
+}
+
+PhTimelinePlayer::Readings PhTimelinePlayer::readWatched() const {
+  Readings readings;
+  if (records() && _state == PhPlaybackState::Playing && !_starting)
+    for (const auto &[key, watch] : _watched)
+      readings[key] = numbersOf(key, watch);
+  return readings;
+}
+
+void PhTimelinePlayer::record(const Readings &readings) {
+  for (auto &[key, watch] : _watched) {
+    const auto reading = readings.find(key);
+    if (reading == readings.end() || reading->second.empty())
+      continue;
+    std::vector<double> numbers = reading->second;
+    const std::vector<double> &last =
+        watch.touched ? watch.take.samples.back().numbers : watch.last.numbers;
+    if (last.size() != numbers.size())
+      continue;
+    if (!watch.touched) {
+      bool same = true;
+      for (size_t i = 0; i < numbers.size(); ++i)
+        same &= std::abs(numbers[i] - last[i]) <=
+                1e-6 * std::max(1.0, std::abs(last[i]));
+      if (same)
+        continue;
+      watch.touched = true;
+      watch.take.samples = {watch.last};
+    }
+    // A rotation is the same with all its signs turned: whichever is nearer
+    // to the one before.
+    if (watch.take.typeName == "Quaternionf" &&
+        std::inner_product(numbers.begin(), numbers.end(),
+                           watch.take.samples.back().numbers.begin(),
+                           0.0) < 0.0)
+      for (double &number : numbers)
+        number = -number;
+    if (_time > watch.take.samples.back().time)
+      watch.take.samples.push_back({_time, std::move(numbers)});
+  }
+}
+
+// What is recorded, and how the timeline has just left each of them.
+void PhTimelinePlayer::watch(PhScene *scene) {
+  for (auto &[key, watch] : _watched)
+    watch.wanted = false;
+  for (const PhTimelineTrack &track : activeTimeline().tracks()) {
+    if (!track.record || track.muted || track.target.empty() ||
+        track.kind != PhTimelineTrackKind::Animation)
+      continue;
+    for (const PhTimelineClip &clip : track.clips)
+      for (const PhAnimationTrack &animated : clip.animation.tracks()) {
+        const Watched key{track.target, animated.path()};
+        Watch &watch = _watched[key];
+        if (std::exchange(watch.wanted, true) || watch.touched)
+          continue;
+        watch.take = {track.target, animated.path(), animated.typeName(), {}};
+        _trackBindings.try_emplace(key, animated.path(), track.target)
+            .first->second.resolve(scene);
+        watch.last = {_time, numbersOf(key, watch)};
+      }
+  }
+  if (std::ranges::any_of(_watched, [](const auto &each) {
+        return !each.second.wanted && each.second.touched;
+      }))
+    endTakes();
+  std::erase_if(_watched, [](const auto &each) { return !each.second.wanted; });
+}
+
+void PhTimelinePlayer::endTakes() {
+  bool any = false;
+  for (auto &[key, watch] : _watched) {
+    if (!std::exchange(watch.touched, false))
+      continue;
+    if (watch.take.samples.size() > 1) {
+      _takes.push_back(watch.take);
+      any = true;
+    }
+    watch.take.samples.clear();
+    watch.last = {};
+  }
+  if (any)
+    overlayTakes();
+}
+
+void PhTimelinePlayer::overlayTakes() {
+  _overlay = activeTimeline();
+  for (const PhTimelineTake &take : _takes)
+    take.writeTo(*_overlay);
 }
 
 // ── Markers ─────────────────────────────────────────────────────────────────

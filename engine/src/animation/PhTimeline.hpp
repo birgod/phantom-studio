@@ -57,7 +57,20 @@ struct PH_API PhTimelineTrack {
   // object's animation, as a layer is in a compositor, so two tracks can
   // animate the same property of two objects. Empty, it animates nothing.
   std::string target;
+  // Animation: what its target does with the properties it keys is taken down
+  // while the timeline records (PhTimelinePlayer::setRecording).
+  bool record = false;
   std::vector<PhTimelineClip> clips;
+
+  // Whether it is an Animation track with keys for `path`.
+  bool keys(const std::string &path) const;
+  // The clip a key at `time` belongs in: the one over it, else the last one
+  // starting before it; -1 when it comes before every clip (or there are none).
+  int clipForKey(double time) const;
+  // That clip, reaching to `time`: stretched when its length is set and ends
+  // before; made, from the start, when there is none; and the first one drawn
+  // back when it begins later, its keys staying where they are.
+  PhTimelineClip &clipToKeyAt(double time);
 };
 
 /**

@@ -2,6 +2,7 @@
 
 #include "animation/PhAnimationBinding.hpp"
 #include "animation/PhTimeline.hpp"
+#include "animation/PhTimelineTake.hpp"
 #include "core/PhTransport.hpp"
 #include "reflection/PhApi.hpp"
 
@@ -54,6 +55,12 @@ class PhScene;
  * It does so when it is played up to: not where the timeline is started, so
  * that playing on from one that stopped it goes on, and not while chasing. No
  * clip past it is handed a start before.
+ *
+ * **Recording** takes down what is done to the properties its `record` tracks
+ * key: one that something else than the timeline changes is let go -- its keys
+ * do not play until the timeline jumps, loops or stops -- and what it does
+ * until then is a take (PhTimelineTake), which plays from then on. The rest
+ * play as they are. The takes are the host's to put into its timeline.
  *
  * Commands (play / pause / cue / playAt) say what is wanted; evaluate(), which
  * has the scene, does it. Players are looked up by object id on every evaluate
@@ -127,6 +134,13 @@ public:
     _markerListener = std::move(listener);
   }
 
+  // Not of a timeline that is another's (setTimelineOverride).
+  void setRecording(bool recording);
+  bool recording() const { return _recording; }
+  bool hasRecorded() const { return !_takes.empty(); }
+  // What has been taken down, oldest first. No longer the player's to play.
+  std::vector<PhTimelineTake> takeRecorded();
+
   // A player for a clip reference that is not an object in the scene (a test,
   // a host that owns the player itself). Looked up before the scene is.
   void setTransport(const std::string &reference, PhTransport *transport);
@@ -145,9 +159,9 @@ public:
   void seek(double seconds) override;
   PhPlaybackState playbackState() const override;
   double position() const override { return _time; }
-  double duration() const override {
-    return activeTimeline().effectiveDuration();
-  }
+  // None while it records onto nothing but what it records: it goes on for as
+  // long as that takes.
+  double duration() const override;
   void setLoop(bool loop) override;
   bool loop() const override { return _loop; }
   // The playhead's speed. Animation follows it; the players run at their own.
@@ -196,6 +210,23 @@ private:
   void pauseAll();
   void chase(double clock);
   bool isBusy(const std::string &reference) const;
+
+  // A property that is recorded, by its target and path.
+  using Watched = std::pair<std::string, std::string>;
+  struct Watch {
+    PhTimelineTake take;         // begun as soon as it is touched
+    PhTimelineTake::Sample last; // as the timeline left it
+    bool touched = false;
+    bool wanted = false;
+  };
+  bool records() const { return _recording && !_timelineOverride; }
+  std::vector<double> numbersOf(const Watched &key, const Watch &watch) const;
+  using Readings = std::map<Watched, std::vector<double>>;
+  Readings readWatched() const;
+  void record(const Readings &readings);
+  void watch(PhScene *scene);
+  void endTakes();
+  void overlayTakes();
 
   // A marker that stops the timeline or takes it elsewhere.
   struct Turn {
@@ -258,6 +289,12 @@ private:
   ChaseSource _chase;
   double _chaseTolerance = 0.1;
   std::string _chaseStatus;
+
+  bool _recording = false;
+  bool _moved = false; // put somewhere since the last look
+  std::map<Watched, Watch> _watched;
+  std::vector<PhTimelineTake> _takes;
+  std::optional<PhTimeline> _overlay; // the timeline with the takes in it
 
   // Markers: the unwrapped time the last look reached, and where it was
   // started: one there turns nothing.

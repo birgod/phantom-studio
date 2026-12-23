@@ -323,3 +323,12 @@ TEST(PhTimelineEdits, AMarkerSaysWhatTheTimelineDoesThere) {
       PhTimelineEdits::setMarkerAction(timeline, 0, 1, Action::Pause, "Verse"));
   EXPECT_EQ(clipOf(timeline, 0, 1).jumpTo, "") << "it jumps nowhere now";
 }
+
+TEST(PhTimelineEdits, OnlyAnAnimationTrackIsRecordedOn) {
+  PhTimeline timeline = audioTimeline({});
+  timeline.addTrack(PhTimelineTrackKind::Animation);
+  EXPECT_FALSE(PhTimelineEdits::setTrackRecord(timeline, 0, true));
+  EXPECT_TRUE(PhTimelineEdits::setTrackRecord(timeline, 1, true));
+  EXPECT_TRUE(timeline.tracks()[1].record);
+  EXPECT_FALSE(PhTimelineEdits::setTrackRecord(timeline, 1, true));
+}

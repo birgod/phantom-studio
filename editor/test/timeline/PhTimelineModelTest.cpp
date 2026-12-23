@@ -9,6 +9,7 @@
 #include <command/PhCommandServer.hpp>
 #include <core/PhProviderServer.hpp>
 #include <math/PhVector.hpp>
+#include <resource/control/PhVariablesResource.hpp>
 #include <resource/graph/PhLayerShaderResource.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
@@ -494,6 +495,29 @@ TEST_F(PhTimelineModelTest, AMarkerShowsWhatItDoes) {
   commands->undo();
   settle();
   EXPECT_EQ(marker(1)["action"].toInt(), 0);
+}
+
+// A Variables asset is a target as an object of the scene is, its variables
+// what can be keyed on it.
+TEST_F(PhTimelineModelTest, AVariableIsKeyedAsAPropertyIs) {
+  auto show = std::make_shared<PhVariablesResource>();
+  show->setName("Show");
+  show->setVariables({"level (number 0..1) = 0.5", "tint (color)", "at (vec2)",
+                      "on (bool)", "part (text)"});
+  auto *timeline = addTimeline({show->id()});
+  open();
+  select(timeline->node());
+  EXPECT_EQ(trackAt(model, 0)["targetName"].toString(), "Show");
+  EXPECT_EQ(keyablePaths(model, 0),
+            (QStringList{"current[level]", "current[tint]", "current[at]",
+                         "current[on]"}));
+  model.addKey(0, "current[level]");
+  settle();
+  const auto rows = propertiesOf(model, 0);
+  ASSERT_EQ(rows.size(), 1);
+  EXPECT_EQ(rows[0].toMap()["label"].toString(), "level");
+  const PhTimeline tl = timeline->timeline();
+  EXPECT_EQ(tl.sampleTrack(0, 0.0).at(0).value.toReal(), 0.5);
 }
 
 int main(int argc, char **argv) {

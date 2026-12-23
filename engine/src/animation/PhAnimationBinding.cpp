@@ -1,12 +1,15 @@
 #include "animation/PhAnimationBinding.hpp"
 
 #include "animation/PhAnimationValueAdapter.hpp"
+#include "asset/PhAssetServer.hpp"
 #include "command/property/PhPropertyEditSession.hpp"
 #include "core/PhObject.hpp"
 #include "reflection/PhReflection.hpp"
 #include "reflection/PhTypeRegistry.hpp"
 #include "reflection/PhVariant.hpp"
+#include "resource/control/PhVariablesResource.hpp"
 #include "scene/PhScene.hpp"
+#include "serialization/PhReflectionArchive.hpp"
 
 #include <map>
 #include <memory>
@@ -18,6 +21,8 @@ void PhAnimationBinding::setObjectId(std::string id) {
     return;
   _objectId = std::move(id);
   _resolved.reset();
+  _variables.reset();
+  _lookedForAsset = false;
 }
 
 namespace {
@@ -87,8 +92,18 @@ void PhAnimationBinding::resolve(PhScene *scene,
     _resolved.reset();
     return;
   }
-  if (auto *obj = scene->findObjectById(_objectId))
+  if (auto *obj = scene->findObjectById(_objectId)) {
     _resolved = obj;
+    return;
+  }
+  _variables = PhVariablesResource::find(_objectId);
+  if (!_variables && !std::exchange(_lookedForAsset, true)) {
+    [[maybe_unused]] const PhVariant opened = PhAssetServer::resolveReference(
+        _objectId, PhTypeRegistry::getType<PhVariablesResource>());
+    _variables = PhVariablesResource::find(_objectId);
+  }
+  if (_variables)
+    _resolved = _variables.get();
   else
     _resolved.reset();
 }
@@ -99,6 +114,16 @@ void PhAnimationBinding::apply(const PhVariant &value) const {
     return;
   const std::string name(property());
   const std::string_view entry = key();
+  if (_variables && !entry.empty()) {
+    // One of them, the others left to whoever sets them.
+    const std::string variable(entry);
+    const PhVariant wanted = _variables->accepted(variable, value);
+    if (wanted.isValid() && (_variables->isFading(variable) ||
+                             !PhReflectionArchive::valueEquals(
+                                 _variables->value(variable), wanted)))
+      _variables->setValue(variable, wanted);
+    return;
+  }
   if (entry.empty()) {
     PhPropertyEditSession::applyDirect(obj, name, value);
     return;
@@ -130,6 +155,31 @@ void PhAnimationBinding::apply(const PhVariant &value) const {
   if (type->containerInfo()->setValue(ptr, PhVariant(std::string(entry)),
                                       value))
     PhPropertyEditSession::applyDirect(obj, name, map);
+}
+
+PhVariant PhAnimationBinding::read() const {
+  auto *obj = _resolved.get();
+  if (!obj)
+    return {};
+  const std::string entry(key());
+  if (_variables && !entry.empty())
+    return _variables->value(entry);
+  const PhVariant value =
+      PhPropertyEditSession::read(obj, std::string(property()));
+  if (entry.empty())
+    return value;
+  if (const auto members = value.getAs<std::map<std::string, PhVariant>>()) {
+    const auto it = members->find(entry);
+    return it == members->end() ? PhVariant() : it->second;
+  }
+  void *map = value.isRawRef()      ? value.rawPtr()
+              : value.isObjectRef() ? value.objectRef().get()
+                                    : nullptr;
+  auto *type = map ? PhTypeRegistry::findType(&value.typeInfo()) : nullptr;
+  if (!type || !type->isContainer() ||
+      type->containerInfo()->type() != PhContainerType::Associative)
+    return {};
+  return type->containerInfo()->getValue(map, PhVariant(entry));
 }
 
 PH_REGISTRATION {

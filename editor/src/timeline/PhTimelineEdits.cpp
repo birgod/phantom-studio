@@ -52,25 +52,6 @@ void followMarker(std::vector<PhTimelineTrack> &tracks,
     });
 }
 
-double scaleOf(const PhTimelineClip &clip) {
-  return clip.timeScale > 1e-9 ? clip.timeScale : 1.0;
-}
-
-int clipForKeyIn(const PhTimelineTrack &track, double time) {
-  int before = -1;
-  for (size_t i = 0; i < track.clips.size(); ++i) {
-    const auto &c = track.clips[i];
-    if (time < c.start - kKeyEpsilon)
-      continue;
-    const double fp = c.footprint();
-    if (fp <= 0.0 || time <= c.start + fp + kKeyEpsilon)
-      return static_cast<int>(i);
-    if (before < 0 || c.start > track.clips[static_cast<size_t>(before)].start)
-      before = static_cast<int>(i);
-  }
-  return before;
-}
-
 // Calls `f(channel)` for every channel of `path` in the clip's animation, or
 // of every path when `path` is empty; answers whether `f` changed any.
 template <typename F>
@@ -226,6 +207,18 @@ bool moveTrack(PhTimeline &timeline, int track, int to) {
   return true;
 }
 
+bool setTrackRecord(PhTimeline &timeline, int track, bool record) {
+  auto tracks = timeline.tracks();
+  if (!validTrack(tracks, track))
+    return false;
+  auto &t = tracks[static_cast<size_t>(track)];
+  if (t.kind != PhTimelineTrackKind::Animation || t.record == record)
+    return false;
+  t.record = record;
+  timeline.setTracks(std::move(tracks));
+  return true;
+}
+
 bool setTrackTarget(PhTimeline &timeline, int track,
                     const std::string &target) {
   auto tracks = timeline.tracks();
@@ -243,7 +236,7 @@ int clipForKey(const PhTimeline &timeline, int track, double time) {
   const auto &tracks = timeline.tracks();
   if (!validTrack(tracks, track))
     return -1;
-  return clipForKeyIn(tracks[static_cast<size_t>(track)], time);
+  return tracks[static_cast<size_t>(track)].clipForKey(time);
 }
 
 bool addKey(PhTimeline &timeline, int track, double time,
@@ -257,38 +250,9 @@ bool addKey(PhTimeline &timeline, int track, double time,
     return false;
   time = std::max(time, 0.0);
 
-  int index = clipForKeyIn(target, time);
-  if (index < 0 && target.clips.empty()) {
-    // From the start, its length unset, so it reaches as far as its keys do.
-    target.clips.emplace_back();
-    index = 0;
-  } else if (index < 0) {
-    // Before every clip: the first starts here instead, its keys moved on in
-    // its own time by as much, so none moves on the timeline.
-    index = 0;
-    for (size_t i = 1; i < target.clips.size(); ++i)
-      if (target.clips[i].start <
-          target.clips[static_cast<size_t>(index)].start)
-        index = static_cast<int>(i);
-    auto &first = target.clips[static_cast<size_t>(index)];
-    const double earlier = first.start - time;
-    const double shift = earlier * scaleOf(first);
-    forChannels(first, "", [&](PhAnimationChannel &ch) {
-      auto keys = ch.keys();
-      for (auto &k : keys)
-        k.time += shift;
-      ch.setKeys(std::move(keys));
-      return true;
-    });
-    if (first.duration > 0.0)
-      first.duration += earlier;
-    first.start = time;
-  }
-  auto &clip = target.clips[static_cast<size_t>(index)];
-  const double local = std::max(0.0, (time - clip.start) * scaleOf(clip));
-  clip.animation.recordValue(path, typeName, local, value);
-  if (clip.duration > 0.0 && time > clip.start + clip.duration)
-    clip.duration = time - clip.start;
+  auto &clip = target.clipToKeyAt(time);
+  clip.animation.recordValue(path, typeName,
+                             std::max(0.0, clip.localTime(time)), value);
   timeline.setTracks(std::move(tracks));
   return true;
 }

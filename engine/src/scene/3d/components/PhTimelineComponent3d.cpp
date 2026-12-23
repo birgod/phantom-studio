@@ -10,6 +10,7 @@
 #include "scene/PhScene.hpp"
 #include "scene/PhSceneMeta.hpp"
 #include "scene/PhTimecodeChase.hpp"
+#include "scene/PhTimelineRecording.hpp"
 
 #include <algorithm>
 
@@ -106,7 +107,18 @@ void PhTimelineComponent3d::onStart() {
     _player.play();
 }
 
-void PhTimelineComponent3d::onStop() { _player.stop(); }
+void PhTimelineComponent3d::onStop() {
+  _player.stop();
+  setRecording(false);
+}
+
+void PhTimelineComponent3d::setRecording(bool recording) {
+  if (_player.recording() == recording)
+    return;
+  _player.setRecording(recording);
+  phKeepRecorded(*this, scene(), _player);
+  notifyPropertyChanged("recording");
+}
 
 void PhTimelineComponent3d::onUpdate(double deltaTime) {
   auto *s = scene();
@@ -114,6 +126,8 @@ void PhTimelineComponent3d::onUpdate(double deltaTime) {
     return;
   _player.advance(deltaTime);
   _player.evaluate(s);
+  if (!_player.isPlaying())
+    phKeepRecorded(*this, s, _player);
 }
 
 PH_REGISTRATION {
@@ -158,6 +172,12 @@ PH_REGISTRATION {
       .meta(PhMeta::Description, "The last marker the playhead played through.")
       .readOnlyProperty("markerCount", &PhTimelineComponent3d::markerCount)
       .meta(PhMeta::Transient)
+      .property("recording", &PhTimelineComponent3d::recording,
+                &PhTimelineComponent3d::setRecording)
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::Description,
+            "Make keys of what is done to the properties of its recording "
+            "tracks while it plays.")
       .method("play", &PhTimelineComponent3d::play)
       .method("pause", &PhTimelineComponent3d::pause)
       .method("stop", &PhTimelineComponent3d::stop)

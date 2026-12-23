@@ -57,6 +57,8 @@ class PhTimelineModel : public QObject {
   Q_PROPERTY(
       double playhead READ playhead WRITE setPlayhead NOTIFY playheadChanged)
   Q_PROPERTY(bool playing READ playing NOTIFY changed)
+  // It makes keys, on its `record` tracks, of what is done as it plays.
+  Q_PROPERTY(bool recording READ recording NOTIFY changed)
   // The selection is a clip's owner (an Animation component, a graph's
   // Animation node), shown as one Animation track holding its clip: its
   // keys edit as a timeline's do, its arrangement does not.
@@ -92,6 +94,7 @@ public:
   bool loop() const { return _snapshot.loop; }
   double playhead() const { return _playhead; }
   bool playing() const { return _snapshot.playing; }
+  bool recording() const { return _snapshot.recording; }
   bool single() const { return _snapshot.single; }
   bool readOnly() const { return _snapshot.readOnly; }
   bool targetable() const { return _snapshot.targetable; }
@@ -101,11 +104,14 @@ public:
   Q_INVOKABLE void play();
   Q_INVOKABLE void pause();
   Q_INVOKABLE void stop();
+  Q_INVOKABLE void setRecording(bool recording);
   Q_INVOKABLE void refresh();
 
   // Authoring (undoable). Track/clip indices are into the published snapshot.
   Q_INVOKABLE void addTrack(int kind, const QString &name);
   Q_INVOKABLE void setTrackMuted(int track, bool muted);
+  // Whether a timeline that records does so on this (Animation) track.
+  Q_INVOKABLE void setTrackRecord(int track, bool record);
   Q_INVOKABLE void renameTrack(int track, const QString &name);
   Q_INVOKABLE void deleteTrack(int track);
   Q_INVOKABLE void moveTrack(int track, int to);
@@ -171,6 +177,7 @@ private:
     // Where the timeline is; the playhead follows it while it plays.
     double time = 0.0;
     bool playing = false;
+    bool recording = false;
     bool loop = false;
     bool hasTarget = false;
     bool single = false;

@@ -2,6 +2,7 @@
 
 #include "PhEditor.hpp"
 #include "core/PhTimecode.hpp"
+#include "property/PhReflectedProperties.hpp"
 #include "timeline/PhTimelineEdits.hpp"
 #include <PhEngine.hpp>
 #include <animation/PhAnimationBinding.hpp>
@@ -20,6 +21,7 @@
 #include <reflection/PhVariant.hpp>
 #include <resource/animation/PhAnimationClipResource.hpp>
 #include <resource/animation/PhTimelineResource.hpp>
+#include <resource/control/PhVariablesResource.hpp>
 #include <scene/3d/PhComponent3d.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/components/PhAnimationComponent3d.hpp>
@@ -313,7 +315,33 @@ QString targetName(PhObject *obj) {
   return displayName(obj);
 }
 
-QVariantMap candidatesOf(PhScene &scene) {
+// What the numbers of a variable are keyed as; empty for one without any.
+std::string keyTypeOf(const PhVariablesResource &variables,
+                      const std::string &name) {
+  static const std::map<std::string, std::string> types = {
+      {"number", "double"},
+      {"bool", "bool"},
+      {"color", "Color"},
+      {"vec2", "Vector2f"},
+      {"vec3", "Vector3f"}};
+  const auto type = types.find(variables.typeOf(name));
+  return type == types.end() ? std::string() : type->second;
+}
+
+// What an Animation track animates: an object of the scene, or a Variables
+// asset (one it names is open, as the player has it).
+PhObject *targetOf(PhScene &scene, const std::string &id) {
+  if (id.empty())
+    return nullptr;
+  if (PhObject *obj = scene.findObjectById(id))
+    return obj;
+  PhAnimationBinding binding("current[]", id);
+  binding.resolve(&scene);
+  return binding.object();
+}
+
+// `variables` are the project's Variables assets, as the pickers list them.
+QVariantMap candidatesOf(PhScene &scene, const QVariantList &variables) {
   QVariantList audio, media, nodes, objects;
   for (PhObject *obj : scene.collectObjects()) {
     if (!obj || isEditorObject(obj))
@@ -348,6 +376,11 @@ QVariantMap candidatesOf(PhScene &scene) {
   std::sort(audio.begin(), audio.end(), byName);
   std::sort(media.begin(), media.end(), byName);
   std::sort(nodes.begin(), nodes.end(), byName);
+  for (const QVariant &asset : variables) {
+    QVariantMap target = asset.toMap();
+    target["duration"] = 0.0;
+    objects.push_back(target);
+  }
   std::sort(objects.begin(), objects.end(), byName);
   QVariantMap out;
   out["audio"] = audio;
@@ -438,6 +471,20 @@ QVariantList animatableOf(PhObject *obj) {
   std::set<std::string> seen;
   if (!obj || !obj->typeInfo())
     return out;
+  if (const auto *variables = dynamic_cast<PhVariablesResource *>(obj)) {
+    for (const std::string &name : variables->names()) {
+      const std::string typeName = keyTypeOf(*variables, name);
+      if (typeName.empty())
+        continue;
+      QVariantMap m;
+      m["path"] = QString::fromStdString("current[" + name + "]");
+      m["label"] = QString::fromStdString(name);
+      m["typeName"] = QString::fromStdString(typeName);
+      m["declaredBy"] = QString::fromStdString(variables->name());
+      out.push_back(m);
+    }
+    return out;
+  }
   for (const PhTypeInfo *type : obj->typeInfo()->lineage()) {
     for (const PhPropertyInfo &property : type->properties()) {
       const std::string &name = property.name();
@@ -476,6 +523,13 @@ QVariantList animatableOf(PhObject *obj) {
 std::optional<std::pair<std::string, PhVariant>>
 keyableAt(PhObject &obj, const std::string &path) {
   const PhAnimationBinding binding(path, "");
+  if (const auto *variables = dynamic_cast<PhVariablesResource *>(&obj)) {
+    const std::string variable(binding.key());
+    const std::string typeName = keyTypeOf(*variables, variable);
+    return typeName.empty()
+               ? std::nullopt
+               : std::optional(std::pair(typeName, variables->value(variable)));
+  }
   const std::string name(binding.property());
   const PhPropertyInfo *property = propertyOf(obj, name);
   if (!property)
@@ -638,11 +692,11 @@ QVariantList buildTracks(PhScene &scene, const PhTimeline &tl) {
     tm["kindName"] = kindName(track.kind);
     tm["name"] = QString::fromStdString(track.name);
     tm["muted"] = track.muted;
+    tm["record"] = track.record;
     tm["clips"] = clips;
     tm["target"] = QString::fromStdString(track.target);
     if (track.kind == PhTimelineTrackKind::Animation) {
-      PhObject *target =
-          track.target.empty() ? nullptr : scene.findObjectById(track.target);
+      PhObject *target = targetOf(scene, track.target);
       tm["targetName"] =
           target ? targetName(target) : QString::fromStdString(track.target);
       tm["targetMissing"] = !track.target.empty() && !target;
@@ -723,7 +777,9 @@ void PhTimelineModel::runAndSnapshot(
   QPointer<PhTimelineModel> guard(this);
   const std::string objectId = _objectId;
   rt->postTask([guard, objectId, edit = std::move(edit),
-                published = std::move(published)](PhScene &scene) {
+                published = std::move(published),
+                variables =
+                    phRefCandidates("VariablesResource")](PhScene &scene) {
     PhObject *owner = findOwner(scene, objectId);
     if (owner && edit)
       edit(scene, owner);
@@ -740,10 +796,12 @@ void PhTimelineModel::runAndSnapshot(
       snapshot.duration = tl.effectiveDuration();
       snapshot.timelineDuration = tl.duration();
       snapshot.clipsEnd = PhTimelineEdits::clipsEnd(tl);
-      snapshot.candidates = candidatesOf(scene);
+      snapshot.candidates = candidatesOf(scene, variables);
       snapshot.time = timeOf(owner);
       snapshot.playing = playingOf(owner);
       snapshot.loop = loopOf(owner);
+      snapshot.recording =
+          isTimeline(owner) && owner->getProperty("recording").toBool();
       snapshot.frameRate = static_cast<int>(tl.frameRate());
       if (auto *c3 = dynamic_cast<PhTimelineComponent3d *>(owner)) {
         snapshot.timecodeOffset = c3->chaseOffset();
@@ -877,6 +935,15 @@ void PhTimelineModel::stop() {
   });
 }
 
+void PhTimelineModel::setRecording(bool recording) {
+  runAndSnapshot([recording](PhScene &, PhObject *owner) {
+    if (auto *c3 = dynamic_cast<PhTimelineComponent3d *>(owner))
+      c3->setRecording(recording);
+    else if (auto *c2 = dynamic_cast<PhTimelineLayerComponent *>(owner))
+      c2->setRecording(recording);
+  });
+}
+
 void PhTimelineModel::addTrack(int kind, const QString &name) {
   const auto k = static_cast<PhTimelineTrackKind>(kind);
   const std::string n = name.toStdString();
@@ -895,6 +962,12 @@ void PhTimelineModel::setTrackMuted(int track, bool muted) {
     tracks[static_cast<size_t>(track)].muted = muted;
     tl.setTracks(std::move(tracks));
     return true;
+  });
+}
+
+void PhTimelineModel::setTrackRecord(int track, bool record) {
+  postTimelineEdit([track, record](PhScene &, PhTimeline &tl) {
+    return PhTimelineEdits::setTrackRecord(tl, track, record);
   });
 }
 
@@ -1045,8 +1118,8 @@ void PhTimelineModel::addKey(int track, const QString &path) {
     // scene's thread, where the object lives.
     if (track < 0 || track >= static_cast<int>(tl.tracks().size()))
       return false;
-    const std::string &target = tl.tracks()[static_cast<size_t>(track)].target;
-    PhObject *obj = target.empty() ? nullptr : scene.findObjectById(target);
+    PhObject *obj =
+        targetOf(scene, tl.tracks()[static_cast<size_t>(track)].target);
     const auto keyable = obj ? keyableAt(*obj, p) : std::nullopt;
     return keyable && PhTimelineEdits::addKey(tl, track, time, p,
                                               keyable->first, keyable->second);

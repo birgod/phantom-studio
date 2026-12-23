@@ -215,6 +215,12 @@ public:
                          PhCommandServer *commandServer,
                          bool enforceLock = true, std::string label = {});
   void endPropertyEdit(uint64_t sessionId, PhCommandServer *commandServer);
+  // What this property holds as the scene stops stays, for this once, where the
+  // rest goes back to what it was before it played: something made by playing
+  // (a recording). Its getter has to hand out a value of its own. Runtime
+  // thread.
+  void keepThroughStop(const std::string &objectId,
+                       const std::string &property);
   // Steps once per requestStep() for as long as this is on, instead of on the
   // scene's own clock: whatever draws for a clock it cannot be told about (a
   // headset's) says when. Requests that stop coming for a quarter of a second

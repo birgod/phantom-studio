@@ -74,6 +74,11 @@ public:
   void setChaseTolerance(double seconds);
   std::string chaseStatus() const { return _player.chaseStatus(); }
 
+  // Takes down what is done to the properties of its `record` tracks while it
+  // plays. What it took is in its timeline once it no longer plays, or records.
+  bool recording() const { return _player.recording(); }
+  void setRecording(bool recording);
+
   // The last marker played through, and how many have been.
   std::string lastMarker() const;
   int64_t markerCount() const {

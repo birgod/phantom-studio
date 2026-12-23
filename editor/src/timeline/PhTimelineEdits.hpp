@@ -37,6 +37,8 @@ bool renameTrack(PhTimeline &timeline, int track, const std::string &name);
 bool deleteTrack(PhTimeline &timeline, int track);
 // Takes the track out and puts it back at `to`, so the tracks after it shift.
 bool moveTrack(PhTimeline &timeline, int track, int to);
+// Whether an Animation track is recorded on.
+bool setTrackRecord(PhTimeline &timeline, int track, bool record);
 // The object an Animation track animates.
 bool setTrackTarget(PhTimeline &timeline, int track, const std::string &target);
 

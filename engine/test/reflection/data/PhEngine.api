@@ -62,6 +62,7 @@ type Animation.TimelineTrack
   property kind: TimelineTrackKind
   property muted: bool
   property name: string
+  property record: bool
   property target: string
 type Asset.Asset
   constructor()
@@ -5623,6 +5624,7 @@ type Scene3d.TimelineComponent3d : Component3d
   property loop: bool
   property markerCount: long [readonly] [transient]
   property playing: bool [readonly]
+  property recording: bool [transient]
   property speed: double
   property timeline: Timeline
   property timelineResource: Ref<TimelineResource>
@@ -5993,6 +5995,7 @@ type SceneComposite.TimelineLayerComponent : LayerComponent
   property loop: bool
   property markerCount: long [readonly] [transient]
   property playing: bool [readonly]
+  property recording: bool [transient]
   property speed: double
   property timeline: Timeline
   property timelineResource: Ref<TimelineResource>

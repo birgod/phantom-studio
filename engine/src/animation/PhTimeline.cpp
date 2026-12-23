@@ -3,6 +3,7 @@
 #include "reflection/PhReflection.hpp"
 
 #include <algorithm>
+#include <utility>
 
 double PhTimelineClip::footprint() const {
   if (duration > 0.0)
@@ -21,6 +22,72 @@ bool PhTimelineClip::activeAt(double time) const {
     return false;
   const double fp = footprint();
   return fp <= 0.0 || time <= start + fp + 1e-9;
+}
+
+namespace {
+// Two key times this close are the same key.
+constexpr double kKeyEpsilon = 1e-6;
+} // namespace
+
+bool PhTimelineTrack::keys(const std::string &path) const {
+  return kind == PhTimelineTrackKind::Animation &&
+         std::ranges::any_of(clips, [&](const PhTimelineClip &clip) {
+           return std::ranges::any_of(
+               clip.animation.tracks(),
+               [&](const PhAnimationTrack &t) { return t.path() == path; });
+         });
+}
+
+int PhTimelineTrack::clipForKey(double time) const {
+  int before = -1;
+  for (size_t i = 0; i < clips.size(); ++i) {
+    const auto &c = clips[i];
+    if (time < c.start - kKeyEpsilon)
+      continue;
+    const double fp = c.footprint();
+    if (fp <= 0.0 || time <= c.start + fp + kKeyEpsilon)
+      return static_cast<int>(i);
+    if (before < 0 || c.start > clips[static_cast<size_t>(before)].start)
+      before = static_cast<int>(i);
+  }
+  return before;
+}
+
+PhTimelineClip &PhTimelineTrack::clipToKeyAt(double time) {
+  time = std::max(time, 0.0);
+  int index = clipForKey(time);
+  if (index < 0 && clips.empty()) {
+    // From the start, its length unset, so it reaches as far as its keys do.
+    clips.emplace_back();
+    index = 0;
+  } else if (index < 0) {
+    index = 0;
+    for (size_t i = 1; i < clips.size(); ++i)
+      if (clips[i].start < clips[static_cast<size_t>(index)].start)
+        index = static_cast<int>(i);
+    auto &first = clips[static_cast<size_t>(index)];
+    const double earlier = first.start - time;
+    const double shift = first.localTime(first.start + earlier);
+    auto animated = first.animation.tracks();
+    for (PhAnimationTrack &track : animated) {
+      auto channels = track.channels();
+      for (PhAnimationChannel &channel : channels) {
+        auto moved = channel.keys();
+        for (PhKeyframe &key : moved)
+          key.time += shift;
+        channel.setKeys(std::move(moved));
+      }
+      track.setChannels(std::move(channels));
+    }
+    first.animation.setTracks(std::move(animated));
+    if (first.duration > 0.0)
+      first.duration += earlier;
+    first.start = time;
+  }
+  auto &clip = clips[static_cast<size_t>(index)];
+  if (clip.duration > 0.0 && time > clip.start + clip.duration)
+    clip.duration = time - clip.start;
+  return clip;
 }
 
 PhTimelineTrack &PhTimeline::addTrack(PhTimelineTrackKind kind,
@@ -121,6 +188,10 @@ PH_REGISTRATION {
       .property("name", &PhTimelineTrack::name)
       .property("muted", &PhTimelineTrack::muted)
       .property("target", &PhTimelineTrack::target)
+      .property("record", &PhTimelineTrack::record)
+      .meta(PhMeta::Description,
+            "Of an Animation track: whether a timeline that is recording takes "
+            "down what its target does.")
       .property("clips", &PhTimelineTrack::clips);
 }
 

@@ -2,6 +2,7 @@
 #include <animation/PhKeyframe.hpp>
 #include <animation/PhTimeline.hpp>
 #include <animation/PhTimelinePlayer.hpp>
+#include <animation/PhTimelineTake.hpp>
 #include <core/PhTransport.hpp>
 #include <core/PhTransportProvider.hpp>
 #include <graph/PhGraph.hpp>
@@ -20,7 +21,10 @@
 #include <serialization/PhArchive.hpp>
 #include <serialization/PhReflectionArchive.hpp>
 
+#include <cmath>
+#include <functional>
 #include <limits>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -69,7 +73,8 @@ double sampleP(const PhTimeline &tl, double t, const std::string &path,
                size_t track = 0) {
   for (const auto &s : tl.sampleTrack(track, t))
     if (s.path == path)
-      return s.value.toReal();
+      return s.value.isBool() ? (s.value.toBool() ? 1.0 : 0.0)
+                              : s.value.toReal();
   return std::numeric_limits<double>::quiet_NaN();
 }
 
@@ -996,4 +1001,235 @@ TEST(PhTimelineTest, AMarkerKeepsWhatItDoes) {
   ASSERT_EQ(read.tracks()[0].clips.size(), 1u);
   EXPECT_EQ(read.tracks()[0].clips[0].action, PhTimelineMarkerAction::Jump);
   EXPECT_EQ(read.tracks()[0].clips[0].jumpTo, "Again");
+}
+
+// ── Recording ───────────────────────────────────────────────────────────────
+
+namespace {
+
+PhTimelineTake takeOf(const std::string &path,
+                      const std::function<double(double)> &at, double from,
+                      double to) {
+  PhTimelineTake take{"node", path, "double", {}};
+  const int count = static_cast<int>(std::lround((to - from) * 60.0));
+  for (int i = 0; i <= count; ++i) {
+    const double time = from + i / 60.0;
+    take.samples.push_back({time, {at(time)}});
+  }
+  return take;
+}
+
+size_t keyCount(const PhTimelineClip &clip, size_t path = 0) {
+  return clip.animation.tracks()[path].channels()[0].keyCount();
+}
+
+} // namespace
+
+TEST(PhTimelineTakeTest, ItIsAsFewKeysAsShowIt) {
+  PhTimeline tl;
+  auto &track = tl.addTrack(PhTimelineTrackKind::Animation);
+  track.target = "node";
+  addAnimClip(track, rampClip("level", 0.0, 4.0));
+  // Up in a straight line, and held.
+  const auto shape = [](double t) { return std::min(t * 2.0, 3.0); };
+  ASSERT_TRUE(takeOf("level", shape, 0.0, 10.0).writeTo(tl));
+  EXPECT_EQ(keyCount(tl.tracks()[0].clips[0]), 3u);
+  for (double t = 0.0; t < 10.0; t += 0.1)
+    EXPECT_NEAR(sampleP(tl, t, "level"), shape(t), 0.02) << t;
+
+  // A curve takes more, and far fewer than it was taken down with.
+  const auto wave = [](double t) { return std::sin(t * 3.0); };
+  ASSERT_TRUE(takeOf("level", wave, 0.0, 10.0).writeTo(tl));
+  EXPECT_LT(keyCount(tl.tracks()[0].clips[0]), 200u);
+  for (double t = 0.0; t < 10.0; t += 0.1)
+    EXPECT_NEAR(sampleP(tl, t, "level"), wave(t), 0.02) << t;
+
+  EXPECT_FALSE(takeOf("other", wave, 0.0, 1.0).writeTo(tl));
+}
+
+TEST(PhTimelineTakeTest, WhatWasThereBeforeAndAfterItStays) {
+  PhTimeline tl;
+  auto &track = tl.addTrack(PhTimelineTrackKind::Animation);
+  track.target = "node";
+  PhAnimationClip clip;
+  for (int i = 0; i <= 10; ++i)
+    clip.setKeyframe("level", "double", 0,
+                     PhKeyframe(i, i * 10.0, PhKeyInterp::Linear));
+  addAnimClip(track, clip, 1.0, 2.0); // twice as fast: from 1 to 6
+  ASSERT_TRUE(
+      takeOf("level", [](double) { return -5.0; }, 3.0, 4.0).writeTo(tl));
+  EXPECT_NEAR(sampleP(tl, 2.0, "level"), 20.0, 1e-6);
+  EXPECT_NEAR(sampleP(tl, 3.5, "level"), -5.0, 1e-6);
+  EXPECT_NEAR(sampleP(tl, 4.5, "level"), 70.0, 1e-6);
+  EXPECT_NEAR(sampleP(tl, 5.5, "level"), 90.0, 1e-6);
+}
+
+TEST(PhTimelineTakeTest, ItGoesIntoTheClipsThatAreThere) {
+  PhTimeline tl;
+  auto &track = tl.addTrack(PhTimelineTrackKind::Animation);
+  track.target = "node";
+  addAnimClip(track, rampClip("level", 0.0, 1.0), 0.0);
+  addAnimClip(track, rampClip("level", 0.0, 1.0), 5.0);
+  ASSERT_TRUE(
+      takeOf("level", [](double t) { return t; }, 0.0, 5.5).writeTo(tl));
+  const auto &clips = tl.tracks()[0].clips;
+  EXPECT_LT(clips[0].footprint(), 5.0);
+  EXPECT_GT(clips[0].footprint(), 4.9);
+  EXPECT_NEAR(sampleP(tl, 4.0, "level"), 4.0, 0.03);
+  EXPECT_NEAR(sampleP(tl, 5.25, "level"), 5.25, 0.03);
+  EXPECT_NEAR(sampleP(tl, 6.0, "level"), 1.0, 1e-6) << "its own key";
+
+  // Before them all, the first is drawn back.
+  PhTimeline late;
+  auto &only = late.addTrack(PhTimelineTrackKind::Animation);
+  only.target = "node";
+  addAnimClip(only, rampClip("level", 0.0, 1.0), 5.0);
+  ASSERT_TRUE(
+      takeOf("level", [](double) { return 9.0; }, 1.0, 2.0).writeTo(late));
+  EXPECT_NEAR(late.tracks()[0].clips[0].start, 1.0, 1e-9);
+  EXPECT_NEAR(sampleP(late, 1.5, "level"), 9.0, 1e-6);
+  EXPECT_NEAR(sampleP(late, 6.0, "level"), 1.0, 1e-6);
+}
+
+TEST(PhTimelineTakeTest, ASwitchIsKeyedWhereItSwitches) {
+  PhTimeline tl;
+  auto &track = tl.addTrack(PhTimelineTrackKind::Animation);
+  track.target = "node";
+  PhAnimationClip clip;
+  clip.recordValue("on", "bool", 0.0, PhVariant(false));
+  addAnimClip(track, clip);
+  PhTimelineTake take = takeOf(
+      "on", [](double t) { return t > 1.0 && t < 2.0 ? 1.0 : 0.0; }, 0.0, 3.0);
+  take.typeName = "bool";
+  ASSERT_TRUE(take.writeTo(tl));
+  EXPECT_EQ(keyCount(tl.tracks()[0].clips[0]), 3u);
+  tl.setDuration(5.0);
+  EXPECT_EQ(sampleP(tl, 0.99, "on"), 0.0);
+  EXPECT_EQ(sampleP(tl, 1.5, "on"), 1.0);
+  EXPECT_EQ(sampleP(tl, 1.95, "on"), 1.0);
+}
+
+namespace {
+
+// A timeline that keys a node's position and scale, on a clock stepped by hand.
+class PhTimelineRecordingTest : public ::testing::Test {
+protected:
+  void SetUp() override {
+    node = scene.createNode("Moved");
+    auto &track = tl.addTrack(PhTimelineTrackKind::Animation);
+    track.target = node->id();
+    track.record = true;
+    PhAnimationClip clip = clipX(0.0, 0.0);
+    clip.recordValue("scale", "Vector3f", 0.0,
+                     PhVariant(std::make_shared<PhVector3f>(1, 1, 1)));
+    clip.recordValue("scale", "Vector3f", 1.0,
+                     PhVariant(std::make_shared<PhVector3f>(2, 2, 2)));
+    addAnimClip(track, clip);
+    player.setClock([this] { return clock; });
+  }
+  void play() {
+    player.setTimeline(tl);
+    player.play();
+    player.evaluate(&scene);
+  }
+  void step(int times = 1) {
+    while (times-- > 0) {
+      clock += 1.0 / 60.0;
+      player.evaluate(&scene);
+    }
+  }
+  void put(double x) {
+    node->transform().setPosition(
+        PhVector3f(static_cast<float>(x), 0.0f, 0.0f));
+  }
+  double x() const { return node->transform().position().x(); }
+
+  PhScene3d scene;
+  PhNode3d *node = nullptr;
+  PhTimeline tl;
+  PhTimelinePlayer player;
+  double clock = 0.0;
+};
+
+} // namespace
+
+TEST_F(PhTimelineRecordingTest, WhatIsMovedIsTakenAndTheRestPlays) {
+  tl.setDuration(4.0);
+  player.setRecording(true);
+  play();
+  step(30);
+  EXPECT_NEAR(node->transform().scale().x(), 1.5, 0.02);
+  for (int i = 1; i <= 60; ++i) {
+    put(i / 60.0);
+    step();
+    EXPECT_NEAR(x(), i / 60.0, 1e-6) << "the keys let it be";
+  }
+  step(30); // held
+  EXPECT_NEAR(x(), 1.0, 1e-6);
+  EXPECT_FALSE(player.hasRecorded()) << "it is still going on";
+  player.pause();
+  step();
+  ASSERT_TRUE(player.hasRecorded());
+  EXPECT_NEAR(x(), 1.0, 1e-3) << "and stays where it was left";
+  const auto takes = player.takeRecorded();
+  ASSERT_EQ(takes.size(), 1u) << "nobody touched the scale";
+  EXPECT_EQ(takes[0].path, "position");
+  EXPECT_EQ(takes[0].target, node->id());
+  ASSERT_TRUE(takes[0].writeTo(tl));
+  player.setTimeline(tl);
+  player.seek(1.0);
+  step();
+  EXPECT_NEAR(x(), 0.5, 0.03);
+}
+
+TEST_F(PhTimelineRecordingTest, APassIsHeardInTheNext) {
+  tl.setDuration(1.0);
+  player.setLoop(true);
+  player.setRecording(true);
+  play();
+  step(20);
+  put(5.0);
+  step(45); // past the end, and round
+  EXPECT_TRUE(player.hasRecorded());
+  EXPECT_NEAR(x(), 0.0, 0.5) << "what was there before it was touched";
+  step(40);
+  EXPECT_NEAR(x(), 5.0, 1e-3);
+  player.setRecording(false);
+  EXPECT_EQ(player.takeRecorded().size(), 1u);
+}
+
+TEST_F(PhTimelineRecordingTest, NothingIsTakenOfOneThatDoesNotRecord) {
+  tl.setDuration(4.0);
+  play();
+  step(10);
+  put(5.0);
+  step();
+  EXPECT_NEAR(x(), 0.0, 1e-6) << "it plays";
+  auto tracks = tl.tracks();
+  tracks[0].record = false;
+  tl.setTracks(tracks);
+  player.setTimeline(tl);
+  player.setRecording(true);
+  step(10);
+  put(5.0);
+  step(10);
+  player.setRecording(false);
+  EXPECT_FALSE(player.hasRecorded());
+}
+
+// Its length is that of its keys, and there are no more of those yet.
+TEST_F(PhTimelineRecordingTest, ItGoesOnPastTheKeysThereAre) {
+  player.setRecording(true);
+  play();
+  step(90);
+  EXPECT_TRUE(player.isPlaying());
+  put(2.0);
+  step(60);
+  EXPECT_TRUE(player.isPlaying());
+  EXPECT_GT(player.time(), 2.4);
+  player.pause();
+  step();
+  for (const auto &take : player.takeRecorded())
+    take.writeTo(tl);
+  EXPECT_GT(tl.effectiveDuration(), 2.4);
 }

@@ -56,9 +56,11 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <thread>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include <SDL3/SDL.h>
@@ -414,6 +416,8 @@ struct PhSceneRuntime::Impl {
   // same instances even when they were never published to a server.
   std::optional<PhArchive> playBaseline;
   PhArchiveRefTable playBaselineRefs;
+  // Object ids and properties the rewind leaves as they are.
+  std::set<std::pair<std::string, std::string>> keptThroughStop;
 
   // What the scene's file holds, as the scene writes it (markSaved). Runtime
   // thread.
@@ -568,11 +572,25 @@ void PhSceneRuntime::capturePlayBaseline() {
                    : std::nullopt;
 }
 
+void PhSceneRuntime::keepThroughStop(const std::string &objectId,
+                                     const std::string &property) {
+  _impl->keptThroughStop.emplace(objectId, property);
+}
+
 void PhSceneRuntime::restorePlayBaseline() {
+  const auto kept = std::exchange(_impl->keptThroughStop, {});
   if (!_impl->playBaseline)
     return;
+  std::vector<PhVariant> values;
+  for (const auto &[id, property] : kept)
+    values.push_back(PhPropertyEditSession::read(
+        _impl->scene->findObjectById(id), property));
   _impl->scene->restorePlayBaseline(*_impl->playBaseline,
                                     _impl->playBaselineRefs);
+  for (size_t i = 0; const auto &[id, property] : kept)
+    if (const PhVariant &value = values[i++]; value.isValid())
+      PhPropertyEditSession::applyDirect(_impl->scene->findObjectById(id),
+                                         property, value);
   _impl->playBaseline.reset();
   _impl->playBaselineRefs.clear();
 }

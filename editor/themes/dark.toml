@@ -239,6 +239,7 @@ trackHeaderSelected = "#22394a"
 clipSelected = "$white"
 # A clip whose player or node is no longer in the scene.
 clipMissing = "#e2564d"
+recording = "#e2564d"
 # Where a dragged clip edge has caught on.
 snap = "#e6c84f"
 # The timeline's end: where it stops, or loops back.
