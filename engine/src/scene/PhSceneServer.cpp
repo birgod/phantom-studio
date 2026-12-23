@@ -742,11 +742,15 @@ bool PhSceneServer::registerScene(const std::string &name,
     return false;
   }
 
-  std::unique_lock lock(_impl->mutex);
-  if (_impl->find(name) != _impl->entries.end()) {
-    return false;
+  {
+    std::shared_lock lock(_impl->mutex);
+    if (_impl->find(name) != _impl->entries.end()) {
+      return false;
+    }
   }
 
+  // ⚠️ Not under the lock: it describes the scene's objects, and one of those
+  // may ask this server which scenes there are.
   auto runtime = std::make_shared<PhSceneRuntime>(scene);
   const auto snapshot = runtime->lifecycleSnapshot();
   runtime->setModifiedCallback([impl = _impl.get(), runtime = runtime.get(),
@@ -758,6 +762,11 @@ bool PhSceneServer::registerScene(const std::string &name,
        sceneId = snapshot.sceneId](PhScene::SceneState state) {
         impl->notifyState(runtime, sceneId, state);
       });
+  std::unique_lock lock(_impl->mutex);
+  // Somebody else may have been quicker.
+  if (_impl->find(name) != _impl->entries.end()) {
+    return false;
+  }
   _impl->entries[name] = {
       .sceneId = snapshot.sceneId,
       .sceneType = snapshot.sceneType,
