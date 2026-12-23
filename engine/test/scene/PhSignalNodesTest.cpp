@@ -6,6 +6,7 @@
 #include <audio/device/PhAudioOutputLink.hpp>
 #include <audio/device/PhAudioServer.hpp>
 #include <audio/device/PhNullAudioBackend.hpp>
+#include <audio/dsp/PhAudioWavetable.hpp>
 #include <codec/PhCodecs.hpp>
 #include <codec/audio/PhWavFile.hpp>
 #include <core/PhTransport.hpp>
@@ -47,6 +48,7 @@
 #include <graph/nodes/signal/PhSignalStateVariableNode.hpp>
 #include <graph/nodes/signal/PhSignalTableNode.hpp>
 #include <graph/nodes/signal/PhSignalTableWriteNode.hpp>
+#include <graph/nodes/signal/PhSignalWavetableNode.hpp>
 #include <reflection/PhPropertyInfo.hpp>
 #include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhTypeRegistry.hpp>
@@ -1004,6 +1006,211 @@ float steepest(const Sound &sound) {
 }
 
 } // namespace
+
+// --- Wavetables --------------------------------------------------------------
+
+namespace {
+
+// A clip of rows that are each worked out by where they are: row, 0 to 1.
+template <typename Of>
+std::shared_ptr<PhAudioClipResource> rowsOf(int rows, int length, Of of) {
+  std::vector<float> samples;
+  for (int r = 0; r < rows; ++r)
+    for (int i = 0; i < length; ++i)
+      samples.push_back(
+          static_cast<float>(of(r, static_cast<double>(i) / length)));
+  auto resource = std::make_shared<PhAudioClipResource>();
+  resource->setClip(std::make_shared<PhAudioClip>(
+      std::make_shared<const std::vector<float>>(std::move(samples)), 1,
+      kRate));
+  return resource;
+}
+
+double sineOf(double turns) { return std::sin(2.0 * std::numbers::pi * turns); }
+
+struct Tables {
+  Patch patch;
+  PhSignalWavetableNode *node = patch.add<PhSignalWavetableNode>();
+  explicit Tables(const std::shared_ptr<PhAudioClipResource> &clip) {
+    node->setClip(clip);
+    node->setAmplitude(1.0f);
+    patch.wire(node, "out", patch.out, "in");
+  }
+};
+
+} // namespace
+
+// Its first row is a sine and its second an octave above it.
+TEST(PhSignalNodesTest, AWavetableGoesFromOneRowToAnother) {
+  Tables tables(rowsOf(
+      2, 2048, [](int row, double x) { return 0.5 * sineOf(x * (row + 1)); }));
+  tables.node->setFrequency(750.0f);
+  Sound sound = tables.patch.play(9600);
+  for (int f = 0; f < 200; ++f)
+    ASSERT_NEAR(left(sound, f), 0.5 * sineOf(750.0 * f / kRate), 1e-3) << f;
+  tables.node->setRowPosition(1.0f);
+  sound = tables.patch.play(24000);
+  sound.erase(sound.begin(), sound.begin() + 4800);
+  EXPECT_NEAR(strength(sound, 1500.0), 0.5, 1e-3);
+  EXPECT_NEAR(strength(sound, 750.0), 0.0, 1e-3);
+  tables.node->setRowPosition(0.25f);
+  sound = tables.patch.play(24000);
+  sound.erase(sound.begin(), sound.begin() + 4800);
+  EXPECT_NEAR(strength(sound, 750.0), 0.375, 2e-3);
+  EXPECT_NEAR(strength(sound, 1500.0), 0.125, 2e-3);
+  tables.node->setBlend(false);
+  sound = tables.patch.play(24000);
+  sound.erase(sound.begin(), sound.begin() + 4800);
+  EXPECT_NEAR(strength(sound, 750.0), 0.5, 1e-3) << "one or the other";
+  EXPECT_NEAR(strength(sound, 1500.0), 0.0, 1e-3);
+}
+
+// Of a sawtooth only what the rate can carry is heard, however high it is, and
+// all of that there is room for lower down.
+TEST(PhSignalNodesTest, AHighWavetableHasNoOtherTones) {
+  Tables tables(rowsOf(1, 2048, [](int, double x) { return 1.0 - 2.0 * x; }));
+  const auto overtone = [](int n) { return 2.0 / (std::numbers::pi * n); };
+  tables.node->setFrequency(5000.0f);
+  const Sound high = tables.patch.play(48000);
+  EXPECT_NEAR(strength(high, 5000.0), overtone(1), 0.005);
+  EXPECT_NEAR(strength(high, 10000.0), overtone(2), 0.01);
+  for (const double hz : {23000.0, 18000.0, 13000.0, 8000.0, 3000.0})
+    EXPECT_LT(strength(high, hz), 3e-4) << hz;
+  tables.node->setFrequency(100.0f);
+  tables.patch.play(4800);
+  const Sound low = tables.patch.play(48000);
+  for (const int n : {1, 2, 10, 60, 100})
+    EXPECT_NEAR(strength(low, 100.0 * n), overtone(n), 0.05 * overtone(n)) << n;
+}
+
+// Up over many octaves without a step: what is left out goes bit by bit.
+TEST(PhSignalNodesTest, AWavetableGlidesWithoutAStep) {
+  Tables tables(rowsOf(1, 2048, [](int, double x) {
+    double value = 0.0;
+    for (int n = 1; n <= 200; ++n)
+      value += sineOf(n * x) / (n * 2.0);
+    return value;
+  }));
+  tables.node->setFrequency(0.0f);
+  tables.patch.wire(tables.patch.in, "out", tables.node, "fm");
+  Sound sweep;
+  for (int f = 0; f < 48000; ++f)
+    for (int c = 0; c < 2; ++c)
+      sweep.push_back(static_cast<float>(40.0 * std::exp2(7.0 * f / 48000.0)));
+  const Sound sound = tables.patch.play(sweep);
+  EXPECT_LT(*std::ranges::max_element(sound), 1.1f);
+  EXPECT_GT(peakOf(sound), 0.4f);
+  EXPECT_GT(*std::ranges::max_element(sound), 0.7f);
+}
+
+// By a phase of another's, also of rows that are no power of two long, or
+// shared out evenly.
+TEST(PhSignalNodesTest, AWavetableIsReadWhereAPhaseSays) {
+  for (const bool shared : {false, true}) {
+    Tables tables(rowsOf(
+        3, 600, [](int row, double x) { return (row + 1) * 0.2 * sineOf(x); }));
+    tables.node->setRowLength(shared ? 0 : 600);
+    tables.node->setRows(3);
+    EXPECT_NE(tables.node->status().message.find("3, of 600"),
+              std::string::npos)
+        << tables.node->status().message;
+    tables.node->setRowPosition(0.5f);
+    tables.patch.wire(tables.patch.in, "out", tables.node, "phase");
+    Sound ramp;
+    for (int f = 0; f < 9600; ++f)
+      for (int c = 0; c < 2; ++c)
+        ramp.push_back(static_cast<float>(f % 480) / 480.0f);
+    const Sound sound = tables.patch.play(ramp);
+    for (int f = 4800; f < 5280; ++f)
+      ASSERT_NEAR(left(sound, f), 0.4 * sineOf(f / 480.0), 2e-3) << f;
+  }
+}
+
+// Beats of a loop: rows too long to be waveforms are the clip as it is.
+TEST(PhSignalNodesTest, AWavetablesRowsCanBeBeats) {
+  constexpr int kBeat = 12000;
+  Tables tables(rowsOf(4, kBeat, [](int row, double x) {
+    return 0.2 * (row + 1) * sineOf(x * 50.0);
+  }));
+  tables.node->setRowLength(0);
+  tables.node->setRows(4);
+  tables.node->setBlend(false);
+  tables.node->setRowPosition(0.6f); // the third
+  tables.node->setFrequency(static_cast<float>(kRate) / kBeat);
+  const Sound sound = tables.patch.play(kBeat);
+  for (int f = 100; f < kBeat - 100; ++f)
+    ASSERT_NEAR(left(sound, f), 0.6 * sineOf(50.0 * f / kBeat), 2e-3) << f;
+}
+
+TEST(PhSignalNodesTest, AnotherWavetableDoesNotClick) {
+  const auto sine = rowsOf(1, 2048, [](int, double x) { return sineOf(x); });
+  const auto quiet =
+      rowsOf(1, 2048, [](int, double x) { return -0.5 * sineOf(x); });
+  Tables tables(sine);
+  tables.node->setFrequency(100.0f);
+  Sound sound = tables.patch.play(4800 + 120); // to its top
+  tables.node->setClip(quiet);
+  tables.patch.compile();
+  const Sound after = tables.patch.play(4800);
+  sound.insert(sound.end(), after.begin(), after.end());
+  float most = 0.0f;
+  for (int f = 1; f < static_cast<int>(sound.size() / 2); ++f)
+    most = std::max(most, std::abs(left(sound, f) - left(sound, f - 1)));
+  EXPECT_LT(most, 0.05f);
+  EXPECT_NEAR(peakOf(after), 0.5f, 0.01f);
+
+  // Nothing to play is silence, and says so.
+  Tables none(nullptr);
+  EXPECT_FLOAT_EQ(peakOf(none.patch.play(960)), 0.0f);
+  tables.node->setStart(100.0f);
+  EXPECT_NE(tables.node->status().message.find("nothing"), std::string::npos);
+  tables.patch.compile();
+  EXPECT_NEAR(peakOf(tables.patch.play(9600)), 0.0f, 1e-4f);
+  // More rows than it takes.
+  tables.node->setStart(0.0f);
+  tables.node->setRowLength(4);
+  EXPECT_NE(tables.node->status().message.find("256"), std::string::npos);
+}
+
+// Going faster, no level is left or reached all at once, and none holds what is
+// above half the rate.
+TEST(PhSignalNodesTest, AWavetablesLevelsFadeIntoEachOther) {
+  const auto clip = rowsOf(1, 2048, [](int, double x) { return sineOf(x); });
+  const auto table = PhAudioWavetable::make(clip->clip(), {});
+  ASSERT_TRUE(table && table->isBanded());
+  double before = 0.0;
+  for (double octave = -14.0; octave < -1.0; octave += 0.001) {
+    const double step = std::exp2(octave);
+    const auto detail = table->detail(step);
+    const double place = detail.level + detail.next;
+    ASSERT_GE(place, before - 1e-6) << step;
+    ASSERT_LE(place - before, 0.02) << step;
+    // Whole overtones: the last level has one.
+    const double overtones = std::floor(1024.0 / std::exp2(detail.level / 2.0));
+    ASSERT_LE(overtones * step, 0.5 + 1e-6) << step;
+    before = place;
+  }
+  EXPECT_GT(before, 15.0);
+}
+
+TEST(PhSignalNodesTest, AWavetableIsAsWideAsItsClip) {
+  std::vector<float> samples;
+  for (int i = 0; i < 2048; ++i) {
+    samples.push_back(static_cast<float>(0.5 * sineOf(i / 2048.0)));
+    samples.push_back(static_cast<float>(0.25 * sineOf(i / 1024.0)));
+  }
+  auto clip = std::make_shared<PhAudioClipResource>();
+  clip->setClip(std::make_shared<PhAudioClip>(
+      std::make_shared<const std::vector<float>>(std::move(samples)), 2,
+      kRate));
+  Tables tables(clip);
+  tables.node->setFrequency(375.0f);
+  const Sound sound = tables.patch.play(4800);
+  for (int f = 0; f < 4800; ++f) {
+    ASSERT_NEAR(left(sound, f), 0.5 * sineOf(375.0 * f / kRate), 1e-3) << f;
+    ASSERT_NEAR(right(sound, f), 0.25 * sineOf(750.0 * f / kRate), 1e-3) << f;
+  }
+}
 
 // --- Ramps, and what is kept in pieces --------------------------------------
 
@@ -2327,6 +2534,35 @@ TEST_F(PhSignalPlayingTest, AFormulaWithATableIsSaved) {
     }
   }
   EXPECT_EQ(found, 2);
+}
+
+TEST_F(PhSignalPlayingTest, AWavetableIsSaved) {
+  auto *table = add<PhSignalWavetableNode>();
+  table->setRowLength(0);
+  table->setRows(64);
+  table->setStart(0.5f);
+  table->setEnd(1.25f);
+  table->setFrequency(55.0f);
+  table->setRowPosition(0.75f);
+  table->setBlend(false);
+  table->setAmplitude(0.25f);
+  const PhArchive saved = PhGraphArchive::saveGraph(scene.graph());
+  PhGraphScene opened;
+  ASSERT_TRUE(PhGraphArchive::loadGraph(opened.graph(), saved));
+  int found = 0;
+  for (PhGraphNode *node : opened.graph().nodes())
+    if (const auto *again = dynamic_cast<PhSignalWavetableNode *>(node)) {
+      ++found;
+      EXPECT_EQ(again->rowLength(), 0);
+      EXPECT_EQ(again->rows(), 64);
+      EXPECT_FLOAT_EQ(again->start(), 0.5f);
+      EXPECT_FLOAT_EQ(again->end(), 1.25f);
+      EXPECT_FLOAT_EQ(again->frequency(), 55.0f);
+      EXPECT_FLOAT_EQ(again->rowPosition(), 0.75f);
+      EXPECT_FALSE(again->blend());
+      EXPECT_FLOAT_EQ(again->amplitude(), 0.25f);
+    }
+  EXPECT_EQ(found, 1);
 }
 
 TEST_F(PhSignalPlayingTest, AnInputNobodyChoseIsSilent) {

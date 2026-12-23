@@ -2278,6 +2278,18 @@ type Graph.SignalValueNode : GraphNode
   constructor()
   property time: float
   property value: float
+type Graph.SignalWavetableNode : GraphNode
+  constructor()
+  property amplitude: float
+  property blend: bool
+  property clip: Ref<AudioClipResource>
+  property end: float [s]
+  property frequency: float [Hz]
+  property rowLength: int
+  property rowPosition: float
+  property rows: int
+  property start: float [s]
+  property status: Diagnostic [readonly]
 type Graph.SignalWriteRowNode : GraphNode
   constructor()
   method columnOptions() -> string [reads]
@@ -8944,6 +8956,12 @@ node SignalToValueNode
   output rms: number
   output value: number
 node SignalValueNode
+  output out: signal
+node SignalWavetableNode
+  input fm: signal
+  input phase: signal
+  input pm: signal
+  input rowPosition: signal
   output out: signal
 node SignalWriteRowNode
   input gate: signal
