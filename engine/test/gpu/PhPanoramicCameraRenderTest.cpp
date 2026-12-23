@@ -61,6 +61,7 @@ struct PanoramaSceneFixture {
     addPlate(PhVector3f(0.0f, 0.0f, -4.0f), PhColor(1.0f, 0.0f, 0.0f, 1.0f));
     addPlate(PhVector3f(4.0f, 0.0f, 0.0f), PhColor(0.0f, 1.0f, 0.0f, 1.0f));
     addPlate(PhVector3f(0.0f, 4.0f, 0.0f), PhColor(0.0f, 0.0f, 1.0f, 1.0f));
+    addPlate(PhVector3f(0.0f, -4.0f, 0.0f), PhColor(1.0f, 1.0f, 0.0f, 1.0f));
 
     target = std::make_shared<PhRenderTextureResource>();
     target->setSize(width, height);
@@ -158,6 +159,14 @@ TEST_F(PhPanoramicCameraRender, EquirectangularPutsEachDirectionInItsPlace) {
   const PhColor up = image->getPixel(128, 6);
   EXPECT_GT(up.b, 0.4f) << "the +Y plate is not at the top";
   EXPECT_LT(up.r, up.b * 0.5f);
+
+  // -Y is the nadir, the bottom. Its view is the first of the second row of
+  // the atlas the six are drawn in, the one a tile worked out by dividing
+  // misses.
+  const PhColor down = image->getPixel(128, 121);
+  EXPECT_GT(down.r, 0.4f) << "the -Y plate is not at the bottom";
+  EXPECT_GT(down.g, 0.4f) << "the -Y plate is not at the bottom";
+  EXPECT_LT(down.b, down.r * 0.5f);
 }
 
 // A float target goes through the same chain into a deeper image, and still

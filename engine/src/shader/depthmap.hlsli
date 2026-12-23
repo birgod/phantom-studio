@@ -143,8 +143,7 @@ PhDepthMapLookup phCubeDepthMapLookup(float3 offset, float range,
     float firstIndex = round(firstTile.y / extent) * safeSide +
                        round(firstTile.x / extent);
     float index = firstIndex + (float)hit.face;
-    float2 origin =
-        float2(fmod(index, safeSide), floor(index / safeSide)) * extent;
+    float2 origin = phTileAt(index, safeSide) * extent;
 
     result.uv = origin + result.local * extent;
     result.inside = true;

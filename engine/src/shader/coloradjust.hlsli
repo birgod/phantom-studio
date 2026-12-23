@@ -1,6 +1,8 @@
 #ifndef PH_COLORADJUST_HLSLI
 #define PH_COLORADJUST_HLSLI
 
+#include "tiles.hlsli"
+
 // Colour correction of a straight, display-encoded colour. The C++ side of
 // both is in render/ (PhColorAdjust::apply, PhColorLut::sample), and
 // the render test holds the two together.
@@ -47,8 +49,8 @@ PhColorLutTaps phColorLutTaps(float3 color, float3 grid)
     float sliceHigh = sliceLow + 1.0;
     float2 inTile = (c.rg + 0.5) / size;
 
-    float2 tileLow = float2(fmod(sliceLow, grid.y), floor(sliceLow / grid.y));
-    float2 tileHigh = float2(fmod(sliceHigh, grid.y), floor(sliceHigh / grid.y));
+    float2 tileLow = phTileAt(sliceLow, grid.y);
+    float2 tileHigh = phTileAt(sliceHigh, grid.y);
 
     PhColorLutTaps taps;
     taps.uvLow = (tileLow + inTile) / grid.yz;

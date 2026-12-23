@@ -1,6 +1,8 @@
 #ifndef PH_CUBEFACE_HLSLI
 #define PH_CUBEFACE_HLSLI
 
+#include "tiles.hlsli"
+
 // The six directions that see everything from a point. Mirrors PhCubeFace in
 // math/PhCubeFace.cpp -- the frames have to be the same six on both sides, or a
 // direction lands on a face that was rendered looking somewhere else.
@@ -56,7 +58,7 @@ PhCubeFaceHit phCubeFaceOf(float3 dir)
 // Where face `face` sits in an atlas of `side` x `side` tiles.
 float2 phCubeFaceTileOrigin(uint face, float side)
 {
-    return float2(fmod((float)face, side), floor((float)face / side)) / side;
+    return phTileAt((float)face, side) / side;
 }
 
 #endif // PH_CUBEFACE_HLSLI
