@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <fstream>
 #include <random>
+#include <string_view>
 
 #include <gtest/gtest.h>
 
@@ -41,7 +42,11 @@ TEST(PhOnnxBackendTest, Metadata) {
   ASSERT_EQ(backend.supportedExtensions().size(), 1u);
   EXPECT_EQ(backend.supportedExtensions()[0], ".onnx");
   EXPECT_TRUE(backend.supportsDevice(PhMlDevice::Cpu));
-  EXPECT_FALSE(backend.supportsDevice(PhMlDevice::Cuda));
+  // A GPU build has the CUDA provider built in, whether or not CUDA is there.
+  const std::string_view device = PH_TEST_ONNXRUNTIME_DEVICE;
+  EXPECT_EQ(backend.supportsDevice(PhMlDevice::Cuda),
+            device.starts_with("cuda"))
+      << device;
 }
 
 TEST(PhOnnxBackendTest, MissingModelYieldsNoSession) {

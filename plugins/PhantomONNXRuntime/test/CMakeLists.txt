@@ -17,6 +17,10 @@ target_link_libraries(PhantomONNXRuntimeTest PRIVATE
     GTest::gtest_main
 )
 
+# Which ONNX Runtime it runs against, as the package itself says.
+target_compile_definitions(PhantomONNXRuntimeTest PRIVATE
+    PH_TEST_ONNXRUNTIME_DEVICE="${ONNXRUNTIME_DEVICE}")
+
 set_target_properties(PhantomONNXRuntimeTest PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
     RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
