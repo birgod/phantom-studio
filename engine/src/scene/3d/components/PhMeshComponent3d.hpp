@@ -42,6 +42,7 @@ public:
   // Editor pick: AABB broad phase then triangle raycast in local space.
   float pick(const PhPickContext &context) const override;
   bool pickRect(const PhRectPickContext &context) const override;
+  PhTouch3d touch(const PhPictureRay3d &ray) const override;
 
   // The nearest triangle under the ray, as pick() finds it, the material
   // slot it is drawn with (its sub-mesh's, or 0 for a mesh without

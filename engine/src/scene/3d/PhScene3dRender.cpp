@@ -1066,10 +1066,13 @@ PhScene3d::feedCameras(const PhSceneObjectDirectory &directory) const {
         entry.typeName != "ProjectorComponent3d")
       continue;
     PhVector2i resolution(0, 0);
+    // A finger on what a projector throws is one on the scene as well.
+    bool pointable = true;
     PhObject *object = findObjectById(entry.id);
-    if (auto *camera = dynamic_cast<PhCameraComponent3d *>(object))
+    if (auto *camera = dynamic_cast<PhCameraComponent3d *>(object)) {
       resolution = camera->resolution();
-    else if (auto *projector = dynamic_cast<PhProjectorComponent3d *>(object))
+      pointable = camera->takesPointer();
+    } else if (auto *projector = dynamic_cast<PhProjectorComponent3d *>(object))
       resolution = projector->resolution();
     else
       continue;
@@ -1077,9 +1080,9 @@ PhScene3d::feedCameras(const PhSceneObjectDirectory &directory) const {
     const auto *node = directory.findObject(entry.parentId);
     const std::string &name =
         node && !node->name.empty() ? node->name : entry.name;
-    cameras.push_back({entry.id, id(),
-                       sceneName.empty() ? name : sceneName + " / " + name,
-                       entry.parentId, resolution.x(), resolution.y()});
+    cameras.push_back(
+        {entry.id, id(), sceneName.empty() ? name : sceneName + " / " + name,
+         entry.parentId, resolution.x(), resolution.y(), pointable});
   }
   return cameras;
 }

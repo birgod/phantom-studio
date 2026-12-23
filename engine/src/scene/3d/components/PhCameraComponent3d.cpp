@@ -228,6 +228,7 @@ struct PhCameraComponent3d::Impl {
 
   // Culling
   bool cullingEnabled = true;
+  bool takesPointer = true;
   // Read by the scene's render thread while the editor may set it.
   std::atomic<AntiAliasing> antiAliasing{AntiAliasing::FXAA};
 
@@ -323,6 +324,73 @@ PhCameraComponent3d::getViewProjectionMatrix(float aspectRatio) const {
   else if (aspectRatio > 0.0f && aspectRatio < own)
     crop(0, 0) = own / aspectRatio; // taller: its sides go
   return crop * viewProjectionMatrix();
+}
+
+namespace {
+
+std::optional<PhPictureRay3d> rayThrough(const PhMatrix4f &viewProjection,
+                                         const PhVector2f &uv) {
+  const PhMatrix4f toWorld = viewProjection.inverse();
+  const auto at = [&](float x, float y, float depth) {
+    const PhVector4f p(toWorld * PhVector4f(x, y, depth, 1.0f));
+    return PhVector3f(p(0) / p(3), p(1) / p(3), p(2) / p(3));
+  };
+  const float x = 2.0f * uv.x() - 1.0f;
+  const float y = 1.0f - 2.0f * uv.y();
+  PhPictureRay3d ray;
+  ray.origin = at(x, y, 0.0f);
+  const PhVector3f way = at(x, y, 1.0f) - ray.origin;
+  ray.length = way.norm();
+  if (!std::isfinite(ray.length) || ray.length <= 0.0f)
+    return std::nullopt;
+  ray.direction = way / ray.length;
+  // Across what is all as near as can be.
+  const PhVector3f middle = at(0.0f, 0.0f, 0.0f);
+  const PhVector3f across = (at(1.0f, 0.0f, 0.0f) - middle)
+                                .cross(at(0.0f, 1.0f, 0.0f) - middle)
+                                .normalized();
+  ray.forward = across.dot(ray.direction) < 0.0f ? -across : across;
+  return ray;
+}
+
+} // namespace
+
+std::optional<PhPictureRay3d>
+PhCameraComponent3d::pictureToRay(const PhVector2f &uv, float aspect) const {
+  if (aspect <= 0.0f)
+    aspect = aspectRatio();
+  PhVector2f straight = uv;
+  if (bendsPicture()) {
+    // Back through the lens to where it is in the straight picture the bent one
+    // was made from (PhLensWarp).
+    const int height = resolution().y();
+    const int width = std::max(
+        1, static_cast<int>(std::lround(static_cast<float>(height) * aspect)));
+    const PhCameraIntrinsics lens = intrinsics().filling(width, height);
+    if (!lens.isValid())
+      return std::nullopt;
+    const PhVector2f ideal = lens.undistort(
+        {(uv.x() * static_cast<float>(width) - 0.5f - lens.cx) / lens.fx,
+         (uv.y() * static_cast<float>(height) - 0.5f - lens.cy) / lens.fy});
+    const PhIdealFrame frame = lens.straightFrame();
+    straight = {(ideal.x() - frame.left) / frame.width(),
+                (ideal.y() - frame.top) / frame.height()};
+  }
+  return rayThrough(getViewProjectionMatrix(aspect), straight);
+}
+
+std::optional<PhPictureRay3d>
+PhCameraComponent3d::viewToRay(const PhVector2f &uv) const {
+  return rayThrough(viewProjectionMatrix(), uv);
+}
+
+bool PhCameraComponent3d::takesPointer() const { return _impl->takesPointer; }
+
+void PhCameraComponent3d::setTakesPointer(bool takes) {
+  if (_impl->takesPointer == takes)
+    return;
+  _impl->takesPointer = takes;
+  notifyPropertyChanged("takesPointer");
 }
 
 void PhCameraComponent3d::setFieldOfView(float fov) {
@@ -742,6 +810,12 @@ PH_REGISTRATION {
           PhMeta::Description,
           "Whether pictures of this camera bend as the lens does, to lie over "
           "what the real lens saw. Costs a pass.")
+      .property("takesPointer", &PhCameraComponent3d::takesPointer,
+                &PhCameraComponent3d::setTakesPointer)
+      .meta(PhMeta::Description,
+            "A mouse or a finger on a layer that shows this camera touches "
+            "the scene. Off: it touches what the layer lies over, such as a "
+            "panel under some CG.")
       .property("intrinsics", &PhCameraComponent3d::intrinsics,
                 &PhCameraComponent3d::setIntrinsics)
       .meta(PhMeta::Transient)

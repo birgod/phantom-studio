@@ -5428,6 +5428,7 @@ type Scene3d.CameraComponent3d : Component3d
   property pixelAspect: float
   property projectionType: ProjectionType
   property resolution: Vector2i
+  property takesPointer: bool
   property targetTexture: Ref<RenderTextureResource>
   property withoutLens: bool [readonly] [transient]
   property zoom: float
@@ -5491,6 +5492,12 @@ type Scene3d.ColorGradingComponent3d : PostEffect3d
   property saturation: float [transient]
 type Scene3d.Component3d : Component [scriptable]
   constructor()
+  method onPointerDown(event: PointerEvent3d) -> void
+  method onPointerEnter(event: PointerEvent3d) -> void
+  method onPointerExit(event: PointerEvent3d) -> void
+  method onPointerMove(event: PointerEvent3d) -> void
+  method onPointerScroll(event: PointerEvent3d) -> void
+  method onPointerUp(event: PointerEvent3d) -> void
   property node: Node3d [readonly]
 type Scene3d.CopyEffectorComponent3d : Component3d
   constructor()
@@ -6118,6 +6125,29 @@ type Scene3d.PointLinksComponent3d : Component3d
   property sourceColor: bool
   property status: Diagnostic [readonly]
   property width: float [m]
+type Scene3d.PointerDragComponent3d : Component3d
+  constructor()
+  property axis: Vector3f
+  property glide: float [s]
+  property held: bool [readonly] [transient]
+  property mode: PointerDragMode
+  property usesAxis: bool [readonly] [transient]
+type Scene3d.PointerEvent3d
+  constructor()
+  property button: int
+  property copy: int
+  property forward: Vector3f
+  property grabbed: Vector3f
+  property normal: Vector3f
+  property onSurface: bool
+  property part: Node3d [readonly]
+  property pointer: int
+  property position: Vector3f
+  property pressedAt: Vector3f
+  property rayDirection: Vector3f
+  property rayOrigin: Vector3f
+  property scroll: Vector2f
+  property uv: Vector2f
 type Scene3d.PostEffect3d : Component3d [abstract]
 type Scene3d.ProjectorComponent3d : LightSource3d
   constructor()
@@ -6946,6 +6976,9 @@ type SceneGraph.TimelineMarkerNode : GraphNode
   constructor()
   property markerName: string
   property targetId: string
+type SceneGraph.TouchNode : GraphNode
+  constructor()
+  property targetId: string
 type SceneGraph.TransportNode : GraphNode
   constructor()
   property targetId: string
@@ -7300,6 +7333,7 @@ enum PointFilterBy: Box=0 Sphere=1 Color=2 Intensity=3 Share=4
 enum PointNoiseTarget: Position=0 Swirl=1 Size=2
 enum PointShape: Square=0 Round=1 Cube=2
 enum PointSizeUnit: Pixels=0 Metres=1
+enum PointerDragMode: Free=0 Plane=1 Line=2 Turn=3 Spin=4
 enum PointsOnMesh: Surface=0 Vertices=1
 enum PowerAction: ShutDown=0 Restart=1 Sleep=2
 enum PresetMorphMode: Position=0 Weights=1
@@ -9249,6 +9283,20 @@ node TimelineMarkerNode
 node TimerNode
   input restart: exec
   output tick: exec
+node TouchNode
+  output copy: number
+  output drag: vec3
+  output entered: exec
+  output held: bool
+  output left: exec
+  output normal: vec3
+  output over: bool
+  output part: string
+  output position: vec3
+  output pressed: exec
+  output released: exec
+  output scroll: number
+  output uv: vec2
 node TrackBoxNode
   input box: tensor
   input image: image

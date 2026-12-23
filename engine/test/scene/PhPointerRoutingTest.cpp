@@ -114,6 +114,14 @@ TEST(PhPointerRouting, ANodeHearsThePointerItIsUnder) {
   board.scene->pointer(board.at(Phase::Cancel, 0, 0));
   EXPECT_EQ(told, (std::vector<std::string>{"enter", "exit"}));
 
+  // Taken away while it holds the button, as a touch the system claims is: it
+  // is let go, and what comes after is not its.
+  told.clear();
+  board.scene->pointer(board.at(Phase::Press, 0.75f, 0.25f));
+  board.scene->pointer(board.at(Phase::Cancel, 0, 0));
+  board.scene->pointer(board.at(Phase::Move, 0.1f, 0.9f));
+  EXPECT_EQ(told, (std::vector<std::string>{"enter", "down", "exit", "up"}));
+
   // Only while playing.
   board.scene->stop();
   told.clear();
@@ -235,7 +243,7 @@ TEST(PhPointerRouting, ACanvasTakesItsPixelToTheTopmostCameraLayer) {
   EXPECT_NEAR(corner.y(), 0.1f, 1e-5f);
   EXPECT_FALSE(PhPointerRoutes::resolve(sceneId, canvasId, 50.0f, 25.0f));
 
-  // A 3D camera's layer drawn over it does not take the pointer.
+  // The layer of a 3D camera set to let pointers through, drawn over it.
   show.cameraLayer("Studio", {50.0f, 25.0f}, {100.0f, 50.0f}, "lens");
   // Another board layer, above both, over the left half of the first.
   offer("board", "eye", true);

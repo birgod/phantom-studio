@@ -604,25 +604,27 @@ void PhMeshCopiesComponent3d::renderGizmo(const PhEditorDrawContext &context) {
         context.batch.addLine(corners[from], corners[from | axis], 1.0f, color);
 }
 
-float PhMeshCopiesComponent3d::pick(const PhPickContext &context) const {
+PhTouch3d PhMeshCopiesComponent3d::touch(const PhPictureRay3d &ray) const {
+  PhTouch3d nearest;
   if (hasFlag(PhComponentFlag::EditorOnly) || !node())
-    return -1.0f;
+    return nearest;
   const Impl &d = *_impl;
   const PhMatrix4f world = d.frame(*node());
   if (d.isOutOfSight() || copyCount() == 0)
-    return context.hitMarker(originOf(node()->worldMatrix()), kMarkerRadiusPx);
+    return nearest;
   const auto shape = d.shape();
   const PhAABB box = shape ? shape->localBounds() : PhAABB{};
   if (!box.isValid() || affine(world).linear().determinant() == 0.0f)
-    return -1.0f;
+    return nearest;
   // Along the same ray in the node's space, not made a length of 1 again: how
   // far along it a hit is stays what it is in the world.
   const Eigen::Affine3f toNode = affine(world).inverse();
-  const Eigen::Vector3f origin = toNode * context.rayOrigin.toEigen();
-  const Eigen::Vector3f way = toNode.linear() * context.rayDirection.toEigen();
+  const Eigen::Vector3f origin = toNode * ray.origin.toEigen();
+  const Eigen::Vector3f way = toNode.linear() * ray.direction.toEigen();
   const bool solid = shape->topology() == PhMesh3d::Topology::Triangles;
-  float nearest = -1.0f;
+  int index = -1;
   for (const PhMeshCopy &each : d.copies.copies()) {
+    ++index;
     const Eigen::Affine3f copy = affine(each);
     // A flat one has no inside to turn the ray into, nor anything to hit.
     if (!isShown(copy) || copy.linear().determinant() == 0.0f)
@@ -630,19 +632,34 @@ float PhMeshCopiesComponent3d::pick(const PhPickContext &context) const {
     float t = 0.0f;
     if (!boundsOf(box, copy).intersectRay(PhVector3f(origin), PhVector3f(way),
                                           t) ||
-        (nearest >= 0.0f && t > nearest))
+        (nearest.t >= 0.0f && t > nearest.t))
       continue;
     const Eigen::Affine3f toCopy = copy.inverse();
     const PhVector3f from(Eigen::Vector3f(toCopy * origin));
     const PhVector3f along(Eigen::Vector3f(toCopy.linear() * way));
+    PhMeshComponent3d::SurfaceHit hit;
     if (solid)
-      t = PhMeshComponent3d::raycast(*shape, from, along).t;
-    else if (!box.intersectRay(from, along, t))
+      hit = PhMeshComponent3d::raycast(*shape, from, along);
+    else if (box.intersectRay(from, along, t))
+      hit = {t, 0, -along};
+    if (hit.t < 0.0f || (nearest.t >= 0.0f && hit.t >= nearest.t))
       continue;
-    if (t >= 0.0f && (nearest < 0.0f || t < nearest))
-      nearest = t;
+    const Eigen::Vector3f facing =
+        (toCopy.linear() * toNode.linear()).transpose() * hit.normal.toEigen();
+    nearest = {hit.t,
+               facing.squaredNorm() > 0.0f ? PhVector3f(facing.normalized())
+                                           : PhVector3f::UnitY(),
+               hit.uv, index};
   }
   return nearest;
+}
+
+float PhMeshCopiesComponent3d::pick(const PhPickContext &context) const {
+  if (hasFlag(PhComponentFlag::EditorOnly) || !node())
+    return -1.0f;
+  if (_impl->isOutOfSight() || copyCount() == 0)
+    return context.hitMarker(originOf(node()->worldMatrix()), kMarkerRadiusPx);
+  return touch({context.rayOrigin, context.rayDirection}).t;
 }
 
 bool PhMeshCopiesComponent3d::pickRect(const PhRectPickContext &context) const {

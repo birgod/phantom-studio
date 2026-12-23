@@ -205,6 +205,14 @@ public:
   // Phase 2: normal depth-first traversal of the root node tree.
   bool dispatchEvent(const PhEvent &event) override;
 
+  // A pointer on a picture of the scene while it plays, to what it is over
+  // (PhComponent3d::onPointerDown and the others). A move is told at the next
+  // step.
+  void pointer(const PhScenePointer &event) override;
+  // The camera of the editor's view that gives the scene its input, and the
+  // view's size in the pixels a pointer in it is said to be at.
+  void setPointerView(PhCameraComponent3d *camera, float width, float height);
+
   // True when any component streams, so the runtime keeps rendering a scene
   // that is not running.
   bool hasLiveContent() const override;

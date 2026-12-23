@@ -701,6 +701,17 @@ TEST_F(PhMeshCopiesRender, AClickFindsACopyAndNotTheGapBetween) {
   // Not where one is not shown.
   EXPECT_LT(at(4.0f), 0.0f);
 
+  // A pointer on the show finds which it is, and how its side faces.
+  const auto touched = [&](float x) {
+    return stage.copies->touch(
+        {PhVector3f(x, 10.0f, -20.0f), PhVector3f(0.0f, 0.0f, 1.0f)});
+  };
+  EXPECT_EQ(touched(0.0f).copy, 1);
+  EXPECT_EQ(touched(-4.0f).copy, 0);
+  EXPECT_NEAR(touched(-4.0f).t, 19.5f, 1e-3f);
+  EXPECT_NEAR(std::abs(touched(-4.0f).normal.z()), 1.0f, 1e-4f);
+  EXPECT_LT(touched(-2.0f).t, 0.0f);
+
   // A marquee, over a view that looks straight at them ten units a side.
   PhRectPickContext rect;
   rect.viewportWidth = rect.viewportHeight = 100.0f;

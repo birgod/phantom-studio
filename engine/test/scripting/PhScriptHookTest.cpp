@@ -101,7 +101,10 @@ TEST_F(PhScriptHookTest, ExtensionPointsAreDeclaredWhereTheyBelong) {
   // And a type that declares none says so rather than reporting its bases'.
   // Emitting an inherited hook again is what hides the base's virtual.
   EXPECT_TRUE(hooksOf("Node3d").empty());
-  EXPECT_TRUE(hooksOf("Component3d").empty());
+  EXPECT_TRUE(hooksOf("MeshComponent3d").empty());
+  // One that adds some lists those alone.
+  EXPECT_TRUE(hooksOf("Component3d").contains("onPointerDown"));
+  EXPECT_FALSE(hooksOf("Component3d").contains("onUpdate"));
 
   // The set a script extending one of them may implement is the whole chain.
   std::set<std::string> available;

@@ -365,6 +365,41 @@ TEST(PhantomBulletPluginTest, AddsItsBackendWhichGoesWithIt) {
   PhEngine::instance().finalize();
 }
 
+// A hand takes a body, moves it and throws it (PhPointerDragComponent3d):
+// kinematic and where its node is for as long, then dynamic again with the
+// speed it is given.
+TEST(PhantomBulletWorldTest, ABodyTakenByTheHandIsThrownWhenLetGo) {
+  auto snapshot = makeFallingBoxSnapshot();
+  snapshot.world.gravity = {0.0f, 0.0f, 0.0f};
+  PhBulletProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+  auto &body = snapshot.bodies[0];
+  const auto where = [&] {
+    PhPhysicsWriteBack writeBack;
+    world->writeBack(writeBack);
+    const auto *found = findBody(writeBack, body.bodyId);
+    EXPECT_NE(found, nullptr);
+    return found ? found->worldTransform.position() : PhVector3f();
+  };
+  body.motion = PhPhysicsBodyMotion::Kinematic;
+  for (int i = 1; i <= 10; ++i) {
+    body.worldTransform.setPosition({0.1f * static_cast<float>(i), 2.0f, 0.0f});
+    world->syncFromScene(snapshot);
+    world->step(1.0 / 60.0);
+  }
+  EXPECT_NEAR(where().x(), 1.0f, 0.02f);
+
+  body.motion = PhPhysicsBodyMotion::Dynamic;
+  body.linearVelocity = {0.0f, 3.0f, 0.0f};
+  for (int i = 0; i < 30; ++i) {
+    world->syncFromScene(snapshot);
+    world->step(1.0 / 60.0);
+  }
+  EXPECT_NEAR(where().x(), 1.0f, 0.02f);
+  EXPECT_NEAR(where().y(), 3.5f, 0.05f);
+}
+
 // A Wrench actuator pushes its body as the body's own frame says, turned as
 // the body is: the push forward of a body turned a quarter about up is along
 // x. Unread, a body asked to move by a wrench stayed where it was.

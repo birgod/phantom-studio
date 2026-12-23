@@ -139,6 +139,9 @@ private:
   void setSelectedNodeId(std::string objectId);
   void reflectSelection(const PhSelectionModel::Selection &selection) override;
   void updateRuntimeRenderRequest();
+  // While the scene has this view's input: what a pointer in it is seen
+  // through (PhScene3d::setPointerView).
+  void sharePointerView();
   // Snapshot the camera pose the next orbit / pan / zoom drag is measured from.
   void beginCameraGesture();
   // Push the user's navigation preferences into the camera controller.

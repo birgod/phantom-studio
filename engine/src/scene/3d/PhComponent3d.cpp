@@ -1,5 +1,6 @@
 #include "scene/3d/PhComponent3d.hpp"
 
+#include "core/PhObjectScript.hpp"
 #include "reflection/PhReflection.hpp"
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/PhScene.hpp"
@@ -8,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <limits>
+#include <memory>
 
 namespace {
 
@@ -165,7 +167,74 @@ const PhTransformf &PhComponent3d::transform() const {
   return owner->transform();
 }
 
+PhNode3d *PhPointerEvent3d::hitNode() const { return part.get(); }
+
+void PhComponent3d::onPointerDown(const PhPointerEvent3d &event) {
+  phCallScriptHook(this, "onPointerDown",
+                   std::make_shared<PhPointerEvent3d>(event));
+}
+void PhComponent3d::onPointerUp(const PhPointerEvent3d &event) {
+  phCallScriptHook(this, "onPointerUp",
+                   std::make_shared<PhPointerEvent3d>(event));
+}
+void PhComponent3d::onPointerEnter(const PhPointerEvent3d &event) {
+  phCallScriptHook(this, "onPointerEnter",
+                   std::make_shared<PhPointerEvent3d>(event));
+}
+void PhComponent3d::onPointerExit(const PhPointerEvent3d &event) {
+  phCallScriptHook(this, "onPointerExit",
+                   std::make_shared<PhPointerEvent3d>(event));
+}
+void PhComponent3d::onPointerMove(const PhPointerEvent3d &event) {
+  phCallScriptHook(this, "onPointerMove",
+                   std::make_shared<PhPointerEvent3d>(event));
+}
+void PhComponent3d::onPointerScroll(const PhPointerEvent3d &event) {
+  phCallScriptHook(this, "onPointerScroll",
+                   std::make_shared<PhPointerEvent3d>(event));
+}
+
 PH_REGISTRATION {
+  using E = PhPointerEvent3d;
+  PhType<E>("PointerEvent3d")
+      .module("Scene3d")
+      .constructor<>()
+      .property("position", &E::position)
+      .meta(PhMeta::Description,
+            "Where it is on what is under it; off that, where the point "
+            "pressed has been carried to")
+      .property("onSurface", &E::onSurface)
+      .meta(PhMeta::Description, "Whether it is on the node told")
+      .property("normal", &E::normal)
+      .meta(PhMeta::Description, "The way the surface faces there")
+      .property("uv", &E::uv)
+      .meta(PhMeta::Description, "Where in the mesh's texture that is")
+      .property("copy", &E::copy)
+      .meta(PhMeta::Description,
+            "Which of a Mesh Copies' copies, from 0; -1 for anything else")
+      .property("grabbed", &E::grabbed)
+      .meta(PhMeta::Description,
+            "The point that was pressed, carried along as far from the camera "
+            "as it was")
+      .property("pressedAt", &E::pressedAt)
+      .meta(PhMeta::Description, "Where it was pressed")
+      .property("rayOrigin", &E::rayOrigin)
+      .property("rayDirection", &E::rayDirection)
+      .meta(PhMeta::Description, "The line from the camera through the pointer")
+      .property("forward", &E::forward)
+      .meta(PhMeta::Description, "The way the camera looks")
+      .property("button", &E::button)
+      .meta(PhMeta::Description, "0 left, 1 middle, 2 right")
+      .property("pointer", &E::pointer)
+      .meta(PhMeta::Description,
+            "Which mouse or finger: a press and its release share one")
+      .property("scroll", &E::scroll)
+      .meta(PhMeta::Description,
+            "How far a wheel turned, in notches (+y away from the user)")
+      .readOnlyProperty("part", &E::hitNode)
+      .meta(PhMeta::Description,
+            "The node itself that was hit: this one or one below it");
+
   PhType<PhComponent3d>("Component3d")
       .module("Scene3d")
       // A scripted component is a PhComponent3d with a script in its slot --
@@ -178,5 +247,17 @@ PH_REGISTRATION {
       .typeMeta(PhMeta::PresetCategory, "3D")
       .scriptable()
       .base<PhComponent>()
-      .readOnlyProperty("node", &PhComponent3d::node);
+      .readOnlyProperty("node", &PhComponent3d::node)
+      .virtualMethod("onPointerDown", &PhComponent3d::onPointerDown)
+      .params({"event"})
+      .virtualMethod("onPointerUp", &PhComponent3d::onPointerUp)
+      .params({"event"})
+      .virtualMethod("onPointerEnter", &PhComponent3d::onPointerEnter)
+      .params({"event"})
+      .virtualMethod("onPointerExit", &PhComponent3d::onPointerExit)
+      .params({"event"})
+      .virtualMethod("onPointerMove", &PhComponent3d::onPointerMove)
+      .params({"event"})
+      .virtualMethod("onPointerScroll", &PhComponent3d::onPointerScroll)
+      .params({"event"});
 }

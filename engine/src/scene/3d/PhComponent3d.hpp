@@ -9,6 +9,7 @@
 #include "reflection/PhApi.hpp"
 #include "render/PhLighting3d.hpp"
 #include "render/PhShadingMode.hpp"
+#include "scene/3d/PhPointerEvent3d.hpp"
 #include "scene/PhComponent.hpp"
 
 #include <memory>
@@ -293,4 +294,23 @@ public:
   virtual bool pickRect(const PhRectPickContext &context) const {
     return false;
   }
+
+  // Where a pointer on the show meets what this draws; a miss for what has no
+  // surface to touch. Unlike pick(), nothing the editor alone draws counts,
+  // and a mesh does whether a renderer shows it or not: one without is a place
+  // to touch that is not seen.
+  virtual PhTouch3d touch(const PhPictureRay3d & /*ray*/) const { return {}; }
+
+  // A pointer on a picture of the scene while it plays (PhScene3d::pointer),
+  // to every component of the nearest node under it and of the nodes that one
+  // is in, innermost first -- a script on a model hears of a touch on any part
+  // of it. Enter and Exit as it comes over and leaves, Down where it is
+  // pressed, then Move and Up to what was pressed until it is released,
+  // wherever the pointer is. Scroll goes to what is under it.
+  virtual void onPointerDown(const PhPointerEvent3d &event);
+  virtual void onPointerUp(const PhPointerEvent3d &event);
+  virtual void onPointerEnter(const PhPointerEvent3d &event);
+  virtual void onPointerExit(const PhPointerEvent3d &event);
+  virtual void onPointerMove(const PhPointerEvent3d &event);
+  virtual void onPointerScroll(const PhPointerEvent3d &event);
 };

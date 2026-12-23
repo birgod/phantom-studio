@@ -4,8 +4,10 @@
 #include "reflection/PhReflection.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
 #include "scene/3d/PhNode3d.hpp"
+#include "scene/3d/components/PhMeshCopiesComponent3d.hpp"
 #include "scene/3d/components/PhMeshModifierComponents3d.hpp"
 #include "scene/3d/components/PhMeshRebuildComponents3d.hpp"
+#include "scene/3d/components/PhMeshRendererComponent3d.hpp"
 #include "scene/3d/components/PhMorphTargetsComponent3d.hpp"
 #include "scene/3d/components/PhSkinComponent3d.hpp"
 #include "scene/3d/components/physics/PhDeformableComponent3d.hpp"
@@ -51,7 +53,9 @@ PhMeshComponent3d::SurfaceHit raycastMeshLocal(const PhMesh3dResource &mesh,
     const PhVector3f e2 = pos(i2) - v0;
     const PhVector3f p = dir.cross(e2);
     const float det = e1.dot(p);
-    if (std::abs(det) < eps)
+    // Edge-on, by how the ray lies to the triangle and not by how small the
+    // triangle is: a scan's are a millimetre across and less.
+    if (det * det <= 1e-12f * e1.squaredNorm() * p.squaredNorm())
       return;
     const float inv = 1.0f / det;
     const PhVector3f tv = origin - v0;
@@ -283,6 +287,20 @@ PhMesh3dResource *PhMeshComponent3d::unmodifiedMesh() const {
         return moved;
   }
   return _impl->mesh.get();
+}
+
+PhTouch3d PhMeshComponent3d::touch(const PhPictureRay3d &ray) const {
+  // What only Mesh Copies beside it draws is where the copies are.
+  if (const auto *on = node();
+      on && !on->getComponent<PhMeshRendererComponent3d>())
+    if (const auto *copies = on->getEnabledComponent<PhMeshCopiesComponent3d>();
+        copies && !copies->mesh().get())
+      return {};
+  PhPickContext context;
+  context.rayOrigin = ray.origin;
+  context.rayDirection = ray.direction;
+  const SurfaceHit hit = pickSurface(context);
+  return {hit.t, hit.normal, hit.uv};
 }
 
 float PhMeshComponent3d::pick(const PhPickContext &context) const {

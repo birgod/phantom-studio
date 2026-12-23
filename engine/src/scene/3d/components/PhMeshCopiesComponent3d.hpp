@@ -87,6 +87,8 @@ public:
   PhAABB worldBounds() const override;
   void renderGizmo(const PhEditorDrawContext &context) override;
   float pick(const PhPickContext &context) const override;
+  // The nearest copy the ray meets, and which it is.
+  PhTouch3d touch(const PhPictureRay3d &ray) const override;
   bool pickRect(const PhRectPickContext &context) const override;
 
 protected:

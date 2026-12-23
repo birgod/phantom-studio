@@ -234,6 +234,8 @@ PhScene3dView::PhScene3dView(QQuickItem *parent) : PhSceneView(parent) {
             if (event.type == PhTypeRegistry::getType<PhViewportSettings>())
               applyViewportSettings();
           });
+  connect(this, &PhSceneView::inputCapturedChanged, this,
+          &PhScene3dView::sharePointerView);
 }
 
 PhScene3dView::~PhScene3dView() {
@@ -1180,6 +1182,19 @@ void PhScene3dView::updateRuntimeRenderRequest() {
   request.shadingMode = _shadingMode;
   request.enabled = request.width > 0 && request.height > 0;
   setRuntimeRenderRequest(std::move(request));
+  sharePointerView();
+}
+
+void PhScene3dView::sharePointerView() {
+  if (!inputCaptured() || _cameraComponentId.empty())
+    return;
+  postSceneTask([cameraId = _cameraComponentId, w = static_cast<float>(width()),
+                 h = static_cast<float>(height())](PhScene &scene) {
+    if (scene.sceneType() == PhScene::SceneType::Scene3D)
+      static_cast<PhScene3d &>(scene).setPointerView(
+          dynamic_cast<PhCameraComponent3d *>(scene.findObjectById(cameraId)),
+          w, h);
+  });
 }
 
 static void registerQmlTypes_PhScene3dView() {

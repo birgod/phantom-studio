@@ -17,6 +17,7 @@
 #include "scene/2d/components/PhCameraComponent2d.hpp"
 #include "scene/PhCameraFeed.hpp"
 #include "scene/PhComponentCatalog.hpp"
+#include "scene/PhPointerBoard.hpp"
 #include "scene/PhPointerRouting.hpp"
 #include "scene/PhSceneObjectDirectory.hpp"
 
@@ -90,6 +91,7 @@ struct PhScene2d::Impl {
     PhRef<PhNode2d> over;
     PhRef<PhNode2d> pressed;
     PhVector2f at{0.0f, 0.0f};
+    PhVector2f pressedAt{0.0f, 0.0f};
   };
   std::unordered_map<int, Pointer> pointers;
 
@@ -581,6 +583,14 @@ void tell(PhNode2d *node, PointerHook hook, const PhPointerEvent2d &event) {
       (c->*hook)(event);
 }
 
+// The node and those it is in, innermost first.
+std::vector<std::string> chainOf(const PhNode2d *node) {
+  std::vector<std::string> ids;
+  for (; node; node = node->parent())
+    ids.push_back(node->id());
+  return ids;
+}
+
 } // namespace
 
 void PhScene2d::pointer(const PhScenePointer &event) {
@@ -612,6 +622,25 @@ void PhScene2d::pointer(const PhScenePointer &event) {
     tell(hit, &PhComponent2d::onPointerEnter, e);
   }
   PhNode2d *pressed = state.pressed.get();
+  if (event.phase == Phase::Press)
+    state.pressedAt = state.at;
+  if (PhPointerBoard::isWatched()) {
+    const PhNode2d *holds = pressed;
+    if (event.phase == Phase::Press)
+      holds = hit;
+    else if (event.phase == Phase::Release || event.phase == Phase::Cancel)
+      holds = nullptr;
+    PhPointerReport report;
+    report.pointer = event.pointer;
+    report.over = chainOf(hit);
+    report.held = chainOf(holds);
+    report.position = {state.at.x(), state.at.y(), 0.0f};
+    report.grabbed = report.position;
+    report.pressedAt = {state.pressedAt.x(), state.pressedAt.y(), 0.0f};
+    if (event.phase == Phase::Scroll)
+      report.scroll = event.scroll.y();
+    PhPointerBoard::report(report);
+  }
   switch (event.phase) {
   case Phase::Move:
     tell(pressed ? pressed : hit, &PhComponent2d::onPointerMove, e);
@@ -630,6 +659,9 @@ void PhScene2d::pointer(const PhScenePointer &event) {
     tell(hit, &PhComponent2d::onPointerScroll, e);
     break;
   case Phase::Cancel:
+    // Taken away while it held something: it lets go of that.
+    state.pressed = {};
+    tell(pressed, &PhComponent2d::onPointerUp, e);
     break;
   }
 }
@@ -639,6 +671,13 @@ void PhScene2d::onSceneStart() {
   _impl->physics->start();
 }
 void PhScene2d::onSceneStop() {
+  // Over nothing any more.
+  if (PhPointerBoard::isWatched())
+    for (const auto &[id, pointer] : _impl->pointers) {
+      PhPointerReport report;
+      report.pointer = id;
+      PhPointerBoard::report(report);
+    }
   _impl->pointers.clear();
   _impl->physics->stop();
   _impl->root->stopNode();

@@ -420,6 +420,18 @@ set_target_properties(PhPointerRoutingTest PROPERTIES
 
 ph_gtest_discover_tests(PhPointerRoutingTest)
 
+add_executable(PhPointer3dTest ${CMAKE_CURRENT_SOURCE_DIR}/PhPointer3dTest.cpp)
+
+target_link_libraries(PhPointer3dTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhPointer3dTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhPointer3dTest)
+
 add_executable(PhSimulatedImuTest ${CMAKE_CURRENT_SOURCE_DIR}/PhSimulatedImuTest.cpp)
 
 target_link_libraries(PhSimulatedImuTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)

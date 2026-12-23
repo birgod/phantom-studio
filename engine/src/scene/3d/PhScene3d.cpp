@@ -41,6 +41,7 @@ PhScene3d::PhScene3d()
   _impl->plate.setLoop(true);
   _impl->rootNode = std::make_unique<PhNode3d>("Root");
   _impl->rootNode->setScene(this);
+  _impl->pointers.emplace(*this);
 }
 
 PhScene3d::~PhScene3d() {
@@ -152,9 +153,22 @@ void PhScene3d::onSceneStart() {
 void PhScene3d::onSceneStop() {
   if (_impl->rootNode)
     _impl->rootNode->stopNode();
+  _impl->pointers->clear();
   _impl->overlayRenderer.invalidate();
 }
+
+void PhScene3d::pointer(const PhScenePointer &event) {
+  if (sceneState() == SceneState::Running)
+    _impl->pointers->take(event);
+}
+
+void PhScene3d::setPointerView(PhCameraComponent3d *camera, float width,
+                               float height) {
+  _impl->pointers->setView(camera, {width, height});
+}
+
 void PhScene3d::onSceneUpdate(double deltaTime) {
+  _impl->pointers->update();
   if (_impl->rootNode)
     _impl->rootNode->updateNode(deltaTime);
 }

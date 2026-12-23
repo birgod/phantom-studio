@@ -18,6 +18,7 @@
 #include "render/PhSkyboxRenderer.hpp"
 #include "scene/3d/PhEditorOverlayRenderer.hpp"
 #include "scene/3d/PhScene3d.hpp"
+#include "scene/3d/PhScenePointers3d.hpp"
 
 #include <memory>
 #include <mutex>
@@ -140,6 +141,8 @@ struct PhScene3d::Impl {
   std::unordered_map<std::string, PhScene3dCameraTrack> cameraTracks;
 
   std::vector<PhComponent3d *> priorityHandlers;
+  // Set up with the scene.
+  std::optional<PhScenePointers3d> pointers;
 
   // Offscreen cameras draw once per step (see claimOffscreenFrame). Epoch 0
   // means no runtime is counting steps, and every caller draws.
