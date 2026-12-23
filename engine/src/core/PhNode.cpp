@@ -2,6 +2,7 @@
 
 #include "core/PhObjectLeases.hpp"
 #include "core/PhObjectScript.hpp"
+#include "core/PhStepProfile.hpp"
 #include "reflection/PhReflection.hpp"
 
 #include <atomic>
@@ -146,7 +147,10 @@ void PhNode::updateNode(double deltaTime) {
     return;
   // The object before what it drives: a node script setting up state its
   // components read has run by the time they do.
-  onUpdate(deltaTime);
+  {
+    PhStepProfile::Work work(*this, PhStepWork::Update);
+    onUpdate(deltaTime);
+  }
   if (!playsDriven())
     return;
   for (size_t i = 0; i < drivenCount(); ++i)
@@ -161,7 +165,10 @@ void PhNode::updateNodeContent() {
   // anyway keeps every hidden movie decoding.
   if (!_impl->loaded || !isRunning())
     return;
-  onUpdateContent();
+  {
+    PhStepProfile::Work work(*this, PhStepWork::Content);
+    onUpdateContent();
+  }
   for (size_t i = 0; i < drivenCount(); ++i)
     if (PhNode *driven = drivenAt(i))
       driven->updateNodeContent();

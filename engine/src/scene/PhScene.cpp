@@ -1,6 +1,7 @@
 #include "scene/PhScene.hpp"
 
 #include "asset/PhAssetMeta.hpp"
+#include "core/PhStepProfile.hpp"
 #include "expression/PhExpressionRunner.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "reflection/PhReflection.hpp"
@@ -101,6 +102,7 @@ void PhScene::update(double deltaTime) {
 }
 
 void PhScene::step(double deltaTime) {
+  PhStepProfile::Part part(PhStepPart::Update);
   onSceneUpdate(deltaTime);
   // After the graphs, so that one just recalled is on its way this frame.
   if (_impl->sceneState != SceneState::Stopped)

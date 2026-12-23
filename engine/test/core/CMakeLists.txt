@@ -342,3 +342,15 @@ set_target_properties(PhActivityTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhActivityTest)
+
+add_executable(PhStepProfileTest ${CMAKE_CURRENT_SOURCE_DIR}/PhStepProfileTest.cpp)
+
+target_link_libraries(PhStepProfileTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhStepProfileTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhStepProfileTest)

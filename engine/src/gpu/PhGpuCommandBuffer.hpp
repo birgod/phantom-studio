@@ -168,7 +168,8 @@ public:
   bool submit(bool waitForIdle = true);
 
   // Submit without waiting, and hand back what tells when it has run. Null
-  // when the submission failed.
+  // when the submission failed. For an empty one, which marks where the work
+  // before it ends: PhGpuMeter does not count it.
   std::unique_ptr<PhGpuFence> submitAndAcquireFence();
 
   // Invalidate the command buffer (for internal use after submission)

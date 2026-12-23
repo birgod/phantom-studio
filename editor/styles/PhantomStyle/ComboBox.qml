@@ -39,7 +39,7 @@ T.ComboBox {
             transformOrigin: Item.Left; rotation: 45
         }
         Rectangle {
-            x: 10; y: 4; width: 6; height: 1.5; radius: 0.75
+            x: 3; y: 4; width: 6; height: 1.5; radius: 0.75
             color: Theme.color.textMuted
             transformOrigin: Item.Right; rotation: -45
         }

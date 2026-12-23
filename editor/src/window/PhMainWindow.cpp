@@ -18,6 +18,7 @@
 #include "network/PhNetworkServer.hpp"
 #include "outliner/PhOutlinerModel.hpp"
 #include "packages/PhPackagesModel.hpp"
+#include "performance/PhPerformanceModel.hpp"
 #include "pianoroll/PhPianoRollModel.hpp"
 #include "property/PhPropertyModel.hpp"
 #include "sceneflow/PhSceneFlowModel.hpp"
@@ -318,6 +319,8 @@ QString panelIconName(const QString &key) {
     return "message";
   if (key == "sceneFlow")
     return "sitemap";
+  if (key == "performance")
+    return "activity";
   if (key == "packages")
     return "package";
   return {};
@@ -532,6 +535,7 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   _historyModel = new PhCommandHistoryModel(this);
   _sceneFlowModel = new PhSceneFlowModel(this);
   _statusBarModel = new PhStatusBarModel(_logModel, this);
+  _performanceModel = new PhPerformanceModel(_selection, this);
   _consoleModel = new PhConsoleModel(this);
   // Before a project opens: its packages must wait for approval from the
   // first job on.
@@ -969,6 +973,12 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
               "qrc:/src/sceneflow/SceneFlowPanel.qml",
               {{"sceneFlowModel", _sceneFlowModel}},
               besidePanel(kLogPanel, DockArea::Center));
+  DockPanel *performancePanel =
+      createPanel(QStringLiteral("performance"), tr("Performance"),
+                  "qrc:/src/performance/PerformancePanel.qml",
+                  {{"performanceModel", _performanceModel}},
+                  besidePanel(kLogPanel, DockArea::Center));
+  _performanceModel->follow(performancePanel->widget());
 
   // Script files edited outside the editor. A second is well under the
   // "did it take?" threshold and costs a stat per watched file.
@@ -2030,8 +2040,9 @@ void PhMainWindow::setActiveScene(const QString &assetPath) {
   if (_outlinerModel->activeSceneName() == active)
     return;
 
-  _statusBarModel->setSceneId(known ? sceneIdForPath(assetPath)
-                                    : std::string());
+  const std::string sceneId = known ? sceneIdForPath(assetPath) : std::string();
+  _statusBarModel->setSceneId(sceneId);
+  _performanceModel->setSceneId(sceneId);
   if (!known) {
     _outlinerModel->setActiveSceneName({});
     _propertyModel->setSceneId({});

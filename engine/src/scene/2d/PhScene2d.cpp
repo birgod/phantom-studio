@@ -3,6 +3,7 @@
 #include "PhEngine.hpp"
 #include "asset/PhAssetMeta.hpp"
 #include "core/PhRef.hpp"
+#include "core/PhStepProfile.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "gpu/PhGpuDevice.hpp"
 #include "gpu/PhGpuServer.hpp"
@@ -213,8 +214,10 @@ void PhScene2d::draw(PhGpuCommandBuffer &cb, const PhMatrix4f &viewProjection,
                      PhGpuSampleCount sampleCount, bool editor) const {
   const PhDraw2dContext context{cb, viewProjection, colorFormat, sampleCount,
                                 editor};
-  for (const Drawable &drawable : drawablesUnder(_impl->root.get()))
+  for (const Drawable &drawable : drawablesUnder(_impl->root.get())) {
+    PhStepProfile::Work work(*drawable.component, PhStepWork::Drawing);
     drawable.component->draw2d(context);
+  }
 }
 
 void PhScene2d::drawGizmos(PhPrimitiveBatch &batch,
@@ -644,6 +647,7 @@ void PhScene2d::onSceneStop() {
 // nodes for what is drawn next.
 void PhScene2d::onSceneUpdate(double deltaTime) {
   _impl->root->updateNode(deltaTime);
+  PhStepProfile::Part part(PhStepPart::Physics);
   _impl->physics->update(deltaTime);
 }
 

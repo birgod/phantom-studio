@@ -340,9 +340,9 @@ TEST_F(PhStatusBarQmlTest, AClickLeadsToThePanelThatSaysMore) {
   click("problems");
   ASSERT_EQ(asked.count(), 1);
   EXPECT_EQ(asked[0][0].toString(), "log");
-  // Nothing says more of the memory.
   click("memory");
-  EXPECT_EQ(asked.count(), 1);
+  ASSERT_EQ(asked.count(), 2);
+  EXPECT_EQ(asked[1][0].toString(), "performance");
 }
 
 int main(int argc, char **argv) {

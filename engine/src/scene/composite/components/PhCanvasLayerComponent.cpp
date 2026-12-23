@@ -2,6 +2,7 @@
 
 #include "PhEngine.hpp"
 #include "core/PhImage.hpp"
+#include "core/PhStepProfile.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "gpu/PhGpuDevice.hpp"
 #include "gpu/PhGpuSampler.hpp"
@@ -192,6 +193,7 @@ bool PhCanvasLayerComponent::render(PhGpuCommandBuffer &cb) {
                             phLayerTargetFormat(node->scene())))
     return false;
 
+  PhStepProfile::Work work(*this, PhStepWork::Drawing);
   std::vector<PhLayer *> nodes;
   phCollectDrawLayers(node, nodes);
   if (!_impl->finish.render(cb, *node, nodes, _impl->backgroundColor,

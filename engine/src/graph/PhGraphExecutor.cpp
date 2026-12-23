@@ -5,6 +5,7 @@
 #include "audio/dsp/PhAudioProgram.hpp"
 #include "core/PhLog.hpp"
 #include "core/PhShowClock.hpp"
+#include "core/PhStepProfile.hpp"
 #include "graph/PhContainerNode.hpp"
 #include "graph/PhGraphConnection.hpp"
 #include "graph/PhGraphContainer.hpp"
@@ -333,6 +334,7 @@ struct PhGraphExecutor::Impl {
   };
 
   void process(PhGraphNode &node) {
+    PhStepProfile::Work work(node, PhStepWork::Update);
     PhGraphRunRecord *record = run ? run->record.get() : nullptr;
     if (!record) {
       node.process();

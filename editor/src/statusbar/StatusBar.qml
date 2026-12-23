@@ -168,7 +168,7 @@ Rectangle {
             readonly property bool wanted: root.shown.scene === true && all.length > 0
             visible: wanted && right.sceneWidth + implicitWidth <= right.room
             tip: qsTr("Plays, and does not keep up")
-            onClicked: statusBarModel.openPanel("sceneFlow")
+            onClicked: statusBarModel.openPanel("performance")
             Icon {
                 anchors.verticalCenter: parent.verticalCenter
                 name: "alert-triangle"
@@ -192,7 +192,7 @@ Rectangle {
             readonly property bool wanted: root.shown.scene === true && said.name !== undefined
             visible: wanted
             tip: said.tip ?? ""
-            onClicked: statusBarModel.openPanel("sceneFlow")
+            onClicked: statusBarModel.openPanel("performance")
             Icon {
                 anchors.verticalCenter: parent.verticalCenter
                 name: scene.said.playing ? "player-play" : "player-stop"
@@ -235,13 +235,16 @@ Rectangle {
             visible: root.shown.memory === true && said.program !== undefined
                      && right.sceneWidth + right.lateWidth + right.outputsWidth
                         + implicitWidth <= right.room
-            // Nothing says more of it yet.
-            leadsSomewhere: false
-            tip: qsTr("RAM: what the editor takes\nGPU: the engine's textures and buffers, at least; "
-                      + "not what the editor's own window, the driver or other programs take")
+            tip: qsTr("RAM: what the editor takes\nGPU: how busy the engine keeps it, an estimate, and "
+                      + "its textures and buffers, at least; not what the editor's own window, the "
+                      + "driver or other programs take")
+            onClicked: statusBarModel.openPanel("performance")
             Label { text: "RAM " + (memory.said.program ?? "") }
             Item { width: theme.metric.spacingSmall; height: 1 }
-            Label { text: "GPU " + (memory.said.gpu ?? "") }
+            Label {
+                text: "GPU " + (memory.said.load ? memory.said.load + " · " : "")
+                      + (memory.said.gpu ?? "")
+            }
         }
     }
 }

@@ -1,6 +1,7 @@
 #include "scene/composite/PhLayerRenderTarget.hpp"
 
 #include "PhEngine.hpp"
+#include "core/PhStepProfile.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "gpu/PhGpuDevice.hpp"
 #include "gpu/PhGpuSampler.hpp"
@@ -193,8 +194,10 @@ bool PhLayerRenderTarget::render(PhGpuCommandBuffer &cb, const PhLayer &frame,
 
   for (auto *n : nodes)
     for (auto *comp : n->allComponents())
-      if (comp->isEnabled())
+      if (comp->isEnabled()) {
+        PhStepProfile::Work work(*comp, PhStepWork::Drawing);
         comp->renderOffscreen2d(cb);
+      }
 
   PhGpuColorTargetInfo colorTarget;
   if (impl.msaaTexture) {
@@ -238,8 +241,10 @@ bool PhLayerRenderTarget::render(PhGpuCommandBuffer &cb, const PhLayer &frame,
 
   for (auto *n : nodes)
     for (auto *comp : n->allComponents())
-      if (comp->isEnabled())
+      if (comp->isEnabled()) {
+        PhStepProfile::Work work(*comp, PhStepWork::Drawing);
         comp->render2d(cb, ortho, impl.format);
+      }
 
   cb.endRenderPass();
 

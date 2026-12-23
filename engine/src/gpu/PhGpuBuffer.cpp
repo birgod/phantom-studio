@@ -2,6 +2,7 @@
 
 #include "core/PhByteArray.hpp"
 #include "gpu/PhGpuMemory.hpp"
+#include "gpu/PhGpuMeter.hpp"
 #include "reflection/PhReflection.hpp"
 
 #include <cstring>
@@ -235,7 +236,7 @@ bool PhGpuBuffer::update(const PhByteArray &data, uint32_t offset) {
   // wait for the whole GPU -- on Direct3D 12 including queued presents -- and
   // the 2D transform gizmo updates several buffers every frame, inside the
   // render lock: selecting a node visibly dragged the scene below its rate.
-  bool submitResult = SDL_SubmitGPUCommandBuffer(cmdBuffer);
+  bool submitResult = PhGpuMeter::submit(gpu, cmdBuffer);
   releaseTransient();
   _impl->updatedBefore = true;
   return submitResult;
@@ -262,8 +263,7 @@ bool PhGpuBuffer::read(std::vector<uint8_t> &out) const {
     target.transfer_buffer = transfer;
     SDL_DownloadFromGPUBuffer(pass, &region, &target);
     SDL_EndGPUCopyPass(pass);
-    if (SDL_GPUFence *fence =
-            SDL_SubmitGPUCommandBufferAndAcquireFence(commands)) {
+    if (SDL_GPUFence *fence = PhGpuMeter::submitWithFence(gpu, commands)) {
       copied = SDL_WaitForGPUFences(gpu.get(), true, &fence, 1);
       SDL_ReleaseGPUFence(gpu.get(), fence);
     }
@@ -310,7 +310,7 @@ bool PhGpuBuffer::startRead(uint32_t bytes) {
   target.transfer_buffer = _impl->readBuffer;
   SDL_DownloadFromGPUBuffer(pass, &region, &target);
   SDL_EndGPUCopyPass(pass);
-  _impl->readFence = SDL_SubmitGPUCommandBufferAndAcquireFence(commands);
+  _impl->readFence = PhGpuMeter::submitWithFence(gpu, commands);
   _impl->readBytes = bytes;
   return _impl->readFence != nullptr;
 }

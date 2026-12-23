@@ -5,6 +5,7 @@
 #include <core/PhHostClock.hpp>
 #include <core/PhObject.hpp>
 #include <core/PhObjectAffinity.hpp>
+#include <core/PhStepProfile.hpp>
 #include <device/sensor/PhSensors.hpp>
 #include <event/PhEventQueue.hpp>
 #include <event/PhEventServer.hpp>
@@ -565,6 +566,39 @@ TEST(PhSceneRuntimeTest, StepTimesSayWhetherASceneKeepsUp) {
   EXPECT_FALSE(runtime.stepTimes().isLate);
   runtime.stop();
   runtime.setThreaded(false);
+}
+
+TEST(PhSceneRuntimeTest, AProfileSaysWhatTheStepsWereSpentOn) {
+  auto scene = std::make_shared<PhScene3d>();
+  auto *node = scene->rootNode()->addChild(std::make_unique<PhNode3d>("Wall"));
+  class Heavy : public PhComponent3d {
+  public:
+    void onUpdate(double) override {
+      std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+  };
+  const auto heavy = std::make_shared<Heavy>();
+  node->addComponent(heavy);
+  scene->setFrameRate(PhFrameRate::Fps_60);
+  PhSceneRuntime runtime(scene);
+  runtime.load();
+  runtime.start();
+  runtime.update();
+  EXPECT_TRUE(runtime.profile().steps().empty());
+
+  const PhStepProfile::Watch watch;
+  for (int i = 0; i < 3; ++i)
+    runtime.update();
+  const auto steps = runtime.profile().steps();
+  ASSERT_EQ(steps.size(), 3u);
+  EXPECT_NEAR(steps[1].frameMs, 1000.0f / 60.0f, 0.01f);
+  EXPECT_GE(steps[1].ms(PhStepPart::Update), 20.0f);
+  EXPECT_NEAR(steps[1].stepMs, steps[1].ms(PhStepPart::Update), 5.0f);
+  const auto slow = runtime.profile().slowSteps();
+  ASSERT_EQ(slow.size(), 3u);
+  ASSERT_FALSE(slow[0].heaviest.empty());
+  EXPECT_EQ(slow[0].heaviest[0].id, heavy->id());
+  EXPECT_GE(slow[0].heaviest[0].ms(PhStepWork::Update), 20.0f);
 }
 
 // A clock the runtime cannot be told about says when, one step for each time:

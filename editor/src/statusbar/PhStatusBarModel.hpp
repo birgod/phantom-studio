@@ -1,5 +1,7 @@
 #pragma once
 
+#include <gpu/PhGpuMeter.hpp>
+
 #include <QElapsedTimer>
 #include <QObject>
 #include <QString>
@@ -7,6 +9,7 @@
 #include <QVariantList>
 #include <QVariantMap>
 #include <deque>
+#include <memory>
 #include <string>
 
 class PhLogPanelModel;
@@ -36,7 +39,7 @@ class PhStatusBarModel : public QObject {
   Q_PROPERTY(QVariantList lateScenes READ lateScenes NOTIFY changed)
   // {count, dropped, tip}, dropped in the last minute; empty without outputs.
   Q_PROPERTY(QVariantMap outputs READ outputs NOTIFY changed)
-  // {program, gpu}, as text.
+  // {program, gpu, load}, as text; load is the GPU's, and an estimate.
   Q_PROPERTY(QVariantMap memory READ memory NOTIFY changed)
 
 public:
@@ -57,7 +60,7 @@ public:
   bool isActive() const { return _timer.isActive(); }
 
   Q_INVOKABLE void refresh();
-  // The panel that says more: "log" or "sceneFlow".
+  // The panel that says more: "log", "performance" or "sceneFlow".
   Q_INVOKABLE void openPanel(const QString &id) { emit panelRequested(id); }
   // Everything that goes on, in a menu at the pointer.
   Q_INVOKABLE void showWorkMenu();
@@ -98,5 +101,6 @@ private:
   QElapsedTimer _clock;
   std::string _sceneId;
   LastMinute _dropped;
+  std::unique_ptr<PhGpuMeter::Watch> _gpuWatch;
   Said _said;
 };

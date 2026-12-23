@@ -4,6 +4,7 @@
 #include "gpu/PhGpuBuffer.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "gpu/PhGpuComputePipeline.hpp"
+#include "gpu/PhGpuMeter.hpp"
 #include "gpu/PhGpuPipeline.hpp"
 #include "gpu/PhGpuSampler.hpp"
 #include "gpu/PhGpuSdl.hpp"
@@ -67,6 +68,7 @@ void PhGpuDevice::finalize() {
   if (!_impl->initialized)
     return;
 
+  PhGpuMeter::drain();
   // Letting go destroys it, unless something made on it is releasing itself
   // at this very moment: then that finishes first and destroys it on its way
   // out. Either way nothing reaches for it after.

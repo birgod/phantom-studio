@@ -30,5 +30,6 @@ PH_REGISTRATION {
             "are outputs.")
       .property("showMemory", &PhStatusBarSettings::showMemory)
       .meta(PhMeta::Description,
-            "The memory the editor takes, and what the engine has on the GPU.");
+            "The memory the editor takes, what the engine has on the GPU, and "
+            "how busy it keeps that.");
 }

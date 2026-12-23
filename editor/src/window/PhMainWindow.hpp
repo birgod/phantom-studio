@@ -40,6 +40,7 @@ class PhLogPanelModel;
 class PhCommandHistoryModel;
 class PhSceneFlowModel;
 class PhStatusBarModel;
+class PhPerformanceModel;
 class PhTrayMode;
 class PhEditorOnTop;
 class PhPackagesModel;
@@ -381,6 +382,7 @@ private:
   PhCommandHistoryModel *_historyModel = nullptr;
   PhSceneFlowModel *_sceneFlowModel = nullptr;
   PhStatusBarModel *_statusBarModel = nullptr;
+  PhPerformanceModel *_performanceModel = nullptr;
   PhConsoleModel *_consoleModel = nullptr;
   PhPackagesModel *_packagesModel = nullptr;
   PhEditorState *_editorState = nullptr;

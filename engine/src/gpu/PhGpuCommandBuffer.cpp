@@ -3,6 +3,7 @@
 #include "gpu/PhGpuBuffer.hpp"
 #include "gpu/PhGpuComputePipeline.hpp"
 #include "gpu/PhGpuFence.hpp"
+#include "gpu/PhGpuMeter.hpp"
 #include "gpu/PhGpuPipeline.hpp"
 #include "gpu/PhGpuSampler.hpp"
 #include "gpu/PhGpuTexture.hpp"
@@ -470,7 +471,10 @@ bool PhGpuCommandBuffer::submit(bool waitForIdle) {
   if (!_impl->commandBuffer)
     return false;
 
-  bool result = SDL_SubmitGPUCommandBuffer(_impl->commandBuffer);
+  // What goes to a window waits for the display, which is not work.
+  const bool result = _impl->swapchainAcquired
+                          ? SDL_SubmitGPUCommandBuffer(_impl->commandBuffer)
+                          : PhGpuMeter::submit(gpu, _impl->commandBuffer);
 
   if (waitForIdle)
     SDL_WaitForGPUIdle(gpu.get());

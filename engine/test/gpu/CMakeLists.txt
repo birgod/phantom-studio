@@ -427,6 +427,19 @@ set_target_properties(PhGpuMemoryTest PROPERTIES
 # Holds its own GPU device: one render test at a time (see the top).
 ph_gtest_discover_tests(PhGpuMemoryTest PROPERTIES ${PH_GPU_TEST})
 
+add_executable(PhGpuMeterTest ${CMAKE_CURRENT_SOURCE_DIR}/PhGpuMeterTest.cpp)
+
+target_link_libraries(PhGpuMeterTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhGpuMeterTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+# Holds its own GPU device: one render test at a time (see the top).
+ph_gtest_discover_tests(PhGpuMeterTest PROPERTIES ${PH_GPU_TEST})
+
 add_executable(PhGpuSharedTextureTest ${CMAKE_CURRENT_SOURCE_DIR}/PhGpuSharedTextureTest.cpp)
 
 target_link_libraries(PhGpuSharedTextureTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)

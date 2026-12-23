@@ -6,6 +6,7 @@
 #include <PhEngine.hpp>
 #include <core/PhActivity.hpp>
 #include <gpu/PhGpuMemory.hpp>
+#include <gpu/PhGpuMeter.hpp>
 #include <os/PhMemory.hpp>
 #include <output/PhOutputServer.hpp>
 #include <reflection/PhReflection.hpp>
@@ -84,10 +85,11 @@ void PhStatusBarModel::setActive(bool active) {
     return;
   if (!active) {
     _timer.stop();
+    _gpuWatch.reset();
     return;
   }
-  refresh();
   _timer.start();
+  refresh();
 }
 
 void PhStatusBarModel::refresh() {
@@ -117,10 +119,20 @@ void PhStatusBarModel::refresh() {
     readScenes(said);
   if (asked.showOutputs)
     readOutputs(said);
-  if (asked.showMemory)
-    said.memory = {{"program", bytesText(PhMemory::usedByProcess())},
-                   {"gpu", bytesText(PhGpuMemory::textureBytes() +
-                                     PhGpuMemory::bufferBytes())}};
+  if (!asked.showMemory) {
+    _gpuWatch.reset();
+  } else {
+    if (!_gpuWatch && isActive())
+      _gpuWatch = std::make_unique<PhGpuMeter::Watch>();
+    const float load = PhGpuMeter::load();
+    said.memory = {
+        {"program", bytesText(PhMemory::usedByProcess())},
+        {"gpu",
+         bytesText(PhGpuMemory::textureBytes() + PhGpuMemory::bufferBytes())},
+        {"load", load < 0.0f
+                     ? QString()
+                     : QStringLiteral("%1%").arg(load * 100.0f, 0, 'f', 0)}};
+  }
   if (said == _said)
     return;
   _said = std::move(said);
@@ -230,7 +242,7 @@ void PhStatusBarModel::showContextMenu() {
   add(tr("Background Work"), &PhStatusBarSettings::showWork, "showWork");
   add(tr("Scene"), &PhStatusBarSettings::showScene, "showScene");
   add(tr("Outputs"), &PhStatusBarSettings::showOutputs, "showOutputs");
-  add(tr("Memory"), &PhStatusBarSettings::showMemory, "showMemory");
+  add(tr("Memory and GPU"), &PhStatusBarSettings::showMemory, "showMemory");
   menu->addSeparator();
   // Brought back from the Window menu.
   add(tr("Status Bar"), &PhStatusBarSettings::visible, "visible");

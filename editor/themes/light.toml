@@ -151,6 +151,9 @@ trackHeaderSelected = "#cbe2ef"
 clipSelected = "#101010"
 end = "#5a5a5a"
 
+[color.performance]
+parts = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2"]
+
 [color.graph]
 node = "#ececec"
 nodeHeader = "#dadada"

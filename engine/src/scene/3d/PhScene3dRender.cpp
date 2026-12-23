@@ -1,4 +1,5 @@
 #include "core/PhHash.hpp"
+#include "core/PhStepProfile.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "gpu/PhGpuTexture.hpp"
 #include "math/PhCubeFace.hpp"
@@ -690,8 +691,10 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
   context.pass = PhRender3dPass::Transparent;
   const std::vector<PhComponent3d *> transparent =
       drawnComponents(rootNode(), context);
-  for (auto *component : transparent)
+  for (auto *component : transparent) {
+    PhStepProfile::Work work(*component, PhStepWork::Drawing);
     component->prepareView3d(context);
+  }
   const bool depthRead =
       fog || std::ranges::any_of(transparent, [](const auto *c) {
         return c->readsSceneDepth();
@@ -735,8 +738,10 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
     _impl->fog.draw(commandBuffer, *fog, fogView);
     context.fog = &air;
   }
-  for (auto *component : transparent)
+  for (auto *component : transparent) {
+    PhStepProfile::Work work(*component, PhStepWork::Drawing);
     component->render3d(context);
+  }
 
   if (view.withOverlay) {
     context.pass = PhRender3dPass::Overlay;
@@ -1190,8 +1195,10 @@ bool PhScene3d::renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
 }
 
 void PhScene3d::renderNode(PhNode3d *node, const PhRender3dContext &context) {
-  for (auto *c : drawnComponents(node, context))
+  for (auto *c : drawnComponents(node, context)) {
+    PhStepProfile::Work work(*c, PhStepWork::Drawing);
     c->render3d(context);
+  }
 }
 
 namespace {
@@ -1240,8 +1247,10 @@ void PhScene3d::renderDepthNode(PhNode3d *node,
   for (auto *c : node->allComponents())
     if (c && c->isEnabled() &&
         (context.mode == PhRender3dMode::Editor ||
-         !c->hasFlag(PhComponentFlag::EditorOnly)))
+         !c->hasFlag(PhComponentFlag::EditorOnly))) {
+      PhStepProfile::Work work(*c, PhStepWork::Drawing);
       c->renderDepth3d(context);
+    }
 
   for (size_t i = 0; i < node->childCount(); ++i)
     renderDepthNode(node->getChild(i), context);

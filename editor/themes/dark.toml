@@ -249,6 +249,12 @@ kinds = ["#5a9fd4", "#66bb6a", "#e2564d", "#e6c84f", "#b070d0", "#3fb8af", "#d48
 # Cycled by animation channel index (x/y/z/w).
 channels = ["#e2564d", "#66bb6a", "#5a9fd4", "#e6c84f"]
 
+# What a frame is spent on (the Performance panel), in the order it is stacked:
+# update, physics, content, drawing, views, the GPU, the rest. Neighbours have to
+# stay apart for the colour-blind, too.
+[color.performance]
+parts = ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef"]
+
 # Scene-kind badge in the outliner.
 [color.sceneType]
 scene3d = "$blue"

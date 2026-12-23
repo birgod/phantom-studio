@@ -27,6 +27,7 @@ struct PhPhysicsSceneSnapshot;
 class PhObject;
 class PhGpuTexture;
 class PhGpuSharedSwapchain;
+class PhStepProfile;
 struct PhSceneObjectDirectory;
 
 // Draws from here, with this lens, instead of from a camera in the scene: an
@@ -258,6 +259,8 @@ public:
     bool isLate = false;
   };
   StepTimes stepTimes() const;
+  // What they spend it on, for as long as somebody watches. Any thread.
+  PhStepProfile &profile() const;
 
   // Measured loop rate, averaged over each half second. The target rate is
   // owned by the scene (resolvedFps), read on the runtime thread each step.

@@ -8,6 +8,7 @@
 #include "core/PhLog.hpp"
 #include "core/PhProviderServer.hpp"
 #include "core/PhShowClock.hpp"
+#include "core/PhStepProfile.hpp"
 #include "event/PhEventQueue.hpp"
 #include "event/PhEventServer.hpp"
 #include "expression/PhExpressionRunner.hpp"
@@ -363,6 +364,7 @@ struct PhSceneRuntime::Impl {
   uint32_t windowSteps = 0;
   mutable std::mutex stepTimesMutex;
   StepTimes stepTimes;
+  PhStepProfile profile;
 
   void countStep(int64_t beganNs) {
     const int64_t tookNs =
@@ -734,6 +736,7 @@ void PhSceneRuntime::tickSimulation(double fixedDt, bool async) {
     return;
   }
 
+  PhStepProfile::Part part(PhStepPart::Physics);
   const auto worlds = scene3d->physicsWorlds();
   if (worlds.empty()) {
     _impl->scene->step(fixedDt);
@@ -1052,6 +1055,8 @@ PhSceneRuntime::StepTimes PhSceneRuntime::stepTimes() const {
   return _impl->stepTimes;
 }
 
+PhStepProfile &PhSceneRuntime::profile() const { return _impl->profile; }
+
 float PhSceneRuntime::currentFPS() const {
   return _impl->currentFPS.load(std::memory_order_acquire);
 }
@@ -1277,6 +1282,16 @@ void PhSceneRuntime::loopThread(std::stop_token stopToken) {
   }
 }
 
+namespace {
+
+// A turn at the GPU, waited for as long as it takes.
+std::unique_lock<std::timed_mutex> takeGpu() {
+  PhStepProfile::Part waiting(PhStepPart::Gpu);
+  return std::unique_lock(PhSceneRuntime::gpuRenderMutex());
+}
+
+} // namespace
+
 void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
   // Every path into a step comes through here, and here is the runtime thread
   // by definition -- which is the only thread allowed to ask the scene.
@@ -1284,6 +1299,8 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
   // When this step began: what the room left for its views is counted from.
   const int64_t stepStartNs = PhHostClock::now();
   _impl->stepWaitedNs = 0;
+  const float rate = _impl->scene->resolvedFps();
+  PhStepProfile::Step profiled(_impl->profile, rate > 0.0f ? 1000.0 / rate : 0);
   const int64_t showNs = PhShowClock::now();
   // Every frame of a driven show is one step, solved within it: no picture of
   // it may depend on how long anything took.
@@ -1409,6 +1426,7 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
   // Before anything is taken from another scene's pictures: let those scenes
   // finish their step of this moment first (see PhSceneBoard).
   if (!driven) {
+    PhStepProfile::Part part(PhStepPart::Scenes);
     const int64_t waitStartNs = PhHostClock::now();
     waitForSources();
     _impl->stepWaitedNs += PhHostClock::now() - waitStartNs;
@@ -1423,6 +1441,7 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
   // among them -- and video memory ran out ~500MB/s until the device was
   // lost. Waited for outside the GPU lock, so only this scene waits.
   constexpr size_t kGpuStepsInFlight = 2;
+  PhStepProfile::enter(PhStepPart::Gpu);
   while (_impl->stepFences.size() >= kGpuStepsInFlight) {
     _impl->stepFences.front()->wait();
     _impl->stepFences.pop_front();
@@ -1434,11 +1453,14 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
   // them; doing it inside the render would freeze a hidden viewport's video
   // while its audio kept playing.
   {
+    PhStepProfile::enter(PhStepPart::Gpu);
     std::lock_guard gpuLock(gpuRenderMutex());
+    PhStepProfile::enter(PhStepPart::Content);
     _impl->scene->advanceContent(contentSeconds(showNs));
   }
   // Where a pointer on what this step draws goes: as it now stands.
   _impl->scene->publishPointerRoutes();
+  PhStepProfile::enter(PhStepPart::Drawing);
 
   // New render epoch: scene state is now fixed for this step, so each canvas
   // renders its master once and the requests below (viewport + outputs) share
@@ -1475,7 +1497,7 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
     if (auto *sceneComposite =
             dynamic_cast<PhSceneComposite *>(_impl->scene.get());
         sceneComposite && sceneComposite->hasCanvasTargets()) {
-      std::lock_guard gpuLock(gpuRenderMutex());
+      const auto gpuLock = takeGpu();
       if (auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>())
         if (auto *device = gs->device())
           if (auto cb = device->acquireCommandBuffer()) {
@@ -1491,7 +1513,7 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
     // scene. Skipped when the scene holds still -- unless a texture was
     // rebuilt and is empty.
     if (_impl->scene->hasOffscreenCameras()) {
-      std::lock_guard gpuLock(gpuRenderMutex());
+      const auto gpuLock = takeGpu();
       const bool owed = sceneMaybeDirty || !_impl->offscreenCamerasDrawn ||
                         _impl->scene->offscreenTargetsStale();
       if (owed && _impl->scene->claimOffscreenFrame())
@@ -1538,6 +1560,7 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
     const int64_t waitNs = untilNs - PhHostClock::now();
     if (waitNs <= 0)
       return;
+    PhStepProfile::Part part(PhStepPart::Outputs);
     const int64_t waitStartNs = PhHostClock::now();
     PhSceneBoard::waitForPresent(presentsBefore,
                                  std::chrono::steady_clock::now() +
@@ -1573,8 +1596,12 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
     // Canvas-output requests size from the canvas itself, so they ignore the
     // request's width/height (which a viewport request requires to be > 0).
     const bool canvasOutput = !request.canvasId.empty();
-    if (!canvasOutput)
-      publishShared(); // the outputs are drawn; the views follow
+    // The outputs are drawn; the views follow.
+    if (!canvasOutput) {
+      publishShared();
+      PhStepProfile::enter(request.eye.enabled ? PhStepPart::Drawing
+                                               : PhStepPart::Views);
+    }
     if (request.viewportId == 0 ||
         (!canvasOutput && (request.width <= 0 || request.height <= 0)))
       continue;
@@ -1738,10 +1765,17 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
     // below runs outside it so other runtimes are not blocked by the memcpy.
     {
       std::unique_lock gpuLock(gpuRenderMutex(), std::defer_lock);
-      if (!mayDefer) {
-        gpuLock.lock();
-      } else if (!gpuLock.try_lock_until(std::chrono::steady_clock::time_point(
-                     std::chrono::nanoseconds(viewsEndNs - state.costNs)))) {
+      bool isOurTurn = true;
+      {
+        PhStepProfile::Part waiting(PhStepPart::Gpu);
+        if (!mayDefer)
+          gpuLock.lock();
+        else
+          isOurTurn =
+              gpuLock.try_lock_until(std::chrono::steady_clock::time_point(
+                  std::chrono::nanoseconds(viewsEndNs - state.costNs)));
+      }
+      if (!isOurTurn) {
         // Someone else's GPU work ran long, and the view would no longer fit
         // behind it. Not an attempt: the quarter second still counts.
         state.lastRenderAttemptTick = previousAttemptTick;
@@ -1942,7 +1976,9 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
     }
   }
 
+  PhStepProfile::enter(PhStepPart::Drawing);
   publishShared(); // a scene with no views
+  PhStepProfile::enter(PhStepPart::Rest);
 
   // Where this step's GPU work ends: an empty submission, queued behind all of
   // it, for the next steps to wait on (above).

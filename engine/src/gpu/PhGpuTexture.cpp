@@ -4,6 +4,7 @@
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "gpu/PhGpuDevice.hpp"
 #include "gpu/PhGpuMemory.hpp"
+#include "gpu/PhGpuMeter.hpp"
 #include "gpu/PhGpuSdl.hpp"
 #include "reflection/PhReflection.hpp"
 
@@ -624,7 +625,7 @@ bool PhGpuTexture::download(PhGpuCommandBuffer &commandBuffer,
   _impl->downloadSkipped = false;
   if (_impl->pendingFence) {
     if (pipelined && !SDL_QueryGPUFence(gpu.get(), _impl->pendingFence)) {
-      SDL_SubmitGPUCommandBuffer(sdlCmdBuffer);
+      PhGpuMeter::submit(gpu, sdlCmdBuffer);
       commandBuffer.invalidate();
       _impl->downloadSkipped = true;
       return false;
@@ -682,7 +683,7 @@ bool PhGpuTexture::download(PhGpuCommandBuffer &commandBuffer,
   SDL_DownloadFromGPUTexture(copyPass, &textureRegion, &transferDst);
   SDL_EndGPUCopyPass(copyPass);
 
-  SDL_GPUFence *fence = SDL_SubmitGPUCommandBufferAndAcquireFence(sdlCmdBuffer);
+  SDL_GPUFence *fence = PhGpuMeter::submitWithFence(gpu, sdlCmdBuffer);
   // Submitted either way: it is SDL's again, not this wrapper's to release.
   commandBuffer.invalidate();
   if (!fence)
@@ -787,7 +788,7 @@ PhGpuTexture::downloadBorrowed(PhGpuCommandBuffer &commandBuffer) {
     // Every slot is spoken for, so nothing new can be read back this frame.
     // The command buffer still carries the caller's rendering, so it is
     // submitted regardless -- dropping it would drop the frame that was drawn.
-    SDL_SubmitGPUCommandBuffer(sdlCmdBuffer);
+    PhGpuMeter::submit(gpu, sdlCmdBuffer);
     commandBuffer.invalidate();
     return borrowed;
   }
@@ -804,7 +805,7 @@ PhGpuTexture::downloadBorrowed(PhGpuCommandBuffer &commandBuffer) {
     transferInfo.size = size;
     slot.buffer = SDL_CreateGPUTransferBuffer(gpu.get(), &transferInfo);
     if (!slot.buffer) {
-      SDL_SubmitGPUCommandBuffer(sdlCmdBuffer);
+      PhGpuMeter::submit(gpu, sdlCmdBuffer);
       commandBuffer.invalidate();
       return borrowed;
     }
@@ -823,14 +824,14 @@ PhGpuTexture::downloadBorrowed(PhGpuCommandBuffer &commandBuffer) {
 
   SDL_GPUCopyPass *copyPass = SDL_BeginGPUCopyPass(sdlCmdBuffer);
   if (!copyPass) {
-    SDL_SubmitGPUCommandBuffer(sdlCmdBuffer);
+    PhGpuMeter::submit(gpu, sdlCmdBuffer);
     commandBuffer.invalidate();
     return borrowed;
   }
   SDL_DownloadFromGPUTexture(copyPass, &textureRegion, &transferDst);
   SDL_EndGPUCopyPass(copyPass);
 
-  SDL_GPUFence *fence = SDL_SubmitGPUCommandBufferAndAcquireFence(sdlCmdBuffer);
+  SDL_GPUFence *fence = PhGpuMeter::submitWithFence(gpu, sdlCmdBuffer);
   commandBuffer.invalidate();
   if (!fence)
     return borrowed;
@@ -877,7 +878,7 @@ bool PhGpuTexture::copyFrom(PhGpuCommandBuffer &commandBuffer,
   // The command buffer carries the caller's rendering, so it is submitted
   // whatever becomes of the copy.
   const auto submitWithoutCopy = [&] {
-    SDL_SubmitGPUCommandBuffer(sdlCmdBuffer);
+    PhGpuMeter::submit(gpu, sdlCmdBuffer);
     commandBuffer.invalidate();
     return false;
   };
@@ -914,7 +915,7 @@ bool PhGpuTexture::submitWrite(PhGpuCommandBuffer &commandBuffer) {
 
   auto *sdlCmdBuffer =
       static_cast<SDL_GPUCommandBuffer *>(commandBuffer.nativeCommandBuffer());
-  _impl->writeFence = SDL_SubmitGPUCommandBufferAndAcquireFence(sdlCmdBuffer);
+  _impl->writeFence = PhGpuMeter::submitWithFence(gpu, sdlCmdBuffer);
   commandBuffer.invalidate();
   return _impl->writeFence != nullptr;
 }
