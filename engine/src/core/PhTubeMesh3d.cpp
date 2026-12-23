@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdint>
 #include <numbers>
+#include <optional>
 #include <vector>
 
 namespace {
@@ -34,6 +35,7 @@ struct Tube {
   int sides;
   std::vector<PhMesh3d::Vertex> vertices;
   std::vector<uint32_t> indices;
+  std::optional<PhSplinePlace3d> before; // where the last ring is
 
   Vector3f outwards(const PhSplinePlace3d &place, int side) const {
     // The last is the first again, to the bit.
@@ -55,7 +57,30 @@ struct Tube {
     vertices.push_back({PhVector3f(at), PhVector3f(normal),
                         PhColor(1.0f, 1.0f, 1.0f, 1.0f), PhVector2f(u, v)});
   }
-  void ring(const End &end, float distance) {
+  // An upright path has its up on the other side at once where it goes past
+  // straight up or down, and a tube that went after it would be wrung to a
+  // neck. Turned by a side it is the same tube: by as many as leave it nearest
+  // to the ring before.
+  void turnToLast(PhSplinePlace3d &place) const {
+    if (!before)
+      return;
+    const Vector3f front = place.front.toEigen(), up = place.up.toEigen();
+    const Vector3f was =
+        Eigen::Quaternionf::FromTwoVectors(before->front.toEigen(), front) *
+        before->up.toEigen();
+    const float side = 2.0f * std::numbers::pi_v<float> / float(sides);
+    const float turn =
+        side *
+        std::round(std::atan2(up.cross(was).dot(front), up.dot(was)) / side);
+    if (turn == 0.0f)
+      return;
+    const Vector3f turned = Eigen::AngleAxisf(turn, front) * up;
+    place.up = PhVector3f(turned);
+    place.right = PhVector3f(Vector3f(turned.cross(front)));
+  }
+  void ring(End &end, float distance) {
+    turnToLast(end.place);
+    before = end.place;
     const Vector3f front = end.place.front.toEigen();
     for (int side = 0; side <= sides; ++side) {
       const Vector3f out = outwards(end.place, side);
@@ -107,7 +132,7 @@ std::shared_ptr<PhMesh3d> phTubeMesh(const PhSplinePath3d &path,
   const float length = path.length();
   const float from = std::clamp(std::min(shape.from, shape.to), 0.0f, 1.0f);
   const float to = std::clamp(std::max(shape.from, shape.to), 0.0f, 1.0f);
-  Tube tube{shape, std::clamp(shape.sides, 3, 256), {}, {}};
+  Tube tube{shape, std::clamp(shape.sides, 3, 256), {}, {}, {}};
   const float begin = from * length, finish = to * length;
   const float step =
       std::max({shape.step, 1e-5f,
@@ -144,17 +169,12 @@ std::shared_ptr<PhMesh3d> phTubeMesh(const PhSplinePath3d &path,
     const float a = breaks[i], b = breaks[i + 1];
     const bool atFirst = i == 0, atLast = i + 2 == breaks.size();
     const auto on = path.at(a), in = path.at(b, true);
-    const End head =
-        !atFirst       ? cornerEnd(on, path.at(a, true))
-        : cornerAtSeam ? cornerEnd(on, path.at(length, true))
-                       : square(on);
-    const End tail = !atLast        ? cornerEnd(in, path.at(b))
-                     : cornerAtSeam ? cornerEnd(in, path.at(0.0f))
-                                    : square(in);
-    if (atFirst)
-      first = head;
-    if (atLast)
-      last = tail;
+    End head = !atFirst       ? cornerEnd(on, path.at(a, true))
+               : cornerAtSeam ? cornerEnd(on, path.at(length, true))
+                              : square(on);
+    End tail = !atLast        ? cornerEnd(in, path.at(b))
+               : cornerAtSeam ? cornerEnd(in, path.at(0.0f))
+                              : square(in);
     // None where the slant of an end already is.
     const float after = a + head.slant() * shape.radius * on.size;
     const float until = b - tail.slant() * shape.radius * in.size;
@@ -164,11 +184,16 @@ std::shared_ptr<PhMesh3d> phTubeMesh(const PhSplinePath3d &path,
       const float at = std::lerp(a, b, float(ring) / float(rings));
       if (at <= after || at >= until)
         continue;
-      tube.ring(square(path.at(at)), at);
+      End between = square(path.at(at));
+      tube.ring(between, at);
       tube.join();
     }
     tube.ring(tail, b);
     tube.join();
+    if (atFirst)
+      first = head;
+    if (atLast)
+      last = tail;
   }
   if (shape.capped && !whole) {
     tube.cap(first, false);

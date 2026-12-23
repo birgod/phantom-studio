@@ -387,6 +387,61 @@ TEST(PhTubeMesh3d, IsJoinedWhereItsPathIsClosed) {
   }
 }
 
+TEST(PhTubeMesh3d, IsNotWrungWhereAnUprightPathGoesStraightUp) {
+  // Past straight up, up is on the other side at once.
+  auto round = through({{-3, 0.5f, 0},
+                        {-3, 2.5f, 0},
+                        {0, 2.5f, 0},
+                        {0.4f, 1.4f, -0.6f},
+                        {-1.2f, 0.5f, 0.5f}},
+                       true);
+  auto cut = round;
+  cut.points[1].corner = cut.points[2].corner = true;
+  const auto loop = through(
+      {{0, 0, -3}, {0, 0, 0}, {0, 1, 1}, {0, 2, 0}, {0, 1, -1}, {0, 0, 0.1f}});
+  for (const auto &shape : {round, cut, loop}) {
+    const PhSplinePath3d path(shape);
+    const PhTubeShape3d tube{.radius = 0.12f, .sides = 24, .step = 0.05f};
+    const auto mesh = phTubeMesh(path, tube);
+    if (path.corners().empty())
+      EXPECT_TRUE(isShut(*mesh));
+    EXPECT_NEAR(volumeOf(*mesh) / (areaOf(0.12f, 24) * path.length()), 1.0f,
+                0.01f);
+    // Between two rings its side goes the way it is lit.
+    const auto vertices = mesh->vertices();
+    const auto *index =
+        reinterpret_cast<const uint32_t *>(mesh->indexData().data());
+    float worst = 1.0f;
+    for (uint32_t i = 0; i + 2 < mesh->indexCount(); i += 3) {
+      const auto &a = vertices[index[i]], &b = vertices[index[i + 1]],
+                 &c = vertices[index[i + 2]];
+      const PhVector3f way =
+          (b.position - a.position).cross(c.position - a.position);
+      if (way.norm() > 1e-7f)
+        worst = std::min(worst, way.dot(a.normal) / way.norm());
+    }
+    EXPECT_GT(worst, 0.9f);
+    EXPECT_NEAR(volumeOf(*phTubeMesh(
+                    path, {.radius = 0.12f, .sides = 4, .step = 0.05f})) /
+                    (areaOf(0.12f, 4) * path.length()),
+                1.0f, 0.01f);
+  }
+}
+
+TEST(PhTubeMesh3d, IsTwistedAsItsPointsAre) {
+  auto shape = through({{0, 0, 0}, {0, 0, 4}});
+  shape.points[1].up = {1.0f, 0.0f, 0.0f};
+  const auto mesh = phTubeMesh(PhSplinePath3d(shape),
+                               {.radius = 1.0f, .sides = 4, .step = 0.1f});
+  // The first side of a ring is to the right: here +X, there down.
+  EXPECT_LT(apart(mesh->vertices()[0].position, {1, 0, 0}), 1e-3f);
+  bool found = false;
+  for (const auto &vertex : mesh->vertices())
+    found = found || (vertex.texCoord.y() > 3.99f &&
+                      vertex.texCoord.x() == 0.0f &&
+                      apart(vertex.position, {0, -1, 4}) < 1e-3f);
+  EXPECT_TRUE(found);
+}
 TEST(PhTubeMesh3d, GrowsAlongItsPathAndItsPictureStays) {
   const PhSplinePath3d path(through({{0, 0, 0}, {0, 0, 10}}));
   PhTubeShape3d tube{.radius = 0.5f, .sides = 8, .step = 1.0f};
