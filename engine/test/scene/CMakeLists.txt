@@ -58,6 +58,15 @@ set_target_properties(PhProcessNodeTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
+add_executable(PhComputerPowerNodeTest ${CMAKE_CURRENT_SOURCE_DIR}/PhComputerPowerNodeTest.cpp)
+
+target_link_libraries(PhComputerPowerNodeTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhComputerPowerNodeTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
 add_executable(PhSceneCompositeTest ${CMAKE_CURRENT_SOURCE_DIR}/PhSceneCompositeTest.cpp)
 
 target_link_libraries(PhSceneCompositeTest PRIVATE
@@ -138,6 +147,7 @@ ph_gtest_discover_tests(PhLogNodeTest)
 ph_gtest_discover_tests(PhImageGraphTest)
 ph_gtest_discover_tests(PhAudioGraphTest)
 ph_gtest_discover_tests(PhProcessNodeTest)
+ph_gtest_discover_tests(PhComputerPowerNodeTest)
 ph_gtest_discover_tests(PhSceneCompositeTest)
 ph_gtest_discover_tests(PhSwitcherLayerTest)
 ph_gtest_discover_tests(PhWarp2dTest)

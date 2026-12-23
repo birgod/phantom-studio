@@ -537,6 +537,9 @@ type Core.Object
   property scriptDiagnostic: string [readonly]
   property typeName: string [readonly]
   signal propertyChanged(PropertyChangeEvent)
+type Core.PowerSettings : Settings
+  constructor()
+  property allowPowerActions: bool
 type Core.Project
   method save() -> bool
   property assetsRoot: string [readonly]
@@ -841,6 +844,11 @@ type Graph.CompareNode : GraphNode
   constructor()
   property epsilon: double
   property operation: CompareOperation
+type Graph.ComputerPowerNode : GraphNode
+  constructor()
+  property action: PowerAction
+  property delay: double [s]
+  property force: bool
 type Graph.ContainerNode : GraphNode
 type Graph.ControlPanelNode : GraphNode
   constructor()
@@ -2398,6 +2406,11 @@ type Graph.WaitUntilNode : GraphNode
   constructor()
   property timeout: double [s]
   property waiting: bool [readonly]
+type Graph.WakeOnLanNode : GraphNode
+  constructor()
+  property address: string
+  property macAddresses: List<string>
+  property port: int
 type Graph.WebSocketClientNode : GraphNode
   constructor()
   property url: string
@@ -6803,6 +6816,7 @@ enum PointNoiseTarget: Position=0 Swirl=1 Size=2
 enum PointShape: Square=0 Round=1 Cube=2
 enum PointSizeUnit: Pixels=0 Metres=1
 enum PointsOnMesh: Surface=0 Vertices=1
+enum PowerAction: ShutDown=0 Restart=1 Sleep=2
 enum PresetMorphMode: Position=0 Weights=1
 enum ProcedureState: NotReady=0 Ready=1 Done=2
 enum ProjectionType: Perspective=0 Orthographic=1
@@ -7121,6 +7135,14 @@ node CompareNode
   input a: any
   input b: any
   output out: bool
+node ComputerPowerNode
+  input cancel: exec
+  input trigger: exec
+  output done: exec
+  output error: string
+  output failed: exec
+  output pending: bool
+  output remaining: number
 node ControlNode
   output changed: exec
   output held: bool
@@ -8694,6 +8716,11 @@ node WaitUntilNode
   input condition: bool
   input start: exec
   output done: exec
+  output failed: exec
+node WakeOnLanNode
+  input trigger: exec
+  output done: exec
+  output error: string
   output failed: exec
 node WebSocketClientNode
   input data: string

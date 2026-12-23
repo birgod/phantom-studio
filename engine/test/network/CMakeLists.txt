@@ -82,6 +82,17 @@ set_target_properties(PhUdpNodeTest PROPERTIES
 
 ph_gtest_discover_tests(PhUdpNodeTest)
 
+add_executable(PhWakeOnLanTest ${CMAKE_CURRENT_SOURCE_DIR}/PhWakeOnLanTest.cpp)
+
+target_link_libraries(PhWakeOnLanTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhWakeOnLanTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+ph_gtest_discover_tests(PhWakeOnLanTest)
+
 add_executable(PhTcpNodeTest ${CMAKE_CURRENT_SOURCE_DIR}/PhTcpNodeTest.cpp)
 
 target_link_libraries(PhTcpNodeTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)

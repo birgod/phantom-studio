@@ -83,8 +83,10 @@
 #include <graph/nodes/network/PhTcpServerNode.hpp>
 #include <graph/nodes/network/PhUdpReceiveNode.hpp>
 #include <graph/nodes/network/PhUdpSendNode.hpp>
+#include <graph/nodes/network/PhWakeOnLanNode.hpp>
 #include <graph/nodes/network/PhWebSocketClientNode.hpp>
 #include <graph/nodes/network/PhWebSocketServerNode.hpp>
+#include <graph/nodes/os/PhComputerPowerNode.hpp>
 #include <graph/nodes/os/PhProcessNode.hpp>
 #include <graph/nodes/text/PhLookupNode.hpp>
 #include <graph/nodes/text/PhTextNode.hpp>
@@ -1420,6 +1422,7 @@ TEST(PhGraphDataflowTest, BuiltinNodeExecutionPolicies) {
   expectNodePolicy<PhSwitchNode>(P::OnExecute, "SwitchNode");
   expectNodePolicy<PhTweenNode>(P::OnExecute, "TweenNode");
   expectNodePolicy<PhUdpSendNode>(P::OnExecute, "UdpSendNode");
+  expectNodePolicy<PhWakeOnLanNode>(P::OnExecute, "WakeOnLanNode");
   expectNodePolicy<PhWebSocketClientNode>(P::OnExecute, "WebSocketClientNode");
   expectNodePolicy<PhWebSocketServerNode>(P::OnExecute, "WebSocketServerNode");
 
@@ -1433,6 +1436,7 @@ TEST(PhGraphDataflowTest, BuiltinNodeExecutionPolicies) {
   expectNodePolicy<PhManualTriggerNode>(P::Manual, "ManualTriggerNode");
 
   expectNodePolicy<PhAgentNode>(P::EveryFrame, "AgentNode");
+  expectNodePolicy<PhComputerPowerNode>(P::EveryFrame, "ComputerPowerNode");
   expectNodePolicy<PhCallMethodNode>(P::EveryFrame, "CallMethodNode");
   expectNodePolicy<PhGetVariableNode>(P::EveryFrame, "GetVariableNode");
   expectNodePolicy<PhSetVariableNode>(P::EveryFrame, "SetVariableNode");

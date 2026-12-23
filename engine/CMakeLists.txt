@@ -247,6 +247,7 @@ target_link_libraries(PhEngine
         MbedTLS::tfpsacrypto
         $<$<PLATFORM_ID:Windows>:ws2_32>
         $<$<PLATFORM_ID:Windows>:dxgi>
+        $<$<PLATFORM_ID:Windows>:powrprof>
 )
 
 # The display link a display's refresh is taken from (PhDisplayClock) is
