@@ -618,6 +618,16 @@ QVariantList buildTracks(PhScene &scene, const PhTimeline &tl) {
       if (label.isEmpty())
         label = clip.reference.empty() ? kindName(track.kind)
                                        : QString::fromStdString(clip.reference);
+      if (track.kind == PhTimelineTrackKind::Marker) {
+        cm["action"] = static_cast<int>(clip.action);
+        cm["jumpTo"] = QString::fromStdString(clip.jumpTo);
+        if (clip.action == PhTimelineMarkerAction::Pause) {
+          label = QStringLiteral("⏸ ") + label;
+        } else if (clip.action == PhTimelineMarkerAction::Jump) {
+          missing = !tl.markerTime(clip.jumpTo);
+          label += QStringLiteral(" → ") + cm["jumpTo"].toString();
+        }
+      }
       cm["label"] = label;
       cm["missing"] = missing;
       clips.push_back(cm);
@@ -949,6 +959,15 @@ void PhTimelineModel::setClip(int track, int clip, double start,
       });
 }
 
+void PhTimelineModel::setMarkerAction(int track, int clip, int action,
+                                      const QString &jumpTo) {
+  const auto wanted = static_cast<PhTimelineMarkerAction>(action);
+  const std::string target = jumpTo.toStdString();
+  postTimelineEdit([track, clip, wanted, target](PhScene &, PhTimeline &tl) {
+    return PhTimelineEdits::setMarkerAction(tl, track, clip, wanted, target);
+  });
+}
+
 void PhTimelineModel::moveClip(int track, int clip, double newStart) {
   postTimelineEdit([track, clip, newStart](PhScene &, PhTimeline &tl) {
     auto tracks = tl.tracks();
@@ -1123,6 +1142,11 @@ void PhTimelineModel::addClipActions(QMenu &menu, int track, double time) {
     menu.addAction(tr("Add Marker Here"), this,
                    [this, track, time, name, made] {
                      addClip(track, time, 0.0, name);
+                     emit clipSelectionRequested(track, made);
+                   });
+    menu.addAction(tr("Add Marker with Length Here"), this,
+                   [this, track, time, name, made] {
+                     addClip(track, time, kDefaultActivationLength, name);
                      emit clipSelectionRequested(track, made);
                    });
     return;

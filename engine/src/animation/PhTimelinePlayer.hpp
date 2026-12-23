@@ -5,12 +5,14 @@
 #include "core/PhTransport.hpp"
 #include "reflection/PhApi.hpp"
 
+#include <compare>
 #include <cstdint>
 #include <deque>
 #include <functional>
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -44,7 +46,14 @@ class PhScene;
  *
  * **Markers** fire when the playhead plays through them, loops included -- not
  * when it is put past them. Each is written to a log a reader asks for by
- * sequence number (markersSince), so one in another thread misses none.
+ * sequence number (markersSince), so one in another thread misses none. One
+ * with a duration is a range: it fires as the playhead plays into it, also from
+ * within, and again as it is no longer in there, however that came about.
+ *
+ * A marker may stop the timeline or have it go on from another (its action).
+ * It does so when it is played up to: not where the timeline is started, so
+ * that playing on from one that stopped it goes on, and not while chasing. No
+ * clip past it is handed a start before.
  *
  * Commands (play / pause / cue / playAt) say what is wanted; evaluate(), which
  * has the scene, does it. Players are looked up by object id on every evaluate
@@ -71,6 +80,9 @@ public:
     uint64_t sequence = 0;
     std::string name;
     double time = 0.0; // on the timeline
+    // Of a range, whose end this is when it `ends`.
+    double duration = 0.0;
+    bool ends = false;
   };
 
   PhTimelinePlayer() = default;
@@ -105,6 +117,11 @@ public:
   // Markers fired after `sequence` (0: every one still kept), oldest first.
   std::vector<Marker> markersSince(uint64_t sequence) const;
   uint64_t markerSequence() const { return _markerSequence; }
+  // How many have fired, and the last to: the end of a range is not one.
+  uint64_t markerCount() const { return _markerCount; }
+  const std::string &lastMarker() const { return _lastMarker; }
+  // The names of the ranges the playhead has played into and is still in.
+  std::vector<std::string> markersInside() const;
   // Called for each marker as it fires, on the thread that evaluates.
   void setMarkerListener(std::function<void(const Marker &)> listener) {
     _markerListener = std::move(listener);
@@ -178,7 +195,24 @@ private:
   void joinNewcomers(const std::map<std::string, PhTransport *> &previous);
   void pauseAll();
   void chase(double clock);
+  bool isBusy(const std::string &reference) const;
+
+  // A marker that stops the timeline or takes it elsewhere.
+  struct Turn {
+    double at = 0.0; // unwrapped
+    std::optional<double> to;
+  };
+  // The first one played up to in (from, to].
+  std::optional<Turn> nextTurn(double from, double to) const;
+  void holdAt(double at);
+  void jump(const Turn &turn);
+  void cueJump(const Turn &turn, double time);
+
   void fireMarkers(double from, double to);
+  void fire(const std::string &name, double time, double duration, bool ends);
+  // The ranges the playhead is no longer in, and with `enters` those it is in.
+  void updateRanges(bool enters);
+  void endRanges();
 
   PhTimeline _timeline;
   const PhTimeline *_timelineOverride = nullptr;       // non-owning
@@ -225,8 +259,28 @@ private:
   double _chaseTolerance = 0.1;
   std::string _chaseStatus;
 
-  // Markers: the unwrapped time the last look reached.
+  // Markers: the unwrapped time the last look reached, and where it was
+  // started: one there turns nothing.
   double _markerFrom = 0.0;
+  double _startedAt = 0.0;
+  // Where a marker stopped it. Playing on from there does not fire it again.
+  std::optional<double> _heldAt;
+  // The jump each player was last cued for.
+  std::map<std::string, double> _jumpCued;
+  struct Range {
+    std::string name;
+    double start = 0.0;
+    double duration = 0.0;
+    auto operator<=>(const Range &) const = default;
+    bool holds(double time) const {
+      return time >= start - 1e-9 && time < start + duration - 1e-9;
+    }
+    // Its beginning itself is played through, as any marker is.
+    bool isPast(double time) const { return time > start + 1e-9; }
+  };
+  std::set<Range> _inside;
+  uint64_t _markerCount = 0;
+  std::string _lastMarker;
   uint64_t _markerSequence = 0;
   std::deque<Marker> _markers;
   std::function<void(const Marker &)> _markerListener;

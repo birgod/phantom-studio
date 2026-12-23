@@ -4,6 +4,7 @@
 #include "core/PhFrameRate.hpp"
 #include "reflection/PhApi.hpp"
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -19,6 +20,13 @@ enum class PhTimelineTrackKind {
   Music, // clips play the musical clock (PhMusicalClock) from its beginning
 };
 
+// What the timeline does as it plays up to a marker, besides saying so.
+enum class PhTimelineMarkerAction {
+  None,
+  Pause, // stops there, until it is told to play on
+  Jump,  // goes on from the marker `jumpTo`
+};
+
 // One clip placed on a track: a time placement plus kind-specific payload.
 struct PH_API PhTimelineClip {
   double start = 0.0;        // seconds on the timeline
@@ -28,6 +36,10 @@ struct PH_API PhTimelineClip {
   // Per-kind string reference: Audio/Media = resource id, Activation = target
   // object id, Marker = marker name. Empty for pure Animation clips.
   std::string reference;
+  // Marker kind. One with a duration is a range, which the playhead is in or
+  // is not; what it does it does where it begins.
+  PhTimelineMarkerAction action = PhTimelineMarkerAction::None;
+  std::string jumpTo; // the name of another marker
 
   // Footprint on the timeline in seconds.
   double footprint() const;
@@ -72,6 +84,10 @@ public:
   // Explicit duration when > 0, else the end of the last clip across all
   // tracks.
   double effectiveDuration() const;
+
+  // Where the marker called `name` is, the first of them; nothing when there
+  // is none.
+  std::optional<double> markerTime(const std::string &name) const;
 
   PhFrameRate frameRate() const { return _frameRate; }
   void setFrameRate(PhFrameRate rate) { _frameRate = rate; }

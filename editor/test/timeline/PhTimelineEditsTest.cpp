@@ -292,3 +292,34 @@ TEST(PhTimelineEdits, RemovingAPropertyTakesItOutOfEveryClip) {
   }
   EXPECT_FALSE(PhTimelineEdits::removeProperty(timeline, 0, "position"));
 }
+
+TEST(PhTimelineEdits, AMarkerSaysWhatTheTimelineDoesThere) {
+  PhTimeline timeline;
+  timeline.addTrack(PhTimelineTrackKind::Marker).clips = {
+      clipAt(1.0, 0.0, "Again"), clipAt(2.0, 0.0, "Back")};
+  timeline.addTrack(PhTimelineTrackKind::Audio).clips = {
+      clipAt(0.0, 1.0, "file")};
+  using Action = PhTimelineMarkerAction;
+  ASSERT_TRUE(
+      PhTimelineEdits::setMarkerAction(timeline, 0, 1, Action::Jump, "Again"));
+  EXPECT_EQ(clipOf(timeline, 0, 1).action, Action::Jump);
+  EXPECT_FALSE(
+      PhTimelineEdits::setMarkerAction(timeline, 0, 1, Action::Jump, "Again"))
+      << "nothing to undo";
+  EXPECT_FALSE(
+      PhTimelineEdits::setMarkerAction(timeline, 1, 0, Action::Pause, ""));
+  EXPECT_FALSE(
+      PhTimelineEdits::setMarkerAction(timeline, 0, 2, Action::Pause, ""));
+
+  // Called something else, it is still where the other goes.
+  ASSERT_TRUE(PhTimelineEdits::setClip(timeline, 0, 0, 1.0, 0.0, "Verse"));
+  EXPECT_EQ(clipOf(timeline, 0, 1).jumpTo, "Verse");
+  // Of two called the same the other one is.
+  ASSERT_TRUE(PhTimelineEdits::duplicateClip(timeline, 0, 0));
+  ASSERT_TRUE(PhTimelineEdits::setClip(timeline, 0, 2, 3.0, 0.0, "Copy"));
+  EXPECT_EQ(clipOf(timeline, 0, 1).jumpTo, "Verse");
+
+  ASSERT_TRUE(
+      PhTimelineEdits::setMarkerAction(timeline, 0, 1, Action::Pause, "Verse"));
+  EXPECT_EQ(clipOf(timeline, 0, 1).jumpTo, "") << "it jumps nowhere now";
+}

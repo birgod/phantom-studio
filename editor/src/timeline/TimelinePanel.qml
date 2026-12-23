@@ -132,6 +132,22 @@ Rectangle {
         return raw ? editor.objectChoiceForDrop(raw, ids) : "";
     }
 
+    // The markers there are but the one called `other`, in the order of time.
+    function markerNames(other) {
+        var found = [];
+        for (var i = 0; i < trackData.length; ++i)
+            if (trackData[i].kind === kindMarker)
+                found = found.concat(trackData[i].clips);
+        found.sort(function (a, b) { return a.start - b.start; });
+        var names = [];
+        for (var k = 0; k < found.length; ++k) {
+            var name = found[k].reference;
+            if (name !== "" && name !== other && names.indexOf(name) < 0)
+                names.push(name);
+        }
+        return names;
+    }
+
     function isExpanded(track) {
         return expanded[track] === true;
     }
@@ -1697,7 +1713,8 @@ Rectangle {
             PhComboBox {
                 id: referenceBox
                 anchors.verticalCenter: parent.verticalCenter
-                visible: inspector.choices.length > 0 || inspector.clipData.missing === true
+                visible: inspector.kind !== root.kindMarker
+                         && (inspector.choices.length > 0 || inspector.clipData.missing === true)
                 width: 200
                 height: 24
                 model: inspector.choices
@@ -1723,7 +1740,7 @@ Rectangle {
                 id: markerName
                 anchors.verticalCenter: parent.verticalCenter
                 visible: inspector.kind === root.kindMarker
-                width: 160
+                width: 110
                 height: 24
                 font.pixelSize: theme.font.size.small
                 readonly property string value: inspector.clipData.reference
@@ -1733,6 +1750,45 @@ Rectangle {
                 onEditingFinished: {
                     if (text !== value)
                         inspector.commit(inspector.clipData.start, inspector.clipData.duration, text);
+                    root.forceActiveFocus();
+                }
+            }
+
+            // What the timeline does as it plays up to it.
+            PhComboBox {
+                id: markerAction
+                objectName: "markerAction"
+                anchors.verticalCenter: parent.verticalCenter
+                visible: inspector.kind === root.kindMarker
+                width: 100
+                height: 24
+                model: ["Only Fires", "Pauses", "Jumps to"]
+                readonly property int value: inspector.clipData.action ?? 0
+                currentIndex: value
+                onActivated: function (i) {
+                    // One that jumps nowhere would do nothing.
+                    var to = inspector.clipData.jumpTo || root.markerNames(inspector.clipData.reference)[0] || "";
+                    timelineModel.setMarkerAction(root.selTrack, root.selClip, i, to);
+                    currentIndex = Qt.binding(function () { return markerAction.value; });
+                    root.forceActiveFocus();
+                }
+            }
+            PhComboBox {
+                id: markerTarget
+                objectName: "markerTarget"
+                anchors.verticalCenter: parent.verticalCenter
+                visible: markerAction.visible && markerAction.value === 2
+                width: 110
+                height: 24
+                model: visible ? root.markerNames(inspector.clipData.reference) : []
+                readonly property string value: inspector.clipData.jumpTo ?? ""
+                readonly property int selectedIndex: model.indexOf(value)
+                currentIndex: selectedIndex
+                displayText: selectedIndex >= 0 ? value
+                           : value !== "" ? "⚠ missing: " + value : "Choose a marker"
+                onActivated: function (i) {
+                    timelineModel.setMarkerAction(root.selTrack, root.selClip, 2, model[i]);
+                    currentIndex = Qt.binding(function () { return markerTarget.selectedIndex; });
                     root.forceActiveFocus();
                 }
             }
@@ -1749,6 +1805,8 @@ Rectangle {
             }
             PhButton {
                 anchors.verticalCenter: parent.verticalCenter
+                // A marker's bar is long enough: its menu has this too.
+                visible: inspector.kind !== root.kindMarker
                 text: "Close Gap"
                 toolTip: "Move it to where the clip before it ends"
                 onClicked: timelineModel.packClip(root.selTrack, root.selClip)

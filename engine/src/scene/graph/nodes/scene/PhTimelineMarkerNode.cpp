@@ -11,6 +11,7 @@
 #include "scene/PhSceneServer.hpp"
 #include "scene/PhSceneTransport.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <mutex>
 #include <vector>
@@ -20,6 +21,7 @@ namespace {
 struct Inbox {
   std::mutex mutex;
   std::vector<PhTimelinePlayer::Marker> markers;
+  std::vector<std::string> inside;
   uint64_t seen = 0; // the newest sequence read
   bool started = false;
   std::atomic<bool> asking{false};
@@ -33,6 +35,7 @@ PhTimelinePlayer *timelineOf(PhObject *object) {
 // so markers played before the graph started are not news.
 void readInto(PhTimelinePlayer &timeline, Inbox &inbox) {
   std::lock_guard lock(inbox.mutex);
+  inbox.inside = timeline.markersInside();
   if (!inbox.started) {
     inbox.started = true;
     inbox.seen = timeline.markerSequence();
@@ -56,7 +59,9 @@ PhTimelineMarkerNode::PhTimelineMarkerNode() : _impl(std::make_unique<Impl>()) {
   setExecutionPolicy(PhGraphExecutionPolicy::EveryFrame);
   addOutput("marker", "string");
   addOutput("time", "number");
+  addOutput("inside", "bool");
   addExecOutput("fired");
+  addExecOutput("ended");
 }
 
 PhTimelineMarkerNode::~PhTimelineMarkerNode() = default;
@@ -109,22 +114,36 @@ void PhTimelineMarkerNode::process() {
       });
   }
 
+  const auto isMeant = [this](const std::string &name) {
+    return _impl->name.empty() || name == _impl->name;
+  };
   std::vector<PhTimelinePlayer::Marker> markers;
+  bool inside = false;
   {
     std::lock_guard lock(inbox->mutex);
     markers.swap(inbox->markers);
+    inside = std::ranges::any_of(inbox->inside, isMeant);
   }
+  if (auto *port = findOutput("inside"); !(port->value() == PhVariant(inside)))
+    port->setValue(PhVariant(inside));
   const PhTimelinePlayer::Marker *last = nullptr;
+  bool fired = false;
+  bool ended = false;
   for (const auto &marker : markers)
-    if (_impl->name.empty() || marker.name == _impl->name)
+    if (isMeant(marker.name)) {
       last = &marker;
+      (marker.ends ? ended : fired) = true;
+    }
   if (!last)
     return;
   if (auto *port = findOutput("marker"))
     port->setValue(PhVariant(last->name));
   if (auto *port = findOutput("time"))
     port->setValue(PhVariant(last->time));
-  trigger("fired");
+  if (ended)
+    trigger("ended");
+  if (fired)
+    trigger("fired");
 }
 
 PH_REGISTRATION {
@@ -134,7 +153,8 @@ PH_REGISTRATION {
       .base<PhGraphNode>()
       .typeMeta(PhMeta::Category, "Scene")
       .typeMeta(PhMeta::Description,
-                "Fires when a timeline plays through a marker.")
+                "Fires when a timeline plays through a marker, and says while "
+                "it is inside one with a length.")
       .property("targetId", &PhTimelineMarkerNode::targetId,
                 &PhTimelineMarkerNode::setTargetId)
       .meta(PhMeta::Ref, "object")

@@ -42,6 +42,16 @@ double PhTimeline::effectiveDuration() const {
   return end;
 }
 
+std::optional<double> PhTimeline::markerTime(const std::string &name) const {
+  std::optional<double> first;
+  for (const auto &track : _tracks)
+    if (track.kind == PhTimelineTrackKind::Marker)
+      for (const auto &clip : track.clips)
+        if (clip.reference == name && (!first || clip.start < *first))
+          first = clip.start;
+  return first;
+}
+
 namespace {
 
 // A track's clips at `time` into `out`, a later sample of a path replacing an
@@ -77,11 +87,22 @@ PH_REGISTRATION {
   PhType<PhTimelineClip>("TimelineClip")
       .module("Animation")
       .constructor<>()
+      .beginEnum<PhTimelineMarkerAction>("TimelineMarkerAction")
+      .value("None", PhTimelineMarkerAction::None)
+      .value("Pause", PhTimelineMarkerAction::Pause)
+      .value("Jump", PhTimelineMarkerAction::Jump)
+      .endEnum()
       .property("start", &PhTimelineClip::start)
       .property("timeScale", &PhTimelineClip::timeScale)
       .property("duration", &PhTimelineClip::duration)
       .property("animation", &PhTimelineClip::animation)
-      .property("reference", &PhTimelineClip::reference);
+      .property("reference", &PhTimelineClip::reference)
+      .property("action", &PhTimelineClip::action)
+      .meta(PhMeta::Description,
+            "Of a marker: what the timeline does as it plays up to it. Not "
+            "where it is started on it, nor while it follows a timecode.")
+      .property("jumpTo", &PhTimelineClip::jumpTo)
+      .meta(PhMeta::Description, "The name of the marker a Jump goes on from.");
 }
 
 PH_REGISTRATION {

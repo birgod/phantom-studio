@@ -3,6 +3,9 @@
 #include <animation/PhTimeline.hpp>
 #include <animation/PhTimelinePlayer.hpp>
 #include <core/PhTransport.hpp>
+#include <core/PhTransportProvider.hpp>
+#include <graph/PhGraph.hpp>
+#include <graph/PhGraphPort.hpp>
 #include <math/PhVector.hpp>
 #include <reflection/PhTypeRegistry.hpp>
 #include <resource/animation/PhTimelineResource.hpp>
@@ -12,10 +15,14 @@
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/3d/components/PhMediaPlayerComponent3d.hpp>
 #include <scene/3d/components/PhTimelineComponent3d.hpp>
+#include <scene/graph/PhGraphScene.hpp>
+#include <scene/graph/nodes/scene/PhTimelineMarkerNode.hpp>
 #include <serialization/PhArchive.hpp>
 #include <serialization/PhReflectionArchive.hpp>
 
 #include <limits>
+#include <string>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -656,4 +663,337 @@ TEST(PhTimelinePlayerTest, MarkersFireWhenPlayedThroughNotWhenSkipped) {
   ASSERT_GE(log.size(), 2u);
   EXPECT_EQ(log.front().name, "Doors");
   EXPECT_EQ(p.markerSequence(), log.back().sequence);
+}
+
+namespace {
+
+PhTimelineClip turning(const std::string &name, double start,
+                       PhTimelineMarkerAction action,
+                       const std::string &jumpTo = {}) {
+  PhTimelineClip clip = conducted(name, start, 0.0);
+  clip.action = action;
+  clip.jumpTo = jumpTo;
+  return clip;
+}
+
+// A timeline on a clock that is stepped by hand, and what its markers said:
+// "Doors", and "-Doors" as a range ends.
+class PhTimelineMarkerTest : public ::testing::Test {
+protected:
+  void begin(const PhTimeline &timeline) {
+    player.setTimeline(timeline);
+    player.setClock([this] { return clock; });
+    player.setMarkerListener([this](const PhTimelinePlayer::Marker &marker) {
+      heard.push_back((marker.ends ? "-" : "") + marker.name);
+    });
+    player.play();
+    player.evaluate(&scene);
+  }
+  void look(double at) {
+    clock = at;
+    player.evaluate(&scene);
+  }
+  using Names = std::vector<std::string>;
+  Names said() { return std::exchange(heard, {}); }
+
+  PhScene3d scene;
+  PhTimelinePlayer player;
+  double clock = 0.0;
+  Names heard;
+};
+
+} // namespace
+
+TEST_F(PhTimelineMarkerTest, OneMayStopItUntilItIsPlayedOn) {
+  PhTimeline tl;
+  tl.setDuration(10.0);
+  auto &track = tl.addTrack(PhTimelineTrackKind::Marker);
+  track.clips.push_back(turning("Hold", 1.0, PhTimelineMarkerAction::Pause));
+  track.clips.push_back(conducted("After", 1.02, 0.0));
+  auto &sound = tl.addTrack(PhTimelineTrackKind::Audio);
+  sound.clips.push_back(conducted("before", 0.0, 1.0));
+  sound.clips.push_back(conducted("next", 1.0, 5.0));
+  FakeTransport before, next;
+  player.setTransport("before", &before);
+  player.setTransport("next", &next);
+  begin(tl);
+  look(0.1); // past the lead
+  const double began = clock - player.time();
+
+  look(began + 0.97);
+  EXPECT_TRUE(player.isPlaying());
+  EXPECT_TRUE(next.starts.empty()) << "it would sound while it is stopped";
+  look(began + 1.05);
+  EXPECT_EQ(player.playbackState(), PhPlaybackState::Paused);
+  EXPECT_DOUBLE_EQ(player.time(), 1.0) << "on it, not where the look came";
+  EXPECT_EQ(said(), Names{"Hold"}) << "and nothing that comes after";
+  EXPECT_EQ(before.state, PhPlaybackState::Paused);
+  EXPECT_TRUE(next.starts.empty());
+  look(began + 5.0);
+  EXPECT_DOUBLE_EQ(player.time(), 1.0);
+  EXPECT_EQ(next.cues.back(), 0.0) << "ready for it to go on";
+
+  player.play();
+  look(began + 5.01);
+  ASSERT_EQ(next.starts.size(), 1u);
+  look(began + 5.5);
+  EXPECT_TRUE(player.isPlaying());
+  EXPECT_GT(player.time(), 1.3);
+  EXPECT_EQ(said(), Names{"After"}) << "the one it stopped at has been";
+
+  // Started on it, it is heard but does not stop what was just started.
+  player.seek(1.0);
+  look(began + 6.0);
+  look(began + 6.5);
+  EXPECT_TRUE(player.isPlaying());
+  EXPECT_EQ(said(), (Names{"Hold", "After"}));
+}
+
+TEST_F(PhTimelineMarkerTest, OneMayGoOnFromAnother) {
+  PhTimeline tl;
+  tl.setDuration(10.0);
+  auto &track = tl.addTrack(PhTimelineTrackKind::Marker);
+  track.clips.push_back(conducted("Again", 1.0, 0.0));
+  track.clips.push_back(
+      turning("Back", 2.0, PhTimelineMarkerAction::Jump, "Again"));
+  auto &sound = tl.addTrack(PhTimelineTrackKind::Audio);
+  sound.clips.push_back(conducted("whole", 0.0, 10.0));
+  sound.clips.push_back(conducted("middle", 1.0, 0.5));
+  sound.clips.push_back(conducted("late", 1.8, 0.2));
+  sound.clips.push_back(conducted("never", 2.0, 1.0));
+  FakeTransport whole, middle, late, never;
+  player.setTransport("whole", &whole);
+  player.setTransport("middle", &middle);
+  player.setTransport("late", &late);
+  player.setTransport("never", &never);
+  begin(tl);
+  look(0.1);
+  const double began = clock - player.time();
+  for (double t = 0.2; t < 1.95; t += 0.05)
+    look(began + t);
+  EXPECT_EQ(said(), Names{"Again"});
+  const size_t cues = middle.cues.size();
+  EXPECT_GT(cues, 1u);
+  EXPECT_EQ(middle.cues.back(), 0.0) << "ready again before it goes back";
+  EXPECT_EQ(late.state, PhPlaybackState::Playing);
+
+  look(began + 2.03);
+  EXPECT_NEAR(player.time(), 1.03, 1e-9) << "not a moment lost";
+  EXPECT_EQ(said(), (Names{"Back", "Again"}));
+  EXPECT_NEAR(whole.starts.back().mixTime, began + 2.0, 1e-9);
+  EXPECT_NEAR(whole.starts.back().position, 1.0, 1e-9);
+  EXPECT_NEAR(middle.starts.back().mixTime, began + 2.0, 1e-9);
+  EXPECT_EQ(late.state, PhPlaybackState::Paused);
+  EXPECT_TRUE(never.starts.empty()) << "it never gets there";
+
+  // Round and round, also when nobody looked for a while.
+  look(began + 5.5);
+  EXPECT_NEAR(player.time(), 1.5, 1e-9);
+  EXPECT_EQ(said(), (Names{"Back", "Again", "Back", "Again", "Back", "Again"}));
+
+  // To one that is not there it does not go.
+  PhTimeline other = tl;
+  auto tracks = other.tracks();
+  tracks[0].clips[1].jumpTo = "Gone";
+  other.setTracks(tracks);
+  player.setTimeline(other);
+  look(began + 6.5);
+  EXPECT_NEAR(player.time(), 2.5, 1e-9);
+}
+
+TEST_F(PhTimelineMarkerTest, OneThatJumpsToItselfOrAtOnceEnds) {
+  PhTimeline tl;
+  tl.setDuration(10.0);
+  auto &track = tl.addTrack(PhTimelineTrackKind::Marker);
+  track.clips.push_back(
+      turning("Self", 1.0, PhTimelineMarkerAction::Jump, "Self"));
+  track.clips.push_back(conducted("Near", 3.0, 0.0));
+  track.clips.push_back(
+      turning("Tiny", 3.0001, PhTimelineMarkerAction::Jump, "Near"));
+  begin(tl);
+  look(0.1);
+  const double began = clock - player.time();
+  look(began + 1.5);
+  EXPECT_NEAR(player.time(), 1.5, 1e-9) << "back where it is, and on";
+  EXPECT_EQ(said(), (Names{"Self", "Self"}));
+  look(began + 4.0);
+  EXPECT_TRUE(player.isPlaying());
+  EXPECT_NEAR(player.time(), 3.0, 0.001);
+  EXPECT_LT(said().size(), 100u);
+}
+
+TEST_F(PhTimelineMarkerTest, ThoseOfAMutedTrackAndACodeTurnNothing) {
+  PhTimeline tl;
+  tl.setDuration(10.0);
+  auto &track = tl.addTrack(PhTimelineTrackKind::Marker);
+  track.clips.push_back(turning("Hold", 1.0, PhTimelineMarkerAction::Pause));
+  track.muted = true;
+  begin(tl);
+  look(2.0);
+  EXPECT_TRUE(player.isPlaying());
+  EXPECT_TRUE(said().empty());
+
+  player.stop();
+  auto tracks = tl.tracks();
+  tracks[0].muted = false;
+  tl.setTracks(tracks);
+  player.setTimeline(tl);
+  player.setChase([this] {
+    return std::optional(
+        PhTimelinePlayer::Chase{clock - 10.0, clock, 1.0, true});
+  });
+  look(10.0);
+  look(10.5);
+  look(11.5);
+  EXPECT_TRUE(player.isPlaying()) << "the code goes on";
+  EXPECT_NEAR(player.time(), 1.5, 0.1);
+  EXPECT_EQ(said(), Names{"Hold"});
+}
+
+TEST_F(PhTimelineMarkerTest, OneWithALengthIsInOrNot) {
+  PhTimeline tl;
+  tl.setDuration(10.0);
+  auto &track = tl.addTrack(PhTimelineTrackKind::Marker);
+  track.clips.push_back(conducted("Verse", 1.0, 1.0));
+  track.clips.push_back(conducted("Chorus", 2.0, 1.0));
+  track.clips.push_back(conducted("Blink", 4.0, 0.001));
+  track.clips.push_back(conducted("Coda", 9.0, 5.0));
+  begin(tl);
+  look(0.5);
+  EXPECT_TRUE(player.markersInside().empty());
+  look(1.5);
+  EXPECT_EQ(said(), Names{"Verse"});
+  EXPECT_EQ(player.markersInside(), Names{"Verse"});
+  look(2.5);
+  EXPECT_EQ(said(), (Names{"-Verse", "Chorus"}));
+
+  // It holds while it is paused, and ends when the playhead is taken out.
+  player.pause();
+  look(3.0);
+  EXPECT_TRUE(said().empty());
+  EXPECT_EQ(player.markersInside(), Names{"Chorus"});
+  player.seek(1.5);
+  look(3.1);
+  EXPECT_EQ(said(), Names{"-Chorus"}) << "looked at, the other is not played";
+  player.play();
+  look(3.2);
+  look(3.4);
+  EXPECT_EQ(said(), Names{"Verse"}) << "played into from the middle";
+  player.seek(3.9);
+  look(3.5);
+  look(4.0);
+  EXPECT_EQ(said(), (Names{"-Verse", "Blink", "-Blink"}))
+      << "one shorter than a look is not missed";
+  player.seek(9.5);
+  look(4.1);
+  look(4.3);
+  EXPECT_EQ(said(), Names{"Coda"});
+  look(6.0);
+  EXPECT_EQ(player.playbackState(), PhPlaybackState::Ended);
+  EXPECT_EQ(said(), Names{"-Coda"}) << "with the timeline";
+  look(7.0);
+  EXPECT_TRUE(said().empty());
+
+  player.stop();
+  player.seek(1.2);
+  player.play();
+  look(7.1);
+  look(7.3);
+  player.stop();
+  EXPECT_EQ(said(), (Names{"Verse", "-Verse"})) << "nobody may look after it";
+  look(7.4);
+  EXPECT_TRUE(said().empty());
+}
+
+// Counted by passes while it looped, what lies ahead has to be found again.
+TEST_F(PhTimelineMarkerTest, WhatLiesAheadIsStillThereOnceItLoopsNoMore) {
+  PhTimeline tl;
+  tl.setDuration(2.0);
+  tl.addTrack(PhTimelineTrackKind::Marker)
+      .clips.push_back(conducted("Late", 1.5, 0.0));
+  tl.addTrack(PhTimelineTrackKind::Audio)
+      .clips.push_back(conducted("sound", 1.0, 0.5));
+  FakeTransport sound;
+  player.setTransport("sound", &sound);
+  player.setLoop(true);
+  begin(tl);
+  for (double t = 0.0; t < 6.5; t += 0.05)
+    look(t);
+  EXPECT_EQ(said(), (Names{"Late", "Late", "Late"}));
+  const size_t starts = sound.starts.size();
+  player.setLoop(false);
+  for (double t = 6.5; t < 7.8; t += 0.05)
+    look(t);
+  EXPECT_EQ(said(), Names{"Late"});
+  EXPECT_EQ(sound.starts.size(), starts + 1);
+}
+
+namespace {
+// A graph node that is a timeline.
+class HeldTimeline : public PhGraphNode, public PhTransportProvider {
+public:
+  HeldTimeline() { setName("Held"); }
+  void process() override {}
+  PhTransport *transport() override { return &player; }
+
+  PhTimelinePlayer player;
+};
+} // namespace
+
+TEST_F(PhTimelineMarkerTest, AGraphHearsOneBeginAndEnd) {
+  PhTimeline tl;
+  tl.setDuration(10.0);
+  auto &track = tl.addTrack(PhTimelineTrackKind::Marker);
+  track.clips.push_back(conducted("Verse", 1.0, 1.0));
+  track.clips.push_back(conducted("Other", 1.0, 5.0));
+  PhGraphScene graph;
+  auto held = std::make_shared<HeldTimeline>();
+  auto node = std::make_shared<PhTimelineMarkerNode>();
+  node->setTargetId(held->id());
+  node->setMarkerName("Verse");
+  graph.graph().addNode(held);
+  graph.graph().addNode(node);
+  held->player.setTimeline(tl);
+  held->player.setClock([this] { return clock; });
+  held->player.play();
+  const auto at = [&](double time) {
+    clock = time;
+    held->player.evaluate(&scene);
+    graph.update(1.0 / 60.0);
+  };
+  const auto pulses = [&](const char *pin) {
+    return node->findOutput(pin)->revision();
+  };
+  const auto inside = [&] {
+    return node->findOutput("inside")->value().toBool();
+  };
+  graph.start();
+  at(0.0);
+  at(0.5);
+  const auto fired = pulses("fired");
+  const auto ended = pulses("ended");
+  EXPECT_FALSE(inside());
+  at(1.5);
+  EXPECT_TRUE(inside());
+  EXPECT_NE(pulses("fired"), fired);
+  EXPECT_EQ(pulses("ended"), ended);
+  at(2.5);
+  EXPECT_FALSE(inside()) << "the other one is not meant";
+  EXPECT_NE(pulses("ended"), ended);
+  graph.stop();
+}
+
+TEST(PhTimelineTest, AMarkerKeepsWhatItDoes) {
+  PhTimeline tl;
+  auto &track = tl.addTrack(PhTimelineTrackKind::Marker);
+  track.clips.push_back(
+      turning("Back", 2.0, PhTimelineMarkerAction::Jump, "Again"));
+  auto *type = PhTypeRegistry::getType<PhTimeline>();
+  const PhArchive file = PhReflectionArchive::save(&tl, type);
+  PhTimeline read;
+  ASSERT_TRUE(PhReflectionArchive::load(&read, type, file));
+  ASSERT_EQ(read.tracks().size(), 1u);
+  ASSERT_EQ(read.tracks()[0].clips.size(), 1u);
+  EXPECT_EQ(read.tracks()[0].clips[0].action, PhTimelineMarkerAction::Jump);
+  EXPECT_EQ(read.tracks()[0].clips[0].jumpTo, "Again");
 }

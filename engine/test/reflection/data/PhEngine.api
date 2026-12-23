@@ -49,8 +49,10 @@ type Animation.Timeline
   property tracks: List<TimelineTrack>
 type Animation.TimelineClip
   constructor()
+  property action: TimelineMarkerAction
   property animation: AnimationClip
   property duration: double
+  property jumpTo: string
   property reference: string
   property start: double
   property timeScale: double
@@ -6258,6 +6260,7 @@ enum TextureFilter: Nearest=0 Linear=1
 enum TextureWrap: Repeat=0 ClampToEdge=1 MirroredRepeat=2
 enum TimecodeGeneratorSource: Internal=0 TimeOfDay=1 Transport=2 Timecode=3
 enum TimecodeRate: Fps_2398=0 Fps_24=1 Fps_25=2 Fps_2997_Drop=3 Fps_2997=4 Fps_30=5
+enum TimelineMarkerAction: None=0 Pause=1 Jump=2
 enum TimelineTrackKind: Animation=0 Audio=1 Media=2 Activation=3 Marker=4 Music=5
 enum ToneMapping: None=0 Reinhard=1 ACES=2
 enum TrackingMapView: Top=0 Around=1
@@ -7636,7 +7639,9 @@ node TimecodeSensorNode
   output time: number
   output timecode: string
 node TimelineMarkerNode
+  output ended: exec
   output fired: exec
+  output inside: bool
   output marker: string
   output time: number
 node TimerNode

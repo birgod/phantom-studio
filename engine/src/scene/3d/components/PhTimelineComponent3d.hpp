@@ -77,7 +77,7 @@ public:
   // The last marker played through, and how many have been.
   std::string lastMarker() const;
   int64_t markerCount() const {
-    return static_cast<int64_t>(_player.markerSequence());
+    return static_cast<int64_t>(_player.markerCount());
   }
 
 protected:

@@ -33,3 +33,15 @@ set_target_properties(PhTimelineModelTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhTimelineModelTest)
+
+# The panel itself, shown on such a scene and clicked.
+find_package(Qt6 REQUIRED COMPONENTS Test)
+add_executable(PhTimelinePanelTest
+    ${CMAKE_CURRENT_SOURCE_DIR}/PhTimelinePanelTest.cpp)
+target_link_libraries(PhTimelinePanelTest PRIVATE
+    PhEditor PhEngine Qt6::Quick Qt6::Test GTest::gtest)
+set_target_properties(PhTimelinePanelTest PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}")
+ph_test_use_offscreen_platform(PhTimelinePanelTest)
+ph_gtest_discover_tests(PhTimelinePanelTest)

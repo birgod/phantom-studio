@@ -31,6 +31,27 @@ PhTimelineClip *clipIn(std::vector<PhTimelineTrack> &tracks, int track,
   return &tracks[static_cast<size_t>(track)].clips[static_cast<size_t>(clip)];
 }
 
+// What jumps to a marker called `former` jumps to `name` now, unless another
+// marker is still called that.
+void followMarker(std::vector<PhTimelineTrack> &tracks,
+                  const std::string &former, const std::string &name) {
+  const auto forMarkers = [&](auto &&f) {
+    for (auto &t : tracks)
+      if (t.kind == PhTimelineTrackKind::Marker)
+        for (auto &clip : t.clips)
+          f(clip);
+  };
+  bool stillThere = false;
+  forMarkers([&](const PhTimelineClip &clip) {
+    stillThere |= clip.reference == former;
+  });
+  if (!stillThere)
+    forMarkers([&](PhTimelineClip &clip) {
+      if (clip.jumpTo == former)
+        clip.jumpTo = name;
+    });
+}
+
 double scaleOf(const PhTimelineClip &clip) {
   return clip.timeScale > 1e-9 ? clip.timeScale : 1.0;
 }
@@ -109,9 +130,29 @@ bool setClip(PhTimeline &timeline, int track, int clip, double start,
   duration = std::max(duration, 0.0);
   if (c.start == start && c.duration == duration && c.reference == reference)
     return false;
+  const std::string former = std::exchange(c.reference, reference);
   c.start = start;
   c.duration = duration;
-  c.reference = reference;
+  if (former != reference && !former.empty() &&
+      tracks[static_cast<size_t>(track)].kind == PhTimelineTrackKind::Marker)
+    followMarker(tracks, former, reference);
+  timeline.setTracks(std::move(tracks));
+  return true;
+}
+
+bool setMarkerAction(PhTimeline &timeline, int track, int clip,
+                     PhTimelineMarkerAction action, const std::string &jumpTo) {
+  auto tracks = timeline.tracks();
+  PhTimelineClip *c = clipIn(tracks, track, clip);
+  if (!c ||
+      tracks[static_cast<size_t>(track)].kind != PhTimelineTrackKind::Marker)
+    return false;
+  const std::string target =
+      action == PhTimelineMarkerAction::Jump ? jumpTo : std::string();
+  if (c->action == action && c->jumpTo == target)
+    return false;
+  c->action = action;
+  c->jumpTo = target;
   timeline.setTracks(std::move(tracks));
   return true;
 }

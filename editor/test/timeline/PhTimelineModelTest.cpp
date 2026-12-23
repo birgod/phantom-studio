@@ -459,6 +459,43 @@ TEST_F(PhTimelineModelTest, AValueOfALayersGraphIsKeyedByItsName) {
   fs::remove_all(root);
 }
 
+// What a marker does is shown on it, and one that jumps nowhere is marked.
+TEST_F(PhTimelineModelTest, AMarkerShowsWhatItDoes) {
+  auto *timeline = addTimeline({});
+  PhTimeline tl;
+  auto &track = tl.addTrack(PhTimelineTrackKind::Marker, "Markers");
+  for (const auto &[name, start] :
+       {std::pair("Again", 1.0), std::pair("Back", 2.0)}) {
+    PhTimelineClip clip;
+    clip.reference = name;
+    clip.start = start;
+    track.clips.push_back(clip);
+  }
+  timeline->setTimeline(tl);
+  open();
+  select(timeline->node());
+  const auto marker = [&](int clip) {
+    return trackAt(model, 0)["clips"].toList().value(clip).toMap();
+  };
+  EXPECT_EQ(marker(1)["action"].toInt(), 0);
+  EXPECT_EQ(marker(1)["label"].toString(), "Back");
+
+  model.setMarkerAction(0, 1, static_cast<int>(PhTimelineMarkerAction::Jump),
+                        "Again");
+  settle();
+  EXPECT_EQ(timeline->timeline().tracks()[0].clips[1].jumpTo, "Again");
+  EXPECT_EQ(marker(1)["jumpTo"].toString(), "Again");
+  EXPECT_TRUE(marker(1)["label"].toString().contains("Again"));
+  EXPECT_FALSE(marker(1)["missing"].toBool());
+  model.deleteClip(0, 0);
+  settle();
+  EXPECT_TRUE(marker(0)["missing"].toBool());
+  commands->undo();
+  commands->undo();
+  settle();
+  EXPECT_EQ(marker(1)["action"].toInt(), 0);
+}
+
 int main(int argc, char **argv) {
   // The snapshots under test arrive as queued connections, and without a
   // QCoreApplication processEvents() delivers nothing.

@@ -86,9 +86,7 @@ void PhTimelineComponent3d::applyChase() {
 }
 
 std::string PhTimelineComponent3d::lastMarker() const {
-  const uint64_t count = _player.markerSequence();
-  const auto markers = _player.markersSince(count > 0 ? count - 1 : 0);
-  return markers.empty() ? std::string() : markers.back().name;
+  return _player.lastMarker();
 }
 
 void PhTimelineComponent3d::evaluateNow() {

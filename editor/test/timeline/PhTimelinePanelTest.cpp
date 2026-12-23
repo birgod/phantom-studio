@@ -1,0 +1,176 @@
+#include "PhEditor.hpp"
+#include "common/PhSelectionModel.hpp"
+#include "theme/PhTheme.hpp"
+#include "timeline/PhTimelineModel.hpp"
+#include <PhEngine.hpp>
+#include <animation/PhTimeline.hpp>
+#include <command/PhCommandServer.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/PhScene3d.hpp>
+#include <scene/3d/components/PhTimelineComponent3d.hpp>
+#include <scene/PhSceneRuntime.hpp>
+#include <scene/PhSceneServer.hpp>
+
+#include <QGuiApplication>
+#include <QQmlComponent>
+#include <QQmlContext>
+#include <QQmlEngine>
+#include <QQuickItem>
+#include <QQuickWindow>
+#include <QTest>
+#include <memory>
+#include <string>
+
+#include <gtest/gtest.h>
+
+namespace {
+// Editor code reaches the engine through the editor, which a test without the
+// window never initializes.
+const bool g_engineAttached =
+    (PhEditor::attachEngine(&PhEngine::instance()), true);
+
+// The panel as the editor shows it, on a timeline of three markers.
+class PhTimelinePanelTest : public ::testing::Test {
+protected:
+  static void SetUpTestSuite() {
+    ASSERT_TRUE(PhEngine::instance().initialize());
+  }
+  static void TearDownTestSuite() { PhEngine::instance().finalize(); }
+
+  void SetUp() override {
+    scenes = PhEngine::instance().findSubsystem<PhSceneServer>();
+    ASSERT_NE(scenes, nullptr);
+    scene = std::make_shared<PhScene3d>();
+    PhNode3d *node = scene->createNode("Timeline");
+    timeline = static_cast<PhTimelineComponent3d *>(
+        node->createComponent("TimelineComponent3d"));
+    timeline->setAutoPlay(false);
+    PhTimeline tl;
+    tl.setDuration(8.0);
+    auto &track = tl.addTrack(PhTimelineTrackKind::Marker, "Markers");
+    for (const char *name : {"Intro", "Verse", "Back"}) {
+      PhTimelineClip clip;
+      clip.reference = name;
+      clip.start = 1.0 + 2.0 * static_cast<double>(track.clips.size());
+      track.clips.push_back(clip);
+    }
+    track.clips[1].duration = 1.5;
+    timeline->setTimeline(tl);
+    ASSERT_TRUE(scenes->registerScene(sceneName, scene));
+    runtime = scenes->findRuntimeForSceneId(scene->id());
+    ASSERT_NE(runtime, nullptr);
+    model.setCommandServer(
+        PhEngine::instance().findSubsystem<PhCommandServer>());
+    PhSelectionModel selection;
+    selection.pick(PhSelectionModel::Kind::Node, scene->id(),
+                   std::vector<std::string>{node->id()}, PhSelectOp::Replace);
+    model.setSelection(selection.current());
+
+    ASSERT_TRUE(theme.load("dark"));
+    engine.rootContext()->setContextProperty("theme", &theme);
+    engine.rootContext()->setContextProperty("timelineModel", &model);
+    QQmlComponent component(&engine,
+                            QUrl("qrc:/src/timeline/TimelinePanel.qml"));
+    ASSERT_TRUE(component.isReady()) << component.errorString().toStdString();
+    panel.reset(qobject_cast<QQuickItem *>(component.create()));
+    ASSERT_NE(panel, nullptr) << component.errorString().toStdString();
+    panel->setParentItem(window.contentItem());
+    panel->setSize({1200, 260});
+    window.resize(1200, 260);
+    window.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&window));
+    settle();
+  }
+
+  void TearDown() override {
+    panel.reset();
+    scenes->unregisterScene(sceneName);
+  }
+
+  void settle() {
+    for (int i = 0; i < 3; ++i) {
+      runtime->flush();
+      QCoreApplication::processEvents();
+    }
+  }
+
+  void select(int clip) {
+    panel->setProperty("selTrack", 0);
+    panel->setProperty("selClip", clip);
+    settle();
+  }
+
+  QQuickItem *box(const char *name) {
+    return panel->findChild<QQuickItem *>(name);
+  }
+  // Picks a row, as its popup does.
+  void pick(QQuickItem *box, int row) {
+    box->setProperty("currentIndex", row);
+    QMetaObject::invokeMethod(box, "activated", Q_ARG(int, row));
+    settle();
+  }
+  PhTimelineClip clip(int index) const {
+    return timeline->timeline().tracks()[0].clips[static_cast<size_t>(index)];
+  }
+
+  const char *sceneName = "timeline-panel-test";
+  PhSceneServer *scenes = nullptr;
+  std::shared_ptr<PhScene3d> scene;
+  std::shared_ptr<PhSceneRuntime> runtime;
+  PhTimelineComponent3d *timeline = nullptr;
+  PhTimelineModel model;
+  PhTheme theme;
+  QQmlEngine engine;
+  QQuickWindow window;
+  std::unique_ptr<QQuickItem> panel;
+};
+} // namespace
+
+TEST_F(PhTimelinePanelTest, AMarkerIsToldWhatToDoInTheBar) {
+  select(2);
+  QQuickItem *action = box("markerAction");
+  QQuickItem *target = box("markerTarget");
+  ASSERT_NE(action, nullptr);
+  ASSERT_NE(target, nullptr);
+  EXPECT_TRUE(action->isVisible());
+  EXPECT_FALSE(target->isVisible());
+  EXPECT_EQ(action->property("currentIndex").toInt(), 0);
+
+  pick(action, 2);
+  EXPECT_EQ(clip(2).action, PhTimelineMarkerAction::Jump);
+  EXPECT_EQ(clip(2).jumpTo, "Intro") << "somewhere, for a start";
+  EXPECT_TRUE(target->isVisible());
+  EXPECT_EQ(target->property("count").toInt(), 2) << "not to itself";
+  EXPECT_EQ(target->property("displayText").toString(), "Intro");
+  pick(target, 1);
+  EXPECT_EQ(clip(2).jumpTo, "Verse");
+  EXPECT_EQ(target->property("displayText").toString(), "Verse");
+
+  // Another marker, another bar.
+  select(0);
+  EXPECT_EQ(action->property("currentIndex").toInt(), 0);
+  EXPECT_FALSE(target->isVisible());
+  pick(action, 1);
+  EXPECT_EQ(clip(0).action, PhTimelineMarkerAction::Pause);
+
+  // What it jumps to taken away, it says so.
+  model.deleteClip(0, 1);
+  settle();
+  select(1);
+  EXPECT_EQ(action->property("currentIndex").toInt(), 2);
+  EXPECT_TRUE(
+      target->property("displayText").toString().contains("missing: Verse"));
+  // Kept to look at when asked for.
+  if (const QString file = qEnvironmentVariable("PH_PANEL_IMAGE");
+      !file.isEmpty())
+    EXPECT_TRUE(window.grabWindow().save(file));
+}
+
+int main(int argc, char **argv) {
+  qputenv("QT_QPA_PLATFORM", "offscreen");
+  qputenv("QT_QUICK_BACKEND", "software");
+  qputenv("QT_QUICK_CONTROLS_STYLE", "PhantomStyle");
+  QGuiApplication app(argc, argv);
+  ::testing::InitGoogleTest(&argc, argv);
+  return RUN_ALL_TESTS();
+}

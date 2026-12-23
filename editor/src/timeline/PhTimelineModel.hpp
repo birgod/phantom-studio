@@ -115,6 +115,9 @@ public:
                            const QString &reference);
   Q_INVOKABLE void setClip(int track, int clip, double start, double duration,
                            const QString &reference);
+  // `action` is a PhTimelineMarkerAction.
+  Q_INVOKABLE void setMarkerAction(int track, int clip, int action,
+                                   const QString &jumpTo);
   Q_INVOKABLE void moveClip(int track, int clip, double newStart);
   Q_INVOKABLE void duplicateClip(int track, int clip);
   Q_INVOKABLE void packClip(int track, int clip);

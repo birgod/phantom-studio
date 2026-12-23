@@ -21,6 +21,9 @@ constexpr double kCueTimeout = 1.0;
 constexpr double kStartLead = 0.05;
 // Markers kept for a reader that looks late.
 constexpr size_t kMarkersKept = 64;
+// Jumps followed in one look: a loop shorter than a frame goes round no more
+// often than this.
+constexpr int kMostJumps = 32;
 // What the clips of Music tracks are taken to name; no object's id.
 const std::string kMusic = "\x01music";
 } // namespace
@@ -129,6 +132,7 @@ void PhTimelinePlayer::playAt(double mixTime, double position) {
   if (_state == PhPlaybackState::Playing)
     pause();
   _time = position;
+  _heldAt.reset();
   _state = PhPlaybackState::Playing;
   _starting = true;
   _startAtGiven = true;
@@ -150,11 +154,14 @@ void PhTimelinePlayer::pause() {
 
 void PhTimelinePlayer::stop() {
   pause();
+  endRanges();
   _time = 0.0;
+  _heldAt.reset();
   _state = PhPlaybackState::Stopped;
 }
 
 void PhTimelinePlayer::seek(double seconds) {
+  _heldAt.reset();
   if (_state == PhPlaybackState::Playing) {
     pause();
     _time = seconds;
@@ -167,6 +174,7 @@ void PhTimelinePlayer::seek(double seconds) {
 void PhTimelinePlayer::cue(double position) {
   pause();
   _time = position;
+  _heldAt.reset();
   _cueValid = false;
 }
 
@@ -183,10 +191,21 @@ PhPlaybackState PhTimelinePlayer::playbackState() const { return _state; }
 
 void PhTimelinePlayer::setLoop(bool loop) {
   if (_state == PhPlaybackState::Playing && !_starting) {
-    // Re-anchored where it is, so the time it has does not jump.
+    // Re-anchored where it is, so the time it has does not jump. What
+    // is counted from there moves with it: a time some passes on would not be
+    // reached once there are no more passes.
     const double clock = now();
-    _anchorTime = wrap(timeAt(clock));
+    const double time = timeAt(clock);
+    _anchorTime = wrap(time);
     _anchorClock = clock;
+    const double passed = _loop ? time - _anchorTime : 0.0;
+    _scheduledTo -= passed;
+    _cuedTo -= passed;
+    _markerFrom -= passed;
+    _startedAt -= passed;
+    _jumpCued.clear();
+    for (auto &[_, start] : _pending)
+      start -= passed;
   }
   _loop = loop;
 }
@@ -288,8 +307,13 @@ void PhTimelinePlayer::go(double clock) {
   _starting = false;
   _anchorClock = clock;
   _anchorTime = _time;
-  // A marker the playhead starts on is played through.
-  _markerFrom = _time - 1e-9;
+  // A marker the playhead starts on is played through, but for one that
+  // stopped it there: that one has been.
+  _markerFrom = _heldAt == _time ? _time : _time - 1e-9;
+  _startedAt = _time;
+  _heldAt.reset();
+  _jumpCued.clear();
+  updateRanges(false);
   _pending.clear();
   _engaged.clear();
   forEachConducted([&](const PhTimelineClip &clip, PhTransport &t) {
@@ -329,17 +353,18 @@ void PhTimelinePlayer::schedule(double until) {
   _scheduledTo = std::max(_scheduledTo, until);
 }
 
+bool PhTimelinePlayer::isBusy(const std::string &reference) const {
+  return _pending.contains(reference) ||
+         std::find(_engaged.begin(), _engaged.end(), reference) !=
+             _engaged.end();
+}
+
 void PhTimelinePlayer::cueAhead(double until) {
   const double loopLength = _loop ? duration() : 0.0;
-  auto busy = [&](const std::string &reference) {
-    return _pending.contains(reference) ||
-           std::find(_engaged.begin(), _engaged.end(), reference) !=
-               _engaged.end();
-  };
   forEachConducted([&](const PhTimelineClip &clip, PhTransport &t) {
     forEachStart(clip, _cuedTo, until, loopLength, [&](double) {
       // Still playing an earlier clip: its start will seek, and catch up.
-      if (!busy(clip.reference))
+      if (!isBusy(clip.reference))
         t.cue(0.0);
     });
   });
@@ -375,12 +400,24 @@ void PhTimelinePlayer::releaseFinished(double time) {
 }
 
 void PhTimelinePlayer::follow(double clock) {
-  const double time = timeAt(clock);
+  double time = timeAt(clock);
+  for (int jumps = 0; const auto turn = nextTurn(_markerFrom, time);) {
+    fireMarkers(_markerFrom, turn->at);
+    if (!turn->to) {
+      holdAt(turn->at);
+      return;
+    }
+    jump(*turn);
+    if (++jumps == kMostJumps)
+      _anchorClock = clock;
+    time = timeAt(clock);
+  }
   const double dur = duration();
   if (!_loop && dur > 0.0 && time >= dur) {
     fireMarkers(_markerFrom, dur);
     _time = dur;
     _state = PhPlaybackState::Ended;
+    endRanges();
     pauseAll();
     _cueValid = false;
     return;
@@ -388,9 +425,93 @@ void PhTimelinePlayer::follow(double clock) {
   _time = wrap(std::max(time, _anchorTime));
   fireMarkers(_markerFrom, time);
   _markerFrom = std::max(_markerFrom, time);
-  schedule(time + kScheduleAhead);
-  cueAhead(time + kCueAhead);
+  // What comes after it is stopped or taken elsewhere does not come.
+  const auto turn = nextTurn(std::max(time, _markerFrom), time + kCueAhead);
+  const double last = turn ? turn->at - 1e-9 : time + kCueAhead;
+  schedule(std::min(time + kScheduleAhead, last));
+  cueAhead(last);
+  if (turn && turn->to)
+    cueJump(*turn, time);
   releaseFinished(time);
+}
+
+// ── Stopping and jumping ────────────────────────────────────────────────────
+
+std::optional<PhTimelinePlayer::Turn>
+PhTimelinePlayer::nextTurn(double from, double to) const {
+  if (_chase)
+    return std::nullopt;
+  const double dur = duration();
+  const double loopLength = _loop ? dur : 0.0;
+  if (!_loop && dur > 0.0)
+    to = std::min(to, dur);
+  from = std::max(from, _startedAt + 1e-9);
+  std::optional<Turn> first;
+  for (const auto &track : activeTimeline().tracks()) {
+    if (track.muted || track.kind != PhTimelineTrackKind::Marker)
+      continue;
+    for (const auto &clip : track.clips) {
+      std::optional<double> target;
+      if (clip.action == PhTimelineMarkerAction::Jump)
+        target = activeTimeline().markerTime(clip.jumpTo);
+      if (clip.action != PhTimelineMarkerAction::Pause && !target)
+        continue;
+      forEachStart(clip, from, to, loopLength, [&](double start) {
+        if (!first || start < first->at)
+          first = Turn{start, target};
+      });
+    }
+  }
+  return first;
+}
+
+void PhTimelinePlayer::holdAt(double at) {
+  _time = wrap(at);
+  _heldAt = _time;
+  _state = PhPlaybackState::Paused;
+  pauseAll();
+  _cueValid = false;
+}
+
+// On the moment the marker was reached, which has passed: the players are told
+// that one too, and catch up.
+void PhTimelinePlayer::jump(const Turn &turn) {
+  const double clock = clockAt(turn.at);
+  _time = wrap(*turn.to);
+  std::vector<PhTransport *> goOn;
+  forEachConducted([&](const PhTimelineClip &clip, PhTransport &t) {
+    if (clip.activeAt(_time))
+      goOn.push_back(&t);
+  });
+  forEachConducted([&](const PhTimelineClip &, PhTransport &t) {
+    if (std::find(goOn.begin(), goOn.end(), &t) == goOn.end())
+      t.pause();
+  });
+  go(clock);
+  // Nothing past there is cued yet.
+  _cuedTo = _time;
+}
+
+// The players that are idle until then, ready for where it goes on.
+void PhTimelinePlayer::cueJump(const Turn &turn, double time) {
+  const double loopLength = _loop ? duration() : 0.0;
+  const double to = wrap(*turn.to);
+  forEachConducted([&](const PhTimelineClip &clip, PhTransport &t) {
+    const auto cued = _jumpCued.find(clip.reference);
+    if (!clip.activeAt(to) || isBusy(clip.reference) ||
+        (cued != _jumpCued.end() && cued->second == turn.at))
+      return;
+    bool plays = false;
+    forEachConducted([&](const PhTimelineClip &other, PhTransport &) {
+      if (other.reference == clip.reference)
+        forEachStart(other, time, turn.at, loopLength,
+                     [&](double) { plays = true; });
+    });
+    if (plays)
+      return;
+    t.cue(clip.localTime(to));
+    _jumpCued[clip.reference] = turn.at;
+  });
 }
 
 void PhTimelinePlayer::evaluate(PhScene *scene) {
@@ -414,6 +535,9 @@ void PhTimelinePlayer::evaluate(PhScene *scene) {
   }
   if (_state == PhPlaybackState::Playing && !_starting)
     follow(clock);
+  // Started for a moment to come, it is not there yet.
+  updateRanges(_state == PhPlaybackState::Playing && !_starting &&
+               clock >= _anchorClock);
 
   applyAnimationTracks(scene);
   dispatchActivation();
@@ -530,29 +654,99 @@ void PhTimelinePlayer::fireMarkers(double from, double to) {
   if (to <= from)
     return;
   const double loopLength = _loop ? duration() : 0.0;
-  std::vector<std::pair<double, const std::string *>> fired;
+  struct Edge {
+    double at;
+    bool ends;
+    const PhTimelineClip *clip;
+  };
+  std::vector<Edge> edges;
   for (const auto &track : activeTimeline().tracks()) {
     if (track.muted || track.kind != PhTimelineTrackKind::Marker)
       continue;
-    for (const auto &clip : track.clips)
+    for (const auto &clip : track.clips) {
       forEachStart(clip, from, to, loopLength, [&](double start) {
-        fired.emplace_back(start, &clip.reference);
+        edges.push_back({start, false, &clip});
       });
+      if (clip.duration <= 0.0)
+        continue;
+      PhTimelineClip end;
+      end.start = clip.start + clip.duration;
+      forEachStart(end, from, to, loopLength,
+                   [&](double at) { edges.push_back({at, true, &clip}); });
+    }
   }
-  std::stable_sort(
-      fired.begin(), fired.end(),
-      [](const auto &a, const auto &b) { return a.first < b.first; });
-  for (const auto &[start, name] : fired) {
-    Marker marker;
-    marker.sequence = ++_markerSequence;
-    marker.name = *name;
-    marker.time = wrap(start);
-    _markers.push_back(marker);
-    while (_markers.size() > kMarkersKept)
-      _markers.pop_front();
-    if (_markerListener)
-      _markerListener(marker);
+  // One range is over before the next begins.
+  std::stable_sort(edges.begin(), edges.end(),
+                   [](const Edge &a, const Edge &b) {
+                     return a.at != b.at ? a.at < b.at : a.ends > b.ends;
+                   });
+  for (const auto &[at, ends, clip] : edges) {
+    const Range range{clip->reference, clip->start, clip->duration};
+    if (range.duration > 0.0) {
+      // Begun again before it ended, it ends first; one that was never begun
+      // does not end.
+      if (_inside.erase(range) > 0)
+        fire(range.name, wrap(at), range.duration, true);
+      if (ends)
+        continue;
+      _inside.insert(range);
+    }
+    fire(range.name, wrap(at), range.duration, false);
   }
+}
+
+void PhTimelinePlayer::updateRanges(bool enters) {
+  std::set<Range> there;
+  for (const auto &track : activeTimeline().tracks())
+    if (!track.muted && track.kind == PhTimelineTrackKind::Marker)
+      for (const auto &clip : track.clips)
+        if (const Range range{clip.reference, clip.start, clip.duration};
+            range.duration > 0.0 && range.holds(_time))
+          there.insert(range);
+  for (auto it = _inside.begin(); it != _inside.end();) {
+    if (there.contains(*it)) {
+      ++it;
+      continue;
+    }
+    const Range left = *it;
+    it = _inside.erase(it);
+    fire(left.name, _time, left.duration, true);
+  }
+  if (enters)
+    for (const Range &range : there)
+      if (range.isPast(_time) && _inside.insert(range).second)
+        fire(range.name, _time, range.duration, false);
+}
+
+void PhTimelinePlayer::endRanges() {
+  for (const Range &range : std::exchange(_inside, {}))
+    fire(range.name, _time, range.duration, true);
+}
+
+void PhTimelinePlayer::fire(const std::string &name, double time,
+                            double duration, bool ends) {
+  Marker marker;
+  marker.sequence = ++_markerSequence;
+  marker.name = name;
+  marker.time = time;
+  marker.duration = duration;
+  marker.ends = ends;
+  if (!ends) {
+    ++_markerCount;
+    _lastMarker = name;
+  }
+  _markers.push_back(marker);
+  while (_markers.size() > kMarkersKept)
+    _markers.pop_front();
+  if (_markerListener)
+    _markerListener(marker);
+}
+
+std::vector<std::string> PhTimelinePlayer::markersInside() const {
+  std::vector<std::string> names;
+  for (const Range &range : _inside)
+    names.push_back(range.name);
+  return names;
 }
 
 std::vector<PhTimelinePlayer::Marker>

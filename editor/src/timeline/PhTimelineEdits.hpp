@@ -4,6 +4,7 @@
 
 #include <string>
 
+enum class PhTimelineMarkerAction;
 class PhTimeline;
 class PhVariant;
 
@@ -19,8 +20,12 @@ double clipEnd(const PhTimeline &timeline, int track, int clip);
 // Where the last clip of any track ends: what "fit" sets the duration to.
 double clipsEnd(const PhTimeline &timeline);
 
+// A marker that gets another name is still what others jump to.
 bool setClip(PhTimeline &timeline, int track, int clip, double start,
              double duration, const std::string &reference);
+// What the timeline does at a marker, and the one a Jump goes to.
+bool setMarkerAction(PhTimeline &timeline, int track, int clip,
+                     PhTimelineMarkerAction action, const std::string &jumpTo);
 // A copy of the clip right after it on the same track; the copy is appended
 // last, so its index is the track's old clip count.
 bool duplicateClip(PhTimeline &timeline, int track, int clip);
