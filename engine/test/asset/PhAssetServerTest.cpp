@@ -3,6 +3,7 @@
 #include <asset/PhAssetMeta.hpp>
 #include <asset/PhAssetServer.hpp>
 #include <asset/PhAssetTypeDesc.hpp>
+#include <audio/PhNoteClip.hpp>
 #include <codec/PhCodecs.hpp>
 #include <core/PhImage.hpp>
 #include <os/PhFile.hpp>
@@ -12,6 +13,7 @@
 #include <resource/3d/PhPrimitiveMeshResources.hpp>
 #include <resource/3d/PhSceneContainer3dResource.hpp>
 #include <resource/PhResourceServer.hpp>
+#include <resource/audio/PhNoteClipResource.hpp>
 #include <resource/text/PhTextResource.hpp>
 #include <resource/texture/PhImageTextureResource.hpp>
 
@@ -1582,6 +1584,63 @@ TEST(PhAssetOverridesTest, AnImportedTextureReopensWithItsEdits) {
   texture->setWrapV(PhTextureWrap::Repeat);
   second.as.saveAssets();
   EXPECT_TRUE(PhAsset::load(assetFile.string()).overrides.isNull());
+}
+
+// Notes written in the Piano Roll are the asset's: the MIDI file it was made of
+// stays as it is, and one made with no file has them as well.
+TEST(PhAssetOverridesTest, AMidiFileReopensWithTheNotesWrittenInIt) {
+  TempProject p;
+  PhNoteClip clip;
+  clip.notes = {{0.0, 1.0, 60, 1.0f, 1, 0}};
+  clip.length = 4.0;
+  const fs::path mid = p.root / "tune.mid";
+  const std::vector<uint8_t> bytes = phWriteMidiFile(clip);
+  std::ofstream(mid, std::ios::binary)
+      .write(reinterpret_cast<const char *>(bytes.data()),
+             static_cast<std::streamsize>(bytes.size()));
+  clip.notes.push_back({1.0 / 3.0, 1.0, 64, 0.3f, 1, 0});
+  const std::string own = phWriteNoteText(clip);
+  const fs::path imported = p.assets / "tune.asset";
+  const fs::path made = p.assets / "blank.asset";
+  const auto open = [](Session &session, const fs::path &path) {
+    auto resource = std::dynamic_pointer_cast<PhNoteClipResource>(
+        session.as.openAsset(path.string()));
+    if (resource)
+      resource->load();
+    return resource;
+  };
+  {
+    Session first(p.assets);
+    ASSERT_TRUE(
+        first.as.importAsset(mid.string(), p.assets.string()).succeeded);
+    ASSERT_TRUE(first.as.createAsset("NoteClipResource", made.string()));
+    const auto tune = open(first, imported);
+    const auto blank = open(first, made);
+    ASSERT_NE(tune, nullptr);
+    ASSERT_NE(blank, nullptr);
+    EXPECT_EQ(tune->noteCount(), 1);
+    EXPECT_EQ(blank->noteCount(), 0);
+    tune->setNotes(own);
+    blank->setNotes(own);
+    first.as.saveAssets();
+  }
+  {
+    Session second(p.assets);
+    const auto tune = open(second, imported);
+    const auto blank = open(second, made);
+    ASSERT_NE(tune, nullptr);
+    ASSERT_NE(blank, nullptr);
+    EXPECT_EQ(tune->notes(), own);
+    EXPECT_EQ(tune->noteCount(), 2);
+    EXPECT_EQ(blank->noteCount(), 2);
+    tune->setNotes("");
+    EXPECT_EQ(tune->noteCount(), 1);
+    second.as.saveAssets();
+  }
+  Session third(p.assets);
+  const auto tune = open(third, imported);
+  ASSERT_NE(tune, nullptr);
+  EXPECT_EQ(tune->noteCount(), 1);
 }
 
 // The same for what a model publishes, keyed by the subresource's local id.

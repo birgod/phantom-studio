@@ -1899,6 +1899,13 @@ type Graph.SignalCrossfadeNode : GraphNode
   property blend: float
   property equalPower: bool
   property sources: int
+type Graph.SignalCurveNode : GraphNode
+  constructor()
+  property curve: AnimationChannel
+  property duration: float [s]
+  property held: bool
+  property hold: float
+  property loop: bool
 type Graph.SignalDelayLineNode : GraphNode
   constructor()
   property maximumTime: float
@@ -3641,6 +3648,7 @@ type Resource.NoteClipResource : Resource
   constructor()
   property length: double [readonly]
   property noteCount: int [readonly]
+  property notes: string
   property sourcePath: string
   property tempo: double [readonly]
   property timeSignature: string [readonly]
@@ -8118,6 +8126,11 @@ node SignalCosineNode
 node SignalCrossfadeNode
   input 1: signal
   input 2: signal
+  output out: signal
+node SignalCurveNode
+  input at: signal
+  input gate: signal
+  input trigger: exec
   output out: signal
 node SignalDelayLineNode
   input in: signal

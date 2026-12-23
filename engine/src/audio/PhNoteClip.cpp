@@ -1,9 +1,14 @@
 #include "audio/PhNoteClip.hpp"
 
+#include "core/PhString.hpp"
+
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <deque>
+#include <format>
+#include <utility>
 
 namespace {
 
@@ -408,4 +413,113 @@ std::vector<uint8_t> phWriteMidiFile(const PhNoteClip &clip) {
     out.insert(out.end(), body.begin(), body.end());
   }
   return out;
+}
+
+// ── Text ───────────────────────────────────────────────────────────────────
+
+namespace {
+
+constexpr std::array<std::pair<PhAudioEventType, std::string_view>, 4>
+    kChangeWords = {{{PhAudioEventType::Control, "control"},
+                     {PhAudioEventType::Program, "program"},
+                     {PhAudioEventType::Pressure, "pressure"},
+                     {PhAudioEventType::PitchBend, "bend"}}};
+
+// Up to and without the next `end`, which is taken away with it.
+std::string_view takeUntil(std::string_view &rest, char end) {
+  const size_t at = rest.find(end);
+  const std::string_view part = rest.substr(0, at);
+  rest =
+      at == std::string_view::npos ? std::string_view{} : rest.substr(at + 1);
+  return part;
+}
+
+// The numbers a line has; none when one of them is something else.
+std::vector<double> numbersIn(std::string_view line) {
+  std::vector<double> numbers;
+  while (!line.empty()) {
+    const std::string_view word = takeUntil(line, ' ');
+    if (word.empty())
+      continue;
+    double value = 0.0;
+    if (PhString::parseDouble(word, value) != word.size() ||
+        !std::isfinite(value))
+      return {};
+    numbers.push_back(value);
+  }
+  return numbers;
+}
+
+int within(double value, int low, int high) {
+  return static_cast<int>(
+      std::clamp(std::round(value), double(low), double(high)));
+}
+
+} // namespace
+
+std::string phWriteNoteText(const PhNoteClip &clip) {
+  std::string text = std::format("time {} {}\nlength {}\n", clip.beatsPerBar,
+                                 clip.beatUnit, clip.length);
+  for (const PhNoteClip::Tempo &tempo : clip.tempos)
+    text += std::format("tempo {} {}\n", tempo.quarter, tempo.tempo);
+  for (std::string name : clip.trackNames) {
+    std::ranges::replace_if(
+        name, [](char c) { return c == '\n' || c == '\r'; }, ' ');
+    text += std::format("track {}\n", name);
+  }
+  for (const PhNoteClip::Note &note : clip.notes)
+    text +=
+        std::format("note {} {} {} {} {} {}\n", note.quarter, note.length,
+                    note.number, note.velocity, note.channel, note.track + 1);
+  for (const PhNoteClip::Change &change : clip.changes)
+    for (const auto &[type, word] : kChangeWords)
+      if (type == change.type)
+        text += std::format("{} {} {} {} {} {}\n", word, change.quarter,
+                            change.number, change.value, change.channel,
+                            change.track + 1);
+  return text;
+}
+
+PhNoteClip phReadNoteText(std::string_view text) {
+  PhNoteClip clip;
+  while (!text.empty()) {
+    std::string_view line = takeUntil(text, '\n');
+    if (line.ends_with('\r'))
+      line.remove_suffix(1);
+    const std::string_view word = takeUntil(line, ' ');
+    if (word == "track") {
+      clip.trackNames.emplace_back(line);
+      continue;
+    }
+    const std::vector<double> n = numbersIn(line);
+    if (word == "time" && n.size() == 2) {
+      clip.beatsPerBar = within(n[0], 1, 64);
+      const int unit = within(n[1], 1, 64);
+      clip.beatUnit =
+          std::has_single_bit(static_cast<unsigned>(unit)) ? unit : 4;
+    } else if (word == "length" && n.size() == 1) {
+      clip.length = std::max(0.0, n[0]);
+    } else if (word == "tempo" && n.size() == 2 && n[1] > 0.0) {
+      clip.tempos.push_back({std::max(0.0, n[0]), n[1]});
+    } else if (word == "note" && n.size() == 6) {
+      clip.notes.push_back({std::max(0.0, n[0]), std::max(0.0, n[1]),
+                            within(n[2], 0, 127),
+                            static_cast<float>(std::clamp(n[3], 0.0, 1.0)),
+                            within(n[4], 1, 16), within(n[5], 1, 0xFFFF) - 1});
+    } else if (n.size() == 5) {
+      for (const auto &[type, name] : kChangeWords)
+        if (name == word)
+          clip.changes.push_back(
+              {std::max(0.0, n[0]), type, within(n[1], 0, 0x3FFF),
+               static_cast<float>(std::clamp(n[2], -1.0, 1.0)),
+               within(n[3], 1, 16), within(n[4], 1, 0xFFFF) - 1});
+    }
+  }
+  const auto byPlace = [](const auto &a, const auto &b) {
+    return a.quarter < b.quarter;
+  };
+  std::ranges::stable_sort(clip.notes, byPlace);
+  std::ranges::stable_sort(clip.changes, byPlace);
+  std::ranges::stable_sort(clip.tempos, byPlace);
+  return clip;
 }

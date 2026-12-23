@@ -20,6 +20,7 @@
 #include <graph/nodes/signal/PhSignalChannelNodes.hpp>
 #include <graph/nodes/signal/PhSignalClipPlayerNode.hpp>
 #include <graph/nodes/signal/PhSignalCombNode.hpp>
+#include <graph/nodes/signal/PhSignalCurveNode.hpp>
 #include <graph/nodes/signal/PhSignalDelayLineNode.hpp>
 #include <graph/nodes/signal/PhSignalDeviceInputNode.hpp>
 #include <graph/nodes/signal/PhSignalDistortionNodes.hpp>
@@ -761,6 +762,125 @@ TEST(PhSignalNodesTest, ATriggerIsANoteWithNoLength) {
   const Sound sound = patch.play(2400);
   EXPECT_NEAR(left(sound, 479), 1.0f, 0.01f);
   EXPECT_NEAR(left(sound, 1500), 0.0f, 0.01f);
+}
+
+// --- Curve Signal -----------------------------------------------------------
+
+namespace {
+
+PhAnimationChannel curveOf(std::vector<PhKeyframe> keys) {
+  for (PhKeyframe &key : keys)
+    key.interp = PhKeyInterp::Linear;
+  PhAnimationChannel curve;
+  curve.setKeys(std::move(keys));
+  return curve;
+}
+
+// Open from frame `from` until `to`, of `frames`.
+Sound gateOf(int frames, int from, int to) {
+  Sound gate(static_cast<size_t>(frames) * 2, 0.0f);
+  for (int f = from; f < to; ++f)
+    gate[static_cast<size_t>(f) * 2] = gate[static_cast<size_t>(f) * 2 + 1] =
+        1.0f;
+  return gate;
+}
+
+// The furthest it goes from one sample to the next.
+float steepest(const Sound &sound) {
+  float most = 0.0f;
+  for (size_t i = 2; i < sound.size(); i += 2)
+    most = std::max(most, std::abs(sound[i] - sound[i - 2]));
+  return most;
+}
+
+} // namespace
+
+TEST(PhSignalNodesTest, ADrawnCurveIsGoneThroughWaitsAndEnds) {
+  Patch patch;
+  auto *curve = patch.add<PhSignalCurveNode>();
+  // Up over the first half, and down.
+  curve->setCurve(curveOf({{0.0, 0.0}, {0.5, 1.0}, {1.0, 0.0}}));
+  curve->setDuration(0.02f); // 960 samples
+  curve->setHold(0.5f);
+  patch.wire(patch.in, "out", curve, "gate");
+  patch.wire(curve, "out", patch.out, "in");
+  const Sound sound = patch.play(gateOf(9600, 1000, 4000));
+  EXPECT_FLOAT_EQ(left(sound, 999), 0.0f);
+  EXPECT_NEAR(left(sound, 1240), 0.5f, 0.01f);
+  EXPECT_NEAR(left(sound, 1480), 1.0f, 0.01f);
+  EXPECT_NEAR(left(sound, 3999), 1.0f, 0.001f);
+  EXPECT_NEAR(left(sound, 4240), 0.5f, 0.01f);
+  EXPECT_NEAR(left(sound, 4500), 0.0f, 0.001f);
+  EXPECT_NEAR(left(sound, 9599), 0.0f, 1e-6f);
+}
+
+// Closed on its way up it ends from where it is, not from the top; and opened
+// again on its way down it goes up from there.
+TEST(PhSignalNodesTest, ADrawnCurveNeverJumps) {
+  Patch patch;
+  auto *curve = patch.add<PhSignalCurveNode>();
+  curve->setCurve(curveOf({{0.0, 0.0}, {0.5, 1.0}, {1.0, 0.0}}));
+  curve->setDuration(0.2f); // 9600 samples
+  curve->setHold(0.5f);
+  patch.wire(patch.in, "out", curve, "gate");
+  patch.wire(curve, "out", patch.out, "in");
+  Sound gate = gateOf(24000, 100, 1300); // a quarter of the way up
+  const Sound again = gateOf(24000, 3000, 24000);
+  for (size_t i = 0; i < gate.size(); ++i)
+    gate[i] = std::max(gate[i], again[i]);
+  const Sound sound = patch.play(gate);
+  EXPECT_NEAR(left(sound, 1299), 0.25f, 0.01f);
+  EXPECT_LT(steepest(sound), 0.03f);
+  EXPECT_NEAR(left(sound, 23999), 1.0f, 0.001f);
+  // Where it waits is moved while it does.
+  curve->setHold(0.25f);
+  const Sound moved = patch.play(gateOf(4800, 0, 4800));
+  EXPECT_LT(steepest(moved), 0.03f);
+  EXPECT_NEAR(left(moved, 4799), 0.5f, 0.01f);
+}
+
+TEST(PhSignalNodesTest, ADrawnCurveGoesRoundOrOnceFromATrigger) {
+  Patch patch;
+  auto *curve = patch.add<PhSignalCurveNode>();
+  curve->setCurve(curveOf({{0.0, 0.0}, {0.25, 1.0}, {0.5, 0.0}, {1.0, 0.0}}));
+  curve->setDuration(0.02f);
+  curve->setHold(0.5f);
+  curve->setLoop(true);
+  patch.wire(curve, "out", patch.out, "in");
+  EXPECT_FLOAT_EQ(peakOf(patch.play(960)), 0.0f);
+  curve->process();
+  const Sound once = patch.play(4800);
+  EXPECT_NEAR(left(once, 240), 1.0f, 0.01f);
+  EXPECT_NEAR(left(once, 720), 0.0f, 0.001f);
+  // Every 480 samples for as long as it is held.
+  curve->setHeld(true);
+  const Sound round = patch.play(4800);
+  for (int top = 240; top < 4800; top += 480) {
+    EXPECT_NEAR(left(round, top), 1.0f, 0.02f) << top;
+    if (top > 240)
+      EXPECT_NEAR(left(round, top - 240), 0.0f, 0.02f) << top;
+  }
+  curve->setHeld(false);
+  patch.play(960);
+  EXPECT_NEAR(peakOf(patch.play(960)), 0.0f, 1e-4f);
+}
+
+TEST(PhSignalNodesTest, ADrawnCurveIsAShapeForAnotherSignal) {
+  Patch patch;
+  auto *curve = patch.add<PhSignalCurveNode>();
+  curve->setCurve(curveOf({{0.0, -1.0}, {0.5, 3.0}, {1.0, 0.0}}));
+  patch.wire(patch.in, "out", curve, "at");
+  patch.wire(curve, "out", patch.out, "in");
+  const Sound sound = patch.play({0.0f, 0.25f, 0.5f, 0.75f, 7.0f, -1.0f});
+  EXPECT_NEAR(sound[0], -1.0f, 1e-3f);
+  EXPECT_NEAR(sound[1], 1.0f, 1e-3f);
+  EXPECT_NEAR(sound[2], 3.0f, 1e-3f);
+  EXPECT_NEAR(sound[3], 1.5f, 1e-3f);
+  EXPECT_NEAR(sound[4], 0.0f, 1e-3f);
+  EXPECT_NEAR(sound[5], -1.0f, 1e-3f);
+  // Drawn anew it is heard at once, and with no keys it is nothing.
+  curve->setCurve({});
+  EXPECT_FLOAT_EQ(peakOf(patch.play({0.0f, 0.5f})), 0.0f);
 }
 
 // --- Signal Expression ------------------------------------------------------

@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 /**
@@ -56,3 +57,18 @@ struct PH_API PhNoteClip {
 PH_API std::optional<PhNoteClip>
 phReadMidiFile(const std::vector<uint8_t> &bytes, std::string *why = nullptr);
 PH_API std::vector<uint8_t> phWriteMidiFile(const PhNoteClip &clip);
+
+// The same as text, which an asset keeps the notes in that were written in the
+// editor: a line for each thing, what it is and its numbers. Unlike a MIDI file
+// it has every place and velocity as it is.
+//
+//   time 4 4
+//   length 16
+//   tempo 0 120
+//   track Bass
+//   note 0 0.5 36 0.8 1 1        quarter, length, number, velocity, channel,
+//   control 2 74 0.5 1 1         track; quarter, number, value, channel, track
+//
+// A line that says something else is passed over.
+PH_API std::string phWriteNoteText(const PhNoteClip &clip);
+PH_API PhNoteClip phReadNoteText(std::string_view text);

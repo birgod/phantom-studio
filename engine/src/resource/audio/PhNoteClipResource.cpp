@@ -12,6 +12,8 @@
 
 struct PhNoteClipResource::Impl {
   std::string sourcePath;
+  std::string notes;
+  bool hasReadNotes = false; // `clip` is what they say
   PhSnapshot<PhNoteClip> clip{std::make_shared<const PhNoteClip>()};
 };
 
@@ -34,6 +36,27 @@ bool PhNoteClipResource::loadSource(const std::string &path) {
   return true;
 }
 
+const std::string &PhNoteClipResource::notes() const { return _impl->notes; }
+
+void PhNoteClipResource::setNotes(const std::string &text) {
+  if (_impl->notes == text)
+    return;
+  _impl->notes = text;
+  _impl->hasReadNotes = false;
+  notifyPropertyChanged("notes");
+  if (!text.empty())
+    readNotes();
+  else if (_impl->sourcePath.empty())
+    setClip(nullptr);
+  else
+    edited();
+}
+
+void PhNoteClipResource::readNotes() {
+  setClip(std::make_shared<const PhNoteClip>(phReadNoteText(_impl->notes)));
+  _impl->hasReadNotes = true;
+}
+
 std::shared_ptr<const PhNoteClip> PhNoteClipResource::clip() const {
   return _impl->clip.get();
 }
@@ -49,6 +72,11 @@ void PhNoteClipResource::setClip(std::shared_ptr<const PhNoteClip> clip) {
 }
 
 void PhNoteClipResource::onLoad() {
+  if (!_impl->notes.empty()) {
+    if (!_impl->hasReadNotes)
+      readNotes();
+    return;
+  }
   if (_impl->sourcePath.empty())
     return;
   PhFile file(_impl->sourcePath);
@@ -66,6 +94,7 @@ void PhNoteClipResource::onLoad() {
 }
 
 void PhNoteClipResource::onUnload() {
+  _impl->hasReadNotes = false;
   _impl->clip.set(std::make_shared<const PhNoteClip>());
 }
 // What plays keeps the notes it has until there are others.
@@ -96,7 +125,10 @@ PH_REGISTRATION {
       .typeMeta(PhMeta::Category, "Media")
       .typeMeta(PhMeta::Label, "MIDI File")
       .typeMeta(PhMeta::Description,
-                "The notes of a MIDI file, for a Note Clip Player.")
+                "The notes of a MIDI file, or written in the Piano Roll, for "
+                "a Note Clip Player.")
+      .typeMeta(PhMeta::Creatable)
+      .typeMeta(PhMeta::AssetEditor, "pianoRoll")
       .constructor<>()
       .base<PhResource>()
       .typeMeta(PhMeta::Extensions, "mid midi")
@@ -104,7 +136,12 @@ PH_REGISTRATION {
                 &PhNoteClipResource::setSourcePath)
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathFilter, "MIDI (*.mid *.midi)")
-      .meta(PhMeta::Description, "The file.")
+      .meta(PhMeta::Description,
+            "The file. It is not read once notes were written in the Piano "
+            "Roll, until they are taken away there.")
+      .property("notes", &PhNoteClipResource::notes,
+                &PhNoteClipResource::setNotes)
+      .meta(PhMeta::EditorVisible, false)
       .readOnlyProperty("length", &PhNoteClipResource::length)
       .meta(PhMeta::Description, "How long it is, in quarter notes.")
       .readOnlyProperty("tempo", &PhNoteClipResource::tempo)

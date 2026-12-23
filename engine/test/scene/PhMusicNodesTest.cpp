@@ -37,6 +37,7 @@
 #include <chrono>
 #include <cmath>
 #include <filesystem>
+#include <fstream>
 #include <map>
 #include <memory>
 #include <string>
@@ -556,6 +557,88 @@ TEST(PhMidiFileTest, WhatIsWrittenIsRead) {
         for (const auto &note : some->notes)
           EXPECT_GE(note.length, 0.0);
     }
+}
+
+// The text an asset keeps its notes in has them exactly, and is as patient
+// with what somebody changed in it by hand.
+TEST(PhNoteTextTest, WhatIsWrittenIsRead) {
+  PhNoteClip clip;
+  clip.beatsPerBar = 6;
+  clip.beatUnit = 8;
+  clip.trackNames = {"Bass", "", "Two  words"};
+  clip.tempos = {{0.0, 100.5}, {6.0, 90.0}};
+  clip.notes = {{0.0, 1.0 / 3.0, 36, 0.1f, 1, 0},
+                {0.1, 0.25, 127, 1.0f, 16, 2}};
+  clip.changes = {{0.0, Type::Program, 12, 0.0f, 2, 1},
+                  {1.0, Type::Control, 74, 0.3f, 1, 0},
+                  {2.0, Type::PitchBend, 0, -0.7f, 1, 0},
+                  {3.0, Type::Pressure, 0, 1.0f, 1, 0}};
+  clip.length = 9.5;
+  const std::string text = phWriteNoteText(clip);
+  const PhNoteClip read = phReadNoteText(text);
+  EXPECT_EQ(read.beatsPerBar, 6);
+  EXPECT_EQ(read.beatUnit, 8);
+  EXPECT_EQ(read.length, 9.5);
+  EXPECT_EQ(read.trackNames, clip.trackNames);
+  EXPECT_EQ(read.tempoAt(0.0), 100.5);
+  ASSERT_EQ(read.notes.size(), 2u);
+  EXPECT_EQ(read.notes[0].length, 1.0 / 3.0);
+  EXPECT_EQ(read.notes[0].velocity, 0.1f);
+  EXPECT_EQ(read.notes[1].channel, 16);
+  EXPECT_EQ(read.notes[1].track, 2);
+  ASSERT_EQ(read.changes.size(), 4u);
+  EXPECT_EQ(read.changes[2].value, -0.7f);
+  EXPECT_EQ(phWriteNoteText(read), text);
+
+  const PhNoteClip torn = phReadNoteText(
+      "time 0 7\r\nnote 1 1 60\nnote x 1 60 1 1 1\n\nwhat is this\n"
+      "note 2 1 300 9 99 0\r\nnote -1 -1 60 0.5 1 1");
+  EXPECT_EQ(torn.beatsPerBar, 1);
+  EXPECT_EQ(torn.beatUnit, 4);
+  ASSERT_EQ(torn.notes.size(), 2u);
+  EXPECT_EQ(torn.notes[0].quarter, 0.0) << "in the order of time";
+  EXPECT_EQ(torn.notes[1].number, 127);
+  EXPECT_EQ(torn.notes[1].channel, 16);
+  EXPECT_EQ(torn.notes[1].track, 0);
+}
+
+TEST(PhNoteTextTest, AnAssetsOwnNotesStandInForTheFile) {
+  const auto folder = std::filesystem::temp_directory_path() / "PhNoteTextTest";
+  std::filesystem::create_directories(folder);
+  const auto path = folder / "one.mid";
+  PhNoteClip one;
+  one.notes = {{0.0, 1.0, 60, 1.0f, 1, 0}};
+  one.length = 1.0;
+  const auto bytes = phWriteMidiFile(one);
+  std::ofstream(path, std::ios::binary)
+      .write(reinterpret_cast<const char *>(bytes.data()),
+             static_cast<std::streamsize>(bytes.size()));
+
+  PhNoteClipResource resource;
+  resource.setSourcePath(path.string());
+  resource.load();
+  ASSERT_EQ(resource.noteCount(), 1);
+  one.notes.push_back({1.0, 1.0, 64, 1.0f, 1, 0});
+  resource.setNotes(phWriteNoteText(one));
+  EXPECT_EQ(resource.noteCount(), 2);
+  // Let go of and loaded again, and read again.
+  resource.unload();
+  EXPECT_EQ(resource.noteCount(), 0);
+  resource.load();
+  EXPECT_EQ(resource.noteCount(), 2);
+  resource.reload();
+  EXPECT_EQ(resource.noteCount(), 2);
+  resource.setNotes("");
+  EXPECT_EQ(resource.noteCount(), 1);
+
+  // With no file there is nothing left.
+  PhNoteClipResource written;
+  written.load();
+  written.setNotes(phWriteNoteText(one));
+  EXPECT_EQ(written.noteCount(), 2);
+  written.setNotes("");
+  EXPECT_EQ(written.noteCount(), 0);
+  std::filesystem::remove_all(folder);
 }
 
 // As another program writes it: notes that end by a note-on of nothing, one
