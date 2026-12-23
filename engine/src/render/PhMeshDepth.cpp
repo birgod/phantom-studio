@@ -1,0 +1,212 @@
+#include "render/PhMeshDepth.hpp"
+
+#include "PhEngine.hpp"
+#include "core/PhByteArray.hpp"
+#include "core/PhHash.hpp"
+#include "gpu/PhGpuCommandBuffer.hpp"
+#include "gpu/PhGpuDevice.hpp"
+#include "gpu/PhGpuPipeline.hpp"
+#include "gpu/PhGpuSampler.hpp"
+#include "gpu/PhGpuServer.hpp"
+#include "gpu/PhGpuShader.hpp"
+#include "gpu/PhGpuTexture.hpp"
+#include "render/PhMeshPlacements.hpp"
+#include "resource/3d/PhMaterial3dResource.hpp"
+#include "resource/texture/PhTextureResource.hpp"
+
+#include <array>
+#include <cstring>
+#include <memory>
+#include <optional>
+#include <string>
+
+namespace {
+
+struct Entry {
+  std::unique_ptr<PhGpuShader> shader;
+  std::unique_ptr<PhGpuPipeline> pipeline;
+};
+
+struct PipelineCache {
+  std::array<std::array<Entry, 2>, 2> entries; // [cutout][placed]
+  // The server whose teardown this cache is hooked into; null once torn down.
+  PhGpuServer *teardownServer = nullptr;
+};
+
+PipelineCache &pipelineCache() {
+  static PipelineCache cache;
+  return cache;
+}
+
+PhGpuPipeline *depthPipeline(bool cutout, bool placed) {
+  PipelineCache &cache = pipelineCache();
+  Entry &entry = cache.entries[cutout][placed];
+  if (entry.pipeline && entry.pipeline->isValid())
+    return entry.pipeline.get();
+
+  auto *server = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!server || !server->device())
+    return nullptr;
+  // The cache outlives the server, whose device its pipelines belong to.
+  if (cache.teardownServer != server) {
+    cache.teardownServer = server;
+    server->addDeviceTeardownHandler([] {
+      pipelineCache().entries = {};
+      pipelineCache().teardownServer = nullptr;
+    });
+  }
+
+  auto shader = server->device()->newShader();
+  const std::string name =
+      std::string("exe://shader/projector_depth") + (cutout ? "_cutout" : "");
+  if (!shader->loadVertexBytecodeFromFile(name + (placed ? "_placed" : "") +
+                                          ".vert.spv") ||
+      !shader->loadFragmentBytecodeFromFile(name + ".frag.spv"))
+    return nullptr;
+  shader->setVertexUniformBufferCount(1);
+  shader->setVertexStorageBufferCount(placed ? 1 : 0);
+  shader->setFragmentSamplerCount(cutout ? 1 : 0);
+  shader->setFragmentUniformBufferCount(cutout ? 1 : 0);
+  if (!shader->create() || !shader->isValid())
+    return nullptr;
+
+  PhGpuGraphicsPipelineDesc desc;
+  desc.shader = shader.get();
+  desc.topology = PhGpuPrimitiveTopology::TriangleList;
+  desc.colorAttachmentCount = 1;
+  desc.colorAttachmentFormats.push_back(PhGpuTextureFormat::R8);
+  desc.sampleCount = PhGpuSampleCount::Count1;
+  desc.depthTestEnable = true;
+  desc.depthWriteEnable = true;
+  desc.depthCompareOp = PhGpuCompareOp::Less;
+  desc.depthAttachmentFormat = PhGpuTextureFormat::D32F;
+
+  PhGpuVertexBinding vertices;
+  vertices.binding = 0;
+  vertices.stride = sizeof(PhMesh3d::Vertex);
+  vertices.inputRate = PhGpuVertexInputRate::Vertex;
+  desc.vertexBindings.push_back(vertices);
+
+  PhGpuVertexAttribute position;
+  position.location = 0;
+  position.binding = 0;
+  position.format = PhGpuVertexFormat::Float3;
+  position.offset = offsetof(PhMesh3d::Vertex, position);
+  desc.vertexAttributes.push_back(position);
+  if (cutout) {
+    PhGpuVertexAttribute uv;
+    uv.location = 1;
+    uv.binding = 0;
+    uv.format = PhGpuVertexFormat::Float2;
+    uv.offset = offsetof(PhMesh3d::Vertex, texCoord);
+    desc.vertexAttributes.push_back(uv);
+  }
+
+  auto pipeline = server->device()->newPipeline();
+  pipeline->setDescriptor(desc);
+  if (!pipeline->create())
+    return nullptr;
+  entry.shader = std::move(shader);
+  entry.pipeline = std::move(pipeline);
+  return entry.pipeline.get();
+}
+
+void drawMeshDepth(
+    PhGpuCommandBuffer &commands, const PhMesh3dResource::View &mesh,
+    const PhMatrix4f &transform, const PhMeshPlacements *placements,
+    const std::function<const PhMaterial3dResource *(size_t slot)>
+        &materialAt) {
+  if (!mesh || mesh.mesh().topology() != PhMesh3d::Topology::Triangles)
+    return;
+  auto *vertices = mesh.vertexBuffer();
+  auto *indices = mesh.indexBuffer();
+  if (!vertices || !indices)
+    return;
+  commands.bindVertexBuffer(0, *vertices, 0);
+  commands.bindIndexBuffer(*indices, 0, false);
+
+  std::optional<bool> bound;
+  const auto draw = [&](size_t slot, uint32_t indexCount, uint32_t firstIndex,
+                        int32_t vertexOffset) {
+    // Cut out by the slot's material where it says so and its texture is up;
+    // else solid, as before it is.
+    const auto *material = materialAt(slot);
+    const auto cutout = material ? material->shadowCutout() : std::nullopt;
+    auto *texture = cutout && cutout->texture && cutout->texture->isGpuReady()
+                        ? cutout->texture->gpuTexture()
+                        : nullptr;
+    auto *sampler = texture ? cutout->texture->gpuSampler() : nullptr;
+    const bool cut = texture && sampler;
+    if (bound != cut) {
+      PhGpuPipeline *pipeline = depthPipeline(cut, placements != nullptr);
+      if (!pipeline)
+        return;
+      commands.bindGraphicsPipeline(*pipeline);
+      commands.pushVertexUniformData(
+          0, PhByteArray(reinterpret_cast<const uint8_t *>(transform.data()),
+                         16 * sizeof(float)));
+      if (placements)
+        commands.bindVertexStorageBuffers(0, {{placements->buffer}});
+      bound = cut;
+    }
+    if (cut) {
+      commands.bindFragmentSampler(0, *texture, *sampler);
+      const float block[8] = {cutout->scale.x(),
+                              cutout->scale.y(),
+                              cutout->offset.x(),
+                              cutout->offset.y(),
+                              cutout->cutoff,
+                              cutout->alpha,
+                              0.0f,
+                              0.0f};
+      commands.pushFragmentUniformData(
+          0,
+          PhByteArray(reinterpret_cast<const uint8_t *>(block), sizeof(block)));
+    }
+    commands.drawIndexed(indexCount, placements ? placements->count : 1,
+                         firstIndex, vertexOffset, 0);
+  };
+
+  const auto &subMeshes = mesh.mesh().subMeshes();
+  // Every slot draws the whole mesh: a hole only where all of them have one
+  // would need them together, so the first slot's material says.
+  if (subMeshes.empty())
+    draw(0, mesh.mesh().indexCount(), 0, 0);
+  for (const auto &sub : subMeshes)
+    draw(sub.materialSlotIndex, sub.indexCount, sub.firstIndex,
+         sub.vertexOffset);
+}
+
+} // namespace
+
+void phDrawMeshDepth(
+    PhGpuCommandBuffer &commands, const PhMesh3dResource::View &mesh,
+    const PhMatrix4f &viewProjection, const PhMatrix4f &model,
+    const std::function<const PhMaterial3dResource *(size_t slot)>
+        &materialAt) {
+  drawMeshDepth(commands, mesh, viewProjection * model, nullptr, materialAt);
+}
+
+void phDrawMeshDepth(PhGpuCommandBuffer &commands,
+                     const PhMesh3dResource::View &mesh,
+                     const PhMatrix4f &viewProjection,
+                     const PhMeshPlacements &placements,
+                     const PhMaterial3dResource *material) {
+  if (placements)
+    drawMeshDepth(commands, mesh, viewProjection, &placements,
+                  [material](size_t) { return material; });
+}
+
+void phCombineCutout(uint64_t &signature,
+                     const PhMaterial3dResource &material) {
+  const auto cutout = material.shadowCutout();
+  if (!cutout)
+    return;
+  PhHash::combine(signature,
+                  reinterpret_cast<uintptr_t>(cutout->texture.get()));
+  PhHash::combine(signature, cutout->texture && cutout->texture->isGpuReady());
+  const float values[6] = {cutout->cutoff,     cutout->alpha,
+                           cutout->scale.x(),  cutout->scale.y(),
+                           cutout->offset.x(), cutout->offset.y()};
+  PhHash::combineFloats(signature, values, 6);
+}

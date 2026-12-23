@@ -3300,7 +3300,9 @@ type Resource.ParticleResource : Resource
   property facing: ParticleFacing
   property gravity: Vector3f [m/s²]
   property lifetime: Vector2f [s]
+  property material: Ref<SurfaceMaterial3dResource>
   property maxParticles: int
+  property mesh: Ref<Mesh3dResource>
   property rate: float [/s]
   property rotation: Vector2f [°]
   property shape: ParticleShape
@@ -3318,6 +3320,8 @@ type Resource.ParticleResource : Resource
   property stretch: float [s]
   property surfaceOnly: bool
   property texture: Ref<TextureResource>
+  property trail: float [s]
+  property trailWidth: float
   property turbulence: float [m/s²]
   property turbulenceSize: float [m]
   property turbulenceSpeed: float
@@ -5000,6 +5004,7 @@ type Scene3d.ParticleComponent3d : Component3d
   method play() -> void
   method seek(seconds: double) -> void
   method stop() -> void
+  property castShadows: bool
   property emitDuration: double [s]
   property liveCount: int [readonly]
   property loop: bool
@@ -5954,7 +5959,7 @@ enum PanoramicProjectorBlendMode: Normal=0 Additive=1 Multiply=2
 enum PanoramicProjectorShadingMode: Light=0 Decal=1
 enum PaperSize: A5=0 A4=1 A3=2 A2=3 A1=4 A0=5 Letter=6 Tabloid=7
 enum ParticleBlend: Additive=0 Alpha=1
-enum ParticleFacing: Billboard=0 Stretched=1
+enum ParticleFacing: Billboard=0 Stretched=1 Ribbon=2
 enum ParticleShape: Point=0 Sphere=1 Box=2 Cone=3 Circle=4 Line=5
 enum ParticleSourceArea: Opaque=0 Bright=1
 enum ParticleSpace: World=0 Local=1

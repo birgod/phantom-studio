@@ -11,6 +11,7 @@ enum class PhParticleShape { Point, Sphere, Box, Cone, Circle, Line };
 enum class PhParticleFacing {
   Billboard, // towards the camera
   Stretched, // towards it too, and as long as the particle is fast
+  Ribbon,    // a single band through all of them, in the order they were born
 };
 enum class PhParticleBlend { Additive, Alpha };
 
@@ -69,6 +70,10 @@ struct PhParticleSettings {
   PhParticleFacing facing = PhParticleFacing::Billboard;
   // Stretched: seconds of its flight a particle is long, on top of its size.
   float stretch = 0.05f;
+  // Seconds of the way it came that a particle draws behind it, narrowing from
+  // `trailWidth` of its size to nothing; 0 for none. It outlives the particle.
+  float trail = 0.0f;
+  float trailWidth = 0.5f;
   PhParticleBlend blend = PhParticleBlend::Additive;
   // Metres in front of a surface over which they fade into it, in 3D; 0 cuts
   // them off where they meet.

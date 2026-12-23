@@ -1,0 +1,31 @@
+#pragma once
+
+#include "math/PhMatrix.hpp"
+#include "reflection/PhApi.hpp"
+#include "resource/3d/PhMesh3dResource.hpp"
+
+#include <cstddef>
+#include <functional>
+
+class PhGpuCommandBuffer;
+class PhMaterial3dResource;
+struct PhMeshPlacements;
+
+// A mesh into a depth map -- a light's, a projector's -- in the pass that is
+// open: solid, or with the holes the material of each slot says
+// (PhMaterial3dResource::shadowCutout). Lines occlude nothing.
+PH_API void phDrawMeshDepth(
+    PhGpuCommandBuffer &commands, const PhMesh3dResource::View &mesh,
+    const PhMatrix4f &viewProjection, const PhMatrix4f &model,
+    const std::function<const PhMaterial3dResource *(size_t slot)> &materialAt);
+
+// All the copies `placements` says at once, of one material.
+PH_API void phDrawMeshDepth(PhGpuCommandBuffer &commands,
+                            const PhMesh3dResource::View &mesh,
+                            const PhMatrix4f &viewProjection,
+                            const PhMeshPlacements &placements,
+                            const PhMaterial3dResource *material);
+
+// Of what cuts the holes: a texture that comes up, a cutoff that moves.
+PH_API void phCombineCutout(uint64_t &signature,
+                            const PhMaterial3dResource &material);

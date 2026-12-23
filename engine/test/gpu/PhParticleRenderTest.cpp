@@ -1133,3 +1133,201 @@ TEST_F(PhParticleRender, TheNearCoverTheFarFromWhereverTheyAreSeen) {
     stage.camera->setPerspective(60.0f, 0.1f, 100.0f);
   }
 }
+
+namespace {
+
+// Straight up at two metres a second from a metre below the middle, three
+// tenths of one wide.
+PhParticleSettings rising() {
+  PhParticleSettings s = still(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+  s.speed = PhVector2f(2.0f, 2.0f);
+  s.spread = 0.0f;
+  s.size = PhVector2f(0.3f, 0.3f);
+  s.trailWidth = 1.0f;
+  return s;
+}
+
+struct Rise : Stage {
+  explicit Rise(const PhParticleSettings &settings) : Stage(settings) {
+    node->transform().setPosition({0.0f, -1.0f, 5.0f});
+  }
+  PhImage at(double seconds) {
+    emitter->seek(seconds);
+    scene.advanceContent(1.0);
+    return render();
+  }
+};
+
+// The light where one that set off `seconds` before would be.
+float lightAt(const PhImage &image, float seconds) {
+  const float metres = -1.0f + 2.0f * seconds;
+  const float pixels =
+      metres * (kSize / 2) / (5.0f * std::numbers::inv_sqrt3_v<float>);
+  const int row = int(std::floor(kSize / 2 - pixels));
+  float most = 0.0f;
+  for (int x = kSize / 2 - 1; x <= kSize / 2; ++x)
+    most = std::max(most, toLight(image.getPixel(x, row).r));
+  return most;
+}
+
+} // namespace
+
+TEST_F(PhParticleRender, ATrailIsTheWayItCameAndFadesOut) {
+  PhParticleSettings s = rising();
+  s.trail = 0.4f;
+  Rise stage(s);
+  const PhImage image = stage.at(0.81);
+  EXPECT_GT(lightAt(image, 0.79f), 0.8f);
+  float last = 1.1f;
+  for (const float seconds : {0.72f, 0.65f, 0.58f, 0.51f}) {
+    const float light = lightAt(image, seconds);
+    EXPECT_LT(light, last) << seconds;
+    EXPECT_GT(light, 0.02f) << seconds;
+    last = light;
+  }
+  EXPECT_EQ(lightAt(image, 0.36f), 0.0f);
+
+  // Young, it has come no further than from where it was born.
+  const PhImage young = stage.at(0.1);
+  EXPECT_GT(lightAt(young, 0.05f), 0.3f);
+  EXPECT_EQ(lightAt(young, -0.06f), 0.0f);
+}
+
+TEST_F(PhParticleRender, ATrailIsStillSeenWhenTheParticleHasDied) {
+  PhParticleSettings s = rising();
+  s.trail = 0.4f;
+  s.lifetime = PhVector2f(0.5f, 0.5f);
+  Rise stage(s);
+  stage.emitter->setLoop(false);
+  stage.emitter->setEmitDuration(0.1);
+  const PhImage image = stage.at(0.65);
+  EXPECT_TRUE(stage.emitter->system().read().empty());
+  EXPECT_GT(lightAt(image, 0.45f), 0.1f);
+  EXPECT_LT(lightAt(image, 0.35f), lightAt(image, 0.45f));
+  EXPECT_EQ(lightAt(image, 0.2f), 0.0f);
+  EXPECT_EQ(lightAt(image, 0.56f), 0.0f);
+  const PhImage after = stage.at(0.95);
+  for (float seconds = 0.0f; seconds < 0.6f; seconds += 0.02f)
+    EXPECT_EQ(lightAt(after, seconds), 0.0f) << seconds;
+}
+
+// One that swirls, so that its trail bends: played to in steps or at once.
+TEST_F(PhParticleRender, ATrailSoughtIsTheTrailPlayedTo) {
+  PhParticleSettings s = busy();
+  s.rate = 60.0f;
+  s.size = PhVector2f(0.05f, 0.05f);
+  s.trail = 0.7f;
+  Stage played(s), sought(s);
+  for (int i = 1; i <= 37; ++i) {
+    played.emitter->seek(i * 0.0637);
+    played.scene.advanceContent(1.0);
+  }
+  sought.emitter->seek(37 * 0.0637);
+  sought.scene.advanceContent(1.0);
+  const PhImage a = played.render(), b = sought.render();
+  ASSERT_TRUE(a.isValid() && b.isValid());
+  EXPECT_EQ(std::memcmp(a.data(), b.data(), size_t(kSize) * kSize * 4), 0);
+  s.trail = 0.0f;
+  sought.asset->setSettings(s);
+  sought.scene.advanceContent(1.0);
+  EXPECT_NE(
+      std::memcmp(a.data(), sought.render().data(), size_t(kSize) * kSize * 4),
+      0);
+}
+
+TEST_F(PhParticleRender, ARibbonGoesFromEachToTheNext) {
+  // One every four tenths of a metre.
+  PhParticleSettings s = rising();
+  s.burst = 0;
+  s.rate = 5.0f;
+  Rise stage(s);
+  const auto gap = [&] { return lightAt(stage.at(0.9), 0.6f); };
+  EXPECT_EQ(gap(), 0.0f);
+  s.facing = PhParticleFacing::Ribbon;
+  stage.asset->setSettings(s);
+  EXPECT_GT(gap(), 0.8f);
+  // And no further than its ends.
+  const PhImage image = stage.at(0.9);
+  EXPECT_EQ(lightAt(image, 0.02f), 0.0f);
+  EXPECT_GT(lightAt(image, 0.85f), 0.8f);
+  EXPECT_EQ(lightAt(image, 0.95f), 0.0f);
+
+  // Its picture goes along it once.
+  PhImage picture(1, 2, PhPixelFormat::RGBA8);
+  const uint8_t colours[8] = {255, 0, 0, 255, 0, 255, 0, 255};
+  std::memcpy(picture.data(), colours, sizeof(colours));
+  s.lifetime = PhVector2f(0.9f, 0.9f);
+  stage.asset->setSettings(s);
+  stage.asset->setTexture(
+      PhRef<PhTextureResource>(textureOf(std::move(picture))));
+  const PhImage pictured = stage.at(3.05);
+  const auto middle = [&](float seconds) {
+    const float pixels = (-1.0f + 2.0f * seconds) * 64.0f /
+                         (5.0f * std::numbers::inv_sqrt3_v<float>);
+    return pictured.getPixel(kSize / 2, int(std::floor(64.0f - pixels)));
+  };
+  EXPECT_GT(middle(0.15f).r, 0.9f);
+  EXPECT_LT(middle(0.15f).g, 0.3f);
+  EXPECT_GT(middle(0.75f).g, 0.9f);
+  EXPECT_LT(middle(0.75f).r, 0.3f);
+}
+
+// Several are born in one place while an emitter is held, as one that a slow
+// sensor moves is: the band is not to break there.
+TEST_F(PhParticleRender, ARibbonIsWholeWhereItsEmitterWasHeld) {
+  PhParticleSettings s = still(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+  s.burst = 0;
+  s.rate = 120.0f;
+  s.lifetime = PhVector2f(1.0f, 1.0f);
+  s.size = PhVector2f(1.0f, 1.0f);
+  s.blend = PhParticleBlend::Alpha;
+  s.facing = PhParticleFacing::Ribbon;
+  Stage stage(s);
+  stage.emitter->play();
+  const auto place = [](float turn, float radius) {
+    return PhVector3f(radius * std::cos(turn), radius * std::sin(turn), 5.0f);
+  };
+  constexpr int kHeld = 4;
+  constexpr float kTurn = 0.05f; // a frame
+  double now = 1.0;
+  for (int i = 0; i <= 80; ++i) {
+    stage.node->transform().setPosition(
+        place(float(i / kHeld * kHeld) * kTurn, 1.2f));
+    stage.scene.advanceContent(now += 1.0 / 60.0);
+  }
+  const PhImage image = stage.render();
+  for (float turn = 30 * kTurn; turn < 74 * kTurn; turn += 0.01f) {
+    const PhVector3f edge = place(turn, 1.5f);
+    const float scale =
+        float(kSize / 2) / (5.0f * std::numbers::inv_sqrt3_v<float>);
+    const int x = int(std::floor(kSize / 2 + edge.x() * scale));
+    const int y = int(std::floor(kSize / 2 - edge.y() * scale));
+    ASSERT_GT(toLight(image.getPixel(x, y).r), 0.2f) << turn;
+  }
+}
+
+TEST_F(PhParticleRender, OnACanvasTheyHaveTrailsAndRibbonsToo) {
+  PhParticleSettings s = still(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+  s.blend = PhParticleBlend::Alpha;
+  s.speed = PhVector2f(2.0f, 2.0f);
+  s.spread = 0.0f;
+  s.size = PhVector2f(0.5f, 0.5f);
+  s.trailWidth = 1.0f;
+  // Thirty-two pixels up by now, and sixteen a half second.
+  CanvasStage stage(s);
+  stage.emitter->seek(1.0);
+  EXPECT_EQ(at(stage.render(), 0, 22).r, 0.0f);
+  s.trail = 0.5f;
+  stage.asset->setSettings(s);
+  const auto trailing = stage.render();
+  EXPECT_GT(at(trailing, 0, 31).r, 0.9f);
+  EXPECT_GT(at(trailing, 0, 22).r, 0.2f);
+  EXPECT_EQ(at(trailing, 0, 14).r, 0.0f);
+
+  s.trail = 0.0f;
+  s.burst = 0;
+  s.rate = 2.0f;
+  s.facing = PhParticleFacing::Ribbon;
+  stage.asset->setSettings(s);
+  EXPECT_GT(at(stage.render(), 0, 22).r, 0.9f);
+}

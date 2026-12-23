@@ -129,5 +129,6 @@ double PhParticlePlayback::end() const {
   if (!_settings)
     return std::numeric_limits<double>::max();
   return _emitter.duration +
-         std::max(_settings->lifetime.x(), _settings->lifetime.y());
+         std::max(_settings->lifetime.x(), _settings->lifetime.y()) +
+         _settings->trail;
 }

@@ -55,9 +55,11 @@ std::unique_ptr<PhGpuTexture> target(PhGpuDevice &device,
   return texture->create() ? std::move(texture) : nullptr;
 }
 
-void benchParticles(PhGpuDevice &device, int count, bool swirling) {
+void benchParticles(PhGpuDevice &device, int count, bool swirling,
+                    float trail = 0.0f) {
   const std::string name =
-      std::format("particles {}k{}", count / 1000, swirling ? " swirling" : "");
+      std::format("particles {}k{}{}", count / 1000,
+                  swirling ? " swirling" : "", trail > 0.0f ? " trailing" : "");
   if (!wanted(name))
     return;
   PhParticleSettings s;
@@ -71,6 +73,7 @@ void benchParticles(PhGpuDevice &device, int count, bool swirling) {
   s.drag = 0.5f;
   s.turbulence = swirling ? 1.0f : 0.0f;
   s.blend = PhParticleBlend::Alpha;
+  s.trail = trail;
   PhParticleSystem system;
   system.setSettings(std::make_shared<const PhParticleSettings>(s));
   const PhParticleSystem::Emitter emitter;
@@ -117,6 +120,14 @@ void benchParticles(PhGpuDevice &device, int count, bool swirling) {
     system.sort(*commands, view);
     commands->submit(true);
   });
+  bench(name + ", placed", 20, 1, [&] {
+    auto commands = device.acquireCommandBuffer();
+    // Elsewhere each time, for the same reason.
+    PhParticleSystem::Placing placing;
+    placing.model(0, 3) = turned += 0.01f;
+    system.place(placing, commands.get());
+    commands->submit(true);
+  });
   bench(name + ", drawn", 20, 1, [&] {
     auto commands = device.acquireCommandBuffer();
     PhGpuColorTargetInfo colorInfo;
@@ -145,6 +156,8 @@ int main(int argc, char **argv) {
     for (const int count : {100'000, 1'000'000})
       for (const bool swirling : {false, true})
         benchParticles(*device, count, swirling);
+    for (const int count : {10'000, 100'000})
+      benchParticles(*device, count, false, 0.5f);
   }
   engine.finalize();
   return 0;

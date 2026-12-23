@@ -51,8 +51,9 @@ const PhColor kParticleGround(0.012f, 0.012f, 0.014f, 1.0f);
 constexpr int kMostCatchUps = 16;
 
 // Where most of the particles are, with the emitter. The few that fly furthest
-// would make the rest too small to see.
-PhAABB particleBounds(const std::vector<PhParticleSystem::Particle> &alive) {
+// would make the rest too small to see. One of size 1 is `unit` across.
+PhAABB particleBounds(const std::vector<PhParticleSystem::Particle> &alive,
+                      float unit) {
   PhAABB bounds;
   bounds.expand(PhVector3f::Zero());
   if (alive.empty()) {
@@ -62,7 +63,7 @@ PhAABB particleBounds(const std::vector<PhParticleSystem::Particle> &alive) {
   PhVector3f low, high;
   float size = 0.0f;
   for (const auto &particle : alive)
-    size = std::max(size, particle.size);
+    size = std::max(size, particle.size * unit);
   std::vector<float> along(alive.size());
   for (int axis = 0; axis < 3; ++axis) {
     std::ranges::transform(alive, along.begin(), [axis](const auto &particle) {
@@ -176,7 +177,12 @@ void PhScene3dPreview::Impl::frameParticles() {
     std::lock_guard lock(PhSceneRuntime::gpuRenderMutex());
     alive = emitter->system().read();
   }
-  frame(particleBounds(alive), kParticleDirection, *scene->runtimeCamera());
+  float unit = 1.0f;
+  if (const auto mesh = particles->mesh().shared())
+    if (const PhAABB &bounds = mesh->localBounds(); bounds.isValid())
+      unit = (bounds.max - bounds.min).norm();
+  frame(particleBounds(alive, unit), kParticleDirection,
+        *scene->runtimeCamera());
 }
 
 // Frame `root`'s bounds and build the camera; the scene takes `root` (and

@@ -12,12 +12,14 @@
 #include "gpu/PhGpuTexture.hpp"
 #include "reflection/PhReflection.hpp"
 #include "render/PhLighting3d.hpp"
+#include "render/PhMeshPlacements.hpp"
 #include "render/PhPostProcessChain.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
 #include "resource/texture/PhImageTextureResource.hpp"
 #include "resource/texture/PhTextureResource.hpp"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstring>
@@ -43,6 +45,13 @@ static_assert(sizeof(SurfaceInstancedTransformBlock) == 2112,
               "SurfaceInstancedTransformBlock must stay below SDL's 4 KiB UBO "
               "section");
 
+struct SurfacePlacedTransformBlock {
+  float viewProjection[16];
+  uint32_t placing[4];
+};
+static_assert(sizeof(SurfacePlacedTransformBlock) == 80,
+              "SurfacePlacedTransformBlock must match surface.vert.hlsl");
+
 namespace {
 
 // One pipeline per distinct GPU state, shared by every material that lands on
@@ -58,7 +67,7 @@ struct SurfacePipelineEntry {
 // shading mode is folded in as the shader name plus the fill mode, which is
 // all of it that reaches the pipeline.
 using SurfacePipelineKey =
-    std::tuple<std::string, bool, bool, PhGpuSampleCount, bool, bool,
+    std::tuple<std::string, bool, bool, PhGpuSampleCount, int, bool,
                PhMesh3d::Topology, bool, std::string, bool, bool>;
 
 // A shader by name: the engine's, or one at a path of its own.
@@ -106,8 +115,7 @@ struct PhSurfaceMaterial3dResource::Impl {
   // Non-owning views into the process-wide cache, which owns them and drops
   // them at device teardown. A material must not extend their lifetime past
   // the GPU device, so these are raw and refreshed by ensurePipeline().
-  PhGpuPipeline *pipeline = nullptr;
-  PhGpuPipeline *instancedPipeline = nullptr;
+  std::array<PhGpuPipeline *, 3> pipelines{}; // [Placing]
   const PhTextureResource *fallbackTex = nullptr;
 
   // Set on the engine's thread, read by a draw on a scene's.
@@ -239,7 +247,7 @@ PhSurfaceMaterial3dResource::shadowCutout() const {
 }
 
 bool PhSurfaceMaterial3dResource::ensurePipeline(
-    bool instanced, const PhMaterialRenderContext &ctx) {
+    Placing placing, const PhMaterialRenderContext &ctx) {
   // The cached pointer is only good for the mode, topology and sample count it
   // was built for; a viewport that switches modes rebuilds -- as does a
   // material seen by an MSAA camera and a single-sampled view in turn -- and
@@ -261,13 +269,11 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
       _impl->pipelineSampleCount == ctx.sampleCount &&
       _impl->pipelineMirrored == ctx.mirrored;
   PhGpuPipeline *&activePipeline =
-      instanced ? _impl->instancedPipeline : _impl->pipeline;
+      _impl->pipelines[static_cast<size_t>(placing)];
   if (sameState && activePipeline && activePipeline->isValid())
     return true;
-  if (!sameState) {
-    _impl->pipeline = nullptr;
-    _impl->instancedPipeline = nullptr;
-  }
+  if (!sameState)
+    _impl->pipelines.fill(nullptr);
   _impl->pipelineShader = shader;
   _impl->pipelineGeneration = surfacePipelineCache().generation;
   _impl->pipelineDoubleSided = doubleSided;
@@ -302,7 +308,7 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
                                doubleSided,
                                transparent,
                                ctx.sampleCount,
-                               instanced,
+                               static_cast<int>(placing),
                                wireframe,
                                ctx.topology,
                                ctx.mirrored,
@@ -311,9 +317,10 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
                                transparentDepth};
   auto &entry = cache.pipelines[key];
   if (!entry.pipeline || !entry.pipeline->isValid()) {
-    const std::string vertPath = shaderPath(std::string(std::get<8>(key)) +
-                                                (instanced ? "_instanced" : ""),
-                                            "vert");
+    constexpr const char *kPlacings[] = {"", "_instanced", "_placed"};
+    const std::string vertPath = shaderPath(
+        std::string(std::get<8>(key)) + kPlacings[static_cast<size_t>(placing)],
+        "vert");
     const std::string fragPath = shaderPath(std::get<0>(key), "frag");
 
     auto gpuShader = device->newShader();
@@ -329,6 +336,7 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
         substituted ? (lit ? 5u : 1u) : fragmentSamplerCount();
     gpuShader->setVertexUniformBufferCount(vertexUniformBufferCount());
     gpuShader->setVertexSamplerCount(vertexSamplerCount());
+    gpuShader->setVertexStorageBufferCount(placing == Placing::Placed ? 2 : 0);
     gpuShader->setFragmentSamplerCount(samplers);
     // 0: per-draw material parameters, 1: per-frame scene lighting.
     gpuShader->setFragmentUniformBufferCount(lit ? 2 : 1);
@@ -450,9 +458,9 @@ void PhSurfaceMaterial3dResource::bindParametersForMode(
 bool PhSurfaceMaterial3dResource::bind(PhGpuCommandBuffer &cb,
                                        const PhMaterialRenderContext &ctx) {
   beginDraw();
-  if (!ensurePipeline(false, ctx))
+  if (!ensurePipeline(Placing::One, ctx))
     return false;
-  cb.bindGraphicsPipeline(*_impl->pipeline);
+  cb.bindGraphicsPipeline(*_impl->pipelines[static_cast<size_t>(Placing::One)]);
 
   SurfaceTransformBlock tb{};
   std::memcpy(tb.mvp, ctx.mvp.data(), sizeof(tb.mvp));
@@ -472,9 +480,10 @@ bool PhSurfaceMaterial3dResource::bindInstanced(
   if (modelMatrices.empty() || modelMatrices.size() > MaxInstancesPerDraw)
     return false;
   beginDraw();
-  if (!ensurePipeline(true, ctx))
+  if (!ensurePipeline(Placing::Instanced, ctx))
     return false;
-  cb.bindGraphicsPipeline(*_impl->instancedPipeline);
+  cb.bindGraphicsPipeline(
+      *_impl->pipelines[static_cast<size_t>(Placing::Instanced)]);
 
   SurfaceInstancedTransformBlock tb{};
   std::memcpy(tb.viewProjection, ctx.viewProjection.data(),
@@ -483,6 +492,36 @@ bool PhSurfaceMaterial3dResource::bindInstanced(
     std::memcpy(tb.models[i], modelMatrices[i].data(), sizeof(tb.models[i]));
   PhByteArray tbData(reinterpret_cast<const uint8_t *>(&tb), sizeof(tb));
   cb.pushVertexUniformData(0, tbData);
+
+  bindVertexParameters(cb, ctx);
+  bindParametersForMode(cb, ctx);
+  bindSceneLighting(cb, ctx);
+  return true;
+}
+
+bool PhSurfaceMaterial3dResource::bindPlaced(
+    PhGpuCommandBuffer &cb, const PhMaterialRenderContext &ctx,
+    const PhMeshPlacements &placements) {
+  if (!placements || vertexShaderName() != std::string_view("surface"))
+    return false;
+  beginDraw();
+  if (!ensurePipeline(Placing::Placed, ctx))
+    return false;
+  cb.bindGraphicsPipeline(
+      *_impl->pipelines[static_cast<size_t>(Placing::Placed)]);
+
+  SurfacePlacedTransformBlock tb{};
+  std::memcpy(tb.viewProjection, ctx.viewProjection.data(),
+              sizeof(tb.viewProjection));
+  tb.placing[0] = placements.order ? 1 : 0;
+  // The one shader whose colours are what the display is to show.
+  tb.placing[1] = shaderNameFor(ctx) == std::string_view("surface_unlit");
+  PhByteArray tbData(reinterpret_cast<const uint8_t *>(&tb), sizeof(tb));
+  cb.pushVertexUniformData(0, tbData);
+  PhGpuBuffer *const buffers[] = {placements.buffer, placements.order
+                                                         ? placements.order
+                                                         : placements.buffer};
+  cb.bindVertexStorageBuffers(0, buffers);
 
   bindVertexParameters(cb, ctx);
   bindParametersForMode(cb, ctx);

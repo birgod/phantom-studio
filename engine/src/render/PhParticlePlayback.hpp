@@ -38,6 +38,9 @@ public:
   }
   void draw(PhGpuCommandBuffer &commands, const PhParticleSystem::View &view,
             PhParticleResource *particles);
+  bool place(const PhParticleSystem::Placing &placing) {
+    return _system.place(placing);
+  }
   // The picture is not finished with itself: playing, or behind.
   bool isLive() const;
   PhDiagnostic diagnostic() const;

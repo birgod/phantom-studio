@@ -12,6 +12,7 @@
 #include "gpu/PhGpuTexture.hpp"
 #include "reflection/PhReflection.hpp"
 #include "render/PhGpuSort.hpp"
+#include "render/PhMeshPlacements.hpp"
 #include "render/PhSceneDepth.hpp"
 
 #include <algorithm>
@@ -25,6 +26,7 @@
 #include <mutex>
 #include <numbers>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 
@@ -33,6 +35,10 @@ namespace {
 constexpr uint32_t kTableEntries = 64;
 constexpr uint32_t kTableFloats = 8;
 constexpr uint32_t kThreads = 64;
+// Kept of the way each particle came: enough to bend smoothly, and each costs
+// two vertices of every particle's.
+constexpr uint32_t kTrailPoints = 16;
+constexpr uint32_t kTrailPointBytes = 12;
 // What one frame may take on: catching up after a seek must not hold the
 // picture for seconds.
 constexpr uint64_t kParticlesPerFrame = 8'000'000;
@@ -59,8 +65,9 @@ struct StepUniform {
   float sourceTo[16];
   uint32_t source[4];
   uint32_t sourcePicture[4];
+  uint32_t trail[4];
 };
-static_assert(sizeof(StepUniform) == 464);
+static_assert(sizeof(StepUniform) == 480);
 
 struct DrawUniform {
   float viewProjection[16];
@@ -74,8 +81,10 @@ struct DrawUniform {
   float tint[4];
   float sheet[4];
   float away[4];
+  float trail[4];
+  uint32_t band[4];
 };
-static_assert(sizeof(DrawUniform) == 272);
+static_assert(sizeof(DrawUniform) == 304);
 
 struct KeysUniform {
   float model[16];
@@ -85,6 +94,16 @@ struct KeysUniform {
   bool operator==(const KeysUniform &) const = default;
 };
 static_assert(sizeof(KeysUniform) == 112);
+
+struct PlaceUniform {
+  float model[16];
+  uint32_t range[4];
+  float looks[4];
+  float turning[4];
+  float tint[4];
+  bool operator==(const PlaceUniform &) const = default;
+};
+static_assert(sizeof(PlaceUniform) == 128);
 
 float radians(float degrees) {
   return degrees * std::numbers::pi_v<float> / 180.0f;
@@ -135,7 +154,13 @@ template <typename T> PhByteArray bytesOf(const T &value) {
   return PhByteArray(reinterpret_cast<const uint8_t *>(&value), sizeof(T));
 }
 
+// What a draw makes of them, each a vertex shader of its own.
+enum class Form { Pictures, Trails, Ribbon };
+constexpr const char *kForms[] = {"particle", "particle_trail",
+                                  "particle_ribbon"};
+
 struct DrawKey {
+  Form form;
   PhGpuTextureFormat colorFormat;
   bool hasDepth;
   PhGpuSampleCount samples;
@@ -151,8 +176,10 @@ struct PipelineCache {
   std::mutex mutex;
   std::array<std::unique_ptr<PhGpuComputePipeline>, 4> steps; // [source]
   std::unique_ptr<PhGpuComputePipeline> keys;
-  // [textured][soft]
-  std::array<std::array<std::unique_ptr<PhGpuShader>, 2>, 2> shaders;
+  std::unique_ptr<PhGpuComputePipeline> place;
+  // [form][textured][soft]
+  std::array<std::array<std::array<std::unique_ptr<PhGpuShader>, 2>, 2>, 3>
+      shaders;
   std::map<DrawKey, std::unique_ptr<PhGpuPipeline>> draws;
   PhGpuServer *teardownServer = nullptr;
 };
@@ -179,6 +206,7 @@ void dropAtTeardown(PipelineCache &cache) {
     for (auto &step : dropped.steps)
       step.reset();
     dropped.keys.reset();
+    dropped.place.reset();
     dropped.draws.clear();
     dropped.shaders = {};
     dropped.teardownServer = nullptr;
@@ -214,7 +242,7 @@ PhGpuComputePipeline *stepPipeline(PhGpuDevice &device,
     desc.samplers = 1;
     break;
   }
-  desc.readWriteStorageBuffers = 1;
+  desc.readWriteStorageBuffers = 2;
   desc.uniformBuffers = 1;
   desc.threadsX = kThreads;
   if (!made->create(desc))
@@ -223,23 +251,27 @@ PhGpuComputePipeline *stepPipeline(PhGpuDevice &device,
   return slot.get();
 }
 
-PhGpuComputePipeline *keysPipeline(PhGpuDevice &device) {
+// One that reads the particles and the table and writes something of each.
+PhGpuComputePipeline *
+readingPipeline(PhGpuDevice &device,
+                std::unique_ptr<PhGpuComputePipeline> PipelineCache::*slot,
+                const char *path) {
   PipelineCache &cache = pipelineCache();
   std::lock_guard lock(cache.mutex);
-  if (cache.keys)
-    return cache.keys.get();
+  if (cache.*slot)
+    return (cache.*slot).get();
   dropAtTeardown(cache);
   auto made = device.newComputePipeline();
   PhGpuComputePipeline::Desc desc;
-  desc.path = "exe://shader/particle_keys.comp.spv";
+  desc.path = path;
   desc.readOnlyStorageBuffers = 2;
   desc.readWriteStorageBuffers = 1;
   desc.uniformBuffers = 1;
   desc.threadsX = kThreads;
   if (!made->create(desc))
     return nullptr;
-  cache.keys = std::move(made);
-  return cache.keys.get();
+  cache.*slot = std::move(made);
+  return (cache.*slot).get();
 }
 
 PhGpuPipeline *drawPipeline(PhGpuDevice &device, const DrawKey &key) {
@@ -249,17 +281,20 @@ PhGpuPipeline *drawPipeline(PhGpuDevice &device, const DrawKey &key) {
   if (slot)
     return slot.get();
   dropAtTeardown(cache);
-  auto &shader = cache.shaders[key.textured][key.soft];
+  auto &shader =
+      cache.shaders[static_cast<size_t>(key.form)][key.textured][key.soft];
   if (!shader) {
     auto made = device.newShader();
-    if (!made->loadVertexBytecodeFromFile("exe://shader/particle.vert.spv") ||
+    if (!made->loadVertexBytecodeFromFile(
+            std::string("exe://shader/") +
+            kForms[static_cast<size_t>(key.form)] + ".vert.spv") ||
         !made->loadFragmentBytecodeFromFile(
             std::string("exe://shader/particle") +
             (key.textured ? "_textured" : "") + (key.soft ? "_soft" : "") +
             ".frag.spv"))
       return nullptr;
     made->setVertexUniformBufferCount(1);
-    made->setVertexStorageBufferCount(3);
+    made->setVertexStorageBufferCount(key.form == Form::Ribbon ? 2 : 3);
     made->setFragmentUniformBufferCount(1);
     made->setFragmentSamplerCount((key.textured ? 1 : 0) + (key.soft ? 1 : 0));
     if (!made->create() || !made->isValid())
@@ -341,19 +376,37 @@ struct PhParticleSystem::Impl {
   uint32_t seed = 0;
   // What `order` was sorted for. None: they are drawn oldest first.
   std::optional<KeysUniform> sortedFor;
+  // What `placed` holds, and how many times it has changed.
+  std::optional<PlaceUniform> placedFor;
+  uint64_t placedVersion = 0;
 
   // ── The GPU's ─────────────────────────────────────────────────────────────
   std::unique_ptr<PhGpuBuffer> particles;
+  std::unique_ptr<PhGpuBuffer> trails;
+  std::unique_ptr<PhGpuBuffer> trailQuads; // the indices of one trail's
   std::unique_ptr<PhGpuBuffer> table;
-  std::unique_ptr<PhGpuBuffer> order; // PhGpuSort's pairs
+  std::unique_ptr<PhGpuBuffer> order;  // PhGpuSort's pairs
+  std::unique_ptr<PhGpuBuffer> placed; // PhMeshPlacements
   bool tableStale = true;
 
+  // How long something of one can be seen.
   uint64_t lifeSteps() const {
     const float longest =
-        std::max(settings->lifetime.x(), settings->lifetime.y());
+        std::max(settings->lifetime.x(), settings->lifetime.y()) +
+        settings->trail;
     return static_cast<uint64_t>(
                std::ceil(std::max(longest, 0.0f) / PhParticleSystem::Step)) +
            1;
+  }
+
+  uint32_t trailPoints() const {
+    return settings->trail > 0.0f ? kTrailPoints : 0;
+  }
+  // From each point of a trail to the next: as many as reach its end.
+  static uint64_t trailSteps(const PhParticleSettings &settings) {
+    return std::max<uint64_t>(
+        1, static_cast<uint64_t>(
+               std::ceil(settings.trail / Step / double(kTrailPoints - 1))));
   }
 
   static uint64_t durationSteps(const Emitter &emitter) {
@@ -453,6 +506,11 @@ struct PhParticleSystem::Impl {
     u.swirl[3] = s.attraction;
     put(u.colorA, s.color);
     put(u.colorB, s.colorTo);
+    u.trail[0] = trailPoints();
+    const uint64_t every = trailSteps(s);
+    u.trail[1] = (step + 1) % every == 0
+                     ? static_cast<uint32_t>((step + 1) / every % kTrailPoints)
+                     : kTrailPoints;
     pending.push_back(u);
   }
 
@@ -486,6 +544,7 @@ struct PhParticleSystem::Impl {
       table = std::move(made);
     }
     tableStale = !table->update(bytesOf(entries));
+    placedFor.reset();
     return !tableStale;
   }
 
@@ -506,7 +565,32 @@ struct PhParticleSystem::Impl {
   bool ensureGpu(PhGpuDevice &device) {
     return ensureStorage(device, particles,
                          static_cast<uint32_t>(capacity * sizeof(Particle))) &&
+           // The steps bind it whether or not they keep anything.
+           ensureStorage(device, trails,
+                         std::max(capacity * trailPoints(), 1u) *
+                             kTrailPointBytes) &&
            uploadTable(device);
+  }
+
+  // A quad from each point of a trail to the next, two vertices a point: the
+  // particle's own place, then the points kept.
+  bool ensureTrailQuads(PhGpuDevice &device) {
+    if (trailQuads)
+      return true;
+    std::array<uint32_t, size_t(kTrailPoints) * 6> indices;
+    for (uint32_t i = 0; i < kTrailPoints; ++i) {
+      const uint32_t first = i * 2;
+      const uint32_t quad[6] = {first,     first + 1, first + 2,
+                                first + 2, first + 1, first + 3};
+      std::ranges::copy(quad, indices.begin() + size_t(i) * 6);
+    }
+    auto made = device.newBuffer();
+    made->setType(PhGpuBufferType::Index);
+    made->setSize(sizeof(indices));
+    if (!made->create() || !made->update(bytesOf(indices)))
+      return false;
+    trailQuads = std::move(made);
+    return true;
   }
 
   float sinceDrawn() const { return pending.empty() ? sinceStep : 0.0f; }
@@ -522,6 +606,9 @@ void PhParticleSystem::setSettings(
     std::shared_ptr<const PhParticleSettings> settings) {
   if (!settings)
     settings = std::make_shared<const PhParticleSettings>();
+  // What was kept is of other moments.
+  if (settings->trail != _impl->settings->trail)
+    clear();
   _impl->settings = std::move(settings);
   _impl->tableStale = true;
   const auto capacity = static_cast<uint32_t>(std::clamp(
@@ -538,6 +625,7 @@ void PhParticleSystem::clear() {
   _impl->births.clear();
   _impl->drawnCount = 0;
   _impl->sortedFor.reset();
+  _impl->placedFor.reset();
   _impl->overflowing = false;
 }
 
@@ -611,7 +699,7 @@ bool PhParticleSystem::prepare(const Source &source,
   PhGpuCommandBuffer *const commands = given ? given : own.get();
   if (!pipeline || !commands)
     return false;
-  PhGpuBuffer *const written[] = {_impl->particles.get()};
+  PhGpuBuffer *const written[] = {_impl->particles.get(), _impl->trails.get()};
   std::vector<PhGpuBuffer *> read{_impl->table.get()};
   if (kind == Kind::Mesh)
     read.insert(read.end(), {source.vertices, source.triangles});
@@ -652,6 +740,7 @@ bool PhParticleSystem::prepare(const Source &source,
   _impl->drawnSlot = last.range[1];
   _impl->drawnCount = last.range[2];
   _impl->sortedFor.reset();
+  _impl->placedFor.reset();
   _impl->pending.erase(_impl->pending.begin(),
                        _impl->pending.begin() + std::ptrdiff_t(taken));
   return true;
@@ -660,10 +749,6 @@ bool PhParticleSystem::prepare(const Source &source,
 bool PhParticleSystem::isBehind() const { return !_impl->pending.empty(); }
 
 bool PhParticleSystem::sort(PhGpuCommandBuffer &commands, const View &view) {
-  if (_impl->settings->blend != PhParticleBlend::Alpha) {
-    _impl->sortedFor.reset();
-    return true;
-  }
   if (_impl->drawnCount == 0 || !_impl->particles || !_impl->table)
     return true;
   KeysUniform u{};
@@ -678,7 +763,10 @@ bool PhParticleSystem::sort(PhGpuCommandBuffer &commands, const View &view) {
     return true;
   _impl->sortedFor.reset();
   PhGpuDevice *device = gpuDevice();
-  PhGpuComputePipeline *pipeline = device ? keysPipeline(*device) : nullptr;
+  PhGpuComputePipeline *pipeline =
+      device ? readingPipeline(*device, &PipelineCache::keys,
+                               "exe://shader/particle_keys.comp.spv")
+             : nullptr;
   if (!pipeline || !Impl::ensureStorage(*device, _impl->order,
                                         _impl->capacity * PhGpuSort::PairSize))
     return false;
@@ -711,12 +799,7 @@ void PhParticleSystem::draw(PhGpuCommandBuffer &commands, const View &view,
       view.sceneDepth && s.softness > 0.0f ? PhSceneDepth::sampler() : nullptr;
   const bool soft = depthSampler != nullptr;
   PhGpuDevice *device = gpuDevice();
-  PhGpuPipeline *pipeline =
-      device
-          ? drawPipeline(*device, {view.colorFormat, view.hasDepth,
-                                   view.sampleCount, additive, textured, soft})
-          : nullptr;
-  if (!pipeline)
+  if (!device)
     return;
 
   // The camera's axes, whatever its projection and handedness: which way the
@@ -762,6 +845,17 @@ void PhParticleSystem::draw(PhGpuCommandBuffer &commands, const View &view,
   put(u.tint, view.tint);
   u.sheet[0] = textured ? static_cast<float>(std::max(s.sheetColumns, 1)) : 1;
   u.sheet[1] = textured ? static_cast<float>(std::max(s.sheetRows, 1)) : 1;
+  u.sheet[2] = textured ? 1.0f : 0.0f;
+  const uint64_t done = _impl->planned - _impl->pending.size();
+  const uint64_t every = Impl::trailSteps(s);
+  u.trail[0] = s.trail;
+  u.trail[1] =
+      static_cast<float>(double(done % every) * Step) + _impl->sinceDrawn();
+  u.trail[2] = static_cast<float>(double(every) * Step);
+  u.trail[3] = std::max(s.trailWidth, 0.0f);
+  u.band[0] = kTrailPoints;
+  u.band[1] = static_cast<uint32_t>(done / every % kTrailPoints);
+  u.band[2] = _impl->drawnCount;
 
   const float look[8] = {
       additive ? 1.0f : 0.0f,
@@ -770,22 +864,114 @@ void PhParticleSystem::draw(PhGpuCommandBuffer &commands, const View &view,
       phHoldsLinearLight(view.colorFormat) ? 0.0f : 1.0f,
       soft ? 1.0f / s.softness : 0.0f};
 
-  commands.bindGraphicsPipeline(*pipeline);
-  commands.pushVertexUniformData(0, bytesOf(u));
-  commands.pushFragmentUniformData(0, bytesOf(look));
-  // Unsorted, the table stands in for the order, never read.
-  PhGpuBuffer *const buffers[] = {_impl->particles.get(), _impl->table.get(),
-                                  _impl->sortedFor ? _impl->order.get()
-                                                   : _impl->table.get()};
-  commands.bindVertexStorageBuffers(0, buffers);
-  if (textured)
-    commands.bindFragmentSampler(0, *picture.texture, *picture.sampler);
-  if (soft)
-    commands.bindFragmentSampler(textured ? 1 : 0, *view.sceneDepth,
-                                 *depthSampler);
+  // `third`: what the form reads beside the particles and the table. False
+  // when there is no pipeline to draw with.
+  const auto bindAs = [&](Form form, bool pictured, PhGpuBuffer *third) {
+    PhGpuPipeline *pipeline =
+        drawPipeline(*device, {form, view.colorFormat, view.hasDepth,
+                               view.sampleCount, additive, pictured, soft});
+    if (!pipeline)
+      return false;
+    commands.bindGraphicsPipeline(*pipeline);
+    commands.pushVertexUniformData(0, bytesOf(u));
+    commands.pushFragmentUniformData(0, bytesOf(look));
+    PhGpuBuffer *const buffers[] = {_impl->particles.get(), _impl->table.get(),
+                                    third};
+    commands.bindVertexStorageBuffers(0,
+                                      std::span(buffers).first(third ? 3 : 2));
+    if (pictured)
+      commands.bindFragmentSampler(0, *picture.texture, *picture.sampler);
+    if (soft)
+      commands.bindFragmentSampler(pictured ? 1 : 0, *view.sceneDepth,
+                                   *depthSampler);
+    return true;
+  };
+  // The picture is of the particle, not of its trail.
+  if (s.trail > 0.0f && _impl->ensureTrailQuads(*device) &&
+      bindAs(Form::Trails, false, _impl->trails.get())) {
+    commands.bindIndexBuffer(*_impl->trailQuads, 0, false);
+    commands.drawIndexed(kTrailPoints * 6, _impl->drawnCount, 0, 0, 0);
+  }
+  if (view.trailsOnly)
+    return;
   // Six vertices each rather than an instance each: many GPUs fill their
   // vertex batches from one instance at a time.
-  commands.draw(_impl->drawnCount * 6);
+  if (s.facing == PhParticleFacing::Ribbon) {
+    if (_impl->drawnCount > 1 && bindAs(Form::Ribbon, textured, nullptr))
+      commands.draw((_impl->drawnCount - 1) * 6);
+    return;
+  }
+  // Unsorted, the table stands in for the order, never read.
+  if (bindAs(Form::Pictures, textured,
+             _impl->sortedFor ? _impl->order.get() : _impl->table.get()))
+    commands.draw(_impl->drawnCount * 6);
+}
+
+bool PhParticleSystem::place(const Placing &placing,
+                             PhGpuCommandBuffer *given) {
+  if (_impl->drawnCount == 0 || !_impl->particles || !_impl->table)
+    return true;
+  const PhParticleSettings &s = *_impl->settings;
+  PlaceUniform u{};
+  std::memcpy(u.model, placing.model.data(), sizeof(u.model));
+  u.range[0] = _impl->drawnSlot;
+  u.range[1] = _impl->capacity;
+  u.range[2] = _impl->drawnCount;
+  u.range[3] = _impl->seed;
+  u.looks[0] = _impl->sinceDrawn();
+  u.looks[1] = s.facing == PhParticleFacing::Stretched
+                   ? std::max(s.stretch, 0.0f)
+                   : -1.0f;
+  u.looks[2] = std::max(s.brightness, 0.0f);
+  u.looks[3] = placing.sizeScale;
+  put(u.turning, PhVector2f(radians(s.rotation.x()), radians(s.rotation.y())),
+      PhVector2f(radians(s.spin.x()), radians(s.spin.y())));
+  put(u.tint, placing.tint);
+  // Held still, they stay: a shadow of them need not be drawn again.
+  if (_impl->placedFor == u)
+    return true;
+  _impl->placedFor.reset();
+  PhGpuDevice *device = gpuDevice();
+  PhGpuComputePipeline *pipeline =
+      device ? readingPipeline(*device, &PipelineCache::place,
+                               "exe://shader/particle_place.comp.spv")
+             : nullptr;
+  if (!pipeline ||
+      !Impl::ensureStorage(*device, _impl->placed,
+                           _impl->capacity * PhMeshPlacements::Stride))
+    return false;
+  std::unique_ptr<PhGpuCommandBuffer> own;
+  if (!given)
+    own = device->acquireCommandBuffer();
+  PhGpuCommandBuffer *const commands = given ? given : own.get();
+  PhGpuBuffer *const written[] = {_impl->placed.get()};
+  if (!commands || !commands->beginComputePass(written, true))
+    return false;
+  PhGpuBuffer *const read[] = {_impl->particles.get(), _impl->table.get()};
+  commands->bindComputePipeline(*pipeline);
+  commands->bindComputeStorageBuffers(0, read);
+  commands->pushComputeUniformData(0, bytesOf(u));
+  commands->dispatch((_impl->drawnCount + kThreads - 1) / kThreads);
+  commands->endComputePass();
+  if (own && !own->submit(false))
+    return false;
+  _impl->placedFor = u;
+  ++_impl->placedVersion;
+  return true;
+}
+
+PhMeshPlacements PhParticleSystem::placements() const {
+  PhMeshPlacements placements;
+  if (_impl->placedFor) {
+    placements.buffer = _impl->placed.get();
+    placements.count = _impl->drawnCount;
+    placements.order = _impl->sortedFor ? _impl->order.get() : nullptr;
+  }
+  return placements;
+}
+
+uint64_t PhParticleSystem::placementsVersion() const {
+  return _impl->placedVersion;
 }
 
 uint32_t PhParticleSystem::liveCount() const { return _impl->drawnCount; }
@@ -812,8 +998,11 @@ std::vector<PhParticleSystem::Particle> PhParticleSystem::read() const {
 void PhParticleSystem::release() {
   clear();
   _impl->particles.reset();
+  _impl->trails.reset();
+  _impl->trailQuads.reset();
   _impl->table.reset();
   _impl->order.reset();
+  _impl->placed.reset();
   _impl->tableStale = true;
 }
 
@@ -830,7 +1019,8 @@ PH_REGISTRATION {
   PhEnum<PhParticleFacing>("ParticleFacing")
       .module("Render")
       .value("Billboard", PhParticleFacing::Billboard)
-      .value("Stretched", PhParticleFacing::Stretched);
+      .value("Stretched", PhParticleFacing::Stretched)
+      .value("Ribbon", PhParticleFacing::Ribbon);
 
   PhEnum<PhParticleBlend>("ParticleBlend")
       .module("Render")

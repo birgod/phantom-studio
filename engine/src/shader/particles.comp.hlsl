@@ -29,6 +29,10 @@ ByteAddressBuffer sourcePoints : register(t1, space0);
 #define PH_PARTICLES_FROM_SOURCE
 #endif
 RWByteAddressBuffer particles : register(u0, space1);
+// Where each was, by its slot: a ring of trail.x points of 12 bytes, of which
+// every step that is to be kept writes the next. Those from before its birth
+// are where it was born.
+RWByteAddressBuffer trails : register(u1, space1);
 
 cbuffer Params : register(b0, space2)
 {
@@ -65,6 +69,9 @@ cbuffer Params : register(b0, space2)
     uint4 source;
     // x: the picture holds linear light; y: its colour is scaled by its alpha.
     uint4 sourcePicture;
+    // x: points kept of each, 0 for none; y: the one this step's end is, or
+    // past them.
+    uint4 trail;
 };
 
 static const float kPi = 3.14159265;
@@ -275,6 +282,11 @@ float speedFactor(float u)
                 asfloat(overLife.Load(i * 32 + 52)), x - i);
 }
 
+void keep(uint slot, uint which, float3 position)
+{
+    trails.Store3((slot * trail.x + which) * 12, asuint(position));
+}
+
 [numthreads(64, 1, 1)]
 void main(uint3 id : SV_DispatchThreadID)
 {
@@ -282,7 +294,8 @@ void main(uint3 id : SV_DispatchThreadID)
     if (i >= range.z)
         return;
     const uint number = range.x + i;
-    const uint at = ((range.y + i) % range.w) * 48;
+    const uint slot = (range.y + i) % range.w;
+    const uint at = slot * 48;
 
     float3 position, velocity;
     float age, life;
@@ -314,8 +327,9 @@ void main(uint3 id : SV_DispatchThreadID)
         way = mul((float3x3)emitter, birth.direction);
 #endif
         if (!comes) {
-            // Dead from the start: its number is counted all the same.
-            particles.Store4(at, asuint(float4(position, 1.0)));
+            // Dead from the start, and long enough for no trail: its number is
+            // counted all the same.
+            particles.Store4(at, asuint(float4(position, 1e9)));
             particles.Store4(at + 16, uint4(0, 0, 0, 0));
             particles.Store4(at + 32, uint4(0, number, 0, 0));
             return;
@@ -329,6 +343,8 @@ void main(uint3 id : SV_DispatchThreadID)
                                         halves.x | (halves.y << 16),
                                         halves.z | (halves.w << 16)));
         particles.Store(at + 28, asuint(life));
+        for (uint which = 0; which < trail.x; ++which)
+            keep(slot, which, position);
         age = 0.0;
         dt *= 1.0 - when;
     } else {
@@ -338,8 +354,15 @@ void main(uint3 id : SV_DispatchThreadID)
         age = positionAge.w;
         velocity = velocityLife.xyz;
         life = velocityLife.w;
-        if (age >= life)
+        if (age >= life) {
+            // Its trail catches up with where it died.
+            if (trail.x != 0) {
+                particles.Store(at + 12, asuint(age + dt));
+                if (trail.y < trail.x)
+                    keep(slot, trail.y, position);
+            }
             return;
+        }
     }
 
     float3 force = fall.xyz;
@@ -364,4 +387,6 @@ void main(uint3 id : SV_DispatchThreadID)
 
     particles.Store4(at, asuint(float4(position, age)));
     particles.Store3(at + 16, asuint(velocity));
+    if (trail.y < trail.x)
+        keep(slot, trail.y, position);
 }

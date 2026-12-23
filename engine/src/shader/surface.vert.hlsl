@@ -1,10 +1,25 @@
 // Vertex stage shared by every built-in surface material (unlit / lit / PBR).
-// Built twice: once plain, once with PH_INSTANCED for the batched path.
+// Built plain, with PH_INSTANCED for the batched path, and with PH_PLACED for
+// copies a compute shader placed.
 //
 // The unlit variant does not read worldPos or worldNormal, but it costs two
 // interpolants to carry them and one shader to maintain instead of two.
 
-#ifdef PH_INSTANCED
+#if defined(PH_PLACED)
+#include "placements.hlsli"
+
+// Pairs, the second of each a placement; bound but not read where they are
+// drawn as they lie.
+ByteAddressBuffer placementOrder : register(t1, space0);
+
+cbuffer TransformBlock : register(b0, space1)
+{
+    float4x4 viewProjection;
+    // x: in that order; y: the fragment shader takes vertex colours for a
+    // display's signal rather than light.
+    uint4 placing;
+};
+#elif defined(PH_INSTANCED)
 #define PH_MAX_INSTANCES 32
 
 cbuffer TransformBlock : register(b0, space1)
@@ -26,7 +41,7 @@ struct Input
     float3 normal : TEXCOORD1;
     float4 color : TEXCOORD2;
     float2 texCoord : TEXCOORD3;
-#ifdef PH_INSTANCED
+#if defined(PH_INSTANCED) || defined(PH_PLACED)
     uint instanceId : SV_InstanceID;
 #endif
 };
@@ -44,7 +59,19 @@ Output main(Input input)
 {
     Output output;
 
-#ifdef PH_INSTANCED
+#if defined(PH_PLACED)
+    const Placement placement = placementOf(
+        placing.x != 0 ? placementOrder.Load(input.instanceId * 8 + 4) : input.instanceId);
+    if (!placement.shown) {
+        output.worldPos = 0;
+        output.worldNormal = 0;
+        output.texCoord = 0;
+        output.vertexColor = 0;
+        output.position = kNowhere;
+        return output;
+    }
+    const float4x4 model = placement.model;
+#elif defined(PH_INSTANCED)
     float4x4 model = models[input.instanceId];
 #endif
 
@@ -67,7 +94,12 @@ Output main(Input input)
 
     output.texCoord = input.texCoord;
     output.vertexColor = input.color;
-#ifdef PH_INSTANCED
+#ifdef PH_PLACED
+    output.vertexColor *= placing.y != 0
+        ? float4(pow(placement.color.rgb, 1.0 / 2.2), placement.color.a)
+        : placement.color;
+#endif
+#if defined(PH_INSTANCED) || defined(PH_PLACED)
     output.position = mul(viewProjection, worldPos);
 #else
     output.position = mul(mvp, float4(input.position, 1.0));

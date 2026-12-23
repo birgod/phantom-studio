@@ -13,6 +13,7 @@
 #include <vector>
 
 class PhGpuBuffer;
+struct PhMeshPlacements;
 class PhGpuCommandBuffer;
 class PhGpuSampler;
 class PhGpuTexture;
@@ -95,6 +96,8 @@ public:
     // How far what is behind them is (PhSceneDepth), which the settings'
     // softness needs.
     PhGpuTexture *sceneDepth = nullptr;
+    // Their trails alone, for those shown some other way (place()).
+    bool trailsOnly = false;
   };
 
   // A particle as it is on the GPU.
@@ -134,15 +137,32 @@ public:
   // Steps are still left: what is drawn is behind the time asked for.
   bool isBehind() const;
 
-  // Puts those that cover one another (PhParticleBlend::Alpha) in order from
-  // the back for `view`, which the draws keep to until the next sort or step.
-  // Without it the oldest are drawn first. Outside any render pass.
+  // Puts them in order from the back for `view`, for those that cover one
+  // another; the draws keep to it until the next sort or step. Without it the
+  // oldest are drawn first. Outside any render pass.
   bool sort(PhGpuCommandBuffer &commands, const View &view);
 
   // Inside a render pass of `view`'s formats. A float target takes linear
   // light, any other the signal of a display (phHoldsLinearLight).
   void draw(PhGpuCommandBuffer &commands, const View &view,
             const Picture &picture);
+
+  // For showing them as copies of a mesh in place of drawing them here.
+  struct Placing {
+    // From the space the particles move in to the world.
+    PhMatrix4f model = PhMatrix4f::Identity();
+    float sizeScale = 1.0f;
+    PhColor tint{1.0f, 1.0f, 1.0f, 1.0f};
+  };
+  // Works out where each has its copy: as many times the mesh's own size as
+  // the particle is large, turned about an axis of its own, or with
+  // PhParticleFacing::Stretched its front (+Z) the way it flies. After
+  // prepare(), and `commands` as there.
+  bool place(const Placing &placing, PhGpuCommandBuffer *commands = nullptr);
+  // What that came to, in the order of the last sort; none before it.
+  PhMeshPlacements placements() const;
+  // Different whenever the placements may be.
+  uint64_t placementsVersion() const;
 
   // How many numbers can be alive in what is drawn: some of them have died
   // already, where lifetimes differ.

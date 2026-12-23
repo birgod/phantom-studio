@@ -12,6 +12,7 @@
 
 class PhTextureResource;
 class PhGpuCommandBuffer;
+struct PhMeshPlacements;
 
 // Shared base for the materials drawn with a built-in surface shader (unlit /
 // lit / PBR). It owns everything those three answer identically:
@@ -65,6 +66,12 @@ public:
                      std::span<const PhMatrix4f> modelMatrices);
 
   static constexpr size_t MaxInstancesPerDraw = 32;
+
+  // For one instanced draw of as many as there are placements. Their colours
+  // multiply the mesh's own, for the materials that show those. False for one
+  // with a vertex shader of its own, which knows of no placements.
+  bool bindPlaced(PhGpuCommandBuffer &cb, const PhMaterialRenderContext &ctx,
+                  const PhMeshPlacements &placements);
 
   // Lets go of every pipeline made with the fragment shader `name` (as
   // fragmentShaderName() says it), for a shader that is replaced while the
@@ -155,8 +162,12 @@ protected:
                          const PhMaterialRenderContext &ctx);
 
 private:
+  // Where the vertex shader has its matrices from: the uniform block, for one
+  // or for a few, or a buffer.
+  enum class Placing { One, Instanced, Placed };
+
   const char *shaderNameFor(const PhMaterialRenderContext &ctx) const;
-  bool ensurePipeline(bool instanced, const PhMaterialRenderContext &ctx);
+  bool ensurePipeline(Placing placing, const PhMaterialRenderContext &ctx);
   // Bind whichever parameter block the mode's shader expects.
   void bindParametersForMode(PhGpuCommandBuffer &cb,
                              const PhMaterialRenderContext &ctx);

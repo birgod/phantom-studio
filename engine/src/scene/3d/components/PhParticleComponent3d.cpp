@@ -1,9 +1,15 @@
 #include "scene/3d/components/PhParticleComponent3d.hpp"
 
+#include "core/PhHash.hpp"
+#include "gpu/PhGpuCommandBuffer.hpp"
 #include "reflection/PhReflection.hpp"
+#include "render/PhMeshDepth.hpp"
+#include "render/PhMeshPlacements.hpp"
 #include "render/PhPrimitiveBatch.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
+#include "resource/3d/PhPbrMaterial3dResource.hpp"
 #include "resource/3d/PhPointCloudResource.hpp"
+#include "resource/3d/PhSurfaceMaterial3dResource.hpp"
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/components/PhMeshComponent3d.hpp"
 #include "scene/3d/components/PhPointCloudRendererComponent3d.hpp"
@@ -82,11 +88,55 @@ struct Outline {
 
 } // namespace
 
-PhParticleComponent3d::PhParticleComponent3d() = default;
+PhParticleComponent3d::PhParticleComponent3d()
+    : _plain(std::make_shared<PhPbrMaterial3dResource>()) {}
 PhParticleComponent3d::~PhParticleComponent3d() = default;
 
+void PhParticleComponent3d::setCastShadows(bool cast) {
+  if (_castShadows == cast)
+    return;
+  _castShadows = cast;
+  notifyPropertyChanged("castShadows");
+}
+
+std::shared_ptr<PhMesh3dResource> PhParticleComponent3d::mesh() const {
+  const auto shown = particles();
+  return shown ? shown->mesh().shared() : nullptr;
+}
+
+bool PhParticleComponent3d::hasTrails() const {
+  const auto shown = particles();
+  return shown && shown->settings()->trail > 0.0f;
+}
+
+std::shared_ptr<PhSurfaceMaterial3dResource>
+PhParticleComponent3d::material() const {
+  const auto shown = particles();
+  auto given = shown ? shown->material().shared() : nullptr;
+  return given ? given : _plain;
+}
+
+PhMatrix4f PhParticleComponent3d::modelMatrix() const {
+  return node() && space() == PhParticleSpace::Local ? node()->worldMatrix()
+                                                     : PhMatrix4f::Identity();
+}
+
+bool PhParticleComponent3d::hasLiveContent() const {
+  return PhParticleHost::hasLiveContent() ||
+         (mesh() && material()->hasLiveTexture());
+}
+
+void PhParticleComponent3d::onUpdateContent() {
+  PhParticleHost::onUpdateContent();
+  if (mesh())
+    material()->updateTextures();
+}
+
 bool PhParticleComponent3d::drawsInPass(PhRender3dPass pass) const {
-  return pass == PhRender3dPass::Transparent;
+  if (pass == PhRender3dPass::Transparent)
+    return !mesh() || material()->isTransparent() || hasTrails();
+  return pass == PhRender3dPass::Opaque && mesh() &&
+         !material()->isTransparent();
 }
 
 void PhParticleComponent3d::lateUpdateContent() {
@@ -97,7 +147,7 @@ void PhParticleComponent3d::lateUpdateContent() {
   PhParticleSystem::Source from;
   PhMatrix4f fromWorld = world;
   // Held until the particles are prepared.
-  PhMesh3dResource::View mesh;
+  PhMesh3dResource::View surface;
   PhPointCloudResource::Draw points;
   if (auto *owner = source().get()) {
     fromWorld = owner->worldMatrix();
@@ -108,11 +158,11 @@ void PhParticleComponent3d::lateUpdateContent() {
       auto *drawn = shape->renderMesh();
       auto *rest = shape->mesh().get();
       if (drawn)
-        mesh = drawn->view();
+        surface = drawn->view();
       if (rest && drawn && rest->vertexCount() != drawn->vertexCount())
         rest = drawn;
-      if (rest && mesh && _surface.update(rest->mesh())) {
-        from.vertices = mesh.vertexBuffer();
+      if (rest && surface && _surface.update(rest->mesh())) {
+        from.vertices = surface.vertexBuffer();
         from.triangles = _surface.buffer();
         from.count = _surface.triangleCount();
       }
@@ -144,27 +194,101 @@ void PhParticleComponent3d::lateUpdateContent() {
   }
   prepareParticles(local ? PhMatrix4f::Identity() : world, from,
                    local ? world.inverse() * fromWorld : fromWorld);
+  if (mesh())
+    placeParticles(modelMatrix());
 }
 
 void PhParticleComponent3d::prepareView3d(const PhRender3dContext &context) {
-  sortParticles(context.commandBuffer, viewOf(context));
+  const auto shown = particles();
+  // Light added comes to the same in any order.
+  if (shown && (mesh() ? material()->isTransparent()
+                       : shown->settings()->blend == PhParticleBlend::Alpha))
+    sortParticles(context.commandBuffer, viewOf(context));
 }
 
 bool PhParticleComponent3d::readsSceneDepth() const {
   const auto shown = particles();
-  return shown && shown->settings()->softness > 0.0f && liveCount() > 0;
+  return shown && shown->settings()->softness > 0.0f && liveCount() > 0 &&
+         (!mesh() || hasTrails());
 }
 
 void PhParticleComponent3d::render3d(const PhRender3dContext &context) {
-  if (context.pass == PhRender3dPass::Transparent)
-    drawParticles(context.commandBuffer, viewOf(context));
+  const bool copies = mesh() != nullptr;
+  if (context.pass == PhRender3dPass::Transparent && (!copies || hasTrails())) {
+    PhParticleSystem::View view = viewOf(context);
+    view.trailsOnly = copies;
+    drawParticles(context.commandBuffer, view);
+  }
+  if (copies)
+    drawMeshes(context);
+}
+
+void PhParticleComponent3d::drawMeshes(const PhRender3dContext &context) {
+  PhMeshPlacements placements = system().placements();
+  const auto look = material();
+  if (!placements ||
+      look->isTransparent() != (context.pass == PhRender3dPass::Transparent))
+    return;
+  // Held for the whole draw (see PhMesh3dResource::View).
+  const auto resource = mesh();
+  const PhMesh3dResource::View view = resource->view();
+  auto *vertices = view.vertexBuffer();
+  auto *indices = view.indexBuffer();
+  if (!vertices || !indices)
+    return;
+  if (!look->isTransparent())
+    placements.order = nullptr;
+
+  PhMaterialRenderContext drawn;
+  drawn.mvp = context.viewProjection;
+  drawn.modelMatrix = PhMatrix4f::Identity();
+  drawn.viewProjection = context.viewProjection;
+  drawn.cameraPosition = context.cameraPosition;
+  drawn.time = context.time;
+  drawn.lighting = context.lighting;
+  drawn.shadingMode = context.shadingMode;
+  drawn.topology = view.mesh().topology();
+  drawn.sampleCount = context.sampleCount;
+  drawn.mirrored = modelMatrix().determinant() < 0.0f;
+
+  PhGpuCommandBuffer &commands = context.commandBuffer;
+  commands.bindVertexBuffer(0, *vertices, 0);
+  commands.bindIndexBuffer(*indices, 0, false);
+  if (!look->bindPlaced(commands, drawn, placements))
+    return;
+  const auto &subMeshes = view.mesh().subMeshes();
+  if (subMeshes.empty())
+    commands.drawIndexed(view.mesh().indexCount(), placements.count, 0, 0, 0);
+  for (const auto &sub : subMeshes)
+    commands.drawIndexed(sub.indexCount, placements.count, sub.firstIndex,
+                         sub.vertexOffset, 0);
+}
+
+uint64_t PhParticleComponent3d::depthSignature() const {
+  const auto resource = mesh();
+  if (!_castShadows || !resource || !system().placements())
+    return 0;
+  uint64_t signature = 0;
+  PhHash::combine(signature, reinterpret_cast<uintptr_t>(resource.get()));
+  PhHash::combine(signature, resource->version());
+  PhHash::combine(signature, reinterpret_cast<uintptr_t>(this));
+  PhHash::combine(signature, system().placementsVersion());
+  phCombineCutout(signature, *material());
+  return signature;
+}
+
+void PhParticleComponent3d::renderDepth3d(
+    const PhDepthRender3dContext &context) {
+  if (const auto resource = mesh(); _castShadows && resource)
+    phDrawMeshDepth(context.commandBuffer, resource->view(),
+                    context.viewProjection, system().placements(),
+                    material().get());
 }
 
 PhParticleSystem::View
 PhParticleComponent3d::viewOf(const PhRender3dContext &context) const {
   PhParticleSystem::View view;
-  if (node() && space() == PhParticleSpace::Local)
-    view.model = node()->worldMatrix();
+  view.model = modelMatrix();
   view.viewProjection = context.viewProjection;
   view.cameraPosition = context.cameraPosition;
   view.viewportHeight = context.viewportHeight;
@@ -254,4 +378,9 @@ PH_REGISTRATION {
       type, "A node to send them out from in place of the asset's shape: the "
             "surface of its mesh, its point cloud, or what its sensor "
             "measures.");
+  type.property("castShadows", &PhParticleComponent3d::castShadows,
+                &PhParticleComponent3d::setCastShadows)
+      .meta(PhMeta::Description,
+            "Copies of the asset's mesh cast shadows. A picture facing the "
+            "camera never does.");
 }

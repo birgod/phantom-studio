@@ -215,6 +215,11 @@ protected:
       _playback.restart();
     this->notifyPropertyChanged(property);
   }
+  // Where each has its copy of a mesh (PhParticleSystem::placements), with
+  // this emitter's size and tint. After prepareParticles.
+  void placeParticles(const PhMatrix4f &model) {
+    _playback.place({model, _sizeScale, _tint});
+  }
   // Before the pass `view` is drawn in, where the near ones go over the far.
   void sortParticles(PhGpuCommandBuffer &commands,
                      const PhParticleSystem::View &view) {

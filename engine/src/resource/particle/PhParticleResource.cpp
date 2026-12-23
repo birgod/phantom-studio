@@ -2,6 +2,8 @@
 
 #include "asset/PhAssetMeta.hpp"
 #include "reflection/PhReflection.hpp"
+#include "resource/3d/PhMesh3dResource.hpp"
+#include "resource/3d/PhSurfaceMaterial3dResource.hpp"
 #include "resource/texture/PhTextureResource.hpp"
 
 #include <algorithm>
@@ -16,6 +18,7 @@ void PhParticleResource::setSettings(PhParticleSettings settings) {
       std::clamp(settings.maxParticles, 1, PhParticleSettings::MaxParticles);
   settings.rate = std::max(settings.rate, 0.0f);
   settings.softness = std::max(settings.softness, 0.0f);
+  settings.trail = std::max(settings.trail, 0.0f);
   settings.burst = std::clamp(settings.burst, 0, settings.MaxParticles);
   _settings.set(std::make_shared<const PhParticleSettings>(settings));
   markDirty();
@@ -32,6 +35,29 @@ void PhParticleResource::setTexture(PhRef<PhTextureResource> texture) {
   _texture = std::move(texture);
   markDirty();
   notifyPropertyChanged("texture");
+}
+
+PhRef<PhMesh3dResource> PhParticleResource::mesh() const { return _mesh; }
+
+void PhParticleResource::setMesh(PhRef<PhMesh3dResource> mesh) {
+  if (_mesh.shared() == mesh.shared())
+    return;
+  _mesh = std::move(mesh);
+  markDirty();
+  notifyPropertyChanged("mesh");
+}
+
+PhRef<PhSurfaceMaterial3dResource> PhParticleResource::material() const {
+  return _material;
+}
+
+void PhParticleResource::setMaterial(
+    PhRef<PhSurfaceMaterial3dResource> material) {
+  if (_material.shared() == material.shared())
+    return;
+  _material = std::move(material);
+  markDirty();
+  notifyPropertyChanged("material");
 }
 
 namespace {
@@ -180,6 +206,17 @@ PH_REGISTRATION {
                 &PhParticleResource::setTexture)
       .meta(PhMeta::Description,
             "What each one shows. A soft disc without one.")
+      .property("mesh", &PhParticleResource::mesh, &PhParticleResource::setMesh)
+      .meta(PhMeta::Description,
+            "In 3D, each is a copy of this mesh, lit and casting a shadow, in "
+            "place of a picture facing the camera. Size is then a factor on "
+            "the mesh's own, and Texture, Blend and Softness do nothing.")
+      .property("material", &PhParticleResource::material,
+                &PhParticleResource::setMaterial)
+      .meta(PhMeta::Description,
+            "What the mesh is made of: plain white without one. The "
+            "particle's colour multiplies it. An opaque one does not fade "
+            "with the colour's alpha: let Size Over Life shrink it.")
       .property("color", read<&S::color>(), write<&S::color>())
       .meta(PhMeta::Description,
             "One end of the colours a particle takes its own from.")
@@ -208,8 +245,12 @@ PH_REGISTRATION {
             "that smoke meets the ground without an edge. 0 cuts them off "
             "there. Only in 3D: a layer has no surfaces.")
       .property("facing", read<&S::facing>(), write<&S::facing>())
-      .meta(PhMeta::Description, "Billboard faces the camera; Stretched does "
-                                 "too, and is drawn out along its flight.")
+      .meta(PhMeta::Description,
+            "Billboard faces the camera; Stretched does too, and is drawn out "
+            "along its flight; Ribbon is one band through all of them in the "
+            "order they were born, which a moving emitter draws behind it. A "
+            "mesh turns by Rotation and Spin, or with Stretched flies with "
+            "its front (+Z) first.")
       .property("stretch", read<&S::stretch>(), write<&S::stretch>())
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Step, 0.01)
@@ -218,12 +259,26 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisibleEquals, PhParticleFacing::Stretched)
       .meta(PhMeta::Description, "How much of its flight a stretched one is "
                                  "drawn out over, on top of its size.")
+      .property("trail", read<&S::trail>(), write<&S::trail>())
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Step, 0.05)
+      .meta(PhMeta::Unit, "s")
+      .meta(PhMeta::Description,
+            "How much of the way it came each draws behind it, thinning and "
+            "fading out. 0 is no trail. It is still seen for that long after "
+            "the particle has died, which Max Particles counts.")
+      .property("trailWidth", read<&S::trailWidth>(), write<&S::trailWidth>())
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Step, 0.05)
+      .meta(PhMeta::Description,
+            "How wide a trail begins, as a part of the particle's size.")
       .property("rotation", read<&S::rotation>(), write<&S::rotation>())
       .meta(PhMeta::Unit, "°")
       .meta(PhMeta::EditorVisibleWhen, "facing")
       .meta(PhMeta::EditorVisibleEquals, PhParticleFacing::Billboard)
       .meta(PhMeta::Description,
-            "How far each is turned at birth: a random angle between the two.")
+            "How far each is turned at birth: a random angle between the two. "
+            "A mesh turns about an axis of each one's own.")
       .property("spin", read<&S::spin>(), write<&S::spin>())
       .meta(PhMeta::Unit, "°/s")
       .meta(PhMeta::EditorVisibleWhen, "facing")
