@@ -1,8 +1,10 @@
 #include "animation/PhTimeline.hpp"
 
+#include "audio/PhMusicalClock.hpp"
 #include "reflection/PhReflection.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 double PhTimelineClip::footprint() const {
@@ -109,6 +111,25 @@ double PhTimeline::effectiveDuration() const {
   return end;
 }
 
+void PhTimeline::setTempo(double tempo) {
+  if (!std::isfinite(tempo))
+    return;
+  _tempo = tempo > 0.0 ? std::clamp(tempo, PhMusicalClock::kSlowest,
+                                    PhMusicalClock::kFastest)
+                       : 0.0;
+}
+
+void PhTimeline::setBeatsPerBar(int beats) {
+  _beatsPerBar = std::clamp(beats, 1, 64);
+}
+
+void PhTimeline::setBeatUnit(int unit) { _beatUnit = std::clamp(unit, 1, 64); }
+
+void PhTimeline::setFirstBar(double seconds) {
+  if (std::isfinite(seconds))
+    _firstBar = std::max(seconds, 0.0);
+}
+
 std::optional<double> PhTimeline::markerTime(const std::string &name) const {
   std::optional<double> first;
   for (const auto &track : _tracks)
@@ -202,5 +223,16 @@ PH_REGISTRATION {
       .constructor<>()
       .property("tracks", &PhTimeline::tracks, &PhTimeline::setTracks)
       .property("duration", &PhTimeline::duration, &PhTimeline::setDuration)
-      .property("frameRate", &PhTimeline::frameRate, &PhTimeline::setFrameRate);
+      .property("frameRate", &PhTimeline::frameRate, &PhTimeline::setFrameRate)
+      .property("tempo", &PhTimeline::tempo, &PhTimeline::setTempo)
+      .meta(PhMeta::Description,
+            "Quarter notes a minute of the music it is arranged to, for its "
+            "ruler to show bars and beats; 0 for none. It sets no clock.")
+      .property("beatsPerBar", &PhTimeline::beatsPerBar,
+                &PhTimeline::setBeatsPerBar)
+      .property("beatUnit", &PhTimeline::beatUnit, &PhTimeline::setBeatUnit)
+      .meta(PhMeta::Description,
+            "The note a beat is: 4 a quarter, 8 an eighth.")
+      .property("firstBar", &PhTimeline::firstBar, &PhTimeline::setFirstBar)
+      .meta(PhMeta::Description, "Where the first bar begins, in seconds.");
 }

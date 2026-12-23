@@ -16,6 +16,9 @@ import PhantomEditor
 // scrolls, and a dragged edge catches on the other clips' edges, the playhead
 // and the timeline's ends (hold Alt to place it freely).
 //
+// Given a tempo ("Beats"), it is ruled in bars and beats instead of seconds,
+// and what is dragged, the playhead too, catches on the finest lines shown.
+//
 // An Animation track is one object's animation, as a layer in After Effects:
 // dropping an object on it makes it the target, its ▶ opens a row per keyed
 // property with its keys as diamonds (◆ keys the target's current value at
@@ -88,18 +91,45 @@ Rectangle {
                                              timelineModel.playhead, 1)
     readonly property real contentW: Math.max(viewWidth, spanDur * pxPerSec + 80)
 
+    // The music it is arranged to: a beat in seconds, and how many of them
+    // the labelled lines are apart -- a part of one, one, or whole bars.
+    readonly property bool inBeats: timelineModel.tempo > 0
+    readonly property real beatLen: inBeats ? 240 / (timelineModel.tempo * timelineModel.beatUnit) : 1
+    readonly property int barBeats: timelineModel.beatsPerBar
+    readonly property real beatStep: {
+        for (var part = 0.25; part <= 1; part *= 2)
+            if (part * beatLen * pxPerSec >= 80)
+                return part;
+        var beats = barBeats;
+        while (beats * beatLen * pxPerSec < 80)
+            beats *= 2;
+        return beats;
+    }
+
     // Ruler ticks: a major step of at least 80px, labelled; minor ones between.
     readonly property var tickSteps: [0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30,
                                       60, 120, 300, 600, 900, 1800, 3600]
     readonly property real tickStep: {
+        if (inBeats)
+            return beatStep * beatLen;
         for (var i = 0; i < tickSteps.length; ++i)
             if (tickSteps[i] * pxPerSec >= 80)
                 return tickSteps[i];
         return tickSteps[tickSteps.length - 1];
     }
     readonly property real tickPx: tickStep * pxPerSec
-    readonly property int firstTick: Math.floor(lanesView.contentX / tickPx)
+    // Where they are counted from.
+    readonly property real tickOrigin: inBeats ? timelineModel.firstBar : 0
+    readonly property int firstTick: Math.floor((lanesView.contentX - xOf(tickOrigin)) / tickPx)
     readonly property int tickCount: Math.ceil(viewWidth / tickPx) + 2
+    // How many minor ones a step is of; 1 when they would be too close.
+    readonly property int tickParts: {
+        if (!inBeats)
+            return tickPx >= 40 ? 5 : 1;
+        var parts = beatStep === 0.5 ? 2 : beatStep <= 1 ? 4
+                  : beatStep === barBeats ? barBeats : beatStep === 2 * barBeats ? 2 : 4;
+        return tickPx / parts >= 8 ? parts : 1;
+    }
 
     readonly property var selectedTrackData: selTrack >= 0 && selTrack < trackData.length
                                              ? trackData[selTrack] : null
@@ -124,6 +154,36 @@ Rectangle {
 
     function xOf(time) { return time * pxPerSec; }
     function timeOfX(px) { return Math.max(0, px / pxPerSec); }
+    function tickTime(n) { return tickOrigin + n * tickStep; }
+    // How strongly the line at labelled tick `n` shows through the lanes: a
+    // bar's more than a beat's.
+    function tickOpacity(n) {
+        if (!inBeats) return 0.35;
+        return beatStep >= barBeats || (n * beatStep) % barBeats === 0 ? 0.7 : 0.35;
+    }
+    // The line of the music's nearest `time`, near enough to catch on; null
+    // without a tempo, or with Alt.
+    function nearestBeat(time, modifiers) {
+        if (!inBeats || (modifiers & Qt.AltModifier)) return null;
+        var step = tickStep / tickParts;
+        var at = tickOrigin + Math.round((time - tickOrigin) / step) * step;
+        return at >= 0 && Math.abs(at - time) <= snapPx / pxPerSec ? at : null;
+    }
+    // The time at `px`, on the beat it is near: where the playhead is put.
+    function placeOfX(px, modifiers) {
+        var time = timeOfX(px), beat = nearestBeat(time, modifiers);
+        return beat === null ? time : beat;
+    }
+    // Where `time` is in the music: the bar, the beat and, with `parts`, the
+    // quarter of the beat, each from 1. Bars before the first count down from 0.
+    function beatText(time, parts) {
+        // A hair before a beat is that beat.
+        var beats = (time - tickOrigin) / beatLen + 1e-4;
+        var bar = Math.floor(beats / barBeats);
+        var inBar = beats - bar * barBeats, beat = Math.floor(inBar);
+        var text = (bar + 1) + "." + (beat + 1);
+        return parts ? text + "." + (Math.floor((inBar - beat) * 4) + 1) : text;
+    }
 
     // What a clip of a track of `kind` can play.
     function candidateList(kind) {
@@ -324,8 +384,14 @@ Rectangle {
         }
         return best;
     }
+    // That, or the beat when it is nearer.
+    function nearestPlace(time, edges, modifiers) {
+        var edge = nearestEdge(time, edges, modifiers), beat = nearestBeat(time, modifiers);
+        if (edge === null || beat === null) return edge === null ? beat : edge;
+        return Math.abs(beat - time) < Math.abs(edge - time) ? beat : edge;
+    }
     function snapped(time, edges, modifiers) {
-        var e = nearestEdge(time, edges, modifiers);
+        var e = nearestPlace(time, edges, modifiers);
         snapTime = e === null ? -1 : e;
         return e === null ? time : e;
     }
@@ -344,6 +410,13 @@ Rectangle {
     }
     function tickLabel(t) {
         if (showTimecode) return timelineModel.timecodeAt(t);
+        if (inBeats) {
+            // As short as says it: "3" for the bar, "3.2" for its second beat.
+            var text = beatText(t, true);
+            while (text.indexOf(".") > 0 && text.endsWith(".1"))
+                text = text.slice(0, -2);
+            return text;
+        }
         var decimals = tickStep < 0.1 ? 2 : tickStep < 1 ? 1 : 0;
         if (spanDur < 60) return t.toFixed(decimals) + "s";
         var m = Math.floor(t / 60), s = t - m * 60;
@@ -432,12 +505,17 @@ Rectangle {
         property real value: 0
         // Shown empty, and committed as 0 when emptied: "not set".
         property bool zeroIsEmpty: false
+        // Shown with no more decimals than it has.
+        property bool plain: false
         signal commit(real v)
         signal finished()
         width: 84
         height: 24
         font.pixelSize: theme.font.size.small
-        function shown() { return zeroIsEmpty && value === 0 ? "" : value.toFixed(3); }
+        function shown() {
+            if (zeroIsEmpty && value === 0) return "";
+            return plain ? String(Number(value.toFixed(3))) : value.toFixed(3);
+        }
         function sync() { if (!activeFocus) text = shown(); }
         // Seconds, or m:ss / h:mm:ss; NaN when it is neither.
         function parsed() {
@@ -565,6 +643,113 @@ Rectangle {
                 checked = Qt.binding(function () { return timelineModel.loop; });
             }
         }
+        PhButton {
+            objectName: "beats"
+            anchors.verticalCenter: parent.verticalCenter
+            text: root.inBeats ? Number(timelineModel.tempo.toFixed(2)) + "  " + beatsPopup.signature
+                               : "Beats"
+            enabled: root.arrangeable
+            toolTip: root.inBeats ? "The tempo and bars it is ruled in"
+                                  : "Rule it in the bars and beats of a tempo, and place things on them"
+            onClicked: beatsPopup.visible ? beatsPopup.close() : beatsPopup.open()
+
+            Popup {
+                id: beatsPopup
+                objectName: "beatsPopup"
+                readonly property string signature: timelineModel.beatsPerBar + "/" + timelineModel.beatUnit
+                function commit(tempo, beats, unit, firstBar) {
+                    timelineModel.setBeats(tempo, beats, unit, firstBar);
+                }
+                y: parent.height + 4
+                margins: 4
+                padding: 10
+                // Pressing the button again closes it, rather than closing
+                // and opening it.
+                closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+                onClosed: root.forceActiveFocus()
+                background: Rectangle {
+                    color: theme.color.overlay
+                    border.color: theme.color.border
+                    radius: theme.metric.radius
+                }
+                contentItem: Grid {
+                    columns: 3
+                    spacing: 6
+                    verticalItemAlignment: Grid.AlignVCenter
+
+                    PhLabel { color: theme.color.timeline.label; text: "Tempo" }
+                    TimeField {
+                        objectName: "tempo"
+                        value: timelineModel.tempo
+                        zeroIsEmpty: true
+                        plain: true
+                        placeholderText: "none"
+                        Keys.onEscapePressed: beatsPopup.close()
+                        onCommit: function (v) {
+                            beatsPopup.commit(v, timelineModel.beatsPerBar, timelineModel.beatUnit,
+                                              timelineModel.firstBar);
+                        }
+                        PhToolTip {
+                            text: "Quarter notes a minute. Empty rules it in seconds."
+                            hovered: parent.hovered
+                        }
+                    }
+                    PhButton {
+                        text: "From Clock"
+                        toolTip: "Take the tempo and time signature the musical clock has now"
+                        onClicked: timelineModel.takeBeatsFromClock()
+                    }
+
+                    PhLabel { color: theme.color.timeline.label; text: "Beats" }
+                    PhTextField {
+                        id: signatureField
+                        objectName: "signature"
+                        width: 84
+                        height: 24
+                        font.pixelSize: theme.font.size.small
+                        readonly property string shown: beatsPopup.signature
+                        onShownChanged: if (!activeFocus) text = shown
+                        onActiveFocusChanged: if (!activeFocus) text = shown
+                        Component.onCompleted: text = shown
+                        onEditingFinished: {
+                            var typed = /^\s*(\d{1,2})\s*\/\s*(1|2|4|8|16|32)\s*$/.exec(text);
+                            if (typed && Number(typed[1]) >= 1 && Number(typed[1]) <= 64)
+                                beatsPopup.commit(timelineModel.tempo, Number(typed[1]), Number(typed[2]),
+                                                  timelineModel.firstBar);
+                            else
+                                text = shown;
+                        }
+                        PhToolTip {
+                            text: "The time signature, such as 4/4 or 6/8"
+                            hovered: parent.hovered
+                        }
+                    }
+                    Item { width: 1; height: 1 }
+
+                    PhLabel { color: theme.color.timeline.label; text: "First Bar" }
+                    TimeField {
+                        objectName: "firstBar"
+                        value: timelineModel.firstBar
+                        Keys.onEscapePressed: beatsPopup.close()
+                        onCommit: function (v) {
+                            beatsPopup.commit(timelineModel.tempo, timelineModel.beatsPerBar,
+                                              timelineModel.beatUnit, v);
+                        }
+                        PhToolTip {
+                            text: "Where the first bar begins: seconds or m:ss"
+                            hovered: parent.hovered
+                        }
+                    }
+                    PhButton {
+                        objectName: "firstBarHere"
+                        text: "At Playhead"
+                        toolTip: "The first bar begins where the playhead is"
+                        onClicked: beatsPopup.commit(timelineModel.tempo, timelineModel.beatsPerBar,
+                                                     timelineModel.beatUnit, timelineModel.playhead)
+                    }
+                }
+            }
+        }
 
         Rectangle { width: 1; height: 18; anchors.verticalCenter: parent.verticalCenter
                     color: theme.color.timeline.laneBorder }
@@ -615,7 +800,9 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             color: theme.color.timeline.label
             text: timelineModel.hasTarget
-                  ? (timelineModel.targetName + "   " + root.timeText(timelineModel.playhead)
+                  ? (timelineModel.targetName + "   "
+                     + (root.inBeats ? root.beatText(timelineModel.playhead, true) + "   " : "")
+                     + root.timeText(timelineModel.playhead)
                      + " / " + root.timeText(timelineModel.duration)
                      + (timelineModel.readOnly ? "   (plays an asset: read-only here)" : "")
                      + (timelineModel.chasing ? "   " + timelineModel.chaseStatus : ""))
@@ -677,11 +864,11 @@ Rectangle {
                 width: root.contentW
                 height: parent.height
 
-                // Minor ticks, five to a step when they are far enough apart.
+                // Minor ticks, when they are far enough apart.
                 Repeater {
-                    model: root.tickPx >= 40 ? root.tickCount * 5 : 0
+                    model: root.tickParts > 1 ? root.tickCount * root.tickParts : 0
                     Rectangle {
-                        x: Math.round(((root.firstTick * 5 + index) * root.tickStep / 5) * root.pxPerSec)
+                        x: Math.round(root.xOf(root.tickTime(root.firstTick + index / root.tickParts)))
                         y: parent.height - 4
                         width: 1; height: 4
                         color: theme.color.timeline.grid
@@ -690,7 +877,7 @@ Rectangle {
                 Repeater {
                     model: root.tickCount
                     Item {
-                        readonly property real t: (root.firstTick + index) * root.tickStep
+                        readonly property real t: root.tickTime(root.firstTick + index)
                         x: Math.round(t * root.pxPerSec)
                         height: parent.height
                         Rectangle {
@@ -719,11 +906,11 @@ Rectangle {
                 anchors.fill: parent
                 onPressed: function (mouse) {
                     root.forceActiveFocus();
-                    timelineModel.playhead = root.timeOfX(mouse.x + lanesView.contentX);
+                    timelineModel.playhead = root.placeOfX(mouse.x + lanesView.contentX, mouse.modifiers);
                 }
                 onPositionChanged: function (mouse) {
                     if (pressed)
-                        timelineModel.playhead = root.timeOfX(mouse.x + lanesView.contentX);
+                        timelineModel.playhead = root.placeOfX(mouse.x + lanesView.contentX, mouse.modifiers);
                 }
             }
         }
@@ -962,15 +1149,27 @@ Rectangle {
             ScrollBar.horizontal: PhScrollBar { policy: ScrollBar.AsNeeded }
             ScrollBar.vertical: PhScrollBar { policy: ScrollBar.AsNeeded }
 
-            // Grid: a line at each labelled tick.
+            // Grid: a line at each labelled tick, and in the bars and beats of
+            // a tempo a faint one at each minor one too.
             Repeater {
-                model: root.tickCount
+                model: root.inBeats && root.tickParts > 1 ? root.tickCount * root.tickParts : 0
                 Rectangle {
-                    x: Math.round((root.firstTick + index) * root.tickStep * root.pxPerSec)
+                    visible: index % root.tickParts !== 0
+                    x: Math.round(root.xOf(root.tickTime(root.firstTick + index / root.tickParts)))
                     width: 1
                     height: lanesView.contentHeight
                     color: theme.color.timeline.grid
-                    opacity: 0.35
+                    opacity: 0.15
+                }
+            }
+            Repeater {
+                model: root.tickCount
+                Rectangle {
+                    x: Math.round(root.xOf(root.tickTime(root.firstTick + index)))
+                    width: 1
+                    height: lanesView.contentHeight
+                    color: theme.color.timeline.grid
+                    opacity: root.tickOpacity(root.firstTick + index)
                 }
             }
 
@@ -981,10 +1180,10 @@ Rectangle {
                 onPressed: function (mouse) {
                     root.forceActiveFocus();
                     root.select(-1, -1);
-                    timelineModel.playhead = root.timeOfX(mouse.x);
+                    timelineModel.playhead = root.placeOfX(mouse.x, mouse.modifiers);
                 }
                 onPositionChanged: function (mouse) {
-                    if (pressed) timelineModel.playhead = root.timeOfX(mouse.x);
+                    if (pressed) timelineModel.playhead = root.placeOfX(mouse.x, mouse.modifiers);
                 }
             }
 
@@ -1020,14 +1219,15 @@ Rectangle {
                                 root.forceActiveFocus();
                                 root.select(lane.trackIndex, -1);
                                 if (mouse.button === Qt.RightButton) {
-                                    timelineModel.showLaneMenu(lane.trackIndex, root.timeOfX(mouse.x));
+                                    timelineModel.showLaneMenu(lane.trackIndex,
+                                                               root.placeOfX(mouse.x, mouse.modifiers));
                                     return;
                                 }
-                                timelineModel.playhead = root.timeOfX(mouse.x);
+                                timelineModel.playhead = root.placeOfX(mouse.x, mouse.modifiers);
                             }
                             onPositionChanged: function (mouse) {
                                 if (pressed && (pressedButtons & Qt.LeftButton))
-                                    timelineModel.playhead = root.timeOfX(mouse.x);
+                                    timelineModel.playhead = root.placeOfX(mouse.x, mouse.modifiers);
                             }
                         }
 
@@ -1155,7 +1355,8 @@ Rectangle {
                                         }
                                         var start = origStart + dx / root.pxPerSec;
                                         var len = clip.clipModel.duration;
-                                        var atStart = root.nearestEdge(start, edges, mouse.modifiers);
+                                        // It is where it begins that is put on a beat.
+                                        var atStart = root.nearestPlace(start, edges, mouse.modifiers);
                                         var atEnd = clip.point ? null
                                                   : root.nearestEdge(start + len, edges, mouse.modifiers);
                                         if (atStart !== null && (atEnd === null
@@ -1261,11 +1462,11 @@ Rectangle {
                                                 timelineModel.showPropertyMenu(lane.trackIndex, propLane.prop.path);
                                                 return;
                                             }
-                                            timelineModel.playhead = root.timeOfX(mouse.x);
+                                            timelineModel.playhead = root.placeOfX(mouse.x, mouse.modifiers);
                                         }
                                         onPositionChanged: function (mouse) {
                                             if (pressed && (pressedButtons & Qt.LeftButton))
-                                                timelineModel.playhead = root.timeOfX(mouse.x);
+                                                timelineModel.playhead = root.placeOfX(mouse.x, mouse.modifiers);
                                         }
                                     }
 
@@ -1507,6 +1708,9 @@ Rectangle {
             Connections {
                 target: root
                 function onPxPerSecChanged() { if (root.graphMode) graph.requestPaint(); }
+                function onTickOriginChanged() { if (root.graphMode) graph.requestPaint(); }
+                function onTickStepChanged() { if (root.graphMode) graph.requestPaint(); }
+                function onTickPartsChanged() { if (root.graphMode) graph.requestPaint(); }
                 function onGraphModeChanged() { if (root.graphMode) { graphView.fitValues(); graph.requestPaint(); } }
                 function onSelKeyChanged() { if (root.graphMode) graph.requestPaint(); }
             }
@@ -1522,10 +1726,12 @@ Rectangle {
 
                     // Time grid, as the ruler's.
                     ctx.strokeStyle = theme.color.timeline.grid;
-                    ctx.globalAlpha = 0.35;
                     ctx.lineWidth = 1;
-                    for (var i = 0; i < root.tickCount; ++i) {
-                        var gx = Math.round(gv.xAt((root.firstTick + i) * root.tickStep)) + 0.5;
+                    var parts = root.inBeats ? root.tickParts : 1;
+                    for (var i = 0; i < root.tickCount * parts; ++i) {
+                        var tick = root.firstTick + i / parts;
+                        ctx.globalAlpha = i % parts ? 0.15 : root.tickOpacity(tick);
+                        var gx = Math.round(gv.xAt(root.tickTime(tick))) + 0.5;
                         ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, h); ctx.stroke();
                     }
                     // Value grid, labelled at the left.
@@ -1618,7 +1824,7 @@ Rectangle {
                     var hit = graphView.keyAt(mouse.x, mouse.y);
                     if (!hit) {
                         if (mouse.button === Qt.LeftButton)
-                            timelineModel.playhead = root.timeOfX(mouse.x + lanesView.contentX);
+                            timelineModel.playhead = root.placeOfX(mouse.x + lanesView.contentX, mouse.modifiers);
                         return;
                     }
                     var track = graphView.graphTrack;
@@ -1644,7 +1850,7 @@ Rectangle {
                     var d = graphView.drag;
                     if (!d || d.settling) {
                         if (pressed && (pressedButtons & Qt.LeftButton))
-                            timelineModel.playhead = root.timeOfX(mouse.x + lanesView.contentX);
+                            timelineModel.playhead = root.placeOfX(mouse.x + lanesView.contentX, mouse.modifiers);
                         return;
                     }
                     if (!d.moved && Math.abs(mouse.x - d.pressX) < 3 && Math.abs(mouse.y - d.pressY) < 3)

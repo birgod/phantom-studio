@@ -20,6 +20,11 @@ double clipEnd(const PhTimeline &timeline, int track, int clip);
 // Where the last clip of any track ends: what "fit" sets the duration to.
 double clipsEnd(const PhTimeline &timeline);
 
+// The music it is arranged to (PhTimeline::tempo and what goes with it), each
+// held to what a timeline takes.
+bool setBeats(PhTimeline &timeline, double tempo, int beatsPerBar, int beatUnit,
+              double firstBar);
+
 // A marker that gets another name is still what others jump to.
 bool setClip(PhTimeline &timeline, int track, int clip, double start,
              double duration, const std::string &reference);

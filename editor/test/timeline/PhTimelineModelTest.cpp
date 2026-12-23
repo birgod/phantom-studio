@@ -6,6 +6,8 @@
 #include <animation/PhAnimationClip.hpp>
 #include <animation/PhKeyframe.hpp>
 #include <animation/PhTimeline.hpp>
+#include <audio/PhMusicalClock.hpp>
+#include <audio/device/PhAudioServer.hpp>
 #include <command/PhCommandServer.hpp>
 #include <core/PhProviderServer.hpp>
 #include <math/PhVector.hpp>
@@ -565,6 +567,40 @@ TEST_F(PhTimelineModelTest, ATimelineIsAClipOfAnother) {
   EXPECT_TRUE(
       trackAt(model, 1)["clips"].toList()[0].toMap()["missing"].toBool());
 }
+
+TEST_F(PhTimelineModelTest, TheTempoIsSetTakenFromTheClockAndUndone) {
+  PhTimelineComponent3d *timeline = addTimeline({cube->id()});
+  open();
+  select(timeline->node());
+  EXPECT_EQ(model.tempo(), 0.0);
+  model.setBeats(90.0, 6, 8, 1.5);
+  settle();
+  EXPECT_EQ(model.tempo(), 90.0);
+  EXPECT_EQ(model.beatsPerBar(), 6);
+  EXPECT_EQ(model.beatUnit(), 8);
+  EXPECT_EQ(model.firstBar(), 1.5);
+  EXPECT_EQ(timeline->timeline().tempo(), 90.0);
+
+  auto *audio = PhEngine::instance().findSubsystem<PhAudioServer>();
+  ASSERT_NE(audio, nullptr);
+  audio->music().setTempo(132.0);
+  audio->music().setTimeSignature(3, 4);
+  model.takeBeatsFromClock();
+  settle();
+  EXPECT_EQ(model.tempo(), 132.0);
+  EXPECT_EQ(model.beatsPerBar(), 3);
+  EXPECT_EQ(model.beatUnit(), 4);
+  EXPECT_EQ(model.firstBar(), 1.5) << "the clock has none";
+
+  commands->undo();
+  settle();
+  EXPECT_EQ(model.tempo(), 90.0);
+  EXPECT_EQ(model.beatUnit(), 8);
+  commands->undo();
+  settle();
+  EXPECT_EQ(model.tempo(), 0.0);
+}
+
 int main(int argc, char **argv) {
   // The snapshots under test arrive as queued connections, and without a
   // QCoreApplication processEvents() delivers nothing.

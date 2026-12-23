@@ -10,6 +10,8 @@
 #include <animation/PhAnimationValueAdapter.hpp>
 #include <animation/PhTimeline.hpp>
 #include <animation/PhTimelinePlayer.hpp>
+#include <audio/PhMusicalClock.hpp>
+#include <audio/device/PhAudioServer.hpp>
 #include <command/PhCommandServer.hpp>
 #include <core/PhObject.hpp>
 #include <core/PhRef.hpp>
@@ -847,6 +849,10 @@ void PhTimelineModel::runAndSnapshot(
       snapshot.recording =
           isTimeline(owner) && owner->getProperty("recording").toBool();
       snapshot.frameRate = static_cast<int>(tl.frameRate());
+      snapshot.tempo = tl.tempo();
+      snapshot.beatsPerBar = tl.beatsPerBar();
+      snapshot.beatUnit = tl.beatUnit();
+      snapshot.firstBar = tl.firstBar();
       if (auto *c3 = dynamic_cast<PhTimelineComponent3d *>(owner)) {
         snapshot.timecodeOffset = c3->chaseOffset();
         snapshot.chasing = c3->player().chasing();
@@ -1150,6 +1156,25 @@ void PhTimelineModel::setTimelineDuration(double duration) {
       return false;
     tl.setDuration(duration);
     return true;
+  });
+}
+
+void PhTimelineModel::setBeats(double tempo, int beatsPerBar, int beatUnit,
+                               double firstBar) {
+  postTimelineEdit([=](PhScene &, PhTimeline &tl) {
+    return PhTimelineEdits::setBeats(tl, tempo, beatsPerBar, beatUnit,
+                                     firstBar);
+  });
+}
+
+void PhTimelineModel::takeBeatsFromClock() {
+  auto *audio = PhEditor::engine().findSubsystem<PhAudioServer>();
+  if (!audio)
+    return;
+  const PhMusicalClock &clock = audio->music();
+  postTimelineEdit([tempo = clock.tempo(), beats = clock.beatsPerBar(),
+                    unit = clock.beatUnit()](PhScene &, PhTimeline &tl) {
+    return PhTimelineEdits::setBeats(tl, tempo, beats, unit, tl.firstBar());
   });
 }
 

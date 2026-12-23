@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -119,6 +120,20 @@ bool setClip(PhTimeline &timeline, int track, int clip, double start,
     followMarker(tracks, former, reference);
   timeline.setTracks(std::move(tracks));
   return true;
+}
+
+bool setBeats(PhTimeline &timeline, double tempo, int beatsPerBar, int beatUnit,
+              double firstBar) {
+  const auto beats = [&] {
+    return std::tuple(timeline.tempo(), timeline.beatsPerBar(),
+                      timeline.beatUnit(), timeline.firstBar());
+  };
+  const auto before = beats();
+  timeline.setTempo(tempo);
+  timeline.setBeatsPerBar(beatsPerBar);
+  timeline.setBeatUnit(beatUnit);
+  timeline.setFirstBar(firstBar);
+  return beats() != before;
 }
 
 bool setMarkerAction(PhTimeline &timeline, int track, int clip,

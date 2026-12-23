@@ -107,6 +107,20 @@ public:
   PhFrameRate frameRate() const { return _frameRate; }
   void setFrameRate(PhFrameRate rate) { _frameRate = rate; }
 
+  // The music it is arranged to, in the terms of PhMusicalClock: what it is
+  // ruled in and its clips and keys are placed on. It plays the same without.
+  // Quarter notes a minute; 0 when it is arranged to none.
+  double tempo() const { return _tempo; }
+  void setTempo(double tempo);
+  int beatsPerBar() const { return _beatsPerBar; }
+  void setBeatsPerBar(int beats);
+  // The note a beat is: 4 a quarter, 8 an eighth.
+  int beatUnit() const { return _beatUnit; }
+  void setBeatUnit(int unit);
+  // Where the first bar begins, in seconds.
+  double firstBar() const { return _firstBar; }
+  void setFirstBar(double seconds);
+
   // One track's samples at time t, later clips overriding the same path;
   // empty for a muted track or one that is not Animation.
   std::vector<Sample> sampleTrack(size_t track, double time) const;
@@ -115,4 +129,8 @@ private:
   std::vector<PhTimelineTrack> _tracks;
   double _duration = 0.0;
   PhFrameRate _frameRate = PhFrameRate::Fps_60;
+  double _tempo = 0.0;
+  int _beatsPerBar = 4;
+  int _beatUnit = 4;
+  double _firstBar = 0.0;
 };

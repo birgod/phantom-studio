@@ -12,6 +12,8 @@
 #include <scene/PhSceneServer.hpp>
 
 #include <QGuiApplication>
+#include <QImage>
+#include <QMouseEvent>
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlEngine>
@@ -125,6 +127,47 @@ protected:
     QMetaObject::invokeMethod(box, "activated", Q_ARG(int, row));
     settle();
   }
+  // One of the panel's own functions of a time, asked.
+  QVariant ask(const char *function, const QVariant &a,
+               const QVariant &b = false) const {
+    QVariant answer;
+    EXPECT_TRUE(QMetaObject::invokeMethod(
+        panel.get(), function, Q_RETURN_ARG(QVariant, answer),
+        Q_ARG(QVariant, a), Q_ARG(QVariant, b)));
+    return answer;
+  }
+  QString label(double time) const {
+    QVariant answer;
+    EXPECT_TRUE(QMetaObject::invokeMethod(panel.get(), "tickLabel",
+                                          Q_RETURN_ARG(QVariant, answer),
+                                          Q_ARG(QVariant, time)));
+    return answer.toString();
+  }
+  double number(const char *property) const {
+    return panel->property(property).toDouble();
+  }
+  // Where a time is in the window.
+  QPoint at(double time, int y) const {
+    return {static_cast<int>(number("headerW") + time * number("pxPerSec")), y};
+  }
+  int rulerY() const {
+    return static_cast<int>(number("toolbarH") + number("rulerH") / 2);
+  }
+  int laneY(int lane) const {
+    return static_cast<int>(number("toolbarH") + number("rulerH") +
+                            (lane + 0.5) * number("laneH"));
+  }
+  void drag(QPoint from, QPoint to, Qt::KeyboardModifiers modifiers = {}) {
+    QTest::mousePress(&window, Qt::LeftButton, modifiers, from);
+    // Past where a press becomes a drag, and there.
+    for (const QPoint &p : {(from + to) / 2, to}) {
+      QMouseEvent move(QEvent::MouseMove, p, window.mapToGlobal(p),
+                       Qt::NoButton, Qt::LeftButton, modifiers);
+      QCoreApplication::sendEvent(&window, &move);
+    }
+    QTest::mouseRelease(&window, Qt::LeftButton, modifiers, to);
+    settle();
+  }
   PhTimelineClip clip(int index) const {
     return timeline->timeline().tracks()[0].clips[static_cast<size_t>(index)];
   }
@@ -233,6 +276,140 @@ TEST_F(PhTimelinePanelTest, AClipThatPlaysATimelineHasItsSpeedAndAWayIn) {
   if (const QString file = qEnvironmentVariable("PH_PANEL_IMAGE");
       !file.isEmpty())
     EXPECT_TRUE(window.grabWindow().save(file));
+}
+
+TEST_F(PhTimelinePanelTest, ItIsRuledInBarsAndBeatsOfATempo) {
+  EXPECT_EQ(label(2.0), "2s") << "in seconds without one";
+  panel->setProperty("pxPerSec", 100.0);
+  model.setBeats(120.0, 4, 4, 0.0);
+  settle();
+  // Half a second a beat: 50px, too close to label.
+  EXPECT_DOUBLE_EQ(number("tickStep"), 2.0);
+  EXPECT_EQ(number("tickParts"), 4);
+  EXPECT_EQ(label(0.0), "1");
+  EXPECT_EQ(label(4.0), "3");
+  EXPECT_EQ(ask("beatText", 5.25, true).toString(), "3.3.3");
+
+  // Nearer, beats; then parts of them.
+  panel->setProperty("pxPerSec", 200.0);
+  EXPECT_DOUBLE_EQ(number("tickStep"), 0.5);
+  EXPECT_EQ(label(2.0), "2") << "a bar by its number alone";
+  EXPECT_EQ(label(2.5), "2.2");
+  panel->setProperty("pxPerSec", 1000.0);
+  EXPECT_DOUBLE_EQ(number("tickStep"), 0.125);
+  EXPECT_EQ(label(2.625), "2.2.2");
+  // Farther, some bars at a time.
+  panel->setProperty("pxPerSec", 12.0);
+  EXPECT_DOUBLE_EQ(number("tickStep"), 8.0);
+
+  // Eighths, from where the music begins; before it the bars count down.
+  panel->setProperty("pxPerSec", 100.0);
+  model.setBeats(120.0, 6, 8, 1.0);
+  settle();
+  EXPECT_DOUBLE_EQ(number("tickStep"), 1.5);
+  EXPECT_EQ(label(1.0), "1");
+  EXPECT_EQ(label(2.5), "2");
+  EXPECT_EQ(ask("beatText", 0.75).toString(), "0.6");
+
+  // As timecode the lines stay the music's.
+  panel->setProperty("showTimecode", true);
+  EXPECT_EQ(label(2.0), "01:00:02:00") << "from where it chases";
+  EXPECT_DOUBLE_EQ(number("tickStep"), 1.5);
+  panel->setProperty("showTimecode", false);
+
+  // The curves are drawn over the same lines.
+  const QImage lanes = window.grabWindow();
+  panel->setProperty("graphMode", true);
+  settle();
+  const QImage curves = window.grabWindow();
+  EXPECT_NE(lanes, curves);
+  if (const QString file = qEnvironmentVariable("PH_PANEL_IMAGE");
+      !file.isEmpty())
+    EXPECT_TRUE(curves.save(file));
+  panel->setProperty("graphMode", false);
+
+  model.setBeats(0.0, 6, 8, 1.0);
+  settle();
+  EXPECT_EQ(label(2.0), "2s");
+  EXPECT_DOUBLE_EQ(number("tickOrigin"), 0.0);
+}
+
+TEST_F(PhTimelinePanelTest, WhatIsDraggedCatchesOnABeat) {
+  model.deleteClip(0, 2);
+  settle();
+  panel->setProperty("pxPerSec", 100.0);
+  // Without a tempo it is put where it is let go.
+  drag(at(3.5, laneY(0)), at(3.96, laneY(0)));
+  EXPECT_NEAR(clip(1).start, 3.46, 1e-6);
+  QTest::mouseClick(&window, Qt::LeftButton, {}, at(2.06, rulerY()));
+  settle();
+  EXPECT_NEAR(model.playhead(), 2.06, 1e-6);
+
+  model.setBeats(120.0, 4, 4, 0.0);
+  settle();
+  drag(at(3.8, laneY(0)), at(4.3, laneY(0)));
+  EXPECT_NEAR(clip(1).start, 4.0, 1e-9) << "3.96, by the beat at 4";
+  EXPECT_EQ(clip(1).duration, 1.5);
+  EXPECT_EQ(number("snapTime"), -1.0);
+  // Too far from one, and with Alt, it is not.
+  drag(at(4.5, laneY(0)), at(4.75, laneY(0)));
+  EXPECT_NEAR(clip(1).start, 4.25, 1e-6);
+  drag(at(4.8, laneY(0)), at(5.07, laneY(0)), Qt::AltModifier);
+  EXPECT_NEAR(clip(1).start, 4.52, 1e-6);
+
+  // The playhead too.
+  QTest::mouseClick(&window, Qt::LeftButton, {}, at(2.06, rulerY()));
+  settle();
+  EXPECT_NEAR(model.playhead(), 2.0, 1e-9);
+  QTest::mouseClick(&window, Qt::LeftButton, Qt::AltModifier,
+                    at(2.06, rulerY()));
+  settle();
+  EXPECT_NEAR(model.playhead(), 2.06, 1e-6);
+  if (const QString file = qEnvironmentVariable("PH_PANEL_IMAGE");
+      !file.isEmpty())
+    EXPECT_TRUE(window.grabWindow().save(file));
+}
+
+TEST_F(PhTimelinePanelTest, TheTempoIsTypedInItsPopup) {
+  QQuickItem *button = box("beats");
+  ASSERT_NE(button, nullptr);
+  EXPECT_EQ(button->property("text").toString(), "Beats");
+  QTest::mouseClick(
+      &window, Qt::LeftButton, {},
+      button->mapToScene({button->width() / 2, button->height() / 2})
+          .toPoint());
+  settle();
+  const auto type = [&](const char *name, const QString &text) {
+    QQuickItem *field = under(window.contentItem(), name);
+    ASSERT_NE(field, nullptr) << name;
+    field->setProperty("text", text);
+    QMetaObject::invokeMethod(field, "editingFinished");
+    settle();
+  };
+  type("tempo", "128");
+  EXPECT_EQ(timeline->timeline().tempo(), 128.0);
+  type("signature", "6/8");
+  EXPECT_EQ(timeline->timeline().beatsPerBar(), 6);
+  EXPECT_EQ(timeline->timeline().beatUnit(), 8);
+  type("signature", "6/7");
+  EXPECT_EQ(timeline->timeline().beatUnit(), 8) << "no note is a seventh";
+  EXPECT_EQ(
+      under(window.contentItem(), "signature")->property("text").toString(),
+      "6/8");
+  type("firstBar", "0:01.5");
+  EXPECT_EQ(timeline->timeline().firstBar(), 1.5);
+  EXPECT_EQ(button->property("text").toString(), "128  6/8");
+  model.setPlayhead(2.5);
+  QMetaObject::invokeMethod(under(window.contentItem(), "firstBarHere"),
+                            "clicked");
+  settle();
+  EXPECT_EQ(timeline->timeline().firstBar(), 2.5);
+  if (const QString file = qEnvironmentVariable("PH_PANEL_IMAGE");
+      !file.isEmpty())
+    EXPECT_TRUE(window.grabWindow().save(file));
+  type("tempo", "");
+  EXPECT_EQ(timeline->timeline().tempo(), 0.0);
+  EXPECT_EQ(button->property("text").toString(), "Beats");
 }
 int main(int argc, char **argv) {
   qputenv("QT_QPA_PLATFORM", "offscreen");

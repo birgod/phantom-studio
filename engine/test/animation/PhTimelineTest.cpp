@@ -988,6 +988,39 @@ TEST_F(PhTimelineMarkerTest, AGraphHearsOneBeginAndEnd) {
   graph.stop();
 }
 
+TEST(PhTimelineTest, ItKeepsTheMusicItIsArrangedTo) {
+  PhTimeline tl;
+  auto *type = PhTypeRegistry::getType<PhTimeline>();
+  EXPECT_EQ(tl.tempo(), 0.0) << "to none";
+  tl.setTempo(128.0);
+  tl.setBeatsPerBar(6);
+  tl.setBeatUnit(8);
+  tl.setFirstBar(0.75);
+  const PhArchive file = PhReflectionArchive::save(&tl, type);
+  PhTimeline read;
+  ASSERT_TRUE(PhReflectionArchive::load(&read, type, file));
+  EXPECT_EQ(read.tempo(), 128.0);
+  EXPECT_EQ(read.beatsPerBar(), 6);
+  EXPECT_EQ(read.beatUnit(), 8);
+  EXPECT_EQ(read.firstBar(), 0.75);
+
+  // Held to what can be ruled.
+  tl.setTempo(1e9);
+  EXPECT_EQ(tl.tempo(), 999.0);
+  tl.setTempo(0.001);
+  EXPECT_EQ(tl.tempo(), 1.0);
+  tl.setTempo(std::numeric_limits<double>::quiet_NaN());
+  EXPECT_EQ(tl.tempo(), 1.0);
+  tl.setTempo(-5.0);
+  EXPECT_EQ(tl.tempo(), 0.0);
+  tl.setBeatsPerBar(0);
+  tl.setBeatUnit(-4);
+  tl.setFirstBar(-1.0);
+  EXPECT_EQ(tl.beatsPerBar(), 1);
+  EXPECT_EQ(tl.beatUnit(), 1);
+  EXPECT_EQ(tl.firstBar(), 0.0);
+}
+
 TEST(PhTimelineTest, AMarkerKeepsWhatItDoes) {
   PhTimeline tl;
   auto &track = tl.addTrack(PhTimelineTrackKind::Marker);

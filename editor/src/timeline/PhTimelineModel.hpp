@@ -55,6 +55,12 @@ class PH_EDITOR_API PhTimelineModel : public QObject {
   Q_PROPERTY(bool chasing READ chasing NOTIFY changed)
   Q_PROPERTY(QString chaseStatus READ chaseStatus NOTIFY changed)
   Q_PROPERTY(bool loop READ loop NOTIFY changed)
+  // The music it is arranged to: quarter notes a minute (0 for none), its time
+  // signature, and where its first bar begins.
+  Q_PROPERTY(double tempo READ tempo NOTIFY changed)
+  Q_PROPERTY(int beatsPerBar READ beatsPerBar NOTIFY changed)
+  Q_PROPERTY(int beatUnit READ beatUnit NOTIFY changed)
+  Q_PROPERTY(double firstBar READ firstBar NOTIFY changed)
   Q_PROPERTY(
       double playhead READ playhead WRITE setPlayhead NOTIFY playheadChanged)
   Q_PROPERTY(bool playing READ playing NOTIFY changed)
@@ -93,6 +99,10 @@ public:
   // chases nothing). Drop-frame when that offset is written with a ';'.
   Q_INVOKABLE QString timecodeAt(double seconds) const;
   bool loop() const { return _snapshot.loop; }
+  double tempo() const { return _snapshot.tempo; }
+  int beatsPerBar() const { return _snapshot.beatsPerBar; }
+  int beatUnit() const { return _snapshot.beatUnit; }
+  double firstBar() const { return _snapshot.firstBar; }
   double playhead() const { return _playhead; }
   bool playing() const { return _snapshot.playing; }
   bool recording() const { return _snapshot.recording; }
@@ -138,6 +148,11 @@ public:
   Q_INVOKABLE void setTimelineDuration(double duration);
   Q_INVOKABLE void fitDurationToClips();
   Q_INVOKABLE void setLoop(bool loop);
+  // A tempo of 0 takes the bars and beats away.
+  Q_INVOKABLE void setBeats(double tempo, int beatsPerBar, int beatUnit,
+                            double firstBar);
+  // The tempo and time signature the musical clock has now.
+  Q_INVOKABLE void takeBeatsFromClock();
 
   // ── Animation tracks ──────────────────────────────────────────────────────
   Q_INVOKABLE void setTrackTarget(int track, const QString &objectId);
@@ -194,6 +209,10 @@ private:
     QString chaseStatus;
     // What timecodeAt() counts with.
     int frameRate = 0; // PhFrameRate
+    double tempo = 0.0;
+    int beatsPerBar = 4;
+    int beatUnit = 4;
+    double firstBar = 0.0;
     std::string timecodeOffset;
   };
 

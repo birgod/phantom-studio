@@ -342,3 +342,17 @@ TEST(PhTimelineEdits, AClipIsPlayedFasterAndTakesUpAsMuch) {
   EXPECT_FALSE(PhTimelineEdits::setClipSpeed(timeline, 0, 0, 0.0));
   EXPECT_FALSE(PhTimelineEdits::setClipSpeed(timeline, 0, 1, 2.0));
 }
+
+TEST(PhTimelineEdits, TheMusicItIsArrangedToChangesOnlyWhenItIsAnother) {
+  PhTimeline timeline = audioTimeline({clipAt(1.0, 4.0, "a")});
+  EXPECT_FALSE(PhTimelineEdits::setBeats(timeline, 0.0, 4, 4, 0.0));
+  EXPECT_TRUE(PhTimelineEdits::setBeats(timeline, 120.0, 3, 4, 0.5));
+  EXPECT_EQ(timeline.tempo(), 120.0);
+  EXPECT_EQ(timeline.beatsPerBar(), 3);
+  EXPECT_EQ(timeline.firstBar(), 0.5);
+  EXPECT_FALSE(PhTimelineEdits::setBeats(timeline, 120.0, 3, 4, 0.5));
+  EXPECT_TRUE(PhTimelineEdits::setBeats(timeline, 5000.0, 3, 4, 0.5));
+  EXPECT_FALSE(PhTimelineEdits::setBeats(timeline, 6000.0, 3, 4, 0.5))
+      << "as fast as it goes already";
+  EXPECT_EQ(clipOf(timeline, 0, 0).start, 1.0) << "nothing moves";
+}

@@ -44,8 +44,12 @@ type Animation.Keyframe
   property value: double
 type Animation.Timeline
   constructor()
+  property beatUnit: int
+  property beatsPerBar: int
   property duration: double
+  property firstBar: double
   property frameRate: FrameRate
+  property tempo: double
   property tracks: List<TimelineTrack>
 type Animation.TimelineClip
   constructor()
