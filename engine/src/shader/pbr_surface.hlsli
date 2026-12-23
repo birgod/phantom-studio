@@ -7,8 +7,8 @@
 // the built-in material (surface.frag.hlsl) and a shader graph's generated one
 // are lit by the same code.
 //
-// The including shader names four pairs of registers: the environment's here,
-// the atlases' in lighting.hlsli.
+// The including shader names five pairs of registers: the environment's here,
+// the atlases' and the occlusion's in lighting.hlsli.
 
 #include "brdf.hlsli"
 #include "environment.hlsli"
@@ -47,7 +47,11 @@ float3 phShadePbr(PhPbrSurface surface, float3 worldPos, float3 V)
 {
     float3 albedo = surface.baseColor;
     float metalness = surface.metalness;
-    float occlusion = surface.occlusion;
+    // The lesser of what the material says and the view shows: both are of the
+    // same creases.
+    const float open = phAmbientOcclusion(worldPos);
+    const float lamp = phLampOcclusion(open);
+    float occlusion = min(surface.occlusion, open);
     float3 N = surface.normal;
     float NdotV = max(dot(N, V), 1e-4);
 
@@ -112,7 +116,7 @@ float3 phShadePbr(PhPbrSurface surface, float3 worldPos, float3 V)
             contribution += (float3)(coatD * coatVis * coatF * coatWeight);
         }
 
-        Lo += contribution * light.radiance * NdotL * shadow;
+        Lo += contribution * light.radiance * (NdotL * shadow * lamp);
     }
 
     // Indirect light. With an environment bound this is real image-based

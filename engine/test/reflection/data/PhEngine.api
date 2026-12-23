@@ -5263,6 +5263,11 @@ type Scene3d.ActuatorComponent3d : Component3d
   property targetTendon: Ref<TendonComponent3d>
   property torqueGear: Vector3f
   property twistEdge: int
+type Scene3d.AmbientOcclusionComponent3d : PostEffect3d
+  constructor()
+  property directLight: float
+  property intensity: float
+  property radius: float [m]
 type Scene3d.AnimationComponent3d : Component3d
   constructor()
   method pause() -> void

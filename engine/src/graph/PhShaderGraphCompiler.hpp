@@ -137,7 +137,7 @@ struct PhShaderGraphProgram {
   }
 
   static constexpr size_t MaxValues = 64;
-  // A stage has 16 sampler slots. A Pbr surface's own take four, a layer's
+  // A stage has 16 sampler slots. A Pbr surface's own take five, a layer's
   // picture one, and the passes it reads one each.
   static constexpr size_t MaxPasses = 32;
   static constexpr size_t MaxHistories = 8;
@@ -148,7 +148,7 @@ struct PhShaderGraphProgram {
                            MaxHistoriesRead * PhShaderGraphHistory::Rows) <=
                 4096);
   static constexpr size_t maxTextures(Shading shading) {
-    return shading == Shading::Pbr ? 12 : shading == Shading::Layer ? 15 : 16;
+    return shading == Shading::Pbr ? 11 : shading == Shading::Layer ? 15 : 16;
   }
 };
 

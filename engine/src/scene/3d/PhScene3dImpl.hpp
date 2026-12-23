@@ -6,6 +6,7 @@
 #include "math/PhMatrix.hpp"
 #include "math/PhVector.hpp"
 #include "media/PhMediaPlayback.hpp"
+#include "render/PhAmbientOcclusion.hpp"
 #include "render/PhDepthOfField.hpp"
 #include "render/PhEnvironmentMap.hpp"
 #include "render/PhFog.hpp"
@@ -132,6 +133,7 @@ struct PhScene3d::Impl {
   PhSceneDepth sceneDepth;
   PhFogRenderer fog;
   // Once a view asks for them.
+  std::unique_ptr<PhAmbientOcclusion> ambientOcclusion;
   std::unique_ptr<PhDepthOfField> depthOfField;
   std::unique_ptr<PhMotionBlur> motionBlur;
   // By the camera's id, while there is motion blur.

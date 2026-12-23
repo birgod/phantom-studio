@@ -9,7 +9,8 @@
 // The shadow CG throws on something real: the material for the stand-in of a
 // real floor or wall. Shows nothing of its own -- like a holdout it hides CG
 // behind it and lets the camera's own frame through -- except a veil where the
-// scene's lights are shadowed, so the frame darkens there as it would have.
+// scene's lights are shadowed or kept out (PhAmbientOcclusion), so the frame
+// darkens there as it would have.
 //
 // How dark comes from the lights: what reaches the surface with its shadows
 // over what would without them, against the scene's ambient light or
@@ -41,8 +42,8 @@ protected:
     return "surface_shadow_catcher";
   }
   uint32_t fragmentSamplerCount() const override {
-    return 2;
-  } // the two atlases
+    return 3;
+  } // the two atlases and the view's occlusion
   bool usesLighting() const override { return true; }
   void bindParameters(PhGpuCommandBuffer &cb,
                       const PhMaterialRenderContext &ctx) override;

@@ -113,8 +113,8 @@ PhGpuPipeline *depthPipeline(bool cutout, bool placed) {
 void drawMeshDepth(
     PhGpuCommandBuffer &commands, const PhMesh3dResource::View &mesh,
     const PhMatrix4f &transform, const PhMeshPlacements *placements,
-    const std::function<const PhMaterial3dResource *(size_t slot)>
-        &materialAt) {
+    const std::function<const PhMaterial3dResource *(size_t slot)> &materialAt,
+    bool opaqueOnly) {
   if (!mesh || mesh.mesh().topology() != PhMesh3d::Topology::Triangles)
     return;
   auto *vertices = mesh.vertexBuffer();
@@ -130,6 +130,8 @@ void drawMeshDepth(
     // Cut out by the slot's material where it says so and its texture is up;
     // else solid, as before it is.
     const auto *material = materialAt(slot);
+    if (opaqueOnly && material && material->isTransparent())
+      return;
     const auto cutout = material ? material->shadowCutout() : std::nullopt;
     auto *texture = cutout && cutout->texture && cutout->texture->isGpuReady()
                         ? cutout->texture->gpuTexture()
@@ -181,18 +183,20 @@ void drawMeshDepth(
 void phDrawMeshDepth(
     PhGpuCommandBuffer &commands, const PhMesh3dResource::View &mesh,
     const PhMatrix4f &viewProjection, const PhMatrix4f &model,
-    const std::function<const PhMaterial3dResource *(size_t slot)>
-        &materialAt) {
-  drawMeshDepth(commands, mesh, viewProjection * model, nullptr, materialAt);
+    const std::function<const PhMaterial3dResource *(size_t slot)> &materialAt,
+    bool opaqueOnly) {
+  drawMeshDepth(commands, mesh, viewProjection * model, nullptr, materialAt,
+                opaqueOnly);
 }
 
 void phDrawMeshDepth(
     PhGpuCommandBuffer &commands, const PhMesh3dResource::View &mesh,
     const PhMatrix4f &viewProjection, const PhMeshPlacements &placements,
-    const std::function<const PhMaterial3dResource *(size_t slot)>
-        &materialAt) {
+    const std::function<const PhMaterial3dResource *(size_t slot)> &materialAt,
+    bool opaqueOnly) {
   if (placements)
-    drawMeshDepth(commands, mesh, viewProjection, &placements, materialAt);
+    drawMeshDepth(commands, mesh, viewProjection, &placements, materialAt,
+                  opaqueOnly);
 }
 
 void phCombineCutout(uint64_t &signature,

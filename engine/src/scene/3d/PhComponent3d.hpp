@@ -69,6 +69,9 @@ struct PhDepthRender3dContext {
   PhGpuCommandBuffer &commandBuffer;
   PhMatrix4f viewProjection;
   PhRender3dMode mode = PhRender3dMode::Runtime;
+  // For a view's own depth, not a light's: what casts no shadow is in it, what
+  // is seen through is not.
+  bool forView = false;
 };
 
 // Context for PhComponent3d::render3d. Bundles the command buffer and the

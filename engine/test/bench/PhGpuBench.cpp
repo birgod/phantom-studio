@@ -3,18 +3,22 @@
 // argument keeps only the cases whose name contains it.
 #include "PhEngine.hpp"
 #include "core/PhPointCloud.hpp"
+#include "core/PhPrimitiveMesh3d.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "gpu/PhGpuDevice.hpp"
 #include "gpu/PhGpuServer.hpp"
 #include "gpu/PhGpuTexture.hpp"
+#include "render/PhAmbientOcclusion.hpp"
 #include "render/PhDepthOfField.hpp"
 #include "render/PhFog.hpp"
 #include "render/PhLighting3d.hpp"
+#include "render/PhMeshDepth.hpp"
 #include "render/PhMotionBlur.hpp"
 #include "render/PhParticleSystem.hpp"
 #include "render/PhPointOps.hpp"
 #include "render/PhPostProcessChain.hpp"
 #include "render/PhSceneDepth.hpp"
+#include "resource/3d/PhMesh3dResource.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -389,6 +393,36 @@ void benchMotionBlur(PhGpuDevice &device, float maxBlur) {
   });
 }
 
+void benchAmbientOcclusion(PhGpuDevice &device, float radius) {
+  const std::string name = std::format("ambient occlusion, {} m", radius);
+  if (!wanted(name))
+    return;
+  // All of the picture, 5 m off.
+  PhMesh3dResource wall(PhPrimitiveMesh3d::makeBoxGeometry(40.0f, 40.0f, 1.0f));
+  PhMatrix4f model = PhMatrix4f::Identity();
+  model(2, 3) = 5.5f;
+  Eigen::Matrix4f projection = Eigen::Matrix4f::Zero();
+  const float f = 1.7320508f;
+  projection(0, 0) = f * float(kHeight) / float(kWidth);
+  projection(1, 1) = f;
+  projection(2, 2) = 100.0f / 99.9f;
+  projection(2, 3) = -10.0f / 99.9f;
+  projection(3, 2) = 1.0f;
+  const PhMatrix4f view(projection);
+  PhAmbientOcclusionSettings settings;
+  settings.radius = radius;
+  PhAmbientOcclusion occlusion;
+  bench(name, 30, 1, [&] {
+    auto commands = device.acquireCommandBuffer();
+    occlusion.render(*commands, settings, view, PhVector3f(0.0f, 0.0f, 0.0f),
+                     int(kWidth), int(kHeight), [&] {
+                       phDrawMeshDepth(*commands, wall.view(), view, model,
+                                       [](size_t) { return nullptr; });
+                     });
+    commands->submit(true);
+  });
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -418,6 +452,8 @@ int main(int argc, char **argv) {
       benchDepthOfField(*device, maxBlur);
     for (const float maxBlur : {0.02f, 0.05f, 0.1f})
       benchMotionBlur(*device, maxBlur);
+    for (const float radius : {0.25f, 1.0f})
+      benchAmbientOcclusion(*device, radius);
     for (int count : {10'000, 100'000, 1'000'000})
       benchPoints(*device, count);
   }

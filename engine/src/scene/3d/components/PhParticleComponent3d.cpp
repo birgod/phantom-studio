@@ -336,10 +336,12 @@ uint64_t PhParticleComponent3d::depthSignature() const {
 
 void PhParticleComponent3d::renderDepth3d(
     const PhDepthRender3dContext &context) {
-  if (const auto resource = mesh(); _castShadows && resource)
-    phDrawMeshDepth(context.commandBuffer, resource->view(),
-                    context.viewProjection, system().placements(),
-                    [look = material()](size_t) { return look.get(); });
+  if (const auto resource = mesh();
+      (_castShadows || context.forView) && resource)
+    phDrawMeshDepth(
+        context.commandBuffer, resource->view(), context.viewProjection,
+        system().placements(),
+        [look = material()](size_t) { return look.get(); }, context.forView);
 }
 
 PhParticleSystem::View

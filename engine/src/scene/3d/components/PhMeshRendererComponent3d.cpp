@@ -688,12 +688,13 @@ uint64_t PhMeshRendererComponent3d::depthSignature() const {
 
 void PhMeshRendererComponent3d::renderDepth3d(
     const PhDepthRender3dContext &context) {
-  if (!_impl->castShadows)
+  if (!_impl->castShadows && !context.forView)
     return;
   if (PhMesh3dResource *mesh = _impl->resolveMesh(*this))
-    phDrawMeshDepth(context.commandBuffer, mesh->view(), context.viewProjection,
-                    node() ? node()->worldMatrix() : PhMatrix4f::Identity(),
-                    [&](size_t slot) { return _impl->drawnAt(slot); });
+    phDrawMeshDepth(
+        context.commandBuffer, mesh->view(), context.viewProjection,
+        node() ? node()->worldMatrix() : PhMatrix4f::Identity(),
+        [&](size_t slot) { return _impl->drawnAt(slot); }, context.forView);
 }
 
 void PhMeshRendererComponent3d::setCastShadows(bool castShadows) {

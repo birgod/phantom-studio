@@ -621,7 +621,8 @@ std::string PhShaderWriter::assemble(const Shader &shader,
 
   if (program.shading == Program::Shading::Pbr) {
     size_t slot = textures;
-    for (const char *name : {"IRRADIANCE", "REFLECTION", "SHADOW", "COOKIE"}) {
+    for (const char *name :
+         {"IRRADIANCE", "REFLECTION", "SHADOW", "COOKIE", "OCCLUSION"}) {
       code += std::format("#define PH_{}_TEX_REG t{}\n", name, slot);
       code += std::format("#define PH_{}_SMP_REG s{}\n", name, slot);
       ++slot;

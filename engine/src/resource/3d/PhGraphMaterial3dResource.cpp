@@ -120,8 +120,8 @@ uint32_t PhGraphMaterial3dResource::environmentSamplerSlot() const {
 uint32_t PhGraphMaterial3dResource::fragmentSamplerCount() const {
   if (!_impl->program)
     return 1;
-  // Irradiance, reflection, shadows and cookies.
-  return environmentSamplerSlot() + (usesLighting() ? 4u : 0u);
+  // Irradiance, reflection, shadows, cookies and the view's occlusion.
+  return environmentSamplerSlot() + (usesLighting() ? 5u : 0u);
 }
 
 void PhGraphMaterial3dResource::bindParameters(

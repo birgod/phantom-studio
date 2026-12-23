@@ -5,6 +5,7 @@
 #include "gpu/PhGpuTexture.hpp"
 #include "render/PhPostProcessChain.hpp"
 #include "render/PhScreenPasses.hpp"
+#include "render/PhViewLines.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -39,47 +40,20 @@ PhScreenPasses &passes() {
 
 // Where a point of the picture was before is
 //   start * (x, y, 1) + metres * along * (x, y, 1)
-// in clip space, for x and y in -1..1 and metres along the view: what is seen
-// at one point of a picture lies on a line, with a lens or without.
+// in clip space (PhViewLines).
 bool pathOf(const PhViewMotion &motion, Block &block) {
-  const Eigen::Matrix4d now = motion.viewProjection.toEigen().cast<double>();
+  const auto lines = phViewLines(motion.viewProjection, motion.eye);
+  if (!lines)
+    return false;
   const Eigen::Matrix4d before = motion.previous.toEigen().cast<double>();
-  const Eigen::Vector3d eye = motion.eye.toEigen().cast<double>();
-  const Eigen::Vector3d w = now.row(3).head<3>();
-  const bool perspective = w.norm() > 1e-6;
-  const Eigen::Vector3d ahead =
-      perspective ? w : Eigen::Vector3d(now.row(2).head<3>());
-  if (!(ahead.norm() > 1e-12))
-    return false;
-
-  // `point - eye` from (x, y, 1) in units of depth, or from (x - the eye's,
-  // y - the eye's, metres).
-  Eigen::Matrix3d axes;
-  axes << now.row(0).head<3>(), now.row(1).head<3>(),
-      ahead.normalized().transpose();
-  if (perspective)
-    axes.topRows<2>() /= w.norm();
-  if (std::abs(axes.determinant()) < 1e-18)
-    return false;
-  const Eigen::Matrix3d back = axes.inverse();
-
-  Eigen::Matrix3d start = Eigen::Matrix3d::Zero(); // of the point, in x, y, 1
-  Eigen::Matrix3d along = Eigen::Matrix3d::Zero();
-  start.col(2) = eye;
-  if (perspective) {
-    along = back;
-  } else {
-    start.leftCols<2>() = back.leftCols<2>();
-    const Eigen::Vector2d middle = (now * eye.homogeneous()).head<2>();
-    start.col(2) -= back.leftCols<2>() * middle;
-    along.col(2) = back.col(2);
-  }
+  Eigen::Matrix3d start = lines->start; // of the point, in the world
+  start.col(2) += motion.eye.toEigen().cast<double>();
 
   Eigen::Matrix<double, 3, 4> clip; // rows x, y, w
   clip << before.row(0), before.row(1), before.row(3);
   Eigen::Matrix3d from = clip.leftCols<3>() * start;
   from.col(2) += clip.col(3);
-  const Eigen::Matrix3d to = clip.leftCols<3>() * along;
+  const Eigen::Matrix3d to = clip.leftCols<3>() * lines->along;
   for (int row = 0; row < 3; ++row)
     for (int column = 0; column < 3; ++column) {
       block.start[row][column] = static_cast<float>(from(row, column));

@@ -13,8 +13,8 @@
 
 #if defined(PH_SURFACE_LIT) || defined(PH_SURFACE_PBR)
 #define PH_SURFACE_SHADED 1
-// The shadow atlas and the cookie atlas are the last two samplers each shaded
-// variant declares, so where they land depends on how many maps come before
+// The shadow atlas, the cookie atlas and the view's occlusion are the last three
+// samplers each shaded variant declares, so where they land depends on how many maps come before
 // them. Lit has three, PBR has five plus the environment's two.
 #ifdef PH_SURFACE_PBR
 #define PH_IRRADIANCE_TEX_REG t5
@@ -25,11 +25,15 @@
 #define PH_SHADOW_SMP_REG s7
 #define PH_COOKIE_TEX_REG t8
 #define PH_COOKIE_SMP_REG s8
+#define PH_OCCLUSION_TEX_REG t9
+#define PH_OCCLUSION_SMP_REG s9
 #else
 #define PH_SHADOW_TEX_REG t3
 #define PH_SHADOW_SMP_REG s3
 #define PH_COOKIE_TEX_REG t4
 #define PH_COOKIE_SMP_REG s4
+#define PH_OCCLUSION_TEX_REG t5
+#define PH_OCCLUSION_SMP_REG s5
 #endif
 #ifdef PH_SURFACE_PBR
 #include "pbr_surface.hlsli"
@@ -238,6 +242,8 @@ float4 main(Input input) : SV_Target
     float specularStrength = litParams.x;
     float shininess = max(litParams.y, 1.0);
 
+    const float open = phAmbientOcclusion(input.worldPos);
+    const float lamp = phLampOcclusion(open);
     float3 Lo = (float3)0.0;
     for (int i = 0; i < lightCount.x; ++i)
     {
@@ -256,10 +262,10 @@ float4 main(Input input) : SV_Target
         float3 H = normalize(V + light.L);
         float spec = pow(max(dot(N, H), 0.0), shininess) * specularStrength;
 
-        Lo += (albedo + (float3)spec) * light.radiance * NdotL * shadow;
+        Lo += (albedo + (float3)spec) * light.radiance * (NdotL * shadow * lamp);
     }
 
-    float3 ambient = ambientColor.rgb * albedo;
+    float3 ambient = ambientColor.rgb * albedo * open;
     float3 emissive = surfaceEmissive(uv, emissionColor.rgb, litParams.z,
                                       flags.z != 0);
     return float4(phFogged(ambient + Lo + emissive, input.worldPos), alpha);

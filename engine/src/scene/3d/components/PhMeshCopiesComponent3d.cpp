@@ -556,10 +556,13 @@ uint64_t PhMeshCopiesComponent3d::depthSignature() const {
 
 void PhMeshCopiesComponent3d::renderDepth3d(
     const PhDepthRender3dContext &context) {
-  if (const auto shape = _impl->shape(); _impl->castShadows && shape)
-    phDrawMeshDepth(context.commandBuffer, shape->view(),
-                    context.viewProjection, _impl->copies.placements(),
-                    [this](size_t slot) { return _impl->materialAt(slot); });
+  if (const auto shape = _impl->shape();
+      (_impl->castShadows || context.forView) && shape)
+    phDrawMeshDepth(
+        context.commandBuffer, shape->view(), context.viewProjection,
+        _impl->copies.placements(),
+        [this](size_t slot) { return _impl->materialAt(slot); },
+        context.forView);
 }
 
 PhAABB PhMeshCopiesComponent3d::worldBounds() const {

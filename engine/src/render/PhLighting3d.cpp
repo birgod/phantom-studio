@@ -88,6 +88,24 @@ void phPackLighting(const PhFrameLighting *lighting, PhLightUniformBlock &out) {
     }
   }
 
+  if (const PhOcclusionRenderData *occlusion = lighting->occlusion;
+      occlusion && occlusion->texture && occlusion->sampler) {
+    constexpr int kRows[] = {0, 1, 3};
+    for (int row = 0; row < 3; ++row)
+      for (int column = 0; column < 4; ++column)
+        out.occlusionView[row][column] =
+            occlusion->viewProjection(kRows[row], column);
+    const PhVector3f &ahead = occlusion->ahead;
+    out.occlusionView[3][0] = ahead.x();
+    out.occlusionView[3][1] = ahead.y();
+    out.occlusionView[3][2] = ahead.z();
+    out.occlusionView[3][3] = -ahead.dot(occlusion->eye);
+    out.occlusionParams[0] = static_cast<float>(occlusion->width);
+    out.occlusionParams[1] = static_cast<float>(occlusion->height);
+    out.occlusionParams[2] = occlusion->radius;
+    out.occlusionParams[3] = occlusion->direct;
+  }
+
   out.shadowParams[0] = lighting->shadowTexelSize;
   out.shadowParams[1] = static_cast<float>(lighting->shadowTilesPerSide);
 }

@@ -7,6 +7,8 @@
 #define PH_SHADOW_SMP_REG s0
 #define PH_COOKIE_TEX_REG t1
 #define PH_COOKIE_SMP_REG s1
+#define PH_OCCLUSION_TEX_REG t2
+#define PH_OCCLUSION_SMP_REG s2
 #include "environment.hlsli"
 #include "lighting.hlsli"
 
@@ -43,7 +45,10 @@ float4 main(Input input) : SV_Target
                        ? environmentTint.rgb * environmentParams.x
                        : ambientColor.rgb;
     float open = phLuminance(unlit);
-    float shaded = open;
+    // Also what stands on it keeps from it of the light from all round.
+    const float occlusion = phAmbientOcclusion(input.worldPos);
+    const float lamp = phLampOcclusion(occlusion);
+    float shaded = open * occlusion;
     for (int i = 0; i < lightCount.x; ++i)
     {
         PhLightSample light;
@@ -54,7 +59,7 @@ float4 main(Input input) : SV_Target
             continue;
         float arriving = phLuminance(light.radiance) * NdotL;
         open += arriving;
-        shaded += arriving * phShadowFactor(i, input.worldPos, NdotL);
+        shaded += arriving * lamp * phShadowFactor(i, input.worldPos, NdotL);
     }
     if (open <= 1e-6)
         return (float4)0.0;

@@ -2,7 +2,7 @@
 #define PH_LIGHTING_HLSLI
 
 // Scene lighting, shared by every built-in surface shader.
-// Must match PhLightUniformBlock in PhLighting3d.hpp (std140, 1872 bytes).
+// Must match PhLightUniformBlock in PhLighting3d.hpp (std140, 2464 bytes).
 
 #include "depthmap.hlsli"
 
@@ -44,6 +44,10 @@ cbuffer LightBlock : register(b1, space3)
     float4 lightBendPixel[PH_MAX_LIGHTS];
     float4 lightBendRadial[PH_MAX_LIGHTS];
     float4 lightBendRational[PH_MAX_LIGHTS];
+    // The world to x, y and w of the view, and to metres along it, by rows
+    float4 occlusionView[4];
+    // xy=the picture's size (0: no occlusion), z=metres, w=share of the lamps'
+    float4 occlusionParams;
 };
 
 // Every shadow map this frame, packed into tiles of one texture. Which slot it
@@ -58,6 +62,60 @@ SamplerState shadowAtlasSmp : register(PH_SHADOW_SMP_REG, space2);
 // Every image the frame's sources project, tiled the same way.
 Texture2D cookieAtlasMap : register(PH_COOKIE_TEX_REG, space2);
 SamplerState cookieAtlasSmp : register(PH_COOKIE_SMP_REG, space2);
+
+#ifdef PH_OCCLUSION_TEX_REG
+// How much of the light from all round there is at every other pixel of the
+// view, and how many metres along it that is (ambient_occlusion.frag.hlsl).
+Texture2D occlusionMap : register(PH_OCCLUSION_TEX_REG, space2);
+SamplerState occlusionSmp : register(PH_OCCLUSION_SMP_REG, space2);
+
+// That at a point of the view: 1 all of it. By the world, not by the pixel,
+// which an edge drawn by several samples does not say. What is nowhere near as
+// far as what was measured there -- something seen through, or left out of the
+// measuring -- gets all.
+float phAmbientOcclusion(float3 worldPos)
+{
+    if (occlusionParams.x < 0.5)
+        return 1.0;
+    const float4 at = float4(worldPos, 1.0);
+    const float metres = dot(occlusionView[3], at);
+    // A floor seen at a low angle is far from one pixel to the next.
+    const float slope = fwidth(metres);
+    const float w = dot(occlusionView[2], at);
+    if (w <= 0.0)
+        return 1.0;
+    const float2 screen =
+        float2(dot(occlusionView[0], at), dot(occlusionView[1], at)) / w;
+    const float2 pixel =
+        float2(screen.x + 1.0, 1.0 - screen.y) * 0.5 * occlusionParams.xy;
+    const float2 spot = (pixel - 0.5) * 0.5;
+    const int2 corner = int2(floor(spot));
+    const float2 between = spot - float2(corner);
+    const int2 last = (int2(occlusionParams.xy) + 1) / 2 - 1;
+    const float tolerance = max(occlusionParams.z * 0.25, metres * 0.02) + slope * 3.0;
+    float sum = 0.0;
+    float total = 0.0;
+    for (int i = 0; i < 4; ++i)
+    {
+        const int2 step = int2(i & 1, i >> 1);
+        const float2 there =
+            occlusionMap.Load(int3(clamp(corner + step, 0, last), 0)).rg;
+        const float2 share = lerp(1.0 - between, between, float2(step));
+        const float weight =
+            there.y <= 0.0 ? 0.0
+                           : share.x * share.y *
+                                 saturate(2.0 - 2.0 * abs(there.y - metres) /
+                                                    tolerance);
+        sum += there.x * weight;
+        total += weight;
+    }
+    return total > 1e-3 ? sum / total : 1.0;
+}
+
+// How much of a lamp's light there is where there is `open` of that from all
+// round.
+float phLampOcclusion(float open) { return lerp(1.0, open, occlusionParams.w); }
+#endif
 
 // Whether the scene has an environment lighting it, as opposed to the flat
 // ambient colour that stands in for one.

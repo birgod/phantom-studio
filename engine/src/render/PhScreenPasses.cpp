@@ -146,7 +146,10 @@ bool PhScreenPasses::ensure(std::unique_ptr<PhGpuTexture> &texture,
     return false;
   auto made = server->device()->newTexture();
   made->setFormat(format);
-  made->setUsage(PhGpuTextureUsage::ColorTarget | PhGpuTextureUsage::Sampler);
+  made->setUsage((format == PhGpuTextureFormat::D32F
+                      ? PhGpuTextureUsage::DepthStencilTarget
+                      : PhGpuTextureUsage::ColorTarget) |
+                 PhGpuTextureUsage::Sampler);
   made->setSize(width, height);
   if (!made->create())
     return false;

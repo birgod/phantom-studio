@@ -70,11 +70,23 @@ struct PhMotionBlurSettings {
   float maxBlur = 0.1f;
 };
 
-// What is done to a scene's picture after it is drawn. One left out costs
+// How much of the light from all round is kept from corners and creases.
+struct PhAmbientOcclusionSettings {
+  // Metres: what is further than this from a point keeps nothing from it.
+  float radius = 0.5f;
+  // An exponent: 1 is what is there, more than it darker.
+  float intensity = 1.0f;
+  // How much of it the lamps' light is kept out by too, 0..1. Strictly none:
+  // they have shadows. Some makes up for those that do not, or are coarse.
+  float directLight = 0.25f;
+};
+
+// What is done to a scene's picture beside drawing it. One left out costs
 // nothing and changes nothing. In what order they go is not a setting: most of
 // them are only right in one place. Those that go by the depth are done with
 // the view (PhScene3d), the others by PhPostProcessChain.
 struct PhPostEffects {
+  std::optional<PhAmbientOcclusionSettings> ambientOcclusion;
   std::optional<PhDepthOfFieldSettings> depthOfField;
   std::optional<PhMotionBlurSettings> motionBlur;
   std::optional<PhBloomSettings> bloom;

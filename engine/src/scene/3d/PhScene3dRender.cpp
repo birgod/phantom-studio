@@ -826,6 +826,22 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
       });
   const bool blurs = view.focus || view.motion;
 
+  // Not a face of a panorama: each would end at its own edges.
+  if (const auto &occlusion = _impl->frameEffects.ambientOcclusion;
+      occlusion && view.shadingMode == PhShadingMode::Full && !target.tile) {
+    if (!_impl->ambientOcclusion)
+      _impl->ambientOcclusion = std::make_unique<PhAmbientOcclusion>();
+    _impl->ambientOcclusion->render(
+        commandBuffer, *occlusion, view.viewProjection, view.cameraPosition,
+        static_cast<int>(viewport.w), static_cast<int>(viewport.h), [&] {
+          PhDepthRender3dContext depth{commandBuffer, view.viewProjection,
+                                       context.mode};
+          depth.forView = true;
+          renderDepthNode(rootNode(), depth);
+        });
+    lighting.occlusion = _impl->ambientOcclusion->data();
+  }
+
   // SDL samples no multisampled texture, so the depth comes from the opaque
   // things drawn once more, by one sample: into the target the real pass
   // resolves over.

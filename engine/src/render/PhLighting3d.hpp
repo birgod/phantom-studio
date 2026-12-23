@@ -103,6 +103,21 @@ struct PhLightRenderData {
   PhVector3f shadowTile = PhVector3f(0.0f, 0.0f, 1.0f);
 };
 
+// How much of the light from all round reaches what a view shows
+// (PhAmbientOcclusion): x of `texture`, at half the picture's size, with the
+// metres along the view it holds for in y.
+struct PhOcclusionRenderData {
+  PhGpuTexture *texture = nullptr;
+  PhGpuSampler *sampler = nullptr;
+  PhMatrix4f viewProjection = PhMatrix4f::Identity();
+  PhVector3f ahead{0.0f, 0.0f, 1.0f}; // the way the metres are along
+  PhVector3f eye{0.0f, 0.0f, 0.0f};
+  int width = 0; // the picture's
+  int height = 0;
+  float radius = 0.0f;
+  float direct = 0.0f; // how much of it holds for the lamps too
+};
+
 // Everything a frame is lit by. Collected once per view and handed to every
 // material through PhMaterialRenderContext.
 struct PhFrameLighting {
@@ -124,6 +139,8 @@ struct PhFrameLighting {
   // with no cookies binds a blank one.
   PhGpuTexture *cookieAtlas = nullptr;
   PhGpuSampler *cookieSampler = nullptr;
+  // Of the view being drawn, or null. Borrowed for the length of it.
+  const PhOcclusionRenderData *occlusion = nullptr;
   // One texel of the atlas, in uv, for the filter kernel to step by.
   float shadowTexelSize = 0.0f;
   // Tiles along one edge of the atlas: what turns "five tiles further on" into
@@ -162,8 +179,13 @@ struct PhLightUniformBlock {
   float bendPixel[PhFrameLighting::MaxLights][4];
   float bendRadial[PhFrameLighting::MaxLights][4];
   float bendRational[PhFrameLighting::MaxLights][4];
+  // A point of the world to x, y and w of the view, and to metres along it.
+  float occlusionView[4][4];
+  // xy = the picture's size (0 when there is no occlusion), z = metres,
+  // w = how much of it holds for the lamps.
+  float occlusionParams[4];
 };
-static_assert(sizeof(PhLightUniformBlock) == 2384,
+static_assert(sizeof(PhLightUniformBlock) == 2464,
               "PhLightUniformBlock must match LightBlock in lighting.hlsli");
 
 // A point light shines everywhere, so its map is six: one 90-degree view down

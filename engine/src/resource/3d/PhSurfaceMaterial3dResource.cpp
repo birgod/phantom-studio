@@ -30,6 +30,10 @@
 #include <string_view>
 #include <tuple>
 
+// What surface_lit declares, for a material that stands in for its own shader
+// with it (PhLitMaterial3dResource::fragmentSamplerCount).
+constexpr uint32_t kLitSamplers = 6;
+
 // Vertex uniform block, matching surface.vert.hlsl TransformBlock.
 struct SurfaceTransformBlock {
   float mvp[16];
@@ -334,7 +338,7 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
                          ? std::get<0>(key) == std::string("surface_lit")
                          : usesLighting();
     const uint32_t samplers =
-        substituted ? (lit ? 5u : 1u) : fragmentSamplerCount();
+        substituted ? (lit ? kLitSamplers : 1u) : fragmentSamplerCount();
     gpuShader->setVertexUniformBufferCount(vertexUniformBufferCount());
     gpuShader->setVertexSamplerCount(vertexSamplerCount());
     gpuShader->setVertexStorageBufferCount(placing == Placing::Placed ? 2 : 0);
@@ -578,25 +582,32 @@ void PhSurfaceMaterial3dResource::bindSceneLighting(
     }
   }
 
-  // The two atlases sit at the last slots the shader in use declares, shadow
-  // then cookie. A substituted shader declares its own count, not this
-  // material's. Only the shaded variants declare them at all -- an unlit
-  // surface never asks what reaches it.
+  // The two atlases and the view's occlusion sit at the last slots the shader
+  // in use declares: shadow, cookie, occlusion. A substituted shader declares
+  // its own count, not this material's. Only the shaded variants declare them
+  // at all -- an unlit surface never asks what reaches it.
   if (lit) {
-    const uint32_t count = substituted ? 5u : fragmentSamplerCount();
+    const uint32_t count = substituted ? kLitSamplers : fragmentSamplerCount();
     const PhFrameLighting *lighting = ctx.lighting;
-    // Both slots are declared and must be filled whether or not the frame has
-    // anything to put in them; the per-light flags are what keep an unwritten
-    // one out of the shading.
+    // All are declared and must be filled whether or not the frame has anything
+    // to put in them; what the block says is what keeps an unwritten one out of
+    // the shading.
     if (lighting && lighting->shadowAtlas && lighting->shadowSampler) {
-      cb.bindFragmentSampler(count - 2u, *lighting->shadowAtlas,
+      cb.bindFragmentSampler(count - 3u, *lighting->shadowAtlas,
                              *lighting->shadowSampler);
+    } else {
+      bindTexture(cb, count - 3u, nullptr);
+    }
+    if (lighting && lighting->cookieAtlas && lighting->cookieSampler) {
+      cb.bindFragmentSampler(count - 2u, *lighting->cookieAtlas,
+                             *lighting->cookieSampler);
     } else {
       bindTexture(cb, count - 2u, nullptr);
     }
-    if (lighting && lighting->cookieAtlas && lighting->cookieSampler) {
-      cb.bindFragmentSampler(count - 1u, *lighting->cookieAtlas,
-                             *lighting->cookieSampler);
+    if (const auto *occlusion = lighting ? lighting->occlusion : nullptr;
+        occlusion && occlusion->texture && occlusion->sampler) {
+      cb.bindFragmentSampler(count - 1u, *occlusion->texture,
+                             *occlusion->sampler);
     } else {
       bindTexture(cb, count - 1u, nullptr);
     }

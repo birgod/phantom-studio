@@ -17,6 +17,7 @@
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/3d/PhScene3dRenderer.hpp>
+#include <scene/3d/components/PhAmbientOcclusionComponent3d.hpp>
 #include <scene/3d/components/PhCameraComponent3d.hpp>
 #include <scene/3d/components/PhFogComponent3d.hpp>
 #include <scene/3d/components/PhLightComponent3d.hpp>
@@ -337,6 +338,35 @@ TEST_F(PhShaderGraphRender, APbrSurfaceIsThePbrMaterials) {
       EXPECT_GT(expected.r, 0.05f);
       EXPECT_COLOR(center(), expected.r, expected.g, expected.b);
     }
+}
+
+// With what stands beside it keeping light out too, which both read of the
+// view.
+TEST_F(PhShaderGraphRender, APbrSurfaceIsAsOccluded) {
+  auto *block = scene.rootNode()->addChild(std::make_unique<PhNode3d>("Block"));
+  block->transform().setPosition({0.55f, 0.5f, 0.0f});
+  auto mesh = std::make_shared<PhMeshComponent3d>();
+  mesh->setMesh(PhRef<PhMesh3dResource>(std::make_shared<PhMesh3dResource>(
+      PhPrimitiveMesh3d::makeBoxGeometry(1.0f, 1.0f, 4.0f))));
+  block->addComponent(std::move(mesh));
+  block->addComponent(std::make_shared<PhMeshRendererComponent3d>());
+  scene.setAmbientLight(PhColor(0.8f, 0.8f, 0.8f, 1.0f));
+
+  Drawing drawing;
+  auto *surface = drawing.add<PhShaderSurfaceNode>();
+  auto pbr = std::make_shared<PhPbrMaterial3dResource>();
+  surface->setBaseColor(PhColor(0.7f, 0.3f, 0.1f, 1.0f));
+  pbr->setBaseColor(surface->baseColor());
+  show(drawing);
+  ASSERT_TRUE(graph->program()) << graph->status().message;
+  const PhColor open = center();
+  auto occlusion = std::make_shared<PhAmbientOcclusionComponent3d>();
+  // As far as its top: from above that is all there is of it.
+  occlusion->setRadius(2.0f);
+  scene.rootNode()->addComponent(occlusion);
+  const PhColor expected = center(pbr);
+  EXPECT_LT(expected.r, open.r - 0.04f);
+  EXPECT_COLOR(center(), expected.r, expected.g, expected.b);
 }
 
 // One that blends fogs itself, one that covers is fogged with the picture.

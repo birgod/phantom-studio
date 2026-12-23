@@ -108,11 +108,9 @@ public:
 protected:
   std::optional<ShadowCutout> alphaSource() const override;
   const char *fragmentShaderName() const override { return "surface_pbr"; }
-  // Five material maps, the environment's irradiance and reflection, then the
-  // shadow atlas last.
-  // 5 material maps, the environment's 2, the shadow atlas and the cookie
-  // atlas.
-  uint32_t fragmentSamplerCount() const override { return 9; }
+  // 5 material maps, the environment's 2, the two atlases and the view's
+  // occlusion.
+  uint32_t fragmentSamplerCount() const override { return 10; }
   bool usesLighting() const override { return true; }
   bool usesEnvironment() const override { return true; }
   uint32_t environmentSamplerSlot() const override { return 5; }

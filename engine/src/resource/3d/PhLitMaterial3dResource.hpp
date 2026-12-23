@@ -61,9 +61,8 @@ public:
 protected:
   std::optional<ShadowCutout> alphaSource() const override;
   const char *fragmentShaderName() const override { return "surface_lit"; }
-  // Three material maps, then the shadow atlas last.
-  // 3 material maps, the shadow atlas and the cookie atlas.
-  uint32_t fragmentSamplerCount() const override { return 5; }
+  // 3 material maps, the two atlases and the view's occlusion.
+  uint32_t fragmentSamplerCount() const override { return 6; }
   bool usesLighting() const override { return true; }
   void bindParameters(PhGpuCommandBuffer &cb,
                       const PhMaterialRenderContext &ctx) override;

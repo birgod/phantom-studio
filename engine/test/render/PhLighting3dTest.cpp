@@ -205,6 +205,18 @@ TEST(PhLighting3dTest, PackingCapsAtMaxLights) {
   EXPECT_EQ(block.count[0], static_cast<int32_t>(PhFrameLighting::MaxLights));
 }
 
+// Without a texture there is none: the shader goes by the size alone.
+TEST(PhLighting3dTest, PacksOcclusionOnlyWithItsTexture) {
+  PhOcclusionRenderData occlusion;
+  occlusion.width = 640;
+  occlusion.height = 480;
+  PhFrameLighting lighting;
+  lighting.occlusion = &occlusion;
+  PhLightUniformBlock block{};
+  phPackLighting(&lighting, block);
+  EXPECT_FLOAT_EQ(block.occlusionParams[0], 0.0f);
+}
+
 TEST(PhLighting3dTest, NullLightingPacksAsUnlit) {
   PhLightUniformBlock block{};
   block.count[0] = 5;
