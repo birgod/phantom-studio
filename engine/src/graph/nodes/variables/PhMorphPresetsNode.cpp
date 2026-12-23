@@ -128,6 +128,7 @@ void PhMorphPresetsNode::process() {
 PH_REGISTRATION {
   using N = PhMorphPresetsNode;
   PhEnum<PhPresetMorphMode>("PresetMorphMode")
+      .module("Graph")
       .value("Position", PhPresetMorphMode::Position)
       .value("Weights", PhPresetMorphMode::Weights);
   PhType<N>("MorphPresetsNode")
