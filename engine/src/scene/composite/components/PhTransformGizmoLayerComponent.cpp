@@ -268,6 +268,12 @@ PhMatrix4f parentWorldOf(const PhLayer &node) {
   return node.parent() ? node.parent()->worldMatrix() : PhMatrix4f::Identity();
 }
 
+// A locked layer, one whose transform is locked, or one that a layout places is
+// not moved here.
+bool holdsStill(const PhLayer &layer) {
+  return layer.isTransformLockedInHierarchy() || layer.isPlaced();
+}
+
 } // namespace
 
 PhLayer *
@@ -283,8 +289,8 @@ bool PhTransformGizmoLayerComponent::Impl::selectionContains(
     return true;
   for (const auto &id : selection)
     if (auto *node = resolve(leader, id);
-        node && node != &leader && node->isShown() &&
-        !node->isTransformLockedInHierarchy() && node->containsPoint(point))
+        node && node != &leader && node->isShown() && !holdsStill(*node) &&
+        node->containsPoint(point))
       return true;
   return false;
 }
@@ -321,7 +327,7 @@ void PhTransformGizmoLayerComponent::Impl::gatherFollowers(PhLayer &leader,
     // A node under another that moves is carried by it; one above the gizmo's
     // own would carry that one along a second time.
     if (isAncestor(&leader, node) || isAncestor(node, &leader) ||
-        node->isTransformLockedInHierarchy() ||
+        holdsStill(*node) ||
         std::ranges::any_of(nodes, [&](const PhLayer *other) {
           return isAncestor(other, node);
         }))
@@ -604,8 +610,7 @@ PhTransformGizmoLayerComponent::hitTestGizmo(const PhVector2f &vpMouse) const {
 // Event handling
 // ---------------------------------------------------------------------------
 bool PhTransformGizmoLayerComponent::onEvent(const PhEvent &event) {
-  // A locked node, or one whose transform is locked, is not moved here.
-  if (auto *node = layer(); node && node->isTransformLockedInHierarchy())
+  if (auto *node = layer(); node && holdsStill(*node))
     return false;
   if (auto *e = std::get_if<PhMouseButtonEvent>(&event))
     return onMouseButton(*e);

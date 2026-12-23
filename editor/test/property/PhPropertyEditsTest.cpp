@@ -58,6 +58,7 @@
 #include <scene/composite/components/PhCanvasLayerComponent.hpp>
 #include <scene/composite/components/PhCanvasSourceLayerComponent.hpp>
 #include <scene/composite/components/PhGuideLayerComponent.hpp>
+#include <scene/composite/components/PhLayoutLayerComponent.hpp>
 #include <scene/composite/components/PhMediaPlayerLayerComponent.hpp>
 #include <scene/composite/components/PhShaderGraphLayerComponent.hpp>
 #include <scene/composite/components/PhWarpLayerComponent.hpp>
@@ -1505,6 +1506,61 @@ TEST_F(PhPropertyEditsTest, ACopiedReferenceLinksAnotherRow) {
   }
   commands->clear();
   runtime->setThreaded(false);
+  scenes->unregisterScene(sceneName);
+}
+
+// Where a layout has a layer is shown, and no edit of it is taken; taken out of
+// the layout, the layer is where it was, and is edited as before.
+TEST_F(PhPropertyEditsTest, ALayoutsPlaceIsShownAndNotEdited) {
+  auto *scenes = PhEngine::instance().findSubsystem<PhSceneServer>();
+  ASSERT_NE(scenes, nullptr);
+  constexpr auto sceneName = "property-layout-test";
+  auto scene = std::make_shared<PhSceneComposite>();
+  auto *row = scene->createLayer("Row");
+  row->setSize({200.0f, 100.0f});
+  auto layout = std::make_shared<PhLayoutLayerComponent>();
+  layout->setPadding({0.0f, 0.0f});
+  row->addComponent(layout);
+  auto *child = row->createChild("Child");
+  child->setSize({30.0f, 40.0f});
+  child->setPosition({5.0f, 6.0f});
+  ASSERT_TRUE(scenes->registerScene(sceneName, scene));
+  auto runtime = scenes->findRuntimeForSceneId(scene->id());
+  ASSERT_NE(runtime, nullptr);
+  auto *commands = PhEngine::instance().findSubsystem<PhCommandServer>();
+  ASSERT_NE(commands, nullptr);
+  scene->load();
+  runtime->update();
+
+  PhSelectionModel selection;
+  selection.pick(PhSelectionModel::Kind::Node, scene->id(),
+                 std::vector<std::string>{child->id()}, PhSelectOp::Replace);
+  PhPropertyModel model;
+  model.setCommandServer(commands);
+  model.setSelection(selection.current());
+  const auto size = [&] { return rowNamed(model.transformRows(), "size"); };
+  EXPECT_TRUE(size().value("decided").toBool());
+  EXPECT_FLOAT_EQ(size().value("value").toMap().value("x").toFloat(), 200.0f);
+  EXPECT_TRUE(
+      rowNamed(model.transformRows(), "position").value("decided").toBool());
+  EXPECT_FALSE(
+      rowNamed(model.transformRows(), "rotation").value("decided").toBool());
+
+  const QVariantMap wanted{{"x", 77.0}, {"y", 88.0}};
+  model.setTransformProperty("size", wanted);
+  runtime->flush();
+  runtime->update();
+  EXPECT_EQ(child->ownSize(), PhVector2f(30.0f, 40.0f));
+
+  layout->setEnabled(false);
+  runtime->update();
+  model.setTransformProperty("size", wanted);
+  runtime->flush();
+  runtime->update();
+  EXPECT_EQ(child->size(), PhVector2f(77.0f, 88.0f));
+  EXPECT_EQ(child->position(), PhVector2f(5.0f, 6.0f));
+
+  commands->clear();
   scenes->unregisterScene(sceneName);
 }
 

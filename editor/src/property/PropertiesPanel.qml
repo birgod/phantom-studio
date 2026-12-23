@@ -879,7 +879,7 @@ Rectangle {
             Repeater {
                 model: propertyModel.hasNode ? propertyModel.transformRows : []
                 delegate: PropertyField {
-                    enabled: root.transformEditable
+                    enabled: root.transformEditable && modelData.decided !== true
                     prop: (modelData.expressions !== undefined
                            ? propertyModel.liveRows["node:" + modelData.name]
                            : undefined) ?? modelData

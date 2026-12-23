@@ -433,7 +433,7 @@ bool PhCropEditLayerComponent::onMouseButton(const PhMouseButtonEvent &e) {
   // Back to where the drag began, so the commands carry the whole change and
   // undo returns to it.
   crop->setCrop(d.startCrop);
-  if (drag == Impl::Drag::Edges) {
+  if (drag == Impl::Drag::Edges && !node->isPlaced()) {
     node->setSize(d.startSize);
     node->setPosition(d.startPosition);
   }
@@ -528,6 +528,9 @@ bool PhCropEditLayerComponent::onMouseMove(const PhMouseMoveEvent &e) {
   const PhVector2f pivotLocal(x0 + d.pivot.x() * window.width(),
                               y0 + d.pivot.y() * window.height());
   crop->setCrop(d.startFrame.cropFor(window));
+  // Where a layout places it, it stays.
+  if (node->isPlaced())
+    return true;
   node->setSize(
       {d.startSize.x() * window.width(), d.startSize.y() * window.height()});
   node->setPosition(transformPoint2d(

@@ -15,6 +15,7 @@
 #include "resource/procedure/PhProcedureResource.hpp"
 #include "scene/PhSceneObjectDirectory.hpp"
 #include "scene/PhSceneServer.hpp"
+#include "scene/composite/PhLayer.hpp"
 #include "script/PhScriptCreate.hpp"
 #include "settings/PhEditorUiState.hpp"
 #include <PhEngine.hpp>
@@ -5496,14 +5497,23 @@ QVariantList buildComponentSnapshot(const PhSceneObjectDirectory &directory,
 // The Transform card's rows: the properties the node's type names
 // (PhMeta::TransformProperties), in that order, out of `rows` -- the rows of
 // the node's type and the kinds it derives from.
-QVariantList pickTransformRows(const PhTypeInfo *type,
-                               const QVariantList &rows) {
+// Those in `decided` say so: a layout has them, and no edit takes.
+QVariantList pickTransformRows(const PhTypeInfo *type, const QVariantList &rows,
+                               const std::vector<std::string> &decided) {
   QVariantList picked;
   for (const std::string &name : phNodeTransformProperties(type)) {
     const QString wanted = QString::fromStdString(name);
     for (const QVariant &row : rows)
-      if (row.toMap().value("name").toString() == wanted) {
-        picked.append(row);
+      if (QVariantMap fields = row.toMap();
+          fields.value("name").toString() == wanted) {
+        if (std::ranges::find(decided, name) != decided.end()) {
+          fields["decided"] = true;
+          QVariantMap meta = fields["meta"].toMap();
+          meta["description"] =
+              QObject::tr("The Layout this layer is in decides it.");
+          fields["meta"] = meta;
+        }
+        picked.append(fields);
         break;
       }
   }
@@ -5571,7 +5581,10 @@ NodeSnapshot buildNodeSnapshot(PhSceneNode *node) {
   QVariantList rows;
   for (PhTypeInfo *kind : nodeKindChain(type))
     rows.append(phReflectedPropertiesFor(type->castTo(node, kind), kind));
-  snapshot.transformRows = pickTransformRows(type, rows);
+  const auto *layer = dynamic_cast<const PhLayer *>(node);
+  snapshot.transformRows = pickTransformRows(
+      type, rows,
+      layer ? layer->placedProperties() : std::vector<std::string>{});
   snapshot.components = buildComponentSnapshot(node);
   for (const PhAbsentComponent &absent : node->absentComponents())
     snapshot.absentComponents.append(
@@ -5598,7 +5611,8 @@ buildNodeSnapshot(const PhSceneObjectDirectory &directory,
   QVariantList rows;
   for (PhTypeInfo *kind : nodeKindChain(type))
     rows.append(phReflectedPropertiesFor(*entry, kind));
-  snapshot.transformRows = pickTransformRows(type, rows);
+  snapshot.transformRows =
+      pickTransformRows(type, rows, entry->decidedProperties);
   snapshot.components = buildComponentSnapshot(directory, nodeId);
   for (const PhSceneAbsentComponent &absent : entry->absentComponents)
     snapshot.absentComponents.append(absentComponentCard(absent.typeName));

@@ -5,6 +5,7 @@
 #include "reflection/PhReflection.hpp"
 #include "scene/PhSceneMeta.hpp"
 #include "scene/composite/PhLayerComponent.hpp"
+#include "serialization/PhReflectionArchive.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -19,6 +20,18 @@ struct PhLayer::Impl {
   bool sizeAuthored = false;
   PhVector2f pivot{0.5f, 0.5f};
   float opacity = 1.0f;
+
+  // By a layout; and what is shown with it, the layer's own without.
+  std::optional<PhLayerPlacement> placement;
+  PhVector2f shownPosition = position;
+  PhVector2f shownSize = size;
+
+  void show() {
+    shownPosition = placement ? placement->position : position;
+    shownSize = placement ? PhVector2f{placement->width.value_or(size.x()),
+                                       placement->height.value_or(size.y())}
+                          : size;
+  }
 };
 
 PhLayer::PhLayer() : PhLayer("Layer") {}
@@ -47,16 +60,78 @@ PhLayer::makeComponent(const std::string &typeName) const {
   return made && acceptsComponent(*made) ? made : nullptr;
 }
 
-void PhLayer::onParentChanged() { applyPreferredSize(); }
+void PhLayer::onParentChanged() {
+  // Another's layout may place it from here on, or none.
+  setPlacement(std::nullopt);
+  applyPreferredSize();
+}
 
 void PhLayer::onComponentAdded(PhComponent &) { applyPreferredSize(); }
 
-const PhVector2f &PhLayer::position() const { return _impl->position; }
+void PhLayer::setPlacement(const std::optional<PhLayerPlacement> &placement) {
+  if (_impl->placement == placement)
+    return;
+  const PhVector2f position = _impl->shownPosition;
+  const PhVector2f size = _impl->shownSize;
+  _impl->placement = placement;
+  _impl->show();
+  if (_impl->shownPosition != position)
+    notifyPropertyChanged("position");
+  if (_impl->shownSize != size)
+    notifyPropertyChanged("size");
+}
+
+const std::optional<PhLayerPlacement> &PhLayer::placement() const {
+  return _impl->placement;
+}
+const PhVector2f &PhLayer::ownPosition() const { return _impl->position; }
+const PhVector2f &PhLayer::ownSize() const { return _impl->size; }
+
+bool PhLayer::isPropertyLocked(std::string_view name) const {
+  if (PhSceneNode::isPropertyLocked(name))
+    return true;
+  if (!_impl->placement)
+    return false;
+  const auto placed = placedProperties();
+  return std::ranges::find(placed, name) != placed.end() ||
+         std::ranges::find(placed, name.substr(0, name.find('.'))) !=
+             placed.end();
+}
+
+std::vector<std::string> PhLayer::placedProperties() const {
+  const auto &placement = _impl->placement;
+  if (!placement)
+    return {};
+  if (placement->width && placement->height)
+    return {"position", "size"};
+  if (placement->width)
+    return {"position", "size.x"};
+  if (placement->height)
+    return {"position", "size.y"};
+  return {"position"};
+}
+
+void PhLayer::writeSavedState(PhArchive &node,
+                              const PhArchiveRefResolver &refs) const {
+  if (!_impl->placement)
+    return;
+  PhLayer own;
+  own.setPosition(_impl->position);
+  own.setSize(_impl->size);
+  const PhArchive written = PhReflectionArchive::save(
+      &own, PhTypeRegistry::getType<PhLayer>(), &refs);
+  for (const char *name : {"position", "size"})
+    if (const PhArchive *value = written.find(name))
+      node[name] = *value;
+}
+
+const PhVector2f &PhLayer::position() const { return _impl->shownPosition; }
 void PhLayer::setPosition(const PhVector2f &pos) {
   if (fuzzyEqual(_impl->position.x(), pos.x()) &&
       fuzzyEqual(_impl->position.y(), pos.y()))
     return;
   _impl->position = pos;
+  _impl->show();
   notifyPropertyChanged("position");
 }
 float PhLayer::rotation() const { return _impl->rotation; }
@@ -74,7 +149,7 @@ void PhLayer::setScale(const PhVector2f &s) {
   _impl->scale = s;
   notifyPropertyChanged("scale");
 }
-const PhVector2f &PhLayer::size() const { return _impl->size; }
+const PhVector2f &PhLayer::size() const { return _impl->shownSize; }
 bool PhLayer::hasAuthoredSize() const { return _impl->sizeAuthored; }
 
 void PhLayer::setSizeIfUnauthored(const PhVector2f &sz) {
@@ -82,6 +157,7 @@ void PhLayer::setSizeIfUnauthored(const PhVector2f &sz) {
                               fuzzyEqual(_impl->size.y(), sz.y())))
     return;
   _impl->size = sz;
+  _impl->show();
   notifyPropertyChanged("size");
 }
 
@@ -107,7 +183,16 @@ void PhLayer::applyPreferredSize() {
     }
   }
 }
-void PhLayer::setSize(const PhVector2f &sz) {
+void PhLayer::setSize(const PhVector2f &chosen) {
+  PhVector2f sz = chosen;
+  // A side a layout decides comes back as it was read, when the other is
+  // edited: that is no choice of it.
+  if (const auto &placement = _impl->placement) {
+    if (placement->width && fuzzyEqual(*placement->width, sz.x()))
+      sz.x() = _impl->size.x();
+    if (placement->height && fuzzyEqual(*placement->height, sz.y()))
+      sz.y() = _impl->size.y();
+  }
   // Marked before the early-out: asking for the size it already has is still
   // choosing it, and a node saved at exactly the default would otherwise look
   // unchosen when it came back.
@@ -116,6 +201,7 @@ void PhLayer::setSize(const PhVector2f &sz) {
       fuzzyEqual(_impl->size.y(), sz.y()))
     return;
   _impl->size = sz;
+  _impl->show();
   notifyPropertyChanged("size");
 }
 const PhVector2f &PhLayer::pivot() const { return _impl->pivot; }
@@ -137,7 +223,7 @@ void PhLayer::setOpacity(float v) {
 PhMatrix4f PhLayer::worldMatrix() const {
   float rad = deg2rad(_impl->rotation);
   Eigen::Affine3f local =
-      Eigen::Translation3f(_impl->position.x(), _impl->position.y(), 0.0f) *
+      Eigen::Translation3f(position().x(), position().y(), 0.0f) *
       Eigen::AngleAxisf(rad, Eigen::Vector3f::UnitZ()) *
       Eigen::Scaling(_impl->scale.x(), _impl->scale.y(), 1.0f);
   PhMatrix4f localMat(local.matrix());
@@ -148,13 +234,13 @@ PhMatrix4f PhLayer::worldMatrix() const {
 
 PhMatrix4f PhLayer::renderMatrix() const {
   Eigen::Affine3f geom =
-      Eigen::Scaling(_impl->size.x(), _impl->size.y(), 1.0f) *
+      Eigen::Scaling(size().x(), size().y(), 1.0f) *
       Eigen::Translation3f(-_impl->pivot.x(), -_impl->pivot.y(), 0.0f);
   return worldMatrix() * PhMatrix4f(geom.matrix());
 }
 
 PhRectf PhLayer::localBounds() const {
-  const auto &sz = _impl->size;
+  const auto &sz = _impl->shownSize;
   const auto &piv = _impl->pivot;
   return PhRectf(-piv.x() * sz.x(), -piv.y() * sz.y(), sz.x(), sz.y());
 }

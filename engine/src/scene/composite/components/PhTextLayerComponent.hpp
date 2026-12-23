@@ -64,6 +64,8 @@ public:
   PhMaterial2d *material() const override;
 
   void onUpdateContent() override;
+  // It is as large as what is written.
+  bool keepsLayerSize() const override { return true; }
   void onLoad() override;
 
 protected:

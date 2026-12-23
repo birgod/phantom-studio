@@ -7,10 +7,21 @@
 #include "scene/PhSceneNode.hpp"
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 class PhLayerComponent;
+
+// Where a layout (PhLayoutLayerComponent) has a layer, and what it makes of its
+// size: a side it does not say is the layer's own.
+struct PH_API PhLayerPlacement {
+  PhVector2f position{0.0f, 0.0f};
+  std::optional<float> width;
+  std::optional<float> height;
+  bool operator==(const PhLayerPlacement &) const = default;
+};
 
 /**
  * @brief A layer of a composite scene
@@ -44,6 +55,23 @@ protected:
   void onComponentAdded(PhComponent &component) override;
 
 public:
+  // The layer's own position and size, not the layout's.
+  void writeSavedState(PhArchive &node,
+                       const PhArchiveRefResolver &refs) const override;
+  // What a layout decides is not for an editor to change either.
+  bool isPropertyLocked(std::string_view name) const override;
+
+  // Placed by its parent's layout: position() and size() are then the layout's.
+  // What is set meanwhile is the layer's own, which is what is saved and what
+  // it goes back to once nothing places it (nullopt).
+  void setPlacement(const std::optional<PhLayerPlacement> &placement);
+  const std::optional<PhLayerPlacement> &placement() const;
+  bool isPlaced() const { return placement().has_value(); }
+  // What that decides, by the names an edit has: "position", "size.x".
+  std::vector<std::string> placedProperties() const;
+  const PhVector2f &ownPosition() const;
+  const PhVector2f &ownSize() const;
+
   PhLayer();
   explicit PhLayer(const std::string &name);
   ~PhLayer() override;

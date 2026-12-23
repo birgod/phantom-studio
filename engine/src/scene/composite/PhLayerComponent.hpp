@@ -70,4 +70,8 @@ public:
   // author, a drag, or a restored scene -- is never overwritten, so this can
   // be opinionated without being in the way.
   virtual PhVector2f preferredLayerSize() const { return {0.0f, 0.0f}; }
+
+  // Whether the layer's size is what this component holds, always (a text's
+  // is its letters'). A layout then places the layer and leaves its size.
+  virtual bool keepsLayerSize() const { return false; }
 };

@@ -23,6 +23,7 @@
 #include "scene/PhScene.hpp"
 #include "scene/PhSceneMeta.hpp"
 #include "scene/PhSceneNode.hpp"
+#include "scene/composite/PhLayer.hpp"
 #include "scene/graph/PhGraphScene.hpp"
 #include "scripting/PhScriptHost.hpp"
 #include "scripting/PhScriptSource.hpp"
@@ -324,6 +325,8 @@ PhSceneObjectDirectoryEntry describeSceneObject(const PhObject &object) {
   if (auto *node = dynamic_cast<const PhSceneNode *>(&object)) {
     entry.objectKind = PhSceneObjectKind::Node;
     entry.transformLocked = node->isTransformLocked();
+    if (const auto *layer = dynamic_cast<const PhLayer *>(node))
+      entry.decidedProperties = layer->placedProperties();
     if (auto *parent = node->parentNode())
       entry.parentId = parent->id();
     entry.active = node->isActive();
@@ -434,6 +437,8 @@ PH_REGISTRATION {
       .property("scriptClass", &PhSceneObjectDirectoryEntry::scriptClass)
       .property("editableProperties",
                 &PhSceneObjectDirectoryEntry::editableProperties)
+      .property("decidedProperties",
+                &PhSceneObjectDirectoryEntry::decidedProperties)
       .property("properties", &PhSceneObjectDirectoryEntry::propertyValues)
       .property("unsupportedFeature",
                 &PhSceneObjectDirectoryEntry::unsupportedFeature)

@@ -59,6 +59,9 @@ struct PH_API PhSceneObjectDirectoryEntry {
   std::string typeName;
   std::string tag;
   std::vector<std::string> editableProperties;
+  // Of a node's transform, what something else decides now ("size.x": a layout
+  // the layer is in), so that no edit takes.
+  std::vector<std::string> decidedProperties;
   std::unordered_map<std::string, PhVariant> propertyValues;
   // Dropdown choices for properties that declare a PhMeta::OptionsMethod,
   // resolved here because only the runtime thread may call into the live
