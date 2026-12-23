@@ -189,6 +189,8 @@ bool PhPreviewServer::initialize() {
                    std::make_shared<PhMaterialPreviewProvider>());
   registerProvider("LayerShaderResource",
                    std::make_shared<PhLayerShaderPreviewProvider>());
+  registerProvider("ParticleGraphResource",
+                   std::make_shared<PhParticlePreviewProvider>());
   registerProvider("ParticleResource",
                    std::make_shared<PhParticlePreviewProvider>());
   registerProvider("LensResource", std::make_shared<PhLensPreviewProvider>());

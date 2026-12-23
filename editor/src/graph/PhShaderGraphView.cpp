@@ -8,8 +8,10 @@
 #include <resource/3d/PhGraphMaterial3dResource.hpp>
 #include <resource/PhResourceServer.hpp>
 #include <resource/graph/PhLayerShaderResource.hpp>
+#include <resource/graph/PhParticleGraphResource.hpp>
 #include <resource/graph/PhShaderGraphResource.hpp>
 #include <scene/3d/PhMaterial3dPreview.hpp>
+#include <scene/3d/PhScene3dPreview.hpp>
 #include <scene/composite/PhLayerShaderPreview.hpp>
 
 namespace {
@@ -52,6 +54,8 @@ void PhShaderGraphView::setGraph(const std::string &assetId) {
   _layerShader = std::dynamic_pointer_cast<PhLayerShaderResource>(_graph);
   if (!_layerShader)
     _layer.reset();
+  _particleGraph = std::dynamic_pointer_cast<PhParticleGraphResource>(_graph);
+  _particles.reset();
   emit changed();
 }
 
@@ -71,18 +75,30 @@ void PhShaderGraphView::poll() {
   const auto program = _graph->program();
   if (!program)
     return;
-  if (program != _drawn ||
-      (program->usesTime && _sinceDrawn.elapsed() >= kLiveEveryMs)) {
+  const bool another = program != _drawn;
+  if (another || ((program->usesTime || _particleGraph) &&
+                  _sinceDrawn.elapsed() >= kLiveEveryMs)) {
     _drawn = program;
+    // They may go somewhere else now: found again where they are.
+    if (another && _particleGraph) {
+      if (!_particles)
+        _particles = std::make_unique<PhScene3dPreview>();
+      _particles->openParticleGraph(_particleGraph);
+      _sinceOpened.start();
+    }
     render();
   }
 }
 
 void PhShaderGraphView::rotate(qreal dx, qreal dy) {
-  if (!_ball || !_drawn)
+  if ((!_ball && !_particles) || !_drawn)
     return;
-  _ball->rotate(static_cast<float>(dx) * kRadiansPerPixel,
-                static_cast<float>(dy) * kRadiansPerPixel);
+  const float yaw = static_cast<float>(dx) * kRadiansPerPixel;
+  const float pitch = static_cast<float>(dy) * kRadiansPerPixel;
+  if (_ball)
+    _ball->rotate(yaw, pitch);
+  else
+    _particles->rotate(yaw, pitch);
   render();
 }
 
@@ -97,6 +113,10 @@ void PhShaderGraphView::render() {
     if (!_layer)
       _layer = std::make_unique<PhLayerShaderPreview>();
     frame = _layer->render(_layerShader, kLayerWidth);
+  } else if (_particles) {
+    _particles->setTime(_particles->stillTime() +
+                        double(_sinceOpened.elapsed()) * 1e-3);
+    frame = _particles->render(kBallSize);
   }
   if (!frame || frame->height() == 0)
     return;

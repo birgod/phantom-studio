@@ -1,4 +1,9 @@
-// Gradient noise in space, for what includes particle_hash.hlsli.
+#ifndef PH_GRADIENT_NOISE_HLSLI
+#define PH_GRADIENT_NOISE_HLSLI
+
+// Gradient noise in space.
+
+#include "particle_hash.hlsli"
 
 float3 gradientOf(uint h)
 {
@@ -54,3 +59,5 @@ float3 curl(float3 p, float moved)
     return cross(noiseSlope(p + float3(0, moved, 0)),
                  noiseSlope(p.yzx + float3(31.7 - moved, 47.3, 19.1)));
 }
+
+#endif // PH_GRADIENT_NOISE_HLSLI

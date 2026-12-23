@@ -13,8 +13,8 @@
 
 // A graph asset that is made into a shader. What it is the shader of is the
 // subclass's to say (PhShaderGraphResource: a 3D surface,
-// PhLayerShaderResource: a 2D layer); how it gets one is the same for all, and
-// here.
+// PhLayerShaderResource: a 2D layer, PhParticleGraphResource: how particles
+// move); how it gets one is the same for all, and here.
 //
 // The shader is compiled by a plugin (PhShaderGraphCompiler) as the graph is
 // edited, off the engine's thread, and kept in the project's .phantom folder.

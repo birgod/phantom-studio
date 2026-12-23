@@ -11,6 +11,7 @@
 #include "resource/3d/PhSceneContainer3dResource.hpp"
 #include "resource/PhResourceServer.hpp"
 #include "resource/animation/PhAnimationClipResource.hpp"
+#include "resource/graph/PhParticleGraphResource.hpp"
 #include "resource/particle/PhParticleResource.hpp"
 #include "resource/texture/PhTextureResource.hpp"
 #include "scene/3d/PhNode3d.hpp"
@@ -311,6 +312,26 @@ bool PhScene3dPreview::openParticles(
   return true;
 }
 
+bool PhScene3dPreview::openParticleGraph(
+    std::shared_ptr<PhParticleGraphResource> graph) {
+  if (!graph) {
+    close();
+    return false;
+  }
+  PhParticleSettings settings;
+  settings.rate = 2000.0f;
+  settings.lifetime = PhVector2f(1.5f, 3.0f);
+  settings.shape = PhParticleShape::Sphere;
+  settings.shapeSize = PhVector3f(0.5f, 0.5f, 0.5f);
+  settings.speed = PhVector2f(0.0f, 0.0f);
+  settings.gravity = PhVector3f(0.0f, 0.0f, 0.0f);
+  settings.size = PhVector2f(0.02f, 0.03f);
+  auto particles = std::make_shared<PhParticleResource>();
+  particles->setSettings(settings);
+  particles->setGraph(PhRef<PhParticleGraphResource>(std::move(graph)));
+  return openParticles(std::move(particles));
+}
+
 bool PhScene3dPreview::isOpen() const { return _impl->scene != nullptr; }
 
 void PhScene3dPreview::close() {
@@ -370,6 +391,12 @@ void PhScene3dPreview::setTime(double seconds) {
     texture->load();
     texture->prepareGpuResources();
   }
+  for (const auto &[name, texture] :
+       _impl->particles->graphInputs().given()->textures)
+    if (texture) {
+      texture->load();
+      texture->prepareGpuResources();
+    }
   // Emitted for as long as the preview shows, so a burst comes again with it.
   _impl->emitter->setEmitDuration(duration());
   _impl->emitter->seek(seconds);

@@ -4,11 +4,14 @@
 #include "core/PhSnapshot.hpp"
 #include "reflection/PhApi.hpp"
 #include "render/PhParticleSettings.hpp"
+#include "render/PhShaderGraphInputs.hpp"
 #include "resource/PhResource.hpp"
 
 #include <memory>
+#include <string>
 
 class PhMesh3dResource;
+class PhParticleGraphResource;
 class PhSurfaceMaterial3dResource;
 class PhTextureResource;
 
@@ -37,7 +40,24 @@ public:
   PhRef<PhSurfaceMaterial3dResource> material() const;
   void setMaterial(PhRef<PhSurfaceMaterial3dResource> material);
 
+  // What has a say in how they are born and move on top of the settings, and
+  // the values and textures it asks for by name (PhShaderGraphInputs).
+  PhRef<PhParticleGraphResource> graph() const;
+  void setGraph(PhRef<PhParticleGraphResource> graph);
+  const PhVariant &graphValues() const { return _graph.values(); }
+  void setGraphValues(const PhVariant &values);
+  void setGraphValue(const std::string &name, const PhVariant &value);
+  PhShaderGraphInputs::Textures graphTextures() const {
+    return _graph.textures();
+  }
+  void setGraphTextures(const PhShaderGraphInputs::Textures &textures);
+  void setGraphTexture(const std::string &name,
+                       std::shared_ptr<PhTextureResource> texture);
+  PhVariant graphParameters() const { return _graph.parameters(); }
+  const PhShaderGraphInputs &graphInputs() const { return _graph; }
+
 private:
+  PhShaderGraphInputs _graph;
   PhSnapshot<PhParticleSettings> _settings;
   PhRef<PhTextureResource> _texture;
   PhRef<PhMesh3dResource> _mesh;

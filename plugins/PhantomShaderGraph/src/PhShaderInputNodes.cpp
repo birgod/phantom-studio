@@ -142,7 +142,7 @@ PH_REGISTRATION {
       .typeMeta(PhMeta::Category, "Input")
       .typeMeta(PhMeta::Description,
                 "A colour: linear in a material, as seen on screen in "
-                "a layer.")
+                "a layer and of a particle.")
       .property("value", &PhShaderColorNode::value,
                 &PhShaderColorNode::setValue);
   PhType<PhShaderTimeNode>("ShaderTimeNode")
@@ -152,7 +152,8 @@ PH_REGISTRATION {
       .typeMeta(PhMeta::Category, "Input")
       .typeMeta(PhMeta::Description,
                 "Seconds, the same wherever it is read: they start over each "
-                "hour. What reads it is redrawn all the time.")
+                "hour. What reads it is redrawn all the time. For particles, "
+                "those since their emitter began.")
       .property("speed", &PhShaderTimeNode::speed, &PhShaderTimeNode::setSpeed)
       .meta(PhMeta::Description, "How much faster than the clock.");
   PhType<PhShaderUvNode>("ShaderUvNode")
@@ -162,7 +163,8 @@ PH_REGISTRATION {
       .typeMeta(PhMeta::Category, "Input")
       .typeMeta(PhMeta::Description,
                 "Where the pixel is on the mesh's UV map, or across the "
-                "layer: 0 to 1 from its top left.")
+                "layer: 0 to 1 from its top left. A particle has how far "
+                "through its life it is, and a random number of its own.")
       .property("tiling", &PhShaderUvNode::tiling, &PhShaderUvNode::setTiling)
       .property("offset", &PhShaderUvNode::offset, &PhShaderUvNode::setOffset);
   PhType<PhShaderGeometryNode>("ShaderGeometryNode")

@@ -74,6 +74,17 @@ inline std::vector<PhShaderGraphIssue> compiled(const PhShaderCross &compiler,
     return source.issues;
   auto shaders = source.passes;
   shaders.push_back({source.code, source.key});
+  if (source.program.shading == PhShaderGraphProgram::Shading::Particles) {
+    for (const auto &[name, define] : PhShaderGraphProgram::ParticleForms)
+      if (auto issues = compiler.compile(
+              (*define ? std::string("#define ") + define + " 1\n" : "") +
+                  source.code,
+              PhFilePath::toUtf8(folder / (source.key + name + ".out")),
+              PhShaderGraphCompiler::Stage::Compute);
+          !issues.empty())
+        return issues;
+    return {};
+  }
   for (const auto &[code, key] : shaders)
     if (auto issues =
             compiler.compile(code, PhFilePath::toUtf8(folder / (key + ".out")),

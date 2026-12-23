@@ -4,7 +4,8 @@
 
 // Particles, as they are once the first are about to die
 // (PhScene3dPreview::stillTime), which is also where the editor's "particles"
-// viewer starts before it plays.
+// viewer starts before it plays. Of a particle graph, what it makes of plain
+// ones (PhScene3dPreview::openParticleGraph).
 class PH_API PhParticlePreviewProvider : public PhPreviewProvider {
 private:
   struct Impl;

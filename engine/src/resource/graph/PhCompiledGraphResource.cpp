@@ -31,24 +31,57 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr int64_t kRecordVersion = 5;
+constexpr int64_t kRecordVersion = 6;
 constexpr const char *kRecordFile = "shader.json";
 
 using Place = PhShaderPlace;
 using Stage = PhShaderGraphCompiler::Stage;
+using Shading = PhShaderGraphProgram::Shading;
 
-// The two shaders of an offset (PhShaderGraphOffset::shader): the end of their
-// names, and what each is compiled with.
-constexpr std::pair<const char *, const char *> kOffsetShaders[] = {
-    {"_instanced", "#define PH_INSTANCED 1\n"},
-    {"_placed", "#define PH_PLACED 1\n"}};
+// One of the shaders made of one text, or the only one: the end of its name,
+// and the line it begins with.
+struct Form {
+  std::string end;
+  std::string line;
+};
 
-std::vector<std::string> offsetKeys(const std::string &key) {
-  std::vector<std::string> keys;
-  if (!key.empty())
-    for (const auto &[end, define] : kOffsetShaders)
-      keys.push_back(key + end);
-  return keys;
+// Of an offset (PhShaderGraphOffset::shader).
+std::vector<Form> offsetForms() {
+  return {{"_instanced", "#define PH_INSTANCED 1\n"},
+          {"_placed", "#define PH_PLACED 1\n"}};
+}
+
+// Of any other shader of such a graph.
+std::vector<Form> formsOf(Shading shading) {
+  if (shading != Shading::Particles)
+    return {{"", ""}};
+  std::vector<Form> forms;
+  for (const auto &[name, define] : PhShaderGraphProgram::ParticleForms)
+    forms.push_back(
+        {name, *define ? std::format("#define {} 1\n", define) : ""});
+  return forms;
+}
+
+Stage stageOf(Shading shading) {
+  return shading == Shading::Particles ? Stage::Compute : Stage::Fragment;
+}
+
+// The files that shaders of these keys come to.
+struct Compiled {
+  std::string key;
+  Stage stage;
+};
+std::vector<Compiled> compiledOf(Shading shading,
+                                 const std::vector<std::string> &keys,
+                                 const std::string &offsetKey) {
+  std::vector<Compiled> files;
+  for (const std::string &key : keys)
+    for (const Form &form : formsOf(shading))
+      files.push_back({key + form.end, stageOf(shading)});
+  if (!offsetKey.empty())
+    for (const Form &form : offsetForms())
+      files.push_back({offsetKey + form.end, Stage::Vertex});
+  return files;
 }
 
 // Which graph it is: the same across runs and machines, unlike std::hash, and
@@ -60,23 +93,24 @@ std::string digestOf(const PhArchive &model) {
   return phHexEncode(phSha256(read.dump(PhArchive::Format::JSON)));
 }
 
-constexpr std::pair<PhShaderGraphProgram::Shading, const char *> kShadings[] = {
-    {PhShaderGraphProgram::Shading::Unlit, "unlit"},
-    {PhShaderGraphProgram::Shading::Pbr, "pbr"},
-    {PhShaderGraphProgram::Shading::Layer, "layer"}};
+constexpr std::pair<Shading, const char *> kShadings[] = {
+    {Shading::Unlit, "unlit"},
+    {Shading::Pbr, "pbr"},
+    {Shading::Layer, "layer"},
+    {Shading::Particles, "particles"}};
 
-std::string nameOf(PhShaderGraphProgram::Shading shading) {
+std::string nameOf(Shading shading) {
   for (const auto &[each, name] : kShadings)
     if (each == shading)
       return name;
   return {};
 }
 
-PhShaderGraphProgram::Shading shadingFrom(const std::string &name) {
+Shading shadingFrom(const std::string &name) {
   for (const auto &[shading, each] : kShadings)
     if (each == name)
       return shading;
-  return PhShaderGraphProgram::Shading::Pbr;
+  return Shading::Pbr;
 }
 
 PhArchive toArchive(const std::vector<PhShaderGraphParameter> &parameters) {
@@ -282,11 +316,9 @@ std::optional<Record> readRecord(const Place &place) {
     return std::nullopt;
   record.nameShaders(place);
   std::error_code error;
-  for (const std::string &key : record.keys)
-    if (!fs::exists(place.file(key, Stage::Fragment), error))
-      return std::nullopt;
-  for (const std::string &key : offsetKeys(record.offsetKey))
-    if (!fs::exists(place.file(key, Stage::Vertex), error))
+  for (const Compiled &shader :
+       compiledOf(record.program.shading, record.keys, record.offsetKey))
+    if (!fs::exists(place.file(shader.key, shader.stage), error))
       return std::nullopt;
   return record;
 }
@@ -391,18 +423,27 @@ PhCompiledGraphResource::Impl::Outcome PhCompiledGraphResource::Impl::compile(
 
   std::error_code error;
   fs::create_directories(place.folder, error);
+  const Shading shading = source.program.shading;
+  std::vector<PhShaderGraphCompiler::PassSource> texts =
+      std::move(source.passes);
+  texts.push_back({std::move(source.code), std::move(source.key)});
   struct Job {
     PhShaderGraphCompiler::PassSource source;
-    Stage stage = Stage::Fragment;
+    Stage stage;
   };
   std::vector<Job> shaders;
-  for (auto &pass : source.passes)
-    shaders.push_back({std::move(pass)});
-  shaders.push_back({{std::move(source.code), std::move(source.key)}});
+  std::vector<std::string> keys;
+  for (const auto &text : texts) {
+    keys.push_back(text.key);
+    for (const Form &form : formsOf(shading))
+      shaders.push_back(
+          {{form.line + text.code, text.key + form.end}, stageOf(shading)});
+  }
   if (!source.offset.code.empty())
-    for (const auto &[end, define] : kOffsetShaders)
-      shaders.push_back({{define + source.offset.code, source.offset.key + end},
-                         Stage::Vertex});
+    for (const Form &form : offsetForms())
+      shaders.push_back(
+          {{form.line + source.offset.code, source.offset.key + form.end},
+           Stage::Vertex});
   // A few at a time: each is a program of its own that mostly waits for one
   // core, and an edit is seen when the last is done.
   constexpr size_t kAtOnce = 4;
@@ -425,9 +466,7 @@ PhCompiledGraphResource::Impl::Outcome PhCompiledGraphResource::Impl::compile(
   Record record;
   record.model = digest;
   record.compiler = compiler.version();
-  for (Job &shader : shaders)
-    if (shader.stage == Stage::Fragment)
-      record.keys.push_back(std::move(shader.source.key));
+  record.keys = std::move(keys);
   record.offsetKey = std::move(source.offset.key);
   if (kept) {
     // An offset is part of the shader's own text, so they change together.
@@ -442,13 +481,18 @@ PhCompiledGraphResource::Impl::Outcome PhCompiledGraphResource::Impl::compile(
     PH_LOG_WARN("Could not write {}: the shader is compiled again next time",
                 PhFilePath::toUtf8(place.folder / kRecordFile));
   // The one before stays: undo asks for it next.
-  std::vector<std::string> staying = record.keys;
-  std::ranges::copy(record.previousKeys, std::back_inserter(staying));
-  place.removeOthers(staying, Stage::Fragment);
-  std::vector<std::string> offsets = offsetKeys(record.offsetKey);
-  std::ranges::copy(offsetKeys(record.previousOffsetKey),
-                    std::back_inserter(offsets));
-  place.removeOthers(offsets, Stage::Vertex);
+  std::vector<Compiled> staying =
+      compiledOf(shading, record.keys, record.offsetKey);
+  std::ranges::move(
+      compiledOf(shading, record.previousKeys, record.previousOffsetKey),
+      std::back_inserter(staying));
+  for (const Stage stage : {Stage::Vertex, Stage::Fragment, Stage::Compute}) {
+    std::vector<std::string> names;
+    for (const Compiled &shader : staying)
+      if (shader.stage == stage)
+        names.push_back(shader.key);
+    place.removeOthers(names, stage);
+  }
   return {.program = std::make_shared<const PhShaderGraphProgram>(
               std::move(record.program)),
           .issues = {},

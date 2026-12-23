@@ -14,6 +14,7 @@ class PhGraphNode;
 class PhGraphPort;
 class PhShaderNode;
 class PhShaderOutputNode;
+class PhShaderParticleOutputNode;
 struct PhShaderCode;
 
 // Writes a shader graph as HLSL: the nodes its output is made of, each after
@@ -62,6 +63,10 @@ public:
   // That slot's texel at `uv`, an expression.
   std::string texel(int slot, const std::string &uv) const;
 
+  // Whether it is worked out for pixels, which have others beside them: how
+  // things change from one to the next is known then. Not of a vertex, nor of a
+  // particle.
+  bool hasPixels() const;
   // What is being written says how far a vertex moves. There are no pixels
   // beside it, so nothing that asks how things change from one to the next; nor
   // a camera, for a shadow is that of all of them.
@@ -194,6 +199,10 @@ private:
   bool belongs(const PhGraphNode &node) const;
   void failAt(const std::string &node, const std::string &message);
   const PhShaderOutputNode *findOutput();
+  void writeParticles();
+  std::string assembleParticles(
+      const Shader &shader,
+      const std::vector<const PhShaderParticleOutputNode *> &outputs) const;
   void writeOffset(const PhShaderOutputNode &output);
   std::string assembleOffset() const;
   std::string materialBlock(const std::string &where) const;

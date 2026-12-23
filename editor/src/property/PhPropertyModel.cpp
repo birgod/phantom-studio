@@ -93,6 +93,7 @@
 #include <resource/control/PhVariablesPresetResource.hpp>
 #include <resource/control/PhVariablesResource.hpp>
 #include <resource/device/PhControlDeviceResource.hpp>
+#include <resource/graph/PhParticleGraphResource.hpp>
 #include <resource/particle/PhParticleResource.hpp>
 #include <resource/script/PhScriptResource.hpp>
 #include <resource/texture/PhPaintMaskResource.hpp>
@@ -1943,12 +1944,17 @@ PhScene3dPreview *PhPropertyModel::orbitSession() {
       return nullptr;
     preview->setTime(_animationPosition);
   } else if (_previewKind == QStringLiteral("particles")) {
-    auto particles = std::dynamic_pointer_cast<PhParticleResource>(_resource);
-    if (!particles)
+    if (!_resource)
       return nullptr;
-    particles->load();
-    if (!preview->openParticles(std::move(particles)))
+    _resource->load();
+    if (auto graph =
+            std::dynamic_pointer_cast<PhParticleGraphResource>(_resource)) {
+      if (!preview->openParticleGraph(std::move(graph)))
+        return nullptr;
+    } else if (!preview->openParticles(
+                   std::dynamic_pointer_cast<PhParticleResource>(_resource))) {
       return nullptr;
+    }
     _animationPosition = preview->stillTime();
   } else {
     return nullptr;

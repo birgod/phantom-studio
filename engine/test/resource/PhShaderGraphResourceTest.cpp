@@ -1,4 +1,5 @@
 #include <PhEngine.hpp>
+#include <asset/PhAssetServer.hpp>
 #include <core/PhProviderServer.hpp>
 #include <graph/PhGraph.hpp>
 #include <graph/PhGraphArchive.hpp>
@@ -9,8 +10,11 @@
 #include <render/PhShaderGraphInputs.hpp>
 #include <resource/3d/PhGraphMaterial3dResource.hpp>
 #include <resource/graph/PhCompiledGraphResource.hpp>
+#include <resource/graph/PhParticleGraphResource.hpp>
 #include <resource/graph/PhShaderGraphResource.hpp>
+#include <resource/particle/PhParticleResource.hpp>
 #include <resource/texture/PhImageTextureResource.hpp>
+#include <serialization/PhReflectionArchive.hpp>
 
 #include <atomic>
 #include <chrono>
@@ -296,6 +300,31 @@ TEST_F(PhShaderGraphResourceTest, AShaderIsPreparedBeforeItIsDrawnWith) {
   DrawnGraph::fails = false;
   EXPECT_EQ(graph.program()->shader, red);
   EXPECT_EQ(graph.status().severity, PhSeverity::Error);
+}
+
+TEST_F(PhShaderGraphResourceTest, ParticlesAreReadWithTheirGraphAndItsValues) {
+  auto &assets = PhEngine::instance().getSubsystem<PhAssetServer>();
+  const std::string path = "assets://Flow.asset";
+  ASSERT_TRUE(assets.createAsset("ParticleGraphResource", path));
+  const auto graph = std::dynamic_pointer_cast<PhParticleGraphResource>(
+      assets.openAsset(path));
+  ASSERT_TRUE(graph);
+  EXPECT_TRUE(graph->model().find("nodes"));
+  PhParticleResource particles;
+  particles.setGraph(PhRef<PhParticleGraphResource>(graph));
+  particles.setGraphValue("wear", PhVariant(0.5));
+
+  const PhArchiveRefResolver refs = PhAssetServer::referenceResolver();
+  const PhArchive file =
+      PhReflectionArchive::save(&particles, particles.typeInfo(), &refs);
+  PhParticleResource read;
+  PhReflectionArchive::load(&read, read.typeInfo(), file, &refs);
+  EXPECT_EQ(read.graph().shared(), graph);
+  const auto values =
+      read.graphValues().getAs<std::map<std::string, PhVariant>>();
+  ASSERT_TRUE(values && values->contains("wear"));
+  EXPECT_EQ(values->at("wear").toDouble(), 0.5);
+  built(*graph);
 }
 
 TEST_F(PhShaderGraphResourceTest, AGraphsUserGivesItsValuesByName) {

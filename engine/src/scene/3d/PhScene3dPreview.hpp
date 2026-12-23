@@ -8,6 +8,7 @@
 class PhAnimationClipResource;
 class PhImage;
 class PhMesh3dResource;
+class PhParticleGraphResource;
 class PhParticleResource;
 class PhSceneContainer3dResource;
 
@@ -49,6 +50,9 @@ public:
   // on where that is; over a dark ground, for light has nothing to be added to
   // on a transparent one. Edits to the asset show at the next setTime().
   bool openParticles(std::shared_ptr<PhParticleResource> particles);
+  // What a particle graph makes of plain particles that would stay where they
+  // are born, in a ball a metre wide. The same otherwise.
+  bool openParticleGraph(std::shared_ptr<PhParticleGraphResource> graph);
   bool isOpen() const;
   void close();
 

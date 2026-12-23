@@ -118,6 +118,11 @@ protected:
   const char *assetType() const override { return "LayerShaderResource"; }
 };
 
+class PhParticleGraphEditTest : public PhShaderGraphEditTest {
+protected:
+  const char *assetType() const override { return "ParticleGraphResource"; }
+};
+
 } // namespace
 
 TEST_F(PhShaderGraphEditTest, OffersOnlyTheNodesOfAShader) {
@@ -210,6 +215,35 @@ TEST_F(PhLayerShaderEditTest, ShowsAPictureWithItAndWhatIsWrongAtTheNode) {
   }));
   EXPECT_TRUE(eventually([&] { return !view->problem().isEmpty(); }));
   EXPECT_FALSE(view->source().isEmpty()) << "what drew before goes on";
+}
+
+TEST_F(PhParticleGraphEditTest, ShowsParticlesThatGoByIt) {
+  ASSERT_TRUE(eventually([&] { return !model.nodes().isEmpty(); }));
+  const QStringList kinds = model.nodeCatalog();
+  EXPECT_TRUE(kinds.contains("ShaderParticleNode"));
+  EXPECT_TRUE(kinds.contains("ShaderParticleBirthNode"));
+  EXPECT_TRUE(kinds.contains("ShaderMathNode"));
+  EXPECT_FALSE(kinds.contains("ShaderSurfaceNode"));
+  EXPECT_FALSE(kinds.contains("ShaderPictureNode"));
+
+  auto *view = qobject_cast<PhShaderGraphView *>(model.shaderView());
+  ASSERT_NE(view, nullptr);
+  ASSERT_TRUE(eventually([&] { return !view->source().isEmpty(); }))
+      << graph->status().message;
+  EXPECT_TRUE(view->turns());
+  EXPECT_TRUE(view->problem().isEmpty()) << view->problem().toStdString();
+
+  // They go on by themselves.
+  const QString before = view->source();
+  EXPECT_TRUE(eventually([&] { return view->source() != before; }));
+
+  model.addNode("ShaderParticleStepNode", 0, 0);
+  EXPECT_TRUE(eventually([&] {
+    return std::ranges::any_of(model.nodes(), [](const QVariant &node) {
+      return !node.toMap().value("problem").toString().isEmpty();
+    });
+  }));
+  EXPECT_FALSE(view->source().isEmpty()) << "what went before goes on";
 }
 
 // Code on a node: its arguments are its pins as soon as it is written, an undo

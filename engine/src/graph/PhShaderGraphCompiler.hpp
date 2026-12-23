@@ -94,7 +94,8 @@ struct PhShaderGraphOffset {
   bool operator==(const PhShaderGraphOffset &) const = default;
 };
 
-// A compiled shader graph: a fragment shader and what to bind for it.
+// A compiled shader graph: a fragment shader, or a particle graph's compute
+// shaders, and what to bind for it.
 //
 // A surface's (Unlit, Pbr), all of which PhGraphMaterial3dResource binds:
 //
@@ -127,8 +128,17 @@ struct PhShaderGraphOffset {
 //   t0  what it reads, in the order of PhShaderGraphReads
 //
 // Its passes (PhGraphPasses) are given the same, but no tint and no opacity.
+//
+// That of particles (Particles) is the step PhParticleSystem runs, with what
+// the graph says in it: four compute shaders, named by ParticleForms.
+//
+//   b0  particle_step.hlsli's Params, then
+//       int4   a bit per texture: given at all (x), holds linear light (y),
+//              is premultiplied (z)
+//       float4 per value, in the order of `values`
+//   t0  the textures, in the order of `textures`, then what the step reads
 struct PhShaderGraphProgram {
-  enum class Shading { Unlit, Pbr, Layer };
+  enum class Shading { Unlit, Pbr, Layer, Particles };
 
   // Its path without the stage or an extension.
   std::string shader;
@@ -160,9 +170,23 @@ struct PhShaderGraphProgram {
     return all;
   }
 
+  // The ends of the names of the steps for particles born on a shape, a mesh,
+  // points and a picture (PhParticleSystem::Source::Kind), and the define each
+  // is compiled with.
+  struct ParticleForm {
+    const char *name;
+    const char *define;
+  };
+  static constexpr std::array<ParticleForm, 4> ParticleForms = {
+      {{"", ""},
+       {"_mesh", "PH_PARTICLES_FROM_MESH"},
+       {"_points", "PH_PARTICLES_FROM_POINTS"},
+       {"_texture", "PH_PARTICLES_FROM_TEXTURE"}}};
+
   static constexpr size_t MaxValues = 64;
   // A stage has 16 sampler slots. A Pbr surface's own take five, a layer's
-  // picture one, and the passes it reads one each.
+  // picture one, the passes it reads one each, and the picture particles are
+  // born on one.
   static constexpr size_t MaxPasses = 32;
   static constexpr size_t MaxHistories = 8;
   // Those one shader reads. ⚠️ SDL's Vulkan driver shows a shader the first
@@ -172,7 +196,16 @@ struct PhShaderGraphProgram {
                            MaxHistoriesRead * PhShaderGraphHistory::Rows) <=
                 4096);
   static constexpr size_t maxTextures(Shading shading) {
-    return shading == Shading::Pbr ? 11 : shading == Shading::Layer ? 15 : 16;
+    switch (shading) {
+    case Shading::Unlit:
+      return 16;
+    case Shading::Pbr:
+      return 11;
+    case Shading::Layer:
+    case Shading::Particles:
+      break;
+    }
+    return 15;
   }
 };
 
@@ -236,7 +269,8 @@ public:
     // Of program.passes.
     std::vector<PassSource> passes;
     // Of program.offset, less what tells its two shaders apart: a first line
-    // that defines PH_INSTANCED or PH_PLACED. No code: it moves nothing.
+    // that defines PH_INSTANCED or PH_PLACED. No code: it moves nothing. Those
+    // of a particle graph are told apart the same way (ParticleForms).
     PassSource offset;
     // Not empty: there is no shader.
     std::vector<PhShaderGraphIssue> issues;

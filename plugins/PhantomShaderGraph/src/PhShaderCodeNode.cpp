@@ -123,10 +123,9 @@ void PhShaderCodeNode::write(PhShaderWriter &out) const {
       out.line(std::format("{} {};", argument.type, variable));
     } else if (argument.isPicture()) {
       if (!out.hasPictures()) {
-        out.fail(PhShaderCode::at(
-            argument.line, "Only a layer's graph has pictures, not a "
-                           "material's: use a Texture node, and take its "
-                           "colour in"));
+        out.fail(PhShaderCode::at(argument.line,
+                                  "Only a layer's graph has pictures: use a "
+                                  "Texture node, and take its colour in"));
         return;
       }
       out.line(std::format("Picture {};", variable));

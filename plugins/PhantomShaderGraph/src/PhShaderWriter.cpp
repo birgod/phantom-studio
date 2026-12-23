@@ -8,8 +8,10 @@
 #include <math/PhVector.hpp>
 #include <reflection/PhVariant.hpp>
 #include <resource/graph/PhLayerShaderResource.hpp>
+#include <resource/graph/PhParticleGraphResource.hpp>
 #include "PhShaderCode.hpp"
 #include "PhShaderNode.hpp"
+#include "PhShaderParticleNodes.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -177,6 +179,10 @@ void PhShaderWriter::usesTime() {
 
 bool PhShaderWriter::inOffset() const { return _shader == &_offset; }
 
+bool PhShaderWriter::hasPixels() const {
+  return !inOffset() && _source.program.shading != Program::Shading::Particles;
+}
+
 void PhShaderWriter::failInOffset(const std::string &what) {
   fail(std::format("Not into the offset: this node needs {}, and a vertex "
                    "moves the same for all who see it",
@@ -184,11 +190,11 @@ void PhShaderWriter::failInOffset(const std::string &what) {
 }
 
 std::string PhShaderWriter::texel(int slot, const std::string &uv) const {
-  return inOffset()
-             ? std::format("phTexture{0}.SampleLevel(phSampler{0}, {1}, "
+  return hasPixels()
+             ? std::format("phTexture{0}.Sample(phSampler{0}, {1})", slot, uv)
+             : std::format("phTexture{0}.SampleLevel(phSampler{0}, {1}, "
                            "0.0)",
-                           slot, uv)
-             : std::format("phTexture{0}.Sample(phSampler{0}, {1})", slot, uv);
+                           slot, uv);
 }
 
 int PhShaderWriter::texture(const std::string &name,
@@ -648,7 +654,55 @@ void PhShaderWriter::writeOffset(const PhShaderOutputNode &output) {
   _node = nullptr;
 }
 
+// Its two outputs, each a function the step calls, in one shader.
+void PhShaderWriter::writeParticles() {
+  _source.program.shading = Program::Shading::Particles;
+  std::vector<const PhShaderParticleOutputNode *> outputs;
+  for (const PhGraphNode *node : _graph.nodes()) {
+    const auto *found = dynamic_cast<const PhShaderParticleOutputNode *>(node);
+    if (!found || !belongs(*found))
+      continue;
+    if (std::ranges::any_of(outputs, [&](const auto *output) {
+          return output->typeInfo() == found->typeInfo();
+        }))
+      return failAt(
+          found->id(),
+          std::format("There is another {}: a graph has one", found->name()));
+    outputs.push_back(found);
+  }
+  if (outputs.empty())
+    return failAt("", "Add a Particle Step or a Particle Birth node: they say "
+                      "what becomes of the particles");
+  Shader all;
+  for (const PhShaderParticleOutputNode *output : outputs) {
+    Shader part;
+    // The same textures in the same places, and other names: what one reads may
+    // be read by the other, too.
+    part.reads = all.reads;
+    part.index = all.index;
+    _shader = &part;
+    visit(*output);
+    all.reads = part.reads;
+    all.index = part.index;
+    all.code += part.code;
+    all.body += std::format("void {}(inout StepParticle p)\n{{\n"
+                            "    const PhGraphPoint at = phGraphPoint(p);\n"
+                            "    phGraphDeclared(p);\n"
+                            "{}}}\n#line 1 \"graph\"\n",
+                            output->function(), part.body);
+  }
+  _shader = nullptr;
+  if (!_source.issues.empty())
+    return;
+  _source.program.reads = all.reads;
+  _source.code = assembleParticles(all, outputs);
+}
+
 PhShaderGraphCompiler::Source PhShaderWriter::run() {
+  if (_graph.family() == PhParticleGraphResource::kFamily) {
+    writeParticles();
+    return std::move(_source);
+  }
   Shader last;
   _shader = &last;
   if (const PhShaderOutputNode *output = findOutput()) {
@@ -713,6 +767,50 @@ std::string PhShaderWriter::assembleOffset() const {
                         "(float2)0.0, 0.0);\n",
                         i);
   code += "    return all.xyz;\n}\n#include \"surface_vertex.hlsli\"\n";
+  return code;
+}
+
+std::string PhShaderWriter::assembleParticles(
+    const Shader &shader,
+    const std::vector<const PhShaderParticleOutputNode *> &outputs) const {
+  const size_t textures = shader.reads.textures.size();
+  const size_t values = _source.program.values.size();
+  std::string code = "// Written by the Shader Graph plugin.\n";
+  for (const PhShaderParticleOutputNode *output : outputs)
+    code += std::format("#define {} 1\n", output->define());
+  // One block, not two: on Metal the buffers come after what is left of those,
+  // which SDL does not know.
+  code += "#define PH_STEP_PARAMETERS int4 phTextures;";
+  if (values > 0)
+    code += std::format(" float4 phValues[{}];", values);
+  code += "\n";
+  // The picture they are born on comes after the graph's own.
+  const auto buffers = [&](size_t first) {
+    for (size_t i = 0; i < 7; ++i)
+      code += std::format("#define PH_STEP_BUFFER_{} t{}\n", i, first + i);
+  };
+  code += "#ifdef PH_PARTICLES_FROM_TEXTURE\n";
+  code += std::format("#define PH_STEP_PICTURE t{0}\n"
+                      "#define PH_STEP_SAMPLER s{0}\n",
+                      textures);
+  buffers(textures + 1);
+  code += "#else\n";
+  buffers(textures);
+  code += "#endif\n#include \"particle_step.hlsli\"\n";
+  for (size_t i = 0; i < textures; ++i)
+    code += std::format("Texture2D phTexture{0} : register(t{0}, space0);\n"
+                        "SamplerState phSampler{0} : register(s{0}, space0);\n",
+                        i);
+  code += "#include \"shader_graph_particle.hlsli\"\n";
+  // Reads all of them, which it never comes to: on Metal the buffers are
+  // counted from those that are left of what is declared.
+  code += "void phGraphDeclared(inout StepParticle p)\n{\n"
+          "    if (phTextures.w == 0)\n        return;\n";
+  for (size_t i = 0; i < textures; ++i)
+    code += std::format("    p.position += phTexture{0}.SampleLevel("
+                        "phSampler{0}, (float2)0.0, 0.0).xyz;\n",
+                        i);
+  code += "}\n" + shader.code + shader.body;
   return code;
 }
 

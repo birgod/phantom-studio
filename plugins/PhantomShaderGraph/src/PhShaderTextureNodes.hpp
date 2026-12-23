@@ -60,6 +60,23 @@ private:
   int _octaves = 3;
 };
 
+class PhShaderCurlNoiseNode : public PhShaderNode {
+public:
+  PhShaderCurlNoiseNode();
+  void write(PhShaderWriter &out) const override;
+  float scale() const { return _scale; }
+  void setScale(float v) { change(_scale, v, "scale"); }
+  float speed() const { return _speed; }
+  void setSpeed(float v) { change(_speed, v, "speed"); }
+  float strength() const { return _strength; }
+  void setStrength(float v) { change(_strength, v, "strength"); }
+
+private:
+  float _scale = 1.0f;
+  float _speed = 0.2f;
+  float _strength = 1.0f;
+};
+
 class PhShaderCheckerNode : public PhShaderNode {
 public:
   PhShaderCheckerNode();

@@ -2,12 +2,13 @@
 #define PH_SHADER_GRAPH_HLSLI
 
 // What the nodes of a shader graph call, whatever the graph is of. What depends
-// on that is in shader_graph_surface.hlsli and shader_graph_layer.hlsli, one of
-// which the generated shader includes after its MaterialBlock and textures
-// (PhShaderWriter), so both are known here. Each defines the same names:
+// on that is in shader_graph_surface.hlsli, shader_graph_layer.hlsli and
+// shader_graph_particle.hlsli, one of which the generated shader includes after
+// its block of values and its textures (PhShaderWriter), so both are known here.
+// Each defines the same names:
 //
-//   PhGraphInput, PhGraphPoint, phGraphPoint   the pixel; every point has uv
-//                                              and position
+//   PhGraphPoint, phGraphPoint                 the pixel, or the particle; every
+//                                              point has uv and position
 //   phGraphAspect()                            how many times as wide as high
 //                                              what the UV goes across is
 //   phGraphTime()                              in seconds
@@ -16,6 +17,8 @@
 //                                              numbers
 //   phGraphToSignal(color)                     a colour of the graph as seen on
 //   phGraphFromSignal(signal)                  screen, and back
+
+#include "gradient_noise.hlsli"
 
 // Of no direction at all, `otherwise`.
 float3 phGraphNormalize(float3 v, float3 otherwise)

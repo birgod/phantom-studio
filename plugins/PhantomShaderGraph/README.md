@@ -1,6 +1,6 @@
 # PhantomShaderGraph
 
-Materials and 2D layers drawn as nodes. A `.shadergraph` asset is a graph of shader nodes ending in a Surface node (PBR or Unlit); a Graph Material draws with it and sets the values and textures the graph names. A `.layershader` asset is the same for a layer of a composite: it ends in a Layer Output node, reads the layer's picture with a Picture node, and is drawn by the Shader Graph component beside the layer's renderer, or over a whole canvas by the Canvas Effect component on the canvas. The shader is compiled as the graph is edited.
+Materials, 2D layers and particles made of nodes. A `.shadergraph` asset is a graph of shader nodes ending in a Surface node (PBR or Unlit); a Graph Material draws with it and sets the values and textures the graph names. A `.layershader` asset is the same for a layer of a composite: it ends in a Layer Output node, reads the layer's picture with a Picture node, and is drawn by the Shader Graph component beside the layer's renderer, or over a whole canvas by the Canvas Effect component on the canvas. A `.particlegraph` asset says how particles are born and how they move, for the Particles assets that name it. The shader is compiled as the graph is edited.
 
 ## Dependencies
 
@@ -16,7 +16,7 @@ cmake -B build -DPH_ENABLE_SHADERGRAPH=ON
 
 - An exported project does not carry the plugin (`[export] ship = false`), only the shaders compiled here. Code a script sets on a Point Code node as the project runs is not among them.
 - Compiled shaders are kept in the project's `.phantom/shaders/<platform>`, which is not committed. A project opened without the plugin on a machine that has none shows its graph materials in a flat placeholder colour and its layers as they are without the graph.
-- A graph shades the pixels of a mesh and does not move its vertices. Shadows are those of the whole mesh, whatever opacity the graph works out.
+- What is wired into a Surface node's `offset` moves the vertices of the mesh, its shadow with them; `maxOffset` is how far at most, so that a mesh is not left out of the picture while part of it is in. A mesh has no more detail than its vertices: subdivide one that is to bend. Shadows are those of the whole mesh, whatever opacity the graph works out.
 - Colours are linear in a material's graph, and as seen on screen in a layer's.
 - A layer has one graph, and not beside a colour adjustment, a text or a vector shape: put those on a canvas with a Canvas Effect, or the graph on the layer that shows it.
 - A **Canvas Effect** works on all the canvas shows, its background, text and shapes too: that is its graph's Picture. A canvas can have several, each working on what the one above it in the inspector came to; a Glow comes after them all. What an effect leaves see-through shows the background colour again where that is opaque, so an output gets no holes.
@@ -37,7 +37,12 @@ cmake -B build -DPH_ENABLE_SHADERGRAPH=ON
 - Gaussian Blur reads the picture some 26 to 50 times a pixel, however wide it is: 0.5 to 1.3 ms at 1920x1080 on a GeForce GTX 1080 Ti, and about 0.3 ms at Half. Blur works without a pass, and can blur each pixel by another radius, but reads the picture up to 128 times a pixel: good for about 25 px.
 - A picture takes 17 MB of video memory at 1920x1080 and 66 MB at 3840x2160 (twice that for Data, a third more when it is blurred). Passes that are not read at the same time share one. One that a Feedback reads has two to itself. Each layer has its own, for as long as it draws with the graph.
 - Up to 32 passes a graph; a Gaussian Blur is two, and one more copies the layer's picture for it.
-- A **Shader Code** node is HLSL of your own, in a layer's graph and in a material's:
+- A particle graph ends in a **Particle Birth** node, run once as a particle is born, a **Particle Step** node, run for each particle at each step, or one of each. What has nothing wired in stays as the Particles asset has it, so a graph with one wire changes one thing. **Particle** gives what a particle is as it comes in: its position, velocity, age, colour and size, and four random numbers it keeps all its life.
+- A `force` is an acceleration, and is added to gravity, drag and turbulence; a `velocity` or a `position` wired into a step replaces what they came to. `ends` above 0.5 ends the particle there. **Curl Noise** gives a flow that never bunches up, for smoke and swarms.
+- Particles go in fixed steps, so the same graph, seed and time give the same picture at any frame rate and in a rendered movie. Its Time is the particles' own: 0 as they start.
+- A particle that a graph would put at no number, or at infinity, keeps what it had. A lifetime is cut off at the longest the Particles asset gives, which is what room is kept for.
+- The Particles asset sets the values and the textures its graph names. Several can go by one graph.
+- A **Shader Code** node is HLSL of your own, in a layer's graph, in a material's and in a particle's:
 
   ```hlsl
   float4 main(float2 uv, Picture source, float amount = 0.5)
@@ -68,4 +73,4 @@ cmake -B build -DPH_ENABLE_SHADERGRAPH=ON
 - Code that uses the clock or `previous` is run every frame, or as often a second as Step Rate says, which gives the same at any frame rate; other code only when something that comes in changes. `previous` begins anew with the scene and with `reset`.
 - ⚠️ Code runs on the GPU as it is written. A loop that does not end, or takes too long, can hang the GPU, the whole computer's: save before trying one.
 - A timeline keys the values a layer's graph names, on the layer's Shader Graph component. It cannot reach those of a material, which is an asset and no object of the scene.
-- Up to 12 textures a graph (16 when Unlit) and 64 values. A layer reads up to 15 textures and pictures at once, in each of its passes.
+- Up to 12 textures a graph (16 when Unlit) and 64 values. A layer reads up to 15 textures and pictures at once, in each of its passes, and a particle graph up to 15 textures.

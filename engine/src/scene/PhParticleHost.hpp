@@ -170,6 +170,8 @@ public:
     Base::onUpdateContent();
     if (_sourceTexture)
       _sourceTexture->update();
+    if (const auto *particles = _particles.get())
+      particles->graphInputs().given()->updateTextures();
     const auto *node = this->ownerNode();
     const PhScene *scene = node ? node->scene() : nullptr;
     if (!scene)

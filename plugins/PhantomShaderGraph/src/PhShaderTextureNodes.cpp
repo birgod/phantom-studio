@@ -71,6 +71,27 @@ void PhShaderNoiseNode::write(PhShaderWriter &out) const {
                       out.input("scale", 1), _octaves));
 }
 
+PhShaderCurlNoiseNode::PhShaderCurlNoiseNode() {
+  setName("Curl Noise");
+  addInput("position", kAny);
+  addInput("scale", "float");
+  addInput("speed", "float");
+  addInput("strength", "float");
+  addOutput("out", "float3");
+}
+void PhShaderCurlNoiseNode::write(PhShaderWriter &out) const {
+  const std::string position =
+      out.wired("position") ? out.input("position", 3) : "at.position";
+  std::string moved = "0.0";
+  if (out.wired("speed") || _speed != 0.0f) {
+    out.usesTime();
+    moved = std::format("phGraphTime() * ({})", out.input("speed", 1));
+  }
+  out.set("out", 3,
+          std::format("curl(({}) * ({}), {}) * ({})", position,
+                      out.input("scale", 1), moved, out.input("strength", 1)));
+}
+
 PhShaderCheckerNode::PhShaderCheckerNode() {
   setName("Checker");
   addInput("uv", "float2");
@@ -80,7 +101,7 @@ PhShaderCheckerNode::PhShaderCheckerNode() {
 void PhShaderCheckerNode::write(PhShaderWriter &out) const {
   out.set("out", 1,
           std::format("{}(({}) * ({}))",
-                      out.inOffset() ? "phGraphHardChecker" : "phGraphChecker",
+                      out.hasPixels() ? "phGraphChecker" : "phGraphHardChecker",
                       out.uv(), out.input("scale", 1)));
 }
 
@@ -121,7 +142,7 @@ PH_REGISTRATION {
       .typeMeta(PhMeta::Description,
                 "A texture each material or layer sets for itself; white in "
                 "one that does not. Read at the pixel's own UV when none is "
-                "wired in.")
+                "wired in (UV says what a particle's is).")
       .beginEnum<PhShaderTextureNode::Content>("ShaderTextureContent")
       .value("Color", PhShaderTextureNode::Content::Color)
       .value("Data", PhShaderTextureNode::Content::Data)
@@ -135,7 +156,7 @@ PH_REGISTRATION {
                 &PhShaderTextureNode::setContent)
       .meta(PhMeta::Description,
             "Color is a picture, read as the colours of the graph are: "
-            "linear in a material, as seen on screen in a layer. Data is "
+            "linear in a material, as seen on screen elsewhere. Data is "
             "numbers as they are: roughness, a mask, a height.");
   PhType<PhShaderNormalMapNode>("ShaderNormalMapNode")
       .module("ShaderGraph")
@@ -161,8 +182,8 @@ PH_REGISTRATION {
       .typeMeta(PhMeta::Category, "Texture")
       .typeMeta(PhMeta::Description,
                 "Smooth random numbers from 0 to 1 all through space, at the "
-                "position wired in or else the pixel's: in the world, or on "
-                "a layer, whose height is 1.")
+                "position wired in or else the pixel's or the particle's: in "
+                "the world, or on a layer, whose height is 1.")
       .property("scale", &PhShaderNoiseNode::scale,
                 &PhShaderNoiseNode::setScale)
       .property("octaves", &PhShaderNoiseNode::octaves,
@@ -170,6 +191,25 @@ PH_REGISTRATION {
       .meta(PhMeta::Min, 1.0)
       .meta(PhMeta::Max, 8.0)
       .meta(PhMeta::Description, "Layers of ever finer detail; each costs.");
+  PhType<PhShaderCurlNoiseNode>("ShaderCurlNoiseNode")
+      .module("ShaderGraph")
+      .constructor<>()
+      .base<PhShaderNode>()
+      .typeMeta(PhMeta::Category, "Texture")
+      .typeMeta(PhMeta::Description,
+                "Swirls all through space: which way they go at the position "
+                "wired in, or else the pixel's or the particle's. They go "
+                "round and never in or out, so what they carry neither bunches "
+                "up nor thins out: smoke, dust, a current.")
+      .property("scale", &PhShaderCurlNoiseNode::scale,
+                &PhShaderCurlNoiseNode::setScale)
+      .meta(PhMeta::Description, "How many swirls there are to a metre.")
+      .property("speed", &PhShaderCurlNoiseNode::speed,
+                &PhShaderCurlNoiseNode::setSpeed)
+      .meta(PhMeta::Description, "How quickly they change; 0 is not at all.")
+      .property("strength", &PhShaderCurlNoiseNode::strength,
+                &PhShaderCurlNoiseNode::setStrength)
+      .meta(PhMeta::Description, "What multiplies them.");
   PhType<PhShaderCheckerNode>("ShaderCheckerNode")
       .module("ShaderGraph")
       .constructor<>()

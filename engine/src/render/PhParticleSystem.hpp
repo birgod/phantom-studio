@@ -10,14 +10,17 @@
 #include "render/PhParticleSettings.hpp"
 #include "render/PhPointLinks.hpp"
 #include "render/PhPostProcessChain.hpp"
+#include "render/PhShaderGraphInputs.hpp"
 
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
 
 class PhGpuBuffer;
 struct PhFogUniform;
 struct PhMeshPlacements;
+struct PhShaderGraphProgram;
 class PhGpuCommandBuffer;
 class PhGpuSampler;
 class PhGpuTexture;
@@ -170,6 +173,18 @@ public:
 
   // Those alive go on under the new ones.
   void setSettings(std::shared_ptr<const PhParticleSettings> settings);
+
+  // What has a say in how they are born and move, on top of the settings: the
+  // shader of a particle graph (PhParticleGraphResource) and what it is given.
+  // None without a program. Those alive go on under a new one.
+  struct Graph {
+    std::shared_ptr<const PhShaderGraphProgram> program;
+    std::shared_ptr<const PhShaderGraphInputs::Given> given;
+  };
+  void setGraph(Graph graph);
+  // PhCompiledGraphResource::Drawing, for a graph they are moved by.
+  static void prepareGraph(const PhShaderGraphProgram &program);
+  static void dropGraph(const std::string &shader);
 
   // The particles as they are `seconds` after the emitter began. Later than
   // the last time goes on from there; earlier, or so much later that nothing

@@ -4041,8 +4041,13 @@ type Resource.PanelControl
   property preset: Ref<VariablesPresetResource>
   property variable: string
   property variables: Ref<VariablesResource>
+type Resource.ParticleGraphResource : CompiledGraphResource
+  constructor()
+  method newFile(variant: string) -> string [static]
 type Resource.ParticleResource : Resource
   constructor()
+  method setGraphTexture(name: string, texture: TextureResource) -> void
+  method setGraphValue(name: string, value: Variant) -> void
   property alignment: float [/s]
   property attraction: float [m/s²]
   property blend: ParticleBlend
@@ -4059,7 +4064,12 @@ type Resource.ParticleResource : Resource
   property drag: float [/s]
   property facing: ParticleFacing
   property friction: float
+  property graph: Ref<ParticleGraphResource>
+  property graphParameters: Variant [readonly] [transient]
+  property graphTextures: List<Ref<TextureResource>>
+  property graphValues: Variant
   property gravity: Vector3f [m/s²]
+  property hasGraph: bool [readonly] [transient]
   property isLinked: bool [readonly] [transient]
   property lifetime: Vector2f [s]
   property linkDistance: float [m]

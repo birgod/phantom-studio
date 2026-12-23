@@ -10,6 +10,7 @@
 #include "gpu/PhGpuServer.hpp"
 #include "gpu/PhGpuShader.hpp"
 #include "gpu/PhGpuTexture.hpp"
+#include "graph/PhShaderGraphCompiler.hpp"
 #include "reflection/PhReflection.hpp"
 #include "render/PhFog.hpp"
 #include "render/PhGpuSort.hpp"
@@ -17,6 +18,8 @@
 #include "render/PhPointGrid.hpp"
 #include "render/PhSceneDepth.hpp"
 #include "render/PhSight.hpp"
+#include "resource/3d/PhSurfaceMaterial3dResource.hpp"
+#include "resource/texture/PhTextureResource.hpp"
 
 #include <algorithm>
 #include <array>
@@ -24,6 +27,7 @@
 #include <compare>
 #include <cstring>
 #include <deque>
+#include <future>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -79,6 +83,10 @@ struct StepUniform {
   float cruising[4];
 };
 static_assert(sizeof(StepUniform) == 560);
+// ⚠️ SDL's Vulkan driver shows a shader the first 4096 bytes of a uniform
+// block: a graph's textures and values follow.
+static_assert(sizeof(StepUniform) + 16 + 16 * PhShaderGraphProgram::MaxValues <=
+              4096);
 
 // As particle_collide.hlsli reads it.
 struct ColliderEntry {
@@ -209,6 +217,8 @@ struct DrawKey {
 struct PipelineCache {
   std::mutex mutex;
   std::array<std::unique_ptr<PhGpuComputePipeline>, 4> steps; // [source]
+  // The graphs', by the names of their shaders.
+  std::map<std::string, std::shared_ptr<PhGpuComputePipeline>> graphSteps;
   std::unique_ptr<PhGpuComputePipeline> keys;
   std::unique_ptr<PhGpuComputePipeline> place;
   std::unique_ptr<PhGpuComputePipeline> points;
@@ -240,6 +250,7 @@ void dropAtTeardown(PipelineCache &cache) {
     std::lock_guard lock(dropped.mutex);
     for (auto &step : dropped.steps)
       step.reset();
+    dropped.graphSteps.clear();
     dropped.keys.reset();
     dropped.place.reset();
     dropped.points.reset();
@@ -249,43 +260,66 @@ void dropAtTeardown(PipelineCache &cache) {
   });
 }
 
-PhGpuComputePipeline *stepPipeline(PhGpuDevice &device,
-                                   PhParticleSystem::Source::Kind kind) {
+std::string stepShader(const std::string &name,
+                       PhParticleSystem::Source::Kind kind) {
+  return name +
+         PhShaderGraphProgram::ParticleForms[static_cast<size_t>(kind)].name;
+}
+
+std::unique_ptr<PhGpuComputePipeline>
+makeStep(PhGpuDevice &device, const std::string &shader,
+         PhParticleSystem::Source::Kind kind, size_t textures) {
   using Kind = PhParticleSystem::Source::Kind;
-  PipelineCache &cache = pipelineCache();
-  std::lock_guard lock(cache.mutex);
-  auto &slot = cache.steps[static_cast<size_t>(kind)];
-  if (slot)
-    return slot.get();
-  dropAtTeardown(cache);
-  auto made = device.newComputePipeline();
   PhGpuComputePipeline::Desc desc;
+  desc.path = stepShader(shader, kind) + ".comp.spv";
   // The table over life, the colliders, the forces, the grid's two.
-  desc.readOnlyStorageBuffers = 5;
-  switch (kind) {
-  case Kind::None:
-    desc.path = "exe://shader/particles.comp.spv";
-    break;
-  case Kind::Mesh:
-    desc.path = "exe://shader/particles_mesh.comp.spv";
-    desc.readOnlyStorageBuffers = 7;
-    break;
-  case Kind::Points:
-    desc.path = "exe://shader/particles_points.comp.spv";
-    desc.readOnlyStorageBuffers = 6;
-    break;
-  case Kind::Texture:
-    desc.path = "exe://shader/particles_texture.comp.spv";
-    desc.samplers = 1;
-    break;
-  }
+  desc.readOnlyStorageBuffers = kind == Kind::Mesh     ? 7
+                                : kind == Kind::Points ? 6
+                                                       : 5;
+  desc.samplers =
+      static_cast<uint32_t>(textures) + (kind == Kind::Texture ? 1 : 0);
   desc.readWriteStorageBuffers = 2;
   desc.uniformBuffers = 1;
   desc.threadsX = kThreads;
+  auto made = device.newComputePipeline();
   if (!made->create(desc))
     return nullptr;
-  slot = std::move(made);
+  return made;
+}
+
+PhGpuComputePipeline *stepPipeline(PhGpuDevice &device,
+                                   PhParticleSystem::Source::Kind kind) {
+  PipelineCache &cache = pipelineCache();
+  std::lock_guard lock(cache.mutex);
+  auto &slot = cache.steps[static_cast<size_t>(kind)];
+  if (!slot) {
+    dropAtTeardown(cache);
+    slot = makeStep(device, "exe://shader/particles", kind, 0);
+  }
   return slot.get();
+}
+
+// With what a graph says in it. The caller's, too: the graph may let go of it
+// meanwhile.
+std::shared_ptr<PhGpuComputePipeline>
+stepPipeline(PhGpuDevice &device, PhParticleSystem::Source::Kind kind,
+             const PhShaderGraphProgram &program) {
+  PipelineCache &cache = pipelineCache();
+  const std::string name = stepShader(program.shader, kind);
+  {
+    std::lock_guard lock(cache.mutex);
+    if (const auto found = cache.graphSteps.find(name);
+        found != cache.graphSteps.end())
+      return found->second;
+    dropAtTeardown(cache);
+  }
+  // Without the lock: a driver may take long over one, and those who have
+  // theirs are not to wait for it.
+  std::shared_ptr<PhGpuComputePipeline> made =
+      makeStep(device, program.shader, kind, program.textures.size());
+  std::lock_guard lock(cache.mutex);
+  // One that would not is kept too, not to be tried every frame.
+  return cache.graphSteps.try_emplace(name, std::move(made)).first->second;
 }
 
 // One that reads the particles and the table and writes something of each.
@@ -387,6 +421,7 @@ struct PhParticleSystem::Impl {
   std::shared_ptr<const PhParticleSettings> settings =
       std::make_shared<const PhParticleSettings>();
   uint32_t capacity = 0;
+  Graph graph;
 
   // ── The CPU's side of it: which numbers there are ─────────────────────────
   bool begun = false;
@@ -786,6 +821,46 @@ struct PhParticleSystem::Impl {
   }
 
   float sinceDrawn() const { return pending.empty() ? sinceStep : 0.0f; }
+
+  struct Bound {
+    PhGpuTexture *texture;
+    PhGpuSampler *sampler;
+  };
+  // What the graph's shader takes after the step's own `block`, and its
+  // textures, which `graph` and the white one keep.
+  std::vector<Bound> bindGraph(std::vector<uint8_t> &block) const {
+    std::vector<Bound> bound;
+    const PhShaderGraphProgram *program = graph.program.get();
+    if (!program)
+      return bound;
+    static const PhShaderGraphInputs::Given kNothing;
+    const auto &given = graph.given ? *graph.given : kNothing;
+    int32_t bits[4] = {};
+    for (size_t slot = 0; slot < program->textures.size(); ++slot) {
+      auto texture = given.texture(program->textures[slot].name);
+      if (texture && texture->isGpuReady() && texture->gpuTexture() &&
+          texture->gpuSampler()) {
+        const int32_t bit = 1 << slot;
+        bits[0] |= bit;
+        if (phHoldsLinearLight(texture->gpuTexture()->format()))
+          bits[1] |= bit;
+        if (texture->isPremultiplied())
+          bits[2] |= bit;
+      } else {
+        texture = PhSurfaceMaterial3dResource::whiteTexture();
+      }
+      if (texture && texture->gpuTexture() && texture->gpuSampler())
+        bound.push_back({texture->gpuTexture(), texture->gpuSampler()});
+    }
+    const auto append = [&block](const void *data, size_t size) {
+      const auto *bytes = static_cast<const uint8_t *>(data);
+      block.insert(block.end(), bytes, bytes + size);
+    };
+    append(bits, sizeof(bits));
+    for (const auto &value : given.valuesFor(*program))
+      append(value.data(), sizeof(value));
+    return bound;
+  }
 };
 
 PhParticleSystem::PhParticleSystem() : _impl(std::make_unique<Impl>()) {
@@ -810,6 +885,37 @@ void PhParticleSystem::setSettings(
   if (capacity != _impl->capacity)
     clear();
   _impl->capacity = capacity;
+}
+
+void PhParticleSystem::setGraph(Graph graph) {
+  if (graph.program &&
+      graph.program->shading != PhShaderGraphProgram::Shading::Particles)
+    graph = {};
+  _impl->graph = std::move(graph);
+}
+
+void PhParticleSystem::prepareGraph(const PhShaderGraphProgram &program) {
+  PhGpuDevice *device = gpuDevice();
+  if (!device || program.shading != PhShaderGraphProgram::Shading::Particles)
+    return;
+  // Side by side: a driver takes a good part of a second over each, and an edit
+  // is seen when the last is there.
+  std::vector<std::future<void>> making;
+  for (size_t kind = 0; kind < program.ParticleForms.size(); ++kind)
+    making.push_back(std::async(std::launch::async, [&, kind] {
+      stepPipeline(*device, static_cast<Source::Kind>(kind), program);
+    }));
+  for (auto &each : making)
+    each.get();
+}
+
+void PhParticleSystem::dropGraph(const std::string &shader) {
+  std::vector<std::shared_ptr<PhGpuComputePipeline>> dropped;
+  PipelineCache &cache = pipelineCache();
+  std::lock_guard lock(cache.mutex);
+  for (const auto &form : PhShaderGraphProgram::ParticleForms)
+    if (auto held = cache.graphSteps.extract(shader + form.name))
+      dropped.push_back(std::move(held.mapped()));
 }
 
 void PhParticleSystem::clear() {
@@ -911,13 +1017,20 @@ bool PhParticleSystem::prepare(const Source &source,
   using Kind = Source::Kind;
   const bool ready = source.isReady();
   const Kind kind = ready ? source.kind : Kind::None;
-  PhGpuComputePipeline *pipeline = stepPipeline(*device, kind);
+  const PhShaderGraphProgram *const program = _impl->graph.program.get();
+  const std::shared_ptr<PhGpuComputePipeline> graphed =
+      program ? stepPipeline(*device, kind, *program) : nullptr;
+  PhGpuComputePipeline *const pipeline =
+      program ? graphed.get() : stepPipeline(*device, kind);
   std::unique_ptr<PhGpuCommandBuffer> own;
   if (!given)
     own = device->acquireCommandBuffer();
   PhGpuCommandBuffer *const commands = given ? given : own.get();
   if (!pipeline || !commands)
     return false;
+  // The step's block, and what the graph is given after it.
+  std::vector<uint8_t> block(sizeof(StepUniform));
+  const std::vector<Impl::Bound> textures = _impl->bindGraph(block);
   PhGpuBuffer *const written[] = {_impl->particles.get(), _impl->trails.get()};
   std::vector<PhGpuBuffer *> read{_impl->table.get()};
   if (kind == Kind::Mesh)
@@ -972,9 +1085,14 @@ bool PhParticleSystem::prepare(const Source &source,
       return false;
     commands->bindComputePipeline(*pipeline);
     commands->bindComputeStorageBuffers(0, read);
+    uint32_t slot = 0;
+    for (const auto &[texture, sampler] : textures)
+      commands->bindComputeSampler(slot++, *texture, *sampler);
     if (kind == Kind::Texture)
-      commands->bindComputeSampler(0, *source.texture, *source.sampler);
-    commands->pushComputeUniformData(0, bytesOf(step));
+      commands->bindComputeSampler(slot, *source.texture, *source.sampler);
+    std::memcpy(block.data(), &step, sizeof(step));
+    commands->pushComputeUniformData(0,
+                                     PhByteArray(block.data(), block.size()));
     commands->dispatch((count + kThreads - 1) / kThreads);
     commands->endComputePass();
     moved += cost;

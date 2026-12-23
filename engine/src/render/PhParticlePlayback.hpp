@@ -5,6 +5,7 @@
 #include "reflection/PhApi.hpp"
 #include "render/PhParticleSystem.hpp"
 
+#include <cstddef>
 #include <memory>
 
 class PhParticleResource;
@@ -73,7 +74,14 @@ private:
 
   PhParticleSystem _system;
   PhParticleSystem::Emitter _emitter;
+  // What the graph has to do with the particles now. True when it is another
+  // than before.
+  bool takeGraph(const PhParticleResource &particles);
+
   std::shared_ptr<const PhParticleSettings> _settings;
+  PhParticleSystem::Graph _graph;
+  size_t _graphTextures = 0; // how many of those given are there
+  PhDiagnostic _graphStatus;
   bool _hasAsset = false;
   bool _failed = false;
   bool _sourceReady = true;

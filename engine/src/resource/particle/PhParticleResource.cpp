@@ -5,6 +5,7 @@
 #include "render/PhPointLinks.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
 #include "resource/3d/PhSurfaceMaterial3dResource.hpp"
+#include "resource/graph/PhParticleGraphResource.hpp"
 #include "resource/texture/PhTextureResource.hpp"
 
 #include <algorithm>
@@ -65,6 +66,47 @@ void PhParticleResource::setMaterial(
   notifyPropertyChanged("material");
 }
 
+PhRef<PhParticleGraphResource> PhParticleResource::graph() const {
+  return std::dynamic_pointer_cast<PhParticleGraphResource>(_graph.graph());
+}
+
+void PhParticleResource::setGraph(PhRef<PhParticleGraphResource> graph) {
+  if (!_graph.setGraph(graph.shared()))
+    return;
+  markDirty();
+  notifyPropertyChanged("graph");
+  // What there is to set comes from the graph.
+  notifyPropertyChanged("graphParameters");
+  notifyPropertyChanged("graphTextures");
+}
+
+void PhParticleResource::setGraphValues(const PhVariant &values) {
+  _graph.setValues(values);
+  markDirty();
+  notifyPropertyChanged("graphValues");
+}
+
+void PhParticleResource::setGraphValue(const std::string &name,
+                                       const PhVariant &value) {
+  _graph.setValue(name, value);
+  markDirty();
+  notifyPropertyChanged("graphValues");
+}
+
+void PhParticleResource::setGraphTextures(
+    const PhShaderGraphInputs::Textures &textures) {
+  _graph.setTextures(textures);
+  markDirty();
+  notifyPropertyChanged("graphTextures");
+}
+
+void PhParticleResource::setGraphTexture(
+    const std::string &name, std::shared_ptr<PhTextureResource> texture) {
+  _graph.setTexture(name, std::move(texture));
+  markDirty();
+  notifyPropertyChanged("graphTextures");
+}
+
 namespace {
 
 // One of the settings, read and written as a property of the asset.
@@ -97,6 +139,43 @@ PH_REGISTRATION {
       .typeMeta(PhMeta::Description,
                 "A kind of particle: how it is born, moves, ages and looks. "
                 "A Particles component sends them out.")
+      .property("graph", &PhParticleResource::graph,
+                &PhParticleResource::setGraph)
+      .meta(PhMeta::Description,
+            "A particle graph that has its say in how they are born and move, "
+            "on top of what is set here.")
+      .readOnlyProperty("hasGraph",
+                        [](const PhParticleResource &p) {
+                          return static_cast<bool>(p.graph());
+                        })
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::EditorVisible, false)
+      .property("graphValues", &PhParticleResource::graphValues,
+                &PhParticleResource::setGraphValues)
+      .meta(PhMeta::Widget, "parameters")
+      .meta(PhMeta::WidgetSource, "graphParameters")
+      .meta(PhMeta::EditorVisibleWhen, "hasGraph")
+      .meta(PhMeta::Description,
+            "An object by the names the graph gives its values: a number, or "
+            "a list of them for a vector or a colour (as seen on screen, 0 to "
+            "1). One left out has the graph's own default.")
+      .property("graphTextures", &PhParticleResource::graphTextures,
+                &PhParticleResource::setGraphTextures)
+      .meta(PhMeta::EditorVisibleWhen, "hasGraph")
+      .meta(PhMeta::Description,
+            "The textures the graph names, by those names.")
+      .readOnlyProperty("graphParameters", &PhParticleResource::graphParameters)
+      .meta(PhMeta::EditorVisible, false)
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::Description,
+            "The values the graph has: a list of {name, type, description, "
+            "default}.")
+      .method("setGraphValue", &PhParticleResource::setGraphValue)
+      .params({"name", "value"})
+      .meta(PhMeta::Description,
+            "Set one value; no value is the graph's own default again.")
+      .method("setGraphTexture", &PhParticleResource::setGraphTexture)
+      .params({"name", "texture"})
       .property("rate", read<&S::rate>(), write<&S::rate>())
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Max, 1000000)
