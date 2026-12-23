@@ -4391,6 +4391,17 @@ type Resource.SceneContainer3dResource : ResourceContainer
   method textureCount() -> unsigned long
   property isGpuReady: bool [readonly]
   property isLoaded: bool [readonly]
+type Resource.ScreenCaptureResource : DeviceResource
+  constructor()
+  method choose() -> void
+  method forget() -> void
+  property choice: string
+  property cropBottom: int [px]
+  property cropLeft: int [px]
+  property cropRight: int [px]
+  property cropTop: int [px]
+  property maxRate: float [fps]
+  property showCursor: bool
 type Resource.ScriptResource : TextResource
   constructor()
   method complete(cursor: long = default) -> ScriptCompletionResult

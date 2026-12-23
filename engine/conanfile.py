@@ -26,6 +26,9 @@ class PhantomEngineConan(ConanFile):
         # Linux uses the system's (engine/CMakeLists.txt says why).
         if self.settings.os != "Linux":
             self.requires("fontconfig/2.18.4")
+        else:
+            # The library is the machine's, opened where a screen is captured.
+            self.requires("pipewire-headers/1.4.9")
         self.requires("libtess2/cci.20251015")
         self.requires("nanosvg/cci.20231025")
         self.requires("miniaudio/0.11.26")

@@ -45,3 +45,24 @@ set_target_properties(PhTimecodeNodesTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhTimecodeNodesTest)
+
+# On Linux with a desktop of its own to capture (PhFakeDesktop).
+add_executable(PhScreenCaptureTest
+    ${CMAKE_CURRENT_SOURCE_DIR}/PhScreenCaptureTest.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/PhFakeDesktop.cpp
+)
+
+target_link_libraries(PhScreenCaptureTest PRIVATE
+    PhEngine GTest::gtest GTest::gtest_main
+    $<$<PLATFORM_ID:Linux>:PkgConfig::PH_DBUS>
+    $<$<PLATFORM_ID:Linux>:PipeWire::Headers>
+    $<$<PLATFORM_ID:Linux>:${CMAKE_DL_LIBS}>
+)
+
+set_target_properties(PhScreenCaptureTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhScreenCaptureTest)

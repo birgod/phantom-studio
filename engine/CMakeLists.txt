@@ -34,6 +34,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     find_package(PkgConfig REQUIRED)
     pkg_check_modules(PH_FONTCONFIG REQUIRED IMPORTED_TARGET fontconfig)
     add_library(Fontconfig::Fontconfig ALIAS PkgConfig::PH_FONTCONFIG)
+    # A screen to capture is asked for over D-Bus, and comes through PipeWire,
+    # whose library is opened when it is needed (PhPipeWire).
+    pkg_check_modules(PH_DBUS REQUIRED IMPORTED_TARGET dbus-1)
+    find_package(pipewire-headers REQUIRED CONFIG)
 else()
     find_package(Fontconfig REQUIRED CONFIG)
 endif()
@@ -275,6 +279,9 @@ target_link_libraries(PhEngine
         # PhGlobalInput: the devices' names, the screens' scale
         $<$<PLATFORM_ID:Windows>:hid>
         $<$<PLATFORM_ID:Windows>:shcore>
+        $<$<PLATFORM_ID:Linux>:PkgConfig::PH_DBUS>
+        $<$<PLATFORM_ID:Linux>:PipeWire::Headers>
+        $<$<PLATFORM_ID:Linux>:${CMAKE_DL_LIBS}>
 )
 
 # The display link a display's refresh is taken from (PhDisplayClock) is
