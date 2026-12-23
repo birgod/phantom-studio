@@ -21,11 +21,15 @@ void PhAddComponentCommand::execute() {
   if (!_withCompanions || _component->ownerNode() != node)
     return;
   // Done again, the ones made the first time go back.
-  if (!std::exchange(_done, true))
-    _companions = node->createCompanions(*_component);
-  else
+  if (std::exchange(_done, true)) {
     for (const auto &companion : _companions)
       node->insertNodeComponent(companion, SIZE_MAX);
+    return;
+  }
+  _companions = node->createCompanions(*_component);
+  _component->onMadeNew();
+  for (const auto &companion : _companions)
+    companion->onMadeNew();
 }
 
 void PhAddComponentCommand::undo() {

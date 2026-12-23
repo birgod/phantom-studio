@@ -18,8 +18,9 @@ class PhSceneNode;
 // attached.
 //
 // `withCompanions` is for a new one: what its type says is added with it
-// (PhMeta::CompanionComponents) comes along, and goes when this is undone. One
-// that is moved or pasted comes alone, as its companions may be next.
+// (PhMeta::CompanionComponents) comes along, and goes when this is undone, and
+// they start with what a new one does (PhComponent::onMadeNew). One that is
+// moved or pasted comes alone, as its companions may be next, and as it is.
 class PH_API PhAddComponentCommand : public PhCommand {
   PhRef<PhSceneNode> _nodeRef;
   std::shared_ptr<PhComponent> _component;

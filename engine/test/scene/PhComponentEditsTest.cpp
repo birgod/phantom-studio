@@ -1,3 +1,4 @@
+#include <PhEngine.hpp>
 #include <command/PhCommandServer.hpp>
 #include <command/component/PhAddComponentByTypeCommand.hpp>
 #include <command/component/PhAddComponentCommand.hpp>
@@ -8,7 +9,9 @@
 #include <reflection/PhReflection.hpp>
 #include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhTypeRegistry.hpp>
+#include <resource/3d/PhPbrMaterial3dResource.hpp>
 #include <resource/3d/PhPrimitiveMeshResources.hpp>
+#include <resource/PhResourceServer.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/3d/PhScene3dArchive.hpp>
@@ -19,6 +22,7 @@
 #include <scene/3d/components/PhTubeComponent3d.hpp>
 #include <scene/PhComponentClipboard.hpp>
 #include <scene/PhComponentEdits.hpp>
+#include <scene/PhObjectPreset.hpp>
 #include <scene/PhPropertyClipboard.hpp>
 #include <scene/PhSceneEdits.hpp>
 #include <scene/PhSceneMeta.hpp>
@@ -121,6 +125,80 @@ TEST(PhComponentEditsTest, ANewOneBringsWhatItIsDrawnWithInOneStep) {
   commands.execute(std::make_unique<PhAddComponentCommand>(
       other, std::make_shared<PhMeshComponent3d>()));
   EXPECT_EQ(other->componentCount(), 1u);
+}
+
+// Of a renderer without a material only the shadow is seen, so one somebody
+// makes has the plain one -- and one that code, a file or a copy makes has
+// what it is given.
+TEST(PhComponentEditsTest, ANewRendererStartsWithThePlainMaterial) {
+  auto &engine = PhEngine::instance();
+  if (!engine.findSubsystem<PhResourceServer>())
+    engine.registerSubsystem(std::make_unique<PhResourceServer>());
+  const auto plain = PhPbrMaterial3dResource::plain();
+  ASSERT_TRUE(plain);
+  EXPECT_EQ(PhPbrMaterial3dResource::plain(), plain) << "there is one";
+  EXPECT_EQ(plain->name(), "Plain");
+  using Materials = std::vector<std::shared_ptr<PhMaterial3dResource>>;
+  const auto materialsOf = [](const PhNode3d &node) {
+    auto *renderer = node.getComponent<PhMeshRendererComponent3d>();
+    return renderer ? renderer->materials() : Materials{nullptr};
+  };
+
+  PhScene3d scene;
+  PhCommandServer commands;
+  PhNode3d *node = scene.createNode("Tube");
+  commands.execute(
+      std::make_unique<PhAddComponentByTypeCommand>(node, "TubeComponent3d"));
+  EXPECT_EQ(materialsOf(*node), Materials{plain});
+  const auto made = phMakePresetNode<PhNode3d>("MeshComponent3d");
+  ASSERT_TRUE(made);
+  EXPECT_EQ(materialsOf(*made), Materials{plain}) << "New";
+
+  // Emptied it is empty, also done again, copied and added to.
+  auto *renderer = node->getComponent<PhMeshRendererComponent3d>();
+  renderer->setMaterials({});
+  commands.undo();
+  commands.redo();
+  EXPECT_TRUE(materialsOf(*node).empty());
+  const auto copy =
+      PhScene3dArchive::instantiateNode(PhScene3dArchive::saveNode(*node));
+  ASSERT_TRUE(copy);
+  EXPECT_TRUE(materialsOf(*copy).empty());
+  PhNode3d *own = scene.createNode("Own");
+  own->createComponent("MeshRendererComponent3d");
+  EXPECT_TRUE(materialsOf(*own).empty()) << "made by code";
+  commands.execute(
+      std::make_unique<PhAddComponentByTypeCommand>(own, "TubeComponent3d"));
+  EXPECT_TRUE(materialsOf(*own).empty()) << "not a new one";
+
+  // Reset is back to a new one.
+  commands.execute(std::make_unique<PhResetComponentCommand>(renderer));
+  EXPECT_EQ(materialsOf(*node), Materials{plain});
+  EXPECT_FALSE(PhResetComponentCommand(renderer).changesAnything());
+}
+
+// It is no file of the project's: the id alone has to find it, the next time
+// the engine runs.
+TEST(PhComponentEditsTest, ThePlainMaterialIsFoundAgainByASavedScene) {
+  auto &engine = PhEngine::instance();
+  if (!engine.findSubsystem<PhResourceServer>())
+    engine.registerSubsystem(std::make_unique<PhResourceServer>());
+  ASSERT_TRUE(PhPbrMaterial3dResource::plain());
+  PhScene3d scene;
+  PhCommandServer commands;
+  commands.execute(std::make_unique<PhAddComponentByTypeCommand>(
+      scene.createNode("Tube"), "TubeComponent3d"));
+  const PhArchive saved = PhScene3dArchive::saveScene(scene);
+
+  engine.getSubsystem<PhResourceServer>().destroyAll();
+  const auto plain = PhPbrMaterial3dResource::plain();
+  PhScene3d loaded;
+  ASSERT_TRUE(PhScene3dArchive::loadScene(loaded, saved, nullptr, nullptr));
+  auto *renderer =
+      loaded.rootNode()->getComponentInChildren<PhMeshRendererComponent3d>();
+  ASSERT_TRUE(renderer);
+  ASSERT_EQ(renderer->materials().size(), 1u);
+  EXPECT_EQ(renderer->materials().front(), plain);
 }
 
 TEST(PhComponentEditsTest, OneThatIsRefusedBringsNothing) {

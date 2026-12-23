@@ -105,8 +105,11 @@ PhResetComponentCommand::PhResetComponentCommand(PhObject *component)
     : PhComponentValuesCommand(component, "Reset Component") {
   if (!component)
     return;
-  if (auto fresh = phNewObjectOf(component->typeInfo()))
+  if (auto fresh = phNewObjectOf(component->typeInfo())) {
+    if (auto *made = dynamic_cast<PhComponent *>(fresh.get()))
+      made->onMadeNew();
     takeValuesFrom(*fresh);
+  }
 }
 
 PhPasteComponentValuesCommand::PhPasteComponentValuesCommand(

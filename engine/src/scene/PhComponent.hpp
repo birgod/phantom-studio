@@ -51,6 +51,13 @@ public:
   // after it is asked.
   virtual bool onEvent(const PhEvent & /*event*/) { return false; }
 
+  // Somebody just made it, on its node and with what comes with it: New in the
+  // editor, Add Component. What a new one starts with that one made for a
+  // file, a copy or code to fill in must not have is given here, and undoing
+  // takes it back along with the component. Told once; done again after an
+  // undo, it is the same one.
+  virtual void onMadeNew() {}
+
   // --- Children -------------------------------------------------------------
 
   // Whether this component decides which of its node's children take part (a

@@ -57,6 +57,10 @@ public:
   std::shared_ptr<PhMaterial3dResource>
   getLiveMaterialAt(uint32_t slotIndex) const;
 
+  // Without a material only its shadow would be seen: it starts with the plain
+  // one (PhPbrMaterial3dResource::plain).
+  void onMadeNew() override;
+
   void render3d(const PhRender3dContext &context) override;
   bool drawsInPass(PhRender3dPass pass) const override;
   // Its transparent materials' lowest renderOrder.

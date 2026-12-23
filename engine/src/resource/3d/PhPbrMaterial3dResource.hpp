@@ -35,6 +35,13 @@ public:
   PhPbrMaterial3dResource(const PhPbrMaterial3dResource &) = delete;
   PhPbrMaterial3dResource &operator=(const PhPbrMaterial3dResource &) = delete;
 
+  // The one every project has, called "Plain": as a new material is, white.
+  // The engine publishes it as it starts, under an id that never changes, so a
+  // scene drawn with it finds it again wherever it is opened. No file is
+  // behind it and everything drawn with it shares it, so it is there to be
+  // replaced, not to be edited. Null where no engine runs.
+  static std::shared_ptr<PhPbrMaterial3dResource> plain();
+
   // Base layer (OpenPBR base_*)
   PhColor baseColor() const;
   void setBaseColor(const PhColor &color);

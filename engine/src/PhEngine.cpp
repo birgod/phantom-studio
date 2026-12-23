@@ -27,6 +27,7 @@
 #include "output/PhOutputServer.hpp"
 #include "plugin/PhPluginServer.hpp"
 #include "reflection/PhReflection.hpp"
+#include "resource/3d/PhPbrMaterial3dResource.hpp"
 #include "resource/PhResourceServer.hpp"
 #include "scene/PhDropServer.hpp"
 #include "scene/PhSceneBoard.hpp"
@@ -281,6 +282,9 @@ bool PhEngine::initialize(const PhEngineConfig &config) {
   }
   // From here on a subsystem registered (by a plugin) comes up as it arrives.
   _impl->initialized = true;
+
+  // Before any scene is read that refers to it.
+  PhPbrMaterial3dResource::plain();
 
   // The engine's own providers, ahead of any plugin's.
   auto &providers = getSubsystem<PhProviderServer>();

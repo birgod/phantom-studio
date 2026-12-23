@@ -1,9 +1,11 @@
 #include "resource/3d/PhPbrMaterial3dResource.hpp"
 
+#include "PhEngine.hpp"
 #include "core/PhByteArray.hpp"
 #include "core/PhSnapshot.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "reflection/PhReflection.hpp"
+#include "resource/PhResourceServer.hpp"
 #include "resource/texture/PhTextureResource.hpp"
 
 #include <algorithm>
@@ -76,6 +78,19 @@ struct PhPbrMaterial3dResource::Impl : PbrMaterialParams {
 PhPbrMaterial3dResource::PhPbrMaterial3dResource()
     : _impl(std::make_unique<Impl>()) {}
 PhPbrMaterial3dResource::~PhPbrMaterial3dResource() = default;
+
+std::shared_ptr<PhPbrMaterial3dResource> PhPbrMaterial3dResource::plain() {
+  auto *resources = PhEngine::instance().findSubsystem<PhResourceServer>();
+  if (!resources)
+    return nullptr;
+  // Saved in scenes: never another.
+  return std::dynamic_pointer_cast<PhPbrMaterial3dResource>(
+      resources->createInternal("builtin:plain-material", [] {
+        auto made = std::make_shared<PhPbrMaterial3dResource>();
+        made->setName("Plain");
+        return made;
+      }));
+}
 
 // ── Scalar properties ────────────────────────────────────────────────────────
 

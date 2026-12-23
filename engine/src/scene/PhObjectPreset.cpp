@@ -105,6 +105,8 @@ bool phFillPresetNode(PhSceneNode &node, const std::string &componentType) {
   for (const auto &companion : presetCompanions(*type))
     if (!node.findNodeComponent(companion))
       node.createNodeComponent(companion);
+  for (PhComponent *component : node.nodeComponents())
+    component->onMadeNew();
   return true;
 }
 

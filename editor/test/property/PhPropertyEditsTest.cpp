@@ -1652,7 +1652,9 @@ TEST_F(PhPropertyEditsTest, AnAddedComponentBringsItsCompanions) {
   runtime->flush();
   EXPECT_EQ(a->componentCount(), 3u);
   EXPECT_TRUE(a->getComponent<PhMeshComponent3d>());
-  EXPECT_TRUE(a->getComponent<PhMeshRendererComponent3d>());
+  auto *renderer = a->getComponent<PhMeshRendererComponent3d>();
+  ASSERT_TRUE(renderer);
+  EXPECT_EQ(renderer->materials().size(), 1u) << "or it would not be seen";
   EXPECT_EQ(b->componentCount(), 2u) << "it has a mesh, drawn or not";
   EXPECT_EQ(b->getComponent<PhMeshComponent3d>(), own);
 

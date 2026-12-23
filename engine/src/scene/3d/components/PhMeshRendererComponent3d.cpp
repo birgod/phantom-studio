@@ -16,6 +16,7 @@
 #include "render/PhVertexOffset.hpp"
 #include "resource/3d/PhMaterial3dResource.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
+#include "resource/3d/PhPbrMaterial3dResource.hpp"
 #include "resource/3d/PhSurfaceMaterial3dResource.hpp"
 #include "resource/texture/PhTextureResource.hpp"
 #include "scene/3d/PhComponent3d.hpp"
@@ -504,6 +505,13 @@ PhMeshRendererComponent3d::PhMeshRendererComponent3d()
     : _impl(std::make_unique<Impl>()) {}
 
 PhMeshRendererComponent3d::~PhMeshRendererComponent3d() = default;
+
+void PhMeshRendererComponent3d::onMadeNew() {
+  if (!_impl->materials.empty())
+    return;
+  if (auto plain = PhPbrMaterial3dResource::plain())
+    setMaterials({std::move(plain)});
+}
 
 void PhMeshRendererComponent3d::setMaterials(
     std::vector<std::shared_ptr<PhMaterial3dResource>> materials) {
