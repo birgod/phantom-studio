@@ -56,12 +56,28 @@ struct PhAudioPluginSetup {
   bool operator==(const PhAudioPluginSetup &) const = default;
 };
 
-// How many channels go in and come out. What it has beyond these (a drum
-// machine's further outputs) is not heard.
+// One beyond the first: the snare of a drum machine.
+struct PhAudioPluginOutput {
+  std::string name;
+  int channels = 0;
+
+  bool operator==(const PhAudioPluginOutput &) const = default;
+};
+
+// How many channels go in and come out.
 struct PhAudioPluginShape {
   int inputs = 0;
   int sidechain = 0;
   int outputs = 0;
+  std::vector<PhAudioPluginOutput> further = {};
+
+  // The channels of all outputs, one output after the other.
+  int made() const {
+    int channels = outputs;
+    for (const PhAudioPluginOutput &each : further)
+      channels += each.channels;
+    return channels;
+  }
 
   bool operator==(const PhAudioPluginShape &) const = default;
 };
@@ -76,7 +92,14 @@ public:
 struct PhAudioPluginBlock {
   const float *const *input = nullptr; // shape().inputs of them
   const float *const *sidechain = nullptr;
-  float *const *output = nullptr; // shape().outputs, silent as they come
+  // shape().made(), silent as they come. Those of a further output are null
+  // where nobody hears it.
+  float *const *output = nullptr;
+  // How many there are of each, for whoever cannot know that the shape is still
+  // the one they were made for.
+  int inputs = 0;
+  int sidechains = 0;
+  int outputs = 0;
   int frames = 0;
   const PhAudioEventList *notes = nullptr;
   PhAudioEventList *played = nullptr;           // what it plays itself

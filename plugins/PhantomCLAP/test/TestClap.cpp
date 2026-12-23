@@ -182,7 +182,7 @@ struct Plugin {
           out = block->audio_inputs[0].data32[c][f] * static_cast<float>(gain) +
                 block->audio_inputs[1].data32[0][f];
       }
-      if (!synth) // the bus nobody hears
+      if (!synth) // the second bus
         for (uint32_t c = 0; c < block->audio_outputs[1].channel_count; ++c)
           block->audio_outputs[1].data32[c][f] = 100.0f;
     }
@@ -202,6 +202,8 @@ const void *Plugin::extension(const clap_plugin *plugin, const char *id) {
         *info = {};
         info->id = index;
         info->channel_count = input && index == 1 ? 1 : 2;
+        if (!input && index == 1)
+          std::strncpy(info->name, "Direct", sizeof(info->name) - 1);
         info->in_place_pair = CLAP_INVALID_ID;
         return true;
       }};

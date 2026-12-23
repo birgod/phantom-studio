@@ -2027,10 +2027,13 @@ type Graph.SignalPitchShiftNode : GraphNode
 type Graph.SignalPluginNode : GraphNode
   constructor()
   method knobOptions() -> string [reads]
+  method outputOptions() -> string [reads]
   property addKnob: string [transient]
+  property addOutput: string [transient]
   property compensate: bool
   property knobs: List<string>
   property mix: float
+  property moreOutputs: List<string>
   property plugin: Ref<AudioPluginResource>
   property status: Diagnostic [readonly]
   property volume: float [dB]

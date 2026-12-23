@@ -6,6 +6,9 @@
 #include <audio/device/PhNullAudioBackend.hpp>
 #include <audio/plugin/PhAudioPluginServer.hpp>
 #include <core/PhProviderServer.hpp>
+#include <graph/PhGraphArchive.hpp>
+#include <graph/PhGraphConnection.hpp>
+#include <graph/PhGraphContainer.hpp>
 #include <graph/PhGraphExecutor.hpp>
 #include <graph/PhGraphPort.hpp>
 #include <graph/nodes/signal/PhSignalOscillatorNode.hpp>
@@ -57,6 +60,8 @@ struct FakePlugin : PhAudioPlugin {
 
   // Whether it is as late as it says.
   static inline bool isSlow = false;
+  // Each gives ten times the one before it.
+  static inline std::vector<PhAudioPluginOutput> further;
   std::vector<float> held = std::vector<float>(480 * 2);
   size_t heldAt = 0;
 
@@ -75,7 +80,7 @@ struct FakePlugin : PhAudioPlugin {
   }
 
   PhAudioPluginShape shape() const override {
-    return {instrument ? 0 : 2, instrument ? 0 : 1, 2};
+    return {instrument ? 0 : 2, instrument ? 0 : 1, 2, further};
   }
   std::vector<PhAudioPluginParameter> parameters() const override {
     return knobs;
@@ -147,6 +152,14 @@ struct FakePlugin : PhAudioPlugin {
         std::swap(held[heldAt], block.output[c][f]);
         heldAt = (heldAt + 1) % held.size();
       }
+    }
+    int channel = 2;
+    float level = 0.001f;
+    for (const PhAudioPluginOutput &each : further) {
+      for (int c = 0; c < each.channels; ++c, ++channel)
+        if (float *to = block.output[channel])
+          std::fill_n(to, block.frames, level);
+      level *= 10.0f;
     }
     inProcess = false;
   }
@@ -448,6 +461,93 @@ TEST_F(PhAudioPluginTest, APatchIsHeardOnceAroundIt) {
   }
   FakePlugin::isSlow = false;
   device->pump(4096);
+}
+
+TEST_F(PhAudioPluginTest, FurtherOutputsHavePinsOfTheirOwn) {
+  auto &audio = PhEngine::instance().getSubsystem<PhAudioServer>();
+  audio.registerBackend(std::make_shared<PhNullAudioBackend>());
+  audio.setOutputDeviceId(
+      PhAudioServer::makeDeviceId(PhNullAudioBackend::kName));
+  auto *device = static_cast<PhNullAudioDevice *>(audio.outputDevice());
+  ASSERT_NE(device, nullptr);
+  FakePlugin::further = {{"Snare", 1}, {"", 2}, {"Snare", 1}, {"out", 2}};
+  {
+    PhGraphScene scene;
+    PhGraphExecutor executor(scene.graph().rootContainer());
+    const auto plugin = std::make_shared<PhSignalPluginNode>();
+    const auto held = asset("Fake:test.synth");
+    plugin->setPlugin(held);
+    EXPECT_EQ(plugin->outputOptions(), "Snare\nOutput 3\nSnare 2\nout 2");
+    plugin->setAddOutput("Snare 2");
+    plugin->setAddOutput("Output 3");
+    plugin->setAddOutput("out"); // it has that
+    EXPECT_EQ(plugin->moreOutputs(),
+              (std::vector<std::string>{"Snare 2", "Output 3"}));
+    ASSERT_NE(plugin->findOutput("Snare 2"), nullptr);
+    const std::vector<int> none;
+    EXPECT_EQ(plugin->outputPortChannels(0, none, 2), 2);
+    EXPECT_EQ(plugin->outputPortChannels(1, none, 2), 1);
+    EXPECT_EQ(plugin->outputPortChannels(2, none, 2), 2);
+    const auto out = std::make_shared<PhSignalOutputNode>();
+    scene.graph().addNode(plugin);
+    scene.graph().addNode(out);
+    const auto heard = [&](const char *from) {
+      if (from)
+        EXPECT_NE(scene.graph().connect(plugin->findOutput(from),
+                                        out->findInput("in")),
+                  nullptr);
+      for (int i = 0; i < 10; ++i) {
+        PhEngine::instance().update();
+        executor.update({});
+        device->pump(1024);
+      }
+      return device->buffer().back();
+    };
+    // One digit for each that is heard.
+    EXPECT_NEAR(heard("Snare 2"), 0.1f, 1e-5f);
+    EXPECT_NEAR(heard("Output 3"), 0.11f, 1e-5f);
+    // Its wire is there again when it is.
+    plugin->setMoreOutputs({});
+    EXPECT_EQ(plugin->findOutput("Output 3"), nullptr);
+    plugin->setMoreOutputs({"Snare", "Output 3"});
+    EXPECT_NEAR(heard(nullptr), 0.01f, 1e-5f);
+    EXPECT_NEAR(heard("Snare"), 0.011f, 1e-5f);
+
+    // Another number of them, all of a sudden, as another preset may have it.
+    FakePlugin::further = {{"Snare", 2}};
+    FakePlugin::last->host.restartNeeded();
+    EXPECT_NEAR(heard(nullptr), 0.001f, 1e-5f);
+    EXPECT_EQ(plugin->status().severity, PhSeverity::Warning) << "Output 3";
+  }
+  FakePlugin::further.clear();
+  device->pump(4096);
+}
+
+TEST_F(PhAudioPluginTest, ItsPinsAreSavedWithTheirWires) {
+  PhGraphScene scene;
+  const auto plugin = std::make_shared<PhSignalPluginNode>();
+  const auto out = std::make_shared<PhSignalOutputNode>();
+  plugin->setKnobs({"Gain"});
+  plugin->setMoreOutputs({"Snare", "Room"});
+  scene.graph().addNode(plugin);
+  scene.graph().addNode(out);
+  ASSERT_NE(
+      scene.graph().connect(plugin->findOutput("Room"), out->findInput("in")),
+      nullptr);
+  const PhArchive saved = PhGraphArchive::saveGraph(scene.graph());
+
+  // With no plugin there to ask.
+  PhGraphScene opened;
+  ASSERT_TRUE(PhGraphArchive::loadGraph(opened.graph(), saved));
+  const auto *node =
+      dynamic_cast<PhSignalPluginNode *>(opened.graph().findNode(plugin->id()));
+  ASSERT_NE(node, nullptr);
+  EXPECT_EQ(node->moreOutputs(), (std::vector<std::string>{"Snare", "Room"}));
+  EXPECT_EQ(node->inputs().size(), plugin->inputs().size());
+  ASSERT_EQ(node->outputs().size(), 4u) << "each once";
+  const auto wires = opened.graph().rootContainer().connections();
+  ASSERT_EQ(wires.size(), 1u);
+  EXPECT_EQ(wires[0]->fromPort(), node->findOutput("Room"));
 }
 
 TEST_F(PhAudioPluginTest, NotesReachAnInstrumentAtTheirSample) {

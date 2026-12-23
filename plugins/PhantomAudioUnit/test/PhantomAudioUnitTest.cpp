@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <map>
 #include <memory>
 #include <string>
@@ -76,7 +77,7 @@ protected:
                            48000.0));
       const std::vector<const float *> from(shape.inputs, input.data());
       const std::vector<const float *> side(shape.sidechain, input.data());
-      std::vector<std::vector<float>> output(shape.outputs,
+      std::vector<std::vector<float>> output(shape.made(),
                                              std::vector<float>(kFrames, 0.0f));
       std::vector<float *> to;
       for (auto &channel : output)
@@ -175,6 +176,148 @@ TEST_F(PhantomAudioUnitTest, NotesAreHeard) {
   off.add(event);
   play(400, 0.0, off);
   EXPECT_LT(play(10, 0.0), 1e-3);
+}
+
+// A drum machine with three outputs, the second in one channel, each of a
+// level of its own. None of Apple's gives a sound at a further one.
+struct Drums {
+  AudioComponentPlugInInterface interface{};
+  AudioStreamBasicDescription formats[3]{};
+  Float64 time = -1.0; // of the last block of the first output
+
+  static constexpr UInt32 kChannels[3] = {2, 1, 2};
+  static Drums &of(void *self) { return *static_cast<Drums *>(self); }
+
+  static OSStatus info(void *, AudioUnitPropertyID, AudioUnitScope,
+                       AudioUnitElement, UInt32 *, Boolean *) {
+    return kAudioUnitErr_InvalidProperty;
+  }
+  static OSStatus get(void *self, AudioUnitPropertyID id, AudioUnitScope scope,
+                      AudioUnitElement bus, void *to, UInt32 *size) {
+    if (id == kAudioUnitProperty_ElementCount) {
+      *static_cast<UInt32 *>(to) = scope == kAudioUnitScope_Output ? 3 : 0;
+      *size = sizeof(UInt32);
+      return noErr;
+    }
+    if (scope != kAudioUnitScope_Output || bus > 2)
+      return kAudioUnitErr_InvalidProperty;
+    if (id == kAudioUnitProperty_StreamFormat) {
+      auto &format = of(self).formats[bus];
+      format.mChannelsPerFrame = kChannels[bus];
+      std::memcpy(to, &format, sizeof(format));
+      *size = sizeof(format);
+      return noErr;
+    }
+    if (id == kAudioUnitProperty_ElementName && bus == 1) {
+      *static_cast<CFStringRef *>(to) =
+          CFStringCreateWithCString(nullptr, "Snare", kCFStringEncodingUTF8);
+      *size = sizeof(CFStringRef);
+      return noErr;
+    }
+    return kAudioUnitErr_InvalidProperty;
+  }
+  static OSStatus set(void *self, AudioUnitPropertyID id, AudioUnitScope scope,
+                      AudioUnitElement bus, const void *from, UInt32 size) {
+    if (id != kAudioUnitProperty_StreamFormat)
+      return noErr;
+    AudioStreamBasicDescription format{};
+    if (scope != kAudioUnitScope_Output || bus > 2 || size != sizeof(format))
+      return kAudioUnitErr_InvalidProperty;
+    std::memcpy(&format, from, sizeof(format));
+    if (format.mChannelsPerFrame != kChannels[bus])
+      return kAudioUnitErr_FormatNotSupported;
+    of(self).formats[bus] = format;
+    return noErr;
+  }
+  static OSStatus render(void *self, AudioUnitRenderActionFlags *,
+                         const AudioTimeStamp *time, UInt32 bus, UInt32 frames,
+                         AudioBufferList *to) {
+    if (bus == 0)
+      of(self).time = time->mSampleTime;
+    if (time->mSampleTime != of(self).time ||
+        to->mNumberBuffers != kChannels[bus])
+      return kAudioUnitErr_InvalidParameter;
+    for (UInt32 c = 0; c < to->mNumberBuffers; ++c)
+      std::fill_n(static_cast<float *>(to->mBuffers[c].mData), frames,
+                  0.25f * static_cast<float>(bus + 1));
+    return noErr;
+  }
+  static OSStatus nothing(void *) { return noErr; }
+  static OSStatus reset(void *, AudioUnitScope, AudioUnitElement) {
+    return noErr;
+  }
+  static OSStatus listen(void *, AudioUnitPropertyID,
+                         AudioUnitPropertyListenerProc, void *) {
+    return noErr;
+  }
+
+  static AudioComponentMethod lookup(SInt16 selector) {
+    const auto method = [](auto *function) {
+      return reinterpret_cast<AudioComponentMethod>(function);
+    };
+    switch (selector) {
+    case kAudioUnitInitializeSelect:
+    case kAudioUnitUninitializeSelect:
+      return method(nothing);
+    case kAudioUnitGetPropertyInfoSelect:
+      return method(info);
+    case kAudioUnitGetPropertySelect:
+      return method(get);
+    case kAudioUnitSetPropertySelect:
+      return method(set);
+    case kAudioUnitAddPropertyListenerSelect:
+    case kAudioUnitRemovePropertyListenerWithUserDataSelect:
+      return method(listen);
+    case kAudioUnitRenderSelect:
+      return method(render);
+    case kAudioUnitResetSelect:
+      return method(reset);
+    default:
+      return nullptr;
+    }
+  }
+  static AudioComponentPlugInInterface *
+  make(const AudioComponentDescription *) {
+    auto *made = new Drums();
+    made->interface.Open = [](void *, AudioComponentInstance) -> OSStatus {
+      return noErr;
+    };
+    made->interface.Close = [](void *self) -> OSStatus {
+      delete static_cast<Drums *>(self);
+      return noErr;
+    };
+    made->interface.Lookup = lookup;
+    return &made->interface; // the first of it, and so it itself
+  }
+};
+
+TEST_F(PhantomAudioUnitTest, FurtherOutputsAreHeardByThemselves) {
+  const AudioComponentDescription drums{kAudioUnitType_MusicDevice, 'drum',
+                                        'Phnt', 0, 0};
+  ASSERT_NE(
+      AudioComponentRegister(&drums, CFSTR("Phantom: Drums"), 1, Drums::make),
+      nullptr);
+  open("aumu:drum:Phnt");
+  EXPECT_EQ(plugin->shape(),
+            (PhAudioPluginShape{0, 0, 2, {{"Snare", 1}, {"", 2}}}));
+  std::vector<std::vector<float>> made(5, std::vector<float>(kFrames, 0.0f));
+  // Nobody hears the snare.
+  float *const to[] = {made[0].data(), made[1].data(), nullptr, made[3].data(),
+                       made[4].data()};
+  PhAudioPluginBlock block;
+  block.output = to;
+  block.frames = kFrames;
+  for (int i = 0; i < 2; ++i)
+    plugin->process(block);
+  EXPECT_EQ(made[1].back(), 0.25f);
+  EXPECT_EQ(made[3].front(), 0.75f);
+  EXPECT_EQ(made[4].back(), 0.75f);
+  float *const all[] = {made[0].data(), made[1].data(), made[2].data(),
+                        made[3].data(), made[4].data()};
+  block.output = all;
+  plugin->process(block);
+  EXPECT_EQ(made[2].back(), 0.5f);
+  EXPECT_EQ(made[4].back(), 0.75f);
 }
 
 TEST_F(PhantomAudioUnitTest, WhatItSavesItReads) {

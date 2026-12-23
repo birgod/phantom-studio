@@ -10,6 +10,7 @@
 #include <os/PhFilePath.hpp>
 #include "PhClapFormat.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -55,6 +56,7 @@ protected:
   std::unique_ptr<PhAudioPlugin> plugin;
   std::vector<std::vector<float>> output;
   PhAudioEventList played;
+  bool hearsAll = false; // the further outputs too
 
   void SetUp() override {
     const auto found = format.candidates();
@@ -93,10 +95,12 @@ protected:
     const std::vector<float> input(kFrames, in), key(kFrames, side);
     const std::vector<const float *> from(shape.inputs, input.data());
     const std::vector<const float *> keys(shape.sidechain, key.data());
-    output.assign(shape.outputs, std::vector<float>(kFrames, 0.0f));
+    output.assign(shape.made(), std::vector<float>(kFrames, 0.0f));
     std::vector<float *> to;
     for (auto &channel : output)
       to.push_back(channel.data());
+    if (!hearsAll)
+      std::fill(to.begin() + shape.outputs, to.end(), nullptr);
     played.clear();
     PhAudioPluginBlock block;
     block.input = from.data();
@@ -276,7 +280,7 @@ TEST_F(PhantomCLAPTest, TheEngineOutlivesWhatItLooksInto) {
 
 TEST_F(PhantomCLAPTest, AnEffectWorksOnTheSound) {
   open("test.gain");
-  EXPECT_EQ(plugin->shape(), (PhAudioPluginShape{2, 1, 2}));
+  EXPECT_EQ(plugin->shape(), (PhAudioPluginShape{2, 1, 2, {{"Direct", 2}}}));
   EXPECT_EQ(plugin->latency(), 64);
   EXPECT_FLOAT_EQ(play(), 0.25f);
   EXPECT_FLOAT_EQ(play({}, {{7, 2.0}}), 0.5f);
@@ -289,6 +293,18 @@ TEST_F(PhantomCLAPTest, AnEffectWorksOnTheSound) {
   EXPECT_FLOAT_EQ(play({}, {{9, 0.0}}), 0.5f);
   EXPECT_TRUE(plugin->start({44100, kFrames}));
   EXPECT_FLOAT_EQ(play(), 0.5f);
+}
+
+TEST_F(PhantomCLAPTest, FurtherOutputsAreHeardByThemselves) {
+  open("test.gain");
+  hearsAll = true;
+  EXPECT_FLOAT_EQ(play(), 0.25f);
+  ASSERT_EQ(output.size(), 4u);
+  EXPECT_FLOAT_EQ(output[1].back(), 0.25f);
+  EXPECT_FLOAT_EQ(output[2].front(), 100.0f);
+  EXPECT_FLOAT_EQ(output[3].back(), 100.0f);
+  hearsAll = false;
+  EXPECT_FLOAT_EQ(play(), 0.25f);
 }
 
 TEST_F(PhantomCLAPTest, ItsKnobsAreListed) {

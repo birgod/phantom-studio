@@ -210,6 +210,8 @@ private:
 
   struct Bus {
     std::vector<float *> channels;
+    std::string name;
+    int first = 0; // of all channels, bus after bus
     bool isAux = false;
   };
   std::vector<Bus> _inputs;
@@ -359,10 +361,14 @@ private:
     for (int32 i = 0; i < count; ++i) {
       Vst::BusInfo info{};
       Bus bus;
+      if (!buses.empty())
+        bus.first =
+            buses.back().first + static_cast<int>(buses.back().channels.size());
       if (_component->getBusInfo(Vst::kAudio, direction, i, info) ==
           kResultOk) {
         bus.channels.resize(
             static_cast<size_t>(std::clamp(info.channelCount, 0, 64)));
+        bus.name = phTextOf(info.name, 128);
         bus.isAux = info.busType == Vst::kAux;
       }
       buses.push_back(std::move(bus));
@@ -388,7 +394,8 @@ private:
       _component->activateBus(Vst::kAudio, Vst::kInput, i,
                               i == _mainInput || i == _sidechain);
     for (int32 i = 0; i < static_cast<int32>(_outputs.size()); ++i)
-      _component->activateBus(Vst::kAudio, Vst::kOutput, i, i == _mainOutput);
+      // Whether anyone hears it or not: that may change while it plays.
+      _component->activateBus(Vst::kAudio, Vst::kOutput, i, true);
     for (const auto direction : {Vst::kInput, Vst::kOutput})
       if (_component->getBusCount(Vst::kEvent, direction) > 0)
         _component->activateBus(Vst::kEvent, direction, 0, true);
@@ -671,8 +678,14 @@ public:
   }
 
   PhAudioPluginShape shape() const override {
-    return {channelsOf(_inputs, _mainInput), channelsOf(_inputs, _sidechain),
-            channelsOf(_outputs, _mainOutput)};
+    PhAudioPluginShape shape{channelsOf(_inputs, _mainInput),
+                             channelsOf(_inputs, _sidechain),
+                             channelsOf(_outputs, _mainOutput)};
+    for (size_t b = 1; b < _outputs.size(); ++b)
+      if (const Bus &bus = _outputs[b]; !bus.channels.empty())
+        shape.further.push_back(
+            {bus.name, static_cast<int>(bus.channels.size())});
+    return shape;
   }
 
   // ── Knobs ────────────────────────────────────────────────────────────────
@@ -827,7 +840,10 @@ public:
                                  : silent;
     });
     connect(_outputs, _out, [&](int bus, size_t c) {
-      return bus == _mainOutput ? block.output[c] : unheard;
+      float *to = block.output[static_cast<size_t>(
+                                   _outputs[static_cast<size_t>(bus)].first) +
+                               c];
+      return to ? to : unheard;
     });
 
     takeEdits();

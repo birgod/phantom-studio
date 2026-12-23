@@ -137,6 +137,7 @@ private:
   PhAudioPluginSize _viewSize;
 
   PhAudioPluginShape _shape;
+  std::vector<AudioUnitElement> _furtherBuses; // of those in _shape
   bool _active = false;
   int _framesMost = 0;
   double _sampleRate = 48000.0;
@@ -315,8 +316,9 @@ private:
                : 0;
   }
 
-  // Asks for two channels, and takes what it gets.
-  int channelsOf(AudioUnitScope scope, AudioUnitElement bus) {
+  // Asks for two channels, unless it is to be `asItIs`, and takes what it gets.
+  int channelsOf(AudioUnitScope scope, AudioUnitElement bus,
+                 bool asItIs = false) {
     AudioStreamBasicDescription format{};
     format.mSampleRate = _sampleRate;
     format.mFormatID = kAudioFormatLinearPCM;
@@ -329,7 +331,7 @@ private:
     format.mBitsPerChannel = 32;
     for (const UInt32 channels : {2u, 1u}) {
       format.mChannelsPerFrame = channels;
-      if (set(kAudioUnitProperty_StreamFormat, format, scope, bus))
+      if (!asItIs && set(kAudioUnitProperty_StreamFormat, format, scope, bus))
         return static_cast<int>(channels);
     }
     AudioStreamBasicDescription has{};
@@ -346,6 +348,18 @@ private:
     _shape = {};
     if (busesOf(kAudioUnitScope_Output) > 0)
       _shape.outputs = channelsOf(kAudioUnitScope_Output, 0);
+    _furtherBuses.clear();
+    for (int bus = 1; bus < busesOf(kAudioUnitScope_Output); ++bus) {
+      const auto element = static_cast<AudioUnitElement>(bus);
+      const int made = channelsOf(kAudioUnitScope_Output, element, true);
+      if (made <= 0)
+        continue;
+      CFStringRef name = nullptr;
+      get(kAudioUnitProperty_ElementName, name, kAudioUnitScope_Output,
+          element);
+      _shape.further.push_back({takeText(name), made});
+      _furtherBuses.push_back(element);
+    }
     const int inputs = isInstrument(_type) || _type == kAudioUnitType_Generator
                            ? 0
                            : busesOf(kAudioUnitScope_Input);
@@ -357,7 +371,7 @@ private:
     for (int bus = 0; bus < std::min(inputs, 2); ++bus)
       set(kAudioUnitProperty_SetRenderCallback, callback, kAudioUnitScope_Input,
           static_cast<AudioUnitElement>(bus));
-    const auto channels = static_cast<size_t>(_shape.outputs);
+    const auto channels = static_cast<size_t>(_shape.made());
     _buffersRoom.assign(offsetof(AudioBufferList, mBuffers) +
                             sizeof(AudioBuffer) * std::max<size_t>(channels, 1),
                         0);
@@ -602,29 +616,40 @@ public:
           addMidi(bytes, event.offset);
       }
 
-    const auto channels = static_cast<UInt32>(_shape.outputs);
-    const auto size = static_cast<UInt32>(block.frames) * sizeof(float);
+    render(0, block.output, _shape.outputs, block.frames);
+    // At the same time as the first, so that it is the same sound.
+    float *const *to = block.output + _shape.outputs;
+    for (size_t i = 0; i < _furtherBuses.size(); ++i) {
+      const int channels = _shape.further[i].channels;
+      if (to[0])
+        render(_furtherBuses[i], to, channels, block.frames);
+      to += channels;
+    }
+    _time += block.frames;
+    _block = nullptr;
+  }
+
+private:
+  void render(AudioUnitElement bus, float *const *to, int count, int frames) {
+    const auto channels = static_cast<UInt32>(count);
+    const auto size = static_cast<UInt32>(frames) * sizeof(float);
     _buffers->mNumberBuffers = channels;
     for (UInt32 c = 0; c < channels; ++c)
-      _buffers->mBuffers[c] = {1, static_cast<UInt32>(size), block.output[c]};
+      _buffers->mBuffers[c] = {1, static_cast<UInt32>(size), to[c]};
     AudioUnitRenderActionFlags flags = 0;
     AudioTimeStamp time{};
     time.mSampleTime = _time;
     time.mFlags = kAudioTimeStampSampleTimeValid;
     const OSStatus status = AudioUnitRender(
-        _unit, &flags, &time, 0, static_cast<UInt32>(block.frames), _buffers);
-    _time += block.frames;
+        _unit, &flags, &time, bus, static_cast<UInt32>(frames), _buffers);
     for (UInt32 c = 0; c < channels; ++c) {
       const AudioBuffer &buffer = _buffers->mBuffers[c];
       if (status != noErr || !buffer.mData)
-        std::fill_n(block.output[c], block.frames, 0.0f);
-      else if (buffer.mData != block.output[c]) // it has a place of its own
-        std::memcpy(block.output[c], buffer.mData, size);
+        std::fill_n(to[c], frames, 0.0f);
+      else if (buffer.mData != to[c]) // it has a place of its own
+        std::memcpy(to[c], buffer.mData, size);
     }
-    _block = nullptr;
   }
-
-private:
   void addMidi(const uint8_t (&bytes)[3], int offset) {
     if (isInstrument(_type) || _type == kAudioUnitType_MusicEffect)
       MusicDeviceMIDIEvent(_unit, bytes[0], bytes[1], bytes[2],

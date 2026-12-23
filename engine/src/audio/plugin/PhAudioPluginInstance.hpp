@@ -47,6 +47,7 @@ public:
   // ── Any thread ────────────────────────────────────────────────────────────
 
   const PhAudioPluginInfo &info() const;
+  // Each further output of a name of its own.
   PhAudioPluginShape shape() const;
   // Each of a name of its own. Never null.
   std::shared_ptr<const std::vector<PhAudioPluginParameter>> parameters() const;
@@ -83,7 +84,7 @@ public:
 
   enum class Answer {
     Played,
-    NotReady, // it is starting, or gone
+    NotReady, // it is starting, gone, or of another shape by now
     Taken,    // another plays it
   };
   // Without Played, `block`'s output is left as it came. One player at a time:

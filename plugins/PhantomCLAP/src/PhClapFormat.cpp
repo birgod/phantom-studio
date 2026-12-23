@@ -158,7 +158,8 @@ private:
   // One bus, and the channels it is given.
   struct Bus {
     std::vector<float *> channels;
-    clap_audio_buffer buffer{};
+    std::string name;
+    int first = 0; // of all channels, bus after bus
   };
   std::vector<Bus> _inputs;
   std::vector<Bus> _outputs;
@@ -375,8 +376,13 @@ private:
     for (uint32_t i = 0; i < count; ++i) {
       clap_audio_port_info info{};
       Bus bus;
-      if (_audioPorts->get(_plugin, i, isInput, &info))
+      if (!buses.empty())
+        bus.first =
+            buses.back().first + static_cast<int>(buses.back().channels.size());
+      if (_audioPorts->get(_plugin, i, isInput, &info)) {
         bus.channels.resize(std::min(info.channel_count, 64u));
+        bus.name.assign(info.name, strnlen(info.name, sizeof(info.name)));
+      }
       // The main one is the first.
       if (i == 0)
         main = 0;
@@ -457,8 +463,14 @@ public:
   }
 
   PhAudioPluginShape shape() const override {
-    return {channelsOf(_inputs, _mainInput), channelsOf(_inputs, _sidechain),
-            channelsOf(_outputs, _mainOutput)};
+    PhAudioPluginShape shape{channelsOf(_inputs, _mainInput),
+                             channelsOf(_inputs, _sidechain),
+                             channelsOf(_outputs, _mainOutput)};
+    for (size_t b = 1; b < _outputs.size(); ++b)
+      if (const Bus &bus = _outputs[b]; !bus.channels.empty())
+        shape.further.push_back(
+            {bus.name, static_cast<int>(bus.channels.size())});
+    return shape;
   }
 
   // ── Knobs ───────────────────────────────────────────────────────────────
@@ -561,28 +573,28 @@ public:
     float *unheard = _nothing.data();
     float *silent = _nothing.data() + _framesMost;
     std::fill_n(silent, _framesMost, 0.0f);
-    const auto connect = [&](std::vector<Bus> &buses,
-                             std::vector<clap_audio_buffer> &to, int main,
-                             int second, auto channelOf) {
+    const auto connect = [](std::vector<Bus> &buses,
+                            std::vector<clap_audio_buffer> &to,
+                            auto channelOf) {
       for (size_t b = 0; b < buses.size(); ++b) {
         Bus &bus = buses[b];
         for (size_t c = 0; c < bus.channels.size(); ++c)
-          bus.channels[c] = channelOf(static_cast<int>(b) == main     ? 0
-                                      : static_cast<int>(b) == second ? 1
-                                                                      : 2,
-                                      c);
+          bus.channels[c] = channelOf(static_cast<int>(b), c);
         to[b] = {};
         to[b].data32 = bus.channels.data();
         to[b].channel_count = static_cast<uint32_t>(bus.channels.size());
       }
     };
-    connect(_inputs, _in, _mainInput, _sidechain, [&](int which, size_t c) {
-      return which == 0   ? const_cast<float *>(block.input[c])
-             : which == 1 ? const_cast<float *>(block.sidechain[c])
-                          : silent;
+    connect(_inputs, _in, [&](int bus, size_t c) {
+      return bus == _mainInput   ? const_cast<float *>(block.input[c])
+             : bus == _sidechain ? const_cast<float *>(block.sidechain[c])
+                                 : silent;
     });
-    connect(_outputs, _out, _mainOutput, -2, [&](int which, size_t c) {
-      return which == 0 ? block.output[c] : unheard;
+    connect(_outputs, _out, [&](int bus, size_t c) {
+      float *to = block.output[static_cast<size_t>(
+                                   _outputs[static_cast<size_t>(bus)].first) +
+                               c];
+      return to ? to : unheard;
     });
 
     _events.clear();
@@ -632,8 +644,9 @@ public:
     _reports = nullptr;
     _played = nullptr;
     if (status == CLAP_PROCESS_ERROR) // what it left there means nothing
-      for (int c = 0; c < channelsOf(_outputs, _mainOutput); ++c)
-        std::fill_n(block.output[c], block.frames, 0.0f);
+      for (const Bus &bus : _outputs)
+        for (float *channel : bus.channels)
+          std::fill_n(channel, block.frames, 0.0f);
   }
 
   // ── State ───────────────────────────────────────────────────────────────

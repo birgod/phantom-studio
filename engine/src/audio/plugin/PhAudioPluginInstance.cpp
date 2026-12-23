@@ -11,6 +11,7 @@
 #include <format>
 #include <map>
 #include <mutex>
+#include <set>
 #include <unordered_map>
 #include <utility>
 
@@ -105,6 +106,21 @@ public:
   bool lost() { return _lost.exchange(false, std::memory_order_relaxed); }
 };
 
+// As the plugin has it, each output called something that no other is.
+PhAudioPluginShape namedShape(PhAudioPluginShape shape) {
+  std::set<std::string> names{"out", "played"}; // the node's own
+  int number = 1;
+  for (PhAudioPluginOutput &each : shape.further) {
+    ++number;
+    const std::string base =
+        each.name.empty() ? std::format("Output {}", number) : each.name;
+    each.name = base;
+    for (int n = 2; !names.insert(each.name).second; ++n)
+      each.name = std::format("{} {}", base, n);
+  }
+  return shape;
+}
+
 constexpr int kLongestLatency = 10; // seconds
 
 uint64_t packed(const PhAudioPluginSetup &setup) {
@@ -135,7 +151,7 @@ struct PhAudioPluginInstance::Impl {
   int64_t playedTo = 0;
   std::array<PhAudioPluginChange, 256> changes;
 
-  mutable std::mutex mutex; // the two below
+  mutable std::mutex mutex; // the two below; written with `gate` too
   std::shared_ptr<Knobs> knobs =
       std::make_shared<Knobs>(std::vector<PhAudioPluginParameter>{});
   PhAudioPluginShape shape;
@@ -178,17 +194,29 @@ struct PhAudioPluginInstance::Impl {
         knobs = std::move(fresh);
         next.parameters = true;
       }
-      shape = plugin->shape();
+    }
+    {
+      std::lock_guard lock(gate);
+      readShape();
     }
     readValues();
   }
 
+  // With the gate held.
+  void readShape() {
+    PhAudioPluginShape now = namedShape(plugin->shape());
+    std::lock_guard lock(mutex);
+    if (shape != now)
+      next.running = true;
+    shape = std::move(now);
+  }
   // With the gate held.
   void start(const PhAudioPluginSetup &with) {
     if (started)
       plugin->stop();
     setup = with;
     started = plugin->start(with);
+    readShape();
     // Everything beside it is held back by as much: one that says something
     // absurd is not believed.
     latency.store(started ? std::clamp(plugin->latency(), 0,
@@ -508,6 +536,9 @@ PhAudioPluginInstance::process(const void *player, PhAudioPluginBlock &block) {
   d.player = player;
   d.playedTo = frame + block.frames;
 
+  if (block.inputs != d.shape.inputs || block.sidechains != d.shape.sidechain ||
+      block.outputs != d.shape.made())
+    return Answer::NotReady; // whoever plays it is made anew
   if (!d.plugin || !d.started || block.sampleRate != d.setup.sampleRate ||
       block.frames > d.setup.blockSize) {
     if (d.plugin)

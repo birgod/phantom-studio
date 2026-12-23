@@ -192,6 +192,8 @@ public:
     bus.direction = direction;
     bus.channelCount = direction == Vst::kInput && index == 1 ? 1 : 2;
     bus.busType = index == 0 ? Vst::kMain : Vst::kAux;
+    if (direction == Vst::kOutput && index == 1)
+      std::copy_n(u"Direct", 7, bus.name);
     return kResultOk;
   }
   tresult PLUGIN_API activateBus(Vst::MediaType type,
@@ -206,7 +208,7 @@ public:
   }
   tresult PLUGIN_API setActive(TBool state) override {
     if (state) {
-      expect(_on == std::set<int32>{0, 1, 2});
+      expect(_on == std::set<int32>{0, 1, 2, 3});
       // A word to the other half.
       Vst::IHostApplication *host = nullptr;
       _context->queryInterface(Vst::IHostApplication::iid.toTUID(),
@@ -274,7 +276,7 @@ public:
             data.inputs[0].channelBuffers32[c][f] *
                 static_cast<float>(_gain * 2.0) +
             data.inputs[1].channelBuffers32[0][f];
-        data.outputs[1].channelBuffers32[c][f] = 100.0f; // nobody hears it
+        data.outputs[1].channelBuffers32[c][f] = 100.0f;
       }
     return kResultOk;
   }
