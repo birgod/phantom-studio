@@ -44,6 +44,16 @@ PhFrameRatio phFrameRateToRatio(PhFrameRate rate, float customFps) {
   return {static_cast<int>(std::lround(customFps * 1000.0f)), 1000};
 }
 
+PhFrameRatio phFrameRatioFromFps(double fps) {
+  const int whole = static_cast<int>(std::lround(fps));
+  if (std::abs(fps - whole) < 1e-9)
+    return {whole, 1};
+  const int ntsc = static_cast<int>(std::ceil(fps));
+  if (std::abs(fps - ntsc * 1000.0 / 1001.0) < 0.006)
+    return {ntsc * 1000, 1001};
+  return {static_cast<int>(std::lround(fps * 1000.0)), 1000};
+}
+
 float phFrameRateToFps(PhFrameRate rate, float customFps) {
   return static_cast<float>(phFrameRateToRatio(rate, customFps).toFps());
 }

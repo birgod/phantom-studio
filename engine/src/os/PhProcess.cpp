@@ -2,6 +2,7 @@
 
 #include "os/PhBrokenPipe.hpp"
 #include "os/PhEnvironment.hpp"
+#include "os/PhFilePath.hpp"
 
 #include <filesystem>
 #include <sstream>
@@ -55,6 +56,25 @@ std::string PhProcess::findProgram(const std::string &name,
         !folder.empty() && isProgram(path))
       return path.string();
   return name;
+}
+
+std::string PhProcess::siblingProgram(const std::string &name) {
+#if defined(_WIN32)
+  return PhFilePath::toUtf8(PhFilePath::exeRoot() / (name + ".exe"));
+#else
+  const std::filesystem::path beside = PhFilePath::exeRoot() / name;
+#if defined(__APPLE__)
+  // In the application's bundle exe:// is Resources, and programs are next to
+  // that (cmake/PhInstall.cmake).
+  std::error_code error;
+  const std::filesystem::path bundled =
+      (PhFilePath::exeRoot() / ".." / "MacOS" / name).lexically_normal();
+  if (!std::filesystem::exists(beside, error) &&
+      std::filesystem::exists(bundled, error))
+    return PhFilePath::toUtf8(bundled);
+#endif
+  return PhFilePath::toUtf8(beside);
+#endif
 }
 
 bool PhProcess::writeLine(const std::string &line) {

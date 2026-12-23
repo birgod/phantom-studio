@@ -2718,6 +2718,45 @@ type Os.Window : Object
   property valid: bool [readonly]
   property visible: bool [readonly]
   property width: int [readonly]
+type Output.MovieRenderChangedEvent
+  constructor()
+  property jobId: unsigned long
+type Output.MovieRenderJob
+  constructor()
+  property frame: long
+  property frames: long
+  property id: unsigned long
+  property result: Diagnostic
+  property settings: MovieRenderSettings
+  property state: MovieRenderState
+type Output.MovieRenderServer : Subsystem
+  method findJob(jobId: unsigned long) -> MovieRenderJob [reads]
+  method isRendering() -> bool [reads]
+  method jobs() -> List<MovieRenderJob> [reads]
+  method render(settings: MovieRenderSettings) -> unsigned long
+  method settingsFor(sceneAsset: string) -> MovieRenderSettings [reads]
+  method stop(jobId: unsigned long) -> void
+  method views(sceneAsset: string) -> List<MovieRenderView> [reads]
+  signal changed(MovieRenderChangedEvent)
+type Output.MovieRenderSettings
+  constructor()
+  property alpha: bool
+  property bitrate: int
+  property color: OutputColor
+  property duration: double
+  property file: string
+  property frameRate: double
+  property height: int
+  property scenes: List<string>
+  property start: double
+  property view: string
+  property width: int
+type Output.MovieRenderView
+  constructor()
+  property height: int
+  property id: string
+  property name: string
+  property width: int
 type Output.OutputBinding
   constructor()
   property deviceId: string
@@ -6861,6 +6900,7 @@ enum MeshTopology: Triangles=0 Lines=1
 enum MlDevice: Auto=0 Cpu=1 Cuda=2 Metal=3 DirectML=4
 enum MonoDepthValues: Relative=0 Metres=1
 enum MouseButton: Left=0 Right=1 Middle=2 Back=3 Forward=4
+enum MovieRenderState: Waiting=0 Rendering=1 Done=2 Stopped=3 Failed=4
 enum MsaaMode: Auto=0 Off=1 X2=2 X4=3 X8=4
 enum MusicalScale: Chromatic=0 Major=1 Minor=2 HarmonicMinor=3 Dorian=4 Mixolydian=5 MajorPentatonic=6 MinorPentatonic=7 Blues=8 WholeTone=9
 enum NavigationState: Idle=0 Waiting=1 Going=2 Arrived=3 NoPath=4

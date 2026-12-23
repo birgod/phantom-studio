@@ -69,6 +69,12 @@ public:
   // what the format leaves it no choice in: one that holds light asks for it.
   virtual bool accept(const std::filesystem::path &path, PhMovieFormat &format,
                       std::string &error) const = 0;
+  // The first file `path` has it write: another than `path` for a format that
+  // is a file for each frame.
+  virtual std::filesystem::path firstFile(const std::filesystem::path &path,
+                                          const PhMovieFormat &) const {
+    return path;
+  }
   // Of a format it accepts. Null with the reason in `error`. A file already
   // there is written over.
   virtual std::unique_ptr<PhMovieWriter>

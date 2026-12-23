@@ -23,6 +23,7 @@
 #include "network/PhNetworkServer.hpp"
 #include "os/PhFilePath.hpp"
 #include "os/PhThread.hpp"
+#include "output/PhMovieRenderServer.hpp"
 #include "output/PhOutputServer.hpp"
 #include "plugin/PhPluginServer.hpp"
 #include "reflection/PhReflection.hpp"
@@ -237,6 +238,7 @@ bool PhEngine::initialize(const PhEngineConfig &config) {
   registerSubsystem(std::make_unique<PhSceneServer>(config));
   registerSubsystem(std::make_unique<PhGraphRunServer>());
   registerSubsystem(std::make_unique<PhOutputServer>());
+  registerSubsystem(std::make_unique<PhMovieRenderServer>());
   registerSubsystem(std::make_unique<PhScriptingServer>());
   registerSubsystem(std::make_unique<PhScriptPackageServer>());
   registerSubsystem(std::make_unique<PhConsoleServer>());

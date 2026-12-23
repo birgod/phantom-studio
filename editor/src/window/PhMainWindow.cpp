@@ -17,6 +17,7 @@
 #include "log/PhQtLogSink.hpp"
 #include "network/PhNetworkServer.hpp"
 #include "outliner/PhOutlinerModel.hpp"
+#include "output/PhMovieRenderDialog.hpp"
 #include "packages/PhPackagesModel.hpp"
 #include "performance/PhPerformanceModel.hpp"
 #include "pianoroll/PhPianoRollModel.hpp"
@@ -51,6 +52,7 @@
 #include <graph/PhGraphNode.hpp>
 #include <math/PhVector.hpp>
 #include <os/PhFilePath.hpp>
+#include <output/PhMovieRenderServer.hpp>
 #include <plugin/PhPluginServer.hpp>
 #include <plugin/PhProjectExport.hpp>
 #include <reflection/PhMeta.hpp>
@@ -1213,6 +1215,15 @@ void PhMainWindow::showEvent(QShowEvent *event) {
 }
 
 void PhMainWindow::closeEvent(QCloseEvent *event) {
+  if (PhEditor::engine().getSubsystem<PhMovieRenderServer>().isRendering() &&
+      QMessageBox::question(this, tr("Render Movie"),
+                            tr("A movie is still being rendered. Stop it "
+                               "there and quit?"),
+                            QMessageBox::Yes | QMessageBox::Cancel,
+                            QMessageBox::Cancel) != QMessageBox::Yes) {
+    event->ignore();
+    return;
+  }
   if (!confirmUnsavedChanges(tr("Save the changes before quitting?"))) {
     event->ignore();
     return;
@@ -2137,6 +2148,10 @@ void PhMainWindow::setupMenuBar() {
   connect(actExport, &QAction::triggered, this, &PhMainWindow::exportProject);
   fileMenu->addAction(actExport);
 
+  auto *actRender = new QAction(tr("&Render Movie..."), this);
+  connect(actRender, &QAction::triggered, this, &PhMainWindow::renderMovie);
+  fileMenu->addAction(actRender);
+
   fileMenu->addSeparator();
 
   auto *actSettings = new QAction(tr("Se&ttings..."), this);
@@ -2460,27 +2475,39 @@ void showExportReport(QWidget *parent, const PhExportReport &report) {
 
 } // namespace
 
+bool PhMainWindow::offerToSave(const QString &title, const QString &question) {
+  auto &engine = PhEditor::engine();
+  if (engine.getSubsystem<PhSceneServer>().modifiedScenes().empty() &&
+      engine.getSubsystem<PhAssetServer>().modifiedAssets().empty())
+    return true;
+  const auto answer = QMessageBox::question(
+      this, title, question,
+      QMessageBox::Save | QMessageBox::Ignore | QMessageBox::Cancel,
+      QMessageBox::Save);
+  return answer == QMessageBox::Ignore ||
+         (answer == QMessageBox::Save && saveProject());
+}
+
+void PhMainWindow::renderMovie() {
+  if (_phantomTomlPath.isEmpty())
+    return;
+  if (!_renderDialog)
+    _renderDialog = new PhMovieRenderDialog(this, [this] {
+      return offerToSave(tr("Render Movie"),
+                         tr("The project has unsaved changes, which would not "
+                            "be in the movie. Save them first?"));
+    });
+  _renderDialog->present(_outlinerModel->activeSceneName());
+}
+
 void PhMainWindow::exportProject() {
   if (_phantomTomlPath.isEmpty())
     return;
 
-  // An export reads the project as saved.
-  auto &engine = PhEditor::engine();
-  auto &scenes = engine.getSubsystem<PhSceneServer>();
-  auto &assets = engine.getSubsystem<PhAssetServer>();
-  if ((!scenes.modifiedScenes().empty()) ||
-      (!assets.modifiedAssets().empty())) {
-    const auto answer = QMessageBox::question(
-        this, tr("Export Project"),
-        tr("The project has unsaved changes, which an export does not "
-           "include. Save them first?"),
-        QMessageBox::Save | QMessageBox::Ignore | QMessageBox::Cancel,
-        QMessageBox::Save);
-    if (answer == QMessageBox::Cancel)
-      return;
-    if (answer == QMessageBox::Save && !saveProject())
-      return;
-  }
+  if (!offerToSave(tr("Export Project"),
+                   tr("The project has unsaved changes, which an export does "
+                      "not include. Save them first?")))
+    return;
 
   const QString name = QFileInfo(_phantomTomlPath).absoluteDir().dirName();
   const QString folder = QFileDialog::getSaveFileName(

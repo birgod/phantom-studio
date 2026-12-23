@@ -16,6 +16,10 @@ public:
   const std::vector<std::string> &extensions() const override;
   bool accept(const std::filesystem::path &path, PhMovieFormat &format,
               std::string &error) const override;
+  std::filesystem::path firstFile(const std::filesystem::path &path,
+                                  const PhMovieFormat &format) const override {
+    return framePath(path, format.firstFrame);
+  }
   std::unique_ptr<PhMovieWriter> create(const std::filesystem::path &path,
                                         const PhMovieFormat &format,
                                         std::string &error) const override;

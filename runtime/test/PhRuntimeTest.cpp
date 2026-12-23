@@ -14,6 +14,7 @@
 #include <os/PhFile.hpp>
 #include <os/PhFilePath.hpp>
 #include <os/PhProcess.hpp>
+#include <output/PhMovieRenderServer.hpp>
 #include <plugin/PhPluginServer.hpp>
 #include <plugin/PhPluginSettings.hpp>
 #include <resource/graph/PhShaderGraphResource.hpp>
@@ -347,6 +348,100 @@ TEST_F(PhRuntimeTest, RendersAShowIntoAFileAndStops) {
       1);
   EXPECT_NE(seen.find("there is no canvas or camera"), std::string::npos)
       << seen;
+}
+
+// Asked for from a program that goes on working: one after another, stopped
+// when told to, and each says how it went.
+TEST_F(PhRuntimeTest, RendersInTheBackgroundOneAfterAnother) {
+  makeProject(false);
+  auto &engine = PhEngine::instance();
+  if (!engine.getSubsystem<PhGpuServer>().device())
+    GTEST_SKIP() << "no GPU";
+  auto &scenes = engine.getSubsystem<PhSceneServer>();
+  auto &renders = engine.getSubsystem<PhMovieRenderServer>();
+  const std::string path =
+      PhFilePath::toUtf8(root / "project" / "assets" / "Canvas.asset");
+  ASSERT_TRUE(
+      engine.getSubsystem<PhAssetServer>().createAsset("SceneComposite", path));
+  auto runtime = scenes.findRuntimeForSceneId(scenes.openSceneAsset(path));
+  ASSERT_NE(runtime, nullptr);
+  ASSERT_TRUE(runtime->runTaskSync([](PhScene &scene) {
+    auto *node = dynamic_cast<PhSceneComposite &>(scene).rootLayer()->addChild(
+        std::make_unique<PhLayer>("Wall"));
+    node->setSize({64.0f, 32.0f});
+    node->addComponent(std::make_shared<PhCanvasLayerComponent>());
+  }));
+  ASSERT_TRUE(scenes.saveSceneAsset(path));
+
+  const auto views = renders.views(path);
+  ASSERT_EQ(views.size(), 1u);
+  EXPECT_EQ(views[0].name, "Wall");
+  EXPECT_EQ(views[0].width, 64);
+  PhMovieRenderSettings settings = renders.settingsFor(path);
+  EXPECT_EQ(settings.scenes, std::vector<std::string>{path});
+  EXPECT_EQ(settings.duration, 10.0);
+  runtime.reset();
+  scenes.unregisterScene(path);
+
+  std::vector<uint64_t> told;
+  const auto connection =
+      renders.changed().connect([&](const PhMovieRenderChangedEvent &event) {
+        told.push_back(event.jobId);
+      });
+  const auto waitUntil = [&](auto done) {
+    const auto until = std::chrono::steady_clock::now() + 120s;
+    while (!done() && std::chrono::steady_clock::now() < until) {
+      engine.update();
+      std::this_thread::sleep_for(5ms);
+    }
+    return done();
+  };
+
+  // More than anyone waits for: it is there to be stopped.
+  settings.view = views[0].id;
+  settings.file = "out/long.png";
+  settings.duration = 100'000.0;
+  const uint64_t endless = renders.render(settings);
+  settings.file = "out/short.png";
+  settings.duration = 0.5;
+  settings.frameRate = PhFrameRatio{30000, 1001};
+  settings.width = 48;
+  settings.height = 24;
+  const uint64_t brief = renders.render(settings);
+  const uint64_t unwanted = renders.render(settings);
+  renders.stop(unwanted);
+  EXPECT_EQ(renders.findJob(unwanted).state, PhMovieRenderState::Stopped);
+  EXPECT_TRUE(waitUntil([&] { return renders.findJob(endless).frame > 0; }))
+      << renders.findJob(endless).result.message;
+  EXPECT_EQ(renders.findJob(brief).state, PhMovieRenderState::Waiting);
+  renders.stop(endless);
+  EXPECT_TRUE(waitUntil([&] { return !renders.isRendering(); }));
+
+  const PhMovieRenderJob stopped = renders.findJob(endless);
+  EXPECT_EQ(stopped.state, PhMovieRenderState::Stopped)
+      << stopped.result.message;
+  EXPECT_NE(stopped.result.message.find("Stopped there"), std::string::npos)
+      << stopped.result.message;
+  const PhMovieRenderJob done = renders.findJob(brief);
+  EXPECT_EQ(done.state, PhMovieRenderState::Done) << done.result.message;
+  EXPECT_EQ(done.frame, 15);
+  EXPECT_EQ(done.frames, 15);
+  EXPECT_NE(done.result.message.find("48x24 at 29.97 fps"), std::string::npos)
+      << done.result.message;
+  EXPECT_TRUE(fs::exists(root / "project" / "out" / "short.0014.png"));
+  EXPECT_FALSE(fs::exists(root / "project" / "out" / "short.0015.png"));
+  EXPECT_TRUE(
+      waitUntil([&] { return std::ranges::find(told, brief) != told.end(); }));
+
+  // What the program itself found wrong comes back as its reason.
+  settings.view = "No Such Wall";
+  const uint64_t nowhere = renders.render(settings);
+  EXPECT_TRUE(waitUntil([&] { return !renders.isRendering(); }));
+  EXPECT_EQ(renders.findJob(nowhere).state, PhMovieRenderState::Failed);
+  EXPECT_NE(renders.findJob(nowhere).result.message.find("No Such Wall"),
+            std::string::npos)
+      << renders.findJob(nowhere).result.message;
+  renders.changed().disconnect(connection);
 }
 
 // Without a GPU the scenes still step -- a graph, a sensor, the network --

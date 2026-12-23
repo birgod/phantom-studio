@@ -62,6 +62,7 @@
 #include <os/PhFilePath.hpp>
 #include <os/PhProcess.hpp>
 #include <output/PhMovieRender.hpp>
+#include <output/PhMovieRenderReport.hpp>
 #include <plugin/PhPluginServer.hpp>
 #include <scene/PhLaunchSettings.hpp>
 #include <scene/PhSceneServer.hpp>
@@ -145,13 +146,7 @@ std::optional<PhFrameRatio> frameRateFrom(const std::string &text) {
   double fps = 0.0;
   if (!readNumber(text.c_str(), fps) || fps <= 0.0 || fps > 1000.0)
     return std::nullopt;
-  const int whole = static_cast<int>(std::lround(fps));
-  if (std::abs(fps - whole) < 1e-9)
-    return PhFrameRatio{whole, 1};
-  const int ntsc = static_cast<int>(std::ceil(fps));
-  if (std::abs(fps - ntsc * 1000.0 / 1001.0) < 0.006)
-    return PhFrameRatio{ntsc * 1000, 1001};
-  return PhFrameRatio{static_cast<int>(std::lround(fps * 1000.0)), 1000};
+  return phFrameRatioFromFps(fps);
 }
 
 bool parse(int argc, char *argv[], Arguments &out) {
@@ -397,17 +392,14 @@ int renderMovie(PhEngine &engine, PhMovieRenderSettings settings) {
         if (now - told >= std::chrono::milliseconds(500) ||
             progress.frame == progress.frames) {
           told = now;
-          std::printf("frame %lld/%lld\n",
-                      static_cast<long long>(progress.frame),
-                      static_cast<long long>(progress.frames));
+          std::printf("%s\n", PhMovieRenderReport::line(progress).c_str());
           std::fflush(stdout);
         }
         return engine.state() == PhEngineState::Running;
       });
   const bool failed = result.severity == PhSeverity::Error;
-  std::fprintf(failed ? stderr : stdout, "%s%s\n",
-               result.severity == PhSeverity::Warning ? "warning: " : "",
-               result.message.c_str());
+  std::fprintf(failed ? stderr : stdout, "%s\n",
+               PhMovieRenderReport::line(result).c_str());
   return failed ? kCouldNotStart : kStopped;
 }
 

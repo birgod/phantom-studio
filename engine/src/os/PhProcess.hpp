@@ -36,6 +36,10 @@ public:
   static std::string findProgram(const std::string &name,
                                  const std::string &built = {});
 
+  // Where a program of ours is that comes with this one (PhantomRuntime), by
+  // its name without .exe. Not looked for: it may not be there.
+  static std::string siblingProgram(const std::string &name);
+
   // Start `program args...`. envSet adds/overrides variables; envUnset removes
   // them from the child's inherited environment. Returns false on spawn error.
   bool start(const std::string &program, const std::vector<std::string> &args,

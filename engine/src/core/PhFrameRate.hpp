@@ -49,6 +49,10 @@ struct PhFrameRatio {
 // somebody typed -- so it comes back as thousandths.
 PH_API PhFrameRatio phFrameRateToRatio(PhFrameRate rate, float customFps);
 
+// The ratio a number stands for: 59.94 is 60000/1001, 60 is 60/1, anything
+// else in thousandths.
+PH_API PhFrameRatio phFrameRatioFromFps(double fps);
+
 // Resolve a frame rate to its actual frames-per-second. Fps_Custom returns the
 // supplied customFps; every other entry ignores it.
 //

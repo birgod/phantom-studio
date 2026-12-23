@@ -156,7 +156,9 @@ struct PhMediaStreamEncoder::Impl {
     if (result == AVB_OK)
       return true;
     fail(what);
-    PH_LOG_WARN("PhMediaStreamEncoder: {}", error);
+    // Not a warning: whether one opens is also how a caller asks what this
+    // machine encodes.
+    PH_LOG_DEBUG("PhMediaStreamEncoder: {}", error);
     avb_stream_encoder_close(enc);
     enc = nullptr;
     return false;

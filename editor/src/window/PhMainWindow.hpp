@@ -46,6 +46,7 @@ class PhEditorOnTop;
 class PhPackagesModel;
 class PhConsoleModel;
 class PhEditorState;
+class PhMovieRenderDialog;
 class PhWorkbenchStack;
 namespace QFlexDock {
 class DockManager;
@@ -114,6 +115,8 @@ private slots:
   // The project as a folder that runs on its own (PhProjectExport). The
   // copying happens off this thread; the report comes back here.
   void exportProject();
+  // A movie of an open scene (PhMovieRenderServer), asked for in a dialog.
+  void renderMovie();
   void openSceneAsset(const QString &assetPath);
   // What a person opening a scene goes through: its tab in front when it is
   // open, otherwise read on loading threads and opened without holding the
@@ -311,6 +314,9 @@ private:
   // asset, a text document -- and, when something does, asks whether to save
   // it before going on. False: stay (the user cancelled, or a save failed).
   bool confirmUnsavedChanges(const QString &action);
+  // For what reads the project's files: asks whether to save first, when there
+  // is anything to. False: not to go on.
+  bool offerToSave(const QString &title, const QString &question);
   // The tab of an open scene says whether it holds what its file does not.
   void setSceneModified(const QString &assetPath, bool modified);
   // The window says whether anything does (the title's [*]).
@@ -385,6 +391,7 @@ private:
   PhPerformanceModel *_performanceModel = nullptr;
   PhConsoleModel *_consoleModel = nullptr;
   PhPackagesModel *_packagesModel = nullptr;
+  PhMovieRenderDialog *_renderDialog = nullptr;
   PhEditorState *_editorState = nullptr;
 
   PhEditorSession _session;

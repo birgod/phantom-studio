@@ -9,6 +9,8 @@
 #include "core/PhShowClock.hpp"
 #include "gpu/PhGpuServer.hpp"
 #include "os/PhFilePath.hpp"
+#include "output/PhMovieRenderReport.hpp"
+#include "output/PhMovieRenderServer.hpp"
 #include "resource/PhResourceServer.hpp"
 #include "resource/audio/PhAudioClipResource.hpp"
 #include "resource/particle/PhParticleResource.hpp"
@@ -378,6 +380,42 @@ float lightAt(const std::vector<uint8_t> &frame, int x, int channel) {
                   channel * 2,
               2);
   return float(Eigen::numext::bit_cast<Eigen::half>(bits));
+}
+
+TEST(PhMovieRenderReportTest, IsReadBackAsItWasSaid) {
+  using Report = PhMovieRenderReport;
+  const auto progress = Report::readProgress(Report::line({12, 600}));
+  ASSERT_TRUE(progress);
+  EXPECT_EQ(progress->frame, 12);
+  EXPECT_EQ(progress->frames, 600);
+  for (const auto &result :
+       {PhDiagnostic::ok("Rendered 3 frames."), PhDiagnostic::warning("Late."),
+        PhDiagnostic::error("Cannot render: why.")}) {
+    EXPECT_FALSE(Report::readProgress(Report::line(result)));
+    const auto back = Report::readResult(Report::line(result));
+    ASSERT_TRUE(back);
+    EXPECT_EQ(*back, result);
+  }
+  // What else a program prints is neither.
+  for (const char *line : {"", "frame", "frame 1/", "frame x/2", "frame 1/2 3",
+                           "warning: a library's", "render"}) {
+    EXPECT_FALSE(Report::readProgress(line)) << line;
+    EXPECT_FALSE(Report::readResult(line)) << line;
+  }
+}
+
+TEST_F(PhMovieRenderTest, WhatCannotBeRenderedInTheBackgroundSaysWhyAtOnce) {
+  auto &renders = PhEngine::instance().getSubsystem<PhMovieRenderServer>();
+  PhMovieRenderSettings wanted;
+  wanted.scenes = {"assets://Show.asset"};
+  wanted.file = "show.png";
+  wanted.duration = 1.0;
+  const PhMovieRenderJob job = renders.findJob(renders.render(wanted));
+  EXPECT_EQ(job.state, PhMovieRenderState::Failed);
+  EXPECT_NE(job.result.message.find("no project is open"), std::string::npos)
+      << job.result.message;
+  EXPECT_FALSE(renders.isRendering());
+  EXPECT_EQ(renders.findJob(job.id + 1).id, 0u);
 }
 
 TEST_F(PhMovieRenderTest, LightIsWhatTheColoursStandFor) {

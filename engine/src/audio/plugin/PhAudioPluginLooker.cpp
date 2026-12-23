@@ -220,22 +220,7 @@ std::optional<PhAudioPluginLooker::Found> PhAudioPluginLooker::poll() {
 }
 
 std::string PhAudioPluginLooker::defaultProgram() {
-#ifdef _WIN32
-  constexpr const char *kName = "PhantomRuntime.exe";
-#else
-  constexpr const char *kName = "PhantomRuntime";
-#endif
-  const fs::path beside = PhFilePath::exeRoot() / kName;
-#if defined(__APPLE__)
-  // In the application's bundle exe:// is Resources, and programs are next to
-  // that (cmake/PhInstall.cmake).
-  std::error_code error;
-  const fs::path bundled =
-      (PhFilePath::exeRoot() / ".." / "MacOS" / kName).lexically_normal();
-  if (!fs::exists(beside, error) && fs::exists(bundled, error))
-    return PhFilePath::toUtf8(bundled);
-#endif
-  return PhFilePath::toUtf8(beside);
+  return PhProcess::siblingProgram("PhantomRuntime");
 }
 
 // --- The process ------------------------------------------------------------
