@@ -1,5 +1,8 @@
 #include "graph/nodes/variables/PhControlPanelNode.hpp"
 
+#include "core/PhLease.hpp"
+#include "core/PhLog.hpp"
+#include "core/PhObjectMeta.hpp"
 #include "graph/PhGraphMeta.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "reflection/PhReflection.hpp"
@@ -11,6 +14,9 @@ struct PhControlPanelNode::Impl {
   PhRef<PhControlPanelResource> panel;
   std::string button;
 
+  // Taken here, not by the base class: that has it as long as the scene is
+  // open, and browsers are to be let in only while it plays.
+  PhLease<PhControlPanelResource> use;
   std::unique_ptr<PhPanelListener> listener;
   std::deque<std::string> pressed;
   bool started = false;
@@ -19,6 +25,13 @@ struct PhControlPanelNode::Impl {
     pressed.clear();
     const auto resource = panel.shared();
     listener = resource && started ? resource->listen() : nullptr;
+    try {
+      use = PhLease(started ? resource : nullptr);
+    } catch (const std::exception &e) {
+      use.reset();
+      PH_LOG_ERROR("Control Panel: '{}' did not come up: {}", resource->name(),
+                   e.what());
+    }
   }
 };
 
@@ -116,6 +129,7 @@ PH_REGISTRATION {
                 "Serves a Control Panel to browsers while the graph plays, "
                 "and fires when a button on it is pressed.")
       .property("panel", &N::panel, &N::setPanel)
+      .meta(PhMeta::NoLease)
       .meta(PhMeta::Description, "The Control Panel asset.")
       .property("button", &N::button, &N::setButton)
       .meta(PhMeta::OptionsMethod, "buttonOptions")

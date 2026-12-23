@@ -331,8 +331,8 @@ TEST_F(PhControlPanelTest, AButtonGoesToItsPresetAndIsHeardByAGraph) {
     });
   };
   // Playing the graph is what serves it.
-  EXPECT_FALSE(panel->isEnabled());
   scene.load();
+  EXPECT_FALSE(panel->isEnabled()) << "an open scene that stands still";
   scene.start();
   ASSERT_TRUE(serves()) << panel->status().message;
   const Viewer viewer(port);
@@ -352,8 +352,9 @@ TEST_F(PhControlPanelTest, AButtonGoesToItsPresetAndIsHeardByAGraph) {
   EXPECT_TRUE(steps(
       [&] { return any->findOutput("viewers")->value().toReal() == 1.0; }));
 
+  // The editor stops a scene without unloading it.
   scene.stop();
-  scene.unload();
+  EXPECT_FALSE(panel->isEnabled());
   EXPECT_TRUE(soon([&] { return viewer.isOver(); })) << "the page is let go of";
 }
 
