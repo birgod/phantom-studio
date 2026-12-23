@@ -569,92 +569,6 @@ TEST_F(PhantomMovieFileTest, ARenderedShowIsAMovieWithEveryFrame) {
   EXPECT_NE(error.find("see-through"), std::string::npos) << error;
 }
 
-// A movie with sound played in a scene that is rendered: each frame has the
-// picture and the sound the movie has at that moment, however slowly it goes.
-TEST_F(PhantomMovieFileTest, AMovieInARenderedShowKeepsItsFrames) {
-  // Grey steps, and a tone that comes in with frame kTone.
-  constexpr int kFrames = 90;
-  constexpr int kTone = 45;
-  {
-    PhMovieFormat format;
-    format.width = kWidth;
-    format.height = kHeight;
-    format.frameRate = {30, 1};
-    std::string error;
-    auto writer =
-        PhMp4MovieCodec().create(_directory / "source.mp4", format, error);
-    ASSERT_NE(writer, nullptr) << error;
-    std::vector<uint8_t> pixels(static_cast<size_t>(kWidth) * kHeight * 4);
-    std::vector<float> sound(size_t(kSamplesPerFrame) * 2);
-    for (int i = 0; i < kFrames; ++i) {
-      std::ranges::fill(pixels, static_cast<uint8_t>(40 + i * 2));
-      for (int n = 0; n < kSamplesPerFrame * 2; ++n)
-        sound[n] = i < kTone ? 0.0f : (n / 2 % 48 < 24 ? 0.4f : -0.4f);
-      ASSERT_TRUE(writer->writeFrame(pixels.data())) << writer->error();
-      ASSERT_TRUE(writer->writeSound(sound.data(), kSamplesPerFrame));
-    }
-    ASSERT_TRUE(writer->finish()) << writer->error();
-  }
-
-  PhEngineConfig config = PhEngineConfig::fromEnvironment();
-  config.sceneThreads = false;
-  if (!PhEngine::instance().initialize(config))
-    GTEST_SKIP() << "engine init failed";
-  PhDiagnostic result;
-  auto &scenes = PhEngine::instance().getSubsystem<PhSceneServer>();
-  {
-    auto movie = std::make_shared<PhMovieResource>();
-    movie->setSourcePath((_directory / "source.mp4").string());
-    auto scene = std::make_shared<PhSceneComposite>();
-    ASSERT_TRUE(scenes.registerScene("scenes/show.scene", scene));
-    auto *node = scene->rootLayer()->addChild(std::make_unique<PhLayer>("C"));
-    node->setSize({float(kWidth), float(kHeight)});
-    node->addComponent(std::make_shared<PhCanvasLayerComponent>());
-    auto *layer = node->addChild(std::make_unique<PhLayer>("Movie"));
-    layer->setSize({float(kWidth), float(kHeight)});
-    auto player = std::make_shared<PhMediaPlayerLayerComponent>();
-    player->setSource(PhRef<PhResource>(movie));
-    player->setPlayOnStart(true);
-    layer->addComponent(player);
-    layer->addComponent(std::make_shared<PhRendererLayerComponent>());
-
-    PhMovieRenderSettings settings;
-    settings.scenes = {"scenes/show.scene"};
-    settings.file = (_directory / "out.mp4").string();
-    settings.frameRate = PhFrameRatio{30, 1};
-    settings.duration = 2.5;
-    result = phRenderMovie(settings, [](const PhMovieRenderProgress &p) {
-      if (p.frame % 10 == 0)
-        std::this_thread::sleep_for(std::chrono::milliseconds(60));
-      return true;
-    });
-    scenes.unregisterScene("scenes/show.scene");
-  }
-  PhEngine::instance().finalize();
-  if (result.message.find("GPU") != std::string::npos)
-    GTEST_SKIP() << result.message;
-  ASSERT_EQ(result.severity, PhSeverity::Ok) << result.message;
-
-  const Movie movie = read(_directory / "out.mp4");
-  ASSERT_TRUE(movie.opened) << movie.error;
-  ASSERT_EQ(movie.levels.size(), 75u);
-  // Encoded twice, a step of grey is still told from the next but one.
-  for (size_t i = 0; i < movie.levels.size(); ++i)
-    EXPECT_NEAR(movie.levels[i], 40 + int(i) * 2, 3) << i;
-
-  PhMediaDecoder decoder;
-  ASSERT_TRUE(
-      decoder.open((_directory / "out.mp4").string(), false, true, 48000, 1));
-  std::vector<float> sound;
-  std::vector<float> chunk(4096);
-  for (int got; (got = decoder.readAudio(chunk.data(), 4096)) > 0;)
-    sound.insert(sound.end(), chunk.begin(), chunk.begin() + got);
-  const auto tone =
-      std::ranges::find_if(sound, [](float v) { return std::abs(v) > 0.2f; });
-  ASSERT_NE(tone, sound.end());
-  EXPECT_NEAR(double(tone - sound.begin()) / 48000.0, kTone / 30.0, 1.0 / 30.0);
-}
-
 // ── Through a scene ────────────────────────────────────────────────────────
 
 // The whole of it: a canvas with an Output on a Movie File Output, enabled and
@@ -766,4 +680,93 @@ TEST_F(PhantomMovieFileTest, AnOutputRecordsItsCanvas) {
   PhEngine::instance().finalize();
   if (!rendered)
     GTEST_SKIP() << "no frame was rendered (no GPU)";
+}
+
+// A movie with sound played in a scene that is rendered: each frame has the
+// picture and the sound the movie has at that moment, however slowly it goes.
+//
+// ⚠️ The last one here: the show's clock stays driven to the end of the
+// process, and the outputs of a scene stay closed with it (PhShowClock).
+TEST_F(PhantomMovieFileTest, AMovieInARenderedShowKeepsItsFrames) {
+  // Grey steps, and a tone that comes in with frame kTone.
+  constexpr int kFrames = 90;
+  constexpr int kTone = 45;
+  {
+    PhMovieFormat format;
+    format.width = kWidth;
+    format.height = kHeight;
+    format.frameRate = {30, 1};
+    std::string error;
+    auto writer =
+        PhMp4MovieCodec().create(_directory / "source.mp4", format, error);
+    ASSERT_NE(writer, nullptr) << error;
+    std::vector<uint8_t> pixels(static_cast<size_t>(kWidth) * kHeight * 4);
+    std::vector<float> sound(size_t(kSamplesPerFrame) * 2);
+    for (int i = 0; i < kFrames; ++i) {
+      std::ranges::fill(pixels, static_cast<uint8_t>(40 + i * 2));
+      for (int n = 0; n < kSamplesPerFrame * 2; ++n)
+        sound[n] = i < kTone ? 0.0f : (n / 2 % 48 < 24 ? 0.4f : -0.4f);
+      ASSERT_TRUE(writer->writeFrame(pixels.data())) << writer->error();
+      ASSERT_TRUE(writer->writeSound(sound.data(), kSamplesPerFrame));
+    }
+    ASSERT_TRUE(writer->finish()) << writer->error();
+  }
+
+  PhEngineConfig config = PhEngineConfig::fromEnvironment();
+  config.sceneThreads = false;
+  if (!PhEngine::instance().initialize(config))
+    GTEST_SKIP() << "engine init failed";
+  PhDiagnostic result;
+  auto &scenes = PhEngine::instance().getSubsystem<PhSceneServer>();
+  {
+    auto movie = std::make_shared<PhMovieResource>();
+    movie->setSourcePath((_directory / "source.mp4").string());
+    auto scene = std::make_shared<PhSceneComposite>();
+    ASSERT_TRUE(scenes.registerScene("scenes/show.scene", scene));
+    auto *node = scene->rootLayer()->addChild(std::make_unique<PhLayer>("C"));
+    node->setSize({float(kWidth), float(kHeight)});
+    node->addComponent(std::make_shared<PhCanvasLayerComponent>());
+    auto *layer = node->addChild(std::make_unique<PhLayer>("Movie"));
+    layer->setSize({float(kWidth), float(kHeight)});
+    auto player = std::make_shared<PhMediaPlayerLayerComponent>();
+    player->setSource(PhRef<PhResource>(movie));
+    player->setPlayOnStart(true);
+    layer->addComponent(player);
+    layer->addComponent(std::make_shared<PhRendererLayerComponent>());
+
+    PhMovieRenderSettings settings;
+    settings.scenes = {"scenes/show.scene"};
+    settings.file = (_directory / "out.mp4").string();
+    settings.frameRate = PhFrameRatio{30, 1};
+    settings.duration = 2.5;
+    result = phRenderMovie(settings, [](const PhMovieRenderProgress &p) {
+      if (p.frame % 10 == 0)
+        std::this_thread::sleep_for(std::chrono::milliseconds(60));
+      return true;
+    });
+    scenes.unregisterScene("scenes/show.scene");
+  }
+  PhEngine::instance().finalize();
+  if (result.message.find("GPU") != std::string::npos)
+    GTEST_SKIP() << result.message;
+  ASSERT_EQ(result.severity, PhSeverity::Ok) << result.message;
+
+  const Movie movie = read(_directory / "out.mp4");
+  ASSERT_TRUE(movie.opened) << movie.error;
+  ASSERT_EQ(movie.levels.size(), 75u);
+  // Encoded twice, a step of grey is still told from the next but one.
+  for (size_t i = 0; i < movie.levels.size(); ++i)
+    EXPECT_NEAR(movie.levels[i], 40 + int(i) * 2, 3) << i;
+
+  PhMediaDecoder decoder;
+  ASSERT_TRUE(
+      decoder.open((_directory / "out.mp4").string(), false, true, 48000, 1));
+  std::vector<float> sound;
+  std::vector<float> chunk(4096);
+  for (int got; (got = decoder.readAudio(chunk.data(), 4096)) > 0;)
+    sound.insert(sound.end(), chunk.begin(), chunk.begin() + got);
+  const auto tone =
+      std::ranges::find_if(sound, [](float v) { return std::abs(v) > 0.2f; });
+  ASSERT_NE(tone, sound.end());
+  EXPECT_NEAR(double(tone - sound.begin()) / 48000.0, kTone / 30.0, 1.0 / 30.0);
 }
