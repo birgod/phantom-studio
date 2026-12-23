@@ -31,6 +31,9 @@ public:
   // What the modifiers of a node make of its mesh; null where there are none,
   // or they have not been at it yet.
   static PhMesh3dResource *resultOn(const PhNode3d &node);
+  // The mesh of a node as they make it, now and not as of the last step; null
+  // when it has none.
+  static std::shared_ptr<PhMesh3d> meshNow(const PhNode3d &node);
 
   void lateUpdateContent() override;
 
@@ -47,8 +50,10 @@ protected:
   virtual Mesh modify(const Mesh &mesh) = 0;
   // Looks at what it reads besides its settings; true when that is another.
   virtual bool lookAround() { return false; }
-  // One that makes its own does without a mesh before it.
+  // One that makes its own does without a mesh before it, and unless it says
+  // that it takes one all the same, it is not asked again for another.
   virtual bool needsMesh() const { return true; }
+  virtual bool takesMesh() const { return needsMesh(); }
 
   void report(PhDiagnostic diagnostic) {
     _status.report(std::move(diagnostic));

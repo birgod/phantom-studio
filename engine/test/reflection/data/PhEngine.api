@@ -5548,6 +5548,15 @@ type Scene3d.FootPlacementComponent3d : Component3d
   property stepDepth: double
   property stepHeight: double
   property weight: double
+type Scene3d.FormulaSurfaceComponent3d : MeshModifierComponent3d
+  constructor()
+  property a: float
+  property b: float
+  property c: float
+  property cell: float [m]
+  property d: float
+  property formula: string
+  property size: Vector3f [m]
 type Scene3d.FullBodyIkComponent3d : Component3d
   constructor()
   property headTarget: Ref<Node3d>
@@ -5698,6 +5707,9 @@ type Scene3d.MediaPlayerComponent3d : Component3d
   property sensor: string
   property source: Ref<Resource>
   property volume: float
+type Scene3d.MeshCloseHolesComponent3d : MeshModifierComponent3d
+  constructor()
+  property mostEdges: int
 type Scene3d.MeshComponent3d : Component3d
   constructor()
   property mesh: Ref<Mesh3dResource>
@@ -5728,6 +5740,13 @@ type Scene3d.MeshCopiesComponent3d : Component3d
   property spacing: Vector3f
   property status: Diagnostic [readonly]
   property tint: Color
+type Scene3d.MeshCutComponent3d : MeshModifierComponent3d
+  constructor()
+  property close: bool
+  property direction: Vector3f
+  property faceSlot: int
+  property from: float
+  property to: float
 type Scene3d.MeshDecimateComponent3d : MeshModifierComponent3d
   constructor()
   property crease: float [deg]
@@ -5753,8 +5772,22 @@ type Scene3d.MeshDisplaceComponent3d : MeshModifierComponent3d
   property size: float [m]
   property source: MeshDisplaceSource
   property speed: float [/s]
+type Scene3d.MeshJoinComponent3d : MeshModifierComponent3d
+  constructor()
+  property ownSlots: bool
+type Scene3d.MeshLayoutComponent3d : MeshModifierComponent3d
+  constructor()
+  property axis: MeshDeformAxis
+  property fit: bool
+  property hasAxis: bool [readonly] [transient]
+  property kind: MeshLayoutKind
+  property repeat: Vector2f
 type Scene3d.MeshModifierComponent3d : Component3d [abstract]
   property status: Diagnostic [readonly] [transient]
+type Scene3d.MeshRemeshComponent3d : MeshModifierComponent3d
+  constructor()
+  property cell: float [m]
+  property grow: float [m]
 type Scene3d.MeshRendererComponent3d : Component3d
   constructor()
   property castShadows: bool
@@ -7025,6 +7058,7 @@ enum MeshCopyLayout: Grid=0 Circle=1 Line=2 Surface=3 Points=4 Given=5 Spline=6
 enum MeshDeformAxis: X=0 Y=1 Z=2
 enum MeshDeformKind: Twist=0 Bend=1 Taper=2
 enum MeshDisplaceSource: Noise=0 Picture=1
+enum MeshLayoutKind: Flat=0 Box=1 Cylinder=2 Sphere=3
 enum MeshProjectionShading: Shaded=0 Depth=1 Normal=2
 enum MeshTopology: Triangles=0 Lines=1
 enum MlDevice: Auto=0 Cpu=1 Cuda=2 Metal=3 DirectML=4

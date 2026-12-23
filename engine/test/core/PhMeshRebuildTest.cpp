@@ -1,0 +1,374 @@
+#include <core/PhMesh3d.hpp>
+#include <core/PhMeshModify.hpp>
+#include <core/PhMeshRebuild.hpp>
+#include <core/PhPrimitiveMesh3d.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <functional>
+#include <map>
+#include <numbers>
+#include <tuple>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+// What gives a mesh other triangles: it is as large as the arithmetic says,
+// closed where it is said to be, and faces out.
+namespace {
+
+using Mesh = PhMeshRebuild::Mesh;
+using PhMeshRebuild::Layout;
+
+const uint32_t *indicesOf(const Mesh &mesh) {
+  return reinterpret_cast<const uint32_t *>(mesh->indexData().data());
+}
+size_t trianglesIn(const Mesh &mesh) { return mesh->indexCount() / 3; }
+
+// Edges of only one triangle, points taken by where they are.
+int openEdges(const Mesh &mesh) {
+  using Place = std::tuple<int, int, int>;
+  const auto at = [&](uint32_t v) {
+    const PhVector3f &p = mesh->vertices()[v].position;
+    return Place(std::lround(p.x() * 20000), std::lround(p.y() * 20000),
+                 std::lround(p.z() * 20000));
+  };
+  std::map<std::pair<Place, Place>, int> edges;
+  const uint32_t *index = indicesOf(mesh);
+  for (uint32_t i = 0; i + 2 < mesh->indexCount(); i += 3)
+    for (int k = 0; k < 3; ++k) {
+      const Place a = at(index[i + k]), b = at(index[i + (k + 1) % 3]);
+      if (a != b)
+        ++edges[std::minmax(a, b)];
+    }
+  return static_cast<int>(std::ranges::count_if(
+      edges, [](const auto &edge) { return edge.second % 2; }));
+}
+
+// The volume within; the engine's meshes face out with it above 0.
+double volumeOf(const Mesh &mesh) {
+  double sum = 0.0;
+  const uint32_t *index = indicesOf(mesh);
+  for (uint32_t i = 0; i + 2 < mesh->indexCount(); i += 3)
+    sum += mesh->vertices()[index[i]].position.dot(
+               mesh->vertices()[index[i + 1]].position.cross(
+                   mesh->vertices()[index[i + 2]].position)) /
+           6.0;
+  return sum;
+}
+
+// How far a normal is off the triangles it is drawn on, at worst, as a cosine.
+float worstNormal(const Mesh &mesh) {
+  float worst = 1.0f;
+  const uint32_t *index = indicesOf(mesh);
+  for (uint32_t i = 0; i + 2 < mesh->indexCount(); i += 3) {
+    const auto &a = mesh->vertices()[index[i]],
+               &b = mesh->vertices()[index[i + 1]],
+               &c = mesh->vertices()[index[i + 2]];
+    const PhVector3f cross =
+        (b.position - a.position).cross(c.position - a.position);
+    if (cross.length() < 1e-9f)
+      continue;
+    for (const auto *v : {&a, &b, &c})
+      worst = std::min(worst, cross.normalized().dot(v->normal));
+  }
+  return worst;
+}
+
+const double kSphere = 4.0 / 3.0 * std::numbers::pi * 0.125; // of radius 0.5
+
+double areaOf(const Mesh &mesh) {
+  double sum = 0.0;
+  const uint32_t *index = indicesOf(mesh);
+  for (uint32_t i = 0; i + 2 < mesh->indexCount(); i += 3) {
+    const auto at = [&](uint32_t k) {
+      return mesh->vertices()[index[i + k]].position;
+    };
+    sum += (at(1) - at(0)).cross(at(2) - at(0)).length() * 0.5;
+  }
+  return sum;
+}
+
+// Without the triangles `drop` says.
+Mesh without(const Mesh &mesh,
+             const std::function<bool(const PhVector3f &middle)> &drop) {
+  std::vector<uint32_t> kept;
+  const uint32_t *index = indicesOf(mesh);
+  for (uint32_t i = 0; i + 2 < mesh->indexCount(); i += 3) {
+    PhVector3f middle = PhVector3f::Zero();
+    for (int k = 0; k < 3; ++k)
+      middle = middle + mesh->vertices()[index[i + k]].position / 3.0f;
+    if (!drop(middle))
+      kept.insert(kept.end(), index + i, index + i + 3);
+  }
+  auto out = std::make_shared<PhMesh3d>();
+  out->setVertexData(mesh->vertexData(), mesh->vertexCount());
+  out->setIndexData(PhByteArray(reinterpret_cast<const uint8_t *>(kept.data()),
+                                kept.size() * sizeof(uint32_t)),
+                    static_cast<uint32_t>(kept.size()));
+  return out;
+}
+
+PhMatrix4f movedBy(float x, float y, float z, float scale = 1.0f) {
+  Eigen::Matrix4f m = Eigen::Matrix4f::Identity();
+  m.topLeftCorner<3, 3>() *= scale;
+  m.topRightCorner<3, 1>() = Eigen::Vector3f(x, y, z);
+  return PhMatrix4f(m);
+}
+
+} // namespace
+
+TEST(PhMeshRebuild, ACutBoxIsASmallerBox) {
+  const Mesh box = PhPrimitiveMesh3d::makeBoxGeometry(1, 1, 1);
+  int left = -1;
+  const Mesh half =
+      PhMeshRebuild::cut(box, {.from = -0.25f, .to = 0.25f}, true, 3, &left);
+  EXPECT_EQ(left, 0);
+  EXPECT_EQ(openEdges(half), 0);
+  EXPECT_NEAR(volumeOf(half), 0.5, 1e-5);
+  EXPECT_NEAR(areaOf(half), 4.0, 1e-4);
+  EXPECT_GT(worstNormal(half), 0.999f);
+  EXPECT_EQ(half->subMeshes().back().materialSlotIndex, 3u);
+  // Not closed there is nothing but the sides.
+  const Mesh open =
+      PhMeshRebuild::cut(box, {.from = -0.25f, .to = 0.25f}, false);
+  EXPECT_NEAR(areaOf(open), 2.0, 1e-4);
+  EXPECT_GT(openEdges(open), 0);
+  // Slanted, through the middle.
+  const Mesh slanted = PhMeshRebuild::cut(
+      box, {.way = PhVector3f(1.0f, 2.0f, 3.0f), .from = 0.0f}, true);
+  EXPECT_EQ(openEdges(slanted), 0);
+  EXPECT_NEAR(volumeOf(slanted), 0.5, 1e-5);
+  EXPECT_GT(worstNormal(slanted), 0.999f);
+
+  // Nothing to cut, nothing done; and nothing left.
+  EXPECT_EQ(PhMeshRebuild::cut(box, {.from = -0.5f, .to = 0.5f}, true), box);
+  EXPECT_FALSE(PhMeshRebuild::cut(box, {.from = 0.6f}, true)->isValid());
+}
+
+TEST(PhMeshRebuild, ACutMayGoAlongEdgesAndThroughHoles) {
+  // Points of its own exactly in the plane.
+  const Mesh fine = PhMeshModify::subdivide(
+      PhPrimitiveMesh3d::makeBoxGeometry(1, 1, 1), 3, false);
+  const Mesh half = PhMeshRebuild::cut(fine, {.from = 0.0f}, true);
+  EXPECT_EQ(openEdges(half), 0);
+  EXPECT_NEAR(volumeOf(half), 0.5, 1e-5);
+  EXPECT_NEAR(areaOf(half), 4.0, 1e-4);
+
+  // A ring, cut into two feet: its face is two rounds; level, one with a hole.
+  const Mesh ring = PhMeshRebuild::surfaceOf(
+      [](const PhVector3f &p) {
+        const double q = std::hypot(p.x(), p.y()) - 0.6;
+        return 0.2 - std::hypot(q, double(p.z()));
+      },
+      PhVector3f(2, 2, 2), 0.04f);
+  const double whole = volumeOf(ring);
+  EXPECT_NEAR(whole, 2.0 * std::numbers::pi * std::numbers::pi * 0.6 * 0.04,
+              0.03);
+  for (const PhVector3f &way : {PhVector3f(0, 1, 0), PhVector3f(0, 0, 1)}) {
+    const Mesh part =
+        PhMeshRebuild::cut(ring, {.way = way, .from = 0.0f}, true);
+    EXPECT_EQ(openEdges(part), 0);
+    EXPECT_NEAR(volumeOf(part), whole / 2.0, whole * 0.01);
+  }
+}
+
+TEST(PhMeshRebuild, HolesAreClosed) {
+  const Mesh ball = PhMeshModify::subdivide(
+      PhPrimitiveMesh3d::makeBoxGeometry(1, 1, 1), 4, true);
+  const Mesh torn = without(ball, [](const PhVector3f &at) {
+    return at.y() > 0.25f || (at.x() > 0.33f);
+  });
+  ASSERT_GT(openEdges(torn), 0);
+  PhMeshRebuild::Holes holes;
+  const Mesh closed = PhMeshRebuild::closeHoles(torn, 0, &holes);
+  EXPECT_GE(holes.found, 1);
+  EXPECT_EQ(holes.closed, holes.found);
+  EXPECT_EQ(openEdges(closed), 0);
+  EXPECT_GT(volumeOf(closed), volumeOf(ball) * 0.5);
+  EXPECT_LT(volumeOf(closed), volumeOf(ball));
+
+  // Only the small one.
+  const Mesh two = without(ball, [](const PhVector3f &at) {
+    return at.y() > 0.2f || (at.y() < -0.3f && std::abs(at.x()) < 0.05f &&
+                             std::abs(at.z()) < 0.05f);
+  });
+  const Mesh one = PhMeshRebuild::closeHoles(two, 20, &holes);
+  EXPECT_EQ(holes.found, 2);
+  EXPECT_EQ(holes.closed, 1);
+  EXPECT_LT(openEdges(one), openEdges(two));
+  EXPECT_GT(openEdges(one), 0);
+  EXPECT_EQ(PhMeshRebuild::closeHoles(ball, 0, &holes), ball);
+  EXPECT_EQ(holes.found, 0);
+}
+
+TEST(PhMeshRebuild, RemeshKeepsTheShape) {
+  const Mesh box = PhPrimitiveMesh3d::makeBoxGeometry(1, 1, 1);
+  float used = 0.0f;
+  const Mesh made = PhMeshRebuild::remesh(box, 0.05f, 0.0f, 160, &used);
+  EXPECT_FLOAT_EQ(used, 0.05f);
+  EXPECT_EQ(openEdges(made), 0);
+  EXPECT_NEAR(volumeOf(made), 1.0, 0.02);
+  EXPECT_NEAR(made->localBounds().max.x(), 0.5f, 0.02f);
+  EXPECT_GT(trianglesIn(made), 4000u);
+  // Triangles of one size.
+  const double each = areaOf(made) / static_cast<double>(trianglesIn(made));
+  EXPECT_NEAR(each, 0.05 * 0.05 / 2.0, 0.0003);
+
+  // Thicker all over.
+  EXPECT_NEAR(PhMeshRebuild::remesh(box, 0.05f, 0.2f)->localBounds().max.x(),
+              0.7f, 0.01f);
+  // A ball stays one.
+  const Mesh ball = PhMeshModify::subdivide(box, 4, true);
+  const Mesh larger = PhMeshRebuild::remesh(ball, 0.03f, 0.4f);
+  EXPECT_EQ(openEdges(larger), 0);
+  EXPECT_GT(worstNormal(larger), 0.95f);
+  for (const auto &vertex : larger->vertices()) {
+    float least = 10.0f;
+    for (const auto &other : ball->vertices())
+      least = std::min(least, (vertex.position - other.position).length());
+    ASSERT_NEAR(least, 0.4f, 0.02f);
+  }
+  // As coarse as it must be.
+  PhMeshRebuild::remesh(box, 0.001f, 0.0f, 20, &used);
+  EXPECT_FLOAT_EQ(used, 0.05f);
+}
+
+TEST(PhMeshRebuild, RemeshMakesPartsOne) {
+  const Mesh box = PhPrimitiveMesh3d::makeBoxGeometry(1, 1, 1);
+  const PhMeshRebuild::Part parts[] = {{box, movedBy(0, 0, 0)},
+                                       {box, movedBy(0.5f, 0, 0)}};
+  const Mesh both = PhMeshRebuild::join(parts);
+  EXPECT_NEAR(volumeOf(both), 2.0, 1e-4);
+  const Mesh made = PhMeshRebuild::remesh(both, 0.05f);
+  EXPECT_NEAR(volumeOf(made), 1.5, 0.03);
+  EXPECT_NEAR(areaOf(made), 8.0, 0.3) << "nothing is left inside";
+
+  // A sheet has no inside, but it gets one.
+  const Mesh sheet =
+      without(box, [](const PhVector3f &at) { return at.y() < 0.49f; });
+  EXPECT_FALSE(PhMeshRebuild::remesh(sheet, 0.05f)->isValid());
+  const Mesh thick = PhMeshRebuild::remesh(sheet, 0.05f, 0.1f);
+  EXPECT_EQ(openEdges(thick), 0);
+  EXPECT_NEAR(volumeOf(thick), 0.2 + 4 * 0.5 * std::numbers::pi * 0.01, 0.02);
+  // And one hole does not turn it inside out.
+  const Mesh pierced =
+      without(PhMeshModify::subdivide(box, 3, false), [](const PhVector3f &at) {
+        return at.y() > 0.49f && std::abs(at.x()) < 0.13f &&
+               std::abs(at.z()) < 0.13f;
+      });
+  EXPECT_NEAR(volumeOf(PhMeshRebuild::remesh(pierced, 0.05f)), 1.0, 0.03);
+}
+
+TEST(PhMeshRebuild, RemeshCarriesColors) {
+  const Mesh box = PhMeshModify::subdivide(
+      PhPrimitiveMesh3d::makeBoxGeometry(1, 1, 1), 3, false);
+  std::vector<PhMesh3d::Vertex> vertices(box->vertices().begin(),
+                                         box->vertices().end());
+  for (auto &vertex : vertices)
+    vertex.color = PhColor(vertex.position.x() + 0.5f, 0.0f, 0.0f, 1.0f);
+  auto colored = std::make_shared<PhMesh3d>();
+  colored->setVertexData(
+      PhByteArray(reinterpret_cast<const uint8_t *>(vertices.data()),
+                  vertices.size() * sizeof(vertices[0])),
+      static_cast<uint32_t>(vertices.size()));
+  colored->setIndexData(box->indexData(), box->indexCount());
+  for (const auto &vertex : PhMeshRebuild::remesh(colored, 0.05f)->vertices())
+    ASSERT_NEAR(vertex.color.r, vertex.position.x() + 0.5f, 0.051f)
+        << "off by a cell at most, where an edge got round";
+}
+
+TEST(PhMeshRebuild, JoinedPartsFaceOutAndKeepTheirMaterials) {
+  const Mesh box = PhPrimitiveMesh3d::makeBoxGeometry(1, 1, 1);
+  Eigen::Matrix4f mirrored = Eigen::Matrix4f::Identity();
+  mirrored(0, 0) = -2.0f;
+  mirrored(0, 3) = 5.0f;
+  const PhMeshRebuild::Part parts[] = {{box, movedBy(0, 0, 0)},
+                                       {box, PhMatrix4f(mirrored), 4}};
+  const Mesh both = PhMeshRebuild::join(parts);
+  EXPECT_EQ(trianglesIn(both), 24u);
+  EXPECT_NEAR(volumeOf(both), 3.0, 1e-4);
+  EXPECT_GT(worstNormal(both), 0.999f);
+  EXPECT_NEAR(both->localBounds().max.x(), 6.0f, 1e-5f);
+  EXPECT_EQ(both->subMeshes().front().materialSlotIndex, 0u);
+  EXPECT_EQ(both->subMeshes().back().materialSlotIndex, 4u);
+}
+
+TEST(PhMeshRebuild, AFormulaIsASolid) {
+  const auto ball = [](const PhVector3f &p) {
+    return 0.5 - std::sqrt(p.x() * p.x() + p.y() * p.y() + p.z() * p.z());
+  };
+  float used = 0.0f;
+  const Mesh made =
+      PhMeshRebuild::surfaceOf(ball, PhVector3f(2, 2, 2), 0.04f, 96, &used);
+  EXPECT_FLOAT_EQ(used, 0.04f);
+  EXPECT_EQ(openEdges(made), 0);
+  EXPECT_NEAR(volumeOf(made), kSphere, kSphere * 0.02);
+  EXPECT_GT(worstNormal(made), 0.95f);
+  // Cut off by its box, and closed there.
+  const Mesh half =
+      PhMeshRebuild::surfaceOf(ball, PhVector3f(2, 0.4f, 2), 0.04f);
+  EXPECT_EQ(openEdges(half), 0);
+  EXPECT_NEAR(half->localBounds().max.y(), 0.2f, 0.01f);
+  const double slice =
+      std::numbers::pi * 0.4 * (0.25 - 0.04 / 3.0); // between -0.2 and 0.2
+  EXPECT_NEAR(volumeOf(half), slice, slice * 0.05);
+  // What is solid everywhere is the box, and what is no number is not solid.
+  EXPECT_NEAR(
+      volumeOf(PhMeshRebuild::surfaceOf([](const PhVector3f &) { return 1.0; },
+                                        PhVector3f(1, 1, 1), 0.05f)),
+      1.0, 0.02);
+  EXPECT_FALSE(
+      PhMeshRebuild::surfaceOf([](const PhVector3f &) { return std::nan(""); },
+                               PhVector3f(1, 1, 1), 0.05f)
+          ->isValid());
+}
+
+TEST(PhMeshRebuild, APictureLiesOnTheMesh) {
+  const Mesh box = PhPrimitiveMesh3d::makeBoxGeometry(2, 2, 2);
+  // Every side has all of the picture, the right way up.
+  const Mesh sides =
+      PhMeshRebuild::layOut(box, Layout::Box, 0, true, PhVector2f(1, 1));
+  for (const auto &vertex : sides->vertices()) {
+    const auto &at = vertex.position;
+    const auto &uv = vertex.texCoord;
+    if (std::abs(vertex.normal.y()) < 0.5f) {
+      EXPECT_NEAR(uv.y(), 0.5f - at.y() * 0.5f, 1e-5f);
+    }
+    // To the right as one sees it from outside.
+    const PhVector3f right = PhVector3f(0.0f, 1.0f, 0.0f).cross(vertex.normal);
+    if (std::abs(vertex.normal.y()) < 0.5f) {
+      EXPECT_NEAR(uv.x(), 0.5f + at.dot(right) * 0.5f, 1e-5f);
+    }
+  }
+  // Once a unit, twice as often.
+  const Mesh thrown =
+      PhMeshRebuild::layOut(box, Layout::Flat, 2, false, PhVector2f(2, 2));
+  for (const auto &vertex : thrown->vertices()) {
+    EXPECT_NEAR(vertex.texCoord.x(), vertex.position.x() * 2.0f, 1e-5f);
+    EXPECT_NEAR(vertex.texCoord.y(), -vertex.position.y() * 2.0f, 1e-5f);
+  }
+
+  // Around a ball no triangle goes back across the whole picture.
+  const Mesh ball = PhMeshModify::subdivide(box, 4, true);
+  for (const Layout layout : {Layout::Sphere, Layout::Cylinder}) {
+    const Mesh globe =
+        PhMeshRebuild::layOut(ball, layout, 1, true, PhVector2f(1, 1));
+    EXPECT_EQ(trianglesIn(globe), trianglesIn(ball));
+    const uint32_t *index = indicesOf(globe);
+    for (uint32_t i = 0; i < globe->indexCount(); i += 3) {
+      float least = 2.0f, most = -2.0f;
+      for (int k = 0; k < 3; ++k) {
+        const float u = globe->vertices()[index[i + k]].texCoord.x();
+        least = std::min(least, u);
+        most = std::max(most, u);
+      }
+      ASSERT_LT(most - least, 0.51f);
+    }
+    for (const auto &vertex : globe->vertices())
+      if (vertex.position.z() > 0.1f && std::abs(vertex.position.x()) < 1e-4f &&
+          std::abs(vertex.position.y()) < 0.5f)
+        EXPECT_NEAR(vertex.texCoord.x(), 0.5f, 1e-3f)
+            << "its middle is in front";
+  }
+}

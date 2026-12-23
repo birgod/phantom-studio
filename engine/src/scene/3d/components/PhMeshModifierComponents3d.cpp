@@ -59,6 +59,19 @@ PhMesh3dResource *PhMeshModifierComponent3d::resultOn(const PhNode3d &node) {
   return all.empty() ? nullptr : all.back()->_drawn.get();
 }
 
+PhMeshModifierComponent3d::Mesh
+PhMeshModifierComponent3d::meshNow(const PhNode3d &node) {
+  const auto *component = node.getComponent<PhMeshComponent3d>();
+  if (!component || !component->isEnabled())
+    return nullptr;
+  if (const auto all = modifiersOf(node); !all.empty())
+    all.back()->lateUpdateContent();
+  const PhMesh3dResource *made = resultOn(node);
+  if (!made)
+    made = component->unmodifiedMesh();
+  return made ? made->mesh() : nullptr;
+}
+
 void PhMeshModifierComponent3d::lateUpdateContent() {
   PhNode3d *owner = node();
   auto *component = owner ? owner->getComponent<PhMeshComponent3d>() : nullptr;
@@ -84,6 +97,7 @@ void PhMeshModifierComponent3d::lateUpdateContent() {
   Mesh mesh = plain ? plain->mesh() : nullptr;
   if (mesh && !mesh->isValid())
     mesh.reset();
+  const bool hadMesh = mesh != nullptr;
 
   for (PhMeshModifierComponent3d *each : all) {
     const bool changed = each->lookAround();
@@ -91,21 +105,25 @@ void PhMeshModifierComponent3d::lateUpdateContent() {
       each->_source.reset();
       each->_made.reset();
       each->_current = false;
-      each->report(PhDiagnostic::info("The Mesh beside it has none chosen."));
+      each->report(PhDiagnostic::info(
+          hadMesh ? "The one before it leaves nothing to do this to."
+                  : "The Mesh beside it has none chosen."));
       continue;
     }
     if (!each->_current || changed ||
-        (each->needsMesh() && each->_source != mesh)) {
-      each->_source = each->needsMesh() ? mesh : nullptr;
+        (each->takesMesh() && each->_source != mesh)) {
+      each->_source = each->takesMesh() ? mesh : nullptr;
       each->_made = each->modify(mesh);
       each->_current = true;
     }
     mesh = each->_made;
+    if (mesh && !mesh->isValid())
+      mesh.reset();
   }
-  if (!mesh || !mesh->isValid()) {
+  if (!mesh) {
     // Nothing is what it came to, and not the mesh there was.
-    if (std::ranges::all_of(all,
-                            [](auto *each) { return each->needsMesh(); })) {
+    if (!hadMesh && std::ranges::all_of(
+                        all, [](auto *each) { return each->needsMesh(); })) {
       _drawn.reset();
       return;
     }

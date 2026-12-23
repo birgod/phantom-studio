@@ -5,6 +5,7 @@
 #include "resource/3d/PhMesh3dResource.hpp"
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/components/PhMeshModifierComponents3d.hpp"
+#include "scene/3d/components/PhMeshRebuildComponents3d.hpp"
 #include "scene/3d/components/PhMorphTargetsComponent3d.hpp"
 #include "scene/3d/components/PhSkinComponent3d.hpp"
 #include "scene/3d/components/physics/PhDeformableComponent3d.hpp"
@@ -240,6 +241,8 @@ PhRef<PhMesh3dResource> PhMeshComponent3d::mesh() const {
 
 PhMesh3dResource *PhMeshComponent3d::renderMesh() const {
   if (auto *owner = node()) {
+    if (PhMeshJoinComponent3d::takes(*owner))
+      return nullptr;
     if (PhMesh3dResource *made = PhMeshModifierComponent3d::resultOn(*owner))
       return made;
     if (auto *body = owner->getComponent<PhDeformableComponent3d>();
@@ -254,9 +257,12 @@ PhMesh3dResource *PhMeshComponent3d::renderMesh() const {
 }
 
 PhMesh3dResource *PhMeshComponent3d::drawnMesh() const {
-  if (auto *owner = node())
+  if (auto *owner = node()) {
+    if (PhMeshJoinComponent3d::takes(*owner))
+      return nullptr;
     if (PhMesh3dResource *made = PhMeshModifierComponent3d::resultOn(*owner))
       return made;
+  }
   return unmodifiedMesh();
 }
 

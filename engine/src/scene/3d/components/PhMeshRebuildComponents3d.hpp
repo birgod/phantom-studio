@@ -1,0 +1,166 @@
+#pragma once
+
+#include "math/PhExpression.hpp"
+#include "math/PhMatrix.hpp"
+#include "math/PhVector.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/3d/components/PhMeshModifierComponents3d.hpp"
+
+#include <array>
+#include <memory>
+#include <string>
+#include <vector>
+
+// Modifiers that give a mesh other triangles (PhMeshRebuild).
+
+// Leaves what lies between two planes, and closes it there: a model cut open,
+// or one that comes up from the floor.
+class PH_API PhMeshCutComponent3d : public PhMeshModifierComponent3d {
+public:
+  const PhVector3f &direction() const { return _direction; }
+  void setDirection(const PhVector3f &direction) {
+    change(_direction, direction, "direction");
+  }
+  float from() const { return _from; }
+  void setFrom(float share);
+  float to() const { return _to; }
+  void setTo(float share);
+  bool closes() const { return _closes; }
+  void setCloses(bool close) { change(_closes, close, "close"); }
+  int faceSlot() const { return _faceSlot; }
+  void setFaceSlot(int slot);
+
+protected:
+  Mesh modify(const Mesh &mesh) override;
+
+private:
+  PhVector3f _direction = PhVector3f(0.0f, 1.0f, 0.0f);
+  float _from = 0.0f;
+  float _to = 0.5f;
+  bool _closes = true;
+  int _faceSlot = 0;
+};
+
+// Puts a face over each hole, as a scan has them.
+class PH_API PhMeshCloseHolesComponent3d : public PhMeshModifierComponent3d {
+public:
+  int mostEdges() const { return _mostEdges; }
+  void setMostEdges(int edges);
+
+protected:
+  Mesh modify(const Mesh &mesh) override;
+
+private:
+  int _mostEdges = 0;
+};
+
+// Triangles of one size all over, and parts that go through one another as one.
+class PH_API PhMeshRemeshComponent3d : public PhMeshModifierComponent3d {
+public:
+  float cell() const { return _cell; }
+  void setCell(float metres);
+  float grow() const { return _grow; }
+  void setGrow(float metres);
+
+protected:
+  Mesh modify(const Mesh &mesh) override;
+
+private:
+  float _cell = 0.05f;
+  float _grow = 0.0f;
+};
+
+// The meshes of the nodes right under this one, as one with this one's: for
+// what comes after it to work on all of them. They are drawn here and not
+// there.
+class PH_API PhMeshJoinComponent3d : public PhMeshModifierComponent3d {
+public:
+  bool ownSlots() const { return _ownSlots; }
+  void setOwnSlots(bool own) { change(_ownSlots, own, "ownSlots"); }
+
+  // Whether the mesh of this node is drawn as a part of the one above it.
+  static bool takes(const PhNode3d &node);
+
+protected:
+  Mesh modify(const Mesh &mesh) override;
+  bool lookAround() override;
+  bool needsMesh() const override { return false; }
+  bool takesMesh() const override { return true; }
+
+private:
+  struct Under {
+    Mesh mesh;
+    PhMatrix4f place;
+    bool operator==(const Under &) const = default;
+  };
+  bool _ownSlots = false;
+  std::vector<Under> _parts;
+};
+
+// The surface where a formula of x, y and z is 0, and solid where it is more.
+class PH_API PhFormulaSurfaceComponent3d : public PhMeshModifierComponent3d {
+public:
+  PhFormulaSurfaceComponent3d();
+
+  const std::string &formula() const { return _formula; }
+  void setFormula(const std::string &formula);
+  const PhVector3f &size() const { return _size; }
+  void setSize(const PhVector3f &metres);
+  float cell() const { return _cell; }
+  void setCell(float metres);
+  // Numbers for the formula to use, that can be moved while it stays.
+  float a() const { return _values[0]; }
+  void setA(float value) { setValue(0, value, "a"); }
+  float b() const { return _values[1]; }
+  void setB(float value) { setValue(1, value, "b"); }
+  float c() const { return _values[2]; }
+  void setC(float value) { setValue(2, value, "c"); }
+  float d() const { return _values[3]; }
+  void setD(float value) { setValue(3, value, "d"); }
+
+  bool hasLiveContent() const override;
+
+protected:
+  Mesh modify(const Mesh &mesh) override;
+  bool lookAround() override;
+  bool needsMesh() const override { return false; }
+
+private:
+  void read();
+  void setValue(size_t which, float value, const char *property);
+  bool usesTime() const;
+
+  std::string _formula;
+  PhExpression _expression;
+  std::string _why; // it cannot be read
+  PhVector3f _size = PhVector3f(2.0f, 2.0f, 2.0f);
+  float _cell = 0.05f;
+  std::array<float, 4> _values{1.0f, 0.0f, 0.0f, 0.0f};
+  double _time = 0.0;
+};
+
+enum class PhMeshLayoutKind { Flat, Box, Cylinder, Sphere };
+
+// How a picture lies on the mesh, anew: what Remesh, Metaballs and a scan leave
+// has no texture coordinates to speak of.
+class PH_API PhMeshLayoutComponent3d : public PhMeshModifierComponent3d {
+public:
+  PhMeshLayoutKind kind() const { return _kind; }
+  void setKind(PhMeshLayoutKind kind);
+  PhMeshDeformAxis axis() const { return _axis; }
+  void setAxis(PhMeshDeformAxis axis) { change(_axis, axis, "axis"); }
+  bool hasAxis() const { return _kind != PhMeshLayoutKind::Box; }
+  bool fits() const { return _fits; }
+  void setFits(bool fit) { change(_fits, fit, "fit"); }
+  const PhVector2f &repeat() const { return _repeat; }
+  void setRepeat(const PhVector2f &times) { change(_repeat, times, "repeat"); }
+
+protected:
+  Mesh modify(const Mesh &mesh) override;
+
+private:
+  PhMeshLayoutKind _kind = PhMeshLayoutKind::Box;
+  PhMeshDeformAxis _axis = PhMeshDeformAxis::Y;
+  bool _fits = true;
+  PhVector2f _repeat = PhVector2f(1.0f, 1.0f);
+};

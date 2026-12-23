@@ -1,0 +1,74 @@
+#pragma once
+
+#include "core/PhMesh3d.hpp"
+#include "math/PhMatrix.hpp"
+#include "math/PhVector.hpp"
+#include "reflection/PhApi.hpp"
+
+#include <cstdint>
+#include <functional>
+#include <limits>
+#include <memory>
+#include <span>
+
+// What gives a mesh other triangles: cut off, closed, laid anew, of several
+// one. As in PhMeshModify, each takes a mesh and gives another, or the same one
+// back where there is nothing to do; vertices in one place are one point, and
+// skin influences and blend shapes are not carried over.
+namespace PhMeshRebuild {
+
+using Mesh = std::shared_ptr<PhMesh3d>;
+
+constexpr float kNowhere = std::numeric_limits<float>::infinity();
+
+struct PH_API Slab {
+  // What lies between the two along this way stays; one that is `kNowhere`, of
+  // either sign, does not cut.
+  PhVector3f way = PhVector3f(0.0f, 1.0f, 0.0f);
+  float from = -kNowhere;
+  float to = kNowhere;
+};
+// Closed where it is cut, with a face of the material slot `slot`; `left` is
+// how many of the cuts stay open, since the mesh is open there itself. Nothing
+// left is a mesh without vertices.
+PH_API Mesh cut(const Mesh &mesh, const Slab &slab, bool close,
+                uint32_t slot = 0, int *left = nullptr);
+
+struct PH_API Holes {
+  int found = 0;
+  int closed = 0;
+};
+// A face over every hole with no more than `mostEdges` edges around it; 0 is
+// any. The edge of a sheet is one, too.
+PH_API Mesh closeHoles(const Mesh &mesh, int mostEdges, Holes *holes = nullptr);
+
+// The same shape of triangles that are all about as large as `cell`, but no
+// finer than `mostCells` along the longest side; `used` tells. Parts that go
+// through one another become one, and what is thinner than a cell is lost.
+// `grow` is how much thicker it gets all over, 0 or more. The colour of a
+// place goes along; the UV is the place from the front, in units.
+PH_API Mesh remesh(const Mesh &mesh, float cell, float grow = 0.0f,
+                   int mostCells = 160, float *used = nullptr);
+
+struct PH_API Part {
+  Mesh mesh;
+  PhMatrix4f place;
+  uint32_t slots = 0; // added to its material slots
+};
+// All of them as one, the triangles facing the same way. Lines are left out.
+PH_API Mesh join(std::span<const Part> parts);
+
+// Where `solid` is above 0, in a box of `size` about the origin, closed at its
+// sides. `cell`, `mostCells` and `used` as for remesh().
+PH_API Mesh surfaceOf(const std::function<double(const PhVector3f &)> &solid,
+                      const PhVector3f &size, float cell, int mostCells = 96,
+                      float *used = nullptr);
+
+enum class Layout : uint8_t { Flat, Box, Cylinder, Sphere };
+// Texture coordinates anew: thrown on along an axis (0 is X), from all six
+// sides, or rolled around it. The picture lies once over the whole mesh, or,
+// unless `fit`, once a unit; `repeat` is how many times that.
+PH_API Mesh layOut(const Mesh &mesh, Layout layout, int axis, bool fit,
+                   const PhVector2f &repeat);
+
+} // namespace PhMeshRebuild

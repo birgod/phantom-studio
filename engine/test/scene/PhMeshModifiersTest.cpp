@@ -8,6 +8,7 @@
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/3d/components/PhMeshComponent3d.hpp>
 #include <scene/3d/components/PhMeshModifierComponents3d.hpp>
+#include <scene/3d/components/PhMeshRebuildComponents3d.hpp>
 #include <scene/3d/components/PhMeshRendererComponent3d.hpp>
 #include <scene/3d/components/PhMorphTargetsComponent3d.hpp>
 
@@ -278,4 +279,123 @@ TEST(PhMeshModifiers, LinesAreMovedAndNotDivided) {
   EXPECT_EQ(made->topology(), PhMesh3d::Topology::Lines);
   EXPECT_NEAR(std::abs(made->vertices()[1].position.z()), 1.0f, 1e-5f);
   EXPECT_NEAR(made->vertices()[0].position.x(), 1.0f, 1e-5f);
+}
+
+TEST(PhMeshModifiers, ACutLeavesAPartOrNothing) {
+  Shape shape;
+  auto cut = shape.add<PhMeshCutComponent3d>();
+  EXPECT_NEAR(shape.drawn()->localBounds().max.y(), 0.0f, 1e-5f);
+  EXPECT_EQ(cut->status().severity, PhSeverity::Ok);
+  cut->setTo(1.0f);
+  EXPECT_EQ(shape.drawn(), shape.mesh->mesh()) << "all of it";
+  // Nothing is nothing, and not all of it again.
+  cut->setTo(0.0f);
+  EXPECT_FALSE(shape.drawn()->isValid());
+  auto smooth = shape.add<PhMeshSmoothComponent3d>();
+  EXPECT_FALSE(shape.drawn()->isValid());
+  EXPECT_EQ(smooth->status().severity, PhSeverity::Info);
+  cut->setTo(0.75f);
+  EXPECT_TRUE(shape.drawn()->isValid());
+  cut->setDirection({0.0f, 0.0f, 0.0f});
+  shape.drawn();
+  EXPECT_EQ(cut->status().severity, PhSeverity::Warning);
+}
+
+TEST(PhMeshModifiers, JoinTakesTheMeshesUnderIt) {
+  Shape shape;
+  auto join = shape.add<PhMeshJoinComponent3d>();
+  EXPECT_EQ(shape.drawn(), shape.mesh->mesh()) << "nothing under it";
+  PhNode3d *child = shape.node->createChild("Part");
+  child->transform().setPosition({2.0f, 0.0f, 0.0f});
+  auto part = std::make_shared<PhMeshComponent3d>();
+  part->setMesh(PhRef<PhMesh3dResource>(std::make_shared<PhMesh3dResource>(
+      PhPrimitiveMesh3d::makeBoxGeometry(1, 1, 1))));
+  child->addComponent(part);
+  const auto both = shape.drawn();
+  EXPECT_EQ(trianglesIn(both), 24u);
+  EXPECT_NEAR(both->localBounds().max.x(), 2.5f, 1e-5f);
+  EXPECT_EQ(part->drawnMesh(), nullptr) << "drawn once";
+  EXPECT_EQ(part->renderMesh(), nullptr);
+  EXPECT_EQ(shape.drawn(), both) << "nothing changed, nothing done";
+
+  // What a modifier of its own makes of it, in the same step.
+  auto deform = std::make_shared<PhMeshDeformComponent3d>();
+  deform->setKind(PhMeshDeformKind::Taper);
+  deform->setWidth(3.0f);
+  child->addComponent(deform);
+  EXPECT_NEAR(shape.drawn()->localBounds().max.x(), 3.5f, 1e-5f);
+  child->transform().setPosition({3.0f, 0.0f, 0.0f});
+  EXPECT_NEAR(shape.drawn()->localBounds().max.x(), 4.5f, 1e-5f);
+
+  EXPECT_EQ(shape.drawn()->subMeshes().back().materialSlotIndex, 0u);
+  join->setOwnSlots(true);
+  EXPECT_EQ(shape.drawn()->subMeshes().back().materialSlotIndex, 1u);
+  // Its own mesh is another.
+  shape.mesh->setMesh(PhPrimitiveMesh3d::makeBoxGeometry(1, 9, 1));
+  EXPECT_NEAR(shape.drawn()->localBounds().max.y(), 4.5f, 1e-5f);
+
+  join->setEnabled(false);
+  EXPECT_EQ(trianglesIn(shape.drawn()), 12u);
+  EXPECT_NE(part->drawnMesh(), nullptr);
+}
+
+TEST(PhMeshModifiers, AFormulaMakesAMesh) {
+  PhScene3d scene;
+  PhNode3d *node = scene.rootNode()->createChild("Surface");
+  node->createNodeComponent("FormulaSurfaceComponent3d");
+  auto *formula = node->getComponent<PhFormulaSurfaceComponent3d>();
+  auto *mesh = node->getComponent<PhMeshComponent3d>();
+  ASSERT_TRUE(formula);
+  ASSERT_TRUE(mesh);
+  double now = 0.0;
+  const auto drawn = [&] {
+    scene.advanceContent(now += 0.1);
+    return mesh->drawnMesh() ? mesh->drawnMesh()->mesh() : nullptr;
+  };
+  formula->setA(0.5f);
+  auto made = drawn();
+  ASSERT_TRUE(made && made->isValid()) << formula->status().message;
+  EXPECT_NEAR(made->localBounds().max.x(), 0.5f, 0.02f);
+  EXPECT_FALSE(formula->hasLiveContent());
+  EXPECT_EQ(drawn(), made);
+  formula->setA(0.8f);
+  EXPECT_NEAR(drawn()->localBounds().max.x(), 0.8f, 0.02f);
+
+  formula->setFormula("time - sqrt(x**2 + y**2 + z**2)");
+  EXPECT_TRUE(formula->hasLiveContent());
+  const float before = drawn()->localBounds().max.x();
+  EXPECT_NEAR(drawn()->localBounds().max.x(), before + 0.1f, 0.02f);
+
+  for (const char *wrong :
+       {"x +", "speed * x", "@Cube.position.x + x", "vec3(x, y, z)"}) {
+    formula->setFormula(wrong);
+    EXPECT_FALSE(drawn() && drawn()->isValid()) << wrong;
+    EXPECT_EQ(formula->status().severity, PhSeverity::Error) << wrong;
+    EXPECT_FALSE(formula->status().message.empty());
+  }
+  formula->setFormula("-1");
+  EXPECT_FALSE(drawn() && drawn()->isValid());
+  EXPECT_EQ(formula->status().severity, PhSeverity::Warning);
+}
+
+TEST(PhMeshModifiers, RemeshCloseAndLayOutSayWhatTheyDid) {
+  Shape shape;
+  auto cut = shape.add<PhMeshCutComponent3d>();
+  cut->setCloses(false);
+  auto close = shape.add<PhMeshCloseHolesComponent3d>();
+  auto remesh = shape.add<PhMeshRemeshComponent3d>();
+  auto layout = shape.add<PhMeshLayoutComponent3d>();
+  const auto made = shape.drawn();
+  EXPECT_NEAR(made->localBounds().max.y(), 0.0f, 0.02f);
+  EXPECT_NE(close->status().message.find("1 of 1"), std::string::npos);
+  EXPECT_EQ(remesh->status().severity, PhSeverity::Ok);
+  for (const auto &vertex : made->vertices()) {
+    EXPECT_GE(vertex.texCoord.x(), -1e-4f);
+    EXPECT_LE(vertex.texCoord.x(), 1.0001f);
+  }
+  EXPECT_FALSE(layout->hasAxis());
+  close->setEnabled(false);
+  remesh->setCell(0.001f);
+  shape.drawn();
+  EXPECT_EQ(remesh->status().severity, PhSeverity::Warning);
 }

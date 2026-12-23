@@ -1,6 +1,6 @@
 #include "core/PhMeshModify.hpp"
 
-#include "core/PhByteArray.hpp"
+#include "core/PhMeshParts.hpp"
 
 #include <algorithm>
 #include <array>
@@ -12,241 +12,10 @@
 #include <unordered_map>
 #include <vector>
 
-namespace {
-
-using Vertex = PhMesh3d::Vertex;
+using namespace PhMeshParts;
 using Eigen::Vector3f;
-constexpr uint32_t kNone = std::numeric_limits<uint32_t>::max();
 
-// Triangles with their own indices, a sub-mesh a range of them.
-struct Soup {
-  std::vector<Vertex> vertices;
-  std::vector<uint32_t> indices;
-  std::vector<PhMesh3d::PhSubMesh3d> ranges;
-};
-
-Soup soupOf(const PhMesh3d &mesh) {
-  Soup out;
-  const auto held = mesh.vertices();
-  out.vertices.assign(held.begin(), held.end());
-  std::vector<uint32_t> all;
-  if (mesh.indexCount() > 0) {
-    const auto *data =
-        reinterpret_cast<const uint32_t *>(mesh.indexData().data());
-    all.assign(data, data + mesh.indexCount());
-  } else {
-    all.resize(held.size());
-    std::iota(all.begin(), all.end(), 0u);
-  }
-  auto subMeshes = mesh.subMeshes();
-  if (subMeshes.empty())
-    subMeshes.push_back({0, static_cast<uint32_t>(all.size()), 0, 0});
-  out.indices.reserve(all.size());
-  for (const auto &sub : subMeshes) {
-    const size_t end =
-        std::min<size_t>(size_t(sub.firstIndex) + sub.indexCount, all.size());
-    const auto first = static_cast<uint32_t>(out.indices.size());
-    for (size_t i = sub.firstIndex; i + 2 < end; i += 3) {
-      std::array<uint32_t, 3> corner;
-      bool valid = true;
-      for (size_t k = 0; k < 3; ++k) {
-        corner[k] = all[i + k] + static_cast<uint32_t>(sub.vertexOffset);
-        valid = valid && corner[k] < held.size();
-      }
-      if (valid)
-        out.indices.insert(out.indices.end(), corner.begin(), corner.end());
-    }
-    out.ranges.push_back({first,
-                          static_cast<uint32_t>(out.indices.size()) - first, 0,
-                          sub.materialSlotIndex});
-  }
-  return out;
-}
-
-void setVertices(PhMesh3d &mesh, const std::vector<Vertex> &vertices) {
-  mesh.setVertexData(
-      PhByteArray(reinterpret_cast<const uint8_t *>(vertices.data()),
-                  vertices.size() * sizeof(Vertex)),
-      static_cast<uint32_t>(vertices.size()));
-}
-
-PhMeshModify::Mesh meshOf(const std::vector<Vertex> &vertices,
-                          const std::vector<uint32_t> &indices,
-                          const std::vector<PhMesh3d::PhSubMesh3d> &ranges) {
-  auto mesh = std::make_shared<PhMesh3d>();
-  setVertices(*mesh, vertices);
-  mesh->setIndexData(
-      PhByteArray(reinterpret_cast<const uint8_t *>(indices.data()),
-                  indices.size() * sizeof(uint32_t)),
-      static_cast<uint32_t>(indices.size()));
-  for (const auto &range : ranges)
-    mesh->addSubMesh(range);
-  return mesh;
-}
-
-// The same mesh with other vertices, as many.
-PhMeshModify::Mesh withVertices(const PhMesh3d &mesh,
-                                const std::vector<Vertex> &vertices) {
-  auto out = std::make_shared<PhMesh3d>();
-  out->setTopology(mesh.topology());
-  setVertices(*out, vertices);
-  if (mesh.indexCount() > 0)
-    out->setIndexData(mesh.indexData(), mesh.indexCount());
-  for (const auto &sub : mesh.subMeshes())
-    out->addSubMesh(sub);
-  return out;
-}
-
-uint64_t mixed(uint64_t bits) {
-  bits = (bits ^ (bits >> 30)) * 0xbf58476d1ce4e5b9ull;
-  bits = (bits ^ (bits >> 27)) * 0x94d049bb133111ebull;
-  return bits ^ (bits >> 31);
-}
-
-// From a pair of numbers to one: open addressing, since there is one for each
-// edge of a mesh and a node apiece takes longer than all the rest.
-class Pairs {
-public:
-  explicit Pairs(size_t expected) {
-    size_t size = 16;
-    while (size < expected * 2)
-      size *= 2;
-    _keys.assign(size, kEmpty);
-    _values.resize(size);
-  }
-  // The number held for it, with `added` where there was none.
-  uint32_t &at(uint32_t a, uint32_t b, bool &added) {
-    if ((_count + 1) * 2 > _keys.size())
-      grow();
-    const uint64_t key = keyOf(a, b);
-    size_t slot = mixed(key) & (_keys.size() - 1);
-    while (_keys[slot] != kEmpty && _keys[slot] != key)
-      slot = (slot + 1) & (_keys.size() - 1);
-    added = _keys[slot] == kEmpty;
-    if (added) {
-      _keys[slot] = key;
-      ++_count;
-    }
-    return _values[slot];
-  }
-
-private:
-  static constexpr uint64_t kEmpty = std::numeric_limits<uint64_t>::max();
-  static uint64_t keyOf(uint32_t a, uint32_t b) {
-    return (uint64_t(std::min(a, b)) << 32) | std::max(a, b);
-  }
-  void grow() {
-    std::vector<uint64_t> keys(_keys.size() * 2, kEmpty);
-    std::vector<uint32_t> values(keys.size());
-    for (size_t i = 0; i < _keys.size(); ++i) {
-      if (_keys[i] == kEmpty)
-        continue;
-      size_t slot = mixed(_keys[i]) & (keys.size() - 1);
-      while (keys[slot] != kEmpty)
-        slot = (slot + 1) & (keys.size() - 1);
-      keys[slot] = _keys[i];
-      values[slot] = _values[i];
-    }
-    _keys = std::move(keys);
-    _values = std::move(values);
-  }
-
-  std::vector<uint64_t> _keys;
-  std::vector<uint32_t> _values;
-  size_t _count = 0;
-};
-
-// Which vertices are in one place, to a hundred thousandth of the mesh: where a
-// ring closes, the last is not quite the first.
-struct Points {
-  std::vector<uint32_t> of; // by vertex
-  std::vector<Vector3f> at;
-};
-
-Points pointsOf(const std::vector<Vertex> &vertices) {
-  Points out;
-  out.of.assign(vertices.size(), kNone);
-  if (vertices.empty())
-    return out;
-  Vector3f low = vertices.front().position.toEigen(), high = low;
-  for (const Vertex &vertex : vertices) {
-    low = low.cwiseMin(vertex.position.toEigen());
-    high = high.cwiseMax(vertex.position.toEigen());
-  }
-  const float near = std::max((high - low).norm() * 1e-5f, 1e-12f);
-  // Cells of many times that, so that hardly a point is near another cell; set
-  // off a little, since many a point is at a round number.
-  const float cell = near * 16.0f;
-  low -= Vector3f::Constant(cell * 0.37f);
-  const auto keyOf = [](const std::array<int64_t, 3> &at) {
-    return mixed(uint64_t(at[0]) * 0x9e3779b97f4a7c15ull ^
-                 mixed(uint64_t(at[1]) * 0xd6e8feb86659fd93ull ^
-                       mixed(uint64_t(at[2]))));
-  };
-  std::unordered_map<uint64_t, uint32_t> first; // by cell
-  first.reserve(vertices.size());
-  std::vector<uint32_t> next; // in the same cell, by point
-  for (size_t v = 0; v < vertices.size(); ++v) {
-    const Vector3f position = vertices[v].position.toEigen();
-    std::array<int64_t, 3> middle;
-    std::array<int, 3> beside{0, 0, 0};
-    for (int axis = 0; axis < 3; ++axis) {
-      const double place = double(position[axis] - low[axis]) / cell;
-      middle[axis] = std::isfinite(place) ? int64_t(std::floor(place)) : 0;
-      const double within = place - std::floor(place);
-      if (within < 1.0 / 16.0)
-        beside[axis] = -1;
-      else if (within > 15.0 / 16.0)
-        beside[axis] = 1;
-    }
-    uint32_t found = kNone;
-    for (int corner = 0; corner < 8 && found == kNone; ++corner) {
-      std::array<int64_t, 3> at = middle;
-      bool other = true;
-      for (int axis = 0; axis < 3; ++axis)
-        if (corner & (1 << axis)) {
-          other = other && beside[axis] != 0;
-          at[axis] += beside[axis];
-        }
-      if (!other)
-        continue;
-      const auto cellOf = first.find(keyOf(at));
-      if (cellOf == first.end())
-        continue;
-      for (uint32_t p = cellOf->second; p != kNone; p = next[p])
-        if ((out.at[p] - position).squaredNorm() <= near * near) {
-          found = p;
-          break;
-        }
-    }
-    if (found == kNone) {
-      found = static_cast<uint32_t>(out.at.size());
-      out.at.push_back(position);
-      const auto [held, added] = first.try_emplace(keyOf(middle), found);
-      next.push_back(added ? kNone : held->second);
-      held->second = found;
-    }
-    out.of[v] = found;
-  }
-  return out;
-}
-
-// 1 where a triangle's corners go round so that they face its normals, -1
-// where they go the other way.
-float windingOf(const Soup &soup) {
-  float agreement = 0.0f;
-  for (size_t i = 0; i + 2 < soup.indices.size(); i += 3) {
-    const Vertex &a = soup.vertices[soup.indices[i]],
-                 &b = soup.vertices[soup.indices[i + 1]],
-                 &c = soup.vertices[soup.indices[i + 2]];
-    const Vector3f pa = a.position.toEigen();
-    const Vector3f cross =
-        (b.position.toEigen() - pa).cross(c.position.toEigen() - pa);
-    agreement +=
-        cross.dot(a.normal.toEigen() + b.normal.toEigen() + c.normal.toEigen());
-  }
-  return agreement < 0.0f ? -1.0f : 1.0f;
-}
+namespace {
 
 // The triangles around each vertex and those that share its place and its
 // normal, as one direction: how the surface lies there, apart from what the
@@ -353,46 +122,6 @@ struct Round {
   // Edges that stay as they are drawn, in points.
   std::vector<std::pair<uint32_t, uint32_t>> sharp;
 };
-
-struct Edge {
-  uint32_t a = 0, b = 0;           // points
-  std::array<uint32_t, 2> across;  // the points facing it
-  std::array<uint32_t, 2> corners; // where it starts, in the indices
-  uint32_t faces = 0;
-  bool sharp = false;
-};
-
-// Every edge between points, and for each corner the edge that starts there.
-struct Edges {
-  std::vector<Edge> all;
-  std::vector<uint32_t> from;
-};
-Edges edgesOf(const std::vector<uint32_t> &indices,
-              const std::vector<uint32_t> &pointOf) {
-  Edges out;
-  out.from.resize(indices.size());
-  Pairs held(indices.size() / 2 + 16);
-  for (size_t i = 0; i + 2 < indices.size(); i += 3)
-    for (size_t k = 0; k < 3; ++k) {
-      const uint32_t a = pointOf[indices[i + k]],
-                     b = pointOf[indices[i + (k + 1) % 3]],
-                     c = pointOf[indices[i + (k + 2) % 3]];
-      bool added = false;
-      uint32_t &number = held.at(a, b, added);
-      if (added) {
-        number = static_cast<uint32_t>(out.all.size());
-        out.all.push_back({.a = a, .b = b});
-      }
-      out.from[i + k] = number;
-      Edge &edge = out.all[number];
-      if (edge.faces < 2) {
-        edge.across[edge.faces] = c;
-        edge.corners[edge.faces] = static_cast<uint32_t>(i + k);
-      }
-      ++edge.faces;
-    }
-  return out;
-}
 
 // Normals anew: smooth, but for across the edges that are sharp.
 void drawNormals(Soup &soup, const Round &round, float winding) {
@@ -778,30 +507,24 @@ Mesh metaballs(std::span<const Ball> balls, float reach, float cell,
 
   // Samples at the corners of the cells, one more all around than there is
   // anything at, so that the surface always closes.
-  low -= Vector3f::Constant(cell);
-  const Eigen::Vector3i size =
-      ((high - low) / cell).array().ceil().cast<int>() + 2;
-  const auto indexOf = [&](int x, int y, int z) {
-    return (size_t(z) * size.y() + y) * size.x() + x;
-  };
-  std::vector<float> field(indexOf(0, 0, size.z()), 0.0f);
+  Grid grid(low - Vector3f::Constant(cell), high, cell);
+  std::ranges::fill(grid.field, -1.0f);
   for (const Held &ball : held) {
-    const Eigen::Vector3i from = ((ball.middle - ball.reach - low) / cell)
+    const Eigen::Vector3i from = ((ball.middle - ball.reach - grid.low) / cell)
                                      .array()
                                      .floor()
                                      .cast<int>()
                                      .max(0);
-    const Eigen::Vector3i to = ((ball.middle + ball.reach - low) / cell)
+    const Eigen::Vector3i to = ((ball.middle + ball.reach - grid.low) / cell)
                                    .array()
                                    .ceil()
                                    .cast<int>()
-                                   .min(size.array() - 1);
+                                   .min(grid.size.array() - 1);
     const Vector3f along = ball.turn.col(0) * cell;
     for (int z = from.z(); z <= to.z(); ++z)
       for (int y = from.y(); y <= to.y(); ++y) {
-        Vector3f at =
-            ball.turn * (low + Vector3f(from.x(), y, z) * cell - ball.middle);
-        float *row = &field[indexOf(0, y, z)];
+        Vector3f at = ball.turn * (grid.place(from.x(), y, z) - ball.middle);
+        float *row = &grid.field[grid.at(0, y, z)];
         for (int x = from.x(); x <= to.x(); ++x, at += along) {
           const float left = 1.0f - at.squaredNorm() / outer;
           if (left > 0.0f)
@@ -824,92 +547,23 @@ Mesh metaballs(std::span<const Ball> balls, float reach, float cell,
     return sum;
   };
 
-  // Naive surface nets: a vertex in each cell the surface goes through, and
-  // four of them joined across each edge of the grid it crosses.
-  std::vector<uint32_t> vertexOf(field.size(), kNone);
-  std::vector<Vertex> vertices;
-  for (int z = 0; z + 1 < size.z(); ++z)
-    for (int y = 0; y + 1 < size.y(); ++y)
-      for (int x = 0; x + 1 < size.x(); ++x) {
-        std::array<float, 8> corner;
-        int within = 0;
-        for (int c = 0; c < 8; ++c) {
-          corner[c] =
-              field[indexOf(x + (c & 1), y + (c >> 1 & 1), z + (c >> 2))];
-          within += corner[c] >= 1.0f ? 1 : 0;
-        }
-        if (within == 0 || within == 8)
-          continue;
-        Vector3f sum = Vector3f::Zero();
-        int crossings = 0;
-        for (int c = 0; c < 8; ++c)
-          for (int axis = 0; axis < 3; ++axis) {
-            const int other = c | (1 << axis);
-            if (other == c || (corner[c] >= 1.0f) == (corner[other] >= 1.0f))
-              continue;
-            Vector3f at(float(c & 1), float(c >> 1 & 1), float(c >> 2));
-            at[axis] = (1.0f - corner[c]) / (corner[other] - corner[c]);
-            sum += at;
-            ++crossings;
-          }
-        Vector3f place =
-            low + (Vector3f(x, y, z) + sum / float(crossings)) * cell;
-        // That is near the surface; these steps are onto it.
-        Vector3f rise;
-        for (int step = 0; step < 3; ++step) {
-          const float amount = read(place, rise);
-          const float steep = rise.squaredNorm();
-          if (steep < 1e-12f)
-            break;
-          Vector3f by = rise * ((1.0f - amount) / steep);
-          const float length = by.norm();
-          if (length > cell * 0.25f)
-            by *= cell * 0.25f / length;
-          place += by;
-        }
-        read(place, rise);
-        const Vector3f normal = rise.squaredNorm() > 1e-20f
-                                    ? Vector3f(-rise.normalized())
-                                    : Vector3f(Vector3f::UnitY());
-        vertexOf[indexOf(x, y, z)] = static_cast<uint32_t>(vertices.size());
-        vertices.push_back({PhVector3f(place), PhVector3f(normal),
-                            PhColor(1.0f, 1.0f, 1.0f, 1.0f),
-                            PhVector2f(place.x(), -place.y())});
-      }
-  std::vector<uint32_t> indices;
-  for (int z = 1; z + 1 < size.z(); ++z)
-    for (int y = 1; y + 1 < size.y(); ++y)
-      for (int x = 1; x + 1 < size.x(); ++x) {
-        const bool inside = field[indexOf(x, y, z)] >= 1.0f;
-        for (int axis = 0; axis < 3; ++axis) {
-          Eigen::Vector3i step = Eigen::Vector3i::Zero();
-          step[axis] = 1;
-          if (inside ==
-              (field[indexOf(x + step.x(), y + step.y(), z + step.z())] >=
-               1.0f))
-            continue;
-          // The four cells around the edge, in order around it.
-          Eigen::Vector3i u = Eigen::Vector3i::Zero(),
-                          v = Eigen::Vector3i::Zero();
-          u[(axis + 1) % 3] = 1;
-          v[(axis + 2) % 3] = 1;
-          const auto cellAt = [&](const Eigen::Vector3i &back) {
-            return vertexOf[indexOf(x - back.x(), y - back.y(), z - back.z())];
-          };
-          const uint32_t a = cellAt(u + v), b = cellAt(v),
-                         c = cellAt(Eigen::Vector3i::Zero()), d = cellAt(u);
-          if (a == kNone || b == kNone || c == kNone || d == kNone)
-            continue;
-          if (inside)
-            indices.insert(indices.end(), {a, b, c, a, c, d});
-          else
-            indices.insert(indices.end(), {a, c, b, a, d, c});
-        }
-      }
-  if (indices.empty())
-    return empty;
-  return meshOf(vertices, indices,
-                {{0, static_cast<uint32_t>(indices.size()), 0, 0}});
+  return grid.surface([&](Vector3f place) {
+    // That is near the surface; these steps are onto it.
+    Vector3f rise;
+    for (int step = 0; step < 3; ++step) {
+      const float amount = read(place, rise);
+      const float steep = rise.squaredNorm();
+      if (steep < 1e-12f)
+        break;
+      Vector3f by = rise * ((1.0f - amount) / steep);
+      const float length = by.norm();
+      if (length > cell * 0.25f)
+        by *= cell * 0.25f / length;
+      place += by;
+    }
+    read(place, rise);
+    return vertexAt(place, -rise);
+  });
 }
 
 } // namespace PhMeshModify
