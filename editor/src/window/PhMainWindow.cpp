@@ -18,6 +18,7 @@
 #include "network/PhNetworkServer.hpp"
 #include "outliner/PhOutlinerModel.hpp"
 #include "packages/PhPackagesModel.hpp"
+#include "pianoroll/PhPianoRollModel.hpp"
 #include "property/PhPropertyModel.hpp"
 #include "sceneflow/PhSceneFlowModel.hpp"
 #include "script/PhLspClient.hpp"
@@ -259,6 +260,7 @@ const QString kOutlinerPanel = QStringLiteral("outliner");
 const QString kPropertiesPanel = QStringLiteral("properties");
 const QString kAssetsPanel = QStringLiteral("assets");
 const QString kLogPanel = QStringLiteral("log");
+const QString kPianoRollPanel = QStringLiteral("pianoRoll");
 // Not a fixed panel: the editor opens and closes it (syncStartPanel).
 const QString kStartPanel = QStringLiteral("start");
 const QString kScenePanelPrefix = QStringLiteral("scene:");
@@ -308,6 +310,8 @@ QString panelIconName(const QString &key) {
     return "layout-board-split";
   if (key == "timeline")
     return "keyframe-align-horizontal";
+  if (key == "pianoRoll")
+    return "piano";
   if (key == "agent")
     return "message";
   if (key == "sceneFlow")
@@ -735,6 +739,7 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
               return;
             }
             _propertyModel->setResourceFromAssetPath(path);
+            _pianoRollModel->showAsset(path);
           });
   connect(_assetTreeModel, &PhAssetTreeModel::expandedPathsChanged, this,
           &PhMainWindow::schedulePersist);
@@ -744,6 +749,9 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   // out to the Inspector — adding a new scene type needs no change here.
   _timelineModel = new PhTimelineModel(this);
   _timelineModel->setCommandServer(engine.findSubsystem<PhCommandServer>());
+
+  _pianoRollModel = new PhPianoRollModel(this);
+  _pianoRollModel->setCommandServer(engine.findSubsystem<PhCommandServer>());
 
   _selection = new PhSelectionModel(this);
   _outlinerModel->setSelectionModel(_selection);
@@ -930,6 +938,11 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   // Clips are placed by dropping a player dragged from the outliner.
   if (auto *qw = qobject_cast<QQuickWidget *>(timelinePanel->widget()))
     qw->setAcceptDrops(true);
+  // The notes of the MIDI File asset that was last picked.
+  createPanel(kPianoRollPanel, tr("Piano Roll"),
+              "qrc:/src/pianoroll/PianoRollPanel.qml",
+              {{"pianoRollModel", _pianoRollModel}},
+              besidePanel(kLogPanel, DockArea::Center));
   createPanel(QStringLiteral("packages"), tr("Packages"),
               "qrc:/src/packages/PackagesPanel.qml",
               {{"packagesModel", _packagesModel}},
@@ -1299,6 +1312,11 @@ void PhMainWindow::openAssetEditor(const QString &assetPath,
   // (PhMeta::EditedIn).
   if (surface == QLatin1String("graph")) {
     requestSceneOpen(assetPath);
+    return;
+  }
+  if (surface == QLatin1String("pianoRoll")) {
+    if (_pianoRollModel->showAsset(assetPath))
+      _dockManager->openPanel(kPianoRollPanel);
     return;
   }
   // Text and script share one surface: a script is a text document that also

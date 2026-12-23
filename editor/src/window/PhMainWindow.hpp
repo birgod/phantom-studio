@@ -32,6 +32,7 @@ class PhOutlinerModel;
 class PhPropertyModel;
 class PhTextEditorModel;
 class PhLspClient;
+class PhPianoRollModel;
 class PhTimelineModel;
 class PhAssetBrowserModel;
 class PhAssetTreeModel;
@@ -363,6 +364,7 @@ private:
   PhOutlinerModel *_outlinerModel = nullptr;
   PhPropertyModel *_propertyModel = nullptr;
   PhTimelineModel *_timelineModel = nullptr;
+  PhPianoRollModel *_pianoRollModel = nullptr;
   PhSelectionModel *_selection = nullptr;
   PhAssetBrowserModel *_assetModel = nullptr;
   PhAssetTreeModel *_assetTreeModel = nullptr;
