@@ -68,22 +68,6 @@ namespace PhDepthOps {
 
 namespace {
 
-bool colorUsable(const PhImage *color, const PhImage &depth) {
-  if (!color || !color->isValid() || color->width() != depth.width() ||
-      color->height() != depth.height())
-    return false;
-  switch (color->format()) {
-  case PhPixelFormat::R8:
-  case PhPixelFormat::RGB8:
-  case PhPixelFormat::RGBA8:
-  case PhPixelFormat::BGR8:
-  case PhPixelFormat::BGRA8:
-    return true;
-  default:
-    return false;
-  }
-}
-
 // Google's Turbo colormap, as its published polynomial fit: perceptually
 // smoother than jet and the usual choice for depth.
 void turbo(float t, uint8_t *rgb) {
@@ -101,6 +85,22 @@ void turbo(float t, uint8_t *rgb) {
 }
 
 } // namespace
+
+bool colorsDepth(const PhImage *color, const PhImage &depth) {
+  if (!color || !color->isValid() || color->width() != depth.width() ||
+      color->height() != depth.height())
+    return false;
+  switch (color->format()) {
+  case PhPixelFormat::R8:
+  case PhPixelFormat::RGB8:
+  case PhPixelFormat::RGBA8:
+  case PhPixelFormat::BGR8:
+  case PhPixelFormat::BGRA8:
+    return true;
+  default:
+    return false;
+  }
+}
 
 PhPointCloud depthToPointCloud(const PhImage &depth,
                                const PhCameraIntrinsics &intrinsics,
@@ -123,7 +123,7 @@ PhPointCloud depthToPointCloud(const PhImage &depth,
                              ? params.maxDepth
                              : std::numeric_limits<float>::infinity();
   const bool scene = params.axes == PhSensorAxes::Scene;
-  const bool colored = colorUsable(color, depth);
+  const bool colored = colorsDepth(color, depth);
 
   // One pass, straight into the layout the GPU draws (PackedPoint): this runs
   // on every frame of a live depth camera, for up to a few hundred thousand

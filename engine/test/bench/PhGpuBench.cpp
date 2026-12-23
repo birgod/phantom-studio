@@ -2,6 +2,7 @@
 // it by hand before and after a change, with nothing else on the GPU. An
 // argument keeps only the cases whose name contains it.
 #include "PhEngine.hpp"
+#include "core/PhPointCloud.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "gpu/PhGpuDevice.hpp"
 #include "gpu/PhGpuServer.hpp"
@@ -9,6 +10,7 @@
 #include "render/PhFog.hpp"
 #include "render/PhLighting3d.hpp"
 #include "render/PhParticleSystem.hpp"
+#include "render/PhPointOps.hpp"
 #include "render/PhPostProcessChain.hpp"
 #include "render/PhSceneDepth.hpp"
 
@@ -174,6 +176,44 @@ void benchParticles(PhGpuDevice &device, int count, bool swirling,
   });
 }
 
+// What a graph does to points that stay on the GPU, one node at a time.
+void benchPoints(PhGpuDevice &device, int count) {
+  const std::string name = std::format("points {}k", count / 1000);
+  if (!wanted(name))
+    return;
+  std::vector<PhPointCloud::Point> scattered(static_cast<size_t>(count));
+  for (int i = 0; i < count; ++i)
+    scattered[size_t(i)].position = PhVector3f(
+        float(i % 101) * 0.02f, float(i % 97) * 0.02f, float(i % 89) * 0.02f);
+  PhPointCloud cloud;
+  cloud.setPoints(scattered);
+  const auto points = PhGpuPoints::fromCloud(cloud);
+  if (!points)
+    return;
+  const auto each = [&](const char *what,
+                        const std::function<PhPointOps::Points()> &make) {
+    bench(name + ", " + what, 20, 1, [&] {
+      const auto made = make();
+      device.acquireCommandBuffer()->submit(true);
+    });
+  };
+  each("sent", [&] { return PhGpuPoints::fromCloud(cloud); });
+  each("moved",
+       [&] { return PhPointOps::transform(*points, PhMatrix4f::Identity()); });
+  PhPointNoise noise;
+  each("by noise", [&] { return PhPointOps::noise(*points, noise); });
+  noise.target = PhPointNoiseTarget::Swirl;
+  each("swirled", [&] { return PhPointOps::noise(*points, noise); });
+  each("filtered", [&] { return PhPointOps::filter(*points, {}); });
+  each("coloured", [&] { return PhPointOps::color(*points, {}); });
+  PhPointSurvey survey;
+  bench(name + ", surveyed", 20, 1, [&] {
+    survey.ask(*points);
+    device.acquireCommandBuffer()->submit(true);
+    survey.take();
+  });
+}
+
 void benchFog(PhGpuDevice &device, int lamps) {
   const std::string name =
       lamps > 0 ? std::format("fog with shafts of {}", lamps) : "fog";
@@ -253,6 +293,8 @@ int main(int argc, char **argv) {
       benchParticles(*device, 100'000, false, 0.0f, 0, forces);
     for (const int lamps : {0, 1, 4})
       benchFog(*device, lamps);
+    for (int count : {10'000, 100'000, 1'000'000})
+      benchPoints(*device, count);
   }
   engine.finalize();
   return 0;

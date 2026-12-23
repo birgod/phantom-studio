@@ -67,6 +67,11 @@ public:
   // What the GPU holds, once everything submitted so far has run. ⚠️ Waits for
   // it: for tests and diagnosis, not for a frame.
   bool read(std::vector<uint8_t> &out) const;
+  // The first `bytes` of the same, without waiting: asked for now, and taken
+  // once the GPU has got that far. One at a time: false while one is on its
+  // way. takeRead() is true once, and gives nothing where the device is gone.
+  bool startRead(uint32_t bytes);
+  bool takeRead(std::vector<uint8_t> &out);
 
   // Native buffer access (for debugging/interop)
   void *nativeBuffer() const;

@@ -3,6 +3,7 @@
 #include "math/PhMatrix.hpp"
 #include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
+#include "render/PhGpuPoints.hpp"
 #include "render/PhMeshCopySettings.hpp"
 #include "render/PhMeshPlacements.hpp"
 
@@ -26,8 +27,10 @@ public:
     Kind kind = Kind::None;
     PhGpuBuffer *vertices = nullptr;  // PhMesh3d::Vertex
     PhGpuBuffer *triangles = nullptr; // PhMeshSurfaceTable
-    PhGpuBuffer *points = nullptr;    // PhPointCloud::PackedPoint
-    uint32_t count = 0;               // of triangles, or of points
+    PhGpuBuffer *points = nullptr;
+    // In full they are turned and sized as well, and some are not shown.
+    PhPointLayout layout = PhPointLayout::Packed;
+    uint32_t count = 0; // of triangles, or of points
     // Another number whenever what the buffers hold is another.
     uint64_t version = 0;
     // From it to the world.

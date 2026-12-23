@@ -704,6 +704,8 @@ type Graph.AgentToolResultNode : GraphNode
   constructor()
 type Graph.AnalyzeChannelsNode : GraphNode
   constructor()
+type Graph.AnalyzePointsNode : GraphNode
+  constructor()
 type Graph.AnimationNode : GraphNode
   constructor()
   property autoPlay: bool
@@ -815,6 +817,16 @@ type Graph.CollectNode : GraphNode
   constructor()
   property collect: Collect
   property size: int
+type Graph.ColorPointsNode : PointsOperatorNode
+  constructor()
+  property amount: float
+  property by: PointColorBy
+  property center: Vector3f
+  property color: Color
+  property colorTo: Color
+  property hasRange: bool [readonly] [transient]
+  property multiply: bool
+  property range: Vector2f
 type Graph.CombineListsNode : GraphNode
   constructor()
   property operation: ListCombination
@@ -1003,6 +1015,19 @@ type Graph.FaceSensorNode : SensorNode
 type Graph.FailNode : GraphNode
   constructor()
   property message: string
+type Graph.FilterPointsNode : PointsOperatorNode
+  constructor()
+  property by: PointFilterBy
+  property center: Vector3f
+  property color: Color
+  property hasCenter: bool [readonly] [transient]
+  property invert: bool
+  property radius: float
+  property range: Vector2f
+  property seed: int
+  property share: float
+  property size: Vector3f
+  property tolerance: float
 type Graph.FindInListNode : GraphNode
   constructor()
   property key: string
@@ -1459,6 +1484,9 @@ type Graph.MergeChannelsNode : GraphNode
 type Graph.MergeDictionariesNode : GraphNode
   constructor()
   property deep: bool
+type Graph.MergePointsNode : PointsOperatorNode
+  constructor()
+  property pinCount: int
 type Graph.MetronomeNode : RhythmNode
   constructor()
   property barNote: int
@@ -1500,6 +1528,15 @@ type Graph.NoiseNode : GraphNode
   property octaves: int
   property seed: int
   property smooth: bool
+type Graph.NoisePointsNode : PointsOperatorNode
+  constructor()
+  property amount: Vector3f
+  property hasOctaves: bool [readonly] [transient]
+  property noiseScale: float [m]
+  property octaves: int
+  property seed: int
+  property speed: float
+  property target: PointNoiseTarget
 type Graph.NoteClipPlayerNode : GraphNode
   constructor()
   method startsAtOptions() -> string
@@ -1628,6 +1665,26 @@ type Graph.PointCloudSensorNode : SensorNode
 type Graph.PointCloudToResourceNode : GraphNode
   constructor()
   property pointCloud: Ref<PointCloudResource>
+type Graph.PointsFromDepthNode : GraphNode
+  constructor()
+  property axes: SensorAxes
+  property maxDepth: float [m]
+  property minDepth: float [m]
+  property status: Diagnostic [readonly]
+  property stride: int
+type Graph.PointsFromMeshNode : GraphNode
+  constructor()
+  property count: int
+  property mesh: Ref<Mesh3dResource>
+  property placing: PointsOnMesh
+  property seed: int
+  property status: Diagnostic [readonly]
+type Graph.PointsOperatorNode : GraphNode [abstract]
+  property status: Diagnostic [readonly]
+type Graph.PointsToResourceNode : GraphNode
+  constructor()
+  property pointCloud: Ref<PointCloudResource>
+  property status: Diagnostic [readonly]
 type Graph.PoseSensorNode : SensorNode
   constructor()
 type Graph.ProcessNode : AsyncGraphNode
@@ -2214,6 +2271,12 @@ type Graph.TrainNode : AsyncGraphNode
   property objective: string
   property savePath: string
 type Graph.TranscriberNode : GraphNode [abstract]
+type Graph.TransformPointsNode : PointsOperatorNode
+  constructor()
+  property pointSize: float
+  property rotation: Vector3f [deg]
+  property scale: Vector3f
+  property translation: Vector3f [m]
 type Graph.TransposeNode : GraphNode
   constructor()
   property root: int
@@ -2865,6 +2928,8 @@ type Render.EdgeBlend
   property widthL: float
   property widthR: float
   property widthT: float
+type Render.GpuPoints
+  property count: unsigned int [readonly]
 type Render.MeshProjection
   constructor()
   property down: Vector3f
@@ -6646,8 +6711,12 @@ enum PlaybackState: Stopped=0 Playing=1 Paused=2 Ended=3
 enum PlayedControl: Controller=0 Pressure=1 PitchBend=2
 enum PluginState: Discovered=0 Disabled=1 Unsupported=2 Incompatible=3 Unresolved=4 Failed=5 Loaded=6 Active=7
 enum PointCloudEncoding: Raw=0 PointCloud2=1 Pcd=2
+enum PointColorBy: Constant=0 X=1 Y=2 Z=3 Distance=4 Speed=5 Intensity=6
+enum PointFilterBy: Box=0 Sphere=1 Color=2 Intensity=3 Share=4
+enum PointNoiseTarget: Position=0 Swirl=1 Size=2
 enum PointShape: Square=0 Round=1 Cube=2
 enum PointSizeUnit: Pixels=0 Metres=1
+enum PointsOnMesh: Surface=0 Vertices=1
 enum PresetMorphMode: Position=0 Weights=1
 enum ProcedureState: NotReady=0 Ready=1 Done=2
 enum ProjectionType: Perspective=0 Orthographic=1
@@ -6814,6 +6883,12 @@ node AnalyzeChannelsNode
   output maximum: number
   output minimum: number
   output sum: number
+node AnalyzePointsNode
+  input points: points
+  output center: vec3
+  output count: number
+  output max: vec3
+  output min: vec3
 node AnimationNode
   input play: exec
   input stop: exec
@@ -6948,6 +7023,9 @@ node CollectNode
   output full: exec
   output list: json
   output out: exec
+node ColorPointsNode
+  input points: points
+  output points: points
 node CombineListsNode
   input a: any
   input b: any
@@ -7140,6 +7218,9 @@ node FaceSensorNode
 node FailNode
   input in: exec
   output failed: exec
+node FilterPointsNode
+  input points: points
+  output points: points
 node FindInListNode
   input list: any
   input value: any
@@ -7509,6 +7590,11 @@ node MergeDictionariesNode
   input a: json
   input b: json
   output dictionary: json
+node MergePointsNode
+  input in1: points
+  input in2: points
+  output points: points
+  output points: points
 node MetronomeNode
   output notes: events
 node MicrophoneNode
@@ -7539,6 +7625,9 @@ node NoiseNode
   input offset: any
   input reset: exec
   output out: channels
+node NoisePointsNode
+  input points: points
+  output points: points
 node NoteClipPlayerNode
   output notes: events
 node NoteDurationNode
@@ -7694,6 +7783,13 @@ node PointCloudSensorNode
   output timestamp: number
 node PointCloudToResourceNode
   input pointCloud: pointCloud
+node PointsFromDepthNode
+  input frame: depthFrame
+  output points: points
+node PointsFromMeshNode
+  output points: points
+node PointsToResourceNode
+  input points: points
 node PoseSensorNode
   output position: vec3
   output received: exec
@@ -8393,6 +8489,9 @@ node TrainNode
   output failed: exec
   output metric: number
   output modelPath: string
+node TransformPointsNode
+  input points: points
+  output points: points
 node TransportNode
   input cue: exec
   input from: number

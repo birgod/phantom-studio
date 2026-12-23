@@ -960,9 +960,9 @@ void PhGraphModel::showNodeMenu(const QString &id) {
                      });
     if (!pins.isEmpty()) {
       menu.addSeparator();
-      const QStringList dataTypes = {"any",  "number", "string", "bool",
-                                     "json", "asset",  "node",   "vec2",
-                                     "vec3", "image",  "tensor", "channels"};
+      const QStringList dataTypes = {
+          "any",  "number", "string", "bool",   "json",     "asset", "node",
+          "vec2", "vec3",   "image",  "tensor", "channels", "points"};
       for (const auto &pin : pins) {
         const auto pm = pin.toMap();
         const QString portId = pm.value("id").toString();

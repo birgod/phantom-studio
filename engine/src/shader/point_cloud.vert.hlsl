@@ -26,8 +26,18 @@ struct Input
     float3 position : TEXCOORD0;
     float4 color : TEXCOORD1;
     float intensity : TEXCOORD2;
+#ifdef PH_POINTS_IN_FULL
+    // Of points that stay on the GPU (points.hlsli): times the size of all,
+    // and 0 for one that is not shown.
+    float size : TEXCOORD3;
+    float4 rotation : TEXCOORD4;
+#endif
     uint vertexId : SV_VertexID;
 };
+
+#ifdef PH_POINTS_IN_FULL
+#include "points.hlsli"
+#endif
 
 // The order the original point pipeline was built with on every backend. The
 // point size is always one: Vulkan needs it written for a point list, and the
@@ -71,16 +81,27 @@ Output main(Input input)
     Output output;
     float light = 1.0;
     float3 position = input.position;
+#ifdef PH_POINTS_IN_FULL
+    const float size = pointSize * input.size;
+#else
+    const float size = pointSize;
+#endif
     // A cube is pointSize metres a side, in the cloud's own space: a voxel.
     if (shape.x > 1.5)
-        position += cubeCorner(input.vertexId, light) * pointSize;
+    {
+        float3 corner = cubeCorner(input.vertexId, light) * size;
+#ifdef PH_POINTS_IN_FULL
+        corner = turnBy(input.rotation, corner);
+#endif
+        position += corner;
+    }
     float4 clip = mul(mvp, float4(position, 1.0));
     output.corner = float2(0.0, 0.0);
     // A size in metres is the pixels it covers where the point is, never less
     // than one: far points stay visible.
     float pixels = shape.y > 0.5
-        ? clamp(pointSize * shape.z / (max(clip.w, 1e-5) * heightRange.z), 1.0, 256.0)
-        : pointSize;
+        ? clamp(size * shape.z / (max(clip.w, 1e-5) * heightRange.z), 1.0, 256.0)
+        : size;
     if (heightRange.z > 0.0 && shape.x < 1.5) {
         // Strip order: (-,-) (+,-) (-,+) (+,+). Offset after projection, by
         // w, so the square stays the same number of pixels at any distance.
@@ -89,6 +110,11 @@ Output main(Input input)
         clip.xy += corner * pixels * heightRange.zw * clip.w;
         output.corner = shape.x > 0.5 ? corner * 2.0 : float2(0.0, 0.0);
     }
+#ifdef PH_POINTS_IN_FULL
+    // All its corners in one place, and that outside the picture.
+    if (!(input.size > 0.0))
+        clip = float4(2.0, 2.0, 2.0, 1.0);
+#endif
     output.position = clip;
     output.pointSize = 1.0;
 

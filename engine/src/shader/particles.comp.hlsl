@@ -9,6 +9,8 @@
 // something else (PhParticleSystem::Source).
 
 #include "particle_hash.hlsli"
+#include "gradient_noise.hlsli"
+#include "points.hlsli"
 
 #if defined(PH_PARTICLES_FROM_TEXTURE)
 Texture2D picture : register(t0, space0);
@@ -22,7 +24,7 @@ ByteAddressBuffer overLife : register(t0, space0);
 ByteAddressBuffer sourceVertices : register(t1, space0);
 ByteAddressBuffer sourceTriangles : register(t2, space0);
 #elif defined(PH_PARTICLES_FROM_POINTS)
-// PhPointCloud::PackedPoint.
+// PhPointCloud::PackedPoint, or points.hlsli's.
 ByteAddressBuffer sourcePoints : register(t1, space0);
 #endif
 #if defined(PH_PARTICLES_FROM_MESH) || defined(PH_PARTICLES_FROM_POINTS) || defined(PH_PARTICLES_FROM_TEXTURE)
@@ -83,7 +85,8 @@ cbuffer Params : register(b0, space2)
     // x: how many triangles or points; y: there is nothing to be born from;
     // z: more where it is bright; w: they take its colour.
     uint4 source;
-    // x: the picture holds linear light; y: its colour is scaled by its alpha.
+    // x: the picture holds linear light; y: its colour is scaled by its alpha;
+    // z: the points are in full.
     uint4 sourcePicture;
     // x: points kept of each, 0 for none; y: the one this step's end is, or
     // past them.
@@ -184,10 +187,27 @@ bool originOf(inout Random random, out Origin origin)
     surfacePointOf(random, source.x, origin.position, origin.normal, origin.color);
     return true;
 #elif defined(PH_PARTICLES_FROM_POINTS)
-    const uint at = min((uint)(next(random) * source.x), source.x - 1) * 20;
-    origin.position = asfloat(sourcePoints.Load3(at));
-    origin.color = unpackColor(sourcePoints.Load(at + 12));
-    return true;
+    if (sourcePicture.z == 0) {
+        const uint at = min((uint)(next(random) * source.x), source.x - 1) * 20;
+        origin.position = asfloat(sourcePoints.Load3(at));
+        origin.color = unpackColor(sourcePoints.Load(at + 12));
+        return true;
+    }
+    // Tried here and there until one is shown: which are is known nowhere. Few
+    // shown give few.
+    for (int i = 0; i < 32; ++i) {
+        const Point on =
+            loadPoint(sourcePoints, min((uint)(next(random) * source.x), source.x - 1));
+        if (on.size > 0.0) {
+            origin.position = on.position;
+            origin.color = on.color;
+            // One that is not turned has no way of its own.
+            if (any(on.rotation.xyz != 0.0))
+                origin.normal = turnBy(on.rotation, float3(0, 1, 0));
+            return true;
+        }
+    }
+    return false;
 #else
     // Tried here and there until somewhere takes it: no table of a picture
     // that changes every frame. One that shows little gives few.
@@ -211,55 +231,6 @@ bool originOf(inout Random random, out Origin origin)
 #endif
 }
 #endif
-
-float3 gradientOf(uint h)
-{
-    // One of the twelve edges of a cube, four of them twice (Perlin 2002).
-    const uint k = h >> 28;
-    const float a = (k & 1) ? -1.0 : 1.0;
-    const float b = (k & 2) ? -1.0 : 1.0;
-    if (k < 4)
-        return float3(a, b, 0);
-    if (k < 8)
-        return float3(a, 0, b);
-    if (k < 12)
-        return float3(0, a, b);
-    return k < 14 ? float3(a, 1, 0) : float3(0, a, 1);
-}
-
-// The slope of gradient noise at `p`.
-float3 noiseSlope(float3 p)
-{
-    const float3 base = floor(p);
-    const int3 cell = (int3)base;
-    const float3 f = p - base;
-    const float3 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-    const float3 du = 30.0 * f * f * (f * (f - 2.0) + 1.0);
-    // The corners share what they can of the hash, which is most of the cost.
-    const uint2 hz = uint2(pcg((uint)cell.z), pcg((uint)cell.z + 1));
-    const uint4 hzy = uint4(pcg((uint)cell.y + hz.x), pcg((uint)cell.y + 1 + hz.x),
-                            pcg((uint)cell.y + hz.y), pcg((uint)cell.y + 1 + hz.y));
-    float3 slope = 0;
-    [unroll] for (int i = 0; i < 8; ++i) {
-        const int3 corner = int3(i & 1, (i >> 1) & 1, (i >> 2) & 1);
-        const float3 far = (float3)corner;
-        const float3 g = gradientOf(pcg((uint)(cell.x + corner.x) + hzy[i >> 1]));
-        const float value = dot(g, f - far);
-        const float3 w = lerp(1.0 - u, u, far);
-        const float3 dw = lerp(-du, du, far);
-        slope += g * (w.x * w.y * w.z);
-        slope += value * float3(dw.x * w.y * w.z, w.x * dw.y * w.z, w.x * w.y * dw.z);
-    }
-    return slope;
-}
-
-// A field that goes round and never in or out: the cross product of two
-// slopes has no divergence.
-float3 curl(float3 p, float moved)
-{
-    return cross(noiseSlope(p + float3(0, moved, 0)),
-                 noiseSlope(p.yzx + float3(31.7 - moved, 47.3, 19.1)));
-}
 
 #include "particle_forces.hlsli"
 

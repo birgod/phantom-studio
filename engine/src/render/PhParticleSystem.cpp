@@ -910,6 +910,7 @@ bool PhParticleSystem::prepare(const Source &source,
     step.source[1] = ready ? 0 : 1;
     step.source[2] = source.byBrightness ? 1 : 0;
     step.source[3] = source.colored ? 1 : 0;
+    step.sourcePicture[2] = source.layout == PhPointLayout::Full ? 1 : 0;
     step.sourcePicture[0] = linear ? 1 : 0;
     step.sourcePicture[1] = source.premultiplied ? 1 : 0;
     step.met[0] = static_cast<uint32_t>(_impl->meets.size());

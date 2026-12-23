@@ -194,6 +194,7 @@ bool PhMeshCopies::place(const PhMatrix4f &node, uint32_t count,
   u.counts[3] = source.seed;
   u.how[0] = source.colored ? 1 : 0;
   u.how[1] = source.upright ? 1 : 0;
+  u.how[2] = source.layout == PhPointLayout::Full ? 1 : 0;
   // Held still, they stay: a shadow of them need not be drawn again.
   if (d.uploaded && d.placedFor == wanted)
     return true;

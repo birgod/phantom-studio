@@ -119,6 +119,10 @@ bool PhGraphContainer::canConnect(const PhGraphPort *from,
   if ((from->dataType() == "channels" && numbers(to->dataType())) ||
       (numbers(from->dataType()) && to->dataType() == "channels"))
     return true;
+  // A cloud is sent to the GPU for one that wants it there (phValueForPin). The
+  // way back would have to wait for the GPU.
+  if (from->dataType() == "pointCloud" && to->dataType() == "points")
+    return true;
   // An asset, and a node of a scene, are on a wire as their ids.
   const auto named = [](const std::string &type) {
     return type == "asset" || type == "node";

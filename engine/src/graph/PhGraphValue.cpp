@@ -1,10 +1,12 @@
 #include "graph/PhGraphValue.hpp"
 
 #include "core/PhDateTime.hpp"
+#include "core/PhPointCloud.hpp"
 #include "graph/PhChannels.hpp"
 #include "graph/PhNumericValue.hpp"
 #include "math/PhVector.hpp"
 #include "ml/PhTensor.hpp"
+#include "render/PhGpuPoints.hpp"
 
 #include <charconv>
 #include <cmath>
@@ -199,6 +201,11 @@ std::string phValueJson(const PhVariant &value) {
 PhVariant phValueForPin(const PhVariant &value, std::string_view dataType) {
   if (!value.isObjectRef())
     return value;
+  if (dataType == "points") {
+    const auto cloud = value.getAs<PhPointCloud>();
+    auto points = cloud ? PhGpuPoints::fromCloud(*cloud) : nullptr;
+    return points ? PhVariant(std::move(points)) : value;
+  }
   if (dataType == "string")
     return phIsStructured(value) ? PhVariant(phValueText(value)) : value;
   if (dataType == "json") {

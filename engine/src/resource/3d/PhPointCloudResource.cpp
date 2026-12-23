@@ -8,6 +8,7 @@
 #include "gpu/PhGpuServer.hpp"
 #include "os/PhFilePath.hpp"
 #include "reflection/PhReflection.hpp"
+#include "render/PhGpuPoints.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -58,6 +59,8 @@ struct PhPointCloudResource::Impl {
   // The file last read: an edit reads again only when the path moved off it.
   std::string readPath;
   std::shared_ptr<PhGpuBuffer> pointBuffer;
+  // In place of the cloud, when there are any.
+  std::shared_ptr<const PhGpuPoints> gpuPoints;
   // The cloud is the file's, as read: it can be let go and read again.
   std::atomic<bool> cloudFromSource{false};
   bool gpuReady = false;
@@ -82,6 +85,7 @@ void PhPointCloudResource::setPointCloud(PhPointCloud pointCloud) {
     std::lock_guard lock(_impl->gpuMutex);
     _impl->pointCloud = std::move(next);
     _impl->gpuPointData = std::move(packed);
+    _impl->gpuPoints.reset();
     // A dynamic cloud keeps its buffer to refill (prepareGpuResources); any
     // other lets go of it -- a draw that took it still has it whole.
     if (!_impl->dynamic)
@@ -93,6 +97,30 @@ void PhPointCloudResource::setPointCloud(PhPointCloud pointCloud) {
   notifyPropertyChanged("pointCount");
 }
 
+void PhPointCloudResource::setGpuPoints(
+    std::shared_ptr<const PhGpuPoints> points) {
+  if (!points) {
+    setPointCloud({});
+    return;
+  }
+  _impl->cloudFromSource = false;
+  bool others = false;
+  {
+    std::lock_guard lock(_impl->gpuMutex);
+    others = !_impl->gpuPoints || _impl->gpuPoints->count() != points->count();
+    if (!_impl->gpuPoints) {
+      _impl->pointCloud = std::make_shared<const PhPointCloud>();
+      _impl->gpuPointData.reset();
+      _impl->pointBuffer.reset();
+    }
+    _impl->gpuPoints = std::move(points);
+    _impl->gpuReady = true;
+  }
+  incrementVersion();
+  if (others)
+    notifyPropertyChanged("pointCount");
+}
+
 std::shared_ptr<const PhPointCloud> PhPointCloudResource::pointCloud() const {
   std::lock_guard lock(_impl->gpuMutex);
   return _impl->pointCloud;
@@ -102,6 +130,14 @@ PhPointCloudResource::Draw PhPointCloudResource::takeDraw() const {
   const_cast<PhPointCloudResource *>(this)->prepareGpuResources();
   std::lock_guard lock(_impl->gpuMutex);
   Draw draw;
+  if (const auto &points = _impl->gpuPoints) {
+    draw.buffer = points->buffer();
+    draw.count = points->count();
+    draw.bounds = points->bounds();
+    draw.layout = PhPointLayout::Full;
+    draw.largest = points->largest();
+    return draw;
+  }
   draw.buffer = _impl->pointBuffer;
   draw.count = _impl->pointCloud->pointCount();
   draw.bounds = _impl->pointCloud->bounds();
@@ -134,15 +170,25 @@ bool PhPointCloudResource::loadSource(const std::string &path) {
 }
 
 bool PhPointCloudResource::saveSource(const std::string &path) const {
+  {
+    // Not an empty file for points nobody but the GPU has.
+    std::lock_guard lock(_impl->gpuMutex);
+    if (_impl->gpuPoints)
+      return false;
+  }
   return PhWritePointCloud(path, *pointCloud());
 }
 
 uint32_t PhPointCloudResource::pointCount() const {
-  return pointCloud()->pointCount();
+  std::lock_guard lock(_impl->gpuMutex);
+  return _impl->gpuPoints ? _impl->gpuPoints->count()
+                          : _impl->pointCloud->pointCount();
 }
 
 PhAABB PhPointCloudResource::localBounds() const {
-  return pointCloud()->bounds();
+  std::lock_guard lock(_impl->gpuMutex);
+  return _impl->gpuPoints ? _impl->gpuPoints->bounds()
+                          : _impl->pointCloud->bounds();
 }
 
 void PhPointCloudResource::setDynamic(bool dynamic) {
@@ -208,7 +254,8 @@ void PhPointCloudResource::prepareGpuResources() {
 PhGpuBuffer *PhPointCloudResource::pointBuffer() const {
   const_cast<PhPointCloudResource *>(this)->prepareGpuResources();
   std::lock_guard lock(_impl->gpuMutex);
-  return _impl->pointBuffer.get();
+  return _impl->gpuPoints ? _impl->gpuPoints->buffer().get()
+                          : _impl->pointBuffer.get();
 }
 
 bool PhPointCloudResource::isGpuReady() const { return _impl->gpuReady; }
@@ -266,6 +313,7 @@ void PhPointCloudResource::onUnload() {
   std::lock_guard lock(_impl->gpuMutex);
   _impl->pointCloud = std::make_shared<PhPointCloud>();
   _impl->gpuPointData.reset();
+  _impl->gpuPoints.reset();
   _impl->pointBuffer.reset();
   _impl->gpuReady = false;
   _impl->cloudFromSource = false;

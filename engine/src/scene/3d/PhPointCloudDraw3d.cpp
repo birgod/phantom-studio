@@ -9,6 +9,7 @@
 #include "gpu/PhGpuServer.hpp"
 #include "gpu/PhGpuShader.hpp"
 #include "reflection/PhReflection.hpp"
+#include "render/PhGpuPoints.hpp"
 #include "render/PhPostProcessChain.hpp"
 #include "resource/3d/PhPointCloudResource.hpp"
 
@@ -33,17 +34,21 @@ static_assert(sizeof(PointCloudUniform) == 128);
 } // namespace
 
 struct PhPointCloudDraw3d::Impl {
-  std::unique_ptr<PhGpuShader> gpuShader;
+  // One per layout of the points (PhPointLayout), as all below.
+  std::unique_ptr<PhGpuShader> gpuShaders[2];
   // How one point is drawn: a vertex of a point list, the four of a square's
   // strip, or the 36 of a cube's triangles.
   enum Form { Points, Squares, Cubes };
 
   // One per sample count of the pass drawn in (indexed by PhGpuSampleCount)
   // and form.
-  std::shared_ptr<PhGpuPipeline> pipelines[4][3];
+  std::shared_ptr<PhGpuPipeline> pipelines[2][4][3];
 
-  PhGpuPipeline *ensurePipeline(PhGpuSampleCount sampleCount, Form form) {
-    auto &slot = pipelines[static_cast<size_t>(sampleCount)][form];
+  PhGpuPipeline *ensurePipeline(PhPointLayout layout,
+                                PhGpuSampleCount sampleCount, Form form) {
+    const bool full = layout == PhPointLayout::Full;
+    auto &gpuShader = gpuShaders[full];
+    auto &slot = pipelines[full][static_cast<size_t>(sampleCount)][form];
     if (slot)
       return slot.get();
 
@@ -55,7 +60,8 @@ struct PhPointCloudDraw3d::Impl {
     if (!gpuShader) {
       auto shader = device->newShader();
       if (!shader->loadVertexBytecodeFromFile(
-              "exe://shader/point_cloud.vert.spv") ||
+              full ? "exe://shader/point_cloud_full.vert.spv"
+                   : "exe://shader/point_cloud.vert.spv") ||
           !shader->loadFragmentBytecodeFromFile(
               "exe://shader/point_cloud.frag.spv"))
         return nullptr;
@@ -75,16 +81,26 @@ struct PhPointCloudDraw3d::Impl {
                     : form == Squares ? PhGpuPrimitiveTopology::TriangleStrip
                                       : PhGpuPrimitiveTopology::PointList;
     desc.vertexBindings.push_back(
-        {0, sizeof(GpuPoint), PhGpuVertexInputRate::Instance});
-    desc.vertexAttributes.push_back(
-        {0, 0, PhGpuVertexFormat::Float3,
-         static_cast<uint32_t>(offsetof(GpuPoint, position))});
-    desc.vertexAttributes.push_back(
-        {1, 0, PhGpuVertexFormat::UByte4Norm,
-         static_cast<uint32_t>(offsetof(GpuPoint, color))});
-    desc.vertexAttributes.push_back(
-        {2, 0, PhGpuVertexFormat::Float,
-         static_cast<uint32_t>(offsetof(GpuPoint, intensity))});
+        {0,
+         full ? static_cast<uint32_t>(sizeof(PhGpuPoint))
+              : static_cast<uint32_t>(sizeof(GpuPoint)),
+         PhGpuVertexInputRate::Instance});
+    const auto attribute = [&](PhGpuVertexFormat format, size_t offset) {
+      desc.vertexAttributes.push_back(
+          {static_cast<uint32_t>(desc.vertexAttributes.size()), 0, format,
+           static_cast<uint32_t>(offset)});
+    };
+    if (full) {
+      attribute(PhGpuVertexFormat::Float3, offsetof(PhGpuPoint, position));
+      attribute(PhGpuVertexFormat::Float4, offsetof(PhGpuPoint, color));
+      attribute(PhGpuVertexFormat::Float, offsetof(PhGpuPoint, intensity));
+      attribute(PhGpuVertexFormat::Float, offsetof(PhGpuPoint, size));
+      attribute(PhGpuVertexFormat::Float4, offsetof(PhGpuPoint, rotation));
+    } else {
+      attribute(PhGpuVertexFormat::Float3, offsetof(GpuPoint, position));
+      attribute(PhGpuVertexFormat::UByte4Norm, offsetof(GpuPoint, color));
+      attribute(PhGpuVertexFormat::Float, offsetof(GpuPoint, intensity));
+    }
 
     desc.colorAttachmentFormats.push_back(PhPostProcessChain::HdrFormat);
     desc.sampleCount = sampleCount;
@@ -122,13 +138,16 @@ void PhPointCloudDraw3d::draw(const PhRender3dContext &context,
   // pixel, a point is a point. A size in metres is pixels only per point.
   const bool cubes = style.shape == PhPointShape::Cube;
   const bool metres = style.sizeUnit == PhPointSizeUnit::Metres;
-  const bool squares = !cubes && (metres || style.pointSize > 1.0f) &&
+  // Points in full have a size each, times the style's.
+  const bool sized = taken.layout == PhPointLayout::Full;
+  const bool squares = !cubes && (metres || sized || style.pointSize > 1.0f) &&
                        context.viewportWidth > 0.0f &&
                        context.viewportHeight > 0.0f;
   const Impl::Form form = cubes     ? Impl::Cubes
                           : squares ? Impl::Squares
                                     : Impl::Points;
-  PhGpuPipeline *pipeline = _impl->ensurePipeline(context.sampleCount, form);
+  PhGpuPipeline *pipeline =
+      _impl->ensurePipeline(taken.layout, context.sampleCount, form);
   if (!pipeline)
     return;
 
@@ -176,10 +195,12 @@ void PhPointCloudDraw3d::draw(const PhRender3dContext &context,
 }
 
 void PhPointCloudDraw3d::release() {
-  for (auto &perSampleCount : _impl->pipelines)
-    for (auto &pipeline : perSampleCount)
-      pipeline.reset();
-  _impl->gpuShader.reset();
+  for (auto &perLayout : _impl->pipelines)
+    for (auto &perSampleCount : perLayout)
+      for (auto &pipeline : perSampleCount)
+        pipeline.reset();
+  for (auto &shader : _impl->gpuShaders)
+    shader.reset();
 }
 
 PH_REGISTRATION {

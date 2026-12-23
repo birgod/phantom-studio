@@ -30,7 +30,8 @@ PH_API std::string phValueJson(const PhVariant &value);
 // The value as an input of that type reads it, where the two write the same
 // thing in different ways: channels as an object to a json pin and as a tensor
 // to a tensor pin, what is several numbers as its first to a number pin, a list
-// as its JSON to a text pin. Any other is given as it is.
+// as its JSON to a text pin, a point cloud on the GPU to a points pin. Any
+// other is given as it is.
 PH_API PhVariant phValueForPin(const PhVariant &value,
                                std::string_view dataType);
 

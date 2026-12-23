@@ -268,6 +268,7 @@ void PhParticleComponent3d::lateUpdateContent() {
         fromWorld = fromWorld * shown.toNode;
       }
       from.points = points.buffer.get();
+      from.layout = points.layout;
       from.count = points.count;
     }
   } else if (sourceTexture()) {

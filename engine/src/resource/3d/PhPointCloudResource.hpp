@@ -8,6 +8,8 @@
 #include <string>
 
 class PhGpuBuffer;
+class PhGpuPoints;
+enum class PhPointLayout : uint8_t;
 
 class PH_API PhPointCloudResource : public PhResource {
 public:
@@ -31,7 +33,11 @@ public:
   // Replaced whole: one already taken (pointCloud, takeDraw) stays as it
   // was. From any thread.
   void setPointCloud(PhPointCloud pointCloud);
+  // None of the points, while they are on the GPU alone (setGpuPoints).
   std::shared_ptr<const PhPointCloud> pointCloud() const;
+  // In place of the cloud, points that are on the GPU and stay there: drawn as
+  // they are, but not to be picked or saved. From any thread.
+  void setGpuPoints(std::shared_ptr<const PhGpuPoints> points);
 
   void setSourcePath(const std::string &path);
   const std::string &sourcePath() const;
@@ -51,6 +57,8 @@ public:
     std::shared_ptr<PhGpuBuffer> buffer;
     uint32_t count = 0;
     PhAABB bounds;
+    PhPointLayout layout{}; // of the buffer: packed, or in full
+    float largest = 1.0f;   // no point is sized more than this
   };
   Draw takeDraw() const;
 

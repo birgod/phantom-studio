@@ -11,10 +11,11 @@ ByteAddressBuffer sourceVertices : register(t1, space0);
 ByteAddressBuffer sourceTriangles : register(t2, space0);
 #define PH_SURFACE_OF_MESH
 #elif defined(PH_COPIES_ON_POINTS)
-// PhPointCloud::PackedPoint.
+// PhPointCloud::PackedPoint, or points.hlsli's.
 ByteAddressBuffer sourcePoints : register(t1, space0);
 #endif
 #include "surface_points.hlsli"
+#include "points.hlsli"
 
 RWByteAddressBuffer placements : register(u0, space1);
 
@@ -26,7 +27,8 @@ cbuffer Params : register(b0, space2)
     // x: how many; y: triangles, or points; z: every how manyth point has one;
     // w: the seed.
     uint4 counts;
-    // x: they take the colour of where they stand; y: upright on it.
+    // x: they take the colour of where they stand; y: upright on it; z: the
+    // points are in full, turned and sized each.
     uint4 how;
 };
 
@@ -53,6 +55,7 @@ void main(uint3 id : SV_DispatchThreadID)
                                    asfloat(copies.Load4(at + 32)), float4(0, 0, 0, 1));
     float4 color = asfloat(copies.Load4(at + 48));
     float4x4 place = node;
+    bool there = true;
 #if defined(PH_COPIES_ON_MESH) || defined(PH_COPIES_ON_POINTS)
     float3 position;
     float4 own;
@@ -66,9 +69,21 @@ void main(uint3 id : SV_DispatchThreadID)
     if (how.y != 0 && size > 1e-20)
         turned = mul(standingOn(normal / size), turned);
 #else
-    const uint from = min(i * counts.z, counts.y - 1) * 20;
-    position = asfloat(sourcePoints.Load3(from));
-    own = unpackColor(sourcePoints.Load(from + 12));
+    const uint from = min(i * counts.z, counts.y - 1);
+    if (how.z != 0) {
+        const Point on = loadPoint(sourcePoints, from);
+        position = on.position;
+        own = on.color;
+        there = on.size > 0.0;
+        // Turned as it is about itself, before the node's own turn.
+        turned = mul(turned, transpose(float3x3(
+            turnBy(on.rotation, float3(1, 0, 0)) * on.size,
+            turnBy(on.rotation, float3(0, 1, 0)) * on.size,
+            turnBy(on.rotation, float3(0, 0, 1)) * on.size)));
+    } else {
+        position = asfloat(sourcePoints.Load3(from * 20));
+        own = unpackColor(sourcePoints.Load(from * 20 + 12));
+    }
 #endif
     const float3 center = mul(source, float4(position, 1.0)).xyz;
     place = float4x4(float4(turned[0], center.x), float4(turned[1], center.y),
@@ -79,8 +94,8 @@ void main(uint3 id : SV_DispatchThreadID)
 #endif
     // One that is not shown stays all zero, by which the draws know it.
     const float4x4 placed = mul(place, copy);
-    const bool shown = any(copy[0].xyz != 0.0) || any(copy[1].xyz != 0.0) ||
-                       any(copy[2].xyz != 0.0);
+    const bool shown = there && (any(copy[0].xyz != 0.0) || any(copy[1].xyz != 0.0) ||
+                                 any(copy[2].xyz != 0.0));
     placements.Store4(at, shown ? asuint(placed[0]) : uint4(0, 0, 0, 0));
     placements.Store4(at + 16, shown ? asuint(placed[1]) : uint4(0, 0, 0, 0));
     placements.Store4(at + 32, shown ? asuint(placed[2]) : uint4(0, 0, 0, 0));

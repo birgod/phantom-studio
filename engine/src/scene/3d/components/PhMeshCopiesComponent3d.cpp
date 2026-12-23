@@ -183,6 +183,7 @@ std::optional<Ground> PhMeshCopiesComponent3d::Impl::ground() {
     ground.points = cloud->takeDraw();
     from.kind = Kind::Points;
     from.points = ground.points.buffer.get();
+    from.layout = ground.points.layout;
     from.count = ground.points.count;
     from.version = cloud->version();
     from.stride = settings.pointStride(from.count);
@@ -358,8 +359,9 @@ void PhMeshCopiesComponent3d::lateUpdateContent() {
       if (d.extent.box.isValid())
         d.bounds = boundsOf(d.extent.box, affine(world));
     } else if (ground->bounds.isValid()) {
-      const float reach =
-          d.extent.reach * affine(world).linear().operatorNorm();
+      const float reach = d.extent.reach *
+                          affine(world).linear().operatorNorm() *
+                          std::max(ground->points.largest, 1.0f);
       const PhVector3f out(reach, reach, reach);
       d.bounds.expand(ground->bounds.min - out);
       d.bounds.expand(ground->bounds.max + out);

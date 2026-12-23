@@ -20,6 +20,20 @@ struct PhGpuBuffer::Impl {
   // editor-view render, inside the render lock.
   SDL_GPUTransferBuffer *uploadBuffer = nullptr;
   bool updatedBefore = false;
+
+  // See startRead().
+  SDL_GPUTransferBuffer *readBuffer = nullptr;
+  uint32_t readRoom = 0;
+  uint32_t readBytes = 0;
+  SDL_GPUFence *readFence = nullptr;
+
+  // ⚠️ Through a wait, though it may have signalled: see releaseSignaledFence
+  // in PhGpuTexture.cpp.
+  void endRead(SDL_GPUDevice *gpu) {
+    SDL_WaitForGPUFences(gpu, true, &readFence, 1);
+    SDL_ReleaseGPUFence(gpu, readFence);
+    readFence = nullptr;
+  }
 };
 
 PhGpuBuffer::PhGpuBuffer() : _impl(std::make_unique<Impl>()) {}
@@ -36,6 +50,12 @@ void PhGpuBuffer::destroy() {
     _impl->uploadBuffer = nullptr;
   }
   _impl->updatedBefore = false;
+  if (_impl->readFence && gpu)
+    _impl->endRead(gpu.get());
+  _impl->readFence = nullptr;
+  if (_impl->readBuffer && gpu)
+    SDL_ReleaseGPUTransferBuffer(gpu.get(), _impl->readBuffer);
+  _impl->readBuffer = nullptr;
   if (_impl->buffer && gpu) {
     SDL_ReleaseGPUBuffer(gpu.get(), _impl->buffer);
     _impl->buffer = nullptr;
@@ -256,6 +276,60 @@ bool PhGpuBuffer::read(std::vector<uint8_t> &out) const {
   }
   SDL_ReleaseGPUTransferBuffer(gpu.get(), transfer);
   return copied;
+}
+
+bool PhGpuBuffer::startRead(uint32_t bytes) {
+  const std::shared_ptr<SDL_GPUDevice> gpu = _impl->device.lock();
+  if (!gpu || !_impl->buffer || _impl->readFence || bytes == 0 ||
+      bytes > _impl->desc.size)
+    return false;
+  if (_impl->readBuffer && _impl->readRoom < bytes) {
+    SDL_ReleaseGPUTransferBuffer(gpu.get(), _impl->readBuffer);
+    _impl->readBuffer = nullptr;
+  }
+  if (!_impl->readBuffer) {
+    SDL_GPUTransferBufferCreateInfo transferInfo{};
+    transferInfo.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
+    transferInfo.size = bytes;
+    _impl->readBuffer = SDL_CreateGPUTransferBuffer(gpu.get(), &transferInfo);
+    _impl->readRoom = bytes;
+  }
+  SDL_GPUCommandBuffer *commands =
+      _impl->readBuffer ? SDL_AcquireGPUCommandBuffer(gpu.get()) : nullptr;
+  if (!commands)
+    return false;
+  SDL_GPUCopyPass *pass = SDL_BeginGPUCopyPass(commands);
+  SDL_GPUBufferRegion region{};
+  region.buffer = _impl->buffer;
+  region.size = bytes;
+  SDL_GPUTransferBufferLocation target{};
+  target.transfer_buffer = _impl->readBuffer;
+  SDL_DownloadFromGPUBuffer(pass, &region, &target);
+  SDL_EndGPUCopyPass(pass);
+  _impl->readFence = SDL_SubmitGPUCommandBufferAndAcquireFence(commands);
+  _impl->readBytes = bytes;
+  return _impl->readFence != nullptr;
+}
+
+bool PhGpuBuffer::takeRead(std::vector<uint8_t> &out) {
+  if (!_impl->readFence)
+    return false;
+  out.clear();
+  const std::shared_ptr<SDL_GPUDevice> gpu = _impl->device.lock();
+  if (!gpu) {
+    _impl->readFence = nullptr;
+    return true;
+  }
+  if (!SDL_QueryGPUFence(gpu.get(), _impl->readFence))
+    return false;
+  _impl->endRead(gpu.get());
+  if (const void *mapped =
+          SDL_MapGPUTransferBuffer(gpu.get(), _impl->readBuffer, false)) {
+    const auto *bytes = static_cast<const uint8_t *>(mapped);
+    out.assign(bytes, bytes + _impl->readBytes);
+    SDL_UnmapGPUTransferBuffer(gpu.get(), _impl->readBuffer);
+  }
+  return true;
 }
 
 void *PhGpuBuffer::nativeBuffer() const { return _impl->buffer; }

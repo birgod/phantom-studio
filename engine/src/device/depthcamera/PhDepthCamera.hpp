@@ -56,6 +56,10 @@ struct PointCloudParams {
   PhSensorAxes axes = PhSensorAxes::Scene;
 };
 
+// Whether `color` says what colour each reading of `depth` has: of the same
+// size, 8 bits a channel.
+PH_API bool colorsDepth(const PhImage *color, const PhImage &depth);
+
 // Depth image (R32F metres) -> points. With `color` (RGB8 / RGBA8 / R8 / BGR
 // of the same size as the depth: registered), each point takes its pixel's
 // colour; otherwise points are white. Intensity carries the depth.

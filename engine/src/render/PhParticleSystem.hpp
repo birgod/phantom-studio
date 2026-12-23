@@ -5,6 +5,7 @@
 #include "math/PhMatrix.hpp"
 #include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
+#include "render/PhGpuPoints.hpp"
 #include "render/PhParticleForce.hpp"
 #include "render/PhParticleSettings.hpp"
 #include "render/PhPostProcessChain.hpp"
@@ -106,8 +107,11 @@ public:
     Kind kind = Kind::None;
     PhGpuBuffer *vertices = nullptr;  // PhMesh3d::Vertex
     PhGpuBuffer *triangles = nullptr; // PhMeshSurfaceTable
-    PhGpuBuffer *points = nullptr;    // PhPointCloud::PackedPoint
-    uint32_t count = 0;               // of triangles, or of points
+    PhGpuBuffer *points = nullptr;
+    // In full they set off the way each point is turned, and none from one that
+    // is not shown.
+    PhPointLayout layout = PhPointLayout::Packed;
+    uint32_t count = 0; // of triangles, or of points
     PhGpuTexture *texture = nullptr;
     PhGpuSampler *sampler = nullptr;
     bool premultiplied = false;

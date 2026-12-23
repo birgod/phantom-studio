@@ -76,6 +76,7 @@
 #include <reflection/PhTypeRegistry.hpp>
 #include <reflection/PhTypeTraits.hpp>
 #include <reflection/PhVariant.hpp>
+#include <render/PhGpuPoints.hpp>
 #include <resource/3d/PhMaterial3dResource.hpp>
 #include <resource/3d/PhMesh3dResource.hpp>
 #include <resource/3d/PhSceneContainer3dResource.hpp>
@@ -4804,6 +4805,8 @@ QString phPortValueText(const PhVariant &v) {
     return QStringLiteral("tensor [%1] %2")
         .arg(dims.join(','), QString::fromLatin1(phDTypeName(t->dtype())));
   }
+  if (auto points = v.getAs<PhGpuPoints>())
+    return QObject::tr("%1 points on the GPU").arg(points->count());
   if (auto channels = v.getAs<PhChannels>()) {
     // As many as there is room for: a DMX universe has 512.
     constexpr size_t kMostShown = 16;
