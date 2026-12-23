@@ -42,12 +42,12 @@ template <typename T> bool parse(std::string_view text, T &value) {
 }
 
 // "Pan:16=0.5". Says why not in `why`.
-bool parseChannel(const std::string &word, PhDmxChannel &channel,
+bool parseChannel(const std::string &word, PhDmxChannel &channel, int &size,
                   std::string &why) {
   std::string rest = word;
   if (const size_t equals = rest.find('='); equals != std::string::npos) {
     if (!parse(std::string_view(rest).substr(equals + 1), channel.idle) ||
-        !(channel.idle >= 0.0f && channel.idle <= 1.0f)) {
+        !(channel.idle >= 0.0 && channel.idle <= 1.0)) {
       why = std::format("'{}': after '=' comes a number from 0 to 1", word);
       return false;
     }
@@ -56,7 +56,7 @@ bool parseChannel(const std::string &word, PhDmxChannel &channel,
   if (const size_t colon = rest.find(':'); colon != std::string::npos) {
     const std::string kind = rest.substr(colon + 1);
     if (kind == "16") {
-      channel.fine = true;
+      size = 2;
     } else if (kind == "switch") {
       channel.isSwitch = true;
     } else {
@@ -78,6 +78,28 @@ bool parseChannel(const std::string &word, PhDmxChannel &channel,
   return true;
 }
 
+// "Dimmer Pan:16=0.5 _": the channels one after another.
+bool parseChannels(const std::string &text, PhDmxFixture &fixture,
+                   std::string &why) {
+  std::set<std::string> names;
+  std::istringstream words(text);
+  for (std::string word; words >> word;) {
+    PhDmxChannel channel;
+    int size = 1;
+    if (!parseChannel(word, channel, size, why))
+      return false;
+    if (!channel.name.empty() && !names.insert(channel.name).second) {
+      why = std::format("two channels are called '{}'", channel.name);
+      return false;
+    }
+    for (int i = 0; i < size; ++i)
+      channel.bytes.push_back(fixture.footprint++);
+    if (!channel.name.empty())
+      fixture.channels.push_back(std::move(channel));
+  }
+  return true;
+}
+
 // "Par x8" -> "Par", 8.
 int takeCount(std::string &name) {
   const size_t space = name.find_last_of(kSpaces);
@@ -92,9 +114,9 @@ int takeCount(std::string &name) {
 
 } // namespace
 
-std::vector<PhDmxFixture>
-phDmxParseFixtures(const std::string &text,
-                   std::vector<std::string> *problems) {
+std::vector<PhDmxFixture> phDmxParseFixtures(const std::string &text,
+                                             std::vector<std::string> *problems,
+                                             const PhDmxFixtureTypes &types) {
   std::vector<PhDmxFixture> fixtures;
   std::set<std::string> names;
   // Whose each channel is, to tell when two lie over each other.
@@ -135,27 +157,22 @@ phDmxParseFixtures(const std::string &text,
       continue;
     }
 
-    bool ok = true;
-    std::set<std::string> channelNames;
-    std::istringstream words(line.substr(colon + 1));
-    for (std::string word; ok && words >> word;) {
-      PhDmxChannel channel;
-      std::string why;
-      ok = parseChannel(word, channel, why);
-      if (ok && !channel.name.empty() &&
-          !channelNames.insert(channel.name).second) {
-        ok = false;
-        why = std::format("two channels are called '{}'", channel.name);
+    std::string why;
+    const std::string channels = trimmed(line.substr(colon + 1));
+    if (channels.starts_with('@')) {
+      const std::string type = trimmed(channels.substr(1));
+      why = "no such fixture type";
+      auto found = types ? types(type, why) : std::nullopt;
+      if (!found) {
+        fail(std::format("'@{}': {}", type, why));
+        continue;
       }
-      if (!ok)
-        fail(why);
-      channel.offset = fixture.footprint;
-      fixture.footprint += channel.fine ? 2 : 1;
-      if (!channel.name.empty())
-        fixture.channels.push_back(std::move(channel));
-    }
-    if (!ok)
+      fixture.footprint = found->footprint;
+      fixture.channels = std::move(found->channels);
+    } else if (!parseChannels(channels, fixture, why)) {
+      fail(why);
       continue;
+    }
     if (fixture.channels.empty()) {
       fail(std::format("'{}' has no channels", fixture.name));
       continue;

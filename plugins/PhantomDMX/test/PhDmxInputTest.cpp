@@ -294,7 +294,8 @@ TEST_F(DmxInputFixture, HearsAUniverseThatIsMulticast) {
   EXPECT_TRUE(eventually([&] {
     return said() == "Receiving 1 of 2 universes from Console.";
   })) << said();
-  EXPECT_TRUE(input->isStreaming());
+  // Said a moment after its status.
+  EXPECT_TRUE(eventually([&] { return input->isStreaming(); }));
   // Unicast is heard as well.
   send(with(sacn("\x63"s), 111, 6));
   EXPECT_TRUE(reads(258, 1, 99));

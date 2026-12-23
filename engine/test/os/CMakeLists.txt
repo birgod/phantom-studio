@@ -93,3 +93,16 @@ set_target_properties(PhMemoryTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhMemoryTest)
+
+add_executable(PhZipFileTest ${CMAKE_CURRENT_SOURCE_DIR}/PhZipFileTest.cpp)
+
+# miniz writes the archives.
+target_link_libraries(PhZipFileTest PRIVATE PhEngine miniz::miniz GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhZipFileTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhZipFileTest)

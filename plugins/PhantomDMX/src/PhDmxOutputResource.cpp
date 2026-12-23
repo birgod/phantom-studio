@@ -6,7 +6,7 @@
 #include <network/PhEndpoint.hpp>
 #include <network/PhUdpSocket.hpp>
 #include <reflection/PhReflection.hpp>
-#include "PhDmxFixtures.hpp"
+#include "PhDmxGdtfResource.hpp"
 #include "PhDmxTransmitter.hpp"
 
 #include <algorithm>
@@ -61,10 +61,9 @@ struct PhDmxOutputResource::Impl {
   // A fixture's channel and what commands it.
   struct Channel {
     int universe = 0;
-    int index = 0; // in the universe, from 0
-    bool fine = false;
-    float idle = 0.0f;
-    std::shared_ptr<PhActuator> actuator;
+    std::vector<int> indices; // in the universe, from 0; coarse first
+    double idle = 0.0;
+    std::shared_ptr<PhActuator> actuator; // null: it stays idle
   };
   struct Written {
     PhDmxUniverse levels{};
@@ -81,6 +80,11 @@ struct PhDmxOutputResource::Impl {
   std::string serialPort;
   int universe = 1; // the one of the USB interface
   PhDmxUsbPro::Opener usbOpener;
+  std::vector<PhDmxFixtureType> types;
+  // The files of those, and what tells when one is another.
+  std::vector<std::pair<std::shared_ptr<PhDmxGdtfResource>,
+                        PhSignal<PhResourceChangedEvent>::ConnectionId>>
+      files;
   std::string fixtures;
   float rate = 40.0f;
   int priority = 100;
@@ -117,16 +121,17 @@ struct PhDmxOutputResource::Impl {
     for (const Channel &c : channels) {
       if (!isUniverse(c.universe))
         continue;
-      const float level =
-          !idle && c.actuator->hasTarget() ? c.actuator->target() : c.idle;
+      const double level = !idle && c.actuator && c.actuator->hasTarget()
+                               ? c.actuator->target()
+                               : c.idle;
       PhDmxUniverse &to = out[c.universe];
-      if (c.fine) {
-        const long value = std::lround(level * 65535.0f);
-        to[c.index] = static_cast<uint8_t>(value >> 8);
-        to[c.index + 1] = static_cast<uint8_t>(value & 0xFF);
-      } else {
-        to[c.index] = static_cast<uint8_t>(std::lround(level * 255.0f));
-      }
+      const size_t size = c.indices.size();
+      const auto most = static_cast<double>((uint64_t{1} << (8 * size)) - 1);
+      const auto value = static_cast<uint64_t>(
+          std::llround(std::clamp(level, 0.0, 1.0) * most));
+      for (size_t i = 0; i < size; ++i)
+        to[c.indices[i]] =
+            static_cast<uint8_t>(value >> (8 * (size - 1 - i)) & 0xFF);
     }
     return out;
   }
@@ -335,7 +340,10 @@ PhDmxOutputResource::PhDmxOutputResource() : _impl(std::make_shared<Impl>()) {
   setFixtures("1.1 Light 1: Dimmer");
 }
 
-PhDmxOutputResource::~PhDmxOutputResource() { stopDriver(); }
+PhDmxOutputResource::~PhDmxOutputResource() {
+  letGoOfTypes();
+  stopDriver();
+}
 
 std::unique_ptr<PhDeviceResource::Driver>
 PhDmxOutputResource::openDriver(std::string &why) {
@@ -442,6 +450,53 @@ void PhDmxOutputResource::onDisable() {
       actuator->reset();
 }
 
+std::optional<PhDmxFixtureChannels>
+PhDmxOutputResource::channelsOf(const std::string &type,
+                                std::string &why) const {
+  const auto types = fixtureTypes();
+  const auto found = std::ranges::find(types, type, &PhDmxFixtureType::name);
+  if (found == types.end()) {
+    why = "no such fixture type";
+    return std::nullopt;
+  }
+  const auto file = found->file.shared();
+  if (!file) {
+    why = "it has no file";
+    return std::nullopt;
+  }
+  const auto fixture = file->fixture();
+  if (fixture->modes.empty()) {
+    why = "its file cannot be used, and says why";
+    return std::nullopt;
+  }
+  const PhGdtfMode *mode = found->mode.empty() ? &fixture->modes.front()
+                                               : fixture->find(found->mode);
+  if (!mode) {
+    std::string there;
+    for (const PhGdtfMode &each : fixture->modes)
+      there += (there.empty() ? "" : ", ") + each.name;
+    why = std::format("it has no mode '{}', only {}", found->mode, there);
+    return std::nullopt;
+  }
+  PhDmxFixtureChannels channels;
+  channels.footprint = mode->footprint;
+  for (const PhGdtfChannel &channel : mode->channels)
+    if (!channel.name.empty() || channel.idle > 0.0)
+      channels.channels.push_back(
+          {channel.name, channel.bytes, false, channel.idle});
+  return channels;
+}
+
+void PhDmxOutputResource::letGoOfTypes() {
+  decltype(_impl->files) files;
+  {
+    std::lock_guard lock(_impl->mutex);
+    files.swap(_impl->files);
+  }
+  for (const auto &[file, connection] : files)
+    file->changed().disconnect(connection);
+}
+
 void PhDmxOutputResource::rebuild() {
   std::vector<std::string> problems;
   PhDmxProtocol protocol;
@@ -451,7 +506,10 @@ void PhDmxOutputResource::rebuild() {
     protocol = _impl->protocol;
     text = _impl->fixtures;
   }
-  const auto fixtures = phDmxParseFixtures(text, &problems);
+  const auto fixtures = phDmxParseFixtures(
+      text, &problems, [this](const std::string &type, std::string &why) {
+        return channelsOf(type, why);
+      });
 
   // A channel still there keeps its actuator, and so what it was told and
   // whoever holds it.
@@ -472,6 +530,15 @@ void PhDmxOutputResource::rebuild() {
           fixture.universe, phDmxNameOf(protocol), phDmxFirstUniverse(protocol),
           phDmxLastUniverse(protocol)));
     for (const PhDmxChannel &channel : fixture.channels) {
+      Impl::Channel to;
+      to.universe = fixture.universe;
+      for (const int byte : channel.bytes)
+        to.indices.push_back(fixture.address - 1 + byte);
+      to.idle = channel.idle;
+      if (channel.name.empty()) {
+        channels.push_back(std::move(to));
+        continue;
+      }
       const std::string name = fixture.name + "/" + channel.name;
       const auto type =
           channel.isSwitch ? PhActuatorType::Switch : PhActuatorType::Level;
@@ -483,9 +550,8 @@ void PhDmxOutputResource::rebuild() {
             impl->touch();
         });
       }
-      channels.push_back({fixture.universe,
-                          fixture.address - 1 + channel.offset, channel.fine,
-                          channel.idle, actuator});
+      to.actuator = actuator;
+      channels.push_back(std::move(to));
       actuators.push_back(std::move(actuator));
     }
   }
@@ -587,6 +653,47 @@ void PhDmxOutputResource::setUniverse(int universe) {
   }
   _impl->touch();
   notifyPropertyChanged("universe");
+}
+
+std::string PhDmxFixtureType::modeOptions() const {
+  const auto from = file.shared();
+  return from ? from->modeOptions() : std::string();
+}
+bool PhDmxFixtureType::operator==(const PhDmxFixtureType &other) const {
+  return name == other.name && file.get() == other.file.get() &&
+         mode == other.mode;
+}
+
+std::vector<PhDmxFixtureType> PhDmxOutputResource::fixtureTypes() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->types;
+}
+void PhDmxOutputResource::setFixtureTypes(
+    const std::vector<PhDmxFixtureType> &types) {
+  if (fixtureTypes() == types)
+    return;
+  letGoOfTypes();
+  decltype(_impl->files) files;
+  for (const PhDmxFixtureType &type : types)
+    if (auto file = type.file.shared();
+        file && std::ranges::none_of(files, [&](const auto &known) {
+          return known.first == file;
+        })) {
+      file->load();
+      const auto connection =
+          file->changed().connect([this](const PhResourceChangedEvent &event) {
+            if (event.status == PhResourceStatus::Ready)
+              rebuild();
+          });
+      files.emplace_back(std::move(file), connection);
+    }
+  {
+    std::lock_guard lock(_impl->mutex);
+    _impl->types = types;
+    _impl->files = std::move(files);
+  }
+  rebuild();
+  notifyPropertyChanged("fixtureTypes");
 }
 
 std::string PhDmxOutputResource::fixtures() const {
@@ -739,6 +846,24 @@ PH_REGISTRATION {
       .value("Idle", PhDmxOnStop::Idle)
       .value("Hold", PhDmxOnStop::Hold);
 
+  using T = PhDmxFixtureType;
+  PhType<T>("DmxFixtureType")
+      .module("DMX")
+      .constructor<>()
+      .typeMeta(PhMeta::Description,
+                "A kind of fixture in the list of a DMX Output: the channels "
+                "of a mode of a GDTF file.")
+      .property("name", &T::name)
+      .meta(PhMeta::Description,
+            "What the list calls it, after an @: \"1.1 Wash x4: @Aura\".")
+      .property("file", &T::file)
+      .meta(PhMeta::Description, "The light's GDTF file, as an asset.")
+      .property("mode", &T::mode)
+      .meta(PhMeta::OptionsMethod, "modeOptions")
+      .meta(PhMeta::Description,
+            "The mode the light is set to. Empty is the file's first.")
+      .method("modeOptions", &T::modeOptions);
+
   PhType<PhDmxOutputResource>("DmxOutputResource")
       .module("DMX")
       .constructor<>()
@@ -784,6 +909,12 @@ PH_REGISTRATION {
             "This computer's address on the lighting network, such as "
             "10.0.0.2, when it is on several networks. Empty lets the system "
             "choose.")
+      .property("fixtureTypes", &PhDmxOutputResource::fixtureTypes,
+                &PhDmxOutputResource::setFixtureTypes)
+      .meta(PhMeta::Widget, "records")
+      .meta(PhMeta::Description,
+            "Kinds of fixtures whose channels come from a GDTF file, for the "
+            "list to name.")
       .property("fixtures", &PhDmxOutputResource::fixtures,
                 &PhDmxOutputResource::setFixtures)
       .meta(PhMeta::Widget, "multiline")
@@ -793,7 +924,9 @@ PH_REGISTRATION {
             "<fixture>/<channel>. Dimmer is one channel from 0 to 1; Pan:16 is "
             "a coarse and a fine one; Fog:switch is on or off; Shutter=1 is "
             "what it is while nothing commands it; _ is left alone. \"1.101 "
-            "Par x8: Dimmer Red Green Blue\" is eight, Par 1 to Par 8.")
+            "Par x8: Dimmer Red Green Blue\" is eight, Par 1 to Par 8. "
+            "\"@Aura\" in place of the channels is those of that fixture "
+            "type.")
       .readOnlyProperty("patch", &PhDmxOutputResource::patch)
       .meta(PhMeta::Widget, "multiline")
       .meta(PhMeta::Transient)

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -10,6 +12,7 @@
 //   1.1    Spot 1: Dimmer Pan:16=0.5 Tilt:16=0.5 _ Shutter=1
 //   1.101  Par x8: Dimmer Red Green Blue
 //   2.1    Fogger: Fog:switch
+//   3.1    Wash x4: @Aura
 //
 // The channels are in the order of the fixture's own, from its address on.
 // Each becomes an actuator called "<fixture>/<channel>": "Spot 1/Dimmer".
@@ -17,16 +20,25 @@
 //   :switch  off or on, nothing between (a relay, a fog machine)
 //   =<0..1>  what it is while nothing commands it; 0 unless said
 //   _        a channel left alone, at 0
+// Or they are those of a type that is described elsewhere, "@" and its name.
 // "x8" is eight of them one after another, called "Par 1" to "Par 8". Addresses
 // are as on the fixture's display, from 1. A '#' at the start of a line, or
 // between spaces, begins a comment.
 struct PhDmxChannel {
-  std::string name; // empty: left alone
-  int offset = 0;   // from the fixture's address
-  bool fine = false;
+  std::string name;       // empty: nothing commands it, it stays idle
+  std::vector<int> bytes; // where, from the fixture's address; coarse first
   bool isSwitch = false;
-  float idle = 0.0f; // 0..1
+  double idle = 0.0; // 0..1
 };
+
+// The channels of a kind of fixture.
+struct PhDmxFixtureChannels {
+  int footprint = 0;
+  std::vector<PhDmxChannel> channels;
+};
+// Those of the type of this name, or why there are none.
+using PhDmxFixtureTypes = std::function<std::optional<PhDmxFixtureChannels>(
+    const std::string &name, std::string &why)>;
 
 struct PhDmxFixture {
   std::string name;
@@ -41,4 +53,5 @@ struct PhDmxFixture {
 // another, or whose name is taken.
 std::vector<PhDmxFixture>
 phDmxParseFixtures(const std::string &text,
-                   std::vector<std::string> *problems = nullptr);
+                   std::vector<std::string> *problems = nullptr,
+                   const PhDmxFixtureTypes &types = {});

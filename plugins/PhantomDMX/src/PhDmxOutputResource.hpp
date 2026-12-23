@@ -1,12 +1,27 @@
 #pragma once
 
+#include <core/PhRef.hpp>
 #include <resource/device/PhDeviceResource.hpp>
+#include "PhDmxFixtures.hpp"
 #include "PhDmxPackets.hpp"
 #include "PhDmxUsbPro.hpp"
 
 #include <memory>
 #include <string>
 #include <vector>
+
+class PhDmxGdtfResource;
+
+// A kind of fixture of the list, "@" and its name there: the channels of a mode
+// of a GDTF file.
+struct PhDmxFixtureType {
+  std::string name;
+  PhRef<PhDmxGdtfResource> file;
+  std::string mode; // empty: its first
+
+  std::string modeOptions() const;
+  bool operator==(const PhDmxFixtureType &other) const;
+};
 
 // What a rig is told as nothing drives it any more: the last user of the asset
 // has gone.
@@ -65,6 +80,10 @@ public:
   int universe() const;
   void setUniverse(int universe);
 
+  // The kinds that the list refers to.
+  std::vector<PhDmxFixtureType> fixtureTypes() const;
+  void setFixtureTypes(const std::vector<PhDmxFixtureType> &types);
+
   std::string fixtures() const;
   void setFixtures(const std::string &fixtures);
 
@@ -110,5 +129,8 @@ protected:
 
 private:
   std::unique_ptr<Driver> openUsb(std::string &why);
+  std::optional<PhDmxFixtureChannels> channelsOf(const std::string &type,
+                                                 std::string &why) const;
+  void letGoOfTypes();
   void rebuild();
 };

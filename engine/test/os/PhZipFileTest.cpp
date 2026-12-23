@@ -1,0 +1,77 @@
+#include "os/PhZipFile.hpp"
+
+#include "os/PhFilePath.hpp"
+
+#include <filesystem>
+#include <fstream>
+#include <string>
+
+#include <gtest/gtest.h>
+#include <miniz.h>
+
+namespace fs = std::filesystem;
+
+class PhZipFileTest : public ::testing::Test {
+protected:
+  PhZipFileTest() {
+    // A name outside the code page of a Windows in English.
+    _dir =
+        fs::temp_directory_path() /
+        PhFilePath::fromUtf8("ph-zip-照明-" +
+                             std::to_string(reinterpret_cast<uintptr_t>(this)));
+    fs::create_directories(_dir);
+  }
+  ~PhZipFileTest() override {
+    std::error_code ignored;
+    fs::remove_all(_dir, ignored);
+  }
+
+  std::string path() const { return PhFilePath::toUtf8(_dir / "a.zip"); }
+  void write(const std::string &bytes) const {
+    std::ofstream(_dir / "a.zip", std::ios::binary) << bytes;
+  }
+  static std::string zipOf(const std::string &name, const std::string &bytes) {
+    mz_zip_archive zip{};
+    mz_zip_writer_init_heap(&zip, 0, 0);
+    mz_zip_writer_add_mem(&zip, "first.txt", "one", 3, 0);
+    mz_zip_writer_add_mem(&zip, name.c_str(), bytes.data(), bytes.size(),
+                          MZ_BEST_COMPRESSION);
+    void *made = nullptr;
+    size_t size = 0;
+    mz_zip_writer_finalize_heap_archive(&zip, &made, &size);
+    std::string out(static_cast<const char *>(made), size);
+    mz_free(made);
+    mz_zip_writer_end(&zip);
+    return out;
+  }
+
+private:
+  fs::path _dir;
+};
+
+TEST_F(PhZipFileTest, AFileIsReadOutOfIt) {
+  const std::string text(100000, 'x');
+  const std::string zip = zipOf("Description.xml", text);
+  ASSERT_LT(zip.size(), 10000u) << "packed";
+  write(zip);
+  EXPECT_EQ(phReadFromZip(path(), "description.xml", 100000), text);
+  EXPECT_EQ(phReadFromZip(path(), "first.txt", 100000), "one");
+  EXPECT_FALSE(phReadFromZip(path(), "description.xml", 99999)) << "too large";
+  EXPECT_FALSE(phReadFromZip(path(), "other.xml", 100000));
+}
+
+TEST_F(PhZipFileTest, WhatIsNoneGivesNothing) {
+  EXPECT_FALSE(phReadFromZip(path(), "a", 100)) << "not there";
+  write("");
+  EXPECT_FALSE(phReadFromZip(path(), "a", 100));
+  write("no archive");
+  EXPECT_FALSE(phReadFromZip(path(), "a", 100));
+  // Cut off, and broken inside.
+  const std::string zip = zipOf("a", std::string(1000, 'x') + "end");
+  write(zip.substr(0, zip.size() / 2));
+  EXPECT_FALSE(phReadFromZip(path(), "a", 10000));
+  std::string broken = zip;
+  broken[broken.find("a", 60) + 3] ^= 0x55;
+  write(broken);
+  EXPECT_FALSE(phReadFromZip(path(), "a", 10000));
+}

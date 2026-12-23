@@ -201,10 +201,10 @@ TEST(PhDmxFixtures, AListIsRead) {
   EXPECT_EQ(list[0].name, "Spot #1");
   EXPECT_EQ(list[0].footprint, 5);
   ASSERT_EQ(list[0].channels.size(), 3u);
-  EXPECT_TRUE(list[0].channels[1].fine);
-  EXPECT_FLOAT_EQ(list[0].channels[1].idle, 0.5f);
+  EXPECT_EQ(list[0].channels[1].bytes, (std::vector<int>{1, 2}));
+  EXPECT_DOUBLE_EQ(list[0].channels[1].idle, 0.5);
   EXPECT_EQ(list[0].channels[2].name, "Shutter");
-  EXPECT_EQ(list[0].channels[2].offset, 4);
+  EXPECT_EQ(list[0].channels[2].bytes, std::vector<int>{4});
   EXPECT_EQ(list[1].name, "Par 1");
   EXPECT_EQ(list[3].name, "Par 3");
   EXPECT_EQ(list[3].address, 109);

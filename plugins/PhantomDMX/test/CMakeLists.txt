@@ -1,8 +1,11 @@
 add_executable(PhantomDMXTest
     ${CMAKE_CURRENT_SOURCE_DIR}/PhantomDMXTest.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/PhDmxGdtfTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PhDmxInputTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PhDmxUsbProTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhDmxFixtures.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhDmxGdtf.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhDmxGdtfResource.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhDmxInputResource.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhDmxMerger.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhDmxOutputResource.cpp
@@ -15,7 +18,12 @@ add_executable(PhantomDMXTest
 
 target_include_directories(PhantomDMXTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src)
 
-target_link_libraries(PhantomDMXTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+target_link_libraries(PhantomDMXTest PRIVATE
+    PhEngine
+    GTest::gtest
+    GTest::gtest_main
+    pugixml::pugixml
+)
 
 set_target_properties(PhantomDMXTest PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"

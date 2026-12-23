@@ -25,6 +25,18 @@ A line is `<universe>.<address> <name>: <channels>`. Each channel becomes an act
 
 sACN's universes begin at 1, Art-Net's at 0. The asset sends while something uses it. **On Stop** is what the lights are told after that: Idle (each channel's value while uncommanded) or Hold (the last look).
 
+### From the maker's description
+
+Instead of typing the channels, take them from the light's GDTF file (from the maker, or [gdtf-share.com](https://gdtf-share.com)): import the file, add a row to **Fixture Types** with a name, the file and the mode the light is set to, and write that name after an `@`:
+
+```text
+1.1  Wash x4: @Aura
+```
+
+The actuators are then called by what the file says they do (`Wash 1/Pan`, `Wash 1/ColorAdd_R`), one of several parts by its own name too (`Wash 1/Pixel 3_ColorAdd_R`), and stand at the file's defaults while nothing commands them. The **GDTF Fixture** asset lists the channels of each mode, and from which level on a gobo or a strobe begins.
+
+Not read: channels a light has at a second address, what a file says about how channels depend on each other, and its 3D model, wheels and photometry.
+
 ## Pixels
 
 A **DMX Send** node fills channels from an address on, over as many universes as it takes, from an image (red, green and blue of each pixel), a tensor, a set of channels or a number.
