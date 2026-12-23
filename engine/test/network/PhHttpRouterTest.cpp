@@ -1,9 +1,11 @@
 #include "network/PhHttpRouter.hpp"
 
 #include "network/PhEndpoint.hpp"
+#include "network/PhHttpAccess.hpp"
 #include "network/PhHttpClient.hpp"
 #include "network/PhIpAddress.hpp"
 #include "network/PhTcpListener.hpp"
+#include "network/PhWebSocket.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -241,4 +243,87 @@ TEST(PhHttpRouterTest, APatternServesThePathsItMatchesAfterThoseWrittenOut) {
   EXPECT_EQ(client.get("/hls/").status, 404);
   router.remove(exact);
   router.remove(any);
+}
+
+TEST(PhHttpRouterTest, AWebSocketIsServedNextToAPage) {
+  PhHttpRouter router;
+  const uint16_t port = freeTcpPort();
+  std::string why;
+  ASSERT_NE(router.add(loopback(port), "/.*", {"GET"}, answering("page"), why),
+            0u)
+      << why;
+  std::atomic<bool> open{true};
+  std::atomic<int> running{0};
+  using Socket = PhHttpServer::Socket;
+  const auto sockets = router.addSocket(
+      loopback(port), "/.*",
+      [&](const PhHttpServer::Request &request, PhHttpServer::Reply &reply) {
+        if (open && request.path == "/live")
+          return true;
+        reply.set(403, "no");
+        return false;
+      },
+      [&](const PhHttpServer::Request &request, Socket &socket) {
+        ++running;
+        socket.sendText(request.path);
+        std::string message;
+        for (;;) {
+          const auto received = socket.receive(message, 10ms);
+          if (received == Socket::Received::Closed)
+            break;
+          if (received == Socket::Received::Text)
+            socket.sendText("said " + message);
+          else if (received == Socket::Received::Binary)
+            socket.sendBinary(message);
+        }
+        --running;
+      },
+      why);
+  ASSERT_NE(sockets, 0u) << why;
+
+  const std::string url = "ws://127.0.0.1:" + std::to_string(port);
+  PhWebSocket client;
+  ASSERT_TRUE(client.connect(url + "/live"));
+  PhWebSocket::Message message;
+  ASSERT_TRUE(client.receive(message));
+  EXPECT_EQ(message.data, "/live");
+  // Quiet for a while, it stays.
+  std::this_thread::sleep_for(100ms);
+  ASSERT_TRUE(client.sendText("this"));
+  ASSERT_TRUE(client.receive(message));
+  EXPECT_EQ(message.data, "said this");
+  const std::string bytes("a\0b", 3);
+  ASSERT_TRUE(client.sendBinary(bytes.data(), bytes.size()));
+  ASSERT_TRUE(client.receive(message));
+  EXPECT_TRUE(message.binary);
+  EXPECT_EQ(message.data, bytes);
+  EXPECT_EQ(clientOn(port).get("/live").body, "page");
+
+  // Refused before it is one.
+  EXPECT_FALSE(PhWebSocket().connect(url + "/other"));
+  open = false;
+  EXPECT_FALSE(PhWebSocket().connect(url + "/live"));
+
+  // The route gone, so are its sockets, and soon.
+  const auto before = std::chrono::steady_clock::now();
+  router.remove(sockets);
+  EXPECT_EQ(running, 0);
+  EXPECT_LT(std::chrono::steady_clock::now() - before, 2s);
+  EXPECT_FALSE(client.receive(message));
+  EXPECT_FALSE(PhWebSocket().connect(url + "/live"));
+  EXPECT_EQ(clientOn(port).get("/").body, "page");
+}
+
+TEST(PhHttpAccessTest, ANameOfTheInternetIsNoLocalOne) {
+  const auto asks = [](const std::string &host) {
+    PhHttpServer::Request request;
+    request.headers["Host"] = host;
+    return phAsksByLocalName(request);
+  };
+  for (const char *host : {"127.0.0.1:8109", "192.168.0.7", "[::1]:8109",
+                           "localhost:8109", "studio", "studio.LOCAL:8109"})
+    EXPECT_TRUE(asks(host)) << host;
+  for (const char *host : {"example.com:8109", "local.example.com", ".local",
+                           "", "127.0.0.1.example.com"})
+    EXPECT_FALSE(asks(host)) << host;
 }

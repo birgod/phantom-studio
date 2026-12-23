@@ -23,3 +23,8 @@ PH_API void phAskForPassword(PhHttpServer::Reply &reply);
 // machine's, as by a site whose name was made to lead here.
 PH_API bool phIsOwnRequest(const PhHttpServer::Request &request,
                            bool localOnly);
+// Whether `Host` is an address, or a name that only this machine or the local
+// network gives one: "localhost", "studio", "studio.local". A site on the
+// internet can have its own name lead here, and then passes for this one; what
+// asks for no password takes no such name.
+PH_API bool phAsksByLocalName(const PhHttpServer::Request &request);

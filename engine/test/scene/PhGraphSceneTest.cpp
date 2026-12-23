@@ -103,6 +103,7 @@
 #include <graph/nodes/variables/PhGetVariableNode.hpp>
 #include <graph/nodes/variables/PhGoToPresetNode.hpp>
 #include <graph/nodes/variables/PhMorphPresetsNode.hpp>
+#include <graph/nodes/variables/PhOscQueryNode.hpp>
 #include <graph/nodes/variables/PhSetVariableNode.hpp>
 #include <math/PhVector.hpp>
 #include <resource/media/PhMovieResource.hpp>
@@ -1438,6 +1439,7 @@ TEST(PhGraphDataflowTest, BuiltinNodeExecutionPolicies) {
   expectNodePolicy<PhGoToPresetNode>(P::EveryFrame, "GoToPresetNode");
   expectNodePolicy<PhCueListNode>(P::EveryFrame, "CueListNode");
   expectNodePolicy<PhControlPanelNode>(P::EveryFrame, "ControlPanelNode");
+  expectNodePolicy<PhOscQueryNode>(P::EveryFrame, "OscQueryNode");
   expectNodePolicy<PhCommentNode>(P::Manual, "CommentNode");
   expectNodePolicy<PhMorphPresetsNode>(P::OnInputChanged, "MorphPresetsNode");
   expectNodePolicy<PhDateTimeNode>(P::EveryFrame, "DateTimeNode");

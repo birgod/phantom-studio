@@ -45,6 +45,9 @@ public:
                   const std::string &contentType,
                   PhHttpServer::StreamHandler handler, std::string &why,
                   const Tls &tls = {});
+  Route addSocket(const PhEndpoint &endpoint, const std::string &path,
+                  PhHttpServer::Gate gate, PhHttpServer::SocketHandler handler,
+                  std::string &why, const Tls &tls = {});
   // Returns once none of the route's handlers runs.
   void remove(Route route);
   // The port a route is served on: the one bound, for an endpoint of port 0.

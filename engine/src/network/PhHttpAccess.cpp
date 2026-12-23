@@ -54,3 +54,18 @@ bool phIsOwnRequest(const PhHttpServer::Request &request, bool localOnly) {
   return scheme != std::string::npos &&
          PhString::equalsIgnoreCase(origin.substr(scheme + 3), host);
 }
+
+bool phAsksByLocalName(const PhHttpServer::Request &request) {
+  const std::string whole = request.header("Host");
+  std::string_view host = hostOf(whole);
+  if (host.size() > 2 && host.front() == '[' && host.back() == ']')
+    host = host.substr(1, host.size() - 2);
+  if (host.empty())
+    return false;
+  constexpr std::string_view kLocal = ".local";
+  return host.find('.') == std::string_view::npos ||
+         (host.size() > kLocal.size() &&
+          PhString::equalsIgnoreCase(host.substr(host.size() - kLocal.size()),
+                                     kLocal)) ||
+         PhIpAddress::fromString(std::string(host)).has_value();
+}

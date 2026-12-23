@@ -3,11 +3,13 @@
 #include "network/PhEndpoint.hpp"
 #include "reflection/PhApi.hpp"
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -68,6 +70,26 @@ public:
   using StreamWriter = std::function<bool(const char *, size_t)>;
   using StreamHandler = std::function<void(const Request &, StreamWriter &)>;
 
+  // A client's end of a WebSocket, for as long as the handler runs, on its
+  // thread.
+  class PH_API Socket {
+  public:
+    enum class Received { Nothing, Text, Binary, Closed };
+
+    virtual ~Socket() = default;
+    // The next message, or Nothing when none is whole within `timeout`. Closed
+    // once the client has gone, the route was removed or the server is
+    // stopping.
+    virtual Received receive(std::string &message,
+                             std::chrono::milliseconds timeout) = 0;
+    // False once it cannot be sent to.
+    virtual bool sendText(const std::string &text) = 0;
+    virtual bool sendBinary(std::string_view data) = 0;
+  };
+  // Whether to go on with the request; its reply is the answer when not.
+  using Gate = std::function<bool(const Request &, Reply &)>;
+  using SocketHandler = std::function<void(const Request &, Socket &)>;
+
   // 0 is no route.
   using RouteId = uint64_t;
   // What a route takes when it does not say: the library's own limit.
@@ -92,6 +114,11 @@ public:
   RouteId addStream(const std::string &path, const std::string &contentType,
                     StreamHandler handler);
   RouteId addSse(const std::string &path, SseHandler handler);
+  // WebSockets on the path, next to what else it serves. `gate` is asked before
+  // the connection becomes one. The handler has a connection's thread until it
+  // returns, which closes the socket: it receives with a short timeout, and
+  // sends in between.
+  RouteId addSocket(const std::string &path, Gate gate, SocketHandler handler);
   // Returns once none of the route's handlers runs, so what they use can go
   // next. ⚠️Never from one of its own handlers: it would wait for itself.
   void removeRoute(RouteId route);

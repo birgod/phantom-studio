@@ -309,3 +309,15 @@ set_target_properties(PhChatFormTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhChatFormTest)
+
+add_executable(PhMdnsTest ${CMAKE_CURRENT_SOURCE_DIR}/PhMdnsTest.cpp)
+
+target_link_libraries(PhMdnsTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhMdnsTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhMdnsTest)

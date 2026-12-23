@@ -39,7 +39,7 @@ void PhHttpServer::Reply::set(int s, std::string b, std::string ct) {
 namespace {
 
 struct Route {
-  enum class Kind { Plain, Stream, Sse };
+  enum class Kind { Plain, Stream, Sse, Socket };
 
   PhHttpServer::RouteId id = 0;
   Kind kind = Kind::Plain;
@@ -51,6 +51,8 @@ struct Route {
   PhHttpServer::Handler handler;
   PhHttpServer::StreamHandler streamHandler;
   PhHttpServer::SseHandler sseHandler;
+  PhHttpServer::Gate gate;
+  PhHttpServer::SocketHandler socketHandler;
   std::string contentType;
   size_t maxBodySize = PhHttpServer::kDefaultMaxBodySize;
 
@@ -68,6 +70,47 @@ struct Route {
     const std::string &asked = method == "HEAD" ? "GET" : method;
     return std::ranges::find(methods, asked) != methods.end();
   }
+};
+
+// The library's route for every WebSocket. Not written as the one for every
+// other path, to tell which of the two a request came by.
+constexpr const char *kAnySocket = "(.*)";
+// Nobody has more to say at once.
+constexpr size_t kMostInMessage = 1u << 20;
+
+class SocketOf final : public PhHttpServer::Socket {
+public:
+  SocketOf(httplib::ws::WebSocket &socket, std::shared_ptr<Route> route,
+           std::shared_ptr<std::atomic<bool>> stopping)
+      : _socket(socket), _route(std::move(route)),
+        _stopping(std::move(stopping)) {}
+
+  Received receive(std::string &message,
+                   std::chrono::milliseconds timeout) override {
+    if (*_stopping || _route->removed)
+      return Received::Closed;
+    // ⚠️0 is the library's "for good".
+    _socket.set_read_timeout(std::max(timeout, std::chrono::milliseconds(1)));
+    switch (_socket.read(message)) {
+    case httplib::ws::Text:
+      return Received::Text;
+    case httplib::ws::Binary:
+      return Received::Binary;
+    case httplib::ws::Timeout:
+      return Received::Nothing;
+    default:
+      return Received::Closed;
+    }
+  }
+  bool sendText(const std::string &text) override { return _socket.send(text); }
+  bool sendBinary(std::string_view data) override {
+    return _socket.send(data.data(), data.size());
+  }
+
+private:
+  httplib::ws::WebSocket &_socket;
+  std::shared_ptr<Route> _route;
+  std::shared_ptr<std::atomic<bool>> _stopping;
 };
 
 // Held for as long as one of a route's handlers runs. A streamed response's
@@ -160,7 +203,8 @@ struct PhHttpServer::Impl {
       std::lock_guard lock(mutex);
       for (const bool patterns : {false, true})
         for (const auto &route : routes) {
-          if (route->pattern.has_value() != patterns ||
+          if (route->kind == Route::Kind::Socket ||
+              route->pattern.has_value() != patterns ||
               !route->serves(req.path))
             continue;
           if (route->takes(req.method))
@@ -178,6 +222,42 @@ struct PhHttpServer::Impl {
       res.set_content("Method Not Allowed", "text/plain");
     }
     return nullptr;
+  }
+
+  std::shared_ptr<Route> findSocket(const std::string &path) const {
+    std::lock_guard lock(mutex);
+    for (const bool patterns : {false, true})
+      for (const auto &route : routes)
+        if (route->kind == Route::Kind::Socket &&
+            route->pattern.has_value() == patterns && route->serves(path))
+          return route;
+    return nullptr;
+  }
+
+  // Whether a request for a WebSocket was answered instead.
+  bool refuse(const httplib::Request &req, httplib::Response &res) const {
+    const auto route = findSocket(req.path);
+    Reply answer;
+    if (!route)
+      answer.set(404, "Not Found");
+    else if (const Running running(route);
+             route->removed || route->gate(toRequest(req), answer))
+      return false;
+    reply(res, answer);
+    return true;
+  }
+
+  void serveSocket(const httplib::Request &req,
+                   httplib::ws::WebSocket &socket) const {
+    const auto route = findSocket(req.path);
+    if (!route)
+      return;
+    const Running running(route);
+    // ⚠️Not closed with a Close frame at the end: the library then waits some
+    // seconds for the client's, and whoever removes the route for that.
+    SocketOf wrapped(socket, route, stopping);
+    if (!route->removed)
+      route->socketHandler(toRequest(req), wrapped);
   }
 
   void serve(const httplib::Request &req, httplib::Response &res,
@@ -323,6 +403,19 @@ PhHttpServer::RouteId PhHttpServer::addSse(const std::string &path,
   return _impl->add(std::move(route));
 }
 
+PhHttpServer::RouteId PhHttpServer::addSocket(const std::string &path,
+                                              Gate gate,
+                                              SocketHandler handler) {
+  auto route = std::make_shared<Route>();
+  route->kind = Route::Kind::Socket;
+  route->path = path;
+  // No method of HTTP: it is next to a GET on the path.
+  route->methods = {"WebSocket"};
+  route->gate = std::move(gate);
+  route->socketHandler = std::move(handler);
+  return _impl->add(std::move(route));
+}
+
 void PhHttpServer::removeRoute(RouteId id) {
   std::shared_ptr<Route> route;
   {
@@ -409,6 +502,17 @@ bool PhHttpServer::start(const PhEndpoint &endpoint) {
   _impl->server->Put(anyPath, withBody);
   _impl->server->Patch(anyPath, withBody);
   _impl->server->Delete(anyPath, withBody);
+  _impl->server->set_websocket_max_message_length(kMostInMessage);
+  _impl->server->WebSocket(kAnySocket, [impl](const httplib::Request &req,
+                                              httplib::ws::WebSocket &socket) {
+    impl->serveSocket(req, socket);
+  });
+  _impl->server->set_pre_request_handler(
+      [impl](const httplib::Request &req, httplib::Response &res) {
+        return req.matched_route == kAnySocket && impl->refuse(req, res)
+                   ? httplib::Server::HandlerResponse::Handled
+                   : httplib::Server::HandlerResponse::Unhandled;
+      });
   *_impl->stopping = false;
 
   // ⚠️ Not the library's default, SO_REUSEPORT: a second server on the port

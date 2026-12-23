@@ -106,6 +106,16 @@ PhHttpRouter::Route PhHttpRouter::addStream(const PhEndpoint &endpoint,
   });
 }
 
+PhHttpRouter::Route PhHttpRouter::addSocket(const PhEndpoint &endpoint,
+                                            const std::string &path,
+                                            PhHttpServer::Gate gate,
+                                            PhHttpServer::SocketHandler handler,
+                                            std::string &why, const Tls &tls) {
+  return _impl->add(endpoint, path, tls, why, [&](PhHttpServer &http) {
+    return http.addSocket(path, std::move(gate), std::move(handler));
+  });
+}
+
 void PhHttpRouter::remove(Route route) {
   Impl::Entry entry;
   bool last = false;

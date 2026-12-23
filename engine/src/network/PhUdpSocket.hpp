@@ -5,6 +5,7 @@
 #include "reflection/PhApi.hpp"
 
 #include <cstddef>
+#include <vector>
 
 // A connectionless UDP datagram socket.
 class PH_API PhUdpSocket : public PhSocket {
@@ -27,6 +28,12 @@ public:
   // its IPv4 address there. Unset, the system's routes choose: one network,
   // whatever a computer with several was meant to use.
   bool setMulticastInterface(const PhIpAddress &local);
+
+  // How many routers a multicast datagram may pass, from 1 (none) to 255.
+  bool setMulticastHops(int hops);
+  // This computer's IPv4 address on each of its networks that multicast can be
+  // sent to; without the loopback.
+  static std::vector<PhIpAddress> multicastInterfaces();
 
   // Receives what is sent to an IPv4 multicast group, on the port it is bound
   // to, from the network this computer has the address `local` on. Without

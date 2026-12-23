@@ -717,3 +717,16 @@ set_target_properties(PhMeshModifiersTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhMeshModifiersTest)
+
+add_executable(PhOscQueryTest ${CMAKE_CURRENT_SOURCE_DIR}/PhOscQueryTest.cpp)
+
+target_link_libraries(PhOscQueryTest PRIVATE PhEngine GTest::gtest GTest::gtest_main
+    nlohmann_json::nlohmann_json)
+
+set_target_properties(PhOscQueryTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhOscQueryTest)

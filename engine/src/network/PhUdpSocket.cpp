@@ -4,6 +4,11 @@
 
 #include <cstring>
 
+#ifndef PH_PLATFORM_WINDOWS
+#include <ifaddrs.h>
+#include <net/if.h>
+#endif
+
 namespace {
 
 bool setMembership(PhSocket::Handle handle, int option,
@@ -147,6 +152,56 @@ bool PhUdpSocket::setMulticastInterface(const PhIpAddress &local) {
     return false;
   }
   return true;
+}
+
+bool PhUdpSocket::setMulticastHops(int hops) {
+  // ⚠️One byte on the BSDs, which refuse an int; Linux and Windows take both.
+#ifdef PH_PLATFORM_WINDOWS
+  const DWORD value = static_cast<DWORD>(hops);
+#else
+  const unsigned char value = static_cast<unsigned char>(hops);
+#endif
+  return isOpen() && hops >= 1 && hops <= 255 &&
+         setsockopt(phnet::toNative(_handle), IPPROTO_IP, IP_MULTICAST_TTL,
+                    reinterpret_cast<const char *>(&value), sizeof(value)) == 0;
+}
+
+std::vector<PhIpAddress> PhUdpSocket::multicastInterfaces() {
+  std::vector<PhIpAddress> found;
+  const auto add = [&](const sockaddr *address) {
+    const PhIpAddress ip = phnet::fromSockaddr(address).address();
+    if (ip.family() == PhIpAddress::Family::IPv4 && !ip.isLoopback() &&
+        ip != PhIpAddress::any())
+      found.push_back(ip);
+  };
+#ifdef PH_PLATFORM_WINDOWS
+  PhUdpSocket socket;
+  if (!socket.open())
+    return found;
+  std::vector<INTERFACE_INFO> all(64);
+  DWORD bytes = 0;
+  if (WSAIoctl(phnet::toNative(socket._handle), SIO_GET_INTERFACE_LIST, nullptr,
+               0, all.data(),
+               static_cast<DWORD>(all.size() * sizeof(INTERFACE_INFO)), &bytes,
+               nullptr, nullptr) != 0)
+    return found;
+  all.resize(bytes / sizeof(INTERFACE_INFO));
+  constexpr u_long kWanted = IFF_UP | IFF_MULTICAST;
+  for (const INTERFACE_INFO &each : all)
+    if ((each.iiFlags & kWanted) == kWanted && !(each.iiFlags & IFF_LOOPBACK))
+      add(&each.iiAddress.Address);
+#else
+  ifaddrs *all = nullptr;
+  if (getifaddrs(&all) != 0)
+    return found;
+  constexpr unsigned kWanted = IFF_UP | IFF_MULTICAST;
+  for (const ifaddrs *each = all; each; each = each->ifa_next)
+    if (each->ifa_addr && (each->ifa_flags & kWanted) == kWanted &&
+        !(each->ifa_flags & IFF_LOOPBACK))
+      add(each->ifa_addr);
+  freeifaddrs(all);
+#endif
+  return found;
 }
 
 bool PhUdpSocket::joinMulticast(const PhIpAddress &group,

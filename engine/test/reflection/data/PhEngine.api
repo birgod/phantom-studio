@@ -1630,6 +1630,9 @@ type Graph.OpticalFlowNode : AsyncGraphNode
   property modelValues: FlowModelValues
   property quality: FlowQuality
   property resolution: int
+type Graph.OscQueryNode : GraphNode
+  constructor()
+  property server: Ref<OscQueryResource>
 type Graph.OscReceiveNode : GraphNode
   constructor()
   property address: string
@@ -3670,6 +3673,16 @@ type Resource.OpticalFlowResource : ProcessorResource
   property resolution: int
   property sensor: string
   property source: Ref<Resource>
+type Resource.OscQueryResource : DeviceResource
+  constructor()
+  property address: string
+  property advertise: bool
+  property clients: int [readonly] [transient]
+  property port: int
+  property title: string
+  property url: string [readonly]
+  property variables: List<Ref<VariablesResource>>
+  property writable: bool
 type Resource.OutputResource : Resource [abstract]
   property audioBus: string
   property hdrMasteringDisplay: HdrMasteringDisplay
@@ -7715,6 +7728,9 @@ node OpticalFlowNode
   output error: string
   output flow: image
   output image: image
+node OscQueryNode
+  output clients: number
+  output error: string
 node OscReceiveNode
   output address: string
   output arguments: string
