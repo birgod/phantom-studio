@@ -1,5 +1,7 @@
 #pragma once
 
+#include "common/PhEditorApi.hpp"
+
 #include <QColor>
 #include <QPointer>
 #include <QQuickPaintedItem>
@@ -10,7 +12,7 @@ class PhPerformanceModel;
 // The steps of a PhPerformanceModel as bars, the newest on the right: what each
 // was spent on stacked up, against the time a frame has, and what the GPU
 // worked for it as a line over them.
-class PhStepChart : public QQuickPaintedItem {
+class PH_EDITOR_API PhStepChart : public QQuickPaintedItem {
   Q_OBJECT
   Q_PROPERTY(
       PhPerformanceModel *model READ model WRITE setModel NOTIFY modelChanged)

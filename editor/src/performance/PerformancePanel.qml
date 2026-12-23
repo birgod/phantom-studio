@@ -64,7 +64,7 @@ Rectangle {
             PhComboBox {
                 objectName: "scene"
                 Layout.fillWidth: true
-                Layout.minimumWidth: 80
+                Layout.minimumWidth: 60
                 Layout.preferredWidth: 150
                 Layout.maximumWidth: 150
                 Layout.preferredHeight: 22
@@ -92,6 +92,9 @@ Rectangle {
             }
             Label {
                 visible: root.hasSteps && root.columns > 1 && root.summary.frame !== ""
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                Layout.maximumWidth: implicitWidth
                 text: qsTr("of %1 ms").arg(root.summary.frame ?? "")
             }
             Label {

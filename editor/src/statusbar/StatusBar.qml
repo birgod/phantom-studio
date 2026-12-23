@@ -119,6 +119,10 @@ Rectangle {
         objectName: "work"
         readonly property var all: statusBarModel.work
         readonly property var first: all.length > 0 ? all[0] : null
+        // All but the name: the icon, how far it is and how many more there are.
+        readonly property real rest: 2 * theme.metric.spacing + 14 + theme.metric.spacingSmall
+            + (percent.visible ? percent.implicitWidth + theme.metric.spacingSmall : 0)
+            + (more.visible ? more.implicitWidth + theme.metric.spacingSmall : 0)
         visible: root.shown.work === true && first !== null
         width: visible ? implicitWidth : 0
         // After the problems, and never into what is on the right. The problems
@@ -134,15 +138,18 @@ Rectangle {
             tint: theme.color.info
         }
         Label {
-            width: Math.min(implicitWidth, 240)
+            // What the rest of it leaves of the room before the right.
+            width: Math.max(0, Math.min(implicitWidth, 240, right.x - root.gap - work.rest))
             elide: Text.ElideRight
             text: work.first ? work.first.title : ""
         }
         Label {
+            id: percent
             visible: work.first !== null && work.first.percent >= 0
             text: work.first ? work.first.percent + "%" : ""
         }
         Label {
+            id: more
             visible: work.all.length > 1
             color: theme.color.textFaint
             text: "+" + (work.all.length - 1)

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "common/PhEditorApi.hpp"
 #include <gpu/PhGpuMeter.hpp>
 
 #include <QElapsedTimer>
@@ -22,7 +23,7 @@ class PhLogPanelModel;
 // there. ⚠️ Numbers come rounded to what is shown of them, and `changed` only
 // when one of those is another: whatever changes in the bar has the whole
 // window put together and presented again.
-class PhStatusBarModel : public QObject {
+class PH_EDITOR_API PhStatusBarModel : public QObject {
   Q_OBJECT
   // Which of them the settings ask for: {problems, work, scene, outputs,
   // memory}.

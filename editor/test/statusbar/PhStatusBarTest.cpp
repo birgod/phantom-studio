@@ -289,7 +289,7 @@ TEST_F(PhStatusBarQmlTest, EachItemIsThereWhenThereIsSomethingToSay) {
   model.setSceneId(stage);
   logged(PhLog::Level::Error,
          "Shader compile failed: Wave.hlsl(12): unknown name 'colour'\nmore");
-  PhActivity opening("Opening A Scene With Quite A Long Name");
+  PhActivity opening("Opening A Scene Whose Name Is Longer Than Its Room");
   opening.setPart(0.4);
   const PhActivity second("Compiling Wave");
   model.refresh();
@@ -311,6 +311,7 @@ TEST_F(PhStatusBarQmlTest, EachItemIsThereWhenThereIsSomethingToSay) {
   EXPECT_FALSE(sees("memory"));
   EXPECT_TRUE(sees("scene"));
   EXPECT_LE(placeOf("work").right(), placeOf("late").left());
+  EXPECT_TRUE(isWhole("work")) << "its name is cut, not how far it is";
   if (const QString file = qEnvironmentVariable("PH_PANEL_IMAGE_NARROW");
       !file.isEmpty()) {
     QTest::qWait(200);
