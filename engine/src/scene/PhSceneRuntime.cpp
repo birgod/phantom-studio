@@ -35,6 +35,7 @@
 #include "scene/3d/components/PhPanoramicCameraComponent3d.hpp"
 #include "scene/3d/components/PhProjectorComponent3d.hpp"
 #include "scene/3d/components/physics/PhPhysicsWorldComponent3d.hpp"
+#include "scene/3d/components/physics/PhRigidBodyComponent3d.hpp"
 #include "scene/PhCameraFeed.hpp"
 #include "scene/PhPointerRouting.hpp"
 #include "scene/PhScene.hpp"
@@ -813,6 +814,16 @@ void PhSceneRuntime::tickSimulation(double fixedDt, bool async) {
     for (const auto &body : writeBack.bodies) {
       if (!body.hasTransform || !body.transformIsWorld)
         continue;
+      // A body posed by its node is drawn where that is, not put back to where
+      // the solver last saw it.
+      if (const auto *node =
+              dynamic_cast<PhNode3d *>(scene3d->findObjectById(body.nodeId)))
+        if (const auto *rigid = node->getComponent<PhRigidBodyComponent3d>();
+            rigid &&
+            rigid->effectiveMotionType() == PhPhysicsBodyMotion::Kinematic) {
+          _impl->bodyInterp.erase(body.nodeId);
+          continue;
+        }
       auto &interp = _impl->bodyInterp[body.nodeId];
       if (interp.hasPrev && resultSimTime <= interp.currSimTime)
         continue;
