@@ -3,6 +3,7 @@
 #include "codec/audio/PhAudioCodec.hpp"
 #include "codec/document/PhDocumentCodec.hpp"
 #include "codec/image/PhImageCodec.hpp"
+#include "codec/movie/PhMovieCodec.hpp"
 #include "codec/pointcloud/PhPointCloudCodec.hpp"
 #include "codec/splat/PhSplatCodec.hpp"
 #include "codec/video/PhVideoCodec.hpp"
@@ -51,6 +52,10 @@ PH_REGISTRATION {
   PhType<PhDocumentCodecInterface>("DocumentCodecInterface")
       .module("Codec")
       .typeMeta(PhMeta::Description, "Document as text codec");
+  PhType<PhMovieCodecInterface>("MovieCodecInterface")
+      .module("Codec")
+      .typeMeta(PhMeta::Description,
+                "Movie format a show is rendered into, frame by frame");
   PhModule("Codec")
       .function("readImage", &readImage)
       .params({"path"})

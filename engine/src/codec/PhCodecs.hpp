@@ -5,6 +5,7 @@
 #include "codec/audio/PhAudioCodec.hpp"
 #include "codec/document/PhDocumentCodec.hpp"
 #include "codec/image/PhImageCodec.hpp"
+#include "codec/movie/PhMovieCodec.hpp"
 #include "codec/pointcloud/PhPointCloudCodec.hpp"
 #include "codec/splat/PhSplatCodec.hpp"
 #include "codec/video/PhVideoCodec.hpp"
@@ -26,6 +27,11 @@ PH_API PhCodecRegistry<PhSplatCodecInterface> &PhSplatCodecs();
 PH_API PhCodecRegistry<PhVideoCodecInterface> &PhVideoCodecs();
 PH_API PhCodecRegistry<PhAudioCodecInterface> &PhAudioCodecs();
 PH_API PhCodecRegistry<PhDocumentCodecInterface> &PhDocumentCodecs();
+PH_API PhCodecRegistry<PhMovieCodecInterface> &PhMovieCodecs();
+
+// The codec that writes movies with this extension (with or without the dot,
+// any case), or null.
+PH_API PhMovieCodecInterface *PhMovieCodecFor(std::string_view extension);
 
 // The 3D codec that opens this extension (with or without the dot, any case),
 // or null.

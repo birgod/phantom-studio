@@ -96,3 +96,18 @@ set_target_properties(PhCompositeWindowTest PROPERTIES
 
 # Opens a window on the primary display.
 ph_gtest_discover_tests(PhCompositeWindowTest PROPERTIES RUN_SERIAL TRUE)
+add_executable(PhMovieRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhMovieRenderTest.cpp)
+
+target_link_libraries(PhMovieRenderTest PRIVATE
+    PhEngine
+    GTest::gtest
+    GTest::gtest_main
+)
+
+set_target_properties(PhMovieRenderTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhMovieRenderTest)

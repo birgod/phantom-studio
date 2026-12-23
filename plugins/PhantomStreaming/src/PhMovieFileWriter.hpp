@@ -24,6 +24,9 @@ public:
   struct Limits {
     size_t queuedBytes = 64u << 20;        // waiting for the disk
     uint64_t reservedBytes = 256ull << 20; // left free on it
+    // Whether write() waits for a disk that falls behind, for a show that
+    // does not run in real time, rather than give up.
+    bool waits = false;
   };
 
   PhMovieFileWriter() : PhMovieFileWriter(Limits{}) {}
@@ -61,6 +64,7 @@ private:
 
   mutable std::mutex _mutex;
   std::condition_variable _wake;
+  std::condition_variable _room;
   std::deque<Piece> _queue;
   size_t _queued = 0;
   uint64_t _written = 0;

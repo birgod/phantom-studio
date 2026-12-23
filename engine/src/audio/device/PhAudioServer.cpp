@@ -9,8 +9,8 @@
 #include "audio/device/PhMiniaudioBackend.hpp"
 #include "audio/dsp/PhAudioHandover.hpp"
 #include "audio/dsp/PhAudioProgram.hpp"
-#include "core/PhHostClock.hpp"
 #include "core/PhLog.hpp"
+#include "core/PhShowClock.hpp"
 #include "os/PhThread.hpp"
 #include "reflection/PhReflection.hpp"
 #include "settings/PhSettingsServer.hpp"
@@ -386,7 +386,7 @@ struct PhAudioServer::Impl : public PhAudioCallback {
   void advanceClock(int frames, int rate) {
     const int64_t start = clockBlockStart.load(std::memory_order_relaxed) +
                           clockBlockFrames.load(std::memory_order_relaxed);
-    const int64_t now = PhHostClock::now();
+    const int64_t now = PhShowClock::now();
     clockSequence.fetch_add(1, std::memory_order_acq_rel);
     clockBlockStart.store(start, std::memory_order_relaxed);
     clockBlockFrames.store(frames, std::memory_order_relaxed);
@@ -780,7 +780,7 @@ struct PhAudioServer::Impl : public PhAudioCallback {
   void openLink(Output &output) {
     closeLink(output);
     output.oneWay = false;
-    if (output.deviceId.empty() || deferred)
+    if (output.deviceId.empty() || deferred || PhShowClock::isDriven())
       return;
     auto link = std::make_unique<PhAudioOutputLink>();
     PhAudioDeviceDesc desc;
@@ -833,6 +833,9 @@ struct PhAudioServer::Impl : public PhAudioCallback {
   // for an interface's input would put a signal nobody chose into the mix,
   // and a microphone in the room with the speakers is a feedback loop.
   void openCapture(PhAudioCapture &capture) {
+    // What is heard now belongs to no frame of a driven show.
+    if (PhShowClock::isDriven())
+      return;
     PhAudioDeviceDesc desc;
     desc.direction = PhAudioDirection::Capture;
     desc.format = {format.sampleRate, 0, requested.blockSize};
@@ -997,6 +1000,8 @@ struct PhAudioServer::Impl : public PhAudioCallback {
       return;
     deferred = false;
     openOutput();
+    if (PhShowClock::isDriven())
+      return;
     startWatching();
     if (device)
       PH_LOG_INFO("PhAudioServer: output on \"{}\" {}Hz {}ch", device->name(),
@@ -1019,8 +1024,10 @@ struct PhAudioServer::Impl : public PhAudioCallback {
     // One thread pulls the mix at a time, so the stand-in stops before a
     // device that might start calling back is opened.
     stopIdleClock();
-    device = openPlaying(desc, &outputBackend, &outputIsWanted,
-                         /*orDefault*/ true, &mainDuplex, &mainOneWay);
+    // Whoever drives the show's clock pulls the mix, frame by frame.
+    if (!PhShowClock::isDriven())
+      device = openPlaying(desc, &outputBackend, &outputIsWanted,
+                           /*orDefault*/ true, &mainDuplex, &mainOneWay);
 
     // With no device the request stands, so sources still get a coherent
     // answer to "what should I produce" while running silent.
@@ -1229,7 +1236,7 @@ struct PhAudioServer::Impl : public PhAudioCallback {
   // Only on a server the engine is running. One a test constructs and renders
   // by hand must stay the only thing rendering it.
   void startIdleClock() {
-    if (!running || idleClock.joinable())
+    if (!running || idleClock.joinable() || PhShowClock::isDriven())
       return;
     const int rate = std::max(1, format.sampleRate);
     const int channels = std::max(1, format.channels);
@@ -2178,7 +2185,7 @@ double PhAudioServer::mixTime() const {
   const Impl::ClockReading clock = _impl->readClock();
   if (clock.rate <= 0)
     return 0.0;
-  const auto now = PhHostClock::now();
+  const auto now = PhShowClock::now();
   const double elapsed = static_cast<double>(now - clock.blockNs) * 1e-9;
   const double played = std::clamp(elapsed * clock.rate, 0.0,
                                    static_cast<double>(clock.blockFrames));
@@ -2195,7 +2202,7 @@ int64_t PhAudioServer::mixFrame() const {
 int64_t PhAudioServer::liveFrame() const {
   const Impl::ClockReading clock = _impl->readClock();
   const double elapsed =
-      static_cast<double>(PhHostClock::now() - clock.blockNs) * 1e-9;
+      static_cast<double>(PhShowClock::now() - clock.blockNs) * 1e-9;
   return clock.blockStart + clock.blockFrames +
          std::llround(std::clamp(elapsed * std::max(0, clock.rate), 0.0,
                                  static_cast<double>(clock.blockFrames)));

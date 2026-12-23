@@ -6,8 +6,10 @@
 #include "audio/device/PhAudioSource.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhLease.hpp"
+#include "core/PhShowClock.hpp"
 #include "core/PhTransport.hpp"
 #include "media/PhMediaDecoder.hpp"
+#include "os/PhFilePath.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/media/PhMovieResource.hpp"
 
@@ -16,8 +18,10 @@
 #include <chrono>
 #include <cmath>
 #include <deque>
+#include <functional>
 #include <mutex>
 #include <stop_token>
+#include <string>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -28,7 +32,8 @@ constexpr int kMaxVideoFrames = 16;
 // How near the target a cue has to have decoded: about a frame of picture,
 // and as much sound ahead of it.
 constexpr double kCueTolerance = 0.05;
-using Clock = std::chrono::steady_clock;
+// How far past the clock a driven show has the pictures decoded.
+constexpr double kDrivenAhead = 0.25;
 } // namespace
 
 // Ring buffer bridging the decode thread (producer) and the audio device
@@ -42,11 +47,15 @@ using Clock = std::chrono::steady_clock;
 // correction, so a movie stays on the sample the clock gave it.
 class PhMediaSoundSource : public PhAudioSource {
 public:
+  // `ready(holds)`: whether a block can be played, told whether the ring has
+  // the whole of it: it can when what it lacks is not on its way.
   PhMediaSoundSource(int capacitySamples, int channels, int sampleRate,
-                     const PhAudioServer *clock)
+                     const PhAudioServer *clock, std::string name,
+                     std::function<bool(bool)> ready)
       : _ring(static_cast<size_t>(capacitySamples)),
         _scratch(static_cast<size_t>(capacitySamples)), _channels(channels),
-        _sampleRate(sampleRate), _clock(clock) {}
+        _sampleRate(sampleRate), _clock(clock), _name(std::move(name)),
+        _ready(std::move(ready)) {}
 
   int channels() const { return _channels; }
   int sampleRate() const { return _sampleRate; }
@@ -115,6 +124,9 @@ public:
   int read(float *out, int frames, int channels) override {
     if (!_playing.load())
       return 0;
+    // Real time never waits here: this is the audio thread.
+    if (PhShowClock::isDriven())
+      PhShowClock::waitUntil(_name, [&] { return _ready(holds(frames)); });
     std::lock_guard lock(_mtx);
 
     // The stream was decoded at the device's layout, so the usual path writes
@@ -158,11 +170,8 @@ public:
       _blockStart += _blockFrames + dropped / _channels;
       _blockFrames = static_cast<uint64_t>(producedFrames);
       // The ring's first sample in this block plays `lead` frames into it.
-      _blockTime =
-          std::chrono::steady_clock::now() +
-          std::chrono::duration_cast<std::chrono::steady_clock::duration>(
-              std::chrono::duration<double>(static_cast<double>(lead) /
-                                            _sampleRate));
+      _blockTime = PhShowClock::now() +
+                   std::llround(static_cast<double>(lead) / _sampleRate * 1e9);
     }
     pushTap(played, i);
     return written;
@@ -200,9 +209,8 @@ public:
     std::lock_guard clockLock(_clockMtx);
     double played = static_cast<double>(_blockStart);
     if (_blockFrames > 0) {
-      const double elapsed = std::chrono::duration<double>(
-                                 std::chrono::steady_clock::now() - _blockTime)
-                                 .count();
+      const double elapsed =
+          static_cast<double>(PhShowClock::now() - _blockTime) * 1e-9;
       played += std::clamp(elapsed * _sampleRate, 0.0,
                            static_cast<double>(_blockFrames));
     }
@@ -224,6 +232,16 @@ public:
   }
 
 private:
+  // Whether the ring has the whole of the next block of `frames`, with what
+  // the anchor has it skip first.
+  bool holds(int frames) {
+    std::lock_guard lock(_mtx);
+    const auto held = static_cast<int64_t>(_count / _channels);
+    // Never all of it: the decoder pushes a chunk at a time.
+    const auto most = static_cast<int64_t>(_ring.size() / _channels / 2);
+    return held >= std::min(frames + anchorOffset(), most);
+  }
+
   // Frames the ring is ahead of the anchor at this block's first frame:
   // positive is late (skip that much), negative is early (that much silence).
   // Requires _mtx.
@@ -265,13 +283,15 @@ private:
   int _channels;
   int _sampleRate;
   const PhAudioServer *_clock;
+  std::string _name;
+  std::function<bool(bool)> _ready;
   // The playback clock: frames handed over before the latest block, that block,
   // and when it was handed over. Guarded separately from the ring so a reader
   // of the clock never waits on a decode-side push.
   mutable std::mutex _clockMtx;
   uint64_t _blockStart = 0;
   uint64_t _blockFrames = 0;
-  std::chrono::steady_clock::time_point _blockTime;
+  int64_t _blockTime = 0; // PhShowClock
   double _baseSec = 0.0;
   std::atomic<bool> _playing{false};
   std::atomic<bool> _anchored{false};
@@ -285,7 +305,7 @@ private:
 struct PhMediaPlayer::Impl {
   PhRef<PhMovieResource> source;
   PhLease<PhMovieResource> use; // while active
-  std::string sourcePath; // fallback when no source ref
+  std::string sourcePath;       // fallback when no source ref
   bool active = false;
   bool loop = false;
   bool autoPlay = false;
@@ -367,10 +387,10 @@ struct PhMediaPlayer::Impl {
   std::atomic<bool> videoEnded{false};
   std::atomic<bool> audioEnded{false};
 
-  // Wall clock (used when there is no audio master).
+  // The show's clock (used when there is no audio master).
   std::mutex wallMutex;
   double wallBase = 0.0;
-  Clock::time_point wallStart;
+  int64_t wallStart = 0;
   bool wallRunning = false;
 
   std::vector<float> audioScratch;
@@ -381,22 +401,22 @@ struct PhMediaPlayer::Impl {
     std::lock_guard lock(wallMutex);
     if (!wallRunning)
       return wallBase;
-    double elapsed =
-        std::chrono::duration<double>(Clock::now() - wallStart).count();
+    const double elapsed =
+        static_cast<double>(PhShowClock::now() - wallStart) * 1e-9;
     return wallBase + elapsed * rate;
   }
 
   void wallSet(double sec, bool running) {
     std::lock_guard lock(wallMutex);
     wallBase = sec;
-    wallStart = Clock::now();
+    wallStart = PhShowClock::now();
     wallRunning = running;
   }
 
   void wallResume() {
     std::lock_guard lock(wallMutex);
     if (!wallRunning) {
-      wallStart = Clock::now();
+      wallStart = PhShowClock::now();
       wallRunning = true;
     }
   }
@@ -455,6 +475,39 @@ struct PhMediaPlayer::Impl {
   int videoCount() {
     std::lock_guard lock(videoMutex);
     return static_cast<int>(videoQueue.size());
+  }
+
+  std::string name() const {
+    return source ? source->name() : PhFilePath::shorten(resolvePath());
+  }
+
+  // Whether the picture the clock names is known: one after it has been
+  // decoded, or there are no more to come.
+  bool pictureSettled() {
+    if (seeking.load() || !std::isnan(seekRequest.load()))
+      return false;
+    // Looping, the end is where the next lap's first picture comes.
+    if (videoEnded.load() && !(loop && info.duration > 0.0))
+      return true;
+    return videoQueuedUntil() > masterClock();
+  }
+
+  // Whether a block of sound can be played: the ring holds it, or has all of
+  // it that is coming.
+  bool soundReady(bool holds) {
+    // What it holds until a seek is done is from before it.
+    if (seeking.load() || !std::isnan(seekRequest.load()))
+      return false;
+    if (holds)
+      return true;
+    if (!audioEnded.load())
+      return false;
+    if (!loop)
+      return true;
+    // The next lap's sound comes once the pictures have ended too, and until
+    // they are this far on, that may be about to happen.
+    return info.hasVideo && !videoEnded.load() &&
+           videoQueuedUntil() > masterClock() + kDrivenAhead / 2;
   }
 
   // The media time the queue holds pictures up to.
@@ -545,7 +598,11 @@ void PhMediaPlayer::Impl::decodeLoop(std::stop_token stopToken) {
       readVideo = decVideoPts <= decAudioPts;
 
     if (readVideo) {
-      if (videoCount() >= kMaxVideoFrames) {
+      // Driven, the sound of a whole frame may be waited for, and it lies
+      // behind the pictures of that long in the file.
+      if (videoCount() >= kMaxVideoFrames &&
+          (!PhShowClock::isDriven() ||
+           videoQueuedUntil() > masterClock() + kDrivenAhead)) {
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
         continue;
       }
@@ -657,7 +714,8 @@ void PhMediaPlayer::openMedia() {
   if (_impl->audioEnabled) {
     _impl->soundSource = std::make_unique<PhMediaSoundSource>(
         format.sampleRate * format.channels, format.channels, format.sampleRate,
-        server);
+        server, _impl->name(),
+        [impl = _impl.get()](bool holds) { return impl->soundReady(holds); });
     _impl->soundSource->setGain(_impl->effectiveGain());
     server->addSource(_impl->soundSource.get(), _impl->audioBus);
   }
@@ -826,6 +884,9 @@ uint64_t PhMediaPlayer::frameCount() const {
 }
 
 PhVideoFrame PhMediaPlayer::acquireFrame() {
+  if (PhShowClock::isDriven() && _impl->info.hasVideo)
+    PhShowClock::waitUntil(_impl->name(),
+                           [this] { return _impl->pictureSettled(); });
   const double clk = _impl->masterClock();
   std::lock_guard lock(_impl->videoMutex);
   while (!_impl->videoQueue.empty() && _impl->videoQueue.front().pts <= clk)

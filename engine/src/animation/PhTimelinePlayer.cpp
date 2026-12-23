@@ -2,6 +2,7 @@
 
 #include "animation/PhAnimationValueAdapter.hpp"
 #include "core/PhObject.hpp"
+#include "core/PhShowClock.hpp"
 #include "core/PhTransportProvider.hpp"
 #include "reflection/PhVariant.hpp"
 #include "scene/PhScene.hpp"
@@ -815,6 +816,7 @@ void PhTimelinePlayer::evaluate(PhScene *scene) {
   if (_chase)
     chase(clock);
   if (_starting) {
+    const auto cued = [this] { return isCued(); };
     if (!_cueValid)
       cueAt(_time);
     // With no player to tell, it started when it was asked to.
@@ -822,8 +824,10 @@ void PhTimelinePlayer::evaluate(PhScene *scene) {
       go(_startAt);
     else if (_cueing.empty())
       go(_startAsked);
-    else if (isCued() || clock - _startAsked >= kCueTimeout)
-      go(clock + kStartLead);
+    else if (PhShowClock::waitUntil("what a timeline plays", cued) && cued())
+      go(clock + PhShowClock::lead(kStartLead));
+    else if (clock - _startAsked >= kCueTimeout)
+      go(clock + PhShowClock::lead(kStartLead));
   } else if (_state != PhPlaybackState::Playing && !_idle &&
              (!_cueValid || _cuedAt != _time)) {
     cueAt(_time);
@@ -951,7 +955,7 @@ void PhTimelinePlayer::chase(double clock) {
   if (std::abs(c->speed - _rate) > 0.01)
     setRate(c->speed);
   _chaseStatus = "Following the code.";
-  const double lead = kStartLead;
+  const double lead = PhShowClock::lead(kStartLead);
   if (_state != PhPlaybackState::Playing) {
     playAt(clock + lead, target + lead * c->speed);
     return;

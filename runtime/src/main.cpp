@@ -19,29 +19,48 @@
 //                                          (default: run without drawing)
 //                  [--export <folder>]     write the project as a folder that
 //                                          runs on its own, and stop
+//                  [--render <file>]       draw the show into a movie,
+//                                          every frame of it however long that
+//                                          takes, and stop: .mp4, or .png for
+//                                          numbered pictures (shot.####.png)
+//                                          and a .wav. With it:
+//                    --duration <seconds>  how long (needed)
+//                    [--from <seconds>]    where in the show it begins
+//                    [--view <name>]       the canvas or camera (default: the
+//                                          first canvas, or the first scene's
+//                                          camera)
+//                    [--size <w>x<h>]      default: the view's
+//                    [--fps <rate>]        60, 59.94, 60000/1001 (default: the
+//                                          scene's)
+//                    [--bitrate <Mbps>]
 //   PhantomRuntime --install-plugin <file.phplugin>...
 //                                          into this machine's plugins (the
 //                                          user folder), and stop: where no
 //                                          editor is there to install them
 //
 // Without a project it opens the one an export put beside it (project/).
-// Exit codes: 0 stopped as asked (or installed), 1 could not start (or
-// install), 2 nothing to run, 64 not used right.
+// Exit codes: 0 stopped as asked (or installed, or rendered), 1 could not
+// start (or install, or render), 2 nothing to run, 64 not used right.
 
 #include <PhEngine.hpp>
 #include <ai/PhMcpServer.hpp>
 #include <core/PhLog.hpp>
 #include <os/PhFilePath.hpp>
 #include <os/PhProcess.hpp>
+#include <output/PhMovieRender.hpp>
 #include <plugin/PhPluginServer.hpp>
+#include <scene/PhLaunchSettings.hpp>
 #include <scene/PhSceneServer.hpp>
+#include <settings/PhSettingsServer.hpp>
 #include <PhProject.hpp>
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -67,6 +86,7 @@ struct Arguments {
   std::vector<std::string> scenes;
   std::string exportFolder;
   std::vector<std::string> installs;
+  PhMovieRenderSettings render; // when it has a file
   // What the engine is started with; the environment first, the flags over it.
   PhEngineConfig engine = PhEngineConfig::fromEnvironment();
 };
@@ -81,11 +101,43 @@ void printUsage() {
       "                      [--secret <name>=<secret>]...\n"
       "                      [--headless] [--gpu required|optional|off]\n"
       "                      [--export <folder>]\n"
+      "                      [--render <file> --duration <seconds>\n"
+      "                       [--from <seconds>] [--view <canvas or camera>]\n"
+      "                       [--size <w>x<h>] [--fps <rate>] "
+      "[--bitrate <Mbps>]]\n"
       "       PhantomRuntime --install-plugin <file.phplugin>...\n"
       "                      [--user-dir <folder>] [--headless]\n");
 }
 
+// A flag's value as a number, all of it.
+bool readNumber(const char *text, double &out) {
+  char *end = nullptr;
+  out = std::strtod(text, &end);
+  return end != text && *end == '\0' && std::isfinite(out) && out >= 0.0;
+}
+
+// "60", "59.94" (the NTSC rate it stands for) or "60000/1001".
+std::optional<PhFrameRatio> frameRateFrom(const std::string &text) {
+  PhFrameRatio ratio;
+  char rest = 0;
+  if (std::sscanf(text.c_str(), "%d/%d%c", &ratio.numerator, &ratio.denominator,
+                  &rest) == 2)
+    return ratio.numerator > 0 && ratio.denominator > 0 ? std::optional(ratio)
+                                                        : std::nullopt;
+  double fps = 0.0;
+  if (!readNumber(text.c_str(), fps) || fps <= 0.0 || fps > 1000.0)
+    return std::nullopt;
+  const int whole = static_cast<int>(std::lround(fps));
+  if (std::abs(fps - whole) < 1e-9)
+    return PhFrameRatio{whole, 1};
+  const int ntsc = static_cast<int>(std::ceil(fps));
+  if (std::abs(fps - ntsc * 1000.0 / 1001.0) < 0.006)
+    return PhFrameRatio{ntsc * 1000, 1001};
+  return PhFrameRatio{static_cast<int>(std::lround(fps * 1000.0)), 1000};
+}
+
 bool parse(int argc, char *argv[], Arguments &out) {
+  double number = 0.0;
   for (int i = 1; i < argc; ++i) {
     const std::string argument = argv[i];
     if (argument == "--scene" && i + 1 < argc)
@@ -94,7 +146,41 @@ bool parse(int argc, char *argv[], Arguments &out) {
       out.engine.userDir = argv[++i];
     else if (argument == "--export" && i + 1 < argc)
       out.exportFolder = argv[++i];
-    else if (argument == "--install-plugin" && i + 1 < argc)
+    else if (argument == "--render" && i + 1 < argc)
+      out.render.file = argv[++i];
+    else if (argument == "--view" && i + 1 < argc)
+      out.render.view = argv[++i];
+    else if ((argument == "--duration" || argument == "--from" ||
+              argument == "--bitrate") &&
+             i + 1 < argc) {
+      if (!readNumber(argv[++i], number)) {
+        std::fprintf(stderr, "PhantomRuntime: %s is a number, not '%s'\n",
+                     argument.c_str(), argv[i]);
+        return false;
+      }
+      if (argument == "--duration")
+        out.render.duration = number;
+      else if (argument == "--from")
+        out.render.start = number;
+      else
+        out.render.bitrate = static_cast<int>(std::min(number, 2000.0) * 1e6);
+    } else if (argument == "--size" && i + 1 < argc) {
+      char rest = 0;
+      if (std::sscanf(argv[++i], "%dx%d%c", &out.render.width,
+                      &out.render.height, &rest) != 2 ||
+          out.render.width <= 0 || out.render.height <= 0) {
+        std::fprintf(stderr, "PhantomRuntime: --size is <w>x<h>, not '%s'\n",
+                     argv[i]);
+        return false;
+      }
+    } else if (argument == "--fps" && i + 1 < argc) {
+      out.render.frameRate = frameRateFrom(argv[++i]);
+      if (!out.render.frameRate) {
+        std::fprintf(stderr, "PhantomRuntime: --fps is a rate, not '%s'\n",
+                     argv[i]);
+        return false;
+      }
+    } else if (argument == "--install-plugin" && i + 1 < argc)
       out.installs.push_back(argv[++i]);
     else if (argument == "--disable-plugin" && i + 1 < argc)
       out.engine.disabledPlugins.push_back(argv[++i]);
@@ -130,6 +216,14 @@ bool parse(int argc, char *argv[], Arguments &out) {
       std::fprintf(stderr, "PhantomRuntime: what is '%s'?\n", argv[i]);
       return false;
     }
+  }
+  if (!out.render.file.empty()) {
+    if (out.render.duration <= 0.0) {
+      std::fprintf(stderr, "PhantomRuntime: --render needs a --duration\n");
+      return false;
+    }
+    // Stepped by the render, one frame after another.
+    out.engine.sceneThreads = false;
   }
   if (!out.installs.empty())
     return out.project.empty() && out.scenes.empty() &&
@@ -254,6 +348,33 @@ int installPlugins(PhPluginServer &plugins,
   return code;
 }
 
+// A line now and then, for a person at a terminal or a program that waits.
+int renderMovie(PhEngine &engine, PhMovieRenderSettings settings) {
+  // From here, as the path was given; not from the project.
+  if (!PhFilePath::hasVirtualPrefix(settings.file))
+    settings.file = PhFilePath::toUtf8(
+        fs::absolute(PhFilePath::fromUtf8(settings.file)).lexically_normal());
+  auto told = std::chrono::steady_clock::time_point();
+  const PhDiagnostic result =
+      phRenderMovie(settings, [&](const PhMovieRenderProgress &progress) {
+        const auto now = std::chrono::steady_clock::now();
+        if (now - told >= std::chrono::milliseconds(500) ||
+            progress.frame == progress.frames) {
+          told = now;
+          std::printf("frame %lld/%lld\n",
+                      static_cast<long long>(progress.frame),
+                      static_cast<long long>(progress.frames));
+          std::fflush(stdout);
+        }
+        return engine.state() == PhEngineState::Running;
+      });
+  const bool failed = result.severity == PhSeverity::Error;
+  std::fprintf(failed ? stderr : stdout, "%s%s\n",
+               result.severity == PhSeverity::Warning ? "warning: " : "",
+               result.message.c_str());
+  return failed ? kCouldNotStart : kStopped;
+}
+
 void finished() {
 #ifdef _WIN32
   if (g_finished)
@@ -306,6 +427,13 @@ int main(int argc, char *argv[]) {
   } else if (!arguments.exportFolder.empty()) {
     auto &plugins = engine.getSubsystem<PhPluginServer>();
     code = exportProject(plugins, arguments.exportFolder);
+  } else if (!arguments.render.file.empty()) {
+    if (arguments.scenes.empty())
+      if (const auto *launch = PhSettingsServer::section<PhLaunchSettings>())
+        arguments.scenes = launch->scenes;
+    for (const auto &scene : arguments.scenes)
+      arguments.render.scenes.push_back(sceneAssetPath(scene));
+    code = renderMovie(engine, arguments.render);
   } else {
     // Remote management, if this machine's settings serve it (MCP > In the
     // Runtime; off unless asked for).

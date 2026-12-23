@@ -5,7 +5,7 @@
 #include "audio/PhMusicalText.hpp"
 #include "audio/PhTapTempo.hpp"
 #include "audio/device/PhAudioServer.hpp"
-#include "core/PhHostClock.hpp"
+#include "core/PhShowClock.hpp"
 #include "graph/PhGraph.hpp"
 #include "graph/PhGraphMeta.hpp"
 #include "graph/PhGraphPort.hpp"
@@ -26,7 +26,7 @@ double tapTime() {
   const auto *server = PhEngine::instance().findSubsystem<PhAudioServer>();
   return server && server->isOpened()
              ? server->mixTime()
-             : static_cast<double>(PhHostClock::now()) * 1e-9;
+             : static_cast<double>(PhShowClock::now()) * 1e-9;
 }
 
 // In seconds, at the tempo the clock has.

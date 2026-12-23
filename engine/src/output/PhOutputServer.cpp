@@ -5,6 +5,7 @@
 #include "audio/device/PhAudioServer.hpp"
 #include "core/PhHostClock.hpp"
 #include "core/PhLog.hpp"
+#include "core/PhShowClock.hpp"
 #include "device/sensor/PhSensors.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "gpu/PhGpuDevice.hpp"
@@ -790,6 +791,10 @@ void PhOutputServer::resizeAudioTaps() {
 }
 
 void PhOutputServer::present() {
+  // Devices show frames as they come, at a rate of their own: nothing for a
+  // show that is driven frame by frame.
+  if (PhShowClock::isDriven())
+    return;
   std::lock_guard lock(_impl->mutex);
   // Scenes open and close, and outputs are added to and removed from them,
   // while outputs wait to be bound. Noticing both is what makes an output go

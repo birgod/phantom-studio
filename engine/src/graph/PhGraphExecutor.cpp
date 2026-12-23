@@ -4,6 +4,7 @@
 #include "audio/device/PhAudioServer.hpp"
 #include "audio/dsp/PhAudioProgram.hpp"
 #include "core/PhLog.hpp"
+#include "core/PhShowClock.hpp"
 #include "graph/PhContainerNode.hpp"
 #include "graph/PhGraphConnection.hpp"
 #include "graph/PhGraphContainer.hpp"
@@ -763,7 +764,8 @@ void PhGraphExecutor::routePulses(PhGraphNode &node) {
 double PhGraphExecutor::startMoment() {
   if (!_impl->moment) {
     auto *audio = PhEngine::instance().findSubsystem<PhAudioServer>();
-    _impl->moment = audio ? audio->mixTime() + kStartLead : -1.0;
+    _impl->moment =
+        audio ? audio->mixTime() + PhShowClock::lead(kStartLead) : -1.0;
   }
   return *_impl->moment;
 }

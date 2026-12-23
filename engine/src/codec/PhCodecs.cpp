@@ -95,6 +95,11 @@ PhCodecRegistry<PhDocumentCodecInterface> &PhDocumentCodecs() {
   return registry;
 }
 
+PhCodecRegistry<PhMovieCodecInterface> &PhMovieCodecs() {
+  static PhCodecRegistry<PhMovieCodecInterface> registry("MovieCodecInterface");
+  return registry;
+}
+
 namespace {
 std::string extensionKey(std::string_view extension) {
   if (extension.starts_with('.'))
@@ -108,6 +113,14 @@ std::string extensionKey(std::string_view extension) {
 Ph3dCodecInterface *Ph3dCodecForExtension(std::string_view extension) {
   const std::string key = extensionKey(extension);
   return Ph3dCodecs().findIf([&key](const Ph3dCodecInterface &codec) {
+    return std::ranges::find(codec.extensions(), key) !=
+           codec.extensions().end();
+  });
+}
+
+PhMovieCodecInterface *PhMovieCodecFor(std::string_view extension) {
+  const std::string key = extensionKey(extension);
+  return PhMovieCodecs().findIf([&key](const PhMovieCodecInterface &codec) {
     return std::ranges::find(codec.extensions(), key) !=
            codec.extensions().end();
   });
@@ -324,6 +337,10 @@ std::vector<std::string> PhCodecExtensions(std::string_view interfaceName) {
                         codec->extensions().end());
   else if (interfaceName == "DocumentCodecInterface")
     for (const auto &codec : PhDocumentCodecs().all())
+      extensions.insert(extensions.end(), codec->extensions().begin(),
+                        codec->extensions().end());
+  else if (interfaceName == "MovieCodecInterface")
+    for (const auto &codec : PhMovieCodecs().all())
       extensions.insert(extensions.end(), codec->extensions().begin(),
                         codec->extensions().end());
   std::ranges::sort(extensions);

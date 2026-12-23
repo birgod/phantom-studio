@@ -14,6 +14,7 @@ add_executable(PhantomStreamingTest
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhMovieFileOutputTarget.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhMovieFileReport.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhMovieFileWriter.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhMp4MovieCodec.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhRtmpConnection.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhRtmpIngest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhRtmpPublisher.cpp

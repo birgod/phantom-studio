@@ -308,8 +308,11 @@ type Codec.GltfCodec : Ph3dCodecInterface
 type Codec.HtmlDocumentCodec : DocumentCodecInterface
   constructor()
 type Codec.ImageCodecInterface [abstract]
+type Codec.ImageSequenceCodec : MovieCodecInterface
+  constructor()
 type Codec.JpegCodec : ImageCodecInterface
   constructor()
+type Codec.MovieCodecInterface [abstract]
 type Codec.PcdCodec : PointCloudCodecInterface
   constructor()
 type Codec.Ph3dCodecInterface [abstract]

@@ -1,5 +1,6 @@
 #include "scene/graph/nodes/scene/PhSnapshotNodes.hpp"
 
+#include "core/PhShowClock.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "graph/PhGraphTriggerState.hpp"
 #include "graph/PhGraphValue.hpp"
@@ -7,7 +8,6 @@
 #include "resource/control/PhSnapshotsResource.hpp"
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <optional>
 #include <stdexcept>
@@ -31,7 +31,6 @@ std::string nameFor(const PhGraphPort &pin, const std::string &snapshot) {
 // --- Recall Snapshot ---------------------------------------------------------
 
 struct PhRecallSnapshotNode::Impl {
-  using Clock = std::chrono::steady_clock;
 
   PhRef<PhSnapshotsResource> snapshots;
   std::string snapshot;
@@ -40,7 +39,7 @@ struct PhRecallSnapshotNode::Impl {
 
   PhGraphTriggerState trigger;
   std::string error;
-  std::optional<Clock::time_point> end;
+  std::optional<int64_t> end; // PhShowClock
 };
 
 PhRecallSnapshotNode::PhRecallSnapshotNode() : _impl(std::make_unique<Impl>()) {
@@ -125,9 +124,7 @@ void PhRecallSnapshotNode::process() {
       chosen(_impl->snapshots.shared())
           .recall(nameFor(*findInput("name"), _impl->snapshot), _impl->duration,
                   _impl->easing);
-      _impl->end = Impl::Clock::now() +
-                   std::chrono::duration_cast<Impl::Clock::duration>(
-                       std::chrono::duration<double>(_impl->duration));
+      _impl->end = PhShowClock::now() + std::llround(_impl->duration * 1e9);
     } catch (const std::invalid_argument &e) {
       _impl->error = e.what();
       failed = true;
@@ -136,7 +133,7 @@ void PhRecallSnapshotNode::process() {
   findOutput("error")->setValue(PhVariant(_impl->error));
   if (failed)
     trigger("failed");
-  if (_impl->end && Impl::Clock::now() >= *_impl->end) {
+  if (_impl->end && PhShowClock::now() >= *_impl->end) {
     _impl->end.reset();
     trigger("done");
   }

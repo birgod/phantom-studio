@@ -3,12 +3,12 @@
 #include "PhEngine.hpp"
 #include "audio/device/PhAudioBus.hpp"
 #include "audio/device/PhAudioServer.hpp"
+#include "core/PhShowClock.hpp"
 #include "reflection/PhReflection.hpp"
 #include "render/PhPanelPainter.hpp"
 #include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <deque>
 #include <format>
@@ -59,7 +59,7 @@ struct PhMeterLayerComponent::Impl {
   double maximum = 1.0;
   std::string bus;
   std::vector<Bar> bars{Bar{}};
-  std::chrono::steady_clock::time_point last = std::chrono::steady_clock::now();
+  int64_t last = PhShowClock::now();
 
   float part() const {
     const double span = maximum - minimum;
@@ -112,9 +112,9 @@ bool PhMeterLayerComponent::hasLiveContent() const {
 }
 
 void PhMeterLayerComponent::onUpdateContent() {
-  const auto now = std::chrono::steady_clock::now();
+  const int64_t now = PhShowClock::now();
   const double passed =
-      std::min(0.5, std::chrono::duration<double>(now - _impl->last).count());
+      std::min(0.5, static_cast<double>(now - _impl->last) * 1e-9);
   _impl->last = now;
   if (_impl->bus.empty()) {
     if (_impl->bars.size() != 1 || _impl->bars[0].level != _impl->part()) {

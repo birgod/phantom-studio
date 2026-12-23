@@ -7,6 +7,7 @@
 #include "core/PhImage.hpp"
 #include "core/PhLog.hpp"
 #include "core/PhProviderServer.hpp"
+#include "core/PhShowClock.hpp"
 #include "event/PhEventQueue.hpp"
 #include "event/PhEventServer.hpp"
 #include "expression/PhExpressionRunner.hpp"
@@ -300,11 +301,11 @@ void waitUntilCounter(uint64_t deadline, uint64_t frequency) {
   }
 }
 
-// PhHostClock as PhScene::advanceContent takes it. Every scene counts from the
+// PhShowClock as PhScene::advanceContent takes it. Every scene counts from the
 // same moment, so that what several show moves as one.
-double contentSeconds(int64_t hostNs) {
-  static const int64_t first = hostNs;
-  return static_cast<double>(hostNs - first) * 1e-9;
+double contentSeconds(int64_t showNs) {
+  static const int64_t first = showNs;
+  return static_cast<double>(showNs - first) * 1e-9;
 }
 } // namespace
 
@@ -444,6 +445,8 @@ struct PhSceneRuntime::Impl {
   }
 
   uint64_t tickLastTime = 0;
+  // The driven show's time at the last step (PhShowClock).
+  std::optional<int64_t> drivenLastNs;
   double tickAccumulator = 0.0;
 
   // Rolling per-phase timing for the running loop, logged periodically so a
@@ -1236,6 +1239,10 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
   RunningCommandHost commandHost(_impl->commandHost, _impl->commandDispatch);
   // When this step began: what the room left for its views is counted from.
   const int64_t stepStartNs = PhHostClock::now();
+  const int64_t showNs = PhShowClock::now();
+  // Every frame of a driven show is one step, solved within it: no picture of
+  // it may depend on how long anything took.
+  const bool driven = PhShowClock::isDriven();
   _impl->publishTargetRatio();
   std::vector<PhEventEnvelope> events;
   {
@@ -1291,14 +1298,14 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
     // it even as fixedDt grows to keep pace. The first tick has no measured
     // interval yet and takes a nominal step.
     const double fixedDt = frameTime > 0.0 ? frameTime : 1.0 / 60.0;
-    tickSimulation(fixedDt);
+    tickSimulation(fixedDt, /*async=*/!driven);
 
     // Render the dynamic bodies at the interpolated pose between their last two
     // physics results. The blend advances with wall time over the measured
     // solve interval (not the fixed timestep), so an async solve that spans
     // several frames animates smoothly instead of holding then jumping.
     if (auto *scene3d = dynamic_cast<PhScene3d *>(_impl->scene.get());
-        scene3d && !_impl->bodyInterp.empty()) {
+        scene3d && !driven && !_impl->bodyInterp.empty()) {
       const uint64_t now = SDL_GetPerformanceCounter();
       const double frequency =
           static_cast<double>(SDL_GetPerformanceFrequency());
@@ -1356,7 +1363,8 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
 
   // Before anything is taken from another scene's pictures: let those scenes
   // finish their step of this moment first (see PhSceneBoard).
-  waitForSources();
+  if (!driven)
+    waitForSources();
 
   // ⚠️ No further ahead of the GPU than two steps. Nothing else holds a step
   // back from it: every submission below goes without waiting, and the step
@@ -1379,7 +1387,7 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
   // while its audio kept playing.
   {
     std::lock_guard gpuLock(gpuRenderMutex());
-    _impl->scene->advanceContent(contentSeconds(stepStartNs));
+    _impl->scene->advanceContent(contentSeconds(showNs));
   }
   // Where a pointer on what this step draws goes: as it now stands.
   _impl->scene->publishPointerRoutes();
@@ -1916,7 +1924,7 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
             ? 1e9
             : static_cast<double>(now - _impl->lastDirectoryPublishTick) /
                   static_cast<double>(SDL_GetPerformanceFrequency()) * 1000.0;
-    if (!continuousRendering || tasksRan || eventsRan ||
+    if (!continuousRendering || tasksRan || eventsRan || driven ||
         sincePublishMs >= 66.0) {
       publishObjectDirectory();
       _impl->lastDirectoryPublishTick = now;
@@ -2067,6 +2075,15 @@ void PhSceneRuntime::update() {
     return;
   if (!_impl->scene)
     return;
+
+  if (PhShowClock::isDriven()) {
+    // The same moment again changes nothing but what has come since.
+    const int64_t showNs = PhShowClock::now();
+    const int64_t last = _impl->drivenLastNs.value_or(showNs);
+    _impl->drivenLastNs = showNs;
+    stepRuntime(static_cast<double>(showNs - last) * 1e-9, showNs > last);
+    return;
+  }
 
   const uint64_t frequency = SDL_GetPerformanceFrequency();
   const uint64_t now = SDL_GetPerformanceCounter();

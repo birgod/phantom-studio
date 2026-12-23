@@ -6,6 +6,7 @@
 #include "core/PhLog.hpp"
 #include "core/PhObjectAffinity.hpp"
 #include "core/PhObjectRegistry.hpp"
+#include "core/PhShowClock.hpp"
 #include "graph/PhGraph.hpp"
 #include "graph/PhGraphArchive.hpp"
 #include "os/PhFile.hpp"
@@ -19,6 +20,7 @@
 #include "scene/PhLaunchSettings.hpp"
 #include "scene/PhPointerRouting.hpp"
 #include "scene/PhScene.hpp"
+#include "scene/PhSceneBoard.hpp"
 #include "scene/PhSceneNode.hpp"
 #include "scene/PhSceneNodeArchive.hpp"
 #include "scene/PhSceneObjectDirectory.hpp"
@@ -42,6 +44,31 @@
 #include <unordered_set>
 
 namespace {
+// Every scene after the ones it draws with; those with no order between them
+// (or in a loop) by id, so that it is the same one every run.
+void sortUpstreamFirst(std::vector<std::shared_ptr<PhSceneRuntime>> &runtimes) {
+  std::ranges::sort(runtimes, {}, [](const auto &runtime) {
+    return runtime->scene() ? runtime->scene()->id() : std::string();
+  });
+  std::vector<std::shared_ptr<PhSceneRuntime>> sorted;
+  std::unordered_set<std::string> visited;
+  const std::function<void(const std::shared_ptr<PhSceneRuntime> &)> visit =
+      [&](const std::shared_ptr<PhSceneRuntime> &runtime) {
+        const std::string id = runtime->scene() ? runtime->scene()->id() : "";
+        if (!visited.insert(id).second)
+          return;
+        for (const auto &upstream : PhSceneBoard::upstreamsOf(id))
+          for (const auto &other : runtimes)
+            if (other->scene() &&
+                other->scene()->id() == upstream.upstreamSceneId)
+              visit(other);
+        sorted.push_back(runtime);
+      };
+  for (const auto &runtime : runtimes)
+    visit(runtime);
+  runtimes = std::move(sorted);
+}
+
 // Gives the scene back what it keeps for plugins that were not loaded, where
 // one now is. Runtime thread.
 void reviveAbsent(PhScene &scene, PhSceneRuntime &runtime,
@@ -976,6 +1003,10 @@ void PhSceneServer::updateRuntimes() {
       if (entry.runtime)
         runtimes.push_back(entry.runtime);
   }
+  // On the real clock a scene waits for the ones it draws with, or takes their
+  // last picture; driven, they go first.
+  if (PhShowClock::isDriven())
+    sortUpstreamFirst(runtimes);
   for (auto &runtime : runtimes)
     runtime->update();
 }

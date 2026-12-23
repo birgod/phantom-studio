@@ -44,10 +44,17 @@ bool PhMovieFileWriter::overwrite(uint64_t offset, std::vector<uint8_t> bytes) {
 }
 
 bool PhMovieFileWriter::enqueue(Piece piece) {
-  std::lock_guard lock(_mutex);
-  if (!_thread.joinable() || _closing || !_error.empty())
+  std::unique_lock lock(_mutex);
+  if (!_thread.joinable())
     return false;
-  if (_queued + piece.bytes.size() > _limits.queuedBytes) {
+  if (_limits.waits)
+    _room.wait(lock, [&] {
+      return !_error.empty() || _queue.empty() ||
+             _queued + piece.bytes.size() <= _limits.queuedBytes;
+    });
+  if (_closing || !_error.empty())
+    return false;
+  if (!_limits.waits && _queued + piece.bytes.size() > _limits.queuedBytes) {
     fail("the disk is too slow for this bitrate");
     return false;
   }
@@ -114,5 +121,6 @@ void PhMovieFileWriter::run() {
       // fail() may have emptied the queue, and its count, meanwhile.
       _queued -= std::min(_queued, bytes.size());
     }
+    _room.notify_all();
   }
 }

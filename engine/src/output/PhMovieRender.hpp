@@ -1,0 +1,57 @@
+#pragma once
+
+#include "core/PhDiagnostic.hpp"
+#include "core/PhFrameRate.hpp"
+#include "reflection/PhApi.hpp"
+
+#include <chrono>
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include <string>
+#include <vector>
+
+// What to render into a file, and how.
+struct PhMovieRenderSettings {
+  // The scenes to run (asset paths). The picture is of one of them; the others
+  // are there for what it shows of them.
+  std::vector<std::string> scenes;
+  // Which canvas (a composite) or camera (3D, 2D) of theirs, by name or id.
+  // Empty: the first canvas, or with none the first scene's camera.
+  std::string view;
+  // Its extension says what is written (PhMovieCodecs).
+  std::string file;
+  // 0 for the view's own.
+  int width = 0;
+  int height = 0;
+  // Unset: the scene's.
+  std::optional<PhFrameRatio> frameRate;
+  // The part of the show written, in seconds since it started. What comes
+  // before it is played but not drawn: a show has no other way to get there.
+  double start = 0.0;
+  double duration = 0.0;
+  int bitrate = 0; // 0: suits the size and rate
+  // The longest one frame waits for what it shows.
+  std::chrono::milliseconds patience{30'000};
+};
+
+struct PhMovieRenderProgress {
+  int64_t frame = 0; // written so far
+  int64_t frames = 0;
+};
+
+// Renders a show into a movie, one frame after another: every frame is made,
+// and is of exactly its moment, however long it takes. Shorter or longer than
+// real time, as this machine can.
+//
+// It drives the show's clock (PhShowClock) from here to the end of the process:
+// call it once, in a process of its own (PhantomRuntime --render), on the main
+// thread, with scenes that have no threads (PhEngineConfig::sceneThreads) and
+// before anything has played.
+//
+// Ok when the file is written, a warning when something is not in it as it
+// should be, an error when there is no whole file. `progress` is told after
+// each frame and answers false to stop there; the file then ends with it.
+PH_API PhDiagnostic phRenderMovie(
+    const PhMovieRenderSettings &settings,
+    const std::function<bool(const PhMovieRenderProgress &)> &progress = {});

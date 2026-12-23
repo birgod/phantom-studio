@@ -3,6 +3,7 @@
 #include "PhEngine.hpp"
 #include "core/PhByteArray.hpp"
 #include "core/PhGaussianSplats.hpp"
+#include "core/PhShowClock.hpp"
 #include "gpu/PhGpuBuffer.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "gpu/PhGpuDevice.hpp"
@@ -258,6 +259,10 @@ void PhGaussianSplatDraw3d::prepare(PhGaussianSplatResource &splats) {
     _impl->fresh = false;
     return;
   }
+  PhShowClock::waitUntil("the splats' order", [this] {
+    std::lock_guard lock(_impl->mutex);
+    return !_impl->request && !_impl->busy;
+  });
   std::lock_guard lock(_impl->mutex);
   if (_impl->fresh && _impl->sortedFor == taken.centres) {
     _impl->uploadOrder(_impl->sorted);

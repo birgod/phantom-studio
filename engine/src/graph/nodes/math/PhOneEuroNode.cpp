@@ -1,12 +1,13 @@
 #include "graph/nodes/math/PhOneEuroNode.hpp"
 
+#include "core/PhShowClock.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "graph/PhNumericValue.hpp"
 #include "math/PhOneEuroFilter.hpp"
 #include "reflection/PhReflection.hpp"
 
 #include <algorithm>
-#include <chrono>
+#include <cstdint>
 #include <optional>
 #include <vector>
 
@@ -15,7 +16,7 @@ struct PhOneEuroNode::Impl {
   float beta = 0.05f;
   std::vector<PhOneEuroFilter> filters; // one for each number
   std::optional<PhNumericValue> before; // what they last gave
-  std::optional<std::chrono::steady_clock::time_point> last;
+  std::optional<int64_t> last;          // PhShowClock
 };
 
 PhOneEuroNode::PhOneEuroNode() : _impl(std::make_unique<Impl>()) {
@@ -54,10 +55,9 @@ void PhOneEuroNode::onStart() {
 }
 
 void PhOneEuroNode::process() {
-  const auto now = std::chrono::steady_clock::now();
+  const int64_t now = PhShowClock::now();
   const float dt =
-      _impl->last ? std::chrono::duration<float>(now - *_impl->last).count()
-                  : 0.0f;
+      _impl->last ? static_cast<float>(now - *_impl->last) * 1e-9f : 0.0f;
   _impl->last = now;
 
   const PhVariant &in = findInput("value")->value();

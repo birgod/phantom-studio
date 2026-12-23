@@ -1,0 +1,371 @@
+#include "output/PhMovieRender.hpp"
+
+#include "PhEngine.hpp"
+#include "audio/device/PhAudioServer.hpp"
+#include "codec/PhCodecs.hpp"
+#include "core/PhLog.hpp"
+#include "core/PhShowClock.hpp"
+#include "gpu/PhGpuCommandBuffer.hpp"
+#include "gpu/PhGpuDevice.hpp"
+#include "gpu/PhGpuServer.hpp"
+#include "gpu/PhGpuTexture.hpp"
+#include "os/PhFilePath.hpp"
+#include "render/PhOutputCompositor.hpp"
+#include "resource/PhResourceServer.hpp"
+#include "resource/device/PhSensorSourceResource.hpp"
+#include "resource/texture/PhRenderTextureResource.hpp"
+#include "scene/3d/PhScene3d.hpp"
+#include "scene/3d/components/PhCameraComponent3d.hpp"
+#include "scene/PhCameraFeed.hpp"
+#include "scene/PhSceneRuntime.hpp"
+#include "scene/PhSceneServer.hpp"
+#include "scene/composite/PhLayer.hpp"
+#include "scene/composite/PhSceneComposite.hpp"
+#include "scene/composite/components/PhCanvasLayerComponent.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <format>
+#include <memory>
+#include <numeric>
+#include <system_error>
+#include <utility>
+
+namespace {
+// Blocks no longer than a device's, so that what starts within the mix starts
+// as it does in real time.
+constexpr int kSoundBlock = 512;
+
+// How many of `perSecond` have gone by in `frames` frames. Counted from the
+// start each time, so that no rate gathers an error.
+int64_t elapsed(int64_t frames, const PhFrameRatio &rate, int64_t perSecond) {
+  const int64_t whole = frames / rate.numerator;
+  const int64_t rest = frames % rate.numerator;
+  return whole * rate.denominator * perSecond +
+         rest * rate.denominator * perSecond / rate.numerator;
+}
+
+int64_t framesIn(double seconds, const PhFrameRatio &rate) {
+  return std::llround(std::max(0.0, seconds) * rate.toFps());
+}
+
+// The canvas or camera whose picture is taken, and that picture.
+class View {
+public:
+  // Whether the scene has it.
+  bool find(PhScene &scene, const std::string &wanted) {
+    if (auto *composite = dynamic_cast<PhSceneComposite *>(&scene)) {
+      for (PhLayer *node : composite->canvases())
+        if (wanted.empty() || node->id() == wanted || node->name() == wanted) {
+          _composite = composite;
+          _canvas = node->getComponent<PhCanvasLayerComponent>();
+          _width = static_cast<int>(std::lround(node->size().x()));
+          _height = static_cast<int>(std::lround(node->size().y()));
+          return true;
+        }
+      return false;
+    }
+    std::string main;
+    if (auto *scene3d = dynamic_cast<PhScene3d *>(&scene); scene3d)
+      if (const auto *camera = scene3d->runtimeCamera())
+        main = camera->id();
+    const auto cameras = PhCameraFeed::availableCameras();
+    const PhCameraFeedSource *found = nullptr;
+    for (const auto &camera : cameras) {
+      if (camera.sceneId != scene.id())
+        continue;
+      const bool named = camera.cameraId == wanted || camera.nodeId == wanted ||
+                         camera.label == wanted ||
+                         camera.label.ends_with(" / " + wanted);
+      if (wanted.empty() ? !found || camera.cameraId == main : named)
+        found = &camera;
+    }
+    if (!found)
+      return false;
+    _sceneId = scene.id();
+    _cameraId = found->cameraId;
+    _width = found->width;
+    _height = found->height;
+    return true;
+  }
+
+  int width() const { return _width; }
+  int height() const { return _height; }
+
+  // From here on, drawn at this size: a camera has none of its own. The scene
+  // draws a feed in its step.
+  void open(int width, int height) {
+    if (!_canvas)
+      _feed = PhCameraFeed::acquire(_sceneId, _cameraId, width, height);
+  }
+
+  // As the last step left it. Under the GPU lock.
+  PhGpuTexture *picture(PhGpuDevice &device) {
+    if (_feed)
+      return _feed->hasFrame() ? _feed->texture().gpuTexture() : nullptr;
+    if (!_canvas)
+      return nullptr;
+    // The canvases this one shows are drawn first.
+    if (auto cb = device.acquireCommandBuffer()) {
+      _composite->renderCanvases(*cb);
+      cb->submit(/*waitForIdle=*/false);
+    }
+    int width = 0, height = 0;
+    _drawn = _canvas->renderToTexture(width, height);
+    return _drawn.get();
+  }
+
+private:
+  PhSceneComposite *_composite = nullptr;
+  PhCanvasLayerComponent *_canvas = nullptr;
+  std::shared_ptr<PhGpuTexture> _drawn;
+  std::string _sceneId;
+  std::string _cameraId;
+  std::shared_ptr<PhCameraFeed> _feed;
+  int _width = 0;
+  int _height = 0;
+};
+
+// The picture in memory, fitted into the movie's size.
+class Reader {
+public:
+  std::string open(PhGpuDevice &device, int width, int height) {
+    _surface = device.newTexture();
+    _surface->setFormat(PhGpuTextureFormat::RGBA8);
+    _surface->setSize(static_cast<uint32_t>(width),
+                      static_cast<uint32_t>(height));
+    _surface->setUsage(PhGpuTextureUsage::ColorTarget |
+                       PhGpuTextureUsage::Sampler);
+    if (!_surface->create())
+      return "no GPU memory for the picture";
+    _pixels.resize(static_cast<size_t>(width) * static_cast<size_t>(height) *
+                   4);
+    return {};
+  }
+
+  const uint8_t *read(PhGpuDevice &device, View &view) {
+    std::lock_guard lock(PhSceneRuntime::gpuRenderMutex());
+    PhGpuTexture *picture = view.picture(device);
+    auto cb = device.acquireCommandBuffer();
+    if (!picture || !cb)
+      return nullptr;
+    PhOutputFeed feed;
+    feed.texture = picture;
+    if (!_compositor.render(*cb, *_surface, {feed}) ||
+        !_surface->download(*cb, _pixels.data()))
+      return nullptr;
+    return _pixels.data();
+  }
+
+private:
+  std::unique_ptr<PhGpuTexture> _surface;
+  PhOutputCompositor _compositor;
+  std::vector<uint8_t> _pixels;
+};
+
+// What brings in a world that does not wait for a frame.
+std::vector<std::string> liveInputs(PhResourceServer &resources) {
+  std::vector<std::string> names;
+  for (const auto &id : resources.createdIds())
+    if (const auto device = std::dynamic_pointer_cast<PhSensorSourceResource>(
+            resources.findById(id));
+        device && device->isStreaming())
+      names.push_back(device->name());
+  std::ranges::sort(names);
+  return names;
+}
+
+std::string joined(std::vector<std::string> names) {
+  std::ranges::sort(names);
+  const auto [first, last] = std::ranges::unique(names);
+  names.erase(first, last);
+  std::string text;
+  for (const auto &name : names)
+    text += (text.empty() ? "" : ", ") + name;
+  return text;
+}
+
+// One step of everything at the moment the clock says, and again if it asked
+// for something that had to be read first.
+void step(PhEngine &engine, PhResourceServer &resources) {
+  engine.update();
+  while (!resources.waitForLoads(std::chrono::milliseconds(0))) {
+    if (!PhShowClock::waitUntil("what the scenes load", [&] {
+          return resources.waitForLoads(std::chrono::milliseconds(0));
+        }))
+      return;
+    engine.update();
+  }
+}
+} // namespace
+
+PhDiagnostic phRenderMovie(
+    const PhMovieRenderSettings &settings,
+    const std::function<bool(const PhMovieRenderProgress &)> &progress) {
+  auto &engine = PhEngine::instance();
+  auto &scenes = engine.getSubsystem<PhSceneServer>();
+  auto &resources = engine.getSubsystem<PhResourceServer>();
+  auto &audio = engine.getSubsystem<PhAudioServer>();
+  auto *device = engine.getSubsystem<PhGpuServer>().device();
+  const auto failed = [](const std::string &why) {
+    return PhDiagnostic::error("Cannot render: " + why + ".");
+  };
+  if (scenes.threadsScenes())
+    return failed("the scenes run on threads of their own");
+  if (audio.isOpened())
+    return failed("something is playing already");
+  if (!device)
+    return failed("this machine has no GPU to draw with");
+  if (settings.scenes.empty())
+    return failed("no scene was named");
+
+  const auto path = PhFilePath::resolve(settings.file);
+  const std::string extension = PhFilePath::toUtf8(path.extension());
+  const PhMovieCodecInterface *codec = PhMovieCodecFor(extension);
+  if (!codec) {
+    std::string known;
+    for (const auto &each : PhCodecExtensions("MovieCodecInterface"))
+      known += (known.empty() ? "." : ", .") + each;
+    return failed(std::format("nothing here writes '{}' files (there is {})",
+                              extension, known));
+  }
+
+  PhShowClock::setPatience(settings.patience);
+  PhShowClock::drive(0);
+
+  // Opened and read in at the show's beginning, before anything starts.
+  if (!scenes.preloadScenesAndWait(settings.scenes, settings.patience))
+    PH_LOG_WARN("Rendering starts before all the scenes use has loaded");
+  std::vector<std::shared_ptr<PhSceneRuntime>> runtimes;
+  for (const auto &asset : settings.scenes) {
+    auto runtime = scenes.findRuntimeForSceneId(scenes.openSceneAsset(asset));
+    if (!runtime)
+      return failed("the scene '" + asset + "' did not open");
+    runtimes.push_back(std::move(runtime));
+  }
+  // What one scene shows of another it asks for in one step, has in the next,
+  // and the order they go in is known after that.
+  for (int i = 0; i < 3; ++i)
+    step(engine, resources);
+
+  // A canvas is where a show comes together: looked for before the cameras.
+  auto candidates = runtimes;
+  std::ranges::stable_partition(candidates, [](const auto &runtime) {
+    return dynamic_cast<const PhSceneComposite *>(runtime->scene()) != nullptr;
+  });
+  View view;
+  const auto found = std::ranges::find_if(candidates, [&](const auto &runtime) {
+    return view.find(*runtime->scene(), settings.view);
+  });
+  if (found == candidates.end())
+    return failed("there is no canvas or camera" +
+                  (settings.view.empty() ? "" : " '" + settings.view + "'"));
+  PhSceneRuntime &shown = **found;
+
+  PhMovieFormat format;
+  format.width = settings.width > 0 ? settings.width : view.width();
+  format.height = settings.height > 0 ? settings.height : view.height();
+  format.frameRate = settings.frameRate.value_or(shown.targetFrameRatio());
+  format.bitrate = settings.bitrate;
+  if (format.width <= 0 || format.height <= 0)
+    return failed("the picture has no size");
+  if (format.frameRate.numerator <= 0 || format.frameRate.denominator <= 0)
+    return failed("the frame rate is not one");
+  const int64_t first = framesIn(settings.start, format.frameRate);
+  const int64_t frames = framesIn(settings.duration, format.frameRate);
+  if (frames <= 0)
+    return failed("there is nothing to render: give it a duration");
+  format.firstFrame = first;
+
+  Reader reader;
+  if (const std::string why = reader.open(*device, format.width, format.height);
+      !why.empty())
+    return failed(why);
+
+  for (const auto &runtime : runtimes)
+    runtime->start();
+
+  std::unique_ptr<PhMovieWriter> writer;
+  std::vector<float> sound;
+  std::vector<std::string> live;
+  std::string error;
+  int64_t written = 0;
+  bool stopped = false;
+  for (int64_t frame = 0; frame < first + frames && !stopped; ++frame) {
+    // The first step is a frame long too, as it is in real time.
+    PhShowClock::drive(elapsed(frame + 1, format.frameRate, 1'000'000'000));
+    const bool wanted = frame >= first;
+    if (frame == first)
+      view.open(format.width, format.height);
+    step(engine, resources);
+
+    if (wanted) {
+      if (!writer) {
+        // Opened by the first frame: the mix has its format by then.
+        std::error_code ec;
+        std::filesystem::create_directories(path.parent_path(), ec);
+        format.sampleRate = audio.sampleRate();
+        format.channels = audio.format().channels;
+        writer = codec->create(path, format, error);
+        if (!writer)
+          return failed(error);
+        live = liveInputs(resources);
+      }
+      const uint8_t *pixels = reader.read(*device, view);
+      if (!pixels) {
+        error = "the picture could not be drawn";
+        break;
+      }
+      if (!writer->writeFrame(pixels)) {
+        error = writer->error();
+        break;
+      }
+    }
+
+    // What is heard while the frame is shown.
+    const int rate = audio.sampleRate();
+    const int channels = audio.format().channels;
+    int64_t left = elapsed(frame + 1, format.frameRate, rate) -
+                   elapsed(frame, format.frameRate, rate);
+    while (left > 0) {
+      const int block = static_cast<int>(std::min<int64_t>(left, kSoundBlock));
+      sound.assign(static_cast<size_t>(block) * channels, 0.0f);
+      audio.renderMix(sound.data(), block, channels);
+      if (wanted && !writer->writeSound(sound.data(), block)) {
+        error = writer->error();
+        break;
+      }
+      left -= block;
+    }
+    if (!error.empty())
+      break;
+    if (wanted)
+      ++written;
+    if (progress && !progress({written, frames}))
+      stopped = true;
+  }
+
+  if (writer && !writer->finish() && error.empty())
+    error = writer->error();
+  if (!error.empty())
+    return PhDiagnostic::error(
+        std::format("Stopped rendering after {} of {} frames: {}.", written,
+                    frames, error));
+  std::string text =
+      std::format("Rendered {} frames, {}x{} at {:.2f} fps, to {}.", written,
+                  format.width, format.height, format.frameRate.toFps(),
+                  PhFilePath::shorten(PhFilePath::toUtf8(path)));
+  if (stopped)
+    text += std::format(" Stopped there, of {}.", frames);
+  const auto late = PhShowClock::takeLate();
+  if (!late.empty())
+    text += " Not in it as they should be, for they did not get ready in "
+            "time: " +
+            joined(late) + ".";
+  if (!live.empty())
+    text += " What came from live inputs is not of the frames' moments: " +
+            joined(live) + ".";
+  return late.empty() && live.empty() && !stopped
+             ? PhDiagnostic::ok(std::move(text))
+             : PhDiagnostic::warning(std::move(text));
+}

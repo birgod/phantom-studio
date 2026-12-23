@@ -3,6 +3,7 @@
 #include <codec/PhCodecs.hpp>
 #include <core/PhImage.hpp>
 #include <core/PhProvided.hpp>
+#include <gpu/PhGpuServer.hpp>
 #include <graph/nodes/network/PhWebhookReceiveNode.hpp>
 #include <graph/nodes/text/PhFormatTextNode.hpp>
 #include <graph/nodes/time/PhDelayNode.hpp>
@@ -19,9 +20,15 @@
 #include <resource/network/PhWebhookReceiverResource.hpp>
 #include <scene/2d/PhNode2d.hpp>
 #include <scene/2d/PhScene2d.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/PhScene3d.hpp>
+#include <scene/3d/components/PhCameraComponent3d.hpp>
 #include <scene/PhLaunchSettings.hpp>
 #include <scene/PhSceneRuntime.hpp>
 #include <scene/PhSceneServer.hpp>
+#include <scene/composite/PhLayer.hpp>
+#include <scene/composite/PhSceneComposite.hpp>
+#include <scene/composite/components/PhCanvasLayerComponent.hpp>
 #include <scene/graph/PhGraphScene.hpp>
 #include <serialization/PhArchive.hpp>
 #include <serialization/PhArchiveFile.hpp>
@@ -213,6 +220,112 @@ TEST_F(PhRuntimeTest, WithoutADisplayTheShowStillRuns) {
   EXPECT_NE(seen.find("PhantomRuntime: running"), std::string::npos) << seen;
   EXPECT_NE(seen.find("no display"), std::string::npos) << seen;
   EXPECT_EQ(code, 0) << seen;
+}
+
+// The launch scene into numbered pictures, and out: a canvas, then the camera
+// of a 3D scene.
+TEST_F(PhRuntimeTest, RendersAShowIntoAFileAndStops) {
+  makeProject(false);
+  auto &engine = PhEngine::instance();
+  if (!engine.getSubsystem<PhGpuServer>().device())
+    GTEST_SKIP() << "no GPU";
+  auto &assets = engine.getSubsystem<PhAssetServer>();
+  auto &scenes = engine.getSubsystem<PhSceneServer>();
+  const auto makeScene = [&](const char *type, const char *name, auto fill) {
+    const std::string path =
+        PhFilePath::toUtf8(root / "project" / "assets" / name);
+    ASSERT_TRUE(assets.createAsset(type, path));
+    auto runtime = scenes.findRuntimeForSceneId(scenes.openSceneAsset(path));
+    ASSERT_NE(runtime, nullptr);
+    ASSERT_TRUE(runtime->runTaskSync([&](PhScene &scene) { fill(scene); }));
+    ASSERT_TRUE(scenes.saveSceneAsset(path));
+    runtime.reset();
+    scenes.unregisterScene(path);
+  };
+  makeScene("SceneComposite", "Canvas.asset", [](PhScene &scene) {
+    auto &composite = dynamic_cast<PhSceneComposite &>(scene);
+    auto *node =
+        composite.rootLayer()->addChild(std::make_unique<PhLayer>("Wall"));
+    node->setSize({64.0f, 32.0f});
+    auto canvas = std::make_shared<PhCanvasLayerComponent>();
+    canvas->setBackgroundColor(PhColor(1.0f, 0.0f, 0.0f, 1.0f));
+    node->addComponent(canvas);
+  });
+  makeScene("Scene3d", "Room.asset", [](PhScene &scene) {
+    auto &room = dynamic_cast<PhScene3d &>(scene);
+    room.setClearColor(PhColor(0.0f, 1.0f, 0.0f, 1.0f));
+    room.rootNode()
+        ->addChild(std::make_unique<PhNode3d>("Eye"))
+        ->addComponent(std::make_shared<PhCameraComponent3d>());
+  });
+
+  const auto render = [&](std::vector<std::string> args, std::string &seen) {
+    args.insert(args.begin(), PhFilePath::toUtf8(root / "project"));
+    PhProcess process;
+    EXPECT_TRUE(start(process, args));
+    waitForLine(process, "Render", 120s, seen);
+    const int code = exitCode(process);
+    std::string line;
+    while (process.readLineFor(line, 100ms))
+      seen += line + "\n";
+    return code;
+  };
+  std::string seen;
+  const std::string wall = PhFilePath::toUtf8(root / "out" / "wall.png");
+  EXPECT_EQ(render({"--scene", "Canvas.asset", "--view", "Wall", "--render",
+                    wall, "--duration", "0.5", "--fps", "29.97"},
+                   seen),
+            0)
+      << seen;
+  EXPECT_NE(seen.find("frame 15/15"), std::string::npos) << seen;
+  EXPECT_NE(seen.find("Rendered 15 frames, 64x32 at 29.97 fps"),
+            std::string::npos)
+      << seen;
+  PhImage image;
+  ASSERT_TRUE(
+      PhReadImage(PhFilePath::toUtf8(root / "out" / "wall.0014.png"), image));
+  EXPECT_EQ(image.width(), 64);
+  EXPECT_GT(image.data()[0], 240);
+  EXPECT_LT(image.data()[1], 20);
+  EXPECT_FALSE(fs::exists(root / "out" / "wall.0015.png"));
+
+  seen.clear();
+  const std::string room = PhFilePath::toUtf8(root / "out" / "room.png");
+  EXPECT_EQ(render({"--scene", "Room.asset", "--render", room, "--duration",
+                    "0.1", "--fps", "30", "--size", "80x40"},
+                   seen),
+            0)
+      << seen;
+  ASSERT_TRUE(
+      PhReadImage(PhFilePath::toUtf8(root / "out" / "room.0002.png"), image));
+  EXPECT_EQ(image.width(), 80);
+  EXPECT_EQ(image.height(), 40);
+
+  // Of several scenes the canvas, wherever it stands; a camera by its name.
+  const std::string both = PhFilePath::toUtf8(root / "out" / "both.png");
+  const auto ofBoth = [&](std::vector<std::string> more) {
+    std::vector<std::string> args{"--scene",      "Room.asset", "--scene",
+                                  "Canvas.asset", "--render",   both,
+                                  "--duration",   "0.1",        "--fps",
+                                  "30",           "--size",     "64x32"};
+    args.insert(args.end(), more.begin(), more.end());
+    seen.clear();
+    EXPECT_EQ(render(args, seen), 0) << seen;
+    EXPECT_TRUE(
+        PhReadImage(PhFilePath::toUtf8(root / "out" / "both.0002.png"), image));
+    return image.isValid() ? int(image.data()[0]) : -1;
+  };
+  EXPECT_GT(ofBoth({}), 240);
+  EXPECT_LT(ofBoth({"--view", "Eye"}), 20);
+
+  // What cannot be drawn says why, and that it was not.
+  seen.clear();
+  EXPECT_EQ(
+      render({"--scene", "Show.asset", "--render", room, "--duration", "1"},
+             seen),
+      1);
+  EXPECT_NE(seen.find("there is no canvas or camera"), std::string::npos)
+      << seen;
 }
 
 // Without a GPU the scenes still step -- a graph, a sensor, the network --

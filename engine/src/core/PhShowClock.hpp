@@ -1,0 +1,46 @@
+#pragma once
+
+#include "reflection/PhApi.hpp"
+
+#include <chrono>
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <vector>
+
+// The time of what is seen and heard: the scenes' contents, the mix, the
+// movies. It is PhHostClock's until someone drives it, one frame after another
+// (PhMovieRender): then it stands still while a frame is made, however long
+// that takes, and the frame is of exactly that moment.
+//
+// ⚠️ Only for what a frame shows. A wait's deadline, a sensor's stamp and a
+// measured latency are real time, PhHostClock's: a deadline on a clock that
+// stands still never comes.
+//
+// Driven from before anything plays to the end of the process: the mix then
+// opens no device and the outputs stay closed.
+class PH_API PhShowClock {
+public:
+  // Nanoseconds. Any thread.
+  static int64_t now();
+  static bool isDriven();
+  // Sets the time, on from the last one.
+  static void drive(int64_t timeNs);
+
+  // How far ahead to say when something starts, so that everyone hears of it
+  // in time. Driven, everyone has: nothing.
+  static double lead(double seconds) { return isDriven() ? 0.0 : seconds; }
+
+  // Driven, waits until `ready` answers true, for what makes a frame's content
+  // on a thread of its own. True at once on the real clock, where a frame is
+  // made of what there is.
+  //
+  // What does not come within patience() is left out of this frame, named in
+  // takeLate(), and not waited for again until it has been ready once: a
+  // broken movie would otherwise cost that long every frame.
+  static bool waitUntil(const std::string &what,
+                        const std::function<bool()> &ready);
+  static std::vector<std::string> takeLate();
+  static std::chrono::milliseconds patience();
+  static void setPatience(std::chrono::milliseconds patience);
+};
