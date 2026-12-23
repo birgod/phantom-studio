@@ -195,6 +195,19 @@ set_target_properties(PhParticleCollisionTest PROPERTIES
 # Holds its own GPU device: one render test at a time (see the top).
 ph_gtest_discover_tests(PhParticleCollisionTest PROPERTIES ${PH_GPU_TEST})
 
+add_executable(PhParticleForceTest ${CMAKE_CURRENT_SOURCE_DIR}/PhParticleForceTest.cpp)
+
+target_link_libraries(PhParticleForceTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhParticleForceTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+# Holds its own GPU device: one render test at a time (see the top).
+ph_gtest_discover_tests(PhParticleForceTest PROPERTIES ${PH_GPU_TEST})
+
 add_executable(PhParticleRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhParticleRenderTest.cpp)
 
 target_link_libraries(PhParticleRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)

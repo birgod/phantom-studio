@@ -71,8 +71,9 @@ struct StepUniform {
   uint32_t met[2];
   float rebound[2];
   float meeting[4];
+  uint32_t pulled[4];
 };
-static_assert(sizeof(StepUniform) == 512);
+static_assert(sizeof(StepUniform) == 528);
 
 // As particle_collide.hlsli reads it.
 struct ColliderEntry {
@@ -84,6 +85,26 @@ struct ColliderEntry {
   float shape;
 };
 static_assert(sizeof(ColliderEntry) == 208);
+
+// As particle_forces.hlsli reads it.
+struct ForceEntry {
+  float toForceBefore[12];
+  float toForceAfter[12];
+  float backBefore[12];
+  float backAfter[12];
+  float halfSize[3];
+  float kind;
+  float axis[3];
+  float area;
+  float strength;
+  float grip;
+  float falloff;
+  float outside;
+  float swirlSize;
+  float swirlSpeed;
+  float unused[2];
+};
+static_assert(sizeof(ForceEntry) == 256);
 
 void putRows(float (&to)[12], const Eigen::Matrix4f &m) {
   for (int row = 0; row < 3; ++row)
@@ -226,18 +247,19 @@ PhGpuComputePipeline *stepPipeline(PhGpuDevice &device,
   dropAtTeardown(cache);
   auto made = device.newComputePipeline();
   PhGpuComputePipeline::Desc desc;
-  desc.readOnlyStorageBuffers = 2; // the table over life, the colliders
+  // The table over life, the colliders, the forces.
+  desc.readOnlyStorageBuffers = 3;
   switch (kind) {
   case Kind::None:
     desc.path = "exe://shader/particles.comp.spv";
     break;
   case Kind::Mesh:
     desc.path = "exe://shader/particles_mesh.comp.spv";
-    desc.readOnlyStorageBuffers = 4;
+    desc.readOnlyStorageBuffers = 5;
     break;
   case Kind::Points:
     desc.path = "exe://shader/particles_points.comp.spv";
-    desc.readOnlyStorageBuffers = 3;
+    desc.readOnlyStorageBuffers = 4;
     break;
   case Kind::Texture:
     desc.path = "exe://shader/particles_texture.comp.spv";
@@ -375,6 +397,10 @@ struct PhParticleSystem::Impl {
   std::vector<Collider> lastColliders;
   std::vector<ColliderEntry> meets;
   bool meetsStale = true;
+  // And what moves them, the same way.
+  std::vector<Force> lastForces;
+  std::vector<ForceEntry> pulls;
+  bool pullsStale = true;
 
   std::deque<StepUniform> pending;
   // What the last step run left on the GPU.
@@ -393,6 +419,7 @@ struct PhParticleSystem::Impl {
   std::unique_ptr<PhGpuBuffer> trailQuads; // the indices of one trail's
   std::unique_ptr<PhGpuBuffer> table;
   std::unique_ptr<PhGpuBuffer> colliders; // ColliderEntry
+  std::unique_ptr<PhGpuBuffer> forces;    // ForceEntry
   std::unique_ptr<PhGpuBuffer> order;     // PhGpuSort's pairs
   std::unique_ptr<PhGpuBuffer> placed;    // PhMeshPlacements
   bool tableStale = true;
@@ -449,8 +476,37 @@ struct PhParticleSystem::Impl {
   // Where the emitter and its source are at one end of a step.
   struct Place {
     PhMatrix4f emitter, source;
-    float part = 0.0f; // of the colliders' way to where they are now
+    // Of the colliders' and the forces' way to where they are now.
+    float part = 0.0f;
   };
+
+  // Where one of a collider's or a force's id was; where it is, for a new one.
+  template <typename T>
+  static Eigen::Matrix4f placeBefore(const std::vector<T> &last, const T &now) {
+    const auto found = std::ranges::find(last, now.id, &T::id);
+    return (found == last.end() ? now : *found).matrix.toEigen();
+  }
+  // The last step decided ends `part` of their way to where they are now.
+  template <typename T>
+  static void leave(std::vector<T> &last, std::span<const T> now, float part) {
+    std::vector<T> left(now.begin(), now.end());
+    for (T &each : left) {
+      const Eigen::Matrix4f before = placeBefore(last, each);
+      each.matrix.toEigen() =
+          Eigen::Matrix4f(before + part * (each.matrix.toEigen() - before));
+    }
+    last = std::move(left);
+  }
+  // True when they are others than `held`, which they then are.
+  template <typename T>
+  static bool renew(std::vector<T> &held, std::vector<T> entries) {
+    if (entries.size() == held.size() &&
+        (entries.empty() || std::memcmp(entries.data(), held.data(),
+                                        entries.size() * sizeof(T)) == 0))
+      return false;
+    held = std::move(entries);
+    return true;
+  }
 
   // Those left of an earlier time meet them where they were at its end.
   void setColliders(const Emitter &emitter) {
@@ -465,11 +521,8 @@ struct PhParticleSystem::Impl {
     std::vector<ColliderEntry> entries;
     entries.reserve(shown.size());
     for (const Collider &collider : shown) {
-      const auto last =
-          std::ranges::find(lastColliders, collider.id, &Collider::id);
       const Eigen::Matrix4f after = collider.matrix.toEigen();
-      const Eigen::Matrix4f before =
-          last == lastColliders.end() ? after : last->matrix.toEigen();
+      const Eigen::Matrix4f before = placeBefore(lastColliders, collider);
       ColliderEntry &entry = entries.emplace_back();
       putRows(entry.toShapeBefore, before.inverse());
       putRows(entry.toShapeAfter, after.inverse());
@@ -479,27 +532,49 @@ struct PhParticleSystem::Impl {
         entry.size[i] = std::max(collider.size[i], 1e-4f);
       entry.shape = static_cast<float>(collider.shape);
     }
-    if (entries.size() == meets.size() &&
-        (entries.empty() ||
-         std::memcmp(entries.data(), meets.data(),
-                     entries.size() * sizeof(ColliderEntry)) == 0))
-      return;
-    meets = std::move(entries);
-    meetsStale = true;
+    meetsStale |= renew(meets, std::move(entries));
   }
-  // The last step decided ends `part` of their way to where they are now.
-  void leaveColliders(const Emitter &emitter, float part) {
-    std::vector<Collider> left(emitter.colliders.begin(),
-                               emitter.colliders.begin() +
-                                   std::ptrdiff_t(meets.size()));
-    for (Collider &collider : left)
-      if (const auto last =
-              std::ranges::find(lastColliders, collider.id, &Collider::id);
-          last != lastColliders.end())
-        collider.matrix.toEigen() =
-            last->matrix.toEigen() +
-            part * (collider.matrix.toEigen() - last->matrix.toEigen());
-    lastColliders = std::move(left);
+
+  static std::span<const Force> shownForces(const Emitter &emitter) {
+    return std::span(emitter.forces)
+        .first(std::min(emitter.forces.size(), MaxForces));
+  }
+  // As setColliders, and after it.
+  void setForces(const Emitter &emitter) {
+    std::vector<ForceEntry> entries;
+    for (const Force &each : shownForces(emitter)) {
+      const Eigen::Matrix4f after = each.matrix.toEigen();
+      const Eigen::Matrix4f before = placeBefore(lastForces, each);
+      Eigen::Matrix4f toBefore = before.inverse(), toAfter = after.inverse();
+      // Squashed flat there is no way back, and what a particle got from it
+      // would never leave it.
+      if (!before.allFinite() || !after.allFinite() || !toBefore.allFinite() ||
+          !toAfter.allFinite())
+        continue;
+      if (each.flat) {
+        toBefore.row(2).setZero();
+        toAfter.row(2).setZero();
+      }
+      const PhParticleForce &f = each.force;
+      ForceEntry &entry = entries.emplace_back();
+      putRows(entry.toForceBefore, toBefore);
+      putRows(entry.toForceAfter, toAfter);
+      putRows(entry.backBefore, before);
+      putRows(entry.backAfter, after);
+      for (int i = 0; i < 3; ++i) {
+        entry.halfSize[i] = std::max(each.halfSize[i], 1e-4f);
+        entry.axis[i] = each.axis[i];
+      }
+      entry.kind = static_cast<float>(f.kind);
+      entry.area = static_cast<float>(f.area);
+      entry.strength = f.strength;
+      entry.grip = std::max(f.grip, 0.0f);
+      entry.falloff = std::clamp(f.falloff, 0.0f, 1.0f);
+      entry.outside = f.outside ? 1.0f : 0.0f;
+      entry.swirlSize = std::max(f.turbulenceSize, 1e-3f);
+      entry.swirlSpeed = f.turbulenceSpeed;
+    }
+    pullsStale |= renew(pulls, std::move(entries));
   }
 
   void planStep(const Emitter &emitter, const Place &from, const Place &to) {
@@ -635,26 +710,30 @@ struct PhParticleSystem::Impl {
            ensureStorage(device, trails,
                          std::max(capacity * trailPoints(), 1u) *
                              kTrailPointBytes) &&
-           uploadColliders(device) && uploadTable(device);
+           upload(device, colliders, meets, meetsStale, MaxColliders) &&
+           upload(device, forces, pulls, pullsStale, MaxForces) &&
+           uploadTable(device);
   }
 
-  bool uploadColliders(PhGpuDevice &device) {
-    if (!colliders) {
+  template <typename T>
+  static bool upload(PhGpuDevice &device, std::unique_ptr<PhGpuBuffer> &buffer,
+                     const std::vector<T> &entries, bool &stale, size_t most) {
+    if (!buffer) {
       auto made = device.newBuffer();
       made->setType(PhGpuBufferType::Storage);
       made->setUsage(PhGpuBufferUsage::Stream);
-      made->setSize(MaxColliders * sizeof(ColliderEntry));
+      made->setSize(static_cast<uint32_t>(most * sizeof(T)));
       if (!made->create())
         return false;
-      colliders = std::move(made);
-      meetsStale = true;
+      buffer = std::move(made);
+      stale = true;
     }
-    if (meetsStale && !meets.empty() &&
-        !colliders->update(
-            PhByteArray(reinterpret_cast<const uint8_t *>(meets.data()),
-                        meets.size() * sizeof(ColliderEntry))))
+    if (stale && !entries.empty() &&
+        !buffer->update(
+            PhByteArray(reinterpret_cast<const uint8_t *>(entries.data()),
+                        entries.size() * sizeof(T))))
       return false;
-    meetsStale = false;
+    stale = false;
     return true;
   }
 
@@ -711,6 +790,7 @@ void PhParticleSystem::clear() {
   _impl->births.clear();
   _impl->drawnCount = 0;
   _impl->lastColliders.clear();
+  _impl->lastForces.clear();
   _impl->sortedFor.reset();
   _impl->placedFor.reset();
   _impl->overflowing = false;
@@ -721,10 +801,12 @@ void PhParticleSystem::moveTo(double seconds, const Emitter &emitter) {
   const auto target =
       static_cast<uint64_t>(std::floor(seconds / Step + kSameMoment));
   const uint64_t window = _impl->lifeSteps();
-  if (!_impl->begun || emitter.seed != _impl->seed || target < _impl->planned ||
-      target - _impl->planned > window) {
+  const bool anew = !_impl->begun || emitter.seed != _impl->seed ||
+                    target < _impl->planned || target - _impl->planned > window;
+  if (anew) {
     _impl->begin(target > window ? target - window : 0, emitter);
     _impl->lastColliders.clear();
+    _impl->lastForces.clear();
     _impl->lastTime = seconds;
     _impl->lastMatrix = emitter.matrix;
     _impl->lastSource = emitter.sourceMatrix;
@@ -732,6 +814,7 @@ void PhParticleSystem::moveTo(double seconds, const Emitter &emitter) {
   }
 
   _impl->setColliders(emitter);
+  _impl->setForces(emitter);
   const double met = double(_impl->planned) * Step;
   const auto partAt = [&](uint64_t step) {
     return seconds > met
@@ -753,12 +836,17 @@ void PhParticleSystem::moveTo(double seconds, const Emitter &emitter) {
                        between(_impl->lastSource, emitter.sourceMatrix),
                        partAt(step)};
   };
-  const bool steps = _impl->planned < target;
+  // Where they all are as it begins is where they come from, too.
+  const bool leaves = anew || _impl->planned < target;
   while (_impl->planned < target)
     _impl->planStep(emitter, placeAt(_impl->planned),
                     placeAt(_impl->planned + 1));
-  if (steps)
-    _impl->leaveColliders(emitter, partAt(target));
+  if (leaves) {
+    Impl::leave(_impl->lastColliders,
+                std::span(emitter.colliders).first(_impl->meets.size()),
+                partAt(target));
+    Impl::leave(_impl->lastForces, Impl::shownForces(emitter), partAt(target));
+  }
   _impl->lastTime = seconds;
   _impl->lastMatrix = emitter.matrix;
   _impl->lastSource = emitter.sourceMatrix;
@@ -806,7 +894,7 @@ bool PhParticleSystem::prepare(const Source &source,
     read.insert(read.end(), {source.vertices, source.triangles});
   else if (kind == Kind::Points)
     read.push_back(source.points);
-  read.push_back(_impl->colliders.get());
+  read.insert(read.end(), {_impl->colliders.get(), _impl->forces.get()});
   const bool linear =
       kind == Kind::Texture && phHoldsLinearLight(source.texture->format());
   uint64_t moved = 0;
@@ -825,6 +913,7 @@ bool PhParticleSystem::prepare(const Source &source,
     step.sourcePicture[0] = linear ? 1 : 0;
     step.sourcePicture[1] = source.premultiplied ? 1 : 0;
     step.met[0] = static_cast<uint32_t>(_impl->meets.size());
+    step.pulled[0] = static_cast<uint32_t>(_impl->pulls.size());
     // A pass each: a step goes on from the last one's result.
     if (!commands->beginComputePass(written, true))
       return false;
@@ -1108,6 +1197,7 @@ void PhParticleSystem::release() {
   _impl->trailQuads.reset();
   _impl->table.reset();
   _impl->colliders.reset();
+  _impl->forces.reset();
   _impl->order.reset();
   _impl->placed.reset();
   _impl->tableStale = true;

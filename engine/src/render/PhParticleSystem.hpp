@@ -5,6 +5,7 @@
 #include "math/PhMatrix.hpp"
 #include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
+#include "render/PhParticleForce.hpp"
 #include "render/PhParticleSettings.hpp"
 #include "render/PhPostProcessChain.hpp"
 
@@ -54,6 +55,22 @@ public:
   };
   static constexpr size_t MaxColliders = 32;
 
+  // Something that moves them, or ends them, where it is.
+  struct Force {
+    // As a collider's.
+    uint64_t id = 0;
+    PhParticleForce force;
+    // Half the way through a box, a sphere's radius, along its own x, y and z.
+    PhVector3f halfSize{1.0f, 1.0f, 1.0f};
+    // What a wind blows along and a vortex goes round, in its own frame.
+    PhVector3f axis{0.0f, 1.0f, 0.0f};
+    // Its own z counts for nothing: how far in front of a canvas they are.
+    bool flat = false;
+    // From its own frame, in metres, to the space the particles move in.
+    PhMatrix4f matrix = PhMatrix4f::Identity();
+  };
+  static constexpr size_t MaxForces = 32;
+
   // What the one showing them adds to the settings.
   struct Emitter {
     // From the emitter to the space the particles move in.
@@ -71,6 +88,8 @@ public:
     std::vector<Collider> colliders;
     // How many metres across one of size 1 is, to them.
     float metres = 1.0f;
+    // The first MaxForces count.
+    std::vector<Force> forces;
   };
 
   // What they are born on in place of the settings' shape. Whoever fills it

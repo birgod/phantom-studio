@@ -5,6 +5,8 @@
 #include "scene/composite/PhLayerComponent.hpp"
 #include "scene/composite/PhLayerRenderTarget.hpp"
 
+#include <vector>
+
 // Particles on a canvas (PhParticleHost), sent out from the layer's pivot. They
 // move in metres as anywhere else, `pixelsPerUnit` of the canvas's pixels to
 // one, so an asset looks the same in a 3D scene and on a canvas.
@@ -29,6 +31,10 @@ public:
 
 private:
   bool drawSource(PhGpuCommandBuffer &cb, PhLayer &source);
+  // Those on the same canvas, `toSpace` leading from the scene to the space
+  // the particles move in.
+  std::vector<PhParticleSystem::Force>
+  forces(const Eigen::Matrix4f &toSpace) const;
 
   float _pixelsPerUnit = 100.0f;
   PhLayerRenderTarget _picture; // of the source

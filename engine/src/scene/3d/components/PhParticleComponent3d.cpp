@@ -13,14 +13,15 @@
 #include "resource/3d/PhSurfaceMaterial3dResource.hpp"
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/PhPlacedMeshDraw3d.hpp"
+#include "scene/3d/PhShapeOutline3d.hpp"
 #include "scene/3d/components/PhMeshComponent3d.hpp"
+#include "scene/3d/components/PhParticleForceComponent3d.hpp"
 #include "scene/3d/components/PhPointCloudRendererComponent3d.hpp"
 #include "scene/3d/components/PhSensorComponent3d.hpp"
 #include "scene/3d/components/physics/PhColliderComponent3d.hpp"
 #include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <functional>
 #include <numbers>
@@ -43,42 +44,7 @@ PhVector3f originOf(const PhMatrix4f &world) {
 }
 
 // A shape's outline, in the emitter's own space.
-struct Outline {
-  PhPrimitiveBatch &batch;
-  const PhMatrix4f &world;
-  const PhColor &color;
-
-  PhVector3f place(const PhVector3f &point) const {
-    const auto p = world * PhVector4f(point.x(), point.y(), point.z(), 1.0f);
-    return {p(0), p(1), p(2)};
-  }
-  void line(const PhVector3f &from, const PhVector3f &to) const {
-    batch.addLine(place(from), place(to), kGizmoWidthPx, color);
-  }
-  // Points rather than addCircle's axes: a node may stretch it.
-  void circle(const PhVector3f &center, const PhVector3f &right,
-              const PhVector3f &up, float radius) const {
-    if (radius <= 0.0f)
-      return;
-    std::array<PhVector3f, 48> points;
-    for (size_t i = 0; i < points.size(); ++i) {
-      const float angle = 2.0f * kPi * float(i) / float(points.size());
-      points[i] = place(
-          center + (right * std::cos(angle) + up * std::sin(angle)) * radius);
-    }
-    batch.addPolyline(points.data(), points.size(), kGizmoWidthPx, color, true);
-  }
-  void box(const PhVector3f &size) const {
-    for (int axis = 0; axis < 3; ++axis)
-      for (int side = 0; side < 4; ++side) {
-        PhVector3f from = size * 0.5f;
-        from[(axis + 1) % 3] *= side & 1 ? 1.0f : -1.0f;
-        from[(axis + 2) % 3] *= side & 2 ? 1.0f : -1.0f;
-        PhVector3f to = from;
-        to[axis] = -from[axis];
-        line(from, to);
-      }
-  }
+struct Outline : PhShapeOutline3d {
   // Where those that set off from a circle of `radius`, leaning out as far as
   // `lean`, are after `length`.
   void launch(float radius, float lean, float length) const {
@@ -228,6 +194,21 @@ PhParticleComponent3d::colliders() const {
   return found;
 }
 
+std::vector<PhParticleSystem::Force> PhParticleComponent3d::forces() const {
+  std::vector<PhParticleSystem::Force> found;
+  if (!node() || !forceMask())
+    return found;
+  const Eigen::Matrix4f toSpace = modelMatrix().toEigen().inverse();
+  for (auto *each : PhParticleForceRoll::of(node()->scene()))
+    if (const auto *force = dynamic_cast<PhParticleForceComponent3d *>(each);
+        force && force->reaches(forceMask())) {
+      auto &placed = found.emplace_back(force->placed());
+      placed.matrix.toEigen() =
+          Eigen::Matrix4f(toSpace * placed.matrix.toEigen());
+    }
+  return found;
+}
+
 bool PhParticleComponent3d::hasLiveContent() const {
   return PhParticleHost::hasLiveContent() ||
          (mesh() && material()->hasLiveTexture());
@@ -304,6 +285,7 @@ void PhParticleComponent3d::lateUpdateContent() {
     setColliders(colliders(), unitSize());
   else
     setColliders({}, 1.0f);
+  setForces(forces());
   prepareParticles(local ? PhMatrix4f::Identity() : world, from,
                    local ? world.inverse() * fromWorld : fromWorld);
   if (mesh())
@@ -403,7 +385,7 @@ void PhParticleComponent3d::renderGizmo(const PhEditorDrawContext &context) {
   // Where they are born, and which way they set off: as far as the fastest
   // comes in half a second.
   const auto settings = shown->settings();
-  const Outline outline{context.batch, world, color};
+  const Outline outline{{context.batch, world, color, kGizmoWidthPx}};
   const PhVector3f &size = settings->shapeSize;
   const float lean = settings->spread * kPi / 180.0f;
   const float length =

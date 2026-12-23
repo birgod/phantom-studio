@@ -59,11 +59,12 @@ std::unique_ptr<PhGpuTexture> target(PhGpuDevice &device,
 }
 
 void benchParticles(PhGpuDevice &device, int count, bool swirling,
-                    float trail = 0.0f, int colliders = 0) {
+                    float trail = 0.0f, int colliders = 0, int forces = 0) {
   const std::string name =
-      std::format("particles {}k{}{}{}", count / 1000,
+      std::format("particles {}k{}{}{}{}", count / 1000,
                   swirling ? " swirling" : "", trail > 0.0f ? " trailing" : "",
-                  colliders > 0 ? std::format(" hitting {}", colliders) : "");
+                  colliders > 0 ? std::format(" hitting {}", colliders) : "",
+                  forces > 0 ? std::format(" pulled by {}", forces) : "");
   if (!wanted(name))
     return;
   PhParticleSettings s;
@@ -97,6 +98,16 @@ void benchParticles(PhGpuDevice &device, int count, bool swirling,
       collider.matrix(1, 3) = float(i / 8) - 1.5f;
     }
     emitter.colliders.push_back(collider);
+  }
+  // One of each kind after another, side by side.
+  for (int i = 0; i < forces; ++i) {
+    PhParticleSystem::Force force;
+    force.id = uint64_t(i);
+    force.force.kind = static_cast<PhParticleForceKind>(i % 4);
+    force.force.strength = 0.1f;
+    force.halfSize = PhVector3f(2.0f, 2.0f, 2.0f);
+    force.matrix(0, 3) = float(i % 8) - 3.5f;
+    emitter.forces.push_back(force);
   }
   double now = 11.0;
   const auto settle = [&] {
@@ -238,6 +249,8 @@ int main(int argc, char **argv) {
       benchParticles(*device, count, false, 0.5f);
     for (const int colliders : {4, 32})
       benchParticles(*device, 100'000, false, 0.0f, colliders);
+    for (const int forces : {4, 32})
+      benchParticles(*device, 100'000, false, 0.0f, 0, forces);
     for (const int lamps : {0, 1, 4})
       benchFog(*device, lamps);
   }

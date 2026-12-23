@@ -105,6 +105,11 @@ public:
   PhColor tint() const { return _tint; }
   void setTint(const PhColor &tint) { set(_tint, tint, "tint"); }
 
+  // The groups of the forces that move them (PhParticleForceHost::group), a
+  // bit each.
+  uint32_t forceMask() const { return _forceMask; }
+  void setForceMask(uint32_t mask) { set(_forceMask, mask, "forceMask"); }
+
   // Two emitters of one seed and one asset send out the same particles.
   int seed() const { return static_cast<int>(_playback.emitter().seed); }
   void setSeed(int seed) {
@@ -205,6 +210,12 @@ protected:
     _playback.emitter().colliders = std::move(colliders);
     _playback.emitter().metres = unit * _sizeScale;
   }
+  // What moves them, before prepareParticles; in an order of their own, for
+  // what they add up to not to depend on how the scene came to be.
+  void setForces(std::vector<PhParticleSystem::Force> forces) {
+    std::ranges::sort(forces, {}, &PhParticleSystem::Force::id);
+    _playback.emitter().forces = std::move(forces);
+  }
   // The source texture as one, to be placed by the kind.
   PhParticleSystem::Source textureSource() const {
     PhParticleSystem::Source source;
@@ -274,6 +285,7 @@ private:
   bool _sourceColor = true;
   float _sizeScale = 1.0f;
   PhColor _tint{1.0f, 1.0f, 1.0f, 1.0f};
+  uint32_t _forceMask = 0xffffffffu;
   bool _playOnStart = true;
   PhParticlePlayback _playback;
   std::optional<double> _lastMoment; // PhScene::contentTime
@@ -328,6 +340,10 @@ void phRegisterParticleHost(PhType<T> &type, const char *source) {
       .meta(PhMeta::Description, "A factor on how large they are.")
       .property("tint", &T::tint, &T::setTint)
       .meta(PhMeta::Description, "What multiplies their colour.")
+      .property("forceMask", &T::forceMask, &T::setForceMask)
+      .meta(PhMeta::Description,
+            "Which of the scene's Particle Forces move them, a bit for each "
+            "group; 0 for none.")
       .property("seed", &T::seed, &T::setSeed)
       .meta(PhMeta::Description,
             "What their randomness follows from: the same seed is the same "

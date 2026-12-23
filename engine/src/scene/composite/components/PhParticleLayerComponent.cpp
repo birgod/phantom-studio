@@ -6,9 +6,12 @@
 #include "scene/PhSceneMeta.hpp"
 #include "scene/composite/PhLayer.hpp"
 #include "scene/composite/PhSceneComposite.hpp"
+#include "scene/composite/components/PhParticleForceLayerComponent.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -71,6 +74,49 @@ bool PhParticleLayerComponent::drawSource(PhGpuCommandBuffer &cb,
   return rendered;
 }
 
+std::vector<PhParticleSystem::Force>
+PhParticleLayerComponent::forces(const Eigen::Matrix4f &toSpace) const {
+  std::vector<PhParticleSystem::Force> placed;
+  if (!layer() || !forceMask())
+    return placed;
+  const PhLayer *canvas = PhSceneComposite::enclosingCanvas(layer());
+  const Eigen::Matrix4f world = frameOf(canvas);
+  const Eigen::Matrix4f fromScene = world.inverse();
+  for (auto *each : PhParticleForceRoll::of(layer()->scene())) {
+    const auto *component = dynamic_cast<PhParticleForceLayerComponent *>(each);
+    // Another canvas is a world of its own.
+    if (!component || !component->reaches(forceMask()) ||
+        PhSceneComposite::enclosingCanvas(component->layer()) != canvas)
+      continue;
+    // The layer's rect as it lies on the canvas.
+    const Eigen::Matrix4f rect =
+        fromScene * component->layer()->renderMatrix().toEigen();
+    const Eigen::Vector2f right = rect.block<2, 1>(0, 0),
+                          up = rect.block<2, 1>(0, 1);
+    if (right.norm() < 1e-6f || up.norm() < 1e-6f)
+      continue;
+    PhParticleSystem::Force force;
+    force.id = std::hash<std::string>{}(component->id());
+    force.force = component->force();
+    force.flat = true;
+    force.halfSize =
+        PhVector3f(right.norm(), up.norm(), 1.0f) * (0.5f / _pixelsPerUnit);
+    // Round what looks at the canvas.
+    if (force.force.kind == PhParticleForceKind::Vortex)
+      force.axis = PhVector3f(0.0f, 0.0f, 1.0f);
+    Eigen::Matrix4f frame = Eigen::Matrix4f::Identity();
+    frame.block<2, 1>(0, 1) = up.normalized();
+    // Across that, whichever way round the layer is flipped.
+    frame.block<2, 1>(0, 0) = Eigen::Vector2f(up.y(), -up.x()).normalized();
+    frame.block<2, 1>(0, 3) =
+        (rect * Eigen::Vector4f(0.5f, 0.5f, 0.0f, 1.0f)).head<2>();
+    force.matrix.toEigen() =
+        Eigen::Matrix4f(toSpace * world * frame * scaling(_pixelsPerUnit));
+    placed.push_back(force);
+  }
+  return placed;
+}
+
 // Here rather than with the content: whatever moves the layer has done so by
 // now, and one nobody draws costs nothing.
 void PhParticleLayerComponent::renderOffscreen2d(PhGpuCommandBuffer &cb) {
@@ -103,6 +149,7 @@ void PhParticleLayerComponent::renderOffscreen2d(PhGpuCommandBuffer &cb) {
                             : Eigen::Matrix4f(toSpace * frameOf(layer()) *
                                               scaling(_pixelsPerUnit));
   fromSpace.toEigen() = toSpace * fromScene;
+  setForces(forces(toSpace));
   // Into the same commands: the picture is in them too.
   prepareParticles(emitter, from, fromSpace, &cb);
 }

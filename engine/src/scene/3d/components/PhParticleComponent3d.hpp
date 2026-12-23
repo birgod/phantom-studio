@@ -55,6 +55,7 @@ private:
   // How large one of size 1 is, in the space they move in.
   float unitSize() const;
   std::vector<PhParticleSystem::Collider> colliders() const;
+  std::vector<PhParticleSystem::Force> forces() const;
   void drawMeshes(const PhRender3dContext &context);
   PhParticleSystem::View viewOf(const PhRender3dContext &context) const;
 

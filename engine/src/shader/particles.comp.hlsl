@@ -28,13 +28,16 @@ ByteAddressBuffer sourcePoints : register(t1, space0);
 #if defined(PH_PARTICLES_FROM_MESH) || defined(PH_PARTICLES_FROM_POINTS) || defined(PH_PARTICLES_FROM_TEXTURE)
 #define PH_PARTICLES_FROM_SOURCE
 #endif
-// After the others, what they run into.
+// After the others, what they run into and what moves them.
 #if defined(PH_PARTICLES_FROM_MESH)
 ByteAddressBuffer colliders : register(t3, space0);
+ByteAddressBuffer forces : register(t4, space0);
 #elif defined(PH_PARTICLES_FROM_SOURCE)
 ByteAddressBuffer colliders : register(t2, space0);
+ByteAddressBuffer forces : register(t3, space0);
 #else
 ByteAddressBuffer colliders : register(t1, space0);
+ByteAddressBuffer forces : register(t2, space0);
 #endif
 #ifdef PH_PARTICLES_FROM_MESH
 #define PH_SURFACE_OF_MESH
@@ -89,9 +92,11 @@ cbuffer Params : register(b0, space2)
     uint2 met;
     // x: how much of the speed into one they come back with; y: friction.
     float2 rebound;
-    // x: where in the colliders' frame the step begins; y: how much of it goes
-    // by a second; z: a particle's radius, of its size.
+    // x: where in the colliders' and the forces' frame the step begins; y: how
+    // much of it goes by a second; z: a particle's radius, of its size.
     float4 meeting;
+    // x: how many forces there are.
+    uint4 pulled;
 };
 
 #include "particle_collide.hlsli"
@@ -256,6 +261,8 @@ float3 curl(float3 p, float moved)
                  noiseSlope(p.yzx + float3(31.7 - moved, 47.3, 19.1)));
 }
 
+#include "particle_forces.hlsli"
+
 // On the size and the speed.
 float2 factorsAt(float u)
 {
@@ -363,9 +370,28 @@ void main(uint3 id : SV_DispatchThreadID)
         force += swirl.z * cross(axis, across) / sqrt(dot(across, across) + 1e-4);
         force -= swirl.w * away / sqrt(dot(away, away) + 1e-4);
     }
+    float drag = fall.w;
+    float3 wind = air.xyz;
+    if (pulled.x != 0) {
+        const Pull pull = pullAt(position, pulled.x, meeting.x + meeting.y * timing.z * when,
+                                 timing.w + timing.z * when);
+        if (pull.ends) {
+            particles.Store4(at, asuint(float4(position, max(age, life))));
+            particles.Store3(at + 16, asuint(velocity));
+            if (trail.y < trail.x)
+                keep(slot, trail.y, position);
+            return;
+        }
+        force += pull.push;
+        // All the air there is, each wind by how firmly it takes hold.
+        if (pull.grip > 0.0) {
+            wind = (wind * drag + pull.blow) / (drag + pull.grip);
+            drag += pull.grip;
+        }
+    }
     // What the air does over the step exactly, however strong it is.
-    if (fall.w > 0.0)
-        velocity = air.xyz + (velocity - air.xyz) * exp(-fall.w * dt);
+    if (drag > 0.0)
+        velocity = wind + (velocity - wind) * exp(-drag * dt);
     velocity += force * dt;
     const float2 factors = factorsAt(age / life);
     age += dt;
