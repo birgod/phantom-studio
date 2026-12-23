@@ -6164,6 +6164,16 @@ type SceneComposite.LayoutLayerComponent : LayerComponent
   property pack: LayoutPack
   property padding: Vector2f [px]
   property spacing: Vector2f [px]
+type SceneComposite.ListLayerComponent : ControlLayerComponent
+  constructor()
+  method rowCount() -> int [reads]
+  property columns: List<string>
+  property header: bool
+  property items: List<string>
+  property rowHeight: float [px]
+  property selected: string [readonly]
+  property table: Ref<TableResource>
+  property value: int
 type SceneComposite.MediaPlayerLayerComponent : LayerComponent
   constructor()
   method pause() -> void
@@ -6281,6 +6291,13 @@ type SceneComposite.PlateSourceLayerComponent : LayerComponent
   property shownSequence: unsigned long [readonly] [transient]
   property skippedFrames: unsigned long [readonly] [transient]
   property status: Diagnostic [readonly] [transient]
+type SceneComposite.PropertyPanelLayerComponent : ControlLayerComponent
+  constructor()
+  method rows() -> List<string> [reads]
+  property header: bool
+  property properties: List<string>
+  property rowHeight: float [px]
+  property target: string
 type SceneComposite.RangeSliderLayerComponent : ControlLayerComponent
   constructor()
   property high: double [transient]

@@ -80,6 +80,13 @@ PhVector2f PhPointerRoute::pictureUv(float x, float y) const {
   return picture.layerToTexture().apply(layer.x(), layer.y());
 }
 
+bool PhPointerRoute::takesTextAt(const PhVector2f &uv) const {
+  return takesText && (textPlaces.empty() ||
+                       std::ranges::any_of(textPlaces, [&](const auto &place) {
+                         return place.contains(uv);
+                       }));
+}
+
 PhVector2f PhPointerRoute::canvasPixel(float u, float v) const {
   const float *m = toLayer.m;
   const float det = m[0] * m[4] - m[1] * m[3];
@@ -218,8 +225,11 @@ struct PhPointerRouter::Impl {
 
   void beginTyping(PhInputServer &input, const Target &target,
                    const PhPointerRoute &route, uint32_t window) {
+    // It goes on, unless the field has just had enough of it.
     if (typing && typing->target == target && typing->window == window)
-      return;
+      if (const auto session = typing->session.lock();
+          session && !session->told().ended)
+        return;
     endTyping(input);
     input.startText(window);
     if (input.textWindow() != window)
@@ -364,7 +374,7 @@ struct PhPointerRouter::Impl {
       device.over = target;
     }
     if (event.phase == PhScenePointer::Phase::Press && record.window != 0) {
-      if (route && route->takesText && event.button == 0)
+      if (route && event.button == 0 && route->takesTextAt(event.uv))
         beginTyping(input, target, *route, record.window);
       else if (target.empty())
         endTyping(input);

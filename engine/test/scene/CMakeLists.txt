@@ -109,6 +109,20 @@ set_target_properties(PhLayoutLayerTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
+add_executable(PhPanelRowsTest ${CMAKE_CURRENT_SOURCE_DIR}/PhPanelRowsTest.cpp)
+
+target_link_libraries(PhPanelRowsTest PRIVATE
+    PhEngine
+    GTest::gtest
+    GTest::gtest_main
+)
+
+set_target_properties(PhPanelRowsTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
 add_executable(PhWarp2dTest ${CMAKE_CURRENT_SOURCE_DIR}/PhWarp2dTest.cpp)
 
 target_link_libraries(PhWarp2dTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
@@ -165,6 +179,7 @@ ph_gtest_discover_tests(PhComputerPowerNodeTest)
 ph_gtest_discover_tests(PhSceneCompositeTest)
 ph_gtest_discover_tests(PhSwitcherLayerTest)
 ph_gtest_discover_tests(PhLayoutLayerTest)
+ph_gtest_discover_tests(PhPanelRowsTest)
 ph_gtest_discover_tests(PhWarp2dTest)
 ph_gtest_discover_tests(PhVectorShape2dTest)
 ph_gtest_discover_tests(PhSceneRuntimeTest)

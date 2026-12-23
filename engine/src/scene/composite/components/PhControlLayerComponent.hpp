@@ -9,6 +9,7 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 
 class PhControlState;
 class PhFontResource;
@@ -65,6 +66,18 @@ public:
   virtual bool takesText() const { return false; }
   virtual std::string text() const { return {}; }
   virtual void typed(const std::string & /*text*/) {}
+  // The same for one with several places to type in among other things: a row
+  // each of a property panel. What is typed goes to the place of that name.
+  struct TextPlace {
+    std::string name;
+    // In the layer's pixels, from its top-left; empty while it is out of sight.
+    PhRectf rect;
+    std::string text;
+    bool operator==(const TextPlace &other) const = default;
+  };
+  virtual std::vector<TextPlace> textPlaces() const { return {}; }
+  virtual void typedAt(const std::string & /*place*/,
+                       const std::string & /*text*/) {}
   // At an output window it is typed into the control itself, from the press
   // that gives it the keyboard to where either has had enough (PhTextSession).
   virtual void beginTyping(std::shared_ptr<PhTextSession> /*session*/) {}

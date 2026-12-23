@@ -21,6 +21,7 @@
 #include <scene/composite/components/PhButtonLayerComponents.hpp>
 #include <scene/composite/components/PhCanvasLayerComponent.hpp>
 #include <scene/composite/components/PhFaderLayerComponents.hpp>
+#include <scene/composite/components/PhPropertyPanelLayerComponent.hpp>
 
 #include <chrono>
 #include <memory>
@@ -482,6 +483,60 @@ TEST_F(PhPanelInput, WhatIsTypedIsNoKeyOfAGraph) {
   enter();
   pump();
   EXPECT_EQ(pressed(), 2u);
+}
+
+// A row of a property panel is tapped to be typed in; one row after the other,
+// with the keyboard the window gave it with the first.
+TEST_F(PhPanelInput, ARowOfAPropertyPanelIsTypedIn) {
+  auto *rows = add<PhPropertyPanelLayerComponent>(200, 0, 200, 200);
+  rows->setTarget(_name->id());
+  rows->setProperties({"textSize", "label", "value"});
+  pump();
+  const auto tapRow = [&](const char *name) {
+    const PhRectf rect = rows->rowRect(name);
+    tap(200.0f + rect.center().x(), rect.center().y());
+  };
+  // A number needs no keyboard, not even for as long as it is pressed.
+  const PhRectf number = rows->rowRect("textSize");
+  finger(SDL_EVENT_FINGER_DOWN, 1, 200.0f + number.center().x(),
+         number.center().y());
+  EXPECT_EQ(_input->textWindow(), 0u);
+  finger(SDL_EVENT_FINGER_UP, 1, 200.0f + number.center().x(),
+         number.center().y());
+  pump();
+  EXPECT_FALSE(rows->isTyping());
+  EXPECT_EQ(_input->textWindow(), 0u);
+  tapRow("label");
+  EXPECT_TRUE(rows->isTyping());
+  EXPECT_EQ(_input->textWindow(), _window);
+  type("Title");
+  pump();
+  tapRow("value");
+  EXPECT_EQ(_name->label(), "Title");
+  EXPECT_TRUE(rows->isTyping());
+  EXPECT_EQ(_input->textWindow(), _window);
+  compose("ほんじつ");
+  type("本日");
+  compose("");
+  enter();
+  pump();
+  EXPECT_EQ(_name->value(), "本日");
+  EXPECT_FALSE(rows->isTyping());
+  EXPECT_EQ(_input->textWindow(), 0u);
+  // Something else in it is pressed: what was typed is kept.
+  tapRow("label");
+  type("!");
+  tapRow("textSize");
+  EXPECT_EQ(_name->label(), "Title!");
+  EXPECT_FALSE(rows->isTyping());
+  EXPECT_EQ(_input->textWindow(), 0u);
+  // Right after, and the row goes away while it is typed in.
+  tapRow("value");
+  EXPECT_TRUE(rows->isTyping());
+  rows->setProperties({"textSize"});
+  pump();
+  EXPECT_FALSE(rows->isTyping());
+  EXPECT_EQ(_input->textWindow(), 0u);
 }
 
 // The window loses the keyboard, the field is switched off or hidden, or the

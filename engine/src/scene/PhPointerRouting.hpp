@@ -82,7 +82,9 @@ struct PH_API PhPointerRoute {
   std::string sceneId;    // the camera's scene, or the layer's own
   std::string cameraId;   // the camera component
   std::string layerId;    // or the layer, when it is for itself
-  bool takesText = false; // which is a text field
+  bool takesText = false; // which a text is typed into
+  // Where in it, 0..1 across the layer; nowhere in particular is all of it.
+  std::vector<PhRectf> textPlaces;
   // This canvas's pixel (from the top-left) -> 0..1 across the layer.
   PhPointerAffine toLayer;
   PhPointerPicture picture;
@@ -103,6 +105,8 @@ struct PH_API PhPointerRoute {
   // The point 0..1 across the camera's picture, inside it or not.
   PhVector2f pictureUv(float x, float y) const;
   bool contains(float x, float y) const;
+  // Whether a press there, 0..1 across the layer, asks for the keyboard.
+  bool takesTextAt(const PhVector2f &uv) const;
 };
 
 /**

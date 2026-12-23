@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstddef>
 #include <numbers>
 #include <utility>
 
@@ -51,6 +52,56 @@ public:
   }
   void triangle(uint32_t a, uint32_t b, uint32_t c) {
     _indices.insert(_indices.end(), {a, b, c});
+  }
+  size_t triangles() const { return _indices.size() / 3; }
+  // Cuts off what is outside of `rect` of the triangles from `first` on.
+  void cut(size_t first, const PhRectf &rect) {
+    const float x0 = rect.x(), y0 = rect.y(), x1 = x0 + rect.width(),
+                y1 = y0 + rect.height();
+    // How far inside of each side.
+    const auto inside = [&](const PhVector2f &p, int side) {
+      return side == 0   ? p.x() - x0
+             : side == 1 ? x1 - p.x()
+             : side == 2 ? p.y() - y0
+                         : y1 - p.y();
+    };
+    const std::vector<uint32_t> all(_indices.begin() +
+                                        static_cast<std::ptrdiff_t>(first * 3),
+                                    _indices.end());
+    _indices.resize(first * 3);
+    std::vector<PhVector2f> shape, next;
+    for (size_t i = 0; i + 2 < all.size(); i += 3) {
+      shape.clear();
+      for (size_t k = 0; k < 3; ++k)
+        shape.push_back(
+            {_vertices[all[i + k] * 2], _vertices[all[i + k] * 2 + 1]});
+      bool whole = true;
+      for (int side = 0; side < 4 && !shape.empty(); ++side) {
+        if (std::ranges::all_of(shape, [&](const PhVector2f &p) {
+              return inside(p, side) >= 0.0f;
+            }))
+          continue;
+        whole = false;
+        next.clear();
+        for (size_t k = 0; k < shape.size(); ++k) {
+          const PhVector2f &a = shape[k];
+          const PhVector2f &b = shape[(k + 1) % shape.size()];
+          const float da = inside(a, side), db = inside(b, side);
+          if (da >= 0.0f)
+            next.push_back(a);
+          if ((da < 0.0f) != (db < 0.0f)) {
+            const float at = da / (da - db);
+            next.push_back(
+                {a.x() + (b.x() - a.x()) * at, a.y() + (b.y() - a.y()) * at});
+          }
+        }
+        shape.swap(next);
+      }
+      if (whole)
+        triangle(all[i], all[i + 1], all[i + 2]);
+      else
+        fan(shape);
+    }
   }
   // One that bulges nowhere inwards.
   void fan(const std::vector<PhVector2f> &points) {
@@ -174,10 +225,17 @@ double rounded(float value) {
 
 struct PhPanelPainter::Impl {
   std::vector<Item> items;
+  std::optional<PhRectf> clip;
   std::shared_ptr<const PhFontFace> face;
   std::vector<Batch> batches;
   bool stale = false;
   std::vector<std::unique_ptr<PhShapeRenderer2d>> renderers; // one a batch
+
+  void add(Item item) {
+    item.clip = clip;
+    items.push_back(std::move(item));
+    stale = true;
+  }
 };
 
 PhPanelPainter::PhPanelPainter() : _impl(std::make_unique<Impl>()) {}
@@ -185,8 +243,12 @@ PhPanelPainter::~PhPanelPainter() = default;
 
 void PhPanelPainter::clear() {
   _impl->items.clear();
+  _impl->clip.reset();
   _impl->stale = true;
 }
+
+void PhPanelPainter::clipTo(const PhRectf &rect) { _impl->clip = rect; }
+void PhPanelPainter::clipNoMore() { _impl->clip.reset(); }
 
 void PhPanelPainter::rect(const PhRectf &rect, const PhColor &color,
                           float radius) {
@@ -196,8 +258,7 @@ void PhPanelPainter::rect(const PhRectf &rect, const PhColor &color,
   item.color = color;
   item.rect = rect;
   item.radius = radius;
-  _impl->items.push_back(std::move(item));
-  _impl->stale = true;
+  _impl->add(std::move(item));
 }
 
 void PhPanelPainter::frame(const PhRectf &rect, float width,
@@ -233,8 +294,7 @@ void PhPanelPainter::line(std::vector<PhVector2f> points, float width,
   item.color = color;
   item.width = width;
   item.points = std::move(points);
-  _impl->items.push_back(std::move(item));
-  _impl->stale = true;
+  _impl->add(std::move(item));
 }
 
 void PhPanelPainter::area(std::vector<PhVector2f> points,
@@ -245,8 +305,7 @@ void PhPanelPainter::area(std::vector<PhVector2f> points,
   item.kind = Item::Kind::Area;
   item.color = color;
   item.points = std::move(points);
-  _impl->items.push_back(std::move(item));
-  _impl->stale = true;
+  _impl->add(std::move(item));
 }
 
 void PhPanelPainter::disc(const PhVector2f &center, float radius,
@@ -276,8 +335,7 @@ void PhPanelPainter::text(const std::string &text, const PhRectf &rect,
   item.width = height;
   item.text = text;
   item.align = align;
-  _impl->items.push_back(std::move(item));
-  _impl->stale = true;
+  _impl->add(std::move(item));
 }
 
 std::vector<float> PhPanelPainter::places(const std::string &text,
@@ -310,6 +368,9 @@ std::string PhPanelPainter::json() const {
     if (item.kind == Item::Kind::Rect || item.kind == Item::Kind::Text)
       one["r"] = {rounded(item.rect.x()), rounded(item.rect.y()),
                   rounded(item.rect.width()), rounded(item.rect.height())};
+    if (item.clip)
+      one["q"] = {rounded(item.clip->x()), rounded(item.clip->y()),
+                  rounded(item.clip->width()), rounded(item.clip->height())};
     if (!item.points.empty()) {
       auto points = nlohmann::json::array();
       for (const PhVector2f &p : item.points) {
@@ -412,6 +473,7 @@ const std::vector<PhPanelPainter::Batch> &PhPanelPainter::batches() {
       _impl->batches.push_back(std::move(batch));
     }
     Mesh mesh(_impl->batches.back().shape);
+    const size_t before = mesh.triangles();
     switch (item.kind) {
     case Item::Kind::Rect:
       mesh.rounded(item.rect, item.radius);
@@ -427,6 +489,8 @@ const std::vector<PhPanelPainter::Batch> &PhPanelPainter::batches() {
         mesh.text(*face, item);
       break;
     }
+    if (item.clip)
+      mesh.cut(before, *item.clip);
   }
   std::erase_if(_impl->batches,
                 [](const Batch &batch) { return batch.shape.empty(); });

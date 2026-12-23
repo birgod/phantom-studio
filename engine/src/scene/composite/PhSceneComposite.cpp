@@ -455,6 +455,11 @@ routesThrough(PhLayer &canvas,
       route.layerId = layer->id();
       route.toLayer = toLayer;
       const PhVector2f size = layer->size();
+      if (route.takesText && size.x() > 0.0f && size.y() > 0.0f)
+        for (const auto &[name, rect, text] : control->textPlaces())
+          route.textPlaces.push_back({rect.x() / size.x(), rect.y() / size.y(),
+                                      rect.width() / size.x(),
+                                      rect.height() / size.y()});
       route.aspect = size.y() > 0.0f ? size.x() / size.y() : 1.0f;
       routes.push_back(std::move(route));
     } else if (auto *source =
@@ -534,7 +539,10 @@ std::shared_ptr<const PhPanelPicture> panelPicture(PhLayer &canvas) {
     one.size = layer->size();
     one.opacity = layer->opacity();
     one.takesPointer = control->takesPointer();
-    one.takesText = control->takesText();
+    for (auto &place : control->textPlaces())
+      one.places.push_back(
+          {std::move(place.name), place.rect, std::move(place.text)});
+    one.takesText = control->takesText() && one.places.empty();
     one.isOpen = control->isOpen();
     one.text = control->text();
     // The layer's pixels are from its top-left, y down, as the canvas's are.

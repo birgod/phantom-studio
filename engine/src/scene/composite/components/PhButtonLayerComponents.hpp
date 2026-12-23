@@ -102,6 +102,10 @@ protected:
   void pointed(const PhLayerPointer &pointer) override;
   void onStop() override;
   void paint(PhPanelPainter &painter, const PhVector2f &size) const override;
+
+private:
+  // The keyboard is given back, with what was typed kept or not.
+  void finish(bool keep);
 };
 
 /// The keys of a piano. What is played goes to a sound graph through a Keyboard

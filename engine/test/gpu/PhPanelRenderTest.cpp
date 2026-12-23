@@ -13,6 +13,7 @@
 #include <scene/composite/components/PhButtonLayerComponents.hpp>
 #include <scene/composite/components/PhCanvasLayerComponent.hpp>
 #include <scene/composite/components/PhFaderLayerComponents.hpp>
+#include <scene/composite/components/PhListLayerComponent.hpp>
 #include <scene/composite/components/PhMenuLayerComponent.hpp>
 #include <scene/composite/components/PhMeterLayerComponents.hpp>
 
@@ -183,6 +184,34 @@ TEST_F(PhPanelRender, AnOpenMenuIsOverWhatIsOnTopOfIt) {
   panel.scene.stop();
   ASSERT_TRUE(panel.readBack(image));
   EXPECT_GT(image.getPixel(100, 100).g, 0.9f);
+}
+
+// A row that is scrolled half out is cut there, not drawn over the edge.
+TEST_F(PhPanelRender, ARowIsCutWhereTheListEnds) {
+  Panel panel(100.0f, 100.0f);
+  auto *list = panel.add<PhListLayerComponent>(0.0f, 20.0f, 100.0f, 58.0f);
+  list->setItems({"", "", "", ""});
+  list->setRowHeight(40.0f);
+  list->setBackground({0.0f, 0.0f, 1.0f, 1.0f});
+  list->setColor({1.0f, 0.0f, 0.0f, 1.0f});
+  list->setTextColor({0.0f, 0.0f, 1.0f, 1.0f});
+  list->setValue(0);
+  PhImage image;
+  ASSERT_TRUE(panel.readBack(image));
+  EXPECT_GT(image.getPixel(50, 26).r, 0.9f);
+  EXPECT_GT(image.getPixel(50, 60).r, 0.9f);
+  EXPECT_LT(image.getPixel(50, 68).r, 0.1f);
+  // Ten pixels down: its first ten are above the room there is.
+  list->onPointer({.phase = PhScenePointer::Phase::Scroll,
+                   .size = {100.0f, 58.0f},
+                   .scroll = {0.0f, -1.0f / 6.0f}});
+  ASSERT_TRUE(panel.readBack(image));
+  EXPECT_NEAR(list->scrolled(), 10.0f, 1e-3f);
+  EXPECT_LT(image.getPixel(50, 16).r, 0.1f) << "above the list";
+  EXPECT_LT(image.getPixel(50, 22).r, 0.1f) << "its edge";
+  EXPECT_GT(image.getPixel(50, 26).r, 0.9f);
+  EXPECT_GT(image.getPixel(50, 50).r, 0.9f);
+  EXPECT_LT(image.getPixel(50, 58).r, 0.1f);
 }
 
 // For looking at: every control there is, on one panel.

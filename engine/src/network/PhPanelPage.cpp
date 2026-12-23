@@ -65,7 +65,11 @@ function draw(){
     ctx.setTransform(view[0],0,0,view[0],view[1],view[2]);
     ctx.transform(c.m[0],c.m[3],c.m[1],c.m[4],c.m[2],c.m[5]);
     ctx.globalAlpha=c.o;
-    for(const i of c.look)shape(i);
+    for(const i of c.look){
+      if(!i.q){shape(i);continue}
+      ctx.save();ctx.beginPath();ctx.rect(...i.q);ctx.clip();
+      shape(i);ctx.restore();
+    }
   }
 }
 // A point of the page, 0 to 1 across a control, inside it or not.
@@ -130,7 +134,7 @@ async function send(event){
   }
   sending=false;
 }
-const held=new Map(),fingers=[];
+const held=new Map(),fingers=[],taps=new Map();
 function finger(id){
   let n=fingers.indexOf(id);
   if(n<0){n=fingers.indexOf(null);if(n<0)n=fingers.length;fingers[n]=id}
@@ -143,9 +147,15 @@ canvas.addEventListener('pointerdown',e=>{
   const n=finger(e.pointerId);
   if(n>=16){fingers[n]=null;return}
   canvas.setPointerCapture(e.pointerId);held.set(e.pointerId,c.id);
+  // A text among other things is opened by a tap: a drag may scroll it.
+  const[u,v]=across(c,e),x=u*c.w,y=v*c.h;
+  const f=(c.f||[]).find(f=>x>=f[0]&&y>=f[1]&&x<=f[0]+f[2]&&y<=f[1]+f[3]);
+  if(f)taps.set(e.pointerId,[e.clientX,e.clientY,f[4]]);
   send([c.id,'d',n,...across(c,e)]);
 });
 canvas.addEventListener('pointermove',e=>{
+  const t=taps.get(e.pointerId);
+  if(t&&Math.hypot(e.clientX-t[0],e.clientY-t[1])>8)taps.delete(e.pointerId);
   const c=items.get(held.get(e.pointerId));if(!c)return;
   send([c.id,'m',finger(e.pointerId),...across(c,e)]);
 });
@@ -154,6 +164,9 @@ function up(e,phase){
   const n=finger(e.pointerId),c=items.get(id);
   held.delete(e.pointerId);fingers[n]=null;
   send([id,phase,n,...(c?across(c,e):[0,0])]);
+  const t=taps.get(e.pointerId);taps.delete(e.pointerId);
+  const f=t&&phase==='u'&&c&&(c.f||[]).find(f=>f[4]===t[2]);
+  if(f)edit(c,f);
 }
 canvas.addEventListener('pointerup',e=>up(e,'u'));
 canvas.addEventListener('pointercancel',e=>up(e,'c'));
@@ -162,19 +175,20 @@ canvas.addEventListener('wheel',e=>{
   e.preventDefault();const c=under(e);
   if(c&&c.p)send([c.id,'w',15,0,Math.max(-3,Math.min(3,-e.deltaY/60))]);
 },{passive:false});
-function edit(c){
+// All of it, or one place in it: where, how large, its name and its text.
+function edit(c,f=[0,0,c.w,c.h,'',c.v]){
   const d=window.devicePixelRatio||1,s=view[0]/d;
-  typing=c.id;type.value=c.v||'';
-  type.style.left=(view[1]/d+c.m[2]*s)+'px';
-  type.style.top=(view[2]/d+c.m[5]*s)+'px';
-  type.style.width=Math.max(120,c.w*Math.hypot(c.m[0],c.m[3])*s)+'px';
-  type.style.height=Math.max(36,c.h*Math.hypot(c.m[1],c.m[4])*s)+'px';
+  typing={layer:c.id,place:f[4]};type.value=f[5]||'';
+  type.style.left=(view[1]/d+(c.m[0]*f[0]+c.m[1]*f[1]+c.m[2])*s)+'px';
+  type.style.top=(view[2]/d+(c.m[3]*f[0]+c.m[4]*f[1]+c.m[5])*s)+'px';
+  type.style.width=Math.max(120,f[2]*Math.hypot(c.m[0],c.m[3])*s)+'px';
+  type.style.height=Math.max(36,f[3]*Math.hypot(c.m[1],c.m[4])*s)+'px';
   type.style.display='block';type.focus();type.select();
 }
 type.addEventListener('blur',()=>{
   if(!typing)return;
-  const layer=typing,text=type.value;typing=null;type.style.display='none';
-  post({layer,text}).catch(()=>{});
+  const to=typing,text=type.value;typing=null;type.style.display='none';
+  post({...to,text}).catch(()=>{});
 });
 type.addEventListener('keydown',e=>{
   if(e.isComposing)return;

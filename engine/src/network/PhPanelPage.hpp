@@ -18,9 +18,10 @@
 //                                              0 to 1 across the control (of a
 //                                              wheel, y is how far)
 //   {layer: "...", text: "..."}                what was typed
+//   {layer: "...", place: "...", text: "..."}  the same into one place of it
 //
 // and is answered {version, size: [w, h], order: [layer, ...], items: [{id, m,
-// w, h, o, p, x, a, v, look}]}, the items being those that changed; or {}. An
-// answer of 409 is one to a page of an earlier run: it loads itself anew.
+// w, h, o, p, x, a, v, f, look}]}, the items being those that changed; or {}.
+// An answer of 409 is one to a page of an earlier run: it loads itself anew.
 PH_API std::string phPanelPageHtml(const std::string &title,
                                    const std::string &token);

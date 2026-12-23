@@ -218,6 +218,13 @@ struct PhCanvasPageNode::Impl {
       one["a"] = control.isOpen;
       if (control.takesText)
         one["v"] = control.text;
+      if (!control.places.empty()) {
+        Json places = Json::array();
+        for (const auto &place : control.places)
+          places.push_back({place.rect.x(), place.rect.y(), place.rect.width(),
+                            place.rect.height(), place.name, place.text});
+        one["f"] = std::move(places);
+      }
       one["look"] = control.look ? Json::parse(*control.look, nullptr, false)
                                  : Json::array();
       items.push_back(std::move(one));
@@ -275,18 +282,28 @@ struct PhCanvasPageNode::Impl {
     }
   }
 
-  void typed(const std::string &layer, std::string text) {
+  // Into the control, or into the place of it that is named.
+  void typed(const std::string &layer, const std::string &place,
+             std::string text) {
     const auto *control = taken ? taken->find(layer) : nullptr;
-    if (!control || !control->takesText || text.size() > kLongestText)
+    if (!control || text.size() > kLongestText ||
+        (place.empty()
+             ? !control->takesText
+             : std::ranges::none_of(control->places, [&](const auto &each) {
+                 return each.name == place;
+               })))
       return;
-    postTo(sceneId, [layer, text = std::move(text)](PhScene &scene) {
+    postTo(sceneId, [layer, place, text = std::move(text)](PhScene &scene) {
       auto *node = dynamic_cast<PhLayer *>(scene.findObjectById(layer));
       if (!node || scene.sceneState() != PhScene::SceneState::Running)
         return;
       for (auto *component : node->allComponents())
         if (auto *field = dynamic_cast<PhControlLayerComponent *>(component);
             field && field->isEnabled() && field->takesText()) {
-          field->typed(text);
+          if (place.empty())
+            field->typed(text);
+          else
+            field->typedAt(place, text);
           return;
         }
     });
@@ -317,7 +334,7 @@ struct PhCanvasPageNode::Impl {
     if (fields.contains("events"))
       events(*from, field("events"));
     else if (fields.contains("layer"))
-      typed(field("layer"), field("text"));
+      typed(field("layer"), field("place"), field("text"));
     answer(*sent.reply, 200, Json::object());
   }
 

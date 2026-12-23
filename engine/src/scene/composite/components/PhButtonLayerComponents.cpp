@@ -1,13 +1,13 @@
 #include "scene/composite/components/PhButtonLayerComponents.hpp"
 
 #include "audio/dsp/PhAudioNotes.hpp"
-#include "core/PhLineEditor.hpp"
 #include "input/PhTextInput.hpp"
 #include "reflection/PhReflection.hpp"
 #include "render/PhPanelPainter.hpp"
 #include "scene/PhControlBoard.hpp"
 #include "scene/PhPointerRouting.hpp"
 #include "scene/PhSceneMeta.hpp"
+#include "scene/composite/components/PhTextEntry.hpp"
 
 #include <algorithm>
 #include <array>
@@ -170,21 +170,7 @@ void PhSelectorLayerComponent::paint(PhPanelPainter &painter,
 // ── A text ──────────────────────────────────────────────────────────────────
 
 struct PhTextFieldLayerComponent::Impl {
-  // While it has the keyboard.
-  std::shared_ptr<PhTextSession> session;
-  PhLineEditor line;
-  int pointer = -1; // that selects
-  // Where each place of the line was drawn last, from its start to its end, in
-  // the layer's pixels.
-  std::vector<float> places;
-
-  size_t placeAt(float x) const {
-    if (places.empty())
-      return 0;
-    const auto nearest = std::ranges::min_element(
-        places, {}, [&](float place) { return std::abs(place - x); });
-    return static_cast<size_t>(nearest - places.begin());
-  }
+  PhTextEntry entry;
 };
 
 PhTextFieldLayerComponent::PhTextFieldLayerComponent()
@@ -192,7 +178,7 @@ PhTextFieldLayerComponent::PhTextFieldLayerComponent()
 PhTextFieldLayerComponent::~PhTextFieldLayerComponent() = default;
 
 bool PhTextFieldLayerComponent::isTyping() const {
-  return _impl->session != nullptr;
+  return _impl->entry.isOpen();
 }
 
 void PhTextFieldLayerComponent::setValue(const std::string &value) {
@@ -202,123 +188,61 @@ void PhTextFieldLayerComponent::setValue(const std::string &value) {
   tell("value", PhVariant(_value));
 }
 
+void PhTextFieldLayerComponent::finish(bool keep) {
+  if (!_impl->entry.isOpen())
+    return;
+  _impl->entry.end();
+  if (keep)
+    setValue(_impl->entry.text());
+  touch();
+}
+
 void PhTextFieldLayerComponent::beginTyping(
     std::shared_ptr<PhTextSession> session) {
-  endTyping(_impl->session);
-  _impl->session = std::move(session);
-  _impl->line.setText(_value);
+  finish(true);
+  _impl->entry.begin(std::move(session), _value);
   touch();
 }
 
 void PhTextFieldLayerComponent::endTyping(
     const std::shared_ptr<PhTextSession> &session) {
-  // One that is over already, and another has begun.
-  if (!session || session != _impl->session)
-    return;
-  // ⚠️ `session` may be the very member that is cleared here.
-  std::exchange(_impl->session, nullptr)->end();
-  _impl->pointer = -1;
-  // As it is seen: what the input method had not settled with it.
-  setValue(_impl->line.shown());
-  touch();
+  // Not one that is over already, when another has begun.
+  if (_impl->entry.isOf(session))
+    finish(true);
 }
 
 void PhTextFieldLayerComponent::onTextInput(const PhTextInput &input) {
-  if (!_impl->session)
-    return;
-  using Kind = PhTextInput::Kind;
-  using Move = PhLineEditor::Move;
-  PhLineEditor &line = _impl->line;
-  touch();
-  if (input.kind == Kind::Insert) {
-    line.insert(input.text);
-    return;
-  }
-  if (input.kind == Kind::Compose) {
-    line.compose(input.text, input.cursor);
-    return;
-  }
-  // The input method's, while it is at it.
-  if (line.isComposing())
-    return;
-  switch (input.kind) {
-  case Kind::Left:
-    line.move(input.word ? Move::WordLeft : Move::Left, input.select);
+  switch (_impl->entry.type(input)) {
+  case PhTextEntry::Did::Nothing:
     break;
-  case Kind::Right:
-    line.move(input.word ? Move::WordRight : Move::Right, input.select);
+  case PhTextEntry::Did::Changed:
+    touch();
     break;
-  case Kind::Start:
-    line.move(Move::Start, input.select);
+  case PhTextEntry::Did::Accepted:
+    finish(true);
     break;
-  case Kind::End:
-    line.move(Move::End, input.select);
-    break;
-  case Kind::Erase:
-    line.erase(input.word ? Move::WordLeft : Move::Left);
-    break;
-  case Kind::EraseForward:
-    line.erase(input.word ? Move::WordRight : Move::Right);
-    break;
-  case Kind::SelectAll:
-    line.selectAll();
-    break;
-  case Kind::Copy:
-  case Kind::Cut:
-    if (std::string selected = line.selected(); !selected.empty()) {
-      _impl->session->copy(std::move(selected));
-      if (input.kind == Kind::Cut)
-        line.erase(Move::Left);
-    }
-    break;
-  case Kind::Accept:
-    endTyping(_impl->session);
-    break;
-  case Kind::Cancel:
-    line.setText(_value);
-    endTyping(_impl->session);
-    break;
-  case Kind::Insert:
-  case Kind::Compose:
+  case PhTextEntry::Did::Cancelled:
+    finish(false);
     break;
   }
 }
 
 void PhTextFieldLayerComponent::pointed(const PhLayerPointer &pointer) {
-  using Phase = PhScenePointer::Phase;
-  if (!_impl->session || _impl->line.isComposing())
-    return;
-  switch (pointer.phase) {
-  case Phase::Press:
-    if (isSecondPress()) {
-      _impl->line.selectAll();
-    } else {
-      _impl->pointer = pointer.pointer;
-      _impl->line.moveTo(_impl->placeAt(pointer.at.x()));
-    }
-    break;
-  case Phase::Move:
-    if (_impl->pointer != pointer.pointer)
-      return;
-    _impl->line.moveTo(_impl->placeAt(pointer.at.x()), true);
-    break;
-  case Phase::Release:
-  case Phase::Cancel:
-    if (_impl->pointer == pointer.pointer)
-      _impl->pointer = -1;
-    return;
-  case Phase::Scroll:
-    return;
-  }
-  touch();
+  bool moved = false;
+  if (pointer.phase == Phase::Press)
+    moved =
+        _impl->entry.press(pointer.pointer, pointer.at.x(), isSecondPress());
+  else if (pointer.phase == Phase::Move)
+    moved = _impl->entry.drag(pointer.pointer, pointer.at.x());
+  else if (pointer.phase != Phase::Scroll)
+    _impl->entry.letGo(pointer.pointer);
+  if (moved)
+    touch();
 }
 
 void PhTextFieldLayerComponent::onStop() {
   // Not kept: a scene that stops goes back to what it was.
-  if (_impl->session)
-    _impl->session->end();
-  _impl->session.reset();
-  _impl->pointer = -1;
+  _impl->entry.end();
   PhControlLayerComponent::onStop();
 }
 
@@ -330,48 +254,24 @@ void PhTextFieldLayerComponent::paint(PhPanelPainter &painter,
   painter.rect(all, background(), round);
   painter.frame(all, typing ? 2.0f : 1.0f,
                 typing ? color() : mix(background(), textColor(), 0.3f), round);
-  const float height = textSize() > 0.0f
-                           ? textSize()
-                           : std::clamp(size.y() * 0.42f, 9.0f, 48.0f);
-  const PhRectf room{10.0f, 0.0f, size.x() - 20.0f, size.y()};
-  const std::string shown = typing ? _impl->line.shown() : _value;
-
-  // Where each character begins, and the last one ends; as it is shrunk.
-  auto &places = _impl->places;
-  places = painter.places(shown, height);
-  const float width = places.back();
-  const float shrunk =
-      width > room.width() && width > 0.0f ? room.width() / width : 1.0f;
-  for (float &place : places)
-    place = room.x() + place * shrunk;
-
-  const float line = std::min(height * shrunk * 1.35f, size.y() - 4.0f);
-  const float top = (size.y() - line) * 0.5f;
-  const auto spanOf = [&](PhLineEditor::Span span) {
-    const float from = places[std::min(span.from, places.size() - 1)];
-    const float to = places[std::min(span.to, places.size() - 1)];
-    return PhRectf{from, top, to - from, line};
-  };
-  if (typing)
-    if (const auto selection = _impl->line.shownSelection(); !selection.empty())
-      painter.rect(spanOf(selection), mix(background(), color(), 0.55f));
-  if (shown.empty() && !typing)
-    painter.text(label(), room, height, mix(background(), textColor(), 0.45f),
-                 PhTextAlign::Left);
-  else
-    painter.text(shown, room, height, textColor(), PhTextAlign::Left);
-  if (!typing)
+  PhTextEntry::Look look;
+  look.room = {10.0f, 0.0f, size.x() - 20.0f, size.y()};
+  look.height = textSize() > 0.0f ? textSize()
+                                  : std::clamp(size.y() * 0.42f, 9.0f, 48.0f);
+  look.text = textColor();
+  look.selected = mix(background(), color(), 0.55f);
+  look.caret = color();
+  if (typing) {
+    _impl->entry.paint(painter, size, look);
     return;
-  if (_impl->line.isComposing()) {
-    PhRectf under = spanOf(_impl->line.shownComposition());
-    painter.rect({under.x(), top + line - 2.0f, under.width(), 2.0f},
-                 textColor());
   }
-  const size_t at = _impl->line.shownCaret();
-  const PhRectf caret = spanOf({at, at});
-  painter.rect({caret.x() - 1.0f, top, 2.0f, line}, color());
-  _impl->session->tell(
-      {caret.x() / size.x(), top / size.y(), 0.0f, line / size.y()});
+  _impl->entry.place(painter, _value, look);
+  if (_value.empty())
+    painter.text(label(), look.room, look.height,
+                 mix(background(), textColor(), 0.45f), PhTextAlign::Left);
+  else
+    painter.text(_value, look.room, look.height, textColor(),
+                 PhTextAlign::Left);
 }
 
 // ── The keys of a piano ─────────────────────────────────────────────────────

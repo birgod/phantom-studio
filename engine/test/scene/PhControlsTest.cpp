@@ -33,6 +33,7 @@
 #include <scene/composite/components/PhFaderLayerComponents.hpp>
 #include <scene/composite/components/PhMenuLayerComponent.hpp>
 #include <scene/composite/components/PhMeterLayerComponents.hpp>
+#include <scene/composite/components/PhPropertyPanelLayerComponent.hpp>
 #include <scene/composite/components/PhSolidColorLayerComponent.hpp>
 #include <scene/graph/PhGraphScene.hpp>
 #include <scene/graph/nodes/music/PhKeyboardNotesNode.hpp>
@@ -812,6 +813,47 @@ TEST_F(PhCanvasPage, ShowsTheControlsAndIsTouched) {
   EXPECT_TRUE(playUntil([&] { return text->value() == "夜の部"; }, 2s));
   // A slider takes no words, and a text field no finger.
   send(body("\"layer\":\"" + layer + "\",\"text\":\"1\""));
+}
+
+// A property panel says where its texts are, and what is typed in one goes to
+// that property and no other.
+TEST_F(PhCanvasPage, ATextOfAPropertyPanelIsTypedInItsPlace) {
+  known = token();
+  PhPropertyPanelLayerComponent *rows = nullptr;
+  auto runtime = PhEngine::instance()
+                     .findSubsystem<PhSceneServer>()
+                     ->findRuntimeForSceneId(panel.scene->id());
+  runtime->runTaskSync([&](PhScene &) {
+    text->setLabel("Name");
+    rows = panel.add<PhPropertyPanelLayerComponent>(200, 0, 200, 200);
+    rows->setTarget(text->id());
+    rows->setProperties({"textSize", "label", "value"});
+  });
+  std::string got;
+  ASSERT_TRUE(playUntil(
+      [&] {
+        got = send(body(R"("since":0)")).body;
+        return at(got, "items[2].f[1][4]") == "value";
+      },
+      5s))
+      << got;
+  EXPECT_EQ(at(got, "items[2].x"), "false") << "not all of it is a text";
+  EXPECT_EQ(at(got, "items[2].f[0][4]"), "label");
+  EXPECT_EQ(at(got, "items[2].f[0][5]"), "Name");
+  EXPECT_EQ(at(got, "items[2].f[2]"), "<none>");
+  const std::string layer = rows->layer()->id();
+  const auto type = [&](const std::string &place, const std::string &what) {
+    send(body("\"layer\":\"" + layer + "\",\"place\":\"" + place +
+              "\",\"text\":\"" + what + "\""));
+  };
+  type("label", "名前");
+  EXPECT_TRUE(playUntil([&] { return text->label() == "名前"; }, 2s));
+  type("textSize", "40");
+  type("nothing", "40");
+  type("", "40");
+  playUntil([] { return false; }, 50ms);
+  EXPECT_FLOAT_EQ(text->textSize(), 0.0f);
+  EXPECT_EQ(text->value(), "");
 }
 
 // Another site's page, or one of an earlier run, does not know the word; and

@@ -10,6 +10,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -42,6 +43,7 @@ public:
     std::vector<PhVector2f> points;
     std::string text;
     PhTextAlign align = PhTextAlign::Center;
+    std::optional<PhRectf> clip; // nothing of it is seen outside of this
   };
 
   PhPanelPainter();
@@ -50,6 +52,10 @@ public:
   PhPanelPainter &operator=(const PhPanelPainter &) = delete;
 
   void clear();
+  // What is drawn from here on is seen inside of `rect` only: rows that scroll.
+  // Until it is said again, or no longer.
+  void clipTo(const PhRectf &rect);
+  void clipNoMore();
   void rect(const PhRectf &rect, const PhColor &color, float radius = 0.0f);
   // The edge of one, inside it.
   void frame(const PhRectf &rect, float width, const PhColor &color,
