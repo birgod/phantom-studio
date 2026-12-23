@@ -1,6 +1,7 @@
 #include "graph/nodes/signal/PhSignalPluginNode.hpp"
 
 #include "audio/dsp/PhAudioMath.hpp"
+#include "audio/dsp/PhAudioWait.hpp"
 #include "audio/plugin/PhAudioPluginInstance.hpp"
 #include "graph/PhGraphMeta.hpp"
 #include "graph/PhGraphPort.hpp"
@@ -39,6 +40,11 @@ private:
   std::vector<const float *> _in;
   std::vector<const float *> _side;
   std::vector<float *> _out;
+  // What came in, as late as what the plugin makes of it.
+  PhAudioWait _wait;
+  std::vector<float> _late;
+  std::vector<const float *> _came;
+  std::vector<float *> _dry;
   PhAudioGlide _mix;
   PhAudioGlide _volume;
 
@@ -76,12 +82,22 @@ public:
     _out.resize(static_cast<size_t>(std::max(_shape.outputs, 0)));
     for (size_t c = 0; c < _out.size(); ++c)
       _out[c] = _made.data() + c * frames;
+    const auto channels =
+        static_cast<size_t>(std::max(setup.outputChannels, 0));
+    _wait.prepare(_plugin && _allowed ? _plugin->latency() : 0,
+                  setup.outputChannels);
+    _late.assign(frames * channels, 0.0f);
+    _came.assign(channels, nullptr);
+    _dry.resize(channels);
+    for (size_t c = 0; c < channels; ++c)
+      _dry[c] = _late.data() + c * frames;
     _mix.prepare(0.01, _sampleRate);
     _volume.prepare(0.01, _sampleRate);
   }
 
   void takeOver(PhAudioProcessor &previous) override {
     if (auto *from = dynamic_cast<PluginProcessor *>(&previous)) {
+      _wait.takeOver(from->_wait);
       _mix.takeOver(from->_mix);
       _volume.takeOver(from->_volume);
     }
@@ -111,16 +127,21 @@ public:
     _volume.setTarget(phDecibelsToGain(phParameter(block, 1)));
     // An effect that cannot be had lets the sound by; an instrument has none.
     const bool played = answer == Answer::Played && !_out.empty();
+    const int channels =
+        std::min(block.outputChannels, static_cast<int>(_dry.size()));
+    for (int c = 0; c < channels; ++c)
+      _came[static_cast<size_t>(c)] =
+          in.connected ? phPinChannel(block, in, c) : nullptr;
+    _wait.process(_came.data(), _dry.data(), block.frames);
     for (int f = 0; f < block.frames; ++f) {
       const float mix = played ? static_cast<float>(_mix.next()) : 0.0f;
       const auto volume = static_cast<float>(_volume.next());
-      for (int c = 0; c < block.outputChannels; ++c) {
-        const float *dry = in.connected ? phPinChannel(block, in, c) : nullptr;
+      for (int c = 0; c < channels; ++c) {
         // One made in fewer channels than are asked for.
         const float wet =
             played ? _out[static_cast<size_t>(c) % _out.size()][f] : 0.0f;
-        block.output[c][f] =
-            volume * (wet * mix + (dry ? dry[f] : 0.0f) * (1.0f - mix));
+        const float dry = _dry[static_cast<size_t>(c)][f];
+        block.output[c][f] = volume * (wet * mix + dry * (1.0f - mix));
       }
     }
   }
@@ -263,15 +284,31 @@ int PhSignalPluginNode::outputPortChannels(int, std::span<const int> inputs,
   return made > 0 ? made : std::max(1, inputs.empty() ? 1 : inputs.front());
 }
 
-// Another plugin, or one that has other channels by now.
+int PhSignalPluginNode::latency(const PhAudioProcessSetup &setup) const {
+  const auto plugin = _impl->instance();
+  return plugin && _compensate && setup.voices <= 1 ? plugin->latency() : 0;
+}
+
+void PhSignalPluginNode::setCompensate(bool compensate) {
+  if (_compensate == compensate)
+    return;
+  _compensate = compensate;
+  notifyPropertyChanged("compensate");
+}
+
+// Another plugin, or one that has other channels or is later by now.
 uint64_t PhSignalPluginNode::processorSignature() const {
   const auto plugin = _impl->instance();
   if (!plugin)
     return 0;
   const PhAudioPluginShape shape = plugin->shape();
-  return std::bit_cast<uintptr_t>(plugin.get()) * 31 +
-         static_cast<uint64_t>(shape.inputs * 10007 + shape.sidechain * 101 +
-                               shape.outputs);
+  const uint64_t late =
+      static_cast<uint64_t>(plugin->latency()) * 2 + (_compensate ? 1 : 0);
+  return (std::bit_cast<uintptr_t>(plugin.get()) * 31 +
+          static_cast<uint64_t>(shape.inputs * 10007 + shape.sidechain * 101 +
+                                shape.outputs)) *
+             1000003 +
+         late;
 }
 
 std::unique_ptr<PhAudioProcessor>
@@ -319,5 +356,10 @@ PH_REGISTRATION {
       .meta(PhMeta::Min, -60.0)
       .meta(PhMeta::Max, 24.0)
       .meta(PhMeta::Step, 0.5)
+      .property("compensate", &N::isCompensated, &N::setCompensate)
+      .meta(PhMeta::Description,
+            "Whether what is wired around the plugin waits for it, so that "
+            "both are heard at once. Off, the rest of the patch is as quick "
+            "as it can be, which is for playing by hand.")
       .readOnlyProperty("status", &N::status);
 }

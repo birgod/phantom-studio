@@ -133,4 +133,12 @@ struct PhAudioTransport {
       later.quarter += perFrame * frames;
     return later;
   }
+  // What is heard now of sound that is `frames` late: the block is the same
+  // one, and the music in it is what was played then.
+  PhAudioTransport heardLate(int frames) const {
+    PhAudioTransport then = *this;
+    if (playing)
+      then.quarter -= perFrame * frames;
+    return then;
+  }
 };

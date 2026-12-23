@@ -105,6 +105,8 @@ public:
   bool lost() { return _lost.exchange(false, std::memory_order_relaxed); }
 };
 
+constexpr int kLongestLatency = 10; // seconds
+
 uint64_t packed(const PhAudioPluginSetup &setup) {
   return static_cast<uint64_t>(setup.sampleRate) << 32 |
          static_cast<uint32_t>(setup.blockSize);
@@ -187,7 +189,11 @@ struct PhAudioPluginInstance::Impl {
       plugin->stop();
     setup = with;
     started = plugin->start(with);
-    latency.store(started ? std::max(plugin->latency(), 0) : 0);
+    // Everything beside it is held back by as much: one that says something
+    // absurd is not believed.
+    latency.store(started ? std::clamp(plugin->latency(), 0,
+                                       kLongestLatency * with.sampleRate)
+                          : 0);
     next.running = true;
   }
 };

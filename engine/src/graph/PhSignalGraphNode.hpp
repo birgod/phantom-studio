@@ -107,6 +107,12 @@ public:
     return {};
   }
 
+  // By how many frames what it gives is later than what it was given: it looks
+  // at a stretch of sound before it says anything. What is wired around it is
+  // held back by as much, so that both are heard at once. Mixed into
+  // processorSignature() where it can change.
+  virtual int latency(const PhAudioProcessSetup & /*setup*/) const { return 0; }
+
   // Whether it works for what it hears rather than for what it gives: a
   // recorder, a meter. Such a node runs with nothing wired to its outputs,
   // which is all that would otherwise bring it into the chain.

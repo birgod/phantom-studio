@@ -48,9 +48,12 @@ private:
 
 public:
   // `playing` is told how many run, after each block; it may be null.
+  // `latency` is by how many frames what a voice gives is late: so much longer
+  // it is waited for.
   PhAudioVoicesProcessor(std::vector<std::unique_ptr<PhAudioChain>> voices,
                          bool apart,
-                         std::shared_ptr<std::atomic<int>> playing = nullptr);
+                         std::shared_ptr<std::atomic<int>> playing = nullptr,
+                         int latency = 0);
   ~PhAudioVoicesProcessor() override;
 
   PhAudioVoicesProcessor(const PhAudioVoicesProcessor &) = delete;

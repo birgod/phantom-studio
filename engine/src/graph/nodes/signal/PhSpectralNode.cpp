@@ -40,6 +40,13 @@ void PhSpectralNode::setOverlap(int spectra) {
   notifyPropertyChanged("overlap");
 }
 
+void PhSpectralNode::setCompensate(bool compensate) {
+  if (_compensate == compensate)
+    return;
+  _compensate = compensate;
+  notifyPropertyChanged("compensate");
+}
+
 PhDiagnostic PhSpectralNode::status() const {
   if (const std::string why = phWhyNotSpectral(*this); !why.empty())
     return PhDiagnostic::error(why);
@@ -47,7 +54,8 @@ PhDiagnostic PhSpectralNode::status() const {
 }
 
 uint64_t PhSpectralNode::spectralSignature() const {
-  return static_cast<uint64_t>(_size) * 64 + static_cast<uint64_t>(_overlap);
+  return static_cast<uint64_t>(_size) * 64 +
+         static_cast<uint64_t>(_overlap) * 2 + (_compensate ? 1 : 0);
 }
 
 void PhSpectralNode::rebindInterface() {
@@ -86,6 +94,12 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "How many spectra there are of every moment. More are smoother "
             "when what is in here changes a lot, and cost as much more.")
+      .property("compensate", &PhSpectralNode::isCompensated,
+                &PhSpectralNode::setCompensate)
+      .meta(PhMeta::Description,
+            "Whether what is wired around it waits for it, so that both are "
+            "heard at once. Off, the rest of the patch is as quick as it can "
+            "be.")
       .readOnlyProperty("status", &PhSpectralNode::status)
       .meta(PhMeta::Description, "Whether it can sound as it is.");
 }

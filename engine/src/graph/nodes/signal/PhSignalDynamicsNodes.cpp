@@ -80,6 +80,11 @@ public:
   }
 };
 
+// How long the limiter looks at a sound before it gives it.
+int framesAhead(int sampleRate) {
+  return std::max(1, static_cast<int>(0.005 * std::max(1, sampleRate)));
+}
+
 class LimiterProcessor : public PhAudioProcessor {
 private:
   struct State {
@@ -104,7 +109,7 @@ public:
   void prepare(const PhAudioProcessSetup &setup) override {
     _sampleRate = std::max(1, setup.sampleRate);
     _channels = std::max(0, setup.outputChannels);
-    _ahead = std::max(1, static_cast<int>(0.005 * _sampleRate));
+    _ahead = framesAhead(_sampleRate);
     reset();
   }
 
@@ -258,6 +263,10 @@ PhSignalLimiterNode::PhSignalLimiterNode()
     : PhSignalSettingsNode("Limiter", {-1.0f, 0.1f}) {
   addSignalInput("in");
   addSignalOutput("out");
+}
+
+int PhSignalLimiterNode::latency(const PhAudioProcessSetup &setup) const {
+  return framesAhead(setup.sampleRate) - 1; // the one it is at among them
 }
 
 std::unique_ptr<PhAudioProcessor>

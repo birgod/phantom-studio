@@ -13,6 +13,7 @@
 class PH_API PhSignalPitchShiftNode : public PhSignalSettingsNode {
 private:
   int _size = 2048;
+  bool _compensate = true;
 
 public:
   PhSignalPitchShiftNode();
@@ -23,7 +24,13 @@ public:
   }
   int size() const { return _size; }
   void setSize(int frames);
+  // Whether what is wired around it waits for it.
+  bool isCompensated() const { return _compensate; }
+  void setCompensate(bool compensate);
 
+  int latency(const PhAudioProcessSetup &) const override {
+    return _compensate ? _size : 0;
+  }
   std::unique_ptr<PhAudioProcessor>
   createProcessor(const PhAudioProcessSetup &setup) const override;
   uint64_t processorSignature() const override;

@@ -21,6 +21,7 @@ class PH_API PhSpectralNode : public PhStartableNode {
 private:
   int _size = 2048;
   int _overlap = 4;
+  bool _compensate = true;
 
 public:
   PhSpectralNode();
@@ -32,6 +33,9 @@ public:
   void setSize(int frames);
   int overlap() const { return _overlap; }
   void setOverlap(int spectra);
+  // Whether what is wired around it waits for it.
+  bool isCompensated() const { return _compensate; }
+  void setCompensate(bool compensate);
 
   // Why it could not sound as it is.
   PhDiagnostic status() const;

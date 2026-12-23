@@ -655,17 +655,38 @@ void PhGraphExecutor::syncSignalChain() {
     return;
   _impl->compiled = state;
 
-  std::string error;
-  for (const std::string &bus : buses) {
+  const auto compile = [&](const std::string &bus, int latency) {
     PhAudioProcessSetup setup;
     setup.sampleRate = state.sampleRate;
     setup.inputChannels = server->busChannels(bus);
     setup.outputChannels = setup.inputChannels;
-    PhSignalChainBuild build = phBuildSignalChain(container, setup, bus);
+    return phBuildSignalChain(container, setup, bus, latency);
+  };
+  std::vector<PhSignalChainBuild> builds;
+  for (const std::string &bus : buses)
+    builds.push_back(compile(bus, 0));
+  // What the patch plays on several buses is heard at once: they are all as
+  // late as the latest. An effect on a bus holds up only that one.
+  const auto isAdded = [](const PhSignalChainBuild &build) {
+    return build.chain && !build.chain->takesInput();
+  };
+  int latency = 0;
+  for (const PhSignalChainBuild &build : builds)
+    if (isAdded(build))
+      latency = std::max(latency, build.latency);
+
+  std::string error;
+  for (size_t i = 0; i < buses.size(); ++i) {
+    PhSignalChainBuild &build = builds[i];
+    if (isAdded(build) && build.latency < latency)
+      build = compile(buses[i], latency);
     if (!build.error.empty())
       error = build.error;
+    phShowSignalLatency(container, buses[i],
+                        static_cast<double>(build.latency) /
+                            std::max(1, state.sampleRate));
     // One that cannot be built is an empty one: silence, or the bus as it is.
-    _impl->programs[bus]->publish(std::move(build.chain));
+    _impl->programs[buses[i]]->publish(std::move(build.chain));
   }
 
   // Said once per topology, not once per frame: the graph is edited by hand

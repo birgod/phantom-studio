@@ -697,6 +697,15 @@ set_target_properties(PhSpectralTest PROPERTIES
 )
 ph_gtest_discover_tests(PhSpectralTest)
 
+add_executable(PhLatencyTest ${CMAKE_CURRENT_SOURCE_DIR}/PhLatencyTest.cpp)
+target_link_libraries(PhLatencyTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+set_target_properties(PhLatencyTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+ph_gtest_discover_tests(PhLatencyTest)
+
 add_executable(PhSoundAnalysisTest ${CMAKE_CURRENT_SOURCE_DIR}/PhSoundAnalysisTest.cpp)
 target_link_libraries(PhSoundAnalysisTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 set_target_properties(PhSoundAnalysisTest PROPERTIES

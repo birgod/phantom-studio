@@ -25,6 +25,9 @@ class PhGraphContainer;
 struct PhSignalChainBuild {
   std::unique_ptr<PhAudioChain> chain;
   uint64_t signature = 0;
+  // Frames between a sound's coming in and its going out: those of the slowest
+  // way through it.
+  int latency = 0;
   std::string error;
 };
 
@@ -42,9 +45,19 @@ struct PhSignalChainBuild {
  * What is compiled is what reaches the outputs of one bus, as `setup` says it
  * is: a patch that plays to several is a chain for each (phSignalBuses).
  */
+//
+// Where a sound goes two ways and one of them is slower
+// (PhSignalGraphNode::latency), the other is held back, and so is what is
+// played. Nothing in a loop is: it would be a longer one. `latency` is how late
+// it is to be at least, for a patch whose other buses are.
 PH_API PhSignalChainBuild phBuildSignalChain(const PhGraphContainer &container,
                                              const PhAudioProcessSetup &setup,
-                                             const std::string &bus = {});
+                                             const std::string &bus = {},
+                                             int latency = 0);
+
+// Tell the outputs to `bus` how late they are heard.
+PH_API void phShowSignalLatency(const PhGraphContainer &container,
+                                const std::string &bus, double seconds);
 
 // The buses the outputs of a container name, each once; the master mix when it
 // has none but something in it listens. Empty when there is nothing to run.

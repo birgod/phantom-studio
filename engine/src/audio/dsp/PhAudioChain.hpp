@@ -78,10 +78,13 @@ public:
   //
   // `key` names what the step is -- the node it was made from -- so that the
   // same one is found again in the chain that replaces this. 0 is nobody.
+  //
+  // `late` is by how many frames what reaches it is behind the music: it is
+  // told where the music was then.
   void addProcess(std::unique_ptr<PhAudioProcessor> processor,
                   std::vector<Port> inputs, std::vector<int> outputs,
                   std::shared_ptr<const PhAudioParameters> parameters = nullptr,
-                  uint64_t key = 0, Events events = {});
+                  uint64_t key = 0, Events events = {}, int late = 0);
 
   // Add one buffer into another. A single-channel source spreads to every
   // destination channel; otherwise channels pair up in order and any the

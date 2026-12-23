@@ -93,6 +93,7 @@ struct PhAudioVoicesProcessor::Impl {
   std::array<bool, kChannels> pedal{};
   uint64_t notes = 0;
   int sampleRate = 48000;
+  int latency = 0;
 
   // What each voice is played: by voice, then by pin.
   size_t pins = 0;
@@ -243,12 +244,13 @@ struct PhAudioVoicesProcessor::Impl {
 
 PhAudioVoicesProcessor::PhAudioVoicesProcessor(
     std::vector<std::unique_ptr<PhAudioChain>> voices, bool apart,
-    std::shared_ptr<std::atomic<int>> playing)
+    std::shared_ptr<std::atomic<int>> playing, int latency)
     : _impl(std::make_unique<Impl>()) {
   _impl->chains = std::move(voices);
   _impl->voices.resize(_impl->chains.size());
   _impl->apart = apart;
   _impl->playing = std::move(playing);
+  _impl->latency = std::max(latency, 0);
 }
 
 PhAudioVoicesProcessor::~PhAudioVoicesProcessor() = default;
@@ -313,7 +315,8 @@ void PhAudioVoicesProcessor::process(const PhAudioProcessBlock &block) {
       impl.take(event, pin, stealing, hasPedal);
 
   const auto tail = static_cast<int64_t>(phParameter(block, PhVoicesParamTail) *
-                                         impl.sampleRate);
+                                         impl.sampleRate) +
+                    impl.latency;
   // Two thirds of the way down in a tenth of a second.
   const auto fall = static_cast<float>(
       1.0 - phApproach(0.1 / std::max(1, block.frames), impl.sampleRate));

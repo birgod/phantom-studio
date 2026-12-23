@@ -18,6 +18,13 @@ void PhSignalOutputNode::setBus(const std::string &bus) {
   notifyPropertyChanged("bus");
 }
 
+void PhSignalOutputNode::setPlayedLatency(double seconds) {
+  if (_latency == seconds)
+    return;
+  _latency = seconds;
+  notifyPropertyChanged("latency");
+}
+
 uint64_t PhSignalOutputNode::processorSignature() const {
   return std::hash<std::string>{}(_bus);
 }
@@ -36,5 +43,11 @@ PH_REGISTRATION {
       .property("bus", &PhSignalOutputNode::bus, &PhSignalOutputNode::setBus)
       .meta(PhMeta::Widget, "audioBus")
       .meta(PhMeta::Description,
-            "The mix this is heard on. Empty is the master mix.");
+            "The mix this is heard on. Empty is the master mix.")
+      .readOnlyProperty("latency", &PhSignalOutputNode::playedLatency)
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::Unit, "s")
+      .meta(PhMeta::Description,
+            "How late the patch is heard for what is slow in it, such as a "
+            "plugin that looks ahead. All that it plays is held back alike.");
 }

@@ -256,8 +256,15 @@ void PhSignalPitchShiftNode::setSize(int frames) {
   notifyPropertyChanged("size");
 }
 
+void PhSignalPitchShiftNode::setCompensate(bool compensate) {
+  if (_compensate == compensate)
+    return;
+  _compensate = compensate;
+  notifyPropertyChanged("compensate");
+}
+
 uint64_t PhSignalPitchShiftNode::processorSignature() const {
-  return static_cast<uint64_t>(_size);
+  return static_cast<uint64_t>(_size) * 2 + (_compensate ? 1 : 0);
 }
 
 std::unique_ptr<PhAudioProcessor>
@@ -301,7 +308,13 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "How many frames of the sound it looks at, a power of two. More "
             "are better for low notes and chords, fewer for drums and speech; "
-            "what comes out is late by as many.");
+            "what comes out is late by as many.")
+      .property("compensate", &PhSignalPitchShiftNode::isCompensated,
+                &PhSignalPitchShiftNode::setCompensate)
+      .meta(PhMeta::Description,
+            "Whether what is wired around it waits for it, so that both are "
+            "heard at once. Off, the rest of the patch is as quick as it can "
+            "be, which is for singing or playing along with it.");
 
   PhType<PhSignalFrequencyShiftNode>("SignalFrequencyShiftNode")
       .module("Graph")

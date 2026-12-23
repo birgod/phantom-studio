@@ -6,11 +6,16 @@
 #include <audio/device/PhNullAudioBackend.hpp>
 #include <audio/plugin/PhAudioPluginServer.hpp>
 #include <core/PhProviderServer.hpp>
+#include <graph/PhGraphExecutor.hpp>
 #include <graph/PhGraphPort.hpp>
+#include <graph/nodes/signal/PhSignalOscillatorNode.hpp>
+#include <graph/nodes/signal/PhSignalOutputNode.hpp>
 #include <graph/nodes/signal/PhSignalPluginNode.hpp>
 #include <os/PhFilePath.hpp>
 #include <resource/audio/PhAudioPluginResource.hpp>
+#include <scene/graph/PhGraphScene.hpp>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -49,6 +54,11 @@ struct FakePlugin : PhAudioPlugin {
   std::atomic<double> turnsTo{-1.0};
   std::atomic<bool> overlaps{false}; // calls that must not
   std::atomic<bool> inProcess{false};
+
+  // Whether it is as late as it says.
+  static inline bool isSlow = false;
+  std::vector<float> held = std::vector<float>(480 * 2);
+  size_t heldAt = 0;
 
   static inline FakePlugin *last = nullptr;
   static inline std::atomic<int> alive{0};
@@ -133,6 +143,10 @@ struct FakePlugin : PhAudioPlugin {
             instrument ? static_cast<float>(notes)
                        : block.input[c][f] * static_cast<float>(values[7]) +
                              block.sidechain[0][f];
+      for (int c = 0; isSlow && c < 2; ++c) {
+        std::swap(held[heldAt], block.output[c][f]);
+        heldAt = (heldAt + 1) % held.size();
+      }
     }
     inProcess = false;
   }
@@ -351,6 +365,89 @@ TEST_F(PhAudioPluginTest, AnEffectIsPlayedOnceItHasStarted) {
   settle(1);
   EXPECT_NEAR(held->latency(), 0.01, 1e-3);
   EXPECT_EQ(held->status().severity, PhSeverity::Ok);
+}
+
+TEST_F(PhAudioPluginTest, WhatIsAroundItWaitsForIt) {
+  const auto held = asset("Fake:test.effect");
+  Player player(held);
+  const PhAudioProcessSetup setup;
+  const uint64_t before = player.node.processorSignature();
+  EXPECT_EQ(player.node.latency(setup), 0) << "until it has started";
+  player.play();
+  settle(1);
+  EXPECT_EQ(player.node.latency(setup), 480);
+  EXPECT_NE(player.node.processorSignature(), before) << "a new chain";
+  PhAudioProcessSetup voice;
+  voice.voices = 4;
+  EXPECT_EQ(player.node.latency(voice), 0) << "where it is not heard";
+
+  // What it lets by comes when what it makes does.
+  player.node.setMix(0.0f);
+  player.make();
+  for (int i = 0; i < 80; ++i)
+    player.play(0.25f);
+  int blocks = 0;
+  while (blocks < 20 && player.play(0.5f) < 0.4f)
+    ++blocks;
+  EXPECT_EQ(blocks, 7) << "480 frames, of 64";
+
+  const uint64_t waited = player.node.processorSignature();
+  player.node.setCompensate(false);
+  EXPECT_EQ(player.node.latency(setup), 0);
+  EXPECT_NE(player.node.processorSignature(), waited);
+}
+
+// The whole of it: a patch that learns how late its plugin is as it plays.
+TEST_F(PhAudioPluginTest, APatchIsHeardOnceAroundIt) {
+  auto &audio = PhEngine::instance().getSubsystem<PhAudioServer>();
+  audio.registerBackend(std::make_shared<PhNullAudioBackend>());
+  audio.setOutputDeviceId(
+      PhAudioServer::makeDeviceId(PhNullAudioBackend::kName));
+  auto *device = static_cast<PhNullAudioDevice *>(audio.outputDevice());
+  ASSERT_NE(device, nullptr);
+  FakePlugin::isSlow = true;
+  {
+    PhGraphScene scene;
+    PhGraphExecutor executor(scene.graph().rootContainer());
+    const auto add = [&]<typename T>(std::shared_ptr<T> node) {
+      for (PhGraphPort *input : node->inputs())
+        input->setAllowsMultipleConnections(true);
+      scene.graph().addNode(node);
+      return node.get();
+    };
+    auto *tone = add(std::make_shared<PhSignalOscillatorNode>());
+    tone->setFrequency(50.0f); // half a turn in 480 frames
+    tone->setAmplitude(0.25f);
+    auto *plugin = add(std::make_shared<PhSignalPluginNode>());
+    plugin->setPlugin(asset("Fake:test.effect"));
+    auto *out = add(std::make_shared<PhSignalOutputNode>());
+    const auto wire = [&](PhGraphNode *from, PhGraphNode *to) {
+      ASSERT_NE(
+          scene.graph().connect(from->findOutput("out"), to->findInput("in")),
+          nullptr);
+    };
+    wire(tone, plugin);
+    wire(plugin, out);
+    wire(tone, out);
+    const auto loudest = [&] {
+      for (int i = 0; i < 8; ++i) {
+        PhEngine::instance().update();
+        executor.update({});
+        device->pump(1024);
+      }
+      float loud = 0.0f;
+      for (const float sample : device->buffer())
+        loud = std::max(loud, std::abs(sample));
+      return loud;
+    };
+    EXPECT_NEAR(loudest(), 0.5f, 0.01f) << "both are one";
+    EXPECT_NEAR(out->playedLatency(), 0.01, 1e-6);
+    plugin->setCompensate(false);
+    EXPECT_NEAR(loudest(), 0.0f, 0.01f) << "the one undoes the other";
+    EXPECT_EQ(out->playedLatency(), 0.0);
+  }
+  FakePlugin::isSlow = false;
+  device->pump(4096);
 }
 
 TEST_F(PhAudioPluginTest, NotesReachAnInstrumentAtTheirSample) {

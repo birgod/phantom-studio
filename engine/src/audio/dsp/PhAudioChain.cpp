@@ -30,6 +30,7 @@ struct Step {
   std::vector<PhAudioPort> inputPorts;
   std::vector<PhAudioPort> outputPorts;
   uint64_t key = 0;
+  int late = 0;
 
   // The same for its events: where they come from, by pin, and what of several
   // is put together.
@@ -142,7 +143,7 @@ void PhAudioChain::Impl::run(int n, const PhAudioTransport &transport) {
       block.inputPortCount = static_cast<int>(step.inputPorts.size());
       block.outputPortCount = static_cast<int>(step.outputPorts.size());
       block.frames = n;
-      block.transport = transport;
+      block.transport = transport.heardLate(step.late);
       for (size_t i = 0; i < step.eventSources.size(); ++i) {
         PhAudioEventList &put = *step.eventsPut[i];
         put.clear();
@@ -218,7 +219,7 @@ void PhAudioChain::addProcess(
     std::unique_ptr<PhAudioProcessor> processor, std::vector<Port> inputs,
     std::vector<int> outputs,
     std::shared_ptr<const PhAudioParameters> parameters, uint64_t key,
-    Events events) {
+    Events events, int late) {
   if (!processor)
     return;
   for (const int output : outputs) {
@@ -249,6 +250,7 @@ void PhAudioChain::addProcess(
   step.inputs = std::move(inputs);
   step.outputs = std::move(outputs);
   step.key = key;
+  step.late = std::max(late, 0);
   step.eventSources = std::move(events.inputs);
   step.eventOutputs = std::move(events.outputs);
   _impl->steps.push_back(std::move(step));

@@ -19,6 +19,7 @@ class PH_API PhSignalPluginNode : public PhSignalSettingsNode {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
+  bool _compensate = true;
 
 public:
   PhSignalPluginNode();
@@ -41,10 +42,15 @@ public:
     setSetting(1, decibels, -60.0f, 24.0f, "volume");
   }
 
+  // Whether what is wired around it waits for it.
+  bool isCompensated() const { return _compensate; }
+  void setCompensate(bool compensate);
+
   PhDiagnostic status() const;
 
   void process() override;
 
+  int latency(const PhAudioProcessSetup &setup) const override;
   std::unique_ptr<PhAudioProcessor>
   createProcessor(const PhAudioProcessSetup &setup) const override;
   int outputPortChannels(int output, std::span<const int> inputs,

@@ -2,6 +2,7 @@
 
 #include "audio/dsp/PhAudioSpectral.hpp"
 #include "audio/dsp/PhAudioVoices.hpp"
+#include "audio/dsp/PhAudioWait.hpp"
 #include "graph/PhContainerNode.hpp"
 #include "graph/PhGraphConnection.hpp"
 #include "graph/PhGraphContainer.hpp"
@@ -20,6 +21,7 @@
 #include <iterator>
 #include <map>
 #include <set>
+#include <tuple>
 #include <vector>
 
 namespace {
@@ -526,7 +528,70 @@ struct Face {
 
 PhSignalChainBuild build(const PhGraphContainer &container,
                          const PhAudioProcessSetup &setup,
-                         const std::string &bus, const Face *face);
+                         const std::string &bus, const Face *face,
+                         int latency = 0);
+
+// What of a container is compiled, in which order, and when a sound gets where.
+struct Plan {
+  Patch patch;
+  // What is heard: the outputs to the bus, or what is wired to the pins.
+  std::vector<PhGraphNode *> outputs;
+  std::vector<PhGraphNode *> listeners;
+  std::map<PhGraphNode *, std::vector<Link>> feeders;
+  std::set<PhGraphNode *> heard;
+  std::set<PhGraphNode *> reachable;
+  // Where the loops are.
+  std::set<PhGraphNode *> cut;
+  std::vector<PhGraphNode *> order;
+  std::string error;
+
+  // By how many frames what comes in is late when all of it is there, and what
+  // goes out then; nothing is by the edge.
+  std::map<PhGraphNode *, int> arrives;
+  std::map<PhGraphNode *, int> leaves;
+  // Of the latest of the outputs.
+  int latency = 0;
+
+  Plan(const PhGraphContainer &container, const PhAudioProcessSetup &setup,
+       const std::string &bus, const PhContainerNode *face);
+
+  std::set<PhGraphNode *> behind(std::vector<PhGraphNode *> pending) const;
+  const std::vector<Link> &into(PhGraphNode *node) const {
+    static const std::vector<Link> kNone;
+    const auto found = feeders.find(node);
+    return found != feeders.end() ? found->second : kNone;
+  }
+  int leavesAt(PhGraphNode *node) const {
+    const auto found = leaves.find(node);
+    return found != leaves.end() ? found->second : 0;
+  }
+
+private:
+  void time(const PhAudioProcessSetup &setup);
+};
+
+// That of one voice of many.
+PhAudioProcessSetup setupOfVoice(PhAudioProcessSetup setup, int voice,
+                                 int voices) {
+  setup.voice = setup.voice * voices + voice;
+  setup.voices *= voices;
+  return setup;
+}
+
+int latencyOf(PhGraphNode *node, const PhAudioProcessSetup &setup) {
+  // A spectrum comes all at once.
+  if (setup.spectrumSize > 0)
+    return 0;
+  if (const auto *signal = dynamic_cast<const PhSignalGraphNode *>(node))
+    return std::max(signal->latency(setup), 0);
+  if (const auto *spectral = dynamic_cast<const PhSpectralNode *>(node))
+    return spectral->isCompensated() ? spectral->size() : 0;
+  if (const auto *voices = dynamic_cast<const PhVoicesNode *>(node))
+    return Plan(voices->container(), setupOfVoice(setup, 0, voices->voices()),
+                {}, voices)
+        .latency;
+  return 0;
+}
 
 // The contents of a group as one processor, and how wide each output is.
 struct GroupBuild {
@@ -535,7 +600,8 @@ struct GroupBuild {
   std::string error;
 };
 // Those of a Voices once for each of them.
-GroupBuild buildVoices(const PhVoicesNode &node, PhAudioProcessSetup setup,
+GroupBuild buildVoices(const PhVoicesNode &node,
+                       const PhAudioProcessSetup &setup,
                        const std::vector<PhAudioChain::Port> &inputs,
                        const std::vector<int> &widths) {
   GroupBuild result;
@@ -548,10 +614,11 @@ GroupBuild buildVoices(const PhVoicesNode &node, PhAudioProcessSetup setup,
     face.connected.push_back(input.connected);
 
   std::vector<std::unique_ptr<PhAudioChain>> voices;
+  int latency = 0;
   for (int i = 0; i < node.voices(); ++i) {
-    setup.voice = i;
-    setup.voices = node.voices();
-    PhSignalChainBuild one = build(node.container(), setup, {}, &face);
+    PhSignalChainBuild one = build(
+        node.container(), setupOfVoice(setup, i, node.voices()), {}, &face);
+    latency = one.latency;
     if (!one.error.empty()) {
       result.error = std::format("\"{}\": {}", node.name(), one.error);
       return result;
@@ -562,7 +629,7 @@ GroupBuild buildVoices(const PhVoicesNode &node, PhAudioProcessSetup setup,
     result.widths.push_back(voices.front()->bufferChannels(output) *
                             (node.isApart() ? node.voices() : 1));
   result.processor = std::make_unique<PhAudioVoicesProcessor>(
-      std::move(voices), node.isApart(), node.playingCount());
+      std::move(voices), node.isApart(), node.playingCount(), latency);
   return result;
 }
 
@@ -601,28 +668,30 @@ GroupBuild buildSpectral(const PhSpectralNode &node,
 
 PhSignalChainBuild phBuildSignalChain(const PhGraphContainer &container,
                                       const PhAudioProcessSetup &setup,
-                                      const std::string &bus) {
-  PhSignalChainBuild result = build(container, setup, bus, nullptr);
+                                      const std::string &bus, int latency) {
+  PhSignalChainBuild result = build(container, setup, bus, nullptr, latency);
   result.signature = phSignalChainSignature(container);
   if (result.chain)
     result.chain->prepare(setup);
   return result;
 }
 
+void phShowSignalLatency(const PhGraphContainer &container,
+                         const std::string &bus, double seconds) {
+  eachSignalNode(container, [&](PhGraphNode *node) {
+    if (auto *output = dynamic_cast<PhSignalOutputNode *>(node);
+        output && output->bus() == bus)
+      output->setPlayedLatency(seconds);
+  });
+}
+
 namespace {
 
-// Not prepared yet: a voice is told which one it is as it is.
-PhSignalChainBuild build(const PhGraphContainer &container,
-                         const PhAudioProcessSetup &setup,
-                         const std::string &bus, const Face *face) {
-  PhSignalChainBuild result;
-
-  const Patch patch(container, face ? face->node : nullptr);
+Plan::Plan(const PhGraphContainer &container, const PhAudioProcessSetup &setup,
+           const std::string &bus, const PhContainerNode *face)
+    : patch(container, face) {
   const std::vector<PhGraphNode *> &nodes = patch.nodes();
   const std::vector<Link> &links = patch.links();
-
-  // What is heard: the outputs to the bus, or what is wired to the pins.
-  std::vector<PhGraphNode *> outputs;
   for (const Link &link : links)
     if (!link.to && link.from)
       outputs.push_back(link.from);
@@ -632,56 +701,22 @@ PhSignalChainBuild build(const PhGraphContainer &container,
 
   // What listens runs once, with the first of the buses: twice would be two
   // recordings of one thing.
-  std::vector<PhGraphNode *> listeners;
   if (const std::vector<std::string> buses =
           face ? std::vector<std::string>() : phSignalBuses(container);
       !buses.empty() && buses.front() == bus)
     std::ranges::copy_if(nodes, std::back_inserter(listeners), isListener);
 
-  auto chain = std::make_unique<PhAudioChain>();
-
-  // No destination, no program. This is what leaves the engine's own mix alone
-  // until a patch says otherwise -- adding a filter should not silence
-  // everything just because nothing yet says where its output goes.
-  if (!face && outputs.empty() && listeners.empty()) {
-    result.chain = std::move(chain);
-    return result;
-  }
-
   // Only what reaches the output is compiled. An object wired to nothing is
   // inaudible in Max too; here it simply is not in the program.
-  std::map<PhGraphNode *, std::vector<Link>> feeders;
   for (const Link &link : links)
     feeders[link.to].push_back(link);
-
-  const auto behind = [&](std::vector<PhGraphNode *> pending) {
-    std::set<PhGraphNode *> found;
-    while (!pending.empty()) {
-      PhGraphNode *node = pending.back();
-      pending.pop_back();
-      if (!found.insert(node).second)
-        continue;
-      for (const Link &link : feeders[node])
-        if (link.from)
-          pending.push_back(link.from);
-    }
-    return found;
-  };
-  const std::set<PhGraphNode *> heard = behind(outputs);
-  std::set<PhGraphNode *> reachable = behind(listeners);
+  heard = behind(outputs);
+  reachable = behind(listeners);
   reachable.insert(heard.begin(), heard.end());
-
-  // A patch that has the bus only to listen to it leaves it as it is.
-  const auto takesBus = [](PhGraphNode *node) {
-    return roleOf(node) == PhSignalRole::DeviceInput;
-  };
-  chain->setAddsToInput(std::ranges::any_of(reachable, takesBus) &&
-                        std::ranges::none_of(heard, takesBus));
 
   // A loop is cut at the nodes that can hold it back: what one gives does not
   // depend on what it is given this block. Only there -- anywhere else a delay
   // line is one step, and may be as short as it likes.
-  std::set<PhGraphNode *> cut;
   for (PhGraphNode *node : nodes)
     if (auto *signal = dynamic_cast<PhSignalGraphNode *>(node);
         signal && reachable.count(node) && signal->canCloseLoop() &&
@@ -701,7 +736,6 @@ PhSignalChainBuild build(const PhGraphContainer &container,
     if (reachable.count(link.to) && reachable.count(link.from) && !isCut(link))
       ++indegree[link.to];
 
-  std::vector<PhGraphNode *> order;
   std::set<PhGraphNode *> emitted;
   for (bool progress = true; progress;) {
     progress = false;
@@ -718,10 +752,102 @@ PhSignalChainBuild build(const PhGraphContainer &container,
     }
   }
   if (order.size() != reachable.size()) {
-    result.error = "the signal graph feeds itself; a loop needs a Delay Line "
-                   "in it";
+    error = "the signal graph feeds itself; a loop needs a Delay Line in it";
+    return;
+  }
+  time(setup);
+}
+
+std::set<PhGraphNode *> Plan::behind(std::vector<PhGraphNode *> pending) const {
+  std::set<PhGraphNode *> found;
+  while (!pending.empty()) {
+    PhGraphNode *node = pending.back();
+    pending.pop_back();
+    if (!found.insert(node).second)
+      continue;
+    for (const Link &link : into(node))
+      if (link.from)
+        pending.push_back(link.from);
+  }
+  return found;
+}
+
+// A node starts when the latest of what it is given is there. In a loop that is
+// not so of what comes round: holding it back, or what is to meet it, would
+// make another echo of it. All that enters a loop enters it at one time, and
+// what comes out of its delay line is late by that.
+void Plan::time(const PhAudioProcessSetup &setup) {
+  std::map<PhGraphNode *, int> own;
+  for (PhGraphNode *node : order)
+    own[node] = latencyOf(node, setup);
+  if (std::ranges::none_of(own, [](const auto &each) { return each.second; }))
+    return;
+
+  std::map<PhGraphNode *, std::set<PhGraphNode *>> loops;
+  std::map<PhGraphNode *, int> enters;
+  for (PhGraphNode *node : cut) {
+    for (PhGraphNode *other : behind({node}))
+      if (behind({other}).count(node))
+        loops[node].insert(other);
+    enters[node] = 0;
+  }
+
+  // Once for each loop there is behind another, and once more.
+  for (bool isKnown = false; !isKnown;) {
+    isKnown = true;
+    for (PhGraphNode *node : order) {
+      int latest = 0;
+      if (cut.count(node))
+        latest = enters[node];
+      else
+        for (const Link &link : into(node))
+          latest = std::max(latest, leavesAt(link.from));
+      arrives[node] = latest;
+      leaves[node] = latest + (cut.count(node) ? 0 : own[node]);
+    }
+    for (auto &[node, latest] : enters)
+      for (PhGraphNode *inside : loops[node])
+        for (const Link &link : into(inside))
+          if (!loops[node].count(link.from) && leavesAt(link.from) > latest) {
+            latest = leavesAt(link.from);
+            isKnown = false;
+          }
+  }
+  for (PhGraphNode *output : outputs)
+    latency = std::max(latency, leavesAt(output));
+}
+
+// Not prepared yet: a voice is told which one it is as it is.
+PhSignalChainBuild build(const PhGraphContainer &container,
+                         const PhAudioProcessSetup &setup,
+                         const std::string &bus, const Face *face,
+                         int latency) {
+  PhSignalChainBuild result;
+  Plan plan(container, setup, bus, face ? face->node : nullptr);
+  const Patch &patch = plan.patch;
+
+  auto chain = std::make_unique<PhAudioChain>();
+
+  // No destination, no program. This is what leaves the engine's own mix alone
+  // until a patch says otherwise -- adding a filter should not silence
+  // everything just because nothing yet says where its output goes.
+  if (!face && plan.outputs.empty() && plan.listeners.empty()) {
+    result.chain = std::move(chain);
     return result;
   }
+
+  // A patch that has the bus only to listen to it leaves it as it is.
+  const auto takesBus = [](PhGraphNode *node) {
+    return roleOf(node) == PhSignalRole::DeviceInput;
+  };
+  chain->setAddsToInput(std::ranges::any_of(plan.reachable, takesBus) &&
+                        std::ranges::none_of(plan.heard, takesBus));
+
+  if (!plan.error.empty()) {
+    result.error = plan.error;
+    return result;
+  }
+  result.latency = std::max(plan.latency, latency);
 
   const int deviceChannels = std::max(1, setup.outputChannels);
 
@@ -753,24 +879,62 @@ PhSignalChainBuild build(const PhGraphContainer &container,
     eventsOf[nullptr] = edge.eventInputs;
   }
 
+  // A buffer, `frames` later: for all that want it then.
+  std::map<std::tuple<bool, int, int>, int> waits;
+  const auto waited = [&](int buffer, int frames, PhGraphNode *from, int output,
+                          bool events) {
+    if (frames <= 0)
+      return buffer;
+    const auto [found, isNew] = waits.try_emplace({events, buffer, frames}, -1);
+    if (!isNew)
+      return found->second;
+    uint64_t key = hashInto(from ? patch.keyOf(from) : 0, "wait");
+    for (const int part : {output, frames, events ? 1 : 0})
+      key = hashInto(key, static_cast<uint64_t>(part));
+    auto wait = std::make_unique<PhAudioWaitProcessor>(frames);
+    if (events) {
+      found->second = chain->addEventBuffer();
+      chain->addProcess(std::move(wait), std::vector<PhAudioChain::Port>{},
+                        std::vector<int>{}, nullptr, std::max<uint64_t>(1, key),
+                        PhAudioChain::Events{{{buffer}}, {found->second}});
+    } else {
+      found->second = chain->addBuffer(chain->bufferChannels(buffer));
+      chain->addProcess(
+          std::move(wait), std::vector<PhAudioChain::Port>{{buffer}},
+          std::vector<int>{found->second}, nullptr, std::max<uint64_t>(1, key));
+    }
+    return found->second;
+  };
+  // When everything a node is given is to be there; null is the edge.
+  const auto arrivesAt = [&](PhGraphNode *node) {
+    if (!node)
+      return result.latency;
+    const auto found = plan.arrives.find(node);
+    return found != plan.arrives.end() ? found->second : 0;
+  };
+
   const auto resolveInput = [&](PhGraphNode *node,
                                 int input) -> PhAudioChain::Port {
     std::vector<int> sources;
-    for (const Link &link : feeders[node]) {
+    for (const Link &link : plan.into(node)) {
       if (link.events || link.input != input)
         continue;
       if (!link.from) {
         if (const auto &pin = edgeInputs[static_cast<size_t>(link.output)];
             pin.connected)
-          sources.push_back(pin.buffer);
+          sources.push_back(
+              waited(pin.buffer, arrivesAt(node), nullptr, link.output, false));
         continue;
       }
       const auto it = busesOf.find(link.from);
       if (it == busesOf.end() || it->second.empty())
         continue;
-      sources.push_back(it->second[std::clamp<size_t>(
+      const int buffer = it->second[std::clamp<size_t>(
           static_cast<size_t>(std::max(0, link.output)), 0,
-          it->second.size() - 1)]);
+          it->second.size() - 1)];
+      sources.push_back(waited(buffer,
+                               arrivesAt(node) - plan.leavesAt(link.from),
+                               link.from, link.output, false));
     }
 
     if (sources.empty())
@@ -801,12 +965,14 @@ PhSignalChainBuild build(const PhGraphContainer &container,
     PhAudioChain::Events events;
     events.inputs.resize(
         eventPorts(node ? node->inputs() : face->node->outputs()).size());
-    for (const Link &link : feeders[node]) {
+    for (const Link &link : plan.into(node)) {
       if (!link.events || link.input < 0)
         continue;
       if (const auto it = eventsOf.find(link.from); it != eventsOf.end())
         events.inputs[static_cast<size_t>(link.input)].push_back(
-            it->second[static_cast<size_t>(link.output)]);
+            waited(it->second[static_cast<size_t>(link.output)],
+                   arrivesAt(node) - plan.leavesAt(link.from), link.from,
+                   link.output, true));
     }
     const size_t count = node ? eventPorts(node->outputs()).size() : 0;
     for (size_t i = 0; i < count; ++i)
@@ -842,7 +1008,7 @@ PhSignalChainBuild build(const PhGraphContainer &container,
   std::vector<LoopEnd> loopEnds;
 
   std::vector<int> outputBuses;
-  for (PhGraphNode *node : order) {
+  for (PhGraphNode *node : plan.order) {
     switch (roleOf(node)) {
     case PhSignalRole::DeviceInput:
       if (deviceInputBus < 0) {
@@ -855,13 +1021,14 @@ PhSignalChainBuild build(const PhGraphContainer &container,
     case PhSignalRole::DeviceOutput: {
       const int input = resolveInput(node, 0).buffer;
       busesOf[node] = {input};
-      if (std::ranges::find(outputs, node) != outputs.end())
-        outputBuses.push_back(input);
+      if (std::ranges::find(plan.outputs, node) != plan.outputs.end())
+        outputBuses.push_back(waited(
+            input, result.latency - plan.leavesAt(node), node, 0, false));
       break;
     }
 
     case PhSignalRole::Processor: {
-      if (cut.count(node)) {
+      if (plan.cut.count(node)) {
         // What it holds is as wide as the bus: how wide the loop is depends on
         // this very answer.
         auto *signal = static_cast<PhSignalGraphNode *>(node);
@@ -874,7 +1041,7 @@ PhSignalChainBuild build(const PhGraphContainer &container,
         const std::vector<int> buffers = addBuffers(widths);
         chain->addProcess(std::move(ends.read), resolveInputs(node, 1), buffers,
                           parametersOf(node), patch.keyOf(node),
-                          wireEvents(node));
+                          wireEvents(node), arrivesAt(node));
         busesOf[node] = buffers;
         loopEnds.push_back({node, std::move(ends.write)});
         break;
@@ -923,8 +1090,8 @@ PhSignalChainBuild build(const PhGraphContainer &container,
       }
       const std::vector<int> buffers = addBuffers(widths);
       chain->addProcess(std::move(processor), inputs, buffers,
-                        parametersOf(node), patch.keyOf(node),
-                        wireEvents(node));
+                        parametersOf(node), patch.keyOf(node), wireEvents(node),
+                        arrivesAt(node));
       busesOf[node] = buffers;
       break;
     }

@@ -2004,6 +2004,7 @@ type Graph.SignalOscillatorNode : GraphNode
 type Graph.SignalOutputNode : GraphNode
   constructor()
   property bus: string
+  property latency: double [s] [readonly] [transient]
 type Graph.SignalPanNode : GraphNode
   constructor()
   property pan: float
@@ -2012,12 +2013,14 @@ type Graph.SignalPhasorNode : GraphNode
   property frequency: float
 type Graph.SignalPitchShiftNode : GraphNode
   constructor()
+  property compensate: bool
   property pitch: float [semitones]
   property size: int
 type Graph.SignalPluginNode : GraphNode
   constructor()
   method knobOptions() -> string [reads]
   property addKnob: string [transient]
+  property compensate: bool
   property knobs: List<string>
   property mix: float
   property plugin: Ref<AudioPluginResource>
@@ -2105,6 +2108,7 @@ type Graph.SmoothNode : GraphNode
   property riseTime: double [s]
 type Graph.SpectralNode : StartableNode
   constructor()
+  property compensate: bool
   property overlap: int
   property size: int
   property status: Diagnostic [readonly]

@@ -55,6 +55,7 @@ public:
     setSetting(1, seconds, 0.001f, 5.0f, "release");
   }
 
+  int latency(const PhAudioProcessSetup &setup) const override;
   std::unique_ptr<PhAudioProcessor>
   createProcessor(const PhAudioProcessSetup &setup) const override;
 };
