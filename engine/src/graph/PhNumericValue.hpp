@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -112,4 +113,34 @@ PhVariant phForEachNumber(const std::array<const PhVariant *, N> &values,
   for (size_t i = 0; i < answer.size(); ++i)
     answer[i] = matched.read(i, numbers) ? work(numbers) : numbers[0];
   return matched.answer(std::move(answer));
+}
+
+// How many channels a node makes at most.
+inline constexpr int kPhMostMadeChannels = 4096;
+
+// The numbers of a node that makes them: `work(shift, index, spreads)` for each
+// of `count`, one number or channels ch1, ch2 .... `shift` is what comes in,
+// the same for all of them; where that is many numbers itself, it is one for
+// each of those, in place of `count`, and `spreads` is false.
+template <typename Work>
+PhVariant phMakeNumbers(const PhVariant &shift, int count, Work &&work) {
+  const auto finite = [](double x) { return std::isfinite(x) ? x : 0.0; };
+  if (shift.isObjectRef())
+    if (auto many = PhNumericValue::from(shift);
+        many && many->count() > 1 &&
+        many->kind != PhNumericValue::Kind::Rotation) {
+      for (size_t i = 0; i < many->count(); ++i)
+        many->numbers[i] = work(finite(many->numbers[i]), i, false);
+      return many->toVariant();
+    }
+  const auto single = PhNumericValue::from(shift);
+  const double all =
+      single && single->count() == 1 ? finite(single->numbers.front()) : 0.0;
+  if (count <= 1)
+    return PhVariant(static_cast<double>(work(all, size_t{0}, true)));
+  std::vector<double> made(static_cast<size_t>(count));
+  for (size_t i = 0; i < made.size(); ++i)
+    made[i] = work(all, i, true);
+  return PhVariant(std::make_shared<PhChannels>(
+      PhChannels::numbered(made.size()), std::move(made)));
 }

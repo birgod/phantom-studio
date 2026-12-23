@@ -897,6 +897,13 @@ type Graph.EncodePointCloudNode : GraphNode
   property intensities: bool
 type Graph.EnergyDetectorNode : VoiceDetectorNode
   constructor()
+type Graph.EnvelopeNode : GraphNode
+  constructor()
+  property attack: double [s]
+  property decay: double [s]
+  property held: bool
+  property release: double [s]
+  property sustain: double
 type Graph.EpipolarLinesNode : GraphNode
   constructor()
   property mostLines: int
@@ -1169,6 +1176,8 @@ type Graph.GroupNode : StartableNode
   constructor()
   property mode: GraphMode
   property status: Diagnostic [readonly]
+type Graph.HoldNode : GraphNode
+  constructor()
 type Graph.HttpRequestNode : RequestGraphNode
   constructor()
   property body: string
@@ -1244,6 +1253,12 @@ type Graph.InsertRowNode : GraphNode
   property columns: List<string>
   property database: Ref<DatabaseResource>
   property table: string
+type Graph.IntegrateNode : GraphNode
+  constructor()
+  property limit: IntegrateLimit
+  property max: double
+  property min: double
+  property start: double
 type Graph.JsonGetNode : GraphNode
   constructor()
   property path: string
@@ -1260,6 +1275,16 @@ type Graph.LensEncoderSensorNode : SensorNode
 type Graph.LerpNode : GraphNode
   constructor()
   property match: ChannelMatch
+type Graph.LfoNode : GraphNode
+  constructor()
+  property count: int
+  property frequency: double [Hz]
+  property max: double
+  property min: double
+  property pulseWidth: double
+  property spread: double
+  property startPhase: double
+  property waveform: SignalWaveform
 type Graph.LlmNode : RequestGraphNode
   constructor()
   property prompt: string
@@ -1350,6 +1375,15 @@ type Graph.MouseNode : GraphNode
 type Graph.NextTickNode : GraphNode
   constructor()
   property pulseCount: unsigned long [readonly]
+type Graph.NoiseNode : GraphNode
+  constructor()
+  property count: int
+  property frequency: double [Hz]
+  property max: double
+  property min: double
+  property octaves: int
+  property seed: int
+  property smooth: bool
 type Graph.NoteClipPlayerNode : GraphNode
   constructor()
   method startsAtOptions() -> string
@@ -1958,6 +1992,10 @@ type Graph.TrackPointsNode : AsyncGraphNode
   property model: Ref<Resource>
   property quality: FlowQuality
   property window: int
+type Graph.TrailNode : GraphNode
+  constructor()
+  property samples: int
+  property seconds: double [s]
 type Graph.TrainNode : AsyncGraphNode
   constructor()
   property backend: string
@@ -6001,6 +6039,7 @@ enum HttpMethod: GET=0 POST=1 PUT=2 PATCH=3 DELETE=4
 enum HumanoidBone: Hips=0 Spine=1 Chest=2 UpperChest=3 Neck=4 Head=5 LeftEye=6 RightEye=7 Jaw=8 LeftUpperLeg=9 LeftLowerLeg=10 LeftFoot=11 LeftToes=12 RightUpperLeg=13 RightLowerLeg=14 RightFoot=15 RightToes=16 LeftShoulder=17 LeftUpperArm=18 LeftLowerArm=19 LeftHand=20 RightShoulder=21 RightUpperArm=22 RightLowerArm=23 RightHand=24 LeftThumbMetacarpal=25 LeftThumbProximal=26 LeftThumbDistal=27 LeftIndexProximal=28 LeftIndexIntermediate=29 LeftIndexDistal=30 LeftMiddleProximal=31 LeftMiddleIntermediate=32 LeftMiddleDistal=33 LeftRingProximal=34 LeftRingIntermediate=35 LeftRingDistal=36 LeftLittleProximal=37 LeftLittleIntermediate=38 LeftLittleDistal=39 RightThumbMetacarpal=40 RightThumbProximal=41 RightThumbDistal=42 RightIndexProximal=43 RightIndexIntermediate=44 RightIndexDistal=45 RightMiddleProximal=46 RightMiddleIntermediate=47 RightMiddleDistal=48 RightRingProximal=49 RightRingIntermediate=50 RightRingDistal=51 RightLittleProximal=52 RightLittleIntermediate=53 RightLittleDistal=54
 enum ImageBlendMode: Normal=0 Add=1 Multiply=2 Screen=3
 enum InputScope: View=0 Application=1 System=2
+enum IntegrateLimit: None=0 Clamp=1 Loop=2 PingPong=3
 enum Joint2dType: Revolute=0 Prismatic=1 Distance=2 Weld=3 Wheel=4
 enum Key: None=0 A=4 B=5 C=6 D=7 E=8 F=9 G=10 H=11 I=12 J=13 K=14 L=15 M=16 N=17 O=18 P=19 Q=20 R=21 S=22 T=23 U=24 V=25 W=26 X=27 Y=28 Z=29 Digit1=30 Digit2=31 Digit3=32 Digit4=33 Digit5=34 Digit6=35 Digit7=36 Digit8=37 Digit9=38 Digit0=39 Enter=40 Escape=41 Backspace=42 Tab=43 Space=44 Minus=45 Equal=46 BracketLeft=47 BracketRight=48 Backslash=49 Semicolon=51 Quote=52 Backquote=53 Comma=54 Period=55 Slash=56 CapsLock=57 F1=58 F2=59 F3=60 F4=61 F5=62 F6=63 F7=64 F8=65 F9=66 F10=67 F11=68 F12=69 PrintScreen=70 ScrollLock=71 Pause=72 Insert=73 Home=74 PageUp=75 Delete=76 End=77 PageDown=78 ArrowRight=79 ArrowLeft=80 ArrowDown=81 ArrowUp=82 NumLock=83 NumpadDivide=84 NumpadMultiply=85 NumpadSubtract=86 NumpadAdd=87 NumpadEnter=88 Numpad1=89 Numpad2=90 Numpad3=91 Numpad4=92 Numpad5=93 Numpad6=94 Numpad7=95 Numpad8=96 Numpad9=97 Numpad0=98 NumpadDecimal=99 IntlBackslash=100 ContextMenu=101 NumpadEqual=103 F13=104 F14=105 F15=106 F16=107 F17=108 F18=109 F19=110 F20=111 F21=112 F22=113 F23=114 F24=115 Help=117 AudioVolumeMute=127 AudioVolumeUp=128 AudioVolumeDown=129 NumpadComma=133 IntlRo=135 KanaMode=136 IntlYen=137 Convert=138 NonConvert=139 Lang1=144 Lang2=145 ControlLeft=224 ShiftLeft=225 AltLeft=226 MetaLeft=227 ControlRight=228 ShiftRight=229 AltRight=230 MetaRight=231 MediaTrackNext=267 MediaTrackPrevious=268 MediaStop=269 MediaPlayPause=271
 enum KeyInterp: Constant=0 Linear=1 Bezier=2 Auto=3
@@ -6429,6 +6468,10 @@ node EncodePointCloudNode
   output size: number
 node EnergyDetectorNode
   output detector: voiceDetector
+node EnvelopeNode
+  input gate: any
+  input trigger: exec
+  output out: channels
 node EpipolarLinesNode
   input fundamental: tensor
   input image: image
@@ -6557,6 +6600,12 @@ node GraphOutputNode
 node GraphPartNode
 node GroupNode
   output result: any
+node HoldNode
+  input follow: bool
+  input sample: exec
+  input value: any
+  output out: any
+  output sampled: exec
 node HttpRequestNode
   input body: string
   input headers: json
@@ -6632,6 +6681,10 @@ node InsertRowNode
   output error: string
   output failed: exec
   output waiting: number
+node IntegrateNode
+  input reset: exec
+  input value: any
+  output out: any
 node InverseKinematicsNode
   input position: vec3
   input rotation: vec3
@@ -6666,6 +6719,10 @@ node LerpNode
   input a: channels
   input b: channels
   input t: channels
+  output out: channels
+node LfoNode
+  input phase: any
+  input reset: exec
   output out: channels
 node LineCrossingsNode
   output backward: exec
@@ -6777,6 +6834,10 @@ node MouseNode
 node NextTickNode
   input in: exec
   output out: exec
+node NoiseNode
+  input offset: any
+  input reset: exec
+  output out: channels
 node NoteClipPlayerNode
   output notes: events
 node NoteDurationNode
@@ -7494,6 +7555,10 @@ node TrackPointsNode
   output error: string
   output image: image
   output points: tensor
+node TrailNode
+  input reset: exec
+  input value: any
+  output samples: tensor
 node TrainNode
   input features: tensor
   input labels: tensor

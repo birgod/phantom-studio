@@ -2,13 +2,12 @@
 
 #include "core/PhColor.hpp"
 #include "core/PhString.hpp"
+#include "math/PhNoise.hpp"
 #include "math/PhVector.hpp"
 #include "reflection/PhNumberText.hpp"
 
 #include <algorithm>
-#include <bit>
 #include <cmath>
-#include <cstdint>
 #include <format>
 #include <numbers>
 
@@ -29,23 +28,6 @@ double wrap(double a, double b) {
     return 0.0;
   const double rest = std::fmod(a, b);
   return rest != 0.0 && (rest < 0.0) != (b < 0.0) ? rest + b : rest;
-}
-
-// 0 to 1, the same for the same number on every machine.
-double hashed(double x) {
-  // -0 is 0.
-  uint64_t bits = std::bit_cast<uint64_t>(x + 0.0) + 0x9e3779b97f4a7c15ull;
-  bits = (bits ^ (bits >> 30)) * 0xbf58476d1ce4e5b9ull;
-  bits = (bits ^ (bits >> 27)) * 0x94d049bb133111ebull;
-  bits ^= bits >> 31;
-  return static_cast<double>(bits >> 11) * 0x1.0p-53;
-}
-
-double noise(double x) {
-  const double cell = std::floor(x);
-  const double t = x - cell;
-  const double ease = t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
-  return std::lerp(hashed(cell), hashed(cell + 1.0), ease) * 2.0 - 1.0;
 }
 
 double smoothstep(double from, double to, double x) {
@@ -117,8 +99,8 @@ constexpr Function kFunctions[] = {
      PH_EACH(smoothstep(a[0], a[1], a[2]))},
     {"map", "x, inMin, inMax, outMin, outMax", 5, 5, Shape::Each,
      PH_EACH(a[3] + divide(a[0] - a[1], a[2] - a[1]) * (a[4] - a[3]))},
-    {"random", "seed", 1, 1, Shape::Each, PH_EACH(hashed(a[0]))},
-    {"noise", "x", 1, 1, Shape::Each, PH_EACH(noise(a[0]))},
+    {"random", "seed", 1, 1, Shape::Each, PH_EACH(PhNoise::random(a[0]))},
+    {"noise", "x", 1, 1, Shape::Each, PH_EACH(PhNoise::smooth(a[0]))},
     {"vec2", "x, y", 1, 2, Shape::Build},
     {"vec3", "x, y, z", 1, 3, Shape::Build},
     {"vec4", "x, y, z, w", 1, 4, Shape::Build},

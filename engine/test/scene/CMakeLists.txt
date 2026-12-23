@@ -527,6 +527,18 @@ set_target_properties(PhChannelNodesTest PROPERTIES
 
 ph_gtest_discover_tests(PhChannelNodesTest)
 
+add_executable(PhMotionNodesTest ${CMAKE_CURRENT_SOURCE_DIR}/PhMotionNodesTest.cpp)
+
+target_link_libraries(PhMotionNodesTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhMotionNodesTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhMotionNodesTest)
+
 add_executable(PhCallMethodNodeTest ${CMAKE_CURRENT_SOURCE_DIR}/PhCallMethodNodeTest.cpp)
 
 target_link_libraries(PhCallMethodNodeTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
