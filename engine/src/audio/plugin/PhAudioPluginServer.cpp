@@ -1,9 +1,11 @@
 #include "audio/plugin/PhAudioPluginServer.hpp"
 
 #include "PhEngine.hpp"
+#include "audio/plugin/PhAudioPluginLooker.hpp"
 #include "core/PhLog.hpp"
 #include "core/PhProviderServer.hpp"
 #include "os/PhFilePath.hpp"
+#include "plugin/PhPluginServer.hpp"
 #include "reflection/PhReflection.hpp"
 
 #include <algorithm>
@@ -30,6 +32,23 @@ struct PhAudioPluginServer::Impl {
                   : std::vector<std::shared_ptr<PhAudioPluginFormat>>{};
   }
 
+  // For a format one of our plugins brings: another process can load that too.
+  static std::unique_ptr<PhAudioPluginLooker>
+  elsewhere(const PhAudioPluginFormat &format) {
+    const auto *plugins = PhEngine::instance().findSubsystem<PhPluginServer>();
+    const auto *server = providers();
+    if (!format.runsThemToLook() || !plugins || !server)
+      return nullptr;
+    const std::string owner = server->getOwner(
+        std::string(PhAudioPluginFormat::kKind), format.name());
+    const std::string bundle =
+        owner.empty() ? std::string() : plugins->bundleDir(owner);
+    if (bundle.empty())
+      return nullptr;
+    return std::make_unique<PhAudioPluginLooker>(
+        format.name(), bundle, PhFilePath::resolve("cache://audio-plugins"));
+  }
+
   // Its code is about to go, and with it what it made.
   void drop(const std::string &format) {
     library->drop(format);
@@ -44,8 +63,8 @@ PhAudioPluginServer::~PhAudioPluginServer() = default;
 
 bool PhAudioPluginServer::initialize() {
   _impl->mainThread = std::this_thread::get_id();
-  _impl->library =
-      std::make_unique<PhAudioPluginLibrary>(PhFilePath::localRoot());
+  _impl->library = std::make_unique<PhAudioPluginLibrary>(
+      PhFilePath::localRoot(), Impl::elsewhere);
   if (auto *providers = Impl::providers())
     _impl->removing = providers->removed().connect(
         [this](const PhProviderRemovedEvent &gone) {
@@ -78,11 +97,9 @@ void PhAudioPluginServer::update() {
     if (_impl->looked)
       _impl->library->look(Impl::all(), false);
   }
-  // One a time: the rest of the program goes on in between.
-  if (_impl->library->isLooking()) {
-    _impl->library->step();
-    changed = true;
-  }
+  // One at a time: the rest of the program goes on in between.
+  if (_impl->library->isLooking())
+    changed |= _impl->library->step();
 
   // Closed here, whichever thread let go of it last.
   std::erase_if(_impl->instances,
@@ -152,6 +169,14 @@ PhAudioPluginServer::open(const std::string &key,
   const auto info = _impl->library->find(key);
   if (!info) {
     why = "it is not installed on this computer";
+    // Or it is, and is one of these.
+    std::string refused;
+    for (const std::string &path : _impl->library->refused())
+      refused += (refused.empty() ? "" : ", ") +
+                 PhFilePath::toUtf8(PhFilePath::fromUtf8(path).filename());
+    if (!refused.empty())
+      why +=
+          std::format(", or did not let itself be looked into ({})", refused);
     return nullptr;
   }
   auto *providers = Impl::providers();

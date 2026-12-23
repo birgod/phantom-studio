@@ -4,18 +4,23 @@
 #include "reflection/PhApi.hpp"
 
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
 #include <vector>
+
+class PhAudioPluginLooker;
 
 /**
  * @brief The plugins of this machine
  *
  * Found by looking into each, which runs its code. So each is looked into once,
  * one at a time (step()), and what it said is kept in a file until it is
- * another. One that took the program down with it is known the next time by a
- * mark that was left, and let be until it is asked for again.
+ * another. That is done in a process of its own where there is one to be had
+ * (PhAudioPluginLooker): one that takes that down, or does not come back, is
+ * let be until it is asked for again. So is one that took down this program,
+ * which is known the next time by a mark that was left.
  *
  * Looking is for the main thread, asking for any.
  */
@@ -25,22 +30,28 @@ private:
   std::unique_ptr<Impl> _impl;
 
 public:
+  // Who looks into the plugins of a format; null when that is done here.
+  using Elsewhere = std::function<std::unique_ptr<PhAudioPluginLooker>(
+      const PhAudioPluginFormat &)>;
+
   // What it knows is kept in `folder`.
-  explicit PhAudioPluginLibrary(std::filesystem::path folder);
+  explicit PhAudioPluginLibrary(std::filesystem::path folder,
+                                Elsewhere elsewhere = {});
   ~PhAudioPluginLibrary();
 
   // By name.
   std::vector<PhAudioPluginInfo> all() const;
   // By PhAudioPluginInfo::key().
   std::optional<PhAudioPluginInfo> find(const std::string &key) const;
-  // The files that took the program down.
+  // The files that did not let themselves be looked into.
   std::vector<std::string> refused() const;
 
   // Looks for what there is; into those that are new or, `again`, that were
   // refused.
   void look(std::vector<std::shared_ptr<PhAudioPluginFormat>> formats,
             bool again);
-  // Into the next one. False when there was none.
+  // Goes on with it, without waiting. True when it is through with another
+  // one.
   bool step();
   bool isLooking() const;
   // How many are still to be looked into.

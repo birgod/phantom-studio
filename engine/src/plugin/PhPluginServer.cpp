@@ -1143,6 +1143,14 @@ PhPluginServer::loadBundle(const std::string &bundleDir) {
   return plugin ? plugin->instance : nullptr;
 }
 
+std::shared_ptr<PhPlugin>
+PhPluginServer::loadOnly(const std::string &bundleDir) {
+  // As a project that lists none would have it.
+  _impl->project = {};
+  _impl->project.format = PhPluginSettings::kFormat;
+  return loadBundle(bundleDir);
+}
+
 void PhPluginServer::unloadPlugin(const std::string &id) {
   auto it = std::ranges::find(_impl->plugins, id, Impl::idOf);
   if (it == _impl->plugins.end())

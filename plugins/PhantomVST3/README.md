@@ -20,6 +20,8 @@ Plugins are looked for where the format says:
 | Windows | `%COMMONPROGRAMFILES%\VST3`, `%LOCALAPPDATA%\Programs\Common\VST3` |
 | Linux | `~/.vst3`, `/usr/lib/vst3`, `/usr/local/lib/vst3` |
 
+Each is looked into once, by a program of its own that runs beside Phantom Studio (`PhantomRuntime`). One that crashes or hangs there is left out, and tried again by **Find Plugins**. A plugin that is played runs in Phantom Studio itself.
+
 ## Not supported
 
 - VST2 plugins: the format can no longer be licensed.

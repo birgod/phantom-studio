@@ -2,14 +2,23 @@
 
 #include <PhEngine.hpp>
 #include <audio/plugin/PhAudioPluginInstance.hpp>
+#include <audio/plugin/PhAudioPluginLibrary.hpp>
+#include <audio/plugin/PhAudioPluginLooker.hpp>
 #include <audio/plugin/PhAudioPluginModule.hpp>
+#include <audio/plugin/PhAudioPluginServer.hpp>
+#include <os/PhEnvironment.hpp>
+#include <os/PhFilePath.hpp>
 #include "PhClapFormat.hpp"
 
+#include <chrono>
 #include <cmath>
 #include <cstring>
+#include <filesystem>
 #include <map>
 #include <memory>
 #include <string>
+#include <thread>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -134,6 +143,135 @@ TEST_F(PhantomCLAPTest, AFileIsLookedInto) {
   info.id = "test.none";
   EXPECT_EQ(format.open(info, host, why), nullptr);
   EXPECT_FALSE(why.empty());
+}
+
+// Copies of the plugin by these names, looked into as the engine does it.
+class LookedInto {
+private:
+  std::filesystem::path _folder;
+
+public:
+  std::unique_ptr<PhAudioPluginLibrary> library;
+  int found = 0;
+
+  LookedInto(const std::string &plugin, const std::vector<std::string> &names,
+             const std::string &program = PhAudioPluginLooker::defaultProgram(),
+             const std::string &bundle = "CLAP")
+      : _folder(
+            std::filesystem::temp_directory_path() /
+            (std::string("PhantomCLAPTest_") +
+             ::testing::UnitTest::GetInstance()->current_test_info()->name())) {
+    namespace fs = std::filesystem;
+    fs::remove_all(_folder);
+    fs::create_directories(_folder / "plugins");
+    for (const std::string &name : names)
+      fs::copy(PhFilePath::fromUtf8(plugin),
+               _folder / "plugins" / (name + ".clap"),
+               fs::copy_options::recursive);
+    library = std::make_unique<PhAudioPluginLibrary>(
+        _folder, [=, this](const PhAudioPluginFormat &format) {
+          auto looker = std::make_unique<PhAudioPluginLooker>(
+              format.name(),
+              PhFilePath::toUtf8(PhFilePath::exeRoot() / "plugins" / bundle),
+              _folder / "own", program);
+          looker->setPatience(std::chrono::seconds(5));
+          return looker;
+        });
+    library->look({std::make_shared<PhClapFormat>(std::vector<std::string>{
+                      PhFilePath::toUtf8(_folder / "plugins")})},
+                  false);
+    EXPECT_EQ(library->left(), names.size());
+    const auto until =
+        std::chrono::steady_clock::now() + std::chrono::minutes(2);
+    while (library->isLooking() && std::chrono::steady_clock::now() < until) {
+      found += library->step();
+      std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    EXPECT_FALSE(library->isLooking());
+  }
+  ~LookedInto() {
+    library.reset();
+    std::filesystem::remove_all(_folder);
+  }
+  std::vector<std::string> refused() const {
+    std::vector<std::string> names;
+    for (const std::string &path : library->refused())
+      names.push_back(std::filesystem::path(path).stem().string());
+    return names;
+  }
+};
+
+TEST_F(PhantomCLAPTest, OneThatCrashesOrHangsTakesNothingDownWithIt) {
+  const LookedInto looked(path, {"A Crash", "B Hang", "C"});
+  EXPECT_EQ(looked.found, 3);
+  EXPECT_EQ(looked.refused(), (std::vector<std::string>{"A Crash", "B Hang"}));
+  const auto all = looked.library->all();
+  ASSERT_EQ(all.size(), 3u);
+  const auto gain = looked.library->find("CLAP:test.gain");
+  ASSERT_TRUE(gain);
+  EXPECT_EQ(gain->name, "Gain");
+  EXPECT_EQ(gain->vendor, "Test");
+  EXPECT_EQ(gain->version, "1.2");
+  EXPECT_EQ(std::filesystem::path(gain->path).stem(), "C");
+}
+
+TEST_F(PhantomCLAPTest, OneAfterAnotherIsLookedIntoByOneProcess) {
+  const LookedInto looked(path, {"A", "B Crash", "C"});
+  EXPECT_EQ(looked.found, 3);
+  EXPECT_EQ(looked.refused(), std::vector<std::string>{"B Crash"});
+  EXPECT_EQ(looked.library->all().size(), 3u) << "the same three, twice";
+}
+
+TEST_F(PhantomCLAPTest, WithoutAnotherProcessTheyAreLookedIntoHere) {
+  for (const auto &[program, bundle] :
+       {std::pair<std::string, std::string>{"/no/such/program", "CLAP"},
+        {PhAudioPluginLooker::defaultProgram(), "None"}}) {
+    const LookedInto looked(path, {"A", "B"}, program, bundle);
+    EXPECT_EQ(looked.found, 2);
+    EXPECT_TRUE(looked.refused().empty());
+    EXPECT_EQ(looked.library->all().size(), 3u);
+  }
+}
+
+// The whole of it: the engine, with this plugin in it.
+TEST_F(PhantomCLAPTest, TheEngineOutlivesWhatItLooksInto) {
+  namespace fs = std::filesystem;
+  const fs::path folder =
+      fs::temp_directory_path() / "PhantomCLAPTest_TheEngine";
+  fs::remove_all(folder);
+  const fs::path file = PhFilePath::fromUtf8(path);
+  for (const char *name : {"A Crash.clap", "B.clap"}) {
+    fs::create_directories(folder / "plugins");
+    fs::copy(file, folder / "plugins" / name, fs::copy_options::recursive);
+  }
+  const std::string before = PhEnvironment::get("CLAP_PATH").value_or("");
+  PhEnvironment::set("CLAP_PATH", PhFilePath::toUtf8(folder / "plugins"));
+  auto &engine = PhEngine::instance();
+  PhEngineConfig config;
+  config.userDir = PhFilePath::toUtf8(folder / "user");
+  config.display = PhEngineDisplay::Off;
+  config.gpu = PhEngineGpu::Off;
+  ASSERT_TRUE(engine.initialize(config));
+  {
+    auto &server = engine.getSubsystem<PhAudioPluginServer>();
+    ASSERT_TRUE(server.hasFormat("CLAP"));
+    server.look();
+    const auto until =
+        std::chrono::steady_clock::now() + std::chrono::minutes(2);
+    while (server.isLooking() && std::chrono::steady_clock::now() < until) {
+      engine.update();
+      std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    EXPECT_TRUE(server.library().find("CLAP:test.gain"));
+    EXPECT_EQ(server.library().refused().size(), 1u);
+    std::string why;
+    EXPECT_EQ(server.open("CLAP:test.none", {}, why), nullptr);
+    EXPECT_NE(why.find("A Crash.clap"), std::string::npos) << why;
+    EXPECT_NE(server.open("CLAP:test.gain", {}, why), nullptr) << why;
+  }
+  engine.finalize();
+  PhEnvironment::set("CLAP_PATH", before);
+  fs::remove_all(folder);
 }
 
 TEST_F(PhantomCLAPTest, AnEffectWorksOnTheSound) {

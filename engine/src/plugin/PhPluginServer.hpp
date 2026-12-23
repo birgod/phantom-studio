@@ -167,6 +167,9 @@ public:
 
   // Discovers, resolves and loads one bundle by path, whatever a project says.
   std::shared_ptr<PhPlugin> loadBundle(const std::string &bundleDir);
+  // The same, and of those beside it only what it needs: for a process started
+  // for that one alone.
+  std::shared_ptr<PhPlugin> loadOnly(const std::string &bundleDir);
 
   // Unpacks a .phplugin into local://plugins and loads it, as enabling one
   // does. Fails when the archive is not one bundle, has no binary for this

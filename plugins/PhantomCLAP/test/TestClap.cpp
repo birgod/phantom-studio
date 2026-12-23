@@ -3,9 +3,13 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <set>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <clap/clap.h>
@@ -443,6 +447,14 @@ CLAP_EXPORT int phTestFiles() { return g_files; }
 CLAP_EXPORT const clap_plugin_entry clap_entry{
     CLAP_VERSION,
     [](const char *path) {
+      // Copies of it that are up to no good, by their names.
+      if (path && std::strstr(path, "Crash.clap")) {
+        std::printf("about to crash\n");
+        std::fflush(stdout);
+        std::abort();
+      }
+      while (path && std::strstr(path, "Hang.clap"))
+        std::this_thread::sleep_for(std::chrono::seconds(1));
       ++g_files;
       return path != nullptr && *path != '\0';
     },

@@ -1,5 +1,6 @@
 #include "audio/plugin/PhAudioPluginLibrary.hpp"
 
+#include "audio/plugin/PhAudioPluginLooker.hpp"
 #include "core/PhLog.hpp"
 #include "os/PhAtomicFile.hpp"
 #include "os/PhFilePath.hpp"
@@ -12,6 +13,7 @@
 #include <mutex>
 #include <set>
 #include <system_error>
+#include <utility>
 
 #include <nlohmann/json.hpp>
 
@@ -85,6 +87,7 @@ std::string written(const Places &places) {
 struct PhAudioPluginLibrary::Impl {
   fs::path file;
   fs::path mark;
+  Elsewhere elsewhere;
 
   mutable std::mutex mutex;
   Places places;
@@ -95,7 +98,52 @@ struct PhAudioPluginLibrary::Impl {
     PhAudioPluginCandidate candidate;
   };
   std::deque<Next> next;
+  std::optional<Next> now;                     // that `looker` is at
+  std::unique_ptr<PhAudioPluginLooker> looker; // of the last format
+  std::string lookerOf;
   bool changed = false;
+
+  // Whoever looks into those of `format`, or null.
+  PhAudioPluginLooker *lookerFor(const PhAudioPluginFormat &format) {
+    if (lookerOf != format.name()) {
+      looker = elsewhere ? elsewhere(format) : nullptr;
+      lookerOf = format.name();
+    }
+    return looker && !looker->isUnable() ? looker.get() : nullptr;
+  }
+  void letGo() {
+    now.reset();
+    looker.reset();
+    lookerOf.clear();
+  }
+
+  std::vector<PhAudioPluginInfo> lookHere(const PhAudioPluginLibrary &library,
+                                          const Next &one) const {
+    const Mark mark(library, one.format->name() + "\n" + one.candidate.path +
+                                 "\n" + one.candidate.stamp);
+    try {
+      return one.format->look(one.candidate.path);
+    } catch (const std::exception &error) {
+      PH_LOG_WARN("Audio plugins: {}: {}", one.candidate.path, error.what());
+    }
+    return {};
+  }
+  void keep(const Next &one, Seen seen) {
+    seen.stamp = one.candidate.stamp;
+    for (PhAudioPluginInfo &info : seen.plugins) {
+      info.format = one.format->name();
+      info.path = one.candidate.path;
+    }
+    {
+      std::lock_guard lock(mutex);
+      places[one.format->name()][one.candidate.path] = std::move(seen);
+    }
+    changed = true;
+    if (next.empty()) {
+      save();
+      letGo();
+    }
+  }
 
   void save() {
     std::string text;
@@ -108,8 +156,9 @@ struct PhAudioPluginLibrary::Impl {
   }
 };
 
-PhAudioPluginLibrary::PhAudioPluginLibrary(fs::path folder)
+PhAudioPluginLibrary::PhAudioPluginLibrary(fs::path folder, Elsewhere elsewhere)
     : _impl(std::make_unique<Impl>()) {
+  _impl->elsewhere = std::move(elsewhere);
   std::error_code error;
   fs::create_directories(folder, error);
   _impl->file = folder / "audio-plugins.json";
@@ -184,6 +233,7 @@ std::vector<std::string> PhAudioPluginLibrary::refused() const {
 void PhAudioPluginLibrary::look(
     std::vector<std::shared_ptr<PhAudioPluginFormat>> formats, bool again) {
   _impl->next.clear();
+  _impl->letGo(); // what it was at is among them again
   for (const auto &format : formats) {
     const auto candidates = format->candidates();
     std::lock_guard lock(_impl->mutex);
@@ -206,45 +256,51 @@ void PhAudioPluginLibrary::look(
 }
 
 bool PhAudioPluginLibrary::step() {
-  if (_impl->next.empty()) {
-    if (_impl->changed)
-      _impl->save();
-    return false;
+  if (!_impl->now) {
+    if (_impl->next.empty()) {
+      if (_impl->changed)
+        _impl->save();
+      return false;
+    }
+    _impl->now = std::move(_impl->next.front());
+    _impl->next.pop_front();
+    if (auto *looker = _impl->lookerFor(*_impl->now->format))
+      looker->look(_impl->now->candidate.path);
   }
-  const Impl::Next next = std::move(_impl->next.front());
-  _impl->next.pop_front();
+
   Seen seen;
-  seen.stamp = next.candidate.stamp;
-  {
-    const Mark mark(*this, next.format->name() + "\n" + next.candidate.path +
-                               "\n" + next.candidate.stamp);
-    try {
-      seen.plugins = next.format->look(next.candidate.path);
-    } catch (const std::exception &error) {
-      PH_LOG_WARN("Audio plugins: {}: {}", next.candidate.path, error.what());
+  if (auto *looker = _impl->lookerFor(*_impl->now->format)) {
+    auto found = looker->poll();
+    if (!found && !looker->isUnable())
+      return false;
+    if (found) {
+      seen.refused = !found->survived;
+      seen.plugins = std::move(found->plugins);
+      if (seen.refused)
+        PH_LOG_WARN("Audio plugins: {} is let be: {}",
+                    _impl->now->candidate.path, found->why);
+      const Impl::Next one = std::move(*std::exchange(_impl->now, {}));
+      _impl->keep(one, std::move(seen));
+      return true;
     }
   }
-  for (PhAudioPluginInfo &info : seen.plugins) {
-    info.format = next.format->name();
-    info.path = next.candidate.path;
-  }
-  {
-    std::lock_guard lock(_impl->mutex);
-    _impl->places[next.format->name()][next.candidate.path] = std::move(seen);
-  }
-  _impl->changed = true;
-  if (_impl->next.empty())
-    _impl->save();
+  const Impl::Next one = std::move(*std::exchange(_impl->now, {}));
+  seen.plugins = _impl->lookHere(*this, one);
+  _impl->keep(one, std::move(seen));
   return true;
 }
 
-bool PhAudioPluginLibrary::isLooking() const { return !_impl->next.empty(); }
-size_t PhAudioPluginLibrary::left() const { return _impl->next.size(); }
+bool PhAudioPluginLibrary::isLooking() const { return left() > 0; }
+size_t PhAudioPluginLibrary::left() const {
+  return _impl->next.size() + (_impl->now ? 1 : 0);
+}
 
 void PhAudioPluginLibrary::drop(const std::string &format) {
   std::erase_if(_impl->next, [&](const Impl::Next &next) {
     return next.format->name() == format;
   });
+  if (_impl->lookerOf == format)
+    _impl->letGo();
 }
 
 PhAudioPluginLibrary::Mark::Mark(const PhAudioPluginLibrary &library,

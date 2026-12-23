@@ -22,6 +22,8 @@ Plugins are looked for where the format says:
 
 and in the folders of the `CLAP_PATH` environment variable.
 
+Each is looked into once, by a program of its own that runs beside Phantom Studio (`PhantomRuntime`). One that crashes or hangs there is left out, and tried again by **Find Plugins**. A plugin that is played runs in Phantom Studio itself.
+
 ## Not supported
 
 - A plugin's own window on Linux. Its knobs are in the inspector.

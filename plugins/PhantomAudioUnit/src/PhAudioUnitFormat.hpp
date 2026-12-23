@@ -15,4 +15,5 @@ public:
   std::unique_ptr<PhAudioPlugin> open(const PhAudioPluginInfo &info,
                                       PhAudioPluginHost &host,
                                       std::string &why) override;
+  bool runsThemToLook() const override { return false; }
 };

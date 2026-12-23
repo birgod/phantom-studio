@@ -37,6 +37,12 @@
 //                                          into this machine's plugins (the
 //                                          user folder), and stop: where no
 //                                          editor is there to install them
+//   PhantomRuntime --look-into-audio-plugins <bundle> <folder>
+//                                          not for a person: what a program of
+//                                          ours starts to look into the audio
+//                                          plugins of this computer, so that
+//                                          one that crashes takes down no more
+//                                          than this (PhAudioPluginLooker)
 //
 // Without a project it opens the one an export put beside it (project/).
 // Exit codes: 0 stopped as asked (or installed, or rendered), 1 could not
@@ -44,6 +50,7 @@
 
 #include <PhEngine.hpp>
 #include <ai/PhMcpServer.hpp>
+#include <audio/plugin/PhAudioPluginLooker.hpp>
 #include <core/PhLog.hpp>
 #include <os/PhFilePath.hpp>
 #include <os/PhProcess.hpp>
@@ -385,6 +392,8 @@ void finished() {
 } // namespace
 
 int main(int argc, char *argv[]) {
+  if (argc == 4 && std::string(argv[1]) == PhAudioPluginLooker::kFlag)
+    return PhAudioPluginLooker::serve(argv[2], argv[3]);
   Arguments arguments;
   if (!parse(argc, argv, arguments)) {
     printUsage();

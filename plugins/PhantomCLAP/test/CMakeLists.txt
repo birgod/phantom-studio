@@ -33,5 +33,7 @@ set_target_properties(PhantomCLAPTest PROPERTIES
 # The test compiles the plugin's sources rather than linking the module (a
 # Windows plugin exports nothing).
 add_dependencies(PhantomCLAPTest PhantomCLAP PhTestClap)
+# Looks into plugins for it.
+add_dependencies(PhantomCLAPTest PhantomRuntime)
 
 ph_gtest_discover_tests(PhantomCLAPTest)

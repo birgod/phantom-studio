@@ -171,7 +171,7 @@ struct PhAudioPluginCandidate {
 /**
  * @brief A kind of plugin
  *
- * On the main thread. looking into one runs its code, which may take a while,
+ * On the main thread. Looking into one runs its code, which may take a while,
  * or the whole program down with it.
  */
 class PH_API PhAudioPluginFormat : public PhProvider {
@@ -185,6 +185,9 @@ public:
   virtual std::unique_ptr<PhAudioPlugin> open(const PhAudioPluginInfo &info,
                                               PhAudioPluginHost &host,
                                               std::string &why) = 0;
+  // Whether look() runs any code of theirs. If so it is asked in a process of
+  // its own where that can be (PhAudioPluginLooker), by another of this format.
+  virtual bool runsThemToLook() const { return true; }
 
   // Those in `folders` (and the folders in them) whose name ends in
   // `extension`, files or bundles.
