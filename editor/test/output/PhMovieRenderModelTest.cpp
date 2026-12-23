@@ -247,6 +247,9 @@ TEST_F(PhMovieRenderModelTest, AFileChosenInOneProjectIsNotAnothers) {
 int main(int argc, char **argv) {
   qputenv("QT_QPA_PLATFORM", "offscreen");
   qputenv("QT_QUICK_BACKEND", "software");
+  // Not the system's own: that of macOS draws with a window's help, and there
+  // is none.
+  qputenv("QT_QUICK_CONTROLS_STYLE", "Basic");
   ::testing::InitGoogleTest(&argc, argv);
   QApplication app(argc, argv);
   return RUN_ALL_TESTS();
