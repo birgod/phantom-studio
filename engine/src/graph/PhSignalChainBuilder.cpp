@@ -170,8 +170,12 @@ PhSignalRole roleOf(PhGraphNode *node) {
 }
 
 bool isListener(PhGraphNode *node) {
-  auto *signal = dynamic_cast<PhSignalGraphNode *>(node);
-  return signal && signal->isListener();
+  if (auto *signal = dynamic_cast<PhSignalGraphNode *>(node))
+    return signal->isListener();
+  // One folded into a group makes that one.
+  const auto *group = dynamic_cast<PhContainerNode *>(node);
+  return group && withinOf(*group) == Within::Folded &&
+         std::ranges::any_of(group->container().nodes(), isListener);
 }
 
 // The width of each buffer the node writes. `widest` is that of the widest
@@ -388,13 +392,14 @@ bool playsTo(PhGraphNode *node, const std::string &bus) {
   return output ? output->bus() == bus : bus.empty();
 }
 
-// The nodes themselves, for what is asked of a graph every frame.
+// The nodes themselves, for what is asked of a graph every frame; and a group
+// that is folded, as one of them.
 template <typename Each>
 void eachSignalNode(const PhGraphContainer &container, Each &&each) {
   for (PhGraphNode *node : container.nodes())
     if (const PhContainerNode *group = asSpliced(node))
       eachSignalNode(group->container(), each);
-    else if (dynamic_cast<PhSignalGraphNode *>(node))
+    else if (dynamic_cast<PhSignalGraphNode *>(node) || isListener(node))
       each(node);
 }
 

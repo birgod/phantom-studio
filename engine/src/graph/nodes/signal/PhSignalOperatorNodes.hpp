@@ -1,7 +1,12 @@
 #pragma once
 
+#include "core/PhDiagnostic.hpp"
+#include "core/PhRef.hpp"
 #include "graph/PhSignalExpressionNode.hpp"
+#include "graph/PhSignalTable.hpp"
 #include "reflection/PhApi.hpp"
+
+class PhTableResource;
 
 // The per-sample operators, which work by themselves and are what a signal
 // group is built out of.
@@ -180,5 +185,72 @@ public:
   std::shared_ptr<const std::atomic<float>> liveValue() const override {
     return _value;
   }
+  uint64_t processorSignature() const override;
+};
+
+// What reads and writes the rows of a Table: whatever one writes, all that have
+// the same column read at once.
+class PH_API PhSignalRowsNode : public PhSignalExpressionNode {
+private:
+  PhSignalTable _table;
+  bool _wrap = true;
+  PhStatus _status{this};
+
+protected:
+  PhSignalRowsNode();
+
+  void onStart() override;
+  void onStop() override;
+
+public:
+  PhRef<PhTableResource> table() const { return _table.table(); }
+  void setTable(PhRef<PhTableResource> table);
+  const std::string &column() const { return _table.column(); }
+  void setColumn(const std::string &column);
+  std::string columnOptions() const { return _table.columnOptions(); }
+  // The last row is followed by the first; off, there is nothing beyond.
+  bool wrap() const { return _wrap; }
+  void setWrap(bool wrap);
+
+  PhDiagnostic status() const { return _status.get(); }
+
+  void process() override;
+
+  float immediate() const override { return _wrap ? 1.0f : 0.0f; }
+  std::shared_ptr<PhAudioTable> rows() const override;
+  uint64_t processorSignature() const override;
+};
+
+// What is in a row, and between two of them on the line from one to the other.
+class PH_API PhSignalReadRowNode : public PhSignalRowsNode {
+public:
+  PhSignalReadRowNode();
+
+  PhAudioOp expressionOp() const override { return PhAudioOp::TableRead; }
+  int operandCount() const override { return 1; }
+};
+
+// Puts what comes in into a row, or adds it to what is there, for as long as
+// the gate is above 0. In a group everything else has read by then, but for
+// what waits for `out`.
+class PH_API PhSignalWriteRowNode : public PhSignalRowsNode {
+private:
+  bool _adds = false;
+
+public:
+  PhSignalWriteRowNode();
+
+  bool adds() const { return _adds; }
+  void setAdds(bool adds);
+
+  PhAudioOp expressionOp() const override {
+    return _adds ? PhAudioOp::TableAdd : PhAudioOp::TableWrite;
+  }
+  int operandCount() const override { return 3; }
+  // Always, with no gate.
+  float unwired(int operand) const override {
+    return operand == 2 ? 1.0f : 0.0f;
+  }
+  bool isListener() const override { return true; }
   uint64_t processorSignature() const override;
 };

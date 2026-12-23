@@ -7,6 +7,8 @@
 #include <atomic>
 #include <memory>
 
+class PhAudioTable;
+
 /**
  * @brief One per-sample operation, drawn as a node
  *
@@ -33,6 +35,10 @@ public:
   virtual std::shared_ptr<const std::atomic<float>> liveValue() const {
     return nullptr;
   }
+  // The rows it reads or writes, of an operation that does.
+  virtual std::shared_ptr<PhAudioTable> rows() const { return nullptr; }
+  // What an operand is with nothing wired to it.
+  virtual float unwired(int /*operand*/) const { return 0.0f; }
 
   std::unique_ptr<PhAudioProcessor>
   createProcessor(const PhAudioProcessSetup &setup) const override;

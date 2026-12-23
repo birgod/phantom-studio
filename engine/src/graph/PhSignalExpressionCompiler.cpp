@@ -46,6 +46,13 @@ const PhGraphPort *signalInputOf(const PhGraphNode *node) {
   return nullptr;
 }
 
+bool isWriting(PhAudioOp op) {
+  return op == PhAudioOp::TableWrite || op == PhAudioOp::TableAdd;
+}
+bool isOfRows(PhAudioOp op) {
+  return op == PhAudioOp::TableRead || isWriting(op);
+}
+
 int remember(PhAudioExpressionProgram &program,
              const PhSignalExpressionNode &node, int size) {
   const int first = program.memorySlotCount;
@@ -61,6 +68,15 @@ void emit(PhAudioExpressionProgram &program,
           const PhSignalExpressionNode &node, std::vector<int> operands,
           int result) {
   operands.resize(3, -1);
+  for (int i = 0; i < node.operandCount(); ++i)
+    if (auto &operand = operands[static_cast<size_t>(i)];
+        operand < 0 && node.unwired(i) != 0.0f) {
+      PhAudioInstruction number;
+      number.op = PhAudioOp::Constant;
+      number.immediate = node.unwired(i);
+      number.result = operand = program.registerCount++;
+      body.push_back(number);
+    }
 
   // A number set while it runs is added to what comes in first.
   if (auto live = node.liveValue()) {
@@ -94,6 +110,15 @@ void emit(PhAudioExpressionProgram &program,
     op.index = remember(program, node, size);
   if (op.op == PhAudioOp::Noise)
     op.seed = program.memories.back().key;
+  if (isOfRows(op.op)) {
+    op.index = -1;
+    if (auto rows = node.rows()) {
+      const auto known = std::ranges::find(program.tables, rows);
+      op.index = static_cast<int>(known - program.tables.begin());
+      if (known == program.tables.end())
+        program.tables.push_back(std::move(rows));
+    }
+  }
   body.push_back(op);
 }
 
@@ -185,6 +210,12 @@ PhSignalExpressionBuild compile(const PhGraphContainer &container,
   for (const PhSignalExpressionNode *node : nodes)
     if (node->expressionOp() != PhAudioOp::DelayRead)
       pending.push_back(node);
+  // What writes rows comes as late as it can: whatever does not wait for what
+  // it gives reads them as they were a sample ago, wherever it is in the patch.
+  std::ranges::stable_partition(pending,
+                                [](const PhSignalExpressionNode *node) {
+                                  return !isWriting(node->expressionOp());
+                                });
 
   while (!pending.empty()) {
     bool progressed = false;
@@ -321,6 +352,7 @@ phSignalOperatorProgram(const PhSignalExpressionNode &node) {
       PhAudioInstruction in;
       in.op = PhAudioOp::Input;
       in.index = static_cast<int>(operands.size());
+      in.immediate = node.unwired(in.index);
       in.result = program.registerCount++;
       operands.push_back(in.result);
       body.push_back(in);

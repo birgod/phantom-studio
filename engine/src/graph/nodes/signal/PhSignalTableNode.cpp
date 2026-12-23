@@ -1,43 +1,38 @@
 #include "graph/nodes/signal/PhSignalTableNode.hpp"
 
 #include "audio/dsp/PhAudioMath.hpp"
+#include "audio/dsp/PhAudioTable.hpp"
 #include "graph/PhGraphMeta.hpp"
+#include "graph/PhSignalTable.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/control/PhTableResource.hpp"
 
 #include <algorithm>
-#include <atomic>
 #include <cmath>
 #include <utility>
-#include <vector>
 
 namespace {
 
-// The numbers of the column. The node writes into them while they are read: one
-// is the old or the new one, never half of each, which is all a sound needs.
-// Another length of them is another of these.
-using Cells = std::vector<std::atomic<float>>;
-
 class TableProcessor : public PhAudioProcessor {
 private:
-  std::shared_ptr<const Cells> _cells;
+  std::shared_ptr<const PhAudioTable> _cells;
 
   float at(int64_t row, bool wrap) const {
-    const auto count = static_cast<int64_t>(_cells->size());
+    const int64_t count = _cells->count();
     row = wrap ? (row % count + count) % count
                : std::clamp<int64_t>(row, 0, count - 1);
-    return (*_cells)[static_cast<size_t>(row)].load(std::memory_order_relaxed);
+    return _cells->at(row);
   }
 
 public:
-  explicit TableProcessor(std::shared_ptr<const Cells> cells)
+  explicit TableProcessor(std::shared_ptr<const PhAudioTable> cells)
       : _cells(std::move(cells)) {}
 
   void process(const PhAudioProcessBlock &block) override {
     const PhAudioPort in = block.inputPort(0);
     const bool wrap = phParameter(block, 0) != 0.0f;
     const bool smooth = phParameter(block, 1) != 0.0f;
-    const double count = static_cast<double>(_cells->size());
+    const double count = static_cast<double>(_cells->count());
     for (int c = 0; c < block.outputChannels; ++c) {
       const float *place = phPinChannel(block, in, c);
       for (int f = 0; f < block.frames; ++f) {
@@ -70,13 +65,8 @@ public:
 struct PhSignalTableNode::Impl {
   explicit Impl(PhSignalTableNode *node) : status(node) {}
 
-  PhRef<PhTableResource> table;
-  std::string column;
+  PhSignalTable table;
   PhStatus status;
-
-  std::shared_ptr<Cells> cells; // null: nothing to read
-  uint64_t generation = 0;      // of the cells
-  uint64_t seen = 0;
 };
 
 PhSignalTableNode::PhSignalTableNode()
@@ -91,78 +81,54 @@ PhSignalTableNode::PhSignalTableNode()
 PhSignalTableNode::~PhSignalTableNode() = default;
 
 PhRef<PhTableResource> PhSignalTableNode::table() const {
-  return _impl->table.shared();
+  return _impl->table.table();
 }
 void PhSignalTableNode::setTable(PhRef<PhTableResource> table) {
-  if (_impl->table.shared() == table.shared())
+  if (!_impl->table.setTable(std::move(table)))
     return;
-  _impl->table = table.shared();
-  _impl->seen = 0;
-  readTable();
+  _impl->status.report(_impl->table.status());
   notifyPropertyChanged("table");
 }
 
-const std::string &PhSignalTableNode::column() const { return _impl->column; }
+const std::string &PhSignalTableNode::column() const {
+  return _impl->table.column();
+}
 void PhSignalTableNode::setColumn(const std::string &column) {
-  if (_impl->column == column)
+  if (!_impl->table.setColumn(column))
     return;
-  _impl->column = column;
-  _impl->seen = 0;
-  readTable();
+  _impl->status.report(_impl->table.status());
   notifyPropertyChanged("column");
 }
 
 std::string PhSignalTableNode::columnOptions() const {
-  const auto table = _impl->table.shared();
-  return table ? table->columnOptions() : std::string();
+  return _impl->table.columnOptions();
 }
 
 PhDiagnostic PhSignalTableNode::status() const { return _impl->status.get(); }
 
 void PhSignalTableNode::onStart() {
   PhSignalSettingsNode::onStart();
-  readTable();
+  process();
 }
 
-void PhSignalTableNode::process() { readTable(); }
+void PhSignalTableNode::onStop() {
+  _impl->table.release();
+  PhSignalSettingsNode::onStop();
+}
 
-void PhSignalTableNode::readTable() {
-  const auto table = _impl->table.shared();
-  const uint64_t changes = table ? table->changes() : 0;
-  if (table && changes == _impl->seen)
-    return;
-  _impl->seen = changes;
-  const std::vector<double> numbers =
-      table ? table->numbers(_impl->column) : std::vector<double>();
-  if (!table)
-    _impl->status.error("No table: choose a Table asset");
-  else if (!table->hasColumn(_impl->column))
-    _impl->status.error(_impl->column.empty()
-                            ? "No column: choose one"
-                            : "The table has no column " + _impl->column);
-  else if (numbers.empty())
-    _impl->status.warning("The table has no rows");
-  else
-    _impl->status.ok("Ready");
-
-  if (numbers.size() != (_impl->cells ? _impl->cells->size() : 0)) {
-    _impl->cells =
-        numbers.empty() ? nullptr : std::make_shared<Cells>(numbers.size());
-    ++_impl->generation;
-  }
-  for (size_t i = 0; i < numbers.size(); ++i)
-    (*_impl->cells)[i].store(static_cast<float>(numbers[i]),
-                             std::memory_order_relaxed);
+void PhSignalTableNode::process() {
+  _impl->table.sync();
+  _impl->status.report(_impl->table.status());
 }
 
 std::unique_ptr<PhAudioProcessor>
 PhSignalTableNode::createProcessor(const PhAudioProcessSetup &) const {
-  return _impl->cells ? std::make_unique<TableProcessor>(_impl->cells)
-                      : nullptr;
+  const auto &numbers = _impl->table.numbers();
+  return numbers ? std::make_unique<TableProcessor>(numbers) : nullptr;
 }
 
 uint64_t PhSignalTableNode::processorSignature() const {
-  return _impl->generation;
+  return _impl->table.signature();
 }
 
 PH_REGISTRATION {

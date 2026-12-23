@@ -53,6 +53,22 @@ struct PH_API PhExpressionReference {
   }
 };
 
+// A function that whoever evaluates an expression has for it, of single
+// numbers.
+struct PH_API PhExpressionFunction {
+  std::string name;
+  std::string takes; // "row, value"
+  int least = 0;
+  int most = 0;
+};
+
+// Where those are called (PhExpression::evaluateNumbers).
+class PH_API PhExpressionCaller {
+public:
+  virtual ~PhExpressionCaller() = default;
+  virtual double call(size_t function, const double *given, int count) = 0;
+};
+
 // A formula someone typed: "sin(time * 2) * 0.5 + 0.5". It reads numbers and
 // gives numbers, and there is nothing else it can do, so one that came with
 // somebody's project is safe to run.
@@ -73,6 +89,15 @@ class PH_API PhExpression {
 public:
   PhExpression();
   explicit PhExpression(std::string_view text);
+  // One that may call `functions` too. Those can do something, not only give a
+  // number, and so when they are called matters: from left to right, in a ? b :
+  // c only the one that is chosen, after && and || only when it is asked for,
+  // and several formulas with a ; between them one after the other, of which
+  // the last is the value. A name of theirs is still free for a value.
+  //
+  // It is worked out with evaluateNumbers() only.
+  PhExpression(std::string_view text,
+               std::span<const PhExpressionFunction> functions);
 
   // Why it cannot be read; empty when it can. A sentence for whoever typed it.
   const std::string &error() const;
@@ -102,7 +127,10 @@ public:
   // Its value, with one of `given` for each of names() and room for
   // numbersNeeded() at `room`. Allocates and throws nothing. What is no number
   // is given back as it is.
-  double evaluateNumbers(const double *given, double *room) const;
+  double evaluateNumbers(const double *given, double *room,
+                         PhExpressionCaller *caller = nullptr) const;
+  // Whether it calls this one of the functions it was given.
+  bool calls(size_t function) const;
 
   // Every function it knows, as "clamp(x, min, max)".
   static std::vector<std::string> functions();

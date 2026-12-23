@@ -921,6 +921,150 @@ TEST(PhSignalNodesTest, AFormulaKnowsWhatItGaveLast) {
   EXPECT_FLOAT_EQ(left(sound, 2), 0.875f);
 }
 
+// The rows it has with no table: one memory for each channel.
+TEST(PhSignalNodesTest, AFormulaIsADelayLine) {
+  Patch patch;
+  auto *formula = patch.add<PhSignalFormulaNode>();
+  formula->setExpression("write(time * sampleRate, in + "
+                         "read(time * sampleRate - 1000) * 0.5); "
+                         "read(time * sampleRate - 1000)");
+  EXPECT_EQ(formula->inputs().size(), 1u);
+  EXPECT_EQ(formula->status().severity, PhSeverity::Error) << "no rows";
+  formula->setRows(1500);
+  EXPECT_EQ(formula->status().severity, PhSeverity::Ok);
+  EXPECT_FALSE(formula->isListener());
+  patch.wire(patch.in, "out", formula, "in");
+  patch.wire(formula, "out", patch.out, "in");
+  Sound click(8000, 0.0f);
+  click[0] = 1.0f;
+  click[21] = -0.5f; // the right one, ten later
+  const Sound sound = patch.play(click);
+  for (int f = 0; f < 4000; ++f) {
+    const float l = f == 1000 ? 1.0f : f == 2000 ? 0.5f : f == 3000 ? 0.25f : 0;
+    const float r = f == 1010   ? -0.5f
+                    : f == 2010 ? -0.25f
+                    : f == 3010 ? -0.125f
+                                : 0;
+    ASSERT_NEAR(left(sound, f), l, 1e-5f) << f;
+    ASSERT_NEAR(right(sound, f), r, 1e-5f) << f;
+  }
+  // Another formula goes on with what is in it.
+  formula->setExpression("write(time * sampleRate, in); "
+                         "read(time * sampleRate - 1000)");
+  patch.compile();
+  const Sound after = patch.play(100);
+  EXPECT_NEAR(left(after, 0), 0.125f, 1e-4f);
+  EXPECT_NEAR(right(after, 10), -0.0625f, 1e-4f);
+}
+
+TEST(PhSignalNodesTest, AFormulaReadsAndWritesATable) {
+  auto table = std::make_shared<PhTableResource>();
+  table->setTable("y, z\n0, 5\n1, 5\n4, 5\n9, 5\n");
+  Patch patch;
+  auto *formula = patch.add<PhSignalFormulaNode>();
+  formula->setTable(table);
+  EXPECT_EQ(formula->status().severity, PhSeverity::Ok) << "it needs none";
+  formula->setExpression("read(in)");
+  EXPECT_EQ(formula->status().severity, PhSeverity::Error);
+  formula->setColumn("y");
+  EXPECT_EQ(formula->status().severity, PhSeverity::Ok);
+  patch.wire(patch.in, "out", formula, "in");
+  patch.wire(formula, "out", patch.out, "in");
+  const auto of = [&](Sound sound) {
+    patch.compile();
+    return patch.play(std::move(sound));
+  };
+  EXPECT_EQ(of({0, 1, 2, 3, 1.5f, 3.5f, 4, -1}),
+            (Sound{0, 1, 4, 9, 2.5f, 4.5f, 0, 9}));
+  formula->setWrap(false);
+  EXPECT_EQ(of({0, 1, 2, 3, 1.5f, 3.5f, 4, -1}),
+            (Sound{0, 1, 4, 9, 2.5f, 9, 9, 0}));
+
+  EXPECT_FALSE(formula->isListener());
+  formula->setExpression("in >= 0 ? write(in, rows) : 0; add(1.75, 1); in");
+  EXPECT_TRUE(formula->isListener());
+  EXPECT_EQ(formula->inputs().size(), 1u) << "rows is how many there are";
+  EXPECT_EQ(of({0, 0, -1, -1}), (Sound{0, 0, -1, -1}));
+  formula->process();
+  EXPECT_EQ(table->numbers("y"), (std::vector<double>{4, 2, 7, 9}));
+  EXPECT_EQ(table->numbers("z"), (std::vector<double>{5, 5, 5, 5}));
+  EXPECT_EQ(table->table(), "y, z\n0, 5\n1, 5\n4, 5\n9, 5\n");
+
+  // What is no number, and a row that is none, do no harm.
+  formula->setExpression("write(log(-1), 3); write(2, log(-1)); "
+                         "write(1e300, 3); add(-0.5, 2); read(1 / in)");
+  for (const bool wrap : {false, true}) {
+    formula->setWrap(wrap);
+    for (const float x : of({0, 1e-30f}))
+      EXPECT_TRUE(std::isfinite(x));
+  }
+  formula->process();
+  for (const double number : table->numbers("y"))
+    EXPECT_TRUE(std::isfinite(number));
+}
+
+// A memory of its own is each voice's; a table is there once for all.
+TEST(PhSignalNodesTest, AFormulaWithRowsOfItsOwnIsForAVoice) {
+  PhGraphContainer voice;
+  auto formula = std::make_shared<PhSignalFormulaNode>();
+  formula->setExpression("write(time * sampleRate, in); read(0)");
+  formula->setRows(100);
+  voice.addNode(formula);
+  EXPECT_EQ(phWhyNotVoice(voice), "");
+  formula->setTable(std::make_shared<PhTableResource>());
+  EXPECT_NE(phWhyNotVoice(voice), "");
+  formula->setExpression("read(in)");
+  EXPECT_EQ(phWhyNotVoice(voice), "") << "it only reads";
+}
+
+// `rows`, `read` and the others are names like any for a formula with no rows.
+TEST(PhSignalNodesTest, AFormulaKeepsTheNamesItHad) {
+  PhSignalFormulaNode formula;
+  formula.setExpression("read * rows + write - add");
+  std::vector<std::string> names;
+  for (const PhGraphPort *port : formula.inputs())
+    names.push_back(port->name());
+  EXPECT_EQ(names, (std::vector<std::string>{"read", "rows", "write", "add"}));
+  EXPECT_EQ(formula.status().severity, PhSeverity::Ok);
+}
+
+TEST(PhSignalNodesTest, RowsAreReadAndWrittenByOperators) {
+  auto table = std::make_shared<PhTableResource>();
+  table->setTable("y\n0\n10\n20\n30\n");
+  Patch patch;
+  auto *write = patch.add<PhSignalWriteRowNode>();
+  auto *read = patch.add<PhSignalReadRowNode>();
+  auto *three = patch.add<PhSignalConstantNode>();
+  three->setValue(3.0f);
+  for (PhSignalRowsNode *node :
+       std::initializer_list<PhSignalRowsNode *>{write, read}) {
+    EXPECT_EQ(node->status().severity, PhSeverity::Error);
+    node->setTable(table);
+    node->setColumn("y");
+    EXPECT_EQ(node->status().severity, PhSeverity::Ok);
+  }
+  patch.wire(patch.in, "out", write, "in");
+  patch.wire(three, "out", write, "row"); // no gate, and no one hears it
+  patch.wire(patch.in, "out", read, "row");
+  patch.wire(read, "out", patch.out, "in");
+  EXPECT_EQ(patch.play({0.5f, 0.5f}), (Sound{5, 5}));
+  write->process();
+  EXPECT_EQ(table->numbers("y"), (std::vector<double>{0, 10, 20, 0.5}));
+
+  auto *gate = patch.add<PhSignalConstantNode>();
+  patch.wire(gate, "out", write, "gate");
+  patch.compile();
+  patch.play({0.25f, 0.25f});
+  write->process();
+  EXPECT_EQ(table->numbers("y"), (std::vector<double>{0, 10, 20, 0.5}));
+  gate->setValue(1.0f);
+  write->setAdds(true);
+  patch.compile();
+  patch.play({0.25f, 0.25f}); // of two channels
+  write->process();
+  EXPECT_EQ(table->numbers("y"), (std::vector<double>{0, 10, 20, 1}));
+}
+
 // --- Listening --------------------------------------------------------------
 
 TEST(PhSignalNodesTest, WhatOnlyListensLeavesTheBusAsItIs) {
@@ -1506,6 +1650,87 @@ TEST_F(PhSignalPlayingTest, ATableIsWrittenOnlyWhereItIsToBe) {
   EXPECT_EQ(table->rowCount(), 0);
   EXPECT_EQ(table->table(), "name, y\na, 7\nb, 7\nc, 7\nd, 7\n")
       << "what it starts with is as it was";
+}
+
+// All that play one column have the same numbers, and what the graph writes
+// there meanwhile and what the sound writes do not undo one another.
+TEST_F(PhSignalPlayingTest, WhatAFormulaWritesIsHeardByAll) {
+  auto table = std::make_shared<PhTableResource>();
+  std::string text = "y\n";
+  for (int row = 0; row < 1000; ++row)
+    text += "0\n";
+  table->setTable(text);
+  auto *formula = add<PhSignalFormulaNode>();
+  formula->setExpression(
+      "time * sampleRate % rows >= 500 ? write(time * sampleRate, 0.5) : 0");
+  formula->setTable(table);
+  formula->setColumn("y");
+  auto *where = add<PhSignalPhasorNode>();
+  where->setFrequency(static_cast<float>(rate) / 1000.0f);
+  auto *read = add<PhSignalTableNode>();
+  read->setTable(table);
+  read->setColumn("y");
+  wire(where, "out", read, "at");
+  wire(read, "out", add<PhSignalOutputNode>(), "in");
+  run();
+  const uint64_t once = formula->processorSignature();
+  table->setValue(7, "y", PhVariant(0.25));
+  for (int i = 0; i < 5; ++i) {
+    step(500);
+    if (i == 2)
+      table->setValue(600, "y", PhVariant(0.125));
+  }
+  scene.update(0.01);
+  const auto now = table->numbers("y");
+  EXPECT_DOUBLE_EQ(now[7], 0.25);
+  EXPECT_DOUBLE_EQ(now[8], 0.0);
+  EXPECT_DOUBLE_EQ(now[499], 0.0);
+  EXPECT_DOUBLE_EQ(now[500], 0.5);
+  EXPECT_DOUBLE_EQ(now[600], 0.5) << "written over since";
+  EXPECT_DOUBLE_EQ(now[999], 0.5);
+  EXPECT_FLOAT_EQ(std::ranges::max(step(1000)), 0.5f);
+  EXPECT_EQ(formula->processorSignature(), once) << "never another chain";
+
+  // Another run begins with what the table does.
+  scene.stop();
+  PhTableResource::sceneStopped();
+  table->reset();
+  formula->setExpression("0");
+  scene.start();
+  step(2000); // what was heard before goes out without a click
+  EXPECT_FLOAT_EQ(std::ranges::max(step(1000)), 0.0f);
+  EXPECT_FLOAT_EQ(std::ranges::max(table->numbers("y")), 0.0);
+}
+
+TEST_F(PhSignalPlayingTest, AFormulaWithATableIsSaved) {
+  auto *formula = add<PhSignalFormulaNode>();
+  formula->setExpression("write(a, b); read(a - 1)");
+  formula->setColumn("y");
+  formula->setRows(48000);
+  formula->setWrap(false);
+  auto *write = add<PhSignalWriteRowNode>();
+  write->setAdds(true);
+  write->setColumn("z");
+  const PhArchive saved = PhGraphArchive::saveGraph(scene.graph());
+  PhGraphScene opened;
+  ASSERT_TRUE(PhGraphArchive::loadGraph(opened.graph(), saved));
+  int found = 0;
+  for (PhGraphNode *node : opened.graph().nodes()) {
+    if (const auto *again = dynamic_cast<PhSignalFormulaNode *>(node)) {
+      ++found;
+      EXPECT_EQ(again->inputs().size(), 2u);
+      EXPECT_EQ(again->column(), "y");
+      EXPECT_EQ(again->rows(), 48000);
+      EXPECT_FALSE(again->wrap());
+    }
+    if (const auto *again = dynamic_cast<PhSignalWriteRowNode *>(node)) {
+      ++found;
+      EXPECT_TRUE(again->adds());
+      EXPECT_EQ(again->column(), "z");
+      EXPECT_TRUE(again->wrap());
+    }
+  }
+  EXPECT_EQ(found, 2);
 }
 
 TEST_F(PhSignalPlayingTest, AnInputNobodyChoseIsSilent) {

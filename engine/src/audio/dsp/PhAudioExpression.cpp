@@ -87,7 +87,8 @@ struct PhAudioExpressionProcessor::Impl {
     started = true;
   }
 
-  void run(const PhAudioProcessBlock &block, int channel);
+  // The frames from `first` up to `end`.
+  void run(const PhAudioProcessBlock &block, int channel, int first, int end);
 };
 
 PhAudioExpressionProcessor::PhAudioExpressionProcessor(
@@ -158,13 +159,19 @@ void PhAudioExpressionProcessor::process(const PhAudioProcessBlock &block) {
   if (_impl->program.isEmpty() || _impl->registers.empty())
     return;
   _impl->readLive();
-  for (int c = 0; c < _impl->channels; ++c)
-    _impl->run(block, c);
+  if (_impl->program.tables.empty()) {
+    for (int c = 0; c < _impl->channels; ++c)
+      _impl->run(block, c, 0, block.frames);
+  } else { // all channels may be at the same rows
+    for (int f = 0; f < block.frames; ++f)
+      for (int c = 0; c < _impl->channels; ++c)
+        _impl->run(block, c, f, f + 1);
+  }
   _impl->frame += static_cast<uint64_t>(block.frames);
 }
 
 void PhAudioExpressionProcessor::Impl::run(const PhAudioProcessBlock &block,
-                                           int channel) {
+                                           int channel, int first, int end) {
   float *reg = registers.data();
   const int registerCount = static_cast<int>(registers.size());
   double *kept = memory.data() + static_cast<size_t>(channel) * slots();
@@ -186,11 +193,16 @@ void PhAudioExpressionProcessor::Impl::run(const PhAudioProcessBlock &block,
            (in.size > 1 ? static_cast<int>(at % static_cast<uint64_t>(in.size))
                         : 0);
   };
-  const auto inputAt = [&](int index, int f) {
+  const auto tableOf = [&](const PhAudioInstruction &in) -> PhAudioTable * {
+    return in.index >= 0 && in.index < static_cast<int>(program.tables.size())
+               ? program.tables[static_cast<size_t>(in.index)].get()
+               : nullptr;
+  };
+  const auto inputAt = [&](int index, int f, float otherwise) {
     if (program.perChannel) {
       const PhAudioPort pin = block.inputPort(index);
       if (!pin.connected)
-        return 0.0f;
+        return otherwise;
       const int c = pin.channels == 1 ? 0 : channel;
       return c < pin.channels ? block.input[pin.first + c][f] : 0.0f;
     }
@@ -198,7 +210,7 @@ void PhAudioExpressionProcessor::Impl::run(const PhAudioProcessBlock &block,
                                                      : 0.0f;
   };
 
-  for (int f = 0; f < block.frames; ++f) {
+  for (int f = first; f < end; ++f) {
     const uint64_t at = frame + static_cast<uint64_t>(f);
     for (const PhAudioInstruction &in : program.instructions) {
       float value = 0.0f;
@@ -208,7 +220,7 @@ void PhAudioExpressionProcessor::Impl::run(const PhAudioProcessBlock &block,
         value = in.immediate;
         break;
       case PhAudioOp::Input:
-        value = inputAt(in.index, f);
+        value = inputAt(in.index, f, in.immediate);
         break;
       case PhAudioOp::Param:
         if (in.index >= 0 && in.index < static_cast<int>(live.size())) {
@@ -331,6 +343,20 @@ void PhAudioExpressionProcessor::Impl::run(const PhAudioProcessBlock &block,
         if (const int slot = slotOf(in, at); slot >= 0)
           kept[slot] = read(in.a);
         continue; // writes memory, not a register
+      case PhAudioOp::TableRead:
+        if (const PhAudioTable *table = tableOf(in))
+          value = table->read(read(in.a), in.immediate != 0.0f);
+        break;
+      case PhAudioOp::TableWrite:
+      case PhAudioOp::TableAdd:
+        value = read(in.a);
+        if (PhAudioTable *table = tableOf(in); table && read(in.c) > 0.0f) {
+          if (in.op == PhAudioOp::TableWrite)
+            table->write(read(in.b), value, in.immediate != 0.0f);
+          else
+            table->add(read(in.b), value, in.immediate != 0.0f);
+        }
+        break;
       case PhAudioOp::Output:
         if (program.perChannel) {
           const PhAudioPort pin = block.outputPort(in.index);

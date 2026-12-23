@@ -52,7 +52,5 @@ public:
 
 protected:
   void onStart() override;
-
-private:
-  void readTable();
+  void onStop() override;
 };

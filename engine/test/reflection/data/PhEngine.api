@@ -1954,8 +1954,13 @@ type Graph.SignalFloorNode : GraphNode
   constructor()
 type Graph.SignalFormulaNode : GraphNode
   constructor()
+  method columnOptions() -> string [reads]
+  property column: string
   property expression: string
+  property rows: int
   property status: Diagnostic [readonly]
+  property table: Ref<TableResource>
+  property wrap: bool
 type Graph.SignalFrequencyShiftNode : GraphNode
   constructor()
   property shift: float [Hz]
@@ -2039,6 +2044,13 @@ type Graph.SignalPluginNode : GraphNode
   property volume: float [dB]
 type Graph.SignalPowerNode : GraphNode
   constructor()
+type Graph.SignalReadRowNode : GraphNode
+  constructor()
+  method columnOptions() -> string [reads]
+  property column: string
+  property status: Diagnostic [readonly]
+  property table: Ref<TableResource>
+  property wrap: bool
 type Graph.SignalRecorderNode : GraphNode
   constructor()
   property channels: int
@@ -2123,6 +2135,14 @@ type Graph.SignalValueNode : GraphNode
   constructor()
   property time: float
   property value: float
+type Graph.SignalWriteRowNode : GraphNode
+  constructor()
+  method columnOptions() -> string [reads]
+  property adds: bool
+  property column: string
+  property status: Diagnostic [readonly]
+  property table: Ref<TableResource>
+  property wrap: bool
 type Graph.SineNode : GraphNode
   constructor()
   property amplitude: double
@@ -8310,6 +8330,9 @@ node SignalPowerNode
   input a: signal
   input b: signal
   output out: signal
+node SignalReadRowNode
+  input row: signal
+  output out: signal
 node SignalRecorderNode
   input in: signal
   input start: exec
@@ -8386,6 +8409,11 @@ node SignalToValueNode
   output rms: number
   output value: number
 node SignalValueNode
+  output out: signal
+node SignalWriteRowNode
+  input gate: signal
+  input in: signal
+  input row: signal
   output out: signal
 node SineNode
   input x: number

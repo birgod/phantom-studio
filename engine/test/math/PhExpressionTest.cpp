@@ -356,3 +356,104 @@ TEST(PhExpressionTest, WhatHasVectorsInItIsNotNumbersAlone) {
   EXPECT_FALSE(PhExpression("a * @Slider.value").numbersNeeded(&error));
   EXPECT_NE(error.find("@"), std::string::npos);
 }
+
+// --- Functions of whoever evaluates it --------------------------------------
+
+namespace {
+
+// Notes every call, and gives the sum of what it was given.
+class Notes : public PhExpressionCaller {
+public:
+  std::vector<std::vector<double>> calls;
+  double call(size_t function, const double *given, int count) override {
+    std::vector<double> made{static_cast<double>(function)};
+    made.insert(made.end(), given, given + count);
+    calls.push_back(made);
+    double sum = 0.0;
+    for (int i = 0; i < count; ++i)
+      sum += given[i];
+    return sum;
+  }
+};
+
+const std::vector<PhExpressionFunction> kOwn = {{"get", "row", 1, 1},
+                                                {"put", "row, value", 2, 2}};
+
+double worked(const char *text, std::vector<double> given, Notes &notes) {
+  const PhExpression expression(text, kOwn);
+  std::string error;
+  const auto room = expression.numbersNeeded(&error);
+  EXPECT_TRUE(room) << text << ": " << error;
+  if (!room)
+    return 0.0;
+  // One too many, to see that no more is taken than was said.
+  std::vector<double> scratch(*room + 1, 77.0);
+  notes.calls.clear();
+  const double value =
+      expression.evaluateNumbers(given.data(), scratch.data(), &notes);
+  EXPECT_EQ(scratch.back(), 77.0) << text;
+  return value;
+}
+
+} // namespace
+
+TEST(PhExpressionTest, CallsWhatItWasGiven) {
+  Notes notes;
+  EXPECT_DOUBLE_EQ(worked("get(a) * 2 + put(a + 1, 5)", {3.0}, notes), 15.0);
+  EXPECT_EQ(notes.calls, (std::vector<std::vector<double>>{{0, 3}, {1, 4, 5}}));
+  EXPECT_DOUBLE_EQ(worked("put(1, 2); put(3, 4); get(9);", {}, notes), 9.0);
+  EXPECT_EQ(notes.calls,
+            (std::vector<std::vector<double>>{{1, 1, 2}, {1, 3, 4}, {0, 9}}));
+
+  const PhExpression expression("put(a, 1)", kOwn);
+  EXPECT_TRUE(expression.calls(1));
+  EXPECT_FALSE(expression.calls(0));
+  // Its name is a value's too, as it was before there was such a function.
+  const PhExpression named("get * 2", kOwn);
+  EXPECT_EQ(named.names(), std::vector<std::string>{"get"});
+  EXPECT_FALSE(named.calls(0));
+}
+
+TEST(PhExpressionTest, CallsOnlyWhatIsAskedFor) {
+  Notes notes;
+  const auto rows = [&] {
+    std::vector<double> made;
+    for (const auto &call : notes.calls)
+      made.push_back(call[1]);
+    return made;
+  };
+  using Rows = std::vector<double>;
+  const char *chosen = "a > 0 ? put(1, 0) : a < 0 ? put(2, 0) : put(3, 0)";
+  EXPECT_DOUBLE_EQ(worked(chosen, {1.0}, notes), 1.0);
+  EXPECT_EQ(rows(), Rows{1});
+  EXPECT_DOUBLE_EQ(worked(chosen, {-1.0}, notes), 2.0);
+  EXPECT_EQ(rows(), Rows{2});
+  EXPECT_DOUBLE_EQ(worked(chosen, {0.0}, notes), 3.0);
+  EXPECT_EQ(rows(), Rows{3});
+
+  EXPECT_DOUBLE_EQ(worked("1 + (a && get(4))", {0.0}, notes), 1.0);
+  EXPECT_EQ(rows(), Rows{});
+  EXPECT_DOUBLE_EQ(worked("1 + (a && get(4))", {2.0}, notes), 2.0);
+  EXPECT_EQ(rows(), Rows{4});
+  EXPECT_DOUBLE_EQ(worked("1 + (a || get(4) || get(5))", {2.0}, notes), 2.0);
+  EXPECT_EQ(rows(), Rows{});
+  EXPECT_DOUBLE_EQ(worked("1 + (a || get(4) || get(5))", {0.0}, notes), 2.0);
+  EXPECT_EQ(rows(), Rows{4});
+  EXPECT_DOUBLE_EQ(worked("(a ? 1 : 2) + (a ? 10 : 20) * 2", {0.0}, notes),
+                   42.0);
+}
+
+TEST(PhExpressionTest, SaysWhatIsWrongWithACall) {
+  const auto why = [](const char *text) {
+    return PhExpression(text, kOwn).error();
+  };
+  EXPECT_NE(why("put(1)").find("put(row, value)"), std::string::npos);
+  EXPECT_NE(why("got(1)").find("no function got"), std::string::npos);
+  EXPECT_FALSE(why("; get(1)").empty());
+  EXPECT_FALSE(why("get(1);; get(2)").empty());
+  EXPECT_FALSE(why("get(1; 2)").empty());
+  EXPECT_EQ(why("get(1);"), "");
+  // Elsewhere there are neither.
+  EXPECT_NE(readError("a; b").find(";"), std::string::npos);
+  EXPECT_NE(readError("get(1)").find("no function"), std::string::npos);
+}

@@ -1,11 +1,14 @@
 #include "graph/nodes/signal/PhSignalOperatorNodes.hpp"
 
+#include "audio/dsp/PhAudioTable.hpp"
 #include "graph/PhGraphMeta.hpp"
 #include "reflection/PhReflection.hpp"
+#include "resource/control/PhTableResource.hpp"
 
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <utility>
 
 PhSignalConstantNode::PhSignalConstantNode() {
   setName("Constant");
@@ -127,6 +130,78 @@ uint64_t PhSignalValueNode::processorSignature() const {
 // macro rather than a template because PhType's builder is all explicit
 // template arguments, which inside a template would need `template` on every
 // one of them and read as anything but a list.
+// --- Rows of a Table --------------------------------------------------------
+
+PhSignalRowsNode::PhSignalRowsNode() {
+  // Every frame: what is in a table is written from anywhere.
+  setExecutionPolicy(PhGraphExecutionPolicy::EveryFrame);
+  _status.report(_table.status());
+}
+
+void PhSignalRowsNode::setTable(PhRef<PhTableResource> table) {
+  if (!_table.setTable(std::move(table)))
+    return;
+  _status.report(_table.status());
+  notifyPropertyChanged("table");
+}
+void PhSignalRowsNode::setColumn(const std::string &column) {
+  if (!_table.setColumn(column))
+    return;
+  _status.report(_table.status());
+  notifyPropertyChanged("column");
+}
+void PhSignalRowsNode::setWrap(bool wrap) {
+  if (_wrap == wrap)
+    return;
+  _wrap = wrap;
+  notifyPropertyChanged("wrap");
+}
+
+void PhSignalRowsNode::onStart() {
+  PhSignalExpressionNode::onStart();
+  process();
+}
+void PhSignalRowsNode::onStop() {
+  _table.release();
+  PhSignalExpressionNode::onStop();
+}
+void PhSignalRowsNode::process() {
+  _table.sync();
+  _status.report(_table.status());
+}
+
+std::shared_ptr<PhAudioTable> PhSignalRowsNode::rows() const {
+  return _table.numbers();
+}
+uint64_t PhSignalRowsNode::processorSignature() const {
+  return _table.signature() * 4 + (_wrap ? 2 : 0);
+}
+
+PhSignalReadRowNode::PhSignalReadRowNode() {
+  setName("Read Row");
+  addSignalInput("row");
+  addSignalOutput("out");
+}
+
+PhSignalWriteRowNode::PhSignalWriteRowNode() {
+  setName("Write Row");
+  addSignalInput("in");
+  addSignalInput("row");
+  addSignalInput("gate");
+  addSignalOutput("out");
+}
+
+void PhSignalWriteRowNode::setAdds(bool adds) {
+  if (_adds == adds)
+    return;
+  _adds = adds;
+  notifyPropertyChanged("adds");
+}
+
+uint64_t PhSignalWriteRowNode::processorSignature() const {
+  return PhSignalRowsNode::processorSignature() + (_adds ? 1 : 0);
+}
+
 #define PH_REGISTER_SIGNAL_OPERATOR(Class, Name, Text)                         \
   PhType<Class>(Name)                                                          \
       .module("Graph")                                                         \
@@ -228,4 +303,44 @@ PH_REGISTRATION {
             "How long it takes to get to a new one, in seconds.")
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Step, 0.01);
+
+#define PH_ROWS_PROPERTIES(Class)                                              \
+  property("table", &Class::table, &Class::setTable)                           \
+      .property("column", &Class::column, &Class::setColumn)                   \
+      .meta(PhMeta::OptionsMethod, "columnOptions")                            \
+      .meta(PhMeta::Widget, "editableOptions")                                 \
+      .method("columnOptions", &Class::columnOptions)                          \
+      .meta(PhMeta::ReadOnly)                                                  \
+      .readOnlyProperty("status", &Class::status)                              \
+      .meta(PhMeta::Description, "Whether it has a column to work with.")
+
+  PH_REGISTER_SIGNAL_OPERATOR(
+      PhSignalReadRowNode, "SignalReadRowNode",
+      "What is in a row of a Table, counted from 0, and between two rows on "
+      "the line from one to the other. What a sound writes there, with Write "
+      "Row or a Signal Expression, is read at once.")
+      .PH_ROWS_PROPERTIES(PhSignalReadRowNode)
+      .property("wrap", &PhSignalReadRowNode::wrap,
+                &PhSignalReadRowNode::setWrap)
+      .meta(PhMeta::Description,
+            "The last row is followed by the first. Off, beyond an end it is "
+            "as the end is.");
+  PH_REGISTER_SIGNAL_OPERATOR(
+      PhSignalWriteRowNode, "SignalWriteRowNode",
+      "Puts a sound into the rows of a Table, sample by sample: in goes into "
+      "the row that comes in at row, counted from 0, for as long as the gate "
+      "is above 0, or always with none. In a group, what reads the rows does "
+      "so before this, unless it waits for out.")
+      .PH_ROWS_PROPERTIES(PhSignalWriteRowNode)
+      .property("wrap", &PhSignalWriteRowNode::wrap,
+                &PhSignalWriteRowNode::setWrap)
+      .meta(PhMeta::Description,
+            "The last row is followed by the first. Off, nothing is written "
+            "beyond an end.")
+      .property("adds", &PhSignalWriteRowNode::adds,
+                &PhSignalWriteRowNode::setAdds)
+      .meta(PhMeta::Description,
+            "It is added to what is there, rather than put in its place; "
+            "between two rows, to each the more the nearer it is.");
+#undef PH_ROWS_PROPERTIES
 }

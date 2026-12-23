@@ -14,6 +14,7 @@
 #include <graph/nodes/signal/PhSignalMixInputNode.hpp>
 #include <graph/nodes/signal/PhSignalOperatorNodes.hpp>
 #include <graph/nodes/signal/PhSignalOutputNode.hpp>
+#include <resource/control/PhTableResource.hpp>
 
 #include <cmath>
 #include <memory>
@@ -313,4 +314,82 @@ TEST(PhSignalExpressionTest, EditingInsideAGroupIsANewChain) {
   // anywhere inside it is a different program. The same walk finds it -- which
   // is why the signature descends rather than trusting a flag.
   EXPECT_NE(phSignalChainSignature(root), before);
+}
+
+// What reads the rows does so before what writes them, wherever they are in the
+// patch; but what waits for the writer reads what it wrote.
+TEST(PhSignalExpressionTest, RowsAreReadBeforeTheyAreWritten) {
+  for (const bool readerFirst : {true, false}) {
+    auto table = std::make_shared<PhTableResource>();
+    table->setTable("y\n0\n0\n");
+    PhGraphContainer container;
+    PhSignalReadRowNode *read = nullptr;
+    if (readerFirst)
+      read = add<PhSignalReadRowNode>(container);
+    auto *in = add<PhSignalMixInputNode>(container);
+    auto *write = add<PhSignalWriteRowNode>(container);
+    if (!readerFirst)
+      read = add<PhSignalReadRowNode>(container);
+    auto *after = add<PhSignalReadRowNode>(container);
+    auto *none = add<PhSignalConstantNode>(container);
+    auto *times = add<PhSignalMultiplyNode>(container);
+    auto *ten = add<PhSignalConstantNode>(container);
+    ten->setValue(10.0f);
+    auto *tenfold = add<PhSignalMultiplyNode>(container);
+    auto *sum = add<PhSignalAddNode>(container);
+    auto *out = add<PhSignalOutputNode>(container);
+    for (PhSignalRowsNode *node :
+         std::initializer_list<PhSignalRowsNode *>{read, write, after}) {
+      node->setTable(table);
+      node->setColumn("y");
+    }
+    wire(container, in, "out", write, "in");
+    // Row 0, once it is written.
+    wire(container, write, "out", times, "a");
+    wire(container, none, "out", times, "b");
+    wire(container, times, "out", after, "row");
+    wire(container, after, "out", tenfold, "a");
+    wire(container, ten, "out", tenfold, "b");
+    wire(container, tenfold, "out", sum, "a");
+    wire(container, read, "out", sum, "b");
+    wire(container, sum, "out", out, "in");
+    const PhSignalExpressionBuild build = compile(container);
+    ASSERT_TRUE(build.error.empty()) << build.error;
+    EXPECT_EQ(build.program.tables.size(), 1u) << "one for all three";
+    EXPECT_EQ(run(build.program, {1, 2, 3}), (std::vector<float>{10, 21, 32}));
+  }
+}
+
+// Its work is what it writes: it is there with nothing wired to what it gives.
+TEST(PhSignalExpressionTest, AGroupThatWritesRowsRuns) {
+  auto table = std::make_shared<PhTableResource>();
+  table->setTable("y\n0\n");
+  PhGraphContainer root;
+  auto *in = add<PhSignalMixInputNode>(root);
+  auto group = std::make_shared<PhContainerNode>("Fold");
+  PhContainerNode *fold = group.get();
+  root.addNode(std::move(group));
+  fold->addSlot(PhGraphPortDirection::Input, "in", "signal");
+  auto node = std::make_shared<PhSignalWriteRowNode>();
+  PhSignalWriteRowNode *write = node.get();
+  fold->addNode(std::move(node));
+  write->setTable(table);
+  write->setColumn("y");
+  const PhGraphPort *pin = fold->findInput("in");
+  ASSERT_NE(pin, nullptr);
+  PhGraphPort *inside = fold->proxyPort(*fold->slotForPort(pin->id()));
+  ASSERT_NE(fold->container().connect(inside, write->findInput("in")), nullptr);
+  ASSERT_NE(root.connect(in->findOutput("out"), fold->findInput("in")),
+            nullptr);
+  EXPECT_EQ(phSignalBuses(root), std::vector<std::string>{""});
+  PhSignalChainBuild build = phBuildSignalChain(root, {});
+  ASSERT_TRUE(build.error.empty()) << build.error;
+  ASSERT_NE(build.chain, nullptr);
+  std::vector<float> sound{0.5f, 0.5f, 0.25f, 0.25f};
+  build.chain->processInterleaved(sound.data(), 2, 2);
+  write->process();
+  EXPECT_EQ(table->numbers("y"), std::vector<double>{0.25});
+  EXPECT_EQ(sound[0], 0.5f) << "and the bus is as it was";
+  // Many at once would write over one another.
+  EXPECT_FALSE(phWhyNotVoice(root).empty());
 }

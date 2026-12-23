@@ -1,6 +1,7 @@
 #pragma once
 
 #include "audio/dsp/PhAudioProcessor.hpp"
+#include "audio/dsp/PhAudioTable.hpp"
 #include "reflection/PhApi.hpp"
 
 #include <atomic>
@@ -17,7 +18,8 @@
  */
 enum class PhAudioOp : uint8_t {
   Constant, // result = immediate
-  Input,    // result = the input channel at `index`
+  Input,    // result = the input channel at `index`; no such pin wired,
+            // immediate
   Param,    // result = live value `index`, or params[index] with none
   Add,
   Subtract,
@@ -55,6 +57,11 @@ enum class PhAudioOp : uint8_t {
   // about.
   DelayRead,  // result = what DelayWrite put in memory[index] `size` ago
   DelayWrite, // memory[index] = operand
+  // Of tables[index]; the last row is followed by the first if immediate is
+  // not 0. With no such table nothing is read, and nothing written.
+  TableRead,  // result = what is in row a
+  TableWrite, // result = a, put into row b if c is above 0
+  TableAdd,   // result = a, added to what is in row b if c is above 0
   Output,     // the output channel at `index` = the operand
 };
 
@@ -110,6 +117,8 @@ struct PhAudioExpressionProgram {
   std::vector<PhAudioExpressionMemory> memories;
   // Numbers the control thread sets while it runs.
   std::vector<std::shared_ptr<const std::atomic<float>>> liveValues;
+  // Rows that others may have too.
+  std::vector<std::shared_ptr<PhAudioTable>> tables;
   // Whether Input and Output count pins rather than channels. The program then
   // runs once for each channel, with a memory for each: every pin is as wide
   // as the widest, and one channel is heard on all.

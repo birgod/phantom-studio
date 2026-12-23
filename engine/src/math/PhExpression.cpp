@@ -163,6 +163,15 @@ enum class Do : uint8_t {
   Choose, // condition, then, else
   Pick,   // components `index`, two bits each, `count` of them
   Call,   // kFunctions[index] of `count` values
+
+  // Of an expression with functions of its own, whose calls are not made in
+  // vain: `index` is the step to go on at.
+  Ask,     // function `index` of whoever evaluates it, of `count` values
+  Drop,    // the last value
+  Unless,  // drops the last value, and goes there when it was 0
+  Skip,    // drops nothing, and goes there
+  AndThen, // goes there with a 0 when the last value is one
+  OrElse,  // and with a 1 when it is not
 };
 
 struct Step {
@@ -201,8 +210,10 @@ class Reader {
 public:
   Reader(std::string_view text, std::vector<Step> &steps,
          std::vector<std::string> &names,
-         std::vector<PhExpressionReference> &references)
-      : _text(text), _steps(steps), _names(names), _references(references) {}
+         std::vector<PhExpressionReference> &references,
+         std::span<const PhExpressionFunction> own)
+      : _text(text), _steps(steps), _names(names), _references(references),
+        _own(own) {}
 
   void read() {
     next();
@@ -210,6 +221,15 @@ public:
       throw Unreadable{"There is nothing here yet: write a formula, such as "
                        "sin(time) * 0.5"};
     choice();
+    while (_token == ";") {
+      if (_own.empty())
+        throw Unreadable{notMeant(_token)};
+      next();
+      if (_token.empty()) // the last may have one too
+        break;
+      emit(Do::Drop);
+      choice();
+    }
     if (_token == ")")
       throw Unreadable{"There is a ) with no ( before it"};
     if (_token == ",")
@@ -226,6 +246,7 @@ private:
   std::vector<Step> &_steps;
   std::vector<std::string> &_names;
   std::vector<PhExpressionReference> &_references;
+  std::span<const PhExpressionFunction> _own;
   int _depth = 0;
 
   struct Deeper {
@@ -282,7 +303,7 @@ private:
          {"**", "<=", ">=", "==", "!=", "&&", "||"})
       if (rest.starts_with(two))
         return 2;
-    if (std::string_view("+-*/%<>!?:(),.").find(c) != std::string_view::npos)
+    if (std::string_view("+-*/%<>!?:(),.;").find(c) != std::string_view::npos)
       return 1;
     if (c == '^')
       throw Unreadable{"Write a power as x ** 2, or pow(x, 2)"};
@@ -290,7 +311,11 @@ private:
       throw Unreadable{"Write == to compare: an expression sets nothing"};
     if (c == '&' || c == '|')
       throw Unreadable{std::format("Write {}{}", c, c)};
-    throw Unreadable{std::format("\"{}\" means nothing in an expression", c)};
+    throw Unreadable{notMeant(rest.substr(0, 1))};
+  }
+
+  static std::string notMeant(std::string_view sign) {
+    return std::format("\"{}\" means nothing in an expression", sign);
   }
 
   static size_t nameLength(std::string_view rest) {
@@ -357,23 +382,47 @@ private:
     _steps.push_back({.what = what, .index = index, .count = count});
   }
 
+  // A step to somewhere further on, and where that is once it is known.
+  size_t leave(Do what) {
+    emit(what);
+    return _steps.size() - 1;
+  }
+  void arrive(size_t step) {
+    _steps[step].index = static_cast<int>(_steps.size());
+  }
+
   void choice() {
     const Deeper deeper(_depth);
     either();
     if (!take("?"))
       return;
+    constexpr std::string_view kHalf = "A ? needs a : after it: a ? b : c";
+    if (_own.empty()) {
+      choice();
+      expect(":", kHalf);
+      choice();
+      emit(Do::Choose);
+      return;
+    }
+    const size_t unless = leave(Do::Unless);
     choice();
-    expect(":", "A ? needs a : after it: a ? b : c");
+    expect(":", kHalf);
+    const size_t skip = leave(Do::Skip);
+    arrive(unless);
     choice();
-    emit(Do::Choose);
+    arrive(skip);
   }
 
   void either() {
     both();
     while (_token == "||" || _token == "or") {
       next();
+      const auto otherwise =
+          _own.empty() ? std::nullopt : std::optional(leave(Do::OrElse));
       both();
       emit(Do::Or);
+      if (otherwise)
+        arrive(*otherwise);
     }
   }
 
@@ -381,8 +430,12 @@ private:
     negated();
     while (_token == "&&" || _token == "and") {
       next();
+      const auto then =
+          _own.empty() ? std::nullopt : std::optional(leave(Do::AndThen));
       negated();
       emit(Do::And);
+      if (then)
+        arrive(*then);
     }
   }
 
@@ -579,7 +632,9 @@ private:
 
   void call(std::string_view called) {
     const Function *function = functionNamed(called);
-    if (!function)
+    const auto own =
+        std::ranges::find(_own, called, &PhExpressionFunction::name);
+    if (!function && own == _own.end())
       throw Unreadable{std::format("There is no function {}", called)};
     next();
     int count = 0;
@@ -589,6 +644,14 @@ private:
         ++count;
       } while (take(","));
     expect(")", std::format("{}( is not closed", called));
+    if (!function) {
+      if (count < own->least || count > own->most)
+        throw Unreadable{std::format("{0} takes {0}({1}), and here it is given "
+                                     "{2}",
+                                     called, own->takes, count)};
+      emit(Do::Ask, static_cast<int>(own - _own.begin()), count);
+      return;
+    }
     if (count < function->least || count > function->most)
       throw Unreadable{std::format("{} takes {}, and here it is given {}",
                                    called, usageOf(*function), count)};
@@ -796,14 +859,21 @@ struct PhExpression::Program {
   std::vector<std::string> names;
   std::vector<PhExpressionReference> references;
   std::string error;
+  bool hasOwn = false; // functions of whoever evaluates it
 };
 
 PhExpression::PhExpression() : PhExpression(std::string_view{}) {}
 
-PhExpression::PhExpression(std::string_view text) {
+PhExpression::PhExpression(std::string_view text)
+    : PhExpression(text, std::span<const PhExpressionFunction>()) {}
+
+PhExpression::PhExpression(std::string_view text,
+                           std::span<const PhExpressionFunction> functions) {
   auto program = std::make_shared<Program>();
+  program->hasOwn = !functions.empty();
   try {
-    Reader(text, program->steps, program->names, program->references).read();
+    Reader(text, program->steps, program->names, program->references, functions)
+        .read();
   } catch (const Unreadable &unreadable) {
     program->steps.clear();
     program->names.clear();
@@ -842,6 +912,8 @@ PhExpression::evaluate(std::span<const PhExpressionValue> given,
   };
   if (!_program->error.empty())
     return fail(_program->error);
+  if (_program->hasOwn)
+    return fail("This one is of single numbers only");
   if (given.size() < _program->names.size())
     return fail(
         std::format("There is no value for {}", _program->names[given.size()]));
@@ -928,9 +1000,15 @@ std::optional<size_t> PhExpression::numbersNeeded(std::string *error) const {
       break;
     case Do::Negate:
     case Do::Not:
+    case Do::AndThen:
+    case Do::OrElse:
       break;
     case Do::Choose:
       depth -= 2;
+      break;
+    case Do::Ask:
+      depth = depth + 1 - static_cast<size_t>(step.count);
+      most = std::max(most, depth);
       break;
     case Do::Read:
       return fail("@ is for the expression of a property: here, write a name "
@@ -946,7 +1024,7 @@ std::optional<size_t> PhExpression::numbersNeeded(std::string *error) const {
       depth -= static_cast<size_t>(step.count) - 1;
       break;
     }
-    default:
+    default: // of Skip too: what follows is in place of what it has
       --depth;
       break;
     }
@@ -954,9 +1032,20 @@ std::optional<size_t> PhExpression::numbersNeeded(std::string *error) const {
   return most;
 }
 
-double PhExpression::evaluateNumbers(const double *given, double *room) const {
+bool PhExpression::calls(size_t function) const {
+  return std::ranges::any_of(_program->steps, [&](const Step &step) {
+    return step.what == Do::Ask && step.index == static_cast<int>(function);
+  });
+}
+
+double PhExpression::evaluateNumbers(const double *given, double *room,
+                                     PhExpressionCaller *caller) const {
   double *top = room; // one past the last
-  for (const Step &step : _program->steps) {
+  const std::vector<Step> &steps = _program->steps;
+  for (size_t at = 0; at < steps.size(); ++at) {
+    const Step &step = steps[at];
+    // One before it, for the loop's own step.
+    const size_t there = static_cast<size_t>(step.index) - 1;
     switch (step.what) {
     case Do::Push:
       *top++ = step.number.v[0];
@@ -973,6 +1062,33 @@ double PhExpression::evaluateNumbers(const double *given, double *room) const {
     case Do::Choose:
       top -= 2;
       top[-1] = top[-1] != 0.0 ? top[0] : top[1];
+      continue;
+    case Do::Ask:
+      top -= step.count;
+      *top = caller ? caller->call(static_cast<size_t>(step.index), top,
+                                   step.count)
+                    : 0.0;
+      ++top;
+      continue;
+    case Do::Drop:
+      --top;
+      continue;
+    case Do::Unless:
+      if (*--top == 0.0)
+        at = there;
+      continue;
+    case Do::Skip:
+      at = there;
+      continue;
+    case Do::AndThen:
+      if (top[-1] == 0.0)
+        at = there;
+      continue;
+    case Do::OrElse:
+      if (top[-1] != 0.0) {
+        top[-1] = 1.0;
+        at = there;
+      }
       continue;
     case Do::Read: // numbersNeeded() refuses these two
     case Do::Pick:

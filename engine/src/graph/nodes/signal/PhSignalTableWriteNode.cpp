@@ -1,6 +1,7 @@
 #include "graph/nodes/signal/PhSignalTableWriteNode.hpp"
 
 #include "audio/dsp/PhAudioMath.hpp"
+#include "audio/dsp/PhAudioTable.hpp"
 #include "graph/PhGraphMeta.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "reflection/PhReflection.hpp"
@@ -8,7 +9,6 @@
 
 #include <algorithm>
 #include <atomic>
-#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <stdexcept>
@@ -20,21 +20,6 @@ namespace {
 // A step over more rows than this is a jump, not a stroke; and no more of them
 // are gone through in a frame.
 constexpr int64_t kLongestStroke = 128;
-
-// What was written, on its way to the table: the numbers, and a bit for each
-// that is new.
-struct Cells {
-  std::vector<std::atomic<float>> numbers;
-  std::vector<std::atomic<uint64_t>> fresh;
-
-  explicit Cells(size_t count) : numbers(count), fresh((count + 63) / 64) {}
-
-  int64_t count() const { return static_cast<int64_t>(numbers.size()); }
-  void mark(int64_t row) {
-    fresh[static_cast<size_t>(row / 64)].fetch_or(uint64_t{1} << (row % 64),
-                                                  std::memory_order_release);
-  }
-};
 
 // Between the node and its processors, and where the pen is. A chain that takes
 // over from another runs after it, never beside it.
@@ -60,7 +45,7 @@ struct Desk {
 
 class TableWriter : public PhAudioProcessor {
 private:
-  std::shared_ptr<Cells> _cells;
+  std::shared_ptr<PhAudioTable> _cells;
   std::shared_ptr<Desk> _desk;
   int _sampleRate = 48000;
 
@@ -121,7 +106,7 @@ private:
   }
 
 public:
-  TableWriter(std::shared_ptr<Cells> cells, std::shared_ptr<Desk> desk)
+  TableWriter(std::shared_ptr<PhAudioTable> cells, std::shared_ptr<Desk> desk)
       : _cells(std::move(cells)), _desk(std::move(desk)) {}
 
   void prepare(const PhAudioProcessSetup &setup) override {
@@ -228,38 +213,24 @@ struct PhSignalTableWriteNode::Impl {
   PhStatus status;
 
   std::shared_ptr<Desk> desk = std::make_shared<Desk>();
-  std::shared_ptr<Cells> cells; // null: nothing to write to
-  uint64_t generation = 0;      // of the cells
+  std::shared_ptr<PhAudioTable> cells; // null: nothing to write to
+  uint64_t generation = 0;             // of the cells
   uint64_t lastStart = 0;
   uint64_t lastStop = 0;
   uint32_t times = 0;
   uint64_t donePulse = 0;
 
-  // What is new since it was last asked, by row.
   std::vector<std::pair<int64_t, double>> takeFresh() const {
-    std::vector<std::pair<int64_t, double>> found;
-    if (!cells)
-      return found;
-    for (size_t word = 0; word < cells->fresh.size(); ++word) {
-      uint64_t bits = cells->fresh[word].load(std::memory_order_relaxed);
-      if (bits == 0)
-        continue;
-      bits = cells->fresh[word].exchange(0, std::memory_order_acquire);
-      for (; bits != 0; bits &= bits - 1) {
-        const size_t row =
-            word * 64 + static_cast<size_t>(std::countr_zero(bits));
-        found.emplace_back(static_cast<int64_t>(row),
-                           cells->numbers[row].load(std::memory_order_relaxed));
-      }
-    }
-    return found;
+    return cells ? cells->takeFresh()
+                 : std::vector<std::pair<int64_t, double>>();
   }
 
   void renew(int64_t count) {
     if (count == (cells ? cells->count() : 0))
       return;
-    cells = count > 0 ? std::make_shared<Cells>(static_cast<size_t>(count))
-                      : nullptr;
+    cells = count > 0
+                ? std::make_shared<PhAudioTable>(static_cast<size_t>(count))
+                : nullptr;
     ++generation;
   }
 };
