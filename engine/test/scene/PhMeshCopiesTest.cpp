@@ -8,6 +8,7 @@
 #include <render/PhMeshCopySettings.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
+#include <scene/3d/components/PhCopyEffectorComponent3d.hpp>
 #include <scene/3d/components/PhMeshCopiesComponent3d.hpp>
 #include <scene/PhSceneRuntime.hpp>
 #include <scene/PhSceneServer.hpp>
@@ -263,6 +264,7 @@ TEST(PhMeshCopiesComponent, IsSavedAsItIsSetAndNotWhatAGraphSaid) {
   EXPECT_EQ(copies.settings(), wanted);
   copies.setCastShadows(false);
   copies.setSourceColor(false);
+  copies.setEffectorMask(6);
   const PhArchive before = save(copies);
   auto data = std::make_shared<PhMeshCopyData>();
   data->positions.resize(3);
@@ -274,7 +276,58 @@ TEST(PhMeshCopiesComponent, IsSavedAsItIsSetAndNotWhatAGraphSaid) {
   EXPECT_EQ(read.settings(), wanted);
   EXPECT_FALSE(read.castShadows());
   EXPECT_FALSE(read.sourceColor());
+  EXPECT_EQ(read.effectorMask(), 6u);
   EXPECT_FALSE(read.data());
+}
+
+TEST(PhCopyEffectorComponent, IsSavedAsItIsSet) {
+  using E = PhCopyEffector;
+  PhCopyEffectorComponent3d effector;
+  auto *type = effector.typeInfo();
+  const auto set = [&](const char *name, auto member, auto value) {
+    ASSERT_TRUE(type->findProperty(name)) << name;
+    ASSERT_NE(effector.effector().*member, value) << name;
+    effector.change(member, value, name);
+  };
+  set("kind", &E::kind, PhCopyEffectorKind::Wave);
+  set("area", &E::area, PhCopyEffectorArea::Box);
+  set("strength", &E::strength, -0.75f);
+  set("falloff", &E::falloff, 0.25f);
+  set("outside", &E::outside, true);
+  set("offset", &E::offset, PhVector3f(1.0f, 2.0f, 3.0f));
+  set("rotation", &E::rotation, PhVector3f(4.0f, 5.0f, 6.0f));
+  set("scale", &E::scale, PhVector3f(0.5f, 2.0f, 3.0f));
+  set("color", &E::color, PhColor(0.5f, 0.25f, 1.0f, 0.75f));
+  set("colorAmount", &E::colorAmount, 0.5f);
+  set("size", &E::size, 3.5f);
+  set("speed", &E::speed, 0.125f);
+  set("rings", &E::rings, false);
+  set("seed", &E::seed, 9);
+  effector.setRadius(3.0f);
+  effector.setBoxSize(PhVector3f(1.0f, 2.0f, 3.0f));
+  effector.setGroup(5);
+
+  PhCopyEffectorComponent3d read;
+  PhReflectionArchive::load(&read, read.typeInfo(),
+                            PhReflectionArchive::save(&effector, type));
+  const E &a = effector.effector(), &b = read.effector();
+  EXPECT_EQ(b.kind, a.kind);
+  EXPECT_EQ(b.area, a.area);
+  EXPECT_EQ(b.strength, a.strength);
+  EXPECT_EQ(b.falloff, a.falloff);
+  EXPECT_EQ(b.outside, a.outside);
+  EXPECT_EQ(b.offset, a.offset);
+  EXPECT_EQ(b.rotation, a.rotation);
+  EXPECT_EQ(b.scale, a.scale);
+  EXPECT_EQ(b.color, a.color);
+  EXPECT_EQ(b.colorAmount, a.colorAmount);
+  EXPECT_EQ(b.size, a.size);
+  EXPECT_EQ(b.speed, a.speed);
+  EXPECT_EQ(b.rings, a.rings);
+  EXPECT_EQ(b.seed, a.seed);
+  EXPECT_EQ(read.radius(), 3.0f);
+  EXPECT_EQ(read.boxSize(), effector.boxSize());
+  EXPECT_EQ(read.group(), 5u);
 }
 
 // The node

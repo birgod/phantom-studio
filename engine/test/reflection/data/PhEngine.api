@@ -5338,6 +5338,28 @@ type Scene3d.ColorGradingComponent3d : PostEffect3d
 type Scene3d.Component3d : Component [scriptable]
   constructor()
   property node: Node3d [readonly]
+type Scene3d.CopyEffectorComponent3d : Component3d
+  constructor()
+  property area: CopyEffectorArea
+  property boxSize: Vector3f [m]
+  property color: Color
+  property colorAmount: float
+  property falloff: float
+  property group: unsigned int
+  property isDriving: bool [readonly] [transient]
+  property isFlowing: bool [readonly] [transient]
+  property isSeeded: bool [readonly] [transient]
+  property kind: CopyEffectorKind
+  property offset: Vector3f [m]
+  property outside: bool
+  property radius: float [m]
+  property rings: bool
+  property rotation: Vector3f [°]
+  property scale: Vector3f
+  property seed: int
+  property size: float [m]
+  property speed: float
+  property strength: float
 type Scene3d.DeformableComponent3d : Component3d
   constructor()
   property adhesion: float
@@ -5633,6 +5655,7 @@ type Scene3d.MeshCopiesComponent3d : Component3d
   property castShadows: bool
   property copyCount: int [readonly]
   property count: int
+  property effectorMask: unsigned int
   property gridCount: Vector3i
   property isCounted: bool [readonly] [transient]
   property isOnSource: bool [readonly] [transient]
@@ -6877,6 +6900,8 @@ enum CompareOperation: Greater=0 Less=1 GreaterEqual=2 LessEqual=3 Equal=4 NotEq
 enum ComponentFlag [flags]: EditorOnly=1
 enum ContainerType: Sequential=0 Associative=1 Set=2
 enum ConversationStoreKind: Memory=0 File=1 Database=2
+enum CopyEffectorArea: Everywhere=0 Sphere=1 Box=2
+enum CopyEffectorKind: Move=0 Random=1 Noise=2 Wave=3 Aim=4 Hide=5
 enum CounterEnd: Wrap=0 Stop=1 Bounce=2
 enum DatabaseLocation: Project=0 UserData=1
 enum DetectionMerge: NMS=0 SoftNMS=1 WBF=2

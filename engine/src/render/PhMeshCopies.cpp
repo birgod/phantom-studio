@@ -12,8 +12,10 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstring>
 #include <mutex>
+#include <numbers>
 #include <optional>
 #include <span>
 #include <utility>
@@ -32,6 +34,66 @@ struct PlaceUniform {
   bool operator==(const PlaceUniform &) const = default;
 };
 static_assert(sizeof(PlaceUniform) == 160);
+
+// As shader/copy_effectors.hlsli reads it.
+struct EffectorEntry {
+  float toFrame[12];
+  float halfSize[3];
+  float kind;
+  float area;
+  float falloff;
+  float outside;
+  float strength;
+  float offset[3];
+  float colorAmount;
+  float rotation[3];
+  uint32_t seed;
+  float scale[3];
+  float rings;
+  float color[4];
+  float size;
+  float gone;
+  float unused[2];
+  bool operator==(const EffectorEntry &) const = default;
+};
+static_assert(sizeof(EffectorEntry) == 160);
+
+// 0 of what is no number, too.
+float light(float signal) { return std::pow(std::max(0.0f, signal), 2.2f); }
+
+EffectorEntry entryOf(const PhMeshCopies::Effector &placed) {
+  const PhCopyEffector &e = placed.effector;
+  EffectorEntry entry{};
+  const Eigen::Matrix4f toFrame = placed.matrix.toEigen().inverse();
+  for (int row = 0; row < 3; ++row)
+    for (int column = 0; column < 4; ++column)
+      entry.toFrame[row * 4 + column] = toFrame(row, column);
+  for (int i = 0; i < 3; ++i) {
+    entry.halfSize[i] = std::max(placed.halfSize[i], 1e-4f);
+    entry.offset[i] = e.offset[i];
+    entry.rotation[i] = e.rotation[i] * std::numbers::pi_v<float> / 180.0f;
+    entry.scale[i] = e.scale[i];
+  }
+  entry.kind = static_cast<float>(e.kind);
+  entry.area = static_cast<float>(e.area);
+  entry.falloff = std::clamp(e.falloff, 0.0f, 1.0f);
+  entry.outside = e.outside ? 1.0f : 0.0f;
+  entry.strength = e.strength;
+  entry.colorAmount = e.colorAmount;
+  entry.seed = static_cast<uint32_t>(e.seed);
+  entry.rings = e.rings ? 1.0f : 0.0f;
+  entry.color[0] = light(e.color.r);
+  entry.color[1] = light(e.color.g);
+  entry.color[2] = light(e.color.b);
+  entry.color[3] = std::clamp(e.color.a, 0.0f, 1.0f);
+  entry.size = std::max(e.size, 1e-3f);
+  // Whole waves gone by are left out: a show that has run for hours has as
+  // smooth a wave as one that begins.
+  const double gone = placed.time * e.speed;
+  entry.gone = static_cast<float>(
+      e.kind == PhCopyEffectorKind::Wave ? gone - std::floor(gone) : gone);
+  return entry;
+}
 
 struct KeysUniform {
   float eye[4];
@@ -70,9 +132,9 @@ PhGpuComputePipeline *pipelineOf(PhGpuDevice &device, Program program) {
     uint32_t reads;
   };
   static constexpr Shader kShaders[Programs] = {
-      {"exe://shader/mesh_copies.comp.spv", 1},
-      {"exe://shader/mesh_copies_mesh.comp.spv", 3},
-      {"exe://shader/mesh_copies_points.comp.spv", 2},
+      {"exe://shader/mesh_copies.comp.spv", 2},
+      {"exe://shader/mesh_copies_mesh.comp.spv", 4},
+      {"exe://shader/mesh_copies_points.comp.spv", 3},
       {"exe://shader/mesh_copies_keys.comp.spv", 1}};
   PipelineCache &cache = pipelineCache();
   std::lock_guard lock(cache.mutex);
@@ -139,6 +201,7 @@ struct PhMeshCopies::Impl {
   std::vector<PhMeshCopy> copies;
   bool uploaded = false;
   std::unique_ptr<PhGpuBuffer> given;
+  std::unique_ptr<PhGpuBuffer> effectors;
   std::unique_ptr<PhGpuBuffer> placed;
   std::unique_ptr<PhGpuBuffer> order;
   uint32_t count = 0;
@@ -150,6 +213,7 @@ struct PhMeshCopies::Impl {
     Source::Kind kind;
     PhGpuBuffer *from;
     uint64_t version;
+    std::vector<EffectorEntry> effectors;
     bool operator==(const Placed &) const = default;
   };
   std::optional<Placed> placedFor;
@@ -169,7 +233,8 @@ const std::vector<PhMeshCopy> &PhMeshCopies::copies() const {
 }
 
 bool PhMeshCopies::place(const PhMatrix4f &node, uint32_t count,
-                         const Source &source) {
+                         const Source &source,
+                         std::span<const Effector> effectors) {
   Impl &d = *_impl;
   count = std::min(count, static_cast<uint32_t>(d.copies.size()));
   if (count == 0 || !source.isReady()) {
@@ -195,6 +260,10 @@ bool PhMeshCopies::place(const PhMatrix4f &node, uint32_t count,
   u.how[0] = source.colored ? 1 : 0;
   u.how[1] = source.upright ? 1 : 0;
   u.how[2] = source.layout == PhPointLayout::Full ? 1 : 0;
+  for (const Effector &each :
+       effectors.first(std::min(effectors.size(), MaxEffectors)))
+    wanted.effectors.push_back(entryOf(each));
+  u.how[3] = static_cast<uint32_t>(wanted.effectors.size());
   // Held still, they stay: a shadow of them need not be drawn again.
   if (d.uploaded && d.placedFor == wanted)
     return true;
@@ -217,6 +286,17 @@ bool PhMeshCopies::place(const PhMatrix4f &node, uint32_t count,
       return false;
     d.uploaded = true;
   }
+  const auto &entries = wanted.effectors;
+  // Something has to be there, though without effectors it is not read. Not one
+  // of the others: a buffer bound twice is told twice what it is to be.
+  const size_t bytes =
+      std::max<size_t>(entries.size(), 1) * sizeof(EffectorEntry);
+  if (!ensureStorage(*device, d.effectors, bytes))
+    return false;
+  if (!entries.empty() &&
+      !d.effectors->update(PhByteArray(
+          reinterpret_cast<const uint8_t *>(entries.data()), bytes)))
+    return false;
   const Program program = source.kind == Source::Kind::Mesh ? PlaceOnMesh
                           : source.kind == Source::Kind::Points
                               ? PlaceOnPoints
@@ -229,19 +309,21 @@ bool PhMeshCopies::place(const PhMatrix4f &node, uint32_t count,
   PhGpuBuffer *const written[] = {d.placed.get()};
   if (!commands || !commands->beginComputePass(written, true))
     return false;
-  PhGpuBuffer *const read[] = {
-      d.given.get(), program == PlaceOnMesh ? source.vertices : source.points,
-      source.triangles};
+  std::vector<PhGpuBuffer *> read{d.given.get()};
+  if (program == PlaceOnMesh)
+    read.insert(read.end(), {source.vertices, source.triangles});
+  else if (program == PlaceOnPoints)
+    read.push_back(source.points);
+  read.push_back(d.effectors.get());
   commands->bindComputePipeline(*pipeline);
-  commands->bindComputeStorageBuffers(
-      0, std::span(read, pipeline->desc().readOnlyStorageBuffers));
+  commands->bindComputeStorageBuffers(0, read);
   commands->pushComputeUniformData(0, bytesOf(u));
   commands->dispatch((count + kThreads - 1) / kThreads);
   commands->endComputePass();
   if (!commands->submit(false))
     return false;
   d.count = count;
-  d.placedFor = wanted;
+  d.placedFor = std::move(wanted);
   return true;
 }
 
@@ -305,6 +387,7 @@ void PhMeshCopies::release() {
   if (std::exchange(_impl->count, 0) != 0)
     ++_impl->version;
   _impl->given.reset();
+  _impl->effectors.reset();
   _impl->placed.reset();
   _impl->order.reset();
   _impl->uploaded = false;

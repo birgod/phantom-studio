@@ -13,13 +13,16 @@
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/PhPlacedMeshDraw3d.hpp"
 #include "scene/3d/PhShownPoints3d.hpp"
+#include "scene/3d/components/PhCopyEffectorComponent3d.hpp"
 #include "scene/3d/components/PhMeshComponent3d.hpp"
 #include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <cmath>
 #include <format>
+#include <numbers>
 #include <optional>
 #include <span>
 #include <utility>
@@ -99,6 +102,9 @@ struct PhMeshCopiesComponent3d::Impl {
   PhMeshCopySettings settings;
   PhRef<PhNode3d> source;
   bool sourceColor = true;
+  uint32_t effectorMask = 0xffffffffu;
+  // Whether some worked on them in the last step.
+  bool affected = false;
   bool castShadows = true;
   std::shared_ptr<const PhMeshCopyData> data;
   PhStatus status;
@@ -114,6 +120,12 @@ struct PhMeshCopiesComponent3d::Impl {
   struct Extent {
     PhAABB box;
     float reach = 0.0f;
+    // For when they are turned and sized where they stand: the places alone,
+    // how far the furthest is from what it stands on, and how far the largest
+    // reaches from its own.
+    PhAABB places;
+    float furthest = 0.0f;
+    float radius = 0.0f;
   };
   Extent extent;
   std::shared_ptr<const PhMesh3d> extentOf;
@@ -126,9 +138,13 @@ struct PhMeshCopiesComponent3d::Impl {
                                                    : plain.get();
   }
   size_t slots() const { return std::max<size_t>(materials.size(), 1); }
+  // Only the GPU knows where each of them is.
+  bool isOutOfSight() const { return settings.isOnSource() || affected; }
 
   std::optional<Ground> ground();
   void measure();
+  PhAABB boundsWith(const std::vector<PhMeshCopies::Effector> &effectors,
+                    const PhMatrix4f &world, const Ground *ground) const;
 };
 
 // What the source shows; nothing without one that shows what the layout wants.
@@ -201,6 +217,11 @@ void PhMeshCopiesComponent3d::Impl::measure() {
       continue;
     const Eigen::Vector3f at = copy * center;
     const Eigen::Vector3f out = copy.linear().cwiseAbs() * half;
+    const Eigen::Vector3f place = copy.translation();
+    extent.places.expand(PhVector3f(place));
+    extent.furthest = std::max(extent.furthest, place.norm());
+    extent.radius =
+        std::max(extent.radius, ((at - place).cwiseAbs() + out).norm());
     if (settings.isOnSource()) {
       extent.reach = std::max(extent.reach, (at.cwiseAbs() + out).norm());
     } else {
@@ -208,6 +229,42 @@ void PhMeshCopiesComponent3d::Impl::measure() {
       extent.box.expand(PhVector3f(Eigen::Vector3f(at + out)));
     }
   }
+}
+
+// Where they can be once `effectors` have been at them, in the world.
+PhAABB PhMeshCopiesComponent3d::Impl::boundsWith(
+    const std::vector<PhMeshCopies::Effector> &effectors,
+    const PhMatrix4f &world, const Ground *ground) const {
+  float moved = 0.0f, larger = 1.0f;
+  for (const auto &each : effectors) {
+    moved += each.effector.farthest();
+    larger *= each.effector.largest();
+  }
+  const Eigen::Matrix3f linear = affine(world).linear();
+  const float node = linear.operatorNorm();
+  // Stretched one way more than another their axes may be askew, and turned or
+  // sized by those they reach further: at most as far as three all one way do.
+  const Eigen::Vector3f sizes = linear.jacobiSvd().singularValues();
+  PhAABB places;
+  float reach = extent.radius * larger * node;
+  if (ground || sizes.z() < sizes.x() * 0.999f)
+    reach *= std::numbers::sqrt3_v<float>;
+  if (!ground) {
+    if (extent.places.isValid())
+      places = boundsOf(extent.places, affine(world));
+  } else {
+    places = ground->bounds;
+    reach = (extent.furthest * node + reach) *
+            std::max(ground->points.largest, 1.0f);
+  }
+  PhAABB bounds;
+  reach += moved;
+  if (!places.isValid() || !std::isfinite(reach))
+    return bounds;
+  const PhVector3f out(reach, reach, reach);
+  bounds.expand(places.min - out);
+  bounds.expand(places.max + out);
+  return bounds;
 }
 
 PhMeshCopiesComponent3d::PhMeshCopiesComponent3d()
@@ -262,6 +319,16 @@ void PhMeshCopiesComponent3d::setSourceColor(bool take) {
     return;
   _impl->sourceColor = take;
   notifyPropertyChanged("sourceColor");
+}
+
+uint32_t PhMeshCopiesComponent3d::effectorMask() const {
+  return _impl->effectorMask;
+}
+void PhMeshCopiesComponent3d::setEffectorMask(uint32_t mask) {
+  if (_impl->effectorMask == mask)
+    return;
+  _impl->effectorMask = mask;
+  notifyPropertyChanged("effectorMask");
 }
 
 bool PhMeshCopiesComponent3d::castShadows() const { return _impl->castShadows; }
@@ -338,8 +405,13 @@ void PhMeshCopiesComponent3d::lateUpdateContent() {
     remade = true;
   }
   const PhMatrix4f world = owner->worldMatrix();
-  const bool placed = ground ? d.copies.place(world, count, ground->source)
-                             : d.copies.place(world, count);
+  std::vector<PhMeshCopies::Effector> effectors;
+  if (count > 0)
+    effectors = PhCopyEffectorComponent3d::reaching(*owner, d.effectorMask);
+  d.affected = !effectors.empty();
+  const bool placed = d.copies.place(
+      world, count, ground ? ground->source : PhMeshCopies::Source(),
+      effectors);
 
   d.bounds = {};
   if (count > 0) {
@@ -348,7 +420,9 @@ void PhMeshCopiesComponent3d::lateUpdateContent() {
       d.extentOf = std::move(geometry);
       d.measure();
     }
-    if (!ground) {
+    if (d.affected) {
+      d.bounds = d.boundsWith(effectors, world, ground ? &*ground : nullptr);
+    } else if (!ground) {
       if (d.extent.box.isValid())
         d.bounds = boundsOf(d.extent.box, affine(world));
     } else if (ground->bounds.isValid()) {
@@ -450,18 +524,19 @@ void PhMeshCopiesComponent3d::renderGizmo(const PhEditorDrawContext &context) {
     return;
   const PhMatrix4f world = node()->worldMatrix();
   const PhColor &color = context.selected ? kGizmoSelectedColor : kGizmoColor;
-  if (_impl->settings.isOnSource() || copyCount() == 0)
+  if (_impl->isOutOfSight() || copyCount() == 0)
     context.batch.addPoint(originOf(world), 8.0f, color);
   if (!context.selected || copyCount() == 0)
     return;
-  // Round all of them: with the node, or on a source with the world.
-  const bool onSource = _impl->settings.isOnSource();
-  const PhAABB &box = onSource ? _impl->bounds : _impl->extent.box;
+  // Round all of them: with the node, or with the world where the node does not
+  // say where they are.
+  const bool inWorld = _impl->isOutOfSight();
+  const PhAABB &box = inWorld ? _impl->bounds : _impl->extent.box;
   if (!box.isValid())
     return;
   const auto corners =
-      cornersOf(box, onSource ? Eigen::Affine3f(Eigen::Affine3f::Identity())
-                              : affine(world));
+      cornersOf(box, inWorld ? Eigen::Affine3f(Eigen::Affine3f::Identity())
+                             : affine(world));
   for (int from = 0; from < 8; ++from)
     for (int axis = 1; axis < 8; axis <<= 1)
       if (!(from & axis))
@@ -473,8 +548,7 @@ float PhMeshCopiesComponent3d::pick(const PhPickContext &context) const {
     return -1.0f;
   const Impl &d = *_impl;
   const PhMatrix4f world = node()->worldMatrix();
-  // Where those on a source are only the GPU knows.
-  if (d.settings.isOnSource() || copyCount() == 0)
+  if (d.isOutOfSight() || copyCount() == 0)
     return context.hitMarker(originOf(world), kMarkerRadiusPx);
   const auto shape = d.mesh.shared();
   const PhAABB box = shape ? shape->localBounds() : PhAABB{};
@@ -515,7 +589,7 @@ bool PhMeshCopiesComponent3d::pickRect(const PhRectPickContext &context) const {
     return false;
   const Impl &d = *_impl;
   const PhMatrix4f world = node()->worldMatrix();
-  if (d.settings.isOnSource() || copyCount() == 0)
+  if (d.isOutOfSight() || copyCount() == 0)
     return context.containsPoint(originOf(world));
   const auto shape = d.mesh.shared();
   const PhAABB box = shape ? shape->localBounds() : PhAABB{};
@@ -664,6 +738,10 @@ PH_REGISTRATION {
             "same seed is the same every time.")
       .property("tint", read<&S::tint>(), write<&S::tint>("tint"))
       .meta(PhMeta::Description, "What multiplies their colour.")
+      .property("effectorMask", &C::effectorMask, &C::setEffectorMask)
+      .meta(PhMeta::Description,
+            "Which of the scene's Copy Effectors work on them, a bit for each "
+            "group; 0 for none.")
       .property("castShadows", &C::castShadows, &C::setCastShadows)
       .meta(PhMeta::Description, "They cast shadows, and hide from projectors "
                                  "what is behind them.")

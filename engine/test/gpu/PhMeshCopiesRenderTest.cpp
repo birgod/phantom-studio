@@ -13,6 +13,7 @@
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/3d/PhScene3dRenderer.hpp>
 #include <scene/3d/components/PhCameraComponent3d.hpp>
+#include <scene/3d/components/PhCopyEffectorComponent3d.hpp>
 #include <scene/3d/components/PhFogComponent3d.hpp>
 #include <scene/3d/components/PhLightComponent3d.hpp>
 #include <scene/3d/components/PhMeshComponent3d.hpp>
@@ -24,8 +25,11 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <memory>
+#include <numbers>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -162,9 +166,20 @@ struct Stage {
     shown->addComponent(renderer);
     return shown;
   }
-  std::vector<PhMeshCopy> placed() {
-    scene.advanceContent(0.0);
+  std::vector<PhMeshCopy> placed(double time = 0.0) {
+    scene.advanceContent(time);
     return copies->readCopies();
+  }
+  // One that works everywhere, all of it at once.
+  std::shared_ptr<PhCopyEffectorComponent3d>
+  affect(PhCopyEffectorKind kind,
+         PhCopyEffectorArea area = PhCopyEffectorArea::Everywhere) {
+    auto effector = std::make_shared<PhCopyEffectorComponent3d>();
+    effector->change(&PhCopyEffector::kind, kind, "kind");
+    effector->change(&PhCopyEffector::area, area, "area");
+    effector->change(&PhCopyEffector::falloff, 0.0f, "falloff");
+    add("Effector")->addComponent(effector);
+    return effector;
   }
 
   PhImage render() {
@@ -680,4 +695,471 @@ TEST_F(PhMeshCopiesRender, AClickFindsACopyAndNotTheGapBetween) {
   EXPECT_TRUE(within(0.0f, 20.0f));
   EXPECT_FALSE(within(20.0f, 40.0f));
   EXPECT_FALSE(within(80.0f, 100.0f));
+}
+
+// ── Effectors ────────────────────────────────────────────────────────────────
+
+namespace {
+
+using E = PhCopyEffector;
+using Kind = PhCopyEffectorKind;
+using Area = PhCopyEffectorArea;
+
+// A row of boxes a metre apart along X, `count` of them about the middle.
+void row(Stage &stage, int count) {
+  stage.copy(box(0.4f, 0.4f, 0.4f), {});
+  stage.set(&S::gridCount, PhVector3i(count, 1, 1));
+  stage.set(&S::spacing, PhVector3f(1.0f, 1.0f, 1.0f));
+}
+
+template <typename T>
+void put(PhCopyEffectorComponent3d &effector, T E::*member, T value) {
+  effector.change(member, value, "strength");
+}
+
+bool same(const PhMeshCopy &a, const PhMeshCopy &b) {
+  return std::memcmp(&a, &b, sizeof(a)) == 0;
+}
+bool isShown(const PhMeshCopy &copy) {
+  return axisOf(copy, 0).norm() + axisOf(copy, 1).norm() +
+             axisOf(copy, 2).norm() >
+         0.0f;
+}
+float apart(const PhVector3f &a, const PhVector3f &b) { return (a - b).norm(); }
+
+} // namespace
+
+// Along its own axes, whatever its scale, which stretches its area.
+TEST_F(PhMeshCopiesRender, AnEffectorMovesThoseInItsArea) {
+  Stage stage;
+  row(stage, 9);
+  const auto before = stage.placed();
+  auto effector = stage.affect(Kind::Move, Area::Sphere);
+  effector->setRadius(1.5f);
+  put(*effector, &E::offset, PhVector3f(0.0f, 0.0f, 2.0f));
+  auto &frame = effector->node()->transform();
+  frame.setRotation(PhQuaternionf::fromEulerYXZ(
+      PhVector3f(0.0f, std::numbers::pi_v<float> / 2.0f, 0.0f)));
+  auto after = stage.placed();
+  ASSERT_EQ(after.size(), 9u);
+  for (int i = 0; i < 9; ++i) {
+    // The others not at all, to the bit.
+    if (std::abs(i - 4) > 1)
+      EXPECT_TRUE(same(after[i], before[i])) << i;
+    else
+      EXPECT_LT(apart(placeOf(after[i]),
+                      placeOf(before[i]) + PhVector3f(2.0f, 0.0f, 0.0f)),
+                1e-4f)
+          << i;
+  }
+  frame.setScale({1.0f, 1.0f, 2.2f});
+  after = stage.placed();
+  EXPECT_LT(apart(placeOf(after[1]), {-1.0f, 0.0f, 0.0f}), 1e-4f);
+  EXPECT_TRUE(same(after[0], before[0]));
+
+  // Round it in place of in it, and in a box.
+  put(*effector, &E::outside, true);
+  after = stage.placed();
+  EXPECT_LT(apart(placeOf(after[0]), {-2.0f, 0.0f, 0.0f}), 1e-4f);
+  EXPECT_TRUE(same(after[1], before[1]));
+  put(*effector, &E::outside, false);
+  put(*effector, &E::area, Area::Box);
+  effector->setBoxSize(PhVector3f(0.1f, 0.1f, 1.5f));
+  after = stage.placed();
+  EXPECT_LT(apart(placeOf(after[3]), {1.0f, 0.0f, 0.0f}), 1e-4f);
+  EXPECT_TRUE(same(after[2], before[2]));
+
+  // Softly from the edge: a metre in from three it has a third of the way.
+  put(*effector, &E::area, Area::Sphere);
+  put(*effector, &E::falloff, 1.0f);
+  put(*effector, &E::strength, -0.5f);
+  frame.setScale({1.0f, 1.0f, 1.0f});
+  effector->setRadius(3.0f);
+  after = stage.placed();
+  const float third = 1.0f / 3.0f;
+  const float share = third * third * (3.0f - 2.0f * third);
+  EXPECT_LT(apart(placeOf(after[6]), {2.0f - share, 0.0f, 0.0f}), 1e-4f);
+  EXPECT_LT(apart(placeOf(after[4]), {-1.0f, 0.0f, 0.0f}), 1e-4f);
+}
+
+// As a node's own turn and scale would, however the copies stand.
+TEST_F(PhMeshCopiesRender, AnEffectorTurnsAndSizesEachByItsOwnAxes) {
+  const float degree = std::numbers::pi_v<float> / 180.0f;
+  Stage stage;
+  stage.copy(box(0.4f, 0.4f, 0.4f), {});
+  stage.set(&S::layout, Layout::Circle);
+  stage.set(&S::count, 5);
+  stage.node->transform().setPosition({0.3f, 1.0f, 0.2f});
+  stage.node->transform().setRotation(
+      PhQuaternionf::fromEulerYXZ(PhVector3f(0.3f, 0.4f, 0.5f)));
+  stage.node->transform().setScale({2.0f, 2.0f, 2.0f});
+  auto data = std::make_shared<PhMeshCopyData>();
+  data->scales = {{1.0f, 2.0f, 0.5f}};
+  stage.copies->setData(data);
+  const auto before = stage.placed();
+  auto effector = stage.affect(Kind::Move);
+  put(*effector, &E::offset, PhVector3f(0.0f, 0.0f, 0.0f));
+  put(*effector, &E::rotation, PhVector3f(20.0f, 50.0f, -70.0f));
+  put(*effector, &E::scale, PhVector3f(3.0f, 1.0f, 0.5f));
+  const auto after = stage.placed();
+  const PhQuaternionf turn = PhQuaternionf::fromEulerYXZ(
+      PhVector3f(20.0f * degree, 50.0f * degree, -70.0f * degree));
+  const PhVector3f size(2.0f * 3.0f, 4.0f, 0.5f);
+  ASSERT_EQ(after.size(), 5u);
+  for (int i = 0; i < 5; ++i) {
+    EXPECT_LT(apart(placeOf(after[i]), placeOf(before[i])), 1e-4f);
+    PhVector3f own[3];
+    for (int axis = 0; axis < 3; ++axis)
+      own[axis] = axisOf(before[i], axis) / axisOf(before[i], axis).norm();
+    for (int axis = 0; axis < 3; ++axis) {
+      PhVector3f unit(0.0f, 0.0f, 0.0f);
+      unit[axis] = 1.0f;
+      const PhVector3f way = turn * unit;
+      const PhVector3f expected =
+          (own[0] * way.x() + own[1] * way.y() + own[2] * way.z()) * size[axis];
+      EXPECT_LT(apart(axisOf(after[i], axis), expected), 1e-3f)
+          << i << " " << axis;
+    }
+  }
+}
+
+TEST_F(PhMeshCopiesRender, AnEffectorAtRandomGivesEachItsOwn) {
+  Stage stage;
+  row(stage, 500);
+  const auto before = stage.placed();
+  auto effector = stage.affect(Kind::Random);
+  put(*effector, &E::offset, PhVector3f(0.0f, 2.0f, 0.0f));
+  put(*effector, &E::scale, PhVector3f(1.5f, 1.5f, 1.5f));
+  const auto after = stage.placed();
+  ASSERT_EQ(after.size(), 500u);
+  float least = 9.0f, most = -9.0f, small = 9.0f, large = 0.0f;
+  for (size_t i = 0; i < after.size(); ++i) {
+    const PhVector3f moved = placeOf(after[i]) - placeOf(before[i]);
+    EXPECT_NEAR(moved.x(), 0.0f, 1e-3f);
+    least = std::min(least, moved.y());
+    most = std::max(most, moved.y());
+    const float size = axisOf(after[i], 0).norm();
+    EXPECT_NEAR(axisOf(after[i], 2).norm(), size, 1e-4f);
+    small = std::min(small, size);
+    large = std::max(large, size);
+  }
+  EXPECT_NEAR(least, -2.0f, 0.05f);
+  EXPECT_NEAR(most, 2.0f, 0.05f);
+  EXPECT_NEAR(small, 0.5f, 0.02f);
+  EXPECT_NEAR(large, 1.5f, 0.02f);
+  // Whenever it is looked at, and another with another seed.
+  EXPECT_TRUE(same(stage.placed(5.0)[7], after[7]));
+  put(*effector, &E::seed, 1);
+  EXPECT_FALSE(same(stage.placed()[7], after[7]));
+}
+
+TEST_F(PhMeshCopiesRender, AnEffectorsNoiseMovesTheNearNearlyAlike) {
+  Stage stage;
+  row(stage, 400);
+  auto effector = stage.affect(Kind::Noise);
+  put(*effector, &E::offset, PhVector3f(0.0f, 1.0f, 0.0f));
+  put(*effector, &E::size, 20.0f);
+  const auto heights = [&](double time) {
+    std::vector<float> all;
+    for (const PhMeshCopy &copy : stage.placed(time))
+      all.push_back(placeOf(copy).y());
+    return all;
+  };
+  const auto first = heights(0.0);
+  ASSERT_EQ(first.size(), 400u);
+  float most = 0.0f;
+  for (size_t i = 0; i < first.size(); ++i) {
+    most = std::max(most, std::abs(first[i]));
+    if (i > 0)
+      EXPECT_LT(std::abs(first[i] - first[i - 1]), 0.2f) << i;
+  }
+  EXPECT_GT(most, 0.2f);
+  EXPECT_LE(most, effector->effector().farthest());
+  // As far apart as it is large they do not all stand where it is 0.
+  put(*effector, &E::size, 1.0f);
+  const auto apiece = heights(0.0);
+  EXPECT_GT(*std::ranges::max_element(apiece) -
+                *std::ranges::min_element(apiece),
+            0.3f);
+
+  // It goes on by the scene's time, the same at the same moment.
+  EXPECT_TRUE(effector->hasLiveContent());
+  EXPECT_NE(heights(3.0), apiece);
+  EXPECT_EQ(heights(0.0), apiece);
+  put(*effector, &E::speed, 0.0f);
+  EXPECT_FALSE(effector->hasLiveContent());
+  EXPECT_EQ(heights(3.0), apiece);
+}
+
+TEST_F(PhMeshCopiesRender, AnEffectorsWavesGoOutFromItOrAlongIt) {
+  Stage stage;
+  row(stage, 21);
+  auto effector = stage.affect(Kind::Wave);
+  put(*effector, &E::offset, PhVector3f(0.0f, 0.5f, 0.0f));
+  put(*effector, &E::size, 7.0f);
+  put(*effector, &E::speed, 0.25f);
+  effector->node()->transform().setRotation(PhQuaternionf::fromEulerYXZ(
+      PhVector3f(0.0f, std::numbers::pi_v<float> / 2.0f, 0.0f)));
+  for (const bool rings : {true, false}) {
+    put(*effector, &E::rings, rings);
+    // An hour in, too.
+    for (const double time : {0.0, 1.0, 3601.0}) {
+      const auto copies = stage.placed(time);
+      ASSERT_EQ(copies.size(), 21u);
+      for (int i = 0; i < 21; ++i) {
+        const double x = i - 10.0;
+        const double far = rings ? std::abs(x) : x;
+        const double wave = std::sin(2.0 * std::numbers::pi *
+                                     (far / 7.0 - std::fmod(time * 0.25, 1.0)));
+        EXPECT_NEAR(placeOf(copies[i]).y(), 0.5 * wave, 1e-3)
+            << rings << " " << time << " " << i;
+      }
+    }
+  }
+}
+
+TEST_F(PhMeshCopiesRender, AnEffectorThatAimsTurnsTheirFrontToIt) {
+  for (const float mirror : {1.0f, -1.0f}) {
+    Stage stage;
+    row(stage, 5);
+    stage.set(&S::randomRotation, PhVector3f(40.0f, 180.0f, 20.0f));
+    stage.node->transform().setScale({mirror, 1.0f, 1.0f});
+    const auto before = stage.placed();
+    auto effector = stage.affect(Kind::Aim);
+    const PhVector3f target(0.3f, 2.0f, -3.0f);
+    effector->node()->transform().setPosition(target);
+    const auto front = [&](const PhMeshCopy &copy) {
+      const PhVector3f way = target - placeOf(copy);
+      return axisOf(copy, 2).dot(way) / way.norm();
+    };
+    const auto full = stage.placed();
+    ASSERT_EQ(full.size(), 5u);
+    for (int i = 0; i < 5; ++i) {
+      EXPECT_NEAR(front(full[i]), 1.0f, 1e-4f) << mirror << i;
+      // Upright, as large as it was, and inside out only where it was.
+      EXPECT_NEAR(axisOf(full[i], 0).y(), 0.0f, 1e-3f);
+      EXPECT_GT(axisOf(full[i], 1).y(), 0.0f);
+      EXPECT_NEAR(axisOf(full[i], 0).norm(), 1.0f, 1e-4f);
+      EXPECT_NEAR(axisOf(full[i], 0)
+                      .cross(axisOf(full[i], 1))
+                      .dot(axisOf(full[i], 2)),
+                  mirror, 1e-3f);
+      EXPECT_LT(apart(placeOf(full[i]), placeOf(before[i])), 1e-5f);
+    }
+    // Half of the way there is as far from either end.
+    put(*effector, &E::strength, 0.5f);
+    const auto half = stage.placed();
+    for (int i = 0; i < 5; ++i)
+      for (int axis = 0; axis < 3; ++axis)
+        EXPECT_NEAR(axisOf(half[i], axis).dot(axisOf(before[i], axis)),
+                    axisOf(half[i], axis).dot(axisOf(full[i], axis)), 2e-3f);
+    put(*effector, &E::strength, -1.0f);
+    for (const PhMeshCopy &copy : stage.placed())
+      EXPECT_NEAR(front(copy), -1.0f, 1e-4f);
+  }
+}
+
+TEST_F(PhMeshCopiesRender, AnEffectorThatHidesShrinksThemToNothing) {
+  Stage stage;
+  row(stage, 9);
+  const auto before = stage.placed();
+  auto effector = stage.affect(Kind::Hide, Area::Sphere);
+  effector->setRadius(1.5f);
+  auto after = stage.placed();
+  for (int i = 0; i < 9; ++i) {
+    EXPECT_EQ(isShown(after[i]), std::abs(i - 4) > 1) << i;
+    if (isShown(after[i]))
+      EXPECT_TRUE(same(after[i], before[i]));
+  }
+  put(*effector, &E::strength, 0.25f);
+  EXPECT_NEAR(axisOf(stage.placed()[4], 1).norm(), 0.75f, 1e-4f);
+}
+
+// The first moves them into the second's area; the other way round it finds
+// none there.
+TEST_F(PhMeshCopiesRender, EffectorsWorkInTheOrderOfTheTree) {
+  Stage stage;
+  row(stage, 3);
+  auto lift = stage.affect(Kind::Move);
+  put(*lift, &E::offset, PhVector3f(0.0f, 5.0f, 0.0f));
+  auto hide = stage.affect(Kind::Hide, Area::Sphere);
+  hide->node()->transform().setPosition({0.0f, 5.0f, 0.0f});
+  hide->setRadius(0.5f);
+  EXPECT_FALSE(isShown(stage.placed()[1]));
+  EXPECT_TRUE(isShown(stage.placed()[0]));
+  hide->node()->moveTo(*stage.scene.rootNode(), 0);
+  EXPECT_TRUE(isShown(stage.placed()[1]));
+}
+
+TEST_F(PhMeshCopiesRender, EffectorsWorkOnThoseOfTheirGroup) {
+  Stage stage;
+  row(stage, 1);
+  auto effector = stage.affect(Kind::Move);
+  const auto height = [&] { return placeOf(stage.placed()[0]).y(); };
+  EXPECT_NEAR(height(), 1.0f, 1e-5f);
+  effector->setGroup(2);
+  EXPECT_NEAR(height(), 1.0f, 1e-5f);
+  stage.copies->setEffectorMask(~2u);
+  EXPECT_NEAR(height(), 0.0f, 1e-5f);
+  stage.copies->setEffectorMask(0);
+  EXPECT_NEAR(height(), 0.0f, 1e-5f);
+  stage.copies->setEffectorMask(2);
+  EXPECT_NEAR(height(), 1.0f, 1e-5f);
+  effector->setEnabled(false);
+  EXPECT_NEAR(height(), 0.0f, 1e-5f);
+  effector->setEnabled(true);
+  effector->node()->setActive(false);
+  EXPECT_NEAR(height(), 0.0f, 1e-5f);
+  effector->node()->setActive(true);
+  EXPECT_NEAR(height(), 1.0f, 1e-5f);
+
+  // No more than there is room for.
+  for (size_t i = 0; i < PhMeshCopies::MaxEffectors + 5; ++i)
+    stage.affect(Kind::Move)->setGroup(2);
+  EXPECT_NEAR(height(), float(PhMeshCopies::MaxEffectors), 1e-3f);
+}
+
+TEST_F(PhMeshCopiesRender, AnEffectorThatIsNowhereLeavesThemBe) {
+  Stage stage;
+  row(stage, 3);
+  const auto before = stage.placed();
+  auto effector = stage.affect(Kind::Move);
+  const auto untouched = [&] {
+    const auto after = stage.placed();
+    return after.size() == 3 && same(after[0], before[0]) &&
+           same(after[1], before[1]) && same(after[2], before[2]);
+  };
+  EXPECT_FALSE(untouched());
+  const float none = std::numeric_limits<float>::quiet_NaN();
+  put(*effector, &E::strength, none);
+  EXPECT_TRUE(untouched());
+  put(*effector, &E::strength, 0.0f);
+  EXPECT_TRUE(untouched());
+  put(*effector, &E::strength, 1.0f);
+  put(*effector, &E::area, Area::Sphere);
+  EXPECT_FALSE(untouched());
+  effector->setRadius(none);
+  EXPECT_TRUE(untouched());
+  effector->setRadius(2.0f);
+  EXPECT_FALSE(untouched());
+  effector->node()->transform().setScale({1.0f, 0.0f, 1.0f});
+  EXPECT_TRUE(untouched());
+}
+
+TEST_F(PhMeshCopiesRender, AnEffectorGivesItsColour) {
+  Stage stage;
+  row(stage, 1);
+  stage.set(&S::tint, PhColor(1.0f, 0.0f, 0.0f, 1.0f));
+  auto effector = stage.affect(Kind::Move);
+  put(*effector, &E::color, PhColor(0.0f, 0.5f, 1.0f, 0.5f));
+  EXPECT_NEAR(stage.placed()[0].color[0], 1.0f, 1e-5f);
+  put(*effector, &E::colorAmount, 0.5f);
+  const PhMeshCopy half = stage.placed()[0];
+  EXPECT_NEAR(half.color[0], 0.5f, 1e-4f);
+  EXPECT_NEAR(half.color[1], 0.5f * std::pow(0.5f, 2.2f), 1e-4f);
+  EXPECT_NEAR(half.color[2], 0.5f, 1e-4f);
+  EXPECT_NEAR(half.color[3], 0.75f, 1e-4f);
+}
+
+TEST_F(PhMeshCopiesRender, EffectorsWorkOnThoseOnASurfaceAndOnACloud) {
+  Stage stage;
+  stage.copy(box(0.1f, 0.1f, 0.1f), {});
+  auto *ground =
+      stage.show(box(2.0f, 1.0f, 2.0f), pbr({0.5f, 0.5f, 0.5f, 1.0f}));
+  auto *cloud = stage.cloud(std::vector<PhPointCloud::Point>(20));
+  stage.set(&S::count, 50);
+  auto effector = stage.affect(Kind::Move);
+  for (auto [layout, source, count] :
+       {std::tuple(Layout::Surface, ground, 50u),
+        std::tuple(Layout::Points, cloud, 20u)}) {
+    stage.set(&S::layout, layout);
+    stage.copies->setSource(PhRef<PhNode3d>(source));
+    put(*effector, &E::strength, 0.0f);
+    const auto before = stage.placed();
+    put(*effector, &E::strength, 1.0f);
+    const auto after = stage.placed();
+    ASSERT_EQ(before.size(), count);
+    ASSERT_EQ(after.size(), count);
+    for (size_t i = 0; i < after.size(); ++i)
+      EXPECT_LT(apart(placeOf(after[i]),
+                      placeOf(before[i]) + PhVector3f(0.0f, 1.0f, 0.0f)),
+                1e-4f);
+  }
+}
+
+// A sun's shadows reach as far as these say.
+TEST_F(PhMeshCopiesRender, TheBoundsHoldWhatEffectorsMakeOfThem) {
+  Stage stage;
+  const PhVector3f size(0.2f, 0.9f, 0.4f);
+  stage.copy(box(size.x(), size.y(), size.z()), {});
+  stage.set(&S::gridCount, PhVector3i(6, 2, 6));
+  // With the node's scale their axes are askew.
+  stage.set(&S::randomRotation, PhVector3f(180.0f, 180.0f, 180.0f));
+  stage.node->transform().setPosition({1.0f, 2.0f, 0.0f});
+  stage.node->transform().setScale({0.5f, 2.0f, 1.0f});
+  auto *ground =
+      stage.show(box(2.0f, 1.0f, 2.0f), pbr({0.5f, 0.5f, 0.5f, 1.0f}));
+  stage.copies->setSource(PhRef<PhNode3d>(ground));
+  std::vector<std::shared_ptr<PhCopyEffectorComponent3d>> effectors;
+  for (const Kind kind : {Kind::Move, Kind::Random, Kind::Noise, Kind::Wave,
+                          Kind::Aim}) {
+    effectors.push_back(stage.affect(kind));
+    put(*effectors.back(), &E::offset, PhVector3f(0.5f, 1.0f, -0.7f));
+    put(*effectors.back(), &E::rotation, PhVector3f(30.0f, 60.0f, 90.0f));
+    put(*effectors.back(), &E::scale, PhVector3f(1.5f, 0.5f, 2.0f));
+  }
+  for (const Layout layout : {Layout::Grid, Layout::Surface}) {
+    stage.set(&S::layout, layout);
+    const auto copies = stage.placed(0.3);
+    const PhAABB bounds = stage.copies->worldBounds();
+    ASSERT_TRUE(bounds.isValid());
+    ASSERT_FALSE(copies.empty());
+    for (const PhMeshCopy &copy : copies)
+      for (int corner = 0; corner < 8; ++corner) {
+        PhVector3f at = placeOf(copy);
+        for (int axis = 0; axis < 3; ++axis)
+          at = at + axisOf(copy, axis) *
+                        (size[axis] * (corner >> axis & 1 ? 0.5f : -0.5f));
+        for (int axis = 0; axis < 3; ++axis) {
+          ASSERT_GE(at[axis], bounds.min[axis] - 1e-4f);
+          ASSERT_LE(at[axis], bounds.max[axis] + 1e-4f);
+        }
+      }
+  }
+}
+
+TEST_F(PhMeshCopiesRender, WhatAnEffectorMovedIsDrawnAndShadedThere) {
+  Stage nodes(false), copied(false);
+  const auto mesh = box(0.7f, 0.7f, 0.7f);
+  for (int x = 0; x < 3; ++x)
+    nodes.show(mesh, pbr({1.0f, 1.0f, 1.0f, 1.0f}))
+        ->transform()
+        .setPosition({float(x) * 1.5f - 1.5f, 3.0f, 0.0f});
+  copied.copy(mesh, {pbr({1.0f, 1.0f, 1.0f, 1.0f})});
+  copied.set(&S::gridCount, PhVector3i(3, 1, 1));
+  auto effector = copied.affect(Kind::Move);
+  put(*effector, &E::offset, PhVector3f(0.0f, 3.0f, 0.0f));
+  const PhImage expected = nodes.render(), drawn = copied.render();
+  // The shadow map is a little coarser: it holds all they could be moved to.
+  const int count = differing(expected, drawn, 24);
+  EXPECT_GE(count, 0);
+  EXPECT_LE(count, 250);
+  EXPECT_GT(differing(expected, Stage(false).render(), 24), 1500);
+}
+
+TEST_F(PhMeshCopiesRender, HeldStillEffectorsAreNotWorkedOutAgain) {
+  Stage stage;
+  row(stage, 3);
+  auto effector = stage.affect(Kind::Wave);
+  put(*effector, &E::speed, 0.0f);
+  stage.placed(0.0);
+  const uint64_t before = stage.copies->depthSignature();
+  stage.placed(1.0);
+  EXPECT_EQ(stage.copies->depthSignature(), before);
+  put(*effector, &E::speed, 0.3f);
+  stage.placed(2.0);
+  const uint64_t moving = stage.copies->depthSignature();
+  EXPECT_NE(moving, before);
+  stage.placed(3.0);
+  EXPECT_NE(stage.copies->depthSignature(), moving);
 }

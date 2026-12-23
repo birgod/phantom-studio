@@ -3,6 +3,7 @@
 // mesh's surface, with PH_COPIES_ON_POINTS on a point of a cloud.
 
 #include "particle_hash.hlsli"
+#include "gradient_noise.hlsli"
 
 // PhMeshCopy: three rows of a matrix, and a colour as light.
 ByteAddressBuffer copies : register(t0, space0);
@@ -10,12 +11,18 @@ ByteAddressBuffer copies : register(t0, space0);
 ByteAddressBuffer sourceVertices : register(t1, space0);
 ByteAddressBuffer sourceTriangles : register(t2, space0);
 #define PH_SURFACE_OF_MESH
+#define PH_EFFECTORS t3
 #elif defined(PH_COPIES_ON_POINTS)
 // PhPointCloud::PackedPoint, or points.hlsli's.
 ByteAddressBuffer sourcePoints : register(t1, space0);
+#define PH_EFFECTORS t2
+#else
+#define PH_EFFECTORS t1
 #endif
+ByteAddressBuffer effectors : register(PH_EFFECTORS, space0);
 #include "surface_points.hlsli"
 #include "points.hlsli"
+#include "copy_effectors.hlsli"
 
 RWByteAddressBuffer placements : register(u0, space1);
 
@@ -28,7 +35,7 @@ cbuffer Params : register(b0, space2)
     // w: the seed.
     uint4 counts;
     // x: they take the colour of where they stand; y: upright on it; z: the
-    // points are in full, turned and sized each.
+    // points are in full, turned and sized each; w: how many effectors there are.
     uint4 how;
 };
 
@@ -93,9 +100,16 @@ void main(uint3 id : SV_DispatchThreadID)
         color *= float4(pow(max(own.rgb, 0.0), 2.2), saturate(own.a));
 #endif
     // One that is not shown stays all zero, by which the draws know it.
-    const float4x4 placed = mul(place, copy);
-    const bool shown = there && (any(copy[0].xyz != 0.0) || any(copy[1].xyz != 0.0) ||
-                                 any(copy[2].xyz != 0.0));
+    float4x4 placed = mul(place, copy);
+    bool shown = there && (any(copy[0].xyz != 0.0) || any(copy[1].xyz != 0.0) ||
+                           any(copy[2].xyz != 0.0));
+    // Left as they are, to the bit, where there are none.
+    if (shown && how.w != 0) {
+        Placed affected = placedOf(placed, color);
+        shown = affect(affected, i, how.w);
+        placed = matrixOf(affected);
+        color = affected.color;
+    }
     placements.Store4(at, shown ? asuint(placed[0]) : uint4(0, 0, 0, 0));
     placements.Store4(at + 16, shown ? asuint(placed[1]) : uint4(0, 0, 0, 0));
     placements.Store4(at + 32, shown ? asuint(placed[2]) : uint4(0, 0, 0, 0));

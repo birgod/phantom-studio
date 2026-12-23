@@ -6,6 +6,8 @@
 // a wind's grip, its falloff, whether it works outside, and a swirl's size and
 // speed.
 
+#include "area_share.hlsli"
+
 float3x4 forceRows(uint at)
 {
     return float3x4(asfloat(forces.Load4(at)), asfloat(forces.Load4(at + 16)),
@@ -39,22 +41,14 @@ Pull pullAt(float3 position, uint count, float part, float now)
         const uint kind = (uint)sizeKind.w;
         const uint area = (uint)axisArea.w;
 
-        // 0 in the middle, 1 at the edge.
-        const float3 q = abs(p) / sizeKind.xyz;
-        const float out1 = area == 0 ? 0.0 : area == 1 ? length(q) : max(q.x, max(q.y, q.z));
+        const float far = areaOut(p, sizeKind.xyz, area);
         const bool outside = how.w > 0.5;
         if (kind == 4) { // Kill
-            if (area == 0 || (out1 > 1.0) == outside)
+            if (area == 0 || (far > 1.0) == outside)
                 pull.ends = true;
             continue;
         }
-        float share = 1.0;
-        if (area != 0) {
-            share = how.z > 0.0 ? smoothstep(0.0, 1.0, saturate((1.0 - out1) / how.z))
-                                : out1 <= 1.0 ? 1.0 : 0.0;
-            if (outside)
-                share = 1.0 - share;
-        }
+        const float share = areaShare(far, area, how.z, outside);
         if (share <= 0.0)
             continue;
 

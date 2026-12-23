@@ -3,12 +3,14 @@
 #include "math/PhMatrix.hpp"
 #include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
+#include "render/PhCopyEffector.hpp"
 #include "render/PhGpuPoints.hpp"
 #include "render/PhMeshCopySettings.hpp"
 #include "render/PhMeshPlacements.hpp"
 
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <vector>
 
 class PhGpuBuffer;
@@ -17,7 +19,8 @@ class PhGpuCommandBuffer;
 // Copies of a mesh on the GPU: how each stands in its place comes from the CPU
 // (PhMeshCopySettings::place), and a compute shader takes them all into the
 // world -- where the places are on a mesh or a cloud, to where those are now,
-// bent as they are drawn.
+// bent as they are drawn -- and has the effectors about them work on them
+// there.
 class PH_API PhMeshCopies {
 public:
   // What they stand on. Whoever fills it holds what it names until place() is
@@ -43,6 +46,17 @@ public:
     bool isReady() const;
   };
 
+  // Something that works on those near it.
+  struct Effector {
+    PhCopyEffector effector;
+    // Half the way through a box, a sphere's radius, along its own x, y and z.
+    PhVector3f halfSize{1.0f, 1.0f, 1.0f};
+    // From its own frame, in metres and without a scale, to the world.
+    PhMatrix4f matrix = PhMatrix4f::Identity();
+    double time = 0.0; // seconds its noise or its waves have gone on for
+  };
+  static constexpr size_t MaxEffectors = 32;
+
   PhMeshCopies();
   ~PhMeshCopies();
 
@@ -54,11 +68,13 @@ public:
 
   // Works out the first `count` of them, turned and sized by `node`, and
   // without a source placed by it too; outside any render pass, and nothing
-  // when they are where they were. False when the GPU would not.
+  // when they are where they were. The first MaxEffectors work on them, one
+  // after the other. False when the GPU would not.
   bool place(const PhMatrix4f &node, uint32_t count) {
     return place(node, count, Source());
   }
-  bool place(const PhMatrix4f &node, uint32_t count, const Source &source);
+  bool place(const PhMatrix4f &node, uint32_t count, const Source &source,
+             std::span<const Effector> effectors = {});
 
   // Puts them in order from the back for a view, for those one sees through;
   // the draws keep to it until they are placed or sorted anew.
