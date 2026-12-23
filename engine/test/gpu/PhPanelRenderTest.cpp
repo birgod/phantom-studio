@@ -5,6 +5,7 @@
 #include <gpu/PhGpuDevice.hpp>
 #include <gpu/PhGpuServer.hpp>
 #include <gpu/PhGpuTexture.hpp>
+#include <input/PhTextInput.hpp>
 #include <render/PhPanelPainter.hpp>
 #include <scene/composite/PhLayer.hpp>
 #include <scene/composite/PhSceneComposite.hpp>
@@ -185,6 +186,11 @@ TEST_F(PhPanelRender, DISABLED_DumpAPanel) {
   around->setValues(wave);
   panel.add<PhTextFieldLayerComponent>(660, 300, 320, 50, "Name of the show")
       ->setValue("本日の公演");
+  // Being typed, Japanese in the middle of it; and one with some selected.
+  auto *typed = panel.add<PhTextFieldLayerComponent>(20, 560, 460, 60);
+  typed->setValue("本日の、19:00");
+  auto *marked = panel.add<PhTextFieldLayerComponent>(520, 560, 460, 60);
+  marked->setValue("Doors open at six");
   panel.add<PhKeyboardLayerComponent>(20, 370, 620, 160);
   panel.add<PhMeterLayerComponent>(660, 370, 40, 160, "In")->setValue(0.7);
   panel.add<PhMeterLayerComponent>(710, 510, 270, 20)->setValue(0.4);
@@ -195,6 +201,18 @@ TEST_F(PhPanelRender, DISABLED_DumpAPanel) {
     scope->setValue(std::sin(i * 0.05));
     panel.scene.update(1.0 / 60.0);
   }
+  typed->beginTyping(std::make_shared<PhTextSession>());
+  marked->beginTyping(std::make_shared<PhTextSession>());
+  PhTextInput input;
+  input.kind = PhTextInput::Kind::Left;
+  for (int i = 0; i < 6; ++i)
+    typed->onTextInput(input);
+  input.word = input.select = true;
+  for (int i = 0; i < 2; ++i)
+    marked->onTextInput(input);
+  input.kind = PhTextInput::Kind::Compose;
+  input.text = "こうえん";
+  typed->onTextInput(input);
   PhImage image;
   ASSERT_TRUE(panel.readBack(image));
   // As a PPM, which most viewers open.

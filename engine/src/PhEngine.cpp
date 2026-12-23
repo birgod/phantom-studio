@@ -207,6 +207,11 @@ bool PhEngine::initialize(const PhEngineConfig &config) {
   // quit().
   SDL_SetHint(SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE, "0");
 
+  // What an input method makes of the keys is drawn by the text field it is
+  // typed into (PhTextFieldLayerComponent), not in a box over the show; its
+  // choices are the system's to show.
+  SDL_SetHint(SDL_HINT_IME_IMPLEMENTED_UI, "composition");
+
   initializeSdl(config.display);
 
   // The order they come up in, and the reverse of the order they go down.

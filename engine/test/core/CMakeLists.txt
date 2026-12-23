@@ -354,3 +354,15 @@ set_target_properties(PhStepProfileTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhStepProfileTest)
+
+add_executable(PhLineEditorTest ${CMAKE_CURRENT_SOURCE_DIR}/PhLineEditorTest.cpp)
+
+target_link_libraries(PhLineEditorTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhLineEditorTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhLineEditorTest)

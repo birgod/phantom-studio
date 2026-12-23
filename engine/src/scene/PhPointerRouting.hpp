@@ -79,9 +79,10 @@ struct PH_API PhPointerPicture {
 // One layer that takes the pointer -- to a camera's scene, or for itself -- of
 // this canvas, or of a canvas this one shows (through as many as it shows).
 struct PH_API PhPointerRoute {
-  std::string sceneId;  // the camera's scene, or the layer's own
-  std::string cameraId; // the camera component
-  std::string layerId;  // or the layer, when it is for itself
+  std::string sceneId;    // the camera's scene, or the layer's own
+  std::string cameraId;   // the camera component
+  std::string layerId;    // or the layer, when it is for itself
+  bool takesText = false; // which is a text field
   // This canvas's pixel (from the top-left) -> 0..1 across the layer.
   PhPointerAffine toLayer;
   PhPointerPicture picture;
@@ -94,6 +95,8 @@ struct PH_API PhPointerRoute {
   };
   std::vector<Clip> clips;
 
+  // This canvas's pixel at a point 0..1 across the layer.
+  PhVector2f canvasPixel(float u, float v) const;
   // The point 0..1 across the camera's picture, inside it or not.
   PhVector2f pictureUv(float x, float y) const;
   bool contains(float x, float y) const;
@@ -125,7 +128,13 @@ public:
  * editor view that took the input, its scene. A press goes to what is under
  * it and holds on to it -- the route it was pressed through -- until its
  * release; moving from one scene's picture to
- * another's, or off them, tells the one left a Cancel.
+ * another's, or off them, tells the one left a Cancel. Each finger on a touch
+ * screen is a pointer of its own, and gone once it is lifted.
+ *
+ * A text field pressed in an output window gets the keyboard, and with it what
+ * is typed there (PhInputServer::startText), until Enter or Escape, or a press
+ * on nothing or on another field. Other controls can be worked meanwhile: a
+ * panel may have more than one person at it.
  */
 class PH_API PhPointerRouter {
 private:

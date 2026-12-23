@@ -2,11 +2,16 @@
 
 #include "PhEngine.hpp"
 #include "input/PhInputServer.hpp"
+#include "output/PhOutputServer.hpp"
 #include "scene/PhScene.hpp"
 #include "scene/PhSceneRuntime.hpp"
 #include "scene/PhSceneServer.hpp"
+#include "scene/composite/PhLayer.hpp"
+#include "scene/composite/components/PhControlLayerComponent.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <unordered_map>
@@ -73,6 +78,16 @@ bool PhPointerPicture::shows(const PhVector2f &uv) const {
 PhVector2f PhPointerRoute::pictureUv(float x, float y) const {
   const PhVector2f layer = toLayer.apply(x, y);
   return picture.layerToTexture().apply(layer.x(), layer.y());
+}
+
+PhVector2f PhPointerRoute::canvasPixel(float u, float v) const {
+  const float *m = toLayer.m;
+  const float det = m[0] * m[4] - m[1] * m[3];
+  if (det == 0.0f)
+    return {0.0f, 0.0f};
+  const float x = u - m[2];
+  const float y = v - m[5];
+  return {(m[4] * x - m[1] * y) / det, (m[0] * y - m[3] * x) / det};
 }
 
 bool PhPointerRoute::contains(float x, float y) const {
@@ -145,7 +160,23 @@ struct PhPointerRouter::Impl {
 
   bool started = false;
   uint64_t cursor = 0;
-  std::unordered_map<uint16_t, Device> devices;
+  std::unordered_map<int, Device> devices; // by the pointer scenes know
+
+  // The text field that has the keyboard.
+  struct Typing {
+    Target target;
+    PhPointerRoute route;
+    uint32_t window = 0;
+    // Held by the field, and by what is on its way there: gone, the field is.
+    std::weak_ptr<PhTextSession> session;
+  };
+  std::optional<Typing> typing;
+
+  // The number a scene knows the pointer by. Clear of the visitors' of a page,
+  // which are just past the devices' 16 bits (PhCanvasPageNode).
+  static int pointerOf(const PhPointerRecord &record) {
+    return record.device | (static_cast<int>(record.finger) << 20);
+  }
 
   static void post(const Target &target, PhScenePointer event) {
     auto *scenes = PhEngine::instance().findSubsystem<PhSceneServer>();
@@ -157,18 +188,116 @@ struct PhPointerRouter::Impl {
         [event = std::move(event)](PhScene &scene) { scene.pointer(event); });
   }
 
-  static void cancel(const Target &target, uint16_t device) {
+  // To the field; one that cannot take it any more -- it is switched off or
+  // hidden, its scene has stopped -- has had enough.
+  static void postText(const Target &target,
+                       std::shared_ptr<PhTextSession> session,
+                       std::function<void(PhControlLayerComponent &)> tell) {
+    auto *scenes = PhEngine::instance().findSubsystem<PhSceneServer>();
+    if (const auto runtime =
+            scenes ? scenes->findRuntimeForSceneId(target.sceneId) : nullptr)
+      runtime->postTask([layer = target.layerId, session = std::move(session),
+                         tell = std::move(tell)](PhScene &scene) {
+        auto *node = dynamic_cast<PhLayer *>(scene.findObjectById(layer));
+        const bool there = node && node->isShown() &&
+                           scene.sceneState() == PhScene::SceneState::Running;
+        if (node)
+          for (auto *component : node->allComponents()) {
+            auto *field = dynamic_cast<PhControlLayerComponent *>(component);
+            if (!field || !field->takesText())
+              continue;
+            if (there && field->isEnabled()) {
+              tell(*field);
+              return;
+            }
+            field->endTyping(session);
+          }
+        session->end();
+      });
+  }
+
+  void beginTyping(PhInputServer &input, const Target &target,
+                   const PhPointerRoute &route, uint32_t window) {
+    if (typing && typing->target == target && typing->window == window)
+      return;
+    endTyping(input);
+    input.startText(window);
+    if (input.textWindow() != window)
+      return;
+    const auto session = std::make_shared<PhTextSession>();
+    typing = Typing{target, route, window, session};
+    postText(target, session, [session](PhControlLayerComponent &field) {
+      field.beginTyping(session);
+    });
+  }
+
+  // What was typed is kept.
+  void endTyping(PhInputServer &input) {
+    if (!typing)
+      return;
+    if (const auto session = typing->session.lock())
+      postText(typing->target, session,
+               [session](PhControlLayerComponent &field) {
+                 field.endTyping(session);
+               });
+    typing.reset();
+    input.stopText();
+  }
+
+  void updateTyping(PhInputServer &input) {
+    auto typed = input.takeText();
+    if (!typing)
+      return;
+    const auto session = typing->session.lock();
+    for (PhTextInput &each : typed) {
+      if (!session)
+        break;
+      postText(typing->target, session,
+               [each = std::move(each)](PhControlLayerComponent &field) {
+                 field.onTextInput(each);
+               });
+    }
+    if (session)
+      if (const std::string copied = session->takeCopied(); !copied.empty())
+        input.setClipboardText(copied);
+    // The field has had enough, or is gone; or the window lost the keyboard.
+    if (!session || session->told().ended ||
+        input.textWindow() != typing->window) {
+      endTyping(input);
+      return;
+    }
+    const PhRectf caret = session->told().caret;
+    const PhPointerRoute &route = typing->route;
+    const auto *outputs = PhEngine::instance().findSubsystem<PhOutputServer>();
+    const auto onWindow = [&](float u, float v) {
+      const PhVector2f at = route.canvasPixel(u, v);
+      return outputs ? outputs->locateCanvasPoint(
+                           typing->window, typing->target.compositeId,
+                           typing->target.canvasId, at.x(), at.y())
+                     : std::nullopt;
+    };
+    const auto from = onWindow(caret.x(), caret.y());
+    const auto to =
+        onWindow(caret.x() + caret.width(), caret.y() + caret.height());
+    if (from && to)
+      input.setTextArea(
+          std::min(from->x(), to->x()), std::min(from->y(), to->y()),
+          std::abs(to->x() - from->x()), std::abs(to->y() - from->y()));
+  }
+
+  static void cancel(const Target &target, int pointer) {
     if (target.empty())
       return;
     PhScenePointer event;
     event.phase = PhScenePointer::Phase::Cancel;
-    event.pointer = device;
+    event.pointer = pointer;
     event.cameraId = target.cameraId;
     event.layerId = target.layerId;
     post(target, std::move(event));
   }
 
-  void route(const PhPointerRecord &record, const std::string &surface) {
+  void route(PhInputServer &input, const PhPointerRecord &record,
+             const std::string &surface) {
     PhScenePointer event;
     switch (record.kind) {
     case PhPointerRecord::Kind::Move:
@@ -178,16 +307,18 @@ struct PhPointerRouter::Impl {
       event.phase = PhScenePointer::Phase::Press;
       break;
     case PhPointerRecord::Kind::Release:
-      event.phase = PhScenePointer::Phase::Release;
+      event.phase = record.canceled ? PhScenePointer::Phase::Cancel
+                                    : PhScenePointer::Phase::Release;
       break;
     case PhPointerRecord::Kind::Wheel:
       event.phase = PhScenePointer::Phase::Scroll;
       event.scroll = {record.dx, record.dy};
       break;
     }
-    event.pointer = record.device;
+    const int pointer = pointerOf(record);
+    event.pointer = pointer;
     event.button = static_cast<int>(record.button);
-    Device &device = devices[record.device];
+    Device &device = devices[pointer];
     const bool held = !device.pressed.empty();
     if (record.hasPosition) {
       device.placed = true;
@@ -229,21 +360,39 @@ struct PhPointerRouter::Impl {
     if (held && !(target == device.pressed))
       target = device.pressed;
     if (!(target == device.over) && !held) {
-      cancel(device.over, record.device);
+      cancel(device.over, pointer);
       device.over = target;
     }
-    if (target.empty())
+    if (event.phase == PhScenePointer::Phase::Press && record.window != 0) {
+      if (route && route->takesText && event.button == 0)
+        beginTyping(input, target, *route, record.window);
+      else if (target.empty())
+        endTyping(input);
+    }
+    const bool lifted =
+        record.finger != 0 && record.kind == PhPointerRecord::Kind::Release;
+    if (target.empty()) {
+      if (lifted)
+        devices.erase(pointer);
       return;
+    }
     if (event.phase == PhScenePointer::Phase::Press) {
       if (!held) {
         device.pressed = target;
         device.pressedRoute = route;
       }
-    } else if (event.phase == PhScenePointer::Phase::Release) {
+    } else if (record.kind == PhPointerRecord::Kind::Release) {
       device.pressed = {};
       device.pressedRoute.reset();
     }
+    const bool canceled = event.phase == PhScenePointer::Phase::Cancel;
     post(target, std::move(event));
+    // It is over nothing any more.
+    if (lifted) {
+      if (!canceled)
+        cancel(target, pointer);
+      devices.erase(pointer);
+    }
   }
 };
 
@@ -260,12 +409,14 @@ void PhPointerRouter::update() {
     _impl->cursor = input->pointerCursor();
     return;
   }
+  // Before a press takes the keyboard away from what it was typed into.
+  _impl->updateTyping(*input);
   const auto records = input->pointerRecordsSince(_impl->cursor);
   const uint8_t view = phInputScopeBit(PhInputScope::View);
   for (const auto &record : records) {
     _impl->cursor = std::max(_impl->cursor, record.sequence);
     if (!(record.scopes & view))
       continue;
-    _impl->route(record, input->getInputSurfaceName(record.surface));
+    _impl->route(*input, record, input->getInputSurfaceName(record.surface));
   }
 }

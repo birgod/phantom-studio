@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/PhSubsystem.hpp"
+#include "math/PhVector.hpp"
 #include "output/PhOutputLayout.hpp"
 #include "reflection/PhApi.hpp"
 
@@ -163,6 +164,13 @@ public:
   // off every canvas, or for a window that is no output's. Main thread.
   std::optional<PhOutputPointerHit> locateWindowPoint(uint32_t windowId,
                                                       float x, float y) const;
+
+  // The way back: where on the window a canvas's pixel is drawn, the topmost
+  // when the window shows the canvas more than once. Main thread.
+  std::optional<PhVector2f> locateCanvasPoint(uint32_t windowId,
+                                              const std::string &sceneId,
+                                              const std::string &canvasId,
+                                              float x, float y) const;
 
   // Reconcile outputs and present main-thread targets. Worker-capable targets
   // are presented independently by the server's presentation thread.

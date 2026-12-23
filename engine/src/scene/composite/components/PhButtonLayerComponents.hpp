@@ -70,22 +70,37 @@ protected:
   void paint(PhPanelPainter &painter, const PhVector2f &size) const override;
 };
 
-/// A text. It is typed in a browser that shows the panel, whose keyboard has
-/// every language; anywhere else it is read.
+/// A text, typed at an output window that shows it once it is pressed, or in a
+/// browser. It is the new value with Enter, or as something else is pressed;
+/// Escape leaves the one there was.
 class PH_API PhTextFieldLayerComponent : public PhControlLayerComponent {
 private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
   std::string _value;
 
 public:
+  PhTextFieldLayerComponent();
+  ~PhTextFieldLayerComponent() override;
+
   const std::string &value() const { return _value; }
   void setValue(const std::string &value);
 
   bool takesText() const override { return true; }
   std::string text() const override { return _value; }
   void typed(const std::string &text) override { setValue(text); }
+  void beginTyping(std::shared_ptr<PhTextSession> session) override;
+  void onTextInput(const PhTextInput &input) override;
+  void endTyping(const std::shared_ptr<PhTextSession> &session) override;
+  // Whether it has the keyboard of an output window.
+  bool isTyping() const;
+
+  bool takesPointer() const override { return true; }
   PhVector2f preferredLayerSize() const override { return {300.0f, 50.0f}; }
 
 protected:
+  void pointed(const PhLayerPointer &pointer) override;
+  void onStop() override;
   void paint(PhPanelPainter &painter, const PhVector2f &size) const override;
 };
 

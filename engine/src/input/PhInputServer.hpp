@@ -3,6 +3,7 @@
 #include "core/PhObject.hpp"
 #include "core/PhSubsystem.hpp"
 #include "input/PhInput.hpp"
+#include "input/PhTextInput.hpp"
 #include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
 
@@ -52,8 +53,17 @@ struct PhPointerRecord {
   float dy = 0.0f;
   uint8_t scopes = 0;
   uint16_t device = 0;
+  // Which finger on a touch screen, counted from 1 up to what is down at once;
+  // 0 for a mouse. The first is what a mouse would be to whoever knows of one
+  // pointer: its press is the left button's.
+  uint16_t finger = 0;
+  // Release: the system took it for something of its own (a gesture), and
+  // nothing was meant by it.
+  bool canceled = false;
   // Which surface, for View input (getInputSurfaceName); 0 otherwise.
   uint32_t surface = 0;
+  // The engine's own window it is on; 0 for none of them.
+  uint32_t window = 0;
   int64_t timeNs = 0;
 };
 
@@ -155,6 +165,22 @@ public:
   bool isMouseButtonDown(PhMouseButton button, PhInputScope scope) const;
   uint64_t pointerCursor() const;
   std::vector<PhPointerRecord> pointerRecordsSince(uint64_t cursor) const;
+
+  // ── Text ───────────────────────────────────────────────────────────────
+  // Takes what is typed at one of the engine's own windows as text, by the
+  // keyboard's layout and the machine's input method, until stopText() or the
+  // window loses the keyboard. What is pressed meanwhile is no key of a graph
+  // or a script. Main thread, as all of these.
+  void startText(uint32_t window);
+  void stopText();
+  // The window it is taken at; 0 for none.
+  uint32_t textWindow() const;
+  // Where on the window it is written, in its logical pixels: the input method
+  // shows its choices beside it.
+  void setTextArea(float x, float y, float width, float height);
+  // What was typed since the last call.
+  std::vector<PhTextInput> takeText();
+  void setClipboardText(const std::string &text);
 
   // Names a record's device / surface number stands for; "" for 0.
   std::string getInputDeviceName(uint16_t device) const;

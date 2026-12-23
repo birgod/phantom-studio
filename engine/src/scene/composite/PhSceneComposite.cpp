@@ -445,8 +445,11 @@ routesThrough(PhLayer &canvas,
     PhLayer *layer = *it;
     const PhPointerAffine toLayer = affineOf(
         layerToUv(*layer) * layer->worldMatrix().inverse() * fromPixel);
-    if (pointerTaker(*layer)) {
+    if (const auto *taker = pointerTaker(*layer)) {
       PhPointerRoute route;
+      const auto *control =
+          dynamic_cast<const PhControlLayerComponent *>(taker);
+      route.takesText = control && control->takesText();
       route.sceneId = layer->scene() ? layer->scene()->id() : std::string();
       route.layerId = layer->id();
       route.toLayer = toLayer;

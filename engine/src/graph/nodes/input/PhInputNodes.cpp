@@ -232,6 +232,9 @@ void PhMouseNode::process() {
     if (!impl.device.empty() &&
         server->getInputDeviceName(record.device) != impl.device)
       continue;
+    // On a touch screen the first finger is the mouse.
+    if (record.finger > 1)
+      continue;
     // A view's pointer is in the view's pixels: its presses reach the wider
     // scopes, but where it is and how far it moved belong to View nodes --
     // the application already reports the same pointer on the desktop.

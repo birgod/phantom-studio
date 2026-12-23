@@ -65,6 +65,11 @@ public:
   void text(const std::string &text, const PhRectf &rect, float height,
             const PhColor &color, PhTextAlign align = PhTextAlign::Center);
 
+  // How far each character of a line begins from its start, as text() writes it
+  // in this height, and at last how long it is: one more than its code points.
+  // All at the start without a face.
+  std::vector<float> places(const std::string &text, float height) const;
+
   const std::vector<Item> &items() const;
   // The list as JSON, for a page that draws it on a canvas of its own
   // (phPanelPageHtml).

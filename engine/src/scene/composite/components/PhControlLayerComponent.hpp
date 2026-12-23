@@ -13,6 +13,8 @@
 class PhControlState;
 class PhFontResource;
 class PhPanelPainter;
+class PhTextSession;
+struct PhTextInput;
 
 /**
  * @brief A control on a panel: what a hand moves, or an eye reads, in a show
@@ -59,10 +61,16 @@ public:
   const std::shared_ptr<PhControlState> &state() const;
 
   // Whether what is typed goes into it, and that: a browser has a keyboard of
-  // its own for it.
+  // its own for it, and hands over the whole.
   virtual bool takesText() const { return false; }
   virtual std::string text() const { return {}; }
   virtual void typed(const std::string & /*text*/) {}
+  // At an output window it is typed into the control itself, from the press
+  // that gives it the keyboard to where either has had enough (PhTextSession).
+  virtual void beginTyping(std::shared_ptr<PhTextSession> /*session*/) {}
+  virtual void onTextInput(const PhTextInput & /*input*/) {}
+  // What was typed is kept.
+  virtual void endTyping(const std::shared_ptr<PhTextSession> & /*session*/) {}
 
   void onPointer(const PhLayerPointer &pointer) override;
   void onUpdateContent() override;

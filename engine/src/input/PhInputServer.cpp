@@ -14,7 +14,9 @@
 #include <bitset>
 #include <cmath>
 #include <deque>
+#include <iterator>
 #include <mutex>
+#include <optional>
 #include <thread>
 
 #include <SDL3/SDL.h>
@@ -89,6 +91,70 @@ std::vector<Record> since(const std::deque<Record> &records, uint64_t cursor) {
     if (record.sequence > cursor)
       out.push_back(record);
   return out;
+}
+
+// What a key does to a line of text, by the habits of the system; nothing for
+// one that has no part in it, or that makes a character.
+std::optional<PhTextInput> editingKey(const SDL_KeyboardEvent &key) {
+  using Kind = PhTextInput::Kind;
+  PhTextInput input;
+  input.select = (key.mod & SDL_KMOD_SHIFT) != 0;
+#ifdef __APPLE__
+  const bool command = (key.mod & SDL_KMOD_GUI) != 0;
+  input.word = (key.mod & SDL_KMOD_ALT) != 0;
+  const bool toEnds = command;
+#else
+  // With Alt it is AltGr, which makes characters.
+  const bool command =
+      (key.mod & SDL_KMOD_CTRL) != 0 && (key.mod & SDL_KMOD_ALT) == 0;
+  input.word = command;
+  const bool toEnds = false;
+#endif
+  const auto as = [&](Kind kind) {
+    input.kind = kind;
+    return input;
+  };
+  switch (key.key) {
+  case SDLK_LEFT:
+    return as(toEnds ? Kind::Start : Kind::Left);
+  case SDLK_RIGHT:
+    return as(toEnds ? Kind::End : Kind::Right);
+  case SDLK_HOME:
+  case SDLK_UP:
+    return as(Kind::Start);
+  case SDLK_END:
+  case SDLK_DOWN:
+    return as(Kind::End);
+  case SDLK_BACKSPACE:
+    return as(Kind::Erase);
+  case SDLK_DELETE:
+    return as(Kind::EraseForward);
+  case SDLK_RETURN:
+  case SDLK_KP_ENTER:
+    return as(Kind::Accept);
+  case SDLK_ESCAPE:
+    return as(Kind::Cancel);
+  default:
+    break;
+  }
+  if (!command)
+    return std::nullopt;
+  switch (key.key) {
+  case SDLK_A:
+    return as(Kind::SelectAll);
+  case SDLK_C:
+    return as(Kind::Copy);
+  case SDLK_X:
+    return as(Kind::Cut);
+  case SDLK_V: {
+    char *pasted = SDL_GetClipboardText();
+    input.text = pasted ? pasted : "";
+    SDL_free(pasted);
+    return as(Kind::Insert);
+  }
+  default:
+    return std::nullopt;
+  }
 }
 
 thread_local bool tlsDispatching = false;
@@ -231,6 +297,26 @@ struct PhInputServer::Impl {
         recordPointer(record);
       }
     }
+  }
+
+  // ── Fingers and text (update() thread) ─────────────────────────────────
+  struct Finger {
+    SDL_TouchID touch = 0;
+    SDL_FingerID id = 0;
+    SDL_WindowID window = 0;
+    uint16_t number = 0;
+  };
+  std::vector<Finger> fingers; // that are down
+  SDL_WindowID textWindow = 0;
+  SDL_Rect textArea{};
+  std::vector<PhTextInput> typed;
+
+  // The lowest number that is free: the first finger down is 1.
+  uint16_t freeFinger() const {
+    uint16_t number = 1;
+    while (std::ranges::find(fingers, number, &Finger::number) != fingers.end())
+      ++number;
+    return number;
   }
 
   // ── Pads (update() thread; `mutex` held where noted) ───────────────────
@@ -595,14 +681,10 @@ void PhInputServer::update() {
 }
 
 void PhInputServer::handleSdlEvent(const SDL_Event &e) {
-  auto pointer = [this](PhPointerRecord::Kind kind, SDL_WindowID window,
-                        float x, float y, PhMouseButton button, float dx = 0,
-                        float dy = 0) {
-    PhPointerRecord record;
-    record.kind = kind;
-    record.button = button;
-    record.dx = dx;
-    record.dy = dy;
+  // On its canvas, in that canvas's pixels.
+  auto placed = [this](PhPointerRecord record, SDL_WindowID window, float x,
+                       float y) {
+    record.window = window;
     std::string surface;
     if (auto hit = PhEngine::instance()
                        .getSubsystem<PhOutputServer>()
@@ -613,6 +695,52 @@ void PhInputServer::handleSdlEvent(const SDL_Event &e) {
       surface = hit->sceneId + "/" + hit->canvasId;
     }
     submitPointer(PhInputScope::View, record, surface);
+  };
+  auto pointer = [&](PhPointerRecord::Kind kind, SDL_WindowID window, float x,
+                     float y, PhMouseButton button, float dx = 0,
+                     float dy = 0) {
+    PhPointerRecord record;
+    record.kind = kind;
+    record.button = button;
+    record.dx = dx;
+    record.dy = dy;
+    placed(record, window, x, y);
+  };
+  // SDL has the first finger move a mouse as well, for programs that know of
+  // nothing else: heard as a finger already.
+  const auto isFinger = [](SDL_MouseID mouse) {
+    return mouse == SDL_TOUCH_MOUSEID;
+  };
+  auto finger = [&](PhPointerRecord::Kind kind) {
+    using Finger = Impl::Finger;
+    auto &fingers = _impl->fingers;
+    auto it = std::ranges::find_if(fingers, [&](const Finger &f) {
+      return f.touch == e.tfinger.touchID && f.id == e.tfinger.fingerID;
+    });
+    if (kind == PhPointerRecord::Kind::Press) {
+      if (it != fingers.end())
+        return;
+      fingers.push_back({e.tfinger.touchID, e.tfinger.fingerID,
+                         e.tfinger.windowID, _impl->freeFinger()});
+      it = fingers.end() - 1;
+    } else if (it == fingers.end()) {
+      return;
+    }
+    PhPointerRecord record;
+    record.kind = kind;
+    record.finger = it->number;
+    record.canceled = e.type == SDL_EVENT_FINGER_CANCELED;
+    // Of the window it went down on, which it stays with.
+    const SDL_WindowID window = it->window;
+    if (kind == PhPointerRecord::Kind::Release)
+      fingers.erase(it);
+    int width = 0, height = 0;
+    if (SDL_Window *under = SDL_GetWindowFromID(window))
+      SDL_GetWindowSize(under, &width, &height);
+    record.dx = e.tfinger.dx * static_cast<float>(width);
+    record.dy = e.tfinger.dy * static_cast<float>(height);
+    placed(record, window, e.tfinger.x * static_cast<float>(width),
+           e.tfinger.y * static_cast<float>(height));
   };
   auto key = [&](PhKeyRecord::Action action) {
     const auto code = static_cast<uint32_t>(e.key.scancode);
@@ -699,6 +827,11 @@ void PhInputServer::handleSdlEvent(const SDL_Event &e) {
   // Keys on the engine's own windows: an output window shows a scene, so
   // what is typed at it is typed at that scene.
   case SDL_EVENT_KEY_DOWN:
+    if (_impl->textWindow != 0 && e.key.windowID == _impl->textWindow) {
+      if (auto input = editingKey(e.key))
+        _impl->typed.push_back(std::move(*input));
+      break;
+    }
     key(e.key.repeat ? Action::Repeat : Action::Press);
     break;
   case SDL_EVENT_KEY_UP:
@@ -707,11 +840,15 @@ void PhInputServer::handleSdlEvent(const SDL_Event &e) {
   // The pointer on an output window: traced back through the composite to
   // the canvas under it, in that canvas's pixels.
   case SDL_EVENT_MOUSE_MOTION:
+    if (isFinger(e.motion.which))
+      break;
     pointer(PhPointerRecord::Kind::Move, e.motion.windowID, e.motion.x,
             e.motion.y, PhMouseButton::Left, e.motion.xrel, e.motion.yrel);
     break;
   case SDL_EVENT_MOUSE_BUTTON_DOWN:
   case SDL_EVENT_MOUSE_BUTTON_UP: {
+    if (isFinger(e.button.which))
+      break;
     PhMouseButton button = PhMouseButton::Left;
     switch (e.button.button) {
     case SDL_BUTTON_RIGHT:
@@ -739,10 +876,60 @@ void PhInputServer::handleSdlEvent(const SDL_Event &e) {
     pointer(PhPointerRecord::Kind::Wheel, e.wheel.windowID, e.wheel.mouse_x,
             e.wheel.mouse_y, PhMouseButton::Left, e.wheel.x, e.wheel.y);
     break;
+  case SDL_EVENT_FINGER_DOWN:
+    finger(PhPointerRecord::Kind::Press);
+    break;
+  case SDL_EVENT_FINGER_MOTION:
+    finger(PhPointerRecord::Kind::Move);
+    break;
+  case SDL_EVENT_FINGER_UP:
+  case SDL_EVENT_FINGER_CANCELED:
+    finger(PhPointerRecord::Kind::Release);
+    break;
+  case SDL_EVENT_TEXT_INPUT:
+    if (_impl->textWindow != 0 && e.text.windowID == _impl->textWindow) {
+      PhTextInput input;
+      input.text = e.text.text ? e.text.text : "";
+      _impl->typed.push_back(std::move(input));
+    }
+    break;
+  case SDL_EVENT_TEXT_EDITING:
+    if (_impl->textWindow != 0 && e.edit.windowID == _impl->textWindow) {
+      PhTextInput input;
+      input.kind = PhTextInput::Kind::Compose;
+      input.text = e.edit.text ? e.edit.text : "";
+      input.cursor = e.edit.start;
+      _impl->typed.push_back(std::move(input));
+    }
+    break;
   case SDL_EVENT_WINDOW_FOCUS_LOST:
+    if (e.window.windowID == _impl->textWindow)
+      stopText();
     releaseKeys(PhInputScope::View);
+    // Not the fingers: two people may each have one on a window of their own,
+    // and the system says of each when it is lifted.
     releasePointer(PhInputScope::View);
     break;
+  case SDL_EVENT_WINDOW_HIDDEN:
+  case SDL_EVENT_WINDOW_DESTROYED: {
+    if (e.window.windowID == _impl->textWindow)
+      stopText();
+    // Nobody will say so of those on a window that went.
+    const auto gone = [&](const Impl::Finger &f) {
+      return f.window == e.window.windowID;
+    };
+    std::vector<Impl::Finger> lost;
+    std::ranges::copy_if(_impl->fingers, std::back_inserter(lost), gone);
+    std::erase_if(_impl->fingers, gone);
+    for (const Impl::Finger &f : lost) {
+      PhPointerRecord record;
+      record.kind = PhPointerRecord::Kind::Release;
+      record.finger = f.number;
+      record.canceled = true;
+      submitPointer(PhInputScope::View, record);
+    }
+    break;
+  }
   default:
     break;
   }
@@ -839,8 +1026,11 @@ void PhInputServer::submitPointer(PhInputScope scope, PhPointerRecord record,
       static_cast<uint16_t>(Impl::intern(_impl->deviceNames, device, 0xFFFF));
   record.surface = Impl::intern(_impl->surfaceNames, surface, 0xFFFFFFFF);
   const auto b = static_cast<unsigned>(record.button);
-  if (record.kind == PhPointerRecord::Kind::Press ||
-      record.kind == PhPointerRecord::Kind::Release) {
+  if (record.finger > 1) {
+    // There is one left button, and it is the first finger's.
+    record.scopes = reach(scope, _impl->globalActive);
+  } else if (record.kind == PhPointerRecord::Kind::Press ||
+             record.kind == PhPointerRecord::Kind::Release) {
     const bool press = record.kind == PhPointerRecord::Kind::Press;
     const uint8_t bits = press ? reach(scope, _impl->globalActive)
                                : releaseReach(scope, _impl->globalActive);
@@ -856,6 +1046,9 @@ void PhInputServer::submitPointer(PhInputScope scope, PhPointerRecord record,
                                      : _impl->buttonsDown[s] & ~(1u << b));
       changed |= static_cast<uint8_t>(1u << s);
     }
+    // A finger's is told also while a mouse has the button down: they are two.
+    if (record.finger != 0)
+      changed |= reach(scope, _impl->globalActive);
     if (!changed)
       return;
     record.scopes = changed;
@@ -873,6 +1066,58 @@ void PhInputServer::releasePointer(PhInputScope scope) {
   if (!_impl->globalActive && scope != PhInputScope::View)
     bits |= phInputScopeBit(PhInputScope::System);
   _impl->releasePointerLocked(bits);
+}
+
+// ── Text ────────────────────────────────────────────────────────────────────
+
+void PhInputServer::startText(uint32_t window) {
+  SDL_Window *at = window ? SDL_GetWindowFromID(window) : nullptr;
+  if (!at || _impl->textWindow == window)
+    return;
+  stopText();
+  // A touch does not give a window the keyboard everywhere.
+  if (!(SDL_GetWindowFlags(at) & SDL_WINDOW_INPUT_FOCUS))
+    SDL_RaiseWindow(at);
+  if (!SDL_StartTextInput(at)) {
+    PH_LOG_WARN("Nothing can be typed at the window '{}': {}",
+                SDL_GetWindowTitle(at), SDL_GetError());
+    return;
+  }
+  _impl->textWindow = window;
+  _impl->textArea = {};
+}
+
+void PhInputServer::stopText() {
+  if (_impl->textWindow == 0)
+    return;
+  if (SDL_Window *at = SDL_GetWindowFromID(_impl->textWindow)) {
+    SDL_ClearComposition(at);
+    SDL_StopTextInput(at);
+  }
+  _impl->textWindow = 0;
+}
+
+uint32_t PhInputServer::textWindow() const { return _impl->textWindow; }
+
+void PhInputServer::setTextArea(float x, float y, float width, float height) {
+  SDL_Window *at =
+      _impl->textWindow ? SDL_GetWindowFromID(_impl->textWindow) : nullptr;
+  const SDL_Rect area{static_cast<int>(std::floor(x)),
+                      static_cast<int>(std::floor(y)),
+                      std::max(1, static_cast<int>(std::ceil(width))),
+                      std::max(1, static_cast<int>(std::ceil(height)))};
+  if (!at || SDL_RectsEqual(&area, &_impl->textArea))
+    return;
+  _impl->textArea = area;
+  SDL_SetTextInputArea(at, &area, 0);
+}
+
+std::vector<PhTextInput> PhInputServer::takeText() {
+  return std::exchange(_impl->typed, {});
+}
+
+void PhInputServer::setClipboardText(const std::string &text) {
+  SDL_SetClipboardText(text.c_str());
 }
 
 bool PhInputServer::isMouseButtonDown(PhMouseButton button,

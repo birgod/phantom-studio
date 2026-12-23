@@ -897,6 +897,40 @@ PhOutputServer::locateWindowPoint(uint32_t windowId, float x, float y) const {
   return std::nullopt;
 }
 
+std::optional<PhVector2f>
+PhOutputServer::locateCanvasPoint(uint32_t windowId, const std::string &sceneId,
+                                  const std::string &canvasId, float x,
+                                  float y) const {
+  SDL_Window *window = windowId ? SDL_GetWindowFromID(windowId) : nullptr;
+  int width = 0, height = 0;
+  if (!window || !SDL_GetWindowSize(window, &width, &height))
+    return std::nullopt;
+  std::lock_guard lock(_impl->mutex);
+  for (const auto &entry : _impl->targets) {
+    if (!entry.target || entry.target->windowId() != windowId)
+      continue;
+    for (auto it = entry.placed.rbegin(); it != entry.placed.rend(); ++it) {
+      if (it->sceneId != sceneId || it->canvasId != canvasId ||
+          it->sourceWidth <= 0.0f || it->sourceHeight <= 0.0f)
+        continue;
+      const auto placed = PhOutputCompositor::placement(
+          it->layer, it->sourceWidth, it->sourceHeight,
+          static_cast<float>(width), static_cast<float>(height));
+      if (!placed)
+        continue;
+      const PhOutputFeed &l = it->layer;
+      const float cropX = l.srcW > 0.0f ? l.srcX : 0.0f;
+      const float cropY = l.srcH > 0.0f ? l.srcY : 0.0f;
+      const float cropW = l.srcW > 0.0f ? l.srcW : 1.0f;
+      const float cropH = l.srcH > 0.0f ? l.srcH : 1.0f;
+      return PhVector2f(
+          placed->x + (x / it->sourceWidth - cropX) / cropW * placed->w,
+          placed->y + (y / it->sourceHeight - cropY) / cropH * placed->h);
+    }
+  }
+  return std::nullopt;
+}
+
 bool PhOutputServer::presentTargets(bool workerThread) {
   // Presents a selfSynchronized target owes, run once the server lock is let
   // go: the main thread takes that lock for everything it does with outputs,

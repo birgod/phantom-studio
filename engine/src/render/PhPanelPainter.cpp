@@ -280,6 +280,19 @@ void PhPanelPainter::text(const std::string &text, const PhRectf &rect,
   _impl->stale = true;
 }
 
+std::vector<float> PhPanelPainter::places(const std::string &text,
+                                          float height) const {
+  const std::vector<char32_t> points = phDecodeUtf8(text);
+  std::vector<float> places(points.size() + 1, 0.0f);
+  if (!_impl->face || points.empty())
+    return places;
+  const PhTextLayout layout = phLayoutText(*_impl->face, text);
+  for (size_t i = 0; i < std::min(points.size(), layout.glyphs.size()); ++i)
+    places[i] = layout.glyphs[i].x * height;
+  places.back() = layout.width * height;
+  return places;
+}
+
 const std::vector<PhPanelPainter::Item> &PhPanelPainter::items() const {
   return _impl->items;
 }
