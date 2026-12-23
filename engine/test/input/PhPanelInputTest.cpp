@@ -14,6 +14,7 @@
 #include <output/PhOutputTarget.hpp>
 #include <resource/PhResourceServer.hpp>
 #include <resource/output/PhOutputResource.hpp>
+#include <resource/output/PhWindowOutputResource.hpp>
 #include <scene/PhPointerRouting.hpp>
 #include <scene/PhSceneServer.hpp>
 #include <scene/composite/PhLayer.hpp>
@@ -637,4 +638,26 @@ TEST_F(PhPanelInput, TheFieldTellsWhereItsCaretIs) {
   EXPECT_TRUE(_name->isTyping()) << "another's end is not its own";
   _name->endTyping(session);
   EXPECT_TRUE(session->told().ended);
+}
+
+// An output of the machine's own with no display: it may open or not, and the
+// show goes on either way.
+TEST_F(PhPanelInput, AWindowThatShowsNowhereStopsNothing) {
+  auto &engine = PhEngine::instance();
+  auto *resources = engine.findSubsystem<PhResourceServer>();
+  constexpr const char *kWall = "devices/wall";
+  auto wall = resources->create<PhWindowOutputResource>(kWall);
+  ASSERT_TRUE(wall);
+  const uint64_t output =
+      _outputs->addOutput(_scene->id(), _canvas->id(), wall);
+  for (int step = 0; step < 20; ++step) {
+    engine.update();
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  }
+  EXPECT_TRUE(_outputs->locateWindowPoint(_window, 400.0f, 300.0f))
+      << "the other is as it was";
+  if (output != 0)
+    _outputs->removeOutput(output);
+  wall.reset();
+  resources->destroy(kWall);
 }

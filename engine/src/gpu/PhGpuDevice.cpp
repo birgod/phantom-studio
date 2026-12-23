@@ -14,6 +14,67 @@
 
 #include <SDL3/SDL_gpu.h>
 
+#if defined(__APPLE__)
+#include <mutex>
+#include <string>
+#include <string_view>
+
+#include <SDL3/SDL_hints.h>
+#include <SDL3/SDL_init.h>
+#include <SDL3/SDL_video.h>
+
+namespace {
+
+// SDL opens Metal only while its video driver is the Mac's own, though it asks
+// nothing of it after: drawing into textures needs no display. So without one
+// (PhEngineDisplay::Off, a movie that is rendered) that driver is there for as
+// long as the device is opened, and the one that shows nowhere after it again.
+class VideoForMetal {
+private:
+  std::string _driver; // to put back; empty when it was the Mac's all along
+
+  static void turnTo(const char *driver) {
+    SDL_QuitSubSystem(SDL_INIT_VIDEO);
+    SDL_SetHintWithPriority(SDL_HINT_VIDEO_DRIVER, driver, SDL_HINT_OVERRIDE);
+    if (!SDL_InitSubSystem(SDL_INIT_VIDEO))
+      PH_LOG_WARN("PhGpuDevice: SDL's {} driver did not open: {}", driver,
+                  SDL_GetError());
+  }
+
+public:
+  VideoForMetal() {
+    const char *now = SDL_GetCurrentVideoDriver();
+    if (!now || std::string_view(now) == "cocoa")
+      return;
+    _driver = now;
+    // Whoever listens to events already goes on doing so.
+    SDL_InitSubSystem(SDL_INIT_EVENTS);
+    // Not in the Dock, and not in front of what is being worked in.
+    SDL_SetHintWithPriority(SDL_HINT_MAC_BACKGROUND_APP, "1",
+                            SDL_HINT_OVERRIDE);
+    turnTo("cocoa");
+  }
+  ~VideoForMetal() {
+    if (_driver.empty())
+      return;
+    turnTo(_driver.c_str());
+    SDL_QuitSubSystem(SDL_INIT_EVENTS);
+  }
+  VideoForMetal(const VideoForMetal &) = delete;
+  VideoForMetal &operator=(const VideoForMetal &) = delete;
+};
+
+// Whether a window has something of Metal in it to draw into. Under any other
+// driver SDL takes one all the same, hands out a picture with nothing behind
+// it, and drawing into that ends the process.
+bool windowsShowMetal() {
+  const char *driver = SDL_GetCurrentVideoDriver();
+  return driver && std::string_view(driver) == "cocoa";
+}
+
+} // namespace
+#endif
+
 struct PhGpuDevice::Impl {
   SDL_GPUDevice *device = nullptr;
   // The device, owned. Everything made on it holds it weakly (a buffer, a
@@ -47,13 +108,17 @@ bool PhGpuDevice::initialize(bool enableValidation) {
   constexpr const char *driverName = nullptr;
 #endif
 
-  _impl->device =
-      SDL_CreateGPUDevice(shaderFormats, enableValidation, driverName);
-
-  if (!_impl->device) {
-    PH_LOG_ERROR("SDL_CreateGPUDevice failed for '{}': {}",
-                 driverName ? driverName : "default", SDL_GetError());
-    return false;
+  {
+#if defined(__APPLE__)
+    const VideoForMetal video;
+#endif
+    _impl->device =
+        SDL_CreateGPUDevice(shaderFormats, enableValidation, driverName);
+    if (!_impl->device) {
+      PH_LOG_ERROR("SDL_CreateGPUDevice failed for '{}': {}",
+                   driverName ? driverName : "default", SDL_GetError());
+      return false;
+    }
   }
 
   _impl->held =
@@ -164,6 +229,15 @@ std::unique_ptr<PhGpuCommandBuffer> PhGpuDevice::acquireCommandBuffer() {
 bool PhGpuDevice::claimWindow(void *nativeWindow) {
   if (!_impl->device || !nativeWindow)
     return false;
+#if defined(__APPLE__)
+  if (!windowsShowMetal()) {
+    static std::once_flag told;
+    std::call_once(told, [] {
+      PH_LOG_WARN("PhGpuDevice: there is no display, so no window opens");
+    });
+    return false;
+  }
+#endif
   if (!SDL_ClaimWindowForGPUDevice(_impl->device,
                                    static_cast<SDL_Window *>(nativeWindow))) {
     PH_LOG_ERROR("SDL_ClaimWindowForGPUDevice failed: {}", SDL_GetError());
