@@ -4,6 +4,7 @@
 #include "audio/PhAudioClip.hpp"
 #include "audio/device/PhAudioServer.hpp"
 #include "audio/dsp/PhAudioMath.hpp"
+#include "audio/dsp/PhAudioStretch.hpp"
 #include "graph/PhGraphMeta.hpp"
 #include "graph/PhGraphTransportControl.hpp"
 #include "reflection/PhReflection.hpp"
@@ -96,6 +97,10 @@ private:
   std::vector<float> _offset;
   float _offsetGain = 0.0f;
   float _velocity = 1.0f; // of the note that plays it
+  // At a pitch of its own, whatever the speed.
+  PhAudioStretch _stretch;
+  bool _stretches = false;
+  bool _looped = false; // what is before the part is its end by now
 
   double frameOf(double seconds) const { return seconds * _clip->sampleRate(); }
 
@@ -130,6 +135,8 @@ private:
     for (size_t c = 0; c < _last.size(); ++c)
       _offset[c] = _last[c];
     _offsetGain = 1.0f;
+    _stretch.reset();
+    _looped = false;
   }
 
   void report() {
@@ -160,6 +167,7 @@ public:
     _volume.prepare(0.005, _sampleRate);
     _last.assign(static_cast<size_t>(std::max(0, setup.outputChannels)), 0.0f);
     _offset.assign(_last.size(), 0.0f);
+    _stretch.prepare(static_cast<int>(_last.size()));
   }
 
   void takeOver(PhAudioProcessor &previous) override {
@@ -180,6 +188,9 @@ public:
       _last.swap(from->_last);
       _offset.swap(from->_offset);
       _offsetGain = from->_offsetGain;
+      _stretch.takeOver(from->_stretch);
+      _stretches = from->_stretches;
+      _looped = from->_looped;
       if (_clip != from->_clip)
         jump();
     }
@@ -214,7 +225,19 @@ public:
 
     const int64_t length = _clip->frameCount();
     const double ratio = static_cast<double>(_clip->sampleRate()) / _sampleRate;
-    const double rate = phParameter(block, 0) * ratio;
+    double rate = phParameter(block, 0) * ratio;
+    // With the music, when it says how fast it was recorded.
+    if (const float tempo = phParameter(block, 8); tempo > 0.0f) {
+      const double beats = block.transport.perFrame * _sampleRate * 60.0;
+      if (beats > 0.0)
+        rate *= beats / tempo;
+    }
+    if (const bool stretches = phParameter(block, 6) != 0.0f;
+        stretches != _stretches) {
+      jump();
+      _stretches = stretches;
+    }
+    const double step = ratio * std::exp2(phParameter(block, 7) / 12.0);
     const bool loop = phParameter(block, 2) != 0.0f;
     auto first =
         static_cast<int64_t>(std::llround(frameOf(phParameter(block, 3))));
@@ -268,6 +291,7 @@ public:
         if (loop && !leadIn) {
           phase = std::fmod(phase - static_cast<double>(first), span);
           phase += static_cast<double>(phase < 0.0 ? end : first);
+          _looped = true;
         } else if (!loop) {
           jump();
           _playing = false;
@@ -278,19 +302,39 @@ public:
       }
 
       const bool heard = place || (sounds && _playing);
+      const double moves =
+          rate + (by && std::isfinite(by[f]) ? by[f] * ratio : 0.0);
+      const bool wraps = loop && !place;
+      if (heard && _stretches) {
+        const double span = static_cast<double>(end - first);
+        _stretch.advance(
+            [&](int ahead) { return place ? phase : phase + moves * ahead; },
+            [&](int channel, double at) {
+              if (wraps && _looped && at < static_cast<double>(first))
+                at +=
+                    span * std::ceil((static_cast<double>(first) - at) / span);
+              return sampleAt(std::min(channel, _clip->channels() - 1), at,
+                              first, end, wraps);
+            },
+            step);
+      }
       for (int c = 0; c < channels; ++c) {
         float value = 0.0f;
-        if (heard)
+        if (heard && _stretches)
+          value = volume * _velocity * _stretch.sample(c);
+        else if (heard)
           value = volume * _velocity *
                   sampleAt(std::min(c, _clip->channels() - 1), phase, first,
-                           end, loop && !place);
+                           end, wraps);
         value += _offset[c] * _offsetGain;
         block.output[c][f] = value;
         _last[c] = value;
       }
       _offsetGain = std::max(0.0f, _offsetGain - fade);
+      if (heard && _stretches)
+        _stretch.next();
       if (heard && !place)
-        _phase += rate + (by && std::isfinite(by[f]) ? by[f] * ratio : 0.0);
+        _phase += moves;
     }
     report();
   }
@@ -394,7 +438,8 @@ struct PhSignalClipPlayerNode::Impl {
 };
 
 PhSignalClipPlayerNode::PhSignalClipPlayerNode()
-    : PhSignalSettingsNode("Clip Player", {1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f}),
+    : PhSignalSettingsNode("Clip Player", {1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                                           0.0f, 0.0f, 0.0f}),
       _impl(std::make_unique<Impl>(*this)) {
   setExecutionPolicy(PhGraphExecutionPolicy::EveryFrame);
   PhGraphTransportControl::addPorts(*this);
@@ -479,8 +524,30 @@ PH_REGISTRATION {
                 &PhSignalClipPlayerNode::setRate)
       .meta(PhMeta::Description,
             "How fast: 2 is twice as fast and an octave up, and below 0 it "
-            "goes backwards.")
+            "goes backwards. With Keep Pitch it is only faster.")
       .meta(PhMeta::Step, 0.01)
+      .property("keepPitch", &PhSignalClipPlayerNode::keepPitch,
+                &PhSignalClipPlayerNode::setKeepPitch)
+      .meta(PhMeta::Description,
+            "Another speed leaves the pitch as it was recorded. A scrub then "
+            "is heard at that pitch too, and standing still as a tone.")
+      .property("pitch", &PhSignalClipPlayerNode::pitch,
+                &PhSignalClipPlayerNode::setPitch)
+      .meta(PhMeta::Description, "How much higher it is, at the same speed.")
+      .meta(PhMeta::Unit, "st")
+      .meta(PhMeta::Min, -48.0)
+      .meta(PhMeta::Max, 48.0)
+      .meta(PhMeta::Step, 0.1)
+      .meta(PhMeta::EditorVisibleWhen, "keepPitch")
+      .meta(PhMeta::EditorVisibleEquals, "true")
+      .property("tempo", &PhSignalClipPlayerNode::tempo,
+                &PhSignalClipPlayerNode::setTempo)
+      .meta(PhMeta::Description,
+            "How many beats a minute it was recorded at. It then goes as fast "
+            "as the music. 0 has nothing to do with it.")
+      .meta(PhMeta::Unit, "bpm")
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Step, 1.0)
       .property("volume", &PhSignalClipPlayerNode::volume,
                 &PhSignalClipPlayerNode::setVolume)
       .meta(PhMeta::Min, 0.0)

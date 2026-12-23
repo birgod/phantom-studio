@@ -175,6 +175,7 @@ type Audio.AudioOutputInfo
   property name: string
   property open: bool
   property wanted: string
+type Audio.AudioPluginServer : Subsystem
 type Audio.AudioRoute
   constructor()
   property bus: string
@@ -1856,11 +1857,14 @@ type Graph.SignalChooseNode : GraphNode
 type Graph.SignalClipPlayerNode : GraphNode
   constructor()
   property clip: Ref<AudioClipResource>
+  property keepPitch: bool
   property loop: bool
   property loopEnd: float [s]
   property loopStart: float [s]
+  property pitch: float [st]
   property playOnStart: bool
   property rate: float
+  property tempo: float [bpm]
   property volume: float
 type Graph.SignalCombNode : GraphNode
   constructor()
@@ -1994,6 +1998,15 @@ type Graph.SignalPitchShiftNode : GraphNode
   constructor()
   property pitch: float [semitones]
   property size: int
+type Graph.SignalPluginNode : GraphNode
+  constructor()
+  method knobOptions() -> string [reads]
+  property addKnob: string [transient]
+  property knobs: List<string>
+  property mix: float
+  property plugin: Ref<AudioPluginResource>
+  property status: Diagnostic [readonly]
+  property volume: float [dB]
 type Graph.SignalPowerNode : GraphNode
   constructor()
 type Graph.SignalRecorderNode : GraphNode
@@ -2994,6 +3007,24 @@ type Resource.AudioClipResource : Resource
   constructor()
   property duration: double [readonly]
   property sourcePath: string
+type Resource.AudioPluginResource : Resource
+  constructor()
+  method closeWindow() -> void
+  method findPlugins() -> void
+  method openAgain() -> void
+  method openWindow() -> void
+  method parameter(name: string) -> double [reads]
+  method parameterOptions() -> string [reads]
+  method parameterText(name: string) -> string [reads]
+  method pluginOptions() -> string [reads]
+  method setParameter(name: string, value: double) -> void
+  property latency: double [s] [readonly] [transient]
+  property parameters: Variant [readonly] [transient]
+  property plugin: string
+  property state: string
+  property status: Diagnostic [readonly]
+  property values: Variant [transient]
+  property windowOpen: bool [readonly] [transient]
 type Resource.BoardCalibratorResource : ProcedureResource [abstract]
   method sensorOptions() -> string
   property camera: Ref<SensorSourceResource>
@@ -8174,6 +8205,12 @@ node SignalPitchShiftNode
   input in: signal
   input modulation: signal
   output out: signal
+node SignalPluginNode
+  input in: signal
+  input notes: events
+  input sidechain: signal
+  output out: signal
+  output played: events
 node SignalPowerNode
   input a: signal
   input b: signal

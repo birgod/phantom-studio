@@ -52,6 +52,20 @@ public:
   void setLoopEnd(float seconds) {
     setSetting(4, seconds, 0.0f, 1e6f, "loopEnd");
   }
+  // Another speed at the same pitch, and another pitch at the same speed.
+  bool keepPitch() const { return setting(6) != 0.0f; }
+  void setKeepPitch(bool keep) {
+    setSetting(6, keep ? 1.0f : 0.0f, 0.0f, 1.0f, "keepPitch");
+  }
+  float pitch() const { return setting(7); }
+  void setPitch(float semitones) {
+    setSetting(7, semitones, -48.0f, 48.0f, "pitch");
+  }
+  // How fast what was recorded is: it then goes with the music. 0 does not.
+  float tempo() const { return setting(8); }
+  void setTempo(float beatsPerMinute) {
+    setSetting(8, beatsPerMinute, 0.0f, 1000.0f, "tempo");
+  }
   // Goes on without a sound: the pin of that name.
   bool mute() const { return setting(5) != 0.0f; }
   void setMute(bool mute) {

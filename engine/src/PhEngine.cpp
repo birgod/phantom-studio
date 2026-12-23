@@ -5,6 +5,7 @@
 #include "asset/PhAssetServer.hpp"
 #include "asset/preview/PhPreviewServer.hpp"
 #include "audio/device/PhAudioServer.hpp"
+#include "audio/plugin/PhAudioPluginServer.hpp"
 #include "command/PhCommandServer.hpp"
 #include "core/PhLog.hpp"
 #include "core/PhObjectMeta.hpp"
@@ -223,6 +224,7 @@ bool PhEngine::initialize(const PhEngineConfig &config) {
   registerSubsystem(std::make_unique<PhSerialServer>());
   registerSubsystem(std::make_unique<PhGpuServer>(config));
   registerSubsystem(std::make_unique<PhAudioServer>());
+  registerSubsystem(std::make_unique<PhAudioPluginServer>());
   registerSubsystem(std::make_unique<PhResourceServer>());
   registerSubsystem(std::make_unique<PhAssetServer>());
   registerSubsystem(std::make_unique<PhDropServer>());
@@ -434,6 +436,8 @@ namespace {
 constexpr auto kIdleWait = std::chrono::milliseconds(100);
 // How often it steps while something has to be polled.
 constexpr auto kPollWait = std::chrono::milliseconds(1);
+// Between two while an audio plugin's window is open: it draws from there.
+constexpr auto kWindowWait = std::chrono::milliseconds(15);
 
 struct MainLoopWake {
   std::mutex mutex;
@@ -519,7 +523,12 @@ std::chrono::milliseconds PhEngine::updateInterval() const {
   const bool polled = _impl && _impl->initialized &&
                       (getSubsystem<PhSceneServer>().stepsRuntimes() ||
                        getSubsystem<PhInputServer>().hasGamepads());
-  return polled ? kPollWait : kIdleWait;
+  if (polled)
+    return kPollWait;
+  return _impl && _impl->initialized &&
+                 getSubsystem<PhAudioPluginServer>().isBusy()
+             ? kWindowWait
+             : kIdleWait;
 }
 
 void PhEngine::run() {
@@ -553,6 +562,8 @@ void PhEngine::update() {
   PhWebCameraDevices::update();
   getSubsystem<PhResourceServer>().processQueuedReloads();
   getSubsystem<PhResourceServer>().keepWithinBudget();
+  // Before the scenes, which may want a plugin that was found just now.
+  getSubsystem<PhAudioPluginServer>().update();
   getSubsystem<PhSceneServer>().updateRuntimes();
   getSubsystem<PhGraphRunServer>().update();
   // Which scene draws with which one's pictures, worked out again whenever a

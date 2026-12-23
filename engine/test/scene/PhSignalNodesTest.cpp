@@ -1012,6 +1012,94 @@ TEST_F(PhSignalPlayingTest, ASignalReadsAClip) {
   EXPECT_NEAR(step(64)[63], 0.75f, 1e-4f) << "though it is not playing";
 }
 
+// How strong a tone is in part of a sound.
+float toneIn(const Sound &sound, int from, int frames, double hz, int rate) {
+  double re = 0.0, im = 0.0, window = 0.0;
+  for (int f = 0; f < frames; ++f) {
+    const double w = 0.5 - 0.5 * std::cos(2.0 * std::numbers::pi * f / frames);
+    const double turn = 2.0 * std::numbers::pi * hz * f / rate;
+    const double x = sound[static_cast<size_t>(from + f)] * w;
+    re += x * std::cos(turn);
+    im += x * std::sin(turn);
+    window += w;
+  }
+  return static_cast<float>(2.0 * std::hypot(re, im) / window);
+}
+
+std::shared_ptr<PhAudioClipResource> toneClip(double hz, int frames, int rate) {
+  auto samples = std::make_shared<std::vector<float>>();
+  for (int f = 0; f < frames; ++f)
+    samples->push_back(static_cast<float>(
+        0.5 * std::sin(2.0 * std::numbers::pi * hz * f / rate)));
+  auto resource = std::make_shared<PhAudioClipResource>();
+  resource->setClip(std::make_shared<PhAudioClip>(std::move(samples), 1, rate));
+  return resource;
+}
+
+TEST_F(PhSignalPlayingTest, AsRecordedAClipThatKeepsItsPitchIsTheClip) {
+  const auto clip = counting(9000, rate);
+  auto *player = add<PhSignalClipPlayerNode>();
+  player->setClip(clip);
+  player->setPlayOnStart(true);
+  player->setKeepPitch(true);
+  player->setVolume(0.1f);
+  wire(player, "out", add<PhSignalOutputNode>(), "in");
+  run();
+  const Sound heard = step(6000);
+  for (int f = 0; f < 6000; ++f)
+    ASSERT_NEAR(heard[f], f / 10000.0f, 1e-3f) << f;
+}
+
+TEST_F(PhSignalPlayingTest, AClipAtAnotherSpeedKeepsItsPitch) {
+  const auto clip = toneClip(440.0, rate * 2, rate);
+  auto *player = add<PhSignalClipPlayerNode>();
+  player->setClip(clip);
+  player->setLoop(true);
+  player->setPlayOnStart(true);
+  player->setKeepPitch(true);
+  wire(player, "out", add<PhSignalOutputNode>(), "in");
+  run();
+  for (const float speed : {0.25f, 0.5f, 1.7f, 0.0f, -1.0f}) {
+    player->setRate(speed);
+    step(6000);
+    const Sound heard = step(12000);
+    EXPECT_NEAR(toneIn(heard, 0, 12000, 440.0, rate), 0.5f, 0.04f) << speed;
+    if (std::abs(speed) != 1.0f)
+      EXPECT_LT(toneIn(heard, 0, 12000, 440.0 * speed, rate), 0.03f) << speed;
+  }
+}
+
+TEST_F(PhSignalPlayingTest, AClipIsHeardHigherAtTheSameSpeed) {
+  const auto clip = toneClip(440.0, rate, rate);
+  auto *player = add<PhSignalClipPlayerNode>();
+  player->setClip(clip);
+  player->setPlayOnStart(true);
+  player->setKeepPitch(true);
+  player->setPitch(7.0f);
+  wire(player, "out", add<PhSignalOutputNode>(), "in");
+  run();
+  const Sound heard = step(24000);
+  EXPECT_NEAR(toneIn(heard, 4000, 16000, 440.0 * std::exp2(7.0 / 12.0), rate),
+              0.5f, 0.04f);
+  EXPECT_LT(toneIn(heard, 4000, 16000, 440.0, rate), 0.02f);
+  scene.update(0.01);
+  EXPECT_NEAR(player->findOutput("position")->value().toReal(), 0.5, 1e-3);
+}
+
+TEST_F(PhSignalPlayingTest, AClipGoesAsFastAsTheMusic) {
+  const auto clip = counting(48000, rate);
+  auto *player = add<PhSignalClipPlayerNode>();
+  player->setClip(clip);
+  player->setPlayOnStart(true);
+  player->setTempo(60.0f);
+  player->setVolume(0.1f);
+  wire(player, "out", add<PhSignalOutputNode>(), "in");
+  run();
+  const Sound heard = step(4000);
+  // The music is at 120 unless it is told otherwise.
+  EXPECT_NEAR(heard[3999] - heard[0], 2.0f * 3999.0f / 10000.0f, 1e-3f);
+}
+
 TEST_F(PhSignalPlayingTest, WhatIsRecordedIsWhatWasHeard) {
   const auto folder =
       std::filesystem::temp_directory_path() / "PhSignalNodesTest-recorder";
