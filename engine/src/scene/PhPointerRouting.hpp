@@ -87,6 +87,9 @@ struct PH_API PhPointerRoute {
   PhPointerAffine toLayer;
   PhPointerPicture picture;
   float aspect = 1.0f;
+  // It is open over the rest (PhLayerComponent::isOpen): anywhere on its canvas
+  // is for it.
+  bool anywhere = false;
   // The layers showing the canvas it is on, outermost first: the point must
   // be on each one's picture too.
   struct Clip {

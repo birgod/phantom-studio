@@ -47,7 +47,14 @@ void collectSubtree(PhLayer *node, std::vector<PhLayer *> &out) {
   if (!node->hasFlag(PhNodeFlag::HiddenInHierarchy))
     out.push_back(node);
   if (!drawsOwnChildren(*node))
-    phCollectDrawLayers(node, out);
+    for (size_t i = 0; i < node->childCount(); ++i)
+      phCollectDrawLayerSubtree(node->getChild(i), out);
+}
+
+bool isOpen(const PhLayer *node) {
+  return std::ranges::any_of(node->allComponents(), [](const auto *component) {
+    return component && component->isEnabled() && component->isOpen();
+  });
 }
 
 } // namespace
@@ -76,6 +83,8 @@ void phCollectDrawLayers(PhLayer *parent, std::vector<PhLayer *> &out) {
     return;
   for (size_t i = 0; i < parent->childCount(); ++i)
     phCollectDrawLayerSubtree(parent->getChild(i), out);
+  std::ranges::stable_partition(
+      out, [](const PhLayer *node) { return !isOpen(node); });
 }
 
 struct PhLayerRenderTarget::Impl {

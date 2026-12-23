@@ -55,6 +55,9 @@ public:
   // Whether a pointer on the layer is for this component: a control on a panel
   // (PhControlLayerComponent). It is then not for what is under the layer.
   virtual bool takesPointer() const { return false; }
+  // Whether it is open now, as a menu is: over everything else of its canvas,
+  // and a pointer anywhere on that is for it.
+  virtual bool isOpen() const { return false; }
   // While the scene plays, on its thread.
   virtual void onPointer(const PhLayerPointer & /*pointer*/) {}
 

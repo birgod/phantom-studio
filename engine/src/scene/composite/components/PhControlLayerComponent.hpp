@@ -96,6 +96,8 @@ protected:
 
   float letters(const PhVector2f &size) const;
   static PhColor mix(const PhColor &from, const PhColor &to, float amount);
+  static std::string numberText(double value, double minimum, double maximum,
+                                double step);
 };
 
 /// What controls of one number share.

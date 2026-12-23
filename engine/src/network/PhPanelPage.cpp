@@ -79,6 +79,7 @@ function across(c,e){
 function under(e){
   for(let n=order.length-1;n>=0;--n){
     const c=items.get(order[n]);if(!c||!(c.p||c.x))continue;
+    if(c.a)return c;
     const[u,v]=across(c,e);
     if(u>=0&&v>=0&&u<=1&&v<=1)return c;
   }

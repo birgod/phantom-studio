@@ -450,6 +450,7 @@ routesThrough(PhLayer &canvas,
       const auto *control =
           dynamic_cast<const PhControlLayerComponent *>(taker);
       route.takesText = control && control->takesText();
+      route.anywhere = taker->isOpen();
       route.sceneId = layer->scene() ? layer->scene()->id() : std::string();
       route.layerId = layer->id();
       route.toLayer = toLayer;
@@ -507,7 +508,8 @@ PhLayer *controlAt(const PhSceneComposite &scene, const PhVector2f &world) {
     std::vector<PhLayer *> drawn;
     phCollectDrawLayers(*canvas, drawn);
     for (auto layer = drawn.rbegin(); layer != drawn.rend(); ++layer)
-      if (pointerTaker(**layer) && (*layer)->containsPoint(world))
+      if (const auto *taker = pointerTaker(**layer);
+          taker && (taker->isOpen() || (*layer)->containsPoint(world)))
         return *layer;
   }
   return nullptr;
@@ -533,6 +535,7 @@ std::shared_ptr<const PhPanelPicture> panelPicture(PhLayer &canvas) {
     one.opacity = layer->opacity();
     one.takesPointer = control->takesPointer();
     one.takesText = control->takesText();
+    one.isOpen = control->isOpen();
     one.text = control->text();
     // The layer's pixels are from its top-left, y down, as the canvas's are.
     PhMatrix4f fromCorner = PhMatrix4f::Identity();

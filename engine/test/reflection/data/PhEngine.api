@@ -6190,6 +6190,11 @@ type SceneComposite.MediaPlayerLayerComponent : LayerComponent
   property sensor: string
   property source: Ref<Resource>
   property volume: float
+type SceneComposite.MenuLayerComponent : ControlLayerComponent
+  constructor()
+  property items: List<string>
+  property selected: string [readonly] [transient]
+  property value: int
 type SceneComposite.MeterLayerComponent : ControlLayerComponent
   constructor()
   method busOptions() -> string [reads]
@@ -6276,6 +6281,15 @@ type SceneComposite.PlateSourceLayerComponent : LayerComponent
   property shownSequence: unsigned long [readonly] [transient]
   property skippedFrames: unsigned long [readonly] [transient]
   property status: Diagnostic [readonly] [transient]
+type SceneComposite.RangeSliderLayerComponent : ControlLayerComponent
+  constructor()
+  property high: double [transient]
+  property initial: Vector2f
+  property low: double [transient]
+  property maximum: double
+  property minimum: double
+  property step: double
+  property value: Vector2f
 type SceneComposite.RendererLayerComponent : LayerComponent
   constructor()
   property blendMode: Renderer2dBlendMode

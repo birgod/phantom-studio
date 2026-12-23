@@ -41,6 +41,50 @@ protected:
   void paint(PhPanelPainter &painter, const PhVector2f &size) const override;
 };
 
+/// A stretch between two numbers, `value` from the lower to the higher, lying
+/// on a layer wider than high and standing on another. Near one of its ends a
+/// press takes that; between them it takes both, and they keep their distance.
+class PH_API PhRangeSliderLayerComponent : public PhControlLayerComponent {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  PhRangeSliderLayerComponent();
+  ~PhRangeSliderLayerComponent() override;
+
+  // Between the two ends and on steps, as a slider's; the lower first,
+  // whichever it is given first.
+  PhVector2f value() const;
+  void setValue(const PhVector2f &value);
+  // Each by itself. It goes no further than the other is.
+  double low() const { return static_cast<double>(value().x()); }
+  void setLow(double low);
+  double high() const { return static_cast<double>(value().y()); }
+  void setHigh(double high);
+  double minimum() const;
+  void setMinimum(double minimum);
+  double maximum() const;
+  void setMaximum(double maximum);
+  double step() const;
+  void setStep(double step);
+  PhVector2f initial() const;
+  void setInitial(const PhVector2f &initial);
+
+  bool takesPointer() const override { return true; }
+  PhVector2f preferredLayerSize() const override { return {300.0f, 48.0f}; }
+
+protected:
+  void pointed(const PhLayerPointer &pointer) override;
+  void onStop() override;
+  void paint(PhPanelPainter &painter, const PhVector2f &size) const override;
+
+private:
+  void changed(const PhVector2f &before);
+  // From where to where it is, 0 to 1.
+  PhVector2f parts() const;
+};
+
 /// Two numbers at once: across, and up.
 class PH_API PhXyPadLayerComponent : public PhControlLayerComponent {
 private:

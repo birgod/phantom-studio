@@ -69,7 +69,8 @@ private:
 // children, later siblings over earlier ones (the bottom row in the outliner is
 // in front). Stops at a node that is not shown, at a canvas (it has a frame of
 // its own), at an editor-only node (see below), and below a node whose
-// components draw its children themselves.
+// components draw its children themselves. What is open (a menu,
+// PhLayerComponent::isOpen) is in front of all of it.
 PH_API void phCollectDrawLayers(PhLayer *parent, std::vector<PhLayer *> &out);
 
 // The same, starting with `node` itself.

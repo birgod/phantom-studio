@@ -28,7 +28,8 @@ bool PhPanelPicture::Control::isAs(const Control &other) const {
   return layerId == other.layerId && lookRevision == other.lookRevision &&
          look == other.look && size == other.size && opacity == other.opacity &&
          takesPointer == other.takesPointer && takesText == other.takesText &&
-         text == other.text && std::ranges::equal(place.m, other.place.m);
+         isOpen == other.isOpen && text == other.text &&
+         std::ranges::equal(place.m, other.place.m);
 }
 
 const PhPanelPicture::Control *

@@ -20,6 +20,7 @@ struct PH_API PhPanelPicture {
     float opacity = 1.0f;
     bool takesPointer = false;
     bool takesText = false;
+    bool isOpen = false; // over the rest, and pressed anywhere
     std::string text;
     // PhPanelPainter::json, and a number that is another when that is.
     std::shared_ptr<const std::string> look;

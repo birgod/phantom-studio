@@ -215,6 +215,7 @@ struct PhCanvasPageNode::Impl {
       one["o"] = control.opacity;
       one["p"] = control.takesPointer;
       one["x"] = control.takesText;
+      one["a"] = control.isOpen;
       if (control.takesText)
         one["v"] = control.text;
       one["look"] = control.look ? Json::parse(*control.look, nullptr, false)

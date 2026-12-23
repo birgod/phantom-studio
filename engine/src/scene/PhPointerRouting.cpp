@@ -91,7 +91,7 @@ PhVector2f PhPointerRoute::canvasPixel(float u, float v) const {
 }
 
 bool PhPointerRoute::contains(float x, float y) const {
-  if (!picture.shows(toLayer.apply(x, y)))
+  if (!anywhere && !picture.shows(toLayer.apply(x, y)))
     return false;
   for (const auto &clip : clips)
     if (!clip.picture.shows(clip.toLayer.apply(x, y)))

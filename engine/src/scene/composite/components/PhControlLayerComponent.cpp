@@ -194,6 +194,23 @@ PhColor PhControlLayerComponent::mix(const PhColor &from, const PhColor &to,
   return from.lerp(to, amount);
 }
 
+std::string PhControlLayerComponent::numberText(double value, double minimum,
+                                                double maximum, double step) {
+  // As many digits as tell a hundredth of the way from the next, or one step.
+  const double finest = step > 0.0 ? step : std::abs(maximum - minimum) / 100.0;
+  int digits = 0;
+  for (double unit = finest;
+       digits < 5 && unit > 0.0 && std::abs(unit - std::round(unit)) > 1e-6 &&
+       (step > 0.0 || unit < 1.0);
+       unit *= 10.0)
+    ++digits;
+  std::string text = std::format("{:.{}f}", value, digits);
+  if (text.starts_with('-') &&
+      text.find_first_not_of("-0.") == std::string::npos)
+    text.erase(0, 1);
+  return text;
+}
+
 // ── Of one number ───────────────────────────────────────────────────────────
 
 double PhNumberControlLayerComponent::value() const {
@@ -246,20 +263,7 @@ void PhNumberControlLayerComponent::setPart(double part) {
 }
 
 std::string PhNumberControlLayerComponent::valueText() const {
-  // As many digits as tell a hundredth of the way from the next, or one step.
-  const double finest =
-      _step > 0.0 ? _step : std::abs(_maximum - _minimum) / 100.0;
-  int digits = 0;
-  for (double unit = finest;
-       digits < 5 && unit > 0.0 && std::abs(unit - std::round(unit)) > 1e-6 &&
-       (_step > 0.0 || unit < 1.0);
-       unit *= 10.0)
-    ++digits;
-  std::string text = std::format("{:.{}f}", value(), digits);
-  if (text.starts_with('-') &&
-      text.find_first_not_of("-0.") == std::string::npos)
-    text.erase(0, 1);
-  return text;
+  return numberText(value(), _minimum, _maximum, _step);
 }
 
 void PhNumberControlLayerComponent::pointed(const PhLayerPointer &pointer) {

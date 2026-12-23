@@ -7,11 +7,13 @@
 #include <gpu/PhGpuTexture.hpp>
 #include <input/PhTextInput.hpp>
 #include <render/PhPanelPainter.hpp>
+#include <scene/PhPointerRouting.hpp>
 #include <scene/composite/PhLayer.hpp>
 #include <scene/composite/PhSceneComposite.hpp>
 #include <scene/composite/components/PhButtonLayerComponents.hpp>
 #include <scene/composite/components/PhCanvasLayerComponent.hpp>
 #include <scene/composite/components/PhFaderLayerComponents.hpp>
+#include <scene/composite/components/PhMenuLayerComponent.hpp>
 #include <scene/composite/components/PhMeterLayerComponents.hpp>
 
 #include <cmath>
@@ -150,9 +152,42 @@ TEST_F(PhPanelRender, ALabelIsTheRightWayUp) {
   EXPECT_GT(bottom, top * 5 / 4);
 }
 
+// Open, a menu's list is over what was made after it, and gone when it closes.
+TEST_F(PhPanelRender, AnOpenMenuIsOverWhatIsOnTopOfIt) {
+  Panel panel(200.0f, 200.0f);
+  auto *menu = panel.add<PhMenuLayerComponent>(0.0f, 0.0f, 200.0f, 40.0f);
+  menu->setItems({"", "", ""});
+  menu->setBackground({0.0f, 0.0f, 1.0f, 0.2f});
+  menu->setColor({1.0f, 0.0f, 0.0f, 1.0f});
+  auto *button = panel.add<PhButtonLayerComponent>(0.0f, 40.0f, 200.0f, 160.0f);
+  button->setBackground({0.0f, 1.0f, 0.0f, 1.0f});
+  panel.scene.load();
+  panel.scene.start();
+  PhImage image;
+  ASSERT_TRUE(panel.readBack(image));
+  EXPECT_GT(image.getPixel(100, 100).g, 0.9f);
+
+  PhScenePointer event;
+  event.layerId = menu->layer()->id();
+  event.uv = {0.5f, 0.5f};
+  event.phase = PhScenePointer::Phase::Press;
+  panel.scene.pointer(event);
+  event.phase = PhScenePointer::Phase::Release;
+  panel.scene.pointer(event);
+  ASSERT_TRUE(menu->isOpen());
+  ASSERT_TRUE(panel.readBack(image));
+  EXPECT_GT(image.getPixel(100, 100).b, 0.9f);
+  EXPECT_LT(image.getPixel(100, 100).g, 0.1f) << "nothing shows through";
+  EXPECT_GT(image.getPixel(100, 190).g, 0.9f) << "after the third";
+
+  panel.scene.stop();
+  ASSERT_TRUE(panel.readBack(image));
+  EXPECT_GT(image.getPixel(100, 100).g, 0.9f);
+}
+
 // For looking at: every control there is, on one panel.
 TEST_F(PhPanelRender, DISABLED_DumpAPanel) {
-  Panel panel(1000.0f, 640.0f);
+  Panel panel(1000.0f, 720.0f);
   panel.add<PhSliderLayerComponent>(20, 20, 60, 260, "Bass")->setValue(0.35);
   panel.add<PhSliderLayerComponent>(90, 20, 60, 260, "Mid")->setValue(0.8);
   auto *cut = panel.add<PhSliderLayerComponent>(20, 300, 300, 50, "Cutoff");
@@ -195,6 +230,11 @@ TEST_F(PhPanelRender, DISABLED_DumpAPanel) {
   panel.add<PhMeterLayerComponent>(660, 370, 40, 160, "In")->setValue(0.7);
   panel.add<PhMeterLayerComponent>(710, 510, 270, 20)->setValue(0.4);
   auto *scope = panel.add<PhScopeLayerComponent>(710, 370, 270, 130, "LFO");
+  panel.add<PhRangeSliderLayerComponent>(20, 640, 300, 50, "Range")
+      ->setValue({0.3f, 0.6f});
+  auto *scene = panel.add<PhMenuLayerComponent>(340, 640, 300, 50, "Scene");
+  scene->setItems({"Opening", "夜の部", "Interlude", "Finale", "Encore"});
+  scene->setValue(1);
   panel.scene.load();
   panel.scene.start();
   for (int i = 0; i < 300; ++i) {
@@ -213,6 +253,14 @@ TEST_F(PhPanelRender, DISABLED_DumpAPanel) {
   input.kind = PhTextInput::Kind::Compose;
   input.text = "こうえん";
   typed->onTextInput(input);
+  PhScenePointer event;
+  event.layerId = scene->layer()->id();
+  event.uv = {0.5f, 0.5f};
+  for (const auto phase :
+       {PhScenePointer::Phase::Press, PhScenePointer::Phase::Release}) {
+    event.phase = phase;
+    panel.scene.pointer(event);
+  }
   PhImage image;
   ASSERT_TRUE(panel.readBack(image));
   // As a PPM, which most viewers open.

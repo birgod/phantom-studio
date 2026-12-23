@@ -31,6 +31,7 @@
 #include <scene/composite/components/PhButtonLayerComponents.hpp>
 #include <scene/composite/components/PhCanvasLayerComponent.hpp>
 #include <scene/composite/components/PhFaderLayerComponents.hpp>
+#include <scene/composite/components/PhMenuLayerComponent.hpp>
 #include <scene/composite/components/PhMeterLayerComponents.hpp>
 #include <scene/composite/components/PhSolidColorLayerComponent.hpp>
 #include <scene/graph/PhGraphScene.hpp>
@@ -244,6 +245,164 @@ TEST(PhControls, ButtonsTogglesAndSelectors) {
   panel.scene->stop();
   EXPECT_FALSE(button->value());
   EXPECT_FALSE(button->state()->reading().held);
+}
+
+// A press opens it over what is under it; another chooses, or closes it.
+TEST(PhControls, AMenuOpensAndIsChosenFrom) {
+  Panel panel;
+  auto *menu = panel.add<PhMenuLayerComponent>(0, 0, 150, 40);
+  auto *under = panel.add<PhToggleLayerComponent>(0, 45, 400, 200);
+  menu->setItems({"A", "B", "C", "D"});
+  menu->setTextSize(16.0f); // rows as high as the layer
+  panel.play();
+  const auto tap = [&](float x, float y) {
+    const bool taken = panel.point(Phase::Press, x, y);
+    if (taken)
+      panel.point(Phase::Release, x, y);
+    return taken;
+  };
+  // Closed it is as large as its layer, and a wheel does nothing to it.
+  ASSERT_TRUE(panel.point(Phase::Scroll, 75, 20));
+  EXPECT_FALSE(menu->isOpen());
+  ASSERT_TRUE(tap(75, 20));
+  EXPECT_TRUE(menu->isOpen());
+  EXPECT_EQ(menu->value(), 0);
+  // The list is under it, 3 on, and a row about as high as it: the third.
+  ASSERT_TRUE(tap(75, 43 + 2.5f * 40));
+  EXPECT_FALSE(menu->isOpen());
+  EXPECT_EQ(menu->value(), 2);
+  EXPECT_EQ(menu->selected(), "C");
+  EXPECT_FALSE(under->value()) << "what it was over was not pressed";
+
+  // Beside it, or on it again, it closes, and nothing is chosen or pressed.
+  ASSERT_TRUE(tap(75, 20));
+  ASSERT_TRUE(tap(380, 200));
+  EXPECT_FALSE(menu->isOpen());
+  EXPECT_FALSE(under->value());
+  tap(75, 20);
+  tap(75, 20);
+  EXPECT_FALSE(menu->isOpen());
+  EXPECT_EQ(menu->value(), 2);
+  ASSERT_TRUE(tap(380, 200));
+  EXPECT_TRUE(under->value()) << "closed, it is in nobody's way";
+
+  // All in one go.
+  panel.point(Phase::Press, 75, 20);
+  panel.point(Phase::Move, 75, 43 + 1.5f * 40);
+  panel.point(Phase::Release, 75, 43 + 1.5f * 40);
+  EXPECT_FALSE(menu->isOpen());
+  EXPECT_EQ(menu->value(), 1);
+
+  // Fewer of them: the last there is. None: it does not open.
+  menu->setItems({"A"});
+  EXPECT_EQ(menu->value(), 0);
+  tap(75, 20);
+  EXPECT_TRUE(menu->isOpen());
+  menu->setItems({});
+  EXPECT_FALSE(menu->isOpen());
+  tap(75, 20);
+  EXPECT_FALSE(menu->isOpen());
+
+  menu->setItems({"A", "B"});
+  tap(75, 20);
+  panel.scene->stop();
+  EXPECT_FALSE(menu->isOpen()) << "nothing is left open";
+}
+
+// Near the bottom of the canvas it goes up; and more than there is room for go
+// by under the finger.
+TEST(PhControls, AMenusListKeepsToItsCanvas) {
+  Panel panel;
+  auto *menu = panel.add<PhMenuLayerComponent>(0, 260, 150, 40);
+  std::vector<std::string> items;
+  for (int i = 0; i < 20; ++i)
+    items.push_back(std::to_string(i));
+  menu->setItems(items);
+  menu->setTextSize(16.0f);
+  panel.play();
+  panel.point(Phase::Press, 75, 280);
+  panel.point(Phase::Release, 75, 280);
+  // Six rows of 40 fit in the 257 above it, from 17.
+  panel.point(Phase::Press, 75, 37);
+  panel.point(Phase::Release, 75, 37);
+  EXPECT_EQ(menu->value(), 0);
+
+  panel.point(Phase::Press, 75, 280);
+  panel.point(Phase::Release, 75, 280);
+  panel.point(Phase::Press, 75, 230);
+  panel.point(Phase::Move, 75, 110);
+  panel.point(Phase::Release, 75, 110);
+  EXPECT_TRUE(menu->isOpen()) << "that was a drag";
+  panel.point(Phase::Scroll, 75, 100); // one back
+  panel.point(Phase::Press, 75, 37);
+  panel.point(Phase::Release, 75, 37);
+  EXPECT_EQ(menu->value(), 2);
+
+  // Opened again, what is chosen is in view.
+  menu->setValue(19);
+  panel.point(Phase::Press, 75, 280);
+  panel.point(Phase::Release, 75, 280);
+  panel.point(Phase::Press, 75, 240);
+  panel.point(Phase::Release, 75, 240);
+  EXPECT_EQ(menu->value(), 19);
+}
+
+TEST(PhControls, ARangeSliderIsTakenByAnEndOrByBoth) {
+  Panel panel;
+  auto *range = panel.add<PhRangeSliderLayerComponent>(0, 0, 200, 40);
+  range->setMaximum(100.0);
+  range->setInitial({0.0f, 100.0f});
+  range->setValue({80.0f, 20.0f});
+  EXPECT_EQ(range->value(), PhVector2f(20.0f, 80.0f));
+  panel.play();
+  const auto expect = [&](float low, float high) {
+    EXPECT_NEAR(range->low(), low, 1e-3);
+    EXPECT_NEAR(range->high(), high, 1e-3);
+  };
+  // Beside the lower end, that; it goes no further than the other.
+  panel.point(Phase::Press, 20, 20);
+  expect(10.0f, 80.0f);
+  panel.point(Phase::Move, 80, 20);
+  expect(40.0f, 80.0f);
+  panel.point(Phase::Move, 190, 20);
+  expect(80.0f, 80.0f);
+  panel.point(Phase::Move, 40, 20);
+  panel.point(Phase::Release, 40, 20);
+  expect(20.0f, 80.0f);
+
+  // Between them both, and they keep their distance at the end too.
+  panel.point(Phase::Press, 100, 20);
+  expect(20.0f, 80.0f);
+  panel.point(Phase::Move, 120, 20);
+  expect(30.0f, 90.0f);
+  panel.point(Phase::Move, 390, 20);
+  expect(40.0f, 100.0f);
+  panel.point(Phase::Move, 100, 20);
+  panel.point(Phase::Release, 100, 20);
+  expect(20.0f, 80.0f);
+
+  // Two fingers, an end each.
+  panel.point(Phase::Press, 40, 20, 1);
+  panel.point(Phase::Press, 160, 20, 2);
+  panel.point(Phase::Move, 60, 20, 1);
+  panel.point(Phase::Move, 120, 20, 2);
+  expect(30.0f, 60.0f);
+  panel.point(Phase::Release, 60, 20, 1);
+  panel.point(Phase::Release, 120, 20, 2);
+
+  // Both at one place come apart again, either way.
+  range->setValue({50.0f, 50.0f});
+  panel.point(Phase::Press, 140, 20, 3);
+  expect(50.0f, 70.0f);
+  panel.point(Phase::Release, 140, 20, 3);
+
+  // Each by itself, as a link sets it.
+  range->setLow(90.0);
+  expect(70.0f, 70.0f);
+  range->setHigh(95.0);
+  expect(70.0f, 95.0f);
+  range->setStep(10.0);
+  expect(70.0f, 100.0f);
 }
 
 // Where a font with Japanese is installed a panel is in that, so that what is

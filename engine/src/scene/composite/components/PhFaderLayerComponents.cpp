@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <map>
 #include <stdexcept>
 
 namespace {
@@ -133,6 +134,255 @@ void PhNumberLayerComponent::paint(PhPanelPainter &painter,
                mix(background(), textColor(), 0.7f), PhTextAlign::Left);
   painter.text(valueText(), {size.x() - pad - room, 0.0f, room, size.y()},
                height, textColor(), PhTextAlign::Right);
+}
+
+// ── A stretch ───────────────────────────────────────────────────────────────
+
+struct PhRangeSliderLayerComponent::Impl {
+  PhVector2f value{0.25f, 0.75f};
+  double minimum = 0.0;
+  double maximum = 1.0;
+  double step = 0.0;
+  PhVector2f initial{0.0f, 1.0f};
+
+  // What each pointer holds: an end, or both.
+  enum class Grip { Low, High, Both };
+  struct Held {
+    Grip grip = Grip::Both;
+    double from = 0.0; // the value under it as it pressed
+    PhVector2f value{0.0f, 0.0f};
+  };
+  std::map<int, Held> held;
+
+  double span() const { return maximum - minimum; }
+  float fitted(double number) const {
+    if (step > 0.0)
+      number = minimum + std::round((number - minimum) / step) * step;
+    return static_cast<float>(std::clamp(number, std::min(minimum, maximum),
+                                         std::max(minimum, maximum)));
+  }
+  bool isHeld(Grip grip) const {
+    return std::ranges::any_of(
+        held, [&](const auto &each) { return each.second.grip == grip; });
+  }
+};
+
+PhRangeSliderLayerComponent::PhRangeSliderLayerComponent()
+    : _impl(std::make_unique<Impl>()) {}
+PhRangeSliderLayerComponent::~PhRangeSliderLayerComponent() = default;
+
+PhVector2f PhRangeSliderLayerComponent::value() const {
+  const float a = _impl->fitted(static_cast<double>(_impl->value.x()));
+  const float b = _impl->fitted(static_cast<double>(_impl->value.y()));
+  return {std::min(a, b), std::max(a, b)};
+}
+
+void PhRangeSliderLayerComponent::changed(const PhVector2f &before) {
+  touch();
+  const PhVector2f now = value();
+  if (now == before)
+    return;
+  tell("value", PhVariant(std::make_shared<PhVector2f>(now)));
+  if (now.x() != before.x())
+    notifyPropertyChanged("low");
+  if (now.y() != before.y())
+    notifyPropertyChanged("high");
+}
+
+void PhRangeSliderLayerComponent::setValue(const PhVector2f &given) {
+  if (_impl->value == given || !std::isfinite(given.x()) ||
+      !std::isfinite(given.y()))
+    return;
+  const PhVector2f before = value();
+  _impl->value = given;
+  changed(before);
+}
+void PhRangeSliderLayerComponent::setLow(double low) {
+  const float high = value().y();
+  if (std::isfinite(low))
+    setValue({std::min(static_cast<float>(low), high), high});
+}
+void PhRangeSliderLayerComponent::setHigh(double high) {
+  const float low = value().x();
+  if (std::isfinite(high))
+    setValue({low, std::max(static_cast<float>(high), low)});
+}
+
+double PhRangeSliderLayerComponent::minimum() const { return _impl->minimum; }
+double PhRangeSliderLayerComponent::maximum() const { return _impl->maximum; }
+double PhRangeSliderLayerComponent::step() const { return _impl->step; }
+PhVector2f PhRangeSliderLayerComponent::initial() const {
+  return _impl->initial;
+}
+
+#define PH_RANGE(Set, field, accepted)                                         \
+  void PhRangeSliderLayerComponent::Set(double given) {                        \
+    if (!std::isfinite(given) || _impl->field == (accepted))                   \
+      return;                                                                  \
+    const PhVector2f before = value();                                         \
+    _impl->field = (accepted);                                                 \
+    changed(before);                                                           \
+    notifyPropertyChanged(#field);                                             \
+  }
+
+PH_RANGE(setMinimum, minimum, given)
+PH_RANGE(setMaximum, maximum, given)
+PH_RANGE(setStep, step, std::max(0.0, given))
+
+#undef PH_RANGE
+
+void PhRangeSliderLayerComponent::setInitial(const PhVector2f &initial) {
+  if (_impl->initial == initial || !std::isfinite(initial.x()) ||
+      !std::isfinite(initial.y()))
+    return;
+  _impl->initial = initial;
+  notifyPropertyChanged("initial");
+}
+
+PhVector2f PhRangeSliderLayerComponent::parts() const {
+  const double span = _impl->span();
+  if (span == 0.0)
+    return {0.0f, 0.0f};
+  const auto along = [&](float number) {
+    return static_cast<float>((static_cast<double>(number) - _impl->minimum) /
+                              span);
+  };
+  const float a = along(value().x()), b = along(value().y());
+  return {std::min(a, b), std::max(a, b)};
+}
+
+void PhRangeSliderLayerComponent::pointed(const PhLayerPointer &pointer) {
+  using Phase = PhScenePointer::Phase;
+  using Grip = Impl::Grip;
+  if (pointer.phase == Phase::Release || pointer.phase == Phase::Cancel) {
+    _impl->held.erase(pointer.pointer);
+    return;
+  }
+  const bool standing = pointer.size.y() > pointer.size.x();
+  const float length = standing ? pointer.size.y() : pointer.size.x();
+  const float part = standing ? 1.0f - pointer.at.y() / pointer.size.y()
+                              : pointer.at.x() / pointer.size.x();
+  const double under =
+      _impl->minimum + static_cast<double>(part) * _impl->span();
+  // Both of them, as far as there is room for both.
+  const auto shift = [&](const PhVector2f &from, double by) {
+    const double least = std::min(_impl->minimum, _impl->maximum);
+    const double most = std::max(_impl->minimum, _impl->maximum);
+    if (_impl->step > 0.0)
+      by = std::round(by / _impl->step) * _impl->step;
+    by = std::clamp(by, least - static_cast<double>(from.x()),
+                    most - static_cast<double>(from.y()));
+    setValue({static_cast<float>(static_cast<double>(from.x()) + by),
+              static_cast<float>(static_cast<double>(from.y()) + by)});
+  };
+
+  switch (pointer.phase) {
+  case Phase::Press: {
+    if (_impl->held.empty() && isSecondPress()) {
+      setValue(_impl->initial);
+      return;
+    }
+    // An end is as wide as a finger, but leaves a third of what is between them
+    // for both.
+    const PhVector2f now = value();
+    const double most = std::abs(_impl->span());
+    const double between = static_cast<double>(now.y() - now.x());
+    const double near =
+        std::min(most * 14.0 / static_cast<double>(std::max(length, 1.0f)),
+                 between / 3.0);
+    const double x = static_cast<double>(now.x());
+    const double y = static_cast<double>(now.y());
+    Grip grip = under > x + near && under < y - near        ? Grip::Both
+                : std::abs(under - x) < std::abs(under - y) ? Grip::Low
+                                                            : Grip::High;
+    // Two that are at one place part in the way it is pressed.
+    if (x == y)
+      grip = under < x ? Grip::Low : Grip::High;
+    // One finger to an end, and none to both while an end is held.
+    if (_impl->isHeld(Grip::Both) || _impl->isHeld(grip) ||
+        (grip == Grip::Both && !_impl->held.empty()))
+      return;
+    _impl->held[pointer.pointer] = {grip, under, now};
+    if (grip == Grip::Low)
+      setLow(under);
+    else if (grip == Grip::High)
+      setHigh(under);
+    break;
+  }
+  case Phase::Move: {
+    const auto held = _impl->held.find(pointer.pointer);
+    if (held == _impl->held.end())
+      return;
+    if (held->second.grip == Grip::Low)
+      setLow(under);
+    else if (held->second.grip == Grip::High)
+      setHigh(under);
+    else
+      shift(held->second.value, under - held->second.from);
+    break;
+  }
+  case Phase::Scroll:
+    if (_impl->held.empty())
+      shift(value(),
+            static_cast<double>(pointer.scroll.y()) *
+                std::max(_impl->step, std::abs(_impl->span()) / 100.0));
+    break;
+  default:
+    break;
+  }
+}
+
+void PhRangeSliderLayerComponent::onStop() {
+  _impl->held.clear();
+  PhControlLayerComponent::onStop();
+}
+
+void PhRangeSliderLayerComponent::paint(PhPanelPainter &painter,
+                                        const PhVector2f &size) const {
+  const float round = cornerOf(size);
+  const float height = letters(size);
+  painter.rect({0.0f, 0.0f, size.x(), size.y()}, background(), round);
+  const PhVector2f at = parts();
+  const PhColor fill = mix(background(), color(), 0.75f);
+  const auto textOf = [&](double number) {
+    return numberText(number, _impl->minimum, _impl->maximum, _impl->step);
+  };
+  const std::string low = textOf(this->low());
+  const std::string high = textOf(this->high());
+  if (size.y() > size.x()) {
+    const float top = (1.0f - at.y()) * size.y();
+    const float bottom = (1.0f - at.x()) * size.y();
+    painter.rect({0.0f, top, size.x(), bottom - top}, fill);
+    for (const float y : {top, bottom})
+      painter.rect(
+          {0.0f, std::clamp(y - 1.5f, 0.0f, size.y() - 3.0f), size.x(), 3.0f},
+          color());
+    const float line = height * 1.5f;
+    // The larger number is at the top when the maximum is.
+    const bool isUp = _impl->span() >= 0.0;
+    painter.text(isUp ? high : low, {4.0f, 2.0f, size.x() - 8.0f, line}, height,
+                 textColor());
+    painter.text(isUp ? low : high,
+                 {4.0f, size.y() - line - 2.0f, size.x() - 8.0f, line}, height,
+                 textColor());
+    painter.text(label(),
+                 {4.0f, (size.y() - line) * 0.5f, size.x() - 8.0f, line},
+                 height, textColor());
+    return;
+  }
+  const float left = at.x() * size.x(), right = at.y() * size.x();
+  painter.rect({left, 0.0f, right - left, size.y()}, fill);
+  for (const float x : {left, right})
+    painter.rect(
+        {std::clamp(x - 1.5f, 0.0f, size.x() - 3.0f), 0.0f, 3.0f, size.y()},
+        color());
+  const float pad = height * 0.6f;
+  const float room = std::max(1.0f, (size.x() - 3.0f * pad) * 0.5f);
+  painter.text(label(), {pad, 0.0f, room, size.y()}, height, textColor(),
+               PhTextAlign::Left);
+  painter.text(low + " – " + high,
+               {size.x() - pad - room, 0.0f, room, size.y()}, height,
+               textColor(), PhTextAlign::Right);
 }
 
 // ── Two at once ─────────────────────────────────────────────────────────────
@@ -468,6 +718,39 @@ PH_REGISTRATION {
       .base<PhNumberControlLayerComponent>()
       .typeMeta(PhMeta::NodePreset, "Number")
       .typeMeta(PhMeta::PresetCategory, "Control");
+
+  PhType<PhRangeSliderLayerComponent>("RangeSliderLayerComponent")
+      .module("SceneComposite")
+      .constructor<>()
+      .base<PhControlLayerComponent>()
+      .typeMeta(PhMeta::NodePreset, "Range Slider")
+      .typeMeta(PhMeta::PresetCategory, "Control")
+      .property("value", &PhRangeSliderLayerComponent::value,
+                &PhRangeSliderLayerComponent::setValue)
+      .meta(PhMeta::Description, "From the lower number to the higher.")
+      .property("low", &PhRangeSliderLayerComponent::low,
+                &PhRangeSliderLayerComponent::setLow)
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::Description,
+            "The lower one by itself, to link another property to.")
+      .property("high", &PhRangeSliderLayerComponent::high,
+                &PhRangeSliderLayerComponent::setHigh)
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::Description, "The higher one.")
+      .property("minimum", &PhRangeSliderLayerComponent::minimum,
+                &PhRangeSliderLayerComponent::setMinimum)
+      .meta(PhMeta::Description,
+            "The value at the left, or at the bottom. It may be the larger of "
+            "the two.")
+      .property("maximum", &PhRangeSliderLayerComponent::maximum,
+                &PhRangeSliderLayerComponent::setMaximum)
+      .property("step", &PhRangeSliderLayerComponent::step,
+                &PhRangeSliderLayerComponent::setStep)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Description, "Only every so much; 0 is any value.")
+      .property("initial", &PhRangeSliderLayerComponent::initial,
+                &PhRangeSliderLayerComponent::setInitial)
+      .meta(PhMeta::Description, "Where a double click takes it back to.");
 
   PhType<PhXyPadLayerComponent>("XyPadLayerComponent")
       .module("SceneComposite")
