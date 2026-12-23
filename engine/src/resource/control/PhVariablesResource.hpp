@@ -45,14 +45,30 @@ public:
   void setValues(const PhVariant &values);
   bool resetWhenStopped() const;
   void setResetWhenStopped(bool reset);
+  // The names of those that do not go through what lies between two values as
+  // they fade: they switch as it starts, as a text does anyway, or as it ends.
+  std::vector<std::string> switchAtStart() const;
+  void setSwitchAtStart(const std::vector<std::string> &names);
+  std::vector<std::string> switchAtEnd() const;
+  void setSwitchAtEnd(const std::vector<std::string> &names);
 
   // The variables: a list of {name, type, description, default, min, max}.
   PhVariant parameters() const;
   // One per line, for a dropdown.
   std::string variableOptions() const;
+  std::vector<std::string> names() const;
   bool has(const std::string &name) const;
   // The type of its pin ("number", "color"); empty for none of that name.
   std::string typeOf(const std::string &name) const;
+  // Whether something lies between two values of it: a number, a vector or a
+  // colour that is not one of those that switch.
+  bool mixes(const std::string &name) const;
+  // `value` as the variable would have it, in its type and range; nothing when
+  // it cannot be that.
+  PhVariant accepted(const std::string &name, const PhVariant &value) const;
+  // What it starts with; and all of them, as `values` has them.
+  PhVariant startValue(const std::string &name) const;
+  PhVariant startValues() const;
 
   // What it is now: a number as a double, a colour as a PhColor. Nothing for
   // none of that name.
@@ -62,9 +78,12 @@ public:
   // there is none of, and for a value it cannot have.
   void setValue(const std::string &name, const PhVariant &value);
   // The same, getting there in `seconds`. What has nothing in between (a text,
-  // a truth value) is there at once.
+  // a truth value) is there at once, or at the end (`switchAtEnd`).
   void fadeTo(const std::string &name, const PhVariant &value, double seconds,
               PhTweenEasing easing = PhTweenEasing::SmoothStep);
+  // Those `values` names, all in step.
+  void fadeAll(const PhVariant &values, double seconds,
+               PhTweenEasing easing = PhTweenEasing::SmoothStep);
   // Whether it is on its way to a value; without a name, whether any is.
   bool isFading(const std::string &name = {}) const;
   // All of them back at what they start with.
@@ -76,7 +95,7 @@ public:
   // Whether what they are now is this run's: a scene plays, or one was set.
   bool isLive() const;
 
-  // Rises whenever the variable is set, or starts with something else.
+  // Rises whenever the variable is set to something else, or starts with it.
   uint64_t changesOf(const std::string &name) const;
   // The same for all there are of all of these.
   static uint64_t changes();

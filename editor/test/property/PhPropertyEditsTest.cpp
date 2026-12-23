@@ -18,6 +18,7 @@
 #include <graph/nodes/device/PhRfidBlockNode.hpp>
 #include <graph/nodes/graph/PhGraphInputNode.hpp>
 #include <graph/nodes/text/PhLookupNode.hpp>
+#include <graph/nodes/variables/PhMorphPresetsNode.hpp>
 #include <graph/nodes/variables/PhSetVariableNode.hpp>
 #include <os/PhFilePath.hpp>
 #include <reflection/PhContainerInfo.hpp>
@@ -31,6 +32,7 @@
 #include <resource/PhResourceServer.hpp>
 #include <resource/ai/PhAiModelResource.hpp>
 #include <resource/calibration/PhProjectorCalibratorResource.hpp>
+#include <resource/control/PhVariablesPresetResource.hpp>
 #include <resource/control/PhVariablesResource.hpp>
 #include <resource/device/PhWebCameraResource.hpp>
 #include <resource/graph/PhLayerShaderResource.hpp>
@@ -1688,6 +1690,52 @@ TEST_F(PhPropertyEditsTest, VariablesHaveARowEach) {
   EXPECT_EQ(rowNamed(phGraphNodeProperties(&node), "pin:value")["typeName"]
                 .toString(),
             "Color");
+}
+
+// A preset has a row for each variable it does not leave alone, and takes what
+// they are now at the press of a button.
+TEST_F(PhPropertyEditsTest, APresetHasARowForEachVariableAndStoresThem) {
+  auto show = std::make_shared<PhVariablesResource>();
+  show->setVariables({"level (number 0..1) = 0.5", "part (text) = intro"});
+  auto preset = std::make_shared<PhVariablesPresetResource>();
+  preset->setVariables(PhRef<PhVariablesResource>(show));
+  preset->setExcluded({"part"});
+  const auto row = [&](const char *name) {
+    return rowNamed(phResourceProperties(preset.get()), name);
+  };
+  EXPECT_DOUBLE_EQ(row("member:values/level")["value"].toDouble(), 0.5);
+  EXPECT_TRUE(row("member:values/part").isEmpty());
+
+  PhPropertyModel model;
+  model.setResource(preset);
+  model.setResourceProperty("member:values/level", 0.75);
+  EXPECT_DOUBLE_EQ(preset->value("level").toReal(), 0.75);
+  QStringList actions;
+  for (const QVariant &action : model.resourceActions())
+    actions << action.toMap()["method"].toString();
+  EXPECT_TRUE(actions.contains("store"));
+  EXPECT_TRUE(actions.contains("goToNow"));
+  show->setValue("level", 0.25);
+  model.runResourceAction("store");
+  EXPECT_DOUBLE_EQ(row("member:values/level")["value"].toDouble(), 0.25);
+  show->setValue("level", 1.0);
+  model.runResourceAction("goToNow");
+  EXPECT_DOUBLE_EQ(show->value("level").toReal(), 0.25);
+
+  // Places are typed one by one.
+  PhMorphPresetsNode morph;
+  const auto edit = phMakeListResizeEdit(&morph, "positions", true, -1);
+  ASSERT_TRUE(edit.has_value());
+  morph.setProperty(edit->name, edit->value);
+  ASSERT_EQ(morph.positions().size(), 1u);
+  const QVariantMap places =
+      rowNamed(phGraphNodeProperties(&morph), "positions");
+  EXPECT_EQ(places["elementKind"].toString(), "Vector2f");
+  EXPECT_FALSE(places["readonly"].toBool());
+  const QVariantMap presets =
+      rowNamed(phGraphNodeProperties(&morph), "presets");
+  EXPECT_EQ(presets["elementKind"].toString(), "ref");
+  EXPECT_TRUE(presets["resizable"].toBool());
 }
 
 // The same on a layer, where the rows are a component's.

@@ -992,6 +992,11 @@ type Graph.GetVariableNode : GraphNode
   property status: Diagnostic [readonly]
   property variable: string
   property variables: Ref<VariablesResource>
+type Graph.GoToPresetNode : GraphNode
+  constructor()
+  property duration: double [s]
+  property easing: TweenEasing
+  property preset: Ref<VariablesPresetResource>
 type Graph.GpioReadNode : PinNode
   constructor()
   method pinOptions() -> string
@@ -1366,6 +1371,11 @@ type Graph.MjpegServerNode : GraphNode
 type Graph.ModelInferNode : AsyncGraphNode
   constructor()
   property model: Ref<ModelResource>
+type Graph.MorphPresetsNode : GraphNode
+  constructor()
+  property mode: PresetMorphMode
+  property positions: List<Vector2f>
+  property presets: List<Ref<VariablesPresetResource>>
 type Graph.MouseNode : GraphNode
   constructor()
   method deviceOptions() -> string
@@ -4054,8 +4064,19 @@ type Resource.UnlitMaterial3dResource : SurfaceMaterial3dResource
   constructor()
   property baseColor: Color
   property baseColorMap: Ref<TextureResource>
+type Resource.VariablesPresetResource : Resource
+  constructor()
+  method goTo(seconds: double = default, easing: TweenEasing = default) -> void
+  method goToNow() -> void
+  method store() -> void
+  method value(name: string) -> Variant [reads]
+  property excluded: List<string>
+  property parameters: Variant [readonly] [transient]
+  property values: Variant
+  property variables: Ref<VariablesResource>
 type Resource.VariablesResource : Resource
   constructor()
+  method fadeAll(values: Variant, seconds: double, easing: TweenEasing = default) -> void
   method fadeTo(name: string, value: Variant, seconds: double, easing: TweenEasing = default) -> void
   method reset() -> void
   method setValue(name: string, value: Variant) -> void
@@ -4065,6 +4086,8 @@ type Resource.VariablesResource : Resource
   property live: bool [readonly] [transient]
   property parameters: Variant [readonly] [transient]
   property resetWhenStopped: bool
+  property switchAtEnd: List<string>
+  property switchAtStart: List<string>
   property values: Variant
   property variables: List<string>
 type Resource.VideoTimecodeResource : ProcessorResource
@@ -6579,6 +6602,11 @@ node GetPropertyNode
   output value: any
 node GetVariableNode
   output value: any
+node GoToPresetNode
+  input trigger: exec
+  output done: exec
+  output error: string
+  output failed: exec
 node GpioReadNode
   output falling: exec
   output level: bool
@@ -6823,6 +6851,8 @@ node MjpegServerNode
   output clients: number
   output error: string
 node ModelInferNode
+node MorphPresetsNode
+  input position: vec2
 node MouseNode
   output delta: vec2
   output down: bool

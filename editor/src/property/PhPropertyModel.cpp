@@ -84,6 +84,7 @@
 #include <resource/PhResourceServer.hpp>
 #include <resource/animation/PhAnimationClipResource.hpp>
 #include <resource/audio/PhAudioClipResource.hpp>
+#include <resource/control/PhVariablesPresetResource.hpp>
 #include <resource/control/PhVariablesResource.hpp>
 #include <resource/particle/PhParticleResource.hpp>
 #include <resource/script/PhScriptResource.hpp>
@@ -3063,6 +3064,14 @@ void PhPropertyModel::runResourceAction(const QString &method) {
   PhTypeInfo *type = _resource ? _resource->typeInfo() : nullptr;
   if (!type)
     return;
+  // Set as an edit: what a preset had before is what undo brings back.
+  if (const auto *preset =
+          dynamic_cast<const PhVariablesPresetResource *>(_resource.get());
+      preset && method == QLatin1StringView("store")) {
+    applyResourceProperty(_resource.get(), "values", preset->captured());
+    refreshFromResourceLocalEdit();
+    return;
+  }
   for (const PhAssetAction &action : PhAssetActions::forType(type->name()))
     if (action.methodName == method.toStdString()) {
       PhAssetActions::invoke(action, *_resource);

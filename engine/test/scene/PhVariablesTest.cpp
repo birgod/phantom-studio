@@ -296,6 +296,15 @@ TEST_F(PhVariablesTest, APropertyLinkedToOneFollowsIt) {
   scene.previewExpressions();
   EXPECT_FLOAT_EQ(x(), 0.25f) << "the variable is not set from here";
   EXPECT_DOUBLE_EQ(level(), 0.25);
+
+  // Over by the time it is looked at again, a fade is followed to its end.
+  show->fadeTo("level", 1.0, 0.05);
+  EXPECT_TRUE(scene.settleLinks(true));
+  EXPECT_LT(x(), 1.0f);
+  ASSERT_TRUE(within(2.0, [&] { return !show->isFading(); }));
+  EXPECT_TRUE(scene.settleLinks(true));
+  EXPECT_FLOAT_EQ(x(), 1.0f);
+  EXPECT_FALSE(scene.settleLinks(true));
 }
 
 // As the editor makes one, and as a project is opened again.

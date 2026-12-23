@@ -157,6 +157,9 @@ struct PhExpressionRunner::Impl {
   std::vector<std::shared_ptr<const PhSceneObjectDirectory>> seen;
   std::vector<PhLinkEdit> edits;
   uint64_t seenVariables = 0;
+  // One a link follows was on its way as it was last read: where it got to
+  // is still to be read.
+  bool sawFade = false;
 
   // Brings `bindings` up to date. False when there is nothing to work out.
   // `lookNow` for what is asked seldom, and stands for what there is now.
@@ -576,11 +579,22 @@ struct PhExpressionRunner::Impl {
     return any;
   }
 
+  bool followsFade() const {
+    return std::ranges::any_of(bindings, [](const Binding &binding) {
+      if (!binding.link || binding.sources.empty())
+        return false;
+      const Source &source = binding.sources[0];
+      return source.variables && source.variables->isFading(source.property);
+    });
+  }
+
   bool settle(bool stepped) {
     if (std::ranges::none_of(bindings, &Binding::link))
       return false;
     seenVariables = PhVariablesResource::changes();
+    sawFade = followsFade();
     bool any = give();
+    sawFade = sawFade || followsFade();
     for (Binding &binding : bindings)
       if (binding.link && take(binding, stepped))
         any = true;
@@ -596,7 +610,7 @@ struct PhExpressionRunner::Impl {
         continue;
       if (const Source &source = binding.sources[0];
           source.variables &&
-          (seenVariables != PhVariablesResource::changes() ||
+          (seenVariables != PhVariablesResource::changes() || sawFade ||
            source.variables->isFading(source.property)))
         return true;
       if (binding.sources[0].foreignId.empty())
