@@ -191,6 +191,8 @@ std::vector<Outline> stroke(std::span<const PhVector2f> line, bool closed,
 
   // A piece for each side, corner and end, all going round the same way: what
   // they cover together is the line.
+  // ⚠️ Where two of them meet, both have the same points, to the bit: a hair
+  // between them is a slit in the line, or leaves it in parts.
   std::vector<Outline> pieces;
   const auto piece = [&](Outline outline) {
     float area = 0.0f;
@@ -204,18 +206,19 @@ std::vector<Outline> stroke(std::span<const PhVector2f> line, bool closed,
   const float step = std::clamp(
       2.0f * std::acos(std::clamp(1.0f - pen.tolerance / half, 0.0f, 1.0f)),
       0.05f, most);
-  // Part of a disc, from `from` on by `angle`.
+  // Part of a disc, from `from` on by `angle`, which is at `to`.
   const auto fan = [&](const PhVector2f &at, const PhVector2f &from,
-                       float angle) {
+                       const PhVector2f &to, float angle) {
     const int steps =
         std::max(1, static_cast<int>(std::ceil(std::abs(angle) / step)));
-    Outline outline = {at};
-    for (int i = 0; i <= steps; ++i) {
+    Outline outline = {at, at + from};
+    for (int i = 1; i < steps; ++i) {
       const float a = angle * static_cast<float>(i) / static_cast<float>(steps);
       const float c = std::cos(a), s = std::sin(a);
       outline.push_back({at.x() + from.x() * c - from.y() * s,
                          at.y() + from.x() * s + from.y() * c});
     }
+    outline.push_back(at + to);
     piece(std::move(outline));
   };
 
@@ -223,8 +226,9 @@ std::vector<Outline> stroke(std::span<const PhVector2f> line, bool closed,
     // A dot, where the ends make one.
     const PhVector2f &p = points.front();
     if (pen.cap == Pen::Cap::Round) {
-      fan(p, {half, 0.0f}, std::numbers::pi_v<float>);
-      fan(p, {-half, 0.0f}, std::numbers::pi_v<float>);
+      const PhVector2f right(half, 0.0f), left(-half, 0.0f);
+      fan(p, right, left, std::numbers::pi_v<float>);
+      fan(p, left, right, std::numbers::pi_v<float>);
     } else if (pen.cap == Pen::Cap::Square) {
       piece({p + PhVector2f(-half, -half), p + PhVector2f(half, -half),
              p + PhVector2f(half, half), p + PhVector2f(-half, half)});
@@ -247,12 +251,12 @@ std::vector<Outline> stroke(std::span<const PhVector2f> line, bool closed,
         b = b + ways[i] * half;
     }
     const PhVector2f off(left(ways[i]) * half);
-    piece({a - off, b - off, b + off, a + off});
+    piece({a, a - off, b - off, b, b + off, a + off});
   }
   for (size_t i = closed ? 0 : 1; i < (closed ? points.size() : sides); ++i) {
     const PhVector2f &in = ways[(i + sides - 1) % sides], &out = ways[i];
     const float turn = std::atan2(cross(in, out), in.dot(out));
-    if (std::abs(turn) < 1e-4f)
+    if (in == out)
       continue;
     // The gap is on the outer side of the corner.
     const float side = turn > 0.0f ? -half : half;
@@ -262,7 +266,7 @@ std::vector<Outline> stroke(std::span<const PhVector2f> line, bool closed,
     const bool round = pen.join == Pen::Join::Round && std::abs(turn) > step;
     const float longer = 1.0f / std::max(std::cos(turn * 0.5f), 1e-4f);
     if (round) {
-      fan(at, from, turn);
+      fan(at, from, to, turn);
     } else if (pen.join != Pen::Join::Bevel && longer <= pen.miterLimit) {
       const PhVector2f middle(from + to);
       const float length = middle.norm();
@@ -274,9 +278,11 @@ std::vector<Outline> stroke(std::span<const PhVector2f> line, bool closed,
     }
   }
   if (!closed && pen.cap == Pen::Cap::Round) {
-    fan(points.front(), PhVector2f(left(ways.front()) * half),
+    const PhVector2f first(left(ways.front()) * half);
+    const PhVector2f last(left(ways.back()) * half);
+    fan(points.front(), first, PhVector2f(first * -1.0f),
         std::numbers::pi_v<float>);
-    fan(points.back(), PhVector2f(left(ways.back()) * -half),
+    fan(points.back(), PhVector2f(last * -1.0f), last,
         std::numbers::pi_v<float>);
   }
   return enclosed(pieces);

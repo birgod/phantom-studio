@@ -158,6 +158,36 @@ TEST(PhOutlinesTest, ACornerIsAsItsPenMakesIt) {
   EXPECT_LT(most, 11.1f);
 }
 
+// Were the pieces it is made of a hair apart, it would come in parts, with
+// slits as deep as it is wide.
+TEST(PhOutlinesTest, ABentLineIsInOnePieceAndHasNoSlits) {
+  for (int k = 0; k < 60; ++k) {
+    const bool closed = k % 2;
+    std::vector<PhVector2f> line;
+    for (int i = 0; i < 90; ++i) {
+      const float a = 2.0f * std::numbers::pi_v<float> * i / 90.0f;
+      const float far = 1.0f + 0.2f * std::sin(a * 3.0f + k * 0.7f);
+      line.push_back({far * std::cos(a), far * std::sin(a)});
+    }
+    Pen pen;
+    pen.width = 0.1f;
+    pen.tolerance = 0.0002f;
+    pen.cap = Pen::Cap::Butt;
+    pen.join = static_cast<Pen::Join>(k % 3);
+    const auto drawn = stroke(line, closed, pen);
+    ASSERT_EQ(drawn.size(), closed ? 2u : 1u) << k;
+    for (const Outline &outline : drawn)
+      for (size_t i = 0; i < outline.size(); ++i) {
+        const PhVector2f at = outline[(i + 1) % outline.size()];
+        const PhVector2f in(at - outline[i]);
+        const PhVector2f out(outline[(i + 2) % outline.size()] - at);
+        if (in.norm() > 1e-5f && out.norm() > 1e-5f)
+          EXPECT_GT(in.dot(out), -0.5f * in.norm() * out.norm())
+              << k << ": " << at.x() << " " << at.y();
+      }
+  }
+}
+
 TEST(PhOutlinesTest, ADashedLineIsInPieces) {
   const std::vector<PhVector2f> line = {{0, 0}, {10, 0}};
   const std::vector<float> lengths = {2.0f, 1.0f};
