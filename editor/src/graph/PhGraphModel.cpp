@@ -44,6 +44,7 @@
 #include <graph/nodes/ai/PhChatTriggerNode.hpp>
 #include <graph/nodes/flow/PhForEachNode.hpp>
 #include <graph/nodes/flow/PhStateMachineNode.hpp>
+#include <graph/nodes/graph/PhCommentNode.hpp>
 #include <graph/nodes/graph/PhGraphPartNode.hpp>
 #include <graph/nodes/math/PhExpressionNode.hpp>
 #include <graph/nodes/music/PhVoicesNode.hpp>
@@ -79,6 +80,9 @@
 #include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
+#include <QFont>
+#include <QFontMetricsF>
+#include <QGuiApplication>
 #include <QInputDialog>
 #include <QLineEdit>
 #include <QMenu>
@@ -1542,6 +1546,10 @@ QVariantList buildNodeSnapshot(PhGraphContainer &container) {
     // Group / interface-anchor flags let the canvas render a descend
     // affordance and pin the anchors to the view edges.
     m["isGroup"] = dynamic_cast<PhContainerNode *>(n) != nullptr;
+    const auto *comment = dynamic_cast<PhCommentNode *>(n);
+    m["isComment"] = comment != nullptr;
+    m["comment"] =
+        comment ? QString::fromStdString(comment->text()) : QString();
     const auto *part = dynamic_cast<PhGraphPartNode *>(n);
     m["isPart"] = part != nullptr;
     m["partPath"] = part ? partPathOf(*part) : QString();
@@ -2111,6 +2119,16 @@ QStringList PhGraphModel::nodeCatalog() const {
   return out;
 }
 
+qreal PhGraphModel::textHeight(const QString &text, qreal width,
+                               int pixelSize) const {
+  QFont font = QGuiApplication::font();
+  font.setPixelSize(std::max(1, pixelSize));
+  return QFontMetricsF(font)
+      .boundingRect(QRectF(0.0, 0.0, std::max(width, 1.0), 1.0e6),
+                    Qt::TextWordWrap | Qt::TextWrapAnywhere, text)
+      .height();
+}
+
 QString PhGraphModel::addNode(const QString &typeName, qreal x, qreal y) {
   if (!hasCurrentGraphScene())
     return {};
@@ -2126,8 +2144,10 @@ QString PhGraphModel::addNode(const QString &typeName, qreal x, qreal y) {
 
   // Base nodes ship without ports; give them a connectable default pair. Groups
   // are the exception: their ports are the interface slots the user adds.
+  // And a comment has nothing to be wired.
   if (node->allPorts().empty() &&
-      !dynamic_cast<PhContainerNode *>(node.get())) {
+      !dynamic_cast<PhContainerNode *>(node.get()) &&
+      !dynamic_cast<PhCommentNode *>(node.get())) {
     node->addInput("in");
     node->addOutput("out");
   }

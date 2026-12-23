@@ -803,6 +803,9 @@ type Graph.CollectNode : GraphNode
 type Graph.CombineListsNode : GraphNode
   constructor()
   property operation: ListCombination
+type Graph.CommentNode : GraphNode
+  constructor()
+  property text: string
 type Graph.CompareNode : GraphNode
   constructor()
   property epsilon: double
@@ -3010,6 +3013,7 @@ type Resource.ConeMesh3dResource : PrimitiveMesh3dResource
   property height: float
   property radius: float
   property segments: int
+type Resource.ControlDeviceResource : DeviceResource [abstract]
 type Resource.ControlPanelResource : DeviceResource
   constructor()
   method buttonOptions() -> string [reads]
@@ -5678,6 +5682,9 @@ type SceneComposite.AudioPlayerLayerComponent : LayerComponent
   property playOnStart: bool
   property playing: bool [transient]
   property volume: float
+type SceneComposite.ButtonLayerComponent : ControlLayerComponent
+  constructor()
+  property value: bool [readonly] [transient]
 type SceneComposite.CameraSourceLayerComponent : LayerComponent
   constructor()
   method sourceCameraOptions() -> string
@@ -5705,7 +5712,16 @@ type SceneComposite.ColorAdjustLayerComponent : LayerComponent
   property lut: Ref<ColorLutResource>
   property lutAmount: float
   property saturation: float [transient]
+type SceneComposite.ControlLayerComponent : LayerComponent [abstract]
+  property background: Color
+  property color: Color
+  property font: Ref<FontResource>
+  property label: string
+  property textColor: Color
+  property textSize: float
 type SceneComposite.CropEditLayerComponent : LayerComponent
+  constructor()
+type SceneComposite.DialLayerComponent : NumberControlLayerComponent
   constructor()
 type SceneComposite.EdgeBlendLayerComponent : LayerComponent
   constructor()
@@ -5748,6 +5764,12 @@ type SceneComposite.GuideLayerComponent : LayerComponent
   property color: Color
   property columns: int
   property rows: int
+type SceneComposite.KeyboardLayerComponent : ControlLayerComponent
+  constructor()
+  property channel: int
+  property lowest: int
+  property octaves: int
+  property value: int [readonly] [transient]
 type SceneComposite.Layer : SceneNode [scriptable]
   constructor()
   constructor(arg0: string)
@@ -5808,6 +5830,23 @@ type SceneComposite.MediaPlayerLayerComponent : LayerComponent
   property sensor: string
   property source: Ref<Resource>
   property volume: float
+type SceneComposite.MeterLayerComponent : ControlLayerComponent
+  constructor()
+  method busOptions() -> string [reads]
+  property bus: string
+  property maximum: double
+  property minimum: double
+  property value: double
+type SceneComposite.MultiSliderLayerComponent : ControlLayerComponent
+  constructor()
+  method columnOptions() -> string [reads]
+  property column: string
+  property count: int
+  property maximum: double
+  property minimum: double
+  property step: double
+  property table: Ref<TableResource>
+  property values: List<double>
 type SceneComposite.NoiseLayerComponent : LayerComponent
   constructor()
   property highColor: Color
@@ -5818,6 +5857,14 @@ type SceneComposite.NoiseLayerComponent : LayerComponent
   property seed: int
   property speed: float
   property type: NoiseType
+type SceneComposite.NumberControlLayerComponent : ControlLayerComponent [abstract]
+  property initial: double
+  property maximum: double
+  property minimum: double
+  property step: double
+  property value: double
+type SceneComposite.NumberLayerComponent : NumberControlLayerComponent
+  constructor()
 type SceneComposite.OutputLayerComponent : LayerComponent
   constructor()
   property outputEnabled: bool
@@ -5881,7 +5928,22 @@ type SceneComposite.SceneComposite : Scene
   property viewZoom: float [transient]
   property viewportHeight: int [readonly]
   property viewportWidth: int [readonly]
+type SceneComposite.ScopeLayerComponent : ControlLayerComponent
+  constructor()
+  method busOptions() -> string [reads]
+  property bus: string
+  property maximum: double
+  property minimum: double
+  property seconds: double
+  property value: double
+type SceneComposite.SelectorLayerComponent : ControlLayerComponent
+  constructor()
+  property items: List<string>
+  property selected: string [readonly] [transient]
+  property value: int
 type SceneComposite.ShaderGraphLayerComponent : LayerShaderComponent
+  constructor()
+type SceneComposite.SliderLayerComponent : NumberControlLayerComponent
   constructor()
 type SceneComposite.SolidColorLayerComponent : LayerComponent
   constructor()
@@ -5904,6 +5966,9 @@ type SceneComposite.SwitcherLayerComponent : LayerComponent
   property restartOnSelect: bool
   property transition: Transition
   property transitioning: bool [readonly]
+type SceneComposite.TextFieldLayerComponent : ControlLayerComponent
+  constructor()
+  property value: string
 type SceneComposite.TextLayerComponent : LayerComponent
   constructor()
   property align: TextAlign
@@ -5931,6 +5996,9 @@ type SceneComposite.TimelineLayerComponent : LayerComponent
   property speed: double
   property timeline: Timeline
   property timelineResource: Ref<TimelineResource>
+type SceneComposite.ToggleLayerComponent : ControlLayerComponent
+  constructor()
+  property value: bool
 type SceneComposite.VectorShapeEditLayerComponent : LayerComponent
   constructor()
 type SceneComposite.VectorShapeLayerComponent : LayerComponent
@@ -5949,6 +6017,12 @@ type SceneComposite.WarpLayerComponent : LayerComponent
   property tessellation: int [transient]
   property warp: Warp2d
   property warpMode: WarpMode [transient]
+type SceneComposite.XyPadLayerComponent : ControlLayerComponent
+  constructor()
+  property initial: Vector2f
+  property maximum: Vector2f
+  property minimum: Vector2f
+  property value: Vector2f
 type SceneGraph.AssetNode : GraphNode
   constructor()
   property asset: Ref<Resource>
@@ -5957,6 +6031,14 @@ type SceneGraph.CallMethodNode : GraphNode
   method methodOptions() -> string [reads]
   property asset: Ref<Resource>
   property method: string
+  property targetId: string
+type SceneGraph.CanvasPageNode : GraphNode
+  constructor()
+  property canvas: string
+  property page: Ref<WebPageResource>
+  property title: string
+type SceneGraph.ControlNode : GraphNode
+  constructor()
   property targetId: string
 type SceneGraph.ForwardKinematicsNode : KinematicsNode
   constructor()
@@ -5975,6 +6057,9 @@ type SceneGraph.InverseKinematicsNode : KinematicsNode
   property provider: string
   property rotationWeight: double
   property tolerance: double
+type SceneGraph.KeyboardNotesNode : GraphNode
+  constructor()
+  property targetId: string
 type SceneGraph.KinematicsNode : GraphNode
   property joints: string
   property robot: string
@@ -6639,6 +6724,9 @@ node CameraSensorNode
   output image: image
   output received: exec
   output timestamp: number
+node CanvasPageNode
+  output error: string
+  output visitors: number
 node ChangeTextNode
   input text: string
   output text: string
@@ -6683,10 +6771,17 @@ node CombineListsNode
   input a: any
   input b: any
   output list: json
+node CommentNode
 node CompareNode
   input a: any
   input b: any
   output out: bool
+node ControlNode
+  output changed: exec
+  output held: bool
+  output pressed: exec
+  output released: exec
+  output value: any
 node ControlPanelNode
   output error: string
   output name: string
@@ -7085,6 +7180,8 @@ node KeyboardNode
   output key: string
   output pressed: exec
   output released: exec
+node KeyboardNotesNode
+  output notes: events
 node LaserScanSensorNode
   output frame: laserScanFrame
   output pointCloud: pointCloud

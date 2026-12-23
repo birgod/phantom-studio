@@ -9,6 +9,7 @@
 
 class PhLayer;
 class PhGpuCommandBuffer;
+struct PhLayerPointer;
 enum class PhGpuTextureFormat : uint8_t;
 
 class PH_API PhLayerComponent : public PhComponent {
@@ -48,6 +49,14 @@ public:
   // components of every node about to be drawn, before that pass opens -- a
   // render pass cannot be opened inside another.
   virtual void renderOffscreen2d(PhGpuCommandBuffer & /*cb*/) {}
+
+  // --- Pointer --------------------------------------------------------------
+
+  // Whether a pointer on the layer is for this component: a control on a panel
+  // (PhControlLayerComponent). It is then not for what is under the layer.
+  virtual bool takesPointer() const { return false; }
+  // While the scene plays, on its thread.
+  virtual void onPointer(const PhLayerPointer & /*pointer*/) {}
 
   // Start over: whatever this plays over time goes back to its beginning.
   // Asked by whoever shows it anew -- a switcher selecting a branch.

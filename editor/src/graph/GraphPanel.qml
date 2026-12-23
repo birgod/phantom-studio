@@ -378,8 +378,15 @@ Rectangle {
     // otherwise its pins, and its property rows unless it (or the view) hands
     // them to the property panel.
     function isCollapsed(n) { return n.collapsed === true }
+    // A comment shows its text there, at all times and in full.
+    function commentHeight(n) {
+        var text = n.comment !== "" ? n.comment : commentHint
+        return Math.ceil(graphModel.textHeight(text, nodeWidthOf(n) - 24,
+                                               theme.font.size.medium)) + 12
+    }
+    readonly property string commentHint: qsTr("Double-click to write")
     function showsParams(n) {
-        return !isCollapsed(n) && n.paramsVisible !== false && !paramsHiddenAll
+        return n.isComment !== true && !isCollapsed(n) && n.paramsVisible !== false && !paramsHiddenAll
     }
 
     function paramsHeight(n) {
@@ -398,6 +405,8 @@ Rectangle {
     function nodeHeight(n) {
         if (isCollapsed(n))
             return headerH + previewHeight(n)
+        if (n.isComment === true)
+            return headerH + commentHeight(n)
         var rows = Math.max(n.inputs.length, n.outputs.length, 1)
         return headerH + paramsHeight(n) + rows * portRowH + 8
                + previewHeight(n)
@@ -1445,7 +1454,8 @@ Rectangle {
                 // Ports begin below the header and the parameter editors.
                 property real bodyTop: root.headerH + root.paramsHeight(modelData)
                 width: { root.rev; root.nodeWidthOf(modelData) }
-                height: root.nodeHeight(modelData)
+                height: { root.rev; Math.max(root.nodeHeight(modelData),
+                                             commentEditor.active ? root.headerH + commentEditor.height + 12 : 0) }
                 // Brought forward by selecting it (root.stackOrder).
                 z: root.stackOrder[nodeId] || 0
                 radius: 6
@@ -1520,6 +1530,11 @@ Rectangle {
                         if (m.button === Qt.LeftButton
                                 && nodeRect.modelData.isGroup === true)
                             graphModel.enterGroup(nodeRect.nodeId)
+                        // And a comment is written where it is read.
+                        if (m.button === Qt.LeftButton && !nodeRect.locked
+                                && nodeRect.modelData.isComment === true
+                                && !nodeRect.collapsed)
+                            commentEditor.active = true
                     }
                     onPressed: (m) => {
                         root.forceActiveFocus()
@@ -1677,6 +1692,7 @@ Rectangle {
                         }
                         Rectangle {
                             id: policyBadge
+                            visible: modelData.isComment !== true
                             readonly property color policyColor:
                                 root.executionPolicyColor(modelData.executionPolicy)
                             width: 20
@@ -1819,6 +1835,49 @@ Rectangle {
                             // What the name leaves: the name says more.
                             width: Math.min(implicitWidth, Math.max(0, parent.width - x))
                         }
+                    }
+                }
+
+                Text {
+                    visible: nodeRect.modelData.isComment === true
+                             && !nodeRect.collapsed && !commentEditor.active
+                    x: 12
+                    y: root.headerH + 6
+                    width: parent.width - 24
+                    height: parent.height - y
+                    clip: true
+                    readonly property bool blank: (nodeRect.modelData.comment ?? "") === ""
+                    text: blank ? root.commentHint : nodeRect.modelData.comment
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    color: blank ? theme.color.textFaint : theme.color.text
+                    font.pixelSize: theme.font.size.medium
+                }
+                Loader {
+                    id: commentEditor
+                    active: false
+                    x: 6
+                    y: root.headerH + 6
+                    width: parent.width - 12
+                    sourceComponent: PhTextAreaField {
+                        objectName: "commentEditor"
+                        text: nodeRect.modelData.comment ?? ""
+                        focus: true
+                        onCommit: t => graphModel.setNodeProperty(nodeRect.nodeId, "text", t)
+                        // Left, it is read again. A rebuild waits until then.
+                        property bool wasEdited: false
+                        onEditingChanged: {
+                            if (editing) {
+                                wasEdited = true
+                                root.fieldEditBegin()
+                            } else if (wasEdited) {
+                                root.fieldEditEnd()
+                                // Not at once: what was typed is still to be
+                                // handed over.
+                                Qt.callLater(() => { commentEditor.active = false })
+                            }
+                        }
+                        Component.onCompleted: Qt.callLater(startEditing)
                     }
                 }
 

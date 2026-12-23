@@ -96,9 +96,13 @@ public:
   void beginRenderEpoch() override;
 
   // Each canvas's layers that show a camera a pointer is taken to (a 2D
-  // camera's), the topmost first (PhPointerRoutes). Not through a warp: a
-  // warped layer is taken as its rectangle.
+  // camera's) or take it for themselves (a control), the topmost first
+  // (PhPointerRoutes). Not through a warp: a warped layer is taken as its
+  // rectangle. And how the controls look, of a canvas that is watched
+  // (PhPanelFeed).
   void publishPointerRoutes() override;
+  // To the layer that takes it, while the scene plays.
+  void pointer(const PhScenePointer &event) override;
   uint64_t renderEpoch() const;
 
   // Draw every canvas into its master in canvasRenderOrder() -- otherwise a

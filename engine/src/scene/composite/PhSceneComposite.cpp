@@ -6,8 +6,10 @@
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "reflection/PhPropertyInfo.hpp"
 #include "reflection/PhReflection.hpp"
+#include "render/PhPanelPainter.hpp"
 #include "scene/PhCameraFeed.hpp"
 #include "scene/PhComponentCatalog.hpp"
+#include "scene/PhPanelFeed.hpp"
 #include "scene/PhPointerRouting.hpp"
 #include "scene/composite/PhLayer.hpp"
 #include "scene/composite/PhLayerComponent.hpp"
@@ -16,6 +18,7 @@
 #include "scene/composite/components/PhCameraSourceLayerComponent.hpp"
 #include "scene/composite/components/PhCanvasLayerComponent.hpp"
 #include "scene/composite/components/PhCanvasSourceLayerComponent.hpp"
+#include "scene/composite/components/PhControlLayerComponent.hpp"
 
 #include <algorithm>
 #include <array>
@@ -53,6 +56,13 @@ struct PhSceneComposite::Impl {
   // Bumped once per runtime step so a canvas renders its master only once even
   // when several requests (viewport + outputs) consume it that step.
   uint64_t renderEpoch = 0;
+
+  // What each pointer pressed, and where across it that last was.
+  struct Pointer {
+    PhRef<PhLayer> pressed;
+    PhVector2f uv{0.0f, 0.0f};
+  };
+  std::map<int, Pointer> pointers;
 };
 
 PhSceneComposite::PhSceneComposite(SceneType type)
@@ -273,7 +283,10 @@ void PhSceneComposite::removePriorityEventHandler(PhLayerComponent *h) {
 void PhSceneComposite::onSceneLoad() { _impl->root->loadNode(); }
 void PhSceneComposite::onSceneUnload() { _impl->root->unloadNode(); }
 void PhSceneComposite::onSceneStart() { _impl->root->startNode(); }
-void PhSceneComposite::onSceneStop() { _impl->root->stopNode(); }
+void PhSceneComposite::onSceneStop() {
+  _impl->pointers.clear();
+  _impl->root->stopNode();
+}
 void PhSceneComposite::onSceneUpdate(double dt) { _impl->root->updateNode(dt); }
 void PhSceneComposite::onSceneEvent(const PhEvent &event) {
   dispatchEvent(event);
@@ -403,10 +416,18 @@ PhPointerPicture pictureOf(const PhTextureProvider2d &source) {
   return picture;
 }
 
-// The routes through a canvas, in its pixels, topmost first: its camera
-// layers, and through each Canvas Source layer the routes of the canvas it
-// shows. A canvas met again on the way (a loop, which shows nothing) adds
-// none.
+// What takes a pointer on this layer, if anything.
+PhLayerComponent *pointerTaker(const PhLayer &layer) {
+  for (auto *component : layer.allComponents())
+    if (component && component->isEnabled() && component->takesPointer())
+      return component;
+  return nullptr;
+}
+
+// The routes through a canvas, in its pixels, topmost first: its controls and
+// its camera layers, and through each Canvas Source layer the routes of the
+// canvas it shows. A canvas met again on the way (a loop, which shows nothing)
+// adds none.
 std::vector<PhPointerRoute>
 routesThrough(PhLayer &canvas,
               std::map<PhLayer *, std::vector<PhPointerRoute>> &done,
@@ -424,8 +445,16 @@ routesThrough(PhLayer &canvas,
     PhLayer *layer = *it;
     const PhPointerAffine toLayer = affineOf(
         layerToUv(*layer) * layer->worldMatrix().inverse() * fromPixel);
-    if (auto *source =
-            layer->getEnabledComponent<PhCameraSourceLayerComponent>()) {
+    if (pointerTaker(*layer)) {
+      PhPointerRoute route;
+      route.sceneId = layer->scene() ? layer->scene()->id() : std::string();
+      route.layerId = layer->id();
+      route.toLayer = toLayer;
+      const PhVector2f size = layer->size();
+      route.aspect = size.y() > 0.0f ? size.x() / size.y() : 1.0f;
+      routes.push_back(std::move(route));
+    } else if (auto *source =
+                   layer->getEnabledComponent<PhCameraSourceLayerComponent>()) {
       const auto camera = PhCameraFeed::findCamera(source->sourceCamera());
       if (!camera || !camera->pointable)
         continue;
@@ -466,6 +495,59 @@ routesThrough(PhLayer &canvas,
   return routes;
 }
 
+// The topmost control under a point of the world, on whichever canvas it is.
+PhLayer *controlAt(const PhSceneComposite &scene, const PhVector2f &world) {
+  const std::vector<PhLayer *> canvases = scene.canvases();
+  for (auto canvas = canvases.rbegin(); canvas != canvases.rend(); ++canvas) {
+    if (!(*canvas)->isShown() || !(*canvas)->containsPoint(world))
+      continue;
+    std::vector<PhLayer *> drawn;
+    phCollectDrawLayers(*canvas, drawn);
+    for (auto layer = drawn.rbegin(); layer != drawn.rend(); ++layer)
+      if (pointerTaker(**layer) && (*layer)->containsPoint(world))
+        return *layer;
+  }
+  return nullptr;
+}
+
+// The controls of a canvas as they look now. A look that is as it was is the
+// one of the last picture, not made again.
+std::shared_ptr<const PhPanelPicture> panelPicture(PhLayer &canvas) {
+  const auto last = PhPanelFeed::latest(canvas.id());
+  auto picture = std::make_shared<PhPanelPicture>();
+  picture->sceneId = canvas.scene() ? canvas.scene()->id() : std::string();
+  picture->size = canvas.size();
+  const PhMatrix4f toPixel = canvasPixelToWorld(canvas).inverse();
+  std::vector<PhLayer *> drawn;
+  phCollectDrawLayers(&canvas, drawn);
+  for (PhLayer *layer : drawn) {
+    const auto *control = layer->getEnabledComponent<PhControlLayerComponent>();
+    if (!control)
+      continue;
+    PhPanelPicture::Control one;
+    one.layerId = layer->id();
+    one.size = layer->size();
+    one.opacity = layer->opacity();
+    one.takesPointer = control->takesPointer();
+    one.takesText = control->takesText();
+    one.text = control->text();
+    // The layer's pixels are from its top-left, y down, as the canvas's are.
+    PhMatrix4f fromCorner = PhMatrix4f::Identity();
+    fromCorner(1, 1) = -1.0f;
+    fromCorner(0, 3) = -layer->pivot().x() * one.size.x();
+    fromCorner(1, 3) = (1.0f - layer->pivot().y()) * one.size.y();
+    one.place = affineOf(toPixel * layer->worldMatrix() * fromCorner);
+    one.lookRevision = control->lookRevision();
+    const auto *before = last ? last->find(one.layerId) : nullptr;
+    one.look =
+        before && before->lookRevision == one.lookRevision
+            ? before->look
+            : std::make_shared<const std::string>(control->look().json());
+    picture->controls.push_back(std::move(one));
+  }
+  return picture;
+}
+
 } // namespace
 
 void PhSceneComposite::publishPointerRoutes() {
@@ -477,7 +559,56 @@ void PhSceneComposite::publishPointerRoutes() {
     auto routes = routesThrough(*canvas, done, open);
     if (!routes.empty())
       PhPointerRoutes::publish(id(), canvas->id(), std::move(routes));
+    if (PhPanelFeed::isWatched(canvas->id()))
+      PhPanelFeed::publish(canvas->id(), panelPicture(*canvas));
   }
+}
+
+void PhSceneComposite::pointer(const PhScenePointer &event) {
+  if (sceneState() != SceneState::Running)
+    return;
+  using Phase = PhScenePointer::Phase;
+  // Controls are worked with the first button; the others do nothing to them.
+  if ((event.phase == Phase::Press || event.phase == Phase::Release) &&
+      event.button != 0)
+    return;
+  auto &state = _impl->pointers[event.pointer];
+  PhLayer *pressed = state.pressed.get();
+  PhLayer *layer = pressed;
+  if (event.viewPixel) {
+    const PhVector2f world = viewportToWorld(event.pixel.x(), event.pixel.y());
+    if (!layer && event.phase != Phase::Cancel)
+      layer = controlAt(*this, world);
+    if (layer)
+      state.uv = affineOf(layerToUv(*layer) * layer->worldMatrix().inverse())
+                     .apply(world.x(), world.y());
+  } else if (!event.layerId.empty()) {
+    if (!layer)
+      layer = dynamic_cast<PhLayer *>(findObjectById(event.layerId));
+    if (event.phase != Phase::Cancel && event.phase != Phase::Scroll)
+      state.uv = event.uv;
+  }
+  // Nothing is moved over: only what is pressed hears of a move.
+  const bool wanted =
+      pressed || event.phase == Phase::Press || event.phase == Phase::Scroll;
+  if (wanted && layer) {
+    if (event.phase == Phase::Press)
+      state.pressed = PhRef<PhLayer>(layer);
+    if (auto *taker = pointerTaker(*layer)) {
+      PhLayerPointer told;
+      told.phase = event.phase;
+      told.pointer = event.pointer;
+      told.button = event.button;
+      told.size = {std::max(1.0f, layer->size().x()),
+                   std::max(1.0f, layer->size().y())};
+      told.at = {state.uv.x() * told.size.x(), state.uv.y() * told.size.y()};
+      told.scroll = event.scroll;
+      taker->onPointer(told);
+    }
+  }
+  if (event.phase == Phase::Release || event.phase == Phase::Cancel ||
+      !state.pressed)
+    _impl->pointers.erase(event.pointer);
 }
 
 void PhSceneComposite::renderCanvases(PhGpuCommandBuffer &cb) {

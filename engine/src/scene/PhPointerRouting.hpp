@@ -34,9 +34,23 @@ struct PH_API PhScenePointer {
   std::string cameraId;
   PhVector2f uv{0.0f, 0.0f};
   float aspect = 1.0f;
+  // On a layer of the composite itself, one that takes the pointer
+  // (PhLayerComponent::takesPointer): `uv` is then 0..1 across the layer.
+  std::string layerId;
   // Or the editor's view of the scene: its pixel, from the top-left.
   bool viewPixel = false;
   PhVector2f pixel{0.0f, 0.0f};
+};
+
+// What a layer that takes the pointer is told (PhLayerComponent::onPointer).
+// What pressed it is told to it until its release, wherever it goes.
+struct PH_API PhLayerPointer {
+  PhScenePointer::Phase phase = PhScenePointer::Phase::Move;
+  int pointer = 0;
+  int button = 0;
+  PhVector2f at{0.0f, 0.0f}; // in the layer's pixels from its top-left, y down
+  PhVector2f size{1.0f, 1.0f}; // of the layer
+  PhVector2f scroll{0.0f, 0.0f};
 };
 
 // x' = a x + b y + c, y' = d x + e y + f.
@@ -62,11 +76,12 @@ struct PH_API PhPointerPicture {
   bool shows(const PhVector2f &layerUv) const;
 };
 
-// One layer that takes the pointer to a camera's scene -- of this canvas, or
-// of a canvas this one shows (through as many as it shows).
+// One layer that takes the pointer -- to a camera's scene, or for itself -- of
+// this canvas, or of a canvas this one shows (through as many as it shows).
 struct PH_API PhPointerRoute {
-  std::string sceneId;  // the camera's scene
+  std::string sceneId;  // the camera's scene, or the layer's own
   std::string cameraId; // the camera component
+  std::string layerId;  // or the layer, when it is for itself
   // This canvas's pixel (from the top-left) -> 0..1 across the layer.
   PhPointerAffine toLayer;
   PhPointerPicture picture;

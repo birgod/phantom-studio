@@ -45,6 +45,7 @@
 #include <graph/nodes/flow/PhSwitchNode.hpp>
 #include <graph/nodes/flow/PhThrottleNode.hpp>
 #include <graph/nodes/flow/PhWhenNode.hpp>
+#include <graph/nodes/graph/PhCommentNode.hpp>
 #include <graph/nodes/graph/PhGraphInputNode.hpp>
 #include <graph/nodes/graph/PhGraphOutputNode.hpp>
 #include <graph/nodes/image/PhImageBlendNode.hpp>
@@ -1437,6 +1438,7 @@ TEST(PhGraphDataflowTest, BuiltinNodeExecutionPolicies) {
   expectNodePolicy<PhGoToPresetNode>(P::EveryFrame, "GoToPresetNode");
   expectNodePolicy<PhCueListNode>(P::EveryFrame, "CueListNode");
   expectNodePolicy<PhControlPanelNode>(P::EveryFrame, "ControlPanelNode");
+  expectNodePolicy<PhCommentNode>(P::Manual, "CommentNode");
   expectNodePolicy<PhMorphPresetsNode>(P::OnInputChanged, "MorphPresetsNode");
   expectNodePolicy<PhDateTimeNode>(P::EveryFrame, "DateTimeNode");
   expectNodePolicy<PhGetPropertyNode>(P::EveryFrame, "GetPropertyNode");

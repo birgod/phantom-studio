@@ -129,6 +129,27 @@ TEST_F(PhExpressionNodeEditTest, ShowsItsPinsAndWhatIsWrongAsItIsTyped) {
   })) << problem().toStdString();
 }
 
+// Words on the canvas: nothing to wire, and as high as what they say.
+TEST_F(PhExpressionNodeEditTest, ACommentHasNoPins) {
+  model.addNode("CommentNode", 0, 0);
+  ASSERT_TRUE(eventually([&] { return !node("CommentNode").isEmpty(); }));
+  EXPECT_TRUE(node("CommentNode").value("isComment").toBool());
+  EXPECT_TRUE(node("CommentNode").value("inputs").toList().isEmpty());
+  EXPECT_TRUE(node("CommentNode").value("outputs").toList().isEmpty());
+
+  model.setNodeProperty(node("CommentNode").value("id").toString(), "text",
+                        QString::fromUtf8("照明の調整"));
+  EXPECT_TRUE(eventually([&] {
+    return node("CommentNode").value("comment").toString() ==
+           QString::fromUtf8("照明の調整");
+  }));
+
+  const qreal line = model.textHeight("One line", 400, 12);
+  EXPECT_GT(line, 10);
+  EXPECT_NEAR(model.textHeight("One\nTwo", 400, 12), 2 * line, 2);
+  EXPECT_GT(model.textHeight("Some words that do not fit", 40, 12), 2 * line);
+}
+
 int main(int argc, char **argv) {
   qputenv("QT_QPA_PLATFORM", "offscreen");
   QGuiApplication application(argc, argv);

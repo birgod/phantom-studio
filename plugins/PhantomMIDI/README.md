@@ -22,6 +22,17 @@ To play an instrument of the graph from a keyboard, use MIDI to Notes: MIDI Note
 
 To choose what a Control or Note node follows, turn on its **Learn** while the graph runs, and move the knob or press the key.
 
+A knob can also set a property without a graph. Right-click the property, choose **Learn a Controller** and the device, and move the knob. The property then has an expression that reads the knob, such as `mix(0, 10, @Faders.cc21_ch1)`, which can be changed like any other. While the scene plays, the knob sets the property once it has been moved; until then the property keeps its own value. The names an expression can read, each from 0 to 1:
+
+| Name | What it is |
+| --- | --- |
+| `cc21`, `cc21_ch3` | Controller 21, of any channel or of channel 3 |
+| `note60` | How hard key 60 is held down; 0 when it is not |
+| `bend`, `pressure` | The pitch wheel (0.5 at rest), the pressure on the keyboard |
+| `nrpn300`, `rpn1` | A parameter by its number |
+
+Each of them takes `_ch1` to `_ch16`.
+
 A program that holds a port on Windows holds it alone: close the other one if a port cannot be opened.
 
 ## Timecode

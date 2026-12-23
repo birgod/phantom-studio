@@ -43,6 +43,7 @@ class PhMediaPlayback;
 class PhCommand;
 class QMenu;
 class QTimer;
+class PhControlDeviceResource;
 
 class PH_EDITOR_API PhPropertyModel : public QObject {
   Q_OBJECT
@@ -123,6 +124,9 @@ class PH_EDITOR_API PhPropertyModel : public QObject {
                  objectPortValuesChanged)
 
   Q_PROPERTY(bool hasScene READ hasScene NOTIFY sceneChanged)
+  // Which knob is to set a property (learnControl): what to do now, in words.
+  // Empty while none is being learned.
+  Q_PROPERTY(QString learning READ learning NOTIFY learningChanged)
   Q_PROPERTY(QString sceneName READ sceneName NOTIFY sceneChanged)
   Q_PROPERTY(
       QVariantList sceneProperties READ sceneProperties NOTIFY sceneChanged)
@@ -575,7 +579,18 @@ public:
   Q_INVOKABLE void beginEdit();
   Q_INVOKABLE void endEdit();
 
+  // The next control of `device` that is moved sets the row's property from
+  // then on, over the range it has: by an expression, which can be changed
+  // like any other. `part` is one number of it (".x"), or empty. Until then,
+  // or until something else is looked at.
+  void learnControl(const QString &target, int index,
+                    const std::string &property, const std::string &part,
+                    std::shared_ptr<PhControlDeviceResource> device);
+  const QString &learning() const { return _learning; }
+  Q_INVOKABLE void stopLearning();
+
 signals:
+  void learningChanged();
   void nodeChanged();
   void revisionChanged();
   void resourceChanged();
@@ -773,6 +788,10 @@ private:
   // this property.
   void addSnapshotActions(QMenu &menu, const QString &target, int index,
                           const std::string &property);
+  // The part about controllers: which device a knob to set this is on.
+  void addLearnActions(QMenu &menu, const QString &target, int index,
+                       const std::string &property);
+  void followLearning();
   // A value for the row of each selected object, from its own object.
   void setRowValue(const QString &target, int index, const std::string &name,
                    std::function<PhVariant(PhObject &)> valueFor);
@@ -887,6 +906,19 @@ private:
   QTimer *_objectPortTimer = nullptr;
   QTimer *_liveRowTimer = nullptr; // runs while a node is inspected
   QVariantMap _liveRows;
+  // What is being learned (learnControl).
+  struct Learning {
+    QString target;
+    int index = -1;
+    std::string property;
+    std::string part;
+    std::string shown; // what the panel showed as it began
+    PhLease<PhControlDeviceResource> device;
+    uint64_t moved = 0;
+  };
+  std::optional<Learning> _learn;
+  QTimer *_learnTimer = nullptr;
+  QString _learning;
   // The one they were last read from.
   std::shared_ptr<const PhSceneObjectDirectory> _liveDirectory;
   bool _scenePlaying = false;

@@ -127,6 +127,7 @@ struct PhPointerRouter::Impl {
     std::string compositeId;
     std::string canvasId;
     std::string cameraId;
+    std::string layerId;
     bool operator==(const Target &) const = default;
     bool empty() const { return sceneId.empty(); }
   };
@@ -163,6 +164,7 @@ struct PhPointerRouter::Impl {
     event.phase = PhScenePointer::Phase::Cancel;
     event.pointer = device;
     event.cameraId = target.cameraId;
+    event.layerId = target.layerId;
     post(target, std::move(event));
   }
 
@@ -209,14 +211,16 @@ struct PhPointerRouter::Impl {
       else if (placed)
         route = PhPointerRoutes::resolve(composite, canvas, x, y);
       if (route) {
-        target = {route->sceneId, composite, canvas, route->cameraId};
+        target = {route->sceneId, composite, canvas, route->cameraId,
+                  route->layerId};
         event.cameraId = route->cameraId;
+        event.layerId = route->layerId;
         event.uv = route->pictureUv(x, y);
         event.aspect = route->aspect;
       }
     } else if (!surface.empty() && placed) {
       // An editor view that took the input: its scene, in its pixels.
-      target = {surface, {}, {}, {}};
+      target = {surface, {}, {}, {}, {}};
       event.viewPixel = true;
       event.pixel = {x, y};
     }

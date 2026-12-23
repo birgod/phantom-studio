@@ -38,6 +38,7 @@
 #include <resource/control/PhTableResource.hpp>
 #include <resource/control/PhVariablesPresetResource.hpp>
 #include <resource/control/PhVariablesResource.hpp>
+#include <resource/device/PhControlDeviceResource.hpp>
 #include <resource/device/PhWebCameraResource.hpp>
 #include <resource/graph/PhLayerShaderResource.hpp>
 #include <resource/graph/PhShaderGraphResource.hpp>
@@ -105,6 +106,17 @@ const bool g_engineAttached =
 // corner so far has had that shape, and every one of them was found by a person
 // clicking a button rather than by anything here.
 namespace {
+
+// A controller with nothing behind it.
+class PhPanelKnobs : public PhControlDeviceResource {
+public:
+  bool hasControl(const std::string &) const override { return true; }
+  std::optional<double> controlValue(const std::string &) const override {
+    return std::nullopt;
+  }
+  Moved lastMoved() const override { return moved; }
+  Moved moved{"knob9", 5};
+};
 
 struct ConditionalRowsFixture {
   bool enabled = false;
@@ -1860,6 +1872,62 @@ TEST_F(PhPropertyEditsTest, ARowIsRememberedInSnapshots) {
   scenes->unregisterScene("snapshot-rows");
   PhFilePath::setAssetsRoot(before);
   fs::remove_all(root);
+}
+
+// The knob moved next sets the property, over the range it has.
+TEST_F(PhPropertyEditsTest, ARowLearnsTheKnobThatIsMoved) {
+  auto *scenes = PhEngine::instance().findSubsystem<PhSceneServer>();
+  auto scene = std::make_shared<PhScene3d>();
+  auto *lamp = scene->createNode("Lamp");
+  auto camera = std::make_shared<PhCameraComponent3d>();
+  lamp->addComponent(camera);
+  ASSERT_TRUE(scenes->registerScene("learn-rows", scene));
+  const auto knobs = std::make_shared<PhPanelKnobs>();
+  knobs->setName("Faders");
+  const std::string from = "@[" + knobs->id() + "].";
+  const auto wait = [] {
+    QElapsedTimer timer;
+    for (timer.start(); timer.elapsed() < 120;)
+      QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+  };
+  {
+    PhPropertyModel model;
+    model.setNodeId(scene->id(), lamp->id());
+    const auto learn = [&](const char *target, int index, const char *property,
+                           const char *part, const char *knob) {
+      model.learnControl(target, index, property, part, knobs);
+      EXPECT_TRUE(knobs->isEnabled());
+      EXPECT_TRUE(model.learning().contains("Faders"));
+      wait();
+      EXPECT_FALSE(model.learning().isEmpty()) << "none has moved";
+      knobs->moved.name = knob;
+      ++knobs->moved.count;
+      wait();
+      EXPECT_TRUE(model.learning().isEmpty());
+      EXPECT_FALSE(knobs->isEnabled());
+    };
+    learn("node", -1, "position", ".y", "knob1");
+    EXPECT_EQ(PhObjectExpressions::of(*lamp).at("position.y").text,
+              from + "knob1");
+    learn("node", -1, "active", "", "knob2");
+    EXPECT_EQ(PhObjectExpressions::of(*lamp).at("active").text,
+              from + "knob2 >= 0.5");
+    learn("component", 0, "fieldOfView", "", "knob3");
+    EXPECT_EQ(PhObjectExpressions::of(*camera).at("fieldOfView").text,
+              "mix(1, 179, " + from + "knob3)");
+
+    // Given up, by hand or by looking at something else.
+    model.learnControl("node", -1, "position", ".x", knobs);
+    model.stopLearning();
+    EXPECT_FALSE(knobs->isEnabled());
+    model.learnControl("node", -1, "position", ".x", knobs);
+    model.setNodeId(scene->id(), "");
+    ++knobs->moved.count;
+    wait();
+    EXPECT_TRUE(model.learning().isEmpty());
+    EXPECT_FALSE(PhObjectExpressions::of(*lamp).contains("position.x"));
+  }
+  scenes->unregisterScene("learn-rows");
 }
 
 // The same on a layer, where the rows are a component's.

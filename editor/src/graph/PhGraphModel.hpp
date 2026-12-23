@@ -226,6 +226,10 @@ public:
   // Focus/frame a node: navigate into its group (if any) and ask the canvas to
   // center on it. Driven by outliner double-click via the selection hub.
   Q_INVOKABLE void focusNode(const QString &id);
+  // How high `text` is in the editor's font, wrapped at `width`: a comment is
+  // as high as what it says.
+  Q_INVOKABLE qreal textHeight(const QString &text, qreal width,
+                               int pixelSize) const;
 
   // Native context menus, shown at the global cursor position so they escape
   // the QQuickWidget panel (and its zoom/pan transform) without clipping.

@@ -10,6 +10,7 @@
 #include "reflection/PhTypeInfo.hpp"
 #include "reflection/PhTypeRegistry.hpp"
 #include "resource/control/PhVariablesResource.hpp"
+#include "resource/device/PhControlDeviceResource.hpp"
 #include "scene/PhComponent.hpp"
 #include "scene/PhSceneBoard.hpp"
 #include "scene/PhSceneNode.hpp"
@@ -277,6 +278,35 @@ struct PhExpressionNames::Impl {
     return id;
   }
 
+  static std::shared_ptr<PhResource> assetOf(const std::string &id) {
+    if (auto variables = PhVariablesResource::find(id))
+      return variables;
+    return PhControlDeviceResource::withId(id);
+  }
+
+  // The same among the controllers.
+  static std::string findControls(const PhExpressionReference &reference,
+                                  bool &named, std::string &error) {
+    std::string id;
+    int count = 0;
+    for (const auto &controls : PhControlDeviceResource::all())
+      if (controls->name() == reference.object) {
+        named = true;
+        ++count;
+        if (reference.component.empty() &&
+            controls->hasControl(reference.property))
+          id = controls->id();
+      }
+    if (count > 1) {
+      error = std::format("{} devices are called {}", count, reference.object);
+      return {};
+    }
+    if (named && id.empty())
+      error = std::format("{} has no control {}", reference.object,
+                          reference.property);
+    return id;
+  }
+
   std::string nameOf(const PhExpressionNames &names,
                      const PhExpressionReference &reference) const {
     const World *world = &own;
@@ -286,14 +316,14 @@ struct PhExpressionNames::Impl {
       item = it->at(reference.object);
     }
     if (!item) {
-      const auto variables = PhVariablesResource::find(reference.object);
-      if (!variables)
+      const auto asset = assetOf(reference.object);
+      if (!asset)
         return {};
-      const std::string text = written(variables->name());
+      const std::string text = written(asset->name());
       const PhExpression read(text + "." + reference.property);
       std::string error;
       return read.references().size() == 1 &&
-                     names.find(read.references()[0], error) == variables->id()
+                     names.find(read.references()[0], error) == asset->id()
                  ? text
                  : std::string();
     }
@@ -359,9 +389,11 @@ std::string PhExpressionNames::find(const PhExpressionReference &reference,
         !id.empty())
       return id;
   if (!named)
-    if (const std::string id = Impl::findVariables(reference, named, error);
-        !id.empty())
-      return id;
+    for (const auto &findAsset : {&Impl::findVariables, &Impl::findControls})
+      if (const std::string id =
+              named ? std::string() : findAsset(reference, named, error);
+          !id.empty())
+        return id;
   if (error.empty())
     error = std::format("There is no object called {}", reference.object);
   return {};

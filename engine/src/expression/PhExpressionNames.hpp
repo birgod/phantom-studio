@@ -19,7 +19,8 @@ class PhObject;
 // light on Lamp. "@Lamp#LightComponent3d.intensity" says which component.
 //
 // What no object is called may be a Variables asset (PhVariablesResource):
-// "@Show.brightness" is the brightness of the one whose name is Show.
+// "@Show.brightness" is the brightness of the one whose name is Show. Or a
+// controller (PhControlDeviceResource): "@Faders.cc21".
 class PH_API PhExpressionNames {
 public:
   // Looks at the live objects around `owner`: on the thread of its scene.

@@ -1,5 +1,6 @@
 #include "expression/PhExpressionRunner.hpp"
 
+#include "core/PhLease.hpp"
 #include "core/PhNode.hpp"
 #include "core/PhObject.hpp"
 #include "core/PhObjectRegistry.hpp"
@@ -10,6 +11,7 @@
 #include "reflection/PhTypeInfo.hpp"
 #include "reflection/PhTypeRegistry.hpp"
 #include "resource/control/PhVariablesResource.hpp"
+#include "resource/device/PhControlDeviceResource.hpp"
 #include "scene/PhComponent.hpp"
 #include "scene/PhSceneBoard.hpp"
 #include "scene/PhSceneNode.hpp"
@@ -58,6 +60,8 @@ struct Source {
   std::string foreignId;
   // A variable, which any thread may read.
   std::shared_ptr<const PhVariablesResource> variables;
+  // A knob, the same.
+  std::shared_ptr<PhControlDeviceResource> controls;
   std::string property;
   unsigned parts = 0;
   int part = -1;
@@ -146,6 +150,10 @@ struct PhExpressionRunner::Impl {
   uint64_t steps = 0;
   bool lookAgain = false;
 
+  // The controllers they read run while this plays.
+  bool playing = false;
+  std::vector<PhLease<PhControlDeviceResource>> running;
+
   // Only while a preview runs: what the properties would have.
   std::map<PropertyKey, Value> would;
   // Of the other scenes, only while a step runs.
@@ -217,6 +225,21 @@ struct PhExpressionRunner::Impl {
         bindings.push_back(std::move(binding));
       }
     order();
+    runControls();
+  }
+
+  void runControls() {
+    std::vector<std::shared_ptr<PhControlDeviceResource>> read;
+    for (const Binding &binding : bindings)
+      for (const Source &source : binding.sources)
+        if (playing && source.controls &&
+            std::ranges::find(read, source.controls) == read.end())
+          read.push_back(source.controls);
+    // The new are up before the old are let go: one that stays runs on.
+    std::vector<PhLease<PhControlDeviceResource>> leases;
+    for (auto &each : read)
+      leases.emplace_back(std::move(each));
+    running = std::move(leases);
   }
 
   Source sourceOf(PhObject &owner, const PhExpressionReference &reference,
@@ -251,6 +274,13 @@ struct PhExpressionRunner::Impl {
         return fail(std::format("{} has no variable {}", variables->name(),
                                 reference.property));
       source.variables = std::move(variables);
+      return source;
+    }
+    if (auto controls = PhControlDeviceResource::withId(id)) {
+      if (!controls->hasControl(reference.property))
+        return fail(std::format("{} has no control {}", controls->name(),
+                                reference.property));
+      source.controls = std::move(controls);
       return source;
     }
     if (const PhRef<PhObject> own = PhObjectRegistry::find(id);
@@ -471,7 +501,8 @@ struct PhExpressionRunner::Impl {
 
   bool canSet(const Source &source) {
     // Any scene's to read, and set by those that say so: a Set Variable node.
-    if (source.variables)
+    // And nobody but a hand sets a knob.
+    if (source.variables || source.controls)
       return false;
     if (const PhObject *object = source.object.get())
       return !cannotBeSet(*object, source.target());
@@ -662,8 +693,13 @@ struct PhExpressionRunner::Impl {
                                        : static_cast<double>(frame);
   }
 
+  // Without an `error` it is to be waited for: a knob not moved yet.
   std::optional<Value> valueOf(const Source &source, bool applying,
                                std::string &error) {
+    if (source.controls) {
+      const auto value = source.controls->controlValue(source.property);
+      return value ? std::optional(Value(*value)) : std::nullopt;
+    }
     if (source.variables) {
       if (const auto value = source.variables->value(source.property);
           value.isValid())
@@ -752,7 +788,7 @@ struct PhExpressionRunner::Impl {
       } else if (value) {
         error = foresee(*object, binding.target, *value);
       }
-      if (!error.empty() && applying)
+      if ((!error.empty() || !value) && applying)
         PhObjectExpressions::letGo(*object, binding.target);
       PhObjectExpressions::tell(
           *object, binding.key,
@@ -795,6 +831,7 @@ void PhExpressionRunner::start(const Objects &objects) {
   _impl->time = 0.0;
   _impl->deltaTime = 0.0;
   _impl->frame = 0;
+  _impl->playing = true;
   // Whatever may have come while it stood still.
   _impl->revision = 0;
   if (_impl->refresh(objects))
@@ -851,4 +888,6 @@ void PhExpressionRunner::stop() {
   _impl->bindings.clear();
   _impl->found.clear();
   _impl->revision = 0;
+  _impl->playing = false;
+  _impl->running.clear();
 }

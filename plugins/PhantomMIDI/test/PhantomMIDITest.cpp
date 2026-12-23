@@ -277,6 +277,40 @@ TEST(PhMidiDevice, KeepsWhereAKnobWasLeft) {
   EXPECT_EQ(rig.device->find<PhMidiSensor>()->latest()->message.value, 127);
 }
 
+// Each by the name an expression reads it by.
+TEST(PhMidiDevice, ItsControlsHaveNames) {
+  Rig rig;
+  EXPECT_TRUE(rig.device->hasControl("cc21"));
+  EXPECT_TRUE(rig.device->hasControl("bend_ch16"));
+  for (const char *none : {"cc", "cc128", "cc21_ch0", "cc21_ch17", "cc21_ch",
+                           "cc-1", "bend2", "note60x", "knob", ""})
+    EXPECT_FALSE(rig.device->hasControl(none)) << none;
+  EXPECT_FALSE(rig.device->controlValue("cc21"));
+  EXPECT_EQ(rig.device->lastMoved().name, "");
+
+  rig.ports->play({0xB2, 21, 127});
+  EXPECT_EQ(rig.device->lastMoved().name, "cc21_ch3");
+  EXPECT_DOUBLE_EQ(rig.device->controlValue("cc21").value(), 1.0);
+  EXPECT_DOUBLE_EQ(rig.device->controlValue("cc21_ch3").value(), 1.0);
+  EXPECT_FALSE(rig.device->controlValue("cc21_ch1"));
+
+  // A key is down as hard as it was struck; to let it go is to move nothing.
+  rig.ports->play({0x90, 60, 127});
+  const auto struck = rig.device->lastMoved();
+  EXPECT_EQ(struck.name, "note60_ch1");
+  EXPECT_DOUBLE_EQ(rig.device->controlValue("note60").value(), 1.0);
+  rig.ports->play({0x80, 60, 0});
+  EXPECT_DOUBLE_EQ(rig.device->controlValue("note60_ch1").value(), 0.0);
+  EXPECT_EQ(rig.device->lastMoved().count, struck.count);
+
+  // A parameter by its number, and not by the controllers it is sent as.
+  for (const Bytes &bytes : {Bytes{0xB0, 99, 2}, Bytes{0xB0, 98, 44},
+                             Bytes{0xB0, 6, 127}, Bytes{0xB0, 38, 127}})
+    rig.ports->play(bytes);
+  EXPECT_EQ(rig.device->lastMoved().name, "nrpn300_ch1");
+  EXPECT_DOUBLE_EQ(rig.device->controlValue("nrpn300").value(), 1.0);
+}
+
 TEST(PhMidiDevice, PlaysInOrder) {
   Rig rig;
   EXPECT_TRUE(rig.device->sendNote(1, 60, 0.001f));

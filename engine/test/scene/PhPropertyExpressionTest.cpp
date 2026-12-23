@@ -10,6 +10,7 @@
 #include <graph/nodes/math/PhExpressionNode.hpp>
 #include <graph/nodes/math/PhValueNode.hpp>
 #include <math/PhVector.hpp>
+#include <resource/device/PhControlDeviceResource.hpp>
 #include <scene/3d/PhComponent3d.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
@@ -36,7 +37,24 @@ public:
   int pushes = 0;
 };
 
+// A controller with nothing behind it.
+class PhTestKnobs : public PhControlDeviceResource {
+public:
+  bool hasControl(const std::string &name) const override {
+    return name.starts_with("knob");
+  }
+  std::optional<double> controlValue(const std::string &name) const override {
+    const auto found = at.find(name);
+    return found == at.end() ? std::nullopt : std::optional(found->second);
+  }
+  Moved lastMoved() const override { return {}; }
+  std::map<std::string, double> at;
+};
+
 PH_REGISTRATION {
+  PhType<PhTestKnobs>("TestKnobs")
+      .constructor<>()
+      .base<PhControlDeviceResource>();
   PhType<PhPushComponent3d>("TestPushComponent3d")
       .constructor<>()
       .base<PhComponent3d>();
@@ -458,4 +476,35 @@ TEST_F(PhPropertyExpressionTest, TheSnapshotSaysWhatItComesTo) {
   EXPECT_DOUBLE_EQ(entry.expressions[0].result.toReal(), 2.0);
   EXPECT_FALSE(entry.expressions[0].driving);
   EXPECT_NE(entry.expressions[1].error, "");
+}
+
+// A knob sets a property from when it is first moved, over the range that is
+// written; its device runs as long as the scene does.
+TEST_F(PhPropertyExpressionTest, AKnobSetsAPropertyOnceItIsMoved) {
+  auto knobs = std::make_shared<PhTestKnobs>();
+  knobs->setName("Faders");
+  PhNode3d *cube = node("Cube");
+  cube->transform().setPosition({7.0f, 0.0f, 0.0f});
+  express(cube, "position.x", "mix(-10, 10, @Faders.knob1)");
+  express(cube, "position.y", "@Faders.wheel");
+  EXPECT_FALSE(knobs->isEnabled());
+
+  play();
+  EXPECT_TRUE(knobs->isEnabled());
+  EXPECT_FLOAT_EQ(xOf(cube), 7.0f) << "it has not moved";
+  EXPECT_EQ(errorOf(cube, "position.x"), "");
+  EXPECT_EQ(errorOf(cube, "position.y"), "Faders has no control wheel");
+  knobs->at["knob1"] = 0.75;
+  play();
+  EXPECT_FLOAT_EQ(xOf(cube), 5.0f);
+
+  // By its name to a person, and by its id in a file.
+  const PhExpressionNames names(*cube);
+  const std::string stored = names.stored("@Faders.knob1 * 2");
+  EXPECT_EQ(stored, "@[" + knobs->id() + "].knob1 * 2");
+  EXPECT_EQ(names.shown(stored), "@Faders.knob1 * 2");
+
+  scene.stop();
+  EXPECT_FALSE(knobs->isEnabled());
+  EXPECT_FLOAT_EQ(xOf(cube), 7.0f);
 }

@@ -16,7 +16,15 @@ Rectangle {
     property real minimumHeight: 52
     property real maximumHeight: 260
 
+    // Whether someone is typing in it.
+    readonly property bool editing: area.activeFocus
+
     signal commit(string text)
+
+    function startEditing() {
+        area.forceActiveFocus()
+        area.cursorPosition = area.length
+    }
 
     function finish() {
         if (area.text !== root.text)

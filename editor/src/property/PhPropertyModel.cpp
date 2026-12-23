@@ -89,6 +89,7 @@
 #include <resource/control/PhTableResource.hpp>
 #include <resource/control/PhVariablesPresetResource.hpp>
 #include <resource/control/PhVariablesResource.hpp>
+#include <resource/device/PhControlDeviceResource.hpp>
 #include <resource/particle/PhParticleResource.hpp>
 #include <resource/script/PhScriptResource.hpp>
 #include <resource/texture/PhPaintMaskResource.hpp>
@@ -7164,6 +7165,7 @@ void PhPropertyModel::showPropertyMenu(const QString &target, int index,
   addLinkActions(*menu, target, index, property, editable);
   if (editable) {
     addExpressionActions(*menu, target, index, property);
+    addLearnActions(*menu, target, index, property);
     addSnapshotActions(*menu, target, index, property);
   }
   menu->popup(QCursor::pos());
@@ -7244,6 +7246,142 @@ void PhPropertyModel::addExpressionActions(QMenu &menu, const QString &target,
       setExpression(target, index, QString::fromStdString(choice.key),
                     QString::fromStdString(choice.start));
     });
+}
+
+void PhPropertyModel::addLearnActions(QMenu &menu, const QString &target,
+                                      int index, const std::string &property) {
+  const auto where = rowTarget(target, index);
+  const auto runtime = runtimeForSceneId(_sceneId);
+  auto *assets = PhEditor::engine().findSubsystem<PhAssetServer>();
+  if (!where || !runtime || !assets)
+    return;
+  std::string parts; // the names of its numbers, when it has several
+  bool can = false;
+  runtime->runTaskSync([&](PhScene &scene) {
+    const PhObject *object = where(scene);
+    const auto now =
+        object ? PhObjectExpressions::read(*object, property) : std::nullopt;
+    can = now && PhObjectExpressions::whyNot(*object, property).empty();
+    if (can && now->width > 1)
+      parts =
+          std::string(object->getProperty(property).getAs<PhColor>() ? "rgba"
+                                                                     : "xyzw")
+              .substr(0, static_cast<size_t>(now->width));
+  });
+  if (!can)
+    return;
+  QMenu *sub = nullptr;
+  for (const std::string &path :
+       assets->assetPathsOfType("ControlDeviceResource")) {
+    const auto device = std::dynamic_pointer_cast<PhControlDeviceResource>(
+        assets->openAsset(path));
+    if (!device)
+      continue;
+    if (!sub)
+      sub = menu.addMenu(tr("Learn a Controller"));
+    const QString name = QString::fromStdString(device->name());
+    const auto add = [&](QMenu &to, const QString &label,
+                         const std::string &part) {
+      connect(to.addAction(label), &QAction::triggered, this, [=, this] {
+        learnControl(target, index, property, part, device);
+      });
+    };
+    if (parts.empty()) {
+      add(*sub, name, {});
+      continue;
+    }
+    QMenu *each = sub->addMenu(name);
+    for (const char part : parts)
+      add(*each, QString(QLatin1Char(part)).toUpper(), std::string(".") + part);
+  }
+}
+
+void PhPropertyModel::learnControl(
+    const QString &target, int index, const std::string &property,
+    const std::string &part, std::shared_ptr<PhControlDeviceResource> device) {
+  stopLearning();
+  if (!device || !rowTarget(target, index))
+    return;
+  const uint64_t moved = device->lastMoved().count;
+  _learn.emplace(Learning{.target = target,
+                          .index = index,
+                          .property = property,
+                          .part = part,
+                          .shown = _sceneId + "/" + _nodeId + "/" + _objectId,
+                          .device = PhLease(std::move(device)),
+                          .moved = moved});
+  if (!_learnTimer) {
+    _learnTimer = new QTimer(this);
+    _learnTimer->setInterval(50);
+    connect(_learnTimer, &QTimer::timeout, this,
+            &PhPropertyModel::followLearning);
+  }
+  _learnTimer->start();
+  followLearning();
+}
+
+void PhPropertyModel::stopLearning() {
+  if (_learnTimer)
+    _learnTimer->stop();
+  _learn.reset();
+  if (_learning.isEmpty())
+    return;
+  _learning.clear();
+  emit learningChanged();
+}
+
+void PhPropertyModel::followLearning() {
+  if (!_learn)
+    return;
+  const auto where = rowTarget(_learn->target, _learn->index);
+  const auto runtime = runtimeForSceneId(_sceneId);
+  if (_learn->shown != _sceneId + "/" + _nodeId + "/" + _objectId || !where ||
+      !runtime) {
+    stopLearning();
+    return;
+  }
+  const PhControlDeviceResource &device = *_learn->device.get();
+  const auto moved = device.lastMoved();
+  if (moved.count == _learn->moved || moved.name.empty()) {
+    const QString name = QString::fromStdString(device.name());
+    const QString says =
+        device.isStreaming()
+            ? tr("Move the knob or press the key of %1 that is to set %2.")
+                  .arg(name,
+                       QString::fromStdString(_learn->property + _learn->part))
+            : tr("Waiting for %1: %2")
+                  .arg(name, QString::fromStdString(device.status().message));
+    if (says != _learning) {
+      _learning = says;
+      emit learningChanged();
+    }
+    return;
+  }
+  // Over the range the property has, and otherwise as it comes.
+  const std::string control = "@[" + device.id() + "]." + moved.name;
+  std::string text = control;
+  runtime->runTaskSync([&](PhScene &scene) {
+    PhObject *object = where(scene);
+    PhTypeInfo *type = object ? object->typeInfo() : nullptr;
+    void *at = object;
+    const PhPropertyInfo *info =
+        type ? type->resolveProperty(_learn->property, at, &at) : nullptr;
+    if (!info)
+      return;
+    const bool bounded = info->states(PhMeta::Min) && info->states(PhMeta::Max);
+    const double least = info->meta(PhMeta::Min);
+    const double most = info->meta(PhMeta::Max);
+    if (object->getProperty(_learn->property).isBool())
+      text = control + " >= 0.5";
+    else if (bounded && (least != 0.0 || most != 1.0))
+      text = std::format("mix({}, {}, {})", least, most, control);
+  });
+  const QString target = _learn->target;
+  const int index = _learn->index;
+  const std::string key = _learn->property + _learn->part;
+  stopLearning();
+  setExpression(target, index, QString::fromStdString(key),
+                QString::fromStdString(text));
 }
 
 void PhPropertyModel::addSnapshotActions(QMenu &menu, const QString &target,

@@ -1,0 +1,681 @@
+// Controls on a panel: what a pointer does to them, what is linked to them,
+// what a graph hears of them, and the page that shows them in a browser.
+
+#include <PhEngine.hpp>
+#include <audio/dsp/PhAudioChain.hpp>
+#include <audio/dsp/PhAudioNotes.hpp>
+#include <expression/PhObjectExpressions.hpp>
+#include <graph/PhGraphContainer.hpp>
+#include <graph/PhGraphPort.hpp>
+#include <graph/PhGraphValue.hpp>
+#include <graph/PhSignalChainBuilder.hpp>
+#include <graph/nodes/music/PhNoteBridgeNodes.hpp>
+#include <graph/nodes/signal/PhSignalOutputNode.hpp>
+#include <input/PhInputServer.hpp>
+#include <network/PhEndpoint.hpp>
+#include <network/PhHttpClient.hpp>
+#include <network/PhIpAddress.hpp>
+#include <network/PhTcpListener.hpp>
+#include <render/PhPanelPainter.hpp>
+#include <resource/control/PhTableResource.hpp>
+#include <resource/network/PhWebPageResource.hpp>
+#include <scene/PhControlBoard.hpp>
+#include <scene/PhPanelFeed.hpp>
+#include <scene/PhPointerRouting.hpp>
+#include <scene/PhSceneRuntime.hpp>
+#include <scene/PhSceneServer.hpp>
+#include <scene/composite/PhLayer.hpp>
+#include <scene/composite/PhSceneComposite.hpp>
+#include <scene/composite/components/PhButtonLayerComponents.hpp>
+#include <scene/composite/components/PhCanvasLayerComponent.hpp>
+#include <scene/composite/components/PhFaderLayerComponents.hpp>
+#include <scene/composite/components/PhMeterLayerComponents.hpp>
+#include <scene/composite/components/PhSolidColorLayerComponent.hpp>
+#include <scene/graph/PhGraphScene.hpp>
+#include <scene/graph/nodes/music/PhKeyboardNotesNode.hpp>
+#include <scene/graph/nodes/network/PhCanvasPageNode.hpp>
+#include <scene/graph/nodes/scene/PhControlNode.hpp>
+
+#include <chrono>
+#include <cmath>
+#include <functional>
+#include <future>
+#include <memory>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+namespace {
+
+using Phase = PhScenePointer::Phase;
+using namespace std::chrono_literals;
+
+// A canvas of 400 x 300 with controls on it, laid out from its top-left.
+struct Panel {
+  std::shared_ptr<PhSceneComposite> scene =
+      std::make_shared<PhSceneComposite>();
+  PhLayer *canvas =
+      scene->rootLayer()->addChild(std::make_unique<PhLayer>("Canvas"));
+
+  Panel() {
+    canvas->setSize({400.0f, 300.0f});
+    canvas->addComponent(std::make_shared<PhCanvasLayerComponent>());
+  }
+  template <typename T> T *add(float x, float y, float w, float h) {
+    auto *layer = canvas->addChild(std::make_unique<PhLayer>("Control"));
+    layer->setSize({w, h});
+    layer->setPosition({x + w * 0.5f - 200.0f, 150.0f - y - h * 0.5f});
+    auto made = std::make_shared<T>();
+    T *raw = made.get();
+    layer->addComponent(std::move(made));
+    return raw;
+  }
+  void play() {
+    scene->load();
+    scene->start();
+    scene->updateContent();
+  }
+  // At a pixel of the canvas, as an output window has it taken here.
+  bool point(Phase phase, float x, float y, int pointer = 0, int button = 0) {
+    scene->publishPointerRoutes();
+    if (phase == Phase::Press || phase == Phase::Scroll) {
+      const auto route =
+          PhPointerRoutes::resolve(scene->id(), canvas->id(), x, y);
+      if (!route || route->layerId.empty())
+        return false;
+      routes[pointer] = *route;
+    }
+    const PhPointerRoute &route = routes.at(pointer);
+    PhScenePointer event;
+    event.phase = phase;
+    event.pointer = pointer;
+    event.button = button;
+    event.layerId = route.layerId;
+    event.uv = route.pictureUv(x, y);
+    event.scroll = {0.0f, 1.0f};
+    scene->pointer(event);
+    return true;
+  }
+  std::map<int, PhPointerRoute> routes;
+
+  ~Panel() { PhPointerRoutes::forgetScene(scene->id()); }
+};
+
+double valueOf(const PhVariant &value) { return value.toDouble(); }
+
+} // namespace
+
+// A fader goes to where it is pressed and follows until it is let go, also off
+// the layer; nothing moves it before a press or after.
+TEST(PhControls, ASliderFollowsWhatPressedIt) {
+  Panel panel;
+  auto *slider = panel.add<PhSliderLayerComponent>(10, 0, 40, 200);
+  slider->setMaximum(10.0);
+  panel.play();
+  ASSERT_TRUE(panel.point(Phase::Press, 30, 150));
+  EXPECT_NEAR(slider->value(), 2.5, 1e-4);
+  panel.point(Phase::Move, 30, 50);
+  EXPECT_NEAR(slider->value(), 7.5, 1e-4);
+  panel.point(Phase::Move, 390, -80);
+  EXPECT_DOUBLE_EQ(slider->value(), 10.0) << "off the end is the end";
+  panel.point(Phase::Move, 30, 100);
+  panel.point(Phase::Release, 30, 100);
+  EXPECT_NEAR(slider->value(), 5.0, 1e-4);
+  panel.point(Phase::Move, 30, 20);
+  EXPECT_NEAR(slider->value(), 5.0, 1e-4) << "nothing holds it";
+  EXPECT_FALSE(panel.point(Phase::Press, 200, 150)) << "beside it";
+
+  // The second button is for other things.
+  ASSERT_TRUE(panel.point(Phase::Press, 30, 20, 0, 2));
+  EXPECT_NEAR(slider->value(), 5.0, 1e-4);
+
+  // Lying down it goes by the other side.
+  slider->layer()->setSize({200.0f, 40.0f});
+  slider->layer()->setPosition({-90.0f, 130.0f}); // 10..210, 0..40
+  ASSERT_TRUE(panel.point(Phase::Press, 60, 20));
+  EXPECT_NEAR(slider->value(), 2.5, 1e-4);
+  panel.point(Phase::Release, 60, 20);
+
+  panel.scene->stop();
+  panel.point(Phase::Press, 160, 20);
+  EXPECT_NEAR(slider->value(), 2.5, 1e-4) << "only while it plays";
+}
+
+TEST(PhControls, StepsEndsAndADoubleClick) {
+  Panel panel;
+  auto *slider = panel.add<PhSliderLayerComponent>(0, 0, 40, 200);
+  // The value before the ends it is between, as a file may have it.
+  slider->setValue(80.0);
+  EXPECT_DOUBLE_EQ(slider->value(), 1.0);
+  slider->setMaximum(100.0);
+  EXPECT_DOUBLE_EQ(slider->value(), 80.0);
+  slider->setStep(25.0);
+  EXPECT_DOUBLE_EQ(slider->value(), 75.0);
+  slider->setInitial(50.0);
+  panel.play();
+  ASSERT_TRUE(panel.point(Phase::Press, 20, 10));
+  panel.point(Phase::Release, 20, 10);
+  EXPECT_DOUBLE_EQ(slider->value(), 100.0);
+  panel.point(Phase::Press, 20, 10);
+  EXPECT_DOUBLE_EQ(slider->value(), 50.0);
+  panel.point(Phase::Move, 20, 199);
+  EXPECT_DOUBLE_EQ(slider->value(), 50.0) << "the second of two drags nothing";
+  panel.point(Phase::Release, 20, 199);
+  panel.point(Phase::Scroll, 20, 100);
+  EXPECT_DOUBLE_EQ(slider->value(), 75.0) << "a notch is a step";
+
+  // The other way round.
+  slider->setStep(0.0);
+  slider->setMinimum(100.0);
+  slider->setMaximum(0.0);
+  slider->setValue(NAN);
+  std::this_thread::sleep_for(400ms); // no third click
+  panel.point(Phase::Press, 20, 50);
+  EXPECT_NEAR(slider->value(), 25.0, 1e-3);
+}
+
+// A knob is turned by how far one drags, not by where one takes hold of it.
+TEST(PhControls, ADialAndANumberTurnWithTheDrag) {
+  Panel panel;
+  auto *dial = panel.add<PhDialLayerComponent>(0, 0, 100, 100);
+  auto *number = panel.add<PhNumberLayerComponent>(200, 0, 100, 50);
+  dial->setValue(0.5);
+  number->setValue(0.25);
+  panel.play();
+  ASSERT_TRUE(panel.point(Phase::Press, 10, 90));
+  EXPECT_DOUBLE_EQ(dial->value(), 0.5);
+  panel.point(Phase::Move, 10, 70);
+  EXPECT_NEAR(dial->value(), 0.6, 1e-4);
+  panel.point(Phase::Move, 10, 290);
+  EXPECT_DOUBLE_EQ(dial->value(), 0.0);
+  panel.point(Phase::Move, 10, 90);
+  EXPECT_NEAR(dial->value(), 0.5, 1e-4) << "back where it was taken";
+  // Another finger at the same time, on another.
+  ASSERT_TRUE(panel.point(Phase::Press, 220, 20, 1));
+  panel.point(Phase::Move, 240, 20, 1);
+  EXPECT_NEAR(number->value(), 0.35, 1e-4);
+  EXPECT_NEAR(dial->value(), 0.5, 1e-4);
+  // And one more on what is held already does nothing to it.
+  ASSERT_TRUE(panel.point(Phase::Press, 50, 50, 2));
+  panel.point(Phase::Move, 50, 0, 2);
+  EXPECT_NEAR(dial->value(), 0.5, 1e-4);
+}
+
+TEST(PhControls, ButtonsTogglesAndSelectors) {
+  Panel panel;
+  auto *button = panel.add<PhButtonLayerComponent>(0, 0, 100, 50);
+  auto *toggle = panel.add<PhToggleLayerComponent>(0, 60, 100, 50);
+  auto *selector = panel.add<PhSelectorLayerComponent>(200, 0, 150, 50);
+  selector->setItems({"A", "B", "C"});
+  panel.play();
+  ASSERT_TRUE(panel.point(Phase::Press, 50, 25));
+  EXPECT_TRUE(button->value());
+  ASSERT_TRUE(panel.point(Phase::Press, 60, 25, 1));
+  panel.point(Phase::Release, 50, 25);
+  EXPECT_TRUE(button->value()) << "a finger is still on it";
+  panel.point(Phase::Cancel, 0, 0, 1);
+  EXPECT_FALSE(button->value());
+  const auto heard = button->state()->reading();
+  EXPECT_EQ(heard.presses, 1u);
+  EXPECT_EQ(heard.releases, 1u);
+
+  for (const bool on : {true, false}) {
+    ASSERT_TRUE(panel.point(Phase::Press, 50, 85));
+    panel.point(Phase::Release, 50, 85);
+    EXPECT_EQ(toggle->value(), on);
+  }
+
+  ASSERT_TRUE(panel.point(Phase::Press, 340, 25));
+  panel.point(Phase::Release, 340, 25);
+  EXPECT_EQ(selector->value(), 2);
+  EXPECT_EQ(selector->selected(), "C");
+  selector->setItems({"A", "B"});
+  EXPECT_EQ(selector->value(), 1);
+  selector->setItems({});
+  EXPECT_EQ(selector->value(), 0);
+
+  // Held as the scene stops: nobody would let go of it.
+  ASSERT_TRUE(panel.point(Phase::Press, 50, 25));
+  panel.scene->stop();
+  EXPECT_FALSE(button->value());
+  EXPECT_FALSE(button->state()->reading().held);
+}
+
+// One stroke over many: those between two moves are drawn too. And a table is
+// drawn in place.
+TEST(PhControls, AStrokeDrawsAcrossAMultiSlider) {
+  Panel panel;
+  auto *row = panel.add<PhMultiSliderLayerComponent>(0, 0, 200, 100);
+  row->setCount(10);
+  panel.play();
+  ASSERT_TRUE(panel.point(Phase::Press, 10, 100));
+  panel.point(Phase::Move, 190, 10);
+  const auto drawn = row->values();
+  ASSERT_EQ(drawn.size(), 10u);
+  EXPECT_NEAR(drawn[0], 0.0, 1e-3);
+  EXPECT_NEAR(drawn[5], 0.5, 1e-3);
+  EXPECT_NEAR(drawn[9], 0.9, 1e-3);
+  panel.point(Phase::Release, 190, 10);
+
+  auto table = std::make_shared<PhTableResource>();
+  table->setTable("step, level\n1, 0\n2, 0\n3, 0\n4, 0\n");
+  row->setTable(table);
+  row->setColumn("level");
+  EXPECT_EQ(row->values().size(), 4u);
+  ASSERT_TRUE(panel.point(Phase::Press, 125, 25));
+  EXPECT_NEAR(valueOf(table->value(2, "level")), 0.75, 1e-3);
+  EXPECT_NEAR(valueOf(table->value(1, "level")), 0.0, 1e-3);
+  EXPECT_NEAR(valueOf(table->value(2, "step")), 3.0, 1e-3);
+  // Written from elsewhere, it is seen here.
+  table->setValue(0, "level", PhVariant(1.0));
+  const uint64_t before = row->lookRevision();
+  panel.scene->updateContent();
+  EXPECT_NE(row->lookRevision(), before);
+  EXPECT_DOUBLE_EQ(row->values()[0], 1.0);
+}
+
+TEST(PhControls, APadGivesBothItsNumbers) {
+  Panel panel;
+  auto *pad = panel.add<PhXyPadLayerComponent>(0, 0, 100, 100);
+  pad->setMinimum({-1.0f, 0.0f});
+  pad->setMaximum({1.0f, 10.0f});
+  panel.play();
+  ASSERT_TRUE(panel.point(Phase::Press, 75, 80));
+  EXPECT_NEAR(pad->value().x(), 0.5f, 1e-4f);
+  EXPECT_NEAR(pad->value().y(), 2.0f, 1e-3f);
+}
+
+// What is on top has it, and what is no control is not in the way.
+TEST(PhControls, TheTopmostControlTakesThePointer) {
+  Panel panel;
+  auto *under = panel.add<PhToggleLayerComponent>(0, 0, 100, 100);
+  auto *over = panel.add<PhToggleLayerComponent>(50, 0, 100, 100);
+  panel.add<PhSolidColorLayerComponent>(0, 0, 400, 300);
+  panel.play();
+  ASSERT_TRUE(panel.point(Phase::Press, 75, 50));
+  EXPECT_FALSE(under->value());
+  EXPECT_TRUE(over->value());
+  panel.point(Phase::Release, 75, 50);
+  over->setEnabled(false);
+  ASSERT_TRUE(panel.point(Phase::Press, 75, 50));
+  EXPECT_TRUE(under->value());
+  panel.point(Phase::Release, 75, 50);
+  under->layer()->setActive(false);
+  EXPECT_FALSE(panel.point(Phase::Press, 75, 50));
+}
+
+// In the editor's own view the point is a pixel of that, wherever it looks.
+TEST(PhControls, TheEditorsViewReachesThem) {
+  Panel panel;
+  auto *toggle = panel.add<PhToggleLayerComponent>(0, 0, 100, 100);
+  panel.scene->setViewportSize(800, 600);
+  panel.scene->setViewZoom(2.0f);
+  panel.play();
+  PhScenePointer event;
+  event.viewPixel = true;
+  event.phase = Phase::Press;
+  event.pixel = {50.0f, 50.0f}; // 25, 25 of the canvas
+  panel.scene->pointer(event);
+  EXPECT_TRUE(toggle->value());
+  event.phase = Phase::Release;
+  panel.scene->pointer(event);
+  event.phase = Phase::Press;
+  event.pixel = {250.0f, 250.0f};
+  panel.scene->pointer(event);
+  EXPECT_TRUE(toggle->value());
+}
+
+// A slider moves what is linked to it, with no graph between.
+TEST(PhControls, WhatIsLinkedMovesWithIt) {
+  Panel panel;
+  auto *slider = panel.add<PhSliderLayerComponent>(0, 0, 40, 200);
+  auto *lamp = panel.canvas->addChild(std::make_unique<PhLayer>("Lamp"));
+  PhObjectExpressions::set(
+      *lamp, "opacity",
+      PhObjectExpressions::link("@[" + slider->id() + "].value"));
+  panel.play();
+  ASSERT_TRUE(panel.point(Phase::Press, 20, 150));
+  panel.scene->update(1.0 / 60.0);
+  EXPECT_NEAR(lamp->opacity(), 0.25f, 1e-3f);
+  // And the slider with that.
+  lamp->setOpacity(0.75f);
+  panel.scene->update(1.0 / 60.0);
+  panel.scene->update(1.0 / 60.0);
+  EXPECT_NEAR(slider->value(), 0.75, 1e-3);
+}
+
+// A graph hears of a tap that began and ended between two of its steps, and
+// not of what was done before it played.
+TEST(PhControls, AGraphHearsOfAControl) {
+  Panel panel;
+  auto *button = panel.add<PhButtonLayerComponent>(0, 0, 100, 100);
+  panel.play();
+  panel.point(Phase::Press, 50, 50);
+  panel.point(Phase::Release, 50, 50);
+
+  PhGraphScene graph;
+  auto *control = static_cast<PhControlNode *>(
+      graph.graph().addNode(std::make_shared<PhControlNode>()));
+  control->setTargetId(button->layer()->id());
+  graph.load();
+  graph.start();
+  graph.update(0.01);
+  const auto pulses = [&](const char *name) {
+    return control->findOutput(name)->revision();
+  };
+  const auto pressed = pulses("pressed"), released = pulses("released"),
+             changed = pulses("changed");
+  graph.update(0.01);
+  EXPECT_EQ(pulses("pressed"), pressed);
+  panel.point(Phase::Press, 50, 50);
+  panel.point(Phase::Release, 50, 50);
+  graph.update(0.01);
+  EXPECT_EQ(pulses("pressed"), pressed + 1);
+  EXPECT_EQ(pulses("released"), released + 1);
+  EXPECT_EQ(pulses("changed"), changed + 1);
+  EXPECT_FALSE(control->findOutput("held")->value().toBool());
+  graph.stop();
+}
+
+// A finger along the keys plays each in turn, lower on them is harder, and the
+// notes are in the sound without a step of the picture.
+TEST(PhControls, AKeyboardPlaysNotes) {
+  Panel panel;
+  auto *keys = panel.add<PhKeyboardLayerComponent>(0, 0, 150, 100);
+  keys->setOctaves(2); // C3 to C5: 15 white keys of 10 pixels
+  panel.play();
+
+  PhGraphContainer container;
+  auto from = std::make_shared<PhKeyboardNotesNode>();
+  from->setTargetId(keys->layer()->id());
+  auto to = std::make_shared<PhNotesToTriggerNode>();
+  auto *notes = from.get();
+  container.addNode(from);
+  container.addNode(to);
+  ASSERT_NE(
+      container.connect(from->findOutput("notes"), to->findInput("notes")),
+      nullptr);
+  EXPECT_NE(notes->processorSignature(), 0u);
+  PhAudioProcessSetup setup;
+  setup.sampleRate = 48000;
+  auto built = phBuildSignalChain(container, setup);
+  ASSERT_TRUE(built.chain) << built.error;
+
+  const auto log = keys->state()->notes();
+  uint64_t place = log->end();
+  const auto next = [&] {
+    PhAudioEvent event;
+    int64_t frame = 0;
+    EXPECT_TRUE(log->read(place, event, frame));
+    return event;
+  };
+  ASSERT_TRUE(panel.point(Phase::Press, 5, 99));
+  const PhAudioEvent first = next();
+  EXPECT_EQ(first.type, PhAudioEventType::NoteOn);
+  EXPECT_EQ(first.number, 48);
+  EXPECT_NEAR(first.value, 1.0f, 0.02f);
+  // Between C and D, high up: the black one. Then below it: the D.
+  panel.point(Phase::Move, 10, 20);
+  EXPECT_EQ(next().type, PhAudioEventType::NoteOff);
+  const PhAudioEvent black = next();
+  EXPECT_EQ(black.number, 49);
+  EXPECT_LT(black.value, 0.7f);
+  panel.point(Phase::Move, 12, 90);
+  EXPECT_EQ(next().note, black.note);
+  EXPECT_EQ(next().number, 50);
+  panel.point(Phase::Move, 13, 95);
+  EXPECT_EQ(place, log->end()) << "still on it";
+  // Two fingers are two notes.
+  ASSERT_TRUE(panel.point(Phase::Press, 45, 90, 1));
+  EXPECT_EQ(next().number, 55);
+  // All end with the scene.
+  panel.scene->stop();
+  EXPECT_EQ(next().type, PhAudioEventType::NoteOff);
+  EXPECT_EQ(next().type, PhAudioEventType::NoteOff);
+  EXPECT_EQ(place, log->end());
+}
+
+TEST(PhControls, AMeterAndAScopeFollowAValue) {
+  Panel panel;
+  auto *meter = panel.add<PhMeterLayerComponent>(0, 0, 20, 100);
+  auto *scope = panel.add<PhScopeLayerComponent>(50, 0, 100, 100);
+  meter->setMaximum(10.0);
+  scope->setSeconds(1.0);
+  panel.play();
+  const uint64_t still = meter->lookRevision();
+  panel.scene->updateContent();
+  EXPECT_EQ(meter->lookRevision(), still) << "drawn again for nothing";
+  meter->setValue(5.0);
+  panel.scene->updateContent();
+  EXPECT_EQ(meter->lookRevision(), still + 1);
+  EXPECT_FALSE(meter->takesPointer());
+  EXPECT_FALSE(panel.point(Phase::Press, 10, 50));
+
+  for (int i = 0; i < 600; ++i) {
+    scope->setValue(std::sin(i * 0.1));
+    panel.scene->update(0.01);
+  }
+  panel.scene->updateContent();
+  const PhPanelPainter::Item *line = nullptr;
+  for (const auto &item : scope->look().items())
+    if (item.points.size() > 2)
+      line = &item;
+  ASSERT_NE(line, nullptr);
+  // A second of it and no more, from one side to the other.
+  EXPECT_NEAR(static_cast<double>(line->points.size()), 101.0, 3.0);
+  EXPECT_NEAR(line->points.front().x(), 0.0f, 1.0f);
+  EXPECT_NEAR(line->points.back().x(), 100.0f, 0.5f);
+}
+
+// ── In a browser ────────────────────────────────────────────────────────────
+
+namespace {
+
+uint16_t freeTcpPort() {
+  PhTcpListener listener;
+  listener.listen(PhEndpoint(PhIpAddress::loopback(), 0));
+  return listener.localEndpoint().port();
+}
+
+std::string at(const std::string &json, const std::string &path) {
+  const auto value = phValueFromJson(json);
+  const auto found = value ? phValueAt(*value, path) : std::nullopt;
+  return found ? phValueText(*found) : "<none>";
+}
+
+class PhCanvasPage : public ::testing::Test {
+protected:
+  static void SetUpTestSuite() {
+    ASSERT_TRUE(PhEngine::instance().initialize());
+  }
+  static void TearDownTestSuite() { PhEngine::instance().finalize(); }
+
+  void SetUp() override {
+    slider = panel.add<PhSliderLayerComponent>(100, 0, 100, 200);
+    text = panel.add<PhTextFieldLayerComponent>(0, 250, 200, 50);
+    auto *scenes = PhEngine::instance().findSubsystem<PhSceneServer>();
+    ASSERT_TRUE(scenes->registerScene("control-page", panel.scene));
+    page->setAddress("127.0.0.1");
+    page->setPort(port);
+    page->setPath("/panel");
+    node = static_cast<PhCanvasPageNode *>(
+        graph.graph().addNode(std::make_shared<PhCanvasPageNode>()));
+    node->setPage(page);
+    node->setCanvas(panel.canvas->id());
+    node->setTitle("Lights <1>");
+    panel.scene->load();
+    panel.scene->start();
+    graph.load();
+    graph.start();
+    page->enable();
+    ASSERT_TRUE(playUntil([&] {
+      return page->status().message.starts_with("Serving");
+    })) << page->status().message;
+  }
+  void TearDown() override {
+    graph.stop();
+    while (page->isEnabled())
+      page->disable();
+    PhEngine::instance().findSubsystem<PhSceneServer>()->unregisterScene(
+        "control-page");
+  }
+
+  void step() {
+    graph.update(0.005);
+    if (auto runtime = PhEngine::instance()
+                           .findSubsystem<PhSceneServer>()
+                           ->findRuntimeForSceneId(panel.scene->id()))
+      runtime->runTaskSync([&](PhScene &scene) {
+        scene.updateContent();
+        scene.publishPointerRoutes();
+      });
+    PhEngine::instance().update();
+  }
+  bool playUntil(const std::function<bool()> &done,
+                 std::chrono::milliseconds most = 20s) {
+    const auto end = std::chrono::steady_clock::now() + most;
+    while (!done()) {
+      if (std::chrono::steady_clock::now() > end)
+        return false;
+      step();
+      std::this_thread::sleep_for(2ms);
+    }
+    return true;
+  }
+  template <typename F> auto meanwhile(F call) {
+    auto answer = std::async(std::launch::async, std::move(call));
+    EXPECT_TRUE(playUntil(
+        [&] { return answer.wait_for(0s) == std::future_status::ready; }));
+    return answer.get();
+  }
+  PhHttpClient client() const {
+    PhHttpClient c("http://127.0.0.1:" + std::to_string(port));
+    c.setReadTimeout(20);
+    return c;
+  }
+  PhHttpClient::Response send(const std::string &body) {
+    return meanwhile(
+        [&] { return client().post("/panel", body, "application/json"); });
+  }
+  // As the page has it.
+  std::string token() {
+    const auto got = client().get("/panel");
+    const std::string mark = "const token=\"";
+    const size_t from = got.body.find(mark);
+    if (from == std::string::npos)
+      return {};
+    const size_t begin = from + mark.size();
+    return got.body.substr(begin, got.body.find('"', begin) - begin);
+  }
+  std::string body(const std::string &more) {
+    return R"({"token":")" + known + R"(","session":"a",)" + more + "}";
+  }
+
+  Panel panel;
+  PhSliderLayerComponent *slider = nullptr;
+  PhTextFieldLayerComponent *text = nullptr;
+  PhGraphScene graph;
+  PhCanvasPageNode *node = nullptr;
+  std::shared_ptr<PhWebPageResource> page =
+      std::make_shared<PhWebPageResource>();
+  uint16_t port = freeTcpPort();
+  std::string known;
+};
+
+} // namespace
+
+TEST_F(PhCanvasPage, ShowsTheControlsAndIsTouched) {
+  const auto html = client().get("/panel");
+  ASSERT_EQ(html.status, 200);
+  EXPECT_NE(html.body.find("<title>Lights &lt;1&gt;</title>"),
+            std::string::npos);
+  known = token();
+  ASSERT_EQ(known.size(), 32u);
+
+  // Everything, to one that knows nothing.
+  auto got = send(body(R"("since":0)"));
+  ASSERT_EQ(got.status, 200) << got.body;
+  EXPECT_EQ(at(got.body, "size[0]"), "400");
+  EXPECT_EQ(at(got.body, "order[0]"), slider->layer()->id());
+  EXPECT_EQ(at(got.body, "items[0].m[2]"), "100") << got.body;
+  EXPECT_EQ(at(got.body, "items[0].w"), "100");
+  EXPECT_EQ(at(got.body, "items[0].look[0].k"), "r");
+  EXPECT_EQ(at(got.body, "items[1].x"), "true");
+  const std::string version = at(got.body, "version");
+
+  // Pressed a quarter of the way up, moved, and let go.
+  const std::string layer = slider->layer()->id();
+  const auto touch = [&](const std::string &phase, const std::string &y) {
+    return send(body("\"events\":\"[[\\\"" + layer + "\\\",\\\"" + phase +
+                     "\\\",0,0.5," + y + "]]\""));
+  };
+  EXPECT_EQ(touch("d", "0.75").status, 200);
+  EXPECT_TRUE(
+      playUntil([&] { return std::abs(slider->value() - 0.25) < 1e-3; }, 2s))
+      << slider->value();
+  // Only what changed, to one that knows the rest.
+  got = send(body("\"since\":" + version));
+  EXPECT_EQ(at(got.body, "items[0].id"), layer);
+  EXPECT_EQ(at(got.body, "items[1].id"), "<none>");
+  EXPECT_EQ(at(got.body, "order"), "<none>");
+  touch("m", "0.1");
+  EXPECT_TRUE(
+      playUntil([&] { return std::abs(slider->value() - 0.9) < 1e-3; }, 2s));
+  touch("u", "0.1");
+  touch("m", "0.5");
+  playUntil([] { return false; }, 50ms);
+  EXPECT_NEAR(slider->value(), 0.9, 1e-3) << "let go of";
+
+  EXPECT_EQ(send(body("\"layer\":\"" + text->layer()->id() +
+                      "\",\"text\":\"夜の部\""))
+                .status,
+            200);
+  EXPECT_TRUE(playUntil([&] { return text->value() == "夜の部"; }, 2s));
+  // A slider takes no words, and a text field no finger.
+  send(body("\"layer\":\"" + layer + "\",\"text\":\"1\""));
+}
+
+// Another site's page, or one of an earlier run, does not know the word; and
+// nonsense is passed over.
+TEST_F(PhCanvasPage, TakesNothingFromWhoDoesNotKnowTheToken) {
+  known = "guess";
+  const std::string layer = slider->layer()->id();
+  const std::string press =
+      "\"events\":\"[[\\\"" + layer + "\\\",\\\"d\\\",0,0.5,0.1]]\"";
+  EXPECT_EQ(send(body(press)).status, 409);
+  known = token();
+  // Not as JSON, as another site could send it without asking.
+  const auto plain = meanwhile(
+      [&] { return client().post("/panel", body(press), "text/plain"); });
+  EXPECT_EQ(plain.status, 409);
+  for (const char *nonsense :
+       {"\"events\":\"\"", "\"events\":\"[1,[],[2,3,4,5,6]]\"",
+        "\"events\":\"[[\\\"none\\\",\\\"d\\\",0,0.5,0.1]]\"",
+        "\"events\":\"[[\\\"none\\\",\\\"d\\\",99999999999,0.5,0.1]]\"",
+        "\"events\":\"[[\\\"none\\\",\\\"m\\\",0,1e300,0.1]]\"",
+        "\"layer\":\"none\",\"text\":\"x\"", "\"since\":-4", "\"x\":1"})
+    EXPECT_EQ(send(body(nonsense)).status, 200) << nonsense;
+  playUntil([] { return false; }, 50ms);
+  EXPECT_DOUBLE_EQ(slider->value(), 0.0);
+}
+
+// With nothing new the answer waits for something to be.
+TEST_F(PhCanvasPage, AnAnswerWaitsForNews) {
+  known = token();
+  const std::string version = at(send(body(R"("since":0)")).body, "version");
+  auto waiting = std::async(std::launch::async, [&] {
+    return client().post("/panel", body("\"since\":" + version),
+                         "application/json");
+  });
+  playUntil([] { return false; }, 200ms);
+  EXPECT_EQ(waiting.wait_for(0s), std::future_status::timeout);
+  PhEngine::instance()
+      .findSubsystem<PhSceneServer>()
+      ->findRuntimeForSceneId(panel.scene->id())
+      ->runTaskSync([&](PhScene &) { slider->setValue(0.5); });
+  EXPECT_TRUE(playUntil(
+      [&] { return waiting.wait_for(0s) == std::future_status::ready; }, 2s));
+  EXPECT_EQ(at(waiting.get().body, "items[0].id"), slider->layer()->id());
+}

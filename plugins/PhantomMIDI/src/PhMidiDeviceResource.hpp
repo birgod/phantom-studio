@@ -1,6 +1,6 @@
 #pragma once
 
-#include <resource/device/PhDeviceResource.hpp>
+#include <resource/device/PhControlDeviceResource.hpp>
 #include "PhMidi.hpp"
 
 #include <cstdint>
@@ -28,10 +28,15 @@ class PhTimecode;
 // frame of the picture (played, addScore). And the music can keep up with the
 // clock an instrument sends, or an instrument with the music.
 //
+// Its controls, as an expression names them (PhControlDeviceResource): cc21, a
+// knob of any channel, and cc21_ch3, that of channel 3; the same for bend,
+// pressure, nrpn300 and rpn1; and note60, which is how hard the key is held
+// down, and 0 when it is not.
+//
 // Where each knob was last heard to be is kept, for whoever starts to look
 // later: MIDI has no way to ask. A key held as the port goes away is let go,
 // on this side and on the instrument's.
-class PhMidiDeviceResource : public PhDeviceResource {
+class PhMidiDeviceResource : public PhControlDeviceResource {
 public:
   struct Impl; // opaque, defined in the .cpp
 
@@ -85,11 +90,16 @@ public:
   void addScore(std::shared_ptr<const PhAudioEventLog> score, int channel = 0);
   void removeScore(const std::shared_ptr<const PhAudioEventLog> &score);
 
-  // Where anything but a note or a program was last heard to be.
+  // Where anything but a program was last heard to be; of a note, its velocity
+  // while it is held.
   // Channel 0 is any: the latest of them. Empty when it never was.
   std::optional<float> heard(PhMidiType type, int channel, int number) const;
   // The same for a controller, for scripts: NaN when it never was.
   float control(int channel, int controller) const;
+
+  bool hasControl(const std::string &name) const override;
+  std::optional<double> controlValue(const std::string &name) const override;
+  Moved lastMoved() const override;
 
   // The last thing heard, in words: which knob is which.
   std::string lastMessage() const;

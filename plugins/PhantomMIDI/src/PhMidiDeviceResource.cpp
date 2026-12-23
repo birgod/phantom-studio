@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <condition_variable>
 #include <deque>
 #include <format>
@@ -21,6 +22,8 @@
 #include <map>
 #include <mutex>
 #include <set>
+#include <string_view>
+#include <system_error>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -144,6 +147,68 @@ struct Score {
   }
 };
 
+// What the parts of a control's name mean.
+struct Named {
+  PhMidiType type = PhMidiType::Control;
+  int channel = 0; // 0 is any
+  int number = 0;
+};
+struct Kind {
+  std::string_view prefix;
+  PhMidiType type;
+  int most; // its highest number; -1 for one that has none
+};
+constexpr Kind kKinds[] = {
+    {"cc", PhMidiType::Control, 127},
+    {"note", PhMidiType::NoteOn, 127},
+    {"bend", PhMidiType::PitchBend, -1},
+    {"pressure", PhMidiType::ChannelPressure, -1},
+    {"nrpn", PhMidiType::NonRegistered, 16383},
+    {"rpn", PhMidiType::Registered, 16383},
+};
+
+// All of `text` as a number; -1 when it is none.
+int numberIn(std::string_view text) {
+  int number = -1;
+  const auto end = text.data() + text.size();
+  const auto read = std::from_chars(text.data(), end, number);
+  return read.ec == std::errc() && read.ptr == end ? number : -1;
+}
+
+std::optional<Named> controlNamed(std::string_view name) {
+  Named named;
+  if (const size_t at = name.find("_ch"); at != std::string_view::npos) {
+    named.channel = numberIn(name.substr(at + 3));
+    if (named.channel < 1 || named.channel > 16)
+      return std::nullopt;
+    name = name.substr(0, at);
+  }
+  for (const Kind &kind : kKinds) {
+    if (!name.starts_with(kind.prefix))
+      continue;
+    const std::string_view rest = name.substr(kind.prefix.size());
+    if (kind.most < 0 && !rest.empty())
+      continue;
+    named.type = kind.type;
+    named.number = kind.most < 0 ? 0 : numberIn(rest);
+    if (named.number < 0 || named.number > std::max(kind.most, 0))
+      continue;
+    return named;
+  }
+  return std::nullopt;
+}
+
+// Empty for what is no control: a program, or a key let go.
+std::string nameOfControl(const PhMidiMessage &message) {
+  for (const Kind &kind : kKinds)
+    if (kind.type == message.type)
+      return kind.most < 0
+                 ? std::format("{}_ch{}", kind.prefix, message.channel)
+                 : std::format("{}{}_ch{}", kind.prefix, message.number,
+                               message.channel);
+  return {};
+}
+
 std::string joined(const std::vector<std::string> &names) {
   std::string text;
   for (const auto &name : names)
@@ -180,6 +245,7 @@ struct PhMidiDeviceResource::Impl {
   PhMidiParameters parameters;
   std::set<Key> down;
   std::string lastMessage;
+  PhControlDeviceResource::Moved moved;
   uint64_t sequence = 0;
 
   // The timecode.
@@ -276,8 +342,10 @@ struct PhMidiDeviceResource::Impl {
           lastMessage = before; // it may as well be two knobs
         else {
           const std::string said = lastMessage;
+          const std::string control = moved.name;
           take(*message, now);
           lastMessage = said;
+          moved.name = control;
           return;
         }
       }
@@ -387,11 +455,17 @@ struct PhMidiDeviceResource::Impl {
       keep([](Heard &h) -> auto & { return h.bend; });
       break;
     case PhMidiType::NoteOn:
-      down.insert({message.channel, message.number});
+    case PhMidiType::NoteOff: {
+      const bool on = message.type == PhMidiType::NoteOn;
+      if (on)
+        down.insert({message.channel, message.number});
+      else
+        down.erase({message.channel, message.number});
+      for (const int channel : {0, message.channel})
+        finer[{PhMidiType::NoteOn, channel, message.number}] =
+            on ? message.level() : 0.0f;
       break;
-    case PhMidiType::NoteOff:
-      down.erase({message.channel, message.number});
-      break;
+    }
     case PhMidiType::PolyPressure:
     case PhMidiType::Control14:
     case PhMidiType::Registered:
@@ -403,6 +477,10 @@ struct PhMidiDeviceResource::Impl {
       break;
     }
     lastMessage = message.toString();
+    if (std::string name = nameOfControl(message); !name.empty()) {
+      moved.name = std::move(name);
+      ++moved.count;
+    }
     PhMidiFrame frame;
     frame.stamp.sequence = ++sequence;
     frame.stamp.hostTimeNs = now;
@@ -806,6 +884,7 @@ std::optional<float> PhMidiDeviceResource::heard(PhMidiType type, int channel,
     return h.pressure;
   case PhMidiType::PitchBend:
     return h.bend;
+  case PhMidiType::NoteOn:
   case PhMidiType::PolyPressure:
   case PhMidiType::Control14:
   case PhMidiType::Registered:
@@ -824,6 +903,23 @@ float PhMidiDeviceResource::control(int channel, int controller) const {
       .value_or(std::numeric_limits<float>::quiet_NaN());
 }
 
+bool PhMidiDeviceResource::hasControl(const std::string &name) const {
+  return controlNamed(name).has_value();
+}
+
+std::optional<double>
+PhMidiDeviceResource::controlValue(const std::string &name) const {
+  const auto named = controlNamed(name);
+  return named ? std::optional<double>(
+                     heard(named->type, named->channel, named->number))
+               : std::nullopt;
+}
+
+PhControlDeviceResource::Moved PhMidiDeviceResource::lastMoved() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->moved;
+}
+
 std::string PhMidiDeviceResource::lastMessage() const {
   std::lock_guard lock(_impl->mutex);
   return _impl->lastMessage;
@@ -838,7 +934,7 @@ PH_REGISTRATION {
   PhType<PhMidiDeviceResource>("MidiDeviceResource")
       .module("MIDI")
       .constructor<>()
-      .base<PhDeviceResource>()
+      .base<PhControlDeviceResource>()
       .typeMeta(PhMeta::Category, "Device")
       .typeMeta(PhMeta::AssetIcon, "adjustments")
       .typeMeta(PhMeta::Label, "MIDI Device")

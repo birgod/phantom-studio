@@ -382,6 +382,35 @@ Rectangle {
                text: "No selection"; color: theme.color.textDisabled
                font.pixelSize: theme.font.size.normal }
 
+        // A knob is being learned for one of the rows: what to do, and a way
+        // out of it.
+        Rectangle {
+            objectName: "learning"
+            visible: propertyModel.learning !== ""
+            Layout.fillWidth: true
+            implicitHeight: learnRow.implicitHeight + 10
+            color: theme.color.banner.infoBackground
+            border.color: theme.color.banner.infoBorder
+            border.width: 1
+            radius: theme.metric.spacingSmall
+            RowLayout {
+                id: learnRow
+                anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter
+                          leftMargin: 8; rightMargin: 6 }
+                Text {
+                    Layout.fillWidth: true
+                    text: propertyModel.learning
+                    wrapMode: Text.Wrap
+                    color: theme.color.banner.infoText
+                    font.pixelSize: theme.font.size.normal
+                }
+                PhButton {
+                    text: qsTr("Cancel")
+                    onClicked: propertyModel.stopLearning()
+                }
+            }
+        }
+
         // ── Unified identity header ────────────────────────────────────────
         ColumnLayout {
             visible: propertyModel.hasHeader

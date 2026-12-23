@@ -650,3 +650,15 @@ set_target_properties(PhWirelessTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhWirelessTest)
+
+add_executable(PhControlsTest ${CMAKE_CURRENT_SOURCE_DIR}/PhControlsTest.cpp)
+
+target_link_libraries(PhControlsTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhControlsTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhControlsTest)
