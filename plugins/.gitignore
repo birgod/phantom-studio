@@ -28,6 +28,8 @@
 !PhantomAzureKinect/**
 !PhantomBox2D/
 !PhantomBox2D/**
+!PhantomBrowser/
+!PhantomBrowser/**
 !PhantomBullet/
 !PhantomBullet/**
 !PhantomCLAP/

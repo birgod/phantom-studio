@@ -1,0 +1,12 @@
+[plugin]
+id = "Browser"
+name = "Web Browser"
+version = "0.1.0"
+module = "Browser"
+api = "1"
+author = "birgod.com and Phantom Studio contributors"
+description = "Web pages as pictures with sound: a site, or HTML of the project, live and with a transparent background if it has one (Chromium, through CEF)."
+category = "Media"
+
+[build]
+ci = "changed"
