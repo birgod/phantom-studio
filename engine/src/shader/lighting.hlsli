@@ -66,6 +66,10 @@ SamplerState cookieAtlasSmp : register(PH_COOKIE_SMP_REG, space2);
 #ifdef PH_OCCLUSION_TEX_REG
 // How much of the light from all round there is at every other pixel of the
 // view, and how many metres along it that is (ambient_occlusion.frag.hlsl).
+//
+// Read through its sampler, in the middle of a pixel, and not with Load: of the
+// textures of a shader some of which have a sampler, shadercross numbers one
+// that has none wrongly for Metal, and the shader does not compile there.
 Texture2D occlusionMap : register(PH_OCCLUSION_TEX_REG, space2);
 SamplerState occlusionSmp : register(PH_OCCLUSION_SMP_REG, space2);
 
@@ -92,6 +96,8 @@ float phAmbientOcclusion(float3 worldPos)
     const int2 corner = int2(floor(spot));
     const float2 between = spot - float2(corner);
     const int2 last = (int2(occlusionParams.xy) + 1) / 2 - 1;
+    float2 whole; // of the texture, which may be larger than the view
+    occlusionMap.GetDimensions(whole.x, whole.y);
     const float tolerance = max(occlusionParams.z * 0.25, metres * 0.02) + slope * 3.0;
     float sum = 0.0;
     float total = 0.0;
@@ -99,7 +105,8 @@ float phAmbientOcclusion(float3 worldPos)
     {
         const int2 step = int2(i & 1, i >> 1);
         const float2 there =
-            occlusionMap.Load(int3(clamp(corner + step, 0, last), 0)).rg;
+            occlusionMap.SampleLevel(occlusionSmp,
+                                     (float2(clamp(corner + step, 0, last)) + 0.5) / whole, 0.0).rg;
         const float2 share = lerp(1.0 - between, between, float2(step));
         const float weight =
             there.y <= 0.0 ? 0.0
