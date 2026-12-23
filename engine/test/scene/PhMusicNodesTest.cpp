@@ -32,6 +32,9 @@
 #include <os/PhFilePath.hpp>
 #include <resource/audio/PhAudioClipResource.hpp>
 #include <resource/audio/PhNoteClipResource.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/PhScene3d.hpp>
+#include <scene/3d/components/PhTimelineComponent3d.hpp>
 #include <scene/graph/PhGraphScene.hpp>
 
 #include <chrono>
@@ -1303,10 +1306,8 @@ TEST(PhTapTempoTest, BeginsAnewAfterAPauseAndAtAnotherSpeed) {
 // Nothing is heard, and nothing was opened for it: what a graph for lamps is.
 class PhSilentMusicTest : public ::testing::Test {
 protected:
-  static void SetUpTestSuite() {
-    ASSERT_TRUE(PhEngine::instance().initialize());
-  }
-  static void TearDownTestSuite() { PhEngine::instance().finalize(); }
+  void SetUp() override { ASSERT_TRUE(PhEngine::instance().initialize()); }
+  void TearDown() override { PhEngine::instance().finalize(); }
 };
 
 TEST_F(PhSilentMusicTest, TheBeatGoesOnWhereNothingIsHeard) {
@@ -1326,6 +1327,35 @@ TEST_F(PhSilentMusicTest, TheBeatGoesOnWhereNothingIsHeard) {
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
   }
   EXPECT_GE(position, 0.2);
+  scene.stop();
+  scene.unload();
+}
+
+// A timeline is timed by the mix, which nothing had started.
+TEST_F(PhSilentMusicTest, ATimelineGoesOnWhereNothingIsHeard) {
+  auto *server = PhEngine::instance().findSubsystem<PhAudioServer>();
+  ASSERT_NE(server, nullptr);
+  ASSERT_FALSE(server->isOpened());
+  PhScene3d scene;
+  auto *component = static_cast<PhTimelineComponent3d *>(
+      scene.createNode("Show")->createComponent("TimelineComponent3d"));
+  component->setAutoPlay(false);
+  PhTimeline timeline;
+  timeline.setDuration(60.0);
+  component->setTimeline(timeline);
+  scene.load();
+  scene.start();
+  scene.update(0.01);
+  EXPECT_FALSE(server->isOpened()) << "for one that does not play";
+
+  component->play();
+  const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+  while (component->player().position() < 0.2 &&
+         std::chrono::steady_clock::now() < end) {
+    scene.update(0.01);
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  EXPECT_GE(component->player().position(), 0.2);
   scene.stop();
   scene.unload();
 }

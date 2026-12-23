@@ -189,6 +189,10 @@ bool playingOf(PhObject *owner) {
   return false;
 }
 
+bool recordingOf(PhObject *owner) {
+  return isTimeline(owner) && owner->getProperty("recording").toBool();
+}
+
 double timeOf(PhObject *owner) {
   if (auto *c3 = dynamic_cast<PhTimelineComponent3d *>(owner))
     return c3->time();
@@ -846,8 +850,7 @@ void PhTimelineModel::runAndSnapshot(
       snapshot.time = timeOf(owner);
       snapshot.playing = playingOf(owner);
       snapshot.loop = loopOf(owner);
-      snapshot.recording =
-          isTimeline(owner) && owner->getProperty("recording").toBool();
+      snapshot.recording = recordingOf(owner);
       snapshot.frameRate = static_cast<int>(tl.frameRate());
       snapshot.tempo = tl.tempo();
       snapshot.beatsPerBar = tl.beatsPerBar();
@@ -880,6 +883,34 @@ void PhTimelineModel::runAndSnapshot(
 }
 
 void PhTimelineModel::refresh() { runAndSnapshot({}); }
+
+void PhTimelineModel::follow() {
+  auto rt = runtime();
+  if (!rt)
+    return;
+  // Nothing plays in a scene that stands still, and to ask has it drawn again.
+  if (!_snapshot.recording &&
+      rt->lifecycleSnapshot().sceneState != PhScene::SceneState::Running)
+    return;
+  QPointer<PhTimelineModel> guard(this);
+  rt->postTask([guard, objectId = _objectId, playing = _snapshot.playing,
+                recording = _snapshot.recording](PhScene &scene) {
+    PhObject *owner = findOwner(scene, objectId);
+    if (!owner ||
+        (playingOf(owner) == playing && recordingOf(owner) == recording))
+      return;
+    if (guard)
+      QMetaObject::invokeMethod(
+          guard,
+          [guard]() {
+            if (guard)
+              guard->refresh();
+          },
+          Qt::QueuedConnection);
+  });
+  if (!rt->isThreaded())
+    rt->flush();
+}
 
 QString PhTimelineModel::timecodeAt(double seconds) const {
   const auto rate = static_cast<PhFrameRate>(_snapshot.frameRate);

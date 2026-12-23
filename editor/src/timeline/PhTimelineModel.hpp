@@ -117,6 +117,9 @@ public:
   Q_INVOKABLE void stop();
   Q_INVOKABLE void setRecording(bool recording);
   Q_INVOKABLE void refresh();
+  // Refreshes if it has begun or ended playing or recording: a scene that
+  // starts or stops, a cue and a script do that without the panel.
+  Q_INVOKABLE void follow();
 
   // Authoring (undoable). Track/clip indices are into the published snapshot.
   Q_INVOKABLE void addTrack(int kind, const QString &name);

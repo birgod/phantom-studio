@@ -461,12 +461,13 @@ Rectangle {
     }
     Component.onCompleted: rebuild()
 
-    // While it plays, the playhead is read back from the timeline.
+    // While it plays, the playhead is read back from the timeline; until then
+    // it is asked whether something else has started it.
     Timer {
-        interval: 66
+        interval: timelineModel.playing ? 66 : 250
         repeat: true
-        running: timelineModel.playing && root.visible
-        onTriggered: timelineModel.refresh()
+        running: timelineModel.hasTarget && root.visible
+        onTriggered: timelineModel.playing ? timelineModel.refresh() : timelineModel.follow()
     }
 
     Keys.onPressed: function (event) {
@@ -557,6 +558,7 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             text: timelineModel.playing ? "❚❚" : "▶"
             width: 34
+            horizontalPadding: 0 // the two bars are wider than the triangle
             enabled: timelineModel.hasTarget
             toolTip: "Play / Pause (Space)"
             onClicked: timelineModel.playing ? timelineModel.pause() : timelineModel.play()

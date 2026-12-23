@@ -251,6 +251,27 @@ TEST_F(PhTimelinePanelTest, ATrackIsMarkedAndThenRecordedOn) {
   EXPECT_FALSE(timeline->recording());
 }
 
+TEST_F(PhTimelinePanelTest, WhatStartsAndStopsItElsewhereIsShown) {
+  // As a cue, a script and the scene itself do, which tell the panel nothing.
+  const auto shown = [&](bool playing, bool recording) {
+    return QTest::qWaitFor([&] {
+      runtime->flush();
+      return model.playing() == playing && model.recording() == recording;
+    });
+  };
+  runtime->start();
+  timeline->play();
+  EXPECT_TRUE(shown(true, false));
+  timeline->pause();
+  EXPECT_TRUE(shown(false, false));
+  timeline->setRecording(true);
+  EXPECT_TRUE(shown(false, true));
+  runtime->stop();
+  runtime->flush();
+  ASSERT_FALSE(timeline->recording());
+  EXPECT_TRUE(shown(false, false));
+}
+
 TEST_F(PhTimelinePanelTest, AClipThatPlaysATimelineHasItsSpeedAndAWayIn) {
   auto *part = static_cast<PhTimelineComponent3d *>(
       scene->createNode("Part")->createComponent("TimelineComponent3d"));

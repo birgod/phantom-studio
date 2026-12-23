@@ -99,7 +99,15 @@ void PhTimelineComponent3d::onStart() {
   syncTimelineOverride();
   // The mix clock, so the players it starts are started on their own clock.
   if (auto *audio = PhEngine::instance().findSubsystem<PhAudioServer>()) {
-    _player.setClock([audio] { return audio->mixTime(); });
+    _player.setClock([this, audio] {
+      // It runs once somebody asks for the output, which nobody has where
+      // nothing is heard: a timeline of lamps and moves goes on all the same.
+      if (const double time = audio->mixTime();
+          time > 0.0 || !(_player.isPlaying() || _player.chasing()))
+        return time;
+      audio->outputDevice();
+      return audio->mixTime();
+    });
     _player.setMusic(std::make_shared<PhMusicalTransport>(audio->music()));
   }
   applyChase();
