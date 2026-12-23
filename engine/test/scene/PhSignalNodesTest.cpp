@@ -1398,6 +1398,7 @@ TEST_F(PhSignalPlayingTest, WhatIsRecordedIsWhatWasHeard) {
   ASSERT_EQ(files.size(), 1u);
   std::ifstream file(files[0], std::ios::binary);
   const std::vector<char> bytes((std::istreambuf_iterator<char>(file)), {});
+  file.close(); // Windows removes no file that is open
   PhAudioDecodeResult take;
   ASSERT_TRUE(PhDecodeAudio(reinterpret_cast<const uint8_t *>(bytes.data()),
                             bytes.size(), take));

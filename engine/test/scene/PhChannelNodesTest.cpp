@@ -360,7 +360,7 @@ TEST_F(PhChannelNodesTest, AGraphOfNumbersFromBeforeOpensWithItsWires) {
         port->setDataType("number");
     wire(scene, math, "out", map, "x");
   }
-  const auto file = root / "old.scene";
+  const std::string file = (root / "old.scene").string();
   ASSERT_TRUE(scene.saveToFile(file));
   PhGraphScene opened;
   ASSERT_TRUE(opened.loadFromFile(file));
@@ -412,7 +412,7 @@ TEST_F(PhChannelNodesTest, MergeKeepsTheWiresOfTheInputsThatStay) {
   EXPECT_EQ(merge->inputs()[1]->name(), "in2");
   EXPECT_EQ(scene.graph().connections().front()->toPort(), merge->inputs()[1]);
 
-  const auto file = root / "merge.scene";
+  const std::string file = (root / "merge.scene").string();
   ASSERT_TRUE(scene.saveToFile(file));
   PhGraphScene opened;
   ASSERT_TRUE(opened.loadFromFile(file));

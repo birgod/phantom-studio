@@ -2,6 +2,7 @@
 
 #include "os/PhFilePath.hpp"
 
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -70,8 +71,16 @@ TEST_F(PhZipFileTest, WhatIsNoneGivesNothing) {
   const std::string zip = zipOf("a", std::string(1000, 'x') + "end");
   write(zip.substr(0, zip.size() / 2));
   EXPECT_FALSE(phReadFromZip(path(), "a", 10000));
+  // In what is packed of it: after the second file's header, name and extra.
+  // What comes before tells the time, which may be any bytes.
+  const size_t header = zip.find("PK\x03\x04", 4);
+  ASSERT_NE(header, std::string::npos);
+  const auto number = [&](size_t at) {
+    return static_cast<uint8_t>(zip[at]) +
+           256u * static_cast<uint8_t>(zip[at + 1]);
+  };
   std::string broken = zip;
-  broken[broken.find("a", 60) + 3] ^= 0x55;
+  broken[header + 30 + number(header + 26) + number(header + 28) + 2] ^= 0x55;
   write(broken);
   EXPECT_FALSE(phReadFromZip(path(), "a", 10000));
 }

@@ -26,6 +26,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <numbers>
 #include <string>
 #include <utility>
 
@@ -138,7 +139,7 @@ struct Stage {
 
   // The line through a pixel's middle.
   PhVector3f way(int x, int y) const {
-    const float edge = std::tan(30.0f * float(M_PI) / 180.0f);
+    const float edge = std::tan(30.0f * std::numbers::pi_v<float> / 180.0f);
     const Eigen::Vector3f right = eye->worldMatrix().toEigen().col(0).head<3>();
     const Eigen::Vector3f up = eye->worldMatrix().toEigen().col(1).head<3>();
     const PhVector3f ahead = eye->transform().forward();

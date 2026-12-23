@@ -1,5 +1,6 @@
 #pragma once
 
+#include "common/PhEditorApi.hpp"
 #include <codec/movie/PhMovieCodec.hpp>
 #include <os/PhFilePath.hpp>
 #include <output/PhMovieRenderServer.hpp>
@@ -16,7 +17,7 @@
 // What RenderDialog.qml shows: a movie to render of an open scene, and how the
 // one asked for last goes. Exposed as `render`; the work is
 // PhMovieRenderServer's.
-class PhMovieRenderModel : public QObject {
+class PH_EDITOR_API PhMovieRenderModel : public QObject {
   Q_OBJECT
   // The open scenes that have a picture, by name, and the one rendered.
   Q_PROPERTY(QStringList scenes READ scenes NOTIFY changed)

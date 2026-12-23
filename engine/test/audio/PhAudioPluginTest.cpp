@@ -339,7 +339,7 @@ TEST_F(PhAudioPluginTest, OneThatEndsTheProgramIsLetBe) {
   const auto marked = [&](const std::string &what) {
     const auto mark = PhFilePath::localRoot() / "audio-plugins.running";
     PhEngine::instance().finalize();
-    std::ofstream(mark) << what;
+    std::ofstream(mark, std::ios::binary) << what;
     start();
     server().look();
     settle();

@@ -156,13 +156,16 @@ TEST_F(PhMovieRenderModelTest, TheFileFollowsTheFormatUntilItIsChosen) {
   EXPECT_TRUE(model.file().endsWith("/renders/Wall/Wall.####.png"))
       << model.file().toStdString();
   model.setScene(0);
-  model.setFile("/tmp/take.####.png");
+  // With the drive, where there are any.
+  const QString chosen =
+      QString::fromStdString(PhFilePath::toUtf8(_root / "take"));
+  model.setFile(chosen + ".####.png");
   EXPECT_EQ(model.format(), png);
   model.setScene(1);
-  EXPECT_EQ(model.file(), "/tmp/take.####.png");
-  model.setFile("/tmp/take two");
+  EXPECT_EQ(model.file(), chosen + ".####.png");
+  model.setFile(chosen + " two");
   EXPECT_EQ(model.format(), png);
-  EXPECT_EQ(model.file(), "/tmp/take two.png");
+  EXPECT_EQ(model.file(), chosen + " two.png");
 
   // Written by the project, and read so; a name alone stays in its folder.
   model.setFile("project://renders/first.png");
