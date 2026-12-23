@@ -347,10 +347,16 @@ std::shared_ptr<const PhFontFace> PhPanelPainter::systemFace() {
   // Looked for once: listing what is installed takes a while.
   static const std::shared_ptr<const PhFontFace> found =
       []() -> std::shared_ptr<const PhFontFace> {
+    const std::vector<std::string> installed = PhFontSystem::listFamilies();
     // Ones that also have Japanese first, then whatever there is.
     for (const char *family :
          {"Hiragino Sans", "Yu Gothic UI", "Noto Sans CJK JP", "Noto Sans",
           "Segoe UI", "DejaVu Sans", "Arial", "sans-serif"}) {
+      // One that is not installed is not to be stood in for by another, which
+      // may have no Japanese; that is for the last of them.
+      const std::string_view name = family;
+      if (name != "sans-serif" && !std::ranges::binary_search(installed, name))
+        continue;
       const std::string file = PhFontSystem::resolve(family);
       if (file.empty())
         continue;
