@@ -8,6 +8,8 @@
 - No file over 1 MiB added (CONTRIBUTING.md: large files are linked, not kept).
 - No comment pointing at documents that are not committed (polish/, agents/):
   whoever reads the code cannot open them.
+- No asset type with an icon the editor does not have: it is shown without one,
+  and only the log says so.
 
 Exits 1 when anything fails, after reporting everything.
 """
@@ -20,6 +22,7 @@ import sys
 SOURCE_SUFFIXES = (".c", ".cc", ".cpp", ".h", ".hpp", ".m", ".mm")
 MAX_ADDED_BYTES = 1024 * 1024
 UNCOMMITTED_DOCUMENT = re.compile(r"\b(polish/|agents/[\w-]+\.md)")
+ASSET_ICON = re.compile(r'^HEAD:([^:]+:\d+):.*\bAssetIcon,\s*"([^"]+)"')
 
 
 def git(*args: str) -> str:
@@ -86,6 +89,21 @@ def check_comments(base: str) -> list[str]:
     return errors
 
 
+def check_icons(base: str) -> list[str]:
+    icons = "editor/src/icons"
+    bundled = git("ls-tree", "--name-only", "HEAD", f"{icons}/").split()
+    # Said by types of plugins as well, which no test has all of.
+    said = git("grep", "-n", "PhMeta::AssetIcon,", "HEAD", "--", "engine", "plugins", "editor")
+    errors = []
+    for text in said.splitlines():
+        found = ASSET_ICON.match(text)
+        if found and f"{icons}/{found[2]}.svg" not in bundled:
+            errors.append(
+                f"{found[1]}: no icon '{found[2]}' (run `python tools/icon/add.py {found[2]}`)"
+            )
+    return errors
+
+
 def main() -> int:
     if len(sys.argv) != 2:
         print(__doc__, file=sys.stderr)
@@ -103,6 +121,7 @@ def main() -> int:
         ("format", check_format),
         ("large files", check_large_files),
         ("comments", check_comments),
+        ("icons", check_icons),
     ):
         errors = check(base)
         print(f"{name}: {'ok' if not errors else 'FAILED'}")
