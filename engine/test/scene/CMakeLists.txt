@@ -614,3 +614,39 @@ set_target_properties(PhControlPanelTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhControlPanelTest)
+
+add_executable(PhSnapshotsTest ${CMAKE_CURRENT_SOURCE_DIR}/PhSnapshotsTest.cpp)
+
+target_link_libraries(PhSnapshotsTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhSnapshotsTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhSnapshotsTest)
+
+add_executable(PhDataNodesTest ${CMAKE_CURRENT_SOURCE_DIR}/PhDataNodesTest.cpp)
+
+target_link_libraries(PhDataNodesTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhDataNodesTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhDataNodesTest)
+
+add_executable(PhWirelessTest ${CMAKE_CURRENT_SOURCE_DIR}/PhWirelessTest.cpp)
+
+target_link_libraries(PhWirelessTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhWirelessTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhWirelessTest)

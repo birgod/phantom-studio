@@ -769,6 +769,10 @@ private:
   // this one linked to the property a reference there names.
   void addLinkActions(QMenu &menu, const QString &target, int index,
                       const std::string &property, bool editable);
+  // The part about snapshots: which Snapshots assets of the project remember
+  // this property.
+  void addSnapshotActions(QMenu &menu, const QString &target, int index,
+                          const std::string &property);
   // A value for the row of each selected object, from its own object.
   void setRowValue(const QString &target, int index, const std::string &name,
                    std::function<PhVariant(PhObject &)> valueFor);

@@ -4,6 +4,8 @@
 #include "expression/PhExpressionRunner.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "reflection/PhReflection.hpp"
+#include "resource/control/PhSnapshotsResource.hpp"
+#include "resource/control/PhTableResource.hpp"
 #include "resource/control/PhVariablesResource.hpp"
 #include "scene/PhCameraFeed.hpp"
 #include "scene/PhSceneSettings.hpp"
@@ -72,6 +74,8 @@ void PhScene::start() {
   }
   _impl->sceneState = SceneState::Running;
   PhVariablesResource::sceneStarted();
+  PhTableResource::sceneStarted();
+  PhSnapshotsResource::sceneStarted();
   _impl->expressions.start([this] { return expressionObjects(); });
   onSceneStart();
 }
@@ -85,6 +89,8 @@ void PhScene::stop() {
   _impl->expressions.stop();
   _impl->sceneState = SceneState::Stopped;
   PhVariablesResource::sceneStopped();
+  PhTableResource::sceneStopped();
+  PhSnapshotsResource::sceneStopped();
 }
 
 void PhScene::update(double deltaTime) {
@@ -96,6 +102,9 @@ void PhScene::update(double deltaTime) {
 
 void PhScene::step(double deltaTime) {
   onSceneUpdate(deltaTime);
+  // After the graphs, so that one just recalled is on its way this frame.
+  if (_impl->sceneState != SceneState::Stopped)
+    PhSnapshotsResource::step([this] { return collectObjects(); });
   // Last: what a graph, a script or a timeline put in the same property gives
   // way, and what they put in others is read as it now is.
   if (_impl->sceneState != SceneState::Stopped)

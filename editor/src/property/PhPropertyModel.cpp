@@ -85,6 +85,8 @@
 #include <resource/animation/PhAnimationClipResource.hpp>
 #include <resource/audio/PhAudioClipResource.hpp>
 #include <resource/control/PhControlPanelResource.hpp>
+#include <resource/control/PhSnapshotsResource.hpp>
+#include <resource/control/PhTableResource.hpp>
 #include <resource/control/PhVariablesPresetResource.hpp>
 #include <resource/control/PhVariablesResource.hpp>
 #include <resource/particle/PhParticleResource.hpp>
@@ -3291,6 +3293,16 @@ void PhPropertyModel::setResourceProperty(const QString &name,
   PhVariant phValue;
   auto *prop = phResolveAndConvert(_resource.get(), name.toStdString(),
                                    phPlainQmlValue(value), phValue);
+  // Nor are these edited: which snapshot the buttons are about, and what a
+  // table is now.
+  if (prop && prop->meta(PhMeta::Transient) &&
+      (dynamic_cast<PhSnapshotsResource *>(_resource.get())
+           ? prop->name() != "remembers"
+           : dynamic_cast<PhTableResource *>(_resource.get()) != nullptr)) {
+    _resource->setProperty(prop->name(), phValue);
+    refreshFromResourceLocalEdit();
+    return;
+  }
   if (!prop)
     return;
   applyResourceProperty(_resource.get(), name.toStdString(), phValue);
@@ -7150,8 +7162,10 @@ void PhPropertyModel::showPropertyMenu(const QString &target, int index,
     }
   }
   addLinkActions(*menu, target, index, property, editable);
-  if (editable)
+  if (editable) {
     addExpressionActions(*menu, target, index, property);
+    addSnapshotActions(*menu, target, index, property);
+  }
   menu->popup(QCursor::pos());
 }
 
@@ -7230,6 +7244,46 @@ void PhPropertyModel::addExpressionActions(QMenu &menu, const QString &target,
       setExpression(target, index, QString::fromStdString(choice.key),
                     QString::fromStdString(choice.start));
     });
+}
+
+void PhPropertyModel::addSnapshotActions(QMenu &menu, const QString &target,
+                                         int index,
+                                         const std::string &property) {
+  const auto where = rowTarget(target, index);
+  const auto runtime = runtimeForSceneId(_sceneId);
+  auto *assets = PhEditor::engine().findSubsystem<PhAssetServer>();
+  if (!where || !runtime || !assets)
+    return;
+  const auto paths = assets->assetPathsOfType("SnapshotsResource");
+  if (paths.empty())
+    return;
+  std::string objectId;
+  runtime->runTaskSync([&](PhScene &scene) {
+    if (const PhObject *object = where(scene))
+      objectId = object->id();
+  });
+  // One inside another, which no snapshot names.
+  if (objectId.empty() ||
+      !PhExpression("@[" + objectId + "]." + property).onlyReference())
+    return;
+  menu.addSeparator();
+  QMenu *sub = menu.addMenu(tr("Remember in Snapshots"));
+  for (const std::string &path : paths) {
+    const auto snapshots =
+        std::dynamic_pointer_cast<PhSnapshotsResource>(assets->openAsset(path));
+    if (!snapshots)
+      continue;
+    QAction *action = sub->addAction(QString::fromStdString(snapshots->name()));
+    action->setCheckable(true);
+    action->setChecked(snapshots->isRemembered(objectId, property));
+    connect(action, &QAction::triggered, this,
+            [snapshots, objectId, property](bool remember) {
+              if (remember)
+                snapshots->remember(objectId, property);
+              else
+                snapshots->forget(objectId, property);
+            });
+  }
 }
 
 void PhPropertyModel::addLinkActions(QMenu &menu, const QString &target,

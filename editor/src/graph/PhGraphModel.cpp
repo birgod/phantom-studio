@@ -160,6 +160,17 @@ QString previewKeyFor(const std::string &sceneId, const std::string &nodeId) {
   return QStringLiteral("graph/%1/%2")
       .arg(QString::fromStdString(sceneId), QString::fromStdString(nodeId));
 }
+// What a node says of how it is, when it has a status of that kind.
+PhDiagnostic statusOf(const PhGraphNode &node) {
+  PhTypeInfo *type = node.typeInfo();
+  const PhPropertyInfo *status = type ? type->findProperty("status") : nullptr;
+  if (!status)
+    return {};
+  const PhVariant now = status->getValue(&const_cast<PhGraphNode &>(node));
+  const auto said = now.getAs<PhDiagnostic>();
+  return said ? *said : PhDiagnostic();
+}
+
 } // namespace
 
 PhGraphModel::PhGraphModel(QObject *parent) : QObject(parent) {
@@ -1541,16 +1552,7 @@ QVariantList buildNodeSnapshot(PhGraphContainer &container) {
     m["isStartable"] = started && started->runsApart();
     const auto *each = dynamic_cast<PhForEachNode *>(n);
     m["isEach"] = each != nullptr;
-    const auto *group = dynamic_cast<PhGroupNode *>(n);
-    const auto *voices = dynamic_cast<PhVoicesNode *>(n);
-    const auto *formula = dynamic_cast<PhExpressionNode *>(n);
-    const PhDiagnostic status = part      ? part->status()
-                                : each    ? each->status()
-                                : machine ? machine->status()
-                                : group   ? group->status()
-                                : voices  ? voices->status()
-                                : formula ? formula->status()
-                                          : PhDiagnostic();
+    const PhDiagnostic status = statusOf(*n);
     m["problem"] = status.severity == PhSeverity::Error ||
                            status.severity == PhSeverity::Warning
                        ? QString::fromStdString(status.message)

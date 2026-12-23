@@ -8,6 +8,7 @@
 #include "graph/PhSignalExpressionCompiler.hpp"
 #include "graph/PhSignalExpressionNode.hpp"
 #include "graph/PhSignalGraphNode.hpp"
+#include "graph/nodes/flow/PhWirelessNodes.hpp"
 #include "graph/nodes/music/PhVoicesNode.hpp"
 #include "graph/nodes/signal/PhSignalOutputNode.hpp"
 
@@ -95,6 +96,16 @@ enum class Within {
   Voices,
 };
 
+// Whether a sound leaves or enters it, or a group in it, by no pin.
+bool hasWireless(const PhGraphContainer &contents) {
+  return std::ranges::any_of(contents.nodes(), [](const PhGraphNode *node) {
+    if (const auto *wireless = dynamic_cast<const PhWirelessNode *>(node))
+      return wireless->isSound();
+    const auto *group = dynamic_cast<const PhContainerNode *>(node);
+    return group && !group->runsApart() && hasWireless(group->container());
+  });
+}
+
 Within withinOf(const PhContainerNode &group) {
   if (dynamic_cast<const PhVoicesNode *>(&group))
     return Within::Voices;
@@ -103,7 +114,7 @@ Within withinOf(const PhContainerNode &group) {
   if (!hasPin(group, isSignalPort) || hasPin(group, isEventPort))
     return Within::Spliced;
 
-  bool isArithmetic = true;
+  bool isArithmetic = !hasWireless(group.container());
   bool givesByNode = false;
   for (PhGraphNode *node : group.container().nodes()) {
     if (const auto *inside = dynamic_cast<PhContainerNode *>(node)) {
@@ -217,8 +228,9 @@ private:
   // From an input to all that is wired to it.
   std::map<const PhGraphPort *, std::vector<const PhGraphPort *>> _wires;
   // From a pin on one side of a spliced group's edge to the one on the other
-  // whose wires feed it.
-  std::map<const PhGraphPort *, const PhGraphPort *> _across;
+  // whose wires feed it, and from a Receive to its Sends.
+  std::map<const PhGraphPort *, std::vector<const PhGraphPort *>> _across;
+  std::vector<PhGraphNode *> _wireless;
 
   void collect(const PhGraphContainer &container, uint64_t within) {
     for (PhGraphNode *node : container.nodes()) {
@@ -232,15 +244,17 @@ private:
           if (!isSignalPort(outside) && !isEventPort(outside))
             continue;
           if (slot.direction == PhGraphPortDirection::Input)
-            _across[inside] = outside;
+            _across[inside] = {outside};
           else
-            _across[outside] = inside;
+            _across[outside] = {inside};
         }
         collect(group->container(), std::max<uint64_t>(1, key));
       } else if (dynamic_cast<PhSignalGraphNode *>(node) ||
                  asSignalGroup(node)) {
         _nodes.push_back(node);
         _keys[node] = key;
+      } else if (dynamic_cast<PhWirelessNode *>(node)) {
+        _wireless.push_back(node);
       }
     }
     for (PhGraphConnection *conn : container.connections()) {
@@ -261,7 +275,8 @@ private:
       return;
     for (const PhGraphPort *from : wired->second) {
       if (const auto across = _across.find(from); across != _across.end()) {
-        follow(across->second, link, seen, faces);
+        for (const PhGraphPort *each : across->second)
+          follow(each, link, seen, faces);
         continue;
       }
       if (const auto face = faces.find(from); face != faces.end()) {
@@ -277,6 +292,9 @@ private:
       }
       _links.push_back(link);
     }
+    // Only a way back to itself is not followed twice: what two Receives bring
+    // to one input is there twice.
+    seen.erase(port);
   }
 
 public:
@@ -285,6 +303,10 @@ public:
   explicit Patch(const PhGraphContainer &container,
                  const PhContainerNode *face = nullptr) {
     collect(container, 0);
+    for (const auto &[receive, sends] : phWirelessLinks(_wireless))
+      if (receive->isSound())
+        for (const PhWirelessNode *send : sends)
+          _across[receive->pin()].push_back(send->pin());
 
     std::map<const PhGraphPort *, int> faces;
     if (face)
@@ -396,6 +418,11 @@ uint64_t phSignalChainSignature(const PhGraphContainer &container) {
       seed = hashInto(seed, node->id());
       seed = hashInto(seed, static_cast<uint64_t>(roleOf(node)));
       seed = hashInto(seed, signal->processorSignature());
+      continue;
+    }
+    if (const auto *wireless = dynamic_cast<PhWirelessNode *>(node)) {
+      if (wireless->isSound())
+        seed = hashInto(hashInto(seed, node->id()), wireless->channel());
       continue;
     }
     // An edit anywhere inside a group is another program, which the same walk

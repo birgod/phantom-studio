@@ -768,6 +768,9 @@ type Graph.CameraFromPointsNode : GraphNode
   property tolerance: float
 type Graph.CameraSensorNode : SensorNode
   constructor()
+type Graph.ChangeTextNode : GraphNode
+  constructor()
+  property operation: TextChange
 type Graph.ChangedNode : GraphNode
   constructor()
   property threshold: double
@@ -793,6 +796,13 @@ type Graph.ClockNode : GraphNode
   constructor()
   method everyOptions() -> string
   property every: string
+type Graph.CollectNode : GraphNode
+  constructor()
+  property collect: Collect
+  property size: int
+type Graph.CombineListsNode : GraphNode
+  constructor()
+  property operation: ListCombination
 type Graph.CompareNode : GraphNode
   constructor()
   property epsilon: double
@@ -829,6 +839,12 @@ type Graph.CountCrossingsNode : GraphNode
   property margin: float
   property minHits: int
   property minShare: float
+type Graph.CounterNode : GraphNode
+  constructor()
+  property atEnd: CounterEnd
+  property from: double
+  property limited: bool
+  property to: double
 type Graph.Cue
   constructor()
   property autoNext: bool
@@ -908,11 +924,19 @@ type Graph.DetectPeopleNode : AsyncGraphNode
   property maxPeople: int
   property model: Ref<ModelResource>
   property threshold: float
+type Graph.DictionaryMembersNode : GraphNode
+  constructor()
+  property members: List<string>
+type Graph.DictionaryToListsNode : GraphNode
+  constructor()
 type Graph.DoNNode : GraphNode
   constructor()
   property blockedCount: unsigned long [readonly]
   property pulseCount: unsigned long [readonly]
   property resetCount: unsigned long [readonly]
+type Graph.EditListNode : GraphNode
+  constructor()
+  property operation: ListEdit
 type Graph.EmbedNode : RequestGraphNode
   constructor()
 type Graph.EmbedderNode : GraphNode [abstract]
@@ -961,6 +985,11 @@ type Graph.FaceSensorNode : SensorNode
 type Graph.FailNode : GraphNode
   constructor()
   property message: string
+type Graph.FindInListNode : GraphNode
+  constructor()
+  property key: string
+type Graph.FindTextNode : TextSearchNode
+  constructor()
 type Graph.FlipFlopNode : GraphNode
   constructor()
   property aCount: unsigned long [readonly]
@@ -1291,8 +1320,15 @@ type Graph.IntegrateNode : GraphNode
   property max: double
   property min: double
   property start: double
+type Graph.JoinTextNode : GraphNode
+  constructor()
+  property separator: string
 type Graph.JsonGetNode : GraphNode
   constructor()
+  property path: string
+type Graph.JsonSetNode : GraphNode
+  constructor()
+  property operation: JsonEdit
   property path: string
 type Graph.KeyboardNode : GraphNode
   constructor()
@@ -1317,6 +1353,22 @@ type Graph.LfoNode : GraphNode
   property spread: double
   property startPhase: double
   property waveform: SignalWaveform
+type Graph.ListFormulaNode : GraphNode
+  constructor()
+  property expression: string
+  property result: ListFormulaResult
+  property status: Diagnostic [readonly]
+type Graph.ListItemNode : GraphNode
+  constructor()
+  property outside: ListOutside
+type Graph.ListNode : GraphNode
+  constructor()
+  property key: string
+  property operation: ListOperation
+type Graph.ListStatisticsNode : GraphNode
+  constructor()
+type Graph.ListsToDictionaryNode : GraphNode
+  constructor()
 type Graph.LlmNode : RequestGraphNode
   constructor()
   property prompt: string
@@ -1336,6 +1388,12 @@ type Graph.MailReceiveNode : GraphNode
   property from: List<string>
   property mailbox: Ref<MailboxResource>
   property subjectContains: string
+type Graph.MakeDictionaryNode : GraphNode
+  constructor()
+  property members: List<string>
+type Graph.MakeListNode : GraphNode
+  constructor()
+  property items: int
 type Graph.ManualTriggerNode : GraphNode
   constructor()
   property pulseCount: unsigned long [readonly]
@@ -1380,6 +1438,9 @@ type Graph.MergeChannelsNode : GraphNode
   constructor()
   property inputNames: string
   property status: Diagnostic [readonly]
+type Graph.MergeDictionariesNode : GraphNode
+  constructor()
+  property deep: bool
 type Graph.MetronomeNode : RhythmNode
   constructor()
   property barNote: int
@@ -1451,6 +1512,8 @@ type Graph.NotesToSignalNode : GraphNode
 type Graph.NotesToTriggerNode : GraphNode
   constructor()
   property note: int
+type Graph.NumberRangeNode : GraphNode
+  constructor()
 type Graph.ObjectOscSendNode : GraphNode
   constructor()
   property address: string
@@ -1526,6 +1589,10 @@ type Graph.OscSendNode : GraphNode
 type Graph.PackBinaryNode : GraphNode
   constructor()
   property format: string
+type Graph.PickNode : GraphNode
+  constructor()
+  property order: PickOrder
+  property seed: int
 type Graph.PinNode : GraphNode
   property device: Ref<SensorSourceResource>
 type Graph.PixelToPlaneNode : GraphNode
@@ -1569,12 +1636,18 @@ type Graph.RandomNode : GraphNode
   constructor()
   property lastValue: double [readonly]
   property pulseCount: unsigned long [readonly]
+type Graph.RandomWalkNode : GraphNode
+  constructor()
+  property seed: int
+  property whole: bool
 type Graph.RangeSensorNode : SensorNode
   constructor()
 type Graph.RateNode : GraphNode
   constructor()
   property window: double [s]
 type Graph.ReadMailNode : GraphNode
+  constructor()
+type Graph.ReceiveNode : WirelessNode
   constructor()
 type Graph.RegisterPointCloudsNode : AsyncGraphNode
   constructor()
@@ -1588,6 +1661,12 @@ type Graph.RenameChannelsNode : GraphNode
   property from: string
   property status: Diagnostic [readonly]
   property to: string
+type Graph.RepeatNode : GraphNode
+  constructor()
+  property interval: double [s]
+type Graph.ReplaceTextNode : TextSearchNode
+  constructor()
+  property replacement: string
 type Graph.RequestGraphNode : AsyncGraphNode [abstract]
   property attempts: int [readonly]
   property retries: int
@@ -1640,6 +1719,8 @@ type Graph.SendMailNode : GraphNode
   property imageFormat: MailImageFormat
   property imageName: string
   property mailer: Ref<MailSenderResource>
+type Graph.SendNode : WirelessNode
+  constructor()
 type Graph.SensorNode : GraphNode
   method sensorOptions() -> string
   property device: Ref<SensorSourceResource>
@@ -1869,6 +1950,14 @@ type Graph.SignalStateVariableNode : GraphNode
   property resonance: float
 type Graph.SignalSubtractNode : GraphNode
   constructor()
+type Graph.SignalTableNode : GraphNode
+  constructor()
+  method columnOptions() -> string [reads]
+  property column: string
+  property smooth: bool
+  property status: Diagnostic [readonly]
+  property table: Ref<TableResource>
+  property wrap: bool
 type Graph.SignalTanhNode : GraphNode
   constructor()
 type Graph.SignalThresholdNode : GraphNode
@@ -1900,6 +1989,11 @@ type Graph.SpiNode : PinNode
   property chipSelect: int
   property mode: int
   property speed: int
+type Graph.SplitTextNode : GraphNode
+  constructor()
+  property keepEmpty: bool
+  property separator: string
+  property trim: bool
 type Graph.SplitVec2Node : GraphNode
   constructor()
 type Graph.SpringNode : GraphNode
@@ -1934,6 +2028,21 @@ type Graph.SwitchNode : GraphNode
   constructor()
   property lastIndex: int [readonly]
   property pulseCount: unsigned long [readonly]
+type Graph.TableCurveNode : GraphNode
+  constructor()
+  method columnOptions() -> string [reads]
+  property between: TableBetween
+  property status: Diagnostic [readonly]
+  property table: Ref<TableResource>
+  property xColumn: string
+  property yColumn: string
+type Graph.TableRowNode : GraphNode
+  constructor()
+  method columnOptions() -> string [reads]
+  property by: string
+  property column: string
+  property status: Diagnostic [readonly]
+  property table: Ref<TableResource>
 type Graph.TcpClientNode : GraphNode
   constructor()
   property address: string
@@ -1955,6 +2064,13 @@ type Graph.TensorToImageNode : GraphNode
 type Graph.TextNode : GraphNode
   constructor()
   property text: string
+type Graph.TextPartNode : GraphNode
+  constructor()
+type Graph.TextSearchNode : GraphNode
+  property find: string
+  property ignoreCase: bool
+  property regularExpression: bool
+  property status: Diagnostic [readonly]
 type Graph.TextToSpeechNode : AsyncGraphNode
   constructor()
   property whenBusy: SpeechWhenBusy
@@ -2144,6 +2260,18 @@ type Graph.WhenNode : GraphNode
   property holdTime: double [s]
   property releaseTime: double [s]
   property toggle: bool
+type Graph.WirelessNode : GraphNode [abstract]
+  method channelOptions() -> string [reads]
+  property carries: WirelessKind
+  property channel: string
+  property status: Diagnostic [readonly]
+type Graph.WriteTableNode : GraphNode
+  constructor()
+  method columnOptions() -> string [reads]
+  property by: string
+  property column: string
+  property operation: TableEdit
+  property table: Ref<TableResource>
 type Input.GamepadInfo
   constructor()
   property hasLight: bool
@@ -3973,6 +4101,26 @@ type Resource.SlamResource : ProcessorResource
   property surfaceMethod: string
   property tracking: bool [readonly] [transient]
   property useImu: bool
+type Resource.SnapshotsResource : Resource
+  constructor()
+  method forget(objectId: string, property: string) -> void
+  method morph(position: double) -> void
+  method nameOptions() -> string [reads]
+  method names() -> List<string> [reads]
+  method recall(name: string, seconds: double = default, easing: TweenEasing = default) -> void
+  method recallSelected() -> void
+  method remember(objectId: string, property: string) -> void
+  method remove(name: string) -> void
+  method removeSelected() -> void
+  method rename(name: string, to: string) -> void
+  method store(name: string) -> bool
+  method storeSelected() -> void
+  property fade: double [s] [transient]
+  property items: List<string>
+  property remembers: List<string> [transient]
+  property selected: string [transient]
+  property snapshots: Variant
+  property status: Diagnostic [readonly] [transient]
 type Resource.SphereMesh3dResource : PrimitiveMesh3dResource
   constructor()
   property radius: float
@@ -4041,6 +4189,25 @@ type Resource.SystemFontResource : FontResource
   method styleOptions() -> string
   property family: string
   property style: string
+type Resource.TableResource : Resource
+  constructor()
+  method addRow(values: Variant) -> long
+  method clear() -> void
+  method columnOptions() -> string [reads]
+  method columns() -> List<string> [reads]
+  method find(column: string, value: Variant) -> long [reads]
+  method keep() -> void
+  method removeRow(row: long) -> void
+  method reset() -> void
+  method row(row: long) -> Variant [reads]
+  method setRow(row: long, values: Variant) -> void
+  method setValue(row: long, column: string, value: Variant) -> void
+  method value(row: long, column: string) -> Variant [reads]
+  property current: string [transient]
+  property live: bool [readonly] [transient]
+  property resetWhenStopped: bool
+  property rowCount: long [readonly] [transient]
+  property table: string
 type Resource.TestPatternResource : TextureResource
   constructor()
   method next() -> void
@@ -5815,10 +5982,25 @@ type SceneGraph.KinematicsNode : GraphNode
 type SceneGraph.LineCrossingsNode : GraphNode
   constructor()
   property line: string
+type SceneGraph.MorphSnapshotsNode : GraphNode
+  constructor()
+  property snapshots: Ref<SnapshotsResource>
+type SceneGraph.RecallSnapshotNode : GraphNode
+  constructor()
+  method snapshotOptions() -> string [reads]
+  property duration: double [s]
+  property easing: TweenEasing
+  property snapshot: string
+  property snapshots: Ref<SnapshotsResource>
 type SceneGraph.SetPropertyNode : GraphNode
   constructor()
   property property: string
   property targetId: string
+type SceneGraph.StoreSnapshotNode : GraphNode
+  constructor()
+  method snapshotOptions() -> string [reads]
+  property snapshot: string
+  property snapshots: Ref<SnapshotsResource>
 type SceneGraph.TimecodeGeneratorNode : GraphNode
   constructor()
   property artNetHost: string
@@ -6092,12 +6274,14 @@ enum CameraAntiAliasing: None=0 FXAA=1 MSAA2x=2 MSAA4x=3 MSAA8x=4
 enum CameraSourceFitMode: Fill=0 Fit=1 Stretch=2
 enum CameraSourceResolutionMode: Camera=0 Layer=1
 enum ChannelMatch: Position=0 Name=1
+enum Collect: Groups=0 Latest=1
 enum CollisionShapeType: Box=0 Sphere=1 Capsule=2 Cylinder=3 Ellipsoid=4 Plane=5 ConvexHull=6 TriangleMesh=7 HeightField=8
 enum ColorMode: Attribute=0 Constant=1 Intensity=2 Height=3
 enum CompareOperation: Greater=0 Less=1 GreaterEqual=2 LessEqual=3 Equal=4 NotEqual=5 ApproximatelyEqual=6 ApproximatelyNotEqual=7
 enum ComponentFlag [flags]: EditorOnly=1
 enum ContainerType: Sequential=0 Associative=1 Set=2
 enum ConversationStoreKind: Memory=0 File=1 Database=2
+enum CounterEnd: Wrap=0 Stop=1 Bounce=2
 enum DatabaseLocation: Project=0 UserData=1
 enum DetectionMerge: NMS=0 SoftNMS=1 WBF=2
 enum DetectionTrackerMethod: ByteTrack=0 OCSORT=1 BoTSORT=2
@@ -6138,6 +6322,7 @@ enum ImageBlendMode: Normal=0 Add=1 Multiply=2 Screen=3
 enum InputScope: View=0 Application=1 System=2
 enum IntegrateLimit: None=0 Clamp=1 Loop=2 PingPong=3
 enum Joint2dType: Revolute=0 Prismatic=1 Distance=2 Weld=3 Wheel=4
+enum JsonEdit: Set=0 Append=1 Remove=2
 enum Key: None=0 A=4 B=5 C=6 D=7 E=8 F=9 G=10 H=11 I=12 J=13 K=14 L=15 M=16 N=17 O=18 P=19 Q=20 R=21 S=22 T=23 U=24 V=25 W=26 X=27 Y=28 Z=29 Digit1=30 Digit2=31 Digit3=32 Digit4=33 Digit5=34 Digit6=35 Digit7=36 Digit8=37 Digit9=38 Digit0=39 Enter=40 Escape=41 Backspace=42 Tab=43 Space=44 Minus=45 Equal=46 BracketLeft=47 BracketRight=48 Backslash=49 Semicolon=51 Quote=52 Backquote=53 Comma=54 Period=55 Slash=56 CapsLock=57 F1=58 F2=59 F3=60 F4=61 F5=62 F6=63 F7=64 F8=65 F9=66 F10=67 F11=68 F12=69 PrintScreen=70 ScrollLock=71 Pause=72 Insert=73 Home=74 PageUp=75 Delete=76 End=77 PageDown=78 ArrowRight=79 ArrowLeft=80 ArrowDown=81 ArrowUp=82 NumLock=83 NumpadDivide=84 NumpadMultiply=85 NumpadSubtract=86 NumpadAdd=87 NumpadEnter=88 Numpad1=89 Numpad2=90 Numpad3=91 Numpad4=92 Numpad5=93 Numpad6=94 Numpad7=95 Numpad8=96 Numpad9=97 Numpad0=98 NumpadDecimal=99 IntlBackslash=100 ContextMenu=101 NumpadEqual=103 F13=104 F14=105 F15=106 F16=107 F17=108 F18=109 F19=110 F20=111 F21=112 F22=113 F23=114 F24=115 Help=117 AudioVolumeMute=127 AudioVolumeUp=128 AudioVolumeDown=129 NumpadComma=133 IntlRo=135 KanaMode=136 IntlYen=137 Convert=138 NonConvert=139 Lang1=144 Lang2=145 ControlLeft=224 ShiftLeft=225 AltLeft=226 MetaLeft=227 ControlRight=228 ShiftRight=229 AltRight=230 MetaRight=231 MediaTrackNext=267 MediaTrackPrevious=268 MediaStop=269 MediaPlayPause=271
 enum KeyInterp: Constant=0 Linear=1 Bezier=2 Auto=3
 enum KinematicJointType: Fixed=0 Revolute=1 Prismatic=2 Ball=3
@@ -6145,6 +6330,11 @@ enum LensDistortion: None=0 BrownConrady=1 InverseBrownConrady=2 KannalaBrandt4=
 enum LensModel: Radial2=0 Radial3=1 Rational=2 Fisheye=3
 enum LidarInput: Network=0 Capture=1
 enum LightType: Directional=0 Point=1 Spot=2
+enum ListCombination: Join=0 Interleave=1 Pair=2 Union=3 Intersection=4 Difference=5
+enum ListEdit: Set=0 Insert=1 Append=2 Remove=3
+enum ListFormulaResult: Map=0 Keep=1
+enum ListOperation: First=0 Last=1 Skip=2 EveryNth=3 Rotate=4 Repeat=5 Group=6 Reverse=7 Sort=8 SortDescending=9 Shuffle=10 Unique=11 Flatten=12 Compact=13
+enum ListOutside: Nothing=0 Clamp=1 Wrap=2
 enum MailAfterTaking: MarkSeen=0 Move=1 Leave=2
 enum MailImageFormat: Jpeg=0 Png=1
 enum MailPreset: Custom=0 Gmail=1 Outlook=2 iCloud=3 Yahoo=4 SendGrid=5 Resend=6 Mailgun=7 Postmark=8
@@ -6192,6 +6382,7 @@ enum PhysicsJointType: Fixed=0 Hinge=1 Slider=2 Ball=3 Generic6Dof=4
 enum PhysicsLockFlag: None=0 PositionX=1 PositionY=2 PositionZ=4 RotationX=8 RotationY=16 RotationZ=32
 enum PhysicsTendonAttachmentType: Point=0 GeometryWrap=1 Spool=2
 enum PhysicsTendonTensionReference: Mean=0 First=1 Last=2
+enum PickOrder: Any=0 NotTwice=1 Shuffled=2
 enum PinDirection: Input=0 Output=1
 enum PinDrive: PushPull=0 OpenDrain=1 OpenSource=2
 enum PinEdge: None=0 Rising=1 Falling=2 Both=3
@@ -6203,6 +6394,7 @@ enum PluginState: Discovered=0 Disabled=1 Unsupported=2 Incompatible=3 Unresolve
 enum PointCloudEncoding: Raw=0 PointCloud2=1 Pcd=2
 enum PointShape: Square=0 Round=1 Cube=2
 enum PointSizeUnit: Pixels=0 Metres=1
+enum PresetMorphMode: Position=0 Weights=1
 enum ProcedureState: NotReady=0 Ready=1 Done=2
 enum ProjectionType: Perspective=0 Orthographic=1
 enum ProjectorBlendMode: Normal=0 Additive=1 Multiply=2
@@ -6251,10 +6443,13 @@ enum SpectrumScale: Loudness=0 Amplitude=1
 enum SpeechWhenBusy: Queue=0 Interrupt=1
 enum SplineInterpolation: Linear=0 Bezier=1 CatmullRom=2 Monotone=3
 enum SqlAccess: Read=0 Write=1
+enum TableBetween: Step=0 Linear=1 Smooth=2
+enum TableEdit: SetValue=0 SetRow=1 AddRow=2 RemoveRow=3 Clear=4 Reset=5
 enum TensorLayout: NCHW=1 NHWC=2
 enum TestPatternArea: All=0 TopLeft=1 TopRight=2 BottomLeft=3 BottomRight=4
 enum TestPatternKind: Black=0 White=1 GrayCode=2 CircleGrid=3 Color=4 Crosshair=5
 enum TextAlign: Left=0 Center=1 Right=2
+enum TextChange: Uppercase=0 Lowercase=1 Capitalize=2 Trim=3 Reverse=4
 enum TextEncoding: None=0 Url=1 Json=2 Html=3
 enum TextureFilter: Nearest=0 Linear=1
 enum TextureWrap: Repeat=0 ClampToEdge=1 MirroredRepeat=2
@@ -6278,6 +6473,7 @@ enum WarpScanFit: CameraView=0 ModelUv=1
 enum WebhookFormat: Json=0 Slack=1 Discord=2
 enum WebhookReply: Immediately=0 FromGraph=1
 enum WebhookScheme: None=0 Token=1 Hmac=2 StandardWebhooks=3 GitHub=4 Slack=5 Stripe=6 Line=7 Shopify=8
+enum WirelessKind: Value=0 Pulse=1 Signal=2 Notes=3
 enum ZoneShape: Box=0 Cylinder=1
 enum ZoneUse: Include=0 Exclude=1
 module CV
@@ -6443,6 +6639,9 @@ node CameraSensorNode
   output image: image
   output received: exec
   output timestamp: number
+node ChangeTextNode
+  input text: string
+  output text: string
 node ChangedNode
   input value: any
   output changed: exec
@@ -6472,6 +6671,18 @@ node ClockNode
   output position: number
   output tempo: number
   output ticked: exec
+node CollectNode
+  input in: exec
+  input reset: exec
+  input value: any
+  output count: number
+  output full: exec
+  output list: json
+  output out: exec
+node CombineListsNode
+  input a: any
+  input b: any
+  output list: json
 node CompareNode
   input a: any
   input b: any
@@ -6502,6 +6713,13 @@ node CountCrossingsNode
   output label: string
   output net: number
   output summary: string
+node CounterNode
+  input in: exec
+  input reset: exec
+  input step: number
+  output end: exec
+  output out: exec
+  output value: number
 node CueListNode
   input cue: any
   input go: exec
@@ -6572,11 +6790,23 @@ node DetectPeopleNode
   output image: image
   output mask: image
   output people: tensor
+node DictionaryMembersNode
+  input dictionary: json
+node DictionaryToListsNode
+  input dictionary: json
+  output count: number
+  output names: json
+  output values: json
 node DoNNode
   input count: number
   input in: exec
   input reset: exec
   output out: exec
+node EditListNode
+  input index: number
+  input list: any
+  input value: any
+  output list: json
 node EmbedNode
   input embedder: embedder
   input text: string
@@ -6634,6 +6864,20 @@ node FaceSensorNode
 node FailNode
   input in: exec
   output failed: exec
+node FindInListNode
+  input list: any
+  input value: any
+  output count: number
+  output found: bool
+  output index: number
+  output item: any
+node FindTextNode
+  input text: string
+  output all: json
+  output found: bool
+  output groups: json
+  output index: number
+  output match: string
 node FlipFlopNode
   input in: exec
   input reset: exec
@@ -6824,10 +7068,18 @@ node InverseKinematicsNode
   output positionError: number
   output reached: bool
   output rotationError: number
+node JoinTextNode
+  input list: any
+  output text: string
 node JsonGetNode
   input json: json
   output found: bool
   output value: any
+node JsonSetNode
+  input json: json
+  input value: any
+  output done: bool
+  output json: json
 node KeyboardNode
   output down: bool
   output key: string
@@ -6864,6 +7116,32 @@ node LineCrossingsNode
   output forwardCount: number
   output id: number
   output label: string
+node ListFormulaNode
+  input list: any
+  output list: json
+node ListItemNode
+  input index: number
+  input list: any
+  output found: bool
+  output item: any
+node ListNode
+  input count: number
+  input list: any
+  output list: json
+  output rest: json
+node ListStatisticsNode
+  input list: any
+  output count: number
+  output deviation: number
+  output max: number
+  output mean: number
+  output median: number
+  output min: number
+  output sum: number
+node ListsToDictionaryNode
+  input names: any
+  input values: any
+  output dictionary: json
 node LlmNode
   input conversation: chatMemory
   input model: chatModel
@@ -6895,6 +7173,12 @@ node MailReceiveNode
   output subject: string
   output text: string
   output waiting: number
+node MakeDictionaryNode
+  output dictionary: json
+node MakeListNode
+  input 1: any
+  input 2: any
+  output list: json
 node ManualTriggerNode
   output fired: exec
 node MapNode
@@ -6943,6 +7227,10 @@ node MergeChannelsNode
   input in1: channels
   input in2: channels
   output out: channels
+node MergeDictionariesNode
+  input a: json
+  input b: json
+  output dictionary: json
 node MetronomeNode
   output notes: events
 node MicrophoneNode
@@ -6955,6 +7243,9 @@ node MjpegServerNode
 node ModelInferNode
 node MorphPresetsNode
   input position: vec2
+node MorphSnapshotsNode
+  input position: number
+  output error: string
 node MouseNode
   output delta: vec2
   output down: bool
@@ -6999,6 +7290,11 @@ node NotesToTriggerNode
   output pressed: exec
   output released: exec
   output velocity: number
+node NumberRangeNode
+  input count: number
+  input start: number
+  input step: number
+  output list: json
 node ObjectOscSendNode
   input frame: objectFrame
   output failed: exec
@@ -7079,6 +7375,15 @@ node PackBinaryNode
   output failed: exec
   output packed: exec
   output size: number
+node PickNode
+  input in: exec
+  input list: any
+  input reset: exec
+  input weights: any
+  output end: exec
+  output index: number
+  output item: any
+  output out: exec
 node PixelToPlaneNode
   input frame: cameraFrame
   input pixel: vec2
@@ -7126,6 +7431,14 @@ node RandomNode
   input min: number
   output out: exec
   output value: number
+node RandomWalkNode
+  input in: exec
+  input max: number
+  input min: number
+  input reset: exec
+  input step: number
+  output out: exec
+  output value: number
 node RangeSensorNode
   output range: number
   output received: exec
@@ -7141,6 +7454,14 @@ node ReadMailNode
   output from: string
   output subject: string
   output text: string
+node RecallSnapshotNode
+  input name: string
+  input trigger: exec
+  output done: exec
+  output error: string
+  output failed: exec
+node ReceiveNode
+  output out: any
 node RegisterPointCloudsNode
   input source: pointCloud
   input target: pointCloud
@@ -7157,6 +7478,17 @@ node RegisterPointCloudsNode
 node RenameChannelsNode
   input in: channels
   output out: channels
+node RepeatNode
+  input count: number
+  input in: exec
+  input stop: exec
+  output done: exec
+  output each: exec
+  output index: number
+node ReplaceTextNode
+  input text: string
+  output count: number
+  output text: string
 node RetrieveNode
   input embedder: embedder
   input query: string
@@ -7238,6 +7570,8 @@ node SendMailNode
   output failed: exec
   output messageId: string
   output waiting: number
+node SendNode
+  input in: any
 node SequenceNode
   input in: exec
   output first: exec
@@ -7473,6 +7807,9 @@ node SignalSubtractNode
   input a: signal
   input b: signal
   output out: signal
+node SignalTableNode
+  input at: signal
+  output out: signal
 node SignalTanhNode
   input in: signal
   output out: signal
@@ -7513,6 +7850,9 @@ node SpiNode
   output failed: exec
   output rx: string
   output success: bool
+node SplitTextNode
+  input text: string
+  output list: json
 node SplitVec2Node
   input vec: vec2
   output x: number
@@ -7556,6 +7896,12 @@ node StillCaptureNode
   output failed: exec
   output image: image
   output path: string
+node StoreSnapshotNode
+  input name: string
+  input trigger: exec
+  output done: exec
+  output error: string
+  output failed: exec
 node SwitchNode
   input in: exec
   input index: number
@@ -7563,6 +7909,15 @@ node SwitchNode
   output 1: exec
   output 2: exec
   output 3: exec
+node TableCurveNode
+  input x: number
+  output y: number
+node TableRowNode
+  input row: any
+  output found: bool
+  output index: number
+  output row: json
+  output value: any
 node TcpClientNode
   input data: string
   input trigger: exec
@@ -7589,6 +7944,12 @@ node TensorToImageNode
   output image: image
 node TextNode
   output out: string
+node TextPartNode
+  input count: number
+  input start: number
+  input text: string
+  output length: number
+  output text: string
 node TextToSpeechNode
   input speak: exec
   input stop: exec
@@ -7844,3 +8205,11 @@ node WhenNode
   output ended: exec
   output progress: number
   output started: exec
+node WriteTableNode
+  input row: any
+  input trigger: exec
+  input value: any
+  output done: exec
+  output error: string
+  output failed: exec
+  output index: number

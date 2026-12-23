@@ -1,48 +1,11 @@
 #include "graph/nodes/flow/PhChangedNode.hpp"
 
 #include "graph/PhGraphPort.hpp"
-#include "graph/PhGraphValue.hpp"
-#include "graph/PhNumericValue.hpp"
+#include "graph/PhListValue.hpp"
 #include "reflection/PhReflection.hpp"
 
 #include <algorithm>
-#include <cmath>
 #include <utility>
-
-namespace {
-
-bool sameNumber(double a, double b, double threshold) {
-  if (std::isnan(a) || std::isnan(b))
-    return std::isnan(a) && std::isnan(b);
-  return a == b || std::abs(a - b) <= threshold;
-}
-
-bool sameValue(const PhVariant &a, const PhVariant &b, double threshold) {
-  const bool nothingA = !a.isValid() || a.isNull();
-  const bool nothingB = !b.isValid() || b.isNull();
-  if (nothingA || nothingB)
-    return nothingA && nothingB;
-  if (a.isString() || b.isString())
-    return a.isString() && b.isString() && a.toString() == b.toString();
-  const auto x = PhNumericValue::from(a);
-  const auto y = PhNumericValue::from(b);
-  if (x && y) {
-    if (x->count() != y->count() ||
-        (x->names && y->names && *x->names != *y->names))
-      return false;
-    for (size_t i = 0; i < x->count(); ++i)
-      if (!sameNumber(x->numbers[i], y->numbers[i], threshold))
-        return false;
-    return true;
-  }
-  if (phIsStructured(a) && phIsStructured(b))
-    return a.objectRef() == b.objectRef() || phValueJson(a) == phValueJson(b);
-  if (a.isObjectRef() && b.isObjectRef())
-    return a.objectRef() == b.objectRef();
-  return a.isRawRef() && b.isRawRef() && a.rawPtr() == b.rawPtr();
-}
-
-} // namespace
 
 struct PhChangedNode::Impl {
   double threshold = 0.0;
@@ -73,7 +36,7 @@ void PhChangedNode::setThreshold(double threshold) {
 void PhChangedNode::process() {
   const PhVariant &value = findInput("value")->value();
   const bool first = std::exchange(_impl->first, false);
-  if (!first && sameValue(value, _impl->last, _impl->threshold))
+  if (!first && phSameValue(value, _impl->last, _impl->threshold))
     return;
   const PhVariant previous = std::exchange(_impl->last, value);
   findOutput("value")->setValue(value);

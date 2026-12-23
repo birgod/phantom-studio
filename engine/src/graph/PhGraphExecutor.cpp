@@ -13,6 +13,7 @@
 #include "graph/PhGraphRun.hpp"
 #include "graph/PhGraphValue.hpp"
 #include "graph/PhSignalChainBuilder.hpp"
+#include "graph/nodes/flow/PhWirelessNodes.hpp"
 #include "graph/run/PhGraphRunRecord.hpp"
 #include "reflection/PhVariant.hpp"
 
@@ -77,15 +78,17 @@ PhGraphPlan buildPlan(const PhGraphContainer &contents,
   // Each has in it, instantiated, are in no group: the ends of their graph.
   const auto isExecutable = [face](PhGraphNode *node) {
     return node && node != face && !splicedGroup(node) &&
+           !dynamic_cast<PhWirelessNode *>(node) &&
            !(node->parent() && dynamic_cast<PhGraphInterfaceNode *>(node));
   };
 
   // Group boundaries. dataBridge maps a producer-face output port to the input
   // port whose incoming feed it mirrors (walked backward to a real producer).
-  // execForward maps a boundary exec input to the exec output it re-emerges at
-  // (walked forward to real exec inputs).
+  // execForward maps a boundary exec input to the exec outputs it re-emerges at
+  // (walked forward to real exec inputs): one on the other side of a group's
+  // edge, and as many as there are Receives of a Send.
   std::unordered_map<PhGraphPort *, PhGraphPort *> dataBridge;
-  std::unordered_map<PhGraphPort *, PhGraphPort *> execForward;
+  std::unordered_map<PhGraphPort *, std::vector<PhGraphPort *>> execForward;
   std::unordered_map<PhGraphPort *, PhVariant> fallbacks;
   const auto bridge = [&](const PhContainerNode &group) {
     for (const auto &slot : group.interfaceSlots()) {
@@ -95,12 +98,12 @@ PhGraphPlan buildPlan(const PhGraphContainer &contents,
         continue;
       if (slot.direction == PhGraphPortDirection::Input) {
         dataBridge[proxy] = ext; // proxy output re-emits ext input's feed
-        execForward[ext] = proxy;
+        execForward[ext].push_back(proxy);
         if (ext->isData())
           fallbacks[proxy] = group.slotFallback(slot);
       } else if (&group != face) {
         dataBridge[ext] = proxy; // ext output re-emits proxy input's feed
-        execForward[proxy] = ext;
+        execForward[proxy].push_back(ext);
       }
     }
   };
@@ -109,6 +112,15 @@ PhGraphPlan buildPlan(const PhGraphContainer &contents,
   for (auto *node : allNodes)
     if (const auto *group = splicedGroup(node))
       bridge(*group);
+  for (const auto &[receive, sends] : phWirelessLinks(allNodes)) {
+    if (receive->isSound())
+      continue; // the sound's own: PhSignalChainBuilder
+    if (receive->pin()->isExec())
+      for (const PhWirelessNode *send : sends)
+        execForward[send->pin()].push_back(receive->pin());
+    else
+      dataBridge[receive->pin()] = sends.front()->pin();
+  }
 
   std::unordered_map<PhGraphPort *, PhGraphPort *> rawFeeder; // input -> output
   std::unordered_map<PhGraphPort *, std::vector<PhGraphPort *>> rawExecOut;
@@ -198,11 +210,10 @@ PhGraphPlan buildPlan(const PhGraphContainer &contents,
           out.push_back(cur);
         continue;
       }
-      auto next = rawExecOut.find(forward->second);
-      if (next == rawExecOut.end())
-        continue;
-      for (auto *port : next->second)
-        stack.push_back(port);
+      for (PhGraphPort *emerged : forward->second)
+        if (auto next = rawExecOut.find(emerged); next != rawExecOut.end())
+          for (auto *port : next->second)
+            stack.push_back(port);
     }
   };
 

@@ -10,6 +10,9 @@
 #include <cmath>
 #include <format>
 #include <map>
+#include <memory>
+#include <span>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -68,6 +71,77 @@ std::optional<PhVariant> stepInto(const PhVariant &value,
     return (*list)[index];
   }
   return std::nullopt;
+}
+
+// The place a step names in a list of so many, which may be one past the end.
+std::optional<size_t> placeOf(const std::string &step, size_t size) {
+  size_t index = 0;
+  const char *last = step.data() + step.size();
+  const auto [end, error] = std::from_chars(step.data(), last, index);
+  return error == std::errc() && end == last && index <= size
+             ? std::optional(index)
+             : std::nullopt;
+}
+
+// `member` empty: without what is there. ⚠️ Copies what it changes on the way:
+// the value is on a wire, and belongs to everything it reaches.
+std::optional<PhVariant> edited(const PhVariant &value,
+                                std::span<const std::string> steps,
+                                const std::optional<PhVariant> &member) {
+  if (steps.empty())
+    return member;
+  const auto rest = steps.subspan(1);
+  const bool removes = !member && rest.empty();
+  if (const auto list = value.getAs<List>()) {
+    const auto at = placeOf(steps.front(), list->size());
+    if (!at || (!member && *at == list->size()))
+      return std::nullopt;
+    auto made = std::make_shared<List>(*list);
+    const auto place = made->begin() + static_cast<std::ptrdiff_t>(*at);
+    if (removes) {
+      made->erase(place);
+      return PhVariant(std::move(made));
+    }
+    auto inside =
+        edited(*at < list->size() ? (*list)[*at] : PhVariant(), rest, member);
+    if (!inside)
+      return std::nullopt;
+    if (*at < list->size())
+      *place = std::move(*inside);
+    else
+      made->push_back(std::move(*inside));
+    return PhVariant(std::move(made));
+  }
+  const auto object = value.getAs<Object>();
+  if (!object && value.isValid() && !value.isNull())
+    return std::nullopt;
+  auto made =
+      object ? std::make_shared<Object>(*object) : std::make_shared<Object>();
+  const auto found = made->find(steps.front());
+  if (!member && found == made->end())
+    return std::nullopt;
+  if (removes) {
+    made->erase(found);
+    return PhVariant(std::move(made));
+  }
+  auto inside =
+      edited(found == made->end() ? PhVariant() : found->second, rest, member);
+  if (!inside)
+    return std::nullopt;
+  (*made)[steps.front()] = std::move(*inside);
+  return PhVariant(std::move(made));
+}
+
+std::optional<PhVariant> editedAt(const PhVariant &value, std::string_view path,
+                                  const std::optional<PhVariant> &member) {
+  const auto steps = stepsOf(path);
+  if (!steps)
+    return std::nullopt;
+  if (value.isString() && !steps->empty()) {
+    const auto read = phValueFromJson(value.toString());
+    return read ? edited(*read, *steps, member) : std::nullopt;
+  }
+  return edited(value, *steps, member);
 }
 
 } // namespace
@@ -192,4 +266,14 @@ std::optional<PhVariant> phValueAt(const PhVariant &value,
     at = stepInto(*at, step);
   }
   return at;
+}
+
+std::optional<PhVariant> phValueWith(const PhVariant &value,
+                                     std::string_view path, PhVariant member) {
+  return editedAt(value, path, std::optional(std::move(member)));
+}
+
+std::optional<PhVariant> phValueWithout(const PhVariant &value,
+                                        std::string_view path) {
+  return editedAt(value, path, std::nullopt);
 }

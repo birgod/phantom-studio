@@ -5,6 +5,7 @@
 #include "property/PhPropertyModel.hpp"
 #include "property/PhReflectedProperties.hpp"
 #include <PhEngine.hpp>
+#include <asset/PhAssetServer.hpp>
 #include <command/PhCommandServer.hpp>
 #include <core/PhProviderServer.hpp>
 #include <core/PhRef.hpp>
@@ -33,6 +34,8 @@
 #include <resource/PhResourceServer.hpp>
 #include <resource/ai/PhAiModelResource.hpp>
 #include <resource/calibration/PhProjectorCalibratorResource.hpp>
+#include <resource/control/PhSnapshotsResource.hpp>
+#include <resource/control/PhTableResource.hpp>
 #include <resource/control/PhVariablesPresetResource.hpp>
 #include <resource/control/PhVariablesResource.hpp>
 #include <resource/device/PhWebCameraResource.hpp>
@@ -1797,6 +1800,66 @@ TEST_F(PhPropertyEditsTest, ACueListHasRowsForEachOfItsCues) {
   apply(phMakeListValueEdit(&node, "cues", 0,
                             QVariantMap{{"member", "preset"}, {"ref", ""}}));
   EXPECT_FALSE(node.cues()[0].preset);
+}
+
+// The menu of a row adds it to what the project's snapshots keep, and takes
+// it away again.
+TEST_F(PhPropertyEditsTest, ARowIsRememberedInSnapshots) {
+  namespace fs = std::filesystem;
+  const fs::path root = fs::temp_directory_path() / "PhSnapshotsRows";
+  const fs::path before = PhFilePath::assetsRoot();
+  fs::remove_all(root);
+  fs::create_directories(root);
+  PhFilePath::setAssetsRoot(root);
+  auto &assets = PhEngine::instance().getSubsystem<PhAssetServer>();
+  ASSERT_TRUE(assets.createAsset("SnapshotsResource", "assets://Looks.asset"));
+  const auto looks = std::dynamic_pointer_cast<PhSnapshotsResource>(
+      assets.openAsset("assets://Looks.asset"));
+  ASSERT_TRUE(looks);
+
+  auto *scenes = PhEngine::instance().findSubsystem<PhSceneServer>();
+  auto scene = std::make_shared<PhScene3d>();
+  auto *lamp = scene->createNode("Lamp");
+  ASSERT_TRUE(scenes->registerScene("snapshot-rows", scene));
+  {
+    PhPropertyModel model;
+    model.setNodeId(scene->id(), lamp->id());
+    const auto pick = [&] {
+      model.showPropertyMenu("node", -1, "position", true);
+      bool found = false;
+      for (QWidget *widget : QApplication::topLevelWidgets()) {
+        auto *menu = qobject_cast<QMenu *>(widget);
+        if (!menu || !menu->isVisible())
+          continue;
+        for (QAction *action : menu->actions())
+          if (action->text() == "Remember in Snapshots" && action->menu())
+            for (QAction *each : action->menu()->actions())
+              if (!found && (found = each->text() == "Looks"))
+                each->trigger();
+        menu->close();
+      }
+      QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+      return found;
+    };
+    ASSERT_TRUE(pick());
+    EXPECT_TRUE(looks->isRemembered(lamp->id(), "position"));
+    EXPECT_TRUE(assets.isAssetModified("assets://Looks.asset"));
+    ASSERT_TRUE(pick());
+    EXPECT_FALSE(looks->isRemembered(lamp->id(), "position"));
+
+    // Which one its buttons are about is no edit.
+    assets.saveAssets();
+    PhPropertyModel panel;
+    panel.setResource(looks);
+    panel.setResourceProperty("selected", "Intro");
+    panel.setResourceProperty("fade", 2.0);
+    EXPECT_EQ(looks->selected(), "Intro");
+    EXPECT_DOUBLE_EQ(looks->fade(), 2.0);
+    EXPECT_FALSE(assets.isAssetModified("assets://Looks.asset"));
+  }
+  scenes->unregisterScene("snapshot-rows");
+  PhFilePath::setAssetsRoot(before);
+  fs::remove_all(root);
 }
 
 // The same on a layer, where the rows are a component's.

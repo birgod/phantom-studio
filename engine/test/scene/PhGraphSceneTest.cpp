@@ -26,10 +26,14 @@
 #include <graph/PhGroupNode.hpp>
 #include <graph/nodes/ai/PhAgentNode.hpp>
 #include <graph/nodes/ai/PhLlmNode.hpp>
+#include <graph/nodes/data/PhDictionaryNodes.hpp>
+#include <graph/nodes/data/PhListNodes.hpp>
+#include <graph/nodes/data/PhTableNodes.hpp>
 #include <graph/nodes/debug/PhLogNode.hpp>
 #include <graph/nodes/device/PhActuatorNode.hpp>
 #include <graph/nodes/device/PhSensorNodes.hpp>
 #include <graph/nodes/flow/PhChangedNode.hpp>
+#include <graph/nodes/flow/PhCounterNode.hpp>
 #include <graph/nodes/flow/PhDebounceNode.hpp>
 #include <graph/nodes/flow/PhDoNNode.hpp>
 #include <graph/nodes/flow/PhFlipFlopNode.hpp>
@@ -55,6 +59,7 @@
 #include <graph/nodes/image/PhTextureSourceNode.hpp>
 #include <graph/nodes/image/PhVideoFrameNode.hpp>
 #include <graph/nodes/math/PhBoolNode.hpp>
+#include <graph/nodes/math/PhChanceNodes.hpp>
 #include <graph/nodes/math/PhClampNode.hpp>
 #include <graph/nodes/math/PhCompareNode.hpp>
 #include <graph/nodes/math/PhCurveMapNode.hpp>
@@ -82,6 +87,7 @@
 #include <graph/nodes/os/PhProcessNode.hpp>
 #include <graph/nodes/text/PhLookupNode.hpp>
 #include <graph/nodes/text/PhTextNode.hpp>
+#include <graph/nodes/text/PhTextNodes.hpp>
 #include <graph/nodes/time/PhDateTimeFromTextNode.hpp>
 #include <graph/nodes/time/PhDateTimeNode.hpp>
 #include <graph/nodes/time/PhDelayNode.hpp>
@@ -112,6 +118,7 @@
 #include <scene/graph/nodes/scene/PhCallMethodNode.hpp>
 #include <scene/graph/nodes/scene/PhGetPropertyNode.hpp>
 #include <scene/graph/nodes/scene/PhSetPropertyNode.hpp>
+#include <scene/graph/nodes/scene/PhSnapshotNodes.hpp>
 #include <serialization/PhArchive.hpp>
 
 #include <algorithm>
@@ -1329,6 +1336,35 @@ TEST(PhGraphDataflowTest, BuiltinNodeExecutionPolicies) {
   using P = PhGraphExecutionPolicy;
 
   expectNodePolicy<PhBoolNode>(P::OnInputChanged, "BoolNode");
+  expectNodePolicy<PhMakeListNode>(P::OnInputChanged, "MakeListNode");
+  expectNodePolicy<PhNumberRangeNode>(P::OnInputChanged, "NumberRangeNode");
+  expectNodePolicy<PhListNode>(P::OnInputChanged, "ListNode");
+  expectNodePolicy<PhCombineListsNode>(P::OnInputChanged, "CombineListsNode");
+  expectNodePolicy<PhEditListNode>(P::OnInputChanged, "EditListNode");
+  expectNodePolicy<PhListItemNode>(P::OnInputChanged, "ListItemNode");
+  expectNodePolicy<PhFindInListNode>(P::OnInputChanged, "FindInListNode");
+  expectNodePolicy<PhListStatisticsNode>(P::OnInputChanged,
+                                         "ListStatisticsNode");
+  expectNodePolicy<PhListFormulaNode>(P::OnInputChanged, "ListFormulaNode");
+  expectNodePolicy<PhMakeDictionaryNode>(P::OnInputChanged,
+                                         "MakeDictionaryNode");
+  expectNodePolicy<PhDictionaryMembersNode>(P::OnInputChanged,
+                                            "DictionaryMembersNode");
+  expectNodePolicy<PhJsonSetNode>(P::OnInputChanged, "JsonSetNode");
+  expectNodePolicy<PhMergeDictionariesNode>(P::OnInputChanged,
+                                            "MergeDictionariesNode");
+  expectNodePolicy<PhDictionaryToListsNode>(P::OnInputChanged,
+                                            "DictionaryToListsNode");
+  expectNodePolicy<PhListsToDictionaryNode>(P::OnInputChanged,
+                                            "ListsToDictionaryNode");
+  expectNodePolicy<PhChangeTextNode>(P::OnInputChanged, "ChangeTextNode");
+  expectNodePolicy<PhTextPartNode>(P::OnInputChanged, "TextPartNode");
+  expectNodePolicy<PhSplitTextNode>(P::OnInputChanged, "SplitTextNode");
+  expectNodePolicy<PhJoinTextNode>(P::OnInputChanged, "JoinTextNode");
+  expectNodePolicy<PhFindTextNode>(P::OnInputChanged, "FindTextNode");
+  expectNodePolicy<PhReplaceTextNode>(P::OnInputChanged, "ReplaceTextNode");
+  expectNodePolicy<PhMorphSnapshotsNode>(P::OnInputChanged,
+                                         "MorphSnapshotsNode");
   expectNodePolicy<PhChangedNode>(P::OnInputChanged, "ChangedNode");
   expectNodePolicy<PhClampNode>(P::OnInputChanged, "ClampNode");
   expectNodePolicy<PhCompareNode>(P::OnInputChanged, "CompareNode");
@@ -1384,6 +1420,13 @@ TEST(PhGraphDataflowTest, BuiltinNodeExecutionPolicies) {
   expectNodePolicy<PhUdpSendNode>(P::OnExecute, "UdpSendNode");
   expectNodePolicy<PhWebSocketClientNode>(P::OnExecute, "WebSocketClientNode");
   expectNodePolicy<PhWebSocketServerNode>(P::OnExecute, "WebSocketServerNode");
+
+  expectNodePolicy<PhCollectNode>(P::OnExecute, "CollectNode");
+  expectNodePolicy<PhCounterNode>(P::OnExecute, "CounterNode");
+  expectNodePolicy<PhPickNode>(P::OnExecute, "PickNode");
+  expectNodePolicy<PhRandomWalkNode>(P::OnExecute, "RandomWalkNode");
+  expectNodePolicy<PhStoreSnapshotNode>(P::OnExecute, "StoreSnapshotNode");
+  expectNodePolicy<PhWriteTableNode>(P::OnExecute, "WriteTableNode");
 
   expectNodePolicy<PhManualTriggerNode>(P::Manual, "ManualTriggerNode");
 

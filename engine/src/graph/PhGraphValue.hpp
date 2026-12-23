@@ -41,3 +41,12 @@ PH_API PhVariant phValueForPin(const PhVariant &value,
 // when the path leads nowhere.
 PH_API std::optional<PhVariant> phValueAt(const PhVariant &value,
                                           std::string_view path);
+// The same value with `member` at the path: in place of what is there, or as a
+// new member of an object. Objects the path goes through that are not there
+// are made, and an index one past the end of a list adds to it. Nothing when
+// the path leads into what is neither an object nor a list.
+PH_API std::optional<PhVariant>
+phValueWith(const PhVariant &value, std::string_view path, PhVariant member);
+// Without what is at the path; nothing when there is nothing.
+PH_API std::optional<PhVariant> phValueWithout(const PhVariant &value,
+                                               std::string_view path);
