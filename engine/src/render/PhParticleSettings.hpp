@@ -14,6 +14,12 @@ enum class PhParticleFacing {
   Ribbon,    // a single band through all of them, in the order they were born
 };
 enum class PhParticleBlend { Additive, Alpha };
+// What comes of running into something (PhParticleSystem::Collider).
+enum class PhParticleCollision {
+  None, // they go through
+  Bounce,
+  Die,
+};
 
 // What a kind of particle is: how it comes, moves, ages and looks. Lengths are
 // the space's own (metres in 3D), up is +Y. A pair is a range each particle
@@ -50,6 +56,13 @@ struct PhParticleSettings {
   // Accelerations round the emitter's +Y, and towards it.
   float vortex = 0.0f;
   float attraction = 0.0f;
+
+  PhParticleCollision collision = PhParticleCollision::None;
+  // Of the speed into a surface, how much they come back with.
+  float bounce = 0.4f;
+  float friction = 0.2f; // Coulomb's
+  // How large they are to what they hit, of their size.
+  float collisionSize = 0.5f;
 
   // ── Looking ───────────────────────────────────────────────────────────────
   PhVector2f size{0.05f, 0.1f};

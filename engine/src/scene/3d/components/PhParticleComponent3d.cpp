@@ -6,6 +6,7 @@
 #include "render/PhMeshDepth.hpp"
 #include "render/PhMeshPlacements.hpp"
 #include "render/PhPrimitiveBatch.hpp"
+#include "resource/3d/PhCollisionShapeResource.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
 #include "resource/3d/PhPbrMaterial3dResource.hpp"
 #include "resource/3d/PhPointCloudResource.hpp"
@@ -14,12 +15,17 @@
 #include "scene/3d/components/PhMeshComponent3d.hpp"
 #include "scene/3d/components/PhPointCloudRendererComponent3d.hpp"
 #include "scene/3d/components/PhSensorComponent3d.hpp"
+#include "scene/3d/components/physics/PhColliderComponent3d.hpp"
 #include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <functional>
 #include <numbers>
+#include <span>
+#include <string>
+#include <utility>
 
 namespace {
 
@@ -86,6 +92,68 @@ struct Outline {
   }
 };
 
+// The shapes under `node` that particles can meet, in the world, with how far
+// from `origin` each begins.
+void collectColliders(
+    const PhNode3d &node, uint32_t mask, const PhVector3f &origin,
+    std::vector<std::pair<float, PhParticleSystem::Collider>> &found) {
+  using Shape = PhParticleSystem::Collider::Shape;
+  if (!node.isActiveInHierarchy())
+    return;
+  for (const auto *component : node.getComponents<PhColliderComponent3d>()) {
+    const auto resource = component->shape();
+    const auto *given = resource.get();
+    if (!given || !component->isEnabled() || component->isTrigger() ||
+        component->hasFlag(PhComponentFlag::EditorOnly) ||
+        !(component->layer() & mask))
+      continue;
+    PhParticleSystem::Collider collider;
+    const float radius = given->radius();
+    switch (given->shapeType()) {
+    case PhCollisionShapeType::Plane:
+      collider.shape = Shape::Plane;
+      break;
+    case PhCollisionShapeType::Box:
+      collider.shape = Shape::Box;
+      collider.size = given->halfExtents();
+      break;
+    case PhCollisionShapeType::Sphere:
+      collider.shape = Shape::Capsule;
+      collider.size = {radius, 0.0f, 0.0f};
+      break;
+    case PhCollisionShapeType::Capsule:
+      collider.shape = Shape::Capsule;
+      collider.size = {radius, given->height() * 0.5f - radius, 0.0f};
+      break;
+    case PhCollisionShapeType::Cylinder:
+      collider.shape = Shape::Cylinder;
+      collider.size = {radius, given->height() * 0.5f, 0.0f};
+      break;
+    case PhCollisionShapeType::Ellipsoid:
+      collider.shape = Shape::Ellipsoid;
+      collider.size = given->halfExtents();
+      break;
+    case PhCollisionShapeType::ConvexHull:
+    case PhCollisionShapeType::TriangleMesh:
+    case PhCollisionShapeType::HeightField:
+      continue;
+    }
+    collider.id = std::hash<std::string>{}(component->id());
+    // A node's scale does not reach its shape, as in the physics.
+    PhTransformf placed(node.worldMatrix() *
+                        component->localTransform().toMatrix());
+    placed.setScale({1.0f, 1.0f, 1.0f});
+    collider.matrix = placed.toMatrix();
+    const float away =
+        collider.shape == Shape::Plane
+            ? 0.0f
+            : (placed.position() - origin).norm() - collider.size.norm();
+    found.emplace_back(std::max(away, 0.0f), collider);
+  }
+  for (size_t i = 0; i < node.childCount(); ++i)
+    collectColliders(*node.getChild(i), mask, origin, found);
+}
+
 } // namespace
 
 PhParticleComponent3d::PhParticleComponent3d()
@@ -97,6 +165,13 @@ void PhParticleComponent3d::setCastShadows(bool cast) {
     return;
   _castShadows = cast;
   notifyPropertyChanged("castShadows");
+}
+
+void PhParticleComponent3d::setCollisionMask(uint32_t mask) {
+  if (_collisionMask == mask)
+    return;
+  _collisionMask = mask;
+  notifyPropertyChanged("collisionMask");
 }
 
 std::shared_ptr<PhMesh3dResource> PhParticleComponent3d::mesh() const {
@@ -119,6 +194,37 @@ PhParticleComponent3d::material() const {
 PhMatrix4f PhParticleComponent3d::modelMatrix() const {
   return node() && space() == PhParticleSpace::Local ? node()->worldMatrix()
                                                      : PhMatrix4f::Identity();
+}
+
+float PhParticleComponent3d::unitSize() const {
+  float size = std::cbrt(
+      std::abs(modelMatrix().toEigen().topLeftCorner<3, 3>().determinant()));
+  if (const auto shown = mesh())
+    if (const PhAABB &bounds = shown->localBounds(); bounds.isValid())
+      size *= (bounds.max - bounds.min).maxCoeff();
+  return size;
+}
+
+std::vector<PhParticleSystem::Collider>
+PhParticleComponent3d::colliders() const {
+  std::vector<PhParticleSystem::Collider> found;
+  const PhNode3d *root = node();
+  if (!root)
+    return found;
+  while (root->parent())
+    root = root->parent();
+  const PhVector3f origin = originOf(node()->worldMatrix());
+  const Eigen::Matrix4f toSpace = modelMatrix().toEigen().inverse();
+  std::vector<std::pair<float, PhParticleSystem::Collider>> nearby;
+  collectColliders(*root, _collisionMask, origin, nearby);
+  const auto count = std::min(nearby.size(), PhParticleSystem::MaxColliders);
+  std::ranges::stable_sort(nearby, {},
+                           [](const auto &entry) { return entry.first; });
+  for (auto &[distance, collider] : std::span(nearby).first(count)) {
+    collider.matrix.toEigen() = toSpace * collider.matrix.toEigen();
+    found.push_back(collider);
+  }
+  return found;
 }
 
 bool PhParticleComponent3d::hasLiveContent() const {
@@ -192,6 +298,11 @@ void PhParticleComponent3d::lateUpdateContent() {
         Eigen::Scaling(aspect, 1.0f, 1.0f);
     fromWorld = world * PhMatrix4f(upright.matrix());
   }
+  const auto shown = particles();
+  if (shown && shown->settings()->collision != PhParticleCollision::None)
+    setColliders(colliders(), unitSize());
+  else
+    setColliders({}, 1.0f);
   prepareParticles(local ? PhMatrix4f::Identity() : world, from,
                    local ? world.inverse() * fromWorld : fromWorld);
   if (mesh())
@@ -382,5 +493,10 @@ PH_REGISTRATION {
                 &PhParticleComponent3d::setCastShadows)
       .meta(PhMeta::Description,
             "Copies of the asset's mesh cast shadows. A picture facing the "
-            "camera never does.");
+            "camera never does.")
+      .property("collisionMask", &PhParticleComponent3d::collisionMask,
+                &PhParticleComponent3d::setCollisionMask)
+      .meta(PhMeta::Description,
+            "The layers of the colliders they run into, a bit each, where the "
+            "asset says they collide.");
 }

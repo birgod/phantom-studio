@@ -5,6 +5,10 @@
 #include "scene/3d/PhComponent3d.hpp"
 #include "scene/PhParticleHost.hpp"
 
+#include <cstdint>
+#include <memory>
+#include <vector>
+
 class PhNode3d;
 class PhPbrMaterial3dResource;
 class PhSurfaceMaterial3dResource;
@@ -25,6 +29,10 @@ public:
   bool castShadows() const { return _castShadows; }
   void setCastShadows(bool cast);
 
+  // Which layers' colliders they run into, with an asset that collides.
+  uint32_t collisionMask() const { return _collisionMask; }
+  void setCollisionMask(uint32_t mask);
+
   bool hasLiveContent() const override;
   bool drawsInPass(PhRender3dPass pass) const override;
   void onUpdateContent() override;
@@ -44,10 +52,14 @@ private:
   std::shared_ptr<PhSurfaceMaterial3dResource> material() const;
   bool hasTrails() const;
   PhMatrix4f modelMatrix() const;
+  // How large one of size 1 is, in the space they move in.
+  float unitSize() const;
+  std::vector<PhParticleSystem::Collider> colliders() const;
   void drawMeshes(const PhRender3dContext &context);
   PhParticleSystem::View viewOf(const PhRender3dContext &context) const;
 
   PhMeshSurfaceTable _surface;
   std::shared_ptr<PhPbrMaterial3dResource> _plain;
   bool _castShadows = true;
+  uint32_t _collisionMask = 0xffffffffu;
 };

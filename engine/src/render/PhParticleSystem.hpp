@@ -34,6 +34,25 @@ public:
   // The length of a step, in seconds.
   static constexpr double Step = 1.0 / 60.0;
 
+  // Something they run into, with a collision among the settings.
+  struct Collider {
+    // Across and along are its own x, y and z.
+    enum class Shape {
+      Plane,     // solid below y = 0, without end
+      Box,       // `size` is half of each side
+      Capsule,   // x: the radius; y: half the way between the ends' middles
+      Cylinder,  // x: the radius; y: half the height
+      Ellipsoid, // half of each axis
+    };
+    // The same from one moment to the next: how it moved is how it meets them.
+    uint64_t id = 0;
+    Shape shape = Shape::Plane;
+    PhVector3f size{0.5f, 0.5f, 0.5f};
+    // From its own frame, in metres, to the space the particles move in.
+    PhMatrix4f matrix = PhMatrix4f::Identity();
+  };
+  static constexpr size_t MaxColliders = 32;
+
   // What the one showing them adds to the settings.
   struct Emitter {
     // From the emitter to the space the particles move in.
@@ -47,6 +66,10 @@ public:
     bool loop = true;
     // From the source, when there is one, to that space too.
     PhMatrix4f sourceMatrix = PhMatrix4f::Identity();
+    // The first MaxColliders count.
+    std::vector<Collider> colliders;
+    // How many metres across one of size 1 is, to them.
+    float metres = 1.0f;
   };
 
   // What they are born on in place of the settings' shape. Whoever fills it

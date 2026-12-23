@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <optional>
 #include <utility>
+#include <vector>
 
 // What a particle is left to do once it is born.
 enum class PhParticleSpace {
@@ -196,6 +197,13 @@ protected:
     _playback.emitter().sourceMatrix = sourceMatrix;
     _playback.prepare(_particles.get(), source, commands);
     _status.report(_playback.diagnostic());
+  }
+  // What they run into, before prepareParticles; `unit` is how many metres
+  // across one of size 1 is drawn, but for this emitter's own scale.
+  void setColliders(std::vector<PhParticleSystem::Collider> colliders,
+                    float unit) {
+    _playback.emitter().colliders = std::move(colliders);
+    _playback.emitter().metres = unit * _sizeScale;
   }
   // The source texture as one, to be placed by the kind.
   PhParticleSystem::Source textureSource() const {

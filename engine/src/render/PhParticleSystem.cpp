@@ -66,8 +66,28 @@ struct StepUniform {
   uint32_t source[4];
   uint32_t sourcePicture[4];
   uint32_t trail[4];
+  uint32_t met[2];
+  float rebound[2];
+  float meeting[4];
 };
-static_assert(sizeof(StepUniform) == 480);
+static_assert(sizeof(StepUniform) == 512);
+
+// As particle_collide.hlsli reads it.
+struct ColliderEntry {
+  float toShapeBefore[12];
+  float toShapeAfter[12];
+  float backBefore[12];
+  float backAfter[12];
+  float size[3];
+  float shape;
+};
+static_assert(sizeof(ColliderEntry) == 208);
+
+void putRows(float (&to)[12], const Eigen::Matrix4f &m) {
+  for (int row = 0; row < 3; ++row)
+    for (int column = 0; column < 4; ++column)
+      to[row * 4 + column] = m(row, column);
+}
 
 struct DrawUniform {
   float viewProjection[16];
@@ -224,18 +244,18 @@ PhGpuComputePipeline *stepPipeline(PhGpuDevice &device,
   dropAtTeardown(cache);
   auto made = device.newComputePipeline();
   PhGpuComputePipeline::Desc desc;
-  desc.readOnlyStorageBuffers = 1; // the table over life
+  desc.readOnlyStorageBuffers = 2; // the table over life, the colliders
   switch (kind) {
   case Kind::None:
     desc.path = "exe://shader/particles.comp.spv";
     break;
   case Kind::Mesh:
     desc.path = "exe://shader/particles_mesh.comp.spv";
-    desc.readOnlyStorageBuffers = 3;
+    desc.readOnlyStorageBuffers = 4;
     break;
   case Kind::Points:
     desc.path = "exe://shader/particles_points.comp.spv";
-    desc.readOnlyStorageBuffers = 2;
+    desc.readOnlyStorageBuffers = 3;
     break;
   case Kind::Texture:
     desc.path = "exe://shader/particles_texture.comp.spv";
@@ -368,6 +388,11 @@ struct PhParticleSystem::Impl {
   PhMatrix4f lastMatrix = PhMatrix4f::Identity();
   PhMatrix4f lastSource = PhMatrix4f::Identity();
   float sinceStep = 0.0f;
+  // What they run into: where it was at the end of the last step decided, and
+  // from there to the time asked for as the steps are told.
+  std::vector<Collider> lastColliders;
+  std::vector<ColliderEntry> meets;
+  bool meetsStale = true;
 
   std::deque<StepUniform> pending;
   // What the last step run left on the GPU.
@@ -385,8 +410,9 @@ struct PhParticleSystem::Impl {
   std::unique_ptr<PhGpuBuffer> trails;
   std::unique_ptr<PhGpuBuffer> trailQuads; // the indices of one trail's
   std::unique_ptr<PhGpuBuffer> table;
-  std::unique_ptr<PhGpuBuffer> order;  // PhGpuSort's pairs
-  std::unique_ptr<PhGpuBuffer> placed; // PhMeshPlacements
+  std::unique_ptr<PhGpuBuffer> colliders; // ColliderEntry
+  std::unique_ptr<PhGpuBuffer> order;     // PhGpuSort's pairs
+  std::unique_ptr<PhGpuBuffer> placed;    // PhMeshPlacements
   bool tableStale = true;
 
   // How long something of one can be seen.
@@ -441,7 +467,58 @@ struct PhParticleSystem::Impl {
   // Where the emitter and its source are at one end of a step.
   struct Place {
     PhMatrix4f emitter, source;
+    float part = 0.0f; // of the colliders' way to where they are now
   };
+
+  // Those left of an earlier time meet them where they were at its end.
+  void setColliders(const Emitter &emitter) {
+    for (StepUniform &step : pending)
+      step.meeting[0] = step.meeting[1] = 0.0f;
+    const auto shown =
+        std::span(emitter.colliders)
+            .first(std::min(emitter.colliders.size(),
+                            settings->collision == PhParticleCollision::None
+                                ? size_t(0)
+                                : MaxColliders));
+    std::vector<ColliderEntry> entries;
+    entries.reserve(shown.size());
+    for (const Collider &collider : shown) {
+      const auto last =
+          std::ranges::find(lastColliders, collider.id, &Collider::id);
+      const Eigen::Matrix4f after = collider.matrix.toEigen();
+      const Eigen::Matrix4f before =
+          last == lastColliders.end() ? after : last->matrix.toEigen();
+      ColliderEntry &entry = entries.emplace_back();
+      putRows(entry.toShapeBefore, before.inverse());
+      putRows(entry.toShapeAfter, after.inverse());
+      putRows(entry.backBefore, before);
+      putRows(entry.backAfter, after);
+      for (int i = 0; i < 3; ++i)
+        entry.size[i] = std::max(collider.size[i], 1e-4f);
+      entry.shape = static_cast<float>(collider.shape);
+    }
+    if (entries.size() == meets.size() &&
+        (entries.empty() ||
+         std::memcmp(entries.data(), meets.data(),
+                     entries.size() * sizeof(ColliderEntry)) == 0))
+      return;
+    meets = std::move(entries);
+    meetsStale = true;
+  }
+  // The last step decided ends `part` of their way to where they are now.
+  void leaveColliders(const Emitter &emitter, float part) {
+    std::vector<Collider> left(emitter.colliders.begin(),
+                               emitter.colliders.begin() +
+                                   std::ptrdiff_t(meets.size()));
+    for (Collider &collider : left)
+      if (const auto last =
+              std::ranges::find(lastColliders, collider.id, &Collider::id);
+          last != lastColliders.end())
+        collider.matrix.toEigen() =
+            last->matrix.toEigen() +
+            part * (collider.matrix.toEigen() - last->matrix.toEigen());
+    lastColliders = std::move(left);
+  }
 
   void planStep(const Emitter &emitter, const Place &from, const Place &to) {
     const PhParticleSettings &s = *settings;
@@ -511,6 +588,13 @@ struct PhParticleSystem::Impl {
     u.trail[1] = (step + 1) % every == 0
                      ? static_cast<uint32_t>((step + 1) / every % kTrailPoints)
                      : kTrailPoints;
+    u.met[1] = s.collision == PhParticleCollision::Die ? 1 : 0;
+    u.rebound[0] = std::clamp(s.bounce, 0.0f, 1.0f);
+    u.rebound[1] = std::max(s.friction, 0.0f);
+    u.meeting[0] = from.part;
+    u.meeting[1] =
+        static_cast<float>((to.part - from.part) / PhParticleSystem::Step);
+    u.meeting[2] = 0.5f * std::max(s.collisionSize * emitter.metres, 0.0f);
     pending.push_back(u);
   }
 
@@ -569,7 +653,27 @@ struct PhParticleSystem::Impl {
            ensureStorage(device, trails,
                          std::max(capacity * trailPoints(), 1u) *
                              kTrailPointBytes) &&
-           uploadTable(device);
+           uploadColliders(device) && uploadTable(device);
+  }
+
+  bool uploadColliders(PhGpuDevice &device) {
+    if (!colliders) {
+      auto made = device.newBuffer();
+      made->setType(PhGpuBufferType::Storage);
+      made->setUsage(PhGpuBufferUsage::Stream);
+      made->setSize(MaxColliders * sizeof(ColliderEntry));
+      if (!made->create())
+        return false;
+      colliders = std::move(made);
+      meetsStale = true;
+    }
+    if (meetsStale && !meets.empty() &&
+        !colliders->update(
+            PhByteArray(reinterpret_cast<const uint8_t *>(meets.data()),
+                        meets.size() * sizeof(ColliderEntry))))
+      return false;
+    meetsStale = false;
+    return true;
   }
 
   // A quad from each point of a trail to the next, two vertices a point: the
@@ -624,6 +728,7 @@ void PhParticleSystem::clear() {
   _impl->pending.clear();
   _impl->births.clear();
   _impl->drawnCount = 0;
+  _impl->lastColliders.clear();
   _impl->sortedFor.reset();
   _impl->placedFor.reset();
   _impl->overflowing = false;
@@ -637,11 +742,21 @@ void PhParticleSystem::moveTo(double seconds, const Emitter &emitter) {
   if (!_impl->begun || emitter.seed != _impl->seed || target < _impl->planned ||
       target - _impl->planned > window) {
     _impl->begin(target > window ? target - window : 0, emitter);
+    _impl->lastColliders.clear();
     _impl->lastTime = seconds;
     _impl->lastMatrix = emitter.matrix;
     _impl->lastSource = emitter.sourceMatrix;
     _impl->seed = emitter.seed;
   }
+
+  _impl->setColliders(emitter);
+  const double met = double(_impl->planned) * Step;
+  const auto partAt = [&](uint64_t step) {
+    return seconds > met
+               ? static_cast<float>(std::clamp(
+                     (double(step) * Step - met) / (seconds - met), 0.0, 1.0))
+               : 1.0f;
+  };
 
   // Where the emitter was in between is on the way from where it was.
   const double since = seconds - _impl->lastTime;
@@ -653,11 +768,15 @@ void PhParticleSystem::moveTo(double seconds, const Emitter &emitter) {
       return PhMatrix4f((1.0f - t) * from.toEigen() + t * to.toEigen());
     };
     return Impl::Place{between(_impl->lastMatrix, emitter.matrix),
-                       between(_impl->lastSource, emitter.sourceMatrix)};
+                       between(_impl->lastSource, emitter.sourceMatrix),
+                       partAt(step)};
   };
+  const bool steps = _impl->planned < target;
   while (_impl->planned < target)
     _impl->planStep(emitter, placeAt(_impl->planned),
                     placeAt(_impl->planned + 1));
+  if (steps)
+    _impl->leaveColliders(emitter, partAt(target));
   _impl->lastTime = seconds;
   _impl->lastMatrix = emitter.matrix;
   _impl->lastSource = emitter.sourceMatrix;
@@ -705,6 +824,7 @@ bool PhParticleSystem::prepare(const Source &source,
     read.insert(read.end(), {source.vertices, source.triangles});
   else if (kind == Kind::Points)
     read.push_back(source.points);
+  read.push_back(_impl->colliders.get());
   const bool linear =
       kind == Kind::Texture && phHoldsLinearLight(source.texture->format());
   uint64_t moved = 0;
@@ -722,6 +842,7 @@ bool PhParticleSystem::prepare(const Source &source,
     step.source[3] = source.colored ? 1 : 0;
     step.sourcePicture[0] = linear ? 1 : 0;
     step.sourcePicture[1] = source.premultiplied ? 1 : 0;
+    step.met[0] = static_cast<uint32_t>(_impl->meets.size());
     // A pass each: a step goes on from the last one's result.
     if (!commands->beginComputePass(written, true))
       return false;
@@ -1001,6 +1122,7 @@ void PhParticleSystem::release() {
   _impl->trails.reset();
   _impl->trailQuads.reset();
   _impl->table.reset();
+  _impl->colliders.reset();
   _impl->order.reset();
   _impl->placed.reset();
   _impl->tableStale = true;
@@ -1021,6 +1143,12 @@ PH_REGISTRATION {
       .value("Billboard", PhParticleFacing::Billboard)
       .value("Stretched", PhParticleFacing::Stretched)
       .value("Ribbon", PhParticleFacing::Ribbon);
+
+  PhEnum<PhParticleCollision>("ParticleCollision")
+      .module("Render")
+      .value("None", PhParticleCollision::None)
+      .value("Bounce", PhParticleCollision::Bounce)
+      .value("Die", PhParticleCollision::Die);
 
   PhEnum<PhParticleBlend>("ParticleBlend")
       .module("Render")

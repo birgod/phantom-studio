@@ -28,6 +28,14 @@ ByteAddressBuffer sourcePoints : register(t1, space0);
 #if defined(PH_PARTICLES_FROM_MESH) || defined(PH_PARTICLES_FROM_POINTS) || defined(PH_PARTICLES_FROM_TEXTURE)
 #define PH_PARTICLES_FROM_SOURCE
 #endif
+// After the others, what they run into.
+#if defined(PH_PARTICLES_FROM_MESH)
+ByteAddressBuffer colliders : register(t3, space0);
+#elif defined(PH_PARTICLES_FROM_SOURCE)
+ByteAddressBuffer colliders : register(t2, space0);
+#else
+ByteAddressBuffer colliders : register(t1, space0);
+#endif
 RWByteAddressBuffer particles : register(u0, space1);
 // Where each was, by its slot: a ring of trail.x points of 12 bytes, of which
 // every step that is to be kept writes the next. Those from before its birth
@@ -72,7 +80,16 @@ cbuffer Params : register(b0, space2)
     // x: points kept of each, 0 for none; y: the one this step's end is, or
     // past them.
     uint4 trail;
+    // x: how many things they run into; y: they die of it.
+    uint2 met;
+    // x: how much of the speed into one they come back with; y: friction.
+    float2 rebound;
+    // x: where in the colliders' frame the step begins; y: how much of it goes
+    // by a second; z: a particle's radius, of its size.
+    float4 meeting;
 };
+
+#include "particle_collide.hlsli"
 
 static const float kPi = 3.14159265;
 
@@ -274,12 +291,13 @@ float3 curl(float3 p, float moved)
                  noiseSlope(p.yzx + float3(31.7 - moved, 47.3, 19.1)));
 }
 
-float speedFactor(float u)
+// On the size and the speed.
+float2 factorsAt(float u)
 {
     const float x = saturate(u) * 63.0;
     const uint i = min((uint)x, 62u);
-    return lerp(asfloat(overLife.Load(i * 32 + 20)),
-                asfloat(overLife.Load(i * 32 + 52)), x - i);
+    return lerp(asfloat(overLife.Load2(i * 32 + 16)),
+                asfloat(overLife.Load2(i * 32 + 48)), x - i);
 }
 
 void keep(uint slot, uint which, float3 position)
@@ -298,12 +316,13 @@ void main(uint3 id : SV_DispatchThreadID)
     const uint at = slot * 48;
 
     float3 position, velocity;
-    float age, life;
+    float age, life, size;
     float dt = timing.z;
+    float when = 0.0;
 
     if (i >= born.x) {
         const uint n = i - born.x + born.y;
-        const float when = n < born.z
+        when = n < born.z
             ? 0.0 : saturate(timing.x + (n - born.z) * timing.y);
         Random random = randomOf(number, born.w, 0);
         const float4x4 emitter = emitterFrom + (emitterTo - emitterFrom) * when;
@@ -336,7 +355,7 @@ void main(uint3 id : SV_DispatchThreadID)
         }
         velocity = way / max(length(way), 1e-6) * between(random, launch.xy);
         life = max(between(random, body.xy), 1e-3);
-        const float size = between(random, body.zw);
+        size = between(random, body.zw);
         const float4 color = lerp(colorA, colorB, next(random)) * own;
         const uint4 halves = f32tof16(color);
         particles.Store4(at + 32, uint4(asuint(size), number,
@@ -354,6 +373,7 @@ void main(uint3 id : SV_DispatchThreadID)
         age = positionAge.w;
         velocity = velocityLife.xyz;
         life = velocityLife.w;
+        size = asfloat(particles.Load(at + 32));
         if (age >= life) {
             // Its trail catches up with where it died.
             if (trail.x != 0) {
@@ -382,8 +402,22 @@ void main(uint3 id : SV_DispatchThreadID)
     if (fall.w > 0.0)
         velocity = air.xyz + (velocity - air.xyz) * exp(-fall.w * dt);
     velocity += force * dt;
-    position += velocity * speedFactor(age / life) * dt;
+    const float2 factors = factorsAt(age / life);
     age += dt;
+    if (met.x == 0) {
+        position += velocity * factors.y * dt;
+    } else {
+        Surfaces surfaces;
+        surfaces.count = met.x;
+        surfaces.deadly = met.y != 0;
+        surfaces.bounce = rebound.x;
+        surfaces.friction = rebound.y;
+        surfaces.from = meeting.x + meeting.y * timing.z * when;
+        surfaces.pace = meeting.y;
+        if (!travel(position, velocity, factors.y, force * dt,
+                    size * factors.x * meeting.z, dt, surfaces))
+            age = max(age, life);
+    }
 
     particles.Store4(at, asuint(float4(position, age)));
     particles.Store3(at + 16, asuint(velocity));

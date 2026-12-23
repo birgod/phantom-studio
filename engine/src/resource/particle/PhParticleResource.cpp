@@ -185,6 +185,35 @@ PH_REGISTRATION {
       .meta(PhMeta::Unit, "m/s²")
       .meta(PhMeta::Description,
             "An acceleration towards the emitter; below 0 away from it.")
+      .property("collision", read<&S::collision>(), write<&S::collision>())
+      .meta(PhMeta::Description,
+            "What comes of running into the scene's colliders, in 3D: Bounce "
+            "comes off them, slides and lies, Die ends there. They meet "
+            "planes, boxes, spheres, capsules, cylinders and ellipsoids, not "
+            "a mesh's or a height field's shape, and no triggers: the nearest "
+            "32.")
+      .property("bounce", read<&S::bounce>(), write<&S::bounce>())
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Max, 1)
+      .meta(PhMeta::Step, 0.05)
+      .meta(PhMeta::EditorVisibleWhen, "collision")
+      .meta(PhMeta::EditorVisibleEquals, PhParticleCollision::Bounce)
+      .meta(PhMeta::Description, "How much of the speed into what they hit "
+                                 "they come back with.")
+      .property("friction", read<&S::friction>(), write<&S::friction>())
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Step, 0.05)
+      .meta(PhMeta::EditorVisibleWhen, "collision")
+      .meta(PhMeta::EditorVisibleEquals, PhParticleCollision::Bounce)
+      .meta(PhMeta::Description,
+            "How much what they hit holds them back along it. 0 is ice.")
+      .property("collisionSize", read<&S::collisionSize>(),
+                write<&S::collisionSize>())
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Step, 0.05)
+      .meta(PhMeta::Description,
+            "How large they are to what they hit, as a part of their size: 1 "
+            "is a ball as wide as they are drawn, 0 a point.")
       .property("size", read<&S::size>(), write<&S::size>())
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Step, 0.01)

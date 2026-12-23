@@ -56,10 +56,11 @@ std::unique_ptr<PhGpuTexture> target(PhGpuDevice &device,
 }
 
 void benchParticles(PhGpuDevice &device, int count, bool swirling,
-                    float trail = 0.0f) {
+                    float trail = 0.0f, int colliders = 0) {
   const std::string name =
-      std::format("particles {}k{}{}", count / 1000,
-                  swirling ? " swirling" : "", trail > 0.0f ? " trailing" : "");
+      std::format("particles {}k{}{}{}", count / 1000,
+                  swirling ? " swirling" : "", trail > 0.0f ? " trailing" : "",
+                  colliders > 0 ? std::format(" hitting {}", colliders) : "");
   if (!wanted(name))
     return;
   PhParticleSettings s;
@@ -74,9 +75,26 @@ void benchParticles(PhGpuDevice &device, int count, bool swirling,
   s.turbulence = swirling ? 1.0f : 0.0f;
   s.blend = PhParticleBlend::Alpha;
   s.trail = trail;
+  if (colliders > 0) {
+    s.collision = PhParticleCollision::Bounce;
+    s.gravity = PhVector3f(0.0f, -1.0f, 0.0f);
+  }
   PhParticleSystem system;
   system.setSettings(std::make_shared<const PhParticleSettings>(s));
-  const PhParticleSystem::Emitter emitter;
+  PhParticleSystem::Emitter emitter;
+  // Balls among them, over a floor they come to lie on.
+  for (int i = 0; i < colliders; ++i) {
+    PhParticleSystem::Collider collider;
+    collider.id = uint64_t(i);
+    collider.matrix(1, 3) = -2.0f;
+    if (i > 0) {
+      collider.shape = PhParticleSystem::Collider::Shape::Capsule;
+      collider.size = PhVector3f(0.3f, 0.1f, 0.0f);
+      collider.matrix(0, 3) = float(i % 8) - 3.5f;
+      collider.matrix(1, 3) = float(i / 8) - 1.5f;
+    }
+    emitter.colliders.push_back(collider);
+  }
   double now = 11.0;
   const auto settle = [&] {
     system.moveTo(now, emitter);
@@ -158,6 +176,8 @@ int main(int argc, char **argv) {
         benchParticles(*device, count, swirling);
     for (const int count : {10'000, 100'000})
       benchParticles(*device, count, false, 0.5f);
+    for (const int colliders : {4, 32})
+      benchParticles(*device, 100'000, false, 0.0f, colliders);
   }
   engine.finalize();
   return 0;
