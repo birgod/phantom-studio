@@ -17,6 +17,9 @@
 #include "scene/composite/components/PhAudioPlayerLayerComponent.hpp"
 #include "scene/composite/components/PhCanvasLayerComponent.hpp"
 #include "scene/composite/components/PhParticleLayerComponent.hpp"
+#include "scene/composite/components/PhRendererLayerComponent.hpp"
+#include "scene/composite/components/PhSolidColorLayerComponent.hpp"
+#include "scene/composite/components/PhTimelineLayerComponent.hpp"
 #include "PhTestDirectories.hpp"
 
 #include <algorithm>
@@ -164,6 +167,40 @@ protected:
     kept.push_back(asset);
   }
 
+  // A player of silence with one click in it, `at` seconds in.
+  std::shared_ptr<PhAudioPlayerLayerComponent> addClick(double at) {
+    const int rate =
+        PhEngine::instance().getSubsystem<PhAudioServer>().sampleRate();
+    std::vector<float> samples(size_t(rate), 0.0f);
+    samples[size_t(at * rate)] = 0.5f;
+    PhByteArray wav;
+    if (!PhEncodeAudio({samples.data(), samples.size(), 1, rate}, "wav", wav))
+      return nullptr;
+    const auto file = phTestFile("click.wav");
+    std::ofstream(file, std::ios::binary)
+        .write(reinterpret_cast<const char *>(wav.data()),
+               std::streamsize(wav.size()));
+    auto clip = std::make_shared<PhAudioClipResource>();
+    clip->setSourcePath(PhFilePath::toUtf8(file));
+    kept.push_back(clip);
+    auto player = std::make_shared<PhAudioPlayerLayerComponent>();
+    player->setClip(PhRef<PhAudioClipResource>(clip));
+    player->setPlayOnStart(false);
+    canvasLayer->addComponent(player);
+    return player;
+  }
+
+  // Where the click is in what was written, in seconds; -1 for none.
+  double clickAt() const {
+    const Written &written = codec->written;
+    const auto loudest = std::ranges::max_element(
+        written.sound, {}, [](float v) { return std::abs(v); });
+    if (loudest == written.sound.end() || std::abs(*loudest) < 0.2f)
+      return -1.0;
+    return double((loudest - written.sound.begin()) / written.format.channels) /
+           written.format.sampleRate;
+  }
+
   PhMovieRenderSettings settings;
   std::shared_ptr<MemoryCodec> codec;
   std::shared_ptr<PhSceneComposite> scene;
@@ -248,35 +285,61 @@ TEST_F(PhMovieRenderTest, APartIsWhatTheWholeHasThere) {
 }
 
 TEST_F(PhMovieRenderTest, ASoundIsOnItsSample) {
-  const int rate =
-      PhEngine::instance().getSubsystem<PhAudioServer>().sampleRate();
-  // Silence, and one click half a second in.
-  std::vector<float> samples(size_t(rate), 0.0f);
-  samples[size_t(rate) / 2] = 0.5f;
-  PhByteArray wav;
-  ASSERT_TRUE(
-      PhEncodeAudio({samples.data(), samples.size(), 1, rate}, "wav", wav));
-  const auto file = phTestFile("click.wav");
-  std::ofstream(file, std::ios::binary)
-      .write(reinterpret_cast<const char *>(wav.data()),
-             std::streamsize(wav.size()));
-  auto clip = std::make_shared<PhAudioClipResource>();
-  clip->setSourcePath(PhFilePath::toUtf8(file));
-  auto player = std::make_shared<PhAudioPlayerLayerComponent>();
-  player->setClip(PhRef<PhAudioClipResource>(clip));
+  auto player = addClick(0.5);
+  ASSERT_NE(player, nullptr);
   player->setPlayOnStart(true);
-  canvasLayer->addComponent(player);
 
   const PhDiagnostic result = phRenderMovie(settings);
   EXPECT_EQ(result.severity, PhSeverity::Ok) << result.message;
-  const Written &written = codec->written;
-  const int channels = written.format.channels;
-  const auto loudest = std::ranges::max_element(
-      written.sound, {}, [](float v) { return std::abs(v); });
-  ASSERT_NE(loudest, written.sound.end());
-  EXPECT_GT(std::abs(*loudest), 0.2f);
-  EXPECT_NEAR(double(loudest - written.sound.begin()) / channels, rate / 2.0,
-              rate / 30.0);
+  EXPECT_NEAR(clickAt(), 0.5, 1.0 / 30.0);
+}
+
+TEST_F(PhMovieRenderTest, ATimelineWithinAnotherIsInItsPlace) {
+  auto player = addClick(0.2);
+  ASSERT_NE(player, nullptr);
+  auto *box = canvasLayer->addChild(std::make_unique<PhLayer>("Box"));
+  box->setSize({float(kSize), float(kSize)});
+  box->setOpacity(0.0f);
+  auto white = std::make_shared<PhSolidColorLayerComponent>();
+  white->setColor(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+  box->addComponent(white);
+  box->addComponent(std::make_shared<PhRendererLayerComponent>());
+
+  // The box and the click 0.2 seconds into a part that begins at 0.3.
+  PhTimeline inner;
+  auto &shown = inner.addTrack(PhTimelineTrackKind::Animation);
+  shown.target = box->id();
+  auto &keys = shown.clips.emplace_back().animation.track("opacity", "float");
+  keys.ensureChannels(1);
+  keys.channel(0).insertKey({0.0, 0.0, PhKeyInterp::Constant});
+  keys.channel(0).insertKey({0.2, 1.0, PhKeyInterp::Constant});
+  const auto clipOf = [](const PhObject &played, double start, double length) {
+    PhTimelineClip clip;
+    clip.reference = played.id();
+    clip.start = start;
+    clip.duration = length;
+    return clip;
+  };
+  inner.addTrack(PhTimelineTrackKind::Audio)
+      .clips.push_back(clipOf(*player, 0.0, 0.6));
+  auto part = std::make_shared<PhTimelineLayerComponent>();
+  part->setAutoPlay(false);
+  part->setTimeline(inner);
+  canvasLayer->addComponent(part);
+  PhTimeline outer;
+  outer.addTrack(PhTimelineTrackKind::Timeline)
+      .clips.push_back(clipOf(*part, 0.3, 0.7));
+  auto show = std::make_shared<PhTimelineLayerComponent>();
+  show->setAutoPlay(true);
+  show->setTimeline(outer);
+  canvasLayer->addComponent(show);
+
+  const PhDiagnostic result = phRenderMovie(settings);
+  EXPECT_EQ(result.severity, PhSeverity::Ok) << result.message;
+  ASSERT_EQ(codec->written.frames.size(), 30u);
+  for (size_t i = 0; i < 30; ++i)
+    EXPECT_EQ(brightPixels(codec->written.frames[i]) > 0, i >= 15) << i;
+  EXPECT_NEAR(clickAt(), 0.5, 0.002);
 }
 
 TEST_F(PhMovieRenderTest, StoppedItEndsThere) {
