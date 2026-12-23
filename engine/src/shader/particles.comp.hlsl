@@ -36,6 +36,11 @@ ByteAddressBuffer colliders : register(t2, space0);
 #else
 ByteAddressBuffer colliders : register(t1, space0);
 #endif
+#ifdef PH_PARTICLES_FROM_MESH
+#define PH_SURFACE_OF_MESH
+#endif
+#include "surface_points.hlsli"
+
 RWByteAddressBuffer particles : register(u0, space1);
 // Where each was, by its slot: a ring of trail.x points of 12 bytes, of which
 // every step that is to be kept writes the next. Those from before its birth
@@ -164,11 +169,6 @@ struct Origin
     float4 color;    // as authored: a display's signal
 };
 
-float4 unpackColor(uint c)
-{
-    return float4(c & 0xff, (c >> 8) & 0xff, (c >> 16) & 0xff, c >> 24) / 255.0;
-}
-
 // False where nothing is born.
 bool originOf(inout Random random, out Origin origin)
 {
@@ -176,34 +176,7 @@ bool originOf(inout Random random, out Origin origin)
     origin.normal = 0;
     origin.color = 1;
 #if defined(PH_PARTICLES_FROM_MESH)
-    // The first triangle whose share of the area reaches a number drawn from
-    // all 32 bits: a mesh may have more triangles than a float tells apart.
-    random.state = pcg(random.state);
-    uint low = 0, high = source.x - 1;
-    while (low < high) {
-        const uint middle = (low + high) / 2;
-        if (sourceTriangles.Load(middle * 16 + 12) < random.state)
-            low = middle + 1;
-        else
-            high = middle;
-    }
-    const uint3 corner = sourceTriangles.Load3(low * 16);
-    float3 weight;
-    const float r = sqrt(next(random));
-    const float s = next(random);
-    weight = float3(1.0 - r, r * (1.0 - s), r * s);
-    const float3 a = asfloat(sourceVertices.Load3(corner.x * 48));
-    const float3 b = asfloat(sourceVertices.Load3(corner.y * 48));
-    const float3 c = asfloat(sourceVertices.Load3(corner.z * 48));
-    origin.position = a * weight.x + b * weight.y + c * weight.z;
-    origin.normal = asfloat(sourceVertices.Load3(corner.x * 48 + 12)) * weight.x
-                  + asfloat(sourceVertices.Load3(corner.y * 48 + 12)) * weight.y
-                  + asfloat(sourceVertices.Load3(corner.z * 48 + 12)) * weight.z;
-    if (dot(origin.normal, origin.normal) < 1e-12)
-        origin.normal = cross(b - a, c - a);
-    origin.color = asfloat(sourceVertices.Load4(corner.x * 48 + 24)) * weight.x
-                 + asfloat(sourceVertices.Load4(corner.y * 48 + 24)) * weight.y
-                 + asfloat(sourceVertices.Load4(corner.z * 48 + 24)) * weight.z;
+    surfacePointOf(random, source.x, origin.position, origin.normal, origin.color);
     return true;
 #elif defined(PH_PARTICLES_FROM_POINTS)
     const uint at = min((uint)(next(random) * source.x), source.x - 1) * 20;
@@ -231,14 +204,6 @@ bool originOf(inout Random random, out Origin origin)
     }
     return false;
 #endif
-}
-
-// A normal as `m` leaves it: at a right angle to what it was at one to.
-float3 turnNormal(float4x4 m, float3 n)
-{
-    const float3 a = m[0].xyz, b = m[1].xyz, c = m[2].xyz;
-    const float3 turned = float3(dot(cross(b, c), n), dot(cross(c, a), n), dot(cross(a, b), n));
-    return dot(a, cross(b, c)) < 0.0 ? -turned : turned;
 }
 #endif
 

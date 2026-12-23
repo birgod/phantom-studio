@@ -5282,6 +5282,30 @@ type Scene3d.MediaPlayerComponent3d : Component3d
 type Scene3d.MeshComponent3d : Component3d
   constructor()
   property mesh: Ref<Mesh3dResource>
+type Scene3d.MeshCopiesComponent3d : Component3d
+  constructor()
+  property align: bool
+  property arc: float [°]
+  property castShadows: bool
+  property copyCount: int [readonly]
+  property count: int
+  property gridCount: Vector3i
+  property isCounted: bool [readonly] [transient]
+  property isOnSource: bool [readonly] [transient]
+  property layout: MeshCopyLayout
+  property lineEnd: Vector3f
+  property materials: List<Ref<SurfaceMaterial3dResource>>
+  property maxCopies: int
+  property mesh: Ref<Mesh3dResource>
+  property radius: float
+  property randomRotation: Vector3f [°]
+  property seed: int
+  property sizeRange: Vector2f
+  property source: Ref<Node3d>
+  property sourceColor: bool
+  property spacing: Vector3f
+  property status: Diagnostic [readonly]
+  property tint: Color
 type Scene3d.MeshRendererComponent3d : Component3d
   constructor()
   property castShadows: bool
@@ -6073,6 +6097,9 @@ type SceneGraph.LineCrossingsNode : GraphNode
 type SceneGraph.MorphSnapshotsNode : GraphNode
   constructor()
   property snapshots: Ref<SnapshotsResource>
+type SceneGraph.PlaceCopiesNode : GraphNode
+  constructor()
+  property targetId: string
 type SceneGraph.RecallSnapshotNode : GraphNode
   constructor()
   method snapshotOptions() -> string [reads]
@@ -6432,6 +6459,7 @@ enum MailboxPreset: Custom=0 Gmail=1 Outlook=2 iCloud=3 Yahoo=4
 enum MathOperation: Add=0 Subtract=1 Multiply=2 Divide=3 Modulo=4 Power=5 Min=6 Max=7
 enum MattingValues: Auto=0 Unit=1 Centered=2 ImageNet=3
 enum McpTransport: Stdio=0 Http=1
+enum MeshCopyLayout: Grid=0 Circle=1 Line=2 Surface=3 Points=4 Given=5
 enum MeshProjectionShading: Shaded=0 Depth=1 Normal=2
 enum MeshTopology: Triangles=0 Lines=1
 enum MlDevice: Auto=0 Cpu=1 Cuda=2 Metal=3 DirectML=4
@@ -7493,6 +7521,18 @@ node PixelToPlaneNode
   output error: string
   output hit: bool
   output point: vec3
+node PlaceCopiesNode
+  input colors: channels
+  input positions: channels
+  input rotations: channels
+  input scales: channels
+  input shown: channels
+  input turn: channels
+  input x: channels
+  input y: channels
+  input z: channels
+  output count: number
+  output error: string
 node PlayNoteNode
   input play: exec
   input release: exec

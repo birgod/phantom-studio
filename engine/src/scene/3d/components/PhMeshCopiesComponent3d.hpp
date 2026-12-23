@@ -1,0 +1,90 @@
+#pragma once
+
+#include "core/PhDiagnostic.hpp"
+#include "core/PhRef.hpp"
+#include "reflection/PhApi.hpp"
+#include "render/PhMeshCopySettings.hpp"
+#include "scene/3d/PhComponent3d.hpp"
+
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+class PhMesh3dResource;
+class PhNode3d;
+class PhSurfaceMaterial3dResource;
+
+// One mesh many times over, drawn at once: in a grid, a circle or a line, all
+// over what another node shows, or as data from outside says
+// (PhPlaceCopiesNode). Each can be moved, turned, sized, coloured and hidden by
+// that data in any of the layouts.
+class PH_API PhMeshCopiesComponent3d : public PhComponent3d {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  PhMeshCopiesComponent3d();
+  ~PhMeshCopiesComponent3d() override;
+
+  PhMeshCopiesComponent3d(const PhMeshCopiesComponent3d &) = delete;
+  PhMeshCopiesComponent3d &operator=(const PhMeshCopiesComponent3d &) = delete;
+
+  PhRef<PhMesh3dResource> mesh() const;
+  void setMesh(PhRef<PhMesh3dResource> mesh);
+  // By the mesh's slots; a slot without one is drawn with the first, and all of
+  // them in plain white when there is none.
+  std::vector<std::shared_ptr<PhSurfaceMaterial3dResource>> materials() const;
+  void setMaterials(
+      std::vector<std::shared_ptr<PhSurfaceMaterial3dResource>> materials);
+
+  const PhMeshCopySettings &settings() const;
+  template <typename T>
+  void change(T PhMeshCopySettings::*member, const T &value,
+              const char *property) {
+    if (settings().*member == value)
+      return;
+    settingsToChange().*member = value;
+    notifyPropertyChanged(property);
+  }
+
+  // What the Surface and Points layouts stand on.
+  PhRef<PhNode3d> source() const;
+  void setSource(PhRef<PhNode3d> source);
+  bool sourceColor() const;
+  void setSourceColor(bool take);
+
+  bool castShadows() const;
+  void setCastShadows(bool cast);
+
+  // What each has of its own, until the scene stops; null for nothing. On the
+  // scene's thread.
+  void setData(std::shared_ptr<const PhMeshCopyData> data);
+  std::shared_ptr<const PhMeshCopyData> data() const;
+
+  // How many are drawn.
+  int copyCount() const;
+  PhDiagnostic status() const;
+  // Those drawn, in the world. ⚠️ Waits for the GPU: for tests and diagnosis.
+  std::vector<PhMeshCopy> readCopies() const;
+
+  bool hasLiveContent() const override;
+  void onUpdateContent() override;
+  void lateUpdateContent() override;
+  bool drawsInPass(PhRender3dPass pass) const override;
+  int transparentOrder() const override;
+  void prepareView3d(const PhRender3dContext &context) override;
+  void render3d(const PhRender3dContext &context) override;
+  uint64_t depthSignature() const override;
+  void renderDepth3d(const PhDepthRender3dContext &context) override;
+  PhAABB worldBounds() const override;
+  void renderGizmo(const PhEditorDrawContext &context) override;
+  float pick(const PhPickContext &context) const override;
+  bool pickRect(const PhRectPickContext &context) const override;
+
+protected:
+  void onStop() override;
+
+private:
+  PhMeshCopySettings &settingsToChange();
+};

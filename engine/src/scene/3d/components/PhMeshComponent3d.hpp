@@ -51,6 +51,11 @@ public:
     PhVector2f uv = PhVector2f::Zero();
   };
   SurfaceHit pickSurface(const PhPickContext &context) const;
+  // The same of a mesh by itself, along a ray in its own space; the normal is
+  // in that space too, and as long as it comes.
+  static SurfaceHit raycast(const PhMesh3dResource &mesh,
+                            const PhVector3f &origin,
+                            const PhVector3f &direction);
 
 protected:
 };

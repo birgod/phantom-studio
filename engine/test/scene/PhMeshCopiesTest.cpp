@@ -1,0 +1,445 @@
+// Where the copies of a mesh stand and what each has of its own, and the node
+// that says so from a graph.
+
+#include <core/PhMesh3d.hpp>
+#include <core/PhPrimitiveMesh3d.hpp>
+#include <graph/PhChannels.hpp>
+#include <ml/PhTensor.hpp>
+#include <render/PhMeshCopySettings.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/PhScene3d.hpp>
+#include <scene/3d/components/PhMeshCopiesComponent3d.hpp>
+#include <scene/PhSceneRuntime.hpp>
+#include <scene/PhSceneServer.hpp>
+#include <scene/graph/PhGraphScene.hpp>
+#include <scene/graph/nodes/scene/PhPlaceCopiesNode.hpp>
+#include <serialization/PhReflectionArchive.hpp>
+#include "PhGraphAssetsTest.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace {
+
+using Copies = std::vector<PhMeshCopy>;
+using Layout = PhMeshCopyLayout;
+
+Copies all(const PhMeshCopySettings &settings,
+           const PhMeshCopyData &data = {}) {
+  return settings.place(settings.copies(0, data.count()), data);
+}
+
+PhVector3f placeOf(const PhMeshCopy &copy) {
+  return {copy.rows[3], copy.rows[7], copy.rows[11]};
+}
+// Where the mesh's own axis went.
+PhVector3f axisOf(const PhMeshCopy &copy, int axis) {
+  return {copy.rows[axis], copy.rows[4 + axis], copy.rows[8 + axis]};
+}
+bool near(const PhVector3f &a, const PhVector3f &b, float by = 1e-4f) {
+  return (a - b).norm() <= by;
+}
+bool isShown(const PhMeshCopy &copy) {
+  return axisOf(copy, 0).norm() + axisOf(copy, 1).norm() +
+             axisOf(copy, 2).norm() >
+         0.0f;
+}
+
+} // namespace
+
+TEST(PhMeshCopySettings, AGridIsFilledRowByRowAboutTheMiddle) {
+  PhMeshCopySettings s;
+  s.gridCount = PhVector3i(3, 2, 2);
+  s.spacing = PhVector3f(1.0f, 10.0f, 4.0f);
+  const Copies copies = all(s);
+  ASSERT_EQ(copies.size(), 12u);
+  EXPECT_TRUE(near(placeOf(copies[0]), {-1.0f, -5.0f, -2.0f}));
+  EXPECT_TRUE(near(placeOf(copies[1]), {0.0f, -5.0f, -2.0f}));
+  EXPECT_TRUE(near(placeOf(copies[3]), {-1.0f, -5.0f, 2.0f}));
+  EXPECT_TRUE(near(placeOf(copies[6]), {-1.0f, 5.0f, -2.0f}));
+  EXPECT_TRUE(near(placeOf(copies[11]), {1.0f, 5.0f, 2.0f}));
+  s.gridCount = PhVector3i(3, 0, 2);
+  EXPECT_TRUE(all(s).empty());
+  s.gridCount = PhVector3i(-3, 2, 2);
+  EXPECT_TRUE(all(s).empty());
+}
+
+TEST(PhMeshCopySettings, ACircleMeetsItselfAndAnArcHasBothEnds) {
+  PhMeshCopySettings s;
+  s.layout = Layout::Circle;
+  s.count = 4;
+  s.radius = 2.0f;
+  Copies copies = all(s);
+  ASSERT_EQ(copies.size(), 4u);
+  const PhVector3f round[] = {{0.0f, 0.0f, 2.0f},
+                              {2.0f, 0.0f, 0.0f},
+                              {0.0f, 0.0f, -2.0f},
+                              {-2.0f, 0.0f, 0.0f}};
+  for (int i = 0; i < 4; ++i) {
+    EXPECT_TRUE(near(placeOf(copies[i]), round[i])) << i;
+    EXPECT_TRUE(near(axisOf(copies[i], 2), round[i] * 0.5f)) << i;
+    EXPECT_TRUE(near(axisOf(copies[i], 1), {0.0f, 1.0f, 0.0f})) << i;
+  }
+  s.arc = 180.0f;
+  s.count = 3;
+  s.align = false;
+  copies = all(s);
+  for (int i = 0; i < 3; ++i) {
+    EXPECT_TRUE(near(placeOf(copies[i]), round[i])) << i;
+    EXPECT_TRUE(near(axisOf(copies[i], 2), {0.0f, 0.0f, 1.0f})) << i;
+  }
+  // One alone is at the start of either.
+  s.count = 1;
+  EXPECT_TRUE(near(placeOf(all(s)[0]), round[0]));
+}
+
+TEST(PhMeshCopySettings, ALineGoesFromTheNodeToItsEnd) {
+  PhMeshCopySettings s;
+  s.layout = Layout::Line;
+  s.count = 5;
+  for (const PhVector3f &end :
+       {PhVector3f(4.0f, 0.0f, 0.0f), PhVector3f(0.0f, 8.0f, 0.0f),
+        PhVector3f(0.0f, -8.0f, 0.0f), PhVector3f(1.0f, 2.0f, -3.0f)}) {
+    s.lineEnd = end;
+    const Copies copies = all(s);
+    for (int i = 0; i < 5; ++i) {
+      EXPECT_TRUE(near(placeOf(copies[i]), end * (float(i) / 4.0f)));
+      EXPECT_TRUE(near(axisOf(copies[i], 2), end / end.norm()));
+      // Turned, not mirrored.
+      EXPECT_TRUE(near(axisOf(copies[i], 0).cross(axisOf(copies[i], 1)),
+                       axisOf(copies[i], 2)));
+    }
+  }
+  s.count = 1;
+  EXPECT_TRUE(near(placeOf(all(s)[0]), {0.0f, 0.0f, 0.0f}));
+}
+
+TEST(PhMeshCopySettings, EachDrawsItsOwnSizeAndTurnFromTheSeed) {
+  PhMeshCopySettings s;
+  s.gridCount = PhVector3i(20, 1, 20);
+  s.sizeRange = PhVector2f(0.5f, 2.0f);
+  s.randomRotation = PhVector3f(0.0f, 90.0f, 0.0f);
+  const Copies copies = all(s);
+  float least = 10.0f, most = 0.0f, left = 0.0f, right = 0.0f;
+  for (const PhMeshCopy &copy : copies) {
+    const float size = axisOf(copy, 0).norm();
+    least = std::min(least, size);
+    most = std::max(most, size);
+    EXPECT_NEAR(axisOf(copy, 1).norm(), size, 1e-4f);
+    // About Y alone, no further than asked.
+    EXPECT_TRUE(near(axisOf(copy, 1) / size, {0.0f, 1.0f, 0.0f}));
+    const PhVector3f front = axisOf(copy, 2) / size;
+    EXPECT_GE(front.z(), -1e-4f);
+    left = std::min(left, front.x());
+    right = std::max(right, front.x());
+  }
+  EXPECT_GE(least, 0.5f);
+  EXPECT_LT(least, 0.55f);
+  EXPECT_LE(most, 2.0f);
+  EXPECT_GT(most, 1.95f);
+  EXPECT_LT(left, -0.95f);
+  EXPECT_GT(right, 0.95f);
+  const auto sizes = [](const Copies &of) {
+    std::vector<float> each;
+    for (const PhMeshCopy &copy : of)
+      each.push_back(axisOf(copy, 0).norm());
+    return each;
+  };
+  EXPECT_EQ(sizes(all(s)), sizes(copies));
+  s.seed = 1;
+  EXPECT_NE(sizes(all(s)), sizes(copies));
+}
+
+TEST(PhMeshCopySettings, DataMovesEachAlongItsOwnAxesAndGoesRoundAgain) {
+  PhMeshCopySettings s;
+  s.layout = Layout::Circle;
+  s.count = 4;
+  s.radius = 2.0f;
+  s.tint = PhColor(1.0f, 1.0f, 1.0f, 0.5f);
+  PhMeshCopyData data;
+  data.positions = {{0.0f, 0.0f, 1.0f}, {0.0f, 3.0f, 0.0f}};
+  data.scales = {{1.0f, 2.0f, 3.0f}, {-1.0f, 1.0f, 1.0f}};
+  data.colors = {PhColor(1.0f, 0.5f, 0.0f, 1.0f)};
+  data.shown = {1, 1, 0, 1};
+  const Copies copies = all(s, data);
+  ASSERT_EQ(copies.size(), 4u);
+  // Outwards, which is +X for the second.
+  EXPECT_TRUE(near(placeOf(copies[0]), {0.0f, 0.0f, 3.0f}));
+  EXPECT_TRUE(near(placeOf(copies[1]), {2.0f, 3.0f, 0.0f}));
+  EXPECT_TRUE(near(placeOf(copies[3]), {-2.0f, 3.0f, 0.0f}));
+  EXPECT_FALSE(isShown(copies[2]));
+  EXPECT_NEAR(axisOf(copies[0], 1).norm(), 2.0f, 1e-4f);
+  EXPECT_NEAR(axisOf(copies[0], 2).norm(), 3.0f, 1e-4f);
+  // Not turned inside out.
+  EXPECT_NEAR(axisOf(copies[1], 0).norm(), 0.0f, 1e-6f);
+  EXPECT_NEAR(copies[0].color[0], 1.0f, 1e-5f);
+  EXPECT_NEAR(copies[0].color[1], std::pow(0.5f, 2.2f), 1e-5f);
+  EXPECT_NEAR(copies[0].color[2], 0.0f, 1e-5f);
+  EXPECT_NEAR(copies[0].color[3], 0.5f, 1e-5f);
+}
+
+TEST(PhMeshCopySettings, WhatIsNoNumberIsNotShown) {
+  const float none = std::numeric_limits<float>::quiet_NaN();
+  PhMeshCopySettings s;
+  s.layout = Layout::Given;
+  PhMeshCopyData data;
+  data.positions = {{1.0f, 0.0f, 0.0f}, {none, 0.0f, 0.0f}};
+  data.colors = {PhColor(none, 1.0f, 1.0f, none)};
+  const Copies copies = all(s, data);
+  ASSERT_EQ(copies.size(), 2u);
+  EXPECT_TRUE(isShown(copies[0]));
+  EXPECT_FALSE(isShown(copies[1]));
+  for (const PhMeshCopy &copy : copies) {
+    EXPECT_TRUE(std::ranges::all_of(copy.rows,
+                                    [](float x) { return std::isfinite(x); }));
+    EXPECT_TRUE(std::ranges::all_of(copy.color,
+                                    [](float x) { return std::isfinite(x); }));
+  }
+}
+
+TEST(PhMeshCopySettings, ThereAreNeverMoreThanThereIsRoomFor) {
+  PhMeshCopySettings s;
+  s.gridCount = PhVector3i(2000000000, 2000000000, 2000000000);
+  EXPECT_EQ(s.copies(0, 0), uint32_t(PhMeshCopySettings::MostCopies));
+  s.layout = Layout::Circle;
+  s.count = 2000000000;
+  EXPECT_EQ(s.copies(0, 0), uint32_t(PhMeshCopySettings::MostCopies));
+  s.count = -5;
+  EXPECT_EQ(s.copies(0, 0), 0u);
+  s.layout = Layout::Points;
+  s.maxCopies = 100;
+  EXPECT_EQ(s.copies(0, 0), 0u);
+  EXPECT_EQ(s.copies(100, 0), 100u);
+  EXPECT_EQ(s.pointStride(100), 1u);
+  // Over all of the cloud, not its first hundred.
+  EXPECT_EQ(s.copies(101, 0), 51u);
+  EXPECT_EQ(s.pointStride(1000), 10u);
+  EXPECT_EQ(s.copies(1000, 0), 100u);
+}
+
+TEST(PhMeshCopiesComponent, IsSavedAsItIsSetAndNotWhatAGraphSaid) {
+  using S = PhMeshCopySettings;
+  PhMeshCopiesComponent3d copies;
+  const auto save = [](PhMeshCopiesComponent3d &of) {
+    return PhReflectionArchive::save(&of, of.typeInfo());
+  };
+  S wanted;
+  wanted.layout = Layout::Points;
+  wanted.gridCount = PhVector3i(2, 3, 4);
+  wanted.spacing = PhVector3f(0.5f, 0.6f, 0.7f);
+  wanted.count = 33;
+  wanted.radius = 1.25f;
+  wanted.arc = -90.0f;
+  wanted.lineEnd = PhVector3f(1.0f, 2.0f, 3.0f);
+  wanted.maxCopies = 77;
+  wanted.align = false;
+  wanted.sizeRange = PhVector2f(0.25f, 0.75f);
+  wanted.randomRotation = PhVector3f(10.0f, 20.0f, 30.0f);
+  wanted.seed = 9;
+  wanted.tint = PhColor(0.5f, 0.25f, 1.0f, 0.75f);
+  auto *type = copies.typeInfo();
+  const auto set = [&](const char *name, auto member) {
+    ASSERT_TRUE(type->findProperty(name)) << name;
+    copies.change(member, wanted.*member, name);
+  };
+  set("layout", &S::layout);
+  set("gridCount", &S::gridCount);
+  set("spacing", &S::spacing);
+  set("count", &S::count);
+  set("radius", &S::radius);
+  set("arc", &S::arc);
+  set("lineEnd", &S::lineEnd);
+  set("maxCopies", &S::maxCopies);
+  set("align", &S::align);
+  set("sizeRange", &S::sizeRange);
+  set("randomRotation", &S::randomRotation);
+  set("seed", &S::seed);
+  set("tint", &S::tint);
+  // One left out above, or not saved, is not as it was set below.
+  EXPECT_EQ(copies.settings(), wanted);
+  copies.setCastShadows(false);
+  copies.setSourceColor(false);
+  const PhArchive before = save(copies);
+  auto data = std::make_shared<PhMeshCopyData>();
+  data->positions.resize(3);
+  copies.setData(data);
+  EXPECT_EQ(save(copies), before);
+
+  PhMeshCopiesComponent3d read;
+  PhReflectionArchive::load(&read, read.typeInfo(), before);
+  EXPECT_EQ(read.settings(), wanted);
+  EXPECT_FALSE(read.castShadows());
+  EXPECT_FALSE(read.sourceColor());
+  EXPECT_FALSE(read.data());
+}
+
+// The node
+
+namespace {
+
+class PhPlaceCopiesNodeTest : public PhGraphAssetsTest {
+protected:
+  void SetUp() override {
+    PhGraphAssetsTest::SetUp();
+    auto *holder =
+        stage.rootNode()->addChild(std::make_unique<PhNode3d>("Copies"));
+    copies = std::make_shared<PhMeshCopiesComponent3d>();
+    holder->addComponent(copies);
+    node = add<PhPlaceCopiesNode>(graph);
+    node->setTargetId(copies->id());
+    graph.start();
+  }
+  void give(const char *input, PhVariant value) {
+    node->findInput(input)->setValue(std::move(value));
+  }
+  void step() { graph.update(1.0 / 60.0); }
+  std::string error() const {
+    return node->findOutput("error")->value().toString();
+  }
+  static PhVariant channels(std::vector<double> values) {
+    return PhVariant(std::make_shared<PhChannels>(
+        PhChannels::numbered(values.size()), values));
+  }
+  static PhVariant tensor(std::vector<int64_t> shape,
+                          std::vector<float> values) {
+    return PhVariant(PhTensor::fromFloats(std::move(shape), values.data()));
+  }
+
+  PhScene3d stage;
+  PhGraphScene graph;
+  std::shared_ptr<PhMeshCopiesComponent3d> copies;
+  PhPlaceCopiesNode *node = nullptr;
+};
+
+} // namespace
+
+TEST_F(PhPlaceCopiesNodeTest, GivesEachCopyItsOwnNumber) {
+  give("positions", tensor({2, 3}, {1, 2, 3, 4, 5, 6}));
+  give("y", channels({10, 20, 30, 40}));
+  give("scales", channels({1, 2, 3, 4}));
+  give("turn", channels({90, 0}));
+  give("colors", tensor({1, 3}, {1.0f, 0.5f, 0.25f}));
+  give("shown", channels({1, 0}));
+  step();
+  EXPECT_EQ(error(), "");
+  EXPECT_EQ(node->findOutput("count")->value().toInt32(), 4);
+  const auto data = copies->data();
+  ASSERT_TRUE(data);
+  ASSERT_EQ(data->positions.size(), 4u);
+  EXPECT_TRUE(near(data->positions[0], {1.0f, 12.0f, 3.0f}));
+  EXPECT_TRUE(near(data->positions[3], {4.0f, 45.0f, 6.0f}));
+  ASSERT_EQ(data->scales.size(), 4u);
+  EXPECT_TRUE(near(data->scales[2], {3.0f, 3.0f, 3.0f}));
+  ASSERT_EQ(data->rotations.size(), 2u);
+  EXPECT_TRUE(near(data->rotations[0] * PhVector3f(0.0f, 0.0f, 1.0f),
+                   {1.0f, 0.0f, 0.0f}));
+  ASSERT_EQ(data->colors.size(), 1u);
+  EXPECT_NEAR(data->colors[0].b, 0.25f, 1e-6f);
+  EXPECT_NEAR(data->colors[0].a, 1.0f, 1e-6f);
+  EXPECT_EQ(data->shown, (std::vector<uint8_t>{1, 0}));
+  // The same is not given again as something else.
+  step();
+  EXPECT_EQ(copies->data(), data);
+  give("x", PhVariant(1.0));
+  step();
+  EXPECT_NE(copies->data(), data);
+}
+
+TEST_F(PhPlaceCopiesNodeTest, ReadsATurnAsDegreesOrAsAQuaternion) {
+  const PhVector3f front(0.0f, 0.0f, 1.0f);
+  give("rotations", channels({0, 90, 0, 90, 0, 0}));
+  step();
+  ASSERT_EQ(copies->data()->rotations.size(), 2u);
+  EXPECT_TRUE(near(copies->data()->rotations[0] * front, {1.0f, 0.0f, 0.0f}));
+  EXPECT_TRUE(near(copies->data()->rotations[1] * front, {0.0f, -1.0f, 0.0f}));
+  const float half = std::sqrt(0.5f);
+  give("rotations", tensor({1, 4}, {0.0f, half, 0.0f, half}));
+  step();
+  ASSERT_EQ(copies->data()->rotations.size(), 1u);
+  EXPECT_TRUE(near(copies->data()->rotations[0] * front, {1.0f, 0.0f, 0.0f}));
+}
+
+TEST_F(PhPlaceCopiesNodeTest, SaysWhatItCannotRead) {
+  give("positions", channels({1, 2, 3, 4}));
+  step();
+  EXPECT_NE(error().find("positions"), std::string::npos) << error();
+  give("positions", PhVariant());
+  give("rotations", tensor({2, 2}, {1, 2, 3, 4}));
+  step();
+  EXPECT_NE(error().find("rotations"), std::string::npos) << error();
+  give("rotations", PhVariant());
+  step();
+  EXPECT_EQ(error(), "");
+  node->setTargetId(stage.rootNode()->id());
+  step();
+  EXPECT_NE(error(), "");
+}
+
+TEST_F(PhPlaceCopiesNodeTest, TakesBackWhatItGaveWhenTheGraphStops) {
+  give("x", channels({1, 2, 3}));
+  step();
+  ASSERT_TRUE(copies->data());
+  graph.stop();
+  EXPECT_FALSE(copies->data());
+  graph.start();
+  step();
+  EXPECT_TRUE(copies->data());
+  // And from one it is not for any more.
+  node->setTargetId("");
+  EXPECT_FALSE(copies->data());
+}
+
+// The same component, chosen by the node it is on.
+TEST_F(PhPlaceCopiesNodeTest, TakesTheNodeForItsCopies) {
+  node->setTargetId(copies->node()->id());
+  give("x", channels({1, 2, 3}));
+  step();
+  ASSERT_TRUE(copies->data());
+  EXPECT_EQ(copies->data()->count(), 3u);
+}
+
+// In a scene with a thread of its own, which alone touches the component.
+TEST_F(PhPlaceCopiesNodeTest, ReachesIntoAnotherScene) {
+  auto &scenes = PhEngine::instance().getSubsystem<PhSceneServer>();
+  auto other = std::make_shared<PhScene3d>();
+  auto far = std::make_shared<PhMeshCopiesComponent3d>();
+  other->createNode("Copies")->addComponent(far);
+  ASSERT_TRUE(scenes.registerScene("copies-far", other));
+  auto runtime = scenes.findRuntimeForSceneId(other->id());
+  runtime->setThreaded(true);
+  const auto count = [&] {
+    size_t now = 0;
+    runtime->runTaskSync([&](PhScene &) {
+      const auto data = far->data();
+      now = data ? data->count() : 0;
+    });
+    return now;
+  };
+  const auto becomes = [&](size_t wanted) {
+    for (int i = 0; i < 400; ++i) {
+      if (graph.isRunning())
+        step();
+      if (count() == wanted)
+        return true;
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    return false;
+  };
+  node->setTargetId(far->id());
+  give("x", channels({1, 2, 3}));
+  EXPECT_TRUE(becomes(3));
+  EXPECT_EQ(error(), "");
+  give("x", channels({1, 2, 3, 4, 5}));
+  EXPECT_TRUE(becomes(5));
+  // It forgot, as one does that was stopped and started: it is told again.
+  runtime->runTaskSync([&](PhScene &) { far->setData(nullptr); });
+  EXPECT_TRUE(becomes(5));
+  graph.stop();
+  EXPECT_TRUE(becomes(0));
+  runtime->setThreaded(false);
+  scenes.unregisterScene("copies-far");
+}

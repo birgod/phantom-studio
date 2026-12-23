@@ -281,6 +281,13 @@ float PhMeshComponent3d::pick(const PhPickContext &context) const {
 }
 
 PhMeshComponent3d::SurfaceHit
+PhMeshComponent3d::raycast(const PhMesh3dResource &mesh,
+                           const PhVector3f &origin,
+                           const PhVector3f &direction) {
+  return raycastMeshLocal(mesh, origin, direction);
+}
+
+PhMeshComponent3d::SurfaceHit
 PhMeshComponent3d::pickSurface(const PhPickContext &context) const {
   if (hasFlag(PhComponentFlag::EditorOnly) || !node())
     return {};

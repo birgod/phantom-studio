@@ -344,6 +344,13 @@ void expandBounds(const PhNode3d *node, PhAABB &out) {
     }
   }
 
+  for (auto *component : node->allComponents())
+    if (component && component->isEnabled())
+      if (const PhAABB own = component->worldBounds(); own.isValid()) {
+        out.expand(own.min);
+        out.expand(own.max);
+      }
+
   for (size_t i = 0; i < node->childCount(); ++i)
     expandBounds(node->getChild(i), out);
 }

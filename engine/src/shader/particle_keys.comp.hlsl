@@ -2,6 +2,8 @@
 // for each of those alive: how near it is, and its place among them, the
 // oldest 0. particles.comp.hlsl says what the buffers hold.
 
+#include "sight_order.hlsli"
+
 ByteAddressBuffer particles : register(t0, space0);
 ByteAddressBuffer overLife : register(t1, space0);
 RWByteAddressBuffer pairs : register(u0, space1);
@@ -36,13 +38,7 @@ void main(uint3 id : SV_DispatchThreadID)
                                  asfloat(overLife.Load(entry * 32 + 52)), x - entry);
         const float3 position = positionAge.xyz + velocityLife.xyz * speed * timing.x;
         const float3 world = mul(model, float4(position, 1.0)).xyz;
-        // From the camera's place rather than its plane, so the six faces of
-        // a panorama agree. Bits of floats from 0 up are in their order;
-        // without perspective they may be negative, and then in the opposite.
-        const float distance = eye.w > 0.5 ? dot(eye.xyz, world) : length(world - eye.xyz);
-        const uint bits = asuint(distance);
-        const uint rising = bits & 0x80000000 ? ~bits : bits | 0x80000000;
-        key = min(~rising, 0xfffffffe);
+        key = orderFromBack(eye, world);
     }
     pairs.Store2(place * 8, uint2(key, place));
 }

@@ -1,0 +1,196 @@
+#include "render/PhMeshCopySettings.hpp"
+
+#include "reflection/PhReflection.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <numbers>
+
+namespace {
+
+constexpr float kRadian = std::numbers::pi_v<float> / 180.0f;
+
+// As shader/particle_hash.hlsli has it.
+uint32_t pcg(uint32_t v) {
+  const uint32_t state = v * 747796405u + 2891336453u;
+  const uint32_t word = ((state >> ((state >> 28) + 4)) ^ state) * 277803737u;
+  return (word >> 22) ^ word;
+}
+
+struct Random {
+  uint32_t state;
+  Random(uint32_t number, uint32_t seed)
+      // A stream of its own: where one stands on a surface is drawn from 0.
+      : state(pcg(number ^ pcg(seed ^ pcg(1)))) {}
+  // 0 up to, never at, 1.
+  float next() {
+    state = pcg(state);
+    return static_cast<float>(state >> 8) * (1.0f / 16777216.0f);
+  }
+};
+
+template <typename T>
+const T &ofCopy(const std::vector<T> &list, size_t i, const T &none) {
+  return list.empty() ? none : list[i % list.size()];
+}
+
+// 0 of what is no number, too.
+float light(float signal) { return std::pow(std::max(0.0f, signal), 2.2f); }
+
+// Where the `i`th of `count` stands, in the node's space.
+Eigen::Affine3f placeOf(const PhMeshCopySettings &s, uint32_t i,
+                        uint32_t count) {
+  Eigen::Affine3f place = Eigen::Affine3f::Identity();
+  switch (s.layout) {
+  case PhMeshCopyLayout::Grid: {
+    // x first, then z, then y: a floor is filled before the next is begun.
+    const uint32_t across = std::max(s.gridCount.x(), 1);
+    const uint32_t deep = std::max(s.gridCount.z(), 1);
+    const uint32_t high = std::max(s.gridCount.y(), 1);
+    const auto from = [](uint32_t at, uint32_t of) {
+      return static_cast<float>(at) - static_cast<float>(of - 1) * 0.5f;
+    };
+    place.translation() =
+        Eigen::Vector3f(from(i % across, across) * s.spacing.x(),
+                        from(i / across / deep, high) * s.spacing.y(),
+                        from(i / across % deep, deep) * s.spacing.z());
+    break;
+  }
+  case PhMeshCopyLayout::Circle: {
+    // All the way round, the last is one short of the first; else both ends
+    // have one.
+    const bool whole = std::abs(s.arc) >= 360.0f;
+    const uint32_t gaps = whole ? count : std::max(count, 2u) - 1;
+    const float angle = std::clamp(s.arc, -360.0f, 360.0f) * kRadian *
+                        static_cast<float>(i) / static_cast<float>(gaps);
+    place.translation() =
+        Eigen::Vector3f(std::sin(angle), 0.0f, std::cos(angle)) * s.radius;
+    if (s.align)
+      place.linear() =
+          Eigen::AngleAxisf(angle, Eigen::Vector3f::UnitY()).matrix();
+    break;
+  }
+  case PhMeshCopyLayout::Line: {
+    const Eigen::Vector3f end = s.lineEnd.toEigen();
+    place.translation() =
+        end * (count > 1 ? static_cast<float>(i) / static_cast<float>(count - 1)
+                         : 0.0f);
+    // Its front along the line, upright as far as it can be.
+    if (s.align && end.norm() > 1e-6f) {
+      const Eigen::Vector3f front = end.normalized();
+      const Eigen::Vector3f up = std::abs(front.y()) < 0.999f
+                                     ? Eigen::Vector3f(0.0f, 1.0f, 0.0f)
+                                     : Eigen::Vector3f(0.0f, 0.0f, -front.y());
+      const Eigen::Vector3f right = up.cross(front).normalized();
+      place.linear().col(0) = right;
+      place.linear().col(1) = front.cross(right);
+      place.linear().col(2) = front;
+    }
+    break;
+  }
+  case PhMeshCopyLayout::Surface:
+  case PhMeshCopyLayout::Points:
+  case PhMeshCopyLayout::Given:
+    break;
+  }
+  return place;
+}
+
+} // namespace
+
+size_t PhMeshCopyData::count() const {
+  return std::max({positions.size(), rotations.size(), scales.size(),
+                   colors.size(), shown.size()});
+}
+
+uint32_t PhMeshCopySettings::pointStride(size_t points) const {
+  const size_t most = std::clamp(maxCopies, 1, MostCopies);
+  return static_cast<uint32_t>(std::max<size_t>((points + most - 1) / most, 1));
+}
+
+uint32_t PhMeshCopySettings::copies(size_t points, size_t given) const {
+  uint64_t wanted = 0;
+  switch (layout) {
+  case PhMeshCopyLayout::Grid:
+    // Each within the most there are, so that three of them cannot overflow.
+    wanted = 1;
+    for (int axis = 0; axis < 3; ++axis)
+      wanted = std::min<uint64_t>(
+          wanted * static_cast<uint64_t>(std::max(gridCount[axis], 0)),
+          MostCopies);
+    break;
+  case PhMeshCopyLayout::Circle:
+  case PhMeshCopyLayout::Line:
+  case PhMeshCopyLayout::Surface:
+    wanted = static_cast<uint64_t>(std::max(count, 0));
+    break;
+  case PhMeshCopyLayout::Points: {
+    const uint64_t stride = pointStride(points);
+    wanted = (points + stride - 1) / stride;
+    break;
+  }
+  case PhMeshCopyLayout::Given:
+    wanted = given;
+    break;
+  }
+  return static_cast<uint32_t>(std::min<uint64_t>(wanted, MostCopies));
+}
+
+std::vector<PhMeshCopy>
+PhMeshCopySettings::place(uint32_t count, const PhMeshCopyData &data) const {
+  std::vector<PhMeshCopy> copies(count);
+  const PhVector3f here(0.0f, 0.0f, 0.0f), whole(1.0f, 1.0f, 1.0f);
+  const PhQuaternionf straight;
+  const bool turnsAny = !randomRotation.toEigen().isZero(0.0f);
+  const PhColor lit(light(tint.r), light(tint.g), light(tint.b), tint.a);
+  for (uint32_t i = 0; i < count; ++i) {
+    if (!data.shown.empty() && !data.shown[i % data.shown.size()])
+      continue;
+    Random random(i, static_cast<uint32_t>(seed));
+    const float size =
+        std::max(std::lerp(sizeRange.x(), sizeRange.y(), random.next()), 0.0f);
+    const Eigen::Vector3f scale =
+        ofCopy(data.scales, i, whole).toEigen().cwiseMax(0.0f) * size;
+    Eigen::Affine3f copy = placeOf(*this, i, count);
+    copy.translate(ofCopy(data.positions, i, here).toEigen());
+    if (!data.rotations.empty())
+      copy.rotate(ofCopy(data.rotations, i, straight).toEigen().normalized());
+    if (turnsAny) {
+      PhVector3f angles;
+      for (int axis = 0; axis < 3; ++axis)
+        angles[axis] =
+            randomRotation[axis] * kRadian * (random.next() * 2.0f - 1.0f);
+      copy.rotate(PhQuaternionf::fromEulerYXZ(angles).toEigen());
+    }
+    copy.scale(scale);
+    // One number that is none would take the whole picture's bounds with it.
+    if (!copy.matrix().allFinite())
+      continue;
+    PhMeshCopy &out = copies[i];
+    for (int row = 0; row < 3; ++row)
+      for (int column = 0; column < 4; ++column)
+        out.rows[row * 4 + column] = copy.matrix()(row, column);
+    PhColor color = lit;
+    if (!data.colors.empty()) {
+      const PhColor &own = data.colors[i % data.colors.size()];
+      color = PhColor(lit.r * light(own.r), lit.g * light(own.g),
+                      lit.b * light(own.b), lit.a * own.a);
+    }
+    out.color[0] = color.r;
+    out.color[1] = color.g;
+    out.color[2] = color.b;
+    out.color[3] = std::min(std::max(0.0f, color.a), 1.0f);
+  }
+  return copies;
+}
+
+PH_REGISTRATION {
+  PhEnum<PhMeshCopyLayout>("MeshCopyLayout")
+      .module("Render")
+      .value("Grid", PhMeshCopyLayout::Grid)
+      .value("Circle", PhMeshCopyLayout::Circle)
+      .value("Line", PhMeshCopyLayout::Line)
+      .value("Surface", PhMeshCopyLayout::Surface)
+      .value("Points", PhMeshCopyLayout::Points)
+      .value("Given", PhMeshCopyLayout::Given);
+}

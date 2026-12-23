@@ -1,0 +1,78 @@
+#pragma once
+
+#include "math/PhMatrix.hpp"
+#include "math/PhVector.hpp"
+#include "reflection/PhApi.hpp"
+#include "render/PhMeshCopySettings.hpp"
+#include "render/PhMeshPlacements.hpp"
+
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+class PhGpuBuffer;
+class PhGpuCommandBuffer;
+
+// Copies of a mesh on the GPU: how each stands in its place comes from the CPU
+// (PhMeshCopySettings::place), and a compute shader takes them all into the
+// world -- where the places are on a mesh or a cloud, to where those are now,
+// bent as they are drawn.
+class PH_API PhMeshCopies {
+public:
+  // What they stand on. Whoever fills it holds what it names until place() is
+  // over.
+  struct Source {
+    enum class Kind { None, Mesh, Points };
+    Kind kind = Kind::None;
+    PhGpuBuffer *vertices = nullptr;  // PhMesh3d::Vertex
+    PhGpuBuffer *triangles = nullptr; // PhMeshSurfaceTable
+    PhGpuBuffer *points = nullptr;    // PhPointCloud::PackedPoint
+    uint32_t count = 0;               // of triangles, or of points
+    // Another number whenever what the buffers hold is another.
+    uint64_t version = 0;
+    // From it to the world.
+    PhMatrix4f matrix = PhMatrix4f::Identity();
+    bool colored = false; // they take the colour of where they stand
+    bool upright = true;  // +Y along the surface's normal
+    uint32_t stride = 1;  // every how manyth point has one
+    uint32_t seed = 0;    // of where on the surface
+
+    bool isReady() const;
+  };
+
+  PhMeshCopies();
+  ~PhMeshCopies();
+
+  PhMeshCopies(const PhMeshCopies &) = delete;
+  PhMeshCopies &operator=(const PhMeshCopies &) = delete;
+
+  void setCopies(std::vector<PhMeshCopy> copies);
+  const std::vector<PhMeshCopy> &copies() const;
+
+  // Works out the first `count` of them, turned and sized by `node`, and
+  // without a source placed by it too; outside any render pass, and nothing
+  // when they are where they were. False when the GPU would not.
+  bool place(const PhMatrix4f &node, uint32_t count) {
+    return place(node, count, Source());
+  }
+  bool place(const PhMatrix4f &node, uint32_t count, const Source &source);
+
+  // Puts them in order from the back for a view, for those one sees through;
+  // the draws keep to it until they are placed or sorted anew.
+  bool sort(PhGpuCommandBuffer &commands, const PhMatrix4f &viewProjection,
+            const PhVector3f &cameraPosition);
+
+  // What to draw: none before place().
+  PhMeshPlacements placements() const;
+  // Different whenever they are somewhere else, or others.
+  uint64_t version() const;
+
+  // Those of the last place(). ⚠️ Waits for the GPU: for tests and diagnosis.
+  std::vector<PhMeshCopy> read() const;
+
+  void release();
+
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+};

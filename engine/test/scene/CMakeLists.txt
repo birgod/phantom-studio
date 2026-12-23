@@ -539,6 +539,18 @@ set_target_properties(PhMotionNodesTest PROPERTIES
 
 ph_gtest_discover_tests(PhMotionNodesTest)
 
+add_executable(PhMeshCopiesTest ${CMAKE_CURRENT_SOURCE_DIR}/PhMeshCopiesTest.cpp)
+
+target_link_libraries(PhMeshCopiesTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhMeshCopiesTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhMeshCopiesTest)
+
 add_executable(PhAudioSpectrumTest ${CMAKE_CURRENT_SOURCE_DIR}/PhAudioSpectrumTest.cpp)
 
 target_link_libraries(PhAudioSpectrumTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)

@@ -19,12 +19,11 @@ PH_API void phDrawMeshDepth(
     const PhMatrix4f &viewProjection, const PhMatrix4f &model,
     const std::function<const PhMaterial3dResource *(size_t slot)> &materialAt);
 
-// All the copies `placements` says at once, of one material.
-PH_API void phDrawMeshDepth(PhGpuCommandBuffer &commands,
-                            const PhMesh3dResource::View &mesh,
-                            const PhMatrix4f &viewProjection,
-                            const PhMeshPlacements &placements,
-                            const PhMaterial3dResource *material);
+// All the copies `placements` says at once.
+PH_API void phDrawMeshDepth(
+    PhGpuCommandBuffer &commands, const PhMesh3dResource::View &mesh,
+    const PhMatrix4f &viewProjection, const PhMeshPlacements &placements,
+    const std::function<const PhMaterial3dResource *(size_t slot)> &materialAt);
 
 // Of what cuts the holes: a texture that comes up, a cutoff that moves.
 PH_API void phCombineCutout(uint64_t &signature,

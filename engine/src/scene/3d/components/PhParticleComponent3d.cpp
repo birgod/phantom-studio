@@ -12,6 +12,7 @@
 #include "resource/3d/PhPointCloudResource.hpp"
 #include "resource/3d/PhSurfaceMaterial3dResource.hpp"
 #include "scene/3d/PhNode3d.hpp"
+#include "scene/3d/PhPlacedMeshDraw3d.hpp"
 #include "scene/3d/components/PhMeshComponent3d.hpp"
 #include "scene/3d/components/PhPointCloudRendererComponent3d.hpp"
 #include "scene/3d/components/PhSensorComponent3d.hpp"
@@ -335,45 +336,11 @@ void PhParticleComponent3d::render3d(const PhRender3dContext &context) {
 }
 
 void PhParticleComponent3d::drawMeshes(const PhRender3dContext &context) {
-  PhMeshPlacements placements = system().placements();
-  const auto look = material();
-  if (!placements ||
-      look->isTransparent() != (context.pass == PhRender3dPass::Transparent))
-    return;
-  // Held for the whole draw (see PhMesh3dResource::View).
   const auto resource = mesh();
-  const PhMesh3dResource::View view = resource->view();
-  auto *vertices = view.vertexBuffer();
-  auto *indices = view.indexBuffer();
-  if (!vertices || !indices)
-    return;
-  if (!look->isTransparent())
-    placements.order = nullptr;
-
-  PhMaterialRenderContext drawn;
-  drawn.mvp = context.viewProjection;
-  drawn.modelMatrix = PhMatrix4f::Identity();
-  drawn.viewProjection = context.viewProjection;
-  drawn.cameraPosition = context.cameraPosition;
-  drawn.time = context.time;
-  drawn.fog = context.fog;
-  drawn.lighting = context.lighting;
-  drawn.shadingMode = context.shadingMode;
-  drawn.topology = view.mesh().topology();
-  drawn.sampleCount = context.sampleCount;
-  drawn.mirrored = modelMatrix().determinant() < 0.0f;
-
-  PhGpuCommandBuffer &commands = context.commandBuffer;
-  commands.bindVertexBuffer(0, *vertices, 0);
-  commands.bindIndexBuffer(*indices, 0, false);
-  if (!look->bindPlaced(commands, drawn, placements))
-    return;
-  const auto &subMeshes = view.mesh().subMeshes();
-  if (subMeshes.empty())
-    commands.drawIndexed(view.mesh().indexCount(), placements.count, 0, 0, 0);
-  for (const auto &sub : subMeshes)
-    commands.drawIndexed(sub.indexCount, placements.count, sub.firstIndex,
-                         sub.vertexOffset, 0);
+  const auto look = material();
+  phDrawPlacedMesh(context, resource->view(), system().placements(),
+                   modelMatrix().determinant() < 0.0f, 1,
+                   [&](size_t) { return look.get(); });
 }
 
 uint64_t PhParticleComponent3d::depthSignature() const {
@@ -394,7 +361,7 @@ void PhParticleComponent3d::renderDepth3d(
   if (const auto resource = mesh(); _castShadows && resource)
     phDrawMeshDepth(context.commandBuffer, resource->view(),
                     context.viewProjection, system().placements(),
-                    material().get());
+                    [look = material()](size_t) { return look.get(); });
 }
 
 PhParticleSystem::View

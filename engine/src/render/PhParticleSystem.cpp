@@ -15,6 +15,7 @@
 #include "render/PhGpuSort.hpp"
 #include "render/PhMeshPlacements.hpp"
 #include "render/PhSceneDepth.hpp"
+#include "render/PhSight.hpp"
 
 #include <algorithm>
 #include <array>
@@ -150,26 +151,6 @@ void put(float (&to)[4], const PhColor &c) {
   to[2] = c.b;
   to[3] = c.a;
 }
-
-// Where a view looks from: its place, or without perspective the way it looks.
-struct Sight {
-  Eigen::Vector3f forward;
-  bool flat = false;
-
-  explicit Sight(const PhMatrix4f &viewProjection) {
-    const Eigen::Matrix4f vp = viewProjection.toEigen();
-    const Eigen::Matrix4f inverse = vp.inverse();
-    const auto unproject = [&](float z) {
-      const Eigen::Vector4f p = inverse * Eigen::Vector4f(0.0f, 0.0f, z, 1.0f);
-      return Eigen::Vector3f(p.head<3>() / p.w());
-    };
-    forward = (unproject(1.0f) - unproject(0.0f)).normalized();
-    flat = vp.row(3).head<3>().norm() < 1e-6f;
-  }
-  void write(float (&to)[4], const PhVector3f &cameraPosition) const {
-    put(to, flat ? PhVector3f(forward) : cameraPosition, flat ? 1.0f : 0.0f);
-  }
-};
 
 template <typename T> PhByteArray bytesOf(const T &value) {
   return PhByteArray(reinterpret_cast<const uint8_t *>(&value), sizeof(T));
@@ -875,7 +856,7 @@ bool PhParticleSystem::sort(PhGpuCommandBuffer &commands, const View &view) {
     return true;
   KeysUniform u{};
   std::memcpy(u.model, view.model.data(), sizeof(u.model));
-  Sight(view.viewProjection).write(u.eye, view.cameraPosition);
+  PhSight(view.viewProjection).write(u.eye, view.cameraPosition);
   u.range[0] = _impl->drawnSlot;
   u.range[1] = _impl->capacity;
   u.range[2] = _impl->drawnCount;
@@ -937,7 +918,7 @@ void PhParticleSystem::draw(PhGpuCommandBuffer &commands, const View &view,
       (unproject(1.0f, 0.0f, 0.5f) - middle).normalized();
   const Eigen::Vector3f up =
       (unproject(0.0f, 1.0f, 0.5f) - middle).normalized();
-  const Sight sight(view.viewProjection);
+  const PhSight sight(view.viewProjection);
   const float modelScale = std::cbrt(
       std::abs(view.model.toEigen().topLeftCorner<3, 3>().determinant()));
 

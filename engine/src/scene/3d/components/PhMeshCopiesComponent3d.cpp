@@ -1,0 +1,676 @@
+#include "scene/3d/components/PhMeshCopiesComponent3d.hpp"
+
+#include "core/PhHash.hpp"
+#include "reflection/PhReflection.hpp"
+#include "render/PhMeshCopies.hpp"
+#include "render/PhMeshDepth.hpp"
+#include "render/PhMeshSurfaceTable.hpp"
+#include "render/PhPrimitiveBatch.hpp"
+#include "resource/3d/PhMesh3dResource.hpp"
+#include "resource/3d/PhPbrMaterial3dResource.hpp"
+#include "resource/3d/PhPointCloudResource.hpp"
+#include "resource/3d/PhSurfaceMaterial3dResource.hpp"
+#include "scene/3d/PhNode3d.hpp"
+#include "scene/3d/PhPlacedMeshDraw3d.hpp"
+#include "scene/3d/components/PhMeshComponent3d.hpp"
+#include "scene/3d/components/PhPointCloudRendererComponent3d.hpp"
+#include "scene/3d/components/PhSensorComponent3d.hpp"
+#include "scene/PhSceneMeta.hpp"
+
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <format>
+#include <optional>
+#include <span>
+#include <utility>
+
+namespace {
+
+const PhColor kGizmoColor{1.0f, 1.0f, 1.0f, 1.0f};
+const PhColor kGizmoSelectedColor{1.0f, 0.6f, 0.1f, 1.0f};
+// Of the mark at the node, where a click on a copy does not find it.
+constexpr float kMarkerRadiusPx = 10.0f;
+
+PhVector3f originOf(const PhMatrix4f &world) {
+  return {world(0, 3), world(1, 3), world(2, 3)};
+}
+
+std::array<PhVector3f, 8> cornersOf(const PhAABB &box,
+                                    const Eigen::Affine3f &placed) {
+  std::array<PhVector3f, 8> corners;
+  for (int i = 0; i < 8; ++i)
+    corners[i] = PhVector3f(Eigen::Vector3f(
+        placed * Eigen::Vector3f(i & 1 ? box.max.x() : box.min.x(),
+                                 i & 2 ? box.max.y() : box.min.y(),
+                                 i & 4 ? box.max.z() : box.min.z())));
+  return corners;
+}
+
+PhAABB boundsOf(const PhAABB &box, const Eigen::Affine3f &placed) {
+  PhAABB bounds;
+  for (const PhVector3f &corner : cornersOf(box, placed))
+    bounds.expand(corner);
+  return bounds;
+}
+
+Eigen::Affine3f affine(const PhMatrix4f &matrix) {
+  return Eigen::Affine3f(matrix.toEigen());
+}
+
+Eigen::Affine3f affine(const PhMeshCopy &copy) {
+  Eigen::Affine3f placed = Eigen::Affine3f::Identity();
+  for (int row = 0; row < 3; ++row)
+    for (int column = 0; column < 4; ++column)
+      placed.matrix()(row, column) = copy.rows[row * 4 + column];
+  return placed;
+}
+
+bool isShown(const Eigen::Affine3f &copy) {
+  return !copy.linear().isZero(0.0f);
+}
+
+// One of the settings, read and written as a property.
+template <auto Member> auto read() {
+  return [](const PhMeshCopiesComponent3d &copies) {
+    return copies.settings().*Member;
+  };
+}
+template <auto Member> auto write(const char *property) {
+  return [property](PhMeshCopiesComponent3d &copies, const auto &value) {
+    copies.change(Member, value, property);
+  };
+}
+
+// What a node shows that copies stand on, held while they are placed.
+struct Ground {
+  PhMeshCopies::Source source;
+  PhMesh3dResource::View surface;
+  PhPointCloudResource::Draw points;
+  PhAABB bounds; // in the world
+};
+
+} // namespace
+
+struct PhMeshCopiesComponent3d::Impl {
+  PhRef<PhMesh3dResource> mesh;
+  std::vector<std::shared_ptr<PhSurfaceMaterial3dResource>> materials;
+  std::shared_ptr<PhPbrMaterial3dResource> plain =
+      std::make_shared<PhPbrMaterial3dResource>();
+  PhMeshCopySettings settings;
+  PhRef<PhNode3d> source;
+  bool sourceColor = true;
+  bool castShadows = true;
+  std::shared_ptr<const PhMeshCopyData> data;
+  PhStatus status;
+
+  PhMeshCopies copies;
+  // Settings or data are others than the copies were made of.
+  bool stale = true;
+  PhMeshSurfaceTable table;
+  // Counts the steps a source was bent in, whose buffers do not say.
+  uint64_t bends = 0;
+
+  // How far they reach: where the node is, or on a source out from it.
+  struct Extent {
+    PhAABB box;
+    float reach = 0.0f;
+  };
+  Extent extent;
+  std::shared_ptr<const PhMesh3d> extentOf;
+  PhAABB bounds; // in the world
+
+  PhSurfaceMaterial3dResource *materialAt(size_t slot) const {
+    if (slot < materials.size() && materials[slot])
+      return materials[slot].get();
+    return !materials.empty() && materials.front() ? materials.front().get()
+                                                   : plain.get();
+  }
+  size_t slots() const { return std::max<size_t>(materials.size(), 1); }
+
+  std::optional<Ground> ground();
+  void measure();
+};
+
+// What the source shows; nothing without one that shows what the layout wants.
+std::optional<Ground> PhMeshCopiesComponent3d::Impl::ground() {
+  using Kind = PhMeshCopies::Source::Kind;
+  PhNode3d *owner = source.get();
+  if (!owner)
+    return std::nullopt;
+  Ground ground;
+  PhMeshCopies::Source &from = ground.source;
+  from.matrix = owner->worldMatrix();
+  from.colored = sourceColor;
+  from.upright = settings.align;
+  from.seed = static_cast<uint32_t>(settings.seed);
+  if (settings.layout == PhMeshCopyLayout::Surface) {
+    auto *shape = owner->getComponent<PhMeshComponent3d>();
+    if (!shape)
+      return std::nullopt;
+    // The surface as it rests, where a skin or blend shapes move the same
+    // vertices; a soft body's is its own.
+    auto *drawn = shape->renderMesh();
+    auto *rest = shape->mesh().get();
+    if (!drawn)
+      return std::nullopt;
+    const bool bent = rest != drawn;
+    ground.surface = drawn->view();
+    if (!rest || rest->vertexCount() != drawn->vertexCount())
+      rest = drawn;
+    if (!ground.surface || !table.update(rest->mesh()))
+      return std::nullopt;
+    from.kind = Kind::Mesh;
+    from.vertices = ground.surface.vertexBuffer();
+    from.triangles = table.buffer();
+    from.count = table.triangleCount();
+    from.version = drawn->version();
+    if (bent)
+      PhHash::combine(from.version, ++bends);
+    if (const PhAABB &box = drawn->localBounds(); box.isValid())
+      ground.bounds = boundsOf(box, affine(from.matrix));
+  } else {
+    std::shared_ptr<PhPointCloudResource> cloud;
+    if (auto *shown = owner->getComponent<PhPointCloudRendererComponent3d>()) {
+      cloud = shown->pointCloud().shared();
+    } else if (auto *sensor = owner->getComponent<PhSensorComponent3d>()) {
+      const auto measured = sensor->shownPoints();
+      cloud = measured.cloud;
+      from.matrix = from.matrix * measured.toNode;
+    }
+    if (!cloud)
+      return std::nullopt;
+    ground.points = cloud->takeDraw();
+    from.kind = Kind::Points;
+    from.points = ground.points.buffer.get();
+    from.count = ground.points.count;
+    from.version = cloud->version();
+    from.stride = settings.pointStride(from.count);
+    if (const PhAABB &box = ground.points.bounds; box.isValid())
+      ground.bounds = boundsOf(box, affine(from.matrix));
+  }
+  return ground;
+}
+
+// How far the copies reach, each as large as the mesh is.
+void PhMeshCopiesComponent3d::Impl::measure() {
+  extent = {};
+  const PhMesh3dResource *shape = mesh.get();
+  const PhAABB box = shape ? shape->localBounds() : PhAABB{};
+  if (!box.isValid())
+    return;
+  const Eigen::Vector3f center = (box.min.toEigen() + box.max.toEigen()) * 0.5f;
+  const Eigen::Vector3f half = (box.max.toEigen() - box.min.toEigen()) * 0.5f;
+  for (const PhMeshCopy &each : copies.copies()) {
+    const Eigen::Affine3f copy = affine(each);
+    if (!isShown(copy))
+      continue;
+    const Eigen::Vector3f at = copy * center;
+    const Eigen::Vector3f out = copy.linear().cwiseAbs() * half;
+    if (settings.isOnSource()) {
+      extent.reach = std::max(extent.reach, (at.cwiseAbs() + out).norm());
+    } else {
+      extent.box.expand(PhVector3f(Eigen::Vector3f(at - out)));
+      extent.box.expand(PhVector3f(Eigen::Vector3f(at + out)));
+    }
+  }
+}
+
+PhMeshCopiesComponent3d::PhMeshCopiesComponent3d()
+    : _impl(std::make_unique<Impl>()) {
+  _impl->status.setOwner(this);
+}
+PhMeshCopiesComponent3d::~PhMeshCopiesComponent3d() = default;
+
+PhRef<PhMesh3dResource> PhMeshCopiesComponent3d::mesh() const {
+  return _impl->mesh;
+}
+void PhMeshCopiesComponent3d::setMesh(PhRef<PhMesh3dResource> mesh) {
+  if (_impl->mesh.shared() == mesh.shared())
+    return;
+  _impl->mesh = std::move(mesh);
+  notifyPropertyChanged("mesh");
+}
+
+std::vector<std::shared_ptr<PhSurfaceMaterial3dResource>>
+PhMeshCopiesComponent3d::materials() const {
+  return _impl->materials;
+}
+void PhMeshCopiesComponent3d::setMaterials(
+    std::vector<std::shared_ptr<PhSurfaceMaterial3dResource>> materials) {
+  if (_impl->materials == materials)
+    return;
+  _impl->materials = std::move(materials);
+  notifyPropertyChanged("materials");
+}
+
+const PhMeshCopySettings &PhMeshCopiesComponent3d::settings() const {
+  return _impl->settings;
+}
+PhMeshCopySettings &PhMeshCopiesComponent3d::settingsToChange() {
+  _impl->stale = true;
+  return _impl->settings;
+}
+
+PhRef<PhNode3d> PhMeshCopiesComponent3d::source() const {
+  return _impl->source;
+}
+void PhMeshCopiesComponent3d::setSource(PhRef<PhNode3d> source) {
+  if (_impl->source.get() == source.get())
+    return;
+  _impl->source = std::move(source);
+  notifyPropertyChanged("source");
+}
+
+bool PhMeshCopiesComponent3d::sourceColor() const { return _impl->sourceColor; }
+void PhMeshCopiesComponent3d::setSourceColor(bool take) {
+  if (_impl->sourceColor == take)
+    return;
+  _impl->sourceColor = take;
+  notifyPropertyChanged("sourceColor");
+}
+
+bool PhMeshCopiesComponent3d::castShadows() const { return _impl->castShadows; }
+void PhMeshCopiesComponent3d::setCastShadows(bool cast) {
+  if (_impl->castShadows == cast)
+    return;
+  _impl->castShadows = cast;
+  notifyPropertyChanged("castShadows");
+}
+
+void PhMeshCopiesComponent3d::setData(
+    std::shared_ptr<const PhMeshCopyData> data) {
+  if (_impl->data == data)
+    return;
+  _impl->data = std::move(data);
+  _impl->stale = true;
+}
+std::shared_ptr<const PhMeshCopyData> PhMeshCopiesComponent3d::data() const {
+  return _impl->data;
+}
+
+int PhMeshCopiesComponent3d::copyCount() const {
+  return static_cast<int>(_impl->copies.placements().count);
+}
+PhDiagnostic PhMeshCopiesComponent3d::status() const {
+  return _impl->status.get();
+}
+std::vector<PhMeshCopy> PhMeshCopiesComponent3d::readCopies() const {
+  return _impl->copies.read();
+}
+
+bool PhMeshCopiesComponent3d::hasLiveContent() const {
+  for (size_t slot = 0; slot < _impl->slots(); ++slot)
+    if (_impl->materialAt(slot)->hasLiveTexture())
+      return true;
+  return false;
+}
+
+void PhMeshCopiesComponent3d::onUpdateContent() {
+  PhComponent3d::onUpdateContent();
+  for (size_t slot = 0; slot < _impl->slots(); ++slot)
+    _impl->materialAt(slot)->updateTextures();
+}
+
+// Here, where everything has moved: a source, the node, the bones in it.
+void PhMeshCopiesComponent3d::lateUpdateContent() {
+  Impl &d = *_impl;
+  PhNode3d *owner = node();
+  if (!owner)
+    return;
+  const bool onSource = d.settings.isOnSource();
+  const auto shape = d.mesh.shared();
+  std::optional<Ground> ground;
+  if (shape && onSource)
+    ground = d.ground();
+  static const PhMeshCopyData kNone;
+  const PhMeshCopyData &data = d.data ? *d.data : kNone;
+  const uint32_t count =
+      !shape || (onSource && !ground)
+          ? 0
+          : d.settings.copies(ground ? ground->source.count : 0, data.count());
+
+  // How one stands in its place on a source does not hang on how many there
+  // are, so a cloud that grows and shrinks makes them anew only now and then.
+  const size_t made = d.copies.copies().size();
+  bool remade = false;
+  if (count > 0 && (d.stale || (onSource ? made < count : made != count))) {
+    d.copies.setCopies(d.settings.place(
+        onSource ? std::min<uint32_t>(std::bit_ceil(count),
+                                      PhMeshCopySettings::MostCopies)
+                 : count,
+        data));
+    d.stale = false;
+    remade = true;
+  }
+  const PhMatrix4f world = owner->worldMatrix();
+  const bool placed = ground ? d.copies.place(world, count, ground->source)
+                             : d.copies.place(world, count);
+
+  d.bounds = {};
+  if (count > 0) {
+    // By the geometry rather than its resource: a primitive's is replaced.
+    if (auto geometry = shape->mesh(); remade || d.extentOf != geometry) {
+      d.extentOf = std::move(geometry);
+      d.measure();
+    }
+    if (!ground) {
+      if (d.extent.box.isValid())
+        d.bounds = boundsOf(d.extent.box, affine(world));
+    } else if (ground->bounds.isValid()) {
+      const float reach =
+          d.extent.reach * affine(world).linear().operatorNorm();
+      const PhVector3f out(reach, reach, reach);
+      d.bounds.expand(ground->bounds.min - out);
+      d.bounds.expand(ground->bounds.max + out);
+    }
+  }
+
+  if (!shape)
+    d.status.info("Choose the mesh to copy.");
+  else if (!placed)
+    d.status.error("The GPU could not place the copies.");
+  else if (onSource && !d.source)
+    d.status.info(d.settings.layout == PhMeshCopyLayout::Surface
+                      ? "Choose the node with the mesh to stand them on."
+                      : "Choose the node with the point cloud or the sensor to "
+                        "stand them on.");
+  else if (onSource && !ground)
+    d.status.warning(d.settings.layout == PhMeshCopyLayout::Surface
+                         ? "The source shows no mesh with a surface."
+                         : "The source shows no point cloud.");
+  else if (count == 0 && d.settings.layout == PhMeshCopyLayout::Given)
+    d.status.info("Waiting for a Place Copies node to say where they are.");
+  else if (ground && ground->source.stride > 1)
+    d.status.ok(std::format("{} copies, on one point in {}.", count,
+                            ground->source.stride));
+  else
+    d.status.ok(std::format("{} {}.", count, count == 1 ? "copy" : "copies"));
+}
+
+bool PhMeshCopiesComponent3d::drawsInPass(PhRender3dPass pass) const {
+  if (pass == PhRender3dPass::Overlay)
+    return false;
+  for (size_t slot = 0; slot < _impl->slots(); ++slot)
+    if (_impl->materialAt(slot)->isTransparent() ==
+        (pass == PhRender3dPass::Transparent))
+      return true;
+  return false;
+}
+
+int PhMeshCopiesComponent3d::transparentOrder() const {
+  std::optional<int> lowest;
+  for (size_t slot = 0; slot < _impl->slots(); ++slot)
+    if (const auto *material = _impl->materialAt(slot);
+        material->isTransparent())
+      lowest = std::min(lowest.value_or(material->renderOrder()),
+                        material->renderOrder());
+  return lowest.value_or(0);
+}
+
+void PhMeshCopiesComponent3d::prepareView3d(const PhRender3dContext &context) {
+  _impl->copies.sort(context.commandBuffer, context.viewProjection,
+                     context.cameraPosition);
+}
+
+void PhMeshCopiesComponent3d::render3d(const PhRender3dContext &context) {
+  // Held for the whole draw (see PhMesh3dResource::View).
+  const auto shape = _impl->mesh.shared();
+  if (!shape || !node())
+    return;
+  phDrawPlacedMesh(context, shape->view(), _impl->copies.placements(),
+                   node()->worldMatrix().determinant() < 0.0f, _impl->slots(),
+                   [this](size_t slot) { return _impl->materialAt(slot); });
+}
+
+uint64_t PhMeshCopiesComponent3d::depthSignature() const {
+  const auto shape = _impl->mesh.shared();
+  if (!_impl->castShadows || !shape || !_impl->copies.placements())
+    return 0;
+  uint64_t signature = 0;
+  PhHash::combine(signature, reinterpret_cast<uintptr_t>(shape.get()));
+  PhHash::combine(signature, shape->version());
+  PhHash::combine(signature, reinterpret_cast<uintptr_t>(this));
+  PhHash::combine(signature, _impl->copies.version());
+  for (size_t slot = 0; slot < _impl->slots(); ++slot)
+    phCombineCutout(signature, *_impl->materialAt(slot));
+  return signature;
+}
+
+void PhMeshCopiesComponent3d::renderDepth3d(
+    const PhDepthRender3dContext &context) {
+  if (const auto shape = _impl->mesh.shared(); _impl->castShadows && shape)
+    phDrawMeshDepth(context.commandBuffer, shape->view(),
+                    context.viewProjection, _impl->copies.placements(),
+                    [this](size_t slot) { return _impl->materialAt(slot); });
+}
+
+PhAABB PhMeshCopiesComponent3d::worldBounds() const {
+  return _impl->castShadows && _impl->copies.placements() ? _impl->bounds
+                                                          : PhAABB{};
+}
+
+void PhMeshCopiesComponent3d::renderGizmo(const PhEditorDrawContext &context) {
+  if (!node())
+    return;
+  const PhMatrix4f world = node()->worldMatrix();
+  const PhColor &color = context.selected ? kGizmoSelectedColor : kGizmoColor;
+  if (_impl->settings.isOnSource() || copyCount() == 0)
+    context.batch.addPoint(originOf(world), 8.0f, color);
+  if (!context.selected || copyCount() == 0)
+    return;
+  // Round all of them: with the node, or on a source with the world.
+  const bool onSource = _impl->settings.isOnSource();
+  const PhAABB &box = onSource ? _impl->bounds : _impl->extent.box;
+  if (!box.isValid())
+    return;
+  const auto corners =
+      cornersOf(box, onSource ? Eigen::Affine3f(Eigen::Affine3f::Identity())
+                              : affine(world));
+  for (int from = 0; from < 8; ++from)
+    for (int axis = 1; axis < 8; axis <<= 1)
+      if (!(from & axis))
+        context.batch.addLine(corners[from], corners[from | axis], 1.0f, color);
+}
+
+float PhMeshCopiesComponent3d::pick(const PhPickContext &context) const {
+  if (hasFlag(PhComponentFlag::EditorOnly) || !node())
+    return -1.0f;
+  const Impl &d = *_impl;
+  const PhMatrix4f world = node()->worldMatrix();
+  // Where those on a source are only the GPU knows.
+  if (d.settings.isOnSource() || copyCount() == 0)
+    return context.hitMarker(originOf(world), kMarkerRadiusPx);
+  const auto shape = d.mesh.shared();
+  const PhAABB box = shape ? shape->localBounds() : PhAABB{};
+  if (!box.isValid() || affine(world).linear().determinant() == 0.0f)
+    return -1.0f;
+  // Along the same ray in the node's space, not made a length of 1 again: how
+  // far along it a hit is stays what it is in the world.
+  const Eigen::Affine3f toNode = affine(world).inverse();
+  const Eigen::Vector3f origin = toNode * context.rayOrigin.toEigen();
+  const Eigen::Vector3f way = toNode.linear() * context.rayDirection.toEigen();
+  const bool solid = shape->topology() == PhMesh3d::Topology::Triangles;
+  float nearest = -1.0f;
+  for (const PhMeshCopy &each : d.copies.copies()) {
+    const Eigen::Affine3f copy = affine(each);
+    // A flat one has no inside to turn the ray into, nor anything to hit.
+    if (!isShown(copy) || copy.linear().determinant() == 0.0f)
+      continue;
+    float t = 0.0f;
+    if (!boundsOf(box, copy).intersectRay(PhVector3f(origin), PhVector3f(way),
+                                          t) ||
+        (nearest >= 0.0f && t > nearest))
+      continue;
+    const Eigen::Affine3f toCopy = copy.inverse();
+    const PhVector3f from(Eigen::Vector3f(toCopy * origin));
+    const PhVector3f along(Eigen::Vector3f(toCopy.linear() * way));
+    if (solid)
+      t = PhMeshComponent3d::raycast(*shape, from, along).t;
+    else if (!box.intersectRay(from, along, t))
+      continue;
+    if (t >= 0.0f && (nearest < 0.0f || t < nearest))
+      nearest = t;
+  }
+  return nearest;
+}
+
+bool PhMeshCopiesComponent3d::pickRect(const PhRectPickContext &context) const {
+  if (hasFlag(PhComponentFlag::EditorOnly) || !node())
+    return false;
+  const Impl &d = *_impl;
+  const PhMatrix4f world = node()->worldMatrix();
+  if (d.settings.isOnSource() || copyCount() == 0)
+    return context.containsPoint(originOf(world));
+  const auto shape = d.mesh.shared();
+  const PhAABB box = shape ? shape->localBounds() : PhAABB{};
+  if (!box.isValid())
+    return false;
+  const PhRectPickContext local = context.withModel(world);
+  // The six sides of a box, by its corners' bits.
+  constexpr int kSides[6][4] = {{0, 1, 3, 2}, {4, 5, 7, 6}, {0, 1, 5, 4},
+                                {2, 3, 7, 6}, {0, 2, 6, 4}, {1, 3, 7, 5}};
+  return std::ranges::any_of(d.copies.copies(), [&](const PhMeshCopy &each) {
+    const Eigen::Affine3f copy = affine(each);
+    if (!isShown(copy) || !local.mayOverlap(boundsOf(box, copy)))
+      return false;
+    const auto corners = cornersOf(box, copy);
+    return std::ranges::any_of(kSides, [&](const int (&side)[4]) {
+      const PhVector3f polygon[4] = {corners[side[0]], corners[side[1]],
+                                     corners[side[2]], corners[side[3]]};
+      return local.overlaps(std::span<const PhVector3f>(polygon));
+    });
+  });
+}
+
+void PhMeshCopiesComponent3d::onStop() {
+  setData(nullptr);
+  _impl->copies.release();
+  PhComponent3d::onStop();
+}
+
+PH_REGISTRATION {
+  using C = PhMeshCopiesComponent3d;
+  using S = PhMeshCopySettings;
+  using Layout = PhMeshCopyLayout;
+  PhType<C>("MeshCopiesComponent3d")
+      .module("Scene3d")
+      .constructor<>()
+      .base<PhComponent3d>()
+      .typeMeta(PhMeta::NodePreset, "Mesh Copies")
+      .typeMeta(PhMeta::PresetCategory, "Geometry")
+      .typeMeta(PhMeta::Description,
+                "Draws one mesh many times over: in a grid, a circle or a "
+                "line, all over what another node shows, or where a graph says "
+                "(Place Copies).")
+      .property("mesh", &C::mesh, &C::setMesh)
+      .meta(PhMeta::Description, "The mesh to copy.")
+      .property("materials", &C::materials, &C::setMaterials)
+      .meta(PhMeta::Description,
+            "What each part of the mesh is made of. A part without one takes "
+            "the first; plain white when there is none.")
+      .readOnlyProperty("status", &C::status)
+      .meta(PhMeta::Description, "What is missing, or how many there are.")
+      .property("layout", read<&S::layout>(), write<&S::layout>("layout"))
+      .meta(PhMeta::Description,
+            "Where they stand. Surface: all over the source's mesh. Points: on "
+            "each point of the source's point cloud. Given: only where a Place "
+            "Copies node says.")
+      .readOnlyProperty("isCounted",
+                        [](const C &c) {
+                          const Layout layout = c.settings().layout;
+                          return layout == Layout::Circle ||
+                                 layout == Layout::Line ||
+                                 layout == Layout::Surface;
+                        })
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::EditorVisible, false)
+      .readOnlyProperty("isOnSource",
+                        [](const C &c) { return c.settings().isOnSource(); })
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::EditorVisible, false)
+      .property("source", &C::source, &C::setSource)
+      .meta(PhMeta::EditorVisibleWhen, "isOnSource")
+      .meta(PhMeta::Description,
+            "The node they stand on: its mesh, bent as it is drawn, its point "
+            "cloud, or what its sensor measures.")
+      .property("gridCount", read<&S::gridCount>(),
+                write<&S::gridCount>("gridCount"))
+      .meta(PhMeta::EditorVisibleWhen, "layout")
+      .meta(PhMeta::EditorVisibleEquals, Layout::Grid)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Description, "How many along each axis. Counted along X, "
+                                 "then Z, then Y.")
+      .property("spacing", read<&S::spacing>(), write<&S::spacing>("spacing"))
+      .meta(PhMeta::EditorVisibleWhen, "layout")
+      .meta(PhMeta::EditorVisibleEquals, Layout::Grid)
+      .meta(PhMeta::Step, 0.1)
+      .meta(PhMeta::Description, "From each to the next along each axis.")
+      .property("count", read<&S::count>(), write<&S::count>("count"))
+      .meta(PhMeta::EditorVisibleWhen, "isCounted")
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Max, S::MostCopies)
+      .meta(PhMeta::Description, "How many there are.")
+      .property("radius", read<&S::radius>(), write<&S::radius>("radius"))
+      .meta(PhMeta::EditorVisibleWhen, "layout")
+      .meta(PhMeta::EditorVisibleEquals, Layout::Circle)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Step, 0.1)
+      .meta(PhMeta::Description, "The circle's, lying flat round the node.")
+      .property("arc", read<&S::arc>(), write<&S::arc>("arc"))
+      .meta(PhMeta::EditorVisibleWhen, "layout")
+      .meta(PhMeta::EditorVisibleEquals, Layout::Circle)
+      .meta(PhMeta::Min, -360)
+      .meta(PhMeta::Max, 360)
+      .meta(PhMeta::Unit, "°")
+      .meta(PhMeta::Description,
+            "How far round they go from the node's front (+Z). Less than 360 "
+            "has one at both ends.")
+      .property("lineEnd", read<&S::lineEnd>(), write<&S::lineEnd>("lineEnd"))
+      .meta(PhMeta::EditorVisibleWhen, "layout")
+      .meta(PhMeta::EditorVisibleEquals, Layout::Line)
+      .meta(PhMeta::Step, 0.1)
+      .meta(PhMeta::Description,
+            "Where the last one stands. The first is at the node.")
+      .property("maxCopies", read<&S::maxCopies>(),
+                write<&S::maxCopies>("maxCopies"))
+      .meta(PhMeta::EditorVisibleWhen, "layout")
+      .meta(PhMeta::EditorVisibleEquals, Layout::Points)
+      .meta(PhMeta::Min, 1)
+      .meta(PhMeta::Max, S::MostCopies)
+      .meta(PhMeta::Description,
+            "A cloud of more points than this has a copy on every second, "
+            "third... of them.")
+      .property("sourceColor", &C::sourceColor, &C::setSourceColor)
+      .meta(PhMeta::EditorVisibleWhen, "isOnSource")
+      .meta(PhMeta::Description,
+            "They take the colour of where they stand, times their own.")
+      .property("align", read<&S::align>(), write<&S::align>("align"))
+      .meta(PhMeta::Description,
+            "Turns each with its place: its front (+Z) outwards on a circle "
+            "and along a line, upright (+Y) on a surface.")
+      .property("sizeRange", read<&S::sizeRange>(),
+                write<&S::sizeRange>("sizeRange"))
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Step, 0.05)
+      .meta(PhMeta::Description,
+            "How large each is: a random factor between the two.")
+      .property("randomRotation", read<&S::randomRotation>(),
+                write<&S::randomRotation>("randomRotation"))
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Max, 180)
+      .meta(PhMeta::Unit, "°")
+      .meta(PhMeta::Description,
+            "Turns each up to so far either way round its own axes.")
+      .property("seed", read<&S::seed>(), write<&S::seed>("seed"))
+      .meta(PhMeta::Description,
+            "What their sizes, turns and places on a surface follow from: the "
+            "same seed is the same every time.")
+      .property("tint", read<&S::tint>(), write<&S::tint>("tint"))
+      .meta(PhMeta::Description, "What multiplies their colour.")
+      .property("castShadows", &C::castShadows, &C::setCastShadows)
+      .meta(PhMeta::Description, "They cast shadows, and hide from projectors "
+                                 "what is behind them.")
+      .readOnlyProperty("copyCount", &C::copyCount)
+      .meta(PhMeta::Description, "How many are drawn.");
+}

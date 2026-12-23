@@ -265,6 +265,10 @@ public:
   // override this too, or its edits will not reach those maps. Components that
   // draw nothing return 0.
   virtual uint64_t depthSignature() const { return 0; }
+  // Where in the world what it draws is, for a sun's shadows to reach all of
+  // it. A PhMeshComponent3d is counted without; nothing (not valid) for what
+  // casts none.
+  virtual PhAABB worldBounds() const { return {}; }
 
   // Editor-only visualization (gizmos, camera frustums, light shapes). Called
   // only in the editor render mode, after geometry, so components can append to

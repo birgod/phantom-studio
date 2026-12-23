@@ -187,14 +187,13 @@ void phDrawMeshDepth(
   drawMeshDepth(commands, mesh, viewProjection * model, nullptr, materialAt);
 }
 
-void phDrawMeshDepth(PhGpuCommandBuffer &commands,
-                     const PhMesh3dResource::View &mesh,
-                     const PhMatrix4f &viewProjection,
-                     const PhMeshPlacements &placements,
-                     const PhMaterial3dResource *material) {
+void phDrawMeshDepth(
+    PhGpuCommandBuffer &commands, const PhMesh3dResource::View &mesh,
+    const PhMatrix4f &viewProjection, const PhMeshPlacements &placements,
+    const std::function<const PhMaterial3dResource *(size_t slot)>
+        &materialAt) {
   if (placements)
-    drawMeshDepth(commands, mesh, viewProjection, &placements,
-                  [material](size_t) { return material; });
+    drawMeshDepth(commands, mesh, viewProjection, &placements, materialAt);
 }
 
 void phCombineCutout(uint64_t &signature,
