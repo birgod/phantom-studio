@@ -152,6 +152,94 @@ float4 phGraphKeep(float4 drawn, float most)
     return clamp(drawn, -most, most);
 }
 
+// ── What passes drew in the last while ───────────────────────────────────────
+
+#ifdef PH_GRAPH_HISTORY_ROWS
+
+// How long ago frame `index` was, 0 being the newest (PhShaderGraphHistory).
+float phGraphFrameAge(int history, int index)
+{
+    return phHistories[history * PH_GRAPH_HISTORY_ROWS + 1 + index / 4]
+                      [index % 4];
+}
+
+float4 phGraphFrame(Texture2DArray frames, SamplerState samples, int history,
+                    float2 uv, int index)
+{
+    float4 about = phHistories[history * PH_GRAPH_HISTORY_ROWS];
+    int layers = int(about.z);
+    int layer = (int(about.x) + layers - index) % layers;
+    return frames.SampleLevel(samples, float3(uv, layer), 0.0);
+}
+
+// The picture as it was `seconds` ago; the frame before this one at least.
+// `blend`: between two frames it is some of both, and the nearer one otherwise.
+// Before the first there is nothing, or with `holds` the first.
+float4 phGraphHistory(Texture2DArray frames, SamplerState samples, int history,
+                      float2 uv, float seconds, bool blend, bool holds)
+{
+    float4 about = phHistories[history * PH_GRAPH_HISTORY_ROWS];
+    int count = int(about.y);
+    if (count == 0)
+        return (float4)0.0;
+    // Once all are there, the oldest is as old as one may ask for.
+    if (!holds && count < int(about.z) &&
+        seconds > phGraphFrameAge(history, count - 1) + 0.001)
+        return (float4)0.0;
+    // The newest of those that are as old, or the oldest there is.
+    int older = 0;
+    int last = count - 1;
+    while (older < last)
+    {
+        int middle = (older + last) / 2;
+        if (phGraphFrameAge(history, middle) < seconds)
+            older = middle + 1;
+        else
+            last = middle;
+    }
+    int newer = max(older - 1, 0);
+    float from = phGraphFrameAge(history, newer);
+    float across = phGraphFrameAge(history, older) - from;
+    float part = across > 0.0 ? saturate((seconds - from) / across) : 1.0;
+    if (!blend)
+        part = part < 0.5 ? 0.0 : 1.0;
+    if (part >= 1.0)
+        return phGraphFrame(frames, samples, history, uv, older);
+    float4 before = phGraphFrame(frames, samples, history, uv, newer);
+    if (part <= 0.0)
+        return before;
+    return lerp(before, phGraphFrame(frames, samples, history, uv, older),
+                part);
+}
+
+#endif
+
+// How far along the layer a place is in the direction `angle`: 0 at the edge or
+// corner it comes from, 1 at the one it goes to.
+float phGraphAlong(float2 uv, float angle)
+{
+    float2 way = float2(cos(radians(angle)), -sin(radians(angle)));
+    float2 size = max(phLayer.xy, 1e-6);
+    return dot((uv - 0.5) * size, way) / dot(size, abs(way)) + 0.5;
+}
+
+// How far from `center` it is: 0 there, 1 at the corner that is the furthest.
+float phGraphOutwards(float2 uv, float2 center)
+{
+    float2 size = max(phLayer.xy, 1e-6);
+    float2 corner = max(abs(center), abs(1.0 - center)) * size;
+    return length((uv - center) * size) / max(length(corner), 1e-6);
+}
+
+// The place on the line through `center`, across the direction `angle`, that is
+// beside this one.
+float2 phGraphOnLine(float2 uv, float2 center, float angle)
+{
+    float2 way = float2(cos(radians(angle)), -sin(radians(angle)));
+    float2 size = max(phLayer.xy, 1e-6);
+    return uv - way * dot((uv - center) * size, way) / size;
+}
+
 // ── Pictures for code written by hand ────────────────────────────────────────
 
 static const int kPhPictureOfLayer = 0; // the one the layer shows

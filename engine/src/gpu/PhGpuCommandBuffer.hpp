@@ -97,6 +97,12 @@ public:
                    int srcY = 0, int srcW = 0, int srcH = 0,
                    bool clearDst = true);
 
+  // Copies the whole of one level of `src` over the whole of one layer of the
+  // array `dst`, scaled and in another format where they differ. The other
+  // layers stay as they are. Usage and place as for blitTexture.
+  void blitToLayer(PhGpuTexture &src, uint32_t srcLevel, PhGpuTexture &dst,
+                   uint32_t layer);
+
   // Render pass
   bool beginRenderPass(
       const PhGpuColorTargetInfo *colorTargets, uint32_t colorTargetCount,

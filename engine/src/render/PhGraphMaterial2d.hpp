@@ -61,9 +61,10 @@ public:
                               const PhColor &tint) const override;
 
   // The block of a shader of the graph that reads `reads`: its own, or a
-  // pass's (PhGraphPasses).
+  // pass's. `drawnBy` has the histories among those.
   PhByteArray block(const PhShaderGraphReads &reads, float opacity,
-                    bool hasPicture, const PhColor &tint) const;
+                    bool hasPicture, const PhColor &tint,
+                    const PhGraphPasses *drawnBy) const;
   // The graph's texture `index`, as this layer gives it; null when it does not.
   std::shared_ptr<PhTextureResource> texture(size_t index) const;
 

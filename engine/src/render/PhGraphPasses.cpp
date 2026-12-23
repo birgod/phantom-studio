@@ -148,6 +148,81 @@ Form formOf(const Pass &pass, const PhVector2f &layer) {
   return {side(wide), side(high), formatOf(pass), pass.mipmaps};
 }
 
+// The most video memory the frames of one picture take. Of what would take more
+// there are fewer, further apart, and they go back as far all the same.
+constexpr uint64_t kMostHistoryBytes = uint64_t(1) << 30;
+
+// The last frames of a pass, in the layers of one array, the oldest replaced by
+// the next.
+struct History {
+  size_t pass = 0;
+  Form form;
+  uint32_t layers = 0;
+  double interval = 0.0; // between two that are kept, at least
+  // Null when there is no memory for it.
+  std::unique_ptr<PhGpuTexture> texture;
+
+  std::vector<double> moments; // by layer; none before it is made
+  uint32_t newest = 0;
+  uint32_t count = 0;
+  double due = 0.0; // when the next is one to keep
+
+  bool isLike(const History &other) const {
+    return pass == other.pass && form == other.form && layers == other.layers &&
+           interval == other.interval;
+  }
+
+  void forget() { count = 0; }
+
+  // The layer for the frame of `moment`. What was the last one is there for the
+  // time being, however many frames there are: it is replaced by the next until
+  // one is due.
+  uint32_t place(double moment) {
+    // A frame is never quite when it should be.
+    const bool isDue = count == 0 || moment >= due - 0.25 * interval;
+    if (isDue) {
+      newest = count == 0 ? 0 : (newest + 1) % layers;
+      due = count == 0 ? moment + interval
+                       : std::max(due + interval, moment + 0.5 * interval);
+      count = std::min(count + 1, layers);
+    }
+    moments[newest] = moment;
+    return newest;
+  }
+};
+
+// What there is to be, with no texture yet. `wide`: the picture may be brighter
+// than the white of a screen.
+History historyOf(const PhShaderGraphProgram &program,
+                  const PhShaderGraphHistory &wanted, const PhVector2f &layer,
+                  bool wide) {
+  Pass like = program.passes[wanted.pass];
+  like.divisor = std::max(like.divisor, wanted.divisor);
+  History history{.pass = wanted.pass, .form = formOf(like, layer)};
+  history.form.mipmaps = false;
+  // As fine as what a screen shows; the passes have more to work with.
+  if (!like.data && !wide)
+    history.form.format = PhGpuTextureFormat::RGBA8;
+  const uint64_t bytes = uint64_t(history.form.width) * history.form.height *
+                         phTexelBytes(history.form.format);
+  history.layers = static_cast<uint32_t>(std::clamp<uint64_t>(
+      kMostHistoryBytes / bytes, 3, static_cast<uint64_t>(wanted.frames) + 2));
+  history.interval = static_cast<double>(wanted.seconds) / (history.layers - 2);
+  return history;
+}
+
+std::unique_ptr<PhGpuTexture> makeLayers(PhGpuDevice &device, const Form &form,
+                                         uint32_t layers) {
+  auto texture = device.newTexture();
+  texture->setType(PhGpuTextureType::Texture2DArray);
+  texture->setFormat(form.format);
+  texture->setUsage(PhGpuTextureUsage::ColorTarget |
+                    PhGpuTextureUsage::Sampler);
+  texture->setSize(form.width, form.height, layers);
+  texture->setMipLevels(1);
+  return texture->create() ? std::move(texture) : nullptr;
+}
+
 std::unique_ptr<PhGpuTexture> makeTexture(PhGpuDevice &device,
                                           const Form &form) {
   auto texture = device.newTexture();
@@ -178,13 +253,21 @@ struct PhGraphPasses::Impl {
   bool drawn = false;
   // Whether `before` holds a frame.
   bool hasBefore = false;
+  std::vector<History> histories; // of the program's
+  // Of the frame last drawn, in seconds since the first. The frames' own time,
+  // not the scene's: that may leap, and go back.
+  double moment = 0.0;
 
   std::unique_ptr<PhGpuSampler> sampler;
   // Stand in for a texture that is not there, and for a frame that was not.
   std::unique_ptr<PhGpuTexture> white;
   std::unique_ptr<PhGpuTexture> nothing;
+  std::unique_ptr<PhGpuTexture> noHistory;
 
   bool ensure(const PhShaderGraphProgram &program, const PhVector2f &layer);
+  bool ensureHistories(const PhShaderGraphProgram &program,
+                       const PhVector2f &layer, bool wide);
+  void keepFrame(PhGpuCommandBuffer &cb);
   bool ensureShared(PhGpuDevice &device);
   PhGpuTexture *previous(size_t pass) const {
     return hasBefore ? targets[targetOf[pass]].before.get() : nothing.get();
@@ -312,6 +395,51 @@ bool PhGraphPasses::Impl::ensure(const PhShaderGraphProgram &program,
   return true;
 }
 
+// Those there are already stay with their frames, when they are still what is
+// wanted.
+bool PhGraphPasses::Impl::ensureHistories(const PhShaderGraphProgram &program,
+                                          const PhVector2f &layer, bool wide) {
+  PhGpuDevice *gpu = device();
+  if (!gpu)
+    return false;
+  if (!program.histories.empty() && !noHistory &&
+      !(noHistory = makeLayers(*gpu, {}, 2)))
+    return false;
+  std::vector<History> wanted;
+  for (const PhShaderGraphHistory &each : program.histories)
+    wanted.push_back(historyOf(program, each, layer, wide));
+  for (size_t i = 0; i < wanted.size(); ++i)
+    if (i < histories.size() && histories[i].isLike(wanted[i]))
+      wanted[i] = std::move(histories[i]);
+  // What is of no use any more is let go of before there is more.
+  histories = std::move(wanted);
+  for (History &history : histories) {
+    if (!history.moments.empty())
+      continue;
+    history.moments.resize(history.layers);
+    history.texture = makeLayers(*gpu, history.form, history.layers);
+    if (!history.texture)
+      PH_LOG_ERROR("PhGraphPasses: no memory for {} frames of {}x{}",
+                   history.layers, history.form.width, history.form.height);
+  }
+  return true;
+}
+
+// Puts the frame before this one with those before it.
+void PhGraphPasses::Impl::keepFrame(PhGpuCommandBuffer &cb) {
+  for (History &history : histories) {
+    if (!history.texture)
+      continue;
+    PhGpuTexture &before = *targets[targetOf[history.pass]].before;
+    // The level that is as small, if there is one.
+    uint32_t level = 0;
+    while (level + 1 < before.mipLevels() &&
+           (before.width() >> (level + 1)) >= history.form.width)
+      ++level;
+    cb.blitToLayer(before, level, *history.texture, history.place(moment));
+  }
+}
+
 PhGraphPasses::PhGraphPasses() : _impl(std::make_unique<Impl>()) {}
 PhGraphPasses::~PhGraphPasses() = default;
 
@@ -332,7 +460,34 @@ size_t PhGraphPasses::textureCount() const {
   size_t count = 0;
   for (const Impl::Target &target : _impl->targets)
     count += target.kept ? 2 : 1;
+  for (const History &history : _impl->histories)
+    count += history.texture ? 1 : 0;
   return count;
+}
+
+PhGpuTexture *PhGraphPasses::history(size_t index) const {
+  if (!_impl->drawn || index >= _impl->histories.size())
+    return nullptr;
+  const auto &texture = _impl->histories[index].texture;
+  return texture ? texture.get() : _impl->noHistory.get();
+}
+
+void PhGraphPasses::describeHistory(size_t index,
+                                    std::vector<float> &rows) const {
+  const size_t start = rows.size();
+  rows.resize(start + PhShaderGraphHistory::Rows * 4, 0.0f);
+  if (index >= _impl->histories.size())
+    return;
+  const History &history = _impl->histories[index];
+  rows[start] = static_cast<float>(history.newest);
+  rows[start + 1] = static_cast<float>(history.count);
+  rows[start + 2] = static_cast<float>(history.layers);
+  for (uint32_t i = 0; i < history.count; ++i) {
+    const uint32_t layer =
+        (history.newest + history.layers - i) % history.layers;
+    rows[start + 4 + i] =
+        static_cast<float>(_impl->moment - history.moments[layer]);
+  }
 }
 
 void PhGraphPasses::forget() {
@@ -344,15 +499,21 @@ bool PhGraphPasses::render(PhGpuCommandBuffer &cb,
                            const PhGraphMaterial2d &material,
                            const Picture &picture, bool nextFrame) {
   const PhShaderGraphProgram &program = *material.program();
-  if (!_impl->ensure(program, material.size)) {
+  if (!_impl->ensure(program, material.size) ||
+      !_impl->ensureHistories(program, material.size, material.pictureLinear)) {
     forget();
     return false;
   }
+  if (!_impl->drawn)
+    for (History &history : _impl->histories)
+      history.forget();
   if (_impl->drawn && nextFrame) {
     for (Impl::Target &target : _impl->targets)
       if (target.kept)
         std::swap(target.texture, target.before);
     _impl->hasBefore = true;
+    _impl->keepFrame(cb);
+    _impl->moment += material.frameTime;
   }
   // Until all are: what stops half way leaves no frame to go on from.
   const bool hadBefore = std::exchange(_impl->hasBefore, false);
@@ -404,9 +565,15 @@ bool PhGraphPasses::render(PhGpuCommandBuffer &cb,
                      : _impl->nothing.get(),
            _impl->sampler.get());
 
-    cb.pushFragmentUniformData(0,
-                               material.block(pass.reads, 1.0f, hasPicture,
-                                              PhColor(1.0f, 1.0f, 1.0f, 1.0f)));
+    for (const size_t read : pass.reads.histories) {
+      const auto &frames = _impl->histories[read].texture;
+      bind(frames ? frames.get() : _impl->noHistory.get(),
+           _impl->sampler.get());
+    }
+
+    cb.pushFragmentUniformData(
+        0, material.block(pass.reads, 1.0f, hasPicture,
+                          PhColor(1.0f, 1.0f, 1.0f, 1.0f), this));
     cb.pushFragmentUniformData(
         1, PhByteArray(reinterpret_cast<const uint8_t *>(&colors),
                        sizeof(colors)));

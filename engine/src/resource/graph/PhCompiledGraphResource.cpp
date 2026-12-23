@@ -16,6 +16,7 @@
 #include "serialization/PhArchiveFile.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <condition_variable>
 #include <filesystem>
 #include <format>
@@ -30,7 +31,7 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr int64_t kRecordVersion = 3;
+constexpr int64_t kRecordVersion = 4;
 constexpr const char *kRecordFile = "shader.json";
 
 using Place = PhShaderPlace;
@@ -93,10 +94,12 @@ std::vector<PhShaderGraphParameter> parametersFrom(const PhArchive &list) {
 }
 
 PhArchive toArchive(const PhShaderGraphReads &reads) {
-  return PhArchive::object({{"picture", reads.picture},
-                            {"textures", PhArchive::arrayOf(reads.textures)},
-                            {"passes", PhArchive::arrayOf(reads.passes)},
-                            {"previous", PhArchive::arrayOf(reads.previous)}});
+  return PhArchive::object(
+      {{"picture", reads.picture},
+       {"textures", PhArchive::arrayOf(reads.textures)},
+       {"passes", PhArchive::arrayOf(reads.passes)},
+       {"previous", PhArchive::arrayOf(reads.previous)},
+       {"histories", PhArchive::arrayOf(reads.histories)}});
 }
 
 std::vector<size_t> indexesFrom(const PhArchive &list) {
@@ -111,7 +114,8 @@ PhShaderGraphReads readsFrom(const PhArchive &file) {
   return {.picture = file.value("picture", false),
           .textures = indexesFrom(file["textures"]),
           .passes = indexesFrom(file["passes"]),
-          .previous = indexesFrom(file["previous"])};
+          .previous = indexesFrom(file["previous"]),
+          .histories = indexesFrom(file["histories"])};
 }
 
 // What was compiled, kept beside it: all that drawing with it takes, so that a
@@ -138,6 +142,13 @@ struct Record {
                                      {"data", pass.data},
                                      {"mipmaps", pass.mipmaps},
                                      {"kept", pass.kept}}));
+    PhArchive histories = PhArchive::array();
+    for (const PhShaderGraphHistory &history : program.histories)
+      histories.push(
+          PhArchive::object({{"pass", static_cast<int64_t>(history.pass)},
+                             {"divisor", history.divisor},
+                             {"seconds", history.seconds},
+                             {"frames", history.frames}}));
     return PhArchive::object(
         {{"version", kRecordVersion},
          {"model", model},
@@ -150,7 +161,8 @@ struct Record {
          {"values", ::toArchive(program.values)},
          {"textures", ::toArchive(program.textures)},
          {"reads", ::toArchive(program.reads)},
-         {"passes", passes}});
+         {"passes", passes},
+         {"histories", histories}});
   }
 };
 
@@ -171,10 +183,24 @@ bool isSound(const PhShaderGraphProgram &program) {
                [&](size_t index) { return index < program.textures.size(); }) &&
            std::ranges::all_of(reads.passes,
                                [&](size_t index) { return index < before; }) &&
-           std::ranges::all_of(reads.previous, [&](size_t index) {
-             return index < program.passes.size() && program.passes[index].kept;
+           std::ranges::all_of(reads.previous,
+                               [&](size_t index) {
+                                 return index < program.passes.size() &&
+                                        program.passes[index].kept;
+                               }) &&
+           reads.histories.size() <= PhShaderGraphProgram::MaxHistoriesRead &&
+           std::ranges::all_of(reads.histories, [&](size_t index) {
+             return index < program.histories.size();
            });
   };
+  if (program.histories.size() > PhShaderGraphProgram::MaxHistories)
+    return false;
+  for (const PhShaderGraphHistory &history : program.histories)
+    if (history.pass >= program.passes.size() ||
+        !program.passes[history.pass].kept || history.divisor < 1 ||
+        !std::isfinite(history.seconds) || history.seconds <= 0.0f ||
+        history.frames < 1 || history.frames > PhShaderGraphHistory::MaxFrames)
+      return false;
   for (size_t i = 0; i < program.passes.size(); ++i)
     if (!sound(program.passes[i].reads, i))
       return false;
@@ -209,6 +235,13 @@ std::optional<Record> readRecord(const Place &place) {
            .data = entry.value("data", false),
            .mipmaps = entry.value("mipmaps", false),
            .kept = entry.value("kept", false)});
+  if (const PhArchive &histories = file["histories"]; histories.isArray())
+    for (const PhArchive &entry : histories.elements())
+      record.program.histories.push_back(
+          {.pass = static_cast<size_t>(entry.value("pass", int64_t(0))),
+           .divisor = static_cast<int>(entry.value("divisor", int64_t(1))),
+           .seconds = static_cast<float>(entry.value("seconds", 0.0)),
+           .frames = static_cast<int>(entry.value("frames", int64_t(0)))});
   if (!isSound(record.program) ||
       record.keys.size() != record.program.passes.size() + 1)
     return std::nullopt;

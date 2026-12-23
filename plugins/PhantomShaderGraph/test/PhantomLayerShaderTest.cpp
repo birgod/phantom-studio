@@ -37,6 +37,7 @@
 #include "PhShaderCompositingNodes.hpp"
 #include "PhShaderEffectNodes.hpp"
 #include "PhShaderGraphTesting.hpp"
+#include "PhShaderHistoryNodes.hpp"
 #include "PhShaderInputNodes.hpp"
 #include "PhShaderLayerNodes.hpp"
 #include "PhShaderMathNodes.hpp"
@@ -105,7 +106,8 @@ TEST(PhLayerShaderNodes, AreThoseOfTheGraphsKind) {
         "ShaderCrtNode",          "ShaderPixelSortNode",
         "ShaderFlowNode",         "ShaderDirectionalBlurNode",
         "ShaderRadialBlurNode",   "ShaderTiltShiftNode",
-        "ShaderPosterizeNode",    "ShaderPictureMosaicNode"}) {
+        "ShaderPosterizeNode",    "ShaderPictureMosaicNode",
+        "ShaderDelayNode",        "ShaderSlitScanNode"}) {
     EXPECT_TRUE(isOffered(layer.graph, layers)) << layers;
     EXPECT_FALSE(isOffered(surface.graph, layers)) << layers;
   }
@@ -2962,4 +2964,392 @@ TEST(PhLayerShaderWriter, ATrailKeepsWhatItDraws) {
       2);
   EXPECT_EQ(source.program.passes.size(), 5u)
       << "a copy, two of the blur and the trails";
+}
+
+// ── What was a while ago ─────────────────────────────────────────────────────
+
+namespace {
+
+// A pass that is all of the grey "light" is set to.
+PhShaderPassNode *lit(LayerDrawing &drawing) {
+  auto *light = drawing.add<PhShaderFloatNode>();
+  light->setParameter("light");
+  auto *pass = drawing.add<PhShaderPassNode>();
+  drawing.wire(light, "out", pass, "color");
+  return pass;
+}
+
+void showOf(LayerDrawing &drawing, PhGraphNode *node) {
+  auto *read = drawing.add<PhShaderSampleNode>();
+  drawing.wire(node, "picture", read, "picture");
+  drawing.wire(read, "color", drawing.output, "color");
+  drawing.wire(read, "alpha", drawing.output, "opacity");
+}
+
+} // namespace
+
+// One history does for all who read the same picture, and a pass at most is
+// added for the layer's own.
+TEST(PhLayerShaderWriter, DelaysOfOnePictureShareItsFrames) {
+  LayerDrawing drawing;
+  auto *early = drawing.add<PhShaderDelayNode>();
+  early->setSeconds(0.1f);
+  early->setRate(30.0f);
+  auto *late = drawing.add<PhShaderDelayNode>();
+  late->setSeconds(0.5f);
+  late->setRate(20.0f);
+  auto *small = drawing.add<PhShaderDelayNode>();
+  small->setResolution(PhShaderResolution::Quarter);
+  PhGraphNode *sum = nullptr;
+  for (PhGraphNode *each : {early, late, small}) {
+    auto *read = drawing.add<PhShaderSampleNode>();
+    auto *add = drawing.add<PhShaderMathNode>();
+    drawing.wire(each, "picture", read, "picture");
+    drawing.wire(read, "color", add, "a");
+    if (sum)
+      drawing.wire(sum, "out", add, "b");
+    sum = add;
+  }
+  drawing.wire(sum, "out", drawing.output, "color");
+  const auto source = written(drawing);
+  ASSERT_TRUE(source.issues.empty()) << text(source.issues);
+  const auto &program = source.program;
+  EXPECT_TRUE(program.usesTime);
+  ASSERT_EQ(program.passes.size(), 4u);
+  const auto copy = std::ranges::find_if(
+      program.passes, [](const auto &pass) { return pass.reads.picture; });
+  ASSERT_NE(copy, program.passes.end());
+  EXPECT_TRUE(copy->kept);
+  EXPECT_TRUE(copy->mipmaps) << "for the smaller one";
+  ASSERT_EQ(program.histories.size(), 2u);
+  const auto index = static_cast<size_t>(copy - program.passes.begin());
+  const auto has = [&](const PhShaderGraphHistory &wanted) {
+    return std::ranges::count(program.histories, wanted) == 1;
+  };
+  EXPECT_TRUE(has({.pass = index, .divisor = 1, .seconds = 0.5f, .frames = 15}))
+      << "as far back and as dense as any of them asks";
+  EXPECT_TRUE(
+      has({.pass = index, .divisor = 4, .seconds = 1.0f, .frames = 60}));
+}
+
+TEST(PhLayerShaderWriter, KeepsNoMoreFramesThanThereMayBe) {
+  LayerDrawing drawing;
+  auto *delay = drawing.add<PhShaderDelayNode>();
+  delay->setSeconds(1000.0f);
+  delay->setRate(1000.0f);
+  showOf(drawing, delay);
+  auto source = written(drawing);
+  ASSERT_EQ(source.program.histories.size(), 1u);
+  EXPECT_EQ(source.program.histories[0].seconds, 60.0f);
+  EXPECT_EQ(source.program.histories[0].frames,
+            PhShaderGraphHistory::MaxFrames);
+  // None at all is still the frame before.
+  delay->setSeconds(0.0f);
+  source = written(drawing);
+  ASSERT_EQ(source.program.histories.size(), 1u);
+  EXPECT_EQ(source.program.histories[0].frames, 1);
+  EXPECT_GT(source.program.histories[0].seconds, 0.0f);
+}
+
+TEST(PhLayerShaderWriter, HasAnEndToItsHistories) {
+  LayerDrawing drawing;
+  PhGraphNode *before = drawing.add<PhShaderPassNode>();
+  for (size_t i = 0; i <= PhShaderGraphProgram::MaxHistories; ++i) {
+    auto *delay = drawing.add<PhShaderDelayNode>();
+    drawing.wire(before, "picture", delay, "picture");
+    before = delay;
+  }
+  showOf(drawing, before);
+  const auto source = written(drawing);
+  ASSERT_EQ(source.issues.size(), 1u) << text(source.issues);
+  EXPECT_NE(source.issues[0].message.find("frames"), std::string::npos);
+}
+
+// By time, whatever the frame rate, and whether every frame is kept or some.
+TEST_F(PhLayerShaderRender, ADelayIsAsLongAtAnyFrameRate) {
+  LayerDrawing drawing;
+  auto *delay = drawing.add<PhShaderDelayNode>();
+  delay->setSeconds(0.5f);
+  delay->setBlend(true);
+  drawing.wire(lit(drawing), "picture", delay, "picture");
+  showOf(drawing, delay);
+  show(drawing);
+  for (const int rate : {24, 50, 60, 144, 240}) {
+    drawn->reset();
+    // As the clock of a real show has them: never quite even.
+    const auto moment = [&](int frame) {
+      return static_cast<double>(frame) / rate + (frame % 3 - 1) * 0.0004;
+    };
+    for (int frame = 0; frame <= rate; ++frame) {
+      const double now = moment(frame);
+      drawn->setValue("light", PhVariant(0.1 + 0.8 * now));
+      scene.advanceContent(10.0 + now);
+      const PhColor seen = center();
+      if (now < 0.49) {
+        ASSERT_NEAR(seen.r, 0.0f, 0.003f) << rate << " at " << now;
+      } else if (now > 0.52) {
+        ASSERT_NEAR(seen.r, 0.1 + 0.8 * (now - 0.5), 0.008)
+            << rate << " at " << now;
+      }
+    }
+  }
+}
+
+// Not blended, what is shown is a frame there was.
+TEST_F(PhLayerShaderRender, ADelayGivesWholeFrames) {
+  LayerDrawing drawing;
+  auto *delay = drawing.add<PhShaderDelayNode>();
+  delay->setSeconds(0.1f);
+  drawing.wire(lit(drawing), "picture", delay, "picture");
+  showOf(drawing, delay);
+  show(drawing);
+  const auto level = [](int frame) { return (frame % 5) * 0.25f; };
+  for (int frame = 0; frame < 40; ++frame) {
+    drawn->setValue("light", PhVariant(static_cast<double>(level(frame))));
+    scene.advanceContent(1.0 + frame / 60.0);
+    const PhColor seen = center();
+    if (frame >= 6)
+      ASSERT_NEAR(seen.r, level(frame - 6), 0.003f) << frame;
+    // A capture draws the moment once more.
+    ASSERT_EQ(center().r, seen.r) << frame;
+  }
+  // A reset leaves none of them.
+  drawn->reset();
+  scene.advanceContent(9.0);
+  EXPECT_COLOR(center(), 0.0f, 0.0f, 0.0f);
+}
+
+// Made of itself, it comes again and again, and fainter.
+TEST_F(PhLayerShaderRender, ADelayMayGoInACircle) {
+  LayerDrawing drawing;
+  auto *light = drawing.add<PhShaderFloatNode>();
+  light->setParameter("light");
+  auto *pass = drawing.add<PhShaderPassNode>();
+  auto *delay = drawing.add<PhShaderDelayNode>();
+  delay->setSeconds(0.1f);
+  auto *read = drawing.add<PhShaderSampleNode>();
+  auto *fainter =
+      calculated(drawing, PhShaderMathNode::Operation::Multiply, 0.5f);
+  auto *more = calculated(drawing, PhShaderMathNode::Operation::Max);
+  drawing.wire(pass, "picture", delay, "picture");
+  drawing.wire(delay, "picture", read, "picture");
+  drawing.wire(read, "color", fainter, "a");
+  drawing.wire(fainter, "out", more, "a");
+  drawing.wire(light, "out", more, "b");
+  drawing.wire(more, "out", pass, "color");
+  showOf(drawing, pass);
+  show(drawing);
+  for (int frame = 0; frame < 24; ++frame) {
+    drawn->setValue("light", PhVariant(frame == 0 ? 0.8 : 0.0));
+    scene.advanceContent(1.0 + frame / 60.0);
+    const float expected =
+        frame % 6 == 0 ? 0.8f * std::pow(0.5f, frame / 6) : 0.0f;
+    ASSERT_NEAR(center().r, expected, 0.01f) << frame;
+  }
+}
+
+// Each place late by its own time, told by another picture.
+TEST_F(PhLayerShaderRender, ADelayMayDifferFromPlaceToPlace) {
+  LayerDrawing drawing;
+  auto *delay = drawing.add<PhShaderDelayNode>();
+  delay->setLongest(0.5f);
+  delay->setBlend(true);
+  auto *map = drawing.add<PhShaderTextureNode>();
+  map->setTexture("map");
+  drawing.wire(lit(drawing), "picture", delay, "picture");
+  drawing.wire(map, "color", delay, "seconds");
+  showOf(drawing, delay);
+  show(drawing);
+  // A second on the right, of which there is only a half.
+  drawn->setTexture("map", halves(PhColor(0.2f, 0.2f, 0.2f, 1.0f),
+                                  PhColor(1.0f, 1.0f, 1.0f, 1.0f)));
+  for (int frame = 0; frame <= 60; ++frame) {
+    drawn->setValue("light", PhVariant(frame / 60.0));
+    scene.advanceContent(1.0 + frame / 60.0);
+    stored();
+  }
+  const PhImage seen = picture();
+  EXPECT_NEAR(seen.getPixel(10, 32).r, 0.8f, 0.01f);
+  EXPECT_NEAR(seen.getPixel(54, 32).r, 0.5f, 0.01f);
+}
+
+TEST_F(PhLayerShaderRender, ASlitScanIsLaterAlongTheWay) {
+  using Pattern = PhShaderSlitScanNode::Pattern;
+  const auto after = [&](const std::function<void(PhShaderSlitScanNode &)> &set,
+                         int frames = 60) {
+    LayerDrawing drawing;
+    auto *scan = drawing.add<PhShaderSlitScanNode>();
+    scan->setSeconds(0.8f);
+    set(*scan);
+    drawing.wire(lit(drawing), "picture", scan, "picture");
+    showOf(drawing, scan);
+    show(drawing);
+    drawn->reset();
+    for (int frame = 0; frame <= frames; ++frame) {
+      drawn->setValue("light", PhVariant(frame / 60.0));
+      scene.advanceContent(1.0 + frame / 60.0);
+      stored();
+    }
+    return picture();
+  };
+  // Late by 0.8 s at its end; the pixels' middles are half a one in.
+  const auto late = [](int pixel) {
+    return 1.0f - 0.8f * (pixel + 0.5f) / kSize;
+  };
+  const PhImage down = after([](auto &) {});
+  const PhImage right = after([](auto &scan) { scan.setAngle(0.0f); });
+  const PhImage left = after([](auto &scan) {
+    scan.setAngle(0.0f);
+    scan.setReversed(true);
+  });
+  const PhImage out =
+      after([](auto &scan) { scan.setPattern(Pattern::Circle); });
+  for (const int at : {3, 20, 40, 63}) {
+    EXPECT_NEAR(down.getPixel(5, at).r, late(at), 0.01f) << at;
+    EXPECT_NEAR(down.getPixel(50, at).r, late(at), 0.01f) << at;
+    EXPECT_NEAR(right.getPixel(at, 9).r, late(at), 0.01f) << at;
+    EXPECT_NEAR(left.getPixel(at, 9).r, late(kSize - 1 - at), 0.01f) << at;
+    const float x = (at + 0.5f) / kSize - 0.5f;
+    EXPECT_NEAR(out.getPixel(at, at).r, 1.0f - 0.8f * std::abs(x) * 2.0f, 0.02f)
+        << at;
+  }
+  // The first frame stands in for those before it.
+  const PhImage young = after([](auto &) {}, 12);
+  EXPECT_NEAR(young.getPixel(5, 2).r, 0.2f - 0.8f * 2.5f / kSize, 0.01f);
+  EXPECT_NEAR(young.getPixel(5, 60).r, 0.0f, 0.01f);
+}
+
+// A bar that goes across the slit is a mark along the way, wherever it was.
+TEST_F(PhLayerShaderRender, ASlitShowsOneLineOfThePicture) {
+  addPicture();
+  sprite->setTexture(PhRef<PhTextureResource>(halves(
+      PhColor(1.0f, 0.0f, 0.0f, 1.0f), PhColor(0.0f, 0.0f, 1.0f, 1.0f))));
+  LayerDrawing drawing;
+  auto *scan = drawing.add<PhShaderSlitScanNode>();
+  scan->setPattern(PhShaderSlitScanNode::Pattern::Slit);
+  scan->setAngle(0.0f);
+  scan->setCenter({0.25f, 0.5f});
+  scan->setSeconds(0.2f);
+  showOf(drawing, scan);
+  show(drawing);
+  const auto next = [&](int frame) {
+    scene.advanceContent(1.0 + frame / 60.0);
+    return picture();
+  };
+  PhImage seen;
+  for (int frame = 0; frame < 20; ++frame)
+    seen = next(frame);
+  EXPECT_COLOR(seen.getPixel(60, 30), 1.0f, 0.0f, 0.0f);
+  EXPECT_COLOR(seen.getPixel(3, 30), 1.0f, 0.0f, 0.0f);
+  // Blue at the slit from now on: half of the way after half of the time.
+  sprite->setTexture(PhRef<PhTextureResource>(halves(
+      PhColor(0.0f, 0.0f, 1.0f, 1.0f), PhColor(1.0f, 0.0f, 0.0f, 1.0f))));
+  for (int frame = 20; frame < 27; ++frame)
+    seen = next(frame);
+  EXPECT_COLOR(seen.getPixel(20, 30), 0.0f, 0.0f, 1.0f);
+  EXPECT_COLOR(seen.getPixel(45, 30), 1.0f, 0.0f, 0.0f);
+}
+
+// A place stays the place it is, and what is see-through see-through.
+TEST_F(PhLayerShaderRender, ADelayLeavesThePictureAsItIs) {
+  addPicture();
+  LayerDrawing plain;
+  drawThroughAPass(plain);
+  show(plain);
+  const PhByteArray expected = stored();
+  LayerDrawing drawing;
+  auto *delay = drawing.add<PhShaderDelayNode>();
+  delay->setSeconds(0.05f);
+  showOf(drawing, delay);
+  show(drawing);
+  for (int frame = 0; frame < 8; ++frame) {
+    scene.advanceContent(1.0 + frame / 60.0);
+    stored();
+  }
+  EXPECT_LE(furthest(expected, stored(), false), 2);
+}
+
+// The array holds what it is said to, as small as it is said to be.
+TEST_F(PhLayerShaderRender, AHistoryTakesOneTexture) {
+  LayerDrawing drawing;
+  auto *delay = drawing.add<PhShaderDelayNode>();
+  delay->setSeconds(0.5f);
+  delay->setRate(20.0f);
+  delay->setResolution(PhShaderResolution::Half);
+  auto *pass = lit(drawing);
+  drawing.wire(pass, "picture", delay, "picture");
+  showOf(drawing, delay);
+  auto *device = PhEngine::instance().getSubsystem<PhGpuServer>().device();
+  const auto formatOf = [&](bool wide) {
+    show(drawing);
+    PhGraphMaterial2d material(graph->program());
+    material.size = {64.0f, 32.0f};
+    material.frameTime = 0.05;
+    material.pictureLinear = wide;
+    PhGraphPasses passes;
+    std::vector<float> rows;
+    const auto render = [&](bool nextFrame) {
+      auto cb = device->acquireCommandBuffer();
+      EXPECT_TRUE(passes.render(*cb, material, {}, nextFrame));
+      cb->submit(/*waitForIdle=*/true);
+      rows.clear();
+      passes.describeHistory(0, rows);
+      EXPECT_EQ(rows.size(), PhShaderGraphHistory::Rows * 4);
+      return static_cast<int>(rows[1]);
+    };
+    EXPECT_EQ(render(true), 0);
+    const auto *frames = passes.history(0);
+    // The pass that is kept has two, the delay's own is one, and the array.
+    EXPECT_EQ(passes.textureCount(), 4u);
+    EXPECT_EQ(frames->width(), 32u);
+    EXPECT_EQ(frames->height(), 16u);
+    EXPECT_EQ(frames->depthOrLayers(), 12u);
+    EXPECT_EQ(render(true), 1);
+    EXPECT_EQ(render(false), 1) << "the same frame again";
+    EXPECT_EQ(render(true), 2);
+    EXPECT_NEAR(rows[4], 0.05f, 1e-5f);
+    EXPECT_NEAR(rows[5], 0.1f, 1e-5f);
+    for (int i = 0; i < 20; ++i)
+      render(true);
+    EXPECT_EQ(rows[1], 12.0f);
+    EXPECT_EQ(passes.history(0), frames);
+    passes.forget();
+    EXPECT_EQ(passes.history(0), nullptr);
+    EXPECT_EQ(render(true), 0);
+    return frames->format();
+  };
+  EXPECT_EQ(formatOf(false), PhGpuTextureFormat::RGBA8);
+  EXPECT_EQ(formatOf(true), PhGpuTextureFormat::RGBA16F);
+  pass->setContent(PhShaderPassNode::Content::Data);
+  EXPECT_EQ(formatOf(false), PhGpuTextureFormat::RGBA32F);
+}
+
+// A project without the compiler has all of it on record.
+TEST_F(PhLayerShaderRender, HistoriesAreKeptWithTheShader) {
+  LayerDrawing drawing;
+  auto *delay = drawing.add<PhShaderDelayNode>();
+  delay->setSeconds(0.1f);
+  drawing.wire(lit(drawing), "picture", delay, "picture");
+  showOf(drawing, delay);
+  show(drawing);
+  const std::string file =
+      PhFilePath::toUtf8(project.path / "Late.layershader");
+  ASSERT_TRUE(graph->saveSource(file));
+  auto &providers = PhEngine::instance().getSubsystem<PhProviderServer>();
+  providers.remove("shaderGraph", "shadercross");
+  auto again = std::make_shared<PhLayerShaderResource>();
+  again->loadSource(file);
+  again->setId(graph->id());
+  again->load();
+  EXPECT_TRUE(again->waitBuilt(30s));
+  providers.add<PhShaderGraphCompiler>(
+      std::make_shared<PhShaderCross>(bundle()));
+  ASSERT_TRUE(again->program()) << again->status().message;
+  EXPECT_EQ(again->status().severity, PhSeverity::Ok);
+  EXPECT_EQ(again->program()->histories, graph->program()->histories);
+  EXPECT_EQ(again->program()->reads, graph->program()->reads);
+  ASSERT_EQ(again->program()->passes.size(), graph->program()->passes.size());
+  for (size_t i = 0; i < again->program()->passes.size(); ++i)
+    EXPECT_EQ(again->program()->passes[i].reads,
+              graph->program()->passes[i].reads);
 }

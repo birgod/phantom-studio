@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <memory>
 #include <string>
+#include <vector>
 
 class PhGpuCommandBuffer;
 class PhGpuSampler;
@@ -19,7 +20,9 @@ struct PhShaderGraphProgram;
 // Holds the textures of one layer. One that nothing reads any more is drawn
 // into again by a later pass, so a long chain takes no more of them than are
 // read at once. A pass that is read a frame later (PhShaderGraphPass::kept) has
-// two of its own, drawn into in turn. The pipelines are shared by the process.
+// two of its own, drawn into in turn, and one that is read any while later
+// (PhShaderGraphHistory) an array with a copy of each frame. The pipelines are
+// shared by the process.
 class PH_API PhGraphPasses {
 public:
   // The picture the layer shows; none is one that is not there.
@@ -52,6 +55,12 @@ public:
   // The same as it was a frame earlier, for a pass that is kept: nothing, and
   // see-through, when there was none, or one of another size or graph.
   PhGpuTexture *previous(size_t index) const;
+  // The frames of the program's history `index`, a layer each: those before the
+  // one that is drawn, never that one. So the picture may be made of them.
+  PhGpuTexture *history(size_t index) const;
+  // Adds what a shader is told of it (PhShaderGraphHistory::Rows). None of its
+  // frames at first, nor when there is no memory for it.
+  void describeHistory(size_t index, std::vector<float> &rows) const;
   // What they are read with: smooth, and past its edge the edge goes on.
   PhGpuSampler *sampler() const;
   // How many textures the passes take.

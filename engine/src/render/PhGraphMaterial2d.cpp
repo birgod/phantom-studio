@@ -90,17 +90,22 @@ PhGraphMaterial2d::extraTextures() const {
     extra.push_back({.required = true,
                      .drawn = passes ? passes->previous(index) : nullptr,
                      .drawnSampler = passes ? passes->sampler() : nullptr});
+  for (const size_t index : _program->reads.histories)
+    extra.push_back({.required = true,
+                     .drawn = passes ? passes->history(index) : nullptr,
+                     .drawnSampler = passes ? passes->sampler() : nullptr});
   return extra;
 }
 
 PhByteArray PhGraphMaterial2d::fragmentUniform(float opacity, bool hasTexture,
                                                const PhColor &tint) const {
-  return block(_program->reads, opacity, hasTexture, tint);
+  return block(_program->reads, opacity, hasTexture, tint, passes);
 }
 
 PhByteArray PhGraphMaterial2d::block(const PhShaderGraphReads &reads,
                                      float opacity, bool hasPicture,
-                                     const PhColor &tint) const {
+                                     const PhColor &tint,
+                                     const PhGraphPasses *drawnBy) const {
   GraphLayerBlock head{};
   head.layer[0] = size.x();
   head.layer[1] = size.y();
@@ -136,9 +141,18 @@ PhByteArray PhGraphMaterial2d::block(const PhShaderGraphReads &reads,
 
   const auto values = _given->valuesFor(*_program);
   const size_t valueBytes = values.size() * sizeof(values[0]);
-  std::vector<uint8_t> block(sizeof(head) + valueBytes);
+  std::vector<float> frames;
+  for (const size_t index : reads.histories)
+    if (drawnBy)
+      drawnBy->describeHistory(index, frames);
+  frames.resize(reads.histories.size() * PhShaderGraphHistory::Rows * 4);
+  const size_t frameBytes = frames.size() * sizeof(float);
+  std::vector<uint8_t> block(sizeof(head) + valueBytes + frameBytes);
   std::memcpy(block.data(), &head, sizeof(head));
   if (valueBytes > 0)
     std::memcpy(block.data() + sizeof(head), values.data(), valueBytes);
+  if (frameBytes > 0)
+    std::memcpy(block.data() + sizeof(head) + valueBytes, frames.data(),
+                frameBytes);
   return PhByteArray(block.data(), block.size());
 }

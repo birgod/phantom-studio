@@ -28,10 +28,11 @@ struct PhShaderGraphReads {
   std::vector<size_t> passes;   // of PhShaderGraphProgram::passes
   // Of them too, as they were a frame earlier (PhShaderGraphPass::kept).
   std::vector<size_t> previous;
+  std::vector<size_t> histories; // of PhShaderGraphProgram::histories
 
   size_t count() const {
     return (picture ? 1 : 0) + textures.size() + passes.size() +
-           previous.size();
+           previous.size() + histories.size();
   }
   bool operator==(const PhShaderGraphReads &) const = default;
 };
@@ -52,6 +53,29 @@ struct PhShaderGraphPass {
   // Read a frame later, by any shader of the graph: one before it, too, or
   // itself.
   bool kept = false;
+};
+
+// What a pass drew in the last while, frame after frame, for shaders to read
+// any moment of: all of it in one array of textures, bound as one.
+struct PhShaderGraphHistory {
+  // Of PhShaderGraphProgram::passes; one that is kept.
+  size_t pass = 0;
+  // How many times smaller than the layer the frames are; the pass may be
+  // larger.
+  int divisor = 1;
+  // How far back it goes, and how many frames there are to be in that time. Of
+  // more than those, some are left out, evenly.
+  float seconds = 1.0f;
+  int frames = 60;
+  bool operator==(const PhShaderGraphHistory &) const = default;
+
+  static constexpr int MaxFrames = 240;
+  // One is being replaced, and one is older than all that may be asked for.
+  static constexpr int MaxLayers = MaxFrames + 2;
+  // How many float4 a shader is told of each: the layer that is the newest (x),
+  // how many hold a frame (y) and how many there are (z); then how long ago
+  // each was, from the newest on, in seconds.
+  static constexpr size_t Rows = 1 + (MaxLayers + 3) / 4;
 };
 
 // A compiled shader graph: a fragment shader and what to bind for it.
@@ -77,6 +101,7 @@ struct PhShaderGraphPass {
 //              is premultiplied (z); 1 when there is a picture, and 2 when it
 //              holds linear light but this shader does not read it (w)
 //       float4 per value, in the order of `values`
+//       float4 PhShaderGraphHistory::Rows for each history it reads
 //   b1  color2d.hlsli
 //   t0  what it reads, in the order of PhShaderGraphReads
 //
@@ -99,6 +124,8 @@ struct PhShaderGraphProgram {
   PhShaderGraphReads reads;
   // Drawn before it, each after those it reads. Only a layer's graph has any.
   std::vector<PhShaderGraphPass> passes;
+  // Kept of them.
+  std::vector<PhShaderGraphHistory> histories;
 
   // Those of the passes, then its own.
   std::vector<std::string> shaders() const {
@@ -113,6 +140,13 @@ struct PhShaderGraphProgram {
   // A stage has 16 sampler slots. A Pbr surface's own take four, a layer's
   // picture one, and the passes it reads one each.
   static constexpr size_t MaxPasses = 32;
+  static constexpr size_t MaxHistories = 8;
+  // Those one shader reads. ⚠️ SDL's Vulkan driver shows a shader the first
+  // 4096 bytes of a uniform block, and no more, without a word.
+  static constexpr size_t MaxHistoriesRead = 3;
+  static_assert(64 + 16 * (MaxValues +
+                           MaxHistoriesRead * PhShaderGraphHistory::Rows) <=
+                4096);
   static constexpr size_t maxTextures(Shading shading) {
     return shading == Shading::Pbr ? 12 : shading == Shading::Layer ? 15 : 16;
   }

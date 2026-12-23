@@ -136,6 +136,31 @@ void PhGpuCommandBuffer::blitTexture(PhGpuTexture &src, PhGpuTexture &dst,
   SDL_BlitGPUTexture(_impl->commandBuffer, &info);
 }
 
+void PhGpuCommandBuffer::blitToLayer(PhGpuTexture &src, uint32_t srcLevel,
+                                     PhGpuTexture &dst, uint32_t layer) {
+  if (!_impl->commandBuffer || _impl->renderPass)
+    return;
+  if (!src.isValid() || !dst.isValid() || srcLevel >= src.mipLevels() ||
+      layer >= dst.depthOrLayers())
+    return;
+
+  SDL_GPUBlitInfo info{};
+  info.source.texture = static_cast<SDL_GPUTexture *>(src.nativeTexture());
+  info.source.mip_level = srcLevel;
+  info.source.w = std::max(src.width() >> srcLevel, 1u);
+  info.source.h = std::max(src.height() >> srcLevel, 1u);
+  info.destination.texture = static_cast<SDL_GPUTexture *>(dst.nativeTexture());
+  info.destination.layer_or_depth_plane = layer;
+  info.destination.w = dst.width();
+  info.destination.h = dst.height();
+  info.load_op = SDL_GPU_LOADOP_DONT_CARE;
+  // Of the same size each texel is its own, and stays exactly that.
+  const bool same =
+      info.source.w == dst.width() && info.source.h == dst.height();
+  info.filter = same ? SDL_GPU_FILTER_NEAREST : SDL_GPU_FILTER_LINEAR;
+  SDL_BlitGPUTexture(_impl->commandBuffer, &info);
+}
+
 bool PhGpuCommandBuffer::beginRenderPass(
     const PhGpuColorTargetInfo *colorTargets, uint32_t colorTargetCount,
     const PhGpuDepthStencilTargetInfo *depthStencilTarget) {

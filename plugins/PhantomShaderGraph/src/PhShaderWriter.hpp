@@ -86,6 +86,20 @@ public:
   // And the one the node itself draws, as it was then.
   int previousOwn();
 
+  struct Reach {
+    // PhShaderGraphHistory::divisor.
+    int divisor = 1;
+    // How far back, and how many frames in each second of it.
+    float seconds = 1.0f;
+    float rate = 60.0f;
+  };
+  // For drawPicture: the picture on that input as it was at any moment of the
+  // last while. Of several who ask for the same one there is one history, that
+  // does for all of them.
+  int history(const std::string &name, const Reach &reach);
+  // Has the shader being written read it: what phGraphHistory takes first.
+  std::string readHistory(int history);
+
   struct Target {
     // How many times smaller than the layer.
     int divisor = 1;
@@ -146,6 +160,15 @@ private:
     bool mipmaps = false;
   };
 
+  // Of _source.program.histories, whose passes have no numbers until all are
+  // written.
+  struct Remembered {
+    size_t kept = 0; // of _kept
+    int divisor = 1;
+    float seconds = 0.0f;
+    float rate = 0.0f;
+  };
+
   const PhGraphPort *sourceOf(const PhGraphPort &input) const;
   Value read(const std::string &name);
   bool visit(const PhShaderNode &node);
@@ -156,6 +179,7 @@ private:
   int writeKept(size_t index);
   void writeAllKept();
   bool hasRoom() const;
+  void failRoom();
   // draw(), of code that is no node's.
   int drawShader(const Target &target, const std::function<void()> &body);
   bool belongs(const PhGraphNode &node) const;
@@ -176,6 +200,7 @@ private:
   std::unordered_map<const PhShaderNode *, int> _pictures;
   int _copy = kLayerPicture; // the pass that copies the layer's picture
   std::vector<Kept> _kept;
+  std::vector<Remembered> _remembered;
   std::unordered_set<const PhShaderNode *> _asked; // by holdsData
   const PhShaderNode *_node = nullptr;
 };

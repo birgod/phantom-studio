@@ -204,6 +204,12 @@ bool PhShaderWriter::hasRoom() const {
          Program::maxTextures(_source.program.shading);
 }
 
+void PhShaderWriter::failRoom() {
+  fail(std::format("At most {} pictures and textures can be read at once: a "
+                   "Pass node takes some of them together",
+                   Program::maxTextures(_source.program.shading)));
+}
+
 void PhShaderWriter::usesPicture() {
   _shader->reads.picture = true;
   _source.program.usesPicture = true;
@@ -354,6 +360,41 @@ int PhShaderWriter::previousOwn() {
   return kPrevious - static_cast<int>(found - _kept.begin());
 }
 
+int PhShaderWriter::history(const std::string &name, const Reach &reach) {
+  const auto kept = static_cast<size_t>(kPrevious - previous(name));
+  auto found = std::ranges::find_if(_remembered, [&](const Remembered &had) {
+    return had.kept == kept && had.divisor == reach.divisor;
+  });
+  if (found == _remembered.end()) {
+    if (_remembered.size() == Program::MaxHistories) {
+      fail(std::format("A graph keeps the frames of at most {} pictures",
+                       Program::MaxHistories));
+      return 0;
+    }
+    _remembered.push_back({.kept = kept, .divisor = reach.divisor});
+    found = std::prev(_remembered.end());
+  }
+  found->seconds = std::max(found->seconds, reach.seconds);
+  found->rate = std::max(found->rate, reach.rate);
+  return static_cast<int>(found - _remembered.begin());
+}
+
+std::string PhShaderWriter::readHistory(int history) {
+  auto &read = _shader->reads.histories;
+  const auto index = static_cast<size_t>(history);
+  auto found = std::ranges::find(read, index);
+  if (found == read.end()) {
+    if (!hasRoom() || read.size() == Program::MaxHistoriesRead) {
+      failRoom();
+      return "phHistory0, phHistorySampler0, 0";
+    }
+    read.push_back(index);
+    found = std::prev(read.end());
+  }
+  return std::format("phHistory{0}, phHistorySampler{0}, {0}",
+                     found - read.begin());
+}
+
 // The pass that draws a picture that is read a frame later.
 int PhShaderWriter::writeKept(size_t index) {
   // ⚠️ By its place each time: writing it may add others.
@@ -402,6 +443,22 @@ void PhShaderWriter::writeAllKept() {
     pass.kept = true;
     pass.mipmaps = pass.mipmaps || kept.mipmaps;
   }
+  for (const Remembered &each : _remembered) {
+    const auto pass = static_cast<size_t>(_kept[each.kept].pass);
+    PhShaderGraphPass &from = _source.program.passes[pass];
+    PhShaderGraphHistory history;
+    history.pass = pass;
+    history.divisor = std::max(each.divisor, from.divisor);
+    // A frame at least, or there is nothing to give.
+    history.seconds = std::max(each.seconds, 1.0f / each.rate);
+    // Three and a tenth thousandth of a frame are three.
+    history.frames = std::clamp(
+        static_cast<int>(std::ceil(history.seconds * each.rate - 0.001f)), 1,
+        PhShaderGraphHistory::MaxFrames);
+    // What is made smaller is made of the level that is as small already.
+    from.mipmaps = from.mipmaps || history.divisor > from.divisor;
+    _source.program.histories.push_back(history);
+  }
   const auto name = [&](PhShaderGraphReads &reads) {
     for (size_t &read : reads.previous)
       read = static_cast<size_t>(_kept[read].pass);
@@ -438,9 +495,7 @@ std::string PhShaderWriter::readPass(int pass) {
   auto found = std::ranges::find(read, index);
   if (found == read.end()) {
     if (!hasRoom()) {
-      fail(std::format("At most {} pictures and textures can be read at once: "
-                       "a Pass node takes some of them together",
-                       Program::maxTextures(_source.program.shading)));
+      failRoom();
       return "phPass0, phPassSampler0";
     }
     read.push_back(index);
@@ -584,14 +639,19 @@ std::string PhShaderWriter::assemble(const Shader &shader,
   code += "    int4 phTextures;\n";
   if (!program.values.empty())
     code += std::format("    float4 phValues[{}];\n", program.values.size());
+  const size_t histories = shader.reads.histories.size();
+  if (histories > 0)
+    code += std::format("    float4 phHistories[{}];\n",
+                        histories * PhShaderGraphHistory::Rows);
   code += "};\n";
 
   size_t slot = 0;
   const auto declare = [&](const std::string &texture,
-                           const std::string &sampler) {
-    code += std::format("Texture2D {0} : register(t{2}, space2);\n"
+                           const std::string &sampler,
+                           const char *type = "Texture2D") {
+    code += std::format("{3} {0} : register(t{2}, space2);\n"
                         "SamplerState {1} : register(s{2}, space2);\n",
-                        texture, sampler, slot++);
+                        texture, sampler, slot++, type);
   };
   if (shader.reads.picture)
     declare("phPicture", "phPictureSampler");
@@ -602,6 +662,12 @@ std::string PhShaderWriter::assemble(const Shader &shader,
   for (size_t i = 0; i < shader.reads.previous.size(); ++i)
     declare(std::format("phPrevious{}", i),
             std::format("phPreviousSampler{}", i));
+  for (size_t i = 0; i < histories; ++i)
+    declare(std::format("phHistory{}", i), std::format("phHistorySampler{}", i),
+            "Texture2DArray");
+  if (histories > 0)
+    code += std::format("#define PH_GRAPH_HISTORY_ROWS {}\n",
+                        PhShaderGraphHistory::Rows);
 
   code += layer ? "#include \"shader_graph_layer.hlsli\"\n"
                 : "#include \"shader_graph_surface.hlsli\"\n";
