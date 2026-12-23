@@ -720,6 +720,14 @@ TEST_F(PhMidiMixTest, AnExpressiveInstrumentBendsItsNotes) {
   for (const auto &[at, event] : events)
     EXPECT_FLOAT_EQ(event.value,
                     (event.channel == 3 ? 1.0f : 0.0f) - 2.0f / 48.0f);
+
+  rig.ports->play({0xB0, 64, 127}); // its pedal is that of every note
+  events = played.run(4800);
+  ASSERT_EQ(events.size(), 16u);
+  for (const auto &[at, event] : events)
+    EXPECT_EQ(event.number, 64);
+  rig.ports->play({0xD2, 64}); // the pressure of one is its own
+  EXPECT_EQ(played.run(4800).size(), 1u);
 }
 
 TEST(PhMidiExclusiveNode, IsHeardAndSent) {

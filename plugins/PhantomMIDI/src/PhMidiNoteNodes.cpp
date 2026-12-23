@@ -41,6 +41,18 @@ private:
           std::clamp<int64_t>(frame - begin, 0, block.frames - 1));
       out.add(now);
     };
+    // A pedal or a knob on the first channel is that of the whole instrument,
+    // so of each of its notes; as is the pressure there.
+    const bool isWhole =
+        expressive && event.channel == 1 &&
+        (event.type == PhAudioEventType::Control ||
+         (event.type == PhAudioEventType::Pressure && event.note == 0));
+    if (isWhole)
+      for (int16_t of = 2; of < static_cast<int16_t>(_bends.size()); ++of) {
+        PhAudioEvent one = event;
+        one.channel = of;
+        add(one);
+      }
     if (!expressive || event.type != PhAudioEventType::PitchBend) {
       add(event);
       return;
