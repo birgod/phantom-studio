@@ -1,7 +1,10 @@
 add_executable(PhantomClaudeTest
     PhClaudeCodeAgentTest.cpp
+    PhClaudeProtocolTest.cpp
     ../src/PhClaudeCodeAgent.cpp
     ../src/PhClaudeCodeSignIn.cpp
+    ../src/PhClaudeModelNodes.cpp
+    ../src/PhClaudeProtocol.cpp
 )
 
 target_include_directories(PhantomClaudeTest PRIVATE ../src)

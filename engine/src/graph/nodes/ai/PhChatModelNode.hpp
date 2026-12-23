@@ -66,6 +66,14 @@ template <typename T> void phRegisterChatModelName(PhType<T> &type) {
             "service's (its setting's).");
 }
 
+// The length of a reply, on a node type whose service lets it be set.
+template <typename T> void phRegisterChatReplyLength(PhType<T> &type) {
+  type.property("maxTokens", &T::maxTokens, &T::setMaxTokens)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Description,
+            "The longest reply in tokens; 0 is the service's default.");
+}
+
 // How it is asked: temperature and the length of a reply, on a node type
 // whose service takes them (an API's, not a CLI agent's).
 template <typename T> void phRegisterChatSampling(PhType<T> &type) {
@@ -74,9 +82,6 @@ template <typename T> void phRegisterChatSampling(PhType<T> &type) {
       .meta(PhMeta::Max, 2.0)
       .meta(PhMeta::Step, 0.1)
       .meta(PhMeta::Description,
-            "How freely it answers: lower is steadier, higher more varied.")
-      .property("maxTokens", &T::maxTokens, &T::setMaxTokens)
-      .meta(PhMeta::Min, 0)
-      .meta(PhMeta::Description,
-            "The longest reply in tokens; 0 is the service's default.");
+            "How freely it answers: lower is steadier, higher more varied.");
+  phRegisterChatReplyLength(type);
 }

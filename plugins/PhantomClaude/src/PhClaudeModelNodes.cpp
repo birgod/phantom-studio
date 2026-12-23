@@ -22,7 +22,8 @@ PH_REGISTRATION {
                 "The Claude API: wire `model` to an LLM, Vision or Agent "
                 "node.");
   phRegisterChatModelName(claude);
-  phRegisterChatSampling(claude);
+  // No temperature: the API takes no sampling parameters.
+  phRegisterChatReplyLength(claude);
 
   PhType<PhClaudeCodeModelNode> code("ClaudeCodeModelNode");
   code.module("Claude")
