@@ -65,4 +65,7 @@ set_target_properties(PhScreenCaptureTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-ph_gtest_discover_tests(PhScreenCaptureTest)
+# One at a time: on Windows they open real windows, some of the same title, and
+# find them by it, so side by side one would capture another's.
+ph_gtest_discover_tests(PhScreenCaptureTest PROPERTIES
+    RESOURCE_LOCK screen_capture)
