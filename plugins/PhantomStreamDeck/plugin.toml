@@ -1,0 +1,12 @@
+[plugin]
+id = "StreamDeck"
+name = "Stream Deck"
+version = "0.1.0"
+module = "StreamDeck"
+api = "1"
+author = "birgod.com and Phantom Studio contributors"
+description = "Elgato Stream Decks as devices: keys, dials and the touch strip into a graph, and text, colours and pictures on them."
+category = "Hardware"
+
+[build]
+ci = "pr"

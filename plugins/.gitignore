@@ -148,6 +148,8 @@
 !PhantomSoundFont/**
 !PhantomSpout/
 !PhantomSpout/**
+!PhantomStreamDeck/
+!PhantomStreamDeck/**
 !PhantomStreaming/
 !PhantomStreaming/**
 !PhantomSyphon/
