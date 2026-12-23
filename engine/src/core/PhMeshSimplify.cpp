@@ -146,7 +146,7 @@ phSimplifyCollisionMesh(const std::shared_ptr<const PhMesh3d> &mesh,
 
 std::shared_ptr<PhMesh3d>
 phSimplifyRenderMesh(const std::shared_ptr<PhMesh3d> &mesh, float error,
-                     float creaseDegrees) {
+                     float creaseDegrees, float keep) {
   if (!mesh || !mesh->isValid() || error <= 0.0f ||
       mesh->topology() != PhMesh3d::Topology::Triangles)
     return mesh;
@@ -266,14 +266,18 @@ phSimplifyRenderMesh(const std::shared_ptr<PhMesh3d> &mesh, float error,
   for (const auto &range : source.ranges) {
     const uint32_t *in = source.indices.data() + range.firstIndex;
     std::vector<uint32_t> out(range.indexCount);
+    const size_t enough =
+        static_cast<size_t>(static_cast<double>(range.indexCount / 3) *
+                            std::clamp(keep, 0.0f, 1.0f)) *
+        3;
     float achieved = 0.0f;
     const size_t count =
         textured ? meshopt_simplifyWithAttributes(
                        out.data(), in, range.indexCount, weldedPositions.data(),
                        unique, 12, weldedUvs.data(), 8, uvWeights, 2, nullptr,
-                       0, error, options, &achieved)
+                       enough, error, options, &achieved)
                  : meshopt_simplify(out.data(), in, range.indexCount,
-                                    weldedPositions.data(), unique, 12, 0,
+                                    weldedPositions.data(), unique, 12, enough,
                                     error, options, &achieved);
     const uint32_t first = static_cast<uint32_t>(indices.size());
     for (size_t i = 0; i + 2 < count; i += 3) {

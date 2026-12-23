@@ -1,5 +1,6 @@
 #include "graph/PhSignalChainBuilder.hpp"
 
+#include "audio/dsp/PhAudioSpectral.hpp"
 #include "audio/dsp/PhAudioVoices.hpp"
 #include "graph/PhContainerNode.hpp"
 #include "graph/PhGraphConnection.hpp"
@@ -11,6 +12,7 @@
 #include "graph/nodes/flow/PhWirelessNodes.hpp"
 #include "graph/nodes/music/PhVoicesNode.hpp"
 #include "graph/nodes/signal/PhSignalOutputNode.hpp"
+#include "graph/nodes/signal/PhSpectralNode.hpp"
 
 #include <algorithm>
 #include <format>
@@ -94,6 +96,8 @@ enum class Within {
   Spliced,
   // One processor that is its contents many times over.
   Voices,
+  // One that runs them on the frequencies of what comes in.
+  Spectral,
 };
 
 // Whether a sound leaves or enters it, or a group in it, by no pin.
@@ -109,6 +113,8 @@ bool hasWireless(const PhGraphContainer &contents) {
 Within withinOf(const PhContainerNode &group) {
   if (dynamic_cast<const PhVoicesNode *>(&group))
     return Within::Voices;
+  if (dynamic_cast<const PhSpectralNode *>(&group))
+    return Within::Spectral;
   if (group.runsApart())
     return hasPin(group, isSignalPort) ? Within::Folded : Within::Nothing;
   if (!hasPin(group, isSignalPort) || hasPin(group, isEventPort))
@@ -144,7 +150,10 @@ PhContainerNode *asSignalGroup(PhGraphNode *node) {
   if (!group)
     return nullptr;
   const Within within = withinOf(*group);
-  return within == Within::Folded || within == Within::Voices ? group : nullptr;
+  return within == Within::Folded || within == Within::Voices ||
+                 within == Within::Spectral
+             ? group
+             : nullptr;
 }
 
 PhContainerNode *asSpliced(PhGraphNode *node) {
@@ -442,6 +451,8 @@ uint64_t phSignalChainSignature(const PhGraphContainer &container) {
     seed = hashInto(seed, inside);
     if (const auto *voices = dynamic_cast<const PhVoicesNode *>(group))
       seed = hashInto(seed, voices->voicesSignature());
+    if (const auto *spectral = dynamic_cast<const PhSpectralNode *>(group))
+      seed = hashInto(seed, spectral->spectralSignature());
     for (const PhGraphInterfaceSlot &slot : group->interfaceSlots())
       seed = hashInto(seed,
                       slot.externalPortId + slot.proxyPortId + slot.dataType);
@@ -476,6 +487,33 @@ std::string phWhyNotVoice(const PhGraphContainer &container) {
   return why;
 }
 
+std::string phWhyNotSpectral(const PhContainerNode &group) {
+  if (hasPin(group, isEventPort))
+    return "Notes have no place in a spectrum: play them outside, and take "
+           "the sound in here.";
+  std::string why;
+  eachSignalNode(group.container(), [&](PhGraphNode *node) {
+    if (!why.empty())
+      return;
+    if (roleOf(node) != PhSignalRole::Processor)
+      why = std::format("\"{}\" is for sound, and in here there are only "
+                        "spectra: take it in and out through the Graph Input "
+                        "and Output.",
+                        node->name());
+    else if (isListener(node))
+      why = std::format("\"{}\" listens to sound, and in here there are only "
+                        "spectra: put it outside.",
+                        node->name());
+  });
+  for (PhGraphNode *node : group.container().nodes())
+    if (const auto *inside = asSignalGroup(node);
+        why.empty() && inside && withinOf(*inside) != Within::Folded)
+      why = std::format("\"{}\" is made of sound, and in here there are only "
+                        "spectra: put it outside.",
+                        node->name());
+  return why;
+}
+
 namespace {
 
 // Of the contents of a node, what its pins bring in: how wide each signal is,
@@ -490,16 +528,17 @@ PhSignalChainBuild build(const PhGraphContainer &container,
                          const PhAudioProcessSetup &setup,
                          const std::string &bus, const Face *face);
 
-// The contents of a Voices once for each of them, and how wide each output is.
-struct VoicesBuild {
+// The contents of a group as one processor, and how wide each output is.
+struct GroupBuild {
   std::unique_ptr<PhAudioProcessor> processor;
   std::vector<int> widths;
   std::string error;
 };
-VoicesBuild buildVoices(const PhVoicesNode &node, PhAudioProcessSetup setup,
-                        const std::vector<PhAudioChain::Port> &inputs,
-                        const std::vector<int> &widths) {
-  VoicesBuild result;
+// Those of a Voices once for each of them.
+GroupBuild buildVoices(const PhVoicesNode &node, PhAudioProcessSetup setup,
+                       const std::vector<PhAudioChain::Port> &inputs,
+                       const std::vector<int> &widths) {
+  GroupBuild result;
   if (const std::string why = phWhyNotVoice(node.container()); !why.empty()) {
     result.error = std::format("\"{}\": {}", node.name(), why);
     return result;
@@ -524,6 +563,37 @@ VoicesBuild buildVoices(const PhVoicesNode &node, PhAudioProcessSetup setup,
                             (node.isApart() ? node.voices() : 1));
   result.processor = std::make_unique<PhAudioVoicesProcessor>(
       std::move(voices), node.isApart(), node.playingCount());
+  return result;
+}
+
+// Those of a Spectral, where every sound is two channels.
+GroupBuild buildSpectral(const PhSpectralNode &node,
+                         const PhAudioProcessSetup &setup,
+                         const std::vector<PhAudioChain::Port> &inputs,
+                         const std::vector<int> &widths) {
+  GroupBuild result;
+  if (const std::string why = phWhyNotSpectral(node); !why.empty()) {
+    result.error = std::format("\"{}\": {}", node.name(), why);
+    return result;
+  }
+  Face face{&node, widths, {}};
+  for (int &width : face.widths)
+    width *= 2;
+  for (const PhAudioChain::Port &input : inputs)
+    face.connected.push_back(input.connected);
+
+  PhSignalChainBuild inside = build(
+      node.container(),
+      PhAudioSpectralProcessor::insideOf(setup, node.size(), node.overlap()),
+      {}, &face);
+  if (!inside.error.empty()) {
+    result.error = std::format("\"{}\": {}", node.name(), inside.error);
+    return result;
+  }
+  for (const int output : inside.chain->edge().outputs)
+    result.widths.push_back((inside.chain->bufferChannels(output) + 1) / 2);
+  result.processor = std::make_unique<PhAudioSpectralProcessor>(
+      std::move(inside.chain), node.size(), node.overlap());
   return result;
 }
 
@@ -827,10 +897,16 @@ PhSignalChainBuild build(const PhGraphContainer &container,
       std::unique_ptr<PhAudioProcessor> processor;
       if (const auto *voices = dynamic_cast<PhVoicesNode *>(node)) {
         own.outputChannels = deviceChannels;
-        VoicesBuild many = buildVoices(*voices, own, inputs, inputWidths);
+        GroupBuild many = buildVoices(*voices, own, inputs, inputWidths);
         processor = std::move(many.processor);
         widths = std::move(many.widths);
         failure = std::move(many.error);
+      } else if (const auto *spectral = dynamic_cast<PhSpectralNode *>(node)) {
+        own.outputChannels = deviceChannels;
+        GroupBuild one = buildSpectral(*spectral, own, inputs, inputWidths);
+        processor = std::move(one.processor);
+        widths = std::move(one.widths);
+        failure = std::move(one.error);
       } else {
         widths = outputWidths(node, inputWidths, widest, deviceChannels);
         own.outputChannels = sumOf(widths);

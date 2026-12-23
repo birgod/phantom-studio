@@ -159,10 +159,11 @@ PH_REGISTRATION {
             "a ? b : c; .x .y .z .w of a vector; pi and tau. Angles are in "
             "radians. time is the seconds since the start, deltaTime those "
             "since the last frame, frame the number of it. Functions: sin cos "
-            "tan asin acos atan atan2 tanh radians degrees abs sign floor "
-            "ceil round trunc fract sqrt exp log log2 log10 pow min max clamp "
-            "saturate lerp mix step smoothstep map random noise vec2 vec3 "
-            "vec4 length distance dot cross normalize.")
+            "tan asin acos atan atan2 sinh cosh tanh asinh acosh atanh "
+            "radians degrees abs sign floor ceil round trunc fract sqrt exp "
+            "log log2 log10 pow min max clamp saturate lerp mix step "
+            "smoothstep map random noise vec2 vec3 vec4 length distance dot "
+            "cross normalize.")
       .readOnlyProperty("status", &PhExpressionNode::status)
       .meta(PhMeta::Description, "Whether it can be worked out as it is.");
 }

@@ -687,3 +687,33 @@ set_target_properties(PhTimelineRecordingTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhTimelineRecordingTest)
+
+add_executable(PhSpectralTest ${CMAKE_CURRENT_SOURCE_DIR}/PhSpectralTest.cpp)
+target_link_libraries(PhSpectralTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+set_target_properties(PhSpectralTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+ph_gtest_discover_tests(PhSpectralTest)
+
+add_executable(PhSoundAnalysisTest ${CMAKE_CURRENT_SOURCE_DIR}/PhSoundAnalysisTest.cpp)
+target_link_libraries(PhSoundAnalysisTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+set_target_properties(PhSoundAnalysisTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+ph_gtest_discover_tests(PhSoundAnalysisTest)
+
+add_executable(PhMeshModifiersTest ${CMAKE_CURRENT_SOURCE_DIR}/PhMeshModifiersTest.cpp)
+
+target_link_libraries(PhMeshModifiersTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhMeshModifiersTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhMeshModifiersTest)

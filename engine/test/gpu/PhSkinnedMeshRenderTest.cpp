@@ -12,6 +12,7 @@
 #include <scene/3d/PhScene3dRenderer.hpp>
 #include <scene/3d/components/PhCameraComponent3d.hpp>
 #include <scene/3d/components/PhMeshComponent3d.hpp>
+#include <scene/3d/components/PhMeshModifierComponents3d.hpp>
 #include <scene/3d/components/PhMeshRendererComponent3d.hpp>
 #include <scene/3d/components/PhParticleComponent3d.hpp>
 #include <scene/3d/components/PhSkinComponent3d.hpp>
@@ -214,6 +215,65 @@ TEST_F(PhSkinnedMeshRender, ParticlesComeFromWhereTheBonesBendIt) {
       ASSERT_NEAR(p.position[1], 3.0f, 1e-3f) << gpu;
     }
   }
+}
+
+// What the modifiers make of it is drawn, from where the bones have it.
+TEST_F(PhSkinnedMeshRender, ModifiersWorkOnWhatTheBonesBend) {
+  SceneFixture fixture;
+  auto *model = fixture.scene.rootNode()->createChild("Model");
+  auto *bone = model->createChild("Bone");
+  auto *meshNode = fixture.drawn(model, "Mesh", square(true), true);
+  // Listed before the skin, and still after it.
+  auto subdivide = std::make_shared<PhMeshSubdivideComponent3d>();
+  subdivide->setRound(false);
+  meshNode->addComponent(subdivide);
+  auto skin = std::make_shared<PhSkin3dResource>();
+  skin->setJoints({{"Bone", PhMatrix4f::Identity()}});
+  auto skinComponent = std::make_shared<PhSkinComponent3d>();
+  skinComponent->setSkin(PhRef<PhSkin3dResource>(skin));
+  skinComponent->setSkeleton(PhRef<PhNode3d>(model));
+  meshNode->addComponent(skinComponent);
+  Green before;
+  if (!render(fixture.scene, before))
+    GTEST_SKIP() << "offscreen render unavailable";
+  ASSERT_GT(before.count, 20);
+  bone->transform().setPosition({2.0f, 0.0f, 0.0f});
+  Green after;
+  ASSERT_TRUE(render(fixture.scene, after));
+  EXPECT_GT(std::abs(after.column - before.column), 5.0f);
+  EXPECT_NEAR(after.count, before.count, before.count / 4);
+  EXPECT_EQ(
+      meshNode->getComponent<PhMeshComponent3d>()->renderMesh()->indexCount(),
+      6u * 16);
+}
+
+// Though the node has no mesh of its own.
+TEST_F(PhSkinnedMeshRender, ParticlesComeFromMetaballs) {
+  SceneFixture fixture;
+  auto *balls = fixture.scene.rootNode()->createChild("Balls");
+  balls->createNodeComponent("MetaballsComponent3d");
+  balls->createChild("Ball")->transform().setPosition({4.0f, 0.0f, 0.0f});
+  PhParticleSettings settings;
+  settings.rate = 0.0f;
+  settings.burst = 200;
+  settings.lifetime = PhVector2f(100.0f, 100.0f);
+  settings.speed = PhVector2f(0.0f, 0.0f);
+  auto asset = std::make_shared<PhParticleResource>();
+  asset->setSettings(settings);
+  auto emitter = std::make_shared<PhParticleComponent3d>();
+  emitter->setParticles(PhRef<PhParticleResource>(asset));
+  emitter->setSource(PhRef<PhNode3d>(balls));
+  fixture.scene.rootNode()->createChild("Emitter")->addComponent(emitter);
+  emitter->seek(0.1);
+  {
+    std::lock_guard lock(PhGpuServer::renderMutex());
+    fixture.scene.updateContent();
+  }
+  const auto alive = emitter->system().read();
+  ASSERT_EQ(alive.size(), 200u) << emitter->status().message;
+  for (const auto &p : alive)
+    ASSERT_NEAR(std::hypot(p.position[0] - 4.0f, p.position[1], p.position[2]),
+                0.5f, 0.01f);
 }
 
 TEST_F(PhSkinnedMeshRender, AMirroredNodeShowsItsFaces) {

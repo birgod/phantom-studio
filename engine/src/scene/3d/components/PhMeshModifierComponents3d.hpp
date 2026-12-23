@@ -1,0 +1,234 @@
+#pragma once
+
+#include "core/PhDiagnostic.hpp"
+#include "core/PhRef.hpp"
+#include "math/PhMatrix.hpp"
+#include "math/PhVector.hpp"
+#include "reflection/PhApi.hpp"
+#include "scene/3d/PhComponent3d.hpp"
+
+#include <memory>
+#include <vector>
+
+class PhImage;
+class PhMesh3d;
+class PhMesh3dResource;
+class PhTextureResource;
+
+// Does something to the mesh of its node (PhMeshComponent3d) before it is
+// drawn. Several are done in the order they are listed in, each to what the
+// one before made of it, after a soft body, blend shapes and a skin have moved
+// it -- which is then bent on the CPU, where this happens.
+//
+// The mesh component keeps its mesh: what is drawn, shadowed, picked and
+// outlined is the changed copy (PhMeshComponent3d::drawnMesh), and a collider
+// still has the shape there was. Done once per step and only when the mesh or a
+// setting changed.
+class PH_API PhMeshModifierComponent3d : public PhComponent3d {
+public:
+  ~PhMeshModifierComponent3d() override;
+
+  // What the modifiers of a node make of its mesh; null where there are none,
+  // or they have not been at it yet.
+  static PhMesh3dResource *resultOn(const PhNode3d &node);
+
+  void lateUpdateContent() override;
+
+  // What it came to, or why not.
+  PhDiagnostic status() const { return _status.get(); }
+
+protected:
+  PhMeshModifierComponent3d();
+  void onUnload() override;
+
+  using Mesh = std::shared_ptr<PhMesh3d>;
+  // The mesh as this makes it, and a word on it through report(). The same one
+  // back is no change.
+  virtual Mesh modify(const Mesh &mesh) = 0;
+  // Looks at what it reads besides its settings; true when that is another.
+  virtual bool lookAround() { return false; }
+  // One that makes its own does without a mesh before it.
+  virtual bool needsMesh() const { return true; }
+
+  void report(PhDiagnostic diagnostic) {
+    _status.report(std::move(diagnostic));
+  }
+  template <typename T> void change(T &held, T value, const char *property) {
+    if (held == value)
+      return;
+    held = std::move(value);
+    _current = false;
+    notifyPropertyChanged(property);
+  }
+
+private:
+  PhStatus _status;
+  bool _current = false;
+  Mesh _source, _made;
+  // Of the last one alone: what is drawn.
+  std::shared_ptr<PhMesh3dResource> _drawn;
+};
+
+// Four triangles for each, over and over, on a surface drawn smooth or on the
+// one there is: what Displace, Twist and the like need to work on.
+class PH_API PhMeshSubdivideComponent3d : public PhMeshModifierComponent3d {
+public:
+  int levels() const { return _levels; }
+  void setLevels(int levels);
+  bool round() const { return _round; }
+  void setRound(bool round) { change(_round, round, "round"); }
+  float crease() const { return _crease; }
+  void setCrease(float degrees);
+
+protected:
+  Mesh modify(const Mesh &mesh) override;
+
+private:
+  int _levels = 2;
+  bool _round = true;
+  float _crease = 180.0f;
+};
+
+// Fewer triangles.
+class PH_API PhMeshDecimateComponent3d : public PhMeshModifierComponent3d {
+public:
+  float keep() const { return _keep; }
+  void setKeep(float share);
+  float error() const { return _error; }
+  void setError(float metres);
+  float crease() const { return _crease; }
+  void setCrease(float degrees);
+
+protected:
+  Mesh modify(const Mesh &mesh) override;
+
+private:
+  float _keep = 0.5f;
+  float _error = 0.0f;
+  float _crease = 30.0f;
+};
+
+// Irons out noise, as a scan has it.
+class PH_API PhMeshSmoothComponent3d : public PhMeshModifierComponent3d {
+public:
+  int times() const { return _times; }
+  void setTimes(int times);
+  float strength() const { return _strength; }
+  void setStrength(float strength);
+  bool keepsVolume() const { return _keepsVolume; }
+  void setKeepsVolume(bool keep) { change(_keepsVolume, keep, "keepVolume"); }
+
+protected:
+  Mesh modify(const Mesh &mesh) override;
+
+private:
+  int _times = 5;
+  float _strength = 0.5f;
+  bool _keepsVolume = true;
+};
+
+enum class PhMeshDeformKind { Twist, Bend, Taper };
+enum class PhMeshDeformAxis { X, Y, Z };
+
+// The whole shape about an axis through its node: turned along it, bent into an
+// arc, or thinner towards an end.
+class PH_API PhMeshDeformComponent3d : public PhMeshModifierComponent3d {
+public:
+  PhMeshDeformKind kind() const { return _kind; }
+  void setKind(PhMeshDeformKind kind);
+  PhMeshDeformAxis axis() const { return _axis; }
+  void setAxis(PhMeshDeformAxis axis) { change(_axis, axis, "axis"); }
+  float angle() const { return _angle; }
+  void setAngle(float degrees) { change(_angle, degrees, "angle"); }
+  float direction() const { return _direction; }
+  void setDirection(float degrees) { change(_direction, degrees, "direction"); }
+  float width() const { return _width; }
+  void setWidth(float factor) { change(_width, factor, "width"); }
+  float from() const { return _from; }
+  void setFrom(float share);
+  float to() const { return _to; }
+  void setTo(float share);
+  bool turns() const { return _kind != PhMeshDeformKind::Taper; }
+
+protected:
+  Mesh modify(const Mesh &mesh) override;
+
+private:
+  PhMeshDeformKind _kind = PhMeshDeformKind::Twist;
+  PhMeshDeformAxis _axis = PhMeshDeformAxis::Y;
+  float _angle = 90.0f;
+  float _direction = 0.0f;
+  float _width = 0.5f;
+  float _from = 0.0f;
+  float _to = 1.0f;
+};
+
+enum class PhMeshDisplaceSource { Noise, Picture };
+
+// The surface in and out, by noise that can go on by itself or by how bright a
+// picture is.
+class PH_API PhMeshDisplaceComponent3d : public PhMeshModifierComponent3d {
+public:
+  PhMeshDisplaceComponent3d();
+  ~PhMeshDisplaceComponent3d() override;
+
+  PhMeshDisplaceSource source() const { return _source; }
+  void setSource(PhMeshDisplaceSource source) {
+    change(_source, source, "source");
+  }
+  float amount() const { return _amount; }
+  void setAmount(float metres) { change(_amount, metres, "amount"); }
+  float size() const { return _size; }
+  void setSize(float metres);
+  int detail() const { return _detail; }
+  void setDetail(int layers);
+  float speed() const { return _speed; }
+  void setSpeed(float perSecond) { change(_speed, perSecond, "speed"); }
+  int seed() const { return _seed; }
+  void setSeed(int seed) { change(_seed, seed, "seed"); }
+  PhRef<PhTextureResource> picture() const;
+  void setPicture(PhRef<PhTextureResource> picture);
+  float middle() const { return _middle; }
+  void setMiddle(float level) { change(_middle, level, "middle"); }
+
+  bool hasLiveContent() const override;
+
+protected:
+  Mesh modify(const Mesh &mesh) override;
+  bool lookAround() override;
+
+private:
+  PhMeshDisplaceSource _source = PhMeshDisplaceSource::Noise;
+  float _amount = 0.1f;
+  float _size = 0.5f;
+  int _detail = 2;
+  float _speed = 0.0f;
+  int _seed = 0;
+  float _middle = 0.5f;
+  PhRef<PhTextureResource> _picture;
+  std::shared_ptr<const PhImage> _image;
+  double _time = 0.0;
+};
+
+// Balls that flow into one another: one for each node right under this one,
+// where it is, as large and as long as its scale makes it.
+class PH_API PhMetaballsComponent3d : public PhMeshModifierComponent3d {
+public:
+  float radius() const { return _radius; }
+  void setRadius(float metres);
+  float reach() const { return _reach; }
+  void setReach(float radii);
+  float cell() const { return _cell; }
+  void setCell(float metres);
+
+protected:
+  Mesh modify(const Mesh &mesh) override;
+  bool lookAround() override;
+  bool needsMesh() const override { return false; }
+
+private:
+  float _radius = 0.5f;
+  float _reach = 1.0f;
+  float _cell = 0.05f;
+  std::vector<PhMatrix4f> _balls;
+};

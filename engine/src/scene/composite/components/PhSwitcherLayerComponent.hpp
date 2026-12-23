@@ -1,11 +1,15 @@
 #pragma once
 
+#include "core/PhColor.hpp"
+#include "core/PhRef.hpp"
 #include "math/PhTween.hpp"
 #include "reflection/PhApi.hpp"
 #include "render/PhTransition.hpp"
 #include "scene/composite/PhLayerComponent.hpp"
 
 #include <memory>
+
+class PhTextureResource;
 
 /**
  * @brief Shows one of its node's children, and changes which with a transition
@@ -46,6 +50,29 @@ public:
   double duration() const;
   void setEasing(PhTweenEasing easing);
   PhTweenEasing easing() const;
+
+  // Which way a Wipe, a Slide or a Push goes, in degrees counterclockwise from
+  // the right.
+  void setAngle(float degrees);
+  float angle() const;
+  // How wide the edge is that goes over the picture, from 0 to 1: all of it.
+  void setSoftness(float softness);
+  float softness() const;
+  // What would change last changes first: an Iris closes.
+  void setReverse(bool reverse);
+  bool reverse() const;
+  // How wide what a Dissolve changes at once is, in pixels.
+  void setGrain(float pixels);
+  float grain() const;
+  // What a Dip goes through.
+  void setColor(const PhColor &color);
+  PhColor color() const;
+  // What a Pattern follows, from its darkest places to its brightest.
+  void setPattern(PhRef<PhTextureResource> pattern);
+  PhRef<PhTextureResource> pattern() const;
+  // Which of these the transition has, for the panel.
+  bool hasAngle() const;
+  bool hasEdge() const;
 
   // Whether a child starts over when it is chosen, or carries on from where it
   // was when it was last put away.

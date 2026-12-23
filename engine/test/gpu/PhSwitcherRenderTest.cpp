@@ -1,10 +1,12 @@
 #include <PhEngine.hpp>
 #include <core/PhColor.hpp>
 #include <core/PhImage.hpp>
+#include <core/PhRef.hpp>
 #include <gpu/PhGpuCommandBuffer.hpp>
 #include <gpu/PhGpuDevice.hpp>
 #include <gpu/PhGpuServer.hpp>
 #include <gpu/PhGpuTexture.hpp>
+#include <resource/texture/PhImageTextureResource.hpp>
 #include <scene/composite/PhLayer.hpp>
 #include <scene/composite/PhSceneComposite.hpp>
 #include <scene/composite/components/PhCanvasLayerComponent.hpp>
@@ -79,21 +81,23 @@ struct SwitcherFixture {
     node->addComponent(std::move(renderer));
   }
 
-  PhColor centre() {
+  PhColor centre() { return picture().getPixel(kSize / 2, kSize / 2); }
+  // From the top left.
+  PhImage picture() {
     // A new step, so the canvas and the switcher draw again.
     scene.beginRenderEpoch();
     int w = 0, h = 0;
     auto texture = canvas->renderToTexture(w, h);
     EXPECT_TRUE(texture);
     if (!texture)
-      return {};
+      return PhImage(kSize, kSize, PhImage::Format::RGBA8);
     auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
     auto cb = gs->device()->acquireCommandBuffer();
     PhImage image;
     image.resize(w, h, PhImage::Format::RGBA8);
     EXPECT_TRUE(texture->download(*cb, image.data()));
     cb->submit(/*waitForIdle=*/true);
-    return image.getPixel(kSize / 2, kSize / 2);
+    return image;
   }
 };
 
@@ -147,4 +151,146 @@ TEST_F(PhSwitcherRender, WhatIsBehindShowsThroughNoMoreHalfway) {
   EXPECT_NEAR(halfway.b, 0.5f, 0.02f);
   EXPECT_NEAR(halfway.r, 0.75f, 0.02f);
   EXPECT_NEAR(halfway.g, 0.75f, 0.02f);
+}
+
+namespace {
+
+// Of the pixel at a place, how much of the second picture there is.
+double turnedAt(const PhImage &picture, int x, int y) {
+  const PhColor pixel = picture.getPixel(x, y);
+  EXPECT_NEAR(pixel.r + pixel.g, 1.0, 0.02) << x << ", " << y;
+  return pixel.g;
+}
+
+// Red gives way to green, so far.
+PhImage changed(SwitcherFixture &f, PhTransition transition, double progress) {
+  f.switcher->setTransition(PhTransition::Cut);
+  f.switcher->setIndex(0);
+  f.switcher->setTransition(transition);
+  f.switcher->setIndex(1);
+  f.switcher->advance(progress);
+  return f.picture();
+}
+
+} // namespace
+
+TEST_F(PhSwitcherRender, AWipeCrossesThePictureTheWayItIsTold) {
+  SwitcherFixture f(kBlack, kRed, kGreen);
+  PhImage picture = changed(f, PhTransition::Wipe, 0.25);
+  EXPECT_NEAR(turnedAt(picture, 12, 5), 1.0, 0.02);
+  EXPECT_NEAR(turnedAt(picture, 12, 60), 1.0, 0.02);
+  EXPECT_NEAR(turnedAt(picture, 20, 32), 0.0, 0.02);
+  f.switcher->setAngle(90.0f);
+  picture = changed(f, PhTransition::Wipe, 0.25);
+  EXPECT_NEAR(turnedAt(picture, 5, 52), 1.0, 0.02) << "up, from below";
+  EXPECT_NEAR(turnedAt(picture, 5, 44), 0.0, 0.02);
+  // Its edge as wide as the picture: a slope over all of it.
+  f.switcher->setAngle(0.0f);
+  f.switcher->setSoftness(1.0f);
+  picture = changed(f, PhTransition::Wipe, 0.5);
+  EXPECT_NEAR(turnedAt(picture, 0, 5), 1.0, 0.03);
+  EXPECT_NEAR(turnedAt(picture, 32, 5), 0.5, 0.03);
+  EXPECT_NEAR(turnedAt(picture, 63, 5), 0.0, 0.03);
+}
+
+// Whatever it is, it begins with the one picture and ends with the other.
+TEST_F(PhSwitcherRender, EachOfThemGoesAllTheWay) {
+  SwitcherFixture f(kBlack, kRed, kGreen);
+  for (const float softness : {0.0f, 0.5f})
+    for (const float angle : {0.0f, 30.0f, 180.0f})
+      for (const PhTransition transition :
+           {PhTransition::Dissolve, PhTransition::Wipe, PhTransition::Slide,
+            PhTransition::Push, PhTransition::Iris, PhTransition::Dip}) {
+        f.switcher->setSoftness(softness);
+        f.switcher->setAngle(angle);
+        for (const double progress : {0.0, 0.9999}) {
+          const PhImage picture = changed(f, transition, progress);
+          for (const auto &[x, y] :
+               {std::pair{0, 0}, {63, 63}, {0, 63}, {31, 32}, {63, 20}})
+            EXPECT_NEAR(turnedAt(picture, x, y), progress > 0.5 ? 1.0 : 0.0,
+                        0.03)
+                << static_cast<int>(transition) << " at " << x << ", " << y;
+        }
+      }
+}
+
+TEST_F(PhSwitcherRender, ASlideCoversAndAPushTakesAlong) {
+  SwitcherFixture f(kBlack, kRed, kGreen);
+  // The one going out is red on its left half alone.
+  PhLayer *a = f.switcher->layer()->children()[0];
+  a->setSize({kSize / 2.0f, float(kSize)});
+  a->setPosition({-kSize / 4.0f, 0.0f});
+  const auto redAt = [](const PhImage &picture, int x) {
+    return picture.getPixel(x, 32).r;
+  };
+  PhImage picture = f.picture();
+  ASSERT_NEAR(redAt(picture, 10), 1.0, 0.02);
+  ASSERT_NEAR(redAt(picture, 40), 0.0, 0.02);
+
+  picture = changed(f, PhTransition::Slide, 0.25);
+  EXPECT_NEAR(picture.getPixel(10, 32).g, 1.0, 0.02);
+  EXPECT_NEAR(redAt(picture, 24), 1.0, 0.02);
+  EXPECT_NEAR(redAt(picture, 40), 0.0, 0.02) << "it stays where it is";
+  picture = changed(f, PhTransition::Push, 0.25);
+  EXPECT_NEAR(picture.getPixel(10, 32).g, 1.0, 0.02);
+  EXPECT_NEAR(redAt(picture, 40), 1.0, 0.02) << "it goes along";
+  EXPECT_NEAR(redAt(picture, 56), 0.0, 0.02);
+}
+
+TEST_F(PhSwitcherRender, AnIrisOpensFromTheMiddleAndCloses) {
+  SwitcherFixture f(kBlack, kRed, kGreen);
+  PhImage picture = changed(f, PhTransition::Iris, 0.5);
+  EXPECT_NEAR(turnedAt(picture, 32, 32), 1.0, 0.02);
+  EXPECT_NEAR(turnedAt(picture, 32, 12), 1.0, 0.02);
+  EXPECT_NEAR(turnedAt(picture, 3, 3), 0.0, 0.02);
+  f.switcher->setReverse(true);
+  picture = changed(f, PhTransition::Iris, 0.5);
+  EXPECT_NEAR(turnedAt(picture, 32, 32), 0.0, 0.02);
+  EXPECT_NEAR(turnedAt(picture, 3, 3), 1.0, 0.02);
+}
+
+TEST_F(PhSwitcherRender, ADissolveTurnsAsManyGrainsAsItIsFar) {
+  SwitcherFixture f(kBlack, kRed, kGreen);
+  f.switcher->setGrain(2.0f);
+  const PhImage picture = changed(f, PhTransition::Dissolve, 0.3);
+  int turned = 0;
+  for (int y = 0; y < kSize; ++y)
+    for (int x = 0; x < kSize; ++x) {
+      const double part = turnedAt(picture, x, y);
+      EXPECT_TRUE(part < 0.02 || part > 0.98);
+      EXPECT_NEAR(part, turnedAt(picture, x & ~1, y & ~1), 0.01) << "a grain";
+      turned += part > 0.5 ? 1 : 0;
+    }
+  EXPECT_NEAR(turned / double(kSize * kSize), 0.3, 0.05);
+}
+
+TEST_F(PhSwitcherRender, ADipGoesThroughItsColour) {
+  SwitcherFixture f(kBlack, kRed, kGreen);
+  f.switcher->setColor(PhColor(0.2f, 0.4f, 0.8f, 1.0f));
+  const PhColor halfway = changed(f, PhTransition::Dip, 0.5).getPixel(32, 32);
+  EXPECT_NEAR(halfway.r, 0.2, 0.02);
+  EXPECT_NEAR(halfway.g, 0.4, 0.02);
+  EXPECT_NEAR(halfway.b, 0.8, 0.02);
+  EXPECT_NEAR(changed(f, PhTransition::Dip, 0.25).getPixel(32, 32).r, 0.6,
+              0.02);
+}
+
+TEST_F(PhSwitcherRender, APatternSaysWhatIsFirst) {
+  SwitcherFixture f(kBlack, kRed, kGreen);
+  // Without a picture it is a crossfade.
+  EXPECT_NEAR(turnedAt(changed(f, PhTransition::Pattern, 0.5), 32, 32), 0.5,
+              0.03);
+  auto image = std::make_shared<PhImage>(2, 2, PhPixelFormat::RGBA8);
+  image->setPixel(0, 0, PhColor(0.9f, 0.9f, 0.9f, 1.0f));
+  image->setPixel(1, 0, PhColor(0.6f, 0.6f, 0.6f, 1.0f));
+  image->setPixel(0, 1, PhColor(0.3f, 0.3f, 0.3f, 1.0f));
+  image->setPixel(1, 1, PhColor(0.1f, 0.1f, 0.1f, 1.0f));
+  auto pattern = std::make_shared<PhImageTextureResource>();
+  pattern->pushImage(std::move(image));
+  f.switcher->setPattern(PhRef<PhTextureResource>(pattern));
+  const PhImage picture = changed(f, PhTransition::Pattern, 0.45);
+  EXPECT_NEAR(turnedAt(picture, 2, 2), 0.0, 0.02);
+  EXPECT_NEAR(turnedAt(picture, 61, 2), 0.0, 0.02);
+  EXPECT_NEAR(turnedAt(picture, 2, 61), 1.0, 0.02);
+  EXPECT_NEAR(turnedAt(picture, 61, 61), 1.0, 0.02);
 }

@@ -4,6 +4,7 @@
 #include "reflection/PhReflection.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
 #include "scene/3d/PhNode3d.hpp"
+#include "scene/3d/components/PhMeshModifierComponents3d.hpp"
 #include "scene/3d/components/PhMorphTargetsComponent3d.hpp"
 #include "scene/3d/components/PhSkinComponent3d.hpp"
 #include "scene/3d/components/physics/PhDeformableComponent3d.hpp"
@@ -239,18 +240,27 @@ PhRef<PhMesh3dResource> PhMeshComponent3d::mesh() const {
 
 PhMesh3dResource *PhMeshComponent3d::renderMesh() const {
   if (auto *owner = node()) {
+    if (PhMesh3dResource *made = PhMeshModifierComponent3d::resultOn(*owner))
+      return made;
     if (auto *body = owner->getComponent<PhDeformableComponent3d>();
         body && body->isEnabled() && body->deformedMesh())
-      return drawnMesh();
+      return unmodifiedMesh();
     if (auto *skin = owner->getComponent<PhSkinComponent3d>();
         skin && skin->isEnabled())
       if (PhMesh3dResource *bent = skin->gpuSkinnedMesh())
         return bent;
   }
-  return drawnMesh();
+  return unmodifiedMesh();
 }
 
 PhMesh3dResource *PhMeshComponent3d::drawnMesh() const {
+  if (auto *owner = node())
+    if (PhMesh3dResource *made = PhMeshModifierComponent3d::resultOn(*owner))
+      return made;
+  return unmodifiedMesh();
+}
+
+PhMesh3dResource *PhMeshComponent3d::unmodifiedMesh() const {
   if (auto *owner = node()) {
     // A soft body's own shape, then a skin's bend, then the blend shapes.
     if (auto *body = owner->getComponent<PhDeformableComponent3d>();

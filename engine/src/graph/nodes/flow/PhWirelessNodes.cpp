@@ -5,6 +5,7 @@
 #include "graph/PhGraphContainer.hpp"
 #include "graph/PhSignalGraphNode.hpp"
 #include "graph/nodes/music/PhVoicesNode.hpp"
+#include "graph/nodes/signal/PhSpectralNode.hpp"
 #include "reflection/PhReflection.hpp"
 
 #include <algorithm>
@@ -32,7 +33,8 @@ const char *typeOf(PhWirelessKind kind) {
 // Whether what is in it finds no other end outside.
 bool isApart(const PhContainerNode &group, bool sound) {
   return group.runsApart() ||
-         (sound && dynamic_cast<const PhVoicesNode *>(&group));
+         (sound && (dynamic_cast<const PhVoicesNode *>(&group) ||
+                    dynamic_cast<const PhSpectralNode *>(&group)));
 }
 
 void collect(const PhGraphContainer &contents, bool sound,

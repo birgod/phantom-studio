@@ -10,8 +10,11 @@
 #include "gpu/PhGpuShader.hpp"
 #include "gpu/PhGpuTexture.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <numbers>
 
 namespace {
 
@@ -24,8 +27,11 @@ struct VertUniform {
 };
 
 struct FragUniform {
-  float params[4];        // progress, opacity
-  int32_t colorSpaces[4]; // x: pictures hold linear light, y: target takes it
+  float params[4];        // progress, opacity, softness, grain
+  float way[4];           // cosine and sine, width by height, height in pixels
+  float color[4];         // as seen on screen
+  int32_t colorSpaces[4]; // x: pictures hold linear light, y: target takes it,
+                          // z: the transition, w: reversed
 };
 
 } // namespace
@@ -55,7 +61,7 @@ bool PhTransitionRenderer::Impl::ensure(PhGpuTextureFormat format) {
         !sh->loadFragmentBytecodeFromFile("exe://shader/transition.frag.spv"))
       return false;
     sh->setVertexUniformBufferCount(1);
-    sh->setFragmentSamplerCount(2);
+    sh->setFragmentSamplerCount(3);
     sh->setFragmentUniformBufferCount(1);
     if (!sh->create() || !sh->isValid())
       return false;
@@ -144,14 +150,19 @@ PhTransitionRenderer::PhTransitionRenderer()
 PhTransitionRenderer::~PhTransitionRenderer() = default;
 
 void PhTransitionRenderer::draw(PhGpuCommandBuffer &cb, const PhMatrix4f &mvp,
-                                PhTransition kind, PhGpuTexture &from,
-                                PhGpuTexture &to, PhGpuSampler &sampler,
-                                float progress, float opacity,
-                                PhGpuTextureFormat colorFormat) {
+                                const PhTransitionLook &look,
+                                PhGpuTexture &from, PhGpuTexture &to,
+                                PhGpuSampler &sampler, float progress,
+                                float opacity, PhGpuTextureFormat colorFormat) {
   if (!_impl->ensure(colorFormat))
     return;
   // A cut is a crossfade that has already finished.
-  const float t = kind == PhTransition::Cut ? 1.0f : progress;
+  const float t = look.kind == PhTransition::Cut ? 1.0f : progress;
+  const PhTransition kind =
+      look.kind == PhTransition::Cut ||
+              (look.kind == PhTransition::Pattern && !look.pattern)
+          ? PhTransition::Crossfade
+          : look.kind;
 
   cb.bindGraphicsPipeline(*_impl->pipeline);
   cb.bindVertexBuffer(0, *_impl->vb, 0);
@@ -164,12 +175,28 @@ void PhTransitionRenderer::draw(PhGpuCommandBuffer &cb, const PhMatrix4f &mvp,
 
   cb.bindFragmentSampler(0, from, sampler);
   cb.bindFragmentSampler(1, to, sampler);
+  cb.bindFragmentSampler(2, look.pattern ? *look.pattern : to, sampler);
 
   FragUniform fu{};
   fu.params[0] = t;
   fu.params[1] = opacity;
+  fu.params[2] = std::clamp(look.softness, 0.0f, 1.0f);
+  fu.params[3] = std::max(1.0f, look.grain);
+  const float angle = look.angle * std::numbers::pi_v<float> / 180.0f;
+  fu.way[0] = std::cos(angle);
+  fu.way[1] = std::sin(angle);
+  const auto width = static_cast<float>(std::max(1u, from.width()));
+  const auto height = static_cast<float>(std::max(1u, from.height()));
+  fu.way[2] = width / height;
+  fu.way[3] = height;
+  fu.color[0] = look.color.r;
+  fu.color[1] = look.color.g;
+  fu.color[2] = look.color.b;
+  fu.color[3] = look.color.a;
   fu.colorSpaces[0] = phHoldsLinearLight(from.format()) ? 1 : 0;
   fu.colorSpaces[1] = phHoldsLinearLight(colorFormat) ? 1 : 0;
+  fu.colorSpaces[2] = static_cast<int32_t>(kind);
+  fu.colorSpaces[3] = look.reverse ? 1 : 0;
   cb.pushFragmentUniformData(
       0, PhByteArray(reinterpret_cast<const uint8_t *>(&fu), sizeof(fu)));
 

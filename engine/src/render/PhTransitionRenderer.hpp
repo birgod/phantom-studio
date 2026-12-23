@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/PhColor.hpp"
 #include "gpu/PhGpuTexture.hpp"
 #include "math/PhMatrix.hpp"
 #include "reflection/PhApi.hpp"
@@ -9,6 +10,23 @@
 
 class PhGpuCommandBuffer;
 class PhGpuSampler;
+
+// Which transition, and what it is like where there is a choice.
+struct PhTransitionLook {
+  PhTransition kind = PhTransition::Crossfade;
+  // Which way it moves, in degrees counterclockwise from the right.
+  float angle = 0.0f;
+  // How wide the edge between the two is, for how wide the picture is.
+  float softness = 0.0f;
+  // What would be last is first.
+  bool reverse = false;
+  // How wide a grain of a Dissolve is, in pixels of the pictures.
+  float grain = 4.0f;
+  // What a Dip goes through, as seen on screen.
+  PhColor color{0.0f, 0.0f, 0.0f, 1.0f};
+  // The picture of a Pattern; without one it is a Crossfade.
+  PhGpuTexture *pattern = nullptr;
+};
 
 // Draws a transition between two premultiplied pictures as a quad, into the
 // render pass that is open. Knows nothing of where the pictures came from.
@@ -25,9 +43,9 @@ public:
   // `to`), already eased. `colorFormat` is the open pass's; the pictures are
   // converted to what it takes (linear light or a signal) when they hold the
   // other, `from` and `to` being taken to hold the same.
-  void draw(PhGpuCommandBuffer &cb, const PhMatrix4f &mvp, PhTransition kind,
-            PhGpuTexture &from, PhGpuTexture &to, PhGpuSampler &sampler,
-            float progress, float opacity,
+  void draw(PhGpuCommandBuffer &cb, const PhMatrix4f &mvp,
+            const PhTransitionLook &look, PhGpuTexture &from, PhGpuTexture &to,
+            PhGpuSampler &sampler, float progress, float opacity,
             PhGpuTextureFormat colorFormat = PhGpuTextureFormat::RGBA8);
 
 private:

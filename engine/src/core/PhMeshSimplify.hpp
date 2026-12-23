@@ -32,7 +32,10 @@ phSimplifyCollisionMesh(const std::shared_ptr<const PhMesh3d> &mesh,
 // that bend less than `creaseDegrees`, sharp across the rest -- what a CAD
 // part looks like, curved faces round and its edges crisp.
 //
+// `keep` is the share of its triangles that is enough: it stops there, whatever
+// the error still allows. 0 goes as far as that does.
+//
 // Returns the mesh itself when that would not make it smaller, or for lines.
 PH_API std::shared_ptr<PhMesh3d>
 phSimplifyRenderMesh(const std::shared_ptr<PhMesh3d> &mesh, float error,
-                     float creaseDegrees = 30.0f);
+                     float creaseDegrees = 30.0f, float keep = 0.0f);

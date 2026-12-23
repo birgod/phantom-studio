@@ -4,12 +4,14 @@
 #include "gpu/PhGpuTexture.hpp"
 #include "reflection/PhReflection.hpp"
 #include "render/PhTransitionRenderer.hpp"
+#include "resource/texture/PhTextureResource.hpp"
 #include "scene/PhSceneMeta.hpp"
 #include "scene/composite/PhLayer.hpp"
 #include "scene/composite/PhLayerRenderTarget.hpp"
 #include "scene/composite/PhSceneComposite.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <optional>
 #include <string>
 
@@ -34,6 +36,8 @@ struct PhSwitcherLayerComponent::Impl {
   double duration = 1.0;
   PhTweenEasing easing = PhTweenEasing::SmoothStep;
   bool restartOnSelect = true;
+  PhTransitionLook look; // but for its kind and its picture
+  PhRef<PhTextureResource> pattern;
 
   // The branch going out, by id: it may be deleted or moved while it fades,
   // and a pointer would outlive it.
@@ -119,6 +123,76 @@ void PhSwitcherLayerComponent::setEasing(PhTweenEasing easing) {
 }
 PhTweenEasing PhSwitcherLayerComponent::easing() const { return _impl->easing; }
 
+void PhSwitcherLayerComponent::setAngle(float degrees) {
+  if (!std::isfinite(degrees) || _impl->look.angle == degrees)
+    return;
+  _impl->look.angle = degrees;
+  notifyPropertyChanged("angle");
+}
+float PhSwitcherLayerComponent::angle() const { return _impl->look.angle; }
+
+void PhSwitcherLayerComponent::setSoftness(float softness) {
+  if (!std::isfinite(softness))
+    return;
+  softness = std::clamp(softness, 0.0f, 1.0f);
+  if (_impl->look.softness == softness)
+    return;
+  _impl->look.softness = softness;
+  notifyPropertyChanged("softness");
+}
+float PhSwitcherLayerComponent::softness() const {
+  return _impl->look.softness;
+}
+
+void PhSwitcherLayerComponent::setReverse(bool reverse) {
+  if (_impl->look.reverse == reverse)
+    return;
+  _impl->look.reverse = reverse;
+  notifyPropertyChanged("reverse");
+}
+bool PhSwitcherLayerComponent::reverse() const { return _impl->look.reverse; }
+
+void PhSwitcherLayerComponent::setGrain(float pixels) {
+  if (!std::isfinite(pixels))
+    return;
+  pixels = std::clamp(pixels, 1.0f, 4096.0f);
+  if (_impl->look.grain == pixels)
+    return;
+  _impl->look.grain = pixels;
+  notifyPropertyChanged("grain");
+}
+float PhSwitcherLayerComponent::grain() const { return _impl->look.grain; }
+
+void PhSwitcherLayerComponent::setColor(const PhColor &color) {
+  if (_impl->look.color == color)
+    return;
+  _impl->look.color = color;
+  notifyPropertyChanged("color");
+}
+PhColor PhSwitcherLayerComponent::color() const { return _impl->look.color; }
+
+void PhSwitcherLayerComponent::setPattern(PhRef<PhTextureResource> pattern) {
+  if (_impl->pattern.shared() == pattern.shared())
+    return;
+  _impl->pattern = pattern.shared();
+  notifyPropertyChanged("pattern");
+}
+PhRef<PhTextureResource> PhSwitcherLayerComponent::pattern() const {
+  return _impl->pattern.shared();
+}
+
+bool PhSwitcherLayerComponent::hasAngle() const {
+  return _impl->transition == PhTransition::Wipe ||
+         _impl->transition == PhTransition::Slide ||
+         _impl->transition == PhTransition::Push;
+}
+bool PhSwitcherLayerComponent::hasEdge() const {
+  return _impl->transition == PhTransition::Wipe ||
+         _impl->transition == PhTransition::Iris ||
+         _impl->transition == PhTransition::Dissolve ||
+         _impl->transition == PhTransition::Pattern;
+}
+
 void PhSwitcherLayerComponent::setRestartOnSelect(bool restart) {
   if (_impl->restartOnSelect == restart)
     return;
@@ -195,6 +269,9 @@ void PhSwitcherLayerComponent::renderOffscreen2d(PhGpuCommandBuffer &cb) {
   if (scene && _impl->rendered && _impl->renderedEpoch == scene->renderEpoch())
     return;
   _impl->rendered = false;
+  if (auto *pattern = _impl->pattern.get();
+      pattern && _impl->transition == PhTransition::Pattern)
+    pattern->update();
 
   const int w = static_cast<int>(node->size().x());
   const int h = static_cast<int>(node->size().y());
@@ -239,10 +316,15 @@ void PhSwitcherLayerComponent::render2d(PhGpuCommandBuffer &cb,
   auto *sampler = _impl->incomingTarget.sampler();
   if (!from || !to || !sampler)
     return;
+  PhTransitionLook look = _impl->look;
+  look.kind = _impl->transition;
+  if (auto *pattern = _impl->pattern.get();
+      pattern && look.kind == PhTransition::Pattern)
+    look.pattern = pattern->gpuTexture();
   // The branches are not faded by the switcher's own opacity: between
   // transitions they are drawn directly, where it does not reach them either.
   _impl->renderer.draw(
-      cb, ortho * node->renderMatrix(), _impl->transition, *from, *to, *sampler,
+      cb, ortho * node->renderMatrix(), look, *from, *to, *sampler,
       static_cast<float>(PhTween::ease(_impl->progress, _impl->easing)), 1.0f,
       colorFormat);
 }
@@ -266,9 +348,64 @@ PH_REGISTRATION {
       .beginEnum<PhTransition>("Transition")
       .value("Cut", PhTransition::Cut)
       .value("Crossfade", PhTransition::Crossfade)
+      .value("Dissolve", PhTransition::Dissolve)
+      .value("Wipe", PhTransition::Wipe)
+      .value("Slide", PhTransition::Slide)
+      .value("Push", PhTransition::Push)
+      .value("Iris", PhTransition::Iris)
+      .value("Dip", PhTransition::Dip)
+      .value("Pattern", PhTransition::Pattern)
       .endEnum()
       .property("transition", &PhSwitcherLayerComponent::transition,
                 &PhSwitcherLayerComponent::setTransition)
+      .meta(PhMeta::Description,
+            "How the one child gives way to the other: at once, mixed, grain "
+            "by grain, behind an edge or a circle that crosses the picture, "
+            "moved in, through a colour, or in the order another picture "
+            "gives, its dark places first.")
+      .readOnlyProperty("hasAngle", &PhSwitcherLayerComponent::hasAngle)
+      .meta(PhMeta::EditorVisible, false)
+      .readOnlyProperty("hasEdge", &PhSwitcherLayerComponent::hasEdge)
+      .meta(PhMeta::EditorVisible, false)
+      .property("angle", &PhSwitcherLayerComponent::angle,
+                &PhSwitcherLayerComponent::setAngle)
+      .meta(PhMeta::EditorVisibleWhen, "hasAngle")
+      .meta(PhMeta::Unit, "deg")
+      .meta(PhMeta::Description, "Which way it goes: 0 to the right, 90 up.")
+      .property("pattern", &PhSwitcherLayerComponent::pattern,
+                &PhSwitcherLayerComponent::setPattern)
+      .meta(PhMeta::EditorVisibleWhen, "transition")
+      .meta(PhMeta::EditorVisibleEquals, PhTransition::Pattern)
+      .meta(PhMeta::Description,
+            "The picture whose brightness is the order: a gradient, a cloud, "
+            "a logo.")
+      .property("softness", &PhSwitcherLayerComponent::softness,
+                &PhSwitcherLayerComponent::setSoftness)
+      .meta(PhMeta::EditorVisibleWhen, "hasEdge")
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 1.0)
+      .meta(PhMeta::Step, 0.01)
+      .meta(PhMeta::Description,
+            "How wide the edge between the two is, 1 being all of the "
+            "picture.")
+      .property("reverse", &PhSwitcherLayerComponent::reverse,
+                &PhSwitcherLayerComponent::setReverse)
+      .meta(PhMeta::EditorVisibleWhen, "hasEdge")
+      .meta(PhMeta::Description,
+            "What would change last changes first: an Iris closes.")
+      .property("grain", &PhSwitcherLayerComponent::grain,
+                &PhSwitcherLayerComponent::setGrain)
+      .meta(PhMeta::EditorVisibleWhen, "transition")
+      .meta(PhMeta::EditorVisibleEquals, PhTransition::Dissolve)
+      .meta(PhMeta::Unit, "px")
+      .meta(PhMeta::Min, 1.0)
+      .meta(PhMeta::Max, 4096.0)
+      .meta(PhMeta::Description, "How wide what changes at once is.")
+      .property("color", &PhSwitcherLayerComponent::color,
+                &PhSwitcherLayerComponent::setColor)
+      .meta(PhMeta::EditorVisibleWhen, "transition")
+      .meta(PhMeta::EditorVisibleEquals, PhTransition::Dip)
+      .meta(PhMeta::Description, "What it goes through.")
       .property("duration", &PhSwitcherLayerComponent::duration,
                 &PhSwitcherLayerComponent::setDuration)
       .property("easing", &PhSwitcherLayerComponent::easing,

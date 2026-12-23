@@ -27,10 +27,13 @@ public:
   void setMesh(PhRef<PhMesh3dResource> mesh);
   PhRef<PhMesh3dResource> mesh() const;
   // What is drawn, on the CPU: the mesh as a soft body, a skin or blend
-  // shapes on this node move it, else the mesh itself. What reads the
+  // shapes on this node move it and its modifiers change it
+  // (PhMeshModifierComponent3d), else the mesh itself. What reads the
   // geometry's vertices (picking, raycasts) reads this; what is saved is
   // mesh().
   PhMesh3dResource *drawnMesh() const;
+  // The same before the modifiers.
+  PhMesh3dResource *unmodifiedMesh() const;
   // What the draw passes draw: the drawn mesh, or where a skin bends it on
   // the GPU, the buffer it bends it into -- whose vertices the CPU never sees
   // (drawnMesh bends a copy on the CPU when asked).

@@ -23,6 +23,10 @@ struct PhAudioProcessSetup {
   // (PhAudioVoicesProcessor): chance is not the same in all of them.
   int voice = 0;
   int voices = 1;
+  // For what works on spectra (PhAudioSpectralProcessor): the frames of sound
+  // one is of, and those from one to the next. 0 for what works on sound.
+  int spectrumSize = 0;
+  int spectrumHop = 0;
 
   // Whether what was made for the one fits the other.
   bool operator==(const PhAudioProcessSetup &other) const {

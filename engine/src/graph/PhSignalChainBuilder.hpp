@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+class PhContainerNode;
 class PhGraphContainer;
 
 /**
@@ -55,6 +56,9 @@ phSignalBuses(const PhGraphContainer &container);
 // Why these cannot be the contents of a voice (PhVoicesNode); empty when they
 // can. What listens, or has the bus, is there once and not for each note.
 PH_API std::string phWhyNotVoice(const PhGraphContainer &container);
+// And why this cannot work on spectra (PhSpectralNode): sound itself, and what
+// is played, stay outside.
+PH_API std::string phWhyNotSpectral(const PhContainerNode &group);
 
 /**
  * @brief A cheap hash of the signal topology and what each node is set to

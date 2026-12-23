@@ -736,10 +736,20 @@ type Graph.AudioGainNode : GraphNode
 type Graph.AudioLevelNode : GraphNode
   constructor()
   property decay: float
+type Graph.AudioOnsetNode : GraphNode
+  constructor()
+  property gap: double [s]
+  property sensitivity: double
 type Graph.AudioOutNode : GraphNode
   constructor()
   property bus: string
   property volume: float
+type Graph.AudioPitchNode : GraphNode
+  constructor()
+  property highest: double [Hz]
+  property lowest: double [Hz]
+  property minimumClarity: double
+  property quietest: double [dB]
 type Graph.AudioPlayerNode : GraphNode
   constructor()
   property bus: string
@@ -1804,6 +1814,13 @@ type Graph.SignalCompressorNode : GraphNode
 type Graph.SignalConstantNode : GraphNode
   constructor()
   property value: float
+type Graph.SignalConvolutionNode : GraphNode
+  constructor()
+  property impulse: Ref<AudioClipResource>
+  property level: float [dB]
+  property mix: float
+  property normalize: bool
+  property status: Diagnostic [readonly]
 type Graph.SignalCosineNode : GraphNode
   constructor()
 type Graph.SignalCrossfadeNode : GraphNode
@@ -1847,6 +1864,9 @@ type Graph.SignalFormulaNode : GraphNode
   constructor()
   property expression: string
   property status: Diagnostic [readonly]
+type Graph.SignalFrequencyShiftNode : GraphNode
+  constructor()
+  property shift: float [Hz]
 type Graph.SignalGainNode : GraphNode
   constructor()
   property gain: float
@@ -1858,6 +1878,9 @@ type Graph.SignalLimiterNode : GraphNode
   constructor()
   property ceiling: float [dB]
   property release: float [s]
+type Graph.SignalLoudnessNode : GraphNode
+  constructor()
+  method reset() -> void
 type Graph.SignalMaxNode : GraphNode
   constructor()
 type Graph.SignalMergeNode : GraphNode
@@ -1903,6 +1926,10 @@ type Graph.SignalPanNode : GraphNode
 type Graph.SignalPhasorNode : GraphNode
   constructor()
   property frequency: float
+type Graph.SignalPitchShiftNode : GraphNode
+  constructor()
+  property pitch: float [semitones]
+  property size: int
 type Graph.SignalPowerNode : GraphNode
   constructor()
 type Graph.SignalRecorderNode : GraphNode
@@ -1983,6 +2010,29 @@ type Graph.SmoothNode : GraphNode
   constructor()
   property fallTime: double [s]
   property riseTime: double [s]
+type Graph.SpectralNode : StartableNode
+  constructor()
+  property overlap: int
+  property size: int
+  property status: Diagnostic [readonly]
+type Graph.SpectrumBinsNode : GraphNode
+  constructor()
+  property status: Diagnostic [readonly]
+type Graph.SpectrumFreezeNode : GraphNode
+  constructor()
+  property freeze: bool
+  property status: Diagnostic [readonly]
+type Graph.SpectrumJoinNode : GraphNode
+  constructor()
+  property status: Diagnostic [readonly]
+type Graph.SpectrumSmoothNode : GraphNode
+  constructor()
+  property fall: float [s]
+  property rise: float [s]
+  property status: Diagnostic [readonly]
+type Graph.SpectrumSplitNode : GraphNode
+  constructor()
+  property status: Diagnostic [readonly]
 type Graph.SpeechToTextNode : AsyncGraphNode
   constructor()
   property awakeFor: double [s]
@@ -5306,12 +5356,54 @@ type Scene3d.MeshCopiesComponent3d : Component3d
   property spacing: Vector3f
   property status: Diagnostic [readonly]
   property tint: Color
+type Scene3d.MeshDecimateComponent3d : MeshModifierComponent3d
+  constructor()
+  property crease: float [deg]
+  property error: float [m]
+  property keep: float
+type Scene3d.MeshDeformComponent3d : MeshModifierComponent3d
+  constructor()
+  property angle: float [deg]
+  property axis: MeshDeformAxis
+  property direction: float [deg]
+  property from: float
+  property kind: MeshDeformKind
+  property to: float
+  property turns: bool [readonly] [transient]
+  property width: float
+type Scene3d.MeshDisplaceComponent3d : MeshModifierComponent3d
+  constructor()
+  property amount: float [m]
+  property detail: int
+  property middle: float
+  property picture: Ref<TextureResource>
+  property seed: int
+  property size: float [m]
+  property source: MeshDisplaceSource
+  property speed: float [/s]
+type Scene3d.MeshModifierComponent3d : Component3d [abstract]
+  property status: Diagnostic [readonly] [transient]
 type Scene3d.MeshRendererComponent3d : Component3d
   constructor()
   property castShadows: bool
   property materials: List<Ref<Material3dResource>>
   property receiveProjectors: bool
   property receiveShadows: bool
+type Scene3d.MeshSmoothComponent3d : MeshModifierComponent3d
+  constructor()
+  property keepVolume: bool
+  property strength: float
+  property times: int
+type Scene3d.MeshSubdivideComponent3d : MeshModifierComponent3d
+  constructor()
+  property crease: float [deg]
+  property levels: int
+  property round: bool
+type Scene3d.MetaballsComponent3d : MeshModifierComponent3d
+  constructor()
+  property cell: float [m]
+  property radius: float [m]
+  property reach: float
 type Scene3d.MorphTargetsComponent3d : Component3d
   constructor()
   method getWeight(target: string) -> double [reads]
@@ -6014,10 +6106,18 @@ type SceneComposite.SpriteLayerComponent : LayerComponent
   property texture: Ref<TextureResource>
 type SceneComposite.SwitcherLayerComponent : LayerComponent
   constructor()
+  property angle: float [deg]
+  property color: Color
   property duration: double
   property easing: TweenEasing
+  property grain: float [px]
+  property hasAngle: bool [readonly]
+  property hasEdge: bool [readonly]
   property index: int
+  property pattern: Ref<TextureResource>
   property restartOnSelect: bool
+  property reverse: bool
+  property softness: float
   property transition: Transition
   property transitioning: bool [readonly]
 type SceneComposite.TextFieldLayerComponent : ControlLayerComponent
@@ -6488,6 +6588,9 @@ enum MathOperation: Add=0 Subtract=1 Multiply=2 Divide=3 Modulo=4 Power=5 Min=6 
 enum MattingValues: Auto=0 Unit=1 Centered=2 ImageNet=3
 enum McpTransport: Stdio=0 Http=1
 enum MeshCopyLayout: Grid=0 Circle=1 Line=2 Surface=3 Points=4 Given=5
+enum MeshDeformAxis: X=0 Y=1 Z=2
+enum MeshDeformKind: Twist=0 Bend=1 Taper=2
+enum MeshDisplaceSource: Noise=0 Picture=1
 enum MeshProjectionShading: Shaded=0 Depth=1 Normal=2
 enum MeshTopology: Triangles=0 Lines=1
 enum MlDevice: Auto=0 Cpu=1 Cuda=2 Metal=3 DirectML=4
@@ -6503,6 +6606,7 @@ enum OAuth2Provider: Custom=0 Google=1 Microsoft=2
 enum ObjectMotion: Moving=0 Settling=1 Stopped=2
 enum OutputColor: SDR=0 PQ=1 HLG=2
 enum OutputSignal: Picture=0 Fill=1 UnshapedFill=2 Key=3
+enum PanelControlKind: Auto=0 Slider=1 Field=2 Toggle=3 Choice=4 Color=5 Pad=6 Display=7 Button=8
 enum PanoramicProjectorBlendMode: Normal=0 Additive=1 Multiply=2
 enum PanoramicProjectorShadingMode: Light=0 Decal=1
 enum PaperSize: A5=0 A4=1 A3=2 A2=3 A1=4 A0=5 Letter=6 Tabloid=7
@@ -6605,7 +6709,7 @@ enum TimelineMarkerAction: None=0 Pause=1 Jump=2
 enum TimelineTrackKind: Animation=0 Audio=1 Media=2 Activation=3 Marker=4 Music=5
 enum ToneMapping: None=0 Reinhard=1 ACES=2
 enum TrackingMapView: Top=0 Around=1
-enum Transition: Cut=0 Crossfade=1
+enum Transition: Cut=0 Crossfade=1 Dissolve=2 Wipe=3 Slide=4 Push=5 Iris=6 Dip=7 Pattern=8
 enum TweenEasing: Linear=0 SmoothStep=1 SmootherStep=2 EaseInQuad=3 EaseOutQuad=4 EaseInOutQuad=5 EaseInCubic=6 EaseOutCubic=7 EaseInOutCubic=8
 enum TypeKind: Primitive=0 Class=1 Enum=2 Container=3
 enum UndistortFit: SameLens=0 Inside=1 Whole=2
@@ -6736,12 +6840,24 @@ node AudioLevelNode
   input audio: audio
   output peak: number
   output rms: number
+node AudioOnsetNode
+  input audio: audio
+  input signal: signal
+  output onset: exec
+  output strength: number
 node AudioOutNode
   input audio: audio
   input stop: exec
   output ended: exec
   output playing: bool
   output started: exec
+node AudioPitchNode
+  input audio: audio
+  input signal: signal
+  output clarity: number
+  output found: bool
+  output frequency: number
+  output note: number
 node AudioPlayerNode
   input cue: exec
   input from: number
@@ -7822,6 +7938,9 @@ node SignalCompressorNode
   output out: signal
 node SignalConstantNode
   output out: signal
+node SignalConvolutionNode
+  input in: signal
+  output out: signal
 node SignalCosineNode
   input in: signal
   output out: signal
@@ -7862,6 +7981,10 @@ node SignalFloorNode
 node SignalFormulaNode
   input in: signal
   output out: signal
+node SignalFrequencyShiftNode
+  input in: signal
+  input modulation: signal
+  output out: signal
 node SignalGainNode
   input in: signal
   output out: signal
@@ -7876,6 +7999,14 @@ node SignalLessNode
 node SignalLimiterNode
   input in: signal
   output out: signal
+node SignalLoudnessNode
+  input in: signal
+  input reset: exec
+  output integrated: number
+  output momentary: number
+  output range: number
+  output shortTerm: number
+  output truePeak: number
 node SignalMaxNode
   input a: signal
   input b: signal
@@ -7922,6 +8053,10 @@ node SignalPanNode
   output out: signal
 node SignalPhasorNode
   input fm: signal
+  output out: signal
+node SignalPitchShiftNode
+  input in: signal
+  input modulation: signal
   output out: signal
 node SignalPowerNode
   input a: signal
@@ -8001,6 +8136,27 @@ node SineNode
 node SmoothNode
   input value: any
   output out: any
+node SpectralNode
+  input in: signal
+  output out: signal
+node SpectrumBinsNode
+  output frequency: signal
+  output position: signal
+node SpectrumFreezeNode
+  input freeze: signal
+  input in: signal
+  output out: signal
+node SpectrumJoinNode
+  input magnitude: signal
+  input phase: signal
+  output out: signal
+node SpectrumSmoothNode
+  input in: signal
+  output out: signal
+node SpectrumSplitNode
+  input in: signal
+  output magnitude: signal
+  output phase: signal
 node SpeechToTextNode
   input audio: audio
   input awake: bool

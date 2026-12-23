@@ -242,12 +242,13 @@ void PhParticleComponent3d::lateUpdateContent() {
     from.kind = Kind::Mesh;
     if (auto *shape = owner->getComponent<PhMeshComponent3d>()) {
       // The surface as it rests, where a skin or blend shapes move the same
-      // vertices; a soft body's is its own.
+      // vertices; a soft body's is its own, and one made of balls or of more
+      // triangles.
       auto *drawn = shape->renderMesh();
       auto *rest = shape->mesh().get();
       if (drawn)
         surface = drawn->view();
-      if (rest && drawn && rest->vertexCount() != drawn->vertexCount())
+      if (drawn && (!rest || rest->vertexCount() != drawn->vertexCount()))
         rest = drawn;
       if (rest && surface && _surface.update(rest->mesh())) {
         from.vertices = surface.vertexBuffer();
