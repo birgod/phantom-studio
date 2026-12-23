@@ -17,6 +17,7 @@
 
 #include <QCoreApplication>
 #include <QFileInfo>
+#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
 #include <chrono>
@@ -155,6 +156,30 @@ TEST_F(PhAssetLabelsTest, WrongSameStemAssetDoesNotHideImportableSource) {
   assets->unloadAsset(assetPath.string());
 }
 
+// A search that nothing matched took the project's own folder out of the tree
+// while the browser was still in it, and the next refresh read the freed node.
+TEST_F(PhAssetLabelsTest, ASearchThatFindsNothingKeepsTheProjectFolder) {
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  const QString root = dir.filePath("project");
+  std::filesystem::create_directories(root.toStdString());
+  std::ofstream((root + "/Look.prefab").toStdString()) << "x";
+  model.setRootPath(root);
+  ASSERT_TRUE(model.hasPath(root + "/Look.prefab"));
+
+  model.setSearchText("nothing is called this");
+  EXPECT_TRUE(model.hasPath(root));
+  EXPECT_FALSE(model.hasPath(root + "/Look.prefab"));
+  ASSERT_FALSE(model.rootNode()->children.empty());
+  EXPECT_EQ(model.currentPath(), root);
+
+  // Typing on, and a file that changes meanwhile, refresh it again.
+  model.refresh();
+  model.setSearchText("look");
+  EXPECT_TRUE(model.hasPath(root + "/Look.prefab"));
+  EXPECT_EQ(model.currentPath(), root);
+}
+
 // Creating an asset rebuilds the tree, and the list's reset runs QML that reads
 // the tree view (a rename field losing focus). The tree model was reset only
 // after that, so the view walked indexes into the nodes just freed and the
@@ -228,13 +253,13 @@ TEST_F(PhAssetLabelsTest, ASavedAssetIsPicturedAnew) {
   auto &assets = PhEngine::instance().getSubsystem<PhAssetServer>();
   ASSERT_TRUE(assets.loadAsset(assetPath.string()));
 
-  int pictured = 0;
-  QObject::connect(&model, &PhAssetBrowserModel::thumbnailReady,
-                   [&] { ++pictured; });
+  // By name: a pointer to the signal needs the class's meta object, which the
+  // editor's library does not export on Windows.
+  const QSignalSpy pictured(&model, SIGNAL(thumbnailReady(QString)));
   model.setAssetServer(&assets);
   model.setPreviewServer(&PhEngine::instance().getSubsystem<PhPreviewServer>());
   model.setRootPath(dir.filePath("assets"));
-  ASSERT_TRUE(QTest::qWaitFor([&] { return pictured == 1; }));
+  ASSERT_TRUE(QTest::qWaitFor([&] { return pictured.count() == 1; }));
 
   const QString known =
       QFileInfo(QString::fromStdString(assetPath.string())).canonicalFilePath();
@@ -242,13 +267,13 @@ TEST_F(PhAssetLabelsTest, ASavedAssetIsPicturedAnew) {
   model.setAssetModified(known, true);
   model.setAssetModified(known, false);
   QTest::qWait(50);
-  EXPECT_EQ(pictured, 1);
+  EXPECT_EQ(pictured.count(), 1);
 
   model.setAssetModified(known, true);
   fs::last_write_time(picture, fs::file_time_type::clock::now() +
                                    std::chrono::seconds(5));
   model.setAssetModified(known, false);
-  EXPECT_TRUE(QTest::qWaitFor([&] { return pictured == 2; }));
+  EXPECT_TRUE(QTest::qWaitFor([&] { return pictured.count() == 2; }));
   assets.unloadAsset(assetPath.string());
 }
 

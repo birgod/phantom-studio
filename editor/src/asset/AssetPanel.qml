@@ -548,7 +548,9 @@ Rectangle {
                     readonly property real contentOpacity:
                         assetPanel.isPathCut(model.filePath ?? "")
                         || assetPanel.isPathDragging(model.filePath ?? "") ? 0.45 : 1
-                    readonly property bool isRenaming: assetPanel.renamingPath === (model.filePath ?? "")
+                    // Not "" to "": see the grid's.
+                    readonly property bool isRenaming: assetPanel.renamingPath !== ""
+                                                       && assetPanel.renamingPath === model.filePath
                                                        && model.assetType !== "parent"
 
                     // Set by assetPanel.prepareDrag as the drag begins.
@@ -866,7 +868,11 @@ Rectangle {
                     border.width: 1
                     radius: 3
 
-                    readonly property bool isRenaming: assetGrid.renamingRow === index
+                    // An item being made has no row yet, which reads -1 as no
+                    // renaming does: each one then opened its name's editor for
+                    // a moment, which took the focus from the search field.
+                    readonly property bool isRenaming: index >= 0
+                                                       && assetGrid.renamingRow === index
                                                        && model.assetType !== "parent"
                     readonly property string displayName: model.fileName ?? ""
                     readonly property string icon: assetPanel.iconName(model)

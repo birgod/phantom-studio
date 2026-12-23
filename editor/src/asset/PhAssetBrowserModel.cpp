@@ -654,8 +654,13 @@ void PhAssetBrowserModel::refresh() {
     }
   }
 
+  // The project's folder stays, whatever the search leaves in it: it is where
+  // the browser is when nothing else is, and freeing it left _currentNode on a
+  // node that was gone.
   if (!_searchText.isEmpty())
-    pruneForSearch(_rootNode.get());
+    std::erase_if(_rootNode->children, [&](const auto &root) {
+      return !pruneForSearch(root.get()) && root.get() != projectRoot;
+    });
 
   _currentNode = savedPath.isEmpty() ? nullptr : findNode(savedPath);
   // The project's own assets, not the holder: the browser opens where it

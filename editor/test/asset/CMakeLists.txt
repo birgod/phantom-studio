@@ -14,3 +14,13 @@ set_target_properties(PhAssetLabelsTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhAssetLabelsTest)
+
+# The panel itself, shown on such a model and typed into.
+add_executable(PhAssetPanelTest ${CMAKE_CURRENT_SOURCE_DIR}/PhAssetPanelTest.cpp)
+target_link_libraries(PhAssetPanelTest PRIVATE
+    PhEditor PhEngine Qt6::Quick Qt6::Test GTest::gtest)
+set_target_properties(PhAssetPanelTest PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}")
+ph_test_use_offscreen_platform(PhAssetPanelTest)
+ph_gtest_discover_tests(PhAssetPanelTest)
