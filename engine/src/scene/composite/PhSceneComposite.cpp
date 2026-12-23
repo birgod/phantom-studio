@@ -10,6 +10,7 @@
 #include "scene/PhCameraFeed.hpp"
 #include "scene/PhComponentCatalog.hpp"
 #include "scene/PhPanelFeed.hpp"
+#include "scene/PhPointerBoard.hpp"
 #include "scene/PhPointerRouting.hpp"
 #include "scene/composite/PhLayer.hpp"
 #include "scene/composite/PhLayerComponent.hpp"
@@ -61,6 +62,7 @@ struct PhSceneComposite::Impl {
   struct Pointer {
     PhRef<PhLayer> pressed;
     PhVector2f uv{0.0f, 0.0f};
+    PhVector2f pressedAt{0.0f, 0.0f}; // in the layer's pixels
   };
   std::map<int, Pointer> pointers;
 };
@@ -284,6 +286,12 @@ void PhSceneComposite::onSceneLoad() { _impl->root->loadNode(); }
 void PhSceneComposite::onSceneUnload() { _impl->root->unloadNode(); }
 void PhSceneComposite::onSceneStart() { _impl->root->startNode(); }
 void PhSceneComposite::onSceneStop() {
+  if (PhPointerBoard::isWatched())
+    for (const auto &[id, pointer] : _impl->pointers) {
+      PhPointerReport report;
+      report.pointer = id;
+      PhPointerBoard::report(report);
+    }
   _impl->pointers.clear();
   _impl->root->stopNode();
 }
@@ -504,6 +512,68 @@ routesThrough(PhLayer &canvas,
   return routes;
 }
 
+// To what takes the pointer first, then to the scripts of the layer. Any of
+// them may take away components, the layer, or stop the scene.
+void tellLayer(PhLayer &layer, const PhLayerPointer &pointer) {
+  using Phase = PhScenePointer::Phase;
+  std::vector<PhRef<PhLayerComponent>> components;
+  for (auto *component : layer.allComponents())
+    components.emplace_back(component);
+  if (auto *taker = pointerTaker(layer))
+    taker->onPointer(pointer);
+  for (const auto &each : components) {
+    auto *component = each.get();
+    if (!component || !component->isEnabled())
+      continue;
+    switch (pointer.phase) {
+    case Phase::Press:
+      component->onPointerDown(pointer);
+      break;
+    case Phase::Release:
+    case Phase::Cancel:
+      component->onPointerUp(pointer);
+      break;
+    case Phase::Move:
+      component->onPointerMove(pointer);
+      break;
+    case Phase::Scroll:
+      component->onPointerScroll(pointer);
+      break;
+    }
+  }
+}
+
+// To whoever watches the layer, or one above it, from a graph.
+void reportPointer(const PhLayer &layer, const PhLayerPointer &pointer,
+                   const PhVector2f &pressedAt, bool held) {
+  if (!PhPointerBoard::isWatched())
+    return;
+  std::vector<std::string> chain;
+  for (const PhLayer *each = &layer; each; each = each->parent())
+    chain.push_back(each->id());
+  PhPointerReport report;
+  report.pointer = pointer.pointer;
+  report.uv = {pointer.at.x() / pointer.size.x(),
+               pointer.at.y() / pointer.size.y()};
+  report.position = {pointer.at.x(), pointer.at.y(), 0.0f};
+  report.grabbed = report.position;
+  report.pressedAt = {pressedAt.x(), pressedAt.y(), 0.0f};
+  if (held)
+    report.held = chain;
+  const bool inside = report.uv.x() >= 0.0f && report.uv.x() <= 1.0f &&
+                      report.uv.y() >= 0.0f && report.uv.y() <= 1.0f;
+  // Where a pointer goes that presses nothing is not told here, so it is over
+  // the layer for as long as it does something to it.
+  if (pointer.phase == PhScenePointer::Phase::Scroll) {
+    report.over = chain;
+    report.scroll = pointer.scroll.y();
+    PhPointerBoard::report(report);
+    report.scroll = 0.0f;
+  }
+  report.over = held && inside ? std::move(chain) : std::vector<std::string>();
+  PhPointerBoard::report(report);
+}
+
 // The topmost control under a point of the world, on whichever canvas it is.
 PhLayer *controlAt(const PhSceneComposite &scene, const PhVector2f &world) {
   const std::vector<PhLayer *> canvases = scene.canvases();
@@ -605,24 +675,32 @@ void PhSceneComposite::pointer(const PhScenePointer &event) {
   // Nothing is moved over: only what is pressed hears of a move.
   const bool wanted =
       pressed || event.phase == Phase::Press || event.phase == Phase::Scroll;
-  if (wanted && layer) {
-    if (event.phase == Phase::Press)
-      state.pressed = PhRef<PhLayer>(layer);
-    if (auto *taker = pointerTaker(*layer)) {
-      PhLayerPointer told;
-      told.phase = event.phase;
-      told.pointer = event.pointer;
-      told.button = event.button;
-      told.size = {std::max(1.0f, layer->size().x()),
-                   std::max(1.0f, layer->size().y())};
-      told.at = {state.uv.x() * told.size.x(), state.uv.y() * told.size.y()};
-      told.scroll = event.scroll;
-      taker->onPointer(told);
-    }
+  if (!wanted || !layer) {
+    if (event.phase == Phase::Release || event.phase == Phase::Cancel ||
+        !pressed)
+      _impl->pointers.erase(event.pointer);
+    return;
   }
-  if (event.phase == Phase::Release || event.phase == Phase::Cancel ||
-      !state.pressed)
+  PhLayerPointer told;
+  told.phase = event.phase;
+  told.pointer = event.pointer;
+  told.button = event.button;
+  told.size = {std::max(1.0f, layer->size().x()),
+               std::max(1.0f, layer->size().y())};
+  told.at = {state.uv.x() * told.size.x(), state.uv.y() * told.size.y()};
+  told.scroll = event.scroll;
+  if (event.phase == Phase::Press) {
+    state.pressed = PhRef<PhLayer>(layer);
+    state.pressedAt = told.at;
+  }
+  const PhVector2f pressedAt = state.pressedAt;
+  const bool held = state.pressed && event.phase != Phase::Release &&
+                    event.phase != Phase::Cancel;
+  // Before anybody is told: they may stop the scene, which forgets them all.
+  if (!held)
     _impl->pointers.erase(event.pointer);
+  reportPointer(*layer, told, pressedAt, held);
+  tellLayer(*layer, told);
 }
 
 void PhSceneComposite::renderCanvases(PhGpuCommandBuffer &cb) {

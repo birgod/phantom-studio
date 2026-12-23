@@ -1017,6 +1017,38 @@ type Graph.DoNNode : GraphNode
   property blockedCount: unsigned long [readonly]
   property pulseCount: unsigned long [readonly]
   property resetCount: unsigned long [readonly]
+type Graph.DrawLineNode : DrawingNode
+  constructor()
+  property closed: bool
+  property filled: bool
+  property lineWidth: float
+type Graph.DrawPlotNode : DrawingNode
+  constructor()
+  property autoRange: bool
+  property lineWidth: float
+  property maximum: double
+  property minimum: double
+  property position: Vector2f
+  property size: Vector2f
+  property style: PlotStyle
+type Graph.DrawShapesNode : DrawingNode
+  constructor()
+  property corner: float
+  property lineWidth: float
+  property shape: DrawnShape
+  property sides: int
+  property size: Vector2f
+type Graph.DrawStrokeNode : DrawingNode
+  constructor()
+  property lineWidth: float
+type Graph.DrawTextNode : DrawingNode
+  constructor()
+  property align: TextAlign
+  property height: float
+  property text: string
+type Graph.DrawingNode : GraphNode [abstract]
+  property color: Color
+  property status: Diagnostic [readonly]
 type Graph.EditListNode : GraphNode
   constructor()
   property operation: ListEdit
@@ -3223,6 +3255,8 @@ type Render.ColorAdjust
   property gamma: float
   property hue: float
   property saturation: float
+type Render.Drawing
+  property count: unsigned long [readonly]
 type Render.EdgeBlend
   constructor()
   property gammaB: float
@@ -6507,6 +6541,24 @@ type SceneComposite.CropEditLayerComponent : LayerComponent
   constructor()
 type SceneComposite.DialLayerComponent : NumberControlLayerComponent
   constructor()
+type SceneComposite.DrawingLayerComponent : LayerComponent
+  constructor()
+  method arc(center: Vector2f, radius: float, start: float, end: float, color: Color, lineWidth: float = default) -> void
+  method circle(center: Vector2f, radius: float, color: Color, lineWidth: float = default) -> void
+  method clear() -> void
+  method ellipse(center: Vector2f, size: Vector2f, color: Color, lineWidth: float = default, turn: float = default) -> void
+  method line(start: Vector2f, end: Vector2f, color: Color, width: float = default) -> void
+  method lines(points: List<Variant>, color: Color, width: float = default, closed: bool = default) -> void
+  method place(at: Vector2f, turn: float = default, scale: float = default) -> void
+  method polygon(points: List<Variant>, color: Color) -> void
+  method rect(corner: Vector2f, size: Vector2f, color: Color, lineWidth: float = default, radius: float = default) -> void
+  method text(text: string, at: Vector2f, height: float, color: Color, align: TextAlign = default) -> void
+  property clip: bool
+  property count: unsigned long [readonly]
+  property drawingSize: Vector2f
+  property font: Ref<FontResource>
+  property status: Diagnostic [readonly]
+  property takesPointer: bool
 type SceneComposite.EdgeBlendLayerComponent : LayerComponent
   constructor()
   property blend: EdgeBlend
@@ -6579,7 +6631,18 @@ type SceneComposite.Layer : SceneNode [scriptable]
   property size: Vector2f
 type SceneComposite.LayerComponent : Component [scriptable]
   constructor()
+  method onPointerDown(event: LayerPointer) -> void
+  method onPointerMove(event: LayerPointer) -> void
+  method onPointerScroll(event: LayerPointer) -> void
+  method onPointerUp(event: LayerPointer) -> void
   property layer: Layer [readonly]
+type SceneComposite.LayerPointer
+  constructor()
+  property button: int
+  property pointer: int
+  property position: Vector2f
+  property scroll: Vector2f
+  property size: Vector2f
 type SceneComposite.LayerShaderComponent : LayerComponent [abstract]
   method reset() -> void
   method setTexture(name: string, texture: TextureResource) -> void
@@ -6962,6 +7025,10 @@ type SceneGraph.SetPropertyNode : GraphNode
   constructor()
   property property: string
   property targetId: string
+type SceneGraph.ShowDrawingNode : GraphNode
+  constructor()
+  property keep: bool
+  property targetId: string
 type SceneGraph.StoreSnapshotNode : GraphNode
   constructor()
   method snapshotOptions() -> string [reads]
@@ -7221,6 +7288,7 @@ enum DetectionMerge: NMS=0 SoftNMS=1 WBF=2
 enum DetectionTrackerMethod: ByteTrack=0 OCSORT=1 BoTSORT=2
 enum DetectorResize: Native=0 Letterbox=1 Stretch=2
 enum DigestEncoding: Hex=0 Base64=1
+enum DrawnShape: Circle=0 Rectangle=1 Polygon=2 Star=3
 enum EngineDisplay: Auto=0 Off=1
 enum EngineGpu: Required=0 Optional=1 Off=2
 enum EngineState: Stopped=0 Starting=1 Running=2 Quitting=3
@@ -7336,6 +7404,7 @@ enum PinPull: None=0 Up=1 Down=2
 enum PixelFormat: Unknown=0 R8=1 RG8=2 RGB8=3 RGBA8=4 BGR8=5 BGRA8=6 R16F=7 RGBA16F=8 R32F=9 RG32F=10 RGBA32F=11 BC1_RGB=12 BC3_RGBA=13 BC3_YCoCg=14 BC4_R=15 BC3_YCoCg_BC4_A=16 NV12=17 UYVY=18 P010=19 V210=20 R16=21 RG16=22
 enum PlaybackState: Stopped=0 Playing=1 Paused=2 Ended=3
 enum PlayedControl: Controller=0 Pressure=1 PitchBend=2
+enum PlotStyle: Line=0 Area=1 Bars=2 Dots=3
 enum PluginState: Discovered=0 Disabled=1 Unsupported=2 Incompatible=3 Unresolved=4 Failed=5 Loaded=6 Active=7
 enum PointCloudEncoding: Raw=0 PointCloud2=1 Pcd=2
 enum PointColorBy: Constant=0 X=1 Y=2 Z=3 Distance=4 Speed=5 Intensity=6
@@ -7824,6 +7893,44 @@ node DoNNode
   input in: exec
   input reset: exec
   output out: exec
+node DrawLineNode
+  input points: channels
+  input under: drawing
+  input x: channels
+  input y: channels
+  output drawing: drawing
+node DrawPlotNode
+  input under: drawing
+  input values: channels
+  output drawing: drawing
+node DrawShapesNode
+  input colors: channels
+  input from: channels
+  input height: channels
+  input points: channels
+  input to: channels
+  input turn: channels
+  input under: drawing
+  input width: channels
+  input x: channels
+  input y: channels
+  output drawing: drawing
+node DrawStrokeNode
+  input down: bool
+  input points: channels
+  input under: drawing
+  input x: channels
+  input y: channels
+  output drawing: drawing
+node DrawTextNode
+  input colors: channels
+  input points: channels
+  input texts: any
+  input turn: channels
+  input under: drawing
+  input x: channels
+  input y: channels
+  output drawing: drawing
 node EditListNode
   input index: number
   input list: any
@@ -8729,6 +8836,10 @@ node SharedMemoryWriteNode
   output failed: exec
   output success: bool
   output written: exec
+node ShowDrawingNode
+  input clear: exec
+  input drawing: drawing
+  output error: string
 node SignalAbsoluteNode
   input in: signal
   output out: signal

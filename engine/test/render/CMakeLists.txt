@@ -48,3 +48,15 @@ set_target_properties(PhStrokeTextTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhStrokeTextTest)
+
+add_executable(PhDrawingTest ${CMAKE_CURRENT_SOURCE_DIR}/PhDrawingTest.cpp)
+
+target_link_libraries(PhDrawingTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhDrawingTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhDrawingTest)

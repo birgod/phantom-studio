@@ -61,6 +61,14 @@ public:
   // While the scene plays, on its thread.
   virtual void onPointer(const PhLayerPointer & /*pointer*/) {}
 
+  // For a script on a layer that takes the pointer, whichever component of it
+  // does. Whoever pressed it is told of here until the release, wherever that
+  // is.
+  virtual void onPointerDown(const PhLayerPointer &pointer);
+  virtual void onPointerUp(const PhLayerPointer &pointer);
+  virtual void onPointerMove(const PhLayerPointer &pointer); // while pressed
+  virtual void onPointerScroll(const PhLayerPointer &pointer);
+
   // Start over: whatever this plays over time goes back to its beginning.
   // Asked by whoever shows it anew -- a switcher selecting a branch.
   virtual void onRewind() {}

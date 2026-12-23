@@ -85,11 +85,13 @@ PH_REGISTRATION {
       .constructor<>()
       .base<PhGraphNode>()
       .typeMeta(PhMeta::Category, "Scene")
-      .typeMeta(PhMeta::Description,
-                "The mouse and the fingers on a node of a 3D or a 2D scene: "
-                "whether one is over it or holds it and where, how far it has "
-                "dragged, and a pulse when it comes, presses, lets go and "
-                "leaves.")
+      .typeMeta(
+          PhMeta::Description,
+          "The mouse and the fingers on a node of a 3D or a 2D scene, or on "
+          "a control or a drawing of a composite: "
+          "whether one is over it or holds it and where, how far it has "
+          "dragged, and a pulse when it comes, presses, lets go and "
+          "leaves.")
       .property("targetId", &PhTouchNode::targetId, &PhTouchNode::setTargetId)
       .meta(PhMeta::Ref, "object")
       .meta(PhMeta::Description,

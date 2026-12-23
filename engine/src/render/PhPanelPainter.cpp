@@ -2,6 +2,7 @@
 
 #include "font/PhFontFace.hpp"
 #include "font/PhFontSystem.hpp"
+#include "render/PhPaintMesh.hpp"
 #include "render/PhShapeRenderer2d.hpp"
 #include "render/PhTextMaterial2d.hpp"
 
@@ -17,205 +18,6 @@
 namespace {
 
 constexpr float kPi = std::numbers::pi_v<float>;
-
-// How many corners an arc of `radius` pixels needs to look round.
-int roundSteps(float radius, float angle) {
-  return std::clamp(
-      static_cast<int>(std::ceil(std::abs(angle) * std::sqrt(radius) * 1.5f)),
-      2, 96);
-}
-
-void addRound(std::vector<PhVector2f> &out, const PhVector2f &center,
-              float radius, float from, float to) {
-  const int steps = roundSteps(radius, to - from);
-  for (int i = 0; i <= steps; ++i) {
-    const float at =
-        from + (to - from) * static_cast<float>(i) / static_cast<float>(steps);
-    out.push_back({center.x() + std::cos(at) * radius,
-                   center.y() + std::sin(at) * radius});
-  }
-}
-
-class Mesh {
-private:
-  std::vector<float> &_vertices;
-  std::vector<uint32_t> &_indices;
-
-public:
-  explicit Mesh(PhShape2d &shape)
-      : _vertices(shape.vertices), _indices(shape.indices) {}
-
-  uint32_t vertex(float x, float y) {
-    _vertices.push_back(x);
-    _vertices.push_back(y);
-    return static_cast<uint32_t>(_vertices.size() / 2 - 1);
-  }
-  void triangle(uint32_t a, uint32_t b, uint32_t c) {
-    _indices.insert(_indices.end(), {a, b, c});
-  }
-  size_t triangles() const { return _indices.size() / 3; }
-  // Cuts off what is outside of `rect` of the triangles from `first` on.
-  void cut(size_t first, const PhRectf &rect) {
-    const float x0 = rect.x(), y0 = rect.y(), x1 = x0 + rect.width(),
-                y1 = y0 + rect.height();
-    // How far inside of each side.
-    const auto inside = [&](const PhVector2f &p, int side) {
-      return side == 0   ? p.x() - x0
-             : side == 1 ? x1 - p.x()
-             : side == 2 ? p.y() - y0
-                         : y1 - p.y();
-    };
-    const std::vector<uint32_t> all(_indices.begin() +
-                                        static_cast<std::ptrdiff_t>(first * 3),
-                                    _indices.end());
-    _indices.resize(first * 3);
-    std::vector<PhVector2f> shape, next;
-    for (size_t i = 0; i + 2 < all.size(); i += 3) {
-      shape.clear();
-      for (size_t k = 0; k < 3; ++k)
-        shape.push_back(
-            {_vertices[all[i + k] * 2], _vertices[all[i + k] * 2 + 1]});
-      bool whole = true;
-      for (int side = 0; side < 4 && !shape.empty(); ++side) {
-        if (std::ranges::all_of(shape, [&](const PhVector2f &p) {
-              return inside(p, side) >= 0.0f;
-            }))
-          continue;
-        whole = false;
-        next.clear();
-        for (size_t k = 0; k < shape.size(); ++k) {
-          const PhVector2f &a = shape[k];
-          const PhVector2f &b = shape[(k + 1) % shape.size()];
-          const float da = inside(a, side), db = inside(b, side);
-          if (da >= 0.0f)
-            next.push_back(a);
-          if ((da < 0.0f) != (db < 0.0f)) {
-            const float at = da / (da - db);
-            next.push_back(
-                {a.x() + (b.x() - a.x()) * at, a.y() + (b.y() - a.y()) * at});
-          }
-        }
-        shape.swap(next);
-      }
-      if (whole)
-        triangle(all[i], all[i + 1], all[i + 2]);
-      else
-        fan(shape);
-    }
-  }
-  // One that bulges nowhere inwards.
-  void fan(const std::vector<PhVector2f> &points) {
-    if (points.size() < 3)
-      return;
-    const uint32_t first = vertex(points[0].x(), points[0].y());
-    uint32_t last = vertex(points[1].x(), points[1].y());
-    for (size_t i = 2; i < points.size(); ++i) {
-      const uint32_t next = vertex(points[i].x(), points[i].y());
-      triangle(first, last, next);
-      last = next;
-    }
-  }
-  void rounded(const PhRectf &r, float radius) {
-    radius = std::clamp(radius, 0.0f, std::min(r.width(), r.height()) * 0.5f);
-    const float x0 = r.x(), y0 = r.y(), x1 = x0 + r.width(),
-                y1 = y0 + r.height();
-    std::vector<PhVector2f> points;
-    if (radius < 0.5f) {
-      points = {{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}};
-    } else {
-      addRound(points, {x0 + radius, y0 + radius}, radius, -kPi, -kPi * 0.5f);
-      addRound(points, {x1 - radius, y0 + radius}, radius, -kPi * 0.5f, 0.0f);
-      addRound(points, {x1 - radius, y1 - radius}, radius, 0.0f, kPi * 0.5f);
-      addRound(points, {x0 + radius, y1 - radius}, radius, kPi * 0.5f, kPi);
-    }
-    fan(points);
-  }
-  // Mitred where it bends, so that a line one can see through is no darker
-  // there; where it turns sharply the corner is cut off.
-  void line(const std::vector<PhVector2f> &points, float width) {
-    const float half = width * 0.5f;
-    std::vector<PhVector2f> path;
-    for (const PhVector2f &p : points)
-      if (path.empty() ||
-          std::hypot(p.x() - path.back().x(), p.y() - path.back().y()) > 1e-3f)
-        path.push_back(p);
-    if (path.empty())
-      return;
-    if (path.size() == 1) {
-      std::vector<PhVector2f> dot;
-      addRound(dot, path[0], half, 0.0f, 2.0f * kPi);
-      fan(dot);
-      return;
-    }
-    const auto direction = [&](size_t i) {
-      const float dx = path[i + 1].x() - path[i].x();
-      const float dy = path[i + 1].y() - path[i].y();
-      const float length = std::hypot(dx, dy);
-      return PhVector2f{dx / length, dy / length};
-    };
-    uint32_t left = 0, right = 0;
-    for (size_t i = 0; i < path.size(); ++i) {
-      const PhVector2f before = direction(i == 0 ? 0 : i - 1);
-      const PhVector2f after = direction(i + 1 < path.size() ? i : i - 1);
-      PhVector2f normal{-(before.y() + after.y()), before.x() + after.x()};
-      const float length = std::hypot(normal.x(), normal.y());
-      float reach = half;
-      if (length > 1e-3f) {
-        normal = {normal.x() / length, normal.y() / length};
-        // Half the angle between the two: |sum| = 2 cos of it.
-        reach = half / std::max(0.5f, length * 0.5f);
-      } else {
-        normal = {-before.y(), before.x()};
-      }
-      const uint32_t l = vertex(path[i].x() + normal.x() * reach,
-                                path[i].y() + normal.y() * reach);
-      const uint32_t r = vertex(path[i].x() - normal.x() * reach,
-                                path[i].y() - normal.y() * reach);
-      if (i > 0) {
-        triangle(left, right, l);
-        triangle(right, r, l);
-      }
-      left = l;
-      right = r;
-    }
-    if (width < 2.0f)
-      return;
-    const auto cap = [&](const PhVector2f &at, const PhVector2f &away) {
-      const float angle = std::atan2(away.y(), away.x());
-      std::vector<PhVector2f> round;
-      addRound(round, at, half, angle - kPi * 0.5f, angle + kPi * 0.5f);
-      fan(round);
-    };
-    const PhVector2f first = direction(0);
-    cap(path.front(), {-first.x(), -first.y()});
-    cap(path.back(), direction(path.size() - 2));
-  }
-  void text(const PhFontFace &face, const PhPanelPainter::Item &item) {
-    const PhTextLayout layout = phLayoutText(face, item.text);
-    if (layout.glyphs.empty() || layout.width <= 0.0f)
-      return;
-    float size = item.width;
-    if (layout.width * size > item.rect.width())
-      size = item.rect.width() / layout.width;
-    const float over = item.rect.width() - layout.width * size;
-    const float x =
-        item.rect.x() + (item.align == PhTextAlign::Left     ? 0.0f
-                         : item.align == PhTextAlign::Center ? over * 0.5f
-                                                             : over);
-    const PhFontMetrics &metrics = face.metrics();
-    const float baseline = item.rect.y() + item.rect.height() * 0.5f +
-                           (metrics.ascent + metrics.descent) * 0.5f * size;
-    for (const PhPositionedGlyph &glyph : layout.glyphs) {
-      const PhGlyphMesh &mesh = face.glyphMesh(glyph.codepoint);
-      const auto base = static_cast<uint32_t>(_vertices.size() / 2);
-      for (const PhVector2f &v : mesh.vertices)
-        vertex(x + (glyph.x + v.x()) * size,
-               baseline - (glyph.y + v.y()) * size);
-      for (const uint32_t index : mesh.indices)
-        _indices.push_back(base + index);
-    }
-  }
-};
 
 double rounded(float value) {
   return std::round(static_cast<double>(value) * 100.0) / 100.0;
@@ -276,10 +78,10 @@ void PhPanelPainter::frame(const PhRectf &rect, float width,
   if (radius < 0.5f) {
     points.insert(points.end(), {{x1, y0}, {x1, y1}, {x0, y1}, {x0, y0}});
   } else {
-    addRound(points, {x1 - radius, y0 + radius}, radius, -kPi * 0.5f, 0.0f);
-    addRound(points, {x1 - radius, y1 - radius}, radius, 0.0f, kPi * 0.5f);
-    addRound(points, {x0 + radius, y1 - radius}, radius, kPi * 0.5f, kPi);
-    addRound(points, {x0 + radius, y0 + radius}, radius, kPi, kPi * 1.5f);
+    phAddRound(points, {x1 - radius, y0 + radius}, radius, -kPi * 0.5f, 0.0f);
+    phAddRound(points, {x1 - radius, y1 - radius}, radius, 0.0f, kPi * 0.5f);
+    phAddRound(points, {x0 + radius, y1 - radius}, radius, kPi * 0.5f, kPi);
+    phAddRound(points, {x0 + radius, y0 + radius}, radius, kPi, kPi * 1.5f);
   }
   points.push_back({(x0 + x1) * 0.5f, y0});
   line(std::move(points), width, color);
@@ -319,7 +121,7 @@ void PhPanelPainter::arc(const PhVector2f &center, float radius, float from,
   if (radius <= 0.0f || from == to)
     return;
   std::vector<PhVector2f> points;
-  addRound(points, center, radius, from * kPi / 180.0f, to * kPi / 180.0f);
+  phAddRound(points, center, radius, from * kPi / 180.0f, to * kPi / 180.0f);
   line(std::move(points), width, color);
 }
 
@@ -472,7 +274,8 @@ const std::vector<PhPanelPainter::Batch> &PhPanelPainter::batches() {
       batch.shape.revision = ++revision;
       _impl->batches.push_back(std::move(batch));
     }
-    Mesh mesh(_impl->batches.back().shape);
+    PhShape2d &shape = _impl->batches.back().shape;
+    PhPaintMesh mesh(shape.vertices, shape.indices);
     const size_t before = mesh.triangles();
     switch (item.kind) {
     case Item::Kind::Rect:
@@ -486,7 +289,7 @@ const std::vector<PhPanelPainter::Batch> &PhPanelPainter::batches() {
       break;
     case Item::Kind::Text:
       if (face)
-        mesh.text(*face, item);
+        mesh.text(*face, item.text, item.rect, item.width, item.align);
       break;
     }
     if (item.clip)

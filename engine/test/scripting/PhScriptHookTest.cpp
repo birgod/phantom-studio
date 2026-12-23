@@ -105,6 +105,7 @@ TEST_F(PhScriptHookTest, ExtensionPointsAreDeclaredWhereTheyBelong) {
   // One that adds some lists those alone.
   EXPECT_TRUE(hooksOf("Component3d").contains("onPointerDown"));
   EXPECT_FALSE(hooksOf("Component3d").contains("onUpdate"));
+  EXPECT_TRUE(hooksOf("LayerComponent").contains("onPointerDown"));
 
   // The set a script extending one of them may implement is the whole chain.
   std::set<std::string> available;
