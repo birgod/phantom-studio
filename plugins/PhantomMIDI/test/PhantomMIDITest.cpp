@@ -1,6 +1,7 @@
 #include <PhEngine.hpp>
 #include <audio/PhMusicalClock.hpp>
 #include <audio/device/PhAudioServer.hpp>
+#include <audio/device/PhNullAudioBackend.hpp>
 #include <audio/dsp/PhAudioNotes.hpp>
 #include <core/PhHostClock.hpp>
 #include <graph/PhGraphPort.hpp>
@@ -516,6 +517,11 @@ protected:
   void SetUp() override {
     server = PhEngine::instance().findSubsystem<PhAudioServer>();
     ASSERT_TRUE(server);
+    // The mix is rendered here alone: on a device that does nothing by itself,
+    // for a clock that plays opens the one that is chosen.
+    server->registerBackend(std::make_shared<PhNullAudioBackend>());
+    server->setOutputDeviceId(
+        PhAudioServer::makeDeviceId(PhNullAudioBackend::kName));
     running = true;
     mixer = std::thread([this] {
       std::vector<float> out(480 * 2);

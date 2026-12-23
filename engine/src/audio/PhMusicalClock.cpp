@@ -123,6 +123,14 @@ struct PhMusicalClock::Impl {
     heardNext = entry.frame >= 0 ? std::optional(entry) : std::nullopt;
   }
 
+  // Not under the lock. Time passes as the mix is rendered, which it is only
+  // once something wants it: a tempo is kept for lamps, too, where nothing is
+  // heard.
+  void wake() const {
+    if (!server.isOpened())
+      server.outputDevice();
+  }
+
   double frameOf(double mixTime) const { return mixTime * motion.sampleRate; }
 
   // From the next block on it is counted from there. One still to start is
@@ -149,6 +157,7 @@ PhMusicalClock::PhMusicalClock(const PhAudioServer &server)
 PhMusicalClock::~PhMusicalClock() = default;
 
 void PhMusicalClock::play(double mixTime) {
+  _impl->wake();
   std::lock_guard lock(_impl->mutex);
   _impl->settle();
   Motion &motion = _impl->motion;
@@ -169,6 +178,7 @@ void PhMusicalClock::play(double mixTime) {
 void PhMusicalClock::playAt(double quarter, double mixTime) {
   if (!std::isfinite(quarter) || !std::isfinite(mixTime))
     return;
+  _impl->wake();
   std::lock_guard lock(_impl->mutex);
   _impl->settle();
   Motion &motion = _impl->motion;
@@ -289,6 +299,7 @@ void PhMusicalClock::follow(double quarter, double mixTime, double tempo) {
       !std::isfinite(tempo))
     return;
   tempo = std::clamp(tempo, kSlowest, kFastest);
+  _impl->wake();
   std::lock_guard lock(_impl->mutex);
   _impl->settle();
   Motion &motion = _impl->motion;

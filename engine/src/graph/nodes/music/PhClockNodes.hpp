@@ -9,6 +9,9 @@
 // Leads the musical clock (PhMusicalClock), of which there is one: its tempo,
 // its time signature, and when it plays. One pulse that starts it and a player
 // starts both on one sample.
+//
+// Pulses at `tap`, in time with the music, set the tempo (PhTapTempo): a tap a
+// beat. One at `rewind` on the first beat of a bar puts the bars there too.
 class PH_API PhClockControlNode : public PhGraphNode {
 private:
   struct Impl;

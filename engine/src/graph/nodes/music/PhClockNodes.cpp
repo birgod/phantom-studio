@@ -3,7 +3,9 @@
 #include "PhEngine.hpp"
 #include "audio/PhMusicalClock.hpp"
 #include "audio/PhMusicalText.hpp"
+#include "audio/PhTapTempo.hpp"
 #include "audio/device/PhAudioServer.hpp"
+#include "core/PhHostClock.hpp"
 #include "graph/PhGraph.hpp"
 #include "graph/PhGraphMeta.hpp"
 #include "graph/PhGraphPort.hpp"
@@ -17,6 +19,14 @@ namespace {
 PhMusicalClock *music() {
   auto *server = PhEngine::instance().findSubsystem<PhAudioServer>();
   return server ? &server->music() : nullptr;
+}
+
+// On the clock it is the tempo of, once that runs.
+double tapTime() {
+  const auto *server = PhEngine::instance().findSubsystem<PhAudioServer>();
+  return server && server->isOpened()
+             ? server->mixTime()
+             : static_cast<double>(PhHostClock::now()) * 1e-9;
 }
 
 // In seconds, at the tempo the clock has.
@@ -45,6 +55,8 @@ struct PhClockControlNode::Impl {
   uint64_t seenPlay = 0;
   uint64_t seenStop = 0;
   uint64_t seenRewind = 0;
+  uint64_t seenTap = 0;
+  PhTapTempo taps;
 
   void lead() const {
     if (PhMusicalClock *clock = running ? music() : nullptr) {
@@ -60,6 +72,7 @@ PhClockControlNode::PhClockControlNode() : _impl(std::make_unique<Impl>()) {
   addExecInput("play");
   addExecInput("stop");
   addExecInput("rewind");
+  addExecInput("tap");
 }
 
 PhClockControlNode::~PhClockControlNode() = default;
@@ -108,6 +121,8 @@ void PhClockControlNode::onStart() {
   _impl->seenPlay = findInput("play")->revision();
   _impl->seenStop = findInput("stop")->revision();
   _impl->seenRewind = findInput("rewind")->revision();
+  _impl->seenTap = findInput("tap")->revision();
+  _impl->taps.reset();
   _impl->running = true;
   _impl->began = false;
   _impl->lead();
@@ -137,6 +152,9 @@ void PhClockControlNode::process() {
   };
   if (pulsed("stop", _impl->seenStop))
     clock->stop();
+  if (pulsed("tap", _impl->seenTap))
+    if (const auto beats = _impl->taps.tap(tapTime()))
+      setTempo(*beats * 4.0 / _impl->unit);
   if (pulsed("rewind", _impl->seenRewind))
     clock->seek(0.0);
   if (pulsed("play", _impl->seenPlay)) {
@@ -249,7 +267,8 @@ PH_REGISTRATION {
       .typeMeta(PhMeta::LiveOnly)
       .typeMeta(PhMeta::Description,
                 "Leads the musical clock: its tempo, its bars, and when it "
-                "plays. There is one clock for everything.")
+                "plays. There is one clock for everything. Pulses at tap set "
+                "the tempo, one a beat.")
       .property("tempo", &PhClockControlNode::tempo,
                 &PhClockControlNode::setTempo)
       .meta(PhMeta::Description, "Quarter notes a minute.")

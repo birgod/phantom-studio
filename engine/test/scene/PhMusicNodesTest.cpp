@@ -8,6 +8,7 @@
 #include <audio/PhMusicalText.hpp>
 #include <audio/PhMusicalTransport.hpp>
 #include <audio/PhNoteClip.hpp>
+#include <audio/PhTapTempo.hpp>
 #include <audio/device/PhAudioServer.hpp>
 #include <audio/device/PhNullAudioBackend.hpp>
 #include <audio/dsp/PhAudioNotes.hpp>
@@ -33,11 +34,13 @@
 #include <resource/audio/PhNoteClipResource.hpp>
 #include <scene/graph/PhGraphScene.hpp>
 
+#include <chrono>
 #include <cmath>
 #include <filesystem>
 #include <map>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -1163,4 +1166,83 @@ TEST_F(PhMusicPlayingTest, AGraphSeesTheBeat) {
   EXPECT_FALSE(server->music().isPlaying());
   pulse(control, "rewind");
   EXPECT_NEAR(server->music().position(), 0.0, 1e-9);
+}
+
+TEST_F(PhMusicPlayingTest, TapsSetTheTempo) {
+  auto *control = add<PhClockControlNode>();
+  control->setTempo(200.0);
+  run();
+  step(rate / 10);
+  const auto tapEvery = [&](double seconds, int taps) {
+    for (int i = 0; i < taps; ++i) {
+      pulse(control, "tap");
+      step(static_cast<int>(std::lround(rate * seconds)));
+    }
+  };
+  tapEvery(0.5, 1);
+  EXPECT_DOUBLE_EQ(server->music().tempo(), 200.0) << "one says nothing";
+  tapEvery(0.5, 5);
+  EXPECT_NEAR(server->music().tempo(), 120.0, 1.0);
+  EXPECT_DOUBLE_EQ(control->tempo(), server->music().tempo());
+
+  // In 6/8 it is the eighths that are tapped.
+  control->setBeatUnit(8);
+  tapEvery(0.25, 6);
+  EXPECT_NEAR(server->music().tempo(), 120.0, 2.0);
+}
+
+TEST(PhTapTempoTest, IsTheTempoOfTheLastFewTogether) {
+  PhTapTempo taps;
+  EXPECT_FALSE(taps.tap(100.0));
+  EXPECT_NEAR(*taps.tap(100.5), 120.0, 1e-9);
+  // Each seen up to half a frame early or late.
+  const double off[] = {0.008, -0.008, 0.005, -0.006, 0.008, -0.003, 0.002};
+  double tempo = 0.0;
+  for (int i = 0; i < 7; ++i)
+    tempo = *taps.tap(101.0 + 0.5 * i + off[i]);
+  EXPECT_NEAR(tempo, 120.0, 1.0);
+}
+
+TEST(PhTapTempoTest, BeginsAnewAfterAPauseAndAtAnotherSpeed) {
+  PhTapTempo taps;
+  for (int i = 0; i < 8; ++i)
+    taps.tap(0.5 * i);
+  EXPECT_NEAR(*taps.tap(3.5 + 0.3), 200.0, 1e-6) << "at once, not little by "
+                                                    "little";
+  EXPECT_NEAR(*taps.tap(3.5 + 0.6), 200.0, 1e-6);
+  EXPECT_FALSE(taps.tap(10.0)) << "after a pause";
+  EXPECT_NEAR(*taps.tap(11.0), 60.0, 1e-6);
+  EXPECT_NEAR(*taps.tap(11.01), 60.0, 1e-6) << "a switch that bounced";
+  EXPECT_NEAR(*taps.tap(12.0), 60.0, 1e-6);
+  EXPECT_FALSE(taps.tap(1.0)) << "of another clock";
+}
+
+// Nothing is heard, and nothing was opened for it: what a graph for lamps is.
+class PhSilentMusicTest : public ::testing::Test {
+protected:
+  static void SetUpTestSuite() {
+    ASSERT_TRUE(PhEngine::instance().initialize());
+  }
+  static void TearDownTestSuite() { PhEngine::instance().finalize(); }
+};
+
+TEST_F(PhSilentMusicTest, TheBeatGoesOnWhereNothingIsHeard) {
+  auto *server = PhEngine::instance().findSubsystem<PhAudioServer>();
+  ASSERT_NE(server, nullptr);
+  ASSERT_FALSE(server->isOpened());
+  PhGraphScene scene;
+  scene.graph().addNode(std::make_shared<PhClockControlNode>());
+  auto *clock = scene.graph().addNode(std::make_shared<PhClockNode>());
+  scene.load();
+  scene.start();
+  const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+  double position = 0.0;
+  while (position < 0.2 && std::chrono::steady_clock::now() < end) {
+    scene.update(0.01);
+    position = clock->findOutput("position")->value().toReal();
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  EXPECT_GE(position, 0.2);
+  scene.stop();
+  scene.unload();
 }

@@ -744,6 +744,14 @@ type Graph.AudioPlayerNode : GraphNode
   property loop: bool
   property playOnStart: bool
   property volume: float
+type Graph.AudioSpectrumNode : GraphNode
+  constructor()
+  property bands: int
+  property floor: double [dB]
+  property highest: double [Hz]
+  property lowest: double [Hz]
+  property scale: SpectrumScale
+  property window: double [s]
 type Graph.AudioToTensorNode : GraphNode
   constructor()
   property planar: bool
@@ -6172,6 +6180,7 @@ enum SignalSpatialOutput: Speakers=0 Headphones=1
 enum SignalSpreadPattern: Same=0 Steps=1 Even=2 Random=3 Harmonics=4
 enum SignalWaveform: Sine=0 Triangle=1 Sawtooth=2 Square=3
 enum SkinMethod: Linear=0 DualQuaternion=1
+enum SpectrumScale: Loudness=0 Amplitude=1
 enum SpeechWhenBusy: Queue=0 Interrupt=1
 enum SplineInterpolation: Linear=0 Bezier=1 CatmullRom=2 Monotone=3
 enum SqlAccess: Read=0 Write=1
@@ -6334,6 +6343,10 @@ node AudioPlayerNode
   output ended: exec
   output playing: bool
   output position: number
+node AudioSpectrumNode
+  input audio: audio
+  input signal: signal
+  output bands: channels
 node AudioToTensorNode
   input audio: audio
   output tensor: tensor
@@ -6381,6 +6394,7 @@ node ClockControlNode
   input play: exec
   input rewind: exec
   input stop: exec
+  input tap: exec
 node ClockNode
   output bar: number
   output barBegan: exec
