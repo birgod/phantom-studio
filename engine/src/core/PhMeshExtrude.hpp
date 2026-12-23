@@ -5,6 +5,7 @@
 #include "reflection/PhApi.hpp"
 
 #include <cstdint>
+#include <memory>
 #include <span>
 #include <vector>
 
@@ -49,5 +50,9 @@ struct PH_API Solid {
 PH_API Solid extrude(std::span<const Outline> outlines,
                      const Settings &settings,
                      std::span<const Outline> cuts = {});
+
+// Its mesh: the faces with the renderer's first material, and the sides with
+// that of the slot `sidesSlot`.
+PH_API std::shared_ptr<PhMesh3d> meshOf(const Solid &solid, uint32_t sidesSlot);
 
 } // namespace PhMeshExtrude

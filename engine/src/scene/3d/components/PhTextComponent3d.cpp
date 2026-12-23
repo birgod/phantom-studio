@@ -6,7 +6,6 @@
 #include "render/PhPanelPainter.hpp"
 #include "resource/font/PhFontResource.hpp"
 #include "scene/3d/PhNode3d.hpp"
-#include "scene/3d/components/PhMeshRendererComponent3d.hpp"
 #include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
@@ -65,10 +64,7 @@ bool PhTextComponent3d::lookAround() {
   } else {
     face = PhPanelPainter::systemFace();
   }
-  bool ownSides = true;
-  if (const auto *renderer =
-          node() ? node()->getComponent<PhMeshRendererComponent3d>() : nullptr)
-    ownSides = renderer->getMaterialAt(1) || renderer->getLiveMaterialAt(1);
+  const bool ownSides = hasMaterial(1);
   if (face == _face && ownSides == _ownSides)
     return false;
   if (face != _face)
@@ -158,47 +154,29 @@ PhMeshModifierComponent3d::Mesh PhTextComponent3d::modify(const Mesh &) {
   const float across = width > 0.0f ? 1.0f / width : 0.0f;
   const float down = height > 0.0f ? 1.0f / height : 0.0f;
 
-  std::vector<PhMesh3d::Vertex> vertices;
-  std::vector<uint32_t> indices(faceCount + sideCount);
-  vertices.reserve(vertexCount);
-  size_t face = 0, side = faceCount;
+  PhMeshExtrude::Solid whole;
+  whole.vertices.reserve(vertexCount);
+  whole.faces.reserve(faceCount);
+  whole.sides.reserve(sideCount);
   for (const PhPositionedGlyph &glyph : layout.glyphs) {
     const Letter &solid = _letters.at(glyph.codepoint);
-    const auto first = static_cast<uint32_t>(vertices.size());
+    const auto first = static_cast<uint32_t>(whole.vertices.size());
     const float x = left + glyph.x * _size, y = baseline + glyph.y * _size;
     for (PhMesh3d::Vertex vertex : solid.vertices) {
       vertex.position.x() += x;
       vertex.position.y() += y;
       vertex.texCoord = {vertex.texCoord.x() / _size,
                          vertex.texCoord.y() / _size};
-      vertices.push_back(vertex);
+      whole.vertices.push_back(vertex);
     }
     for (const uint32_t index : solid.faces) {
-      PhMesh3d::Vertex &vertex = vertices[first + index];
+      PhMesh3d::Vertex &vertex = whole.vertices[first + index];
       vertex.texCoord = {(vertex.position.x() - left) * across,
                          (top - vertex.position.y()) * down};
-      indices[face++] = first + index;
+      whole.faces.push_back(first + index);
     }
     for (const uint32_t index : solid.sides)
-      indices[side++] = first + index;
-  }
-
-  auto mesh = std::make_shared<PhMesh3d>();
-  mesh->setVertexData(
-      PhByteArray(reinterpret_cast<const uint8_t *>(vertices.data()),
-                  vertices.size() * sizeof(PhMesh3d::Vertex)),
-      static_cast<uint32_t>(vertices.size()));
-  mesh->setIndexData(
-      PhByteArray(reinterpret_cast<const uint8_t *>(indices.data()),
-                  indices.size() * sizeof(uint32_t)),
-      static_cast<uint32_t>(indices.size()));
-  const auto faces = static_cast<uint32_t>(faceCount);
-  const auto sides = static_cast<uint32_t>(sideCount);
-  if (_ownSides && sides > 0) {
-    mesh->addSubMesh({0, faces, 0, 0});
-    mesh->addSubMesh({faces, sides, 0, 1});
-  } else {
-    mesh->addSubMesh({0, faces + sides, 0, 0});
+      whole.sides.push_back(first + index);
   }
 
   if (missing > 0)
@@ -206,8 +184,9 @@ PhMeshModifierComponent3d::Mesh PhTextComponent3d::modify(const Mesh &) {
         std::format("{} of its {} letters {} not in the font: choose another.",
                     missing, used.size(), missing == 1 ? "is" : "are")));
   else
-    report(PhDiagnostic::ok(std::format("{} triangles.", indices.size() / 3)));
-  return mesh;
+    report(PhDiagnostic::ok(
+        std::format("{} triangles.", (faceCount + sideCount) / 3)));
+  return PhMeshExtrude::meshOf(whole, _ownSides ? 1 : 0);
 }
 
 void PhTextComponent3d::onUnload() {

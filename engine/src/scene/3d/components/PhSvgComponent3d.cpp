@@ -41,16 +41,14 @@ bool PhSvgComponent3d::lookAround() {
   if (!drawing && _picture &&
       _picture->loadStatus() == PhResourceStatus::Loading)
     drawing = _drawing;
-  bool ownSides = false, lit = true;
+  const bool ownSides = hasMaterial(1);
+  bool lit = true;
   if (const auto *renderer =
           node() ? node()->getComponent<PhMeshRendererComponent3d>()
                  : nullptr) {
-    const auto at = [&](uint32_t slot) {
-      const auto live = renderer->getLiveMaterialAt(slot);
-      return live ? live : renderer->getMaterialAt(slot);
-    };
-    ownSides = at(1) != nullptr;
-    lit = !dynamic_cast<const PhUnlitMaterial3dResource *>(at(0).get());
+    const auto live = renderer->getLiveMaterialAt(0);
+    const auto material = live ? live : renderer->getMaterialAt(0);
+    lit = !dynamic_cast<const PhUnlitMaterial3dResource *>(material.get());
   }
   if (drawing == _drawing && ownSides == _ownSides && lit == _lit)
     return false;
@@ -95,9 +93,7 @@ PhMeshModifierComponent3d::Mesh PhSvgComponent3d::modify(const Mesh &) {
   const PhVectorPicture::SolidColors colors{
       .faces = _colored, .sides = _colored && !_ownSides, .linear = _lit};
   PhMeshExtrude::Solid solid = picture.solid(scale, settings, colors);
-  const auto faces = static_cast<uint32_t>(solid.faces.size());
-  const auto sides = static_cast<uint32_t>(solid.sides.size());
-  if (faces == 0) {
+  if (solid.faces.empty()) {
     report(PhDiagnostic::info("There is nothing to be seen in the picture."));
     return nullptr;
   }
@@ -118,29 +114,13 @@ PhMeshModifierComponent3d::Mesh PhSvgComponent3d::modify(const Mesh &) {
                                vertex.texCoord.y() / _size};
   }
 
-  std::vector<uint32_t> indices = std::move(solid.faces);
-  indices.insert(indices.end(), solid.sides.begin(), solid.sides.end());
-  auto mesh = std::make_shared<PhMesh3d>();
-  mesh->setVertexData(
-      PhByteArray(reinterpret_cast<const uint8_t *>(solid.vertices.data()),
-                  solid.vertices.size() * sizeof(PhMesh3d::Vertex)),
-      static_cast<uint32_t>(solid.vertices.size()));
-  mesh->setIndexData(
-      PhByteArray(reinterpret_cast<const uint8_t *>(indices.data()),
-                  indices.size() * sizeof(uint32_t)),
-      static_cast<uint32_t>(indices.size()));
-  if (_ownSides && sides > 0) {
-    mesh->addSubMesh({0, faces, 0, 0});
-    mesh->addSubMesh({faces, sides, 0, 1});
-  } else {
-    mesh->addSubMesh({0, faces + sides, 0, 0});
-  }
   const PhDiagnostic read = _picture ? _picture->status() : PhDiagnostic{};
-  report(
-      read.severity == PhSeverity::Warning
-          ? read
-          : PhDiagnostic::ok(std::format("{} triangles.", indices.size() / 3)));
-  return mesh;
+  report(read.severity == PhSeverity::Warning
+             ? read
+             : PhDiagnostic::ok(
+                   std::format("{} triangles.",
+                               (solid.faces.size() + solid.sides.size()) / 3)));
+  return PhMeshExtrude::meshOf(solid, _ownSides ? 1 : 0);
 }
 
 void PhSvgComponent3d::onUnload() {

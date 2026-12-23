@@ -7,6 +7,7 @@
 #include "reflection/PhApi.hpp"
 #include "scene/3d/PhComponent3d.hpp"
 
+#include <cstdint>
 #include <memory>
 #include <vector>
 
@@ -54,6 +55,9 @@ protected:
   // that it takes one all the same, it is not asked again for another.
   virtual bool needsMesh() const { return true; }
   virtual bool takesMesh() const { return needsMesh(); }
+
+  // Whether the renderer beside it has a material in that slot.
+  bool hasMaterial(uint32_t slot) const;
 
   void report(PhDiagnostic diagnostic) {
     _status.report(std::move(diagnostic));

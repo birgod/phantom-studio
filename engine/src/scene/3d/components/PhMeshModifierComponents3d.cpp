@@ -10,6 +10,7 @@
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/PhScene3d.hpp"
 #include "scene/3d/components/PhMeshComponent3d.hpp"
+#include "scene/3d/components/PhMeshRendererComponent3d.hpp"
 #include "scene/3d/components/PhMorphTargetsComponent3d.hpp"
 #include "scene/3d/components/PhSkinComponent3d.hpp"
 #include "scene/PhSceneMeta.hpp"
@@ -139,6 +140,13 @@ void PhMeshModifierComponent3d::lateUpdateContent() {
   // Uploaded here, outside any render pass, rather than at the first draw.
   if (mesh->isValid())
     _drawn->prepareGpuResources();
+}
+
+bool PhMeshModifierComponent3d::hasMaterial(uint32_t slot) const {
+  const auto *renderer =
+      node() ? node()->getComponent<PhMeshRendererComponent3d>() : nullptr;
+  return renderer &&
+         (renderer->getLiveMaterialAt(slot) || renderer->getMaterialAt(slot));
 }
 
 void PhMeshModifierComponent3d::onUnload() {

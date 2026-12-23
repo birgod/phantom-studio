@@ -1,5 +1,7 @@
 #include "core/PhMeshExtrude.hpp"
 
+#include "core/PhByteArray.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -553,6 +555,29 @@ Solid extrude(std::span<const Outline> outlines, const Settings &settings,
   for (const Ring &ring : rings)
     addSides(ring, rows, bevel, solid);
   return solid;
+}
+
+std::shared_ptr<PhMesh3d> meshOf(const Solid &solid, uint32_t sidesSlot) {
+  std::vector<uint32_t> indices = solid.faces;
+  indices.insert(indices.end(), solid.sides.begin(), solid.sides.end());
+  auto mesh = std::make_shared<PhMesh3d>();
+  mesh->setVertexData(
+      PhByteArray(reinterpret_cast<const uint8_t *>(solid.vertices.data()),
+                  solid.vertices.size() * sizeof(PhMesh3d::Vertex)),
+      static_cast<uint32_t>(solid.vertices.size()));
+  mesh->setIndexData(
+      PhByteArray(reinterpret_cast<const uint8_t *>(indices.data()),
+                  indices.size() * sizeof(uint32_t)),
+      static_cast<uint32_t>(indices.size()));
+  const auto faces = static_cast<uint32_t>(solid.faces.size());
+  const auto sides = static_cast<uint32_t>(solid.sides.size());
+  if (sidesSlot != 0 && sides > 0) {
+    mesh->addSubMesh({0, faces, 0, 0});
+    mesh->addSubMesh({faces, sides, 0, sidesSlot});
+  } else {
+    mesh->addSubMesh({0, faces + sides, 0, 0});
+  }
+  return mesh;
 }
 
 } // namespace PhMeshExtrude
