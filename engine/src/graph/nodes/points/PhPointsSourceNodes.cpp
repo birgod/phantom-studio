@@ -1,18 +1,22 @@
 #include "graph/nodes/points/PhPointsSourceNodes.hpp"
 
 #include "core/PhMesh3d.hpp"
+#include "core/PhPointCloud.hpp"
 #include "device/depthcamera/PhDepthCamera.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "reflection/PhReflection.hpp"
 #include "render/PhMeshSurfaceTable.hpp"
 #include "render/PhPointOps.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
+#include "resource/control/PhTableResource.hpp"
 
 #include <algorithm>
+#include <array>
 #include <format>
 #include <optional>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 struct PhPointsFromMeshNode::Impl {
   explicit Impl(PhPointsFromMeshNode *node) : status(node) {}
@@ -199,6 +203,90 @@ void PhPointsFromDepthNode::process() {
                                         : PhVariant());
 }
 
+// --- Points From Table -------------------------------------------------------
+
+struct PhPointsFromTableNode::Impl {
+  explicit Impl(PhPointsFromTableNode *node) : status(node) {}
+
+  PhRef<PhTableResource> table;
+  PhStatus status;
+  uint64_t seen = 0;
+  bool read = false;
+};
+
+PhPointsFromTableNode::PhPointsFromTableNode()
+    : _impl(std::make_unique<Impl>(this)) {
+  setName("Points From Table");
+  // A table is written from anywhere, and nothing here says so.
+  setExecutionPolicy(PhGraphExecutionPolicy::EveryFrame);
+  addOutput("pointCloud", "pointCloud");
+  addOutput("count", "number");
+}
+
+PhPointsFromTableNode::~PhPointsFromTableNode() = default;
+
+PhRef<PhTableResource> PhPointsFromTableNode::table() const {
+  return _impl->table.shared();
+}
+void PhPointsFromTableNode::setTable(PhRef<PhTableResource> table) {
+  if (_impl->table.shared() == table.shared())
+    return;
+  _impl->table = table.shared();
+  _impl->read = false;
+  notifyPropertyChanged("table");
+}
+
+PhDiagnostic PhPointsFromTableNode::status() const {
+  return _impl->status.get();
+}
+
+void PhPointsFromTableNode::onStart() {
+  PhGraphNode::onStart();
+  _impl->read = false;
+}
+
+void PhPointsFromTableNode::process() {
+  const auto table = _impl->table.shared();
+  if (!table) {
+    _impl->status.error("No table: choose a Table asset");
+    return;
+  }
+  const uint64_t changes = table->changes();
+  if (std::exchange(_impl->read, true) && changes == _impl->seen)
+    return;
+  _impl->seen = changes;
+
+  static const std::array<std::string, 8> kColumns = {
+      "x", "y", "z", "r", "g", "b", "a", "intensity"};
+  const auto columns = table->numbersOf(kColumns);
+  size_t count = 0;
+  for (size_t c = 0; c < 3; ++c)
+    count = std::max(count, columns[c].size());
+  // Of a column there is none of, what a point has by itself.
+  const auto number = [&](size_t column, size_t row, float otherwise) {
+    return row < columns[column].size()
+               ? static_cast<float>(columns[column][row])
+               : otherwise;
+  };
+  std::vector<PhPointCloud::Point> points(count);
+  for (size_t i = 0; i < count; ++i) {
+    points[i].position = {number(0, i, 0.0f), number(1, i, 0.0f),
+                          number(2, i, 0.0f)};
+    points[i].color = PhColor(number(3, i, 1.0f), number(4, i, 1.0f),
+                              number(5, i, 1.0f), number(6, i, 1.0f));
+    points[i].intensity = number(7, i, 0.0f);
+  }
+  auto cloud = std::make_shared<PhPointCloud>();
+  cloud->setPoints(points);
+  if (columns[0].empty() && columns[1].empty() && columns[2].empty() &&
+      table->rowCount() > 0)
+    _impl->status.error("The table has no column x, y or z");
+  else
+    _impl->status.ok(std::format("{} points", count));
+  findOutput("count")->setValue(PhVariant(static_cast<double>(count)));
+  findOutput("pointCloud")->setValue(PhVariant(std::move(cloud)));
+}
+
 PH_REGISTRATION {
   PhEnum<PhPointsOnMesh>("PointsOnMesh")
       .module("Graph")
@@ -261,4 +349,18 @@ PH_REGISTRATION {
       .property("axes", &PhPointsFromDepthNode::axes,
                 &PhPointsFromDepthNode::setAxes)
       .readOnlyProperty("status", &PhPointsFromDepthNode::status);
+
+  PhType<PhPointsFromTableNode>("PointsFromTableNode")
+      .module("Graph")
+      .constructor<>()
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Points")
+      .typeMeta(PhMeta::Label, "Points From Table")
+      .typeMeta(PhMeta::Description,
+                "The rows of a Table as points: columns x, y and z in metres, "
+                "and if it has them r, g, b and a from 0 to 1, and intensity.")
+      .property("table", &PhPointsFromTableNode::table,
+                &PhPointsFromTableNode::setTable)
+      .readOnlyProperty("status", &PhPointsFromTableNode::status)
+      .meta(PhMeta::Description, "Whether it has points to read.");
 }

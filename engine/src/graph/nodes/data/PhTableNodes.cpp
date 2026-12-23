@@ -138,6 +138,76 @@ void PhTableRowNode::process() {
   findOutput("found")->setValue(PhVariant(at >= 0));
 }
 
+// --- Table Column ------------------------------------------------------------
+
+struct PhTableColumnNode::Impl {
+  explicit Impl(PhTableColumnNode *node) : status(node) {}
+
+  PhRef<PhTableResource> table;
+  std::string column;
+  PhStatus status;
+  uint64_t seen = 0;
+  bool read = false;
+};
+
+PhTableColumnNode::PhTableColumnNode() : _impl(std::make_unique<Impl>(this)) {
+  setName("Table Column");
+  setExecutionPolicy(PhGraphExecutionPolicy::EveryFrame);
+  addOutput("list", "json");
+  addOutput("count", "number");
+}
+
+PhTableColumnNode::~PhTableColumnNode() = default;
+
+PhRef<PhTableResource> PhTableColumnNode::table() const {
+  return _impl->table.shared();
+}
+void PhTableColumnNode::setTable(PhRef<PhTableResource> table) {
+  if (_impl->table.shared() == table.shared())
+    return;
+  _impl->table = table.shared();
+  _impl->read = false;
+  notifyPropertyChanged("table");
+}
+const std::string &PhTableColumnNode::column() const { return _impl->column; }
+void PhTableColumnNode::setColumn(const std::string &column) {
+  if (_impl->column == column)
+    return;
+  _impl->column = column;
+  _impl->read = false;
+  notifyPropertyChanged("column");
+}
+std::string PhTableColumnNode::columnOptions() const {
+  return optionsOf(_impl->table);
+}
+PhDiagnostic PhTableColumnNode::status() const { return _impl->status.get(); }
+
+void PhTableColumnNode::onStart() {
+  PhGraphNode::onStart();
+  _impl->read = false;
+}
+
+void PhTableColumnNode::process() {
+  const auto table = _impl->table.shared();
+  if (!table) {
+    _impl->status.error(kNoTable);
+    return;
+  }
+  const uint64_t changes = table->changes();
+  if (std::exchange(_impl->read, true) && changes == _impl->seen)
+    return;
+  _impl->seen = changes;
+  if (_impl->column.empty())
+    _impl->status.error("No column: choose one");
+  else if (!table->hasColumn(_impl->column))
+    _impl->status.error("The table has no column " + _impl->column);
+  else
+    _impl->status.ok("Ready");
+  PhValueList cells = table->cells(_impl->column);
+  findOutput("count")->setValue(PhVariant(static_cast<double>(cells.size())));
+  findOutput("list")->setValue(phListValue(std::move(cells)));
+}
+
 // --- Write Table -------------------------------------------------------------
 
 struct PhWriteTableNode::Impl {
@@ -157,6 +227,11 @@ struct PhWriteTableNode::Impl {
       return into->addRow(value);
     if (operation == PhTableEdit::Clear || operation == PhTableEdit::Reset) {
       operation == PhTableEdit::Clear ? into->clear() : into->reset();
+      return -1;
+    }
+
+    if (operation == PhTableEdit::SetColumn) {
+      into->setColumn(column, value);
       return -1;
     }
 
@@ -435,7 +510,28 @@ PH_REGISTRATION {
       .value("AddRow", PhTableEdit::AddRow)
       .value("RemoveRow", PhTableEdit::RemoveRow)
       .value("Clear", PhTableEdit::Clear)
-      .value("Reset", PhTableEdit::Reset);
+      .value("Reset", PhTableEdit::Reset)
+      .value("SetColumn", PhTableEdit::SetColumn);
+  PhType<PhTableColumnNode>("TableColumnNode")
+      .module("Graph")
+      .constructor<>()
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Data")
+      .typeMeta(PhMeta::Label, "Table Column")
+      .typeMeta(PhMeta::Description,
+                "A column of a Table as a list, as it is now. Write Table with "
+                "SetColumn takes one back.")
+      .property("table", &PhTableColumnNode::table,
+                &PhTableColumnNode::setTable)
+      .property("column", &PhTableColumnNode::column,
+                &PhTableColumnNode::setColumn)
+      .meta(PhMeta::OptionsMethod, "columnOptions")
+      .meta(PhMeta::Widget, "editableOptions")
+      .method("columnOptions", &PhTableColumnNode::columnOptions)
+      .meta(PhMeta::ReadOnly)
+      .readOnlyProperty("status", &PhTableColumnNode::status)
+      .meta(PhMeta::Description, "Whether it has a table to read.");
+
   PhType<PhWriteTableNode>("WriteTableNode")
       .module("Graph")
       .constructor<>()
@@ -451,8 +547,9 @@ PH_REGISTRATION {
                 &PhWriteTableNode::setOperation)
       .meta(PhMeta::Description,
             "SetRow and AddRow take a dictionary by the columns' names, or a "
-            "list in their order. Clear removes every row, and Reset has the "
-            "table as it was at the start.")
+            "list in their order. SetColumn takes a list from the first row "
+            "down, and adds rows for what is over. Clear removes every row, "
+            "and Reset has the table as it was at the start.")
       .property("by", &PhWriteTableNode::by, &PhWriteTableNode::setBy)
       .meta(PhMeta::OptionsMethod, "columnOptions")
       .meta(PhMeta::Widget, "editableOptions")
@@ -463,7 +560,7 @@ PH_REGISTRATION {
                 &PhWriteTableNode::setColumn)
       .meta(PhMeta::OptionsMethod, "columnOptions")
       .meta(PhMeta::Widget, "editableOptions")
-      .meta(PhMeta::Description, "The column SetValue sets.")
+      .meta(PhMeta::Description, "The column SetValue and SetColumn set.")
       .method("columnOptions", &PhWriteTableNode::columnOptions)
       .meta(PhMeta::ReadOnly);
 

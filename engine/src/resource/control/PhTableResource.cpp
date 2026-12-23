@@ -370,6 +370,18 @@ int64_t PhTableResource::find(const std::string &column,
   return at == table.rows.end() ? -1 : at - table.rows.begin();
 }
 
+std::vector<PhVariant> PhTableResource::cells(const std::string &column) const {
+  std::lock_guard lock(_impl->mutex);
+  const Rows &table = _impl->shown();
+  std::vector<PhVariant> cells;
+  if (const auto in = Impl::columnIn(table, column)) {
+    cells.reserve(table.rows.size());
+    for (const PhValueList &row : table.rows)
+      cells.push_back(row[*in]);
+  }
+  return cells;
+}
+
 std::vector<double> PhTableResource::numbers(const std::string &column) const {
   std::lock_guard lock(_impl->mutex);
   const Rows &table = _impl->shown();
@@ -382,6 +394,23 @@ std::vector<double> PhTableResource::numbers(const std::string &column) const {
   return numbers;
 }
 
+std::vector<std::vector<double>>
+PhTableResource::numbersOf(std::span<const std::string> columns,
+                           double none) const {
+  std::lock_guard lock(_impl->mutex);
+  const Rows &table = _impl->shown();
+  std::vector<std::vector<double>> all(columns.size());
+  for (size_t i = 0; i < columns.size(); ++i) {
+    const auto in = Impl::columnIn(table, columns[i]);
+    if (!in)
+      continue;
+    all[i].reserve(table.rows.size());
+    for (const PhValueList &row : table.rows)
+      all[i].push_back(row[*in].isNumeric() ? row[*in].toReal() : none);
+  }
+  return all;
+}
+
 void PhTableResource::setValue(int64_t row, const std::string &column,
                                const PhVariant &value) {
   {
@@ -392,6 +421,56 @@ void PhTableResource::setValue(int64_t row, const std::string &column,
     const size_t at = Impl::placeOf(_impl->shown(), row);
     PhVariant cell = held(value);
     _impl->written().rows[at][*in] = std::move(cell);
+    _impl->changed();
+  }
+  notifyPropertyChanged("current");
+}
+
+void PhTableResource::setColumn(const std::string &column,
+                                const PhVariant &values) {
+  PhValueList cells = phItemsOf(values);
+  if (cells.size() > kMostRows)
+    throw std::invalid_argument(
+        std::format("a table has no more than {} rows", kMostRows));
+  for (PhVariant &cell : cells)
+    cell = held(cell);
+  {
+    std::lock_guard lock(_impl->mutex);
+    const Rows &table = _impl->shown();
+    const bool isMade = table.columns.empty() && !column.empty();
+    const auto in = isMade ? 0 : Impl::columnIn(table, column);
+    if (!in)
+      throw std::invalid_argument(column.empty()
+                                      ? "no column: choose one"
+                                      : "the table has no column " + column);
+    Rows &written = _impl->written();
+    if (isMade)
+      written.columns.push_back(column);
+    if (written.rows.size() < cells.size())
+      written.rows.resize(cells.size(), PhValueList(written.columns.size()));
+    for (size_t row = 0; row < cells.size(); ++row)
+      written.rows[row][*in] = std::move(cells[row]);
+    _impl->changed();
+  }
+  notifyPropertyChanged("current");
+}
+
+void PhTableResource::setAll(
+    std::span<const std::pair<std::string, std::vector<double>>> columns) {
+  Rows made;
+  size_t rows = 0;
+  for (const auto &[name, numbers] : columns) {
+    made.columns.push_back(name);
+    rows = std::max(rows, std::min(numbers.size(), kMostRows));
+  }
+  made.rows.assign(rows, PhValueList(columns.size()));
+  for (size_t c = 0; c < columns.size(); ++c)
+    for (size_t row = 0; row < std::min(columns[c].second.size(), rows); ++row)
+      if (std::isfinite(columns[c].second[row]))
+        made.rows[row][c] = PhVariant(columns[c].second[row]);
+  {
+    std::lock_guard lock(_impl->mutex);
+    _impl->now = std::move(made);
     _impl->changed();
   }
   notifyPropertyChanged("current");
@@ -525,6 +604,11 @@ void PhTableResource::setCurrent(const std::string &text) {
   notifyPropertyChanged("current");
 }
 
+bool PhTableResource::isWritten() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->now.has_value();
+}
+
 bool PhTableResource::isLive() const {
   std::lock_guard lock(_impl->mutex);
   return registry().playing > 0 || _impl->now;
@@ -606,6 +690,11 @@ PH_REGISTRATION {
             "The first row with this value in the column, -1 for none.")
       .method("setValue", &R::setValue)
       .params({"row", "column", "value"})
+      .method("setColumn", &R::setColumn)
+      .params({"column", "values"})
+      .meta(PhMeta::Description,
+            "Set the cells of a column from the first row down, with new rows "
+            "where the list is longer than the table.")
       .method("setRow", &R::setRow)
       .params({"row", "values"})
       .meta(PhMeta::Description,

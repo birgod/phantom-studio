@@ -61,8 +61,14 @@ public:
   PhVariant row(int64_t row) const;
   // The first row with this in the column; -1 for none.
   int64_t find(const std::string &column, const PhVariant &value) const;
+  // What is in a column, from the first row down.
+  std::vector<PhVariant> cells(const std::string &column) const;
   // The numbers of a column, 0 for a cell that has none.
   std::vector<double> numbers(const std::string &column) const;
+  // Those of several columns at one moment, `none` for a cell that has none;
+  // nothing for a column there is none of.
+  std::vector<std::vector<double>>
+  numbersOf(std::span<const std::string> columns, double none = 0.0) const;
 
   // These throw std::invalid_argument for a row or a column there is none of,
   // and for what no cell can hold.
@@ -73,6 +79,13 @@ public:
   void setNumbers(const std::string &column,
                   std::span<const std::pair<int64_t, double>> numbers,
                   int64_t rows = 0);
+  // A list from the first row down, with new rows where it is longer than the
+  // table; the rows after it stay as they are. A table with no columns is given
+  // this one.
+  void setColumn(const std::string &column, const PhVariant &values);
+  // All of it: these columns and no others, each with its numbers.
+  void
+  setAll(std::span<const std::pair<std::string, std::vector<double>>> columns);
   // An object by columns, which leaves the others as they are, or a list in
   // their order.
   void setRow(int64_t row, const PhVariant &values);
@@ -91,6 +104,8 @@ public:
   std::string current() const;
   void setCurrent(const std::string &text);
   bool isLive() const;
+  // Whether it is other than what it starts with: written to, and not reset.
+  bool isWritten() const;
   // Rises whenever anything in it changes.
   uint64_t changes() const;
 

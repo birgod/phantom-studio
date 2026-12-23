@@ -9,6 +9,7 @@
 #include <memory>
 
 class PhMesh3dResource;
+class PhTableResource;
 
 enum class PhPointsOnMesh : uint8_t { Surface, Vertices };
 
@@ -64,4 +65,26 @@ public:
   PhDiagnostic status() const;
 
   void process() override;
+};
+
+// The rows of a Table as points: x, y and z in metres, and where there are such
+// columns r, g, b and a from 0 to 1, and intensity.
+class PH_API PhPointsFromTableNode : public PhGraphNode {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  PhPointsFromTableNode();
+  ~PhPointsFromTableNode() override;
+
+  PhRef<PhTableResource> table() const;
+  void setTable(PhRef<PhTableResource> table);
+
+  PhDiagnostic status() const;
+
+  void process() override;
+
+protected:
+  void onStart() override;
 };

@@ -6,6 +6,7 @@
 #include <core/PhCharset.hpp>
 #include <core/PhCodePoints.hpp>
 #include <core/PhColor.hpp>
+#include <core/PhPointCloud.hpp>
 #include <graph/PhChannels.hpp>
 #include <graph/PhGraphValue.hpp>
 #include <graph/PhListValue.hpp>
@@ -17,6 +18,7 @@
 #include <graph/nodes/flow/PhCounterNode.hpp>
 #include <graph/nodes/flow/PhRepeatNode.hpp>
 #include <graph/nodes/math/PhChanceNodes.hpp>
+#include <graph/nodes/points/PhPointsSourceNodes.hpp>
 #include <graph/nodes/text/PhTextNodes.hpp>
 #include <resource/control/PhTableResource.hpp>
 #include <serialization/PhReflectionArchive.hpp>
@@ -756,6 +758,72 @@ TEST_F(PhDataNodesTest, WhatIsWrittenIsOnlyThisRuns) {
       PhReflectionArchive::save(table.get(), table->typeInfo()));
   EXPECT_DOUBLE_EQ(read.value(0, "x").toReal(), 5.0);
   EXPECT_EQ(read.value(2, "name").toString(), "a, b");
+}
+
+TEST_F(PhDataNodesTest, AColumnIsAListBothWays) {
+  Of<PhTableColumnNode> column;
+  column.node.setTable(PhRef<PhTableResource>(table));
+  column.node.setColumn("x");
+  column.node.process();
+  EXPECT_EQ(column["list"], "[0,2,4]");
+  EXPECT_EQ(column["count"], "3");
+  column.node.setColumn("nowhere");
+  column.node.process();
+  EXPECT_EQ(column["count"], "0");
+  EXPECT_EQ(column.node.status().severity, PhSeverity::Error);
+
+  table->setColumn("x", phListValue({PhVariant(7.0), PhVariant(8.0),
+                                     PhVariant(9.0), PhVariant(10.0)}));
+  column.node.setColumn("x");
+  column.node.process();
+  EXPECT_EQ(column["list"], "[7,8,9,10]");
+  EXPECT_EQ(table->value(0, "name").toString(), "door") << "others stay";
+  EXPECT_EQ(table->rowCount(), 4);
+  EXPECT_THROW(table->setColumn("nowhere", phListValue({PhVariant(1.0)})),
+               std::invalid_argument);
+
+  PhGraphScene scene;
+  auto *write = add<PhWriteTableNode>(scene);
+  write->setTable(PhRef<PhTableResource>(table));
+  write->setOperation(PhTableEdit::SetColumn);
+  write->setColumn("y");
+  Button go(scene, write, "trigger");
+  scene.start();
+  write->findInput("value")->setValue(
+      phListValue({PhVariant(5.0), PhVariant(6.0)}));
+  go.press();
+  EXPECT_DOUBLE_EQ(table->value(1, "y").toReal(), 6.0);
+  scene.stop();
+
+  // A table with nothing in it is given the column.
+  PhTableResource empty;
+  empty.setTable("");
+  empty.setColumn("x", phListValue({PhVariant(1.0), PhVariant(2.0)}));
+  EXPECT_EQ(empty.rowCount(), 2);
+  EXPECT_DOUBLE_EQ(empty.value(1, "x").toReal(), 2.0);
+}
+
+TEST_F(PhDataNodesTest, RowsArePoints) {
+  table->setTable("x, z, r\n1, 2, 0.5\n3, 4, \n");
+  Of<PhPointsFromTableNode> from;
+  from.node.setTable(PhRef<PhTableResource>(table));
+  from.node.process();
+  EXPECT_EQ(from["count"], "2");
+  const auto cloud =
+      from.node.findOutput("pointCloud")->value().getAs<PhPointCloud>();
+  ASSERT_TRUE(cloud);
+  ASSERT_EQ(cloud->pointCount(), 2u);
+  PhVector3f position;
+  PhColor color;
+  ASSERT_TRUE(cloud->readPosition(1, position));
+  ASSERT_TRUE(cloud->readColor(0, color));
+  EXPECT_FLOAT_EQ(position.z(), 4.0f);
+  EXPECT_FLOAT_EQ(position.y(), 0.0f);
+  EXPECT_NEAR(color.r, 0.5f, 0.01f);
+  EXPECT_FLOAT_EQ(color.g, 1.0f);
+  table->addRow(phListValue({PhVariant(5.0), PhVariant(6.0), PhVariant(1.0)}));
+  from.node.process();
+  EXPECT_EQ(from["count"], "3");
 }
 
 TEST_F(PhDataNodesTest, ATableIsWrittenFromSeveralThreads) {

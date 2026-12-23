@@ -1761,6 +1761,10 @@ type Graph.PointsFromMeshNode : GraphNode
   property placing: PointsOnMesh
   property seed: int
   property status: Diagnostic [readonly]
+type Graph.PointsFromTableNode : GraphNode
+  constructor()
+  property status: Diagnostic [readonly]
+  property table: Ref<TableResource>
 type Graph.PointsOperatorNode : GraphNode [abstract]
   property status: Diagnostic [readonly]
 type Graph.PointsToResourceNode : GraphNode
@@ -2379,6 +2383,12 @@ type Graph.SwitchNode : GraphNode
   constructor()
   property lastIndex: int [readonly]
   property pulseCount: unsigned long [readonly]
+type Graph.TableColumnNode : GraphNode
+  constructor()
+  method columnOptions() -> string [reads]
+  property column: string
+  property status: Diagnostic [readonly]
+  property table: Ref<TableResource>
 type Graph.TableCurveNode : GraphNode
   constructor()
   method columnOptions() -> string [reads]
@@ -4665,6 +4675,7 @@ type Resource.TableResource : Resource
   method removeRow(row: long) -> void
   method reset() -> void
   method row(row: long) -> Variant [reads]
+  method setColumn(column: string, values: Variant) -> void
   method setRow(row: long, values: Variant) -> void
   method setValue(row: long, column: string, value: Variant) -> void
   method value(row: long, column: string) -> Variant [reads]
@@ -5911,6 +5922,12 @@ type Scene3d.MeshSubdivideComponent3d : MeshModifierComponent3d
   property crease: float [deg]
   property levels: int
   property round: bool
+type Scene3d.MeshToTableComponent3d : MeshModifierComponent3d
+  constructor()
+  property details: bool
+  property faces: Ref<TableResource>
+  property onePerPlace: bool
+  property points: Ref<TableResource>
 type Scene3d.MetaballsComponent3d : MeshModifierComponent3d
   constructor()
   property cell: float [m]
@@ -6263,6 +6280,18 @@ type Scene3d.SvgComponent3d : MeshModifierComponent3d
   property depth: float [m]
   property picture: Ref<SvgResource>
   property size: float [m]
+type Scene3d.TableMeshComponent3d : MeshModifierComponent3d
+  constructor()
+  property across: int
+  property canClose: bool [readonly] [transient]
+  property closeAcross: bool
+  property closeDown: bool
+  property crease: float [°]
+  property faces: Ref<TableResource>
+  property flip: bool
+  property isGrid: bool [readonly] [transient]
+  property join: TableMeshJoin
+  property points: Ref<TableResource>
 type Scene3d.TactileSensorComponent3d : Component3d
   constructor()
   property taxelNormals: List<Vector3f>
@@ -7316,8 +7345,9 @@ enum SplineEnding: Stop=0 Repeat=1 Return=2
 enum SplineInterpolation: Linear=0 Bezier=1 CatmullRom=2 Monotone=3
 enum SqlAccess: Read=0 Write=1
 enum TableBetween: Step=0 Linear=1 Smooth=2
-enum TableEdit: SetValue=0 SetRow=1 AddRow=2 RemoveRow=3 Clear=4 Reset=5
+enum TableEdit: SetValue=0 SetRow=1 AddRow=2 RemoveRow=3 Clear=4 Reset=5 SetColumn=6
 enum TableKeep: Last=0 Mean=1 Loudest=2
+enum TableMeshJoin: Triangles=0 Grid=1 Line=2
 enum TensorLayout: NCHW=1 NHWC=2
 enum TestPatternArea: All=0 TopLeft=1 TopRight=2 BottomLeft=3 BottomRight=4
 enum TestPatternKind: Black=0 White=1 GrayCode=2 CircleGrid=3 Color=4 Crosshair=5
@@ -8423,6 +8453,9 @@ node PointsFromDepthNode
   output points: points
 node PointsFromMeshNode
   output points: points
+node PointsFromTableNode
+  output count: number
+  output pointCloud: pointCloud
 node PointsToResourceNode
   input points: points
 node PoseSensorNode
@@ -9084,6 +9117,9 @@ node SwitchNode
   output 1: exec
   output 2: exec
   output 3: exec
+node TableColumnNode
+  output count: number
+  output list: json
 node TableCurveNode
   input x: number
   output y: number

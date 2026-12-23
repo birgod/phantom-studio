@@ -3,6 +3,7 @@
 #include <core/PhPrimitiveMesh3d.hpp>
 #include <reflection/PhTypeRegistry.hpp>
 #include <resource/3d/PhMesh3dResource.hpp>
+#include <resource/control/PhTableResource.hpp>
 #include <resource/texture/PhImageTextureResource.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
@@ -10,8 +11,10 @@
 #include <scene/3d/components/PhMeshModifierComponents3d.hpp>
 #include <scene/3d/components/PhMeshRebuildComponents3d.hpp>
 #include <scene/3d/components/PhMeshRendererComponent3d.hpp>
+#include <scene/3d/components/PhMeshTableComponents3d.hpp>
 #include <scene/3d/components/PhMorphTargetsComponent3d.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <memory>
 
@@ -398,4 +401,114 @@ TEST(PhMeshModifiers, RemeshCloseAndLayOutSayWhatTheyDid) {
   remesh->setCell(0.001f);
   shape.drawn();
   EXPECT_EQ(remesh->status().severity, PhSeverity::Warning);
+}
+
+TEST(PhMeshModifiers, ATableIsAMesh) {
+  Shape shape(nullptr);
+  auto from = shape.add<PhTableMeshComponent3d>();
+  shape.drawn();
+  EXPECT_EQ(from->status().severity, PhSeverity::Info);
+  auto points = std::make_shared<PhTableResource>();
+  points->setTable("x, y, z, r\n0,0,0,1\n1,0,0,0\n0,0,1,0\n1,0,1,0\n");
+  from->setPoints(PhRef<PhTableResource>(points));
+  from->setAcross(2);
+  auto made = shape.drawn();
+  ASSERT_TRUE(made && made->isValid());
+  EXPECT_EQ(trianglesIn(made), 2u);
+  EXPECT_NEAR(made->vertices()[0].normal.y(), 1.0f, 1e-5f);
+  EXPECT_FLOAT_EQ(made->vertices()[0].color.r, 1.0f);
+  EXPECT_FLOAT_EQ(made->vertices()[1].color.r, 0.0f);
+  EXPECT_FLOAT_EQ(made->vertices()[1].color.g, 1.0f) << "no such column";
+  EXPECT_EQ(shape.drawn(), made) << "nothing changed, nothing done";
+
+  // Whoever writes to it, it is there in the next frame.
+  points->setValue(3, "x", 5.0);
+  EXPECT_FLOAT_EQ(shape.drawn()->localBounds().max.x(), 5.0f);
+
+  // Faces from another table, of three corners and of four.
+  auto faces = std::make_shared<PhTableResource>();
+  faces->setTable("a, b, c, d\n0,2,3,1\n0,2,3,\n0,2,9,\n,,,\n");
+  from->setFaces(PhRef<PhTableResource>(faces));
+  EXPECT_EQ(trianglesIn(shape.drawn()), 3u);
+  EXPECT_EQ(from->status().severity, PhSeverity::Warning);
+  from->setFaces({});
+  from->setJoin(PhTableMeshJoin::Triangles);
+  EXPECT_EQ(trianglesIn(shape.drawn()), 1u);
+  EXPECT_EQ(from->status().severity, PhSeverity::Ok);
+  from->setJoin(PhTableMeshJoin::Line);
+  EXPECT_EQ(shape.drawn()->indexCount(), 6u);
+
+  // One after it works on what it made.
+  from->setJoin(PhTableMeshJoin::Grid);
+  auto subdivide = shape.add<PhMeshSubdivideComponent3d>();
+  subdivide->setRound(false);
+  subdivide->setLevels(1);
+  EXPECT_EQ(trianglesIn(shape.drawn()), 8u);
+
+  points->setTable("name\none\n");
+  points->reset();
+  EXPECT_FALSE(shape.drawn()->isValid());
+  EXPECT_EQ(from->status().severity, PhSeverity::Error);
+}
+
+TEST(PhMeshModifiers, AMeshIsWrittenToATable) {
+  Shape shape;
+  auto deform = shape.add<PhMeshDeformComponent3d>();
+  deform->setKind(PhMeshDeformKind::Taper);
+  deform->setWidth(2.0f);
+  auto to = shape.add<PhMeshToTableComponent3d>();
+  auto points = std::make_shared<PhTableResource>();
+  auto faces = std::make_shared<PhTableResource>();
+  const std::string saved = points->table();
+  to->setPoints(PhRef<PhTableResource>(points));
+  to->setFaces(PhRef<PhTableResource>(faces));
+  const auto drawn = shape.drawn();
+  EXPECT_EQ(trianglesIn(drawn), 12u);
+  EXPECT_EQ(points->rowCount(), 8);
+  EXPECT_EQ(faces->rowCount(), 12);
+  EXPECT_EQ(points->columns().size(), 12u);
+  EXPECT_EQ(points->table(), saved) << "what it starts with is as it was";
+  const auto widest = [&] {
+    const auto x = points->numbers("x");
+    return *std::max_element(x.begin(), x.end());
+  };
+  EXPECT_NEAR(widest(), 1.0, 1e-5);
+
+  // Written when the mesh is another, and not in between.
+  uint64_t changes = points->changes();
+  shape.drawn();
+  EXPECT_EQ(points->changes(), changes);
+  points->setValue(0, "x", 9.0);
+  shape.drawn();
+  EXPECT_DOUBLE_EQ(points->value(0, "x").toReal(), 9.0) << "a graph moved it";
+  deform->setWidth(3.0f);
+  shape.drawn();
+  EXPECT_NEAR(widest(), 1.5, 1e-5);
+  points->reset();
+  shape.drawn();
+  EXPECT_EQ(points->rowCount(), 8);
+  to->setDetails(false);
+  to->setOnePerPlace(false);
+  shape.drawn();
+  EXPECT_EQ(points->columns().size(), 3u);
+  EXPECT_EQ(points->rowCount(), 24);
+
+  // Another node draws it, and this one may not: it would never be done.
+  Shape other(nullptr);
+  auto from = other.add<PhTableMeshComponent3d>();
+  from->setPoints(PhRef<PhTableResource>(points));
+  from->setFaces(PhRef<PhTableResource>(faces));
+  const auto copy = other.drawn();
+  EXPECT_EQ(trianglesIn(copy), 12u);
+  EXPECT_NEAR(copy->localBounds().max.x(), 1.5f, 1e-5f);
+  auto back = other.add<PhMeshToTableComponent3d>();
+  back->setPoints(PhRef<PhTableResource>(points));
+  changes = points->changes();
+  other.drawn();
+  other.drawn();
+  EXPECT_EQ(back->status().severity, PhSeverity::Error);
+  EXPECT_EQ(points->changes(), changes);
+  to->setFaces(PhRef<PhTableResource>(points));
+  shape.drawn();
+  EXPECT_EQ(to->status().severity, PhSeverity::Error);
 }

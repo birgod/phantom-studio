@@ -40,13 +40,38 @@ protected:
   void onStart() override;
 };
 
+// The cells of a column of a Table as they are now, as a list.
+class PH_API PhTableColumnNode : public PhGraphNode {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  PhTableColumnNode();
+  ~PhTableColumnNode() override;
+
+  PhRef<PhTableResource> table() const;
+  void setTable(PhRef<PhTableResource> table);
+  const std::string &column() const;
+  void setColumn(const std::string &column);
+  std::string columnOptions() const;
+
+  PhDiagnostic status() const;
+
+  void process() override;
+
+protected:
+  void onStart() override;
+};
+
 enum class PhTableEdit {
   SetValue, // one cell
   SetRow,   // the cells of a row
   AddRow,   // a new one, at the end
   RemoveRow,
   Clear,
-  Reset, // back at what the table starts with
+  Reset,     // back at what the table starts with
+  SetColumn, // a column, from the first row down
 };
 
 // Writes to a Table when triggered.

@@ -238,6 +238,18 @@ set_target_properties(PhMeshRebuildTest PROPERTIES
 
 ph_gtest_discover_tests(PhMeshRebuildTest)
 
+add_executable(PhMeshRowsTest ${CMAKE_CURRENT_SOURCE_DIR}/PhMeshRowsTest.cpp)
+
+target_link_libraries(PhMeshRowsTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhMeshRowsTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhMeshRowsTest)
+
 add_executable(PhMeshExtrudeTest ${CMAKE_CURRENT_SOURCE_DIR}/PhMeshExtrudeTest.cpp)
 
 target_link_libraries(PhMeshExtrudeTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
