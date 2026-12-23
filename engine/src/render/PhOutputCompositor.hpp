@@ -21,6 +21,9 @@ struct PhOutputFeed {
   float dstX = 0.0f, dstY = 0.0f, dstW = 1.0f, dstH = 1.0f;
   PhEdgeBlend blend; // soft-edge blend, applied per layer
   PhOutputSignal signal = PhOutputSignal::Picture;
+  // Whether the texture's colour is scaled by its coverage: a canvas's is, a
+  // 3D camera's picture is not.
+  bool premultiplied = true;
 };
 
 // Where a layer lands in a target, in target pixels: its dst cell, with the
@@ -53,9 +56,10 @@ public:
   // submit -- the caller owns the command buffer's fate, which is what lets a
   // window present in the same submission.
   //
-  // `output` is the signal the target carries (phOutputColorSpace). SDR is
-  // what a canvas holds, an HDR canvas toned down to it. PQ and HLG are
-  // encoded from light: an SDR canvas decoded so its white is reference
+  // `output` is the signal the target carries (phOutputColorSpace), or linear
+  // light for a float target. SDR is what a canvas holds, an HDR canvas toned
+  // down to it. Light is that of a canvas as it is, an SDR one decoded. PQ and
+  // HLG are encoded from light: an SDR canvas decoded so its white is reference
   // white, an HDR one as it is. For those the edge blend scales light rather
   // than signal, and the target wants 10 bits a channel (RGB10A2). Layers
   // add up as light where they overlap -- in a float accumulator the size of

@@ -33,6 +33,8 @@ PhCanvasEncoder::Settings settingsFor(const PhMovieFormat &format) {
   settings.bitrate = bitrateFor(format);
   settings.audioBitrate = 256'000;
   settings.keyframeInterval = 1.0;
+  settings.color = format.color;
+  settings.hdr = format.hdr;
   return settings;
 }
 
@@ -46,14 +48,14 @@ public:
     return _file.open(path, error);
   }
 
-  bool writeFrame(const uint8_t *rgba) override {
+  bool writeFrame(const uint8_t *pixels) override {
     const auto until = std::chrono::steady_clock::now() + kEncoderPatience;
     while (!_encoder.takesFrame()) {
       if (std::chrono::steady_clock::now() >= until)
         return fail("the encoder stopped");
       std::this_thread::sleep_for(std::chrono::microseconds(500));
     }
-    if (!_encoder.sendVideo(rgba, _format.width * 4, time(_frames)))
+    if (!_encoder.sendVideo(pixels, _format.width * 4, time(_frames)))
       return fail(_encoder.lastError());
     ++_frames;
     return check();
@@ -108,13 +110,22 @@ const std::vector<std::string> &PhMp4MovieCodec::extensions() const {
   return kExtensions;
 }
 
+bool PhMp4MovieCodec::accept(const std::filesystem::path &,
+                             PhMovieFormat &format, std::string &error) const {
+  if (format.alpha)
+    error = "an MP4 holds nothing see-through; .png and .exr do";
+  else if (format.width % 2 != 0 || format.height % 2 != 0)
+    error = "an MP4's width and height are even numbers";
+  else if (std::string why;
+           format.color.isHdr() &&
+           !PhCanvasEncoder::canEncodeHdr(format.width, format.height, &why))
+    error = "this machine cannot encode HDR (HEVC Main 10): " + why;
+  return error.empty();
+}
+
 std::unique_ptr<PhMovieWriter>
 PhMp4MovieCodec::create(const std::filesystem::path &path,
                         const PhMovieFormat &format, std::string &error) const {
-  if (format.width % 2 != 0 || format.height % 2 != 0) {
-    error = "an MP4's width and height are even numbers";
-    return nullptr;
-  }
   auto writer = std::make_unique<Mp4Writer>(format);
   if (!writer->open(path, error))
     return nullptr;

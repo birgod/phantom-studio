@@ -3,6 +3,7 @@
 #include "core/PhDiagnostic.hpp"
 #include "core/PhFrameRate.hpp"
 #include "reflection/PhApi.hpp"
+#include "render/PhOutputColor.hpp"
 
 #include <chrono>
 #include <cstdint>
@@ -31,6 +32,13 @@ struct PhMovieRenderSettings {
   double start = 0.0;
   double duration = 0.0;
   int bitrate = 0; // 0: suits the size and rate
+  // The signal of a movie that carries one; .exr holds light whatever this
+  // says.
+  PhOutputColor color = PhOutputColor::Sdr;
+  // Keep what shows nothing see-through: where a camera sees nothing, or a
+  // canvas whose background is. Without, that is black, or the 3D scene's
+  // clear colour.
+  bool alpha = false;
   // The longest one frame waits for what it shows.
   std::chrono::milliseconds patience{30'000};
 };

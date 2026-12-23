@@ -1029,6 +1029,8 @@ void PhScene3d::renderCameraFeeds(PhGpuCommandBuffer &commandBuffer) {
 
   for (const auto &feed : PhCameraFeed::forScene(id())) {
     PhObject *source = findObjectById(feed->cameraId());
+    if (feed->picture().background)
+      feed->texture().setClearColor(clearColor());
     // What a projector should be sent: the scene from where it stands, through
     // its lens. It is drawn by a camera outside the scene, and without the
     // light any projector throws, which here is only a preview of the real
@@ -1051,9 +1053,9 @@ void PhScene3d::renderCameraFeeds(PhGpuCommandBuffer &commandBuffer) {
     if (!camera || !camera->isEnabled() || !node ||
         !node->isActiveInHierarchy())
       continue;
-    // Not cleared to the scene's colour: a feed is a layer, and where the
-    // camera sees nothing the layers beneath show through -- as they do
-    // through a render texture, which is transparent unless told otherwise.
+    // Not cleared to the scene's colour unless asked: a feed is a layer, and
+    // where the camera sees nothing the layers beneath show through -- as they
+    // do through a render texture, which is transparent unless told otherwise.
     if (renderCameraIntoLocked(commandBuffer, *camera, feed->texture()))
       feed->markFrame();
   }

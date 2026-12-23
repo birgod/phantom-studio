@@ -11,6 +11,8 @@ class PhMp4MovieCodec : public PhMovieCodecInterface {
 public:
   const char *name() const override { return "MP4"; }
   const std::vector<std::string> &extensions() const override;
+  bool accept(const std::filesystem::path &path, PhMovieFormat &format,
+              std::string &error) const override;
   std::unique_ptr<PhMovieWriter> create(const std::filesystem::path &path,
                                         const PhMovieFormat &format,
                                         std::string &error) const override;

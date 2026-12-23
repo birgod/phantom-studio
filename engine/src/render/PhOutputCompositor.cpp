@@ -31,7 +31,9 @@ struct BlendUniform {
   float widths[4]; // L, R, T, B
   float gammas[4]; // L, R, T, B
   float signal[4]; // x = PhOutputSignal
-  float source[4]; // x = 1 when the texture holds linear light
+  // x = 1 when the texture holds linear light, y = 1 when its colour is not
+  // premultiplied
+  float source[4];
   // x = PhColorTransfer, y = PhColorPrimaries of the signal; z = 1 to leave
   // an HDR layer as light, unencoded (drawing into the accumulator).
   float output[4];
@@ -146,8 +148,8 @@ void PhOutputCompositor::Impl::drawLayers(
         {l.blend.widthL, l.blend.widthR, l.blend.widthT, l.blend.widthB},
         {l.blend.gammaL, l.blend.gammaR, l.blend.gammaT, l.blend.gammaB},
         {static_cast<float>(l.signal), 0.0f, 0.0f, 0.0f},
-        {phHoldsLinearLight(l.texture->format()) ? 1.0f : 0.0f, 0.0f, 0.0f,
-         0.0f},
+        {phHoldsLinearLight(l.texture->format()) ? 1.0f : 0.0f,
+         l.premultiplied ? 0.0f : 1.0f, 0.0f, 0.0f},
         {static_cast<float>(output.transfer),
          static_cast<float>(output.primaries),
          stage == HdrStage::Light ? 1.0f : 0.0f, 0.0f}};
@@ -350,7 +352,7 @@ bool PhOutputCompositor::render(PhGpuCommandBuffer &commandBuffer,
 
   // SDR: one render pass -- clear the target once, then draw each layer into
   // its own aspect-fit viewport cell with crop + edge blend in the shader.
-  if (!output.isHdr()) {
+  if (output.transfer == PhColorTransfer::Sdr) {
     for (const auto &l : layers)
       drawn.push_back(&l);
     PhGpuColorTargetInfo color;
@@ -366,8 +368,8 @@ bool PhOutputCompositor::render(PhGpuCommandBuffer &commandBuffer,
     return true;
   }
 
-  // HDR: the layers' light is added up first, over the clear colour's, and
-  // encoded once -- so overlapping edge blends sum as the light of two
+  // HDR or light: the layers' light is added up first, over the clear colour's,
+  // and encoded once -- so overlapping edge blends sum as the light of two
   // projectors does. A key is coverage, not light, and is drawn after.
   const std::shared_ptr<PhGpuTexture> accumulator = _impl->ensureAccumulator(
       device, static_cast<uint32_t>(tw), static_cast<uint32_t>(th));

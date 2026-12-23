@@ -21,9 +21,10 @@
 //                                          runs on its own, and stop
 //                  [--render <file>]       draw the show into a movie,
 //                                          every frame of it however long that
-//                                          takes, and stop: .mp4, or .png for
-//                                          numbered pictures (shot.####.png)
-//                                          and a .wav. With it:
+//                                          takes, and stop: .mp4, or .png or
+//                                          .exr (linear light) for numbered
+//                                          pictures (shot.####.png) and a .wav.
+//                                          With it:
 //                    --duration <seconds>  how long (needed)
 //                    [--from <seconds>]    where in the show it begins
 //                    [--view <name>]       the canvas or camera (default: the
@@ -33,6 +34,9 @@
 //                    [--fps <rate>]        60, 59.94, 60000/1001 (default: the
 //                                          scene's)
 //                    [--bitrate <Mbps>]
+//                    [--color sdr|pq|hlg]  what an .mp4 carries (default: sdr)
+//                    [--alpha]             keep what shows nothing see-through
+//                                          (.png, .exr)
 //   PhantomRuntime --install-plugin <file.phplugin>...
 //                                          into this machine's plugins (the
 //                                          user folder), and stop: where no
@@ -111,7 +115,8 @@ void printUsage() {
       "                      [--render <file> --duration <seconds>\n"
       "                       [--from <seconds>] [--view <canvas or camera>]\n"
       "                       [--size <w>x<h>] [--fps <rate>] "
-      "[--bitrate <Mbps>]]\n"
+      "[--bitrate <Mbps>]\n"
+      "                       [--color sdr|pq|hlg] [--alpha]]\n"
       "       PhantomRuntime --install-plugin <file.phplugin>...\n"
       "                      [--user-dir <folder>] [--headless]\n");
 }
@@ -187,7 +192,23 @@ bool parse(int argc, char *argv[], Arguments &out) {
                      argv[i]);
         return false;
       }
-    } else if (argument == "--install-plugin" && i + 1 < argc)
+    } else if (argument == "--color" && i + 1 < argc) {
+      const std::string color = argv[++i];
+      if (color == "sdr")
+        out.render.color = PhOutputColor::Sdr;
+      else if (color == "pq")
+        out.render.color = PhOutputColor::Pq;
+      else if (color == "hlg")
+        out.render.color = PhOutputColor::Hlg;
+      else {
+        std::fprintf(stderr,
+                     "PhantomRuntime: --color is sdr, pq or hlg, not '%s'\n",
+                     color.c_str());
+        return false;
+      }
+    } else if (argument == "--alpha")
+      out.render.alpha = true;
+    else if (argument == "--install-plugin" && i + 1 < argc)
       out.installs.push_back(argv[++i]);
     else if (argument == "--disable-plugin" && i + 1 < argc)
       out.engine.disabledPlugins.push_back(argv[++i]);

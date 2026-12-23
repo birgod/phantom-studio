@@ -1,8 +1,10 @@
 #include "codec/movie/impl/PhImageSequenceCodec.hpp"
 
 #include "codec/PhCodecs.hpp"
+#include "codec/image/impl/PhExrWriter.hpp"
 #include "core/PhByteArray.hpp"
 #include "core/PhImage.hpp"
+#include "core/PhString.hpp"
 #include "os/PhFilePath.hpp"
 #include "reflection/PhReflection.hpp"
 
@@ -89,6 +91,48 @@ private:
   uint64_t _bytes = 0;
 };
 
+// Whatever the picture is written as, on a thread of its own: empty, or why it
+// was not.
+std::string writePng(const std::string &name, const PhMovieFormat &format,
+                     const std::vector<uint8_t> &pixels) {
+  const size_t count = pixels.size() / 4;
+  PhImage image(format.width, format.height,
+                format.alpha ? PhPixelFormat::RGBA8 : PhPixelFormat::RGB8);
+  const uint8_t *in = pixels.data();
+  uint8_t *out = image.data();
+  if (format.alpha) {
+    for (size_t i = 0; i < count; ++i, in += 4, out += 4) {
+      const int alpha = in[3];
+      for (int c = 0; c < 3; ++c)
+        out[c] = static_cast<uint8_t>(
+            alpha == 0 ? 0 : std::min(255, (in[c] * 255 + alpha / 2) / alpha));
+      out[3] = in[3];
+    }
+  } else {
+    for (size_t i = 0; i < count; ++i, in += 4, out += 3)
+      std::memcpy(out, in, 3);
+  }
+  return PhWriteImage(name, image) ? "" : "cannot write " + name;
+}
+
+std::string writeExr(const std::string &name, const PhMovieFormat &format,
+                     const std::vector<uint8_t> &pixels) {
+  const PhByteArray bytes =
+      phEncodeExr({pixels.data(), format.width, format.height, format.alpha,
+                   format.frameRate});
+  std::ofstream file(PhFilePath::fromUtf8(name),
+                     std::ios::binary | std::ios::trunc);
+  file.write(reinterpret_cast<const char *>(bytes.data()),
+             static_cast<std::streamsize>(bytes.size()));
+  file.close();
+  return bytes.size() > 0 && !file.fail() ? "" : "cannot write " + name;
+}
+
+bool isExr(const fs::path &path) {
+  return PhString::equalsIgnoreCase(PhFilePath::toUtf8(path.extension()),
+                                    ".exr");
+}
+
 class ImageSequenceWriter : public PhMovieWriter {
 public:
   ImageSequenceWriter(fs::path path, const PhMovieFormat &format)
@@ -102,24 +146,22 @@ public:
     return false;
   }
 
-  bool writeFrame(const uint8_t *rgba) override {
+  bool writeFrame(const uint8_t *pixels) override {
     // Compressing is most of the work, and each picture stands alone.
     while (_writing.size() >= std::max(1u, std::thread::hardware_concurrency()))
       settleOne();
     if (!_error.empty())
       return false;
-    PhImage image(_format.width, _format.height, PhPixelFormat::RGB8);
-    const size_t pixels = static_cast<size_t>(_format.width) *
-                          static_cast<size_t>(_format.height);
-    uint8_t *out = image.data();
-    for (size_t i = 0; i < pixels; ++i, out += 3, rgba += 4)
-      std::memcpy(out, rgba, 3);
-    const fs::path path = PhImageSequenceCodec::framePath(_path, _number++);
-    _writing.push_back(std::async(
-        std::launch::async, [path, image = std::move(image)]() -> std::string {
-          const std::string name = PhFilePath::toUtf8(path);
-          return PhWriteImage(name, image) ? "" : "cannot write " + name;
-        }));
+    const size_t size =
+        static_cast<size_t>(_format.width) *
+        static_cast<size_t>(_format.height) *
+        static_cast<size_t>(phMovieBytesPerPixel(_format.color));
+    std::vector<uint8_t> picture(pixels, pixels + size);
+    std::string name =
+        PhFilePath::toUtf8(PhImageSequenceCodec::framePath(_path, _number++));
+    _writing.push_back(
+        std::async(std::launch::async, isExr(_path) ? writeExr : writePng,
+                   std::move(name), _format, std::move(picture)));
     return true;
   }
 
@@ -157,8 +199,20 @@ private:
 } // namespace
 
 const std::vector<std::string> &PhImageSequenceCodec::extensions() const {
-  static const std::vector<std::string> kExtensions{"png"};
+  static const std::vector<std::string> kExtensions{"png", "exr"};
   return kExtensions;
+}
+
+bool PhImageSequenceCodec::accept(const fs::path &path, PhMovieFormat &format,
+                                  std::string &error) const {
+  if (format.color.isHdr()) {
+    error = isExr(path) ? "an .exr holds light, not a PQ or HLG signal"
+                        : "a .png is SDR; .exr holds light brighter than white";
+    return false;
+  }
+  if (isExr(path))
+    format.color = {PhColorPrimaries::BT709, PhColorTransfer::Linear};
+  return true;
 }
 
 fs::path PhImageSequenceCodec::framePath(const fs::path &path, int64_t number) {

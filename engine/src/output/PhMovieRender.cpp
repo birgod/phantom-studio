@@ -66,7 +66,8 @@ public:
       return false;
     }
     std::string main;
-    if (auto *scene3d = dynamic_cast<PhScene3d *>(&scene); scene3d)
+    auto *scene3d = dynamic_cast<PhScene3d *>(&scene);
+    if (scene3d)
       if (const auto *camera = scene3d->runtimeCamera())
         main = camera->id();
     const auto cameras = PhCameraFeed::availableCameras();
@@ -82,6 +83,7 @@ public:
     }
     if (!found)
       return false;
+    _is3d = scene3d != nullptr;
     _sceneId = scene.id();
     _cameraId = found->cameraId;
     _width = found->width;
@@ -94,10 +96,18 @@ public:
 
   // From here on, drawn at this size: a camera has none of its own. The scene
   // draws a feed in its step.
-  void open(int width, int height) {
-    if (!_canvas)
-      _feed = PhCameraFeed::acquire(_sceneId, _cameraId, width, height);
+  void open(const PhMovieFormat &format) {
+    if (_canvas)
+      return;
+    PhCameraFeedPicture picture;
+    picture.background = !format.alpha;
+    picture.light = _is3d && format.color.transfer != PhColorTransfer::Sdr;
+    _feed = PhCameraFeed::acquire(_sceneId, _cameraId, format.width,
+                                  format.height, picture);
   }
+
+  // A 2D scene blends onto its background, which scales the colour.
+  bool isPremultiplied() const { return !_is3d; }
 
   // As the last step left it. Under the GPU lock.
   PhGpuTexture *picture(PhGpuDevice &device) {
@@ -119,6 +129,7 @@ private:
   PhSceneComposite *_composite = nullptr;
   PhCanvasLayerComponent *_canvas = nullptr;
   std::shared_ptr<PhGpuTexture> _drawn;
+  bool _is3d = false;
   std::string _sceneId;
   std::string _cameraId;
   std::shared_ptr<PhCameraFeed> _feed;
@@ -129,17 +140,23 @@ private:
 // The picture in memory, fitted into the movie's size.
 class Reader {
 public:
-  std::string open(PhGpuDevice &device, int width, int height) {
+  std::string open(PhGpuDevice &device, const PhMovieFormat &format) {
+    _color = format.color;
+    _alpha = format.alpha;
     _surface = device.newTexture();
-    _surface->setFormat(PhGpuTextureFormat::RGBA8);
-    _surface->setSize(static_cast<uint32_t>(width),
-                      static_cast<uint32_t>(height));
+    _surface->setFormat(_color.isHdr() ? PhGpuTextureFormat::RGB10A2
+                        : _color.transfer == PhColorTransfer::Linear
+                            ? PhGpuTextureFormat::RGBA16F
+                            : PhGpuTextureFormat::RGBA8);
+    _surface->setSize(static_cast<uint32_t>(format.width),
+                      static_cast<uint32_t>(format.height));
     _surface->setUsage(PhGpuTextureUsage::ColorTarget |
                        PhGpuTextureUsage::Sampler);
     if (!_surface->create())
       return "no GPU memory for the picture";
-    _pixels.resize(static_cast<size_t>(width) * static_cast<size_t>(height) *
-                   4);
+    _pixels.resize(static_cast<size_t>(format.width) *
+                   static_cast<size_t>(format.height) *
+                   static_cast<size_t>(phMovieBytesPerPixel(_color)));
     return {};
   }
 
@@ -151,15 +168,35 @@ public:
       return nullptr;
     PhOutputFeed feed;
     feed.texture = picture;
-    if (!_compositor.render(*cb, *_surface, {feed}) ||
+    feed.premultiplied = view.isPremultiplied();
+    const PhColor nothing(0.0f, 0.0f, 0.0f, _alpha ? 0.0f : 1.0f);
+    if (!_compositor.render(*cb, *_surface, {feed}, nothing, _color) ||
         !_surface->download(*cb, _pixels.data()))
       return nullptr;
     return _pixels.data();
   }
 
+  // Whether anything in the picture read last is see-through.
+  bool isSeeThrough() const {
+    const size_t pixel = static_cast<size_t>(phMovieBytesPerPixel(_color));
+    if (pixel == 4) {
+      for (size_t i = 3; i < _pixels.size(); i += pixel)
+        if (_pixels[i] != 255)
+          return true;
+      return false;
+    }
+    constexpr uint8_t kOne = 0x3c; // the high byte of a half's 1.0
+    for (size_t i = 7; i < _pixels.size(); i += pixel)
+      if (_pixels[i] < kOne)
+        return true;
+    return false;
+  }
+
 private:
   std::unique_ptr<PhGpuTexture> _surface;
   PhOutputCompositor _compositor;
+  PhColorSpace _color;
+  bool _alpha = false;
   std::vector<uint8_t> _pixels;
 };
 
@@ -208,7 +245,8 @@ PhDiagnostic phRenderMovie(
   auto &audio = engine.getSubsystem<PhAudioServer>();
   auto *device = engine.getSubsystem<PhGpuServer>().device();
   const auto failed = [](const std::string &why) {
-    return PhDiagnostic::error("Cannot render: " + why + ".");
+    return PhDiagnostic::error("Cannot render: " + why +
+                               (why.ends_with('.') ? "" : "."));
   };
   if (scenes.threadsScenes())
     return failed("the scenes run on threads of their own");
@@ -267,6 +305,8 @@ PhDiagnostic phRenderMovie(
   format.height = settings.height > 0 ? settings.height : view.height();
   format.frameRate = settings.frameRate.value_or(shown.targetFrameRatio());
   format.bitrate = settings.bitrate;
+  format.color = phOutputColorSpace(settings.color);
+  format.alpha = settings.alpha;
   if (format.width <= 0 || format.height <= 0)
     return failed("the picture has no size");
   if (format.frameRate.numerator <= 0 || format.frameRate.denominator <= 0)
@@ -276,10 +316,11 @@ PhDiagnostic phRenderMovie(
   if (frames <= 0)
     return failed("there is nothing to render: give it a duration");
   format.firstFrame = first;
+  if (std::string why; !codec->accept(path, format, why))
+    return failed(why);
 
   Reader reader;
-  if (const std::string why = reader.open(*device, format.width, format.height);
-      !why.empty())
+  if (const std::string why = reader.open(*device, format); !why.empty())
     return failed(why);
 
   for (const auto &runtime : runtimes)
@@ -291,12 +332,13 @@ PhDiagnostic phRenderMovie(
   std::string error;
   int64_t written = 0;
   bool stopped = false;
+  bool seeThrough = false;
   for (int64_t frame = 0; frame < first + frames && !stopped; ++frame) {
     // The first step is a frame long too, as it is in real time.
     PhShowClock::drive(elapsed(frame + 1, format.frameRate, 1'000'000'000));
     const bool wanted = frame >= first;
     if (frame == first)
-      view.open(format.width, format.height);
+      view.open(format);
     step(engine, resources);
 
     if (wanted) {
@@ -316,6 +358,7 @@ PhDiagnostic phRenderMovie(
         error = "the picture could not be drawn";
         break;
       }
+      seeThrough = seeThrough || (format.alpha && reader.isSeeThrough());
       if (!writer->writeFrame(pixels)) {
         error = writer->error();
         break;
@@ -365,7 +408,10 @@ PhDiagnostic phRenderMovie(
   if (!live.empty())
     text += " What came from live inputs is not of the frames' moments: " +
             joined(live) + ".";
-  return late.empty() && live.empty() && !stopped
+  const bool opaque = format.alpha && !seeThrough;
+  if (opaque)
+    text += " Nothing in it is see-through: the background covers all of it.";
+  return late.empty() && live.empty() && !stopped && !opaque
              ? PhDiagnostic::ok(std::move(text))
              : PhDiagnostic::warning(std::move(text));
 }

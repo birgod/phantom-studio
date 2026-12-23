@@ -43,19 +43,23 @@ struct PhCameraFeed::Impl {
   std::string cameraId;
   int width = 0;
   int height = 0;
+  PhCameraFeedPicture picture;
   PhLease<PhRenderTextureResource> texture;
   std::atomic<uint64_t> frames{0};
 };
 
 PhCameraFeed::PhCameraFeed(std::string sceneId, std::string cameraId, int width,
-                           int height)
+                           int height, PhCameraFeedPicture picture)
     : _impl(std::make_unique<Impl>()) {
   _impl->sceneId = std::move(sceneId);
   _impl->cameraId = std::move(cameraId);
   _impl->width = width;
   _impl->height = height;
+  _impl->picture = picture;
   auto texture = std::make_shared<PhRenderTextureResource>();
   texture->setSize(width, height);
+  if (picture.light)
+    texture->setFormat(PhRenderTextureFormat::RGBA16F);
   _impl->texture = PhLease(std::move(texture));
 }
 
@@ -67,6 +71,7 @@ const std::string &PhCameraFeed::sceneId() const { return _impl->sceneId; }
 const std::string &PhCameraFeed::cameraId() const { return _impl->cameraId; }
 int PhCameraFeed::width() const { return _impl->width; }
 int PhCameraFeed::height() const { return _impl->height; }
+PhCameraFeedPicture PhCameraFeed::picture() const { return _impl->picture; }
 
 PhRenderTextureResource &PhCameraFeed::texture() const {
   return *_impl->texture;
@@ -76,9 +81,9 @@ bool PhCameraFeed::hasFrame() const { return _impl->frames.load() > 0; }
 void PhCameraFeed::markFrame() { ++_impl->frames; }
 uint64_t PhCameraFeed::frameCount() const { return _impl->frames.load(); }
 
-std::shared_ptr<PhCameraFeed> PhCameraFeed::acquire(const std::string &sceneId,
-                                                    const std::string &cameraId,
-                                                    int width, int height) {
+std::shared_ptr<PhCameraFeed>
+PhCameraFeed::acquire(const std::string &sceneId, const std::string &cameraId,
+                      int width, int height, PhCameraFeedPicture picture) {
   if (sceneId.empty() || cameraId.empty() || width <= 0 || height <= 0)
     return nullptr;
   auto &reg = registry();
@@ -87,9 +92,11 @@ std::shared_ptr<PhCameraFeed> PhCameraFeed::acquire(const std::string &sceneId,
   for (const auto &weak : reg.feeds)
     if (auto feed = weak.lock();
         feed && feed->sceneId() == sceneId && feed->cameraId() == cameraId &&
-        feed->width() == width && feed->height() == height)
+        feed->width() == width && feed->height() == height &&
+        feed->picture() == picture)
       return feed;
-  auto feed = std::make_shared<PhCameraFeed>(sceneId, cameraId, width, height);
+  auto feed =
+      std::make_shared<PhCameraFeed>(sceneId, cameraId, width, height, picture);
   reg.feeds.push_back(feed);
   return feed;
 }

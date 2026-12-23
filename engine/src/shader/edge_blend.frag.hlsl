@@ -10,10 +10,12 @@ cbuffer BlendBlock : register(b0, space3)
     float4 gammas; // L, R, T, B ramp gammas
     float4 signal; // x = PhOutputSignal: 0 picture, 1 fill, 2 unshaped fill, 3 key
     // x: 1 when the texture holds linear light (an HDR scene's canvas). An SDR
-    // output gets that toned down and encoded first.
+    // output gets that toned down and encoded first. y: 1 when the texture's
+    // colour is not premultiplied.
     float4 source;
     // What the output carries: x = transfer (PH_TRANSFER_*), y = primaries.
-    // SDR is the signal as a canvas holds it; PQ and HLG are encoded here.
+    // SDR is the signal as a canvas holds it; PQ and HLG are encoded here, and
+    // linear light is left as it is.
     // z: 1 to leave an HDR layer as light -- drawn into the compositor's
     // float accumulator, which is encoded once all the layers are in it.
     float4 output;
@@ -66,6 +68,8 @@ float4 toHdr(float4 texColor, float factor, int mode)
 float4 main(Input input) : SV_Target
 {
     float4 texColor = colorMap.Sample(colorSmp, input.texCoord);
+    if (source.y > 0.5)
+        texColor.rgb *= saturate(texColor.a);
     float factor = phEdgeBlend(input.blendCoord, widths, gammas);
     int mode = (int)signal.x;
     if ((int)output.x != PH_TRANSFER_SDR)

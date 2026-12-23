@@ -3,13 +3,18 @@
 #include "PhEngine.hpp"
 #include "audio/device/PhAudioServer.hpp"
 #include "codec/PhCodecs.hpp"
+#include "codec/image/impl/PhExrWriter.hpp"
 #include "codec/movie/impl/PhImageSequenceCodec.hpp"
+#include "core/PhImage.hpp"
 #include "core/PhShowClock.hpp"
 #include "gpu/PhGpuServer.hpp"
 #include "os/PhFilePath.hpp"
 #include "resource/PhResourceServer.hpp"
 #include "resource/audio/PhAudioClipResource.hpp"
 #include "resource/particle/PhParticleResource.hpp"
+#include "scene/3d/PhNode3d.hpp"
+#include "scene/3d/PhScene3d.hpp"
+#include "scene/3d/components/PhCameraComponent3d.hpp"
 #include "scene/PhSceneServer.hpp"
 #include "scene/composite/PhLayer.hpp"
 #include "scene/composite/PhLayerComponent.hpp"
@@ -25,6 +30,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -32,7 +38,9 @@
 #include <thread>
 #include <vector>
 
+#include <Eigen/Core>
 #include <gtest/gtest.h>
+#include <miniz.h>
 
 using namespace std::chrono_literals;
 
@@ -54,11 +62,18 @@ public:
   mutable Written written;
   std::chrono::milliseconds delay{0};
   size_t failsAt = SIZE_MAX;
+  bool light = false; // what it asks its pictures as
 
   const char *name() const override { return "Memory"; }
   const std::vector<std::string> &extensions() const override {
     static const std::vector<std::string> kExtensions{"memory"};
     return kExtensions;
+  }
+  bool accept(const std::filesystem::path &, PhMovieFormat &format,
+              std::string &) const override {
+    if (light)
+      format.color.transfer = PhColorTransfer::Linear;
+    return true;
   }
   std::unique_ptr<PhMovieWriter> create(const std::filesystem::path &,
                                         const PhMovieFormat &format,
@@ -77,8 +92,9 @@ private:
       auto &written = _codec.written;
       if (written.frames.size() >= _codec.failsAt)
         return false;
-      written.frames.emplace_back(rgba, rgba + size_t(written.format.width) *
-                                                   written.format.height * 4);
+      written.frames.emplace_back(
+          rgba, rgba + size_t(written.format.width) * written.format.height *
+                           phMovieBytesPerPixel(written.format.color));
       return true;
     }
     bool writeSound(const float *samples, int frames) override {
@@ -165,6 +181,18 @@ protected:
     canvasLayer->addChild(std::make_unique<PhLayer>("Rain"))
         ->addComponent(emitter);
     kept.push_back(asset);
+  }
+
+  // A box over the left half of the canvas.
+  void addBox(const PhColor &color, float opacity) {
+    auto *box = canvasLayer->addChild(std::make_unique<PhLayer>("Half"));
+    box->setSize({float(kSize) / 2, float(kSize)});
+    box->setPosition({-float(kSize) / 4, 0.0f});
+    box->setOpacity(opacity);
+    auto fill = std::make_shared<PhSolidColorLayerComponent>();
+    fill->setColor(color);
+    box->addComponent(fill);
+    box->addComponent(std::make_shared<PhRendererLayerComponent>());
   }
 
   // A player of silence with one click in it, `at` seconds in.
@@ -342,6 +370,115 @@ TEST_F(PhMovieRenderTest, ATimelineWithinAnotherIsInItsPlace) {
   EXPECT_NEAR(clickAt(), 0.5, 0.002);
 }
 
+// One channel of the pixel at x in the middle row of a picture of halves.
+float lightAt(const std::vector<uint8_t> &frame, int x, int channel) {
+  uint16_t bits = 0;
+  std::memcpy(&bits,
+              frame.data() + (size_t(kSize / 2) * kSize + size_t(x)) * 8 +
+                  channel * 2,
+              2);
+  return float(Eigen::numext::bit_cast<Eigen::half>(bits));
+}
+
+TEST_F(PhMovieRenderTest, LightIsWhatTheColoursStandFor) {
+  codec->light = true;
+  addBox(PhColor(0.5f, 1.0f, 0.0f, 1.0f), 1.0f);
+  for (const auto mode : {PhSceneColorMode::Sdr, PhSceneColorMode::Hdr}) {
+    if (mode == PhSceneColorMode::Hdr) {
+      TearDown();
+      SetUp();
+      codec->light = true;
+      addBox(PhColor(0.5f, 1.0f, 0.0f, 1.0f), 1.0f);
+    }
+    scene->setColorMode(mode);
+    settings.duration = 0.1;
+    const PhDiagnostic result = phRenderMovie(settings);
+    ASSERT_EQ(result.severity, PhSeverity::Ok) << result.message;
+    const auto &frame = codec->written.frames.back();
+    ASSERT_EQ(frame.size(), size_t(kSize) * kSize * 8);
+    EXPECT_NEAR(lightAt(frame, 10, 0), std::pow(0.5f, 2.2f), 0.004f);
+    EXPECT_NEAR(lightAt(frame, 10, 1), 1.0f, 0.002f);
+    EXPECT_NEAR(lightAt(frame, 10, 2), 0.0f, 0.001f);
+    EXPECT_EQ(lightAt(frame, 50, 1), 0.0f);
+  }
+}
+
+TEST_F(PhMovieRenderTest, WhatShowsNothingIsSeeThrough) {
+  addBox(PhColor(1.0f, 0.5f, 0.0f, 1.0f), 0.5f);
+  const auto folder = phTestFile("logo.png").parent_path() / "logo";
+  settings.file = PhFilePath::toUtf8(folder / "logo.##.png");
+  settings.duration = 0.1;
+  settings.alpha = true;
+  // The canvas's own background is opaque, which is said.
+  PhDiagnostic result = phRenderMovie(settings);
+  EXPECT_EQ(result.severity, PhSeverity::Warning);
+  EXPECT_NE(result.message.find("Nothing in it is see-through"),
+            std::string::npos)
+      << result.message;
+
+  TearDown();
+  SetUp();
+  addBox(PhColor(1.0f, 0.5f, 0.0f, 1.0f), 0.5f);
+  canvasLayer->getComponent<PhCanvasLayerComponent>()->setBackgroundColor(
+      PhColor(0.0f, 0.0f, 0.0f, 0.0f));
+  settings.file = PhFilePath::toUtf8(folder / "logo.##.png");
+  settings.duration = 0.1;
+  settings.alpha = true;
+  result = phRenderMovie(settings);
+  EXPECT_EQ(result.severity, PhSeverity::Ok) << result.message;
+  PhImage image;
+  ASSERT_TRUE(PhReadImage(PhFilePath::toUtf8(folder / "logo.02.png"), image));
+  ASSERT_EQ(image.format(), PhPixelFormat::RGBA8);
+  const uint8_t *box = image.data() + (size_t(kSize / 2) * kSize + 10) * 4;
+  // The box's own colour, not darkened by how much of it there is.
+  EXPECT_NEAR(box[0], 255, 1);
+  EXPECT_NEAR(box[1], 128, 2);
+  EXPECT_NEAR(box[3], 128, 1);
+  const uint8_t *nothing = image.data() + (size_t(kSize / 2) * kSize + 50) * 4;
+  EXPECT_EQ(nothing[3], 0);
+}
+
+TEST_F(PhMovieRenderTest, ACameraHasItsScenesBackgroundOrNone) {
+  constexpr const char *kRoom = "scenes/room.scene";
+  auto &scenes = PhEngine::instance().getSubsystem<PhSceneServer>();
+  auto room = std::make_shared<PhScene3d>();
+  room->setClearColor(PhColor(0.0f, 1.0f, 0.0f, 1.0f));
+  room->rootNode()
+      ->addChild(std::make_unique<PhNode3d>("Eye"))
+      ->addComponent(std::make_shared<PhCameraComponent3d>());
+  ASSERT_TRUE(scenes.registerScene(kRoom, room));
+  settings.scenes = {kRoom};
+  settings.width = settings.height = kSize;
+  settings.duration = 0.1;
+  PhDiagnostic result = phRenderMovie(settings);
+  EXPECT_EQ(result.severity, PhSeverity::Ok) << result.message;
+  ASSERT_FALSE(codec->written.frames.empty());
+  // Past the tone curve, which it goes through with the rest.
+  EXPECT_GT(codec->written.frames.back()[1], 200);
+  EXPECT_LT(codec->written.frames.back()[0], 5);
+  scenes.unregisterScene(kRoom);
+
+  TearDown();
+  SetUp();
+  room = std::make_shared<PhScene3d>();
+  room->setClearColor(PhColor(0.0f, 1.0f, 0.0f, 1.0f));
+  room->rootNode()
+      ->addChild(std::make_unique<PhNode3d>("Eye"))
+      ->addComponent(std::make_shared<PhCameraComponent3d>());
+  auto &again = PhEngine::instance().getSubsystem<PhSceneServer>();
+  ASSERT_TRUE(again.registerScene(kRoom, room));
+  settings.scenes = {kRoom};
+  settings.duration = 0.1;
+  settings.alpha = true;
+  codec->light = true;
+  result = phRenderMovie(settings);
+  EXPECT_EQ(result.severity, PhSeverity::Ok) << result.message;
+  ASSERT_FALSE(codec->written.frames.empty());
+  EXPECT_EQ(lightAt(codec->written.frames.back(), 10, 1), 0.0f);
+  EXPECT_EQ(lightAt(codec->written.frames.back(), 10, 3), 0.0f);
+  again.unregisterScene(kRoom);
+}
+
 TEST_F(PhMovieRenderTest, StoppedItEndsThere) {
   const PhDiagnostic result =
       phRenderMovie(settings, [](const PhMovieRenderProgress &progress) {
@@ -378,6 +515,11 @@ TEST_F(PhMovieRenderTest, WhatCannotBeRenderedSaysWhy) {
   EXPECT_NE(
       why([](auto &s) { s.view = "Nope"; }).find("no canvas or camera 'Nope'"),
       std::string::npos);
+  EXPECT_NE(why([](auto &s) {
+              s.file = "show.png";
+              s.color = PhOutputColor::Pq;
+            }).find(".png is SDR"),
+            std::string::npos);
   EXPECT_NE(why([](auto &s) { s.scenes.clear(); }).find("no scene"),
             std::string::npos);
 }
@@ -419,3 +561,74 @@ TEST(PhImageSequenceCodecTest, NamesItsFiles) {
 }
 
 } // namespace
+
+// Read back as a reader of the format does: every half where it was.
+TEST(PhExrWriterTest, HoldsEveryHalf) {
+  constexpr int kWidth = 37;
+  constexpr int kHeight = 35; // two whole blocks and a part of one
+  std::vector<uint16_t> pixels(size_t(kWidth) * kHeight * 4);
+  uint32_t noise = 1;
+  for (size_t i = 0; i < pixels.size(); ++i) {
+    noise = noise * 1664525u + 1013904223u;
+    // Noise, which does not get smaller, below lines that do.
+    pixels[i] = i < pixels.size() / 2 ? uint16_t(0x3c00 + i % 4)
+                                      : uint16_t(noise >> 18);
+  }
+  const PhByteArray file =
+      phEncodeExr({reinterpret_cast<const uint8_t *>(pixels.data()),
+                   kWidth,
+                   kHeight,
+                   true,
+                   {24, 1}});
+  const uint8_t *data = file.data();
+  const auto number = [&](size_t at) {
+    int32_t value = 0;
+    std::memcpy(&value, data + at, 4);
+    return value;
+  };
+  ASSERT_GT(file.size(), 8u);
+  EXPECT_EQ(number(0), 20000630);
+  // Over the attributes: a name, a type, a size and that much.
+  size_t at = 8;
+  while (data[at] != 0) {
+    at += std::strlen(reinterpret_cast<const char *>(data + at)) + 1;
+    at += std::strlen(reinterpret_cast<const char *>(data + at)) + 1;
+    at += 4 + size_t(number(at));
+    ASSERT_LT(at, file.size());
+  }
+  ++at;
+  constexpr int kLine = kWidth * 4 * 2;
+  for (int block = 0; block < 3; ++block) {
+    const size_t chunk = size_t(number(at + size_t(block) * 8));
+    const int first = number(chunk);
+    const int size = number(chunk + 4);
+    EXPECT_EQ(first, block * 16);
+    const int lines = std::min(16, kHeight - first);
+    std::vector<uint8_t> raw(size_t(lines) * kLine);
+    if (size_t(size) == raw.size()) {
+      std::memcpy(raw.data(), data + chunk + 8, raw.size());
+    } else {
+      std::vector<uint8_t> prepared(raw.size());
+      mz_ulong length = mz_ulong(prepared.size());
+      ASSERT_EQ(mz_uncompress(prepared.data(), &length, data + chunk + 8,
+                              mz_ulong(size)),
+                MZ_OK);
+      ASSERT_EQ(length, prepared.size());
+      for (size_t i = 1; i < prepared.size(); ++i)
+        prepared[i] = uint8_t(prepared[i - 1] + prepared[i] - 128);
+      const size_t half = (raw.size() + 1) / 2;
+      for (size_t i = 0; i < raw.size(); ++i)
+        raw[i] = prepared[(i & 1 ? half : 0) + i / 2];
+    }
+    for (int y = 0; y < lines; ++y)
+      for (int c = 0; c < 4; ++c)
+        for (int x = 0; x < kWidth; ++x) {
+          uint16_t value = 0;
+          std::memcpy(&value, &raw[size_t(y) * kLine + (c * kWidth + x) * 2],
+                      2);
+          // A, B, G, R.
+          ASSERT_EQ(value,
+                    pixels[(size_t(first + y) * kWidth + x) * 4 + (3 - c)]);
+        }
+  }
+}

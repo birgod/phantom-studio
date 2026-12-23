@@ -558,9 +558,15 @@ TEST_F(PhantomMovieFileTest, ARenderedShowIsAMovieWithEveryFrame) {
     EXPECT_NEAR(movie.levels[i], 40 + int(i % 50) * 4, 10) << i;
 
   format.width = 321;
-  EXPECT_EQ(PhMp4MovieCodec().create(_directory / "odd.mp4", format, error),
-            nullptr);
-  EXPECT_NE(error.find("even"), std::string::npos);
+  EXPECT_FALSE(PhMp4MovieCodec().accept(_directory / "odd.mp4", format, error));
+  EXPECT_NE(error.find("even"), std::string::npos) << error;
+
+  format.width = 320;
+  format.alpha = true;
+  error.clear();
+  EXPECT_FALSE(
+      PhMp4MovieCodec().accept(_directory / "logo.mp4", format, error));
+  EXPECT_NE(error.find("see-through"), std::string::npos) << error;
 }
 
 // A movie with sound played in a scene that is rendered: each frame has the

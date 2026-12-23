@@ -28,6 +28,17 @@ struct PH_API PhCameraFeedSource {
   bool pointable = false;
 };
 
+// What of a camera's picture a feed holds.
+struct PhCameraFeedPicture {
+  // A 3D scene's clear colour where the camera sees nothing, which is see-
+  // through otherwise. A 2D camera has a background of its own.
+  bool background = false;
+  // Linear light in floats, of a 3D camera, rather than an SDR signal.
+  bool light = false;
+
+  bool operator==(const PhCameraFeedPicture &) const = default;
+};
+
 /**
  * @brief A camera's picture, asked for from outside its scene
  *
@@ -54,8 +65,8 @@ private:
   std::unique_ptr<Impl> _impl;
 
 public:
-  PhCameraFeed(std::string sceneId, std::string cameraId, int width,
-               int height);
+  PhCameraFeed(std::string sceneId, std::string cameraId, int width, int height,
+               PhCameraFeedPicture picture = {});
   ~PhCameraFeed();
 
   PhCameraFeed(const PhCameraFeed &) = delete;
@@ -66,6 +77,7 @@ public:
   const std::string &cameraId() const;
   int width() const;
   int height() const;
+  PhCameraFeedPicture picture() const;
 
   // Drawn into by the camera's scene, shown by whoever holds the feed. Enabled
   // for as long as the feed exists.
@@ -81,9 +93,9 @@ public:
 
   // The feed for this camera at this size: an existing one when somebody
   // already asked for the same, a new one otherwise. Any thread.
-  static std::shared_ptr<PhCameraFeed> acquire(const std::string &sceneId,
-                                               const std::string &cameraId,
-                                               int width, int height);
+  static std::shared_ptr<PhCameraFeed>
+  acquire(const std::string &sceneId, const std::string &cameraId, int width,
+          int height, PhCameraFeedPicture picture = {});
   // The feeds still held that this scene has to draw. Any thread.
   static std::vector<std::shared_ptr<PhCameraFeed>>
   forScene(const std::string &sceneId);

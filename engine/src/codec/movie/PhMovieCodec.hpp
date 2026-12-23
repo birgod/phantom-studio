@@ -1,6 +1,8 @@
 #pragma once
 
+#include "core/PhColorSpace.hpp"
 #include "core/PhFrameRate.hpp"
+#include "core/PhImage.hpp"
 #include "reflection/PhApi.hpp"
 
 #include <cstdint>
@@ -19,9 +21,22 @@ struct PhMovieFormat {
   // Bits a second of the picture, where the format is compressed that way;
   // 0 for what suits the size and rate.
   int bitrate = 0;
+  // What the pictures are given as (phMovieBytesPerPixel): an SDR signal, a PQ
+  // or HLG one on BT.2020, or linear light.
+  PhColorSpace color;
+  PhHdrMetadata hdr;
+  // Whether what shows nothing is see-through. The colour is then given scaled
+  // by its coverage; without, the coverage given means nothing.
+  bool alpha = false;
   // The number of the first frame, where the format numbers them.
   int64_t firstFrame = 0;
 };
+
+// How pictures of such a colour are given: four channels of 8 bits for SDR,
+// RGB10A2 words for PQ and HLG, half floats for light.
+inline constexpr int phMovieBytesPerPixel(const PhColorSpace &color) {
+  return color.transfer == PhColorTransfer::Linear ? 8 : 4;
+}
 
 // A movie being written, on one thread. A frame's sound is given after it.
 //
@@ -32,8 +47,9 @@ class PH_API PhMovieWriter {
 public:
   virtual ~PhMovieWriter() = default;
 
-  // The next frame: RGBA8, tightly packed. False when writing has failed.
-  virtual bool writeFrame(const uint8_t *rgba) = 0;
+  // The next frame, as the format's colour says, tightly packed. False when
+  // writing has failed.
+  virtual bool writeFrame(const uint8_t *pixels) = 0;
   // Interleaved, in the format's channels.
   virtual bool writeSound(const float *samples, int frames) = 0;
   // The end: false when not all of it was written.
@@ -49,7 +65,12 @@ public:
   virtual const char *name() const = 0;
   // Lowercase, without the dot.
   virtual const std::vector<std::string> &extensions() const = 0;
-  // Null with the reason in `error`. A file already there is written over.
+  // Whether it can write `format`, with the reason in `error` when not. Sets
+  // what the format leaves it no choice in: one that holds light asks for it.
+  virtual bool accept(const std::filesystem::path &path, PhMovieFormat &format,
+                      std::string &error) const = 0;
+  // Of a format it accepts. Null with the reason in `error`. A file already
+  // there is written over.
   virtual std::unique_ptr<PhMovieWriter>
   create(const std::filesystem::path &path, const PhMovieFormat &format,
          std::string &error) const = 0;

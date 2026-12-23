@@ -100,6 +100,7 @@ add_executable(PhMovieRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhMovieRenderTest.c
 
 target_link_libraries(PhMovieRenderTest PRIVATE
     PhEngine
+    miniz::miniz
     GTest::gtest
     GTest::gtest_main
 )
