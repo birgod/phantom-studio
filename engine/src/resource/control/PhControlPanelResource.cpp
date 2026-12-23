@@ -817,6 +817,7 @@ PH_PANEL_TEXT(tlsKey, setTlsKey, tlsKey, "tlsKey")
 PH_REGISTRATION {
   using Kind = PhPanelControlKind;
   PhEnum<Kind>("PanelControlKind")
+      .module("Resource")
       .value("Auto", Kind::Auto)
       .value("Slider", Kind::Slider)
       .value("Field", Kind::Field)
