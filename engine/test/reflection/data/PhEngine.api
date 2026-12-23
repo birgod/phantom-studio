@@ -350,6 +350,8 @@ type Command.AddComponentCommand : Command
   constructor(node: SceneNode, componentType: string)
 type Command.AddGroupSlotCommand : Command
   constructor(graph: Graph, groupId: string, direction: GraphPortDirection, name: string, dataType: string = default, kind: GraphPortKind = default)
+type Command.AddSplinePointCommand : Command
+  constructor(component: Object)
 type Command.ApplyLensCalibrationCommand : Command
   constructor(procedure: Object, target: Object)
 type Command.ApplyProjectorCalibrationCommand : PlaceFromCalibratorCommand
@@ -5489,6 +5491,17 @@ type Scene3d.FogComponent3d : Component3d
   property shafts: float
   property sky: float
   property startDistance: float [m]
+type Scene3d.FollowSplineComponent3d : Component3d
+  constructor()
+  property axis: Vector3f
+  property ending: SplineEnding
+  property offset: Vector3f [m]
+  property position: double
+  property progress: double [readonly] [transient]
+  property speed: double [m/s]
+  property spline: Ref<Node3d>
+  property status: Diagnostic [readonly] [transient]
+  property turn: bool
 type Scene3d.FollowTargetComponent3d : Component3d
   constructor()
   method depthSensorOptions() -> string
@@ -5697,6 +5710,7 @@ type Scene3d.MeshCopiesComponent3d : Component3d
   property count: int
   property effectorMask: unsigned int
   property gridCount: Vector3i
+  property hasSource: bool [readonly] [transient]
   property isCounted: bool [readonly] [transient]
   property isOnSource: bool [readonly] [transient]
   property layout: MeshCopyLayout
@@ -5708,6 +5722,7 @@ type Scene3d.MeshCopiesComponent3d : Component3d
   property randomRotation: Vector3f [°]
   property seed: int
   property sizeRange: Vector2f
+  property slide: float
   property source: Ref<Node3d>
   property sourceColor: bool
   property spacing: Vector3f
@@ -6086,6 +6101,15 @@ type Scene3d.SkinComponent3d : Component3d
   property skeleton: Ref<Node3d>
   property skin: Ref<Skin3dResource>
   property status: Diagnostic [readonly] [transient]
+type Scene3d.SplineComponent3d : Component3d
+  constructor()
+  property closed: bool
+  property length: float [m] [readonly] [transient]
+  property status: Diagnostic [readonly] [transient]
+  property upright: bool
+type Scene3d.SplinePointComponent3d : Component3d
+  constructor()
+  property corner: bool
 type Scene3d.TactileSensorComponent3d : Component3d
   constructor()
   property taxelNormals: List<Vector3f>
@@ -6141,6 +6165,15 @@ type Scene3d.TrackedPoseComponent3d : Component3d
   property device: Ref<SensorSourceResource>
   property sensor: string
   property status: Diagnostic [readonly] [transient]
+type Scene3d.TubeComponent3d : MeshModifierComponent3d
+  constructor()
+  property capped: bool
+  property from: float
+  property radius: float [m]
+  property sides: int
+  property spline: Ref<Node3d>
+  property step: float [m]
+  property to: float
 type Scene3d.TwoBoneIkComponent3d : Component3d
   constructor()
   property matchRotation: bool
@@ -6971,7 +7004,7 @@ enum MailboxPreset: Custom=0 Gmail=1 Outlook=2 iCloud=3 Yahoo=4
 enum MathOperation: Add=0 Subtract=1 Multiply=2 Divide=3 Modulo=4 Power=5 Min=6 Max=7 BitAnd=8 BitOr=9 BitXor=10 BitShift=11
 enum MattingValues: Auto=0 Unit=1 Centered=2 ImageNet=3
 enum McpTransport: Stdio=0 Http=1
-enum MeshCopyLayout: Grid=0 Circle=1 Line=2 Surface=3 Points=4 Given=5
+enum MeshCopyLayout: Grid=0 Circle=1 Line=2 Surface=3 Points=4 Given=5 Spline=6
 enum MeshDeformAxis: X=0 Y=1 Z=2
 enum MeshDeformKind: Twist=0 Bend=1 Taper=2
 enum MeshDisplaceSource: Noise=0 Picture=1
@@ -7081,6 +7114,7 @@ enum SignalWaveform: Sine=0 Triangle=1 Sawtooth=2 Square=3
 enum SkinMethod: Linear=0 DualQuaternion=1
 enum SpectrumScale: Loudness=0 Amplitude=1
 enum SpeechWhenBusy: Queue=0 Interrupt=1
+enum SplineEnding: Stop=0 Repeat=1 Return=2
 enum SplineInterpolation: Linear=0 Bezier=1 CatmullRom=2 Monotone=3
 enum SqlAccess: Read=0 Write=1
 enum TableBetween: Step=0 Linear=1 Smooth=2

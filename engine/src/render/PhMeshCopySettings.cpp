@@ -1,10 +1,12 @@
 #include "render/PhMeshCopySettings.hpp"
 
+#include "math/PhSplinePath3d.hpp"
 #include "reflection/PhReflection.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <optional>
 
 namespace {
 
@@ -36,6 +38,31 @@ const T &ofCopy(const std::vector<T> &list, size_t i, const T &none) {
 
 // 0 of what is no number, too.
 float light(float signal) { return std::pow(std::max(0.0f, signal), 2.2f); }
+
+// Where the `i`th of `count` stands on a path; nothing while it is on its way
+// from the end of an open one to its beginning.
+std::optional<Eigen::Affine3f> placeOn(const PhSplinePath3d &path,
+                                       const PhMeshCopySettings &s, uint32_t i,
+                                       uint32_t count) {
+  // Round a closed one the last is one short of the first; else both ends have
+  // one.
+  const double gaps = path.isClosed() ? count : std::max(count, 2u) - 1;
+  const double gone = static_cast<double>(i) + s.slide;
+  const double share = (gone - std::floor(gone / count) * count) / gaps;
+  if (!(share <= 1.0))
+    return std::nullopt;
+  const PhSplinePlace3d at =
+      path.at(static_cast<float>(share * path.length()));
+  Eigen::Affine3f place = Eigen::Affine3f::Identity();
+  place.translation() = at.position.toEigen();
+  if (s.align) {
+    place.linear().col(0) = at.right.toEigen();
+    place.linear().col(1) = at.up.toEigen();
+    place.linear().col(2) = at.front.toEigen();
+  }
+  place.scale(at.size);
+  return place;
+}
 
 // Where the `i`th of `count` stands, in the node's space.
 Eigen::Affine3f placeOf(const PhMeshCopySettings &s, uint32_t i,
@@ -91,6 +118,7 @@ Eigen::Affine3f placeOf(const PhMeshCopySettings &s, uint32_t i,
   case PhMeshCopyLayout::Surface:
   case PhMeshCopyLayout::Points:
   case PhMeshCopyLayout::Given:
+  case PhMeshCopyLayout::Spline:
     break;
   }
   return place;
@@ -122,6 +150,7 @@ uint32_t PhMeshCopySettings::copies(size_t points, size_t given) const {
   case PhMeshCopyLayout::Circle:
   case PhMeshCopyLayout::Line:
   case PhMeshCopyLayout::Surface:
+  case PhMeshCopyLayout::Spline:
     wanted = static_cast<uint64_t>(std::max(count, 0));
     break;
   case PhMeshCopyLayout::Points: {
@@ -137,8 +166,13 @@ uint32_t PhMeshCopySettings::copies(size_t points, size_t given) const {
 }
 
 std::vector<PhMeshCopy>
-PhMeshCopySettings::place(uint32_t count, const PhMeshCopyData &data) const {
+PhMeshCopySettings::place(uint32_t count, const PhMeshCopyData &data,
+                          const PhSplinePath3d *path,
+                          const PhMatrix4f &stand) const {
   std::vector<PhMeshCopy> copies(count);
+  const bool onSpline = layout == PhMeshCopyLayout::Spline;
+  if (onSpline && !(path && path->isValid()))
+    return copies;
   const PhVector3f here(0.0f, 0.0f, 0.0f), whole(1.0f, 1.0f, 1.0f);
   const PhQuaternionf straight;
   const bool turnsAny = !randomRotation.toEigen().isZero(0.0f);
@@ -151,7 +185,16 @@ PhMeshCopySettings::place(uint32_t count, const PhMeshCopyData &data) const {
         std::max(std::lerp(sizeRange.x(), sizeRange.y(), random.next()), 0.0f);
     const Eigen::Vector3f scale =
         ofCopy(data.scales, i, whole).toEigen().cwiseMax(0.0f) * size;
-    Eigen::Affine3f copy = placeOf(*this, i, count);
+    Eigen::Affine3f copy;
+    if (onSpline) {
+      const auto place = placeOn(*path, *this, i, count);
+      if (!place)
+        continue;
+      copy = *place;
+      copy.linear() *= stand.toEigen().topLeftCorner<3, 3>();
+    } else {
+      copy = placeOf(*this, i, count);
+    }
     copy.translate(ofCopy(data.positions, i, here).toEigen());
     if (!data.rotations.empty())
       copy.rotate(ofCopy(data.rotations, i, straight).toEigen().normalized());
@@ -192,5 +235,6 @@ PH_REGISTRATION {
       .value("Line", PhMeshCopyLayout::Line)
       .value("Surface", PhMeshCopyLayout::Surface)
       .value("Points", PhMeshCopyLayout::Points)
-      .value("Given", PhMeshCopyLayout::Given);
+      .value("Given", PhMeshCopyLayout::Given)
+      .value("Spline", PhMeshCopyLayout::Spline);
 }

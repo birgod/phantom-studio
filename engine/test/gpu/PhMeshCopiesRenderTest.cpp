@@ -14,6 +14,7 @@
 #include <scene/3d/PhScene3dRenderer.hpp>
 #include <scene/3d/components/PhCameraComponent3d.hpp>
 #include <scene/3d/components/PhCopyEffectorComponent3d.hpp>
+#include <scene/3d/components/PhSplineComponent3d.hpp>
 #include <scene/3d/components/PhFogComponent3d.hpp>
 #include <scene/3d/components/PhLightComponent3d.hpp>
 #include <scene/3d/components/PhMeshComponent3d.hpp>
@@ -1162,4 +1163,55 @@ TEST_F(PhMeshCopiesRender, HeldStillEffectorsAreNotWorkedOutAgain) {
   EXPECT_NE(moving, before);
   stage.placed(3.0);
   EXPECT_NE(stage.copies->depthSignature(), moving);
+}
+
+// ── Along a spline ───────────────────────────────────────────────────────────
+
+TEST_F(PhMeshCopiesRender, AlongASplineTheyFollowItAndNotTheirNode) {
+  Stage stage;
+  stage.copy(box(0.5f, 0.5f, 0.5f), {});
+  stage.set(&S::layout, Layout::Spline);
+  stage.set(&S::count, 3);
+  EXPECT_TRUE(stage.placed().empty());
+  PhNode3d *line = stage.add("Spline");
+  stage.copies->setSource(PhRef<PhNode3d>(line));
+  EXPECT_TRUE(stage.placed().empty());
+  EXPECT_EQ(stage.copies->status().severity, PhSeverity::Warning);
+  line->addComponent(std::make_shared<PhSplineComponent3d>());
+  PhNode3d *last = nullptr;
+  for (const PhVector3f &at :
+       {PhVector3f(0.0f, 0.0f, 0.0f), PhVector3f(4.0f, 0.0f, 0.0f)}) {
+    last = line->createChild("Point");
+    last->transform().setPosition(at);
+    last->addComponent(std::make_shared<PhSplinePointComponent3d>());
+  }
+  auto &frame = stage.node->transform();
+  frame.setPosition({50.0f, 0.0f, 0.0f});
+  frame.setScale({1.0f, 3.0f, 1.0f});
+  auto copies = stage.placed();
+  ASSERT_EQ(copies.size(), 3u);
+  for (int i = 0; i < 3; ++i) {
+    EXPECT_LT(apart(placeOf(copies[i]), {2.0f * i, 0.0f, 0.0f}), 1e-3f) << i;
+    EXPECT_LT(apart(axisOf(copies[i], 1), {0.0f, 3.0f, 0.0f}), 1e-3f) << i;
+    EXPECT_LT(apart(axisOf(copies[i], 2), {1.0f, 0.0f, 0.0f}), 1e-3f) << i;
+  }
+  const PhAABB bounds = stage.copies->worldBounds();
+  EXPECT_LT(apart(bounds.min, {-0.25f, -0.75f, -0.25f}), 1e-3f);
+  EXPECT_LT(apart(bounds.max, {4.25f, 0.75f, 0.25f}), 1e-3f);
+
+  // Nothing is done again for a node that only moves.
+  const uint64_t before = stage.copies->depthSignature();
+  frame.setPosition({60.0f, 0.0f, 0.0f});
+  stage.placed();
+  EXPECT_EQ(stage.copies->depthSignature(), before);
+  last->transform().setPosition({8.0f, 0.0f, 0.0f});
+  EXPECT_LT(apart(placeOf(stage.placed()[1]), {4.0f, 0.0f, 0.0f}), 1e-3f);
+
+  // An effector works on them there.
+  auto effector = stage.affect(Kind::Move, Area::Sphere);
+  effector->node()->transform().setPosition({8.0f, 0.0f, 0.0f});
+  effector->setRadius(1.0f);
+  copies = stage.placed();
+  EXPECT_LT(apart(placeOf(copies[1]), {4.0f, 0.0f, 0.0f}), 1e-3f);
+  EXPECT_LT(apart(placeOf(copies[2]), {8.0f, 1.0f, 0.0f}), 1e-3f);
 }

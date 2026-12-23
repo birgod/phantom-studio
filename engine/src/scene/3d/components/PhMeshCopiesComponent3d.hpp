@@ -14,11 +14,11 @@ class PhMesh3dResource;
 class PhNode3d;
 class PhSurfaceMaterial3dResource;
 
-// One mesh many times over, drawn at once: in a grid, a circle or a line, all
-// over what another node shows, or as data from outside says
-// (PhPlaceCopiesNode). Each can be moved, turned, sized, coloured and hidden by
-// that data in any of the layouts, and by the effectors near it
-// (PhCopyEffectorComponent3d).
+// One mesh many times over, drawn at once: in a grid, a circle or a line, along
+// a spline (PhSplineComponent3d), all over what another node shows, or as data
+// from outside says (PhPlaceCopiesNode). Each can be moved, turned, sized,
+// coloured and hidden by that data in any of the layouts, and by the effectors
+// near it (PhCopyEffectorComponent3d).
 class PH_API PhMeshCopiesComponent3d : public PhComponent3d {
 private:
   struct Impl;
@@ -49,7 +49,7 @@ public:
     notifyPropertyChanged(property);
   }
 
-  // What the Surface and Points layouts stand on.
+  // What the Surface, Points and Spline layouts stand on.
   PhRef<PhNode3d> source() const;
   void setSource(PhRef<PhNode3d> source);
   bool sourceColor() const;

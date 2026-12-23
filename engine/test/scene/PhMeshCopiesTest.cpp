@@ -4,6 +4,7 @@
 #include <core/PhMesh3d.hpp>
 #include <core/PhPrimitiveMesh3d.hpp>
 #include <graph/PhChannels.hpp>
+#include <math/PhSplinePath3d.hpp>
 #include <ml/PhTensor.hpp>
 #include <render/PhMeshCopySettings.hpp>
 #include <scene/3d/PhNode3d.hpp>
@@ -117,6 +118,62 @@ TEST(PhMeshCopySettings, ALineGoesFromTheNodeToItsEnd) {
   }
   s.count = 1;
   EXPECT_TRUE(near(placeOf(all(s)[0]), {0.0f, 0.0f, 0.0f}));
+}
+
+TEST(PhMeshCopySettings, AlongASplineTheyAreEvenlyApartAndGoRound) {
+  PhMeshCopySettings s;
+  s.layout = Layout::Spline;
+  s.count = 5;
+  PhSplineShape3d shape;
+  shape.points = {{PhVector3f(0, 0, 0)}, {PhVector3f(1, 0, 0)},
+                  {PhVector3f(8, 0, 0)}};
+  shape.points[2].size = 3.0f;
+  const PhSplinePath3d path(shape);
+  PhMatrix4f stand = PhMatrix4f::Identity();
+  stand(1, 1) = 2.0f;
+  const auto along = [&](const PhSplinePath3d &on) {
+    return s.place(s.copies(0, 0), {}, &on, stand);
+  };
+  Copies copies = along(path);
+  ASSERT_EQ(copies.size(), 5u);
+  for (int i = 0; i < 5; ++i) {
+    EXPECT_TRUE(near(placeOf(copies[i]), {2.0f * i, 0, 0}, 1e-3f)) << i;
+    // Its front along the line, as tall as the node says.
+    EXPECT_NEAR(axisOf(copies[i], 2).normalized().x(), 1.0f, 1e-4f);
+  }
+  EXPECT_TRUE(near(axisOf(copies[0], 1), {0, 2, 0}));
+  EXPECT_TRUE(near(axisOf(copies[4], 1), {0, 6, 0}, 1e-3f));
+
+  // On its way from the end to the beginning one is not seen.
+  s.slide = 0.5f;
+  copies = along(path);
+  EXPECT_TRUE(near(placeOf(copies[0]), {1, 0, 0}, 1e-3f));
+  EXPECT_FALSE(isShown(copies[4]));
+  s.slide = 1.0f;
+  copies = along(path);
+  EXPECT_TRUE(near(placeOf(copies[3]), {8, 0, 0}, 1e-3f));
+  EXPECT_TRUE(near(placeOf(copies[4]), {0, 0, 0}, 1e-3f));
+  s.slide = -1.0f;
+  EXPECT_TRUE(near(placeOf(along(path)[0]), {8, 0, 0}, 1e-3f));
+  s.align = false;
+  EXPECT_TRUE(near(axisOf(along(path)[1], 0), {1, 0, 0}, 1e-3f));
+
+  // A closed one has as many gaps as copies, and always all of them.
+  s.slide = 0.25f;
+  s.count = 4;
+  shape.points = {{PhVector3f(0, 0, 0)}, {PhVector3f(4, 0, 0)},
+                  {PhVector3f(4, 0, 4)}, {PhVector3f(0, 0, 4)}};
+  for (auto &point : shape.points)
+    point.corner = true;
+  shape.closed = true;
+  copies = along(PhSplinePath3d(shape));
+  EXPECT_TRUE(near(placeOf(copies[0]), {1, 0, 0}));
+  EXPECT_TRUE(near(placeOf(copies[1]), {4, 0, 1}));
+  EXPECT_TRUE(near(placeOf(copies[3]), {0, 0, 3}));
+
+  // None without one.
+  for (const PhMeshCopy &copy : s.place(4, {}))
+    EXPECT_FALSE(isShown(copy));
 }
 
 TEST(PhMeshCopySettings, EachDrawsItsOwnSizeAndTurnFromTheSeed) {

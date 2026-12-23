@@ -15,6 +15,7 @@
 #include "scene/3d/PhShownPoints3d.hpp"
 #include "scene/3d/components/PhCopyEffectorComponent3d.hpp"
 #include "scene/3d/components/PhMeshComponent3d.hpp"
+#include "scene/3d/components/PhSplineComponent3d.hpp"
 #include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
@@ -115,6 +116,10 @@ struct PhMeshCopiesComponent3d::Impl {
   PhMeshSurfaceTable table;
   // Counts the steps a source was bent in, whose buffers do not say.
   uint64_t bends = 0;
+  // The spline they were last put along, in the world, and how the node turned
+  // and sized them there.
+  std::shared_ptr<const PhSplinePath3d> path;
+  PhMatrix4f stand = PhMatrix4f::Identity();
 
   // How far they reach: where the node is, or on a source out from it.
   struct Extent {
@@ -140,6 +145,13 @@ struct PhMeshCopiesComponent3d::Impl {
   size_t slots() const { return std::max<size_t>(materials.size(), 1); }
   // Only the GPU knows where each of them is.
   bool isOutOfSight() const { return settings.isOnSource() || affected; }
+  bool isOnSpline() const {
+    return settings.layout == PhMeshCopyLayout::Spline;
+  }
+  // From the space `copies` are placed in to the world.
+  PhMatrix4f frame(const PhNode3d &node) const {
+    return isOnSpline() ? PhMatrix4f::Identity() : node.worldMatrix();
+  }
 
   std::optional<Ground> ground();
   void measure();
@@ -247,7 +259,7 @@ PhAABB PhMeshCopiesComponent3d::Impl::boundsWith(
   const Eigen::Vector3f sizes = linear.jacobiSvd().singularValues();
   PhAABB places;
   float reach = extent.radius * larger * node;
-  if (ground || sizes.z() < sizes.x() * 0.999f)
+  if (ground || isOnSpline() || sizes.z() < sizes.x() * 0.999f)
     reach *= std::numbers::sqrt3_v<float>;
   if (!ground) {
     if (extent.places.isValid())
@@ -384,10 +396,26 @@ void PhMeshCopiesComponent3d::lateUpdateContent() {
   std::optional<Ground> ground;
   if (shape && onSource)
     ground = d.ground();
+  // Along a spline they are put in the world here, by the CPU.
+  const bool onSpline = d.isOnSpline();
+  const PhSplineComponent3d *spline =
+      onSpline ? PhSplineComponent3d::on(d.source.get()) : nullptr;
+  auto path = spline ? spline->path() : nullptr;
+  if (path && !path->isValid())
+    path.reset();
+  if (onSpline) {
+    // Where the node is does not matter.
+    PhMatrix4f stand = owner->worldMatrix();
+    stand.toEigen().topRightCorner<3, 1>().setZero();
+    if (d.path != path || d.stand != stand)
+      d.stale = true;
+    d.path = path;
+    d.stand = stand;
+  }
   static const PhMeshCopyData kNone;
   const PhMeshCopyData &data = d.data ? *d.data : kNone;
   const uint32_t count =
-      !shape || (onSource && !ground)
+      !shape || (onSource && !ground) || (onSpline && !path)
           ? 0
           : d.settings.copies(ground ? ground->source.count : 0, data.count());
 
@@ -400,11 +428,11 @@ void PhMeshCopiesComponent3d::lateUpdateContent() {
         onSource ? std::min<uint32_t>(std::bit_ceil(count),
                                       PhMeshCopySettings::MostCopies)
                  : count,
-        data));
+        data, path.get(), d.stand));
     d.stale = false;
     remade = true;
   }
-  const PhMatrix4f world = owner->worldMatrix();
+  const PhMatrix4f world = d.frame(*owner);
   std::vector<PhMeshCopies::Effector> effectors;
   if (count > 0)
     effectors = PhCopyEffectorComponent3d::reaching(*owner, d.effectorMask);
@@ -448,6 +476,13 @@ void PhMeshCopiesComponent3d::lateUpdateContent() {
     d.status.warning(d.settings.layout == PhMeshCopyLayout::Surface
                          ? "The source shows no mesh with a surface."
                          : "The source shows no point cloud.");
+  else if (onSpline && !d.source)
+    d.status.info("Choose the node with the spline to stand them along.");
+  else if (onSpline && !spline)
+    d.status.warning("The source has no Spline.");
+  else if (onSpline && !path)
+    d.status.warning(
+        "The spline has fewer than two points in different places.");
   else if (count == 0 && d.settings.layout == PhMeshCopyLayout::Given)
     d.status.info("Waiting for a Place Copies node to say where they are.");
   else if (ground && ground->source.stride > 1)
@@ -536,7 +571,7 @@ void PhMeshCopiesComponent3d::renderGizmo(const PhEditorDrawContext &context) {
     return;
   const auto corners =
       cornersOf(box, inWorld ? Eigen::Affine3f(Eigen::Affine3f::Identity())
-                             : affine(world));
+                             : affine(_impl->frame(*node())));
   for (int from = 0; from < 8; ++from)
     for (int axis = 1; axis < 8; axis <<= 1)
       if (!(from & axis))
@@ -547,9 +582,9 @@ float PhMeshCopiesComponent3d::pick(const PhPickContext &context) const {
   if (hasFlag(PhComponentFlag::EditorOnly) || !node())
     return -1.0f;
   const Impl &d = *_impl;
-  const PhMatrix4f world = node()->worldMatrix();
+  const PhMatrix4f world = d.frame(*node());
   if (d.isOutOfSight() || copyCount() == 0)
-    return context.hitMarker(originOf(world), kMarkerRadiusPx);
+    return context.hitMarker(originOf(node()->worldMatrix()), kMarkerRadiusPx);
   const auto shape = d.mesh.shared();
   const PhAABB box = shape ? shape->localBounds() : PhAABB{};
   if (!box.isValid() || affine(world).linear().determinant() == 0.0f)
@@ -588,9 +623,9 @@ bool PhMeshCopiesComponent3d::pickRect(const PhRectPickContext &context) const {
   if (hasFlag(PhComponentFlag::EditorOnly) || !node())
     return false;
   const Impl &d = *_impl;
-  const PhMatrix4f world = node()->worldMatrix();
+  const PhMatrix4f world = d.frame(*node());
   if (d.isOutOfSight() || copyCount() == 0)
-    return context.containsPoint(originOf(world));
+    return context.containsPoint(originOf(node()->worldMatrix()));
   const auto shape = d.mesh.shared();
   const PhAABB box = shape ? shape->localBounds() : PhAABB{};
   if (!box.isValid())
@@ -631,8 +666,8 @@ PH_REGISTRATION {
       .typeMeta(PhMeta::PresetCategory, "Geometry")
       .typeMeta(PhMeta::Description,
                 "Draws one mesh many times over: in a grid, a circle or a "
-                "line, all over what another node shows, or where a graph says "
-                "(Place Copies).")
+                "line, along a spline, all over what another node shows, or "
+                "where a graph says (Place Copies).")
       .property("mesh", &C::mesh, &C::setMesh)
       .meta(PhMeta::Description, "The mesh to copy.")
       .property("materials", &C::materials, &C::setMaterials)
@@ -645,13 +680,22 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Where they stand. Surface: all over the source's mesh. Points: on "
             "each point of the source's point cloud. Given: only where a Place "
-            "Copies node says.")
+            "Copies node says. Spline: along the source's Spline, as large as "
+            "its points are.")
       .readOnlyProperty("isCounted",
                         [](const C &c) {
                           const Layout layout = c.settings().layout;
                           return layout == Layout::Circle ||
                                  layout == Layout::Line ||
-                                 layout == Layout::Surface;
+                                 layout == Layout::Surface ||
+                                 layout == Layout::Spline;
+                        })
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::EditorVisible, false)
+      .readOnlyProperty("hasSource",
+                        [](const C &c) {
+                          return c.settings().isOnSource() ||
+                                 c.settings().layout == Layout::Spline;
                         })
       .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
@@ -660,10 +704,10 @@ PH_REGISTRATION {
       .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
       .property("source", &C::source, &C::setSource)
-      .meta(PhMeta::EditorVisibleWhen, "isOnSource")
+      .meta(PhMeta::EditorVisibleWhen, "hasSource")
       .meta(PhMeta::Description,
             "The node they stand on: its mesh, bent as it is drawn, its point "
-            "cloud, or what its sensor measures.")
+            "cloud, what its sensor measures, or its Spline.")
       .property("gridCount", read<&S::gridCount>(),
                 write<&S::gridCount>("gridCount"))
       .meta(PhMeta::EditorVisibleWhen, "layout")
@@ -711,6 +755,13 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "A cloud of more points than this has a copy on every second, "
             "third... of them.")
+      .property("slide", read<&S::slide>(), write<&S::slide>("slide"))
+      .meta(PhMeta::EditorVisibleWhen, "layout")
+      .meta(PhMeta::EditorVisibleEquals, Layout::Spline)
+      .meta(PhMeta::Step, 0.05)
+      .meta(PhMeta::Description,
+            "Moves them along the spline: 1 as far as from each to the next. "
+            "Over the end they come in again at the beginning.")
       .property("sourceColor", &C::sourceColor, &C::setSourceColor)
       .meta(PhMeta::EditorVisibleWhen, "isOnSource")
       .meta(PhMeta::Description,
@@ -718,7 +769,7 @@ PH_REGISTRATION {
       .property("align", read<&S::align>(), write<&S::align>("align"))
       .meta(PhMeta::Description,
             "Turns each with its place: its front (+Z) outwards on a circle "
-            "and along a line, upright (+Y) on a surface.")
+            "and along a line or a spline, upright (+Y) on a surface.")
       .property("sizeRange", read<&S::sizeRange>(),
                 write<&S::sizeRange>("sizeRange"))
       .meta(PhMeta::Min, 0)

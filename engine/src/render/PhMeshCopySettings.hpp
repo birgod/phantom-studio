@@ -10,6 +10,8 @@
 #include <cstdint>
 #include <vector>
 
+class PhSplinePath3d;
+
 // Where the copies of a mesh stand.
 enum class PhMeshCopyLayout {
   Grid,    // in rows along x, y and z, about the middle
@@ -18,6 +20,7 @@ enum class PhMeshCopyLayout {
   Surface, // all over a mesh another node shows
   Points,  // one on each point of a cloud
   Given,   // all at the node: only what the data says moves them
+  Spline,  // along one another node has (PhSplineComponent3d)
 };
 
 // A copy as it stands in its place, laid out as the GPU reads it: three rows of
@@ -52,11 +55,15 @@ struct PH_API PhMeshCopySettings {
   PhMeshCopyLayout layout = PhMeshCopyLayout::Grid;
   PhVector3i gridCount{5, 1, 5};
   PhVector3f spacing{1.5f, 1.5f, 1.5f};
-  int count = 12; // Circle, Line, Surface
+  int count = 12; // Circle, Line, Surface, Spline
   float radius = 3.0f;
   float arc = 360.0f; // degrees
   PhVector3f lineEnd{10.0f, 0.0f, 0.0f};
   int maxCopies = 10000; // Points
+  // How far they have gone along the spline, as from each to the next: 1 has
+  // each where the one after it was. One that goes over the end comes in again
+  // at the beginning.
+  float slide = 0.0f;
   // Turned with the place it is in: outwards on a circle, along a line,
   // upright on a surface.
   bool align = true;
@@ -83,7 +90,10 @@ struct PH_API PhMeshCopySettings {
   uint32_t pointStride(size_t points) const;
 
   // The first `count` of them: in the node's space, or on a source each in
-  // its own place there.
-  std::vector<PhMeshCopy> place(uint32_t count,
-                                const PhMeshCopyData &data) const;
+  // its own place there. On a spline in the space `path` is in, each turned
+  // and sized by `stand` where it is; without one there are none.
+  std::vector<PhMeshCopy>
+  place(uint32_t count, const PhMeshCopyData &data,
+        const PhSplinePath3d *path = nullptr,
+        const PhMatrix4f &stand = PhMatrix4f::Identity()) const;
 };

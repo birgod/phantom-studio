@@ -1,4 +1,15 @@
+#include <core/PhMesh3d.hpp>
+#include <core/PhTubeMesh3d.hpp>
 #include <math/PhSpline.hpp>
+#include <math/PhSplinePath3d.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <initializer_list>
+#include <map>
+#include <numbers>
+#include <tuple>
+#include <utility>
 
 #include <gtest/gtest.h>
 
@@ -132,4 +143,282 @@ TEST(PhSplineTest, EmptyAndSingle) {
   single.addPoint(PhVector2f(5.0f, 7.0f));
   EXPECT_EQ(single.segmentCount(), 0);
   expectVecNear(single.evaluate(0.5f), PhVector2f(5.0f, 7.0f));
+}
+
+// ── A path, measured ─────────────────────────────────────────────────────────
+
+namespace {
+
+constexpr float kPi = std::numbers::pi_v<float>;
+
+PhSplineShape3d through(std::initializer_list<PhVector3f> points,
+                        bool closed = false, bool upright = true) {
+  PhSplineShape3d shape;
+  shape.closed = closed;
+  shape.upright = upright;
+  for (const PhVector3f &position : points)
+    shape.points.push_back({position});
+  return shape;
+}
+PhSplineShape3d cornered(PhSplineShape3d shape) {
+  for (auto &point : shape.points)
+    point.corner = true;
+  return shape;
+}
+float apart(const PhVector3f &a, const PhVector3f &b) { return (a - b).norm(); }
+
+void expectSquare(const PhSplinePlace3d &place) {
+  EXPECT_NEAR(place.front.norm(), 1.0f, 1e-4f);
+  EXPECT_NEAR(place.up.norm(), 1.0f, 1e-4f);
+  EXPECT_NEAR(place.up.dot(place.front), 0.0f, 1e-4f);
+  EXPECT_LT(apart(place.up.cross(place.front), place.right), 1e-4f);
+}
+
+// How much is inside a mesh; as much as nothing where it is inside out.
+float volumeOf(const PhMesh3d &mesh) {
+  const auto vertices = mesh.vertices();
+  const auto *index =
+      reinterpret_cast<const uint32_t *>(mesh.indexData().data());
+  float volume = 0.0f;
+  for (uint32_t i = 0; i + 2 < mesh.indexCount(); i += 3)
+    volume += vertices[index[i]].position.dot(
+                  vertices[index[i + 1]].position.cross(
+                      vertices[index[i + 2]].position)) /
+              6.0f;
+  return volume;
+}
+// Whether each edge has a triangle on both sides, by where it is.
+bool isShut(const PhMesh3d &mesh) {
+  using Place = std::tuple<long, long, long>;
+  const auto placeOf = [](const PhVector3f &p) {
+    return Place(std::lround(p.x() * 2e3f), std::lround(p.y() * 2e3f),
+                 std::lround(p.z() * 2e3f));
+  };
+  const auto vertices = mesh.vertices();
+  const auto *index =
+      reinterpret_cast<const uint32_t *>(mesh.indexData().data());
+  std::map<std::pair<Place, Place>, int> edges;
+  for (uint32_t i = 0; i + 2 < mesh.indexCount(); i += 3)
+    for (int k = 0; k < 3; ++k) {
+      const Place a = placeOf(vertices[index[i + k]].position);
+      const Place b = placeOf(vertices[index[i + (k + 1) % 3]].position);
+      if (a == b)
+        continue;
+      ++edges[{a, b}];
+      --edges[{b, a}];
+    }
+  return std::ranges::all_of(edges,
+                             [](const auto &edge) { return edge.second == 0; });
+}
+// The area of a polygon of so many sides in a circle.
+float areaOf(float radius, int sides) {
+  return 0.5f * float(sides) * radius * radius *
+         std::sin(2.0f * kPi / float(sides));
+}
+
+} // namespace
+
+TEST(PhSplinePath3d, GoesThroughItsPointsAndEvenlyBetweenThem) {
+  const auto shape =
+      through({{0, 0, 0}, {0.2f, 0, 1}, {5, 1, 1}, {5, 1, 1.3f}, {-3, 2, 6}});
+  const PhSplinePath3d path(shape);
+  ASSERT_TRUE(path.isValid());
+  EXPECT_TRUE(path.corners().empty());
+  for (const auto &point : shape.points) {
+    float nearest = 1e9f;
+    for (int i = 0; i <= 20000; ++i)
+      nearest = std::min(
+          nearest, apart(path.at(path.length() * float(i) / 20000.0f).position,
+                         point.position));
+    EXPECT_LT(nearest, 2e-3f);
+  }
+  const float step = path.length() / 1000.0f;
+  for (int i = 0; i < 1000; ++i) {
+    const auto here = path.at(step * float(i));
+    const auto next = path.at(step * float(i + 1));
+    EXPECT_NEAR(apart(here.position, next.position), step, step * 0.02f) << i;
+    EXPECT_GT(here.front.dot(next.front), 0.9f) << i;
+    expectSquare(here);
+  }
+}
+
+TEST(PhSplinePath3d, IsStraightWhereItsPointsAre) {
+  const PhSplinePath3d path(through({{0, 0, 0}, {0, 0, 1}, {0, 0, 10}}));
+  EXPECT_NEAR(path.length(), 10.0f, 1e-4f);
+  const auto place = path.at(4.0f);
+  EXPECT_LT(apart(place.position, {0, 0, 4}), 1e-3f);
+  EXPECT_LT(apart(place.front, {0, 0, 1}), 1e-4f);
+  EXPECT_LT(apart(place.up, {0, 1, 0}), 1e-4f);
+  EXPECT_LT(apart(place.right, {1, 0, 0}), 1e-4f);
+  // Not over its ends.
+  EXPECT_LT(apart(path.at(-1.0f).position, {0, 0, 0}), 1e-5f);
+  EXPECT_LT(apart(path.at(99.0f).position, {0, 0, 10}), 1e-5f);
+}
+
+TEST(PhSplinePath3d, AClosedOneComesRoundToHowItBegan) {
+  for (const bool upright : {true, false}) {
+    // Up and down on the way, so that a frame carried along is turned by it.
+    const PhSplinePath3d path(through(
+        {{2, 0, 0}, {0, 1, 2}, {-2, 0, 0}, {0, 2, -2}, {1, 3, -1}}, true,
+        upright));
+    const auto first = path.at(0.0f), last = path.at(path.length(), true);
+    EXPECT_LT(apart(first.position, last.position), 1e-4f);
+    EXPECT_LT(apart(first.front, last.front), 1e-3f);
+    EXPECT_LT(apart(first.up, last.up), 1e-3f) << upright;
+    for (int i = 0; i < 500; ++i) {
+      const auto a = path.at(path.length() * float(i) / 500.0f);
+      const auto b = path.at(path.length() * float(i + 1) / 500.0f, true);
+      EXPECT_LT(apart(a.up, b.up), 0.15f) << upright << " " << i;
+    }
+  }
+}
+
+TEST(PhSplinePath3d, TurnsAtOnceAtACorner) {
+  auto shape = through({{0, 0, 0}, {0, 0, 2}, {3, 0, 2}, {3, 0, 0}});
+  shape.points[1].corner = true;
+  const PhSplinePath3d path(shape);
+  ASSERT_EQ(path.corners().size(), 1u);
+  EXPECT_NEAR(path.corners()[0], 2.0f, 1e-4f);
+  EXPECT_LT(apart(path.at(2.0f, true).front, {0, 0, 1}), 1e-3f);
+  EXPECT_GT(path.at(2.0f).front.x(), 0.7f);
+
+  const PhSplinePath3d square(
+      cornered(through({{0, 0, 0}, {0, 0, 1}, {1, 0, 1}, {1, 0, 0}}, true)));
+  EXPECT_NEAR(square.length(), 4.0f, 1e-4f);
+  EXPECT_EQ(square.corners().size(), 4u);
+  EXPECT_LT(apart(square.at(2.5f).position, {1, 0, 0.5f}), 1e-4f);
+}
+
+TEST(PhSplinePath3d, StandsUpAsItsPointsDoOrAsItGoes) {
+  // A loop in the air, over the top.
+  const auto loop = [](bool upright) {
+    return PhSplinePath3d(through(
+        {{0, 0, -3}, {0, 0, 0}, {0, 1, 1}, {0, 2, 0}, {0, 1, -1}, {0, 0, 0.1f}},
+        false, upright));
+  };
+  const auto top = [](const PhSplinePath3d &path) {
+    PhSplinePlace3d highest = path.at(0.0f);
+    for (int i = 0; i <= 1000; ++i) {
+      const auto place = path.at(path.length() * float(i) / 1000.0f);
+      if (place.position.y() > highest.position.y())
+        highest = place;
+    }
+    return highest;
+  };
+  EXPECT_GT(top(loop(true)).up.y(), 0.99f);
+  EXPECT_LT(top(loop(false)).up.y(), -0.99f);
+
+  // Straight up there is still a way that is up.
+  for (const bool upright : {true, false}) {
+    const PhSplinePath3d mast(through({{0, 0, 0}, {0, 5, 0}}, false, upright));
+    expectSquare(mast.at(2.0f));
+    EXPECT_LT(apart(mast.at(1.0f).up, mast.at(4.0f).up), 1e-4f);
+  }
+  // Leaning over from one point to the next.
+  auto leaning = through({{0, 0, 0}, {0, 0, 4}});
+  leaning.points[1].up = {1.0f, 0.0f, 0.0f};
+  const PhSplinePath3d path(leaning);
+  EXPECT_LT(apart(path.at(0.0f).up, {0, 1, 0}), 1e-4f);
+  EXPECT_NEAR(path.at(2.0f).up.x(), path.at(2.0f).up.y(), 1e-3f);
+  EXPECT_LT(apart(path.at(4.0f).up, {1, 0, 0}), 1e-4f);
+}
+
+TEST(PhSplinePath3d, IsNoneWithoutTwoPlaces) {
+  EXPECT_FALSE(PhSplinePath3d(through({})).isValid());
+  EXPECT_FALSE(PhSplinePath3d(through({{1, 2, 3}}, true)).isValid());
+  EXPECT_FALSE(PhSplinePath3d(through({{1, 2, 3}, {1, 2, 3}})).isValid());
+  // Two in one place among others are one.
+  const PhSplinePath3d path(
+      through({{0, 0, 0}, {0, 0, 1}, {0, 0, 1}, {0, 0, 2}}));
+  EXPECT_NEAR(path.length(), 2.0f, 1e-4f);
+  expectSquare(path.at(1.0f));
+  // There and back.
+  const PhSplinePath3d back(through({{0, 0, 0}, {0, 0, 2}}, true));
+  EXPECT_NEAR(back.length(), 4.0f, 1e-3f);
+  EXPECT_LT(apart(back.at(3.0f).position, {0, 0, 1}), 0.01f);
+  expectSquare(back.at(2.0f));
+}
+
+// ── A tube round it ──────────────────────────────────────────────────────────
+
+TEST(PhTubeMesh3d, IsShutAndAsThickAsItSays) {
+  const PhTubeShape3d tube{.radius = 0.25f, .sides = 12, .step = 0.5f};
+  const auto mesh =
+      phTubeMesh(PhSplinePath3d(through({{0, 0, 0}, {0, 0, 4}})), tube);
+  EXPECT_TRUE(isShut(*mesh));
+  EXPECT_NEAR(volumeOf(*mesh), areaOf(0.25f, 12) * 4.0f, 1e-3f);
+  EXPECT_NEAR(mesh->localBounds().max.x(), 0.25f, 1e-5f);
+  EXPECT_NEAR(mesh->localBounds().max.z(), 4.0f, 1e-5f);
+  for (const auto &vertex : mesh->vertices()) {
+    EXPECT_NEAR(vertex.normal.norm(), 1.0f, 1e-4f);
+    // Outwards, on its side or an end.
+    const PhVector3f middle(0.0f, 0.0f, 2.0f);
+    EXPECT_GE(vertex.normal.dot(vertex.position - middle), 0.0f);
+  }
+}
+
+TEST(PhTubeMesh3d, IsCutOnTheSlantAtACorner) {
+  const PhTubeShape3d tube{.radius = 0.2f, .sides = 16, .step = 0.05f};
+  const auto open = phTubeMesh(
+      PhSplinePath3d(cornered(through({{0, 0, 0}, {0, 0, 3}, {3, 0, 3}}))),
+      tube);
+  EXPECT_TRUE(isShut(*open));
+  // What the corner adds outside it takes inside.
+  EXPECT_NEAR(volumeOf(*open), areaOf(0.2f, 16) * 6.0f, 2e-3f);
+  EXPECT_NEAR(open->localBounds().max.z(), 3.2f, 1e-3f);
+  EXPECT_NEAR(open->localBounds().min.x(), -0.2f, 1e-3f);
+
+  const auto frame = phTubeMesh(
+      PhSplinePath3d(cornered(
+          through({{0, 0, 0}, {0, 0, 2}, {2, 0, 2}, {2, 0, 0}}, true))),
+      tube);
+  EXPECT_TRUE(isShut(*frame));
+  EXPECT_NEAR(volumeOf(*frame), areaOf(0.2f, 16) * 8.0f, 3e-3f);
+}
+
+TEST(PhTubeMesh3d, IsJoinedWhereItsPathIsClosed) {
+  for (const bool upright : {true, false}) {
+    const PhSplinePath3d path(through(
+        {{2, 0, 0}, {0, 1, 2}, {-2, 0, 0}, {0, 2, -2}}, true, upright));
+    const PhTubeShape3d tube{.radius = 0.1f, .sides = 12, .step = 0.05f};
+    const auto mesh = phTubeMesh(path, tube);
+    EXPECT_TRUE(isShut(*mesh)) << upright;
+    EXPECT_NEAR(volumeOf(*mesh), areaOf(0.1f, 12) * path.length(), 2e-3f);
+  }
+}
+
+TEST(PhTubeMesh3d, GrowsAlongItsPathAndItsPictureStays) {
+  const PhSplinePath3d path(through({{0, 0, 0}, {0, 0, 10}}));
+  PhTubeShape3d tube{.radius = 0.5f, .sides = 8, .step = 1.0f};
+  tube.from = 0.2f;
+  tube.to = 0.55f;
+  const auto part = phTubeMesh(path, tube);
+  EXPECT_NEAR(part->localBounds().min.z(), 2.0f, 1e-4f);
+  EXPECT_NEAR(part->localBounds().max.z(), 5.5f, 1e-4f);
+  EXPECT_NEAR(part->vertices()[0].texCoord.y(), 2.0f, 1e-4f);
+  EXPECT_TRUE(isShut(*part));
+  tube.capped = false;
+  EXPECT_FALSE(isShut(*phTubeMesh(path, tube)));
+  tube.to = 0.2f;
+  EXPECT_FALSE(phTubeMesh(path, tube)->isValid());
+  EXPECT_FALSE(phTubeMesh(PhSplinePath3d({}), {})->isValid());
+
+  // No more of it than can be drawn.
+  float used = 0.0f;
+  const auto most =
+      phTubeMesh(path, {.radius = 0.5f, .sides = 256, .step = 1e-5f}, &used);
+  EXPECT_LE(most->indexCount() / 3, 2'010'000u);
+  EXPECT_GT(used, 1e-5f);
+}
+
+TEST(PhTubeMesh3d, IsAsThickAtEachPointAsThatIsLarge) {
+  auto shape = through({{0, 0, 0}, {0, 0, 2}});
+  shape.points[1].size = 0.0f;
+  const auto cone = phTubeMesh(PhSplinePath3d(shape),
+                               {.radius = 1.0f, .sides = 32, .step = 0.1f});
+  EXPECT_TRUE(isShut(*cone));
+  EXPECT_NEAR(volumeOf(*cone), areaOf(1.0f, 32) * 2.0f / 3.0f, 0.01f);
+  // Its side leans as a cone's does: one up for two along.
+  const PhVector3f normal = cone->vertices()[0].normal;
+  EXPECT_NEAR(normal.z() / std::hypot(normal.x(), normal.y()), 0.5f, 1e-3f);
 }
