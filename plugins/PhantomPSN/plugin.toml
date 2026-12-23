@@ -1,0 +1,12 @@
+[plugin]
+id = "PSN"
+name = "PSN"
+version = "0.1.0"
+module = "PSN"
+api = "1"
+author = "birgod.com and Phantom Studio contributors"
+description = "PosiStageNet (PSN): where a tracking system says people and things on stage are, as a device, and what moves in a scene sent out to lighting desks and other machines."
+category = "Hardware"
+
+[build]
+ci = "pr"

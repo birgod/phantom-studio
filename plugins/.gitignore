@@ -118,6 +118,8 @@
 !PhantomPJLink/**
 !PhantomPostgreSQL/
 !PhantomPostgreSQL/**
+!PhantomPSN/
+!PhantomPSN/**
 !PhantomPython/
 !PhantomPython/**
 !PhantomRaspberryPi/
