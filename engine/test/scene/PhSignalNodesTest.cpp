@@ -224,6 +224,12 @@ TEST(PhSignalNodesTest, TheOperatorsGiveWhatTheySay) {
   EXPECT_FLOAT_EQ(PH_OF(PhSignalSquareRootNode, 9.0f, 0.0f), 3.0f);
   EXPECT_FLOAT_EQ(PH_OF(PhSignalSquareRootNode, -9.0f, 0.0f), 0.0f);
   EXPECT_FLOAT_EQ(PH_OF(PhSignalExponentialNode, 0.0f, 0.0f), 1.0f);
+  EXPECT_FLOAT_EQ(PH_OF(PhSignalBitAndNode, 12.7f, 10.0f), 8.0f);
+  EXPECT_FLOAT_EQ(PH_OF(PhSignalBitOrNode, 12.0f, 10.0f), 14.0f);
+  EXPECT_FLOAT_EQ(PH_OF(PhSignalBitXorNode, 12.0f, 10.0f), 6.0f);
+  EXPECT_FLOAT_EQ(PH_OF(PhSignalBitNotNode, 5.0f, 0.0f), -6.0f);
+  EXPECT_FLOAT_EQ(PH_OF(PhSignalBitShiftNode, 3.0f, 4.0f), 48.0f);
+  EXPECT_FLOAT_EQ(PH_OF(PhSignalBitShiftNode, -5.0f, -1.0f), -3.0f);
 #undef PH_OF
 }
 
@@ -1101,6 +1107,19 @@ TEST(PhSignalNodesTest, AFormulaIsWorkedOutForEverySample) {
   EXPECT_NEAR(sound[1], 0.6f, 1e-6f);
   EXPECT_NEAR(sound[2], -0.2f, 1e-6f);
   EXPECT_NEAR(sound[3], -0.5f, 1e-6f);
+}
+
+TEST(PhSignalNodesTest, AFormulaLeavesOutTheLowBits) {
+  Patch patch;
+  auto *formula = patch.add<PhSignalFormulaNode>();
+  formula->setExpression("bitand(in * 32768, bitnot(255)) / 32768");
+  patch.wire(patch.in, "out", formula, "in");
+  patch.wire(formula, "out", patch.out, "in");
+  const Sound sound = patch.play({0.5f, 0.501f, -0.5f, -0.501f});
+  EXPECT_FLOAT_EQ(sound[0], 0.5f);
+  EXPECT_FLOAT_EQ(sound[1], 0.5f);
+  EXPECT_FLOAT_EQ(sound[2], -0.5f);
+  EXPECT_FLOAT_EQ(sound[3], -0.5078125f) << "down, below zero too";
 }
 
 TEST(PhSignalNodesTest, AFormulaKnowsWhatItGaveLast) {

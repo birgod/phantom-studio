@@ -2,6 +2,7 @@
 
 #include "core/PhColor.hpp"
 #include "core/PhString.hpp"
+#include "math/PhBits.hpp"
 #include "math/PhNoise.hpp"
 #include "math/PhVector.hpp"
 #include "reflection/PhNumberText.hpp"
@@ -104,6 +105,15 @@ constexpr Function kFunctions[] = {
      PH_EACH(smoothstep(a[0], a[1], a[2]))},
     {"map", "x, inMin, inMax, outMin, outMax", 5, 5, Shape::Each,
      PH_EACH(a[3] + divide(a[0] - a[1], a[2] - a[1]) * (a[4] - a[3]))},
+    {"bitand", "a, b, ...", 2, kAnyNumber, Shape::Many,
+     PH_EACH(phBitAnd(a[0], a[1]))},
+    {"bitor", "a, b, ...", 2, kAnyNumber, Shape::Many,
+     PH_EACH(phBitOr(a[0], a[1]))},
+    {"bitxor", "a, b, ...", 2, kAnyNumber, Shape::Many,
+     PH_EACH(phBitXor(a[0], a[1]))},
+    {"bitnot", "x", 1, 1, Shape::Each, PH_EACH(phBitNot(a[0]))},
+    {"bitshift", "x, places", 2, 2, Shape::Each,
+     PH_EACH(phBitShift(a[0], a[1]))},
     {"random", "seed", 1, 1, Shape::Each, PH_EACH(PhNoise::random(a[0]))},
     {"noise", "x", 1, 1, Shape::Each, PH_EACH(PhNoise::smooth(a[0]))},
     {"vec2", "x, y", 1, 2, Shape::Build},
@@ -299,6 +309,9 @@ private:
     // Which object, all of it one token: "Front Light" is not two names there.
     if (c == '@')
       return objectLength(rest);
+    if (rest.starts_with("<<") || rest.starts_with(">>"))
+      throw Unreadable{"Write bitshift(x, places), which goes down when places "
+                       "is below 0"};
     for (const std::string_view two :
          {"**", "<=", ">=", "==", "!=", "&&", "||"})
       if (rest.starts_with(two))
@@ -306,11 +319,15 @@ private:
     if (std::string_view("+-*/%<>!?:(),.;").find(c) != std::string_view::npos)
       return 1;
     if (c == '^')
-      throw Unreadable{"Write a power as x ** 2, or pow(x, 2)"};
+      throw Unreadable{"Write a power as x ** 2, or pow(x, 2), and of the "
+                       "bits, bitxor(a, b)"};
     if (c == '=')
       throw Unreadable{"Write == to compare: an expression sets nothing"};
     if (c == '&' || c == '|')
-      throw Unreadable{std::format("Write {}{}", c, c)};
+      throw Unreadable{std::format("Write {}{}, or of the bits, {}(a, b)", c, c,
+                                   c == '&' ? "bitand" : "bitor")};
+    if (c == '~')
+      throw Unreadable{"Write bitnot(x)"};
     throw Unreadable{notMeant(rest.substr(0, 1))};
   }
 

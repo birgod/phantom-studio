@@ -19,7 +19,12 @@ public:
     Modulo,
     Power,
     Min,
-    Max
+    Max,
+    // Of the bits of whole numbers (math/PhBits.hpp).
+    BitAnd,
+    BitOr,
+    BitXor,
+    BitShift // up by b places, and down when b is below zero
   };
 
 private:

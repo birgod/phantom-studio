@@ -55,6 +55,11 @@ PH_SIGNAL_BINARY_NODE(PhSignalLessNode, Less, "Less")
 PH_SIGNAL_BINARY_NODE(PhSignalGreaterNode, Greater, "Greater")
 PH_SIGNAL_BINARY_NODE(PhSignalEqualNode, Equal, "Equal")
 
+PH_SIGNAL_BINARY_NODE(PhSignalBitAndNode, BitAnd, "Bit And")
+PH_SIGNAL_BINARY_NODE(PhSignalBitOrNode, BitOr, "Bit Or")
+PH_SIGNAL_BINARY_NODE(PhSignalBitXorNode, BitXor, "Bit Xor")
+PH_SIGNAL_BINARY_NODE(PhSignalBitShiftNode, BitShift, "Bit Shift")
+
 PH_SIGNAL_UNARY_NODE(PhSignalSineNode, Sine, "Sine")
 PH_SIGNAL_UNARY_NODE(PhSignalCosineNode, Cosine, "Cosine")
 PH_SIGNAL_UNARY_NODE(PhSignalTanhNode, Tanh, "Tanh")
@@ -63,6 +68,7 @@ PH_SIGNAL_UNARY_NODE(PhSignalNegateNode, Negate, "Negate")
 PH_SIGNAL_UNARY_NODE(PhSignalFloorNode, Floor, "Floor")
 PH_SIGNAL_UNARY_NODE(PhSignalSquareRootNode, SquareRoot, "Square Root")
 PH_SIGNAL_UNARY_NODE(PhSignalExponentialNode, Exponential, "Exponential")
+PH_SIGNAL_UNARY_NODE(PhSignalBitNotNode, BitNot, "Bit Not")
 
 #undef PH_SIGNAL_BINARY_NODE
 #undef PH_SIGNAL_UNARY_NODE

@@ -256,6 +256,22 @@ PH_REGISTRATION {
                               "The square root; 0 of anything negative.");
   PH_REGISTER_SIGNAL_OPERATOR(PhSignalExponentialNode, "SignalExponentialNode",
                               "e to the power of what comes in.");
+  PH_REGISTER_SIGNAL_OPERATOR(
+      PhSignalBitAndNode, "SignalBitAndNode",
+      "The bits that both a and b have, as whole numbers. A sound between -1 "
+      "and 1 is multiplied first, by 32768 for the bits of a CD.");
+  PH_REGISTER_SIGNAL_OPERATOR(PhSignalBitOrNode, "SignalBitOrNode",
+                              "The bits that a or b has, as whole numbers.");
+  PH_REGISTER_SIGNAL_OPERATOR(
+      PhSignalBitXorNode, "SignalBitXorNode",
+      "The bits that only one of a and b has, as whole numbers.");
+  PH_REGISTER_SIGNAL_OPERATOR(PhSignalBitNotNode, "SignalBitNotNode",
+                              "Every bit of a whole number the other way: 0 "
+                              "becomes -1, and 5 becomes -6.");
+  PH_REGISTER_SIGNAL_OPERATOR(
+      PhSignalBitShiftNode, "SignalBitShiftNode",
+      "The bits of a, as a whole number, moved up by b places, each of which "
+      "doubles it, and down when b is below 0.");
   PH_REGISTER_SIGNAL_OPERATOR(PhSignalSampleHoldNode, "SignalSampleHoldNode",
                               "Takes what comes in each time the gate rises "
                               "above 0, and holds it until the next.");

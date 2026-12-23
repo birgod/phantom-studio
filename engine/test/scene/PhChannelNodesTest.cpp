@@ -112,7 +112,9 @@ TEST_F(PhChannelNodesTest, SingleNumbersGiveWhatTheyAlwaysGave) {
       {Operation::Add, 9.5},       {Operation::Subtract, 5.5},
       {Operation::Multiply, 15.0}, {Operation::Divide, 3.75},
       {Operation::Modulo, 1.5},    {Operation::Power, 56.25},
-      {Operation::Min, 2.0},       {Operation::Max, 7.5}};
+      {Operation::Min, 2.0},       {Operation::Max, 7.5},
+      {Operation::BitAnd, 2.0},    {Operation::BitOr, 7.0},
+      {Operation::BitXor, 5.0},    {Operation::BitShift, 28.0}};
   PhMathNode math;
   for (const auto &[operation, answer] : answers) {
     math.setOperation(operation);

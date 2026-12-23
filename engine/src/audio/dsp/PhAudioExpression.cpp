@@ -1,5 +1,7 @@
 #include "audio/dsp/PhAudioExpression.hpp"
 
+#include "math/PhBits.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -305,6 +307,21 @@ void PhAudioExpressionProcessor::Impl::run(const PhAudioProcessBlock &block,
         break;
       case PhAudioOp::Exponential:
         value = std::exp(std::min(read(in.a), 80.0f));
+        break;
+      case PhAudioOp::BitAnd:
+        value = static_cast<float>(phBitAnd(read(in.a), read(in.b)));
+        break;
+      case PhAudioOp::BitOr:
+        value = static_cast<float>(phBitOr(read(in.a), read(in.b)));
+        break;
+      case PhAudioOp::BitXor:
+        value = static_cast<float>(phBitXor(read(in.a), read(in.b)));
+        break;
+      case PhAudioOp::BitNot:
+        value = static_cast<float>(phBitNot(read(in.a)));
+        break;
+      case PhAudioOp::BitShift:
+        value = static_cast<float>(phBitShift(read(in.a), read(in.b)));
         break;
       case PhAudioOp::Phasor:
         if (double *own = memoryOf(in)) {

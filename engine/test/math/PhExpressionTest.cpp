@@ -106,6 +106,33 @@ TEST(PhExpressionTest, KnowsItsFunctions) {
   EXPECT_DOUBLE_EQ(numberOf("log2(8) + log10(100) + pow(2, 3)"), 13.0);
 }
 
+TEST(PhExpressionTest, WorksOnTheBitsOfWholeNumbers) {
+  EXPECT_DOUBLE_EQ(numberOf("bitand(12, 10)"), 8.0);
+  EXPECT_DOUBLE_EQ(numberOf("bitor(12, 10)"), 14.0);
+  EXPECT_DOUBLE_EQ(numberOf("bitxor(12, 10)"), 6.0);
+  EXPECT_DOUBLE_EQ(numberOf("bitor(1, 2, 4, 8)"), 15.0);
+  EXPECT_DOUBLE_EQ(numberOf("bitnot(0) + bitnot(5)"), -7.0);
+  EXPECT_DOUBLE_EQ(numberOf("bitshift(3, 4)"), 48.0);
+  EXPECT_DOUBLE_EQ(numberOf("bitshift(48, -4)"), 3.0);
+  EXPECT_DOUBLE_EQ(numberOf("bitand(bitshift(x, -3), 1)", {13.0}), 1.0)
+      << "one step of a pattern";
+
+  EXPECT_DOUBLE_EQ(numberOf("bitand(7.9, 15.9)"), 7.0);
+  EXPECT_DOUBLE_EQ(numberOf("bitor(-2.9, 0)"), -2.0);
+  EXPECT_DOUBLE_EQ(numberOf("bitand(-1, 255)"), 255.0);
+  EXPECT_DOUBLE_EQ(numberOf("bitshift(-5, -1)"), -3.0);
+  EXPECT_DOUBLE_EQ(numberOf("bitshift(-5, -99)"), -1.0);
+
+  // More than 32 bits, and what no whole number holds.
+  EXPECT_DOUBLE_EQ(numberOf("bitshift(1, 40)"), 1099511627776.0);
+  EXPECT_DOUBLE_EQ(numberOf("bitshift(1, 1e9)"), 9007199254740991.0);
+  EXPECT_DOUBLE_EQ(numberOf("bitor(-1e300, 0)"), -9007199254740992.0);
+  EXPECT_DOUBLE_EQ(numberOf("bitor(sqrt(-1), 3)"), 3.0);
+  EXPECT_DOUBLE_EQ(numberOf("bitshift(5, sqrt(-1))"), 5.0);
+
+  EXPECT_EQ(valueOf("bitand(vec3(1, 2, 3), 2)").v, vec({0, 2, 2}).v);
+}
+
 // The same on every machine and every run: a show looks as it did.
 TEST(PhExpressionTest, NoiseAndRandomFollowFromWhatTheyAreGiven) {
   double least = 1.0;
@@ -178,6 +205,12 @@ TEST(PhExpressionTest, SaysWhatIsWrongWithWhatIsTyped) {
   says("a ^ 2", "x ** 2");
   says("a = 2", "Write ==");
   says("a & b", "Write &&");
+  says("a & b", "bitand(a, b)");
+  says("a | b", "bitor(a, b)");
+  says("a ^ 2", "bitxor(a, b)");
+  says("~a", "bitnot(x)");
+  says("a << 2", "bitshift(x, places)");
+  says("a >> 2", "bitshift(x, places)");
   says("1 < 2 < 3", "two at a time");
   says("a ? 1", "needs a :");
   says("a.q", ".q is no part");

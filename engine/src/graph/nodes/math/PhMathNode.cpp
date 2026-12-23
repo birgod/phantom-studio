@@ -1,6 +1,7 @@
 #include "graph/nodes/math/PhMathNode.hpp"
 
 #include "graph/PhGraphPort.hpp"
+#include "math/PhBits.hpp"
 #include "reflection/PhReflection.hpp"
 
 #include <algorithm>
@@ -58,6 +59,14 @@ void PhMathNode::process() {
       return std::min(a, b);
     case Operation::Max:
       return std::max(a, b);
+    case Operation::BitAnd:
+      return phBitAnd(a, b);
+    case Operation::BitOr:
+      return phBitOr(a, b);
+    case Operation::BitXor:
+      return phBitXor(a, b);
+    case Operation::BitShift:
+      return phBitShift(a, b);
     }
     return 0.0;
   };
@@ -84,8 +93,16 @@ PH_REGISTRATION {
       .value("Power", PhMathNode::Operation::Power)
       .value("Min", PhMathNode::Operation::Min)
       .value("Max", PhMathNode::Operation::Max)
+      .value("BitAnd", PhMathNode::Operation::BitAnd)
+      .value("BitOr", PhMathNode::Operation::BitOr)
+      .value("BitXor", PhMathNode::Operation::BitXor)
+      .value("BitShift", PhMathNode::Operation::BitShift)
       .endEnum()
       .property("operation", &PhMathNode::operation, &PhMathNode::setOperation)
+      .meta(PhMeta::Description,
+            "Those of bits work on whole numbers, and leave off what is after "
+            "the point. Bit Shift moves a up by b places, each of which "
+            "doubles it, and down when b is below 0.")
       .property("match", &PhMathNode::match, &PhMathNode::setMatch)
       .meta(PhMeta::Description,
             "Which channel goes with which when more than one input has "

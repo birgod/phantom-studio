@@ -41,6 +41,12 @@ enum class PhAudioOp : uint8_t {
   Floor,
   SquareRoot, // of something negative, 0
   Exponential,
+  // Of the bits of whole numbers (math/PhBits.hpp).
+  BitAnd,
+  BitOr,
+  BitXor,
+  BitNot,
+  BitShift, // a up by b places, and down when b is below zero
   // These have a memory of their own at `index`, of phAudioOpMemory() slots.
   Phasor, // 0 to 1, a times a second
   Noise,  // -1 to 1, at random; immediate: 0 white, 1 pink, 2 brown

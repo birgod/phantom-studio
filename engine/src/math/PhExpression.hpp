@@ -77,7 +77,8 @@ public:
 // and .x .y .z .w (.r .g .b .a) of a vector. A single number goes with a vector
 // of any size. Angles are in radians. Dividing by zero gives 0, as the Math
 // node does, and % has the sign of what it divides by, so a value that counts
-// down wraps like one that counts up.
+// down wraps like one that counts up. The bits of whole numbers have functions
+// rather than signs: bitand(x, 255).
 //
 // A name that is no function and no constant (pi, tau, true, false) is a value
 // whoever evaluates it gives: names() says which. So is a property of an

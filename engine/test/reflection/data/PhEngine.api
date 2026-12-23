@@ -1886,6 +1886,16 @@ type Graph.SignalBiquadNode : GraphNode
   property gain: float [dB]
   property hasGain: bool [readonly]
   property resonance: float
+type Graph.SignalBitAndNode : GraphNode
+  constructor()
+type Graph.SignalBitNotNode : GraphNode
+  constructor()
+type Graph.SignalBitOrNode : GraphNode
+  constructor()
+type Graph.SignalBitShiftNode : GraphNode
+  constructor()
+type Graph.SignalBitXorNode : GraphNode
+  constructor()
 type Graph.SignalBitcrusherNode : GraphNode
   constructor()
   property bits: float
@@ -6930,7 +6940,7 @@ enum MailPreset: Custom=0 Gmail=1 Outlook=2 iCloud=3 Yahoo=4 SendGrid=5 Resend=6
 enum MailSecurity: Tls=0 StartTls=1 None=2
 enum MailTake: Unseen=0 New=1
 enum MailboxPreset: Custom=0 Gmail=1 Outlook=2 iCloud=3 Yahoo=4
-enum MathOperation: Add=0 Subtract=1 Multiply=2 Divide=3 Modulo=4 Power=5 Min=6 Max=7
+enum MathOperation: Add=0 Subtract=1 Multiply=2 Divide=3 Modulo=4 Power=5 Min=6 Max=7 BitAnd=8 BitOr=9 BitXor=10 BitShift=11
 enum MattingValues: Auto=0 Unit=1 Centered=2 ImageNet=3
 enum McpTransport: Stdio=0 Http=1
 enum MeshCopyLayout: Grid=0 Circle=1 Line=2 Surface=3 Points=4 Given=5
@@ -8315,6 +8325,25 @@ node SignalAddNode
   output out: signal
 node SignalBiquadNode
   input in: signal
+  output out: signal
+node SignalBitAndNode
+  input a: signal
+  input b: signal
+  output out: signal
+node SignalBitNotNode
+  input in: signal
+  output out: signal
+node SignalBitOrNode
+  input a: signal
+  input b: signal
+  output out: signal
+node SignalBitShiftNode
+  input a: signal
+  input b: signal
+  output out: signal
+node SignalBitXorNode
+  input a: signal
+  input b: signal
   output out: signal
 node SignalBitcrusherNode
   input in: signal
