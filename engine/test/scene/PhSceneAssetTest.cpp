@@ -1,6 +1,7 @@
 #include <PhEngine.hpp>
 #include <asset/PhAssetServer.hpp>
 #include <codec/PhCodecs.hpp>
+#include <core/PhActivity.hpp>
 #include <core/PhFrameRate.hpp>
 #include <core/PhImage.hpp>
 #include <os/PhFile.hpp>
@@ -24,6 +25,7 @@
 #include <settings/PhSettingsServer.hpp>
 #include <PhProject.hpp>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <filesystem>
@@ -514,6 +516,13 @@ TEST_F(PhSceneAssetTest, WhatASceneNamesIsReadAheadOfOpeningIt) {
       });
   scenes->openSceneAssetInBackground(path);
   EXPECT_TRUE(scenes->getSceneId(path).empty()) << "opened on the spot";
+  // Whoever waits can be told what for.
+  const auto isOpening = [] {
+    return std::ranges::any_of(PhActivity::current(), [](const auto &activity) {
+      return activity.title == "Opening Ahead";
+    });
+  };
+  EXPECT_TRUE(isOpening());
   const auto deadline =
       std::chrono::steady_clock::now() + std::chrono::seconds(5);
   while (!heard && std::chrono::steady_clock::now() < deadline) {
@@ -522,5 +531,6 @@ TEST_F(PhSceneAssetTest, WhatASceneNamesIsReadAheadOfOpeningIt) {
   }
   scenes->opened().disconnect(listening);
   EXPECT_TRUE(heard);
+  EXPECT_FALSE(isOpening());
   EXPECT_FALSE(scenes->getSceneId(path).empty());
 }

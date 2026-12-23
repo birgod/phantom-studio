@@ -580,6 +580,53 @@ TEST_F(PhSceneDependencyRender, AnOutputCountsItsFramesBackToTheCamera) {
   resources->destroy("devices/sink");
 }
 
+// Frames missing from the motion count as dropped, whoever was late; a scene
+// that stands still owes none.
+TEST_F(PhSceneDependencyRender,
+       AnOutputCountsTheFramesMissingWhileItsScenePlays) {
+  auto *resources = PhEngine::instance().findSubsystem<PhResourceServer>();
+  auto *outputs = PhEngine::instance().findSubsystem<PhOutputServer>();
+  ASSERT_NE(resources, nullptr);
+  ASSERT_NE(outputs, nullptr);
+  auto device = resources->create<SinkOutputResource>("devices/dropping-sink");
+  ASSERT_NE(device, nullptr);
+  edit(*show(), [&] {
+    _show->setFrameRate(PhFrameRate::Fps_60);
+    auto output = std::make_shared<PhOutputLayerComponent>();
+    output->setTarget(PhRef<PhOutputResource>(device));
+    output->setOutputEnabled(true);
+    _canvasNode->addComponent(std::move(output));
+  });
+  outputs->present(); // builds the output
+  const auto step = [&](int afterMs) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(afterMs));
+    // Something to draw, playing or not.
+    show()->runTaskSync([&](PhScene &) { _canvasNode->setName("Program"); });
+    show()->update();
+    outputs->present();
+  };
+  step(0);
+  outputs->resetOutputStats();
+  step(0);
+  if (outputs->outputStats().front().framesShown == 0)
+    GTEST_SKIP() << "nothing was rendered (no GPU)";
+
+  step(200);
+  EXPECT_EQ(outputs->outputStats().front().droppedFrames, 0u)
+      << "counted while the scene stood still";
+
+  ASSERT_TRUE(_scenes->startScene(show()->scene()->id()));
+  step(0);
+  const uint64_t before = outputs->outputStats().front().droppedFrames;
+  step(200); // twelve frames of 60: eleven are missing
+  const uint64_t missing =
+      outputs->outputStats().front().droppedFrames - before;
+  EXPECT_GE(missing, 11u);
+  EXPECT_LE(missing, 40u);
+
+  resources->destroy("devices/dropping-sink");
+}
+
 // A measurement rather than a check: both scenes on their own threads at 60fps
 // and the output worker presenting, as in a show, once with the show waiting
 // for the studio and once without. Prints what the output saw. Run by hand:

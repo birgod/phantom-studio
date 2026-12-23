@@ -1,6 +1,7 @@
 #include "gpu/PhGpuBuffer.hpp"
 
 #include "core/PhByteArray.hpp"
+#include "gpu/PhGpuMemory.hpp"
 #include "reflection/PhReflection.hpp"
 
 #include <cstring>
@@ -11,6 +12,7 @@ struct PhGpuBuffer::Impl {
   std::weak_ptr<SDL_GPUDevice> device;
   SDL_GPUBuffer *buffer = nullptr;
   PhGpuBufferDesc desc;
+  PhGpuMemoryShare memory{PhGpuMemoryShare::Of::Buffers};
 
   // Upload staging kept for a buffer that is rewritten again and again (a
   // stream buffer, or anything updated twice), sized to the whole buffer.
@@ -60,6 +62,7 @@ void PhGpuBuffer::destroy() {
     SDL_ReleaseGPUBuffer(gpu.get(), _impl->buffer);
     _impl->buffer = nullptr;
   }
+  _impl->memory.set(0);
   _impl->device.reset();
 }
 
@@ -129,6 +132,7 @@ bool PhGpuBuffer::create() {
   if (!_impl->buffer)
     return false;
 
+  _impl->memory.set(createInfo.size);
   return true;
 }
 

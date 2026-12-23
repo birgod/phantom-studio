@@ -2721,6 +2721,7 @@ type Output.OutputServer : Subsystem
 type Output.OutputStats
   constructor()
   property canvasId: string
+  property droppedFrames: unsigned long
   property framesNeverShown: unsigned long
   property framesShown: unsigned long
   property handoverAvgMs: double
@@ -4736,11 +4737,14 @@ type Scene.SceneInfo
   constructor()
   property currentFps: float
   property id: string
+  property isLate: bool
   property loaded: bool
+  property longestStepMs: float
   property modified: bool
   property name: string
   property plays: bool
   property state: SceneState
+  property stepMs: float
   property targetFps: float
   property type: SceneType
 type Scene.SceneModifiedEvent

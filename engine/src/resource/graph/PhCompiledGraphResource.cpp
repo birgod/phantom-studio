@@ -1,6 +1,7 @@
 #include "resource/graph/PhCompiledGraphResource.hpp"
 
 #include "PhEngine.hpp"
+#include "core/PhActivity.hpp"
 #include "core/PhLog.hpp"
 #include "core/PhObjectMeta.hpp"
 #include "core/PhProviderServer.hpp"
@@ -233,6 +234,7 @@ struct PhCompiledGraphResource::Impl {
   PhArchive model;
   std::string family;
   Place place;
+  std::string name; // to be told by, while it compiles
   bool wanted = false;
   bool running = false;
   // loadSource on one that is not loaded yet.
@@ -262,7 +264,7 @@ struct PhCompiledGraphResource::Impl {
   };
 
   static Outcome make(const PhArchive &model, const std::string &family,
-                      const Place &place);
+                      const Place &place, const std::string &name);
   static Outcome compile(const PhShaderGraphCompiler &compiler,
                          const PhArchive &model, const std::string &family,
                          const Place &place, const std::string &digest,
@@ -270,7 +272,8 @@ struct PhCompiledGraphResource::Impl {
 };
 
 PhCompiledGraphResource::Impl::Outcome PhCompiledGraphResource::Impl::make(
-    const PhArchive &model, const std::string &family, const Place &place) {
+    const PhArchive &model, const std::string &family, const Place &place,
+    const std::string &name) {
   const std::string digest = digestOf(model);
   const std::optional<Record> kept = readRecord(place);
   const auto use = [&](PhDiagnostic status) {
@@ -286,8 +289,11 @@ PhCompiledGraphResource::Impl::Outcome PhCompiledGraphResource::Impl::make(
   const bool current = kept && kept->model == digest;
   if (current && (!compiler || kept->compiler == compiler->version()))
     return use(PhDiagnostic::ok("Compiled"));
-  if (compiler)
+  if (compiler) {
+    const PhActivity activity(name.empty() ? std::string("Compiling a shader")
+                                           : "Compiling " + name);
     return compile(*compiler, model, family, place, digest, kept);
+  }
   if (kept)
     return use(PhDiagnostic::warning(
         "Draws an earlier version of the graph: compiling it needs the Shader "
@@ -414,6 +420,7 @@ void PhCompiledGraphResource::build() {
     _impl->model = std::move(asked);
     _impl->family = graphFamily();
     _impl->place = PhShaderPlace::of(id());
+    _impl->name = name();
     _impl->wanted = true;
     if (_impl->running)
       return;
@@ -426,6 +433,7 @@ void PhCompiledGraphResource::build() {
       PhArchive model;
       std::string family;
       Place place;
+      std::string name;
       {
         std::lock_guard lock(impl->mutex);
         if (!impl->wanted)
@@ -434,10 +442,11 @@ void PhCompiledGraphResource::build() {
         model = impl->model;
         family = impl->family;
         place = impl->place;
+        name = impl->name;
       }
       Impl::Outcome outcome;
       try {
-        outcome = Impl::make(model, family, place);
+        outcome = Impl::make(model, family, place, name);
         // Ready before anything can draw with it: the one before does until
         // then.
         if (outcome.program && impl->drawing.prepare &&

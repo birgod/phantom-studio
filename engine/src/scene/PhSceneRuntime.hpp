@@ -245,6 +245,20 @@ public:
   void setThreaded(bool threaded);
   bool isThreaded() const;
 
+  // What its steps take of the time they have, over each half second. Any
+  // thread.
+  struct StepTimes {
+    // From where a step begins to where it ends, less what it waited for
+    // another scene or an output on purpose. Waiting for the GPU counts: a
+    // GPU that is behind holds the scene up.
+    float stepMs = 0.0f;
+    float longestStepMs = 0.0f;
+    // The steps took longer than a frame, or came at less than nine tenths of
+    // the scene's rate although nothing outside it set the pace.
+    bool isLate = false;
+  };
+  StepTimes stepTimes() const;
+
   // Measured loop rate, averaged over each half second. The target rate is
   // owned by the scene (resolvedFps), read on the runtime thread each step.
   float currentFPS() const;

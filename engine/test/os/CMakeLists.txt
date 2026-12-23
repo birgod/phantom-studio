@@ -81,3 +81,15 @@ set_target_properties(PhSignalRoutingTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhSignalRoutingTest)
+
+add_executable(PhMemoryTest ${CMAKE_CURRENT_SOURCE_DIR}/PhMemoryTest.cpp)
+
+target_link_libraries(PhMemoryTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhMemoryTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhMemoryTest)

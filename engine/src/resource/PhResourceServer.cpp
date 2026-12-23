@@ -1,6 +1,7 @@
 #include "resource/PhResourceServer.hpp"
 
 #include "PhEngine.hpp"
+#include "core/PhActivity.hpp"
 #include "core/PhLog.hpp"
 #include "reflection/PhReflection.hpp"
 #include "reflection/PhTypeRegistry.hpp"
@@ -211,6 +212,9 @@ void PhResourceServer::loadInBackground(const std::string &id, bool ifRoom) {
       if (ifRoom && !resource->isSelfEnabled() &&
           contentBytes() >= memoryBudget())
         return;
+      const PhActivity activity(resource->name().empty()
+                                    ? std::string("Loading an asset")
+                                    : "Loading " + resource->name());
       try {
         resource->load();
         if (resource->isSelfEnabled() && !resource->isEnabled())

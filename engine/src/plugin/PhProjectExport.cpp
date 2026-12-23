@@ -3,6 +3,7 @@
 #include "PhEngine.hpp"
 #include "asset/PhAssetServer.hpp"
 #include "codec/PhCodecs.hpp"
+#include "core/PhActivity.hpp"
 #include "core/PhLog.hpp"
 #include "core/PhObjectMeta.hpp"
 #include "core/PhProvided.hpp"
@@ -761,6 +762,7 @@ PhExportReport phPlanExport() { return plan(); }
 
 PhExportReport phWriteExport(PhExportReport report,
                              const std::string &folderPath) {
+  const PhActivity activity("Exporting the project");
   const fs::path folder = fs::absolute(PhFilePath::fromUtf8(folderPath));
   report.folder = PhFilePath::toUtf8(folder);
   if (!report.errors.empty() ||

@@ -1,6 +1,7 @@
 #include "render/PhPointCode.hpp"
 
 #include "PhEngine.hpp"
+#include "core/PhActivity.hpp"
 #include "core/PhByteArray.hpp"
 #include "core/PhLog.hpp"
 #include "core/PhProviderServer.hpp"
@@ -353,6 +354,7 @@ PhPointCode::Impl::Outcome PhPointCode::Impl::make() const {
   auto source = compiler->readPoints(code);
   if (!source.error.empty())
     return fail(std::move(source.error));
+  const PhActivity activity("Compiling point code");
   std::error_code error;
   fs::create_directories(place.folder, error);
   if (const auto issues =

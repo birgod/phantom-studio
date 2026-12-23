@@ -355,12 +355,50 @@ struct PhSceneRuntime::Impl {
   uint64_t fpsWindowStart = 0;
   uint32_t fpsWindowFrames = 0;
 
+  // What the steps of that half second took. Stepping thread only, but for
+  // the reading.
+  int64_t stepWaitedNs = 0; // of the step under way: see StepTimes::stepMs
+  int64_t windowStepNs = 0;
+  int64_t windowLongestNs = 0;
+  uint32_t windowSteps = 0;
+  mutable std::mutex stepTimesMutex;
+  StepTimes stepTimes;
+
+  void countStep(int64_t beganNs) {
+    const int64_t tookNs =
+        std::max<int64_t>(0, PhHostClock::now() - beganNs - stepWaitedNs);
+    windowStepNs += tookNs;
+    windowLongestNs = std::max(windowLongestNs, tookNs);
+    ++windowSteps;
+  }
+
+  void publishStepTimes(float fps, bool ownPace) {
+    if (windowSteps == 0)
+      return;
+    constexpr double kMs = 1e-6;
+    StepTimes next;
+    next.stepMs = static_cast<float>(static_cast<double>(windowStepNs) * kMs /
+                                     windowSteps);
+    next.longestStepMs =
+        static_cast<float>(static_cast<double>(windowLongestNs) * kMs);
+    const float target = scene ? scene->resolvedFps() : 0.0f;
+    next.isLate = target > 0.0f && (next.stepMs > 1000.0f / target ||
+                                    (ownPace && fps < target * 0.9f));
+    windowStepNs = 0;
+    windowLongestNs = 0;
+    windowSteps = 0;
+    std::lock_guard lock(stepTimesMutex);
+    stepTimes = next;
+  }
+
   // Count a frame that began at `tick`, publishing the rate over each half
   // second. An average, not 1 / the last frame: frames are scheduled on an
   // absolute clock, so one that wakes half a millisecond late is followed by
   // one that much shorter -- the rate holds, but a per-frame reading swung
   // between 58 and 62 on it and read as a scene that could not hold 60.
-  void countFrame(uint64_t tick) {
+  //
+  // Not `ownPace`: something outside the scene said when.
+  void countFrame(uint64_t tick, bool ownPace = true) {
     if (fpsWindowStart == 0) {
       fpsWindowStart = tick;
       return;
@@ -370,10 +408,11 @@ struct PhSceneRuntime::Impl {
     const uint64_t elapsed = tick - fpsWindowStart;
     if (elapsed < frequency / 2)
       return;
-    currentFPS.store(static_cast<float>(static_cast<double>(fpsWindowFrames) *
+    const auto fps = static_cast<float>(static_cast<double>(fpsWindowFrames) *
                                         static_cast<double>(frequency) /
-                                        static_cast<double>(elapsed)),
-                     std::memory_order_relaxed);
+                                        static_cast<double>(elapsed));
+    currentFPS.store(fps, std::memory_order_relaxed);
+    publishStepTimes(fps, ownPace);
     fpsWindowStart = tick;
     fpsWindowFrames = 0;
   }
@@ -1008,6 +1047,11 @@ bool PhSceneRuntime::isThreaded() const {
   return _impl->threaded.load(std::memory_order_acquire);
 }
 
+PhSceneRuntime::StepTimes PhSceneRuntime::stepTimes() const {
+  std::lock_guard lock(_impl->stepTimesMutex);
+  return _impl->stepTimes;
+}
+
 float PhSceneRuntime::currentFPS() const {
   return _impl->currentFPS.load(std::memory_order_acquire);
 }
@@ -1144,7 +1188,7 @@ void PhSceneRuntime::loopThread(std::stop_token stopToken) {
       }
       if (asked) {
         frameDue = 0;
-        _impl->countFrame(now);
+        _impl->countFrame(now, /*ownPace=*/false);
         continue;
       }
     }
@@ -1169,7 +1213,7 @@ void PhSceneRuntime::loopThread(std::stop_token stopToken) {
       }
       if (steppedByArrival) {
         frameDue = 0;
-        _impl->countFrame(now);
+        _impl->countFrame(now, /*ownPace=*/false);
         continue;
       }
     }
@@ -1239,6 +1283,7 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
   RunningCommandHost commandHost(_impl->commandHost, _impl->commandDispatch);
   // When this step began: what the room left for its views is counted from.
   const int64_t stepStartNs = PhHostClock::now();
+  _impl->stepWaitedNs = 0;
   const int64_t showNs = PhShowClock::now();
   // Every frame of a driven show is one step, solved within it: no picture of
   // it may depend on how long anything took.
@@ -1363,8 +1408,11 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
 
   // Before anything is taken from another scene's pictures: let those scenes
   // finish their step of this moment first (see PhSceneBoard).
-  if (!driven)
+  if (!driven) {
+    const int64_t waitStartNs = PhHostClock::now();
     waitForSources();
+    _impl->stepWaitedNs += PhHostClock::now() - waitStartNs;
+  }
 
   // ⚠️ No further ahead of the GPU than two steps. Nothing else holds a step
   // back from it: every submission below goes without waiting, and the step
@@ -1488,10 +1536,13 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
     const int64_t untilNs =
         std::min(PhHostClock::now() + framePeriodNs / 2, viewsEndNs - costNs);
     const int64_t waitNs = untilNs - PhHostClock::now();
-    if (waitNs > 0)
-      PhSceneBoard::waitForPresent(presentsBefore,
-                                   std::chrono::steady_clock::now() +
-                                       std::chrono::nanoseconds(waitNs));
+    if (waitNs <= 0)
+      return;
+    const int64_t waitStartNs = PhHostClock::now();
+    PhSceneBoard::waitForPresent(presentsBefore,
+                                 std::chrono::steady_clock::now() +
+                                     std::chrono::nanoseconds(waitNs));
+    _impl->stepWaitedNs += PhHostClock::now() - waitStartNs;
   };
 
   // Publishes the picture a view drew into one of its shared textures, once
@@ -1938,6 +1989,8 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
   // threaded runtime and can put a stale property value back into the editor.
   for (auto &completion : taskCompletions)
     completion();
+
+  _impl->countStep(stepStartNs);
 }
 
 std::shared_ptr<PhDisplayClock>

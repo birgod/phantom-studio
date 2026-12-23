@@ -44,6 +44,10 @@ struct PH_API PhSceneInfo {
   bool hasRuntime = false;
   float targetFps = 0.0f;
   float currentFps = 0.0f;
+  // As PhSceneRuntime::StepTimes.
+  float stepMs = 0.0f;
+  float longestStepMs = 0.0f;
+  bool isLate = false;
   // Holds something its file does not, as of the scene's last look
   // (isSceneModified asks now).
   bool modified = false;

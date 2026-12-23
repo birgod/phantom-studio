@@ -87,6 +87,9 @@ public:
   int infoCount() const { return _counts[Info]; }
   int warningCount() const { return _counts[Warning]; }
   int errorCount() const { return _counts[Error]; }
+  // The newest warning or error, whatever the filters hide: {message,
+  // isError}. Empty when none came since the log was cleared.
+  QVariantMap lastProblem() const { return _lastProblem; }
   int hiddenCategoryCount() const { return _hiddenCategories.size(); }
   QVariantMap current() const;
   qreal detailHeight() const { return _detailHeight; }
@@ -157,6 +160,7 @@ private:
   QRegularExpression _filterPattern;
   bool _shown[BucketCount] = {true, true, true};
   int _counts[BucketCount] = {0, 0, 0};
+  QVariantMap _lastProblem;
   QMap<QString, int> _categoryCounts;
   QSet<QString> _hiddenCategories;
   qreal _detailHeight = 120;

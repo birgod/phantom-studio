@@ -3,6 +3,7 @@
 #include "PhEngine.hpp"
 #include "asset/PhAssetMeta.hpp"
 #include "asset/PhAssetServer.hpp"
+#include "core/PhActivity.hpp"
 #include "core/PhLog.hpp"
 #include "core/PhObjectAffinity.hpp"
 #include "core/PhObjectRegistry.hpp"
@@ -34,6 +35,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
+#include <format>
 #include <functional>
 #include <future>
 #include <mutex>
@@ -392,6 +394,7 @@ std::vector<PhSceneInfo> PhSceneServer::sceneInfos() const {
   infos.reserve(entries.size());
   for (const auto &entry : entries) {
     const auto snapshot = entry.runtime->lifecycleSnapshot();
+    const PhSceneRuntime::StepTimes times = entry.runtime->stepTimes();
     infos.push_back(PhSceneInfo{
         .name = entry.name,
         .id = entry.sceneId,
@@ -401,6 +404,9 @@ std::vector<PhSceneInfo> PhSceneServer::sceneInfos() const {
         .hasRuntime = true,
         .targetFps = entry.runtime->targetFPS(),
         .currentFps = entry.runtime->currentFPS(),
+        .stepMs = times.stepMs,
+        .longestStepMs = times.longestStepMs,
+        .isLate = times.isLate,
         .modified = entry.runtime->isModified(),
         .plays = snapshot.plays,
     });
@@ -604,7 +610,10 @@ void PhSceneServer::openSceneAssetInBackground(const std::string &assetPath) {
   if (!getSceneId(assetPath).empty() ||
       !_impl->opening.insert(assetPath).second)
     return;
-  preloadScenes({assetPath}, [this, assetPath] {
+  // Until it is open, or could not be: the callback goes then.
+  auto activity = std::make_shared<PhActivity>(
+      std::format("Opening {}", sceneNameForAsset(assetPath)));
+  preloadScenes({assetPath}, [this, assetPath, activity] {
     _impl->opening.erase(assetPath);
     openSceneAsset(assetPath);
   });
@@ -1029,6 +1038,12 @@ PH_REGISTRATION {
       .property("loaded", &PhSceneInfo::loaded)
       .property("targetFps", &PhSceneInfo::targetFps)
       .property("currentFps", &PhSceneInfo::currentFps)
+      .property("stepMs", &PhSceneInfo::stepMs)
+      .meta(PhMeta::Description,
+            "What a step takes on average, in ms, over the last half second.")
+      .property("longestStepMs", &PhSceneInfo::longestStepMs)
+      .property("isLate", &PhSceneInfo::isLate)
+      .meta(PhMeta::Description, "It does not keep up with its rate.")
       .property("modified", &PhSceneInfo::modified)
       .property("plays", &PhSceneInfo::plays);
 

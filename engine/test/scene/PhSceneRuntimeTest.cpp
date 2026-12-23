@@ -98,6 +98,18 @@ public:
   }
 };
 
+// One whose every step takes as long as it is told.
+class HeavyScene : public PhScene {
+public:
+  HeavyScene() : PhScene(SceneType::Custom) {}
+
+  std::atomic<int> stepMs{0};
+
+  void onSceneUpdate(double) override {
+    std::this_thread::sleep_for(std::chrono::milliseconds(stepMs.load()));
+  }
+};
+
 class DirectoryScene : public PhScene {
 public:
   DirectoryScene() : PhScene(SceneType::Custom) { object.setName("Initial"); }
@@ -514,6 +526,45 @@ TEST(PhSceneRuntimeTest, ThreadedRuntimeHoldsTargetRate) {
       std::chrono::duration<double>(updates[last] - updates[first]).count();
   const double rate = static_cast<double>(last - first) / seconds;
   EXPECT_NEAR(rate, 60.0, 0.2);
+}
+
+TEST(PhSceneRuntimeTest, StepTimesSayWhetherASceneKeepsUp) {
+  auto scene = std::make_shared<HeavyScene>();
+  scene->setAutoStart(false);
+  scene->setFrameRate(PhFrameRate::Fps_60);
+  scene->stepMs = 5;
+  PhSceneRuntime runtime(scene);
+  EXPECT_EQ(runtime.stepTimes().stepMs, 0.0f);
+  runtime.setThreaded(true);
+  runtime.start();
+  // Two readings: the first has the start in it.
+  const auto settle = [] {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1200));
+  };
+  settle();
+  const auto light = runtime.stepTimes();
+  EXPECT_GE(light.stepMs, 5.0f);
+  EXPECT_LT(light.stepMs, 16.0f);
+  EXPECT_GE(light.longestStepMs, light.stepMs);
+  EXPECT_FALSE(light.isLate);
+
+  scene->stepMs = 30;
+  settle();
+  const auto heavy = runtime.stepTimes();
+  EXPECT_GE(heavy.stepMs, 30.0f);
+  EXPECT_TRUE(heavy.isLate);
+
+  // Slower than its rate because something outside it says when: not late.
+  scene->stepMs = 1;
+  runtime.setStepsOnRequest(true);
+  for (int i = 0; i < 30; ++i) {
+    runtime.requestStep();
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  }
+  EXPECT_LT(runtime.currentFPS(), 30.0f);
+  EXPECT_FALSE(runtime.stepTimes().isLate);
+  runtime.stop();
+  runtime.setThreaded(false);
 }
 
 // A clock the runtime cannot be told about says when, one step for each time:

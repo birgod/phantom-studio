@@ -54,6 +54,8 @@ struct StatsAccumulator {
   double handoverSum = 0.0;
   uint64_t repeated = 0;
   uint64_t skipped = 0;
+  uint64_t dropped = 0;
+  int64_t lastFrameNs = 0; // how long a frame was as the last one was shown
   uint64_t retried = 0;
   int64_t lastShownNs = 0;
   uint64_t intervals = 0;
@@ -94,8 +96,9 @@ struct StatsAccumulator {
     refreshHz = clock.refreshHz();
   }
 
-  // One output frame handed over at `nowNs`, made from `stamp`.
-  void shownFrame(const PhFrameStamp &stamp, int64_t nowNs) {
+  // One output frame handed over at `nowNs`, made from `stamp`. `frameNs`: how
+  // long a frame of its scene is while that plays, 0 otherwise.
+  void shownFrame(const PhFrameStamp &stamp, int64_t nowNs, int64_t frameNs) {
     constexpr double kMs = 1e-6;
     ++shown;
     if (stamp.isValid()) {
@@ -115,6 +118,14 @@ struct StatsAccumulator {
       originSceneId = stamp.originSceneId;
       originStep = stamp.originStep;
     }
+    if (lastShownNs != 0 && frameNs > 0 && lastFrameNs > 0) {
+      const int64_t frames =
+          std::llround(static_cast<double>(nowNs - lastShownNs) /
+                       static_cast<double>(frameNs));
+      if (frames > 1)
+        dropped += static_cast<uint64_t>(frames - 1);
+    }
+    lastFrameNs = frameNs;
     if (lastShownNs != 0) {
       const double interval = static_cast<double>(nowNs - lastShownNs) * kMs;
       ++intervals;
@@ -125,6 +136,15 @@ struct StatsAccumulator {
     lastShownNs = nowNs;
   }
 };
+
+// How long a frame of `runtime`'s scene is while it plays; 0 while it does not.
+int64_t playingFrameNs(const PhSceneRuntime &runtime,
+                       const PhFrameRatio &ratio) {
+  if (ratio.numerator <= 0 ||
+      runtime.lifecycleSnapshot().sceneState != PhScene::SceneState::Running)
+    return 0;
+  return 1'000'000'000ll * ratio.denominator / ratio.numerator;
+}
 
 // One canvas going to one target.
 struct Output {
@@ -889,6 +909,7 @@ bool PhOutputServer::presentTargets(bool workerThread) {
     uint64_t previous = 0;
     uint64_t marked = 0;
     PhFrameStamp stamp;
+    int64_t frameNs = 0; // StatsAccumulator::shownFrame
   };
   struct PendingPresent {
     std::shared_ptr<PhOutputTarget> target;
@@ -919,7 +940,7 @@ bool PhOutputServer::presentTargets(bool workerThread) {
       if (!o)
         continue;
       if (delivered) {
-        o->stats.shownFrame(advance.stamp, now);
+        o->stats.shownFrame(advance.stamp, now, advance.frameNs);
         if (clock)
           o->stats.onRefresh(*clock, now);
       } else if (o->lastFrameIndex == advance.marked) {
@@ -981,8 +1002,8 @@ bool PhOutputServer::presentTargets(bool workerThread) {
       frameOwners.push_back(frame);
       if (frame->frameIndex != o.lastFrameIndex) {
         changed = true;
-        advances.push_back(
-            {o.id, o.lastFrameIndex, frame->frameIndex, frame->stamp});
+        advances.push_back({o.id, o.lastFrameIndex, frame->frameIndex,
+                            frame->stamp, playingFrameNs(*runtime, candidate)});
         o.lastFrameIndex = frame->frameIndex;
       }
       PhOutputFeed layer;
@@ -1071,6 +1092,7 @@ std::vector<PhOutputStats> PhOutputServer::outputStats() const {
     stats.latencyMaxMs = s.latencyMax;
     stats.repeatedFrames = s.repeated;
     stats.skippedFrames = s.skipped;
+    stats.droppedFrames = s.dropped;
     if (s.intervals > 0) {
       const double n = static_cast<double>(s.intervals);
       stats.intervalAvgMs = s.intervalSum / n;
@@ -1111,6 +1133,7 @@ PH_REGISTRATION {
       .property("handoverAvgMs", &PhOutputStats::handoverAvgMs)
       .property("repeatedFrames", &PhOutputStats::repeatedFrames)
       .property("skippedFrames", &PhOutputStats::skippedFrames)
+      .property("droppedFrames", &PhOutputStats::droppedFrames)
       .property("intervalAvgMs", &PhOutputStats::intervalAvgMs)
       .property("intervalJitterMs", &PhOutputStats::intervalJitterMs)
       .property("intervalMaxMs", &PhOutputStats::intervalMaxMs)

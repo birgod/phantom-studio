@@ -39,6 +39,7 @@ class PhAssetTreeModel;
 class PhLogPanelModel;
 class PhCommandHistoryModel;
 class PhSceneFlowModel;
+class PhStatusBarModel;
 class PhTrayMode;
 class PhEditorOnTop;
 class PhPackagesModel;
@@ -144,6 +145,10 @@ private:
   void updateLogPanelBadge();
 
   void setupMenuBar();
+  // The bar along the foot of the window, below every workbench, there or not
+  // as its settings say (PhStatusBarSettings).
+  void setupStatusBar(QWidget *centre);
+  void syncStatusBar();
   void setupWindowMenu();
   // The launch's way of coming up, once it is known: the tray, or the window
   // (where there is no tray, the window either way). Only after showAtLaunch.
@@ -330,6 +335,8 @@ private:
   // documents dock in it alike.
   QFlexDock::DockWorkspace *_workspace = nullptr;
   PhWorkbenchStack *_workbenches = nullptr;
+  QQuickWidget *_statusBar = nullptr;
+  QAction *_actStatusBar = nullptr; // in the Window menu, which is rebuilt
 
   PhAgentModel *_agentModel = nullptr;
   // Language servers for the built-in editor, one per language that names a
@@ -373,6 +380,7 @@ private:
   int _unseenLogErrors = 0;
   PhCommandHistoryModel *_historyModel = nullptr;
   PhSceneFlowModel *_sceneFlowModel = nullptr;
+  PhStatusBarModel *_statusBarModel = nullptr;
   PhConsoleModel *_consoleModel = nullptr;
   PhPackagesModel *_packagesModel = nullptr;
   PhEditorState *_editorState = nullptr;

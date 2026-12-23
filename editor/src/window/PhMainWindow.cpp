@@ -26,6 +26,8 @@
 #include "settings/PhEditorLaunchSettings.hpp"
 #include "settings/PhEditorUiState.hpp"
 #include "settings/PhSettingsDialog.hpp"
+#include "statusbar/PhStatusBarModel.hpp"
+#include "statusbar/PhStatusBarSettings.hpp"
 #include "theme/PhTheme.hpp"
 #include "timeline/PhTimelineModel.hpp"
 #include "viewport/PhCameraPreview.hpp"
@@ -529,6 +531,7 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   _logModel = new PhLogPanelModel(this);
   _historyModel = new PhCommandHistoryModel(this);
   _sceneFlowModel = new PhSceneFlowModel(this);
+  _statusBarModel = new PhStatusBarModel(_logModel, this);
   _consoleModel = new PhConsoleModel(this);
   // Before a project opens: its packages must wait for approval from the
   // first job on.
@@ -624,6 +627,15 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
       engine.getSubsystem<PhSettingsServer>().changed().connect(
           [self = QPointer<PhMainWindow>(this)](
               const PhSettingsChangedEvent &event) {
+            if (self && event.type &&
+                event.type == PhTypeRegistry::getType<PhStatusBarSettings>())
+              QMetaObject::invokeMethod(
+                  self,
+                  [self] {
+                    if (self)
+                      self->syncStatusBar();
+                  },
+                  Qt::QueuedConnection);
             const PhPropertyInfo *property =
                 event.type ? event.type->findProperty(event.property) : nullptr;
             if (!self || !property ||
@@ -835,7 +847,13 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   _workbenches->add({kHomeWorkbench, tr("Home"), "home", false, home});
   _workbenches->add(
       {kEditWorkbench, tr("Edit"), "layout-board-split", true, _workspace});
-  setCentralWidget(_workbenches);
+  auto *centre = new QWidget(this);
+  auto *rows = new QVBoxLayout(centre);
+  rows->setContentsMargins(0, 0, 0, 0);
+  rows->setSpacing(0);
+  rows->addWidget(_workbenches, 1);
+  setupStatusBar(centre);
+  setCentralWidget(centre);
   connect(_editorState, &PhEditorState::workbenchesChanged, this,
           &PhMainWindow::rebuildWorkbenchActions);
   connect(_editorState, &PhEditorState::currentWorkbenchChanged, this,
@@ -1175,6 +1193,8 @@ PhMainWindow::~PhMainWindow() {
   // QObject::~QObject notifications.
   delete _dockManager;
   _dockManager = nullptr;
+  delete _statusBar;
+  _statusBar = nullptr;
 }
 
 void PhMainWindow::showEvent(QShowEvent *event) {
@@ -1221,9 +1241,53 @@ void PhMainWindow::quitWithoutAsking() {
 
 PhTheme *PhMainWindow::theme() const { return PhEditor::instance().theme(); }
 
+void PhMainWindow::setupStatusBar(QWidget *centre) {
+  // With the bar: the menus are made after it.
+  _actStatusBar = new QAction(tr("&Status Bar"), this);
+  _actStatusBar->setCheckable(true);
+  connect(_actStatusBar, &QAction::triggered, this, [](bool on) {
+    auto *settings = PhSettingsServer::section<PhStatusBarSettings>();
+    if (!settings)
+      return;
+    settings->visible = on;
+    auto &server = PhEditor::engine().getSubsystem<PhSettingsServer>();
+    server.notifyChanged(PhTypeRegistry::getType<PhStatusBarSettings>(),
+                         "visible");
+    server.saveScope(PhSettingsScope::User);
+  });
+
+  _statusBar = createQuickWidget();
+  _statusBar->rootContext()->setContextProperty("statusBarModel",
+                                                _statusBarModel);
+  _statusBar->setSource(QUrl("qrc:/src/statusbar/StatusBar.qml"));
+  if (_statusBar->status() == QQuickWidget::Error)
+    for (const auto &e : _statusBar->errors())
+      fprintf(stderr, "[QML:Status Bar] %s\n", qPrintable(e.toString()));
+  centre->layout()->addWidget(_statusBar);
+  connect(_statusBarModel, &PhStatusBarModel::panelRequested, this,
+          [this](const QString &id) {
+            // Nothing to show it in without a project.
+            if (_workbenches->setCurrent(kEditWorkbench))
+              _dockManager->activatePanel(id);
+          });
+  syncStatusBar();
+}
+
+void PhMainWindow::syncStatusBar() {
+  const auto *settings = PhSettingsServer::section<PhStatusBarSettings>();
+  const bool visible = !settings || settings->visible;
+  _actStatusBar->setChecked(visible);
+  if (_statusBar)
+    _statusBar->setVisible(visible);
+  _statusBarModel->setActive(visible);
+}
+
 void PhMainWindow::applyDockTheme() {
   if (!_dockManager || !theme())
     return;
+  if (_statusBar)
+    _statusBar->setFixedHeight(
+        theme()->metric(QStringLiteral("rowHeight"), 20) + 4);
 
   QFlexDock::DockTheme dockTheme = _dockManager->theme();
   // No close button on the tabs themselves, which keeps them one width; the
@@ -1966,6 +2030,8 @@ void PhMainWindow::setActiveScene(const QString &assetPath) {
   if (_outlinerModel->activeSceneName() == active)
     return;
 
+  _statusBarModel->setSceneId(known ? sceneIdForPath(assetPath)
+                                    : std::string());
   if (!known) {
     _outlinerModel->setActiveSceneName({});
     _propertyModel->setSceneId({});
@@ -2234,6 +2300,7 @@ void PhMainWindow::rebuildWindowMenu() {
   populateLayoutMenu(_windowMenu->addMenu(tr("Layouts")));
 
   _windowMenu->addSeparator();
+  _windowMenu->addAction(_actStatusBar);
   _windowMenu->addAction(_actOnTop);
 }
 

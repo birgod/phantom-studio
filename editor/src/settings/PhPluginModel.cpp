@@ -2,6 +2,7 @@
 
 #include "PhEditor.hpp"
 #include <PhEngine.hpp>
+#include <core/PhActivity.hpp>
 #include <os/PhFilePath.hpp>
 #include <plugin/PhPluginServer.hpp>
 #include <plugin/PhPluginSettings.hpp>
@@ -286,12 +287,15 @@ void PhPluginModel::installAvailable(const QString &id) {
       [self = QPointer(this), offer = *offer](std::stop_token stop) {
         // Progress arrives far more often than it can be drawn.
         auto lastPercent = std::make_shared<std::atomic<int>>(-1);
+        PhActivity activity("Downloading " + offer.name);
         std::string error;
         const auto file = phDownloadPluginOffer(
             offer, PhFilePath::resolve("cache://plugins/downloads"), error,
-            [self, lastPercent](int64_t received, int64_t total) {
+            [self, lastPercent, &activity](int64_t received, int64_t total) {
               const int percent =
                   total > 0 ? static_cast<int>(received * 100 / total) : -1;
+              if (percent >= 0)
+                activity.setPart(percent / 100.0);
               if (lastPercent->exchange(percent) != percent)
                 post(self, [percent](PhPluginModel &model) {
                   model._installProgress = percent < 0 ? -1.0 : percent / 100.0;

@@ -112,6 +112,9 @@ void PhLogPanelModel::appendEntry(int level, const QString &time,
   ++_counts[bucketOf(level)];
   if (_categoryCounts[category]++ == 0)
     emit categoriesChanged();
+  if (bucketOf(level) != Info)
+    _lastProblem = {{"message", message},
+                    {"isError", bucketOf(level) == Error}};
   emit levelCountsChanged();
   if (bucketOf(level) == Error)
     emit errorAppended();
@@ -129,6 +132,7 @@ void PhLogPanelModel::clear() {
   _groupRows.clear();
   _selected.clear();
   _currentSeq = -1;
+  _lastProblem.clear();
   std::fill(std::begin(_counts), std::end(_counts), 0);
   _categoryCounts.clear();
   endResetModel();

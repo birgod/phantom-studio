@@ -3,9 +3,11 @@
 #include "core/PhImage.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "gpu/PhGpuDevice.hpp"
+#include "gpu/PhGpuMemory.hpp"
 #include "gpu/PhGpuSdl.hpp"
 #include "reflection/PhReflection.hpp"
 
+#include <algorithm>
 #include <cstring>
 #include <mutex>
 #include <string_view>
@@ -123,6 +125,21 @@ bool setExternalProperties(SDL_GPUDevice *device, SDL_PropertiesID props,
   return false;
 }
 
+// What a texture takes with all its levels, layers and samples.
+uint64_t bytesOf(const SDL_GPUTextureCreateInfo &info) {
+  const bool isDeep = info.type == SDL_GPU_TEXTURETYPE_3D;
+  uint64_t bytes = 0;
+  for (Uint32 level = 0; level < info.num_levels; ++level) {
+    const auto halved = [level](Uint32 size) {
+      return std::max<Uint32>(1, size >> level);
+    };
+    bytes += SDL_CalculateGPUTextureFormatSize(
+        info.format, halved(info.width), halved(info.height),
+        isDeep ? halved(info.layer_count_or_depth) : info.layer_count_or_depth);
+  }
+  return bytes << static_cast<int>(info.sample_count); // 1, 2, 4 or 8
+}
+
 // Gives back a fence a query has found signalled, and forgets it.
 //
 // ⚠️ Through a wait, though it has signalled. On Direct3D 12, SDL cleans up a
@@ -195,6 +212,7 @@ struct PhGpuTexture::Impl {
   std::weak_ptr<SDL_GPUDevice> device;
   SDL_GPUTexture *texture = nullptr;
   PhGpuTextureDesc desc;
+  PhGpuMemoryShare memory{PhGpuMemoryShare::Of::Textures};
   // When true the texture is owned elsewhere (e.g. a swapchain image) and must
   // not be released by destroy().
   bool borrowed = false;
@@ -314,6 +332,7 @@ void PhGpuTexture::destroy() {
   }
   _impl->texture = nullptr;
   _impl->borrowed = false;
+  _impl->memory.set(0);
   _impl->device.reset();
 }
 
@@ -425,6 +444,9 @@ bool PhGpuTexture::create() {
   _impl->texture = SDL_CreateGPUTexture(gpu.get(), &createInfo);
   SDL_DestroyProperties(createInfo.props);
 
+  // Someone else's memory is not counted as ours.
+  if (_impl->texture && !_impl->external.isValid())
+    _impl->memory.set(bytesOf(createInfo));
   return _impl->texture != nullptr;
 }
 
