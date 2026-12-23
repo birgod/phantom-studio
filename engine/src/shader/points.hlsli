@@ -41,9 +41,12 @@ Point loadPoint(ByteAddressBuffer from, uint i)
 }
 
 // By the bits: a compiler may take a float to be finite.
+// ⚠️ With the sign shifted out, not the exponent masked: NVIDIA's (Tegra Orin,
+// 595.113) knows the mask for a test of a float, and takes the result of
+// arithmetic to pass it.
 bool isNumber(float3 v)
 {
-    return all((asuint(v) & 0x7f800000) != 0x7f800000);
+    return all((asuint(v) << 1) < 0xff000000);
 }
 
 void storePoint(RWByteAddressBuffer to, uint i, Point p)

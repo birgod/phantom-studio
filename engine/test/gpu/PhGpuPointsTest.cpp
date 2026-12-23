@@ -163,6 +163,10 @@ TEST_F(PhGpuPointsTest, APointThatIsNowhereIsNotShown) {
       shown(PhPointOps::transform(*one, matrixOf({kNaN, 0, 0}, {}, {1, 1, 1}))
                 ->read()),
       0u);
+  EXPECT_EQ(shown(PhPointOps::transform(
+                      *one, matrixOf({0, -infinite, 0}, {}, {1, 1, 1}))
+                      ->read()),
+            0u);
   PhPointColoring none;
   none.color = PhColor(kNaN, 0.0f, 0.0f, 1.0f);
   EXPECT_EQ(shown(PhPointOps::color(*one, none)->read()), 0u);
