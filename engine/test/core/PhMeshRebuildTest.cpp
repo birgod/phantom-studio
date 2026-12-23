@@ -273,7 +273,8 @@ TEST(PhMeshRebuild, RemeshCarriesColors) {
                   vertices.size() * sizeof(vertices[0])),
       static_cast<uint32_t>(vertices.size()));
   colored->setIndexData(box->indexData(), box->indexCount());
-  for (const auto &vertex : PhMeshRebuild::remesh(colored, 0.05f)->vertices())
+  const Mesh remeshed = PhMeshRebuild::remesh(colored, 0.05f);
+  for (const auto &vertex : remeshed->vertices())
     ASSERT_NEAR(vertex.color.r, vertex.position.x() + 0.5f, 0.051f)
         << "off by a cell at most, where an edge got round";
 }
