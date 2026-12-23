@@ -528,8 +528,9 @@ bool PhMeshCopiesComponent3d::pickRect(const PhRectPickContext &context) const {
     return false;
   const PhRectPickContext local = context.withModel(world);
   // The six sides of a box, by its corners' bits.
-  constexpr int kSides[6][4] = {{0, 1, 3, 2}, {4, 5, 7, 6}, {0, 1, 5, 4},
-                                {2, 3, 7, 6}, {0, 2, 6, 4}, {1, 3, 7, 5}};
+  static constexpr int kSides[6][4] = {{0, 1, 3, 2}, {4, 5, 7, 6},
+                                       {0, 1, 5, 4}, {2, 3, 7, 6},
+                                       {0, 2, 6, 4}, {1, 3, 7, 5}};
   return std::ranges::any_of(d.copies.copies(), [&](const PhMeshCopy &each) {
     const Eigen::Affine3f copy = affine(each);
     if (!isShown(copy) || !local.mayOverlap(boundsOf(box, copy)))
