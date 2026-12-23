@@ -1,0 +1,4 @@
+sources:
+  "1.2.11":
+    url: "https://github.com/free-audio/clap/archive/refs/tags/1.2.11.tar.gz"
+    sha256: "a107b95a7a3e2f5aed661f2774cd0d49e4e7f8e340c33819606a1101aa700a14"

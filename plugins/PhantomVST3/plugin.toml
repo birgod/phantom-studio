@@ -1,0 +1,12 @@
+[plugin]
+id = "VST3"
+name = "VST3"
+version = "0.1.0"
+module = "VST3"
+api = "1"
+author = "birgod.com and Phantom Studio contributors"
+description = "Runs VST3 instruments and effects made for music programs, played by an Audio Plugin node of a signal graph."
+category = "Media"
+
+[build]
+ci = "pr"

@@ -20,6 +20,8 @@
 !PhantomASIO/**
 !PhantomAssimp/
 !PhantomAssimp/**
+!PhantomAudioUnit/
+!PhantomAudioUnit/**
 !PhantomAXIS/
 !PhantomAXIS/**
 !PhantomAzureKinect/
@@ -28,6 +30,8 @@
 !PhantomBox2D/**
 !PhantomBullet/
 !PhantomBullet/**
+!PhantomCLAP/
+!PhantomCLAP/**
 !PhantomClaude/
 !PhantomClaude/**
 !PhantomCPeriphery/
@@ -136,6 +140,8 @@
 !PhantomSQLite/**
 !PhantomShaderGraph/
 !PhantomShaderGraph/**
+!PhantomSoundFont/
+!PhantomSoundFont/**
 !PhantomSpout/
 !PhantomSpout/**
 !PhantomStreaming/
@@ -152,6 +158,8 @@
 !PhantomVOICEVOX/**
 !PhantomVRM/
 !PhantomVRM/**
+!PhantomVST3/
+!PhantomVST3/**
 !PhantomWebRTC/
 !PhantomWebRTC/**
 !PhantomWhisper/

@@ -1,0 +1,238 @@
+// Runs the units every Mac has: Apple's effects and its small synthesizer.
+
+#include <PhEngine.hpp>
+#include "PhAudioUnitFormat.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+#import <AppKit/AppKit.h>
+#include <AudioToolbox/AudioToolbox.h>
+#import <CoreAudioKit/CoreAudioKit.h>
+#include <gtest/gtest.h>
+
+namespace {
+
+struct Host : PhAudioPluginHost {
+  std::map<uint32_t, double> moved;
+  int states = 0;
+  int lists = 0;
+  int restarts = 0;
+  PhAudioPluginSize size;
+
+  void parameterMoved(uint32_t id, double value) override { moved[id] = value; }
+  void stateChanged() override { ++states; }
+  void parametersChanged() override { ++lists; }
+  void restartNeeded() override { ++restarts; }
+  void editorResized(PhAudioPluginSize to) override { size = to; }
+};
+
+const std::string kLowpass = "aufx:lpas:appl";
+const std::string kDelay = "aufx:dely:appl";
+const std::string kPitch = "aufx:nutp:appl";
+const std::string kSynth = "aumu:dls :appl";
+
+class PhantomAudioUnitTest : public ::testing::Test {
+protected:
+  static constexpr int kFrames = 256;
+  static constexpr double kPi = 3.14159265358979323846;
+  PhAudioUnitFormat format;
+  Host host;
+  std::unique_ptr<PhAudioPlugin> plugin;
+  int64_t frame = 0;
+
+  void open(const std::string &id, bool starts = true) {
+    PhAudioPluginInfo info;
+    info.format = format.name();
+    info.id = info.path = id;
+    std::string why;
+    plugin = format.open(info, host, why);
+    ASSERT_NE(plugin, nullptr) << why;
+    if (starts)
+      ASSERT_TRUE(plugin->start({48000, kFrames}));
+  }
+  uint32_t knob(const std::string &part) const {
+    for (const auto &each : plugin->parameters())
+      if (each.name.find(part) != std::string::npos)
+        return each.id;
+    ADD_FAILURE() << "no knob named " << part;
+    return 0;
+  }
+  // How loud `blocks` of it are, with a tone of `hertz` going in.
+  double play(int blocks, double hertz, const PhAudioEventList &notes = {},
+              std::vector<PhAudioPluginChange> changes = {}) {
+    const PhAudioPluginShape shape = plugin->shape();
+    double sum = 0.0;
+    const PhAudioEventList none;
+    for (int b = 0; b < blocks; ++b) {
+      std::vector<float> input(kFrames);
+      for (int f = 0; f < kFrames; ++f)
+        input[f] = static_cast<float>(
+            0.5 * std::sin(2.0 * kPi * hertz * static_cast<double>(frame + f) /
+                           48000.0));
+      const std::vector<const float *> from(shape.inputs, input.data());
+      const std::vector<const float *> side(shape.sidechain, input.data());
+      std::vector<std::vector<float>> output(shape.outputs,
+                                             std::vector<float>(kFrames, 0.0f));
+      std::vector<float *> to;
+      for (auto &channel : output)
+        to.push_back(channel.data());
+      PhAudioPluginBlock block;
+      block.input = from.data();
+      block.sidechain = side.data();
+      block.output = to.data();
+      block.frames = kFrames;
+      block.notes = b == 0 ? &notes : &none;
+      if (b == 0)
+        block.changes = changes;
+      block.transport.frame = frame;
+      plugin->process(block);
+      frame += kFrames;
+      for (const float sample : output.at(0))
+        sum += sample * sample;
+    }
+    return std::sqrt(sum / (blocks * kFrames));
+  }
+};
+
+TEST_F(PhantomAudioUnitTest, WhatTheSystemKnowsIsListed) {
+  const auto found = format.candidates();
+  const auto has = [&](const std::string &path) {
+    return std::ranges::any_of(
+        found, [&](const auto &each) { return each.path == path; });
+  };
+  EXPECT_TRUE(has(kLowpass));
+  EXPECT_TRUE(has(kSynth));
+  EXPECT_FALSE(has("auou:def :appl")) << "the speakers are no plugin";
+  const auto one = format.look(kSynth);
+  ASSERT_EQ(one.size(), 1u);
+  EXPECT_EQ(one[0].id, kSynth);
+  EXPECT_EQ(one[0].name, "DLSMusicDevice");
+  EXPECT_EQ(one[0].vendor, "Apple");
+  EXPECT_TRUE(one[0].instrument);
+  EXPECT_FALSE(format.look(kLowpass).at(0).instrument);
+  EXPECT_TRUE(format.look("aufx:none:none").empty());
+  EXPECT_TRUE(format.look("nonsense").empty());
+  std::string why;
+  EXPECT_EQ(format.open({}, host, why), nullptr);
+  EXPECT_FALSE(why.empty());
+}
+
+TEST_F(PhantomAudioUnitTest, AnEffectWorksOnTheSound) {
+  open(kLowpass);
+  EXPECT_EQ(plugin->shape().inputs, 2);
+  EXPECT_EQ(plugin->shape().outputs, 2);
+  const uint32_t cutoff = knob("Cutoff");
+  play(20, 5000.0, {}, {{cutoff, 200.0}});
+  EXPECT_LT(play(20, 5000.0), 0.01);
+  play(20, 5000.0, {}, {{cutoff, 20000.0}});
+  EXPECT_NEAR(play(20, 5000.0), 0.5 / std::sqrt(2.0), 0.03);
+  EXPECT_NEAR(plugin->value(cutoff), 20000.0, 1.0);
+  // Started for another rate, it is what it was.
+  ASSERT_TRUE(plugin->start({44100, kFrames}));
+  EXPECT_NEAR(plugin->value(cutoff), 20000.0, 1.0);
+}
+
+TEST_F(PhantomAudioUnitTest, ASilencedOneHasNoEchoLeft) {
+  open(kDelay);
+  play(60, 440.0, {}, {{knob("Delay Time"), 0.1}});
+  EXPECT_GT(play(1, 0.0), 0.0) << "it goes on by itself";
+  plugin->silence();
+  EXPECT_LT(play(40, 0.0), 1e-4);
+}
+
+TEST_F(PhantomAudioUnitTest, ItsKnobsAreListed) {
+  open(kLowpass, false);
+  const auto knobs = plugin->parameters();
+  ASSERT_GE(knobs.size(), 2u);
+  const auto cutoff = std::ranges::find_if(
+      knobs, [&](const auto &each) { return each.id == knob("Cutoff"); });
+  EXPECT_NEAR(cutoff->least, 10.0, 1.0);
+  EXPECT_GT(cutoff->most, 20000.0);
+  EXPECT_FALSE(cutoff->readOnly);
+  EXPECT_EQ(plugin->text(cutoff->id, 440.0), "440 Hz");
+  plugin->apply(std::vector<PhAudioPluginChange>{{cutoff->id, 300.0}});
+  EXPECT_NEAR(plugin->value(cutoff->id), 300.0, 0.1);
+}
+
+TEST_F(PhantomAudioUnitTest, NotesAreHeard) {
+  open(kSynth);
+  EXPECT_EQ(plugin->shape().inputs, 0);
+  EXPECT_LT(play(10, 0.0), 1e-5);
+  PhAudioEvent event;
+  event.number = 60;
+  event.value = 1.0f;
+  event.note = 1;
+  PhAudioEventList on;
+  on.add(event);
+  EXPECT_GT(play(40, 0.0, on), 0.001);
+  event.type = PhAudioEventType::Silence;
+  PhAudioEventList off;
+  off.add(event);
+  play(400, 0.0, off);
+  EXPECT_LT(play(10, 0.0), 1e-3);
+}
+
+TEST_F(PhantomAudioUnitTest, WhatItSavesItReads) {
+  open(kLowpass);
+  const uint32_t cutoff = knob("Cutoff");
+  play(1, 100.0, {}, {{cutoff, 1234.0}});
+  const auto saved = plugin->state();
+  EXPECT_FALSE(saved.empty());
+  open(kLowpass, false);
+  EXPECT_TRUE(plugin->setState(saved));
+  EXPECT_NEAR(plugin->value(cutoff), 1234.0, 0.5);
+  EXPECT_FALSE(plugin->setState(std::vector<uint8_t>(10, 7)));
+  EXPECT_FALSE(plugin->setState({}));
+}
+
+NSSlider *sliderIn(NSView *view) {
+  if ([view isKindOfClass:[NSSlider class]])
+    return static_cast<NSSlider *>(view);
+  for (NSView *each in view.subviews)
+    if (NSSlider *found = sliderIn(each))
+      return found;
+  return nil;
+}
+
+TEST_F(PhantomAudioUnitTest, WhatItsWindowTurnsIsTold) {
+  @autoreleasepool {
+    open(kPitch);  // has no window of its own: sliders, made by macOS
+    knob("Pitch"); // listed, and so listened to
+    NSView *parent = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 500, 300)];
+    EXPECT_FALSE(plugin->openEditor(nullptr));
+    ASSERT_TRUE(plugin->openEditor((__bridge void *)parent));
+    EXPECT_EQ(parent.subviews.count, 1u);
+    EXPECT_GT(plugin->editorSize().width, 50);
+    EXPECT_GT(plugin->editorSize().height, 20);
+    NSSlider *slider = sliderIn(parent);
+    ASSERT_NE(slider, nil);
+    slider.doubleValue = (slider.minValue + slider.maxValue) / 3.0;
+    [slider sendAction:slider.action to:slider.target];
+    CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.2, false);
+    EXPECT_FALSE(host.moved.empty());
+    for (const auto &[id, value] : host.moved)
+      EXPECT_NEAR(plugin->value(id), value, 1e-3);
+    [parent.subviews[0] setFrameSize:NSMakeSize(321, 123)];
+    plugin->idle();
+    EXPECT_EQ(host.size.width, 321);
+    // The window following it does not make it grow again.
+    host.size = {};
+    [parent setFrameSize:NSMakeSize(700, 500)];
+    plugin->idle();
+    EXPECT_EQ(host.size.width, 0);
+    EXPECT_TRUE(plugin->isEditorResizable());
+    EXPECT_EQ(plugin->resizeEditor({400, 200}).width, 400);
+    plugin->closeEditor();
+    EXPECT_EQ(parent.subviews.count, 0u);
+    open(kLowpass); // has one
+    ASSERT_TRUE(plugin->openEditor((__bridge void *)parent));
+    EXPECT_FALSE([parent.subviews[0] isKindOfClass:[AUGenericView class]]);
+  }
+}
+
+} // namespace

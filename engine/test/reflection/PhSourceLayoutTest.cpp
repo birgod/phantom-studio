@@ -677,7 +677,8 @@ TEST(PhSourceLayoutTest, ReflectionStandsOnItsOwn) {
 // A getter is named as what it answers -- `position()`, not `getPosition()` --
 // so it reads as the reflected property it backs. `get` is left to lookups
 // that take something to look up by: an index (`getChild(i)`) or a type
-// (`getSubsystem<T>()`).
+// (`getSubsystem<T>()`). What the VST3 interfaces ask for (PLUGIN_API) is named
+// by them.
 TEST(PhSourceLayoutTest, AGetterIsNamedAsWhatItAnswers) {
   const fs::path engine(PH_ENGINE_SOURCE_DIR);
   std::vector<fs::path> roots = {engine, fs::path(PH_EDITOR_SOURCE_DIR)};
@@ -706,7 +707,8 @@ TEST(PhSourceLayoutTest, AGetterIsNamedAsWhatItAnswers) {
             code.find("template") != std::string::npos ||
             previous.find("template") != std::string::npos ||
             beforePrevious.find("template") != std::string::npos;
-        if (!templated && std::regex_search(code, getter))
+        const bool isTheirs = code.find("PLUGIN_API") != std::string::npos;
+        if (!templated && !isTheirs && std::regex_search(code, getter))
           found.push_back(entry.path().filename().string() + ": " + code);
         beforePrevious = previous;
         previous = code;

@@ -1,0 +1,12 @@
+[plugin]
+id = "CLAP"
+name = "CLAP"
+version = "0.1.0"
+module = "CLAP"
+api = "1"
+author = "birgod.com and Phantom Studio contributors"
+description = "Runs CLAP instruments and effects made for music programs, played by an Audio Plugin node of a signal graph."
+category = "Media"
+
+[build]
+ci = "pr"

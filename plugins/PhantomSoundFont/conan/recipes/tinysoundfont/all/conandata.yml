@@ -1,0 +1,5 @@
+sources:
+  # No releases: main as of a3621a1.
+  "cci.20261116":
+    url: "https://github.com/schellingb/TinySoundFont/archive/a3621a19c6504885cd9583e6e26c35bc954fc8ec.tar.gz"
+    sha256: "50a8155445e1e06e1b26f8cc5280e914fe0f17b9d9ff87f39e7f18d0d5ff8ff4"

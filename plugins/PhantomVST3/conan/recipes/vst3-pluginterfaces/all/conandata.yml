@@ -1,0 +1,4 @@
+sources:
+  "3.8.1":
+    url: "https://github.com/steinbergmedia/vst3_pluginterfaces/archive/4f547e8e102b47de4a8b8aaf343c73b700786372.tar.gz"
+    sha256: "ee70777eebb8450fc04fae2a6dd452f723d12bfb8222af443b8c1f8a9259089a"

@@ -1,0 +1,12 @@
+[plugin]
+id = "SoundFont"
+name = "SoundFont"
+version = "0.1.0"
+module = "SoundFont"
+api = "1"
+author = "birgod.com and Phantom Studio contributors"
+description = "Plays SoundFonts (.sf2): recorded pianos, strings, drums and whole orchestras, by the notes of a signal graph."
+category = "Media"
+
+[build]
+ci = "pr"
