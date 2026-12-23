@@ -16,6 +16,7 @@
 class PhGpuCommandBuffer;
 class PhTextureResource;
 struct PhFogUniform;
+struct PhVertexOffset;
 
 // Per-draw render context passed to PhMaterial3dResource::bind()
 struct PhMaterialRenderContext {
@@ -92,6 +93,13 @@ public:
   virtual std::optional<ShadowCutout> shadowCutout() const {
     return std::nullopt;
   }
+
+  // How it moves the vertices of the mesh it is on, at this moment
+  // (PhScene::contentTime): what draws the shape of that mesh without the
+  // material -- its shadow -- has to move them, too. Null: it does not.
+  virtual std::unique_ptr<const PhVertexOffset> vertexOffset(double time) const;
+  // The furthest one goes, in metres.
+  virtual float vertexReach() const { return 0.0f; }
 
   // Whether a texture it samples changes on its own clock (PhTextureResource::
   // isLive: a video, a render texture another scene draws), so a scene showing

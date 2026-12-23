@@ -48,6 +48,14 @@ protected:
 class PhShaderOutputNode : public PhShaderNode {
 public:
   virtual PhShaderGraphProgram::Shading shading() const = 0;
+
+  // The input that says how far each vertex moves, in the world: a shader of
+  // its own (PhShaderWriter::inOffset). Null: none does.
+  virtual const char *offsetInput(const PhShaderWriter & /*out*/) const {
+    return nullptr;
+  }
+  // What is cut to that length, in metres.
+  virtual float maxOffset() const { return 0.0f; }
 };
 
 // One that is a value of the graph itself: a constant, or, given a name, a

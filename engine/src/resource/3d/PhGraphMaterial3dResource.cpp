@@ -5,6 +5,7 @@
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "reflection/PhReflection.hpp"
 #include "render/PhShaderGraphInputs.hpp"
+#include "render/PhVertexOffset.hpp"
 #include "resource/graph/PhShaderGraphResource.hpp"
 #include "resource/texture/PhTextureResource.hpp"
 
@@ -108,6 +109,25 @@ const char *PhGraphMaterial3dResource::fragmentShaderName() const {
   return _impl->program ? _impl->program->shader.c_str() : kPlaceholderShader;
 }
 
+bool PhGraphMaterial3dResource::movesVertices() const {
+  return _impl->program && _impl->program->offset;
+}
+
+const char *PhGraphMaterial3dResource::vertexShaderName() const {
+  return movesVertices() ? _impl->program->offset.shader.c_str()
+                         : PhSurfaceMaterial3dResource::vertexShaderName();
+}
+
+uint32_t PhGraphMaterial3dResource::vertexUniformBufferCount() const {
+  return movesVertices() ? 2 : 1;
+}
+
+uint32_t PhGraphMaterial3dResource::vertexSamplerCount() const {
+  return movesVertices()
+             ? static_cast<uint32_t>(_impl->program->offset.textures)
+             : 0;
+}
+
 bool PhGraphMaterial3dResource::usesLighting() const {
   return _impl->program && _impl->program->shading == Program::Shading::Pbr;
 }
@@ -141,28 +161,72 @@ void PhGraphMaterial3dResource::bindParameters(
   }
 
   const auto given = _impl->inputs.given();
+  for (uint32_t slot = 0; slot < program->textures.size(); ++slot)
+    bindTexture(cb, slot, given->texture(program->textures[slot].name));
+  const auto block = blockOf(*program, *given, ctx.cameraPosition, ctx.time);
+  cb.pushFragmentUniformData(0, PhByteArray(block.data(), block.size()));
+}
+
+void PhGraphMaterial3dResource::bindVertexParameters(
+    PhGpuCommandBuffer &cb, const PhMaterialRenderContext &ctx) {
+  const auto &program = _impl->program;
+  if (!movesVertices())
+    return;
+  const auto given = _impl->inputs.given();
+  for (uint32_t slot = 0; slot < program->offset.textures; ++slot)
+    bindVertexTexture(cb, slot, given->texture(program->textures[slot].name));
+  const auto block = blockOf(*program, *given, ctx.cameraPosition, ctx.time);
+  cb.pushVertexUniformData(1, PhByteArray(block.data(), block.size()));
+}
+
+std::vector<uint8_t>
+PhGraphMaterial3dResource::blockOf(const PhShaderGraphProgram &program,
+                                   const PhShaderGraphInputs::Given &given,
+                                   const PhVector3f &camera,
+                                   double time) const {
   GraphMaterialBlock head{};
-  head.camera[0] = ctx.cameraPosition.x();
-  head.camera[1] = ctx.cameraPosition.y();
-  head.camera[2] = ctx.cameraPosition.z();
-  head.camera[3] = PhShaderGraphInputs::shaderTime(ctx.time);
+  head.camera[0] = camera.x();
+  head.camera[1] = camera.y();
+  head.camera[2] = camera.z();
+  head.camera[3] = PhShaderGraphInputs::shaderTime(time);
   head.params[0] = alphaCutoff();
-  for (uint32_t slot = 0; slot < program->textures.size(); ++slot) {
-    const auto texture = given->texture(program->textures[slot].name);
-    bindTexture(cb, slot, texture);
+  for (uint32_t slot = 0; slot < program.textures.size(); ++slot) {
+    const auto texture = given.texture(program.textures[slot].name);
     if (texture && texture->isGpuReady())
       head.textures[0] |= 1 << slot;
     if (bindsLinearLight(texture))
       head.textures[1] |= 1 << slot;
   }
 
-  const auto values = given->valuesFor(*program);
+  const auto values = given.valuesFor(program);
   const size_t valueBytes = values.size() * sizeof(values[0]);
   std::vector<uint8_t> block(sizeof(head) + valueBytes);
   std::memcpy(block.data(), &head, sizeof(head));
   if (valueBytes > 0)
     std::memcpy(block.data() + sizeof(head), values.data(), valueBytes);
-  cb.pushFragmentUniformData(0, PhByteArray(block.data(), block.size()));
+  return block;
+}
+
+std::unique_ptr<const PhVertexOffset>
+PhGraphMaterial3dResource::vertexOffset(double time) const {
+  const auto given = _impl->inputs.given();
+  const auto program = given->program();
+  if (!program || !program->offset)
+    return nullptr;
+  auto offset = std::make_unique<PhVertexOffset>();
+  offset->shader = program->offset.shader;
+  // No time where it reads none: nobody has to draw it again as that goes by.
+  offset->parameters = blockOf(*program, *given, PhVector3f::Zero(),
+                               program->offset.usesTime ? time : 0.0);
+  for (size_t slot = 0; slot < program->offset.textures; ++slot)
+    offset->textures.push_back(given->texture(program->textures[slot].name));
+  offset->reach = program->offset.reach;
+  return offset;
+}
+
+float PhGraphMaterial3dResource::vertexReach() const {
+  const auto program = _impl->inputs.given()->program();
+  return program && program->offset ? program->offset.reach : 0.0f;
 }
 
 void PhGraphMaterial3dResource::bindSubmesh(PhGpuCommandBuffer &cb) {

@@ -330,7 +330,7 @@ uint64_t PhParticleComponent3d::depthSignature() const {
   PhHash::combine(signature, resource->version());
   PhHash::combine(signature, reinterpret_cast<uintptr_t>(this));
   PhHash::combine(signature, system().placementsVersion());
-  phCombineCutout(signature, *material());
+  phCombineMeshDepth(signature, *material(), contentTime());
   return signature;
 }
 
@@ -341,7 +341,8 @@ void PhParticleComponent3d::renderDepth3d(
     phDrawMeshDepth(
         context.commandBuffer, resource->view(), context.viewProjection,
         system().placements(),
-        [look = material()](size_t) { return look.get(); }, context.forView);
+        [look = material()](size_t) { return look.get(); }, context.time,
+        context.forView);
 }
 
 PhParticleSystem::View

@@ -1,0 +1,54 @@
+#pragma once
+
+#include "math/PhMatrix.hpp"
+#include "reflection/PhApi.hpp"
+
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
+
+class PhGpuCommandBuffer;
+class PhGpuPipeline;
+class PhGpuShader;
+class PhTextureResource;
+struct PhMeshPlacements;
+
+// How a material moves the vertices of the mesh it is on (a shader graph's
+// offset), for whoever draws the shape of that mesh with a fragment shader of
+// their own: a light's depth, a projector. That one gets surface_vertex.hlsli's
+// outputs.
+struct PH_API PhVertexOffset {
+  // PhShaderGraphOffset::shader.
+  std::string shader;
+  // The vertex shader's block at slot 1.
+  std::vector<uint8_t> parameters;
+  // What it reads, in order; white where there is none.
+  std::vector<std::shared_ptr<PhTextureResource>> textures;
+  // The furthest a vertex goes, in metres.
+  float reach = 0.0f;
+
+  // Of a pipeline's shader, the vertex half.
+  bool load(PhGpuShader &shader, bool placed) const;
+  // With a pipeline made with it bound: all its vertex half reads, for one mesh
+  // or for all the copies there are.
+  void bind(PhGpuCommandBuffer &commands, const PhMatrix4f &viewProjection,
+            const PhMatrix4f &model) const;
+  void bind(PhGpuCommandBuffer &commands, const PhMatrix4f &viewProjection,
+            const PhMeshPlacements &placements) const;
+  // Into a signature of what is drawn: what changes where vertices go.
+  void combine(uint64_t &signature) const;
+
+  // The pipeline `name` with this vertex shader, kept until the shader is
+  // dropped or the device goes; `make` gives one that is not there yet, null
+  // when it cannot. Under the GPU lock.
+  struct Made {
+    std::unique_ptr<PhGpuShader> shader;
+    std::unique_ptr<PhGpuPipeline> pipeline;
+  };
+  PhGpuPipeline *pipeline(const std::string &name,
+                          const std::function<Made()> &make) const;
+  // Lets go of every pipeline made with a vertex shader that is replaced.
+  static void drop(const std::string &shader);
+};

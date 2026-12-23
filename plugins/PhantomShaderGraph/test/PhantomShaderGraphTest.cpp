@@ -211,6 +211,11 @@ TEST_F(PhShaderCrossTest, EveryNodeCompiles) {
         size_t sink = 0;
         for (auto *port : node->outputs())
           drawing.wire(node, port->name().c_str(), surface, sinks[sink++]);
+        // And moves the vertices, but for what cannot.
+        if (name != "ShaderCameraNode" && name != "ShaderFresnelNode" &&
+            name != "ShaderNormalMapNode")
+          drawing.wire(node, node->outputs().front()->name().c_str(), surface,
+                       "offset");
         std::string label =
             name + "/" + std::to_string(c) + (wired ? " wired" : " unwired");
         running.emplace_back(

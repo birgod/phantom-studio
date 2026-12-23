@@ -2,6 +2,7 @@
 
 #include "reflection/PhReflection.hpp"
 #include "scene/3d/PhNode3d.hpp"
+#include "scene/PhScene.hpp"
 #include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
@@ -141,6 +142,12 @@ PhNode3d *PhComponent3d::node() const {
 }
 
 void PhComponent3d::onOwnerChanged() { notifyPropertyChanged("node"); }
+
+double PhComponent3d::contentTime() const {
+  const auto *owner = node();
+  const PhScene *scene = owner ? owner->scene() : nullptr;
+  return scene ? scene->contentTime() : 0.0;
+}
 
 PhTransformf &PhComponent3d::transform() {
   static thread_local PhTransformf dummy;

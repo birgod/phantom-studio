@@ -15,6 +15,7 @@
 #include "render/PhLighting3d.hpp"
 #include "render/PhMeshPlacements.hpp"
 #include "render/PhPostProcessChain.hpp"
+#include "render/PhVertexOffset.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
 #include "resource/texture/PhImageTextureResource.hpp"
 #include "resource/texture/PhTextureResource.hpp"
@@ -221,6 +222,23 @@ bool PhSurfaceMaterial3dResource::bindsLinearLight(
   return gpuTexture && phHoldsLinearLight(gpuTexture->format());
 }
 
+std::shared_ptr<PhTextureResource> PhSurfaceMaterial3dResource::whiteTexture() {
+  auto *server = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!server || !server->device())
+    return nullptr;
+  ensureTeardownRegistered(*server);
+  auto &white = surfacePipelineCache().fallbackTex;
+  if (!white) {
+    auto image = std::make_shared<PhImage>(1, 1, PhImage::Format::RGBA8);
+    std::memset(image->data(), 255, 4);
+    auto texture = std::make_shared<PhImageTextureResource>();
+    texture->setImage(image);
+    texture->prepareGpuResources();
+    white = std::move(texture);
+  }
+  return white;
+}
+
 // Which shader draws this material for a draw. Wireframe wants edges in a flat
 // colour, which is exactly the unlit shader with a line fill. Lines have no
 // normals to light, so they take the unlit shader in every mode.
@@ -296,17 +314,7 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
 
   auto &cache = surfacePipelineCache();
   ensureTeardownRegistered(*gs);
-
-  if (!cache.fallbackTex) {
-    auto fallbackImg = std::make_shared<PhImage>(1, 1, PhImage::Format::RGBA8);
-    const uint8_t white[4] = {255, 255, 255, 255};
-    std::memcpy(fallbackImg->data(), white, 4);
-    auto fallbackTex = std::make_shared<PhImageTextureResource>();
-    fallbackTex->setImage(fallbackImg);
-    fallbackTex->prepareGpuResources();
-    cache.fallbackTex = std::move(fallbackTex);
-  }
-  _impl->fallbackTex = cache.fallbackTex.get();
+  _impl->fallbackTex = whiteTexture().get();
 
   const bool wireframe = mode == PhShadingMode::Wireframe;
   const SurfacePipelineKey key{shader,
@@ -464,12 +472,16 @@ void PhSurfaceMaterial3dResource::bindParametersForMode(
 bool PhSurfaceMaterial3dResource::bind(PhGpuCommandBuffer &cb,
                                        const PhMaterialRenderContext &ctx) {
   beginDraw();
-  if (!ensurePipeline(Placing::One, ctx))
+  // The start of the instanced block is one instance.
+  const bool moves = movesVertices();
+  const Placing placing = moves ? Placing::Instanced : Placing::One;
+  if (!ensurePipeline(placing, ctx))
     return false;
-  cb.bindGraphicsPipeline(*_impl->pipelines[static_cast<size_t>(Placing::One)]);
+  cb.bindGraphicsPipeline(*_impl->pipelines[static_cast<size_t>(placing)]);
 
   SurfaceTransformBlock tb{};
-  std::memcpy(tb.mvp, ctx.mvp.data(), sizeof(tb.mvp));
+  std::memcpy(tb.mvp, (moves ? ctx.viewProjection : ctx.mvp).data(),
+              sizeof(tb.mvp));
   std::memcpy(tb.model, ctx.modelMatrix.data(), sizeof(tb.model));
   PhByteArray tbData(reinterpret_cast<const uint8_t *>(&tb), sizeof(tb));
   cb.pushVertexUniformData(0, tbData);
@@ -508,10 +520,11 @@ bool PhSurfaceMaterial3dResource::bindInstanced(
 bool PhSurfaceMaterial3dResource::bindPlaced(
     PhGpuCommandBuffer &cb, const PhMaterialRenderContext &ctx,
     const PhMeshPlacements &placements) {
-  if (!placements || vertexShaderName() != std::string_view("surface"))
+  if (!placements)
     return false;
   beginDraw();
-  if (!ensurePipeline(Placing::Placed, ctx))
+  if ((vertexShaderName() != std::string_view("surface") && !movesVertices()) ||
+      !ensurePipeline(Placing::Placed, ctx))
     return false;
   cb.bindGraphicsPipeline(
       *_impl->pipelines[static_cast<size_t>(Placing::Placed)]);
@@ -536,10 +549,12 @@ bool PhSurfaceMaterial3dResource::bindPlaced(
 }
 
 void PhSurfaceMaterial3dResource::dropShader(const std::string &name) {
+  PhVertexOffset::drop(name);
   const std::lock_guard render(PhGpuServer::renderMutex());
   auto &cache = surfacePipelineCache();
   if (std::erase_if(cache.pipelines, [&](const auto &entry) {
-        return std::get<0>(entry.first) == name;
+        return std::get<0>(entry.first) == name ||
+               std::get<8>(entry.first) == name;
       }) > 0)
     ++cache.generation;
 }

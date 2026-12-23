@@ -21,6 +21,11 @@ PhShaderSurfaceNode::PhShaderSurfaceNode() {
   addInput("specularIor", "float");
   addInput("coatWeight", "float");
   addInput("coatRoughness", "float");
+  addInput("offset", "float3");
+}
+
+const char *PhShaderSurfaceNode::offsetInput(const PhShaderWriter &out) const {
+  return out.wired("offset") || _offset.norm() > 0.0f ? "offset" : nullptr;
 }
 
 void PhShaderSurfaceNode::write(PhShaderWriter &out) const {
@@ -31,7 +36,7 @@ void PhShaderSurfaceNode::write(PhShaderWriter &out) const {
       std::format("({}) * ({})", out.input("emission", 3),
                   out.input("emissionLuminance", 1));
   if (_shading == Shading::Unlit) {
-    out.line(std::format("return float4(phFogged(({}) + {}, at.position), "
+    out.line(std::format("return float4(phFogged(({}) + {}, at.drawn), "
                          "alpha);",
                          out.input("baseColor", 3), emission));
     return;
@@ -60,8 +65,8 @@ void PhShaderSurfaceNode::write(PhShaderWriter &out) const {
                                     out.input("normal", 3))
                       : "at.normal");
   field("emission", emission);
-  out.line("return float4(phFogged(phShadePbr(surface, at.position, at.view), "
-           "at.position), alpha);");
+  out.line("return float4(phFogged(phShadePbr(surface, at.drawn, at.view), "
+           "at.drawn), alpha);");
 }
 
 PH_REGISTRATION {
@@ -118,4 +123,18 @@ PH_REGISTRATION {
                      &PhShaderSurfaceNode::setCoatWeight));
   part(type.property("coatRoughness", &PhShaderSurfaceNode::coatRoughness,
                      &PhShaderSurfaceNode::setCoatRoughness));
+  type.property("offset", &PhShaderSurfaceNode::offset,
+                &PhShaderSurfaceNode::setOffset)
+      .meta(PhMeta::Description,
+            "How far each vertex of the mesh moves, in metres along the axes "
+            "of the world, and its shadow with it: the normal times a height "
+            "pushes the surface out. A mesh bends no finer than its vertices "
+            "are; a Subdivide modifier gives it more.")
+      .property("maxOffset", &PhShaderSurfaceNode::maxOffset,
+                &PhShaderSurfaceNode::setMaxOffset)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Description,
+            "The offset is cut to this length, in metres. A sun's shadows "
+            "leave room for all of it, so more than is needed makes them "
+            "coarser.");
 }

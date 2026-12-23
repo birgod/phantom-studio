@@ -78,6 +78,22 @@ struct PhShaderGraphHistory {
   static constexpr size_t Rows = 1 + (MaxLayers + 3) / 4;
 };
 
+// How a surface's graph moves the vertices of the mesh it is on.
+struct PhShaderGraphOffset {
+  // As PhShaderGraphProgram::shader, of two vertex shaders: this with
+  // _instanced and with _placed (surface_vertex.hlsli). Empty: it moves none.
+  std::string shader;
+  // How many of the program's textures, from the first on, it reads.
+  size_t textures = 0;
+  // PhShaderGraphProgram::usesTime, of this alone.
+  bool usesTime = false;
+  // The furthest one goes, in metres.
+  float reach = 0.0f;
+
+  explicit operator bool() const { return !shader.empty(); }
+  bool operator==(const PhShaderGraphOffset &) const = default;
+};
+
 // A compiled shader graph: a fragment shader and what to bind for it.
 //
 // A surface's (Unlit, Pbr), all of which PhGraphMaterial3dResource binds:
@@ -88,7 +104,12 @@ struct PhShaderGraphHistory {
 //       float4 per value, in the order of `values`
 //   b1  the scene's lights (lighting.hlsli)              -- Pbr only
 //   t0  the textures, in the order of `textures`, then   -- Pbr only:
-//       irradiance, reflection, shadow atlas, cookie atlas
+//       irradiance, reflection, shadow atlas, cookie atlas, the view's
+//       occlusion
+//
+// The vertex shaders of its offset (PhVertexOffset binds them for others) take
+// surface_vertex.hlsli's block at b0, the one above at b1, and at t0 the
+// textures the offset reads, then the placements.
 //
 // A layer's (Layer), of which PhGraphMaterial2d and PhShapeRenderer2d bind:
 //
@@ -126,13 +147,16 @@ struct PhShaderGraphProgram {
   std::vector<PhShaderGraphPass> passes;
   // Kept of them.
   std::vector<PhShaderGraphHistory> histories;
+  PhShaderGraphOffset offset;
 
-  // Those of the passes, then its own.
+  // Those of the passes, then its own, then the offset's.
   std::vector<std::string> shaders() const {
     std::vector<std::string> all;
     for (const PhShaderGraphPass &pass : passes)
       all.push_back(pass.shader);
     all.push_back(shader);
+    if (offset)
+      all.push_back(offset.shader);
     return all;
   }
 
@@ -211,11 +235,14 @@ public:
     PhShaderGraphProgram program;
     // Of program.passes.
     std::vector<PassSource> passes;
+    // Of program.offset, less what tells its two shaders apart: a first line
+    // that defines PH_INSTANCED or PH_PLACED. No code: it moves nothing.
+    PassSource offset;
     // Not empty: there is no shader.
     std::vector<PhShaderGraphIssue> issues;
   };
 
-  enum class Stage { Fragment, Compute };
+  enum class Stage { Vertex, Fragment, Compute };
 
   // What code of one point takes, and the shader it is made into.
   struct PointSource {

@@ -83,8 +83,15 @@ float phGraphNoise(float3 p, int octaves)
 
 // ── Checks ───────────────────────────────────────────────────────────────────
 
-// 0 or 1, square by square, blurred to a half where the squares are smaller
-// than a pixel.
+// 0 or 1, square by square.
+float phGraphHardChecker(float2 p)
+{
+    float2 cell = floor(p);
+    return phGraphFraction((cell.x + cell.y) * 0.5) * 2.0;
+}
+
+#ifndef PH_GRAPH_VERTEX
+// Blurred to a half where the squares are smaller than a pixel.
 float phGraphChecker(float2 p)
 {
     float2 width = max(fwidth(p), 1e-6);
@@ -94,6 +101,7 @@ float phGraphChecker(float2 p)
     float2 i = 2.0 * (abs(from - 0.5) - abs(to - 0.5)) / width;
     return 0.5 - 0.5 * i.x * i.y;
 }
+#endif
 
 // ── Where to read ────────────────────────────────────────────────────────────
 

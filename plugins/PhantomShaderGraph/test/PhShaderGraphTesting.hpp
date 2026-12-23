@@ -80,6 +80,15 @@ inline std::vector<PhShaderGraphIssue> compiled(const PhShaderCross &compiler,
                              PhShaderGraphCompiler::Stage::Fragment);
         !issues.empty())
       return issues;
+  if (!source.offset.code.empty())
+    for (const char *placed : {"PH_INSTANCED", "PH_PLACED"})
+      if (auto issues = compiler.compile(
+              std::string("#define ") + placed + " 1\n" + source.offset.code,
+              PhFilePath::toUtf8(folder /
+                                 (source.offset.key + placed + ".out")),
+              PhShaderGraphCompiler::Stage::Vertex);
+          !issues.empty())
+        return issues;
   return {};
 }
 

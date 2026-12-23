@@ -85,6 +85,8 @@ PhShaderFresnelNode::PhShaderFresnelNode() {
   addOutput("out", "float");
 }
 void PhShaderFresnelNode::write(PhShaderWriter &out) const {
+  if (out.inOffset())
+    return out.failInOffset("the camera");
   const std::string normal =
       out.wired("normal") ? std::format("phGraphNormalize({}, at.normal)",
                                         out.input("normal", 3))

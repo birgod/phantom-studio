@@ -436,20 +436,11 @@ void expandBounds(const PhNode3d *node, PhAABB &out) {
     auto *data = mesh->renderMesh();
     if (!data)
       continue;
-    const PhAABB &local = data->localBounds();
-    if (!local.isValid())
+    const PhAABB box = data->localBounds().transformed(node->worldMatrix());
+    if (!box.isValid())
       continue;
-
-    // All eight corners: a rotated box's world extent is not its transformed
-    // min and max.
-    const PhMatrix4f world = node->worldMatrix();
-    for (int corner = 0; corner < 8; ++corner) {
-      const PhVector3f p((corner & 1) ? local.max.x() : local.min.x(),
-                         (corner & 2) ? local.max.y() : local.min.y(),
-                         (corner & 4) ? local.max.z() : local.min.z());
-      const auto w = world * PhVector4f(p.x(), p.y(), p.z(), 1.0f);
-      out.expand(PhVector3f(w(0), w(1), w(2)));
-    }
+    out.expand(box.min);
+    out.expand(box.max);
   }
 
   for (auto *component : node->allComponents())
@@ -483,7 +474,8 @@ public:
     const PhRender3dMode depthMode = _mode == PhScene3dRenderMode::Editor
                                          ? PhRender3dMode::Editor
                                          : PhRender3dMode::Runtime;
-    PhDepthRender3dContext ctx{commandBuffer, viewProjection, depthMode};
+    PhDepthRender3dContext ctx{commandBuffer, viewProjection, depthMode,
+                               _scene.contentTime()};
     _scene.renderDepthNode(_scene.rootNode(), ctx);
   }
 
@@ -835,7 +827,7 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
         commandBuffer, *occlusion, view.viewProjection, view.cameraPosition,
         static_cast<int>(viewport.w), static_cast<int>(viewport.h), [&] {
           PhDepthRender3dContext depth{commandBuffer, view.viewProjection,
-                                       context.mode};
+                                       context.mode, context.time};
           depth.forView = true;
           renderDepthNode(rootNode(), depth);
         });

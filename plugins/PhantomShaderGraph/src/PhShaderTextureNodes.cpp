@@ -8,14 +8,6 @@
 #include <algorithm>
 #include <format>
 
-namespace {
-
-std::string sample(int slot, const std::string &uv) {
-  return std::format("phTexture{0}.Sample(phSampler{0}, {1})", slot, uv);
-}
-
-} // namespace
-
 PhShaderTextureNode::PhShaderTextureNode() {
   setName("Texture");
   addInput("uv", "float2");
@@ -33,7 +25,7 @@ void PhShaderTextureNode::write(PhShaderWriter &out) const {
       "color", 4,
       std::format("{}({}, {})",
                   _content == Content::Color ? "phGraphColor" : "phGraphData",
-                  sample(slot, out.uv()), slot));
+                  out.texel(slot, out.uv()), slot));
   for (const char *channel : {"r", "g", "b", "a"})
     out.set(channel, 1, std::format("{}.{}", out.local("out_color"), channel));
 }
@@ -45,6 +37,8 @@ PhShaderNormalMapNode::PhShaderNormalMapNode() {
   addOutput("normal", "float3");
 }
 void PhShaderNormalMapNode::write(PhShaderWriter &out) const {
+  if (out.inOffset())
+    return out.failInOffset("the pixels beside the one it is at");
   const int slot = out.texture(_texture, _description);
   if (slot < 0)
     return;
@@ -53,7 +47,7 @@ void PhShaderNormalMapNode::write(PhShaderWriter &out) const {
   // Sampled whether it is there or not: a sample behind a branch has no
   // derivatives to pick a mip by.
   const std::string sampled = out.local("sampled");
-  out.line(std::format("float3 {} = {}.xyz;", sampled, sample(slot, uv)));
+  out.line(std::format("float3 {} = {}.xyz;", sampled, out.texel(slot, uv)));
   out.set("normal", 3,
           std::format("phGraphHasTexture({}) ? phGraphNormalMap(at, {}, {}, "
                       "{}) : at.normal",
@@ -85,8 +79,9 @@ PhShaderCheckerNode::PhShaderCheckerNode() {
 }
 void PhShaderCheckerNode::write(PhShaderWriter &out) const {
   out.set("out", 1,
-          std::format("phGraphChecker(({}) * ({}))", out.uv(),
-                      out.input("scale", 1)));
+          std::format("{}(({}) * ({}))",
+                      out.inOffset() ? "phGraphHardChecker" : "phGraphChecker",
+                      out.uv(), out.input("scale", 1)));
 }
 
 PhShaderGradientNode::PhShaderGradientNode() {

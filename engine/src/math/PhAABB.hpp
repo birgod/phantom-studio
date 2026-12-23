@@ -1,5 +1,6 @@
 #pragma once
 
+#include "math/PhMatrix.hpp"
 #include "math/PhVector.hpp"
 
 #include <algorithm>
@@ -26,6 +27,20 @@ struct PhAABB {
       min[i] = std::min(min[i], p[i]);
       max[i] = std::max(max[i], p[i]);
     }
+  }
+
+  // Round this one placed by `matrix`, by all eight corners: a rotated box's
+  // extent is not its transformed min and max.
+  PhAABB transformed(const PhMatrix4f &matrix) const {
+    PhAABB box;
+    for (int corner = 0; valid && corner < 8; ++corner) {
+      const auto at =
+          matrix * PhVector4f((corner & 1) ? max.x() : min.x(),
+                              (corner & 2) ? max.y() : min.y(),
+                              (corner & 4) ? max.z() : min.z(), 1.0f);
+      box.expand(PhVector3f(at(0), at(1), at(2)));
+    }
+    return box;
   }
 
   // Slab test. On hit, `tNear` is the entry distance along `dir` (negative when

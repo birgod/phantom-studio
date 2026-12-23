@@ -58,7 +58,16 @@ public:
   // A texture they set: its slot in the shader being written, for the functions
   // of shader_graph.hlsli; -1 when there is no room.
   int texture(const std::string &name, const std::string &description);
-  void usesTime() { _source.program.usesTime = true; }
+  void usesTime();
+  // That slot's texel at `uv`, an expression.
+  std::string texel(int slot, const std::string &uv) const;
+
+  // What is being written says how far a vertex moves. There are no pixels
+  // beside it, so nothing that asks how things change from one to the next; nor
+  // a camera, for a shadow is that of all of them.
+  bool inOffset() const;
+  // Says so at the node, which needs `what`.
+  void failInOffset(const std::string &what);
   // The layer's picture at `uv`, an expression; where the pixel is when empty.
   std::string picture(const std::string &uv);
   // For code that reads phPicture itself.
@@ -185,6 +194,9 @@ private:
   bool belongs(const PhGraphNode &node) const;
   void failAt(const std::string &node, const std::string &message);
   const PhShaderOutputNode *findOutput();
+  void writeOffset(const PhShaderOutputNode &output);
+  std::string assembleOffset() const;
+  std::string materialBlock(const std::string &where) const;
   // `pass` it is, or none for the layer's own.
   std::string assemble(const Shader &shader,
                        const PhShaderGraphPass *pass) const;
@@ -193,6 +205,9 @@ private:
   PhShaderGraphCompiler::Source _source;
   Shader *_shader = nullptr;
   std::vector<Shader> _passes; // those of _source.program.passes
+  // What moves the vertices; no code when nothing does.
+  Shader _offset;
+  const char *_offsetInput = nullptr; // of the graph's output
   // The nodes being written, or waiting for what they read to be, in whichever
   // shader: one that is come to again is in a loop.
   std::unordered_set<const PhShaderNode *> _open;

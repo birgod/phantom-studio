@@ -68,6 +68,8 @@ public:
   void onUpdateContent() override;
   void renderDepth3d(const PhDepthRender3dContext &context) override;
   uint64_t depthSignature() const override;
+  // Only where a material moves the vertices off the mesh.
+  PhAABB worldBounds() const override;
 
   void setCastShadows(bool castShadows);
   bool castShadows() const;

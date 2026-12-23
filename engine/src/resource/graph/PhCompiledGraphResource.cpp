@@ -31,11 +31,25 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr int64_t kRecordVersion = 4;
+constexpr int64_t kRecordVersion = 5;
 constexpr const char *kRecordFile = "shader.json";
 
 using Place = PhShaderPlace;
-constexpr auto kStage = PhShaderGraphCompiler::Stage::Fragment;
+using Stage = PhShaderGraphCompiler::Stage;
+
+// The two shaders of an offset (PhShaderGraphOffset::shader): the end of their
+// names, and what each is compiled with.
+constexpr std::pair<const char *, const char *> kOffsetShaders[] = {
+    {"_instanced", "#define PH_INSTANCED 1\n"},
+    {"_placed", "#define PH_PLACED 1\n"}};
+
+std::vector<std::string> offsetKeys(const std::string &key) {
+  std::vector<std::string> keys;
+  if (!key.empty())
+    for (const auto &[end, define] : kOffsetShaders)
+      keys.push_back(key + end);
+  return keys;
+}
 
 // Which graph it is: the same across runs and machines, unlike std::hash, and
 // the same for the graph being edited as for what its file reads back as (a 1.0
@@ -126,12 +140,17 @@ struct Record {
   // Of the program's shaders: the passes', then its own.
   std::vector<std::string> keys;
   std::vector<std::string> previousKeys;
+  // Of its offset; empty when there is none.
+  std::string offsetKey;
+  std::string previousOffsetKey;
   PhShaderGraphProgram program;
 
   void nameShaders(const Place &place) {
     for (size_t i = 0; i < program.passes.size(); ++i)
       program.passes[i].shader = place.name + "/" + keys[i];
     program.shader = place.name + "/" + keys.back();
+    program.offset.shader =
+        offsetKey.empty() ? std::string() : place.name + "/" + offsetKey;
   }
 
   PhArchive toArchive() const {
@@ -155,6 +174,8 @@ struct Record {
          {"compiler", compiler},
          {"keys", PhArchive::arrayOf(keys)},
          {"previousKeys", PhArchive::arrayOf(previousKeys)},
+         {"offsetKey", offsetKey},
+         {"previousOffsetKey", previousOffsetKey},
          {"shading", nameOf(program.shading)},
          {"usesTime", program.usesTime},
          {"usesPicture", program.usesPicture},
@@ -162,7 +183,12 @@ struct Record {
          {"textures", ::toArchive(program.textures)},
          {"reads", ::toArchive(program.reads)},
          {"passes", passes},
-         {"histories", histories}});
+         {"histories", histories},
+         {"offset",
+          PhArchive::object(
+              {{"textures", static_cast<int64_t>(program.offset.textures)},
+               {"usesTime", program.offset.usesTime},
+               {"reach", program.offset.reach}})}});
   }
 };
 
@@ -193,7 +219,9 @@ bool isSound(const PhShaderGraphProgram &program) {
              return index < program.histories.size();
            });
   };
-  if (program.histories.size() > PhShaderGraphProgram::MaxHistories)
+  if (program.histories.size() > PhShaderGraphProgram::MaxHistories ||
+      program.offset.textures > program.textures.size() ||
+      !std::isfinite(program.offset.reach))
     return false;
   for (const PhShaderGraphHistory &history : program.histories)
     if (history.pass >= program.passes.size() ||
@@ -221,6 +249,8 @@ std::optional<Record> readRecord(const Place &place) {
   record.compiler = file.value("compiler", "");
   record.keys = namesFrom(file["keys"]);
   record.previousKeys = namesFrom(file["previousKeys"]);
+  record.offsetKey = file.value("offsetKey", "");
+  record.previousOffsetKey = file.value("previousOffsetKey", "");
   record.program.shading = shadingFrom(file.value("shading", ""));
   record.program.usesTime = file.value("usesTime", false);
   record.program.usesPicture = file.value("usesPicture", false);
@@ -242,13 +272,21 @@ std::optional<Record> readRecord(const Place &place) {
            .divisor = static_cast<int>(entry.value("divisor", int64_t(1))),
            .seconds = static_cast<float>(entry.value("seconds", 0.0)),
            .frames = static_cast<int>(entry.value("frames", int64_t(0)))});
+  const PhArchive &offset = file["offset"];
+  record.program.offset.textures =
+      static_cast<size_t>(offset.value("textures", int64_t(0)));
+  record.program.offset.usesTime = offset.value("usesTime", false);
+  record.program.offset.reach = static_cast<float>(offset.value("reach", 0.0));
   if (!isSound(record.program) ||
       record.keys.size() != record.program.passes.size() + 1)
     return std::nullopt;
   record.nameShaders(place);
   std::error_code error;
   for (const std::string &key : record.keys)
-    if (!fs::exists(place.file(key, kStage), error))
+    if (!fs::exists(place.file(key, Stage::Fragment), error))
+      return std::nullopt;
+  for (const std::string &key : offsetKeys(record.offsetKey))
+    if (!fs::exists(place.file(key, Stage::Vertex), error))
       return std::nullopt;
   return record;
 }
@@ -353,9 +391,18 @@ PhCompiledGraphResource::Impl::Outcome PhCompiledGraphResource::Impl::compile(
 
   std::error_code error;
   fs::create_directories(place.folder, error);
-  std::vector<PhShaderGraphCompiler::PassSource> shaders =
-      std::move(source.passes);
-  shaders.push_back({std::move(source.code), std::move(source.key)});
+  struct Job {
+    PhShaderGraphCompiler::PassSource source;
+    Stage stage = Stage::Fragment;
+  };
+  std::vector<Job> shaders;
+  for (auto &pass : source.passes)
+    shaders.push_back({std::move(pass)});
+  shaders.push_back({{std::move(source.code), std::move(source.key)}});
+  if (!source.offset.code.empty())
+    for (const auto &[end, define] : kOffsetShaders)
+      shaders.push_back({{define + source.offset.code, source.offset.key + end},
+                         Stage::Vertex});
   // A few at a time: each is a program of its own that mostly waits for one
   // core, and an edit is seen when the last is done.
   constexpr size_t kAtOnce = 4;
@@ -363,7 +410,7 @@ PhCompiledGraphResource::Impl::Outcome PhCompiledGraphResource::Impl::compile(
     std::vector<std::future<std::vector<PhShaderGraphIssue>>> running;
     for (size_t i = begin; i < std::min(begin + kAtOnce, shaders.size()); ++i)
       running.push_back(std::async(std::launch::async, [&, i] {
-        return place.compile(compiler, shaders[i], kStage);
+        return place.compile(compiler, shaders[i].source, shaders[i].stage);
       }));
     std::vector<PhShaderGraphIssue> issues;
     for (auto &shader : running)
@@ -378,11 +425,16 @@ PhCompiledGraphResource::Impl::Outcome PhCompiledGraphResource::Impl::compile(
   Record record;
   record.model = digest;
   record.compiler = compiler.version();
-  for (auto &shader : shaders)
-    record.keys.push_back(std::move(shader.key));
-  if (kept)
-    record.previousKeys =
-        kept->keys == record.keys ? kept->previousKeys : kept->keys;
+  for (Job &shader : shaders)
+    if (shader.stage == Stage::Fragment)
+      record.keys.push_back(std::move(shader.source.key));
+  record.offsetKey = std::move(source.offset.key);
+  if (kept) {
+    // An offset is part of the shader's own text, so they change together.
+    const bool same = kept->keys == record.keys;
+    record.previousKeys = same ? kept->previousKeys : kept->keys;
+    record.previousOffsetKey = same ? kept->previousOffsetKey : kept->offsetKey;
+  }
   record.program = std::move(source.program);
   record.nameShaders(place);
   if (!PhArchiveFile::write(PhFilePath::toUtf8(place.folder / kRecordFile),
@@ -392,7 +444,11 @@ PhCompiledGraphResource::Impl::Outcome PhCompiledGraphResource::Impl::compile(
   // The one before stays: undo asks for it next.
   std::vector<std::string> staying = record.keys;
   std::ranges::copy(record.previousKeys, std::back_inserter(staying));
-  place.removeOthers(staying, kStage);
+  place.removeOthers(staying, Stage::Fragment);
+  std::vector<std::string> offsets = offsetKeys(record.offsetKey);
+  std::ranges::copy(offsetKeys(record.previousOffsetKey),
+                    std::back_inserter(offsets));
+  place.removeOthers(offsets, Stage::Vertex);
   return {.program = std::make_shared<const PhShaderGraphProgram>(
               std::move(record.program)),
           .issues = {},

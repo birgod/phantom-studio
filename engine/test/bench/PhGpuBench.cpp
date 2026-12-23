@@ -416,8 +416,9 @@ void benchAmbientOcclusion(PhGpuDevice &device, float radius) {
     auto commands = device.acquireCommandBuffer();
     occlusion.render(*commands, settings, view, PhVector3f(0.0f, 0.0f, 0.0f),
                      int(kWidth), int(kHeight), [&] {
-                       phDrawMeshDepth(*commands, wall.view(), view, model,
-                                       [](size_t) { return nullptr; });
+                       phDrawMeshDepth(
+                           *commands, wall.view(), view, model,
+                           [](size_t) { return nullptr; }, 0.0);
                      });
     commands->submit(true);
   });

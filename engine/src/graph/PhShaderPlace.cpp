@@ -17,14 +17,17 @@ namespace {
 // The platform's form of a shader, which PhGpuShader and PhGpuComputePipeline
 // read a ".spv" path as.
 std::string_view extensionOf(PhShaderPlace::Stage stage) {
-  const bool compute = stage == PhShaderPlace::Stage::Compute;
 #if defined(PH_PLATFORM_WINDOWS)
-  return compute ? ".comp.dxil" : ".frag.dxil";
+  constexpr std::string_view kExtensions[] = {".vert.dxil", ".frag.dxil",
+                                              ".comp.dxil"};
 #elif defined(PH_PLATFORM_MACOS)
-  return compute ? ".comp.msl" : ".frag.msl";
+  constexpr std::string_view kExtensions[] = {".vert.msl", ".frag.msl",
+                                              ".comp.msl"};
 #else
-  return compute ? ".comp.spv" : ".frag.spv";
+  constexpr std::string_view kExtensions[] = {".vert.spv", ".frag.spv",
+                                              ".comp.spv"};
 #endif
+  return kExtensions[static_cast<size_t>(stage)];
 }
 
 } // namespace

@@ -40,18 +40,36 @@ cbuffer ProjectorBlock : register(b0, space3)
     Projector projectors[MAX_PROJECTORS];
     // x = slots in use, y = blend mode (shared by the whole batch)
     int4 projectorCount;
+#ifdef PH_ON_MOVED
+    float4x4 projectorViewProjection[MAX_PROJECTORS];
+#endif
 };
 
 #define PH_BLEND_NORMAL 0
 #define PH_BLEND_ADDITIVE 1
 #define PH_BLEND_MULTIPLY 2
 
+#ifdef PH_ON_MOVED
+// On vertices a material moves: surface_vertex.hlsli's outputs, which know of no
+// projector.
+struct Input
+{
+    float3 worldPosition : TEXCOORD0;
+    float3 worldNormal : TEXCOORD1;
+};
+float4 projectorClipOf(Input input, int i)
+{
+    return mul(projectorViewProjection[i], float4(input.worldPosition, 1.0));
+}
+#else
 struct Input
 {
     float4 projectorClip[MAX_PROJECTORS] : TEXCOORD0;
     float3 worldPosition : TEXCOORD4;
     float3 worldNormal : TEXCOORD5;
 };
+float4 projectorClipOf(Input input, int i) { return input.projectorClip[i]; }
+#endif
 
 // Straight (non-premultiplied) contribution of one projector. Alpha is 0 where
 // the pixel is outside the frustum, faces away from it, or is occluded.
@@ -139,7 +157,7 @@ float4 main(Input input) : SV_Target
             break;
 
         float4 c = projectorContribution(
-            projectors[i], input.projectorClip[i],
+            projectors[i], projectorClipOf(input, i),
             input.worldPosition, input.worldNormal,
             projectorTexture[i], projectorSampler[i]);
         if (c.a <= 0.0)

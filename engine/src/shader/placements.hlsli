@@ -1,7 +1,10 @@
 // Many copies of a mesh drawn at once (PhMeshPlacements): the vertex shader's
-// first storage buffer.
+// first storage buffer, after the textures of one that reads any.
 
-ByteAddressBuffer placements : register(t0, space0);
+#ifndef PH_PLACEMENTS_REG
+#define PH_PLACEMENTS_REG t0
+#endif
+ByteAddressBuffer placements : register(PH_PLACEMENTS_REG, space0);
 
 struct Placement
 {

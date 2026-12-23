@@ -13,6 +13,7 @@
 #include "reflection/PhReflection.hpp"
 #include "render/PhMeshDepth.hpp"
 #include "render/PhPostProcessChain.hpp"
+#include "render/PhVertexOffset.hpp"
 #include "resource/3d/PhMaterial3dResource.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
 #include "resource/3d/PhSurfaceMaterial3dResource.hpp"
@@ -25,6 +26,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstring>
+#include <format>
 #include <optional>
 #include <span>
 #include <unordered_map>
@@ -65,9 +67,12 @@ struct ProjectorBlock {
   // BlendMode). Every projector in a batch shares the mode, since one draw has
   // one blend state.
   int32_t projectorCount[4];
+  // What projector_moved.frag takes besides; the other has it from its
+  // vertices.
+  float projectorViewProjection[MAX_PROJECTORS][16];
 };
-static_assert(sizeof(ProjectorBlock) == 592,
-              "ProjectorBlock must be 592 bytes");
+static_assert(sizeof(ProjectorBlock) == 848,
+              "ProjectorBlock must be 848 bytes");
 
 // Normal, Additive, Multiply -- mirrors PhProjectorComponent3d::BlendMode.
 constexpr size_t BLEND_MODE_COUNT = 3;
@@ -110,42 +115,12 @@ void ensureTeardownRegistered(PhGpuServer &server) {
   });
 }
 
-bool ensureProjectorPipeline(PhGpuSampleCount sampleCount) {
-  auto &cache = projectorPipelineCache();
-  auto &pipelines = cache.pipeline[static_cast<size_t>(sampleCount)];
-  bool complete = true;
-  for (const auto &pipeline : pipelines)
-    complete = complete && pipeline && pipeline->isValid();
-  if (complete)
-    return true;
-
-  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
-  if (!gs || !gs->device())
-    return false;
-  auto *device = gs->device();
-  ensureTeardownRegistered(*gs);
-
-  if (!cache.shader || !cache.shader->isValid()) {
-    auto shader = device->newShader();
-    if (!shader->loadVertexBytecodeFromFile(
-            "exe://shader/projector.vert.spv") ||
-        !shader->loadFragmentBytecodeFromFile(
-            "exe://shader/projector.frag.spv"))
-      return false;
-
-    shader->setVertexUniformBufferCount(1);
-    // Per projector slot: the projected texture plus its occlusion depth map.
-    // One image per projector, plus the one shadow atlas they all read their
-    // occlusion out of.
-    shader->setFragmentSamplerCount(MAX_PROJECTORS + 1);
-    shader->setFragmentUniformBufferCount(1);
-    if (!shader->create() || !shader->isValid())
-      return false;
-    cache.shader = std::move(shader);
-  }
-
+// `shader` with both halves loaded.
+std::unique_ptr<PhGpuPipeline>
+makeProjectorPipeline(PhGpuDevice &device, PhGpuShader &shader,
+                      PhGpuSampleCount sampleCount, size_t mode) {
   PhGpuGraphicsPipelineDesc desc;
-  desc.shader = cache.shader.get();
+  desc.shader = &shader;
   desc.topology = PhGpuPrimitiveTopology::TriangleList;
 
   PhGpuVertexBinding vb;
@@ -179,46 +154,120 @@ bool ensureProjectorPipeline(PhGpuSampleCount sampleCount) {
   desc.depthAttachmentFormat = PhGpuTextureFormat::D32F;
   desc.blendEnable = true;
 
-  for (size_t mode = 0; mode < BLEND_MODE_COUNT; ++mode) {
-    switch (mode) {
-    case 1: // Additive: what the batch accumulated is simply added.
-      desc.srcColorBlendFactor = PhGpuBlendFactor::One;
-      desc.dstColorBlendFactor = PhGpuBlendFactor::One;
-      desc.srcAlphaBlendFactor = PhGpuBlendFactor::One;
-      desc.dstAlphaBlendFactor = PhGpuBlendFactor::One;
-      break;
-    case 2: // Multiply: the batch folds to a factor the surface is scaled by.
-      desc.srcColorBlendFactor = PhGpuBlendFactor::DstColor;
-      desc.dstColorBlendFactor = PhGpuBlendFactor::Zero;
-      desc.srcAlphaBlendFactor = PhGpuBlendFactor::DstAlpha;
-      desc.dstAlphaBlendFactor = PhGpuBlendFactor::Zero;
-      break;
-    default: // Normal: a premultiplied over, as derived in projector.frag.
-      desc.srcColorBlendFactor = PhGpuBlendFactor::One;
-      desc.dstColorBlendFactor = PhGpuBlendFactor::OneMinusSrcAlpha;
-      desc.srcAlphaBlendFactor = PhGpuBlendFactor::One;
-      desc.dstAlphaBlendFactor = PhGpuBlendFactor::OneMinusSrcAlpha;
-      break;
-    }
-    auto pipeline = device->newPipeline();
-    pipeline->setDescriptor(desc);
-    if (!pipeline->create())
+  switch (mode) {
+  case 1: // Additive: what the batch accumulated is simply added.
+    desc.srcColorBlendFactor = PhGpuBlendFactor::One;
+    desc.dstColorBlendFactor = PhGpuBlendFactor::One;
+    desc.srcAlphaBlendFactor = PhGpuBlendFactor::One;
+    desc.dstAlphaBlendFactor = PhGpuBlendFactor::One;
+    break;
+  case 2: // Multiply: the batch folds to a factor the surface is scaled by.
+    desc.srcColorBlendFactor = PhGpuBlendFactor::DstColor;
+    desc.dstColorBlendFactor = PhGpuBlendFactor::Zero;
+    desc.srcAlphaBlendFactor = PhGpuBlendFactor::DstAlpha;
+    desc.dstAlphaBlendFactor = PhGpuBlendFactor::Zero;
+    break;
+  default: // Normal: a premultiplied over, as derived in projector.frag.
+    desc.srcColorBlendFactor = PhGpuBlendFactor::One;
+    desc.dstColorBlendFactor = PhGpuBlendFactor::OneMinusSrcAlpha;
+    desc.srcAlphaBlendFactor = PhGpuBlendFactor::One;
+    desc.dstAlphaBlendFactor = PhGpuBlendFactor::OneMinusSrcAlpha;
+    break;
+  }
+  auto pipeline = device.newPipeline();
+  pipeline->setDescriptor(desc);
+  if (!pipeline->create())
+    return nullptr;
+  return pipeline;
+}
+
+// Per projector slot the image, plus the one shadow atlas they all read their
+// occlusion out of.
+void declareProjectorFragment(PhGpuShader &shader) {
+  shader.setFragmentSamplerCount(MAX_PROJECTORS + 1);
+  shader.setFragmentUniformBufferCount(1);
+}
+
+bool ensureProjectorPipeline(PhGpuSampleCount sampleCount) {
+  auto &cache = projectorPipelineCache();
+  auto &pipelines = cache.pipeline[static_cast<size_t>(sampleCount)];
+  bool complete = true;
+  for (const auto &pipeline : pipelines)
+    complete = complete && pipeline && pipeline->isValid();
+  if (complete)
+    return true;
+
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!gs || !gs->device())
+    return false;
+  auto *device = gs->device();
+  ensureTeardownRegistered(*gs);
+
+  if (!cache.shader || !cache.shader->isValid()) {
+    auto shader = device->newShader();
+    if (!shader->loadVertexBytecodeFromFile(
+            "exe://shader/projector.vert.spv") ||
+        !shader->loadFragmentBytecodeFromFile(
+            "exe://shader/projector.frag.spv"))
       return false;
-    pipelines[mode] = std::move(pipeline);
+
+    shader->setVertexUniformBufferCount(1);
+    declareProjectorFragment(*shader);
+    if (!shader->create() || !shader->isValid())
+      return false;
+    cache.shader = std::move(shader);
+  }
+
+  for (size_t mode = 0; mode < BLEND_MODE_COUNT; ++mode) {
+    pipelines[mode] =
+        makeProjectorPipeline(*device, *cache.shader, sampleCount, mode);
+    if (!pipelines[mode])
+      return false;
   }
   return true;
 }
 
-void bindProjectorBatch(PhGpuCommandBuffer &commandBuffer,
+// The same on vertices a material moves.
+PhGpuPipeline *movedProjectorPipeline(const PhVertexOffset &offset,
+                                      PhGpuSampleCount sampleCount,
+                                      size_t mode) {
+  const std::string name =
+      std::format("projector {} {}", static_cast<int>(sampleCount), mode);
+  return offset.pipeline(name, [&] {
+    auto &device = *PhEngine::instance().getSubsystem<PhGpuServer>().device();
+    PhVertexOffset::Made made;
+    made.shader = device.newShader();
+    declareProjectorFragment(*made.shader);
+    if (offset.load(*made.shader, false) &&
+        made.shader->loadFragmentBytecodeFromFile(
+            "exe://shader/projector_moved.frag.spv") &&
+        made.shader->create())
+      made.pipeline =
+          makeProjectorPipeline(device, *made.shader, sampleCount, mode);
+    return made;
+  });
+}
+
+// `offset`: how what the batch falls on moves its vertices, if it does.
+bool bindProjectorBatch(PhGpuCommandBuffer &commandBuffer,
                         const PhMaterialRenderContext &materialContext,
-                        std::span<const PhProjectorRenderData *const> batch) {
+                        std::span<const PhProjectorRenderData *const> batch,
+                        const PhVertexOffset *offset) {
   auto &cache = projectorPipelineCache();
   // Every projector in the batch shares a blend mode -- the caller split them
   // on it -- so the first one names the pipeline.
   const auto mode = static_cast<size_t>(std::clamp(
       batch.front()->blendMode, 0, static_cast<int>(BLEND_MODE_COUNT) - 1));
-  commandBuffer.bindGraphicsPipeline(
-      *cache.pipeline[static_cast<size_t>(materialContext.sampleCount)][mode]);
+  PhGpuPipeline *pipeline =
+      offset
+          ? movedProjectorPipeline(*offset, materialContext.sampleCount, mode)
+          : cache
+                .pipeline[static_cast<size_t>(materialContext.sampleCount)]
+                         [mode]
+                .get();
+  if (!pipeline)
+    return false;
+  commandBuffer.bindGraphicsPipeline(*pipeline);
 
   ProjectorTransformBlock tb{};
   std::memcpy(tb.mvp, materialContext.mvp.data(), sizeof(tb.mvp));
@@ -232,6 +281,8 @@ void bindProjectorBatch(PhGpuCommandBuffer &commandBuffer,
     const PhProjectorRenderData &projector = *batch[i];
     std::memcpy(tb.projectorViewProjection[i], projector.viewProjection.data(),
                 sizeof(tb.projectorViewProjection[i]));
+    std::memcpy(pb.projectorViewProjection[i], projector.viewProjection.data(),
+                sizeof(pb.projectorViewProjection[i]));
 
     ProjectorSlot &slot = pb.projectors[i];
     slot.color[0] = projector.color.r;
@@ -266,8 +317,12 @@ void bindProjectorBatch(PhGpuCommandBuffer &commandBuffer,
     }
   }
 
-  PhByteArray tbData(reinterpret_cast<const uint8_t *>(&tb), sizeof(tb));
-  commandBuffer.pushVertexUniformData(0, tbData);
+  if (offset)
+    offset->bind(commandBuffer, materialContext.viewProjection,
+                 materialContext.modelMatrix);
+  else
+    commandBuffer.pushVertexUniformData(
+        0, PhByteArray(reinterpret_cast<const uint8_t *>(&tb), sizeof(tb)));
   PhByteArray pbData(reinterpret_cast<const uint8_t *>(&pb), sizeof(pb));
   commandBuffer.pushFragmentUniformData(0, pbData);
 
@@ -287,6 +342,7 @@ void bindProjectorBatch(PhGpuCommandBuffer &commandBuffer,
   commandBuffer.bindFragmentSampler(MAX_PROJECTORS,
                                     *materialContext.lighting->shadowAtlas,
                                     *materialContext.lighting->shadowSampler);
+  return true;
 }
 
 } // namespace
@@ -595,6 +651,25 @@ void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
     if (projector.texture && projector.sampler)
       active.push_back(&projector);
 
+  // The mesh as it was drawn above: where a slot's material moves its vertices
+  // the picture falls on them there, or it would be behind them.
+  struct Part {
+    uint32_t indexCount = 0;
+    uint32_t firstIndex = 0;
+    int32_t vertexOffset = 0;
+    std::unique_ptr<const PhVertexOffset> offset;
+  };
+  std::vector<Part> parts;
+  const auto offsetAt = [&](size_t slot) {
+    const auto *material = _impl->drawnAt(slot);
+    return material ? material->vertexOffset(ctx.time) : nullptr;
+  };
+  if (subMeshes.empty())
+    parts.push_back({geometry.indexCount(), 0, 0, offsetAt(0)});
+  for (const auto &sub : subMeshes)
+    parts.push_back({sub.indexCount, sub.firstIndex, sub.vertexOffset,
+                     offsetAt(sub.materialSlotIndex)});
+
   // One pass shades a whole batch, so the mesh is drawn once for every
   // MAX_PROJECTORS projectors instead of once per projector. Batches composite
   // in order, exactly as the per-projector passes did.
@@ -607,15 +682,19 @@ void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
     while (count < MAX_PROJECTORS && first + count < active.size() &&
            active[first + count]->blendMode == active[first]->blendMode)
       ++count;
-    bindProjectorBatch(commandBuffer, ctx,
-                       std::span(active).subspan(first, count));
+    const auto batch = std::span(active).subspan(first, count);
     first += count;
-    if (subMeshes.empty()) {
-      commandBuffer.drawIndexed(geometry.indexCount(), 1, 0, 0, 0);
-    } else {
-      for (const auto &sub : subMeshes)
-        commandBuffer.drawIndexed(sub.indexCount, 1, sub.firstIndex,
-                                  sub.vertexOffset, 0);
+    // Bound again only where the vertices go elsewhere.
+    std::optional<const PhVertexOffset *> bound;
+    bool ready = false;
+    for (const Part &part : parts) {
+      if (bound != part.offset.get() || part.offset) {
+        bound = part.offset.get();
+        ready = bindProjectorBatch(commandBuffer, ctx, batch, *bound);
+      }
+      if (ready)
+        commandBuffer.drawIndexed(part.indexCount, 1, part.firstIndex,
+                                  part.vertexOffset, 0);
     }
   }
 }
@@ -682,7 +761,7 @@ uint64_t PhMeshRendererComponent3d::depthSignature() const {
   PhHash::combineFloats(signature, model.data(), 16);
   for (size_t slot = 0; slot < _impl->materials.size(); ++slot)
     if (const auto *material = _impl->drawnAt(slot))
-      phCombineCutout(signature, *material);
+      phCombineMeshDepth(signature, *material, contentTime());
   return signature;
 }
 
@@ -694,7 +773,24 @@ void PhMeshRendererComponent3d::renderDepth3d(
     phDrawMeshDepth(
         context.commandBuffer, mesh->view(), context.viewProjection,
         node() ? node()->worldMatrix() : PhMatrix4f::Identity(),
-        [&](size_t slot) { return _impl->drawnAt(slot); }, context.forView);
+        [&](size_t slot) { return _impl->drawnAt(slot); }, context.time,
+        context.forView);
+}
+
+PhAABB PhMeshRendererComponent3d::worldBounds() const {
+  float reach = 0.0f;
+  for (size_t slot = 0; slot < _impl->materials.size(); ++slot)
+    if (const auto *material = _impl->drawnAt(slot))
+      reach = std::max(reach, material->vertexReach());
+  PhMesh3dResource *mesh =
+      _impl->castShadows && reach > 0.0f ? _impl->resolveMesh(*this) : nullptr;
+  if (!mesh || !mesh->localBounds().isValid())
+    return {};
+  PhAABB bounds = mesh->localBounds().transformed(node()->worldMatrix());
+  const PhVector3f out(reach, reach, reach);
+  bounds.expand(bounds.min - out);
+  bounds.expand(bounds.max + out);
+  return bounds;
 }
 
 void PhMeshRendererComponent3d::setCastShadows(bool castShadows) {

@@ -69,15 +69,19 @@ public:
 
   // For one instanced draw of as many as there are placements. Their colours
   // multiply the mesh's own, for the materials that show those. False for one
-  // with a vertex shader of its own, which knows of no placements.
+  // with a vertex shader of its own, which knows of no placements (an offset's
+  // does: movesVertices).
   bool bindPlaced(PhGpuCommandBuffer &cb, const PhMaterialRenderContext &ctx,
                   const PhMeshPlacements &placements);
 
-  // Lets go of every pipeline made with the fragment shader `name` (as
-  // fragmentShaderName() says it), for a shader that is replaced while the
-  // program runs: the built-in ones are few and stay. Materials still drawing
-  // with it make theirs again. Takes the GPU lock.
+  // Lets go of every pipeline made with the shader `name` (as
+  // fragmentShaderName() or vertexShaderName() says it), for one replaced while
+  // the program runs: the built-in ones are few and stay. Materials still
+  // drawing with it make theirs again. Takes the GPU lock.
   static void dropShader(const std::string &name);
+  // What stands in for a texture that is absent or not resident yet: one white
+  // pixel. Null without a GPU. Under the GPU lock.
+  static std::shared_ptr<PhTextureResource> whiteTexture();
 
   // Bind `texture` at fragment sampler `slot`, falling back to the shared white
   // texture when it is absent or not resident yet. Public for a material
@@ -107,6 +111,9 @@ protected:
   // material moves its vertices itself (an inverted-hull outline). Its
   // instanced twin is the same name with "_instanced".
   virtual const char *vertexShaderName() const { return "surface"; }
+  // It is that of a PhVertexOffset: there is the instanced twin, which draws a
+  // single one as well, and one with "_placed".
+  virtual bool movesVertices() const { return false; }
   // What the vertex shader declares beyond the transform block at slot 0.
   virtual uint32_t vertexUniformBufferCount() const { return 1; }
   virtual uint32_t vertexSamplerCount() const { return 0; }

@@ -69,6 +69,8 @@ ph_compile_shaders(PhEngineShaders
         "surface_pbr.frag|surface.frag.hlsl|PH_SURFACE_PBR"
         "surface_lit.frag|surface.frag.hlsl|PH_SURFACE_LIT"
         "surface_unlit.frag|surface.frag.hlsl|PH_SURFACE_UNLIT"
+        "projector.frag|projector.frag.hlsl|"
+        "projector_moved.frag|projector.frag.hlsl|PH_ON_MOVED"
         "projector_depth.vert|projector_depth.vert.hlsl|"
         "projector_depth.frag|projector_depth.frag.hlsl|"
         "projector_depth_cutout.vert|projector_depth.vert.hlsl|PH_CUTOUT"

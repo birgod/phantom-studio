@@ -2,6 +2,7 @@
 
 #include <core/PhColor.hpp>
 #include <graph/PhShaderGraphCompiler.hpp>
+#include <math/PhVector.hpp>
 #include "PhShaderNode.hpp"
 
 // The surface a material shows.
@@ -11,6 +12,7 @@ public:
 
   PhShaderSurfaceNode();
   void write(PhShaderWriter &out) const override;
+  const char *offsetInput(const PhShaderWriter &out) const override;
 
   Shading shading() const override { return _shading; }
   void setShading(Shading shading) { change(_shading, shading, "shading"); }
@@ -41,6 +43,10 @@ public:
   void setCoatWeight(float v) { change(_coatWeight, v, "coatWeight"); }
   float coatRoughness() const { return _coatRoughness; }
   void setCoatRoughness(float v) { change(_coatRoughness, v, "coatRoughness"); }
+  const PhVector3f &offset() const { return _offset; }
+  void setOffset(const PhVector3f &v) { change(_offset, v, "offset"); }
+  float maxOffset() const override { return _maxOffset; }
+  void setMaxOffset(float v) { change(_maxOffset, v, "maxOffset"); }
 
 private:
   Shading _shading = Shading::Pbr;
@@ -55,4 +61,6 @@ private:
   float _specularIor = 1.5f;
   float _coatWeight = 0.0f;
   float _coatRoughness = 0.0f;
+  PhVector3f _offset = PhVector3f::Zero();
+  float _maxOffset = 1.0f;
 };

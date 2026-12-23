@@ -11,6 +11,7 @@
 #include "gpu/PhGpuShader.hpp"
 #include "gpu/PhGpuTexture.hpp"
 #include "render/PhMeshPlacements.hpp"
+#include "render/PhVertexOffset.hpp"
 #include "resource/3d/PhMaterial3dResource.hpp"
 #include "resource/texture/PhTextureResource.hpp"
 
@@ -22,13 +23,9 @@
 
 namespace {
 
-struct Entry {
-  std::unique_ptr<PhGpuShader> shader;
-  std::unique_ptr<PhGpuPipeline> pipeline;
-};
-
 struct PipelineCache {
-  std::array<std::array<Entry, 2>, 2> entries; // [cutout][placed]
+  // [cutout][placed]
+  std::array<std::array<PhVertexOffset::Made, 2>, 2> entries;
   // The server whose teardown this cache is hooked into; null once torn down.
   PhGpuServer *teardownServer = nullptr;
 };
@@ -38,9 +35,69 @@ PipelineCache &pipelineCache() {
   return cache;
 }
 
+// The rest of a pipeline into a depth map, for a shader that is there.
+PhVertexOffset::Made depthPipelineOf(std::unique_ptr<PhGpuShader> shader,
+                                     bool cutout, bool moved) {
+  auto &device = *PhEngine::instance().getSubsystem<PhGpuServer>().device();
+  shader->setFragmentSamplerCount(cutout ? 1 : 0);
+  shader->setFragmentUniformBufferCount(cutout ? 1 : 0);
+  if (!shader->create() || !shader->isValid())
+    return {};
+
+  PhGpuGraphicsPipelineDesc desc;
+  desc.shader = shader.get();
+  desc.topology = PhGpuPrimitiveTopology::TriangleList;
+  desc.colorAttachmentFormats.push_back(PhGpuTextureFormat::R8);
+  desc.sampleCount = PhGpuSampleCount::Count1;
+  desc.depthTestEnable = true;
+  desc.depthWriteEnable = true;
+  desc.depthCompareOp = PhGpuCompareOp::Less;
+  desc.depthAttachmentFormat = PhGpuTextureFormat::D32F;
+
+  PhGpuVertexBinding vertices;
+  vertices.binding = 0;
+  vertices.stride = sizeof(PhMesh3d::Vertex);
+  vertices.inputRate = PhGpuVertexInputRate::Vertex;
+  desc.vertexBindings.push_back(vertices);
+
+  const auto add = [&](PhGpuVertexFormat format, size_t offset) {
+    PhGpuVertexAttribute attribute;
+    attribute.location = static_cast<uint32_t>(desc.vertexAttributes.size());
+    attribute.binding = 0;
+    attribute.format = format;
+    attribute.offset = static_cast<uint32_t>(offset);
+    desc.vertexAttributes.push_back(attribute);
+  };
+  add(PhGpuVertexFormat::Float3, offsetof(PhMesh3d::Vertex, position));
+  if (moved) {
+    add(PhGpuVertexFormat::Float3, offsetof(PhMesh3d::Vertex, normal));
+    add(PhGpuVertexFormat::Float4, offsetof(PhMesh3d::Vertex, color));
+  }
+  if (cutout || moved)
+    add(PhGpuVertexFormat::Float2, offsetof(PhMesh3d::Vertex, texCoord));
+
+  auto pipeline = device.newPipeline();
+  pipeline->setDescriptor(desc);
+  if (!pipeline->create())
+    return {};
+  return {std::move(shader), std::move(pipeline)};
+}
+
+PhGpuPipeline *movedDepthPipeline(const PhVertexOffset &offset, bool placed) {
+  return offset.pipeline(placed ? "depth placed" : "depth", [&] {
+    auto &device = *PhEngine::instance().getSubsystem<PhGpuServer>().device();
+    auto shader = device.newShader();
+    if (!offset.load(*shader, placed) ||
+        !shader->loadFragmentBytecodeFromFile(
+            "exe://shader/projector_depth.frag.spv"))
+      return PhVertexOffset::Made();
+    return depthPipelineOf(std::move(shader), false, true);
+  });
+}
+
 PhGpuPipeline *depthPipeline(bool cutout, bool placed) {
   PipelineCache &cache = pipelineCache();
-  Entry &entry = cache.entries[cutout][placed];
+  auto &entry = cache.entries[cutout][placed];
   if (entry.pipeline && entry.pipeline->isValid())
     return entry.pipeline.get();
 
@@ -65,56 +122,16 @@ PhGpuPipeline *depthPipeline(bool cutout, bool placed) {
     return nullptr;
   shader->setVertexUniformBufferCount(1);
   shader->setVertexStorageBufferCount(placed ? 1 : 0);
-  shader->setFragmentSamplerCount(cutout ? 1 : 0);
-  shader->setFragmentUniformBufferCount(cutout ? 1 : 0);
-  if (!shader->create() || !shader->isValid())
-    return nullptr;
-
-  PhGpuGraphicsPipelineDesc desc;
-  desc.shader = shader.get();
-  desc.topology = PhGpuPrimitiveTopology::TriangleList;
-  desc.colorAttachmentFormats.push_back(PhGpuTextureFormat::R8);
-  desc.sampleCount = PhGpuSampleCount::Count1;
-  desc.depthTestEnable = true;
-  desc.depthWriteEnable = true;
-  desc.depthCompareOp = PhGpuCompareOp::Less;
-  desc.depthAttachmentFormat = PhGpuTextureFormat::D32F;
-
-  PhGpuVertexBinding vertices;
-  vertices.binding = 0;
-  vertices.stride = sizeof(PhMesh3d::Vertex);
-  vertices.inputRate = PhGpuVertexInputRate::Vertex;
-  desc.vertexBindings.push_back(vertices);
-
-  PhGpuVertexAttribute position;
-  position.location = 0;
-  position.binding = 0;
-  position.format = PhGpuVertexFormat::Float3;
-  position.offset = offsetof(PhMesh3d::Vertex, position);
-  desc.vertexAttributes.push_back(position);
-  if (cutout) {
-    PhGpuVertexAttribute uv;
-    uv.location = 1;
-    uv.binding = 0;
-    uv.format = PhGpuVertexFormat::Float2;
-    uv.offset = offsetof(PhMesh3d::Vertex, texCoord);
-    desc.vertexAttributes.push_back(uv);
-  }
-
-  auto pipeline = server->device()->newPipeline();
-  pipeline->setDescriptor(desc);
-  if (!pipeline->create())
-    return nullptr;
-  entry.shader = std::move(shader);
-  entry.pipeline = std::move(pipeline);
+  entry = depthPipelineOf(std::move(shader), cutout, false);
   return entry.pipeline.get();
 }
 
 void drawMeshDepth(
     PhGpuCommandBuffer &commands, const PhMesh3dResource::View &mesh,
-    const PhMatrix4f &transform, const PhMeshPlacements *placements,
+    const PhMatrix4f &viewProjection, const PhMatrix4f *model,
+    const PhMeshPlacements *placements,
     const std::function<const PhMaterial3dResource *(size_t slot)> &materialAt,
-    bool opaqueOnly) {
+    double time, bool opaqueOnly) {
   if (!mesh || mesh.mesh().topology() != PhMesh3d::Topology::Triangles)
     return;
   auto *vertices = mesh.vertexBuffer();
@@ -124,7 +141,8 @@ void drawMeshDepth(
   commands.bindVertexBuffer(0, *vertices, 0);
   commands.bindIndexBuffer(*indices, 0, false);
 
-  std::optional<bool> bound;
+  const PhMatrix4f transform = model ? viewProjection * *model : viewProjection;
+  std::optional<bool> bound; // cut out or not; none after one that moves
   const auto draw = [&](size_t slot, uint32_t indexCount, uint32_t firstIndex,
                         int32_t vertexOffset) {
     // Cut out by the slot's material where it says so and its texture is up;
@@ -132,6 +150,23 @@ void drawMeshDepth(
     const auto *material = materialAt(slot);
     if (opaqueOnly && material && material->isTransparent())
       return;
+    const auto drawIndexed = [&] {
+      commands.drawIndexed(indexCount, placements ? placements->count : 1,
+                           firstIndex, vertexOffset, 0);
+    };
+    if (const auto offset = material ? material->vertexOffset(time) : nullptr) {
+      auto *pipeline = movedDepthPipeline(*offset, placements != nullptr);
+      if (!pipeline)
+        return;
+      commands.bindGraphicsPipeline(*pipeline);
+      if (placements)
+        offset->bind(commands, viewProjection, *placements);
+      else
+        offset->bind(commands, viewProjection, *model);
+      bound.reset();
+      drawIndexed();
+      return;
+    }
     const auto cutout = material ? material->shadowCutout() : std::nullopt;
     auto *texture = cutout && cutout->texture && cutout->texture->isGpuReady()
                         ? cutout->texture->gpuTexture()
@@ -164,8 +199,7 @@ void drawMeshDepth(
           0,
           PhByteArray(reinterpret_cast<const uint8_t *>(block), sizeof(block)));
     }
-    commands.drawIndexed(indexCount, placements ? placements->count : 1,
-                         firstIndex, vertexOffset, 0);
+    drawIndexed();
   };
 
   const auto &subMeshes = mesh.mesh().subMeshes();
@@ -184,23 +218,25 @@ void phDrawMeshDepth(
     PhGpuCommandBuffer &commands, const PhMesh3dResource::View &mesh,
     const PhMatrix4f &viewProjection, const PhMatrix4f &model,
     const std::function<const PhMaterial3dResource *(size_t slot)> &materialAt,
-    bool opaqueOnly) {
-  drawMeshDepth(commands, mesh, viewProjection * model, nullptr, materialAt,
-                opaqueOnly);
+    double time, bool opaqueOnly) {
+  drawMeshDepth(commands, mesh, viewProjection, &model, nullptr, materialAt,
+                time, opaqueOnly);
 }
 
 void phDrawMeshDepth(
     PhGpuCommandBuffer &commands, const PhMesh3dResource::View &mesh,
     const PhMatrix4f &viewProjection, const PhMeshPlacements &placements,
     const std::function<const PhMaterial3dResource *(size_t slot)> &materialAt,
-    bool opaqueOnly) {
+    double time, bool opaqueOnly) {
   if (placements)
-    drawMeshDepth(commands, mesh, viewProjection, &placements, materialAt,
-                  opaqueOnly);
+    drawMeshDepth(commands, mesh, viewProjection, nullptr, &placements,
+                  materialAt, time, opaqueOnly);
 }
 
-void phCombineCutout(uint64_t &signature,
-                     const PhMaterial3dResource &material) {
+void phCombineMeshDepth(uint64_t &signature,
+                        const PhMaterial3dResource &material, double time) {
+  if (const auto offset = material.vertexOffset(time))
+    offset->combine(signature);
   const auto cutout = material.shadowCutout();
   if (!cutout)
     return;

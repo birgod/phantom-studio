@@ -2,6 +2,7 @@
 
 #include "asset/PhAssetMeta.hpp"
 #include "reflection/PhReflection.hpp"
+#include "render/PhVertexOffset.hpp"
 
 struct PhMaterial3dResource::Impl {
   int renderOrder = 0;
@@ -18,6 +19,11 @@ void PhMaterial3dResource::setRenderOrder(int order) {
     return;
   _impl->renderOrder = order;
   notifyPropertyChanged("renderOrder");
+}
+
+std::unique_ptr<const PhVertexOffset>
+PhMaterial3dResource::vertexOffset(double /*time*/) const {
+  return nullptr;
 }
 
 PH_REGISTRATION {

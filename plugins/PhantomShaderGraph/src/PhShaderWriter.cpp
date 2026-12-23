@@ -169,6 +169,28 @@ std::string PhShaderWriter::parameter(const std::string &name,
                          phShaderWidth(type));
 }
 
+void PhShaderWriter::usesTime() {
+  _source.program.usesTime = true;
+  if (inOffset())
+    _source.program.offset.usesTime = true;
+}
+
+bool PhShaderWriter::inOffset() const { return _shader == &_offset; }
+
+void PhShaderWriter::failInOffset(const std::string &what) {
+  fail(std::format("Not into the offset: this node needs {}, and a vertex "
+                   "moves the same for all who see it",
+                   what));
+}
+
+std::string PhShaderWriter::texel(int slot, const std::string &uv) const {
+  return inOffset()
+             ? std::format("phTexture{0}.SampleLevel(phSampler{0}, {1}, "
+                           "0.0)",
+                           slot, uv)
+             : std::format("phTexture{0}.Sample(phSampler{0}, {1})", slot, uv);
+}
+
 int PhShaderWriter::texture(const std::string &name,
                             const std::string &description) {
   if (name.empty()) {
@@ -247,6 +269,10 @@ bool PhShaderWriter::visitInputs(const PhShaderNode &node) {
   for (const PhGraphPort *port : node.inputs()) {
     const PhGraphPort *source = sourceOf(*port);
     if (!source || !source->node() || port->dataType() == kPhShaderPicture)
+      continue;
+    // Written already, as a function of its own.
+    if (_offsetInput && dynamic_cast<const PhShaderOutputNode *>(&node) &&
+        port->name() == _offsetInput)
       continue;
     const auto *before = dynamic_cast<const PhShaderNode *>(source->node());
     if (!before) {
@@ -590,11 +616,50 @@ const PhShaderOutputNode *PhShaderWriter::findOutput() {
   return output;
 }
 
+// How far a vertex moves, as a function in two shaders: the one that moves it,
+// and the one that has to know which way the surface faces then.
+void PhShaderWriter::writeOffset(const PhShaderOutputNode &output) {
+  _node = &output;
+  const char *const input = output.offsetInput(*this);
+  _node = nullptr;
+  if (!input)
+    return;
+  Shader *const around = std::exchange(_shader, &_offset);
+  // Names of its own: what it reads may be written in the other, too.
+  _offset.index = 1000;
+  const PhGraphPort *port = output.findInput(input);
+  const PhGraphPort *source = port ? sourceOf(*port) : nullptr;
+  const auto *before =
+      source ? dynamic_cast<const PhShaderNode *>(source->node()) : nullptr;
+  if (source && !before) {
+    failAt(source->node()->id(), "Not a node a shader can be made of");
+  } else if (!before || visit(*before)) {
+    _node = &output;
+    begin(output);
+    line(std::format("return phGraphWithin({}, {});", this->input(input, 3),
+                     phShaderLiteral({std::max(output.maxOffset(), 0.0f)}, 1)));
+    _offset.code +=
+        "float3 phGraphOffset(PhGraphPoint at)\n{\n" + _offset.body + "}\n";
+    _offsetInput = input;
+    _source.program.offset.textures = _offset.reads.textures.size();
+    _source.program.offset.reach = std::max(output.maxOffset(), 0.0f);
+  }
+  _shader = around;
+  _node = nullptr;
+}
+
 PhShaderGraphCompiler::Source PhShaderWriter::run() {
   Shader last;
   _shader = &last;
   if (const PhShaderOutputNode *output = findOutput()) {
     _source.program.shading = output->shading();
+    writeOffset(*output);
+    if (_offsetInput) {
+      // The same textures in the same places, so that it is the same code.
+      last.reads.textures = _offset.reads.textures;
+      last.code = _offset.code;
+      _source.offset.code = assembleOffset();
+    }
     if (visit(*output))
       writeAllKept();
     if (_source.issues.empty()) {
@@ -609,6 +674,48 @@ PhShaderGraphCompiler::Source PhShaderWriter::run() {
   return std::move(_source);
 }
 
+// But its end: what is in it for one shader alone may follow.
+std::string PhShaderWriter::materialBlock(const std::string &where) const {
+  const Program &program = _source.program;
+  std::string code =
+      std::format("cbuffer MaterialBlock : register({})\n{{\n", where);
+  code += program.shading == Program::Shading::Layer
+              ? "    float4 phLayer;\n    float4 phTint;\n"
+                "    float4 phSource;\n"
+              : "    float4 phCamera;\n    float4 phParams;\n";
+  code += "    int4 phTextures;\n";
+  if (!program.values.empty())
+    code += std::format("    float4 phValues[{}];\n", program.values.size());
+  return code;
+}
+
+std::string PhShaderWriter::assembleOffset() const {
+  const size_t textures = _offset.reads.textures.size();
+  std::string code = "// Written by the Shader Graph plugin.\n"
+                     "#define PH_GRAPH_OFFSET 1\n#define PH_GRAPH_VERTEX 1\n"
+                     "#define PH_SURFACE_OFFSET 1\n";
+  code += std::format("#define PH_PLACEMENTS_REG t{}\n"
+                      "#define PH_PLACEMENT_ORDER_REG t{}\n",
+                      textures, textures + 1);
+  code += materialBlock("b1, space1") + "};\n";
+  for (size_t i = 0; i < textures; ++i)
+    code += std::format("Texture2D phTexture{0} : register(t{0}, space0);\n"
+                        "SamplerState phSampler{0} : register(s{0}, space0);\n",
+                        i);
+  code += "#include \"shader_graph_surface.hlsli\"\n";
+  code += _offset.code;
+  // On Metal the storage buffers come after what is left of the uniform ones,
+  // which SDL does not know: nothing declared may be optimized away.
+  code += "#line 1 \"graph\"\nfloat3 phGraphDeclared()\n{\n"
+          "    float4 all = phTextures.w;\n";
+  for (size_t i = 0; i < textures; ++i)
+    code += std::format("    all += phTexture{0}.SampleLevel(phSampler{0}, "
+                        "(float2)0.0, 0.0);\n",
+                        i);
+  code += "    return all.xyz;\n}\n#include \"surface_vertex.hlsli\"\n";
+  return code;
+}
+
 // PhShaderGraphProgram says what is bound where.
 std::string PhShaderWriter::assemble(const Shader &shader,
                                      const PhShaderGraphPass *pass) const {
@@ -618,6 +725,8 @@ std::string PhShaderWriter::assemble(const Shader &shader,
   std::string code = "// Written by the Shader Graph plugin.\n";
   if (pass)
     code += "#define PH_GRAPH_PASS 1\n";
+  if (_offsetInput)
+    code += "#define PH_GRAPH_OFFSET 1\n";
 
   if (program.shading == Program::Shading::Pbr) {
     size_t slot = textures;
@@ -633,13 +742,7 @@ std::string PhShaderWriter::assemble(const Shader &shader,
     code += std::format("#define PH_FOG_REG b{}\n#define PH_FOG_SPACE space3\n"
                         "#include \"fog.hlsli\"\n",
                         program.shading == Program::Shading::Pbr ? 2 : 1);
-  code += "cbuffer MaterialBlock : register(b0, space3)\n{\n";
-  code += layer ? "    float4 phLayer;\n    float4 phTint;\n"
-                  "    float4 phSource;\n"
-                : "    float4 phCamera;\n    float4 phParams;\n";
-  code += "    int4 phTextures;\n";
-  if (!program.values.empty())
-    code += std::format("    float4 phValues[{}];\n", program.values.size());
+  code += materialBlock("b0, space3");
   const size_t histories = shader.reads.histories.size();
   if (histories > 0)
     code += std::format("    float4 phHistories[{}];\n",

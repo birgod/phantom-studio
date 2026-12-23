@@ -6,8 +6,10 @@
 #include "render/PhShaderGraphInputs.hpp"
 #include "resource/3d/PhSurfaceMaterial3dResource.hpp"
 
+#include <cstdint>
 #include <memory>
 #include <string>
+#include <vector>
 
 class PhShaderGraphResource;
 
@@ -55,14 +57,29 @@ public:
   // Also for a graph that reads the clock: it moves though nothing else does.
   bool hasLiveTexture() const override;
   void updateTextures() override;
+  std::unique_ptr<const PhVertexOffset>
+  vertexOffset(double time) const override;
+  float vertexReach() const override;
 
 protected:
   void beginDraw() override;
   const char *fragmentShaderName() const override;
+  const char *vertexShaderName() const override;
+  bool movesVertices() const override;
+  uint32_t vertexUniformBufferCount() const override;
+  uint32_t vertexSamplerCount() const override;
+  void bindVertexParameters(PhGpuCommandBuffer &cb,
+                            const PhMaterialRenderContext &ctx) override;
   uint32_t fragmentSamplerCount() const override;
   bool usesLighting() const override;
   bool usesEnvironment() const override { return usesLighting(); }
   uint32_t environmentSamplerSlot() const override;
   void bindParameters(PhGpuCommandBuffer &cb,
                       const PhMaterialRenderContext &ctx) override;
+
+private:
+  // PhShaderGraphProgram's b0.
+  std::vector<uint8_t> blockOf(const PhShaderGraphProgram &program,
+                               const PhShaderGraphInputs::Given &given,
+                               const PhVector3f &camera, double time) const;
 };

@@ -550,7 +550,7 @@ uint64_t PhMeshCopiesComponent3d::depthSignature() const {
   PhHash::combine(signature, reinterpret_cast<uintptr_t>(this));
   PhHash::combine(signature, _impl->copies.version());
   for (size_t slot = 0; slot < _impl->slots(); ++slot)
-    phCombineCutout(signature, *_impl->materialAt(slot));
+    phCombineMeshDepth(signature, *_impl->materialAt(slot), contentTime());
   return signature;
 }
 
@@ -561,13 +561,23 @@ void PhMeshCopiesComponent3d::renderDepth3d(
     phDrawMeshDepth(
         context.commandBuffer, shape->view(), context.viewProjection,
         _impl->copies.placements(),
-        [this](size_t slot) { return _impl->materialAt(slot); },
+        [this](size_t slot) { return _impl->materialAt(slot); }, context.time,
         context.forView);
 }
 
 PhAABB PhMeshCopiesComponent3d::worldBounds() const {
-  return _impl->castShadows && _impl->copies.placements() ? _impl->bounds
-                                                          : PhAABB{};
+  if (!_impl->castShadows || !_impl->copies.placements())
+    return {};
+  PhAABB bounds = _impl->bounds;
+  float reach = 0.0f;
+  for (size_t slot = 0; slot < _impl->slots(); ++slot)
+    reach = std::max(reach, _impl->materialAt(slot)->vertexReach());
+  if (bounds.isValid() && reach > 0.0f) {
+    const PhVector3f out(reach, reach, reach);
+    bounds.expand(bounds.min - out);
+    bounds.expand(bounds.max + out);
+  }
+  return bounds;
 }
 
 void PhMeshCopiesComponent3d::renderGizmo(const PhEditorDrawContext &context) {

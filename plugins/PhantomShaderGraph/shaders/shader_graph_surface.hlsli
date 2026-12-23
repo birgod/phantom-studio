@@ -1,7 +1,9 @@
 #ifndef PH_SHADER_GRAPH_SURFACE_HLSLI
 #define PH_SHADER_GRAPH_SURFACE_HLSLI
 
-// A graph of a 3D surface: its colours are linear light.
+// A graph of a 3D surface: its colours are linear light. With PH_GRAPH_OFFSET it
+// moves the vertices, by phGraphOffset, which the generated shader defines; with
+// PH_GRAPH_VERTEX this is the vertex shader that does.
 
 // The UV map's, whatever it is wrapped around.
 float phGraphAspect() { return 1.0; }
@@ -14,35 +16,18 @@ float3 phGraphFromSignal(float3 signal) { return pow(max(signal, 0.0), 2.2); }
 
 #include "shader_graph.hlsli"
 
-// surface.vert.hlsl's outputs.
-struct PhGraphInput
-{
-    float3 position : TEXCOORD0;
-    float3 normal : TEXCOORD1;
-    float2 uv : TEXCOORD2;
-    float4 color : TEXCOORD3;
-};
-
 // Where on the surface the pixel is, in world space.
 struct PhGraphPoint
 {
+    // Before the vertices moved: what is wired into the offset is the same there
+    // as in the colours.
     float3 position;
-    float3 normal; // normalized
+    float3 normal; // normalized; of the surface as it moved
     float3 view;   // to the camera, normalized
     float2 uv;
     float4 color; // the vertex's
+    float3 drawn; // where it is seen
 };
-
-PhGraphPoint phGraphPoint(PhGraphInput input)
-{
-    PhGraphPoint at;
-    at.position = input.position;
-    at.normal = normalize(input.normal);
-    at.view = normalize(phCamera.xyz - input.position);
-    at.uv = input.uv;
-    at.color = input.color;
-    return at;
-}
 
 float phGraphTime() { return phCamera.w; }
 
@@ -57,6 +42,104 @@ float4 phGraphColor(float4 sampled, int slot)
 
 float4 phGraphData(float4 sampled, int slot) { return sampled; }
 
+#ifdef PH_GRAPH_OFFSET
+// How far a vertex there moves; no camera is known.
+float3 phGraphOffset(PhGraphPoint at);
+
+float3 phGraphWithin(float3 offset, float reach)
+{
+    const float size = length(offset);
+    return size > reach ? offset * (reach / size) : offset;
+}
+#endif
+
+#ifdef PH_GRAPH_VERTEX
+
+// Reads all that the generated shader declares.
+float3 phGraphDeclared();
+
+float3 phSurfaceOffset(float3 position, float3 normal, float2 uv, float4 color)
+{
+    PhGraphPoint at;
+    at.position = position;
+    at.normal = normal;
+    at.view = 0.0;
+    at.uv = uv;
+    at.color = color;
+    at.drawn = position;
+    const float3 offset = phGraphOffset(at);
+    // Never so for a surface.
+    if (phTextures.w != 0)
+        return offset + phGraphDeclared();
+    return offset;
+}
+
+#else
+
+// surface_vertex.hlsli's outputs.
+struct PhGraphInput
+{
+    float3 position : TEXCOORD0;
+    float3 normal : TEXCOORD1;
+    float2 uv : TEXCOORD2;
+    float4 color : TEXCOORD3;
+#ifdef PH_GRAPH_OFFSET
+    float3 rest : TEXCOORD4;
+#endif
+};
+
+#ifdef PH_GRAPH_OFFSET
+// The point `way` further along the surface, as everything on it changes there,
+// and how far that is once both have moved, over how far it was.
+float3 phGraphAlong(PhGraphPoint at, float3 here, float3 way, float3 normal,
+                    float2 uv, float4 color)
+{
+    // Along the smooth surface, not the flat triangle.
+    way -= at.normal * dot(at.normal, way);
+    const float size = max(length(way), 1e-12);
+    // No finer than a float can tell what the graph works out apart.
+    const float steps = clamp(5e-4 / size, 1.0, 100.0);
+    PhGraphPoint next = at;
+    next.position += way * steps;
+    next.normal = phGraphNormalize(at.normal + normal * steps, at.normal);
+    next.uv += uv * steps;
+    next.color += color * steps;
+    return way / size + (phGraphOffset(next) - here) / (size * steps);
+}
+
+// The way the surface faces once it has moved, worked out at the pixel: a vertex
+// knows of none beside it.
+float3 phGraphMovedNormal(PhGraphPoint at)
+{
+    const float3 here = phGraphOffset(at);
+    const float3 wayX = ddx(at.position);
+    const float3 wayY = ddy(at.position);
+    const float3 x = phGraphAlong(at, here, wayX, ddx(at.normal), ddx(at.uv),
+                                  ddx(at.color));
+    const float3 y = phGraphAlong(at, here, wayY, ddy(at.normal), ddy(at.uv),
+                                  ddy(at.color));
+    const float3 normal = phGraphNormalize(cross(x, y), at.normal);
+    return dot(cross(wayX, wayY), at.normal) < 0.0 ? -normal : normal;
+}
+#endif
+
+PhGraphPoint phGraphPoint(PhGraphInput input)
+{
+    PhGraphPoint at;
+    at.normal = normalize(input.normal);
+    at.view = normalize(phCamera.xyz - input.position);
+    at.uv = input.uv;
+    at.color = input.color;
+    at.drawn = input.position;
+#ifdef PH_GRAPH_OFFSET
+    at.position = input.rest;
+    at.normal = phGraphMovedNormal(at);
+#else
+    at.position = input.position;
+#endif
+    return at;
+}
+
 // A normal map's normal in world space, on a frame from screen-space
 // derivatives: a mesh needs no authored tangents (surface.frag.hlsl's
 // surfaceNormal).
@@ -65,8 +148,8 @@ float3 phGraphNormalMap(PhGraphPoint at, float2 uv, float3 sampled,
 {
     float3 tangentNormal = sampled * 2.0 - 1.0;
     tangentNormal.xy *= strength;
-    float3 Q1 = ddx(at.position);
-    float3 Q2 = ddy(at.position);
+    float3 Q1 = ddx(at.drawn);
+    float3 Q2 = ddy(at.drawn);
     float2 st1 = ddx(uv);
     float2 st2 = ddy(uv);
     // The same everywhere on the pixel's surroundings: no direction to lean in.
@@ -75,5 +158,7 @@ float3 phGraphNormalMap(PhGraphPoint at, float2 uv, float3 sampled,
     return phGraphNormalize(
         mul(tangentNormal, float3x3(T, B, at.normal)), at.normal);
 }
+
+#endif // PH_GRAPH_VERTEX
 
 #endif // PH_SHADER_GRAPH_SURFACE_HLSLI

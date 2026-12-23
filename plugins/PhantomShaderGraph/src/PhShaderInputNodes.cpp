@@ -103,9 +103,11 @@ PhShaderCameraNode::PhShaderCameraNode() {
   addOutput("distance", "float");
 }
 void PhShaderCameraNode::write(PhShaderWriter &out) const {
+  if (out.inOffset())
+    return out.failInOffset("the camera");
   out.set("position", 3, "phCamera.xyz");
   out.set("direction", 3, "at.view");
-  out.set("distance", 1, "distance(phCamera.xyz, at.position)");
+  out.set("distance", 1, "distance(phCamera.xyz, at.drawn)");
 }
 
 PH_REGISTRATION {
@@ -171,7 +173,10 @@ PH_REGISTRATION {
       .typeMeta(PhMeta::Category, "Input")
       .typeMeta(PhMeta::Description,
                 "The surface at the pixel, in the world: where it is, which "
-                "way it faces, and its vertex colour.");
+                "way it faces, and its vertex colour. Where the graph moves "
+                "the vertices, the position is that before: what is made of it "
+                "goes along. The normal is that before in the offset itself, "
+                "and after it in all else.");
   PhType<PhShaderCameraNode>("ShaderCameraNode")
       .module("ShaderGraph")
       .constructor<>()

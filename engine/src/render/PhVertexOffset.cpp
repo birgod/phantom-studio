@@ -1,0 +1,140 @@
+#include "render/PhVertexOffset.hpp"
+
+#include "PhEngine.hpp"
+#include "core/PhByteArray.hpp"
+#include "core/PhHash.hpp"
+#include "gpu/PhGpuCommandBuffer.hpp"
+#include "gpu/PhGpuPipeline.hpp"
+#include "gpu/PhGpuSampler.hpp"
+#include "gpu/PhGpuServer.hpp"
+#include "gpu/PhGpuShader.hpp"
+#include "gpu/PhGpuTexture.hpp"
+#include "render/PhMeshPlacements.hpp"
+#include "resource/3d/PhSurfaceMaterial3dResource.hpp"
+#include "resource/texture/PhTextureResource.hpp"
+
+#include <atomic>
+#include <cstring>
+#include <map>
+#include <mutex>
+#include <string_view>
+#include <utility>
+
+namespace {
+
+struct PipelineCache {
+  // By the vertex shader, then by what it draws.
+  std::map<std::string, std::map<std::string, PhVertexOffset::Made>> made;
+  // The server whose teardown this cache is hooked into; null once torn down.
+  PhGpuServer *teardownServer = nullptr;
+};
+
+PipelineCache &pipelineCache() {
+  static PipelineCache cache;
+  return cache;
+}
+
+// The start of surface_vertex.hlsli's block: the first of the instances, or of
+// the placements what says that they are drawn as they lie.
+struct TransformBlock {
+  float viewProjection[16];
+  float model[16] = {};
+};
+
+void push(PhGpuCommandBuffer &commands, uint32_t slot, const void *data,
+          size_t size) {
+  commands.pushVertexUniformData(
+      slot, PhByteArray(static_cast<const uint8_t *>(data), size));
+}
+
+void bindParameters(PhGpuCommandBuffer &commands,
+                    const PhVertexOffset &offset) {
+  push(commands, 1, offset.parameters.data(), offset.parameters.size());
+  for (size_t slot = 0; slot < offset.textures.size(); ++slot) {
+    auto texture = offset.textures[slot];
+    if (!texture || !texture->isGpuReady())
+      texture = PhSurfaceMaterial3dResource::whiteTexture();
+    if (texture && texture->gpuTexture() && texture->gpuSampler())
+      commands.bindVertexSampler(static_cast<uint32_t>(slot),
+                                 *texture->gpuTexture(),
+                                 *texture->gpuSampler());
+  }
+}
+
+} // namespace
+
+bool PhVertexOffset::load(PhGpuShader &shader, bool placed) const {
+  shader.setVertexUniformBufferCount(2);
+  shader.setVertexSamplerCount(static_cast<uint32_t>(textures.size()));
+  shader.setVertexStorageBufferCount(placed ? 2 : 0);
+  return shader.loadVertexBytecodeFromFile(
+      this->shader + (placed ? "_placed" : "_instanced") + ".vert.spv");
+}
+
+void PhVertexOffset::bind(PhGpuCommandBuffer &commands,
+                          const PhMatrix4f &viewProjection,
+                          const PhMatrix4f &model) const {
+  TransformBlock block;
+  std::memcpy(block.viewProjection, viewProjection.data(),
+              sizeof(block.viewProjection));
+  std::memcpy(block.model, model.data(), sizeof(block.model));
+  push(commands, 0, &block, sizeof(block));
+  bindParameters(commands, *this);
+}
+
+void PhVertexOffset::bind(PhGpuCommandBuffer &commands,
+                          const PhMatrix4f &viewProjection,
+                          const PhMeshPlacements &placements) const {
+  TransformBlock block;
+  std::memcpy(block.viewProjection, viewProjection.data(),
+              sizeof(block.viewProjection));
+  push(commands, 0, &block, sizeof(block));
+  // Declared, though not read: there is no order to draw them in.
+  PhGpuBuffer *const buffers[] = {placements.buffer, placements.buffer};
+  commands.bindVertexStorageBuffers(0, buffers);
+  bindParameters(commands, *this);
+}
+
+void PhVertexOffset::combine(uint64_t &signature) const {
+  PhHash::Stream stream;
+  stream << shader << reach
+         << std::string_view(reinterpret_cast<const char *>(parameters.data()),
+                             parameters.size());
+  for (const auto &texture : textures) {
+    stream << static_cast<const void *>(texture.get());
+    if (!texture)
+      continue;
+    stream << texture->isGpuReady() << texture->version();
+    // Another picture each time, which nothing else tells.
+    static std::atomic<uint64_t> moment = 0;
+    if (texture->isLive())
+      stream << ++moment;
+  }
+  PhHash::combine(signature, stream.value());
+}
+
+PhGpuPipeline *
+PhVertexOffset::pipeline(const std::string &name,
+                         const std::function<Made()> &make) const {
+  auto *server = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!server || !server->device())
+    return nullptr;
+  PipelineCache &cache = pipelineCache();
+  // The cache outlives the server, whose device its pipelines belong to.
+  if (cache.teardownServer != server) {
+    cache.teardownServer = server;
+    server->addDeviceTeardownHandler([] {
+      pipelineCache().made.clear();
+      pipelineCache().teardownServer = nullptr;
+    });
+  }
+  Made &made = cache.made[shader][name];
+  if (!made.pipeline || !made.pipeline->isValid())
+    made = make();
+  return made.pipeline.get();
+}
+
+void PhVertexOffset::drop(const std::string &shader) {
+  const std::lock_guard render(PhGpuServer::renderMutex());
+  pipelineCache().made.erase(shader);
+}

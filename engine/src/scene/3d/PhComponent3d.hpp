@@ -69,6 +69,8 @@ struct PhDepthRender3dContext {
   PhGpuCommandBuffer &commandBuffer;
   PhMatrix4f viewProjection;
   PhRender3dMode mode = PhRender3dMode::Runtime;
+  // The moment drawn (PhScene::contentTime).
+  double time = 0.0;
   // For a view's own depth, not a light's: what casts no shadow is in it, what
   // is seen through is not.
   bool forView = false;
@@ -221,6 +223,8 @@ public:
   PhComponent3d &operator=(PhComponent3d &&) = delete;
 
   PhNode3d *node() const;
+  // Its scene's (PhScene::contentTime); 0 in none.
+  double contentTime() const;
 
   PhTransformf &transform();
   const PhTransformf &transform() const;

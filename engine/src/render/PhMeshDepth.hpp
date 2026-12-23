@@ -13,21 +13,24 @@ struct PhMeshPlacements;
 
 // A mesh into a depth map -- a light's, a projector's -- in the pass that is
 // open: solid, or with the holes the material of each slot says
-// (PhMaterial3dResource::shadowCutout). Lines occlude nothing. `opaqueOnly`
-// leaves out what is seen through.
+// (PhMaterial3dResource::shadowCutout), and its vertices where that moves them
+// at `time` (vertexOffset). Lines occlude nothing. `opaqueOnly` leaves out what
+// is seen through.
 PH_API void phDrawMeshDepth(
     PhGpuCommandBuffer &commands, const PhMesh3dResource::View &mesh,
     const PhMatrix4f &viewProjection, const PhMatrix4f &model,
     const std::function<const PhMaterial3dResource *(size_t slot)> &materialAt,
-    bool opaqueOnly = false);
+    double time, bool opaqueOnly = false);
 
 // All the copies `placements` says at once.
 PH_API void phDrawMeshDepth(
     PhGpuCommandBuffer &commands, const PhMesh3dResource::View &mesh,
     const PhMatrix4f &viewProjection, const PhMeshPlacements &placements,
     const std::function<const PhMaterial3dResource *(size_t slot)> &materialAt,
-    bool opaqueOnly = false);
+    double time, bool opaqueOnly = false);
 
-// Of what cuts the holes: a texture that comes up, a cutoff that moves.
-PH_API void phCombineCutout(uint64_t &signature,
-                            const PhMaterial3dResource &material);
+// Of what `material` does to a mesh there: a texture that comes up, a cutoff
+// that moves, an offset that reads the clock.
+PH_API void phCombineMeshDepth(uint64_t &signature,
+                               const PhMaterial3dResource &material,
+                               double time);

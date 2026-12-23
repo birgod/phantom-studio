@@ -124,6 +124,8 @@ PhShaderCross::generate(const PhArchive &model,
   source.key = finish(source.code);
   for (PassSource &pass : source.passes)
     pass.key = finish(pass.code);
+  if (!source.offset.code.empty())
+    source.offset.key = finish(source.offset.code);
   return source;
 }
 
@@ -165,10 +167,12 @@ std::vector<PhShaderGraphIssue> PhShaderCross::compile(const std::string &code,
 #else
   arguments.insert(arguments.end(), {"--dest", "SPIRV"});
 #endif
-  arguments.insert(arguments.end(),
-                   {"--stage", stage == Stage::Compute ? "compute" : "fragment",
-                    "--entrypoint", "main", "--include", _headers, "--output",
-                    path});
+  arguments.insert(arguments.end(), {"--stage",
+                                     stage == Stage::Compute  ? "compute"
+                                     : stage == Stage::Vertex ? "vertex"
+                                                              : "fragment",
+                                     "--entrypoint", "main", "--include",
+                                     _headers, "--output", path});
 
   PhProcess tool;
   if (!tool.start(_tool, arguments))
