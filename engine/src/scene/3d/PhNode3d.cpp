@@ -268,7 +268,8 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisible, false)
       .meta(PhMeta::Description,
             "The Euler angles the rotation was last typed as, in degrees; "
-            "which of its equivalent triples the editor shows")
+            "which of its equivalent triples the editor shows. It turns "
+            "nothing: eulerAngles does")
       .property(
           "layer",
           [](const PhNode3d &n) { return static_cast<int32_t>(n.layer()); },

@@ -812,7 +812,8 @@ PH_REGISTRATION {
       .params({"folder", "name", "templateId"})
       .meta(PhMeta::ChangesProject)
       .meta(PhMeta::Description,
-            "Makes a new project in folder (made if it is not there) from a "
+            "Makes folder a new project (made if it is not there, and the "
+            "project's own: not the one that projects are kept in) from a "
             "template (projectTemplates; empty for none) and returns its "
             "root. It is not opened: openProject does that. Fails when the "
             "folder already holds a project.")

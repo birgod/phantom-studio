@@ -264,8 +264,10 @@ PhDiagnostic phRenderMovie(
     std::string known;
     for (const auto &each : PhCodecExtensions("MovieCodecInterface"))
       known += (known.empty() ? "." : ", .") + each;
-    return failed(std::format("nothing here writes '{}' files (there is {})",
-                              extension, known));
+    return failed(std::format(
+        "nothing here writes '{}' files (there is {}) -- the plugin for them "
+        "may be turned off (Settings > Plugins)",
+        extension, known.empty() ? "none" : known));
   }
 
   PhShowClock::setPatience(settings.patience);

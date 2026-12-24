@@ -153,6 +153,9 @@ TEST(PhAssetServerTest, CreatingAnUnknownTypeIsRefused) {
   const fs::path made = p.assets / "Bus.asset";
   EXPECT_FALSE(as.createAsset("FeetechBusResource Bus", made.string(), "", ""));
   EXPECT_FALSE(fs::exists(made));
+  // Nor does one that is only what its kinds have in common.
+  EXPECT_FALSE(as.createAsset("Material3dResource", made.string(), "", ""));
+  EXPECT_FALSE(fs::exists(made));
   EXPECT_TRUE(as.createAsset("TextResource", made.string(), "", ""));
 }
 

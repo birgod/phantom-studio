@@ -857,6 +857,20 @@ bool PhAssetServer::createAsset(const std::string &typeName,
                 typeName, createdType->owner());
     return false;
   }
+  // Nor would a type that is only what others have in common.
+  const auto makes = [](const PhTypeInfo *type) {
+    return !type->isAbstract() && !type->constructors().empty();
+  };
+  if (!makes(createdType)) {
+    std::string kinds;
+    for (const PhTypeInfo *kind : PhTypeRegistry::getAllDerivedTypes(
+             PhTypeRegistry::findType(canonicalType)))
+      if (makes(kind))
+        kinds += (kinds.empty() ? "" : ", ") + kind->name();
+    PH_LOG_WARN("PhAssetServer: a {} is made as one of its kinds: {}", typeName,
+                kinds.empty() ? "none is here" : kinds);
+    return false;
+  }
   PhAsset asset;
   asset.id = PhAsset::generateId();
   asset.typeName = canonicalType;
