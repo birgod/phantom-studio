@@ -90,6 +90,13 @@ Rectangle {
                 PhCheckBox {
                     visible: exporter.application
                     Layout.leftMargin: root.labelWidth
+                    text: qsTr("Let its outputs be set up on site (Ctrl+F10)")
+                    checked: exporter.siteSetup
+                    onToggled: exporter.setSiteSetup(checked)
+                }
+                PhCheckBox {
+                    visible: exporter.application
+                    Layout.leftMargin: root.labelWidth
                     text: qsTr("Allow remote management (MCP)")
                     checked: exporter.remoteManagement
                     onToggled: exporter.setRemoteManagement(checked)

@@ -26,6 +26,9 @@ struct PH_API PhExportedApp {
   // Whether this machine's settings may have it serve MCP, which is how a show
   // is looked into and changed from outside.
   bool remoteManagement = false;
+  // Whether whoever runs it can set its screens and projectors up there
+  // (PhSiteSetup).
+  bool siteSetup = true;
 
   // The one in `folder`; empty when there is none.
   static std::optional<PhExportedApp> read(const std::filesystem::path &folder);

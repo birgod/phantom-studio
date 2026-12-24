@@ -61,8 +61,9 @@ public:
   bool carriesOutputs = true;
   // The project in one file, not as a folder anyone can look into.
   bool packs = true;
-  // PhExportedApp::remoteManagement.
+  // PhExportedApp::remoteManagement and siteSetup.
   bool remoteManagement = false;
+  bool siteSetup = true;
 
   // Plugins the export ships whatever it finds (include) or never (exclude).
   std::vector<std::string> include;

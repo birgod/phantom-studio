@@ -537,7 +537,8 @@ struct Planner {
       report.app = {.name = chosen.name.empty() ? project.name() : chosen.name,
                     .company = chosen.company,
                     .version = chosen.version,
-                    .remoteManagement = chosen.remoteManagement};
+                    .remoteManagement = chosen.remoteManagement,
+                    .siteSetup = chosen.siteSetup};
       program = report.app.name;
       std::string problem = PhExportedApp::problemWithName(report.app.name);
       if (problem.empty() && !report.app.company.empty())
@@ -1043,6 +1044,11 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Whether a machine that runs the application may have it looked "
             "into and changed over MCP (McpSettings).")
+      .property("siteSetup", &PhExportSettings::siteSetup)
+      .meta(PhMeta::Description,
+            "Whether whoever runs the application can set it up for the "
+            "place: its screens, projector shapes, edge blends and sound, on "
+            "a page that Ctrl+F10 on its window opens.")
       .property("include", &PhExportSettings::include)
       .meta(PhMeta::Description,
             "Plugins the export ships even when the project's files do not "

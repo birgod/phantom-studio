@@ -24,6 +24,10 @@
 //                                          show-group
 //                  [--leader <address>]    follow this one, where a leader is
 //                                          not found by itself
+//                  [--setup]               open the page its screens,
+//                                          projector shapes and sound are set
+//                                          up on (PhSiteSetup), as Ctrl+F10 on
+//                                          its window does
 //                  [--headless]            never look for a display
 //                  [--gpu required|optional|off]
 //                                          what to do without a GPU
@@ -87,6 +91,7 @@
 #include <os/PhProcess.hpp>
 #include <output/PhMovieRender.hpp>
 #include <output/PhMovieRenderReport.hpp>
+#include <output/PhSiteSetup.hpp>
 #include <plugin/PhExportedApp.hpp>
 #include <plugin/PhPluginServer.hpp>
 #include <plugin/PhProjectExport.hpp>
@@ -129,6 +134,7 @@ struct Arguments {
   std::string exportFolder;
   std::optional<PhExportForm> exportForm;
   bool dialogs = true;
+  bool setup = false;
   std::vector<std::string> installs;
   bool logsSlowFrames = false;
   PhMovieRenderSettings render; // when it has a file
@@ -149,7 +155,7 @@ void printUsage() {
       "                      [--lead | --follow | --leader <address>]\n"
       "                      [--headless] [--gpu required|optional|off]\n"
       "                      [--export <folder> [--as application|folder]]\n"
-      "                      [--no-dialogs]\n"
+      "                      [--no-dialogs] [--setup]\n"
       "                      [--render <file> --duration <seconds>\n"
       "                       [--from <seconds>] [--view <canvas or camera>]\n"
       "                       [--size <w>x<h>] [--fps <rate>] "
@@ -218,6 +224,8 @@ bool parse(int argc, char *argv[], Arguments &out) {
       }
     } else if (argument == "--no-dialogs")
       out.dialogs = false;
+    else if (argument == "--setup")
+      out.setup = true;
     else if (argument == "--render" && i + 1 < argc)
       out.render.file = argv[++i];
     else if (argument == "--view" && i + 1 < argc)
@@ -579,6 +587,12 @@ int main(int argc, char *argv[]) {
     // Runtime; off unless asked for), and an application was made to allow it.
     if (!app || app->remoteManagement)
       engine.getSubsystem<PhMcpServer>().serveFor(PhMcpHost::Runtime);
+    // Before a scene opens: it is to start as this place has it.
+    std::optional<PhSiteSetup> setup;
+    if (!app || app->siteSetup) {
+      setup.emplace();
+      setup->listenForKey();
+    }
     auto &scenes = engine.getSubsystem<PhSceneServer>();
     size_t running = 0;
     if (arguments.scenes.empty())
@@ -612,6 +626,8 @@ int main(int argc, char *argv[]) {
     } else {
       PH_LOG_INFO("PhantomRuntime: running '{}' ({} scene{})", project->name(),
                   running, running == 1 ? "" : "s");
+      if (setup && arguments.setup)
+        setup->open();
       std::optional<PhSlowStepLog> slowSteps;
       if (arguments.logsSlowFrames)
         slowSteps.emplace();

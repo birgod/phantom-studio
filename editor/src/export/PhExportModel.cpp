@@ -68,6 +68,10 @@ bool PhExportModel::carriesOutputs() const {
 
 bool PhExportModel::packs() const { return settings() && settings()->packs; }
 
+bool PhExportModel::siteSetup() const {
+  return settings() && settings()->siteSetup;
+}
+
 bool PhExportModel::remoteManagement() const {
   return settings() && settings()->remoteManagement;
 }
@@ -142,6 +146,12 @@ void PhExportModel::setCarriesOutputs(bool carries) {
 void PhExportModel::setPacks(bool packs) {
   if (settings())
     settings()->packs = packs;
+  settle();
+}
+
+void PhExportModel::setSiteSetup(bool allowed) {
+  if (settings())
+    settings()->siteSetup = allowed;
   settle();
 }
 

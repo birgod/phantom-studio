@@ -3159,6 +3159,14 @@ type Output.OutputStats
   property retriedPresents: unsigned long
   property sceneId: string
   property skippedFrames: unsigned long
+type Output.SiteChange
+  constructor()
+  property property: string
+  property target: string
+  property value: string
+type Output.SiteSettings : Settings
+  constructor()
+  property changes: List<SiteChange>
 type Physics.PhysicsDeformableControlPin
   constructor()
   property bodyId: string
@@ -3254,6 +3262,7 @@ type Plugin.ExportSettings : Settings
   property name: string
   property packs: bool
   property remoteManagement: bool
+  property siteSetup: bool
   property version: string
 type Plugin.LocalPluginSettings : Settings
   constructor()

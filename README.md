@@ -73,6 +73,8 @@ Options:
 
 An application starts what the project opens at launch, and shows what its scenes send to an output. Its scenes, settings, pictures and fonts are in one file, `project.phpack`; movies, 3D models, scripts and other files that are opened by their path stay as they are in `project/`. The pack keeps the project together and out of sight, but it is not encrypted. Nothing is written to it: what changes where the application runs is kept in its settings folder, and removing that brings back what was shipped. Passwords and keys (**Settings > Credentials**) are never in it: give them where it runs, with `--secret <name>=<secret>` or the variable `PH_SECRET_<NAME>`.
 
+To hang an application in a new place, press **Ctrl+F10** on its window, or start it with `--setup`. A page opens in the browser of that machine to choose the screen or device of each output and the sound's, and to fit warps and edge blends to the projectors. Nothing else of the show can be changed there, and what is set stays when a new version of the application is put in its place. Turn it off with **Let its outputs be set up on site** in the export dialog.
+
 From a terminal: `PhantomRuntime <project> --export <folder> [--as application|folder]`.
 
 ## License

@@ -53,6 +53,7 @@ PhExportedApp::read(const std::filesystem::path &folder) {
   found.company = app->value("company", "");
   found.version = app->value("version", "");
   found.remoteManagement = app->value("remoteManagement", false);
+  found.siteSetup = app->value("siteSetup", true);
   if (!problemWithName(found.name).empty())
     return std::nullopt;
   return found;
@@ -65,6 +66,7 @@ bool PhExportedApp::write(const std::filesystem::path &folder) const {
   app["company"] = company;
   app["version"] = version;
   app["remoteManagement"] = remoteManagement;
+  app["siteSetup"] = siteSetup;
   return PhArchiveFile::write(PhFilePath::toUtf8(folder / kFile),
                               std::move(document), PhArchive::Format::TOML);
 }

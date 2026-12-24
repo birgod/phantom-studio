@@ -69,6 +69,7 @@ TEST(PhExportedAppTest, IsWhatItsFileSays) {
   app.company = "Studio \"A\"";
   app.version = "2.1";
   app.remoteManagement = true;
+  app.siteSetup = false;
   ASSERT_TRUE(app.write(folder));
   const auto found = PhExportedApp::read(folder);
   ASSERT_TRUE(found);
@@ -76,6 +77,7 @@ TEST(PhExportedAppTest, IsWhatItsFileSays) {
   EXPECT_EQ(found->company, app.company);
   EXPECT_EQ(found->version, app.version);
   EXPECT_TRUE(found->remoteManagement);
+  EXPECT_FALSE(found->siteSetup);
 
   // One without a name is none: its settings would be nowhere.
   app.name.clear();
