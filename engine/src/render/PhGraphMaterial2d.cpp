@@ -143,8 +143,8 @@ PhByteArray PhGraphMaterial2d::block(const PhShaderGraphReads &reads,
   head.textures[3] =
       (hasPicture ? 1 : 0) | (pictureLinear && !reads.picture ? 2 : 0);
 
-  const auto values = this->values();
-  const size_t valueBytes = values.size() * sizeof(values[0]);
+  const auto given = values();
+  const size_t valueBytes = given.size() * sizeof(given[0]);
   std::vector<float> frames;
   for (const size_t index : reads.histories)
     if (drawnBy)
@@ -160,7 +160,7 @@ PhByteArray PhGraphMaterial2d::block(const PhShaderGraphReads &reads,
   std::vector<uint8_t> block(sizeof(head) + valueBytes + frameBytes);
   std::memcpy(block.data(), &head, sizeof(head));
   if (valueBytes > 0)
-    std::memcpy(block.data() + sizeof(head), values.data(), valueBytes);
+    std::memcpy(block.data() + sizeof(head), given.data(), valueBytes);
   if (frameBytes > 0)
     std::memcpy(block.data() + sizeof(head) + valueBytes, frames.data(),
                 frameBytes);
