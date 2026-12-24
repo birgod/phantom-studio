@@ -46,6 +46,18 @@ set_target_properties(PhGraphValuesTest PROPERTIES
 
 ph_gtest_discover_tests(PhGraphValuesTest)
 
+add_executable(PhSensorLooperTest ${CMAKE_CURRENT_SOURCE_DIR}/PhSensorLooperTest.cpp)
+
+target_link_libraries(PhSensorLooperTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhSensorLooperTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhSensorLooperTest)
+
 add_executable(PhTimecodeNodesTest ${CMAKE_CURRENT_SOURCE_DIR}/PhTimecodeNodesTest.cpp)
 
 target_link_libraries(PhTimecodeNodesTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)

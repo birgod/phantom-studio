@@ -527,7 +527,7 @@ public:
     if (sensor.kind() != PhObjectFrame::kKind)
       return;
     auto &typed = static_cast<PhObjectSensor &>(sensor);
-    if (const auto last = typed.latest(); last && !last->objects.empty())
+    if (const auto last = typed.latest(); !last || !last->objects.empty())
       typed.publish(PhObjectFrame{});
   }
 
@@ -612,9 +612,11 @@ protected:
   // Below 2^24 all told, where a tensor's floats still tell them apart.
   void renumber(PhObjectFrame &frame, uint32_t round) const override {
     constexpr int kApart = 1'000'000;
+    // Never those recorded, which the device may have again.
+    const int apart = static_cast<int>((round - 1) % 15 + 1) * kApart;
     for (PhTrackedObject &object : frame.objects)
       if (object.id >= 0 && object.id < kApart)
-        object.id += static_cast<int>(round % 16) * kApart;
+        object.id += apart;
   }
 };
 

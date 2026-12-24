@@ -1946,6 +1946,10 @@ type Graph.SendMailNode : GraphNode
   property mailer: Ref<MailSenderResource>
 type Graph.SendNode : WirelessNode
   constructor()
+type Graph.SensorLooperNode : GraphNode
+  constructor()
+  property looper: Ref<SensorLooperResource>
+  property status: Diagnostic [readonly]
 type Graph.SensorNode : GraphNode
   method sensorOptions() -> string
   property device: Ref<SensorSourceResource>
@@ -4627,6 +4631,20 @@ type Resource.SensorLoggerResource : Resource
   property sensors: List<string>
   property status: Diagnostic [readonly] [transient]
   property table: string
+type Resource.SensorLooperResource : ProcessorResource
+  constructor()
+  method goLive() -> void
+  method play() -> void
+  method press() -> void
+  method record() -> void
+  property device: Ref<SensorSourceResource>
+  property duration: float [readonly] [transient]
+  property path: string
+  property playing: bool
+  property position: float [readonly] [transient]
+  property rate: float
+  property recording: bool [transient]
+  property take: string
 type Resource.SensorPlaybackResource : ProcessorResource
   constructor()
   method reload() -> void
@@ -9010,6 +9028,13 @@ node SendMailNode
   output waiting: number
 node SendNode
   input in: any
+node SensorLooperNode
+  input hold: bool
+  input live: exec
+  input press: exec
+  output phase: number
+  output playing: bool
+  output recording: bool
 node SequenceNode
   input in: exec
   output first: exec

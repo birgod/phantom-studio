@@ -34,6 +34,10 @@ public:
   // 1 is as recorded.
   float rate() const;
   void setRate(float rate);
+  // 1 gives even the first round other ids than were recorded, for one played
+  // in the place of the very device it was recorded from (PhSensorLooper-
+  // Resource). For the next time it starts.
+  void setFirstRound(uint32_t round);
 
   // Reads the file again: after it was recorded over.
   void reload();

@@ -35,6 +35,7 @@ struct PhSensorPlaybackResource::Impl {
   std::string path;
   bool repeat = true;
   std::atomic<float> rate{1.0f};
+  std::atomic<uint32_t> firstRound{0};
   float duration = 0.0f;
   std::string recordedDevice;
   std::atomic<float> position{0.0f};
@@ -77,7 +78,7 @@ struct PhSensorPlaybackResource::Impl {
           target.codec->rest(*target.sensor);
     };
 
-    for (uint32_t round = 0; !stop.stop_requested(); ++round) {
+    for (uint32_t round = firstRound; !stop.stop_requested(); ++round) {
       // Where in the take the clock is: re-anchored when the rate changes.
       double anchorMedia = 0.0;
       auto anchorWall = Clock::now();
@@ -253,6 +254,10 @@ float PhSensorPlaybackResource::rate() const { return _impl->rate; }
 void PhSensorPlaybackResource::setRate(float rate) {
   _impl->rate = std::max(rate, 0.01f);
   notifyPropertyChanged("rate");
+}
+
+void PhSensorPlaybackResource::setFirstRound(uint32_t round) {
+  _impl->firstRound = round;
 }
 
 float PhSensorPlaybackResource::duration() const {
