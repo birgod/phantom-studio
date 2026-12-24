@@ -10,6 +10,7 @@
 #include "asset/preview/PhImagePreviewProvider.hpp"
 #include "asset/preview/PhLayerShaderPreviewProvider.hpp"
 #include "asset/preview/PhLensPreviewProvider.hpp"
+#include "asset/preview/PhLottiePreviewProvider.hpp"
 #include "asset/preview/PhMaterialPreviewProvider.hpp"
 #include "asset/preview/PhMediaPreviewProvider.hpp"
 #include "asset/preview/PhMediaTexturePreviewProvider.hpp"
@@ -196,6 +197,8 @@ bool PhPreviewServer::initialize() {
                    std::make_shared<PhParticlePreviewProvider>());
   registerProvider("LensResource", std::make_shared<PhLensPreviewProvider>());
   registerProvider("SvgResource", std::make_shared<PhSvgPreviewProvider>());
+  registerProvider("LottieResource",
+                   std::make_shared<PhLottiePreviewProvider>());
   registerProvider("Scene3d", std::make_shared<PhScenePreviewProvider>());
   registerProvider("SceneComposite",
                    std::make_shared<PhSceneCompositePreviewProvider>());

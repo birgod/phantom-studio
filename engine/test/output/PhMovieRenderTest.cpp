@@ -14,6 +14,7 @@
 #include "resource/PhResourceServer.hpp"
 #include "resource/audio/PhAudioClipResource.hpp"
 #include "resource/particle/PhParticleResource.hpp"
+#include "resource/vector/PhLottieResource.hpp"
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/PhScene3d.hpp"
 #include "scene/3d/components/PhCameraComponent3d.hpp"
@@ -23,6 +24,7 @@
 #include "scene/composite/PhSceneComposite.hpp"
 #include "scene/composite/components/PhAudioPlayerLayerComponent.hpp"
 #include "scene/composite/components/PhCanvasLayerComponent.hpp"
+#include "scene/composite/components/PhLottieLayerComponent.hpp"
 #include "scene/composite/components/PhParticleLayerComponent.hpp"
 #include "scene/composite/components/PhRendererLayerComponent.hpp"
 #include "scene/composite/components/PhSolidColorLayerComponent.hpp"
@@ -370,6 +372,46 @@ TEST_F(PhMovieRenderTest, ATimelineWithinAnotherIsInItsPlace) {
   for (size_t i = 0; i < 30; ++i)
     EXPECT_EQ(brightPixels(codec->written.frames[i]) > 0, i >= 15) << i;
   EXPECT_NEAR(clickAt(), 0.5, 0.002);
+}
+
+// White from 0.2 seconds on, and begun by a timeline at 0.3.
+TEST_F(PhMovieRenderTest, ALottieIsOnItsTimelinesFrame) {
+  const auto file = phTestFile("white.json");
+  std::ofstream(file)
+      << R"({"v":"5.7.0","fr":60,"ip":0,"op":60,"w":64,"h":64,"layers":[)"
+         R"({"ty":4,"ip":12,"op":60,"st":0,"sr":1,"ks":{},"shapes":[)"
+         R"({"ty":"rc","d":1,"s":{"a":0,"k":[128,128]},"p":{"a":0,"k":[0,0]},)"
+         R"("r":{"a":0,"k":0}},{"ty":"fl","c":{"a":0,"k":[1,1,1]},)"
+         R"("o":{"a":0,"k":100}}]}]})";
+  auto animation = std::make_shared<PhLottieResource>();
+  animation->setSourcePath(PhFilePath::toUtf8(file));
+  animation->load();
+  ASSERT_EQ(animation->status().severity, PhSeverity::Ok);
+  kept.push_back(animation);
+  auto *shown = canvasLayer->addChild(std::make_unique<PhLayer>("Lottie"));
+  shown->setSize({float(kSize), float(kSize)});
+  auto lottie = std::make_shared<PhLottieLayerComponent>();
+  lottie->setAnimation(PhRef<PhLottieResource>(animation));
+  lottie->setPlayOnStart(false);
+  shown->addComponent(lottie);
+  shown->addComponent(std::make_shared<PhRendererLayerComponent>());
+
+  PhTimeline timeline;
+  PhTimelineClip clip;
+  clip.reference = lottie->id();
+  clip.start = 0.3;
+  clip.duration = 0.7;
+  timeline.addTrack(PhTimelineTrackKind::Media).clips.push_back(clip);
+  auto show = std::make_shared<PhTimelineLayerComponent>();
+  show->setAutoPlay(true);
+  show->setTimeline(timeline);
+  canvasLayer->addComponent(show);
+
+  const PhDiagnostic result = phRenderMovie(settings);
+  EXPECT_EQ(result.severity, PhSeverity::Ok) << result.message;
+  ASSERT_EQ(codec->written.frames.size(), 30u);
+  for (size_t i = 0; i < 30; ++i)
+    EXPECT_EQ(brightPixels(codec->written.frames[i]) > 0, i >= 15) << i;
 }
 
 // One channel of the pixel at x in the middle row of a picture of halves.

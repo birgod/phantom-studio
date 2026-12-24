@@ -38,6 +38,7 @@
 #include <scene/composite/PhLayerComponent.hpp>
 #include <scene/composite/components/PhAnimationLayerComponent.hpp>
 #include <scene/composite/components/PhAudioPlayerLayerComponent.hpp>
+#include <scene/composite/components/PhLottieLayerComponent.hpp>
 #include <scene/composite/components/PhMediaPlayerLayerComponent.hpp>
 #include <scene/composite/components/PhTimelineLayerComponent.hpp>
 
@@ -397,6 +398,7 @@ QVariantMap candidatesOf(PhScene &scene, PhObject *owner,
       entry["duration"] = playerLength(obj);
       audio.push_back(entry);
     } else if (dynamic_cast<PhMediaPlayerLayerComponent *>(obj) ||
+               dynamic_cast<PhLottieLayerComponent *>(obj) ||
                dynamic_cast<PhMediaPlayerComponent3d *>(obj)) {
       entry["duration"] = playerLength(obj);
       media.push_back(entry);

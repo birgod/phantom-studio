@@ -28,6 +28,7 @@
 #include "resource/texture/PhMediaTextureResource.hpp"
 #include "resource/texture/PhRenderTextureResource.hpp"
 #include "resource/texture/PhTextureResource.hpp"
+#include "resource/vector/PhLottieResource.hpp"
 #include "resource/vector/PhSvgResource.hpp"
 #include "scene/2d/PhNode2d.hpp"
 #include "scene/2d/components/PhSpriteComponent2d.hpp"
@@ -42,6 +43,7 @@
 #include "scene/composite/PhLayer.hpp"
 #include "scene/composite/PhLayerComponent.hpp"
 #include "scene/composite/PhSceneCompositeArchive.hpp"
+#include "scene/composite/components/PhLottieLayerComponent.hpp"
 #include "scene/composite/components/PhMediaPlayerLayerComponent.hpp"
 #include "scene/composite/components/PhRendererLayerComponent.hpp"
 #include "scene/composite/components/PhSpriteLayerComponent.hpp"
@@ -334,6 +336,14 @@ std::unique_ptr<PhLayer> layerFor(PhDropServer &server,
     return newLayer(name, std::move(svg),
                     size.x() > 0.0f ? std::optional(size) : std::nullopt);
   }
+  if (auto animation = std::dynamic_pointer_cast<PhLottieResource>(resource)) {
+    animation->load();
+    const PhVector2f size = animation->size();
+    auto lottie = std::make_shared<PhLottieLayerComponent>();
+    lottie->setAnimation(PhRef<PhLottieResource>(std::move(animation)));
+    return newLayer(name, std::move(lottie),
+                    size.x() > 0.0f ? std::optional(size) : std::nullopt);
+  }
   return nullptr;
 }
 
@@ -562,6 +572,7 @@ bool PhDropServer::canAccept(PhDropTarget target, const PhDropPayload &payload,
            _impl->factories2d.find(payload.typeName) != nullptr ||
            PhTypeRegistry::isDerivedFrom(payload.typeName, "TextureResource") ||
            PhTypeRegistry::isDerivedFrom(payload.typeName, "SvgResource") ||
+           PhTypeRegistry::isDerivedFrom(payload.typeName, "LottieResource") ||
            PhMediaPlayback::isSourceType(payload.typeName);
 
   case PhDropTarget::Scene2d:

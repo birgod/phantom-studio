@@ -480,4 +480,15 @@ std::shared_ptr<PhImage> blend(const PhImage &base, const PhImage &over,
   return dst;
 }
 
+void unpremultiply(PhImage &picture) {
+  if (picture.format() != PhPixelFormat::RGBA8 || !picture.isValid())
+    return;
+  uint8_t *texel = picture.data();
+  for (size_t i = 0; i < picture.totalBytes(); i += 4, texel += 4)
+    if (const int alpha = texel[3]; alpha > 0 && alpha < 255)
+      for (int c = 0; c < 3; ++c)
+        texel[c] = static_cast<uint8_t>(
+            std::min(255, (texel[c] * 255 + alpha / 2) / alpha));
+}
+
 } // namespace PhImageOps

@@ -6,6 +6,7 @@
 #include "core/PhImageOps.hpp"
 #include "core/PhLog.hpp"
 #include "os/PhFile.hpp"
+#include "serialization/PhArchive.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -637,6 +638,24 @@ bool PhLottie::open(const std::string &path) {
   const auto slash = path.find_last_of("/\\");
   return load(file.readAll(),
               slash == std::string::npos ? "." : path.substr(0, slash));
+}
+
+bool PhLottie::isOne(std::string_view json) {
+  // Without reading all of one that cannot be.
+  for (const char *name : {"\"layers\"", "\"w\"", "\"h\"", "\"op\""})
+    if (json.find(name) == std::string_view::npos)
+      return false;
+  const PhArchive file = PhArchive::fromJson(json);
+  return file["layers"].isArray() && file["w"].isNumber() &&
+         file["h"].isNumber() && file["op"].isNumber();
+}
+
+std::vector<std::string> PhLottie::missingPictures() const {
+  std::vector<std::string> names;
+  for (const auto &[name, image] : _impl->files)
+    if (!image)
+      names.push_back(name);
+  return names;
 }
 
 bool PhLottie::isLoaded() const { return _impl->animation != nullptr; }

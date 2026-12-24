@@ -134,7 +134,7 @@ TEST(PhAssetTypeDescTest, DescribeIsCachedAndInvalidatable) {
 }
 
 // A .json says nothing of what is in it: one is a sheet's where it lists
-// pictures, and no asset's otherwise.
+// pictures, an animation where it has layers, and no asset's otherwise.
 TEST(PhAssetTypeDescTest, AFileOfAnyKindIsATypesOnlyWhenItSaysSo) {
   const std::filesystem::path folder =
       std::filesystem::temp_directory_path() / "ph-asset-type-json";
@@ -146,6 +146,9 @@ TEST(PhAssetTypeDescTest, AFileOfAnyKindIsATypesOnlyWhenItSaysSo) {
   EXPECT_EQ(
       typeOf("hero.json", R"({"frames": {"a": {"frame": {"x": 0, "y": 0}}}})"),
       "SpriteSheetResource");
+  EXPECT_EQ(typeOf("loader.json",
+                   R"({"v": "5.7.0", "op": 60, "w": 9, "h": 9, "layers": []})"),
+            "LottieResource");
   EXPECT_EQ(typeOf("settings.json", R"({"volume": 1})"), "");
   EXPECT_EQ(PhAssetTypes::typeForExtension("json"), "");
   std::error_code error;

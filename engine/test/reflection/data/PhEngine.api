@@ -3911,6 +3911,14 @@ type Resource.LocomotionPolicyResource : ProcessorResource
   property device: Ref<SensorSourceResource>
   property imu: Ref<SensorSourceResource>
   property model: Ref<ModelResource>
+type Resource.LottieResource : Resource
+  constructor()
+  method claimsFile(arg0: string) -> bool [static] [internal]
+  property duration: double [s] [readonly] [transient]
+  property frameRate: float [readonly] [transient]
+  property size: Vector2f [readonly] [transient]
+  property sourcePath: string
+  property status: Diagnostic [readonly] [transient]
 type Resource.LtcReaderResource : ProcessorResource
   constructor()
   property detectRate: bool
@@ -6957,6 +6965,19 @@ type SceneComposite.ListLayerComponent : ControlLayerComponent
   property selected: string [readonly]
   property table: Ref<TableResource>
   property value: int
+type SceneComposite.LottieLayerComponent : LayerComponent
+  constructor()
+  method pause() -> void
+  method play() -> void
+  method seek(seconds: double) -> void
+  method stop() -> void
+  property animation: Ref<LottieResource>
+  property duration: double [s] [readonly] [transient]
+  property loop: bool
+  property playOnStart: bool
+  property playbackRate: double
+  property playing: bool [transient]
+  property position: double [s] [transient]
 type SceneComposite.MatrixLayerComponent : ControlLayerComponent
   constructor()
   property cells: List<double>

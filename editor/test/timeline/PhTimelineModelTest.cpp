@@ -21,6 +21,7 @@
 #include <scene/PhSceneServer.hpp>
 #include <scene/composite/PhLayer.hpp>
 #include <scene/composite/PhSceneComposite.hpp>
+#include <scene/composite/components/PhLottieLayerComponent.hpp>
 #include <scene/composite/components/PhShaderGraphLayerComponent.hpp>
 #include <scene/composite/components/PhTimelineLayerComponent.hpp>
 #include <scripting/PhScriptHost.hpp>
@@ -355,6 +356,34 @@ TEST_F(PhTimelineModelTest, AnAnimationComponentIsOneTrackOfItsClip) {
   settle();
   EXPECT_EQ(model.tracks().size(), 1);
   EXPECT_EQ(animation->clip().tracks().size(), 1u);
+}
+
+// A Lottie layer is played by a Media track's clip, and led by its position.
+TEST_F(PhTimelineModelTest, ALottieIsAmongTheMedia) {
+  auto composite = std::make_shared<PhSceneComposite>();
+  auto *layer = composite->createLayer("Loader");
+  auto lottie = std::make_shared<PhLottieLayerComponent>();
+  layer->addComponent(lottie);
+  auto timeline = std::make_shared<PhTimelineLayerComponent>();
+  timeline->setAutoPlay(false);
+  PhTimeline tl;
+  tl.addTrack(PhTimelineTrackKind::Animation, "Loader").target = lottie->id();
+  timeline->setTimeline(tl);
+  auto *host = composite->createLayer("Timeline");
+  host->addComponent(timeline);
+  ASSERT_TRUE(scenes->registerScene(sceneName, composite));
+  registered = true;
+  runtime = scenes->findRuntimeForSceneId(composite->id());
+  ASSERT_NE(runtime, nullptr);
+  model.setCommandServer(commands);
+  PhSelectionModel selection;
+  selection.pick(PhSelectionModel::Kind::Node, composite->id(),
+                 std::vector<std::string>{host->id()}, PhSelectOp::Replace);
+  model.setSelection(selection.current());
+  settle();
+  EXPECT_TRUE(listsId(model.candidates()["media"].toList(), lottie->id()));
+  EXPECT_FALSE(listsId(model.candidates()["nodes"].toList(), lottie->id()));
+  EXPECT_TRUE(keyablePaths(model, 0).contains("position"));
 }
 
 // The values a layer's graph declares are keyed one by one, by their names,

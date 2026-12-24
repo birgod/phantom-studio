@@ -13,6 +13,7 @@
 #include <resource/media/PhMovieResource.hpp>
 #include <resource/texture/PhImageTextureResource.hpp>
 #include <resource/texture/PhRenderTextureResource.hpp>
+#include <resource/vector/PhLottieResource.hpp>
 #include <resource/vector/PhSvgResource.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/components/PhGaussianSplatRendererComponent3d.hpp>
@@ -20,6 +21,7 @@
 #include <scene/3d/components/PhSvgComponent3d.hpp>
 #include <scene/PhDropServer.hpp>
 #include <scene/composite/PhLayer.hpp>
+#include <scene/composite/components/PhLottieLayerComponent.hpp>
 #include <scene/composite/components/PhMediaPlayerLayerComponent.hpp>
 #include <scene/composite/components/PhRendererLayerComponent.hpp>
 #include <scene/composite/components/PhSpriteLayerComponent.hpp>
@@ -323,6 +325,33 @@ TEST(PhDropServerTest, SceneCompositeDropBuildsALayer) {
     auto *shown = solid.node3d->getComponent<PhSvgComponent3d>();
     ASSERT_NE(shown, nullptr);
     EXPECT_EQ(shown->picture().get(), picture.get());
+    fs::remove(file);
+  }
+
+  {
+    const fs::path file = fs::temp_directory_path() / "PhDropServerTest.json";
+    std::ofstream(file) << R"({"v":"5.7.0","fr":30,"ip":0,"op":30,"w":320,)"
+                           R"("h":200,"layers":[{"ty":4,"ip":0,"op":30,)"
+                           R"("st":0,"ks":{},"shapes":[]}]})";
+    auto animation = std::dynamic_pointer_cast<PhLottieResource>(
+        rs->createInternal("drop-layer-lottie", [&] {
+          auto made = std::make_shared<PhLottieResource>();
+          made->loadSource(file.string());
+          return made;
+        }));
+    ASSERT_NE(animation, nullptr);
+    const auto payload = objectPayload("drop-layer-lottie", "LottieResource");
+    EXPECT_TRUE(drops.canAccept(PhDropTarget::SceneComposite, payload));
+    EXPECT_FALSE(drops.canAccept(PhDropTarget::Scene3d, payload));
+    auto outcome = drops.resolve(PhDropTarget::SceneComposite, payload);
+    ASSERT_NE(outcome.node2d, nullptr);
+    auto *lottie = outcome.node2d->getComponent<PhLottieLayerComponent>();
+    ASSERT_NE(lottie, nullptr);
+    EXPECT_EQ(lottie->animation().get(), animation.get());
+    EXPECT_NE(outcome.node2d->getComponent<PhRendererLayerComponent>(),
+              nullptr);
+    EXPECT_EQ(outcome.node2d->size().x(), 320.0f);
+    EXPECT_EQ(outcome.node2d->size().y(), 200.0f);
     fs::remove(file);
   }
 

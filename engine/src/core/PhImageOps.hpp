@@ -64,4 +64,8 @@ PH_API std::shared_ptr<PhImage> blend(const PhImage &base, const PhImage &over,
                                       BlendMode mode = BlendMode::Normal,
                                       float opacity = 1.0f);
 
+// What was drawn over nothing has its RGBA8 colours scaled by their alpha; a
+// picture's are not. Of another kind it is left as it is.
+PH_API void unpremultiply(PhImage &picture);
+
 } // namespace PhImageOps

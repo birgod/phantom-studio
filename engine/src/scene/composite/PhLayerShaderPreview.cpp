@@ -3,6 +3,7 @@
 #include "PhEngine.hpp"
 #include "core/PhColor.hpp"
 #include "core/PhImage.hpp"
+#include "core/PhImageOps.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "gpu/PhGpuDevice.hpp"
 #include "gpu/PhGpuServer.hpp"
@@ -62,16 +63,6 @@ std::shared_ptr<PhImageTextureResource> makePicture() {
   auto texture = std::make_shared<PhImageTextureResource>();
   texture->pushImage(std::move(image));
   return texture;
-}
-
-// The canvas's colours are premultiplied; an image's are straight.
-void makeStraight(PhImage &image) {
-  uint8_t *texel = image.data();
-  for (size_t i = 0; i < image.totalBytes(); i += 4, texel += 4)
-    if (const int alpha = texel[3]; alpha > 0 && alpha < 255)
-      for (int c = 0; c < 3; ++c)
-        texel[c] = static_cast<uint8_t>(
-            std::min(255, (texel[c] * 255 + alpha / 2) / alpha));
 }
 
 } // namespace
@@ -142,6 +133,6 @@ std::shared_ptr<PhImage> PhLayerShaderPreview::render(
   if (!texture->download(*cb, image->data()))
     return nullptr;
   cb->submit(/*waitForIdle=*/true);
-  makeStraight(*image);
+  PhImageOps::unpremultiply(*image);
   return image;
 }

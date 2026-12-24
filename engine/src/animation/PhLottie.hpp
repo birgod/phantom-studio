@@ -7,6 +7,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <vector>
 
 /**
  * @brief An animation in a Lottie file, as After Effects and others export them
@@ -34,6 +35,9 @@ public:
   bool open(const std::string &path);
   bool isLoaded() const;
 
+  // Whether a .json is such a file, from what it says of itself.
+  static bool isOne(std::string_view json);
+
   // In its own units.
   float width() const;
   float height() const;
@@ -49,6 +53,9 @@ public:
             const PhVectorCanvas2d::Transform &transform);
   // The same, as large as the canvas.
   void draw(float frame, PhVectorCanvas2d &canvas);
+
+  // The pictures it names that are not beside it: they are left out.
+  std::vector<std::string> missingPictures() const;
 
   // Expressions given up so far, because they did not come to an end or took
   // too much: what they are for stays as it is without them.
