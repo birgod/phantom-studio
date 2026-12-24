@@ -308,14 +308,15 @@ target_link_libraries(PhEngine
 set_source_files_properties(
     ${CMAKE_CURRENT_SOURCE_DIR}/src/animation/PhLottie.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/animation/PhLottieFonts.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/animation/PhLottieFontReader.cpp
     PROPERTIES
         INCLUDE_DIRECTORIES "$<TARGET_PROPERTY:thorvg::thorvg,INTERFACE_INCLUDE_DIRECTORIES>;$<TARGET_PROPERTY:thorvg::internal,INTERFACE_INCLUDE_DIRECTORIES>"
         COMPILE_DEFINITIONS "TVG_STATIC;NOMINMAX")
-# Its reader of fonts is one of ThorVG's, which has no type information but in
-# MSVC's build: there is none to derive from. The precompiled header has it.
+# Without type information, as ThorVG is (see its header). The precompiled
+# header has it.
 if(NOT MSVC)
     set_source_files_properties(
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/animation/PhLottieFonts.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/animation/PhLottieFontReader.cpp
         PROPERTIES
             COMPILE_OPTIONS "-fno-rtti"
             SKIP_PRECOMPILE_HEADERS ON)

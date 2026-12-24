@@ -1,5 +1,6 @@
 #include "animation/PhLottieFonts.hpp"
 
+#include "animation/PhLottieFontReader.hpp"
 #include "core/PhLog.hpp"
 #include "font/PhFontLibrary.hpp" // FreeType
 #include "font/PhFontSystem.hpp"
@@ -16,9 +17,6 @@
 #include <string_view>
 #include <utility>
 #include <vector>
-
-#include <thorvg.h>
-#include <tvgSfntReader.h>
 
 namespace {
 
@@ -184,10 +182,9 @@ bool isInvisible(uint32_t letter) {
          (letter >= 0xe0000 && letter <= 0xe0fff);
 }
 
-class Reader final : public SfntReader {
+class Font final : public PhLottieFont {
 public:
-  explicit Reader(std::shared_ptr<Face> face)
-      : SfntReader(nullptr, 0), _face(std::move(face)) {}
+  explicit Font(std::shared_ptr<Face> face) : _face(std::move(face)) {}
 
   static SfntReader *make(const uint8_t *data, uint32_t size) {
     const std::string_view text(reinterpret_cast<const char *>(data), size);
@@ -204,21 +201,18 @@ public:
     } else {
       face = Face::open(std::make_shared<const Bytes>(data, data + size), 0);
     }
-    return face ? new Reader(std::move(face)) : nullptr;
+    return face ? phMakeLottieFontReader(new Font(std::move(face))) : nullptr;
   }
 
-  Result header() override {
+  bool header(tvg::TextMetrics &line, uint16_t &unitsPerEm) override {
     const Face &face = *_face;
-    metrics.unitsPerEm = face->units_per_EM;
-    metrics.hhea.ascent = face->ascender;
-    metrics.hhea.descent = face->descender;
-    metrics.hhea.linegap = static_cast<float>(
+    unitsPerEm = face->units_per_EM;
+    line.ascent = face->ascender;
+    line.descent = face->descender;
+    line.linegap = static_cast<float>(
         std::max(face->height - (face->ascender - face->descender), 0));
-    metrics.hhea.advance =
-        metrics.hhea.ascent - metrics.hhea.descent + metrics.hhea.linegap;
-    return metrics.hhea.advance > 0.0f && metrics.hhea.ascent > 0.0f
-               ? Result::Success
-               : Result::InvalidArguments;
+    line.advance = line.ascent - line.descent + line.linegap;
+    return line.advance > 0.0f && line.ascent > 0.0f;
   }
 
   bool positioning(uint32_t left, uint32_t right, tvg::Point &out) override {
@@ -232,7 +226,7 @@ public:
     return true;
   }
 
-  bool convert(SfntGlyph &glyph, uint32_t letter,
+  bool convert(SfntGlyph &glyph, uint32_t letter, uint16_t unitsPerEm,
                tvg::RenderPath &path) override {
     if (isInvisible(letter))
       return false;
@@ -253,8 +247,7 @@ public:
     if (FT_Load_Glyph(from->get(), glyph.idx, FT_LOAD_NO_SCALE) != 0)
       return false;
     glyph.idx |= number << kFaceShift;
-    const float scale =
-        static_cast<float>(metrics.unitsPerEm) / (*from)->units_per_EM;
+    const float scale = static_cast<float>(unitsPerEm) / (*from)->units_per_EM;
     const FT_GlyphSlot slot = (*from)->glyph;
     const FT_Glyph_Metrics &m = slot->metrics;
     glyph.advance = static_cast<float>(m.horiAdvance) * scale;
@@ -303,7 +296,7 @@ bool use(tvg::Text &text, const std::string &name) {
         all.loaded.try_emplace(name, std::string(kInstalled) + name);
     data = &at->second; // of a map: it stays where it is
   }
-  // ThorVG calls Reader::make, which takes the mutex. If two threads come here
+  // ThorVG calls Font::make, which takes the mutex. If two threads come here
   // at once it is loaded twice, and the first one is used.
   return tvg::Text::load(name.c_str(), data->data(),
                          static_cast<uint32_t>(data->size()), "ttf",
@@ -315,7 +308,7 @@ bool use(tvg::Text &text, const std::string &name) {
 
 namespace PhLottieFonts {
 
-void install() { SfntReader::make = Reader::make; }
+void install() { SfntReader::make = Font::make; }
 
 bool setFont(tvg::Text &text, const std::string &description) {
   Fonts &all = fonts();
