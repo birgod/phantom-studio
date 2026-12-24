@@ -1,4 +1,6 @@
 // A drawing (PhDrawingShape): each corner has the colour of its mark.
+// Or a shade of a panel (PhPanelPainter): between its corners is what is between
+// their colours.
 cbuffer TransformBlock : register(b0, space1)
 {
     float4x4 mvp;
@@ -12,7 +14,7 @@ struct Input
 
 struct Output
 {
-    nointerpolation float4 color : TEXCOORD0;
+    float4 color : TEXCOORD0;
     float4 position : SV_Position;
 };
 

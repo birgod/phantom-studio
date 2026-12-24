@@ -2,6 +2,7 @@
 
 #include "font/PhFontFace.hpp"
 #include "font/PhFontSystem.hpp"
+#include "render/PhDrawing.hpp"
 #include "render/PhPaintMesh.hpp"
 #include "render/PhShapeRenderer2d.hpp"
 #include "render/PhTextMaterial2d.hpp"
@@ -21,6 +22,51 @@ constexpr float kPi = std::numbers::pi_v<float>;
 
 double rounded(float value) {
   return std::round(static_cast<double>(value) * 100.0) / 100.0;
+}
+
+// Two triangles go straight from corner to corner, which is right for a shade
+// that goes one way. For one that goes both, so many cells to a side that
+// nobody sees where they meet.
+constexpr uint32_t kCells = 16;
+
+void addShade(PhShape2d &shape, const PhPanelPainter::Item &item) {
+  const PhRectf &rect = item.rect;
+  const auto &corner = item.corners;
+  const uint32_t cells =
+      (corner[0] == corner[1] && corner[2] == corner[3]) ||
+              (corner[0] == corner[2] && corner[1] == corner[3])
+          ? 1
+          : kCells;
+  std::vector<float> places;
+  std::vector<uint32_t> triangles;
+  PhPaintMesh mesh(places, triangles);
+  const auto part = [&](uint32_t i) {
+    return static_cast<float>(i) / static_cast<float>(cells);
+  };
+  for (uint32_t row = 0; row <= cells; ++row)
+    for (uint32_t column = 0; column <= cells; ++column)
+      mesh.vertex(rect.x() + part(column) * rect.width(),
+                  rect.y() + part(row) * rect.height());
+  for (uint32_t row = 0; row < cells; ++row)
+    for (uint32_t column = 0; column < cells; ++column) {
+      const uint32_t at = row * (cells + 1) + column;
+      mesh.triangle(at, at + 1, at + cells + 1);
+      mesh.triangle(at + 1, at + cells + 2, at + cells + 1);
+    }
+  if (item.clip)
+    mesh.cut(0, *item.clip);
+  const uint32_t base = shape.vertexCount();
+  for (size_t i = 0; i < places.size(); i += 2) {
+    const float x = (places[i] - rect.x()) / rect.width();
+    const float y = (places[i + 1] - rect.y()) / rect.height();
+    const PhColor color =
+        corner[0].lerp(corner[1], x).lerp(corner[2].lerp(corner[3], x), y);
+    shape.vertices.insert(
+        shape.vertices.end(),
+        {places[i], places[i + 1], color.r, color.g, color.b, color.a});
+  }
+  for (const uint32_t index : triangles)
+    shape.indices.push_back(base + index);
 }
 
 } // namespace
@@ -125,6 +171,19 @@ void PhPanelPainter::arc(const PhVector2f &center, float radius, float from,
   line(std::move(points), width, color);
 }
 
+void PhPanelPainter::shade(const PhRectf &rect, const PhColor &topLeft,
+                           const PhColor &topRight, const PhColor &bottomLeft,
+                           const PhColor &bottomRight) {
+  if (rect.width() <= 0.0f || rect.height() <= 0.0f)
+    return;
+  Item item;
+  item.kind = Item::Kind::Shade;
+  item.color = PhColor::White;
+  item.rect = rect;
+  item.corners = {topLeft, topRight, bottomLeft, bottomRight};
+  _impl->add(std::move(item));
+}
+
 void PhPanelPainter::text(const std::string &text, const PhRectf &rect,
                           float height, const PhColor &color,
                           PhTextAlign align) {
@@ -165,9 +224,12 @@ std::string PhPanelPainter::json() const {
     const auto byte = [](float v) {
       return static_cast<int>(std::lround(std::clamp(v, 0.0f, 1.0f) * 255.0f));
     };
-    one["c"] = {byte(item.color.r), byte(item.color.g), byte(item.color.b),
-                rounded(item.color.a)};
-    if (item.kind == Item::Kind::Rect || item.kind == Item::Kind::Text)
+    const auto numbers = [&](const PhColor &color) {
+      return nlohmann::json{byte(color.r), byte(color.g), byte(color.b),
+                            rounded(color.a)};
+    };
+    one["c"] = numbers(item.color);
+    if (item.kind != Item::Kind::Line && item.kind != Item::Kind::Area)
       one["r"] = {rounded(item.rect.x()), rounded(item.rect.y()),
                   rounded(item.rect.width()), rounded(item.rect.height())};
     if (item.clip)
@@ -200,6 +262,11 @@ std::string PhPanelPainter::json() const {
       one["a"] = item.align == PhTextAlign::Left     ? "l"
                  : item.align == PhTextAlign::Center ? "c"
                                                      : "r";
+      break;
+    case Item::Kind::Shade:
+      one["k"] = "g";
+      for (const PhColor &color : item.corners)
+        one["g"].push_back(numbers(color));
       break;
     }
     list.push_back(std::move(one));
@@ -267,14 +334,22 @@ const std::vector<PhPanelPainter::Batch> &PhPanelPainter::batches() {
   const PhFontFace *face =
       _impl->face && _impl->face->isReady() ? _impl->face.get() : nullptr;
   for (const Item &item : _impl->items) {
-    if (_impl->batches.empty() || _impl->batches.back().color != item.color) {
+    const PhVertexLayout2d layout = item.kind == Item::Kind::Shade
+                                        ? PhVertexLayout2d::PosPaint
+                                        : PhVertexLayout2d::Pos;
+    if (_impl->batches.empty() || _impl->batches.back().color != item.color ||
+        _impl->batches.back().shape.layout != layout) {
       Batch batch;
       batch.color = item.color;
-      batch.shape.layout = PhVertexLayout2d::Pos;
+      batch.shape.layout = layout;
       batch.shape.revision = ++revision;
       _impl->batches.push_back(std::move(batch));
     }
     PhShape2d &shape = _impl->batches.back().shape;
+    if (item.kind == Item::Kind::Shade) {
+      addShade(shape, item);
+      continue;
+    }
     PhPaintMesh mesh(shape.vertices, shape.indices);
     const size_t before = mesh.triangles();
     switch (item.kind) {
@@ -291,6 +366,8 @@ const std::vector<PhPanelPainter::Batch> &PhPanelPainter::batches() {
       if (face)
         mesh.text(*face, item.text, item.rect, item.width, item.align);
       break;
+    case Item::Kind::Shade:
+      break; // made above
     }
     if (item.clip)
       mesh.cut(before, *item.clip);
@@ -306,11 +383,14 @@ void PhPanelPainter::draw(PhGpuCommandBuffer &cb, const PhMatrix4f &toClip,
   while (_impl->renderers.size() < all.size())
     _impl->renderers.push_back(std::make_unique<PhShapeRenderer2d>());
   for (size_t i = 0; i < all.size(); ++i) {
-    PhTextMaterial2d material;
-    material.color = all[i].color;
+    PhTextMaterial2d plain;
+    plain.color = all[i].color;
+    const PhDrawingMaterial2d shaded;
     PhShapeDraw2d draw;
     draw.shape = &all[i].shape;
-    draw.material = &material;
+    draw.material = &plain;
+    if (all[i].shape.layout == PhVertexLayout2d::PosPaint)
+      draw.material = &shaded;
     draw.mvp = toClip;
     draw.opacity = opacity;
     draw.colorFormat = colorFormat;

@@ -1,4 +1,6 @@
 // A drawing (PhDrawingShape): each corner has the colour of its mark.
+// Or a shade of a panel (PhPanelPainter): between its corners is what is between
+// their colours.
 #include "color2d.hlsli"
 
 cbuffer MaterialBlock : register(b0, space3)
@@ -8,7 +10,7 @@ cbuffer MaterialBlock : register(b0, space3)
 
 struct Input
 {
-    nointerpolation float4 color : TEXCOORD0;
+    float4 color : TEXCOORD0;
 };
 
 float4 main(Input input) : SV_Target

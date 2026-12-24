@@ -30,10 +30,11 @@ class PH_API PhPanelPainter {
 public:
   struct Item {
     enum class Kind : uint8_t {
-      Rect, // filled; `radius` rounds its corners
-      Line, // `points`, `width` wide, round at its ends
-      Area, // `points` filled, which go around it, convex
-      Text, // `text` in `rect`, as wide as it is
+      Rect,  // filled; `radius` rounds its corners
+      Line,  // `points`, `width` wide, round at its ends
+      Area,  // `points` filled, which go around it, convex
+      Text,  // `text` in `rect`, as wide as it is
+      Shade, // `rect`, from corner to corner of `corners`
     };
     Kind kind = Kind::Rect;
     PhColor color;
@@ -41,6 +42,8 @@ public:
     float radius = 0.0f;
     float width = 0.0f; // of a line; how high a text's letters are
     std::vector<PhVector2f> points;
+    // Top left, top right, bottom left, bottom right.
+    std::vector<PhColor> corners;
     std::string text;
     PhTextAlign align = PhTextAlign::Center;
     std::optional<PhRectf> clip; // nothing of it is seen outside of this
@@ -66,6 +69,11 @@ public:
   // From one angle to another in degrees, 0 to the right and on clockwise.
   void arc(const PhVector2f &center, float radius, float from, float to,
            float width, const PhColor &color);
+  // A rect of a colour at each corner, and between them what is between those:
+  // two and two alike go from one side to the other.
+  void shade(const PhRectf &rect, const PhColor &topLeft,
+             const PhColor &topRight, const PhColor &bottomLeft,
+             const PhColor &bottomRight);
   // One line of text, in the middle of `rect` from top to bottom. Made smaller
   // when it is wider than that.
   void text(const std::string &text, const PhRectf &rect, float height,
@@ -88,7 +96,8 @@ public:
   // none. Any thread.
   static std::shared_ptr<const PhFontFace> systemFace();
 
-  // As triangles, a run of one colour each.
+  // As triangles, a run of one colour each; of shades it is white, and each
+  // corner of the shape has its own.
   struct Batch {
     PhColor color;
     PhShape2d shape;

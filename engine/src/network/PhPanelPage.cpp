@@ -53,6 +53,25 @@ function shape(i){
     ctx.font=`${i.w}px system-ui,-apple-system,"Segoe UI",sans-serif`;
     const x=i.r[0]+(i.a==='l'?0:i.a==='r'?i.r[2]:i.r[2]/2);
     ctx.fillText(i.t,x,i.r[1]+i.r[3]/2,Math.max(1,i.r[2]));
+  }else if(i.k==='g')shade(i);
+}
+// A colour at each corner. One that goes both ways is a row under a row, each
+// to the bottom, so that nothing is seen between them.
+function shade(i){
+  const [x,y,w,h]=i.r,[a,b,c,d]=i.g,same=(m,n)=>m.join()===n.join();
+  const fill=(from,to,top,down)=>{
+    const g=down?ctx.createLinearGradient(0,y,0,y+h)
+                :ctx.createLinearGradient(x,0,x+w,0);
+    g.addColorStop(0,color(from));g.addColorStop(1,color(to));
+    ctx.fillStyle=g;ctx.fillRect(x,top,w,y+h-top);
+  };
+  if(same(a,c)&&same(b,d))return fill(a,b,y,false);
+  if(same(a,b)&&same(c,d))return fill(a,c,y,true);
+  const rows=Math.min(64,Math.ceil(h));
+  const mix=(m,n,t)=>m.map((v,k)=>{
+    const c=v+(n[k]-v)*t;return k<3?Math.round(c):c});
+  for(let n=0;n<rows;++n){
+    const t=(n+.5)/rows;fill(mix(a,c,t),mix(b,d,t),y+h*n/rows,false);
   }
 }
 function draw(){

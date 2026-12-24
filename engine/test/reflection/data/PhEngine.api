@@ -6539,6 +6539,11 @@ type SceneComposite.ColorAdjustLayerComponent : LayerComponent
   property lut: Ref<ColorLutResource>
   property lutAmount: float
   property saturation: float [transient]
+type SceneComposite.ColorPickerLayerComponent : ControlLayerComponent
+  constructor()
+  property initial: Color
+  property opacity: bool
+  property value: Color
 type SceneComposite.ControlLayerComponent : LayerComponent [abstract]
   property background: Color
   property color: Color
@@ -6878,6 +6883,16 @@ type SceneComposite.SliderLayerComponent : NumberControlLayerComponent
 type SceneComposite.SolidColorLayerComponent : LayerComponent
   constructor()
   property color: Color
+type SceneComposite.SpectrumLayerComponent : ControlLayerComponent
+  constructor()
+  method busOptions() -> string [reads]
+  property bands: int
+  property bus: string
+  property highest: double [Hz]
+  property lowest: double [Hz]
+  property maximum: double [dB]
+  property minimum: double [dB]
+  property style: SpectrumStyle
 type SceneComposite.SpriteLayerComponent : LayerComponent
   constructor()
   property crop: TextureCrop2d
@@ -6963,6 +6978,14 @@ type SceneComposite.WarpLayerComponent : LayerComponent
   property tessellation: int [transient]
   property warp: Warp2d
   property warpMode: WarpMode [transient]
+type SceneComposite.WaveformLayerComponent : ControlLayerComponent
+  constructor()
+  property clip: Ref<AudioClipResource>
+  property end: double [s]
+  property position: double [s] [transient]
+  property start: double [s]
+  property viewEnd: double [s]
+  property viewStart: double [s]
 type SceneComposite.XyPadLayerComponent : ControlLayerComponent
   constructor()
   property initial: Vector2f
@@ -7475,6 +7498,7 @@ enum SignalStepOrder: Forward=0 Backward=1 Random=2 Shuffle=3
 enum SignalWaveform: Sine=0 Triangle=1 Sawtooth=2 Square=3
 enum SkinMethod: Linear=0 DualQuaternion=1
 enum SpectrumScale: Loudness=0 Amplitude=1
+enum SpectrumStyle: Curve=0 Bars=1
 enum SpeechWhenBusy: Queue=0 Interrupt=1
 enum SplineEnding: Stop=0 Repeat=1 Return=2
 enum SplineInterpolation: Linear=0 Bezier=1 CatmullRom=2 Monotone=3

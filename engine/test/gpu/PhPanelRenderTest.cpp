@@ -1,4 +1,8 @@
 #include <PhEngine.hpp>
+#include <audio/PhAudioClip.hpp>
+#include <audio/device/PhAudioServer.hpp>
+#include <audio/device/PhAudioSource.hpp>
+#include <audio/device/PhNullAudioBackend.hpp>
 #include <core/PhColor.hpp>
 #include <core/PhImage.hpp>
 #include <gpu/PhGpuCommandBuffer.hpp>
@@ -7,21 +11,25 @@
 #include <gpu/PhGpuTexture.hpp>
 #include <input/PhTextInput.hpp>
 #include <render/PhPanelPainter.hpp>
+#include <resource/audio/PhAudioClipResource.hpp>
 #include <scene/PhPointerRouting.hpp>
 #include <scene/composite/PhLayer.hpp>
 #include <scene/composite/PhSceneComposite.hpp>
 #include <scene/composite/components/PhButtonLayerComponents.hpp>
 #include <scene/composite/components/PhCanvasLayerComponent.hpp>
+#include <scene/composite/components/PhColorPickerLayerComponent.hpp>
 #include <scene/composite/components/PhFaderLayerComponents.hpp>
 #include <scene/composite/components/PhListLayerComponent.hpp>
 #include <scene/composite/components/PhMenuLayerComponent.hpp>
 #include <scene/composite/components/PhMeterLayerComponents.hpp>
 #include <scene/composite/components/PhPatternLayerComponents.hpp>
+#include <scene/composite/components/PhWaveformLayerComponent.hpp>
 
 #include <cmath>
 #include <fstream>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -234,9 +242,60 @@ TEST_F(PhPanelRender, AMatrixShowsItsCellsWhereTheyAre) {
   EXPECT_LT(image.getPixel(150, 150).r, 0.1f);
 }
 
+// Each place of the square and of the strips has the colour it gives.
+TEST_F(PhPanelRender, AColorPickerShowsTheColorsItGives) {
+  Panel panel(260.0f, 240.0f);
+  auto *picker =
+      panel.add<PhColorPickerLayerComponent>(0.0f, 0.0f, 260.0f, 240.0f);
+  picker->setOpacity(true);
+  picker->setValue(PhColor(0.0f, 0.0f, 1.0f, 1.0f)); // its mark in a corner
+  PhImage image;
+  ASSERT_TRUE(panel.readBack(image));
+  const auto where = picker->places({260.0f, 240.0f});
+  const auto near = [&](const PhRectf &rect, float x, float y,
+                        const PhColor &color) {
+    const PhColor seen =
+        image.getPixel(static_cast<int>(rect.x() + x * rect.width()),
+                       static_cast<int>(rect.y() + y * rect.height()));
+    EXPECT_NEAR(seen.r, color.r, 0.02f) << x << ", " << y;
+    EXPECT_NEAR(seen.g, color.g, 0.02f) << x << ", " << y;
+    EXPECT_NEAR(seen.b, color.b, 0.02f) << x << ", " << y;
+  };
+  for (const float x : {0.05f, 0.3f, 0.5f, 0.77f})
+    for (const float y : {0.05f, 0.4f, 0.5f, 0.9f})
+      near(where.square, x, y, PhColor::fromHSV(240.0f, x, 1.0f - y));
+  for (const float y : {0.05f, 0.21f, 0.45f, 0.8f, 0.95f})
+    near(where.hue, 0.5f, y, PhColor::fromHSV(y * 360.0f, 1.0f, 1.0f));
+  // Half seen through, over the light half and over the dark one.
+  near(where.opacity, 0.25f, 0.5f, PhColor(0.375f, 0.375f, 0.875f, 1.0f));
+  near(where.opacity, 0.75f, 0.5f, PhColor(0.175f, 0.175f, 0.675f, 1.0f));
+}
+
+// Noise that goes down with the height, and a tone in it.
+class DumpNoise : public PhAudioSource {
+public:
+  int read(float *out, int frames, int channels) override {
+    for (int f = 0; f < frames; ++f, ++_frame) {
+      _seed = _seed * 1664525u + 1013904223u;
+      _low +=
+          0.02f * (static_cast<float>(_seed >> 16) / 65536.0f - 0.5f - _low);
+      const float tone =
+          0.1f * std::sin(static_cast<float>(_frame % 48000) * 0.3927f);
+      for (int c = 0; c < channels; ++c)
+        out[f * channels + c] = _low + tone;
+    }
+    return frames;
+  }
+
+private:
+  uint32_t _seed = 1;
+  float _low = 0.0f;
+  int64_t _frame = 0;
+};
+
 // For looking at: every control there is, on one panel.
 TEST_F(PhPanelRender, DISABLED_DumpAPanel) {
-  Panel panel(1000.0f, 1200.0f);
+  Panel panel(1600.0f, 1200.0f);
   auto *zones = panel.add<PhRangesLayerComponent>(20, 920, 620, 50, "Zones");
   zones->setMaximum(127.0);
   zones->setStep(1.0);
@@ -307,6 +366,51 @@ TEST_F(PhPanelRender, DISABLED_DumpAPanel) {
   auto *scene = panel.add<PhMenuLayerComponent>(340, 640, 300, 50, "Scene");
   scene->setItems({"Opening", "夜の部", "Interlude", "Finale", "Encore"});
   scene->setValue(1);
+  auto *tint = panel.add<PhColorPickerLayerComponent>(1020, 20, 260, 240);
+  tint->setLabel("Wash");
+  tint->setOpacity(true);
+  tint->setValue(PhColor::fromHSV(200.0f, 0.7f, 0.9f, 0.8f));
+  panel.add<PhColorPickerLayerComponent>(1020, 280, 120, 260)
+      ->setValue(PhColor::fromHSV(30.0f, 0.9f, 1.0f));
+  auto *drums =
+      panel.add<PhWaveformLayerComponent>(1020, 560, 560, 150, "Drums");
+  {
+    std::vector<float> samples(480000);
+    for (size_t i = 0; i < samples.size(); ++i) {
+      const double t = static_cast<double>(i) / 48000.0;
+      samples[i] = static_cast<float>(std::sin(t * 700.0) *
+                                      std::exp(-4.0 * std::fmod(t, 0.8)));
+    }
+    auto clip = std::make_shared<PhAudioClipResource>();
+    clip->setClip(std::make_shared<PhAudioClip>(
+        std::make_shared<const std::vector<float>>(std::move(samples)), 1,
+        48000));
+    drums->setClip(clip);
+    drums->setStart(2.4);
+    drums->setEnd(5.6);
+    drums->setPosition(3.3);
+  }
+  auto *curve =
+      panel.add<PhSpectrumLayerComponent>(1020, 730, 560, 200, "Master");
+  auto *bars = panel.add<PhSpectrumLayerComponent>(1020, 950, 560, 200);
+  bars->setStyle(PhSpectrumStyle::Bars);
+  bars->setBands(30);
+  DumpNoise noise;
+  auto *audio = PhEngine::instance().findSubsystem<PhAudioServer>();
+  audio->registerBackend(std::make_shared<PhNullAudioBackend>());
+  audio->setOutputDeviceId(
+      PhAudioServer::makeDeviceId(PhNullAudioBackend::kName));
+  audio->addSource(&noise);
+  panel.scene.load();
+  panel.scene.updateContent();
+  for (int i = 0; i < 8; ++i) {
+    static_cast<PhNullAudioDevice *>(audio->outputDevice())->pump(2048);
+    panel.scene.updateContent();
+  }
+  audio->removeSource(&noise);
+  curve->onPointer({.phase = PhScenePointer::Phase::Press,
+                    .at = {240.0f, 50.0f},
+                    .size = {560.0f, 200.0f}});
   panel.scene.load();
   panel.scene.start();
   for (int i = 0; i < 300; ++i) {
