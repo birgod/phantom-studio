@@ -20,6 +20,11 @@ inline constexpr PhMetaKey<std::string> Ref{"ref"};
 // (PhProvided: "physics", "ml", "face" ...), empty for the kind's default. A
 // project export reads it to ship the plugin that brings that provider.
 inline constexpr PhMetaKey<std::string> ProviderKind{"providerKind"};
+// Property-level. The value is a name that means something to the default
+// provider of this kind (a colour space of its configuration), empty for none.
+// A project export ships the plugin that brings that provider when there is
+// one.
+inline constexpr PhMetaKey<std::string> NamesFromProvider{"namesFromProvider"};
 // Type-level. Any object of this type works through some provider of these
 // kinds (space separated) without naming one: a calibrator solves with
 // whichever calibration provider there is.

@@ -289,7 +289,7 @@ PhByteArray framed(const PhByteArray &pixels, const Window &from,
   return out;
 }
 
-bool read(Source &source, PhImageDecodeResult &out) {
+bool read(Source &source, bool asStored, PhImageDecodeResult &out) {
   const File opened(source);
   if (!opened)
     return false;
@@ -355,8 +355,9 @@ bool read(Source &source, PhImageDecodeResult &out) {
   light.grey = picture->grey;
   light.scaledByAlpha = alpha;
   exr_attr_chromaticities_t c{};
-  if (exr_attr_get_chromaticities(file, picture->part, "chromaticities", &c) ==
-      EXR_ERR_SUCCESS)
+  if (!asStored &&
+      exr_attr_get_chromaticities(file, picture->part, "chromaticities", &c) ==
+          EXR_ERR_SUCCESS)
     light.setPrimaries({{c.red_x, c.red_y},
                         {c.green_x, c.green_y},
                         {c.blue_x, c.blue_y},
@@ -391,11 +392,11 @@ bool PhExrCodec::canDecode(const uint8_t *header, size_t headerSize,
 
 bool PhExrCodec::decode(const uint8_t *data, size_t size,
                         PhImageDecodeResult &out,
-                        const PhImageDecodeParams & /*params*/) const {
+                        const PhImageDecodeParams &params) const {
   Source source;
   source.data = data;
   source.size = size;
-  if (read(source, out))
+  if (read(source, phDecodeOption(params, "asStored", false), out))
     return true;
   PH_LOG_WARN("Cannot read an EXR picture: {}",
               source.error.empty() ? "it is damaged" : source.error);

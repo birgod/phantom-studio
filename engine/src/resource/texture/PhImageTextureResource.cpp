@@ -3,23 +3,34 @@
 #include "PhEngine.hpp"
 #include "asset/PhAssetMeta.hpp"
 #include "codec/PhCodecMeta.hpp"
-#include "codec/PhCodecs.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhImageOps.hpp"
+#include "core/PhObjectMeta.hpp"
+#include "core/PhProviderServer.hpp"
 #include "gpu/PhGpuTexture.hpp"
 #include "os/PhFilePath.hpp"
 #include "reflection/PhReflection.hpp"
+#include "render/PhPictureColorSpace.hpp"
 #include "resource/PhResourceContainer.hpp"
 #include "resource/PhResourceServer.hpp"
 
 #include <atomic>
+#include <format>
 #include <mutex>
+#include <utility>
 
 struct PhImageTextureResource::Impl {
   std::string sourcePath;
-  // The file `image` was read from: an edit reads again only when the path
-  // moved off it.
+  std::string colorSpace; // under imageMutex
+  // What `image` was read from, and as what: an edit reads again only when one
+  // of them is another. Under readMutex, which is held from there to the
+  // picture being up: of two edits close together, the later one is what stays.
+  // Recursive: whoever hears of the new image may edit the texture in turn.
+  mutable std::recursive_mutex readMutex;
   std::string readPath;
+  std::string readColorSpace;
+  PhColorManagement readManagement;
+  PhStatus status;
   // Const: images arrive from loaders that keep them and from live sources
   // that recycle them, and a texture only ever reads. Replaced whole, never
   // written: a draw holding the one before keeps it whole.
@@ -48,7 +59,9 @@ struct PhImageTextureResource::Impl {
 };
 
 PhImageTextureResource::PhImageTextureResource(PhTextureWrap wrap)
-    : PhTextureResource(wrap), _impl(std::make_unique<Impl>()) {}
+    : PhTextureResource(wrap), _impl(std::make_unique<Impl>()) {
+  _impl->status.setOwner(this);
+}
 
 PhImageTextureResource::~PhImageTextureResource() = default;
 
@@ -70,6 +83,40 @@ void PhImageTextureResource::sourceMoved(const std::string &newPath) {
 
 const std::string &PhImageTextureResource::sourcePath() const {
   return _impl->sourcePath;
+}
+
+std::string PhImageTextureResource::colorSpace() const {
+  const std::lock_guard lock(_impl->imageMutex);
+  return _impl->colorSpace;
+}
+
+void PhImageTextureResource::setColorSpace(const std::string &name) {
+  {
+    const std::lock_guard lock(_impl->imageMutex);
+    if (_impl->colorSpace == name)
+      return;
+    // As with the path: the picture there stays until onEdited reads anew.
+    _impl->colorSpace = name;
+  }
+  notifyPropertyChanged("colorSpace");
+}
+
+bool PhImageTextureResource::hasColorSpace() const {
+  const std::lock_guard lock(_impl->imageMutex);
+  return !_impl->colorSpace.empty();
+}
+
+std::string PhImageTextureResource::colorSpaceOptions() const {
+  std::string options = "\tAs the file says";
+  if (auto *providers = PhEngine::instance().findSubsystem<PhProviderServer>())
+    if (const auto from = providers->lease<PhColorTransformProvider>())
+      for (const auto &name : from->colorSpaces())
+        options += "\n" + name;
+  return options;
+}
+
+PhDiagnostic PhImageTextureResource::status() const {
+  return _impl->status.get();
 }
 
 void PhImageTextureResource::setImage(std::shared_ptr<PhImage> image) {
@@ -117,12 +164,24 @@ void PhImageTextureResource::readSource() {
   const std::string path = _impl->sourcePath;
   if (path.empty())
     return;
-  auto image = std::make_shared<PhImage>();
-  if (!PhReadImage(path, *image) || !image->isValid())
+  const std::string space = colorSpace();
+  PhPictureRead read = phReadPicture(path, space);
+  if (!read.image)
+    _impl->status.error("The file is not there, or cannot be read.");
+  else if (!read.problem.empty())
+    _impl->status.warning(read.problem + " The picture is as its file says.");
+  else if (!space.empty())
+    _impl->status.ok(
+        std::format("From {}, by {}.", space, read.management.provider));
+  else
+    _impl->status.info("As the file says.");
+  if (!read.image)
     return;
+  _impl->readColorSpace = space;
+  _impl->readManagement = std::move(read.management);
   {
     const std::lock_guard lock(_impl->imageMutex);
-    _impl->image = std::move(image);
+    _impl->image = std::move(read.image);
     _impl->imageFromSource = true;
     _impl->readPath = path;
   }
@@ -140,6 +199,7 @@ void PhImageTextureResource::onLoad() {
   }
   if (image() || _impl->sourcePath.empty())
     return;
+  const std::lock_guard lock(_impl->readMutex);
   readSource();
   // Already on a loading thread: up to the GPU from here, when something
   // draws it. (Read before it was enabled, onEnable sends it.)
@@ -152,15 +212,29 @@ void PhImageTextureResource::onReload() {
   // and stays.
   if (_impl->sourcePath.empty())
     return;
+  const std::lock_guard lock(_impl->readMutex);
   readSource();
   if (isEnabled())
     uploadNow();
 }
 
 void PhImageTextureResource::onEdited() {
-  if (_impl->sourcePath.empty() || _impl->sourcePath == _impl->readPath)
+  if (_impl->sourcePath.empty())
     return;
-  onReload();
+  const std::lock_guard lock(_impl->readMutex);
+  if (!sourceIsRead())
+    onReload();
+}
+
+bool PhImageTextureResource::sourceIsRead() const {
+  const std::string space = colorSpace();
+  return _impl->sourcePath == _impl->readPath &&
+         space == _impl->readColorSpace &&
+         (space.empty() || _impl->readManagement == phColorManagement());
+}
+
+bool PhImageTextureResource::usesColorManagement() const {
+  return !_impl->sourcePath.empty() && hasColorSpace();
 }
 
 void PhImageTextureResource::uploadNow() {
@@ -302,6 +376,24 @@ PH_REGISTRATION {
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathFilter, "Images")
       .meta(PhMeta::PathCodecs, "ImageCodecInterface")
+      .property("colorSpace", &PhImageTextureResource::colorSpace,
+                &PhImageTextureResource::setColorSpace)
+      .meta(PhMeta::OptionsMethod, "colorSpaceOptions")
+      .meta(PhMeta::NamesFromProvider, "color")
+      .meta(PhMeta::Description,
+            "What the numbers in the file are in, such as ACEScg or a "
+            "camera's log: they are turned into the light they stand for, as "
+            "an EXR holds. Empty is what the file says of itself. Needs a "
+            "plugin that manages colour (OpenColorIO).")
+      .method("colorSpaceOptions", &PhImageTextureResource::colorSpaceOptions)
+      .readOnlyProperty("hasColorSpace", &PhImageTextureResource::hasColorSpace)
+      .meta(PhMeta::EditorVisible, false)
+      .meta(PhMeta::Transient)
+      .readOnlyProperty("status", &PhImageTextureResource::status)
+      .meta(PhMeta::EditorVisibleWhen, "hasColorSpace")
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::Description,
+            "Whether the file could be read, and in its colour space.")
       .method("setImage", &PhImageTextureResource::setImage)
       // The reflected form hands out a mutable alias -- the same boundary the
       // image graph nodes have, and for the same reason.

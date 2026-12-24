@@ -138,7 +138,7 @@ bool readLine(Reader &in, int width, uint8_t *rgbe) {
 }
 
 // An empty string, or why not.
-std::string read(Reader in, PhImageDecodeResult &out) {
+std::string read(Reader in, bool asStored, PhImageDecodeResult &out) {
   Header header;
   if (std::string why = readHeader(in, header); !why.empty())
     return why;
@@ -172,10 +172,13 @@ std::string read(Reader in, PhImageDecodeResult &out) {
   });
 
   PhLightPixels light;
-  if (header.xyz) // of equal energy at white
+  if (asStored) {
+    // Whoever asked knows what they are.
+  } else if (header.xyz) { // of equal energy at white
     light.setPrimaries({{1, 0}, {0, 1}, {0, 0}, {1.0 / 3, 1.0 / 3}});
-  else if (header.primaries)
+  } else if (header.primaries) {
     light.setPrimaries(*header.primaries);
+  }
   light.finish(halves, width, height);
 
   out.width = width;
@@ -205,8 +208,9 @@ bool PhRadianceCodec::canDecode(const uint8_t *header, size_t headerSize,
 
 bool PhRadianceCodec::decode(const uint8_t *data, size_t size,
                              PhImageDecodeResult &out,
-                             const PhImageDecodeParams & /*params*/) const {
-  const std::string why = read(Reader(data, size), out);
+                             const PhImageDecodeParams &params) const {
+  const std::string why =
+      read(Reader(data, size), phDecodeOption(params, "asStored", false), out);
   if (why.empty())
     return true;
   PH_LOG_WARN("Cannot read a Radiance picture: {}", why);

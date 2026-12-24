@@ -336,6 +336,10 @@ public:
     return {"Swapped"};
   }
   std::vector<std::string> looks() const override { return {}; }
+  std::vector<std::string> colorSpaces() const override { return {}; }
+  PhColorConversion toLight(const std::string &, std::string &) override {
+    return {};
+  }
 
   // The light a colour comes out as.
   static PhRgbF shown(const PhColor &light) {

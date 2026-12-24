@@ -10,8 +10,23 @@
 #include <unordered_map>
 #include <vector>
 
+// What a caller may ask of a decoder, which passes over what it does not know:
+//
+//   "exifOrientation" false  the picture as it lies in the file, not turned to
+//                            be seen as it was taken
+//   "asStored" true          the numbers in the file, for a caller that knows
+//                            what they are in: primaries the file names are not
+//                            converted, and whole numbers finer than 8 bits
+//                            come as RGBA32F, 0 to 1
 using PhImageDecodeParams = std::unordered_map<std::string, PhVariant>;
 using PhImageEncodeParams = std::unordered_map<std::string, PhVariant>;
+
+// One of those that are on or off; `otherwise` when nothing is said of it.
+inline bool phDecodeOption(const PhImageDecodeParams &params, const char *name,
+                           bool otherwise) {
+  const auto asked = params.find(name);
+  return asked == params.end() ? otherwise : asked->second.toBool();
+}
 
 struct PhImageDecodeResult {
   PhByteArray data;

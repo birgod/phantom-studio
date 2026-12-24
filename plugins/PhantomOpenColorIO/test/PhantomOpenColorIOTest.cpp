@@ -7,6 +7,7 @@
 #include "PhOpenColorIOSettings.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -366,4 +367,96 @@ TEST(PhOpenColorIOLutCodecTest, AFileThatChangedIsReadAnew) {
   EXPECT_NEAR(lut.entry(1, 1, 1).r, 1.0f, 1e-5f);
   ASSERT_TRUE(decode(cube(2, 0.25f), "cube", lut, error)) << error;
   EXPECT_NEAR(lut.entry(1, 1, 1).r, 0.25f, 1e-5f);
+}
+
+// ── Pictures
+// ──────────────────────────────────────────────────────────────────
+
+namespace {
+
+using Pixel = std::array<float, 4>;
+
+Pixel lightOf(PhOpenColorIOProvider &provider, const std::string &space,
+              Pixel pixel) {
+  std::string error;
+  const auto convert = provider.toLight(space, error);
+  EXPECT_TRUE(convert) << space << ": " << error;
+  if (convert)
+    convert(pixel.data(), 1);
+  return pixel;
+}
+
+} // namespace
+
+// Mid grey is where each camera's maker puts it, and white stays white.
+TEST(PhOpenColorIOPictureTest, ACamerasLogBecomesLight) {
+  PhOpenColorIOProvider provider;
+  for (const auto &[space, code] : {std::pair{"ARRI LogC3 (EI800)", 0.391f},
+                                    std::pair{"ARRI LogC4", 0.2784f},
+                                    std::pair{"S-Log3 S-Gamut3.Cine", 0.4106f},
+                                    std::pair{"V-Log V-Gamut", 0.4233f}}) {
+    const Pixel grey = lightOf(provider, space, {code, code, code, 0.25f});
+    for (int c = 0; c < 3; ++c)
+      EXPECT_NEAR(grey[c], 0.18f, 1e-3f) << space;
+  }
+  const Pixel white = lightOf(provider, "ACEScg", {1, 1, 1, 1});
+  for (int c = 0; c < 3; ++c)
+    EXPECT_NEAR(white[c], 1.0f, 1e-4f);
+}
+
+// The same colours whether a file says it is ACEScg or a person does.
+TEST(PhOpenColorIOPictureTest, AcesCgIsWhatTheEngineMakesOfItsPrimaries) {
+  PhOpenColorIOProvider provider;
+  const auto m = phPrimariesToBt709(
+      {{0.713, 0.293}, {0.165, 0.830}, {0.128, 0.044}, {0.32168, 0.33767}});
+  for (const Pixel &colour :
+       {Pixel{1, 0, 0, 1}, Pixel{0, 1, 0, 1}, Pixel{0.2f, 0.4f, 3.0f, 1}}) {
+    // An alias of the name is the name.
+    const Pixel light = lightOf(provider, "acescg", colour);
+    for (size_t c = 0; c < 3; ++c)
+      EXPECT_NEAR(light[c],
+                  m[c * 3] * colour[0] + m[c * 3 + 1] * colour[1] +
+                      m[c * 3 + 2] * colour[2],
+                  5e-3f);
+  }
+}
+
+TEST(PhOpenColorIOPictureTest, TheSpacesPicturesComeInAreOffered) {
+  PhOpenColorIOProvider provider;
+  const auto spaces = provider.colorSpaces();
+  for (const char *name : {"ACEScg", "ARRI LogC4", "S-Log3 S-Gamut3.Cine",
+                           "sRGB Encoded Rec.709 (sRGB)"})
+    EXPECT_NE(std::ranges::find(spaces, name), spaces.end()) << name;
+  EXPECT_EQ(std::ranges::find(spaces, "Raw"), spaces.end())
+      << "which is no colour";
+  std::string error;
+  EXPECT_FALSE(provider.toLight("LogZ", error));
+  EXPECT_NE(error.find("LogZ"), std::string::npos) << error;
+}
+
+// One that has the engine's light only by its roles, and says of no space that
+// files come in it.
+TEST_F(OwnConfig, PicturesInItsOwnSpaces) {
+  PhOpenColorIOProvider provider;
+  provider.setConfiguration("", PhFilePath::toUtf8(file));
+  const auto spaces = provider.colorSpaces();
+  EXPECT_NE(std::ranges::find(spaces, "Aces"), spaces.end());
+  EXPECT_NE(std::ranges::find(spaces, "Light"), spaces.end());
+  const Pixel same = lightOf(provider, "Light", {0.5f, 0.2f, 4.0f, 1});
+  EXPECT_NEAR(same[0], 0.5f, 2e-3f);
+  EXPECT_NEAR(same[1], 0.2f, 2e-3f);
+  EXPECT_NEAR(same[2], 4.0f, 4e-3f);
+  // ACES2065-1 as the built-in configuration has it.
+  PhOpenColorIOProvider builtin;
+  const Pixel aces{0.3f, 0.5f, 0.1f, 1};
+  const Pixel theirs = lightOf(provider, "Aces", aces);
+  const Pixel ours = lightOf(builtin, "ACES2065-1", aces);
+  for (int c = 0; c < 3; ++c)
+    EXPECT_NEAR(theirs[c], ours[c], 1e-3f);
+
+  provider.setConfiguration("", PhFilePath::toUtf8(dir / "none.ocio"));
+  EXPECT_TRUE(provider.colorSpaces().empty());
+  std::string error;
+  EXPECT_FALSE(provider.toLight("Light", error));
+  EXPECT_FALSE(error.empty());
 }

@@ -9,7 +9,8 @@
 // Whole numbers become 8 bits a channel, floats linear light (RGBA16F) as an
 // EXR is. Colour is never scaled by the alpha beside it, whatever the file
 // does. Of a file with several pictures, the first. Turned as its Orientation
-// says, unless the decode parameter "exifOrientation" is false.
+// says, unless the decode parameter "exifOrientation" is false. With
+// "asStored", whole numbers of more than 8 bits keep them (RGBA32F).
 class PhOpenImageIOCodec : public PhImageCodecInterface {
 public:
   const char *name() const override { return "openimageio"; }

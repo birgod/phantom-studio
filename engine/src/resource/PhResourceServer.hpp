@@ -27,6 +27,9 @@ private:
   std::unique_ptr<Impl> _impl;
 
   void loadInBackground(const std::string &id, bool ifRoom);
+  // Queues an edit for whatever depends on who manages colour, when that is
+  // another, or has another configuration, since the last time.
+  void followColorManagement();
 
 public:
   PhResourceServer();
@@ -77,7 +80,8 @@ public:
   // (phPropertyEdited). Thread-safe; a reload queued as well wins.
   void queueEdited(PhResource &resource);
 
-  // What was queued -- reloads and edits -- on the calling thread.
+  // What was queued -- reloads and edits -- on the calling thread, a change of
+  // colour management among them.
   void processQueuedReloads();
 
   // Decoded content in memory, all resources together (contentBytes()).

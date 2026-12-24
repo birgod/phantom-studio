@@ -303,6 +303,42 @@ TEST(PhOpenImageIOCodecTest, SixteenBitsBecomeEight) {
              "16 bits");
 }
 
+// Asked for as stored, as a log picture is, no bit is lost.
+TEST(PhOpenImageIOCodecTest, AsStoredFineNumbersKeepTheirBits) {
+  const PhImageDecodeParams asStored{{"asStored", PhVariant(true)}};
+  const auto fine = [](int x, int, int c) {
+    return (c == 3 ? 32768 : 30000 + x * (c + 1)) / 65535.0f;
+  };
+  OIIO::ImageSpec straight = specOf(4, OIIO::TypeUInt16);
+  straight.attribute("oiio:UnassociatedAlpha", 1);
+  for (const auto &[what, spec] :
+       {std::pair{"three channels", specOf(3, OIIO::TypeUInt16)},
+        std::pair{"straight alpha", straight},
+        std::pair{"scaled by its alpha", specOf(4, OIIO::TypeUInt16)}}) {
+    PhImageDecodeResult image;
+    ASSERT_TRUE(decode(fileOf("tif", spec, fine), image, asStored)) << what;
+    ASSERT_EQ(image.format, PhPixelFormat::RGBA32F) << what;
+    ASSERT_EQ(image.data.size(), size_t(kWidth) * kHeight * 16) << what;
+    const bool scaled = std::string_view(what) == "scaled by its alpha";
+    for (const int x : {0, 1, 20}) {
+      float pixel[4];
+      std::memcpy(pixel, image.data.data() + size_t(kWidth + x) * 16, 16);
+      for (int c = 0; c < 3; ++c)
+        EXPECT_NEAR(pixel[c] * (scaled ? 32768 / 65535.0f : 1.0f),
+                    fine(x, 1, c), 2e-6f)
+            << what << " at " << x << ", channel " << c;
+      EXPECT_NEAR(pixel[3], spec.nchannels == 4 ? 32768 / 65535.0f : 1.0f,
+                  2e-6f)
+          << what;
+    }
+  }
+  // 8 bits are all there is of these.
+  PhImageDecodeResult image;
+  ASSERT_TRUE(decode(fileOf("tif", specOf(3), colourAt), image, asStored));
+  EXPECT_EQ(image.channels, 3);
+  EXPECT_EQ(image.format, PhPixelFormat::Unknown);
+}
+
 // Floats are light, brighter than white included, as an EXR's are.
 TEST(PhOpenImageIOCodecTest, FloatsAreLinearLight) {
   for (const char *extension : {"tif", "pfm"}) {

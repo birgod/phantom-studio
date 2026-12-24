@@ -4,8 +4,10 @@
 #include <core/PhByteArray.hpp>
 #include <reflection/PhReflection.hpp>
 
+#include <bit>
 #include <cstring>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <png.h>
@@ -35,6 +37,28 @@ void pngWriteToMemory(png_structp png, png_bytep data, png_size_t length) {
 
 void pngFlushMemory(png_structp) {}
 
+// 16 bits a channel, as this machine has them, for RGBA32F.
+void widen(PhImageDecodeResult &out) {
+  const size_t channels = static_cast<size_t>(out.channels);
+  const size_t count = static_cast<size_t>(out.width) * out.height;
+  PhByteArray wide(count * 4 * sizeof(float));
+  const uint8_t *from = out.data.data();
+  uint8_t *to = wide.data();
+  for (size_t i = 0; i < count;
+       ++i, from += channels * sizeof(uint16_t), to += 4 * sizeof(float)) {
+    uint16_t file[4]{};
+    memcpy(file, from, channels * sizeof(uint16_t));
+    float pixel[4];
+    for (size_t c = 0; c < 3; ++c)
+      pixel[c] = file[channels == 1 ? 0 : c] / 65535.0f;
+    pixel[3] = channels == 4 ? file[3] / 65535.0f : 1.0f;
+    memcpy(to, pixel, sizeof(pixel));
+  }
+  out.data = std::move(wide);
+  out.channels = 4;
+  out.format = PhPixelFormat::RGBA32F;
+}
+
 } // namespace
 
 const std::vector<std::string> &PhPngCodec::extensions() const {
@@ -62,7 +86,8 @@ bool PhPngCodec::canDecode(const uint8_t *header, size_t headerSize,
 
 bool PhPngCodec::decode(const uint8_t *data, size_t size,
                         PhImageDecodeResult &out,
-                        const PhImageDecodeParams & /*params*/) const {
+                        const PhImageDecodeParams &params) const {
+  const bool asStored = phDecodeOption(params, "asStored", false);
   png_structp png =
       png_create_read_struct(PNG_LIBPNG_VER_STRING, nullptr, nullptr, nullptr);
   if (!png) {
@@ -89,7 +114,11 @@ bool PhPngCodec::decode(const uint8_t *data, size_t size,
   png_byte colorType = png_get_color_type(png, info);
   png_byte bitDepth = png_get_bit_depth(png, info);
 
-  if (bitDepth == 16) {
+  const bool fine = bitDepth == 16 && asStored;
+  if (fine) {
+    if constexpr (std::endian::native == std::endian::little)
+      png_set_swap(png);
+  } else if (bitDepth == 16) {
     png_set_strip_16(png);
   }
   if (colorType == PNG_COLOR_TYPE_PALETTE) {
@@ -131,6 +160,8 @@ bool PhPngCodec::decode(const uint8_t *data, size_t size,
 
   png_read_image(png, rowPointers.data());
   png_destroy_read_struct(&png, &info, nullptr);
+  if (fine)
+    widen(out);
   return true;
 }
 

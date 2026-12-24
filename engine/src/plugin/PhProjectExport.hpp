@@ -17,10 +17,11 @@
 //
 // Which plugins: every type the project's files name, the codec that reads
 // each asset's source file, the provider a property names (PhMeta::
-// ProviderKind), what a type works through (PhMeta::UsesProviders), and the
-// manifests' dependencies. One that is only for making things stays behind, and
-// what it made is shipped (PhPluginManifest::exportShips). PhExportSettings
-// adds and removes by id for what none of that sees.
+// ProviderKind) or takes a name from (PhMeta::NamesFromProvider), what a type
+// works through (PhMeta::UsesProviders), and the manifests' dependencies. One
+// that is only for making things stays behind, and what it made is shipped
+// (PhPluginManifest::exportShips). PhExportSettings adds and removes by id for
+// what none of that sees.
 
 // Plugins the export ships whatever it finds (include) or never (exclude).
 // Project scope: the same project ships the same set from any machine.

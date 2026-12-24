@@ -3765,10 +3765,14 @@ type Resource.HoldoutMaterial3dResource : SurfaceMaterial3dResource
   constructor()
 type Resource.ImageTextureResource : TextureResource
   constructor()
+  method colorSpaceOptions() -> string
   method image() -> Image
   method prepareGpuResources() -> void
   method setImage(arg0: Image) -> void
+  property colorSpace: string
+  property hasColorSpace: bool [readonly] [transient]
   property sourcePath: string
+  property status: Diagnostic [readonly] [transient]
 type Resource.KnowledgeBaseResource : Resource
   constructor()
   method addFile(path: string) -> int

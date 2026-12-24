@@ -160,6 +160,55 @@ TEST(PhLightPictureTest, ColoursOnOtherPrimariesAreConverted) {
   EXPECT_NEAR(red[2], -0.0240f, 5e-3f);
 }
 
+// Asked for as stored, the numbers are the file's: whoever asks knows what
+// they are in.
+TEST(PhLightPictureTest, AsStoredItsNumbersAreTheFiles) {
+  const PhImageDecodeParams asStored{{"asStored", PhVariant(true)}};
+  PhImage image;
+  ASSERT_TRUE(PhReadImage(dataFile("ap1.exr"), image, asStored));
+  expectLight(image, image.width(), image.height());
+  EXPECT_EQ(at(image, 0, 0), (std::array{1.0f, 0.0f, 0.0f, 1.0f}));
+
+  // Radiance on the XYZ axes: a pixel of (1, 1, 1).
+  const std::string xyz =
+      "#?RADIANCE\nFORMAT=32-bit_rle_xyze\n\n-Y 1 +X 1\n\x80\x80\x80\x81";
+  const auto *bytes = reinterpret_cast<const uint8_t *>(xyz.data());
+  ASSERT_TRUE(PhDecodeImage(bytes, xyz.size(), image, "hdr", asStored));
+  EXPECT_EQ(at(image, 0, 0), (std::array{1.0f, 1.0f, 1.0f, 1.0f}));
+}
+
+TEST(PhLightPictureTest, AsStoredAFinePngKeepsItsBits) {
+  const auto read = [](const char *name, bool stored) {
+    PhImage image;
+    EXPECT_TRUE(
+        PhReadImage(dataFile(name), image, {{"asStored", PhVariant(stored)}}));
+    return image;
+  };
+  using Pixels = std::array<float, 8>; // two of them
+  const auto pixels = [](const PhImage &image) {
+    Pixels both{};
+    EXPECT_EQ(image.format(), PhPixelFormat::RGBA32F);
+    EXPECT_EQ(image.width(), 2);
+    EXPECT_EQ(image.totalBytes(), sizeof(both));
+    if (image.totalBytes() == sizeof(both))
+      std::memcpy(both.data(), image.data(), sizeof(both));
+    return both;
+  };
+  constexpr float k = 65535.0f;
+  EXPECT_EQ(
+      pixels(read("rgb16.png", true)),
+      (Pixels{1.0f, 25700 / k, 1 / k, 1.0f, 32768 / k, 32769 / k, 0.0f, 1.0f}));
+  EXPECT_EQ(pixels(read("rgba16.png", true)),
+            (Pixels{1.0f, 25700 / k, 1 / k, 32768 / k, 100 / k, 200 / k,
+                    300 / k, 1.0f}));
+  EXPECT_EQ(
+      pixels(read("grey16.png", true)),
+      (Pixels{25701 / k, 25701 / k, 25701 / k, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f}));
+  // Not asked, or with no more than 8 bits, it is as it always was.
+  EXPECT_EQ(read("rgb16.png", false).format(), PhPixelFormat::RGB8);
+  EXPECT_EQ(read("rgb16.png", false).data()[1], 100);
+}
+
 // One pixel of infinity would be all of what is averaged with it.
 TEST(PhLightPictureTest, EveryPixelIsANumber) {
   PhImage image;

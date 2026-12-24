@@ -123,15 +123,29 @@ std::string automaticDisplay(const OCIO::ConstConfigRcPtr &config, bool hdr) {
   return first;
 }
 
-// The colour space of `config` the engine's light can be handed over in, and in
-// `convert` how to get there from it, when it is not the light itself.
-std::string entrySpace(const OCIO::ConstConfigRcPtr &config,
-                       OCIO::ConstProcessorRcPtr &convert) {
+// Where the engine's light and a configuration meet: a colour space of the
+// configuration's, and the one of reference() that is the same.
+struct MeetingPlace {
+  std::string theirs;
+  std::string ours; // empty when `theirs` is the light itself
+
+  // Null when there is nothing to do.
+  OCIO::ConstProcessorRcPtr fromLight() const {
+    return ours.empty() ? nullptr
+                        : reference()->getProcessor(kEngineLight, ours.c_str());
+  }
+  OCIO::ConstProcessorRcPtr toLight() const {
+    return ours.empty() ? nullptr
+                        : reference()->getProcessor(ours.c_str(), kEngineLight);
+  }
+};
+
+MeetingPlace meetingPlace(const OCIO::ConstConfigRcPtr &config) {
   // As the built-in configurations and the ACES 1 ones call it.
   for (const char *name : {kEngineLight, "Linear Rec.709 (sRGB)", "lin_srgb",
                            "Utility - Linear - sRGB"})
     if (const auto space = config->getColorSpace(name))
-      return space->getName();
+      return {space->getName(), {}};
   const char *theirs = nullptr;
   const char *ours = nullptr;
   OCIO::Config::IdentifyInterchangeSpace(
@@ -140,8 +154,7 @@ std::string entrySpace(const OCIO::ConstConfigRcPtr &config,
           ? OCIO::ROLE_SCENE_LINEAR
           : config->getColorSpaceNameByIndex(0),
       reference(), kEngineLight);
-  convert = reference()->getProcessor(kEngineLight, ours);
-  return theirs;
+  return {theirs, ours};
 }
 
 void runOver(const OCIO::ConstProcessorRcPtr &processor,
@@ -258,8 +271,8 @@ bool PhOpenColorIOProvider::bakeView(const PhViewTransformRequest &request,
       return false;
     }
 
-    OCIO::ConstProcessorRcPtr enter;
-    const std::string light = entrySpace(from, enter);
+    const MeetingPlace meeting = meetingPlace(from);
+    const std::string &light = meeting.theirs;
     const auto show = OCIO::DisplayViewTransform::Create();
     show->setSrc(light.c_str());
     show->setDisplay(display.c_str());
@@ -297,7 +310,7 @@ bool PhOpenColorIOProvider::bakeView(const PhViewTransformRequest &request,
         for (int r = 0; r < size; ++r)
           for (const int at : {r, g, b})
             triples.push_back(lut.inputAt(at));
-    runOver(enter, triples);
+    runOver(meeting.fromLight(), triples);
     runOver(from->getProcessor(steps), triples);
     runOver(leave, triples);
 
@@ -322,5 +335,53 @@ bool PhOpenColorIOProvider::bakeView(const PhViewTransformRequest &request,
   } catch (const std::exception &e) {
     error = e.what();
     return false;
+  }
+}
+
+std::vector<std::string> PhOpenColorIOProvider::colorSpaces() const {
+  std::vector<std::string> all;
+  std::vector<std::string> ofFiles;
+  std::string error;
+  if (const auto from = config(error))
+    for (int i = 0; i < from->getNumColorSpaces(); ++i) {
+      const auto space = from->getColorSpace(from->getColorSpaceNameByIndex(i));
+      if (!space || space->isData())
+        continue;
+      all.emplace_back(space->getName());
+      if (space->hasCategory("file-io"))
+        ofFiles.emplace_back(space->getName());
+    }
+  // A configuration that says which of them files come in is taken at its word.
+  return ofFiles.empty() ? all : ofFiles;
+}
+
+PhColorConversion PhOpenColorIOProvider::toLight(const std::string &colorSpace,
+                                                 std::string &error) {
+  const auto from = config(error);
+  if (!from)
+    return {};
+  try {
+    if (!from->getColorSpace(colorSpace.c_str())) {
+      error = std::format("The colour configuration has no colour space {}.",
+                          colorSpace);
+      return {};
+    }
+    const MeetingPlace meeting = meetingPlace(from);
+    std::vector<OCIO::ConstCPUProcessorRcPtr> steps;
+    for (const auto &step :
+         {from->getProcessor(colorSpace.c_str(), meeting.theirs.c_str()),
+          meeting.toLight()})
+      if (step && !step->isNoOp())
+        steps.push_back(step->getDefaultCPUProcessor());
+    return [steps = std::move(steps)](float *rgba, size_t pixels) {
+      if (pixels == 0)
+        return;
+      OCIO::PackedImageDesc image(rgba, static_cast<long>(pixels), 1, 4);
+      for (const auto &step : steps)
+        step->apply(image);
+    };
+  } catch (const std::exception &e) {
+    error = e.what();
+    return {};
   }
 }

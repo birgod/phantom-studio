@@ -5,6 +5,7 @@
 #include "core/PhLog.hpp"
 #include "reflection/PhReflection.hpp"
 #include "reflection/PhTypeRegistry.hpp"
+#include "render/PhPictureColorSpace.hpp"
 #include "resource/PhResourceSettings.hpp"
 #include "settings/PhSettingsServer.hpp"
 
@@ -52,6 +53,8 @@ struct PhResourceServer::Impl {
 
   // When keepWithinBudget last looked; the engine's thread only.
   std::chrono::steady_clock::time_point lastBudgetCheck;
+  // What followColorManagement last saw; the same.
+  PhColorManagement colorManagement;
 
   // Declared last so it is destroyed first: a worker blocks on taskCv/taskMutex
   // until its stop request lands, and ~jthread joins it. Everything a worker
@@ -286,7 +289,24 @@ void PhResourceServer::queueReload(PhResource &resource) {
   queueReload(resource.id());
 }
 
+void PhResourceServer::followColorManagement() {
+  PhColorManagement now = phColorManagement();
+  if (now == _impl->colorManagement)
+    return;
+  _impl->colorManagement = std::move(now);
+  std::vector<std::shared_ptr<PhResource>> dependent;
+  {
+    std::shared_lock lock(_impl->cacheMutex);
+    for (const auto &[id, resource] : _impl->cache)
+      if (resource->usesColorManagement())
+        dependent.push_back(resource);
+  }
+  for (const auto &resource : dependent)
+    queueEdited(*resource);
+}
+
 void PhResourceServer::processQueuedReloads() {
+  followColorManagement();
   std::unordered_map<std::string, bool> queued;
   {
     std::lock_guard lock(_impl->reloadMutex);

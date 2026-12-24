@@ -1589,6 +1589,35 @@ TEST(PhAssetOverridesTest, AnImportedTextureReopensWithItsEdits) {
   EXPECT_TRUE(PhAsset::load(assetFile.string()).overrides.isNull());
 }
 
+// It is known before the file is first read, so that is done once.
+TEST(PhAssetOverridesTest, AnImportedTextureReopensInItsColourSpace) {
+  TempProject p;
+  const fs::path png = p.root / "log.png";
+  ASSERT_TRUE(writePng(png));
+  const fs::path assetFile = p.assets / "log.asset";
+  {
+    Session first(p.assets);
+    ASSERT_TRUE(
+        first.as.importAsset(png.string(), p.assets.string()).succeeded);
+    auto texture = std::dynamic_pointer_cast<PhImageTextureResource>(
+        first.as.openAsset(assetFile.string()));
+    ASSERT_NE(texture, nullptr);
+    ASSERT_TRUE(texture->waitLoaded(std::chrono::seconds(5)));
+    texture->setColorSpace("ARRI LogC4");
+    first.as.saveAssets();
+  }
+  const PhAsset written = PhAsset::load(assetFile.string());
+  EXPECT_EQ(written.overrides.size(), 1u);
+  ASSERT_NE(written.overrides.find("colorSpace"), nullptr);
+  EXPECT_EQ(written.overrides.find("colorSpace")->asString(), "ARRI LogC4");
+
+  Session second(p.assets);
+  auto texture = std::dynamic_pointer_cast<PhImageTextureResource>(
+      second.as.openAsset(assetFile.string()));
+  ASSERT_NE(texture, nullptr);
+  EXPECT_EQ(texture->colorSpace(), "ARRI LogC4");
+}
+
 // Notes written in the Piano Roll are the asset's: the MIDI file it was made of
 // stays as it is, and one made with no file has them as well.
 TEST(PhAssetOverridesTest, AMidiFileReopensWithTheNotesWrittenInIt) {

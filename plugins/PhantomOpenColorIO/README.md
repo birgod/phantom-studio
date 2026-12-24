@@ -21,6 +21,26 @@ through it: 2D layers, text and movies keep their colours.
 ACES 2.0 puts mid grey lower than the engine's `ACES` tone mapping does (a signal of 0.35 rather
 than 0.55), so a scene lit for that comes out darker until its exposure is raised.
 
+## Pictures
+
+An image texture has a **Color Space**: what the numbers in its file are in, whatever the file says
+of itself. ACEScg renders, stills in a camera's log (ARRI LogC, S-Log3, V-Log, Log3G10 and others)
+and pictures on wider primaries are turned into the light they stand for as they are read, pixel by
+pixel and not through a table, and are drawn from then on as an EXR is. Empty, the default, a
+picture is read as before.
+
+- The list is what the configuration says files come in. A script can give any other name it knows,
+  an alias included
+- PNG and TIFF files of 16 bits a channel keep all of them
+- The engine works on BT.709 primaries, so colours outside them may be cut off when the picture is
+  shown
+- It is for colour: leave normal maps, roughness and other data as they are
+- When the plugin is off or the name is unknown, the picture is as its file says, and `status` says
+  why
+- Thumbnails and the Image Load node show a file as it says it is
+- Choosing another configuration has the pictures read again
+- Movies and cameras are not converted
+
 ## Configuration
 
 One for the project, in the project settings under Rendering:

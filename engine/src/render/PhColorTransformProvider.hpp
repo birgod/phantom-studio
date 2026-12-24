@@ -5,7 +5,9 @@
 #include "reflection/PhApi.hpp"
 #include "render/PhColorLut.hpp"
 
+#include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -40,9 +42,18 @@ struct PhBakedViewTransform {
   std::string view;
 };
 
-// Colour management by a configuration of displays and the views on them
-// (OpenColorIO's, with PhantomOpenColorIO). A provider bakes; how a baked view
-// is drawn with is the engine's (PhPostProcessChain) and knows no library.
+// Turns pixels, four 32-bit floats each, into the engine's light where they
+// are: linear on BT.709 primaries, 1.0 the white of a surface fully lit. What
+// becomes of the fourth is not said. Several threads may call one at once, each
+// with pixels of its own. It is the provider's code: let go of it before the
+// lease it was asked for under.
+using PhColorConversion = std::function<void(float *rgba, size_t pixels)>;
+
+// Colour management by a configuration of displays, the views on them, and the
+// colour spaces pictures come in (OpenColorIO's, with PhantomOpenColorIO). A
+// provider bakes a view and converts pixels; how a baked view is drawn with
+// (PhPostProcessChain) and a picture read (phReadPicture) is the engine's, and
+// knows no library.
 //
 // Called from any thread, several at once.
 class PH_API PhColorTransformProvider : public PhProvider {
@@ -62,4 +73,11 @@ public:
   // Takes a tenth of a second or more. False with the reason in `error`.
   virtual bool bakeView(const PhViewTransformRequest &request,
                         PhBakedViewTransform &out, std::string &error) = 0;
+
+  // What a picture's numbers may be in: "ACEScg", "ARRI LogC4". A name that is
+  // not among them may still be known.
+  virtual std::vector<std::string> colorSpaces() const = 0;
+  // From one of them to the engine's light. Null with the reason in `error`.
+  virtual PhColorConversion toLight(const std::string &colorSpace,
+                                    std::string &error) = 0;
 };

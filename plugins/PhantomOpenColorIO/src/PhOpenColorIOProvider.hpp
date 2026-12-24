@@ -11,7 +11,8 @@
 
 #include <OpenColorIO/OpenColorIO.h>
 
-// The displays and views of an OpenColorIO configuration, baked into tables.
+// The displays and views of an OpenColorIO configuration, baked into tables,
+// and its colour spaces, which pictures are converted from exactly.
 //
 // The table's signal is what the configuration makes for an SDR display, as it
 // is: whoever picks "sRGB - Display" has one plugged in, and the engine sends
@@ -44,6 +45,9 @@ public:
   std::vector<std::string> looks() const override;
   bool bakeView(const PhViewTransformRequest &request,
                 PhBakedViewTransform &out, std::string &error) override;
+  std::vector<std::string> colorSpaces() const override;
+  PhColorConversion toLight(const std::string &colorSpace,
+                            std::string &error) override;
 
 private:
   // Null with the reason when it cannot be read.

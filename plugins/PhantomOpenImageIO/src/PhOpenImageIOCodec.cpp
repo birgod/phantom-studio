@@ -187,8 +187,35 @@ bool readDisplay(OIIO::ImageInput &in, const OIIO::ImageSpec &spec,
   return true;
 }
 
+// Whole numbers of more than 8 bits, all of them kept: RGBA, 0 to 1.
+bool readStored(OIIO::ImageInput &in, const OIIO::ImageSpec &spec,
+                const Channels &channels, PhImageDecodeResult &out) {
+  std::vector<float> file;
+  if (!readChannels(in, spec, channels, OIIO::TypeFloat, file))
+    return false;
+  const bool scaled = scaledByAlpha(in, spec, channels);
+  const size_t count = static_cast<size_t>(spec.width) * spec.height;
+  out.data.resize(count * 4 * sizeof(float));
+  auto *to = reinterpret_cast<float *>(out.data.data());
+  for (size_t i = 0; i < count; ++i, to += 4) {
+    const float *const from = file.data() + i * channels.count();
+    const float alpha = channels.alpha >= 0 ? from[channels.alpha] : 1.0f;
+    for (int c = 0; c < 3; ++c) {
+      to[c] = channels.colours == 1  ? from[0]
+              : c < channels.colours ? from[c]
+                                     : 0.0f;
+      if (scaled && alpha > 0.0f)
+        to[c] /= alpha;
+    }
+    to[3] = alpha;
+  }
+  out.channels = 4;
+  out.format = PhPixelFormat::RGBA32F;
+  return true;
+}
+
 // Empty when it went well, else why not.
-std::string read(const uint8_t *data, size_t size, bool turn,
+std::string read(const uint8_t *data, size_t size, bool turn, bool asStored,
                  PhImageDecodeResult &out) {
   configure();
   const char *format = formatOf(data, size);
@@ -219,8 +246,9 @@ std::string read(const uint8_t *data, size_t size, bool turn,
   if (!phLightPictureFits(spec.width, spec.height))
     return "it is too large";
   const Channels channels = channelsOf(spec);
-  if (!(spec.format.is_floating_point()
-            ? readLight(*in, spec, channels, out)
+  if (!(spec.format.is_floating_point() ? readLight(*in, spec, channels, out)
+        : asStored && spec.format.basesize() > 1
+            ? readStored(*in, spec, channels, out)
             : readDisplay(*in, spec, channels, out)))
     return why(in->geterror());
   out.width = spec.width;
@@ -249,11 +277,10 @@ bool PhOpenImageIOCodec::canDecode(const uint8_t *header, size_t headerSize,
 bool PhOpenImageIOCodec::decode(const uint8_t *data, size_t size,
                                 PhImageDecodeResult &out,
                                 const PhImageDecodeParams &params) const {
-  const auto asked = params.find("exifOrientation");
-  const bool turn = asked == params.end() || asked->second.toBool();
   std::string why;
   try {
-    why = read(data, size, turn, out);
+    why = read(data, size, phDecodeOption(params, "exifOrientation", true),
+               phDecodeOption(params, "asStored", false), out);
   } catch (const std::exception &error) {
     why = error.what();
   }

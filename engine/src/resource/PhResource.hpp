@@ -102,6 +102,10 @@ public:
   // and a draw shows what is there until it is done. Default false.
   virtual bool loadsInBackground() const { return false; }
 
+  // Whether what it holds depends on who manages colour (phColorManagement) and
+  // how. When that changes, it is told as of an edit: onEdited. Default false.
+  virtual bool usesColorManagement() const { return false; }
+
   // When true the resource keeps itself online for its whole lifetime,
   // independent of any holder (e.g. render targets, capture streams). Default
   // false: online residency is driven by active holders.

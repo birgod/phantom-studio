@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/PhDiagnostic.hpp"
 #include "resource/texture/PhTextureResource.hpp"
 
 #include <memory>
@@ -23,6 +24,18 @@ public:
 
   void setSourcePath(const std::string &path);
   const std::string &sourcePath() const;
+
+  // What the numbers in the file are in, by a name the colour configuration
+  // knows ("ACEScg", "ARRI LogC4"): the texture then holds the light they stand
+  // for, whatever the file says of itself. Empty for what the file says.
+  // Pixels that are not from a file are never converted.
+  std::string colorSpace() const;
+  void setColorSpace(const std::string &name);
+  bool hasColorSpace() const;
+  // For the panel, one a line, the empty name first.
+  std::string colorSpaceOptions() const;
+  // Whether the colour space could be used.
+  PhDiagnostic status() const;
 
   bool loadSource(const std::string &path) override;
   void sourceMoved(const std::string &newPath) override;
@@ -68,6 +81,7 @@ public:
   // does; a picture handed over in code or pushed live is not.
   size_t contentBytes() const override;
   bool canReleaseContent() const override;
+  bool usesColorManagement() const override;
 
 protected:
   void onUnload() override;
@@ -79,6 +93,8 @@ protected:
 private:
   // The file's pixels, decoded now, in place of the ones before.
   void readSource();
+  // Whether the pixels are what reading the file now would give.
+  bool sourceIsRead() const;
   // Up to the GPU on a loading thread, and swapped in; once at a time.
   void uploadInBackground();
   void uploadNow();

@@ -156,6 +156,18 @@ struct Planner {
                      named ? "" : " (the default)"));
   }
 
+  void nameFromProvider(const std::string &kind, const std::string &name,
+                        const std::string &where) {
+    const std::string by = PhProvided::defaultOf(kind);
+    if (by.empty())
+      report.warnings.push_back(std::format(
+          "{} names '{}', which takes a {} provider, and there is none here",
+          where, name, kind));
+    else
+      need(PhProvided::ownerOf(kind, by),
+           std::format("{}: {} '{}' knows '{}'", where, kind, by, name));
+  }
+
   // Types and provider names anywhere in one file's tree.
   void archive(const PhArchive &node, PhTypeInfo *owner,
                const std::string &where) {
@@ -178,10 +190,15 @@ struct Planner {
 
     for (const auto &[key, value] : node.members()) {
       if (owner && value.isString())
-        if (PhPropertyInfo *property = propertyInChain(owner, key))
+        if (PhPropertyInfo *property = propertyInChain(owner, key)) {
           if (const std::string kind = property->meta(PhMeta::ProviderKind);
               !kind.empty())
             provider(kind, value.asString(), where);
+          if (const std::string kind =
+                  property->meta(PhMeta::NamesFromProvider);
+              !kind.empty() && !value.asString().empty())
+            nameFromProvider(kind, value.asString(), where);
+        }
       // Below here the keys are a value's own, not this type's.
       archive(value, nullptr, where);
     }
@@ -238,6 +255,9 @@ struct Planner {
     type(assetType, where);
     if (PhTypeRegistry::isDerivedFrom(assetType, "CompiledGraphResource"))
       shaderGraphs.push_back(path);
+    // What was changed on it since its file was read.
+    if (const PhArchive *changed = doc.find("overrides"))
+      archive(*changed, PhTypeRegistry::findType(assetType), where);
     const PhArchive *src = doc.find("source");
     if (!src || src->asString().empty())
       return;
