@@ -316,13 +316,6 @@ void waitUntilCounter(uint64_t deadline, uint64_t frequency) {
       SDL_CPUPauseInstruction();
   }
 }
-
-// PhShowClock as PhScene::advanceContent takes it. Every scene counts from the
-// same moment, so that what several show moves as one.
-double contentSeconds(int64_t showNs) {
-  static const int64_t first = showNs;
-  return static_cast<double>(showNs - first) * 1e-9;
-}
 } // namespace
 
 struct PhSceneRuntime::QueuedTask {
@@ -1484,7 +1477,7 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
     PhStepProfile::enter(PhStepPart::Gpu);
     std::lock_guard gpuLock(gpuRenderMutex());
     PhStepProfile::enter(PhStepPart::Content);
-    _impl->scene->advanceContent(contentSeconds(showNs));
+    _impl->scene->advanceContent(PhShowClock::contentSeconds(showNs));
   }
   // Where a pointer on what this step draws goes: as it now stands.
   _impl->scene->publishPointerRoutes();

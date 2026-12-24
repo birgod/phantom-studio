@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <memory>
 #include <mutex>
 #include <set>
 #include <thread>
@@ -39,6 +40,44 @@ bool PhShowClock::isDriven() {
 void PhShowClock::drive(int64_t timeNs) {
   driven().timeNs.store(std::max<int64_t>(0, timeNs),
                         std::memory_order_release);
+}
+
+namespace {
+struct Shared {
+  std::mutex mutex;
+  std::shared_ptr<const PhShowClock::Content> content;
+};
+Shared &shared() {
+  static Shared instance;
+  return instance;
+}
+} // namespace
+
+int64_t PhShowClock::contentOrigin() {
+  static const int64_t first = now();
+  return first;
+}
+
+double PhShowClock::contentSeconds(int64_t showNs) {
+  const int64_t origin = contentOrigin();
+  if (!isDriven()) {
+    std::shared_ptr<const Content> content;
+    {
+      std::lock_guard lock(shared().mutex);
+      content = shared().content;
+    }
+    if (content)
+      if (const auto seconds = (*content)(showNs))
+        return *seconds;
+  }
+  return static_cast<double>(showNs - origin) * 1e-9;
+}
+
+void PhShowClock::shareContent(Content content) {
+  auto given =
+      content ? std::make_shared<const Content>(std::move(content)) : nullptr;
+  std::lock_guard lock(shared().mutex);
+  shared().content.swap(given);
 }
 
 std::chrono::milliseconds PhShowClock::patience() {

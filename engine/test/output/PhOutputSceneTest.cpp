@@ -1,4 +1,5 @@
 #include "PhEngine.hpp"
+#include "network/PhShowGroupSettings.hpp"
 #include "output/PhOutputBindings.hpp"
 #include "output/PhOutputServer.hpp"
 #include "output/PhOutputTarget.hpp"
@@ -481,6 +482,39 @@ TEST_F(PhOutputSceneTest, TwoDevicesAreTwoTargets) {
   _outputs->syncOutputs();
   EXPECT_EQ(_outputs->outputCount(), 2u);
   EXPECT_EQ(_stub.openCount, 2);
+}
+
+// Where several machines play one show, each opens the devices that name it,
+// and those that name nobody.
+TEST_F(PhOutputSceneTest, ADeviceOfAnotherMachineIsLeftAlone) {
+  auto *show = PhSettingsServer::section<PhShowGroupSettings>();
+  ASSERT_NE(show, nullptr);
+  const std::string before = show->machine;
+  auto scene = openScene(kShow);
+  auto left = addDevice("Projector L");
+  left->setMachine("Left");
+  auto right = addDevice("Projector R");
+  right->setMachine("Right");
+  addOutput(*scene, "Left", left);
+  addOutput(*scene, "Right", right);
+  addOutput(*scene, "Both", addDevice("Monitor"));
+  publish(kShow);
+
+  show->machine = ""; // where the show is made
+  _outputs->present();
+  EXPECT_EQ(_outputs->outputCount(), 3u);
+  show->machine = "Left";
+  _outputs->present();
+  EXPECT_EQ(_outputs->outputCount(), 2u);
+  for (const PhOutputInfo &output : _outputs->outputs())
+    EXPECT_NE(output.targetId, right->id());
+  // Named by both now: what is edited while it runs is taken up.
+  right->setMachine("Left");
+  _outputs->present();
+  EXPECT_EQ(_outputs->outputCount(), 3u);
+  show->machine = "Stage";
+  EXPECT_EQ(right->machineOptions(), "Left\nStage"); // to choose from
+  show->machine = before;
 }
 
 // A device whose properties were edited has to be built again: a target made

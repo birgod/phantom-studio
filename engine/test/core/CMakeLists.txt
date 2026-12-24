@@ -452,3 +452,15 @@ set_target_properties(PhSvgTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 ph_gtest_discover_tests(PhSvgTest)
+
+add_executable(PhClockFollowerTest ${CMAKE_CURRENT_SOURCE_DIR}/PhClockFollowerTest.cpp)
+
+target_link_libraries(PhClockFollowerTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhClockFollowerTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhClockFollowerTest)

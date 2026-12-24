@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -26,6 +27,18 @@ public:
   static bool isDriven();
   // Sets the time, on from the last one.
   static void drive(int64_t timeNs);
+
+  // What the scenes' contents (a noise, a shader's time) count, at `showNs` of
+  // now(): the seconds since the first time it was asked, so that what several
+  // scenes show moves as one. While this machine follows another (PhShowGroup),
+  // the seconds of that one.
+  static double contentSeconds(int64_t showNs);
+  // The moment it counts from by itself.
+  static int64_t contentOrigin();
+  // Where else the seconds come from; nothing from there leaves it to itself.
+  // Asked from any thread. Null: from nowhere else.
+  using Content = std::function<std::optional<double>(int64_t showNs)>;
+  static void shareContent(Content content);
 
   // How far ahead to say when something starts, so that everyone hears of it
   // in time. Driven, everyone has: nothing.

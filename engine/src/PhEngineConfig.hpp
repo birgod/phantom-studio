@@ -1,9 +1,11 @@
 #pragma once
 
+#include "network/PhShowGroup.hpp"
 #include "reflection/PhApi.hpp"
 
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -55,9 +57,15 @@ struct PH_API PhEngineConfig {
   // service). Not reflected: nothing reads them back out.
   std::map<std::string, std::string> secrets;
 
+  // This machine among several that play one show (PhShowGroup), over its
+  // settings: what it is called, what it does, and where its leader is.
+  std::string machine;
+  std::optional<PhShowRole> showRole;
+  std::string showLeader;
+
   // PH_USER_DIR, PH_SAFE_MODE=1, PH_DISABLE_PLUGINS=A,B, PH_DISPLAY=off,
   // PH_GPU=required|optional|off, PH_GPU_VALIDATION=1, PH_SCENE_THREADED=0,
-  // PH_SECRET_<NAME>=<secret>.
+  // PH_SECRET_<NAME>=<secret>, PH_MACHINE.
   static PhEngineConfig fromEnvironment();
   // "name=secret", as --secret gives it. False when it has no '='.
   bool addSecret(std::string_view given);

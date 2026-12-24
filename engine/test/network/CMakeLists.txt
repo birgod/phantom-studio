@@ -356,3 +356,27 @@ set_target_properties(PhTuioDeviceTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhTuioDeviceTest)
+
+add_executable(PhShowGroupTest ${CMAKE_CURRENT_SOURCE_DIR}/PhShowGroupTest.cpp)
+
+target_link_libraries(PhShowGroupTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhShowGroupTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhShowGroupTest)
+
+add_executable(PhShowGroupServerTest ${CMAKE_CURRENT_SOURCE_DIR}/PhShowGroupServerTest.cpp)
+
+target_link_libraries(PhShowGroupServerTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhShowGroupServerTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhShowGroupServerTest)

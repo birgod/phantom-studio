@@ -498,6 +498,7 @@ type Core.EngineConfig
   property display: EngineDisplay
   property gpu: EngineGpu
   property gpuValidation: bool
+  property machine: string
   property safeMode: bool
   property sceneThreads: bool
   property userDir: string
@@ -2944,6 +2945,37 @@ type Network.OpenUrlRequest
   constructor()
   property reason: string
   property url: string
+type Network.ShowCondition
+  constructor()
+  property dropped: unsigned long
+  property fps: float
+  property isLate: bool
+  property project: string
+  property scenes: int
+  property targetFps: float
+  property version: string
+type Network.ShowGroupServer : Subsystem
+  method machines() -> List<ShowMachine>
+  method state() -> ShowGroupState
+  method status() -> string
+type Network.ShowGroupSettings : Settings
+  constructor()
+  property leader: string
+  property machine: string
+  property port: int
+  property role: ShowRole
+type Network.ShowMachine
+  constructor()
+  property address: string
+  property clockMs: double
+  property condition: ShowCondition
+  property heardAgo: double
+  property isHere: bool
+  property isPresent: bool
+  property name: string
+  property remark: string
+  property role: ShowRole
+  property roundTripMs: double
 type Network.WebhookDelivery
   constructor()
   property body: string
@@ -4086,12 +4118,14 @@ type Resource.OscQueryResource : DeviceResource
   property variables: List<Ref<VariablesResource>>
   property writable: bool
 type Resource.OutputResource : Resource [abstract]
+  method machineOptions() -> string
   property audioBus: string
   property hdrMasteringDisplay: HdrMasteringDisplay
   property hdrMaxContentLightLevel: float [cd/m2]
   property hdrMaxFrameAverageLightLevel: float [cd/m2]
   property hdrMaxMasteringLuminance: float [cd/m2]
   property hdrMinMasteringLuminance: float [cd/m2]
+  property machine: string
   property occupiesDisplay: bool [readonly]
   property outputColor: OutputColor
   property outputIsHdr: bool [readonly] [transient]
@@ -7564,6 +7598,8 @@ enum SfmMatching: Exhaustive=0 Sequential=1
 enum ShaderMaterialBlendMode: Opaque=0 Transparent=1 Additive=2
 enum ShaderMaterialCullMode: Back=0 Front=1 None=2
 enum Shape2dType: Circle=0 Box=1 Capsule=2 Polygon=3
+enum ShowGroupState: Off=0 Failed=1 Leading=2 Looking=3 Following=4 Alone=5
+enum ShowRole: Off=0 Leader=1 Follower=2
 enum SignalCombType: Feedback=0 Feedforward=1 AllPass=2
 enum SignalDistortionShape: Soft=0 Hard=1 Fold=2 Wrap=3
 enum SignalFilterType: LowPass=0 HighPass=1 BandPass=2 Notch=3 AllPass=4 Peak=5 LowShelf=6 HighShelf=7

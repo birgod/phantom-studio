@@ -1,13 +1,18 @@
 #include "resource/output/PhOutputResource.hpp"
 
+#include "PhEngine.hpp"
 #include "asset/PhAssetMeta.hpp"
+#include "network/PhShowGroupServer.hpp"
+#include "network/PhShowGroupSettings.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/device/PhSensorSourceResource.hpp"
 
 #include <mutex>
+#include <set>
 
 struct PhOutputResource::Impl {
   std::string audioBus;
+  std::string machine;      // under the mutex
   mutable std::mutex mutex; // the device, read by the output thread
   PhRef<PhSensorSourceResource> timecode;
   PhOutputColor outputColor = PhOutputColor::Sdr;
@@ -16,6 +21,34 @@ struct PhOutputResource::Impl {
 
 PhOutputResource::PhOutputResource() : _impl(std::make_unique<Impl>()) {}
 PhOutputResource::~PhOutputResource() = default;
+
+std::string PhOutputResource::machine() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->machine;
+}
+
+void PhOutputResource::setMachine(const std::string &machine) {
+  {
+    std::lock_guard lock(_impl->mutex);
+    if (_impl->machine == machine)
+      return;
+    _impl->machine = machine;
+  }
+  notifyPropertyChanged("machine");
+}
+
+std::string PhOutputResource::machineOptions() const {
+  std::set<std::string> names{phShowMachineName(), machine()};
+  if (const auto *show =
+          PhEngine::instance().findSubsystem<PhShowGroupServer>())
+    for (const PhShowMachine &one : show->machines())
+      names.insert(one.name);
+  std::string options;
+  for (const std::string &name : names)
+    if (!name.empty())
+      options += (options.empty() ? "" : "\n") + name;
+  return options;
+}
 
 void PhOutputResource::setAudioBus(const std::string &bus) {
   if (_impl->audioBus == bus)
@@ -127,6 +160,15 @@ PH_REGISTRATION {
       .typeMeta(PhMeta::Category, "Output")
       .typeMeta(PhMeta::AssetIcon, "device-tv")
       .typeMeta(PhMeta::AssetColor, "#c586c0")
+      .property("machine", &PhOutputResource::machine,
+                &PhOutputResource::setMachine)
+      .meta(PhMeta::Widget, "editableOptions")
+      .meta(PhMeta::OptionsMethod, "machineOptions")
+      .meta(PhMeta::Description,
+            "Where several machines play the show: the one this device is on, "
+            "as that is called in its settings (Show Group > Machine). Empty: "
+            "all of them.")
+      .method("machineOptions", &PhOutputResource::machineOptions)
       .property("audioBus", &PhOutputResource::audioBus,
                 &PhOutputResource::setAudioBus)
       .meta(PhMeta::Widget, "audioBus")

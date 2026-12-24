@@ -11,6 +11,7 @@
 #include "gpu/PhGpuDevice.hpp"
 #include "gpu/PhGpuServer.hpp"
 #include "gpu/PhGpuTexture.hpp"
+#include "network/PhShowGroupSettings.hpp"
 #include "os/PhThread.hpp"
 #include "output/PhCompositeWindow.hpp"
 #include "output/PhDisplayClock.hpp"
@@ -322,6 +323,7 @@ std::vector<LayoutOutput> collectScreens(const PhSceneRuntime &runtime,
 // are open.
 std::vector<LayoutOutput> collectOpenScreens() {
   std::vector<LayoutOutput> out;
+  const std::string here = phShowMachineName();
   auto &scenes = PhEngine::instance().getSubsystem<PhSceneServer>();
   for (const auto &info : scenes.sceneInfos()) {
     if (info.type != PhScene::SceneType::SceneComposite)
@@ -329,8 +331,15 @@ std::vector<LayoutOutput> collectOpenScreens() {
     auto runtime = scenes.findRuntimeForSceneId(info.id);
     if (!runtime)
       continue;
-    for (auto &screen : collectScreens(*runtime, info.id))
+    for (auto &screen : collectScreens(*runtime, info.id)) {
+      // One that is another machine's of the show. A machine with no name
+      // shows them all: it is where the show is made.
+      const auto device = resourceFor(screen.targetId);
+      if (device && !here.empty() && !device->machine().empty() &&
+          device->machine() != here)
+        continue;
       out.push_back(std::move(screen));
+    }
   }
   return out;
 }

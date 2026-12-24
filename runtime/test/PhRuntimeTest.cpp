@@ -10,6 +10,7 @@
 #include <network/PhEndpoint.hpp>
 #include <network/PhHttpClient.hpp>
 #include <network/PhIpAddress.hpp>
+#include <network/PhShowGroup.hpp>
 #include <network/PhTcpListener.hpp>
 #include <os/PhFile.hpp>
 #include <os/PhFilePath.hpp>
@@ -195,6 +196,38 @@ TEST_F(PhRuntimeTest, RunsTheLaunchScenesUntilToldToStop) {
   EXPECT_TRUE(process.interrupt());
   EXPECT_TRUE(waitForLine(process, "PhantomRuntime: stopping", 60s, seen))
       << seen;
+  EXPECT_EQ(exitCode(process), 0) << seen;
+}
+
+TEST_F(PhRuntimeTest, FollowsTheMachineThatLeadsTheShow) {
+  PhShowGroup::Options options;
+  options.role = PhShowRole::Leader;
+  options.name = "Stage";
+  options.passphrase = "swan";
+  PhShowGroup leader(options);
+  makeProject(true);
+  PhProcess process;
+  ASSERT_TRUE(
+      start(process, {PhFilePath::toUtf8(root / "project"), "--machine", "Left",
+                      "--follow", "--secret", "show-group=swan"}));
+  std::string seen;
+  ASSERT_TRUE(waitForLine(process, "following 'Stage'", 120s, seen)) << seen;
+  // It says how it is doing, once its scene plays and its clock is known.
+  PhShowMachine left;
+  const auto until = std::chrono::steady_clock::now() + 60s;
+  while (std::chrono::steady_clock::now() < until &&
+         (left.condition.scenes == 0 || left.condition.fps < 1.0f ||
+          left.clockMs < 0.0)) {
+    std::this_thread::sleep_for(50ms);
+    for (const PhShowMachine &machine : leader.machines())
+      if (machine.name == "Left")
+        left = machine;
+  }
+  EXPECT_EQ(left.condition.project, "Show");
+  EXPECT_EQ(left.condition.scenes, 1);
+  EXPECT_GE(left.clockMs, 0.0);
+  EXPECT_LT(left.clockMs, 5.0);
+  EXPECT_TRUE(process.interrupt());
   EXPECT_EQ(exitCode(process), 0) << seen;
 }
 

@@ -21,6 +21,7 @@
 #include "kinematics/PhKinematicsProvider.hpp"
 #include "ml/PhMlBackend.hpp"
 #include "network/PhNetworkServer.hpp"
+#include "network/PhShowGroupServer.hpp"
 #include "os/PhFilePath.hpp"
 #include "os/PhThread.hpp"
 #include "output/PhMovieRenderServer.hpp"
@@ -239,6 +240,8 @@ bool PhEngine::initialize(const PhEngineConfig &config) {
   registerSubsystem(std::make_unique<PhGraphRunServer>());
   registerSubsystem(std::make_unique<PhOutputServer>());
   registerSubsystem(std::make_unique<PhMovieRenderServer>());
+  // After what it tells the others of.
+  registerSubsystem(std::make_unique<PhShowGroupServer>());
   registerSubsystem(std::make_unique<PhScriptingServer>());
   registerSubsystem(std::make_unique<PhScriptPackageServer>());
   registerSubsystem(std::make_unique<PhAiServer>());
@@ -573,6 +576,7 @@ void PhEngine::update() {
   getSubsystem<PhResourceServer>().keepWithinBudget();
   // Before the scenes, which may want a plugin that was found just now.
   getSubsystem<PhAudioPluginServer>().update();
+  getSubsystem<PhShowGroupServer>().update();
   getSubsystem<PhSceneServer>().updateRuntimes();
   getSubsystem<PhGraphRunServer>().update();
   // Which scene draws with which one's pictures, worked out again whenever a

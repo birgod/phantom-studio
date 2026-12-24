@@ -78,6 +78,13 @@ public:
   // the content was authored at.
   virtual PhVector2i defaultResolution() const { return {1920, 1080}; }
 
+  // The machine of the show this device is on, where several play it
+  // (PhShowGroup): the others leave it alone. Empty: every one has it.
+  std::string machine() const;
+  void setMachine(const std::string &machine);
+  // The names there are, for a dropdown.
+  std::string machineOptions() const;
+
   // Which mix this device carries, for targets that take sound. Empty means
   // the master mix -- what the speakers get.
   //

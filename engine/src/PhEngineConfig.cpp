@@ -66,6 +66,7 @@ PhEngineConfig PhEngineConfig::fromEnvironment() {
     config.gpu = PhEngineGpu::Off;
   config.gpuValidation = variable("PH_GPU_VALIDATION") == "1";
   config.sceneThreads = variable("PH_SCENE_THREADED") != "0";
+  config.machine = variable("PH_MACHINE");
   for (auto &[name, value] : PhEnvironment::all())
     if (name.starts_with(kSecretPrefix))
       config.secrets[std::move(name)] = std::move(value);
@@ -99,6 +100,10 @@ PH_REGISTRATION {
       .meta(PhMeta::Description, "No plugins were loaded at all.")
       .property("disabledPlugins", &PhEngineConfig::disabledPlugins)
       .meta(PhMeta::Description, "Plugins held back for this run.")
+      .property("machine", &PhEngineConfig::machine)
+      .meta(PhMeta::Description,
+            "What this machine is called among those of the show, over its "
+            "settings.")
       .property("display", &PhEngineConfig::display)
       .meta(PhMeta::Description,
             "Auto uses the machine's display, or none when it has none; Off "

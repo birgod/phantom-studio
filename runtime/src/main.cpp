@@ -16,6 +16,14 @@
 //                  [--log-slow-frames]     write the frames that take too
 //                                          long into the log, with what was
 //                                          heaviest in them
+//                  [--machine <name>]      what this machine is called among
+//                                          several that play one show, over
+//                                          its settings (PH_MACHINE too)
+//                  [--lead | --follow]     whether it leads them or follows;
+//                                          their passphrase is the secret
+//                                          show-group
+//                  [--leader <address>]    follow this one, where a leader is
+//                                          not found by itself
 //                  [--headless]            never look for a display
 //                  [--gpu required|optional|off]
 //                                          what to do without a GPU
@@ -117,6 +125,8 @@ void printUsage() {
       "                      [--safe-mode] [--disable-plugin <id>]...\n"
       "                      [--secret <name>=<secret>]...\n"
       "                      [--log-slow-frames]\n"
+      "                      [--machine <name>]\n"
+      "                      [--lead | --follow | --leader <address>]\n"
       "                      [--headless] [--gpu required|optional|off]\n"
       "                      [--export <folder>]\n"
       "                      [--render <file> --duration <seconds>\n"
@@ -222,7 +232,16 @@ bool parse(int argc, char *argv[], Arguments &out) {
       }
     } else if (argument == "--log-slow-frames")
       out.logsSlowFrames = true;
-    else if (argument == "--headless")
+    else if (argument == "--machine" && i + 1 < argc)
+      out.engine.machine = argv[++i];
+    else if (argument == "--lead")
+      out.engine.showRole = PhShowRole::Leader;
+    else if (argument == "--follow")
+      out.engine.showRole = PhShowRole::Follower;
+    else if (argument == "--leader" && i + 1 < argc) {
+      out.engine.showRole = PhShowRole::Follower;
+      out.engine.showLeader = argv[++i];
+    } else if (argument == "--headless")
       out.engine.display = PhEngineDisplay::Off;
     else if (argument == "--gpu" && i + 1 < argc) {
       const std::string mode = argv[++i];

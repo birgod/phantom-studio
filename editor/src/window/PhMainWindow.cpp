@@ -28,6 +28,7 @@
 #include "settings/PhEditorLaunchSettings.hpp"
 #include "settings/PhEditorUiState.hpp"
 #include "settings/PhSettingsDialog.hpp"
+#include "showgroup/PhShowGroupModel.hpp"
 #include "statusbar/PhStatusBarModel.hpp"
 #include "statusbar/PhStatusBarSettings.hpp"
 #include "theme/PhTheme.hpp"
@@ -316,6 +317,8 @@ QString panelIconName(const QString &key) {
     return "sitemap";
   if (key == "performance")
     return "activity";
+  if (key == "showGroup")
+    return "network";
   if (key == "packages")
     return "package";
   return {};
@@ -965,6 +968,13 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
                   {{"performanceModel", _performanceModel}},
                   besidePanel(kLogPanel, DockArea::Center));
   _performanceModel->follow(performancePanel->widget());
+  auto *showGroupModel = new PhShowGroupModel(this);
+  DockPanel *showGroupPanel =
+      createPanel(QStringLiteral("showGroup"), tr("Show Group"),
+                  "qrc:/src/showgroup/ShowGroupPanel.qml",
+                  {{"showGroupModel", showGroupModel}},
+                  besidePanel(kLogPanel, DockArea::Center));
+  showGroupModel->follow(showGroupPanel->widget());
 
   // Script files edited outside the editor. A second is well under the
   // "did it take?" threshold and costs a stat per watched file.
