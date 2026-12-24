@@ -88,6 +88,14 @@ public:
     std::lock_guard lock(_mutex);
     return _published;
   }
+  // What it keeps, by topic.
+  std::map<std::string, std::string> retained() const {
+    std::lock_guard lock(_mutex);
+    std::map<std::string, std::string> all;
+    for (const auto &[topic, message] : _retained)
+      all[topic] = message.payload;
+    return all;
+  }
   std::vector<PhMqttMessage> publishedTo(const std::string &topic) const {
     auto all = published();
     std::erase_if(all, [&](const auto &m) { return m.topic != topic; });

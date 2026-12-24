@@ -1,9 +1,13 @@
 #include <graph/PhGraphPort.hpp>
 #include <graph/PhGraphValue.hpp>
+#include <graph/PhNumericValue.hpp>
+#include <resource/control/PhVariablesResource.hpp>
 #include <settings/PhCredentialSettings.hpp>
 #include <settings/PhSettingsServer.hpp>
 #include "PhFakeMqttBroker.hpp"
 #include "PhMqttConnectionResource.hpp"
+#include "PhMqttHomeDevice.hpp"
+#include "PhMqttHomeDeviceNode.hpp"
 #include "PhMqttNodes.hpp"
 #include "PhMqttPacket.hpp"
 #include "PhTestCertificates.hpp"
@@ -640,4 +644,318 @@ TEST_F(MqttFixture, ThePublishNodeTellsChangesAndWhatItIsAsked) {
                                         {"level", R"({"a":[1,2]})", 0, false},
                                         {"other", "asked", 0, true}}));
   node.stopNode();
+}
+
+// ── Home Assistant ─────────────────────────────────────────────────────────
+
+namespace {
+
+PhArchive json(const std::string &text) { return PhArchive::fromJson(text); }
+
+struct HomeDeviceFixture : MqttFixture {
+  std::shared_ptr<PhVariablesResource> show =
+      std::make_shared<PhVariablesResource>();
+  std::unique_ptr<PhMqttHomeDeviceNode> node;
+  const std::string config = "homeassistant/device/stage/config";
+
+  void SetUp() override {
+    MqttFixture::SetUp();
+    show->setName("Show");
+    show->setVariables({"level (number 0..1) = 0.5", "live (bool)",
+                        "scene (text) = \"intro\"",
+                        "tint (color) = [1, 0.5, 0, 0.8]"});
+    connection->setClientId("test");
+    makeNode();
+  }
+  void TearDown() override {
+    if (node)
+      node->stopNode();
+    node.reset();
+    MqttFixture::TearDown();
+  }
+
+  void makeNode() {
+    node = std::make_unique<PhMqttHomeDeviceNode>();
+    node->setConnection(PhRef<PhMqttConnectionResource>(connection));
+    node->setVariables({show});
+    node->setDeviceId("stage");
+    node->setInterval(0.1f);
+  }
+  bool until(const std::function<bool()> &is) {
+    return eventually([&] {
+      node->process();
+      return is();
+    });
+  }
+  std::string error() const {
+    return node->findOutput("error")->value().toString();
+  }
+  // Playing, and all told.
+  void play() {
+    node->startNode();
+    ASSERT_TRUE(until([&] { return kept("available") == "online"; }))
+        << error();
+  }
+
+  std::string keyOf(const std::string &variable, const char *platform) const {
+    return phMqttHomeId(show->id()) + "_" + variable + "_" + platform;
+  }
+  // What the broker keeps of the device's.
+  std::string kept(const std::string &topic) const {
+    const auto all = broker.retained();
+    const auto it = all.find("phantom/stage/" + topic);
+    return it == all.end() ? "" : it->second;
+  }
+  PhArchive components() const {
+    const auto all = broker.retained();
+    const auto it = all.find(config);
+    return it == all.end() ? PhArchive() : json(it->second)["components"];
+  }
+  void set(const std::string &key, const std::string &payload,
+           bool retain = false) {
+    broker.publish({"phantom/stage/" + key + "/set", payload, 0, retain});
+  }
+};
+
+} // namespace
+
+TEST_F(HomeDeviceFixture, EachVariableIsAnEntityOfItsKind) {
+  show->setVariables({"level (number 0..1) = 0.5", "free (number)",
+                      "live (bool)", "scene (text)", "tint (color)",
+                      "at (vec2)", "what (json)", "明 るさ (number 0..255)"});
+  std::vector<std::string> kinds;
+  for (const auto &e : phMqttHomeEntities({show}, true))
+    kinds.push_back(e.platform);
+  EXPECT_EQ(kinds, (Texts{"number", "number", "switch", "text", "light",
+                          "sensor", "number"}));
+  kinds.clear();
+  for (const auto &e : phMqttHomeEntities({show, show}, false)) {
+    kinds.push_back(e.platform);
+    EXPECT_FALSE(e.config("d").has("command_topic"));
+  }
+  EXPECT_EQ(kinds, (Texts{"sensor", "sensor", "binary_sensor", "sensor",
+                          "sensor", "sensor", "sensor"}))
+      << "each once";
+
+  const auto all = phMqttHomeEntities({show}, true);
+  const PhArchive level = all[0].config("d");
+  EXPECT_EQ(level.value("unique_id", ""), "d_" + all[0].key);
+  EXPECT_EQ(level.value("state_topic", ""), "phantom/d/" + all[0].key);
+  EXPECT_EQ(level.value("command_topic", ""),
+            "phantom/d/" + all[0].key + "/set");
+  EXPECT_DOUBLE_EQ(level.value("min", -1.0), 0.0);
+  EXPECT_DOUBLE_EQ(level.value("max", -1.0), 1.0);
+  EXPECT_DOUBLE_EQ(level.value("step", -1.0), 0.01);
+  EXPECT_LT(all[1].config("d").value("min", 0.0), -1e9);
+  EXPECT_DOUBLE_EQ(all.back().config("d").value("step", 0.0), 1.0);
+  EXPECT_EQ(all.back().config("d").value("name", ""), "明 るさ");
+  EXPECT_EQ(all.back().key, phMqttHomeId(all.back().key)) << "ids are ASCII";
+}
+
+TEST_F(HomeDeviceFixture, ValuesAreWrittenAndReadAsHomeAssistantHasThem) {
+  const auto all = phMqttHomeEntities({show}, true);
+  std::array<double, 3> lit{1.0, 1.0, 1.0};
+  const auto is = [&](size_t i) { return json(all[i].state(lit)); };
+  const auto tint = [&] { return phValueJson(show->current()); };
+  EXPECT_EQ(is(0), json(R"({"value": 0.5})"));
+  EXPECT_EQ(is(1), json(R"({"value": "OFF"})"));
+  EXPECT_EQ(is(2), json(R"({"value": "intro"})"));
+  EXPECT_EQ(is(3), json(R"({"state": "ON", "color_mode": "rgb",
+                            "brightness": 255,
+                            "color": {"r": 255, "g": 128, "b": 0}})"));
+
+  all[0].take("0.25", lit);
+  all[1].take("ON", lit);
+  all[2].take("", lit);
+  EXPECT_EQ(is(0), json(R"({"value": 0.25})"));
+  EXPECT_EQ(is(1), json(R"({"value": "ON"})"));
+  EXPECT_EQ(is(2), json(R"({"value": ""})"));
+  all[0].take("7", lit);
+  EXPECT_EQ(is(0), json(R"({"value": 1.0})")) << "as far as it goes";
+
+  // Off, and on again as it was.
+  all[3].take(R"({"state": "OFF"})", lit);
+  EXPECT_EQ(is(3), json(R"({"state": "OFF"})"));
+  all[3].take(R"({"state": "ON"})", lit);
+  EXPECT_EQ(is(3)["color"], json(R"({"r": 255, "g": 128, "b": 0})")) << tint();
+  all[3].take(R"({"state": "ON", "brightness": 51})", lit);
+  EXPECT_EQ(is(3)["brightness"].asInt(), 51);
+  EXPECT_EQ(is(3)["color"], json(R"({"r": 255, "g": 128, "b": 0})")) << tint();
+  all[3].take(R"({"state": "ON", "color": {"r": 0, "g": 0, "b": 255}})", lit);
+  EXPECT_EQ(is(3)["brightness"].asInt(), 51);
+  EXPECT_EQ(is(3)["color"], json(R"({"r": 0, "g": 0, "b": 255})")) << tint();
+  EXPECT_FLOAT_EQ(PhNumericValue::from(show->value("tint"))->numbers[3], 0.8f)
+      << "nothing was said of it";
+  all[3].take(R"({"state": "OFF", "transition": 60})", lit);
+  EXPECT_TRUE(show->isFading("tint"));
+
+  for (const auto &[i, bad] : std::vector<std::pair<size_t, const char *>>{
+           {0, ""}, {0, "1x"}, {0, "nan"}, {1, "on"}, {3, "ON"}, {3, "{}"}})
+    EXPECT_THROW(all[i].take(bad, lit), std::invalid_argument) << bad;
+
+  std::string text;
+  for (int i = 0; i < 300; ++i)
+    text += "長";
+  show->setValue("scene", PhVariant(text));
+  EXPECT_EQ(is(2)["value"].asString(), text.substr(0, 254 * 3) + "…");
+}
+
+TEST_F(HomeDeviceFixture, IsToldAndSet) {
+  connect();
+  play();
+  const std::string level = keyOf("level", "number");
+  const PhArchive about = json(broker.retained().at(config));
+  EXPECT_EQ(about["device"], json(R"({"identifiers": ["stage"],
+                                      "name": "PhantomStudio"})"));
+  EXPECT_TRUE(about.has("origin"));
+  EXPECT_EQ(components().size(), 4u);
+  EXPECT_EQ(kept(level), R"({"value":0.5})");
+  EXPECT_EQ(error(), "");
+  EXPECT_TRUE(node->findOutput("connected")->value().toBool());
+  ASSERT_TRUE(hasSubscribed("phantom/stage/+/set"));
+
+  set(level, "0.75");
+  EXPECT_TRUE(until([&] { return kept(level) == R"({"value":0.75})"; }));
+  EXPECT_DOUBLE_EQ(show->value("level").toReal(), 0.75);
+  set(level, "no number"); // is left
+  show->setValue("live", PhVariant(true));
+  EXPECT_TRUE(until(
+      [&] { return kept(keyOf("live", "switch")) == R"({"value":"ON"})"; }));
+  EXPECT_DOUBLE_EQ(show->value("level").toReal(), 0.75);
+
+  node->stopNode();
+  EXPECT_TRUE(eventually([&] { return kept("available") == "offline"; }));
+  EXPECT_EQ(components().size(), 4u) << "it is known, but not there";
+}
+
+// A command somebody had the broker keep would be done again at each start.
+TEST_F(HomeDeviceFixture, WhatWasKeptIsNoCommand) {
+  set(keyOf("level", "number"), "0.1", true);
+  connect();
+  play();
+  ASSERT_TRUE(hasSubscribed("phantom/stage/+/set"));
+  std::this_thread::sleep_for(100ms);
+  node->process();
+  EXPECT_DOUBLE_EQ(show->value("level").toReal(), 0.5);
+}
+
+TEST_F(HomeDeviceFixture, OnlyShownItIsNotSet) {
+  node->setWritable(false);
+  connect();
+  play();
+  const PhArchive all = components();
+  for (const auto &[key, about] : all.members())
+    EXPECT_FALSE(about.has("command_topic")) << key;
+  ASSERT_TRUE(hasSubscribed("phantom/stage/+/set"));
+  set(keyOf("level", "sensor"), "0.1");
+  std::this_thread::sleep_for(100ms);
+  node->process();
+  EXPECT_DOUBLE_EQ(show->value("level").toReal(), 0.5);
+}
+
+TEST_F(HomeDeviceFixture, AValueThatKeepsChangingIsToldNowAndThen) {
+  connect();
+  play();
+  const std::string topic = "phantom/stage/" + keyOf("level", "number");
+  const size_t before = broker.publishedTo(topic).size();
+  const auto end = Clock::now() + 1s;
+  for (int i = 0; Clock::now() < end; ++i) {
+    show->setValue("level", PhVariant((i % 100) / 100.0));
+    node->process();
+    std::this_thread::sleep_for(5ms);
+  }
+  show->setValue("level", PhVariant(0.123));
+  EXPECT_TRUE(until([&] {
+    return kept(keyOf("level", "number")) == R"({"value":0.123})";
+  })) << "the last one comes through";
+  const size_t told = broker.publishedTo(topic).size() - before;
+  EXPECT_GE(told, 5u);
+  EXPECT_LE(told, 13u);
+
+  // A fade ends where it is to end.
+  show->fadeTo("level", PhVariant(0.9), 0.3);
+  EXPECT_TRUE(until(
+      [&] { return kept(keyOf("level", "number")) == R"({"value":0.9})"; }));
+}
+
+TEST_F(HomeDeviceFixture, AVariableThatIsGoneIsTakenBack) {
+  connect();
+  play();
+  const std::string scene = keyOf("scene", "text");
+  show->setVariables({"level (number 0..1) = 0.5", "live (number)"});
+  ASSERT_TRUE(until([&] { return components().size() == 2; }));
+  EXPECT_EQ(kept(scene), "");
+  // Named with its kind alone before it is left out.
+  const auto told = broker.publishedTo(config);
+  ASSERT_GE(told.size(), 3u);
+  const PhArchive last = json(told[told.size() - 2].payload)["components"];
+  EXPECT_EQ(last[scene], json(R"({"platform": "text"})"));
+  EXPECT_EQ(last[keyOf("live", "switch")], json(R"({"platform": "switch"})"));
+  EXPECT_TRUE(last.has(keyOf("live", "number")));
+}
+
+// The broker remembers what this program does not.
+TEST_F(HomeDeviceFixture, WhatAnEarlierRunHadIsTakenBack) {
+  connect();
+  play();
+  node->stopNode();
+  show->setVariables({"level (number 0..1) = 0.5"});
+  makeNode();
+  node->startNode();
+  EXPECT_TRUE(until([&] {
+    return kept("available") == "online" && components().size() == 1 &&
+           kept(keyOf("scene", "text")).empty();
+  }));
+  const auto count = broker.publishedTo(config).size();
+  std::this_thread::sleep_for(100ms);
+  node->process();
+  EXPECT_EQ(broker.publishedTo(config).size(), count) << "it settles";
+}
+
+TEST_F(HomeDeviceFixture, WhoLosesItIsToldSoAndThenAgainOfAll) {
+  connect();
+  play();
+  const PhArchive about = json(broker.retained().at(config));
+  EXPECT_EQ(about.value("availability_mode", ""), "all");
+  EXPECT_EQ(about["availability"][1].value("topic", ""),
+            "phantom/stage/connected");
+  EXPECT_TRUE(until([&] { return kept("connected") == "online"; }));
+  const size_t before = broker.publishedTo(config).size();
+  broker.dropClients();
+  EXPECT_TRUE(eventually([&] { return kept("connected") == "offline"; }));
+  show->setValue("level", PhVariant(0.9)); // meanwhile
+  EXPECT_TRUE(until([&] {
+    return kept("connected") == "online" &&
+           broker.publishedTo(config).size() > before &&
+           kept(keyOf("level", "number")) == R"({"value":0.9})";
+  }));
+}
+
+// The connection has a word of its own for that already.
+TEST_F(HomeDeviceFixture, TheConnectionsWillIsTheDevices) {
+  connection->setWillTopic("studio/state");
+  connection->setOnlinePayload("here");
+  connect();
+  play();
+  const auto about = [&] { return json(broker.retained().at(config)); };
+  EXPECT_EQ(about()["availability"][1],
+            json(R"({"topic": "studio/state", "payload_available": "here",
+                     "payload_not_available": "offline"})"));
+  connection->setWillRetain(false); // whoever comes later cannot tell
+  EXPECT_TRUE(until([&] { return about()["availability"].size() == 1; }));
+}
+
+TEST_F(HomeDeviceFixture, ItSaysWhatItNeeds) {
+  PhMqttHomeDeviceNode alone;
+  alone.startNode();
+  alone.process();
+  EXPECT_NE(alone.findOutput("error")->value().toString(), "");
+  alone.stopNode();
+  connect();
+  node->setVariables({});
+  node->startNode();
+  node->process();
+  EXPECT_EQ(error(), "There is no variable to show.");
+  std::this_thread::sleep_for(100ms);
+  EXPECT_TRUE(broker.publishedTo(config).empty());
 }

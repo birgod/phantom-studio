@@ -71,6 +71,21 @@ public:
   // when there is no such reason.
   std::string filterError(const std::string &filter) const;
 
+  // Rises with each connection that is made; 0 while there is none. What was
+  // retained may be gone with another: a broker need not keep it for good.
+  uint64_t connectionNumber() const;
+  // Where others can tell whether this program is connected, for one that has
+  // something there of its own to be told of: willTopic, or `topic` (which the
+  // first to ask decides, and which connects again) when none is given. No
+  // topic when the settings are such that it cannot be told.
+  struct Presence {
+    std::string topic;
+    std::string online;
+    std::string offline;
+    bool operator==(const Presence &) const = default;
+  };
+  Presence keepPresence(const std::string &topic);
+
   // Tries again at once, also after the login was refused.
   void reconnect();
 

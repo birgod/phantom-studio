@@ -1,6 +1,8 @@
 add_executable(PhantomMQTTTest
     ${CMAKE_CURRENT_SOURCE_DIR}/PhantomMQTTTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhMqttConnectionResource.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhMqttHomeDevice.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhMqttHomeDeviceNode.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhMqttNodes.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhMqttPacket.cpp
 )

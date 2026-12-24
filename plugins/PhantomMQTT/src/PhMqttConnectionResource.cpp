@@ -96,6 +96,8 @@ struct PhMqttConnectionResource::Impl {
   PhTlsStream *opening = nullptr; // to be interrupted by a stop
 
   bool connected = false;
+  uint64_t connections = 0; // made so far
+  std::string ownWillTopic; // keepPresence(), while the settings have none
   std::deque<PhMqttMessage> queue;
   std::deque<Unanswered> unanswered;
   uint16_t lastId = 0;
@@ -306,6 +308,7 @@ public:
     {
       std::lock_guard lock(_impl->mutex);
       _impl->connected = true;
+      ++_impl->connections;
       _impl->subscribed.clear();
       _impl->subscribing.clear();
       _impl->refused.clear();
@@ -625,6 +628,13 @@ PhMqttConnectionResource::openDriver(std::string &why) {
   {
     std::lock_guard lock(_impl->mutex);
     s = _impl->settings;
+    if (s.willTopic.empty() && !_impl->ownWillTopic.empty()) {
+      const Impl::Settings usual;
+      s.willTopic = _impl->ownWillTopic;
+      s.willPayload = usual.willPayload;
+      s.onlinePayload = usual.onlinePayload;
+      s.willRetain = true;
+    }
   }
   const auto needs = [&](const std::string &step) {
     statusReporter().info(step);
@@ -730,6 +740,31 @@ PhMqttConnectionResource::openDriver(std::string &why) {
       _impl, statusReporter(), std::move(stream), "Connected to " + what,
       std::chrono::seconds(hello.keepAlive), (answer->body[0] & 1) != 0,
       std::move(online), std::move(offline));
+}
+
+uint64_t PhMqttConnectionResource::connectionNumber() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->connected ? _impl->connections : 0;
+}
+
+PhMqttConnectionResource::Presence
+PhMqttConnectionResource::keepPresence(const std::string &topic) {
+  {
+    std::lock_guard lock(_impl->mutex);
+    const Impl::Settings &s = _impl->settings;
+    if (!s.willTopic.empty())
+      // One that is not retained, or never says it is there, tells nothing to
+      // who asks later.
+      return s.willRetain && !s.onlinePayload.empty()
+                 ? Presence{s.willTopic, s.onlinePayload, s.willPayload}
+                 : Presence{};
+    const Impl::Settings usual;
+    if (!_impl->ownWillTopic.empty())
+      return {_impl->ownWillTopic, usual.onlinePayload, usual.willPayload};
+    _impl->ownWillTopic = topic;
+  }
+  reconnect();
+  return keepPresence(topic);
 }
 
 std::chrono::milliseconds PhMqttConnectionResource::retryInterval() const {
