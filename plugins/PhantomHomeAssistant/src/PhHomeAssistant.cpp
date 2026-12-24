@@ -205,3 +205,16 @@ PhHomeAssistantAddress phHomeAssistantAddress(std::string_view url) {
           (isEncrypted ? "wss://" : "ws://") + text + "/api/websocket",
           isEncrypted};
 }
+
+std::string phHomeAssistantUrl(const PhMdnsFound &found) {
+  // Its address at home is empty when it does not know; the last is what older
+  // ones say, and may be the one from outside.
+  for (const char *key : {"internal_url", "base_url"})
+    if (const auto address = phHomeAssistantAddress(found.value(key));
+        !address.origin.empty())
+      return address.origin;
+  if (!found.address.isValid() || found.port == 0)
+    return {};
+  return "http://" + found.address.toString() + ":" +
+         std::to_string(found.port);
+}

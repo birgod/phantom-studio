@@ -124,6 +124,21 @@ TEST(PhHomeAssistant, AnAddressIsReadAsABrowserHasIt) {
   EXPECT_EQ(phHomeAssistantAddress("https://a/b").origin, "https://a");
 }
 
+TEST(PhHomeAssistant, OneThatIsFoundSaysWhereItIs) {
+  PhMdnsFound found{"Home",
+                    "home.local",
+                    *PhIpAddress::fromString("192.168.1.10"),
+                    8123,
+                    {"internal_url=https://ha.example:8443/", "base_url=x"}};
+  EXPECT_EQ(phHomeAssistantUrl(found), "https://ha.example:8443");
+  found.text = {"internal_url=", "base_url=http://10.0.0.2:8123"};
+  EXPECT_EQ(phHomeAssistantUrl(found), "http://10.0.0.2:8123");
+  found.text = {"internal_url=ftp://a b", "base_url="};
+  EXPECT_EQ(phHomeAssistantUrl(found), "http://192.168.1.10:8123");
+  found.port = 0;
+  EXPECT_EQ(phHomeAssistantUrl(found), "");
+}
+
 TEST(PhHomeAssistant, AStateIsWhatItMeans) {
   EXPECT_EQ(state("switch.fan", "on").value(), PhArchive(true));
   EXPECT_EQ(state("binary_sensor.door", "off").value(), PhArchive(false));
@@ -236,6 +251,37 @@ TEST_F(HomeFixture, WhatThereIsIsOffered) {
   EXPECT_EQ(home->serverVersion(), "2026.12.3");
   EXPECT_NE(said().find("2026.12.3, not encrypted"), std::string::npos)
       << said();
+}
+
+TEST_F(HomeFixture, OthersOnTheNetworkAreOffered) {
+  // On the loopback only: a test is nobody else's business.
+  const PhIpAddress loopback = PhIpAddress::loopback();
+  PhMdnsAdvertiser one({{"My\nHome",
+                         "_home-assistant._tcp",
+                         8123,
+                         {"internal_url=http://10.1.2.3:8123"}}},
+                       loopback);
+  if (!eventually([&] { return one.isAnnounced(); }))
+    GTEST_SKIP() << "no multicast on the loopback here";
+  std::this_thread::sleep_for(50ms);
+  if (phMdnsFind("_home-assistant._tcp", 300ms, {}, loopback).empty())
+    GTEST_SKIP() << "no multicast on the loopback here";
+  home->setTestNetwork(loopback);
+  const auto before = Clock::now();
+  EXPECT_EQ(home->urlOptions(), "") << "nobody waits for it";
+  EXPECT_LT(Clock::now() - before, 500ms);
+  EXPECT_TRUE(eventually([&] {
+    return home->urlOptions() ==
+           "http://10.1.2.3:8123\tMy Home (http://10.1.2.3:8123)\n";
+  })) << home->urlOptions();
+
+  // One that goes while it looks does not wait for it.
+  auto other = std::make_shared<PhHomeAssistantResource>();
+  other->setTestNetwork(loopback);
+  other->urlOptions();
+  const auto leaving = Clock::now();
+  other.reset();
+  EXPECT_LT(Clock::now() - leaving, 500ms);
 }
 
 TEST_F(HomeFixture, EveryChangeIsHeardInOrder) {

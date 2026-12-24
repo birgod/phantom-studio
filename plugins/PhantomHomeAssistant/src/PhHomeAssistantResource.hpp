@@ -50,6 +50,9 @@ public:
   // As a browser has it: http://192.168.1.10:8123.
   std::string url() const;
   void setUrl(const std::string &url);
+  // Those found on the network so far, as "url\tname" lines, and a look for
+  // more, which takes a second: the url is said to change when there are.
+  std::string urlOptions() const;
   // The name of its access token among this machine's secrets.
   std::string credential() const;
   void setCredential(const std::string &credential);
@@ -104,6 +107,8 @@ public:
   // is there, and then to answer.
   void setTestPace(std::chrono::milliseconds quiet,
                    std::chrono::milliseconds answer);
+  // Testing: the address of the one network to look for others on.
+  void setTestNetwork(const PhIpAddress &only);
 
 protected:
   std::unique_ptr<Driver> openDriver(std::string &why) override;
@@ -112,7 +117,9 @@ protected:
   void onDisable() override;
 
 private:
+  struct Search;
   std::shared_ptr<Impl> _impl;
+  std::unique_ptr<Search> _search;
 };
 
 class PhHomeAssistantListener {

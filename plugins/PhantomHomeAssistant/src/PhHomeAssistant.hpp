@@ -1,5 +1,6 @@
 #pragma once
 
+#include <network/PhMdns.hpp>
 #include <serialization/PhArchive.hpp>
 
 #include <map>
@@ -70,3 +71,5 @@ struct PhHomeAssistantAddress {
 };
 // Empty strings for what is no address.
 PhHomeAssistantAddress phHomeAssistantAddress(std::string_view url);
+// Where one that was found on the network says it is; empty for what is none.
+std::string phHomeAssistantUrl(const PhMdnsFound &found);

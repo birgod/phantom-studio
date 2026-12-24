@@ -1,9 +1,11 @@
 #include "PhHomeAssistantResource.hpp"
 
+#include <PhEngine.hpp>
 #include <asset/PhAssetMeta.hpp>
 #include <core/PhLog.hpp>
 #include <core/PhString.hpp>
 #include <graph/PhGraphValue.hpp>
+#include <network/PhMdns.hpp>
 #include <network/PhRetry.hpp>
 #include <network/PhWebSocket.hpp>
 #include <os/PhFilePath.hpp>
@@ -41,6 +43,9 @@ constexpr auto kLasted = 10s;
 // As it starts, Home Assistant adds its actions by the hundred: they are asked
 // for once that is over.
 constexpr auto kSettled = 2s;
+// How long others are looked for, and how soon again.
+constexpr auto kSearch = 1s;
+constexpr auto kSearchAgain = 5s;
 constexpr size_t kMostWaiting = 1000; // messages to send
 constexpr size_t kInboxLimit = 1000;  // news to take
 // A home of thousands of entities takes a few MB to describe.
@@ -514,12 +519,73 @@ bool PhHomeAssistantResource::callAction(const std::string &action,
   return false;
 }
 
+// ── Finding one ────────────────────────────────────────────────────────────
+
+struct PhHomeAssistantResource::Search {
+  // Whom to tell on the engine's thread, by when it may be gone.
+  struct Owner {
+    std::mutex mutex;
+    PhHomeAssistantResource *resource = nullptr;
+  };
+  const std::shared_ptr<Owner> owner = std::make_shared<Owner>();
+
+  std::mutex mutex;
+  std::string options;
+  PhIpAddress only;
+  bool isOn = false;
+  Clock::time_point nextAt;
+  std::jthread thread; // last: it uses the others
+};
+
+std::string PhHomeAssistantResource::urlOptions() const {
+  Search &search = *_search;
+  std::lock_guard lock(search.mutex);
+  if (!search.isOn && Clock::now() >= search.nextAt) {
+    search.isOn = true;
+    search.thread =
+        std::jthread([&search, only = search.only](std::stop_token stop) {
+          std::string options;
+          for (const PhMdnsFound &found :
+               phMdnsFind("_home-assistant._tcp", kSearch, stop, only))
+            if (const std::string url = phHomeAssistantUrl(found); !url.empty())
+              options += optionLine(url, found.name);
+          std::lock_guard lock(search.mutex);
+          search.isOn = false;
+          search.nextAt = Clock::now() + kSearchAgain;
+          if (stop.stop_requested() || search.options == options)
+            return;
+          search.options = std::move(options);
+          // The panel that shows the choices asks for them again.
+          PhEngine::instance().post([owner = search.owner] {
+            std::lock_guard lock(owner->mutex);
+            if (owner->resource)
+              owner->resource->notifyPropertyChanged("url");
+          });
+        });
+  }
+  return search.options;
+}
+
+void PhHomeAssistantResource::setTestNetwork(const PhIpAddress &only) {
+  std::lock_guard lock(_search->mutex);
+  _search->only = only;
+}
+
 // ── The connection ─────────────────────────────────────────────────────────
 
 PhHomeAssistantResource::PhHomeAssistantResource()
-    : _impl(std::make_shared<Impl>()) {}
+    : _impl(std::make_shared<Impl>()), _search(std::make_unique<Search>()) {
+  _search->owner->resource = this;
+}
 
-PhHomeAssistantResource::~PhHomeAssistantResource() { stopDriver(); }
+PhHomeAssistantResource::~PhHomeAssistantResource() {
+  {
+    std::lock_guard lock(_search->owner->mutex);
+    _search->owner->resource = nullptr;
+  }
+  _search.reset();
+  stopDriver();
+}
 
 std::unique_ptr<PhDeviceResource::Driver>
 PhHomeAssistantResource::openDriver(std::string &why) {
@@ -719,7 +785,10 @@ PH_REGISTRATION {
       .property("url", &R::url, &R::setUrl)
       .meta(PhMeta::Label, "URL")
       .meta(PhMeta::Description,
-            "Where it is, as a browser has it: http://192.168.1.10:8123.")
+            "Where it is, as a browser has it: http://192.168.1.10:8123. Those "
+            "on the same network are found by themselves.")
+      .meta(PhMeta::OptionsMethod, "urlOptions")
+      .meta(PhMeta::Widget, "editableOptions")
       .property("credential", &R::credential, &R::setCredential)
       .meta(PhMeta::Description,
             "The name of the secret with a long-lived access token, which this "
@@ -758,6 +827,8 @@ PH_REGISTRATION {
             "What an entity is now, such as \"sensor.hall_temperature\": a "
             "number, true or false, or a text; or one of its attributes, when "
             "that is not empty.")
+      .method("urlOptions", &R::urlOptions)
+      .meta(PhMeta::ReadOnly)
       .method("reconnect", &R::reconnect)
       .meta(PhMeta::Description,
             "Connects again now, also after a refused token.");

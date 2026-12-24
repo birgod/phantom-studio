@@ -6,7 +6,7 @@ The devices of a home that [Home Assistant](https://www.home-assistant.io/) look
 
 1. In Home Assistant, open your profile, **Security**, and create a **long-lived access token**.
 2. Put the token among this machine's credentials (Settings > Credentials, or `--secret name=...`).
-3. Make a **Home Assistant** asset. Give its **URL** as a browser has it (`http://192.168.1.10:8123`), and in **Credential** the name of the secret: the token itself is never saved with the project.
+3. Make a **Home Assistant** asset. Choose its **URL** from the list, which has those on the same network a second after the asset is selected, or type it as a browser has it (`http://192.168.1.10:8123`), and give in **Credential** the name of the secret: the token itself is never saved with the project.
 
 All nodes that name the asset share its connection, which is made again when it is lost. Entities and actions are offered by name once it is connected.
 
@@ -38,7 +38,7 @@ Home Assistant's own [Model Context Protocol Server](https://www.home-assistant.
 
 - Home Assistant 2022.4 or later.
 - Not events, cameras, history, or areas and labels as targets. An area can be named in **Data** (`{"area_id": "hall"}`).
-- Finding Home Assistant on the network, and signing in with a browser.
+- Not signing in with a browser. One on another network is not found by itself.
 
 ## Build
 
