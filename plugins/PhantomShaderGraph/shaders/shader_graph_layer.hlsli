@@ -836,6 +836,8 @@ float4 phGraphPictureMosaic(Picture picture, float2 uv, float count,
     return float4(lerp(small.rgb, colored, saturate(tint)), whole.a);
 }
 
+#include "shader_graph_fluid.hlsli"
+
 // ── What the graph comes to ──────────────────────────────────────────────────
 
 // Tinted and faded as any layer is (sprite.frag.hlsl).

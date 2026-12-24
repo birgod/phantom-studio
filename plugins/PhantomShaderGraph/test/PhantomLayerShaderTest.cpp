@@ -36,6 +36,7 @@
 #include "PhShaderColorNodes.hpp"
 #include "PhShaderCompositingNodes.hpp"
 #include "PhShaderEffectNodes.hpp"
+#include "PhShaderFluidNodes.hpp"
 #include "PhShaderGraphTesting.hpp"
 #include "PhShaderHistoryNodes.hpp"
 #include "PhShaderInputNodes.hpp"
@@ -107,7 +108,8 @@ TEST(PhLayerShaderNodes, AreThoseOfTheGraphsKind) {
         "ShaderFlowNode",         "ShaderDirectionalBlurNode",
         "ShaderRadialBlurNode",   "ShaderTiltShiftNode",
         "ShaderPosterizeNode",    "ShaderPictureMosaicNode",
-        "ShaderDelayNode",        "ShaderSlitScanNode"}) {
+        "ShaderDelayNode",        "ShaderSlitScanNode",
+        "ShaderFluidNode",        "ShaderCarryNode"}) {
     EXPECT_TRUE(isOffered(layer.graph, layers)) << layers;
     EXPECT_FALSE(isOffered(surface.graph, layers)) << layers;
   }
@@ -3352,4 +3354,164 @@ TEST_F(PhLayerShaderRender, HistoriesAreKeptWithTheShader) {
   for (size_t i = 0; i < again->program()->passes.size(); ++i)
     EXPECT_EQ(again->program()->passes[i].reads,
               graph->program()->passes[i].reads);
+}
+
+// ── A fluid ──────────────────────────────────────────────────────────────────
+
+// From two cells in the height of a large picture down to its own grid, however
+// fine that is, and within the passes a graph may have.
+TEST(PhLayerShaderWriter, AFluidGoesFromCoarseToFine) {
+  for (const auto resolution :
+       {PhShaderResolution::Full, PhShaderResolution::Half,
+        PhShaderResolution::Quarter, PhShaderResolution::Eighth}) {
+    LayerDrawing drawing;
+    auto *fluid = drawing.add<PhShaderFluidNode>();
+    fluid->setResolution(resolution);
+    auto *carry = drawing.add<PhShaderCarryNode>();
+    drawing.wire(fluid, "flow", carry, "flow");
+    showOf(drawing, carry);
+    const auto source = written(drawing);
+    ASSERT_TRUE(source.issues.empty()) << text(source.issues);
+    const auto &passes = source.program.passes;
+    EXPECT_LE(passes.size(), 20u);
+    EXPECT_EQ(std::ranges::count(passes, true, &PhShaderGraphPass::kept), 3)
+        << "the picture, the fluid and what it carries";
+    std::vector<int> grids;
+    for (const PhShaderGraphPass &pass : passes)
+      if (pass.data)
+        grids.push_back(pass.divisor);
+    const int own = static_cast<int>(resolution);
+    ASSERT_GT(grids.size(), 4u);
+    EXPECT_EQ(grids[3], 1024) << "after the stir, the error and its sum";
+    for (size_t i = 4; i + 1 < grids.size(); ++i)
+      EXPECT_EQ(grids[i], grids[i - 1] / 2);
+    EXPECT_EQ(grids[grids.size() - 2], own);
+    EXPECT_EQ(grids.back(), own);
+  }
+}
+
+namespace {
+
+// White where `white` says so and see-through elsewhere, a texel for each of
+// the canvas's.
+std::shared_ptr<PhImageTextureResource>
+drawnTexture(const std::function<bool(int x, int y)> &white,
+             const PhColor &elsewhere = PhColor(0.0f, 0.0f, 0.0f, 0.0f)) {
+  auto image = std::make_shared<PhImage>(kSize, kSize, PhPixelFormat::RGBA8);
+  for (int y = 0; y < kSize; ++y)
+    for (int x = 0; x < kSize; ++x)
+      image->setPixel(
+          x, y, white(x, y) ? PhColor(1.0f, 1.0f, 1.0f, 1.0f) : elsewhere);
+  auto texture = std::make_shared<PhImageTextureResource>();
+  texture->pushImage(std::move(image));
+  texture->update();
+  return texture;
+}
+
+} // namespace
+
+// Stirred with numbers, to the right by the layer's height a second. Between
+// walls there is nowhere to go for all of it at once.
+TEST_F(PhLayerShaderRender, AFluidTakesAPictureAlong) {
+  addPicture();
+  sprite->setTexture(PhRef<PhTextureResource>(
+      drawnTexture([](int x, int) { return x < kSize / 2; },
+                   PhColor(0.0f, 0.0f, 0.0f, 1.0f))));
+  double now = 0.0;
+  for (const bool walls : {false, true})
+    for (const int rate : {30, 60}) {
+      LayerDrawing drawing;
+      auto *wind = drawing.add<PhShaderPassNode>();
+      wind->setContent(PhShaderPassNode::Content::Data);
+      wind->setColor(PhColor(1.0f, 0.0f, 0.0f, 1.0f));
+      auto *fluid = drawing.add<PhShaderFluidNode>();
+      fluid->setWalls(walls);
+      fluid->setSwirl(0.0f);
+      auto *carry = drawing.add<PhShaderCarryNode>();
+      carry->setHalfLife(1e4f);
+      carry->setRenew(1e4f);
+      drawing.wire(wind, "picture", fluid, "picture");
+      drawing.wire(fluid, "flow", carry, "flow");
+      showOf(drawing, carry);
+      show(drawing);
+      drawn->reset();
+      PhImage last(kSize, kSize, PhImage::Format::RGBA8);
+      for (int i = 0; i <= rate / 2; ++i) {
+        scene.advanceContent(now += 1.0 / rate);
+        last = picture();
+      }
+      for (const int y : {5, kSize / 2, kSize - 6}) {
+        int white = 0;
+        for (int x = 0; x < kSize; ++x)
+          white += last.getPixel(x, y).r > 0.5f ? 1 : 0;
+        // It takes a moment to go along.
+        EXPECT_NEAR(white, walls ? kSize / 2 : kSize - 3, walls ? 1 : 3)
+            << (walls ? "walls, " : "open, ") << rate << " a second, row " << y;
+      }
+    }
+}
+
+// A square that goes to the right pushes it that way behind itself, and it
+// comes back above and below. One that stays leaves it alone.
+TEST_F(PhLayerShaderRender, AFluidIsStirredByWhatMoves) {
+  addPicture();
+  LayerDrawing drawing;
+  auto *fluid = drawing.add<PhShaderFluidNode>();
+  auto *see = drawing.add<PhShaderSampleNode>();
+  drawing.wire(fluid, "flow", see, "picture");
+  drawing.wire(see, "color", drawing.output, "color");
+  show(drawing);
+  double now = 0.0;
+  for (const int way : {1, 0, -1}) {
+    drawn->reset();
+    PhImage last(kSize, kSize, PhImage::Format::RGBA8);
+    for (int i = 0; i < 20; ++i) {
+      const int middle = kSize / 2 + way * (i - 19);
+      sprite->setTexture(
+          PhRef<PhTextureResource>(drawnTexture([&](int x, int y) {
+            return std::abs(x - middle) < 8 && std::abs(y - kSize / 2) < 8;
+          })));
+      scene.advanceContent(now += 1.0 / 60.0);
+      last = picture();
+    }
+    // Red is how fast it goes to the right; to the left shows as none.
+    const float behind = last.getPixel(kSize / 2 - 10, kSize / 2).r;
+    const float above = last.getPixel(kSize / 2, kSize / 2 - 18).r;
+    if (way > 0) {
+      EXPECT_GT(behind, 0.3f);
+      EXPECT_LT(above, 0.02f);
+    } else if (way < 0) {
+      EXPECT_LT(behind, 0.02f);
+      EXPECT_GT(above, 0.15f);
+    } else {
+      EXPECT_LT(behind, 0.02f);
+      EXPECT_LT(above, 0.02f);
+    }
+  }
+}
+
+// Without a flow it stays where it is, and fades by time and not by frames.
+TEST_F(PhLayerShaderRender, WhatIsCarriedFades) {
+  addPicture();
+  const auto grey = flatTexture(PhColor(0.8f, 0.8f, 0.8f, 1.0f));
+  const auto nothing = flatTexture(PhColor(0.0f, 0.0f, 0.0f, 0.0f));
+  double now = 0.0;
+  for (const int rate : {30, 60}) {
+    LayerDrawing drawing;
+    auto *carry = drawing.add<PhShaderCarryNode>();
+    carry->setHalfLife(2.0f);
+    showOf(drawing, carry);
+    show(drawing);
+    drawn->reset();
+    sprite->setTexture(PhRef<PhTextureResource>(grey));
+    scene.advanceContent(now += 1.0 / rate);
+    EXPECT_COLOR(center(), 0.8f, 0.8f, 0.8f);
+    sprite->setTexture(PhRef<PhTextureResource>(nothing));
+    PhColor last;
+    for (int i = 0; i < rate; ++i) {
+      scene.advanceContent(now += 1.0 / rate);
+      last = center();
+    }
+    EXPECT_NEAR(last.r, 0.8f * std::exp2(-0.5f), 0.02f) << rate;
+  }
 }
