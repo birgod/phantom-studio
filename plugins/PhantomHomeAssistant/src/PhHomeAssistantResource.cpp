@@ -6,11 +6,13 @@
 #include <core/PhString.hpp>
 #include <graph/PhGraphValue.hpp>
 #include <network/PhMdns.hpp>
+#include <network/PhNetworkServer.hpp>
 #include <network/PhRetry.hpp>
 #include <network/PhWebSocket.hpp>
 #include <os/PhFilePath.hpp>
 #include <reflection/PhReflection.hpp>
 #include <settings/PhCredentialSettings.hpp>
+#include "PhHomeAssistantLogin.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -32,8 +34,6 @@ namespace {
 using Clock = std::chrono::steady_clock;
 using Is = PhHomeAssistantAnswer::Is;
 
-// For each step of connecting.
-constexpr auto kTimeout = 10s;
 // For what is still to be sent as it leaves.
 constexpr auto kGoodbye = 1s;
 constexpr auto kLongestRetry = 30s;
@@ -48,10 +48,12 @@ constexpr auto kSearch = 1s;
 constexpr auto kSearchAgain = 5s;
 constexpr size_t kMostWaiting = 1000; // messages to send
 constexpr size_t kInboxLimit = 1000;  // news to take
-// A home of thousands of entities takes a few MB to describe.
-constexpr size_t kLargest = size_t{64} << 20;
+// For a person to sign in, with a password to look up.
+constexpr auto kSignIn = 5min;
 
 constexpr const char *kNotConnected = "Not connected to Home Assistant.";
+constexpr const char *kSigningIn =
+    "Waiting for the sign-in to Home Assistant in the browser.";
 
 // A line of a dropdown's own.
 std::string optionLine(const std::string &id, std::string name) {
@@ -70,6 +72,19 @@ struct PhHomeAssistantResource::Impl {
     std::string credential;
     bool verifyCertificate = true;
     std::string caFile;
+
+    PhHomeAssistantServer server() const {
+      return {phHomeAssistantAddress(url), verifyCertificate,
+              caFile.empty() ? std::string()
+                             : PhFilePath::resolveString(caFile)};
+    }
+  };
+  // The token a sign-in gave, used until the secret, which is written later and
+  // on another thread, is no longer what it was `before`.
+  struct Fresh {
+    std::string credential;
+    std::string before;
+    std::string token;
   };
   struct Waiting {
     std::string action;
@@ -90,6 +105,9 @@ struct PhHomeAssistantResource::Impl {
   std::chrono::milliseconds patience = 10s;
   bool inUse = false;
   PhWebSocket *opening = nullptr; // to be interrupted by a stop
+  bool isSigningIn = false;
+  std::string signInError; // of the last one
+  Fresh fresh;
 
   std::string version;
   bool connected = false;
@@ -101,7 +119,18 @@ struct PhHomeAssistantResource::Impl {
   std::map<std::string, PhHomeAssistantAction> actions;
   uint64_t lastListener = 0;
 
-  // Under the lock, as all below. Hands a message to the writer; its id, or 0.
+  // Under the lock, as all below. The access token there is.
+  std::optional<std::string> token() {
+    const auto secret = phSecret(settings.credential);
+    if (secret == fresh.token)
+      fresh = {}; // it was written
+    if (!fresh.token.empty() && fresh.credential == settings.credential &&
+        fresh.before == secret.value_or(""))
+      return fresh.token;
+    return secret;
+  }
+
+  // Hands a message to the writer; its id, or 0.
   // Home Assistant wants them to rise, so they are given here, in the order in
   // which they are sent.
   int post(PhArchive message) {
@@ -571,10 +600,119 @@ void PhHomeAssistantResource::setTestNetwork(const PhIpAddress &only) {
   _search->only = only;
 }
 
+// ── Signing in ─────────────────────────────────────────────────────────────
+
+struct PhHomeAssistantResource::SignIn {
+  std::mutex mutex;
+  PhOAuth2Consent *consent = nullptr; // being waited for
+  // What it said before, and whether it was connected then.
+  PhDiagnostic before;
+  bool wasStreaming = false;
+  std::jthread thread; // last: it uses the others
+};
+
+std::string PhHomeAssistantResource::signIn() {
+  cancelSignIn();
+  Impl::Settings s;
+  {
+    std::lock_guard lock(_impl->mutex);
+    s = _impl->settings;
+  }
+  const PhHomeAssistantServer server = s.server();
+  std::string why;
+  std::string url;
+  auto consent = std::make_unique<PhOAuth2Consent>();
+  if (server.address.origin.empty())
+    why = "Give the URL of Home Assistant, then sign in.";
+  else if (s.credential.empty())
+    why = "Give the credential, a name for the secret to keep the access token "
+          "in, then sign in.";
+  else
+    url = consent->start(server.client(), why);
+  if (url.empty()) {
+    statusReporter().info(why, {"signIn"});
+    return PhArchive::object({{"ok", false}, {"error", why}}).toJson();
+  }
+
+  _signIn->before = status();
+  _signIn->wasStreaming = isStreaming();
+  {
+    std::lock_guard lock(_impl->mutex);
+    _impl->isSigningIn = true;
+    _impl->signInError.clear();
+  }
+  statusReporter().info(kSigningIn, {"cancelSignIn"});
+  // Home Assistant takes a name once.
+  const std::string known = std::format(
+      "PhantomStudio{}, {:%F %T} UTC", name().empty() ? "" : " " + name(),
+      std::chrono::floor<std::chrono::seconds>(
+          std::chrono::system_clock::now()));
+  _signIn->consent = consent.get();
+  _signIn->thread =
+      std::jthread([this, consent = std::move(consent), server, known,
+                    credential = s.credential](std::stop_token stop) {
+        const PhOAuth2Result signedIn = consent->wait(kSignIn);
+        {
+          std::lock_guard lock(_signIn->mutex);
+          _signIn->consent = nullptr;
+        }
+        std::string error = signedIn.error;
+        std::string token;
+        if (signedIn.ok)
+          token = phHomeAssistantLastingToken(server, signedIn.token, known,
+                                              stop, error);
+        finishSignIn(credential, token,
+                     token.empty() && stop.stop_requested() ? "" : error);
+      });
+  if (auto *network = PhEngine::instance().findSubsystem<PhNetworkServer>())
+    network->requestOpenUrl(
+        url, std::format("Sign in to Home Assistant for '{}'", name()));
+  return PhArchive::object({{"ok", true}, {"url", url}}).toJson();
+}
+
+// On the sign-in's thread. Neither a token nor an error: it was cancelled.
+void PhHomeAssistantResource::finishSignIn(const std::string &credential,
+                                           const std::string &token,
+                                           const std::string &error) {
+  {
+    std::lock_guard lock(_impl->mutex);
+    _impl->isSigningIn = false;
+    _impl->signInError = token.empty() ? error : "";
+    if (!token.empty())
+      _impl->fresh = {credential, phSecret(credential).value_or(""), token};
+  }
+  if (!token.empty()) {
+    phSetSecret(credential, token);
+    PH_LOG_INFO("Home Assistant: signed in");
+    statusReporter().ok("Signed in to Home Assistant.");
+    reconnect();
+    return;
+  }
+  if (!error.empty())
+    PH_LOG_WARN("Home Assistant: not signed in: {}", error);
+  // One that is connected goes on as it was.
+  if (!error.empty() && !isStreaming())
+    statusReporter().error(error, {"signIn"});
+  else if (isStreaming() == _signIn->wasStreaming)
+    statusReporter().report(_signIn->before);
+}
+
+void PhHomeAssistantResource::cancelSignIn() {
+  _signIn->thread.request_stop();
+  {
+    std::lock_guard lock(_signIn->mutex);
+    if (_signIn->consent)
+      _signIn->consent->cancel();
+  }
+  if (_signIn->thread.joinable())
+    _signIn->thread.join();
+}
+
 // ── The connection ─────────────────────────────────────────────────────────
 
 PhHomeAssistantResource::PhHomeAssistantResource()
-    : _impl(std::make_shared<Impl>()), _search(std::make_unique<Search>()) {
+    : _impl(std::make_shared<Impl>()), _search(std::make_unique<Search>()),
+      _signIn(std::make_unique<SignIn>()) {
   _search->owner->resource = this;
 }
 
@@ -584,40 +722,47 @@ PhHomeAssistantResource::~PhHomeAssistantResource() {
     _search->owner->resource = nullptr;
   }
   _search.reset();
+  cancelSignIn();
   stopDriver();
 }
 
 std::unique_ptr<PhDeviceResource::Driver>
 PhHomeAssistantResource::openDriver(std::string &why) {
   Impl::Settings s;
+  std::optional<std::string> token;
+  std::string signInError;
+  bool isSigningIn = false;
   {
     std::lock_guard lock(_impl->mutex);
     s = _impl->settings;
+    token = _impl->token();
+    signInError = _impl->signInError;
+    isSigningIn = _impl->isSigningIn;
   }
-  const auto needs = [&](const std::string &step) {
-    statusReporter().info(step);
+  const auto needs = [&](const std::string &step,
+                         std::vector<std::string> actions = {}) {
+    statusReporter().info(step, std::move(actions));
     return nullptr;
   };
-  const PhHomeAssistantAddress address = phHomeAssistantAddress(s.url);
+  const PhHomeAssistantServer server = s.server();
+  const PhHomeAssistantAddress &address = server.address;
   if (address.socket.empty())
     return needs("Give the address Home Assistant has in a browser, such as "
                  "http://192.168.1.10:8123.");
   if (s.credential.empty())
-    return needs("Give the credential: the name of the secret with an access "
-                 "token, which Home Assistant makes in your profile, under "
-                 "Security.");
-  const auto token = phSecret(s.credential);
+    return needs("Give the credential, a name for the secret with the access "
+                 "token. Sign In gets the token.");
   if (!token) {
-    why = phNoSecretMessage(s.credential);
+    if (isSigningIn)
+      return needs(kSigningIn, {"cancelSignIn"});
+    why = !signInError.empty()
+              ? signInError
+              : phNoSecretMessage(s.credential) + ". Sign In gets it.";
     return nullptr;
   }
 
   auto socket = std::make_unique<PhWebSocket>();
-  socket->setVerifyPeer(s.verifyCertificate);
-  if (!s.caFile.empty())
-    socket->setCaCertPath(PhFilePath::resolveString(s.caFile));
-  socket->setConnectTimeout(kTimeout);
-  socket->setMaxMessageSize(kLargest);
+  server.prepare(*socket);
   {
     std::lock_guard lock(_impl->mutex);
     if (!_impl->inUse)
@@ -626,26 +771,8 @@ PhHomeAssistantResource::openDriver(std::string &why) {
   }
   ++_impl->attempts;
   std::string version;
-  const std::string said = [&]() -> std::string {
-    const auto hear = [&]() -> PhArchive {
-      PhWebSocket::Message message;
-      if (socket->receive(message, kTimeout) != PhWebSocket::Received::Message)
-        return {};
-      return PhArchive::fromJson(message.data);
-    };
-    if (!socket->connect(address.socket))
-      return {};
-    PhArchive message = hear();
-    if (message.value("type", "") != "auth_required")
-      return "stranger";
-    socket->sendText(PhArchive::object({{"type", "auth"},
-                                        {"access_token",
-                                         std::string(PhString::trim(*token))}})
-                         .toJson());
-    message = hear();
-    version = message.value("ha_version", "");
-    return message.value("type", "silent");
-  }();
+  const PhHomeAssistantLogin login =
+      phHomeAssistantLogin(*socket, server, *token, version);
   {
     std::lock_guard lock(_impl->mutex);
     _impl->opening = nullptr;
@@ -654,21 +781,21 @@ PhHomeAssistantResource::openDriver(std::string &why) {
     if (!version.empty())
       _impl->version = version;
   }
-  if (said.empty()) {
+  if (login == PhHomeAssistantLogin::NotConnected) {
     why = std::format("Cannot connect to {}: {}.", address.origin,
                       socket->error());
     return nullptr;
   }
-  if (said == "auth_invalid") {
+  if (login == PhHomeAssistantLogin::Refused) {
     // Tried on and on, Home Assistant may ban this machine.
     refuseUntilChanged(
         std::format("Home Assistant refuses the access token: check the secret "
-                    "'{}'.",
+                    "'{}', or sign in again.",
                     s.credential),
-        {"reconnect"});
+        {"signIn", "reconnect"});
     return nullptr;
   }
-  if (said != "auth_ok") {
+  if (login != PhHomeAssistantLogin::Taken) {
     why = std::format("{} does not answer as Home Assistant.", address.origin);
     return nullptr;
   }
@@ -686,6 +813,10 @@ std::chrono::milliseconds PhHomeAssistantResource::retryInterval() const {
 }
 
 void PhHomeAssistantResource::reconnect() {
+  {
+    std::lock_guard lock(_impl->mutex);
+    _impl->signInError.clear();
+  }
   _impl->attempts = 0;
   restartDriver();
 }
@@ -791,10 +922,9 @@ PH_REGISTRATION {
       .meta(PhMeta::Widget, "editableOptions")
       .property("credential", &R::credential, &R::setCredential)
       .meta(PhMeta::Description,
-            "The name of the secret with a long-lived access token, which this "
-            "machine's settings (Credentials) or the launch (--secret "
-            "name=...) give. Home Assistant makes one in your profile, under "
-            "Security.")
+            "The name of the secret with the access token. Sign In keeps it in "
+            "this machine's settings (Credentials); a runtime gets it with "
+            "--secret name=....")
       .property("verifyCertificate", &R::verifyCertificate,
                 &R::setVerifyCertificate)
       .meta(PhMeta::Description,
@@ -829,6 +959,14 @@ PH_REGISTRATION {
             "that is not empty.")
       .method("urlOptions", &R::urlOptions)
       .meta(PhMeta::ReadOnly)
+      .method("signIn", &R::signIn)
+      .meta(PhMeta::AssetAction, "Sign In")
+      .meta(PhMeta::Description,
+            "Opens Home Assistant's own page in this machine's browser to sign "
+            "in, and keeps the access token that gives as the secret "
+            "credential names. Says the page's address (JSON: ok, url, error).")
+      .method("cancelSignIn", &R::cancelSignIn)
+      .meta(PhMeta::Description, "Stops waiting for the sign-in.")
       .method("reconnect", &R::reconnect)
       .meta(PhMeta::Description,
             "Connects again now, also after a refused token.");

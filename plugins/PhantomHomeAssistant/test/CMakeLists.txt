@@ -1,6 +1,7 @@
 add_executable(PhantomHomeAssistantTest
     ${CMAKE_CURRENT_SOURCE_DIR}/PhantomHomeAssistantTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhHomeAssistant.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhHomeAssistantLogin.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhHomeAssistantNodes.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhHomeAssistantResource.cpp
 )

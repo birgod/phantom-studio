@@ -1,18 +1,23 @@
+#include <PhEngine.hpp>
 #include <graph/PhGraphPort.hpp>
 #include <graph/PhGraphValue.hpp>
 #include <settings/PhCredentialSettings.hpp>
 #include <settings/PhSettingsServer.hpp>
 #include "PhFakeHomeAssistant.hpp"
+#include "PhFakeSignIn.hpp"
 #include "PhHomeAssistant.hpp"
 #include "PhHomeAssistantNodes.hpp"
 #include "PhHomeAssistantResource.hpp"
+#include <PhEngineConfig.hpp>
 
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
+#include <filesystem>
 #include <functional>
 #include <future>
 #include <memory>
+#include <random>
 #include <string>
 #include <thread>
 #include <vector>
@@ -330,7 +335,7 @@ TEST_F(HomeFixture, ARefusedTokenIsNotTriedOnAndOn) {
   })) << said();
   std::this_thread::sleep_for(1500ms);
   EXPECT_EQ(server.logins(), 1);
-  EXPECT_EQ(home->status().actions, Texts{"reconnect"});
+  EXPECT_EQ(home->status().actions, (Texts{"signIn", "reconnect"}));
   secret(" good\n"); // as it was pasted
   home->reconnect();
   EXPECT_TRUE(eventually([&] { return isConnected(); })) << said();
@@ -471,6 +476,143 @@ TEST_F(HomeFixture, ASilentOneDoesNotHoldAStop) {
   const auto start = Clock::now();
   home->disable();
   EXPECT_LT(Clock::now() - start, 2s);
+}
+
+// ── Signing in ─────────────────────────────────────────────────────────────
+
+struct SignInFixture : HomeFixture {
+  PhFakeSignIn fake;
+  // An engine too, as it is what writes the secret: not to the settings of
+  // whoever runs this.
+  std::filesystem::path folder =
+      std::filesystem::temp_directory_path() /
+      ("PhSignInTest_" + std::to_string(std::random_device{}()));
+
+  void TearDown() override {
+    HomeFixture::TearDown();
+    PhEngine::instance().finalize();
+    std::error_code ignored;
+    std::filesystem::remove_all(folder, ignored);
+  }
+  void SetUp() override {
+    PhEngineConfig config;
+    config.userDir = folder.string();
+    config.safeMode = true; // none of the machine's plugins
+    config.display = PhEngineDisplay::Off;
+    config.gpu = PhEngineGpu::Off;
+    ASSERT_TRUE(PhEngine::instance().initialize(config));
+    HomeFixture::SetUp();
+    PhSettingsServer::section<PhCredentialSettings>()->secrets.clear();
+    home->setUrl(fake.url() + "/lovelace/0");
+  }
+  // The page's address.
+  std::string begin() {
+    const PhArchive answer = PhArchive::fromJson(home->signIn());
+    EXPECT_TRUE(answer.value("ok", false)) << answer.value("error", "");
+    EXPECT_EQ(home->status().actions, Texts{"cancelSignIn"});
+    return answer.value("url", "");
+  }
+  static std::string kept() {
+    PhEngine::instance().update(); // it is written on the main thread
+    return phSecret("home").value_or("");
+  }
+};
+
+TEST_F(SignInFixture, GetsATokenThatLasts) {
+  home->enable();
+  ASSERT_TRUE(eventually([&] {
+    return said().find("Sign In") != std::string::npos;
+  })) << said();
+  const std::string page = begin();
+  ASSERT_TRUE(page.starts_with(fake.url() + "/auth/authorize?")) << page;
+  // Home Assistant wants the two to have one address.
+  auto query = PhFakeSignIn::fields(page.substr(page.find('?') + 1));
+  EXPECT_EQ(query["client_id"], query["redirect_uri"]);
+  std::this_thread::sleep_for(1200ms); // the device tries again meanwhile
+  EXPECT_EQ(home->status().actions, Texts{"cancelSignIn"}) << said();
+
+  EXPECT_EQ(PhFakeSignIn::comeBack(page, "code=right"), 200);
+  // Even before the secret is written, which the main thread does.
+  ASSERT_TRUE(eventually([&] { return isConnected(); })) << said();
+  EXPECT_EQ(fake.logins(), (Texts{"short", "lasting"}));
+  EXPECT_EQ(kept(), "lasting");
+  EXPECT_EQ(fake.asked()["client_id"], query["client_id"]);
+  EXPECT_FALSE(fake.asked()["code_verifier"].empty());
+  EXPECT_TRUE(
+      fake.wish().value("client_name", "").starts_with("PhantomStudio"));
+  EXPECT_GE(fake.wish().value("lifespan", 0), 3650);
+  // The browser's own is over.
+  EXPECT_EQ(fake.revoked(), Texts{"session"});
+  home->reconnect();
+  EXPECT_TRUE(eventually([&] { return fake.logins().size() == 3; }));
+  EXPECT_EQ(fake.logins().back(), "lasting");
+}
+
+TEST_F(SignInFixture, WorksBeforeAnythingUsesTheAsset) {
+  EXPECT_EQ(PhFakeSignIn::comeBack(begin(), "code=right"), 200);
+  ASSERT_TRUE(eventually([&] {
+    return home->status().severity == PhSeverity::Ok;
+  })) << said();
+  EXPECT_EQ(kept(), "lasting");
+}
+
+TEST_F(SignInFixture, SaysWhyThereIsNoToken) {
+  const auto says = [&](const char *what) {
+    EXPECT_TRUE(eventually([&] {
+      return home->status().severity == PhSeverity::Error &&
+             said().find(what) != std::string::npos;
+    })) << what
+        << " is not in " << said();
+    EXPECT_EQ(home->status().actions, Texts{"signIn"});
+  };
+  PhFakeSignIn::comeBack(begin(), "error=access_denied");
+  says("declined");
+  PhFakeSignIn::comeBack(begin(), "code=wrong");
+  says("Invalid code");
+  EXPECT_TRUE(fake.revoked().empty());
+  fake.givesTokens = false;
+  PhFakeSignIn::comeBack(begin(), "code=right");
+  says("Not today");
+  EXPECT_EQ(fake.revoked(), Texts{"session"}) << "it is over all the same";
+  EXPECT_EQ(kept(), "");
+
+  const auto refused = [&] {
+    return PhArchive::fromJson(home->signIn()).value("error", "");
+  };
+  home->setCredential("");
+  EXPECT_NE(refused().find("credential"), std::string::npos);
+  home->setUrl("not an address");
+  EXPECT_NE(refused().find("URL"), std::string::npos);
+}
+
+TEST_F(SignInFixture, CanBeLeft) {
+  const PhDiagnostic before = home->status();
+  const std::string first = begin();
+  const std::string second = begin();
+  EXPECT_EQ(PhFakeSignIn::comeBack(first, "code=right"), 0) << "it is over";
+  const auto start = Clock::now();
+  home->cancelSignIn();
+  EXPECT_LT(Clock::now() - start, 1s);
+  EXPECT_EQ(home->status(), before);
+  EXPECT_EQ(PhFakeSignIn::comeBack(second, "code=right"), 0);
+  // With the asset gone, nobody waits.
+  begin();
+  const auto leaving = Clock::now();
+  home = std::make_shared<PhHomeAssistantResource>();
+  EXPECT_LT(Clock::now() - leaving, 1s);
+  EXPECT_TRUE(fake.logins().empty());
+}
+
+TEST_F(SignInFixture, AConnectionGoesOnMeanwhile) {
+  secret("lasting");
+  home->enable();
+  ASSERT_TRUE(eventually([&] { return isConnected(); })) << said();
+  const PhDiagnostic before = home->status();
+  PhFakeSignIn::comeBack(begin(), "error=access_denied");
+  EXPECT_TRUE(eventually([&] { return home->status() == before; })) << said();
+  EXPECT_TRUE(isConnected());
+  EXPECT_EQ(fake.logins().size(), 1u);
+  EXPECT_EQ(kept(), "lasting");
 }
 
 // ── The nodes ──────────────────────────────────────────────────────────────

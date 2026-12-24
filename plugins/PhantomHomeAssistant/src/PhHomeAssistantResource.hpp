@@ -100,6 +100,12 @@ public:
   bool callAction(const std::string &action, const std::string &entity,
                   const PhVariant &data);
 
+  // A person signs in to it in this machine's browser, and the access token
+  // that gives is kept as the secret `credential` names. The page is opened by
+  // itself; the answer has its address too, as JSON (ok, url, error).
+  std::string signIn();
+  void cancelSignIn();
+
   // Tries again at once, also after the token was refused.
   void reconnect();
 
@@ -118,8 +124,13 @@ protected:
 
 private:
   struct Search;
+  struct SignIn;
+  void finishSignIn(const std::string &credential, const std::string &token,
+                    const std::string &error);
+
   std::shared_ptr<Impl> _impl;
   std::unique_ptr<Search> _search;
+  std::unique_ptr<SignIn> _signIn;
 };
 
 class PhHomeAssistantListener {

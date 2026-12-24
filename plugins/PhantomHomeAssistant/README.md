@@ -4,9 +4,13 @@ The devices of a home that [Home Assistant](https://www.home-assistant.io/) look
 
 ## The home
 
-1. In Home Assistant, open your profile, **Security**, and create a **long-lived access token**.
-2. Put the token among this machine's credentials (Settings > Credentials, or `--secret name=...`).
-3. Make a **Home Assistant** asset. Choose its **URL** from the list, which has those on the same network a second after the asset is selected, or type it as a browser has it (`http://192.168.1.10:8123`), and give in **Credential** the name of the secret: the token itself is never saved with the project.
+1. Make a **Home Assistant** asset. Choose its **URL** from the list, which has those on the same network a second after the asset is selected, or type it as a browser has it (`http://192.168.1.10:8123`).
+2. Give in **Credential** a name for the secret with the access token, such as `home`. The token itself is never saved with the project.
+3. Press **Sign In**. Home Assistant's own page opens in the browser of this machine; it says that it gives access to `http://127.0.0.1:...`, which is this machine. The token it gives is kept in this machine's settings (Credentials).
+
+The token is listed in the Home Assistant profile, under **Security**, as "PhantomStudio" with the asset's name and the time, and lasts ten years. Delete it there to take the access away. Signing in again makes another and leaves the old one.
+
+Without a browser, create a **long-lived access token** in the profile under **Security**, and give it to this machine under that name (Settings > Credentials, or `--secret name=...`). A machine that only runs the show gets its token this way too.
 
 All nodes that name the asset share its connection, which is made again when it is lost. Entities and actions are offered by name once it is connected.
 
@@ -38,7 +42,8 @@ Home Assistant's own [Model Context Protocol Server](https://www.home-assistant.
 
 - Home Assistant 2022.4 or later.
 - Not events, cameras, history, or areas and labels as targets. An area can be named in **Data** (`{"area_id": "hall"}`).
-- Not signing in with a browser. One on another network is not found by itself.
+- One on another network is not found by itself.
+- Sign In needs a browser on this machine.
 
 ## Build
 
