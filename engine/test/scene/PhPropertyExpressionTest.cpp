@@ -1,6 +1,9 @@
 // Expressions on properties: what they come to while a scene plays, the
 // hand-set value under them, and the objects they read.
 
+#include <PhEngine.hpp>
+#include <audio/PhMusicalClock.hpp>
+#include <audio/device/PhAudioServer.hpp>
 #include <command/PhCommandServer.hpp>
 #include <command/component/PhComponentValuesCommand.hpp>
 #include <command/property/PhSetExpressionCommand.hpp>
@@ -134,6 +137,27 @@ TEST_F(PhPropertyExpressionTest,
   play();
   EXPECT_NEAR(xOf(cube), 1.0f, 1e-5) << "time begins again";
   scene.stop();
+}
+
+TEST_F(PhPropertyExpressionTest, KnowsWhereTheMusicIs) {
+  auto *server = PhEngine::instance().findSubsystem<PhAudioServer>();
+  ASSERT_NE(server, nullptr);
+  PhMusicalClock &music = server->music();
+  music.stop();
+  music.setTempo(90.0);
+  music.setTimeSignature(6, 8);
+  music.seek(4.5); // nine eighths: a bar and a half
+  auto *cube = node("Cube");
+  express(cube, "position.x", "beat");
+  express(cube, "position.y", "bar");
+  express(cube, "position.z", "tempo");
+  play();
+  EXPECT_FLOAT_EQ(xOf(cube), 9.0f);
+  EXPECT_FLOAT_EQ(cube->transform().position().y(), 1.5f);
+  EXPECT_FLOAT_EQ(cube->transform().position().z(), 90.0f);
+  music.setTimeSignature(4, 4);
+  music.setTempo(120.0);
+  music.seek(0.0);
 }
 
 TEST_F(PhPropertyExpressionTest, AFileHasTheHandSetValueAndTheExpression) {

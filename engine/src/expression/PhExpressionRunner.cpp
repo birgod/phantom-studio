@@ -1,5 +1,8 @@
 #include "expression/PhExpressionRunner.hpp"
 
+#include "PhEngine.hpp"
+#include "audio/PhMusicalClock.hpp"
+#include "audio/device/PhAudioServer.hpp"
 #include "core/PhLease.hpp"
 #include "core/PhNode.hpp"
 #include "core/PhObject.hpp"
@@ -42,12 +45,15 @@ constexpr uint64_t kStepsBetweenLooks = 30;
 constexpr int kStepsToArrive = 120;
 constexpr int kStepsToBeSeen = 30;
 
-enum class Clock { None, Time, DeltaTime, Frame };
+enum class Clock { None, Time, DeltaTime, Frame, Beat, Bar, Tempo };
 
 Clock clockNamed(const std::string &name) {
   return name == "time"        ? Clock::Time
          : name == "deltaTime" ? Clock::DeltaTime
          : name == "frame"     ? Clock::Frame
+         : name == "beat"      ? Clock::Beat
+         : name == "bar"       ? Clock::Bar
+         : name == "tempo"     ? Clock::Tempo
                                : Clock::None;
 }
 
@@ -142,6 +148,11 @@ struct PhExpressionRunner::Impl {
   double time = 0.0;
   double deltaTime = 0.0;
   uint64_t frame = 0;
+  // The music's, as this step finds it: how many beats and bars it is from its
+  // beginning, and its quarter notes a minute.
+  double beat = 0.0;
+  double bar = 0.0;
+  double tempo = 120.0;
 
   // The ones with expressions, as last looked.
   std::vector<PhObject *> found;
@@ -688,9 +699,33 @@ struct PhExpressionRunner::Impl {
   // --- Working them out -----------------------------------------------------
 
   double clock(Clock which) const {
-    return which == Clock::Time        ? time
-           : which == Clock::DeltaTime ? deltaTime
-                                       : static_cast<double>(frame);
+    switch (which) {
+    case Clock::Time:
+      return time;
+    case Clock::DeltaTime:
+      return deltaTime;
+    case Clock::Beat:
+      return beat;
+    case Clock::Bar:
+      return bar;
+    case Clock::Tempo:
+      return tempo;
+    case Clock::Frame:
+    case Clock::None:
+      break;
+    }
+    return static_cast<double>(frame);
+  }
+
+  void hearMusic() {
+    const auto *server = PhEngine::instance().findSubsystem<PhAudioServer>();
+    if (!server)
+      return;
+    const PhMusicalClock &music = server->music();
+    const double quarters = music.position();
+    beat = quarters * music.beatUnit() / 4.0;
+    bar = beat / music.beatsPerBar();
+    tempo = music.tempo();
   }
 
   // Without an `error` it is to be waited for: a knob not moved yet.
@@ -763,6 +798,7 @@ struct PhExpressionRunner::Impl {
   }
 
   void run(bool applying) {
+    hearMusic();
     give();
     for (Binding &binding : bindings) {
       PhObject *object = binding.object.get();
