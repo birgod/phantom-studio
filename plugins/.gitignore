@@ -104,6 +104,8 @@
 !PhantomOpenCASCADE/**
 !PhantomOpenCV/
 !PhantomOpenCV/**
+!PhantomOpenColorIO/
+!PhantomOpenColorIO/**
 !PhantomOpenImageIO/
 !PhantomOpenImageIO/**
 !PhantomOpenXR/

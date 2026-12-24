@@ -8,6 +8,7 @@
 #include <memory>
 #include <string>
 
+class PhGpuTexture;
 class PhTextureResource;
 
 // A table and the texture a shader reads it from, made together and replaced
@@ -21,6 +22,14 @@ struct PH_API PhColorLutTable {
   // holder of the table. Not part of what the table is, and changed under the
   // resource's lock.
   mutable PhLease<PhTextureResource> textureUse;
+
+  // A table and the texture of it, not on the GPU yet.
+  static std::shared_ptr<PhColorLutTable> make(PhColorLut lut);
+  // Takes textureUse: the texture goes to the GPU, on this thread.
+  void useTexture() const;
+  // What a shader binds; null until the texture is on the GPU.
+  PhGpuTexture *gpuTexture() const;
+
   // Both where the texture's type is complete: MSVC defines an exported
   // class's implicit constructor in every file that sees it, and its unwinding
   // destroys the lease.
@@ -29,7 +38,8 @@ struct PH_API PhColorLutTable {
 };
 
 /**
- * @brief A 3D colour lookup table as an asset (`.cube`)
+ * @brief A 3D colour lookup table as an asset (`.cube`, and what the lookup
+ * table codecs of plugins read)
  *
  * What a colour correction looks colours up in. Holds the table and, while
  * enabled, the texture a shader reads it from. The file is read on a loading

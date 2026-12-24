@@ -3,6 +3,7 @@
 #include "codec/3d/Ph3dCodec.hpp"
 #include "codec/PhCodecRegistry.hpp"
 #include "codec/audio/PhAudioCodec.hpp"
+#include "codec/color/PhColorLutCodec.hpp"
 #include "codec/document/PhDocumentCodec.hpp"
 #include "codec/image/PhImageCodec.hpp"
 #include "codec/movie/PhMovieCodec.hpp"
@@ -28,6 +29,7 @@ PH_API PhCodecRegistry<PhVideoCodecInterface> &PhVideoCodecs();
 PH_API PhCodecRegistry<PhAudioCodecInterface> &PhAudioCodecs();
 PH_API PhCodecRegistry<PhDocumentCodecInterface> &PhDocumentCodecs();
 PH_API PhCodecRegistry<PhMovieCodecInterface> &PhMovieCodecs();
+PH_API PhCodecRegistry<PhColorLutCodecInterface> &PhColorLutCodecs();
 
 // The codec that writes movies with this extension (with or without the dot,
 // any case), or null.
@@ -91,6 +93,15 @@ PH_API bool PhDecodeDocument(const uint8_t *data, size_t size,
 // The same from a file; project:// paths work.
 PH_API bool PhReadDocument(const std::string &path, PhDocumentText &out,
                            std::string *error = nullptr);
+
+// Reads a lookup table with the first codec of the extension (with or without
+// the dot, any case) that can: a `.cube` is several formats, and the engine's
+// own reads one of them. The codec that did, or null with the reason in `error`
+// and `out` as it was.
+PH_API PhColorLutCodecInterface *PhDecodeColorLut(const uint8_t *data,
+                                                  size_t size, PhColorLut &out,
+                                                  std::string_view extension,
+                                                  std::string *error = nullptr);
 
 // Every extension some codec of a domain opens, sorted and unique. The domain
 // is named by its interface's reflected name ("Ph3dCodecInterface"), which is

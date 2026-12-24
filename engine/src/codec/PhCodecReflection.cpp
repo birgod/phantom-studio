@@ -1,6 +1,7 @@
 #include "codec/3d/Ph3dCodec.hpp"
 #include "codec/PhCodecs.hpp"
 #include "codec/audio/PhAudioCodec.hpp"
+#include "codec/color/PhColorLutCodec.hpp"
 #include "codec/document/PhDocumentCodec.hpp"
 #include "codec/image/PhImageCodec.hpp"
 #include "codec/movie/PhMovieCodec.hpp"
@@ -56,6 +57,9 @@ PH_REGISTRATION {
       .module("Codec")
       .typeMeta(PhMeta::Description,
                 "Movie format a show is rendered into, frame by frame");
+  PhType<PhColorLutCodecInterface>("ColorLutCodecInterface")
+      .module("Codec")
+      .typeMeta(PhMeta::Description, "Colour lookup table decode codec");
   PhModule("Codec")
       .function("readImage", &readImage)
       .params({"path"})

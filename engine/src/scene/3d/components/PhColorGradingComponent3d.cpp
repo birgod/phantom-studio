@@ -133,7 +133,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description, "Multiplies each channel.")
       .property("lut", &PhColorGradingComponent3d::lut,
                 &PhColorGradingComponent3d::setLut)
-      .meta(PhMeta::Description, "A .cube table, applied after the above.")
+      .meta(PhMeta::Description, "A lookup table, applied after the above.")
       .property("lutAmount", &PhColorGradingComponent3d::lutAmount,
                 &PhColorGradingComponent3d::setLutAmount)
       .meta(PhMeta::Min, 0)

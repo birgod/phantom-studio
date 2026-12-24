@@ -31,8 +31,10 @@ struct ToneMapBlock {
   float grade[3][4];    // correction matrix: xyz coefficients, w offset
   float gradeParams[4]; // x: 1 / gamma, y: table amount, z: 1 = grade
   float lutGrid[4];     // x: table size, y: tile columns, z: tile rows
+  float viewGrid[4];    // the same of the view transform; x: 0 without
+  float viewOutput[4];  // x: PhColorTransfer, y: PhColorPrimaries
 };
-static_assert(sizeof(ToneMapBlock) == 144, "ToneMapBlock must be 144 bytes");
+static_assert(sizeof(ToneMapBlock) == 176, "ToneMapBlock must be 176 bytes");
 
 // Fragment uniform block — must match fxaa.frag.hlsl FxaaBlock.
 struct FxaaBlock {
@@ -65,11 +67,16 @@ bool changesAnything(const PhLensEffectsSettings &lens) {
 
 // The table's texture once it can be bound; until then the grade is without it.
 PhGpuTexture *lookupTexture(const PhColorGradingSettings &grading) {
-  if (!grading.lut || grading.lutAmount <= 0.0f || !grading.lut->lut.isValid())
-    return nullptr;
-  auto *texture = grading.lut->texture.get();
-  PhGpuTexture *gpu = texture ? texture->gpuTexture() : nullptr;
-  return gpu && gpu->isValid() ? gpu : nullptr;
+  return grading.lut && grading.lutAmount > 0.0f ? grading.lut->gpuTexture()
+                                                 : nullptr;
+}
+
+// Where a table's entries are in its texture, as phColorLutTaps takes it.
+void setGrid(float (&out)[4], const PhColorLut &lut) {
+  const PhColorLut::Layout grid = lut.layout();
+  out[0] = static_cast<float>(grid.size);
+  out[1] = static_cast<float>(grid.columns);
+  out[2] = static_cast<float>(grid.rows);
 }
 
 } // namespace
@@ -381,21 +388,27 @@ bool PhPostProcessChain::render(PhGpuCommandBuffer &cb, PhGpuTexture &hdrSource,
     tone.gradeParams[0] = effects.grading->adjust.gammaExponent();
     tone.gradeParams[2] = 1.0f;
     if (table) {
-      const PhColorLut::Layout grid = effects.grading->lut->lut.layout();
       tone.gradeParams[1] = std::min(effects.grading->lutAmount, 1.0f);
-      tone.lutGrid[0] = static_cast<float>(grid.size);
-      tone.lutGrid[1] = static_cast<float>(grid.columns);
-      tone.lutGrid[2] = static_cast<float>(grid.rows);
+      setGrid(tone.lutGrid, effects.grading->lut->lut);
     }
+  }
+  PhGpuTexture *view = effects.viewTransform && effects.viewTransform->table
+                           ? effects.viewTransform->table->gpuTexture()
+                           : nullptr;
+  if (view) {
+    const PhColorSpace &output = effects.viewTransform->output;
+    setGrid(tone.viewGrid, effects.viewTransform->table->lut);
+    tone.viewOutput[0] = static_cast<float>(output.transfer);
+    tone.viewOutput[1] = static_cast<float>(output.primaries);
   }
 
   auto toneMapInto = [&](PhGpuTexture &target) {
     PhGpuSampler *linear = _impl->sampler.get();
     PhGpuSampler *nearest = _impl->depthSampler.get();
-    if (light || grades) {
+    if (light || grades || view) {
       // One shader for every combination: what is not there is bound to the
       // picture and weighed at nothing.
-      if (!_impl->build("exe://shader/tonemap_effects.frag.spv", 4,
+      if (!_impl->build("exe://shader/tonemap_effects.frag.spv", 5,
                         _impl->effectsShader, _impl->effectsPipeline))
         return false;
       return _impl->runPass(
@@ -404,7 +417,8 @@ bool PhPostProcessChain::render(PhGpuCommandBuffer &cb, PhGpuTexture &hdrSource,
            {eyeDomeDepth ? eyeDomeDepth : &hdrSource, nearest},
            {light ? light : &hdrSource,
             light ? _impl->bloom->sampler() : linear},
-           {table ? table : &hdrSource, linear}},
+           {table ? table : &hdrSource, linear},
+           {view ? view : &hdrSource, linear}},
           target, &tone, sizeof(tone));
     }
     if (eyeDomeDepth)

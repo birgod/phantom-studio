@@ -1,15 +1,20 @@
 #include <PhEngine.hpp>
 #include <core/PhColor.hpp>
+#include <core/PhColorSpace.hpp>
 #include <core/PhImage.hpp>
 #include <core/PhPrimitiveMesh3d.hpp>
 #include <gpu/PhGpuCommandBuffer.hpp>
 #include <gpu/PhGpuDevice.hpp>
 #include <gpu/PhGpuServer.hpp>
 #include <gpu/PhGpuTexture.hpp>
+#include <math/PhHalf.hpp>
 #include <render/PhColorAdjust.hpp>
+#include <render/PhColorTransformProvider.hpp>
+#include <render/PhPostEffects.hpp>
 #include <render/PhPostProcessChain.hpp>
 #include <resource/3d/PhMesh3dResource.hpp>
 #include <resource/3d/PhUnlitMaterial3dResource.hpp>
+#include <resource/PhResourceServer.hpp>
 #include <resource/color/PhColorLutResource.hpp>
 #include <resource/texture/PhImageTextureResource.hpp>
 #include <resource/texture/PhRenderTextureResource.hpp>
@@ -26,18 +31,24 @@
 #include <scene/3d/components/PhMeshRendererComponent3d.hpp>
 #include <scene/3d/components/PhMotionBlurComponent3d.hpp>
 #include <scene/3d/components/PhPanoramicCameraComponent3d.hpp>
+#include <scene/3d/components/PhViewTransformComponent3d.hpp>
 #include <scene/composite/PhLayer.hpp>
 #include <scene/composite/PhSceneComposite.hpp>
 #include <scene/composite/components/PhCanvasLayerComponent.hpp>
 #include <scene/composite/components/PhGlowLayerComponent.hpp>
 #include <scene/composite/components/PhRendererLayerComponent.hpp>
+#include "PhTestProviders.hpp"
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <mutex>
 #include <numbers>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -301,6 +312,219 @@ TEST_F(PhPostEffectsRender, GradingLeavesNothingAsNothing) {
     GTEST_SKIP() << "offscreen render unavailable";
   EXPECT_EQ(image.getPixel(4, 4).a, 0.0f);
   EXPECT_EQ(image.getPixel(kMiddle, kMiddle).a, 1.0f);
+}
+
+// ── View transform
+// ─────────────────────────────────────────────────────────────────────
+
+namespace {
+
+// A configuration of one display and view: swaps red and blue, and rolls light
+// off as x / (x + 1), as a picture for SDR or for HDR (PQ, BT.2020).
+class SwappingColor : public PhColorTransformProvider {
+public:
+  std::atomic<uint64_t> number{1};
+  std::atomic<int> bakes{0};
+  std::atomic<bool> fails{false};
+  std::atomic<bool> pq{false};
+  std::atomic<bool> askedHdr{false};
+
+  std::string name() const override { return "Swapping"; }
+  uint64_t revision() const override { return number; }
+  std::vector<std::string> displays() const override { return {"Monitor"}; }
+  std::vector<std::string> views(const std::string &, bool) const override {
+    return {"Swapped"};
+  }
+  std::vector<std::string> looks() const override { return {}; }
+
+  // The light a colour comes out as.
+  static PhRgbF shown(const PhColor &light) {
+    const auto roll = [](float x) { return x / (x + 1.0f); };
+    return {roll(light.b), roll(light.g), roll(light.r)};
+  }
+
+  bool bakeView(const PhViewTransformRequest &request,
+                PhBakedViewTransform &out, std::string &error) override {
+    ++bakes;
+    askedHdr = request.hdr;
+    if (fails) {
+      error = "It fails.";
+      return false;
+    }
+    if (pq)
+      out.output = {PhColorPrimaries::BT2020, PhColorTransfer::Pq};
+    out.lut = PhColorLut::identity(request.size);
+    out.lut.setInput(PhColorLutInput::Pq);
+    for (int b = 0; b < out.lut.size(); ++b)
+      for (int g = 0; g < out.lut.size(); ++g)
+        for (int r = 0; r < out.lut.size(); ++r) {
+          const PhRgbF signal = phLinearToSignal(
+              shown(PhColor(out.lut.inputAt(r), out.lut.inputAt(g),
+                            out.lut.inputAt(b))),
+              out.output);
+          out.lut.setEntry(r, g, b, PhColor(signal.r, signal.g, signal.b));
+        }
+    out.display = "Monitor";
+    out.view = "Swapped";
+    return true;
+  }
+};
+
+void waitForTables() {
+  ASSERT_TRUE(
+      PhEngine::instance().getSubsystem<PhResourceServer>().waitForLoads(
+          std::chrono::seconds(20)));
+}
+
+void expectShown(const PhImage &image, const PhColor &wall, const char *what) {
+  const PhRgbF want = SwappingColor::shown(
+      PhColor(light(wall.r), light(wall.g), light(wall.b)));
+  const PhColor got = image.getPixel(kMiddle, kMiddle);
+  EXPECT_NEAR(got.r, std::pow(want.r, 1.0f / 2.2f), 2 * kStep) << what;
+  EXPECT_NEAR(got.g, std::pow(want.g, 1.0f / 2.2f), 2 * kStep) << what;
+  EXPECT_NEAR(got.b, std::pow(want.b, 1.0f / 2.2f), 2 * kStep) << what;
+}
+
+} // namespace
+
+TEST_F(PhPostEffectsRender, AViewTransformIsDrawnInPlaceOfTheCurve) {
+  const PhColor wall(0.8f, 0.5f, 0.2f, 1.0f);
+  const auto color = std::make_shared<SwappingColor>();
+  PhTestProviders providers;
+  providers.add<PhColorTransformProvider>(color);
+  Stage stage;
+  stage.wall(wall);
+  const PhImage plain = stage.render();
+  if (!plain.isValid())
+    GTEST_SKIP() << "offscreen render unavailable";
+  auto view = stage.add<PhViewTransformComponent3d>();
+  // By name: a plugin built here may have brought another.
+  view->setProvider("Swapping");
+  EXPECT_LE(difference(plain, stage.render()), 1)
+      << "until there is a table the picture is as it was";
+  waitForTables();
+  expectShown(stage.render(), wall, "an SDR view");
+  EXPECT_FALSE(color->askedHdr);
+  EXPECT_EQ(color->bakes, 1) << "one table, however many pictures";
+
+  // The same view as an HDR signal comes out the same in an SDR picture.
+  color->pq = true;
+  ++color->number;
+  stage.render();
+  waitForTables();
+  expectShown(stage.render(), wall, "an HDR view");
+  EXPECT_EQ(color->bakes, 2);
+
+  // Without a table the curve is back, and it says why.
+  color->fails = true;
+  ++color->number;
+  stage.render();
+  waitForTables();
+  EXPECT_LE(difference(plain, stage.render()), 1);
+  stage.scene.load();
+  stage.scene.updateContent();
+  EXPECT_EQ(view->status().severity, PhSeverity::Error);
+  EXPECT_EQ(view->status().message, "It fails.");
+}
+
+TEST_F(PhPostEffectsRender, AViewTransformNeedsAProvider) {
+  Stage stage;
+  stage.wall(PhColor(0.8f, 0.5f, 0.2f, 1.0f));
+  const PhImage plain = stage.render();
+  if (!plain.isValid())
+    GTEST_SKIP() << "offscreen render unavailable";
+  auto view = stage.add<PhViewTransformComponent3d>();
+  view->setProvider("Swapping");
+  EXPECT_LE(difference(plain, stage.render()), 1);
+  stage.scene.load();
+  stage.scene.updateContent();
+  EXPECT_EQ(view->status().severity, PhSeverity::Error);
+
+  // One that comes later is taken up.
+  const auto color = std::make_shared<SwappingColor>();
+  PhTestProviders providers;
+  providers.add<PhColorTransformProvider>(color);
+  EXPECT_NE(view->displayOptions().find("\nMonitor"), std::string::npos);
+  EXPECT_NE(view->viewOptions().find("\nSwapped"), std::string::npos);
+  stage.scene.updateContent();
+  EXPECT_TRUE(view->hasLiveContent()) << "a stopped scene has to be redrawn";
+  waitForTables();
+  EXPECT_GT(difference(plain, stage.render()), 20);
+  stage.scene.updateContent();
+  EXPECT_EQ(view->status().message, "Swapped on Monitor");
+  EXPECT_FALSE(view->hasLiveContent());
+
+  // Named, it is only that one.
+  view->setProvider("Another");
+  EXPECT_LE(difference(plain, stage.render()), 1);
+}
+
+// An HDR scene draws in light, 1.0 the reference white, and a colour outside
+// BT.709 keeps the negative channel it has there.
+TEST_F(PhPostEffectsRender, AViewTransformInAnHdrScene) {
+  const auto color = std::make_shared<SwappingColor>();
+  color->pq = true;
+  PhTestProviders providers;
+  providers.add<PhColorTransformProvider>(color);
+
+  auto *device = PhEngine::instance().getSubsystem<PhGpuServer>().device();
+  auto source = device->newTexture();
+  auto target = device->newTexture();
+  const auto prepare = [](PhGpuTexture &texture) {
+    texture.setType(PhGpuTextureType::Texture2D);
+    texture.setFormat(PhGpuTextureFormat::RGBA16F);
+    texture.setUsage(PhGpuTextureUsage::ColorTarget |
+                     PhGpuTextureUsage::Sampler);
+    texture.setSize(1, 1);
+    texture.setMipLevels(1);
+    return texture.create();
+  };
+  if (!prepare(*source) || !prepare(*target))
+    GTEST_SKIP() << "no float targets";
+
+  PhBakedViewTransform baked;
+  std::string error;
+  ASSERT_TRUE(color->bakeView({.hdr = true}, baked, error));
+  // Every light as the green of BT.2020.
+  const PhColorSpace pq = baked.output;
+  const PhRgbF green =
+      phSignalToLinear({0.0f, phNitsToPq(kPhReferenceWhiteNits), 0.0f}, pq);
+  ASSERT_LT(green.r, -0.1f);
+  PhColorLut wide = PhColorLut::identity(2);
+  wide.setInput(PhColorLutInput::Pq);
+  for (int i = 0; i < 8; ++i)
+    wide.setEntry(i & 1, (i >> 1) & 1, (i >> 2) & 1,
+                  PhColor(0.0f, phNitsToPq(kPhReferenceWhiteNits), 0.0f, 1.0f));
+
+  const auto expectLight = [&](PhColorLut lut, const PhRgbF &want) {
+    auto table = PhColorLutTable::make(std::move(lut));
+    table->useTexture();
+    PhPostEffects effects;
+    effects.viewTransform = {.table = table, .output = pq};
+    PhPostProcessChain chain;
+    chain.setFormat(PhGpuTextureFormat::RGBA16F);
+    chain.setSize(1, 1);
+    chain.setFxaaEnabled(false);
+    chain.setExposure(2.0f);
+    chain.setEffects(effects);
+
+    std::lock_guard lock(PhGpuServer::renderMutex());
+    auto cb = device->acquireCommandBuffer();
+    PhGpuColorTargetInfo clear;
+    clear.texture = source.get();
+    clear.clearColor = PhColor(4.0f, 0.5f, 0.05f, 1.0f);
+    ASSERT_TRUE(cb->beginRenderPass(&clear, 1, nullptr));
+    cb->endRenderPass();
+    ASSERT_TRUE(chain.render(*cb, *source, *target));
+    uint16_t halves[4] = {};
+    ASSERT_TRUE(target->download(*cb, halves));
+    EXPECT_NEAR(phHalfToFloat(halves[0]), want.r, 0.01f);
+    EXPECT_NEAR(phHalfToFloat(halves[1]), want.g, 0.01f);
+    EXPECT_NEAR(phHalfToFloat(halves[2]), want.b, 0.01f);
+  };
+  expectLight(std::move(baked.lut),
+              SwappingColor::shown(PhColor(8.0f, 1.0f, 0.1f)));
+  expectLight(std::move(wide), green);
 }
 
 // ── Lens

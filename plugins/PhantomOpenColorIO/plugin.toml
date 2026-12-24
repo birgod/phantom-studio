@@ -1,0 +1,12 @@
+[plugin]
+id = "OpenColorIO"
+name = "OpenColorIO"
+version = "0.2.0"
+module = "OpenColorIO"
+api = "1"
+author = "birgod.com and Phantom Studio contributors"
+description = "Shows 3D scenes through a colour configuration's views (ACES 2.0 ...) and reads more lookup table files (3dl, spi3d, CLF, CDL ...), via OpenColorIO."
+category = "Data"
+
+[build]
+ci = "changed"

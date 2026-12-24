@@ -311,6 +311,9 @@ type Calibration.ZoomStopView
 type Codec.AudioCodecInterface [abstract]
 type Codec.BvhCodec : Ph3dCodecInterface
   constructor()
+type Codec.ColorLutCodecInterface [abstract]
+type Codec.CubeCodec : ColorLutCodecInterface
+  constructor()
 type Codec.DocumentCodecInterface [abstract]
 type Codec.ExrCodec : ImageCodecInterface
   constructor()
@@ -6585,6 +6588,17 @@ type Scene3d.TwoBoneIkComponent3d : Component3d
   property target: Ref<Node3d>
   property tip: Ref<Node3d>
   property weight: double
+type Scene3d.ViewTransformComponent3d : PostEffect3d
+  constructor()
+  method displayOptions() -> string
+  method lookOptions() -> string
+  method providerOptions() -> string
+  method viewOptions() -> string
+  property display: string
+  property look: string
+  property provider: string
+  property status: Diagnostic [readonly] [transient]
+  property view: string
 type SceneComposite.AnimationLayerComponent : LayerComponent
   constructor()
   method pause() -> void

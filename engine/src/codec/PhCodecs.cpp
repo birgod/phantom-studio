@@ -100,6 +100,12 @@ PhCodecRegistry<PhMovieCodecInterface> &PhMovieCodecs() {
   return registry;
 }
 
+PhCodecRegistry<PhColorLutCodecInterface> &PhColorLutCodecs() {
+  static PhCodecRegistry<PhColorLutCodecInterface> registry(
+      "ColorLutCodecInterface");
+  return registry;
+}
+
 namespace {
 std::string extensionKey(std::string_view extension) {
   if (extension.starts_with('.'))
@@ -328,6 +334,35 @@ bool PhReadDocument(const std::string &path, PhDocumentText &out,
                           bytes.size(), out, pathExtension(path), error);
 }
 
+PhColorLutCodecInterface *PhDecodeColorLut(const uint8_t *data, size_t size,
+                                           PhColorLut &out,
+                                           std::string_view extension,
+                                           std::string *error) {
+  const std::string ext = extensionKey(extension);
+  std::string reasons;
+  auto *codec =
+      PhColorLutCodecs().findIf([&](const PhColorLutCodecInterface &each) {
+        if (std::ranges::find(each.extensions(), ext) ==
+            each.extensions().end())
+          return false;
+        std::string reason;
+        if (data && size > 0 && each.decode(data, size, ext, out, reason))
+          return true;
+        if (!reason.empty())
+          reasons += (reasons.empty() ? "" : "; ") + reason;
+        return false;
+      });
+  if (!codec && error) {
+    if (!reasons.empty())
+      *error = std::move(reasons);
+    else if (!data || size == 0)
+      *error = "the file is empty";
+    else
+      *error = "no lookup table codec reads '" + ext + "'";
+  }
+  return codec;
+}
+
 std::vector<std::string> PhCodecExtensions(std::string_view interfaceName) {
   std::vector<std::string> extensions;
   if (interfaceName == "Ph3dCodecInterface")
@@ -348,6 +383,10 @@ std::vector<std::string> PhCodecExtensions(std::string_view interfaceName) {
                         codec->extensions().end());
   else if (interfaceName == "MovieCodecInterface")
     for (const auto &codec : PhMovieCodecs().all())
+      extensions.insert(extensions.end(), codec->extensions().begin(),
+                        codec->extensions().end());
+  else if (interfaceName == "ColorLutCodecInterface")
+    for (const auto &codec : PhColorLutCodecs().all())
       extensions.insert(extensions.end(), codec->extensions().begin(),
                         codec->extensions().end());
   std::ranges::sort(extensions);

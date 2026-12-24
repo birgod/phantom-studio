@@ -4,6 +4,7 @@
 #include <render/PhColorLut.hpp>
 #include <resource/color/PhColorLutResource.hpp>
 
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -99,6 +100,38 @@ TEST(PhColorLutTest, IdentityReturnsItsInput) {
        {PhColor(0.13f, 0.61f, 0.87f), PhColor(0.0f, 0.0f, 0.0f),
         PhColor(1.0f, 1.0f, 1.0f), PhColor(0.5f, 0.99f, 0.01f)})
     expectColor(lut.sample(in), in, 1e-5f, "identity table");
+}
+
+// A table looked up by light: entries by PQ code, so what is dark has its share
+// of them, and light far past white still has a place.
+TEST(PhColorLutTest, ATableOverLightIsLookedUpByPqCode) {
+  PhColorLut lut = PhColorLut::identity(65);
+  lut.setInput(PhColorLutInput::Pq);
+  EXPECT_FLOAT_EQ(lut.inputAt(0), 0.0f);
+  EXPECT_NEAR(lut.inputAt(64), 10000.0f / 203.0f, 1e-2f);
+  for (int i = 1; i < 65; ++i)
+    EXPECT_GT(lut.inputAt(i), lut.inputAt(i - 1)) << i;
+
+  // Entries that answer with the light's square root are met exactly on the
+  // grid, and closely between: over plain light the first entry past black
+  // would be at 0.77, and all of these but the last two below it.
+  const auto root = [](float light) { return std::sqrt(light); };
+  for (int b = 0; b < 65; ++b)
+    for (int g = 0; g < 65; ++g)
+      for (int r = 0; r < 65; ++r)
+        lut.setEntry(r, g, b,
+                     PhColor(root(lut.inputAt(r)), root(lut.inputAt(g)),
+                             root(lut.inputAt(b)), 1.0f));
+  const float on = lut.inputAt(30);
+  EXPECT_NEAR(lut.sample(PhColor(on, on, on)).r, root(on), 1e-3f);
+  for (const float light : {0.002f, 0.02f, 0.18f, 1.0f, 8.0f})
+    EXPECT_NEAR(lut.sample(PhColor(light, 0.0f, 0.5f)).r, root(light),
+                0.004f * root(light) + 0.001f)
+        << light;
+  // Past either end is the end.
+  EXPECT_NEAR(lut.sample(PhColor(-1.0f, 0.0f, 0.0f)).r, 0.0f, 1e-5f);
+  EXPECT_NEAR(lut.sample(PhColor(1000.0f, 0.0f, 0.0f)).r,
+              root(10000.0f / 203.0f), 1e-2f);
 }
 
 TEST(PhColorLutTest, ReadsACubeFile) {

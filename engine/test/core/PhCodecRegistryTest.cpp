@@ -1,6 +1,7 @@
 #include <codec/PhCodecMeta.hpp>
 #include <codec/PhCodecs.hpp>
 #include <reflection/PhReflection.hpp>
+#include <render/PhColorLut.hpp>
 
 #include <algorithm>
 #include <cstring>
@@ -73,6 +74,27 @@ public:
   }
 };
 
+// Reads the lookup tables that say so, and none that is a real `.cube`.
+class SecondTableTestCodec : public PhColorLutCodecInterface {
+public:
+  const char *name() const override { return "secondTable"; }
+  const std::vector<std::string> &extensions() const override {
+    static const std::vector<std::string> extensions = {"cube", kTestExt};
+    return extensions;
+  }
+  bool decode(const uint8_t *data, size_t size, std::string_view ext,
+              PhColorLut &out, std::string &error) const override {
+    if (std::string_view(reinterpret_cast<const char *>(data), size) !=
+        "second") {
+      error = "not a second table";
+      return false;
+    }
+    out = PhColorLut::identity(3);
+    out.setTitle(std::string(ext));
+    return true;
+  }
+};
+
 PhImageCodecInterface *findForTestExt() {
   return PhImageCodecs().findIf([](const PhImageCodecInterface &c) {
     return c.canDecode(nullptr, 0, kTestExt);
@@ -89,6 +111,17 @@ PH_REGISTRATION {
       .constructor<>()
       .base<PhImageCodecInterface>()
       .typeMeta(PhMeta::Priority, 50);
+  PhType<SecondTableTestCodec>("SecondTableTestCodec")
+      .constructor<>()
+      .base<PhColorLutCodecInterface>()
+      .typeMeta(PhMeta::Priority, -10);
+}
+
+PhColorLutCodecInterface *decodeTable(const std::string &text,
+                                      std::string_view ext, PhColorLut &out,
+                                      std::string *error = nullptr) {
+  return PhDecodeColorLut(reinterpret_cast<const uint8_t *>(text.data()),
+                          text.size(), out, ext, error);
 }
 
 // Writing a reflected codec class is the whole registration: nothing calls a
@@ -152,6 +185,37 @@ TEST(PhCodecRegistryTest, PatternsAreAFileDialogs) {
   EXPECT_NE(patterns.find(" *.png "), std::string::npos) << patterns;
   EXPECT_NE(patterns.find(" *.phtest "), std::string::npos) << patterns;
   EXPECT_EQ(PhCodecPatterns("NoSuchInterface"), "");
+}
+
+// One extension, several formats: a table the engine's own codec refuses goes
+// to the next of the extension, and one nobody reads leaves what was there.
+TEST(PhCodecRegistryTest, ALookupTableGoesToTheCodecThatReadsIt) {
+  std::string cube = "LUT_3D_SIZE 2\n";
+  for (int i = 0; i < 8; ++i)
+    cube += "0 0 0\n";
+  PhColorLut table;
+  auto *codec = decodeTable(cube, ".CUBE", table);
+  ASSERT_NE(codec, nullptr);
+  EXPECT_STREQ(codec->name(), "cube");
+  EXPECT_EQ(table.size(), 2);
+
+  codec = decodeTable("second", "cube", table);
+  ASSERT_NE(codec, nullptr);
+  EXPECT_STREQ(codec->name(), "secondTable");
+  EXPECT_EQ(table.size(), 3);
+  EXPECT_EQ(table.title(), "cube");
+
+  std::string error;
+  EXPECT_EQ(decodeTable("LUT_1D_SIZE 2\n", "cube", table, &error), nullptr);
+  EXPECT_NE(error.find("1D"), std::string::npos) << error;
+  EXPECT_NE(error.find("second"), std::string::npos) << error;
+  EXPECT_EQ(table.size(), 3) << "the table was touched";
+  EXPECT_EQ(decodeTable("second", "nonsense", table, &error), nullptr);
+  EXPECT_NE(error.find("nonsense"), std::string::npos) << error;
+
+  const auto extensions = PhCodecExtensions("ColorLutCodecInterface");
+  EXPECT_EQ(std::ranges::count(extensions, std::string("cube")), 1);
+  EXPECT_EQ(std::ranges::count(extensions, std::string(kTestExt)), 1);
 }
 
 // A domain with no codec compiled in resolves to nothing rather than crashing.

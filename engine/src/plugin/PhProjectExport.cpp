@@ -16,6 +16,7 @@
 #include "plugin/PhPluginSettings.hpp"
 #include "reflection/PhReflection.hpp"
 #include "reflection/PhTypeInfo.hpp"
+#include "render/PhColorLut.hpp"
 #include "render/PhPointCode.hpp"
 #include "resource/graph/PhCompiledGraphResource.hpp"
 #include "scene/PhSceneServer.hpp"
@@ -213,6 +214,17 @@ struct Planner {
       return c.canDecode(ext.c_str());
     }));
     codec(PhAudioCodecFor(header.data(), headerSize, ext));
+
+    // Several codecs may claim a table's extension; the one that has to come
+    // along is the one that manages to read it.
+    if (PhTypeRegistry::isDerivedFrom(assetType, "ColorLutResource")) {
+      PhFile table(PhFilePath::toUtf8(file));
+      if (table.open(PhFile::ReadOnly)) {
+        const auto bytes = table.readAllBytes();
+        PhColorLut lut;
+        codec(PhDecodeColorLut(bytes.data(), bytes.size(), lut, ext));
+      }
+    }
 
     if (PhTypeRegistry::isDerivedFrom(assetType, "ModelResource"))
       if (const auto backend = phMlBackendForPath(PhFilePath::toUtf8(file)))

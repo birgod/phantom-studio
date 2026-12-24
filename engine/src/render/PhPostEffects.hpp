@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/PhColor.hpp"
+#include "core/PhImage.hpp"
 #include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
 #include "render/PhColorAdjust.hpp"
@@ -31,6 +32,17 @@ struct PhColorGradingSettings {
   // Held, so a table read meanwhile does not free the texture a draw binds.
   std::shared_ptr<const PhColorLutTable> lut;
   float lutAmount = 1.0f;
+};
+
+// How the scene's light becomes the picture on a display -- what ACES calls an
+// output transform -- in place of the tone mapping curve.
+struct PhViewTransformSettings {
+  // Looked up by light, as exposed (PhColorLutInput::Pq); its entries are a
+  // picture's signal.
+  std::shared_ptr<const PhColorLutTable> table;
+  // What that signal is. A target of another kind gets it converted: SDR's
+  // white goes to reference white, and HDR in a picture for SDR is rolled off.
+  PhColorSpace output;
 };
 
 // What a lens and film leave on a picture.
@@ -90,6 +102,8 @@ struct PhPostEffects {
   std::optional<PhDepthOfFieldSettings> depthOfField;
   std::optional<PhMotionBlurSettings> motionBlur;
   std::optional<PhBloomSettings> bloom;
+  // Without one, or until its table can be bound, the chain's tone mapping.
+  std::optional<PhViewTransformSettings> viewTransform;
   std::optional<PhColorGradingSettings> grading;
   std::optional<PhLensEffectsSettings> lens;
 };

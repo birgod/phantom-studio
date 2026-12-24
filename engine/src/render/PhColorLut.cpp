@@ -1,5 +1,6 @@
 #include "render/PhColorLut.hpp"
 
+#include "core/PhColorSpace.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhString.hpp"
 #include "math/PhHalf.hpp"
@@ -109,13 +110,25 @@ void PhColorLut::setEntry(int r, int g, int b, const PhColor &color) {
   _data[at + 2] = color.b;
 }
 
+float PhColorLut::inputAt(int index) const {
+  if (!isValid())
+    return 0.0f;
+  const float at = static_cast<float>(std::clamp(index, 0, _size - 1)) /
+                   static_cast<float>(_size - 1);
+  return _input == PhColorLutInput::Pq ? phPqToNits(at) / kPhReferenceWhiteNits
+                                       : at;
+}
+
 PhColor PhColorLut::sample(const PhColor &color) const {
   if (!isValid())
     return color;
   const float last = static_cast<float>(_size - 1);
-  const float in[3] = {std::clamp(color.r, 0.0f, 1.0f) * last,
-                       std::clamp(color.g, 0.0f, 1.0f) * last,
-                       std::clamp(color.b, 0.0f, 1.0f) * last};
+  const auto place = [&](float value) {
+    if (_input == PhColorLutInput::Pq)
+      value = phNitsToPq(value * kPhReferenceWhiteNits);
+    return std::clamp(value, 0.0f, 1.0f) * last;
+  };
+  const float in[3] = {place(color.r), place(color.g), place(color.b)};
   int low[3];
   float t[3];
   for (int i = 0; i < 3; ++i) {

@@ -1,9 +1,12 @@
 #include "resource/color/PhColorLutResource.hpp"
 
 #include "asset/PhAssetMeta.hpp"
+#include "codec/PhCodecMeta.hpp"
+#include "codec/PhCodecs.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhLog.hpp"
 #include "core/PhSnapshot.hpp"
+#include "gpu/PhGpuTexture.hpp"
 #include "os/PhFile.hpp"
 #include "os/PhFilePath.hpp"
 #include "reflection/PhReflection.hpp"
@@ -14,6 +17,32 @@
 
 PhColorLutTable::PhColorLutTable() = default;
 PhColorLutTable::~PhColorLutTable() = default;
+
+std::shared_ptr<PhColorLutTable> PhColorLutTable::make(PhColorLut lut) {
+  auto table = std::make_shared<PhColorLutTable>();
+  table->lut = std::move(lut);
+  if (table->lut.isValid()) {
+    // A tap never leaves its tile, so the wrap mode is never consulted;
+    // clamp is what a table would mean if it were. An image texture that is
+    // not an asset: it shows only this table, and nothing else refers to it.
+    auto texture =
+        std::make_shared<PhImageTextureResource>(PhTextureWrap::ClampToEdge);
+    texture->setImage(table->lut.toImage());
+    table->texture = std::move(texture);
+  }
+  return table;
+}
+
+void PhColorLutTable::useTexture() const {
+  if (!textureUse)
+    textureUse = PhLease(texture);
+}
+
+PhGpuTexture *PhColorLutTable::gpuTexture() const {
+  PhGpuTexture *gpu =
+      texture && lut.isValid() ? texture->gpuTexture() : nullptr;
+  return gpu && gpu->isValid() ? gpu : nullptr;
+}
 
 struct PhColorLutResource::Impl {
   // Written on the engine's thread; a loading thread reads a copy.
@@ -34,26 +63,11 @@ struct PhColorLutResource::Impl {
   }
 
   void publish(PhColorLut lut) {
-    auto next = std::make_shared<PhColorLutTable>();
-    next->lut = std::move(lut);
-    if (next->lut.isValid()) {
-      // A tap never leaves its tile, so the wrap mode is never consulted;
-      // clamp is what a table would mean if it were. An image texture that is
-      // not an asset: it shows only this table, and nothing else refers to it.
-      auto texture =
-          std::make_shared<PhImageTextureResource>(PhTextureWrap::ClampToEdge);
-      texture->setImage(next->lut.toImage());
-      next->texture = std::move(texture);
-    }
+    auto next = PhColorLutTable::make(std::move(lut));
     std::lock_guard lock(enableMutex);
     if (enabled)
-      enableTexture(*next);
+      next->useTexture();
     table.set(std::move(next));
-  }
-
-  static void enableTexture(const PhColorLutTable &table) {
-    if (!table.textureUse)
-      table.textureUse = PhLease(table.texture);
   }
 };
 
@@ -120,14 +134,17 @@ void PhColorLutResource::onLoad() {
     return;
   PhColorLut lut;
   PhFile file(path);
-  if (!file.open(PhFile::ReadOnly | PhFile::Text)) {
+  if (!file.open(PhFile::ReadOnly)) {
     PH_LOG_WARN("Could not read {}; the lookup table is empty until its file "
                 "is back",
                 path);
   } else {
-    const std::string text = file.readAll();
+    const auto bytes = file.readAllBytes();
     std::string error;
-    if (!PhColorLut::parseCube(text, lut, &error)) {
+    if (!PhDecodeColorLut(
+            bytes.data(), bytes.size(), lut,
+            PhFilePath::toUtf8(PhFilePath::fromUtf8(path).extension()),
+            &error)) {
       PH_LOG_WARN("{} is not a lookup table this reads: {}", path, error);
       lut = PhColorLut();
     }
@@ -162,7 +179,7 @@ void PhColorLutResource::onEdited() { onLoad(); }
 void PhColorLutResource::onEnable() {
   std::lock_guard lock(_impl->enableMutex);
   _impl->enabled = true;
-  Impl::enableTexture(*_impl->table.get());
+  _impl->table.get()->useTexture();
 }
 
 void PhColorLutResource::onDisable() {
@@ -179,11 +196,12 @@ PH_REGISTRATION {
       .typeMeta(PhMeta::AssetColor, "#ce9178")
       .constructor<>()
       .base<PhResource>()
-      .typeMeta(PhMeta::Extensions, "cube")
+      .typeMeta(PhMeta::CodecExtensions, "ColorLutCodecInterface")
       .property("sourcePath", &PhColorLutResource::sourcePath,
                 &PhColorLutResource::setSourcePath)
       .meta(PhMeta::Widget, "path")
-      .meta(PhMeta::PathFilter, "Lookup tables (*.cube)")
+      .meta(PhMeta::PathFilter, "Lookup tables")
+      .meta(PhMeta::PathCodecs, "ColorLutCodecInterface")
       .readOnlyProperty("lutSize", &PhColorLutResource::lutSize)
       .readOnlyProperty("title", &PhColorLutResource::title);
 }

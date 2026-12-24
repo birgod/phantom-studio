@@ -201,7 +201,7 @@ endfunction()
 # cache, so a requirement that names one resolves to ours rather than to
 # conancenter's, and returns a hash of the folder's recipes. The engine's,
 # editor's and applications' recipes are in conan/recipes; those several
-# plugins share (OpenCV, PCL) in plugins/conan/recipes, exported for a plugin's
+# plugins share (OpenCV, minizip-ng) in plugins/conan/recipes, for a plugin's
 # conanfile only; a dependency only one plugin uses keeps its recipe in that
 # plugin's conan/recipes, next to the conanfile that requires it, and goes away
 # with the plugin.

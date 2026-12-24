@@ -42,7 +42,7 @@ class PhantomOpenImageIOConan(ConanFile):
         self.options["openjph"].with_tiff = False
         # OpenColorIO, which OpenImageIO cannot be built without, opens its
         # configuration archives with it: deflate is all they use.
-        # (conan/recipes: conancenter's does not link without OpenSSL.)
+        # (plugins/conan/recipes: conancenter's does not link without OpenSSL.)
         self.options["minizip-ng"].with_openssl = False
         self.options["minizip-ng"].with_lzma = False
         self.options["minizip-ng"].with_bzip2 = False

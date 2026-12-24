@@ -31,11 +31,14 @@ cbuffer ToneMapBlock : register(b0, space3)
     float4 gradeB;
     float4 gradeParams; // x: 1 / gamma, y: how much of the table, z: 1 = grade
     float4 lutGrid;     // x: table size, y: tile columns, z: tile rows
+    float4 viewGrid;    // the same of the view transform; x: 0 without
+    float4 viewOutput;  // what its entries are: x PH_TRANSFER_*, y PH_PRIMARIES_*
 #endif
 };
 
 #ifdef PH_TONEMAP_EFFECTS
 #include "coloradjust.hlsli"
+#include "colorspace.hlsli"
 #include "dither.hlsli"
 #include "glow.hlsli"
 
@@ -43,6 +46,8 @@ Texture2D bloomMap : register(t2, space2);
 SamplerState bloomSmp : register(s2, space2);
 Texture2D lutMap : register(t3, space2);
 SamplerState lutSmp : register(s3, space2);
+Texture2D viewMap : register(t4, space2);
+SamplerState viewSmp : register(s4, space2);
 #endif
 
 #ifdef PH_TONEMAP_EDL
@@ -102,11 +107,36 @@ float3 toneMapACES(float3 x)
     return saturate((x * (a * x + b)) / (x * (c * x + d) + e));
 }
 
+#ifdef PH_TONEMAP_EFFECTS
+// Exposed light through the view transform's table, as the target shows it.
+// The table is looked up by PQ code, as PhColorLut::sample does it.
+float3 viewed(float3 color)
+{
+    const bool linearOut = params.w > 0.5;
+    const int transfer = (int)viewOutput.x;
+    PhColorLutTaps taps = phColorLutTaps(nitsToPq(color * kReferenceWhiteNits),
+                                         viewGrid.xyz);
+    float3 signal = lerp(viewMap.SampleLevel(viewSmp, taps.uvLow, 0.0).rgb,
+                         viewMap.SampleLevel(viewSmp, taps.uvHigh, 0.0).rgb,
+                         taps.blend);
+    if (!linearOut && transfer == PH_TRANSFER_SDR)
+        return saturate(signal);
+    // Out of BT.709 a channel is negative here, and stays so: it is how a
+    // float target holds the wider colours an HDR display shows.
+    float3 light = signalToLinear(signal, transfer, (int)viewOutput.y);
+    return linearOut ? light : pow(toneMapToSdr(light), 1.0 / 2.2);
+}
+#endif
+
 // Exposed light, as the target shows it.
 float3 display(float3 color)
 {
     int mode = (int)params.y;
     const bool linearOut = params.w > 0.5;
+#ifdef PH_TONEMAP_EFFECTS
+    if (viewGrid.x > 0.5)
+        return viewed(color);
+#endif
     if (mode == PH_TONEMAP_REINHARD)
         color = color / (color + (float3)1.0);
     else if (mode == PH_TONEMAP_ACES)
