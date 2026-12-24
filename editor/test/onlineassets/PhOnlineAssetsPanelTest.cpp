@@ -71,6 +71,13 @@ public:
     page.total = static_cast<size_t>(count);
     for (int i = static_cast<int>(query.offset);
          i < count && page.assets.size() < query.limit; ++i) {
+      if (passesOver > 0) {
+        page.next = std::min(query.offset + query.limit, page.total);
+        if (static_cast<size_t>(i) >= page.next)
+          break;
+        if (i % passesOver == 0)
+          continue;
+      }
       PhOnlineAsset asset;
       asset.id = "sky" + std::to_string(i);
       asset.name = "Sky " + std::to_string(i);
@@ -99,6 +106,7 @@ public:
 
   std::atomic<int> searches{0};
   std::atomic<bool> fails{false};
+  std::atomic<int> passesOver{0}; // every so many of what it has
 
 private:
   const std::string _picture;
@@ -274,6 +282,24 @@ TEST_F(PhOnlineAssetsPanelTest, ItAsksOnceItIsUpAndFollowsItsSources) {
   sources().removeSource("Site");
   EXPECT_TRUE(model->sources().isEmpty());
   EXPECT_TRUE(item("cover")->isVisible());
+}
+
+// The next page starts where the site says, not after what is shown.
+TEST_F(PhOnlineAssetsPanelTest, ASiteMayPassOverSomeOfWhatItHas) {
+  site->passesOver = 10;
+  sources().addSource(site);
+  bringUp();
+  ASSERT_TRUE(ready());
+  EXPECT_EQ(model->rowCount(), 54);
+  ASSERT_TRUE(model->canFetchMore({}));
+  model->fetchMore({});
+  ASSERT_TRUE(ready());
+  ASSERT_EQ(model->rowCount(), 90);
+  EXPECT_EQ(
+      model->data(model->index(54), PhOnlineAssetsModel::NameRole).toString(),
+      "Sky 61");
+  EXPECT_FALSE(model->canFetchMore({}));
+  EXPECT_EQ(site->searches, 2);
 }
 
 TEST_F(PhOnlineAssetsPanelTest, TheChosenOneBecomesTheProjects) {

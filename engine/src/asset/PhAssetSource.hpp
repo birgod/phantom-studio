@@ -43,6 +43,9 @@ struct PhOnlineAssetPage {
   std::vector<PhOnlineAsset> assets;
   // How many fit, on every page.
   size_t total = 0;
+  // The offset of the page after this one, from a source that passes over some
+  // of what the site has. 0: right after these assets.
+  size_t next = 0;
 };
 
 struct PhOnlineAssetFile {
@@ -116,6 +119,12 @@ public:
   virtual bool variants(const PhOnlineAsset &asset, std::stop_token stop,
                         std::vector<PhOnlineAssetVariant> &variants,
                         std::string &error) = 0;
+  // Right before `file` is fetched: puts its address in `url`, for a site that
+  // gives one only to who is about to use it. Asks the network, like the two
+  // above.
+  virtual bool locate(PhOnlineAssetFile &, std::stop_token, std::string &) {
+    return true;
+  }
   // The files of `variant` are now those in its archives, not yet taken out.
   // Leaves the ones that are wanted, and says which is the main one and which
   // are maps.

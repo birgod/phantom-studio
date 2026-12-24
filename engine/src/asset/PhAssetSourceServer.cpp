@@ -40,19 +40,6 @@ std::string textOf(const fs::path &path) { return PhFilePath::toUtf8(path); }
 
 fs::path cacheFolder() { return PhFilePath::cacheRoot() / "online-assets"; }
 
-// What a folder or a file may be called on every system.
-std::string fileName(const std::string &name) {
-  std::string out;
-  for (const char c : PhString::trim(name))
-    out += std::string_view("<>:\"/\\|?*").find(c) != std::string_view::npos ||
-                   static_cast<unsigned char>(c) < 32
-               ? '_'
-               : c;
-  while (!out.empty() && (out.back() == '.' || out.back() == ' '))
-    out.pop_back();
-  return out.empty() ? "Asset" : out;
-}
-
 // Over a connection nobody on the way can change; to this machine there is no
 // way.
 bool isTrusted(const std::string &url) {
@@ -139,6 +126,7 @@ bool fetch(const std::string &url, const PhHttpClient::Headers &headers,
 
 struct Entry {
   std::shared_ptr<PhAssetSource> source;
+  uint64_t number = 0; // counted as they are added
   // Asked when the source goes.
   std::stop_source going;
   int users = 0;
@@ -150,6 +138,7 @@ struct PhAssetSourceServer::Impl {
   mutable std::mutex mutex;
   std::condition_variable left;
   std::map<std::string, std::shared_ptr<Entry>> entries;
+  uint64_t added = 0;
   PhSignal<PhAssetSourcesChangedEvent> changed;
 
   // A source in use: it does not go while there is one, and what runs in it is
@@ -234,6 +223,7 @@ void PhAssetSourceServer::addSource(std::shared_ptr<PhAssetSource> source) {
     std::lock_guard lock(_impl->mutex);
     auto entry = std::make_shared<Entry>();
     entry->source = std::move(source);
+    entry->number = ++_impl->added;
     _impl->entries[name] = std::move(entry);
   }
   _impl->changed.notify({name});
@@ -262,10 +252,13 @@ void PhAssetSourceServer::removeSource(const std::string &name) {
 
 std::vector<PhAssetSourceInfo> PhAssetSourceServer::sources() const {
   std::lock_guard lock(_impl->mutex);
-  std::vector<PhAssetSourceInfo> all;
+  std::map<uint64_t, const PhAssetSource *> inOrder;
   for (const auto &[name, entry] : _impl->entries)
-    all.push_back({name, entry->source->website(), entry->source->credit(),
-                   entry->source->kinds()});
+    inOrder[entry->number] = entry->source.get();
+  std::vector<PhAssetSourceInfo> all;
+  for (const auto &[number, source] : inOrder)
+    all.push_back(
+        {source->name(), source->website(), source->credit(), source->kinds()});
   return all;
 }
 
@@ -358,16 +351,17 @@ std::shared_ptr<const PhOnlineAssetDownload> PhAssetSourceServer::download(
   static std::atomic<uint64_t> next{0};
   const fs::path folder = cacheFolder() / "downloads" /
                           std::format("{}-{}", std::random_device{}(), ++next) /
-                          PhFilePath::fromUtf8(fileName(asset.name));
+                          PhFilePath::fromUtf8(phAssetFileName(asset.name));
   // Made first: whatever happens next, it takes its files along.
   auto download =
       std::make_shared<PhOnlineAssetDownload>(asset, variant, textOf(folder));
   const fs::path archives = PhFilePath::fromUtf8(textOf(folder) + "-archives");
   const int64_t total = variant.size();
   int64_t before = 0;
-  for (const PhOnlineAssetFile &file : variant.files) {
+  for (PhOnlineAssetFile file : variant.files) {
     int64_t length = 0;
-    if (!fetch(
+    if (!use->locate(file, use.stop(), error) ||
+        !fetch(
             file.url, use->headers(),
             (file.isArchive ? archives : folder) /
                 PhFilePath::fromUtf8(file.path),
@@ -443,7 +437,7 @@ std::string PhAssetSourceServer::bring(const PhOnlineAssetDownload &download,
   }
 
   const std::string name = assets->uniqueNewAssetName(
-      kMaterialType, textOf(folder), fileName(asset.name));
+      kMaterialType, textOf(folder), phAssetFileName(asset.name));
   const std::string path =
       textOf(folder / PhFilePath::fromUtf8(name + ".asset"));
   const auto material =

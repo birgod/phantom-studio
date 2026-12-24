@@ -8,8 +8,10 @@
 #include <os/PhEnvironment.hpp>
 #include <os/PhFilePath.hpp>
 #include <resource/3d/PhPbrMaterial3dResource.hpp>
+#include <resource/3d/PhSceneContainer3dResource.hpp>
 #include <resource/texture/PhTextureResource.hpp>
 #include "PhAmbientCg.hpp"
+#include "PhBlendKit.hpp"
 #include "PhPolyHaven.hpp"
 #include <PhProject.hpp>
 
@@ -363,6 +365,110 @@ TEST_F(PhantomAmbientCgTest, OnlyWhatIsUsedIsUnpacked) {
   EXPECT_EQ(left(apple, {"A_1K_Color.jpg", "A_1K.mtl"}), Names{});
 }
 
+constexpr const char *kBkList = R"({"count": 107, "next": null, "results": [
+  {"id": "v1", "assetBaseId": "chair", "name": "Chair", "displayName": null,
+   "license": "cc_zero", "isFree": true, "description": null,
+   "author": {"fullName": "Ann"}, "tags": ["old"],
+   "thumbnailSmallUrl": "https://cdn/chair.jpg",
+   "files": [
+     {"fileType": "blend", "downloadUrl": "https://site/b/", "fileUploadSize": 9},
+     {"fileType": "gltf", "downloadUrl": "https://site/d/", "fileUploadSize": 1},
+     {"fileType": "gltf_godot", "downloadUrl": "https://site/api/v1/downloads/g/",
+      "fileUploadSize": 5}]},
+  {"assetBaseId": "raw", "name": "Only Blender's", "license": "cc_zero",
+   "isFree": true, "files": [{"fileType": "blend"}]},
+  {"assetBaseId": "paid", "license": "cc_zero", "isFree": false,
+   "files": [{"fileType": "gltf_godot"}]},
+  {"assetBaseId": "royal", "license": "royalty_free", "isFree": true,
+   "files": [{"fileType": "gltf_godot"}]}]})";
+
+class PhantomBlendKitTest : public ::testing::Test {
+protected:
+  void SetUp() override {
+    web.get("/api/v1/.+", [this](const PhHttpServer::Request &request,
+                                 PhHttpServer::Reply &reply) {
+      asked = request;
+      const std::string query = request.param("query");
+      if (request.path == "/api/v1/downloads/g/")
+        reply.set(200, R"({"filePath": "https://cdn/chair.glb?signed"})",
+                  "application/json");
+      else if (request.path == "/api/v1/search/")
+        reply.set(
+            200, query == "asset_base_id:gone" ? R"({"results": []})" : kBkList,
+            "application/json");
+      else
+        reply.set(403, "");
+    });
+    ASSERT_TRUE(web.start(PhEndpoint(PhIpAddress::loopback(), 0)));
+    site = std::make_unique<PhBlendKit>("http://127.0.0.1:" +
+                                        std::to_string(web.port()));
+  }
+
+  PhHttpServer web;
+  PhHttpServer::Request asked;
+  std::unique_ptr<PhBlendKit> site;
+  std::string error;
+};
+
+TEST_F(PhantomBlendKitTest, OnlyFreeCc0ModelsWithAGltfAreFound) {
+  PhOnlineAssetPage page;
+  ASSERT_TRUE(
+      site->search({.words = " old+chair license:royalty_free", .offset = 60},
+                   {}, page, error))
+      << error;
+  const std::string query = asked.param("query");
+  EXPECT_TRUE(query.starts_with("old chair license royalty_free asset_type:"))
+      << query;
+  EXPECT_NE(query.find(" license:cc_zero is_free:true "), std::string::npos);
+  EXPECT_EQ(asked.param("page_size"), "60");
+  EXPECT_EQ(asked.param("page"), "2");
+  EXPECT_TRUE(asked.header("User-Agent").starts_with("PhantomStudio/"));
+
+  EXPECT_EQ(page.total, 107u);
+  EXPECT_EQ(page.next, 64u);
+  ASSERT_EQ(page.assets.size(), 1u);
+  const PhOnlineAsset &chair = page.assets[0];
+  EXPECT_EQ(chair.id, "chair");
+  EXPECT_EQ(chair.name, "Chair");
+  EXPECT_EQ(chair.description, "");
+  EXPECT_EQ(chair.picture, "https://cdn/chair.jpg");
+  EXPECT_EQ(chair.origin.provider, "BlendKit");
+  EXPECT_EQ(chair.origin.authors, Names{"Ann"});
+  EXPECT_EQ(chair.origin.license, "CC0-1.0");
+  EXPECT_EQ(chair.origin.url,
+            "https://www.blendkit.com/asset-gallery-detail/chair/");
+}
+
+TEST_F(PhantomBlendKitTest, AModelIsLocatedWhenItIsWanted) {
+  PhOnlineAsset chair;
+  chair.id = "chair";
+  chair.name = "Chair 1/2";
+  std::vector<PhOnlineAssetVariant> all;
+  ASSERT_TRUE(site->variants(chair, {}, all, error)) << error;
+  EXPECT_EQ(asked.param("query"), "asset_base_id:chair");
+  ASSERT_EQ(all.size(), 1u);
+  EXPECT_EQ(all[0].main, "Chair 1_2.glb");
+  EXPECT_EQ(all[0].size(), 5);
+
+  // Of its address only the path counts: it is asked of the site.
+  PhOnlineAssetFile file = all[0].files.at(0);
+  ASSERT_TRUE(site->locate(file, {}, error)) << error;
+  EXPECT_EQ(file.url, "https://cdn/chair.glb?signed");
+  const std::string scene = asked.param("scene_uuid");
+  ASSERT_EQ(scene.size(), 36u) << scene;
+  EXPECT_EQ(scene[14], '4');
+  EXPECT_NE(std::string("89ab").find(scene[19]), std::string::npos) << scene;
+
+  file.url = "https://site/api/v1/downloads/other/";
+  EXPECT_FALSE(site->locate(file, {}, error));
+  EXPECT_NE(error.find("403"), std::string::npos) << error;
+
+  chair.id = "gone";
+  all.clear();
+  EXPECT_FALSE(site->variants(chair, {}, all, error));
+  EXPECT_NE(error.find("no files"), std::string::npos) << error;
+}
+
 // The real sites, asked only when told to: PH_TEST_ASSET_SITES is the program's
 // name to give them. One of each kind, in the smallest size.
 class PhantomOnlineAssetsLiveTest : public ::testing::Test {
@@ -459,6 +565,17 @@ TEST_F(PhantomOnlineAssetsLiveTest, AmbientCgGivesAssetsThatOpen) {
   ASSERT_NE(fence, nullptr);
   EXPECT_FLOAT_EQ(fence->alphaCutoff(), 0.5f);
   server().removeSource(PhAmbientCg::kName);
+}
+
+TEST_F(PhantomOnlineAssetsLiveTest, BlendKitGivesModelsThatOpen) {
+  server().addSource(
+      std::make_shared<PhBlendKit>("https://www.blendkit.com", agent));
+  const auto model = std::dynamic_pointer_cast<PhSceneContainer3dResource>(
+      add(PhBlendKit::kName, {.words = "modular fort"}));
+  ASSERT_NE(model, nullptr);
+  EXPECT_FALSE(model->meshes().empty());
+  EXPECT_FALSE(model->textures().empty());
+  server().removeSource(PhBlendKit::kName);
 }
 
 } // namespace

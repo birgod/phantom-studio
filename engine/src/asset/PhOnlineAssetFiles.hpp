@@ -6,6 +6,10 @@
 #include <stop_token>
 #include <string>
 
+// What a folder or a file for something of this name may be called on every
+// system.
+PH_API std::string phAssetFileName(const std::string &name);
+
 // What PhAssetSourceServer does with the files of a variant once they are
 // here. Neither needs the main thread.
 

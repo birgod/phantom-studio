@@ -139,6 +139,7 @@ private:
   QString _state;
   QString _error;
   int _total = 0;
+  size_t _next = 0; // where the page after those shown starts
   std::vector<Row> _rows;
   bool _isUp = false; // the panel has been seen
   // Asks once the typing pauses: some sites are asked anew for each search.

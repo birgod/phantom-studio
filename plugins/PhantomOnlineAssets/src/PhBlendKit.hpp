@@ -1,0 +1,43 @@
+#pragma once
+
+#include <asset/PhAssetSource.hpp>
+
+#include <string>
+#include <vector>
+
+// blendkit.com: models people share, each a .glb the site made of what was
+// drawn in Blender. The site searches, by the API its own add-ons use; there is
+// no other description of it.
+//
+// Only its CC0 models that need no account. Its Royalty Free licence asks that
+// nobody can take a model out of what it is used in, and an exported project
+// has its files as they are.
+class PhBlendKit : public PhAssetSource {
+public:
+  static constexpr const char *kName = "BlendKit";
+
+  // Another address and another program's name are for a test.
+  explicit PhBlendKit(std::string api = "https://www.blendkit.com",
+                      std::string userAgent = {});
+
+  std::string name() const override { return kName; }
+  std::string website() const override { return "https://www.blendkit.com"; }
+  std::string credit() const override { return "CC0 models from BlendKit"; }
+  std::vector<PhOnlineAssetKind> kinds() const override {
+    return {PhOnlineAssetKind::Model};
+  }
+  PhHttpClient::Headers headers() const override;
+
+  bool search(const PhOnlineAssetQuery &query, std::stop_token stop,
+              PhOnlineAssetPage &page, std::string &error) override;
+  bool variants(const PhOnlineAsset &asset, std::stop_token stop,
+                std::vector<PhOnlineAssetVariant> &variants,
+                std::string &error) override;
+  bool locate(PhOnlineAssetFile &file, std::stop_token stop,
+              std::string &error) override;
+
+private:
+  const std::string _api;
+  const std::string _userAgent;
+  const std::string _scene;
+};

@@ -18,6 +18,18 @@
 
 namespace fs = std::filesystem;
 
+std::string phAssetFileName(const std::string &name) {
+  std::string out;
+  for (const char c : PhString::trim(name))
+    out += std::string_view("<>:\"/\\|?*").find(c) != std::string_view::npos ||
+                   static_cast<unsigned char>(c) < 32
+               ? '_'
+               : c;
+  while (!out.empty() && (out.back() == '.' || out.back() == ' '))
+    out.pop_back();
+  return out.empty() ? "Asset" : out;
+}
+
 namespace {
 
 // Of all that is taken out of one archive: what it says of itself is not to

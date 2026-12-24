@@ -122,12 +122,13 @@ QHash<int, QByteArray> PhOnlineAssetsModel::roleNames() const {
 }
 
 bool PhOnlineAssetsModel::canFetchMore(const QModelIndex &parent) const {
-  return !parent.isValid() && _state == "ready" && rowCount() < _total;
+  return !parent.isValid() && _state == "ready" &&
+         _next < static_cast<size_t>(_total);
 }
 
 void PhOnlineAssetsModel::fetchMore(const QModelIndex &parent) {
   if (canFetchMore(parent))
-    ask(_rows.size());
+    ask(_next);
 }
 
 void PhOnlineAssetsModel::readSources() {
@@ -257,6 +258,7 @@ void PhOnlineAssetsModel::ask(size_t offset) {
 }
 
 void PhOnlineAssetsModel::showPage(PhOnlineAssetPage page, size_t offset) {
+  const size_t before = offset == 0 ? 0 : _rows.size();
   if (offset == 0) {
     // The pictures of what is no longer shown are not waited for.
     for (const auto &line : _picturing)
@@ -276,8 +278,9 @@ void PhOnlineAssetsModel::showPage(PhOnlineAssetPage page, size_t offset) {
   // No more than there are, should a page come short.
   _total = page.assets.empty() ? static_cast<int>(_rows.size())
                                : static_cast<int>(page.total);
+  _next = page.next > 0 ? page.next : _rows.size();
 
-  for (size_t i = offset; i < _rows.size(); ++i)
+  for (size_t i = before; i < _rows.size(); ++i)
     _picturing[i % _picturing.size()]->add(
         [self = QPointer(this), sources = server(),
          source = _source.toStdString(), asset = _rows[i].asset,

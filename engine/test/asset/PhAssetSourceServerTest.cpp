@@ -22,6 +22,7 @@
 #include <memory>
 #include <string>
 #include <thread>
+#include <utility>
 
 #include <gtest/gtest.h>
 #include <miniz.h>
@@ -65,7 +66,13 @@ public:
       sorts(variant);
   }
 
+  bool locate(PhOnlineAssetFile &file, std::stop_token,
+              std::string &error) override {
+    return !finds || finds(file, error);
+  }
+
   std::function<void(PhOnlineAssetVariant &)> sorts;
+  std::function<bool(PhOnlineAssetFile &, std::string &)> finds;
   std::atomic<bool> waits{false};
   std::atomic<bool> isSearching{false};
 };
@@ -226,6 +233,28 @@ TEST_F(PhAssetSourceServerTest, AnEnvironmentIsOneFileThatSaysWhereItIsFrom) {
   EXPECT_EQ(PhAsset::load(path).origin, origin);
   const std::string copy = assets().copy(path, "assets://");
   EXPECT_EQ(PhAsset::load(copy).origin, origin);
+  EXPECT_EQ(downloadsLeft(), 0u);
+}
+
+// Some sites say where a file is only when it is about to be fetched.
+TEST_F(PhAssetSourceServerTest, AFileIsLocatedRightBeforeItIsFetched) {
+  const auto what = asset(PhOnlineAssetKind::Environment, "Sky");
+  PhOnlineAssetFile file = offerPicture("sky.png", "png");
+  const std::string real = std::exchange(file.url, "later");
+  const PhOnlineAssetVariant variant{"1k", {file}, "sky.png", {}};
+  site->finds = [&](PhOnlineAssetFile &asked, std::string &) {
+    EXPECT_EQ(asked.url, "later");
+    asked.url = real;
+    return true;
+  };
+  EXPECT_NE(add(what, variant), "");
+  site->finds = [](PhOnlineAssetFile &, std::string &error) {
+    error = "not for you";
+    return false;
+  };
+  std::string error;
+  EXPECT_EQ(server().download("Site", what, variant, {}, {}, error), nullptr);
+  EXPECT_EQ(error, "not for you");
   EXPECT_EQ(downloadsLeft(), 0u);
 }
 

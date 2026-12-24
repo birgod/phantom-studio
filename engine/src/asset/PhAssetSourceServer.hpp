@@ -69,7 +69,7 @@ public:
   // returns once nothing runs in the source any more.
   void addSource(std::shared_ptr<PhAssetSource> source);
   void removeSource(const std::string &name);
-  // By their names.
+  // In the order they were added.
   std::vector<PhAssetSourceInfo> sources() const;
   PhSignal<PhAssetSourcesChangedEvent> &changed();
 
