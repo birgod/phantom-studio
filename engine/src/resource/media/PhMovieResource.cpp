@@ -1,6 +1,7 @@
 #include "resource/media/PhMovieResource.hpp"
 
 #include "asset/PhAssetMeta.hpp"
+#include "codec/image/impl/PhGifReader.hpp"
 #include "core/PhLog.hpp"
 #include "core/PhObjectMeta.hpp"
 #include "media/PhMediaPlayer.hpp"
@@ -80,6 +81,16 @@ void PhMovieResource::onLoad() {
   if (_impl->sourcePath.empty())
     return;
 
+  if (PhGifReader gif; gif.openFile(_impl->sourcePath)) {
+    _impl->duration = gif.duration();
+    _impl->hasVideo = true;
+    _impl->hasAudio = false;
+    _impl->width = gif.width();
+    _impl->height = gif.height();
+    _impl->frameRate = gif.pictureCount() / gif.duration();
+    return;
+  }
+
   const std::string resolved = PhFilePath::resolveString(_impl->sourcePath);
   avb_media_probe probe{};
   if (avb_probe_media(resolved.c_str(), nullptr, &probe) != AVB_OK) {
@@ -94,6 +105,11 @@ void PhMovieResource::onLoad() {
   _impl->width = probe.video.width;
   _impl->height = probe.video.height;
   _impl->frameRate = probe.video.frame_rate;
+}
+
+bool PhMovieResource::claimsFile(const std::string &path) {
+  PhGifReader gif;
+  return gif.openFile(path) && gif.pictureCount() > 1;
 }
 
 bool PhMovieResource::hasVideo() const { return _impl->hasVideo; }
@@ -128,14 +144,20 @@ PH_REGISTRATION {
       .module("Resource")
       .constructor<>()
       .base<PhMediaResource>()
-      .typeMeta(PhMeta::Extensions, "mp4 mov mkv webm avi m4v")
+      .typeMeta(PhMeta::Extensions, "mp4 mov mkv webm avi m4v gif")
+      .typeMeta(PhMeta::ClaimsFile, "claimsFile")
       .typeMeta(PhMeta::AssetPreview, "video")
       .typeMeta(PhMeta::AssetIcon, "player-play")
       .typeMeta(PhMeta::AssetColor, "#4fc1ff")
+      .staticMethod("claimsFile", &PhMovieResource::claimsFile)
+      .meta(PhMeta::Internal)
+      .meta(PhMeta::Description,
+            "Whether the file at a path is a picture that moves.")
       .property("sourcePath", &PhMovieResource::sourcePath,
                 &PhMovieResource::setSourcePath)
       .meta(PhMeta::Widget, "path")
-      .meta(PhMeta::PathFilter, "Video (*.mp4 *.mov *.mkv *.webm *.avi *.m4v)")
+      .meta(PhMeta::PathFilter,
+            "Video (*.mp4 *.mov *.mkv *.webm *.avi *.m4v *.gif)")
       .property("colorSpace", &PhMovieResource::colorSpace,
                 &PhMovieResource::setColorSpace)
       .meta(PhMeta::OptionsMethod, "colorSpaceOptions")

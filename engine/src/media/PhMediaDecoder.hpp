@@ -28,6 +28,9 @@ class PhVideoReading;
  *
  * Formats the backend cannot decode itself come from PhVideoCodecs() -- the
  * decoder adapts whatever is registered there onto the backend's demuxer.
+ *
+ * A GIF is read here, on every platform alike and with what is see-through in
+ * it, which the backends either cannot open or lose.
  */
 class PH_API PhMediaDecoder {
 public:

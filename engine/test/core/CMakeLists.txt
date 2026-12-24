@@ -464,3 +464,12 @@ set_target_properties(PhClockFollowerTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhClockFollowerTest)
+
+add_executable(PhGifTest ${CMAKE_CURRENT_SOURCE_DIR}/PhGifTest.cpp)
+target_link_libraries(PhGifTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+set_target_properties(PhGifTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+ph_gtest_discover_tests(PhGifTest)

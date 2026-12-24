@@ -1,6 +1,7 @@
 #include "media/PhMediaDecoder.hpp"
 
 #include "codec/PhCodecs.hpp"
+#include "codec/image/impl/PhGifReader.hpp"
 #include "core/PhBlockCompression.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhLog.hpp"
@@ -407,8 +408,15 @@ static const char *decodeDeviceName(avb_hardware_device device) {
   }
 }
 
+// The GIF at `path`, or null where there is none.
+static std::unique_ptr<PhGifReader> gifAt(const std::string &path) {
+  auto gif = std::make_unique<PhGifReader>();
+  return gif->openFile(path) ? std::move(gif) : nullptr;
+}
+
 struct PhMediaDecoder::Impl {
   avb_decoder *dec = nullptr;
+  std::unique_ptr<PhGifReader> gif; // in place of `dec`
   Info info;
   std::string error;
   std::string path;
@@ -431,6 +439,17 @@ bool PhMediaDecoder::open(const std::string &path, bool enableVideo,
                           bool enableAudio, int audioSampleRate,
                           int audioChannels) {
   close();
+  if ((_impl->gif = gifAt(path))) {
+    const PhGifReader &gif = *_impl->gif;
+    Info &info = _impl->info;
+    info.backendName = "GIF";
+    info.hasVideo = enableVideo;
+    info.width = gif.width();
+    info.height = gif.height();
+    info.duration = gif.duration();
+    info.frameRate = gif.pictureCount() / gif.duration();
+    return true;
+  }
   ensureVideoDecoderAdapter();
 
   avb_decode_options opts = avb_decode_options_default();
@@ -510,6 +529,7 @@ void PhMediaDecoder::close() {
     avb_decoder_close(_impl->dec);
     _impl->dec = nullptr;
   }
+  _impl->gif.reset();
   _impl->info = Info{};
   _impl->error.clear();
 }
@@ -526,11 +546,21 @@ void PhMediaDecoder::setReading(std::shared_ptr<const PhVideoReading> reading) {
   _impl->reading = std::move(reading);
 }
 
-bool PhMediaDecoder::isOpen() const { return _impl->dec != nullptr; }
+bool PhMediaDecoder::isOpen() const { return _impl->dec || _impl->gif; }
 
 const PhMediaDecoder::Info &PhMediaDecoder::info() const { return _impl->info; }
 
 std::shared_ptr<PhImage> PhMediaDecoder::readVideoFrame(double *ptsSec) {
+  if (_impl->gif && _impl->info.hasVideo) {
+    auto image = _impl->pool.acquireImage(_impl->info.width, _impl->info.height,
+                                          PhPixelFormat::RGBA8);
+    if (!image || !_impl->gif->read(image->data(), ptsSec))
+      return nullptr;
+    if (_impl->reading && !_impl->acceptCompressed)
+      if (const auto light = _impl->reading->get().light)
+        phLightCurveToSdr(*image, *light);
+    return image;
+  }
   if (!_impl->dec || !_impl->info.hasVideo)
     return nullptr;
 
@@ -606,6 +636,12 @@ int PhMediaDecoder::readAudio(float *out, int maxFrames, double *firstPts) {
 }
 
 bool PhMediaDecoder::seek(double seconds, double *landedSec) {
+  if (_impl->gif) {
+    const double landed = _impl->gif->seek(seconds);
+    if (landedSec)
+      *landedSec = landed;
+    return true;
+  }
   if (!_impl->dec)
     return false;
   return avb_decoder_seek(_impl->dec, seconds, landedSec) == AVB_OK;

@@ -509,6 +509,7 @@ TEST(PhOpenImageIOCodecTest, TakesOnlyWhatTheEngineDoesNot) {
   };
   EXPECT_EQ(codecFor({}, "png"), "png");
   EXPECT_EQ(codecFor({}, "jpg"), "jpeg");
+  EXPECT_EQ(codecFor({}, "gif"), "gif");
   EXPECT_EQ(codecFor({}, "exr"), "exr");
   EXPECT_EQ(codecFor({}, "hdr"), "radiance");
   EXPECT_EQ(codecFor({0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}, "tif"),

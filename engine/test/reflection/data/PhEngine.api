@@ -319,6 +319,8 @@ type Codec.ExrCodec : ImageCodecInterface
   constructor()
 type Codec.FbxCodec : Ph3dCodecInterface
   constructor()
+type Codec.GifCodec : ImageCodecInterface
+  constructor()
 type Codec.GltfCodec : Ph3dCodecInterface
   constructor()
 type Codec.HtmlDocumentCodec : DocumentCodecInterface
@@ -4054,6 +4056,7 @@ type Resource.MonoDepthResource : ProcessorResource
   property values: MonoDepthValues
 type Resource.MovieResource : MediaResource
   constructor()
+  method claimsFile(arg0: string) -> bool [static] [internal]
   method colorSpaceOptions() -> string [reads]
   property colorSpace: string
   property duration: double [readonly]

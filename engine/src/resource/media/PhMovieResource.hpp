@@ -57,6 +57,10 @@ public:
   PhDiagnostic status() const;
   bool usesColorManagement() const override { return hasColorSpace(); }
 
+  // Whether the file at `path`, of a kind that may also be a still picture, is
+  // one that moves (PhMeta::ClaimsFile): a GIF of several pictures.
+  static bool claimsFile(const std::string &path);
+
   // Probed metadata (valid after load)
   bool hasVideo() const;
   bool hasAudio() const;
