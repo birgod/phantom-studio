@@ -340,6 +340,10 @@ TEST_F(PhMovieColorSpaceTest, AMoviePlayingFollows) {
   if (!phIsYuvFormat(asFiled->format()))
     GTEST_SKIP() << "the decoder here hands out no YUV";
   EXPECT_FALSE(asFiled->yuvEncoding().fullRange);
+  // An encoder may round it to the next code, which is more than three apart
+  // once it is a log that is undone.
+  const int luma = asFiled->data()[0];
+  EXPECT_NEAR(luma, kLuma, 1);
   const uint64_t count = source->frameCount();
   source->acquireFrame();
   EXPECT_EQ(source->frameCount(), count) << "it is not playing";
@@ -389,11 +393,12 @@ TEST_F(PhMovieColorSpaceTest, AMoviePlayingFollows) {
   ASSERT_TRUE(pixels);
   ASSERT_EQ(pixels->format(), PhPixelFormat::RGBA8);
   EXPECT_FALSE(pixels->lightCurve());
-  const float signal = kLuma / 255.0f;
+  const float signal = luma / 255.0f;
   const PhRgbF light = logLight({signal, signal, signal});
   const PhRgbF sdr = phLinearToSignal(
       phToneMapToSdr({light.r * 2.0f, light.g * 2.0f, light.b * 2.0f}), {});
-  EXPECT_NEAR(pixels->data()[1], sdr.g * 255.0f, 3.0f);
+  EXPECT_NEAR(pixels->data()[1], sdr.g * 255.0f, 3.0f)
+      << "of a luma of " << luma;
   reader->close();
 }
 
