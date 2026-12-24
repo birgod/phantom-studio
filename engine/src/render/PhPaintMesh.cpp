@@ -7,6 +7,8 @@
 #include <cmath>
 #include <numbers>
 #include <span>
+#include <tuple>
+#include <utility>
 
 namespace {
 
@@ -186,26 +188,41 @@ void PhPaintMesh::line(const std::vector<PhVector2f> &points, float width) {
     const PhVector2f after = direction(i + 1 < path.size() ? i
                                        : closed            ? 0
                                                            : i - 1);
+    const PhVector2f &at = path[i];
+    const auto across = [&](const PhVector2f &normal, float reach) {
+      return std::pair(
+          vertex(at.x() + normal.x() * reach, at.y() + normal.y() * reach),
+          vertex(at.x() - normal.x() * reach, at.y() - normal.y() * reach));
+    };
+    const auto reachTo = [&](const std::pair<uint32_t, uint32_t> &to) {
+      if (i > 0) {
+        triangle(left, right, to.first);
+        triangle(right, to.second, to.first);
+      }
+      std::tie(left, right) = to;
+    };
     PhVector2f normal{-(before.y() + after.y()), before.x() + after.x()};
     const float length = std::hypot(normal.x(), normal.y());
-    float reach = half;
-    if (length > 1e-3f) {
-      normal = {normal.x() / length, normal.y() / length};
+    if (length >= 1.0f) {
       // Half the angle between the two: |sum| = 2 cos of it.
-      reach = half / std::max(0.5f, length * 0.5f);
-    } else {
-      normal = {-before.y(), before.x()};
+      reachTo(across({normal.x() / length, normal.y() / length},
+                     half / (length * 0.5f)));
+      continue;
     }
-    const uint32_t l = vertex(path[i].x() + normal.x() * reach,
-                              path[i].y() + normal.y() * reach);
-    const uint32_t r = vertex(path[i].x() - normal.x() * reach,
-                              path[i].y() - normal.y() * reach);
-    if (i > 0) {
-      triangle(left, right, l);
-      triangle(right, r, l);
-    }
-    left = l;
-    right = r;
+    // ⚠️ A sharp one, back almost the way it came. What lies between the two
+    // ways lies along them there, and a line to it would come out with no width
+    // at all: a wave that goes up and down at every pixel would not be seen.
+    // Each way ends as wide as it is, and what is open between them is closed.
+    const auto end = across({-before.y(), before.x()}, half);
+    reachTo(end);
+    if (i + 1 == path.size() && !closed)
+      continue;
+    const auto next = across({-after.y(), after.x()}, half);
+    const bool isLeft = before.x() * after.y() - before.y() * after.x() > 0.0f;
+    const uint32_t middle = vertex(at.x(), at.y());
+    triangle(middle, isLeft ? end.second : end.first,
+             isLeft ? next.second : next.first);
+    std::tie(left, right) = next;
   }
   if (closed || width * _detail < 2.0f)
     return;

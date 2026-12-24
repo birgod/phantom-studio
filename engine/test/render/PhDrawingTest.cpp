@@ -157,6 +157,24 @@ TEST(PhDrawing, AClosedLineHasNoEnds) {
   EXPECT_EQ(made.over(20.3f, 11.1f), 1);
 }
 
+// A wave goes up and down at every pixel, and is as wide there as it is said
+// to be; so is a line that comes back the way it went.
+TEST(PhDrawing, ALineKeepsItsWidthWhereItTurnsBack) {
+  std::vector<PhVector2f> wave;
+  for (int i = 0; i < 20; ++i) {
+    wave.push_back({static_cast<float>(i) * 2.0f, 10.0f});
+    wave.push_back({static_cast<float>(i) * 2.0f, 110.0f});
+  }
+  PhDrawing drawing;
+  drawing.line(wave, 1.0f, PhColor::White);
+  // Up twenty times, and down again nineteen.
+  EXPECT_NEAR(Made(drawing, false).area(), 3900.0f, 40.0f);
+  PhDrawing back;
+  back.line({{10.0f, 10.0f}, {60.0f, 10.0f}, {30.0f, 10.0f}}, 1.0f,
+            PhColor::White);
+  EXPECT_NEAR(Made(back).area(), 80.0f, 0.1f);
+}
+
 TEST(PhDrawing, IsAboutThePlaceItWasGiven) {
   PhDrawing drawing;
   drawing.place({50, 25}, 90.0f, 2.0f);
