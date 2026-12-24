@@ -44,6 +44,7 @@ public:
   void setValues(const PhVariant &values);
   // The controls there are: a list of {name, type, description, default}.
   PhVariant parameters() const;
+  std::vector<std::string> controlNames() const;
   PhDiagnostic status() const;
 
   bool isEditing() const;
@@ -85,11 +86,18 @@ public:
   static PhPrefabUse *of(PhComponent &component);
   // The one whose content `node` is in, the innermost; null for none.
   static PhPrefabUse *around(const PhSceneNode &node);
+  // Whether the node is under a use of that prefab, which another one there
+  // would never end.
+  static bool isInside(const PhSceneNode &node, const std::string &path);
   // Every one in the scene is brought up to date.
   static void refreshAll(PhScene &scene);
-  // Makes `node`, an empty one, a use of the prefab, placed as the prefab is.
-  // False when there is no such prefab, or not for this kind of node.
-  static bool place(PhSceneNode &node, const std::string &path);
+  // Makes `node`, an empty one, a use of the prefab, placed as the prefab is,
+  // with these values. False when there is no such prefab, or not for this kind
+  // of node.
+  static bool place(PhSceneNode &node, const std::string &path,
+                    const PhVariant &values = {});
+  // Puts the node where the prefab was as it was first saved.
+  static void pose(PhSceneNode &node, const std::string &path);
   // Writes `node` as a prefab: to `path`, or beside it under a name still free
   // where the one there lets something out, or is used in the node itself.
   // The path it went to; empty when it could not be written.

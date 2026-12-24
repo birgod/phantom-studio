@@ -107,3 +107,7 @@ PhIdRemap::derive(PhArchive &nodeArchive, std::string_view seed) {
   applyIds(nodeArchive, ids);
   return ids;
 }
+
+std::string PhIdRemap::derived(std::string_view seed, std::string_view name) {
+  return derivedId(seed, name);
+}

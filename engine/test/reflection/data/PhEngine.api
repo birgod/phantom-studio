@@ -6456,6 +6456,16 @@ type Scene3d.ReflectionProbeComponent3d : Component3d
   property intensity: float
   property size: Vector3f [m]
   property update: ReflectionUpdate
+type Scene3d.ReplicatorComponent3d : Component3d
+  constructor()
+  method columnOptions() -> string [reads]
+  property count: int [readonly]
+  property key: string
+  property limit: int
+  property prefab: string
+  property spacing: Vector3f [m]
+  property status: Diagnostic [readonly]
+  property table: Ref<TableResource>
 type Scene3d.RetargetComponent3d : Component3d
   constructor()
   method sensorOptions() -> string
@@ -7093,6 +7103,15 @@ type SceneComposite.RendererLayerComponent : LayerComponent
   constructor()
   property blendMode: Renderer2dBlendMode
   property tint: Color
+type SceneComposite.ReplicatorLayerComponent : LayerComponent
+  constructor()
+  method columnOptions() -> string [reads]
+  property count: int [readonly]
+  property key: string
+  property limit: int
+  property prefab: string
+  property status: Diagnostic [readonly]
+  property table: Ref<TableResource>
 type SceneComposite.SceneComposite : Scene
   constructor()
   method createLayer(name: string = default) -> Layer

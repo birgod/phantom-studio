@@ -26,4 +26,6 @@ freshen(PhArchive &nodeArchive);
 // another day or another machine, they are the same.
 PH_API std::unordered_map<std::string, std::string>
 derive(PhArchive &nodeArchive, std::string_view seed);
+// Such an id for something that has none of its own to follow from.
+PH_API std::string derived(std::string_view seed, std::string_view name);
 } // namespace PhIdRemap

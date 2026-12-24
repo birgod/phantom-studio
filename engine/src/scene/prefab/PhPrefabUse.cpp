@@ -23,6 +23,7 @@
 #include "scene/PhScene.hpp"
 #include "scene/PhSceneNode.hpp"
 #include "scene/PhSceneNodeArchive.hpp"
+#include "scene/prefab/PhPrefabRows.hpp"
 #include "scene/prefab/PhPrefabServer.hpp"
 #include "serialization/PhIdRemap.hpp"
 #include "serialization/PhReflectionArchive.hpp"
@@ -140,6 +141,9 @@ bool usesPrefab(const PhSceneNode &node, const std::string &path) {
     if (PhPrefabUse *use = component ? PhPrefabUse::of(*component) : nullptr;
         use && use->path() == path)
       return true;
+    else if (auto *rows = dynamic_cast<PhPrefabRowsHolder *>(component);
+             rows && rows->prefabRows().path() == path)
+      return true;
   return std::ranges::any_of(node.childNodes(), [&](const auto *child) {
     return child && usesPrefab(*child, path);
   });
@@ -172,17 +176,6 @@ struct PhPrefabUse::Impl {
   PhPrefabHolder &holder() { return dynamic_cast<PhPrefabHolder &>(owner); }
 
   void changed(const char *what) { holder().tell(what); }
-
-  // Whether the node is in content of the same prefab already.
-  bool isInsideItself() const {
-    for (PhSceneNode *node = owner.ownerNode(); node; node = node->parentNode())
-      for (PhComponent *component : node->nodeComponents())
-        if (PhPrefabUse *use = PhPrefabUse::of(*component);
-            use && use->_impl.get() != this && use->_impl->path == path &&
-            node != owner.ownerNode())
-          return true;
-    return false;
-  }
 
   void readControls() {
     controls.clear();
@@ -217,6 +210,11 @@ struct PhPrefabUse::Impl {
                            : nullptr;
     if (!object)
       return;
+    // A number of a table that is to be read.
+    if (control.type == "text" && !value.isString())
+      if (const auto *property = propertyOf(*object, control.property);
+          !property->enumInfo())
+        value = PhVariant(phValueText(value));
     // A list is the first numbers of the vector or colour that is there.
     if (const auto given = PhNumericValue::from(value);
         given && given->count() > 1)
@@ -236,12 +234,14 @@ struct PhPrefabUse::Impl {
   }
 
   // Marks what the prefab made, or makes it nodes as any. What a prefab in it
-  // made stays that one's.
+  // made, or rows of one, stays theirs.
   static void mark(PhSceneNode &node, bool made) {
     node.setFlags(made ? node.flags() | kMade : node.flags() & ~kMade);
     for (PhSceneNode *child : node.childNodes()) {
       const auto components = node.nodeComponents();
       const bool isTheirs = std::ranges::any_of(components, [&](auto *each) {
+        if (auto *rows = dynamic_cast<PhPrefabRowsHolder *>(each))
+          return rows->prefabRows().made(*child);
         PhPrefabUse *use = each ? PhPrefabUse::of(*each) : nullptr;
         return use && use->content() == child && !use->isEditing();
       });
@@ -276,7 +276,7 @@ struct PhPrefabUse::Impl {
     if (error = definition->error; !error.empty())
       return;
     drop();
-    if (isInsideItself()) {
+    if (isInside(*host, path)) {
       error = path + " has itself inside it, which would never end.";
       return;
     }
@@ -374,6 +374,14 @@ PhVariant PhPrefabUse::parameters() const {
                            .min = control.min,
                            .max = control.max});
   return phDescribeParameters(described);
+}
+
+std::vector<std::string> PhPrefabUse::controlNames() const {
+  std::vector<std::string> names;
+  for (const Control &control : _impl->controls)
+    if (control.isThere)
+      names.push_back(control.name);
+  return names;
 }
 
 PhDiagnostic PhPrefabUse::status() const {
@@ -624,6 +632,15 @@ PhPrefabUse *PhPrefabUse::of(PhComponent &component) {
   return holder ? &holder->prefabUse() : nullptr;
 }
 
+bool PhPrefabUse::isInside(const PhSceneNode &node, const std::string &path) {
+  for (PhSceneNode *up = node.parentNode(); up; up = up->parentNode())
+    for (PhComponent *component : up->nodeComponents())
+      if (const PhPrefabUse *use = component ? of(*component) : nullptr;
+          use && use->path() == path)
+        return true;
+  return false;
+}
+
 PhPrefabUse *PhPrefabUse::around(const PhSceneNode &node) {
   const PhSceneNode *child = &node;
   for (PhSceneNode *parent = node.parentNode(); parent;
@@ -637,34 +654,46 @@ PhPrefabUse *PhPrefabUse::around(const PhSceneNode &node) {
 void PhPrefabUse::refreshAll(PhScene &scene) {
   std::vector<PhRef<PhObject>> held;
   for (PhObject *object : scene.collectObjects())
-    if (dynamic_cast<PhPrefabHolder *>(object))
+    if (dynamic_cast<PhPrefabHolder *>(object) ||
+        dynamic_cast<PhPrefabRowsHolder *>(object))
       held.emplace_back(object);
   // One that is made again takes those in it away.
   for (const PhRef<PhObject> &each : held)
     if (auto *holder = dynamic_cast<PhPrefabHolder *>(each.get()))
       holder->prefabUse().prepare();
+    else if (auto *rows = dynamic_cast<PhPrefabRowsHolder *>(each.get()))
+      rows->prefabRows().prepare();
 }
 
-bool PhPrefabUse::place(PhSceneNode &node, const std::string &path) {
+void PhPrefabUse::pose(PhSceneNode &node, const std::string &path) {
   PhPrefabServer *prefabs = server();
   if (!prefabs)
-    return false;
-  const std::string shorter = PhFilePath::shorten(path);
-  const auto definition = prefabs->find(shorter);
-  if (!definition->error.empty())
-    return false;
+    return;
+  const auto definition = prefabs->find(PhFilePath::shorten(path));
   PhArchive pose = PhArchive::object();
   for (const auto &[name, value] : definition->root.members())
     if (node.coversTransform(name) && name != "opacity")
       pose[name] = value;
   PhReflectionArchive::load(&node, node.typeInfo(), pose);
+}
+
+bool PhPrefabUse::place(PhSceneNode &node, const std::string &path,
+                        const PhVariant &values) {
+  PhPrefabServer *prefabs = server();
+  const std::string shorter = PhFilePath::shorten(path);
+  if (!prefabs || !prefabs->find(shorter)->error.empty())
+    return false;
+  pose(node, shorter);
   node.setName(
       PhFilePath::toUtf8(PhFilePath::fromUtf8(shorter).filename().stem()));
   for (const char *type : {"PrefabLayerComponent", "PrefabComponent3d"})
     if (auto component = phMakeNodeComponent(type);
         component && node.acceptsComponent(*component)) {
       PhPrefabUse *use = of(*component);
+      // Known by the node's id, and so what it shows is.
+      component->setId(PhIdRemap::derived(node.id(), "prefab"));
       use->setPath(shorter);
+      use->setValues(values);
       node.insertNodeComponent(std::move(component), 0);
       use->prepare();
       return use->_impl->error.empty();
