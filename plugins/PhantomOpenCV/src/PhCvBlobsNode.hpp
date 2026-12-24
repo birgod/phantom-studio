@@ -16,6 +16,9 @@
 // y, its area and the radius of the circle round it, in pixels. `center` and
 // `radius` are the largest's alone (none when nothing is found): what Pixel To
 // Plane takes. `image` shows them, `binary` what was found in.
+//
+// `outlines` is a tensor with a row for each corner of their outlines: the row
+// of `blobs` it is of, x and y, in pixels, going round one blob after another.
 class PhCvBlobsNode : public PhGraphNode {
 private:
   struct Impl;
@@ -45,6 +48,10 @@ public:
   void setMinRoundness(float roundness);
   int maxBlobs() const;
   void setMaxBlobs(int blobs);
+  // How far off `outlines` may be, in pixels, for having fewer corners. 0: each
+  // as it was found.
+  float outlineTolerance() const;
+  void setOutlineTolerance(float pixels);
 
   void process() override;
 };
