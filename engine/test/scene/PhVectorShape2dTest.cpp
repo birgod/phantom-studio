@@ -3,12 +3,17 @@
 #include "reflection/PhReflection.hpp"
 #include "reflection/PhTypeRegistry.hpp"
 #include "render/PhShape2d.hpp"
+#include "scene/composite/PhLayer.hpp"
 #include "scene/composite/components/PhVectorShapeLayerComponent.hpp"
 #include "scene/composite/components/PhVectorShapeMaterial2d.hpp"
 #include "serialization/PhSerializer.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <limits>
+#include <memory>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -29,6 +34,59 @@ bool hasVertexNear(const PhVectorShapeMesh &mesh, const PhVector2f &position,
   }
   return false;
 }
+
+// Of a layer of 200 by 100 pixels, whose shape is half of it each way.
+struct LineFixture {
+  PhLayer layer{"Shape"};
+  std::shared_ptr<PhVectorShapeLayerComponent> component =
+      std::make_shared<PhVectorShapeLayerComponent>();
+
+  LineFixture() {
+    layer.setSize({200.0f, 100.0f});
+    layer.addComponent(component);
+    PhVectorShape2d shape;
+    shape.setPoints({PhVector2f(0.25f, 0.25f), PhVector2f(0.75f, 0.25f),
+                     PhVector2f(0.75f, 0.75f), PhVector2f(0.25f, 0.75f)});
+    component->setVectorShape(shape);
+  }
+  const PhShape2d *line() {
+    component->onUpdateContent();
+    return component->overlay().shape;
+  }
+  // How much of the layer the line covers, in its pixels.
+  float covered() {
+    const PhShape2d *shape = line();
+    if (!shape)
+      return 0.0f;
+    EXPECT_EQ(shape->layout, PhVertexLayout2d::PosAlpha);
+    const auto at = [&](size_t i) {
+      const size_t v = shape->indices[i] * 3u;
+      return PhVector2f(shape->vertices[v] * layer.size().x(),
+                        shape->vertices[v + 1] * layer.size().y());
+    };
+    float sum = 0.0f;
+    for (size_t i = 0; i + 2 < shape->indices.size(); i += 3) {
+      const PhVector2f a = at(i), b = at(i + 1), c = at(i + 2);
+      sum += std::abs((b.x() - a.x()) * (c.y() - a.y()) -
+                      (b.y() - a.y()) * (c.x() - a.x())) *
+             0.5f;
+    }
+    return sum;
+  }
+  // From the first corner to the last, in pixels.
+  PhVector2f extent() {
+    const PhShape2d *shape = line();
+    PhVector2f least(1e9f, 1e9f), most(-1e9f, -1e9f);
+    for (size_t i = 0; shape && i + 2 < shape->vertices.size(); i += 3) {
+      least = {std::min(least.x(), shape->vertices[i]),
+               std::min(least.y(), shape->vertices[i + 1])};
+      most = {std::max(most.x(), shape->vertices[i]),
+              std::max(most.y(), shape->vertices[i + 1])};
+    }
+    return {(most.x() - least.x()) * layer.size().x(),
+            (most.y() - least.y()) * layer.size().y()};
+  }
+};
 } // namespace
 
 // A fresh shape is a closed quad inset in the unit square, no fade.
@@ -272,4 +330,114 @@ TEST(PhVectorShape2dTest, SerializationRoundtrip) {
   EXPECT_EQ(dst.tessellation(), 12);
   ASSERT_EQ(dst.pointCount(), 3u);
   expectVecNear(dst.point(1), PhVector2f(0.9f, 0.2f));
+}
+
+// An open outline is a line: it has two ends, and nothing is inside of it.
+TEST(PhVectorShape2dTest, AnOpenOutlineHasNoInside) {
+  PhVectorShape2d m;
+  EXPECT_TRUE(m.closed());
+  m.setClosed(false);
+  m.setPoints(
+      {PhVector2f(0.0f, 0.0f), PhVector2f(1.0f, 0.0f), PhVector2f(1.0f, 1.0f)});
+  EXPECT_FALSE(m.closed()) << "other points do not close it";
+  m.setKnots(m.knots());
+  EXPECT_FALSE(m.closed());
+  EXPECT_EQ(m.contour().size(), 3u);
+  EXPECT_TRUE(m.buildMesh().empty());
+  m.setFadeWidth(0.1f);
+  EXPECT_TRUE(m.buildDistanceField(64).empty());
+
+  m.setInterpolation(PhSplineInterpolation::CatmullRom);
+  expectVecNear(m.contour().front(), PhVector2f(0.0f, 0.0f));
+  expectVecNear(m.contour().back(), PhVector2f(1.0f, 1.0f));
+
+  m.removePoint(1);
+  m.removePoint(0);
+  EXPECT_EQ(m.pointCount(), 2u) << "its two ends stay";
+  EXPECT_GE(m.contour().size(), 2u);
+  m.setClosed(true);
+  EXPECT_TRUE(m.contour().empty()) << "two points are no way round";
+
+  // Kept in a file, whichever comes first there.
+  PhVectorShape2d open;
+  open.setClosed(false);
+  auto *ti = PhTypeRegistry::getType<PhVectorShape2d>();
+  ASSERT_NE(ti, nullptr);
+  const std::string toml =
+      PhSerializer::serializeToString(&open, ti, PhSerializer::Format::TOML);
+  PhVectorShape2d read;
+  ASSERT_TRUE(PhSerializer::deserializeFromString(&read, ti, toml,
+                                                  PhSerializer::Format::TOML));
+  EXPECT_FALSE(read.closed());
+  EXPECT_EQ(read.pointCount(), 4u);
+}
+
+TEST(PhVectorShape2dTest, ALineIsAsWideInPixelsHoweverTheLayerIsStretched) {
+  LineFixture fixture;
+  auto &component = *fixture.component;
+  EXPECT_EQ(fixture.line(), nullptr) << "none unless it is asked for";
+
+  component.setLineWidth(4.0f);
+  // Around 100 by 50 pixels, half of it outside.
+  EXPECT_NEAR(fixture.covered(), 104.0f * 54.0f - 96.0f * 46.0f, 0.1f);
+  expectVecNear(fixture.extent(), PhVector2f(104.0f, 54.0f), 1e-3f);
+  // Over the fill, in a colour of its own.
+  component.setLineColor(PhColor(1.0f, 0.0f, 0.0f, 1.0f));
+  EXPECT_FALSE(component.shape()->empty());
+  const auto *material = dynamic_cast<const PhVectorShapeMaterial2d *>(
+      component.overlay().material);
+  ASSERT_NE(material, nullptr);
+  EXPECT_FALSE(material->usesTexture());
+  EXPECT_EQ(material->fillColor, PhColor(1.0f, 0.0f, 0.0f, 1.0f));
+  EXPECT_EQ(component.fillColor(), PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+
+  fixture.layer.setSize({400.0f, 100.0f});
+  expectVecNear(fixture.extent(), PhVector2f(204.0f, 54.0f), 1e-3f);
+  // Nothing is made anew while nothing changes.
+  const uint64_t before = fixture.line()->revision;
+  EXPECT_EQ(fixture.line()->revision, before);
+
+  component.setLineWidth(0.0f);
+  EXPECT_EQ(fixture.line(), nullptr);
+}
+
+TEST(PhVectorShape2dTest, ALineIsDashedAndInPartWithoutTheFillBeingMadeAnew) {
+  LineFixture fixture;
+  auto &component = *fixture.component;
+  component.setFadeWidth(0.1f);
+  component.setLineWidth(2.0f);
+  component.setDash(10.0f);
+  component.setGap(5.0f);
+  // 300 all around: twenty pieces.
+  EXPECT_NEAR(fixture.covered(), 20.0f * 10.0f * 2.0f, 0.5f);
+  const uint64_t fill = component.shape()->revision;
+  const uint64_t line = fixture.line()->revision;
+  component.setDashOffset(3.0f);
+  EXPECT_GT(fixture.line()->revision, line);
+  component.setLineStart(0.5f);
+  EXPECT_NEAR(fixture.covered(), 200.0f, 5.0f);
+  component.setLineStart(0.75f);
+  component.setLineEnd(1.25f);
+  EXPECT_NEAR(fixture.covered(), 200.0f, 5.0f) << "on past the first point";
+  EXPECT_EQ(component.shape()->revision, fill);
+
+  // What is no number, or less than none, changes nothing for the worse.
+  component.setLineEnd(std::numeric_limits<float>::quiet_NaN());
+  EXPECT_FLOAT_EQ(component.lineEnd(), 1.25f);
+  component.setDash(-1.0f);
+  EXPECT_FLOAT_EQ(component.dash(), 0.0f);
+}
+
+TEST(PhVectorShape2dTest, AnOpenOutlineIsALineAlone) {
+  LineFixture fixture;
+  auto &component = *fixture.component;
+  component.setLineWidth(2.0f);
+  component.setClosed(false);
+  // Three sides, and half a circle at each end.
+  EXPECT_NEAR(fixture.covered(), 250.0f * 2.0f + 3.1416f, 0.3f);
+  EXPECT_TRUE(component.shape()->empty());
+  EXPECT_NE(component.overlay().shape, nullptr);
+  component.setClosed(true);
+  EXPECT_NEAR(fixture.covered(), 300.0f * 2.0f, 0.3f);
+  EXPECT_FALSE(component.shape()->empty());
 }

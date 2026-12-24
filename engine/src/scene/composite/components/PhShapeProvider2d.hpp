@@ -4,6 +4,7 @@
 
 #include <string_view>
 
+class PhMaterial2d;
 class PhShape2d;
 
 /**
@@ -24,4 +25,13 @@ public:
 
   // The geometry to draw (nullptr / empty to fall back to a rect).
   virtual const PhShape2d *shape() const = 0;
+
+  // Another shape on top of it in a material of its own, as a line around what
+  // is filled. It has the renderer's tint, blend and opacity as well, and is
+  // drawn when shape() is empty too.
+  struct Overlay {
+    const PhShape2d *shape = nullptr;
+    const PhMaterial2d *material = nullptr;
+  };
+  virtual Overlay overlay() const { return {}; }
 };

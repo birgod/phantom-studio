@@ -3380,6 +3380,7 @@ type Render.TextureCrop2d
   property top: float
 type Render.VectorShape2d
   constructor()
+  property closed: bool
   property fadeGamma: float
   property fadeWidth: float
   property interpolation: SplineInterpolation
@@ -7070,10 +7071,18 @@ type SceneComposite.VectorShapeEditLayerComponent : LayerComponent
   constructor()
 type SceneComposite.VectorShapeLayerComponent : LayerComponent
   constructor()
+  property closed: bool [transient]
+  property dash: float
+  property dashOffset: float
   property fadeGamma: float [transient]
   property fadeWidth: float [transient]
   property fillColor: Color
+  property gap: float
   property interpolation: SplineInterpolation [transient]
+  property lineColor: Color
+  property lineEnd: float
+  property lineStart: float
+  property lineWidth: float
   property vectorShape: VectorShape2d
 type SceneComposite.WarpEditLayerComponent : LayerComponent
   constructor()

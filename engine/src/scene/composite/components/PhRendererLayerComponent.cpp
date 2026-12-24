@@ -21,6 +21,11 @@ struct PhRendererLayerComponent::Impl {
   BlendMode blendMode = BlendMode::Normal;
   PhShape2d defaultShape = PhShape2d::rect();
   PhShapeRenderer2d renderer;
+  // Its own, so that the two shapes are not sent anew each frame.
+  PhShapeRenderer2d overlayRenderer;
+
+  void drawContent(const PhLayer &node, PhGpuCommandBuffer &cb,
+                   const PhMatrix4f &ortho, PhGpuTextureFormat colorFormat);
 };
 
 PhRendererLayerComponent::PhRendererLayerComponent()
@@ -96,21 +101,40 @@ void PhRendererLayerComponent::render2d(PhGpuCommandBuffer &cb,
   auto *node = layer();
   if (!node)
     return;
+  _impl->drawContent(*node, cb, ortho, colorFormat);
 
-  auto *tp = node->getEnabledComponent<PhTextureProvider2d>();
+  auto *sp = node->getEnabledComponent<PhShapeProvider2d>();
+  const auto overlay = sp ? sp->overlay() : PhShapeProvider2d::Overlay{};
+  if (!overlay.shape || !overlay.material)
+    return;
+  PhShapeDraw2d draw;
+  draw.shape = overlay.shape;
+  draw.material = overlay.material;
+  draw.mvp = ortho * node->renderMatrix();
+  draw.blend = _impl->blendMode;
+  draw.tint = _impl->tint;
+  draw.opacity = node->opacity();
+  draw.colorFormat = colorFormat;
+  _impl->overlayRenderer.draw(cb, draw);
+}
+
+void PhRendererLayerComponent::Impl::drawContent(
+    const PhLayer &node, PhGpuCommandBuffer &cb, const PhMatrix4f &ortho,
+    PhGpuTextureFormat colorFormat) {
+  auto *tp = node.getEnabledComponent<PhTextureProvider2d>();
 
   // A shape provider with nothing to draw draws nothing -- a text with no font
   // yet, a vector shape with no points. Only a renderer with no provider at all
   // is the plain quad; filling it in for an empty shape put a solid block where
   // the text was going to be.
-  auto *sp = node->getEnabledComponent<PhShapeProvider2d>();
-  const PhShape2d *shape = sp ? sp->shape() : &_impl->defaultShape;
+  auto *sp = node.getEnabledComponent<PhShapeProvider2d>();
+  const PhShape2d *shape = sp ? sp->shape() : &defaultShape;
   if (!shape || shape->empty())
     return;
 
-  auto *mp = node->getEnabledComponent<PhMaterialProvider2d>();
+  auto *mp = node.getEnabledComponent<PhMaterialProvider2d>();
   PhMaterial2d *material =
-      (mp && mp->material()) ? mp->material() : &_impl->defaultMaterial;
+      (mp && mp->material()) ? mp->material() : &defaultMaterial;
   PhTextureResource *tex = material->textureResource();
   const bool materialTexture = tex != nullptr;
   if (!tex)
@@ -140,7 +164,7 @@ void PhRendererLayerComponent::render2d(PhGpuCommandBuffer &cb,
     draw.premultiplied = tex->isPremultiplied();
   }
 
-  draw.mvp = ortho * node->renderMatrix();
+  draw.mvp = ortho * node.renderMatrix();
   // A letterboxed source fills only part of the default rect. A shape
   // provider's geometry is its own, as its UVs are (see the flips above).
   if (!sp && !materialTexture && tp) {
@@ -152,14 +176,17 @@ void PhRendererLayerComponent::render2d(PhGpuCommandBuffer &cb,
     place(1, 3) = content.y();
     draw.mvp = draw.mvp * place;
   }
-  draw.blend = _impl->blendMode;
-  draw.tint = _impl->tint;
-  draw.opacity = node->opacity();
+  draw.blend = blendMode;
+  draw.tint = tint;
+  draw.opacity = node.opacity();
   draw.colorFormat = colorFormat;
-  _impl->renderer.draw(cb, draw);
+  renderer.draw(cb, draw);
 }
 
-void PhRendererLayerComponent::onStop() { _impl->renderer.release(); }
+void PhRendererLayerComponent::onStop() {
+  _impl->renderer.release();
+  _impl->overlayRenderer.release();
+}
 
 PH_REGISTRATION {
   PhType<PhRendererLayerComponent>("RendererLayerComponent")

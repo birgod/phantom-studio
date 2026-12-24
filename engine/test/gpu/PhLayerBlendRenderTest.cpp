@@ -372,3 +372,40 @@ TEST_F(PhLayerBlendRender, ATextWithNoFontDrawsNothing) {
   const PhColor where = image.getPixel(kCanvasSize / 8, kCanvasSize / 2);
   EXPECT_NEAR(where.r, 0.0f, 0.02f) << "the canvas shows through";
 }
+
+// A line around a shape is drawn over its fill, and without one alone: both by
+// the one renderer, with its tint and the layer's opacity.
+TEST_F(PhLayerBlendRender, AVectorShapeHasALineOverItsFill) {
+  OverlapFixture fixture;
+  fixture.leftNode->setOpacity(0.0f);
+  fixture.rightNode->setOpacity(0.0f);
+  auto *node =
+      fixture.canvas->layer()->addChild(std::make_unique<PhLayer>("Shape"));
+  node->setSize(
+      {static_cast<float>(kCanvasSize), static_cast<float>(kCanvasSize)});
+  auto shape = std::make_shared<PhVectorShapeLayerComponent>();
+  shape->setFillColor(PhColor(0.0f, 1.0f, 0.0f, 1.0f));
+  shape->setLineColor(PhColor(1.0f, 0.0f, 0.0f, 1.0f));
+  shape->setLineWidth(8.0f);
+  node->addComponent(shape);
+  node->addComponent(std::make_shared<PhRendererLayerComponent>());
+
+  // The left side of the shape is at a fifth: 12.8 pixels.
+  shape->onUpdateContent();
+  PhImage image;
+  ASSERT_TRUE(fixture.readBack(image));
+  EXPECT_NEAR(image.getPixel(32, 32).g, 1.0f, 0.02f);
+  EXPECT_NEAR(image.getPixel(12, 32).r, 1.0f, 0.02f);
+  EXPECT_NEAR(image.getPixel(12, 32).g, 0.0f, 0.02f);
+  EXPECT_NEAR(image.getPixel(4, 32).r, 0.0f, 0.02f);
+
+  // Open, there is no fill and no left side, which is from the last point to
+  // the first.
+  shape->setClosed(false);
+  node->setOpacity(0.5f);
+  shape->onUpdateContent();
+  ASSERT_TRUE(fixture.readBack(image));
+  EXPECT_NEAR(image.getPixel(32, 32).g, 0.0f, 0.02f);
+  EXPECT_NEAR(image.getPixel(12, 32).r, 0.0f, 0.02f);
+  EXPECT_NEAR(image.getPixel(51, 32).r, 0.5f, 0.02f);
+}

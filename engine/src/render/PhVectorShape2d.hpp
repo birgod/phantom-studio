@@ -31,7 +31,8 @@ struct PhVectorShapeDistanceField {
 
 // Reusable polygon shape: a closed outline (straight polygon or curved via the
 // shared spline) with a soft edge fade. Drawn as a filled surface (MadMapper-
-// style) — the fill colour lives on the component. Headless and reflection-
+// style) — the fill colour lives on the component. An open one is a line with
+// no inside: nothing of it is filled. Headless and reflection-
 // serialisable; the renderer consumes either its mesh or curved-fade field.
 class PH_API PhVectorShape2d {
 public:
@@ -52,11 +53,14 @@ public:
     _outline.setInterpolation(i);
   }
 
+  bool closed() const { return _outline.closed(); }
+  void setClosed(bool closed) { _outline.setClosed(closed); }
+
   // Polyline subdivisions per spline segment (curved outlines).
   int tessellation() const { return _tessellation; }
   void setTessellation(int t) { _tessellation = t < 1 ? 1 : t; }
 
-  // Outline control points (closed), in local space.
+  // Outline control points, in local space.
   std::vector<PhVector2f> points() const;
   void setPoints(std::vector<PhVector2f> pts);
   size_t pointCount() const { return _outline.knotCount(); }
@@ -64,17 +68,20 @@ public:
   void setPoint(int i, const PhVector2f &p);
   void addPoint(const PhVector2f &p);
   void insertPoint(int i, const PhVector2f &p);
+  // Keeps a triangle, or the two ends of an open one.
   void removePoint(int i);
 
   // Full knot storage (preserves Bezier tangents) for serialization.
   std::vector<PhSplineKnot2f> knots() const { return _outline.knots(); }
   void setKnots(std::vector<PhSplineKnot2f> k);
 
-  // Sampled closed contour (polyline) for tessellation and overlay drawing.
+  // Sampled contour (polyline) for tessellation and overlay drawing. A closed
+  // one does not have its first point again at the end.
   std::vector<PhVector2f> contour() const;
 
   // Triangulated filled interior (libtess2, non-zero winding) plus an outward
-  // feather skirt when fadeWidth > 0. Empty for < 3 points.
+  // feather skirt when fadeWidth > 0. Empty for < 3 points and
+  // for an open outline.
   PhVectorShapeMesh buildMesh() const;
 
   // Raster distance field used by fades, whose offset geometry can overlap at

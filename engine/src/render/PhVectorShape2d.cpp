@@ -39,12 +39,10 @@ void PhVectorShape2d::setPoints(std::vector<PhVector2f> pts) {
   for (const auto &p : pts)
     knots.emplace_back(p);
   _outline.setKnots(std::move(knots));
-  _outline.setClosed(true);
 }
 
 void PhVectorShape2d::setKnots(std::vector<PhSplineKnot2f> k) {
   _outline.setKnots(std::move(k));
-  _outline.setClosed(true);
 }
 
 PhVector2f PhVectorShape2d::point(int i) const {
@@ -75,21 +73,22 @@ void PhVectorShape2d::insertPoint(int i, const PhVector2f &p) {
 
 void PhVectorShape2d::removePoint(int i) {
   auto knots = _outline.knots();
-  if (i < 0 || i >= static_cast<int>(knots.size()) || knots.size() <= 3)
-    return; // keep at least a triangle
+  if (i < 0 || i >= static_cast<int>(knots.size()) ||
+      knots.size() <= (closed() ? 3u : 2u))
+    return;
   knots.erase(knots.begin() + i);
   _outline.setKnots(std::move(knots));
 }
 
 std::vector<PhVector2f> PhVectorShape2d::contour() const {
-  if (_outline.knotCount() < 3)
+  if (_outline.knotCount() < (closed() ? 3u : 2u))
     return {};
   const int sub = _outline.interpolation() == PhSplineInterpolation::Linear
                       ? 1
                       : _tessellation;
   std::vector<PhVector2f> pts = _outline.sample(sub);
   // A closed spline repeats the start as the final sampled endpoint; drop it.
-  if (pts.size() > 1) {
+  if (closed() && pts.size() > 1) {
     const PhVector2f &a = pts.front();
     const PhVector2f &b = pts.back();
     if (std::abs(a.x() - b.x()) < 1e-6f && std::abs(a.y() - b.y()) < 1e-6f)
@@ -240,6 +239,8 @@ struct FeatherJoin {
 
 PhVectorShapeMesh PhVectorShape2d::buildMesh() const {
   PhVectorShapeMesh mesh;
+  if (!closed())
+    return mesh;
   std::vector<PhVector2f> ring;
   for (const PhVector2f &point : contour()) {
     if (ring.empty() || length(point - ring.back()) > 1e-6f)
@@ -426,6 +427,8 @@ PhVectorShapeMesh PhVectorShape2d::buildMesh() const {
 PhVectorShapeDistanceField
 PhVectorShape2d::buildDistanceField(int maxResolution) const {
   PhVectorShapeDistanceField field;
+  if (!closed())
+    return field;
   std::vector<PhVector2f> ring = contour();
   if (ring.size() > 1 && length(ring.front() - ring.back()) <= 1e-6f)
     ring.pop_back();
@@ -562,6 +565,7 @@ PH_REGISTRATION {
       .constructor<>()
       .property("interpolation", &PhVectorShape2d::interpolation,
                 &PhVectorShape2d::setInterpolation)
+      .property("closed", &PhVectorShape2d::closed, &PhVectorShape2d::setClosed)
       .property("fadeWidth", &PhVectorShape2d::fadeWidth,
                 &PhVectorShape2d::setFadeWidth)
       .property("fadeGamma", &PhVectorShape2d::fadeGamma,

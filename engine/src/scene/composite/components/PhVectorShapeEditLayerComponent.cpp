@@ -108,7 +108,9 @@ int PhVectorShapeEditLayerComponent::hitEdge(const PhVector2f &vp,
     return -1;
   int best = -1;
   float bestDist = kEdgeHitPx;
-  for (size_t i = 0; i < n; ++i) {
+  // An open outline has no edge from its last point to its first.
+  const size_t edges = comp->vectorShape().closed() ? n : n - 1;
+  for (size_t i = 0; i < edges; ++i) {
     const PhVector2f a = localToViewport(pts[i]);
     const PhVector2f b = localToViewport(pts[(i + 1) % n]);
     const float abx = b.x() - a.x(), aby = b.y() - a.y();
@@ -355,7 +357,7 @@ void PhVectorShapeEditLayerComponent::renderOverlay(PhGpuCommandBuffer &cb,
   _impl->lineBatch.setDepthFormat(PhGpuTextureFormat::Unknown);
   _impl->handleBatch.setDepthFormat(PhGpuTextureFormat::Unknown);
 
-  // Closed outline (sampled so curved interpolations show their real shape).
+  // Outline (sampled so curved interpolations show their real shape).
   const std::vector<PhVector2f> contour = comp->vectorShape().contour();
   auto &lines = _impl->lineBatch;
   lines.clear();
@@ -364,7 +366,8 @@ void PhVectorShapeEditLayerComponent::renderOverlay(PhGpuCommandBuffer &cb,
     pts.reserve(contour.size());
     for (const auto &p : contour)
       pts.push_back({p.x(), p.y(), 0.0f});
-    lines.addPolyline(pts.data(), pts.size(), kLineWidthPx, kLineColor, true);
+    lines.addPolyline(pts.data(), pts.size(), kLineWidthPx, kLineColor,
+                      comp->vectorShape().closed());
   }
 
   // Control-point handles.

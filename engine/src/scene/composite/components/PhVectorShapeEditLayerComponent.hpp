@@ -11,7 +11,7 @@ class PhVectorShapeLayerComponent;
 class PhVectorShape2d;
 
 // Edits the polygon outline of a sibling PhVectorShapeLayerComponent: draws the
-// closed outline + draggable point handles. Dragging moves points, a click on
+// outline + draggable point handles. Dragging moves points, a click on
 // an edge inserts one, a drag inside moves the whole shape, and Delete removes
 // the selection. Every change is one undoable edit of "vectorShape".
 class PH_API PhVectorShapeEditLayerComponent
@@ -34,7 +34,8 @@ public:
   bool hasSelection() const override;
   PhCursorShape desiredCursor() const override;
   void nudgeSelection(float worldDx, float worldDy) override;
-  // Removes the selected outline points, keeping at least a triangle.
+  // Removes the selected outline points, keeping at least a triangle,
+  // or the two ends of an open outline.
   void removeSelection() override;
 
   void renderOverlay(PhGpuCommandBuffer &cb, const PhMatrix4f &ortho) override;
