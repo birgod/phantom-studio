@@ -16,14 +16,32 @@ struct PhLaserPoint {
   bool operator==(const PhLaserPoint &) const = default;
 };
 
-// How the picture lies in what the projector reaches: mirrored, made as large
-// as `size` says, turned to the right, then moved.
+// Where the projector has to point for the corners of an upright square on the
+// wall: for one that looks at it from the side, some are further in. As they
+// are, it looks at it straight on.
+struct PhLaserCorners {
+  PhVector2f topLeft{-1.0f, 1.0f};
+  PhVector2f topRight{1.0f, 1.0f};
+  PhVector2f bottomRight{1.0f, -1.0f};
+  PhVector2f bottomLeft{-1.0f, -1.0f};
+
+  // Whether a square can look like that, from anywhere: none of them lies
+  // between the others, or on the wrong side.
+  bool arePossible() const;
+  bool operator==(const PhLaserCorners &) const = default;
+};
+
+// How the picture lies on the wall: mirrored, made as large as `size` says,
+// turned to the right, then moved.
 struct PhLaserPlacement {
   PhVector2f size{1.0f, 1.0f};
   PhVector2f position{0.0f, 0.0f};
   float turn = 0.0f; // degrees
   bool mirrorX = false, mirrorY = false;
+  // From the wall to the projector, last.
+  PhLaserCorners corners{};
 
+  // On the wall.
   PhVector2f operator()(const PhVector2f &place) const;
   bool operator==(const PhLaserPlacement &) const = default;
 };
@@ -57,7 +75,8 @@ struct PhLaserPlan {
 
 // The lines are cut off at the edge of what the projector reaches, and drawn in
 // an order in which the dark ways between them are short: always the one that
-// is nearest next, from whichever end, or from any place of a closed one.
+// is nearest next, from whichever end, or from any place of a closed one. With
+// corners that are not possible there is nothing.
 PhLaserPlan phLaserPlan(const PhLaserLines &lines,
                         const PhLaserPlacement &placement,
                         const PhLaserPace &pace, size_t mostPoints);

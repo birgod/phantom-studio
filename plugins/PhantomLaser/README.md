@@ -33,8 +33,18 @@ Last, turn on **Armed**.
 - **Brightness** is the most light there is, whatever the picture has. It begins at a fifth, and **Size** at half of what the projector reaches.
 - **Zones** are where no light may go, in what the projector reaches, however the picture is placed. The beam is a little behind what it is told, so leave a margin.
 - **Standing** turns off a beam that stands still, after a tenth of a second. It knows a single spot, and not a picture so small that it is nearly one.
-- It goes dark when whoever draws has said nothing for a second, as when a graph hangs.
+- It goes dark when whoever draws has said nothing for a second, as when a graph hangs. Shows Frame goes on by itself, until it is turned off or nothing uses the asset.
 - **emergencyStop** makes it dark at once and disarms it. An Ether Dream then stays in its emergency stop until it is armed again; one stopped at the projector does so too.
+
+## From the side
+
+A projector that looks at its wall from the side, or from below, draws a square as something that leans. **Top Left**, **Top Right**, **Bottom Right** and **Bottom Left** say where it points for the corners of an upright square on the wall, from -1 to 1 in what it reaches:
+
+1. Have a graph with a Laser Send run, and turn on **Shows Frame**: a square with a circle and an arrow up, in place of the picture and as large as it is. With a **Size** of 1 its corners are the four of them, so look first where that light goes.
+2. Move the corners until the square is upright on the wall and the circle is round. Moving them in keeps all of it in reach.
+3. Turn Shows Frame off. Size, **Position** and **Turn** are from now on those of the picture on the wall, and it stays upright wherever it is moved.
+
+Zones are not moved along: they stay where they are in what the projector reaches. Corners that cross over draw nothing, and the status says so.
 
 ## Making it look right
 
@@ -55,7 +65,7 @@ The status says how many points the picture takes and how often a second it is d
 
 ## Not here
 
-Projectors on USB; a correction for one that looks at its wall from the side; ILDA files; the middle of an SVG's lines, which are drawn around as the shapes they are.
+Projectors on USB; walls that are not flat; ILDA files; the middle of an SVG's lines, which are drawn around as the shapes they are.
 
 ## Dependencies
 

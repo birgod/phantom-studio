@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <limits>
 #include <string>
+#include <utility>
 
 #include <gtest/gtest.h>
 
@@ -290,6 +291,159 @@ TEST(PhLaserPlan, NumbersThatAreNoneAreLeftOut) {
   EXPECT_EQ(plan.lines, 1u);
   for (const PhLaserPoint &p : plan.points)
     EXPECT_TRUE(std::isfinite(p.x) && std::isfinite(p.y));
+}
+
+// ── From the side ──────────────────────────────────────────────────────────
+
+// A projector two metres from a wall, turned away from it to the side and up:
+// what it is told is where its beam goes, by the slope of it.
+struct Aside {
+  float yaw = 0.5f, pitch = 0.3f; // radians
+  static constexpr float Reach = 0.4f;
+
+  // Metres on the wall.
+  PhVector2f wall(const PhVector2f &told) const {
+    const float x = told.x() * Reach, y = told.y() * Reach;
+    const float up = y * std::cos(pitch) + std::sin(pitch);
+    const float ahead = std::cos(pitch) - y * std::sin(pitch);
+    const float across = x * std::cos(yaw) + ahead * std::sin(yaw);
+    const float away = ahead * std::cos(yaw) - x * std::sin(yaw);
+    return {2.0f * across / away, 2.0f * up / away};
+  }
+  // And back.
+  PhVector2f told(const PhVector2f &wall) const {
+    const float across = wall.x() / 2.0f, up = wall.y() / 2.0f;
+    const float x = across * std::cos(yaw) - std::sin(yaw);
+    const float ahead = across * std::sin(yaw) + std::cos(yaw);
+    const float y = up * std::cos(pitch) - ahead * std::sin(pitch);
+    const float away = ahead * std::cos(pitch) + up * std::sin(pitch);
+    return {x / away / Reach, y / away / Reach};
+  }
+  // Of a square there, upright, `half` a side to each side of `middle`.
+  PhLaserCorners corners(const PhVector2f &middle, float half) const {
+    const auto at = [&](float x, float y) {
+      return told({middle.x() + x * half, middle.y() + y * half});
+    };
+    return {at(-1.0f, 1.0f), at(1.0f, 1.0f), at(1.0f, -1.0f), at(-1.0f, -1.0f)};
+  }
+};
+
+TEST(PhLaserCorners, ACircleIsRoundOnAWallSeenFromTheSide) {
+  const Aside projector;
+  const PhVector2f there = projector.wall(projector.told({1.0f, 0.5f}));
+  ASSERT_NEAR(there.x(), 1.0f, 1e-4f);
+  ASSERT_NEAR(there.y(), 0.5f, 1e-4f);
+
+  std::vector<PhVector2f> circle;
+  for (int i = 0; i < 200; ++i)
+    circle.emplace_back(std::cos(static_cast<float>(i) * 0.0314159f),
+                        std::sin(static_cast<float>(i) * 0.0314159f));
+  const PhVector2f middle = projector.wall({0.0f, 0.0f});
+  // Half as large as the square, and to the upper right in it.
+  PhLaserPlacement placement;
+  placement.size = {0.5f, 0.5f};
+  placement.position = {0.3f, 0.2f};
+  const auto farOff = [&](const PhLaserPlacement &with) {
+    float worst = 0.0f;
+    size_t lit = 0;
+    for (const PhLaserPoint &p :
+         phLaserPlan({line(circle, true)}, with, {}, kPlenty).points) {
+      if (!p.isLit())
+        continue;
+      ++lit;
+      const PhVector2f at = projector.wall({p.x, p.y});
+      worst = std::max(worst,
+                       std::abs(std::hypot(at.x() - middle.x() - 0.3f * 0.4f,
+                                           at.y() - middle.y() - 0.2f * 0.4f) -
+                                0.5f * 0.4f));
+    }
+    EXPECT_GT(lit, 50u);
+    return worst;
+  };
+  placement.corners = projector.corners(middle, 0.4f);
+  ASSERT_TRUE(placement.corners.arePossible());
+  EXPECT_LT(farOff(placement), 0.001f); // a millimetre
+  placement.corners = {};
+  EXPECT_GT(farOff(placement), 0.02f);
+}
+
+TEST(PhLaserCorners, TheSquareGoesFromCornerToCorner) {
+  PhLaserPlacement placement;
+  placement.corners = {
+      {-0.9f, 0.5f}, {0.7f, 0.9f}, {0.6f, -0.8f}, {-0.8f, -0.4f}};
+  const auto plan = phLaserPlan(
+      {line({{-1.0f, 1.0f}, {1.0f, 1.0f}, {1.0f, -1.0f}, {-1.0f, -1.0f}},
+            true)},
+      placement, {}, kPlenty);
+  for (const PhVector2f &corner :
+       {placement.corners.topLeft, placement.corners.topRight,
+        placement.corners.bottomRight, placement.corners.bottomLeft}) {
+    float nearest = 9.0f;
+    for (const PhLaserPoint &p : plan.points)
+      nearest =
+          std::min(nearest, std::hypot(p.x - corner.x(), p.y - corner.y()));
+    EXPECT_LT(nearest, 1e-4f);
+  }
+  // The mirrors go no faster for it, however much closer one side is.
+  EXPECT_LE(waysOf(plan.points).longestLit, 0.0201f);
+  // Its middle is where its diagonals cross.
+  const auto dot = phLaserPlan({line({{0.0f, 0.0f}})}, placement, {}, kPlenty);
+  const auto side = [&](const PhVector2f &a, const PhVector2f &b) {
+    const PhLaserPoint &p = dot.points.front();
+    return (b.x() - a.x()) * (p.y - a.y()) - (b.y() - a.y()) * (p.x - a.x());
+  };
+  EXPECT_NEAR(side(placement.corners.topLeft, placement.corners.bottomRight),
+              0.0f, 1e-4f);
+  EXPECT_NEAR(side(placement.corners.topRight, placement.corners.bottomLeft),
+              0.0f, 1e-4f);
+}
+
+TEST(PhLaserCorners, WhatIsBehindTheProjectorDoesNotComeInFromTheOtherSide) {
+  // Further to the right the wall goes away to where no beam meets it.
+  PhLaserPlacement placement;
+  placement.corners = {
+      {-0.9f, 0.9f}, {0.3f, 0.2f}, {0.3f, -0.2f}, {-0.9f, -0.9f}};
+  ASSERT_TRUE(placement.corners.arePossible());
+  const auto plan = phLaserPlan(
+      {line({{0.0f, 0.5f}, {-60.0f, 0.5f}}),
+       line({{0.0f, 0.1f}, {60.0f, 0.1f}}),
+       line({{-50.0f, -0.3f}, {50.0f, -0.3f}, {50.0f, -0.4f}, {-50.0f, -0.4f}},
+            true)},
+      placement, {}, kPlenty);
+  size_t lit = 0;
+  for (const PhLaserPoint &p : plan.points) {
+    ASSERT_TRUE(std::isfinite(p.x) && std::isfinite(p.y));
+    if (!p.isLit())
+      continue;
+    ++lit;
+    // Where the upper and the lower edge would meet: what goes to the right
+    // comes near to that, and what is behind would be on the other side of it.
+    EXPECT_LT(p.x, -0.9f + 0.9f * 1.2f / 0.7f);
+  }
+  EXPECT_GT(lit, 100u);
+  EXPECT_EQ(plan.leftOut, 0u);
+}
+
+TEST(PhLaserCorners, OnlyWhatASquareCanLookLikeIsPossible) {
+  PhLaserCorners corners;
+  EXPECT_TRUE(corners.arePossible());
+  std::swap(corners.topLeft, corners.topRight); // crossed over
+  EXPECT_FALSE(corners.arePossible());
+  std::swap(corners.bottomLeft, corners.bottomRight); // mirrored
+  EXPECT_TRUE(corners.arePossible());
+  corners = {};
+  corners.topRight = {-0.2f, -0.2f}; // between the others
+  EXPECT_FALSE(corners.arePossible());
+  corners.topRight = {0.0f, 0.0f}; // in a line with two of them
+  EXPECT_FALSE(corners.arePossible());
+  PhLaserPlacement placement;
+  placement.corners = corners;
+  EXPECT_TRUE(
+      phLaserPlan({line({{0.0f, 0.0f}, {0.5f, 0.0f}})}, placement, {}, kPlenty)
+          .empty());
+  corners = {};
+  corners.topLeft = {std::numeric_limits<float>::quiet_NaN(), 1.0f};
+  EXPECT_FALSE(corners.arePossible());
 }
 
 // ── Safety ─────────────────────────────────────────────────────────────────

@@ -197,6 +197,22 @@ PhLaserLines phLaserLinesOf(const PhDrawing &drawing, const PhVector2f &size,
   return lines;
 }
 
+PhLaserLines phLaserFrame() {
+  const std::vector<PhColor> white = {PhColor(1.0f, 1.0f, 1.0f, 1.0f)};
+  std::vector<PhVector2f> circle;
+  addArc(circle, {0.0f, 0.0f}, {0.5f, 0.5f}, 0.0f, 360.0f * kRadian, 1.0f);
+  circle.pop_back();
+  return {
+      {{{-1.0f, 1.0f}, {1.0f, 1.0f}, {1.0f, -1.0f}, {-1.0f, -1.0f}},
+       white,
+       true},
+      {{{-1.0f, 0.0f}, {1.0f, 0.0f}}, white, false},
+      {{{0.0f, -1.0f}, {0.0f, 1.0f}}, white, false},
+      {std::move(circle), white, true},
+      {{{-0.1f, 0.7f}, {0.0f, 0.9f}, {0.1f, 0.7f}}, white, false},
+  };
+}
+
 PhLaserLines phLaserLinesOf(const PhVectorPicture &picture) {
   PhLaserLines lines;
   const Square square(picture.size);

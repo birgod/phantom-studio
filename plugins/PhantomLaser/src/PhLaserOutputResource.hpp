@@ -75,6 +75,23 @@ public:
   bool mirrorY() const;
   void setMirrorY(bool mirror);
 
+  // For a projector that looks at its wall from the side: where it points for
+  // each corner of an upright square there, which is what the size and the
+  // position above are of.
+  PhVector2f topLeft() const;
+  void setTopLeft(const PhVector2f &corner);
+  PhVector2f topRight() const;
+  void setTopRight(const PhVector2f &corner);
+  PhVector2f bottomRight() const;
+  void setBottomRight(const PhVector2f &corner);
+  PhVector2f bottomLeft() const;
+  void setBottomLeft(const PhVector2f &corner);
+  void resetCorners();
+  // Draws phLaserFrame() where the picture is, in its place, to set the corners
+  // by. ⚠️ Nobody has to go on drawing for that.
+  bool showsFrame() const;
+  void setShowsFrame(bool shows);
+
   int pointRate() const; // points a second
   void setPointRate(int rate);
   float lineStep() const;
@@ -110,6 +127,8 @@ protected:
   void onDisable() override;
 
 private:
+  void setCorner(PhVector2f PhLaserCorners::*corner, const PhVector2f &to,
+                 const char *name);
   template <typename T> void change(T &field, const T &value, const char *name);
   template <typename T> T get(const T &field) const;
 };

@@ -41,6 +41,7 @@ struct PhLaserOutputResource::Impl {
   std::vector<PhLaserZone> zones;
   float standing = 0.1f;
   PhLaserPlacement placement{.size = {0.5f, 0.5f}};
+  bool showsFrame = false;
   PhLaserPace pace;
   int pointRate = 20000;
   int colorDelay = 0;
@@ -64,8 +65,10 @@ struct PhLaserOutputResource::Impl {
     size_t most = 0;
     {
       std::lock_guard lock(mutex);
+      if (showsFrame)
+        lines = phLaserFrame();
       for (const auto &[from, picture] : drawn)
-        if (picture.lines)
+        if (picture.lines && !showsFrame)
           lines.insert(lines.end(), picture.lines->begin(),
                        picture.lines->end());
       where = placement;
@@ -152,6 +155,14 @@ private:
     const PhLaserOrder order = _impl.order();
     if (!_link->trouble().empty())
       return PhDiagnostic::error(_link->trouble());
+    {
+      std::lock_guard lock(_impl.mutex);
+      if (!_impl.placement.corners.arePossible())
+        return PhDiagnostic::error("Nothing is drawn: no square on a wall has "
+                                   "corners like these. One of them is on the "
+                                   "wrong side of the others.",
+                                   {"resetCorners"});
+    }
     if (!order.armed)
       return PhDiagnostic::info(std::format(
           "{} is there, and dark: Armed lets light out.", capital(describe())));
@@ -291,6 +302,7 @@ PhLaserOutputResource::openDriver(std::string &why) {
 
 void PhLaserOutputResource::onDisable() {
   setArmed(false);
+  setShowsFrame(false);
   PhDeviceResource::onDisable();
 }
 
@@ -507,6 +519,58 @@ void PhLaserOutputResource::setMirrorY(bool mirror) {
   _impl->makePlan();
 }
 
+void PhLaserOutputResource::setCorner(PhVector2f PhLaserCorners::*corner,
+                                      const PhVector2f &to, const char *name) {
+  if (!std::isfinite(to.x()) || !std::isfinite(to.y()))
+    return;
+  change(_impl->placement.corners.*corner,
+         PhVector2f{std::clamp(to.x(), -3.0f, 3.0f),
+                    std::clamp(to.y(), -3.0f, 3.0f)},
+         name);
+  _impl->makePlan();
+}
+PhVector2f PhLaserOutputResource::topLeft() const {
+  return get(_impl->placement.corners.topLeft);
+}
+void PhLaserOutputResource::setTopLeft(const PhVector2f &corner) {
+  setCorner(&PhLaserCorners::topLeft, corner, "topLeft");
+}
+PhVector2f PhLaserOutputResource::topRight() const {
+  return get(_impl->placement.corners.topRight);
+}
+void PhLaserOutputResource::setTopRight(const PhVector2f &corner) {
+  setCorner(&PhLaserCorners::topRight, corner, "topRight");
+}
+PhVector2f PhLaserOutputResource::bottomRight() const {
+  return get(_impl->placement.corners.bottomRight);
+}
+void PhLaserOutputResource::setBottomRight(const PhVector2f &corner) {
+  setCorner(&PhLaserCorners::bottomRight, corner, "bottomRight");
+}
+PhVector2f PhLaserOutputResource::bottomLeft() const {
+  return get(_impl->placement.corners.bottomLeft);
+}
+void PhLaserOutputResource::setBottomLeft(const PhVector2f &corner) {
+  setCorner(&PhLaserCorners::bottomLeft, corner, "bottomLeft");
+}
+void PhLaserOutputResource::resetCorners() {
+  // All at once: on the way there they may be none that are possible.
+  {
+    std::lock_guard lock(_impl->mutex);
+    _impl->placement.corners = {};
+  }
+  _impl->makePlan();
+  for (const char *name : {"topLeft", "topRight", "bottomRight", "bottomLeft"})
+    notifyPropertyChanged(name);
+}
+bool PhLaserOutputResource::showsFrame() const {
+  return get(_impl->showsFrame);
+}
+void PhLaserOutputResource::setShowsFrame(bool shows) {
+  change(_impl->showsFrame, shows, "showsFrame");
+  _impl->makePlan();
+}
+
 int PhLaserOutputResource::pointRate() const { return get(_impl->pointRate); }
 void PhLaserOutputResource::setPointRate(int rate) {
   change(_impl->pointRate, std::clamp(rate, 1000, 100000), "pointRate");
@@ -625,7 +689,7 @@ PH_REGISTRATION {
       .property("size", &T::size, &T::setSize)
       .meta(PhMeta::Description,
             "How much of what the projector reaches the picture takes. 1 is "
-            "all of it.")
+            "all of it, or all that lies between the corners below.")
       .property("position", &T::position, &T::setPosition)
       .meta(PhMeta::Description,
             "Where its middle is: 1 is the right or the top of what the "
@@ -636,6 +700,20 @@ PH_REGISTRATION {
       .meta(PhMeta::Description, "Left for right, as from behind a screen.")
       .property("mirrorY", &T::mirrorY, &T::setMirrorY)
       .meta(PhMeta::Description, "Upside down, for one that hangs.")
+      .property("topLeft", &T::topLeft, &T::setTopLeft)
+      .meta(PhMeta::Description,
+            "For a projector that looks at its wall from the side: where it "
+            "points, from -1 to 1, for this corner of an upright square "
+            "there. The picture lies in that square. Set the four by Shows "
+            "Frame.")
+      .property("topRight", &T::topRight, &T::setTopRight)
+      .property("bottomRight", &T::bottomRight, &T::setBottomRight)
+      .property("bottomLeft", &T::bottomLeft, &T::setBottomLeft)
+      .property("showsFrame", &T::showsFrame, &T::setShowsFrame)
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::Description,
+            "Draws a square with a circle and an arrow up in place of the "
+            "picture, as large as it is, to set the corners by.")
       .property("pointRate", &T::pointRate, &T::setPointRate)
       .meta(PhMeta::Min, 1000)
       .meta(PhMeta::Max, 100000)
@@ -675,6 +753,9 @@ PH_REGISTRATION {
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "How often a second the whole picture is drawn.")
+      .method("resetCorners", &T::resetCorners)
+      .meta(PhMeta::Description,
+            "The corners of a projector that looks at its wall straight on.")
       .method("useFound", &T::useFound)
       .meta(PhMeta::Description, "Put the projector that was found in Host.")
       .method("emergencyStop", &T::emergencyStop)

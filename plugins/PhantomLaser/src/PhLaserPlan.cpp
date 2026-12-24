@@ -117,6 +117,101 @@ void addWithin(std::vector<Run> &out, const Run &line) {
   end();
 }
 
+// The way from the wall to the projector: what is straight stays so.
+class Look {
+public:
+  // Before it is divided by `w`, how near a place is: that goes evenly along a
+  // line. At 0 and below it is beside the projector or behind it.
+  struct Seen {
+    double x = 0.0, y = 0.0, w = 1.0;
+    PhVector2f place() const {
+      return {static_cast<float>(x / w), static_cast<float>(y / w)};
+    }
+  };
+
+  // (Heckbert, Fundamentals of Texture Mapping and Image Warping, 2.2.3.)
+  explicit Look(const PhLaserCorners &c) : _straight(c == PhLaserCorners{}) {
+    if (_straight)
+      return;
+    const double x0 = c.bottomLeft.x(), y0 = c.bottomLeft.y();
+    const double x1 = c.bottomRight.x(), y1 = c.bottomRight.y();
+    const double x2 = c.topRight.x(), y2 = c.topRight.y();
+    const double x3 = c.topLeft.x(), y3 = c.topLeft.y();
+    const double dx1 = x1 - x2, dy1 = y1 - y2, dx2 = x3 - x2, dy2 = y3 - y2;
+    const double sx = x0 - x1 + x2 - x3, sy = y0 - y1 + y2 - y3;
+    const double all = dx1 * dy2 - dx2 * dy1;
+    _g = (sx * dy2 - dx2 * sy) / all;
+    _h = (dx1 * sy - sx * dy1) / all;
+    _x[0] = x1 - x0 + _g * x1;
+    _x[1] = x3 - x0 + _h * x3;
+    _x[2] = x0;
+    _y[0] = y1 - y0 + _g * y1;
+    _y[1] = y3 - y0 + _h * y3;
+    _y[2] = y0;
+    // All of the square is further off than this, and some of what is around.
+    _nearest = 0.25 * std::min({1.0, 1.0 + _g, 1.0 + _h, 1.0 + _g + _h});
+  }
+
+  Seen operator()(const PhVector2f &wall) const {
+    if (_straight)
+      return {wall.x(), wall.y(), 1.0};
+    const double u = (wall.x() + 1.0) * 0.5, v = (wall.y() + 1.0) * 0.5;
+    return {_x[0] * u + _x[1] * v + _x[2], _y[0] * u + _y[1] * v + _y[2],
+            _g * u + _h * v + 1.0};
+  }
+  bool isInFront(const Seen &seen) const { return seen.w >= _nearest; }
+  // Where from one to the other it stops being in front, or begins to.
+  double edge(const Seen &a, const Seen &b) const {
+    return std::clamp((_nearest - a.w) / (b.w - a.w), 0.0, 1.0);
+  }
+
+private:
+  const bool _straight;
+  double _x[3] = {}, _y[3] = {}, _g = 0.0, _h = 0.0;
+  double _nearest = 0.0;
+};
+
+// A line on the wall as the projector sees it, in more than one piece where it
+// goes out of what is in front.
+void addSeen(std::vector<Run> &out, const Run &wall, const Look &look) {
+  Run piece;
+  const auto go = [&](const Look::Seen &seen, const PhColor &color) {
+    const PhVector2f at = seen.place();
+    // The same place twice has no direction.
+    if (piece.points.empty() || distance(piece.points.back(), at) > 1e-6f)
+      piece.add(at, color);
+  };
+  const auto end = [&] {
+    if (!piece.points.empty())
+      out.push_back(std::exchange(piece, {}));
+  };
+  bool whole = true;
+  for (size_t i = 0; i < wall.points.size(); ++i) {
+    const Look::Seen seen = look(wall.points[i]);
+    const bool isInFront = look.isInFront(seen);
+    whole = whole && isInFront;
+    if (i > 0) {
+      const Look::Seen before = look(wall.points[i - 1]);
+      if (look.isInFront(before) != isInFront) {
+        const double t = look.edge(before, seen);
+        go({std::lerp(before.x, seen.x, t), std::lerp(before.y, seen.y, t),
+            std::lerp(before.w, seen.w, t)},
+           between(wall.colors[i - 1], wall.colors[i], static_cast<float>(t)));
+        if (!isInFront)
+          end();
+      }
+    }
+    if (isInFront)
+      go(seen, wall.colors[i]);
+  }
+  // It may have come down to a few places that are the same.
+  piece.closed = whole && wall.closed && piece.points.size() > 3 &&
+                 distance(piece.points.front(), piece.points.back()) < kSame;
+  if (piece.closed)
+    piece.points.back() = piece.points.front();
+  end();
+}
+
 // How far around it goes at `b`, 0 to pi.
 float turnAt(const PhVector2f &a, const PhVector2f &b, const PhVector2f &c) {
   const float x1 = b.x() - a.x(), y1 = b.y() - a.y();
@@ -220,6 +315,22 @@ void beginAt(Run &run, size_t first) {
 
 } // namespace
 
+bool PhLaserCorners::arePossible() const {
+  const PhVector2f round[4] = {topLeft, topRight, bottomRight, bottomLeft};
+  int left = 0, right = 0;
+  for (int i = 0; i < 4; ++i) {
+    const PhVector2f &a = round[i], &b = round[(i + 1) % 4],
+                     &c = round[(i + 2) % 4];
+    if (!isFinite(a))
+      return false;
+    const float turn =
+        (b.x() - a.x()) * (c.y() - b.y()) - (b.y() - a.y()) * (c.x() - b.x());
+    left += turn > 1e-3f;
+    right += turn < -1e-3f;
+  }
+  return left == 4 || right == 4; // the other way round, it is mirrored
+}
+
 PhVector2f PhLaserPlacement::operator()(const PhVector2f &place) const {
   const float x = place.x() * size.x() * (mirrorX ? -1.0f : 1.0f);
   const float y = place.y() * size.y() * (mirrorY ? -1.0f : 1.0f);
@@ -248,7 +359,10 @@ PhLaserPlan phLaserPlan(const PhLaserLines &lines,
                         const PhLaserPlacement &placement,
                         const PhLaserPace &pace, size_t mostPoints) {
   PhLaserPlan plan;
-  std::vector<Run> runs;
+  if (!placement.corners.arePossible())
+    return plan;
+  const Look look(placement.corners);
+  std::vector<Run> runs, seen;
   for (size_t n = 0; n < lines.size(); ++n) {
     const PhLaserLine &line = lines[n];
     if (runs.size() >= kMostLines) {
@@ -272,7 +386,10 @@ PhLaserPlan phLaserPlan(const PhLaserLines &lines,
     run.closed = run.closed && run.points.size() > 2;
     if (run.closed)
       run.add(PhVector2f(run.points.front()), PhColor(run.colors.front()));
-    addWithin(runs, run);
+    seen.clear();
+    addSeen(seen, run, look);
+    for (const Run &piece : seen)
+      addWithin(runs, piece);
   }
 
   // Of a closed line some of its places are looked at to choose the line, and
@@ -288,7 +405,7 @@ PhLaserPlan phLaserPlan(const PhLaserLines &lines,
     float nearest = std::numeric_limits<float>::max();
     for (size_t i = 0; i < runs.size(); ++i) {
       const Run &run = runs[i];
-      const auto look = [&](const PhVector2f &place, bool fromEnd) {
+      const auto consider = [&](const PhVector2f &place, bool fromEnd) {
         const float x = place.x() - at.x(), y = place.y() - at.y();
         if (const float d = x * x + y * y; d < nearest) {
           nearest = d;
@@ -299,10 +416,10 @@ PhLaserPlan phLaserPlan(const PhLaserLines &lines,
       if (run.closed) {
         const size_t every = std::max<size_t>(1, run.points.size() / looks);
         for (size_t k = 0; k < run.points.size(); k += every)
-          look(run.points[k], false);
+          consider(run.points[k], false);
       } else {
-        look(run.points.front(), false);
-        look(run.points.back(), true);
+        consider(run.points.front(), false);
+        consider(run.points.back(), true);
       }
     }
     Run run = std::move(runs[best]);

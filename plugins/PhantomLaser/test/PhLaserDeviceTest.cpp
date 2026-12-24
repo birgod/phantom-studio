@@ -422,9 +422,18 @@ TEST(PhLaserOutput, IsNeverArmedByWhatIsSaved) {
   EXPECT_FALSE(device.armed());
   auto *type = PhTypeRegistry::getType<PhLaserOutputResource>();
   ASSERT_TRUE(type);
-  const auto *armed = type->findProperty("armed");
-  ASSERT_TRUE(armed);
-  EXPECT_TRUE(armed->meta(PhMeta::Transient));
+  for (const char *name : {"armed", "showsFrame"}) {
+    const auto *property = type->findProperty(name);
+    ASSERT_TRUE(property) << name;
+    EXPECT_TRUE(property->meta(PhMeta::Transient)) << name;
+  }
+  // Where the corners are is what took the time.
+  for (const char *name :
+       {"topLeft", "topRight", "bottomRight", "bottomLeft"}) {
+    const auto *property = type->findProperty(name);
+    ASSERT_TRUE(property) << name;
+    EXPECT_FALSE(property->meta(PhMeta::Transient)) << name;
+  }
 }
 
 TEST(PhLaserOutput, AnotherProjectorIsNotArmedWithTheFirst) {
@@ -470,6 +479,62 @@ TEST(PhLaserOutput, TheSimulatedOneDrawsAndSaysSo) {
     return device.status().message.find("stood still") != std::string::npos;
   }));
   device.disable();
+}
+
+TEST(PhLaserOutput, CornersMoveThePictureAndNotTheZones) {
+  PhLaserOutputResource device;
+  device.setSize({1.0f, 1.0f});
+  device.setTopRight({0.6f, 0.5f});
+  device.setBottomRight({0.6f, -0.5f});
+  device.setZones({{{0.6f, 0.0f}, {0.1f, 0.4f}}});
+  device.show(&device, square());
+  float right = -1.0f;
+  for (const PhLaserPoint &p : device.preview()) {
+    if (!p.isLit())
+      continue;
+    right = std::max(right, p.x);
+    EXPECT_FALSE(p.x > 0.55f && std::abs(p.y) < 0.2f) << p.x << " " << p.y;
+  }
+  EXPECT_NEAR(right, 0.6f, 1e-3f);
+}
+
+TEST(PhLaserOutput, CornersThatCrossOverDrawNothingAndSaySo) {
+  PhLaserOutputResource device;
+  device.enable();
+  device.setArmed(true);
+  device.setTopLeft({1.0f, -1.0f});
+  const auto lines = square();
+  EXPECT_TRUE(eventually([&] {
+    device.show(&device, lines);
+    return device.status().severity == PhSeverity::Error;
+  }));
+  EXPECT_TRUE(device.plan()->empty());
+  EXPECT_EQ(device.status().actions, std::vector<std::string>{"resetCorners"});
+  device.resetCorners();
+  device.show(&device, lines);
+  EXPECT_FALSE(device.plan()->empty());
+  EXPECT_TRUE(eventually([&] {
+    device.show(&device, lines);
+    return device.status().severity == PhSeverity::Ok;
+  })) << device.status().message;
+  device.disable();
+}
+
+TEST(PhLaserOutput, TheFrameIsThereInPlaceOfThePictureWhileItIsInUse) {
+  PhLaserOutputResource device;
+  device.enable();
+  device.show(&device, square());
+  const auto before = device.plan()->points.size();
+  device.setShowsFrame(true);
+  EXPECT_EQ(device.plan()->lines, 5u);
+  // It is no larger than the picture is allowed to be.
+  for (const PhLaserPoint &p : device.plan()->points)
+    EXPECT_LE(std::max(std::abs(p.x), std::abs(p.y)), 0.5001f);
+  device.setShowsFrame(false);
+  EXPECT_EQ(device.plan()->points.size(), before);
+  device.setShowsFrame(true);
+  device.disable();
+  EXPECT_FALSE(device.showsFrame());
 }
 
 TEST(PhLaserOutput, ThePreviewHasTheZonesAndFullLight) {

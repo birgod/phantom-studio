@@ -34,6 +34,10 @@ using PhLaserLines = std::vector<PhLaserLine>;
 PhLaserLines phLaserLinesOf(const PhDrawing &drawing, const PhVector2f &size,
                             const PhFontFace *face);
 
+// The whole square with its middle, a circle and an arrow that points up: on a
+// wall one sees by them whether it lies there as it should.
+PhLaserLines phLaserFrame();
+
 // The lines around the shapes of an SVG, all of it as large as the square has
 // room for.
 PhLaserLines phLaserLinesOf(const PhVectorPicture &picture);
