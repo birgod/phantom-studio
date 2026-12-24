@@ -86,3 +86,9 @@ public:
   PhShaderCameraNode();
   void write(PhShaderWriter &out) const override;
 };
+
+class PhShaderPixelWidthNode : public PhShaderNode {
+public:
+  PhShaderPixelWidthNode();
+  void write(PhShaderWriter &out) const override;
+};

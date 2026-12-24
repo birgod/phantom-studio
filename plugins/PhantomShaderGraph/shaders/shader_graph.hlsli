@@ -94,6 +94,27 @@ float phGraphHardChecker(float2 p)
 }
 
 #ifndef PH_GRAPH_VERTEX
+// How much it changes from a pixel to the next, whichever way that is most.
+// fwidth() has it up to 1.4 times as much, by the way it goes on screen.
+float phGraphPixelWidth(float x) { return length(float2(ddx(x), ddy(x))); }
+float2 phGraphPixelWidth(float2 x)
+{
+    return float2(phGraphPixelWidth(x.x), phGraphPixelWidth(x.y));
+}
+float3 phGraphPixelWidth(float3 x)
+{
+    return float3(phGraphPixelWidth(x.xy), phGraphPixelWidth(x.z));
+}
+float4 phGraphPixelWidth(float4 x)
+{
+    return float4(phGraphPixelWidth(x.xy), phGraphPixelWidth(x.zw));
+}
+// How far apart two pixels beside each other are, there.
+float phGraphPixelSize(float3 position)
+{
+    return max(length(ddx(position)), length(ddy(position)));
+}
+
 // Blurred to a half where the squares are smaller than a pixel.
 float phGraphChecker(float2 p)
 {

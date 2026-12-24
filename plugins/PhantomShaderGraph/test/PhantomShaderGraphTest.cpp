@@ -213,7 +213,7 @@ TEST_F(PhShaderCrossTest, EveryNodeCompiles) {
           drawing.wire(node, port->name().c_str(), surface, sinks[sink++]);
         // And moves the vertices, but for what cannot.
         if (name != "ShaderCameraNode" && name != "ShaderFresnelNode" &&
-            name != "ShaderNormalMapNode")
+            name != "ShaderNormalMapNode" && name != "ShaderPixelWidthNode")
           drawing.wire(node, node->outputs().front()->name().c_str(), surface,
                        "offset");
         std::string label =
@@ -431,6 +431,33 @@ TEST_F(PhShaderGraphRender, AMaterialSetsItsOwnValuesOfASharedShader) {
   other->setGraph(PhRef<PhShaderGraphResource>(graph));
   EXPECT_COLOR(center(other), 1.0f, 0.0f, 0.0f);
   EXPECT_EQ(graph->program(), program) << "values are not compiled in";
+}
+
+// Six metres up, 64 pixels see 6.93 m of the ground from top to bottom, and the
+// camera's aspect as much across.
+TEST_F(PhShaderGraphRender, KnowsHowWideAPixelIs) {
+  for (const bool wired : {false, true}) {
+    Drawing drawing;
+    auto *surface = drawing.add<PhShaderSurfaceNode>();
+    surface->setShading(PhShaderSurfaceNode::Shading::Unlit);
+    auto *width = drawing.add<PhShaderPixelWidthNode>();
+    if (wired)
+      drawing.wire(drawing.add<PhShaderGeometryNode>(), "position", width,
+                   "in");
+    auto *times = drawing.add<PhShaderMathNode>();
+    times->setProperty("b", PhVariant(5.0));
+    drawing.wire(width, "out", times, "a");
+    drawing.wire(times, "out", surface, "baseColor");
+    show(drawing);
+    ASSERT_TRUE(graph->program()) << graph->status().message;
+    const float down = std::pow(5.0f * 6.928f / 64.0f, 1.0f / 2.2f);
+    const float across =
+        std::pow(5.0f * 6.928f / 64.0f * 16.0f / 9.0f, 1.0f / 2.2f);
+    if (wired) // the ground is flat: nothing changes upwards
+      EXPECT_COLOR(center(), across, 0.0f, down);
+    else
+      EXPECT_COLOR(center(), across, across, across);
+  }
 }
 
 TEST_F(PhShaderGraphRender, ReadsTheTextureAMaterialSets) {

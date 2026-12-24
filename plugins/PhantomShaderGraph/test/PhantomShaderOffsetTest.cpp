@@ -296,6 +296,7 @@ TEST(PhShaderOffset, SaysWhatCannotGoIntoIt) {
   EXPECT_TRUE(told(static_cast<PhShaderCameraNode *>(nullptr), "position"));
   EXPECT_TRUE(told(static_cast<PhShaderFresnelNode *>(nullptr), "out"));
   EXPECT_TRUE(told(static_cast<PhShaderNormalMapNode *>(nullptr), "normal"));
+  EXPECT_TRUE(told(static_cast<PhShaderPixelWidthNode *>(nullptr), "out"));
 }
 
 // ── Drawing with it ──────────────────────────────────────────────────────────

@@ -90,7 +90,7 @@ TEST(PhLayerShaderNodes, AreThoseOfTheGraphsKind) {
         "ShaderMathNode", "ShaderGradientNode", "ShaderRotateUvNode",
         "ShaderPolarNode", "ShaderMosaicNode", "ShaderHsvNode",
         "ShaderCodeNode", "ShaderBlendNode", "ShaderChromaKeyNode",
-        "ShaderLumaKeyNode"}) {
+        "ShaderLumaKeyNode", "ShaderPixelWidthNode"}) {
     EXPECT_TRUE(isOffered(layer.graph, both)) << both;
     EXPECT_TRUE(isOffered(surface.graph, both)) << both;
   }
@@ -723,6 +723,33 @@ TEST_F(PhLayerShaderRender, KnowsHowLargeTheLayerIs) {
   aspect.wire(quarter, "out", aspect.output, "color");
   show(aspect);
   EXPECT_COLOR(center(), 0.5f, 0.5f, 0.5f);
+}
+
+// A line at a slant is as wide as an upright one.
+TEST_F(PhLayerShaderRender, KnowsHowWideAPixelIs) {
+  const auto shown = [&](bool wired, bool slanted) {
+    LayerDrawing drawing;
+    auto *width = drawing.add<PhShaderPixelWidthNode>();
+    if (wired) {
+      auto *split = drawing.add<PhShaderSplitNode>();
+      drawing.wire(drawing.add<PhShaderUvNode>(), "uv", split, "in");
+      auto *sum = drawing.add<PhShaderMathNode>();
+      sum->setOperation(PhShaderMathNode::Operation::Add);
+      drawing.wire(split, "x", sum, "a");
+      if (slanted)
+        drawing.wire(split, "y", sum, "b");
+      drawing.wire(sum, "out", width, "in");
+    }
+    auto *times = drawing.add<PhShaderMathNode>();
+    times->setProperty("b", PhVariant(kSize / 2.0));
+    drawing.wire(width, "out", times, "a");
+    drawing.wire(times, "out", drawing.output, "color");
+    show(drawing);
+    return center();
+  };
+  EXPECT_COLOR(shown(false, false), 0.5f, 0.5f, 0.5f);
+  EXPECT_COLOR(shown(true, false), 0.5f, 0.5f, 0.5f);
+  EXPECT_COLOR(shown(true, true), 0.707f, 0.707f, 0.707f);
 }
 
 TEST_F(PhLayerShaderRender, ALayerSetsItsOwnValuesAndTextures) {

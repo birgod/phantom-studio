@@ -2,6 +2,7 @@
 
 #include <graph/PhGraphMeta.hpp>
 #include <reflection/PhReflection.hpp>
+#include <resource/graph/PhLayerShaderResource.hpp>
 #include <resource/graph/PhShaderGraphResource.hpp>
 #include "PhShaderWriter.hpp"
 
@@ -110,6 +111,21 @@ void PhShaderCameraNode::write(PhShaderWriter &out) const {
   out.set("distance", 1, "distance(phCamera.xyz, at.drawn)");
 }
 
+PhShaderPixelWidthNode::PhShaderPixelWidthNode() {
+  setName("Pixel Width");
+  addInput("in", kAny);
+  addOutput("out", kAny);
+}
+void PhShaderPixelWidthNode::write(PhShaderWriter &out) const {
+  if (out.inOffset())
+    return out.failInOffset("the pixels beside the one it is at");
+  if (!out.wired("in"))
+    return out.set("out", 1, "phGraphPixelSize(at.position)");
+  const int width = out.widest({"in"});
+  out.set("out", width,
+          std::format("phGraphPixelWidth({})", out.input("in", width)));
+}
+
 PH_REGISTRATION {
   PhType<PhShaderFloatNode>("ShaderFloatNode")
       .module("ShaderGraph")
@@ -188,4 +204,19 @@ PH_REGISTRATION {
       .typeMeta(PhMeta::Description,
                 "The camera that sees the pixel: where it is, the direction "
                 "from the pixel to it, and how far.");
+  PhType<PhShaderPixelWidthNode>("ShaderPixelWidthNode")
+      .module("ShaderGraph")
+      .constructor<>()
+      .base<PhShaderNode>()
+      .typeMeta(PhMeta::GraphFamily,
+                std::string(PhShaderGraphResource::kFamily) + " " +
+                    PhLayerShaderResource::kFamily)
+      .typeMeta(PhMeta::Category, "Input")
+      .typeMeta(PhMeta::Description,
+                "How much what is wired in changes from a pixel to the next. "
+                "A line thinner than that breaks up into dots far away: draw "
+                "it that wide and as much fainter. Wire in what the line is "
+                "made of before any Fraction, which jumps. With nothing wired "
+                "in, how wide the pixel is: in metres on a surface, the longer "
+                "way of one seen at a slant, or in heights of the layer.");
 }
