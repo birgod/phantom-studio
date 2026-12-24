@@ -8,6 +8,7 @@
 #include "PhRtmpServer.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <mutex>
 #include <utility>
 
@@ -24,6 +25,7 @@ struct PhRtmpIngest::Impl {
   const void *session = nullptr;
   PhMediaStreamDecoder video;
   bool videoOpen = false;
+  std::atomic<bool> acceptYuv{false};
   std::vector<uint8_t> avcC;
   // Pictures held back to be shown in presentation order, should the decoder
   // hand B-frame streams out in decode order (low-latency decoding may).
@@ -155,6 +157,10 @@ PhVideoFrame PhRtmpIngest::acquireFrame() {
   return _impl->latest;
 }
 
+void PhRtmpIngest::setAcceptCompressedVideo(bool accept) {
+  _impl->acceptYuv = accept;
+}
+
 int PhRtmpIngest::audioSampleRate() const { return _impl->ringRate; }
 
 int PhRtmpIngest::readAudio(float *out, int frames, int channels) {
@@ -217,7 +223,7 @@ void PhRtmpIngest::videoConfig(const void *session, const uint8_t *avcC,
   // otherwise holds back about a second of pictures. Should B-frames then
   // come out in decode order, decoded() puts them back in order.
   v.lowLatency = true;
-  v.rgba = true;
+  v.rgba = !_impl->acceptYuv;
   v.hardware = PhMediaHardware::Prefer;
   _impl->videoOpen = _impl->video.openVideo(v);
   if (!_impl->videoOpen)
@@ -241,6 +247,7 @@ void PhRtmpIngest::video(const void *session, const uint8_t *data, size_t size,
     m.resetVideo();
     return;
   }
+  m.video.setRgba(!m.acceptYuv);
   for (;;) {
     std::shared_ptr<PhImage> image;
     double framePts = 0.0;

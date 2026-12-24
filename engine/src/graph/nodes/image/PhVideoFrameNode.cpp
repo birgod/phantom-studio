@@ -103,7 +103,7 @@ void PhVideoFrameNode::process() {
   if (frame.isValid() && frame.image && count != _impl->shownCount) {
     _impl->shownCount = count;
     // A live input may hand over a frame meant for the GPU (YUV, blocks).
-    if (PhImageOps::needsExpansion(frame.image->format()))
+    if (PhImageOps::needsExpansion(*frame.image))
       _impl->lastFrame =
           PhImageOps::convert(*frame.image, PhPixelFormat::RGBA8);
     else

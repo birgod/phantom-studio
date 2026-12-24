@@ -1,6 +1,6 @@
 #pragma once
 
-#include <resource/device/PhDeviceResource.hpp>
+#include <resource/device/PhVideoInputResource.hpp>
 #include <video/PhVideoFrame.hpp>
 
 #include <memory>
@@ -14,7 +14,7 @@ class PhMediaSource;
 // arrive here as a media source.
 //
 // It listens only while something uses it, like every other live input.
-class PhWebRtcInputResource : public PhDeviceResource {
+class PhWebRtcInputResource : public PhVideoInputResource {
 public:
   PhWebRtcInputResource();
   ~PhWebRtcInputResource() override;

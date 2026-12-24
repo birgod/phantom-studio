@@ -4,14 +4,10 @@
 #include "core/PhLog.hpp"
 #include "core/PhObjectMeta.hpp"
 #include "media/PhMediaPlayer.hpp"
-#include "media/PhMovieReading.hpp"
+#include "media/PhVideoReadingSettings.hpp"
 #include "os/PhFilePath.hpp"
 #include "reflection/PhReflection.hpp"
 #include "render/PhPictureColorSpace.hpp"
-
-#include <format>
-#include <mutex>
-#include <utility>
 
 #include <avbridge.h>
 
@@ -24,24 +20,11 @@ struct PhMovieResource::Impl {
   double frameRate = 0.0;
   double duration = 0.0;
 
-  mutable std::mutex colorMutex; // of the two below
-  std::string colorSpace;
-  PhVideoLevels levels = PhVideoLevels::FromFile;
-  // What they come to, for whoever is playing it. The colour space is worked
-  // out under readMutex, and again only when it or who manages colour is
-  // another.
-  const std::shared_ptr<PhMovieReading> reading =
-      std::make_shared<PhMovieReading>();
-  std::mutex readMutex;
-  std::string readColorSpace;
-  PhColorManagement readManagement;
-  PhStatus status;
+  PhVideoReadingSettings look{
+      {"As the file says.", "The movie is as its file says."}};
 };
 
-PhMovieResource::PhMovieResource() : _impl(std::make_unique<Impl>()) {
-  _impl->status.setOwner(this);
-  _impl->status.info("As the file says.");
-}
+PhMovieResource::PhMovieResource() : _impl(std::make_unique<Impl>()) {}
 
 PhMovieResource::~PhMovieResource() = default;
 
@@ -63,18 +46,12 @@ void PhMovieResource::sourceMoved(const std::string &newPath) {
 }
 
 void PhMovieResource::setColorSpace(const std::string &name) {
-  {
-    const std::lock_guard lock(_impl->colorMutex);
-    if (_impl->colorSpace == name)
-      return;
-    _impl->colorSpace = name;
-  }
-  notifyPropertyChanged("colorSpace");
+  if (_impl->look.setColorSpace(name))
+    notifyPropertyChanged("colorSpace");
 }
 
 std::string PhMovieResource::colorSpace() const {
-  const std::lock_guard lock(_impl->colorMutex);
-  return _impl->colorSpace;
+  return _impl->look.colorSpace();
 }
 
 bool PhMovieResource::hasColorSpace() const { return !colorSpace().empty(); }
@@ -84,50 +61,18 @@ std::string PhMovieResource::colorSpaceOptions() const {
 }
 
 void PhMovieResource::setLevels(PhVideoLevels to) {
-  {
-    const std::lock_guard lock(_impl->colorMutex);
-    if (_impl->levels == to)
-      return;
-    _impl->levels = to;
-  }
-  {
-    // One of two at a time, so that neither puts back what the other changed.
-    const std::lock_guard lock(_impl->readMutex);
-    PhMovieReading::Choice choice = _impl->reading->get();
-    choice.levels = levels();
-    _impl->reading->set(std::move(choice));
-  }
-  notifyPropertyChanged("levels");
+  if (_impl->look.setLevels(to))
+    notifyPropertyChanged("levels");
 }
 
-PhVideoLevels PhMovieResource::levels() const {
-  const std::lock_guard lock(_impl->colorMutex);
-  return _impl->levels;
-}
+PhVideoLevels PhMovieResource::levels() const { return _impl->look.levels(); }
 
-PhDiagnostic PhMovieResource::status() const { return _impl->status.get(); }
+PhDiagnostic PhMovieResource::status() const { return _impl->look.status(); }
 
 void PhMovieResource::readColorSpace() {
-  const std::lock_guard lock(_impl->readMutex);
-  const std::string space = colorSpace();
-  if (space == _impl->readColorSpace &&
-      (space.empty() || _impl->readManagement == phColorManagement()))
-    return;
-  PhLightCurveRead read = phReadLightCurve(space);
-  _impl->readColorSpace = space;
-  _impl->readManagement = std::move(read.management);
-  PhMovieReading::Choice choice = _impl->reading->get();
-  choice.light = std::move(read.curve);
-  if (space.empty())
-    _impl->status.info("As the file says.");
-  else if (choice.light)
-    _impl->status.ok(
-        std::format("From {}, by {}.", space, _impl->readManagement.provider));
-  else
-    _impl->status.warning(read.problem + " The movie is as its file says.");
-  _impl->reading->set(std::move(choice));
+  if (_impl->look.read())
+    notifyPropertyChanged("status");
 }
-
 void PhMovieResource::onEdited() { readColorSpace(); }
 
 void PhMovieResource::onLoad() {
@@ -168,14 +113,14 @@ std::shared_ptr<PhMediaSource> PhMovieResource::openSource() {
   // still knows what it is playing.
   auto player = std::make_shared<PhMediaPlayer>();
   player->setSourcePath(_impl->sourcePath);
-  player->setReading(_impl->reading);
+  player->setReading(_impl->look.reading());
   return player;
 }
 
 PH_REGISTRATION {
   PhEnum<PhVideoLevels>("VideoLevels")
       .module("Media")
-      .value("FromFile", PhVideoLevels::FromFile)
+      .value("Auto", PhVideoLevels::Auto)
       .value("Video", PhVideoLevels::Video)
       .value("Full", PhVideoLevels::Full);
 
@@ -212,7 +157,7 @@ PH_REGISTRATION {
       .property("levels", &PhMovieResource::levels, &PhMovieResource::setLevels)
       .meta(PhMeta::Description,
             "Which codes the pictures use: Video has black on 16 and white on "
-            "235 of 255, Full uses all of them. FromFile is what the file "
+            "235 of 255, Full uses all of them. Auto is what the file "
             "says, which is often wrong for a camera's log: S-Log3 is Full "
             "even in a ProRes that says Video. Too much contrast, or blacks "
             "that are lost, mean Full.")

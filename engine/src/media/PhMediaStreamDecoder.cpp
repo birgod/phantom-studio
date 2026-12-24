@@ -244,6 +244,8 @@ PhMediaStreamResult PhMediaStreamDecoder::receiveAudio(float *out,
   return toResult(r);
 }
 
+void PhMediaStreamDecoder::setRgba(bool rgba) { _impl->rgba = rgba; }
+
 bool PhMediaStreamDecoder::reset() {
   if (!_impl->dec)
     return false;

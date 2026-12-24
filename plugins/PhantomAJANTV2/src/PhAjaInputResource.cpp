@@ -204,7 +204,7 @@ PH_REGISTRATION {
   PhType<PhAjaInputResource>("AjaInputResource")
       .module("AJANTV2")
       .constructor<>()
-      .base<PhDeviceResource>()
+      .base<PhVideoInputResource>()
       .typeMeta(PhMeta::AssetPreview, "media")
       .typeMeta(PhMeta::AssetIcon, "player-play")
       .typeMeta(PhMeta::AssetColor, "#d52b1e")

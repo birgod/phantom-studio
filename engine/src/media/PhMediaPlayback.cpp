@@ -3,14 +3,18 @@
 #include "PhEngine.hpp"
 #include "asset/PhAssetServer.hpp"
 #include "asset/PhAssetTypeDesc.hpp"
+#include "core/PhImage.hpp"
+#include "core/PhImageOps.hpp"
 #include "core/PhLease.hpp"
 #include "core/PhTransport.hpp"
 #include "media/PhMediaService.hpp"
 #include "media/PhMediaSource.hpp"
 #include "media/PhSensorPictureSource.hpp"
+#include "media/PhVideoReading.hpp"
 #include "reflection/PhTypeInfo.hpp"
 #include "reflection/PhTypeRegistry.hpp"
 #include "resource/device/PhSensorSourceResource.hpp"
+#include "resource/device/PhVideoInputResource.hpp"
 #include "resource/media/PhMediaResource.hpp"
 #include "video/PhVideoFrame.hpp"
 
@@ -39,6 +43,14 @@ struct PhMediaPlayback::Impl {
   uint64_t generation = 0;
   bool resumePlaying = false; // what letting go of a suspension resumes
 
+  // The picture last taken of a live input whose signal is overruled, and what
+  // it was read as, by the reading of `readRevision`. Holding it keeps a pool
+  // from handing its buffer out again, so its address says which one it is.
+  std::shared_ptr<const PhImage> readFrom;
+  std::shared_ptr<const PhImage> readAs;
+  uint64_t readRevision = 0;
+  bool overruled = false;
+
   PhTransport *transport() const {
     return opened ? opened->transport() : nullptr;
   }
@@ -52,6 +64,9 @@ struct PhMediaPlayback::Impl {
       opened->close();
     opened.reset();
     openedDevice = nullptr;
+    readFrom.reset();
+    readAs.reset();
+    overruled = false;
   }
 
   PhMediaResource *media() const {
@@ -141,6 +156,45 @@ struct PhMediaPlayback::Impl {
     if (opened && !opened->isLive())
       return;
     follow(resource->openSource());
+  }
+
+  // The frame to show now, read as the live input it comes from was told to.
+  // Here and not in the capture, which inputs told different things may share.
+  PhVideoFrame acquire() {
+    const auto *input =
+        dynamic_cast<const PhVideoInputResource *>(source.get());
+    if (!input)
+      return opened->acquireFrame();
+    uint64_t revision = 0;
+    const PhVideoReading::Choice choice = input->reading().get(&revision);
+    const bool was =
+        std::exchange(overruled, choice != PhVideoReading::Choice{});
+    // The signal's own codes: made into RGBA on the way they are cut off at
+    // video range. Said every time, since others that share the capture say
+    // what they want of it too.
+    if (overruled || was)
+      opened->setAcceptCompressedVideo(overruled || acceptCompressed);
+    PhVideoFrame frame = opened->acquireFrame();
+    const bool other = revision != readRevision;
+    readRevision = revision;
+    if (!overruled || !frame.image) {
+      readFrom.reset();
+      readAs.reset();
+      return frame;
+    }
+    if (other || readFrom != frame.image) {
+      readFrom = frame.image;
+      readAs = choice.read(frame.image, input->expandsVideoRange());
+      if (!acceptCompressed && PhImageOps::needsExpansion(*readAs))
+        readAs = readAs->lightCurve()
+                     ? phPixelsByLightCurve(readAs)
+                     : PhImageOps::convert(*readAs, PhPixelFormat::RGBA8);
+    }
+    PhVideoFrame shown = phVideoFrameFromImage(readAs, frame.ptsSec);
+    shown.sequence = frame.sequence;
+    shown.captureTimeNs = frame.captureTimeNs;
+    shown.timecode = frame.timecode;
+    return shown;
   }
 };
 
@@ -235,14 +289,16 @@ PhVideoFrame PhMediaPlayback::acquire() {
   _impl->ensureSource();
   if (!_impl->opened)
     return {};
-  return _impl->opened->acquireFrame();
+  return _impl->acquire();
 }
 
 uint64_t PhMediaPlayback::frameCount() const {
   // The source's count under the generation: a consumer that compares it with
   // what it last showed sees the first frame of another source as new, even
-  // when that source has counted to the same number.
-  return _impl->opened ? (_impl->generation << 40) + _impl->opened->frameCount()
+  // when that source has counted to the same number. A picture read another
+  // way is another one too, also when no more of them come.
+  return _impl->opened ? (_impl->generation << 40) +
+                             _impl->opened->frameCount() + _impl->readRevision
                        : 0;
 }
 

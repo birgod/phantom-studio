@@ -26,6 +26,8 @@ QHash<QString, Entry> &registry() {
 
 // The frame's own pixels seen as a QImage, without copying them.
 QImage viewOf(const PhImage &image) {
+  if (image.lightCurve())
+    return {}; // a camera's log, which has to be converted
   switch (image.format()) {
   case PhPixelFormat::RGBA8:
     return QImage(image.data(), image.width(), image.height(),

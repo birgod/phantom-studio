@@ -31,7 +31,9 @@ public:
   bool isOpen() const override;
 
   uint64_t frameCount() const override;
+  // RGBA8, or once setAcceptCompressedVideo(true) the decoder's NV12.
   PhVideoFrame acquireFrame() override;
+  void setAcceptCompressedVideo(bool accept) override;
   int readAudio(float *out, int frames, int channels) override;
   int audioSampleRate() const;
 

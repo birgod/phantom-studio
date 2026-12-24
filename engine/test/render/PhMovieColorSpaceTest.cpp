@@ -4,11 +4,17 @@
 #include <core/PhImageOps.hpp>
 #include <core/PhLightCurve.hpp>
 #include <core/PhYuvConversion.hpp>
+#include <device/sensor/PhSensors.hpp>
+#include <media/PhMediaPlayback.hpp>
 #include <media/PhMediaPlayer.hpp>
-#include <media/PhMovieReading.hpp>
+#include <media/PhMediaService.hpp>
+#include <media/PhMediaSource.hpp>
+#include <media/PhVideoReading.hpp>
 #include <os/PhFilePath.hpp>
 #include <render/PhPictureColorSpace.hpp>
+#include <resource/device/PhVideoInputResource.hpp>
 #include <resource/media/PhMovieResource.hpp>
+#include <video/PhVideoFrame.hpp>
 
 #include <algorithm>
 #include <atomic>
@@ -26,7 +32,8 @@
 #include "../PhTestProviders.hpp"
 #include <gtest/gtest.h>
 
-// Movies whose colour space is said by the person, not by the file.
+// Movies and live inputs whose colour space is said by the person, not by the
+// file or the signal.
 namespace {
 
 namespace fs = std::filesystem;
@@ -101,6 +108,67 @@ public:
     return {};
   }
 };
+
+// A capture card with one grey on it, in UYVY at video range, which it makes
+// into RGBA for whoever does not take that.
+class Card : public PhMediaSource {
+public:
+  static constexpr uint8_t kLuma = 110;
+  bool accept = false;
+  uint64_t count = 0;
+  PhVideoFrame latest;
+
+  bool open() override { return true; }
+  void close() override {}
+  bool isOpen() const override { return true; }
+  uint64_t frameCount() const override { return count; }
+  PhVideoFrame acquireFrame() override { return latest; }
+  void setAcceptCompressedVideo(bool to) override { accept = to; }
+
+  void show(std::shared_ptr<PhImage> image) {
+    latest = phVideoFrameFromImage(std::move(image), 2.5);
+    latest.sequence = ++count;
+    latest.captureTimeNs = 1234;
+    latest.timecode = PhTimecode(1, 2, 3, 4, PhFrameRate::Fps_25);
+  }
+  void push() {
+    auto image = std::make_shared<PhImage>(4, 2, PhPixelFormat::UYVY);
+    for (size_t i = 0; i < image->totalBytes(); ++i)
+      image->data()[i] = i % 2 ? kLuma : 128;
+    image->setYuvEncoding({PhYuvMatrix::BT709, false});
+    if (!accept) {
+      auto rgba = std::make_shared<PhImage>(4, 2, PhPixelFormat::RGBA8);
+      ASSERT_TRUE(phConvertYuvImage(*image, *rgba));
+      image = std::move(rgba);
+    }
+    show(std::move(image));
+  }
+};
+
+class CardInput : public PhVideoInputResource {
+public:
+  explicit CardInput(std::shared_ptr<Card> card) {
+    setServices({std::make_shared<PhMediaService>([card = std::move(card)] {
+      return std::static_pointer_cast<PhMediaSource>(card);
+    })});
+  }
+};
+
+// One that is read through a sensor, as a webcam is.
+class SensorInput : public PhVideoInputResource {
+public:
+  std::shared_ptr<PhCameraSensor> color =
+      std::make_shared<PhCameraSensor>("Color");
+  SensorInput() { setSensors({color}); }
+};
+
+// The green an SDR output shows for the log's signal.
+float shownFor(float signal) {
+  return phLinearToSignal(phToneMapToSdr(logLight({signal, signal, signal})),
+                          {})
+             .g *
+         255.0f;
+}
 
 class PhMovieColorSpaceTest : public ::testing::Test {
 protected:
@@ -305,7 +373,7 @@ TEST_F(PhMovieColorSpaceTest, AMoviePlayingFollows) {
               2.0f * (*logged->lightCurve())(grey).g, 1e-3f);
 
   movie.setColorSpace("");
-  movie.setLevels(PhVideoLevels::FromFile);
+  movie.setLevels(PhVideoLevels::Auto);
   movie.edited();
   EXPECT_EQ(source->acquireFrame().image, asFiled);
   source->close();
@@ -327,4 +395,152 @@ TEST_F(PhMovieColorSpaceTest, AMoviePlayingFollows) {
       phToneMapToSdr({light.r * 2.0f, light.g * 2.0f, light.b * 2.0f}), {});
   EXPECT_NEAR(pixels->data()[1], sdr.g * 255.0f, 3.0f);
   reader->close();
+}
+
+// What a person took for the signal is undone where all codes were in use.
+TEST_F(PhMovieColorSpaceTest, ACurveForWhatWasSpreadOut) {
+  std::string error;
+  const auto curve = phLightCurveOf(conversion(logLight), error);
+  ASSERT_TRUE(curve) << error;
+  const PhLightCurve expanded = curve->ofExpanded();
+  for (const float code : {20.0f, 60.0f, 110.0f, 180.0f, 230.0f}) {
+    const float full = code / 255.0f, spread = (code - 16.0f) / 219.0f;
+    const PhRgbF wanted = (*curve)({full, full, full});
+    EXPECT_NEAR(expanded({spread, spread, spread}).g, wanted.g,
+                std::abs(wanted.g) * 1e-3f + 1e-4f)
+        << code;
+  }
+  EXPECT_TRUE(PhLightCurve{}.ofExpanded().entries.empty());
+}
+
+TEST_F(PhMovieColorSpaceTest, ALiveInputIsReadAsItWasTold) {
+  const auto card = std::make_shared<Card>();
+  const auto input = std::make_shared<CardInput>(card);
+  EXPECT_FALSE(input->usesColorManagement());
+  EXPECT_EQ(input->colorSpaceOptions(), "\tAs the signal says\nLog\nDisplay");
+  PhMediaPlayback playback;
+  ASSERT_TRUE(playback.setSource(std::static_pointer_cast<PhResource>(input)));
+  playback.setActive(true);
+  card->push();
+  const auto asSent = playback.acquire().image;
+  ASSERT_EQ(asSent, card->latest.image) << "nothing is done to it";
+  ASSERT_EQ(asSent->format(), PhPixelFormat::UYVY);
+  const uint64_t count = playback.frameCount();
+
+  // No other picture comes, and what is shown changes all the same.
+  input->setColorSpace("Log");
+  EXPECT_TRUE(input->usesColorManagement());
+  input->edited();
+  EXPECT_EQ(input->colorStatus().severity, PhSeverity::Ok);
+  const PhVideoFrame logged = playback.acquire();
+  EXPECT_GT(playback.frameCount(), count);
+  ASSERT_TRUE(logged.image && logged.image->lightCurve());
+  EXPECT_EQ(logged.image->data(), asSent->data()) << "nothing is copied";
+  EXPECT_FALSE(asSent->lightCurve()) << "the card's own is left alone";
+  EXPECT_EQ(logged.sequence, 1u);
+  EXPECT_EQ(logged.captureTimeNs, 1234);
+  EXPECT_DOUBLE_EQ(logged.ptsSec, 2.5);
+  ASSERT_TRUE(logged.timecode);
+  EXPECT_EQ(logged.timecode->seconds(), 3);
+  const uint64_t loggedCount = playback.frameCount();
+  EXPECT_EQ(playback.acquire().image, logged.image);
+  EXPECT_EQ(playback.frameCount(), loggedCount);
+
+  input->setLevels(PhVideoLevels::Full);
+  const auto full = playback.acquire().image;
+  EXPECT_GT(playback.frameCount(), loggedCount);
+  EXPECT_TRUE(full->yuvEncoding().fullRange);
+  EXPECT_FALSE(asSent->yuvEncoding().fullRange);
+
+  card->push();
+  const uint64_t before = playback.frameCount();
+  EXPECT_NE(playback.acquire().image->data(), asSent->data());
+  EXPECT_EQ(playback.frameCount(), before);
+
+  // One that cannot be used leaves it as the signal says.
+  input->setLevels(PhVideoLevels::Auto);
+  input->setColorSpace("Display");
+  input->edited();
+  EXPECT_EQ(input->colorStatus().severity, PhSeverity::Warning);
+  EXPECT_NE(input->colorStatus().message.find("as its signal says"),
+            std::string::npos)
+      << input->colorStatus().message;
+  EXPECT_EQ(playback.acquire().image, card->latest.image);
+  EXPECT_GT(playback.frameCount(), before);
+  playback.setActive(false);
+}
+
+// The card gives everyone the same picture, and each input says its own of it.
+TEST_F(PhMovieColorSpaceTest, InputsThatShareACaptureDoNotShareTheirSettings) {
+  const auto card = std::make_shared<Card>();
+  const auto plain = std::make_shared<CardInput>(card);
+  const auto log = std::make_shared<CardInput>(card);
+  log->setColorSpace("Log");
+  log->setLevels(PhVideoLevels::Full);
+  PhMediaPlayback texture, reader, logReader;
+  reader.setAcceptCompressedVideo(false);
+  logReader.setAcceptCompressedVideo(false);
+  texture.setSource(std::static_pointer_cast<PhResource>(plain));
+  logReader.setSource(std::static_pointer_cast<PhResource>(log));
+  texture.setActive(true);
+  logReader.setActive(true);
+  card->push(); // before anyone said that the codes are wanted as they are
+  EXPECT_FALSE(card->accept);
+  logReader.acquire();
+  EXPECT_TRUE(card->accept);
+  card->push();
+  EXPECT_EQ(texture.acquire().image, card->latest.image);
+
+  // Pixels, of the codes as they were sent.
+  const auto pixels = logReader.acquire().image;
+  ASSERT_TRUE(pixels);
+  ASSERT_EQ(pixels->format(), PhPixelFormat::RGBA8);
+  EXPECT_FALSE(pixels->lightCurve());
+  EXPECT_NEAR(pixels->data()[1], shownFor(Card::kLuma / 255.0f), 1.0f);
+  EXPECT_EQ(logReader.acquire().image, pixels) << "converted once";
+
+  // Another reader comes and has the card convert; the log is back at once.
+  reader.setSource(std::static_pointer_cast<PhResource>(plain));
+  reader.setActive(true);
+  EXPECT_FALSE(card->accept);
+  logReader.acquire();
+  EXPECT_TRUE(card->accept);
+
+  // Without the log it is as it was before.
+  log->setColorSpace("");
+  log->setLevels(PhVideoLevels::Auto);
+  log->edited();
+  logReader.acquire();
+  EXPECT_FALSE(card->accept);
+  for (PhMediaPlayback *one : {&texture, &reader, &logReader})
+    one->setActive(false);
+}
+
+// RGB that somebody made of the codes: a webcam's, NDI's.
+TEST_F(PhMovieColorSpaceTest, AnInputOfRgbIsReadToo) {
+  const auto input = std::make_shared<SensorInput>();
+  input->setColorSpace("Log");
+  PhMediaPlayback playback;
+  playback.setAcceptCompressedVideo(false);
+  playback.setSource(std::static_pointer_cast<PhResource>(input));
+  playback.setActive(true);
+  constexpr float kCode = 110.0f;
+  const uint8_t spread =
+      static_cast<uint8_t>(std::lround((kCode - 16.0f) / 219.0f * 255.0f));
+  const auto sent = std::make_shared<PhImage>(4, 2, PhPixelFormat::RGBA8);
+  std::fill_n(sent->data(), sent->totalBytes(), spread);
+  PhCameraFrame frame;
+  frame.image = sent;
+  input->color->publish(std::move(frame));
+
+  auto shown = playback.acquire().image;
+  ASSERT_TRUE(shown);
+  EXPECT_NEAR(shown->data()[1], shownFor(spread / 255.0f), 1.0f);
+  input->setLevels(PhVideoLevels::Full);
+  shown = playback.acquire().image;
+  EXPECT_NEAR(shown->data()[1], shownFor(kCode / 255.0f), 1.0f);
+  // Whoever reads the sensor has it as it came.
+  EXPECT_EQ(input->color->latest()->image, sent);
+  EXPECT_FALSE(sent->lightCurve());
+  playback.setActive(false);
 }

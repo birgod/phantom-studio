@@ -204,7 +204,7 @@ PH_REGISTRATION {
   PhType<PhWebCameraResource>("WebCameraResource")
       .module("Resource")
       .constructor<>()
-      .base<PhDeviceResource>()
+      .base<PhVideoInputResource>()
       .typeMeta(PhMeta::Category, "Device")
       .typeMeta(PhMeta::AssetIcon, "camera")
       .typeMeta(PhMeta::AssetColor, "#3ec7a6")

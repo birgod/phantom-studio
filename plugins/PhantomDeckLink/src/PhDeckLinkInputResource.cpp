@@ -211,7 +211,7 @@ PH_REGISTRATION {
   PhType<PhDeckLinkInputResource>("DeckLinkInputResource")
       .module("DeckLink")
       .constructor<>()
-      .base<PhDeviceResource>()
+      .base<PhVideoInputResource>()
       .typeMeta(PhMeta::AssetPreview, "media")
       .typeMeta(PhMeta::AssetIcon, "player-play")
       .typeMeta(PhMeta::AssetColor, "#ff9d5c")

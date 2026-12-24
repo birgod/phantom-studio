@@ -1,6 +1,6 @@
 #pragma once
 
-#include <resource/device/PhDeviceResource.hpp>
+#include <resource/device/PhVideoInputResource.hpp>
 #include <video/PhVideoFrame.hpp>
 
 #include <memory>
@@ -12,7 +12,7 @@ class PhMediaSource;
 //
 // The same two levels as the NDI input: a media resource that
 // owns the capture, and texture/graph consumers that reference it.
-class PhDeckLinkInputResource : public PhDeviceResource {
+class PhDeckLinkInputResource : public PhVideoInputResource {
 public:
   PhDeckLinkInputResource();
   ~PhDeckLinkInputResource() override;

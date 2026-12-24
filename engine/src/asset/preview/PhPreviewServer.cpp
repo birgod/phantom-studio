@@ -69,8 +69,9 @@ fitForEncode(std::shared_ptr<const PhImage> image, int size) {
   if (!image || !image->isValid())
     return nullptr;
   const PhPixelFormat format = image->format();
-  if (format != PhPixelFormat::R8 && format != PhPixelFormat::RGB8 &&
-      format != PhPixelFormat::RGBA8)
+  if (image->lightCurve() ||
+      (format != PhPixelFormat::R8 && format != PhPixelFormat::RGB8 &&
+       format != PhPixelFormat::RGBA8))
     image = PhImageOps::convert(*image, PhPixelFormat::RGBA8);
   if (!image)
     return nullptr;

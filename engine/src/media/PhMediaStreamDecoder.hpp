@@ -69,6 +69,10 @@ public:
   PhMediaStreamResult receiveAudio(float *out, int maxFrames, int &frames,
                                    double *ptsSec = nullptr);
 
+  // RGBA8 instead of NV12, from the next picture received on
+  // (VideoConfig::rgba).
+  void setRgba(bool rgba);
+
   // Drop buffered input and output and wait for the next keyframe.
   bool reset();
 

@@ -10,7 +10,7 @@
 
 class PhImage;
 class PhAudioBuffer;
-class PhMovieReading;
+class PhVideoReading;
 class PhMovieResource;
 
 /**
@@ -57,7 +57,7 @@ public:
   // owner that takes frames as they come (setAcceptCompressedVideo). For one
   // that reads pixels, it is in what is decoded from then on. Set before
   // open().
-  void setReading(std::shared_ptr<const PhMovieReading> reading);
+  void setReading(std::shared_ptr<const PhVideoReading> reading);
 
   // Take frames in the form the GPU takes them: GPU-ready blocks (HAP) or the
   // decoder's NV12. Set by owners that hand frames to a texture; a CPU

@@ -3,11 +3,10 @@
 #include "codec/PhCodecs.hpp"
 #include "core/PhBlockCompression.hpp"
 #include "core/PhImage.hpp"
-#include "core/PhImageOps.hpp"
 #include "core/PhLog.hpp"
 #include "core/PhYuvConversion.hpp"
 #include "media/PhAvbFrame.hpp"
-#include "media/PhMovieReading.hpp"
+#include "media/PhVideoReading.hpp"
 #include "os/PhFilePath.hpp"
 #include "video/PhVideoFramePool.hpp"
 
@@ -414,7 +413,7 @@ struct PhMediaDecoder::Impl {
   std::string error;
   std::string path;
   bool acceptCompressed = false;
-  std::shared_ptr<const PhMovieReading> reading;
+  std::shared_ptr<const PhVideoReading> reading;
   bool decodeDeviceLogged = false;
   // Frames leave here and live in the player's queue until they are shown, so
   // the buffer count in flight is the queue depth -- not one. The pool holds
@@ -523,7 +522,7 @@ bool PhMediaDecoder::acceptCompressedVideo() const {
   return _impl->acceptCompressed;
 }
 
-void PhMediaDecoder::setReading(std::shared_ptr<const PhMovieReading> reading) {
+void PhMediaDecoder::setReading(std::shared_ptr<const PhVideoReading> reading) {
   _impl->reading = std::move(reading);
 }
 
@@ -547,9 +546,9 @@ std::shared_ptr<PhImage> PhMediaDecoder::readVideoFrame(double *ptsSec) {
                  decodeDeviceName(frame.hardware_device));
   }
 
-  const PhMovieReading::Choice reading =
+  const PhVideoReading::Choice reading =
       _impl->reading && !_impl->acceptCompressed ? _impl->reading->get()
-                                                 : PhMovieReading::Choice{};
+                                                 : PhVideoReading::Choice{};
   const PhPixelFormat blockFormat = blockFormatOf(frame);
   std::shared_ptr<PhImage> image;
   if (frame.format == AVB_PIXEL_FORMAT_NV12 ||
@@ -559,17 +558,21 @@ std::shared_ptr<PhImage> PhMediaDecoder::readVideoFrame(double *ptsSec) {
       image = std::move(yuv);
     } else {
       yuv->setYuvEncoding(reading.encoding(yuv->yuvEncoding()));
-      yuv->setLightCurve(reading.light);
+      if (reading.light)
+        yuv->setColorSpace({}); // the curve is in place of it
       // Scratch, like the blocks below: back to the pool as this scope ends.
       auto rgba = _impl->pool.acquireImage(frame.width, frame.height,
                                            PhPixelFormat::RGBA8);
-      if (rgba && phConvertYuvImage(*yuv, *rgba))
+      if (rgba && phConvertYuvImage(*yuv, *rgba)) {
+        if (reading.light)
+          phLightCurveToSdr(*rgba, *reading.light);
         image = std::move(rgba);
+      }
     }
   } else if (blockFormat == PhPixelFormat::Unknown) {
     image = frameToRgba(frame, _impl->pool);
     if (image && reading.light)
-      PhImageOps::lightCurveToSdr(*image, *reading.light);
+      phLightCurveToSdr(*image, *reading.light);
   } else {
     // A codec that decoded into an image hands that image on as it is;
     // copying is only for frames whose memory belongs to someone else.
@@ -585,7 +588,7 @@ std::shared_ptr<PhImage> PhMediaDecoder::readVideoFrame(double *ptsSec) {
                                            PhPixelFormat::RGBA8);
       if (rgba && phDecompressBlockImage(*blocks, *rgba)) {
         if (reading.light)
-          PhImageOps::lightCurveToSdr(*rgba, *reading.light);
+          phLightCurveToSdr(*rgba, *reading.light);
         image = std::move(rgba);
       }
     }

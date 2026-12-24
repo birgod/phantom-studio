@@ -112,7 +112,7 @@ PH_REGISTRATION {
   PhType<PhNdiInputResource>("NdiInputResource")
       .module("NDI")
       .constructor<>()
-      .base<PhDeviceResource>()
+      .base<PhVideoInputResource>()
       .typeMeta(PhMeta::AssetPreview, "media")
       .typeMeta(PhMeta::AssetIcon, "share-2")
       .typeMeta(PhMeta::AssetColor, "#4fc1ff")

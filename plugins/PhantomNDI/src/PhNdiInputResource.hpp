@@ -1,6 +1,6 @@
 #pragma once
 
-#include <resource/device/PhDeviceResource.hpp>
+#include <resource/device/PhVideoInputResource.hpp>
 #include <video/PhVideoFrame.hpp>
 
 #include <memory>
@@ -20,7 +20,7 @@ class PhMediaSource;
 // stream, so two connections to it) is answered underneath instead: the
 // receiver comes from PhNdiSources, keyed by name, so two resources naming one
 // stream share one connection.
-class PhNdiInputResource : public PhDeviceResource {
+class PhNdiInputResource : public PhVideoInputResource {
 public:
   PhNdiInputResource();
   ~PhNdiInputResource() override;

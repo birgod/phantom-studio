@@ -1,6 +1,6 @@
 #pragma once
 
-#include <resource/device/PhDeviceResource.hpp>
+#include <resource/device/PhVideoInputResource.hpp>
 #include <video/PhVideoFrame.hpp>
 
 #include <memory>
@@ -8,7 +8,7 @@
 
 class PhMediaSource;
 
-class PhAjaInputResource : public PhDeviceResource {
+class PhAjaInputResource : public PhVideoInputResource {
 public:
   PhAjaInputResource();
   ~PhAjaInputResource() override;
@@ -41,6 +41,9 @@ public:
   PhVideoFrame acquireFrame() const;
   int readAudio(float *out, int frames, int channels);
   std::shared_ptr<PhMediaSource> openSource();
+
+  // An RGB signal's codes come as they are on the cable.
+  bool expandsVideoRange() const override { return false; }
 
 protected:
   void onEnable() override;

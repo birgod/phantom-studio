@@ -6,7 +6,7 @@
 #include <string>
 
 class PhImage;
-class PhMovieReading;
+class PhVideoReading;
 
 /**
  * @brief Headless media decoder
@@ -63,7 +63,7 @@ public:
   // the RGBA8 this converts to; frames handed over as they are
   // (setAcceptCompressedVideo) are the caller's to read by it. Set before
   // open().
-  void setReading(std::shared_ptr<const PhMovieReading> reading);
+  void setReading(std::shared_ptr<const PhVideoReading> reading);
 
   // Open a file for decoding. Video is requested as NV12 CPU frames (RGBA8
   // from a backend that has no NV12), hardware-decoded where the platform

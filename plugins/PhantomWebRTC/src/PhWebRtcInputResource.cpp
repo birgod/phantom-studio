@@ -142,7 +142,7 @@ PH_REGISTRATION {
   PhType<PhWebRtcInputResource>("WebRtcInputResource")
       .module("WebRTC")
       .constructor<>()
-      .base<PhDeviceResource>()
+      .base<PhVideoInputResource>()
       .typeMeta(PhMeta::AssetPreview, "media")
       .typeMeta(PhMeta::AssetIcon, "broadcast")
       .typeMeta(PhMeta::AssetColor, "#4fc1ff")

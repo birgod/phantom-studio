@@ -139,7 +139,7 @@ std::shared_ptr<PhImage> PhUndistorter::apply(const PhImage &picture,
   if (!lens.isValid() || !picture.isValid() || picture.width() < 2 ||
       picture.height() < 2)
     return nullptr;
-  if (PhImageOps::needsExpansion(picture.format())) {
+  if (PhImageOps::needsExpansion(picture)) {
     const auto expanded = PhImageOps::convert(picture, PhPixelFormat::RGBA8);
     return expanded ? apply(*expanded, lens, fit) : nullptr;
   }

@@ -9,7 +9,7 @@
 #include "core/PhShowClock.hpp"
 #include "core/PhTransport.hpp"
 #include "media/PhMediaDecoder.hpp"
-#include "media/PhMovieReading.hpp"
+#include "media/PhVideoReading.hpp"
 #include "os/PhFilePath.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/media/PhMovieResource.hpp"
@@ -377,7 +377,7 @@ struct PhMediaPlayer::Impl {
   uint64_t frameCount = 0;
   // How to read the pictures, and currentFrame read so: the one of
   // `shownCount`, by the reading of `shownRevision`.
-  std::shared_ptr<const PhMovieReading> reading;
+  std::shared_ptr<const PhVideoReading> reading;
   std::shared_ptr<const PhImage> shown;
   uint64_t shownCount = 0;
   uint64_t shownRevision = 0;
@@ -483,19 +483,17 @@ struct PhMediaPlayer::Impl {
     if (!reading || !currentFrame || !acceptCompressedVideo)
       return currentFrame;
     uint64_t revision = 0;
-    PhMovieReading::Choice choice = reading->get(&revision);
+    const PhVideoReading::Choice choice = reading->get(&revision);
     if (revision != shownRevision) {
       shownRevision = revision;
       ++frameCount;
     }
-    if (choice == PhMovieReading::Choice{}) {
+    if (choice == PhVideoReading::Choice{}) {
       shown.reset();
       return currentFrame;
     }
     if (!shown || shownCount != frameCount) {
-      shown = PhImage::reread(currentFrame,
-                              choice.encoding(currentFrame->yuvEncoding()),
-                              std::move(choice.light));
+      shown = choice.read(currentFrame);
       shownCount = frameCount;
     }
     return shown;
@@ -705,7 +703,7 @@ const std::string &PhMediaPlayer::sourcePath() const {
   return _impl->sourcePath;
 }
 
-void PhMediaPlayer::setReading(std::shared_ptr<const PhMovieReading> reading) {
+void PhMediaPlayer::setReading(std::shared_ptr<const PhVideoReading> reading) {
   const std::lock_guard lock(_impl->videoMutex);
   _impl->reading = std::move(reading);
 }

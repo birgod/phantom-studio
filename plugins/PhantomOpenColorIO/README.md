@@ -58,7 +58,24 @@ while it plays. The pictures become the light they stand for, as an HDR movie's 
   output shows. A change of either setting reaches these a few frames later, and while paused only
   when the movie moves
 - Thumbnails show a file as it says it is
-- Live inputs (cameras, capture cards, streams) are not converted
+
+## Live inputs
+
+Inputs that send video as another machine made it have the same two settings: DeckLink, AJA, NDI,
+RTMP and WebRTC inputs and webcams. Nothing on an SDI cable says that a camera is sending its log,
+so it is said here, on the input. It is followed while the picture runs, by everything that shows
+it: a Media Player, a Media Texture, the Video Frame node, matting, optical flow. `colorStatus` says
+what came of it. Two inputs on one card or stream may be told different things.
+
+- **Levels**: a camera that puts its log on all codes (S-Log3) needs `Full`, since a signal is taken
+  for video range
+- A card's YUV formats are best for a log: 10-bit YUV 4:2:2 keeps its ten bits. RGB formats come
+  down to eight
+- NDI and webcams hand over RGB already made from video range. `Full` undoes that, but what the
+  camera put above or below video range is gone, and colours come out a little less saturated
+- What reads a device's sensor (the Camera Sensor node, tracking, calibration) gets a webcam's
+  picture as it came
+- Depth cameras, network cameras, still cameras and screen captures have no colour space
 
 ## Configuration
 

@@ -1,6 +1,6 @@
 #pragma once
 
-#include <resource/device/PhDeviceResource.hpp>
+#include <resource/device/PhVideoInputResource.hpp>
 #include <video/PhVideoFrame.hpp>
 
 #include <memory>
@@ -12,7 +12,7 @@ class PhMediaSource;
 // at rtmp://<this machine>:<port>/live with the stream name as the key, and
 // the picture and sound arrive here as a media source. Listens only while
 // something uses it.
-class PhRtmpInputResource : public PhDeviceResource {
+class PhRtmpInputResource : public PhVideoInputResource {
 public:
   PhRtmpInputResource();
   ~PhRtmpInputResource() override;

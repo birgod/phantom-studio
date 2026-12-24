@@ -64,6 +64,7 @@ struct PhWebRtcIngest::Impl {
   uint16_t port = 0;
   PhWebRtcIceSettings ice;
   std::shared_ptr<PhWebRtcServer> server;
+  std::atomic<bool> acceptYuv{false};
 
   std::mutex sessionMutex;
   std::shared_ptr<Session> session;
@@ -114,6 +115,7 @@ struct PhWebRtcIngest::Impl {
       s.askForKeyframe();
       return;
     }
+    s.decoder.setRgba(!acceptYuv);
     for (;;) {
       std::shared_ptr<PhImage> image;
       double framePts = 0.0;
@@ -213,6 +215,10 @@ PhVideoFrame PhWebRtcIngest::acquireFrame() {
   return _impl->latest;
 }
 
+void PhWebRtcIngest::setAcceptCompressedVideo(bool accept) {
+  _impl->acceptYuv = accept;
+}
+
 int PhWebRtcIngest::audioSampleRate() const {
   return PhWebRtcOpusDecoder::kSampleRate;
 }
@@ -304,7 +310,7 @@ bool PhWebRtcIngest::answer(const std::string &offer, std::string &answerSdp,
   // The decoder exists before any packet can arrive.
   PhMediaStreamDecoder::VideoConfig video;
   video.lowLatency = true; // WebRTC senders use no B-frames
-  video.rgba = true;       // live inputs hand out pixels
+  video.rgba = !impl->acceptYuv;
   video.hardware = PhMediaHardware::Prefer;
   session->decoderOpen = session->decoder.openVideo(video);
   if (!session->decoderOpen)

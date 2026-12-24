@@ -5028,6 +5028,12 @@ type Resource.VariablesResource : Resource
   property switchAtStart: List<string>
   property values: Variant
   property variables: List<string>
+type Resource.VideoInputResource : DeviceResource
+  method colorSpaceOptions() -> string [reads]
+  property colorSpace: string
+  property colorStatus: Diagnostic [readonly] [transient]
+  property hasColorSpace: bool [readonly] [transient]
+  property levels: VideoLevels
 type Resource.VideoTimecodeResource : ProcessorResource
   constructor()
   method sourceOptions() -> string [reads]
@@ -5036,7 +5042,7 @@ type Resource.VideoTimecodeResource : ProcessorResource
   property rate: TimecodeRate
   property source: Ref<Resource>
   property timecode: string [readonly] [transient]
-type Resource.WebCameraResource : DeviceResource
+type Resource.WebCameraResource : VideoInputResource
   constructor()
   method deviceOptions() -> string
   method formatOptions() -> string
@@ -7777,7 +7783,7 @@ enum TweenEasing: Linear=0 SmoothStep=1 SmootherStep=2 EaseInQuad=3 EaseOutQuad=
 enum TypeKind: Primitive=0 Class=1 Enum=2 Container=3
 enum UndistortFit: SameLens=0 Inside=1 Whole=2
 enum UnsavedChanges: Refuse=0 Save=1 Discard=2
-enum VideoLevels: FromFile=0 Video=1 Full=2
+enum VideoLevels: Auto=0 Video=1 Full=2
 enum VisionFormat: PNG=0 JPEG=1
 enum VoiceActivityMode: Voice=0 Hold=1
 enum VoiceStealing: Oldest=0 Quietest=1 None=2

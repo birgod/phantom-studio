@@ -3,6 +3,7 @@
 #include "core/PhImage.hpp"
 #include "reflection/PhApi.hpp"
 
+#include <limits>
 #include <memory>
 
 // Reusable CPU image operations shared by graph nodes, plugins and tooling.
@@ -50,8 +51,11 @@ inline bool needsExpansion(const PhImage &image) {
 
 // An RGBA8 picture's signal, which `curve` says the light of, made the SDR
 // picture every SDR output shows of that light (phToneMapToSdr). Alpha stays.
-// False for a picture of another kind.
-PH_API bool lightCurveToSdr(PhImage &picture, const PhLightCurve &curve);
+// False for a picture of another kind. Of the rows from `firstRow` up to
+// `lastRow`, for a caller that shares them out among threads.
+PH_API bool lightCurveToSdr(PhImage &picture, const PhLightCurve &curve,
+                            int firstRow = 0,
+                            int lastRow = std::numeric_limits<int>::max());
 
 // Composite `over` onto `base` (alpha-over by default). Both are read as RGBA;
 // output is RGBA8 sized to `base`. `over` is sampled at matching pixels (no

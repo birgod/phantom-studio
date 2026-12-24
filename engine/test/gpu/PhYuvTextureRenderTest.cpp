@@ -10,7 +10,7 @@
 #include <gpu/PhGpuServer.hpp>
 #include <gpu/PhGpuTexture.hpp>
 #include <media/PhMediaPlayer.hpp>
-#include <media/PhMovieReading.hpp>
+#include <media/PhVideoReading.hpp>
 #include <os/PhFilePath.hpp>
 #include <render/PhYuvResolver.hpp>
 #include <resource/texture/PhTextureResource.hpp>
@@ -699,7 +699,7 @@ TEST_F(PhYuvTextureRender, ATenBitMovieInALogIsItsLight) {
   if (!PhTestMovies::write(path,
                            PhTestMovies::grey(kCode, PhPixelFormat::P010)))
     GTEST_SKIP() << "no 10-bit HEVC encoder here";
-  const auto reading = std::make_shared<PhMovieReading>();
+  const auto reading = std::make_shared<PhVideoReading>();
   reading->set({logCurve(), PhVideoLevels::Full});
   PhMediaPlayer movie;
   movie.setSourcePath(PhFilePath::toUtf8(path));

@@ -286,7 +286,9 @@ PhImage::reread(std::shared_ptr<const PhImage> image,
   same->_impl->height = image->height();
   same->_impl->format = image->format();
   same->_impl->yuv = encoding;
-  same->_impl->color = image->colorSpace();
+  // A curve is in place of a colour space.
+  if (!curve)
+    same->_impl->color = image->colorSpace();
   same->_impl->curve = std::move(curve);
   same->_impl->lender = std::move(image);
   return same;

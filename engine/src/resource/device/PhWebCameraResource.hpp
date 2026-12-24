@@ -1,7 +1,7 @@
 #pragma once
 
 #include "reflection/PhApi.hpp"
-#include "resource/device/PhDeviceResource.hpp"
+#include "resource/device/PhVideoInputResource.hpp"
 
 #include <memory>
 #include <string>
@@ -18,8 +18,9 @@
 // Like every device, it is shown wherever a picture goes (a Media Player, a
 // Media Texture) and read by everything that reads a camera (the Camera
 // Sensor node, the 3D Sensor component, an ML pipeline) -- one capture for
-// all of them.
-class PH_API PhWebCameraResource : public PhDeviceResource {
+// all of them. A colour space is for where the picture is shown; the sensor
+// gives it as the camera sends it.
+class PH_API PhWebCameraResource : public PhVideoInputResource {
 public:
   // Shared with the capture thread. Public so its listener can hold it;
   // opaque (defined in the .cpp).

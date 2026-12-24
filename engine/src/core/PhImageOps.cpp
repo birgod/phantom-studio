@@ -346,7 +346,8 @@ std::shared_ptr<PhImage> crop(const PhImage &src, int x, int y, int width,
   return dst;
 }
 
-bool lightCurveToSdr(PhImage &picture, const PhLightCurve &curve) {
+bool lightCurveToSdr(PhImage &picture, const PhLightCurve &curve, int firstRow,
+                     int lastRow) {
   if (!picture.isValid() || picture.format() != PhPixelFormat::RGBA8 ||
       curve.entries.size() < 2)
     return false;
@@ -364,8 +365,13 @@ bool lightCurveToSdr(PhImage &picture, const PhLightCurve &curve) {
     }
   }
   const LightToSdr &toSdr = lightToSdr();
-  const size_t count = static_cast<size_t>(picture.width()) * picture.height();
-  uint8_t *p = picture.data();
+  firstRow = std::max(firstRow, 0);
+  lastRow = std::min(lastRow, picture.height());
+  if (firstRow >= lastRow)
+    return true;
+  const size_t width = static_cast<size_t>(picture.width());
+  const size_t count = width * (lastRow - firstRow);
+  uint8_t *p = picture.data() + width * firstRow * 4;
   for (size_t i = 0; i < count; ++i, p += 4) {
     const PhRgbF &r = adds[0][p[0]], &g = adds[1][p[1]], &b = adds[2][p[2]];
     toSdr({none.r + r.r + g.r + b.r, none.g + r.g + g.g + b.g,

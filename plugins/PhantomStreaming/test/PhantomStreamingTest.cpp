@@ -179,6 +179,12 @@ TEST(PhantomStreamingTest, RtmpPublishesIntoItsOwnServer) {
   ASSERT_TRUE(frame.isValid());
   EXPECT_EQ(frame.width, kWidth);
   EXPECT_EQ(frame.height, kHeight);
+  EXPECT_EQ(frame.format, PhPixelFormat::RGBA8);
+  // As decoded, for a texture, and for a camera's log to be read by its codes.
+  ingest->setAcceptCompressedVideo(true);
+  play(encoder, 100, 20, &keyframe);
+  EXPECT_TRUE(waitFor(
+      [&] { return phIsYuvFormat(ingest->acquireFrame().format); }, 5s));
   std::vector<float> sound(48000 * 2);
   EXPECT_GT(ingest->readAudio(sound.data(), 48000, 2), 4800);
 

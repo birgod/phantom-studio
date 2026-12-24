@@ -104,7 +104,7 @@ PH_REGISTRATION {
   PhType<PhRtmpInputResource>("RtmpInputResource")
       .module("Streaming")
       .constructor<>()
-      .base<PhDeviceResource>()
+      .base<PhVideoInputResource>()
       .typeMeta(PhMeta::AssetPreview, "media")
       .typeMeta(PhMeta::AssetIcon, "broadcast")
       .typeMeta(PhMeta::AssetColor, "#e5a50a")
