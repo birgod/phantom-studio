@@ -30,10 +30,12 @@
 #include <scene/composite/PhSceneComposite.hpp>
 #include <scene/composite/components/PhMediaPlayerLayerComponent.hpp>
 
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <functional>
 #include <map>
@@ -41,6 +43,7 @@
 #include <numbers>
 #include <optional>
 #include <random>
+#include <set>
 #include <string>
 #include <thread>
 #include <utility>
@@ -297,6 +300,68 @@ TEST_F(PhBrowserBundleTest, WhatDoesNotLoadIsSaidAndTriedAgain) {
   if (!serve(server, port))
     GTEST_SKIP() << "someone else took the port";
   EXPECT_TRUE(page->becomes(0xff00ffffu)) << page->status().message;
+}
+
+TEST_F(PhBrowserBundleTest, NothingIsShownBeforeThePageIs) {
+  // Every picture there is until it has the page's colour.
+  const auto before = [](const Page &shown, uint32_t colour) {
+    std::set<std::string> seen;
+    EXPECT_TRUE(waitFor(
+        [&] {
+          const uint32_t now = shown.middle();
+          if (now != 0 && now != colour)
+            seen.insert(std::format("{:08x}", now));
+          return now == colour;
+        },
+        10s))
+        << shown.status().message;
+    std::string all;
+    for (const auto &each : seen)
+      all += each + " ";
+    return all;
+  };
+  std::atomic<int> asked = 0;
+  PhHttpServer server;
+  server.get("/slow",
+             [&](const PhHttpServer::Request &, PhHttpServer::Reply &reply) {
+               ++asked;
+               std::this_thread::sleep_for(300ms);
+               reply.set(200, coloured("#00ff00"), "text/html");
+             });
+  // There, and with nothing to draw until its script is.
+  server.get(
+      "/late", [](const PhHttpServer::Request &, PhHttpServer::Reply &reply) {
+        reply.set(200,
+                  "<!doctype html><style>html{background:#0000ff}</style>"
+                  "<script src=/script></script>",
+                  "text/html");
+      });
+  server.get("/script",
+             [](const PhHttpServer::Request &, PhHttpServer::Reply &reply) {
+               std::this_thread::sleep_for(300ms);
+               reply.set(200, "", "text/javascript");
+             });
+  ASSERT_TRUE(server.start(PhEndpoint(PhIpAddress::loopback(), 0)));
+  const std::string at = "127.0.0.1:" + std::to_string(server.port());
+
+  page->show(at + "/slow");
+  EXPECT_EQ(before(*page, 0x00ff00ffu), "");
+  EXPECT_EQ(asked, 1);
+  Page late;
+  late.show(at + "/late");
+  EXPECT_EQ(before(late, 0x0000ffffu), "");
+  // One from the project, which is there at once.
+  write("quick.html", coloured("#ff0000"));
+  for (int i = 0; i < 5; ++i) {
+    Page quick;
+    quick.show("assets://quick.html");
+    EXPECT_EQ(before(quick, 0xff0000ffu), "");
+  }
+  // A browser made anew for a page goes on with the picture there was.
+  page->set("transparent", true);
+  EXPECT_TRUE(waitFor([&] { return asked == 2; }, 10s));
+  std::this_thread::sleep_for(150ms);
+  EXPECT_EQ(page->middle(), 0x00ff00ffu);
 }
 
 TEST_F(PhBrowserBundleTest, WhatIsNoPageIsAnError) {

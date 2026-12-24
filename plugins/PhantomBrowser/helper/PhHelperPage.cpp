@@ -212,6 +212,11 @@ void PhHelperPage::OnPaint(CefRefPtr<CefBrowser>, PaintElementType type,
     }
     return;
   }
+  // The empty page a browser begins with, dark or white as the system is, is
+  // nothing to show: there is no picture until a page has come, or the one
+  // there was.
+  if (!_everArrived)
+    return;
   // Drawn before it was resized; another follows. A scale that does not divide
   // the size has the page a little larger than the picture.
   const int slack = static_cast<int>(std::ceil(_scale));
@@ -308,6 +313,9 @@ bool PhHelperPage::isWanted(const std::string &url) const {
 
 void PhHelperPage::arrive() {
   _arrived = true;
+  // It may have been drawn before word of it came.
+  if (!std::exchange(_everArrived, true))
+    _browser->GetHost()->Invalidate(PET_VIEW);
   for (const auto &[name, value] : _kept)
     tell(name, value, true);
   for (auto &how : std::exchange(_said, {}))

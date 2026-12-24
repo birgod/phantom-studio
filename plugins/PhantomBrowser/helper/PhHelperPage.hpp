@@ -169,6 +169,7 @@ private:
   int _attempt = 0; // which load a try that waits is for
 
   bool _arrived = false;
+  bool _everArrived = false; // any page, in this browser
   std::vector<CefRefPtr<CefDictionaryValue>> _waiting; // scripts, for a page
   // What every page is told as it comes, and what waits to be told once.
   std::map<std::string, CefString> _kept;
