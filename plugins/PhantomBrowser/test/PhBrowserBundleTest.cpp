@@ -105,6 +105,15 @@ protected:
     fs::remove_all(root, error);
   }
 
+  // Whether kForm is in the picture, by its green corner.
+  bool isDrawn() const {
+    const PhVideoFrame now = page->frame();
+    if (!now.isValid() || now.width != 400 || now.height != 300)
+      return false;
+    const uint8_t *at = now.planeData[0] + (290 * now.width + 390) * 4;
+    return at[0] < 40 && at[1] > 200 && at[2] < 40;
+  }
+
   // A page asset, and what is asked of it.
   struct Page {
     std::shared_ptr<PhDeviceResource> asset;
@@ -399,6 +408,7 @@ constexpr const char *kForm =
     "<select id=s style='left:0;top:100px;width:200px;height:40px'>"
     "<option>one<option>two</select>"
     "<div id=h style='left:200px;top:100px;width:200px;height:100px'></div>"
+    "<p style='left:380px;top:280px;width:20px;height:20px;background:#0f0'>"
     "<script>const t=x=>document.title=x;a.oninput=()=>t('typed '+a.value);"
     "b.onclick=e=>t(e.pointerType+' '+e.detail);s.onchange=()=>t(s.value);"
     "h.onmouseenter=()=>t('over');h.onmouseleave=()=>t('left');"
@@ -436,8 +446,9 @@ protected:
     write("form.html", kForm);
     page->show("assets://form.html");
     ASSERT_TRUE(says("ready"));
-    // It takes a hand once it has been drawn.
-    ASSERT_TRUE(waitFor([&] { return page->frame().isValid(); }));
+    // It takes a hand once it has been drawn: itself, not the empty page a
+    // browser begins with.
+    ASSERT_TRUE(waitFor([&] { return isDrawn(); }));
   }
   void TearDown() override {
     if (scene)
@@ -498,22 +509,50 @@ TEST_F(PhBrowserHandTest, AFingerIsAFinger) {
 }
 
 TEST_F(PhBrowserHandTest, AListIsShownOverThePage) {
-  const auto below = [&] { // where the list opens
+  // How far down it goes, below the box it is of; 0 with none. What it looks
+  // like is another thing on every system.
+  const auto listEnd = [&] {
     const PhVideoFrame now = page->frame();
-    const uint8_t *at =
-        now.planeData[0] + (static_cast<size_t>(165) * now.width + 150) * 4;
-    return at[0] + at[1] + at[2];
+    int end = 0;
+    for (int y = 145; y < 270; ++y)
+      for (int x = 5; x < 195; ++x) {
+        const uint8_t *at =
+            now.planeData[0] + (static_cast<size_t>(y) * now.width + x) * 4;
+        if (at[0] + at[1] + at[2] < 3 * 250)
+          end = y;
+      }
+    return end;
   };
-  ASSERT_EQ(below(), 3 * 255);
-  press(100, 120);
-  EXPECT_TRUE(waitFor([&] { return below() != 3 * 255; }));
+  const auto open = [&] {
+    press(100, 120);
+    return waitFor([&] { return listEnd() > 0; }, 10s);
+  };
+  ASSERT_EQ(listEnd(), 0);
+  ASSERT_TRUE(open());
   type(PhTextInput::Kind::Down); // the keyboard is not the page's yet
   auto session = std::make_shared<PhTextSession>();
   hand->beginTyping(session);
   type(PhTextInput::Kind::Down);
   type(PhTextInput::Kind::Accept);
   EXPECT_TRUE(says("two")) << page->title();
-  EXPECT_TRUE(waitFor([&] { return below() == 3 * 255; }));
+  EXPECT_TRUE(waitFor([&] { return listEnd() == 0; }, 10s));
+
+  // With the mouse, the first of the two.
+  ASSERT_TRUE(open());
+  press(100, 140.0f + static_cast<float>(listEnd() - 140) * 0.25f);
+  EXPECT_TRUE(says("one")) << page->title();
+  EXPECT_TRUE(waitFor([&] { return listEnd() == 0; }, 10s));
+
+  // A page can be closed while one is open, which this does, and another comes.
+  ASSERT_TRUE(open());
+  page->set("transparent", true);
+  EXPECT_TRUE(says("ready")) << page->title();
+  page->set("transparent", false);
+  EXPECT_TRUE(waitFor([&] { return isDrawn() && listEnd() == 0; }, 10s));
+  ASSERT_TRUE(open());
+  write("next.html", "<!doctype html><title>next</title>");
+  page->show("assets://next.html");
+  EXPECT_TRUE(says("next")) << page->title();
 }
 
 TEST_F(PhBrowserHandTest, WhatIsTypedGoesIntoTheFieldWithTheFocus) {
@@ -895,7 +934,7 @@ protected:
     write("form3.html", kForm);
     page->show("assets://form3.html");
     ASSERT_TRUE(says("ready"));
-    ASSERT_TRUE(waitFor([&] { return page->frame().isValid(); }));
+    ASSERT_TRUE(waitFor([&] { return isDrawn(); }));
   }
   void TearDown() override {
     if (scene)
