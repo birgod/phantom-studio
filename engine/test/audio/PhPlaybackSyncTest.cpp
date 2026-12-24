@@ -33,6 +33,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <memory>
+#include <numbers>
 #include <string>
 #include <thread>
 #include <vector>
@@ -847,8 +848,8 @@ TEST_F(PhPlaybackSyncTest, AClipThatStartsAgainGoesOnUntilThen) {
 PhRef<PhAudioClipResource> toneClip(int sampleRate, double hertz) {
   auto pcm = std::make_shared<std::vector<float>>(sampleRate);
   for (int i = 0; i < sampleRate; ++i)
-    (*pcm)[static_cast<size_t>(i)] =
-        static_cast<float>(0.5 * std::sin(2.0 * M_PI * hertz * i / sampleRate));
+    (*pcm)[static_cast<size_t>(i)] = static_cast<float>(
+        0.5 * std::sin(2.0 * std::numbers::pi * hertz * i / sampleRate));
   auto resource = std::make_shared<PhAudioClipResource>();
   resource->setClip(
       std::make_shared<PhAudioClip>(std::move(pcm), 1, sampleRate));
