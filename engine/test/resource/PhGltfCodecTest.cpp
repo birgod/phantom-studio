@@ -6,6 +6,7 @@
 #include <core/PhImage.hpp>
 #include <core/PhTsdfVolume.hpp>
 #include <os/PhFilePath.hpp>
+#include "PhWebpFile.hpp"
 
 #include <chrono>
 #include <cstring>
@@ -388,6 +389,41 @@ TEST(PhGltfCodec, EveryTextureComesWithItsIndexInTheFile) {
   EXPECT_EQ(result.textures[1].source, 1);
   EXPECT_EQ(result.textures[0].data.data()[0], 255) << "red first";
   EXPECT_EQ(result.materials[0].baseColorMap, 1);
+}
+
+// EXT_texture_webp: a texture names a WebP, alone or beside a picture for those
+// that read none.
+TEST(PhGltfCodec, ATexturesWebpIsTheOneShown) {
+  Fixture fixture;
+  ASSERT_TRUE(fixture.writePng("red.png", PhColor(1.0f, 0.0f, 0.0f, 1.0f)));
+  fixture.write("blue.webp", webpFile(1, 1, {0, 0, 255, 255}));
+  std::string bytes;
+  append<float>(bytes, {0, 0, 0, 1, 0, 0, 0, 1, 0});
+  const std::string path =
+      fixture.write("webp.gltf", std::string("{") + kOneTriangleScene + R"(
+  "extensionsUsed": ["EXT_texture_webp"],
+  "extensionsRequired": ["EXT_texture_webp"],
+  "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "material": 0}]}],
+  "materials": [{"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}}],
+  "textures": [
+    {"extensions": {"EXT_texture_webp": {"source": 1}}},
+    {"source": 0, "extensions": {"EXT_texture_webp": {"source": 1}}},
+    {"source": 0, "extensions": {"EXT_texture_webp": {"source": 9}}}],
+  "images": [{"uri": "red.png"},
+             {"uri": "blue.webp", "mimeType": "image/webp"}],
+  "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3,
+                 "type": "VEC3", "min": [0,0,0], "max": [1,1,0]}],
+  "bufferViews": [{"buffer": 0, "byteLength": 36}],
+  "buffers": [{"byteLength": 36, "uri": ")" +
+                                     dataUri(bytes) + R"("}]
+})");
+  Ph3dDecodeResult result;
+  ASSERT_TRUE(decode(path, result));
+  ASSERT_EQ(result.textures.size(), 3u);
+  EXPECT_EQ(result.textures[0].data.data()[2], 255) << "blue";
+  EXPECT_EQ(result.textures[1].data.data()[0], 0) << "blue, not red";
+  EXPECT_EQ(result.textures[2].data.data()[0], 255) << "no such image: red";
+  EXPECT_EQ(result.materials[0].baseColorMap, 0);
 }
 
 // A GLB keeps its picture in a buffer view of the binary chunk.

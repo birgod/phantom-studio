@@ -473,3 +473,14 @@ set_target_properties(PhGifTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 ph_gtest_discover_tests(PhGifTest)
+
+# libwebp writes what the engine is to read.
+add_executable(PhWebpTest ${CMAKE_CURRENT_SOURCE_DIR}/PhWebpTest.cpp)
+target_link_libraries(PhWebpTest PRIVATE PhEngine WebP::webp WebP::libwebpmux
+    GTest::gtest GTest::gtest_main)
+set_target_properties(PhWebpTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+ph_gtest_discover_tests(PhWebpTest)

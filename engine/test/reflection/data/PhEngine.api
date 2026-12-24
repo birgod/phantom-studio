@@ -361,6 +361,8 @@ type Codec.TextDocumentCodec : DocumentCodecInterface
 type Codec.VideoCodecInterface [abstract]
 type Codec.WavCodec : AudioCodecInterface
   constructor()
+type Codec.WebpCodec : ImageCodecInterface
+  constructor()
 type Command.AddComponentCommand : Command
   constructor(node: SceneNode, componentType: string)
 type Command.AddGroupSlotCommand : Command

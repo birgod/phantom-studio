@@ -335,6 +335,25 @@ PhTextureFilter gltfFilter(int filter) {
   }
 }
 
+// The image a texture shows: the WebP one, should it name one beside a PNG or
+// JPEG for those that read no WebP (EXT_texture_webp). -1 for none.
+int imageOf(const tg3_model &model, const tg3_texture &texture) {
+  for (uint32_t i = 0; i < texture.ext.extensions_count; ++i) {
+    const auto &extension = texture.ext.extensions[i];
+    if (view(extension.name) != "EXT_texture_webp" ||
+        extension.value.type != TG3_VALUE_OBJECT)
+      continue;
+    for (uint32_t k = 0; k < extension.value.object_count; ++k) {
+      const tg3_kv_pair &pair = extension.value.object_data[k];
+      // Not checked by tinygltf, which does not know the extension.
+      if (view(pair.key) == "source" && pair.value.type == TG3_VALUE_INT &&
+          pair.value.int_val >= 0 && pair.value.int_val < model.images_count)
+        return static_cast<int>(pair.value.int_val);
+    }
+  }
+  return texture.source;
+}
+
 // What a decode reads beyond the model itself: where its files are, and each
 // image decoded at most once (two textures may share one under two samplers).
 struct Decoding {
@@ -369,15 +388,16 @@ struct Decoding {
       return it->second;
 
     const auto &texture = model.textures[index];
-    if (texture.source < 0)
+    const int shown = imageOf(model, texture);
+    if (shown < 0)
       return -1;
-    const PhImageDecodeResult *pixels = image(texture.source);
+    const PhImageDecodeResult *pixels = image(shown);
     if (!pixels)
       return -1;
 
     Ph3dDecodeTexture entry;
     entry.source = index;
-    const auto &source = model.images[texture.source];
+    const auto &source = model.images[shown];
     entry.name = std::string(source.name.len > 0 ? view(source.name)
                                                  : view(texture.name));
     entry.width = pixels->width;
@@ -815,7 +835,7 @@ bool PhGltfCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
   // what it encodes, so say so rather than hand back an empty model quietly.
   static constexpr std::string_view kRead[] = {
       "KHR_mesh_quantization", "KHR_materials_emissive_strength",
-      "KHR_materials_ior", "KHR_materials_clearcoat"};
+      "KHR_materials_ior", "KHR_materials_clearcoat", "EXT_texture_webp"};
   for (uint32_t i = 0; i < model.extensions_required_count; ++i)
     if (const auto name = view(model.extensions_required[i]);
         std::ranges::find(kRead, name) == std::end(kRead))

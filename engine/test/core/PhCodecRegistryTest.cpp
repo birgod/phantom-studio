@@ -169,7 +169,8 @@ TEST(PhCodecRegistryTest, BuiltInImageCodecsAreDiscovered) {
 // format once, and a codec takes every extension it lists.
 TEST(PhCodecRegistryTest, ImageExtensionsAreTheOnesThatAreRead) {
   const auto extensions = PhCodecExtensions("ImageCodecInterface");
-  for (const std::string ext : {"png", "jpg", "jpeg", "exr", "hdr", kTestExt})
+  for (const std::string ext :
+       {"png", "jpg", "jpeg", "webp", "exr", "hdr", kTestExt})
     EXPECT_EQ(std::ranges::count(extensions, ext), 1) << ext;
   for (const auto &codec : PhImageCodecs().all()) {
     EXPECT_FALSE(codec->extensions().empty()) << codec->name();
