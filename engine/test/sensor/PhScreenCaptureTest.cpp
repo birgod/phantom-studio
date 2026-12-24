@@ -5,6 +5,10 @@
 #define NOMINMAX
 #include <windows.h>
 #endif
+#ifdef __APPLE__
+#import <AppKit/AppKit.h>
+#import <QuartzCore/QuartzCore.h>
+#endif
 
 #include <core/PhDiagnostic.hpp>
 #include <core/PhImage.hpp>
@@ -18,6 +22,8 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstdlib>
+#include <format>
 #include <functional>
 #include <memory>
 #include <string>
@@ -536,4 +542,283 @@ TEST_F(PhScreenCaptureWindowsTest, EndsWithItsWindow) {
   EXPECT_EQ(captured.state, State::Ended);
 }
 
+#endif
+
+#ifdef __APPLE__
+namespace {
+
+using namespace std::chrono_literals;
+using Clock = std::chrono::steady_clock;
+using State = PhScreenCapture::State;
+
+// A window all of one colour. It belongs to the main thread, which the tests
+// are on: who waits lets the system have its turn (turn()).
+class ColorWindow {
+public:
+  ColorWindow(const std::string &title, uint32_t color, int width, int height) {
+    @autoreleasepool {
+      [NSApplication sharedApplication];
+      NSScreen *screen = NSScreen.screens.firstObject;
+      _window = [[NSPanel alloc]
+          initWithContentRect:NSMakeRect(NSMinX(screen.visibleFrame) + 40,
+                                         NSMinY(screen.visibleFrame) + 40,
+                                         width, height)
+                    styleMask:NSWindowStyleMaskBorderless |
+                              NSWindowStyleMaskNonactivatingPanel
+                      backing:NSBackingStoreBuffered
+                        defer:NO];
+      _window.releasedWhenClosed = NO;
+      _window.hidesOnDeactivate = NO;
+      // One that fades is still there, by its title, for a while.
+      _window.animationBehavior = NSWindowAnimationBehaviorNone;
+      _window.level = NSFloatingWindowLevel;
+      _window.title = @(title.c_str());
+      _window.colorSpace = NSColorSpace.sRGBColorSpace;
+      _window.backgroundColor =
+          [NSColor colorWithSRGBRed:(color >> 24 & 0xFF) / 255.0
+                              green:(color >> 16 & 0xFF) / 255.0
+                               blue:(color >> 8 & 0xFF) / 255.0
+                              alpha:1.0];
+      [_window orderFrontRegardless];
+    }
+    turn();
+  }
+  ~ColorWindow() { close(); }
+  ColorWindow(const ColorWindow &) = delete;
+  ColorWindow &operator=(const ColorWindow &) = delete;
+
+  void close() {
+    @autoreleasepool {
+      [_window close];
+      _window = nil;
+    }
+    turn();
+  }
+  void resize(int width, int height) {
+    @autoreleasepool {
+      [_window setContentSize:NSMakeSize(width, height)];
+    }
+    turn();
+  }
+  // Pixels to a point.
+  int scale() const {
+    @autoreleasepool {
+      return static_cast<int>(_window.backingScaleFactor);
+    }
+  }
+
+  static void turn() {
+    @autoreleasepool {
+      while (
+          NSEvent *event = [NSApp
+              nextEventMatchingMask:NSEventMaskAny
+                          untilDate:[NSDate dateWithTimeIntervalSinceNow:0.005]
+                             inMode:NSDefaultRunLoopMode
+                            dequeue:YES])
+        [NSApp sendEvent:event];
+      [CATransaction flush];
+    }
+  }
+
+private:
+  NSPanel *_window = nil;
+};
+
+// A title no other window has or had: the system may list one for a while
+// after it was closed.
+std::string fresh(const std::string &title) {
+  static int count = 0;
+  return std::format("{} {}", title, ++count);
+}
+
+// What a machine remembers of a window. This program is in no bundle, so it
+// has no name of its own there.
+std::string remembered(const std::string &title) {
+  return "window\n\n" + title;
+}
+
+// A capture of what a token stands for.
+struct Captured {
+  explicit Captured(const std::string &token) {
+    PhScreenCapture::Request request;
+    request.token = token;
+    const auto end = Clock::now() + 10s;
+    const auto grant =
+        PhScreenCapture::ask(request, [&] { return Clock::now() < end; }, why);
+    if (!grant)
+      return;
+    next = grant->token();
+    capture = PhScreenCapture::open(
+        grant, false,
+        [this](std::shared_ptr<const PhImage> image, int64_t timeNs) {
+          last = std::move(image);
+          lastTimeNs = timeNs;
+        },
+        why);
+  }
+  bool until(const std::function<bool()> &done) {
+    const auto end = Clock::now() + 5s;
+    while (!done()) {
+      if (!capture || state != State::Running || Clock::now() > end)
+        return false;
+      ColorWindow::turn();
+      state = capture->pump(20ms);
+    }
+    return true;
+  }
+  // The colour comes by way of the screen's own, which rounds it.
+  bool shows(int width, int height, uint32_t color) {
+    return until([&] {
+      if (!last || last->width() != width || last->height() != height)
+        return false;
+      const uint32_t is = pixel(*last, width / 2, height / 2);
+      for (int shift = 0; shift < 32; shift += 8)
+        if (std::abs(static_cast<int>(is >> shift & 0xFF) -
+                     static_cast<int>(color >> shift & 0xFF)) > 3)
+          return false;
+      return true;
+    });
+  }
+  std::string described() const {
+    std::string text =
+        last ? std::format("{} x {}, {:08X} in its middle", last->width(),
+                           last->height(),
+                           pixel(*last, last->width() / 2, last->height() / 2))
+             : "no picture. " + why;
+    if (state == State::Ended)
+      text += " It ended.";
+    if (state == State::Failed)
+      text += " " + capture->error();
+    return text;
+  }
+
+  std::string why, next;
+  std::unique_ptr<PhScreenCapture> capture;
+  std::shared_ptr<const PhImage> last;
+  int64_t lastTimeNs = 0;
+  State state = State::Running;
+};
+
+class PhScreenCaptureMacTest : public ::testing::Test {
+protected:
+  void SetUp() override {
+    if (!CGPreflightScreenCaptureAccess())
+      GTEST_SKIP() << "This program is not allowed Screen Recording.";
+    if (NSScreen.screens.count == 0)
+      GTEST_SKIP() << "There is no screen.";
+  }
+};
+
+} // namespace
+
+TEST_F(PhScreenCaptureMacTest, AWindowArrivesInItsSizeAndColours) {
+  const std::string title = fresh("A Window That Changes");
+  ColorWindow window(title, 0xC86432FF, 301, 201);
+  const int scale = window.scale();
+  Captured captured(remembered(title));
+  EXPECT_TRUE(captured.shows(301 * scale, 201 * scale, 0xC86432FF))
+      << captured.described();
+  EXPECT_GT(captured.lastTimeNs, 0);
+  window.resize(402, 150);
+  EXPECT_TRUE(captured.shows(402 * scale, 150 * scale, 0xC86432FF))
+      << captured.described();
+}
+
+// Nothing else moves in it, so the system has no reason to send another.
+TEST_F(PhScreenCaptureMacTest, AWindowAtRestIsWholeInEverySize) {
+  const std::string title = fresh("A Window At Rest");
+  ColorWindow window(title, 0xC86432FF, 300, 200);
+  const int scale = window.scale();
+  Captured captured(remembered(title));
+  for (int i = 0; i < 12; ++i) {
+    const int width = i % 2 ? 300 + i : 500 - i;
+    const int height = i % 3 ? 200 + i : 420 - i;
+    window.resize(width, height);
+    ASSERT_TRUE(captured.shows(width * scale, height * scale, 0xC86432FF))
+        << width * scale << " x " << height * scale << " shows as "
+        << captured.described();
+  }
+}
+
+TEST_F(PhScreenCaptureMacTest, ACropShowsOnAWindowWhereNothingMoves) {
+  const std::string title = fresh("A Cropped Window");
+  ColorWindow window(title, 0xC86432FF, 300, 200);
+  const int scale = window.scale();
+  Captured captured(remembered(title));
+  ASSERT_TRUE(captured.shows(300 * scale, 200 * scale, 0xC86432FF))
+      << captured.described();
+  captured.capture->setCrop({10, 20, 30, 40});
+  EXPECT_TRUE(captured.shows(300 * scale - 40, 200 * scale - 60, 0xC86432FF))
+      << captured.described();
+}
+
+TEST_F(PhScreenCaptureMacTest, OnceClosedItGoesByItsTitle) {
+  const std::string title = fresh("One Page");
+  std::string token;
+  {
+    ColorWindow window(title, 0xC86432FF, 300, 200);
+    // ⚠️ Not closed before there is a picture: of a window that goes while its
+    // capture starts, macOS 27 keeps nine open files for good in the service
+    // all captures go through (replayd), and has room for some 25 of those.
+    Captured captured(remembered(title));
+    EXPECT_TRUE(
+        captured.shows(300 * window.scale(), 200 * window.scale(), 0xC86432FF))
+        << captured.described();
+    token = captured.next;
+    EXPECT_EQ(token, remembered(title));
+  }
+  ColorWindow window(title, 0x090807FF, 300, 200);
+  ColorWindow other(fresh("Another Page"), 0x050607FF, 200, 200);
+  Captured again(token);
+  EXPECT_TRUE(
+      again.shows(300 * window.scale(), 200 * window.scale(), 0x090807FF))
+      << again.described();
+}
+
+TEST_F(PhScreenCaptureMacTest, EndsWithItsWindow) {
+  const std::string title = fresh("A Window That Closes");
+  ColorWindow window(title, 0xC86432FF, 300, 200);
+  Captured captured(remembered(title));
+  ASSERT_TRUE(
+      captured.shows(300 * window.scale(), 200 * window.scale(), 0xC86432FF))
+      << captured.described();
+  window.close();
+  captured.until([] { return false; });
+  EXPECT_EQ(captured.state, State::Ended) << captured.capture->error();
+}
+
+TEST_F(PhScreenCaptureMacTest, AScreenArrivesWithWhatIsOnIt) {
+  const CGDirectDisplayID display = CGMainDisplayID();
+  const CFUUIDRef id = CGDisplayCreateUUIDFromDisplayID(display);
+  ASSERT_TRUE(id);
+  NSString *name = CFBridgingRelease(CFUUIDCreateString(nullptr, id));
+  CFRelease(id);
+  ColorWindow window(fresh("A Window On A Screen"), 0xC86432FF, 300, 200);
+  const int scale = window.scale();
+  Captured captured("screen\n" + std::string(name.UTF8String));
+  const int width = static_cast<int>(CGDisplayPixelsWide(display)) * scale;
+  const int height = static_cast<int>(CGDisplayPixelsHigh(display)) * scale;
+  ASSERT_TRUE(captured.until([&] {
+    return captured.last && captured.last->width() == width &&
+           captured.last->height() == height;
+  })) << captured.described();
+  // The window is 40 points in from the corner of what is free.
+  NSScreen *screen = NSScreen.screens.firstObject;
+  const int x =
+      static_cast<int>(NSMinX(screen.visibleFrame) + 40 + 150) * scale;
+  const int y =
+      height - static_cast<int>(NSMinY(screen.visibleFrame) + 40 + 100) * scale;
+  EXPECT_TRUE(captured.until([&] {
+    const uint32_t is = pixel(*captured.last, x, y);
+    return std::abs(static_cast<int>(is >> 24) - 0xC8) <= 3 &&
+           std::abs(static_cast<int>(is >> 16 & 0xFF) - 0x64) <= 3 &&
+           std::abs(static_cast<int>(is >> 8 & 0xFF) - 0x32) <= 3;
+  }));
+}
+
+TEST_F(PhScreenCaptureMacTest, SaysThatAScreenIsNotThere) {
+  Captured none("screen\n00000000-0000-0000-0000-000000000000");
+  EXPECT_FALSE(none.capture);
+  EXPECT_NE(none.why.find("not connected"), std::string::npos) << none.why;
+}
 #endif

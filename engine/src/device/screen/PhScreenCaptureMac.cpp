@@ -194,19 +194,27 @@ SCContentFilter *filterOf(const std::string &token,
     return nil;
   }
   // A title changes with what is open in it; another window of the program is
-  // the next best.
-  SCWindow *next = nil;
+  // the next best. Of the same title the one on the screen goes first: one that
+  // was closed can still be listed, and gives no pictures.
+  SCWindow *next = nil, *hidden = nil;
   for (SCWindow *window in answer->value.windows) {
     if (textOf(window.owningApplication.bundleIdentifier) != name)
       continue;
     if (textOf(window.title) == title) {
-      next = window;
-      break;
+      if (window.onScreen) {
+        next = window;
+        hidden = nil;
+        break;
+      }
+      if (!hidden)
+        hidden = window;
     }
     if (!next && window.onScreen && window.windowLayer == 0 &&
         window.title.length)
       next = window;
   }
+  if (hidden)
+    next = hidden;
   if (!next) {
     why = std::format("The window that was chosen is not open: {} ({}).", title,
                       name);
@@ -335,6 +343,7 @@ public:
     _receiver = [PhScreenReceiver new];
     _receiver->arrivals = _arrivals;
     SCContentFilter *filter = _grant->filter();
+    _pixelsPerPoint = filter.pointPixelScale;
     _wide = std::lround(filter.contentRect.size.width * filter.pointPixelScale);
     _high =
         std::lround(filter.contentRect.size.height * filter.pointPixelScale);
@@ -413,11 +422,11 @@ private:
     return made;
   }
 
-  // Where in the frame the content is, in pixels, and how large it would be if
-  // the frame were not too small for it.
+  // Where in the frame the content is, in pixels, and how large it is on the
+  // screen, in points.
   struct Content {
     CGRect part = CGRectNull;
-    double scale = 1.0;
+    CGSize points = CGSizeZero;
   };
   static Content contentOf(CMSampleBufferRef sample) {
     NSDictionary *about = aboutFrame(sample);
@@ -433,18 +442,23 @@ private:
     content.part =
         CGRectMake(points.origin.x * each, points.origin.y * each,
                    points.size.width * each, points.size.height * each);
-    if (shrunk && shrunk.doubleValue > 0.0)
-      content.scale = shrunk.doubleValue;
+    const double scale =
+        shrunk && shrunk.doubleValue > 0.0 ? shrunk.doubleValue : 1.0;
+    content.points =
+        CGSizeMake(points.size.width / scale, points.size.height / scale);
     return content;
   }
 
-  // A window that is another size now is asked for at that size.
+  // A window that is another size now is asked for at that size. The pixels to
+  // a point are the screen's and not the frame's: a window much smaller than
+  // the frame is drawn larger in it, by as many whole times as there is room
+  // for, and would be asked for like that from then on.
   void follow() {
     const Content content = contentOf(_held);
     if (CGRectIsNull(content.part) || CGRectIsEmpty(content.part))
       return;
-    const long wide = std::lround(content.part.size.width / content.scale);
-    const long high = std::lround(content.part.size.height / content.scale);
+    const long wide = std::lround(content.points.width * _pixelsPerPoint);
+    const long high = std::lround(content.points.height * _pixelsPerPoint);
     // Within a pixel it is the rounding's.
     if (std::abs(wide - _wide) <= 1 && std::abs(high - _high) <= 1)
       return;
@@ -501,6 +515,7 @@ private:
   std::shared_ptr<Arrivals> _arrivals = std::make_shared<Arrivals>();
   PhScreenReceiver *_receiver = nil;
   SCStream *_stream = nil;
+  double _pixelsPerPoint = 1.0;
   long _wide = 0, _high = 0; // what the stream is asked for
 
   CMSampleBufferRef _held = nullptr;

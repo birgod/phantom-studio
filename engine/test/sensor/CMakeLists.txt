@@ -82,6 +82,17 @@ target_link_libraries(PhScreenCaptureTest PRIVATE
     $<$<PLATFORM_ID:Linux>:PipeWire::Headers>
     $<$<PLATFORM_ID:Linux>:${CMAKE_DL_LIBS}>
 )
+if(APPLE)
+    # Its windows are AppKit's: the test is compiled as Objective-C++.
+    set_source_files_properties(
+        ${CMAKE_CURRENT_SOURCE_DIR}/PhScreenCaptureTest.cpp
+        PROPERTIES COMPILE_OPTIONS "-xobjective-c++;-fobjc-arc")
+    target_link_libraries(PhScreenCaptureTest PRIVATE
+        "-framework AppKit"
+        "-framework ColorSync"
+        "-framework QuartzCore"
+    )
+endif()
 
 set_target_properties(PhScreenCaptureTest PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
@@ -89,7 +100,7 @@ set_target_properties(PhScreenCaptureTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
-# One at a time: on Windows they open real windows, some of the same title, and
-# find them by it, so side by side one would capture another's.
+# One at a time: on Windows and macOS they open real windows, some of the same
+# title, and find them by it, so side by side one would capture another's.
 ph_gtest_discover_tests(PhScreenCaptureTest PROPERTIES
     RESOURCE_LOCK screen_capture)
