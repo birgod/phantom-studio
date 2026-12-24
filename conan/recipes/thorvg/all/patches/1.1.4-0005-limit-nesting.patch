@@ -1,0 +1,108 @@
+diff --git a/src/modules/lottie/tvgLottieBuilder.cpp b/src/modules/lottie/tvgLottieBuilder.cpp
+index be14f87..fab0274 100644
+--- a/src/modules/lottie/tvgLottieBuilder.cpp
++++ b/src/modules/lottie/tvgLottieBuilder.cpp
+@@ -1571,6 +1571,9 @@ void LottieBuilder::updateLayer(LottieComposition* comp, Scene* scene, LottieLay
+ 
+     layer->scene = nullptr;
+ 
++    //compositions of compositions of compositions: a small file can ask for more layers than anyone can wait for
++    if (++comp->layers > LottieComposition::LAYERS_MAX) return;
++
+     if (!active) {
+         layer->invalidate();
+         return;
+@@ -1689,7 +1692,7 @@ static void _attachFont(LottieComposition* comp, LottieLayer* parent)
+                 auto len = strlen(doc.name);
+                 for (uint32_t i = 0; i < comp->fonts.count; ++i) {
+                     auto font = comp->fonts[i];
+-                    auto len2 = strlen(font->name);
++                    auto len2 = font->name ? strlen(font->name) : 0;
+                     if (len == len2 && !strcmp(font->name, doc.name)) {
+                         text->font = font;
+                         break;
+@@ -1711,11 +1714,13 @@ static bool _buildComposition(LottieComposition* comp, LottieRootLayer* parent)
+     // the composition is referenced again while still being built: the precomp
+     // references form a cycle (e.g. A -> A or A -> B -> A). Skip the reference
+     // instead of linking a cyclic layer graph that recurses forever at update.
+-    if (parent->building) {
++    static constexpr uint32_t DEPTH_MAX = 64;
++    if (parent->building || comp->depth >= DEPTH_MAX) {
+         TVGERR("LOTTIE", "Cyclic precomp reference detected. Skipping to prevent infinite recursion.");
+         return false;
+     }
+     parent->building = true;
++    ++comp->depth;
+ 
+     for (auto p = (parent->children).begin(); p < (parent->children).end(); ++p) {
+         auto child = static_cast<LottieLayer*>(*p);
+@@ -1745,6 +1750,18 @@ static bool _buildComposition(LottieComposition* comp, LottieRootLayer* parent)
+         if (child->type == LottieLayer::Text) _attachFont(comp, child);
+     }
+ 
++    //likewise a layer that is its own matte in the end, or has too long a row of them
++    for (auto p = (parent->children).begin(); p < (parent->children).end(); ++p) {
++        auto child = static_cast<LottieLayer*>(*p);
++        auto cnt = 0;
++        for (auto target = child->matteTarget; target; target = target->matteTarget) {
++            if (target != child && ++cnt < 16) continue;
++            child->matteTarget = nullptr;
++            break;
++        }
++    }
++
++    --comp->depth;
+     parent->building = false;
+     parent->builded = true;
+     return true;
+@@ -1788,6 +1805,7 @@ bool LottieBuilder::update(LottieComposition* comp, float frameNo)
+ {
+     if (comp->root->children.empty()) return false;
+ 
++    comp->layers = 0;
+     comp->clamp(frameNo);
+ 
+     if (tween.active) comp->clamp(tween.to);
+diff --git a/src/modules/lottie/tvgLottieModel.h b/src/modules/lottie/tvgLottieModel.h
+index 9598a70..dc38640 100644
+--- a/src/modules/lottie/tvgLottieModel.h
++++ b/src/modules/lottie/tvgLottieModel.h
+@@ -1293,6 +1293,9 @@ struct LottieComposition
+     static constexpr uint32_t STEPS_MAX = 40000000;
+     uint32_t steps = STEPS_MAX;   //what expressions may still do in this frame
+     uint32_t abandoned = 0;       //expressions given up as endless or too large
++    static constexpr uint32_t LAYERS_MAX = 50000;
++    uint32_t layers = 0;          //shown or looked at in this frame
++    uint32_t depth = 0;           //of the composition being built in others
+     bool expressions = false;
+     bool initiated = false;
+     uint8_t quality = 50;
+diff --git a/src/modules/lottie/tvgLottieParser.cpp b/src/modules/lottie/tvgLottieParser.cpp
+index 9c10ed4..ef55c18 100644
+--- a/src/modules/lottie/tvgLottieParser.cpp
++++ b/src/modules/lottie/tvgLottieParser.cpp
+@@ -1202,9 +1202,11 @@ LottieObject* LottieParser::parseGroup()
+ 
+     while (auto key = nextObjectKey()) {
+         if (parseCommon(group, key)) continue;
+-        else if (KEY_AS("it")) {
++        else if (KEY_AS("it") && groups < 64) {
++            ++groups;
+             enterArray();
+             while (nextArrayValue()) parseObject(group->children);
++            --groups;
+         } else if (KEY_AS("bm")) {
+             group->blendMethod = (BlendMethod) getInt();
+         } else skip();
+diff --git a/src/modules/lottie/tvgLottieParser.h b/src/modules/lottie/tvgLottieParser.h
+index b7bd916..b76a026 100644
+--- a/src/modules/lottie/tvgLottieParser.h
++++ b/src/modules/lottie/tvgLottieParser.h
+@@ -49,6 +49,7 @@ public:
+     const char* dirName = nullptr;       //base resource directory
+     char* slots = nullptr;
+     bool expressions = false;            //support expressions?
++    uint32_t groups = 0;                 //the groups in groups being read
+ 
+ private:
+     RGB32 getColor(const char *str);

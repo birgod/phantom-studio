@@ -1,0 +1,337 @@
+diff --git a/src/modules/lottie/tvgLottieBuilder.cpp b/src/modules/lottie/tvgLottieBuilder.cpp
+index 6624ac4..229a357 100644
+--- a/src/modules/lottie/tvgLottieBuilder.cpp
++++ b/src/modules/lottie/tvgLottieBuilder.cpp
+@@ -1131,8 +1131,10 @@ Shape* LottieBuilder::textShape(LottieText* text, float frameNo, const TextDocum
+     shape->reset();
+ 
+     for (auto& p : glyph->children) {
++        if (p->type != LottieObject::Group) continue;
+         auto group = static_cast<LottieGroup*>(p);
+         for (auto& p : group->children) {
++            if (p->type != LottieObject::Path) continue;
+             static_cast<LottiePath*>(p)->pathset(frameNo, to<ShapeImpl>(shape)->rs.path, nullptr, tween, exps);
+             PAINT(shape)->mark(RenderUpdateFlag::Path);
+         }
+@@ -1678,7 +1680,7 @@ static void _buildReference(LottieComposition* comp, LottieLayer* layer)
+                 layer->reqFragment = asset->reqFragment;
+                 layer->effect |= asset->effect;
+             }
+-        } else if (layer->type == LottieLayer::Image || layer->type == LottieLayer::Audio) {
++        } else if ((layer->type == LottieLayer::Image && p->type == LottieObject::Image) || (layer->type == LottieLayer::Audio && p->type == LottieObject::Audio)) {
+             layer->children.push(p);
+         }
+         break;
+@@ -1722,7 +1724,7 @@ static void _attachFont(LottieComposition* comp, LottieLayer* parent)
+                 for (uint32_t i = 0; i < comp->fonts.count; ++i) {
+                     auto font = comp->fonts[i];
+                     auto len2 = font->name ? strlen(font->name) : 0;
+-                    if (len == len2 && !strcmp(font->name, doc.name)) {
++                    if (font->name && len == len2 && !strcmp(font->name, doc.name)) {
+                         text->font = font;
+                         break;
+                     }
+diff --git a/src/modules/lottie/tvgLottieCommon.h b/src/modules/lottie/tvgLottieCommon.h
+index ae077bc..4159748 100644
+--- a/src/modules/lottie/tvgLottieCommon.h
++++ b/src/modules/lottie/tvgLottieCommon.h
+@@ -33,8 +33,8 @@ struct PathSet
+ {
+     Point* pts = nullptr;
+     PathCommand* cmds = nullptr;
+-    uint16_t ptsCnt = 0;
+-    uint16_t cmdsCnt = 0;
++    uint32_t ptsCnt = 0;
++    uint32_t cmdsCnt = 0;
+ 
+     void convert(RenderPath& to)
+     {
+diff --git a/src/modules/lottie/tvgLottieModel.cpp b/src/modules/lottie/tvgLottieModel.cpp
+index 0874425..40a0832 100644
+--- a/src/modules/lottie/tvgLottieModel.cpp
++++ b/src/modules/lottie/tvgLottieModel.cpp
+@@ -82,11 +82,18 @@ float LottieTextFollowPath::prepare(LottieMask* mask, float frameNo, float scale
+ 
+ Point LottieTextFollowPath::position(float lenSearched, float& angle)
+ {
++    //nothing to follow
++    if (path.cmds.empty() || path.pts.empty() || !(totalLen > 0.0f) || !std::isfinite(totalLen) || !std::isfinite(lenSearched)) {
++        angle = 0.0f;
++        return path.pts.empty() ? Point{} : path.pts.first();
++    }
++
+     //position before the start of the curve
+     if (lenSearched <= 0.0f) {
+         //shape is closed -> wrapping
+         if (path.cmds.last() == PathCommand::Close) {
+-            while (lenSearched < 0.0f) lenSearched += totalLen;
++            lenSearched = fmodf(lenSearched, totalLen);
++            if (lenSearched < 0.0f) lenSearched += totalLen;
+         //linear interpolation
+         } else {
+             if (cmds >= path.cmds.data + path.cmds.count - 1) return *start;
+@@ -122,7 +129,7 @@ Point LottieTextFollowPath::position(float lenSearched, float& angle)
+     if (lenSearched >= totalLen) {
+         //shape is closed -> wrapping
+         if (path.cmds.last() == PathCommand::Close) {
+-            while (lenSearched > totalLen) lenSearched -= totalLen;
++            lenSearched = fmodf(lenSearched, totalLen);
+         //linear interpolation
+         } else {
+             while (cmdsCnt > 1) shift();
+diff --git a/src/modules/lottie/tvgLottieModel.h b/src/modules/lottie/tvgLottieModel.h
+index d6459f8..07d9c3a 100644
+--- a/src/modules/lottie/tvgLottieModel.h
++++ b/src/modules/lottie/tvgLottieModel.h
+@@ -94,9 +94,9 @@ struct LottieEffect
+     LottieEffect(Type type) : type(type) {}
+     virtual ~LottieEffect() {}
+ 
+-    unsigned long nm;  //encoded by djb2
+-    unsigned long mn;  //encoded by djb2
+-    int16_t ix;
++    unsigned long nm = 0;  //encoded by djb2
++    unsigned long mn = 0;  //encoded by djb2
++    int16_t ix = 0;
+     Type type;
+     bool enable = false;
+ };
+@@ -230,7 +230,7 @@ struct LottieMask
+     LottiePathSet pathset;
+     LottieFloat expand = 0.0f;
+     LottieOpacity opacity = 255;
+-    MaskMethod method;
++    MaskMethod method = MaskMethod::None;
+     bool inverse = false;
+ };
+ 
+@@ -302,12 +302,12 @@ struct LottieObject
+ struct LottieGlyph
+ {
+     Array<LottieObject*> children;   //glyph shapes.
+-    float width;
++    float width = 0.0f;
+     char* code = nullptr;
+     char* family = nullptr;
+     char* style = nullptr;
+-    uint16_t size;
+-    uint8_t len;
++    uint16_t size = 0;
++    uint8_t len = 0;
+ 
+     bool prepare()
+     {
+@@ -425,10 +425,12 @@ struct LottieFont
+     Origin origin = Local;
+     bool path = false;  // true if the b64src is path
+     bool prepared = false;
++    bool tried = false;  //once is enough: what is broken stays so
+ 
+     void prepare()
+     {
+-        if (prepared) return;
++        if (tried) return;
++        tried = true;
+         if (path) prepared = (Text::load(b64src) == Result::Success);
+         else {
+             snprintf(key, sizeof(key), "embedded:%p", (void*)this);
+@@ -1164,8 +1166,8 @@ struct LottieLayer : LottieRootLayer
+ 
+     struct {
+         float frameNo = -1.0f;
+-        Matrix matrix;
+-        uint8_t opacity;
++        Matrix matrix = tvg::identity();
++        uint8_t opacity = 0;
+     } cache;
+ 
+     MaskMethod matteType = MaskMethod::None;
+@@ -1282,8 +1284,8 @@ struct LottieComposition
+ 
+     LottieRootLayer* root = nullptr;
+     char* name = nullptr;
+-    float w, h;
+-    float frameRate;
++    float w = 0.0f, h = 0.0f;
++    float frameRate = 0.0f;
+     Array<LottieObject*> assets;
+     Array<LottieInterpolator*> interpolators;
+     Array<LottieFont*> fonts;
+diff --git a/src/modules/lottie/tvgLottieModifier.cpp b/src/modules/lottie/tvgLottieModifier.cpp
+index dceccb0..d2e8321 100644
+--- a/src/modules/lottie/tvgLottieModifier.cpp
++++ b/src/modules/lottie/tvgLottieModifier.cpp
+@@ -165,6 +165,14 @@ void LottieRoundnessModifier::path(const RenderPath& in, RenderPath& out, Matrix
+ 
+ void LottieRoundnessModifier::polystar(const RenderPath& in, RenderPath& out, float outerRoundness, bool hasRoundness)
+ {
++    //a star of one point has no corners
++    if (in.pts.count < (hasRoundness ? 7u : 3u)) {
++        if (next) return next->polystar(in, out, outerRoundness, hasRoundness);
++        out.cmds.push(in.cmds);
++        out.pts.push(in.pts);
++        return;
++    }
++
+     constexpr auto ROUNDED_POLYSTAR_MAGIC_NUMBER = 0.47829f;
+ 
+     auto& path = (next) ? RenderPath::scratch() : out;
+@@ -179,11 +187,11 @@ void LottieRoundnessModifier::polystar(const RenderPath& in, RenderPath& out, fl
+         int start = 3 * tvg::zero(outerRoundness);
+         path.moveTo(in.pts[start]);
+ 
+-        for (uint32_t i = 1 + start; i < in.pts.count; i += 6) {
++        for (uint32_t i = 1 + start; i + 2 < in.pts.count; i += 6) {
+             auto& prev = in.pts[i];
+             auto& curr = in.pts[i + 2];
+-            auto& next = (i < in.pts.count - start) ? in.pts[i + 4] : in.pts[2];
+-            auto& nextCtrl = (i < in.pts.count - start) ? in.pts[i + 5] : in.pts[3];
++            auto& next = (i + 5 < in.pts.count) ? in.pts[i + 4] : in.pts[2];
++            auto& nextCtrl = (i + 5 < in.pts.count) ? in.pts[i + 5] : in.pts[3];
+             auto dNext = r * (curr - next);
+             auto dPrev = r * (curr - prev);
+ 
+diff --git a/src/modules/lottie/tvgLottieParser.cpp b/src/modules/lottie/tvgLottieParser.cpp
+index ef55c18..b72c4d8 100644
+--- a/src/modules/lottie/tvgLottieParser.cpp
++++ b/src/modules/lottie/tvgLottieParser.cpp
+@@ -44,6 +44,7 @@ static unsigned long _int2str(int num)
+ 
+ void LottieParser::getExpression(char* code, LottieComposition* comp, LottieLayer* layer, LottieObject* object, LottieProperty* property)
+ {
++    if (!code) return;
+     if (!comp->expressions) comp->expressions = true;
+ 
+     auto inst = new LottieExpression;
+@@ -408,7 +409,7 @@ LottieInterpolator* LottieParser::getInterpolator(const char* key, Point& in, Po
+ template<typename T>
+ void LottieParser::parseKeyFrame(T& prop)
+ {
+-    Point inTangent, outTangent;
++    Point inTangent{}, outTangent{};
+     const char* interpolatorKey = nullptr;
+     auto& frame = prop.newFrame();
+     auto interpolator = false;
+@@ -1179,6 +1180,7 @@ void LottieParser::parseChars(Array<LottieGlyph*>& glyphs)
+             } else skip();
+         }
+         if (glyph->prepare()) glyphs.push(glyph);
++        else delete(glyph);
+     }
+ }
+ 
+@@ -1560,8 +1562,9 @@ LottieLayer* LottieParser::parseLayer(LottieRootLayer* precomp)
+     context.layer = layer;
+ 
+     auto shapes = false;
++    auto text = false;
+     auto ddd = false;
+-    RGB32 color;
++    RGB32 color{};
+ 
+     enterObject();
+ 
+@@ -1601,13 +1604,18 @@ LottieLayer* LottieParser::parseLayer(LottieRootLayer* precomp)
+         else if (KEY_AS("hd")) layer->hidden = getBool();
+         else if (KEY_AS("refId")) layer->rid = djb2Encode(getString());
+         else if (KEY_AS("td")) layer->matteSrc = getInt();      //used for matte layer
+-        else if (KEY_AS("t")) parseText(layer->children);
++        else if (KEY_AS("t"))
++        {
++            parseText(layer->children);
++            text = true;
++        }
+         else if (KEY_AS("ef")) parseEffects(layer);
+         else if (KEY_AS("au")) parseVolume(layer);
+         else skip();
+     }
+ 
+     if (shapes && layer->type != LottieLayer::Shape) violated = true;
++    if (text && layer->type != LottieLayer::Text) violated = true;
+ 
+     layer->prepare(&color);
+ 
+@@ -1635,6 +1643,7 @@ void LottieParser::postProcess(Array<LottieGlyph*>& glyphs)
+     //aggregate font characters
+     for (auto glyph : glyphs) {
+         for (auto font : comp->fonts) {
++            if (!font->family || !font->style || !glyph->family || !glyph->style) continue;
+             if (!strcmp(font->family, glyph->family) && !strcmp(font->style, glyph->style)) {
+                 font->chars.push(glyph);
+                 free(glyph->family);
+@@ -1809,6 +1818,7 @@ bool LottieParser::parse()
+ 
+     if (violated || !comp->root || Invalid()) {
+         TVGERR("LOTTIE", "Invalid or malformed Lottie asset!");
++        for (auto glyph : glyphs) delete(glyph);
+         delete(comp);
+         return false;
+     }
+diff --git a/src/modules/lottie/tvgLottieProperty.h b/src/modules/lottie/tvgLottieProperty.h
+index 0f7e94d..7a3a4cf 100644
+--- a/src/modules/lottie/tvgLottieProperty.h
++++ b/src/modules/lottie/tvgLottieProperty.h
+@@ -185,7 +185,7 @@ struct LottieGenericProperty : LottieProperty
+ 
+     //Property has an either keyframes or single value.
+     Array<Frame>* frames = nullptr;
+-    Value value;
++    Value value{};
+ 
+     LottieGenericProperty(Value v) : LottieProperty(PType), value(v) {}
+     LottieGenericProperty() : LottieProperty(PType) {}
+@@ -331,7 +331,7 @@ struct LottieGenericProperty : LottieProperty
+ struct LottiePathSet : LottieProperty
+ {
+     Array<LottieScalarFrame<PathSet>>* frames = nullptr;
+-    PathSet value;
++    PathSet value{};
+ 
+     LottiePathSet() : LottieProperty(LottieProperty::Type::PathSet) {}
+ 
+@@ -385,7 +385,7 @@ struct LottiePathSet : LottieProperty
+ struct LottieColorStop : LottieProperty
+ {
+     Array<LottieScalarFrame<ColorStop>>* frames = nullptr;
+-    ColorStop value;
++    ColorStop value{};
+     uint16_t count = 0;     //colorstop count
+     bool populated = false;
+ 
+@@ -438,7 +438,7 @@ struct LottieColorStop : LottieProperty
+ struct LottieTextDoc : LottieProperty
+ {
+     Array<LottieScalarFrame<TextDocument>>* frames = nullptr;
+-    TextDocument value;
++    TextDocument value{};
+ 
+     LottieTextDoc() : LottieProperty(LottieProperty::Type::TextDoc) {}
+ 
+diff --git a/src/modules/sfnt/tvgSfntLoader.cpp b/src/modules/sfnt/tvgSfntLoader.cpp
+index fbcc3d9..6674055 100644
+--- a/src/modules/sfnt/tvgSfntLoader.cpp
++++ b/src/modules/sfnt/tvgSfntLoader.cpp
+@@ -558,13 +558,22 @@ Result SfntLoader::open(const char* data, uint32_t size, TVG_UNUSED const Loader
+     if (ret != Result::Success) return ret;
+     nomap = true;
+ 
++    //a reader of the application's may have taken what it needs: what it was given is to be released all the same
++    if (!reader->data) {
++        reader->data = (uint8_t*)data;
++        reader->size = size;
++    }
++
+     if (ops.owner == Ownership::Copy) {
+         reader->data = tvg::malloc<uint8_t>(size);
+         memcpy((char*)reader->data, data, reader->size);
+     }
+     owner = ops.owner;
+ 
+-    return reader->header();
++    //what could not be loaded stays the caller's
++    ret = reader->header();
++    if (ret != Result::Success && owner != Ownership::Copy) owner = Ownership::Borrow;
++    return ret;
+ }
+ 
+ bool SfntLoader::get(FontMetrics& fm, char* text, uint32_t len, RenderPath& out)

@@ -1,0 +1,179 @@
+diff --git a/src/modules/lottie/tvgLottieBuilder.cpp b/src/modules/lottie/tvgLottieBuilder.cpp
+index 91b4237..be14f87 100644
+--- a/src/modules/lottie/tvgLottieBuilder.cpp
++++ b/src/modules/lottie/tvgLottieBuilder.cpp
+@@ -999,20 +999,27 @@ void LottieBuilder::updateURLFont(LottieLayer* layer, float frameNo, LottieText*
+     //text load
+     //TODO: cache the text instance, don't need to reload every frame.
+     auto paint = Text::gen();
+-    auto resolver = (text->font && !text->font->path && text->font->b64src) ? nullptr : this->resolver;
++    auto embedded = text->font && !text->font->path && text->font->b64src;
++    auto resolver = this->resolver;
+     auto resolve = [&]() {
+-        if (text->font && text->font->path) return resolver->func(paint, text->font->b64src, resolver->data);
+-        auto len = strlen(doc.name) + 6;
+-        auto src = tvg::malloc<char>(len);
+-        snprintf(src, len, "name:%s", doc.name);
+-        auto resolved = resolver->func(paint, src, resolver->data);
+-        tvg::free(src);
+-        return resolved;
++        if (text->font && text->font->path && resolver->func(paint, text->font->b64src, resolver->data)) return true;
++        //all that is known of it: its name, and in lines of their own its family and its style
++        std::string src = std::string("name:") + (doc.name ? doc.name : "");
++        if (text->font) src += std::string("\n") + (text->font->family ? text->font->family : "") + "\n" + (text->font->style ? text->font->style : "");
++        return resolver->func(paint, src.c_str(), resolver->data);
+     };
+ 
+-    auto resolved = resolver && !resolver->fallback && resolve();
+-    if (!resolved) {
+-        if (text->font) text->font->prepare();
++    auto resolved = false;
++    if (embedded) {
++        text->font->prepare();
++        resolved = (paint->font(text->font->key) == Result::Success);
++        embedded = resolved;
++    }
++    //the resolver slants what it finds itself, where that is not slanted already
++    auto found = !resolved && resolver && !resolver->fallback && resolve();
++    if (found) resolved = true;
++    if (!resolved && doc.name) {
++        if (text->font && text->font->path) text->font->prepare();
+         resolved = (paint->font(doc.name) == Result::Success);
+     }
+     if (!resolved && resolver && resolver->fallback) resolved = resolve();
+@@ -1046,7 +1053,7 @@ void LottieBuilder::updateURLFont(LottieLayer* layer, float frameNo, LottieText*
+     auto color = doc.color;
+     paint->fill(color.r, color.g, color.b);
+     paint->size(doc.size * 75.0f); //1 pt = 1/72; 1 in = 96 px; -> 72/96 = 0.75
+-    if (text->font && text->font->style && strstr(text->font->style, "Italic")) paint->italic();
++    if (!embedded && !found && text->font && text->font->style && strstr(text->font->style, "Italic")) paint->italic();
+     paint->text(buf);
+     paint->layout(doc.bbox.size.x, doc.bbox.size.y);
+     if (doc.bbox.size.x > 0.0f) paint->wrap(TextWrap::Smart);
+diff --git a/src/modules/lottie/tvgLottieModel.h b/src/modules/lottie/tvgLottieModel.h
+index 7f930f4..9598a70 100644
+--- a/src/modules/lottie/tvgLottieModel.h
++++ b/src/modules/lottie/tvgLottieModel.h
+@@ -401,7 +401,7 @@ struct LottieFont
+     {
+         if (prepared) {
+             if (path) Text::unload(name);
+-            else Text::load(name, nullptr, size, mime, false);
++            else Text::load(key, nullptr, size, mime, false);
+         }
+         // Prepared embedded data is owned by the font loader.
+         if (path || !prepared) tvg::free(b64src);
+@@ -415,6 +415,7 @@ struct LottieFont
+ 
+     char* b64src = nullptr;
+     Array<LottieGlyph*> chars;
++    char key[32] = {};  // what an embedded font is loaded as: another file may have another one of the same name
+     char* name = nullptr;
+     char* family = nullptr;
+     char* style = nullptr;
+@@ -429,7 +430,10 @@ struct LottieFont
+     {
+         if (prepared) return;
+         if (path) prepared = (Text::load(b64src) == Result::Success);
+-        else prepared = (TextImpl::load(name, b64src, size, mime, Ownership::Transfer) == Result::Success);
++        else {
++            snprintf(key, sizeof(key), "embedded:%p", (void*)this);
++            prepared = (TextImpl::load(key, b64src, size, mime, Ownership::Transfer) == Result::Success);
++        }
+     }
+ };
+ 
+diff --git a/src/modules/sfnt/tvgSfntLoader.cpp b/src/modules/sfnt/tvgSfntLoader.cpp
+index ce255b7..fbcc3d9 100644
+--- a/src/modules/sfnt/tvgSfntLoader.cpp
++++ b/src/modules/sfnt/tvgSfntLoader.cpp
+@@ -490,6 +490,10 @@ void SfntLoader::wrapEllipsis(FontMetrics& fm, const Point& box, const char* utf
+ 
+ Result SfntLoader::gen(uint8_t* data, uint32_t size, SfntReader*& out)
+ {
++    if (SfntReader::make) {
++        out = SfntReader::make(data, size);
++        return out ? Result::Success : Result::InvalidArguments;
++    }
+     if (size > 4) {
+         auto type = uint32_t(data[0] << 24 | data[1] << 16 | data[2] << 8 | data[3]);
+         if (type == 0x00010000 || type == 0x74727565) {  // ttf (scalable font)
+@@ -572,6 +576,8 @@ bool SfntLoader::get(FontMetrics& fm, char* text, uint32_t len, RenderPath& out)
+ 
+     if (!text || fm.fontSize == 0.0f) return false;
+ 
++    ScopedLock lock(key);
++
+     fm.scale = reader->metrics.unitsPerEm / (fm.fontSize * FontLoader::DPI);
+     fm.size = {};
+     if (!fm.engine) fm.engine = tvg::calloc<SfntMetrics>(1, sizeof(SfntMetrics));
+@@ -617,6 +623,8 @@ void SfntLoader::metrics(const FontMetrics& fm, TextMetrics& out)
+ 
+ bool SfntLoader::metrics(const FontMetrics& fm, const char* ch, GlyphMetrics& out, const char** next)
+ {
++    ScopedLock lock(key);
++
+     auto code = _codepoints(&ch, ch + strlen(ch));
+     auto glyph = request(code);
+     if (!glyph) return false;
+diff --git a/src/modules/sfnt/tvgSfntLoader.h b/src/modules/sfnt/tvgSfntLoader.h
+index cf46890..3e5b7cc 100644
+--- a/src/modules/sfnt/tvgSfntLoader.h
++++ b/src/modules/sfnt/tvgSfntLoader.h
+@@ -40,6 +40,7 @@ struct SfntLoader : public FontLoader
+     void* mapping = nullptr;
+ #endif
+     Map<uint32_t, SfntGlyphMetrics> glyphs;  // glyph cache. key: codepoint
++    Key key;  //of the glyphs: a font is shared by all that show it, and each may be played by a thread of its own
+     SfntReader* reader = nullptr;
+     char* text = nullptr;
+     bool nomap = false;
+diff --git a/src/modules/sfnt/tvgSfntReader.cpp b/src/modules/sfnt/tvgSfntReader.cpp
+index a6676ff..c265ff8 100644
+--- a/src/modules/sfnt/tvgSfntReader.cpp
++++ b/src/modules/sfnt/tvgSfntReader.cpp
+@@ -209,6 +209,8 @@ uint32_t SfntReader::glyph(uint32_t codepoint)
+ /* External Class Implementation                                        */
+ /************************************************************************/
+ 
++SfntReader* (*SfntReader::make)(const uint8_t* data, uint32_t size) = nullptr;
++
+ Result SfntReader::header()
+ {
+     if (!validate(0, 12)) return Result::InvalidArguments;
+diff --git a/src/modules/sfnt/tvgSfntReader.h b/src/modules/sfnt/tvgSfntReader.h
+index 8508dcc..17e5bc6 100644
+--- a/src/modules/sfnt/tvgSfntReader.h
++++ b/src/modules/sfnt/tvgSfntReader.h
+@@ -60,6 +60,11 @@ struct SfntReader
+ 
+     SfntReader(uint8_t* data, uint32_t size) :
+         data(data), size(size) {}
++
++    //the application's own reader, used instead of these where it is set: null for what it cannot read.
++    //`data` is given again as this->data by the time header() is called, and may be another copy.
++    static SfntReader* (*make)(const uint8_t* data, uint32_t size);
++
+     virtual ~SfntReader() {}
+ 
+     virtual Result header();
+diff --git a/src/renderer/tvgLoaderMgr.cpp b/src/renderer/tvgLoaderMgr.cpp
+index ce78fb7..4a7850d 100644
+--- a/src/renderer/tvgLoaderMgr.cpp
++++ b/src/renderer/tvgLoaderMgr.cpp
+@@ -223,10 +223,13 @@ bool LoaderMgr::retrieve(Loader* loader)
+ {
+     if (!loader) return false;
+ 
+-    if (loader->close()) {
++    {
++        //nobody may find it between its last use and its end
++        ScopedLock lock(_key);
++        if (!loader->close()) return true;
+         if (loader->cached) _activeLoaders.remove(loader);
+-        delete (loader);
+     }
++    delete (loader);
+     return true;
+ }
+ 

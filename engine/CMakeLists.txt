@@ -270,6 +270,8 @@ target_link_libraries(PhEngine
         miniz::miniz
         Freetype::Freetype
         Fontconfig::Fontconfig
+        # Its headers are only for the two files below.
+        $<LINK_ONLY:thorvg::internal>
         avbridge
         httplib::httplib
         miniaudio::miniaudio
@@ -292,6 +294,16 @@ target_link_libraries(PhEngine
         $<$<PLATFORM_ID:Linux>:PipeWire::Headers>
         $<$<PLATFORM_ID:Linux>:${CMAKE_DL_LIBS}>
 )
+
+# ThorVG reads Lottie files and works out their frames, which PhLottie takes
+# from its tree of paints. Only its internal headers show that, and they have
+# names like config.h: no other source is to come across them.
+set_source_files_properties(
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/animation/PhLottie.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/animation/PhLottieFonts.cpp
+    PROPERTIES
+        INCLUDE_DIRECTORIES "$<TARGET_PROPERTY:thorvg::thorvg,INTERFACE_INCLUDE_DIRECTORIES>;$<TARGET_PROPERTY:thorvg::internal,INTERFACE_INCLUDE_DIRECTORIES>"
+        COMPILE_DEFINITIONS "TVG_STATIC;NOMINMAX")
 
 # The display link a display's refresh is taken from (PhDisplayClock) is
 # AppKit's, and a screen is captured by ScreenCaptureKit; both are spoken in

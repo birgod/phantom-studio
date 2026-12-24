@@ -100,6 +100,8 @@ class ThorvgConan(ConanFile):
         copy(self, "config.h", src=self.build_folder, dst=internal)
         for folder in ("common", "renderer"):
             copy(self, "*.h", src=os.path.join(self.source_folder, "src", folder), dst=internal, excludes="*/*")
+        # For an application's own reader of fonts (SfntReader::make).
+        copy(self, "tvgSfntReader.h", src=os.path.join(self.source_folder, "src", "modules", "sfnt"), dst=internal)
 
     def package_info(self):
         thorvg = self.cpp_info.components["thorvg"]

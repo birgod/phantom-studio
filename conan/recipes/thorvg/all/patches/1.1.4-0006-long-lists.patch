@@ -1,0 +1,272 @@
+diff --git a/src/common/tvgArray.h b/src/common/tvgArray.h
+index 76c2990..c8f9224 100644
+--- a/src/common/tvgArray.h
++++ b/src/common/tvgArray.h
+@@ -82,7 +82,10 @@ struct Array
+ 
+     bool grow(uint32_t size)
+     {
+-        return reserve(count + size);
++        //by half at least: many small pieces in turn would copy all that is there each time
++        auto need = count + size;
++        if (need > reserved && need < count + count / 2) need = count + count / 2;
++        return reserve(need);
+     }
+ 
+     const T& operator[](size_t idx) const
+diff --git a/src/modules/lottie/tvgLottieBuilder.cpp b/src/modules/lottie/tvgLottieBuilder.cpp
+index fab0274..6624ac4 100644
+--- a/src/modules/lottie/tvgLottieBuilder.cpp
++++ b/src/modules/lottie/tvgLottieBuilder.cpp
+@@ -286,7 +286,7 @@ static void _update(LottieStroke* stroke, float frameNo, RenderContext* ctx, Lot
+ 
+     if (stroke->dashattr) {
+         auto dashes = tvg::malloc<float>(stroke->dashattr->size * sizeof(float));
+-        for (uint8_t i = 0; i < stroke->dashattr->size; ++i) dashes[i] = stroke->dashattr->values[i](frameNo, tween, exps);
++        for (uint32_t i = 0; i < stroke->dashattr->size; ++i) dashes[i] = stroke->dashattr->values[i](frameNo, tween, exps);
+         ctx->propagator->strokeDash(dashes, stroke->dashattr->size, stroke->dashattr->offset(frameNo, tween, exps));
+         tvg::free(dashes);
+     } else {
+@@ -408,16 +408,19 @@ static bool _draw(LottieGroup* parent, LottieShape* shape, RenderContext* ctx)
+ #define COPIED_POINTS_MAX 4000000
+ 
+ 
+-static void _repeat(LottieGroup* parent, Shape* path, LottieRenderPooler<Shape>* pooler, RenderContext* ctx)
++//points: what may still be made in this frame, see LottieBuilder::points
++static void _repeat(LottieGroup* parent, Shape* path, LottieRenderPooler<Shape>* pooler, RenderContext* ctx, uint32_t& points, uint32_t shapePoints)
+ {
++    auto each = to<ShapeImpl>(path)->rs.path.pts.count + shapePoints;
+     Array<Shape*> propagators;
+     propagators.push(ctx->propagator);
+     Array<Shape*> shapes;
+ 
+     ARRAY_REVERSE_FOREACH(repeater, ctx->repeaters) {
+         auto last = (repeater == ctx->repeaters.begin());
+-        auto room = std::min((uint32_t) COUNT_MAX, COPIED_POINTS_MAX / (to<ShapeImpl>(path)->rs.path.pts.count + 1));
++        auto room = std::min((uint32_t) COUNT_MAX, std::min((uint32_t) COPIED_POINTS_MAX, points) / each);
+         auto cnt = std::max(0, std::min(repeater->cnt, (int) (room / std::max(propagators.count, 1u))));
++        points -= (uint32_t) cnt * propagators.count * each;
+         shapes.reserve(cnt * propagators.count);
+ 
+         Matrix inv;
+@@ -498,7 +501,7 @@ void LottieBuilder::updateRect(LottieGroup* parent, LottieObject** child, float
+         shape->ref();  //prevent modifiers from reusing the output shape.
+         shape->reset();
+         appendRect(rect, shape, pos, size, r, rect->clockwise, ctx);
+-        _repeat(parent, shape, rect, ctx);
++        _repeat(parent, shape, rect, ctx, points, SHAPE_POINTS);
+         shape->unref();
+     }
+ }
+@@ -537,7 +540,7 @@ void LottieBuilder::updateEllipse(LottieGroup* parent, LottieObject** child, flo
+         shape->ref();  //prevent modifiers from reusing the output shape.
+         shape->reset();
+         appendCircle(ellipse, shape, pos, size, ellipse->clockwise, ctx);
+-        _repeat(parent, shape, ellipse, ctx);
++        _repeat(parent, shape, ellipse, ctx, points, SHAPE_POINTS);
+         shape->unref();
+     }
+ }
+@@ -556,7 +559,7 @@ void LottieBuilder::updatePath(LottieGroup* parent, LottieObject** child, float
+         shape->ref();  //prevent modifiers from reusing the output shape.
+         shape->reset();
+         path->pathset(frameNo, to<ShapeImpl>(shape)->rs.path, ctx->transform, tween, exps, ctx->modifiers);
+-        _repeat(parent, shape, path, ctx);
++        _repeat(parent, shape, path, ctx, points, SHAPE_POINTS);
+         shape->unref();
+     }
+ }
+@@ -778,7 +781,7 @@ void LottieBuilder::updatePolystar(LottieGroup* parent, LottieObject** child, fl
+         shape->reset();
+         if (star->type == LottiePolyStar::Star) updateStar(star, frameNo, (identity ? nullptr : &matrix), shape, ctx, tween, exps);
+         else updatePolygon(star, frameNo, (identity  ? nullptr : &matrix), shape, ctx, tween, exps);
+-        _repeat(parent, shape, star, ctx);
++        _repeat(parent, shape, star, ctx, points, SHAPE_POINTS);
+         shape->unref();
+     }
+ }
+@@ -864,6 +867,9 @@ void LottieBuilder::updateChildren(LottieGroup* parent, float frameNo, Inlist<Re
+         ctx->reqFragment = parent->reqFragment;
+         auto stop = false;
+         for (auto child = ctx->begin; child >= parent->children.data; --child) {
++            if (!spend(SHAPE_POINTS)) break;
++            auto merging = ctx->merging;
++            auto before = merging ? to<ShapeImpl>(merging)->rs.path.pts.count : 0;
+             //Here switch-case statements are more performant than virtual methods.
+             switch ((*child)->type) {
+                 case LottieObject::Group: {
+@@ -933,6 +939,12 @@ void LottieBuilder::updateChildren(LottieGroup* parent, float frameNo, Inlist<Re
+                 default: break;
+             }
+ 
++            if (ctx->merging) {
++                auto now = to<ShapeImpl>(ctx->merging)->rs.path.pts.count;
++                if (ctx->merging != merging) before = 0;
++                if (now > before) spend(now - before);
++            }
++
+             //stop processing for those invisible contents
+             if (stop || ctx->propagator->opacity() == 0) break;
+         }
+@@ -1050,6 +1062,15 @@ void LottieBuilder::updateURLFont(LottieLayer* layer, float frameNo, LottieText*
+     }
+     *p = '\0';
+ 
++    //no more letters than there is room for, and no part of one
++    auto most = points / SHAPE_POINTS;
++    if (size_t(p - buf) > most) {
++        p = buf + most;
++        while (p > buf && (*p & 0xc0) == 0x80) --p;
++        *p = '\0';
++    }
++    spend(uint32_t(p - buf) * SHAPE_POINTS);
++
+     auto color = doc.color;
+     paint->fill(color.r, color.g, color.b);
+     paint->size(doc.size * 75.0f); //1 pt = 1/72; 1 in = 96 px; -> 72/96 = 0.75
+@@ -1317,7 +1338,7 @@ void LottieBuilder::updateLocalFont(LottieLayer* layer, float frameNo, LottieTex
+         }
+         /* all lowercase letters are converted to uppercase in the "t" text field, making the "ca" value irrelevant, thus AllCaps is nothing to do.
+            So only convert lowercase letters to uppercase (for 'SmallCaps' an extra scaling factor applied) */
+-        auto glyph = _searchGlyph(text->font, ctx.p, doc, ctx.capScale);
++        auto glyph = spend(SHAPE_POINTS + text->font->chars.count) ? _searchGlyph(text->font, ctx.p, doc, ctx.capScale) : nullptr;
+         auto advance = glyph ? (glyph->width + doc.tracking) * ctx.capScale : 0.0f;
+ 
+         if (*ctx.p == ' ') {
+@@ -1348,6 +1369,7 @@ void LottieBuilder::updateLocalFont(LottieLayer* layer, float frameNo, LottieTex
+                 ctx.lineScene->translate(ctx.cursor.x, ctx.cursor.y);
+             }
+             auto shape = textShape(text, frameNo, doc, glyph, ctx);
++            spend(to<ShapeImpl>(shape)->rs.path.pts.count);
+             if (!updateTextRange(text, frameNo, shape, doc, ctx)) _commit(glyph, shape, ctx);
+             ctx.cursor.x += advance;
+             ctx.p += glyph->len;
+@@ -1392,6 +1414,7 @@ void LottieBuilder::updateMasks(LottieLayer* layer, float frameNo)
+ 
+     for (auto mask : layer->masks) {
+         if (mask->method == MaskMethod::None) continue;
++        if (!spend(SHAPE_POINTS)) break;
+ 
+         auto method = mask->method;
+         auto opacity = mask->opacity(frameNo);
+@@ -1420,6 +1443,8 @@ void LottieBuilder::updateMasks(LottieLayer* layer, float frameNo)
+         pShape->fill(255, 255, 255, opacity);
+         pShape->transform(layer->cache.matrix);
+ 
++        auto before = to<ShapeImpl>(pShape)->rs.path.pts.count;
++
+         //Default Masking
+         if (expand == 0.0f) {
+             mask->pathset(frameNo, to<ShapeImpl>(pShape)->rs.path, nullptr, tween, exps);
+@@ -1431,6 +1456,8 @@ void LottieBuilder::updateMasks(LottieLayer* layer, float frameNo)
+         }
+         pOpacity = opacity;
+         pMethod = method;
++
++        spend(to<ShapeImpl>(pShape)->rs.path.pts.count - before);
+     }
+ }
+ 
+@@ -1456,7 +1483,7 @@ bool LottieBuilder::updateMatte(LottieComposition* comp, float frameNo, LottieLa
+ 
+ void LottieBuilder::updateStrokeEffect(LottieLayer* layer, LottieFxStroke* effect, float frameNo)
+ {
+-    if (layer->masks.count == 0) return;
++    if (layer->masks.count == 0 || !spend(SHAPE_POINTS)) return;
+ 
+     auto shape = layer->pooling();
+     shape->reset();
+@@ -1473,6 +1500,8 @@ void LottieBuilder::updateStrokeEffect(LottieLayer* layer, LottieFxStroke* effec
+         layer->masks[idx]->pathset(frameNo, to<ShapeImpl>(shape)->rs.path, nullptr, tween, exps);
+     }
+ 
++    spend(to<ShapeImpl>(shape)->rs.path.pts.count);
++
+     shape->transform(layer->cache.matrix);
+     shape->trimpath(effect->begin(frameNo) * 0.01f, effect->end(frameNo) * 0.01f);
+     shape->strokeFill(255, 255, 255, (int)(effect->opacity(frameNo) * 255.0f));
+@@ -1572,7 +1601,7 @@ void LottieBuilder::updateLayer(LottieComposition* comp, Scene* scene, LottieLay
+     layer->scene = nullptr;
+ 
+     //compositions of compositions of compositions: a small file can ask for more layers than anyone can wait for
+-    if (++comp->layers > LottieComposition::LAYERS_MAX) return;
++    if (++comp->layers > LottieComposition::LAYERS_MAX || points == 0) return;
+ 
+     if (!active) {
+         layer->invalidate();
+@@ -1806,6 +1835,7 @@ bool LottieBuilder::update(LottieComposition* comp, float frameNo)
+     if (comp->root->children.empty()) return false;
+ 
+     comp->layers = 0;
++    points = POINTS_MAX;
+     comp->clamp(frameNo);
+ 
+     if (tween.active) comp->clamp(tween.to);
+diff --git a/src/modules/lottie/tvgLottieBuilder.h b/src/modules/lottie/tvgLottieBuilder.h
+index 7950c90..0bfa3c3 100644
+--- a/src/modules/lottie/tvgLottieBuilder.h
++++ b/src/modules/lottie/tvgLottieBuilder.h
+@@ -223,7 +223,18 @@ private:
+     void updatePuckerBloat(LottieGroup* parent, LottieObject** child, float frameNo, Inlist<RenderContext>& contexts, RenderContext* ctx);
+     void updateZigZag(LottieGroup* parent, LottieObject** child, float frameNo, Inlist<RenderContext>& contexts, RenderContext* ctx);
+ 
++    //what one frame may be made of, in points of paths; for the rest, a shape or a letter counts as many as take the same memory
++    static constexpr uint32_t POINTS_MAX = 8000000;
++    static constexpr uint32_t SHAPE_POINTS = 64;
++
++    bool spend(uint32_t amount)
++    {
++        points = (amount < points) ? points - amount : 0;
++        return points > 0;
++    }
++
+     LottieExpressions* exps;
++    uint32_t points = POINTS_MAX;    //left in this frame
+ };
+ 
+ #endif //_TVG_LOTTIE_BUILDER_H
+diff --git a/src/modules/lottie/tvgLottieModel.h b/src/modules/lottie/tvgLottieModel.h
+index dc38640..d6459f8 100644
+--- a/src/modules/lottie/tvgLottieModel.h
++++ b/src/modules/lottie/tvgLottieModel.h
+@@ -46,8 +46,8 @@ struct LottieStroke
+     {
+         LottieFloat offset = 0.0f;
+         LottieFloat* values = nullptr;
+-        uint8_t size = 0;
+-        uint8_t allocated = 0;
++        uint32_t size = 0;
++        uint32_t allocated = 0;
+     };
+ 
+     virtual ~LottieStroke()
+@@ -61,9 +61,9 @@ struct LottieStroke
+         if (!dashattr) dashattr = new DashAttr;
+ 
+         if (dashattr->size + 1 > dashattr->allocated) {
+-            dashattr->allocated = dashattr->size + 2;
++            dashattr->allocated = dashattr->size * 2 + 2;
+             auto newValues = new LottieFloat[dashattr->allocated];
+-            for (uint8_t i = 0; i < dashattr->size; ++i) {
++            for (uint32_t i = 0; i < dashattr->size; ++i) {
+                 newValues[i].copy(dashattr->values[i]);
+             }
+             delete[] dashattr->values;
+@@ -787,7 +787,7 @@ struct LottieSolidStroke : LottieSolid, LottieStroke
+     {
+         if (width.ix == ix) return &width;
+         if (dashattr) {
+-            for (uint8_t i = 0; i < dashattr->size ; ++i)
++            for (uint32_t i = 0; i < dashattr->size ; ++i)
+                 if (dashattr->values[i].ix == ix) return &dashattr->values[i];
+         }
+         return LottieSolid::property(ix);
+@@ -882,7 +882,7 @@ struct LottieGradientStroke : LottieGradient, LottieStroke
+     {
+         if (width.ix == ix) return &width;
+         if (dashattr) {
+-            for (uint8_t i = 0; i < dashattr->size ; ++i)
++            for (uint32_t i = 0; i < dashattr->size ; ++i)
+                 if (dashattr->values[i].ix == ix) return &dashattr->values[i];
+         }
+         return LottieGradient::property(ix);
