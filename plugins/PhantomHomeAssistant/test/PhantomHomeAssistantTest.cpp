@@ -220,6 +220,21 @@ TEST(PhHomeAssistant, AnActionIsWritten) {
             (Texts{"switch.a", "switch.b"}));
 }
 
+TEST(PhHomeAssistant, AnEventIsMatchedByWhatItHas) {
+  const auto matches = [](const char *data, const char *wanted) {
+    return phHomeAssistantMatches(json(data), json(wanted));
+  };
+  const char *data = R"({"command": "on", "args": {"level": 5, "of": [1, 2]}})";
+  EXPECT_TRUE(matches(data, "{}"));
+  EXPECT_TRUE(matches(data, R"({"command": "on"})"));
+  EXPECT_TRUE(matches(data, R"({"args": {"level": 5.0}})"));
+  EXPECT_TRUE(matches(data, R"({"args": {"of": [1, 2]}})"));
+  EXPECT_FALSE(matches(data, R"({"command": "off"})"));
+  EXPECT_FALSE(matches(data, R"({"command": "on", "more": null})"));
+  EXPECT_FALSE(matches(data, R"({"args": {"level": "5"}})"));
+  EXPECT_FALSE(matches(data, R"({"command": {"on": 1}})"));
+}
+
 TEST(PhHomeAssistant, LocksAndAlarmsAreKnownWhereverTheyAreNamed) {
   EXPECT_TRUE(phHomeAssistantIsSecurity({"lock.unlock"}));
   EXPECT_TRUE(phHomeAssistantIsSecurity({" LOCK.unlock"}));
@@ -745,6 +760,159 @@ TEST_F(StateNodeFixture, SaysWhyThereIsNothing) {
   EXPECT_EQ(text("error"), "");
 }
 
+struct EventNodeFixture : HomeFixture {
+  PhHomeAssistantEventNode node;
+  uint64_t seen = 0;
+
+  void follow(const std::string &event, const std::string &match = {}) {
+    node.setHome(PhRef<PhHomeAssistantResource>(home));
+    node.setEvent(event);
+    node.setMatch(match);
+    node.startNode();
+    seen = node.findOutput("fired")->revision();
+  }
+  void TearDown() override {
+    node.stopNode();
+    node.setHome({});
+    HomeFixture::TearDown();
+  }
+  std::string text(const char *output) {
+    return phValueText(node.findOutput(output)->value());
+  }
+  // The type and data of all that fires until there are `count`, and a moment
+  // for more.
+  Texts fired(size_t count) {
+    Texts all;
+    const auto step = [&] {
+      node.process();
+      if (pulsed(node, "fired", seen))
+        all.push_back(text("type") + " " + text("data"));
+      return all.size() >= count;
+    };
+    eventually(step, count > 0 ? 5s : 0ms);
+    for (int i = 0; i < 10; ++i) {
+      std::this_thread::sleep_for(10ms);
+      step();
+    }
+    return all;
+  }
+  void awaitListeners(const char *type, int count) {
+    EXPECT_TRUE(eventually([&] { return server.listeners(type) == count; }))
+        << server.listeners(type);
+  }
+};
+
+TEST_F(EventNodeFixture, FiresForEachInOrder) {
+  connect();
+  follow(" tag_scanned ");
+  awaitListeners("tag_scanned", 1);
+  server.fire("other", json("{}"));
+  for (const char *data :
+       {R"({"tag_id":"a"})", R"({"tag_id":"a"})", R"({"tag_id":"b"})"})
+    server.fire("tag_scanned", json(data));
+  EXPECT_EQ(fired(3), (Texts{R"(tag_scanned {"tag_id":"a"})",
+                             R"(tag_scanned {"tag_id":"a"})",
+                             R"(tag_scanned {"tag_id":"b"})"}));
+  EXPECT_EQ(text("error"), "");
+  node.setMatch(R"({"tag_id": "b"})");
+  server.fire("tag_scanned", json(R"({"tag_id":"a"})"));
+  server.fire("tag_scanned", json(R"({"tag_id":"b","device_id":null})"));
+  EXPECT_EQ(fired(1).size(), 1u);
+  node.setMatch("tag_id = b");
+  server.fire("tag_scanned", json(R"({"tag_id":"b"})"));
+  EXPECT_EQ(fired(0), Texts{});
+  EXPECT_NE(text("error").find("JSON"), std::string::npos);
+}
+
+TEST_F(EventNodeFixture, AnEntityStandsForItsEvents) {
+  const auto rings = [&](const char *when, const char *how) {
+    server.set("event.bell", when,
+               PhArchive::object({{"event_type", PhArchive(how)}}));
+  };
+  rings("2026-12-24T08:00:00", "ring");
+  server.isAdmin = false; // it takes none
+  connect();
+  follow("Event.Bell");
+  EXPECT_EQ(fired(0), Texts{}) << "it rang before";
+  // The same again is another.
+  rings("2026-12-24T09:00:00", "ring");
+  rings("2026-12-24T09:00:01", "ring");
+  rings("2026-12-24T09:00:02", "double");
+  EXPECT_EQ(fired(3), (Texts{R"(ring {"event_type":"ring"})",
+                             R"(ring {"event_type":"ring"})",
+                             R"(double {"event_type":"double"})"}));
+  EXPECT_EQ(text("error"), "");
+  // Out of reach and back, nothing happened.
+  server.set("event.bell", "unavailable");
+  rings("2026-12-24T09:00:02", "double");
+  // Nor is it to ring late.
+  server.dropClients();
+  rings("2026-12-24T09:30:00", "ring");
+  ASSERT_TRUE(eventually([&] {
+    const auto bell = home->find("event.bell");
+    return bell && bell->state == "2026-12-24T09:30:00";
+  }));
+  EXPECT_EQ(fired(0), Texts{});
+  rings("2026-12-24T10:00:00", "ring");
+  EXPECT_EQ(fired(1), Texts{R"(ring {"event_type":"ring"})"});
+}
+
+TEST_F(EventNodeFixture, IsAskedForWhileSomebodyListens) {
+  connect();
+  follow("tag_scanned");
+  awaitListeners("tag_scanned", 1);
+  auto other = home->listenToEvent("tag_scanned");
+  server.fire("tag_scanned", json("{}"));
+  EXPECT_EQ(fired(1).size(), 1u);
+  EXPECT_EQ(other->take().size(), 1u);
+  EXPECT_EQ(server.listeners("tag_scanned"), 1) << "once for all";
+  // Again after the connection was lost.
+  server.dropClients();
+  awaitListeners("tag_scanned", 1);
+  server.fire("tag_scanned", json("{}"));
+  EXPECT_EQ(fired(1).size(), 1u);
+  node.setEvent("zha_event");
+  awaitListeners("zha_event", 1);
+  EXPECT_EQ(server.listeners("tag_scanned"), 1) << "the other still does";
+  other.reset();
+  awaitListeners("tag_scanned", 0);
+  node.stopNode();
+  awaitListeners("zha_event", 0);
+}
+
+TEST_F(EventNodeFixture, SaysWhyThereIsNothing) {
+  node.startNode();
+  node.process();
+  EXPECT_NE(text("error").find("No home"), std::string::npos);
+  server.isAdmin = false;
+  connect();
+  follow("");
+  node.process();
+  EXPECT_EQ(text("error"), "Choose the event.");
+  node.setEvent("event.none");
+  node.process();
+  EXPECT_NE(text("error").find("no entity"), std::string::npos);
+  node.setEvent("tag_scanned");
+  EXPECT_TRUE(eventually([&] {
+    node.process();
+    return text("error").find("administrator") != std::string::npos;
+  })) << text("error");
+  EXPECT_TRUE(isConnected());
+}
+
+TEST_F(EventNodeFixture, EventsAreOffered) {
+  server.set("event.bell", "unknown",
+             json(R"({"friendly_name": "Door bell"})"));
+  server.set("switch.fan", "on");
+  connect();
+  node.setHome(PhRef<PhHomeAssistantResource>(home));
+  const std::string options = node.eventOptions();
+  EXPECT_TRUE(options.starts_with("event.bell\tDoor bell (event.bell)\n"))
+      << options;
+  EXPECT_NE(options.find("tag_scanned\t"), std::string::npos);
+  EXPECT_EQ(options.find("switch.fan"), std::string::npos);
+}
+
 struct ActionNodeFixture : HomeFixture {
   PhHomeAssistantActionNode node;
   uint64_t done = 0;
@@ -884,6 +1052,25 @@ TEST(PhHomeAssistantReal, IsAsTheTestsOneIs) {
   EXPECT_FALSE(home->attributeOptions("sun.sun").empty());
   EXPECT_NE(home->actionOptions().find("homeassistant.toggle"),
             std::string::npos);
+  // The sun moves every few minutes, in the quietest home. The other is an
+  // administrator's.
+  auto changes = home->listenToEvent("state_changed");
+  auto tags = home->listenToEvent("tag_scanned");
+  std::vector<PhHomeAssistantEvent> heard;
+  EXPECT_TRUE(eventually(
+      [&] {
+        heard = changes->take();
+        return !heard.empty();
+      },
+      5min))
+      << home->eventError("state_changed");
+  if (!heard.empty()) {
+    EXPECT_EQ(heard.front().type, "state_changed");
+    EXPECT_FALSE(heard.front().data.value("entity_id", "").empty());
+  }
+  std::cout << "heard of " << heard.size() << " change(s)\n"
+            << "tag_scanned: " << home->eventError("tag_scanned") << "\n"
+            << home->eventOptions();
   std::this_thread::sleep_for(2s); // asked whether it is there, and it is
   EXPECT_TRUE(home->isStreaming()) << home->status().message;
   home->disable();

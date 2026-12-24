@@ -46,6 +46,19 @@ struct PhHomeAssistantAction {
 std::map<std::string, PhHomeAssistantAction>
 phHomeAssistantActions(const PhArchive &services);
 
+// Something that happened: a remote's button, a tag held to a reader.
+struct PhHomeAssistantEvent {
+  // What it is listened to by: the type of an event of Home Assistant
+  // ("tag_scanned"), or an entity that stands for one ("event.doorbell").
+  std::string event;
+  std::string type; // the entity's: "double_press"
+  PhArchive data = PhArchive::object();
+};
+// Whether `event` names an entity, not a type.
+bool phHomeAssistantIsEventEntity(const std::string &event);
+// Whether `data` has all that is in `wanted`, whatever else it has.
+bool phHomeAssistantMatches(const PhArchive &data, const PhArchive &wanted);
+
 struct PhHomeAssistantCall {
   std::string action;
   std::vector<std::string> entities;

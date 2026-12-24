@@ -64,6 +64,24 @@ std::string optionLine(const std::string &id, std::string name) {
              : std::format("{}\t{} ({})\n", id, name, id);
 }
 
+// Types of events many homes have. There are more, and Home Assistant does not
+// list them.
+constexpr std::pair<const char *, const char *> kEvents[] = {
+    {"tag_scanned", "Tag scanned"},
+    {"mobile_app_notification_action", "Notification on a phone answered"},
+    {"zha_event", "Zigbee remote (ZHA)"},
+    {"deconz_event", "Zigbee remote (deCONZ)"},
+    {"hue_event", "Hue remote"},
+    {"automation_triggered", "Automation triggered"},
+    {"script_started", "Script started"}};
+
+// As Home Assistant spells it: entities in lower case, types as they are.
+std::string eventId(const std::string &event) {
+  const std::string id(PhString::trim(event));
+  const std::string entity = PhString::toLower(id);
+  return phHomeAssistantIsEventEntity(entity) ? entity : id;
+}
+
 } // namespace
 
 struct PhHomeAssistantResource::Impl {
@@ -119,6 +137,17 @@ struct PhHomeAssistantResource::Impl {
   std::map<std::string, PhHomeAssistantAction> actions;
   uint64_t lastListener = 0;
 
+  // A type of event that somebody listens to.
+  struct Feed {
+    int listeners = 0;
+    int id = 0; // of the message that asked for it, on this connection
+    std::string error;
+  };
+  std::map<std::string, Feed> feeds;
+  PhHomeAssistantEventInboxes events;
+  // When each entity that stands for an event last had one.
+  std::map<std::string, std::string> lastEvents;
+
   // Under the lock, as all below. The access token there is.
   std::optional<std::string> token() {
     const auto secret = phSecret(settings.credential);
@@ -168,6 +197,40 @@ struct PhHomeAssistantResource::Impl {
                     });
   }
 
+  void tell(const PhHomeAssistantEvent &event) {
+    events.deliver(event, kInboxLimit, [](const auto &wanted, const auto &one) {
+      return wanted == one.event;
+    });
+  }
+  void ask(const std::string &event, Feed &feed) {
+    feed.error.clear();
+    feed.id = post(PhArchive::object(
+        {{"type", "subscribe_events"}, {"event_type", event}}));
+  }
+  Feed *feedOf(int id) {
+    const auto it = std::ranges::find_if(
+        feeds, [&](const auto &feed) { return feed.second.id == id; });
+    return id != 0 && it != feeds.end() ? &it->second : nullptr;
+  }
+  // The state of an entity that stands for an event is the time of the last
+  // one. `isNews` is false for how things were as the connection was made.
+  void lookForEvent(const std::string &entity, bool isNews) {
+    const auto it = states.find(entity);
+    if (it == states.end()) {
+      lastEvents.erase(entity);
+      return;
+    }
+    const PhHomeAssistantState &state = *it->second;
+    if (!state.isAvailable())
+      return; // and what it was before is known still
+    const auto [last, isFirst] = lastEvents.try_emplace(entity, state.state);
+    if (isFirst || std::exchange(last->second, state.state) == state.state)
+      return;
+    if (isNews && state.state != "unknown")
+      tell(PhHomeAssistantEvent{
+          entity, state.attributes.value("event_type", ""), state.attributes});
+  }
+
   void answer(int id, PhHomeAssistantAnswer with) {
     const auto it = waiting.find(id);
     if (it == waiting.end())
@@ -213,6 +276,8 @@ public:
       for (const char *event : {"service_registered", "service_removed"})
         _actionNews.insert(ask(PhArchive::object(
             {{"type", "subscribe_events"}, {"event_type", event}})));
+      for (auto &[event, feed] : _impl->feeds)
+        _impl->ask(event, feed);
     }
     _writer = std::jthread([this] { write(); });
   }
@@ -222,6 +287,8 @@ public:
       std::unique_lock lock(_impl->mutex);
       _impl->connected = false;
       _impl->heardAll = false;
+      for (auto &[event, feed] : _impl->feeds)
+        feed.id = 0;
       _leaving = true;
       _impl->wake.notify_all();
       // What is queued still goes, unless that takes too long.
@@ -306,6 +373,8 @@ private:
         takeStates(message["event"]);
       else if (_actionNews.contains(id))
         _actionsChangedAt = Clock::now();
+      else
+        takeEvent(id, message["event"]);
     } else if (type == "result") {
       return takeResult(id, message);
     }
@@ -315,7 +384,8 @@ private:
   void takeStates(const PhArchive &event) {
     std::lock_guard lock(_impl->mutex);
     std::set<std::string> about;
-    if (!_impl->heardAll) {
+    const bool isNews = _impl->heardAll;
+    if (!isNews) {
       // The first has them all: what it does not have is gone.
       for (const auto &[id, state] : _impl->states)
         about.insert(id);
@@ -324,8 +394,21 @@ private:
     }
     for (auto &id : phHomeAssistantApply(event, _impl->states))
       about.insert(std::move(id));
-    for (const auto &id : about)
+    for (const auto &id : about) {
       _impl->tell(id);
+      if (phHomeAssistantIsEventEntity(id))
+        _impl->lookForEvent(id, isNews);
+    }
+  }
+
+  void takeEvent(int id, const PhArchive &event) {
+    std::lock_guard lock(_impl->mutex);
+    if (!_impl->feedOf(id))
+      return; // nobody listens any more
+    const std::string type = event.value("event_type", "");
+    _impl->tell(PhHomeAssistantEvent{
+        type, type,
+        event["data"].isObject() ? event["data"] : PhArchive::object()});
   }
 
   bool takeResult(int id, const PhArchive &message) {
@@ -343,6 +426,14 @@ private:
     if (id == _actions) {
       if (isDone)
         _impl->actions = phHomeAssistantActions(message["result"]);
+      return true;
+    }
+    if (Impl::Feed *feed = _impl->feedOf(id)) {
+      if (!isDone)
+        feed->error = error.value("code", "") == "unauthorized"
+                          ? "Home Assistant tells only an administrator of "
+                            "events of this type: sign in as one."
+                          : "Home Assistant does not tell of it: " + why;
       return true;
     }
     if (isDone)
@@ -426,6 +517,49 @@ std::vector<PhHomeAssistantNews> PhHomeAssistantListener::take() {
   return _inbox->take();
 }
 
+PhHomeAssistantEventListener::PhHomeAssistantEventListener(
+    std::shared_ptr<PhHomeAssistantResource::Impl> impl, std::string event)
+    : _impl(std::move(impl)), _event(std::move(event)),
+      _inbox(_impl->events.open(_event)) {
+  if (phHomeAssistantIsEventEntity(_event))
+    return; // told of with the others
+  std::lock_guard lock(_impl->mutex);
+  Impl::Feed &feed = _impl->feeds[_event];
+  if (feed.listeners++ == 0)
+    _impl->ask(_event, feed);
+}
+
+PhHomeAssistantEventListener::~PhHomeAssistantEventListener() {
+  _impl->events.close(_inbox);
+  std::lock_guard lock(_impl->mutex);
+  const auto it = _impl->feeds.find(_event);
+  if (it == _impl->feeds.end() || --it->second.listeners > 0)
+    return;
+  if (it->second.id != 0 && it->second.error.empty())
+    _impl->post(PhArchive::object(
+        {{"type", "unsubscribe_events"}, {"subscription", it->second.id}}));
+  _impl->feeds.erase(it);
+}
+
+std::vector<PhHomeAssistantEvent> PhHomeAssistantEventListener::take() {
+  return _inbox->take();
+}
+
+std::unique_ptr<PhHomeAssistantEventListener>
+PhHomeAssistantResource::listenToEvent(const std::string &event) {
+  return std::make_unique<PhHomeAssistantEventListener>(_impl, eventId(event));
+}
+
+std::string
+PhHomeAssistantResource::eventError(const std::string &event) const {
+  const std::string id = eventId(event);
+  if (phHomeAssistantIsEventEntity(id))
+    return entityError(id);
+  std::lock_guard lock(_impl->mutex);
+  const auto it = _impl->feeds.find(id);
+  return it != _impl->feeds.end() ? it->second.error : std::string();
+}
+
 std::unique_ptr<PhHomeAssistantListener>
 PhHomeAssistantResource::listen(const std::string &entity) {
   return std::make_unique<PhHomeAssistantListener>(
@@ -470,6 +604,19 @@ PhHomeAssistantResource::entityOptions(const std::string &domain) const {
       own += line;
   }
   return own.empty() ? all : own;
+}
+
+std::string PhHomeAssistantResource::eventOptions() const {
+  std::string out;
+  {
+    std::lock_guard lock(_impl->mutex);
+    for (const auto &[id, state] : _impl->states)
+      if (phHomeAssistantIsEventEntity(id))
+        out += optionLine(id, state->name());
+  }
+  for (const auto &[type, name] : kEvents)
+    out += optionLine(type, name);
+  return out;
 }
 
 std::string PhHomeAssistantResource::actionOptions() const {

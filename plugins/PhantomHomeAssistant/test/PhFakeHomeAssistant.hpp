@@ -23,6 +23,7 @@ class PhFakeHomeAssistant {
 public:
   std::string token = "good";
   bool knowsEntities = true; // false: one older than subscribe_entities
+  bool isAdmin = true;       // whoever has the token
 
   PhFakeHomeAssistant() {
     _listener.listen(PhEndpoint(PhIpAddress::loopback(), 0));
@@ -66,6 +67,7 @@ public:
     std::lock_guard lock(_mutex);
     for (Client &client : _clients) {
       client.entities = 0;
+      client.events.clear();
       client.socket.shutdown();
     }
   }
@@ -89,6 +91,29 @@ public:
     std::lock_guard lock(_mutex);
     _states.erase(id);
     tell(PhArchive::object({{"r", PhArchive::array({id})}}));
+  }
+  // Tells whoever asked for events of this type.
+  void fire(const std::string &type, PhArchive data) {
+    std::lock_guard lock(_mutex);
+    for (Client &client : _clients)
+      for (const auto &[id, wanted] : client.events)
+        if (wanted == type)
+          say(client,
+              PhArchive::object(
+                  {{"id", id},
+                   {"type", "event"},
+                   {"event", PhArchive::object({{"event_type", type},
+                                                {"data", data},
+                                                {"origin", "LOCAL"}})}}));
+  }
+  // How often events of this type are asked for now.
+  int listeners(const std::string &type) const {
+    std::lock_guard lock(_mutex);
+    int count = 0;
+    for (const Client &client : _clients)
+      for (const auto &[id, wanted] : client.events)
+        count += wanted == type;
+    return count;
   }
   // It takes what comes, and says nothing any more.
   void setSilent(bool silent) {
@@ -115,6 +140,7 @@ private:
     PhWebSocket socket;
     int lastId = 0;
     int entities = 0;    // the id of its subscription
+    std::map<int, std::string> events; // by the same, the type
     std::jthread thread; // last: it uses the others
   };
 
@@ -202,6 +228,16 @@ private:
           PhArchive::object({{"id", id},
                              {"type", "event"},
                              {"event", PhArchive::object({{"a", all}})}}));
+    } else if (type == "subscribe_events") {
+      const std::string event = message.value("event_type", "");
+      if (!isAdmin && !event.starts_with("service_"))
+        return fail(client, id, "unauthorized", "Unauthorized");
+      client.events[id] = event;
+      answer(client, id, {});
+    } else if (type == "unsubscribe_events") {
+      if (client.events.erase(message.value("subscription", 0)) == 0)
+        return fail(client, id, "not_found", "Subscription not found.");
+      answer(client, id, {});
     } else if (type == "get_services") {
       answer(client, id, PhArchive::fromJson(R"({
         "switch": {"turn_on": {"name": "Turn on"}, "toggle": {}},

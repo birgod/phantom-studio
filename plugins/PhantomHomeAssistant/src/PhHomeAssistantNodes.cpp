@@ -10,12 +10,33 @@
 
 #include <algorithm>
 #include <map>
+#include <span>
 #include <utility>
 
 namespace {
 
 constexpr const char *kNoHome = "No home: choose a Home Assistant asset.";
-constexpr const char *kEventOutputs[] = {"value", "text", "attributes"};
+// What a run is given of its event, by the names of the outputs.
+constexpr const char *kStateOutputs[] = {"value", "text", "attributes"};
+constexpr const char *kEventOutputs[] = {"type", "data"};
+using Values = std::map<std::string, PhVariant>;
+
+PhVariant valuesOf(PhGraphNode &node, std::span<const char *const> outputs) {
+  auto values = std::make_shared<Values>();
+  for (const char *name : outputs)
+    (*values)[name] = node.findOutput(name)->value();
+  return PhVariant(std::move(values));
+}
+// Nothing, for an event that has none.
+void giveValues(PhGraphNode &node, std::span<const char *const> outputs,
+                const PhVariant &event) {
+  const auto values = event.getAs<Values>();
+  for (const char *name : outputs) {
+    const auto value = values ? values->find(name) : Values::const_iterator();
+    node.findOutput(name)->setValue(
+        values && value != values->end() ? value->second : PhVariant());
+  }
+}
 
 } // namespace
 
@@ -86,7 +107,8 @@ void PhHomeAssistantStateNode::onStart() {
   _listens = triggerRole() != TriggerRole::GivesEvent;
   if (!_listens)
     return;
-  give(PhVariant()); // what it was the last time is not now
+  // What it was the last time is not now.
+  giveValues(*this, kStateOutputs, PhVariant());
   listenAgain();
 }
 
@@ -95,18 +117,8 @@ void PhHomeAssistantStateNode::onStop() {
   listenAgain();
 }
 
-void PhHomeAssistantStateNode::give(const PhVariant &event) {
-  using Values = std::map<std::string, PhVariant>;
-  const auto values = event.getAs<Values>();
-  for (const char *name : kEventOutputs) {
-    const auto value = values ? values->find(name) : Values::const_iterator();
-    findOutput(name)->setValue(values && value != values->end() ? value->second
-                                                                : PhVariant());
-  }
-}
-
 void PhHomeAssistantStateNode::startRun(const PhVariant &event) {
-  give(event);
+  giveValues(*this, kStateOutputs, event);
   findOutput("available")->setValue(PhVariant(true));
   trigger("changed");
 }
@@ -149,14 +161,10 @@ void PhHomeAssistantStateNode::process() {
     _arrived.pop_front();
     if (!take(news))
       continue;
-    if (startsRuns) {
-      auto event = std::make_shared<std::map<std::string, PhVariant>>();
-      for (const char *name : kEventOutputs)
-        (*event)[name] = findOutput(name)->value();
-      startRunFor(PhVariant(std::move(event)));
-    } else {
+    if (startsRuns)
+      startRunFor(valuesOf(*this, kStateOutputs));
+    else
       isChanged = true;
-    }
   }
 
   bool isThere = _isThere;
@@ -175,6 +183,116 @@ void PhHomeAssistantStateNode::process() {
   findOutput("error")->setValue(PhVariant(error));
   if (isChanged)
     trigger("changed");
+}
+
+// ── Event ──────────────────────────────────────────────────────────────────
+
+PhHomeAssistantEventNode::PhHomeAssistantEventNode() {
+  setName("Home Assistant Event");
+  setExecutionPolicy(PhGraphExecutionPolicy::EveryFrame);
+  addOutput("type", "string");
+  addOutput("data", "json");
+  addOutput("error", "string");
+  addExecOutput("fired");
+}
+
+PhHomeAssistantEventNode::~PhHomeAssistantEventNode() = default;
+
+PhRef<PhHomeAssistantResource> PhHomeAssistantEventNode::home() const {
+  return _home;
+}
+void PhHomeAssistantEventNode::setHome(PhRef<PhHomeAssistantResource> home) {
+  if (_home.shared() == home.shared())
+    return;
+  _home = home.shared();
+  listenAgain();
+  notifyPropertyChanged("home");
+}
+
+void PhHomeAssistantEventNode::setEvent(const std::string &event) {
+  if (_event == event)
+    return;
+  _event = event;
+  listenAgain();
+  notifyPropertyChanged("event");
+}
+
+void PhHomeAssistantEventNode::setMatch(const std::string &match) {
+  if (_match == match)
+    return;
+  _match = match;
+  _wanted = PhString::trim(match).empty() ? PhArchive::object()
+                                          : PhArchive::fromJson(match);
+  notifyPropertyChanged("match");
+}
+
+std::string PhHomeAssistantEventNode::eventOptions() const {
+  const auto home = _home.shared();
+  return home ? home->eventOptions() : std::string();
+}
+
+void PhHomeAssistantEventNode::listenAgain() {
+  _arrived.clear();
+  _listener.reset();
+  const auto home = _home.shared();
+  if (_listens && home && !PhString::trim(_event).empty())
+    _listener = home->listenToEvent(_event);
+}
+
+void PhHomeAssistantEventNode::onStart() {
+  PhGraphNode::onStart();
+  _listens = triggerRole() != TriggerRole::GivesEvent;
+  if (!_listens)
+    return;
+  giveValues(*this, kEventOutputs, PhVariant());
+  listenAgain();
+}
+
+void PhHomeAssistantEventNode::onStop() {
+  _listens = false;
+  listenAgain();
+}
+
+void PhHomeAssistantEventNode::startRun(const PhVariant &event) {
+  giveValues(*this, kEventOutputs, event);
+  trigger("fired");
+}
+
+void PhHomeAssistantEventNode::process() {
+  // Each its own run, all at once; else one a step.
+  const bool startsRuns = triggerRole() == TriggerRole::StartsRuns;
+  bool isFired = false;
+  // What waits for its step stays with the listener, which keeps so many.
+  if (_listener && _arrived.empty())
+    for (auto &event : _listener->take())
+      _arrived.push_back(std::move(event));
+  while (!_arrived.empty() && !isFired) {
+    const PhHomeAssistantEvent event = std::move(_arrived.front());
+    _arrived.pop_front();
+    if (!_wanted.isObject() || !phHomeAssistantMatches(event.data, _wanted))
+      continue;
+    findOutput("type")->setValue(PhVariant(event.type));
+    findOutput("data")->setValue(event.data.toVariant());
+    if (startsRuns)
+      startRunFor(valuesOf(*this, kEventOutputs));
+    else
+      isFired = true;
+  }
+
+  std::string error;
+  if (const auto home = _home.shared()) {
+    error = PhString::trim(_event).empty() ? "Choose the event."
+            : !_wanted.isObject()          ? "Match is no JSON object."
+                                           : home->eventError(_event);
+    if (const PhDiagnostic status = home->status();
+        error.empty() && status.severity == PhSeverity::Error)
+      error = status.message;
+  } else {
+    error = kNoHome;
+  }
+  findOutput("error")->setValue(PhVariant(error));
+  if (isFired)
+    trigger("fired");
 }
 
 // ── Action ─────────────────────────────────────────────────────────────────
@@ -384,6 +502,37 @@ PH_REGISTRATION {
       .method("entityOptions", &S::entityOptions)
       .meta(PhMeta::ReadOnly)
       .method("attributeOptions", &S::attributeOptions)
+      .meta(PhMeta::ReadOnly);
+
+  using E = PhHomeAssistantEventNode;
+  PhType<E>("HomeAssistantEventNode")
+      .module("HomeAssistant")
+      .constructor<>()
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Network")
+      .typeMeta(PhMeta::LiveOnly)
+      .typeMeta(PhMeta::StartsRuns)
+      .typeMeta(PhMeta::Label, "Home Assistant Event")
+      .typeMeta(PhMeta::Description,
+                "Fires when something happens in a home that is no state: a "
+                "remote's button, a doorbell, a tag held to a reader. In a "
+                "OneShot Graph Scene each is a run of its own.")
+      .property("home", &E::home, &E::setHome)
+      .meta(PhMeta::Description, "The Home Assistant asset.")
+      .property("event", &E::event, &E::setEvent)
+      .meta(PhMeta::OptionsMethod, "eventOptions")
+      .meta(PhMeta::Widget, "editableOptions")
+      .meta(PhMeta::Description,
+            "An entity that stands for an event (event.doorbell), or a type of "
+            "event (tag_scanned), of which Home Assistant tells only an "
+            "administrator.")
+      .property("match", &E::match, &E::setMatch)
+      .meta(PhMeta::Widget, "multiline")
+      .meta(PhMeta::Description,
+            "Only those whose data has this, a JSON object: "
+            "{\"event_type\": \"double_press\"}, {\"tag_id\": \"stage\"}. "
+            "Empty for all.")
+      .method("eventOptions", &E::eventOptions)
       .meta(PhMeta::ReadOnly);
 
   using A = PhHomeAssistantActionNode;

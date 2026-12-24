@@ -106,6 +106,22 @@ phHomeAssistantActions(const PhArchive &services) {
   return actions;
 }
 
+bool phHomeAssistantIsEventEntity(const std::string &event) {
+  return phHomeAssistantDomain(event) == "event";
+}
+
+bool phHomeAssistantMatches(const PhArchive &data, const PhArchive &wanted) {
+  if (wanted.isObject())
+    return data.isObject() &&
+           std::ranges::all_of(wanted.members(), [&](const auto &member) {
+             const PhArchive *found = data.find(member.first);
+             return found && phHomeAssistantMatches(*found, member.second);
+           });
+  if (wanted.isNumber() && data.isNumber())
+    return wanted.asDouble() == data.asDouble();
+  return wanted == data;
+}
+
 PhArchive phHomeAssistantCallMessage(const PhHomeAssistantCall &call,
                                      bool responds, std::string &why) {
   const std::string action = PhString::toLower(PhString::trim(call.action));

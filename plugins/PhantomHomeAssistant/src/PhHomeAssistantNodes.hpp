@@ -44,7 +44,6 @@ protected:
 private:
   void listenAgain();
   bool take(const PhHomeAssistantNews &news);
-  void give(const PhVariant &event);
 
   PhRef<PhHomeAssistantResource> _home;
   std::string _entity;
@@ -55,6 +54,44 @@ private:
   std::optional<PhArchive> _known; // the value last known
   bool _isThere = false;           // and reachable
   bool _wasBlank = false;          // reachable, but without a value
+};
+
+// `fired` whenever something happens in the home that is no state: a remote's
+// button, a tag held to a reader. One a step, so none is lost. What happened
+// before the graph started, or without a connection, is not made up for.
+// Out: "type" (of an entity what happened to it: "double_press"), "data"
+// (json), "error", "fired" (exec). In a OneShot Graph Scene each starts a run.
+class PhHomeAssistantEventNode : public PhGraphNode {
+public:
+  PhHomeAssistantEventNode();
+  ~PhHomeAssistantEventNode() override;
+
+  PhRef<PhHomeAssistantResource> home() const;
+  void setHome(PhRef<PhHomeAssistantResource> home);
+  const std::string &event() const { return _event; }
+  void setEvent(const std::string &event);
+  const std::string &match() const { return _match; }
+  void setMatch(const std::string &match);
+  std::string eventOptions() const;
+
+  void process() override;
+  bool needsGraphTick() const override { return _listener != nullptr; }
+  void startRun(const PhVariant &event) override;
+
+protected:
+  void onStart() override;
+  void onStop() override;
+
+private:
+  void listenAgain();
+
+  PhRef<PhHomeAssistantResource> _home;
+  std::string _event;
+  std::string _match;
+  PhArchive _wanted = PhArchive::object(); // what _match says
+  bool _listens = false; // between start and stop, unless a run's instance
+  std::unique_ptr<PhHomeAssistantEventListener> _listener;
+  std::deque<PhHomeAssistantEvent> _arrived;
 };
 
 // Has Home Assistant do something -- switch.turn_on, media_player.volume_set --

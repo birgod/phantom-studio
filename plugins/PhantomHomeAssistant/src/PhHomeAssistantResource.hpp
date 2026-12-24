@@ -23,6 +23,9 @@ struct PhHomeAssistantTopic {
 using PhHomeAssistantInboxes =
     PhInboxes<PhHomeAssistantNews, PhHomeAssistantTopic>;
 class PhHomeAssistantListener;
+using PhHomeAssistantEventInboxes =
+    PhInboxes<PhHomeAssistantEvent, std::string>;
+class PhHomeAssistantEventListener;
 
 // What came of an action.
 struct PhHomeAssistantAnswer {
@@ -89,6 +92,16 @@ public:
   // such reason, or no connection to ask.
   std::string entityError(const std::string &entity) const;
 
+  // What happens from now on that `event` names (PhHomeAssistantEvent). What
+  // does while there is no connection is not heard of later either: a doorbell
+  // is not to ring ten minutes after.
+  std::unique_ptr<PhHomeAssistantEventListener>
+  listenToEvent(const std::string &event);
+  // Why nothing is heard of `event`; empty as above.
+  std::string eventError(const std::string &event) const;
+  // The entities that stand for events, and the types many homes have.
+  std::string eventOptions() const;
+
   // Has it done, and waits for the answer: until the action is over, which for
   // a script may be long. Not on the main thread.
   PhHomeAssistantAnswer call(const PhHomeAssistantCall &call,
@@ -147,4 +160,22 @@ public:
 private:
   std::shared_ptr<PhHomeAssistantResource::Impl> _impl;
   std::shared_ptr<PhHomeAssistantInboxes::Inbox> _inbox;
+};
+
+class PhHomeAssistantEventListener {
+public:
+  PhHomeAssistantEventListener(
+      std::shared_ptr<PhHomeAssistantResource::Impl> impl, std::string event);
+  ~PhHomeAssistantEventListener();
+  PhHomeAssistantEventListener(const PhHomeAssistantEventListener &) = delete;
+  PhHomeAssistantEventListener &
+  operator=(const PhHomeAssistantEventListener &) = delete;
+
+  // What happened since taken last, oldest first. Any thread.
+  std::vector<PhHomeAssistantEvent> take();
+
+private:
+  std::shared_ptr<PhHomeAssistantResource::Impl> _impl;
+  std::string _event;
+  std::shared_ptr<PhHomeAssistantEventInboxes::Inbox> _inbox;
 };
