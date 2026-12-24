@@ -242,6 +242,32 @@ TEST(PhSplinePath3d, GoesThroughItsPointsAndEvenlyBetweenThem) {
   }
 }
 
+// A camera on it would else jerk as it goes over a point.
+TEST(PhSplinePath3d, TurnsNoFasterAllAtOnceAtItsPoints) {
+  const std::initializer_list<PhVector3f> points = {
+      {0, 0, 0}, {3, 1, 6}, {-2, 0.5f, 11}, {4, 2, 15}, {1, 1, 24}};
+  for (const bool closed : {false, true}) {
+    const PhSplinePath3d path(through(points, closed));
+    // The bend at a place: how much the way turns, for each metre.
+    const auto bendAt = [&](float distance) {
+      constexpr float kApart = 0.005f;
+      const PhVector3f turned =
+          path.at(distance + kApart).front - path.at(distance - kApart).front;
+      return PhVector3f(turned / (2.0f * kApart));
+    };
+    float most = 0.0f, jump = 0.0f;
+    const int steps = static_cast<int>(path.length() / 0.01f);
+    PhVector3f last = bendAt(0.02f);
+    for (int i = 3; i < steps - 2; ++i) {
+      const PhVector3f bend = bendAt(0.01f * float(i));
+      most = std::max(most, bend.norm());
+      jump = std::max(jump, apart(bend, last));
+      last = bend;
+    }
+    EXPECT_LT(jump, most * 0.1f) << closed;
+  }
+}
+
 TEST(PhSplinePath3d, IsStraightWhereItsPointsAre) {
   const PhSplinePath3d path(through({{0, 0, 0}, {0, 0, 1}, {0, 0, 10}}));
   EXPECT_NEAR(path.length(), 10.0f, 1e-4f);

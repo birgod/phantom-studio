@@ -1,6 +1,7 @@
 #include "math/PhSplinePath3d.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <optional>
 #include <utility>
@@ -15,8 +16,38 @@ constexpr int kSteps = 32;
 // Points nearer than this are one, in metres.
 constexpr float kNear = 1e-6f;
 
-Vector3f placeOf(const PhVector4f &knot) {
-  return knot.toEigen().head<3>();
+using Segment = std::array<PhVector4f, 6>;
+
+// How the line goes through a point: its first and second derivative.
+struct Pass {
+  Vector4f lean = Vector4f::Zero(), bend = Vector4f::Zero();
+};
+
+// From the one point to the other, for t from 0 to 1.
+Segment segmentOf(const Vector4f &from, const Pass &leaves, const Vector4f &to,
+                  const Pass &comes) {
+  const auto handle = [](const Vector4f &at) { return PhVector4f(at); };
+  return {handle(from),
+          handle(from + leaves.lean / 5.0f),
+          handle(from + leaves.lean * 0.4f + leaves.bend / 20.0f),
+          handle(to - comes.lean * 0.4f + comes.bend / 20.0f),
+          handle(to - comes.lean / 5.0f),
+          handle(to)};
+}
+
+struct Along {
+  Vector4f value, way;
+};
+// By going in between the handles, which is at the points themselves to the bit
+// at both ends: what is made of two segments has no crack where they meet.
+Along alongOf(const Segment &segment, float t) {
+  std::array<Vector4f, 6> at;
+  for (size_t i = 0; i < at.size(); ++i)
+    at[i] = segment[i].toEigen();
+  for (int left = 5; left > 1; --left)
+    for (int i = 0; i < left; ++i)
+      at[i] = at[i] * (1.0f - t) + at[i + 1] * t;
+  return {at[0] * (1.0f - t) + at[1] * t, (at[1] - at[0]) * 5.0f};
 }
 
 // The part of `up` square to `front`; nothing where they go the same way.
@@ -41,16 +72,6 @@ Vector3f anyUp(const Vector3f &up, const Vector3f &front) {
 // `up` turned as little as takes the one way to the other.
 Vector3f carried(const Vector3f &up, const Vector3f &from, const Vector3f &to) {
   return anyUp(Eigen::Quaternionf::FromTwoVectors(from, to) * up, to);
-}
-
-// The handle of `at` towards `next`, as a centripetal Catmull-Rom spline has
-// it: no loops or cusps between points unevenly far apart.
-Vector4f handleOf(const Vector4f &before, const Vector4f &at,
-                  const Vector4f &next) {
-  const float a = std::sqrt((at - before).head<3>().norm());
-  const float b = std::sqrt((next - at).head<3>().norm());
-  return (next * (a * a) - before * (b * b) + at * (b * b - a * a)) /
-         (3.0f * a * (a + b));
 }
 
 // How much of `t` a share of the way from one place to the next is: they are
@@ -89,35 +110,47 @@ PhSplinePath3d::PhSplinePath3d(PhSplineShape3d shape)
                          point.position.z(), point.size);
     _ups.push_back(point.up);
   }
-  std::vector<PhSplineKnot<PhVector4f>> knots;
-  for (const Vector4f &each : through)
-    knots.emplace_back(PhVector4f(each));
   const int segments = closed ? count : count - 1;
   const auto indexOf = [&](int i) { return (i + count) % count; };
   // A corner is an end to the smoothness on either side of it.
   const auto goesOn = [&](int i) {
     return (closed || (i > 0 && i < count - 1)) && !points[indexOf(i)].corner;
   };
+  const auto spanOf = [&](int i) {
+    return std::sqrt(
+        (through[indexOf(i + 1)] - through[indexOf(i)]).head<3>().norm());
+  };
+  // As the parabola through a point and the two beside it does, each of them
+  // at the root of the way to it (centripetal): no loops or cusps between
+  // points unevenly far apart. Both segments at a point have its bend as well
+  // as its lean, as what looks along the line would else turn faster or slower
+  // all at once there; and only the points beside it tell, as a line that is as
+  // smooth over all of them swings out between them. In spans of the one that
+  // `span` is of.
+  const auto passOf = [&](int i, float span) {
+    const float in = spanOf(i - 1), out = spanOf(i);
+    const Vector4f &at = through[indexOf(i)];
+    const Vector4f came = (at - through[indexOf(i - 1)]) / in;
+    const Vector4f goes = (through[indexOf(i + 1)] - at) / out;
+    return Pass{(came * out + goes * in) * (span / (in + out)),
+                (goes - came) * (2.0f * span * span / (in + out))};
+  };
   for (int i = 0; i < segments; ++i) {
-    const int j = indexOf(i + 1);
-    const Vector4f &from = through[i], &to = through[j];
-    const bool smoothFrom = goesOn(i), smoothTo = goesOn(closed ? j : i + 1);
-    Vector4f out = (to - from) / 3.0f, in = (from - to) / 3.0f;
+    const Vector4f &from = through[i], &to = through[indexOf(i + 1)];
+    const bool smoothFrom = goesOn(i), smoothTo = goesOn(i + 1);
+    const float span = spanOf(i);
+    Pass leaves{to - from}, comes{to - from};
     if (smoothFrom)
-      out = handleOf(through[indexOf(i - 1)], from, to);
+      leaves = passOf(i, span);
     if (smoothTo)
-      in = handleOf(through[indexOf(j + 1)], to, from);
-    // An end leans the way the other one does.
+      comes = passOf(i + 1, span);
+    // An end does not bend, and leans the way the other one does.
     if (smoothTo && !smoothFrom)
-      out = (to + in - from) * 0.5f;
+      leaves.lean = 1.5f * (to - from) - 0.5f * comes.lean;
     if (smoothFrom && !smoothTo)
-      in = (from + out - to) * 0.5f;
-    knots[i].outTangent = PhVector4f(out);
-    knots[j].inTangent = PhVector4f(in);
+      comes.lean = 1.5f * (to - from) - 0.5f * leaves.lean;
+    _segments.push_back(segmentOf(from, leaves, to, comes));
   }
-  _curve.setInterpolation(PhSplineInterpolation::Bezier);
-  _curve.setClosed(closed);
-  _curve.setKnots(std::move(knots));
 
   float distance = 0.0f;
   for (int segment = 0; segment < segments; ++segment) {
@@ -125,20 +158,21 @@ PhSplinePath3d::PhSplinePath3d(PhSplineShape3d shape)
         (through[indexOf(segment + 1)] - through[segment]).head<3>();
     for (int step = 0; step <= kSteps; ++step) {
       const float t = static_cast<float>(step) / kSteps;
-      const Vector3f at = placeOf(_curve.evaluateSegment(segment, t));
-      Vector3f front = placeOf(_curve.tangentSegment(segment, t));
+      const Along here = alongOf(_segments[segment], t);
+      Vector3f front = here.way.head<3>();
       const float speed = front.norm();
       // By Simpson's rule, from the speed at both ends and between.
       if (step > 0)
         distance += (_samples.back().speed + speed +
-                     4.0f * placeOf(_curve.tangentSegment(
-                                        segment, t - 0.5f / kSteps))
+                     4.0f * alongOf(_segments[segment], t - 0.5f / kSteps)
+                                .way.head<3>()
                                 .norm()) /
                     (6.0f * kSteps);
       // It stands still for a moment where a path of two points turns back.
       if (front.norm() < 1e-4f * chord.norm())
         front = chord;
-      _samples.push_back({segment, t, distance, speed, PhVector3f(at),
+      _samples.push_back({segment, t, distance, speed,
+                          PhVector3f(Vector3f(here.value.head<3>())),
                           PhVector3f(),
                           PhVector3f(Vector3f(front.normalized()))});
     }
@@ -217,8 +251,7 @@ PhSplinePlace3d PhSplinePath3d::at(float distance, bool before) const {
                  : 0.0f;
   const float t = std::lerp(a.t, b.t, share);
 
-  const Vector4f here = _curve.evaluateSegment(a.segment, t).toEigen();
-  const Vector4f way = _curve.tangentSegment(a.segment, t).toEigen();
+  const auto [here, way] = alongOf(_segments[a.segment], t);
   const Vector3f between =
       a.front.toEigen() * (1.0f - share) + b.front.toEigen() * share;
   const float speed = way.head<3>().norm();

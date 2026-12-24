@@ -1,9 +1,9 @@
 #pragma once
 
-#include "math/PhSpline.hpp"
 #include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
 
+#include <array>
 #include <cstddef>
 #include <vector>
 
@@ -76,9 +76,10 @@ private:
   void stand();
 
   PhSplineShape3d _shape;
-  // Position and size in one, so that both go as smoothly.
-  PhSpline<PhVector4f> _curve;
-  std::vector<PhVector3f> _ups; // by the curve's knots
+  // From each point to the next, a Bezier curve's handles. Position and size in
+  // one, so that both go as smoothly.
+  std::vector<std::array<PhVector4f, 6>> _segments;
+  std::vector<PhVector3f> _ups; // of the points
   std::vector<Sample> _samples;
   std::vector<float> _corners;
 };
