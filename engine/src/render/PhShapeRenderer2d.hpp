@@ -30,6 +30,11 @@ struct PhColorBlock2d {
   int32_t colorSpaces[4];
   // The least and the most u and v; none where all is 0.
   float part[4] = {};
+
+  // Has only `source` of the texture shine in: up to the middles of its
+  // outermost texels, which a filter does not go beyond. All of it: no bounds,
+  // so that a texture that repeats still does.
+  PH_API void showPart(const PhRectf &source, const PhGpuTexture &texture);
 };
 static_assert(sizeof(PhColorBlock2d) == 32);
 

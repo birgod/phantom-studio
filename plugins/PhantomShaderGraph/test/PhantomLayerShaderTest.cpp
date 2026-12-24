@@ -54,6 +54,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <format>
 #include <fstream>
 #include <functional>
 #include <future>
@@ -1188,6 +1189,55 @@ TEST_F(PhLayerShaderRender, APassKeepsThePictureAsItIs) {
       const int most = furthest(expected, stored(), half);
       EXPECT_GE(most, 0);
       EXPECT_LE(most, half ? 8 : 1) << "altered " << altered;
+    }
+  }
+}
+
+// One picture of a sheet, enlarged with a filter that mixes neighbours: up to
+// its very edges there is nothing of the ones around it, whichever way it is
+// read and whichever way round it is.
+TEST_F(PhLayerShaderRender, OnePictureOfASheetShowsNothingOfTheNext) {
+  addPicture();
+  // Three by three of 2x2 texels, green in the middle of red.
+  auto image = std::make_shared<PhImage>(6, 6, PhPixelFormat::RGBA8);
+  for (int y = 0; y < 6; ++y)
+    for (int x = 0; x < 6; ++x) {
+      const bool middle = x / 2 == 1 && y / 2 == 1;
+      image->setPixel(
+          x, y,
+          PhColor(middle ? 0.0f : 1.0f, middle ? 0.8f : 0.0f, 0.0f, 1.0f));
+    }
+  auto sheet = std::make_shared<PhImageTextureResource>();
+  sheet->setMinFilter(PhTextureFilter::Linear);
+  sheet->setMagFilter(PhTextureFilter::Linear);
+  sheet->pushImage(std::move(image));
+  sheet->update();
+  sprite->setTexture(PhRef<PhTextureResource>(sheet));
+  sprite->setColumns(3);
+  sprite->setRows(3);
+  sprite->setFrame(4);
+
+  LayerDrawing straight, there, passed;
+  straight.wire(straight.add<PhShaderPictureNode>(), "color", straight.output,
+                "color");
+  auto *read = there.add<PhShaderPictureNode>();
+  there.wire(there.add<PhShaderUvNode>(), "uv", read, "uv");
+  there.wire(read, "color", there.output, "color");
+  drawThroughAPass(passed);
+  const std::pair<const char *, const LayerDrawing *> ways[] = {
+      {"straight", &straight}, {"by its uv", &there}, {"by a pass", &passed}};
+  for (const auto &[way, drawing] : ways) {
+    show(*drawing);
+    for (const bool flipped : {false, true}) {
+      sprite->setFlipHorizontal(flipped);
+      sprite->setFlipVertical(flipped);
+      const PhImage shown = picture();
+      for (const int x : {0, kSize / 2, kSize - 1})
+        for (const int y : {0, kSize / 2, kSize - 1}) {
+          SCOPED_TRACE(std::format("{} {} at {}, {}", way,
+                                   flipped ? "flipped" : "upright", x, y));
+          EXPECT_COLOR(shown.getPixel(x, y), 0.0f, 0.8f, 0.0f);
+        }
     }
   }
 }
@@ -3587,6 +3637,26 @@ TEST_F(PhGlslShaderRender, ThePictureIsTheRightWayUp) {
       EXPECT_LE(most, half ? 8 : 1) << way;
     }
   }
+}
+
+// What is cropped away does not shine in at the edge.
+TEST_F(PhGlslShaderRender, ACroppedPictureEndsAtItsEdge) {
+  addPicture();
+  auto image = std::make_shared<PhImage>(4, 1, PhPixelFormat::RGBA8);
+  for (int x = 0; x < 4; ++x)
+    image->setPixel(x, 0, PhColor(x < 2 ? 1.0f : 0.0f, 0.4f, 0.0f, 1.0f));
+  auto halves = std::make_shared<PhImageTextureResource>();
+  halves->setMinFilter(PhTextureFilter::Linear);
+  halves->setMagFilter(PhTextureFilter::Linear);
+  halves->pushImage(std::move(image));
+  halves->update();
+  sprite->setTexture(PhRef<PhTextureResource>(halves));
+  sprite->setCropLeft(0.5f);
+  write("/*{\"INPUTS\": [{\"NAME\": \"inputImage\", \"TYPE\": \"image\"}]}*/\n"
+        "void main() { gl_FragColor = IMG_THIS_PIXEL(inputImage); }");
+  const PhImage shown = picture();
+  for (const int x : {0, 1, kSize / 2, kSize - 1})
+    EXPECT_COLOR(shown.getPixel(x, kSize / 2), 0.0f, 0.4f, 0.0f);
 }
 
 TEST_F(PhGlslShaderRender, ItsPlacesBeginAtTheLowerLeft) {

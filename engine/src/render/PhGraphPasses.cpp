@@ -610,10 +610,12 @@ bool PhGraphPasses::render(PhGpuCommandBuffer &cb,
 
   const bool hasPicture = picture.texture && picture.texture->isValid() &&
                           picture.sampler && picture.sampler->isValid();
-  const PhColorBlock2d colors = phColorBlock2d(
+  PhColorBlock2d colors = phColorBlock2d(
       hasPicture && phHoldsLinearLight(picture.texture->format()),
       /*targetLinear=*/false, /*multiplies=*/false,
       hasPicture && picture.premultiplied);
+  if (hasPicture)
+    colors.showPart(material.source, *picture.texture);
 
   for (size_t index = 0; index < program.passes.size(); ++index) {
     const Pass &pass = program.passes[index];

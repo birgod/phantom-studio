@@ -27,7 +27,7 @@ struct PhGraphPoint
 {
     float2 uv;       // 0 to 1 across it, from the top left
     float3 position; // the same in layer heights: a circle is one here
-    float2 pictureUv;
+    float2 pictureUv; // in the picture, with nothing of what is next to it
 };
 
 PhGraphPoint phGraphPoint(PhGraphInput input)
@@ -36,9 +36,9 @@ PhGraphPoint phGraphPoint(PhGraphInput input)
     // The layer may show a part of the picture, or show it mirrored.
 #ifdef PH_GRAPH_PASS
     at.uv = input.texCoord;
-    at.pictureUv = phSource.xy + input.texCoord * phSource.zw;
+    at.pictureUv = phInPart(phSource.xy + input.texCoord * phSource.zw);
 #else
-    at.pictureUv = input.texCoord;
+    at.pictureUv = phInPart(input.texCoord);
     at.uv = (input.texCoord - phSource.xy) / phSource.zw;
 #endif
     at.position =
