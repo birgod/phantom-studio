@@ -49,17 +49,18 @@ float4 main(Input input) : SV_Target
     const float occlusion = phAmbientOcclusion(input.worldPos);
     const float lamp = phLampOcclusion(occlusion);
     float shaded = open * occlusion;
+    const float3 facet = phFacet(input.worldPos);
     for (int i = 0; i < lightCount.x; ++i)
     {
         PhLightSample light;
         if (!phSampleLight(i, input.worldPos, light))
             continue;
-        float NdotL = max(dot(N, light.L), 0.0);
+        float NdotL = phFalling(i, input.worldPos, N, light);
         if (NdotL <= 0.0)
             continue;
         float arriving = phLuminance(light.radiance) * NdotL;
         open += arriving;
-        shaded += arriving * lamp * phShadowFactor(i, input.worldPos, NdotL);
+        shaded += arriving * lamp * phShadowFactor(i, input.worldPos, NdotL, facet);
     }
     if (open <= 1e-6)
         return (float4)0.0;

@@ -159,7 +159,9 @@ TEST(PhModelParts, StandWhereTheirNodesDo) {
   file.cameras[0].nearPlane = 0.2f;
   file.cameras[0].farPlane = 90.0f;
   file.cameras[0].lensShift = PhVector2f(0.25f, -0.5f);
-  file.lights.resize(1);
+  file.lights.resize(2);
+  file.lights[1].kind = Ph3dDecodeLight::Kind::Disk;
+  file.lights[1].size = PhVector2f(3.0f, 0.5f);
   file.lights[0].kind = Ph3dDecodeLight::Kind::Spot;
   file.lights[0].color = PhColor(1.0f, 0.5f, 0.0f, 1.0f);
   file.lights[0].intensity = 7.0f;
@@ -167,7 +169,9 @@ TEST(PhModelParts, StandWhereTheirNodesDo) {
   file.lights[0].spotAngle = 20.0f;
   file.lights[0].innerSpotAngle = 10.0f;
   file.lights[0].castShadows = true;
-  file.nodes.resize(4);
+  file.nodes.resize(5);
+  file.nodes[4].name = "Dish";
+  file.nodes[4].light = 1;
   file.nodes[0].name = "Eye";
   file.nodes[0].camera = 0;
   file.nodes[1].name = "Lamp";
@@ -204,6 +208,11 @@ TEST(PhModelParts, StandWhereTheirNodesDo) {
   EXPECT_FLOAT_EQ(lamp->spotAngle(), 20.0f);
   EXPECT_FLOAT_EQ(lamp->innerSpotAngle(), 10.0f);
   EXPECT_TRUE(lamp->castShadows());
+  auto *dish = root->findByPath("Dish")->getComponent<PhLightComponent3d>();
+  ASSERT_NE(dish, nullptr);
+  EXPECT_EQ(dish->lightType(), PhLightComponent3d::LightType::Disk);
+  EXPECT_FLOAT_EQ(dish->areaWidth(), 3.0f);
+  EXPECT_FLOAT_EQ(dish->areaHeight(), 0.5f);
   EXPECT_EQ(root->findByPath("None")->getComponent<PhLightComponent3d>(),
             nullptr);
 }

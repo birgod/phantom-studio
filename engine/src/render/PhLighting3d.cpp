@@ -68,6 +68,15 @@ void phPackLighting(const PhFrameLighting *lighting, PhLightUniformBlock &out) {
 
     std::memcpy(out.frustum[i], light.frustum.data(), sizeof(out.frustum[i]));
 
+    if (phIsAreaLight(light.kind)) {
+      // What each point of it sends: from afar they add up to the intensity.
+      out.colorIntensity[i][3] /= std::max(phLightArea(light), 1e-8f);
+      out.spot[i][0] = light.twoSided ? 1.0f : 0.0f;
+      out.spot[i][1] = phLightRim(light);
+      std::copy_n(light.halfAcross.data(), 3, out.frustum[i]);
+      std::copy_n(light.halfUp.data(), 3, out.frustum[i] + 4);
+    }
+
     if (light.hasCookie) {
       out.cookieTile[i][0] = light.cookieTile.x();
       out.cookieTile[i][1] = light.cookieTile.y();
@@ -119,6 +128,27 @@ void phPackLighting(const PhFrameLighting *lighting, PhLightUniformBlock &out) {
   out.shadowParams[1] = static_cast<float>(lighting->shadowTilesPerSide);
 }
 
+bool phIsAreaLight(PhLightKind kind) {
+  return kind == PhLightKind::Rectangle || kind == PhLightKind::Disk;
+}
+
+float phLightArea(const PhLightRenderData &light) {
+  if (!phIsAreaLight(light.kind))
+    return 0.0f;
+  const float quarter = light.halfAcross.cross(light.halfUp).norm();
+  return quarter *
+         (light.kind == PhLightKind::Disk ? std::numbers::pi_v<float> : 4.0f);
+}
+
+float phLightRim(const PhLightRenderData &light) {
+  if (!phIsAreaLight(light.kind))
+    return 0.0f;
+  const float across = light.halfAcross.norm();
+  const float up = light.halfUp.norm();
+  return light.kind == PhLightKind::Disk ? std::max(across, up)
+                                         : std::hypot(across, up);
+}
+
 // Where a light looks from, and how far, expressed as world -> clip.
 //
 // A spot has a position and a cone, so it projects like a camera. A directional
@@ -132,9 +162,10 @@ void phPointShadowFaceBasis(uint32_t face, PhVector3f &tangent,
 
 bool phPointLightViewProjection(const PhLightRenderData &light, uint32_t face,
                                 PhMatrix4f &out) {
-  if (light.kind != PhLightKind::Point)
+  if (light.kind != PhLightKind::Point && !phIsAreaLight(light.kind))
     return false;
-  const float farPlane = std::max(light.range, 0.01f);
+  // As far as phAllRoundReach in lighting.hlsli.
+  const float farPlane = std::max(light.range + phLightRim(light), 0.01f);
   out = PhCubeFace::viewProjection(face, light.position,
                                    phPointShadowNear(farPlane), farPlane);
   return true;
@@ -193,8 +224,8 @@ bool phLightViewProjection(const PhLightRenderData &light, const PhAABB &bounds,
     return true;
   }
 
-  // A point light has six maps rather than one; the caller asks for them by
-  // face through phPointLightViewProjection.
+  // A point light and one with a size have six maps rather than one; the caller
+  // asks for them by face through phPointLightViewProjection.
   return false;
 }
 

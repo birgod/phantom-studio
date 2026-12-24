@@ -30,8 +30,8 @@ is already in the project's folder: it finds the others from there.
   and the weights of blend shapes.
 - Cameras with perspective: their field of view, shape, shift and planes.
 - `DistantLight`, `SphereLight`, `CylinderLight`, `RectLight` and `DiskLight`, as the directional,
-  point or spot light that falls as bright from afar, with their colour temperature, cone and
-  whether they cast shadows.
+  point, rectangle or disk light that falls as bright from afar, with their colour temperature and
+  whether they cast shadows. One with a cone is a spot light, which has no size.
 - `default` and `render` purposes, of what is visible.
 
 What is there and not read is named in the log. Not yet: curves and points, and `.mtlx` files, which

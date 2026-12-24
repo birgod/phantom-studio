@@ -75,6 +75,7 @@ float3 phShadePbr(PhPbrSurface surface, float3 worldPos, float3 V)
     float coatAttenuation =
         1.0 - coatWeight * coatF0 * (1.0 - phEnvBRDFApprox(NdotV, coatRoughness).y);
 
+    const float3 facet = phFacet(worldPos);
     float3 Lo = (float3)0.0;
     for (int i = 0; i < lightCount.x; ++i)
     {
@@ -82,11 +83,11 @@ float3 phShadePbr(PhPbrSurface surface, float3 worldPos, float3 V)
         if (!phSampleLight(i, worldPos, light))
             continue;
 
-        float NdotL = max(dot(N, light.L), 0.0);
+        float NdotL = phFalling(i, worldPos, N, light);
         if (NdotL <= 0.0)
             continue;
 
-        float shadow = phShadowFactor(i, worldPos, NdotL);
+        float shadow = phShadowFactor(i, worldPos, NdotL, facet);
         if (shadow <= 0.0)
             continue;
 
@@ -95,15 +96,33 @@ float3 phShadePbr(PhPbrSurface surface, float3 worldPos, float3 V)
         float VdotH = max(dot(V, H), 0.0);
 
         float3 F = phFresnelSchlick(VdotH, F0);
-        float D = phDistributionGGX(NdotH, alphaR);
-        float Vis = phVisibilitySmithGGXCorrelated(NdotV, NdotL, alphaR);
-        float3 specular = D * Vis * F * energy;
-
         float3 kD = ((float3)1.0 - F) * (1.0 - metalness);
         float diffuseTerm = phDiffuseOrenNayar(NdotL, NdotV, dot(light.L, V),
                                                surface.diffuseRoughness);
         float3 diffuse = kD * albedo * (diffuseTerm / PH_PI);
 
+        if (phIsAreaLight(i))
+        {
+            const PhAreaShape shape = phAreaOf(i, worldPos);
+            const PhAreaLobe lobe = phAreaLobe(NdotV, specularRoughness);
+            float3 mirrored = (F0 * lobe.size.x + lobe.size.y) * energy *
+                              phAreaMirrored(shape, light.side, N, V, lobe) *
+                              coatAttenuation;
+            if (coatWeight > 0.0)
+            {
+                const PhAreaLobe coat = phAreaLobe(NdotV, coatRoughness);
+                mirrored += (coatF0 * coat.size.x + coat.size.y) * coatWeight *
+                            phAreaMirrored(shape, light.side, N, V, coat);
+            }
+            Lo += (diffuse * light.radiance * (NdotL * coatAttenuation) +
+                   mirrored * light.shine) *
+                  (shadow * lamp);
+            continue;
+        }
+
+        float D = phDistributionGGX(NdotH, alphaR);
+        float Vis = phVisibilitySmithGGXCorrelated(NdotV, NdotL, alphaR);
+        float3 specular = D * Vis * F * energy;
         float3 contribution = (diffuse + specular) * coatAttenuation;
 
         if (coatWeight > 0.0)

@@ -626,6 +626,19 @@ def RectLight "Panel"
     double3 xformOp:scale = (2, 1, 1)
     uniform token[] xformOpOrder = ["xformOp:scale"]
 }
+def DiskLight "Dish" (
+    prepend apiSchemas = ["ShapingAPI"]
+)
+{
+    float inputs:radius = 50
+    float inputs:intensity = 10
+}
+def DiskLight "Beam" (
+    prepend apiSchemas = ["ShapingAPI"]
+)
+{
+    float inputs:shaping:cone:angle = 20
+}
 def DomeLight "Sky"
 {
 }
@@ -658,10 +671,24 @@ def DomeLight "Sky"
 
   auto *panel = model.on<PhLightComponent3d>("Panel");
   ASSERT_NE(panel, nullptr);
-  EXPECT_EQ(panel->lightType(), Type::Spot);
+  EXPECT_EQ(panel->lightType(), Type::Rectangle);
+  // The node has the scale.
+  EXPECT_NEAR(panel->areaWidth(), 0.5f, 1e-6f);
+  EXPECT_NEAR(panel->areaHeight(), 2.0f, 1e-6f);
+  EXPECT_TRUE(panel->castShadows());
   EXPECT_NEAR(panel->intensity(), 10.0f * 4.0f * 2.0f, 1e-3f);
   EXPECT_NEAR(panel->color().r, 1.0f, 1e-6f);
   EXPECT_NEAR(panel->color().b, 0.25f, 1e-6f);
+
+  auto *dish = model.on<PhLightComponent3d>("Dish");
+  ASSERT_NE(dish, nullptr);
+  EXPECT_EQ(dish->lightType(), Type::Disk);
+  EXPECT_NEAR(dish->areaWidth(), 1.0f, 1e-6f);
+  EXPECT_NEAR(dish->intensity(), 2.5f * std::numbers::pi_v<float>, 1e-3f);
+  auto *beam = model.on<PhLightComponent3d>("Beam");
+  ASSERT_NE(beam, nullptr);
+  EXPECT_EQ(beam->lightType(), Type::Spot);
+  EXPECT_NEAR(beam->spotAngle(), 20.0f, 1e-4f);
 
   // Nothing like it: named in the log, and only a place here.
   ASSERT_NE(model.at("Sky"), nullptr);

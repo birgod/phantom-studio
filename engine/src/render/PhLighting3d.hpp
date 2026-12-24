@@ -25,7 +25,10 @@ enum class PhLightKind : int32_t {
   // fisheye onto a dome, a full surround. Its image is read by direction
   // through the same layout mapping an environment is, so what one writes the
   // other can project.
-  PanoramicProjector = 4
+  PanoramicProjector = 4,
+  // Flat surfaces that shine, see PhLightRenderData::halfAcross.
+  Rectangle = 5,
+  Disk = 6
 };
 
 // How a projector's lens bends what it throws, for the shading. A rasterizer's
@@ -62,12 +65,19 @@ struct PhLightRenderData {
   PhColor color = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
   // Relative radiance multiplier. Point and spot lights additionally fall off
   // as 1/d^2 and are windowed to nothing at `range`; a directional light
-  // ignores both position and range.
+  // ignores both position and range. A rectangle or disk is as bright as a
+  // point light of the same intensity where it looks small, whatever its size.
   float intensity = 1.0f;
   float range = 10.0f;
   // Spot cone as cosines, so the shader compares a dot product directly.
   float cosOuter = 0.7071f;
   float cosInner = 0.8660f;
+  // Of a rectangle or disk, whose middle `position` is: from there to the
+  // middle of two of its sides, in metres. It shines the way of `direction`,
+  // at right angles to both, and also the other way when it is two-sided.
+  PhVector3f halfAcross = PhVector3f(0.5f, 0.0f, 0.0f);
+  PhVector3f halfUp = PhVector3f(0.0f, 0.5f, 0.0f);
+  bool twoSided = false;
 
   // What the source's shape is expressed in.
   //
@@ -201,6 +211,12 @@ static_assert(sizeof(PhLightUniformBlock) == 2528,
 // sides compute the depth to compare, so both need the same near plane.
 constexpr uint32_t PH_POINT_SHADOW_FACES = PhCubeFace::Count;
 
+// Whether the light is a surface with a size, and how large it is and how far
+// its rim is from its middle; 0 when it is none.
+PH_API bool phIsAreaLight(PhLightKind kind);
+PH_API float phLightArea(const PhLightRenderData &light);
+PH_API float phLightRim(const PhLightRenderData &light);
+
 // tangent / bitangent / normal of face `face`. The view looks along -normal, so
 // a surface's depth in that frame is its distance along the normal.
 PH_API void phPointShadowFaceBasis(uint32_t face, PhVector3f &tangent,
@@ -222,7 +238,8 @@ inline float phPointShadowNear(float range) {
 PH_API bool phLightViewProjection(const PhLightRenderData &light,
                                   const PhAABB &bounds, PhMatrix4f &out);
 
-// One face of a point light's map. `face` is 0..5; see phPointShadowFaceBasis.
+// One face of a point light's map, or of a rectangle's or disk's, which is
+// taken from its middle. `face` is 0..5; see phPointShadowFaceBasis.
 PH_API bool phPointLightViewProjection(const PhLightRenderData &light,
                                        uint32_t face, PhMatrix4f &out);
 

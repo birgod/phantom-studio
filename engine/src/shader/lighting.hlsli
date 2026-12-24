@@ -4,6 +4,7 @@
 // Scene lighting, shared by every built-in surface shader.
 // Must match PhLightUniformBlock in PhLighting3d.hpp (std140, 2528 bytes).
 
+#include "area_light.hlsli"
 #include "depthmap.hlsli"
 
 #define PH_MAX_LIGHTS 8
@@ -17,13 +18,18 @@
 // A projector whose lens covers every direction rather than a frustum. Its
 // image is read by direction through the layout it was written in.
 #define PH_LIGHT_PANORAMIC 4
+// Flat surfaces that shine (area_light.hlsli).
+#define PH_LIGHT_RECTANGLE 5
+#define PH_LIGHT_DISK 6
 
 cbuffer LightBlock : register(b1, space3)
 {
     float4 lightPositionRange[PH_MAX_LIGHTS];  // xyz=world position, w=range
     float4 lightDirectionKind[PH_MAX_LIGHTS];  // xyz=travel direction, w=kind
-    float4 lightColorIntensity[PH_MAX_LIGHTS]; // rgb=color, a=intensity
-    // x=cos(outer), y=cos(inner), z=lens layout for a panoramic projector
+    float4 lightColorIntensity[PH_MAX_LIGHTS]; // rgb=color, a=intensity,
+                                               // of a surface each point's
+    // x=cos(outer), y=cos(inner), z=lens layout for a panoramic projector; of a
+    // surface x=1 when it shines both ways, y=how far its middle is from its rim
     float4 lightSpot[PH_MAX_LIGHTS];
     float4 ambientColor;                       // rgb=ambient
     int4 lightCount;                           // x=active lights
@@ -35,6 +41,7 @@ cbuffer LightBlock : register(b1, space3)
     // xy=tile origin in uv, z=tile extent, w=1 when the light casts
     float4 lightShadowTile[PH_MAX_LIGHTS];
     float4 shadowParams;                       // x=one atlas texel in uv
+    // Of a surface, the first two columns: from its middle to two of its sides
     float4x4 lightFrustum[PH_MAX_LIGHTS];
     // xy=cookie tile origin in uv, z=extent, w=1 when an image is bound (2 when
     // it is linear light already, phCookieRadiance)
@@ -165,26 +172,175 @@ float3 phCookieRadiance(int i, float4 image)
     return light * image.a;
 }
 
-// How much of light `i` reaches `worldPos`: 1 fully lit, 0 fully shadowed.
-// A light with no shadow map returns 1, so the caller multiplies
-// unconditionally.
-// A point light's map is six, and so is a panoramic projector's. Both ask the
-// same question of the same atlas, and phCubeDepthMapLookup answers it.
+bool phIsAreaLight(int i) { return (int)lightDirectionKind[i].w >= PH_LIGHT_RECTANGLE; }
+
+// Its surface, from `worldPos`.
+PhAreaShape phAreaOf(int i, float3 worldPos)
+{
+    PhAreaShape shape;
+    shape.middle = lightPositionRange[i].xyz - worldPos;
+    shape.across = lightFrustum[i]._m00_m10_m20;
+    shape.up = lightFrustum[i]._m01_m11_m21;
+    shape.facing = lightDirectionKind[i].xyz;
+    shape.round = (int)lightDirectionKind[i].w == PH_LIGHT_DISK;
+    shape.bothWays = lightSpot[i].x > 0.5;
+    return shape;
+}
+
+// Whether its map is six, of every way from it: a point light's, a panoramic
+// projector's, whose lens covers everything, and a surface's, from its middle.
+bool phLooksAllRound(int i)
+{
+    const int kind = (int)lightDirectionKind[i].w;
+    return kind == PH_LIGHT_POINT || kind == PH_LIGHT_PANORAMIC || phIsAreaLight(i);
+}
+
+// How far such a map sees. A surface's light ends at the range from its rim.
+float phAllRoundReach(int i)
+{
+    return lightPositionRange[i].w + (phIsAreaLight(i) ? lightSpot[i].y : 0.0);
+}
+
 PhDepthMapLookup phPointShadowLookup(int i, float3 worldPos)
 {
     return phCubeDepthMapLookup(worldPos - lightPositionRange[i].xyz,
-                                lightPositionRange[i].w,
-                                lightShadowTile[i].xyz, shadowParams.y);
+                                phAllRoundReach(i), lightShadowTile[i].xyz,
+                                shadowParams.y);
 }
 
-float phShadowFactor(int i, float3 worldPos, float NdotL)
+// Two numbers from 0 to 1 that are others at every pixel (PCG).
+float2 phAnyTwo(float3 worldPos)
+{
+    uint3 v = asuint(worldPos) * 1664525u + 1013904223u;
+    v.x += v.y * v.z;
+    v.y += v.z * v.x;
+    v.z += v.x * v.y;
+    v ^= v >> 16;
+    v.x += v.y * v.z;
+    v.y += v.z * v.x;
+    return float2(v.xy >> 8) / 16777216.0;
+}
+
+// The `k`th of `count` places evenly over a surface light, in halves of its
+// sides; `turn` sets one such spread apart from another.
+float2 phSpreadOverArea(PhAreaShape shape, int k, int count, float2 turn)
+{
+    const float even = (k + turn.x) / count;
+    // An R1 sequence: no two in a row, none left empty.
+    const float other = frac(k * 0.61803399 + turn.y);
+    if (!shape.round)
+        return float2(even, other) * 2.0 - 1.0;
+    float2 place;
+    sincos(other * 6.28318530718, place.y, place.x);
+    return place * sqrt(even);
+}
+
+// What stands `way` from the middle of light `i`, in lengths of `way`; 1e6 where
+// nothing does.
+float phFirstAlong(int i, float3 way, float reach)
+{
+    // Scaled well into the map's range, which only its direction matters for.
+    const float3 a = abs(way);
+    const float most = max(a.x, max(a.y, a.z));
+    const PhDepthMapLookup lookup = phCubeDepthMapLookup(
+        way * (reach * 0.5 / most), reach, lightShadowTile[i].xyz, shadowParams.y);
+    const float extent = lightShadowTile[i].z;
+    const float2 uv = phDepthMapClamp(
+        lookup.uv, float3(lookup.uv - lookup.local * extent, extent), shadowParams.x);
+    const float depth = shadowAtlasMap.SampleLevel(shadowAtlasSmp, uv, 0).r;
+    if (depth >= 1.0)
+        return 1e6;
+    // phCubeDepthMapLookup's depth the other way round.
+    const float near = reach * PH_CUBE_DEPTH_NEAR_RATIO;
+    return near / (1.0 - depth * (reach - near) / reach) / most;
+}
+
+// How much of a surface light is not hidden from `worldPos`, from the one map
+// its middle has. What is found there at a share f of the way to the lit point
+// hides the place o of the light from it when the map has it at o * (1 - f) / f
+// from the lit point. So: what is there that may hide some of it, how far away
+// it is on the whole, and how much of the light it then hides (Fernando,
+// "Percentage-Closer Soft Shadows", 2005).
+float phAreaShadow(int i, float3 worldPos, float3 facet)
+{
+    const float reach = max(phAllRoundReach(i), 0.01);
+    const PhAreaShape shape = phAreaOf(i, worldPos);
+    const float3 way = -shape.middle;
+    const float3 a = abs(way);
+    const float ahead = max(a.x, max(a.y, a.z));
+    if (ahead >= reach)
+        return 1.0;
+
+    // The map knows nothing smaller than a pixel of it, here in metres.
+    const float pixel = 2.0 * ahead * shadowParams.x / lightShadowTile[i].z;
+    const float least = 1.5 * pixel / max(length(shape.across), length(shape.up));
+    // Along the lit surface, and not a step before it, is what is not hidden.
+    const float along = dot(way, facet);
+    const float slope = sqrt(max(dot(way, way) - along * along, 0.0)) / max(abs(along), 1e-5);
+    const float bias = 0.002 + pixel / ahead * min(slope, 12.0);
+
+    const float2 turn = phAnyTwo(worldPos);
+    const int kLooks = 24;
+    float found = 0.0;
+    float sum = 0.0;
+    int k;
+    for (k = 0; k < kLooks; ++k)
+    {
+        // Round the light's rim, which is where a shadow begins, and wider and
+        // wider: what is near the light hides it far from the way to its middle.
+        float2 place;
+        sincos((k * 0.61803399 + turn.y) * 6.28318530718, place.y, place.x);
+        if (!shape.round)
+            place /= max(abs(place.x), abs(place.y));
+        place *= max(least, 4.0 * pow((k + turn.x) / kLooks, 3.0));
+        const float3 to = way + shape.across * place.x + shape.up * place.y;
+        const float surface = 1.0 / max(dot(to, facet) / along, 0.05);
+        const float share = phFirstAlong(i, to, reach);
+        if (share >= surface * (1.0 - bias))
+            continue;
+        const float2 from = place / max((1.0 - share) / share, least);
+        if (shape.round ? dot(from, from) > 1.1 : any(abs(from) > 1.05))
+            continue;
+        sum += share;
+        found += 1.0;
+    }
+    if (found < 0.5)
+        return 1.0;
+
+    const float share = min(sum / found, 0.999);
+    const float stretch = clamp((1.0 - share) / share, least, 20.0);
+    const int kTaps = 32;
+    float open = 0.0;
+    for (k = 0; k < kTaps; ++k)
+    {
+        const float2 place = phSpreadOverArea(shape, k, kTaps, turn) * stretch;
+        const float3 to = way + shape.across * place.x + shape.up * place.y;
+        const float surface = 1.0 / max(dot(to, facet) / along, 0.05);
+        open += phFirstAlong(i, to, reach) >= surface * (1.0 - bias) ? 1.0 : 0.0;
+    }
+    return open / kTaps;
+}
+
+// The way the triangle being drawn faces, or away from it. Not to be asked for
+// within a loop or a branch, where neighbouring pixels may not go along.
+float3 phFacet(float3 worldPos)
+{
+    const float3 normal = cross(ddx(worldPos), ddy(worldPos));
+    const float size = length(normal);
+    return size > 0.0 ? normal / size : float3(0.0, 1.0, 0.0);
+}
+
+// How much of light `i` reaches `worldPos`: 1 fully lit, 0 fully shadowed.
+// A light with no shadow map returns 1, so the caller multiplies
+// unconditionally. `facet` is phFacet's.
+float phShadowFactor(int i, float3 worldPos, float NdotL, float3 facet)
 {
     if (lightShadowTile[i].w < 0.5)
         return 1.0;
+    if (phIsAreaLight(i))
+        return phAreaShadow(i, worldPos, facet);
 
-    // A lens that covers everything sees the way a point light does.
-    int shadowKind = (int)lightDirectionKind[i].w;
-    if (shadowKind == PH_LIGHT_POINT || shadowKind == PH_LIGHT_PANORAMIC)
+    if (phLooksAllRound(i))
     {
         PhDepthMapLookup faceLookup = phPointShadowLookup(i, worldPos);
         if (!faceLookup.inside)
@@ -225,9 +381,38 @@ float phShadowFactor(int i, float3 worldPos, float NdotL)
 
 struct PhLightSample
 {
-    float3 L;         // surface -> light, normalized
+    float3 L;         // surface -> light, normalized; the middle of one with a size
     float3 radiance;  // colour * intensity * attenuation
+    // Of a surface light only: what each of its points sends, and phAreaSide.
+    float3 shine;
+    float side;
 };
+
+// phSampleLight's for a surface light.
+bool phSampleArea(int i, float3 worldPos, inout PhLightSample result)
+{
+    const PhAreaShape shape = phAreaOf(i, worldPos);
+    result.side = phAreaSide(shape);
+    if (result.side == 0.0)
+        return false;
+    // Windowed by how far its nearest point is. The square of the distance is in
+    // how large it looks.
+    const float3 off = shape.middle + phAreaNearest(shape, -shape.middle);
+    const float range = max(lightPositionRange[i].w, 1e-4);
+    const float ratio = dot(off, off) / (range * range);
+    const float window = saturate(1.0 - ratio * ratio);
+    if (window <= 0.0)
+        return false;
+    const float3 flux = phAreaFlux(shape, result.side);
+    const float much = length(flux);
+    if (much < 1e-7)
+        return false;
+    result.L = flux / much;
+    result.shine = lightColorIntensity[i].rgb *
+                   (lightColorIntensity[i].a * window * window);
+    result.radiance = result.shine * much;
+    return true;
+}
 
 // Resolve light `i` at `worldPos`. Returns false when it cannot reach the
 // point at all (outside its range, or behind a spot cone), so the caller can
@@ -236,8 +421,12 @@ bool phSampleLight(int i, float3 worldPos, out PhLightSample result)
 {
     result.L = float3(0.0, 1.0, 0.0);
     result.radiance = (float3)0.0;
+    result.shine = (float3)0.0;
+    result.side = 0.0;
 
     int kind = (int)lightDirectionKind[i].w;
+    if (phIsAreaLight(i))
+        return phSampleArea(i, worldPos, result);
     float attenuation = 1.0;
 
     if (kind == PH_LIGHT_DIRECTIONAL)
@@ -332,6 +521,36 @@ bool phSampleLight(int i, float3 worldPos, out PhLightSample result)
     result.radiance = lightColorIntensity[i].rgb * lightColorIntensity[i].a *
                       attenuation;
     return true;
+}
+
+// How much of a sampled light's radiance falls on a surface facing along `N`: the
+// cosine, or of a surface light, some of which may be below the horizon, what
+// comes to the same.
+float phFalling(int i, float3 worldPos, float3 N, PhLightSample light)
+{
+    if (!phIsAreaLight(i))
+        return max(dot(N, light.L), 0.0);
+    const float much = max(max(light.radiance.r, light.radiance.g), light.radiance.b);
+    const float each = max(max(light.shine.r, light.shine.g), light.shine.b);
+    if (much <= 0.0)
+        return 0.0;
+    return phAreaOnto(phAreaOf(i, worldPos), light.side, N) * each / much;
+}
+
+// Where the light is that a mirror facing along `N` shows the eye, or nearest to
+// it: for a highlight that is of the light's shape.
+float3 phHighlightWay(int i, float3 worldPos, float3 N, float3 V, PhLightSample light)
+{
+    if (!phIsAreaLight(i))
+        return light.L;
+    const PhAreaShape shape = phAreaOf(i, worldPos);
+    const float3 mirrored = reflect(-V, N);
+    const float towards = dot(mirrored, shape.facing);
+    float far = dot(shape.middle, shape.facing) / (abs(towards) > 1e-4 ? towards : 1e-4);
+    // Not the way of its plane: as far off along it as can be.
+    if (far <= 0.0)
+        far = 100.0 * length(shape.middle);
+    return normalize(shape.middle + phAreaNearest(shape, mirrored * far - shape.middle));
 }
 
 #endif // PH_LIGHTING_HLSLI

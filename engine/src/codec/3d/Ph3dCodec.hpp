@@ -189,19 +189,22 @@ struct Ph3dDecodeCamera {
 
 // A light at its node, shining along the forward axis a camera looks along.
 struct Ph3dDecodeLight {
-  enum class Kind : uint8_t { Directional, Point, Spot };
+  enum class Kind : uint8_t { Directional, Point, Spot, Rectangle, Disk };
   std::string name;
   Kind kind = Kind::Point;
   PhColor color = {1.0f, 1.0f, 1.0f, 1.0f};
   // What falls on a surface facing it, of which a white, matt one sends back a
   // pi'th each way: as it is of a directional one, else over the distance in
-  // metres squared.
+  // metres squared. Of a rectangle and a disk, from where they look small.
   float intensity = 1.0f;
   float range = 10.0f; // metres
   // From the axis to where the cone ends, and to where it begins to fade;
   // degrees.
   float spotAngle = 45.0f;
   float innerSpotAngle = 30.0f;
+  // Of a rectangle or disk, along the node's X and Y axes and before its scale;
+  // metres.
+  PhVector2f size = PhVector2f(1.0f, 1.0f);
   bool castShadows = false;
   // What the file knows it by, see Ph3dDecodeResult.
   std::string key;

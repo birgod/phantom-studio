@@ -244,6 +244,7 @@ float4 main(Input input) : SV_Target
 
     const float open = phAmbientOcclusion(input.worldPos);
     const float lamp = phLampOcclusion(open);
+    const float3 facet = phFacet(input.worldPos);
     float3 Lo = (float3)0.0;
     for (int i = 0; i < lightCount.x; ++i)
     {
@@ -251,15 +252,15 @@ float4 main(Input input) : SV_Target
         if (!phSampleLight(i, input.worldPos, light))
             continue;
 
-        float NdotL = max(dot(N, light.L), 0.0);
+        float NdotL = phFalling(i, input.worldPos, N, light);
         if (NdotL <= 0.0)
             continue;
 
-        float shadow = phShadowFactor(i, input.worldPos, NdotL);
+        float shadow = phShadowFactor(i, input.worldPos, NdotL, facet);
         if (shadow <= 0.0)
             continue;
 
-        float3 H = normalize(V + light.L);
+        float3 H = normalize(V + phHighlightWay(i, input.worldPos, N, V, light));
         float spec = pow(max(dot(N, H), 0.0), shininess) * specularStrength;
 
         Lo += (albedo + (float3)spec) * light.radiance * (NdotL * shadow * lamp);

@@ -37,6 +37,9 @@ constexpr float DIRECTION_LENGTH = 1.2f;
 constexpr float DIRECTION_HEAD = 0.14f;
 
 PhVector3f worldPos(const PhMatrix4f &m) { return {m(0, 3), m(1, 3), m(2, 3)}; }
+PhVector3f worldColumn(const PhMatrix4f &m, int col) {
+  return {m(0, col), m(1, col), m(2, col)};
+}
 PhVector3f worldAxis(const PhMatrix4f &m, int col) {
   return PhVector3f(m(0, col), m(1, col), m(2, col)).normalized();
 }
@@ -197,6 +200,22 @@ void buildSpotCone(const PhVector3f &origin, const PhVector3f &forward,
   batch.addLine(origin, rimWorld[maxIndex], GIZMO_WIDTH_PX, color);
 }
 
+// The surface of a rectangle or disk.
+void buildSurface(const PhVector3f &origin, const PhVector3f &across,
+                  const PhVector3f &up, bool round, const PhColor &color,
+                  PhPrimitiveBatch &batch) {
+  const int count = round ? RANGE_CIRCLE_SEGMENTS : 4;
+  const auto corner = [&](int i) -> PhVector3f {
+    if (!round)
+      return origin + across * (i % 4 == 0 || i % 4 == 3 ? 1.0f : -1.0f) +
+             up * (i % 4 < 2 ? 1.0f : -1.0f);
+    const float angle = i * 2.0f * std::numbers::pi_v<float> / count;
+    return origin + across * std::cos(angle) + up * std::sin(angle);
+  };
+  for (int i = 0; i < count; ++i)
+    batch.addLine(corner(i), corner(i + 1), GIZMO_WIDTH_PX, color);
+}
+
 } // namespace
 
 struct PhLightComponent3d::Impl {
@@ -209,6 +228,11 @@ struct PhLightComponent3d::Impl {
   // Spot light parameters
   float spotAngle = 45.0f;
   float innerSpotAngle = 30.0f;
+
+  // Rectangle and disk parameters
+  float areaWidth = 1.0f;
+  float areaHeight = 1.0f;
+  bool twoSided = false;
 
   // Shadows
   bool castShadows = false;
@@ -282,6 +306,36 @@ float PhLightComponent3d::innerSpotAngle() const {
   return _impl->innerSpotAngle;
 }
 
+void PhLightComponent3d::setAreaWidth(float width) {
+  if (_impl->areaWidth == width) {
+    return;
+  }
+  _impl->areaWidth = width;
+  notifyPropertyChanged("areaWidth");
+}
+
+float PhLightComponent3d::areaWidth() const { return _impl->areaWidth; }
+
+void PhLightComponent3d::setAreaHeight(float height) {
+  if (_impl->areaHeight == height) {
+    return;
+  }
+  _impl->areaHeight = height;
+  notifyPropertyChanged("areaHeight");
+}
+
+float PhLightComponent3d::areaHeight() const { return _impl->areaHeight; }
+
+void PhLightComponent3d::setTwoSided(bool twoSided) {
+  if (_impl->twoSided == twoSided) {
+    return;
+  }
+  _impl->twoSided = twoSided;
+  notifyPropertyChanged("twoSided");
+}
+
+bool PhLightComponent3d::twoSided() const { return _impl->twoSided; }
+
 void PhLightComponent3d::setCastShadows(bool castShadows) {
   if (_impl->castShadows == castShadows) {
     return;
@@ -325,6 +379,27 @@ bool PhLightComponent3d::getLightData(PhLightRenderData &out) const {
     const float inner = std::clamp(_impl->innerSpotAngle, 0.0f, outer);
     out.cosOuter = std::cos(outer * toRad);
     out.cosInner = std::cos(inner * toRad);
+    break;
+  }
+  case LightType::Rectangle:
+  case LightType::Disk: {
+    out.kind = _impl->lightType == LightType::Disk ? PhLightKind::Disk
+                                                   : PhLightKind::Rectangle;
+    if (_impl->range <= 0.0f)
+      return false;
+    out.range = _impl->range;
+    out.halfAcross =
+        worldColumn(world, 0) * (std::max(_impl->areaWidth, 0.0f) * 0.5f);
+    out.halfUp =
+        worldColumn(world, 1) * (std::max(_impl->areaHeight, 0.0f) * 0.5f);
+    out.twoSided = _impl->twoSided;
+    // Too narrow to have a way it faces.
+    constexpr float kLeastArea = 1e-6f;
+    if (!(phLightArea(out) > kLeastArea))
+      return false;
+    // Square to it, also where a parent's scale has leant it over.
+    const PhVector3f facing = out.halfAcross.cross(out.halfUp).normalized();
+    out.direction = facing.dot(out.direction) < 0.0f ? -facing : facing;
     break;
   }
   }
@@ -378,6 +453,18 @@ void PhLightComponent3d::renderGizmo(const PhEditorDrawContext &context) {
     buildSpotCone(origin, forward, _impl->range, _impl->spotAngle, context,
                   color);
     break;
+
+  case LightType::Rectangle:
+  case LightType::Disk: {
+    const float length = std::min(DIRECTION_LENGTH, _impl->range);
+    buildSurface(origin, worldColumn(world, 0) * (_impl->areaWidth * 0.5f),
+                 worldColumn(world, 1) * (_impl->areaHeight * 0.5f),
+                 _impl->lightType == LightType::Disk, color, context.batch);
+    buildDirection(origin, forward, right, up, length, color, context.batch);
+    if (_impl->twoSided)
+      buildDirection(origin, -forward, right, up, length, color, context.batch);
+    break;
+  }
   }
 }
 
@@ -402,7 +489,14 @@ bool PhLightComponent3d::pickRect(const PhRectPickContext &context) const {
 bool PhLightComponent3d::wantsDepthMap() const { return _impl->castShadows; }
 
 uint32_t PhLightComponent3d::depthMapCount() const {
-  return _impl->lightType == LightType::Point ? PH_POINT_SHADOW_FACES : 1u;
+  switch (_impl->lightType) {
+  case LightType::Point:
+  case LightType::Rectangle:
+  case LightType::Disk:
+    return PH_POINT_SHADOW_FACES;
+  default:
+    return 1u;
+  }
 }
 
 bool PhLightComponent3d::getDepthMapMatrix(const PhAABB &sceneBounds,
@@ -411,7 +505,7 @@ bool PhLightComponent3d::getDepthMapMatrix(const PhAABB &sceneBounds,
   PhLightRenderData data;
   if (!getLightData(data))
     return false;
-  if (data.kind == PhLightKind::Point)
+  if (data.kind == PhLightKind::Point || phIsAreaLight(data.kind))
     return phPointLightViewProjection(data, index, out);
   return phLightViewProjection(data, sceneBounds, out);
 }
@@ -431,6 +525,8 @@ PH_REGISTRATION {
       .value("Directional", PhLightComponent3d::LightType::Directional)
       .value("Point", PhLightComponent3d::LightType::Point)
       .value("Spot", PhLightComponent3d::LightType::Spot)
+      .value("Rectangle", PhLightComponent3d::LightType::Rectangle)
+      .value("Disk", PhLightComponent3d::LightType::Disk)
       .endEnum()
       .property("lightType", &PhLightComponent3d::lightType,
                 &PhLightComponent3d::setLightType)
@@ -449,6 +545,20 @@ PH_REGISTRATION {
       .property("innerSpotAngle", &PhLightComponent3d::innerSpotAngle,
                 &PhLightComponent3d::setInnerSpotAngle)
       .meta(PhMeta::Unit, "deg")
+      .property("areaWidth", &PhLightComponent3d::areaWidth,
+                &PhLightComponent3d::setAreaWidth)
+      .meta(PhMeta::Unit, "m")
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Description, "How wide a rectangle or disk light is")
+      .property("areaHeight", &PhLightComponent3d::areaHeight,
+                &PhLightComponent3d::setAreaHeight)
+      .meta(PhMeta::Unit, "m")
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Description, "How high a rectangle or disk light is")
+      .property("twoSided", &PhLightComponent3d::twoSided,
+                &PhLightComponent3d::setTwoSided)
+      .meta(PhMeta::Description,
+            "Whether a rectangle or disk light shines from its back too")
       .property("castShadows", &PhLightComponent3d::castShadows,
                 &PhLightComponent3d::setCastShadows);
 }

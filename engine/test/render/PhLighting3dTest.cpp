@@ -90,6 +90,43 @@ TEST(PhLighting3dTest, SpotConeConvertsToCosines) {
   EXPECT_NEAR(data.cosInner, data.cosOuter, 1e-4f);
 }
 
+// Its size is under the node's scale, and the way it shines is square to it.
+TEST(PhLighting3dTest, AreaLightsTakeTheirSurfaceFromTheNode) {
+  PhScene3d scene;
+  auto *node = scene.createNode("Panel");
+  node->transform().setScale(PhVector3f(2.0f, 1.0f, 5.0f));
+  node->transform().setRotation(
+      PhQuaternionf(PhVector3f::UnitY(), std::numbers::pi_v<float> / 2.0f));
+  auto *light = addLight(node, PhLightComponent3d::LightType::Rectangle);
+  light->setAreaWidth(3.0f);
+  light->setAreaHeight(0.5f);
+  light->setTwoSided(true);
+
+  PhLightRenderData data;
+  ASSERT_TRUE(light->getLightData(data));
+  EXPECT_EQ(data.kind, PhLightKind::Rectangle);
+  EXPECT_TRUE(data.twoSided);
+  EXPECT_NEAR(data.direction.x(), 1.0f, 1e-4f);
+  EXPECT_NEAR(data.halfAcross.norm(), 3.0f, 1e-4f);
+  EXPECT_NEAR(data.halfAcross.dot(data.direction), 0.0f, 1e-4f);
+  EXPECT_NEAR(data.halfUp.y(), 0.25f, 1e-4f);
+  EXPECT_NEAR(phLightArea(data), 3.0f, 1e-4f);
+
+  light->setLightType(PhLightComponent3d::LightType::Disk);
+  ASSERT_TRUE(light->getLightData(data));
+  EXPECT_EQ(data.kind, PhLightKind::Disk);
+  EXPECT_NEAR(phLightArea(data), 3.0f * std::numbers::pi_v<float> / 4.0f,
+              1e-4f);
+  EXPECT_NEAR(phLightRim(data), 3.0f, 1e-4f);
+  // It has a map of every way from it, a point light's.
+  EXPECT_EQ(light->depthMapCount(), PH_POINT_SHADOW_FACES);
+  PhMatrix4f view;
+  EXPECT_TRUE(light->getDepthMapMatrix(PhAABB(), 5, view));
+
+  light->setAreaHeight(0.0f);
+  EXPECT_FALSE(light->getLightData(data));
+}
+
 TEST(PhLighting3dTest, ContributesNothingWhenItCannotLight) {
   PhScene3d scene;
   auto *node = scene.createNode("Dark");
@@ -160,6 +197,10 @@ TEST(PhLighting3dTest, LightTypeIsExposedAsAnEnum) {
             static_cast<int64_t>(PhLightComponent3d::LightType::Point));
   EXPECT_EQ(enumInfo->fromString("Spot"),
             static_cast<int64_t>(PhLightComponent3d::LightType::Spot));
+  EXPECT_EQ(enumInfo->fromString("Rectangle"),
+            static_cast<int64_t>(PhLightComponent3d::LightType::Rectangle));
+  EXPECT_EQ(enumInfo->fromString("Disk"),
+            static_cast<int64_t>(PhLightComponent3d::LightType::Disk));
 }
 
 // ============================================================================
@@ -194,6 +235,26 @@ TEST(PhLighting3dTest, PacksLightsIntoUniformBlock) {
   EXPECT_FLOAT_EQ(block.colorIntensity[0][3], 4.0f);
   EXPECT_FLOAT_EQ(block.spot[0][0], 0.5f);
   EXPECT_FLOAT_EQ(block.spot[0][1], 0.9f);
+}
+
+// Each point of a surface has its share of the intensity.
+TEST(PhLighting3dTest, PacksTheSurfaceOfAnAreaLight) {
+  PhFrameLighting lighting;
+  PhLightRenderData panel;
+  panel.kind = PhLightKind::Rectangle;
+  panel.direction = PhVector3f(0.0f, -1.0f, 0.0f);
+  panel.halfAcross = PhVector3f(2.0f, 0.0f, 0.0f);
+  panel.halfUp = PhVector3f(0.0f, 0.0f, 1.5f);
+  panel.intensity = 24.0f;
+  panel.twoSided = true;
+  lighting.lights.push_back(panel);
+  PhLightUniformBlock block{};
+  phPackLighting(&lighting, block);
+  EXPECT_FLOAT_EQ(block.colorIntensity[0][3], 2.0f);
+  EXPECT_FLOAT_EQ(block.spot[0][0], 1.0f);
+  EXPECT_FLOAT_EQ(block.spot[0][1], 2.5f);
+  EXPECT_FLOAT_EQ(block.frustum[0][0], 2.0f);
+  EXPECT_FLOAT_EQ(block.frustum[0][6], 1.5f);
 }
 
 TEST(PhLighting3dTest, PackingCapsAtMaxLights) {

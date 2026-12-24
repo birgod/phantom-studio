@@ -8,7 +8,9 @@
 
 class PH_API PhLightComponent3d : public PhLightSource3d {
 public:
-  enum class LightType { Directional, Point, Spot };
+  // The last two are flat surfaces about the node, across its X and Y axes:
+  // soft light, and a highlight of their shape on what is glossy.
+  enum class LightType { Directional, Point, Spot, Rectangle, Disk };
 
 private:
   struct Impl;
@@ -41,6 +43,18 @@ public:
   void setInnerSpotAngle(float angle);
   float innerSpotAngle() const;
 
+  // Of a rectangle or disk, in metres before the node's scale. A disk of two
+  // sizes is an ellipse.
+  void setAreaWidth(float width);
+  float areaWidth() const;
+
+  void setAreaHeight(float height);
+  float areaHeight() const;
+
+  // Whether it shines from its back too.
+  void setTwoSided(bool twoSided);
+  bool twoSided() const;
+
   void setCastShadows(bool castShadows);
   bool castShadows() const;
 
@@ -51,7 +65,7 @@ public:
                          PhMatrix4f &out) const override;
 
   // Editor visualization. The marker is always drawn; what the light covers
-  // (range, cone, direction) appears only while it is selected.
+  // (range, cone, surface, direction) appears only while it is selected.
   void renderGizmo(const PhEditorDrawContext &context) override;
 
   // Selectable by clicking its marker, which is measured in screen pixels

@@ -139,12 +139,16 @@ std::shared_ptr<PhLightComponent3d> makeLight(const Ph3dDecodeLight &from) {
   auto light = std::make_shared<PhLightComponent3d>();
   light->setLightType(from.kind == Kind::Directional ? Type::Directional
                       : from.kind == Kind::Spot      ? Type::Spot
+                      : from.kind == Kind::Rectangle ? Type::Rectangle
+                      : from.kind == Kind::Disk      ? Type::Disk
                                                      : Type::Point);
   light->setColor(from.color);
   light->setIntensity(from.intensity);
   light->setRange(from.range);
   light->setSpotAngle(from.spotAngle);
   light->setInnerSpotAngle(from.innerSpotAngle);
+  light->setAreaWidth(from.size.x());
+  light->setAreaHeight(from.size.y());
   light->setCastShadows(from.castShadows);
   return light;
 }

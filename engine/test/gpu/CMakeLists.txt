@@ -39,6 +39,19 @@ set_target_properties(PhLightingRenderTest PROPERTIES
 # Holds its own GPU device: one render test at a time (see the top).
 ph_gtest_discover_tests(PhLightingRenderTest PROPERTIES ${PH_GPU_TEST})
 
+add_executable(PhAreaLightRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhAreaLightRenderTest.cpp)
+
+target_link_libraries(PhAreaLightRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhAreaLightRenderTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+# Holds its own GPU device: one render test at a time (see the top).
+ph_gtest_discover_tests(PhAreaLightRenderTest PROPERTIES ${PH_GPU_TEST})
+
 add_executable(PhLightGizmoRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhLightGizmoRenderTest.cpp)
 
 target_link_libraries(PhLightGizmoRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)

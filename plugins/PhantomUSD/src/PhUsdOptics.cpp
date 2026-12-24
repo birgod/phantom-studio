@@ -81,9 +81,15 @@ std::optional<Ph3dDecodeLight> phUsdLight(const UsdPrim &prim, UsdTimeCode time,
   // looks like from afar.
   double surface = 1.0;
   double seen = 1.0;
-  // One flat face, dimmer the more it is seen from the side.
-  bool flat = false;
   Ph3dDecodeLight light;
+  // One flat face, dimmer the more it is seen from the side.
+  const auto flat = [&](Kind kind, double width, double height) {
+    light.kind = kind;
+    light.size = PhVector2f(static_cast<float>(width * frame.scale()),
+                            static_cast<float>(height * frame.scale()));
+    surface = seen = width * along(0) * height * along(1) *
+                     (kind == Kind::Disk ? kPi / 4.0 : 1.0);
+  };
   if (const UsdLuxDistantLight distant(prim); distant) {
     light.kind = Kind::Directional;
     const double angle = std::clamp(
@@ -109,13 +115,11 @@ std::optional<Ph3dDecodeLight> phUsdLight(const UsdPrim &prim, UsdTimeCode time,
     seen = 2.0 * radius * length;
     surface = kPi * seen;
   } else if (const UsdLuxRectLight rect(prim); rect) {
-    surface = seen = numberOf(rect.GetWidthAttr(), time) * along(0) *
-                     numberOf(rect.GetHeightAttr(), time) * along(1);
-    flat = true;
+    flat(Kind::Rectangle, numberOf(rect.GetWidthAttr(), time),
+         numberOf(rect.GetHeightAttr(), time));
   } else if (const UsdLuxDiskLight disk(prim); disk) {
-    const double radius = numberOf(disk.GetRadiusAttr(), time);
-    surface = seen = kPi * radius * radius * along(0) * along(1);
-    flat = true;
+    const double across = 2.0 * numberOf(disk.GetRadiusAttr(), time);
+    flat(Kind::Disk, across, across);
   } else {
     return std::nullopt;
   }
@@ -154,17 +158,15 @@ std::optional<Ph3dDecodeLight> phUsdLight(const UsdPrim &prim, UsdTimeCode time,
         valueOf(shaping.GetShapingConeSoftnessAttr(), time, softness), 0.0f,
         1.0f);
   }
-  // A flat light is close to a cone as wide as can be that fades all the way
-  // from its middle.
+  // Only a light without a size has a cone.
   constexpr float kWidest = 89.9f;
-  if (light.kind == Kind::Point && (cone < 90.0f || flat)) {
+  if (light.kind != Kind::Directional && cone < 90.0f) {
     light.kind = Kind::Spot;
     light.spotAngle = std::clamp(cone, 0.1f, kWidest);
-    light.innerSpotAngle =
-        flat && cone >= 90.0f ? 0.0f : light.spotAngle * (1.0f - softness);
+    light.innerSpotAngle = light.spotAngle * (1.0f - softness);
   }
 
-  // A cone as wide as a flat light's has no one map of its shadows.
+  // The widest cones have no one map of their shadows.
   light.castShadows = light.kind != Kind::Spot || light.spotAngle < 80.0f;
   if (prim.HasAPI<UsdLuxShadowAPI>())
     light.castShadows &=

@@ -6111,6 +6111,8 @@ type Scene3d.LensEffectsComponent3d : PostEffect3d
   property vignetteSoftness: float
 type Scene3d.LightComponent3d : LightSource3d
   constructor()
+  property areaHeight: float [m]
+  property areaWidth: float [m]
   property castShadows: bool
   property color: Color
   property innerSpotAngle: float [deg]
@@ -6118,6 +6120,7 @@ type Scene3d.LightComponent3d : LightSource3d
   property lightType: LightType
   property range: float
   property spotAngle: float [deg]
+  property twoSided: bool
 type Scene3d.LightSource3d : Component3d [abstract]
 type Scene3d.LookAtComponent3d : Component3d
   constructor()
@@ -7753,7 +7756,7 @@ enum LayoutPack: Start=0 Center=1 End=2 SpaceBetween=3
 enum LensDistortion: None=0 BrownConrady=1 InverseBrownConrady=2 KannalaBrandt4=3
 enum LensModel: Radial2=0 Radial3=1 Rational=2 Fisheye=3
 enum LidarInput: Network=0 Capture=1
-enum LightType: Directional=0 Point=1 Spot=2
+enum LightType: Directional=0 Point=1 Spot=2 Rectangle=3 Disk=4
 enum ListCombination: Join=0 Interleave=1 Pair=2 Union=3 Intersection=4 Difference=5
 enum ListEdit: Set=0 Insert=1 Append=2 Remove=3
 enum ListFormulaResult: Map=0 Keep=1

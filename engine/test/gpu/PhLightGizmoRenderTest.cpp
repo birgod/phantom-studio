@@ -374,8 +374,11 @@ TEST_F(PhLightGizmoRender, MarkerKeepsItsSizeOnScreen) {
 TEST_F(PhLightGizmoRender, RangeShapesAppearOnlyWhenSelected) {
   for (auto type : {PhLightComponent3d::LightType::Point,
                     PhLightComponent3d::LightType::Spot,
-                    PhLightComponent3d::LightType::Directional}) {
+                    PhLightComponent3d::LightType::Directional,
+                    PhLightComponent3d::LightType::Rectangle,
+                    PhLightComponent3d::LightType::Disk}) {
     GizmoSceneFixture fixture(type);
+    fixture.light->setAreaWidth(3.0f);
 
     GizmoImage plain;
     if (!renderGizmo(fixture.scene, nullptr, plain))

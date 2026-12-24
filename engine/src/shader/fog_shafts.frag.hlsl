@@ -49,9 +49,8 @@ static const int kSteps = 16;
 // One tap: the smoothing blurs its edge.
 bool shines(int i, float3 world)
 {
-    const int kind = (int)lightDirectionKind[i].w;
     PhDepthMapLookup lookup;
-    if (kind == PH_LIGHT_POINT || kind == PH_LIGHT_PANORAMIC)
+    if (phLooksAllRound(i))
         lookup = phPointShadowLookup(i, world);
     else
         lookup = phDepthMapProject(lightShadowViewProjection[i], world, lightShadowTile[i].xyz);
@@ -89,8 +88,8 @@ float4 main(Input input) : SV_Target
             // No further than it reaches.
             const float3 away = lightPositionRange[i].xyz - ray.from;
             const float nearest = dot(away, ray.way);
-            const float reach = lightPositionRange[i].w * lightPositionRange[i].w
-                              - (dot(away, away) - nearest * nearest);
+            const float furthest = phAllRoundReach(i);
+            const float reach = furthest * furthest - (dot(away, away) - nearest * nearest);
             if (reach <= 0.0)
                 continue;
             from = max(from, nearest - sqrt(reach));
