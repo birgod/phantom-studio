@@ -14,6 +14,7 @@ class PhNode3d;
 class PhParticleGraphResource;
 class PhParticleResource;
 class PhSceneContainer3dResource;
+class PhSolidGraphResource;
 
 // Offscreen preview of a 3D scene container file (glb/gltf/fbx/obj): loads the
 // file into a private container, instantiates its node hierarchy in a
@@ -61,6 +62,9 @@ public:
   // What a particle graph makes of plain particles that would stay where they
   // are born, in a ball a metre wide. The same otherwise.
   bool openParticleGraph(std::shared_ptr<PhParticleGraphResource> graph);
+  // Preview the shape of a solid graph, in a box two metres wide. It is there
+  // from the first render on that the graph has a shader for.
+  bool openSolid(std::shared_ptr<PhSolidGraphResource> graph);
   bool isOpen() const;
   void close();
 
@@ -77,8 +81,9 @@ public:
   // The moment that says most in one picture: a clip's start, and particles
   // once the first are about to die.
   double stillTime() const;
-  // Pose the model `seconds` into the clip and bend its skins, or bring the
-  // particles to that long after they began.
+  // Pose the model `seconds` into the clip and bend its skins, bring the
+  // particles to that long after they began, or have a solid's graph read that
+  // time.
   void setTime(double seconds);
 
   // Render the current view into a size x size RGBA frame (null on failure).

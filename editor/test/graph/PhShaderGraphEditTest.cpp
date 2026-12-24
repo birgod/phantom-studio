@@ -148,6 +148,11 @@ protected:
   const char *assetType() const override { return "ParticleGraphResource"; }
 };
 
+class PhSolidGraphEditTest : public PhShaderGraphEditTest {
+protected:
+  const char *assetType() const override { return "SolidGraphResource"; }
+};
+
 } // namespace
 
 TEST_F(PhShaderGraphEditTest, OffersOnlyTheNodesOfAShader) {
@@ -489,6 +494,25 @@ TEST_F(PhLayerShaderEditTest, AnExportTakesItsShaderAndNotThePlugin) {
       std::ranges::count(report.plugins, "ShaderGraph", &PhExportPlugin::id),
       0);
   engine.closeProject();
+}
+
+TEST_F(PhSolidGraphEditTest, ShowsTheShapeAndTurnsIt) {
+  auto *view = qobject_cast<PhShaderGraphView *>(model.shaderView());
+  ASSERT_NE(view, nullptr);
+  ASSERT_TRUE(eventually([&] { return !view->source().isEmpty(); }))
+      << graph->status().message;
+  EXPECT_TRUE(model.nodeCatalog().contains("ShaderSolidSphereNode"));
+  EXPECT_FALSE(model.nodeCatalog().contains("ShaderSurfaceNode"));
+  EXPECT_TRUE(view->turns());
+  EXPECT_EQ(view->aspect(), 1.0);
+  QString before = view->source();
+  view->rotate(20.0, 0.0);
+  EXPECT_NE(view->source(), before);
+
+  before = view->source();
+  model.setNodeProperty(node("ShaderSolidSphereNode").value("id").toString(),
+                        "radius", 0.8);
+  EXPECT_TRUE(eventually([&] { return view->source() != before; }));
 }
 
 // The canvas follows the graph by a timer, which runs in an application.

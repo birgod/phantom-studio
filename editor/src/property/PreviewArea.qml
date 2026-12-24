@@ -18,11 +18,12 @@ Rectangle {
 
     function viewerFor(kind) {
         // Anything framed by a 3D camera orbits: a container file, a single
-        // mesh inside one, a material on its preview shape, a clip on its model
-        // and an emitter's particles are the same viewer, seen from a
+        // mesh inside one, a material on its preview shape, a clip on its model,
+        // a solid and an emitter's particles are the same viewer, seen from a
         // different session.
         if (kind === "scene3d" || kind === "mesh" || kind === "material"
-                || kind === "animation" || kind === "particles")
+                || kind === "animation" || kind === "particles"
+                || kind === "solid")
             return orbitViewer
         if (kind === "video")
             return videoViewer

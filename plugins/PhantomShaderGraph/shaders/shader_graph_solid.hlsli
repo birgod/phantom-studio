@@ -65,6 +65,124 @@ float phSolidBox(float3 p, float3 size, float rounding)
     return length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0) - r;
 }
 
+// Upright, `height` from end to end with its round ends.
+float phSolidCapsule(float3 p, float height, float radius)
+{
+    const float straight = max(height * 0.5 - radius, 0.0);
+    p.y -= clamp(p.y, -straight, straight);
+    return length(p) - radius;
+}
+
+// Upright.
+float phSolidCylinder(float3 p, float height, float radius, float rounding)
+{
+    const float halfway = max(height, 0.0) * 0.5;
+    const float r = clamp(rounding, 0.0, min(max(radius, 0.0), halfway));
+    const float2 q = float2(length(p.xz) - radius, abs(p.y) - halfway) + r;
+    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+}
+
+// Lying flat: `radius` to the middle of the ring, which is `thickness` thick.
+float phSolidTorus(float3 p, float radius, float thickness)
+{
+    return length(float2(length(p.xz) - radius, p.y)) - thickness * 0.5;
+}
+
+// All that is below a level, `up` being its way out.
+float phSolidPlane(float3 p, float3 up, float height)
+{
+    return dot(p, phGraphNormalize(up, float3(0.0, 1.0, 0.0))) - height;
+}
+
+// A sheet that winds through all of space and parts it in two, the same again
+// every `size`.
+float phSolidGyroid(float3 p, float size, float thickness)
+{
+    const float k = 6.28318531 / max(size, 1e-4);
+    const float3 q = p * k;
+    // It changes by no more than the root of 3 along q.
+    const float sheet = abs(dot(sin(q), cos(q.yzx))) / (k * 1.7320508);
+    return sheet - thickness * 0.5;
+}
+
+// The Mandelbulb: the distance (x), and how near its middle a place came on its
+// way out (y, 0 to 1), to colour it by.
+float2 phSolidBulb(float3 p, float radius, float power, float detail)
+{
+    const float scale = max(radius, 1e-4);
+    const float n = clamp(power, 3.0, 16.0);
+    p /= scale;
+    // Nothing of it is further out than this, and what is estimated below is
+    // too much far from it.
+    const float reach = pow(2.0, 1.0 / (n - 1.0));
+    const float away = length(p);
+    if (away > reach + 0.25)
+        return float2((away - reach) * scale, 1.0);
+    float3 z = p;
+    float slope = 1.0;
+    float r = max(away, 1e-6);
+    float nearest = r;
+    const int turns = (int)clamp(detail, 1.0, 16.0);
+    for (int i = 0; i < turns && r < 2.0; ++i)
+    {
+        const float up = acos(clamp(z.y / r, -1.0, 1.0)) * n;
+        const float around = atan2(z.z, z.x) * n;
+        slope = pow(r, n - 1.0) * n * slope + 1.0;
+        z = pow(r, n) * float3(sin(up) * cos(around), cos(up),
+                               sin(up) * sin(around)) + p;
+        r = max(length(z), 1e-6);
+        nearest = min(nearest, r);
+    }
+    return float2(0.5 * log(r) * r / slope * scale, saturate(nearest));
+}
+
+// ── Where a shape is asked about ─────────────────────────────────────────────
+
+// Turned back by degrees round an axis. Angles are as the editor shows a
+// node's.
+float3 phSolidUnturnX(float3 p, float degrees)
+{
+    float s, c;
+    sincos(radians(degrees), s, c);
+    return float3(p.x, c * p.y + s * p.z, c * p.z - s * p.y);
+}
+float3 phSolidUnturnY(float3 p, float degrees)
+{
+    float s, c;
+    sincos(radians(degrees), s, c);
+    return float3(c * p.x - s * p.z, p.y, s * p.x + c * p.z);
+}
+float3 phSolidUnturnZ(float3 p, float degrees)
+{
+    float s, c;
+    sincos(radians(degrees), s, c);
+    return float3(c * p.x + s * p.y, c * p.y - s * p.x, p.z);
+}
+
+float3 phSolidUnplace(float3 p, float3 move, float3 turn, float scale)
+{
+    p = phSolidUnturnY(p - move, turn.y);
+    p = phSolidUnturnZ(phSolidUnturnX(p, turn.x), turn.z);
+    return p / max(scale, 1e-4);
+}
+
+// Which copy a place is of, along one axis, counted from 0 where there are
+// `count` of them, and from the middle where they go on for ever.
+float phSolidCopy(float p, float spacing, float count)
+{
+    if (spacing <= 0.0)
+        return 0.0;
+    if (count < 0.5)
+        return round(p / spacing);
+    return clamp(round(p / spacing + (count - 1.0) * 0.5), 0.0, count - 1.0);
+}
+float phSolidInCopy(float p, float copy, float spacing, float count)
+{
+    if (spacing <= 0.0)
+        return p;
+    return p - (copy - (count < 0.5 ? 0.0 : (count - 1.0) * 0.5)) * spacing;
+}
+
 // ── One with another ─────────────────────────────────────────────────────────
 
 // Both, the distance (x) and how much of b is there (y). Where they are within

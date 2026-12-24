@@ -15,12 +15,14 @@ class PhLayerShaderResource;
 class PhMaterial3dPreview;
 class PhParticleGraphResource;
 class PhScene3dPreview;
+class PhSolidGraphResource;
 struct PhShaderGraphProgram;
 
 // What the shader graph a canvas shows looks like as it is edited -- a material
-// of it on a ball, a layer with it over a picture, or particles that go by it
-// -- drawn again each time it compiles, and what is wrong with the graph as a
-// whole when it does not. What is wrong at a node, the node says.
+// of it on a ball, a layer with it over a picture, particles that go by it, or
+// the solid it is -- drawn again each time it compiles, and what is wrong with
+// the graph as a whole when it does not. What is wrong at a node, the node
+// says.
 class PH_EDITOR_API PhShaderGraphView : public QObject {
   Q_OBJECT
   // Whether the canvas shows a shader graph.
@@ -29,7 +31,7 @@ class PH_EDITOR_API PhShaderGraphView : public QObject {
   Q_PROPERTY(QString source READ source NOTIFY changed)
   // How many times as wide as high it is.
   Q_PROPERTY(qreal aspect READ aspect NOTIFY changed)
-  // Whether it can be turned: a ball and particles, not a layer.
+  // Whether it can be turned: all but a layer.
   Q_PROPERTY(bool turns READ turns NOTIFY changed)
   // Empty while it compiles.
   Q_PROPERTY(QString problem READ problem NOTIFY changed)
@@ -47,7 +49,7 @@ public:
   bool available() const { return _graph != nullptr; }
   const QString &source() const { return _source; }
   qreal aspect() const { return _aspect; }
-  bool turns() const { return _material || _particleGraph; }
+  bool turns() const { return _material || _particleGraph || _solidGraph; }
   const QString &problem() const { return _problem; }
 
   // Turns it, by pixels dragged.
@@ -67,9 +69,10 @@ private:
   // Of a layer's.
   std::shared_ptr<PhLayerShaderResource> _layerShader;
   std::unique_ptr<PhLayerShaderPreview> _layer;
-  // Of particles'.
+  // Of particles', or a solid's.
   std::shared_ptr<PhParticleGraphResource> _particleGraph;
-  std::unique_ptr<PhScene3dPreview> _particles;
+  std::shared_ptr<PhSolidGraphResource> _solidGraph;
+  std::unique_ptr<PhScene3dPreview> _space;
   QElapsedTimer _sinceOpened;
   // The one drawn last.
   std::shared_ptr<const PhShaderGraphProgram> _drawn;

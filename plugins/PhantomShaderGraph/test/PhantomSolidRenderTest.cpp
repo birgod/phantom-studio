@@ -9,6 +9,7 @@
 #include <resource/graph/PhSolidGraphResource.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
+#include <scene/3d/PhScene3dPreview.hpp>
 #include <scene/3d/PhScene3dRenderer.hpp>
 #include <scene/3d/components/PhAmbientOcclusionComponent3d.hpp>
 #include <scene/3d/components/PhCameraComponent3d.hpp>
@@ -331,6 +332,25 @@ TEST_F(PhSolidRender, ItsShadowIsDrawnAgainWhenItChanges) {
   EXPECT_TRUE(changes([&] { compileBall(); }));
   solid.setCastShadows(false);
   EXPECT_EQ(solid.depthSignature(), 0u);
+}
+
+// In the middle of its asset's picture, with nothing round it.
+TEST_F(PhSolidRender, HasAPreview) {
+  compileBall();
+  PhScene3dPreview preview;
+  ASSERT_TRUE(preview.openSolid(graph));
+  const auto image = preview.render(64);
+  ASSERT_TRUE(image && image->isValid());
+  const auto alphaAt = [&](int x, int y) {
+    return image->data()[(size_t(y) * image->width() + x) * 4 + 3];
+  };
+  EXPECT_EQ(alphaAt(32, 32), 255);
+  EXPECT_EQ(alphaAt(2, 2), 0);
+  int covered = 0;
+  for (int y = 0; y < 64; ++y)
+    for (int x = 0; x < 64; ++x)
+      covered += alphaAt(x, y) > 127;
+  EXPECT_GT(covered, 64 * 64 / 5);
 }
 
 TEST_F(PhSolidRender, IsPickedByItsBox) {

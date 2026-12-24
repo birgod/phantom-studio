@@ -12,6 +12,7 @@
 #include "resource/PhResourceServer.hpp"
 #include "resource/animation/PhAnimationClipResource.hpp"
 #include "resource/graph/PhParticleGraphResource.hpp"
+#include "resource/graph/PhSolidGraphResource.hpp"
 #include "resource/particle/PhParticleResource.hpp"
 #include "resource/texture/PhTextureResource.hpp"
 #include "scene/3d/PhNode3d.hpp"
@@ -26,6 +27,7 @@
 #include "scene/3d/components/PhMeshModifierComponents3d.hpp"
 #include "scene/3d/components/PhMeshRendererComponent3d.hpp"
 #include "scene/3d/components/PhParticleComponent3d.hpp"
+#include "scene/3d/components/PhSolidComponent3d.hpp"
 #include "scene/PhDropServer.hpp"
 #include "scene/PhSceneRuntime.hpp"
 
@@ -104,6 +106,11 @@ void expandWorldBounds(PhNode3d *node, PhAABB &out) {
       out.expand(PhVector3f(p(0), p(1), p(2)));
     }
   }
+  for (const auto *solid : node->getComponents<PhSolidComponent3d>())
+    if (const PhAABB box = solid->worldBox(); box.isValid()) {
+      out.expand(box.min);
+      out.expand(box.max);
+    }
   for (auto *child : node->children())
     expandWorldBounds(child, out);
 }
@@ -136,6 +143,7 @@ struct PhScene3dPreview::Impl {
   // What sends the particles out when they are open, and what of.
   PhParticleComponent3d *emitter = nullptr;
   std::shared_ptr<PhParticleResource> particles;
+  bool isSolid = false; // it is a solid's that is open
   PhPreviewOrbit3d orbit;
   PhScene3dRenderer renderer;
 
@@ -373,6 +381,24 @@ bool PhScene3dPreview::openParticleGraph(
   return openParticles(std::move(particles));
 }
 
+bool PhScene3dPreview::openSolid(std::shared_ptr<PhSolidGraphResource> graph) {
+  close();
+  if (!graph)
+    return false;
+  auto scene = std::make_unique<PhScene3d>();
+  auto solid = std::make_shared<PhSolidComponent3d>();
+  solid->setGraph(PhRef<PhSolidGraphResource>(std::move(graph)));
+  scene->rootNode()->createChild("PreviewSolid")->addComponent(solid);
+  // On the middle of its box: a shape seldom fills that.
+  PhAABB middle;
+  middle.expand(solid->size() * -0.3f);
+  middle.expand(solid->size() * 0.3f);
+  _impl->frame(middle, kHomeDirection, _impl->addCamera(*scene));
+  _impl->scene = std::move(scene);
+  _impl->isSolid = true;
+  return true;
+}
+
 bool PhScene3dPreview::isOpen() const { return _impl->scene != nullptr; }
 
 void PhScene3dPreview::close() {
@@ -380,6 +406,7 @@ void PhScene3dPreview::close() {
   _impl->animation = nullptr;
   _impl->emitter = nullptr;
   _impl->particles.reset();
+  _impl->isSolid = false;
   _impl->scene.reset();
   _impl->container.reset();
 }
@@ -421,6 +448,11 @@ void PhScene3dPreview::setTime(double seconds) {
     _impl->animation->setTime(seconds);
     _impl->animation->evaluateNow();
     // Nothing ticks this scene: skins bend where a step would bend them.
+    _impl->scene->advanceContent(seconds);
+    return;
+  }
+  if (_impl->isSolid) {
+    std::lock_guard lock(PhSceneRuntime::gpuRenderMutex());
     _impl->scene->advanceContent(seconds);
     return;
   }

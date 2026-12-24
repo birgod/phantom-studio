@@ -98,6 +98,7 @@
 #include <resource/control/PhVariablesResource.hpp>
 #include <resource/device/PhControlDeviceResource.hpp>
 #include <resource/graph/PhParticleGraphResource.hpp>
+#include <resource/graph/PhSolidGraphResource.hpp>
 #include <resource/particle/PhParticleResource.hpp>
 #include <resource/script/PhScriptResource.hpp>
 #include <resource/texture/PhPaintMaskResource.hpp>
@@ -1664,8 +1665,9 @@ void PhPropertyModel::updatePreview() {
       }
     }
     // An emitter's follows its edits too: the moment on show, worked out again
-    // as edited. A playing one takes the edit with its next step.
-    if (kind == QStringLiteral("particles") && !_animationPlaying) {
+    // as edited. A playing one takes the edit with its next step. And a solid.
+    if ((kind == QStringLiteral("particles") && !_animationPlaying) ||
+        kind == QStringLiteral("solid")) {
       _previewAssetPath = assetPath;
       _previewKind = kind;
       _previewInfo = info;
@@ -1981,6 +1983,13 @@ PhScene3dPreview *PhPropertyModel::orbitSession() {
       return nullptr;
     }
     _animationPosition = preview->stillTime();
+  } else if (_previewKind == QStringLiteral("solid")) {
+    auto graph = std::dynamic_pointer_cast<PhSolidGraphResource>(_resource);
+    if (!graph)
+      return nullptr;
+    graph->load();
+    if (!preview->openSolid(std::move(graph)))
+      return nullptr;
   } else {
     return nullptr;
   }
