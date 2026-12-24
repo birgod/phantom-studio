@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <format>
 #include <utility>
+#include <vector>
 
 struct PhSvgResource::Impl {
   PhSnapshot<Drawing> drawing;
@@ -80,9 +81,10 @@ void PhSvgResource::onLoad() {
     read = PhSvg::read(file.readAll());
   }
   std::shared_ptr<Drawing> drawing;
-  if (read.picture) {
+  if (read.document) {
     drawing = std::make_shared<Drawing>();
-    drawing->picture = *read.picture;
+    drawing->document = read.document;
+    drawing->picture = read.document->picture();
     drawing->surface = drawing->picture.surface();
   }
   _impl->drawing.set(drawing);
@@ -90,13 +92,12 @@ void PhSvgResource::onLoad() {
     if (!_impl->sourcePath.empty())
       PH_LOG_ERROR("{}: {}", _impl->sourcePath, read.error);
     _impl->status.error(read.error);
-  } else if (!read.leftOut.empty()) {
+  } else if (!read.leftOut.empty() || !read.notInPicture.empty()) {
+    std::vector<std::string> all = read.leftOut;
+    all.insert(all.end(), read.notInPicture.begin(), read.notInPicture.end());
     std::string list;
-    for (size_t i = 0; i < read.leftOut.size(); ++i)
-      list += (i == 0                         ? ""
-               : i + 1 == read.leftOut.size() ? " and "
-                                              : ", ") +
-              read.leftOut[i];
+    for (size_t i = 0; i < all.size(); ++i)
+      list += (i == 0 ? "" : i + 1 == all.size() ? " and " : ", ") + all[i];
     const bool text = (std::ranges::count(read.leftOut, "text") > 0);
     _impl->status.warning(std::format(
         "Not shown of the file: {}.{}", list,

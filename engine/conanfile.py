@@ -30,7 +30,6 @@ class PhantomEngineConan(ConanFile):
             # The library is the machine's, opened where a screen is captured.
             self.requires("pipewire-headers/1.4.9")
         self.requires("libtess2/cci.20251015")
-        self.requires("nanosvg/cci.20231025")
         self.requires("thorvg/1.1.4")
         self.requires("miniaudio/0.11.26")
         self.requires("cpp-httplib/0.72.0")

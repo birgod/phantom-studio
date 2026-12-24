@@ -10,6 +10,8 @@
 namespace {
 
 using Canvas = PhVectorCanvas2d;
+using PhVectorTransforms::joined;
+using PhVectorTransforms::moved;
 constexpr float kPi = std::numbers::pi_v<float>;
 constexpr float kTolerance = 0.05f; // of a pixel
 // Pictures' worth of layers a pass may show before it is broken off: until it
@@ -20,35 +22,6 @@ constexpr float kMostHeld = 2.0f;
 constexpr size_t kMostCorners = size_t{1} << 23;
 // Points of one path: past them its curves are lines.
 constexpr size_t kMostPoints = size_t{1} << 21;
-
-PhVector2f moved(const Canvas::Transform &m, const PhVector2f &p) {
-  return {m[0] * p.x() + m[2] * p.y() + m[4],
-          m[1] * p.x() + m[3] * p.y() + m[5]};
-}
-
-// First `a`, then `b`.
-Canvas::Transform joined(const Canvas::Transform &a,
-                         const Canvas::Transform &b) {
-  return {b[0] * a[0] + b[2] * a[1],        b[1] * a[0] + b[3] * a[1],
-          b[0] * a[2] + b[2] * a[3],        b[1] * a[2] + b[3] * a[3],
-          b[0] * a[4] + b[2] * a[5] + b[4], b[1] * a[4] + b[3] * a[5] + b[5]};
-}
-
-bool inverted(const Canvas::Transform &m, Canvas::Transform &back) {
-  const double turn = double(m[0]) * m[3] - double(m[1]) * m[2];
-  if (!std::isfinite(turn) || std::abs(turn) < 1e-20)
-    return false;
-  const auto of = [&](double value) {
-    return static_cast<float>(value / turn);
-  };
-  back = {of(m[3]),
-          of(-m[1]),
-          of(-m[2]),
-          of(m[0]),
-          of(double(m[2]) * m[5] - double(m[3]) * m[4]),
-          of(double(m[1]) * m[4] - double(m[0]) * m[5])};
-  return true;
-}
 
 // What is covered, not yet in whole pixels.
 struct Bounds {
@@ -394,62 +367,6 @@ bool isPixels(const Canvas::Path &path, const Canvas::Transform &m,
 
 } // namespace
 
-// ── Path ──────────────────────────────────────────────────────────────────
-
-PhVectorCanvas2d::Path &PhVectorCanvas2d::Path::moveTo(const PhVector2f &to) {
-  steps.push_back(Step::Move);
-  points.push_back(to);
-  return *this;
-}
-
-PhVectorCanvas2d::Path &PhVectorCanvas2d::Path::lineTo(const PhVector2f &to) {
-  steps.push_back(Step::Line);
-  points.push_back(to);
-  return *this;
-}
-
-PhVectorCanvas2d::Path &PhVectorCanvas2d::Path::cubicTo(const PhVector2f &a,
-                                                        const PhVector2f &b,
-                                                        const PhVector2f &to) {
-  steps.push_back(Step::Cubic);
-  points.insert(points.end(), {a, b, to});
-  return *this;
-}
-
-PhVectorCanvas2d::Path &PhVectorCanvas2d::Path::close() {
-  steps.push_back(Step::Close);
-  return *this;
-}
-
-PhVectorCanvas2d::Path PhVectorCanvas2d::Path::rect(float x, float y,
-                                                    float width, float height) {
-  Path path;
-  path.moveTo({x, y})
-      .lineTo({x + width, y})
-      .lineTo({x + width, y + height})
-      .lineTo({x, y + height})
-      .close();
-  return path;
-}
-
-PhVectorCanvas2d::Path
-PhVectorCanvas2d::Path::ellipse(const PhVector2f &middle,
-                                const PhVector2f &radii) {
-  constexpr float k = 0.5522847498f; // a quarter of a circle as a cubic
-  const float x = radii.x(), y = radii.y();
-  const auto at = [&](float u, float v) {
-    return PhVector2f(middle.x() + u * x, middle.y() + v * y);
-  };
-  Path path;
-  path.moveTo(at(1, 0))
-      .cubicTo(at(1, k), at(k, 1), at(0, 1))
-      .cubicTo(at(-k, 1), at(-1, k), at(-1, 0))
-      .cubicTo(at(-1, -k), at(-k, -1), at(0, -1))
-      .cubicTo(at(k, -1), at(1, -k), at(1, 0))
-      .close();
-  return path;
-}
-
 // ── Canvas ────────────────────────────────────────────────────────────────
 
 PhVectorCanvas2d::Box PhVectorCanvas2d::Box::cut(const Box &other) const {
@@ -495,10 +412,10 @@ bool PhVectorCanvas2d::color(Op &op, const Transform &transform,
     op.color = {c.r * a, c.g * a, c.b * a, a};
     return a > 0.0f;
   }
-  Transform back;
-  if (!(opacity > 0.0f) || !inverted(transform, back))
+  const auto back = PhVectorTransforms::inverted(transform);
+  if (!(opacity > 0.0f) || !back)
     return false;
-  Gradient gradient{joined(back, paint.toGradient), paint};
+  Gradient gradient{joined(*back, paint.toGradient), paint};
   gradient.paint.opacity = opacity;
   op.gradient = static_cast<int>(_gradients.size());
   _gradients.push_back(std::move(gradient));

@@ -7,6 +7,7 @@
 #include <memory>
 
 class PhGpuCommandBuffer;
+class PhImage;
 class PhVectorCanvas2d;
 
 /**
@@ -36,6 +37,10 @@ public:
   bool draw(PhGpuCommandBuffer &commands, const PhVectorCanvas2d &picture,
             PhGpuTexture &target,
             PhGpuSampleCount samples = PhGpuSampleCount::Count4);
+
+  // The picture read back from the GPU (RGBA8, straight), which waits for it.
+  // Null when it was not drawn. Under the runtime GPU render lock.
+  std::shared_ptr<PhImage> image(const PhVectorCanvas2d &picture);
 
   // Drops this one's GPU objects.
   void release();

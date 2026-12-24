@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/PhDiagnostic.hpp"
+#include "core/PhVectorDocument.hpp"
 #include "core/PhVectorPicture.hpp"
 #include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
@@ -21,7 +22,8 @@ public:
   PhSvgResource &operator=(const PhSvgResource &) = delete;
 
   struct Drawing {
-    PhVectorPicture picture;
+    std::shared_ptr<const PhVectorDocument> document;
+    PhVectorPicture picture;          // of the document
     PhVectorPicture::Surface surface; // of the picture
   };
   // Null where there is none, or not yet. Replaced whole: one already taken

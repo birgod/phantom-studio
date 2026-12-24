@@ -942,3 +942,25 @@ bool PhVectorRenderer2d::draw(PhGpuCommandBuffer &commands,
   _impl->cost.sharedBytes = all.bytes();
   return drawn;
 }
+
+std::shared_ptr<PhImage>
+PhVectorRenderer2d::image(const PhVectorCanvas2d &picture) {
+  auto *server = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!server || !server->device() || picture.width() <= 0 ||
+      picture.height() <= 0)
+    return nullptr;
+  auto target = server->device()->newTexture();
+  target->setFormat(kColor);
+  target->setSize(static_cast<uint32_t>(picture.width()),
+                  static_cast<uint32_t>(picture.height()));
+  target->setUsage(PhGpuTextureUsage::ColorTarget | PhGpuTextureUsage::Sampler);
+  auto image = std::make_shared<PhImage>(picture.width(), picture.height(),
+                                         PhPixelFormat::RGBA8);
+  auto commands = server->device()->acquireCommandBuffer();
+  if (!target->create() || !commands || !commands->isValid() ||
+      !draw(*commands, picture, *target) ||
+      !target->download(*commands, image->data()))
+    return nullptr;
+  PhImageOps::unpremultiply(*image);
+  return image;
+}

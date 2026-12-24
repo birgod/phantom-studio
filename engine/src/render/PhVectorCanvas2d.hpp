@@ -1,11 +1,11 @@
 #pragma once
 
 #include "core/PhOutlines.hpp"
+#include "core/PhVectorPath.hpp"
 #include "core/PhVectorPicture.hpp"
 #include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
 
-#include <array>
 #include <cstdint>
 #include <memory>
 #include <vector>
@@ -24,26 +24,12 @@ class PhImage;
  */
 class PH_API PhVectorCanvas2d {
 public:
-  // From a path's own places to the picture's: X = m0 x + m2 y + m4 and
-  // Y = m1 x + m3 y + m5, as PhVectorPaint::toGradient.
-  using Transform = std::array<float, 6>;
-  static constexpr Transform kIdentity{1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f};
-
-  struct PH_API Path {
-    // Move and Line take one point, Cubic three: its two handles and its end.
-    enum class Step : uint8_t { Move, Line, Cubic, Close };
-    std::vector<Step> steps;
-    std::vector<PhVector2f> points;
-
-    Path &moveTo(const PhVector2f &to);
-    Path &lineTo(const PhVector2f &to);
-    Path &cubicTo(const PhVector2f &a, const PhVector2f &b,
-                  const PhVector2f &to);
-    Path &close();
-    static Path rect(float x, float y, float width, float height);
-    static Path ellipse(const PhVector2f &middle, const PhVector2f &radii);
-  };
-
+  // From a path's own places to the picture's.
+  using Transform = PhVectorTransform;
+  static constexpr Transform kIdentity = PhVectorTransforms::kIdentity;
+  using Path = PhVectorPath;
+  // Its tolerance is not used: a round one is round at any size.
+  using Pen = PhVectorPen;
   // Its gradient is in the path's own places.
   struct Paint : PhVectorPaint {
     // Instead of colours: a picture, straight, from 0 to 1 across and down the
@@ -58,13 +44,6 @@ public:
     // In the gradient's places, so that they end at 1 from the origin.
     PhVector2f focal{0.0f, 0.0f};
     float focalRadius = 0.0f;
-  };
-
-  // Its tolerance is not used: a round one is round at any size.
-  struct Pen : PhOutlines::Pen {
-    // Drawn and left out in turn, from `dashOffset` into them on.
-    std::vector<float> dashes;
-    float dashOffset = 0.0f;
   };
 
   enum class Blend : uint8_t {

@@ -60,7 +60,7 @@ PhVectorPicture read(const std::string &inner) {
   const auto read = PhSvg::read("<svg xmlns='http://www.w3.org/2000/svg' "
                                 "viewBox='0 0 100 100'>" +
                                 inner + "</svg>");
-  return read.picture ? *read.picture : PhVectorPicture();
+  return read.document ? read.document->picture() : PhVectorPicture();
 }
 
 } // namespace

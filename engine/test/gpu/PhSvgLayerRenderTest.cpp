@@ -1,4 +1,6 @@
 #include <PhEngine.hpp>
+#include <asset/PhAsset.hpp>
+#include <asset/preview/PhSvgPreviewProvider.hpp>
 #include <core/PhColor.hpp>
 #include <core/PhImage.hpp>
 #include <gpu/PhGpuCommandBuffer.hpp>
@@ -16,6 +18,7 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <string>
 
 #include <gtest/gtest.h>
 
@@ -202,4 +205,35 @@ TEST_F(PhSvgLayerRender, StaysSharpWhenEnlarged) {
   EXPECT_LE(between, 2);
   EXPECT_NEAR(inside, kSize / 2, 2);
   EXPECT_NEAR(outside, kSize / 2, 2);
+}
+
+// A thumbnail, which has the masks and blurs that shapes cannot say.
+TEST_F(PhSvgLayerRender, HasAThumbnailWithAllThatIsInTheFile) {
+  std::ofstream(file)
+      << "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 100'>"
+         "<mask id='m'><rect x='0' width='50' height='100' fill='white'/>"
+         "</mask><filter id='f' x='-1' y='-1' width='3' height='3'>"
+         "<feGaussianBlur stdDeviation='5'/></filter>"
+         "<rect width='100' height='100' fill='red' mask='url(#m)'/>"
+         "<g opacity='.5'><rect x='110' y='10' width='30' height='30' "
+         "fill='red'/><rect x='120' y='20' width='30' height='30' "
+         "fill='blue'/></g>"
+         "<rect x='170' y='60' width='20' height='20' fill='lime' "
+         "filter='url(#f)'/></svg>";
+  PhSvgPreviewProvider provider;
+  const auto image = provider.generate(PhAsset(), file.string(), 200);
+  ASSERT_NE(image, nullptr);
+  EXPECT_EQ(image->width(), 200);
+  EXPECT_EQ(image->height(), 100);
+  EXPECT_NEAR(image->getPixel(25, 50).a, 1.0f, 0.02f);
+  EXPECT_NEAR(image->getPixel(25, 50).r, 1.0f, 0.02f);
+  EXPECT_NEAR(image->getPixel(75, 50).a, 0.0f, 0.02f);
+  // Faded as one: the red does not shine through the blue.
+  const PhColor both = image->getPixel(130, 30);
+  EXPECT_NEAR(both.a, 0.5f, 0.02f);
+  EXPECT_NEAR(both.r, 0.0f, 0.03f);
+  EXPECT_NEAR(both.b, 1.0f, 0.03f);
+  // Its edge is no longer one.
+  EXPECT_NEAR(image->getPixel(170, 70).a, 0.5f, 0.1f);
+  EXPECT_GT(image->getPixel(166, 70).a, 0.05f);
 }
