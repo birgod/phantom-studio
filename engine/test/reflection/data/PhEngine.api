@@ -6773,6 +6773,19 @@ type Scene3d.SkinComponent3d : Component3d
   property skeleton: Ref<Node3d>
   property skin: Ref<Skin3dResource>
   property status: Diagnostic [readonly] [transient]
+type Scene3d.SolidComponent3d : Component3d
+  constructor()
+  method setTexture(name: string, texture: TextureResource) -> void
+  method setValue(name: string, value: Variant) -> void
+  property castShadows: bool
+  property graph: Ref<SolidGraphResource>
+  property parameters: Variant [readonly] [transient]
+  property size: Vector3f [m]
+  property steps: int
+  property stride: float
+  property textures: List<Ref<TextureResource>>
+  property tolerance: float [m]
+  property values: Variant
 type Scene3d.SplineComponent3d : Component3d
   constructor()
   property closed: bool

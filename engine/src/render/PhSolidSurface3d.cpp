@@ -1,0 +1,319 @@
+#include "render/PhSolidSurface3d.hpp"
+
+#include "PhEngine.hpp"
+#include "core/PhByteArray.hpp"
+#include "core/PhHash.hpp"
+#include "core/PhMesh3d.hpp"
+#include "gpu/PhGpuCommandBuffer.hpp"
+#include "gpu/PhGpuDevice.hpp"
+#include "gpu/PhGpuPipeline.hpp"
+#include "gpu/PhGpuSampler.hpp"
+#include "gpu/PhGpuServer.hpp"
+#include "gpu/PhGpuShader.hpp"
+#include "gpu/PhGpuTexture.hpp"
+#include "graph/PhShaderGraphCompiler.hpp"
+#include "resource/texture/PhTextureResource.hpp"
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <cmath>
+#include <cstddef>
+#include <cstring>
+#include <map>
+#include <mutex>
+#include <string_view>
+#include <utility>
+
+#include <Eigen/Dense>
+
+namespace {
+
+using Program = PhShaderGraphProgram;
+
+// The start of the shader's block (PhShaderGraphProgram); the values follow.
+struct SolidBlock {
+  float camera[4] = {};
+  float params[4] = {};
+  int32_t textures[4] = {};
+  float eye[4] = {};
+  float size[4] = {};
+  float march[4] = {};
+  float fromWorld[16] = {};
+  float toWorld[16] = {};
+  float toClip[16] = {};
+};
+static_assert(sizeof(SolidBlock) == 288, "SolidBlock must be 288 bytes");
+
+// Where a view is seen from: the place all its rays go through (w 0), or, where
+// they are side by side, the way they go (w 1). It is what a matrix takes to
+// the middle of the picture at no distance.
+std::array<float, 4> eyeOf(const PhMatrix4f &viewProjection) {
+  const Eigen::Vector4d eye =
+      viewProjection.toEigen().cast<double>().inverse().col(2);
+  const Eigen::Vector3d at = eye.head<3>();
+  const bool parallel = std::abs(eye.w()) < 1e-9 * at.norm();
+  const Eigen::Vector3f from = (parallel ? Eigen::Vector3d(at.normalized())
+                                         : Eigen::Vector3d(at / eye.w()))
+                                   .cast<float>();
+  return {from.x(), from.y(), from.z(), parallel ? 1.0f : 0.0f};
+}
+
+struct DepthPipeline {
+  std::unique_ptr<PhGpuShader> shader;
+  std::unique_ptr<PhGpuPipeline> pipeline;
+};
+
+struct PipelineCache {
+  // By the graph's shader; [the cube's faces are turned over]
+  std::map<std::string, std::array<DepthPipeline, 2>> made;
+  // The server whose teardown this cache is hooked into; null once torn down.
+  PhGpuServer *teardownServer = nullptr;
+};
+
+PipelineCache &pipelineCache() {
+  static PipelineCache cache;
+  return cache;
+}
+
+DepthPipeline makeDepthPipeline(PhGpuDevice &device, const Program &program,
+                                bool turned) {
+  DepthPipeline made;
+  made.shader = device.newShader();
+  if (!made.shader->loadVertexBytecodeFromFile(
+          "exe://shader/surface.vert.spv") ||
+      !made.shader->loadFragmentBytecodeFromFile(
+          program.shader + Program::SolidForms[1].name + ".frag.spv"))
+    return {};
+  made.shader->setVertexUniformBufferCount(1);
+  made.shader->setFragmentSamplerCount(
+      static_cast<uint32_t>(program.textures.size()));
+  made.shader->setFragmentUniformBufferCount(1);
+  if (!made.shader->create() || !made.shader->isValid())
+    return {};
+
+  // As every other mesh is drawn into a depth map (PhMeshDepth), but for the
+  // faces.
+  PhGpuGraphicsPipelineDesc desc;
+  desc.shader = made.shader.get();
+  desc.topology = PhGpuPrimitiveTopology::TriangleList;
+  desc.colorAttachmentFormats.push_back(PhGpuTextureFormat::R8);
+  desc.sampleCount = PhGpuSampleCount::Count1;
+  desc.cullMode = turned ? PhGpuCullMode::Back : PhGpuCullMode::Front;
+  desc.depthTestEnable = true;
+  desc.depthWriteEnable = true;
+  desc.depthCompareOp = PhGpuCompareOp::Less;
+  desc.depthAttachmentFormat = PhGpuTextureFormat::D32F;
+
+  PhGpuVertexBinding vertices;
+  vertices.binding = 0;
+  vertices.stride = sizeof(PhMesh3d::Vertex);
+  vertices.inputRate = PhGpuVertexInputRate::Vertex;
+  desc.vertexBindings.push_back(vertices);
+  const auto add = [&](PhGpuVertexFormat format, size_t offset) {
+    PhGpuVertexAttribute attribute;
+    attribute.location = static_cast<uint32_t>(desc.vertexAttributes.size());
+    attribute.binding = 0;
+    attribute.format = format;
+    attribute.offset = static_cast<uint32_t>(offset);
+    desc.vertexAttributes.push_back(attribute);
+  };
+  add(PhGpuVertexFormat::Float3, offsetof(PhMesh3d::Vertex, position));
+  add(PhGpuVertexFormat::Float3, offsetof(PhMesh3d::Vertex, normal));
+  add(PhGpuVertexFormat::Float4, offsetof(PhMesh3d::Vertex, color));
+  add(PhGpuVertexFormat::Float2, offsetof(PhMesh3d::Vertex, texCoord));
+
+  made.pipeline = device.newPipeline();
+  made.pipeline->setDescriptor(desc);
+  if (!made.pipeline->create())
+    return {};
+  return made;
+}
+
+PhGpuPipeline *depthPipeline(const Program &program, bool turned) {
+  auto *server = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!server || !server->device())
+    return nullptr;
+  PipelineCache &cache = pipelineCache();
+  // The cache outlives the server, whose device its pipelines belong to.
+  if (cache.teardownServer != server) {
+    cache.teardownServer = server;
+    server->addDeviceTeardownHandler([] {
+      pipelineCache().made.clear();
+      pipelineCache().teardownServer = nullptr;
+    });
+  }
+  // One that would not is kept too, not to be tried every frame.
+  const auto [found, isNew] = cache.made.try_emplace(program.shader);
+  if (isNew)
+    for (const bool each : {false, true})
+      found->second[each] = makeDepthPipeline(*server->device(), program, each);
+  return found->second[turned].pipeline.get();
+}
+
+std::shared_ptr<const Program>
+programOf(const PhShaderGraphInputs::Given &given) {
+  auto program = given.program();
+  return program && program->shading == Program::Shading::Solid ? program
+                                                                : nullptr;
+}
+
+} // namespace
+
+PhMatrix4f PhSolidSurface3d::Place::box() const {
+  Eigen::Matrix4f matrix = world.toEigen();
+  for (int axis = 0; axis < 3; ++axis)
+    matrix.col(axis) *= size[axis];
+  return PhMatrix4f(matrix);
+}
+
+bool PhSolidSurface3d::Place::isFlat() const {
+  const float inside = box().determinant();
+  return !std::isfinite(inside) || inside == 0.0f ||
+         !world.inverse().toEigen().allFinite();
+}
+
+PhSolidSurface3d::PhSolidSurface3d() { setDoubleSided(false); }
+
+bool PhSolidSurface3d::isReady() const {
+  return programOf(*inputs.given()) != nullptr;
+}
+
+// ⚠️ Whoever draws asks isReady() first. The graph never goes back to having
+// none once it has one; it may get another, and that one is this draw's.
+void PhSolidSurface3d::beginDraw() { _program = programOf(*inputs.given()); }
+
+const char *PhSolidSurface3d::fragmentShaderName() const {
+  return _program ? _program->shader.c_str() : "";
+}
+
+uint32_t PhSolidSurface3d::environmentSamplerSlot() const {
+  return _program ? static_cast<uint32_t>(_program->textures.size()) : 0u;
+}
+
+uint32_t PhSolidSurface3d::fragmentSamplerCount() const {
+  // Irradiance, reflection, shadows, cookies and the view's occlusion.
+  return environmentSamplerSlot() + 5u;
+}
+
+void PhSolidSurface3d::bindParameters(PhGpuCommandBuffer &commands,
+                                      const PhMaterialRenderContext &context) {
+  if (!_program)
+    return;
+  const auto given = inputs.given();
+  for (uint32_t slot = 0; slot < _program->textures.size(); ++slot)
+    bindTexture(commands, slot, given->texture(_program->textures[slot].name));
+  const auto block = blockOf(*_program, *given, context.viewProjection,
+                             context.cameraPosition, context.time);
+  commands.pushFragmentUniformData(0, PhByteArray(block.data(), block.size()));
+}
+
+bool PhSolidSurface3d::bindDepth(PhGpuCommandBuffer &commands,
+                                 const PhMatrix4f &viewProjection,
+                                 double time) {
+  const auto given = inputs.given();
+  const auto program = programOf(*given);
+  if (!program)
+    return false;
+  const PhMatrix4f box = place.box();
+  const PhMatrix4f mvp = viewProjection * box;
+  // By both: a view may be mirrored, too.
+  auto *pipeline = depthPipeline(*program, mvp.determinant() < 0.0f);
+  if (!pipeline)
+    return false;
+  commands.bindGraphicsPipeline(*pipeline);
+
+  float transforms[32];
+  std::memcpy(transforms, mvp.data(), 16 * sizeof(float));
+  std::memcpy(transforms + 16, box.data(), 16 * sizeof(float));
+  commands.pushVertexUniformData(
+      0, PhByteArray(reinterpret_cast<const uint8_t *>(transforms),
+                     sizeof(transforms)));
+  for (uint32_t slot = 0; slot < program->textures.size(); ++slot) {
+    auto texture = given->texture(program->textures[slot].name);
+    if (!texture || !texture->isGpuReady())
+      texture = whiteTexture();
+    if (!texture || !texture->gpuTexture() || !texture->gpuSampler())
+      return false;
+    commands.bindFragmentSampler(slot, *texture->gpuTexture(),
+                                 *texture->gpuSampler());
+  }
+  // A view's camera, and not a light: what the graph reads of it would have a
+  // shadow unlike what casts it.
+  const auto block =
+      blockOf(*program, *given, viewProjection, PhVector3f::Zero(), time);
+  commands.pushFragmentUniformData(0, PhByteArray(block.data(), block.size()));
+  return true;
+}
+
+uint64_t PhSolidSurface3d::depthSignature(double time) const {
+  const auto given = inputs.given();
+  const auto program = programOf(*given);
+  if (!program || place.isFlat())
+    return 0;
+  // No time where it reads none: nobody has to draw it again as that goes by.
+  const auto block =
+      blockOf(*program, *given, PhMatrix4f::Identity(), PhVector3f::Zero(),
+              program->usesTime ? time : 0.0);
+  PhHash::Stream stream;
+  stream << program->shader
+         << std::string_view(reinterpret_cast<const char *>(block.data()),
+                             block.size());
+  for (const auto &parameter : program->textures) {
+    const auto texture = given->texture(parameter.name);
+    stream << static_cast<const void *>(texture.get());
+    if (!texture)
+      continue;
+    stream << texture->isGpuReady() << texture->version();
+    // Another picture each time, which nothing else tells.
+    static std::atomic<uint64_t> moment = 0;
+    if (texture->isLive())
+      stream << ++moment;
+  }
+  return stream.value();
+}
+
+std::vector<uint8_t>
+PhSolidSurface3d::blockOf(const Program &program,
+                          const PhShaderGraphInputs::Given &given,
+                          const PhMatrix4f &viewProjection,
+                          const PhVector3f &camera, double time) const {
+  SolidBlock head;
+  head.camera[0] = camera.x();
+  head.camera[1] = camera.y();
+  head.camera[2] = camera.z();
+  head.camera[3] = PhShaderGraphInputs::shaderTime(time);
+  for (uint32_t slot = 0; slot < program.textures.size(); ++slot) {
+    const auto texture = given.texture(program.textures[slot].name);
+    if (texture && texture->isGpuReady())
+      head.textures[0] |= 1 << slot;
+    if (bindsLinearLight(texture))
+      head.textures[1] |= 1 << slot;
+  }
+  std::ranges::copy(eyeOf(viewProjection), head.eye);
+  for (int axis = 0; axis < 3; ++axis)
+    head.size[axis] = place.size[axis] * 0.5f;
+  head.march[0] = static_cast<float>(place.steps);
+  head.march[1] = place.tolerance;
+  head.march[2] = place.stride;
+  const auto put = [](float (&to)[16], const PhMatrix4f &matrix) {
+    std::memcpy(to, matrix.data(), sizeof(to));
+  };
+  put(head.fromWorld, place.world.inverse());
+  put(head.toWorld, place.world);
+  put(head.toClip, viewProjection * place.world);
+
+  const auto values = given.valuesFor(program);
+  const size_t valueBytes = values.size() * sizeof(values[0]);
+  std::vector<uint8_t> block(sizeof(head) + valueBytes);
+  std::memcpy(block.data(), &head, sizeof(head));
+  if (valueBytes > 0)
+    std::memcpy(block.data() + sizeof(head), values.data(), valueBytes);
+  return block;
+}
+
+void PhSolidSurface3d::dropShader(const std::string &name) {
+  PhSurfaceMaterial3dResource::dropShader(name);
+  const std::lock_guard render(PhGpuServer::renderMutex());
+  pipelineCache().made.erase(name);
+}

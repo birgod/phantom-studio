@@ -1176,7 +1176,8 @@ std::string PhShaderWriter::assembleParticles(
 std::string PhShaderWriter::assembleSolid(const Shader &shader) const {
   const size_t textures = shader.reads.textures.size();
   std::string code = "// Written by the Shader Graph plugin.\n"
-                     "#ifndef PH_SOLID_DEPTH\n";
+                     "#ifndef PH_SOLID_DEPTH\n"
+                     "#define PH_SURFACE_NO_TRIANGLES 1\n";
   code += lightRegisters(textures);
   code += "#define PH_FOG_REG b2\n#define PH_FOG_SPACE space3\n"
           "#include \"fog.hlsli\"\n#endif\n";

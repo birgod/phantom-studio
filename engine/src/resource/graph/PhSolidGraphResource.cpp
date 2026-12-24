@@ -6,11 +6,12 @@
 #include "graph/PhGraphArchive.hpp"
 #include "graph/PhGraphNode.hpp"
 #include "reflection/PhReflection.hpp"
+#include "render/PhSolidSurface3d.hpp"
 #include "serialization/PhArchive.hpp"
 #include "serialization/PhArchiveFile.hpp"
 
-// Nothing draws with one yet, so there is nothing to prepare or drop.
-PhSolidGraphResource::PhSolidGraphResource() : PhCompiledGraphResource({}) {}
+PhSolidGraphResource::PhSolidGraphResource()
+    : PhCompiledGraphResource({.drop = PhSolidSurface3d::dropShader}) {}
 
 PhSolidGraphResource::~PhSolidGraphResource() = default;
 

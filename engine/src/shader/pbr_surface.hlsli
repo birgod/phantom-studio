@@ -102,7 +102,12 @@ float3 phShadePbr(PhPbrSurface surface, float3 worldPos, float3 V)
     float coatAttenuation =
         1.0 - coatWeight * coatF0 * (1.0 - phEnvBRDFApprox(NdotV, coatRoughness).y);
 
+#ifdef PH_SURFACE_NO_TRIANGLES
+    // Its neighbours on screen may be somewhere else altogether.
+    const float3 facet = N;
+#else
     const float3 facet = phFacet(worldPos);
+#endif
     float3 Lo = (float3)0.0;
     for (int i = 0; i < lightCount.x; ++i)
     {
