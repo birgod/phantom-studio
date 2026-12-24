@@ -70,6 +70,8 @@
 !PhantomGPhoto2/**
 !PhantomHap/
 !PhantomHap/**
+!PhantomHomeAssistant/
+!PhantomHomeAssistant/**
 !PhantomJetson/
 !PhantomJetson/**
 !PhantomJolt/
