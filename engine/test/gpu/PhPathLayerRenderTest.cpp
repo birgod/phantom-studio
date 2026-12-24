@@ -11,7 +11,7 @@
 #include <scene/composite/components/PhCanvasLayerComponent.hpp>
 #include <scene/composite/components/PhGroupLayerComponent.hpp>
 #include <scene/composite/components/PhRendererLayerComponent.hpp>
-#include <scene/composite/components/PhVectorShapeLayerComponent.hpp>
+#include <scene/composite/components/PhShapeLayerComponent.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -90,9 +90,11 @@ protected:
     return made;
   }
   // A star that crosses itself, a little inside of its layer.
-  PhVectorShapeLayerComponent *star(PhLayer &on, const PhColor &color) {
+  PhShapeLayerComponent *star(PhLayer &on, const PhColor &color) {
     renderer(on);
-    auto *shape = add<PhVectorShapeLayerComponent>(on);
+    auto *shape = add<PhShapeLayerComponent>(on);
+    shape->setKind(PhShapeLayerComponent::Kind::Path);
+    shape->setLineColor(PhColor::White);
     PhVectorShape2d outline;
     std::vector<PhVector2f> points;
     for (int i = 0; i < 5; ++i) {
@@ -158,8 +160,8 @@ protected:
     return out;
   }
 
-  // Both ways, which may differ in `edges` pixels: of what a line's ends and
-  // corners cover each has its own idea.
+  // Both ways, which may differ in `edges` pixels: each cuts curves, ends and
+  // corners into pieces of its own.
   void expectSame(const std::function<void(PhLayer &)> &build, int edges = 3,
                   bool hdr = false) {
     asMeshes = true;
@@ -181,6 +183,7 @@ protected:
       drawn += std::abs(meshes[i].r - meshes[0].r) > 0.02f;
     }
     EXPECT_LE(others, edges) << "off by up to " << most;
+    EXPECT_LE(most, 0.3f) << "more than a sample or two of an edge";
     EXPECT_GT(drawn, 100) << "nothing to compare";
   }
 
@@ -239,7 +242,7 @@ TEST_F(PhPathLayerRender, BlendsAsAMeshDoes) {
 TEST_F(PhPathLayerRender, DrawsLinesAsAMeshDoes) {
   struct Case {
     const char *name;
-    std::function<void(PhVectorShapeLayerComponent &)> with;
+    std::function<void(PhShapeLayerComponent &)> with;
   };
   const Case cases[] = {
       {"around", [](auto &) {}},
@@ -273,9 +276,99 @@ TEST_F(PhPathLayerRender, DrawsLinesAsAMeshDoes) {
           shape->setLineColor(PhColor(1.0f, 0.9f, 0.3f, 1.0f));
           each.with(*shape);
         },
-        6);
+        20);
     EXPECT_EQ(CountingRenderer::meshes, 0);
   }
+}
+
+// Kinds, gradients, ends and corners, both ways.
+TEST_F(PhPathLayerRender, DrawsAllKindsAsAMeshDoes) {
+  using Shape = PhShapeLayerComponent;
+  const auto gradient = [](Shape &shape, Shape::Fill how) {
+    shape.setFill(how);
+    shape.setFillGradient(
+        PhGradient({{0.1f, PhColor(1.0f, 0.2f, 0.1f, 1.0f)},
+                    {0.5f, PhColor(0.1f, 0.9f, 0.2f, 0.4f)},
+                    {1.0f, PhColor(0.2f, 0.1f, 1.0f, 1.0f)}}));
+  };
+  struct Case {
+    const char *name;
+    std::function<void(Shape &)> with;
+  };
+  const Case cases[] = {
+      {"round corners",
+       [&](Shape &shape) {
+         shape.setKind(Shape::Kind::Rectangle);
+         shape.setCornerRadius(18.0f);
+         gradient(shape, Shape::Fill::Linear);
+         shape.setGradientEnd({0.8f, 0.1f});
+       }},
+      {"ellipse",
+       [&](Shape &shape) {
+         shape.setKind(Shape::Kind::Ellipse);
+         gradient(shape, Shape::Fill::Radial);
+       }},
+      {"star",
+       [&](Shape &shape) {
+         shape.setKind(Shape::Kind::Star);
+         shape.setCornerRadius(3.0f);
+         shape.setLineJoin(Shape::Join::Round);
+         shape.setLineWidth(7.0f);
+       }},
+      {"no fill",
+       [&](Shape &shape) {
+         shape.setKind(Shape::Kind::Polygon);
+         shape.setFill(Shape::Fill::None);
+         shape.setLineCap(Shape::Cap::Square);
+         shape.setLineWidth(9.0f);
+         shape.setDash(12.0f);
+         shape.setGap(20.0f);
+       }},
+  };
+  for (const bool hdr : {false, true})
+    for (const Case &each : cases) {
+      SCOPED_TRACE(each.name);
+      SCOPED_TRACE(hdr);
+      expectSame(
+          [&](PhLayer &canvas) {
+            PhLayer *on = layer(canvas, 4, 0, 110, 80);
+            on->setRotation(17.0f);
+            on->setOpacity(0.8f);
+            auto *shape = star(*on, PhColor(0.2f, 0.5f, 0.9f, 1.0f));
+            on->getComponent<PhRendererLayerComponent>()->setTint(
+                PhColor(0.9f, 1.0f, 0.8f, 0.9f));
+            each.with(*shape);
+          },
+          30, hdr);
+      EXPECT_EQ(CountingRenderer::meshes, 0);
+    }
+}
+
+// The gradient goes on where the edge fades out.
+TEST_F(PhPathLayerRender, AGradientHasASoftEdgeToo) {
+  using Shape = PhShapeLayerComponent;
+  const auto draw = [&](float fade) {
+    return picture([&](PhLayer &canvas) {
+      auto *shape = star(*layer(canvas, 0, 0, 64, 64), kRed);
+      shape->setKind(Shape::Kind::Rectangle);
+      shape->setFill(Shape::Fill::Linear);
+      shape->setFillGradient(PhGradient({{0.0f, kRed}, {1.0f, kGreen}}));
+      shape->setFadeWidth(fade);
+    });
+  };
+  const auto hard = draw(0.0f), soft = draw(0.25f);
+  ASSERT_EQ(hard.size(), kSize * kSize);
+  ASSERT_EQ(soft.size(), kSize * kSize);
+  EXPECT_NEAR(at(hard, 34, 64).r, 1.0f, 0.06f);
+  EXPECT_NEAR(at(hard, 94, 64).g, 1.0f, 0.06f);
+  for (int x = 36; x < 92; ++x) {
+    EXPECT_NEAR(at(hard, x, 64).r, at(soft, x, 64).r, 0.02f) << x;
+    EXPECT_NEAR(at(hard, x, 64).g, at(soft, x, 64).g, 0.02f) << x;
+  }
+  EXPECT_NEAR(at(hard, 104, 64).g, 0.2f, 0.02f);
+  EXPECT_GT(at(soft, 100, 64).g, 0.5f);
+  EXPECT_LT(at(soft, 100, 64).r, 0.1f) << "held past its end";
+  EXPECT_NEAR(at(soft, 120, 64).g, 0.2f, 0.02f);
 }
 
 // What crosses itself is one line, and no darker there.
@@ -348,7 +441,7 @@ TEST_F(PhPathLayerRender, WorksInAndUnderGroups) {
 
 // It is drawn again, and as it is by then.
 TEST_F(PhPathLayerRender, FollowsWhatChanges) {
-  PhVectorShapeLayerComponent *shape = nullptr;
+  PhShapeLayerComponent *shape = nullptr;
   const auto all = [&](PhLayer &in) {
     shape = star(*layer(in, 0, 0, 100, 100), kRed);
     PhVectorShape2d outline;

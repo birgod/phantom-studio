@@ -1,5 +1,7 @@
 #include "scene/composite/components/PhVectorShapeMaterial2d.hpp"
 
+#include "render/PhGradientBlock2d.hpp"
+
 #include <cstring>
 
 namespace {
@@ -10,9 +12,31 @@ struct MaskFragUniform {
 static_assert(sizeof(MaskFragUniform) == 32);
 } // namespace
 
+PhVectorPaint PhVectorShapeMaterial2d::tinted(const PhColor &tint) const {
+  const auto by = [&](PhColor &color) {
+    color = PhColor(color.r * tint.r, color.g * tint.g, color.b * tint.b,
+                    color.a * tint.a);
+  };
+  PhVectorPaint result = paint;
+  result.color = fillColor;
+  by(result.color);
+  for (auto &stop : result.stops)
+    by(stop.color);
+  return result;
+}
+
 PhByteArray
 PhVectorShapeMaterial2d::fragmentUniform(float opacity, bool hasTexture,
                                          const PhColor &tint) const {
+  if (hasGradient()) {
+    PhGradientBlock2d block;
+    block.setPaint(tinted(tint));
+    block.setPlaces(PhVectorTransforms::joined(toShape, paint.toGradient));
+    block.focal[3] = opacity;
+    block.rowX[3] = fadeGamma;
+    return PhByteArray(reinterpret_cast<const uint8_t *>(&block),
+                       sizeof(block));
+  }
   MaskFragUniform frag{};
   frag.tint[0] = fillColor.r * tint.r;
   frag.tint[1] = fillColor.g * tint.g;

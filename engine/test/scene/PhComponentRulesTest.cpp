@@ -10,11 +10,11 @@
 #include <scene/composite/components/PhMediaPlayerLayerComponent.hpp>
 #include <scene/composite/components/PhRendererLayerComponent.hpp>
 #include <scene/composite/components/PhShapeEditLayerComponent.hpp>
+#include <scene/composite/components/PhShapeLayerComponent.hpp>
 #include <scene/composite/components/PhShapeProvider2d.hpp>
 #include <scene/composite/components/PhSpriteLayerComponent.hpp>
 #include <scene/composite/components/PhTextLayerComponent.hpp>
 #include <scene/composite/components/PhTextureProvider2d.hpp>
-#include <scene/composite/components/PhVectorShapeLayerComponent.hpp>
 #include <scene/composite/components/PhWarpLayerComponent.hpp>
 
 #include <memory>
@@ -31,12 +31,12 @@ TEST(PhComponentRulesTest, ShapeProvidersExcludeEachOther) {
   node.addComponent(std::make_shared<PhWarpLayerComponent>());
   ASSERT_EQ(node.componentCount(), 1u);
 
-  EXPECT_EQ(node.componentConflict("VectorShapeLayerComponent"),
+  EXPECT_EQ(node.componentConflict("ShapeLayerComponent"),
             "WarpLayerComponent");
-  node.addComponent(std::make_shared<PhVectorShapeLayerComponent>());
+  node.addComponent(std::make_shared<PhShapeLayerComponent>());
   EXPECT_EQ(node.componentCount(), 1u);
   EXPECT_NE(node.getComponent<PhWarpLayerComponent>(), nullptr);
-  EXPECT_EQ(node.getComponent<PhVectorShapeLayerComponent>(), nullptr);
+  EXPECT_EQ(node.getComponent<PhShapeLayerComponent>(), nullptr);
 
   // Text is a shape provider too, so it is refused for the same reason.
   EXPECT_EQ(node.componentConflict("TextLayerComponent"), "WarpLayerComponent");
@@ -90,7 +90,7 @@ TEST(PhComponentRulesTest, ShapeProvidersNameTheirEditor) {
   for (const auto &[provider, editor] :
        std::vector<std::pair<std::string, std::string>>{
            {"WarpLayerComponent", "WarpEditLayerComponent"},
-           {"VectorShapeLayerComponent", "VectorShapeEditLayerComponent"}}) {
+           {"ShapeLayerComponent", "PathEditLayerComponent"}}) {
     auto *providerType = PhTypeRegistry::findType(provider);
     ASSERT_NE(providerType, nullptr) << provider;
     EXPECT_EQ(phEditComponentFor(providerType), editor);
@@ -114,7 +114,7 @@ TEST(PhComponentRulesTest, ShapeProvidersNameTheirEditor) {
 // never show up as something the user adds by hand.
 TEST(PhComponentRulesTest, EditorOverlaysAreNotUserAddable) {
   for (const char *name :
-       {"WarpEditLayerComponent", "VectorShapeEditLayerComponent"}) {
+       {"WarpEditLayerComponent", "PathEditLayerComponent"}) {
     auto *type = PhTypeRegistry::findType(name);
     ASSERT_NE(type, nullptr) << name;
     EXPECT_GT(type->constructorCount(), 0u) << name;
@@ -141,11 +141,11 @@ TEST(PhComponentRulesTest, AnEditorOverlayAttachesToItsTarget) {
 }
 
 TEST(PhComponentRulesTest, RolesComeFromTheProviderConstants) {
-  auto *vectorShape = PhTypeRegistry::findType("VectorShapeLayerComponent");
-  ASSERT_NE(vectorShape, nullptr);
+  auto *shape = PhTypeRegistry::findType("ShapeLayerComponent");
+  ASSERT_NE(shape, nullptr);
 
   // A component filling several roles declares them all, and conflicts on any.
-  const auto roles = phComponentRoles(vectorShape);
+  const auto roles = phComponentRoles(shape);
   EXPECT_NE(std::find(roles.begin(), roles.end(), PhShapeProvider2d::Role),
             roles.end());
   EXPECT_NE(std::find(roles.begin(), roles.end(), PhMaterialProvider2d::Role),

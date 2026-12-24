@@ -12,6 +12,7 @@
 #include "gpu/PhGpuSampler.hpp"
 #include "gpu/PhGpuServer.hpp"
 #include "gpu/PhGpuShader.hpp"
+#include "render/PhGradientBlock2d.hpp"
 #include "render/PhVectorCanvas2d.hpp"
 
 #include <algorithm>
@@ -39,7 +40,6 @@ PhGpuTextureFormat formatOf(Canvas::Terms terms) {
 // The stencil: how often a path goes round a place in the low bits, and
 // whether the place is clipped away in the highest.
 constexpr uint8_t kClipped = 0x80, kCount = 0x7f;
-constexpr int kMostStops = 32;
 using Clock = std::chrono::steady_clock;
 // Until a shared texture nobody uses is let go of.
 constexpr auto kKeptFor = std::chrono::seconds(3);
@@ -97,12 +97,6 @@ constexpr std::array<ProgramSource, ProgramCount> kPrograms = {{
 struct PlaceBlock {
   float view[4];
   float rect[4];
-};
-struct GradientBlock {
-  float rowX[4], rowY[4], focal[4];
-  int32_t how[4];
-  float at[kMostStops];
-  float colors[kMostStops][4];
 };
 struct ImageBlock {
   float rowX[4], rowY[4];
@@ -783,9 +777,10 @@ private:
     std::ranges::copy(rowY, toY);
   }
 
-  GradientBlock gradientBlock(const Canvas::Gradient &gradient) const {
+  PhGradientBlock2d gradientBlock(const Canvas::Gradient &gradient) const {
     const Canvas::Paint &paint = gradient.paint;
-    GradientBlock block{};
+    PhGradientBlock2d block;
+    block.setPaint(paint);
     setRows(gradient, block.rowX, block.rowY);
     // One that is not inside is held to the edge.
     PhVector2f focal = paint.focal;
@@ -795,26 +790,7 @@ private:
     block.focal[1] = focal.y();
     block.focal[2] = std::clamp(paint.focalRadius, 0.0f, 0.99f);
     block.focal[3] = paint.opacity;
-    block.how[0] = paint.kind == PhVectorPaint::Kind::Radial;
-    block.how[1] = static_cast<int32_t>(paint.spread);
-    const auto put = [&](int i, float at, const PhColor &color) {
-      block.at[i] = at;
-      const float rgba[] = {color.r, color.g, color.b, color.a};
-      std::ranges::copy(rgba, block.colors[i]);
-    };
-    const int count = static_cast<int>(
-        std::min(paint.stops.size(), static_cast<size_t>(kMostStops) + 1));
-    block.how[2] = std::min(count, kMostStops);
     block.how[3] = isLight();
-    for (int i = 0; i < block.how[2]; ++i) {
-      if (count > kMostStops) { // too many: what they come to, evenly apart
-        const float at = static_cast<float>(i) / (kMostStops - 1);
-        put(i, at, paint.colorAlong(at));
-      } else {
-        const auto &stop = paint.stops[static_cast<size_t>(i)];
-        put(i, stop.at, stop.color);
-      }
-    }
     return block;
   }
 

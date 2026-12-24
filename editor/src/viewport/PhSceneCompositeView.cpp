@@ -232,10 +232,17 @@ void PhSceneCompositeView::attachOverlay(const std::string &nodeId) {
         editor = std::dynamic_pointer_cast<PhShapeEditLayerComponent>(
             phCreateComponentInstance<PhLayerComponent>(editType));
       if (editor) {
-        if (auto *node = findLayerById(&sceneComposite, nodeId))
+        auto *node = findLayerById(&sceneComposite, nodeId);
+        if (node)
           node->addComponent(editor);
-        sceneComposite.addPriorityEventHandler(editor.get());
+        // A shape that is no path has nothing to take hold of.
+        if (node && !editor->hasTarget()) {
+          node->removeComponent(editor.get());
+          editor = nullptr;
+        }
       }
+      if (editor)
+        sceneComposite.addPriorityEventHandler(editor.get());
       if (!view)
         return;
       QMetaObject::invokeMethod(

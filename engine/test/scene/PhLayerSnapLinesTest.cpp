@@ -3,9 +3,9 @@
 #include <scene/composite/PhSceneComposite.hpp>
 #include <scene/composite/components/PhCanvasLayerComponent.hpp>
 #include <scene/composite/components/PhGuideLayerComponent.hpp>
+#include <scene/composite/components/PhPathEditLayerComponent.hpp>
 #include <scene/composite/components/PhRendererLayerComponent.hpp>
-#include <scene/composite/components/PhVectorShapeEditLayerComponent.hpp>
-#include <scene/composite/components/PhVectorShapeLayerComponent.hpp>
+#include <scene/composite/components/PhShapeLayerComponent.hpp>
 
 #include <algorithm>
 #include <memory>
@@ -212,16 +212,17 @@ TEST(PhLayerSnapLinesTest, AShapeKeyPointLandsOnTheCanvasEdge) {
   // World corners at +-200.
   auto *node = canvas->createChild("Shape");
   node->setSize({400.0f, 400.0f});
-  auto shape = std::make_shared<PhVectorShapeLayerComponent>();
+  auto shape = std::make_shared<PhShapeLayerComponent>();
   auto *shapeRaw = shape.get();
+  shapeRaw->setKind(PhShapeLayerComponent::Kind::Path);
   node->addComponent(std::move(shape));
   {
-    PhVectorShape2d outline = shapeRaw->vectorShape();
+    PhVectorShape2d outline;
     outline.setPoint(0, {0.0f, 0.0f}); // the node's bottom-left corner
     shapeRaw->setVectorShape(outline);
   }
 
-  auto editor = std::make_shared<PhVectorShapeEditLayerComponent>();
+  auto editor = std::make_shared<PhPathEditLayerComponent>();
   auto *editorRaw = editor.get();
   node->addComponent(std::move(editor));
 
@@ -258,15 +259,16 @@ TEST(PhLayerSnapLinesTest, AltLeavesTheShapeKeyPointWhereItWasDropped) {
 
   auto *node = canvas->addChild(std::make_unique<PhLayer>("Shape"));
   node->setSize({400.0f, 400.0f});
-  auto shape = std::make_shared<PhVectorShapeLayerComponent>();
+  auto shape = std::make_shared<PhShapeLayerComponent>();
   auto *shapeRaw = shape.get();
+  shapeRaw->setKind(PhShapeLayerComponent::Kind::Path);
   node->addComponent(std::move(shape));
   {
-    PhVectorShape2d outline = shapeRaw->vectorShape();
+    PhVectorShape2d outline;
     outline.setPoint(0, {0.0f, 0.0f});
     shapeRaw->setVectorShape(outline);
   }
-  auto editor = std::make_shared<PhVectorShapeEditLayerComponent>();
+  auto editor = std::make_shared<PhPathEditLayerComponent>();
   auto *editorRaw = editor.get();
   node->addComponent(std::move(editor));
 

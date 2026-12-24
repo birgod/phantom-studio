@@ -7,27 +7,25 @@
 #include <memory>
 
 class PhGpuCommandBuffer;
-class PhVectorShapeLayerComponent;
+class PhShapeLayerComponent;
 class PhVectorShape2d;
 
-// Edits the polygon outline of a sibling PhVectorShapeLayerComponent: draws the
+// Edits the path of a sibling PhShapeLayerComponent that is one: draws the
 // outline + draggable point handles. Dragging moves points, a click on
 // an edge inserts one, a drag inside moves the whole shape, and Delete removes
 // the selection. Every change is one undoable edit of "vectorShape".
-class PH_API PhVectorShapeEditLayerComponent
-    : public PhShapeEditLayerComponent {
+class PH_API PhPathEditLayerComponent : public PhShapeEditLayerComponent {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
 
 public:
-  PhVectorShapeEditLayerComponent();
-  ~PhVectorShapeEditLayerComponent() override;
+  PhPathEditLayerComponent();
+  ~PhPathEditLayerComponent() override;
 
-  PhVectorShapeEditLayerComponent(const PhVectorShapeEditLayerComponent &) =
-      delete;
-  PhVectorShapeEditLayerComponent &
-  operator=(const PhVectorShapeEditLayerComponent &) = delete;
+  PhPathEditLayerComponent(const PhPathEditLayerComponent &) = delete;
+  PhPathEditLayerComponent &
+  operator=(const PhPathEditLayerComponent &) = delete;
 
   bool hasTarget() const override;
   bool isDragging() const override;
@@ -49,7 +47,7 @@ protected:
   bool onMouseMove(const PhMouseMoveEvent &event) override;
 
 private:
-  PhVectorShapeLayerComponent *maskComponent() const;
+  PhShapeLayerComponent *maskComponent() const;
 
   // Segment to insert after (returns insert index) when the cursor is near an
   // edge, plus the projected local point; -1 when no edge is close enough.

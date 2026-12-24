@@ -1,25 +1,19 @@
 #pragma once
 
+#include "core/PhOutlines.hpp"
+#include "core/PhVectorPath.hpp"
 #include "math/PhSpline.hpp"
 #include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
 
 #include <cstdint>
+#include <span>
 #include <vector>
 
-// CPU triangle mesh of a filled polygon shape. Positions are in node-local
-// space; `alphas` is the per-vertex feather weight (1 in the solid interior,
-// ramping to 0 across the soft edge skirt). The renderer multiplies the fill
-// colour's alpha by it.
-struct PhVectorShapeMesh {
-  std::vector<PhVector2f> positions;
-  std::vector<float> alphas;
-  std::vector<uint32_t> indices;
-
-  bool empty() const { return indices.empty(); }
-};
-
-struct PhVectorShapeDistanceField {
+// What closed outlines enclose, and a soft edge outside of it, as a raster:
+// offset geometry can overlap at concave corners, self-intersections, or tight
+// curvature.
+struct PH_API PhVectorShapeDistanceField {
   PhVector2f minimum{};
   PhVector2f maximum{};
   int width = 0;
@@ -27,13 +21,17 @@ struct PhVectorShapeDistanceField {
   std::vector<uint8_t> alphas;
 
   bool empty() const { return width <= 0 || height <= 0 || alphas.empty(); }
+
+  static PhVectorShapeDistanceField
+  of(std::span<const PhOutlines::Outline> outlines, float fadeWidth,
+     int maxResolution);
 };
 
 // Reusable polygon shape: a closed outline (straight polygon or curved via the
 // shared spline) with a soft edge fade. Drawn as a filled surface (MadMapper-
 // style) — the fill colour lives on the component. An open one is a line with
 // no inside: nothing of it is filled. Headless and reflection-
-// serialisable; the renderer consumes either its mesh or curved-fade field.
+// serialisable; the renderer consumes either its path or curved-fade field.
 class PH_API PhVectorShape2d {
 public:
   PhVectorShape2d();
@@ -79,13 +77,11 @@ public:
   // one does not have its first point again at the end.
   std::vector<PhVector2f> contour() const;
 
-  // Triangulated filled interior (libtess2, non-zero winding) plus an outward
-  // feather skirt when fadeWidth > 0. Empty for < 3 points and
-  // for an open outline.
-  PhVectorShapeMesh buildMesh() const;
+  // The outline as it is, its curves not cut into pieces. Empty without the
+  // points for one.
+  PhVectorPath path() const;
 
-  // Raster distance field used by fades, whose offset geometry can overlap at
-  // concave corners, self-intersections, or tight curvature.
+  // Of its fade: empty without one, and for an open outline.
   PhVectorShapeDistanceField buildDistanceField(int maxResolution = 512) const;
 
   // Reset to a default centred quad inset within the unit square.

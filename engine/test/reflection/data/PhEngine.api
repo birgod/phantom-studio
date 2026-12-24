@@ -7144,6 +7144,8 @@ type SceneComposite.ParticleLayerComponent : LayerComponent
   property speedScale: float
   property status: Diagnostic [readonly]
   property tint: Color
+type SceneComposite.PathEditLayerComponent : LayerComponent
+  constructor()
 type SceneComposite.PlateSourceLayerComponent : LayerComponent
   constructor()
   method cameraLayerOptions() -> string [reads]
@@ -7237,6 +7239,35 @@ type SceneComposite.SelectorLayerComponent : ControlLayerComponent
   property value: int
 type SceneComposite.ShaderGraphLayerComponent : LayerShaderComponent
   constructor()
+type SceneComposite.ShapeLayerComponent : LayerComponent
+  constructor()
+  property closed: bool [transient]
+  property cornerRadius: float
+  property dash: float
+  property dashOffset: float
+  property fadeGamma: float [transient]
+  property fadeWidth: float [transient]
+  property fill: ShapeFill
+  property fillColor: Color
+  property fillGradient: Gradient
+  property gap: float
+  property gradientEnd: Vector2f
+  property gradientStart: Vector2f
+  property hasCorners: bool [readonly]
+  property hasGradient: bool [readonly]
+  property hasPoints: bool [readonly]
+  property innerRadius: float
+  property interpolation: SplineInterpolation [transient]
+  property lineCap: ShapeLineCap
+  property lineColor: Color
+  property lineEnd: float
+  property lineJoin: ShapeLineJoin
+  property lineStart: float
+  property lineWidth: float
+  property miterLimit: float
+  property points: int
+  property shape: ShapeKind
+  property vectorShape: VectorShape2d
 type SceneComposite.SliderLayerComponent : NumberControlLayerComponent
   constructor()
 type SceneComposite.SolidColorLayerComponent : LayerComponent
@@ -7336,23 +7367,6 @@ type SceneComposite.TimelineLayerComponent : LayerComponent
 type SceneComposite.ToggleLayerComponent : ControlLayerComponent
   constructor()
   property value: bool
-type SceneComposite.VectorShapeEditLayerComponent : LayerComponent
-  constructor()
-type SceneComposite.VectorShapeLayerComponent : LayerComponent
-  constructor()
-  property closed: bool [transient]
-  property dash: float
-  property dashOffset: float
-  property fadeGamma: float [transient]
-  property fadeWidth: float [transient]
-  property fillColor: Color
-  property gap: float
-  property interpolation: SplineInterpolation [transient]
-  property lineColor: Color
-  property lineEnd: float
-  property lineStart: float
-  property lineWidth: float
-  property vectorShape: VectorShape2d
 type SceneComposite.WarpEditLayerComponent : LayerComponent
   constructor()
 type SceneComposite.WarpLayerComponent : LayerComponent
@@ -7884,6 +7898,10 @@ enum SfmMatching: Exhaustive=0 Sequential=1
 enum ShaderMaterialBlendMode: Opaque=0 Transparent=1 Additive=2
 enum ShaderMaterialCullMode: Back=0 Front=1 None=2
 enum Shape2dType: Circle=0 Box=1 Capsule=2 Polygon=3
+enum ShapeFill: None=0 Solid=1 Linear=2 Radial=3
+enum ShapeKind: Rectangle=0 Ellipse=1 Polygon=2 Star=3 Path=4
+enum ShapeLineCap: Auto=0 Round=1 Flat=2 Square=3
+enum ShapeLineJoin: Miter=0 Round=1 Bevel=2
 enum ShowGroupState: Off=0 Failed=1 Leading=2 Looking=3 Following=4 Alone=5
 enum ShowRole: Off=0 Leader=1 Follower=2
 enum SignalCombType: Feedback=0 Feedforward=1 AllPass=2

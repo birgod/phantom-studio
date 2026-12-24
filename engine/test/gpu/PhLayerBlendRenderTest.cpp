@@ -11,8 +11,8 @@
 #include <scene/composite/components/PhCanvasLayerComponent.hpp>
 #include <scene/composite/components/PhEdgeBlendLayerComponent.hpp>
 #include <scene/composite/components/PhRendererLayerComponent.hpp>
+#include <scene/composite/components/PhShapeLayerComponent.hpp>
 #include <scene/composite/components/PhTextLayerComponent.hpp>
-#include <scene/composite/components/PhVectorShapeLayerComponent.hpp>
 
 #include <memory>
 
@@ -315,8 +315,9 @@ TEST_F(PhLayerBlendRender, LinearVectorShapeFadeRendersFromDistanceField) {
       canvasLayer->addChild(std::make_unique<PhLayer>("Vector Shape"));
   shapeNode->setSize(
       {static_cast<float>(kCanvasSize), static_cast<float>(kCanvasSize)});
-  auto shape = std::make_shared<PhVectorShapeLayerComponent>();
+  auto shape = std::make_shared<PhShapeLayerComponent>();
   auto *shapeRaw = shape.get();
+  shapeRaw->setKind(PhShapeLayerComponent::Kind::Path);
   shapeRaw->setFillColor(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
   PhVectorShape2d vectorShape;
   vectorShape.setInterpolation(PhSplineInterpolation::Linear);
@@ -383,7 +384,9 @@ TEST_F(PhLayerBlendRender, AVectorShapeHasALineOverItsFill) {
       fixture.canvas->layer()->addChild(std::make_unique<PhLayer>("Shape"));
   node->setSize(
       {static_cast<float>(kCanvasSize), static_cast<float>(kCanvasSize)});
-  auto shape = std::make_shared<PhVectorShapeLayerComponent>();
+  auto shape = std::make_shared<PhShapeLayerComponent>();
+  shape->setKind(PhShapeLayerComponent::Kind::Path);
+  shape->setVectorShape(PhVectorShape2d());
   shape->setFillColor(PhColor(0.0f, 1.0f, 0.0f, 1.0f));
   shape->setLineColor(PhColor(1.0f, 0.0f, 0.0f, 1.0f));
   shape->setLineWidth(8.0f);

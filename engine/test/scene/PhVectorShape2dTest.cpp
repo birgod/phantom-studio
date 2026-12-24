@@ -4,7 +4,7 @@
 #include "reflection/PhTypeRegistry.hpp"
 #include "render/PhShape2d.hpp"
 #include "scene/composite/PhLayer.hpp"
-#include "scene/composite/components/PhVectorShapeLayerComponent.hpp"
+#include "scene/composite/components/PhShapeLayerComponent.hpp"
 #include "scene/composite/components/PhVectorShapeMaterial2d.hpp"
 #include "serialization/PhSerializer.hpp"
 
@@ -24,26 +24,17 @@ void expectVecNear(const PhVector2f &a, const PhVector2f &b,
   EXPECT_NEAR(a.y(), b.y(), eps);
 }
 
-bool hasVertexNear(const PhVectorShapeMesh &mesh, const PhVector2f &position,
-                   float alpha, float eps = 1e-4f) {
-  for (size_t i = 0; i < mesh.positions.size(); ++i) {
-    if (std::abs(mesh.positions[i].x() - position.x()) < eps &&
-        std::abs(mesh.positions[i].y() - position.y()) < eps &&
-        std::abs(mesh.alphas[i] - alpha) < eps)
-      return true;
-  }
-  return false;
-}
-
 // Of a layer of 200 by 100 pixels, whose shape is half of it each way.
 struct LineFixture {
   PhLayer layer{"Shape"};
-  std::shared_ptr<PhVectorShapeLayerComponent> component =
-      std::make_shared<PhVectorShapeLayerComponent>();
+  std::shared_ptr<PhShapeLayerComponent> component =
+      std::make_shared<PhShapeLayerComponent>();
 
   LineFixture() {
     layer.setSize({200.0f, 100.0f});
     layer.addComponent(component);
+    component->setKind(PhShapeLayerComponent::Kind::Path);
+    component->setFillColor(PhColor::Black);
     PhVectorShape2d shape;
     shape.setPoints({PhVector2f(0.25f, 0.25f), PhVector2f(0.75f, 0.25f),
                      PhVector2f(0.75f, 0.75f), PhVector2f(0.25f, 0.75f)});
@@ -99,63 +90,6 @@ TEST(PhVectorShape2dTest, DefaultShape) {
   expectVecNear(m.point(2), PhVector2f(0.8f, 0.8f));
 }
 
-// A straight-edge polygon tessellates to a valid filled mesh (alpha 1).
-TEST(PhVectorShape2dTest, BuildMeshFilled) {
-  PhVectorShape2d m;
-  PhVectorShapeMesh mesh = m.buildMesh();
-  ASSERT_FALSE(mesh.empty());
-  EXPECT_EQ(mesh.positions.size(), mesh.alphas.size());
-  EXPECT_EQ(mesh.indices.size() % 3u, 0u);
-  for (uint32_t i : mesh.indices)
-    EXPECT_LT(i, mesh.positions.size());
-  for (float a : mesh.alphas)
-    EXPECT_FLOAT_EQ(a, 1.0f); // no fade => solid
-}
-
-// A non-zero fade adds an outward feather skirt with alpha-0 vertices.
-TEST(PhVectorShape2dTest, FadeAddsFeatherSkirt) {
-  PhVectorShape2d solid;
-  const size_t solidVerts = solid.buildMesh().positions.size();
-
-  PhVectorShape2d feathered;
-  feathered.setFadeWidth(0.05f);
-  PhVectorShapeMesh mesh = feathered.buildMesh();
-  EXPECT_GT(mesh.positions.size(), solidVerts);
-  EXPECT_EQ(mesh.positions.size(), mesh.alphas.size());
-  bool hasZero = false, hasOne = false;
-  for (float a : mesh.alphas) {
-    hasZero = hasZero || a == 0.0f;
-    hasOne = hasOne || a == 1.0f;
-  }
-  EXPECT_TRUE(hasZero);
-  EXPECT_TRUE(hasOne);
-}
-
-TEST(PhVectorShape2dTest, FadeUsesParallelStripsAndRoundConvexJoins) {
-  PhVectorShape2d shape;
-  // The middle key has an interior angle of exactly 120 degrees.
-  shape.setPoints({PhVector2f(-1.0f, 0.0f), PhVector2f(0.0f, 0.0f),
-                   PhVector2f(0.5f, 0.8660254f)});
-  shape.setFadeWidth(0.1f);
-  const PhVectorShapeMesh mesh = shape.buildMesh();
-
-  // The incoming edge has an exactly parallel outer edge. The old averaged
-  // normals pulled both endpoints inward from these positions.
-  EXPECT_TRUE(hasVertexNear(mesh, PhVector2f(-1.0f, -0.1f), 0.0f));
-  EXPECT_TRUE(hasVertexNear(mesh, PhVector2f(0.0f, -0.1f), 0.0f));
-
-  // The 120-degree key is joined by an arc rather than one bisector vertex.
-  const PhVector2f key(0.0f, 0.0f);
-  int outerArcVertices = 0;
-  for (size_t i = 0; i < mesh.positions.size(); ++i) {
-    const PhVector2f delta = mesh.positions[i] - key;
-    if (mesh.alphas[i] < 1e-4f && delta.x() >= -1e-4f && delta.y() <= 1e-4f &&
-        std::abs(std::hypot(delta.x(), delta.y()) - 0.1f) < 1e-4f)
-      ++outerArcVertices;
-  }
-  EXPECT_GE(outerArcVertices, 5);
-}
-
 TEST(PhVectorShape2dTest, CurvedFadeBuildsAContinuousDistanceField) {
   PhVectorShape2d shape;
   shape.setPoints({PhVector2f(0.0f, 0.0f), PhVector2f(2.0f, 0.0f),
@@ -196,7 +130,8 @@ TEST(PhVectorShape2dTest, CurvedFadeBuildsAContinuousDistanceField) {
 }
 
 TEST(PhVectorShape2dTest, EveryFadeComponentUsesDistanceFieldQuad) {
-  PhVectorShapeLayerComponent component;
+  PhShapeLayerComponent component;
+  component.setKind(PhShapeLayerComponent::Kind::Path);
   PhVectorShape2d selfIntersecting;
   selfIntersecting.setPoints({PhVector2f(0.2f, 0.4f), PhVector2f(0.3f, 0.8f),
                               PhVector2f(0.75f, 0.7f), PhVector2f(0.8f, 0.2f),
@@ -221,40 +156,13 @@ TEST(PhVectorShape2dTest, EveryFadeComponentUsesDistanceFieldQuad) {
   EXPECT_TRUE(material->usesTexture());
 }
 
-TEST(PhVectorShape2dTest, ConcaveFadeTrimsParallelStripsForEitherWinding) {
-  const std::vector<std::vector<PhVector2f>> contours = {
-      {PhVector2f(0.0f, 0.0f), PhVector2f(2.0f, 0.0f), PhVector2f(2.0f, 2.0f),
-       PhVector2f(1.0f, 1.0f), PhVector2f(0.0f, 2.0f)},
-      {PhVector2f(0.0f, 2.0f), PhVector2f(1.0f, 1.0f), PhVector2f(2.0f, 2.0f),
-       PhVector2f(2.0f, 0.0f), PhVector2f(0.0f, 0.0f)},
-  };
-
-  for (const auto &points : contours) {
-    PhVectorShape2d shape;
-    shape.setPoints(points);
-    shape.setFadeWidth(0.1f);
-    const PhVectorShapeMesh mesh = shape.buildMesh();
-
-    // The parallel strips stop before the key and two solid-edge triangles meet
-    // at the zero-alpha miter. No strip is skewed and no fan is generated.
-    const float offset = std::sqrt(0.5f) * 0.1f;
-    EXPECT_TRUE(
-        hasVertexNear(mesh, PhVector2f(1.0f - offset, 1.0f + offset), 1.0f));
-    EXPECT_TRUE(
-        hasVertexNear(mesh, PhVector2f(1.0f + offset, 1.0f + offset), 1.0f));
-    EXPECT_TRUE(hasVertexNear(
-        mesh, PhVector2f(1.0f, 1.0f + std::sqrt(2.0f) * 0.1f), 0.0f));
-    for (uint32_t index : mesh.indices)
-      EXPECT_LT(index, mesh.positions.size());
-  }
-}
-
 TEST(PhVectorShape2dTest, FadeGammaClampsAndReachesMaterial) {
   PhVectorShape2d shape;
   shape.setFadeGamma(0.0f);
   EXPECT_FLOAT_EQ(shape.fadeGamma(), 0.01f);
 
-  PhVectorShapeLayerComponent component;
+  PhShapeLayerComponent component;
+  component.setKind(PhShapeLayerComponent::Kind::Path);
   component.setFadeGamma(2.2f);
   EXPECT_FLOAT_EQ(component.fadeGamma(), 2.2f);
   EXPECT_FLOAT_EQ(component.vectorShape().fadeGamma(), 2.2f);
@@ -276,6 +184,34 @@ TEST(PhVectorShape2dTest, FadeGammaClampsAndReachesMaterial) {
 TEST(PhVectorShape2dTest, LinearContourIsVertices) {
   PhVectorShape2d m;
   EXPECT_EQ(m.contour().size(), 4u);
+}
+
+// Every kind of curve is the same one as a path of cubics.
+TEST(PhVectorShape2dTest, ThePathIsTheOutline) {
+  using Curve = PhSplineInterpolation;
+  for (const Curve curve :
+       {Curve::Linear, Curve::Bezier, Curve::CatmullRom, Curve::Monotone})
+    for (const bool closed : {true, false}) {
+      SCOPED_TRACE(static_cast<int>(curve) * 10 + closed);
+      PhVectorShape2d m;
+      m.setClosed(closed);
+      m.setPoints({PhVector2f(0.1f, 0.1f), PhVector2f(0.9f, 0.2f),
+                   PhVector2f(0.7f, 0.9f), PhVector2f(0.2f, 0.6f)});
+      m.setInterpolation(curve);
+      const auto lines =
+          m.path().lines(PhVectorTransforms::kIdentity, 0.00001f);
+      ASSERT_EQ(lines.size(), 1u);
+      EXPECT_EQ(lines.front().closed, closed);
+      for (const PhVector2f &on : m.contour()) {
+        float nearest = 1.0f;
+        for (const PhVector2f &point : lines.front().points)
+          nearest = std::min(nearest, (point - on).norm());
+        EXPECT_LT(nearest, 0.01f);
+      }
+    }
+  PhVectorShape2d two;
+  two.setPoints({PhVector2f(0.0f, 0.0f), PhVector2f(1.0f, 0.0f)});
+  EXPECT_TRUE(two.path().steps.empty());
 }
 
 TEST(PhVectorShape2dTest, ClosedMonotoneContourDoesNotBulgeAtSeam) {
@@ -343,7 +279,7 @@ TEST(PhVectorShape2dTest, AnOpenOutlineHasNoInside) {
   m.setKnots(m.knots());
   EXPECT_FALSE(m.closed());
   EXPECT_EQ(m.contour().size(), 3u);
-  EXPECT_TRUE(m.buildMesh().empty());
+  EXPECT_NE(m.path().steps.back(), PhVectorPath::Step::Close);
   m.setFadeWidth(0.1f);
   EXPECT_TRUE(m.buildDistanceField(64).empty());
 

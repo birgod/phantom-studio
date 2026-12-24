@@ -7,8 +7,8 @@
 #include <scene/composite/PhLayer.hpp>
 #include <scene/composite/PhSceneComposite.hpp>
 #include <scene/composite/components/PhCropEditLayerComponent.hpp>
+#include <scene/composite/components/PhShapeLayerComponent.hpp>
 #include <scene/composite/components/PhSpriteLayerComponent.hpp>
-#include <scene/composite/components/PhVectorShapeLayerComponent.hpp>
 #include <scene/composite/components/PhWarpLayerComponent.hpp>
 
 #include <QCoreApplication>
@@ -60,8 +60,10 @@ TEST_P(PhSceneCompositeViewTest, SelectedLayerTracksEditableComponentChanges) {
   EXPECT_FALSE(view.selectionEditable());
 
   std::shared_ptr<PhLayerComponent> component;
+  auto shape = std::make_shared<PhShapeLayerComponent>();
+  shape->setKind(PhShapeLayerComponent::Kind::Path);
   if (std::get<1>(GetParam()))
-    component = std::make_shared<PhVectorShapeLayerComponent>();
+    component = shape;
   else
     component = std::make_shared<PhWarpLayerComponent>();
   int editableChanges = 0;
@@ -89,6 +91,16 @@ TEST_P(PhSceneCompositeViewTest, SelectedLayerTracksEditableComponentChanges) {
   EXPECT_TRUE(waitUntil([&] { return view.selectionEditable(); }));
   EXPECT_EQ(editableChanges, 3);
   EXPECT_EQ(selection.activeId(), nodeId);
+
+  // A shape that is no path has no points: Edit gives way to Select.
+  if (component == shape) {
+    runtime->runTaskSync([&](PhScene &) {
+      shape->setKind(PhShapeLayerComponent::Kind::Ellipse);
+    });
+    view.setToolMode(PhSceneCompositeView::Edit);
+    EXPECT_TRUE(waitUntil(
+        [&] { return view.toolMode() == PhSceneCompositeView::Select; }));
+  }
   selection.clear();
   runtime->setThreaded(false);
   runtime->flush();

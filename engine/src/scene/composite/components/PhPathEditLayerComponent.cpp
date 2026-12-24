@@ -1,4 +1,4 @@
-#include "scene/composite/components/PhVectorShapeEditLayerComponent.hpp"
+#include "scene/composite/components/PhPathEditLayerComponent.hpp"
 
 #include "PhEngine.hpp"
 #include "command/PhCommandServer.hpp"
@@ -10,7 +10,7 @@
 #include "scene/PhSceneMeta.hpp"
 #include "scene/composite/PhLayer.hpp"
 #include "scene/composite/PhSceneComposite.hpp"
-#include "scene/composite/components/PhVectorShapeLayerComponent.hpp"
+#include "scene/composite/components/PhShapeLayerComponent.hpp"
 #include "serialization/PhReflectionArchive.hpp"
 
 #include <algorithm>
@@ -28,7 +28,7 @@ static const PhColor kHandleColor{0.2f, 0.9f, 0.6f, 1.0f};
 static const PhColor kHandleHotColor{0.6f, 1.0f, 0.8f, 1.0f};
 static const PhColor kHandleSelectedColor{1.0f, 0.9f, 0.2f, 1.0f};
 
-struct PhVectorShapeEditLayerComponent::Impl {
+struct PhPathEditLayerComponent::Impl {
   PhPrimitiveBatch lineBatch;
   PhPrimitiveBatch handleBatch;
 
@@ -50,20 +50,18 @@ struct PhVectorShapeEditLayerComponent::Impl {
   }
 };
 
-PhVectorShapeEditLayerComponent::PhVectorShapeEditLayerComponent()
+PhPathEditLayerComponent::PhPathEditLayerComponent()
     : _impl(std::make_unique<Impl>()) {
   setFlag(PhComponentFlag::EditorOnly);
 }
-PhVectorShapeEditLayerComponent::~PhVectorShapeEditLayerComponent() = default;
+PhPathEditLayerComponent::~PhPathEditLayerComponent() = default;
 
-bool PhVectorShapeEditLayerComponent::hasTarget() const {
+bool PhPathEditLayerComponent::hasTarget() const {
   return maskComponent() != nullptr;
 }
-bool PhVectorShapeEditLayerComponent::isDragging() const {
-  return _impl->dragging;
-}
-void PhVectorShapeEditLayerComponent::selectPoints(std::vector<int> indices,
-                                                   bool add) {
+bool PhPathEditLayerComponent::isDragging() const { return _impl->dragging; }
+void PhPathEditLayerComponent::selectPoints(std::vector<int> indices,
+                                            bool add) {
   auto &selection = _impl->selection;
   if (!add)
     selection.clear();
@@ -72,33 +70,34 @@ void PhVectorShapeEditLayerComponent::selectPoints(std::vector<int> indices,
       selection.push_back(index);
 }
 
-bool PhVectorShapeEditLayerComponent::hasSelection() const {
+bool PhPathEditLayerComponent::hasSelection() const {
   return !_impl->selection.empty();
 }
 
-std::vector<PhVector2f> PhVectorShapeEditLayerComponent::controlPoints() const {
+std::vector<PhVector2f> PhPathEditLayerComponent::controlPoints() const {
   auto *comp = maskComponent();
   return comp ? comp->vectorShape().points() : std::vector<PhVector2f>{};
 }
-PhCursorShape PhVectorShapeEditLayerComponent::desiredCursor() const {
+PhCursorShape PhPathEditLayerComponent::desiredCursor() const {
   return (_impl->hotIndex >= 0 || _impl->dragging || _impl->hoverInside)
              ? PhCursorShape::Move
              : PhCursorShape::Default;
 }
 
-void PhVectorShapeEditLayerComponent::onStop() {
+void PhPathEditLayerComponent::onStop() {
   _impl->lineBatch.invalidate();
   _impl->handleBatch.invalidate();
 }
 
-PhVectorShapeLayerComponent *
-PhVectorShapeEditLayerComponent::maskComponent() const {
+PhShapeLayerComponent *PhPathEditLayerComponent::maskComponent() const {
   auto *node = layer();
-  return node ? node->getComponent<PhVectorShapeLayerComponent>() : nullptr;
+  auto *shape = node ? node->getComponent<PhShapeLayerComponent>() : nullptr;
+  return shape && shape->kind() == PhShapeLayerComponent::Kind::Path ? shape
+                                                                     : nullptr;
 }
 
-int PhVectorShapeEditLayerComponent::hitEdge(const PhVector2f &vp,
-                                             PhVector2f &localOut) const {
+int PhPathEditLayerComponent::hitEdge(const PhVector2f &vp,
+                                      PhVector2f &localOut) const {
   auto *comp = maskComponent();
   if (!comp)
     return -1;
@@ -131,7 +130,7 @@ int PhVectorShapeEditLayerComponent::hitEdge(const PhVector2f &vp,
   return best;
 }
 
-bool PhVectorShapeEditLayerComponent::containsLocal(const PhVector2f &p) const {
+bool PhPathEditLayerComponent::containsLocal(const PhVector2f &p) const {
   auto *comp = maskComponent();
   if (!comp)
     return false;
@@ -150,8 +149,8 @@ bool PhVectorShapeEditLayerComponent::containsLocal(const PhVector2f &p) const {
   return inside;
 }
 
-void PhVectorShapeEditLayerComponent::commitMask(const PhVectorShape2d &before,
-                                                 uint64_t mergeKey) {
+void PhPathEditLayerComponent::commitMask(const PhVectorShape2d &before,
+                                          uint64_t mergeKey) {
   auto *comp = maskComponent();
   if (!comp)
     return;
@@ -166,8 +165,7 @@ void PhVectorShapeEditLayerComponent::commitMask(const PhVectorShape2d &before,
                                                        oldV, newV, mergeKey));
 }
 
-bool PhVectorShapeEditLayerComponent::onMouseButton(
-    const PhMouseButtonEvent &e) {
+bool PhPathEditLayerComponent::onMouseButton(const PhMouseButtonEvent &e) {
   if (e.button != PhMouseButtonEvent::Button::Left)
     return false;
   auto *comp = maskComponent();
@@ -264,7 +262,7 @@ bool PhVectorShapeEditLayerComponent::onMouseButton(
   return false;
 }
 
-bool PhVectorShapeEditLayerComponent::onMouseMove(const PhMouseMoveEvent &e) {
+bool PhPathEditLayerComponent::onMouseMove(const PhMouseMoveEvent &e) {
   auto *comp = maskComponent();
   if (!comp)
     return false;
@@ -309,8 +307,7 @@ bool PhVectorShapeEditLayerComponent::onMouseMove(const PhMouseMoveEvent &e) {
   return true;
 }
 
-void PhVectorShapeEditLayerComponent::nudgeSelection(float worldDx,
-                                                     float worldDy) {
+void PhPathEditLayerComponent::nudgeSelection(float worldDx, float worldDy) {
   auto *comp = maskComponent();
   if (!comp || _impl->selection.empty())
     return;
@@ -323,7 +320,7 @@ void PhVectorShapeEditLayerComponent::nudgeSelection(float worldDx,
   commitMask(before, 0x4d41534b /* 'MASK' */);
 }
 
-void PhVectorShapeEditLayerComponent::removeSelection() {
+void PhPathEditLayerComponent::removeSelection() {
   auto *comp = maskComponent();
   if (!comp || _impl->selection.empty())
     return;
@@ -339,8 +336,8 @@ void PhVectorShapeEditLayerComponent::removeSelection() {
   commitMask(before);
 }
 
-void PhVectorShapeEditLayerComponent::renderOverlay(PhGpuCommandBuffer &cb,
-                                                    const PhMatrix4f &ortho) {
+void PhPathEditLayerComponent::renderOverlay(PhGpuCommandBuffer &cb,
+                                             const PhMatrix4f &ortho) {
   auto *node = layer();
   auto *comp = maskComponent();
   if (!node || !comp)
@@ -389,7 +386,7 @@ void PhVectorShapeEditLayerComponent::renderOverlay(PhGpuCommandBuffer &cb,
 }
 
 PH_REGISTRATION {
-  PhType<PhVectorShapeEditLayerComponent>("VectorShapeEditLayerComponent")
+  PhType<PhPathEditLayerComponent>("PathEditLayerComponent")
       .module("SceneComposite")
       .constructor<>()
       .base<PhLayerComponent>()

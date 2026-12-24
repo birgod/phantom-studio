@@ -53,7 +53,7 @@ public:
   // Flat accessors for the property panel. It resolves an editor by type name
   // and has none for a value object, so a nested one shows as an empty row --
   // the blend value stays the thing that is stored, and these are how a person
-  // reaches into it. Same shape as PhVectorShapeLayerComponent.
+  // reaches into it. Same shape as PhShapeLayerComponent.
   //
   // Widths are fractions of this node's rect, so the band moves and scales with
   // it. Gamma shapes the ramp; the pair of overlapping ramps only sums to one

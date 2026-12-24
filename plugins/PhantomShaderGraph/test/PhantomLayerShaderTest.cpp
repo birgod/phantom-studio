@@ -29,10 +29,10 @@
 #include <scene/composite/components/PhGlowLayerComponent.hpp>
 #include <scene/composite/components/PhRendererLayerComponent.hpp>
 #include <scene/composite/components/PhShaderGraphLayerComponent.hpp>
+#include <scene/composite/components/PhShapeLayerComponent.hpp>
 #include <scene/composite/components/PhSpriteLayerComponent.hpp>
 #include <scene/composite/components/PhTextureProvider2d.hpp>
 #include <scene/composite/components/PhTimelineLayerComponent.hpp>
-#include <scene/composite/components/PhVectorShapeLayerComponent.hpp>
 #include "PhShaderCodeNode.hpp"
 #include "PhShaderColorNodes.hpp"
 #include "PhShaderCompositingNodes.hpp"
@@ -2533,7 +2533,7 @@ TEST_F(PhCanvasEffectRender, ItIsOfAllThereIsOnTheCanvas) {
   auto *shape = canvasLayer()->addChild(std::make_unique<PhLayer>("Shape"));
   shape->setSize({kSize / 2.0f, kSize / 2.0f});
   shape->setPosition({-kSize / 4.0f, kSize / 4.0f}); // the top left
-  auto vector = std::make_shared<PhVectorShapeLayerComponent>();
+  auto vector = std::make_shared<PhShapeLayerComponent>();
   vector->setFillColor(PhColor(0.0f, 1.0f, 0.0f, 1.0f));
   shape->addComponent(vector);
   shape->addComponent(std::make_shared<PhRendererLayerComponent>());
