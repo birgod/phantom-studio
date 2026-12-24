@@ -57,6 +57,11 @@ public:
 
   // Loads it again, past whatever is kept of it.
   void reload();
+  // As the buttons of a browser do.
+  void back();
+  void forward();
+  // To `url` again, wherever links have led.
+  void home();
 
   std::string title() const;
   // Where it is by now, which links and redirections may have changed.

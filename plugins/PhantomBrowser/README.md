@@ -12,6 +12,8 @@ New Asset > Web Browser; show it wherever a camera goes: a Media Player, a textu
 - New Layer > Web Browser is a Media Player with a Web Browser Input beside it: choose the
   asset as its source, and the page is used at an output window with a mouse, with fingers
   and with a keyboard, input methods included.
+- Links lead on to other pages; the asset's Back, Forward and Home (also for the node Call
+  Method) lead back, Home to the address of the asset.
 
 ## Pages and graphs
 
@@ -31,6 +33,19 @@ The other way round, a page sends to **Web Browser Message** nodes:
 ```js
 phantom.send('score', {player: 1, points: 20}); // a name, and any JSON value
 ```
+
+Values go to the page with the node **Send to Web Browser**, which sends whenever its value
+changes. The page listens:
+
+```js
+const stop = phantom.on('level', value => { bar.style.width = value * 100 + '%'; });
+```
+
+- With `keep`, as it is at first, a value holds until the next: only the newest is told when
+  they come faster than they can be, and a page that is loaded again, is reached by a link or
+  listens only later is told it as well.
+- Without, it is something that happens, like a hit: told once, each in its turn, and to
+  nobody who comes later.
 
 `phantom` is there in the page itself, not in frames within it, and only here: a page that
 is also opened elsewhere asks `window.phantom?.send(...)`.

@@ -133,6 +133,10 @@ private:
   void arrive();
   bool isWanted(const std::string &url) const;
   void run(CefRefPtr<CefDictionaryValue> how);
+  void say(CefRefPtr<CefDictionaryValue> how);
+  void tell(const std::string &name, const CefString &value, bool keep);
+  void goBack();
+  void step(const char *where);
   void ran(int id, bool ok, const CefString &text);
   // Loads the page again later, longer after every time in a row it had to.
   void tryAgain();
@@ -166,6 +170,9 @@ private:
 
   bool _arrived = false;
   std::vector<CefRefPtr<CefDictionaryValue>> _waiting; // scripts, for a page
+  // What every page is told as it comes, and what waits to be told once.
+  std::map<std::string, CefString> _kept;
+  std::vector<CefRefPtr<CefDictionaryValue>> _said;
   std::set<int> _running; // those the page has, by their numbers
 
   IMPLEMENT_REFCOUNTING(PhHelperPage);

@@ -124,6 +124,12 @@ void PhHelperPage::command(const std::string &what,
     PhHelperInput::obey(what, how, _browser, _scale);
   } else if (what == "run") {
     run(how);
+  } else if (what == "say") {
+    say(how);
+  } else if (what == "back") {
+    goBack();
+  } else if (what == "forward") {
+    step("forward");
   } else if (what == "load") {
     load(how);
   } else if (what == "reload") {
@@ -302,6 +308,10 @@ bool PhHelperPage::isWanted(const std::string &url) const {
 
 void PhHelperPage::arrive() {
   _arrived = true;
+  for (const auto &[name, value] : _kept)
+    tell(name, value, true);
+  for (auto &how : std::exchange(_said, {}))
+    say(how);
   for (auto &how : std::exchange(_waiting, {}))
     run(how);
 }
@@ -318,6 +328,61 @@ void PhHelperPage::run(CefRefPtr<CefDictionaryValue> how) {
   message->GetArgumentList()->SetString(2, how->GetString("value"));
   _running.insert(id);
   _browser->GetMainFrame()->SendProcessMessage(PID_RENDERER, message);
+}
+
+void PhHelperPage::say(CefRefPtr<CefDictionaryValue> how) {
+  const std::string name = how->GetString("name").ToString();
+  const bool keep = how->GetBool("keep");
+  if (keep)
+    _kept[name] = how->GetString("value");
+  if (_arrived) {
+    tell(name, how->GetString("value"), keep);
+  } else if (!keep) {
+    // As many as the application has waiting (PhBrowserPage::send).
+    if (_said.size() >= 256)
+      _said.erase(_said.begin());
+    _said.push_back(how);
+  }
+}
+
+void PhHelperPage::tell(const std::string &name, const CefString &value,
+                        bool keep) {
+  auto message = CefProcessMessage::Create(PhHelperScripts::kSay);
+  message->GetArgumentList()->SetString(0, name);
+  message->GetArgumentList()->SetString(1, value);
+  message->GetArgumentList()->SetBool(2, keep);
+  _browser->GetMainFrame()->SendProcessMessage(PID_RENDERER, message);
+}
+
+void PhHelperPage::goBack() {
+  // The first there was is the empty one it began with (open()).
+  class Before : public CefNavigationEntryVisitor {
+  public:
+    explicit Before(std::string &url) : _url(url) {}
+    bool Visit(CefRefPtr<CefNavigationEntry> entry, bool current, int,
+               int) override {
+      if (current)
+        return false;
+      _url = entry->GetURL().ToString();
+      return true;
+    }
+
+  private:
+    std::string &_url;
+    IMPLEMENT_REFCOUNTING(Before);
+  };
+  std::string before;
+  _browser->GetHost()->GetNavigationEntries(new Before(before), false);
+  if (!before.empty() && before != "about:blank")
+    step("back");
+}
+
+void PhHelperPage::step(const char *where) {
+  // As a page does it: a browser's own button passes over what was left without
+  // a click, which is how a script or a node goes from page to page.
+  const auto frame = _browser->GetMainFrame();
+  frame->ExecuteJavaScript(std::string("history.") + where + "()",
+                           frame->GetURL(), 0);
 }
 
 void PhHelperPage::ran(int id, bool ok, const CefString &text) {

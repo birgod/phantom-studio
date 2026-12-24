@@ -232,6 +232,19 @@ void PhWebBrowserResource::reload() {
     page->reload();
 }
 
+void PhWebBrowserResource::back() {
+  if (const auto page = _impl->current())
+    page->goBack();
+}
+void PhWebBrowserResource::forward() {
+  if (const auto page = _impl->current())
+    page->goForward();
+}
+void PhWebBrowserResource::home() {
+  if (const auto page = _impl->current())
+    page->goHome();
+}
+
 std::string PhWebBrowserResource::title() const {
   const auto page = _impl->current();
   return page ? page->state().title : std::string();
@@ -263,6 +276,14 @@ PH_REGISTRATION {
                 "Show it wherever a camera goes: a Media Player, a texture.")
       .method("reload", &C::reload)
       .meta(PhMeta::AssetAction, "Load Again")
+      .method("home", &C::home)
+      .meta(PhMeta::AssetAction, "Home")
+      .meta(PhMeta::Description,
+            "Back to the page of the url, wherever links have led.")
+      .method("back", &C::back)
+      .meta(PhMeta::AssetAction, "Back")
+      .method("forward", &C::forward)
+      .meta(PhMeta::AssetAction, "Forward")
       .property("url", &C::url, &C::setUrl)
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathFilter, "Web pages (*.html *.htm)")

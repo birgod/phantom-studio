@@ -12,6 +12,8 @@ namespace PhHelperScripts {
 // wrong]. A value is JSON everywhere, empty for none.
 inline constexpr const char *kRun = "ph-run";
 inline constexpr const char *kRan = "ph-ran";
+// To the page's phantom.on(name) listeners: [name, value, whether it is kept].
+inline constexpr const char *kSay = "ph-say";
 // From the page, by phantom.send(name, value): [name, value].
 inline constexpr const char *kMessage = "ph-message";
 

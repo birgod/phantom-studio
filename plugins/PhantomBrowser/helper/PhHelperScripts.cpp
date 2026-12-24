@@ -1,6 +1,7 @@
 #include "PhHelperScripts.hpp"
 
 #include <functional>
+#include <map>
 #include <string>
 #include <utility>
 
@@ -46,6 +47,60 @@ constexpr const char *kRunner = R"js(
       });
 }))js";
 
+// Gives `phantom` its on(name, function), and comes to what tells those that
+// listen. One that listens for something kept is told it at once -- after the
+// script it is in, which may not be done with what it needs. What is told once
+// waits until the page's scripts have had their chance to listen.
+constexpr const char *kEars = R"js(
+((phantom) => {
+  const kept = new Map();
+  const ears = new Map();
+  const late = [];
+  let open = document.readyState !== 'loading';
+  const tellOne = (ear, name, json) => {
+    ear.told = true;
+    try {
+      ear.hear(json === '' ? undefined : JSON.parse(json), name);
+    } catch (e) {
+      reportError(e);
+    }
+  };
+  const tell = (name, json) => {
+    const there = ears.get(name);
+    for (const ear of [...(there ?? [])])
+      if (there.has(ear))
+        tellOne(ear, name, json);
+  };
+  if (!open)
+    document.addEventListener('DOMContentLoaded', () => setTimeout(() => {
+      open = true;
+      for (const [name, json] of late.splice(0))
+        tell(name, json);
+    }), {once: true});
+  Object.defineProperty(phantom, 'on', {enumerable: true, value: (name, hear) => {
+    if (typeof name !== 'string' || typeof hear !== 'function')
+      throw new TypeError('phantom.on(name, function) needs both');
+    const ear = {hear, told: false};
+    if (!ears.has(name))
+      ears.set(name, new Set());
+    ears.get(name).add(ear);
+    if (kept.has(name))
+      queueMicrotask(() => {
+        if (!ear.told && ears.get(name).has(ear))
+          tellOne(ear, name, kept.get(name));
+      });
+    return () => { ears.get(name).delete(ear); };
+  }});
+  return (name, json, keep) => {
+    if (keep)
+      kept.set(name, json);
+    if (keep || open)
+      tell(name, json);
+    else
+      late.push([name, json]);
+  };
+}))js";
+
 void ran(CefRefPtr<CefFrame> frame, int id, bool ok, const CefString &text) {
   auto message = CefProcessMessage::Create(PhHelperScripts::kRan);
   const auto arguments = message->GetArgumentList();
@@ -57,7 +112,8 @@ void ran(CefRefPtr<CefFrame> frame, int id, bool ok, const CefString &text) {
 
 class Scripts : public CefRenderProcessHandler {
 public:
-  void OnContextCreated(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame,
+  void OnContextCreated(CefRefPtr<CefBrowser> browser,
+                        CefRefPtr<CefFrame> frame,
                         CefRefPtr<CefV8Context> context) override {
     // An advertisement in a frame of the page has nothing to say.
     if (!frame->IsMain())
@@ -102,22 +158,64 @@ public:
               return nothing;
             })),
         V8_PROPERTY_ATTRIBUTE_READONLY);
+    CefRefPtr<CefV8Value> ears;
+    CefRefPtr<CefV8Exception> why;
+    if (context->Eval(kEars, "phantom-ears", 1, ears, why) && ears &&
+        ears->IsFunction())
+      if (auto teller = ears->ExecuteFunction(nullptr, {phantom});
+          teller && teller->IsFunction())
+        _tellers[browser->GetIdentifier()] = {context, teller};
     context->GetGlobal()->SetValue("phantom", phantom,
                                    V8_PROPERTY_ATTRIBUTE_DONTENUM);
   }
 
-  bool OnProcessMessageReceived(CefRefPtr<CefBrowser>,
+  void OnContextReleased(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame>,
+                         CefRefPtr<CefV8Context> context) override {
+    if (const auto found = _tellers.find(browser->GetIdentifier());
+        found != _tellers.end() && found->second.context->IsSame(context))
+      _tellers.erase(found);
+  }
+
+  bool OnProcessMessageReceived(CefRefPtr<CefBrowser> browser,
                                 CefRefPtr<CefFrame> frame, CefProcessId,
                                 CefRefPtr<CefProcessMessage> message) override {
+    const auto arguments = message->GetArgumentList();
+    if (message->GetName() == PhHelperScripts::kSay) {
+      say(browser, frame, arguments);
+      return true;
+    }
     if (message->GetName() != PhHelperScripts::kRun)
       return false;
-    const auto arguments = message->GetArgumentList();
     run(frame, arguments->GetInt(0), arguments->GetString(1).ToString(),
         arguments->GetString(2));
     return true;
   }
 
 private:
+  struct Teller {
+    CefRefPtr<CefV8Context> context;
+    CefRefPtr<CefV8Value> function;
+  };
+  std::map<int, Teller> _tellers; // of each browser's page, by its number
+
+  void say(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
+           CefRefPtr<CefListValue> arguments) {
+    // A page without a script has nobody who listens, and gets its `phantom`
+    // only now.
+    const auto context = frame->GetV8Context();
+    if (!context || !context->Enter())
+      return;
+    if (const auto found = _tellers.find(browser->GetIdentifier());
+        found != _tellers.end() && found->second.context->IsSame(context)) {
+      const auto function = found->second.function;
+      function->ExecuteFunction(
+          nullptr, {CefV8Value::CreateString(arguments->GetString(0)),
+                    CefV8Value::CreateString(arguments->GetString(1)),
+                    CefV8Value::CreateBool(arguments->GetBool(2))});
+    }
+    context->Exit();
+  }
+
   static void run(CefRefPtr<CefFrame> frame, int id, const std::string &code,
                   const CefString &json) {
     const auto context = frame->GetV8Context();

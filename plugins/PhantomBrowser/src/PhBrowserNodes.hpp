@@ -62,6 +62,37 @@ private:
   std::deque<std::future<PhBrowserAnswer>> _waiting;
 };
 
+// Tells a page a value, which it hears with phantom.on(name, value => ...).
+// Sent when it changes, unless sendOnChange is off, and when triggered.
+class PhBrowserSendNode : public PhBrowserNode {
+public:
+  PhBrowserSendNode();
+
+  const std::string &message() const { return _message; }
+  void setMessage(const std::string &name);
+  bool sendOnChange() const { return _sendOnChange; }
+  void setSendOnChange(bool send);
+  // Whether a page that comes later is told it too (PhBrowserPage::send).
+  bool keep() const { return _keep; }
+  void setKeep(bool keep);
+
+  void process() override;
+
+protected:
+  void onStart() override;
+
+private:
+  std::string _message = "value";
+  bool _sendOnChange = true;
+  bool _keep = true;
+  uint64_t _pulse = 0;
+  uint64_t _change = 0;
+  // What was sent last, and to which: the asset may have opened another.
+  std::weak_ptr<PhBrowserPage> _to;
+  std::string _sent;
+  bool _any = false;
+};
+
 // Fires for each phantom.send(name, value) of a page, one a step so that none
 // is lost; with `latest` only the newest, for a value that changes faster than
 // the graph steps.

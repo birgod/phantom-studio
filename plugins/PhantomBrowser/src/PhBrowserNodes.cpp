@@ -135,6 +135,69 @@ void PhBrowserScriptNode::process() {
     trigger(fired);
 }
 
+// ── To the page ─────────────────────────────────────────────────────────────
+
+PhBrowserSendNode::PhBrowserSendNode() {
+  setName("Send to Web Browser");
+  setExecutionPolicy(PhGraphExecutionPolicy::EveryFrame);
+  addExecInput("send");
+  addInput("value");
+}
+
+void PhBrowserSendNode::setMessage(const std::string &name) {
+  if (_message == name)
+    return;
+  _message = name;
+  _any = false;
+  notifyPropertyChanged("message");
+}
+
+void PhBrowserSendNode::setSendOnChange(bool send) {
+  if (_sendOnChange == send)
+    return;
+  _sendOnChange = send;
+  notifyPropertyChanged("sendOnChange");
+}
+
+void PhBrowserSendNode::setKeep(bool keep) {
+  if (_keep == keep)
+    return;
+  _keep = keep;
+  notifyPropertyChanged("keep");
+}
+
+void PhBrowserSendNode::onStart() {
+  PhBrowserNode::onStart();
+  _pulse = findInput("send")->revision();
+  _to.reset();
+  _any = false;
+}
+
+void PhBrowserSendNode::process() {
+  const auto page = held() ? held()->page() : nullptr;
+  if (!page || _message.empty())
+    return;
+  if (_to.lock() != page) {
+    _to = page;
+    _any = false;
+  }
+  const uint64_t pulse = findInput("send")->revision();
+  const uint64_t change = findInput("value")->revision();
+  const bool asked = std::exchange(_pulse, pulse) != pulse;
+  const bool changed = std::exchange(_change, change) != change || !_any;
+  if (!asked && !(_sendOnChange && changed))
+    return;
+  const PhVariant value = findInput("value")->value();
+  std::string json = value.isValid() ? phValueJson(value) : std::string();
+  // A pin that is given the same again each step has not changed; one that has
+  // had nothing yet has nothing to say.
+  if (!asked && (_any ? json == _sent : json.empty()))
+    return;
+  page->send(_message, json, _keep);
+  _sent = std::move(json);
+  _any = true;
+}
+
 // ── Messages ────────────────────────────────────────────────────────────────
 
 PhBrowserMessageNode::PhBrowserMessageNode() {
@@ -250,6 +313,29 @@ PH_REGISTRATION {
             "JavaScript. The input is there as value. An expression "
             "(document.title) is its own result; longer code says its own with "
             "return, and may use await.");
+
+  PhType<PhBrowserSendNode>("WebBrowserSendNode")
+      .module("Browser")
+      .constructor<>()
+      .base<PhBrowserNode>()
+      .typeMeta(PhMeta::Category, "Network")
+      .typeMeta(PhMeta::Label, "Send to Web Browser")
+      .typeMeta(PhMeta::Description,
+                "Tells a web page a value, which the page hears with "
+                "phantom.on(\"name\", value => ...).")
+      .property("message", &PhBrowserSendNode::message,
+                &PhBrowserSendNode::setMessage)
+      .meta(PhMeta::Description, "The name the page listens for.")
+      .property("sendOnChange", &PhBrowserSendNode::sendOnChange,
+                &PhBrowserSendNode::setSendOnChange)
+      .meta(PhMeta::Description,
+            "Send whenever the value changes, not only on a trigger.")
+      .property("keep", &PhBrowserSendNode::keep, &PhBrowserSendNode::setKeep)
+      .meta(PhMeta::Description,
+            "For a value that holds until the next one, like a level: the page "
+            "is told only the newest, and told it again when it is loaded "
+            "again or goes on to another. Off is for what happens, like a hit: "
+            "each is told once, and to nobody who comes later.");
 
   PhType<PhBrowserMessageNode>("WebBrowserMessageNode")
       .module("Browser")

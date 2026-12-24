@@ -74,6 +74,17 @@ public:
   std::future<PhBrowserAnswer> run(const std::string &code,
                                    const std::string &json);
 
+  // Tells the page's phantom.on(name) listeners. `json` as above. One that is
+  // kept is there for every page from here on, and only the newest of a name:
+  // a page that is loaded again, or another, is told it as it comes. The
+  // others are each told once, in order, to the page there is.
+  void send(const std::string &name, const std::string &json, bool keep);
+
+  void goBack();
+  void goForward();
+  // To the address of the settings, wherever its links have led.
+  void goHome();
+
   // ── A hand at it ───────────────────────────────────────────────────────
   // One command of PhHelperInput; lost while there is no page.
   void input(PhArchive command);

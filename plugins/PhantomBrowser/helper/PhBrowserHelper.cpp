@@ -104,9 +104,12 @@ public:
     line->AppendSwitch("disable-backgrounding-occluded-windows");
     // Whether a screen can be touched is seen in the application, not here.
     line->AppendSwitchWithValue("touch-events", "enabled");
+    // A page that is gone back to is loaded, rather than taken out of a drawer
+    // with what it was told then.
     // Media keys belong to whoever is at the machine, and the password store to
     // the user, who would be asked to unlock it.
-    line->AppendSwitchWithValue("disable-features", "HardwareMediaKeyHandling");
+    line->AppendSwitchWithValue("disable-features",
+                                "HardwareMediaKeyHandling,BackForwardCache");
     line->AppendSwitchWithValue("password-store", "basic");
     line->AppendSwitch("use-mock-keychain");
     phHelperSwitches(line);

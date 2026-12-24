@@ -18,10 +18,12 @@
 #include <cmath>
 #include <condition_variable>
 #include <cstring>
+#include <deque>
 #include <format>
 #include <map>
 #include <mutex>
 #include <random>
+#include <set>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -174,6 +176,11 @@ struct PhBrowserPage::Impl {
   int nextRun = 1;
   bool runsWait = false; // some are not sent
   Typing typing;
+  std::map<std::string, std::string> kept; // the newest of each name
+  std::set<std::string> keptWait;          // those that are not sent
+  std::deque<PhArchive> once;              // told once, not sent yet
+  std::vector<PhArchive> moves;
+  bool homeWanted = false;
 
   // Those the browser had are lost with the page they ran in. With the lock
   // held.
@@ -268,7 +275,10 @@ struct PhBrowserPage::Impl {
     told.rate = wanted.rate;
     told.transparent = wanted.transparent;
     address(command);
-    reloadWanted = false;
+    reloadWanted = homeWanted = false;
+    moves.clear();
+    for (const auto &[name, value] : kept)
+      keptWait.insert(name);
     loseRuns("The page was closed before it was done.");
     typing = {};
     return command;
@@ -293,7 +303,10 @@ struct PhBrowserPage::Impl {
       commands.push_back(PhArchive::object(
           {{"do", "rate"}, {"rate", wholeRate(wanted.rate)}}));
     }
-    if (wanted.address.url != told.address.url ||
+    for (auto &move : std::exchange(moves, {}))
+      commands.push_back(std::move(move));
+    if (std::exchange(homeWanted, false) ||
+        wanted.address.url != told.address.url ||
         wanted.address.root != told.address.root) {
       PhArchive command = PhArchive::object({{"do", "load"}});
       address(command);
@@ -312,10 +325,20 @@ struct PhBrowserPage::Impl {
         commands.push_back(std::move(command));
     }
     // After the address: they are for the page that was asked for before them.
+    for (const auto &name : std::exchange(keptWait, {}))
+      commands.push_back(saying(name, kept[name], true));
+    for (auto &each : std::exchange(once, {}))
+      commands.push_back(std::move(each));
     if (std::exchange(runsWait, false))
       for (auto &[id, run] : runs)
         if (!std::exchange(run.sent, true))
           commands.push_back(run.command);
+  }
+
+  static PhArchive saying(const std::string &name, const std::string &json,
+                          bool keep) {
+    return PhArchive::object(
+        {{"do", "say"}, {"name", name}, {"value", json}, {"keep", keep}});
   }
 
   void takeFrame(Block &block, bool opaque) {
@@ -438,11 +461,23 @@ struct PhBrowserPage::Impl {
   }
 
   bool differs() const {
-    return reloadWanted || runsWait || wanted.transparent != told.transparent ||
-           wanted.rate != told.rate || wanted.width != told.width ||
-           wanted.height != told.height || wanted.scale != told.scale ||
+    return reloadWanted || homeWanted || runsWait || !keptWait.empty() ||
+           !once.empty() || !moves.empty() ||
+           wanted.transparent != told.transparent || wanted.rate != told.rate ||
+           wanted.width != told.width || wanted.height != told.height ||
+           wanted.scale != told.scale ||
            wanted.address.url != told.address.url ||
            wanted.address.root != told.address.root;
+  }
+
+  void move(const char *where) {
+    {
+      std::lock_guard lock(mutex);
+      if (!attached)
+        return; // there is nowhere it has been
+      moves.push_back(PhArchive::object({{"do", where}}));
+    }
+    changed.notify_all();
   }
 
   // What to say of the address before anything of it has come.
@@ -529,6 +564,43 @@ std::future<PhBrowserAnswer> PhBrowserPage::run(const std::string &code,
   return future;
 }
 
+void PhBrowserPage::send(const std::string &name, const std::string &json,
+                         bool keep) {
+  // Nobody has been there to hear them for a while: the newest are what counts.
+  constexpr size_t kMost = 256;
+  // As much as a page may send (PhHelperScripts).
+  constexpr size_t kLargest = 16u << 20;
+  if (json.size() > kLargest) {
+    PH_LOG_WARN("A web page was not sent \"{}\": it is too large.", name);
+    return;
+  }
+  {
+    std::lock_guard lock(_impl->mutex);
+    if (keep) {
+      _impl->kept[name] = json;
+      _impl->keptWait.insert(name);
+    } else {
+      // What is told once is not kept for a page that is yet to be chosen.
+      if (_impl->wanted.address.url.empty())
+        return;
+      if (_impl->once.size() >= kMost)
+        _impl->once.pop_front();
+      _impl->once.push_back(Impl::saying(name, json, false));
+    }
+  }
+  _impl->changed.notify_all();
+}
+
+void PhBrowserPage::goBack() { _impl->move("back"); }
+void PhBrowserPage::goForward() { _impl->move("forward"); }
+void PhBrowserPage::goHome() {
+  {
+    std::lock_guard lock(_impl->mutex);
+    _impl->homeWanted = true;
+  }
+  _impl->changed.notify_all();
+}
+
 void PhBrowserPage::input(PhArchive command) {
   {
     std::lock_guard lock(_impl->mutex);
@@ -611,6 +683,8 @@ void PhBrowserPage::close() {
     _impl->runs.clear();
     _impl->runsWait = false;
     _impl->typing = {};
+    // Nor is what has happened news to the page that is next.
+    _impl->once.clear();
   }
   std::unique_ptr<PhAudioQueueSource> queue;
   {

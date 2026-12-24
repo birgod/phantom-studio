@@ -28,16 +28,20 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <random>
 #include <string>
 #include <thread>
 #include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
-#if defined(__linux__)
+#if defined(__linux__) || defined(__APPLE__)
 #include <csignal>
 
 #include <unistd.h>
+#endif
+#if defined(__APPLE__)
+#include <libproc.h>
 #endif
 
 // Pages of a project, shown by the browser of the built bundle. Nothing here
@@ -66,8 +70,9 @@ protected:
   static fs::path root;
 
   static void SetUpTestSuite() {
-    root = fs::temp_directory_path() / "ph-browser-bundle-test";
-    fs::remove_all(root);
+    // One of its own, as more than one of these may run at a time.
+    root = fs::temp_directory_path() /
+           ("ph-browser-bundle-test-" + std::to_string(std::random_device{}()));
     fs::create_directories(root / "assets" / "lib");
     PhFilePath::setProjectRoot(root);
     PhFilePath::setAssetsRoot(root / "assets");
@@ -669,6 +674,184 @@ TEST_F(PhBrowserNodesTest, WhatAPageSendsIsHeardOnceEach) {
   every.node->stopNode();
 }
 
+TEST_F(PhBrowserNodesTest, AValueIsToldToThePage) {
+  write("on.html",
+        "<!doctype html><script>let heard=0;phantom.on('level',(v,name)=>{"
+        "heard++;document.title=name+' '+JSON.stringify(v)});"
+        "try{phantom.on('level')}catch(e){phantom.send('error',e.message)}"
+        "</script>");
+  page->set("url", std::string("assets://on.html"));
+  Node send("WebBrowserSendNode", *page);
+  Node said("WebBrowserMessageNode", *page);
+  ASSERT_NE(send.node, nullptr);
+  send.node->setProperty("message", std::string("level"));
+  said.node->startNode();
+  send.node->startNode();
+  const auto give = [&](const PhVariant &value) {
+    send.node->findInput("value")->setValue(value);
+    send.node->process();
+  };
+  const auto says = [&](const std::string &title) {
+    return waitFor([&] { return page->title() == title; }, 10s);
+  };
+  send.node->process(); // it has nothing to say yet
+  // Before the page is there.
+  give(PhVariant(0.5));
+  EXPECT_TRUE(says("level 0.5")) << page->title();
+  EXPECT_TRUE(said.fires("received"));
+  EXPECT_EQ(said.out("value").toString(),
+            "phantom.on(name, function) needs both");
+  give(*phValueFromJson("{\"a\":[1,\"日本\"]}"));
+  EXPECT_TRUE(says("level {\"a\":[1,\"日本\"]}")) << page->title();
+
+  // Many at once: the last is what it is, however few were told.
+  for (int i = 0; i <= 2000; ++i)
+    give(PhVariant(static_cast<int64_t>(i)));
+  EXPECT_TRUE(says("level 2000")) << page->title();
+
+  // The same again is no change; when asked it is sent all the same.
+  Node script("WebBrowserScriptNode", *page);
+  script.node->startNode();
+  const auto heard = [&] {
+    script.run("heard");
+    EXPECT_TRUE(script.fires("done"));
+    return script.out("result").toDouble();
+  };
+  const double before = heard();
+  give(PhVariant(static_cast<int64_t>(2000)));
+  send.node->process();
+  std::this_thread::sleep_for(50ms);
+  EXPECT_EQ(heard(), before);
+  send.node->findInput("send")->receivePulse();
+  send.node->process();
+  EXPECT_TRUE(waitFor([&] { return heard() == before + 1; }, 5s));
+  send.node->setProperty("sendOnChange", false);
+  give(PhVariant(static_cast<int64_t>(7)));
+  std::this_thread::sleep_for(50ms);
+  EXPECT_EQ(page->title(), "level 2000");
+  for (auto *each : {&send, &said, &script})
+    each->node->stopNode();
+}
+
+TEST_F(PhBrowserNodesTest, WhatIsKeptIsToldToEveryPageThatComes) {
+  // This one listens late, that one from the start, and it is asked for by a
+  // script that has more to do.
+  write("first.html",
+        "<!doctype html><script>addEventListener('DOMContentLoaded',()=>"
+        "setTimeout(()=>{phantom.on('level',v=>document.title='first '+v+' '+"
+        "later);let later='ok'},30))</script>");
+  write("second.html", "<!doctype html><script>phantom.on('level',v=>"
+                       "document.title='second '+v)</script>");
+  page->set("url", std::string("assets://first.html"));
+  Node send("WebBrowserSendNode", *page);
+  Node script("WebBrowserScriptNode", *page);
+  send.node->setProperty("message", std::string("level"));
+  send.node->startNode();
+  script.node->startNode();
+  send.node->findInput("value")->setValue(PhVariant(3.0));
+  send.node->process();
+  const auto says = [&](const std::string &title) {
+    return waitFor([&] { return page->title() == title; }, 10s);
+  };
+  EXPECT_TRUE(says("first 3 ok")) << page->title();
+  const auto call = [&](const char *method) {
+    page->asset->invoke(method, {});
+  };
+  // There is nothing before the first.
+  call("back");
+  std::this_thread::sleep_for(100ms);
+  EXPECT_EQ(page->title(), "first 3 ok");
+  script.run("document.title='gone'");
+  EXPECT_TRUE(says("gone"));
+  call("reload");
+  EXPECT_TRUE(says("first 3 ok")) << page->title();
+  script.run("location.href='second.html'");
+  EXPECT_TRUE(says("second 3")) << page->title();
+  send.node->findInput("value")->setValue(PhVariant(4.0));
+  send.node->process();
+  EXPECT_TRUE(says("second 4")) << page->title();
+  call("back");
+  EXPECT_TRUE(says("first 4 ok")) << page->title();
+  call("forward");
+  EXPECT_TRUE(says("second 4")) << page->title();
+  call("home");
+  EXPECT_TRUE(says("first 4 ok")) << page->title();
+  // Made anew, by a program that knows nothing of it.
+  page->set("transparent", true);
+  script.run("document.title='gone'");
+  EXPECT_TRUE(says("gone") || says("first 4 ok"));
+  page->set("url", std::string("assets://second.html"));
+  EXPECT_TRUE(says("second 4")) << page->title();
+  send.node->stopNode();
+  script.node->stopNode();
+}
+
+TEST_F(PhBrowserNodesTest, WhatHappensIsToldOnceInOrder) {
+  write("hits.html",
+        "<!doctype html><script>const all=[];addEventListener("
+        "'DOMContentLoaded',()=>{const off=phantom.on('hit',v=>{all.push(v);"
+        "document.title=all.join(' ')});phantom.on('hit',()=>{throw Error("
+        "'on purpose')});phantom.on('stop',off)})</script>");
+  page->set("url", std::string("assets://hits.html"));
+  Node send("WebBrowserSendNode", *page);
+  Node stop("WebBrowserSendNode", *page);
+  Node script("WebBrowserScriptNode", *page);
+  for (auto *each : {&send, &stop}) {
+    each->node->setProperty("keep", false);
+    each->node->setProperty("message",
+                            std::string(each == &send ? "hit" : "stop"));
+  }
+  for (auto *each : {&send, &stop, &script})
+    each->node->startNode();
+  const auto hit = [&](int which) {
+    send.node->findInput("value")->setValue(
+        PhVariant(static_cast<int64_t>(which)));
+    send.node->process();
+  };
+  const auto says = [&](const std::string &title) {
+    return waitFor([&] { return page->title() == title; }, 10s);
+  };
+  // While it is still loading, and after.
+  for (int i = 1; i <= 5; ++i)
+    hit(i);
+  EXPECT_TRUE(says("1 2 3 4 5")) << page->title();
+  hit(6);
+  hit(7);
+  EXPECT_TRUE(says("1 2 3 4 5 6 7")) << page->title();
+  stop.node->findInput("send")->receivePulse();
+  stop.node->process();
+  hit(8);
+  script.run("document.title");
+  EXPECT_TRUE(script.fires("done"));
+  EXPECT_EQ(script.out("result").toString(), "1 2 3 4 5 6 7");
+  // The next page has not been hit.
+  script.run("window.before=1;location.reload()");
+  EXPECT_TRUE(waitFor(
+      [&] {
+        script.run("window.before ? 'before' : 'now ' + all.length");
+        return script.fires("done") &&
+               script.out("result").toString() == "now 0";
+      },
+      10s))
+      << script.out("result").toString();
+  for (auto *each : {&send, &stop, &script})
+    each->node->stopNode();
+}
+
+#if defined(__APPLE__)
+static std::vector<int> childrenCalled(const std::string &name) {
+  std::vector<int> pids(256);
+  const int count = ::proc_listchildpids(
+      ::getpid(), pids.data(), static_cast<int>(pids.size() * sizeof(int)));
+  pids.resize(static_cast<size_t>(std::max(count, 0)));
+  std::erase_if(pids, [&](int pid) {
+    char called[64] = {};
+    ::proc_name(pid, called, sizeof(called));
+    return name != called;
+  });
+  return pids;
+}
+#endif
 #if defined(__linux__)
 // The programs called `name` that this process has started.
 static std::vector<int> childrenCalled(const std::string &name) {
@@ -690,6 +873,29 @@ static std::vector<int> childrenCalled(const std::string &name) {
       found.push_back(pid);
   }
   return found;
+}
+#endif
+
+#if defined(__linux__) || defined(__APPLE__)
+TEST_F(PhBrowserNodesTest, WhatIsKeptIsToldToABrowserThatIsStartedAgain) {
+  write("kept.html", "<!doctype html><script>phantom.on('level',v=>"
+                     "phantom.send('heard',v))</script>");
+  page->set("url", std::string("assets://kept.html"));
+  Node send("WebBrowserSendNode", *page);
+  Node heard("WebBrowserMessageNode", *page);
+  send.node->setProperty("message", std::string("level"));
+  send.node->startNode();
+  heard.node->startNode();
+  send.node->findInput("value")->setValue(PhVariant(8.0));
+  send.node->process();
+  ASSERT_TRUE(heard.fires("received"));
+  const auto running = childrenCalled("PhBrowserHelper");
+  ASSERT_EQ(running.size(), 1u);
+  ::kill(running[0], SIGKILL);
+  ASSERT_TRUE(heard.fires("received"));
+  EXPECT_EQ(heard.out("value").toDouble(), 8.0);
+  send.node->stopNode();
+  heard.node->stopNode();
 }
 
 TEST_F(PhBrowserBundleTest, ABrowserThatEndsIsStartedAgain) {
