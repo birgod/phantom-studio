@@ -1,5 +1,7 @@
 #pragma once
 
+#include "common/PhEditorApi.hpp"
+
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -9,7 +11,7 @@ class QWidget;
 
 // What the Parts panel shows: the parts of the library (PhPartLibrary), to be
 // dragged into a scene.
-class PhPartsModel : public QObject {
+class PH_EDITOR_API PhPartsModel : public QObject {
   Q_OBJECT
   // [{id, name, description, tags, own, is3d, picture, prefab}], those that fit
   // `search`.
