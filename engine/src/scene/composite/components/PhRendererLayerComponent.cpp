@@ -173,7 +173,8 @@ void PhRendererLayerComponent::Impl::drawContent(
     place(0, 0) = content.width();
     place(1, 1) = content.height();
     place(0, 3) = content.x();
-    place(1, 3) = content.y();
+    // Said from the top; the rect goes up from the bottom.
+    place(1, 3) = 1.0f - content.y() - content.height();
     draw.mvp = draw.mvp * place;
   }
   draw.blend = blendMode;
