@@ -5,7 +5,7 @@ version = "0.1.0"
 module = "Laser"
 api = "1"
 author = "birgod.com and Phantom Studio contributors"
-description = "Show laser projectors: the lines of a drawing or an SVG as the points a beam goes through, sent to an Ether Dream or an IDN device on the network, or to a simulated one."
+description = "Show laser projectors: the lines of a drawing, an SVG or an ILDA file as the points a beam goes through, sent to an Ether Dream or an IDN device on the network, or to a simulated one."
 category = "Hardware"
 
 [build]

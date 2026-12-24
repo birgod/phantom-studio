@@ -1,8 +1,12 @@
 add_executable(PhantomLaserTest
+    ${CMAKE_CURRENT_SOURCE_DIR}/PhIldaTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PhLaserDeviceTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PhLaserPlanTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhEtherDream.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhIdn.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhIlda.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhIldaPlayerNode.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhIldaResource.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhLaserLines.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhLaserLink.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhLaserMirrors.cpp

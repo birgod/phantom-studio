@@ -1,6 +1,6 @@
 # PhantomLaser
 
-Show laser projectors: the lines of a drawing or an SVG as the points a beam goes through, over and over.
+Show laser projectors: the lines of a drawing, an SVG or an ILDA file as the points a beam goes through, over and over.
 
 > ⚠️ **A show laser can blind and burn.** What is described under [Safety](#safety) makes mistakes less likely. It does not make a projector safe, does not work out what an eye can bear, and does not replace the projector's own emergency stop, a person who watches over it, or what the law asks for where it is used. Try a picture with **Simulated** first, and a projector at its lowest power, pointed where nobody is.
 
@@ -21,11 +21,21 @@ While **Host** is empty the status says which projectors are found, and **Use Fo
 | | |
 |---|---|
 | **Laser Send** | has the projector draw what comes in at `drawing`: from Draw Line, Draw Shapes, Draw Text and the others that make one. **Picture** is an SVG to draw as well. **Size** is how large the drawing is, in its own units |
+| **ILDA Player** | plays an ILDA file as drawings, for Laser Send's `drawing` |
 | **Laser Preview** | what the projector draws, as a drawing for Show Drawing: placed, and with the zones taken out, armed or not. **Lag** shows it as mirrors would that are a little behind |
 
 A beam has one width and fills nothing. A line is drawn as it goes, however wide it is, and all that is filled as the line around it: shapes, letters, and the lines of an SVG too. Nothing hides what is under it, and opacity is brightness. Several Laser Send nodes draw one picture.
 
 Last, turn on **Armed**.
+
+## ILDA files
+
+Laser programs exchange pictures and animations as ILDA files (`.ild`). Put one among the assets, choose it as **Animation** of an **ILDA Player**, and connect `drawing` to a Laser Send, or to Show Drawing for a layer.
+
+- The file does not say how fast it goes: **Frame Rate** does. Or `frame` says which one is seen, as from a timeline.
+- **Projector** is for files made for several projectors. Have an ILDA Player and a Laser Output for each.
+- All kinds of the format (revision 011) are read, with their palettes or the usual one. Depth is left out: it is seen from the front.
+- What is taken from a file is its lines, and not the points as they are. They are drawn at the pace this projector is set to, and are placed, cut off and dimmed like any other picture. So the ILDA test pattern looks as it should, but ⚠️ **is of no use for tuning a projector's mirrors**: that takes its very points at a certain rate.
 
 ## Safety
 
@@ -65,7 +75,7 @@ The status says how many points the picture takes and how often a second it is d
 
 ## Not here
 
-Projectors on USB; walls that are not flat; ILDA files; the middle of an SVG's lines, which are drawn around as the shapes they are.
+Projectors on USB; walls that are not flat; writing ILDA files; the middle of an SVG's lines, which are drawn around as the shapes they are.
 
 ## Dependencies
 
