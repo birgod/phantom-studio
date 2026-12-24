@@ -2,7 +2,9 @@
 
 #include "reflection/PhApi.hpp"
 
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // One installed font face: a family plus a concrete style and its file.
@@ -10,6 +12,12 @@ struct PhFontFaceInfo {
   std::string family; // e.g. "Noto Sans CJK JP"
   std::string style;  // e.g. "Regular", "Bold", "Italic"
   std::string file;   // absolute path to the .ttf/.otf/.ttc
+  // Which face of the file, as FreeType counts them: a collection has several,
+  // and a variable font one for each of its named styles.
+  int index = 0;
+  std::string postScriptName; // e.g. "NotoSansCJKjp-Bold"
+  int weight = 400;           // 100 to 900, as CSS has it
+  bool slanted = false;
 };
 
 // Enumeration of OS-installed fonts. Backed by fontconfig (the approach Godot
@@ -27,5 +35,20 @@ PH_API std::vector<std::string> listFamilies();
 // Resolve a family (and optional style) to a font file path, or empty if none.
 PH_API std::string resolve(const std::string &family,
                            const std::string &style = {});
+
+// The face a document means, which may have been made on another computer: the
+// one of this PostScript name, or of the family and style, or else the most
+// like it there is. Each may be empty. None only without any font.
+PH_API std::optional<PhFontFaceInfo> find(const std::string &postScriptName,
+                                          const std::string &family = {},
+                                          const std::string &style = {});
+
+// A face that has a letter, for where the one a text is set in has not. The
+// characters Chinese, Japanese and Korean share look as in the user's language
+// if that is one of them, and else as in Japanese.
+PH_API std::optional<PhFontFaceInfo> findFor(char32_t letter, int weight = 400);
+
+// 100 to 900 for what a style calls itself: "Bold", "W3", "DemiBold Italic".
+PH_API int weightOf(std::string_view style);
 
 } // namespace PhFontSystem

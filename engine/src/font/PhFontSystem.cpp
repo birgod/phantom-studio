@@ -3,9 +3,17 @@
 #include "core/PhString.hpp"
 
 #include <algorithm>
+#include <cstdlib>
+#include <initializer_list>
+#include <map>
 #include <mutex>
+#include <utility>
 
 #include <fontconfig/fontconfig.h>
+
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 namespace {
 
@@ -25,6 +33,30 @@ bool isFontFile(const std::string &path) {
   return ext == "ttf" || ext == "otf" || ext == "ttc" || ext == "otc";
 }
 
+// None for what is no single face: a variable font as a whole, beside its
+// named styles.
+std::optional<PhFontFaceInfo> faceOf(FcPattern *f) {
+  const char *family = fcString(f, FC_FAMILY, 0);
+  const char *file = fcString(f, FC_FILE, 0);
+  const char *style = fcString(f, FC_STYLE, 0);
+  const char *name = fcString(f, FC_POSTSCRIPT_NAME, 0);
+  if (!family || !file || !isFontFile(file))
+    return std::nullopt;
+  int index = 0, slant = FC_SLANT_ROMAN;
+  FcPatternGetInteger(f, FC_INDEX, 0, &index);
+  FcPatternGetInteger(f, FC_SLANT, 0, &slant);
+  double weight = FC_WEIGHT_REGULAR;
+  if (FcPatternGetDouble(f, FC_WEIGHT, 0, &weight) != FcResultMatch)
+    weight = FC_WEIGHT_REGULAR;
+  return PhFontFaceInfo{family,
+                        style ? style : "Regular",
+                        file,
+                        index,
+                        name ? name : "",
+                        static_cast<int>(FcWeightToOpenTypeDouble(weight)),
+                        slant != FC_SLANT_ROMAN};
+}
+
 const std::vector<PhFontFaceInfo> &fonts() {
   static std::once_flag once;
   static std::vector<PhFontFaceInfo> cache;
@@ -32,19 +64,15 @@ const std::vector<PhFontFaceInfo> &fonts() {
     if (!FcInit())
       return;
     FcPattern *pat = FcPatternCreate();
-    FcObjectSet *os = FcObjectSetBuild(FC_FAMILY, FC_STYLE, FC_FILE, nullptr);
+    FcObjectSet *os =
+        FcObjectSetBuild(FC_FAMILY, FC_STYLE, FC_FILE, FC_INDEX, FC_SLANT,
+                         FC_WEIGHT, FC_POSTSCRIPT_NAME, nullptr);
     FcFontSet *set = FcFontList(nullptr, pat, os);
     if (set) {
       cache.reserve(set->nfont);
-      for (int i = 0; i < set->nfont; ++i) {
-        FcPattern *f = set->fonts[i];
-        const char *family = fcString(f, FC_FAMILY, 0);
-        const char *file = fcString(f, FC_FILE, 0);
-        const char *style = fcString(f, FC_STYLE, 0);
-        if (!family || !file || !isFontFile(file))
-          continue;
-        cache.push_back({family, style ? style : "Regular", file});
-      }
+      for (int i = 0; i < set->nfont; ++i)
+        if (auto face = faceOf(set->fonts[i]))
+          cache.push_back(std::move(*face));
       FcFontSetDestroy(set);
     }
     if (os)
@@ -59,6 +87,88 @@ const std::vector<PhFontFaceInfo> &fonts() {
               });
   });
   return cache;
+}
+
+// "Yu Gothic", "yugothic" and "Yu-Gothic" are one name.
+std::string plain(std::string_view name) {
+  std::string out;
+  for (const char c : name)
+    if (c != ' ' && c != '-' && c != '_')
+      out += c;
+  return PhString::toLower(out);
+}
+
+struct Request {
+  std::vector<const char *> families;
+  int weight = 400;
+  bool slanted = false;
+  const char *language = nullptr;
+  char32_t letter = 0;
+};
+
+std::optional<PhFontFaceInfo> match(const Request &request) {
+  fonts(); // starts fontconfig
+  FcPattern *pat = FcPatternCreate();
+  if (!pat)
+    return std::nullopt;
+  for (const char *family : request.families)
+    FcPatternAddString(pat, FC_FAMILY,
+                       reinterpret_cast<const FcChar8 *>(family));
+  FcPatternAddInteger(pat, FC_WEIGHT, FcWeightFromOpenType(request.weight));
+  FcPatternAddInteger(pat, FC_SLANT,
+                      request.slanted ? FC_SLANT_ITALIC : FC_SLANT_ROMAN);
+  FcPatternAddBool(pat, FC_SCALABLE, FcTrue);
+  if (request.language)
+    FcPatternAddString(pat, FC_LANG,
+                       reinterpret_cast<const FcChar8 *>(request.language));
+  if (request.letter)
+    if (FcCharSet *letters = FcCharSetCreate()) {
+      FcCharSetAddChar(letters, request.letter);
+      FcPatternAddCharSet(pat, FC_CHARSET, letters);
+      FcCharSetDestroy(letters);
+    }
+  FcConfigSubstitute(nullptr, pat, FcMatchPattern);
+  FcDefaultSubstitute(pat);
+  std::optional<PhFontFaceInfo> found;
+  FcResult result;
+  if (FcPattern *best = FcFontMatch(nullptr, pat, &result)) {
+    FcCharSet *has = nullptr;
+    if (!request.letter ||
+        (FcPatternGetCharSet(best, FC_CHARSET, 0, &has) == FcResultMatch &&
+         FcCharSetHasChar(has, request.letter)))
+      found = faceOf(best);
+    FcPatternDestroy(best);
+  }
+  FcPatternDestroy(pat);
+  return found;
+}
+
+// The user's, if it is written with Chinese characters, as fontconfig calls
+// it.
+const char *sharedLetterLanguage() {
+  static const std::string language = [] {
+    std::string name;
+#ifdef _WIN32
+    wchar_t wide[LOCALE_NAME_MAX_LENGTH] = {};
+    GetUserDefaultLocaleName(wide, LOCALE_NAME_MAX_LENGTH);
+    for (const wchar_t *c = wide; *c; ++c)
+      name += static_cast<char>(*c);
+#else
+    for (const char *variable : {"LC_ALL", "LC_CTYPE", "LANG"})
+      if (const char *value = std::getenv(variable); name.empty() && value)
+        name = value;
+#endif
+    name = PhString::toLower(name);
+    if (name.starts_with("ko"))
+      return std::string("ko");
+    if (!name.starts_with("zh"))
+      return std::string("ja");
+    for (const char *place : {"tw", "hk", "mo", "hant"})
+      if (name.find(place) != std::string::npos)
+        return std::string("zh-tw");
+    return std::string("zh-cn");
+  }();
+  return language.c_str();
 }
 
 } // namespace
@@ -111,6 +221,78 @@ std::string resolve(const std::string &family, const std::string &style) {
   }
   FcPatternDestroy(pat);
   return result;
+}
+
+int weightOf(std::string_view style) {
+  const std::string name = plain(style);
+  // The longer names first: "SemiBold" is not "Bold".
+  static constexpr std::pair<const char *, int> kNames[] = {
+      {"extralight", 200}, {"ultralight", 200}, {"semilight", 350},
+      {"demilight", 350},  {"extrabold", 800},  {"ultrabold", 800},
+      {"semibold", 600},   {"demibold", 600},   {"thin", 100},
+      {"hairline", 100},   {"light", 300},      {"medium", 500},
+      {"bold", 700},       {"black", 900},      {"heavy", 900},
+      {"demi", 600}};
+  for (const auto &[each, weight] : kNames)
+    if (name.find(each) != std::string::npos)
+      return weight;
+  // "W3", as Japanese fonts count.
+  if (const size_t at = name.find('w');
+      at + 1 < name.size() && name[at + 1] >= '1' && name[at + 1] <= '9')
+    return (name[at + 1] - '0') * 100;
+  return 400;
+}
+
+std::optional<PhFontFaceInfo> find(const std::string &postScriptName,
+                                   const std::string &family,
+                                   const std::string &style) {
+  const std::string name = plain(postScriptName);
+  if (!name.empty())
+    for (const PhFontFaceInfo &f : fonts())
+      if (plain(f.postScriptName) == name)
+        return f;
+  // A PostScript name is the family and the style: "BIZUDGothic-Bold".
+  const size_t dash = postScriptName.rfind('-');
+  const std::string from =
+      !family.empty() ? family : postScriptName.substr(0, dash);
+  const std::string how = style.empty() && dash != std::string::npos
+                              ? postScriptName.substr(dash + 1)
+                              : style;
+  const std::string wanted = plain(how);
+  const int weight = weightOf(how);
+  const bool slanted = wanted.find("italic") != std::string::npos ||
+                       wanted.find("oblique") != std::string::npos;
+  const PhFontFaceInfo *best = nullptr;
+  int off = 0;
+  if (const std::string key = plain(from); !key.empty())
+    for (const PhFontFaceInfo &f : fonts()) {
+      if (plain(f.family) != key)
+        continue;
+      if (!wanted.empty() && plain(f.style) == wanted)
+        return f;
+      const int by =
+          std::abs(f.weight - weight) + (f.slanted != slanted ? 1000 : 0);
+      if (!best || by < off)
+        best = &f, off = by;
+    }
+  if (best)
+    return *best;
+  // Plain ones in its place: fontconfig would take any, even one for code.
+  return match({{from.c_str(), "Arial", "Helvetica Neue", "Helvetica",
+                 "Noto Sans", "DejaVu Sans"},
+                weight,
+                slanted});
+}
+
+std::optional<PhFontFaceInfo> findFor(char32_t letter, int weight) {
+  // Those that come with the systems: which of the many that have a letter is
+  // the usual one, no font says of itself.
+  const std::string_view language = sharedLetterLanguage();
+  Request request{{}, weight, false, language.data(), letter};
+  if (language == "ja")
+    request.families = {"Yu Gothic", "Hiragino Sans", "Noto Sans CJK JP",
+                        "Noto Sans JP", "Meiryo"};
+  return match(request);
 }
 
 } // namespace PhFontSystem
