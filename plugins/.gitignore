@@ -78,6 +78,8 @@
 !PhantomJolt/**
 !PhantomKimodo/
 !PhantomKimodo/**
+!PhantomLaser/
+!PhantomLaser/**
 !PhantomLightGBM/
 !PhantomLightGBM/**
 !PhantomLlama/
