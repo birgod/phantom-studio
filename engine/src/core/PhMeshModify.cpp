@@ -123,21 +123,31 @@ struct Round {
   std::vector<std::pair<uint32_t, uint32_t>> sharp;
 };
 
-// Normals anew: smooth, but for across the edges that are sharp.
-void drawNormals(Soup &soup, const Round &round, float winding) {
-  Edges edges = edgesOf(soup.indices, round.of);
-  {
-    Pairs sharp(round.sharp.size() + 16);
-    bool added = false;
-    for (const auto &[a, b] : round.sharp)
-      sharp.at(a, b, added) = 1;
-    for (Edge &edge : edges.all) {
-      uint32_t &held = sharp.at(edge.a, edge.b, added);
-      if (added)
-        held = 0;
-      edge.sharp = held != 0;
-    }
+void markSharp(Edges &edges,
+               const std::vector<std::pair<uint32_t, uint32_t>> &pairs) {
+  Pairs sharp(pairs.size() + 16);
+  bool added = false;
+  for (const auto &[a, b] : pairs)
+    sharp.at(a, b, added) = 1;
+  for (Edge &edge : edges.all) {
+    uint32_t &held = sharp.at(edge.a, edge.b, added);
+    if (added)
+      held = 0;
+    edge.sharp = held != 0;
   }
+}
+
+// How much a triangle says about the normal at its corners.
+enum class Say {
+  ByArea,
+  // As wide as the corner is: the two halves of a square are one, not two.
+  ByAngle,
+};
+
+// Normals anew: smooth, but for across the edges that are sharp.
+void drawNormals(Soup &soup, const std::vector<Vector3f> &at,
+                 const std::vector<uint32_t> &of, const Edges &edges,
+                 float winding, Say say) {
   // Corners that share a normal: those of two triangles, at either end of an
   // edge between them that is not sharp.
   std::vector<uint32_t> group(soup.indices.size());
@@ -155,7 +165,7 @@ void drawNormals(Soup &soup, const Round &round, float winding) {
     const auto join = [&](uint32_t x, uint32_t y) {
       group[rootOf(x)] = rootOf(y);
     };
-    if (round.of[soup.indices[one]] == round.of[soup.indices[other]]) {
+    if (of[soup.indices[one]] == of[soup.indices[other]]) {
       join(one, other);
       join(nextOf(one), nextOf(other));
     } else {
@@ -165,12 +175,21 @@ void drawNormals(Soup &soup, const Round &round, float winding) {
   }
   std::vector<Vector3f> facing(soup.indices.size(), Vector3f::Zero());
   for (size_t i = 0; i + 2 < soup.indices.size(); i += 3) {
-    const Vector3f &a = round.at[round.of[soup.indices[i]]],
-                   &b = round.at[round.of[soup.indices[i + 1]]],
-                   &c = round.at[round.of[soup.indices[i + 2]]];
-    const Vector3f cross = (b - a).cross(c - a) * winding;
-    for (uint32_t k = 0; k < 3; ++k)
-      facing[rootOf(static_cast<uint32_t>(i + k))] += cross;
+    const std::array<Vector3f, 3> corner = {at[of[soup.indices[i]]],
+                                            at[of[soup.indices[i + 1]]],
+                                            at[of[soup.indices[i + 2]]]};
+    const Vector3f cross =
+        (corner[1] - corner[0]).cross(corner[2] - corner[0]) * winding;
+    for (uint32_t k = 0; k < 3; ++k) {
+      Vector3f &sum = facing[rootOf(static_cast<uint32_t>(i + k))];
+      if (say == Say::ByArea) {
+        sum += cross;
+        continue;
+      }
+      const Vector3f one = corner[(k + 1) % 3] - corner[k],
+                     other = corner[(k + 2) % 3] - corner[k];
+      sum += cross.normalized() * std::atan2(cross.norm(), one.dot(other));
+    }
   }
   // A vertex for each of the normals it has.
   std::vector<uint32_t> normalOf(soup.vertices.size(), kNone);
@@ -197,6 +216,113 @@ void drawNormals(Soup &soup, const Round &round, float winding) {
   }
 }
 
+// A triangle with two corners in one place has no area, and nothing across from
+// its third.
+void dropSlivers(Soup &soup, const std::vector<uint32_t> &of) {
+  std::vector<uint32_t> packed;
+  packed.reserve(soup.indices.size());
+  for (auto &range : soup.ranges) {
+    const auto first = static_cast<uint32_t>(packed.size());
+    for (uint32_t i = range.firstIndex; i < range.firstIndex + range.indexCount;
+         i += 3) {
+      const uint32_t a = of[soup.indices[i]], b = of[soup.indices[i + 1]],
+                     c = of[soup.indices[i + 2]];
+      if (a != b && b != c && c != a)
+        packed.insert(packed.end(), {soup.indices[i], soup.indices[i + 1],
+                                     soup.indices[i + 2]});
+    }
+    range.firstIndex = first;
+    range.indexCount = static_cast<uint32_t>(packed.size()) - first;
+  }
+  soup.indices = std::move(packed);
+}
+
+Vector3f crossOf(const Soup &soup, const Points &points, size_t face) {
+  const auto at = [&](size_t k) -> const Vector3f & {
+    return points.at[points.of[soup.indices[face * 3 + k]]];
+  };
+  return (at(1) - at(0)).cross(at(2) - at(0));
+}
+
+// Whether the two triangles of an edge face the same side: they go along it in
+// opposite ways then.
+bool agree(const Soup &soup, const Points &points, const Edge &edge) {
+  return points.of[soup.indices[edge.corners[0]]] !=
+         points.of[soup.indices[edge.corners[1]]];
+}
+
+// The triangles of each part turned to agree with one another, and so that the
+// part faces out, or in. How many were turned.
+size_t faceOut(Soup &soup, const Points &points, const Edges &edges,
+               bool inward) {
+  const size_t count = soup.indices.size() / 3;
+  std::vector<char> turn(count, 0), seen(count, 0);
+  std::vector<size_t> part;
+  size_t turned = 0;
+  for (size_t start = 0; start < count; ++start) {
+    if (seen[start])
+      continue;
+    seen[start] = 1;
+    part.assign(1, start);
+    bool isOpen = false;
+    for (size_t next = 0; next < part.size(); ++next) {
+      const size_t face = part[next];
+      for (size_t k = 0; k < 3; ++k) {
+        const Edge &edge = edges.all[edges.from[face * 3 + k]];
+        isOpen = isOpen || edge.faces == 1;
+        if (edge.faces != 2)
+          continue;
+        const uint32_t one = edge.corners[0], other = edge.corners[1];
+        const size_t beside = one / 3 == face ? other / 3 : one / 3;
+        if (seen[beside])
+          continue;
+        seen[beside] = 1;
+        turn[beside] = agree(soup, points, edge) ? turn[face] : !turn[face];
+        part.push_back(beside);
+      }
+    }
+
+    // What it holds, seen from its own middle, says which side is out. An open
+    // one that holds little is a sheet, and its normals say, or a valley would
+    // be turned over: a ball's rind holds 0.2 as it is counted here, half of it
+    // as much, and a dish a fifth as deep as it is round 0.07.
+    Eigen::Vector3d middle = Eigen::Vector3d::Zero();
+    double area = 0.0;
+    for (const size_t face : part) {
+      const double size = crossOf(soup, points, face).cast<double>().norm();
+      for (size_t k = 0; k < 3; ++k)
+        middle +=
+            points.at[points.of[soup.indices[face * 3 + k]]].cast<double>() *
+            (size / 3.0);
+      area += size;
+    }
+    if (!(area > 0.0))
+      continue;
+    middle /= area;
+    double holds = 0.0, agreement = 0.0;
+    for (const size_t face : part) {
+      const Eigen::Vector3d cross =
+          crossOf(soup, points, face).cast<double>() * (turn[face] ? -1 : 1);
+      holds += cross.dot(
+          points.at[points.of[soup.indices[face * 3]]].cast<double>() - middle);
+      for (size_t k = 0; k < 3; ++k)
+        agreement += cross.dot(soup.vertices[soup.indices[face * 3 + k]]
+                                   .normal.toEigen()
+                                   .cast<double>());
+    }
+    const bool isSheet = isOpen &&
+                         std::abs(holds) < 0.1 * std::pow(area, 1.5) &&
+                         std::abs(agreement) > 0.1 * area;
+    const bool isIn = isSheet ? agreement < 0.0 : (holds < 0.0) != inward;
+    for (const size_t face : part)
+      if ((turn[face] != 0) != isIn) {
+        std::swap(soup.indices[face * 3 + 1], soup.indices[face * 3 + 2]);
+        ++turned;
+      }
+  }
+  return turned;
+}
+
 } // namespace
 
 namespace PhMeshModify {
@@ -209,34 +335,7 @@ Mesh subdivide(const Mesh &mesh, int levels, bool round, float creaseDegrees,
     return mesh;
   Soup soup = soupOf(*mesh);
   Points points = pointsOf(soup.vertices);
-  // A triangle with two corners in one place has no area, and nothing across
-  // from its third.
-  for (auto &range : soup.ranges) {
-    uint32_t kept = range.firstIndex;
-    for (uint32_t i = range.firstIndex; i < range.firstIndex + range.indexCount;
-         i += 3) {
-      const uint32_t a = points.of[soup.indices[i]],
-                     b = points.of[soup.indices[i + 1]],
-                     c = points.of[soup.indices[i + 2]];
-      if (a == b || b == c || c == a)
-        continue;
-      for (uint32_t k = 0; k < 3; ++k)
-        soup.indices[kept + k] = soup.indices[i + k];
-      kept += 3;
-    }
-    range.indexCount = kept - range.firstIndex;
-  }
-  {
-    std::vector<uint32_t> packed;
-    packed.reserve(soup.indices.size());
-    for (auto &range : soup.ranges) {
-      const auto first = static_cast<uint32_t>(packed.size());
-      packed.insert(packed.end(), soup.indices.begin() + range.firstIndex,
-                    soup.indices.begin() + range.firstIndex + range.indexCount);
-      range.firstIndex = first;
-    }
-    soup.indices = std::move(packed);
-  }
+  dropSlivers(soup, points.of);
   if (soup.indices.empty())
     return mesh;
   const float winding = windingOf(soup);
@@ -264,16 +363,7 @@ Mesh subdivide(const Mesh &mesh, int levels, bool round, float creaseDegrees,
               (creaseDegrees < 180.0f &&
                facing(edge.corners[0]).dot(facing(edge.corners[1])) < least);
       } else {
-        Pairs sharp(state.sharp.size() + 16);
-        bool added = false;
-        for (const auto &[a, b] : state.sharp)
-          sharp.at(a, b, added) = 1;
-        for (Edge &edge : edges.all) {
-          uint32_t &held = sharp.at(edge.a, edge.b, added);
-          if (added)
-            held = 0;
-          edge.sharp = held != 0;
-        }
+        markSharp(edges, state.sharp);
       }
     }
 
@@ -367,8 +457,61 @@ Mesh subdivide(const Mesh &mesh, int levels, bool round, float creaseDegrees,
   if (round) {
     for (size_t v = 0; v < soup.vertices.size(); ++v)
       soup.vertices[v].position = PhVector3f(state.at[state.of[v]]);
-    drawNormals(soup, state, winding);
+    Edges edges = edgesOf(soup.indices, state.of);
+    markSharp(edges, state.sharp);
+    drawNormals(soup, state.at, state.of, edges, winding, Say::ByArea);
   }
+  return meshOf(soup.vertices, soup.indices, soup.ranges);
+}
+
+Mesh shade(const Mesh &mesh, float creaseDegrees, Facing facing,
+           Shading *shading) {
+  if (shading)
+    *shading = {};
+  if (!isSurface(mesh))
+    return mesh;
+  Soup soup = soupOf(*mesh);
+  const Points points = pointsOf(soup.vertices);
+  dropSlivers(soup, points.of);
+  if (soup.indices.empty())
+    return mesh;
+  Edges edges = edgesOf(soup.indices, points.of);
+  float winding = 1.0f;
+  if (facing == Facing::Keep) {
+    winding = windingOf(soup);
+  } else {
+    const size_t turned =
+        faceOut(soup, points, edges, facing == Facing::Inward);
+    if (shading)
+      shading->turned = turned;
+    if (turned > 0)
+      edges = edgesOf(soup.indices, points.of);
+  }
+
+  // A bend of nothing but rounding is none.
+  const float least = std::cos(std::clamp(creaseDegrees, 0.0f, 180.0f) *
+                               std::numbers::pi_v<float> / 180.0f) -
+                      1e-6f;
+  std::vector<Vector3f> faces(soup.indices.size() / 3);
+  for (size_t f = 0; f < faces.size(); ++f)
+    faces[f] = crossOf(soup, points, f).normalized();
+  for (Edge &edge : edges.all) {
+    if (edge.faces != 2) {
+      edge.sharp = true;
+      continue;
+    }
+    const Vector3f &one = faces[edge.corners[0] / 3],
+                   &other = faces[edge.corners[1] / 3];
+    // One with no area bends nowhere.
+    edge.sharp = !one.isZero() && !other.isZero() && one.dot(other) < least;
+    if (!shading)
+      continue;
+    if (!agree(soup, points, edge))
+      ++shading->torn;
+    else if (edge.sharp)
+      ++shading->hard;
+  }
+  drawNormals(soup, points.at, points.of, edges, winding, Say::ByAngle);
   return meshOf(soup.vertices, soup.indices, soup.ranges);
 }
 

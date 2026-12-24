@@ -6,6 +6,7 @@
 #include "reflection/PhApi.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <span>
@@ -32,6 +33,22 @@ PH_API Mesh subdivide(const Mesh &mesh, int levels, bool round,
 // with it, unless `keepVolume`, the size of the whole. The border stays.
 PH_API Mesh smooth(const Mesh &mesh, int times, float strength,
                    bool keepVolume);
+
+enum class Facing : uint8_t {
+  Keep,    // the side the normals are on, as most of them have it
+  Outward, // each part by itself, its triangles turned to agree
+  Inward,  // the same, from within
+};
+struct PH_API Shading {
+  size_t hard = 0;   // edges between two triangles that show as one
+  size_t turned = 0; // triangles that were the other way round
+  size_t torn = 0;   // edges whose two triangles face different sides
+};
+// Its normals anew, from the triangles alone: smooth, but for the edges that
+// bend more than `creaseDegrees`; 0 has every face flat. A sheet, flat or bent
+// a little, has no outside, and keeps the side most of its normals are on.
+PH_API Mesh shade(const Mesh &mesh, float creaseDegrees, Facing facing,
+                  Shading *shading = nullptr);
 
 // Every vertex to where `to` puts it. Its normal turns as the surface around it
 // does. Lines are moved too.

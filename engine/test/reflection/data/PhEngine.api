@@ -6134,6 +6134,10 @@ type Scene3d.MeshLayoutComponent3d : MeshModifierComponent3d
   property repeat: Vector2f
 type Scene3d.MeshModifierComponent3d : Component3d [abstract]
   property status: Diagnostic [readonly] [transient]
+type Scene3d.MeshNormalsComponent3d : MeshModifierComponent3d
+  constructor()
+  property crease: float [deg]
+  property facing: MeshFacing
 type Scene3d.MeshRemeshComponent3d : MeshModifierComponent3d
   constructor()
   property cell: float [m]
@@ -7611,6 +7615,7 @@ enum MeshCopyLayout: Grid=0 Circle=1 Line=2 Surface=3 Points=4 Given=5 Spline=6
 enum MeshDeformAxis: X=0 Y=1 Z=2
 enum MeshDeformKind: Twist=0 Bend=1 Taper=2
 enum MeshDisplaceSource: Noise=0 Picture=1
+enum MeshFacing: Keep=0 Outward=1 Inward=2
 enum MeshLayoutKind: Flat=0 Box=1 Cylinder=2 Sphere=3
 enum MeshProjectionShading: Shaded=0 Depth=1 Normal=2
 enum MeshTopology: Triangles=0 Lines=1

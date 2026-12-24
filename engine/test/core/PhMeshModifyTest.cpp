@@ -6,9 +6,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <map>
 #include <numbers>
 #include <tuple>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -71,6 +73,29 @@ float worstNormal(const Mesh &mesh) {
       worst = std::min(worst, cross.normalized().dot(v->normal));
   }
   return worst;
+}
+
+// The mesh with no normals, as a file or a table may have it.
+Mesh without(const Mesh &mesh) {
+  auto made = std::make_shared<PhMesh3d>(*mesh);
+  std::vector<PhMesh3d::Vertex> vertices(mesh->vertices().begin(),
+                                         mesh->vertices().end());
+  for (auto &vertex : vertices)
+    vertex.normal = PhVector3f(0.0f, 0.0f, 0.0f);
+  PhByteArray bytes(vertices.size() * sizeof(PhMesh3d::Vertex));
+  std::memcpy(bytes.data(), vertices.data(), bytes.size());
+  made->setVertexData(std::move(bytes), mesh->vertexCount());
+  return made;
+}
+// One triangle in `every` the other way round.
+Mesh flipped(const Mesh &mesh, uint32_t every) {
+  auto made = std::make_shared<PhMesh3d>(*mesh);
+  PhByteArray bytes = mesh->indexData();
+  auto *index = reinterpret_cast<uint32_t *>(bytes.data());
+  for (uint32_t i = 0; i + 2 < mesh->indexCount(); i += 3 * every)
+    std::swap(index[i + 1], index[i + 2]);
+  made->setIndexData(std::move(bytes), mesh->indexCount());
+  return made;
 }
 
 const double kSphere = 4.0 / 3.0 * std::numbers::pi * 0.125; // of radius 0.5
@@ -178,6 +203,87 @@ TEST(PhMeshModify, SmoothTakesNoiseAndLeavesTheSize) {
   const Mesh same = PhMeshModify::smooth(plane, 20, 1.0f, false);
   EXPECT_NEAR(same->localBounds().max.x(), 1.0f, 1e-5f);
   EXPECT_NEAR(same->localBounds().min.z(), -1.0f, 1e-5f);
+}
+
+TEST(PhMeshModify, ShadeDrawsRoundAndHardEdges) {
+  using Facing = PhMeshModify::Facing;
+  // A box is six flat faces, or a ball that bends in the middle of its edges.
+  const Mesh box = without(PhPrimitiveMesh3d::makeBoxGeometry(1, 1, 1));
+  PhMeshModify::Shading shading;
+  const Mesh hard = PhMeshModify::shade(box, 40.0f, Facing::Outward, &shading);
+  EXPECT_EQ(shading.hard, 12u) << "not the ones across its faces";
+  EXPECT_EQ(shading.turned, 0u);
+  EXPECT_GT(worstNormal(hard), 0.9999f);
+  const Mesh soft = PhMeshModify::shade(box, 180.0f, Facing::Outward, &shading);
+  EXPECT_EQ(shading.hard, 0u);
+  // At a corner all three faces count the same, however they are cut in two.
+  for (const auto &vertex : soft->vertices())
+    EXPECT_GT(vertex.normal.dot(vertex.position.normalized()), 0.9999f);
+
+  // A ball has its normals back, seam and poles too.
+  const Mesh ball = PhPrimitiveMesh3d::makeSphereGeometry(0.5f, 32, 16);
+  const Mesh round =
+      PhMeshModify::shade(without(ball), 40.0f, Facing::Outward, &shading);
+  EXPECT_EQ(shading.hard, 0u);
+  for (const auto &vertex : round->vertices())
+    if (vertex.normal.length() > 0.0f)
+      EXPECT_GT(vertex.normal.dot(vertex.position.normalized()), 0.99f);
+  EXPECT_EQ(openEdges(round), 0);
+  const Mesh facets = PhMeshModify::shade(ball, 0.0f, Facing::Keep);
+  EXPECT_GT(worstNormal(facets), 0.999f);
+  EXPECT_NEAR(volumeOf(facets), volumeOf(ball), 1e-6);
+}
+
+TEST(PhMeshModify, ShadeTurnsWhatIsInsideOut) {
+  using Facing = PhMeshModify::Facing;
+  const Mesh ball = PhPrimitiveMesh3d::makeSphereGeometry(0.5f, 24, 12);
+  const double volume = volumeOf(ball);
+  // Every third triangle the other way round.
+  const Mesh torn = flipped(ball, 3);
+  PhMeshModify::Shading shading;
+  PhMeshModify::shade(torn, 40.0f, Facing::Keep, &shading);
+  EXPECT_GT(shading.torn, 0u);
+  const Mesh out = PhMeshModify::shade(torn, 40.0f, Facing::Outward, &shading);
+  EXPECT_EQ(shading.torn, 0u);
+  EXPECT_GT(shading.turned, 0u);
+  EXPECT_NEAR(volumeOf(out), volume, 1e-6);
+  EXPECT_GT(worstNormal(out), 0.95f);
+  const Mesh in = PhMeshModify::shade(torn, 40.0f, Facing::Inward);
+  EXPECT_NEAR(volumeOf(in), -volume, 1e-6);
+  EXPECT_GT(worstNormal(in), 0.95f);
+
+  // All of it inside out is as good as it was, unless told.
+  const Mesh inside = flipped(ball, 1);
+  EXPECT_NEAR(volumeOf(PhMeshModify::shade(inside, 40.0f, Facing::Keep)),
+              -volume, 1e-6);
+  EXPECT_NEAR(volumeOf(PhMeshModify::shade(inside, 40.0f, Facing::Outward)),
+              volume, 1e-6);
+
+  // A sheet has no outside: it stays on the side its normals are on.
+  const Mesh sheet = PhMeshModify::subdivide(
+      PhPrimitiveMesh3d::makePlaneGeometry(2, 2), 2, false);
+  const PhVector3f side = sheet->vertices()[0].normal;
+  for (const auto facing : {Facing::Keep, Facing::Outward, Facing::Inward}) {
+    const Mesh made = PhMeshModify::shade(flipped(sheet, 3), 40.0f, facing);
+    if (facing == Facing::Keep)
+      continue;
+    for (const auto &vertex : made->vertices())
+      EXPECT_GT(vertex.normal.dot(side), 0.9999f);
+    // Nor is a valley a hill from below; half a ball is a dome, though.
+    for (const float bend : {-0.1f, 0.1f, -1.0f}) {
+      const Mesh bent = PhMeshModify::move(
+          PhMeshModify::subdivide(sheet, 2, false), [&](const PhVector3f &at) {
+            const float x = at.x(), z = at.z();
+            if (bend == -1.0f) // onto a ball of radius 1, open below
+              return PhVector3f(x, 1.0f, z).normalized();
+            return PhVector3f(x, bend * (x * x + z * z), z);
+          });
+      const bool turns = bend == -1.0f && facing == Facing::Inward;
+      const Mesh kept = PhMeshModify::shade(bent, 40.0f, facing);
+      for (const auto &vertex : kept->vertices())
+        EXPECT_GT(vertex.normal.y() * (turns ? -1.0f : 1.0f), 0.3f) << bend;
+    }
+  }
 }
 
 TEST(PhMeshModify, MovingTurnsTheNormals) {

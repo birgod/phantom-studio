@@ -260,6 +260,31 @@ TEST(PhMeshModifiers, MetaballsAreTheNodesUnderIt) {
   EXPECT_FALSE(drawn() && drawn()->isValid()) << "none left";
 }
 
+TEST(PhMeshModifiers, NormalsAreDrawnAnewAfterTheShape) {
+  Shape shape;
+  auto deform = shape.add<PhMeshDeformComponent3d>();
+  deform->setKind(PhMeshDeformKind::Taper);
+  deform->setWidth(0.0f);
+  auto normals = shape.add<PhMeshNormalsComponent3d>();
+  // A box that comes to a point: four sides that lean, and the bottom.
+  auto made = shape.drawn();
+  EXPECT_EQ(normals->status().severity, PhSeverity::Ok);
+  const float lean = 0.5f / std::sqrt(1.25f);
+  int leaning = 0;
+  for (const auto &vertex : made->vertices())
+    leaning += std::abs(vertex.normal.y() - lean) < 1e-3f;
+  EXPECT_GE(leaning, 12);
+  // Turned in, the sides look down.
+  normals->setFacing(PhMeshFacing::Inward);
+  made = shape.drawn();
+  EXPECT_TRUE(std::ranges::any_of(made->vertices(), [&](const auto &vertex) {
+    return std::abs(vertex.normal.y() + lean) < 1e-3f;
+  }));
+  EXPECT_NE(normals->status().message.find("turned"), std::string::npos);
+  normals->setCrease(500.0f);
+  EXPECT_FLOAT_EQ(normals->crease(), 180.0f);
+}
+
 TEST(PhMeshModifiers, LinesAreMovedAndNotDivided) {
   auto lines = std::make_shared<PhMesh3d>();
   lines->setTopology(PhMesh3d::Topology::Lines);

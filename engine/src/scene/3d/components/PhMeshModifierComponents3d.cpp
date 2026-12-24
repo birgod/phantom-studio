@@ -230,6 +230,33 @@ PhMeshSmoothComponent3d::modify(const Mesh &mesh) {
   return made;
 }
 
+// ── Normals ──────────────────────────────────────────────────────────────────
+
+void PhMeshNormalsComponent3d::setCrease(float degrees) {
+  change(_crease, std::clamp(degrees, 0.0f, 180.0f), "crease");
+}
+PhMeshModifierComponent3d::Mesh
+PhMeshNormalsComponent3d::modify(const Mesh &mesh) {
+  if (mesh->topology() == PhMesh3d::Topology::Lines) {
+    report(noLines());
+    return mesh;
+  }
+  PhMeshModify::Shading shading;
+  const Mesh made = PhMeshModify::shade(
+      mesh, _crease, static_cast<PhMeshModify::Facing>(_facing), &shading);
+  if (shading.torn > 0 && _facing == PhMeshFacing::Keep)
+    report(PhDiagnostic::warning(
+        "Some of its triangles face the other way than those beside them. "
+        "Facing Outward turns them."));
+  else
+    report(PhDiagnostic::ok(
+        shading.turned > 0
+            ? std::format("{} hard edges; {} of {} triangles turned.",
+                          shading.hard, shading.turned, trianglesOf(*made))
+            : std::format("{} hard edges.", shading.hard)));
+  return made;
+}
+
 // ── Twist, bend, taper ───────────────────────────────────────────────────────
 
 void PhMeshDeformComponent3d::setKind(PhMeshDeformKind kind) {
@@ -560,6 +587,36 @@ PH_REGISTRATION {
       .property("keepVolume", &Smooth::keepsVolume, &Smooth::setKeepsVolume)
       .meta(PhMeta::Description,
             "Only what is small goes. Off, all of it shrinks as well.");
+
+  PhEnum<PhMeshFacing>("MeshFacing")
+      .module("Scene3d")
+      .value("Keep", PhMeshFacing::Keep)
+      .value("Outward", PhMeshFacing::Outward)
+      .value("Inward", PhMeshFacing::Inward);
+  using Normals = PhMeshNormalsComponent3d;
+  PhType<Normals>("MeshNormalsComponent3d")
+      .module("Scene3d")
+      .constructor<>()
+      .base<PhMeshModifierComponent3d>()
+      .typeMeta(PhMeta::PresetCategory, "Geometry")
+      .typeMeta(PhMeta::RequiresComponents, "MeshComponent3d")
+      .typeMeta(PhMeta::Label, "Normals")
+      .typeMeta(PhMeta::Description,
+                "Shades the mesh anew from its triangles, for one that is "
+                "dark, blotched or all facets where it should be round. Put "
+                "it last, after what changes the shape.")
+      .property("crease", &Normals::crease, &Normals::setCrease)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Max, 180)
+      .meta(PhMeta::Unit, "deg")
+      .meta(PhMeta::Description,
+            "An edge that bends more than this is drawn as one; the rest is "
+            "shaded smooth. 0 shows every face flat, 180 none.")
+      .property("facing", &Normals::facing, &Normals::setFacing)
+      .meta(PhMeta::Description,
+            "Keep leaves the triangles as they are. Outward turns those that "
+            "are inside out, each part of the mesh by itself. Inward is for a "
+            "room or a dome that is looked at from within.");
 
   PhEnum<PhMeshDeformKind>("MeshDeformKind")
       .module("Scene3d")

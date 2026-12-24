@@ -136,6 +136,26 @@ private:
   bool _keepsVolume = true;
 };
 
+// Which side of a mesh is lit.
+enum class PhMeshFacing { Keep, Outward, Inward };
+
+// How light falls on the mesh, anew from its triangles: smooth, with the edges
+// that are hard, whatever its file or what came before says.
+class PH_API PhMeshNormalsComponent3d : public PhMeshModifierComponent3d {
+public:
+  float crease() const { return _crease; }
+  void setCrease(float degrees);
+  PhMeshFacing facing() const { return _facing; }
+  void setFacing(PhMeshFacing facing) { change(_facing, facing, "facing"); }
+
+protected:
+  Mesh modify(const Mesh &mesh) override;
+
+private:
+  float _crease = 40.0f;
+  PhMeshFacing _facing = PhMeshFacing::Keep;
+};
+
 enum class PhMeshDeformKind { Twist, Bend, Taper };
 enum class PhMeshDeformAxis { X, Y, Z };
 
