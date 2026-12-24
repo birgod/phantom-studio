@@ -10,13 +10,10 @@
 #include <array>
 #include <cmath>
 #include <cstring>
-#include <numbers>
-#include <optional>
+#include <tuple>
 #include <utility>
 
 #include <pxr/base/gf/half.h>
-#include <pxr/base/gf/vec2f.h>
-#include <pxr/base/gf/vec3f.h>
 #include <pxr/base/gf/vec4f.h>
 #include <pxr/usd/ar/asset.h>
 #include <pxr/usd/ar/packageUtils.h>
@@ -27,7 +24,6 @@
 #include <pxr/usd/usd/prim.h>
 #include <pxr/usd/usdShade/shader.h>
 #include <pxr/usd/usdShade/udimUtils.h>
-#include <pxr/usd/usdShade/utils.h>
 
 using namespace pxr;
 
@@ -38,37 +34,6 @@ struct PhUsdMaterials::Image {
   int channels = 0;
   PhByteArray pixels;
   bool fromLight = false; // it was floats
-};
-
-// One output of a UsdUVTexture.
-struct PhUsdMaterials::Texture {
-  std::string path; // resolved; empty when there is none to read
-  std::string output = "rgb";
-  GfVec4f scale{1.0f};
-  GfVec4f bias{0.0f};
-  std::optional<GfVec4f> fallback;
-  std::string colorSpace = "auto";
-  PhTextureWrap wrapU = PhTextureWrap::Repeat;
-  PhTextureWrap wrapV = PhTextureWrap::Repeat;
-  TfToken uvSet{"st"};
-  Eigen::Affine2f uv = Eigen::Affine2f::Identity();
-
-  bool isPlain() const {
-    return scale == GfVec4f(1.0f) && bias == GfVec4f(0.0f);
-  }
-};
-
-// What feeds an input of a shader: one of these, or nothing.
-struct PhUsdMaterials::Input {
-  std::optional<GfVec4f> value;
-  std::optional<Texture> texture;
-  TfToken primvar;
-
-  float number(float fallback) const { return value ? (*value)[0] : fallback; }
-  PhColor color(const PhColor &fallback) const {
-    return value ? PhColor((*value)[0], (*value)[1], (*value)[2], 1.0f)
-                 : fallback;
-  }
 };
 
 // One channel of a texture made here: a component of an image through a table,
@@ -96,101 +61,6 @@ namespace {
 // What the engine's shaders decode a colour map with.
 constexpr float Gamma = 2.2f;
 
-std::optional<GfVec4f> numbersOf(const VtValue &value) {
-  if (value.CanCast<float>())
-    return GfVec4f(VtValue(value).Cast<float>().Get<float>());
-  if (value.CanCast<GfVec4f>())
-    return VtValue(value).Cast<GfVec4f>().Get<GfVec4f>();
-  if (value.CanCast<GfVec3f>()) {
-    const GfVec3f v = VtValue(value).Cast<GfVec3f>().Get<GfVec3f>();
-    return GfVec4f(v[0], v[1], v[2], 1.0f);
-  }
-  if (value.CanCast<GfVec2f>()) {
-    const GfVec2f v = VtValue(value).Cast<GfVec2f>().Get<GfVec2f>();
-    return GfVec4f(v[0], v[1], 0.0f, 1.0f);
-  }
-  return std::nullopt;
-}
-
-// A name, whether the file has it as a token or as a string.
-std::string textOf(const VtValue &value) {
-  if (value.IsHolding<TfToken>())
-    return value.UncheckedGet<TfToken>().GetString();
-  if (value.IsHolding<std::string>())
-    return value.UncheckedGet<std::string>();
-  return {};
-}
-
-// The attribute an input takes its value from, through whatever interfaces and
-// node graphs are between; an output when that is another shader's.
-UsdAttribute sourceOf(const UsdShadeShader &shader, const char *name) {
-  const UsdShadeInput input = shader.GetInput(TfToken(name));
-  if (!input)
-    return {};
-  const auto sources = input.GetValueProducingAttributes();
-  return sources.empty() ? UsdAttribute() : sources[0];
-}
-
-VtValue constantOf(const UsdShadeShader &shader, const char *name,
-                   UsdTimeCode time) {
-  VtValue value;
-  if (const UsdAttribute source = sourceOf(shader, name);
-      source &&
-      UsdShadeUtils::GetType(source.GetName()) == UsdShadeAttributeType::Input)
-    source.Get(&value, time);
-  return value;
-}
-
-UsdShadeShader shaderFeeding(const UsdShadeShader &shader, const char *name,
-                             TfToken *id) {
-  const UsdAttribute source = sourceOf(shader, name);
-  if (!source ||
-      UsdShadeUtils::GetType(source.GetName()) != UsdShadeAttributeType::Output)
-    return UsdShadeShader();
-  const UsdShadeShader feeding(source.GetPrim());
-  if (feeding)
-    feeding.GetShaderId(id);
-  return feeding;
-}
-
-PhTextureWrap wrapOf(const std::string &name) {
-  if (name == "clamp" || name == "black")
-    return PhTextureWrap::ClampToEdge;
-  if (name == "mirror")
-    return PhTextureWrap::MirroredRepeat;
-  return PhTextureWrap::Repeat;
-}
-
-// Which primvar a texture is laid out by, and how that is moved.
-void readUv(UsdShadeShader shader, const char *input, UsdTimeCode time,
-            TfToken &set, Eigen::Affine2f &transform) {
-  // Longer chains than this are loops.
-  for (int depth = 0; depth < 8; ++depth) {
-    TfToken id;
-    shader = shaderFeeding(shader, input, &id);
-    if (!shader)
-      return;
-    if (id != "UsdTransform2d") {
-      if (const std::string name = textOf(constantOf(shader, "varname", time));
-          !name.empty())
-        set = TfToken(name);
-      return;
-    }
-    const auto numbers = [&](const char *name, GfVec4f fallback) {
-      return numbersOf(constantOf(shader, name, time)).value_or(fallback);
-    };
-    const GfVec4f scale = numbers("scale", GfVec4f(1.0f));
-    const GfVec4f offset = numbers("translation", GfVec4f(0.0f));
-    const float angle = numbers("rotation", GfVec4f(0.0f))[0];
-    Eigen::Affine2f step = Eigen::Affine2f::Identity();
-    step.translate(Eigen::Vector2f(offset[0], offset[1]));
-    step.rotate(angle * std::numbers::pi_v<float> / 180.0f);
-    step.scale(Eigen::Vector2f(scale[0], scale[1]));
-    transform = transform * step;
-    input = "in";
-  }
-}
-
 } // namespace
 
 std::string phUsdKey(const SdfPath &path) {
@@ -199,7 +69,10 @@ std::string phUsdKey(const SdfPath &path) {
 
 PhUsdMaterials::PhUsdMaterials(std::string filepath, UsdTimeCode time,
                                Ph3dDecodeResult &out)
-    : _filepath(std::move(filepath)), _time(time), _out(out) {}
+    : _filepath(std::move(filepath)), _time(time), _out(out),
+      _materialX(time, [this](const UsdShadeShader &shader) {
+        return fileOf(shader);
+      }) {}
 
 PhUsdMaterials::~PhUsdMaterials() = default;
 
@@ -215,34 +88,95 @@ PhUsdMaterials::surfaceOf(const UsdShadeMaterial &material) {
   return _surfaces.emplace(prim.GetPath(), read(material)).first->second;
 }
 
-PhUsdSurface PhUsdMaterials::read(const UsdShadeMaterial &material) {
-  Ph3dDecodeMaterial made;
-  made.name = material.GetPrim().GetName().GetString();
-  made.key = phUsdKey(material.GetPath());
-  PhUsdSurface surface;
+namespace {
 
+std::string listed(const std::vector<std::string> &names) {
+  std::string list;
+  for (const std::string &name : names)
+    list += (list.empty() ? "" : ", ") + name;
+  return list;
+}
+
+} // namespace
+
+PhUsdSurface PhUsdMaterials::read(const UsdShadeMaterial &material) {
+  const std::string path = material.GetPath().GetString();
   const UsdShadeShader shader = material.ComputeSurfaceSource();
   TfToken id;
   if (shader)
     shader.GetShaderId(&id);
-  if (id != "UsdPreviewSurface") {
-    PH_LOG_WARN("PhUsdReader: '{}' in '{}' has no UsdPreviewSurface{}, so it "
-                "is plain",
-                material.GetPath().GetString(), _filepath,
-                id.IsEmpty() ? std::string() : " but a " + id.GetString());
-    surface.colorSet = TfToken("displayColor");
-    surface.material = static_cast<int>(_out.materials.size());
-    _out.materials.push_back(std::move(made));
-    return surface;
+  const bool preview = id == "UsdPreviewSurface";
+
+  // MaterialX's says more, and stands before the other -- unless a part of it
+  // cannot be read, and the other is made to look like it as it is.
+  const auto rich = _materialX.read(
+      material.ComputeSurfaceSource(TfTokenVector{TfToken("mtlx")}));
+  if (rich && (rich->unread.empty() || !preview)) {
+    if (!rich->unread.empty())
+      PH_LOG_WARN("PhUsdReader: '{}' in '{}' is made without what is not read "
+                  "of it: {}",
+                  path, _filepath, listed(rich->unread));
+    if (!rich->missing.empty())
+      PH_LOG_INFO("PhUsdReader: '{}' in '{}' has what a material here has not: "
+                  "{}",
+                  path, _filepath, listed(rich->missing));
+    return make(material, *rich);
+  }
+  if (preview) {
+    if (rich)
+      PH_LOG_INFO("PhUsdReader: '{}' in '{}' is its UsdPreviewSurface, for "
+                  "these of its MaterialX nodes are not read: {}",
+                  path, _filepath, listed(rich->unread));
+    return make(material, previewSurface(shader));
   }
 
-  const Input color = inputOf(shader, "diffuseColor");
-  const Input opacity = inputOf(shader, "opacity");
-  const Input metalness = inputOf(shader, "metallic");
-  const Input roughness = inputOf(shader, "roughness");
-  const Input normal = inputOf(shader, "normal");
-  const Input occlusion = inputOf(shader, "occlusion");
-  const Input emission = inputOf(shader, "emissiveColor");
+  PH_LOG_WARN("PhUsdReader: '{}' in '{}' has no surface that is read{}, so it "
+              "is plain",
+              path, _filepath,
+              id.IsEmpty() ? std::string() : " but a " + id.GetString());
+  PhUsdSurface surface;
+  surface.colorSet = TfToken("displayColor");
+  surface.material = static_cast<int>(_out.materials.size());
+  Ph3dDecodeMaterial plain;
+  plain.name = material.GetPrim().GetName().GetString();
+  plain.key = phUsdKey(material.GetPath());
+  _out.materials.push_back(std::move(plain));
+  return surface;
+}
+
+PhUsdShaded PhUsdMaterials::previewSurface(const UsdShadeShader &shader) {
+  const PhColor black(0.0f, 0.0f, 0.0f, 1.0f);
+  PhUsdShaded made;
+  made.color = inputOf(shader, "diffuseColor");
+  if (made.color.isValue() && !made.color.value)
+    made.color.value = GfVec4f(0.18f, 0.18f, 0.18f, 1.0f);
+  made.opacity = inputOf(shader, "opacity");
+  made.metalness = inputOf(shader, "metallic");
+  made.roughness = inputOf(shader, "roughness");
+  if (made.roughness.isValue() && !made.roughness.value)
+    made.roughness.value = GfVec4f(0.5f);
+  made.normal = inputOf(shader, "normal");
+  made.occlusion = inputOf(shader, "occlusion");
+  made.emission = inputOf(shader, "emissiveColor");
+  made.cutoff = inputOf(shader, "opacityThreshold").number(0.0f);
+  made.ior = inputOf(shader, "ior").number(1.5f);
+  if (inputOf(shader, "useSpecularWorkflow").number(0.0f) != 0.0f)
+    made.head = inputOf(shader, "specularColor").color(black);
+  made.coatWeight = inputOf(shader, "clearcoat").number(0.0f);
+  made.coatRoughness = inputOf(shader, "clearcoatRoughness").number(0.01f);
+  return made;
+}
+
+PhUsdSurface PhUsdMaterials::make(const UsdShadeMaterial &material,
+                                  const PhUsdShaded &shaded) {
+  Ph3dDecodeMaterial made;
+  made.name = material.GetPrim().GetName().GetString();
+  made.key = phUsdKey(material.GetPath());
+  PhUsdSurface surface;
+  const auto &[color, opacity, metalness, roughness, normal, occlusion,
+               emission] =
+      std::tie(shaded.color, shaded.opacity, shaded.metalness, shaded.roughness,
+               shaded.normal, shaded.occlusion, shaded.emission);
 
   // Laid out one way: a vertex has one set of coordinates.
   for (const Input *input : {&color, &normal, &roughness, &metalness, &opacity,
@@ -262,13 +196,13 @@ PhUsdSurface PhUsdMaterials::read(const UsdShadeMaterial &material) {
     }
   }
 
-  made.baseColor = color.color({0.18f, 0.18f, 0.18f, 1.0f});
+  made.baseColor = color.color({1.0f, 1.0f, 1.0f, 1.0f});
   if (!color.primvar.IsEmpty()) {
     surface.colorSet = color.primvar;
-    made.baseColor = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
+    made.baseColor = PhColor(color.tint[0], color.tint[1], color.tint[2], 1.0f);
   }
   const float alpha = std::clamp(opacity.number(1.0f), 0.0f, 1.0f);
-  const float threshold = inputOf(shader, "opacityThreshold").number(0.0f);
+  const float threshold = shaded.cutoff;
   const bool seeThrough = opacity.texture || alpha < 1.0f;
   if (threshold > 0.0f)
     made.alphaCutoff = threshold;
@@ -289,12 +223,14 @@ PhUsdSurface PhUsdMaterials::read(const UsdShadeMaterial &material) {
       made.specularRoughness = 1.0f;
   }
 
-  made.specularIor = inputOf(shader, "ior").number(1.5f);
-  if (inputOf(shader, "useSpecularWorkflow").number(0.0f) != 0.0f) {
+  made.baseDiffuseRoughness = shaded.diffuseRoughness;
+  made.specularIor = shaded.ior;
+  made.specularWeight = shaded.specularWeight;
+  made.specularColor = shaded.specularColor;
+  if (shaded.head) {
     // It says what is reflected head on, where the engine derives that from
     // the index of refraction: 4% at 1.5. Far above it, it is a metal.
-    const PhColor head =
-        inputOf(shader, "specularColor").color({0.0f, 0.0f, 0.0f, 1.0f});
+    const PhColor head = *shaded.head;
     const float most = std::max({head.r, head.g, head.b});
     made.specularIor = 1.5f;
     if (most > 0.2f) {
@@ -308,17 +244,19 @@ PhUsdSurface PhUsdMaterials::read(const UsdShadeMaterial &material) {
             PhColor(head.r / most, head.g / most, head.b / most, 1.0f);
     }
   }
-  made.coatWeight = inputOf(shader, "clearcoat").number(0.0f);
-  made.coatRoughness = inputOf(shader, "clearcoatRoughness").number(0.01f);
+  made.coatWeight = shaded.coatWeight;
+  made.coatRoughness = shaded.coatRoughness;
+  made.coatIor = shaded.coatIor;
+  made.doubleSided = shaded.thin;
 
-  made.emissionColor = emission.color({0.0f, 0.0f, 0.0f, 1.0f});
-  made.emissionColorMap =
-      emissionMap(emission, made.key + ".emission", made.emissionColor);
-  made.emissionLuminance = made.emissionColor.r > 0.0f ||
-                                   made.emissionColor.g > 0.0f ||
-                                   made.emissionColor.b > 0.0f
-                               ? 1.0f
-                               : 0.0f;
+  if (shaded.luminance > 0.0f) {
+    made.emissionColor = emission.color({0.0f, 0.0f, 0.0f, 1.0f});
+    made.emissionColorMap =
+        emissionMap(emission, made.key + ".emission", made.emissionColor);
+    if (made.emissionColor.r > 0.0f || made.emissionColor.g > 0.0f ||
+        made.emissionColor.b > 0.0f)
+      made.emissionLuminance = shaded.luminance;
+  }
   made.normalMap = normalMap(normal, made.key + ".normal");
   made.geometryOcclusion = occlusion.number(1.0f);
   made.geometryOcclusionMap = occlusionMap(occlusion, made.key + ".occlusion");
@@ -332,20 +270,23 @@ PhUsdMaterials::Input PhUsdMaterials::inputOf(const UsdShadeShader &shader,
                                               const char *name) {
   Input input;
   TfToken id;
-  const UsdShadeShader feeding = shaderFeeding(shader, name, &id);
+  const UsdShadeShader feeding = phUsdFeeding(shader, name, &id);
   if (!feeding) {
-    input.value = numbersOf(constantOf(shader, name, _time));
+    input.value = phUsdNumbers(phUsdConstant(shader, name, _time));
     return input;
   }
   if (id == "UsdUVTexture") {
-    Texture texture = textureOf(feeding, sourceOf(shader, name).GetBaseName());
+    Texture texture = phUsdUvTexture(
+        feeding, phUsdSource(shader, name).GetBaseName().GetString(), _time);
+    texture.path = fileOf(feeding);
     if (!texture.path.empty())
       input.texture = std::move(texture);
     else
       input.value = texture.fallback;
   } else if (id.GetString().starts_with("UsdPrimvarReader")) {
-    input.primvar = TfToken(textOf(constantOf(feeding, "varname", _time)));
-    input.value = numbersOf(constantOf(feeding, "fallback", _time));
+    input.primvar =
+        TfToken(phUsdText(phUsdConstant(feeding, "varname", _time)));
+    input.value = phUsdNumbers(phUsdConstant(feeding, "fallback", _time));
   } else {
     PH_LOG_WARN("PhUsdReader: '{}' in '{}' is a {}, which is not read",
                 feeding.GetPath().GetString(), _filepath, id.GetString());
@@ -353,51 +294,35 @@ PhUsdMaterials::Input PhUsdMaterials::inputOf(const UsdShadeShader &shader,
   return input;
 }
 
-PhUsdMaterials::Texture PhUsdMaterials::textureOf(const UsdShadeShader &shader,
-                                                  const TfToken &output) {
-  Texture texture;
-  texture.output = output.GetString();
-  texture.scale =
-      numbersOf(constantOf(shader, "scale", _time)).value_or(GfVec4f(1.0f));
-  texture.bias =
-      numbersOf(constantOf(shader, "bias", _time)).value_or(GfVec4f(0.0f));
-  texture.fallback = numbersOf(constantOf(shader, "fallback", _time));
-  if (const std::string space =
-          textOf(constantOf(shader, "sourceColorSpace", _time));
-      !space.empty())
-    texture.colorSpace = space;
-  texture.wrapU = wrapOf(textOf(constantOf(shader, "wrapS", _time)));
-  texture.wrapV = wrapOf(textOf(constantOf(shader, "wrapT", _time)));
-  readUv(shader, "st", _time, texture.uvSet, texture.uv);
-
-  const VtValue file = constantOf(shader, "file", _time);
+std::string PhUsdMaterials::fileOf(const UsdShadeShader &shader) {
+  const VtValue file = phUsdConstant(shader, "file", _time);
   if (!file.IsHolding<SdfAssetPath>())
-    return texture;
+    return {};
   const SdfAssetPath &asset = file.UncheckedGet<SdfAssetPath>();
-  texture.path = asset.GetResolvedPath();
+  std::string path = asset.GetResolvedPath();
   if (UsdShadeUdimUtils::IsUdimIdentifier(asset.GetAssetPath())) {
     // One picture per unit square, of which the engine has the first.
-    texture.path.clear();
-    const auto stack = sourceOf(shader, "file").GetPropertyStack(_time);
+    path.clear();
+    const auto stack = phUsdSource(shader, "file").GetPropertyStack(_time);
     const auto tiles = UsdShadeUdimUtils::ResolveUdimTilePaths(
         asset.GetAssetPath(),
         stack.empty() ? SdfLayerHandle() : stack[0]->GetLayer());
     if (!tiles.empty()) {
-      texture.path = tiles[0].first;
+      path = tiles[0].first;
       if (tiles.size() > 1)
         PH_LOG_WARN("PhUsdReader: '{}' in '{}' is {} tiles (UDIM), of which "
                     "only the first is read",
                     asset.GetAssetPath(), _filepath, tiles.size());
     }
   }
-  if (texture.path.empty()) {
+  if (path.empty()) {
     if (!asset.GetAssetPath().empty())
       PH_LOG_WARN("PhUsdReader: '{}' names '{}', which is not there", _filepath,
                   asset.GetAssetPath());
-  } else if (!imageAt(texture.path, false)) {
-    texture.path.clear();
+  } else if (!imageAt(path, false)) {
+    path.clear();
   }
-  return texture;
+  return path;
 }
 
 std::shared_ptr<const PhUsdMaterials::Image>
@@ -464,17 +389,15 @@ PhUsdMaterials::imageAt(const std::string &path, bool data) {
 PhUsdMaterials::Channel PhUsdMaterials::channelOf(const Texture &texture,
                                                   int at, bool color,
                                                   float scale) {
-  static const std::string kNames = "rgba";
-  if (texture.output.size() == 1)
-    at = std::max(0, static_cast<int>(kNames.find(texture.output[0])));
   Channel channel;
   const auto image = imageAt(texture.path, !color);
   if (!image)
     return Channel::of(255);
   const float gain = texture.scale[at] / scale;
   const float bias = texture.bias[at];
+  const int from = texture.from[at];
 
-  const bool alpha = at == 3;
+  const bool alpha = from == 3;
   if (alpha && image->channels < 4)
     return Channel::of(static_cast<uint8_t>(
         std::lround(std::clamp(gain + bias, 0.0f, 1.0f) * 255.0f)));
@@ -494,7 +417,7 @@ PhUsdMaterials::Channel PhUsdMaterials::channelOf(const Texture &texture,
     }
     channel.table[i] = static_cast<uint8_t>(std::lround(value * 255.0f));
   }
-  channel.component = image->channels >= 3 ? at : 0;
+  channel.component = image->channels >= 3 ? from : 0;
   channel.image = image;
   return channel;
 }
@@ -503,15 +426,11 @@ namespace {
 
 // What of a texture's scale the material can carry itself: all of it, unless
 // something is added after.
-template <typename Texture> std::array<float, 3> factorOf(const Texture &t) {
+std::array<float, 3> factorOf(const PhUsdTexture &texture) {
   std::array<float, 3> factor{1.0f, 1.0f, 1.0f};
-  for (int i = 0; i < 3; ++i) {
-    int at = i;
-    if (t.output.size() == 1)
-      at = t.output == "g" ? 1 : t.output == "b" ? 2 : t.output == "a" ? 3 : 0;
-    if (t.bias[at] == 0.0f && t.scale[at] > 0.0f)
-      factor[i] = t.scale[at];
-  }
+  for (int i = 0; i < 3; ++i)
+    if (texture.bias[i] == 0.0f && texture.scale[i] > 0.0f)
+      factor[i] = texture.scale[i];
   return factor;
 }
 
@@ -592,7 +511,7 @@ int PhUsdMaterials::normalMap(const Input &normal, const std::string &key) {
     return -1;
   Texture texture = *normal.texture;
   const auto image = imageAt(texture.path, true);
-  if (!image || image->channels < 3 || texture.output != "rgb")
+  if (!image || image->channels < 3 || texture.from[0] == texture.from[1])
     return -1;
   // Always numbers, and the shader takes [0, 1] for [-1, 1] itself: left is
   // what the file does beyond that, a green turned over most likely. One that

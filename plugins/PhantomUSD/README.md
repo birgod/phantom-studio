@@ -11,11 +11,18 @@ is already in the project's folder: it finds the others from there.
 
 ## What is read
 
-- The hierarchy, with references, payloads and the selected variants composed, in metres and Y up
+- The hierarchy, with references, payloads and variants composed, in metres and Y up
   whatever the stage says, standing as in the stage's first frame.
 - Meshes, split by the materials of their faces (`GeomSubset`), and `Cube`, `Sphere`, `Cylinder`,
   `Cone`, `Capsule` and `Plane`. Instances share one set of meshes.
+- `PointInstancer`, as Mesh Copies: one node for each mesh of a prototype, with its places, those of
+  nested instancers multiplied out, up to 1,000,000. A colour for each instance is that of a mesh
+  that has none of its own.
 - `UsdPreviewSurface` materials with their textures.
+- MaterialX materials written inside the file: `open_pbr_surface`, `standard_surface`, `gltf_pbr`
+  and `UsdPreviewSurface`, with images, how they are laid out, and what a texture can be scaled and
+  moved by. Where a node is not read (noise, say) and the material has a `UsdPreviewSurface` as well,
+  that one is taken.
 - Skeletons and what they bend, each joint a node under its `Skeleton`. A point follows the four
   joints it leans on most.
 - Blend shapes, as morph targets. The shapes in between are passed over.
@@ -27,12 +34,27 @@ is already in the project's folder: it finds the others from there.
   whether they cast shadows.
 - `default` and `render` purposes, of what is visible.
 
-What is there and not read is named in the log. Not yet: `PointInstancer`, curves and points,
-MaterialX materials, and choosing variants. Points that move by themselves (a simulation written
-out), visibility, lenses and lights that change stay as they are in the first frame, and
-`DomeLight` and cameras without perspective are left out. A subdivision surface is drawn as its
-cage, shaded smooth. Of a UDIM texture only the first tile is read, and a sheared transform loses
-its shear.
+What is there and not read is named in the log. Not yet: curves and points, and `.mtlx` files, which
+USD needs MaterialX itself for. A material here has no transmission, subsurface scattering, sheen or
+fuzz. A `PointInstancer` stands as in the first frame, and nothing in it bends or moves. Points that
+move by themselves (a simulation written out), visibility, lenses and lights that change stay as
+they are in the first frame, and `DomeLight` and cameras without perspective are left out. A
+subdivision surface is drawn as its cage, shaded smooth. Of a UDIM texture only the first tile is
+read, and a sheared transform loses its shear (in a `PointInstancer`, that of instancers nested in
+unevenly sized ones).
+
+## Variants
+
+Select the model in the asset browser: each variant set of the file has a row to choose from, the
+sets nearest the root first, and up to 100. The choice is saved with the asset, and the file stays as
+it is.
+
+A model is read again when another variant is chosen, and its parts stay the ones they were: models
+already in a scene show the new shapes, colours and textures of the parts they have. They keep the
+nodes they were built with, so a variant that adds or takes away parts, or gives them other
+materials, shows in a model placed afterwards.
+
+## Changing the file
 
 Meshes, skins, materials and textures are known by the path of their prim, or the name of their file:
 changes made to one stay with it when the file is exported again with more in it. Renaming the prim

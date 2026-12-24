@@ -3,6 +3,9 @@
 #include "reflection/PhReflection.hpp"
 #include "PhUsdReader.hpp"
 
+#include <map>
+#include <string>
+
 const char *PhUsdCodec::name() const { return "usd"; }
 
 const std::vector<std::string> &PhUsdCodec::extensions() const {
@@ -19,6 +22,11 @@ bool PhUsdCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
   if (const auto it = params.find("unitScale");
       it != params.end() && it->second.toDouble() > 0.0)
     options.metersPerUnit = it->second.toDouble();
+  if (const auto it = params.find("variants"); it != params.end())
+    if (const auto picks = it->second.getAs<std::map<std::string, PhVariant>>())
+      for (const auto &[set, pick] : *picks)
+        if (pick.isString() && !pick.toString().empty())
+          options.variants[set] = pick.toString();
   return phUsdRead(filepath, options, out);
 }
 

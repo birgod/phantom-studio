@@ -1,7 +1,7 @@
 [plugin]
 id = "USD"
 name = "USD (OpenUSD)"
-version = "0.3.0"
+version = "0.4.0"
 module = "USD"
 api = "1"
 author = "birgod.com and Phantom Studio contributors"

@@ -1,0 +1,342 @@
+#include "PhUsdCodec.hpp"
+#include "PhUsdTestFiles.hpp"
+
+#include <cmath>
+#include <string>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+// Materials said with MaterialX's nodes inside a USD file.
+
+namespace {
+
+// A square bound to a material of these shaders, "Mtlx" its MaterialX surface.
+Ph3dDecodeResult read(PhUsdTestFiles &files, const std::string &shaders,
+                      const std::string &more = {}) {
+  const std::string path = files.usda("a.usda", R"((
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+def Mesh "Square" (
+    prepend apiSchemas = ["MaterialBindingAPI"]
+)
+{
+    uniform token subdivisionScheme = "none"
+    point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
+    int[] faceVertexCounts = [4]
+    int[] faceVertexIndices = [0, 1, 2, 3]
+    texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1)] (
+        interpolation = "vertex"
+    )
+    texCoord2f[] primvars:st1 = [(5, 5), (6, 5), (6, 6), (5, 6)] (
+        interpolation = "vertex"
+    )
+    rel material:binding = </Paint>
+}
+def Material "Paint"
+{
+    token outputs:mtlx:surface.connect = </Paint/Mtlx.outputs:out>
+)" + more + shaders + "}\n");
+  Ph3dDecodeResult result;
+  EXPECT_TRUE(PhUsdCodec().decode(path, result));
+  EXPECT_EQ(result.materials.size(), 1u);
+  result.materials.resize(1);
+  return result;
+}
+
+std::string shader(const std::string &name, const std::string &id,
+                   const std::string &inputs) {
+  return "    def Shader \"" + name +
+         "\"\n    {\n        uniform token info:id = \"" + id + "\"\n" +
+         inputs +
+         "\n        token outputs:out\n        float outputs:outr\n"
+         "        float outputs:outg\n        float outputs:outb\n"
+         "        float outputs:outa\n        color3f outputs:outcolor\n"
+         "    }\n";
+}
+
+std::string from(const std::string &type, const std::string &input,
+                 const std::string &node, const std::string &output = "out") {
+  return "        " + type + " inputs:" + input + ".connect = </Paint/" + node +
+         ".outputs:" + output + ">\n";
+}
+
+std::string file(const std::string &path, const std::string &space = {}) {
+  return "        asset inputs:file = @" + path + "@" +
+         (space.empty() ? "" : " (colorSpace = \"" + space + "\")") + "\n";
+}
+
+const std::string kOpenPbr = "ND_open_pbr_surface_surfaceshader";
+const std::string kStandard = "ND_standard_surface_surfaceshader";
+
+} // namespace
+
+TEST(PhUsdMaterialX, ReadsAnOpenPbrSurface) {
+  PhUsdTestFiles files;
+  const auto result = read(files, shader("Mtlx", kOpenPbr, R"(
+        float inputs:base_weight = 0.5
+        color3f inputs:base_color = (0.2, 0.4, 0.6)
+        float inputs:base_metalness = 0.25
+        float inputs:base_diffuse_roughness = 0.1
+        float inputs:specular_weight = 0.9
+        color3f inputs:specular_color = (1, 0.5, 1)
+        float inputs:specular_ior = 1.4
+        float inputs:coat_weight = 0.7
+        float inputs:coat_roughness = 0.2
+        color3f inputs:emission_color = (1, 0.5, 0)
+        float inputs:emission_luminance = 3
+        float inputs:geometry_opacity = 0.75
+        bool inputs:geometry_thin_walled = 1
+)"));
+  const auto &material = result.materials[0];
+  EXPECT_FLOAT_EQ(material.baseColor.r, 0.1f);
+  EXPECT_FLOAT_EQ(material.baseColor.b, 0.3f);
+  EXPECT_FLOAT_EQ(material.baseColor.a, 0.75f);
+  EXPECT_TRUE(material.transparent);
+  EXPECT_TRUE(material.doubleSided);
+  EXPECT_FLOAT_EQ(material.baseMetalness, 0.25f);
+  EXPECT_FLOAT_EQ(material.baseDiffuseRoughness, 0.1f);
+  EXPECT_FLOAT_EQ(material.specularRoughness, 0.3f) << "the definition's own";
+  EXPECT_FLOAT_EQ(material.specularWeight, 0.9f);
+  EXPECT_FLOAT_EQ(material.specularColor.g, 0.5f);
+  EXPECT_FLOAT_EQ(material.specularIor, 1.4f);
+  EXPECT_FLOAT_EQ(material.coatWeight, 0.7f);
+  EXPECT_FLOAT_EQ(material.coatRoughness, 0.2f);
+  EXPECT_FLOAT_EQ(material.coatIor, 1.6f);
+  EXPECT_FLOAT_EQ(material.emissionColor.g, 0.5f);
+  EXPECT_FLOAT_EQ(material.emissionLuminance, 3.0f);
+}
+
+TEST(PhUsdMaterialX, KnowsEachSurfacesOwnDefaults) {
+  PhUsdTestFiles files;
+  const auto open = read(files, shader("Mtlx", kOpenPbr, "")).materials[0];
+  EXPECT_FLOAT_EQ(open.baseColor.r, 0.8f);
+  EXPECT_FLOAT_EQ(open.emissionLuminance, 0.0f);
+  EXPECT_FALSE(open.transparent);
+  const auto standard = read(files, shader("Mtlx", kStandard, R"(
+        float inputs:emission = 2
+)"))
+                            .materials[0];
+  EXPECT_FLOAT_EQ(standard.baseColor.r, 0.8f);
+  EXPECT_FLOAT_EQ(standard.specularRoughness, 0.2f);
+  EXPECT_FLOAT_EQ(standard.emissionLuminance, 2.0f);
+  const auto gltf = read(files, shader("Mtlx", "ND_gltf_pbr_surfaceshader", R"(
+        float inputs:alpha = 0.5
+        int inputs:alpha_mode = 1
+        float inputs:alpha_cutoff = 0.4
+)"))
+                        .materials[0];
+  EXPECT_FLOAT_EQ(gltf.baseMetalness, 1.0f);
+  EXPECT_FLOAT_EQ(gltf.specularRoughness, 1.0f);
+  EXPECT_FLOAT_EQ(gltf.alphaCutoff, 0.4f);
+  EXPECT_FALSE(gltf.transparent);
+  const auto preview =
+      read(files, shader("Mtlx", "ND_UsdPreviewSurface_surfaceshader", R"(
+        color3f inputs:diffuseColor = (0.1, 0.2, 0.3)
+)"))
+          .materials[0];
+  EXPECT_FLOAT_EQ(preview.baseColor.b, 0.3f);
+  EXPECT_FLOAT_EQ(preview.specularRoughness, 0.5f);
+}
+
+// The engine's own packing: roughness in green, metalness in blue, and colours
+// that are encoded.
+TEST(PhUsdMaterialX, TakesFilesAsTheyAreWhereItCan) {
+  PhUsdTestFiles files;
+  files.png("color.png", {200, 100, 50});
+  files.png("orm.png", {11, 22, 33});
+  files.png("normal.png", {128, 128, 255});
+  const auto result = read(
+      files,
+      shader("Mtlx", kStandard,
+             from("color3f", "base_color", "Tint") +
+                 from("float", "specular_roughness", "Parts", "outg") +
+                 from("float", "metalness", "Parts", "outb") +
+                 from("float3", "normal", "Bump")) +
+          shader("Tint", "ND_multiply_color3",
+                 from("color3f", "in1", "Color") +
+                     "        color3f inputs:in2 = (0.5, 1, 1)\n") +
+          shader("Color", "ND_image_color3",
+                 file("color.png", "srgb_texture") +
+                     R"(
+        string inputs:uaddressmode = "clamp"
+        string inputs:vaddressmode = "mirror"
+)") + shader("Parts", "ND_separate3_vector3", from("float3", "in", "Orm")) +
+          shader("Orm", "ND_image_vector3", file("orm.png")) +
+          shader("Bump", "ND_normalmap_float", from("float3", "in", "Normal")) +
+          shader("Normal", "ND_image_vector3", file("normal.png")));
+  ASSERT_EQ(result.textures.size(), 3u);
+  EXPECT_EQ(result.textures[0].key, "color.png");
+  EXPECT_EQ(result.textures[1].key, "orm.png");
+  EXPECT_EQ(result.textures[2].key, "normal.png");
+  EXPECT_EQ(result.textures[0].wrapU, PhTextureWrap::ClampToEdge);
+  EXPECT_EQ(result.textures[0].wrapV, PhTextureWrap::MirroredRepeat);
+  const auto &material = result.materials[0];
+  EXPECT_EQ(material.baseColorMap, 0);
+  EXPECT_EQ(material.metalnessRoughnessMap, 1);
+  EXPECT_EQ(material.normalMap, 2);
+  EXPECT_FLOAT_EQ(material.baseColor.r, 0.5f);
+  EXPECT_FLOAT_EQ(material.specularRoughness, 1.0f);
+  EXPECT_FLOAT_EQ(material.baseMetalness, 1.0f);
+}
+
+// What is done to a texture's numbers on the way is in the one that is made.
+TEST(PhUsdMaterialX, WorksOutWhatNodesDoToATexture) {
+  PhUsdTestFiles files;
+  files.png("gloss.png", {51});
+  files.png("color.png", {100, 150, 200});
+  const auto result = read(
+      files,
+      shader("Mtlx", kOpenPbr,
+             from("float", "specular_roughness", "Range") +
+                 from("float", "base_metalness", "Mix") +
+                 from("color3f", "base_color", "Swapped")) +
+          // 1 - 0.2 = 0.8, of 0.5 to 1: 0.9.
+          shader("Range", "ND_remap_float", from("float", "in", "Invert") + R"(
+        float inputs:outlow = 0.5
+        float inputs:outhigh = 1
+)") + shader("Invert", "ND_invert_float", from("float", "in", "Gloss")) +
+          shader("Gloss", "ND_image_float", file("gloss.png")) +
+          // A fifth of the way from 1 to 0.
+          shader("Mix", "ND_mix_float",
+                 "        float inputs:bg = 1\n        float inputs:fg = 0\n" +
+                     from("float", "mix", "Gloss")) +
+          shader("Swapped", "ND_combine3_color3",
+                 from("float", "in1", "Parts", "outb") +
+                     from("float", "in2", "Parts", "outg") +
+                     "        float inputs:in3 = 1\n") +
+          shader("Parts", "ND_separate3_color3",
+                 from("color3f", "in", "Color")) +
+          shader("Color", "ND_image_color3",
+                 file("color.png", "srgb_texture")));
+  const auto &material = result.materials[0];
+  ASSERT_GE(material.metalnessRoughnessMap, 0);
+  const auto &packed = result.textures[material.metalnessRoughnessMap];
+  EXPECT_NEAR(packed.data.data()[1], 230, 1);
+  EXPECT_NEAR(packed.data.data()[2], 204, 1);
+  ASSERT_GE(material.baseColorMap, 0);
+  const uint8_t *color = result.textures[material.baseColorMap].data.data();
+  EXPECT_NEAR(color[0], 200, 1);
+  EXPECT_NEAR(color[1], 150, 1);
+  EXPECT_EQ(color[2], 255);
+}
+
+TEST(PhUsdMaterialX, FlattensNormalsAsFarAsItIsTold) {
+  PhUsdTestFiles files;
+  files.png("normal.png", {255, 0, 255});
+  const auto result = read(
+      files, shader("Mtlx", kOpenPbr, from("float3", "geometry_normal", "N")) +
+                 shader("N", "ND_normalmap_float",
+                        from("float3", "in", "Image") +
+                            "        float inputs:scale = 0.5\n") +
+                 shader("Image", "ND_image_vector3", file("normal.png")));
+  ASSERT_GE(result.materials[0].normalMap, 0);
+  const uint8_t *normal =
+      result.textures[result.materials[0].normalMap].data.data();
+  EXPECT_NEAR(normal[0], 191, 1);
+  EXPECT_NEAR(normal[1], 64, 1);
+  EXPECT_NEAR(normal[2], 255, 1);
+}
+
+// As MaterialX's place2d and tiledimage do it: about a pivot, and a scale that
+// makes the picture larger.
+TEST(PhUsdMaterialX, LaysTexturesOutAsItsNodesSay) {
+  PhUsdTestFiles files;
+  files.png("a.png", {1, 2, 3});
+  const auto corner = [&](const std::string &image, const std::string &inputs,
+                          const std::string &others = {}) {
+    const auto result =
+        read(files,
+             shader("Mtlx", kOpenPbr, from("color3f", "base_color", "Image")) +
+                 shader("Image", image, file("a.png") + inputs) + others);
+    // Of the vertex at (1, 0, 0); the engine counts V from the top.
+    for (const auto &vertex : result.primitives.at(0).mesh.vertices)
+      if (vertex.position.x() == 1.0f && vertex.position.y() == 0.0f)
+        return PhVector2f(vertex.texCoord.x(), 1.0f - vertex.texCoord.y());
+    return PhVector2f(-1.0f, -1.0f);
+  };
+  // (1, 0) times (2, 4), less (0.5, 0.25).
+  const PhVector2f tiled = corner("ND_tiledimage_color3", R"(
+        float2 inputs:uvtiling = (2, 4)
+        float2 inputs:uvoffset = (0.5, 0.25)
+)");
+  EXPECT_NEAR(tiled.x(), 1.5f, 1e-5f);
+  EXPECT_NEAR(tiled.y(), -0.25f, 1e-5f);
+
+  const PhVector2f placed =
+      corner("ND_image_color3", from("float2", "texcoord", "Place"),
+             shader("Place", "ND_place2d_vector2",
+                    R"(
+        float2 inputs:pivot = (0.5, 0.5)
+        float2 inputs:scale = (2, 1)
+        float inputs:rotate = 90
+        float2 inputs:offset = (0.1, 0)
+)" + from("float2", "texcoord", "Set")) +
+                 shader("Set", "ND_geompropvalue_vector2",
+                        "        string inputs:geomprop = \"st\"\n"));
+  // (0.5, -0.5) halved along U is (0.25, -0.5); turned (u, v) -> (v, -u) it is
+  // (-0.5, -0.25); less the offset and back from the pivot.
+  EXPECT_NEAR(placed.x(), -0.1f, 1e-5f);
+  EXPECT_NEAR(placed.y(), 0.25f, 1e-5f);
+
+  const PhVector2f second = corner(
+      "ND_image_color3", from("float2", "texcoord", "Uv"),
+      shader("Uv", "ND_texcoord_vector2", "        int inputs:index = 1\n"));
+  EXPECT_NEAR(second.x(), 6.0f, 1e-5f);
+  EXPECT_NEAR(second.y(), 5.0f, 1e-5f);
+}
+
+// A network that is not read whole gives way to the UsdPreviewSurface beside
+// it; without one it is made of what is.
+TEST(PhUsdMaterialX, GivesWayWhereItIsNotRead) {
+  PhUsdTestFiles files;
+  const std::string preview = R"(
+    token outputs:surface.connect = </Paint/Preview.outputs:surface>
+    def Shader "Preview"
+    {
+        uniform token info:id = "UsdPreviewSurface"
+        color3f inputs:diffuseColor = (0.1, 0.2, 0.3)
+        token outputs:surface
+    }
+)";
+  const std::string whole = shader("Mtlx", kOpenPbr, R"(
+        color3f inputs:base_color = (0.5, 0.5, 0.5)
+)");
+  EXPECT_FLOAT_EQ(read(files, whole, preview).materials[0].baseColor.r, 0.5f);
+
+  const std::string part =
+      shader("Mtlx", kOpenPbr,
+             from("color3f", "base_color", "Noise") +
+                 "        float inputs:specular_roughness = 0.9\n") +
+      shader("Noise", "ND_fractal3d_color3", "");
+  EXPECT_FLOAT_EQ(read(files, part, preview).materials[0].baseColor.r, 0.1f);
+  const auto alone = read(files, part).materials[0];
+  EXPECT_FLOAT_EQ(alone.baseColor.r, 0.8f);
+  EXPECT_FLOAT_EQ(alone.specularRoughness, 0.9f);
+}
+
+// Values and inputs handed through a node graph, as every exporter writes them.
+TEST(PhUsdMaterialX, LooksThroughNodeGraphs) {
+  PhUsdTestFiles files;
+  files.png("color.png", {200, 100, 50});
+  const auto result = read(files, R"(
+    asset inputs:picture = @color.png@ (colorSpace = "srgb_texture")
+    def NodeGraph "Graph"
+    {
+        asset inputs:file.connect = </Paint.inputs:picture>
+        color3f outputs:color.connect = </Paint/Graph/Image.outputs:out>
+        def Shader "Image"
+        {
+            uniform token info:id = "ND_image_color3"
+            asset inputs:file.connect = </Paint/Graph.inputs:file>
+            color3f outputs:out
+        }
+    }
+)" + shader("Mtlx", kStandard,
+            "        color3f inputs:base_color.connect = "
+            "</Paint/Graph.outputs:color>\n"));
+  ASSERT_EQ(result.textures.size(), 1u);
+  EXPECT_EQ(result.materials[0].baseColorMap, 0);
+  EXPECT_FLOAT_EQ(result.materials[0].baseColor.r, 1.0f);
+}

@@ -1,6 +1,8 @@
 #pragma once
 
 #include "codec/3d/Ph3dCodec.hpp"
+#include "PhUsdMaterialX.hpp"
+#include "PhUsdShading.hpp"
 
 #include <map>
 #include <memory>
@@ -27,7 +29,8 @@ struct PhUsdSurface {
 // The path without its leading slash: a part's key.
 std::string phUsdKey(const pxr::SdfPath &path);
 
-// Reads UsdPreviewSurface materials into a result's tables, once each.
+// Reads materials, said with MaterialX or as a UsdPreviewSurface, into a
+// result's tables, once each.
 class PhUsdMaterials {
 public:
   PhUsdMaterials(std::string filepath, pxr::UsdTimeCode time,
@@ -38,14 +41,17 @@ public:
 
 private:
   struct Image;
-  struct Texture;
-  struct Input;
   struct Channel;
+  using Texture = PhUsdTexture;
+  using Input = PhUsdInput;
 
   PhUsdSurface read(const pxr::UsdShadeMaterial &material);
+  PhUsdSurface make(const pxr::UsdShadeMaterial &material,
+                    const PhUsdShaded &shaded);
+  PhUsdShaded previewSurface(const pxr::UsdShadeShader &shader);
   Input inputOf(const pxr::UsdShadeShader &shader, const char *name);
-  Texture textureOf(const pxr::UsdShadeShader &shader,
-                    const pxr::TfToken &output);
+  // The picture a texture's shader names; empty when there is none to read.
+  std::string fileOf(const pxr::UsdShadeShader &shader);
   // With `data`, a picture of light is taken as numbers.
   std::shared_ptr<const Image> imageAt(const std::string &path, bool data);
   Channel channelOf(const Texture &texture, int at, bool color,
@@ -69,6 +75,7 @@ private:
   std::string _filepath;
   pxr::UsdTimeCode _time;
   Ph3dDecodeResult &_out;
+  PhUsdMaterialX _materialX;
   std::map<pxr::SdfPath, PhUsdSurface> _surfaces;
   std::map<std::string, std::shared_ptr<const Image>> _images;
   std::map<std::tuple<const Image *, PhTextureWrap, PhTextureWrap>, int> _files;

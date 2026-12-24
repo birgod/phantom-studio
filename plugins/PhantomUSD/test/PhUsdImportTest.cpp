@@ -4,6 +4,8 @@
 #include <resource/3d/PhMesh3dResource.hpp>
 #include <resource/3d/PhSceneContainer3dResource.hpp>
 #include <resource/PhResourceServer.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/PhScene3dArchive.hpp>
 #include "PhUsdAssetImporter.hpp"
 #include "PhUsdTestFiles.hpp"
 
@@ -166,4 +168,90 @@ TEST_F(PhUsdImport, BringsInEveryTileOfATexture) {
   for (const std::string &name : package)
     tiles += name.ends_with(".png");
   EXPECT_EQ(tiles, 2);
+}
+
+// A package has every version, not the one the file is in, and which is taken
+// is the asset's to say.
+TEST_F(PhUsdImport, KeepsTheVariantsToChooseFrom) {
+  const std::string source = _files.usda("work/seat.usda", R"(
+def Xform "Seat" (
+    variants = {
+        string kind = "stool"
+    }
+    prepend variantSets = "kind"
+)
+{
+    variantSet "kind" = {
+        "stool" {
+        }
+        "chair" {
+            def "Back" (
+                prepend references = @../lib/leg.usda@
+            )
+            {
+            }
+        }
+    }
+    def "Leg" (
+        prepend references = @../lib/leg.usda@
+    )
+    {
+    }
+}
+)");
+  ASSERT_TRUE(_server.importAsset(source, _assets.string()).succeeded);
+  fs::remove_all(_files.root() / "lib");
+  const std::string asset = (_assets / "seat.asset").string();
+  {
+    const auto model = std::dynamic_pointer_cast<PhSceneContainer3dResource>(
+        _server.openAsset(asset));
+    ASSERT_NE(model, nullptr);
+    EXPECT_EQ(model->findMesh("meshes/Seat/Back"), nullptr);
+    ASSERT_EQ(model->variantSets().size(), 1u);
+    model->setVariants({{"/Seat{kind}", PhVariant(std::string("chair"))}});
+    EXPECT_NE(model->findMesh("meshes/Seat/Back"), nullptr);
+    EXPECT_TRUE(_server.isAssetModified(asset));
+    _server.saveAssets();
+  }
+  PhResourceServer resources;
+  resources.initialize();
+  PhAssetServer again;
+  again.setResourceServer(&resources);
+  again.initialize();
+  again.scanDirectory(_assets.string());
+  const auto model = std::dynamic_pointer_cast<PhSceneContainer3dResource>(
+      again.openAsset(asset));
+  ASSERT_NE(model, nullptr);
+  EXPECT_NE(model->findMesh("meshes/Seat/Back"), nullptr);
+  EXPECT_NE(resources.findById(model->id() + "#mesh:meshes/Seat/Back"),
+            nullptr);
+  EXPECT_FALSE(again.isAssetModified(asset));
+  resources.finalize();
+}
+
+// A scene has the places by reference, as it has the meshes.
+TEST_F(PhUsdImport, SavesWhereCopiesStandByReference) {
+  const std::string source = _files.usda("work/field.usda", R"(
+def PointInstancer "Field"
+{
+    rel prototypes = </Field/Leg>
+    int[] protoIndices = [0, 0]
+    point3f[] positions = [(0, 0, 0), (1, 0, 0)]
+    def "Leg" (
+        prepend references = @../lib/leg.usda@
+    )
+    {
+    }
+}
+)");
+  ASSERT_TRUE(_server.importAsset(source, _assets.string()).succeeded);
+  const auto model = std::dynamic_pointer_cast<PhSceneContainer3dResource>(
+      _server.openAsset((_assets / "field.asset").string()));
+  ASSERT_NE(model, nullptr);
+  const std::string places = model->id() + "#places:places/Field/Leg";
+  EXPECT_NE(_resources.findById(places), nullptr);
+  const auto root = PhScene3dArchive::instantiateContainer(*model);
+  ASSERT_NE(root, nullptr);
+  const std::string saved = PhScene3dArchive::saveNode(*root).toJson();
+  EXPECT_NE(saved.find(places), std::string::npos) << saved;
 }

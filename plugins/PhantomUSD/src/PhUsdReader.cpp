@@ -7,8 +7,12 @@
 #include "PhUsdGeometry.hpp"
 #include "PhUsdMaterials.hpp"
 #include "PhUsdOptics.hpp"
+#include "PhUsdScatter.hpp"
 #include "PhUsdSkeletons.hpp"
+#include "PhUsdVariants.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <map>
 #include <memory>
 #include <optional>
@@ -18,6 +22,7 @@
 #include <vector>
 
 #include <Eigen/Core>
+#include <Eigen/LU>
 #include <pxr/base/gf/matrix4d.h>
 #include <pxr/usd/usd/prim.h>
 #include <pxr/usd/usd/stage.h>
@@ -35,6 +40,7 @@
 #include <pxr/usd/usdShade/materialBindingAPI.h>
 #include <pxr/usd/usdShade/nodeGraph.h>
 #include <pxr/usd/usdShade/shader.h>
+#include <pxr/usd/usdSkel/bindingAPI.h>
 #include <pxr/usd/usdSkel/root.h>
 #include <pxr/usd/usdSkel/skeleton.h>
 
@@ -86,28 +92,248 @@ public:
   }
 
 private:
+  static bool isPart(const UsdPrim &prim) {
+    return !prim.IsA<UsdShadeNodeGraph>() && !prim.IsA<UsdShadeShader>() &&
+           !prim.IsA<UsdGeomSubset>();
+  }
+
+  bool isShown(const UsdPrim &prim) {
+    const UsdGeomImageable imageable(prim);
+    if (!imageable)
+      return true;
+    TfToken visibility;
+    imageable.GetVisibilityAttr().Get(&visibility, _time);
+    if (imageable.GetVisibilityAttr().ValueMightBeTimeVarying())
+      ++_unread["visibility that changes"];
+    const TfToken purpose = imageable.ComputePurpose();
+    return visibility != UsdGeomTokens->invisible &&
+           purpose != UsdGeomTokens->guide && purpose != UsdGeomTokens->proxy;
+  }
+
+  // Adds what an instancer puts about under the node `index`: `at` is where the
+  // instancer is in each of `outer`, which are in the node's space.
+  void scatter(const UsdPrim &prim, int index, const GfMatrix4d &at,
+               const PhUsdSpread &outer) {
+    // Deeper than this, one of them is inside itself.
+    constexpr int kDeepest = 8;
+    if (_nested == kDeepest) {
+      ++_unread["PointInstancer in too many others"];
+      return;
+    }
+    ++_nested;
+    if (phUsdScatterMoves(prim))
+      ++_unread["PointInstancer that moves"];
+    for (const PhUsdScattered &each : phUsdScatter(prim, _time)) {
+      PhUsdSpread spread;
+      if (!phUsdNest(each.spread, at, outer, spread))
+        PH_LOG_WARN("PhUsdReader: '{}' in '{}' puts {} times {} copies about, "
+                    "of which the first {} are read",
+                    prim.GetPath().GetString(), _filepath, outer.places.size(),
+                    each.spread.places.size(), spread.places.size());
+      Copied copied{std::move(spread), {}};
+      copy(each.prototype, index, localOf(each.prototype), copied);
+    }
+    --_nested;
+  }
+
+  struct Copied {
+    PhUsdSpread spread;
+    // The lists made of it, by where in a copy what stands there is.
+    struct Made {
+      GfMatrix4d at;
+      bool colored = false;
+      size_t sheared = 0;
+      Ph3dDecodeCopies upright;
+      Ph3dDecodeCopies mirrored;
+      int uprightIndex = -1; // in the result, once a node has it
+      int mirroredIndex = -1;
+    };
+    std::vector<Made> made;
+  };
+
+  GfMatrix4d localOf(const UsdPrim &prim) {
+    GfMatrix4d local(1.0);
+    if (const UsdGeomXformable xformable(prim); xformable) {
+      const UsdGeomXformable::XformQuery query(xformable);
+      query.GetLocalTransformation(&local, _time);
+      if (query.TransformMightBeTimeVarying())
+        ++_unread["moving part of a PointInstancer"];
+    }
+    return local;
+  }
+
+  // Adds the prim, which stands at `at` in each copy, and what is under it, as
+  // a node under `index` for each that is drawn.
+  void copy(const UsdPrim &prim, int index, const GfMatrix4d &at,
+            Copied &copied) {
+    if (!isPart(prim) || !isShown(prim))
+      return;
+    if (prim.IsA<UsdGeomPointInstancer>()) {
+      scatter(prim, index, at, copied.spread);
+      return;
+    }
+    if (PhUsdGeometry::reads(prim)) {
+      const int node = static_cast<int>(_out.nodes.size());
+      Ph3dDecodeNode drawn;
+      drawn.name = prim.GetName().GetString();
+      drawn.parent = index;
+      _out.nodes.push_back(std::move(drawn));
+      draw(prim, node, false);
+      if (UsdSkelBindingAPI(prim).GetJointIndicesPrimvar())
+        ++_unread["bent mesh of a PointInstancer"];
+      if (_out.nodes[node].primitives.empty())
+        _out.nodes.pop_back();
+      else
+        spread(prim, node, at, copied);
+    } else if (prim.IsA<UsdGeomGprim>() || prim.IsA<UsdGeomCamera>() ||
+               prim.HasAPI<UsdLuxLightAPI>()) {
+      ++_unread[prim.GetTypeName().GetString() + " of a PointInstancer"];
+    }
+    for (const UsdPrim &child :
+         prim.GetFilteredChildren(UsdTraverseInstanceProxies()))
+      copy(child, index, localOf(child) * at, copied);
+  }
+
+  // Where what stands at `at` in each copy is; the list stays where it is.
+  size_t placesOf(const GfMatrix4d &at, bool colored, Copied &copied) {
+    for (size_t i = 0; i < copied.made.size(); ++i)
+      if (copied.made[i].at == at && copied.made[i].colored == colored)
+        return i;
+    Copied::Made made;
+    made.at = at;
+    made.colored = colored;
+    for (size_t i = 0; i < copied.spread.places.size(); ++i) {
+      Eigen::Matrix4d place = _frame.transform(at * copied.spread.places[i]);
+      const bool turned = place.topLeftCorner<3, 3>().determinant() < 0.0;
+      if (turned)
+        place.col(0) = -place.col(0);
+      PhUsdPose pose;
+      if (!phUsdPose(place, pose))
+        ++made.sheared;
+      Ph3dDecodeCopies &to = turned ? made.mirrored : made.upright;
+      to.positions.push_back(pose.position);
+      to.rotations.push_back(pose.rotation);
+      to.scales.push_back(pose.scale);
+      if (colored) {
+        const GfVec3f &color = copied.spread.colors[i];
+        const auto seen = [](float light) {
+          return std::pow(std::max(light, 0.0f), 1.0f / 2.2f);
+        };
+        to.colors.emplace_back(seen(color[0]), seen(color[1]), seen(color[2]),
+                               1.0f);
+      }
+    }
+    copied.made.push_back(std::move(made));
+    return copied.made.size() - 1;
+  }
+
+  // Has the node draw its primitives wherever a copy stands.
+  void spread(const UsdPrim &prim, int node, const GfMatrix4d &at,
+              Copied &copied) {
+    // The colour of each is that of what has none.
+    const std::vector<int> primitives = _out.nodes[node].primitives;
+    const bool plain = std::ranges::all_of(primitives, [&](int primitive) {
+      const int material = _out.primitives[primitive].material;
+      return _out.materials[material].key.starts_with("default/");
+    });
+    const UsdGeomPrimvar own =
+        UsdGeomPrimvarsAPI(prim).FindPrimvarWithInheritance(
+            UsdGeomTokens->primvarsDisplayColor);
+    const bool colored = !copied.spread.colors.empty() && plain &&
+                         !(own && own.HasAuthoredValue());
+
+    // A copy is moved, turned and sized, and no more. Where a part that is
+    // turned in it would be sheared by that, its mesh is made as it stands
+    // there, and copied with the whole.
+    const GfMatrix4d none(1.0);
+    size_t which = placesOf(at, colored, copied);
+    bool stands = false;
+    if (copied.made[which].sheared > 0 && at != none)
+      if (const size_t whole = placesOf(none, colored, copied);
+          copied.made[whole].sheared < copied.made[which].sheared) {
+        which = whole;
+        stands = true;
+      }
+    Copied::Made &made = copied.made[which];
+    if (made.sheared > 0)
+      PH_LOG_WARN("PhUsdReader: {} copies of '{}' in '{}' are sheared, which "
+                  "a copy cannot be; they are drawn unsheared",
+                  made.sheared, prim.GetPath().GetString(), _filepath);
+
+    const auto draws = [&](int to, Ph3dDecodeCopies &copies, int &index,
+                           const std::string &suffix, const GfMatrix4d &by) {
+      if (index < 0) {
+        copies.name = prim.GetName().GetString() + suffix;
+        copies.key = phUsdKey(prim.GetPath()) + suffix;
+        index = static_cast<int>(_out.copies.size());
+        _out.copies.push_back(std::move(copies));
+      }
+      _out.nodes[to].copies = index;
+      _out.nodes[to].primitives.clear();
+      for (const int primitive : primitives)
+        _out.nodes[to].primitives.push_back(
+            by == none ? primitive : bakedOf(primitive, by, suffix));
+    };
+    const GfMatrix4d inside = stands ? at : none;
+    const bool upright =
+        made.uprightIndex >= 0 || !made.upright.positions.empty();
+    const bool mirrored =
+        made.mirroredIndex >= 0 || !made.mirrored.positions.empty();
+    if (upright)
+      draws(node, made.upright, made.uprightIndex, "", inside);
+    if (!mirrored)
+      return;
+    int turned = node;
+    if (upright) {
+      Ph3dDecodeNode beside = _out.nodes[node];
+      beside.name += " mirrored";
+      turned = static_cast<int>(_out.nodes.size());
+      _out.nodes.push_back(std::move(beside));
+    }
+    // The engine's copies are not mirrored; their mesh is.
+    draws(turned, made.mirrored, made.mirroredIndex, ".mirrored",
+          inside * GfMatrix4d().SetScale(GfVec3d(-1.0, 1.0, 1.0)));
+  }
+
+  // The primitive as this moves it, which is still in the stage's space.
+  int bakedOf(int primitive, const GfMatrix4d &by, const std::string &suffix) {
+    for (const Baked &baked : _baked[primitive])
+      if (baked.by == by)
+        return baked.primitive;
+    Ph3dDecodePrimitive other = _out.primitives[primitive];
+    other.key += suffix.empty() ? ".placed" : suffix;
+    const GfMatrix4d normals = by.GetInverse().GetTranspose();
+    for (Ph3dDecodeVertex &vertex : other.mesh.vertices) {
+      const GfVec3d point = by.Transform(GfVec3d(
+          vertex.position.x(), vertex.position.y(), vertex.position.z()));
+      vertex.position =
+          PhVector3f(static_cast<float>(point[0]), static_cast<float>(point[1]),
+                     static_cast<float>(point[2]));
+      const GfVec3d normal =
+          normals
+              .TransformDir(GfVec3d(vertex.normal.x(), vertex.normal.y(),
+                                    vertex.normal.z()))
+              .GetNormalized();
+      vertex.normal = PhVector3f(static_cast<float>(normal[0]),
+                                 static_cast<float>(normal[1]),
+                                 static_cast<float>(normal[2]));
+    }
+    // Copies bend no more than they mirror.
+    other.mesh.morphTargets.clear();
+    if (by.GetDeterminant3() < 0.0)
+      ph3dRewind(other.mesh);
+    const int index = static_cast<int>(_out.primitives.size());
+    _out.primitives.push_back(std::move(other));
+    _baked[primitive].push_back({by, index});
+    return index;
+  }
+
   // Adds the prim and what is under it; false when none of it is a part of the
   // model.
   bool visit(const UsdPrim &prim, int parent) {
-    if (prim.IsA<UsdShadeNodeGraph>() || prim.IsA<UsdShadeShader>() ||
-        prim.IsA<UsdGeomSubset>())
-      return false;
     const bool skeleton = prim.IsA<UsdSkelSkeleton>();
-    if (const UsdGeomImageable imageable(prim); imageable && !skeleton) {
-      TfToken visibility;
-      imageable.GetVisibilityAttr().Get(&visibility, _time);
-      if (imageable.GetVisibilityAttr().ValueMightBeTimeVarying())
-        ++_unread["visibility that changes"];
-      const TfToken purpose = imageable.ComputePurpose();
-      if (visibility == UsdGeomTokens->invisible ||
-          purpose == UsdGeomTokens->guide || purpose == UsdGeomTokens->proxy)
-        return false;
-    }
-    // Its children are what it would place, not placed themselves.
-    if (prim.IsA<UsdGeomPointInstancer>()) {
-      ++_unread["PointInstancer"];
+    if (!isPart(prim) || (!skeleton && !isShown(prim)))
       return false;
-    }
     if (prim.IsA<UsdSkelRoot>() && !UsdSkelRoot::Find(prim.GetParent()))
       _skeletons.enter(prim);
     // A mesh that glows is a mesh.
@@ -126,6 +352,12 @@ private:
     _looks.resize(_out.nodes.size(), false);
     _looks[index] = optics;
 
+    // What is under it is what it puts about, and is not there itself.
+    if (prim.IsA<UsdGeomPointInstancer>()) {
+      scatter(prim, index, GfMatrix4d(1.0), {{GfMatrix4d(1.0)}, {}});
+      _looks.resize(_out.nodes.size(), false);
+      return true;
+    }
     if (drawn)
       draw(prim, index);
     else if (skeleton)
@@ -287,8 +519,9 @@ private:
                      _out);
   }
 
-  // The primitives that draw a prim, one for each of its materials.
-  void draw(const UsdPrim &prim, int index) {
+  // The primitives that draw a prim, one for each of its materials. Not one
+  // that `bends` stays as it was made.
+  void draw(const UsdPrim &prim, int index, bool bends = true) {
     std::vector<int> primitives;
     std::unique_ptr<PhUsdGeometry> geometry;
     bool tried = false;
@@ -307,7 +540,7 @@ private:
     };
     std::optional<PhUsdBending> bending;
     if (const PhUsdGeometry *whole =
-            _skeletons.mayBend(prim) ? read() : nullptr)
+            bends && _skeletons.mayBend(prim) ? read() : nullptr)
       bending = _skeletons.bendingOf(prim, whole->pointCount());
 
     const std::vector<UsdGeomSubset> subsets =
@@ -453,7 +686,13 @@ private:
   UsdShadeMaterialBindingAPI::BindingsCache _bindings;
   UsdShadeMaterialBindingAPI::CollectionQueryCache _collections;
   std::map<std::tuple<SdfPath, int, std::string, std::string>, int> _drawn;
-  std::map<std::string, int> _unread; // by type
+  int _nested = 0; // how many instancers what is read now is in
+  struct Baked {
+    GfMatrix4d by;
+    int primitive = -1;
+  };
+  std::map<int, std::vector<Baked>> _baked; // by the primitive it is of
+  std::map<std::string, int> _unread;       // by type
 };
 
 } // namespace
@@ -466,6 +705,7 @@ bool phUsdRead(const std::string &filepath, const PhUsdReadOptions &options,
     PH_LOG_ERROR("PhUsdReader: cannot open '{}'", filepath);
     return false;
   }
+  out.variantSets = phUsdTakeVariants(stage, options.variants);
   Reader(stage, path, options, out).read();
   return true;
 }
