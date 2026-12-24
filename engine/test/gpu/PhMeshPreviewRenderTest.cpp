@@ -1,14 +1,20 @@
 #include <PhEngine.hpp>
+#include <codec/3d/Ph3dCodec.hpp>
 #include <core/PhColor.hpp>
 #include <core/PhImage.hpp>
 #include <core/PhPrimitiveMesh3d.hpp>
 #include <resource/3d/PhMesh3dResource.hpp>
 #include <resource/3d/PhPbrMaterial3dResource.hpp>
+#include <resource/3d/PhSceneContainer3dResource.hpp>
+#include <resource/animation/PhAnimationClipResource.hpp>
 #include <scene/3d/PhMaterial3dPreview.hpp>
 #include <scene/3d/PhScene3dPreview.hpp>
 
 #include <algorithm>
+#include <cstdint>
+#include <cstring>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -149,4 +155,62 @@ TEST_F(PhMeshPreviewRender, AMaterialPreviewTurnsAndResets) {
   auto back = preview.render(material, 64);
   ASSERT_NE(back, nullptr);
   EXPECT_TRUE(samePicture(*home, *back));
+}
+
+namespace {
+
+// A ball lit by next to nothing.
+class DimBall : public PhSceneContainer3dResource {
+  struct Codec : Ph3dCodecInterface {
+    const char *name() const override { return "ball"; }
+    const std::vector<std::string> &extensions() const override {
+      static const std::vector<std::string> none;
+      return none;
+    }
+    bool decode(const std::string & /*filepath*/, Ph3dDecodeResult &out,
+                const Ph3dDecodeParams & /*params*/) const override {
+      const auto ball = PhPrimitiveMesh3d::makeSphereGeometry();
+      out.primitives.resize(1);
+      Ph3dDecodeMesh &mesh = out.primitives[0].mesh;
+      for (const PhMesh3d::Vertex &vertex : ball->vertices())
+        mesh.vertices.push_back({vertex.position, vertex.normal,
+                                 PhColor(1.0f, 1.0f, 1.0f, 1.0f),
+                                 vertex.texCoord});
+      mesh.indices.resize(ball->indexData().size() / sizeof(uint32_t));
+      std::memcpy(mesh.indices.data(), ball->indexData().data(),
+                  mesh.indices.size() * sizeof(uint32_t));
+      out.lights.resize(1);
+      out.lights[0].kind = Ph3dDecodeLight::Kind::Directional;
+      out.lights[0].intensity = 1e-4f;
+      out.nodes.resize(2);
+      out.nodes[0].name = "Ball";
+      out.nodes[0].primitives = {0};
+      out.nodes[1].name = "Lamp";
+      out.nodes[1].light = 0;
+      return true;
+    }
+  };
+  mutable Codec _codec;
+
+protected:
+  Ph3dCodecInterface *codecFor(const std::string & /*path*/) const override {
+    return &_codec;
+  }
+};
+
+} // namespace
+
+// A model is looked at in the preview's light, not in that of the stage it was
+// made on.
+TEST_F(PhMeshPreviewRender, AModelsOwnLightsLeaveItReadable) {
+  DimBall model;
+  ASSERT_TRUE(model.loadSource("a.ball"));
+  PhScene3dPreview preview;
+  ASSERT_TRUE(preview.openAnimation(
+      model, std::make_shared<PhAnimationClipResource>()));
+  const auto frame = preview.render(128);
+  ASSERT_NE(frame, nullptr);
+  const auto lum = sortedShapeLuminance(*frame);
+  ASSERT_GT(lum.size(), 500u);
+  EXPECT_GT(lum[lum.size() * 9 / 10], 0.3f);
 }

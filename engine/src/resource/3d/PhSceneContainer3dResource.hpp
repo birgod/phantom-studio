@@ -10,8 +10,6 @@
 #include <vector>
 
 class PhAnimationClipResource;
-class PhCameraComponent3d;
-class PhLightComponent3d;
 class PhMaterial3dResource;
 class PhMesh3dResource;
 class PhNode3d;
@@ -48,13 +46,13 @@ public:
   struct CameraEntry {
     std::string id;
     std::string name;
-    std::shared_ptr<PhCameraComponent3d> camera;
+    Ph3dDecodeCamera camera; // what each node that has it gets one like
   };
 
   struct LightEntry {
     std::string id;
     std::string name;
-    std::shared_ptr<PhLightComponent3d> light;
+    Ph3dDecodeLight light; // what each node that has it gets one like
   };
 
   struct SkinEntry {
@@ -119,9 +117,9 @@ public:
   bool addTexture(const std::string &id, const std::string &name,
                   std::shared_ptr<PhTextureResource> texture);
   bool addCamera(const std::string &id, const std::string &name,
-                 std::shared_ptr<PhCameraComponent3d> camera);
+                 Ph3dDecodeCamera camera);
   bool addLight(const std::string &id, const std::string &name,
-                std::shared_ptr<PhLightComponent3d> light);
+                Ph3dDecodeLight light);
   bool addSkin(const std::string &id, const std::string &name,
                std::shared_ptr<PhSkin3dResource> skin);
   bool addAnimation(const std::string &id, const std::string &name,
@@ -150,6 +148,8 @@ public:
   std::shared_ptr<PhSkin3dResource> findSkin(const std::string &id) const;
   const Primitive *findPrimitive(const std::string &id) const;
   const Node *findNode(const std::string &id) const;
+  const CameraEntry *findCamera(const std::string &id) const;
+  const LightEntry *findLight(const std::string &id) const;
   // Where the node stands in a built model, as PhNode3d::findByPath takes it
   // from the model's root: empty for the root itself and for no such node.
   std::string getNodePath(const std::string &id) const;

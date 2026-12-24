@@ -26,6 +26,7 @@
 #include "scene/3d/components/PhAnimationComponent3d.hpp"
 #include "scene/3d/components/PhBonesComponent3d.hpp"
 #include "scene/3d/components/PhCameraComponent3d.hpp"
+#include "scene/3d/components/PhLightComponent3d.hpp"
 #include "scene/3d/components/PhMeshComponent3d.hpp"
 #include "scene/3d/components/PhMeshRendererComponent3d.hpp"
 #include "scene/3d/components/PhMorphTargetsComponent3d.hpp"
@@ -35,6 +36,8 @@
 #include "serialization/PhIdRemap.hpp"
 #include "serialization/PhReflectionArchive.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <functional>
 #include <map>
 #include <unordered_set>
@@ -102,11 +105,43 @@ void addPrimitiveComponents(PhNode3d &node,
   node.addComponent(std::move(mr));
 }
 
+std::shared_ptr<PhCameraComponent3d> makeCamera(const Ph3dDecodeCamera &from) {
+  auto camera = std::make_shared<PhCameraComponent3d>();
+  camera->setPerspective(from.fieldOfView, from.nearPlane, from.farPlane);
+  // It says the shape of its picture, not how many pixels it has.
+  constexpr int kHeight = 1080;
+  camera->setResolution(
+      {std::max(1, static_cast<int>(std::lround(kHeight * from.aspectRatio))),
+       kHeight});
+  camera->setLensShift(from.lensShift);
+  return camera;
+}
+
+std::shared_ptr<PhLightComponent3d> makeLight(const Ph3dDecodeLight &from) {
+  using Type = PhLightComponent3d::LightType;
+  using Kind = Ph3dDecodeLight::Kind;
+  auto light = std::make_shared<PhLightComponent3d>();
+  light->setLightType(from.kind == Kind::Directional ? Type::Directional
+                      : from.kind == Kind::Spot      ? Type::Spot
+                                                     : Type::Point);
+  light->setColor(from.color);
+  light->setIntensity(from.intensity);
+  light->setRange(from.range);
+  light->setSpotAngle(from.spotAngle);
+  light->setInnerSpotAngle(from.innerSpotAngle);
+  light->setCastShadows(from.castShadows);
+  return light;
+}
+
 std::unique_ptr<PhNode3d>
 buildContainerNode(const PhSceneContainer3dResource &container,
                    const PhSceneContainer3dResource::Node &cnode) {
   auto node = std::make_unique<PhNode3d>(cnode.name);
   node->transform() = cnode.transform;
+  if (const auto *entry = container.findCamera(cnode.cameraId))
+    node->addComponent(makeCamera(entry->camera));
+  if (const auto *entry = container.findLight(cnode.lightId))
+    node->addComponent(makeLight(entry->light));
 
   // Single bare primitive: render on this node directly; otherwise give each
   // primitive its own child node (one mesh per node).

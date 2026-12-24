@@ -147,7 +147,9 @@ struct Ph3dDecodeNode {
   // Primitives drawn here, in the node's space. One primitive may be drawn by
   // several nodes.
   std::vector<int> primitives;
-  int skin = -1; // index in Ph3dDecodeResult::skins
+  int skin = -1;   // index in Ph3dDecodeResult::skins
+  int camera = -1; // index in Ph3dDecodeResult::cameras
+  int light = -1;  // index in Ph3dDecodeResult::lights
   // The node's index in the file, for a format layered on it that names nodes
   // so (a VRM's bones are glTF node indices). The result's own order differs:
   // a parent always comes first. -1 when the format has no such index.
@@ -160,6 +162,43 @@ struct Ph3dDecodeSkin {
   std::string name;
   std::vector<int> joints; // node indices
   std::vector<PhMatrix4f> inverseBindMatrices;
+  // What the file knows it by, see Ph3dDecodeResult.
+  std::string key;
+};
+
+// A camera, at its node and looking along the node's forward axis: +Z in the
+// engine's frame, -Z in a right-handed one (ph3dMirrorDepth makes one of the
+// other).
+struct Ph3dDecodeCamera {
+  std::string name;
+  float fieldOfView = 60.0f; // from top to bottom, degrees
+  float aspectRatio = 16.0f / 9.0f;
+  float nearPlane = 0.1f;
+  float farPlane = 1000.0f;
+  // As PhCameraComponent3d::lensShift, in half frames.
+  PhVector2f lensShift = PhVector2f(0.0f, 0.0f);
+  // What the file knows it by, see Ph3dDecodeResult.
+  std::string key;
+};
+
+// A light at its node, shining along the forward axis a camera looks along.
+struct Ph3dDecodeLight {
+  enum class Kind : uint8_t { Directional, Point, Spot };
+  std::string name;
+  Kind kind = Kind::Point;
+  PhColor color = {1.0f, 1.0f, 1.0f, 1.0f};
+  // What falls on a surface facing it, of which a white, matt one sends back a
+  // pi'th each way: as it is of a directional one, else over the distance in
+  // metres squared.
+  float intensity = 1.0f;
+  float range = 10.0f; // metres
+  // From the axis to where the cone ends, and to where it begins to fade;
+  // degrees.
+  float spotAngle = 45.0f;
+  float innerSpotAngle = 30.0f;
+  bool castShadows = false;
+  // What the file knows it by, see Ph3dDecodeResult.
+  std::string key;
 };
 
 // One animated property of one node.
@@ -204,6 +243,9 @@ struct Ph3dDecodeResult {
   std::vector<Ph3dDecodeNode> nodes;
   std::vector<Ph3dDecodeSkin> skins;
   std::vector<Ph3dDecodeAnimation> animations;
+  // Placed by the nodes that name them.
+  std::vector<Ph3dDecodeCamera> cameras;
+  std::vector<Ph3dDecodeLight> lights;
 };
 
 // Turns a mesh's triangles over. A mirroring transform reverses the winding,
@@ -290,10 +332,10 @@ inline void ph3dMirrorDepth(Ph3dDecodeResult &result) {
 }
 
 // The result as a pile of meshes in model space: each primitive moved to where
-// every node that draws it puts it (a copy per node), and the hierarchy, skins
-// and animations dropped. For a reader that wants geometry only -- a robot's
-// link mesh -- and not a model to animate. A skinned mesh stays as it was
-// bound.
+// every node that draws it puts it (a copy per node), and the hierarchy, skins,
+// animations, cameras and lights dropped. For a reader that wants geometry only
+// -- a robot's link mesh -- and not a model to animate. A skinned mesh stays as
+// it was bound.
 inline void ph3dFlatten(Ph3dDecodeResult &result) {
   if (result.nodes.empty())
     return;
@@ -344,6 +386,8 @@ inline void ph3dFlatten(Ph3dDecodeResult &result) {
   result.nodes.clear();
   result.skins.clear();
   result.animations.clear();
+  result.cameras.clear();
+  result.lights.clear();
 }
 
 class PH_API Ph3dCodecInterface {

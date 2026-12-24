@@ -179,10 +179,10 @@ bool PhSceneContainer3dResource::addTexture(
   return true;
 }
 
-bool PhSceneContainer3dResource::addCamera(
-    const std::string &id, const std::string &name,
-    std::shared_ptr<PhCameraComponent3d> camera) {
-  if (id.empty() || !camera) {
+bool PhSceneContainer3dResource::addCamera(const std::string &id,
+                                           const std::string &name,
+                                           Ph3dDecodeCamera camera) {
+  if (id.empty()) {
     return false;
   }
   _impl->cameras.push_back({id, name, std::move(camera)});
@@ -191,10 +191,10 @@ bool PhSceneContainer3dResource::addCamera(
   return true;
 }
 
-bool PhSceneContainer3dResource::addLight(
-    const std::string &id, const std::string &name,
-    std::shared_ptr<PhLightComponent3d> light) {
-  if (id.empty() || !light) {
+bool PhSceneContainer3dResource::addLight(const std::string &id,
+                                          const std::string &name,
+                                          Ph3dDecodeLight light) {
+  if (id.empty()) {
     return false;
   }
   _impl->lights.push_back({id, name, std::move(light)});
@@ -425,6 +425,18 @@ PhSceneContainer3dResource::findNode(const std::string &id) const {
     }
   }
   return nullptr;
+}
+
+const PhSceneContainer3dResource::CameraEntry *
+PhSceneContainer3dResource::findCamera(const std::string &id) const {
+  const auto it = std::ranges::find(_impl->cameras, id, &CameraEntry::id);
+  return it == _impl->cameras.end() ? nullptr : &*it;
+}
+
+const PhSceneContainer3dResource::LightEntry *
+PhSceneContainer3dResource::findLight(const std::string &id) const {
+  const auto it = std::ranges::find(_impl->lights, id, &LightEntry::id);
+  return it == _impl->lights.end() ? nullptr : &*it;
 }
 
 std::string
@@ -690,6 +702,25 @@ bool PhSceneContainer3dResource::applyDecodeResult(Ph3dDecodeResult &&result) {
     addPrimitive({primitiveId, meshId, materialId});
   }
 
+  // Without a node there is nowhere for them to be.
+  if (!result.nodes.empty()) {
+    const auto cameraNames = localNames(result.cameras);
+    for (size_t i = 0; i < result.cameras.size(); ++i) {
+      Ph3dDecodeCamera &camera = result.cameras[i];
+      addCamera("cameras/" + cameraNames[i],
+                camera.name.empty() ? "Camera " + std::to_string(i)
+                                    : camera.name,
+                std::move(camera));
+    }
+    const auto lightNames = localNames(result.lights);
+    for (size_t i = 0; i < result.lights.size(); ++i) {
+      Ph3dDecodeLight &light = result.lights[i];
+      addLight("lights/" + lightNames[i],
+               light.name.empty() ? "Light " + std::to_string(i) : light.name,
+               std::move(light));
+    }
+  }
+
   Node rootNode;
   rootNode.id = "nodes/root";
   rootNode.name = "Root";
@@ -837,6 +868,7 @@ void PhSceneContainer3dResource::addHierarchy(Node root,
   }
 
   const auto nodeId = [](int i) { return "nodes/" + std::to_string(i); };
+  const auto skinNames = localNames(result.skins);
   for (int i : roots)
     root.childIds.push_back(nodeId(i));
   addNode(std::move(root));
@@ -853,7 +885,13 @@ void PhSceneContainer3dResource::addHierarchy(Node root,
           primitive < static_cast<int>(_impl->primitives.size()))
         node.primitiveIds.push_back(_impl->primitives[primitive].id);
     if (source.skin >= 0 && source.skin < static_cast<int>(result.skins.size()))
-      node.skinId = "skins/" + std::to_string(source.skin);
+      node.skinId = "skins/" + skinNames[source.skin];
+    if (source.camera >= 0 &&
+        source.camera < static_cast<int>(_impl->cameras.size()))
+      node.cameraId = _impl->cameras[source.camera].id;
+    if (source.light >= 0 &&
+        source.light < static_cast<int>(_impl->lights.size()))
+      node.lightId = _impl->lights[source.light].id;
     for (int child : children[i])
       node.childIds.push_back(nodeId(child));
     node.source = source.source;
@@ -873,7 +911,7 @@ void PhSceneContainer3dResource::addHierarchy(Node root,
     auto skin = std::make_shared<PhSkin3dResource>();
     skin->setJoints(std::move(joints));
     const std::string index = std::to_string(s);
-    addSkin("skins/" + index,
+    addSkin("skins/" + skinNames[s],
             source.name.empty() ? "Skin " + index : source.name,
             std::move(skin));
   }

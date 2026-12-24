@@ -2,7 +2,12 @@
 #include <resource/3d/PhMesh3dResource.hpp>
 #include <resource/3d/PhPbrMaterial3dResource.hpp>
 #include <resource/3d/PhSceneContainer3dResource.hpp>
+#include <resource/3d/PhSkin3dResource.hpp>
 #include <resource/texture/PhTextureResource.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/PhScene3dArchive.hpp>
+#include <scene/3d/components/PhCameraComponent3d.hpp>
+#include <scene/3d/components/PhLightComponent3d.hpp>
 
 #include <string>
 #include <utility>
@@ -123,4 +128,77 @@ TEST(PhModelParts, ComeBackAsThemselvesFromAFileThatChanged) {
   model.refillContent();
   EXPECT_FLOAT_EQ(xOf(model, "meshes/Top"), 1.0f);
   EXPECT_FLOAT_EQ(xOf(model, "meshes/Leg"), 2.0f);
+}
+
+// A camera and a light are on the nodes that name them, one each.
+TEST(PhModelParts, StandWhereTheirNodesDo) {
+  PartsModel model;
+  Ph3dDecodeResult &file = model.codec.file;
+  file.cameras.resize(1);
+  file.cameras[0].key = "Shot";
+  file.cameras[0].fieldOfView = 40.0f;
+  file.cameras[0].aspectRatio = 1.5f;
+  file.cameras[0].nearPlane = 0.2f;
+  file.cameras[0].farPlane = 90.0f;
+  file.cameras[0].lensShift = PhVector2f(0.25f, -0.5f);
+  file.lights.resize(1);
+  file.lights[0].kind = Ph3dDecodeLight::Kind::Spot;
+  file.lights[0].color = PhColor(1.0f, 0.5f, 0.0f, 1.0f);
+  file.lights[0].intensity = 7.0f;
+  file.lights[0].range = 12.0f;
+  file.lights[0].spotAngle = 20.0f;
+  file.lights[0].innerSpotAngle = 10.0f;
+  file.lights[0].castShadows = true;
+  file.nodes.resize(4);
+  file.nodes[0].name = "Eye";
+  file.nodes[0].camera = 0;
+  file.nodes[1].name = "Lamp";
+  file.nodes[1].light = 0;
+  file.nodes[2].name = "Other";
+  file.nodes[2].light = 0;
+  file.nodes[3].name = "None";
+  file.nodes[3].light = 5;
+  ASSERT_TRUE(model.loadSource("a.parts"));
+  ASSERT_NE(model.findCamera("cameras/Shot"), nullptr);
+  EXPECT_NE(model.findLight("lights/0"), nullptr);
+
+  const auto root = PhScene3dArchive::instantiateContainer(model);
+  ASSERT_NE(root, nullptr);
+  ASSERT_NE(root->findByPath("Eye"), nullptr);
+  auto *camera = root->findByPath("Eye")->getComponent<PhCameraComponent3d>();
+  ASSERT_NE(camera, nullptr);
+  EXPECT_FLOAT_EQ(camera->fieldOfView(), 40.0f);
+  EXPECT_FLOAT_EQ(camera->aspectRatio(), 1.5f);
+  EXPECT_FLOAT_EQ(camera->nearPlane(), 0.2f);
+  EXPECT_FLOAT_EQ(camera->farPlane(), 90.0f);
+  EXPECT_FLOAT_EQ(camera->lensShift().x(), 0.25f);
+  EXPECT_FLOAT_EQ(camera->lensShift().y(), -0.5f);
+
+  auto *lamp = root->findByPath("Lamp")->getComponent<PhLightComponent3d>();
+  auto *other = root->findByPath("Other")->getComponent<PhLightComponent3d>();
+  ASSERT_NE(lamp, nullptr);
+  ASSERT_NE(other, nullptr);
+  EXPECT_NE(lamp, other);
+  EXPECT_EQ(lamp->lightType(), PhLightComponent3d::LightType::Spot);
+  EXPECT_FLOAT_EQ(lamp->color().g, 0.5f);
+  EXPECT_FLOAT_EQ(lamp->intensity(), 7.0f);
+  EXPECT_FLOAT_EQ(lamp->range(), 12.0f);
+  EXPECT_FLOAT_EQ(lamp->spotAngle(), 20.0f);
+  EXPECT_FLOAT_EQ(lamp->innerSpotAngle(), 10.0f);
+  EXPECT_TRUE(lamp->castShadows());
+  EXPECT_EQ(root->findByPath("None")->getComponent<PhLightComponent3d>(),
+            nullptr);
+}
+
+// What refers to a skin finds it again by what the file calls it.
+TEST(PhModelParts, SkinsAreCalledByTheirKeys) {
+  PartsModel model;
+  Ph3dDecodeResult &file = model.codec.file;
+  file.nodes.resize(1);
+  file.skins.resize(2);
+  file.skins[0].key = "Body";
+  file.skins[1].key = "Hat";
+  ASSERT_TRUE(model.loadSource("a.parts"));
+  EXPECT_NE(model.findSkin("skins/Body"), nullptr);
+  EXPECT_NE(model.findSkin("skins/Hat"), nullptr);
 }

@@ -21,6 +21,7 @@
 #include "scene/3d/PhScene3dRenderer.hpp"
 #include "scene/3d/components/PhAnimationComponent3d.hpp"
 #include "scene/3d/components/PhCameraComponent3d.hpp"
+#include "scene/3d/components/PhLightComponent3d.hpp"
 #include "scene/3d/components/PhMeshComponent3d.hpp"
 #include "scene/3d/components/PhMeshModifierComponents3d.hpp"
 #include "scene/3d/components/PhMeshRendererComponent3d.hpp"
@@ -105,6 +106,23 @@ void expandWorldBounds(PhNode3d *node, PhAABB &out) {
   }
   for (auto *child : node->children())
     expandWorldBounds(child, out);
+}
+
+// A model's lights are for the stage it was made on: here they would leave most
+// of what is opened too dark to see, or too bright.
+void removeLights(PhNode3d &node) {
+  for (auto *light : node.getComponents<PhLightComponent3d>())
+    node.removeComponent(light);
+  for (auto *child : node.children())
+    removeLights(*child);
+}
+
+// The model a container holds, to be looked at.
+std::unique_ptr<PhNode3d> modelOf(const PhSceneContainer3dResource &container) {
+  auto root = PhScene3dArchive::instantiateContainer(container);
+  if (root)
+    removeLights(*root);
+  return root;
 }
 
 } // namespace
@@ -222,7 +240,7 @@ bool PhScene3dPreview::open(const std::string &sourcePath) {
   if (!container->loadSource(sourcePath))
     return false;
 
-  auto root = PhScene3dArchive::instantiateContainer(*container);
+  auto root = modelOf(*container);
   if (!root)
     return false;
   if (!_impl->setupScene(std::move(root)))
@@ -296,7 +314,7 @@ bool PhScene3dPreview::openAnimation(
   // Framing reads the geometry, which may have been let go while unused.
   for (const auto &entry : container.meshes())
     entry.mesh->load();
-  auto root = PhScene3dArchive::instantiateContainer(container);
+  auto root = modelOf(container);
   if (!root)
     return false;
   // A model with animations already plays its first; a clip from elsewhere
