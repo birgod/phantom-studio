@@ -81,6 +81,7 @@
 #include <core/PhLog.hpp>
 #include <network/PhShowGroup.hpp>
 #include <network/PhShowGroupServer.hpp>
+#include <os/PhFile.hpp>
 #include <os/PhFilePath.hpp>
 #include <os/PhMessageBox.hpp>
 #include <os/PhProcess.hpp>
@@ -182,12 +183,14 @@ std::optional<PhFrameRatio> frameRateFrom(const std::string &text) {
 // The project file a folder or a file names; empty when there is none.
 fs::path projectFileOf(const std::string &given) {
   const fs::path path = fs::absolute(PhFilePath::fromUtf8(given));
-  std::error_code error;
-  if (fs::is_directory(path, error)) {
+  const auto isThere = [](const fs::path &file) {
+    return PhFile::exists(PhFilePath::toUtf8(file));
+  };
+  if (PhFile::isDirectory(PhFilePath::toUtf8(path))) {
     const fs::path file = path / "phantom.toml";
-    return fs::exists(file, error) ? file : fs::path();
+    return isThere(file) ? file : fs::path();
   }
-  return fs::exists(path, error) ? path : fs::path();
+  return isThere(path) ? path : fs::path();
 }
 
 bool parse(int argc, char *argv[], Arguments &out) {
@@ -321,14 +324,30 @@ bool parse(int argc, char *argv[], Arguments &out) {
     // Stepped by the render, one frame after another.
     out.engine.sceneThreads = false;
   }
+  // An application has its project in a pack; what is written to that goes
+  // where its settings are.
+  const bool isApplication = !out.engine.application.empty();
+  if (isApplication) {
+    std::string why;
+    if (!PhExportedApp::mountProject(
+            PhFilePath::exeRoot(),
+            out.engine.userDir.empty()
+                ? PhFilePath::userRoot()
+                : PhFilePath::fromUtf8(out.engine.userDir),
+            &why))
+      std::fprintf(stderr, "%s: %s\n", out.engine.application.c_str(),
+                   why.c_str());
+  }
   // An export puts its project beside the runtime.
-  std::error_code error;
-  const fs::path bundled = PhFilePath::exeRoot() / "project";
-  if (!out.engine.application.empty()) {
+  const fs::path bundled = PhFilePath::exeRoot() / PhExportedApp::kProject;
+  const fs::path bundledFile = projectFileOf(PhFilePath::toUtf8(bundled));
+  if (isApplication) {
     // Named all the same by the application itself, for a movie it renders.
+    std::error_code error;
     const bool isItsOwn =
-        out.project.empty() || fs::equivalent(projectFileOf(out.project),
-                                              bundled / "phantom.toml", error);
+        out.project.empty() ||
+        fs::weakly_canonical(projectFileOf(out.project), error) ==
+            fs::weakly_canonical(bundled / "phantom.toml", error);
     if (!isItsOwn || !out.installs.empty() || !out.exportFolder.empty()) {
       std::fprintf(stderr, "%s runs its own project, and nothing else\n",
                    out.engine.application.c_str());
@@ -338,7 +357,8 @@ bool parse(int argc, char *argv[], Arguments &out) {
   if (!out.installs.empty())
     return out.project.empty() && out.scenes.empty() &&
            out.exportFolder.empty();
-  if (out.project.empty() && fs::exists(bundled / "phantom.toml", error))
+  // One that is not there after all is told of by who opens it.
+  if (out.project.empty() && (isApplication || !bundledFile.empty()))
     out.project = PhFilePath::toUtf8(bundled);
   return !out.project.empty();
 }
@@ -353,7 +373,7 @@ std::string sceneAssetPath(const std::string &given) {
     path = PhFilePath::fromUtf8(given);
     std::error_code error;
     if (path.is_relative() &&
-        fs::exists(PhFilePath::assetsRoot() / path, error))
+        PhFile::exists(PhFilePath::toUtf8(PhFilePath::assetsRoot() / path)))
       path = PhFilePath::assetsRoot() / path;
     path = fs::absolute(path);
   }
@@ -412,6 +432,11 @@ int exportProject(PhPluginServer &plugins, const std::string &folder) {
       ids += (ids.empty() ? "" : ", ") + id;
     std::printf("  leaves out %s\n", ids.c_str());
   }
+  if (report.packs)
+    std::printf("  packs %lld files, %zu stay beside them\n",
+                static_cast<long long>(report.packed), report.loose.size());
+  for (const auto &file : report.loose)
+    std::printf("        %s\n", file.c_str());
   for (const auto &file : report.copied)
     std::printf("  copies in %s\n", file.c_str());
   for (const auto &warning : report.warnings)
@@ -513,7 +538,7 @@ int main(int argc, char *argv[]) {
   if (projectFile.empty()) {
     std::fprintf(stderr, "PhantomRuntime: no project at '%s'\n",
                  arguments.project.c_str());
-    tell("Its files are not all there.");
+    tell("Its files are damaged or not all there.");
     return kCouldNotStart;
   }
   // Made before the handlers go in, so none of them is the one to make it.

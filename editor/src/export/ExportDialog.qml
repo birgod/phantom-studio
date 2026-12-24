@@ -83,6 +83,13 @@ Rectangle {
                 PhCheckBox {
                     visible: exporter.application
                     Layout.leftMargin: root.labelWidth
+                    text: qsTr("Pack the project into one file")
+                    checked: exporter.packs
+                    onToggled: exporter.setPacks(checked)
+                }
+                PhCheckBox {
+                    visible: exporter.application
+                    Layout.leftMargin: root.labelWidth
                     text: qsTr("Allow remote management (MCP)")
                     checked: exporter.remoteManagement
                     onToggled: exporter.setRemoteManagement(checked)

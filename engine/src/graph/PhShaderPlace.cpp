@@ -54,7 +54,7 @@ PhShaderPlace::compile(const PhShaderGraphCompiler &compiler,
                        Stage stage) const {
   std::error_code error;
   const fs::path target = file(shader.key, stage);
-  if (fs::exists(target, error))
+  if (PhFile::exists(PhFilePath::toUtf8(target)))
     return {};
   // Under another name until it is whole: a program killed while compiling
   // would otherwise find half a shader under the right one. One of its own:

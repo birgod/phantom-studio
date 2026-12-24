@@ -70,10 +70,9 @@ std::optional<Record> readRecord(const PhShaderPlace &place) {
     for (const PhArchive &value : values.elements())
       record.program.values.push_back(
           {value.value("name", ""), value.value("type", "")});
-  std::error_code error;
   if (record.key.empty() ||
       record.program.values.size() > PhPointProgram::MaxValues ||
-      !fs::exists(place.file(record.key, kStage), error))
+      !PhFile::exists(PhFilePath::toUtf8(place.file(record.key, kStage))))
     return std::nullopt;
   record.program.shader = place.name + "/" + record.key;
   return record;

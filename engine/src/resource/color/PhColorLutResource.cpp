@@ -197,6 +197,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base<PhResource>()
       .typeMeta(PhMeta::CodecExtensions, "ColorLutCodecInterface")
+      .typeMeta(PhMeta::PacksSource, true)
       .property("sourcePath", &PhColorLutResource::sourcePath,
                 &PhColorLutResource::setSourcePath)
       .meta(PhMeta::Widget, "path")

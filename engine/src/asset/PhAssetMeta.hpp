@@ -48,6 +48,11 @@ inline constexpr PhMetaFlag OnlyClaimed{"onlyClaimed"};
 // type and are beside it under its name: they come in with it when it is
 // imported.
 inline constexpr PhMetaKey<std::string> Companions{"companions"};
+// Type-level. Whether an asset's source file is read through PhFile and by
+// nothing else, so that an exported project can have it packed. Say it only of
+// a type that was looked through: a library that opens the path itself does
+// not find it then.
+inline constexpr PhMetaKey<bool> PacksSource{"packsSource"};
 // Type-level. Read ahead when its project opens; false for what is heavy or
 // wanted only on demand.
 inline constexpr PhMetaKey<bool> Preload{"preload", true};

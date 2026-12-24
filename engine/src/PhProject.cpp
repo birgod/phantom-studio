@@ -186,8 +186,7 @@ std::string PhProject::file() const {
 
 bool PhProject::read(const std::string &folderOrFile) {
   fs::path file = fs::absolute(PhFile::resolvePath(folderOrFile));
-  std::error_code error;
-  if (fs::is_directory(file, error))
+  if (PhFile::isDirectory(PhFilePath::toUtf8(file)))
     file /= kFileName;
   const std::optional<PhArchive> project =
       PhArchiveFile::read(PhFilePath::toUtf8(file), PhArchive::Format::TOML);

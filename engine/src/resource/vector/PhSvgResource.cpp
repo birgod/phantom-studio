@@ -166,6 +166,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base<PhResource>()
       .typeMeta(PhMeta::Extensions, "svg")
+      .typeMeta(PhMeta::PacksSource, true)
       .typeMeta(PhMeta::AssetKind, "svg")
       .typeMeta(PhMeta::AssetIcon, "vector-triangle")
       .typeMeta(PhMeta::ShownBy, "SvgComponent3d picture")

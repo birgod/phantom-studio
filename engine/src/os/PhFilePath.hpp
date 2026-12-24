@@ -55,7 +55,10 @@ public:
   static std::filesystem::path exeRoot();
   static std::filesystem::path trashRoot();
 
+  // In an exported project (PhFileMounts) this is where the file is to be
+  // read; one that is about to be written over is at resolveForWriting().
   static std::filesystem::path resolve(std::string_view path);
+  static std::filesystem::path resolveForWriting(std::string_view path);
   static std::string resolveString(std::string_view path);
 
   // Reverse of resolve(): rewrite an absolute path that lives inside a project
@@ -68,6 +71,7 @@ public:
   static bool hasVirtualPrefix(std::string_view path);
 
 private:
+  static std::filesystem::path locate(std::string_view path);
   static std::filesystem::path defaultAssetsRoot();
   static std::filesystem::path defaultProjectRoot();
   static std::filesystem::path defaultUserRoot();

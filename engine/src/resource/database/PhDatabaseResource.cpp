@@ -593,6 +593,12 @@ PhDatabaseResource::connect(std::string &why) {
           return nullptr;
         path = copy;
       }
+    } else if (!info.readOnly) {
+      // An exported project is not written to: what is goes elsewhere.
+      const auto written = PhFilePath::resolveForWriting(file);
+      if (!makeUserCopy(path, written, why))
+        return nullptr;
+      path = written;
     }
     if (!info.readOnly) {
       std::error_code ignored;

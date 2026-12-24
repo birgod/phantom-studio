@@ -1,6 +1,7 @@
 #include "os/PhFilePath.hpp"
 
 #include "os/PhEnvironment.hpp"
+#include "os/PhFileMounts.hpp"
 
 #include <algorithm>
 #include <map>
@@ -226,6 +227,14 @@ std::filesystem::path PhFilePath::exeRoot() {
 }
 
 std::filesystem::path PhFilePath::resolve(std::string_view path) {
+  return PhFileMounts::toRead(locate(path));
+}
+
+std::filesystem::path PhFilePath::resolveForWriting(std::string_view path) {
+  return PhFileMounts::toWrite(locate(path));
+}
+
+std::filesystem::path PhFilePath::locate(std::string_view path) {
   if (path.starts_with(AssetsPrefix))
     return joinRoot(assetsRoot(), AssetsPrefix, path);
   if (path.starts_with(ProjectPrefix))
@@ -270,6 +279,7 @@ std::string PhFilePath::shorten(std::string_view path) {
     absolute = std::filesystem::absolute(fromUtf8(path), ec);
   if (ec)
     return std::string(path);
+  absolute = PhFileMounts::toFolder(absolute);
 
   // Most specific root first: assets:// lives inside project://.
   const std::pair<std::string_view, std::filesystem::path> roots[] = {

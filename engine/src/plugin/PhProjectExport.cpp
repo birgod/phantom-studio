@@ -18,6 +18,7 @@
 #include "plugin/PhPluginManifest.hpp"
 #include "plugin/PhPluginServer.hpp"
 #include "plugin/PhPluginSettings.hpp"
+#include "plugin/PhProjectPack.hpp"
 #include "reflection/PhReflection.hpp"
 #include "reflection/PhTypeInfo.hpp"
 #include "render/PhColorLut.hpp"
@@ -548,6 +549,7 @@ struct Planner {
             "No scene has a canvas output that is on and has a target, so the "
             "application shows no window");
       icon(chosen.icon);
+      report.packs = chosen.packs;
       if (chosen.carriesOutputs)
         outputs();
     }
@@ -895,6 +897,25 @@ void copyProject(const fs::path &folder, PhExportReport &report) {
   bringReferencesIn(out / rel, root, report);
 }
 
+void packProject(const fs::path &folder, PhExportReport &report) {
+  if (!report.packs)
+    return;
+  const fs::path project = folder / PhExportedApp::kProject;
+  std::string assets = "assets";
+  if (const auto doc =
+          PhArchiveFile::read(PhFilePath::toUtf8(project / "phantom.toml"),
+                              PhArchive::Format::TOML))
+    if (const PhArchive *paths = doc->find("paths"))
+      assets = paths->value("assets", assets);
+  PhPackedProject made =
+      phPackProject(project, project / PhFilePath::fromUtf8(assets),
+                    folder / PhExportedApp::kPack);
+  if (!made.error.empty())
+    report.errors.push_back("Could not pack the project: " + made.error);
+  report.packed = static_cast<int64_t>(made.files);
+  report.loose = std::move(made.loose);
+}
+
 // For whoever gets the folder: the licences of most of what is on asset sites
 // ask that its author is named there.
 void writeCredits(const fs::path &folder, PhExportReport &report) {
@@ -954,7 +975,7 @@ PhExportReport phWriteExport(PhExportReport report,
   // The file that says it is an export comes early, so that one that failed
   // half way can be made again in the same place.
   for (auto step : {copyRuntime, makeApplication, copyPlugins, copyProject,
-                    copyPluginFiles, writeCredits}) {
+                    copyPluginFiles, writeCredits, packProject}) {
     step(folder, report);
     if (!report.errors.empty()) {
       report.succeeded = false;
@@ -1013,6 +1034,11 @@ PH_REGISTRATION {
             "The application begins with the hardware this machine has its "
             "outputs and its sound on, until the machine it runs on says "
             "otherwise.")
+      .property("packs", &PhExportSettings::packs)
+      .meta(PhMeta::Description,
+            "The application has its project in one file. Movies, models, "
+            "scripts and what is opened by its path stay beside it. What is "
+            "in the file is not encrypted.")
       .property("remoteManagement", &PhExportSettings::remoteManagement)
       .meta(PhMeta::Description,
             "Whether a machine that runs the application may have it looked "
@@ -1058,6 +1084,11 @@ PH_REGISTRATION {
       .property("copied", &PhExportReport::copied)
       .meta(PhMeta::Description,
             "Files from outside the project that were copied in")
+      .property("packed", &PhExportReport::packed)
+      .meta(PhMeta::Description,
+            "How many of the project's files are in its pack")
+      .property("loose", &PhExportReport::loose)
+      .meta(PhMeta::Description, "Those that are beside it")
       .property("warnings", &PhExportReport::warnings)
       .property("errors", &PhExportReport::errors)
       .property("bytes", &PhExportReport::bytes);

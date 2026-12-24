@@ -335,10 +335,10 @@ std::optional<Record> readRecord(const Place &place) {
       record.keys.size() != record.program.passes.size() + 1)
     return std::nullopt;
   record.nameShaders(place);
-  std::error_code error;
   for (const Compiled &shader :
        compiledOf(record.program.shading, record.keys, record.offsetKey))
-    if (!fs::exists(place.file(shader.key, shader.stage), error))
+    if (!PhFile::exists(
+            PhFilePath::toUtf8(place.file(shader.key, shader.stage))))
       return std::nullopt;
   return record;
 }

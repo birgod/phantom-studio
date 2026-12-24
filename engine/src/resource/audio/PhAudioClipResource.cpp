@@ -204,6 +204,8 @@ PH_REGISTRATION {
       .typeMeta(PhMeta::Category, "Media")
       .constructor<>()
       .base<PhResource>()
+      // With an audio codec: the media backend opens the path.
+      .typeMeta(PhMeta::PacksSource, true)
       // Empty, it is there to be recorded to.
       .typeMeta(PhMeta::Creatable)
       // What the media backend opens, plus whatever the audio codecs read.

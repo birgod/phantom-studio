@@ -2,6 +2,8 @@
 
 #include "PhEngine.hpp"
 #include "core/PhString.hpp"
+#include "os/PhFileMounts.hpp"
+#include "os/PhFilePack.hpp"
 #include "os/PhFilePath.hpp"
 #include "os/PhProcess.hpp"
 #include "serialization/PhArchiveFile.hpp"
@@ -65,6 +67,20 @@ bool PhExportedApp::write(const std::filesystem::path &folder) const {
   app["remoteManagement"] = remoteManagement;
   return PhArchiveFile::write(PhFilePath::toUtf8(folder / kFile),
                               std::move(document), PhArchive::Format::TOML);
+}
+
+bool PhExportedApp::mountProject(const std::filesystem::path &folder,
+                                 const std::filesystem::path &userFolder,
+                                 std::string *error) {
+  std::error_code none;
+  if (!std::filesystem::exists(folder / kPack, none))
+    return true;
+  auto pack = PhFilePack::open(folder / kPack, error);
+  if (!pack)
+    return false;
+  PhFileMounts::mount(folder / kProject, std::move(pack),
+                      userFolder / kProject);
+  return true;
 }
 
 std::string PhExportedApp::problemWithName(const std::string &name) {

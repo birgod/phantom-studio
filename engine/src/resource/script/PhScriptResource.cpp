@@ -87,6 +87,8 @@ PH_REGISTRATION {
       // its own extensions here when it registers, so this never claims a
       // format the engine cannot execute.
       .typeMeta(PhMeta::Extensions, "py pyw")
+      // A language opens it, and what it imports, by its path.
+      .typeMeta(PhMeta::PacksSource, false)
       .typeMeta(PhMeta::Creatable)
       .typeMeta(PhMeta::AssetEditor, "script")
       .typeMeta(PhMeta::AssetKind, "script")

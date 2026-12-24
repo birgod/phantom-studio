@@ -15,6 +15,10 @@ struct PH_API PhExportedApp {
   // Which hardware its outputs and its sound went to where it was made: what
   // a machine it is new to begins with (PhSettingsServer::setUserDefaults).
   static constexpr const char *kUserDefaults = "phantom-defaults.toml";
+  // Its project: what is packed, and the folder the rest is in. The pack is
+  // read as if it were that folder too.
+  static constexpr const char *kPack = "project.phpack";
+  static constexpr const char *kProject = "project";
 
   std::string name; // of its program and of the folder its settings are in
   std::string company;
@@ -26,6 +30,13 @@ struct PH_API PhExportedApp {
   // The one in `folder`; empty when there is none.
   static std::optional<PhExportedApp> read(const std::filesystem::path &folder);
   bool write(const std::filesystem::path &folder) const;
+
+  // Puts the pack in `folder` in the place of the project (PhFileMounts), with
+  // what is written to it kept under `userFolder`. True without a pack: the
+  // project is all in its folder then. False, and why, for one that is damaged.
+  static bool mountProject(const std::filesystem::path &folder,
+                           const std::filesystem::path &userFolder,
+                           std::string *error = nullptr);
 
   // Why neither a program nor a folder can be called this on every system, for
   // a person to read; empty when they can.

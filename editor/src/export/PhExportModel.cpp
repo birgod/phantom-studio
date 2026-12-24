@@ -66,6 +66,8 @@ bool PhExportModel::carriesOutputs() const {
   return settings() && settings()->carriesOutputs;
 }
 
+bool PhExportModel::packs() const { return settings() && settings()->packs; }
+
 bool PhExportModel::remoteManagement() const {
   return settings() && settings()->remoteManagement;
 }
@@ -134,6 +136,12 @@ void PhExportModel::setIcon(const QString &file) {
 void PhExportModel::setCarriesOutputs(bool carries) {
   if (settings())
     settings()->carriesOutputs = carries;
+  settle();
+}
+
+void PhExportModel::setPacks(bool packs) {
+  if (settings())
+    settings()->packs = packs;
   settle();
 }
 

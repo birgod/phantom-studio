@@ -129,6 +129,7 @@ PH_REGISTRATION {
                 "a Note Clip Player.")
       .typeMeta(PhMeta::Creatable)
       .typeMeta(PhMeta::AssetEditor, "pianoRoll")
+      .typeMeta(PhMeta::PacksSource, true)
       .constructor<>()
       .base<PhResource>()
       .typeMeta(PhMeta::Extensions, "mid midi")

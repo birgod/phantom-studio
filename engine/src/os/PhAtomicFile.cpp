@@ -136,7 +136,7 @@ bool replace(const fs::path &from, const fs::path &to) {
 
 bool phWriteFileAtomically(const std::string &path, std::string_view data,
                            bool text) {
-  const fs::path target = PhFilePath::resolve(path);
+  const fs::path target = PhFilePath::resolveForWriting(path);
   std::error_code ec;
   if (target.has_parent_path())
     fs::create_directories(target.parent_path(), ec);

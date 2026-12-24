@@ -322,16 +322,15 @@ bool PhDecodeDocument(const uint8_t *data, size_t size, PhDocumentText &out,
 
 bool PhReadDocument(const std::string &path, PhDocumentText &out,
                     std::string *error) {
-  std::ifstream file(PhFilePath::resolve(path), std::ios::binary);
-  if (!file) {
+  PhFile file(path);
+  if (!file.open(PhFile::ReadOnly)) {
     if (error)
       *error = "could not open " + path;
     return false;
   }
-  const std::string bytes((std::istreambuf_iterator<char>(file)),
-                          std::istreambuf_iterator<char>());
-  return PhDecodeDocument(reinterpret_cast<const uint8_t *>(bytes.data()),
-                          bytes.size(), out, pathExtension(path), error);
+  const auto bytes = file.readAllBytes();
+  return PhDecodeDocument(bytes.data(), bytes.size(), out, pathExtension(path),
+                          error);
 }
 
 PhColorLutCodecInterface *PhDecodeColorLut(const uint8_t *data, size_t size,

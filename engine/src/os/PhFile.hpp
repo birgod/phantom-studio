@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -82,17 +83,27 @@ public:
   // take is kept. One without {} as it is.
   static std::string nameOfTake(const std::string &path);
 
+  // The files under a folder, all the way down, in no order; none when it is
+  // not there. In an exported project also those that are packed.
+  static std::vector<std::string> list(const std::string &folder);
+
   static bool makeDir(const std::string &path);
   static bool makePath(const std::string &path);
   static std::string resolvePath(const std::string &path);
 
 private:
   std::ios::openmode toStdMode(OpenMode mode) const;
+  bool openPacked();
+  size_t readPacked(uint8_t *data, size_t size);
   void setError(std::string error);
   void clearError();
 
   std::string _path;
   mutable std::fstream _stream;
+  // In place of the stream: what a file that is in a pack holds, and where in
+  // it the next read begins.
+  std::optional<std::vector<uint8_t>> _packed;
+  size_t _packedAt = 0;
   OpenMode _mode = NotOpen;
   std::string _error;
 };

@@ -147,6 +147,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base<PhResource>()
       .typeMeta(PhMeta::Extensions, "txt text md markdown log ini cfg csv")
+      .typeMeta(PhMeta::PacksSource, true)
       .typeMeta(PhMeta::Creatable)
       // New Text Asset writes a real .txt, not a .res: text is meant to be
       // edited, and inherited by PhScriptResource so scripts get a real .py.

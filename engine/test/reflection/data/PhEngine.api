@@ -3236,6 +3236,8 @@ type Plugin.ExportReport
   property folder: string
   property form: ExportForm
   property leftOut: List<string>
+  property loose: List<string>
+  property packed: long
   property plugins: List<ExportPlugin>
   property program: string
   property project: string
@@ -3250,6 +3252,7 @@ type Plugin.ExportSettings : Settings
   property icon: string
   property include: List<string>
   property name: string
+  property packs: bool
   property remoteManagement: bool
   property version: string
 type Plugin.LocalPluginSettings : Settings

@@ -1,5 +1,6 @@
 #include "resource/graph/PhGraphModelResource.hpp"
 
+#include "asset/PhAssetMeta.hpp"
 #include "core/PhLog.hpp"
 #include "graph/PhGraphArchive.hpp"
 #include "os/PhFile.hpp"
@@ -120,6 +121,7 @@ PH_REGISTRATION {
   PhType<PhGraphModelResource>("GraphModelResource")
       .module("Resource")
       .base<PhResource>()
+      .typeMeta(PhMeta::PacksSource, true)
       .typeMeta(PhMeta::Description,
                 "An asset that is one node graph, edited in the graph editor.")
       .readOnlyProperty("sourcePath", &PhGraphModelResource::sourcePath)

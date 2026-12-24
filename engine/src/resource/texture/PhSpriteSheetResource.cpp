@@ -147,6 +147,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base<PhResource>()
       .typeMeta(PhMeta::Extensions, "json")
+      .typeMeta(PhMeta::PacksSource, true)
       .typeMeta(PhMeta::ClaimsFile, "claimsFile")
       .typeMeta(PhMeta::OnlyClaimed)
       .typeMeta(PhMeta::AssetIcon, "grid-dots")

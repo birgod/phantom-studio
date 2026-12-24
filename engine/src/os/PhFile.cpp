@@ -3,8 +3,12 @@
 #include "core/PhDateTime.hpp"
 #include "core/PhString.hpp"
 #include "os/PhEnvironment.hpp"
+#include "os/PhFileMounts.hpp"
+#include "os/PhFilePack.hpp"
 #include "os/PhFilePath.hpp"
 
+#include <algorithm>
+#include <cstring>
 #include <format>
 #include <sstream>
 #include <system_error>
@@ -186,6 +190,26 @@ bool trashWindows(const std::filesystem::path &src) {
 }
 #endif
 
+// What a write adds to has to be there first: the file as it was shipped, for
+// one of an exported project that is written for the first time.
+bool bringOver(const std::string &path, const std::filesystem::path &target) {
+  std::error_code ec;
+  const auto source = PhFilePath::resolve(path);
+  if (std::filesystem::exists(target, ec) || source == target)
+    return true;
+  if (const auto packed = PhFileMounts::packed(source)) {
+    const auto bytes = packed->pack->read(packed->name);
+    std::ofstream out(target, std::ios::binary);
+    if (bytes)
+      out.write(reinterpret_cast<const char *>(bytes->data()),
+                static_cast<std::streamsize>(bytes->size()));
+    return bytes && out;
+  }
+  if (std::filesystem::is_regular_file(source, ec))
+    return std::filesystem::copy_file(source, target, ec);
+  return true;
+}
+
 std::string errorMessage(const std::error_code &ec) {
   return ec ? ec.message() : std::string{};
 }
@@ -200,7 +224,9 @@ PhFile::~PhFile() { close(); }
 
 PhFile::PhFile(PhFile &&other) noexcept
     : _path(std::move(other._path)), _stream(std::move(other._stream)),
-      _mode(other._mode), _error(std::move(other._error)) {
+      _packed(std::exchange(other._packed, std::nullopt)),
+      _packedAt(other._packedAt), _mode(other._mode),
+      _error(std::move(other._error)) {
   other._mode = NotOpen;
 }
 
@@ -210,6 +236,8 @@ PhFile &PhFile::operator=(PhFile &&other) noexcept {
   close();
   _path = std::move(other._path);
   _stream = std::move(other._stream);
+  _packed = std::exchange(other._packed, std::nullopt);
+  _packedAt = other._packedAt;
   _mode = other._mode;
   _error = std::move(other._error);
   other._mode = NotOpen;
@@ -237,14 +265,25 @@ bool PhFile::open(OpenMode mode) {
     return false;
   }
 
-  const auto resolved = resolvedPath();
-  if (hasFlag(mode, WriteOnly)) {
+  const bool writes = hasFlag(mode, WriteOnly);
+  if (!writes && openPacked()) {
+    _mode = mode;
+    return true;
+  }
+  const auto resolved =
+      writes ? PhFilePath::resolveForWriting(_path) : resolvedPath();
+  if (writes) {
     std::error_code ec;
     const auto parent = resolved.parent_path();
     if (!parent.empty())
       std::filesystem::create_directories(parent, ec);
     if (ec) {
       setError(ec.message());
+      return false;
+    }
+    const bool addsTo = hasFlag(mode, ReadOnly) || hasFlag(mode, Append);
+    if (addsTo && !hasFlag(mode, Truncate) && !bringOver(_path, resolved)) {
+      setError("Failed to copy file: " + pathString(resolved));
       return false;
     }
   }
@@ -260,6 +299,23 @@ bool PhFile::open(OpenMode mode) {
   return true;
 }
 
+bool PhFile::openPacked() {
+  const auto packed = PhFileMounts::packed(resolvedPath());
+  if (!packed)
+    return false;
+  _packed = packed->pack->read(packed->name);
+  _packedAt = 0;
+  return _packed.has_value();
+}
+
+size_t PhFile::readPacked(uint8_t *data, size_t size) {
+  const size_t count = std::min(size, _packed->size() - _packedAt);
+  if (count > 0)
+    std::memcpy(data, _packed->data() + _packedAt, count);
+  _packedAt += count;
+  return count;
+}
+
 bool PhFile::open(const std::string &path, OpenMode mode) {
   setPath(path);
   return open(mode);
@@ -268,10 +324,11 @@ bool PhFile::open(const std::string &path, OpenMode mode) {
 void PhFile::close() {
   if (_stream.is_open())
     _stream.close();
+  _packed.reset();
   _mode = NotOpen;
 }
 
-bool PhFile::isOpen() const { return _stream.is_open(); }
+bool PhFile::isOpen() const { return _packed || _stream.is_open(); }
 
 PhFile::OpenMode PhFile::openMode() const { return _mode; }
 
@@ -281,6 +338,12 @@ std::string PhFile::readAll() {
     return {};
   }
 
+  if (hasFlag(_mode, Text) && _packed) {
+    clearError();
+    _packedAt = _packed->size();
+    return normalizeLineEndings(
+        {reinterpret_cast<const char *>(_packed->data()), _packed->size()});
+  }
   if (hasFlag(_mode, Text)) {
     _stream.clear();
     _stream.seekg(0, std::ios::beg);
@@ -303,6 +366,12 @@ std::vector<uint8_t> PhFile::readAllBytes() {
   if (!isOpen() || !hasFlag(_mode, ReadOnly)) {
     setError("File is not open for reading.");
     return {};
+  }
+
+  if (_packed) {
+    clearError();
+    _packedAt = _packed->size();
+    return *_packed;
   }
 
   const auto oldPosition = _stream.tellg();
@@ -338,6 +407,10 @@ size_t PhFile::read(uint8_t *data, size_t size) {
     return 0;
   }
 
+  if (_packed) {
+    clearError();
+    return readPacked(data, size);
+  }
   _stream.read(reinterpret_cast<char *>(data),
                static_cast<std::streamsize>(size));
   if (_stream.bad()) {
@@ -400,6 +473,15 @@ bool PhFile::seek(uint64_t position) {
     setError("File is not open.");
     return false;
   }
+  if (_packed) {
+    if (position > _packed->size()) {
+      setError("Failed to seek file.");
+      return false;
+    }
+    _packedAt = static_cast<size_t>(position);
+    clearError();
+    return true;
+  }
   _stream.clear();
   if (hasFlag(_mode, ReadOnly))
     _stream.seekg(static_cast<std::streamoff>(position));
@@ -416,6 +498,8 @@ bool PhFile::seek(uint64_t position) {
 uint64_t PhFile::position() {
   if (!isOpen())
     return 0;
+  if (_packed)
+    return _packedAt;
   const auto pos = hasFlag(_mode, ReadOnly) ? _stream.tellg() : _stream.tellp();
   return pos < 0 ? 0 : static_cast<uint64_t>(pos);
 }
@@ -429,6 +513,8 @@ uint64_t PhFile::size() const {
 bool PhFile::atEnd() {
   if (!isOpen() || !hasFlag(_mode, ReadOnly))
     return true;
+  if (_packed)
+    return _packedAt == _packed->size();
   return _stream.peek() == std::char_traits<char>::eof();
 }
 
@@ -436,33 +522,49 @@ std::string PhFile::errorString() const { return _error; }
 
 bool PhFile::exists(const std::string &path) {
   std::error_code ec;
-  return std::filesystem::exists(PhFilePath::resolve(path), ec) && !ec;
+  const auto resolved = PhFilePath::resolve(path);
+  return PhFileMounts::packed(resolved) ||
+         (std::filesystem::exists(resolved, ec) && !ec);
 }
 
 bool PhFile::isFile(const std::string &path) {
   std::error_code ec;
-  return std::filesystem::is_regular_file(PhFilePath::resolve(path), ec) && !ec;
+  const auto resolved = PhFilePath::resolve(path);
+  if (const auto packed = PhFileMounts::packed(resolved);
+      packed && packed->pack->has(packed->name))
+    return true;
+  return std::filesystem::is_regular_file(resolved, ec) && !ec;
 }
 
 bool PhFile::isDirectory(const std::string &path) {
   std::error_code ec;
-  return std::filesystem::is_directory(PhFilePath::resolve(path), ec) && !ec;
+  const auto resolved = PhFilePath::resolve(path);
+  if (const auto packed = PhFileMounts::packed(resolved);
+      packed && packed->pack->isFolder(packed->name))
+    return true;
+  return std::filesystem::is_directory(resolved, ec) && !ec;
 }
 
 uint64_t PhFile::size(const std::string &path) {
   std::error_code ec;
-  const auto result = std::filesystem::file_size(PhFilePath::resolve(path), ec);
+  const auto resolved = PhFilePath::resolve(path);
+  if (const auto packed = PhFileMounts::packed(resolved))
+    return packed->pack->size(packed->name);
+  const auto result = std::filesystem::file_size(resolved, ec);
   return ec ? 0 : static_cast<uint64_t>(result);
 }
 
 bool PhFile::remove(const std::string &path) {
   std::error_code ec;
-  return std::filesystem::remove(PhFilePath::resolve(path), ec) && !ec;
+  // Of an exported project only what was written since: what it was shipped
+  // with is then there again.
+  return std::filesystem::remove(PhFilePath::resolveForWriting(path), ec) &&
+         !ec;
 }
 
 bool PhFile::removeAll(const std::string &path) {
   std::error_code ec;
-  std::filesystem::remove_all(PhFilePath::resolve(path), ec);
+  std::filesystem::remove_all(PhFilePath::resolveForWriting(path), ec);
   return !ec;
 }
 
@@ -486,13 +588,13 @@ bool PhFile::moveToTrash(const std::string &path) {
 
 bool PhFile::rename(const std::string &from, const std::string &to) {
   std::error_code ec;
-  const auto resolvedTo = PhFilePath::resolve(to);
+  const auto resolvedTo = PhFilePath::resolveForWriting(to);
   const auto parent = resolvedTo.parent_path();
   if (!parent.empty())
     std::filesystem::create_directories(parent, ec);
   if (ec)
     return false;
-  const auto resolvedFrom = PhFilePath::resolve(from);
+  const auto resolvedFrom = PhFilePath::resolveForWriting(from);
   std::filesystem::rename(resolvedFrom, resolvedTo, ec);
 #if defined(PH_PLATFORM_WINDOWS)
   // A scanner or an indexer briefly holding the file, or one in the folder,
@@ -510,12 +612,19 @@ bool PhFile::rename(const std::string &from, const std::string &to) {
 bool PhFile::copy(const std::string &from, const std::string &to,
                   bool overwrite) {
   std::error_code ec;
-  const auto resolvedTo = PhFilePath::resolve(to);
+  const auto resolvedTo = PhFilePath::resolveForWriting(to);
   const auto parent = resolvedTo.parent_path();
   if (!parent.empty())
     std::filesystem::create_directories(parent, ec);
   if (ec)
     return false;
+  if (PhFileMounts::packed(PhFilePath::resolve(from))) {
+    if (std::filesystem::exists(resolvedTo, ec) && !overwrite)
+      return false;
+    PhFile in(from), out(to);
+    return in.open(ReadOnly) && out.open(WriteOnly | Truncate) &&
+           out.write(in.readAllBytes());
+  }
 
   const auto options = overwrite
                            ? std::filesystem::copy_options::overwrite_existing
@@ -554,15 +663,36 @@ std::string PhFile::nameOfTake(const std::string &path) {
   }
 }
 
+std::vector<std::string> PhFile::list(const std::string &folder) {
+  const auto resolved = PhFilePath::resolve(folder);
+  std::vector<std::string> files;
+  if (const auto mounted = PhFileMounts::list(resolved)) {
+    for (const auto &file : *mounted)
+      files.push_back(pathString(file));
+    return files;
+  }
+  std::error_code ec;
+  for (auto it = std::filesystem::recursive_directory_iterator(
+           resolved, std::filesystem::directory_options::skip_permission_denied,
+           ec);
+       !ec && it != std::filesystem::recursive_directory_iterator();
+       it.increment(ec))
+    if (std::error_code none; it->is_regular_file(none))
+      files.push_back(pathString(it->path()));
+  return files;
+}
+
 bool PhFile::makeDir(const std::string &path) {
   std::error_code ec;
-  return std::filesystem::create_directory(PhFilePath::resolve(path), ec) &&
+  return std::filesystem::create_directory(PhFilePath::resolveForWriting(path),
+                                           ec) &&
          !ec;
 }
 
 bool PhFile::makePath(const std::string &path) {
   std::error_code ec;
-  return std::filesystem::create_directories(PhFilePath::resolve(path), ec) &&
+  return std::filesystem::create_directories(
+             PhFilePath::resolveForWriting(path), ec) &&
          !ec;
 }
 

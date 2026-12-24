@@ -486,14 +486,10 @@ bool PhAssetServer::loadAsset(const std::string &assetPath) {
 }
 
 int PhAssetServer::scanDirectory(const std::string &rootPath) {
-  if (!fs::exists(rootPath))
-    return 0;
   int count = 0;
-  for (const auto &entry : fs::recursive_directory_iterator(rootPath)) {
-    if (entry.is_regular_file() && entry.path().extension() == ".asset")
-      if (loadAsset(pathString(entry.path())))
-        ++count;
-  }
+  for (const std::string &file : PhFile::list(rootPath))
+    if (file.ends_with(".asset") && loadAsset(file))
+      ++count;
   return count;
 }
 

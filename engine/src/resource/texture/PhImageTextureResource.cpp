@@ -362,6 +362,7 @@ PH_REGISTRATION {
       .base<PhTextureResource>()
       .typeMeta(PhMeta::Extensions, "png jpg jpeg exr hdr")
       .typeMeta(PhMeta::CodecExtensions, "ImageCodecInterface")
+      .typeMeta(PhMeta::PacksSource, true)
       // Image files keep the cached static thumbnail; other textures (video /
       // webcam / render target) preview live.
       .typeMeta(PhMeta::AssetPreview, "image")

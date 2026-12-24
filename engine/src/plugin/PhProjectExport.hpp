@@ -15,7 +15,9 @@
 //   <folder>/<name>             the program: PhantomRuntime under the name and
 //                               the icon of the application
 //   <folder>/plugins/<id>/      only the plugins the project needs
-//   <folder>/project/           phantom.toml, settings.toml, the assets
+//   <folder>/project.phpack     the project: its settings, scenes and assets
+//   <folder>/project/           what of it cannot be packed, if any
+//                               (PhProjectPack.hpp)
 //   <folder>/phantom-app.toml   what the application is (PhExportedApp)
 //   <folder>/phantom-defaults.toml
 //                               which hardware its outputs went to here
@@ -23,8 +25,8 @@
 //
 // As a folder (PhExportForm::Folder), for a look at what is in it and for a
 // machine run from a terminal, the program is PhantomRuntime itself, the
-// settings are Phantom Studio's on that machine, and in place of the two
-// phantom-*.toml there is
+// settings are Phantom Studio's on that machine, all of the project is in
+// project/, and in place of the two phantom-*.toml there is
 //
 //   <folder>/export.toml        what was shipped and why
 //
@@ -57,6 +59,8 @@ public:
   // Which hardware this machine has its outputs and its sound on goes along,
   // as what a machine the application is new to begins with.
   bool carriesOutputs = true;
+  // The project in one file, not as a folder anyone can look into.
+  bool packs = true;
   // PhExportedApp::remoteManagement.
   bool remoteManagement = false;
 
@@ -98,6 +102,11 @@ struct PH_API PhExportReport {
   std::vector<std::string> files;
   // Files from outside the project that were copied in.
   std::vector<std::string> copied;
+  // Whether the project is to be packed, how many of its files then were, and
+  // which stay beside the pack.
+  bool packs = false;
+  int64_t packed = 0;
+  std::vector<std::string> loose;
   std::vector<std::string> warnings;
   std::vector<std::string> errors;
   int64_t bytes = 0;

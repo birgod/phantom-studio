@@ -724,6 +724,10 @@ TEST_F(PhRuntimeTest, AnExportedApplicationIsAProgramOfItsOwn) {
   EXPECT_TRUE(fs::exists(program));
   EXPECT_FALSE(fs::exists(
       out / PhFilePath::fromUtf8(executable("PhantomRuntime")).filename()));
+  // Its project is in one file, which says nothing to who looks into it.
+  EXPECT_TRUE(fs::exists(out / "project.phpack"));
+  EXPECT_FALSE(fs::exists(out / "project" / "phantom.toml"));
+  EXPECT_FALSE(fs::exists(out / "project" / "assets" / "Show.asset"));
   // Where it was made is nobody's business.
   EXPECT_FALSE(fs::exists(out / "export.toml"));
   const auto defaults =
@@ -767,6 +771,18 @@ TEST_F(PhRuntimeTest, AnExportedApplicationIsAProgramOfItsOwn) {
     EXPECT_EQ(seen.find("MCP server: http"), std::string::npos) << seen;
     EXPECT_TRUE(process.interrupt());
     EXPECT_EQ(exitCode(process), 0) << seen;
+  }
+
+  // One that did not arrive whole says so.
+  fs::resize_file(out / "project.phpack",
+                  fs::file_size(out / "project.phpack") / 2);
+  {
+    PhProcess process;
+    ASSERT_TRUE(run({}, process));
+    std::string seen;
+    EXPECT_TRUE(waitForLine(process, "project.phpack is damaged", 60s, seen))
+        << seen;
+    EXPECT_EQ(exitCode(process), 1);
   }
 
   // Again into the same folder: it is an earlier export.
