@@ -74,7 +74,13 @@ private:
 };
 
 // A line through places, or what is inside of it. It is broken where a place
-// has a number that is none.
+// has a number that is none. With a number for each place at `line` it is as
+// many lines as there are different ones: the outlines Find Blobs gives, or the
+// ways of all that a tracker follows.
+//
+// `colors` and `widths` are for each place where there are as many of them, and
+// otherwise for each line; `from` and `to`, the part of its length that is seen
+// (0 to 1), and `dashOffset` are for each line.
 class PH_API PhDrawLineNode : public PhDrawingNode {
 public:
   PhDrawLineNode();
@@ -86,6 +92,13 @@ public:
   void setClosed(bool closed);
   bool filled() const { return _filled; }
   void setFilled(bool filled);
+  bool smooth() const { return _smooth; } // a curve through the places
+  void setSmooth(bool smooth);
+  // How long each piece and each hole is; one line without both.
+  float dash() const { return _dash; }
+  void setDash(float length);
+  float gap() const { return _gap; }
+  void setGap(float length);
 
 protected:
   std::string draw(PhDrawing &drawing) override;
@@ -94,6 +107,9 @@ private:
   float _lineWidth = 2.0f;
   bool _closed = false;
   bool _filled = false;
+  bool _smooth = false;
+  float _dash = 0.0f;
+  float _gap = 0.0f;
 };
 
 enum class PhPlotStyle : uint8_t { Line, Area, Bars, Dots };

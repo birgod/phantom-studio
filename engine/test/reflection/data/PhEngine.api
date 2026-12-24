@@ -1020,8 +1020,11 @@ type Graph.DoNNode : GraphNode
 type Graph.DrawLineNode : DrawingNode
   constructor()
   property closed: bool
+  property dash: float
   property filled: bool
+  property gap: float
   property lineWidth: float
+  property smooth: bool
 type Graph.DrawPlotNode : DrawingNode
   constructor()
   property autoRange: bool
@@ -6623,7 +6626,7 @@ type SceneComposite.DrawingLayerComponent : LayerComponent
   method clear() -> void
   method ellipse(center: Vector2f, size: Vector2f, color: Color, lineWidth: float = default, turn: float = default) -> void
   method line(start: Vector2f, end: Vector2f, color: Color, width: float = default) -> void
-  method lines(points: List<Variant>, color: Color, width: float = default, closed: bool = default) -> void
+  method lines(points: List<Variant>, color: Color, width: float = default, closed: bool = default, smooth: bool = default, dash: float = default, gap: float = default, dashOffset: float = default, start: float = default, end: float = default) -> void
   method place(at: Vector2f, turn: float = default, scale: float = default) -> void
   method polygon(points: List<Variant>, color: Color) -> void
   method rect(corner: Vector2f, size: Vector2f, color: Color, lineWidth: float = default, radius: float = default) -> void
@@ -8001,8 +8004,14 @@ node DoNNode
   input reset: exec
   output out: exec
 node DrawLineNode
+  input colors: channels
+  input dashOffset: channels
+  input from: channels
+  input line: channels
   input points: channels
+  input to: channels
   input under: drawing
+  input widths: channels
   input x: channels
   input y: channels
   output drawing: drawing

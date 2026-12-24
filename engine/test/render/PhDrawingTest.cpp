@@ -38,6 +38,22 @@ struct Made {
     return {s.vertices[at] * _frame.x(),
             (1.0f - s.vertices[at + 1]) * _frame.y()};
   }
+  // Of the corner nearest to a place.
+  PhColor colorAt(float x, float y) const {
+    const auto &s = shape.shape();
+    size_t best = 0;
+    float nearest = std::numeric_limits<float>::max();
+    for (size_t i = 0; i < triangles() * 3; ++i) {
+      const PhVector2f p = corner(i);
+      const float away = std::hypot(p.x() - x, p.y() - y);
+      if (away < nearest) {
+        nearest = away;
+        best = s.indices[i] * 6u;
+      }
+    }
+    return {s.vertices[best + 2], s.vertices[best + 3], s.vertices[best + 4],
+            s.vertices[best + 5]};
+  }
   float area() const {
     float sum = 0.0f;
     for (size_t i = 0; i < triangles() * 3; i += 3) {
@@ -173,6 +189,170 @@ TEST(PhDrawing, ALineKeepsItsWidthWhereItTurnsBack) {
   back.line({{10.0f, 10.0f}, {60.0f, 10.0f}, {30.0f, 10.0f}}, 1.0f,
             PhColor::White);
   EXPECT_NEAR(Made(back).area(), 80.0f, 0.1f);
+}
+
+TEST(PhDrawing, ALineGoesFromOneWidthAndColourToTheNext) {
+  PhDrawing::Pen pen;
+  pen.widths = {2.0f, 10.0f, 0.0f};
+  pen.colors = {kRed, PhColor(0.0f, 0.0f, 1.0f, 1.0f), PhColor::White};
+  PhDrawing drawing;
+  drawing.line({{20, 25}, {50, 25}, {80, 25}}, kBlue, pen);
+  const Made made(drawing);
+  // Two trapezoids, and a round end at the first point.
+  EXPECT_NEAR(made.area(), 180.0f + 150.0f + kPi * 0.5f, 0.2f);
+  EXPECT_EQ(made.over(49.0f, 29.1f), 1);
+  EXPECT_EQ(made.over(22.0f, 29.1f), 0);
+  EXPECT_NEAR(made.colorAt(20, 25).r, 1.0f, 1e-5f);
+  EXPECT_NEAR(made.colorAt(50, 30).b, 1.0f, 1e-5f);
+  EXPECT_NEAR(made.colorAt(50, 30).r, 0.0f, 1e-5f);
+
+  // Cut at the edge of the drawing it has there what is between the two.
+  PhDrawing out;
+  pen.widths.clear();
+  pen.width = 4.0f;
+  pen.colors = {kRed, PhColor(0.0f, 0.0f, 1.0f, 1.0f)};
+  out.line({{50, 25}, {150, 25}}, kBlue, pen);
+  const PhColor edge = Made(out).colorAt(100, 25);
+  EXPECT_NEAR(edge.r, 0.5f, 1e-4f);
+  EXPECT_NEAR(edge.b, 0.5f, 1e-4f);
+
+  // Where one is no number the line is broken.
+  const std::vector<PhVector2f> five = {
+      {10, 10}, {20, 10}, {30, 10}, {40, 10}, {50, 10}};
+  PhDrawing broken;
+  PhDrawing::Pen thin;
+  thin.widths = {1.0f, 1.0f, kNone, 1.0f, 1.0f};
+  broken.line(five, kRed, thin);
+  EXPECT_NEAR(Made(broken).area(), 20.0f, 0.1f);
+  thin.widths.clear();
+  thin.width = 1.0f;
+  thin.colors.assign(5, kRed);
+  thin.colors[2].g = kNone;
+  broken.clear();
+  broken.line(five, kRed, thin);
+  EXPECT_NEAR(Made(broken).area(), 20.0f, 0.1f);
+
+  // Those that are not one for each point are passed over.
+  PhDrawing other;
+  other.line({{10, 10}, {20, 10}, {30, 10}}, kRed, pen);
+  EXPECT_NEAR(Made(other).colorAt(30, 10).r, 1.0f, 1e-5f);
+}
+
+TEST(PhDrawing, ADashedLineIsInPieces) {
+  PhDrawing::Pen pen;
+  pen.width = 2.0f;
+  pen.dash = 10.0f;
+  pen.gap = 5.0f;
+  const std::vector<PhVector2f> bent = {{10, 10}, {40, 10}, {40, 40}};
+  PhDrawing drawing;
+  drawing.line(bent, kRed, pen);
+  EXPECT_EQ(drawing.count(), 4u) << "at 0, 15, 30 and 45 of 60";
+  const Made made(drawing);
+  EXPECT_NEAR(made.area(), 80.0f, 0.1f) << "its ends are flat";
+  EXPECT_EQ(made.over(15.1f, 10.2f), 1);
+  EXPECT_EQ(made.over(22.6f, 10.2f), 0);
+
+  // A little on: what was drawn first is the rest of a piece.
+  pen.dashOffset = 4.0f;
+  drawing.clear();
+  drawing.line(bent, kRed, pen);
+  EXPECT_EQ(Made(drawing).over(15.1f, 10.2f), 1);
+  EXPECT_EQ(Made(drawing).over(17.1f, 10.2f), 0);
+  EXPECT_EQ(Made(drawing).over(22.6f, 10.2f), 1);
+  // Backwards as well, and by whole rounds, which is nothing.
+  pen.dashOffset = -15.0f * 7.0f;
+  drawing.clear();
+  drawing.line(bent, kRed, pen);
+  EXPECT_NEAR(Made(drawing).area(), 80.0f, 0.1f);
+  EXPECT_EQ(Made(drawing).over(15.1f, 10.2f), 1);
+
+  // Too fine to be seen, or no numbers: one line.
+  for (const float dash : {1e-6f, kNone}) {
+    pen.dash = pen.gap = dash;
+    drawing.clear();
+    drawing.line(bent, kRed, pen);
+    EXPECT_EQ(drawing.count(), 1u) << dash;
+  }
+}
+
+TEST(PhDrawing, APartOfALineIsSeen) {
+  PhDrawing::Pen pen;
+  pen.width = 1.0f;
+  const std::vector<PhVector2f> square = {{20, 5}, {60, 5}, {60, 45}, {20, 45}};
+  const auto of = [&](float from, float to) {
+    pen.from = from;
+    pen.to = to;
+    PhDrawing drawing;
+    drawing.line(square, kRed, pen);
+    return Made(drawing);
+  };
+  // Open, 120 long.
+  EXPECT_NEAR(of(0.0f, 1.0f).area(), 120.0f, 0.1f);
+  EXPECT_NEAR(of(0.25f, 0.5f).area(), 30.0f, 0.1f);
+  EXPECT_EQ(of(0.0f, 0.5f).over(60.1f, 24.0f), 1);
+  EXPECT_EQ(of(0.0f, 0.5f).over(60.1f, 26.0f), 0);
+  EXPECT_EQ(of(0.5f, 0.5f).triangles(), 0u);
+  EXPECT_EQ(of(0.6f, 0.4f).triangles(), 0u);
+  EXPECT_NEAR(of(-1.0f, 2.0f).area(), 120.0f, 0.1f);
+  EXPECT_NEAR(of(kNone, kNone).area(), 120.0f, 0.1f);
+
+  // Closed, 160 long, and on past where it began.
+  pen.closed = true;
+  EXPECT_NEAR(of(0.0f, 1.0f).area(), 160.0f, 0.1f);
+  const Made round = of(0.875f, 1.125f);
+  EXPECT_NEAR(round.area(), 40.0f, 0.1f);
+  EXPECT_EQ(round.over(20.1f, 15.2f), 1);
+  EXPECT_EQ(round.over(30.2f, 5.1f), 1);
+  EXPECT_EQ(round.over(20.1f, 35.2f), 0);
+  EXPECT_NEAR(of(5.875f, 6.125f).area(), 40.0f, 0.1f) << "rounds before";
+  EXPECT_NEAR(of(-0.125f, 0.125f).area(), 40.0f, 0.1f);
+
+  // The dashes stay where they are while more of the line is seen.
+  pen.closed = false;
+  pen.dash = pen.gap = 10.0f;
+  EXPECT_NEAR(of(0.0f, 1.0f).area(), 60.0f, 0.1f);
+  EXPECT_NEAR(of(0.0f, 0.125f).area(), 10.0f, 0.1f);
+  EXPECT_NEAR(of(0.125f, 0.5f).area(), 20.0f, 0.1f);
+}
+
+TEST(PhDrawing, ACurveGoesThroughThePoints) {
+  // Points of a circle are one again.
+  std::vector<PhVector2f> ring;
+  for (int i = 0; i < 12; ++i) {
+    const float angle = static_cast<float>(i) * kPi / 6.0f;
+    ring.push_back(
+        {50.0f + 20.0f * std::cos(angle), 25.0f + 20.0f * std::sin(angle)});
+  }
+  const auto round = PhDrawing::smoothed(ring, true);
+  EXPECT_GT(round.size(), 40u);
+  EXPECT_LT(round.size(), 200u);
+  for (const PhVector2f &point : round)
+    EXPECT_NEAR(std::hypot(point.x() - 50.0f, point.y() - 25.0f), 20.0f, 0.1f);
+  EXPECT_NE(round.front(), round.back());
+
+  PhDrawing::Pen pen;
+  pen.width = 2.0f;
+  pen.smooth = pen.closed = true;
+  PhDrawing drawing;
+  drawing.line(ring, kRed, pen);
+  EXPECT_NEAR(Made(drawing).area(), 2.0f * kPi * 20.0f * 2.0f, 2.0f);
+
+  // What is straight has no more points than it had.
+  EXPECT_EQ(
+      PhDrawing::smoothed({{0, 0}, {10, 0}, {20, 0}, {30, 0}}, false).size(),
+      4u);
+  EXPECT_EQ(PhDrawing::smoothed({{0, 0}, {10, 0}}, false).size(), 2u);
+  // The same place twice is no trouble.
+  for (const PhVector2f &point :
+       PhDrawing::smoothed({{0, 0}, {0, 0}, {10, 10}, {10, 10}}, true))
+    EXPECT_TRUE(std::isfinite(point.x()) && std::isfinite(point.y()));
+
+  // Colours go along with it.
+  pen.closed = false;
+  pen.colors = {kRed, PhColor(0.0f, 1.0f, 0.0f, 1.0f), kRed};
+  drawing.clear();
+  drawing.line({{10, 40}, {50, 10}, {90, 40}}, kRed, pen);
+  EXPECT_NEAR(Made(drawing).colorAt(50, 10).g, 1.0f, 1e-4f);
 }
 
 TEST(PhDrawing, IsAboutThePlaceItWasGiven) {

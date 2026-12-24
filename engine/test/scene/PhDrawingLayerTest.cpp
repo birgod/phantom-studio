@@ -129,6 +129,12 @@ TEST_F(PhDrawingLayer, IsDrawnOnByAScript) {
   draw("line", {vec(0, 0), vec(10, 10), red});
   draw("lines", {points(), red});
   draw("lines", {points(), red, 2.0, true});
+  draw("lines", {points(), red, 2.0, true, true});
+  // 100 long: two pieces, and then the half of it that is one.
+  type->invoke("lines", drawing.get(),
+               {points(), red, 2.0, false, false, 30.0, 30.0});
+  EXPECT_EQ(drawing->count(), expected += 2);
+  draw("lines", {points(), red, 2.0, false, false, 30.0, 30.0, 0.0, 0.0, 0.5});
   draw("rect", {vec(0, 0), vec(10, 10), red});
   draw("circle", {vec(20, 20), 5.0, red});
   draw("ellipse", {vec(20, 20), vec(5, 8), red});
@@ -266,6 +272,57 @@ TEST_F(PhDrawingLayer, ReadsPlacesAsTheyCome) {
       EXPECT_EQ(count("points", channels({1.0, 2.0 + width})), 1u);
     }
   }
+}
+
+// The outlines of all that was found, say, in one list: whose each place is
+// says a list beside it.
+TEST_F(PhDrawingLayer, OneNodeDrawsManyLines) {
+  auto *line = add<PhDrawLineNode>(graph);
+  line->findInput("points")->setValue(
+      tensor({6, 2}, {0, 0, 10, 0, 10, 10, 50, 50, 60, 50, 60, 60}));
+  graph.start();
+  step();
+  ASSERT_EQ(marksOf(*line).size(), 1u);
+  EXPECT_EQ(marksOf(*line)[0].points.size(), 6u);
+
+  line->findInput("line")->setValue(tensor({6}, {4, 4, 4, 2, 2, 2}));
+  line->setClosed(true);
+  step();
+  auto marks = marksOf(*line);
+  ASSERT_EQ(marks.size(), 2u);
+  EXPECT_EQ(marks[0].points.size(), 4u) << "back at its first point";
+  EXPECT_EQ(marks[0].points.back(), PhVector2f(0.0f, 0.0f));
+  EXPECT_EQ(marks[1].points.front(), PhVector2f(50.0f, 50.0f));
+
+  // By turns, as the places of things that are followed come.
+  line->setClosed(false);
+  line->findInput("line")->setValue(channels({1, 2, 1, 2, 1, 2}));
+  // Two are for the lines, and six for the places.
+  line->findInput("colors")->setValue(tensor({2, 3}, {1, 0, 0, 0, 1, 0}));
+  line->findInput("widths")->setValue(channels({1, 2, 3, 4, 5, 6}));
+  line->findInput("to")->setValue(channels({1.0, 0.5}));
+  step();
+  marks = marksOf(*line);
+  ASSERT_EQ(marks.size(), 2u);
+  EXPECT_EQ(marks[0].points[1], PhVector2f(10.0f, 10.0f));
+  EXPECT_EQ(marks[0].widths, (std::vector<float>{1.0f, 3.0f, 5.0f}));
+  EXPECT_TRUE(marks[0].colors.empty());
+  EXPECT_EQ(marks[1].color.g, 1.0f);
+  EXPECT_LT(marks[1].widths.back(), 6.0f) << "it ends half way";
+  EXPECT_EQ(line->status().severity, PhSeverity::Ok);
+
+  line->setFilled(true);
+  step();
+  marks = marksOf(*line);
+  ASSERT_EQ(marks.size(), 2u);
+  EXPECT_EQ(marks[1].kind, Mark::Kind::Shape);
+  EXPECT_EQ(marks[1].points.size(), 3u);
+
+  // It is not guessed whose the others are.
+  line->findInput("line")->setValue(channels({1, 2}));
+  step();
+  EXPECT_TRUE(marksOf(*line).empty());
+  EXPECT_EQ(line->status().severity, PhSeverity::Warning);
 }
 
 TEST_F(PhDrawingLayer, PlotsNumbersInABox) {

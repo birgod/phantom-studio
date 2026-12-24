@@ -144,8 +144,19 @@ void PhDrawingLayerComponent::polygon(const std::vector<PhVector2f> &points,
 }
 void PhDrawingLayerComponent::linesOfList(const std::vector<PhVariant> &points,
                                           const PhColor &color, float width,
-                                          bool closed) {
-  lines(placesIn(points), color, width, closed);
+                                          bool closed, bool smooth, float dash,
+                                          float gap, float dashOffset,
+                                          float start, float end) {
+  PhDrawing::Pen pen;
+  pen.width = width;
+  pen.closed = closed;
+  pen.smooth = smooth;
+  pen.dash = dash;
+  pen.gap = gap;
+  pen.dashOffset = dashOffset;
+  pen.from = start;
+  pen.to = end;
+  _impl->drawing.line(placesIn(points), color, pen);
 }
 void PhDrawingLayerComponent::polygonOfList(
     const std::vector<PhVariant> &points, const PhColor &color) {
@@ -291,8 +302,13 @@ PH_REGISTRATION {
       .params({"start", "end", "color", "width"})
       .defaults({1.0})
       .method("lines", &Drawing::linesOfList)
-      .params({"points", "color", "width", "closed"})
-      .defaults({1.0, false})
+      .params({"points", "color", "width", "closed", "smooth", "dash", "gap",
+               "dashOffset", "start", "end"})
+      .defaults({1.0, false, false, 0.0, 0.0, 0.0, 0.0, 1.0})
+      .meta(PhMeta::Description,
+            "A line through the points, or a smooth curve. With dash and gap, "
+            "how long each piece and each hole is, it is dashed. start and end "
+            "are the part of its length that is seen, 0 to 1.")
       .method("rect", &Drawing::rect)
       .params({"corner", "size", "color", "lineWidth", "radius"})
       .defaults({0.0, 0.0})

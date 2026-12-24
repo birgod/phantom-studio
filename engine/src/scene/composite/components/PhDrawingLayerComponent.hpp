@@ -73,7 +73,8 @@ public:
   // The two as a script calls them, whose lists hold anything: what is no place
   // breaks the line, and is left out of a polygon.
   void linesOfList(const std::vector<PhVariant> &points, const PhColor &color,
-                   float width, bool closed);
+                   float width, bool closed, bool smooth, float dash, float gap,
+                   float dashOffset, float start, float end);
   void polygonOfList(const std::vector<PhVariant> &points,
                      const PhColor &color);
   // `at` is half way up the text, and where it is aligned to.

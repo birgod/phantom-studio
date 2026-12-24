@@ -53,6 +53,8 @@ void phAddRound(std::vector<PhVector2f> &out, const PhVector2f &center,
 uint32_t PhPaintMesh::vertex(float x, float y) {
   _vertices.push_back(x);
   _vertices.push_back(y);
+  if (_along)
+    _along->push_back(_at);
   return static_cast<uint32_t>(_vertices.size() / 2 - 1);
 }
 void PhPaintMesh::triangle(uint32_t a, uint32_t b, uint32_t c) {
@@ -73,38 +75,52 @@ void PhPaintMesh::cut(size_t first, const PhRectf &rect) {
                                       static_cast<std::ptrdiff_t>(first * 3),
                                   _indices.end());
   _indices.resize(first * 3);
-  std::vector<PhVector2f> shape, next;
+  struct Corner {
+    PhVector2f place;
+    float along;
+  };
+  std::vector<Corner> shape, next;
   for (size_t i = 0; i + 2 < all.size(); i += 3) {
     shape.clear();
     for (size_t k = 0; k < 3; ++k)
       shape.push_back(
-          {_vertices[all[i + k] * 2], _vertices[all[i + k] * 2 + 1]});
+          {{_vertices[all[i + k] * 2], _vertices[all[i + k] * 2 + 1]},
+           _along ? (*_along)[all[i + k]] : 0.0f});
     bool whole = true;
     for (int side = 0; side < 4 && !shape.empty(); ++side) {
-      if (std::ranges::all_of(shape, [&](const PhVector2f &p) {
-            return inside(p, side) >= 0.0f;
+      if (std::ranges::all_of(shape, [&](const Corner &p) {
+            return inside(p.place, side) >= 0.0f;
           }))
         continue;
       whole = false;
       next.clear();
       for (size_t k = 0; k < shape.size(); ++k) {
-        const PhVector2f &a = shape[k];
-        const PhVector2f &b = shape[(k + 1) % shape.size()];
+        const PhVector2f &a = shape[k].place;
+        const PhVector2f &b = shape[(k + 1) % shape.size()].place;
         const float da = inside(a, side), db = inside(b, side);
         if (da >= 0.0f)
-          next.push_back(a);
+          next.push_back(shape[k]);
         if ((da < 0.0f) != (db < 0.0f)) {
           const float at = da / (da - db);
           next.push_back(
-              {a.x() + (b.x() - a.x()) * at, a.y() + (b.y() - a.y()) * at});
+              {{a.x() + (b.x() - a.x()) * at, a.y() + (b.y() - a.y()) * at},
+               std::lerp(shape[k].along, shape[(k + 1) % shape.size()].along,
+                         at)});
         }
       }
       shape.swap(next);
     }
-    if (whole)
+    if (whole) {
       triangle(all[i], all[i + 1], all[i + 2]);
-    else
-      fan(shape);
+      continue;
+    }
+    const auto base = static_cast<uint32_t>(_vertices.size() / 2);
+    for (const Corner &corner : shape) {
+      _at = corner.along;
+      vertex(corner.place.x(), corner.place.y());
+    }
+    for (uint32_t k = 2; k < shape.size(); ++k)
+      triangle(base, base + k - 1, base + k);
   }
 }
 
@@ -155,18 +171,28 @@ void PhPaintMesh::rounded(const PhRectf &r, float radius) {
   fan(points);
 }
 
-void PhPaintMesh::line(const std::vector<PhVector2f> &points, float width) {
-  const float half = width * 0.5f;
+void PhPaintMesh::line(const std::vector<PhVector2f> &points, float width,
+                       std::span<const float> widths, bool flat) {
   std::vector<PhVector2f> path;
-  for (const PhVector2f &p : points)
-    if (path.empty() || std::hypot(p.x() - path.back().x(),
-                                   p.y() - path.back().y()) > 1e-3f / _detail)
-      path.push_back(p);
+  std::vector<size_t> from; // which of `points` each is
+  for (size_t i = 0; i < points.size(); ++i) {
+    const PhVector2f &p = points[i];
+    if (!path.empty() && std::hypot(p.x() - path.back().x(),
+                                    p.y() - path.back().y()) <= 1e-3f / _detail)
+      continue;
+    path.push_back(p);
+    from.push_back(i);
+  }
   if (path.empty())
     return;
+  const auto halfAt = [&](size_t i) {
+    return (from[i] < widths.size() ? widths[from[i]] : width) * 0.5f;
+  };
+  _at = 0.0f;
   if (path.size() == 1) {
     std::vector<PhVector2f> dot;
-    phAddRound(dot, path[0], half, 0.0f, 2.0f * kPi, _detail);
+    if (!flat)
+      phAddRound(dot, path[0], halfAt(0), 0.0f, 2.0f * kPi, _detail);
     fan(dot);
     return;
   }
@@ -189,6 +215,8 @@ void PhPaintMesh::line(const std::vector<PhVector2f> &points, float width) {
                                        : closed            ? 0
                                                            : i - 1);
     const PhVector2f &at = path[i];
+    const float half = halfAt(i);
+    _at = static_cast<float>(from[i]);
     const auto across = [&](const PhVector2f &normal, float reach) {
       return std::pair(
           vertex(at.x() + normal.x() * reach, at.y() + normal.y() * reach),
@@ -224,9 +252,14 @@ void PhPaintMesh::line(const std::vector<PhVector2f> &points, float width) {
              isLeft ? next.second : next.first);
     std::tie(left, right) = next;
   }
-  if (closed || width * _detail < 2.0f)
+  if (closed || flat)
     return;
-  const auto cap = [&](const PhVector2f &at, const PhVector2f &away) {
+  const auto cap = [&](size_t i, const PhVector2f &away) {
+    const PhVector2f &at = path[i];
+    const float half = halfAt(i);
+    if (half * _detail < 1.0f)
+      return;
+    _at = static_cast<float>(from[i]);
     const float angle = std::atan2(away.y(), away.x());
     std::vector<PhVector2f> round;
     phAddRound(round, at, half, angle - kPi * 0.5f, angle + kPi * 0.5f,
@@ -234,8 +267,8 @@ void PhPaintMesh::line(const std::vector<PhVector2f> &points, float width) {
     fan(round);
   };
   const PhVector2f first = direction(0);
-  cap(path.front(), {-first.x(), -first.y()});
-  cap(path.back(), direction(path.size() - 2));
+  cap(0, {-first.x(), -first.y()});
+  cap(path.size() - 1, direction(path.size() - 2));
 }
 
 void PhPaintMesh::text(const PhFontFace &face, const std::string &text,

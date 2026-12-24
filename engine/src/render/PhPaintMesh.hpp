@@ -6,6 +6,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -23,12 +24,19 @@ private:
   std::vector<float> &_vertices;
   std::vector<uint32_t> &_indices;
   float _detail;
+  std::vector<float> *_along = nullptr;
+  float _at = 0.0f; // what the next corners have there
 
 public:
   // `detail`: how many pixels a unit is, for what has to look round.
   PhPaintMesh(std::vector<float> &vertices, std::vector<uint32_t> &indices,
               float detail = 1.0f)
       : _vertices(vertices), _indices(indices), _detail(detail) {}
+
+  // Has `along` say for each corner from here on where on a line it is: 1.5 is
+  // half way from its second point to its third. It must be as long as there
+  // are corners.
+  void tellAlong(std::vector<float> *along) { _along = along; }
 
   uint32_t vertex(float x, float y);
   void triangle(uint32_t a, uint32_t b, uint32_t c);
@@ -44,8 +52,10 @@ public:
   void rounded(const PhRectf &rect, float radius);
   // Mitred where it bends, so that a line one can see through is no darker
   // there; where it turns sharply the corner is cut off. One that comes back
-  // to its first point has no ends.
-  void line(const std::vector<PhVector2f> &points, float width);
+  // to its first point has no ends. `widths` has one for each point, or is
+  // empty. The ends are round, or `flat`.
+  void line(const std::vector<PhVector2f> &points, float width,
+            std::span<const float> widths = {}, bool flat = false);
   // One line of it, in the middle of the rect, smaller where it is too long.
   void text(const PhFontFace &face, const std::string &text,
             const PhRectf &rect, float height, PhTextAlign align);

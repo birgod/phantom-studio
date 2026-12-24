@@ -13,7 +13,9 @@
 #include <cmath>
 #include <format>
 #include <limits>
+#include <map>
 #include <numbers>
+#include <numeric>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -280,7 +282,8 @@ std::string PhDrawShapesNode::draw(PhDrawing &drawing) {
 
 PhDrawLineNode::PhDrawLineNode() {
   setName("Draw Line");
-  for (const char *pin : {"points", "x", "y"})
+  for (const char *pin : {"points", "x", "y", "line", "colors", "widths",
+                          "from", "to", "dashOffset"})
     addInput(pin, "channels");
 }
 PhDrawLineNode::~PhDrawLineNode() = default;
@@ -294,6 +297,15 @@ void PhDrawLineNode::setClosed(bool closed) {
 void PhDrawLineNode::setFilled(bool filled) {
   change(_filled, filled, "filled");
 }
+void PhDrawLineNode::setSmooth(bool smooth) {
+  change(_smooth, smooth, "smooth");
+}
+void PhDrawLineNode::setDash(float length) {
+  change(_dash, std::max(0.0f, length), "dash");
+}
+void PhDrawLineNode::setGap(float length) {
+  change(_gap, std::max(0.0f, length), "gap");
+}
 
 std::string PhDrawLineNode::draw(PhDrawing &drawing) {
   std::string problem;
@@ -301,10 +313,72 @@ std::string PhDrawLineNode::draw(PhDrawing &drawing) {
   if (!places)
     return problem.empty() ? "Connect the places the line goes through."
                            : problem;
-  if (_filled)
-    drawing.shape(std::move(*places), color());
-  else
-    drawing.line(*places, _lineWidth, color(), _closed);
+  const auto numbers = numbersOf(*this, "line", problem);
+  const auto widths = numbersOf(*this, "widths", problem);
+  const auto from = numbersOf(*this, "from", problem);
+  const auto to = numbersOf(*this, "to", problem);
+  const auto offset = numbersOf(*this, "dashOffset", problem);
+  const std::vector<PhColor> colors = colorsOf(*this, color(), problem);
+
+  // Which places each line goes through, the lines as they first come.
+  std::vector<std::vector<size_t>> lines;
+  if (!numbers || numbers->size() == 1) {
+    lines.emplace_back(places->size());
+    std::iota(lines.front().begin(), lines.front().end(), size_t{0});
+  } else if (numbers->size() != places->size()) {
+    return std::format("line has {} numbers for {} places: it takes one for "
+                       "each.",
+                       numbers->size(), places->size());
+  } else {
+    std::map<double, size_t> known;
+    for (size_t i = 0; i < places->size(); ++i) {
+      const double number = (*numbers)[i];
+      if (std::isnan(number))
+        continue; // it is of none
+      const auto [line, isNew] = known.try_emplace(number, lines.size());
+      if (isNew)
+        lines.emplace_back();
+      lines[line->second].push_back(i);
+    }
+  }
+  if (lines.size() > kMostMarks) {
+    if (problem.empty())
+      problem = tooMany(lines.size());
+    lines.resize(kMostMarks);
+  }
+
+  const bool colorEach = colors.size() > 1 && colors.size() == places->size();
+  const bool widthEach =
+      widths && widths->size() > 1 && widths->size() == places->size();
+  for (size_t i = 0; i < lines.size(); ++i) {
+    PhDrawing::Pen pen;
+    pen.width = at(widths, i, _lineWidth);
+    pen.closed = _closed;
+    pen.smooth = _smooth;
+    pen.dash = _dash;
+    pen.gap = _gap;
+    pen.dashOffset = at(offset, i, 0.0f);
+    pen.from = at(from, i, 0.0f);
+    pen.to = at(to, i, 1.0f);
+    std::vector<PhVector2f> points;
+    points.reserve(lines[i].size());
+    for (const size_t place : lines[i]) {
+      points.push_back((*places)[place]);
+      if (colorEach)
+        pen.colors.push_back(colors[place]);
+      if (widthEach)
+        pen.widths.push_back(static_cast<float>((*widths)[place]));
+    }
+    const PhColor &own = colorEach && !pen.colors.empty()
+                             ? pen.colors.front()
+                             : colors[i % colors.size()];
+    if (!_filled)
+      drawing.line(points, own, pen);
+    else if (_smooth)
+      drawing.shape(PhDrawing::smoothed(points, true), own);
+    else
+      drawing.shape(std::move(points), own);
+  }
   return problem;
 }
 
@@ -618,12 +692,28 @@ PH_REGISTRATION {
       .typeMeta(PhMeta::Label, "Draw Line")
       .typeMeta(PhMeta::Description,
                 "A line through places: x and y in pixels from the top-left, "
-                "or points with both. It is broken where one is no number.")
+                "or points with both. It is broken where one is no number. "
+                "With a number for each place at line it is many: the outlines "
+                "of Find Blobs, or the ways of all that is tracked. Lists of "
+                "colours and widths are for each place, or for each line. from "
+                "and to are the part of its length that is seen, 0 to 1.")
       .property("lineWidth", &Line::lineWidth, &Line::setLineWidth)
       .meta(PhMeta::Min, 0)
       .property("closed", &Line::closed, &Line::setClosed)
       .property("filled", &Line::filled, &Line::setFilled)
-      .meta(PhMeta::Description, "What is inside of it, and no line.");
+      .meta(PhMeta::Description, "What is inside of it, and no line.")
+      .property("smooth", &Line::smooth, &Line::setSmooth)
+      .meta(PhMeta::Description, "A curve through the places.")
+      .property("dash", &Line::dash, &Line::setDash)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Description,
+            "How long each piece of a dashed line is, in pixels. 0 is one "
+            "line. A changing dashOffset has it run.")
+      .property("gap", &Line::gap, &Line::setGap)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Description,
+            "How much is left out between two pieces, in pixels. 0 is one "
+            "line.");
 
   PhEnum<PhPlotStyle>("PlotStyle")
       .module("Graph")

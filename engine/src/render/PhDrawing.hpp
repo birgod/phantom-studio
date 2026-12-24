@@ -44,6 +44,10 @@ public:
     // Of a line. A rect or an ellipse is filled at 0, and drawn around
     // otherwise.
     float width = 0.0f;
+    // Of a line, one for each of `points`, or none where they are all alike.
+    std::vector<float> widths;
+    std::vector<PhColor> colors;
+    bool flat = false;   // its ends, instead of round
     float corner = 0.0f; // of a rect
     float from = 0.0f, to = 360.0f;
     float height = 0.0f; // of letters
@@ -51,6 +55,23 @@ public:
     PhTextAlign align = PhTextAlign::Left;
   };
   using Marks = std::vector<Mark>;
+
+  // How a line is drawn.
+  struct Pen {
+    float width = 1.0f;
+    // One for each point, between which they go from one to the next; ignored
+    // if they are not as many.
+    std::vector<float> widths;
+    std::vector<PhColor> colors;
+    bool closed = false;
+    bool smooth = false; // a curve through the points
+    // So long a piece is drawn and so long a one left out, by turns, from
+    // `dashOffset` into them on. Without both it is one line.
+    float dash = 0.0f, gap = 0.0f, dashOffset = 0.0f;
+    // The part of its length that is seen, 0 to 1. A closed one can go on past
+    // its first point: from 0.75 to 1.25.
+    float from = 0.0f, to = 1.0f;
+  };
 
   size_t count() const { return _count; }
   bool empty() const { return _count == 0; }
@@ -65,6 +86,8 @@ public:
   void add(const PhDrawing &other);
   void line(const std::vector<PhVector2f> &points, float width,
             const PhColor &color, bool closed = false);
+  void line(const std::vector<PhVector2f> &points, const PhColor &color,
+            const Pen &pen);
   void rect(const PhVector2f &middle, const PhVector2f &size,
             const PhColor &color, float corner = 0.0f, float width = 0.0f,
             float turn = 0.0f);
@@ -75,6 +98,10 @@ public:
   void text(std::string text, const PhVector2f &at, float height,
             const PhColor &color, PhTextAlign align = PhTextAlign::Left,
             float turn = 0.0f);
+
+  // The points of a curve through these, as `Pen::smooth` has it.
+  static std::vector<PhVector2f> smoothed(const std::vector<PhVector2f> &points,
+                                          bool closed);
 
   // The marks in their order. Parts are never changed once they are here, and
   // copies of a drawing share them.
@@ -123,6 +150,7 @@ private:
   PhShape2d _shape;
   std::vector<float> _corners; // of the mark being made, and its triangles
   std::vector<uint32_t> _triangles;
+  std::vector<float> _along; // where on a line each corner is
 };
 
 class PH_API PhDrawingMaterial2d : public PhMaterial2d {
