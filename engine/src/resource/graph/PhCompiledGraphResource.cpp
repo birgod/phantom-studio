@@ -454,7 +454,12 @@ PhCompiledGraphResource::Impl::Outcome PhCompiledGraphResource::Impl::compile(
   std::vector<Job> shaders;
   std::vector<std::string> keys;
   for (const auto &text : texts) {
+    // Passes may be the same but for what they read, as the steps of a fluid
+    // are: one shader does for them all.
+    const bool known = std::ranges::find(keys, text.key) != keys.end();
     keys.push_back(text.key);
+    if (known)
+      continue;
     for (const Form &form : formsOf(shading))
       shaders.push_back(
           {{form.line + text.code, text.key + form.end}, stageOf(shading)});

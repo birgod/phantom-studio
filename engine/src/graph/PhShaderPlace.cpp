@@ -1,5 +1,6 @@
 #include "graph/PhShaderPlace.hpp"
 
+#include "os/PhFile.hpp"
 #include "os/PhFilePath.hpp"
 #include "plugin/PhPluginManifest.hpp"
 
@@ -67,11 +68,15 @@ PhShaderPlace::compile(const PhShaderGraphCompiler &compiler,
     fs::remove(partial, error);
     return issues;
   }
-  fs::rename(partial, target, error);
-  if (error)
-    return {{"", std::format("Could not write {}: {}",
-                             PhFilePath::toUtf8(target), error.message())}};
-  return {};
+  if (PhFile::rename(PhFilePath::toUtf8(partial), PhFilePath::toUtf8(target)))
+    return {};
+  // Windows refuses to replace a file that is in use, such as by another that
+  // compiled the same: that one is as good.
+  const bool there = fs::exists(target, error);
+  fs::remove(partial, error);
+  if (there)
+    return {};
+  return {{"", std::format("Could not write {}", PhFilePath::toUtf8(target))}};
 }
 
 void PhShaderPlace::removeOthers(const std::vector<std::string> &keys,

@@ -37,7 +37,8 @@ using namespace std::chrono_literals;
 // one is the Shader Graph plugin's, tested there.
 namespace {
 
-// "Compiles" the graph's `name` value: "bad" does not compile.
+// "Compiles" the graph's `look` value: "bad" does not compile, and "steps" has
+// three passes that are the same.
 class FakeCompiler : public PhShaderGraphCompiler {
 public:
   std::string built = "1";
@@ -53,6 +54,10 @@ public:
     source.key = source.code + "-" + built;
     if (source.code == "wrong")
       source.issues = {{"node", "makes no sense"}};
+    if (source.code == "steps") {
+      source.passes.assign(3, {"step", "step-" + built});
+      source.program.passes.resize(3);
+    }
     source.program.usesTime = true;
     source.program.shading = PhShaderGraphProgram::Shading::Unlit;
     source.program.values = {
@@ -195,6 +200,19 @@ TEST_F(PhShaderGraphResourceTest, WhatDrewBeforeGoesOnWhileAnEditDoesNot) {
   built(graph);
   EXPECT_TRUE(graph.issues().empty());
   EXPECT_EQ(compiler->compiled, 2) << "red is there already";
+}
+
+TEST_F(PhShaderGraphResourceTest, PassesThatAreTheSameAreCompiledOnce) {
+  PhShaderGraphResource graph;
+  graph.setModel(look("steps"));
+  built(graph);
+  const auto program = graph.program();
+  ASSERT_TRUE(program) << graph.status().message;
+  EXPECT_EQ(compiler->compiled, 2) << "a step, and what is drawn";
+  ASSERT_EQ(program->passes.size(), 3u);
+  for (const auto &pass : program->passes)
+    EXPECT_EQ(pass.shader, program->passes[0].shader);
+  EXPECT_NE(program->shader, program->passes[0].shader);
 }
 
 TEST_F(PhShaderGraphResourceTest, OpenedAgainItIsNotCompiledAgain) {
