@@ -41,6 +41,10 @@ public:
   void selectPointsInRect(const PhVector2f &viewportCorner0,
                           const PhVector2f &viewportCorner1, bool add);
 
+  // Two clicks at one place of the viewport, after the events of the first.
+  // False when there is nothing there for them.
+  bool doubleClick(const PhVector2f &viewportMouse);
+
   bool onEvent(const PhEvent &event) final;
 
 protected:
@@ -52,6 +56,9 @@ protected:
 
   virtual bool onMouseButton(const PhMouseButtonEvent &event) = 0;
   virtual bool onMouseMove(const PhMouseMoveEvent &event) = 0;
+  virtual bool onDoubleClick(const PhVector2f & /*viewportMouse*/) {
+    return false;
+  }
 
   // The node's [0,1] local frame (the same one the sprite/warp unit quad lives
   // in) mapped through the render matrix to world, and on to viewport pixels.

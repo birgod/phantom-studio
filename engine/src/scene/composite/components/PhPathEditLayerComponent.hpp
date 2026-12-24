@@ -11,9 +11,12 @@ class PhShapeLayerComponent;
 class PhVectorShape2d;
 
 // Edits the path of a sibling PhShapeLayerComponent that is one: draws the
-// outline + draggable point handles. Dragging moves points, a click on
-// an edge inserts one, a drag inside moves the whole shape, and Delete removes
-// the selection. Every change is one undoable edit of "vectorShape".
+// outline + draggable points, and the Bezier handles of the selected ones.
+// Dragging moves points, a click on an edge inserts one, a drag inside moves
+// the whole shape, and Delete removes the selection. A double-click on a point
+// makes a corner round or a round one a corner. The handles of a round point
+// stay opposite one another unless Alt is held. Every change is one undoable
+// edit of "vectorShape".
 class PH_API PhPathEditLayerComponent : public PhShapeEditLayerComponent {
 private:
   struct Impl;
@@ -45,13 +48,19 @@ protected:
   void selectPoints(std::vector<int> indices, bool add) override;
   bool onMouseButton(const PhMouseButtonEvent &event) override;
   bool onMouseMove(const PhMouseMoveEvent &event) override;
+  bool onDoubleClick(const PhVector2f &viewportMouse) override;
 
 private:
   PhShapeLayerComponent *maskComponent() const;
 
-  // Segment to insert after (returns insert index) when the cursor is near an
-  // edge, plus the projected local point; -1 when no edge is close enough.
-  int hitEdge(const PhVector2f &viewportMouse, PhVector2f &localOut) const;
+  // The segment the cursor is near, and how far along it (0 to 1); -1 when
+  // none is close enough.
+  int hitEdge(const PhVector2f &viewportMouse, float &at) const;
+  // Finds the point or the handle under the cursor.
+  void updateHot(const PhVector2f &viewportMouse);
+  // The handle being dragged that far from where it was; `alone` leaves the
+  // one opposite where it is.
+  void dragHandle(const PhVector2f &localDelta, bool alone);
   // True when a local-space point is inside the outline (whole-shape drag).
   bool containsLocal(const PhVector2f &local) const;
 

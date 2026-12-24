@@ -42,8 +42,23 @@ public:
 
   PhSplineInterpolation interpolation() const { return _interp; }
   // Switching method keeps the control points and, when moving to Bezier,
-  // bakes the Catmull-Rom tangents into the handles so the curve is unchanged.
+  // bakes the tangents the curve had into the handles so it is unchanged; a
+  // Linear one takes the Catmull-Rom ones and bends.
   void setInterpolation(PhSplineInterpolation interp);
+  // To Bezier with the curve unchanged whatever it was: straight segments get
+  // no handles.
+  void toBezier();
+
+  // One more knot at localT of a segment. A Linear or Bezier curve keeps its
+  // shape; the others go through the place, bent by the new knot.
+  void splitSegment(int seg, float localT);
+
+  // Whether the curve goes through a knot without a corner: a Bezier knot with
+  // two handles opposite one another.
+  bool isSmooth(int i) const;
+  // Gives a knot the handles Catmull-Rom would, or takes both away. Makes the
+  // spline a Bezier one.
+  void setSmooth(int i, bool smooth);
 
   bool closed() const { return _closed; }
   void setClosed(bool closed) { _closed = closed; }
@@ -289,15 +304,77 @@ template <typename V>
 void PhSpline<V>::setInterpolation(PhSplineInterpolation interp) {
   if (_interp == interp)
     return;
-  // Seed Bezier handles from the current Catmull-Rom tangents so the curve
-  // keeps its shape; other methods derive everything from the positions.
+  // Seed Bezier handles from the current tangents so the curve keeps its
+  // shape; other methods derive everything from the positions.
   if (interp == PhSplineInterpolation::Bezier) {
     const int n = static_cast<int>(_knots.size());
+    const std::vector<V> monotone = _interp == PhSplineInterpolation::Monotone
+                                        ? monotoneTangents()
+                                        : std::vector<V>{};
     for (int i = 0; i < n; ++i) {
-      const V m = catmullTangent(i);
+      const V m = monotone.empty() ? catmullTangent(i) : monotone[i];
       _knots[i].outTangent = m * (1.0f / 3.0f);
       _knots[i].inTangent = m * (-1.0f / 3.0f);
     }
   }
   _interp = interp;
+}
+
+template <typename V> void PhSpline<V>::toBezier() {
+  if (_interp == PhSplineInterpolation::Linear) {
+    for (Knot &knot : _knots)
+      knot = Knot(knot.position);
+    _interp = PhSplineInterpolation::Bezier;
+  } else {
+    setInterpolation(PhSplineInterpolation::Bezier);
+  }
+}
+
+template <typename V> void PhSpline<V>::splitSegment(int seg, float t) {
+  if (seg < 0 || seg >= segmentCount())
+    return;
+  t = std::clamp(t, 0.0f, 1.0f);
+  Knot made(evaluateSegment(seg, t));
+  if (_interp == PhSplineInterpolation::Bezier) {
+    Knot &from = _knots[seg];
+    Knot &to = _knots[(static_cast<size_t>(seg) + 1) % _knots.size()];
+    // A straight segment stays two without handles.
+    if (from.outTangent.squaredNorm() > 0.0f ||
+        to.inTangent.squaredNorm() > 0.0f) {
+      // De Casteljau: the handles of both halves.
+      const auto between = [t](const V &a, const V &b) {
+        return V(a * (1.0f - t) + b * t);
+      };
+      const V c0(from.position + from.outTangent);
+      const V c1(to.position + to.inTangent);
+      const V middle = between(c0, c1);
+      const V a = between(from.position, c0);
+      const V b = between(c1, to.position);
+      from.outTangent = a - from.position;
+      made.inTangent = between(a, middle) - made.position;
+      made.outTangent = between(middle, b) - made.position;
+      to.inTangent = b - to.position;
+    }
+  }
+  _knots.insert(_knots.begin() + seg + 1, made);
+}
+
+template <typename V> bool PhSpline<V>::isSmooth(int i) const {
+  if (_interp != PhSplineInterpolation::Bezier || i < 0 ||
+      i >= static_cast<int>(_knots.size()))
+    return false;
+  const V &in = _knots[i].inTangent;
+  const V &out = _knots[i].outTangent;
+  const float lengths = in.norm() * out.norm();
+  // Within a twentieth of a degree or so.
+  return lengths > 0.0f && in.dot(out) < -0.999999f * lengths;
+}
+
+template <typename V> void PhSpline<V>::setSmooth(int i, bool smooth) {
+  if (i < 0 || i >= static_cast<int>(_knots.size()))
+    return;
+  toBezier();
+  const V m = smooth ? catmullTangent(i) : V{};
+  _knots[i].outTangent = m * (1.0f / 3.0f);
+  _knots[i].inTangent = m * (-1.0f / 3.0f);
 }

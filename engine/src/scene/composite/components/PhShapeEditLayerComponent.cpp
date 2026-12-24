@@ -35,6 +35,12 @@ bool PhShapeEditLayerComponent::onEvent(const PhEvent &event) {
   return false;
 }
 
+bool PhShapeEditLayerComponent::doubleClick(const PhVector2f &viewportMouse) {
+  auto *node = layer();
+  return hasTarget() && !(node && node->isLockedInHierarchy()) &&
+         onDoubleClick(viewportMouse);
+}
+
 PhVector2f
 PhShapeEditLayerComponent::localToWorld(const PhVector2f &local) const {
   auto *node = layer();

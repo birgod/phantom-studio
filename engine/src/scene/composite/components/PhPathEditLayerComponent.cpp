@@ -19,21 +19,51 @@
 #include <memory>
 #include <vector>
 
-static constexpr float kHandlePx = 9.0f;
+static constexpr float kPointPx = 9.0f;
+static constexpr float kHandlePx = 6.0f;
+static constexpr float kHandleHitPx = 9.0f;
 static constexpr float kEdgeHitPx = 7.0f;
 static constexpr float kLineWidthPx = 1.5f;
+static constexpr float kHandleLinePx = 1.0f;
+static constexpr float kOutlineTolerancePx = 0.25f;
+static constexpr int kEdgeSteps = 32; // straight pieces a curve is hit by
 
 static const PhColor kLineColor{0.2f, 0.9f, 0.6f, 0.9f};
 static const PhColor kHandleColor{0.2f, 0.9f, 0.6f, 1.0f};
 static const PhColor kHandleHotColor{0.6f, 1.0f, 0.8f, 1.0f};
 static const PhColor kHandleSelectedColor{1.0f, 0.9f, 0.2f, 1.0f};
 
+namespace {
+
+// One of the two handles of a point.
+struct Handle {
+  int knot = -1;
+  bool out = false; // towards the next point
+
+  bool operator==(const Handle &) const = default;
+};
+
+PhVector2f &tangentOf(PhSplineKnot2f &knot, bool out) {
+  return out ? knot.outTangent : knot.inTangent;
+}
+
+PhVectorShape2d asBezier(PhVectorShape2d shape) {
+  PhSpline2f outline = shape.outline();
+  outline.toBezier();
+  shape.setOutline(std::move(outline));
+  return shape;
+}
+
+} // namespace
+
 struct PhPathEditLayerComponent::Impl {
-  PhPrimitiveBatch lineBatch;
-  PhPrimitiveBatch handleBatch;
+  PhPrimitiveBatch outlineBatch; // in world space, the others in the layer's
+  PhPrimitiveBatch stemBatch;
+  PhPrimitiveBatch pointBatch;
 
   std::vector<int> selection;
   int hotIndex = -1;
+  Handle hotHandle;
 
   bool hoverInside = false;
   bool dragging = false;
@@ -44,9 +74,39 @@ struct PhPathEditLayerComponent::Impl {
   int pressCollapseIndex = -1;
   std::vector<PhVector2f> dragStartPoints;
   PhVectorShape2d dragStartMask;
+  PhVectorShape2d undoMask; // what undoing the drag goes back to
+  Handle dragHandle;        // no knot: the points are dragged
+  bool pressInserted = false;
 
   bool isSelected(int i) const {
     return std::find(selection.begin(), selection.end(), i) != selection.end();
+  }
+
+  // Undoing may have taken points away.
+  void dropGonePoints(size_t count) {
+    std::erase_if(selection,
+                  [count](int i) { return i < 0 || size_t(i) >= count; });
+    if (hotIndex >= static_cast<int>(count))
+      hotIndex = -1;
+  }
+
+  // Those there are to see: of the selected points, where the curve bends.
+  // `bezier` is the shape as one.
+  std::vector<Handle> handles(const PhVectorShape2d &bezier) const {
+    std::vector<Handle> shown;
+    const auto &knots = bezier.outline().knots();
+    const int last = static_cast<int>(knots.size()) - 1;
+    for (int i : selection) {
+      if (i < 0 || i > last)
+        continue;
+      const PhSplineKnot2f &knot = knots[static_cast<size_t>(i)];
+      // The ends of an open outline have nothing on their other side.
+      if ((bezier.closed() || i > 0) && knot.inTangent.squaredNorm() > 0.0f)
+        shown.push_back({i, false});
+      if ((bezier.closed() || i < last) && knot.outTangent.squaredNorm() > 0.0f)
+        shown.push_back({i, true});
+    }
+    return shown;
   }
 };
 
@@ -79,14 +139,16 @@ std::vector<PhVector2f> PhPathEditLayerComponent::controlPoints() const {
   return comp ? comp->vectorShape().points() : std::vector<PhVector2f>{};
 }
 PhCursorShape PhPathEditLayerComponent::desiredCursor() const {
-  return (_impl->hotIndex >= 0 || _impl->dragging || _impl->hoverInside)
+  return (_impl->hotIndex >= 0 || _impl->hotHandle.knot >= 0 ||
+          _impl->dragging || _impl->hoverInside)
              ? PhCursorShape::Move
              : PhCursorShape::Default;
 }
 
 void PhPathEditLayerComponent::onStop() {
-  _impl->lineBatch.invalidate();
-  _impl->handleBatch.invalidate();
+  _impl->outlineBatch.invalidate();
+  _impl->stemBatch.invalidate();
+  _impl->pointBatch.invalidate();
 }
 
 PhShapeLayerComponent *PhPathEditLayerComponent::maskComponent() const {
@@ -96,37 +158,35 @@ PhShapeLayerComponent *PhPathEditLayerComponent::maskComponent() const {
                                                                      : nullptr;
 }
 
-int PhPathEditLayerComponent::hitEdge(const PhVector2f &vp,
-                                      PhVector2f &localOut) const {
+int PhPathEditLayerComponent::hitEdge(const PhVector2f &vp, float &at) const {
   auto *comp = maskComponent();
   if (!comp)
     return -1;
-  const std::vector<PhVector2f> pts = comp->vectorShape().points();
-  const size_t n = pts.size();
-  if (n < 2)
-    return -1;
+  const PhSpline2f &outline = comp->vectorShape().outline();
+  const int steps =
+      outline.interpolation() == PhSplineInterpolation::Linear ? 1 : kEdgeSteps;
   int best = -1;
   float bestDist = kEdgeHitPx;
-  // An open outline has no edge from its last point to its first.
-  const size_t edges = comp->vectorShape().closed() ? n : n - 1;
-  for (size_t i = 0; i < edges; ++i) {
-    const PhVector2f a = localToViewport(pts[i]);
-    const PhVector2f b = localToViewport(pts[(i + 1) % n]);
-    const float abx = b.x() - a.x(), aby = b.y() - a.y();
-    const float len2 = abx * abx + aby * aby;
-    float t = 0.0f;
-    if (len2 > 0.0f)
-      t = std::clamp(((vp.x() - a.x()) * abx + (vp.y() - a.y()) * aby) / len2,
-                     0.0f, 1.0f);
-    const float px = a.x() + abx * t, py = a.y() + aby * t;
-    const float d = std::hypot(vp.x() - px, vp.y() - py);
-    if (d < bestDist) {
-      bestDist = d;
-      best = static_cast<int>(i) + 1; // insert after point i
+  for (int i = 0; i < outline.segmentCount(); ++i) {
+    PhVector2f a = localToViewport(outline.evaluateSegment(i, 0.0f));
+    for (int step = 0; step < steps; ++step) {
+      const PhVector2f b = localToViewport(outline.evaluateSegment(
+          i, static_cast<float>(step + 1) / static_cast<float>(steps)));
+      const PhVector2f ab(b - a);
+      const float len2 = ab.squaredNorm();
+      const float t =
+          len2 > 0.0f
+              ? std::clamp(PhVector2f(vp - a).dot(ab) / len2, 0.0f, 1.0f)
+              : 0.0f;
+      const float d = PhVector2f(a + ab * t - vp).norm();
+      if (d < bestDist) {
+        bestDist = d;
+        best = i;
+        at = (static_cast<float>(step) + t) / static_cast<float>(steps);
+      }
+      a = b;
     }
   }
-  if (best >= 0)
-    localOut = viewportToLocal(vp.x(), vp.y());
   return best;
 }
 
@@ -165,6 +225,29 @@ void PhPathEditLayerComponent::commitMask(const PhVectorShape2d &before,
                                                        oldV, newV, mergeKey));
 }
 
+void PhPathEditLayerComponent::updateHot(const PhVector2f &vp) {
+  _impl->hotIndex = hitTest(vp);
+  _impl->hotHandle = {};
+  auto *comp = maskComponent();
+  if (!comp || _impl->selection.empty())
+    return;
+  const PhVectorShape2d bezier = asBezier(comp->vectorShape());
+  // A handle over a point is taken where it is the nearer one.
+  float best = kHandleHitPx;
+  if (_impl->hotIndex >= 0)
+    best =
+        PhVector2f(localToViewport(bezier.point(_impl->hotIndex)) - vp).norm();
+  for (const Handle &handle : _impl->handles(bezier)) {
+    PhSplineKnot2f knot = bezier.outline().knots()[size_t(handle.knot)];
+    const PhVector2f at(knot.position + tangentOf(knot, handle.out));
+    if (const float d = PhVector2f(localToViewport(at) - vp).norm(); d < best) {
+      best = d;
+      _impl->hotHandle = handle;
+      _impl->hotIndex = -1;
+    }
+  }
+}
+
 bool PhPathEditLayerComponent::onMouseButton(const PhMouseButtonEvent &e) {
   if (e.button != PhMouseButtonEvent::Button::Left)
     return false;
@@ -172,29 +255,50 @@ bool PhPathEditLayerComponent::onMouseButton(const PhMouseButtonEvent &e) {
   if (!comp)
     return false;
 
+  const PhVector2f mouse(e.x, e.y);
   if (e.action == PhMouseButtonEvent::Action::Press) {
-    const int hit = hitTest({e.x, e.y});
+    _impl->dropGonePoints(comp->vectorShape().pointCount());
+    _impl->pressInserted = false;
+    updateHot(mouse);
+    const int hit = _impl->hotIndex;
     const bool ctrl = e.modifiers & PhModCtrl;
+
+    const auto beginDrag = [&](int anchor) {
+      _impl->dragging = true;
+      _impl->dragMoved = false;
+      _impl->dragAnchor = anchor;
+      _impl->dragHandle = {};
+      _impl->pressCollapseIndex = -1;
+      _impl->pressViewport = mouse;
+      _impl->dragStartMask = comp->vectorShape();
+      _impl->undoMask = _impl->dragStartMask;
+      _impl->dragStartMouseLocal = viewportToLocal(e.x, e.y);
+      _impl->dragStartPoints.clear();
+      for (int idx : _impl->selection)
+        _impl->dragStartPoints.push_back(_impl->dragStartMask.point(idx));
+    };
+
+    if (_impl->hotHandle.knot >= 0 && !ctrl) {
+      beginDrag(_impl->hotHandle.knot);
+      _impl->dragHandle = _impl->hotHandle;
+      return true;
+    }
 
     if (hit < 0) {
       // Not on a point: insert one on a nearby edge, else clear & pass through.
-      PhVector2f localPt;
-      const int insertAt = hitEdge({e.x, e.y}, localPt);
-      if (insertAt >= 0) {
+      float at = 0.0f;
+      if (const int edge = hitEdge(mouse, at); edge >= 0) {
         const PhVectorShape2d before = comp->vectorShape();
         PhVectorShape2d m = before;
-        m.insertPoint(insertAt, localPt);
-        comp->setVectorShape(m);
-        commitMask(before); // "add point" undo step
-        _impl->selection = {insertAt};
-        _impl->dragAnchor = insertAt;
-        _impl->dragging = true;
-        _impl->dragMoved = true; // new point follows the cursor immediately
-        _impl->pressCollapseIndex = -1;
-        _impl->pressViewport = {e.x, e.y};
-        _impl->dragStartMask = comp->vectorShape();
-        _impl->dragStartMouseLocal = viewportToLocal(e.x, e.y);
-        _impl->dragStartPoints = {comp->vectorShape().point(insertAt)};
+        PhSpline2f outline = m.outline();
+        outline.splitSegment(edge, at);
+        m.setOutline(std::move(outline));
+        comp->setVectorShape(std::move(m));
+        _impl->selection = {edge + 1};
+        beginDrag(edge + 1);
+        // The point and where it is dragged to are one step.
+        _impl->undoMask = before;
+        _impl->pressInserted = true;
         return true;
       }
       // Inside the polygon: select every point and drag the whole shape.
@@ -203,14 +307,7 @@ bool PhPathEditLayerComponent::onMouseButton(const PhMouseButtonEvent &e) {
         _impl->selection.clear();
         for (int i = 0; i < n; ++i)
           _impl->selection.push_back(i);
-        _impl->dragAnchor = 0;
-        _impl->dragging = true;
-        _impl->dragMoved = false;
-        _impl->pressCollapseIndex = -1;
-        _impl->pressViewport = {e.x, e.y};
-        _impl->dragStartMask = comp->vectorShape();
-        _impl->dragStartMouseLocal = viewportToLocal(e.x, e.y);
-        _impl->dragStartPoints = comp->vectorShape().points();
+        beginDrag(0);
         return true;
       }
       if (!ctrl)
@@ -227,33 +324,25 @@ bool PhPathEditLayerComponent::onMouseButton(const PhMouseButtonEvent &e) {
       return true;
     }
 
-    if (!_impl->isSelected(hit)) {
+    const bool selected = _impl->isSelected(hit);
+    if (!selected)
       _impl->selection = {hit};
-      _impl->pressCollapseIndex = -1;
-    } else {
-      // Keep the click-to-collapse dead zone only for a real multi-selection;
-      // re-grabbing a single point should move it right away.
-      _impl->pressCollapseIndex = _impl->selection.size() > 1 ? hit : -1;
-    }
-    _impl->dragAnchor = hit;
-    _impl->dragging = true;
+    beginDrag(hit);
+    // Keep the click-to-collapse dead zone only for a real multi-selection;
+    // re-grabbing a single point should move it right away.
+    if (selected && _impl->selection.size() > 1)
+      _impl->pressCollapseIndex = hit;
     // A direct single-point grab enters move mode immediately (no dead zone);
     // a multi-selection member waits so a plain click can collapse to it.
     _impl->dragMoved = _impl->pressCollapseIndex < 0;
-    _impl->pressViewport = {e.x, e.y};
-    _impl->dragStartMask = comp->vectorShape();
-    _impl->dragStartMouseLocal = viewportToLocal(e.x, e.y);
-    _impl->dragStartPoints.clear();
-    const auto pts = comp->vectorShape().points();
-    for (int idx : _impl->selection)
-      _impl->dragStartPoints.push_back(pts[idx]);
     return true;
   }
 
   if (e.action == PhMouseButtonEvent::Action::Release && _impl->dragging) {
     _impl->dragging = false;
-    if (_impl->dragMoved)
-      commitMask(_impl->dragStartMask);
+    _impl->dragHandle = {};
+    if (_impl->dragMoved || _impl->pressInserted)
+      commitMask(_impl->undoMask);
     else if (_impl->pressCollapseIndex >= 0)
       _impl->selection = {_impl->pressCollapseIndex};
     _impl->pressCollapseIndex = -1;
@@ -262,16 +351,69 @@ bool PhPathEditLayerComponent::onMouseButton(const PhMouseButtonEvent &e) {
   return false;
 }
 
+bool PhPathEditLayerComponent::onDoubleClick(const PhVector2f &viewportMouse) {
+  auto *comp = maskComponent();
+  const int hit = hitTest(viewportMouse);
+  if (!comp || hit < 0)
+    return false;
+  // One that the first of the two clicks has made stays as it was made.
+  if (_impl->pressInserted)
+    return true;
+  const PhVectorShape2d before = comp->vectorShape();
+  PhVectorShape2d m = before;
+  PhSpline2f outline = m.outline();
+  outline.setSmooth(hit, !outline.isSmooth(hit));
+  m.setOutline(std::move(outline));
+  comp->setVectorShape(std::move(m));
+  commitMask(before);
+  _impl->selection = {hit};
+  updateHot(viewportMouse);
+  return true;
+}
+
+void PhPathEditLayerComponent::dragHandle(const PhVector2f &localDelta,
+                                          bool alone) {
+  auto *comp = maskComponent();
+  PhVectorShape2d m = asBezier(_impl->dragStartMask);
+  const Handle handle = _impl->dragHandle;
+  auto knots = m.knots();
+  if (!comp || handle.knot < 0 || size_t(handle.knot) >= knots.size())
+    return;
+  PhSplineKnot2f &knot = knots[static_cast<size_t>(handle.knot)];
+  PhVector2f &pulled = tangentOf(knot, handle.out);
+  PhVector2f &other = tangentOf(knot, !handle.out);
+  const bool smooth = m.outline().isSmooth(handle.knot);
+  pulled += localDelta;
+  if (smooth && !alone) {
+    // Opposite as it is seen, and as long as it was: a layer is seldom as wide
+    // as it is high.
+    const PhVector2f from = localToWorld(knot.position);
+    const PhVector2f along(localToWorld(knot.position + pulled) - from);
+    const float length =
+        PhVector2f(localToWorld(knot.position + other) - from).norm();
+    if (const float has = along.norm(); has > 0.0f)
+      other = worldVectorToLocal(along * (-length / has));
+  }
+  m.setKnots(std::move(knots));
+  comp->setVectorShape(std::move(m));
+}
+
 bool PhPathEditLayerComponent::onMouseMove(const PhMouseMoveEvent &e) {
   auto *comp = maskComponent();
   if (!comp)
     return false;
 
   if (!_impl->dragging) {
-    _impl->hotIndex = hitTest({e.x, e.y});
-    _impl->hoverInside =
-        _impl->hotIndex < 0 && containsLocal(viewportToLocal(e.x, e.y));
+    updateHot({e.x, e.y});
+    _impl->hoverInside = _impl->hotIndex < 0 && _impl->hotHandle.knot < 0 &&
+                         containsLocal(viewportToLocal(e.x, e.y));
     return false;
+  }
+  if (_impl->dragHandle.knot >= 0) {
+    _impl->dragMoved = true;
+    dragHandle(viewportToLocal(e.x, e.y) - _impl->dragStartMouseLocal,
+               e.modifiers & PhModAlt);
+    return true;
   }
   if (_impl->dragAnchor < 0 || _impl->selection.empty())
     return false;
@@ -309,6 +451,8 @@ bool PhPathEditLayerComponent::onMouseMove(const PhMouseMoveEvent &e) {
 
 void PhPathEditLayerComponent::nudgeSelection(float worldDx, float worldDy) {
   auto *comp = maskComponent();
+  if (comp)
+    _impl->dropGonePoints(comp->vectorShape().pointCount());
   if (!comp || _impl->selection.empty())
     return;
   const PhVectorShape2d before = comp->vectorShape();
@@ -333,6 +477,7 @@ void PhPathEditLayerComponent::removeSelection() {
   comp->setVectorShape(m);
   _impl->selection.clear();
   _impl->hotIndex = -1;
+  _impl->hotHandle = {};
   commitMask(before);
 }
 
@@ -351,38 +496,60 @@ void PhPathEditLayerComponent::renderOverlay(PhGpuCommandBuffer &cb,
     return;
 
   const PhMatrix4f viewProjection = ortho * node->renderMatrix();
-  _impl->lineBatch.setDepthFormat(PhGpuTextureFormat::Unknown);
-  _impl->handleBatch.setDepthFormat(PhGpuTextureFormat::Unknown);
+  for (auto *batch :
+       {&_impl->outlineBatch, &_impl->stemBatch, &_impl->pointBatch})
+    batch->setDepthFormat(PhGpuTextureFormat::Unknown);
 
-  // Outline (sampled so curved interpolations show their real shape).
-  const std::vector<PhVector2f> contour = comp->vectorShape().contour();
-  auto &lines = _impl->lineBatch;
-  lines.clear();
-  if (contour.size() >= 2) {
-    std::vector<PhVector3f> pts;
-    pts.reserve(contour.size());
-    for (const auto &p : contour)
-      pts.push_back({p.x(), p.y(), 0.0f});
-    lines.addPolyline(pts.data(), pts.size(), kLineWidthPx, kLineColor,
-                      comp->vectorShape().closed());
+  // The outline as it is drawn, however close the view is.
+  const PhMatrix4f &toWorld = node->renderMatrix();
+  const PhVectorTransform world{toWorld(0, 0), toWorld(1, 0), toWorld(0, 1),
+                                toWorld(1, 1), toWorld(0, 3), toWorld(1, 3)};
+  const auto toPoint = [](const PhVector2f &p) {
+    return PhVector3f(p.x(), p.y(), 0.0f);
+  };
+  auto &outline = _impl->outlineBatch;
+  outline.clear();
+  std::vector<PhVector3f> pts;
+  for (const auto &line : comp->vectorShape().path().lines(
+           world, kOutlineTolerancePx / std::max(s->viewZoom(), 1e-4f))) {
+    pts.clear();
+    for (const auto &p : line.points)
+      pts.push_back(toPoint(p));
+    if (pts.size() >= 2)
+      outline.addPolyline(pts.data(), pts.size(), kLineWidthPx, kLineColor,
+                          line.closed);
   }
 
-  // Control-point handles.
-  auto &handles = _impl->handleBatch;
-  handles.clear();
-  const std::vector<PhVector2f> ctrl = comp->vectorShape().points();
-  for (size_t i = 0; i < ctrl.size(); ++i) {
+  // Points, and the handles of the selected ones on their stems.
+  auto &stems = _impl->stemBatch;
+  auto &points = _impl->pointBatch;
+  stems.clear();
+  points.clear();
+  const PhVectorShape2d bezier = asBezier(comp->vectorShape());
+  const auto &knots = bezier.outline().knots();
+  for (const Handle &handle : _impl->handles(bezier)) {
+    PhSplineKnot2f knot = knots[static_cast<size_t>(handle.knot)];
+    const PhVector2f at(knot.position + tangentOf(knot, handle.out));
+    const bool hot =
+        handle == (_impl->dragging ? _impl->dragHandle : _impl->hotHandle);
+    stems.addLine(toPoint(knot.position), toPoint(at), kHandleLinePx,
+                  kHandleSelectedColor);
+    points.addPoint(toPoint(at), kHandlePx,
+                    hot ? kHandleHotColor : kHandleSelectedColor);
+  }
+  for (size_t i = 0; i < knots.size(); ++i) {
     const int idx = static_cast<int>(i);
     PhColor color = kHandleColor;
     if (_impl->isSelected(idx))
       color = kHandleSelectedColor;
     else if (idx == _impl->hotIndex)
       color = kHandleHotColor;
-    handles.addPoint({ctrl[i].x(), ctrl[i].y(), 0.0f}, kHandlePx, color);
+    points.addPoint(toPoint(knots[i].position), kPointPx, color);
   }
 
-  lines.flush(cb, viewProjection, vpW, vpH);
-  handles.flush(cb, viewProjection, vpW, vpH);
+  outline.flush(cb, ortho, vpW, vpH);
+  stems.flush(cb, viewProjection, vpW, vpH);
+  points.flush(cb, viewProjection, vpW, vpH);
 }
 
 PH_REGISTRATION {

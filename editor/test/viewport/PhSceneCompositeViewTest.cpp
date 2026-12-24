@@ -15,6 +15,7 @@
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QGuiApplication>
+#include <QMouseEvent>
 #include <chrono>
 #include <thread>
 
@@ -110,6 +111,56 @@ TEST_P(PhSceneCompositeViewTest, SelectedLayerTracksEditableComponentChanges) {
 INSTANTIATE_TEST_SUITE_P(RuntimeAndShapeModes, PhSceneCompositeViewTest,
                          ::testing::Combine(::testing::Bool(),
                                             ::testing::Bool()));
+
+// Two clicks on a point of the path being edited are the path's: here they make
+// its corner round.
+TEST(PhSceneCompositeViewEditTest, ADoubleClickReachesTheShapeEditor) {
+  auto scene = std::make_shared<PhSceneComposite>();
+  auto *node = scene->rootLayer()->createChild("Path");
+  node->setSize({200.0f, 100.0f});
+  auto shape = std::make_shared<PhShapeLayerComponent>();
+  shape->setKind(PhShapeLayerComponent::Kind::Path);
+  shape->setVectorShape(PhVectorShape2d()); // corners at 0.2 and 0.8
+  node->addComponent(shape);
+  const std::string nodeId = node->id();
+  auto runtime = std::make_shared<PhSceneRuntime>(scene);
+  PhSelectionModel selection;
+  PhSceneCompositeView view;
+  view.setSize({400.0, 300.0});
+  view.setSceneId(scene->id());
+  view.setRuntime(runtime);
+  view.setSelectionModel(&selection);
+  selection.selectObjectId(PhSelectionModel::Kind::Node, nodeId, scene->id());
+  EXPECT_TRUE(waitUntil([&] { return view.selectionEditable(); }));
+
+  // The one at 0.2 each way, the layer in the middle of the view.
+  const QPointF corner(140.0, 180.0);
+  runtime->runTaskSync([&](PhScene &) {
+    scene->setViewportSize(400, 300);
+    scene->setViewZoom(1.0f);
+    scene->setViewOffset(0.0f, 0.0f);
+  });
+  const auto doubleClick = [&] {
+    QMouseEvent event(QEvent::MouseButtonDblClick, corner, corner,
+                      Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(&view, &event);
+    runtime->runTaskSync([](PhScene &) {});
+  };
+  doubleClick();
+  EXPECT_EQ(shape->interpolation(), PhSplineInterpolation::Linear)
+      << "selecting, not editing";
+  view.setToolMode(PhSceneCompositeView::Edit);
+  runtime->runTaskSync([](PhScene &) {});
+  QCoreApplication::processEvents(); // brings the view its editor
+  doubleClick();
+  EXPECT_EQ(shape->interpolation(), PhSplineInterpolation::Bezier);
+  EXPECT_TRUE(shape->vectorShape().outline().isSmooth(0));
+  EXPECT_EQ(view.toolMode(), PhSceneCompositeView::Edit);
+
+  selection.clear();
+  runtime->flush();
+  view.clearScene();
+}
 
 class PhSceneCompositeViewCropTest : public ::testing::TestWithParam<bool> {};
 

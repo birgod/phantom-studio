@@ -74,6 +74,76 @@ TEST(PhSplineTest, InterpolationSwitchPreservesShape) {
   }
 }
 
+// Every curve can be given handles without a change to where it goes.
+TEST(PhSplineTest, ToBezierPreservesEveryShape) {
+  for (const bool closed : {false, true})
+    for (auto interp :
+         {PhSplineInterpolation::Bezier, PhSplineInterpolation::CatmullRom,
+          PhSplineInterpolation::Monotone}) {
+      PhSpline2f s = makeSpline(interp);
+      s.setClosed(closed);
+      PhSpline2f bezier = s;
+      bezier.toBezier();
+      EXPECT_EQ(bezier.interpolation(), PhSplineInterpolation::Bezier);
+      for (int i = 0; i <= 40; ++i) {
+        const float t = static_cast<float>(i) / 40.0f;
+        expectVecNear(bezier.evaluate(t), s.evaluate(t), 1e-3f);
+      }
+    }
+  // Straight ones are, and without the handles they may have had before.
+  PhSpline2f s = makeSpline(PhSplineInterpolation::Bezier);
+  s.setSmooth(1, true);
+  s.setInterpolation(PhSplineInterpolation::Linear);
+  s.toBezier();
+  for (const auto &knot : s.knots()) {
+    expectVecNear(knot.inTangent, PhVector2f(0.0f, 0.0f));
+    expectVecNear(knot.outTangent, PhVector2f(0.0f, 0.0f));
+  }
+}
+
+TEST(PhSplineTest, ASplitSegmentGoesWhereItWent) {
+  PhSpline2f s = makeSpline(PhSplineInterpolation::CatmullRom);
+  s.setClosed(true);
+  s.toBezier();
+  const float cut = 0.3f;
+  for (int seg = 0; seg < s.segmentCount(); ++seg) {
+    PhSpline2f split = s;
+    split.splitSegment(seg, cut);
+    ASSERT_EQ(split.knotCount(), s.knotCount() + 1);
+    EXPECT_TRUE(split.isSmooth(seg + 1));
+    for (int i = 0; i <= 10; ++i) {
+      const float t = static_cast<float>(i) / 10.0f;
+      expectVecNear(split.evaluateSegment(seg, t),
+                    s.evaluateSegment(seg, t * cut), 1e-3f);
+      expectVecNear(split.evaluateSegment(seg + 1, t),
+                    s.evaluateSegment(seg, cut + t * (1.0f - cut)), 1e-3f);
+    }
+  }
+  s.splitSegment(-1, 0.5f);
+  s.splitSegment(4, 0.5f);
+  EXPECT_EQ(s.knotCount(), 4u) << "no such segments";
+
+  // A straight one becomes two, not curves that look like them.
+  PhSpline2f straight = makeSpline(PhSplineInterpolation::Linear);
+  straight.toBezier();
+  straight.splitSegment(0, 0.5f);
+  expectVecNear(straight.knots()[1].position, PhVector2f(0.5f, 1.0f));
+  EXPECT_EQ(straight.knots()[1].outTangent.norm(), 0.0f);
+}
+
+TEST(PhSplineTest, AKnotIsSmoothOrACorner) {
+  PhSpline2f s = makeSpline(PhSplineInterpolation::Linear);
+  EXPECT_FALSE(s.isSmooth(1));
+  s.setSmooth(1, true);
+  EXPECT_EQ(s.interpolation(), PhSplineInterpolation::Bezier);
+  EXPECT_TRUE(s.isSmooth(1));
+  EXPECT_FALSE(s.isSmooth(2)) << "only the one";
+  s.setSmooth(1, false);
+  EXPECT_FALSE(s.isSmooth(1));
+  EXPECT_FALSE(s.isSmooth(-1));
+  EXPECT_FALSE(s.isSmooth(9));
+}
+
 // Monotone cubic must not overshoot: on monotonically increasing data the
 // interpolated curve stays monotone (no wiggle), unlike Catmull-Rom.
 TEST(PhSplineTest, MonotoneNoOvershoot) {

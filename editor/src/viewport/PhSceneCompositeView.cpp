@@ -787,6 +787,15 @@ void PhSceneCompositeView::mouseDoubleClickEvent(QMouseEvent *e) {
     setToolMode(Select);
     return;
   }
+  if (_toolMode == Edit && _editComponent) {
+    const PhVector2f mouse(static_cast<float>(e->position().x()),
+                           static_cast<float>(e->position().y()));
+    runSceneTask([editor = _editComponent, mouse](PhScene &) {
+      editor->doubleClick(mouse);
+    });
+    update();
+    return;
+  }
   if (_toolMode != Select || !_selectionCroppable || _selectedObjectId.empty())
     return;
   // Only on the picture itself: a double-click beside it is not about it.

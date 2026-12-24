@@ -90,7 +90,7 @@ signals:
 
 protected:
   // A double-click on a croppable picture crops it, and one while cropping is
-  // done, the way a slide editor has it.
+  // done, the way a slide editor has it. In Edit mode it is the shape editor's.
   void mouseDoubleClickEvent(QMouseEvent *e) override;
   void onViewportResized(uint32_t w, uint32_t h) override;
   void onHoverLeft() override;

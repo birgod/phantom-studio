@@ -664,9 +664,11 @@ PH_REGISTRATION {
       .endEnum()
       .property("shape", &PhShapeLayerComponent::kind,
                 &PhShapeLayerComponent::setKind)
-      .meta(PhMeta::Description,
-            "A Path is edited in the viewport. Made one, a shape keeps its "
-            "outline.")
+      .meta(PhMeta::Description, "A Path is edited in the viewport, where a "
+                                 "double-click makes a corner "
+                                 "round or a round point a corner, and Alt "
+                                 "moves one handle alone. Made "
+                                 "one, a shape keeps its outline.")
       .readOnlyProperty("hasCorners", &PhShapeLayerComponent::hasCorners)
       .meta(PhMeta::EditorVisible, false)
       .readOnlyProperty("hasPoints", &PhShapeLayerComponent::hasPoints)

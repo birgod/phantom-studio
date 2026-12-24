@@ -8,6 +8,7 @@
 
 #include <cstdint>
 #include <span>
+#include <utility>
 #include <vector>
 
 // What closed outlines enclose, and a soft edge outside of it, as a raster:
@@ -57,6 +58,10 @@ public:
   // Polyline subdivisions per spline segment (curved outlines).
   int tessellation() const { return _tessellation; }
   void setTessellation(int t) { _tessellation = t < 1 ? 1 : t; }
+
+  // The curve itself: where along it a place is, and its handles.
+  const PhSpline2f &outline() const { return _outline; }
+  void setOutline(PhSpline2f outline) { _outline = std::move(outline); }
 
   // Outline control points, in local space.
   std::vector<PhVector2f> points() const;
