@@ -11,6 +11,7 @@
 #include <asset/PhAssetServer.hpp>
 #include <asset/PhAssetTypeDesc.hpp>
 #include <asset/preview/PhPreviewServer.hpp>
+#include <codec/PhCodecs.hpp>
 #include <os/PhFile.hpp>
 #include <os/PhFilePath.hpp>
 #include <plugin/PhPluginServer.hpp>
@@ -326,6 +327,7 @@ void PhAssetBrowserModel::setRootPath(const QString &path) {
   if (_rootPath == path)
     return;
   _rootPath = path;
+  _converted.clear(); // what is made of a file is kept in the project
   QDir().mkpath(path);
   emit rootPathChanged();
   refresh();
@@ -751,7 +753,14 @@ void PhAssetBrowserModel::buildTree(AssetNode *node) {
         // A container browses as a folder of its published subresources.
         if (PhAssetTypes::describe(asset->typeName).isContainer) {
           child->isDirectory = true;
-          if (_as && _rs) {
+          const QString source =
+              QString::fromStdString(PhAssetServer::resolveSource(*asset));
+          if (_as && _rs && !_rs->isCreated(asset->id) &&
+              needsConversion(source)) {
+            // Listed empty until then.
+            if (!_converting.contains(source))
+              convertInBackground(source, [this] { refresh(); });
+          } else if (_as && _rs) {
             _as->openAsset(fi.absoluteFilePath().toStdString());
             child->isLoaded = _rs->isCreated(asset->id);
             buildSceneContainerChildren(child.get(), asset->id);
@@ -994,6 +1003,70 @@ bool PhAssetBrowserModel::importSources(const ImportSources &sources,
     return false;
   }
   const QString dir = _currentNode->absolutePath;
+  ImportSources ready;
+  bool waits = false;
+  for (const auto &source : sources) {
+    const QString file = normalizeUrl(source.first);
+    if (!needsConversion(file)) {
+      ready.push_back(source);
+      continue;
+    }
+    waits = true;
+    convertInBackground(file, [this, dir, source, clash] {
+      // Unless the folder went meanwhile, or the project with it.
+      if (findNode(dir))
+        importSourcesTo(dir, {source}, clash);
+    });
+  }
+  return ready.empty() ? waits : importSourcesTo(dir, ready, clash);
+}
+
+bool PhAssetBrowserModel::needsConversion(const QString &file) const {
+  if (_converting.contains(file))
+    return true;
+  const QFileInfo info(file);
+  if (!info.isFile() ||
+      _converted.value(file, -1) == info.lastModified().toMSecsSinceEpoch())
+    return false;
+  const Ph3dCodecInterface *codec =
+      Ph3dCodecForExtension(info.suffix().toStdString());
+  return codec && codec->needsConversion(file.toStdString());
+}
+
+void PhAssetBrowserModel::convertInBackground(const QString &file,
+                                              std::function<void()> done) {
+  auto &waiting = _converting[file];
+  waiting.push_back(std::move(done));
+  if (waiting.size() > 1)
+    return;
+  const qint64 changed = QFileInfo(file).lastModified().toMSecsSinceEpoch();
+  auto finished = [self = QPointer<PhAssetBrowserModel>(this), file, changed,
+                   root = _rootPath] {
+    if (!self)
+      return;
+    if (self->_rootPath == root)
+      self->_converted[file] = changed;
+    for (const auto &each : self->_converting.take(file))
+      each();
+  };
+  PhEngine &engine = PhEditor::engine();
+  engine.getSubsystem<PhResourceServer>().runInBackground(
+      [&engine, path = file.toStdString(), finished = std::move(finished)] {
+        // For what the codec keeps of it; whoever opens the file reads that.
+        const std::string extension =
+            PhFilePath::toUtf8(PhFilePath::fromUtf8(path).extension());
+        if (const Ph3dCodecInterface *codec =
+                Ph3dCodecForExtension(extension)) {
+          Ph3dDecodeResult result;
+          codec->decode(path, result);
+        }
+        engine.post(finished);
+      });
+}
+
+bool PhAssetBrowserModel::importSourcesTo(const QString &dir,
+                                          const ImportSources &sources,
+                                          PhImportClash clash) {
   const auto wouldReplace = [&](const QString &url, PhAssetMode mode) {
     return _as->importWouldReplace(normalizeUrl(url).toStdString(),
                                    dir.toStdString(), mode);
@@ -1029,9 +1102,12 @@ bool PhAssetBrowserModel::importSources(const ImportSources &sources,
       continue;
     }
     // Open the produced assets so their resources (and any subresources) are
-    // live; a folder import reveals the folder itself.
+    // live; a folder import reveals the folder itself. What a folder held that
+    // is slow to read, the refresh below has converted first.
     for (const auto &imported : result.assets)
-      _as->openAsset(imported.assetPath);
+      if (!needsConversion(QString::fromStdString(
+              PhAssetServer::resolveSource(imported.asset))))
+        _as->openAsset(imported.assetPath);
     // Always straight under `dir`, spelled the way the tree spells it.
     landed << QDir(dir).filePath(
         result.path.empty()
@@ -1197,7 +1273,21 @@ void PhAssetBrowserModel::importInto(const QStringList &sourceUrls,
 }
 
 bool PhAssetBrowserModel::reimport(const QString &assetPath) {
-  if (!_as || !_as->reimport(assetPath.toStdString()))
+  if (!_as)
+    return false;
+  if (const PhAsset *asset = _as->findByPath(assetPath.toStdString())) {
+    const QString source =
+        QString::fromStdString(PhAssetServer::resolveSource(*asset));
+    if (needsConversion(source)) {
+      convertInBackground(source, [this, assetPath] {
+        // Unless it was deleted meanwhile, or the project closed.
+        if (findNode(assetPath))
+          reimport(assetPath);
+      });
+      return true;
+    }
+  }
+  if (!_as->reimport(assetPath.toStdString()))
     return false;
   _as->openAsset(assetPath.toStdString());
   refresh();
@@ -1863,12 +1953,18 @@ void PhAssetBrowserModel::showPasted(const QString &dir,
 }
 
 void PhAssetBrowserModel::importFileInteractive() {
+  const QString images =
+      QStringLiteral("*.png *.jpg *.jpeg *.bmp *.tga *.exr *.hdr");
+  // What there is a codec for, a plugin's included.
+  QStringList models;
+  for (const std::string &extension : PhCodecExtensions("Ph3dCodecInterface"))
+    models << "*." + QString::fromStdString(extension);
   const QStringList files = PhEditor::instance().openFiles(
       tr("Import Asset"),
-      tr("All supported (*.png *.jpg *.jpeg *.bmp *.tga *.exr *.hdr *.glb "
-         "*.gltf *.fbx *.obj);;Images (*.png *.jpg *.jpeg *.bmp *.tga *.exr "
-         "*.hdr);;3D Models (*.glb "
-         "*.gltf *.fbx *.obj)"));
+      QStringList{tr("All supported (%1)").arg(images + " " + models.join(" ")),
+                  tr("Images (%1)").arg(images),
+                  tr("3D Models (%1)").arg(models.join(" "))}
+          .join(";;"));
   if (files.isEmpty())
     return;
   QStringList urls;

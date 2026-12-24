@@ -350,4 +350,12 @@ public:
   // a file's own handedness.
   virtual bool decode(const std::string &filepath, Ph3dDecodeResult &out,
                       const Ph3dDecodeParams &params = {}) const = 0;
+
+  // Whether decode() would now keep whoever waits for it waiting (a CAD file
+  // takes a minute), and would not the next time: the codec keeps what it made
+  // of the file. Who has a person waiting then decodes once in the background
+  // first.
+  virtual bool needsConversion(const std::string & /*filepath*/) const {
+    return false;
+  }
 };

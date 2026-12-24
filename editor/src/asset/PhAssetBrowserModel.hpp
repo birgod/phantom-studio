@@ -4,7 +4,9 @@
 #include <asset/PhAsset.hpp>
 
 #include <QAbstractListModel>
+#include <QHash>
 #include <QString>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -190,6 +192,8 @@ public:
   bool importSources(const ImportSources &sources);
   // The same with the answer given. Replace is for what was there before:
   // of two files in the set with one name, the second is kept beside the first.
+  // A file that takes long to read (a CAD file, Ph3dCodecInterface::
+  // needsConversion) comes in by itself once it has been, in the background.
   bool importSources(const ImportSources &sources, PhImportClash clash);
   Q_INVOKABLE bool importAsReference(const QString &sourceUrl);
   Q_INVOKABLE bool importAsCopy(const QString &sourceUrl);
@@ -396,6 +400,14 @@ private:
   // A paste or duplicate made `made` (the last one landing in `dir`): show
   // them, selected.
   void showPasted(const QString &dir, const QStringList &made);
+  bool importSourcesTo(const QString &dir, const ImportSources &sources,
+                       PhImportClash clash);
+  // Whether reading `file` would hold the window up now: being converted in the
+  // background, or in need of it. Asked once for each state of a file, so one
+  // that cannot be converted is opened like any other and says why.
+  bool needsConversion(const QString &file) const;
+  // Converts it there unless that is under way; `done` comes on this thread.
+  void convertInBackground(const QString &file, std::function<void()> done);
 
   static constexpr int kThumbnailSize = 128;
 
@@ -413,4 +425,8 @@ private:
   bool _sortAscending = true;
   QStringList _cutPaths;
   QStringList _modifiedPaths;
+  // What waits for each file being converted, and when the files that have been
+  // were last changed (ms).
+  QHash<QString, std::vector<std::function<void()>>> _converting;
+  QHash<QString, qint64> _converted;
 };

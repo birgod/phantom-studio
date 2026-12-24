@@ -1,0 +1,17 @@
+[plugin]
+id = "OpenCASCADE"
+name = "STEP Import (Open CASCADE)"
+version = "0.2.0"
+module = "OpenCASCADE"
+api = "1"
+author = "birgod.com and Phantom Studio contributors"
+description = "STEP files (.step, .stp) from CAD as 3D models, with their assembly, names and colours, via Open CASCADE Technology."
+category = "Data"
+
+[build]
+ci = "changed"
+
+[export]
+# The meshes made of the project's STEP files: a large one takes a minute to
+# convert, which the export then need not do where it runs.
+project_files = [".phantom/step"]

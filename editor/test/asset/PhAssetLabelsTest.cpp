@@ -20,12 +20,15 @@
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
+#include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <memory>
 #include <set>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -154,6 +157,94 @@ TEST_F(PhAssetLabelsTest, WrongSameStemAssetDoesNotHideImportableSource) {
   if (ownImporter)
     PhFileImporters3d().remove("test-xml");
   assets->unloadAsset(assetPath.string());
+}
+
+// A CAD file takes a minute to read. The browser reads every model it lists, on
+// the main thread, so such a file is converted in the background first: when
+// it is imported, and when a project is opened that has it but not yet what
+// was made of it.
+TEST_F(PhAssetLabelsTest, AModelSlowToReadIsConvertedInTheBackground) {
+  class SlowCodec : public Ph3dCodecInterface {
+  public:
+    const char *name() const override { return "test-slow"; }
+    const std::vector<std::string> &extensions() const override {
+      static const std::vector<std::string> extensions{"obj"};
+      return extensions;
+    }
+    bool decode(const std::string &, Ph3dDecodeResult &out,
+                const Ph3dDecodeParams &) const override {
+      const bool isHere = std::this_thread::get_id() == window;
+      if (!isConverted && isHere)
+        ++blocked;
+      if (!isConverted && !isHere)
+        ++conversions;
+      isConverted = true;
+      Ph3dDecodeNode node;
+      node.name = "Part";
+      out.nodes.push_back(node);
+      return true;
+    }
+    bool needsConversion(const std::string &) const override {
+      return !isConverted;
+    }
+    const std::thread::id window = std::this_thread::get_id();
+    mutable std::atomic<bool> isConverted = false;
+    mutable std::atomic<int> blocked = 0;
+    mutable std::atomic<int> conversions = 0;
+  };
+
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  const QString root = dir.filePath("project");
+  std::filesystem::create_directories(root.toStdString());
+  const QString source = dir.filePath("Arm.obj");
+  std::ofstream(source.toStdString()) << "x";
+
+  auto &engine = PhEngine::instance();
+  auto *assets = engine.findSubsystem<PhAssetServer>();
+  auto *resources = engine.findSubsystem<PhResourceServer>();
+  ASSERT_NE(assets, nullptr);
+  ASSERT_NE(resources, nullptr);
+  const auto codec = std::make_shared<SlowCodec>();
+  Ph3dCodecs().add(codec);
+  model.setAssetServer(assets);
+  model.setResourceServer(resources);
+  model.setRootPath(root);
+
+  EXPECT_TRUE(model.importAsReference(source));
+  EXPECT_FALSE(model.hasPath(root + "/Arm.asset")) << "not waited for";
+  EXPECT_TRUE(QTest::qWaitFor([&] {
+    engine.update();
+    return model.hasPath(root + "/Arm.asset");
+  }));
+  EXPECT_EQ(codec->conversions, 1);
+  EXPECT_EQ(codec->blocked, 0);
+
+  // As when the project is opened somewhere what was made of it is not.
+  const PhAsset *asset =
+      assets->findByPath((root + "/Arm.asset").toStdString());
+  ASSERT_NE(asset, nullptr);
+  resources->destroy(asset->id);
+  assets->unloadAsset((root + "/Arm.asset").toStdString());
+  codec->isConverted = false;
+  codec->conversions = 0;
+  PhAssetBrowserModel other;
+  other.setAssetServer(assets);
+  other.setResourceServer(resources);
+  other.setRootPath(root);
+  EXPECT_TRUE(other.hasPath(root + "/Arm.asset"));
+  other.refresh();
+  EXPECT_TRUE(QTest::qWaitFor([&] {
+    engine.update();
+    return codec->isConverted.load();
+  }));
+  EXPECT_TRUE(resources->waitForLoads(std::chrono::seconds(5)));
+  engine.update();
+  EXPECT_EQ(codec->conversions, 1);
+  EXPECT_EQ(codec->blocked, 0);
+
+  assets->unloadAsset((root + "/Arm.asset").toStdString());
+  Ph3dCodecs().remove("test-slow");
 }
 
 // A search that nothing matched took the project's own folder out of the tree

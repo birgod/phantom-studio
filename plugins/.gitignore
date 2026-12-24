@@ -96,6 +96,8 @@
 !PhantomOpen3D/**
 !PhantomOpenAI/
 !PhantomOpenAI/**
+!PhantomOpenCASCADE/
+!PhantomOpenCASCADE/**
 !PhantomOpenCV/
 !PhantomOpenCV/**
 !PhantomOpenXR/
