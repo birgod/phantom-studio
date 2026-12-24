@@ -5,7 +5,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <cmath>
 
 namespace {
@@ -160,7 +159,7 @@ std::vector<std::string> phHomeAssistantEntities(std::string_view text) {
     id.clear();
   };
   for (const char c : PhString::toLower(text))
-    if (c == ',' || std::isspace(static_cast<unsigned char>(c)))
+    if (c == ',' || PhString::isAsciiSpace(c))
       flush();
     else
       id += c;
@@ -194,8 +193,7 @@ PhHomeAssistantAddress phHomeAssistantAddress(std::string_view url) {
   // As copied from a browser it has the page's path behind it.
   text.resize(std::min(text.find_first_of("/?#"), text.size()));
   if (text.empty() || text.find('@') != std::string::npos ||
-      std::ranges::any_of(text,
-                          [](unsigned char c) { return std::isspace(c) != 0; }))
+      std::ranges::any_of(text, PhString::isAsciiSpace))
     return {};
   // "192.168.1.10" alone means where Home Assistant usually is.
   const size_t bracket = text.rfind(']');
