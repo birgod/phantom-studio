@@ -1828,6 +1828,9 @@ type Graph.ProcessNode : AsyncGraphNode
   property workingDirectory: string
 type Graph.ProviderChatModelNode : ChatModelNode
 type Graph.ProviderEmbedderNode : EmbedderNode
+type Graph.PublishValuesNode : MergeChannelsNode
+  constructor()
+  property device: Ref<GraphValuesResource>
 type Graph.PwmWriteNode : PinNode
   constructor()
   method pwmPinOptions() -> string
@@ -2653,6 +2656,10 @@ type Graph.ValueDelayNode : GraphNode
 type Graph.ValueNode : GraphNode
   constructor()
   property value: double
+type Graph.ValuesSensorNode : SensorNode
+  constructor()
+  property outputNames: string
+  property status: Diagnostic [readonly]
 type Graph.Vec2Node : GraphNode
   constructor()
 type Graph.Vec3Node : GraphNode
@@ -3731,6 +3738,8 @@ type Resource.GraphModelResource : Resource
 type Resource.GraphResource : GraphModelResource
   constructor()
   method newFile(variant: string) -> string [static] [internal]
+type Resource.GraphValuesResource : SensorSourceResource
+  constructor()
 type Resource.HandEyeCalibratorResource : BoardCalibratorResource
   constructor()
   method capture() -> bool
@@ -8813,6 +8822,9 @@ node ProcessNode
   output running: bool
   output status: string
   output timedOut: bool
+node PublishValuesNode
+  input value: channels
+  output out: channels
 node PwmWriteNode
   input duty: number
   output duty: number
@@ -9711,6 +9723,10 @@ node ValueDelayNode
   output out: any
 node ValueNode
   output out: number
+node ValuesSensorNode
+  output received: exec
+  output timestamp: number
+  output values: channels
 node Vec2Node
   input x: number
   input y: number

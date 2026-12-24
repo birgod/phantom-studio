@@ -34,6 +34,18 @@ set_target_properties(PhSensorRecordingTest PROPERTIES
 
 ph_gtest_discover_tests(PhSensorRecordingTest)
 
+add_executable(PhGraphValuesTest ${CMAKE_CURRENT_SOURCE_DIR}/PhGraphValuesTest.cpp)
+
+target_link_libraries(PhGraphValuesTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhGraphValuesTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhGraphValuesTest)
+
 add_executable(PhTimecodeNodesTest ${CMAKE_CURRENT_SOURCE_DIR}/PhTimecodeNodesTest.cpp)
 
 target_link_libraries(PhTimecodeNodesTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
