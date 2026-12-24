@@ -44,20 +44,23 @@ void PhAnimationChannel::removeKey(size_t index) {
 }
 
 double PhAnimationChannel::autoSlope(size_t i) const {
-  const size_t n = _keys.size();
-  if (n < 2)
+  const auto slope = [&](size_t from, size_t to) {
+    const double dt = _keys[to].time - _keys[from].time;
+    return dt > 0.0 ? (_keys[to].value - _keys[from].value) / dt : 0.0;
+  };
+  const size_t last = _keys.size() - 1;
+  if (last == 0)
     return 0.0;
-  // Central finite difference of neighbouring keys; one-sided at the ends.
-  if (i == 0) {
-    const double dt = _keys[1].time - _keys[0].time;
-    return dt > 0.0 ? (_keys[1].value - _keys[0].value) / dt : 0.0;
-  }
-  if (i == n - 1) {
-    const double dt = _keys[n - 1].time - _keys[n - 2].time;
-    return dt > 0.0 ? (_keys[n - 1].value - _keys[n - 2].value) / dt : 0.0;
-  }
-  const double dt = _keys[i + 1].time - _keys[i - 1].time;
-  return dt > 0.0 ? (_keys[i + 1].value - _keys[i - 1].value) / dt : 0.0;
+  if (i == 0 || i == last)
+    return i == 0 ? slope(0, 1) : slope(last - 1, last);
+  const double before = slope(i - 1, i), after = slope(i, i + 1);
+  // Level where it turns back or stays as it is. A cubic no steeper at its ends
+  // than three times the way between them never goes past either (Fritsch and
+  // Carlson).
+  if (before * after <= 0.0)
+    return 0.0;
+  const double most = 3.0 * std::min(std::abs(before), std::abs(after));
+  return std::clamp(slope(i - 1, i + 1), -most, most);
 }
 
 double PhAnimationChannel::evaluate(double time) const {

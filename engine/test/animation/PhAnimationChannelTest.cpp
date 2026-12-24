@@ -1,5 +1,8 @@
 #include <animation/PhAnimationChannel.hpp>
 
+#include <algorithm>
+#include <cmath>
+
 #include <gtest/gtest.h>
 
 TEST(PhAnimationChannelTest, EmptyChannelIsZero) {
@@ -56,12 +59,43 @@ TEST(PhAnimationChannelTest, InterpolatorsPassThroughKeys) {
   }
 }
 
-TEST(PhAnimationChannelTest, AutoMonotoneStaysWithinRange) {
+// A light that has gone out would else come on again, or go below none.
+TEST(PhAnimationChannelTest, AutoNeverGoesPastItsKeys) {
   PhAnimationChannel ch;
-  ch.insertKey({0.0, 0.0, PhKeyInterp::Linear});
-  ch.insertKey({1.0, 10.0, PhKeyInterp::Linear});
-  // Linear midpoint is exactly halfway.
-  EXPECT_NEAR(ch.evaluate(0.5), 5.0, 1e-9);
+  ch.setKeys({{0.0, 40.0},
+              {0.25, 14.0},
+              {0.9, 0.0},
+              {3.0, 0.0},
+              {3.1, 9.0},
+              {5.0, 9.5},
+              {8.0, 2.0}});
+  const auto &keys = ch.keys();
+  for (size_t i = 0; i + 1 < keys.size(); ++i) {
+    const auto [low, high] = std::minmax(keys[i].value, keys[i + 1].value);
+    double last = keys[i].value;
+    for (int step = 0; step <= 100; ++step) {
+      const double value =
+          ch.evaluate(std::lerp(keys[i].time, keys[i + 1].time, step / 100.0));
+      EXPECT_GE(value, low - 1e-9) << i << " " << step;
+      EXPECT_LE(value, high + 1e-9) << i << " " << step;
+      // Nor back on the way.
+      EXPECT_GE((value - last) * (keys[i + 1].value - keys[i].value), -1e-9)
+          << i << " " << step;
+      last = value;
+    }
+  }
+}
+
+TEST(PhAnimationChannelTest, AutoGoesOnThroughAKeyWithoutAKink) {
+  PhAnimationChannel ch;
+  ch.setKeys({{0.0, 0.0}, {1.0, 1.0}, {2.0, 3.0}, {3.0, 4.0}});
+  constexpr double kStep = 1e-4;
+  for (const double at : {1.0, 2.0}) {
+    const double before = (ch.evaluate(at) - ch.evaluate(at - kStep)) / kStep;
+    const double after = (ch.evaluate(at + kStep) - ch.evaluate(at)) / kStep;
+    EXPECT_NEAR(before, 1.5, 1e-3);
+    EXPECT_NEAR(after, 1.5, 1e-3);
+  }
 }
 
 TEST(PhAnimationChannelTest, InsertKeepsOrderAndReplaces) {

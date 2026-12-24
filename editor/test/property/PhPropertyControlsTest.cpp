@@ -496,7 +496,8 @@ QtObject {
   for (const auto &[name, interp] : interps) {
     std::vector<PhKeyframe> keys;
     QVariantList rows;
-    const double at[][2] = {{0.1, 0.5}, {0.3, 2.0}, {0.7, -1.0}, {0.9, 0.25}};
+    const double at[][2] = {
+        {0.1, 0.5}, {0.3, 2.0}, {0.7, -1.0}, {0.8, -0.9}, {0.95, 1.5}};
     for (const auto &[time, value] : at) {
       PhKeyframe key(time, value, interp);
       key.inTangent = 3.0 * value;

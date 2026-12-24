@@ -35,7 +35,7 @@ public:
 
 private:
   void sort();
-  // Auto/Catmull slope (value per second) at key index i.
+  // The slope (value per second) Auto has at key index i.
   double autoSlope(size_t i) const;
 
   std::vector<PhKeyframe> _keys; // time ascending

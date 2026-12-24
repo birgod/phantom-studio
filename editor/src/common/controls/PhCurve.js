@@ -6,10 +6,18 @@
 // themselves; the answers are PhAnimationChannel's and PhGradient's.
 
 function autoSlope(keys, i) {
-    var from = keys[Math.max(0, i - 1)]
-    var to = keys[Math.min(keys.length - 1, i + 1)]
-    var dt = to.time - from.time
-    return dt > 0 ? (to.value - from.value) / dt : 0
+    var slope = function(from, to) {
+        var dt = keys[to].time - keys[from].time
+        return dt > 0 ? (keys[to].value - keys[from].value) / dt : 0
+    }
+    var last = keys.length - 1
+    if (last <= 0) return 0
+    if (i === 0) return slope(0, 1)
+    if (i === last) return slope(last - 1, last)
+    var before = slope(i - 1, i), after = slope(i, i + 1)
+    if (before * after <= 0) return 0
+    var most = 3 * Math.min(Math.abs(before), Math.abs(after))
+    return Math.max(-most, Math.min(most, slope(i - 1, i + 1)))
 }
 
 function evaluate(keys, time) {
