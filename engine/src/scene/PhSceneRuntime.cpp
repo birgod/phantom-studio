@@ -34,6 +34,7 @@
 #include "scene/3d/components/PhCameraComponent3d.hpp"
 #include "scene/3d/components/PhPanoramicCameraComponent3d.hpp"
 #include "scene/3d/components/PhProjectorComponent3d.hpp"
+#include "scene/3d/components/physics/PhCopyBodiesComponent3d.hpp"
 #include "scene/3d/components/physics/PhPhysicsWorldComponent3d.hpp"
 #include "scene/3d/components/physics/PhRigidBodyComponent3d.hpp"
 #include "scene/PhCameraFeed.hpp"
@@ -61,6 +62,7 @@
 #include <mutex>
 #include <optional>
 #include <set>
+#include <string_view>
 #include <thread>
 #include <unordered_map>
 #include <unordered_set>
@@ -536,9 +538,7 @@ struct PhSceneRuntime::Impl {
   // raw stepped (and, under load, sub-rate) state. Keyed by node id; only
   // bodies the physics writes back (dynamic ones) appear here, so writing the
   // interpolated pose back to the node never feeds into the solver.
-  struct BodyPoseInterp {
-    PhTransformf prev;
-    PhTransformf curr;
+  struct StepInterp {
     double prevSimTime = 0.0;
     double currSimTime = 0.0;
     double presentationSimTime = 0.0;
@@ -546,8 +546,59 @@ struct PhSceneRuntime::Impl {
     uint64_t lastSampleTick = 0;
     uint64_t lastRenderTick = 0;
     bool hasPrev = false;
+
+    // Another result, unless it is no newer; true for the first.
+    enum class Taken { First, Next, Old };
+    Taken take(double resultSimTime, uint64_t now, double frequency) {
+      if (hasPrev && resultSimTime <= currSimTime)
+        return Taken::Old;
+      const bool isFirst = !std::exchange(hasPrev, true);
+      if (isFirst) {
+        prevSimTime = resultSimTime;
+        presentationSimTime = resultSimTime;
+      } else {
+        const double wallDt =
+            static_cast<double>(now - lastSampleTick) / frequency;
+        const double simDt = resultSimTime - currSimTime;
+        if (wallDt > 0.0 && simDt > 0.0) {
+          const double measuredRate = std::clamp(simDt / wallDt, 0.05, 1.0);
+          playbackRate = playbackRate > 0.0
+                             ? 0.75 * playbackRate + 0.25 * measuredRate
+                             : measuredRate;
+        }
+        prevSimTime = currSimTime;
+        presentationSimTime = std::max(presentationSimTime, prevSimTime);
+      }
+      currSimTime = resultSimTime;
+      lastSampleTick = now;
+      lastRenderTick = now;
+      return isFirst ? Taken::First : Taken::Next;
+    }
+
+    // How far to show it between the two, as time goes on.
+    double advance(uint64_t now, double frequency) {
+      if (lastRenderTick != 0 && playbackRate > 0.0) {
+        const double wallDt =
+            static_cast<double>(now - lastRenderTick) / frequency;
+        presentationSimTime =
+            std::min(currSimTime, presentationSimTime +
+                                      std::max(0.0, wallDt) * playbackRate);
+      }
+      lastRenderTick = now;
+      const double interval = currSimTime - prevSimTime;
+      return interval > 0.0
+                 ? std::clamp((presentationSimTime - prevSimTime) / interval,
+                              0.0, 1.0)
+                 : 1.0;
+    }
+  };
+  struct BodyPoseInterp : StepInterp {
+    PhTransformf prev;
+    PhTransformf curr;
   };
   std::unordered_map<std::string, BodyPoseInterp> bodyInterp;
+  // Those of a Copy Bodies go together, by its id.
+  std::unordered_map<std::string, StepInterp> copyInterp;
 };
 
 PhSceneRuntime::PhSceneRuntime(std::shared_ptr<PhScene> scene)
@@ -806,9 +857,19 @@ void PhSceneRuntime::tickSimulation(double fixedDt, bool async) {
     }
     const uint64_t now = SDL_GetPerformanceCounter();
     const double frequency = static_cast<double>(SDL_GetPerformanceFrequency());
+    std::string_view copiesOf;
     for (const auto &body : writeBack.bodies) {
       if (!body.hasTransform || !body.transformIsWorld)
         continue;
+      if (const auto owner = PhCopyBodiesComponent3d::ownerOf(body.bodyId);
+          !owner.empty()) {
+        if (owner != copiesOf) {
+          copiesOf = owner;
+          _impl->copyInterp[std::string(owner)].take(resultSimTime, now,
+                                                     frequency);
+        }
+        continue;
+      }
       // A body posed by its node is drawn where that is, not put back to where
       // the solver last saw it.
       if (const auto *node =
@@ -820,38 +881,13 @@ void PhSceneRuntime::tickSimulation(double fixedDt, bool async) {
           continue;
         }
       auto &interp = _impl->bodyInterp[body.nodeId];
-      if (interp.hasPrev && resultSimTime <= interp.currSimTime)
+      const auto taken = interp.take(resultSimTime, now, frequency);
+      if (taken == Impl::StepInterp::Taken::Old)
         continue;
-      if (!interp.hasPrev) {
-        interp.prev = body.worldTransform;
-        interp.curr = body.worldTransform;
-        interp.prevSimTime = resultSimTime;
-        interp.currSimTime = resultSimTime;
-        interp.presentationSimTime = resultSimTime;
-        interp.lastSampleTick = now;
-        interp.lastRenderTick = now;
-        interp.hasPrev = true;
-        continue;
-      }
-
-      const double wallDt =
-          static_cast<double>(now - interp.lastSampleTick) / frequency;
-      const double simDt = resultSimTime - interp.currSimTime;
-      if (wallDt > 0.0 && simDt > 0.0) {
-        const double measuredRate = std::clamp(simDt / wallDt, 0.05, 1.0);
-        interp.playbackRate =
-            interp.playbackRate > 0.0
-                ? 0.75 * interp.playbackRate + 0.25 * measuredRate
-                : measuredRate;
-      }
-      interp.prev = interp.curr;
-      interp.prevSimTime = interp.currSimTime;
+      interp.prev = taken == Impl::StepInterp::Taken::First
+                        ? body.worldTransform
+                        : interp.curr;
       interp.curr = body.worldTransform;
-      interp.currSimTime = resultSimTime;
-      interp.presentationSimTime =
-          std::max(interp.presentationSimTime, interp.prevSimTime);
-      interp.lastSampleTick = now;
-      interp.lastRenderTick = now;
     }
   };
 
@@ -1006,6 +1042,7 @@ void PhSceneRuntime::applyControl(Control control) {
     // from the restored one.
     _impl->physicsWorlds.clear();
     _impl->warnedPhysics.clear();
+    _impl->copyInterp.clear();
     _impl->bodyInterp.clear();
     break;
   case Control::Pause:
@@ -1373,6 +1410,7 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
     _impl->show.look(*_impl->scene);
   if (!running) {
     _impl->tickAccumulator = 0.0;
+    _impl->copyInterp.clear();
     _impl->bodyInterp.clear(); // no stale blend targets while stopped/paused
   } else if (advanceSimulation) {
     if (!driven) {
@@ -1398,7 +1436,8 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
     // solve interval (not the fixed timestep), so an async solve that spans
     // several frames animates smoothly instead of holding then jumping.
     if (auto *scene3d = dynamic_cast<PhScene3d *>(_impl->scene.get());
-        scene3d && !driven && !_impl->bodyInterp.empty()) {
+        scene3d && !driven &&
+        !(_impl->bodyInterp.empty() && _impl->copyInterp.empty())) {
       const uint64_t now = SDL_GetPerformanceCounter();
       const double frequency =
           static_cast<double>(SDL_GetPerformanceFrequency());
@@ -1407,26 +1446,19 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
       for (auto &[nodeId, interp] : _impl->bodyInterp) {
         if (!interp.hasPrev)
           continue;
-        if (interp.lastRenderTick != 0 && interp.playbackRate > 0.0) {
-          const double wallDt =
-              static_cast<double>(now - interp.lastRenderTick) / frequency;
-          interp.presentationSimTime =
-              std::min(interp.currSimTime,
-                       interp.presentationSimTime +
-                           std::max(0.0, wallDt) * interp.playbackRate);
-        }
-        interp.lastRenderTick = now;
-        const double interval = interp.currSimTime - interp.prevSimTime;
-        const double alpha =
-            interval > 0.0
-                ? std::clamp((interp.presentationSimTime - interp.prevSimTime) /
-                                 interval,
-                             0.0, 1.0)
-                : 1.0;
+        const double alpha = interp.advance(now, frequency);
         presentationPoses.emplace_back(
             nodeId, interp.prev.lerp(interp.curr, static_cast<float>(alpha)));
       }
       scene3d->setBodyWorldPoses(std::move(presentationPoses));
+      std::erase_if(_impl->copyInterp, [&](auto &entry) {
+        auto *copies = dynamic_cast<PhCopyBodiesComponent3d *>(
+            scene3d->findObjectById(entry.first));
+        if (copies)
+          copies->present(
+              static_cast<float>(entry.second.advance(now, frequency)));
+        return !copies;
+      });
     }
   }
 

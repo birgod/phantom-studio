@@ -16,6 +16,7 @@
 #include "scene/3d/components/PhCopyEffectorComponent3d.hpp"
 #include "scene/3d/components/PhMeshComponent3d.hpp"
 #include "scene/3d/components/PhSplineComponent3d.hpp"
+#include "scene/3d/components/physics/PhCopyBodiesComponent3d.hpp"
 #include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
@@ -121,6 +122,21 @@ struct PhMeshCopiesComponent3d::Impl {
   // and sized them there.
   std::shared_ptr<const PhSplinePath3d> path;
   PhMatrix4f stand = PhMatrix4f::Identity();
+  // Where physics has them, in the world, when it does
+  // (PhCopyBodiesComponent3d).
+  std::shared_ptr<const std::vector<PhMeshCopy>> bodies;
+
+  // places(), and what they were worked out from.
+  Places places;
+  struct From {
+    PhMeshCopySettings settings;
+    std::shared_ptr<const PhMeshCopyData> data;
+    std::shared_ptr<const PhSplinePath3d> path;
+    PhMatrix4f world = PhMatrix4f::Identity();
+    uint32_t count = 0;
+    bool operator==(const From &) const = default;
+  };
+  From placesFrom;
 
   // How far they reach: where the node is, or on a source out from it.
   struct Extent {
@@ -151,7 +167,7 @@ struct PhMeshCopiesComponent3d::Impl {
   }
   // From the space `copies` are placed in to the world.
   PhMatrix4f frame(const PhNode3d &node) const {
-    return isOnSpline() ? PhMatrix4f::Identity() : node.worldMatrix();
+    return isOnSpline() || bodies ? PhMatrix4f::Identity() : node.worldMatrix();
   }
 
   // What is copied: the mesh chosen, or what the Mesh beside it draws, with all
@@ -164,6 +180,19 @@ struct PhMeshCopiesComponent3d::Impl {
     const auto *beside =
         owner ? owner->getComponent<PhMeshComponent3d>() : nullptr;
     return {std::shared_ptr<void>(), beside ? beside->drawnMesh() : nullptr};
+  }
+  // The spline they stand along; none for one without a length.
+  std::shared_ptr<const PhSplinePath3d> along() const {
+    const PhSplineComponent3d *spline =
+        isOnSpline() ? PhSplineComponent3d::on(source.get()) : nullptr;
+    auto path = spline ? spline->path() : nullptr;
+    return path && path->isValid() ? path : nullptr;
+  }
+  // How the node turns and sizes them there: where it is does not matter.
+  static PhMatrix4f standOf(const PhNode3d &node) {
+    PhMatrix4f stand = node.worldMatrix();
+    stand.toEigen().topRightCorner<3, 1>().setZero();
+    return stand;
   }
   std::optional<Ground> ground();
   void measure();
@@ -375,6 +404,44 @@ std::shared_ptr<const PhMeshCopyData> PhMeshCopiesComponent3d::data() const {
   return _impl->data;
 }
 
+const PhMeshCopiesComponent3d::Places &PhMeshCopiesComponent3d::places() const {
+  Impl &d = *_impl;
+  const PhNode3d *owner = node();
+  static const PhMeshCopyData kNone;
+  const PhMeshCopyData &data = d.data ? *d.data : kNone;
+  Impl::From from{d.settings, d.data, d.along()};
+  const bool areKnown = owner && !d.settings.isOnSource();
+  if (owner)
+    from.world = owner->worldMatrix();
+  if (areKnown && d.shape() && (!d.isOnSpline() || from.path))
+    from.count = d.settings.copies(0, data.count());
+  if (d.places.version != 0 && d.places.areKnown == areKnown &&
+      d.placesFrom == from)
+    return d.places;
+  ++d.places.version;
+  d.places.areKnown = areKnown;
+  d.places.copies.clear();
+  if (from.count > 0) {
+    d.places.copies = d.settings.place(from.count, data, from.path.get(),
+                                       d.isOnSpline() ? Impl::standOf(*owner)
+                                                      : PhMatrix4f::Identity());
+    if (!d.isOnSpline()) {
+      const Eigen::Affine3f world = affine(from.world);
+      for (PhMeshCopy &copy : d.places.copies) {
+        const Eigen::Affine3f placed = world * affine(copy);
+        for (int row = 0; row < 3; ++row)
+          for (int column = 0; column < 4; ++column)
+            copy.rows[row * 4 + column] = placed.matrix()(row, column);
+      }
+    }
+  }
+  d.placesFrom = std::move(from);
+  return d.places;
+}
+std::shared_ptr<PhMesh3dResource> PhMeshCopiesComponent3d::copiedMesh() const {
+  return _impl->shape();
+}
+
 int PhMeshCopiesComponent3d::copyCount() const {
   return static_cast<int>(_impl->copies.placements().count);
 }
@@ -411,15 +478,9 @@ void PhMeshCopiesComponent3d::lateUpdateContent() {
     ground = d.ground();
   // Along a spline they are put in the world here, by the CPU.
   const bool onSpline = d.isOnSpline();
-  const PhSplineComponent3d *spline =
-      onSpline ? PhSplineComponent3d::on(d.source.get()) : nullptr;
-  auto path = spline ? spline->path() : nullptr;
-  if (path && !path->isValid())
-    path.reset();
+  const auto path = d.along();
   if (onSpline) {
-    // Where the node is does not matter.
-    PhMatrix4f stand = owner->worldMatrix();
-    stand.toEigen().topRightCorner<3, 1>().setZero();
+    const PhMatrix4f stand = Impl::standOf(*owner);
     if (d.path != path || d.stand != stand)
       d.stale = true;
     d.path = path;
@@ -427,9 +488,16 @@ void PhMeshCopiesComponent3d::lateUpdateContent() {
   }
   static const PhMeshCopyData kNone;
   const PhMeshCopyData &data = d.data ? *d.data : kNone;
+  const auto *simulated = owner->getEnabledComponent<PhCopyBodiesComponent3d>();
+  auto bodies = simulated && !onSource ? simulated->drawn() : nullptr;
+  if (d.bodies != bodies) {
+    d.bodies = std::move(bodies);
+    d.stale = true;
+  }
   const uint32_t count =
-      !shape || (onSource && !ground) || (onSpline && !path)
-          ? 0
+      !shape || (onSource && !ground) || (onSpline && !path) ? 0
+      : d.bodies
+          ? static_cast<uint32_t>(d.bodies->size())
           : d.settings.copies(ground ? ground->source.count : 0, data.count());
 
   // How one stands in its place on a source does not hang on how many there
@@ -437,11 +505,14 @@ void PhMeshCopiesComponent3d::lateUpdateContent() {
   const size_t made = d.copies.copies().size();
   bool remade = false;
   if (count > 0 && (d.stale || (onSource ? made < count : made != count))) {
-    d.copies.setCopies(d.settings.place(
-        onSource ? std::min<uint32_t>(std::bit_ceil(count),
-                                      PhMeshCopySettings::MostCopies)
-                 : count,
-        data, path.get(), d.stand));
+    d.copies.setCopies(
+        d.bodies
+            ? *d.bodies
+            : d.settings.place(
+                  onSource ? std::min<uint32_t>(std::bit_ceil(count),
+                                                PhMeshCopySettings::MostCopies)
+                           : count,
+                  data, path.get(), d.stand));
     d.stale = false;
     remade = true;
   }
@@ -491,7 +562,7 @@ void PhMeshCopiesComponent3d::lateUpdateContent() {
                          : "The source shows no point cloud.");
   else if (onSpline && !d.source)
     d.status.info("Choose the node with the spline to stand them along.");
-  else if (onSpline && !spline)
+  else if (onSpline && !PhSplineComponent3d::on(d.source.get()))
     d.status.warning("The source has no Spline.");
   else if (onSpline && !path)
     d.status.warning(
@@ -693,6 +764,8 @@ bool PhMeshCopiesComponent3d::pickRect(const PhRectPickContext &context) const {
 
 void PhMeshCopiesComponent3d::onStop() {
   setData(nullptr);
+  _impl->bodies.reset();
+  _impl->stale = true;
   _impl->copies.release();
   PhComponent3d::onStop();
 }

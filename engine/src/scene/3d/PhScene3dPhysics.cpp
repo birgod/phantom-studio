@@ -6,6 +6,7 @@
 #include "scene/3d/PhScene3dImpl.hpp"
 #include "scene/3d/components/physics/PhActuatorComponent3d.hpp"
 #include "scene/3d/components/physics/PhColliderComponent3d.hpp"
+#include "scene/3d/components/physics/PhCopyBodiesComponent3d.hpp"
 #include "scene/3d/components/physics/PhDeformableComponent3d.hpp"
 #include "scene/3d/components/physics/PhJointComponent3d.hpp"
 #include "scene/3d/components/physics/PhJointCouplingComponent3d.hpp"
@@ -16,7 +17,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <map>
+#include <string_view>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -111,8 +115,12 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
         auto *body = node->getComponent<PhRigidBodyComponent3d>();
         const bool hasBody = body && body->isEnabled() &&
                              !body->hasFlag(PhComponentFlag::EditorOnly);
+        const auto *copies =
+            node->getEnabledComponent<PhCopyBodiesComponent3d>();
+        if (copies && copies->hasFlag(PhComponentFlag::EditorOnly))
+          copies = nullptr;
+        PhPhysicsBodyDesc desc;
         if (hasBody) {
-          PhPhysicsBodyDesc desc;
           desc.bodyId = body->id();
           desc.nodeId = node->id();
           desc.motion = body->effectiveMotionType();
@@ -153,11 +161,15 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
             snapshot.world.fluidDensity = desc.fluidDensity;
             snapshot.world.fluidViscosity = desc.fluidViscosity;
           }
-          snapshot.bodies.push_back(std::move(desc));
         }
+        // Beside Copy Bodies, what the body and the colliders say goes for each
+        // of the copies, and the node itself is no body.
+        std::vector<PhCopyBodiesComponent3d::Part> copyParts;
+        if (hasBody && !copies)
+          snapshot.bodies.push_back(desc);
 
-        auto *owningBody = hasBody ? body : inheritedBody;
-        auto *owningBodyNode = hasBody ? node : inheritedBodyNode;
+        auto *owningBody = hasBody && !copies ? body : inheritedBody;
+        auto *owningBodyNode = hasBody && !copies ? node : inheritedBodyNode;
 
         for (auto *collider : node->getComponents<PhColliderComponent3d>()) {
           if (!collider || !collider->isEnabled() ||
@@ -165,6 +177,7 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
             continue;
 
           PhPhysicsColliderDesc desc;
+          PhCollisionShapeDesc shapeDesc;
           desc.colliderId = collider->id();
           desc.nodeId = node->id();
           // State the collider in its owning body's frame. When it sits on the
@@ -175,9 +188,9 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
           // but carries float noise from the body's world pose, which makes
           // this frame jitter every render-interpolated frame and spuriously
           // rebuilds a backend's compiled model (resetting the simulation).
-          if (owningBody)
+          if (owningBody && !copies)
             desc.bodyId = owningBody->id();
-          if (owningBodyNode) {
+          if (owningBodyNode && !copies) {
             PhMatrix4f relative = PhMatrix4f::Identity();
             for (PhNode3d *n = node; n && n != owningBodyNode; n = n->parent())
               relative = n->transform().toMatrix() * relative;
@@ -196,8 +209,7 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
 
           if (auto shapeRef = collider->shape(); auto *shape = shapeRef.get()) {
             desc.shapeId = shape->id();
-            if (shapeIds.insert(desc.shapeId).second) {
-              PhCollisionShapeDesc shapeDesc;
+            if (copies || shapeIds.insert(desc.shapeId).second) {
               shapeDesc.shapeId = shape->id();
               shapeDesc.type = shape->shapeType();
               shapeDesc.halfExtents = shape->halfExtents();
@@ -209,7 +221,8 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
                 // simplified one (PhCollisionShapeResource::simplifyError).
                 shapeDesc.mesh = shape->collisionMesh();
               }
-              snapshot.shapes.push_back(std::move(shapeDesc));
+              if (!copies)
+                snapshot.shapes.push_back(std::move(shapeDesc));
             }
           }
 
@@ -230,7 +243,21 @@ PhScene3d::buildPhysicsSnapshot(const PhPhysicsWorldComponent3d *world) const {
             }
           }
 
-          snapshot.colliders.push_back(std::move(desc));
+          if (!copies)
+            snapshot.colliders.push_back(std::move(desc));
+          else if (!desc.shapeId.empty())
+            copyParts.push_back({std::move(desc), std::move(shapeDesc)});
+        }
+
+        if (copies) {
+          desc.nodeId = node->id();
+          auto told = copies->describe(desc, std::move(copyParts));
+          std::ranges::move(told.bodies, std::back_inserter(snapshot.bodies));
+          std::ranges::move(told.colliders,
+                            std::back_inserter(snapshot.colliders));
+          for (PhCollisionShapeDesc &shape : told.shapes)
+            if (shapeIds.insert(shape.shapeId).second)
+              snapshot.shapes.push_back(std::move(shape));
         }
 
         for (auto *sensor : node->getComponents<PhTactileSensorComponent3d>()) {
@@ -468,7 +495,16 @@ void PhScene3d::setBodyWorldPoses(
 void PhScene3d::applyPhysicsWriteBack(const PhPhysicsWriteBack &writeBack) {
   std::vector<std::pair<std::string, PhTransformf>> worldPoses;
   worldPoses.reserve(writeBack.bodies.size());
+  std::unordered_map<std::string_view,
+                     std::vector<const PhPhysicsBodyWriteBack *>>
+      copies;
   for (const auto &body : writeBack.bodies) {
+    // Of a copy, whose node stays where it is.
+    if (const auto owner = PhCopyBodiesComponent3d::ownerOf(body.bodyId);
+        !owner.empty()) {
+      copies[owner].push_back(&body);
+      continue;
+    }
     auto *node = dynamic_cast<PhNode3d *>(findObjectById(body.nodeId));
     if (!node)
       continue;
@@ -494,6 +530,10 @@ void PhScene3d::applyPhysicsWriteBack(const PhPhysicsWriteBack &writeBack) {
       rigidBody->setAngularVelocity(body.angularVelocity);
     }
   }
+  for (const auto &[owner, bodies] : copies)
+    if (auto *component = dynamic_cast<PhCopyBodiesComponent3d *>(
+            findObjectById(std::string(owner))))
+      component->apply(bodies);
   setBodyWorldPoses(std::move(worldPoses));
   for (const auto &deformable : writeBack.deformables) {
     auto *node = dynamic_cast<PhNode3d *>(findObjectById(deformable.nodeId));

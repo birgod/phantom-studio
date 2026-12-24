@@ -69,6 +69,18 @@ public:
   void setData(std::shared_ptr<const PhMeshCopyData> data);
   std::shared_ptr<const PhMeshCopyData> data() const;
 
+  // Where they stand in the world as things are now, worked out here: before
+  // effectors, and before physics has moved them.
+  struct Places {
+    // Not for those on a surface or on points, which only the GPU knows.
+    bool areKnown = false;
+    std::vector<PhMeshCopy> copies;
+    uint64_t version = 0; // another whenever they are others
+  };
+  const Places &places() const;
+  // What is copied; null for nothing.
+  std::shared_ptr<PhMesh3dResource> copiedMesh() const;
+
   // How many are drawn.
   int copyCount() const;
   PhDiagnostic status() const;

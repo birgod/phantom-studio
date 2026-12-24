@@ -1,0 +1,503 @@
+#include <PhEngine.hpp>
+#include <core/PhPrimitiveMesh3d.hpp>
+#include <core/PhProviderServer.hpp>
+#include <core/PhRef.hpp>
+#include <physics/PhPhysicsProvider.hpp>
+#include <physics/PhPhysicsWorld.hpp>
+#include <resource/3d/PhCollisionShapeResource.hpp>
+#include <resource/3d/PhMesh3dResource.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/PhScene3d.hpp>
+#include <scene/3d/components/PhMeshCopiesComponent3d.hpp>
+#include <scene/3d/components/physics/PhColliderComponent3d.hpp>
+#include <scene/3d/components/physics/PhCopyBodiesComponent3d.hpp>
+#include <scene/3d/components/physics/PhPhysicsWorldComponent3d.hpp>
+#include <scene/3d/components/physics/PhRigidBodyComponent3d.hpp>
+#include <scene/PhSceneRuntime.hpp>
+
+#include <chrono>
+#include <cmath>
+#include <memory>
+#include <numbers>
+#include <set>
+#include <string>
+#include <thread>
+#include <utility>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+// Copies of a mesh as bodies of their own: what the scene tells a solver of
+// them, and what becomes of its answer.
+namespace {
+
+using S = PhMeshCopySettings;
+using Motion = PhPhysicsBodyMotion;
+
+constexpr double kStep = 1.0 / 60.0;
+
+PhVector3f placeOf(const PhMeshCopy &copy) {
+  return {copy.rows[3], copy.rows[7], copy.rows[11]};
+}
+
+void expectNear(const PhVector3f &is, const PhVector3f &wanted,
+                float within = 1e-4f) {
+  EXPECT_NEAR(is.x(), wanted.x(), within);
+  EXPECT_NEAR(is.y(), wanted.y(), within);
+  EXPECT_NEAR(is.z(), wanted.z(), within);
+}
+
+// Three boxes of 1 x 2 x 1 m in a line, 2 m from each to the next.
+struct Stage {
+  std::shared_ptr<PhScene3d> scene = std::make_shared<PhScene3d>();
+  PhNode3d *node = nullptr;
+  std::shared_ptr<PhMeshCopiesComponent3d> copies =
+      std::make_shared<PhMeshCopiesComponent3d>();
+  std::shared_ptr<PhCopyBodiesComponent3d> bodies =
+      std::make_shared<PhCopyBodiesComponent3d>();
+  std::shared_ptr<PhPhysicsWorldComponent3d> world =
+      std::make_shared<PhPhysicsWorldComponent3d>();
+
+  Stage() {
+    scene->createNode("World")->addComponent(world);
+    node = scene->createNode("Copies");
+    node->transform().setPosition({0.0f, 5.0f, 0.0f});
+    copies->setMesh(PhRef<PhMesh3dResource>(std::make_shared<PhMesh3dResource>(
+        PhPrimitiveMesh3d::makeBoxGeometry(1.0f, 2.0f, 1.0f))));
+    copies->change(&S::layout, PhMeshCopyLayout::Line, "layout");
+    copies->change(&S::count, 3, "count");
+    copies->change(&S::lineEnd, PhVector3f(4.0f, 0.0f, 0.0f), "lineEnd");
+    copies->change(&S::align, false, "align");
+    node->addComponent(copies);
+    node->addComponent(bodies);
+  }
+
+  std::shared_ptr<PhRigidBodyComponent3d> addRigid(Motion motion) {
+    auto rigid = std::make_shared<PhRigidBodyComponent3d>();
+    rigid->setMotionType(motion);
+    node->addComponent(rigid);
+    return rigid;
+  }
+  std::shared_ptr<PhColliderComponent3d>
+  addCollider(PhCollisionShapeType type) {
+    auto shape = std::make_shared<PhCollisionShapeResource>();
+    shape->setShapeType(type);
+    shape->setHalfExtents({0.5f, 1.0f, 0.25f});
+    shape->setRadius(0.5f);
+    shape->setHeight(2.0f);
+    auto collider = std::make_shared<PhColliderComponent3d>();
+    collider->setShape(PhRef<PhCollisionShapeResource>(shape));
+    node->addComponent(collider);
+    return collider;
+  }
+  void give(PhMeshCopyData data) {
+    copies->setData(std::make_shared<const PhMeshCopyData>(std::move(data)));
+  }
+
+  PhPhysicsSceneSnapshot step() {
+    scene->step(kStep);
+    return told();
+  }
+  PhPhysicsSceneSnapshot told() const {
+    return scene->buildPhysicsSnapshot(world.get());
+  }
+  // As a solver would that moves each of them by `by`.
+  void answer(const PhPhysicsSceneSnapshot &told, const PhVector3f &by) {
+    PhPhysicsWriteBack out;
+    for (const PhPhysicsBodyDesc &body : told.bodies) {
+      PhPhysicsBodyWriteBack &back = out.bodies.emplace_back();
+      back.bodyId = body.bodyId;
+      back.nodeId = body.nodeId;
+      back.hasTransform = back.transformIsWorld = back.hasVelocity = true;
+      back.worldTransform = body.worldTransform;
+      back.worldTransform.setPosition(body.worldTransform.position() + by);
+      back.linearVelocity = by;
+    }
+    scene->applyPhysicsWriteBack(out);
+  }
+};
+
+} // namespace
+
+TEST(PhCopyBodies, EachCopyIsABodyWhereItStands) {
+  Stage stage;
+  stage.scene->start();
+  const auto told = stage.step();
+  ASSERT_EQ(told.bodies.size(), 3u);
+  ASSERT_EQ(told.colliders.size(), 3u);
+  ASSERT_EQ(told.shapes.size(), 1u); // all of a size
+  std::set<std::string> ids;
+  for (int i = 0; i < 3; ++i) {
+    const PhPhysicsBodyDesc &body = told.bodies[i];
+    ids.insert(body.bodyId);
+    EXPECT_EQ(PhCopyBodiesComponent3d::ownerOf(body.bodyId),
+              stage.bodies->id());
+    EXPECT_EQ(body.nodeId, stage.node->id());
+    EXPECT_EQ(body.motion, Motion::Dynamic);
+    EXPECT_FLOAT_EQ(body.mass, 1.0f);
+    expectNear(body.worldTransform.position(), {2.0f * i, 5.0f, 0.0f});
+    EXPECT_EQ(told.colliders[i].bodyId, body.bodyId);
+    EXPECT_EQ(told.colliders[i].shapeId, told.shapes[0].shapeId);
+  }
+  EXPECT_EQ(ids.size(), 3u);
+  EXPECT_EQ(told.shapes[0].type, PhCollisionShapeType::Box);
+  expectNear(told.shapes[0].halfExtents, {0.5f, 1.0f, 0.5f});
+  EXPECT_EQ(stage.bodies->bodyCount(), 3);
+}
+
+TEST(PhCopyBodies, TheRigidBodyAndTheColliderAreEachCopysAndNotTheNodes) {
+  Stage stage;
+  const auto rigid = stage.addRigid(Motion::Dynamic);
+  rigid->setMass(3.0f);
+  rigid->setLinearVelocity({0.0f, 0.0f, 2.0f});
+  const auto collider = stage.addCollider(PhCollisionShapeType::Box);
+  stage.scene->start();
+  const auto told = stage.step();
+  ASSERT_EQ(told.bodies.size(), 3u);
+  ASSERT_EQ(told.colliders.size(), 3u);
+  ASSERT_EQ(told.shapes.size(), 1u);
+  expectNear(told.shapes[0].halfExtents, {0.5f, 1.0f, 0.25f});
+  for (const PhPhysicsBodyDesc &body : told.bodies) {
+    EXPECT_NE(body.bodyId, rigid->id());
+    EXPECT_FLOAT_EQ(body.mass, 3.0f);
+    expectNear(body.linearVelocity, {0.0f, 0.0f, 2.0f});
+  }
+
+  // Without it, or with it turned off, the node is a body as it always was.
+  stage.bodies->setEnabled(false);
+  const auto plain = stage.step();
+  ASSERT_EQ(plain.bodies.size(), 1u);
+  EXPECT_EQ(plain.bodies[0].bodyId, rigid->id());
+  ASSERT_EQ(plain.colliders.size(), 1u);
+  EXPECT_EQ(plain.colliders[0].colliderId, collider->id());
+}
+
+TEST(PhCopyBodies, ALargerCopyIsHeavierAndCollidesAsLarge) {
+  Stage stage;
+  stage.addRigid(Motion::Dynamic)->setMass(1.0f);
+  stage.give({.scales = {{1.0f, 1.0f, 1.0f}, {2.0f, 2.0f, 2.0f}}});
+  stage.scene->start();
+  auto told = stage.step();
+  ASSERT_EQ(told.bodies.size(), 3u);
+  EXPECT_NEAR(told.bodies[0].mass, 1.0f, 1e-4f);
+  EXPECT_NEAR(told.bodies[1].mass, 8.0f, 1e-3f);
+  ASSERT_EQ(told.shapes.size(), 2u); // the first and the third share one
+  expectNear(told.shapes[1].halfExtents, {1.0f, 2.0f, 1.0f});
+  EXPECT_EQ(told.colliders[1].shapeId, told.shapes[1].shapeId);
+
+  // The node's own scale is in the box round the mesh, which is drawn as large,
+  // and as with any body not in how heavy it is.
+  stage.bodies->reset();
+  stage.node->transform().setScale({0.5f, 0.5f, 0.5f});
+  told = stage.step();
+  ASSERT_EQ(told.shapes.size(), 2u);
+  expectNear(told.shapes[0].halfExtents, {0.25f, 0.5f, 0.25f});
+  EXPECT_NEAR(told.bodies[0].mass, 1.0f, 1e-3f);
+  EXPECT_NEAR(told.bodies[1].mass, 8.0f, 1e-2f);
+}
+
+TEST(PhCopyBodies, AHullIsAsLargeAsItsCopy) {
+  Stage stage;
+  stage.bodies->setShape(PhCopyBodyShape::Hull);
+  stage.give({.scales = {{2.0f, 1.0f, 1.0f}}});
+  stage.scene->start();
+  const auto told = stage.step();
+  ASSERT_EQ(told.shapes.size(), 1u);
+  EXPECT_EQ(told.shapes[0].type, PhCollisionShapeType::ConvexHull);
+  ASSERT_TRUE(told.shapes[0].mesh);
+  expectNear(told.shapes[0].mesh->localBounds().max, {1.0f, 1.0f, 0.5f});
+  // The same one the step after, or the solver would build it anew.
+  EXPECT_EQ(stage.step().shapes[0].mesh, told.shapes[0].mesh);
+}
+
+TEST(PhCopyBodies, TheAnswerMovesTheCopiesAndNotTheNode) {
+  Stage stage;
+  stage.addRigid(Motion::Dynamic);
+  stage.give({.scales = {{1.0f, 1.0f, 1.0f}, {2.0f, 2.0f, 2.0f}}});
+  stage.scene->start();
+  auto told = stage.step();
+  EXPECT_FALSE(stage.bodies->drawn()); // nothing has moved them yet
+  stage.answer(told, {0.0f, -1.0f, 0.0f});
+  auto drawn = stage.bodies->drawn();
+  ASSERT_TRUE(drawn);
+  ASSERT_EQ(drawn->size(), 3u);
+  for (int i = 0; i < 3; ++i)
+    expectNear(placeOf((*drawn)[i]), {2.0f * i, 4.0f, 0.0f});
+  EXPECT_NEAR((*drawn)[1].rows[0], 2.0f, 1e-4f); // as large as before
+  expectNear(stage.node->transform().position(), {0.0f, 5.0f, 0.0f});
+
+  // Told where they are and how fast, for a solver that starts anew.
+  const auto next = stage.step();
+  EXPECT_EQ(next.bodies[2].bodyId, told.bodies[2].bodyId);
+  expectNear(next.bodies[2].worldTransform.position(), {4.0f, 4.0f, 0.0f});
+  expectNear(next.bodies[2].linearVelocity, {0.0f, -1.0f, 0.0f});
+
+  // Between the two steps, for a picture that comes in between.
+  stage.bodies->present(0.25f);
+  expectNear(placeOf((*stage.bodies->drawn())[0]), {0.0f, 4.75f, 0.0f});
+
+  // Moving the node does not move those that are on their way.
+  stage.node->transform().setPosition({0.0f, 50.0f, 0.0f});
+  expectNear(stage.step().bodies[0].worldTransform.position(),
+             {0.0f, 4.0f, 0.0f});
+
+  stage.scene->stop();
+  EXPECT_FALSE(stage.bodies->drawn());
+  EXPECT_TRUE(stage.told().bodies.empty());
+}
+
+TEST(PhCopyBodies, AMirroredOrSkewedCopyIsDrawnAsItWas) {
+  Stage stage;
+  stage.node->transform().setScale({-1.0f, 2.0f, 1.0f});
+  const float half = 0.5f * std::numbers::pi_v<float> * 0.5f;
+  stage.give({.rotations = {PhQuaternionf(std::cos(half * 0.5f), 0.0f, 0.0f,
+                                          std::sin(half * 0.5f))}});
+  stage.scene->start();
+  const auto told = stage.step();
+  const auto stood = stage.copies->places().copies;
+  stage.answer(told, {0.0f, 0.0f, 0.0f});
+  const auto drawn = stage.bodies->drawn();
+  ASSERT_TRUE(drawn);
+  for (size_t i = 0; i < stood.size(); ++i)
+    for (int at = 0; at < 12; ++at)
+      EXPECT_NEAR((*drawn)[i].rows[at], stood[i].rows[at], 1e-4f) << i << at;
+}
+
+TEST(PhCopyBodies, AMirroredOneCollidesWhereItIsDrawn) {
+  // From 0 to 1 along x rather than about the middle.
+  Stage stage;
+  auto mesh = std::make_shared<PhMesh3d>(
+      *PhPrimitiveMesh3d::makeBoxGeometry(1.0f, 2.0f, 1.0f));
+  std::vector<PhMesh3d::Vertex> vertices(mesh->vertices().begin(),
+                                         mesh->vertices().end());
+  for (PhMesh3d::Vertex &vertex : vertices)
+    vertex.position.x() += 0.5f;
+  mesh->setVertexData(
+      PhByteArray(reinterpret_cast<const uint8_t *>(vertices.data()),
+                  vertices.size() * sizeof(PhMesh3d::Vertex)),
+      mesh->vertexCount());
+  stage.copies->setMesh(
+      PhRef<PhMesh3dResource>(std::make_shared<PhMesh3dResource>(mesh)));
+  stage.node->transform().setScale({-2.0f, 1.0f, 1.0f});
+  stage.scene->start();
+  auto told = stage.step();
+  ASSERT_EQ(told.colliders.size(), 3u);
+  const auto centre = [&](const PhVector3f &local) {
+    return PhVector3f(told.bodies[0].worldTransform.rotation().rotate(local) +
+                      told.bodies[0].worldTransform.position());
+  };
+  expectNear(centre(told.colliders[0].localTransform.position()),
+             {-1.0f, 5.0f, 0.0f});
+  stage.bodies->setShape(PhCopyBodyShape::Hull);
+  told = stage.step();
+  const PhAABB box = told.shapes[0].mesh->localBounds();
+  expectNear(centre(PhVector3f((box.min + box.max) * 0.5f)),
+             {-1.0f, 5.0f, 0.0f}, 0.03f);
+}
+
+TEST(PhCopyBodies, KinematicOnesStayWhereTheyAreToldTo) {
+  Stage stage;
+  stage.addRigid(Motion::Kinematic);
+  stage.scene->start();
+  auto told = stage.step();
+  ASSERT_EQ(told.bodies.size(), 3u);
+  EXPECT_EQ(told.bodies[0].motion, Motion::Kinematic);
+  const std::string id = told.bodies[0].bodyId;
+  stage.answer(told, {0.0f, -1.0f, 0.0f});
+  EXPECT_FALSE(stage.bodies->drawn());
+
+  stage.give({.positions = {{0.0f, 0.0f, 3.0f}}});
+  told = stage.step();
+  expectNear(told.bodies[1].worldTransform.position(), {2.0f, 5.0f, 3.0f});
+  stage.node->transform().setPosition({0.0f, 7.0f, 0.0f});
+  told = stage.step();
+  expectNear(told.bodies[1].worldTransform.position(), {2.0f, 7.0f, 3.0f});
+  EXPECT_EQ(told.bodies[0].bodyId, id);
+}
+
+TEST(PhCopyBodies, OneThatComesToBeShownStartsWhereItStands) {
+  Stage stage;
+  stage.give({.shown = {1, 0, 1}});
+  stage.scene->start();
+  auto told = stage.step();
+  ASSERT_EQ(told.bodies.size(), 2u);
+  stage.answer(told, {0.0f, -2.0f, 0.0f});
+  const std::string first = told.bodies[0].bodyId;
+  const auto before = told;
+
+  stage.give({.shown = {1, 1, 0}});
+  told = stage.step();
+  ASSERT_EQ(told.bodies.size(), 2u);
+  EXPECT_EQ(told.bodies[0].bodyId, first);
+  expectNear(told.bodies[0].worldTransform.position(), {0.0f, 3.0f, 0.0f});
+  expectNear(told.bodies[1].worldTransform.position(), {2.0f, 5.0f, 0.0f});
+
+  // Hidden and shown again it is another body, and an answer about the one
+  // before does not move it.
+  stage.give({.shown = {1, 1, 1}});
+  told = stage.step();
+  ASSERT_EQ(told.bodies.size(), 3u);
+  EXPECT_NE(told.bodies[2].bodyId, before.bodies[1].bodyId);
+  stage.answer(before, {0.0f, -9.0f, 0.0f});
+  expectNear(stage.told().bodies[2].worldTransform.position(),
+             {4.0f, 5.0f, 0.0f});
+}
+
+TEST(PhCopyBodies, ResetPutsThemBack) {
+  Stage stage;
+  stage.scene->start();
+  const auto before = stage.step();
+  stage.answer(before, {0.0f, -2.0f, 0.0f});
+  stage.bodies->reset();
+  EXPECT_FALSE(stage.bodies->drawn());
+  stage.answer(before, {0.0f, -3.0f, 0.0f}); // was on its way
+  EXPECT_FALSE(stage.bodies->drawn());
+  const auto told = stage.step();
+  ASSERT_EQ(told.bodies.size(), 3u);
+  expectNear(told.bodies[0].worldTransform.position(), {0.0f, 5.0f, 0.0f});
+  EXPECT_NE(told.bodies[0].bodyId, before.bodies[0].bodyId);
+}
+
+TEST(PhCopyBodies, ThereAreAsManyAsCopiesAndNoMoreThanTheMost) {
+  Stage stage;
+  stage.scene->start();
+  auto told = stage.step();
+  stage.copies->change(&S::count, 5, "count");
+  EXPECT_EQ(stage.step().bodies.size(), 5u);
+  stage.copies->change(&S::count, 2, "count");
+  EXPECT_EQ(stage.step().bodies.size(), 2u);
+  stage.copies->change(&S::count, PhCopyBodiesComponent3d::MostBodies + 10,
+                       "count");
+  EXPECT_EQ(stage.step().bodies.size(),
+            static_cast<size_t>(PhCopyBodiesComponent3d::MostBodies));
+  EXPECT_EQ(stage.bodies->status().severity, PhSeverity::Warning);
+}
+
+TEST(PhCopyBodies, SaysWhyNothingMoves) {
+  Stage stage;
+  stage.scene->start();
+  stage.step();
+  EXPECT_EQ(stage.bodies->status().severity, PhSeverity::Ok);
+  for (int i = 0; i < 90; ++i)
+    stage.step();
+  EXPECT_EQ(stage.bodies->status().severity, PhSeverity::Warning);
+  stage.answer(stage.told(), {0.0f, 0.0f, 0.0f});
+  stage.step();
+  EXPECT_EQ(stage.bodies->status().severity, PhSeverity::Ok);
+
+  stage.copies->change(&S::layout, PhMeshCopyLayout::Surface, "layout");
+  EXPECT_TRUE(stage.step().bodies.empty());
+  EXPECT_EQ(stage.bodies->status().severity, PhSeverity::Warning);
+}
+
+namespace {
+
+// All it is told of fall 5 cm a step.
+class FallingWorld : public PhPhysicsWorld {
+public:
+  void rebuild(const PhPhysicsSceneSnapshot &told) override { take(told); }
+  void syncFromScene(const PhPhysicsSceneSnapshot &told) override {
+    take(told);
+  }
+  void step(double) override { _fallen += 0.05f; }
+  void writeBack(PhPhysicsWriteBack &out) override {
+    for (const PhPhysicsBodyDesc &body : _bodies) {
+      PhPhysicsBodyWriteBack &back = out.bodies.emplace_back();
+      back.bodyId = body.bodyId;
+      back.nodeId = body.nodeId;
+      back.hasTransform = back.transformIsWorld = true;
+      back.worldTransform = body.worldTransform;
+      back.worldTransform.setPosition(body.worldTransform.position() -
+                                      PhVector3f(0.0f, _fallen, 0.0f));
+    }
+  }
+  PhPhysicsRaycastResult raycast(const PhPhysicsRaycastQuery &) override {
+    return {};
+  }
+  std::vector<PhPhysicsContactEvent> drainContactEvents() override {
+    return {};
+  }
+
+private:
+  void take(const PhPhysicsSceneSnapshot &told) {
+    if (_bodies.size() != told.bodies.size())
+      _bodies = told.bodies;
+  }
+  std::vector<PhPhysicsBodyDesc> _bodies;
+  float _fallen = 0.0f;
+};
+
+class FallingProvider : public PhPhysicsProvider {
+public:
+  std::string name() const override { return "falling"; }
+  PhPhysicsCapabilities capabilities() const override {
+    return PhPhysicsCapabilities{}.add(PhPhysicsFeature::RigidBodies);
+  }
+  std::unique_ptr<PhPhysicsWorld>
+  createWorld(const PhPhysicsWorldDesc &) override {
+    return std::make_unique<FallingWorld>();
+  }
+};
+
+} // namespace
+
+TEST(PhCopyBodiesRuntime, FallWhileTheSceneRunsAndNeverBack) {
+  auto providers = std::make_unique<PhProviderServer>();
+  providers->add(std::make_shared<FallingProvider>());
+  PhEngine::instance().registerSubsystem(std::move(providers));
+  {
+    Stage stage;
+    stage.world->setProviderName("falling");
+    PhSceneRuntime runtime(stage.scene);
+    runtime.start();
+    float before = 5.0f;
+    const auto deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (before > 4.0f && std::chrono::steady_clock::now() < deadline) {
+      runtime.update();
+      if (const auto drawn = stage.bodies->drawn()) {
+        const float now = placeOf((*drawn)[1]).y();
+        EXPECT_LE(now, before + 1e-4f);
+        before = now;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    EXPECT_LE(before, 4.0f);
+    expectNear(stage.node->transform().position(), {0.0f, 5.0f, 0.0f});
+    runtime.stop();
+    EXPECT_FALSE(stage.bodies->drawn());
+  }
+  PhEngine::instance().finalize();
+}
+
+// What is drawn and what a finger meets is where physics has them.
+TEST(PhCopyBodiesRender, AreDrawnAndTouchedWhereTheyAre) {
+  if (!PhEngine::instance().initialize())
+    GTEST_SKIP() << "engine init failed (no display/GPU)";
+  {
+    Stage stage;
+    stage.scene->start();
+    const auto told = stage.step();
+    stage.scene->updateContent();
+    const PhPictureRay3d high{{2.0f, 5.0f, -9.0f}, {0.0f, 0.0f, 1.0f}};
+    const PhPictureRay3d low{{2.0f, 1.0f, -9.0f}, {0.0f, 0.0f, 1.0f}};
+    EXPECT_EQ(stage.copies->touch(high).copy, 1);
+    EXPECT_LT(stage.copies->touch(low).t, 0.0f);
+
+    stage.answer(told, {0.0f, -4.0f, 0.0f});
+    stage.scene->updateContent();
+    EXPECT_LT(stage.copies->touch(high).t, 0.0f);
+    EXPECT_EQ(stage.copies->touch(low).copy, 1);
+    const auto shown = stage.copies->readCopies();
+    ASSERT_EQ(shown.size(), 3u);
+    expectNear(placeOf(shown[2]), {4.0f, 1.0f, 0.0f});
+    expectNear(stage.copies->worldBounds().min, {-0.5f, 0.0f, -0.5f}, 1e-3f);
+    expectNear(stage.copies->worldBounds().max, {4.5f, 2.0f, 0.5f}, 1e-3f);
+
+    stage.scene->stop();
+    stage.scene->updateContent();
+    EXPECT_EQ(stage.copies->touch(high).copy, 1);
+    EXPECT_LT(stage.copies->touch(low).t, 0.0f);
+  }
+  PhEngine::instance().finalize();
+}

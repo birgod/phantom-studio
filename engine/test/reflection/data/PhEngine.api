@@ -5689,6 +5689,12 @@ type Scene3d.Component3d : Component [scriptable]
   method onPointerScroll(event: PointerEvent3d) -> void
   method onPointerUp(event: PointerEvent3d) -> void
   property node: Node3d [readonly]
+type Scene3d.CopyBodiesComponent3d : Component3d
+  constructor()
+  method reset() -> void
+  property bodyCount: int [readonly] [transient]
+  property shape: CopyBodyShape
+  property status: Diagnostic [readonly]
 type Scene3d.CopyEffectorComponent3d : Component3d
   constructor()
   property area: CopyEffectorArea
@@ -7473,6 +7479,7 @@ enum CompareOperation: Greater=0 Less=1 GreaterEqual=2 LessEqual=3 Equal=4 NotEq
 enum ComponentFlag [flags]: EditorOnly=1
 enum ContainerType: Sequential=0 Associative=1 Set=2
 enum ConversationStoreKind: Memory=0 File=1 Database=2
+enum CopyBodyShape: Box=0 Sphere=1 Hull=2
 enum CopyEffectorArea: Everywhere=0 Sphere=1 Box=2
 enum CopyEffectorKind: Move=0 Random=1 Noise=2 Wave=3 Aim=4 Hide=5
 enum CounterEnd: Wrap=0 Stop=1 Bounce=2
