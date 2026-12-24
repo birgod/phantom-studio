@@ -307,6 +307,15 @@ set_source_files_properties(
     PROPERTIES
         INCLUDE_DIRECTORIES "$<TARGET_PROPERTY:thorvg::thorvg,INTERFACE_INCLUDE_DIRECTORIES>;$<TARGET_PROPERTY:thorvg::internal,INTERFACE_INCLUDE_DIRECTORIES>"
         COMPILE_DEFINITIONS "TVG_STATIC;NOMINMAX")
+# Its reader of fonts is one of ThorVG's, which has no type information but in
+# MSVC's build: there is none to derive from. The precompiled header has it.
+if(NOT MSVC)
+    set_source_files_properties(
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/animation/PhLottieFonts.cpp
+        PROPERTIES
+            COMPILE_OPTIONS "-fno-rtti"
+            SKIP_PRECOMPILE_HEADERS ON)
+endif()
 
 # The display link a display's refresh is taken from (PhDisplayClock) is
 # AppKit's, and a screen is captured by ScreenCaptureKit; both are spoken in
