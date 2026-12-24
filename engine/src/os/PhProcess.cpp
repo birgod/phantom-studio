@@ -8,8 +8,15 @@
 #include <sstream>
 #include <string>
 
-#if !defined(_WIN32)
+#if defined(_WIN32)
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#else
 #include <unistd.h>
+#endif
+#if defined(__APPLE__)
+#include <mach-o/dyld.h>
 #endif
 
 namespace {
@@ -74,6 +81,32 @@ std::string PhProcess::siblingProgram(const std::string &name) {
     return PhFilePath::toUtf8(bundled);
 #endif
   return PhFilePath::toUtf8(beside);
+#endif
+}
+
+std::string PhProcess::currentProgram() {
+#if defined(_WIN32)
+  std::wstring path(MAX_PATH, L'\0');
+  for (;;) {
+    const DWORD length = GetModuleFileNameW(nullptr, path.data(),
+                                            static_cast<DWORD>(path.size()));
+    if (length < path.size()) {
+      path.resize(length);
+      return PhFilePath::toUtf8(std::filesystem::path(path));
+    }
+    path.resize(path.size() * 2);
+  }
+#elif defined(__APPLE__)
+  uint32_t size = 0;
+  _NSGetExecutablePath(nullptr, &size);
+  std::string path(size, '\0');
+  if (_NSGetExecutablePath(path.data(), &size) != 0)
+    return {};
+  return path.c_str();
+#else
+  std::error_code error;
+  return PhFilePath::toUtf8(
+      std::filesystem::read_symlink("/proc/self/exe", error));
 #endif
 }
 

@@ -515,6 +515,7 @@ type Core.Diagnostic
   property severity: Severity
 type Core.EngineConfig
   constructor()
+  property application: string
   property disabledPlugins: List<string>
   property display: EngineDisplay
   property gpu: EngineGpu
@@ -3233,15 +3234,24 @@ type Plugin.ExportReport
   property errors: List<string>
   property files: List<string>
   property folder: string
+  property form: ExportForm
   property leftOut: List<string>
   property plugins: List<ExportPlugin>
+  property program: string
   property project: string
   property succeeded: bool
   property warnings: List<string>
 type Plugin.ExportSettings : Settings
   constructor()
+  property carriesOutputs: bool
+  property company: string
   property exclude: List<string>
+  property form: ExportForm
+  property icon: string
   property include: List<string>
+  property name: string
+  property remoteManagement: bool
+  property version: string
 type Plugin.LocalPluginSettings : Settings
   constructor()
   property disabled: List<string>
@@ -7864,6 +7874,7 @@ enum EngineGpu: Required=0 Optional=1 Off=2
 enum EngineState: Stopped=0 Starting=1 Running=2 Quitting=3
 enum EnvironmentLayout: Equirectangular=0 CubemapCross=1 Domemaster=2
 enum EpipolarSide: First=0 Second=1
+enum ExportForm: Application=0 Folder=1
 enum FaceLandmarks: None=0 EyeCorners5=1 Points5=2 Ibug68=3
 enum FaceStage: Detect=0 Landmarks=1 Describe=2
 enum FlowColours: Wheel=0 Dark=1

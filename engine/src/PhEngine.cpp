@@ -27,6 +27,7 @@
 #include "os/PhThread.hpp"
 #include "output/PhMovieRenderServer.hpp"
 #include "output/PhOutputServer.hpp"
+#include "plugin/PhExportedApp.hpp"
 #include "plugin/PhPluginServer.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/3d/PhPbrMaterial3dResource.hpp"
@@ -210,7 +211,12 @@ bool PhEngine::initialize(const PhEngineConfig &config) {
   // show, and the show goes on (or stops) as it is told to. SDL's quit still
   // comes from SIGINT / SIGTERM, which the input server turns into
   // quit().
-  SDL_SetHint(SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE, "0");
+  // An application of its own is its windows, as any other program is.
+  const bool isApplication = !config.application.empty();
+  SDL_SetHint(SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE, isApplication ? "1" : "0");
+  if (isApplication)
+    SDL_SetAppMetadataProperty(SDL_PROP_APP_METADATA_NAME_STRING,
+                               config.application.c_str());
 
   // What an input method makes of the keys is drawn by the text field it is
   // typed into (PhTextFieldLayerComponent), not in a box over the show; its
@@ -260,6 +266,9 @@ bool PhEngine::initialize(const PhEngineConfig &config) {
   // is itself a setting, and the sections that answer it are engine-owned, so
   // they are readable without any plugin. Its initialize() is idempotent, so
   // the pass reaching it again costs nothing.
+  if (isApplication)
+    settings.setUserDefaults(std::string(PhFilePath::ExePrefix) +
+                             PhExportedApp::kUserDefaults);
   if (!settings.initialize()) {
     finalize();
     return false;
@@ -275,8 +284,10 @@ bool PhEngine::initialize(const PhEngineConfig &config) {
   // Discovery is separate from loading because dependencies cannot be resolved
   // one root at a time: a user-installed plugin may depend on a shipped one.
   plugins.discoverPlugins("exe://plugins");
-  plugins.applyPendingInstalls();
-  plugins.discoverPlugins("local://plugins");
+  if (!isApplication) {
+    plugins.applyPendingInstalls();
+    plugins.discoverPlugins("local://plugins");
+  }
   plugins.loadDiscoveredPlugins();
 
   // The sections those plugins just registered, with their stored values.

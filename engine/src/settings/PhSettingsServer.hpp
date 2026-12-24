@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+class PhArchive;
 class PhVariant;
 
 // What one property of a section offers a caller outside the process.
@@ -100,6 +101,12 @@ public:
   static PhSettingsScope scopeOf(PhTypeInfo *type);
   static PhSettingsDomain domainOf(PhTypeInfo *type);
 
+  // The User / Runtime sections in the file at path hold wherever this
+  // machine's own file does not speak of them. For an application that comes
+  // with a first answer to what each machine says for itself, which hardware
+  // its outputs go to above all. Before initialize().
+  void setUserDefaults(const std::string &path);
+
   static std::string fileName(PhSettingsDomain domain);
   // Path a (scope, domain) pair is stored at. Project paths are virtual
   // ("project://..."), so they follow the loaded project.
@@ -120,6 +127,9 @@ public:
                 const std::string &path);
   bool saveFile(PhSettingsScope scope, PhSettingsDomain domain,
                 const std::string &path) const;
+  // What the file of section says of it: the values that are not the
+  // defaults. An empty object for one that is not there.
+  PhArchive changesOf(const std::string &section) const;
 
   // A scope's own files, both domains. The two scopes become readable at
   // different moments: User settings depend on nothing and are loaded as the

@@ -74,6 +74,25 @@ TEST(PhFilePathTest, TheLocalRootFollowsAChosenUserRoot) {
   EXPECT_EQ(PhFilePath::localRoot(), root / "user");
 }
 
+// Two applications of one name, from two makers, keep their files apart.
+TEST(PhFilePathTest, AnApplicationsFilesAreUnderItsOrganization) {
+  PhFilePath::setUserRoot({});
+  PhFilePath::setCacheRoot({});
+  PhFilePath::setApplicationInfo("", "PhPathTestShow");
+  const fs::path cache = PhFilePath::cacheRoot();
+  EXPECT_NE(cache.string().find("PhPathTestShow"), std::string::npos);
+  PhFilePath::setApplicationInfo("PhPathTestCompany", "PhPathTestShow");
+  const fs::path within = fs::path("PhPathTestCompany") / "PhPathTestShow";
+  EXPECT_NE(PhFilePath::cacheRoot().string().find(within.string()),
+            std::string::npos)
+      << PhFilePath::cacheRoot();
+#ifdef _WIN32
+  EXPECT_TRUE(PhFilePath::localRoot().string().ends_with(within.string()))
+      << PhFilePath::localRoot();
+#endif
+  PhFilePath::setApplicationInfo("", "");
+}
+
 TEST(PhFileTest, WritesAndReadsVirtualPath) {
   const auto root = tempRoot("phantom-file-test");
   PhFilePath::setUserRoot(root / "user");

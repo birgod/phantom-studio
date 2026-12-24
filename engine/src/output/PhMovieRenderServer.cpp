@@ -7,6 +7,7 @@
 #include "os/PhFilePath.hpp"
 #include "os/PhProcess.hpp"
 #include "output/PhMovieRenderReport.hpp"
+#include "plugin/PhExportedApp.hpp"
 #include "reflection/PhReflection.hpp"
 #include "scene/3d/PhScene3d.hpp"
 #include "scene/3d/components/PhCameraComponent3d.hpp"
@@ -132,7 +133,7 @@ struct PhMovieRenderServer::Impl {
   mutable std::mutex mutex;
   std::condition_variable_any wake;
   std::vector<Entry> entries; // by id, which counts from 1
-  std::string program = PhProcess::siblingProgram("PhantomRuntime");
+  std::string program = phRuntimeProgram();
   PhSignal<PhMovieRenderChangedEvent> changed;
   // Last: the others outlive it.
   std::jthread worker;

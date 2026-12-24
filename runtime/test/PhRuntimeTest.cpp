@@ -18,6 +18,7 @@
 #include <output/PhMovieRenderServer.hpp>
 #include <plugin/PhPluginServer.hpp>
 #include <plugin/PhPluginSettings.hpp>
+#include <plugin/PhProjectExport.hpp>
 #include <resource/graph/PhShaderGraphResource.hpp>
 #include <resource/network/PhWebhookReceiverResource.hpp>
 #include <scene/2d/PhNode2d.hpp>
@@ -615,8 +616,9 @@ TEST_F(PhRuntimeTest, AnExportRunsOnItsOwnWithWhatTheProjectUses) {
   const fs::path out = root / "export";
   {
     PhProcess process;
-    ASSERT_TRUE(start(process, {PhFilePath::toUtf8(root / "project"),
-                                "--export", PhFilePath::toUtf8(out)}));
+    ASSERT_TRUE(
+        start(process, {PhFilePath::toUtf8(root / "project"), "--export",
+                        PhFilePath::toUtf8(out), "--as", "folder"}));
     std::string seen;
     waitForLine(process, "Exported to", 300s, seen);
     ASSERT_EQ(exitCode(process), 0) << seen;
@@ -676,6 +678,107 @@ TEST_F(PhRuntimeTest, AnExportRunsOnItsOwnWithWhatTheProjectUses) {
   }
 }
 
+// As an application it is a program of its own: named, with settings of its
+// own that begin as this machine's outputs are, and for its project alone.
+TEST_F(PhRuntimeTest, AnExportedApplicationIsAProgramOfItsOwn) {
+  makeProject(true);
+  auto &server = PhEngine::instance().getSubsystem<PhSettingsServer>();
+  auto *settings = PhSettingsServer::section<PhExportSettings>();
+  ASSERT_NE(settings, nullptr);
+  settings->name = "動き Show";
+  settings->company = "Company";
+  settings->icon = "assets://icon.png";
+  ASSERT_TRUE(PhWriteImage(
+      PhFilePath::toUtf8(root / "project" / "assets" / "icon.png"),
+      *PhImage::createSolid(256, 256, PhColor(1.0f, 0.0f, 0.0f, 1.0f))));
+  auto *launch = PhSettingsServer::section<PhLaunchSettings>();
+  launch->scenes.push_back("assets://Gone.asset");
+  server.saveScope(PhSettingsScope::Project);
+  launch->scenes.pop_back();
+  *settings = {};
+  // This machine's: which card an output is on, and an endpoint it serves.
+  const auto writeUser = [&](const std::string &text) {
+    fs::create_directories(root / "user");
+    std::ofstream(root / "user" / "settings.toml") << text;
+  };
+  writeUser("[OutputBindings]\noutputEnabled = false\n"
+            "[[OutputBindings.bindings]]\n__type = \"OutputBinding\"\n"
+            "target = \"card\"\ndeviceId = \"second\"\n");
+
+  const fs::path out = root / "export";
+  {
+    PhProcess process;
+    ASSERT_TRUE(start(process, {PhFilePath::toUtf8(root / "project"),
+                                "--export", PhFilePath::toUtf8(out)}));
+    std::string seen;
+    waitForLine(process, "Exported to", 300s, seen);
+    ASSERT_EQ(exitCode(process), 0) << seen;
+    EXPECT_NE(seen.find("shows no window"), std::string::npos) << seen;
+    EXPECT_NE(seen.find("assets://Gone.asset is to open"), std::string::npos)
+        << seen;
+    EXPECT_EQ(seen.find("assets://Show.asset is to open"), std::string::npos)
+        << seen;
+  }
+  const fs::path program =
+      out / PhFilePath::fromUtf8(executable("動き Show")).filename();
+  EXPECT_TRUE(fs::exists(program));
+  EXPECT_FALSE(fs::exists(
+      out / PhFilePath::fromUtf8(executable("PhantomRuntime")).filename()));
+  // Where it was made is nobody's business.
+  EXPECT_FALSE(fs::exists(out / "export.toml"));
+  const auto defaults =
+      PhArchiveFile::read(PhFilePath::toUtf8(out / "phantom-defaults.toml"),
+                          PhArchive::Format::TOML);
+  ASSERT_TRUE(defaults);
+  const PhArchive *bindings = defaults->find("OutputBindings");
+  ASSERT_NE(bindings, nullptr);
+  EXPECT_NE(bindings->toJson().find("second"), std::string::npos);
+  // Not that this machine keeps its outputs dark.
+  EXPECT_FALSE(bindings->has("outputEnabled"));
+
+  fs::rename(root / "project", root / "project-gone");
+  const auto run = [&](std::vector<std::string> args, PhProcess &process) {
+    args.insert(args.end(), {"--no-dialogs", "--user-dir",
+                             PhFilePath::toUtf8(root / "user")});
+    return process.start(
+        PhFilePath::toUtf8(program), args,
+        {{"SDL_VIDEO_DRIVER", "offscreen"}, {"SDL_AUDIO_DRIVER", "dummy"}});
+  };
+  // Its project and no other, and nothing is made of it again.
+  for (const std::vector<std::string> &refused :
+       {std::vector<std::string>{PhFilePath::toUtf8(root / "project-gone")},
+        {"--export", PhFilePath::toUtf8(root / "again")}}) {
+    PhProcess process;
+    ASSERT_TRUE(run(refused, process));
+    EXPECT_EQ(exitCode(process), 64);
+  }
+  EXPECT_FALSE(fs::exists(root / "again"));
+
+  // Not to be managed from outside, whatever this machine says, unless it was
+  // made to be.
+  writeUser("[McpSettings]\ninRuntime = true\nport = " +
+            std::to_string(20000 + std::random_device{}() % 20000) + "\n");
+  {
+    PhProcess process;
+    ASSERT_TRUE(run({PhFilePath::toUtf8(out / "project")}, process));
+    std::string seen;
+    ASSERT_TRUE(waitForLine(process, "PhantomRuntime: running", 120s, seen))
+        << seen;
+    EXPECT_EQ(seen.find("MCP server: http"), std::string::npos) << seen;
+    EXPECT_TRUE(process.interrupt());
+    EXPECT_EQ(exitCode(process), 0) << seen;
+  }
+
+  // Again into the same folder: it is an earlier export.
+  fs::rename(root / "project-gone", root / "project");
+  PhProcess again;
+  ASSERT_TRUE(start(again, {PhFilePath::toUtf8(root / "project"), "--export",
+                            PhFilePath::toUtf8(out)}));
+  std::string seen;
+  waitForLine(again, "Exported to", 300s, seen);
+  EXPECT_EQ(exitCode(again), 0) << seen;
+}
+
 // The compiler of shader graphs stays behind: what goes is what it made, and
 // with that the graph draws.
 TEST_F(PhRuntimeTest, AnExportCarriesShadersAndNotTheirCompiler) {
@@ -703,8 +806,9 @@ TEST_F(PhRuntimeTest, AnExportCarriesShadersAndNotTheirCompiler) {
 
   const auto exported = [&](const fs::path &out, std::string &seen) {
     PhProcess process;
-    EXPECT_TRUE(start(process, {PhFilePath::toUtf8(root / "project"),
-                                "--export", PhFilePath::toUtf8(out)}));
+    EXPECT_TRUE(
+        start(process, {PhFilePath::toUtf8(root / "project"), "--export",
+                        PhFilePath::toUtf8(out), "--as", "folder"}));
     waitForLine(process, "Exported to", 300s, seen);
     return exitCode(process);
   };
@@ -821,8 +925,9 @@ TEST_F(PhRuntimeTest, AnExportedWorkflowAnswersCallsAtOnce) {
   const fs::path out = root / "export";
   {
     PhProcess process;
-    ASSERT_TRUE(start(process, {PhFilePath::toUtf8(root / "project"),
-                                "--export", PhFilePath::toUtf8(out)}));
+    ASSERT_TRUE(
+        start(process, {PhFilePath::toUtf8(root / "project"), "--export",
+                        PhFilePath::toUtf8(out), "--as", "folder"}));
     std::string seen;
     waitForLine(process, "Exported to", 300s, seen);
     ASSERT_EQ(exitCode(process), 0) << seen;

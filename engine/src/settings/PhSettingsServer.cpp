@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <map>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -68,6 +69,20 @@ std::string fileKeyOf(PhSettingsScope scope, PhSettingsDomain domain) {
          std::string(phSettingsDomainName(domain));
 }
 
+// What the file says; empty when it is not there or not to be read.
+std::optional<PhArchive> readTables(const std::string &path) {
+  PhFile file(path);
+  if (!file.open(PhFile::ReadOnly | PhFile::Text))
+    return std::nullopt;
+  bool ok = false;
+  PhArchive parsed =
+      PhArchive::parse(file.readAll(), PhArchive::Format::TOML, &ok);
+  if (ok && parsed.isObject())
+    return parsed;
+  PH_LOG_ERROR("settings file '{}' could not be parsed", path);
+  return std::nullopt;
+}
+
 } // namespace
 
 struct PhSettingsServer::Impl {
@@ -91,6 +106,8 @@ struct PhSettingsServer::Impl {
   std::map<std::string, std::vector<PhArchive::Member>> preserved;
 
   PhSignal<PhSettingsChangedEvent> changed;
+
+  std::string userDefaults;
 
   static std::string fileKeyOf(PhTypeInfo *type) {
     return ::fileKeyOf(scopeOf(type), domainOf(type));
@@ -297,20 +314,15 @@ bool PhSettingsServer::loadFile(PhSettingsScope scope, PhSettingsDomain domain,
   // and it runs with the first project's settings wherever its own are silent.
   // The same goes for the entries kept on behalf of sections this build does
   // not know, which would otherwise be written into the next project's file.
-  PhArchive root = PhArchive::object();
-  bool readable = false;
-  PhFile file(path);
-  if (file.open(PhFile::ReadOnly | PhFile::Text)) {
-    bool ok = false;
-    PhArchive parsed =
-        PhArchive::parse(file.readAll(), PhArchive::Format::TOML, &ok);
-    if (ok && parsed.isObject()) {
-      root = std::move(parsed);
-      readable = true;
-    } else {
-      PH_LOG_ERROR("settings file '{}' could not be parsed", path);
-    }
-  }
+  std::optional<PhArchive> found = readTables(path);
+  const bool readable = found.has_value();
+  PhArchive root = found ? std::move(*found) : PhArchive::object();
+  if (scope == PhSettingsScope::User && domain == PhSettingsDomain::Runtime &&
+      !_impl->userDefaults.empty())
+    if (const auto defaults = readTables(_impl->userDefaults))
+      for (const auto &[name, node] : defaults->members())
+        if (!root.has(name))
+          root[name] = node;
 
   auto &preserved = _impl->preserved[fileKeyOf(scope, domain)];
   preserved.clear();
@@ -400,6 +412,16 @@ void PhSettingsServer::saveScope(PhSettingsScope scope) const {
     return;
   for (auto domain : {PhSettingsDomain::Runtime, PhSettingsDomain::Editor})
     saveFile(scope, domain, standardPath(scope, domain));
+}
+
+PhArchive PhSettingsServer::changesOf(const std::string &section) const {
+  const Impl::Section *found = _impl->findByName(section);
+  return found ? Impl::changesOf(*found, scopeOf(found->type))
+               : PhArchive::object();
+}
+
+void PhSettingsServer::setUserDefaults(const std::string &path) {
+  _impl->userDefaults = path;
 }
 
 void PhSettingsServer::loadAll() {

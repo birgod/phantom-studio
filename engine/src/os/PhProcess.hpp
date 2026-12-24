@@ -39,6 +39,8 @@ public:
   // Where a program of ours is that comes with this one (PhantomRuntime), by
   // its name without .exe. Not looked for: it may not be there.
   static std::string siblingProgram(const std::string &name);
+  // The program this process runs.
+  static std::string currentProgram();
 
   // Start `program args...`. envSet adds/overrides variables; envUnset removes
   // them from the child's inherited environment. Returns false on spawn error.

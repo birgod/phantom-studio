@@ -1,5 +1,7 @@
 #pragma once
 
+#include "plugin/PhExportedApp.hpp"
+#include "plugin/PhProgramFile.hpp"
 #include "reflection/PhApi.hpp"
 #include "settings/PhSettings.hpp"
 
@@ -7,14 +9,24 @@
 #include <string>
 #include <vector>
 
-// Turns the open project into a folder that runs on its own: PhantomRuntime,
-// the engine, the plugins the project uses and a copy of the project.
+// Turns the open project into a folder that runs on its own: the runtime, the
+// engine, the plugins the project uses and a copy of the project.
 //
-//   <folder>/PhantomRuntime     opens project/ when started without arguments
+//   <folder>/<name>             the program: PhantomRuntime under the name and
+//                               the icon of the application
 //   <folder>/plugins/<id>/      only the plugins the project needs
 //   <folder>/project/           phantom.toml, settings.toml, the assets
-//   <folder>/export.toml        what was shipped and why
+//   <folder>/phantom-app.toml   what the application is (PhExportedApp)
+//   <folder>/phantom-defaults.toml
+//                               which hardware its outputs went to here
 //   <folder>/credits.txt        whose works from asset sites are in it, if any
+//
+// As a folder (PhExportForm::Folder), for a look at what is in it and for a
+// machine run from a terminal, the program is PhantomRuntime itself, the
+// settings are Phantom Studio's on that machine, and in place of the two
+// phantom-*.toml there is
+//
+//   <folder>/export.toml        what was shipped and why
 //
 // Which plugins: every type the project's files name, the codec that reads
 // each asset's source file, the provider a property names (PhMeta::
@@ -24,10 +36,31 @@
 // (PhPluginManifest::exportShips). PhExportSettings adds and removes by id for
 // what none of that sees.
 
-// Plugins the export ships whatever it finds (include) or never (exclude).
-// Project scope: the same project ships the same set from any machine.
+enum class PhExportForm {
+  // A program of its own, to give to someone.
+  Application,
+  // The runtime and the project beside it, to try and to look into.
+  Folder,
+};
+
+// What an export is made as and what goes with it. Project scope: the same
+// project ships the same from any machine.
 class PH_API PhExportSettings : public PhSettings {
 public:
+  PhExportForm form = PhExportForm::Application;
+  // Of the application. The name is the project's when empty; the icon is a
+  // picture (assets://icon.png) or an .ico.
+  std::string name;
+  std::string company;
+  std::string version = "1.0";
+  std::string icon;
+  // Which hardware this machine has its outputs and its sound on goes along,
+  // as what a machine the application is new to begins with.
+  bool carriesOutputs = true;
+  // PhExportedApp::remoteManagement.
+  bool remoteManagement = false;
+
+  // Plugins the export ships whatever it finds (include) or never (exclude).
   std::vector<std::string> include;
   std::vector<std::string> exclude;
 };
@@ -50,6 +83,13 @@ struct PH_API PhExportReport {
   // The project exported, and where to.
   std::string project;
   std::string folder;
+  PhExportForm form = PhExportForm::Application;
+  // The file in the folder that is started.
+  std::string program;
+  // Of an application.
+  PhExportedApp app;
+  std::vector<PhProgramIcon> icon;
+  std::string userDefaults; // the text of that file; empty for none
   std::vector<PhExportPlugin> plugins;
   // Installed plugins that are not shipped.
   std::vector<std::string> leftOut;

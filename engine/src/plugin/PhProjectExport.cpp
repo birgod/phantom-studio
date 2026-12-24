@@ -2,7 +2,9 @@
 
 #include "PhEngine.hpp"
 #include "asset/PhAssetCredits.hpp"
+#include "asset/PhAssetMeta.hpp"
 #include "asset/PhAssetServer.hpp"
+#include "audio/device/PhAudioSettings.hpp"
 #include "codec/PhCodecs.hpp"
 #include "core/PhActivity.hpp"
 #include "core/PhLog.hpp"
@@ -12,6 +14,7 @@
 #include "ml/PhMlBackend.hpp"
 #include "os/PhFile.hpp"
 #include "os/PhFilePath.hpp"
+#include "output/PhOutputBindings.hpp"
 #include "plugin/PhPluginManifest.hpp"
 #include "plugin/PhPluginServer.hpp"
 #include "plugin/PhPluginSettings.hpp"
@@ -20,6 +23,7 @@
 #include "render/PhColorLut.hpp"
 #include "render/PhPointCode.hpp"
 #include "resource/graph/PhCompiledGraphResource.hpp"
+#include "scene/PhLaunchSettings.hpp"
 #include "scene/PhSceneServer.hpp"
 #include "scripting/PhScriptingServer.hpp"
 #include "serialization/PhArchiveFile.hpp"
@@ -49,9 +53,12 @@ constexpr size_t kReasonsShown = 4;
 // unless something is stuck.
 constexpr std::chrono::seconds kShaderTimeout{60};
 
-// The report's own file, which also marks a folder as an earlier export that
-// may be replaced.
+// The report's own file. This one or an application's (PhExportedApp::kFile)
+// marks a folder as an earlier export that may be replaced.
 constexpr const char *kReportFile = "export.toml";
+
+// The runtime's program, without the .exe it has on Windows.
+constexpr const char *kRuntimeProgram = "PhantomRuntime";
 
 // What the engine's build lists as the runtime's own files, relative to the
 // application directory (runtime/CMakeLists.txt writes it).
@@ -103,6 +110,7 @@ struct Planner {
   // plugin -> a compiled language of its the project's scripts are in.
   std::map<std::string, std::string> compiledLanguages;
   bool hasMovies = false;
+  bool hasOutputs = false;
   std::vector<fs::path> shaderGraphs; // their .asset files
   // The code of its Point Code nodes, and where it is.
   std::map<std::string, std::string> pointCodes;
@@ -186,6 +194,14 @@ struct Planner {
       if (const PhArchive *code = node.find("code");
           code && code->isString() && declared->asString() == "PointCodeNode")
         pointCodes.emplace(code->asString(), where);
+      // One is added turned off, and without its target it goes nowhere.
+      if (declared->asString() == "OutputLayerComponent") {
+        const PhArchive *on = node.find("outputEnabled");
+        const PhArchive *target = node.find("target");
+        if (on && on->isBool() && on->asBool() && target &&
+            target->isString() && !target->asString().empty())
+          hasOutputs = true;
+      }
       owner = PhTypeRegistry::findType(declared->asString());
     }
 
@@ -486,6 +502,83 @@ struct Planner {
       report.warnings.push_back(std::format(
           "{} names {}, which no plugin installed here provides", where, name));
   }
+
+  // As PhSceneServer::openSceneAsset would say.
+  static bool opens(const std::string &scene) {
+    const PhAsset *asset =
+        PhEngine::instance().getSubsystem<PhAssetServer>().findByPath(scene);
+    if (!asset)
+      return false;
+    PhTypeInfo *info = PhTypeRegistry::findType(asset->typeName);
+    return PhTypeRegistry::isDerivedFrom(asset->typeName, "Scene") ||
+           (info && !info->inheritedMeta(PhMeta::EditedIn).empty());
+  }
+
+  // What the export is made as, and what the application is.
+  void application(const PhProject &project) {
+    const auto *settings = PhSettingsServer::section<PhExportSettings>();
+    const PhExportSettings chosen = settings ? *settings : PhExportSettings{};
+    report.form = chosen.form;
+    std::string program = kRuntimeProgram;
+    if (const auto *launch = PhSettingsServer::section<PhLaunchSettings>();
+        !launch || launch->scenes.empty())
+      report.warnings.push_back(
+          "No scene opens at launch, so there is nothing for it to run: name "
+          "them in Settings > Startup > Scenes, or in Window > Scenes > Open "
+          "These at Launch");
+    else
+      for (const std::string &scene : launch->scenes)
+        if (!opens(scene))
+          report.warnings.push_back(std::format(
+              "{} is to open at launch, and is no scene of the project",
+              scene));
+    if (chosen.form == PhExportForm::Application) {
+      report.app = {.name = chosen.name.empty() ? project.name() : chosen.name,
+                    .company = chosen.company,
+                    .version = chosen.version,
+                    .remoteManagement = chosen.remoteManagement};
+      program = report.app.name;
+      std::string problem = PhExportedApp::problemWithName(report.app.name);
+      if (problem.empty() && !report.app.company.empty())
+        problem = PhExportedApp::problemWithName(report.app.company);
+      if (!problem.empty())
+        report.errors.push_back("The application: " + problem);
+      if (!hasOutputs)
+        report.warnings.push_back(
+            "No scene has a canvas output that is on and has a target, so the "
+            "application shows no window");
+      icon(chosen.icon);
+      if (chosen.carriesOutputs)
+        outputs();
+    }
+#ifdef _WIN32
+    program += ".exe";
+#endif
+    report.program = program;
+  }
+
+  void icon(const std::string &file) {
+    if (file.empty())
+      return;
+    std::string error;
+    report.icon = phReadProgramIcon(file, error);
+    if (report.icon.empty())
+      report.errors.push_back(error);
+  }
+
+  void outputs() {
+    const auto &server = PhEngine::instance().getSubsystem<PhSettingsServer>();
+    PhArchive root = PhArchive::object();
+    for (const char *section : {"OutputBindings", "AudioSettings"}) {
+      PhArchive changed = server.changesOf(section);
+      // Off while it was made: an application that begins so shows nothing.
+      changed.remove("outputEnabled");
+      if (!changed.members().empty())
+        root[section] = std::move(changed);
+    }
+    if (!root.members().empty())
+      report.userDefaults = root.dump(PhArchive::Format::TOML);
+  }
 };
 
 PhExportReport plan() {
@@ -505,6 +598,7 @@ PhExportReport plan() {
   // Before what the plugins made is listed: this is some of it.
   planner.shaders();
   planner.settle();
+  planner.application(*project);
 
   if (!engine.getSubsystem<PhSceneServer>().modifiedScenes().empty())
     planner.report.warnings.push_back(
@@ -578,7 +672,8 @@ bool prepareFolder(const fs::path &folder, const fs::path &project,
   }
   if (fs::is_empty(out, error))
     return true;
-  if (!fs::exists(out / kReportFile, error)) {
+  if (!fs::exists(out / kReportFile, error) &&
+      !fs::exists(out / PhExportedApp::kFile, error)) {
     report.errors.push_back(
         std::format("{} is not empty and is not an earlier export",
                     PhFilePath::toUtf8(out)));
@@ -610,19 +705,56 @@ void copyRuntime(const fs::path &folder, PhExportReport &report) {
   for (std::string line; std::getline(in, line);) {
     if (line.empty())
       continue;
+    const bool isProgram = PhFilePath::fromUtf8(line).stem() ==
+                           PhFilePath::fromUtf8(kRuntimeProgram);
+    const std::string &target = isProgram ? report.program : line;
     const fs::path from = exe / PhFilePath::fromUtf8(line);
     if (!fs::exists(from, error)) {
       report.warnings.push_back(
           std::format("{} is not beside this program", line));
       continue;
     }
-    report.bytes += copyTree(from, folder / PhFilePath::fromUtf8(line), error);
+    // An application called as something else that lies beside it.
+    if (!isProgram && line == report.program) {
+      report.errors.push_back(std::format(
+          "The application cannot be called {}, as one of its files is",
+          report.app.name));
+      return;
+    }
+    report.bytes +=
+        copyTree(from, folder / PhFilePath::fromUtf8(target), error);
     if (error) {
       report.errors.push_back(
           std::format("Could not copy {}: {}", line, error.message()));
       return;
     }
   }
+}
+
+// What makes the runtime copied an application of its own.
+void makeApplication(const fs::path &folder, PhExportReport &report) {
+  if (report.form != PhExportForm::Application)
+    return;
+  if (!report.app.write(folder))
+    report.errors.push_back(
+        std::format("Could not write {}", PhExportedApp::kFile));
+  if (!report.userDefaults.empty()) {
+    std::ofstream out(folder / PhExportedApp::kUserDefaults, std::ios::binary);
+    out << report.userDefaults;
+    out.close();
+    if (!out)
+      report.errors.push_back(
+          std::format("Could not write {}", PhExportedApp::kUserDefaults));
+  }
+  const std::string problem = phDressProgram(
+      PhFilePath::toUtf8(folder / PhFilePath::fromUtf8(report.program)),
+      {.name = report.app.name,
+       .company = report.app.company,
+       .version = report.app.version,
+       .icon = report.icon});
+  if (!problem.empty())
+    report.errors.push_back(std::format(
+        "Could not make {} the application's: {}", report.program, problem));
 }
 
 void copyPlugins(const fs::path &folder, PhExportReport &report) {
@@ -819,15 +951,20 @@ PhExportReport phWriteExport(PhExportReport report,
     return report;
   }
 
-  for (auto step :
-       {copyRuntime, copyPlugins, copyProject, copyPluginFiles, writeCredits}) {
+  // The file that says it is an export comes early, so that one that failed
+  // half way can be made again in the same place.
+  for (auto step : {copyRuntime, makeApplication, copyPlugins, copyProject,
+                    copyPluginFiles, writeCredits}) {
     step(folder, report);
     if (!report.errors.empty()) {
       report.succeeded = false;
       return report;
     }
   }
-  writeReport(folder, report);
+  // Of the machine it was made on and for whoever made it: nothing to hand on
+  // with an application.
+  if (report.form == PhExportForm::Folder)
+    writeReport(folder, report);
   report.succeeded = true;
   PH_LOG_INFO("Exported {} plugins and the project to {} ({} MB)",
               report.plugins.size(), report.folder, report.bytes >> 20);
@@ -839,6 +976,11 @@ PhExportReport phExportProject(const std::string &folder) {
 }
 
 PH_REGISTRATION {
+  PhEnum<PhExportForm>("ExportForm")
+      .module("Plugin")
+      .value("Application", PhExportForm::Application)
+      .value("Folder", PhExportForm::Folder);
+
   PhType<PhExportSettings>("ExportSettings")
       .module("Plugin")
       .base<PhSettings>()
@@ -846,6 +988,35 @@ PH_REGISTRATION {
       .typeMeta(PhMeta::SettingsScope, "Project")
       .typeMeta(PhMeta::SettingsDomain, "Runtime")
       .typeMeta(PhMeta::Category, "Export")
+      .property("form", &PhExportSettings::form)
+      .meta(PhMeta::Description,
+            "Application is a program of its own, under its own name, icon "
+            "and settings, to give to someone. Folder is PhantomRuntime with "
+            "the project beside it, to try and to look into.")
+      .property("name", &PhExportSettings::name)
+      .meta(PhMeta::Description,
+            "What the application is called, its program and the folder its "
+            "settings are in with it; the project's name when empty.")
+      .property("company", &PhExportSettings::company)
+      .meta(PhMeta::Description,
+            "Who makes it: shown with the program, and the folder its "
+            "settings are in is under this one.")
+      .property("version", &PhExportSettings::version)
+      .property("icon", &PhExportSettings::icon)
+      .meta(PhMeta::Widget, "path")
+      .meta(PhMeta::PathFilter, "Pictures (*.png *.jpg *.jpeg *.webp *.ico)")
+      .meta(PhMeta::Description,
+            "The application's icon: a picture, best 256 pixels wide or more "
+            "(assets://icon.png), or an .ico. On Windows.")
+      .property("carriesOutputs", &PhExportSettings::carriesOutputs)
+      .meta(PhMeta::Description,
+            "The application begins with the hardware this machine has its "
+            "outputs and its sound on, until the machine it runs on says "
+            "otherwise.")
+      .property("remoteManagement", &PhExportSettings::remoteManagement)
+      .meta(PhMeta::Description,
+            "Whether a machine that runs the application may have it looked "
+            "into and changed over MCP (McpSettings).")
       .property("include", &PhExportSettings::include)
       .meta(PhMeta::Description,
             "Plugins the export ships even when the project's files do not "
@@ -873,6 +1044,9 @@ PH_REGISTRATION {
       .property("succeeded", &PhExportReport::succeeded)
       .property("project", &PhExportReport::project)
       .property("folder", &PhExportReport::folder)
+      .property("form", &PhExportReport::form)
+      .property("program", &PhExportReport::program)
+      .meta(PhMeta::Description, "The file in the folder that is started")
       .property("plugins", &PhExportReport::plugins)
       .meta(PhMeta::Description, "The plugins shipped, and why each")
       .property("leftOut", &PhExportReport::leftOut)

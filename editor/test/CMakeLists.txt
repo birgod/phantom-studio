@@ -15,6 +15,7 @@ endfunction()
 
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/asset)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/common)
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/export)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/extension)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/graph)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/log)

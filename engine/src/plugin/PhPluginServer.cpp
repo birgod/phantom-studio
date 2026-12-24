@@ -1748,11 +1748,12 @@ PH_REGISTRATION {
       .method("exportProject", &PhPluginServer::exportProject)
       .params({"folder"})
       .meta(PhMeta::Description,
-            "Writes the open project as a folder that runs on its own: "
-            "PhantomRuntime, the plugins the project needs and a copy of the "
-            "project, with files it only pointed at brought in. The folder "
-            "must be empty, absent, or an earlier export. Reads the project "
-            "as saved.")
+            "Writes the open project as a folder that runs on its own: the "
+            "runtime (an application of its own, or PhantomRuntime as it is: "
+            "ExportSettings.form), the plugins the project needs and a copy "
+            "of the project, with files it only pointed at brought in. The "
+            "folder must be empty, absent, or an earlier export. Reads the "
+            "project as saved.")
       .method("pluginInfo", &PhPluginServer::pluginInfo)
       .meta(PhMeta::ReadOnly)
       .params({"id"})

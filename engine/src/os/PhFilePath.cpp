@@ -55,6 +55,13 @@ std::filesystem::path joinRoot(std::filesystem::path root,
   return std::move(root) / PhFilePath::fromUtf8(normalized);
 }
 
+// The folder an application's files are in, under that of its organization
+// when it has one: two called the same, from two of them, stay apart.
+std::filesystem::path applicationFolder(const PathState &s) {
+  return PhFilePath::fromUtf8(s.organizationName) /
+         PhFilePath::fromUtf8(s.applicationName);
+}
+
 std::filesystem::path userHome() {
 #if defined(PH_PLATFORM_WINDOWS)
   const auto home = PhEnvironment::get("USERPROFILE");
@@ -65,23 +72,23 @@ std::filesystem::path userHome() {
 }
 
 #if defined(PH_PLATFORM_WINDOWS)
-std::filesystem::path machineDataRoot(const std::string &appName) {
+std::filesystem::path machineDataRoot(const PathState &s) {
   if (const auto localAppData = PhEnvironment::get("LOCALAPPDATA"))
-    return PhFilePath::fromUtf8(*localAppData) / PhFilePath::fromUtf8(appName);
-  return userHome() / "AppData" / "Local" / PhFilePath::fromUtf8(appName);
+    return PhFilePath::fromUtf8(*localAppData) / applicationFolder(s);
+  return userHome() / "AppData" / "Local" / applicationFolder(s);
 }
 #endif
 
-std::filesystem::path userCacheRoot(const std::string &appName) {
+std::filesystem::path userCacheRoot(const PathState &s) {
 #if defined(PH_PLATFORM_WINDOWS)
   // Beside local://, whose plugins/ would otherwise share cache://plugins.
-  return machineDataRoot(appName) / "cache";
+  return machineDataRoot(s) / "cache";
 #elif defined(PH_PLATFORM_MACOS)
-  return userHome() / "Library" / "Caches" / PhFilePath::fromUtf8(appName);
+  return userHome() / "Library" / "Caches" / applicationFolder(s);
 #else
   if (const auto xdgCacheHome = PhEnvironment::get("XDG_CACHE_HOME"))
-    return PhFilePath::fromUtf8(*xdgCacheHome) / PhFilePath::fromUtf8(appName);
-  return userHome() / ".cache" / PhFilePath::fromUtf8(appName);
+    return PhFilePath::fromUtf8(*xdgCacheHome) / applicationFolder(s);
+  return userHome() / ".cache" / applicationFolder(s);
 #endif
 }
 
@@ -196,7 +203,7 @@ std::filesystem::path PhFilePath::localRoot() {
       return s.localRoot;
 #if defined(PH_PLATFORM_WINDOWS)
     if (!s.userRootChosen)
-      return machineDataRoot(s.applicationName);
+      return machineDataRoot(s);
 #endif
   }
   return userRoot();
@@ -346,7 +353,7 @@ std::filesystem::path PhFilePath::defaultUserRoot() {
 }
 
 std::filesystem::path PhFilePath::defaultCacheRoot() {
-  return userCacheRoot(state().applicationName);
+  return userCacheRoot(state());
 }
 
 std::filesystem::path PhFilePath::defaultExeRoot() {

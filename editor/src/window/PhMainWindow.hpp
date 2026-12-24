@@ -47,6 +47,7 @@ class PhTrayMode;
 class PhEditorOnTop;
 class PhPackagesModel;
 class PhEditorState;
+class PhExportDialog;
 class PhMovieRenderDialog;
 class PhDockWorkbenches;
 class PhWorkbenchStack;
@@ -114,8 +115,8 @@ private slots:
   // False when something could not be written, which it has already said.
   bool saveProject();
   void saveProjectAs();
-  // The project as a folder that runs on its own (PhProjectExport). The
-  // copying happens off this thread; the report comes back here.
+  // The project as something that runs on its own (PhProjectExport), asked
+  // for in a dialog.
   void exportProject();
   // A movie of an open scene (PhMovieRenderServer), asked for in a dialog.
   void renderMovie();
@@ -254,6 +255,10 @@ private:
   QString askWorkbenchTitle(const QString &caption, const QString &title);
   void newWorkbench();
   void showNewWorkbench(const QString &id);
+
+  // Writes the export the dialog asked for. The copying happens off this
+  // thread; the report comes back here.
+  void writeExport(const QString &folder);
 
   // The engine's project going and coming, whoever asked (a menu, a script,
   // a remote tool): the window follows.
@@ -396,6 +401,7 @@ private:
   PhPerformanceModel *_performanceModel = nullptr;
   PhPackagesModel *_packagesModel = nullptr;
   PhMovieRenderDialog *_renderDialog = nullptr;
+  PhExportDialog *_exportDialog = nullptr;
   PhEditorState *_editorState = nullptr;
 
   PhEditorSession _session;

@@ -63,6 +63,13 @@ struct PH_API PhEngineConfig {
   std::optional<PhShowRole> showRole;
   std::string showLeader;
 
+  // What the application is called that this run is, when it is one of its own
+  // (an export: PhExportedApp) and not a tool of Phantom Studio's. Its windows
+  // then go by this name and are listed by the desktop, the last of them
+  // closing ends it, and it has the plugins it came with and none that were
+  // installed on this machine.
+  std::string application;
+
   // PH_USER_DIR, PH_SAFE_MODE=1, PH_DISABLE_PLUGINS=A,B, PH_DISPLAY=off,
   // PH_GPU=required|optional|off, PH_GPU_VALIDATION=1, PH_SCENE_THREADED=0,
   // PH_SECRET_<NAME>=<secret>, PH_MACHINE.

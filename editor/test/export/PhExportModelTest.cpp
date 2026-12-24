@@ -1,0 +1,165 @@
+#include "export/PhExportModel.hpp"
+
+#include "PhEditor.hpp"
+#include "export/PhExportDialog.hpp"
+#include <PhEngine.hpp>
+#include <os/PhFilePath.hpp>
+#include <settings/PhSettingsServer.hpp>
+#include <PhProject.hpp>
+
+#include <QApplication>
+#include <QDir>
+#include <QFile>
+#include <QImage>
+#include <QQuickItem>
+#include <QQuickWidget>
+#include <QTest>
+#include <filesystem>
+#include <fstream>
+#include <random>
+#include <string>
+
+#include <gtest/gtest.h>
+
+namespace {
+// Editor code reaches the engine through the editor, which a test without the
+// window never initializes.
+const bool g_engineAttached =
+    (PhEditor::attachEngine(&PhEngine::instance()), true);
+
+namespace fs = std::filesystem;
+
+class PhExportModelTest : public ::testing::Test {
+protected:
+  static void SetUpTestSuite() {
+    _root = fs::temp_directory_path() /
+            ("ph_export_model_test_" + std::to_string(std::random_device{}()));
+    fs::create_directories(_root / "user");
+    fs::create_directories(_root / "exports");
+    PhFilePath::setUserRoot(_root / "user");
+    auto &engine = PhEngine::instance();
+    ASSERT_TRUE(engine.initialize());
+    const std::string project = PhFilePath::toUtf8(_root / "project");
+    ASSERT_TRUE(PhProject::create(project, "Show"));
+    ASSERT_NE(engine.openProject(project), nullptr);
+  }
+  static void TearDownTestSuite() {
+    PhEngine::instance().finalize();
+    fs::remove_all(_root);
+  }
+  void SetUp() override {
+    *PhSettingsServer::section<PhExportSettings>() = {};
+    model.prepare(path("exports"));
+  }
+
+  static QString path(const std::string &inRoot) {
+    return QDir::fromNativeSeparators(
+        QString::fromStdString(PhFilePath::toUtf8(_root / inRoot)));
+  }
+
+  static fs::path _root;
+  PhExportModel model;
+};
+fs::path PhExportModelTest::_root;
+
+TEST_F(PhExportModelTest, TheFolderFollowsTheNameUntilItIsChosen) {
+  EXPECT_TRUE(model.application());
+  EXPECT_EQ(model.name(), "Show");
+  EXPECT_EQ(model.folder(), path("exports/Show"));
+  model.setName("Festival");
+  EXPECT_EQ(model.folder(), path("exports/Festival"));
+  model.setApplication(false);
+  EXPECT_EQ(model.folder(), path("exports/Festival Runtime"));
+  model.setApplication(true);
+
+  model.setFolder(path("exports/mine"));
+  EXPECT_EQ(model.folder(), path("exports/mine"));
+  model.setName("Other");
+  EXPECT_EQ(model.folder(), path("exports/mine"));
+  EXPECT_TRUE(model.problem().isEmpty()) << model.problem().toStdString();
+
+  // One with other things in it is where the folder goes.
+  fs::create_directories(_root / "full");
+  std::ofstream(_root / "full" / "letter.txt") << "mine";
+  model.setFolder(path("full"));
+  EXPECT_EQ(model.folder(), path("full/Other"));
+  EXPECT_TRUE(model.problem().isEmpty()) << model.problem().toStdString();
+  // An earlier export is written over.
+  fs::create_directories(_root / "earlier");
+  std::ofstream(_root / "earlier" / PhExportedApp::kFile) << "[app]\n";
+  model.setFolder(path("earlier"));
+  EXPECT_EQ(model.folder(), path("earlier"));
+}
+
+TEST_F(PhExportModelTest, SaysWhatIsWrongWithAName) {
+  model.setName("What?");
+  EXPECT_TRUE(model.problem().contains("What?"));
+  model.setName("Fine");
+  EXPECT_TRUE(model.problem().isEmpty()) << model.problem().toStdString();
+  model.setCompany("a/b");
+  EXPECT_FALSE(model.problem().isEmpty());
+  // The runtime as it is has no name to give.
+  model.setApplication(false);
+  EXPECT_TRUE(model.problem().isEmpty()) << model.problem().toStdString();
+}
+
+TEST_F(PhExportModelTest, IsKeptWithTheProject) {
+  // The project's own name is not written down: it may change.
+  model.setName("Show");
+  EXPECT_TRUE(PhSettingsServer::section<PhExportSettings>()->name.empty());
+  model.setName("Festival");
+  model.setIcon(path("project/assets/icon.png"));
+  EXPECT_EQ(model.icon(), "assets://icon.png");
+  model.setCarriesOutputs(false);
+  model.keep();
+  auto &server = PhEngine::instance().getSubsystem<PhSettingsServer>();
+  *PhSettingsServer::section<PhExportSettings>() = {};
+  server.loadScope(PhSettingsScope::Project);
+  EXPECT_EQ(model.name(), "Festival");
+  EXPECT_EQ(model.icon(), "assets://icon.png");
+  EXPECT_FALSE(model.carriesOutputs());
+}
+
+TEST_F(PhExportModelTest, TheDialogStartsWhatWasChosen) {
+  QString started;
+  bool goes = false;
+  PhExportDialog dialog(nullptr, [&](const QString &folder) {
+    started = folder;
+    return goes;
+  });
+  dialog.present(path("exports"));
+  ASSERT_TRUE(QTest::qWaitForWindowExposed(&dialog));
+  auto *view = dialog.findChild<QQuickWidget *>();
+  ASSERT_NE(view, nullptr);
+  ASSERT_EQ(view->status(), QQuickWidget::Ready);
+  auto *shown = dialog.findChild<PhExportModel *>();
+  ASSERT_NE(shown, nullptr);
+  if (const QString shot = qEnvironmentVariable("PH_TEST_SCREENSHOT");
+      !shot.isEmpty()) {
+    QTest::qWait(300);
+    dialog.grab().save(shot);
+  }
+
+  shown->setName("What?");
+  shown->requestStart();
+  EXPECT_TRUE(started.isEmpty());
+  shown->setName("Festival");
+  shown->requestStart();
+  EXPECT_EQ(started, path("exports/Festival"));
+  EXPECT_TRUE(dialog.isVisible());
+  goes = true;
+  shown->requestStart();
+  EXPECT_FALSE(dialog.isVisible());
+}
+} // namespace
+
+int main(int argc, char **argv) {
+  qputenv("QT_QPA_PLATFORM", "offscreen");
+  qputenv("QT_QUICK_BACKEND", "software");
+  // Not the system's own: that of macOS draws with a window's help, and there
+  // is none.
+  qputenv("QT_QUICK_CONTROLS_STYLE", "Basic");
+  ::testing::InitGoogleTest(&argc, argv);
+  QApplication app(argc, argv);
+  return RUN_ALL_TESTS();
+}

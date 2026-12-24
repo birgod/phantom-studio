@@ -30,6 +30,9 @@
 //                                          (default: run without drawing)
 //                  [--export <folder>]     write the project as a folder that
 //                                          runs on its own, and stop
+//                  [--as application|folder]
+//                                          what that is made as, over the
+//                                          project's settings (Export)
 //                  [--render <file>]       draw the show into a movie,
 //                                          every frame of it however long that
 //                                          takes, and stop: .mp4, or .png or
@@ -60,6 +63,15 @@
 //                                          than this (PhAudioPluginLooker)
 //
 // Without a project it opens the one an export put beside it (project/).
+//
+// Under another name it is an application that was exported (PhExportedApp:
+// what it is, in a file beside it). It then runs the project beside it and no
+// other, exports nothing, keeps its settings under its own name, and says in a
+// window why it could not start, as nobody sees where it writes:
+//
+//                  [--no-dialogs]          not in a window: for a machine with
+//                                          nobody at it
+//
 // Exit codes: 0 stopped as asked (or installed, or rendered), 1 could not
 // start (or install, or render), 2 nothing to run, 64 not used right.
 
@@ -70,10 +82,13 @@
 #include <network/PhShowGroup.hpp>
 #include <network/PhShowGroupServer.hpp>
 #include <os/PhFilePath.hpp>
+#include <os/PhMessageBox.hpp>
 #include <os/PhProcess.hpp>
 #include <output/PhMovieRender.hpp>
 #include <output/PhMovieRenderReport.hpp>
+#include <plugin/PhExportedApp.hpp>
 #include <plugin/PhPluginServer.hpp>
+#include <plugin/PhProjectExport.hpp>
 #include <scene/PhLaunchSettings.hpp>
 #include <scene/PhSceneServer.hpp>
 #include <scene/PhSlowStepLog.hpp>
@@ -111,6 +126,8 @@ struct Arguments {
   std::string project;
   std::vector<std::string> scenes;
   std::string exportFolder;
+  std::optional<PhExportForm> exportForm;
+  bool dialogs = true;
   std::vector<std::string> installs;
   bool logsSlowFrames = false;
   PhMovieRenderSettings render; // when it has a file
@@ -130,7 +147,8 @@ void printUsage() {
       "                      [--machine <name>]\n"
       "                      [--lead | --follow | --leader <address>]\n"
       "                      [--headless] [--gpu required|optional|off]\n"
-      "                      [--export <folder>]\n"
+      "                      [--export <folder> [--as application|folder]]\n"
+      "                      [--no-dialogs]\n"
       "                      [--render <file> --duration <seconds>\n"
       "                       [--from <seconds>] [--view <canvas or camera>]\n"
       "                       [--size <w>x<h>] [--fps <rate>] "
@@ -161,6 +179,17 @@ std::optional<PhFrameRatio> frameRateFrom(const std::string &text) {
   return phFrameRatioFromFps(fps);
 }
 
+// The project file a folder or a file names; empty when there is none.
+fs::path projectFileOf(const std::string &given) {
+  const fs::path path = fs::absolute(PhFilePath::fromUtf8(given));
+  std::error_code error;
+  if (fs::is_directory(path, error)) {
+    const fs::path file = path / "phantom.toml";
+    return fs::exists(file, error) ? file : fs::path();
+  }
+  return fs::exists(path, error) ? path : fs::path();
+}
+
 bool parse(int argc, char *argv[], Arguments &out) {
   double number = 0.0;
   for (int i = 1; i < argc; ++i) {
@@ -171,6 +200,21 @@ bool parse(int argc, char *argv[], Arguments &out) {
       out.engine.userDir = argv[++i];
     else if (argument == "--export" && i + 1 < argc)
       out.exportFolder = argv[++i];
+    else if (argument == "--as" && i + 1 < argc) {
+      const std::string form = argv[++i];
+      if (form == "application")
+        out.exportForm = PhExportForm::Application;
+      else if (form == "folder")
+        out.exportForm = PhExportForm::Folder;
+      else {
+        std::fprintf(stderr,
+                     "PhantomRuntime: --as is application or folder, not "
+                     "'%s'\n",
+                     form.c_str());
+        return false;
+      }
+    } else if (argument == "--no-dialogs")
+      out.dialogs = false;
     else if (argument == "--render" && i + 1 < argc)
       out.render.file = argv[++i];
     else if (argument == "--view" && i + 1 < argc)
@@ -277,28 +321,26 @@ bool parse(int argc, char *argv[], Arguments &out) {
     // Stepped by the render, one frame after another.
     out.engine.sceneThreads = false;
   }
+  // An export puts its project beside the runtime.
+  std::error_code error;
+  const fs::path bundled = PhFilePath::exeRoot() / "project";
+  if (!out.engine.application.empty()) {
+    // Named all the same by the application itself, for a movie it renders.
+    const bool isItsOwn =
+        out.project.empty() || fs::equivalent(projectFileOf(out.project),
+                                              bundled / "phantom.toml", error);
+    if (!isItsOwn || !out.installs.empty() || !out.exportFolder.empty()) {
+      std::fprintf(stderr, "%s runs its own project, and nothing else\n",
+                   out.engine.application.c_str());
+      return false;
+    }
+  }
   if (!out.installs.empty())
     return out.project.empty() && out.scenes.empty() &&
            out.exportFolder.empty();
-  // An export puts its project beside the runtime.
-  if (out.project.empty()) {
-    std::error_code error;
-    const fs::path bundled = PhFilePath::exeRoot() / "project";
-    if (fs::exists(bundled / "phantom.toml", error))
-      out.project = PhFilePath::toUtf8(bundled);
-  }
+  if (out.project.empty() && fs::exists(bundled / "phantom.toml", error))
+    out.project = PhFilePath::toUtf8(bundled);
   return !out.project.empty();
-}
-
-// The project file a folder or a file names; empty when there is none.
-fs::path projectFileOf(const std::string &given) {
-  const fs::path path = fs::absolute(PhFilePath::fromUtf8(given));
-  std::error_code error;
-  if (fs::is_directory(path, error)) {
-    const fs::path file = path / "phantom.toml";
-    return fs::exists(file, error) ? file : fs::path();
-  }
-  return fs::exists(path, error) ? path : fs::path();
 }
 
 // A scene named on the command line: assets://, a path inside the assets
@@ -378,6 +420,7 @@ int exportProject(PhPluginServer &plugins, const std::string &folder) {
     std::fprintf(stderr, "  error: %s\n", error.c_str());
   if (!report.succeeded)
     return kCouldNotStart;
+  std::printf("  start %s to run it\n", report.program.c_str());
   std::printf("Exported to %s (%lld MB)\n", report.folder.c_str(),
               static_cast<long long>(report.bytes >> 20));
   return kStopped;
@@ -437,10 +480,24 @@ int main(int argc, char *argv[]) {
   if (argc == 4 && std::string(argv[1]) == PhAudioPluginLooker::kFlag)
     return PhAudioPluginLooker::serve(argv[2], argv[3]);
   Arguments arguments;
+  const std::optional<PhExportedApp> app =
+      PhExportedApp::read(PhFilePath::exeRoot());
+  if (app) {
+    PhFilePath::setApplicationInfo(app->company, app->name);
+    arguments.engine.application = app->name;
+  }
   if (!parse(argc, argv, arguments)) {
     printUsage();
     return kUsage;
   }
+  // Why it does not start, to whoever double clicked it.
+  const auto tell = [&](const std::string &what) {
+    if (app && arguments.dialogs &&
+        arguments.engine.display != PhEngineDisplay::Off)
+      phShowError(app->name,
+                  what + "\n\nMore is in the log:\n" +
+                      PhFilePath::toUtf8(PhFilePath::localRoot() / "logs"));
+  };
   if (!arguments.installs.empty()) {
     auto &engine = PhEngine::instance();
     if (!engine.initialize(arguments.engine)) {
@@ -456,6 +513,7 @@ int main(int argc, char *argv[]) {
   if (projectFile.empty()) {
     std::fprintf(stderr, "PhantomRuntime: no project at '%s'\n",
                  arguments.project.c_str());
+    tell("Its files are not all there.");
     return kCouldNotStart;
   }
   // Made before the handlers go in, so none of them is the one to make it.
@@ -465,17 +523,23 @@ int main(int argc, char *argv[]) {
   arguments.engine.project = PhFilePath::toUtf8(projectFile);
   if (!engine.initialize(arguments.engine)) {
     std::fprintf(stderr, "PhantomRuntime: the engine did not start\n");
+    tell("It could not start on this computer.");
     finished();
     return kCouldNotStart;
   }
   int code = kStopped;
+  std::string problem;
   const PhProject *project =
       engine.openProject(PhFilePath::toUtf8(projectFile));
   if (!project) {
     PH_LOG_ERROR("PhantomRuntime: could not load the project '{}'",
                  PhFilePath::toUtf8(projectFile));
+    problem = "Its project could not be opened.";
     code = kCouldNotStart;
   } else if (!arguments.exportFolder.empty()) {
+    if (arguments.exportForm)
+      if (auto *settings = PhSettingsServer::section<PhExportSettings>())
+        settings->form = *arguments.exportForm;
     auto &plugins = engine.getSubsystem<PhPluginServer>();
     code = exportProject(plugins, arguments.exportFolder);
   } else if (!arguments.render.file.empty()) {
@@ -487,8 +551,9 @@ int main(int argc, char *argv[]) {
     code = renderMovie(engine, arguments.render);
   } else {
     // Remote management, if this machine's settings serve it (MCP > In the
-    // Runtime; off unless asked for).
-    engine.getSubsystem<PhMcpServer>().serveFor(PhMcpHost::Runtime);
+    // Runtime; off unless asked for), and an application was made to allow it.
+    if (!app || app->remoteManagement)
+      engine.getSubsystem<PhMcpServer>().serveFor(PhMcpHost::Runtime);
     auto &scenes = engine.getSubsystem<PhSceneServer>();
     size_t running = 0;
     if (arguments.scenes.empty())
@@ -517,6 +582,7 @@ int main(int argc, char *argv[]) {
           "PhantomRuntime: nothing to run. Name the scenes the project opens "
           "at launch (Settings > Startup > Scenes, or Window > Scenes > Open "
           "These at Launch in the editor), or give --scene.");
+      problem = "There is nothing in it to run.";
       code = kNothingToRun;
     } else {
       PH_LOG_INFO("PhantomRuntime: running '{}' ({} scene{})", project->name(),
@@ -531,5 +597,7 @@ int main(int argc, char *argv[]) {
   }
   engine.finalize();
   finished();
+  if (!problem.empty())
+    tell(problem);
   return code;
 }

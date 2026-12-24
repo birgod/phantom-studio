@@ -5,6 +5,7 @@
 #include "core/PhProviderServer.hpp"
 #include "os/PhFilePath.hpp"
 #include "os/PhProcess.hpp"
+#include "plugin/PhExportedApp.hpp"
 #include "plugin/PhPluginServer.hpp"
 
 #include <csignal>
@@ -219,9 +220,7 @@ std::optional<PhAudioPluginLooker::Found> PhAudioPluginLooker::poll() {
   return std::nullopt;
 }
 
-std::string PhAudioPluginLooker::defaultProgram() {
-  return PhProcess::siblingProgram("PhantomRuntime");
-}
+std::string PhAudioPluginLooker::defaultProgram() { return phRuntimeProgram(); }
 
 // --- The process ------------------------------------------------------------
 

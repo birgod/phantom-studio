@@ -37,8 +37,12 @@ bool eventWatch(void *userdata, SDL_Event *event) {
 std::vector<PhWindow *> g_openWindows;
 bool g_keepAbove = true;
 
+// Whether an exported application has a window on the desktop, not filling a
+// screen: that one is worked in like any other program's.
+bool g_onDesktop = false;
+
 void applyCursor() {
-  if (g_keepAbove)
+  if (g_keepAbove && !g_onDesktop)
     SDL_HideCursor();
   else
     SDL_ShowCursor();
@@ -138,9 +142,12 @@ bool PhCompositeWindow::open() {
 
   // A utility window: an output is part of the editor, not an application of
   // its own, so it gets no taskbar button and no place in the window switcher.
+  // Unless it is what an application of its own shows, and goes by its name.
   // Hidden until it is where it belongs (see below).
-  _impl->window.create(_impl->width, _impl->height, _impl->title,
-                       /*hidden=*/true, /*utility=*/true);
+  const std::string &application = PhEngine::instance().config().application;
+  _impl->window.create(_impl->width, _impl->height,
+                       application.empty() ? _impl->title : application,
+                       /*hidden=*/true, /*utility=*/application.empty());
   if (!_impl->window.isValid())
     return false;
   _impl->watch.windowId =
@@ -153,7 +160,9 @@ bool PhCompositeWindow::open() {
   // process-wide hides it over outputs alone. It is left hidden on close, since
   // another output may still be open. Unless the editor is to be worked on top
   // of them (setKeepAbove).
-  _impl->window.setAlwaysOnTop(g_keepAbove);
+  const bool onDesktop = !application.empty() && !_impl->fullscreen;
+  g_onDesktop = g_onDesktop || onDesktop;
+  _impl->window.setAlwaysOnTop(g_keepAbove && !onDesktop);
   applyCursor();
 
   // Placement and fullscreen in one step: doing them separately restores an

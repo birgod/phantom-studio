@@ -28,7 +28,7 @@ only the first frame into ICNS (a 16x16-only bundle icon).
 | `branding/favicon.ico` | For a future docs site / GitHub Pages. |
 | `branding/social-preview.png` | 1280×640 GitHub card — **upload manually**, see below. |
 | `branding/dist/linux/phantomstudio.desktop` | Desktop entry. Its basename drives the Wayland window icon. |
-| `branding/dist/windows/{icon.ico,PhantomStudio.rc}` | Executable icon, compiled into `PhantomStudio.exe`. |
+| `branding/dist/windows/{icon.ico,Program.rc.in}` | Executable icon and version, compiled into `PhantomStudio.exe` and `PhantomRuntime.exe`. |
 | `branding/dist/macos/icon.icns` | Bundle icon (art inset to 82%, per the macOS free-form convention). |
 | `branding/dist/macos/Info.plist.in` | What the bundle says of itself: name, identifier, icon, version. Filled in by `cmake/PhMacBundle.cmake`. |
 

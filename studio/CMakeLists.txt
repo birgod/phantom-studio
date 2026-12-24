@@ -11,7 +11,9 @@ if(WIN32)
     set(PH_WINDOWS_ICON "${CMAKE_SOURCE_DIR}/branding/dist/windows/icon.ico")
     # Resource compilers disagree on code pages; ASCII reads the same in all.
     string(REPLACE "©" "(C)" PH_APP_COPYRIGHT_ASCII "${PH_APP_COPYRIGHT}")
-    configure_file(${CMAKE_SOURCE_DIR}/branding/dist/windows/PhantomStudio.rc.in
+    set(PH_WINDOWS_PROGRAM "PhantomStudio")
+    set(PH_WINDOWS_DESCRIPTION "Phantom Studio")
+    configure_file(${CMAKE_SOURCE_DIR}/branding/dist/windows/Program.rc.in
         ${CMAKE_CURRENT_BINARY_DIR}/PhantomStudio.rc @ONLY)
     list(APPEND SOURCES ${CMAKE_CURRENT_BINARY_DIR}/PhantomStudio.rc)
 endif()

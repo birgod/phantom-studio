@@ -371,6 +371,35 @@ TEST_F(PhSettingsTest, EntriesKeptForUnknownSectionsStayWithTheirOwnFile) {
             std::string::npos);
 }
 
+// An application brings a first answer to what each machine says for itself.
+// The machine's own takes its place, a section at a time.
+TEST_F(PhSettingsTest, AMachinesFileIsReadOverTheDefaultsBroughtAlong) {
+  const auto write = [&](const char *name, const std::string &text) {
+    std::ofstream(_dir / name) << text;
+    return path(name);
+  };
+  _server.setUserDefaults(write(
+      "defaults.toml", "[GpuSettings]\nmsaa = \"X2\"\n"
+                       "[TestUserSecretSettings]\napiKey = \"theirs\"\n"));
+  _server.loadFile(PhSettingsScope::User, PhSettingsDomain::Runtime,
+                   path("absent.toml"));
+  EXPECT_EQ(PhSettingsServer::section<PhGpuSettings>()->msaa, PhMsaaMode::X2);
+  EXPECT_EQ(PhSettingsServer::section<TestUserSecretSettings>()->apiKey,
+            "theirs");
+
+  _server.loadFile(PhSettingsScope::User, PhSettingsDomain::Runtime,
+                   write("own.toml", "[GpuSettings]\nmsaa = \"X8\"\n"));
+  EXPECT_EQ(PhSettingsServer::section<PhGpuSettings>()->msaa, PhMsaaMode::X8);
+  EXPECT_EQ(PhSettingsServer::section<TestUserSecretSettings>()->apiKey,
+            "theirs");
+  const PhArchive changed = _server.changesOf("GpuSettings");
+  EXPECT_EQ(changed.members().size(), 1u);
+  for (const char *silent : {"TestSceneSettings", "NoSuchSettings"}) {
+    const PhArchive nothing = _server.changesOf(silent);
+    EXPECT_TRUE(nothing.members().empty()) << silent;
+  }
+}
+
 TEST_F(PhSettingsTest, ResetsToDefaults) {
   auto *scene = PhSettingsServer::section<TestSceneSettings>();
   scene->fixedTimeStep = 0.5f;

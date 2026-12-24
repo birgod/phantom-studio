@@ -64,6 +64,17 @@ Options:
 - `-DPH_USE_SYSTEM_QT=ON` uses the system's Qt 6 instead of Conan's
 - `-DPH_ENABLE_TESTING=OFF` skips the tests (run them with `ctest` in `build/`)
 
+## Exporting a project
+
+**File > Export Project…** makes a project into something that runs without the editor:
+
+- **Application**: a program of its own, with its own name, icon (on Windows) and settings folder. It runs its own project and no other, and closing its last window ends it. Give the whole folder to whoever runs it.
+- **Folder**: `PhantomRuntime` with the project beside it, and `export.toml` saying what was shipped and why.
+
+An application starts what the project opens at launch, and shows what its scenes send to an output. The project's files are in it as they are, neither packed nor encrypted. Passwords and keys (**Settings > Credentials**) are never in it: give them where it runs, with `--secret <name>=<secret>` or the variable `PH_SECRET_<NAME>`.
+
+From a terminal: `PhantomRuntime <project> --export <folder> [--as application|folder]`.
+
 ## License
 
 Apache License 2.0. See [LICENSE](LICENSE). Redistributions, including software

@@ -2,6 +2,17 @@
 # of Qt or the editor, so a machine that only plays shows needs neither.
 file(GLOB SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp)
 
+if(WIN32)
+    set(PH_WINDOWS_ICON "${CMAKE_SOURCE_DIR}/branding/dist/windows/icon.ico")
+    # Resource compilers disagree on code pages; ASCII reads the same in all.
+    string(REPLACE "©" "(C)" PH_APP_COPYRIGHT_ASCII "${PH_APP_COPYRIGHT}")
+    set(PH_WINDOWS_PROGRAM "PhantomRuntime")
+    set(PH_WINDOWS_DESCRIPTION "Phantom Studio Runtime")
+    configure_file(${CMAKE_SOURCE_DIR}/branding/dist/windows/Program.rc.in
+        ${CMAKE_CURRENT_BINARY_DIR}/PhantomRuntime.rc @ONLY)
+    list(APPEND SOURCES ${CMAKE_CURRENT_BINARY_DIR}/PhantomRuntime.rc)
+endif()
+
 add_executable(PhantomRuntime ${SOURCES})
 target_compile_definitions(PhantomRuntime PRIVATE PH_ENGINE_USE_DLL)
 target_link_libraries(PhantomRuntime PRIVATE PhEngine)

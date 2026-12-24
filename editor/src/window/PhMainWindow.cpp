@@ -11,6 +11,7 @@
 #include "common/PhLiveImageProvider.hpp"
 #include "common/PhSelectionModel.hpp"
 #include "cuegrid/PhCueGridModel.hpp"
+#include "export/PhExportDialog.hpp"
 #include "graph/PhGraphModel.hpp"
 #include "history/PhCommandHistoryModel.hpp"
 #include "log/PhLogPanelModel.hpp"
@@ -2508,7 +2509,8 @@ void showExportReport(QWidget *parent, const PhExportReport &report) {
                     .arg(report.bytes >> 20));
     box.setInformativeText(
         report.warnings.empty()
-            ? QObject::tr("Start PhantomRuntime in the folder to run it.")
+            ? QObject::tr("Start %1 in the folder to run it.")
+                  .arg(QString::fromStdString(report.program))
             : QObject::tr("%n warning(s): see the details.", nullptr,
                           static_cast<int>(report.warnings.size())));
   } else {
@@ -2559,19 +2561,21 @@ void PhMainWindow::exportProject() {
   if (_phantomTomlPath.isEmpty())
     return;
 
-  if (!offerToSave(tr("Export Project"),
-                   tr("The project has unsaved changes, which an export does "
-                      "not include. Save them first?")))
-    return;
+  if (!_exportDialog)
+    _exportDialog = new PhExportDialog(this, [this](const QString &folder) {
+      if (!offerToSave(tr("Export Project"),
+                       tr("The project has unsaved changes, which an export "
+                          "does not include. Save them first?")))
+        return false;
+      // On a clean stack: this is called from the dialog's own QML.
+      QTimer::singleShot(0, this, [this, folder] { writeExport(folder); });
+      return true;
+    });
+  _exportDialog->present(lastBrowseDir());
+}
 
+void PhMainWindow::writeExport(const QString &folder) {
   const QString name = QFileInfo(_phantomTomlPath).absoluteDir().dirName();
-  const QString folder = QFileDialog::getSaveFileName(
-      this, tr("Export Project To"),
-      QDir(lastBrowseDir()).filePath(tr("%1 Runtime").arg(name)), QString(),
-      nullptr, QFileDialog::DontConfirmOverwrite);
-  if (folder.isEmpty())
-    return;
-
   PhExportReport plan = phPlanExport();
   if (!plan.succeeded) {
     showExportReport(this, plan);

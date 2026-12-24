@@ -104,6 +104,10 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "What this machine is called among those of the show, over its "
             "settings.")
+      .property("application", &PhEngineConfig::application)
+      .meta(PhMeta::Description,
+            "What the exported application this run is, is called; empty in "
+            "the editor and the runtime.")
       .property("display", &PhEngineConfig::display)
       .meta(PhMeta::Description,
             "Auto uses the machine's display, or none when it has none; Off "
