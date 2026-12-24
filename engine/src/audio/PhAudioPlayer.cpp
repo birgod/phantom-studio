@@ -83,7 +83,8 @@ public:
     int fadeFrom = 0; // one that is not over yet goes on
     if (!_paused.load(std::memory_order_acquire)) {
       heard = play(out, 0, end, channels);
-      if (heard == end && end < frames) {
+      // One that is over there has nothing left to break off.
+      if (heard == end && end < frames && (_loop.load() || !atEnd())) {
         cut();
         fadeFrom = end;
       }
@@ -136,6 +137,27 @@ public:
     _jumped.store(true, std::memory_order_release);
   }
   double frame() const { return _phase.load(std::memory_order_acquire); }
+  // Where it is on frame `mixFrame` of the mix clock, which is no whole one.
+  double frameAt(double mixFrame) const {
+    double frame = 0.0, on = 0.0, step = 0.0;
+    uint32_t before = 0;
+    do {
+      before = _told.load(std::memory_order_acquire);
+      frame = _toldPhase.load(std::memory_order_relaxed);
+      on = _toldFrame.load(std::memory_order_relaxed);
+      step = _toldStep.load(std::memory_order_relaxed);
+      std::atomic_thread_fence(std::memory_order_acquire);
+    } while ((before & 1u) || _told.load(std::memory_order_relaxed) != before);
+    // It stands, or was put elsewhere since.
+    if (paused() || frame != this->frame())
+      return this->frame();
+    const Range part = range();
+    const auto end = static_cast<double>(part.end);
+    frame = std::max(0.0, frame + (mixFrame - on) * step);
+    if (frame < end)
+      return frame;
+    return _loop.load(std::memory_order_acquire) ? wrapped(frame, part) : end;
+  }
   // With no samples yet nothing has ended.
   bool atEnd() const {
     return totalFrames() > 0 && frame() >= static_cast<double>(range().end);
@@ -267,6 +289,14 @@ private:
       phase += step * count;
       f += count;
     }
+    if (_clock) {
+      _told.fetch_add(1, std::memory_order_acq_rel);
+      _toldPhase.store(phase, std::memory_order_relaxed);
+      _toldFrame.store(static_cast<double>(_clock->mixFrame() + f),
+                       std::memory_order_relaxed);
+      _toldStep.store(step, std::memory_order_relaxed);
+      _told.fetch_add(1, std::memory_order_release);
+    }
     _phase.store(phase, std::memory_order_release);
     if (f > from) {
       const float *last = out + static_cast<size_t>(f - 1) * channels;
@@ -348,6 +378,12 @@ private:
   std::atomic<size_t> _totalFrames{0};
   std::atomic<int> _sampleRate{0};
   std::atomic<double> _phase{0.0}; // playhead, in frames
+  // Where it was on which frame of the mix clock, and how much of the clip goes
+  // by in one: read together, and odd while they are written.
+  std::atomic<uint32_t> _told{0};
+  std::atomic<double> _toldPhase{0.0};
+  std::atomic<double> _toldFrame{0.0};
+  std::atomic<double> _toldStep{0.0};
   std::atomic<double> _nudged{0.0};
   std::atomic<double> _rate{1.0};
   std::atomic<double> _tempo{0.0};
@@ -548,6 +584,13 @@ PhPlaybackState PhAudioPlayer::playbackState() const {
 
 double PhAudioPlayer::position() const {
   return _impl->voice ? _impl->toSeconds(_impl->voice->frame()) : 0.0;
+}
+
+double PhAudioPlayer::positionAt(double mixTime) const {
+  if (!_impl->voice || !_impl->server)
+    return position();
+  return _impl->toSeconds(
+      _impl->voice->frameAt(mixTime * _impl->server->sampleRate()));
 }
 
 double PhAudioPlayer::duration() const {

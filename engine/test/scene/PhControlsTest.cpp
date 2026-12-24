@@ -24,6 +24,7 @@
 #include <network/PhTcpListener.hpp>
 #include <os/PhFilePath.hpp>
 #include <render/PhPanelPainter.hpp>
+#include <resource/control/PhCueGridResource.hpp>
 #include <resource/control/PhTableResource.hpp>
 #include <resource/device/PhSensorPlaybackResource.hpp>
 #include <resource/network/PhWebPageResource.hpp>
@@ -36,6 +37,7 @@
 #include <scene/composite/PhSceneComposite.hpp>
 #include <scene/composite/components/PhButtonLayerComponents.hpp>
 #include <scene/composite/components/PhCanvasLayerComponent.hpp>
+#include <scene/composite/components/PhCuePadsLayerComponent.hpp>
 #include <scene/composite/components/PhFaderLayerComponents.hpp>
 #include <scene/composite/components/PhListLayerComponent.hpp>
 #include <scene/composite/components/PhMenuLayerComponent.hpp>
@@ -121,6 +123,40 @@ struct Panel {
 double valueOf(const PhVariant &value) { return value.toDouble(); }
 
 } // namespace
+
+// A cell, a row, a track and all of them are asked of whoever plays the grid.
+TEST(PhControls, CuePadsAskForWhatIsPressed) {
+  Panel panel;
+  auto *pads = panel.add<PhCuePadsLayerComponent>(0, 0, 300, 200);
+  auto grid = std::make_shared<PhCueGridResource>();
+  PhCueLayout layout;
+  layout.tracks = {{"Movie", {}}, {"Sound", {}}, {"Light", {}}};
+  layout.rows.resize(2);
+  grid->setLayout(layout);
+  pads->setGrid(PhRef<PhCueGridResource>(grid));
+  panel.play();
+  const auto stage = grid->play();
+  ASSERT_NE(stage, nullptr);
+  ASSERT_TRUE(panel.point(Phase::Press, 290, 190));
+  panel.point(Phase::Move, 100, 190);
+  panel.point(Phase::Release, 100, 190);
+  for (const auto &[x, y] :
+       {std::pair{5.0f, 60.0f}, {290.0f, 5.0f}, {5.0f, 5.0f}}) {
+    ASSERT_TRUE(panel.point(Phase::Press, x, y));
+    panel.point(Phase::Release, x, y);
+  }
+  const auto asked = stage->take();
+  ASSERT_EQ(asked.size(), 4u);
+  using Ask = PhCueGridStage::Ask;
+  EXPECT_EQ(asked[0].ask, Ask::Cell);
+  EXPECT_EQ(asked[0].track, 2);
+  EXPECT_EQ(asked[0].row, 1);
+  EXPECT_EQ(asked[1].ask, Ask::Row);
+  EXPECT_EQ(asked[1].row, 0);
+  EXPECT_EQ(asked[2].ask, Ask::StopTrack);
+  EXPECT_EQ(asked[2].track, 2);
+  EXPECT_EQ(asked[3].ask, Ask::StopAll);
+}
 
 // A fader goes to where it is pressed and follows until it is let go, also off
 // the layer; nothing moves it before a press or after.

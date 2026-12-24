@@ -33,6 +33,7 @@ class PhPropertyModel;
 class PhTextEditorModel;
 class PhLspClient;
 class PhPianoRollModel;
+class PhCueGridModel;
 class PhTimelineModel;
 class PhAssetBrowserModel;
 class PhAssetTreeModel;
@@ -381,6 +382,7 @@ private:
   PhPropertyModel *_propertyModel = nullptr;
   PhTimelineModel *_timelineModel = nullptr;
   PhPianoRollModel *_pianoRollModel = nullptr;
+  PhCueGridModel *_cueGridModel = nullptr;
   PhSelectionModel *_selection = nullptr;
   PhAssetBrowserModel *_assetModel = nullptr;
   PhAssetTreeModel *_assetTreeModel = nullptr;

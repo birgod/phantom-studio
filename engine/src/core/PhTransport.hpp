@@ -42,6 +42,14 @@ public:
     return playbackState() == PhPlaybackState::Playing;
   }
   virtual double position() const = 0; // master clock, seconds
+  // Where it is as the mix clock (PhAudioServer::mixTime) reads `mixTime`, a
+  // moment close to now, going on as it does: to the sample, where position()
+  // may be as much as an audio block off. A player that goes by no such clock
+  // says where it is.
+  virtual double positionAt(double mixTime) const {
+    (void)mixTime;
+    return position();
+  }
   virtual double duration() const = 0; // seconds, 0 when unknown
 
   // ── Authoring transport ───────────────────────────────────────────────────

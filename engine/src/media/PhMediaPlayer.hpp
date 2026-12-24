@@ -96,6 +96,7 @@ public:
   void seek(double seconds) override;
   PhPlaybackState playbackState() const override;
   double position() const override;
+  double positionAt(double mixTime) const override;
   double duration() const override;
   void setLoop(bool loop) override;
   bool loop() const override;

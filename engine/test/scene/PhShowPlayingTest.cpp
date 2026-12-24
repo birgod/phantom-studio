@@ -14,16 +14,20 @@
 #include "graph/nodes/time/PhTimeNode.hpp"
 #include "network/PhEndpoint.hpp"
 #include "network/PhIpAddress.hpp"
+#include "network/PhShowBytes.hpp"
 #include "network/PhShowGroupServer.hpp"
 #include "network/PhShowGroupSettings.hpp"
 #include "network/PhUdpSocket.hpp"
 #include "os/PhFilePath.hpp"
 #include "resource/audio/PhAudioClipResource.hpp"
+#include "resource/control/PhCueGridResource.hpp"
+#include "scene/PhCueGridPlayer.hpp"
 #include "scene/PhSceneRuntime.hpp"
 #include "scene/PhSceneServer.hpp"
 #include "scene/composite/PhLayer.hpp"
 #include "scene/composite/PhSceneComposite.hpp"
 #include "scene/composite/components/PhAudioPlayerLayerComponent.hpp"
+#include "scene/composite/components/PhSwitcherLayerComponent.hpp"
 #include "scene/composite/components/PhTimelineLayerComponent.hpp"
 #include "scene/graph/PhGraphScene.hpp"
 #include "settings/PhSettingsServer.hpp"
@@ -295,6 +299,76 @@ TEST_F(PhShowPlayingTest, AFollowersSoundGoesWithTheMusicAsTheLeadersDoes) {
   EXPECT_EQ(sound->rate(), 1.0);
   EXPECT_EQ(sound->transport()->rate(), 1.0) << "the tempo is what it goes by";
   music.setTempo(120.0);
+}
+
+// A Cue Grid shows here what the leader's does; and told of from here, it is
+// what a follower goes by.
+TEST_F(PhShowPlayingTest, ACueGridIsAtTheSameCellAsTheLeaders) {
+  auto scene = std::make_shared<PhSceneComposite>();
+  PhLayer *switching = scene->createLayer("Switcher");
+  auto switcher = std::make_shared<PhSwitcherLayerComponent>();
+  switcher->setTransition(PhTransition::Cut);
+  switcher->setIndex(-1);
+  switching->addComponent(switcher);
+  auto grid = std::make_shared<PhCueGridResource>();
+  grid->setQuantize("");
+  PhCueLayout layout;
+  layout.tracks = {{"Picture", {}}};
+  for (const char *name : {"One", "Two"}) {
+    PhCueCell cell;
+    cell.kind = PhCueCellKind::Play;
+    cell.target = switching->createChild(name)->id();
+    PhCueRow row;
+    row.name = name;
+    row.cells = {cell};
+    layout.rows.push_back(row);
+  }
+  grid->setLayout(layout);
+  open("Canvas.asset", scene);
+  ASSERT_TRUE(scenes->startScene(sceneId));
+  PhCueGridPlayer player(*switching);
+  ASSERT_TRUE(player.begin(grid));
+  const auto step = [&] {
+    player.step(PhEngine::instance().getSubsystem<PhAudioServer>().mixTime());
+    return true;
+  };
+  const uint64_t key = phShowKey("cue-grid/" + grid->id());
+
+  joinAs(PhShowRole::Follower);
+  const auto tell = [&](int row, uint32_t begun) {
+    PhShowWriter bytes;
+    const int64_t at = there();
+    bytes.number(int32_t{row}).number(begun).number(at);
+    bytes.number(uint32_t{1});
+    bytes.number(int32_t{row}).number(begun).number(at);
+    ASSERT_TRUE(other->share(key, bytes.take()));
+  };
+  tell(1, 1);
+  EXPECT_TRUE(waitFor([&] { return step() && switcher->index() == 1; }));
+  EXPECT_EQ(grid->state()->tracks.at(0).row, 1);
+  tell(0, 2);
+  EXPECT_TRUE(waitFor([&] { return step() && switcher->index() == 0; }));
+  EXPECT_EQ(grid->state()->row, 0);
+  tell(-1, 3);
+  EXPECT_TRUE(waitFor([&] { return step() && switcher->index() == -1; }));
+
+  other.reset();
+  settings->role = PhShowRole::Off;
+  ASSERT_TRUE(waitFor([&] { return show->state() == PhShowGroupState::Off; }));
+  joinAs(PhShowRole::Leader);
+  grid->launch(1);
+  EXPECT_TRUE(waitFor([&] {
+    step();
+    for (const PhShowValues &values : other->shared())
+      if (values.key == key && values.bytes) {
+        PhShowReader bytes(*values.bytes);
+        return bytes.number<int32_t>() == 1;
+      }
+    return false;
+  }));
+  EXPECT_TRUE(waitFor([&] { return step() && switcher->index() == 1; }))
+      << "told of ahead of time, for it to be there in time";
+  player.end();
 }
 
 TEST_F(PhShowPlayingTest, WithoutItsLeaderItPlaysOn) {

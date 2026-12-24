@@ -31,6 +31,8 @@ private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
 
+  void select(int index, bool restart);
+
 public:
   PhSwitcherLayerComponent();
   ~PhSwitcherLayerComponent() override;
@@ -43,6 +45,10 @@ public:
   // children, none is.
   void setIndex(int index);
   int index() const;
+  // The same for one of the children, which goes on from where it is whatever
+  // restartOnSelect says: whoever asks has it where it should be. Nothing for
+  // a layer that is no child.
+  void show(const PhLayer &child);
 
   void setTransition(PhTransition transition);
   PhTransition transition() const;

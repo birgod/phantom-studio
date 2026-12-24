@@ -178,6 +178,18 @@ TEST(PhSwitcherLayer, RestartOnSelectIsTheSwitchersChoice) {
   EXPECT_EQ(f.probes[0]->rewinds, 0) << "carries on where it was";
 }
 
+TEST(PhSwitcherLayer, AChildIsShownWithoutStartingOver) {
+  SwitcherFixture f;
+  f.switcher->setTransition(PhTransition::Cut);
+  f.switcher->show(*f.choices[2]);
+  EXPECT_EQ(f.switcher->index(), 2);
+  EXPECT_TRUE(f.choices[2]->isActiveInHierarchy());
+  EXPECT_EQ(f.probes[2]->rewinds, 0);
+  EXPECT_TRUE(f.switcher->restartOnSelect());
+  f.switcher->show(*f.switcherNode);
+  EXPECT_EQ(f.switcher->index(), 2) << "no child of it";
+}
+
 TEST(PhSwitcherLayer, ReorderingTheChildrenChangesWhatIsShown) {
   SwitcherFixture f;
   // Position is the index, so moving a child to the top shows it.

@@ -1460,6 +1460,12 @@ void PhMediaPlayer::setPlaying(bool playing) {
 double PhMediaPlayer::position() const {
   return _impl->mediaTime(_impl->masterClock());
 }
+double PhMediaPlayer::positionAt(double mixTime) const {
+  if (!_impl->anchored.load())
+    return position();
+  return _impl->mediaTime(
+      std::min(_impl->lineAt(mixTime), _impl->pausePosition.load()));
+}
 
 void PhMediaPlayer::setLoop(bool loop) {
   if (_impl->loop != loop)

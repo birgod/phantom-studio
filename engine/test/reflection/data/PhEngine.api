@@ -3653,6 +3653,18 @@ type Resource.ControlPanelResource : DeviceResource
   property viewers: int [readonly] [transient]
 type Resource.CopyPlaces3dResource : Resource
   property count: int [readonly]
+type Resource.CueGridResource : Resource
+  constructor()
+  method launchNext() -> void
+  method launchRow(row: Variant) -> bool
+  method quantizeOptions() -> string [reads]
+  method rowOptions() -> string [reads]
+  method stopAll() -> void
+  property cues: Variant
+  property quantize: string
+  property seed: int
+  property snapshots: Ref<SnapshotsResource>
+  property startsMusic: bool
 type Resource.CylinderMesh3dResource : PrimitiveMesh3dResource
   constructor()
   property height: float
@@ -6897,6 +6909,9 @@ type SceneComposite.ControlLayerComponent : LayerComponent [abstract]
   property textSize: float
 type SceneComposite.CropEditLayerComponent : LayerComponent
   constructor()
+type SceneComposite.CuePadsLayerComponent : ControlLayerComponent
+  constructor()
+  property grid: Ref<CueGridResource>
 type SceneComposite.DialLayerComponent : NumberControlLayerComponent
   constructor()
 type SceneComposite.DrawingLayerComponent : LayerComponent
@@ -7451,6 +7466,14 @@ type SceneGraph.CanvasTouchNode : GraphNode
 type SceneGraph.ControlNode : GraphNode
   constructor()
   property targetId: string
+type SceneGraph.CueGridNode : GraphNode
+  constructor()
+  property grid: Ref<CueGridResource>
+type SceneGraph.CueGridRowNode : GraphNode
+  constructor()
+  method rowOptions() -> string [reads]
+  property grid: Ref<CueGridResource>
+  property row: string
 type SceneGraph.ForwardKinematicsNode : KinematicsNode
   constructor()
 type SceneGraph.GetPropertyNode : GraphNode
@@ -8321,6 +8344,25 @@ node CounterNode
   output end: exec
   output out: exec
   output value: number
+node CueGridNode
+  input launch: exec
+  input next: exec
+  input row: any
+  input stop: exec
+  input stopAll: exec
+  input track: any
+  output error: string
+  output name: string
+  output number: number
+  output progress: number
+  output started: exec
+  output upcoming: string
+  output waiting: bool
+node CueGridRowNode
+  output name: string
+  output playing: bool
+  output progress: number
+  output started: exec
 node CueListNode
   input cue: any
   input go: exec

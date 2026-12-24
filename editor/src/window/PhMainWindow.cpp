@@ -10,6 +10,7 @@
 #include "common/PhIconProvider.hpp"
 #include "common/PhLiveImageProvider.hpp"
 #include "common/PhSelectionModel.hpp"
+#include "cuegrid/PhCueGridModel.hpp"
 #include "graph/PhGraphModel.hpp"
 #include "history/PhCommandHistoryModel.hpp"
 #include "log/PhLogPanelModel.hpp"
@@ -268,6 +269,7 @@ const QString kPropertiesPanel = QStringLiteral("properties");
 const QString kAssetsPanel = QStringLiteral("assets");
 const QString kLogPanel = QStringLiteral("log");
 const QString kPianoRollPanel = QStringLiteral("pianoRoll");
+const QString kCueGridPanel = QStringLiteral("cueGrid");
 const QString kPluginPanelPrefix = QStringLiteral("plugin:");
 
 QString pluginPanelId(const PhPanelDescriptor &desc) {
@@ -313,6 +315,8 @@ QString panelIconName(const QString &key) {
     return "keyframe-align-horizontal";
   if (key == "pianoRoll")
     return "piano";
+  if (key == "cueGrid")
+    return "grid-dots";
   if (key == "agent")
     return "message";
   if (key == "sceneFlow")
@@ -744,6 +748,7 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
             }
             _propertyModel->setResourceFromAssetPath(path);
             _pianoRollModel->showAsset(path);
+            _cueGridModel->showAsset(path);
           });
   connect(_assetTreeModel, &PhAssetTreeModel::expandedPathsChanged, this,
           &PhMainWindow::schedulePersist);
@@ -756,6 +761,9 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
 
   _pianoRollModel = new PhPianoRollModel(this);
   _pianoRollModel->setCommandServer(engine.findSubsystem<PhCommandServer>());
+
+  _cueGridModel = new PhCueGridModel(this);
+  _cueGridModel->setCommandServer(engine.findSubsystem<PhCommandServer>());
 
   _selection = new PhSelectionModel(this);
   _outlinerModel->setSelectionModel(_selection);
@@ -960,6 +968,15 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
               "qrc:/src/pianoroll/PianoRollPanel.qml",
               {{"pianoRollModel", _pianoRollModel}},
               besidePanel(kLogPanel, DockArea::Center));
+  // The Cue Grid asset that was last picked.
+  DockPanel *cueGridPanel = createPanel(
+      kCueGridPanel, tr("Cue Grid"), "qrc:/src/cuegrid/CueGridPanel.qml",
+      {{"cueGridModel", _cueGridModel}},
+      besidePanel(kLogPanel, DockArea::Center));
+  // Players and the layers of a Switcher come from the outliner.
+  if (auto *qw = qobject_cast<QQuickWidget *>(cueGridPanel->widget()))
+    qw->setAcceptDrops(true);
+  _cueGridModel->follow(cueGridPanel->widget());
   createPanel(QStringLiteral("packages"), tr("Packages"),
               "qrc:/src/packages/PackagesPanel.qml",
               {{"packagesModel", _packagesModel}},
@@ -1429,6 +1446,11 @@ void PhMainWindow::openAssetEditor(const QString &assetPath,
   if (surface == QLatin1String("pianoRoll")) {
     if (_pianoRollModel->showAsset(assetPath))
       _dockManager->openPanel(kPianoRollPanel);
+    return;
+  }
+  if (surface == QLatin1String("cueGrid")) {
+    if (_cueGridModel->showAsset(assetPath))
+      _dockManager->openPanel(kCueGridPanel);
     return;
   }
   // Text and script share one surface: a script is a text document that also

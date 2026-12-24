@@ -66,6 +66,17 @@ PhLayer *PhSwitcherLayerComponent::selectedChild() const {
 }
 
 void PhSwitcherLayerComponent::setIndex(int index) {
+  select(index, _impl->restartOnSelect);
+}
+
+void PhSwitcherLayerComponent::show(const PhLayer &child) {
+  const auto choices = choicesOf(layer());
+  const auto found = std::ranges::find(choices, &child);
+  if (found != choices.end())
+    select(static_cast<int>(found - choices.begin()), false);
+}
+
+void PhSwitcherLayerComponent::select(int index, bool restart) {
   if (_impl->index == index)
     return;
   auto *node = layer();
@@ -76,7 +87,7 @@ void PhSwitcherLayerComponent::setIndex(int index) {
   // Only a switcher that is running changes with a transition: a value
   // arriving from a file or a new component has nothing to change from.
   const bool live = node && isLoaded();
-  if (live && incoming && incoming != outgoing && _impl->restartOnSelect)
+  if (live && incoming && incoming != outgoing && restart)
     incoming->rewind();
 
   const bool animate = live && outgoing != incoming &&
