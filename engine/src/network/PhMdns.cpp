@@ -24,6 +24,8 @@ using Name = std::vector<std::string>; // its labels
 
 constexpr uint16_t kPort = 5353;
 constexpr size_t kMostInLabel = 63;
+// Others that are remembered: whoever is on the network can make them up.
+constexpr size_t kMostFound = 256;
 // Records that name the host live shorter than the others (RFC 6762, 10).
 constexpr uint32_t kHostSeconds = 120;
 constexpr uint32_t kOtherSeconds = 4500;
@@ -87,6 +89,7 @@ struct Record {
   uint32_t seconds = 0;
   Name target; // of a PTR or an SRV
   uint16_t port = 0;
+  std::string data; // of the others
 };
 struct Packet {
   uint16_t id = 0;
@@ -186,6 +189,8 @@ std::optional<Packet> read(std::string_view data) {
     }
     if (record.type == Srv || record.type == Ptr)
       record.target = in.name();
+    else
+      record.data = data.substr(in.at(), length);
     in.skipTo(end);
     packet.records.push_back(std::move(record));
   }
@@ -572,4 +577,180 @@ std::vector<std::string> PhMdnsAdvertiser::names() const {
   for (const PhMdnsService &service : _impl->responder.services())
     names.push_back(service.name);
   return names;
+}
+
+// ── Finding ────────────────────────────────────────────────────────────────
+
+std::string PhMdnsFound::value(std::string_view key) const {
+  for (const std::string &line : text) {
+    const size_t equals = line.find('=');
+    if (equals != std::string::npos &&
+        PhString::equalsIgnoreCase(line.substr(0, equals), key))
+      return line.substr(equals + 1);
+  }
+  return {};
+}
+
+struct PhMdnsFinder::Impl {
+  struct Service {
+    Name name;
+    Name host; // empty before it is known
+    uint16_t port = 0;
+    std::vector<std::string> text;
+    PhIpAddress from;
+  };
+  struct Host {
+    Name name;
+    PhIpAddress address;
+  };
+  Name type;
+  std::vector<Service> services;
+  std::vector<Host> hosts;
+
+  // One of the type: its own label, before the type's.
+  bool isOfType(const Name &name) const {
+    return name.size() == type.size() + 1 &&
+           isSame(Name(name.begin() + 1, name.end()), type);
+  }
+  Service *serviceOf(const Name &name, const PhIpAddress &from) {
+    const auto it = std::ranges::find_if(
+        services, [&](const Service &each) { return isSame(each.name, name); });
+    if (it != services.end())
+      return &*it;
+    if (services.size() >= kMostFound)
+      return nullptr;
+    return &services.emplace_back(Service{name, {}, 0, {}, from});
+  }
+};
+
+PhMdnsFinder::PhMdnsFinder(const std::string &type)
+    : _impl(std::make_unique<Impl>()) {
+  _impl->type = typeName(type);
+}
+
+PhMdnsFinder::~PhMdnsFinder() = default;
+
+std::string PhMdnsFinder::question(uint16_t id) const {
+  std::vector<std::pair<Name, Type>> asked = {{_impl->type, Ptr}};
+  // As many as go into a packet that needs no taking apart.
+  for (const auto &service : _impl->services)
+    if (service.host.empty() && asked.size() < 10)
+      asked.emplace_back(service.name, Any);
+  Writer w;
+  writeHead(w, id, 0, asked.size(), 0, 0);
+  for (const auto &[name, type] : asked) {
+    w.name(name);
+    w.u16(type);
+    w.u16(kInternet);
+  }
+  return std::move(w.out);
+}
+
+void PhMdnsFinder::take(std::string_view packet, const PhIpAddress &from) {
+  const auto said = read(packet);
+  if (!said || !said->isResponse)
+    return;
+  for (const Record &record : said->records) {
+    const bool isPointer = record.type == Ptr;
+    const Name &name = isPointer ? record.target : record.name;
+    if (record.type == A) {
+      if (record.data.size() != 4)
+        continue;
+      const PhIpAddress address = PhIpAddress::fromBytes(
+          PhIpAddress::Family::IPv4,
+          reinterpret_cast<const uint8_t *>(record.data.data()));
+      const auto it = std::ranges::find_if(
+          _impl->hosts, [&](const auto &h) { return isSame(h.name, name); });
+      // The first it has: with several, that of the network it was asked on.
+      if (it == _impl->hosts.end() && _impl->hosts.size() < kMostFound)
+        _impl->hosts.push_back({name, address});
+      continue;
+    }
+    if ((!isPointer && record.type != Srv && record.type != Txt) ||
+        (isPointer && !isSame(record.name, _impl->type)) ||
+        !_impl->isOfType(name))
+      continue;
+    if (record.seconds == 0) { // it says goodbye
+      std::erase_if(_impl->services,
+                    [&](const auto &s) { return isSame(s.name, name); });
+      continue;
+    }
+    Impl::Service *service = _impl->serviceOf(name, from);
+    if (!service)
+      continue;
+    if (record.type == Srv) {
+      service->host = record.target;
+      service->port = record.port;
+    } else if (record.type == Txt) {
+      service->text.clear();
+      for (size_t at = 0; at < record.data.size();) {
+        const size_t length = static_cast<unsigned char>(record.data[at]);
+        if (length > 0)
+          service->text.push_back(record.data.substr(at + 1, length));
+        at += 1 + length;
+      }
+    }
+  }
+}
+
+std::vector<PhMdnsFound> PhMdnsFinder::found() const {
+  std::vector<PhMdnsFound> all;
+  for (const auto &service : _impl->services) {
+    if (service.host.empty())
+      continue;
+    PhMdnsFound one;
+    one.name = service.name.front();
+    for (const std::string &label : service.host)
+      one.host += (one.host.empty() ? "" : ".") + label;
+    const auto host = std::ranges::find_if(_impl->hosts, [&](const auto &h) {
+      return isSame(h.name, service.host);
+    });
+    one.address = host != _impl->hosts.end() ? host->address : service.from;
+    one.port = service.port;
+    one.text = service.text;
+    all.push_back(std::move(one));
+  }
+  std::ranges::sort(all, {}, &PhMdnsFound::name);
+  return all;
+}
+
+std::vector<PhMdnsFound> phMdnsFind(const std::string &type,
+                                    std::chrono::milliseconds during,
+                                    std::stop_token stop,
+                                    const PhIpAddress &only) {
+  // From a port of its own, so that the answers come here alone: the port of
+  // Multicast DNS may be another program's.
+  PhUdpSocket socket;
+  if (!socket.bind(PhEndpoint(PhIpAddress::any(), 0)))
+    return {};
+  socket.setBlocking(false);
+  socket.setMulticastHops(255);
+  const auto networks =
+      only.isValid() ? std::vector{only} : PhUdpSocket::multicastInterfaces();
+  std::random_device random;
+  const auto id = static_cast<uint16_t>(random());
+
+  PhMdnsFinder finder(type);
+  std::vector<char> buffer(9000);
+  const auto end = Clock::now() + during;
+  auto nextQuestion = Clock::now();
+  auto pause = 250ms; // a question or its answer may be lost
+  while (!stop.stop_requested() && Clock::now() < end) {
+    if (Clock::now() >= nextQuestion) {
+      const std::string question = finder.question(id);
+      for (const PhIpAddress &network : networks)
+        if (socket.setMulticastInterface(network))
+          socket.sendTo(question.data(), question.size(), group());
+      nextQuestion += pause;
+      pause *= 2;
+    }
+    if (!socket.waitReadable(20ms))
+      continue;
+    PhEndpoint from;
+    long size = 0;
+    while (!stop.stop_requested() && Clock::now() < end &&
+           (size = socket.receiveFrom(buffer.data(), buffer.size(), from)) > 0)
+      finder.take({buffer.data(), static_cast<size_t>(size)}, from.address());
+  }
+  return finder.found();
 }
