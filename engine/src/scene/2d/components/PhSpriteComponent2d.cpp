@@ -103,10 +103,10 @@ void PhSpriteComponent2d::setSortingOrder(int order) {
 
 PhVector2f PhSpriteComponent2d::size() const {
   const PhVector2i pixels = pictureSize();
-  const PhRectf source = sheet().source();
-  return {
-      static_cast<float>(pixels.x()) * source.width() / _impl->pixelsPerUnit,
-      static_cast<float>(pixels.y()) * source.height() / _impl->pixelsPerUnit};
+  const PhRectf whole = shown().whole(pixels);
+  return {static_cast<float>(pixels.x()) * whole.width() / _impl->pixelsPerUnit,
+          static_cast<float>(pixels.y()) * whole.height() /
+              _impl->pixelsPerUnit};
 }
 
 PhVector2i PhSpriteComponent2d::pictureSize() const {
@@ -122,11 +122,13 @@ PhVector2f PhSpriteComponent2d::pixelToLocal(const PhVector2f &pixel) const {
   const PhVector2i pixels = pictureSize();
   if (pixels.x() <= 0 || pixels.y() <= 0)
     return {0.0f, 0.0f};
-  const PhRectf source = sheet().source();
-  float u = (pixel.x() / static_cast<float>(pixels.x()) - source.x()) /
-            source.width();
-  float v = 1.0f - (pixel.y() / static_cast<float>(pixels.y()) - source.y()) /
-                       source.height();
+  const PhRectf whole = shown().whole(pixels);
+  if (whole.isEmpty())
+    return {0.0f, 0.0f};
+  float u =
+      (pixel.x() / static_cast<float>(pixels.x()) - whole.x()) / whole.width();
+  float v = 1.0f - (pixel.y() / static_cast<float>(pixels.y()) - whole.y()) /
+                       whole.height();
   if (_impl->flipX)
     u = 1.0f - u;
   if (_impl->flipY)
@@ -148,9 +150,9 @@ PhVector2f PhSpriteComponent2d::localToPixel(const PhVector2f &local) const {
     u = 1.0f - u;
   if (_impl->flipY)
     v = 1.0f - v;
-  const PhRectf source = sheet().source();
-  return {(source.x() + u * source.width()) * static_cast<float>(pixels.x()),
-          (source.y() + (1.0f - v) * source.height()) *
+  const PhRectf whole = shown().whole(pixels);
+  return {(whole.x() + u * whole.width()) * static_cast<float>(pixels.x()),
+          (whole.y() + (1.0f - v) * whole.height()) *
               static_cast<float>(pixels.y())};
 }
 
@@ -182,24 +184,31 @@ void PhSpriteComponent2d::draw2d(const PhDraw2dContext &context) {
   PhTextureResource *texture = _impl->texture.get();
   if (!owner || !texture)
     return;
-  const std::optional<PhRectf> bounds = localBounds();
-  if (!bounds)
+  const PhVector2i pixels = pictureSize();
+  const PhRectf source = shown().source(pixels);
+  if (!localBounds() || source.isEmpty())
     return;
+  // What was trimmed off it is not drawn, and is no part of the sheet.
+  const PhRectf bounds = PhRectf::fromMinMax(
+      pixelToLocal({source.min().x() * static_cast<float>(pixels.x()),
+                    source.min().y() * static_cast<float>(pixels.y())}),
+      pixelToLocal({source.max().x() * static_cast<float>(pixels.x()),
+                    source.max().y() * static_cast<float>(pixels.y())}));
 
   PhShapeDraw2d draw;
   draw.shape = &_impl->shape;
   draw.material = &_impl->material;
   // The unit square stretched over the picture's rectangle in the node.
   const Eigen::Affine3f place =
-      Eigen::Translation3f(bounds->x(), bounds->y(), 0.0f) *
-      Eigen::Scaling(bounds->width(), bounds->height(), 1.0f);
+      Eigen::Translation3f(bounds.x(), bounds.y(), 0.0f) *
+      Eigen::Scaling(bounds.width(), bounds.height(), 1.0f);
   draw.mvp = context.viewProjection * owner->worldMatrix() *
              PhMatrix4f(place.matrix());
   draw.texture = texture->gpuTexture();
   draw.sampler = texture->gpuSampler();
   draw.flipHorizontal = _impl->flipX;
   draw.flipVertical = _impl->flipY;
-  draw.source = sheet().source();
+  draw.source = source;
   draw.tint = _impl->color;
   draw.colorFormat = context.colorFormat;
   draw.sampleCount = context.sampleCount;

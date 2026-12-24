@@ -4828,6 +4828,13 @@ type Resource.SphereMesh3dResource : PrimitiveMesh3dResource
   property radius: float
   property rings: int
   property segments: int
+type Resource.SpriteSheetResource : Resource
+  constructor()
+  method claimsFile(arg0: string) -> bool [static] [internal]
+  property animations: List<string> [readonly] [transient]
+  property frameCount: int [readonly] [transient]
+  property sourcePath: string
+  property status: Diagnostic [readonly] [transient]
 type Resource.StillCameraControl
   constructor()
   property choices: List<string>
@@ -5563,11 +5570,13 @@ type Scene2d.Scene2d : Scene
   property viewScale: float [transient]
 type Scene2d.SpriteComponent2d : Component2d
   constructor()
+  method animationOptions() -> string
   method pause() -> void
   method pixelToWorld(pixel: Vector2f) -> Vector2f [reads]
   method play() -> void
   method stop() -> void
   method worldToPixel(world: Vector2f) -> Vector2f [reads]
+  property animation: string
   property autoPlay: bool
   property color: Color
   property columns: int
@@ -5577,13 +5586,16 @@ type Scene2d.SpriteComponent2d : Component2d
   property frame: int
   property frameCount: int
   property frameRate: float
+  property margin: int [px]
   property pivot: Vector2f
   property pixelsPerUnit: float
   property playMode: SpritePlayMode
   property playing: bool [readonly] [transient]
   property rows: int
+  property sheet: Ref<SpriteSheetResource>
   property size: Vector2f [readonly]
   property sortingOrder: int
+  property spacing: int [px]
   property texture: Ref<TextureResource>
 type Scene2d.TransformGizmoComponent2d : Component2d
   constructor()
@@ -7170,9 +7182,11 @@ type SceneComposite.SpectrumLayerComponent : ControlLayerComponent
   property style: SpectrumStyle
 type SceneComposite.SpriteLayerComponent : LayerComponent
   constructor()
+  method animationOptions() -> string
   method pause() -> void
   method play() -> void
   method stop() -> void
+  property animation: string
   property autoPlay: bool
   property columns: int
   property crop: TextureCrop2d
@@ -7186,9 +7200,12 @@ type SceneComposite.SpriteLayerComponent : LayerComponent
   property frame: int
   property frameCount: int
   property frameRate: float
+  property margin: int [px]
   property playMode: SpritePlayMode
   property playing: bool [readonly] [transient]
   property rows: int
+  property sheet: Ref<SpriteSheetResource>
+  property spacing: int [px]
   property texture: Ref<TextureResource>
 type SceneComposite.SvgLayerComponent : LayerComponent
   constructor()

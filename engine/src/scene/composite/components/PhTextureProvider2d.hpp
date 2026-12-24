@@ -44,4 +44,9 @@ public:
   // included: a warp carries its own geometry, but which part of the picture
   // goes on it is still the source's call.
   virtual PhRectf sourceRect() const { return {0.0f, 0.0f, 1.0f, 1.0f}; }
+
+  // What of the texture a node of its own size shows: `sourceRect`, unless
+  // empty edges of the picture are not in the texture. contentRect then leaves
+  // them empty.
+  virtual PhRectf wholeRect() const { return sourceRect(); }
 };

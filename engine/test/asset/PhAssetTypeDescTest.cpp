@@ -2,6 +2,8 @@
 #include <codec/PhCodecs.hpp>
 
 #include <algorithm>
+#include <filesystem>
+#include <fstream>
 
 #include <gtest/gtest.h>
 
@@ -129,4 +131,23 @@ TEST(PhAssetTypeDescTest, DescribeIsCachedAndInvalidatable) {
   EXPECT_EQ(first, &PhAssetTypes::describe("TextureResource"));
   PhAssetTypes::invalidate();
   EXPECT_EQ(PhAssetTypes::describe("TextureResource").kind, "texture");
+}
+
+// A .json says nothing of what is in it: one is a sheet's where it lists
+// pictures, and no asset's otherwise.
+TEST(PhAssetTypeDescTest, AFileOfAnyKindIsATypesOnlyWhenItSaysSo) {
+  const std::filesystem::path folder =
+      std::filesystem::temp_directory_path() / "ph-asset-type-json";
+  std::filesystem::create_directories(folder);
+  const auto typeOf = [&](const char *name, const char *text) {
+    std::ofstream(folder / name) << text;
+    return PhAssetTypes::typeForFile((folder / name).string());
+  };
+  EXPECT_EQ(
+      typeOf("hero.json", R"({"frames": {"a": {"frame": {"x": 0, "y": 0}}}})"),
+      "SpriteSheetResource");
+  EXPECT_EQ(typeOf("settings.json", R"({"volume": 1})"), "");
+  EXPECT_EQ(PhAssetTypes::typeForExtension("json"), "");
+  std::error_code error;
+  std::filesystem::remove_all(folder, error);
 }

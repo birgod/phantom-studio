@@ -62,6 +62,13 @@ public:
   bool flipHorizontal() const override;
   bool flipVertical() const override;
   PhRectf sourceRect() const override;
+  // Less than the node where a sheet's picture had its empty edges trimmed off.
+  PhRectf contentRect() const override;
+  PhRectf wholeRect() const override;
 
   void onUpdateContent() override;
+
+private:
+  PhVector2i pictureSize() const; // (0, 0) while there is none
+  bool isTrimmed() const;
 };

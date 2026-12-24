@@ -1,7 +1,11 @@
+#include <render/PhSpriteFrames.hpp>
 #include <render/PhSpriteSheet.hpp>
 
 #include <cmath>
 #include <limits>
+#include <memory>
+#include <optional>
+#include <string>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -138,4 +142,163 @@ TEST(PhSpriteSheet, WhatMakesNoSenseIsHeldToWhatDoes) {
   sheet.setColumns(2);
   sheet.setRows(1);
   EXPECT_LT(sheet.currentFrame(), 2);
+}
+
+TEST(PhSpriteSheet, WhatIsAroundThePartsIsLeftOut) {
+  // Two and two of 16 pixels, 2 from the edges and 4 from one another.
+  PhSpriteSheet four = sheet(2, 2);
+  EXPECT_TRUE(four.setMargin(2));
+  EXPECT_TRUE(four.setSpacing(4));
+  const PhVector2i picture(40, 40);
+  EXPECT_EQ(four.source(picture), PhRectf(0.05f, 0.05f, 0.4f, 0.4f));
+  four.setFrame(3);
+  EXPECT_EQ(four.source(picture), PhRectf(0.55f, 0.55f, 0.4f, 0.4f));
+  EXPECT_EQ(four.whole(picture), four.source(picture));
+  // Without its size, and where nothing would be left.
+  EXPECT_EQ(four.source(), PhRectf(0.5f, 0.5f, 0.5f, 0.5f));
+  EXPECT_EQ(four.source({8, 8}), PhRectf(0.5f, 0.5f, 0.5f, 0.5f));
+  four.setMargin(-1);
+  EXPECT_EQ(four.margin(), 0);
+}
+
+// ── What a file says of a sheet ──────────────────────────────────────────────
+
+namespace {
+
+// Three pictures of 32 pixels, the second with its empty edges trimmed off.
+constexpr const char *kAseprite = R"({ "frames": [
+   { "filename": "hero 0.aseprite",
+     "frame": { "x": 0, "y": 0, "w": 32, "h": 32 },
+     "rotated": false, "trimmed": false,
+     "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 32 },
+     "sourceSize": { "w": 32, "h": 32 }, "duration": 100 },
+   { "filename": "hero 1.aseprite",
+     "frame": { "x": 32, "y": 0, "w": 16, "h": 8 },
+     "rotated": false, "trimmed": true,
+     "spriteSourceSize": { "x": 8, "y": 4, "w": 16, "h": 8 },
+     "sourceSize": { "w": 32, "h": 32 }, "duration": 300 },
+   { "filename": "hero 2.aseprite",
+     "frame": { "x": 48, "y": 0, "w": 32, "h": 32 },
+     "rotated": false, "trimmed": false,
+     "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 32 },
+     "sourceSize": { "w": 32, "h": 32 }, "duration": 50 }],
+ "meta": { "app": "https://www.aseprite.org/", "image": "hero.png",
+  "format": "RGBA8888", "size": { "w": 80, "h": 40 }, "scale": "1",
+  "frameTags": [
+   { "name": "walk", "from": 0, "to": 2, "direction": "pingpong" },
+   { "name": "back", "from": 1, "to": 2, "direction": "reverse" },
+   { "name": "gone", "from": 7, "to": 9, "direction": "forward" }]}})";
+
+std::shared_ptr<const PhSpriteFrames> framesOf(const std::string &json) {
+  std::string error;
+  auto read = PhSpriteFrames::read(json, error);
+  EXPECT_TRUE(read) << error;
+  return std::make_shared<const PhSpriteFrames>(
+      read.value_or(PhSpriteFrames{}));
+}
+
+std::string errorOf(const std::string &json) {
+  std::string error;
+  EXPECT_FALSE(PhSpriteFrames::read(json, error));
+  return error;
+}
+
+} // namespace
+
+TEST(PhSpriteFrames, ReadsWhatAsepriteWrites) {
+  const auto file = framesOf(kAseprite);
+  ASSERT_EQ(file->frames.size(), 3u);
+  EXPECT_EQ(file->frames[1].part, PhRectf(32.0f, 0.0f, 16.0f, 8.0f));
+  EXPECT_EQ(file->frames[1].whole, PhRectf(24.0f, -4.0f, 32.0f, 32.0f));
+  EXPECT_DOUBLE_EQ(file->frames[1].seconds, 0.3);
+  EXPECT_FLOAT_EQ(file->size.x(), 80.0f);
+  ASSERT_EQ(file->animations.size(), 2u) << "and none without a picture";
+  EXPECT_EQ(file->findAnimation("walk")->frames,
+            (std::vector<int>{0, 1, 2, 1}));
+  EXPECT_EQ(file->findAnimation("back")->frames, (std::vector<int>{2, 1}));
+  EXPECT_EQ(file->findAnimation("run"), nullptr);
+}
+
+TEST(PhSpriteFrames, ReadsWhatTexturePackerWrites) {
+  const std::string frames = R"("frames": {
+    "run_10.png": {"frame": {"x":20,"y":0,"w":10,"h":10}, "rotated": false},
+    "run_9.png": {"frame": {"x":10,"y":0,"w":10,"h":10}, "rotated": false},
+    "stand/1.png": {"frame": {"x":0,"y":0,"w":10,"h":10}, "rotated": false},
+    "run_08.png": {"frame": {"x":0,"y":0,"w":10,"h":10}, "rotated": false},
+    "logo.png": {"frame": {"x":0,"y":10,"w":10,"h":10}, "rotated": false}})";
+  // By the numbers at the end of the names, whatever their order.
+  const auto named = framesOf("{" + frames + "}");
+  ASSERT_EQ(named->frames.size(), 5u);
+  ASSERT_EQ(named->animations.size(), 1u);
+  EXPECT_EQ(named->animations[0].name, "run");
+  EXPECT_EQ(named->animations[0].frames, (std::vector<int>{3, 1, 0}));
+  // As PixiJS is told.
+  const auto listed =
+      framesOf("{" + frames +
+               R"(, "animations": {"go": ["run_9.png", "logo.png", "none"]}})");
+  ASSERT_EQ(listed->animations.size(), 1u);
+  EXPECT_EQ(listed->animations[0].frames, (std::vector<int>{1, 4}));
+}
+
+TEST(PhSpriteFrames, SaysWhyThereIsNone) {
+  EXPECT_FALSE(errorOf("{\"frames\": [").empty());
+  EXPECT_NE(errorOf("{\"layers\": []}").find("Aseprite"), std::string::npos);
+  EXPECT_NE(errorOf(R"({"frames": {"a.png": {"frame":
+              {"x":0,"y":0,"w":1,"h":1}, "rotated": true}}})")
+                .find("rotation"),
+            std::string::npos);
+  EXPECT_TRUE(PhSpriteFrames::isOne(kAseprite));
+  EXPECT_FALSE(PhSpriteFrames::isOne("{\"frames\": 12, \"frame\": {}}"));
+  EXPECT_FALSE(PhSpriteFrames::isOne("{\"v\": \"5.5\", \"layers\": []}"));
+}
+
+TEST(PhSpriteSheet, AFileSaysWhereAndForHowLong) {
+  PhSpriteSheet hero = sheet(4, 4, 0.0f);
+  hero.setFrames(framesOf(kAseprite), "walk");
+  EXPECT_EQ(hero.source(), PhRectf(0.0f, 0.0f, 0.4f, 0.8f));
+  hero.play();
+  // 100, 300, 50 and 300 milliseconds, and again.
+  EXPECT_EQ(played(hero, 8), (std::vector<int>{0, 1, 1, 1, 2, 3, 3, 3, 0}));
+  hero.stop();
+  hero.play();
+  hero.pass(0.75 * 1000 + 0.2);
+  EXPECT_EQ(hero.currentFrame(), 1);
+  EXPECT_EQ(hero.source(), PhRectf(0.4f, 0.0f, 0.2f, 0.2f));
+  EXPECT_EQ(hero.whole(), PhRectf(0.3f, -0.1f, 0.4f, 0.8f));
+
+  // A rate is every picture's.
+  hero.stop();
+  hero.setFrameRate(10.0f);
+  hero.play();
+  EXPECT_EQ(played(hero, 4), (std::vector<int>{0, 1, 2, 3, 0}));
+
+  // Once, it stays on the last.
+  hero.setFrameRate(0.0f);
+  hero.setPlayMode(PhSpritePlayMode::Once);
+  hero.setFrames(framesOf(kAseprite), "back");
+  EXPECT_EQ(hero.currentFrame(), 0) << "another begins at its beginning";
+  hero.pass(0.06);
+  EXPECT_EQ(hero.currentFrame(), 1);
+  EXPECT_TRUE(hero.isPlaying());
+  hero.pass(100.0);
+  EXPECT_EQ(hero.currentFrame(), 1);
+  EXPECT_FALSE(hero.isPlaying());
+}
+
+TEST(PhSpriteSheet, AFileWithNothingInItShowsNothing) {
+  PhSpriteSheet none = sheet(2, 1);
+  none.setFrames(std::make_shared<const PhSpriteFrames>(), "walk");
+  none.setFrame(5);
+  none.play();
+  none.pass(1.0);
+  EXPECT_TRUE(none.source({64, 64}).isEmpty());
+  EXPECT_TRUE(none.whole({64, 64}).isEmpty());
+  none.setFrames(nullptr, "walk");
+  EXPECT_EQ(none.source().width(), 0.5f);
+
+  // One that does not have the animation plays all there are.
+  none.setFrame(0);
+  none.setFrames(framesOf(kAseprite), "fly");
+  none.setFrame(2);
+  EXPECT_EQ(none.source(), PhRectf(0.6f, 0.0f, 0.4f, 0.8f));
 }

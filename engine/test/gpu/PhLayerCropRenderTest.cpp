@@ -5,7 +5,9 @@
 #include <gpu/PhGpuDevice.hpp>
 #include <gpu/PhGpuServer.hpp>
 #include <gpu/PhGpuTexture.hpp>
+#include <os/PhFilePath.hpp>
 #include <resource/texture/PhImageTextureResource.hpp>
+#include <resource/texture/PhSpriteSheetResource.hpp>
 #include <scene/composite/PhLayer.hpp>
 #include <scene/composite/PhSceneComposite.hpp>
 #include <scene/composite/PhSceneCompositeRenderer.hpp>
@@ -15,6 +17,9 @@
 #include <scene/composite/components/PhSpriteLayerComponent.hpp>
 #include <scene/composite/components/PhWarpLayerComponent.hpp>
 
+#include <array>
+#include <filesystem>
+#include <fstream>
 #include <memory>
 
 #include <gtest/gtest.h>
@@ -291,4 +296,59 @@ TEST_F(PhLayerCropRender, AnUnsizedLayerTakesTheSizeOfOnePictureOfASheet) {
 
   EXPECT_FLOAT_EQ(fixture.layer->size().x(), kPatches / 2.0f);
   EXPECT_FLOAT_EQ(fixture.layer->size().y(), kPatches / 4.0f);
+}
+
+// A picture whose empty edges a packer trimmed off is where it was before, and
+// what is not in the sheet is empty. Flipped and cropped as if it were whole.
+TEST_F(PhLayerCropRender, ATrimmedPictureStaysInItsPlace) {
+  LayerFixture fixture(/*sized=*/false);
+  // Of four by four, the left two in the third row: (1, 1) and (2, 1) here.
+  const std::filesystem::path path =
+      std::filesystem::temp_directory_path() / "ph-trimmed-sheet.json";
+  std::ofstream(path) << R"({"frames": [{"filename": "a",
+    "frame": {"x": 1, "y": 1, "w": 2, "h": 1}, "trimmed": true,
+    "spriteSourceSize": {"x": 0, "y": 2, "w": 2, "h": 1},
+    "sourceSize": {"w": 4, "h": 4}}], "meta": {"size": {"w": 4, "h": 4}}})";
+  auto sheet = std::make_shared<PhSpriteSheetResource>();
+  sheet->loadSource(PhFilePath::toUtf8(path));
+  sheet->load();
+  std::error_code error;
+  std::filesystem::remove(path, error);
+  ASSERT_EQ(sheet->frameCount(), 1) << sheet->status().message;
+  fixture.sprite->setSheet(PhRef<PhSpriteSheetResource>(sheet));
+
+  fixture.renderer->onUpdateContent();
+  EXPECT_FLOAT_EQ(fixture.layer->size().x(), 4.0f) << "with what was trimmed";
+  EXPECT_FLOAT_EQ(fixture.layer->size().y(), 4.0f);
+  fixture.layer->setSize({static_cast<float>(kCanvasSize), kCanvasSize});
+
+  // What is seen, patch by patch: of the texture's second row, or nothing.
+  const auto expect = [&](std::array<int, 4> row, int at, const char *what) {
+    fixture.scene.beginRenderEpoch(); // a canvas is drawn once in one
+    PhImage image;
+    ASSERT_TRUE(fixture.readBack(image));
+    for (int y = 0; y < kPatches; ++y)
+      for (int x = 0; x < kPatches; ++x) {
+        const int patch = y == at ? row[static_cast<size_t>(x)] : -1;
+        expectColor(image, x * kPatchPixels + kPatchPixels / 2,
+                    y * kPatchPixels + kPatchPixels / 2,
+                    patch < 0 ? PhColor(0.0f, 0.0f, 0.0f, 1.0f)
+                              : patchColor(patch, 1),
+                    what);
+      }
+  };
+  expect({1, 2, -1, -1}, 2, "as it is");
+  fixture.sprite->setFlipHorizontal(true);
+  expect({-1, -1, 2, 1}, 2, "mirrored");
+  fixture.sprite->setFlipVertical(true);
+  expect({-1, -1, 2, 1}, 1, "and upside down");
+  fixture.sprite->setFlipHorizontal(false);
+  fixture.sprite->setFlipVertical(false);
+  fixture.crop(0.25f, 0.5f, 0.5f, 0.25f); // the second patch of the row alone
+  fixture.scene.beginRenderEpoch();
+  PhImage image;
+  ASSERT_TRUE(fixture.readBack(image));
+  expectFilledWith(image, patchColor(2, 1), "cropped to one patch");
+  fixture.crop(0.5f, 0.0f, 0.0f, 0.0f); // none of it
+  expect({-1, -1, -1, -1}, 0, "cropped away");
 }

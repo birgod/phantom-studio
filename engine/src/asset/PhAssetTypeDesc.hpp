@@ -58,7 +58,8 @@ public:
   // case tolerated), or empty when nothing claims it -- the file still imports,
   // it just has no resource behind it. Cached alongside describe().
   // Of several types claiming one, the one that asks nothing of the file
-  // (PhMeta::ClaimsFile).
+  // (PhMeta::ClaimsFile). None of those that take only what they say yes to
+  // (PhMeta::OnlyClaimed).
   static std::string typeForExtension(std::string_view extension);
   // The type the file at `path` imports as: of the types claiming its
   // extension, the first whose PhMeta::ClaimsFile method says it is theirs,

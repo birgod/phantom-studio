@@ -1,7 +1,9 @@
 #include <PhEngine.hpp>
 #include <core/PhImage.hpp>
 #include <gpu/PhGpuServer.hpp>
+#include <os/PhFilePath.hpp>
 #include <resource/texture/PhImageTextureResource.hpp>
+#include <resource/texture/PhSpriteSheetResource.hpp>
 #include <scene/2d/PhNode2d.hpp>
 #include <scene/2d/PhScene2d.hpp>
 #include <scene/2d/PhScene2dRenderer.hpp>
@@ -10,6 +12,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 #include <memory>
 
 #include <gtest/gtest.h>
@@ -222,6 +226,44 @@ TEST_F(PhScene2dRender, ASheetShowsOneOfItsPictures) {
   const PhVector2f pixel = sprite->worldToPixel({0.5f, 0.5f});
   EXPECT_NEAR(pixel.x(), 100.0f, 1e-2f);
   EXPECT_NEAR(pixel.y(), 0.0f, 1e-2f);
+}
+
+// Of a picture packed without its empty edges, what there is of it is where it
+// was, and it is as large as before.
+TEST_F(PhScene2dRender, ATrimmedPictureStaysInItsPlace) {
+  Fixture f;
+  // 50 by 50 pixels, of which 20 by 30 are in the sheet, 10 from the top left.
+  const std::filesystem::path path =
+      std::filesystem::temp_directory_path() / "ph-trimmed-sheet-2d.json";
+  std::ofstream(path) << R"({"frames": {"a.png": {
+    "frame": {"x": 5, "y": 5, "w": 20, "h": 30}, "trimmed": true,
+    "spriteSourceSize": {"x": 10, "y": 10, "w": 20, "h": 30},
+    "sourceSize": {"w": 50, "h": 50}}}, "meta": {"size": {"w": 50, "h": 50}}})";
+  auto sheet = std::make_shared<PhSpriteSheetResource>();
+  sheet->loadSource(PhFilePath::toUtf8(path));
+  sheet->load();
+  std::error_code error;
+  std::filesystem::remove(path, error);
+  ASSERT_EQ(sheet->frameCount(), 1) << sheet->status().message;
+  auto *sprite = f.addSprite("Trimmed", {0.0f, 0.0f}, f.red);
+  sprite->setSheet(PhRef<PhSpriteSheetResource>(sheet));
+  EXPECT_NEAR(sprite->size().x(), 1.0f, 1e-4f);
+  EXPECT_NEAR(sprite->size().y(), 1.0f, 1e-4f);
+
+  // The square would cover 75..125 and 25..75.
+  const auto covers = [&](int left, int top, int right, int bottom) {
+    const PhImage &picture = f.render();
+    for (const int x : {left + 1, right - 2})
+      for (const int y : {top + 1, bottom - 2})
+        EXPECT_GT(picture.getPixel(x, y).r, 0.9f) << x << "," << y;
+    EXPECT_LT(picture.getPixel(left - 2, top + 5).r, 0.1f);
+    EXPECT_LT(picture.getPixel(right + 1, top + 5).r, 0.1f);
+    EXPECT_LT(picture.getPixel(left + 5, top - 2).r, 0.1f);
+    EXPECT_LT(picture.getPixel(left + 5, bottom + 1).r, 0.1f);
+  };
+  covers(85, 35, 105, 65);
+  sprite->setFlipX(true);
+  covers(95, 35, 115, 65);
 }
 
 // The editor's view is not black: it is cleared to its background with a grid

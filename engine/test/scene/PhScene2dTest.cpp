@@ -151,6 +151,9 @@ TEST(PhScene2dTest, ASpritesSheetPlaysWhileTheSceneDoes) {
   sprite->setFrame(4);
   sprite->setFrameRate(10.0f);
   sprite->setPlayMode(PhSpritePlayMode::BackAndForth);
+  sprite->setMargin(2);
+  sprite->setSpacing(1);
+  sprite->setAnimation("walk");
   node->addComponent(sprite);
   EXPECT_EQ(sprite->currentFrame(), 4);
 
@@ -183,6 +186,9 @@ TEST(PhScene2dTest, ASpritesSheetPlaysWhileTheSceneDoes) {
   EXPECT_EQ(loaded->rows(), 2);
   EXPECT_EQ(loaded->frame(), 4);
   EXPECT_FLOAT_EQ(loaded->frameRate(), 10.0f);
+  EXPECT_EQ(loaded->margin(), 2);
+  EXPECT_EQ(loaded->spacing(), 1);
+  EXPECT_EQ(loaded->animation(), "walk");
   EXPECT_EQ(loaded->playMode(), PhSpritePlayMode::BackAndForth);
   EXPECT_EQ(loaded->currentFrame(), 4);
 }

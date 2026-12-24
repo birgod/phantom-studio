@@ -153,7 +153,11 @@ std::string PhAssetTypes::typeForExtension(std::string_view extension) {
   for (const std::string &type : types)
     if (!asksOfFiles(type))
       return type;
-  return types.empty() ? std::string{} : types.front();
+  for (const std::string &type : types)
+    if (const PhTypeInfo *info = PhTypeRegistry::findType(type);
+        !info || !info->meta(PhMeta::OnlyClaimed))
+      return type;
+  return {};
 }
 
 std::string PhAssetTypes::typeForFile(const std::string &path) {

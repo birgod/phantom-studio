@@ -40,6 +40,10 @@ inline constexpr PhMetaKey<std::string> CodecExtensions{"codecExtensions"};
 // this type's, for an extension another type claims too (a .ply of splats or
 // of points): the type whose method says yes wins, else the one with none.
 inline constexpr PhMetaKey<std::string> ClaimsFile{"claimsFile"};
+// With ClaimsFile: a file its method says no to is not one of the type, even
+// where no other type takes the extension. For an extension that says little of
+// what is in a file (.json).
+inline constexpr PhMetaFlag OnlyClaimed{"onlyClaimed"};
 // The extensions, as Extensions has them, of files that belong to one of the
 // type and are beside it under its name: they come in with it when it is
 // imported.

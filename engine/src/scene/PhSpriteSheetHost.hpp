@@ -1,7 +1,11 @@
 #pragma once
 
+#include "core/PhRef.hpp"
 #include "reflection/PhReflection.hpp"
 #include "render/PhSpriteSheet.hpp"
+#include "resource/texture/PhSpriteSheetResource.hpp"
+
+#include <string>
 
 // A component whose picture may be a sheet of them (PhSpriteSheet), played
 // while the scene is: the same for each kind of scene, on that kind's component
@@ -11,23 +15,48 @@ template <typename Base> class PhSpriteSheetHost : public Base {
 public:
   using Base::Base;
 
-  int columns() const { return _sheet.columns(); }
-  void setColumns(int columns) { tell(_sheet.setColumns(columns), "columns"); }
-  int rows() const { return _sheet.rows(); }
-  void setRows(int rows) { tell(_sheet.setRows(rows), "rows"); }
-  int frame() const { return _sheet.frame(); }
-  void setFrame(int frame) { tell(_sheet.setFrame(frame), "frame"); }
-  int frameCount() const { return _sheet.frameCount(); }
+  int columns() const { return _shown.columns(); }
+  void setColumns(int columns) { tell(_shown.setColumns(columns), "columns"); }
+  int rows() const { return _shown.rows(); }
+  void setRows(int rows) { tell(_shown.setRows(rows), "rows"); }
+  int margin() const { return _shown.margin(); }
+  void setMargin(int pixels) { tell(_shown.setMargin(pixels), "margin"); }
+  int spacing() const { return _shown.spacing(); }
+  void setSpacing(int pixels) { tell(_shown.setSpacing(pixels), "spacing"); }
+  PhRef<PhSpriteSheetResource> sheet() const { return _sheet.shared(); }
+  void setSheet(PhRef<PhSpriteSheetResource> sheet) {
+    if (_sheet.shared() == sheet.shared())
+      return;
+    _sheet = sheet.shared();
+    this->notifyPropertyChanged("sheet");
+  }
+  const std::string &animation() const { return _animation; }
+  void setAnimation(const std::string &animation) {
+    if (_animation == animation)
+      return;
+    _animation = animation;
+    this->notifyPropertyChanged("animation");
+  }
+  std::string animationOptions() const {
+    std::string options = "\tAll";
+    if (_sheet)
+      for (const std::string &name : _sheet->animations())
+        options += "\n" + name;
+    return options;
+  }
+  int frame() const { return _shown.frame(); }
+  void setFrame(int frame) { tell(_shown.setFrame(frame), "frame"); }
+  int frameCount() const { return _shown.frameCount(); }
   void setFrameCount(int count) {
-    tell(_sheet.setFrameCount(count), "frameCount");
+    tell(_shown.setFrameCount(count), "frameCount");
   }
-  float frameRate() const { return _sheet.frameRate(); }
+  float frameRate() const { return _shown.frameRate(); }
   void setFrameRate(float framesPerSecond) {
-    tell(_sheet.setFrameRate(framesPerSecond), "frameRate");
+    tell(_shown.setFrameRate(framesPerSecond), "frameRate");
   }
-  PhSpritePlayMode playMode() const { return _sheet.playMode(); }
+  PhSpritePlayMode playMode() const { return _shown.playMode(); }
   void setPlayMode(PhSpritePlayMode mode) {
-    tell(_sheet.setPlayMode(mode), "playMode");
+    tell(_shown.setPlayMode(mode), "playMode");
   }
   bool autoPlay() const { return _autoPlay; }
   void setAutoPlay(bool autoPlay) {
@@ -37,29 +66,33 @@ public:
     this->notifyPropertyChanged("autoPlay");
   }
 
-  int currentFrame() const { return _sheet.currentFrame(); }
-  bool playing() const { return _sheet.isPlaying(); }
-  void play() { _sheet.play(); }
-  void pause() { _sheet.pause(); }
-  void stop() { _sheet.stop(); }
+  int currentFrame() const { return shown().currentFrame(); }
+  bool playing() const { return _shown.isPlaying(); }
+  void play() { shown().play(); }
+  void pause() { _shown.pause(); }
+  void stop() { _shown.stop(); }
 
   void onStart() override {
     Base::onStart();
-    _sheet.stop();
+    _shown.stop();
     if (_autoPlay)
-      _sheet.play();
+      shown().play();
   }
   void onUpdate(double deltaTime) override {
     Base::onUpdate(deltaTime);
-    _sheet.pass(deltaTime);
+    shown().pass(deltaTime);
   }
   void onStop() override {
-    _sheet.stop();
+    _shown.stop();
     Base::onStop();
   }
 
 protected:
-  const PhSpriteSheet &sheet() const { return _sheet; }
+  // As the file has it now: it may have been read again since.
+  PhSpriteSheet &shown() const {
+    _shown.setFrames(_sheet ? _sheet->frames() : nullptr, _animation);
+    return _shown;
+  }
 
 private:
   void tell(bool changed, const char *name) {
@@ -67,7 +100,9 @@ private:
       this->notifyPropertyChanged(name);
   }
 
-  PhSpriteSheet _sheet;
+  mutable PhSpriteSheet _shown;
+  PhRef<PhSpriteSheetResource> _sheet;
+  std::string _animation;
   bool _autoPlay = true;
 };
 
@@ -83,11 +118,33 @@ template <typename T> void phRegisterSpriteSheet(PhType<T> &type) {
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Max, PhSpriteSheet::kMostParts)
       .meta(PhMeta::Description, "How many there are above one another.")
+      .property("margin", &T::margin, &T::setMargin)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Max, PhSpriteSheet::kWidestGap)
+      .meta(PhMeta::Unit, "px")
+      .meta(PhMeta::Description,
+            "How far the pictures are from each edge of the sheet.")
+      .property("spacing", &T::spacing, &T::setSpacing)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Max, PhSpriteSheet::kWidestGap)
+      .meta(PhMeta::Unit, "px")
+      .meta(PhMeta::Description, "How far they are from one another.")
+      .property("sheet", &T::sheet, &T::setSheet)
+      .meta(PhMeta::Description,
+            "The file Aseprite or TexturePacker wrote with the texture, which "
+            "says where each picture is, in place of columns and rows.")
+      .method("animationOptions", &T::animationOptions)
+      .property("animation", &T::animation, &T::setAnimation)
+      .meta(PhMeta::OptionsMethod, "animationOptions")
+      .meta(PhMeta::Description,
+            "Which of the sheet's animations is played. All its pictures while "
+            "it has none of that name.")
       .property("frame", &T::frame, &T::setFrame)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Description,
             "Which one is shown, and the first that is played: from 0 at the "
-            "top left, along each row and then down.")
+            "top left, along each row and then down, or as a Sheet's "
+            "animation has them.")
       .property("frameCount", &T::frameCount, &T::setFrameCount)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Description,
@@ -97,8 +154,9 @@ template <typename T> void phRegisterSpriteSheet(PhType<T> &type) {
       .meta(PhMeta::Min, 0.0f)
       .meta(PhMeta::Max, PhSpriteSheet::kFastest)
       .meta(PhMeta::Description,
-            "How many are shown a second while the scene plays. 0 stays on "
-            "Frame, which a timeline or a graph can then lead.")
+            "How many are shown a second while the scene plays. 0 is as long "
+            "each as the Sheet says; without one it stays on Frame, which a "
+            "timeline or a graph can then lead.")
       .property("playMode", &T::playMode, &T::setPlayMode)
       .property("autoPlay", &T::autoPlay, &T::setAutoPlay)
       .meta(PhMeta::Description,

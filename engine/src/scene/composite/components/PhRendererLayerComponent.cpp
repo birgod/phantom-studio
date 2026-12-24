@@ -88,9 +88,9 @@ void PhRendererLayerComponent::onUpdateContent() {
   auto *gpu = tex->gpuTexture();
   if (!gpu || !gpu->isValid())
     return;
-  const PhRectf source = tp->sourceRect();
-  const PhVector2f content{static_cast<float>(gpu->width()) * source.width(),
-                           static_cast<float>(gpu->height()) * source.height()};
+  const PhRectf whole = tp->wholeRect();
+  const PhVector2f content{static_cast<float>(gpu->width()) * whole.width(),
+                           static_cast<float>(gpu->height()) * whole.height()};
   if (content.x() > 0.0f && content.y() > 0.0f)
     node->setSizeIfUnauthored(content);
 }

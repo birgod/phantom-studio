@@ -1,5 +1,6 @@
 #include "scene/composite/components/PhSpriteLayerComponent.hpp"
 
+#include "gpu/PhGpuTexture.hpp"
 #include "reflection/PhReflection.hpp"
 #include "render/PhTextureCrop2d.hpp"
 #include "resource/texture/PhTextureResource.hpp"
@@ -84,13 +85,47 @@ PhTextureResource *PhSpriteLayerComponent::providedTexture() const {
 }
 bool PhSpriteLayerComponent::flipHorizontal() const { return _impl->flipH; }
 bool PhSpriteLayerComponent::flipVertical() const { return _impl->flipV; }
-PhRectf PhSpriteLayerComponent::sourceRect() const {
-  const PhRectf shown = sheet().source(), kept = _impl->crop.sourceRect();
-  return {shown.x() + kept.x() * shown.width(),
-          shown.y() + kept.y() * shown.height(), kept.width() * shown.width(),
-          kept.height() * shown.height()};
+PhVector2i PhSpriteLayerComponent::pictureSize() const {
+  const PhGpuTexture *picture =
+      _impl->texture ? _impl->texture->gpuTexture() : nullptr;
+  if (!picture || !picture->isValid())
+    return {0, 0};
+  return {static_cast<int>(picture->width()),
+          static_cast<int>(picture->height())};
 }
-PhRectf PhSpriteLayerComponent::uncropped() const { return sheet().source(); }
+PhRectf PhSpriteLayerComponent::wholeRect() const {
+  const PhRectf whole = uncropped(), kept = _impl->crop.sourceRect();
+  return {whole.x() + kept.x() * whole.width(),
+          whole.y() + kept.y() * whole.height(), kept.width() * whole.width(),
+          kept.height() * whole.height()};
+}
+PhRectf PhSpriteLayerComponent::sourceRect() const {
+  const PhRectf whole = wholeRect();
+  if (!isTrimmed())
+    return whole;
+  const PhRectf part = whole.intersected(shown().source(pictureSize()));
+  return part.isEmpty() ? PhRectf(whole.position, {0.0f, 0.0f}) : part;
+}
+PhRectf PhSpriteLayerComponent::contentRect() const {
+  const PhRectf whole = wholeRect(), part = sourceRect();
+  if (whole.isEmpty()) // nothing to see, and so nothing to stretch
+    return {0.0f, 0.0f, 0.0f, 0.0f};
+  if (!isTrimmed())
+    return {0.0f, 0.0f, 1.0f, 1.0f};
+  const float width = part.width() / whole.width();
+  const float height = part.height() / whole.height();
+  const float left = (part.x() - whole.x()) / whole.width();
+  const float top = (part.y() - whole.y()) / whole.height();
+  return {_impl->flipH ? 1.0f - left - width : left,
+          _impl->flipV ? 1.0f - top - height : top, width, height};
+}
+PhRectf PhSpriteLayerComponent::uncropped() const {
+  return shown().whole(pictureSize());
+}
+bool PhSpriteLayerComponent::isTrimmed() const {
+  const PhVector2i pixels = pictureSize();
+  return shown().source(pixels) != shown().whole(pixels);
+}
 
 void PhSpriteLayerComponent::onUpdateContent() {
   if (_impl->texture)
