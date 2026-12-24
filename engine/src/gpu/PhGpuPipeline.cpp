@@ -131,6 +131,38 @@ SDL_GPUCompareOp convertCompareOp(PhGpuCompareOp op) {
   }
 }
 
+SDL_GPUStencilOp convertStencilOp(PhGpuStencilOp op) {
+  switch (op) {
+  case PhGpuStencilOp::Keep:
+    return SDL_GPU_STENCILOP_KEEP;
+  case PhGpuStencilOp::Zero:
+    return SDL_GPU_STENCILOP_ZERO;
+  case PhGpuStencilOp::Replace:
+    return SDL_GPU_STENCILOP_REPLACE;
+  case PhGpuStencilOp::IncrementAndClamp:
+    return SDL_GPU_STENCILOP_INCREMENT_AND_CLAMP;
+  case PhGpuStencilOp::DecrementAndClamp:
+    return SDL_GPU_STENCILOP_DECREMENT_AND_CLAMP;
+  case PhGpuStencilOp::Invert:
+    return SDL_GPU_STENCILOP_INVERT;
+  case PhGpuStencilOp::IncrementAndWrap:
+    return SDL_GPU_STENCILOP_INCREMENT_AND_WRAP;
+  case PhGpuStencilOp::DecrementAndWrap:
+    return SDL_GPU_STENCILOP_DECREMENT_AND_WRAP;
+  default:
+    return SDL_GPU_STENCILOP_KEEP;
+  }
+}
+
+SDL_GPUStencilOpState convertStencilFace(const PhGpuStencilFace &face) {
+  SDL_GPUStencilOpState state{};
+  state.compare_op = convertCompareOp(face.compareOp);
+  state.fail_op = convertStencilOp(face.failOp);
+  state.depth_fail_op = convertStencilOp(face.depthFailOp);
+  state.pass_op = convertStencilOp(face.passOp);
+  return state;
+}
+
 SDL_GPUColorComponentFlags convertColorWriteMask(PhGpuColorComponent mask) {
   SDL_GPUColorComponentFlags flags = 0;
   uint8_t m = static_cast<uint8_t>(mask);
@@ -266,6 +298,9 @@ bool PhGpuPipeline::create() {
   blendState.alpha_blend_op = convertBlendOp(_impl->desc.alphaBlendOp);
   blendState.color_write_mask =
       convertColorWriteMask(_impl->desc.colorWriteMask);
+  // Without this SDL writes every channel whatever the mask says.
+  blendState.enable_color_write_mask =
+      _impl->desc.colorWriteMask != PhGpuColorComponent::RGBA;
 
   std::vector<SDL_GPUColorTargetDescription> colorTargetDescs;
   for (const SDL_GPUTextureFormat format : formats) {
@@ -287,6 +322,15 @@ bool PhGpuPipeline::create() {
     depthState.enable_depth_test = _impl->desc.depthTestEnable;
     depthState.enable_depth_write = _impl->desc.depthWriteEnable;
     depthState.compare_op = convertCompareOp(_impl->desc.depthCompareOp);
+    if (_impl->desc.stencilTestEnable) {
+      depthState.enable_stencil_test = true;
+      depthState.front_stencil_state =
+          convertStencilFace(_impl->desc.stencilFront);
+      depthState.back_stencil_state =
+          convertStencilFace(_impl->desc.stencilBack);
+      depthState.compare_mask = _impl->desc.stencilCompareMask;
+      depthState.write_mask = _impl->desc.stencilWriteMask;
+    }
     createInfo.depth_stencil_state = depthState;
   } else {
     createInfo.target_info.has_depth_stencil_target = false;

@@ -160,6 +160,9 @@ public:
   // Viewport and scissor
   void setViewport(const PhGpuViewport &viewport);
   void setScissor(const PhGpuScissor &scissor);
+  // What a pipeline's stencil test compares with and replaces by. 0 when a
+  // render pass begins.
+  void setStencilReference(uint8_t reference);
 
   // Draw commands
   void draw(uint32_t vertexCount, uint32_t instanceCount = 1,

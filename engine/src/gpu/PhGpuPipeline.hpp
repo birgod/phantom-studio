@@ -90,6 +90,28 @@ enum class PhGpuCompareOp : uint8_t {
   Always
 };
 
+// What becomes of what the stencil holds. Replace: it takes the reference
+// (PhGpuCommandBuffer::setStencilReference).
+enum class PhGpuStencilOp : uint8_t {
+  Keep,
+  Zero,
+  Replace,
+  IncrementAndClamp,
+  DecrementAndClamp,
+  Invert,
+  IncrementAndWrap,
+  DecrementAndWrap
+};
+
+// How one side of what is drawn treats the stencil. The reference is compared
+// with what is there: Less passes where the reference is less.
+struct PhGpuStencilFace {
+  PhGpuCompareOp compareOp = PhGpuCompareOp::Always;
+  PhGpuStencilOp failOp = PhGpuStencilOp::Keep;
+  PhGpuStencilOp depthFailOp = PhGpuStencilOp::Keep;
+  PhGpuStencilOp passOp = PhGpuStencilOp::Keep;
+};
+
 // Color component flags
 enum class PhGpuColorComponent : uint8_t {
   None = 0,
@@ -128,6 +150,13 @@ struct PhGpuGraphicsPipelineDesc {
   bool depthWriteEnable = false;
   PhGpuCompareOp depthCompareOp = PhGpuCompareOp::Less;
   PhGpuTextureFormat depthAttachmentFormat = PhGpuTextureFormat::Unknown;
+  // Takes a depthAttachmentFormat with a stencil (D24S8, D32FS8). The masks are
+  // of the bits that are compared, and of those that can change.
+  bool stencilTestEnable = false;
+  PhGpuStencilFace stencilFront;
+  PhGpuStencilFace stencilBack;
+  uint8_t stencilCompareMask = 0xff;
+  uint8_t stencilWriteMask = 0xff;
 
   // Blending
   bool blendEnable = false;

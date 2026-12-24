@@ -471,6 +471,11 @@ void PhGpuCommandBuffer::setScissor(const PhGpuScissor &scissor) {
   SDL_SetGPUScissor(_impl->renderPass, &sc);
 }
 
+void PhGpuCommandBuffer::setStencilReference(uint8_t reference) {
+  if (_impl->renderPass)
+    SDL_SetGPUStencilReference(_impl->renderPass, reference);
+}
+
 void PhGpuCommandBuffer::draw(uint32_t vertexCount, uint32_t instanceCount,
                               uint32_t firstVertex, uint32_t firstInstance) {
   if (!_impl->renderPass)
