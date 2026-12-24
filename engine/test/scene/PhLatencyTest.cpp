@@ -20,6 +20,7 @@
 #include <graph/nodes/signal/PhSignalGainNode.hpp>
 #include <graph/nodes/signal/PhSignalMixInputNode.hpp>
 #include <graph/nodes/signal/PhSignalOutputNode.hpp>
+#include <graph/nodes/signal/PhSignalPitchCorrectionNode.hpp>
 #include <graph/nodes/signal/PhSignalShiftNodes.hpp>
 #include <graph/nodes/signal/PhSpectralNode.hpp>
 #include <scene/graph/PhGraphScene.hpp>
@@ -423,6 +424,10 @@ TEST(PhLatencyTest, TheEnginesOwnAreKnownToBeLate) {
       left([](Patch &patch) { return patch.add<PhSignalLimiterNode>(); });
   EXPECT_EQ(limiter.first, 239);
   EXPECT_LT(limiter.second, 1e-3f);
+  const auto tuned = left(
+      [](Patch &patch) { return patch.add<PhSignalPitchCorrectionNode>(); });
+  EXPECT_GT(tuned.first, 0);
+  EXPECT_LT(tuned.second, 1e-3f);
   // One that nothing is to wait for.
   const auto quick = left([](Patch &patch) {
     auto *node = patch.add<PhSignalPitchShiftNode>();

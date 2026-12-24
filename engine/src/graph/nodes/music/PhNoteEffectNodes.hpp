@@ -3,6 +3,7 @@
 #include "graph/PhSignalSettingsNode.hpp"
 #include "reflection/PhApi.hpp"
 
+#include <cstdint>
 #include <memory>
 #include <string>
 
@@ -59,6 +60,8 @@ enum class PhMusicalScale {
   Blues,
   WholeTone,
 };
+// The keys of it from its root, a bit each. From the audio thread too.
+PH_API uint16_t phMusicalScaleKeys(PhMusicalScale scale);
 
 // Notes higher or lower, and onto the notes of a scale.
 class PH_API PhTransposeNode : public PhSignalSettingsNode {

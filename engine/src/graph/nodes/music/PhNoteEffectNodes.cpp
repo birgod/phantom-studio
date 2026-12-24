@@ -10,6 +10,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <initializer_list>
 
 namespace {
 
@@ -132,26 +133,6 @@ public:
   }
 };
 
-// The keys of a scale from its root, a bit each.
-constexpr uint16_t maskOf(std::initializer_list<int> keys) {
-  uint16_t mask = 0;
-  for (const int key : keys)
-    mask = static_cast<uint16_t>(mask | (1u << key));
-  return mask;
-}
-constexpr uint16_t kScales[] = {
-    0xfff,
-    maskOf({0, 2, 4, 5, 7, 9, 11}),
-    maskOf({0, 2, 3, 5, 7, 8, 10}),
-    maskOf({0, 2, 3, 5, 7, 8, 11}),
-    maskOf({0, 2, 3, 5, 7, 9, 10}),
-    maskOf({0, 2, 4, 5, 7, 9, 10}),
-    maskOf({0, 2, 4, 7, 9}),
-    maskOf({0, 3, 5, 7, 10}),
-    maskOf({0, 3, 5, 6, 7, 10}),
-    maskOf({0, 2, 4, 6, 8, 10}),
-};
-
 // The nearest key of the scale, the lower of two as near.
 int onScale(int number, uint16_t scale, int root) {
   for (int off = 0; off < 12; ++off)
@@ -183,8 +164,8 @@ public:
     if (!out)
       return;
     const auto semitones = static_cast<int>(phParameter(block, 0));
-    const uint16_t scale =
-        kScales[std::clamp(static_cast<int>(phParameter(block, 1)), 0, 9)];
+    const uint16_t scale = phMusicalScaleKeys(
+        static_cast<PhMusicalScale>(static_cast<int>(phParameter(block, 1))));
     const auto root = static_cast<int>(phParameter(block, 2));
     const auto made = [&](int number) {
       return onScale(number + semitones, scale, root);
@@ -223,6 +204,38 @@ public:
 };
 
 } // namespace
+
+uint16_t phMusicalScaleKeys(PhMusicalScale scale) {
+  const auto maskOf = [](std::initializer_list<int> keys) {
+    uint16_t mask = 0;
+    for (const int key : keys)
+      mask = static_cast<uint16_t>(mask | (1u << key));
+    return mask;
+  };
+  switch (scale) {
+  case PhMusicalScale::Major:
+    return maskOf({0, 2, 4, 5, 7, 9, 11});
+  case PhMusicalScale::Minor:
+    return maskOf({0, 2, 3, 5, 7, 8, 10});
+  case PhMusicalScale::HarmonicMinor:
+    return maskOf({0, 2, 3, 5, 7, 8, 11});
+  case PhMusicalScale::Dorian:
+    return maskOf({0, 2, 3, 5, 7, 9, 10});
+  case PhMusicalScale::Mixolydian:
+    return maskOf({0, 2, 4, 5, 7, 9, 10});
+  case PhMusicalScale::MajorPentatonic:
+    return maskOf({0, 2, 4, 7, 9});
+  case PhMusicalScale::MinorPentatonic:
+    return maskOf({0, 3, 5, 7, 10});
+  case PhMusicalScale::Blues:
+    return maskOf({0, 3, 5, 6, 7, 10});
+  case PhMusicalScale::WholeTone:
+    return maskOf({0, 2, 4, 6, 8, 10});
+  case PhMusicalScale::Chromatic:
+    break;
+  }
+  return 0xfff;
+}
 
 PhQuantizeNode::PhQuantizeNode()
     : PhSignalSettingsNode("Quantize", {0.25f, 0.0f, 0.2f}) {

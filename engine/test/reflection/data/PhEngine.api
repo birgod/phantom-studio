@@ -2230,6 +2230,16 @@ type Graph.SignalParticleNode : GraphNode
 type Graph.SignalPhasorNode : GraphNode
   constructor()
   property frequency: float
+type Graph.SignalPitchCorrectionNode : GraphNode
+  constructor()
+  property amount: float
+  property compensate: bool
+  property concertPitch: float [Hz]
+  property highest: float [Hz]
+  property lowest: float [Hz]
+  property root: int
+  property scale: MusicalScale
+  property time: float [ms]
 type Graph.SignalPitchShiftNode : GraphNode
   constructor()
   property compensate: bool
@@ -9397,6 +9407,10 @@ node SignalParticleNode
   output out: signal
 node SignalPhasorNode
   input fm: signal
+  output out: signal
+node SignalPitchCorrectionNode
+  input in: signal
+  input notes: events
   output out: signal
 node SignalPitchShiftNode
   input in: signal
