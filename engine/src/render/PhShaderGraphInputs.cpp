@@ -15,6 +15,8 @@ using Members = std::map<std::string, PhVariant>;
 std::vector<float> numbersOf(const PhVariant &value) {
   if (value.isNumeric())
     return {static_cast<float>(value.toDouble())};
+  if (value.isBool())
+    return {value.toBool() ? 1.0f : 0.0f};
   std::vector<float> numbers;
   if (const auto list = value.getAs<std::vector<PhVariant>>())
     for (const PhVariant &number : *list)

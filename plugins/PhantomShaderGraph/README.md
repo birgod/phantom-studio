@@ -4,13 +4,46 @@ Materials, 2D layers and particles made of nodes. A `.shadergraph` asset is a gr
 
 ## Dependencies
 
-The [shadercross](https://github.com/libsdl-org/SDL_shadercross) tool the engine's own shaders are built with, and the DirectX Shader Compiler it loads. Both go into the bundle and run as a separate program; the engine links neither.
+The [shadercross](https://github.com/libsdl-org/SDL_shadercross) tool the engine's own shaders are built with, and the DirectX Shader Compiler it loads. For GLSL, the [glslang](https://github.com/KhronosGroup/glslang) tool. All go into the bundle and run as separate programs; the engine links none.
 
 ## Build
 
 ```sh
 cmake -B build -DPH_ENABLE_SHADERGRAPH=ON
 ```
+
+## ISF and Shadertoy
+
+A shader in [ISF](https://isf.video) (`.fs`, `.isf`) or of [Shadertoy](https://www.shadertoy.com) (`.glsl`, `.frag`, `.shadertoy`) is a GLSL Shader asset. It goes wherever a layer shader does: into the Shader Graph component of a layer, or a Canvas Effect. It opens as text, and is compiled when it is saved; what is wrong is said with its line.
+
+- **ISF**: the inputs are values and textures of the component, with their ranges and the names of their choices. `inputImage` is the layer's picture unless a texture is set there. `PASSES` with `TARGET`, `PERSISTENT`, `FLOAT`, `WIDTH` and `HEIGHT` are drawn as they say, and `IMPORTED` files are textures to set. A `.vs` file of the same name is imported with its `.fs`; rename the two together. An `event` is a switch, on for as long as it is set. A sound is a texture like any other: nothing is wired to it by itself.
+- **Shadertoy**: put the code of a shader with one tab in a `.glsl` file. `iChannel0` to `iChannel3` are textures of the component, and `iChannel0` is the layer's picture when none is set. Several tabs go into one file:
+
+  ```glsl
+  #tab Common
+  const float keep = 0.95;
+  #tab Buffer A
+  #iChannel0 "self"
+  void mainImage(out vec4 fragColor, in vec2 fragCoord)
+  {
+      vec4 before = texelFetch(iChannel0, ivec2(fragCoord), 0);
+      float dot = step(length(fragCoord - iResolution.xy * (0.5 + 0.4 * vec2(cos(iTime), sin(iTime)))), 20.0);
+      fragColor = max(before * keep, vec4(dot));
+  }
+  #tab Image
+  #iChannel0 "Buffer A"
+  void mainImage(out vec4 fragColor, in vec2 fragCoord)
+  {
+      fragColor = texture(iChannel0, fragCoord / iResolution.xy);
+  }
+  ```
+
+  `#iChannel0::Filter "Nearest"` (or `"Mipmap"`) and `#iChannel0::WrapMode "Repeat"` say how a buffer is read; a texture is read as its own settings have it. The JSON the site exports is read too, named `.shadertoy`.
+- A `uniform float speed = 1.0;` added to the code of a Shadertoy shader is a value of the component. `iMouse` is one as well: a place from 0 to 1 across the layer, which counts as held.
+- A cube map is read from a texture that holds a panorama. There is no sound, keyboard, volume or `textureGather`, and a shader's Sound and Cubemap tabs are left out.
+- What a Shadertoy shader draws covers the layer: its alpha is not used, as on the site.
+- Buffers begin anew, with `iFrame` and `FRAMEINDEX` at 0, whenever a Feedback does (below).
+- ⚠️ A shader is its author's. On Shadertoy one that does not say otherwise is under CC BY-NC-SA 3.0: not for commercial work.
 
 ## Notes
 

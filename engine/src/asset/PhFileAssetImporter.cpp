@@ -1,5 +1,6 @@
 #include "asset/PhFileAssetImporter.hpp"
 
+#include "asset/PhAssetMeta.hpp"
 #include "asset/PhAssetServer.hpp"
 #include "asset/PhAssetTypeDesc.hpp"
 #include <os/PhFile.hpp>
@@ -10,6 +11,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <map>
+#include <sstream>
 
 namespace fs = std::filesystem;
 
@@ -59,10 +61,29 @@ bool isSameFile(const fs::path &a, const fs::path &b) {
 // Where one file goes: its data -- the source itself when it is not copied, or
 // lies there already -- and the .asset beside it.
 struct FileTarget {
+  fs::path source;
   fs::path data;
   fs::path asset;
   bool copied = false;
 };
+
+// The files beside `src` that belong to it (PhMeta::Companions).
+std::vector<fs::path> companionsOf(const fs::path &src) {
+  std::vector<fs::path> found;
+  const PhTypeInfo *type =
+      PhTypeRegistry::findType(PhAssetTypes::typeForFile(pathString(src)));
+  if (!type)
+    return found;
+  std::istringstream extensions(type->inheritedMeta(PhMeta::Companions));
+  std::error_code ec;
+  for (std::string extension; extensions >> extension;) {
+    fs::path companion = src;
+    companion.replace_extension(extension);
+    if (fs::is_regular_file(companion, ec) && !isSameFile(companion, src))
+      found.push_back(std::move(companion));
+  }
+  return found;
+}
 
 // What is there already and would be written over. The .asset that is this
 // data's own is not: it is the same asset, imported again.
@@ -71,6 +92,13 @@ std::vector<std::string> inTheWay(const FileTarget &target) {
   std::error_code ec;
   if (target.copied && fs::exists(target.data, ec))
     taken.push_back(pathString(target.data));
+  if (target.copied)
+    for (const fs::path &companion : companionsOf(target.source)) {
+      const fs::path there =
+          fs::path(target.data).replace_extension(companion.extension());
+      if (fs::exists(there, ec))
+        taken.push_back(pathString(there));
+    }
   if (fs::exists(target.asset, ec)) {
     const PhAsset there = PhAsset::load(pathString(target.asset));
     const auto canonical = [](const fs::path &path) {
@@ -93,9 +121,9 @@ FileTarget fileTarget(const PhImportContext &context) {
   const bool copied = context.mode != PhAssetMode::Reference &&
                       !isSameFile(src, dir / src.filename());
   const auto named = [&](const std::string &data, const std::string &asset) {
-    return FileTarget{copied ? dir / PhFilePath::fromUtf8(data + extension)
-                             : src,
-                      dir / PhFilePath::fromUtf8(asset + ".asset"), copied};
+    return FileTarget{
+        src, copied ? dir / PhFilePath::fromUtf8(data + extension) : src,
+        dir / PhFilePath::fromUtf8(asset + ".asset"), copied};
   };
   FileTarget target = named(stem, stem);
   if (!context.keepExisting || inTheWay(target).empty())
@@ -178,6 +206,12 @@ PhImportResult PhFileAssetImporter::import(const PhImportContext &context) {
   const FileTarget target = fileTarget(context);
   if (target.copied && !PhFile::copy(pathString(src), pathString(target.data)))
     return result;
+  if (target.copied)
+    for (const fs::path &companion : companionsOf(src))
+      PhFile::copy(
+          pathString(companion),
+          pathString(
+              fs::path(target.data).replace_extension(companion.extension())));
 
   result.assets.push_back(makeAssetFor(target.data, target.asset, context.mode,
                                        pathString(target.asset.stem())));

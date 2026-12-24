@@ -1,6 +1,7 @@
 #pragma once
 
 #include "gpu/PhGpuTexture.hpp"
+#include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
 
 #include <cstddef>
@@ -61,6 +62,10 @@ public:
   // Adds what a shader is told of it (PhShaderGraphHistory::Rows). None of its
   // frames at first, nor when there is no memory for it.
   void describeHistory(size_t index, std::vector<float> &rows) const;
+  // Adds what a shader of a program that asks for it is told of the frame
+  // (PhShaderGraphProgram::tellsFrame): of the pass that is being drawn, or of
+  // the layer itself, `layer` large, when none is.
+  void describeFrame(const PhVector2f &layer, std::vector<float> &rows) const;
   // What they are read with: smooth, and past its edge the edge goes on.
   PhGpuSampler *sampler() const;
   // How many textures the passes take.

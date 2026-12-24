@@ -4491,6 +4491,21 @@ void appendMemberRows(const PhPropertyInfo *property, const PhVariant &value,
         meta["widget"] = QStringLiteral("slider");
         row["meta"] = meta;
       }
+      // A number that is one of a few, by their names.
+      if (const auto found = parameter->find("choices");
+          found != parameter->end())
+        if (const auto choices =
+                found->second.getAs<std::vector<PhVariant>>()) {
+          QVariantList offered;
+          for (const PhVariant &choice : *choices)
+            if (const auto fields = choice.getAs<Members>();
+                fields && fields->contains("value"))
+              offered.append(QVariantMap{
+                  {"name", QString::fromStdString(memberText(*fields, "name"))},
+                  {"value", fields->at("value").toDouble()}});
+          row["typeName"] = QStringLiteral("enum");
+          row["enumValues"] = offered;
+        }
       rows.append(row);
     }
     return;

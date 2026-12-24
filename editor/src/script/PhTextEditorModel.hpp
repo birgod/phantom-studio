@@ -6,14 +6,17 @@
 #include <QPointer>
 #include <QString>
 #include <QVariantList>
+#include <cstddef>
 #include <memory>
 
-class PhTextResource;
+class PhResource;
 class PhLspClient;
 
 // One open text document. Text assets and script assets share it: a script is a
 // text resource that also knows a language, so the only difference the editor
-// sees is whether `runnable` is true.
+// sees is whether `runnable` is true. A shader written in GLSL
+// (PhGlslShaderResource) is one too; what does not compile in it is its
+// diagnostics.
 //
 // The model owns no text of its own -- the resource is the document, and every
 // edit goes straight into it. Saving means writing the resource back, either to
@@ -37,8 +40,8 @@ public:
   explicit PhTextEditorModel(QObject *parent = nullptr);
   ~PhTextEditorModel() override;
 
-  // Opens the asset through the asset server. False when it is not a text
-  // resource, which is the caller's cue to leave the routing alone.
+  // Opens the asset through the asset server. False when it is nothing that is
+  // text, which is the caller's cue to leave the routing alone.
   bool open(const QString &assetPath);
 
   QString assetPath() const { return _assetPath; }
@@ -91,13 +94,16 @@ private:
   // which a language server cannot analyse.
   QString sourceFilePath() const;
   void openInLsp();
+  // The shader's own, once it is compiled again.
+  void showShaderIssues();
   void setDiagnostics(const QVariantList &diagnostics);
   void setSemanticTokens(const PhCodeTokens &tokens);
   void setDirty(bool dirty);
   void setStatus(const QString &status, bool isError);
 
   QString _assetPath;
-  std::shared_ptr<PhTextResource> _resource;
+  std::shared_ptr<PhResource> _resource;
+  size_t _statusConnection = 0; // to a shader's changes
   bool _dirty = false;
   bool _statusIsError = false;
   QString _status;

@@ -5,11 +5,13 @@
 #include <PhEngine.hpp>
 #include <asset/PhAssetServer.hpp>
 #include <os/PhFilePath.hpp>
+#include <resource/graph/PhGlslShaderResource.hpp>
 #include <resource/script/PhScriptResource.hpp>
 #include <resource/text/PhTextResource.hpp>
 #include <scripting/PhScriptingServer.hpp>
 
 #include <QFileInfo>
+#include <QRegularExpression>
 #include <QVariantMap>
 
 namespace {
@@ -19,8 +21,32 @@ PhAssetServer *assetServer() {
 }
 
 std::shared_ptr<PhScriptResource>
-asScript(const std::shared_ptr<PhTextResource> &resource) {
+asScript(const std::shared_ptr<PhResource> &resource) {
   return std::dynamic_pointer_cast<PhScriptResource>(resource);
+}
+
+// Calls `use` with the resource as whichever kind of text it is: the two have
+// the same functions and no base with them. False when it is neither.
+template <typename Use> bool withText(PhResource *resource, const Use &use) {
+  if (auto *text = dynamic_cast<PhTextResource *>(resource))
+    use(*text);
+  else if (auto *shader = dynamic_cast<PhGlslShaderResource *>(resource))
+    use(*shader);
+  else
+    return false;
+  return true;
+}
+
+std::string textOf(PhResource *resource) {
+  std::string text;
+  withText(resource, [&](auto &document) { text = document.text(); });
+  return text;
+}
+
+std::string sourceOf(PhResource *resource) {
+  std::string path;
+  withText(resource, [&](auto &document) { path = document.sourcePath(); });
+  return path;
 }
 
 } // namespace
@@ -61,10 +87,11 @@ void PhTextEditorModel::setLspClient(PhLspClient *client) {
 }
 
 QString PhTextEditorModel::sourceFilePath() const {
-  if (!_resource || _resource->sourcePath().empty())
+  const std::string source = sourceOf(_resource.get());
+  if (source.empty())
     return {};
   return QString::fromStdString(
-      PhFilePath::toUtf8(PhFilePath::resolve(_resource->sourcePath())));
+      PhFilePath::toUtf8(PhFilePath::resolve(source)));
 }
 
 void PhTextEditorModel::openInLsp() {
@@ -79,6 +106,8 @@ void PhTextEditorModel::openInLsp() {
 PhTextEditorModel::~PhTextEditorModel() {
   if (_lsp)
     _lsp->closeDocument(sourceFilePath());
+  if (_resource && _statusConnection)
+    _resource->propertyChanged().disconnect(_statusConnection);
 }
 
 bool PhTextEditorModel::open(const QString &assetPath) {
@@ -86,9 +115,9 @@ bool PhTextEditorModel::open(const QString &assetPath) {
   if (!assets)
     return false;
 
-  auto resource = std::dynamic_pointer_cast<PhTextResource>(
+  auto resource = std::dynamic_pointer_cast<PhResource>(
       assets->openAsset(assetPath.toStdString()));
-  if (!resource)
+  if (!withText(resource.get(), [](auto &) {}))
     return false;
 
   if (!resource->isLoaded())
@@ -105,9 +134,50 @@ bool PhTextEditorModel::open(const QString &assetPath) {
   emit dirtyChanged();
   emit statusChanged();
 
+  if (dynamic_cast<PhGlslShaderResource *>(_resource.get())) {
+    const QPointer<PhTextEditorModel> guard(this);
+    _statusConnection = _resource->propertyChanged().connect(
+        [guard](const PhPropertyChangeEvent &event) {
+          if (guard && event.propertyPath == "status")
+            QMetaObject::invokeMethod(
+                guard,
+                [guard] {
+                  if (guard)
+                    guard->showShaderIssues();
+                },
+                Qt::QueuedConnection);
+        });
+    showShaderIssues();
+  }
+
   // The server only knows what it is told.
   openInLsp();
   return true;
+}
+
+void PhTextEditorModel::showShaderIssues() {
+  const auto *shader = dynamic_cast<PhGlslShaderResource *>(_resource.get());
+  if (!shader)
+    return;
+  // "Buffer A, Line 12: ...", of the lines of this text but for those of the
+  // vertex shader's file.
+  static const QRegularExpression kLine(
+      QStringLiteral("^(?:([^:]*), )?Line (\\d+): (.*)$"));
+  QVariantList diagnostics;
+  for (const PhShaderGraphIssue &issue : shader->issues()) {
+    const QString message = QString::fromStdString(issue.message);
+    const auto match = kLine.match(message);
+    const bool here =
+        match.hasMatch() && match.captured(1) != QLatin1String("vs");
+    diagnostics.append(
+        QVariantMap{{"line", here ? match.captured(2).toInt() - 1 : 0},
+                    {"character", 0},
+                    {"endLine", here ? match.captured(2).toInt() - 1 : 0},
+                    {"endCharacter", 0},
+                    {"severity", 1},
+                    {"message", here ? match.captured(3) : message}});
+  }
+  setDiagnostics(diagnostics);
 }
 
 QString PhTextEditorModel::title() const {
@@ -124,13 +194,14 @@ bool PhTextEditorModel::runnable() const {
 }
 
 QString PhTextEditorModel::text() const {
-  return _resource ? QString::fromStdString(_resource->text()) : QString();
+  return QString::fromStdString(textOf(_resource.get()));
 }
 
 void PhTextEditorModel::setText(const QString &text) {
-  if (!_resource || _resource->text() == text.toStdString())
+  if (!_resource || textOf(_resource.get()) == text.toStdString())
     return;
-  _resource->setText(text.toStdString());
+  withText(_resource.get(),
+           [&](auto &document) { document.setText(text.toStdString()); });
   emit textChanged();
   setDirty(true);
 
@@ -145,8 +216,9 @@ bool PhTextEditorModel::save() {
   // A file-backed asset writes its own file; an internally authored one lives
   // in a sibling .res that only the asset server knows how to write.
   bool saved = false;
-  if (!_resource->sourcePath().empty()) {
-    saved = _resource->saveSource();
+  if (!sourceOf(_resource.get()).empty()) {
+    withText(_resource.get(),
+             [&](auto &document) { saved = document.saveSource(); });
   } else if (auto *assets = assetServer()) {
     saved = assets->saveInstanceAsset(_assetPath.toStdString());
     if (saved)

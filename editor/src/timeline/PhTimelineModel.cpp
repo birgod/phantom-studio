@@ -446,6 +446,8 @@ struct Member {
 std::vector<double> numbersOf(const PhVariant &value) {
   if (value.isNumeric())
     return {value.toDouble()};
+  if (value.isBool())
+    return {value.toBool() ? 1.0 : 0.0};
   std::vector<double> numbers;
   if (const auto list = value.getAs<std::vector<PhVariant>>())
     for (const PhVariant &number : *list)
@@ -460,7 +462,8 @@ std::vector<Member> membersOf(PhObject &obj, const PhPropertyInfo &property) {
       {"float", "float"},
       {"float2", "Vector2f"},
       {"float3", "Vector3f"},
-      {"color", "Color"}};
+      {"color", "Color"},
+      {"bool", "bool"}};
   std::vector<Member> out;
   const std::string source = property.meta(PhMeta::WidgetSource);
   if (source.empty() || !propertyOf(obj, source))

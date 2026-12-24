@@ -188,8 +188,8 @@ bool PhPreviewServer::initialize() {
                    std::make_shared<PhMaterialPreviewProvider>());
   registerProvider("ShaderGraphResource",
                    std::make_shared<PhMaterialPreviewProvider>());
-  registerProvider("LayerShaderResource",
-                   std::make_shared<PhLayerShaderPreviewProvider>());
+  for (const char *shader : {"LayerShaderResource", "GlslShaderResource"})
+    registerProvider(shader, std::make_shared<PhLayerShaderPreviewProvider>());
   registerProvider("ParticleGraphResource",
                    std::make_shared<PhParticlePreviewProvider>());
   registerProvider("ParticleResource",

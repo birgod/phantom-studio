@@ -5,6 +5,7 @@
 #include "serialization/PhArchive.hpp"
 
 #include <memory>
+#include <optional>
 #include <string>
 
 // An asset that is one node graph, edited in the graph editor: what one action
@@ -44,6 +45,11 @@ public:
 protected:
   void onLoad() override;
   void onReload() override;
+  // The model a file holds; nothing when it cannot be read. A graph's is its
+  // saved form, that of code another (PhGlslShaderResource).
+  virtual std::optional<PhArchive> readModel(const std::string &file) const;
+  virtual bool writeModel(const std::string &file,
+                          const PhArchive &model) const;
   // The model is another one: edited, or read from its file. On the thread that
   // did it.
   virtual void modelChanged() {}

@@ -4,6 +4,23 @@ project(PhantomShaderGraph CXX)
 
 ph_plugin_begin(ShaderGraph)
 
+if(PH_USE_CONAN)
+    ph_conan_install()
+endif()
+
+# What compiles GLSL, for shaders that are not of nodes: one program, with
+# nothing beside it. Conan names its folder by the configuration.
+find_package(glslang CONFIG REQUIRED)
+foreach(CONFIG RELEASE RELWITHDEBINFO MINSIZEREL DEBUG)
+    if(NOT PH_GLSLANG_ROOT AND glslang_PACKAGE_FOLDER_${CONFIG})
+        set(PH_GLSLANG_ROOT "${glslang_PACKAGE_FOLDER_${CONFIG}}")
+    endif()
+endforeach()
+set(PH_GLSLANG "${PH_GLSLANG_ROOT}/bin/glslang${CMAKE_EXECUTABLE_SUFFIX}")
+if(NOT EXISTS "${PH_GLSLANG}")
+    message(FATAL_ERROR "No glslang program in ${PH_GLSLANG_ROOT}")
+endif()
+
 # The tool the engine's own shaders are built with, now part of the bundle:
 # tools/bin/shadercross and the library it loads, laid out as its package has
 # them (its rpath says ../lib; on Windows the DLL is beside it).
@@ -22,6 +39,7 @@ endif()
 ph_add_plugin(ShaderGraph NO_VENDOR_DEPS
     LICENSES
         "shadercross=${PH_SHADERCROSS_ROOT}"
+        "glslang=${PH_GLSLANG_ROOT}"
         "SPIRV-Cross=${CMAKE_CURRENT_SOURCE_DIR}/third_party/SPIRV-Cross-LICENSE.txt")
 
 set(PH_BUNDLE "${PH_PLUGIN_DIR}/ShaderGraph")
@@ -41,11 +59,11 @@ add_custom_command(OUTPUT "${PH_STAMP}"
     COMMAND ${CMAKE_COMMAND} -E make_directory
             "${PH_BUNDLE}/shaders" "${PH_BUNDLE}/tools/bin" "${PH_DXCOMPILER_DIR}"
     COMMAND ${CMAKE_COMMAND} -E copy ${PH_SHADER_HEADERS} "${PH_BUNDLE}/shaders"
-    COMMAND ${CMAKE_COMMAND} -E copy "${PH_SHADERCROSS}" "${PH_BUNDLE}/tools/bin"
+    COMMAND ${CMAKE_COMMAND} -E copy "${PH_SHADERCROSS}" "${PH_GLSLANG}" "${PH_BUNDLE}/tools/bin"
     COMMAND ${CMAKE_COMMAND} -E copy ${PH_DXCOMPILER} "${PH_DXCOMPILER_DIR}"
     COMMAND ${CMAKE_COMMAND} -E touch "${PH_STAMP}"
-    DEPENDS ${PH_SHADER_HEADERS} "${PH_SHADERCROSS}" ${PH_DXCOMPILER}
-    COMMENT "Bundling shadercross and the shader headers"
+    DEPENDS ${PH_SHADER_HEADERS} "${PH_SHADERCROSS}" "${PH_GLSLANG}" ${PH_DXCOMPILER}
+    COMMENT "Bundling the shader compilers and headers"
     VERBATIM)
 add_custom_target(PhantomShaderGraphTools ALL DEPENDS "${PH_STAMP}")
 add_dependencies(PhantomShaderGraph PhantomShaderGraphTools)

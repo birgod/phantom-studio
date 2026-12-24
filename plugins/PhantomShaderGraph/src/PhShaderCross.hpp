@@ -4,11 +4,12 @@
 
 // The compiler: PhShaderWriter's HLSL through the shadercross tool the plugin
 // carries, run as a program of its own. It brings LLVM and SDL with it, which
-// then stay out of this process, as does anything that crashes them.
+// then stay out of this process, as does anything that crashes them. What
+// others wrote in GLSL (PhGlslWriter) goes through glslang before that.
 class PhShaderCross : public PhShaderGraphCompiler {
 public:
-  // `root`: the folder with the tool (tools/bin/shadercross) and the headers
-  // (shaders/), the plugin's own.
+  // `root`: the folder with the tools (tools/bin/shadercross and glslang) and
+  // the headers (shaders/), the plugin's own.
   explicit PhShaderCross(std::string root);
 
   std::string name() const override { return "shadercross"; }
@@ -28,6 +29,7 @@ private:
   std::string keyOf(const std::string &code) const;
 
   std::string _tool;
+  std::string _glslTool;
   std::string _headers;
   std::string _version;
 };

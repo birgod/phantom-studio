@@ -72,7 +72,7 @@ bool PhGraphModelResource::saveSource(const std::string &path) {
   if (target.empty())
     return false;
   const std::string file = PhFilePath::resolveString(target);
-  if (!PhArchiveFile::write(file, model(), PhGraphArchive::formatFor(file)))
+  if (!writeModel(file, model()))
     return false;
   if (_impl->sourcePath != PhFilePath::shorten(target)) {
     _impl->sourcePath = PhFilePath::shorten(target);
@@ -89,8 +89,7 @@ void PhGraphModelResource::onLoad() {
   // A new asset's file is empty: an empty graph, not a failure.
   if (PhFile::exists(file) && PhFile::size(file) == 0)
     return;
-  std::optional<PhArchive> archive =
-      PhArchiveFile::read(file, PhGraphArchive::formatFor(file));
+  std::optional<PhArchive> archive = readModel(file);
   if (!archive || !archive->isObject()) {
     // The model stays as it was rather than half read.
     PH_LOG_WARN("Could not read {}; the graph is empty until it can be",
@@ -106,6 +105,16 @@ void PhGraphModelResource::onLoad() {
 }
 
 void PhGraphModelResource::onReload() { onLoad(); }
+
+std::optional<PhArchive>
+PhGraphModelResource::readModel(const std::string &file) const {
+  return PhArchiveFile::read(file, PhGraphArchive::formatFor(file));
+}
+
+bool PhGraphModelResource::writeModel(const std::string &file,
+                                      const PhArchive &model) const {
+  return PhArchiveFile::write(file, model, PhGraphArchive::formatFor(file));
+}
 
 PH_REGISTRATION {
   PhType<PhGraphModelResource>("GraphModelResource")

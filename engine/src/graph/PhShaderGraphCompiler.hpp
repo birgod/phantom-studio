@@ -14,11 +14,24 @@ class PhArchive;
 // A value or a texture a shader graph asks each of its users for.
 struct PhShaderGraphParameter {
   std::string name;
-  // "float", "float2", "float3", "float4", "color" or "texture2d".
+  // "float", "float2", "float3", "float4", "color", "bool" (0 or 1) or
+  // "texture2d".
   std::string type;
   std::string description;
   // What a user that says nothing has, as many numbers as the type is wide.
   std::array<float, 4> value{};
+
+  // The least and the most a "float" is meant to be. Both the same: it does
+  // not say.
+  float min = 0.0f;
+  float max = 0.0f;
+  // What a "float" is one of, in the order they are offered in. None: any
+  // number.
+  struct Choice {
+    std::string name;
+    float value = 0.0f;
+  };
+  std::vector<Choice> choices;
 };
 
 // What one shader of a graph samples, in the order it is bound in.
@@ -44,6 +57,11 @@ struct PhShaderGraphPass {
   PhShaderGraphReads reads;
   // How many times smaller than the layer it is.
   int divisor = 1;
+  // Or how large, in pixels: a formula each (PhExpression) of WIDTH and HEIGHT,
+  // the layer's own, and of the program's values by their names. Empty: as the
+  // divisor has it.
+  std::string width;
+  std::string height;
   // Four numbers as they are, in 32-bit floats. Otherwise colours, as seen on
   // screen and premultiplied (so that they can be filtered), in 16-bit ones.
   // ⚠️ Neither is linear light, whatever phHoldsLinearLight says of the format.
@@ -124,6 +142,11 @@ struct PhShaderGraphOffset {
 //              holds linear light but this shader does not read it (w)
 //       float4 per value, in the order of `values`
 //       float4 PhShaderGraphHistory::Rows for each history it reads
+//       float4 with tellsFrame alone: how large what is drawn into is, in
+//              pixels (xy; for the layer itself its own size), the number of
+//              the frame (z), 0 when there is none before it, and the seconds
+//              since midnight (w)
+//       float4 with it too: the year, the month from 1 and the day (xyz)
 //   b1  color2d.hlsli
 //   t0  what it reads, in the order of PhShaderGraphReads
 //
@@ -148,6 +171,8 @@ struct PhShaderGraphProgram {
   bool usesTime = false;
   // Reads the picture of the layer it draws, in one of its shaders.
   bool usesPicture = false;
+  // Its shaders are told which frame it is, and when.
+  bool tellsFrame = false;
   // Every shader of it has all of them.
   std::vector<PhShaderGraphParameter> values;
   std::vector<PhShaderGraphParameter> textures;
@@ -192,8 +217,11 @@ struct PhShaderGraphProgram {
   // Those one shader reads. ⚠️ SDL's Vulkan driver shows a shader the first
   // 4096 bytes of a uniform block, and no more, without a word.
   static constexpr size_t MaxHistoriesRead = 3;
+  // How many float4 tellsFrame adds.
+  static constexpr size_t FrameRows = 2;
   static_assert(64 + 16 * (MaxValues +
-                           MaxHistoriesRead * PhShaderGraphHistory::Rows) <=
+                           MaxHistoriesRead * PhShaderGraphHistory::Rows +
+                           FrameRows) <=
                 4096);
   static constexpr size_t maxTextures(Shading shading) {
     switch (shading) {
@@ -293,7 +321,7 @@ public:
   virtual std::string version() const = 0;
   // `model` as PhGraphModelResource::model() has it, `family` as its
   // graphFamily(). Its nodes are made anew, under ids of their own: the graph
-  // may be open.
+  // may be open. That of code (PhGlslShaderResource) has none.
   virtual Source generate(const PhArchive &model,
                           const std::string &family) const = 0;
   // `code` as someone wrote it. Reads and does not compile, so it is quick.

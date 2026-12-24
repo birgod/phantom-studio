@@ -16,6 +16,7 @@
 #include <reflection/PhTypeRegistry.hpp>
 #include <render/PhGraphMaterial2d.hpp>
 #include <render/PhGraphPasses.hpp>
+#include <resource/graph/PhGlslShaderResource.hpp>
 #include <resource/graph/PhLayerShaderResource.hpp>
 #include <resource/texture/PhImageTextureResource.hpp>
 #include <scene/PhSceneColorMode.hpp>
@@ -3541,4 +3542,143 @@ TEST_F(PhLayerShaderRender, WhatIsCarriedFades) {
     }
     EXPECT_NEAR(last.r, 0.8f * std::exp2(-0.5f), 0.02f) << rate;
   }
+}
+
+// ── Shaders in GLSL ──────────────────────────────────────────────────────────
+
+namespace {
+
+class PhGlslShaderRender : public PhLayerShaderRender {
+protected:
+  std::shared_ptr<PhGlslShaderResource> shader =
+      std::make_shared<PhGlslShaderResource>();
+
+  void write(const std::string &text) {
+    shader->setText(text);
+    ASSERT_TRUE(shader->waitBuilt(30s));
+    ASSERT_TRUE(shader->issues().empty()) << ::text(shader->issues());
+    ASSERT_TRUE(shader->program()) << shader->status().message;
+    drawn->setGraph(PhRef<PhLayerShaderResource>(shader));
+  }
+};
+
+} // namespace
+
+// The picture as it is, read in each of the ways there are, on either canvas.
+TEST_F(PhGlslShaderRender, ThePictureIsTheRightWayUp) {
+  addPicture();
+  const char *header =
+      "/*{\"INPUTS\": [{\"NAME\": \"inputImage\", \"TYPE\": \"image\"}]}*/\n";
+  for (const auto mode : {PhSceneColorMode::Sdr, PhSceneColorMode::Hdr}) {
+    scene.setColorMode(mode);
+    drawn->setEnabled(false);
+    const PhByteArray expected = stored();
+    drawn->setEnabled(true);
+    for (const char *way :
+         {"IMG_THIS_PIXEL(inputImage)",
+          "IMG_PIXEL(inputImage, gl_FragCoord.xy)",
+          "texture2D(inputImage, isf_FragNormCoord)",
+          "texelFetch(inputImage, ivec2(gl_FragCoord.xy), 0)"}) {
+      write(std::string(header) + "void main() { gl_FragColor = " + way +
+            "; }");
+      const bool half = mode == PhSceneColorMode::Hdr;
+      const int most = furthest(expected, stored(), half);
+      EXPECT_GE(most, 0);
+      EXPECT_LE(most, half ? 8 : 1) << way;
+    }
+  }
+}
+
+TEST_F(PhGlslShaderRender, ItsPlacesBeginAtTheLowerLeft) {
+  write("void mainImage(out vec4 c, in vec2 p) {\n"
+        "  c = vec4(p / iResolution.xy, dFdy(p.y) * 0.5, 0.0);\n}");
+  const PhImage image = picture();
+  EXPECT_COLOR(image.getPixel(0, kSize - 1), 0.5f / kSize, 0.5f / kSize, 0.5f);
+  EXPECT_COLOR(image.getPixel(kSize - 1, 0), 1.0f - 0.5f / kSize,
+               1.0f - 0.5f / kSize, 0.5f);
+}
+
+TEST_F(PhGlslShaderRender, ALayerSetsWhatItNames) {
+  write("/*{\"INPUTS\": ["
+        "{\"NAME\": \"amount\", \"TYPE\": \"float\", \"DEFAULT\": 0.5},"
+        "{\"NAME\": \"on\", \"TYPE\": \"bool\"},"
+        "{\"NAME\": \"mode\", \"TYPE\": \"long\", \"VALUES\": [2, 4]},"
+        "{\"NAME\": \"other\", \"TYPE\": \"image\"}]}*/\n"
+        "void main() { gl_FragColor = vec4(amount, on ? 1.0 : 0.0, "
+        "float(mode) / 4.0, 1.0) + IMG_THIS_PIXEL(other); }");
+  // A picture that is not there is nothing.
+  EXPECT_COLOR(center(), 0.5f, 0.0f, 0.5f);
+  drawn->setValue("amount", PhVariant(0.25));
+  drawn->setValue("on", PhVariant(true));
+  drawn->setValue("mode", PhVariant(4.0));
+  EXPECT_COLOR(center(), 0.25f, 1.0f, 1.0f);
+  drawn->setTexture("other", flatTexture(PhColor(0.5f, 0.0f, 0.0f, 1.0f)));
+  EXPECT_COLOR(center(), 0.75f, 1.0f, 1.0f);
+}
+
+// A dot that goes one to the right and one up in every frame, and a count.
+TEST_F(PhGlslShaderRender, ABufferGoesOnFromFrameToFrame) {
+  write("#tab Buffer A\n#iChannel0 \"self\"\n"
+        "void mainImage(out vec4 c, in vec2 p) {\n"
+        "  c = texelFetch(iChannel0, ivec2(p) - 1, 0);\n"
+        "  if (iFrame == 0) c = vec4(ivec2(p) == ivec2(10, 20));\n"
+        "  c.y = float(iFrame) * 0.1;\n}\n"
+        "#tab Image\n#iChannel0 \"Buffer A\"\n"
+        "void mainImage(out vec4 c, in vec2 p) {\n"
+        "  c = texture(iChannel0, p / iResolution.xy);\n}\n");
+  EXPECT_TRUE(drawn->hasLiveContent());
+  double now = 0.0;
+  for (int frame = 0; frame < 4; ++frame) {
+    scene.advanceContent(now += 1.0 / 60.0);
+    const PhImage image = picture();
+    const int y = kSize - 1 - (20 + frame);
+    const float count = 0.1f * static_cast<float>(frame);
+    EXPECT_COLOR(image.getPixel(10 + frame, y), 1.0f, count, 1.0f);
+    EXPECT_COLOR(image.getPixel(10 + frame, y - 1), 0.0f, count, 0.0f);
+  }
+  drawn->reset();
+  scene.advanceContent(now += 1.0 / 60.0);
+  EXPECT_COLOR(picture().getPixel(10, kSize - 1 - 20), 1.0f, 0.0f, 1.0f);
+}
+
+TEST_F(PhGlslShaderRender, APassIsAsLargeAsItSays) {
+  write("/*{\"INPUTS\": [{\"NAME\": \"part\", \"TYPE\": \"float\", "
+        "\"DEFAULT\": 0.5}], \"PASSES\": [{\"TARGET\": \"small\", "
+        "\"WIDTH\": \"floor($WIDTH * $part)\", \"HEIGHT\": 16, "
+        "\"FLOAT\": true}, {}]}*/\n"
+        "void main() {\n"
+        "  if (PASSINDEX == 0) gl_FragColor = vec4(RENDERSIZE, 0.0, 1.0);\n"
+        "  else gl_FragColor = vec4(IMG_THIS_PIXEL(small).xy, "
+        "IMG_SIZE(small).x, 64.0) / 64.0;\n}");
+  EXPECT_COLOR(center(), 0.5f, 0.25f, 0.5f);
+  drawn->setValue("part", PhVariant(0.75));
+  EXPECT_COLOR(center(), 0.75f, 0.25f, 0.75f);
+}
+
+// With another program that has no compiler, what was compiled is what draws.
+TEST_F(PhGlslShaderRender, ItIsKeptWithTheProject) {
+  const std::string text =
+      "/*{\"INPUTS\": [{\"NAME\": \"mode\", \"TYPE\": \"long\", "
+      "\"VALUES\": [2, 4], \"LABELS\": [\"a\", \"b\"]}], "
+      "\"PASSES\": [{\"TARGET\": \"t\", \"WIDTH\": \"$WIDTH/2\"}, {}]}*/\n"
+      "void main() { gl_FragColor = PASSINDEX == 0 ? vec4(0.25 * float(mode)) "
+      ": IMG_THIS_PIXEL(t); }";
+  write(text);
+  const auto before = shader->program();
+  auto again = std::make_shared<PhGlslShaderResource>();
+  again->setId(shader->id());
+  auto &providers = PhEngine::instance().getSubsystem<PhProviderServer>();
+  providers.remove("shaderGraph", "shadercross");
+  again->setText(text);
+  EXPECT_TRUE(again->waitBuilt(30s));
+  providers.add<PhShaderGraphCompiler>(
+      std::make_shared<PhShaderCross>(bundle()));
+  const auto program = again->program();
+  ASSERT_TRUE(program) << again->status().message;
+  EXPECT_EQ(program->shaders(), before->shaders());
+  EXPECT_TRUE(program->tellsFrame);
+  EXPECT_EQ(program->passes[0].width, "WIDTH/2");
+  ASSERT_EQ(program->values.size(), 1u);
+  ASSERT_EQ(program->values[0].choices.size(), 2u);
+  EXPECT_EQ(program->values[0].choices[1].name, "b");
 }

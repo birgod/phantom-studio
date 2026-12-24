@@ -3752,6 +3752,10 @@ type Resource.GaussianSplatResource : Resource
   property shDegree: int [readonly]
   property sourcePath: string
   property splatCount: unsigned int [readonly]
+type Resource.GlslShaderResource : LayerShaderResource
+  constructor()
+  method newFile(variant: string) -> string [static]
+  property text: string [transient]
 type Resource.GraphMaterial3dResource : SurfaceMaterial3dResource
   constructor()
   method setTexture(name: string, texture: TextureResource) -> void

@@ -187,6 +187,24 @@ TEST(PhAssetServerTest, DeleteAssetTrashesSourceEvenWhenNotRegistered) {
 // A folder import copies the whole tree (so a multi-file model's sibling data
 // travels with it) and registers every importable file -- nested data included
 // -- as its own ordinary asset, so the folder browses as normal resources.
+// The vertex shader some ISF shaders have beside them is a part of them.
+TEST(PhAssetServerTest, AFileBringsWhatBelongsToIt) {
+  TempProject p;
+  const fs::path outside = p.root / "external";
+  fs::create_directories(outside);
+  for (const char *name : {"blur.fs", "blur.vs", "blur.txt"})
+    std::ofstream(outside / name) << name;
+
+  PhAssetServer as;
+  as.initialize();
+  ASSERT_TRUE(as.importAsset((outside / "blur.fs").string(), p.assets.string())
+                  .succeeded);
+  EXPECT_TRUE(fs::exists(p.assets / "blur.fs"));
+  EXPECT_TRUE(fs::exists(p.assets / "blur.vs"));
+  EXPECT_FALSE(fs::exists(p.assets / "blur.txt"));
+  EXPECT_FALSE(fs::exists(p.assets / "blur.vs.asset"));
+}
+
 TEST(PhAssetServerTest, ImportFolderCopiesTreeAndRegistersNestedResources) {
   TempProject p;
   // A model folder: a root-level file plus nested data (png maps to a built-in

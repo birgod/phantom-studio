@@ -31,7 +31,7 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr int64_t kRecordVersion = 6;
+constexpr int64_t kRecordVersion = 7;
 constexpr const char *kRecordFile = "shader.json";
 
 using Place = PhShaderPlace;
@@ -115,12 +115,19 @@ Shading shadingFrom(const std::string &name) {
 
 PhArchive toArchive(const std::vector<PhShaderGraphParameter> &parameters) {
   PhArchive list = PhArchive::array();
-  for (const auto &parameter : parameters)
-    list.push(
-        PhArchive::object({{"name", parameter.name},
-                           {"type", parameter.type},
-                           {"description", parameter.description},
-                           {"value", PhArchive::arrayOf(parameter.value)}}));
+  for (const auto &parameter : parameters) {
+    PhArchive choices = PhArchive::array();
+    for (const auto &choice : parameter.choices)
+      choices.push(
+          PhArchive::object({{"name", choice.name}, {"value", choice.value}}));
+    list.push(PhArchive::object({{"name", parameter.name},
+                                 {"type", parameter.type},
+                                 {"description", parameter.description},
+                                 {"value", PhArchive::arrayOf(parameter.value)},
+                                 {"min", parameter.min},
+                                 {"max", parameter.max},
+                                 {"choices", choices}}));
+  }
   return list;
 }
 
@@ -136,6 +143,13 @@ std::vector<PhShaderGraphParameter> parametersFrom(const PhArchive &list) {
     const PhArchive &value = entry["value"];
     for (size_t i = 0; i < parameter.value.size(); ++i)
       parameter.value[i] = static_cast<float>(value[i].asDouble());
+    parameter.min = static_cast<float>(entry.value("min", 0.0));
+    parameter.max = static_cast<float>(entry.value("max", 0.0));
+    if (const PhArchive &choices = entry["choices"]; choices.isArray())
+      for (const PhArchive &choice : choices.elements())
+        parameter.choices.push_back(
+            {choice.value("name", ""),
+             static_cast<float>(choice.value("value", 0.0))});
     parameters.push_back(std::move(parameter));
   }
   return parameters;
@@ -192,6 +206,8 @@ struct Record {
     for (const PhShaderGraphPass &pass : program.passes)
       passes.push(PhArchive::object({{"reads", ::toArchive(pass.reads)},
                                      {"divisor", pass.divisor},
+                                     {"width", pass.width},
+                                     {"height", pass.height},
                                      {"data", pass.data},
                                      {"mipmaps", pass.mipmaps},
                                      {"kept", pass.kept}}));
@@ -213,6 +229,7 @@ struct Record {
          {"shading", nameOf(program.shading)},
          {"usesTime", program.usesTime},
          {"usesPicture", program.usesPicture},
+         {"tellsFrame", program.tellsFrame},
          {"values", ::toArchive(program.values)},
          {"textures", ::toArchive(program.textures)},
          {"reads", ::toArchive(program.reads)},
@@ -288,6 +305,7 @@ std::optional<Record> readRecord(const Place &place) {
   record.program.shading = shadingFrom(file.value("shading", ""));
   record.program.usesTime = file.value("usesTime", false);
   record.program.usesPicture = file.value("usesPicture", false);
+  record.program.tellsFrame = file.value("tellsFrame", false);
   record.program.values = parametersFrom(file["values"]);
   record.program.textures = parametersFrom(file["textures"]);
   record.program.reads = readsFrom(file["reads"]);
@@ -296,6 +314,8 @@ std::optional<Record> readRecord(const Place &place) {
       record.program.passes.push_back(
           {.reads = readsFrom(entry["reads"]),
            .divisor = static_cast<int>(entry.value("divisor", int64_t(1))),
+           .width = entry.value("width", ""),
+           .height = entry.value("height", ""),
            .data = entry.value("data", false),
            .mipmaps = entry.value("mipmaps", false),
            .kept = entry.value("kept", false)});
@@ -649,6 +669,20 @@ PhVariant PhCompiledGraphResource::parameters() const {
     (*entry)["description"] = parameter.description;
     if (parameter.type == "float") {
       (*entry)["default"] = static_cast<double>(parameter.value[0]);
+      if (parameter.min != parameter.max) {
+        (*entry)["min"] = static_cast<double>(parameter.min);
+        (*entry)["max"] = static_cast<double>(parameter.max);
+      }
+      if (!parameter.choices.empty()) {
+        auto choices = std::make_shared<std::vector<PhVariant>>();
+        for (const auto &choice : parameter.choices)
+          choices->emplace_back(std::make_shared<Members>(
+              Members{{"name", choice.name},
+                      {"value", static_cast<double>(choice.value)}}));
+        (*entry)["choices"] = PhVariant(std::move(choices));
+      }
+    } else if (parameter.type == "bool") {
+      (*entry)["default"] = parameter.value[0] != 0.0f;
     } else {
       const size_t width = parameter.type == "float2"   ? 2
                            : parameter.type == "float3" ? 3
@@ -679,7 +713,8 @@ PH_REGISTRATION {
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "The values its users can set: a list of {name, type, "
-            "description, default}.")
+            "description, default}, and of a number that says so min, max and "
+            "choices, a list of {name, value}.")
       .readOnlyProperty("status", &PhCompiledGraphResource::status)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description,

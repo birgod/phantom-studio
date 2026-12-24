@@ -6,6 +6,7 @@
 #include "render/PhMaterial2d.hpp"
 #include "render/PhShaderGraphInputs.hpp"
 
+#include <array>
 #include <memory>
 #include <string>
 #include <vector>
@@ -61,10 +62,12 @@ public:
                               const PhColor &tint) const override;
 
   // The block of a shader of the graph that reads `reads`: its own, or a
-  // pass's. `drawnBy` has the histories among those.
+  // pass's. `drawnBy` has the histories among those, and knows the frame.
   PhByteArray block(const PhShaderGraphReads &reads, float opacity,
                     bool hasPicture, const PhColor &tint,
                     const PhGraphPasses *drawnBy) const;
+  // The graph's values, in the order it has them, as this layer gives them.
+  std::vector<std::array<float, 4>> values() const;
   // The graph's texture `index`, as this layer gives it; null when it does not.
   std::shared_ptr<PhTextureResource> texture(size_t index) const;
 

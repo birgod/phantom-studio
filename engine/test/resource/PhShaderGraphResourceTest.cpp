@@ -59,6 +59,15 @@ public:
         {"tint", "color", "What it is tinted", {0.25f, 0.5f, 0.75f, 1.0f}},
         {"wear", "float", "", {0.125f}}};
     source.program.textures = {{"picture", "texture2d", "", {}}};
+    if (source.code == "coded") {
+      source.program.tellsFrame = true;
+      source.program.values = {
+          {"amount", "float", "", {0.5f}, -1.0f, 2.0f},
+          {"mode", "float", "", {3.0f}, 0.0f, 0.0f, {{"Hard", 3.0f}}},
+          {"on", "bool", "", {1.0f}}};
+      source.program.passes = {{.width = "WIDTH / 2", .height = "16"}};
+      source.passes = {{source.code + " pass", source.key + "-pass"}};
+    }
     return source;
   }
   PointSource readPoints(const std::string &) const override { return {}; }
@@ -234,6 +243,52 @@ TEST_F(PhShaderGraphResourceTest, OpenedAgainItIsNotCompiledAgain) {
   built(never);
   EXPECT_FALSE(never.program());
   EXPECT_EQ(never.status().severity, PhSeverity::Error);
+}
+
+// What a shader of code says of itself, by the compiler and from the file.
+TEST_F(PhShaderGraphResourceTest, WhatAShaderAsksForIsKeptWithIt) {
+  const std::string file = PhFilePath::toUtf8(root / "Coded.shadergraph");
+  std::string id;
+  const auto asks = [](const PhShaderGraphResource &graph) {
+    const auto program = graph.program();
+    ASSERT_TRUE(program) << graph.status().message;
+    EXPECT_TRUE(program->tellsFrame);
+    ASSERT_EQ(program->passes.size(), 1u);
+    EXPECT_EQ(program->passes[0].width, "WIDTH / 2");
+    EXPECT_EQ(program->passes[0].height, "16");
+
+    using Members = std::map<std::string, PhVariant>;
+    const auto list = graph.parameters().getAs<std::vector<PhVariant>>();
+    ASSERT_TRUE(list);
+    ASSERT_GE(list->size(), 3u);
+    const auto amount = (*list)[0].getAs<Members>();
+    EXPECT_EQ(amount->at("min").toDouble(), -1.0);
+    EXPECT_EQ(amount->at("max").toDouble(), 2.0);
+    EXPECT_FALSE(amount->contains("choices"));
+    const auto mode = (*list)[1].getAs<Members>();
+    EXPECT_FALSE(mode->contains("min"));
+    const auto choices = mode->at("choices").getAs<std::vector<PhVariant>>();
+    ASSERT_EQ(choices->size(), 1u);
+    EXPECT_EQ(choices->front().getAs<Members>()->at("name").toString(), "Hard");
+    EXPECT_EQ(choices->front().getAs<Members>()->at("value").toDouble(), 3.0);
+    EXPECT_TRUE((*list)[2].getAs<Members>()->at("default").toBool());
+  };
+  {
+    PhShaderGraphResource graph;
+    graph.setModel(look("coded"));
+    built(graph);
+    asks(graph);
+    ASSERT_TRUE(graph.saveSource(file));
+    id = graph.id();
+  }
+  const int before = compiler->generated;
+  PhShaderGraphResource graph;
+  graph.loadSource(file);
+  graph.setId(id);
+  graph.load();
+  built(graph);
+  asks(graph);
+  EXPECT_EQ(compiler->generated, before) << "from the file";
 }
 
 TEST_F(PhShaderGraphResourceTest, KeepsTheLastTwoShaders) {

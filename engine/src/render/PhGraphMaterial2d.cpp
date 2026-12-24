@@ -75,6 +75,10 @@ PhGraphMaterial2d::texture(size_t index) const {
   return _given->texture(_program->textures[index].name);
 }
 
+std::vector<std::array<float, 4>> PhGraphMaterial2d::values() const {
+  return _given->valuesFor(*_program);
+}
+
 std::vector<PhMaterial2d::ExtraTexture>
 PhGraphMaterial2d::extraTextures() const {
   std::vector<ExtraTexture> extra;
@@ -139,13 +143,19 @@ PhByteArray PhGraphMaterial2d::block(const PhShaderGraphReads &reads,
   head.textures[3] =
       (hasPicture ? 1 : 0) | (pictureLinear && !reads.picture ? 2 : 0);
 
-  const auto values = _given->valuesFor(*_program);
+  const auto values = this->values();
   const size_t valueBytes = values.size() * sizeof(values[0]);
   std::vector<float> frames;
   for (const size_t index : reads.histories)
     if (drawnBy)
       drawnBy->describeHistory(index, frames);
   frames.resize(reads.histories.size() * PhShaderGraphHistory::Rows * 4);
+  if (_program->tellsFrame) {
+    if (drawnBy)
+      drawnBy->describeFrame(size, frames);
+    else
+      frames.resize(frames.size() + PhShaderGraphProgram::FrameRows * 4);
+  }
   const size_t frameBytes = frames.size() * sizeof(float);
   std::vector<uint8_t> block(sizeof(head) + valueBytes + frameBytes);
   std::memcpy(block.data(), &head, sizeof(head));

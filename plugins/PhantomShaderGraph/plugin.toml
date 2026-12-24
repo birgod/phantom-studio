@@ -1,11 +1,11 @@
 [plugin]
 id = "ShaderGraph"
 name = "Shader Graph"
-version = "0.2.0"
+version = "0.3.0"
 module = "ShaderGraph"
 api = "1"
 author = "birgod.com and Phantom Studio contributors"
-description = "Materials, 2D layers and particles made of nodes: the nodes of a shader graph and the compiler that makes a shader of them as they are edited. An exported project carries the shaders and not the plugin."
+description = "Materials, 2D layers and particles made of nodes: the nodes of a shader graph and the compiler that makes a shader of them as they are edited. Shaders in ISF and of Shadertoy draw 2D layers too. An exported project carries the shaders and not the plugin."
 category = "Rendering"
 
 [build]

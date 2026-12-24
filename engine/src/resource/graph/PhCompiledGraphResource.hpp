@@ -47,7 +47,8 @@ public:
   // Until no build is under way, at most `timeout`. True when none is.
   bool waitBuilt(std::chrono::milliseconds timeout) const;
 
-  // What its users can set: a list of {name, type, description, default}.
+  // What its users can set: a list of {name, type, description, default}, and
+  // of a number that says so {min, max, choices: a list of {name, value}}.
   PhVariant parameters() const;
 
 protected:

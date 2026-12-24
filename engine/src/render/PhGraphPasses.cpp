@@ -12,15 +12,19 @@
 #include "gpu/PhGpuServer.hpp"
 #include "gpu/PhGpuShader.hpp"
 #include "graph/PhShaderGraphCompiler.hpp"
+#include "math/PhExpression.hpp"
 #include "render/PhGraphMaterial2d.hpp"
 #include "render/PhShapeRenderer2d.hpp"
 #include "resource/texture/PhTextureResource.hpp"
 
 #include <algorithm>
 #include <bit>
+#include <chrono>
 #include <cmath>
+#include <ctime>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -136,16 +140,64 @@ struct Form {
   bool operator==(const Form &) const = default;
 };
 
-// The layer's own size, or the most there can be of the same shape.
-Form formOf(const Pass &pass, const PhVector2f &layer) {
-  const float wide = std::max(layer.x(), 1.0f);
-  const float high = std::max(layer.y(), 1.0f);
+// `whole`, less the pass's divisor, or the most there can be of the same shape.
+Form formOf(const Pass &pass, const PhVector2f &whole) {
+  const float wide = std::max(whole.x(), 1.0f);
+  const float high = std::max(whole.y(), 1.0f);
   const float scale = std::min(1.0f, kLargestSide / std::max(wide, high)) /
                       static_cast<float>(std::max(pass.divisor, 1));
   const auto side = [&](float length) {
     return static_cast<uint32_t>(std::max(std::lround(length * scale), 1L));
   };
   return {side(wide), side(high), formatOf(pass), pass.mipmaps};
+}
+
+// How large a pass says it is (PhShaderGraphPass::width), read once.
+struct Size {
+  PhExpression width;
+  PhExpression height;
+  explicit Size(const Pass &pass) : width(pass.width), height(pass.height) {}
+};
+
+// `layer` for each length the pass says nothing of, or nothing that is one.
+PhVector2f sizeOf(const Pass &pass, const Size &size,
+                  const PhGraphMaterial2d &material) {
+  const auto &parameters = material.program()->values;
+  const auto lengthOf = [&](const std::string &text,
+                            const PhExpression &formula, float otherwise) {
+    if (text.empty() || !formula.references().empty())
+      return otherwise;
+    const auto values = material.values();
+    std::vector<PhExpressionValue> given;
+    for (const std::string &name : formula.names()) {
+      double value = 0.0;
+      if (name == "WIDTH")
+        value = material.size.x();
+      else if (name == "HEIGHT")
+        value = material.size.y();
+      else if (const auto it = std::ranges::find(parameters, name,
+                                                 &PhShaderGraphParameter::name);
+               it != parameters.end())
+        value = values[static_cast<size_t>(it - parameters.begin())][0];
+      given.emplace_back(value);
+    }
+    const auto length = formula.evaluate(given);
+    return length && std::isfinite(length->v[0])
+               ? static_cast<float>(std::clamp(length->v[0], 1.0, 16384.0))
+               : otherwise;
+  };
+  return {lengthOf(pass.width, size.width, material.size.x()),
+          lengthOf(pass.height, size.height, material.size.y())};
+}
+
+std::tm localTime(std::time_t moment) {
+  std::tm local{};
+#ifdef PH_PLATFORM_WINDOWS
+  localtime_s(&local, &moment);
+#else
+  localtime_r(&moment, &local);
+#endif
+  return local;
 }
 
 // The most video memory the frames of one picture take. Of what would take more
@@ -250,6 +302,12 @@ struct PhGraphPasses::Impl {
   std::vector<Target> targets;
   std::vector<size_t> targetOf; // by pass
   std::vector<Pass> passes;     // what they were made for
+  std::vector<Size> sizes;      // of those
+  // How large each is at the moment, and which of them is being drawn.
+  std::vector<PhVector2f> wholes;
+  std::optional<size_t> drawing;
+  // Of the one last drawn; 0 has none before it.
+  uint32_t frame = 0;
   bool drawn = false;
   // Whether `before` holds a frame.
   bool hasBefore = false;
@@ -264,7 +322,7 @@ struct PhGraphPasses::Impl {
   std::unique_ptr<PhGpuTexture> nothing;
   std::unique_ptr<PhGpuTexture> noHistory;
 
-  bool ensure(const PhShaderGraphProgram &program, const PhVector2f &layer);
+  bool ensure(const PhGraphMaterial2d &material);
   bool ensureHistories(const PhShaderGraphProgram &program,
                        const PhVector2f &layer, bool wide);
   void keepFrame(PhGpuCommandBuffer &cb);
@@ -299,8 +357,9 @@ std::unique_ptr<PhGpuTexture> makeTexel(PhGpuDevice &device, uint8_t value) {
 // trail goes on through that; what another graph left would only be in its way.
 bool sameShape(const std::vector<Pass> &a, const std::vector<Pass> &b) {
   return std::ranges::equal(a, b, [](const Pass &x, const Pass &y) {
-    return x.reads == y.reads && x.divisor == y.divisor && x.data == y.data &&
-           x.mipmaps == y.mipmaps && x.kept == y.kept;
+    return x.reads == y.reads && x.divisor == y.divisor && x.width == y.width &&
+           x.height == y.height && x.data == y.data && x.mipmaps == y.mipmaps &&
+           x.kept == y.kept;
   });
 }
 
@@ -328,8 +387,8 @@ bool PhGraphPasses::Impl::ensureShared(PhGpuDevice &device) {
 // Which texture each pass draws into: one of its form that no pass still to
 // come reads, or another. What was kept of the frame before is dropped when it
 // is of no use to these passes.
-bool PhGraphPasses::Impl::ensure(const PhShaderGraphProgram &program,
-                                 const PhVector2f &layer) {
+bool PhGraphPasses::Impl::ensure(const PhGraphMaterial2d &material) {
+  const PhShaderGraphProgram &program = *material.program();
   PhGpuDevice *gpu = device();
   if (!gpu || !ensureShared(*gpu))
     return false;
@@ -338,8 +397,15 @@ bool PhGraphPasses::Impl::ensure(const PhShaderGraphProgram &program,
   if (!sameShape(passes, program.passes)) {
     drawn = false;
     hasBefore = false;
+    sizes.clear();
   }
   passes = program.passes;
+  if (sizes.empty())
+    for (const Pass &pass : passes)
+      sizes.emplace_back(pass);
+  wholes.clear();
+  for (size_t pass = 0; pass < count; ++pass)
+    wholes.push_back(sizeOf(passes[pass], sizes[pass], material));
   std::vector<size_t> lastRead(count, 0);
   for (size_t reader = 0; reader < count; ++reader)
     for (const size_t read : program.passes[reader].reads.passes)
@@ -351,7 +417,7 @@ bool PhGraphPasses::Impl::ensure(const PhShaderGraphProgram &program,
   std::vector<size_t> readUntil; // by target
   std::vector<size_t> assigned(count);
   for (size_t pass = 0; pass < count; ++pass) {
-    const Form form = formOf(program.passes[pass], layer);
+    const Form form = formOf(program.passes[pass], wholes[pass]);
     const bool kept = program.passes[pass].kept;
     size_t target = kept ? wanted.size() : 0;
     while (target < wanted.size() &&
@@ -490,6 +556,25 @@ void PhGraphPasses::describeHistory(size_t index,
   }
 }
 
+void PhGraphPasses::describeFrame(const PhVector2f &layer,
+                                  std::vector<float> &rows) const {
+  PhVector2f size = layer;
+  if (_impl->drawing) {
+    const Form &form = _impl->targets[_impl->targetOf[*_impl->drawing]].form;
+    size = {static_cast<float>(form.width), static_cast<float>(form.height)};
+  }
+  const auto now = std::chrono::system_clock::now();
+  const std::tm local = localTime(std::chrono::system_clock::to_time_t(now));
+  const double part =
+      std::chrono::duration<double>(now.time_since_epoch()).count();
+  const double seconds = local.tm_hour * 3600.0 + local.tm_min * 60.0 +
+                         local.tm_sec + (part - std::floor(part));
+  for (const double number :
+       {double(size.x()), double(size.y()), double(_impl->frame), seconds,
+        local.tm_year + 1900.0, local.tm_mon + 1.0, double(local.tm_mday), 0.0})
+    rows.push_back(static_cast<float>(number));
+}
+
 void PhGraphPasses::forget() {
   _impl->drawn = false;
   _impl->hasBefore = false;
@@ -499,7 +584,7 @@ bool PhGraphPasses::render(PhGpuCommandBuffer &cb,
                            const PhGraphMaterial2d &material,
                            const Picture &picture, bool nextFrame) {
   const PhShaderGraphProgram &program = *material.program();
-  if (!_impl->ensure(program, material.size) ||
+  if (!_impl->ensure(material) ||
       !_impl->ensureHistories(program, material.size, material.pictureLinear)) {
     forget();
     return false;
@@ -515,6 +600,10 @@ bool PhGraphPasses::render(PhGpuCommandBuffer &cb,
     _impl->keepFrame(cb);
     _impl->moment += material.frameTime;
   }
+  if (!_impl->hasBefore)
+    _impl->frame = 0;
+  else if (nextFrame)
+    ++_impl->frame;
   // Until all are: what stops half way leaves no frame to go on from.
   const bool hadBefore = std::exchange(_impl->hasBefore, false);
   _impl->drawn = false;
@@ -571,9 +660,11 @@ bool PhGraphPasses::render(PhGpuCommandBuffer &cb,
            _impl->sampler.get());
     }
 
+    _impl->drawing = index;
     cb.pushFragmentUniformData(
         0, material.block(pass.reads, 1.0f, hasPicture,
                           PhColor(1.0f, 1.0f, 1.0f, 1.0f), this));
+    _impl->drawing.reset();
     cb.pushFragmentUniformData(
         1, PhByteArray(reinterpret_cast<const uint8_t *>(&colors),
                        sizeof(colors)));
