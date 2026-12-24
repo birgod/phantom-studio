@@ -71,16 +71,19 @@ struct PhSensorPlaybackResource::Impl {
     const double length = static_cast<double>(reader.endNs() - start) / 1e9;
     auto lastReport = Clock::now() - kBetweenReports;
     uint64_t played = 0, unread = 0;
+    const auto rest = [&] {
+      for (const Target &target : targets)
+        if (target.sensor && target.codec)
+          target.codec->rest(*target.sensor);
+    };
 
-    while (!stop.stop_requested()) {
+    for (uint32_t round = 0; !stop.stop_requested(); ++round) {
       // Where in the take the clock is: re-anchored when the rate changes.
       double anchorMedia = 0.0;
       auto anchorWall = Clock::now();
       float pace = rate.load();
-      const bool ok = reader.read(start, [&](size_t index, int64_t timeNs,
-                                             uint64_t sequence,
-                                             std::span<const std::byte> data) {
-        const double due = static_cast<double>(timeNs - start) / 1e9;
+      // Until the take is `due` seconds in; false when it is to stop.
+      const auto waitUntil = [&](double due) {
         for (;;) {
           if (stop.stop_requested())
             return false;
@@ -94,15 +97,21 @@ struct PhSensorPlaybackResource::Impl {
           const double at = anchorMedia + secondsOf(now - anchorWall) * pace;
           position = static_cast<float>(std::min(at, length));
           if (at >= due)
-            break;
+            return true;
           const auto wait = std::chrono::duration_cast<Clock::duration>(
               std::chrono::duration<double>((due - at) / pace));
           std::this_thread::sleep_for(
               std::min<Clock::duration>(wait, kLongestWait));
         }
+      };
+      const bool ok = reader.read(start, [&](size_t index, int64_t timeNs,
+                                             uint64_t sequence,
+                                             std::span<const std::byte> data) {
+        if (!waitUntil(static_cast<double>(timeNs - start) / 1e9))
+          return false;
         const Target &target = targets[index];
         if (target.sensor && target.codec &&
-            target.codec->play(*target.sensor, data, sequence))
+            target.codec->play(*target.sensor, data, sequence, round))
           ++played;
         else
           ++unread;
@@ -121,6 +130,10 @@ struct PhSensorPlaybackResource::Impl {
             "The take could not be read through: see the log.");
         break;
       }
+      // It may go on for a while after the last that was heard.
+      if (!waitUntil(length))
+        break;
+      rest();
       bool again;
       {
         std::lock_guard lock(mutex);
@@ -140,6 +153,7 @@ struct PhSensorPlaybackResource::Impl {
     if (unread)
       statusReporter().warning(
           std::format("{} samples could not be read.", unread));
+    rest();
     owner->setStreaming(false);
     position = 0.0f;
   }

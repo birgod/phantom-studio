@@ -9,8 +9,11 @@
 #include "network/PhNetworkServer.hpp"
 #include "network/PhTuio.hpp"
 #include "network/PhUdpSocket.hpp"
+#include "resource/device/PhSensorPlaybackResource.hpp"
+#include "resource/device/PhSensorRecorderResource.hpp"
 #include "resource/device/PhTuioReceiverResource.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <functional>
 #include <memory>
@@ -191,4 +194,50 @@ TEST_F(PhTuioDeviceTest, ASendNodeIsHeard) {
   node.process();
   EXPECT_TRUE(has("Touches", 1));
   node.onStop();
+}
+
+// Fingers recorded as they came, and heard again with no tracker there.
+TEST_F(PhTuioDeviceTest, FingersAreRecordedAndPlayedBack) {
+  PhTuioWriter fingers(PhTuioProfile::Cursors, "frame@test");
+  send(fingers, {thingAt(1, 0.25f, 0.5f)});
+  ASSERT_TRUE(has("Touches", 1)); // down before the take begins
+  PhSensorRecorderResource recorder;
+  recorder.setDevice(PhRef<PhSensorSourceResource>(receiver));
+  recorder.setPath("user://fingers.mcap");
+  recorder.startRecording();
+  ASSERT_TRUE(recorder.isRecording()) << recorder.status().message;
+  std::this_thread::sleep_for(50ms);
+  send(fingers, {thingAt(1, 0.25f, 0.5f), thingAt(2, 0.75f, 0.5f)});
+  ASSERT_TRUE(has("Touches", 2));
+  std::this_thread::sleep_for(50ms);
+  send(fingers, {});
+  ASSERT_TRUE(has("Touches", 0));
+  recorder.stopRecording();
+  receiver->disable();
+
+  PhSensorPlaybackResource playback;
+  playback.setPath("user://fingers.mcap");
+  playback.setRepeat(false);
+  const auto touches = playback.find<PhObjectSensor>("Touches");
+  ASSERT_TRUE(touches) << playback.status().message;
+  EXPECT_TRUE(playback.find<PhObjectSensor>("Markers"));
+  playback.enable();
+  std::vector<PhObjectSensor::FramePtr> heard;
+  uint64_t seen = 0;
+  eventually([&] {
+    const uint64_t now = touches->frameCount();
+    for (const auto &frame : touches->since(seen))
+      heard.push_back(frame);
+    seen = now;
+    return playback.status().message.find("end") != std::string::npos;
+  });
+  ASSERT_GE(heard.size(), 3u) << playback.status().message;
+  ASSERT_EQ(heard.front()->objects.size(), 1u);
+  EXPECT_FLOAT_EQ(heard.front()->objects[0].position.x(), 0.25f);
+  size_t most = 0;
+  for (const auto &frame : heard)
+    most = std::max(most, frame->objects.size());
+  EXPECT_EQ(most, 2u);
+  EXPECT_TRUE(heard.back()->objects.empty());
+  playback.disable();
 }

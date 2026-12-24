@@ -8,11 +8,13 @@
 #include "device/actuator/PhJointStates.hpp"
 #include "device/depthcamera/PhDepthCamera.hpp"
 #include "device/range/PhRange.hpp"
+#include "device/sensor/PhTrackedObjects.hpp"
 #include "device/sensor/PhValues.hpp"
 #include "os/PhFilePath.hpp"
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <chrono>
 #include <cmath>
 #include <format>
@@ -457,6 +459,165 @@ protected:
   }
 };
 
+// What is followed across a plane, all of it each time: fingers, people, things
+// on a table. phantom_msgs, since no message of ROS's has a zone or a dwell.
+class PhObjectsRecordingCodec final
+    : public PhSensorRecordingCodecOf<PhObjectFrame> {
+public:
+  const char *schemaName() const override {
+    return "phantom_msgs/msg/TrackedObjects";
+  }
+  const char *schemaText() const override {
+    static const std::string text =
+        std::string("std_msgs/Header header\n"
+                    "TrackedObject[] objects\n"
+                    "======================================================="
+                    "=========================\n"
+                    "MSG: phantom_msgs/TrackedObject\n"
+                    "uint8 MOVING=0\n"
+                    "uint8 SETTLING=1\n"
+                    "uint8 STOPPED=2\n"
+                    "int32 id\n"
+                    "geometry_msgs/Point32 position\n"
+                    "geometry_msgs/Point32 velocity\n"
+                    "float32 width\n"
+                    "float32 depth\n"
+                    "float32 height\n"
+                    "uint8 motion\n"
+                    "bool seen\n"
+                    "float32 age\n"
+                    "int32 zone\n"
+                    "float32 spot_u\n"
+                    "float32 spot_v\n"
+                    "float32 dwell\n"
+                    "bool dwelling\n"
+                    "string label\n"
+                    "float32 score\n"
+                    "float32 yaw\n"
+                    "======================================================="
+                    "=========================\n"
+                    "MSG: geometry_msgs/Point32\n"
+                    "float32 x\n"
+                    "float32 y\n"
+                    "float32 z\n") +
+        phRosHeaderSchema();
+    return text.c_str();
+  }
+  // They are said where a node would be, not where a lens looks.
+  PhMatrix4f defaultToDevice() const override {
+    return phSensorOpticalToScene();
+  }
+
+  std::optional<PhRecordedSample> standing(const PhSensor &sensor,
+                                           const std::string &frameId,
+                                           int64_t timeNs) const override {
+    if (sensor.kind() != PhObjectFrame::kKind)
+      return std::nullopt;
+    const auto frame = static_cast<const PhObjectSensor &>(sensor).latest();
+    if (!frame || frame->objects.empty())
+      return std::nullopt;
+    PhRecordedSample sample;
+    sample.timeNs = timeNs;
+    sample.sequence = frame->stamp.sequence;
+    sample.data = encode(*frame, PhRosHeader{timeNs, frameId});
+    return sample;
+  }
+
+  void rest(PhSensor &sensor) const override {
+    if (sensor.kind() != PhObjectFrame::kKind)
+      return;
+    auto &typed = static_cast<PhObjectSensor &>(sensor);
+    if (const auto last = typed.latest(); last && !last->objects.empty())
+      typed.publish(PhObjectFrame{});
+  }
+
+protected:
+  std::vector<std::byte> encode(const PhObjectFrame &frame,
+                                const PhRosHeader &header) const override {
+    PhCdrWriter cdr;
+    phWriteRosHeader(cdr, header);
+    cdr.write(static_cast<uint32_t>(frame.objects.size()));
+    const auto point = [&](const PhVector3f &p) {
+      cdr.write(p.x());
+      cdr.write(p.y());
+      cdr.write(p.z());
+    };
+    for (const PhTrackedObject &object : frame.objects) {
+      cdr.write(static_cast<int32_t>(object.id));
+      point(object.position);
+      point(object.velocity);
+      cdr.write(object.width);
+      cdr.write(object.depth);
+      cdr.write(object.height);
+      cdr.write(static_cast<uint8_t>(object.motion));
+      cdr.write(static_cast<uint8_t>(object.seen));
+      cdr.write(object.age);
+      cdr.write(static_cast<int32_t>(object.zone));
+      cdr.write(object.spot.x());
+      cdr.write(object.spot.y());
+      cdr.write(object.dwell);
+      cdr.write(static_cast<uint8_t>(object.dwelling));
+      cdr.writeString(object.label);
+      cdr.write(object.score);
+      cdr.write(object.yaw);
+    }
+    return cdr.take();
+  }
+
+  bool decode(std::span<const std::byte> data,
+              PhObjectFrame &frame) const override {
+    PhCdrReader cdr(data);
+    frame.stamp.deviceTimeNs = phReadRosHeader(cdr).timeNs;
+    const auto count = cdr.read<uint32_t>();
+    if (!cdr.ok() || count > 65536)
+      return false;
+    // One after the other: evaluated in no order as arguments.
+    const auto point = [&] {
+      const auto x = cdr.read<float>();
+      const auto y = cdr.read<float>();
+      const auto z = cdr.read<float>();
+      return PhVector3f(x, y, z);
+    };
+    for (uint32_t i = 0; i < count && cdr.ok(); ++i) {
+      PhTrackedObject object;
+      object.id = cdr.read<int32_t>();
+      object.position = point();
+      object.velocity = point();
+      object.width = cdr.read<float>();
+      object.depth = cdr.read<float>();
+      object.height = cdr.read<float>();
+      const auto motion = cdr.read<uint8_t>();
+      if (motion > static_cast<uint8_t>(PhObjectMotion::Stopped))
+        return false;
+      object.motion = static_cast<PhObjectMotion>(motion);
+      object.seen = cdr.read<uint8_t>() != 0;
+      object.age = cdr.read<float>();
+      object.zone = cdr.read<int32_t>();
+      const auto u = cdr.read<float>();
+      const auto v = cdr.read<float>();
+      object.spot = PhVector2f(u, v);
+      object.dwell = cdr.read<float>();
+      object.dwelling = cdr.read<uint8_t>() != 0;
+      object.label = cdr.readString();
+      object.score = cdr.read<float>();
+      object.yaw = cdr.read<float>();
+      frame.objects.push_back(std::move(object));
+    }
+    return cdr.ok();
+  }
+
+  // ⚠️ Whoever follows them looks once a frame of the picture, and may see the
+  // last of one round and the first of the next with nothing between: the same
+  // id would be the same finger, dragged from where it ended to where it began.
+  // Below 2^24 all told, where a tensor's floats still tell them apart.
+  void renumber(PhObjectFrame &frame, uint32_t round) const override {
+    constexpr int kApart = 1'000'000;
+    for (PhTrackedObject &object : frame.objects)
+      if (object.id >= 0 && object.id < kApart)
+        object.id += static_cast<int>(round % 16) * kApart;
+  }
+};
+
 struct Registry {
   std::mutex mutex;
   std::map<std::string, std::shared_ptr<const PhSensorRecordingCodec>> codecs;
@@ -472,7 +633,9 @@ struct Registry {
           std::shared_ptr<const PhSensorRecordingCodec>(
               std::make_shared<PhJointStatesRecordingCodec>()),
           std::shared_ptr<const PhSensorRecordingCodec>(
-              std::make_shared<PhValuesRecordingCodec>())})
+              std::make_shared<PhValuesRecordingCodec>()),
+          std::shared_ptr<const PhSensorRecordingCodec>(
+              std::make_shared<PhObjectsRecordingCodec>())})
       codecs[codec->kind()] = codec;
   }
 };
@@ -530,6 +693,9 @@ constexpr const char *kKindKey = "phantom.kind";
 constexpr const char *kSensorKey = "phantom.sensor";
 constexpr const char *kToDeviceKey = "phantom.toDevice";
 constexpr const char *kDeviceKey = "phantom.device";
+// A metadata record, and what is in it.
+constexpr const char *kTakeRecord = "phantom.take";
+constexpr const char *kEndKey = "endNs";
 
 } // namespace
 
@@ -586,6 +752,7 @@ struct PhSensorRecordingWriter::Impl {
   std::set<std::string> topics;
   std::vector<PhRecordedSample> samples;
   Counts counts;
+  int64_t end = 0; // since the epoch; 0 for its last message
 };
 
 PhSensorRecordingWriter::PhSensorRecordingWriter()
@@ -620,6 +787,7 @@ bool PhSensorRecordingWriter::open(const std::filesystem::path &file,
   _impl->channels.clear();
   _impl->topics.clear();
   _impl->counts = {};
+  _impl->end = 0;
   _impl->open = true;
   return true;
 }
@@ -629,6 +797,7 @@ bool PhSensorRecordingWriter::isOpen() const { return _impl->open; }
 bool PhSensorRecordingWriter::record(const PhSensor &sensor) {
   if (!_impl->open)
     return false;
+  _impl->samples.clear();
   const std::string key = sensor.kind() + "/" + sensor.name();
   auto found = _impl->channels.find(key);
   if (found == _impl->channels.end()) {
@@ -656,7 +825,12 @@ bool PhSensorRecordingWriter::record(const PhSensor &sensor) {
     state.id = channel.id;
     state.sensor = &sensor;
     // From now on: what it kept from before is not part of the take.
+    // But what it last said may hold on into it.
     state.seen = sensor.frameCount();
+    if (auto held =
+            state.codec->standing(sensor, topicOf(sensor.name()).substr(1),
+                                  PhHostClock::now() + _impl->epochOffset))
+      _impl->samples.push_back(std::move(*held));
     found = _impl->channels.emplace(key, std::move(state)).first;
   }
   Impl::Channel &channel = found->second;
@@ -666,7 +840,6 @@ bool PhSensorRecordingWriter::record(const PhSensor &sensor) {
     channel.seen = 0;
   }
 
-  _impl->samples.clear();
   _impl->counts.lost += channel.codec->take(sensor, channel.seen,
                                             topicOf(sensor.name()).substr(1),
                                             _impl->epochOffset, _impl->samples);
@@ -696,9 +869,21 @@ bool PhSensorRecordingWriter::record(const PhSensor &sensor) {
   return true;
 }
 
+void PhSensorRecordingWriter::endTake() {
+  if (_impl->open && _impl->counts.messages > 0)
+    _impl->end = PhHostClock::now() + _impl->epochOffset;
+}
+
 void PhSensorRecordingWriter::close() {
   if (!_impl->open)
     return;
+  if (_impl->end > _impl->counts.lastNs) {
+    _impl->counts.lastNs = _impl->end;
+    const auto status = _impl->writer.write(
+        mcap::Metadata{kTakeRecord, {{kEndKey, std::to_string(_impl->end)}}});
+    if (!status.ok())
+      PH_LOG_WARN("Sensor recording: {}", status.message);
+  }
   _impl->writer.close();
   const auto at = _impl->out.tellp();
   if (at > 0)
@@ -808,6 +993,21 @@ bool PhSensorRecordingReader::open(const std::filesystem::path &file,
       const auto found = _impl->index.find(view.message.channelId);
       if (found != _impl->index.end())
         ++_impl->sensors[found->second].messages;
+    }
+  }
+  // How long it went on after that, if it says so.
+  const auto said = _impl->reader.metadataIndexes().find(kTakeRecord);
+  if (said != _impl->reader.metadataIndexes().end()) {
+    mcap::Record record;
+    mcap::Metadata take;
+    if (mcap::McapReader::ReadRecord(*_impl->reader.dataSource(),
+                                     said->second.offset, &record)
+            .ok() &&
+        mcap::McapReader::ParseMetadata(record, &take).ok()) {
+      const std::string &text = take.metadata[kEndKey];
+      int64_t end = 0;
+      std::from_chars(text.data(), text.data() + text.size(), end);
+      _impl->end = std::max(_impl->end, end);
     }
   }
   _impl->open = true;

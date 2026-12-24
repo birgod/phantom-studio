@@ -1,5 +1,6 @@
 #include "device/sensor/PhSensorRecording.hpp"
 
+#include "core/PhHostClock.hpp"
 #include "core/PhImage.hpp"
 #include "device/actuator/PhJointStates.hpp"
 #include "device/depthcamera/PhDepthCamera.hpp"
@@ -20,6 +21,8 @@
 #include <limits>
 #include <numbers>
 #include <thread>
+#include <utility>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -444,6 +447,7 @@ TEST(PhSensorRecordingAssets, ADeviceIsRecordedAndPlayedBackInItsPlace) {
   // The recorder runs the device.
   EXPECT_TRUE(device->isEnabled());
   // 25 ms apart, or more on a busy machine: as long as it took is the take.
+  // The take is from the first scan to where it is stopped.
   int64_t first = 0;
   for (int i = 0; i < 20; ++i) {
     device->scan->publish(scanNumbered(i));
@@ -451,8 +455,7 @@ TEST(PhSensorRecordingAssets, ADeviceIsRecordedAndPlayedBackInItsPlace) {
       first = device->scan->latest()->stamp.hostTimeNs;
     std::this_thread::sleep_for(std::chrono::milliseconds(25));
   }
-  const double recorded =
-      double(device->scan->latest()->stamp.hostTimeNs - first) * 1e-9;
+  const double recorded = double(PhHostClock::now() - first) * 1e-9;
   ASSERT_GE(recorded, 19 * 0.025);
   recorder.stopRecording();
   EXPECT_FALSE(recorder.isRecording());
@@ -471,7 +474,7 @@ TEST(PhSensorRecordingAssets, ADeviceIsRecordedAndPlayedBackInItsPlace) {
   ASSERT_TRUE(scan) << playback.status().message;
   EXPECT_TRUE(scan->toDevice().isApprox(phSensorScannerToOptical()));
   EXPECT_EQ(playback.sensors().size(), 1u);
-  EXPECT_NEAR(playback.duration(), recorded, 0.01);
+  EXPECT_NEAR(playback.duration(), recorded, 0.02);
 
   playback.setRepeat(false);
   const auto start = std::chrono::steady_clock::now();
@@ -630,4 +633,191 @@ TEST(PhSensorRecording, ValuesReadBack) {
         return true;
       }));
   EXPECT_EQ(index, 10);
+}
+
+namespace {
+
+// A receiver of touches, or a tracker of people.
+class FakeTouches final : public PhSensorSourceResource {
+public:
+  std::shared_ptr<PhObjectSensor> touches =
+      std::make_shared<PhObjectSensor>("Touches");
+  FakeTouches() {
+    touches->setToDevice(phSensorOpticalToScene());
+    setSensors({touches});
+  }
+  void at(std::vector<std::pair<int, float>> those) {
+    PhObjectFrame frame;
+    for (const auto &[id, x] : those) {
+      PhTrackedObject object;
+      object.id = id;
+      object.position = PhVector3f(x, 0.0f, 0.5f);
+      frame.objects.push_back(object);
+    }
+    touches->publish(std::move(frame));
+  }
+};
+
+} // namespace
+
+TEST(PhSensorRecording, TrackedObjectsReadBackWithAllThatIsSaidOfThem) {
+  const auto file = testFile("objects.mcap");
+  std::string error;
+  PhObjectSensor people("People", 8);
+  PhTrackedObject someone;
+  someone.id = 7;
+  someone.position = PhVector3f(1.25f, 0.5f, -2.0f);
+  someone.velocity = PhVector3f(0.1f, 0.2f, -0.3f);
+  someone.width = 0.4f;
+  someone.depth = 0.3f;
+  someone.height = 1.7f;
+  someone.motion = PhObjectMotion::Stopped;
+  someone.seen = false;
+  someone.age = 12.5f;
+  someone.zone = 3;
+  someone.spot = PhVector2f(0.25f, 0.75f);
+  someone.dwell = 2.5f;
+  someone.dwelling = true;
+  someone.label = "\xe4\xba\xba"; // a person, in Japanese
+  someone.score = 0.9f;
+  someone.yaw = 1.5f;
+  PhTrackedObject other;
+  other.id = 8;
+  other.label = "a chair"; // of another length: what follows stays in place
+  {
+    PhSensorRecordingWriter writer;
+    ASSERT_TRUE(writer.open(file, "Tracker", "Tracker", error)) << error;
+    EXPECT_TRUE(writer.record(people));
+    for (int i = 0; i < 3; ++i) {
+      PhObjectFrame frame;
+      frame.stamp.hostTimeNs = 1'000'000'000 + int64_t{i} * 10'000'000;
+      if (i < 2)
+        frame.objects = {someone, other, someone};
+      people.publish(std::move(frame));
+      writer.record(people);
+    }
+    EXPECT_EQ(writer.counts().messages, 3u);
+  }
+  if (const char *dump = std::getenv("PHANTOM_SENSOR_RECORDING_DUMP"))
+    std::filesystem::copy_file(
+        file, std::filesystem::path(dump) / "objects.mcap",
+        std::filesystem::copy_options::overwrite_existing);
+  PhSensorRecordingReader reader;
+  ASSERT_TRUE(reader.open(file, error)) << error;
+  EXPECT_EQ(reader.endNs() - reader.startNs(), 20'000'000);
+  const auto codec = phSensorRecordingCodec("Objects");
+  ASSERT_TRUE(codec);
+  const auto played = codec->makeSensor("People");
+  auto &typed = static_cast<PhObjectSensor &>(*played);
+  int index = 0;
+  std::vector<std::byte> whole;
+  ASSERT_TRUE(reader.read(
+      0, [&](size_t, int64_t, uint64_t, std::span<const std::byte> data) {
+        EXPECT_TRUE(codec->play(*played, data, 0));
+        const auto frame = typed.latest();
+        if (index++ == 2) {
+          EXPECT_TRUE(frame->objects.empty());
+          return true;
+        }
+        whole.assign(data.begin(), data.end());
+        EXPECT_EQ(frame->objects.size(), 3u);
+        if (frame->objects.size() != 3)
+          return false;
+        for (const size_t i : {0u, 2u}) {
+          const PhTrackedObject &object = frame->objects[i];
+          EXPECT_EQ(object.id, someone.id);
+          EXPECT_EQ(object.position.z(), someone.position.z());
+          EXPECT_EQ(object.velocity.y(), someone.velocity.y());
+          EXPECT_EQ(object.width, someone.width);
+          EXPECT_EQ(object.depth, someone.depth);
+          EXPECT_EQ(object.height, someone.height);
+          EXPECT_EQ(object.motion, someone.motion);
+          EXPECT_FALSE(object.seen);
+          EXPECT_EQ(object.age, someone.age);
+          EXPECT_EQ(object.zone, someone.zone);
+          EXPECT_EQ(object.spot.y(), someone.spot.y());
+          EXPECT_EQ(object.dwell, someone.dwell);
+          EXPECT_TRUE(object.dwelling);
+          EXPECT_EQ(object.label, someone.label);
+          EXPECT_EQ(object.score, someone.score);
+          EXPECT_EQ(object.yaw, someone.yaw);
+        }
+        EXPECT_EQ(frame->objects[1].label, "a chair");
+        return true;
+      }));
+  EXPECT_EQ(index, 3);
+  // One that is broken off, wherever, is not read.
+  ASSERT_FALSE(whole.empty());
+  const uint64_t before = typed.frameCount();
+  for (size_t size = 0; size < whole.size(); ++size)
+    EXPECT_FALSE(codec->play(*played, std::span(whole).first(size), 0)) << size;
+  EXPECT_EQ(typed.frameCount(), before);
+}
+
+// Touches recorded and played round and round, as whoever follows them by
+// their ids sees it.
+TEST(PhSensorRecordingAssets, TouchesGoRoundAndAreLetGoOfEachTime) {
+  auto device = std::make_shared<FakeTouches>();
+  const std::string path = "user://touches.mcap";
+  device->at({{5, 0.1f}}); // there before it is recorded, and still
+  PhSensorRecorderResource recorder;
+  recorder.setDevice(PhRef<PhSensorSourceResource>(device));
+  recorder.setPath(path);
+  const int64_t began = PhHostClock::now();
+  recorder.startRecording();
+  ASSERT_TRUE(recorder.isRecording());
+  std::this_thread::sleep_for(std::chrono::milliseconds(60));
+  device->at({{5, 0.2f}, {6, 0.8f}});
+  std::this_thread::sleep_for(std::chrono::milliseconds(60));
+  device->at({{5, 0.3f}}); // and it is never lifted
+  std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  const double took = double(PhHostClock::now() - began) * 1e-9;
+  recorder.stopRecording();
+  EXPECT_EQ(recorder.status().message.find("Not recorded"), std::string::npos)
+      << recorder.status().message;
+
+  PhSensorPlaybackResource playback;
+  playback.setPath(path);
+  EXPECT_NEAR(playback.duration(), took, 0.03); // the quiet end as well
+  const auto touches = playback.find<PhObjectSensor>("Touches");
+  ASSERT_TRUE(touches) << playback.status().message;
+  EXPECT_TRUE(touches->toDevice().isApprox(phSensorOpticalToScene()));
+  playback.setRate(2.0f);
+  playback.enable();
+  // Four a round, the last of them that nobody is there.
+  std::vector<PhObjectSensor::FramePtr> heard;
+  uint64_t seen = 0;
+  ASSERT_TRUE(waitFor([&] {
+    const uint64_t now = touches->frameCount();
+    for (const auto &frame : touches->since(seen))
+      heard.push_back(frame);
+    seen = now;
+    return heard.size() >= 9;
+  })) << playback.status().message;
+  ASSERT_EQ(heard[0]->objects.size(), 1u);
+  EXPECT_EQ(heard[0]->objects[0].id, 5);
+  EXPECT_EQ(heard[0]->objects[0].position.x(), 0.1f);
+  EXPECT_EQ(heard[1]->objects.size(), 2u);
+  ASSERT_EQ(heard[2]->objects.size(), 1u);
+  EXPECT_TRUE(heard[3]->objects.empty());
+  ASSERT_EQ(heard[4]->objects.size(), 1u);
+  EXPECT_EQ(heard[4]->objects[0].position.x(), 0.1f);
+  EXPECT_NE(heard[4]->objects[0].id, 5); // another finger, not one that jumps
+  ASSERT_EQ(heard[6]->objects.size(), 1u);
+  EXPECT_EQ(heard[6]->objects[0].id, heard[4]->objects[0].id);
+  // Each round as long as the take, at twice the pace.
+  const double round =
+      double(heard[8]->stamp.hostTimeNs - heard[4]->stamp.hostTimeNs) * 1e-9;
+  EXPECT_NEAR(round, playback.duration() / 2.0, 0.08);
+
+  // Stopped, or at the end of one that is played once, nobody is left there.
+  playback.disable();
+  EXPECT_TRUE(touches->latest()->objects.empty());
+  playback.setRepeat(false);
+  playback.enable();
+  ASSERT_TRUE(waitFor([&] {
+    return playback.status().message.find("end") != std::string::npos;
+  })) << playback.status().message;
+  EXPECT_TRUE(touches->latest()->objects.empty());
+  playback.disable();
 }

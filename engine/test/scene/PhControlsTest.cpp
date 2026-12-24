@@ -4,6 +4,7 @@
 #include <PhEngine.hpp>
 #include <audio/dsp/PhAudioChain.hpp>
 #include <audio/dsp/PhAudioNotes.hpp>
+#include <device/sensor/PhSensorRecording.hpp>
 #include <device/sensor/PhTrackedObjects.hpp>
 #include <expression/PhObjectExpressions.hpp>
 #include <font/PhFontFace.hpp>
@@ -13,6 +14,7 @@
 #include <graph/PhGraphPort.hpp>
 #include <graph/PhGraphValue.hpp>
 #include <graph/PhSignalChainBuilder.hpp>
+#include <graph/nodes/device/PhObjectSensorNode.hpp>
 #include <graph/nodes/music/PhNoteBridgeNodes.hpp>
 #include <graph/nodes/signal/PhSignalOutputNode.hpp>
 #include <input/PhInputServer.hpp>
@@ -20,8 +22,10 @@
 #include <network/PhHttpClient.hpp>
 #include <network/PhIpAddress.hpp>
 #include <network/PhTcpListener.hpp>
+#include <os/PhFilePath.hpp>
 #include <render/PhPanelPainter.hpp>
 #include <resource/control/PhTableResource.hpp>
+#include <resource/device/PhSensorPlaybackResource.hpp>
 #include <resource/network/PhWebPageResource.hpp>
 #include <scene/PhControlBoard.hpp>
 #include <scene/PhPanelFeed.hpp>
@@ -1260,4 +1264,59 @@ TEST_F(PhCanvasPage, WhatASensorFollowsTouchesTheControls) {
   EXPECT_NEAR(slider->value(), 0.9, 1e-3);
   see({{3, {1.5f, 2.0f}}});
   EXPECT_TRUE(becomes(0.5)) << slider->value();
+}
+
+// A finger that was recorded and is never lifted in the take: it moves the
+// slider the same way each time round, letting go of it in between.
+TEST_F(PhCanvasPage, ARecordedFingerMovesAControlOverAndOver) {
+  const auto file = PhFilePath::userRoot() / "slider.mcap";
+  {
+    PhObjectSensor touches("Touches");
+    PhSensorRecordingWriter writer;
+    std::string error;
+    ASSERT_TRUE(writer.open(file, "", "", error)) << error;
+    writer.record(touches);
+    // Down the wall and up again, then away from the slider: 0.8 seconds.
+    int step = 0;
+    for (const auto &[x, y] :
+         {std::pair{1.5f, 1.5f}, {1.5f, 2.8f}, {3.5f, 2.8f}}) {
+      PhObjectFrame frame;
+      frame.stamp.hostTimeNs = 1'000'000'000 + int64_t{step++} * 400'000'000;
+      PhTrackedObject finger;
+      finger.id = 1;
+      finger.position = PhVector3f(x, 0.0f, y);
+      frame.objects = {finger};
+      touches.publish(std::move(frame));
+      writer.record(touches);
+    }
+  }
+  auto playback = std::make_shared<PhSensorPlaybackResource>();
+  playback->setPath(PhFilePath::toUtf8(file));
+  auto *sensor = static_cast<PhObjectSensorNode *>(
+      graph.graph().addNode(std::make_shared<PhObjectSensorNode>()));
+  sensor->setDevice(PhRef<PhSensorSourceResource>(playback));
+  auto *touch = static_cast<PhCanvasTouchNode *>(
+      graph.graph().addNode(std::make_shared<PhCanvasTouchNode>()));
+  touch->setCanvas(panel.canvas->id());
+  touch->setAreaMin({0.0f, 3.0f});
+  touch->setAreaMax({4.0f, 0.0f});
+  ASSERT_TRUE(graph.graph().connect(sensor->findOutput("frame"),
+                                    touch->findInput("frame")));
+  graph.stop();
+  graph.start();
+  playback->enable();
+  const auto becomes = [&](double value) {
+    return playUntil([&] { return std::abs(slider->value() - value) < 1e-3; },
+                     3s);
+  };
+  for (int round = 0; round < 3; ++round) {
+    // One that was dragged back from beside the slider would hold on to it as
+    // well: that it was let go of is told by its id.
+    EXPECT_TRUE(becomes(0.25)) << round << ": " << slider->value();
+    EXPECT_NEAR(sensor->findOutput("id")->value().toDouble(),
+                round * 1'000'000 + 1, 0.5);
+    EXPECT_DOUBLE_EQ(touch->findOutput("held")->value().toDouble(), 1.0);
+    EXPECT_TRUE(becomes(0.9)) << round << ": " << slider->value();
+  }
+  playback->disable();
 }

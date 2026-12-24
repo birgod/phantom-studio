@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -170,9 +171,22 @@ public:
                         const std::string &frameId, int64_t epochOffsetNs,
                         std::vector<PhRecordedSample> &out) const = 0;
 
-  // Read one and publish it on `sensor`. False when it does not read.
+  // What `sensor` said before a take began and still holds as it does, at
+  // `timeNs`: someone who stands still, and is not told of again. Nothing for a
+  // kind whose samples each stand for themselves.
+  virtual std::optional<PhRecordedSample>
+  standing(const PhSensor & /*sensor*/, const std::string & /*frameId*/,
+           int64_t /*timeNs*/) const {
+    return std::nullopt;
+  }
+
+  // Read one and publish it on `sensor`. False when it does not read. `round`
+  // counts how often the take has been played before: what has an id has
+  // another each time, being someone else to whoever follows it.
   virtual bool play(PhSensor &sensor, std::span<const std::byte> data,
-                    uint64_t sequence) const = 0;
+                    uint64_t sequence, uint32_t round = 0) const = 0;
+  // The take is over: what it was last said to be there is not any more.
+  virtual void rest(PhSensor & /*sensor*/) const {}
 };
 
 // A codec for a PhSensorOf<Frame>: what is left is the message.
@@ -221,12 +235,14 @@ public:
   }
 
   bool play(PhSensor &sensor, std::span<const std::byte> data,
-            uint64_t sequence) const override {
+            uint64_t sequence, uint32_t round = 0) const override {
     if (sensor.kind() != Frame::kKind)
       return false;
     Frame frame;
     if (!decode(data, frame))
       return false;
+    if (round > 0)
+      renumber(frame, round);
     frame.stamp.sequence = sequence;
     frame.stamp.hostTimeNs = 0; // the time it is played
     static_cast<PhSensorOf<Frame> &>(sensor).publish(std::move(frame));
@@ -238,6 +254,7 @@ protected:
                                         const PhRosHeader &header) const = 0;
   // Fills in all but the stamp's sequence and host time.
   virtual bool decode(std::span<const std::byte> data, Frame &frame) const = 0;
+  virtual void renumber(Frame & /*frame*/, uint32_t /*round*/) const {}
 };
 
 // A plugin registers the codecs of its kinds in initialize and unregisters
@@ -261,7 +278,7 @@ public:
     uint64_t lost = 0;    // fell out of a sensor's history before taken
     uint64_t written = 0; // bytes so far
     int64_t firstNs = 0;  // since the epoch
-    int64_t lastNs = 0;
+    int64_t lastNs = 0;   // the last message, or where the take was ended
   };
 
   PhSensorRecordingWriter();
@@ -278,6 +295,11 @@ public:
   // Writes what `sensor` published since it was last asked, giving it a
   // channel the first time. False when its kind has no codec: it is left out.
   bool record(const PhSensor &sensor);
+
+  // The take lasts until now, though nothing may have been heard for a while:
+  // played over and over, it is as long each time as it was. Without this it
+  // ends with its last message. Then close().
+  void endTake();
 
   // Writes the index and the summary. A file not closed (the program died)
   // still reads, without the index and without its last unwritten chunk.
@@ -316,6 +338,8 @@ public:
   // something else wrote.
   const std::string &deviceType() const;
   int64_t startNs() const; // the first message's time, since the epoch
+  // Where it was ended (PhSensorRecordingWriter::endTake), or the last
+  // message's time.
   int64_t endNs() const;
 
   // Every message from `fromNs` on, in time order. `each` gets the sensor's

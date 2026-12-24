@@ -76,6 +76,10 @@ struct PhSensorRecorderResource::Impl {
       }
       std::this_thread::sleep_for(kBetweenLooks);
     }
+    // What came since it last looked: a finger let go of, at the very end.
+    for (const auto &sensor : recorded->sensors())
+      writer.record(*sensor);
+    writer.endTake();
     writer.close();
     {
       std::lock_guard lock(mutex);
