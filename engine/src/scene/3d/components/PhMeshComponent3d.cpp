@@ -245,7 +245,7 @@ PhRef<PhMesh3dResource> PhMeshComponent3d::mesh() const {
 
 PhMesh3dResource *PhMeshComponent3d::renderMesh() const {
   if (auto *owner = node()) {
-    if (PhMeshJoinComponent3d::takes(*owner))
+    if (PhMeshPartsComponent3d::takes(*owner))
       return nullptr;
     if (PhMesh3dResource *made = PhMeshModifierComponent3d::resultOn(*owner))
       return made;
@@ -262,7 +262,7 @@ PhMesh3dResource *PhMeshComponent3d::renderMesh() const {
 
 PhMesh3dResource *PhMeshComponent3d::drawnMesh() const {
   if (auto *owner = node()) {
-    if (PhMeshJoinComponent3d::takes(*owner))
+    if (PhMeshPartsComponent3d::takes(*owner))
       return nullptr;
     if (PhMesh3dResource *made = PhMeshModifierComponent3d::resultOn(*owner))
       return made;

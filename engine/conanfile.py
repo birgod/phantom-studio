@@ -38,6 +38,7 @@ class PhantomEngineConan(ConanFile):
         self.requires("ufbx/0.23.1")
         self.requires("tinygltf/3.1.0")
         self.requires("meshoptimizer/1.3")
+        self.requires("manifold/3.5.1")
 
     def build_requirements(self):
         self.tool_requires("sdl_shadercross/cci.20261202")

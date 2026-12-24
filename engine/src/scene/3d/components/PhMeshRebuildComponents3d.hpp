@@ -70,10 +70,9 @@ private:
   float _grow = 0.0f;
 };
 
-// The meshes of the nodes right under this one, as one with this one's: for
-// what comes after it to work on all of them. They are drawn here and not
-// there.
-class PH_API PhMeshJoinComponent3d : public PhMeshModifierComponent3d {
+// One that makes something of the meshes of the nodes right under its own, and
+// of its own node's where there is one. They are drawn here and not there.
+class PH_API PhMeshPartsComponent3d : public PhMeshModifierComponent3d {
 public:
   bool ownSlots() const { return _ownSlots; }
   void setOwnSlots(bool own) { change(_ownSlots, own, "ownSlots"); }
@@ -82,19 +81,59 @@ public:
   static bool takes(const PhNode3d &node);
 
 protected:
-  Mesh modify(const Mesh &mesh) override;
+  struct Part {
+    Mesh mesh;
+    PhMatrix4f place;
+    std::string name; // of its node
+    bool operator==(const Part &) const = default;
+  };
   bool lookAround() override;
   bool needsMesh() const override { return false; }
   bool takesMesh() const override { return true; }
+  // Whether those under it are drawn as well.
+  virtual bool leavesParts() const { return false; }
+
+  const std::vector<Part> &partsUnder() const { return _parts; }
+  // What is added to the material slots of each, this node's own mesh first.
+  std::vector<uint32_t> slotsOf(const std::vector<Part> &parts) const;
 
 private:
-  struct Under {
-    Mesh mesh;
-    PhMatrix4f place;
-    bool operator==(const Under &) const = default;
-  };
   bool _ownSlots = false;
-  std::vector<Under> _parts;
+  std::vector<Part> _parts;
+};
+
+// All of them as one, for what comes after it to work on.
+class PH_API PhMeshJoinComponent3d : public PhMeshPartsComponent3d {
+protected:
+  Mesh modify(const Mesh &mesh) override;
+};
+
+enum class PhMeshBooleanOperation { Union, Subtract, Intersect };
+
+// All of them as solids: put together, those under it taken out of this one's,
+// or what they have in common.
+class PH_API PhMeshBooleanComponent3d : public PhMeshPartsComponent3d {
+public:
+  PhMeshBooleanComponent3d();
+  ~PhMeshBooleanComponent3d() override;
+
+  PhMeshBooleanOperation operation() const { return _operation; }
+  void setOperation(PhMeshBooleanOperation operation) {
+    change(_operation, operation, "operation");
+  }
+  bool showsParts() const { return _showsParts; }
+  void setShowsParts(bool show) { change(_showsParts, show, "showParts"); }
+
+protected:
+  Mesh modify(const Mesh &mesh) override;
+  bool leavesParts() const override { return _showsParts; }
+  void onUnload() override;
+
+private:
+  struct Ready;
+  PhMeshBooleanOperation _operation = PhMeshBooleanOperation::Subtract;
+  bool _showsParts = false;
+  std::vector<Ready> _ready; // as many as there were parts
 };
 
 // The surface where a formula of x, y and z is 0, and solid where it is more.

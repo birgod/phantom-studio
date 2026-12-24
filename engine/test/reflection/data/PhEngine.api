@@ -6150,6 +6150,11 @@ type Scene3d.MediaPlayerComponent3d : Component3d
   property sensor: string
   property source: Ref<Resource>
   property volume: float
+type Scene3d.MeshBooleanComponent3d : MeshModifierComponent3d
+  constructor()
+  property operation: MeshBooleanOperation
+  property ownSlots: bool
+  property showParts: bool
 type Scene3d.MeshCloseHolesComponent3d : MeshModifierComponent3d
   constructor()
   property mostEdges: int
@@ -7772,6 +7777,7 @@ enum MailboxPreset: Custom=0 Gmail=1 Outlook=2 iCloud=3 Yahoo=4
 enum MathOperation: Add=0 Subtract=1 Multiply=2 Divide=3 Modulo=4 Power=5 Min=6 Max=7 BitAnd=8 BitOr=9 BitXor=10 BitShift=11
 enum MattingValues: Auto=0 Unit=1 Centered=2 ImageNet=3
 enum McpTransport: Stdio=0 Http=1
+enum MeshBooleanOperation: Union=0 Subtract=1 Intersect=2
 enum MeshCopyLayout: Grid=0 Circle=1 Line=2 Surface=3 Points=4 Given=5 Spline=6
 enum MeshDeformAxis: X=0 Y=1 Z=2
 enum MeshDeformKind: Twist=0 Bend=1 Taper=2

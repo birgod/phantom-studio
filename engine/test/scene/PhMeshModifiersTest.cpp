@@ -367,6 +367,78 @@ TEST(PhMeshModifiers, JoinTakesTheMeshesUnderIt) {
   EXPECT_NE(part->drawnMesh(), nullptr);
 }
 
+TEST(PhMeshModifiers, ABooleanCutsOutWhatIsUnderIt) {
+  Shape shape;
+  auto boolean = shape.add<PhMeshBooleanComponent3d>();
+  EXPECT_EQ(shape.drawn(), shape.mesh->mesh()) << "nothing under it";
+  EXPECT_EQ(boolean->status().severity, PhSeverity::Info);
+  PhNode3d *child = shape.node->createChild("Cutter");
+  child->transform().setPosition({0.5f, 0.0f, 0.0f});
+  auto part = std::make_shared<PhMeshComponent3d>();
+  const auto cutter = std::make_shared<PhMesh3dResource>(
+      PhPrimitiveMesh3d::makeBoxGeometry(1, 2, 2));
+  part->setMesh(PhRef<PhMesh3dResource>(cutter));
+  child->addComponent(part);
+  auto made = shape.drawn();
+  EXPECT_NEAR(made->localBounds().max.x(), 0.0f, 1e-5f);
+  EXPECT_EQ(boolean->status().severity, PhSeverity::Ok);
+  EXPECT_EQ(part->drawnMesh(), nullptr);
+  EXPECT_EQ(shape.drawn(), made) << "nothing changed, nothing done";
+  child->transform().setPosition({0.75f, 0.0f, 0.0f});
+  EXPECT_NEAR(shape.drawn()->localBounds().max.x(), 0.25f, 1e-5f);
+
+  boolean->setOperation(PhMeshBooleanOperation::Intersect);
+  made = shape.drawn();
+  EXPECT_NEAR(made->localBounds().min.x(), 0.25f, 1e-5f);
+  EXPECT_NEAR(made->localBounds().max.y(), 0.5f, 1e-5f);
+  EXPECT_EQ(made->subMeshes().size(), 1u);
+  boolean->setOwnSlots(true);
+  EXPECT_EQ(shape.drawn()->subMeshes().back().materialSlotIndex, 1u);
+  boolean->setOperation(PhMeshBooleanOperation::Union);
+  EXPECT_NEAR(shape.drawn()->localBounds().max.y(), 1.0f, 1e-5f);
+
+  boolean->setShowsParts(true);
+  EXPECT_NE(part->drawnMesh(), nullptr);
+
+  // All of it, and then none.
+  boolean->setOperation(PhMeshBooleanOperation::Subtract);
+  child->transform().setPosition({0.0f, 0.0f, 0.0f});
+  EXPECT_FALSE(shape.drawn()->isValid());
+  EXPECT_EQ(boolean->status().severity, PhSeverity::Ok);
+  child->setActive(false);
+  EXPECT_EQ(shape.drawn(), shape.mesh->mesh());
+}
+
+TEST(PhMeshModifiers, ABooleanSaysWhatHasNoInside) {
+  Shape shape;
+  auto boolean = shape.add<PhMeshBooleanComponent3d>();
+  PhNode3d *child = shape.node->createChild("Sheet");
+  auto part = std::make_shared<PhMeshComponent3d>();
+  part->setMesh(PhRef<PhMesh3dResource>(std::make_shared<PhMesh3dResource>(
+      PhPrimitiveMesh3d::makePlaneGeometry(1, 1))));
+  child->addComponent(part);
+  EXPECT_EQ(trianglesIn(shape.drawn()), 12u);
+  EXPECT_EQ(boolean->status().severity, PhSeverity::Warning);
+  EXPECT_NE(boolean->status().message.find("Sheet"), std::string::npos);
+  // Nothing to take it out of: what there is stays.
+  const auto sheet = PhPrimitiveMesh3d::makePlaneGeometry(1, 1);
+  shape.mesh->setMesh(sheet);
+  EXPECT_EQ(shape.drawn(), sheet);
+  EXPECT_NE(boolean->status().message.find("nothing is done"),
+            std::string::npos);
+  // With no mesh of its own the first under it is what is cut.
+  shape.component->setMesh({});
+  part->setMesh(PhRef<PhMesh3dResource>(std::make_shared<PhMesh3dResource>(
+      PhPrimitiveMesh3d::makeBoxGeometry(1, 1, 1))));
+  PhNode3d *second = shape.node->createChild("Cutter");
+  second->transform().setPosition({0.0f, 1.0f, 0.0f});
+  auto cutter = std::make_shared<PhMeshComponent3d>();
+  cutter->setMesh(part->mesh());
+  second->addComponent(cutter);
+  second->transform().setPosition({0.0f, 0.75f, 0.0f});
+  EXPECT_NEAR(shape.drawn()->localBounds().max.y(), 0.25f, 1e-5f);
+}
+
 TEST(PhMeshModifiers, AFormulaMakesAMesh) {
   PhScene3d scene;
   PhNode3d *node = scene.rootNode()->createChild("Surface");

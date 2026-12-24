@@ -1,6 +1,7 @@
 #include "scene/3d/components/PhMeshRebuildComponents3d.hpp"
 
 #include "core/PhMesh3d.hpp"
+#include "core/PhMeshBoolean.hpp"
 #include "core/PhMeshRebuild.hpp"
 #include "reflection/PhReflection.hpp"
 #include "scene/3d/PhNode3d.hpp"
@@ -23,6 +24,10 @@ PhDiagnostic noLines() {
 }
 bool isLines(const PhMesh3d &mesh) {
   return mesh.topology() == PhMesh3d::Topology::Lines;
+}
+PhDiagnostic noParts() {
+  return PhDiagnostic::info(
+      "Add nodes with a mesh right under this one, to be parts of it.");
 }
 PhDiagnostic coarser(float used, const PhMesh3d &mesh) {
   return PhDiagnostic::warning(std::format(
@@ -130,23 +135,28 @@ PhMeshRemeshComponent3d::modify(const Mesh &mesh) {
   return made;
 }
 
-// ── Join ─────────────────────────────────────────────────────────────────────
+// ── Of several ───────────────────────────────────────────────────────────────
 
-bool PhMeshJoinComponent3d::takes(const PhNode3d &node) {
+bool PhMeshPartsComponent3d::takes(const PhNode3d &node) {
   const PhNode3d *above = node.parent();
-  const auto *join =
-      above ? above->getComponent<PhMeshJoinComponent3d>() : nullptr;
-  return join && join->isEnabled();
+  // Asked of every mesh in every draw, and few are under one.
+  if (!above || !above->getComponent<PhMeshPartsComponent3d>())
+    return false;
+  return std::ranges::any_of(above->getComponents<PhMeshPartsComponent3d>(),
+                             [](const auto *each) {
+                               return each->isEnabled() && !each->leavesParts();
+                             });
 }
 
-bool PhMeshJoinComponent3d::lookAround() {
-  std::vector<Under> parts;
+bool PhMeshPartsComponent3d::lookAround() {
+  std::vector<Part> parts;
   for (size_t i = 0; node() && i < node()->childCount(); ++i) {
     const PhNode3d *child = node()->getChild(i);
     if (!child || !child->isActiveInHierarchy())
       continue;
     if (Mesh mesh = meshNow(*child); mesh && mesh->isValid())
-      parts.push_back({std::move(mesh), child->transform().toMatrix()});
+      parts.push_back(
+          {std::move(mesh), child->transform().toMatrix(), child->name()});
   }
   if (parts == _parts)
     return false;
@@ -154,38 +164,119 @@ bool PhMeshJoinComponent3d::lookAround() {
   return true;
 }
 
-PhMeshModifierComponent3d::Mesh
-PhMeshJoinComponent3d::modify(const Mesh &mesh) {
-  if (_parts.empty()) {
-    report(PhDiagnostic::info(
-        "Add nodes with a mesh right under this one, to be parts of it."));
-    return mesh;
-  }
-  std::vector<PhMeshRebuild::Part> parts;
+std::vector<uint32_t>
+PhMeshPartsComponent3d::slotsOf(const std::vector<Part> &parts) const {
+  std::vector<uint32_t> added(parts.size(), 0);
   uint32_t slots = 0;
-  bool hasLines = false;
-  const auto add = [&](const Mesh &one, const PhMatrix4f &place) {
-    if (isLines(*one)) {
-      hasLines = true;
-      return;
-    }
-    parts.push_back({one, place, _ownSlots ? slots : 0});
+  for (size_t i = 0; _ownSlots && i < parts.size(); ++i) {
+    added[i] = slots;
     uint32_t most = 0;
-    for (const auto &sub : one->subMeshes())
+    for (const auto &sub : parts[i].mesh->subMeshes())
       most = std::max(most, sub.materialSlotIndex);
     slots += most + 1;
-  };
+  }
+  return added;
+}
+
+// ── Join ─────────────────────────────────────────────────────────────────────
+
+PhMeshModifierComponent3d::Mesh
+PhMeshJoinComponent3d::modify(const Mesh &mesh) {
+  if (partsUnder().empty()) {
+    report(noParts());
+    return mesh;
+  }
+  std::vector<Part> all = partsUnder();
   if (mesh)
-    add(mesh, PhMatrix4f::Identity());
-  for (const Under &part : _parts)
-    add(part.mesh, part.place);
+    all.insert(all.begin(), {mesh, PhMatrix4f::Identity(), {}});
+  const size_t lines =
+      std::erase_if(all, [](const Part &part) { return isLines(*part.mesh); });
+  const std::vector<uint32_t> slots = slotsOf(all);
+  std::vector<PhMeshRebuild::Part> parts;
+  for (size_t i = 0; i < all.size(); ++i)
+    parts.push_back({all[i].mesh, all[i].place, slots[i]});
   const Mesh made = PhMeshRebuild::join(parts);
-  if (hasLines)
+  if (lines > 0)
     report(PhDiagnostic::warning(
         "Some of the meshes are lines, which are left out."));
   else
     report(PhDiagnostic::ok(std::format("{} meshes, {} triangles.",
                                         parts.size(), made->indexCount() / 3)));
+  return made;
+}
+
+// ── Boolean ──────────────────────────────────────────────────────────────────
+
+// Kept while the mesh is the same: one that only moves is not made again.
+struct PhMeshBooleanComponent3d::Ready {
+  Mesh mesh;
+  PhMeshBoolean::Solid solid;
+};
+
+PhMeshBooleanComponent3d::PhMeshBooleanComponent3d() = default;
+PhMeshBooleanComponent3d::~PhMeshBooleanComponent3d() = default;
+
+void PhMeshBooleanComponent3d::onUnload() {
+  _ready.clear();
+  PhMeshPartsComponent3d::onUnload();
+}
+
+PhMeshModifierComponent3d::Mesh
+PhMeshBooleanComponent3d::modify(const Mesh &mesh) {
+  if (partsUnder().empty()) {
+    _ready.clear();
+    report(noParts());
+    return mesh;
+  }
+  std::vector<Part> all = partsUnder();
+  if (mesh)
+    all.insert(all.begin(), {mesh, PhMatrix4f::Identity(), node()->name()});
+  std::vector<Ready> ready;
+  ready.reserve(all.size());
+  for (const Part &part : all) {
+    // Each has a solid of its own, two of the same mesh as well: the materials
+    // are told apart by it.
+    const auto held = std::ranges::find(_ready, part.mesh, &Ready::mesh);
+    if (held != _ready.end()) {
+      ready.push_back(std::move(*held));
+      _ready.erase(held);
+    } else {
+      ready.push_back({part.mesh, PhMeshBoolean::Solid(part.mesh)});
+    }
+  }
+  _ready = std::move(ready);
+
+  const std::vector<uint32_t> slots = slotsOf(all);
+  std::vector<PhMeshBoolean::Operand> operands;
+  std::string open;
+  int holes = 0;
+  for (size_t i = 0; i < all.size(); ++i) {
+    const PhMeshBoolean::Solid &solid = _ready[i].solid;
+    operands.push_back({&solid, all[i].place, slots[i]});
+    holes += solid.holes();
+    if (!solid.isSolid())
+      open += (open.empty() ? "" : ", ") + all[i].name;
+  }
+  // Without the one the others are taken out of there is nothing to do.
+  const bool stays = mesh && !_ready.front().solid.isSolid();
+  const Mesh made =
+      stays ? mesh
+            : PhMeshBoolean::combine(
+                  operands, static_cast<PhMeshBoolean::Operation>(_operation));
+  if (!open.empty())
+    report(PhDiagnostic::warning(std::format(
+        "There is no inside to {}, or its triangles do not agree on it, so {}. "
+        "A Remesh there gives it one.",
+        open, stays ? "nothing is done" : "it is left out")));
+  else if (!made->isValid())
+    report(PhDiagnostic::ok("Nothing of it is left."));
+  else if (holes > 0)
+    report(PhDiagnostic::ok(
+        std::format("{} meshes, {} triangles. {} holes were closed for it.",
+                    all.size(), made->indexCount() / 3, holes)));
+  else
+    report(PhDiagnostic::ok(std::format("{} meshes, {} triangles.", all.size(),
+                                        made->indexCount() / 3)));
   return made;
 }
 
@@ -411,6 +502,40 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Each mesh has materials of its own, in the order of the nodes. "
             "Off, the first material of each is this node's first.");
+
+  PhEnum<PhMeshBooleanOperation>("MeshBooleanOperation")
+      .module("Scene3d")
+      .value("Union", PhMeshBooleanOperation::Union)
+      .value("Subtract", PhMeshBooleanOperation::Subtract)
+      .value("Intersect", PhMeshBooleanOperation::Intersect);
+  using Boolean = PhMeshBooleanComponent3d;
+  PhType<Boolean>("MeshBooleanComponent3d")
+      .module("Scene3d")
+      .constructor<>()
+      .base<PhMeshModifierComponent3d>()
+      .typeMeta(PhMeta::PresetCategory, "Geometry")
+      .typeMeta(PhMeta::CompanionComponents, "MeshComponent3d")
+      .typeMeta(PhMeta::Unique)
+      .typeMeta(PhMeta::Label, "Boolean")
+      .typeMeta(PhMeta::Description,
+                "Cuts the meshes of the nodes right under this one out of this "
+                "one's, puts them together or leaves what they have in common, "
+                "as the solids they are. Move those nodes, and the hole moves. "
+                "A node under it may have a Boolean of its own.")
+      .property("operation", &Boolean::operation, &Boolean::setOperation)
+      .meta(PhMeta::Description,
+            "Subtract takes them out of this node's mesh, or out of the first "
+            "of them when it has none. Union is what is in any of them, "
+            "Intersect what is in all.")
+      .property("ownSlots", &Boolean::ownSlots, &Boolean::setOwnSlots)
+      .meta(PhMeta::Description,
+            "Each mesh has materials of its own, in the order of the nodes, so "
+            "that a cut may look different inside. Off, the first material of "
+            "each is this node's first.")
+      .property("showParts", &Boolean::showsParts, &Boolean::setShowsParts)
+      .meta(PhMeta::Description,
+            "Draws the meshes under it as well, to see where they are. Give "
+            "them a see-through material.");
 
   using Formula = PhFormulaSurfaceComponent3d;
   PhType<Formula>("FormulaSurfaceComponent3d")

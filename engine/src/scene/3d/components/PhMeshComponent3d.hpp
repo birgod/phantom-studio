@@ -30,7 +30,7 @@ public:
   // shapes on this node move it and its modifiers change it
   // (PhMeshModifierComponent3d), else the mesh itself. What reads the
   // geometry's vertices (picking, raycasts) reads this; what is saved is
-  // mesh(). Null where the node above draws it (PhMeshJoinComponent3d).
+  // mesh(). Null where the node above draws it (PhMeshPartsComponent3d).
   PhMesh3dResource *drawnMesh() const;
   // The same before the modifiers.
   PhMesh3dResource *unmodifiedMesh() const;

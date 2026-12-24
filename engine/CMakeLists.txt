@@ -50,6 +50,7 @@ find_package(ufbx REQUIRED CONFIG)
 find_package(libtess2 REQUIRED CONFIG)
 find_package(thorvg REQUIRED CONFIG)
 find_package(meshoptimizer REQUIRED CONFIG)
+find_package(manifold REQUIRED CONFIG)
 find_package(mcap REQUIRED CONFIG)
 find_package(zstd REQUIRED CONFIG)
 find_package(lz4 REQUIRED CONFIG)
@@ -266,6 +267,7 @@ target_link_libraries(PhEngine
         ufbx::ufbx
         libtess2::libtess2
         meshoptimizer::meshoptimizer
+        manifold::manifold
         mcap::mcap
         zstd::libzstd_static
         LZ4::lz4_static
