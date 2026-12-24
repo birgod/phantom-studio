@@ -65,7 +65,11 @@ struct Camera {
     node.process();
     return node.findOutput("mask")->value().getAs<PhImage>();
   }
-  bool ready() { return node.findOutput("ready")->value().toBool(); }
+  // Nothing is said of it before the first picture.
+  bool ready() {
+    const PhVariant &value = node.findOutput("ready")->value();
+    return value.isBool() && value.toBool();
+  }
   void learn(PhPixelFormat format = PhPixelFormat::RGB8) {
     node.setLearnTime(0.0f);
     for (int i = 0; i < 30; ++i)
@@ -244,8 +248,9 @@ TEST(PhCvBackgroundNode, FollowsSomeoneIntoAZone) {
     } else if (x + 15 > 110) {
       ASSERT_EQ(frame->objects.size(), 1u) << "inside, at " << x;
       EXPECT_EQ(frame->objects[0].zone, 3);
-      if (id)
+      if (id) {
         EXPECT_EQ(frame->objects[0].id, id);
+      }
       id = frame->objects[0].id;
     }
   }
