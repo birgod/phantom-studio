@@ -39,25 +39,42 @@ std::string pinType(const std::string &type) {
                             : "number";
 }
 
-// The room a box needs until it is told anew, of what goes on moving: as much
-// again as it grew since it was told last, for the frames until then and those
-// the telling took, and a little.
-PhAABB withRoom(const PhAABB &box, const std::optional<PhAABB> &before) {
-  PhAABB roomy = box;
-  if (!box.isValid())
-    return roomy;
-  for (int axis = 0; axis < 3; ++axis) {
-    const float little = (box.max[axis] - box.min[axis]) * 0.05f;
-    float down = 0.0f, up = 0.0f;
-    if (before && before->isValid()) {
-      down = std::max(before->min[axis] - box.min[axis], 0.0f);
-      up = std::max(box.max[axis] - before->max[axis], 0.0f);
+// Where the points were found, and how far each side of it goes out for every
+// one of what `passed` counts.
+struct Whereabouts {
+  PhAABB box;
+  double at = 0.0;
+  PhVector3f down{0.0f, 0.0f, 0.0f};
+  PhVector3f up{0.0f, 0.0f, 0.0f};
+
+  Whereabouts(const PhAABB &found, double when,
+              const std::optional<Whereabouts> &before)
+      : box(found), at(when) {
+    if (!before || !before->box.isValid() || !box.isValid() || at <= before->at)
+      return;
+    const auto passed = static_cast<float>(at - before->at);
+    for (int axis = 0; axis < 3; ++axis) {
+      down[axis] =
+          std::max(before->box.min[axis] - box.min[axis], 0.0f) / passed;
+      up[axis] = std::max(box.max[axis] - before->box.max[axis], 0.0f) / passed;
     }
-    roomy.min[axis] -= little + 2.0f * down;
-    roomy.max[axis] += little + 2.0f * up;
   }
-  return roomy;
-}
+
+  // Where they may have come to: as far on as they went, half as much again
+  // for what speeds up, and a little.
+  PhAABB by(double when) const {
+    PhAABB roomy = box;
+    if (!box.isValid())
+      return roomy;
+    const float on = 1.5f * static_cast<float>(std::max(when - at, 0.0));
+    for (int axis = 0; axis < 3; ++axis) {
+      const float little = (box.max[axis] - box.min[axis]) * 0.05f;
+      roomy.min[axis] -= little + on * down[axis];
+      roomy.max[axis] += little + on * up[axis];
+    }
+    return roomy;
+  }
+};
 
 } // namespace
 
@@ -93,16 +110,21 @@ struct PhPointCodeNode::Impl {
   // Where the points went is told by the GPU, some frames late.
   PhPointSurvey survey;
   Points asked;
-  std::optional<PhAABB> box;
-  std::optional<PhAABB> surveyed; // the last answer, as it was
+  double askedAt = 0.0;
+  std::optional<Whereabouts> found;
   float largest = 1.0f;
+  // How far on the points are: the seconds they went through or, of code that
+  // does not go on by itself, how often they were made. How many frames an
+  // answer takes changes from one to the next.
+  double passed = 0.0;
 
   void startOver() {
     last.reset();
     time = lastStep = due = 0.0;
     number = 0;
-    box.reset();
-    surveyed.reset();
+    found.reset();
+    asked.reset();
+    passed = 0.0;
   }
   // Whether a step is to be made though nothing came in.
   bool isDue() const {
@@ -131,7 +153,8 @@ struct PhPointCodeNode::Impl {
   }
 
   Points step(const Points &points, double delta,
-              std::vector<std::optional<std::array<double, 4>>> values) const {
+              std::vector<std::optional<std::array<double, 4>>> values) {
+    passed += program->goesOn ? delta : 1.0;
     PhPointCode::Step step;
     step.points = points;
     step.count = static_cast<uint32_t>(count);
@@ -141,7 +164,7 @@ struct PhPointCodeNode::Impl {
     step.deltaTime = delta;
     step.values = std::move(values);
     // Until it is told where they went: about where they came from.
-    step.bounds = box ? *box : guessed(points);
+    step.bounds = found ? found->by(passed) : guessed(points);
     step.largest = std::max(largest, points ? points->largest() : 1.0f);
     return PhPointCode::run(*program, step);
   }
@@ -159,19 +182,18 @@ struct PhPointCodeNode::Impl {
   // `last` is told of anew.
   bool locate() {
     bool told = false;
-    if (const auto found = survey.take(); found && asked && last) {
-      PhAABB now;
-      if (found->count > 0) {
-        now.expand(found->min);
-        now.expand(found->max);
+    if (const auto answer = survey.take(); answer && asked && last) {
+      PhAABB box;
+      if (answer->count > 0) {
+        box.expand(answer->min);
+        box.expand(answer->max);
       }
+      found = Whereabouts(box, askedAt, found);
+      largest = answer->count > 0 ? answer->largest : 0.0f;
       // Of the very points there are, that is where they are.
       const bool still = asked->buffer() == last->buffer() && !program->goesOn;
-      const PhAABB room = still ? now : withRoom(now, surveyed);
-      surveyed = now;
-      largest = found->count > 0 ? found->largest : 0.0f;
-      box = room;
-      last = std::make_shared<PhGpuPoints>(last->buffer(), last->count(), room,
+      last = std::make_shared<PhGpuPoints>(last->buffer(), last->count(),
+                                           still ? box : found->by(passed),
                                            largest);
       if (still)
         asked = last;
@@ -182,6 +204,7 @@ struct PhPointCodeNode::Impl {
       // Whether it could be asked or not: a GPU that would not is not asked
       // every frame about the same ones.
       asked = last;
+      askedAt = passed;
       survey.ask(*last);
     }
     return told;

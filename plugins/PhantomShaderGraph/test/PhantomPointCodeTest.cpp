@@ -469,21 +469,26 @@ TEST_F(PhantomPointCodeTest, ItBeginsWithAsManyAsItIsTold) {
   graph.stop();
 }
 
-// Wherever the code puts them, what draws them is told, some frames late.
+// Wherever the code puts them, what draws them is told, some frames late: more
+// of them one time than another, and not all as long.
 TEST_F(PhantomPointCodeTest, TheirBoundsFollowThem) {
   auto *node = add("void main(inout Point p) { p.position = float3(100 + time, "
                    "random() * 4, 0); p.size = 5; }",
                    500);
   ASSERT_TRUE(built(node));
   graph.start();
-  for (int i = 0; i < 60; ++i) {
-    graph.update(0.02);
-    std::this_thread::sleep_for(3ms);
+  // The first is where they start from: no time has passed.
+  graph.update(0.02);
+  float at = 100.0f;
+  for (int i = 1; i < 120; ++i) {
+    const float delta = i % 7 == 0 ? 0.05f : 0.02f;
+    graph.update(delta);
+    at += delta;
+    std::this_thread::sleep_for(i / 10 % 2 == 0 ? 6ms : 1ms);
     if (i < 20)
       continue;
     const Points points = made(node);
     ASSERT_TRUE(points->bounds().isValid());
-    const float at = 100.0f + float(i) * 0.02f;
     ASSERT_LE(points->bounds().min.x(), at + 1e-3f) << i;
     ASSERT_GE(points->bounds().max.x(), at - 1e-3f) << i;
     ASSERT_LT(points->bounds().max.x() - points->bounds().min.x(), 2.0f) << i;
