@@ -25,6 +25,7 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -625,6 +626,155 @@ TEST(PhTimelinePlayerTest, NoCodeLeavesTheTimelineWhereItIs) {
   p.evaluate(&scene);
   EXPECT_FALSE(p.isPlaying());
   EXPECT_EQ(p.chaseStatus(), "Waiting for the code.");
+}
+
+// ── Following itself elsewhere ─────────────────────────────────────────────
+
+class PhTimelineLeadTest : public ::testing::Test {
+protected:
+  struct NudgedTransport : FakeTransport {
+    double nudged = 0.0;
+    void nudge(double seconds) override { nudged += seconds; }
+  };
+
+  void begin(PhTimeline timeline) {
+    player.setTimeline(std::move(timeline));
+    player.setClock([this] { return clock; });
+    player.setTransport("video", &video);
+    player.setLead([this] { return lead; });
+  }
+  void look(double at) {
+    clock = at;
+    player.evaluate(&scene);
+  }
+  static PhTimeline withVideo() {
+    PhTimeline tl;
+    tl.addTrack(PhTimelineTrackKind::Media)
+        .clips.push_back(conducted("video", 0.0, 60.0));
+    return tl;
+  }
+
+  PhScene3d scene;
+  NudgedTransport video;
+  double clock = 10.0;
+  std::optional<PhTimelinePlayer::Lead> lead;
+  PhTimelinePlayer player;
+};
+
+TEST_F(PhTimelineLeadTest, ItIsWhereTheOtherIs) {
+  begin(withVideo());
+  // Ready there, for when it plays.
+  lead = {PhPlaybackState::Paused, 5.0, 10.0, 1.0, false};
+  look(10.0);
+  EXPECT_FALSE(player.isPlaying());
+  EXPECT_NEAR(player.time(), 5.0, 1e-9);
+  ASSERT_EQ(video.cues.size(), 1u);
+  EXPECT_NEAR(video.cues[0], 5.0, 1e-9);
+
+  lead = {PhPlaybackState::Playing, 5.0, 10.0, 1.0, false};
+  look(10.0);
+  ASSERT_EQ(video.starts.size(), 1u);
+  EXPECT_NEAR(video.starts[0].position - video.starts[0].mixTime, -5.0, 1e-9);
+  look(12.0);
+  EXPECT_NEAR(player.time(), 7.0, 1e-9);
+  EXPECT_EQ(video.starts.size(), 1u) << "left alone while they agree";
+
+  // Taken elsewhere.
+  lead = {PhPlaybackState::Playing, 40.0, 12.0, 1.0, false};
+  look(12.0);
+  ASSERT_EQ(video.starts.size(), 2u);
+  EXPECT_NEAR(video.starts[1].position - video.starts[1].mixTime, 28.0, 1e-9);
+
+  lead = {PhPlaybackState::Stopped, 0.0, 12.5, 1.0, false};
+  look(12.5);
+  EXPECT_EQ(player.playbackState(), PhPlaybackState::Stopped);
+  EXPECT_NEAR(player.time(), 0.0, 1e-9);
+}
+
+TEST_F(PhTimelineLeadTest, OneToldBeforeItBeginsStartsOnThatMoment) {
+  begin(withVideo());
+  lead = {PhPlaybackState::Playing, -0.08, 10.0, 1.0, false};
+  look(10.0);
+  ASSERT_EQ(video.starts.size(), 1u);
+  EXPECT_NEAR(video.starts[0].mixTime, 10.08, 1e-9);
+  EXPECT_NEAR(video.starts[0].position, 0.0, 1e-9);
+}
+
+TEST_F(PhTimelineLeadTest, WhatDriftsIsMadeUpForWithoutABreak) {
+  begin(withVideo());
+  // The other's clock is a thousandth faster, and what is heard of it wavers.
+  const auto there = [](double at) { return (at - 10.0) * 1.001; };
+  double worst = 0.0;
+  for (int i = 0; i < 60 * 40; ++i) {
+    const double at = 10.0 + i / 60.0;
+    lead = {PhPlaybackState::Playing, there(at) + (i % 3 - 1) * 0.004, at, 1.0,
+            false};
+    look(at);
+    if (i > 60)
+      worst = std::max(worst, std::abs(player.time() - there(at)));
+  }
+  EXPECT_LT(worst, 0.005);
+  EXPECT_EQ(video.starts.size(), 1u);
+  EXPECT_NEAR(video.nudged, 0.04, 0.005) << "and its players with it";
+}
+
+TEST_F(PhTimelineLeadTest, MarkersTakeItElsewhereOnlyOverThere) {
+  PhTimeline tl;
+  tl.setDuration(10.0);
+  auto hold = conducted("Hold", 1.0, 0.0);
+  hold.action = PhTimelineMarkerAction::Pause;
+  tl.addTrack(PhTimelineTrackKind::Marker).clips.push_back(hold);
+  begin(tl);
+  lead = {PhPlaybackState::Playing, 0.0, 10.0, 1.0, false};
+  look(10.0);
+  look(11.5);
+  EXPECT_TRUE(player.isPlaying());
+  EXPECT_NEAR(player.time(), 1.5, 1e-9);
+  EXPECT_EQ(player.lastMarker(), "Hold") << "played through all the same";
+
+  // The other is gone: it goes on, and its markers are its own again.
+  lead.reset();
+  look(12.0);
+  EXPECT_TRUE(player.isPlaying());
+  EXPECT_NEAR(player.time(), 2.0, 1e-9);
+  player.seek(0.5);
+  look(12.0);
+  look(14.0);
+  EXPECT_FALSE(player.isPlaying());
+  EXPECT_NEAR(player.time(), 1.0, 1e-9);
+}
+
+TEST_F(PhTimelineLeadTest, RoundALoopTheyStayTogether) {
+  PhTimeline tl;
+  tl.setDuration(4.0);
+  begin(tl);
+  // Never wound back by whoever follows it.
+  for (int i = 0; i <= 600; ++i) {
+    const double at = 10.0 + i / 60.0;
+    lead = {PhPlaybackState::Playing, std::fmod(at - 10.0, 4.0), at, 1.0, true};
+    look(at);
+    ASSERT_NEAR(std::remainder(player.time() - (at - 10.0), 4.0), 0.0, 1e-6)
+        << at;
+  }
+  EXPECT_TRUE(player.loop());
+  // Told as it goes on, not as a jump each time round.
+  EXPECT_NEAR(player.leads().time, 10.0, 1e-6);
+}
+
+TEST_F(PhTimelineLeadTest, ItsEndIsTheEndOfBoth) {
+  PhTimeline tl;
+  tl.setDuration(2.0);
+  begin(tl);
+  lead = {PhPlaybackState::Playing, 0.0, 10.0, 1.0, false};
+  look(10.0);
+  look(11.98);
+  lead = {PhPlaybackState::Ended, 2.0, 11.98, 1.0, false};
+  look(11.985);
+  EXPECT_TRUE(player.isPlaying()) << "a moment short of it";
+  look(12.01);
+  EXPECT_EQ(player.playbackState(), PhPlaybackState::Ended);
+  look(12.5);
+  EXPECT_EQ(player.playbackState(), PhPlaybackState::Ended);
 }
 
 // ── Markers ────────────────────────────────────────────────────────────────

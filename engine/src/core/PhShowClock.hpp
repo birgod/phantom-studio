@@ -40,6 +40,21 @@ public:
   using Content = std::function<std::optional<double>(int64_t showNs)>;
   static void shareContent(Content content);
 
+  // While a scene starts: how long the same one has run already on the machine
+  // this one follows, for what counts from its beginning (a Time node). Nothing
+  // on any other thread, and at any other time.
+  static double headStart();
+  class PH_API HeadStart {
+  public:
+    explicit HeadStart(double seconds);
+    ~HeadStart();
+    HeadStart(const HeadStart &) = delete;
+    HeadStart &operator=(const HeadStart &) = delete;
+
+  private:
+    double _before;
+  };
+
   // How far ahead to say when something starts, so that everyone hears of it
   // in time. Driven, everyone has: nothing.
   static double lead(double seconds) { return isDriven() ? 0.0 : seconds; }

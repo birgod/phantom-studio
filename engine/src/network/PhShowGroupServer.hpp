@@ -10,7 +10,9 @@
 
 // This machine's place among those that play one show, as its settings
 // (PhShowGroupSettings) or its launch (PhEngineConfig) say. While it follows,
-// the scenes' contents count from the leader's moment (PhShowClock).
+// the scenes' contents count from the leader's moment (PhShowClock), and its
+// scenes play as the leader's do: they are opened, started and stopped here,
+// and what plays in them goes with it by itself (PhShowPlaying).
 class PH_API PhShowGroupServer : public PhSubsystem {
 public:
   PhShowGroupServer();
@@ -29,6 +31,15 @@ public:
   std::vector<PhShowMachine> machines() const;
   // Null while it is in none.
   std::shared_ptr<PhShowGroup> group() const;
+
+  // What one of the open scenes is called among the machines: its asset, as
+  // the project names it, wherever each of them has the project. Key 0 for one
+  // that takes no part.
+  struct Place {
+    uint64_t key = 0;
+    std::string path;
+  };
+  Place placeOf(const std::string &sceneId) const;
 
 private:
   struct Impl;

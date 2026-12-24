@@ -67,6 +67,8 @@
 #include <ai/PhMcpServer.hpp>
 #include <audio/plugin/PhAudioPluginLooker.hpp>
 #include <core/PhLog.hpp>
+#include <network/PhShowGroup.hpp>
+#include <network/PhShowGroupServer.hpp>
 #include <os/PhFilePath.hpp>
 #include <os/PhProcess.hpp>
 #include <output/PhMovieRender.hpp>
@@ -506,7 +508,11 @@ int main(int argc, char *argv[]) {
           PH_LOG_ERROR("PhantomRuntime: the scene '{}' did not open", path);
       }
     }
-    if (running == 0) {
+    // One that follows plays what its leader does, which may be nothing yet.
+    const auto *show = engine.findSubsystem<PhShowGroupServer>();
+    const auto group = show ? show->group() : nullptr;
+    const bool follows = group && !group->leads();
+    if (running == 0 && !follows) {
       PH_LOG_ERROR(
           "PhantomRuntime: nothing to run. Name the scenes the project opens "
           "at launch (Settings > Startup > Scenes, or Window > Scenes > Open "

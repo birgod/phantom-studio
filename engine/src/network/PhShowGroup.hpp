@@ -1,5 +1,6 @@
 #pragma once
 
+#include "network/PhShowPlayback.hpp"
 #include "reflection/PhApi.hpp"
 
 #include <cstdint>
@@ -22,6 +23,10 @@
 // all. Every packet is signed with the group's passphrase: a machine without it
 // is neither answered nor believed. What is in them can be read by all the
 // network, though, so nothing secret is.
+//
+// What plays the leader tells of itself: at once when it changes, a few times
+// over as a packet may be lost, and some times a second all the while, for one
+// that has only just come.
 
 enum class PhShowRole : uint8_t { Off, Leader, Follower };
 
@@ -92,6 +97,7 @@ public:
   PhShowGroup &operator=(const PhShowGroup &) = delete;
 
   // All of these from any thread.
+  bool leads() const;
   PhShowGroupState state() const;
   // What keeps it from working, or what a person should look into.
   std::string problem() const;
@@ -107,6 +113,14 @@ public:
   // Since the leader's contents began: the same on every machine at the same
   // moment. Nothing while its clock is not known.
   std::optional<double> contentSeconds(int64_t hereNs) const;
+
+  // The leader: how one of its scenes plays now. Told as often as it is known;
+  // the group sends what is worth it. One that is `Closed` is forgotten.
+  void publish(const PhShowScene &scene);
+  // A follower: what its leader last said of its scenes, of each and of one.
+  // None once it has been gone for a while: what plays then goes on by itself.
+  std::vector<PhShowScene> scenes() const;
+  std::optional<PhShowScene> scene(uint64_t key) const;
 
 private:
   struct Impl;

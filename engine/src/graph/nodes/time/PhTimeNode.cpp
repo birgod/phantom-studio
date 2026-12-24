@@ -1,5 +1,6 @@
 #include "graph/nodes/time/PhTimeNode.hpp"
 
+#include "core/PhShowClock.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "reflection/PhReflection.hpp"
 
@@ -17,7 +18,7 @@ PhTimeNode::~PhTimeNode() = default;
 
 double PhTimeNode::time() const { return _impl->time; }
 
-void PhTimeNode::onStart() { _impl->time = 0.0; }
+void PhTimeNode::onStart() { _impl->time = PhShowClock::headStart(); }
 
 void PhTimeNode::onUpdate(double deltaTime) { _impl->time += deltaTime; }
 

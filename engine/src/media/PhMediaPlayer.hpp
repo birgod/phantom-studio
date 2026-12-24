@@ -101,6 +101,8 @@ public:
   // Anchors the picture and the sound to the mix clock: both follow it from
   // then on, rather than the movie's own sound or the wall.
   void playAt(double mixTime, double position) override;
+  // Once playAt() has anchored it.
+  void nudge(double seconds) override;
 
   // Authoring: start playing as soon as the player opens.
   void setAutoPlay(bool autoPlay);

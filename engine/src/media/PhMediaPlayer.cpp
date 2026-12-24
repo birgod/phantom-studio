@@ -230,6 +230,10 @@ public:
     _anchored.store(true);
     _playing.store(true);
   }
+  // The next block is taken from where the anchor then says.
+  void nudge(double seconds) {
+    _anchorPosition.store(_anchorPosition.load() + seconds);
+  }
 
 private:
   // Whether the ring has the whole of the next block of `frames`, with what
@@ -821,6 +825,15 @@ void PhMediaPlayer::playAt(double mixTime, double position) {
   if (_impl->soundSource)
     _impl->soundSource->startAt(
         std::llround(mixTime * _impl->server->sampleRate()), position);
+}
+
+void PhMediaPlayer::nudge(double seconds) {
+  if (!_impl->anchored.load())
+    return;
+  // Only commands write it, and they come from one thread at a time.
+  _impl->anchorPosition.store(_impl->anchorPosition.load() + seconds);
+  if (_impl->soundSource)
+    _impl->soundSource->nudge(seconds);
 }
 
 PhPlaybackState PhMediaPlayer::playbackState() const {

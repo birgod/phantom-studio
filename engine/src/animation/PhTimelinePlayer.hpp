@@ -3,6 +3,7 @@
 #include "animation/PhAnimationBinding.hpp"
 #include "animation/PhTimeline.hpp"
 #include "animation/PhTimelineTake.hpp"
+#include "core/PhDrift.hpp"
 #include "core/PhTransport.hpp"
 #include "reflection/PhApi.hpp"
 
@@ -129,6 +130,26 @@ public:
   // What the chase is doing, for a status line.
   const std::string &chaseStatus() const { return _chaseStatus; }
 
+  // The same timeline where it is played first, on another machine: this one is
+  // where that one is. What is a little off is made up for without a break. A
+  // chase of its own waits meanwhile, and markers that stop it or take it
+  // elsewhere do so over there.
+  struct Lead {
+    PhPlaybackState state = PhPlaybackState::Stopped;
+    double time = 0.0;  // at the moment `clock`; negative before it begins
+    double clock = 0.0; // the player's own
+    double speed = 1.0;
+    bool loop = false;
+  };
+  // Null, or nothing of it: it is its own again, and goes on.
+  using LeadSource = std::function<std::optional<Lead>()>;
+  void setLead(LeadSource lead);
+  bool isLed() const { return _isLed; }
+  // Where it is itself, for the others to follow.
+  Lead leads() const;
+  // Told of every player it plays, those of timelines it plays among them.
+  void eachPlayer(const std::function<void(const PhTransport &)> &told) const;
+
   // Markers fired after `sequence` (0: every one still kept), oldest first.
   std::vector<Marker> markersSince(uint64_t sequence) const;
   uint64_t markerSequence() const { return _markerSequence; }
@@ -206,6 +227,7 @@ public:
   void cue(double position) override;
   bool isCued() const override;
   void playAt(double mixTime, double position) override;
+  void nudge(double seconds) override;
 
 private:
   // Ensure a "active" binding exists per object referenced by Activation
@@ -241,6 +263,7 @@ private:
   void joinNewcomers(const std::map<std::string, PhTransport *> &previous);
   void pauseAll();
   void chase(double clock);
+  void follow(const Lead &lead, double clock);
   bool isBusy(const std::string &reference) const;
 
   // Starts `clip` at `position` of what it plays on the moment `clock`.
@@ -348,6 +371,10 @@ private:
   std::vector<std::string> _engaged; // references playing a clip
 
   ChaseSource _chase;
+  LeadSource _lead;
+  bool _isLed = false; // by it, as of the last look
+  double _ledAt = 0.0;
+  PhDrift _drift;
   double _chaseTolerance = 0.1;
   std::string _chaseStatus;
 

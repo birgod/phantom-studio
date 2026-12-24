@@ -42,6 +42,7 @@
 #include "scene/PhSceneBoard.hpp"
 #include "scene/PhSceneObjectDirectory.hpp"
 #include "scene/PhSceneServer.hpp"
+#include "scene/PhShowPlaying.hpp"
 #include "scene/composite/PhLayer.hpp"
 #include "scene/composite/PhSceneComposite.hpp"
 #include "scene/composite/PhSceneCompositeRenderer.hpp"
@@ -330,6 +331,7 @@ struct PhSceneRuntime::Impl {
   // of scene play state, so an opened-but-stopped scene still renders and
   // processes editor work.
   std::shared_ptr<PhScene> scene;
+  PhShowPlaying show; // with the other machines of it
   PhEventQueue eventQueue;
   std::mutex taskMutex;
   std::vector<QueuedTask> pendingTasks;
@@ -990,9 +992,11 @@ void PhSceneRuntime::applyControl(Control control) {
   switch (control) {
   case Control::Start:
     // Only a cold start defines the baseline; resuming from pause keeps it.
-    if (_impl->scene->sceneState() == PhScene::SceneState::Stopped)
+    if (_impl->scene->sceneState() == PhScene::SceneState::Stopped) {
       capturePlayBaseline();
-    _impl->scene->start();
+      const PhShowClock::HeadStart ahead(_impl->show.begin(*_impl->scene));
+      _impl->scene->start();
+    }
     break;
   case Control::Stop:
     if (_impl->scene->sceneState() != PhScene::SceneState::Stopped)
@@ -1365,10 +1369,16 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
   // have changed it this step (tasks/events).
   const bool continuousRendering = running || _impl->scene->hasLiveContent();
   const bool sceneMaybeDirty = continuousRendering || tasksRan || eventsRan;
+  if (!driven)
+    _impl->show.look(*_impl->scene);
   if (!running) {
     _impl->tickAccumulator = 0.0;
     _impl->bodyInterp.clear(); // no stale blend targets while stopped/paused
   } else if (advanceSimulation) {
+    if (!driven) {
+      frameTime = _impl->show.step(frameTime);
+      _impl->show.follow(*_impl->scene);
+    }
     // Drive the physics once per rendered frame, sized to the frame's actual
     // elapsed wall time (not the target rate): a scene that renders at its
     // resolvedFps advances by ~1/fps either way, but a scene too heavy to hit
@@ -1419,6 +1429,9 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
       scene3d->setBodyWorldPoses(std::move(presentationPoses));
     }
   }
+
+  if (!driven)
+    _impl->show.lead(*_impl->scene);
 
   std::vector<PhSceneRenderRequest> requests;
   {

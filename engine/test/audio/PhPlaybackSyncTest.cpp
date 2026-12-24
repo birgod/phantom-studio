@@ -115,6 +115,31 @@ TEST_F(PhPlaybackSyncTest, TheMixClockCountsWhatWasRendered) {
   EXPECT_LE(now, static_cast<double>(before + 2 * kBlock) / rate);
 }
 
+// What keeps with a clock elsewhere is moved a few samples: the sound goes on
+// from there, with nothing left out but those.
+TEST_F(PhPlaybackSyncTest, ANudgedClipGoesOnAFewSamplesFurther) {
+  PhAudioPlayer player;
+  player.setClip(rampClip(rate));
+  player.open();
+  player.playAt(static_cast<double>(server->mixFrame()) / rate, 0.0);
+  pump();
+  pump();
+  player.nudge(5.0 / rate);
+  pump();
+  pump();
+  ASSERT_EQ(played.size(), 4u * kBlock);
+  int moved = 0;
+  for (size_t i = 1; i < played.size(); ++i) {
+    const double by = (played[i].second - played[i - 1].second) * rate;
+    if (by < 1.5)
+      continue;
+    ++moved;
+    EXPECT_NEAR(by, 6.0, 0.05);
+    EXPECT_EQ(i, 2u * kBlock);
+  }
+  EXPECT_EQ(moved, 1);
+}
+
 // Two clips told in different blocks, given one frame, are heard from that
 // frame -- not from the block either was told in.
 TEST_F(PhPlaybackSyncTest, TwoClipsToldInDifferentBlocksStartOnOneSample) {

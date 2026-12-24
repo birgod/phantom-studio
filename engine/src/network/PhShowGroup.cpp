@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <bit>
 #include <chrono>
+#include <cmath>
 #include <cstring>
 #include <format>
 #include <map>
@@ -45,9 +46,21 @@ constexpr size_t kMostMachines = 256;
 constexpr size_t kLongestText = 96;
 constexpr size_t kSignature = 16;
 constexpr size_t kMostPacket = 1200;
+constexpr size_t kLongestPath = 512;
+constexpr size_t kMostScenes = 256;
+constexpr size_t kMostHeads = 1024; // of one scene
+
+// What plays: anew when nothing of it changed, again after a change, and how
+// soon it is gone when it is not said any more.
+constexpr int64_t kPlaysNs = 250 * kMsNs;
+constexpr int64_t kAgainNs[] = {20 * kMsNs, 60 * kMsNs};
+constexpr int64_t kUnsaidNs = 2 * kSecondNs;
+// A playhead this far from where it was to be has been moved. Sound is told by
+// the block, so it wavers by one.
+constexpr double kMovedBy = 0.04;
 
 constexpr std::string_view kMagic = "PhSG\1";
-enum class Kind : uint8_t { Ask = 1, Answer = 2, Lead = 3 };
+enum class Kind : uint8_t { Ask = 1, Answer = 2, Lead = 3, Play = 4 };
 
 // Kept to one organisation (RFC 2365), and picked by nobody else we know of.
 PhIpAddress group() { return *PhIpAddress::fromString("239.255.80.72"); }
@@ -67,12 +80,20 @@ public:
   template <typename T> Writer &number(T value) {
     if constexpr (std::is_same_v<T, float>)
       return number(std::bit_cast<uint32_t>(value));
+    else if constexpr (std::is_same_v<T, double>)
+      return number(std::bit_cast<uint64_t>(value));
     else {
       auto bits = static_cast<uint64_t>(value);
       for (size_t i = 0; i < sizeof(T); ++i, bits >>= 8)
         _bytes += static_cast<char>(bits & 0xFF);
       return *this;
     }
+  }
+  // Never cut short, as a name may be: it would be another.
+  Writer &path(std::string_view path) {
+    number(static_cast<uint16_t>(path.size()));
+    _bytes += path;
+    return *this;
   }
   Writer &text(std::string_view text) {
     // Not in the middle of a character.
@@ -84,6 +105,7 @@ public:
     _bytes += text.substr(0, size);
     return *this;
   }
+  size_t size() const { return _bytes.size(); }
   std::string sign(const std::string &key) {
     _bytes +=
         phHmac(PhHmacAlgorithm::Sha256, key, _bytes).substr(0, kSignature);
@@ -100,6 +122,8 @@ public:
   template <typename T> T number() {
     if constexpr (std::is_same_v<T, float>)
       return std::bit_cast<float>(number<uint32_t>());
+    else if constexpr (std::is_same_v<T, double>)
+      return std::bit_cast<double>(number<uint64_t>());
     else {
       if (_rest.size() < sizeof(T)) {
         _isWhole = false;
@@ -114,8 +138,12 @@ public:
       return static_cast<T>(bits);
     }
   }
-  std::string text() {
-    const size_t size = number<uint8_t>();
+  std::string text() { return taken(number<uint8_t>()); }
+  std::string path() { return taken(number<uint16_t>()); }
+  bool isWhole() const { return _isWhole; }
+
+private:
+  std::string taken(size_t size) {
     if (_rest.size() < size) {
       _isWhole = false;
       return {};
@@ -124,9 +152,7 @@ public:
     _rest.remove_prefix(size);
     return text;
   }
-  bool isWhole() const { return _isWhole; }
 
-private:
   std::string_view _rest;
   bool _isWhole = true;
 };
@@ -150,6 +176,52 @@ PhShowCondition conditionFrom(Reader &reader) {
   condition.isLate = reader.number<uint8_t>() != 0;
   condition.dropped = reader.number<uint64_t>();
   return condition;
+}
+
+constexpr uint8_t kLoops = 0x10;
+constexpr uint8_t kConducted = 0x20;
+constexpr size_t kHeadSize = 8 + 1 + 4 + 8 + 8;
+
+void write(Writer &packet, const PhShowPlayhead &head) {
+  packet.number(head.key)
+      .number(static_cast<uint8_t>(static_cast<uint8_t>(head.state) |
+                                   (head.loop ? kLoops : 0) |
+                                   (head.isConducted ? kConducted : 0)))
+      .number(head.rate)
+      .number(head.atNs)
+      .number(head.position);
+}
+std::optional<PhShowPlayhead> headFrom(Reader &reader) {
+  PhShowPlayhead head;
+  head.key = reader.number<uint64_t>();
+  const auto how = reader.number<uint8_t>();
+  head.loop = (how & kLoops) != 0;
+  head.isConducted = (how & kConducted) != 0;
+  head.state = static_cast<PhPlaybackState>(how & 0x0F);
+  head.rate = reader.number<float>();
+  head.atNs = reader.number<int64_t>();
+  head.position = reader.number<double>();
+  if (!reader.isWhole() || head.state > PhPlaybackState::Ended ||
+      !std::isfinite(head.rate) || !std::isfinite(head.position))
+    return std::nullopt;
+  return head;
+}
+
+// Whether `now` is what `before` was to become.
+bool goesOn(const PhShowPlayhead &before, const PhShowPlayhead &now) {
+  return before.key == now.key && before.state == now.state &&
+         before.isConducted == now.isConducted && before.loop == now.loop &&
+         before.rate == now.rate &&
+         (now.isConducted ||
+          std::abs(before.positionAt(now.atNs) - now.position) < kMovedBy);
+}
+bool goesOn(const PhShowScene &before, const PhShowScene &now) {
+  return before.state == now.state && before.run == now.run &&
+         std::ranges::equal(
+             before.heads, now.heads,
+             [](const PhShowPlayhead &a, const PhShowPlayhead &b) {
+               return goesOn(a, b);
+             });
 }
 
 bool isOurs(std::string_view packet) {
@@ -195,6 +267,19 @@ struct PhShowGroup::Impl {
   PhClockFollower clock;
   int64_t leaderOriginNs = 0;
 
+  // The leader's scenes: its own to tell, or as it told them.
+  struct Playing {
+    PhShowScene scene;
+    PhShowScene said;      // when it last went out
+    bool isChanged = true; // since
+    size_t again = 0;      // how often it was said since it changed
+    int64_t nextNs = 0;    // when it is to be said again
+    uint32_t number = 0;   // of what was last heard
+    int64_t heardNs = 0;   // and when
+    std::map<uint64_t, std::pair<PhShowPlayhead, int64_t>> heads;
+  };
+  std::map<uint64_t, Playing> playing; // by the scenes' keys
+
   // The thread's own.
   PhUdpSocket socket;
   std::vector<PhIpAddress> networks;
@@ -204,6 +289,7 @@ struct PhShowGroup::Impl {
   std::map<uint32_t, int64_t> asked; // questions on their way, and when
   uint64_t leaderId = 0;
   int quick = 0;
+  uint32_t said = 0; // what plays, how many times
 
   int64_t now() const {
     return options.clock ? options.clock() : PhHostClock::now();
@@ -233,6 +319,9 @@ struct PhShowGroup::Impl {
   void answer(Reader &reader, const PhEndpoint &from, int64_t gotNs);
   void learn(Reader &reader, const PhEndpoint &from, int64_t gotNs);
   void keepLists();
+  void tellWhatPlays();
+  void hearWhatPlays(Reader &reader, int64_t gotNs);
+  PhShowScene known(const Playing &one, int64_t hereNs) const;
 };
 
 bool PhShowGroup::Impl::open() {
@@ -341,6 +430,10 @@ void PhShowGroup::Impl::hear(std::string_view packet, const PhEndpoint &from,
     if (!leads())
       learn(reader, from, gotNs);
     break;
+  case Kind::Play:
+    if (!leads())
+      hearWhatPlays(reader, gotNs);
+    break;
   case Kind::Lead: {
     const auto other = reader.number<uint64_t>();
     const std::string name = reader.text();
@@ -423,6 +516,7 @@ void PhShowGroup::Impl::learn(Reader &reader, const PhEndpoint &from,
     }
     // Another clock altogether.
     others.clear();
+    playing.clear();
     clock.reset();
     leaderId = leader.id;
     quick = kQuickQuestions;
@@ -438,6 +532,109 @@ void PhShowGroup::Impl::learn(Reader &reader, const PhEndpoint &from,
   leader.clockMs = 0.0;
   others[leader.id] = {leader, from, number, gotNs};
   state = PhShowGroupState::Following;
+}
+
+void PhShowGroup::Impl::tellWhatPlays() {
+  std::vector<PhEndpoint> to;
+  std::vector<std::string> packets;
+  {
+    std::lock_guard lock(mutex);
+    const int64_t here = now();
+    for (const auto &[id, other] : others)
+      if (other.machine.isPresent)
+        to.push_back(other.at);
+    for (auto each = playing.begin(); each != playing.end();) {
+      Playing &one = each->second;
+      if (std::exchange(one.isChanged, false)) {
+        one.again = 0;
+        one.nextNs = here;
+      }
+      if (here < one.nextNs) {
+        ++each;
+        continue;
+      }
+      one.nextNs =
+          here +
+          (one.again < std::size(kAgainNs) ? kAgainNs[one.again++] : kPlaysNs);
+      one.said = one.scene;
+      const PhShowScene &scene = one.scene;
+      // As many at a time as go into one packet, each of which stands alone.
+      size_t next = 0;
+      do {
+        Writer packet(Kind::Play);
+        packet.number(id).number(++said).path(scene.path);
+        packet.number(static_cast<uint8_t>(scene.state)).number(scene.run);
+        packet.number(scene.atNs).number(scene.age);
+        const size_t room =
+            (kMostPacket - kSignature - 1 - packet.size()) / kHeadSize;
+        const size_t count = std::min(room, scene.heads.size() - next);
+        packet.number(static_cast<uint8_t>(count));
+        for (const size_t end = next + count; next < end; ++next)
+          write(packet, scene.heads[next]);
+        packets.push_back(packet.sign(this->key));
+      } while (next < scene.heads.size());
+      // Said for the last time.
+      if (scene.state == PhShowScene::State::Closed &&
+          one.again >= std::size(kAgainNs))
+        each = playing.erase(each);
+      else
+        ++each;
+    }
+  }
+  for (const std::string &packet : packets)
+    for (const PhEndpoint &one : to)
+      socket.sendTo(packet.data(), packet.size(), one);
+}
+
+void PhShowGroup::Impl::hearWhatPlays(Reader &reader, int64_t gotNs) {
+  const auto from = reader.number<uint64_t>();
+  const auto number = reader.number<uint32_t>();
+  PhShowScene scene;
+  scene.path = reader.path();
+  scene.key = phShowKey(scene.path);
+  const auto state = reader.number<uint8_t>();
+  scene.run = reader.number<uint64_t>();
+  scene.atNs = reader.number<int64_t>();
+  scene.age = reader.number<double>();
+  for (size_t left = reader.number<uint8_t>(); left > 0; --left) {
+    const auto head = headFrom(reader);
+    if (!head)
+      return;
+    scene.heads.push_back(*head);
+  }
+  if (!reader.isWhole() || !std::isfinite(scene.age) ||
+      state > static_cast<uint8_t>(PhShowScene::State::Closed))
+    return;
+  scene.state = static_cast<PhShowScene::State>(state);
+
+  std::lock_guard lock(mutex);
+  if (this->state != PhShowGroupState::Following || from != leaderId)
+    return;
+  if (!playing.contains(scene.key) && playing.size() >= kMostScenes)
+    return;
+  Playing &one = playing[scene.key];
+  // Packets may overtake each other, and somebody may have kept one.
+  if (one.heardNs != 0 && static_cast<int32_t>(number - one.number) <= 0)
+    return;
+  one.number = number;
+  one.heardNs = gotNs;
+  if (one.scene.run != scene.run)
+    one.heads.clear();
+  for (const PhShowPlayhead &head : scene.heads)
+    if (one.heads.size() < kMostHeads || one.heads.contains(head.key))
+      one.heads[head.key] = {head, gotNs};
+  scene.heads.clear();
+  one.scene = std::move(scene);
+}
+
+// As it was last told, with the players it was not told of any more left out.
+PhShowScene PhShowGroup::Impl::known(const Playing &one, int64_t hereNs) const {
+  PhShowScene scene = one.scene;
+  scene.heads.reserve(one.heads.size());
+  for (const auto &[key, head] : one.heads)
+    if (hereNs - head.second <= kUnsaidNs)
+      scene.heads.push_back(head.first);
+  return scene;
 }
 
 void PhShowGroup::Impl::keepLists() {
@@ -459,10 +656,15 @@ void PhShowGroup::Impl::keepLists() {
   } else if (state == PhShowGroupState::Following &&
              here - others[leaderId].heardNs > kGoneNs) {
     state = PhShowGroupState::Alone;
+    playing.clear();
     PH_LOG_WARN("Show Group: nothing is heard from '{}' any more; going on "
                 "alone",
                 others[leaderId].machine.name);
   }
+  if (!leads())
+    std::erase_if(playing, [&](const auto &one) {
+      return here - one.second.heardNs > kUnsaidNs;
+    });
 }
 
 void PhShowGroup::Impl::run(std::stop_token stop) {
@@ -508,8 +710,11 @@ void PhShowGroup::Impl::run(std::stop_token stop) {
                                                   : kSteadyNs);
       }
     }
+    if (leads())
+      tellWhatPlays();
+    // What starts to play is not kept waiting: a leader looks often.
     const auto wait = std::chrono::milliseconds(
-        std::clamp<int64_t>((next - now()) / kMsNs, 1, 50));
+        std::clamp<int64_t>((next - now()) / kMsNs, 1, leads() ? 4 : 50));
     if (!socket.waitReadable(wait))
       continue;
     PhEndpoint from;
@@ -552,6 +757,8 @@ PhShowGroup::~PhShowGroup() {
     _impl->thread.join();
   }
 }
+
+bool PhShowGroup::leads() const { return _impl->leads(); }
 
 PhShowGroupState PhShowGroup::state() const {
   std::lock_guard lock(_impl->mutex);
@@ -637,4 +844,43 @@ std::optional<double> PhShowGroup::contentSeconds(int64_t hereNs) const {
   const int64_t there =
       _impl->clock.isKnown() ? _impl->clock.there(hereNs) : hereNs;
   return static_cast<double>(there - _impl->leaderOriginNs) * 1e-9;
+}
+
+void PhShowGroup::publish(const PhShowScene &scene) {
+  if (!_impl->leads() || scene.path.size() > kLongestPath)
+    return;
+  std::lock_guard lock(_impl->mutex);
+  const auto found = _impl->playing.find(scene.key);
+  if (found == _impl->playing.end()) {
+    if (scene.state != PhShowScene::State::Closed &&
+        _impl->playing.size() < kMostScenes)
+      _impl->playing[scene.key].scene = scene;
+    return;
+  }
+  Impl::Playing &one = found->second;
+  one.scene = scene;
+  if (one.scene.heads.size() > kMostHeads)
+    one.scene.heads.resize(kMostHeads);
+  one.isChanged = one.isChanged || !goesOn(one.said, one.scene);
+}
+
+std::vector<PhShowScene> PhShowGroup::scenes() const {
+  std::vector<PhShowScene> all;
+  if (_impl->leads())
+    return all;
+  std::lock_guard lock(_impl->mutex);
+  const int64_t here = _impl->now();
+  for (const auto &[key, one] : _impl->playing)
+    all.push_back(_impl->known(one, here));
+  return all;
+}
+
+std::optional<PhShowScene> PhShowGroup::scene(uint64_t key) const {
+  if (_impl->leads())
+    return std::nullopt;
+  std::lock_guard lock(_impl->mutex);
+  const auto found = _impl->playing.find(key);
+  if (found == _impl->playing.end())
+    return std::nullopt;
+  return _impl->known(found->second, _impl->now());
 }

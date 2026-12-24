@@ -1,5 +1,6 @@
 #include "graph/nodes/math/PhNoiseNode.hpp"
 
+#include "core/PhShowClock.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "graph/PhNumericValue.hpp"
 #include "math/PhNoise.hpp"
@@ -136,7 +137,7 @@ void PhNoiseNode::process() {
 
 void PhNoiseNode::onStart() {
   _impl->gone = 0.0;
-  _impl->due = 0.0;
+  _impl->due = PhShowClock::headStart();
   _impl->seenReset = findInput("reset")->revision();
 }
 

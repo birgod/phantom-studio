@@ -277,4 +277,97 @@ TEST_F(PhShowGroupTest, ANetworkThatHoldsPacketsUpDoesNotShakeTheClock) {
   RecordProperty("worstUs", std::to_string(worst * 1e3));
 }
 
+PhShowScene sceneOf(const std::string &path, int64_t atNs, size_t players) {
+  PhShowScene scene;
+  scene.path = path;
+  scene.key = phShowKey(path);
+  scene.state = PhShowScene::State::Running;
+  scene.run = 7;
+  scene.atNs = atNs;
+  scene.age = 12.5;
+  for (size_t i = 0; i < players; ++i)
+    scene.heads.push_back({phShowKey(std::to_string(i)),
+                           PhPlaybackState::Playing, false, true, 1.0f, atNs,
+                           static_cast<double>(i)});
+  return scene;
+}
+
+TEST_F(PhShowGroupTest, WhatTheLeaderPlaysIsKnownToAll) {
+  const auto leads = clockOf(5'000 * kSecond);
+  auto leader = make(PhShowRole::Leader, "Stage", leads);
+  auto left = make(PhShowRole::Follower, "Left", clockOf(-9 * kSecond));
+  ASSERT_TRUE(waitFor([&] { return left->state() == State::Following; }));
+  EXPECT_TRUE(left->scenes().empty());
+
+  // More than go into one packet.
+  PhShowScene scene = sceneOf("assets://舞台.asset", leads(), 100);
+  leader->publish(scene);
+  ASSERT_TRUE(waitFor([&] {
+    const auto heard = left->scene(scene.key);
+    return heard && heard->heads.size() == 100;
+  }));
+  auto heard = *left->scene(scene.key);
+  EXPECT_EQ(heard.path, scene.path);
+  EXPECT_EQ(heard.state, PhShowScene::State::Running);
+  EXPECT_EQ(heard.run, 7u);
+  EXPECT_DOUBLE_EQ(heard.age, 12.5);
+  for (const PhShowPlayhead &head : scene.heads) {
+    const auto found =
+        std::ranges::find(heard.heads, head.key, &PhShowPlayhead::key);
+    ASSERT_NE(found, heard.heads.end());
+    EXPECT_EQ(found->state, PhPlaybackState::Playing);
+    EXPECT_TRUE(found->loop);
+    EXPECT_FALSE(found->isConducted);
+    EXPECT_DOUBLE_EQ(found->positionAt(head.atNs + kSecond),
+                     head.position + 1.0);
+  }
+
+  // One that comes later hears of it as well.
+  auto right = make(PhShowRole::Follower, "Right");
+  EXPECT_TRUE(waitFor([&] {
+    const auto known = right->scene(scene.key);
+    return known && known->heads.size() == 100;
+  }));
+
+  // A change is there at once, not with the next repeat.
+  double worst = 0.0;
+  for (int i = 1; i <= 8; ++i) {
+    std::this_thread::sleep_for(100ms);
+    scene.heads[0].position = 1000.0 * i;
+    scene.heads[0].atNs = leads();
+    const auto start = std::chrono::steady_clock::now();
+    leader->publish(scene);
+    ASSERT_TRUE(waitFor([&] {
+      for (const PhShowPlayhead &head : left->scene(scene.key)->heads)
+        if (head.key == scene.heads[0].key)
+          return head.position == 1000.0 * i;
+      return false;
+    }));
+    worst = std::max(worst, std::chrono::duration<double, std::milli>(
+                                std::chrono::steady_clock::now() - start)
+                                .count());
+  }
+  EXPECT_LT(worst, 50.0) << "ms";
+  RecordProperty("worstMs", std::to_string(worst));
+
+  scene.state = PhShowScene::State::Closed;
+  scene.heads.clear();
+  leader->publish(scene);
+  EXPECT_TRUE(waitFor([&] {
+    const auto known = left->scene(scene.key);
+    return known && known->state == PhShowScene::State::Closed;
+  }));
+  EXPECT_TRUE(waitFor([&] { return left->scenes().empty(); }));
+}
+
+TEST_F(PhShowGroupTest, WithoutItsLeaderNothingIsSaidToPlay) {
+  auto leader = make(PhShowRole::Leader, "Stage");
+  auto left = make(PhShowRole::Follower, "Left");
+  ASSERT_TRUE(waitFor([&] { return left->state() == State::Following; }));
+  leader->publish(sceneOf("assets://Show.asset", PhHostClock::now(), 3));
+  ASSERT_TRUE(waitFor([&] { return left->scenes().size() == 1; }));
+  leader.reset();
+  EXPECT_TRUE(waitFor([&] { return left->scenes().empty(); }));
+}
+
 } // namespace

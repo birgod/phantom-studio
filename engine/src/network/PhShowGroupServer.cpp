@@ -1,19 +1,25 @@
 #include "network/PhShowGroupServer.hpp"
 
 #include "PhEngine.hpp"
+#include "asset/PhAssetServer.hpp"
+#include "core/PhLog.hpp"
 #include "core/PhShowClock.hpp"
 #include "core/PhVersion.hpp"
 #include "network/PhShowGroupSettings.hpp"
+#include "os/PhFilePath.hpp"
 #include "output/PhOutputServer.hpp"
 #include "reflection/PhReflection.hpp"
+#include "scene/PhSceneRuntime.hpp"
 #include "scene/PhSceneServer.hpp"
 #include "settings/PhCredentialSettings.hpp"
 #include "settings/PhSettingsMeta.hpp"
 #include "settings/PhSettingsServer.hpp"
 #include "PhProject.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <format>
+#include <map>
 #include <mutex>
 #include <utility>
 
@@ -41,6 +47,14 @@ PhShowGroup::Options wanted() {
   if (options.role != PhShowRole::Off)
     options.passphrase = phSecret(PhShowGroupSettings::kSecret).value_or("");
   return options;
+}
+
+// Where an asset the project names is on this machine, as scenes are opened.
+std::string pathHere(const std::string &named) {
+  std::string path =
+      PhFilePath::toUtf8(PhFilePath::resolve(named).lexically_normal());
+  std::replace(path.begin(), path.end(), '\\', '/');
+  return path;
 }
 
 bool isSame(const PhShowGroup::Options &a, const PhShowGroup::Options &b) {
@@ -91,6 +105,15 @@ struct PhShowGroupServer::Impl {
   std::shared_ptr<PhShowGroup> group;
   PhShowGroup::Options options;
   Clock::time_point nextLook{};
+  std::map<std::string, PhShowGroupServer::Place> places; // by scene ids
+
+  // The main thread's own.
+  std::map<uint64_t, uint64_t> runs; // of the leader's scenes, begun here
+  std::map<uint64_t, Clock::time_point> asked; // to be opened
+
+  void findPlaces(const std::vector<PhSceneInfo> &scenes);
+  void playAlong(const PhShowGroup &joined,
+                 const std::vector<PhSceneInfo> &scenes);
 
   void leave() {
     PhShowClock::shareContent({});
@@ -98,7 +121,10 @@ struct PhShowGroupServer::Impl {
     {
       std::lock_guard lock(mutex);
       before = std::exchange(group, nullptr);
+      places.clear();
     }
+    runs.clear();
+    asked.clear();
   }
 };
 
@@ -112,8 +138,87 @@ bool PhShowGroupServer::initialize() {
 
 void PhShowGroupServer::finalize() { _impl->leave(); }
 
+void PhShowGroupServer::Impl::findPlaces(
+    const std::vector<PhSceneInfo> &scenes) {
+  std::map<std::string, Place> now;
+  for (const PhSceneInfo &scene : scenes) {
+    const std::string path = PhFilePath::shorten(scene.name);
+    // One from outside the project is another on each machine.
+    if (scene.plays && PhFilePath::hasVirtualPrefix(path))
+      now[scene.id] = {phShowKey(path), path};
+  }
+  std::lock_guard lock(mutex);
+  places.swap(now);
+}
+
+// The scenes run, stand and start anew as the leader's do.
+void PhShowGroupServer::Impl::playAlong(
+    const PhShowGroup &joined, const std::vector<PhSceneInfo> &scenes) {
+  auto &server = PhEngine::instance().getSubsystem<PhSceneServer>();
+  using There = PhShowScene::State;
+  using Here = PhScene::SceneState;
+  const auto theirs = joined.scenes();
+  for (const PhShowScene &scene : theirs) {
+    const auto here = std::ranges::find_if(scenes, [&](const PhSceneInfo &one) {
+      const auto place = places.find(one.id);
+      return place != places.end() && place->second.key == scene.key;
+    });
+    const bool plays =
+        scene.state == There::Running || scene.state == There::Paused;
+    if (here == scenes.end()) {
+      const auto now = Clock::now();
+      if (!plays || (asked.contains(scene.key) && now < asked[scene.key]))
+        continue;
+      asked[scene.key] = now + std::chrono::seconds(10);
+      const std::string path = pathHere(scene.path);
+      if (PhEngine::instance().getSubsystem<PhAssetServer>().findByPath(path))
+        server.openSceneAssetInBackground(path);
+      else
+        PH_LOG_WARN("Show Group: the leader plays '{}', which this project "
+                    "does not have",
+                    scene.path);
+      continue;
+    }
+    if (!plays) {
+      if (here->state != Here::Stopped)
+        server.stopScene(here->id);
+      runs.erase(scene.key);
+      continue;
+    }
+    if (here->state != Here::Stopped && runs[scene.key] != scene.run)
+      server.stopScene(here->id);
+    if (here->state == Here::Stopped || runs[scene.key] != scene.run) {
+      if (auto runtime = server.findRuntimeForSceneId(here->id);
+          runtime && server.threadsScenes())
+        runtime->setThreaded(true);
+      server.startScene(here->id);
+      runs[scene.key] = scene.run;
+    } else if (here->state == Here::Paused && scene.state == There::Running) {
+      server.resumeScene(here->id);
+    } else if (here->state == Here::Running && scene.state == There::Paused) {
+      server.pauseScene(here->id);
+    }
+  }
+}
+
+PhShowGroupServer::Place
+PhShowGroupServer::placeOf(const std::string &sceneId) const {
+  std::lock_guard lock(_impl->mutex);
+  const auto found = _impl->places.find(sceneId);
+  return found == _impl->places.end() ? Place{} : found->second;
+}
+
 void PhShowGroupServer::update() {
-  // Nothing of it changes from one frame to the next.
+  if (const auto joined = group())
+    if (const auto *server =
+            PhEngine::instance().findSubsystem<PhSceneServer>()) {
+      const auto scenes = server->sceneInfos();
+      _impl->findPlaces(scenes);
+      if (!joined->leads())
+        _impl->playAlong(*joined, scenes);
+    }
+
+  // Nothing else of it changes from one frame to the next.
   const auto now = Clock::now();
   if (now < _impl->nextLook)
     return;

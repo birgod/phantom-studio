@@ -538,7 +538,7 @@ void PhTimelinePlayer::follow(double clock) {
 
 std::optional<PhTimelinePlayer::Turn>
 PhTimelinePlayer::nextTurn(double from, double to) const {
-  if (_chase || (_part && !_part->turns))
+  if (_chase || _isLed || (_part && !_part->turns))
     return std::nullopt;
   const double dur = duration();
   const double loopLength = _loop ? dur : 0.0;
@@ -813,7 +813,11 @@ void PhTimelinePlayer::evaluate(PhScene *scene) {
   // As things are before they move on.
   const Readings readings = readWatched();
   const double before = _time;
-  if (_chase)
+  const auto lead = _lead ? _lead() : std::nullopt;
+  _isLed = lead.has_value();
+  if (lead)
+    follow(*lead, clock);
+  else if (_chase)
     chase(clock);
   if (_starting) {
     const auto cued = [this] { return isCued(); };
@@ -968,6 +972,125 @@ void PhTimelinePlayer::chase(double clock) {
     drift = std::remainder(drift, dur);
   if (std::abs(drift) > _chaseTolerance)
     playAt(clock + lead, wrap(target + lead * c->speed));
+}
+
+// ── Following itself elsewhere ──────────────────────────────────────────────
+
+void PhTimelinePlayer::setLead(LeadSource lead) {
+  _lead = std::move(lead);
+  if (_lead)
+    return;
+  _isLed = false;
+  _drift.reset();
+}
+
+PhTimelinePlayer::Lead PhTimelinePlayer::leads() const {
+  Lead lead;
+  lead.clock = now();
+  lead.time = _time;
+  lead.speed = speed();
+  lead.loop = _loop;
+  lead.state = _state;
+  if (_state != PhPlaybackState::Playing)
+    return lead;
+  // Getting its players ready: the others may as well.
+  if (_starting)
+    lead.state = PhPlaybackState::Paused;
+  else
+    lead.time = std::max(timeAt(lead.clock), 0.0);
+  if (!_starting && lead.clock < _anchorClock)
+    lead.time = timeAt(lead.clock);
+  return lead;
+}
+
+void PhTimelinePlayer::eachPlayer(
+    const std::function<void(const PhTransport &)> &told) const {
+  std::set<const PhTransport *> seen;
+  const auto of = [&](const PhTimelinePlayer &timeline,
+                      const auto &self) -> void {
+    timeline.forEachConducted([&](const PhTimelineClip &, PhTransport &t) {
+      if (!seen.insert(&t).second)
+        return;
+      told(t);
+      if (const PhTimelinePlayer *part = timelineOf(&t))
+        self(*part, self);
+    });
+  };
+  of(*this, of);
+}
+
+void PhTimelinePlayer::follow(const Lead &lead, double clock) {
+  const double elapsed = clock - std::exchange(_ledAt, clock);
+  if (_loop != lead.loop)
+    setLoop(lead.loop);
+  const double dur = duration();
+  if (lead.state != PhPlaybackState::Playing) {
+    // It gets to its end by itself.
+    if (lead.state == PhPlaybackState::Ended &&
+        _state == PhPlaybackState::Playing && !_starting && dur > 0.0 &&
+        dur - timeAt(clock) < PhDrift::kFarOff)
+      return;
+    if (_state == PhPlaybackState::Playing)
+      pause();
+    const double at = std::max(lead.time, 0.0);
+    if (std::abs(_time - at) > 1e-6) {
+      release();
+      _time = at;
+      _heldAt.reset();
+      _cueValid = false;
+    }
+    if (_state != lead.state && lead.state == PhPlaybackState::Stopped)
+      endRanges();
+    _state = lead.state;
+    _drift.reset();
+    return;
+  }
+
+  const double target = lead.time + (clock - lead.clock) * lead.speed;
+  if (!_loop && dur > 0.0 && target >= dur) {
+    if (_state != PhPlaybackState::Playing) {
+      _time = dur;
+      _state = PhPlaybackState::Ended;
+    }
+    return;
+  }
+  if (std::abs(lead.speed - _rate) > 1e-6)
+    setRate(lead.speed);
+  if (_state == PhPlaybackState::Playing) {
+    if (_starting)
+      return;
+    double off = timeAt(clock) - target;
+    if (_loop && dur > 0.0)
+      off = std::remainder(off, dur);
+    // A jump is one at once; what wavers is judged by what it comes to.
+    if (std::abs(off) < 4.0 * PhDrift::kFarOff) {
+      const double move = _drift.settle(off, elapsed);
+      if (!_drift.isFarOff()) {
+        if (move != 0.0)
+          nudge(move);
+        return;
+      }
+    }
+  }
+  _drift.reset();
+  // Its players need a moment to start in; what it moves itself does not.
+  bool plays = false;
+  forEachConducted(
+      [&](const PhTimelineClip &, PhTransport &) { plays = true; });
+  const double wait = std::max(plays ? PhShowClock::lead(kStartLead) : 0.0,
+                               -target / lead.speed);
+  playAt(clock + wait, wrap(target + wait * lead.speed));
+}
+
+void PhTimelinePlayer::nudge(double seconds) {
+  if (_state != PhPlaybackState::Playing || _starting)
+    return;
+  _anchorTime += seconds;
+  if (_part)
+    _part->until -= seconds / speed();
+  for (const std::string &reference : _engaged)
+    if (PhTransport *t = transport(reference))
+      t->nudge(seconds);
 }
 
 // ── Recording ───────────────────────────────────────────────────────────────

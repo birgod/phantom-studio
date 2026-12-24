@@ -71,4 +71,8 @@ public:
     seek(position);
     play();
   }
+  // Goes on `seconds` further along than it was, at once and without a break:
+  // the few microseconds a frame that keep it with a clock elsewhere. Nothing
+  // for a player that cannot.
+  virtual void nudge(double seconds) { (void)seconds; }
 };

@@ -80,6 +80,15 @@ void PhShowClock::shareContent(Content content) {
   shared().content.swap(given);
 }
 
+namespace {
+thread_local double tHeadStart = 0.0;
+} // namespace
+
+double PhShowClock::headStart() { return tHeadStart; }
+PhShowClock::HeadStart::HeadStart(double seconds)
+    : _before(std::exchange(tHeadStart, seconds)) {}
+PhShowClock::HeadStart::~HeadStart() { tHeadStart = _before; }
+
 std::chrono::milliseconds PhShowClock::patience() {
   return std::chrono::milliseconds(driven().patienceMs.load());
 }

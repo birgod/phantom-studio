@@ -64,7 +64,9 @@ public:
       return 0;
     const float *pcm = _clip->samples()->data();
     const int clipChannels = _clip->channels();
-    double phase = _phase.load(std::memory_order_acquire);
+    double phase =
+        std::max(0.0, _phase.load(std::memory_order_acquire) +
+                          _nudged.exchange(0.0, std::memory_order_acq_rel));
     const double rate = _rate.load(std::memory_order_acquire);
     const bool loop = _loop.load(std::memory_order_acquire);
     std::fill_n(out, static_cast<size_t>(lead) * channels, 0.0f);
@@ -99,6 +101,10 @@ public:
     _paused.store(true, std::memory_order_release);
     _startPhase.store(phase, std::memory_order_release);
     _startFrame.store(mixFrame, std::memory_order_release);
+  }
+  // Frames further along, from the next block on.
+  void nudge(double frames) {
+    _nudged.fetch_add(frames, std::memory_order_acq_rel);
   }
   bool startPending() const {
     return _startFrame.load(std::memory_order_acquire) != kNoStart;
@@ -158,6 +164,7 @@ private:
   std::atomic<size_t> _totalFrames{0};
   std::atomic<int> _sampleRate{0};
   std::atomic<double> _phase{0.0}; // playhead, in frames
+  std::atomic<double> _nudged{0.0};
   std::atomic<double> _rate{1.0};
   std::atomic<bool> _loop{false};
   std::atomic<bool> _paused{true};
@@ -316,6 +323,11 @@ void PhAudioPlayer::playAt(double mixTime, double position) {
   // The mix clock counts at the mixer's rate, the clip at its own.
   _impl->voice->startAt(std::llround(mixTime * _impl->server->sampleRate()),
                         std::max(0.0, position) * _impl->sampleRate());
+}
+
+void PhAudioPlayer::nudge(double seconds) {
+  if (_impl->voice && !_impl->voice->paused())
+    _impl->voice->nudge(seconds * _impl->sampleRate());
 }
 
 PhPlaybackState PhAudioPlayer::playbackState() const {

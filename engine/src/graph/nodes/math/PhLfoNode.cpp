@@ -1,5 +1,6 @@
 #include "graph/nodes/math/PhLfoNode.hpp"
 
+#include "core/PhShowClock.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "graph/PhNumericValue.hpp"
 #include "reflection/PhReflection.hpp"
@@ -150,7 +151,7 @@ void PhLfoNode::process() {
 
 void PhLfoNode::onStart() {
   _impl->turned = 0.0;
-  _impl->due = 0.0;
+  _impl->due = PhShowClock::headStart();
   _impl->seenReset = findInput("reset")->revision();
 }
 
