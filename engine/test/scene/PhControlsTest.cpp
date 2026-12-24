@@ -4,6 +4,7 @@
 #include <PhEngine.hpp>
 #include <audio/dsp/PhAudioChain.hpp>
 #include <audio/dsp/PhAudioNotes.hpp>
+#include <device/sensor/PhTrackedObjects.hpp>
 #include <expression/PhObjectExpressions.hpp>
 #include <font/PhFontFace.hpp>
 #include <font/PhFontSystem.hpp>
@@ -41,6 +42,7 @@
 #include <scene/graph/PhGraphScene.hpp>
 #include <scene/graph/nodes/music/PhKeyboardNotesNode.hpp>
 #include <scene/graph/nodes/network/PhCanvasPageNode.hpp>
+#include <scene/graph/nodes/scene/PhCanvasTouchNode.hpp>
 #include <scene/graph/nodes/scene/PhControlNode.hpp>
 #include <serialization/PhReflectionArchive.hpp>
 
@@ -1211,4 +1213,51 @@ TEST_F(PhCanvasPage, AnAnswerWaitsForNews) {
   EXPECT_TRUE(playUntil(
       [&] { return waiting.wait_for(0s) == std::future_status::ready; }, 2s));
   EXPECT_EQ(at(waiting.get().body, "items[0].id"), slider->layer()->id());
+}
+
+// What a sensor follows touches the canvas as fingers do: where it is first
+// seen it presses, then drags, and lets go when it is gone.
+TEST_F(PhCanvasPage, WhatASensorFollowsTouchesTheControls) {
+  auto *touch = static_cast<PhCanvasTouchNode *>(
+      graph.graph().addNode(std::make_shared<PhCanvasTouchNode>()));
+  touch->setCanvas(panel.canvas->id());
+  touch->setAreaMin({0.0f, 3.0f}); // a wall 4 by 3 metres, y down it
+  touch->setAreaMax({4.0f, 0.0f});
+  graph.stop();
+  graph.start();
+  const auto see = [&](std::vector<std::pair<int, PhVector2f>> things) {
+    auto frame = std::make_shared<PhObjectFrame>();
+    for (const auto &[id, at] : things) {
+      PhTrackedObject object;
+      object.id = id;
+      object.position = PhVector3f(at.x(), 0.0f, at.y());
+      frame->objects.push_back(object);
+    }
+    touch->findInput("frame")->setValue(PhVariant(frame));
+  };
+  const auto becomes = [&](double value) {
+    return playUntil([&] { return std::abs(slider->value() - value) < 1e-3; },
+                     2s);
+  };
+  // The slider is at 100..200 x 0..200 of the canvas's 400 x 300 pixels.
+  see({{1, {1.5f, 1.5f}}});
+  EXPECT_TRUE(becomes(0.25)) << slider->value();
+  EXPECT_DOUBLE_EQ(touch->findOutput("held")->value().toDouble(), 1.0);
+  see({{1, {3.5f, 2.8f}}});
+  EXPECT_TRUE(becomes(0.9)) << "held wherever it goes: " << slider->value();
+  // Another, that was first beside it, does nothing by coming over it.
+  see({{1, {3.5f, 2.8f}}, {2, {3.5f, 1.0f}}});
+  playUntil([] { return false; }, 50ms);
+  see({{1, {3.5f, 2.8f}}, {2, {1.5f, 1.0f}}});
+  playUntil([] { return false; }, 50ms);
+  EXPECT_NEAR(slider->value(), 0.9, 1e-3);
+  EXPECT_DOUBLE_EQ(touch->findOutput("touches")->value().toDouble(), 2.0);
+  EXPECT_DOUBLE_EQ(touch->findOutput("held")->value().toDouble(), 1.0);
+  // Let go of, and taken by one that comes anew.
+  see({});
+  playUntil([] { return false; }, 50ms);
+  EXPECT_DOUBLE_EQ(touch->findOutput("touches")->value().toDouble(), 0.0);
+  EXPECT_NEAR(slider->value(), 0.9, 1e-3);
+  see({{3, {1.5f, 2.0f}}});
+  EXPECT_TRUE(becomes(0.5)) << slider->value();
 }

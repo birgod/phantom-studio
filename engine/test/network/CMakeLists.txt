@@ -332,3 +332,27 @@ set_target_properties(PhMdnsTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhMdnsTest)
+
+add_executable(PhTuioTest ${CMAKE_CURRENT_SOURCE_DIR}/PhTuioTest.cpp)
+
+target_link_libraries(PhTuioTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhTuioTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhTuioTest)
+
+add_executable(PhTuioDeviceTest ${CMAKE_CURRENT_SOURCE_DIR}/PhTuioDeviceTest.cpp)
+
+target_link_libraries(PhTuioDeviceTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhTuioDeviceTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhTuioDeviceTest)

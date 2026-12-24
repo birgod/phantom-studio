@@ -2584,6 +2584,14 @@ type Graph.TransposeNode : GraphNode
   property scale: MusicalScale
   property semitones: int
   property velocity: float
+type Graph.TuioSendNode : GraphNode
+  constructor()
+  property areaMax: Vector2f
+  property areaMin: Vector2f
+  property host: string
+  property port: int
+  property profile: TuioProfile
+  property source: string
 type Graph.TweenNode : GraphNode
   constructor()
   property durationSeconds: double
@@ -4827,6 +4835,13 @@ type Resource.TrackingZoneResource : Resource
   property toAngle: float [deg]
   property use: ZoneUse
   property yaw: float [deg]
+type Resource.TuioReceiverResource : DeviceResource
+  constructor()
+  property areaMax: Vector2f
+  property areaMin: Vector2f
+  property port: int
+  property source: string
+  property timeout: double
 type Resource.UnlitMaterial3dResource : SurfaceMaterial3dResource
   constructor()
   property baseColor: Color
@@ -7006,6 +7021,11 @@ type SceneGraph.CanvasPageNode : GraphNode
   property canvas: string
   property page: Ref<WebPageResource>
   property title: string
+type SceneGraph.CanvasTouchNode : GraphNode
+  constructor()
+  property areaMax: Vector2f
+  property areaMin: Vector2f
+  property canvas: string
 type SceneGraph.ControlNode : GraphNode
   constructor()
   property targetId: string
@@ -7523,6 +7543,7 @@ enum TimelineTrackKind: Animation=0 Audio=1 Media=2 Activation=3 Marker=4 Music=
 enum ToneMapping: None=0 Reinhard=1 ACES=2
 enum TrackingMapView: Top=0 Around=1
 enum Transition: Cut=0 Crossfade=1 Dissolve=2 Wipe=3 Slide=4 Push=5 Iris=6 Dip=7 Pattern=8 Tiles=9 Zoom=10 Spin=11 Shrink=12 Hue=13
+enum TuioProfile: Cursors=0 Objects=1 Blobs=2
 enum TweenEasing: Linear=0 SmoothStep=1 SmootherStep=2 EaseInQuad=3 EaseOutQuad=4 EaseInOutQuad=5 EaseInCubic=6 EaseOutCubic=7 EaseInOutCubic=8
 enum TypeKind: Primitive=0 Class=1 Enum=2 Container=3
 enum UndistortFit: SameLens=0 Inside=1 Whole=2
@@ -7731,6 +7752,10 @@ node CameraSensorNode
 node CanvasPageNode
   output error: string
   output visitors: number
+node CanvasTouchNode
+  input frame: objectFrame
+  output held: number
+  output touches: number
 node ChangeTextNode
   input text: string
   output text: string
@@ -9534,6 +9559,11 @@ node TransportNode
 node TransposeNode
   input notes: events
   output out: events
+node TuioSendNode
+  input frame: objectFrame
+  output failed: exec
+  output sent: exec
+  output success: bool
 node TweenNode
   input from: number
   input in: exec
