@@ -115,8 +115,10 @@ PhMeshModifierComponent3d::Mesh PhSvgComponent3d::modify(const Mesh &) {
   }
 
   const PhDiagnostic read = _picture ? _picture->status() : PhDiagnostic{};
-  report(read.severity == PhSeverity::Warning
-             ? read
+  report(read.severity == PhSeverity::Warning ? read
+         : !_drawing->notInPicture.empty()
+             ? PhDiagnostic::warning(
+                   std::format("Not shown in 3D: {}.", _drawing->notInPicture))
              : PhDiagnostic::ok(
                    std::format("{} triangles.",
                                (solid.faces.size() + solid.sides.size()) / 3)));

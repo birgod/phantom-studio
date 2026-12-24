@@ -80,4 +80,7 @@ public:
   // faded alone: shapes cannot say any of that. PhVectorDocument2d draws it as
   // it is.
   PhVectorPicture picture() const;
+  // Whether that is all there is to see: nothing is masked, blurred or faded as
+  // one, and no gradient starts off its middle.
+  bool isAllInPicture() const;
 };

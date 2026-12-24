@@ -367,3 +367,30 @@ TEST(PhSvgTest, ALineIsStretchedWithItsShape) {
   EXPECT_EQ(at(*read.picture, 50, 50).a, 0.0f);
   EXPECT_EQ(at(*read.picture, 40, 8).a, 0.0f);
 }
+
+// What has to be drawn as it is, and what shapes over one another show too.
+TEST(PhSvgTest, KnowsWhetherShapesAreAllThereIs) {
+  const std::string defs =
+      "<filter id='f'><feGaussianBlur stdDeviation='3'/></filter>"
+      "<mask id='m'><circle cx='50' cy='50' r='40' fill='#888'/></mask>"
+      "<radialGradient id='r'><stop stop-color='red'/><stop offset='1' "
+      "stop-color='blue'/></radialGradient>"
+      "<radialGradient id='o' fx='.2'><stop stop-color='red'/><stop "
+      "offset='1' stop-color='blue'/></radialGradient>";
+  const auto isAll = [&](const std::string &inner) {
+    const auto read = PhSvg::read(svg(defs + inner));
+    EXPECT_TRUE(read.document) << read.error;
+    return read.document && read.document->isAllInPicture();
+  };
+  const std::string one = "<rect width='50' height='50'/>";
+  EXPECT_TRUE(isAll(one)) << "what is not used does not count";
+  EXPECT_TRUE(isAll("<rect width='50' height='50' fill='url(#r)'/>"));
+  EXPECT_TRUE(isAll("<g opacity='.5'>" + one + "</g>" + one));
+  EXPECT_TRUE(isAll("<g>" + one + one + "</g>"));
+  EXPECT_FALSE(isAll("<g opacity='.5'>" + one + one + "</g>"));
+  EXPECT_FALSE(isAll("<rect width='50' height='50' stroke='red' "
+                     "opacity='.5'/>"));
+  EXPECT_FALSE(isAll("<rect width='50' height='50' fill='url(#o)'/>"));
+  EXPECT_FALSE(isAll("<g filter='url(#f)'>" + one + "</g>"));
+  EXPECT_FALSE(isAll("<g mask='url(#m)'>" + one + "</g>"));
+}

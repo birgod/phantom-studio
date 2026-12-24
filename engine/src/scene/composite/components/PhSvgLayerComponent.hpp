@@ -12,8 +12,10 @@
 class PhSvgResource;
 
 // Shows an SVG (PhSvgResource) over its layer, drawn as outlines and not as
-// pixels: its edges stay sharp however large the layer is. Drawn by the
-// PhRendererLayerComponent beside it, with its tint and blend.
+// pixels: its edges stay sharp however large the layer is. One with masks,
+// blurs or groups faded as one is drawn into a texture first, as large as it is
+// seen (up to 8192 pixels). Drawn by the PhRendererLayerComponent beside it,
+// with its tint and blend.
 class PH_API PhSvgLayerComponent : public PhLayerComponent,
                                    public PhShapeProvider2d,
                                    public PhMaterialProvider2d {
@@ -41,6 +43,8 @@ public:
   PhMaterial2d *material() const override;
 
   void onUpdateContent() override;
+  void renderOffscreen2d(PhGpuCommandBuffer &cb) override;
+  void onUnload() override;
 
 private:
   struct Impl;

@@ -103,6 +103,17 @@ TEST_F(PhSvgComponent3dTest, TheResourceSaysWhatItIs) {
   EXPECT_EQ(picture->status().severity, PhSeverity::Warning);
   EXPECT_NE(picture->status().message.find("text"), std::string::npos);
 
+  // All of it is shown somewhere, but not everywhere.
+  write("<mask id='m'><rect width='9' height='9' fill='white'/></mask>"
+        "<rect width='50' height='50' mask='url(#m)'/>");
+  picture->reload();
+  EXPECT_EQ(picture->status().severity, PhSeverity::Ok);
+  EXPECT_NE(picture->status().message.find("masks"), std::string::npos);
+  svg->setPicture(PhRef<PhSvgResource>(picture));
+  EXPECT_TRUE(drawn());
+  EXPECT_EQ(svg->status().severity, PhSeverity::Warning);
+  EXPECT_NE(svg->status().message.find("masks"), std::string::npos);
+
   write("<rect");
   picture->reload();
   EXPECT_FALSE(picture->drawing());

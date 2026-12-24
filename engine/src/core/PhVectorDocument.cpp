@@ -315,6 +315,35 @@ private:
   size_t _cutPoints = 0, _sides = 0;
 };
 
+// How many paints lie over one another in it, or nothing where shapes alone do
+// not say how it looks.
+std::optional<size_t> paintsOf(const Node &node) {
+  if (!(node.opacity > 0.0f))
+    return 0;
+  if (node.mask || node.blur.x() > 0.0f || node.blur.y() > 0.0f)
+    return std::nullopt;
+  size_t count = 0;
+  if (!node.path.steps.empty())
+    for (const auto *paint : {&node.fill, &node.stroke}) {
+      if (!*paint)
+        continue;
+      ++count;
+      if ((*paint)->kind == PhVectorPaint::Kind::Radial &&
+          ((*paint)->focal != PhVector2f(0.0f, 0.0f) ||
+           (*paint)->focalRadius > 0.0f))
+        return std::nullopt;
+    }
+  for (const Node &child : node.children) {
+    const auto more = paintsOf(child);
+    if (!more)
+      return std::nullopt;
+    count += *more;
+  }
+  if (node.opacity < 1.0f && count > 1)
+    return std::nullopt;
+  return count;
+}
+
 } // namespace
 
 std::vector<Outline>
@@ -368,4 +397,8 @@ PhVectorPicture PhVectorDocument::picture() const {
   picture.size = size;
   Flattening(picture).add(root, PhVectorTransforms::kIdentity, 1.0f, nullptr);
   return picture;
+}
+
+bool PhVectorDocument::isAllInPicture() const {
+  return paintsOf(root).has_value();
 }

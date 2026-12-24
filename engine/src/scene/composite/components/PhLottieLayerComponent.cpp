@@ -5,83 +5,20 @@
 #include "gpu/PhGpuTexture.hpp"
 #include "reflection/PhReflection.hpp"
 #include "render/PhVectorCanvas2d.hpp"
-#include "render/PhVectorRenderer2d.hpp"
-#include "resource/texture/PhTextureResource.hpp"
 #include "resource/vector/PhLottieResource.hpp"
 #include "scene/PhComponentRules.hpp"
 #include "scene/PhScene.hpp"
 #include "scene/PhSceneMeta.hpp"
 #include "scene/composite/PhLayer.hpp"
+#include "scene/composite/PhLayerVectorPicture.hpp"
 #include "scene/composite/PhSceneComposite.hpp"
 
-#include <algorithm>
-#include <cmath>
 #include <map>
 #include <optional>
 #include <utility>
 #include <vector>
 
 namespace {
-
-// What the renderer beside it samples; drawn by the component.
-class LottiePicture : public PhTextureResource {
-public:
-  LottiePicture() : PhTextureResource(PhTextureWrap::ClampToEdge) {}
-  void prepareGpuResources() override {}
-  void clear() { destroyGpuResources(); }
-  bool isPremultiplied() const override { return true; }
-  PhGpuTexture *ensure(int width, int height) {
-    PhGpuTexture *texture = gpuTexture();
-    if (texture && texture->isValid() &&
-        static_cast<int>(texture->width()) == width &&
-        static_cast<int>(texture->height()) == height)
-      return texture;
-    return createColorTarget(width, height, PhGpuTextureFormat::RGBA8)
-               ? gpuTexture()
-               : nullptr;
-  }
-};
-
-constexpr double kLongestSide = 8192.0;
-constexpr double kMostPixels = 7680.0 * 4320.0;
-
-// How large a picture is made that is seen `seen` pixels large on a layer of
-// `size`. Exactly so where it is not scaled. A scale is rounded up to one of
-// four between a size and the next twice as large: a layer that grows would
-// else have a new texture every frame.
-double pixelsFor(double size, double seen) {
-  const double scale = seen / size;
-  if (std::abs(scale - 1.0) < 1e-3)
-    return size;
-  return size * std::exp2(std::ceil(std::log2(scale) * 4.0 - 1e-6) / 4.0);
-}
-
-struct Pixels {
-  int width = 0, height = 0;
-  bool operator==(const Pixels &) const = default;
-};
-
-Pixels pixelsOf(PhLayer &layer) {
-  const PhVector2f size = layer.size();
-  Eigen::Matrix4f rect = layer.renderMatrix().toEigen();
-  // Whatever the canvas is scaled by, it has a pixel for each of its units.
-  if (const PhLayer *canvas = PhSceneComposite::enclosingCanvas(&layer)) {
-    const Eigen::Matrix4f world = canvas->worldMatrix().toEigen();
-    if (std::abs(world.topLeftCorner<2, 2>().determinant()) > 1e-12f)
-      rect = world.inverse() * rect;
-  }
-  const double across = rect.block<2, 1>(0, 0).norm(),
-               down = rect.block<2, 1>(0, 1).norm();
-  if (!(size.x() > 0.0f && size.y() > 0.0f && across > 0.0 && down > 0.0) ||
-      !std::isfinite(across) || !std::isfinite(down))
-    return {};
-  double width = pixelsFor(size.x(), across),
-         height = pixelsFor(size.y(), down);
-  const double fit = std::min({1.0, kLongestSide / width, kLongestSide / height,
-                               std::sqrt(kMostPixels / width / height)});
-  return {std::max(1, static_cast<int>(std::ceil(width * fit - 1e-3))),
-          std::max(1, static_cast<int>(std::ceil(height * fit - 1e-3)))};
-}
 
 using Members = std::map<std::string, PhVariant>;
 
@@ -99,12 +36,10 @@ struct PhLottieLayerComponent::Impl {
   bool playOnStart = true;
   std::optional<double> lastMoment; // PhScene::contentTime
 
-  LottiePicture picture;
-  PhVectorRenderer2d renderer;
-  PhVectorCanvas2d canvas{1, 1};
+  PhLayerVectorPicture picture;
   struct Drawn {
     float frame = 0.0f;
-    Pixels pixels;
+    PhLayerVectorPicture::Pixels pixels;
     bool operator==(const Drawn &) const = default;
   };
   std::optional<Drawn> drawn; // what the picture shows
@@ -249,12 +184,12 @@ void PhLottieLayerComponent::playMarker(const std::string &marker) {
 PhTransport *PhLottieLayerComponent::transport() { return &_impl->playback; }
 
 PhTextureResource *PhLottieLayerComponent::providedTexture() const {
-  return &_impl->picture;
+  return _impl->picture.resource();
 }
 
 PhRectf PhLottieLayerComponent::wholeRect() const {
-  const PhGpuTexture *texture = _impl->picture.gpuTexture();
-  if (!_impl->file || !texture || !texture->isValid())
+  const PhGpuTexture *texture = _impl->picture.texture();
+  if (!_impl->file || !texture)
     return {0.0f, 0.0f, 1.0f, 1.0f};
   const PhVector2f &size = _impl->file->size();
   return {0.0f, 0.0f, size.x() / static_cast<float>(texture->width()),
@@ -310,17 +245,14 @@ void PhLottieLayerComponent::renderOffscreen2d(PhGpuCommandBuffer &cb) {
   if (std::exchange(_impl->valuesAreNew, false) &&
       lottie->setValues(*_impl->values.getAs<Members>()))
     _impl->drawn.reset();
-  const Impl::Drawn now{_impl->playback.frame(), pixelsOf(*layer())};
-  if (now.pixels.width <= 0 || _impl->drawn == now)
+  const Impl::Drawn now{_impl->playback.frame(),
+                        PhLayerVectorPicture::pixelsOf(*layer())};
+  if (now.pixels.empty() || _impl->drawn == now)
     return;
   _impl->drawn.reset();
-  PhGpuTexture *target =
-      _impl->picture.ensure(now.pixels.width, now.pixels.height);
-  if (!target)
-    return;
-  _impl->canvas.reset(now.pixels.width, now.pixels.height);
-  lottie->draw(now.frame, _impl->canvas);
-  if (_impl->renderer.draw(cb, _impl->canvas, *target))
+  if (_impl->picture.draw(cb, now.pixels, [&](PhVectorCanvas2d &canvas) {
+        lottie->draw(now.frame, canvas);
+      }))
     _impl->drawn = now;
 }
 
@@ -345,8 +277,7 @@ void PhLottieLayerComponent::onUnload() {
   _impl->playback.setAnimation(nullptr);
   _impl->file.reset();
   _impl->drawn.reset();
-  _impl->picture.clear();
-  _impl->renderer.release();
+  _impl->picture.release();
   PhLayerComponent::onUnload();
 }
 

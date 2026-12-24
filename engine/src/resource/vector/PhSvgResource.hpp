@@ -25,6 +25,8 @@ public:
     std::shared_ptr<const PhVectorDocument> document;
     PhVectorPicture picture;          // of the document
     PhVectorPicture::Surface surface; // of the picture
+    // What of the document the picture has not, in words ("masks and blur").
+    std::string notInPicture;
   };
   // Null where there is none, or not yet. Replaced whole: one already taken
   // stays as it was. From any thread.

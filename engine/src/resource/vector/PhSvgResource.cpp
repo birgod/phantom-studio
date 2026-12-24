@@ -13,6 +13,18 @@
 #include <utility>
 #include <vector>
 
+namespace {
+
+// "a, b and c"
+std::string listed(const std::vector<std::string> &all) {
+  std::string list;
+  for (size_t i = 0; i < all.size(); ++i)
+    list += (i == 0 ? "" : i + 1 == all.size() ? " and " : ", ") + all[i];
+  return list;
+}
+
+} // namespace
+
 struct PhSvgResource::Impl {
   PhSnapshot<Drawing> drawing;
   std::string sourcePath;
@@ -86,26 +98,27 @@ void PhSvgResource::onLoad() {
     drawing->document = read.document;
     drawing->picture = read.document->picture();
     drawing->surface = drawing->picture.surface();
+    drawing->notInPicture = listed(read.notInPicture);
   }
   _impl->drawing.set(drawing);
   if (!drawing) {
     if (!_impl->sourcePath.empty())
       PH_LOG_ERROR("{}: {}", _impl->sourcePath, read.error);
     _impl->status.error(read.error);
-  } else if (!read.leftOut.empty() || !read.notInPicture.empty()) {
-    std::vector<std::string> all = read.leftOut;
-    all.insert(all.end(), read.notInPicture.begin(), read.notInPicture.end());
-    std::string list;
-    for (size_t i = 0; i < all.size(); ++i)
-      list += (i == 0 ? "" : i + 1 == all.size() ? " and " : ", ") + all[i];
+  } else if (!read.leftOut.empty()) {
     const bool text = (std::ranges::count(read.leftOut, "text") > 0);
     _impl->status.warning(std::format(
-        "Not shown of the file: {}.{}", list,
+        "Not shown of the file: {}.{}", listed(read.leftOut),
         text ? " Text is once its letters are made into outlines in the "
                "program it was drawn in."
              : ""));
   } else {
-    _impl->status.ok(std::format("{} shapes.", drawing->picture.shapes.size()));
+    const std::string &onlyInLayers = drawing->notInPicture;
+    _impl->status.ok(std::format(
+        "{} shapes.{}", drawing->picture.shapes.size(),
+        onlyInLayers.empty()
+            ? ""
+            : std::format(" Only a layer shows its {}.", onlyInLayers)));
   }
   markDirty();
   notifyPropertyChanged("size");
