@@ -2,6 +2,7 @@
 
 #include "core/PhBlockCompression.hpp"
 #include "core/PhColorSpace.hpp"
+#include "core/PhLightCurve.hpp"
 #include "core/PhYuvConversion.hpp"
 #include "math/PhHalf.hpp"
 #include "simd/PhSimdBlend.hpp"
@@ -240,9 +241,14 @@ private:
   std::vector<uint8_t> _bytes;
 };
 
+const LightToSdr &lightToSdr() {
+  static const LightToSdr table;
+  return table;
+}
+
 // An RGBA16F or RGBA32F picture as an SDR one.
 bool floatToRgba8(const PhImage &src, PhImage &dst) {
-  static const LightToSdr lightToSdr;
+  const LightToSdr &toSdr = lightToSdr();
   const bool halves = src.format() == PhPixelFormat::RGBA16F;
   const PhColorSpace space = src.colorSpace();
   const bool sdr = space == PhColorSpace{};
@@ -274,7 +280,7 @@ bool floatToRgba8(const PhImage &src, PhImage &dst) {
         out[c] = unit(rgba[c]);
     } else {
       const PhRgbF light{rgba[0], rgba[1], rgba[2]};
-      lightToSdr(linear ? light : phSignalToLinear(light, space), out);
+      toSdr(linear ? light : phSignalToLinear(light, space), out);
     }
     out[3] = unit(rgba[3]);
   }
@@ -340,7 +346,47 @@ std::shared_ptr<PhImage> crop(const PhImage &src, int x, int y, int width,
   return dst;
 }
 
+bool lightCurveToSdr(PhImage &picture, const PhLightCurve &curve) {
+  if (!picture.isValid() || picture.format() != PhPixelFormat::RGBA8 ||
+      curve.entries.size() < 2)
+    return false;
+  // What each of a channel's 256 values adds to the light: the matrix is
+  // worked into them, and a pixel is three sums.
+  const PhRgbF none = curve({});
+  std::array<std::array<PhRgbF, 256>, 3> adds;
+  for (size_t code = 0; code < 256; ++code) {
+    const float value = static_cast<float>(code) / 255.0f;
+    const std::array<PhRgbF, 3> signals = {
+        PhRgbF{value, 0, 0}, PhRgbF{0, value, 0}, PhRgbF{0, 0, value}};
+    for (size_t c = 0; c < 3; ++c) {
+      const PhRgbF light = curve(signals[c]);
+      adds[c][code] = {light.r - none.r, light.g - none.g, light.b - none.b};
+    }
+  }
+  const LightToSdr &toSdr = lightToSdr();
+  const size_t count = static_cast<size_t>(picture.width()) * picture.height();
+  uint8_t *p = picture.data();
+  for (size_t i = 0; i < count; ++i, p += 4) {
+    const PhRgbF &r = adds[0][p[0]], &g = adds[1][p[1]], &b = adds[2][p[2]];
+    toSdr({none.r + r.r + g.r + b.r, none.g + r.g + g.g + b.g,
+           none.b + r.b + g.b + b.b},
+          p);
+  }
+  return true;
+}
+
 std::shared_ptr<PhImage> convert(const PhImage &src, PhPixelFormat target) {
+  if (src.isValid() && src.lightCurve() && !phIsYuvFormat(src.format())) {
+    // Its signal first, as if it had none.
+    const auto curve = src.lightCurve();
+    const auto rgba =
+        convert(*PhImage::reread({std::shared_ptr<void>(), &src}, {}, nullptr),
+                PhPixelFormat::RGBA8);
+    if (!rgba || !lightCurveToSdr(*rgba, *curve))
+      return nullptr;
+    return target == PhPixelFormat::RGBA8 ? rgba : convert(*rgba, target);
+  }
+
   // Formats meant for the GPU (decoder output) are expanded to RGBA8 first,
   // the same way the GPU would read them.
   if (src.isValid() &&

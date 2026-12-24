@@ -122,4 +122,5 @@ private:
   bool uploadDirect(const PhImage &image, PhGpuTextureFormat format);
   bool uploadYCoCgResolved(const PhImage &image);
   bool uploadYuvResolved(const PhImage &image);
+  bool uploadRgbResolved(const PhImage &image);
 };

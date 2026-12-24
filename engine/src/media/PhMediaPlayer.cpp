@@ -9,6 +9,7 @@
 #include "core/PhShowClock.hpp"
 #include "core/PhTransport.hpp"
 #include "media/PhMediaDecoder.hpp"
+#include "media/PhMovieReading.hpp"
 #include "os/PhFilePath.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/media/PhMovieResource.hpp"
@@ -374,6 +375,12 @@ struct PhMediaPlayer::Impl {
   // The presentation time of currentFrame, and how many times it has changed.
   double currentPts = 0.0;
   uint64_t frameCount = 0;
+  // How to read the pictures, and currentFrame read so: the one of
+  // `shownCount`, by the reading of `shownRevision`.
+  std::shared_ptr<const PhMovieReading> reading;
+  std::shared_ptr<const PhImage> shown;
+  uint64_t shownCount = 0;
+  uint64_t shownRevision = 0;
   // Nothing taken since the queue was emptied (opened, or a seek). The first
   // picture then shows whatever the clock says: a decoder's first frame can be
   // stamped a little after the place it was sent to (an MP4 edit list a
@@ -468,6 +475,30 @@ struct PhMediaPlayer::Impl {
     videoQueue.pop_front();
     ++frameCount;
     fresh = false;
+  }
+
+  // currentFrame as it is to be read. Requires videoMutex.
+  std::shared_ptr<const PhImage> pictureLocked() {
+    // The decoder has seen to it when it converts.
+    if (!reading || !currentFrame || !acceptCompressedVideo)
+      return currentFrame;
+    uint64_t revision = 0;
+    PhMovieReading::Choice choice = reading->get(&revision);
+    if (revision != shownRevision) {
+      shownRevision = revision;
+      ++frameCount;
+    }
+    if (choice == PhMovieReading::Choice{}) {
+      shown.reset();
+      return currentFrame;
+    }
+    if (!shown || shownCount != frameCount) {
+      shown = PhImage::reread(currentFrame,
+                              choice.encoding(currentFrame->yuvEncoding()),
+                              std::move(choice.light));
+      shownCount = frameCount;
+    }
+    return shown;
   }
 
   void dropStaleVideo(double clk) {
@@ -674,6 +705,11 @@ const std::string &PhMediaPlayer::sourcePath() const {
   return _impl->sourcePath;
 }
 
+void PhMediaPlayer::setReading(std::shared_ptr<const PhMovieReading> reading) {
+  const std::lock_guard lock(_impl->videoMutex);
+  _impl->reading = std::move(reading);
+}
+
 bool PhMediaPlayer::open() {
   if (_impl->active)
     return isOpen();
@@ -707,6 +743,7 @@ void PhMediaPlayer::openMedia() {
   _impl->server = server;
 
   _impl->decoder.setAcceptCompressedVideo(_impl->acceptCompressedVideo);
+  _impl->decoder.setReading(_impl->reading);
   // The device decides the mixing format; the decoder resamples to it.
   const PhAudioFormat format = server ? server->format() : PhAudioFormat{};
   if (!_impl->decoder.open(path, /*video*/ true, wantAudio, format.sampleRate,
@@ -909,7 +946,7 @@ PhVideoFrame PhMediaPlayer::acquireFrame() {
   // The decoder allocates these; wrapping rather than copying is what keeps
   // that an implementation detail of the decode path. Pooling there is the
   // remaining half of this change.
-  return phVideoFrameFromImage(_impl->currentFrame, _impl->currentPts);
+  return phVideoFrameFromImage(_impl->pictureLocked(), _impl->currentPts);
 }
 
 std::shared_ptr<PhAudioBuffer> PhMediaPlayer::acquireAudioBuffer() {

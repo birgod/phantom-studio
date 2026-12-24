@@ -4036,12 +4036,17 @@ type Resource.MonoDepthResource : ProcessorResource
   property values: MonoDepthValues
 type Resource.MovieResource : MediaResource
   constructor()
+  method colorSpaceOptions() -> string [reads]
+  property colorSpace: string
   property duration: double [readonly]
   property frameRate: double [readonly]
   property hasAudio: bool [readonly]
+  property hasColorSpace: bool [readonly] [transient]
   property hasVideo: bool [readonly]
   property height: int [readonly]
+  property levels: VideoLevels
   property sourcePath: string
+  property status: Diagnostic [readonly] [transient]
   property width: int [readonly]
 type Resource.MultiCameraCalibratorResource : ProcedureResource
   constructor()
@@ -7720,6 +7725,7 @@ enum TweenEasing: Linear=0 SmoothStep=1 SmootherStep=2 EaseInQuad=3 EaseOutQuad=
 enum TypeKind: Primitive=0 Class=1 Enum=2 Container=3
 enum UndistortFit: SameLens=0 Inside=1 Whole=2
 enum UnsavedChanges: Refuse=0 Save=1 Discard=2
+enum VideoLevels: FromFile=0 Video=1 Full=2
 enum VisionFormat: PNG=0 JPEG=1
 enum VoiceActivityMode: Voice=0 Hold=1
 enum VoiceStealing: Oldest=0 Quietest=1 None=2

@@ -67,5 +67,6 @@ std::shared_ptr<PhImage> phAvbFrameToYuv(const avb_video_frame &frame,
   }
   image->setYuvEncoding(phAvbYuvEncoding(frame));
   image->setColorSpace(phAvbColorSpace(frame));
+  image->setLightCurve(nullptr); // a pooled one may have had another's
   return image;
 }

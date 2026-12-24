@@ -4,11 +4,14 @@
 #include "codec/PhCodecs.hpp"
 #include "codec/image/impl/PhLightPixels.hpp"
 #include "core/PhImage.hpp"
+#include "core/PhLightCurve.hpp"
 #include "core/PhProviderServer.hpp"
 #include "math/PhHalf.hpp"
 #include "os/PhParallel.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstring>
 #include <exception>
 #include <format>
@@ -61,12 +64,136 @@ Load loaderOf(PhPixelFormat format) {
   }
 }
 
+std::string nobodyKnows(const std::string &colorSpace) {
+  return std::format("Nothing here knows the colour space {}. "
+                     "Turn on the OpenColorIO plugin.",
+                     colorSpace);
+}
+
 } // namespace
 
 PhColorManagement phColorManagement() {
   const auto manager = leaseManager();
   return manager ? PhColorManagement{manager->name(), manager->revision()}
                  : PhColorManagement{};
+}
+
+std::string phColorSpaceOptions(const std::string &none) {
+  std::string options = "\t" + none;
+  if (const auto manager = leaseManager())
+    for (const auto &name : manager->colorSpaces())
+      options += "\n" + name;
+  return options;
+}
+
+std::shared_ptr<const PhLightCurve>
+phLightCurveOf(const PhColorConversion &toLight, std::string &error) {
+  // As fine as the signal of a 12-bit camera; between two of them a log is a
+  // straight line to a millionth.
+  constexpr size_t kEntries = 4096;
+  constexpr size_t kLast = kEntries - 1;
+  // The brightest a half holds: the GPU keeps the curve in them.
+  constexpr float kBrightest = 65504.0f;
+  const auto refuse = [&](const char *why) {
+    error = why;
+    return nullptr;
+  };
+  if (!toLight)
+    return refuse("There is no conversion.");
+
+  // One channel at a time up the signal, the others at 0; then all at 0.
+  std::vector<float> pixels((3 * kEntries + 1) * 4, 0.0f);
+  const auto pixel = [&](size_t channel, size_t entry) {
+    return pixels.data() + (channel * kEntries + entry) * 4;
+  };
+  for (size_t c = 0; c < 3; ++c)
+    for (size_t i = 0; i < kEntries; ++i)
+      pixel(c, i)[c] = static_cast<float>(i) / static_cast<float>(kLast);
+  toLight(pixels.data(), pixels.size() / 4);
+  if (!std::ranges::all_of(pixels, [](float v) { return std::isfinite(v); }))
+    return refuse("Some of its signals stand for no light at all.");
+
+  auto curve = std::make_shared<PhLightCurve>();
+  curve->entries.resize(kEntries);
+  const float *none = pixel(3, 0);
+  for (size_t row = 0; row < 3; ++row)
+    curve->toLight[row][3] = none[row];
+  constexpr std::array channels = {&PhRgbF::r, &PhRgbF::g, &PhRgbF::b};
+  for (size_t c = 0; c < 3; ++c) {
+    // What the channel adds, all the way up: in one direction if the curve
+    // comes before the matrix. That is the matrix's column, and how far along
+    // it an entry lies is the curve.
+    std::array<double, 3> full{};
+    double length = 0.0, most = 0.0;
+    for (size_t row = 0; row < 3; ++row) {
+      full[row] = static_cast<double>(pixel(c, kLast)[row]) - none[row];
+      length += full[row] * full[row];
+      most = std::max(most, std::abs(full[row]));
+    }
+    if (most <= 0.0)
+      continue; // a channel that adds nothing
+    for (size_t row = 0; row < 3; ++row)
+      curve->toLight[row][c] = static_cast<float>(full[row] / most);
+    for (size_t i = 0; i < kEntries; ++i) {
+      double along = 0.0;
+      for (size_t row = 0; row < 3; ++row)
+        along +=
+            (static_cast<double>(pixel(c, i)[row]) - none[row]) * full[row];
+      curve->entries[i].*channels[c] = std::clamp(
+          static_cast<float>(along / length * most), -kBrightest, kBrightest);
+    }
+  }
+
+  // Whether that is all there is to it: colours of every kind, against the
+  // conversion itself.
+  constexpr int kSteps = 9;
+  std::vector<PhRgbF> signals;
+  std::vector<float> exact;
+  for (int r = 0; r < kSteps; ++r)
+    for (int g = 0; g < kSteps; ++g)
+      for (int b = 0; b < kSteps; ++b) {
+        const auto at = [](int step) { return step / float(kSteps - 1); };
+        signals.push_back({at(r), at(g), at(b)});
+        exact.insert(exact.end(), {at(r), at(g), at(b), 1.0f});
+      }
+  toLight(exact.data(), signals.size());
+  for (size_t i = 0; i < signals.size(); ++i) {
+    const float *wanted = &exact[i * 4];
+    const PhRgbF got = (*curve)(signals[i]);
+    const float off =
+        std::max({std::abs(got.r - wanted[0]), std::abs(got.g - wanted[1]),
+                  std::abs(got.b - wanted[2])});
+    // Next to the colour's own brightness; a camera's log is off by a
+    // thousandth of it, one of another shape by half or more.
+    const float bright = std::max(
+        {std::abs(wanted[0]), std::abs(wanted[1]), std::abs(wanted[2]), 0.01f});
+    if (!(off <= 0.03f * bright))
+      return refuse("It is not a curve for each channel and a matrix, which is "
+                    "what a movie can be read by.");
+  }
+  return curve;
+}
+
+PhLightCurveRead phReadLightCurve(const std::string &colorSpace) {
+  PhLightCurveRead read;
+  if (colorSpace.empty())
+    return read;
+  // The conversion is the manager's code, as in phReadPicture.
+  const auto manager = leaseManager();
+  if (!manager) {
+    read.problem = nobodyKnows(colorSpace);
+    return read;
+  }
+  read.management = {manager->name(), manager->revision()};
+  try {
+    if (const PhColorConversion toLight =
+            manager->toLight(colorSpace, read.problem))
+      read.curve = phLightCurveOf(toLight, read.problem);
+  } catch (const std::exception &e) {
+    read.curve.reset();
+    read.problem = e.what();
+  }
+  return read;
 }
 
 std::shared_ptr<PhImage> phPictureToLight(const PhImage &picture,
@@ -111,9 +238,7 @@ PhPictureRead phReadPicture(const std::string &path,
     // gone before it.
     const auto manager = leaseManager();
     if (!manager) {
-      read.problem = std::format("Nothing here knows the colour space {}. "
-                                 "Turn on the OpenColorIO plugin.",
-                                 colorSpace);
+      read.problem = nobodyKnows(colorSpace);
     } else {
       read.management = {manager->name(), manager->revision()};
       try {

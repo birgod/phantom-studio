@@ -1,10 +1,14 @@
 #pragma once
 
+#include "core/PhDiagnostic.hpp"
 #include "reflection/PhApi.hpp"
 #include "resource/media/PhMediaResource.hpp"
 
+#include <cstdint>
 #include <memory>
 #include <string>
+
+enum class PhVideoLevels : uint8_t;
 
 /**
  * @brief A recorded media file (the file, not a playhead)
@@ -38,6 +42,21 @@ public:
   bool loadSource(const std::string &path) override;
   void sourceMoved(const std::string &newPath) override;
 
+  // What the numbers in the pictures are in, whatever the file says of itself:
+  // a camera's log, by a name the colour configuration knows. Empty, as the
+  // file says. Followed by whoever is playing the movie, from the next edited()
+  // or openSource() on.
+  void setColorSpace(const std::string &name);
+  std::string colorSpace() const;
+  bool hasColorSpace() const;
+  std::string colorSpaceOptions() const;
+  // Which codes the pictures use. Followed at once.
+  void setLevels(PhVideoLevels levels);
+  PhVideoLevels levels() const;
+  // What came of the colour space.
+  PhDiagnostic status() const;
+  bool usesColorManagement() const override { return hasColorSpace(); }
+
   // Probed metadata (valid after load)
   bool hasVideo() const;
   bool hasAudio() const;
@@ -53,4 +72,8 @@ public:
 
 protected:
   void onLoad() override;
+  void onEdited() override;
+
+private:
+  void readColorSpace();
 };

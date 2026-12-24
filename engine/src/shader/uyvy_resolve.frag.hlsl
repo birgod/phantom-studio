@@ -8,6 +8,8 @@
 // its pair's). The matrix, range and colour are nv12_resolve's
 // (yuv_resolve.hlsli).
 
+#define PH_CURVE_TEXTURE t1
+#define PH_CURVE_SAMPLER s1
 #include "yuv_resolve.hlsli"
 
 Texture2D pairMap : register(t0, space2);

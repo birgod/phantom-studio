@@ -12,6 +12,8 @@
 // unsigned one would be exact as it is, but the GPU will not sample one. A
 // 16-bit unorm value is exact in a float, so each half comes back whole.
 
+#define PH_CURVE_TEXTURE t1
+#define PH_CURVE_SAMPLER s1
 #include "yuv_resolve.hlsli"
 
 Texture2D<float4> groupMap : register(t0, space2);

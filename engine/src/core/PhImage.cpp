@@ -197,6 +197,9 @@ struct PhImage::Impl {
   Format format = Format::Unknown;
   PhYuvEncoding yuv;
   PhColorSpace color;
+  std::shared_ptr<const PhLightCurve> curve;
+  // Whose pixels these are, when not its own (reread).
+  std::shared_ptr<const PhImage> lender;
 };
 
 PhImage::PhImage() : _impl(std::make_unique<Impl>()) {}
@@ -241,12 +244,17 @@ size_t PhImage::totalBytes() const {
   return phImageByteSize(_impl->width, _impl->height, _impl->format);
 }
 
-uint8_t *PhImage::data() { return _impl->pixelData.data(); }
-const uint8_t *PhImage::data() const { return _impl->pixelData.data(); }
+uint8_t *PhImage::data() {
+  return const_cast<uint8_t *>(std::as_const(*this).data());
+}
+const uint8_t *PhImage::data() const {
+  return _impl->lender ? _impl->lender->data() : _impl->pixelData.data();
+}
 
 bool PhImage::isValid() const {
   return _impl->width > 0 && _impl->height > 0 &&
-         _impl->format != Format::Unknown && !_impl->pixelData.empty();
+         _impl->format != Format::Unknown &&
+         (_impl->lender || !_impl->pixelData.empty());
 }
 
 PhYuvEncoding PhImage::yuvEncoding() const { return _impl->yuv; }
@@ -259,6 +267,31 @@ PhColorSpace PhImage::colorSpace() const { return _impl->color; }
 
 void PhImage::setColorSpace(const PhColorSpace &space) { _impl->color = space; }
 
+const std::shared_ptr<const PhLightCurve> &PhImage::lightCurve() const {
+  return _impl->curve;
+}
+
+void PhImage::setLightCurve(std::shared_ptr<const PhLightCurve> curve) {
+  _impl->curve = std::move(curve);
+}
+
+std::shared_ptr<const PhImage>
+PhImage::reread(std::shared_ptr<const PhImage> image,
+                const PhYuvEncoding &encoding,
+                std::shared_ptr<const PhLightCurve> curve) {
+  if (!image || !image->isValid())
+    return image;
+  auto same = std::make_shared<PhImage>();
+  same->_impl->width = image->width();
+  same->_impl->height = image->height();
+  same->_impl->format = image->format();
+  same->_impl->yuv = encoding;
+  same->_impl->color = image->colorSpace();
+  same->_impl->curve = std::move(curve);
+  same->_impl->lender = std::move(image);
+  return same;
+}
+
 void PhImage::resize(int width, int height, Format format) {
   if (width <= 0 || height <= 0 || format == Format::Unknown) {
     clear();
@@ -270,6 +303,7 @@ void PhImage::resize(int width, int height, Format format) {
     return;
   }
 
+  _impl->lender.reset();
   _impl->width = width;
   _impl->height = height;
   _impl->format = format;
@@ -307,7 +341,7 @@ void PhImage::fill(uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
     return;
   }
 
-  uint8_t *ptr = _impl->pixelData.data();
+  uint8_t *ptr = data();
   size_t pixelCount = _impl->width * _impl->height;
 
   switch (_impl->format) {
@@ -339,7 +373,7 @@ PhColor PhImage::getPixel(int x, int y) const {
     return PhColor::Transparent;
   }
 
-  const uint8_t *ptr = _impl->pixelData.data();
+  const uint8_t *ptr = data();
   size_t index = (y * _impl->width + x) * bytesPerPixel();
 
   switch (_impl->format) {
@@ -366,7 +400,7 @@ void PhImage::setPixel(int x, int y, const PhColor &color) {
     return;
   }
 
-  uint8_t *ptr = _impl->pixelData.data();
+  uint8_t *ptr = data();
   size_t index = (y * _impl->width + x) * bytesPerPixel();
 
   switch (_impl->format) {
@@ -397,6 +431,7 @@ std::shared_ptr<PhImage> PhImage::createSolid(int width, int height,
 }
 
 void PhImage::clear() {
+  _impl->lender.reset();
   _impl->pixelData.clear();
   _impl->width = 0;
   _impl->height = 0;

@@ -100,6 +100,8 @@ struct PhColorSpace {
   bool operator==(const PhColorSpace &) const = default;
 };
 
+struct PhLightCurve;
+
 PH_API bool phIsYuvFormat(PhPixelFormat format);
 
 PH_API int phChannelCount(PhPixelFormat format);
@@ -181,6 +183,18 @@ public:
   // signal -- and kept across resize and clear, like yuvEncoding().
   PhColorSpace colorSpace() const;
   void setColorSpace(const PhColorSpace &space);
+
+  // The same, in place of colorSpace(), for a signal that has no name there: a
+  // camera's log. Null for every other picture. Kept like the others.
+  const std::shared_ptr<const PhLightCurve> &lightCurve() const;
+  void setLightCurve(std::shared_ptr<const PhLightCurve> curve);
+
+  // The pixels of `image`, not copied, said to stand for something else: how a
+  // person overrules what a file says of itself while others hold the picture
+  // as it came. For reading only; `image` lives as long as this does.
+  static std::shared_ptr<const PhImage>
+  reread(std::shared_ptr<const PhImage> image, const PhYuvEncoding &encoding,
+         std::shared_ptr<const PhLightCurve> curve);
 
   // Modification
   void resize(int width, int height, PhPixelFormat format);

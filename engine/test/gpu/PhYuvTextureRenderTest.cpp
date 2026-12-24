@@ -2,20 +2,28 @@
 #include <core/PhColorSpace.hpp>
 #include <core/PhImage.hpp>
 #include <core/PhImageOps.hpp>
+#include <core/PhLightCurve.hpp>
 #include <core/PhYuvConversion.hpp>
 #include <gpu/PhGpuCommandBuffer.hpp>
 #include <gpu/PhGpuDevice.hpp>
 #include <gpu/PhGpuSampler.hpp>
 #include <gpu/PhGpuServer.hpp>
 #include <gpu/PhGpuTexture.hpp>
+#include <media/PhMediaPlayer.hpp>
+#include <media/PhMovieReading.hpp>
+#include <os/PhFilePath.hpp>
 #include <render/PhYuvResolver.hpp>
 #include <resource/texture/PhTextureResource.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstring>
+#include <filesystem>
+#include <thread>
 #include <vector>
 
+#include "../PhTestMovies.hpp"
 #include <gtest/gtest.h>
 
 // Decoded video reaches the GPU as NV12 and is turned into RGB there, with the
@@ -586,6 +594,148 @@ TEST_F(PhYuvTextureRender, ATextureKeepsAnHdrFrameAsLinearLight) {
   ASSERT_TRUE(texture.uploadImageToGpu(
       solidP010(16, 16, {128, 128, 128}, {PhYuvMatrix::BT709, false})));
   EXPECT_EQ(texture.gpuTexture()->format(), PhGpuTextureFormat::RGBA8);
+}
+
+// A camera's log as movies have it: a curve, steep at the top, and a matrix
+// from wider primaries.
+std::shared_ptr<const PhLightCurve> logCurve() {
+  auto curve = std::make_shared<PhLightCurve>();
+  for (int i = 0; i < 4096; ++i) {
+    const float light = (std::exp2(i / 4095.0f * 14.0f) - 4.0f) / 270.0f;
+    curve->entries.push_back({light, light, light});
+  }
+  curve->toLight = {{{1.66f, -0.59f, -0.07f, 0.0f},
+                     {-0.12f, 1.13f, -0.01f, 0.002f},
+                     {-0.02f, -0.10f, 1.12f, 0.0f}}};
+  return curve;
+}
+
+// However a frame comes, its light is what the CPU works out of the same
+// signal; and the texture goes back to what it was without a curve.
+TEST_F(PhYuvTextureRender, ALightCurveIsAppliedToEveryKindOfFrame) {
+  const auto curve = logCurve();
+  TestTexture texture;
+  const auto expectLight = [&](PhImage image, const std::string &what) {
+    // The signal, read before the frame is said to be a log.
+    const auto signals = PhImageOps::convert(image, PhPixelFormat::RGBA8);
+    ASSERT_TRUE(signals) << what;
+    image.setLightCurve(curve);
+    ASSERT_TRUE(texture.uploadImageToGpu(image)) << what;
+    ASSERT_NE(texture.gpuTexture(), nullptr) << what;
+    ASSERT_EQ(texture.gpuTexture()->format(), PhGpuTextureFormat::RGBA16F)
+        << what;
+    std::vector<uint16_t> halves(16 * 16 * 4);
+    auto commandBuffer = _device->acquireCommandBuffer();
+    ASSERT_TRUE(commandBuffer);
+    ASSERT_TRUE(texture.gpuTexture()->download(*commandBuffer, halves.data()));
+    const size_t at = (8 * 16 + 8) * 4;
+    const uint8_t *p = signals->data() + at;
+    const auto light = [&](float by) {
+      return (*curve)(
+          {p[0] / 255.0f + by, p[1] / 255.0f + by, p[2] / 255.0f + by});
+    };
+    const PhRgbF wanted = light(0.0f);
+    // The CPU's signal is in eight bits, and a step of them in a log is a good
+    // deal of light: as far as one and a half of them go.
+    float step = 0.002f;
+    for (const float by : {-1.5f / 255.0f, 1.5f / 255.0f}) {
+      const PhRgbF off = light(by);
+      step = std::max({step, std::abs(off.r - wanted.r),
+                       std::abs(off.g - wanted.g), std::abs(off.b - wanted.b)});
+    }
+    // And the half floats of the curve and of the texture.
+    const float slack = 2.0f * step + 0.0015f * std::max({std::abs(wanted.r),
+                                                          std::abs(wanted.g),
+                                                          std::abs(wanted.b)});
+    EXPECT_NEAR(halfToFloat(halves[at]), wanted.r, slack) << what;
+    EXPECT_NEAR(halfToFloat(halves[at + 1]), wanted.g, slack) << what;
+    EXPECT_NEAR(halfToFloat(halves[at + 2]), wanted.b, slack) << what;
+    EXPECT_NEAR(halfToFloat(halves[at + 3]), p[3] / 255.0f, 1e-3f) << what;
+  };
+  const auto expectAsBefore = [&](const PhImage &image) {
+    ASSERT_TRUE(texture.uploadImageToGpu(image));
+    EXPECT_EQ(texture.gpuTexture()->format(), PhGpuTextureFormat::RGBA8);
+  };
+
+  for (const PhYuvEncoding &encoding : kEncodings)
+    for (const Rgb &rgb : kColours) {
+      expectLight(solidNv12(16, 16, rgb, encoding), "NV12");
+      expectLight(solidP010(16, 16, rgb, {encoding.matrix, false}), "P010");
+      expectLight(solidUyvy(16, 16, rgb, encoding), "UYVY");
+      expectLight(solidV210(16, 16, rgb, {encoding.matrix, false}), "v210");
+      expectAsBefore(solidNv12(16, 16, rgb, encoding));
+    }
+  PhImage picture(16, 16, PhPixelFormat::RGBA8);
+  picture.fill(200, 90, 30, 128);
+  expectAsBefore(picture);
+  expectLight(std::move(picture), "RGBA8");
+  PhImage plain(16, 16, PhPixelFormat::RGBA8);
+  plain.fill(10, 20, 30, 255);
+  expectAsBefore(plain);
+  const std::vector<uint8_t> untouched = resolveOnGpu(plain);
+  ASSERT_FALSE(untouched.empty());
+  EXPECT_EQ(untouched[0], 10);
+
+  // A block of one colour: both ends 565 white and red, all texels the second.
+  PhImage blocks(16, 16, PhPixelFormat::BC1_RGB);
+  for (size_t i = 0; i + 7 < blocks.totalBytes(); i += 8) {
+    const uint8_t block[8] = {0xff, 0xff, 0x00, 0xf8, 0x55, 0x55, 0x55, 0x55};
+    std::memcpy(blocks.data() + i, block, sizeof(block));
+  }
+  expectLight(std::move(blocks), "BC1");
+  // Hap Q's, which are taken by way of the CPU.
+  expectLight(PhImage(16, 16, PhPixelFormat::BC3_YCoCg), "YCoCg");
+}
+
+// From a file: mid grey of S-Log3, code 420 of 1023, in a movie that says it is
+// video range as such files do. All ten bits have to arrive, and be read as the
+// codes they are.
+TEST_F(PhYuvTextureRender, ATenBitMovieInALogIsItsLight) {
+  constexpr int kCode = 420;
+  const auto dir =
+      std::filesystem::temp_directory_path() / "PhYuvTextureRender";
+  std::filesystem::create_directories(dir);
+  const auto path = dir / "log.mp4";
+  if (!PhTestMovies::write(path,
+                           PhTestMovies::grey(kCode, PhPixelFormat::P010)))
+    GTEST_SKIP() << "no 10-bit HEVC encoder here";
+  const auto reading = std::make_shared<PhMovieReading>();
+  reading->set({logCurve(), PhVideoLevels::Full});
+  PhMediaPlayer movie;
+  movie.setSourcePath(PhFilePath::toUtf8(path));
+  movie.setAcceptCompressedVideo(true);
+  movie.setReading(reading);
+  if (!movie.open())
+    GTEST_SKIP() << "no decoder for the test movie";
+  PhVideoFrame frame;
+  for (int i = 0; i < 1000 && !frame.isValid(); ++i) {
+    frame = movie.acquireFrame();
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  ASSERT_TRUE(frame.image);
+  if (frame.image->format() != PhPixelFormat::P010)
+    GTEST_SKIP() << "the decoder here hands out eight bits";
+  TestTexture texture;
+  ASSERT_TRUE(texture.uploadImageToGpu(*frame.image));
+  std::vector<uint16_t> halves(static_cast<size_t>(frame.width) * frame.height *
+                               4);
+  auto commandBuffer = _device->acquireCommandBuffer();
+  ASSERT_TRUE(commandBuffer);
+  ASSERT_TRUE(texture.gpuTexture()->download(*commandBuffer, halves.data()));
+  const auto light = [&](float code) {
+    const float signal = code / 1023.0f;
+    return (*reading->get().light)({signal, signal, signal}).g;
+  };
+  const float got = halfToFloat(halves[(size_t(frame.height) / 2 * frame.width +
+                                        size_t(frame.width) / 2) *
+                                           4 +
+                                       1]);
+  // An encoder may be a code off; eight bits would be up to two.
+  EXPECT_GT(got, light(kCode - 1.2f));
+  EXPECT_LT(got, light(kCode + 1.2f));
+  movie.close();
+  std::error_code ignored;
+  std::filesystem::remove_all(dir, ignored);
 }
 
 TEST(PhYuvImage, TenBitLayouts) {

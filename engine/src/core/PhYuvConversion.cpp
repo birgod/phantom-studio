@@ -1,6 +1,7 @@
 #include "core/PhYuvConversion.hpp"
 
 #include "core/PhColorSpace.hpp"
+#include "core/PhImageOps.hpp"
 #include "simd/PhSimdYuv.hpp"
 
 #include <algorithm>
@@ -344,6 +345,8 @@ PhYuvMatrix phGuessYuvMatrix(int width, int height) {
 bool phConvertYuvImage(const PhImage &source, PhImage &destination) {
   if (!decodeYuvImage(source, destination))
     return false;
+  if (const auto &curve = source.lightCurve())
+    return PhImageOps::lightCurveToSdr(destination, *curve);
   // An SDR BT.709 signal is what an RGBA8 image already means.
   if (const PhColorSpace space = source.colorSpace(); space != PhColorSpace{})
     encodeAsSdr(destination, space);

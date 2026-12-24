@@ -10,6 +10,7 @@
 
 class PhImage;
 class PhAudioBuffer;
+class PhMovieReading;
 class PhMovieResource;
 
 /**
@@ -50,6 +51,13 @@ public:
   // headless). The source ref takes precedence when present.
   void setSourcePath(const std::string &path);
   const std::string &sourcePath() const;
+
+  // How to read the pictures where that is not as the file says. A change in it
+  // is a new frame (frameCount), so that a paused picture follows too -- for an
+  // owner that takes frames as they come (setAcceptCompressedVideo). For one
+  // that reads pixels, it is in what is decoded from then on. Set before
+  // open().
+  void setReading(std::shared_ptr<const PhMovieReading> reading);
 
   // Take frames in the form the GPU takes them: GPU-ready blocks (HAP) or the
   // decoder's NV12. Set by owners that hand frames to a texture; a CPU

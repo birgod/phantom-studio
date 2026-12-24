@@ -139,8 +139,7 @@ void PhMediaTextureResource::prepareGpuResources() {
 }
 
 std::shared_ptr<const PhImage> PhMediaTextureResource::acquireImage() const {
-  if (!_impl->uploaded ||
-      !PhImageOps::needsExpansion(_impl->uploaded->format()))
+  if (!_impl->uploaded || !PhImageOps::needsExpansion(*_impl->uploaded))
     return _impl->uploaded;
 
   if (!_impl->hasDecompressed ||

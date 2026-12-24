@@ -9,12 +9,14 @@
 #include "gpu/PhGpuSampler.hpp"
 #include "gpu/PhGpuServer.hpp"
 #include "gpu/PhGpuTexture.hpp"
+#include "math/PhHalf.hpp"
 #include "reflection/PhReflection.hpp"
 #include "render/PhYCoCgResolver.hpp"
 #include "render/PhYuvResolver.hpp"
 
 #include <algorithm>
 #include <mutex>
+#include <optional>
 #include <unordered_map>
 
 struct PhTextureResource::Impl {
@@ -36,6 +38,10 @@ struct PhTextureResource::Impl {
   std::unique_ptr<PhGpuSampler> stagingSampler;
   // YUV only: chroma is half size, so it is filtered up rather than pointed.
   std::unique_ptr<PhGpuSampler> chromaSampler;
+  // The light curve of the last picture that had one, on the GPU.
+  std::shared_ptr<const PhLightCurve> curve;
+  std::unique_ptr<PhGpuTexture> curveTexture;
+  std::unique_ptr<PhGpuSampler> curveSampler;
   bool gpuReady = false;
   int gpuWidth = 0;
   int gpuHeight = 0;
@@ -48,7 +54,55 @@ struct PhTextureResource::Impl {
   PhTextureWrap wrapU = PhTextureWrap::Repeat;
   PhTextureWrap wrapV = PhTextureWrap::Repeat;
   bool anisotropic = false;
+
+  // `wanted` in curveTexture, uploaded with `commands` unless it is there.
+  bool prepareCurve(PhGpuDevice &device, PhGpuCommandBuffer &commands,
+                    const std::shared_ptr<const PhLightCurve> &wanted);
 };
+
+bool PhTextureResource::Impl::prepareCurve(
+    PhGpuDevice &device, PhGpuCommandBuffer &commands,
+    const std::shared_ptr<const PhLightCurve> &wanted) {
+  if (curve == wanted && curveTexture && curveSampler)
+    return true;
+  curve.reset();
+  if (curveTexture) {
+    curveTexture->destroy();
+    curveTexture.reset();
+  }
+  if (!curveSampler) {
+    auto sampler = device.newSampler();
+    sampler->setMinFilter(PhGpuSamplerFilter::Linear);
+    sampler->setMagFilter(PhGpuSamplerFilter::Linear);
+    sampler->setAddressModeU(PhGpuSamplerAddressMode::ClampToEdge);
+    sampler->setAddressModeV(PhGpuSamplerAddressMode::ClampToEdge);
+    sampler->setAddressModeW(PhGpuSamplerAddressMode::ClampToEdge);
+    if (!sampler->create())
+      return false;
+    curveSampler = std::move(sampler);
+  }
+
+  const int count = static_cast<int>(wanted->entries.size());
+  PhImage row(count, 1, PhPixelFormat::RGBA16F);
+  if (!row.isValid())
+    return false;
+  auto *halves = reinterpret_cast<uint16_t *>(row.data());
+  for (const PhRgbF &entry : wanted->entries)
+    for (const float value : {entry.r, entry.g, entry.b, 1.0f})
+      *halves++ = phFloatToHalf(value);
+
+  auto texture = device.newTexture();
+  texture->setType(PhGpuTextureType::Texture2D);
+  texture->setFormat(PhGpuTextureFormat::RGBA16F);
+  texture->setSize(count, 1);
+  texture->setUsage(PhGpuTextureUsage::Sampler);
+  texture->setMipLevels(1);
+  if (!texture->create() || !texture->uploadFromImage(commands, row))
+    return false;
+  curveTexture = std::move(texture);
+  curve = wanted;
+  return true;
+}
 
 PhTextureResource::PhTextureResource(PhTextureWrap wrap)
     : _impl(std::make_unique<Impl>()) {
@@ -147,6 +201,9 @@ bool PhTextureResource::uploadImageToGpu(const PhImage &image) {
   if (phIsYuvFormat(image.format()))
     return uploadYuvResolved(image);
 
+  if (image.lightCurve())
+    return uploadRgbResolved(image);
+
   if (!phIsBlockCompressed(image.format()))
     return uploadDirect(image, gpuFormatFor(image.format()));
 
@@ -170,7 +227,7 @@ bool PhTextureResource::uploadImageToGpu(const PhImage &image) {
 
 std::unique_ptr<PhGpuTexture>
 PhTextureResource::buildGpuTexture(const PhImage &image) const {
-  if (!image.isValid() || phIsYuvFormat(image.format()))
+  if (!image.isValid() || phIsYuvFormat(image.format()) || image.lightCurve())
     return nullptr;
   auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
   PhGpuDevice *device = gs ? gs->device() : nullptr;
@@ -251,7 +308,8 @@ bool PhTextureResource::uploadDirect(const PhImage &image,
   const bool needsCreate = !_impl->gpuReady || !_impl->gpuTexture ||
                            _impl->gpuWidth != image.width() ||
                            _impl->gpuHeight != image.height() ||
-                           _impl->imageFormat != image.format();
+                           _impl->imageFormat != image.format() ||
+                           _impl->gpuTexture->format() != texFormat;
 
   if (needsCreate) {
     if (_impl->gpuTexture) {
@@ -310,7 +368,8 @@ bool PhTextureResource::uploadYCoCgResolved(const PhImage &image) {
   const bool needsCreate =
       !_impl->gpuReady || !_impl->gpuTexture || !_impl->stagingTexture[0] ||
       _impl->gpuWidth != image.width() || _impl->gpuHeight != image.height() ||
-      _impl->imageFormat != image.format();
+      _impl->imageFormat != image.format() ||
+      _impl->gpuTexture->format() != PhGpuTextureFormat::RGBA8;
 
   if (needsCreate) {
     for (auto *texture : {&_impl->gpuTexture, &_impl->stagingTexture[0],
@@ -408,12 +467,13 @@ bool PhTextureResource::uploadYuvResolved(const PhImage &image) {
   // NV12 is two planes, UYVY one (its pairs as RGBA8 texels).
   const int planes = phImagePlaneCount(image.format());
   // An SDR BT.709 picture is resolved as it always was, into RGBA8. Anything
-  // else -- HDR, or wider primaries -- into linear light (RGBA16F): the engine
-  // keeps its highlights and colours, and whatever draws it converts it for
-  // its own target (phHoldsLinearLight).
-  const PhGpuTextureFormat resolvedFormat = image.colorSpace() == PhColorSpace{}
-                                                ? PhGpuTextureFormat::RGBA8
-                                                : PhGpuTextureFormat::RGBA16F;
+  // else -- HDR, wider primaries, a camera's log -- into linear light
+  // (RGBA16F): the engine keeps its highlights and colours, and whatever draws
+  // it converts it for its own target (phHoldsLinearLight).
+  const PhGpuTextureFormat resolvedFormat =
+      image.colorSpace() == PhColorSpace{} && !image.lightCurve()
+          ? PhGpuTextureFormat::RGBA8
+          : PhGpuTextureFormat::RGBA16F;
   const bool needsCreate =
       !_impl->gpuReady || !_impl->gpuTexture || !_impl->stagingTexture[0] ||
       (planes > 1 && !_impl->stagingTexture[1]) || !_impl->stagingSampler ||
@@ -497,21 +557,109 @@ bool PhTextureResource::uploadYuvResolved(const PhImage &image) {
     if (!_impl->stagingTexture[plane]->uploadFromImage(*cmdBuffer, image, true,
                                                        plane))
       return false;
+  std::optional<PhLightCurveTexture> curved;
+  if (const auto &curve = image.lightCurve()) {
+    if (!_impl->prepareCurve(*device, *cmdBuffer, curve))
+      return false;
+    curved.emplace(*curve, *_impl->curveTexture, *_impl->curveSampler);
+  }
+  const PhLightCurveTexture *light = curved ? &*curved : nullptr;
   bool resolved = false;
   if (image.format() == PhPixelFormat::UYVY)
     resolved = PhYuvResolver::resolveUyvy(
         *cmdBuffer, *_impl->stagingTexture[0], *_impl->stagingSampler,
-        image.yuvEncoding(), *_impl->gpuTexture, image.colorSpace());
+        image.yuvEncoding(), *_impl->gpuTexture, image.colorSpace(), light);
   else if (image.format() == PhPixelFormat::V210)
     resolved = PhYuvResolver::resolveV210(
         *cmdBuffer, *_impl->stagingTexture[0], *_impl->stagingSampler,
-        image.yuvEncoding(), *_impl->gpuTexture, image.colorSpace());
+        image.yuvEncoding(), *_impl->gpuTexture, image.colorSpace(), light);
   else
     resolved = PhYuvResolver::resolve(
         *cmdBuffer, *_impl->stagingTexture[0], *_impl->stagingSampler,
         *_impl->stagingTexture[1], *_impl->chromaSampler, image.yuvEncoding(),
-        *_impl->gpuTexture, image.colorSpace());
+        *_impl->gpuTexture, image.colorSpace(), light);
   if (!resolved)
+    return false;
+  // Not waiting for idle, for the same reason as uploadDirect.
+  cmdBuffer->submit(/*waitForIdle=*/false);
+
+  _impl->gpuReady = true;
+  clearDirty();
+  incrementVersion();
+  return true;
+}
+
+// A picture that is RGB already, but whose signal has a light curve: uploaded
+// as it is, and turned into light in one pass.
+bool PhTextureResource::uploadRgbResolved(const PhImage &image) {
+  std::lock_guard lock(_impl->gpuMutex);
+
+  auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
+  if (!gs || !gs->device())
+    return false;
+  auto *device = gs->device();
+
+  PhImage decompressed;
+  const PhImage *pixels = &image;
+  PhGpuTextureFormat format = gpuFormatFor(image.format());
+  if (phIsBlockCompressed(image.format())) {
+    // YCoCg blocks (Hap Q) on the CPU: they would take two passes, and nobody
+    // is expected to keep a camera's log in them.
+    if (deviceSamplesEveryPlane(*device, image.format()) &&
+        !needsYCoCgResolve(image.format())) {
+      format = blockGpuFormat(image.format());
+    } else {
+      if (!phDecompressBlockImage(image, decompressed))
+        return false;
+      pixels = &decompressed;
+      format = PhGpuTextureFormat::RGBA8;
+    }
+  }
+  if (format == PhGpuTextureFormat::Unknown)
+    return false;
+
+  auto &staging = _impl->stagingTexture[0];
+  const bool needsCreate =
+      !_impl->gpuReady || !_impl->gpuTexture || !staging ||
+      !_impl->stagingSampler || _impl->gpuWidth != image.width() ||
+      _impl->gpuHeight != image.height() ||
+      _impl->imageFormat != image.format() || staging->format() != format ||
+      _impl->gpuTexture->format() != PhGpuTextureFormat::RGBA16F;
+  if (needsCreate) {
+    const auto make = [&](std::unique_ptr<PhGpuTexture> &texture,
+                          PhGpuTextureFormat of, PhGpuTextureUsage usage) {
+      if (texture)
+        texture->destroy();
+      texture = device->newTexture();
+      texture->setType(PhGpuTextureType::Texture2D);
+      texture->setFormat(of);
+      texture->setSize(image.width(), image.height());
+      texture->setUsage(usage);
+      texture->setMipLevels(1);
+      return texture->create();
+    };
+    if (!make(staging, format, PhGpuTextureUsage::Sampler) ||
+        !make(_impl->gpuTexture, PhGpuTextureFormat::RGBA16F,
+              PhGpuTextureUsage::Sampler | PhGpuTextureUsage::ColorTarget))
+      return false;
+    if (_impl->stagingSampler)
+      _impl->stagingSampler->destroy();
+    _impl->stagingSampler = device->newSampler();
+    _impl->stagingSampler->setMinFilter(PhGpuSamplerFilter::Nearest);
+    _impl->stagingSampler->setMagFilter(PhGpuSamplerFilter::Nearest);
+    if (!_impl->stagingSampler->create() || !currentSampler())
+      return false;
+    _impl->gpuWidth = image.width();
+    _impl->gpuHeight = image.height();
+    _impl->imageFormat = image.format();
+  }
+
+  auto cmdBuffer = device->acquireCommandBuffer();
+  if (!cmdBuffer || !staging->uploadFromImage(*cmdBuffer, *pixels) ||
+      !_impl->prepareCurve(*device, *cmdBuffer, image.lightCurve()) ||
+      !PhYuvResolver::resolveRgb(
+          *cmdBuffer, *staging, *_impl->stagingSampler, *_impl->gpuTexture,
+          {*image.lightCurve(), *_impl->curveTexture, *_impl->curveSampler}))
     return false;
   // Not waiting for idle, for the same reason as uploadDirect.
   cmdBuffer->submit(/*waitForIdle=*/false);
@@ -776,6 +924,15 @@ void PhTextureResource::destroyGpuResources() {
     _impl->chromaSampler->destroy();
     _impl->chromaSampler.reset();
   }
+  if (_impl->curveTexture) {
+    _impl->curveTexture->destroy();
+    _impl->curveTexture.reset();
+  }
+  if (_impl->curveSampler) {
+    _impl->curveSampler->destroy();
+    _impl->curveSampler.reset();
+  }
+  _impl->curve.reset();
   _impl->gpuReady = false;
   _impl->gpuWidth = 0;
   _impl->gpuHeight = 0;

@@ -6,7 +6,6 @@
 #include "core/PhImage.hpp"
 #include "core/PhImageOps.hpp"
 #include "core/PhObjectMeta.hpp"
-#include "core/PhProviderServer.hpp"
 #include "gpu/PhGpuTexture.hpp"
 #include "os/PhFilePath.hpp"
 #include "reflection/PhReflection.hpp"
@@ -107,12 +106,7 @@ bool PhImageTextureResource::hasColorSpace() const {
 }
 
 std::string PhImageTextureResource::colorSpaceOptions() const {
-  std::string options = "\tAs the file says";
-  if (auto *providers = PhEngine::instance().findSubsystem<PhProviderServer>())
-    if (const auto from = providers->lease<PhColorTransformProvider>())
-      for (const auto &name : from->colorSpaces())
-        options += "\n" + name;
-  return options;
+  return phColorSpaceOptions("As the file says");
 }
 
 PhDiagnostic PhImageTextureResource::status() const {
@@ -310,7 +304,7 @@ bool PhImageTextureResource::isLive() const { return _impl->live; }
 
 std::shared_ptr<const PhImage> PhImageTextureResource::acquireImage() const {
   std::shared_ptr<const PhImage> loaded = image();
-  if (!loaded || !PhImageOps::needsExpansion(loaded->format()))
+  if (!loaded || !PhImageOps::needsExpansion(*loaded))
     return loaded;
 
   std::lock_guard lock(_impl->readableMutex);

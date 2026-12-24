@@ -6,6 +6,7 @@
 #include <string>
 
 class PhImage;
+class PhMovieReading;
 
 /**
  * @brief Headless media decoder
@@ -57,6 +58,12 @@ public:
   // or a texture upload, which takes both).
   void setAcceptCompressedVideo(bool accept);
   bool acceptCompressedVideo() const;
+
+  // How to read the pictures where that is not as the file says. Followed for
+  // the RGBA8 this converts to; frames handed over as they are
+  // (setAcceptCompressedVideo) are the caller's to read by it. Set before
+  // open().
+  void setReading(std::shared_ptr<const PhMovieReading> reading);
 
   // Open a file for decoding. Video is requested as NV12 CPU frames (RGBA8
   // from a backend that has no NV12), hardware-decoded where the platform

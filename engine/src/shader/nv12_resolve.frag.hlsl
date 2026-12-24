@@ -10,6 +10,8 @@
 // Run once at upload into an RGBA8 (or, for linear light, RGBA16F) texture,
 // so nothing downstream has to know the frame arrived this way.
 
+#define PH_CURVE_TEXTURE t2
+#define PH_CURVE_SAMPLER s2
 #include "yuv_resolve.hlsli"
 
 Texture2D lumaMap : register(t0, space2);

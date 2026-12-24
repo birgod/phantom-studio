@@ -11,14 +11,15 @@
 #include "gpu/PhGpuShader.hpp"
 #include "gpu/PhGpuTexture.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 namespace {
 
 // The passes: what each samples, and the shader that does it. P010 is NV12's
 // pass on 16-bit textures.
-enum class Kind { Nv12, Uyvy, V210 };
-constexpr int kKinds = 3;
+enum class Kind { Nv12, Uyvy, V210, Rgb };
+constexpr int kKinds = 4;
 
 const char *shaderOf(Kind kind) {
   switch (kind) {
@@ -26,11 +27,16 @@ const char *shaderOf(Kind kind) {
     return "exe://shader/uyvy_resolve.frag.spv";
   case Kind::V210:
     return "exe://shader/v210_resolve.frag.spv";
+  case Kind::Rgb:
+    return "exe://shader/rgb_resolve.frag.spv";
   case Kind::Nv12:
     break;
   }
   return "exe://shader/nv12_resolve.frag.spv";
 }
+
+// The picture's own textures; the light curve's comes after them.
+int planesOf(Kind kind) { return kind == Kind::Nv12 ? 2 : 1; }
 
 // How the samples read in the shader: `bits` deep, each code read as
 // code * unit (8-bit textures: 1/255; P010's 16-bit: 64/65535, the ten bits
@@ -107,7 +113,7 @@ PhGpuPipeline *ensurePipeline(Kind kind, PhGpuTextureFormat targetFormat) {
       return nullptr;
     }
     shader->setVertexUniformBufferCount(0);
-    shader->setFragmentSamplerCount(kind == Kind::Nv12 ? 2 : 1);
+    shader->setFragmentSamplerCount(planesOf(kind) + 1);
     shader->setFragmentUniformBufferCount(1);
     if (!shader->create() || !shader->isValid())
       return nullptr;
@@ -140,10 +146,13 @@ struct YuvBlock {
   float range[4];
   float size[4];
   float color[4];
+  float curve[4];
+  float toLight[3][4];
 };
 
 YuvBlock makeBlock(const PhYuvEncoding &encoding, const PhColorSpace &space,
-                   const Samples &samples, const PhGpuTexture &picture) {
+                   const Samples &samples, const PhGpuTexture &picture,
+                   const PhLightCurveTexture *light) {
   // Luma weights of red and blue; green's is what is left.
   float kr = 0.2126f, kb = 0.0722f; // BT.709
   if (encoding.matrix == PhYuvMatrix::BT601)
@@ -187,13 +196,22 @@ YuvBlock makeBlock(const PhYuvEncoding &encoding, const PhColorSpace &space,
   block.color[1] = static_cast<float>(space.primaries);
   block.color[2] =
       picture.format() == PhGpuTextureFormat::RGBA16F ? 1.0f : 0.0f;
+  if (light) {
+    block.curve[0] = static_cast<float>(light->entries.width());
+    for (size_t row = 0; row < 3; ++row)
+      std::ranges::copy(light->curve.toLight[row], block.toLight[row]);
+  }
   return block;
 }
 
 // Opens the pass into `destination`; the caller binds its sources and draws.
+// `picture` and `sampler`, the first of them, stand in for a light curve where
+// there is none: the shader reads neither, but something has to be bound.
 bool beginResolve(PhGpuCommandBuffer &commandBuffer, Kind kind,
                   const Samples &samples, const PhYuvEncoding &encoding,
-                  const PhColorSpace &space, PhGpuTexture &destination) {
+                  const PhColorSpace &space, PhGpuTexture &destination,
+                  const PhLightCurveTexture *light, PhGpuTexture &picture,
+                  PhGpuSampler &sampler) {
   PhGpuPipeline *pipeline = ensurePipeline(kind, destination.format());
   if (!pipeline)
     return false;
@@ -212,10 +230,14 @@ bool beginResolve(PhGpuCommandBuffer &commandBuffer, Kind kind,
   if (!commandBuffer.beginRenderPass(&target, 1))
     return false;
 
-  const YuvBlock block = makeBlock(encoding, space, samples, destination);
+  const YuvBlock block =
+      makeBlock(encoding, space, samples, destination, light);
   commandBuffer.bindGraphicsPipeline(*pipeline);
   commandBuffer.pushFragmentUniformData(
       0, PhByteArray(reinterpret_cast<const uint8_t *>(&block), sizeof(block)));
+  commandBuffer.bindFragmentSampler(planesOf(kind),
+                                    light ? light->entries : picture,
+                                    light ? light->sampler : sampler);
   return true;
 }
 
@@ -231,7 +253,8 @@ bool PhYuvResolver::resolve(PhGpuCommandBuffer &commandBuffer,
                             PhGpuTexture &chroma, PhGpuSampler &chromaSampler,
                             const PhYuvEncoding &encoding,
                             PhGpuTexture &destination,
-                            const PhColorSpace &space) {
+                            const PhColorSpace &space,
+                            const PhLightCurveTexture *light) {
   if (!commandBuffer.isValid() || !luma.isValid() || !chroma.isValid() ||
       !destination.isValid())
     return false;
@@ -240,7 +263,7 @@ bool PhYuvResolver::resolve(PhGpuCommandBuffer &commandBuffer,
                               ? Samples{10, 64.0 / 65535.0}
                               : Samples{8, 1.0 / 255.0};
   if (!beginResolve(commandBuffer, Kind::Nv12, samples, encoding, space,
-                    destination))
+                    destination, light, luma, lumaSampler))
     return false;
   commandBuffer.bindFragmentSampler(0, luma, lumaSampler);
   commandBuffer.bindFragmentSampler(1, chroma, chromaSampler);
@@ -252,10 +275,11 @@ bool PhYuvResolver::resolveUyvy(PhGpuCommandBuffer &commandBuffer,
                                 PhGpuTexture &pairs, PhGpuSampler &sampler,
                                 const PhYuvEncoding &encoding,
                                 PhGpuTexture &destination,
-                                const PhColorSpace &space) {
+                                const PhColorSpace &space,
+                                const PhLightCurveTexture *light) {
   if (!commandBuffer.isValid() || !pairs.isValid() || !destination.isValid() ||
       !beginResolve(commandBuffer, Kind::Uyvy, {8, 1.0 / 255.0}, encoding,
-                    space, destination))
+                    space, destination, light, pairs, sampler))
     return false;
   commandBuffer.bindFragmentSampler(0, pairs, sampler);
   endResolve(commandBuffer);
@@ -266,12 +290,27 @@ bool PhYuvResolver::resolveV210(PhGpuCommandBuffer &commandBuffer,
                                 PhGpuTexture &groups, PhGpuSampler &sampler,
                                 const PhYuvEncoding &encoding,
                                 PhGpuTexture &destination,
-                                const PhColorSpace &space) {
+                                const PhColorSpace &space,
+                                const PhLightCurveTexture *light) {
   if (!commandBuffer.isValid() || !groups.isValid() || !destination.isValid() ||
       !beginResolve(commandBuffer, Kind::V210, {10, 1.0 / 1023.0}, encoding,
-                    space, destination))
+                    space, destination, light, groups, sampler))
     return false;
   commandBuffer.bindFragmentSampler(0, groups, sampler);
+  endResolve(commandBuffer);
+  return true;
+}
+
+bool PhYuvResolver::resolveRgb(PhGpuCommandBuffer &commandBuffer,
+                               PhGpuTexture &picture, PhGpuSampler &sampler,
+                               PhGpuTexture &destination,
+                               const PhLightCurveTexture &light) {
+  if (!commandBuffer.isValid() || !picture.isValid() ||
+      !destination.isValid() ||
+      !beginResolve(commandBuffer, Kind::Rgb, {8, 1.0 / 255.0}, {}, {},
+                    destination, &light, picture, sampler))
+    return false;
+  commandBuffer.bindFragmentSampler(0, picture, sampler);
   endResolve(commandBuffer);
   return true;
 }

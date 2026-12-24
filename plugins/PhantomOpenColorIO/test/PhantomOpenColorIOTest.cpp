@@ -1,7 +1,9 @@
 #include <codec/PhCodecs.hpp>
 #include <core/PhColorSpace.hpp>
+#include <core/PhLightCurve.hpp>
 #include <os/PhFilePath.hpp>
 #include <render/PhColorLut.hpp>
+#include <render/PhPictureColorSpace.hpp>
 #include "PhOpenColorIOLutCodec.hpp"
 #include "PhOpenColorIOProvider.hpp"
 #include "PhOpenColorIOSettings.hpp"
@@ -402,6 +404,51 @@ TEST(PhOpenColorIOPictureTest, ACamerasLogBecomesLight) {
   const Pixel white = lightOf(provider, "ACEScg", {1, 1, 1, 1});
   for (int c = 0; c < 3; ++c)
     EXPECT_NEAR(white[c], 1.0f, 1e-4f);
+}
+
+// What a movie is played by is the conversion itself, for every camera there
+// is, down to the saturated colours a 3D table gets wrong.
+TEST(PhOpenColorIOPictureTest, EveryCamerasLogIsACurveAndAMatrix) {
+  PhOpenColorIOProvider provider;
+  std::mt19937 random(3);
+  std::uniform_real_distribution<float> any(0.0f, 1.0f);
+  std::vector<float> signals(20000 * 4);
+  std::ranges::generate(signals, [&] { return any(random); });
+  int cameras = 0;
+  for (const auto &space : provider.colorSpaces()) {
+    // "Apple Log 2", "ARRI LogC4", "V-Log V-Gamut", "Log3G10 REDWideGamutRGB".
+    const bool log = space.find("Log") != std::string::npos ||
+                     space.starts_with("BMDFilm") ||
+                     space.starts_with("DaVinci Intermediate");
+    if (!log)
+      continue;
+    ++cameras;
+    std::string error;
+    const auto exact = provider.toLight(space, error);
+    ASSERT_TRUE(exact) << space << ": " << error;
+    const auto curve = phLightCurveOf(exact, error);
+    ASSERT_TRUE(curve) << space << ": " << error;
+    std::vector<float> light = signals;
+    exact(light.data(), light.size() / 4);
+    float worst = 0.0f;
+    for (size_t i = 0; i < light.size(); i += 4) {
+      const PhRgbF got = (*curve)({signals[i], signals[i + 1], signals[i + 2]});
+      const float bright = std::max({std::abs(light[i]), std::abs(light[i + 1]),
+                                     std::abs(light[i + 2]), 0.05f});
+      worst = std::max({worst, std::abs(got.r - light[i]) / bright,
+                        std::abs(got.g - light[i + 1]) / bright,
+                        std::abs(got.b - light[i + 2]) / bright});
+    }
+    // Apple Log's, below its black: there it starts as a square root, which
+    // no straight line follows from the first code to the next.
+    EXPECT_LT(worst, space.starts_with("Apple") ? 0.02f : 0.002f) << space;
+  }
+  EXPECT_GE(cameras, 14);
+
+  std::string error;
+  for (const char *space : {"ADX10", "Rec.2100-HLG - Display"})
+    EXPECT_FALSE(phLightCurveOf(provider.toLight(space, error), error))
+        << space;
 }
 
 // The same colours whether a file says it is ACEScg or a person does.

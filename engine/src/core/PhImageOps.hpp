@@ -30,7 +30,8 @@ PH_API std::shared_ptr<PhImage> crop(const PhImage &src, int x, int y,
 // Block-compressed and YUV sources (frames meant for the GPU) are accepted
 // too: they are expanded to RGBA8 first, as the GPU would read them. So are
 // RGBA16F and RGBA32F: linear light, or an HDR signal, becomes the SDR picture
-// every SDR output shows of it (phToneMapToSdr).
+// every SDR output shows of it (phToneMapToSdr), as does one with a light
+// curve.
 PH_API std::shared_ptr<PhImage> convert(const PhImage &src,
                                         PhPixelFormat target);
 
@@ -41,6 +42,16 @@ inline bool needsExpansion(PhPixelFormat format) {
   return phIsBlockCompressed(format) || phIsYuvFormat(format) ||
          format == PhPixelFormat::RGBA16F;
 }
+// The same of a picture, whose signal may be one only convert() knows how to
+// show (a camera's log: PhImage::lightCurve).
+inline bool needsExpansion(const PhImage &image) {
+  return image.lightCurve() || needsExpansion(image.format());
+}
+
+// An RGBA8 picture's signal, which `curve` says the light of, made the SDR
+// picture every SDR output shows of that light (phToneMapToSdr). Alpha stays.
+// False for a picture of another kind.
+PH_API bool lightCurveToSdr(PhImage &picture, const PhLightCurve &curve);
 
 // Composite `over` onto `base` (alpha-over by default). Both are read as RGBA;
 // output is RGBA8 sized to `base`. `over` is sampled at matching pixels (no

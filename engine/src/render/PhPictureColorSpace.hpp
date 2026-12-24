@@ -8,6 +8,7 @@
 #include <string>
 
 class PhImage;
+struct PhLightCurve;
 
 // Who manages colour here just now, and with which of its configurations. What
 // was worked out under another is to be worked out again.
@@ -18,6 +19,10 @@ struct PhColorManagement {
   bool operator==(const PhColorManagement &) const = default;
 };
 PH_API PhColorManagement phColorManagement();
+
+// The colour spaces there are to choose from (PhMeta::OptionsMethod), after
+// `none`: what choosing none of them is called.
+PH_API std::string phColorSpaceOptions(const std::string &none);
 
 struct PhPictureRead {
   std::shared_ptr<PhImage> image; // null when the file cannot be read
@@ -36,3 +41,19 @@ PH_API PhPictureRead phReadPicture(const std::string &path,
 // numbers (blocks, YUV).
 PH_API std::shared_ptr<PhImage>
 phPictureToLight(const PhImage &picture, const PhColorConversion &toLight);
+
+struct PhLightCurveRead {
+  std::shared_ptr<const PhLightCurve> curve; // null without a colour space
+  PhColorManagement management;              // what it was looked up in
+  std::string problem;                       // why it came to nothing
+};
+// A colour space as something the GPU applies to every frame of a movie. Not
+// every one can be: see phLightCurveOf. Takes milliseconds.
+PH_API PhLightCurveRead phReadLightCurve(const std::string &colorSpace);
+
+// `toLight` over signals of 0 to 1, as a curve for each channel and a matrix.
+// Null, with the reason in `error`, for one of another shape: one that looks at
+// all three channels (HLG as a display shows it) or has a matrix before its
+// curve (film scans).
+PH_API std::shared_ptr<const PhLightCurve>
+phLightCurveOf(const PhColorConversion &toLight, std::string &error);

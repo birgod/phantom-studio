@@ -10,7 +10,8 @@
 // texture. The texture path converts on the GPU instead (PhYuvResolver), with
 // the same matrix and range: the ones the image carries in yuvEncoding(). A
 // picture whose colorSpace() is not SDR BT.709 comes out as the GPU resolve
-// writes it to an RGBA8 target: SDR on BT.709, an HDR one toned down.
+// writes it to an RGBA8 target: SDR on BT.709, an HDR one, or one with a
+// lightCurve(), toned down.
 PH_API bool phConvertYuvImage(const PhImage &source, PhImage &destination);
 
 // The matrix of a picture whose signal does not name one: BT.601 for

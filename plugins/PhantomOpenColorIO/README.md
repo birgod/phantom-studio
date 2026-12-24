@@ -39,7 +39,26 @@ picture is read as before.
   why
 - Thumbnails and the Image Load node show a file as it says it is
 - Choosing another configuration has the pictures read again
-- Movies and cameras are not converted
+
+## Movies
+
+A movie has a **Color Space** too, for one shot in a camera's log: ARRI LogC3 and LogC4, S-Log3,
+V-Log, Canon Log 2 and 3, Log3G10, D-Log, Apple Log, Blackmagic Film, DaVinci Intermediate and
+others. It is set on the movie itself, so everything that plays it shows it so, and may be changed
+while it plays. The pictures become the light they stand for, as an HDR movie's do.
+
+- It is worked out on the GPU, exactly rather than through a 3D table: a curve for each channel and
+  a matrix, which is what a camera's log is. `status` says so when a colour space is of another
+  kind (film scans, HLG as a display shows it); the movie is then as its file says
+- **Levels** says which codes the pictures use. Files are often wrong about it for a log: S-Log3 is
+  recorded on all codes, but a ProRes of it says video range. Blacks that are lost and too much
+  contrast mean `Full`
+- 10-bit movies keep their ten bits. An 8-bit log has few steps to begin with, and shows it
+- What reads a movie's pixels (the Video Frame node, matting, optical flow) gets the picture an SDR
+  output shows. A change of either setting reaches these a few frames later, and while paused only
+  when the movie moves
+- Thumbnails show a file as it says it is
+- Live inputs (cameras, capture cards, streams) are not converted
 
 ## Configuration
 

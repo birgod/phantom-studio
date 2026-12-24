@@ -72,3 +72,15 @@ set_target_properties(PhPictureColorSpaceTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhPictureColorSpaceTest)
+
+add_executable(PhMovieColorSpaceTest ${CMAKE_CURRENT_SOURCE_DIR}/PhMovieColorSpaceTest.cpp)
+
+target_link_libraries(PhMovieColorSpaceTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhMovieColorSpaceTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhMovieColorSpaceTest)
