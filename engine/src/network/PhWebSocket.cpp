@@ -6,7 +6,11 @@
 #include "network/PhTls.hpp"
 #include "network/PhTlsStream.hpp"
 
+#include <algorithm>
+#include <atomic>
+#include <charconv>
 #include <cstring>
+#include <format>
 #include <mutex>
 
 #include <psa/crypto.h>
@@ -15,6 +19,13 @@ namespace {
 
 constexpr const char *kWsGuid = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 constexpr std::chrono::seconds kHandshakeTimeout{30};
+// How long the rest of a frame that has begun may keep it waiting.
+constexpr std::chrono::seconds kStall{30};
+// A leaving end's last word, to one who may not be listening.
+constexpr std::chrono::seconds kGoodbye{2};
+constexpr size_t kMaxMessageSize = size_t{256} << 20;
+// Read a part at a time: the length a frame claims is not memory it gets.
+constexpr size_t kPart = 64 * 1024;
 
 enum Opcode : uint8_t {
   OpContinuation = 0x0,
@@ -32,6 +43,12 @@ struct WsUrl {
   std::string path = "/";
 };
 
+bool parsePort(std::string_view text, uint16_t &port) {
+  const char *end = text.data() + text.size();
+  const auto [last, error] = std::from_chars(text.data(), end, port);
+  return error == std::errc() && last == end && port != 0;
+}
+
 bool parseUrl(const std::string &url, WsUrl &out) {
   size_t pos = 0;
   if (url.rfind("wss://", 0) == 0) {
@@ -46,11 +63,12 @@ bool parseUrl(const std::string &url, WsUrl &out) {
     return false;
   }
 
-  const size_t pathStart = url.find('/', pos);
+  const size_t pathStart = url.find_first_of("/?", pos);
   const std::string authority = pathStart == std::string::npos
                                     ? url.substr(pos)
                                     : url.substr(pos, pathStart - pos);
-  out.path = pathStart == std::string::npos ? "/" : url.substr(pathStart);
+  if (pathStart != std::string::npos)
+    out.path = (url[pathStart] == '?' ? "/" : "") + url.substr(pathStart);
 
   if (!authority.empty() && authority[0] == '[') { // [IPv6]:port
     const size_t rb = authority.find(']');
@@ -58,14 +76,18 @@ bool parseUrl(const std::string &url, WsUrl &out) {
       return false;
     }
     out.host = authority.substr(1, rb - 1);
-    if (rb + 1 < authority.size() && authority[rb + 1] == ':') {
-      out.port = static_cast<uint16_t>(std::stoi(authority.substr(rb + 2)));
+    const std::string_view rest = std::string_view(authority).substr(rb + 1);
+    if (!rest.empty() &&
+        (rest[0] != ':' || !parsePort(rest.substr(1), out.port))) {
+      return false;
     }
   } else {
     const size_t colon = authority.rfind(':');
     if (colon != std::string::npos) {
       out.host = authority.substr(0, colon);
-      out.port = static_cast<uint16_t>(std::stoi(authority.substr(colon + 1)));
+      if (!parsePort(std::string_view(authority).substr(colon + 1), out.port)) {
+        return false;
+      }
     } else {
       out.host = authority;
     }
@@ -111,9 +133,26 @@ struct PhWebSocket::Impl {
   std::mutex writeMutex; // serialize all outbound frames
 
   bool isClient = true;
-  bool connected = false;
+  std::atomic<bool> connected = false;
   bool verifyPeer = true;
   std::string caCertPath;
+  std::chrono::milliseconds connectTimeout = kHandshakeTimeout;
+  size_t maxMessageSize = kMaxMessageSize;
+
+  // The message under way, over as many calls as it takes.
+  std::string assembled;
+  bool isBinary = false;
+  bool started = false;
+
+  // Why it failed, where the stream does not know.
+  mutable std::mutex problemMutex;
+  std::string problem;
+
+  bool fail(std::string why) {
+    std::lock_guard lock(problemMutex);
+    problem = std::move(why);
+    return false;
+  }
 
   // The handshake key and the per-frame masking key, from PSA's generator
   // (which TLS draws from too).
@@ -121,24 +160,32 @@ struct PhWebSocket::Impl {
     psa_generate_random(out, len);
   }
 
+  // Another thread may be sending: it is woken, and done with the stream
+  // before that goes.
   void teardown() {
-    stream.close();
     connected = false;
+    stream.shutdown();
+    std::lock_guard lock(writeMutex);
+    stream.close();
+    assembled.clear();
+    started = false;
   }
 
   bool readExact(void *buf, size_t n) {
-    return stream.readExact(buf, n, PhTlsStream::kForever);
+    return stream.readExact(buf, n, kStall);
   }
 
-  bool writeAll(const void *buf, size_t n) {
-    return stream.write(std::string_view(static_cast<const char *>(buf), n));
+  bool writeAll(const void *buf, size_t n,
+                std::chrono::milliseconds timeout = PhTlsStream::kForever) {
+    return stream.write(std::string_view(static_cast<const char *>(buf), n),
+                        timeout);
   }
 
   // The head of an HTTP request or response, each line ending in CRLF.
   std::string readHandshake() {
     std::string head;
     std::string line;
-    while (stream.readLine(line, kHandshakeTimeout, 8192)) {
+    while (stream.readLine(line, connectTimeout, 8192)) {
       if (line.empty())
         return head;
       head += line + "\r\n";
@@ -154,7 +201,8 @@ struct PhWebSocket::Impl {
     const std::string key = phBase64Encode(raw, sizeof(raw));
 
     std::string req = "GET " + u.path + " HTTP/1.1\r\n";
-    req += "Host: " + u.host;
+    const bool isIpv6 = u.host.find(':') != std::string::npos;
+    req += "Host: " + (isIpv6 ? "[" + u.host + "]" : u.host);
     const bool defaultPort =
         (u.tls && u.port == 443) || (!u.tls && u.port == 80);
     if (!defaultPort) {
@@ -169,16 +217,21 @@ struct PhWebSocket::Impl {
       req += k + ": " + v + "\r\n";
     }
     req += "\r\n";
-    if (!writeAll(req.data(), req.size())) {
+    if (!writeAll(req.data(), req.size(), connectTimeout)) {
       return false;
     }
 
     const std::string resp = readHandshake();
-    if (resp.find(" 101 ") == std::string::npos) {
-      return false;
+    if (resp.empty()) {
+      return false; // the stream says why
+    }
+    const std::string status = resp.substr(0, resp.find("\r\n"));
+    if (!status.starts_with("HTTP/1.1 101")) {
+      return fail("the server answers " + status.substr(0, 100));
     }
     return extractHeader(resp, "sec-websocket-accept") ==
-           sha1Base64(key + kWsGuid);
+               sha1Base64(key + kWsGuid) ||
+           fail("the server does not speak WebSocket");
   }
 
   bool serverHandshake() {
@@ -197,8 +250,11 @@ struct PhWebSocket::Impl {
     return writeAll(resp.data(), resp.size());
   }
 
-  bool sendFrame(uint8_t opcode, const void *payload, size_t len) {
+  bool sendFrame(uint8_t opcode, const void *payload, size_t len,
+                 std::chrono::milliseconds timeout = PhTlsStream::kForever) {
     std::lock_guard<std::mutex> lock(writeMutex);
+    if (!connected)
+      return false;
 
     std::string frame;
     frame.push_back(static_cast<char>(0x80 | opcode)); // FIN + opcode
@@ -230,7 +286,7 @@ struct PhWebSocket::Impl {
     for (size_t i = 0; i < len; ++i) {
       frame[header + i] = static_cast<char>(mask ? (p[i] ^ key[i & 3]) : p[i]);
     }
-    return writeAll(frame.data(), frame.size());
+    return writeAll(frame.data(), frame.size(), timeout);
   }
 
   struct Frame {
@@ -239,9 +295,15 @@ struct PhWebSocket::Impl {
     std::string payload;
   };
 
-  bool readFrame(Frame &out) {
+  // A frame that begins within `wait`. False on the timeout too (`timedOut`).
+  bool readFrame(Frame &out, std::chrono::milliseconds wait, bool &timedOut) {
     uint8_t h[2];
-    if (!readExact(h, 2)) {
+    const long got = stream.read(h, 1, wait);
+    timedOut = got < 0 && stream.timedOut();
+    if (got == 0) {
+      return fail("connection closed");
+    }
+    if (got < 0 || !readExact(h + 1, 1)) {
       return false;
     }
     out.fin = (h[0] & 0x80) != 0;
@@ -268,9 +330,20 @@ struct PhWebSocket::Impl {
     if (masked && !readExact(key, 4)) {
       return false;
     }
-    out.payload.resize(len);
-    if (len && !readExact(out.payload.data(), len)) {
-      return false;
+    const size_t before = out.opcode == OpContinuation ? assembled.size() : 0;
+    if (len > maxMessageSize - std::min(before, maxMessageSize)) {
+      constexpr char kTooBig[] = {0x03, static_cast<char>(0xF1)}; // 1009
+      sendFrame(OpClose, kTooBig, sizeof(kTooBig), kGoodbye);
+      return fail(
+          std::format("a message larger than {} bytes comes", maxMessageSize));
+    }
+    while (out.payload.size() < len) {
+      const size_t have = out.payload.size();
+      const size_t part = std::min<uint64_t>(len - have, kPart);
+      out.payload.resize(have + part);
+      if (!readExact(out.payload.data() + have, part)) {
+        return false;
+      }
     }
     if (masked) {
       for (uint64_t i = 0; i < len; ++i) {
@@ -281,13 +354,26 @@ struct PhWebSocket::Impl {
     return true;
   }
 
+  // That the other end said goodbye, and its reason.
+  void closedByPeer(const std::string &payload) {
+    std::string why = "closed by the other end";
+    if (payload.size() >= 2) {
+      why += std::format(" ({}", (static_cast<uint8_t>(payload[0]) << 8) |
+                                     static_cast<uint8_t>(payload[1]));
+      if (payload.size() > 2)
+        why += ": " + payload.substr(2);
+      why += ")";
+    }
+    fail(std::move(why));
+  }
+
   void closeGraceful(uint16_t code, const std::string &reason) {
     if (connected) {
       std::string payload;
       payload.push_back(static_cast<char>((code >> 8) & 0xFF));
       payload.push_back(static_cast<char>(code & 0xFF));
       payload += reason;
-      sendFrame(OpClose, payload.data(), payload.size());
+      sendFrame(OpClose, payload.data(), payload.size(), kGoodbye);
     }
     teardown();
   }
@@ -302,21 +388,30 @@ void PhWebSocket::setVerifyPeer(bool enable) { _impl->verifyPeer = enable; }
 void PhWebSocket::setCaCertPath(const std::string &path) {
   _impl->caCertPath = path;
 }
+void PhWebSocket::setConnectTimeout(std::chrono::milliseconds timeout) {
+  _impl->connectTimeout = timeout;
+}
+void PhWebSocket::setMaxMessageSize(size_t bytes) {
+  _impl->maxMessageSize = bytes;
+}
 
 bool PhWebSocket::connect(const std::string &url, const Headers &headers) {
+  _impl->fail({}); // nothing yet
   WsUrl u;
   if (!parseUrl(url, u)) {
-    return false;
+    // Not the address itself: it may have a token in it.
+    return _impl->fail("not a ws:// or wss:// address");
   }
   if (!phTlsInitialize()) {
-    return false;
+    return _impl->fail("TLS is not available");
   }
 
-  if (!_impl->stream.connect(u.host, u.port, kHandshakeTimeout))
+  if (!_impl->stream.connect(u.host, u.port, _impl->connectTimeout))
     return false;
   _impl->isClient = true;
-  if (u.tls && !_impl->stream.startClientTls(
-                   {_impl->verifyPeer, _impl->caCertPath}, kHandshakeTimeout))
+  if (u.tls &&
+      !_impl->stream.startClientTls({_impl->verifyPeer, _impl->caCertPath},
+                                    _impl->connectTimeout))
     return false;
   if (!_impl->clientHandshake(u, headers)) {
     return false;
@@ -354,50 +449,64 @@ bool PhWebSocket::ping(const std::string &payload) {
 }
 
 bool PhWebSocket::receive(Message &out) {
-  if (!_impl->connected) {
-    return false;
+  return receive(out, PhTlsStream::kForever) == Received::Message;
+}
+
+PhWebSocket::Received PhWebSocket::receive(Message &out,
+                                           std::chrono::milliseconds timeout) {
+  using Clock = std::chrono::steady_clock;
+  auto &impl = *_impl;
+  if (!impl.connected) {
+    return Received::Closed;
   }
-  std::string assembled;
-  bool binary = false;
-  bool started = false;
+  const bool forever = timeout.count() < 0;
+  const auto until =
+      forever ? Clock::time_point::max() : Clock::now() + timeout;
   while (true) {
+    // What is there already is taken even without any time.
+    const auto left =
+        forever
+            ? timeout
+            : std::max(std::chrono::milliseconds(0),
+                       std::chrono::duration_cast<std::chrono::milliseconds>(
+                           until - Clock::now()));
     Impl::Frame frame;
-    if (!_impl->readFrame(frame)) {
-      _impl->teardown();
-      return false;
+    bool timedOut = false;
+    if (!impl.readFrame(frame, left, timedOut)) {
+      if (timedOut)
+        return Received::Nothing;
+      impl.teardown();
+      return Received::Closed;
     }
     switch (frame.opcode) {
     case OpText:
     case OpBinary:
-      binary = frame.opcode == OpBinary;
-      assembled = std::move(frame.payload);
-      started = true;
-      if (frame.fin) {
-        out = {binary, std::move(assembled)};
-        return true;
-      }
+      impl.isBinary = frame.opcode == OpBinary;
+      impl.assembled = std::move(frame.payload);
+      impl.started = true;
       break;
     case OpContinuation:
-      if (!started) {
-        break;
-      }
-      assembled += frame.payload;
-      if (frame.fin) {
-        out = {binary, std::move(assembled)};
-        return true;
-      }
+      if (!impl.started)
+        continue;
+      impl.assembled += frame.payload;
       break;
     case OpPing:
-      _impl->sendFrame(OpPong, frame.payload.data(), frame.payload.size());
-      break;
-    case OpPong:
-      break;
+      impl.sendFrame(OpPong, frame.payload.data(), frame.payload.size(),
+                     kStall);
+      continue;
     case OpClose:
-      _impl->sendFrame(OpClose, frame.payload.data(), frame.payload.size());
-      _impl->teardown();
-      return false;
+      impl.closedByPeer(frame.payload);
+      impl.sendFrame(OpClose, frame.payload.data(), frame.payload.size(),
+                     kGoodbye);
+      impl.teardown();
+      return Received::Closed;
     default:
-      break;
+      continue;
+    }
+    if (frame.fin) {
+      out = {impl.isBinary, std::exchange(impl.assembled, {})};
+      impl.started = false;
+      return Received::Message;
     }
   }
 }
@@ -414,7 +523,14 @@ void PhWebSocket::shutdown() {
 }
 
 std::string PhWebSocket::error() const {
-  return _impl ? _impl->stream.error() : std::string();
+  if (!_impl)
+    return {};
+  {
+    std::lock_guard lock(_impl->problemMutex);
+    if (!_impl->problem.empty())
+      return _impl->problem;
+  }
+  return _impl->stream.error();
 }
 
 PhSocket::Handle PhWebSocket::handle() const {

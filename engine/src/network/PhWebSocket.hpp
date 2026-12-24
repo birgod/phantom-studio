@@ -3,6 +3,7 @@
 #include "network/PhSocket.hpp"
 #include "reflection/PhApi.hpp"
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -36,6 +37,10 @@ public:
   // the system's.
   void setVerifyPeer(bool enable);
   void setCaCertPath(const std::string &path);
+  // How long each step of connect() may take: 30 seconds unless set.
+  void setConnectTimeout(std::chrono::milliseconds timeout);
+  // A message larger than this ends the connection: 256 MB unless set.
+  void setMaxMessageSize(size_t bytes);
 
   // Client role: open a ws:// or wss:// URL and run the upgrade handshake.
   bool connect(const std::string &url, const Headers &headers = {});
@@ -54,12 +59,19 @@ public:
   // internally (pings are auto-ponged). Returns false on close or error.
   bool receive(Message &out);
 
+  enum class Received { Nothing, Message, Closed };
+  // The same, but Nothing when no message is whole within about `timeout`; what
+  // came of one by then is kept for the next call. Closed on close or error.
+  Received receive(Message &out, std::chrono::milliseconds timeout);
+
   void close(uint16_t code = 1000, const std::string &reason = {});
 
-  // Interrupt a blocking receive() from another thread (does not free state).
+  // Interrupt a blocking connect(), receive() or send from another thread (does
+  // not free state).
   void shutdown();
 
-  // Why connect() or the last receive failed.
+  // Why connect() or the last receive failed: "connection refused", "the server
+  // answers HTTP/1.1 404 Not Found", "closed by the other end (1001)".
   std::string error() const;
 
   // Underlying socket handle, for PhSocketPoller integration.
