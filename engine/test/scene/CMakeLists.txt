@@ -213,8 +213,19 @@ set_target_properties(PhShapePartsTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
+add_executable(PhShapeModifiersTest ${CMAKE_CURRENT_SOURCE_DIR}/PhShapeModifiersTest.cpp)
+
+target_link_libraries(PhShapeModifiersTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhShapeModifiersTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
 ph_gtest_discover_tests(PhPathEditLayerTest)
 ph_gtest_discover_tests(PhShapeLayerTest)
+ph_gtest_discover_tests(PhShapeModifiersTest)
 ph_gtest_discover_tests(PhShapePartsTest)
 ph_gtest_discover_tests(PhSceneRuntimeTest)
 ph_gtest_discover_tests(PhPhysicsTest)

@@ -1,5 +1,6 @@
 #include "scene/composite/components/PhShapeLayerComponent.hpp"
 
+#include "core/PhPathEdits.hpp"
 #include "reflection/PhReflection.hpp"
 #include "render/PhShape2d.hpp"
 #include "render/PhShapeOutlines2d.hpp"
@@ -8,6 +9,7 @@
 #include "scene/PhSceneMeta.hpp"
 #include "scene/composite/PhLayer.hpp"
 #include "scene/composite/components/PhCanvasLayerComponent.hpp"
+#include "scene/composite/components/PhShapeModifierLayerComponents.hpp"
 #include "scene/composite/components/PhShapePartLayerComponents.hpp"
 #include "scene/composite/components/PhShapeParts.hpp"
 
@@ -76,6 +78,15 @@ bool sameKnots(const PhVectorShape2d &a, const PhVectorShape2d &b) {
                             });
 }
 
+PhVectorTransform scaling(const PhVector2f &by) {
+  return {by.x(), 0.0f, 0.0f, by.y(), 0.0f, 0.0f};
+}
+PhVectorPath stretched(const PhVectorPath &path, const PhVector2f &by) {
+  PhVectorPath made;
+  PhPathEdits::append(made, path, scaling(by));
+  return made;
+}
+
 // The fills and lines beside a shape in their order, and null in the place of
 // its own.
 template <typename Each>
@@ -111,6 +122,23 @@ struct PhShapeLayerComponent::Impl {
   bool soft = false; // whether there is a fill for the edge to be of
   std::vector<Overlay> overlays; // as they were last asked for
 
+  // What the modifiers make of the outline, each of what the one before made.
+  struct Stage {
+    uint64_t of = 0; // PhShapeModifierLayerComponent::revision
+    PhShapeModifierLayerComponent::Content made;
+  };
+  std::vector<Stage> stages;
+  std::vector<PhShapeModifierLayerComponent *> modifiers, repeaters;
+  std::vector<uint64_t> repeated; // the repeaters the copies are of
+  std::vector<Copy> copies;
+  bool copiesDirty = false;
+  uint64_t revision = 0;        // of the outline and its copies
+  uint64_t edged = 0, seen = 0; // outlines the edge is of, and the last drawn
+  bool merged = false;          // a part of a shape above it, which draws it
+
+  bool updateOutline(const PhLayer *layer);
+  bool updateCopies();
+
   const int wait = nextWait();
   int still = 0; // updates since it was another one, up to `wait`
 
@@ -143,6 +171,78 @@ struct PhShapeLayerComponent::Impl {
     return made;
   }
 };
+
+// True where it is another.
+bool PhShapeLayerComponent::Impl::updateOutline(const PhLayer *layer) {
+  const PhVector2f size = layer ? layer->size() : PhVector2f{0.0f, 0.0f};
+  modifiers.clear();
+  repeaters.clear();
+  if (layer && hasArea(size))
+    for (auto *component : layer->allComponents())
+      if (auto *modifier =
+              dynamic_cast<PhShapeModifierLayerComponent *>(component);
+          modifier && modifier->isEnabled()) {
+        modifier->lookAround();
+        (modifier->isRepeating() ? repeaters : modifiers).push_back(modifier);
+      }
+  if (outline.size() != size) {
+    outline.setSize(size);
+    copiesDirty = true;
+    // They go by pixels.
+    if ((corner > 0.0f && hasCorners()) || !modifiers.empty())
+      pathDirty = true;
+  }
+  size_t same = 0;
+  while (!pathDirty && same < stages.size() && same < modifiers.size() &&
+         stages[same].of == modifiers[same]->revision())
+    ++same;
+  if (!pathDirty && same == stages.size() && same == modifiers.size())
+    return false;
+  pathDirty = false;
+  if (modifiers.empty()) {
+    stages.clear();
+    outline.set(path(), hasInside());
+    return true;
+  }
+  PhShapeModifierLayerComponent::Content content;
+  if (same > 0)
+    content = stages[same - 1].made;
+  else
+    content = {stretched(path(), size), hasInside(), size};
+  stages.resize(modifiers.size());
+  for (size_t i = same; i < modifiers.size(); ++i) {
+    modifiers[i]->modify(content);
+    stages[i] = {modifiers[i]->revision(), content};
+  }
+  outline.set(stretched(content.path, {1.0f / size.x(), 1.0f / size.y()}),
+              content.inside);
+  return true;
+}
+bool PhShapeLayerComponent::Impl::updateCopies() {
+  if (!copiesDirty &&
+      std::ranges::equal(repeaters, repeated, {},
+                         &PhShapeModifierLayerComponent::revision))
+    return false;
+  copiesDirty = false;
+  repeated.clear();
+  copies.clear();
+  if (repeaters.empty())
+    return true;
+  const PhVector2f &size = outline.size();
+  copies.emplace_back();
+  for (const auto *repeater : repeaters) {
+    repeated.push_back(repeater->revision());
+    repeater->repeat(copies, size);
+  }
+  for (Copy &copy : copies)
+    copy.places = PhVectorTransforms::joined(
+        PhVectorTransforms::joined(scaling(size), copy.places),
+        scaling({1.0f / size.x(), 1.0f / size.y()}));
+  // None at all is not the same as once.
+  if (copies.empty())
+    copies.push_back({PhVectorTransforms::kIdentity, 0.0f});
+  return true;
+}
 
 PhShapeLayerComponent::PhShapeLayerComponent()
     : _impl(std::make_unique<Impl>()) {}
@@ -341,13 +441,39 @@ PhVector2f PhShapeLayerComponent::preferredLayerSize() const {
   return {0.0f, 0.0f};
 }
 
+uint64_t PhShapeLayerComponent::bringUpToDate() {
+  static std::atomic<uint64_t> last{0};
+  const bool outline = _impl->updateOutline(layer());
+  if (_impl->updateCopies() || outline)
+    _impl->revision = ++last;
+  return _impl->revision;
+}
+PhVectorPath PhShapeLayerComponent::insides() const {
+  PhVectorPath made;
+  const PhShapeOutline &outline = _impl->outline;
+  if (!outline.hasInside())
+    return made;
+  const PhVectorTransform size = scaling(outline.size());
+  if (_impl->copies.empty())
+    PhPathEdits::append(made, outline.path(), size);
+  for (const Copy &copy : _impl->copies)
+    if (copy.opacity > 0.0f)
+      PhPathEdits::append(made, outline.path(),
+                          PhVectorTransforms::joined(copy.places, size));
+  return made;
+}
+
 const PhShape2d *PhShapeLayerComponent::shape() const {
+  if (_impl->merged)
+    return nullptr;
   return _impl->fill.shape(_impl->outline);
 }
 std::span<const PhShapeProvider2d::Overlay>
 PhShapeLayerComponent::overlays() const {
   auto &all = _impl->overlays;
   all.clear();
+  if (_impl->merged)
+    return all;
   bool under = true;
   const auto add = [&](Overlay overlay) {
     overlay.under = under;
@@ -363,6 +489,9 @@ PhShapeLayerComponent::overlays() const {
   });
   return all;
 }
+std::span<const PhShapeProvider2d::Copy> PhShapeLayerComponent::copies() const {
+  return _impl->copies;
+}
 PhMaterial2d *PhShapeLayerComponent::material() const {
   return &_impl->fill.paint.material;
 }
@@ -375,36 +504,46 @@ bool PhShapeLayerComponent::isPaths() const {
 void PhShapeLayerComponent::drawPaths(PhVectorCanvas2d &canvas,
                                       const PhVectorTransform &places,
                                       const Look &look) const {
-  eachPart(*this, [&](const PhShapePartLayerComponent *part) {
-    if (part) {
-      part->drawPart(canvas, _impl->outline, places, look);
-      return;
-    }
-    _impl->fill.draw(canvas, _impl->outline, places, look);
-    _impl->line.draw(canvas, _impl->outline, places, look);
-  });
+  if (_impl->merged)
+    return;
+  const auto draw = [&](const PhVectorTransform &to, const Look &as) {
+    eachPart(*this, [&](const PhShapePartLayerComponent *part) {
+      if (part) {
+        part->drawPart(canvas, _impl->outline, to, as);
+        return;
+      }
+      _impl->fill.draw(canvas, _impl->outline, to, as);
+      _impl->line.draw(canvas, _impl->outline, to, as);
+    });
+  };
+  if (_impl->copies.empty())
+    draw(places, look);
+  for (const Copy &copy : _impl->copies) {
+    Look as = look;
+    as.opacity *= copy.opacity;
+    if (as.opacity > 0.0f)
+      draw(PhVectorTransforms::joined(copy.places, places), as);
+  }
 }
 
 void PhShapeLayerComponent::onUpdateContent() {
-  const PhVector2f size = layer() ? layer()->size() : PhVector2f{0.0f, 0.0f};
-  if (_impl->outline.size() != size) {
-    _impl->outline.setSize(size);
-    if (_impl->corner > 0.0f && _impl->hasCorners())
-      _impl->pathDirty = true;
-  }
+  bringUpToDate();
+  _impl->merged = layer() && PhShapeMergeLayerComponent::takes(*layer());
   bool soft = false;
   if (_impl->mask.fadeWidth() > 0.0f)
     eachPart(*this, [&](const PhShapePartLayerComponent *part) {
       soft = soft || (part ? part->isFilled() : fill() != Fill::None);
     });
 
-  bool moves = _impl->pathDirty;
-  if (_impl->pathDirty)
-    _impl->outline.set(_impl->path(), _impl->hasInside());
-  if (_impl->pathDirty || _impl->edgeDirty || _impl->soft != soft)
+  // A shape above it may have brought it up to date before.
+  const uint64_t outline = _impl->outline.revision();
+  bool moves = _impl->seen != outline;
+  _impl->seen = outline;
+  if (_impl->edged != outline || _impl->edgeDirty || _impl->soft != soft)
     _impl->outline.setEdge(_impl->mask, soft);
+  _impl->edged = outline;
   _impl->soft = soft;
-  _impl->pathDirty = _impl->edgeDirty = false;
+  _impl->edgeDirty = false;
   eachPart(*this, [&](PhShapePartLayerComponent *part) {
     if (part) {
       moves = part->updatePart(_impl->outline) || moves;

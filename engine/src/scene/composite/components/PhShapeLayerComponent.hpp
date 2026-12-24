@@ -3,6 +3,7 @@
 #include "core/PhColor.hpp"
 #include "core/PhGradient.hpp"
 #include "core/PhOutlines.hpp"
+#include "core/PhVectorPath.hpp"
 #include "reflection/PhApi.hpp"
 #include "render/PhVectorShape2d.hpp"
 #include "scene/composite/PhLayerComponent.hpp"
@@ -22,7 +23,8 @@ class PhMaterial2d;
 // with hard edges is drawn as paths while its outline changes, and as a mesh
 // once that stays as it is, wherever its layer goes; fades use a generated
 // distance-field quad so offset geometry cannot fold. More fills and lines are
-// PhShapeFillLayerComponent and PhShapeLineLayerComponent beside it.
+// PhShapeFillLayerComponent and PhShapeLineLayerComponent beside it, and what
+// changes the outline is a PhShapeModifierLayerComponent.
 //
 // It is stretched with its layer. The width of the line, its dashes and the
 // radius of the corners are in pixels of the layer, so that they are the same
@@ -130,9 +132,17 @@ public:
   // of the thing it is masking. The others are a part of it, as wide as high.
   PhVector2f preferredLayerSize() const override;
 
+  // Has its modifiers make what is drawn of the outline as it is now, where
+  // that is another. The number is another for every outline and its copies.
+  uint64_t bringUpToDate();
+  // What is inside of the outline they made, and of its copies: in pixels of
+  // the layer, from its lower left corner on. Empty for a line.
+  PhVectorPath insides() const;
+
   // PhShapeProvider2d / PhMaterialProvider2d.
   const PhShape2d *shape() const override;
   std::span<const Overlay> overlays() const override;
+  std::span<const Copy> copies() const override;
   bool isPaths() const override;
   void drawPaths(PhVectorCanvas2d &canvas, const PhVectorTransform &places,
                  const Look &look) const override;

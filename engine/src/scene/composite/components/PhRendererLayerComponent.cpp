@@ -17,6 +17,7 @@
 
 #include <memory>
 #include <span>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -164,12 +165,42 @@ void PhRendererLayerComponent::render2d(PhGpuCommandBuffer &cb,
   auto *sp = node->getEnabledComponent<PhShapeProvider2d>();
   const auto overlays =
       sp ? sp->overlays() : std::span<const PhShapeProvider2d::Overlay>{};
+  // What lies over what in one of them, and then the next over all of it.
+  std::vector<std::pair<PhShapeRenderer2d *, PhShapeDraw2d>> all;
+  all.reserve(overlays.size() + 1);
   size_t next = 0;
+  const auto add = [&] {
+    all.emplace_back(&_impl->overlayRenderer(next),
+                     _impl->overlay(*node, overlays[next]));
+  };
   for (; next < overlays.size() && overlays[next].under; ++next)
-    draw(_impl->overlayRenderer(next), _impl->overlay(*node, overlays[next]));
-  draw(_impl->renderer, _impl->content(*node));
+    add();
+  all.emplace_back(&_impl->renderer, _impl->content(*node));
   for (; next < overlays.size(); ++next)
-    draw(_impl->overlayRenderer(next), _impl->overlay(*node, overlays[next]));
+    add();
+  const auto copies =
+      sp ? sp->copies() : std::span<const PhShapeProvider2d::Copy>{};
+  if (copies.empty())
+    for (const auto &[renderer, what] : all)
+      draw(*renderer, what);
+  for (const PhShapeProvider2d::Copy &copy : copies) {
+    if (!(copy.opacity > 0.0f))
+      continue;
+    const PhVectorTransform &m = copy.places;
+    PhMatrix4f places = PhMatrix4f::Identity();
+    places(0, 0) = m[0];
+    places(1, 0) = m[1];
+    places(0, 1) = m[2];
+    places(1, 1) = m[3];
+    places(0, 3) = m[4];
+    places(1, 3) = m[5];
+    for (const auto &[renderer, once] : all) {
+      PhShapeDraw2d what = once;
+      what.mvp = once.mvp * places;
+      what.opacity *= copy.opacity;
+      draw(*renderer, what);
+    }
+  }
 }
 
 PhShapeDraw2d PhRendererLayerComponent::Impl::look(const PhLayer &node) const {

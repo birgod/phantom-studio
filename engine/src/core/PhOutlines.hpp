@@ -26,6 +26,10 @@ PH_API std::vector<Outline> enclosed(std::span<const Outline> outlines,
 // The outlines of what is inside of both; each as enclosed() gives them.
 PH_API std::vector<Outline> common(std::span<const Outline> one,
                                    std::span<const Outline> other);
+// Those of what is inside of `one` and not of `other`, both of which are as
+// enclosed() gives them.
+PH_API std::vector<Outline> without(std::span<const Outline> one,
+                                    std::span<const Outline> other);
 
 struct PH_API Triangles {
   std::vector<PhVector2f> points;
@@ -68,6 +72,11 @@ struct PH_API Pen {
 // What the pen covers along the line, as enclosed() gives it.
 PH_API std::vector<Outline> stroke(std::span<const PhVector2f> line,
                                    bool closed, const Pen &pen);
+// What outlines as enclosed() gives them enclose, `by` further out everywhere,
+// or in where that is less than 0. The pen says how corners are there; its
+// width does not count.
+PH_API std::vector<Outline> grown(std::span<const Outline> outlines, float by,
+                                  const Pen &pen);
 // The line in pieces: as long as each number says, drawn and left out in turn,
 // from `offset` into them on.
 PH_API std::vector<Outline> dashed(std::span<const PhVector2f> line,

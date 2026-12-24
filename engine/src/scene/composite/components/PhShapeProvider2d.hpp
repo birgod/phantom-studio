@@ -41,6 +41,15 @@ public:
   };
   virtual std::span<const Overlay> overlays() const { return {}; }
 
+  // All of that several times over, one after the other: each moved within the
+  // layer's (0, 0)-(1, 1) and as opaque. None is once, as it is.
+  struct Copy {
+    PhVectorTransform places = PhVectorTransforms::kIdentity;
+    float opacity = 1.0f;
+    bool operator==(const Copy &) const = default;
+  };
+  virtual std::span<const Copy> copies() const { return {}; }
+
   // Whether it is to be drawn as paths right now, and not as the shapes above:
   // then drawPaths() takes all of it down, with its own colours, for a provider
   // of its material too. `places` takes (0, 0)-(1, 1), Y up, to the canvas's

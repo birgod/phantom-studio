@@ -12,6 +12,7 @@
 #include <scene/composite/components/PhGroupLayerComponent.hpp>
 #include <scene/composite/components/PhRendererLayerComponent.hpp>
 #include <scene/composite/components/PhShapeLayerComponent.hpp>
+#include <scene/composite/components/PhShapeModifierLayerComponents.hpp>
 #include <scene/composite/components/PhShapePartLayerComponents.hpp>
 
 #include <algorithm>
@@ -416,6 +417,59 @@ TEST_F(PhPathLayerRender, DrawsMorePartsAsAMeshDoes) {
   asMeshes = false;
 }
 
+// All of a shape again, and the next one over all of that.
+TEST_F(PhPathLayerRender, DrawsCopiesAsMeshesDo) {
+  using Shape = PhShapeLayerComponent;
+  const auto build = [&](PhLayer &canvas) {
+    PhLayer *on = layer(canvas, -30, 0, 40, 40);
+    auto *shape = star(*on, kRed);
+    shape->setKind(Shape::Kind::Rectangle);
+    shape->setLineWidth(6.0f);
+    shape->setLineColor(kGreen);
+    auto *repeater = add<PhShapeRepeaterLayerComponent>(*on);
+    repeater->setMove({30.0f, 0.0f});
+    repeater->setScale({1.0f, 1.5f});
+    repeater->setEndOpacity(0.5f);
+  };
+  for (const bool hdr : {false, true}) {
+    SCOPED_TRACE(hdr);
+    expectSame(build, 30, hdr);
+    EXPECT_EQ(CountingRenderer::meshes, 0);
+  }
+  for (const bool meshes : {false, true}) {
+    SCOPED_TRACE(meshes);
+    asMeshes = meshes;
+    const auto pixels = picture(build);
+    ASSERT_EQ(pixels.size(), kSize * kSize);
+    // Their middles are at 34, 64 and 94.
+    EXPECT_NEAR(at(pixels, 34, 64).r, 1.0f, 0.02f);
+    EXPECT_NEAR(at(pixels, 44, 64).g, 0.75f, 0.08f) << "the next one's line";
+    EXPECT_NEAR(at(pixels, 64, 64).r, 0.75f, 0.03f) << "half as much of it";
+    EXPECT_NEAR(at(pixels, 100, 64).r, 0.55f, 0.03f) << "and of the last";
+    // Which is the highest of them.
+    EXPECT_GT(at(pixels, 100, 100).r, 0.5f);
+    EXPECT_NEAR(at(pixels, 34, 100).r, 0.1f, 0.02f);
+  }
+  asMeshes = false;
+}
+
+// A soft edge is a picture, which there is only one of.
+TEST_F(PhPathLayerRender, CopiesHaveTheSoftEdgeToo) {
+  const auto build = [&](PhLayer &canvas) {
+    PhLayer *on = layer(canvas, -30, 0, 40, 40);
+    auto *shape = star(*on, kRed);
+    shape->setKind(PhShapeLayerComponent::Kind::Ellipse);
+    shape->setFadeWidth(0.2f);
+    add<PhShapeRepeaterLayerComponent>(*on)->setMove({60.0f, 0.0f});
+  };
+  const auto pixels = picture(build);
+  ASSERT_EQ(pixels.size(), kSize * kSize);
+  for (const int y : {64, 80, 86})
+    for (const int x : {34, 24})
+      EXPECT_NEAR(at(pixels, x, y).r, at(pixels, x + 60, y).r, 0.02f)
+          << x << ", " << y;
+  EXPECT_GT(at(pixels, 94, 64).r, 0.95f);
+}
 // Another fill of a soft shape is as soft.
 TEST_F(PhPathLayerRender, MorePartsHaveTheSoftEdgeToo) {
   using Shape = PhShapeLayerComponent;

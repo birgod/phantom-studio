@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <numbers>
@@ -185,6 +187,62 @@ TEST(PhOutlinesTest, ABentLineIsInOnePieceAndHasNoSlits) {
           EXPECT_GT(in.dot(out), -0.5f * in.norm() * out.norm())
               << k << ": " << at.x() << " " << at.y();
       }
+  }
+}
+
+TEST(PhOutlinesTest, WhatIsInOneAndNotInTheOther) {
+  const std::vector<Outline> one = {box(0, 0, 4, 4)}, other = {box(1, 1, 5, 3)};
+  EXPECT_NEAR(areaOf(without(one, other)), 10.0, 1e-5);
+  EXPECT_NEAR(areaOf(without(other, one)), 2.0, 1e-5);
+  EXPECT_NEAR(areaOf(without(one, {})), 16.0, 1e-5);
+  EXPECT_TRUE(without(one, one).empty());
+}
+
+// As far out as a line that wide along the outline goes, or as far in.
+TEST(PhOutlinesTest, GrowsAsAWideLineAroundItDoes) {
+  uint32_t seed = 1;
+  const auto random = [&](float least, float most) {
+    seed = seed * 1664525u + 1013904223u;
+    return least + (most - least) * static_cast<float>(seed >> 8) / 16777216.0f;
+  };
+  for (int round = 0; round < 60; ++round) {
+    SCOPED_TRACE(round);
+    // Some smooth all around, some with corners in and out, some that cross.
+    std::vector<Outline> drawn(1);
+    const int kind = round % 3;
+    const int count = kind == 0 ? 200 : 5 + round % 11;
+    const float wave = random(0.0f, 0.45f);
+    for (int i = 0; i < count; ++i) {
+      const float a =
+          6.2831853f * static_cast<float>(i) / static_cast<float>(count);
+      const float r = kind == 0 ? 60.0f * (1.0f + wave * std::sin(3.0f * a))
+                                : random(20.0f, 90.0f);
+      const float turn = kind == 2 ? a * 2.0f : a;
+      drawn[0].push_back({r * std::cos(turn), r * std::sin(turn)});
+    }
+    const auto shape = enclosed(drawn);
+    Pen pen;
+    pen.join = round % 2 ? Pen::Join::Round : Pen::Join::Bevel;
+    pen.tolerance = 0.02f;
+    for (const float by : {0.5f, 8.0f, 35.0f, -0.5f, -8.0f, -35.0f}) {
+      SCOPED_TRACE(by);
+      pen.width = std::abs(by) * 2.0f;
+      std::vector<Outline> edge;
+      for (const Outline &outline : shape)
+        std::ranges::move(stroke(outline, true, pen), std::back_inserter(edge));
+      std::vector<Outline> expected;
+      if (by > 0.0f) {
+        edge.insert(edge.end(), shape.begin(), shape.end());
+        expected = enclosed(edge);
+      } else {
+        expected = without(shape, enclosed(edge));
+      }
+      const auto made = grown(shape, by, pen);
+      // Nothing in one that is not in the other, but for a hair.
+      const double hair = 0.004 * std::max(areaOf(shape), 1000.0);
+      EXPECT_NEAR(areaOf(without(made, expected)), 0.0, hair);
+      EXPECT_NEAR(areaOf(without(expected, made)), 0.0, hair);
+    }
   }
 }
 

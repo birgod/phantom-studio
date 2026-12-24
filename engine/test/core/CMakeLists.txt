@@ -447,6 +447,15 @@ set_target_properties(PhOutlinesTest PROPERTIES
 )
 ph_gtest_discover_tests(PhOutlinesTest)
 
+add_executable(PhPathEditsTest ${CMAKE_CURRENT_SOURCE_DIR}/PhPathEditsTest.cpp)
+target_link_libraries(PhPathEditsTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+set_target_properties(PhPathEditsTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+ph_gtest_discover_tests(PhPathEditsTest)
+
 add_executable(PhVectorPictureTest ${CMAKE_CURRENT_SOURCE_DIR}/PhVectorPictureTest.cpp)
 target_link_libraries(PhVectorPictureTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 set_target_properties(PhVectorPictureTest PROPERTIES

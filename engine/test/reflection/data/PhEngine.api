@@ -7346,7 +7346,46 @@ type SceneComposite.ShapeLineLayerComponent : ShapePartLayerComponent
   property lineWidth: float
   property miterLimit: float
   property paint: ShapeFill
+type SceneComposite.ShapeMergeLayerComponent : ShapeModifierLayerComponent
+  constructor()
+  property operation: ShapeMergeOperation
+  property showParts: bool
+  property status: Diagnostic [readonly] [transient]
+type SceneComposite.ShapeModifierLayerComponent : LayerComponent
+type SceneComposite.ShapeOffsetLayerComponent : ShapeModifierLayerComponent
+  constructor()
+  property amount: float [px]
+  property join: ShapeLineJoin
+  property miterLimit: float
 type SceneComposite.ShapePartLayerComponent : LayerComponent [abstract]
+type SceneComposite.ShapeRepeaterLayerComponent : ShapeModifierLayerComponent
+  constructor()
+  property anchor: Vector2f
+  property copies: int
+  property endOpacity: float
+  property move: Vector2f [px]
+  property offset: float
+  property rotation: float [deg]
+  property scale: Vector2f
+  property startOpacity: float
+  property under: bool
+type SceneComposite.ShapeRoundLayerComponent : ShapeModifierLayerComponent
+  constructor()
+  property radius: float [px]
+type SceneComposite.ShapeTrimLayerComponent : ShapeModifierLayerComponent
+  constructor()
+  property asOne: bool
+  property end: float
+  property offset: float
+  property start: float
+type SceneComposite.ShapeWiggleLayerComponent : ShapeModifierLayerComponent
+  constructor()
+  property amount: float [px]
+  property phase: float
+  property seed: int
+  property smooth: bool
+  property spacing: float [px]
+  property speed: float
 type SceneComposite.SliderLayerComponent : NumberControlLayerComponent
   constructor()
 type SceneComposite.SolidColorLayerComponent : LayerComponent
@@ -7990,6 +8029,7 @@ enum ShapeFill: None=0 Solid=1 Linear=2 Radial=3
 enum ShapeKind: Rectangle=0 Ellipse=1 Polygon=2 Star=3 Path=4
 enum ShapeLineCap: Auto=0 Round=1 Flat=2 Square=3
 enum ShapeLineJoin: Miter=0 Round=1 Bevel=2
+enum ShapeMergeOperation: Union=0 Subtract=1 Intersect=2 Exclude=3
 enum ShowGroupState: Off=0 Failed=1 Leading=2 Looking=3 Following=4 Alone=5
 enum ShowRole: Off=0 Leader=1 Follower=2
 enum SignalCombType: Feedback=0 Feedforward=1 AllPass=2

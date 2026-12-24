@@ -92,6 +92,19 @@ std::vector<Outline> common(std::span<const Outline> one,
   return boundary(tess.get(), TESS_WINDING_ABS_GEQ_TWO);
 }
 
+std::vector<Outline> without(std::span<const Outline> one,
+                             std::span<const Outline> other) {
+  // Going round the other way it takes away what the first count for.
+  std::vector<Outline> turned(other.begin(), other.end());
+  for (Outline &outline : turned)
+    std::ranges::reverse(outline);
+  const Tess tess(tessNewTess(nullptr));
+  if (!tess || !add(tess.get(), one))
+    return {};
+  add(tess.get(), turned);
+  return boundary(tess.get(), TESS_WINDING_POSITIVE);
+}
+
 Triangles triangles(std::span<const Outline> outlines, bool even) {
   Triangles result;
   const Tess tess(tessNewTess(nullptr));
@@ -286,6 +299,68 @@ std::vector<Outline> stroke(std::span<const PhVector2f> line, bool closed,
         std::numbers::pi_v<float>);
   }
   return enclosed(pieces);
+}
+
+std::vector<Outline> grown(std::span<const Outline> outlines, float by,
+                           const Pen &pen) {
+  if (!std::isfinite(by) || by == 0.0f)
+    return {outlines.begin(), outlines.end()};
+  const float off = std::clamp(1.0f - pen.tolerance / std::abs(by), 0.0f, 1.0f);
+  const float step = std::clamp(2.0f * std::acos(off), 0.05f,
+                                std::numbers::pi_v<float> / 4.0f);
+  // Every side moved out, and joined to the next. Where they cross, what lies
+  // behind goes round the other way or not at all, and is not taken.
+  std::vector<Outline> moved;
+  for (const Outline &outline : outlines) {
+    const Outline points = distinct(outline, true);
+    const size_t count = points.size();
+    if (count < 3)
+      continue;
+    std::vector<PhVector2f> ways(count);
+    for (size_t i = 0; i < count; ++i) {
+      const PhVector2f along(points[(i + 1) % count] - points[i]);
+      ways[i] = PhVector2f(along * (1.0f / along.norm()));
+    }
+    Outline made;
+    made.reserve(count * 2);
+    for (size_t i = 0; i < count; ++i) {
+      const PhVector2f &in = ways[(i + count - 1) % count], &out = ways[i],
+                       &at = points[i];
+      const PhVector2f from(left(in) * -by), to(left(out) * -by);
+      const float turn = std::atan2(cross(in, out), in.dot(out));
+      const bool open = (turn > 0.0f) == (by > 0.0f);
+      const float longer = 1.0f / std::max(std::cos(turn * 0.5f), 1e-4f);
+      // Points of a curve turn by a little.
+      const bool little = std::abs(turn) <= std::min(step, 0.2f);
+      if (little ||
+          (open && pen.join == Pen::Join::Miter && longer <= pen.miterLimit)) {
+        const PhVector2f middle(from + to);
+        made.push_back(at + middle * (std::abs(by) * longer /
+                                      std::max(middle.norm(), 1e-12f)));
+        continue;
+      }
+      made.push_back(at + from);
+      if (!open) {
+        made.push_back(at);
+      } else if (pen.join == Pen::Join::Round) {
+        const int steps =
+            std::max(1, static_cast<int>(std::ceil(std::abs(turn) / step)));
+        for (int k = 1; k < steps; ++k) {
+          const float a =
+              turn * static_cast<float>(k) / static_cast<float>(steps);
+          const float c = std::cos(a), s = std::sin(a);
+          made.push_back({at.x() + from.x() * c - from.y() * s,
+                          at.y() + from.x() * s + from.y() * c});
+        }
+      }
+      made.push_back(at + to);
+    }
+    moved.push_back(std::move(made));
+  }
+  const Tess tess(tessNewTess(nullptr));
+  if (!tess || !add(tess.get(), moved))
+    return {};
+  return boundary(tess.get(), TESS_WINDING_POSITIVE);
 }
 
 std::vector<Outline> dashed(std::span<const PhVector2f> line, bool closed,
