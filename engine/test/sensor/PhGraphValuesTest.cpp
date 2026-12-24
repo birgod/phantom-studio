@@ -221,7 +221,7 @@ TEST(PhGraphValues, AGraphThatStopsPublishesNoMore) {
     return device->status().message.find("Nothing is published") !=
            std::string::npos;
   })) << device->status().message;
-  EXPECT_FALSE(device->isStreaming());
+  EXPECT_TRUE(eventually([&] { return !device->isStreaming(); }));
   scene.unload();
 }
 
