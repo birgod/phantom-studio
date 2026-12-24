@@ -26,8 +26,16 @@ PhWorkbenchStack::PhWorkbenchStack(PhEditorState *state, QWidget *bar,
 bool PhWorkbenchStack::add(const PhWorkbench &workbench) {
   if (find(workbench.id))
     return false;
-  _workbenches.push_back(workbench);
-  _stack->addWidget(workbench.content);
+  auto at = _workbenches.end();
+  if (workbench.docked)
+    if (const auto last =
+            std::find_if(_workbenches.rbegin(), _workbenches.rend(),
+                         [](const PhWorkbench &each) { return each.docked; });
+        last != _workbenches.rend())
+      at = last.base();
+  _workbenches.insert(at, workbench);
+  if (_stack->indexOf(workbench.content) < 0)
+    _stack->addWidget(workbench.content);
   if (_current.isEmpty() && (!workbench.needsProject || _projectOpen))
     setCurrent(workbench.id);
   publish();
@@ -45,8 +53,19 @@ void PhWorkbenchStack::remove(const QString &id) {
         break;
   QWidget *content = _workbenches[index].content;
   _workbenches.removeAt(index);
-  _stack->removeWidget(content);
-  delete content;
+  if (std::ranges::find(_workbenches, content, &PhWorkbench::content) ==
+      _workbenches.end()) {
+    _stack->removeWidget(content);
+    delete content;
+  }
+  publish();
+}
+
+void PhWorkbenchStack::setTitle(const QString &id, const QString &title) {
+  const auto it = std::ranges::find(_workbenches, id, &PhWorkbench::id);
+  if (it == _workbenches.end())
+    return;
+  it->title = title;
   publish();
 }
 
@@ -97,6 +116,7 @@ void PhWorkbenchStack::publish() {
         QVariantMap{{"id", workbench.id},
                     {"title", workbench.title},
                     {"icon", workbench.icon},
-                    {"enabled", !workbench.needsProject || _projectOpen}});
+                    {"enabled", !workbench.needsProject || _projectOpen},
+                    {"docked", workbench.docked}});
   _state->setWorkbenches(list);
 }

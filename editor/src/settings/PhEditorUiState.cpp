@@ -40,6 +40,14 @@ void phFlushUiState() {
 }
 
 PH_REGISTRATION {
+  PhType<PhDockWorkbenchConfig>("DockWorkbenchConfig")
+      .module("Editor")
+      .constructor<>()
+      .typeMeta(PhMeta::EditorVisible, false)
+      .property("id", &PhDockWorkbenchConfig::id)
+      .property("title", &PhDockWorkbenchConfig::title)
+      .property("layout", &PhDockWorkbenchConfig::layout);
+
   // Hidden wholesale: this is state the panels own, not choices to browse.
   PhType<PhEditorUiState>("EditorUiState")
       .module("Editor")
@@ -79,6 +87,8 @@ PH_REGISTRATION {
       .property("logHiddenCategories", &PhEditorUiState::logHiddenCategories)
       .meta(PhMeta::EditorVisible, false)
       .property("logDetailHeight", &PhEditorUiState::logDetailHeight)
+      .meta(PhMeta::EditorVisible, false)
+      .property("dockWorkbenches", &PhEditorUiState::dockWorkbenches)
       .meta(PhMeta::EditorVisible, false)
       .property("windowGeometry", &PhEditorUiState::windowGeometry)
       .meta(PhMeta::EditorVisible, false)

@@ -26,5 +26,5 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The workbench the editor shows when it opens this project, by "
             "id (a plugin's is '<plugin>.<id>'). Empty, or one that is not "
-            "there, is the generic workbench of docked panels.");
+            "there, is the workbench of docked panels last worked in.");
 }

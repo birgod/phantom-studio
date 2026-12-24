@@ -90,6 +90,29 @@ TEST(PhWorkbenchStack, OneRemovedWhileInFrontIsLeftForTheOneAbove) {
   EXPECT_EQ(s.stack.current(), "edit");
 }
 
+TEST(PhWorkbenchStack, ThoseOfDockedPanelsAreTogetherAndShareTheirContent) {
+  PhEditorState state;
+  PhWorkbenchStack stack{&state, new QLabel};
+  auto *docks = new QLabel;
+  const QPointer<QLabel> alive(docks);
+  stack.add({"home", "Home", "home", false, new QLabel});
+  stack.add({"edit", "Edit", "edit", true, docks, true});
+  stack.add({"plugin", "Plugin", "tool", true, new QLabel});
+  ASSERT_TRUE(stack.add({"mine", "Mine", "", true, docks, true}));
+  EXPECT_EQ(ids(state), (QStringList{"home", "edit", "mine", "plugin"}));
+
+  stack.setTitle("mine", "Yours");
+  EXPECT_EQ(state.workbenches().at(2).toMap().value("title"), "Yours");
+
+  stack.setProjectOpen(true);
+  ASSERT_TRUE(stack.setCurrent("mine"));
+  stack.remove("mine");
+  EXPECT_EQ(stack.current(), "edit");
+  EXPECT_FALSE(alive.isNull()) << "Edit still shows it";
+  stack.remove("edit");
+  EXPECT_TRUE(alive.isNull());
+}
+
 } // namespace
 
 int main(int argc, char **argv) {

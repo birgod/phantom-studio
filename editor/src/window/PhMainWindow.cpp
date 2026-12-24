@@ -41,6 +41,8 @@
 #include "window/PhEditorOnTop.hpp"
 #include "window/PhMissingPluginsDialog.hpp"
 #include "window/PhTrayMode.hpp"
+#include "workbench/PhDockArrangement.hpp"
+#include "workbench/PhDockWorkbenches.hpp"
 #include "workbench/PhWorkbenchStack.hpp"
 #include <PhEngine.hpp>
 #include <ai/PhMcpServer.hpp>
@@ -93,7 +95,6 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QInputDialog>
-#include <QJsonDocument>
 #include <QKeyEvent>
 #include <QKeySequence>
 #include <QLabel>
@@ -119,10 +120,8 @@
 #include <QSizePolicy>
 #include <QStandardPaths>
 #include <QStringList>
-#include <QSvgRenderer>
 #include <QThread>
 #include <QTimer>
-#include <QToolButton>
 #include <QUrl>
 #include <QVBoxLayout>
 #include <QVariant>
@@ -257,19 +256,15 @@ void applySceneThreadingPolicy(const std::shared_ptr<PhSceneRuntime> &runtime) {
 
 // Panel ids: what a saved layout knows each panel by, so they never change.
 // The fixed panels have a plain word; a document's id names what it shows,
-// behind a prefix that keeps the kinds apart.
+// behind a prefix that keeps the kinds apart (PhDockArrangement.hpp, with the
+// Start page's: not a fixed panel, the editor opens and closes it).
 const QString kMainWorkspace = QStringLiteral("main");
 const QString kHomeWorkbench = QStringLiteral("home");
-const QString kEditWorkbench = QStringLiteral("edit");
 const QString kOutlinerPanel = QStringLiteral("outliner");
 const QString kPropertiesPanel = QStringLiteral("properties");
 const QString kAssetsPanel = QStringLiteral("assets");
 const QString kLogPanel = QStringLiteral("log");
 const QString kPianoRollPanel = QStringLiteral("pianoRoll");
-// Not a fixed panel: the editor opens and closes it (syncStartPanel).
-const QString kStartPanel = QStringLiteral("start");
-const QString kScenePanelPrefix = QStringLiteral("scene:");
-const QString kTextPanelPrefix = QStringLiteral("text:");
 const QString kPluginPanelPrefix = QStringLiteral("plugin:");
 
 QString pluginPanelId(const PhPanelDescriptor &desc) {
@@ -477,22 +472,6 @@ void ensureSingleEditorGrid(PhScene3d &scene) {
   auto grid = std::make_shared<PhGridRendererComponent3d>();
   grid->setFlag(PhComponentFlag::EditorOnly);
   gridNode->addComponent(grid);
-}
-
-// Render a bundled Tabler icon for native widgets (the QML side uses the
-// phicon image provider; the menu bar is native and needs a QIcon).
-QIcon menuBarIcon(const QString &name, const QColor &color) {
-  QImage img(32, 32, QImage::Format_ARGB32_Premultiplied);
-  img.fill(Qt::transparent);
-  QSvgRenderer renderer(QStringLiteral(":/icons/%1.svg").arg(name));
-  if (renderer.isValid()) {
-    QPainter p(&img);
-    p.setRenderHint(QPainter::Antialiasing, true);
-    renderer.render(&p);
-    p.setCompositionMode(QPainter::CompositionMode_SourceIn);
-    p.fillRect(img.rect(), color);
-  }
-  return QIcon(QPixmap::fromImage(img));
 }
 
 } // namespace
@@ -841,7 +820,7 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   _workspace->setPlaceholderWidget(emptyWidget);
 
   // The centre is the workbench in front: Home, which needs no project, and
-  // the generic one, which is the docked panels.
+  // those of the docked panels, each arranged its own way.
   auto *bar = createQuickWidget();
   bar->setSource(QUrl("qrc:/src/workbench/WorkbenchBar.qml"));
   bar->setFixedWidth(44);
@@ -849,8 +828,19 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   home->setSource(QUrl("qrc:/src/workbench/HomeWorkbench.qml"));
   _workbenches = new PhWorkbenchStack(_editorState, bar, this);
   _workbenches->add({kHomeWorkbench, tr("Home"), "home", false, home});
-  _workbenches->add(
-      {kEditWorkbench, tr("Edit"), "layout-board-split", true, _workspace});
+  _dockWorkbenches = new PhDockWorkbenches(
+      _dockManager, _workspace, _workbenches, &_session.layout,
+      {.tools = [this] { return _panelIds; },
+       .documents = [this] { return _documentHistory; },
+       .currentDocument =
+           [this] {
+             const DockPanel *panel = currentDocument();
+             return panel ? panel->id() : QString();
+           }},
+      this);
+  if (const auto *ui = phUiState())
+    _dockWorkbenches->load(ui->dockWorkbenches);
+  setupWorkbenchRequests();
   auto *centre = new QWidget(this);
   auto *rows = new QVBoxLayout(centre);
   rows->setContentsMargins(0, 0, 0, 0);
@@ -1022,9 +1012,7 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   setupWindowMenu();
   setupHelpMenu();
 
-  // What "Reset Layout" returns to.
-  _dockManager->saveDefaultLayout();
-  setupLayoutButton();
+  _dockWorkbenches->setDefaultArrangement();
 
   // The session keeps the arrangement as it changes: a tab brought to the
   // front and a split handle let go of are layout changes too.
@@ -1150,6 +1138,9 @@ void PhMainWindow::removePanel(const PhPanelDescriptor &desc) {
 void PhMainWindow::removeWorkbench(const PhWorkbenchDescriptor &desc) {
   if (!_workbenches)
     return;
+  // Back to the panels, not to whichever workbench is above it.
+  if (_workbenches->current() == desc.id)
+    _workbenches->setCurrent(_dockWorkbenches->current());
   _workbenches->remove(desc.id);
   dropContextObjects(desc.contextObjects);
 }
@@ -1282,7 +1273,7 @@ void PhMainWindow::setupStatusBar(QWidget *centre) {
   connect(_statusBarModel, &PhStatusBarModel::panelRequested, this,
           [this](const QString &id) {
             // Nothing to show it in without a project.
-            if (_workbenches->setCurrent(kEditWorkbench))
+            if (_workbenches->setCurrent(_dockWorkbenches->current()))
               _dockManager->activatePanel(id);
           });
   syncStatusBar();
@@ -2264,6 +2255,16 @@ void PhMainWindow::rebuildWindowMenu() {
 
   auto *workbenchMenu = _windowMenu->addMenu(tr("Workbench"));
   workbenchMenu->addActions(_workbenchActions);
+  workbenchMenu->addSeparator();
+  workbenchMenu
+      ->addAction(tr("New Workbench..."), this, &PhMainWindow::newWorkbench)
+      ->setEnabled(!_phantomTomlPath.isEmpty());
+  // Of the one in front, as its button's menu in the bar.
+  if (const QString current = _workbenches->current();
+      _dockWorkbenches->contains(current)) {
+    workbenchMenu->addSeparator();
+    addWorkbenchActions(workbenchMenu, current);
+  }
   _windowMenu->addSeparator();
 
   // Fixed panels: each panel's own action shows and closes it, checked while
@@ -2273,7 +2274,7 @@ void PhMainWindow::rebuildWindowMenu() {
       _windowMenu->addAction(panel->toggleViewAction());
 
   // Currently open scenes: a submenu with a checkbox per scene; unchecking
-  // closes it. Mirrors the "Layouts" submenu style.
+  // closes it.
   _windowMenu->addSeparator();
   auto *scenesMenu = _windowMenu->addMenu(tr("Scenes"));
   if (_sceneEntries.empty()) {
@@ -2314,10 +2315,6 @@ void PhMainWindow::rebuildWindowMenu() {
                                              [this] { setLaunchScenes({}); });
   noneAtLaunch->setEnabled(hasProject && launch && !launch->scenes.empty());
   scenesMenu->setToolTipsVisible(true);
-
-  // Same entries as the corner button; the only access on platforms with a
-  // native menu bar (macOS), where corner widgets don't exist.
-  populateLayoutMenu(_windowMenu->addMenu(tr("Layouts")));
 
   _windowMenu->addSeparator();
   _windowMenu->addAction(_actStatusBar);
@@ -2692,23 +2689,21 @@ void PhMainWindow::projectOpened(const PhProjectEvent &event) {
   loadSession(QString::fromLatin1(PhEditorSessionBackend::standardPath()));
 
   applyProjectToUi();
-  // From the default arrangement, which is what a session without a layout of
-  // its own keeps, and brings the tool panels back from being put away.
-  // Opened as well: the plugins' panels, registered after the default was
-  // taken.
-  _dockManager->resetLayout();
-  _dockManager->openPanels(_panelIds);
+  // From the default arrangement, which brings the tool panels back from being
+  // put away.
+  _dockWorkbenches->showDefaultArrangement();
   restoreOpenScenes(atLaunch || firstHere);
-  applyLayoutState(QByteArray::fromStdString(_session.layout.current));
-  // Persist only after both the scene panels and their saved layout have
-  // been restored. Saving from restoreOpenScenes() would capture the temporary
-  // default arrangement and overwrite layout.current before it is applied.
+  const auto *startup = PhSettingsServer::section<PhStartupSettings>();
+  const QString preferred =
+      startup ? QString::fromStdString(startup->workbench) : QString();
+  _dockWorkbenches->openSession(preferred);
+  // Persist only after both the scene panels and their saved arrangement have
+  // been restored. Saving from restoreOpenScenes() would keep the temporary
+  // default arrangement in place of the saved one before it is applied.
   persistOpenScenes();
   refreshEditorState();
-  const auto *startup = PhSettingsServer::section<PhStartupSettings>();
-  if (!startup || startup->workbench.empty() ||
-      !_workbenches->setCurrent(QString::fromStdString(startup->workbench)))
-    _workbenches->setCurrent(kEditWorkbench);
+  if (!_workbenches->setCurrent(preferred))
+    _workbenches->setCurrent(_dockWorkbenches->current());
 
   updateWindowTitle();
   refreshWindowModified();
@@ -3149,11 +3144,8 @@ void PhMainWindow::persistOpenScenes() {
   for (const auto &[path, entry] : _sceneEntries)
     captureSceneViewState(path);
 
-  // Capture the layout only once the window is on screen: before the first
-  // show the splitters still sit at sizeHint defaults, and persisting that
-  // would bake a degenerate layout into the session.
-  if (_dockManager && isVisible())
-    _session.layout.current = captureLayoutState();
+  if (_dockManager)
+    _dockWorkbenches->keep();
 
   saveSession(QString::fromLatin1(PhEditorSessionBackend::standardPath()));
 }
@@ -3419,108 +3411,103 @@ void PhMainWindow::setLaunchScenes(const std::vector<std::string> &assetPaths) {
   settings.saveScope(PhSettingsScope::Project);
 }
 
-void PhMainWindow::setupLayoutButton() {
-  auto *btn = new QToolButton(menuBar());
-  btn->setIcon(menuBarIcon("layout-board-split",
-                           theme()->color(QStringLiteral("iconActive"))));
-  btn->setToolTip(tr("Layouts"));
-  btn->setAutoRaise(true);
-  btn->setPopupMode(QToolButton::InstantPopup);
-  btn->setStyleSheet("QToolButton::menu-indicator { image: none; }");
-
-  auto *menu = new QMenu(btn);
-  connect(menu, &QMenu::aboutToShow, this,
-          [this, menu]() { populateLayoutMenu(menu); });
-  btn->setMenu(menu);
-
-  menuBar()->setCornerWidget(btn, Qt::TopRightCorner);
+void PhMainWindow::setupWorkbenchRequests() {
+  // Off the stack of the click: each opens a dialog or a menu, and what they
+  // do rebuilds the bar the click is still being delivered to.
+  connect(_editorState, &PhEditorState::dockWorkbenchRequested, this,
+          [this] { _workbenches->setCurrent(_dockWorkbenches->current()); });
+  connect(_editorState, &PhEditorState::newWorkbenchRequested, this,
+          &PhMainWindow::newWorkbench, Qt::QueuedConnection);
+  connect(
+      _editorState, &PhEditorState::workbenchMenuRequested, this,
+      [this](const QString &id) {
+        if (!_dockWorkbenches->contains(id))
+          return;
+        auto *menu = new QMenu(this);
+        addWorkbenchActions(menu, id);
+        connect(menu, &QMenu::aboutToHide, menu, &QObject::deleteLater);
+        menu->popup(QCursor::pos());
+      },
+      Qt::QueuedConnection);
+  // Written at once: what a session's own layouts became is about to go from
+  // the session.
+  connect(_dockWorkbenches, &PhDockWorkbenches::savedChanged, this, [this] {
+    if (auto *ui = phUiState()) {
+      ui->dockWorkbenches = _dockWorkbenches->saved();
+      phFlushUiState();
+    }
+  });
 }
 
-void PhMainWindow::populateLayoutMenu(QMenu *menu) {
-  menu->clear();
+void PhMainWindow::addWorkbenchActions(QMenu *menu, const QString &id) {
   const bool hasProject = !_phantomTomlPath.isEmpty();
-  const auto &templates = _session.layout.templates;
-
-  if (templates.empty()) {
-    auto *none = menu->addAction(tr("No Saved Layouts"));
-    none->setEnabled(false);
-  } else {
-    for (const auto &tpl : templates) {
-      const std::string state = tpl.state;
-      menu->addAction(QString::fromStdString(tpl.name), this, [this, state]() {
-        applyLayoutState(QByteArray::fromStdString(state));
-        persistOpenScenes();
-      });
-    }
-  }
-
-  menu->addSeparator();
-
-  auto *save = menu->addAction(tr("Save Layout As..."), this,
-                               &PhMainWindow::saveLayoutTemplate);
-  save->setEnabled(hasProject);
-
-  if (!templates.empty()) {
-    auto *del = menu->addMenu(tr("Delete Layout"));
-    for (const auto &tpl : templates) {
-      const std::string name = tpl.name;
-      del->addAction(QString::fromStdString(name), this, [this, name]() {
-        std::erase_if(_session.layout.templates,
-                      [&name](const auto &t) { return t.name == name; });
-        saveSession(
-            QString::fromLatin1(PhEditorSessionBackend::standardPath()));
-      });
-    }
-  }
+  // What changes how the panels are now, which is the project's to keep.
+  const auto rearrange = [&](const QString &text, auto change) {
+    menu->addAction(text, this,
+                    [this, id, change] {
+                      (_dockWorkbenches->*change)(id);
+                      persistOpenScenes();
+                    })
+        ->setEnabled(hasProject);
+  };
+  rearrange(tr("Save Arrangement"), &PhDockWorkbenches::keepAsStart);
+  rearrange(tr("Reset to Saved Arrangement"), &PhDockWorkbenches::reset);
+  rearrange(tr("Reset to Default Arrangement"),
+            &PhDockWorkbenches::resetToDefault);
 
   menu->addSeparator();
-
-  menu->addAction(tr("Reset Layout"), this, [this]() {
-    _dockManager->resetLayout();
+  menu->addAction(tr("Duplicate..."), this,
+                  [this, id] {
+                    const QString title =
+                        askWorkbenchTitle(tr("Duplicate Workbench"),
+                                          _dockWorkbenches->freeTitle(
+                                              _dockWorkbenches->title(id)));
+                    if (!title.isEmpty())
+                      showNewWorkbench(_dockWorkbenches->duplicate(id, title));
+                  })
+      ->setEnabled(hasProject);
+  if (!_dockWorkbenches->isOwn(id))
+    return;
+  menu->addAction(tr("Rename..."), this, [this, id] {
+    const QString title =
+        askWorkbenchTitle(tr("Rename Workbench"), _dockWorkbenches->title(id));
+    if (!title.isEmpty())
+      _dockWorkbenches->rename(id, title);
+  });
+  menu->addAction(tr("Delete..."), this, [this, id] {
+    if (QMessageBox::question(
+            this, tr("Delete Workbench"),
+            tr("Delete the workbench \"%1\"? It goes from every project; "
+               "the panels and the scenes stay.")
+                .arg(_dockWorkbenches->title(id)),
+            QMessageBox::Yes | QMessageBox::Cancel,
+            QMessageBox::Cancel) != QMessageBox::Yes)
+      return;
+    _dockWorkbenches->remove(id);
     persistOpenScenes();
   });
 }
 
-void PhMainWindow::saveLayoutTemplate() {
+QString PhMainWindow::askWorkbenchTitle(const QString &caption,
+                                        const QString &title) {
   bool ok = false;
-  const QString name =
-      QInputDialog::getText(this, tr("Save Layout"), tr("Layout name:"),
-                            QLineEdit::Normal, {}, &ok)
-          .trimmed();
-  if (!ok || name.isEmpty())
-    return;
-
-  PhLayoutTemplateConfig tpl{name.toStdString(), captureLayoutState()};
-  auto &templates = _session.layout.templates;
-  auto it = std::find_if(templates.begin(), templates.end(),
-                         [&tpl](const auto &t) { return t.name == tpl.name; });
-  if (it != templates.end())
-    *it = std::move(tpl);
-  else
-    templates.push_back(std::move(tpl));
-
-  saveSession(QString::fromLatin1(PhEditorSessionBackend::standardPath()));
+  const QString answer = QInputDialog::getText(this, caption, tr("Name:"),
+                                               QLineEdit::Normal, title, &ok);
+  return ok ? answer.trimmed() : QString();
 }
 
-// One line of JSON: the session file is TOML, and keeps it as a string.
-std::string PhMainWindow::captureLayoutState() const {
-  return QJsonDocument::fromJson(_dockManager->saveLayout())
-      .toJson(QJsonDocument::Compact)
-      .toStdString();
+void PhMainWindow::newWorkbench() {
+  if (_phantomTomlPath.isEmpty())
+    return;
+  const QString title = askWorkbenchTitle(
+      tr("New Workbench"), _dockWorkbenches->freeTitle(tr("Workbench")));
+  if (!title.isEmpty())
+    showNewWorkbench(_dockWorkbenches->create(title));
 }
 
-// A layout arranges the panels it names. The others stay as they are, each
-// at its default placement: an open document it was saved without, a panel
-// that is new to it. (A panel the user closed is one it knows, and closes.)
-void PhMainWindow::applyLayoutState(const QByteArray &state) {
-  if (state.isEmpty() || !_dockManager)
-    return;
-  // Refused, it is not a layout this build reads, and the arrangement stays as
-  // it is.
-  if (const QFlexDock::DockResult restored = _dockManager->restoreLayout(state);
-      !restored)
-    PH_LOG_WARN("The saved panel layout was not restored: {}",
-                restored.message().toStdString());
+void PhMainWindow::showNewWorkbench(const QString &id) {
+  _workbenches->setCurrent(id);
+  persistOpenScenes();
 }
 
 void PhMainWindow::refreshEditorState() {

@@ -125,6 +125,35 @@ TEST_F(PhEditorSessionTest, AnAbsolutePathFromBeforeStillReads) {
   EXPECT_EQ(loaded.scenes.active, old);
 }
 
+TEST_F(PhEditorSessionTest, EachWorkbenchIsKeptAsItWasLeft) {
+  PhEditorSession session;
+  session.layout.workbench = "dock:mine";
+  session.layout.arrangements = {{"edit", R"({"a":"b"})"},
+                                 {"dock:mine", R"({"c":1})"}};
+  ASSERT_TRUE(PhEditorSessionBackend::save(session, sessionPath()));
+
+  PhEditorSession loaded;
+  ASSERT_TRUE(PhEditorSessionBackend::load(loaded, sessionPath()));
+  EXPECT_EQ(loaded.layout.workbench, "dock:mine");
+  ASSERT_EQ(loaded.layout.arrangements.size(), 2u);
+  EXPECT_EQ(loaded.layout.arrangements[0].workbench, "edit");
+  EXPECT_EQ(loaded.layout.arrangements[0].state, R"({"a":"b"})");
+  EXPECT_EQ(loaded.layout.arrangements[1].workbench, "dock:mine");
+  EXPECT_EQ(loaded.layout.arrangements[1].state, R"({"c":1})");
+}
+
+TEST_F(PhEditorSessionTest, TheLayoutFromBeforeIsHowEditWasLeft) {
+  writeSession("[layout]\ncurrent = '{\"a\":1}'\n"
+               "[[layout.templates]]\nname = 'Wide'\nstate = '{\"b\":2}'\n");
+  PhEditorSession loaded;
+  ASSERT_TRUE(PhEditorSessionBackend::load(loaded, sessionPath()));
+  ASSERT_EQ(loaded.layout.arrangements.size(), 1u);
+  EXPECT_EQ(loaded.layout.arrangements[0].workbench, "edit");
+  EXPECT_EQ(loaded.layout.arrangements[0].state, R"({"a":1})");
+  ASSERT_EQ(loaded.layout.templates.size(), 1u);
+  EXPECT_EQ(loaded.layout.templates[0].name, "Wide");
+}
+
 TEST_F(PhEditorSessionTest, NoSessionIsNotAnError) {
   PhEditorSession loaded;
   EXPECT_FALSE(PhEditorSessionBackend::load(loaded, sessionPath()));

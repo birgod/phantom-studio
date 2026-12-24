@@ -24,7 +24,7 @@ class PhEditorState : public QObject {
                  newProjectLocationChanged)
   // Why the last creation failed; empty once one succeeds.
   Q_PROPERTY(QString createError READ createError NOTIFY createErrorChanged)
-  // {id, title, icon, enabled}, top to bottom.
+  // {id, title, icon, enabled, docked}, top to bottom.
   Q_PROPERTY(
       QVariantList workbenches READ workbenches NOTIFY workbenchesChanged)
   Q_PROPERTY(QString currentWorkbench READ currentWorkbench NOTIFY
@@ -83,6 +83,14 @@ public:
   Q_INVOKABLE void requestWorkbench(const QString &id) {
     emit workbenchRequested(id);
   }
+  // The one of docked panels last worked in.
+  Q_INVOKABLE void requestDockWorkbench() { emit dockWorkbenchRequested(); }
+  // A new one of docked panels, arranged as they are now.
+  Q_INVOKABLE void requestNewWorkbench() { emit newWorkbenchRequested(); }
+  // What can be done with one of docked panels, as a menu at the cursor.
+  Q_INVOKABLE void requestWorkbenchMenu(const QString &id) {
+    emit workbenchMenuRequested(id);
+  }
   Q_INVOKABLE void requestSettings() { emit settingsRequested(); }
   // A new scene of `typeName` in the project's assets, opened.
   Q_INVOKABLE void requestNewScene(const QString &typeName) {
@@ -119,6 +127,9 @@ signals:
   void createProjectRequested(const QString &location, const QString &name,
                               const QString &templateId);
   void workbenchRequested(const QString &id);
+  void dockWorkbenchRequested();
+  void newWorkbenchRequested();
+  void workbenchMenuRequested(const QString &id);
   void settingsRequested();
   void newSceneRequested(const QString &typeName);
   void openSceneRequested(const QString &path);

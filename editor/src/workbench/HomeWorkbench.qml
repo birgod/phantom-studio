@@ -151,7 +151,7 @@ Rectangle {
                         HomeButton {
                             text: qsTr("Continue Editing")
                             accent: true
-                            onClicked: editorState.requestWorkbench("edit")
+                            onClicked: editorState.requestDockWorkbench()
                         }
                         HomeButton {
                             text: qsTr("Close Project")
@@ -412,7 +412,7 @@ Rectangle {
             cursorShape: row.project.exists ? Qt.PointingHandCursor : Qt.ArrowCursor
             // The one open now is already here: back to work in it.
             onClicked: if (row.project.path === editorState.projectPath)
-                           editorState.requestWorkbench("edit")
+                           editorState.requestDockWorkbench()
                        else if (row.project.exists)
                            editorState.requestOpenRecent(row.project.path)
         }

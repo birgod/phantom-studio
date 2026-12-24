@@ -35,13 +35,22 @@ struct PhAssetsConfig {
   bool treeStateSaved = false;
 };
 
+// A layout saved by name, of a session from before a workbench had its own
+// arrangement. Read, never written: it becomes a workbench (PhDockWorkbenches).
 struct PhLayoutTemplateConfig {
   std::string name;
   std::string state; // QFlexDock layout (JSON)
 };
 
+// How a workbench of docked panels was left, by its id.
+struct PhDockArrangementConfig {
+  std::string workbench;
+  std::string state; // QFlexDock layout (JSON), auto-saved
+};
+
 struct PhLayoutConfig {
-  std::string current; // QFlexDock layout (JSON), auto-saved
+  std::string workbench; // the one of docked panels last worked in
+  std::vector<PhDockArrangementConfig> arrangements;
   std::vector<PhLayoutTemplateConfig> templates;
 };
 

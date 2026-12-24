@@ -7,16 +7,21 @@
 class PhEditorState;
 class QStackedWidget;
 
-// One task's own screen: Home, the generic workbench of docked panels, or one
+// One task's own screen: Home, one of the workbenches of docked panels, or one
 // made for a single job. They share the project, the selection, undo and the
 // document worked in; only what is on screen changes.
 struct PhWorkbench {
   QString id;
   QString title;
-  QString icon; // an editor icon name (PhIconProvider)
+  // An editor icon name (PhIconProvider); empty has the bar show the title's
+  // first letter.
+  QString icon;
   // Without a project it cannot be chosen, and is left when the project goes.
   bool needsProject = true;
-  QWidget *content = nullptr; // owned by the stack once added
+  // Owned by the stack once added. Several can show the same one.
+  QWidget *content = nullptr;
+  // Docked panels, which someone can arrange (PhDockWorkbenches).
+  bool docked = false;
 };
 
 // The window's centre: the bar down the left that switches workbenches, and
@@ -29,12 +34,13 @@ public:
   PhWorkbenchStack(PhEditorState *state, QWidget *bar,
                    QWidget *parent = nullptr);
 
-  // Below those added before it. False, and nothing added, when one of that
-  // id is there already.
+  // Below those added before it, those of docked panels together. False, and
+  // nothing added, when one of that id is there already.
   bool add(const PhWorkbench &workbench);
-  // Its content is destroyed with it. The one in front is left for the nearest
-  // above it in the bar that can be chosen.
+  // Its content is destroyed with the last that shows it. The one in front is
+  // left for the nearest above it in the bar that can be chosen.
   void remove(const QString &id);
+  void setTitle(const QString &id, const QString &title);
   // False when there is no such workbench, or it needs a project and none is
   // open; the one in front stays.
   bool setCurrent(const QString &id);

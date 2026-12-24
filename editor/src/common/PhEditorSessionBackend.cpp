@@ -125,8 +125,24 @@ bool PhEditorSessionBackend::load(PhEditorSession &cfg,
   }
 
   if (const PhArchive &layout = tbl["layout"]; layout.isObject()) {
-    if (layout["current"].isString())
-      cfg.layout.current = layout["current"].asString();
+    if (layout["workbench"].isString())
+      cfg.layout.workbench = layout["workbench"].asString();
+    if (layout["arrangements"].isArray()) {
+      cfg.layout.arrangements.clear();
+      for (const PhArchive &t : layout["arrangements"].elements()) {
+        if (!t.isObject())
+          continue;
+        PhDockArrangementConfig arrangement;
+        arrangement.workbench = t.value("workbench", "");
+        arrangement.state = t.value("state", "");
+        if (!arrangement.workbench.empty() && !arrangement.state.empty())
+          cfg.layout.arrangements.push_back(std::move(arrangement));
+      }
+    } else if (layout["current"].isString()) {
+      // From before there were others: how Edit was left.
+      if (std::string state = layout["current"].asString(); !state.empty())
+        cfg.layout.arrangements = {{"edit", std::move(state)}};
+    }
     if (layout["templates"].isArray()) {
       cfg.layout.templates.clear();
       for (const PhArchive &t : layout["templates"].elements()) {
@@ -164,10 +180,10 @@ bool PhEditorSessionBackend::save(const PhEditorSession &cfg,
   for (const auto &s : cfg.scenes.open)
     openScenes.push_back(savedScenePath(s));
 
-  PhArchive layoutTemplates = PhArchive::array();
-  for (const auto &t : cfg.layout.templates)
-    layoutTemplates.push(
-        PhArchive::object({{"name", t.name}, {"state", t.state}}));
+  PhArchive arrangements = PhArchive::array();
+  for (const auto &each : cfg.layout.arrangements)
+    arrangements.push(PhArchive::object(
+        {{"workbench", each.workbench}, {"state", each.state}}));
 
   const PhArchive tbl = PhArchive::object(
       {{"scenes", PhArchive::object(
@@ -178,8 +194,8 @@ bool PhEditorSessionBackend::save(const PhEditorSession &cfg,
        {"assets", PhArchive::object(
                       {{"expanded", PhArchive::arrayOf(cfg.assets.expanded)}})},
        {"layout",
-        PhArchive::object({{"current", cfg.layout.current},
-                           {"templates", std::move(layoutTemplates)}})}});
+        PhArchive::object({{"workbench", cfg.layout.workbench},
+                           {"arrangements", std::move(arrangements)}})}});
 
   // Whole or not at all: it is written on every launch and every tab switch,
   // so a power cut is bound to land on a write sooner or later.

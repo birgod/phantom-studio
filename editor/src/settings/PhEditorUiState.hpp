@@ -5,6 +5,19 @@
 #include <string>
 #include <vector>
 
+// A workbench of docked panels someone made, or where Edit starts from if they
+// chose it (PhDockWorkbenches). How each is arranged now is the project's
+// (PhLayoutConfig).
+struct PhDockWorkbenchConfig {
+  std::string id;
+  std::string title;
+  // The arrangement it starts from: QFlexDock layout (JSON), which names no
+  // document. Empty: the default one.
+  std::string layout;
+
+  bool operator==(const PhDockWorkbenchConfig &) const = default;
+};
+
 // How the editor was left, for this user across every project: panel zoom and
 // sort, window geometry. Which projects were opened is the engine's
 // (PhRecentProjects): a remote tool asks for them too.
@@ -39,6 +52,8 @@ public:
   std::vector<std::string> logHiddenCategories;
   double logDetailHeight = 120.0;
 
+  // In the order they are in the bar.
+  std::vector<PhDockWorkbenchConfig> dockWorkbenches;
   std::string windowGeometry; // base64 QWidget::saveGeometry()
   // The editor kept above the outputs (PhEditorOnTop). Remembered because it
   // is how this machine's screens are: with every one of them an output, the

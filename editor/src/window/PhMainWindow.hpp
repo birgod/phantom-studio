@@ -47,6 +47,7 @@ class PhEditorOnTop;
 class PhPackagesModel;
 class PhEditorState;
 class PhMovieRenderDialog;
+class PhDockWorkbenches;
 class PhWorkbenchStack;
 namespace QFlexDock {
 class DockManager;
@@ -244,14 +245,14 @@ private:
   std::vector<std::string> sceneTabOrder() const;
   void noteSceneOpened(const QString &assetPath);
 
-  // Dock layout: auto-saved per project alongside the open scenes, plus named
-  // templates managed from the menu-bar corner button.
-  void setupLayoutButton();
-  void populateLayoutMenu(QMenu *menu);
-  void applyLayoutState(const QByteArray &state);
-  // The layout as the session file keeps it.
-  std::string captureLayoutState() const;
-  void saveLayoutTemplate();
+  // What the bar and Home ask about the workbenches of docked panels.
+  void setupWorkbenchRequests();
+  // What can be done with one of them, for its button's menu and Window's.
+  void addWorkbenchActions(QMenu *menu, const QString &id);
+  // Empty when they would rather not.
+  QString askWorkbenchTitle(const QString &caption, const QString &title);
+  void newWorkbench();
+  void showNewWorkbench(const QString &id);
 
   // The engine's project going and coming, whoever asked (a menu, a script,
   // a remote tool): the window follows.
@@ -338,10 +339,11 @@ private:
   // destructor body has deleted _dockManager and with it every QQuickWidget.
   std::unique_ptr<QQmlEngine> _qmlEngine;
   QFlexDock::DockManager *_dockManager = nullptr;
-  // The window's one workspace, the generic workbench: tool panels and
+  // The window's one workspace, which its workbenches arrange: tool panels and
   // documents dock in it alike.
   QFlexDock::DockWorkspace *_workspace = nullptr;
   PhWorkbenchStack *_workbenches = nullptr;
+  PhDockWorkbenches *_dockWorkbenches = nullptr;
   QQuickWidget *_statusBar = nullptr;
   QAction *_actStatusBar = nullptr; // in the Window menu, which is rebuilt
 
