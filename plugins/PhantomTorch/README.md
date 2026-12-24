@@ -18,4 +18,4 @@ cmake -B build -DPH_ENABLE_TORCH=ON
 ## Notes
 
 - The bundle is large (about 500 MB for the CPU build).
-- On Linux the CUDA builds bundle CUDA and cuDNN. On Windows they do not: the plugin needs the DLLs of the matching CUDA version, cuDNN 9 and CUPTI (in the CUDA toolkit, `extras/CUPTI/lib/x64`), and does not load without them. Copy them beside the plugin's module, in `bin/windows-x64` of its bundle, again after each build of the plugin, which clears that folder: the engine does not search `PATH` for them.
+- The CUDA builds bundle the CUDA they run on. On Linux it comes with LibTorch. On Windows it is copied from the machine that builds, which needs CUDA of the same version (13.5 for `cu135`) with CUPTI, and cuDNN 9; the bundle is then about 3 GB. Set `PH_TORCH_CUDA_DIR` (the CUDA folder) and `PH_TORCH_CUDNN_DIR` (the folder of `cudnn64_9.dll`) where they are not installed in their usual places. Without them the build warns, and the plugin does not load.

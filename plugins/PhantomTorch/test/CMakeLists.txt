@@ -45,4 +45,18 @@ if(WIN32)
     endif()
 endif()
 
-ph_gtest_discover_tests(PhantomTorchTest)
+# The CUDA the bundle carries, from where it is installed: gigabytes to copy,
+# and CUPTI is not on PATH. A launcher, as the test has to start to be listed,
+# which no property of the tests reaches.
+if(PH_TORCH_CUDA_DIRS)
+    set(PH_TORCH_LAUNCHER "${CMAKE_COMMAND}" -E env)
+    foreach(DIR ${PH_TORCH_CUDA_DIRS})
+        file(TO_NATIVE_PATH "${DIR}" DIR)
+        list(APPEND PH_TORCH_LAUNCHER --modify "PATH=path_list_prepend:${DIR}")
+    endforeach()
+    set_target_properties(PhantomTorchTest PROPERTIES
+        TEST_LAUNCHER "${PH_TORCH_LAUNCHER};--")
+endif()
+
+# Listing them maps two gigabytes of CUDA, which takes its time once.
+ph_gtest_discover_tests(PhantomTorchTest DISCOVERY_TIMEOUT 60)
