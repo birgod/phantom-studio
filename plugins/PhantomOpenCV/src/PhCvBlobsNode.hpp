@@ -17,8 +17,9 @@
 // `radius` are the largest's alone (none when nothing is found): what Pixel To
 // Plane takes. `image` shows them, `binary` what was found in.
 //
-// `outlines` is a tensor with a row for each corner of their outlines: the row
-// of `blobs` it is of, x and y, in pixels, going round one blob after another.
+// `outlines` is a tensor with x and y of each corner of their outlines, in
+// pixels, going round one blob after another, and `outlineBlobs` has the row of
+// `blobs` that each corner is of: points and line of Draw Line.
 class PhCvBlobsNode : public PhGraphNode {
 private:
   struct Impl;

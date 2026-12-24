@@ -1,8 +1,10 @@
 #include <core/PhImage.hpp>
 #include <graph/PhGraphPort.hpp>
 #include <graph/nodes/cv/PhTrackObjectsNode.hpp>
+#include <graph/nodes/drawing/PhDrawingNodes.hpp>
 #include <math/PhVector.hpp>
 #include <ml/PhTensor.hpp>
+#include <render/PhDrawing.hpp>
 #include "PhCvBlobsNode.hpp"
 #include "PhCvCannyNode.hpp"
 #include "PhCvColorMaskNode.hpp"
@@ -406,16 +408,30 @@ TEST(PhCvBlobsNode, GivesTheOutlineOfEach) {
   node.process();
   auto corners = node.findOutput("outlines")->value().getAs<PhTensor>();
   ASSERT_TRUE(corners);
-  ASSERT_EQ(corners->dim(1), 3);
+  ASSERT_EQ(corners->dim(1), 2);
   ASSERT_EQ(corners->dim(0), 7) << "four of the square, three of the triangle";
+  const auto of = node.findOutput("outlineBlobs")->value().getAs<PhTensor>();
+  ASSERT_TRUE(of);
+  ASSERT_EQ(of->dim(0), 7);
   const float *c = corners->floatData();
   for (int i = 0; i < 4; ++i) {
-    EXPECT_EQ(c[i * 3], 0.0f) << "the larger is the first row of blobs";
-    EXPECT_TRUE(c[i * 3 + 1] == 50.0f || c[i * 3 + 1] == 129.0f);
-    EXPECT_TRUE(c[i * 3 + 2] == 40.0f || c[i * 3 + 2] == 99.0f);
+    EXPECT_EQ(of->floatData()[i], 0.0f)
+        << "the larger is the first row of blobs";
+    EXPECT_TRUE(c[i * 2] == 50.0f || c[i * 2] == 129.0f);
+    EXPECT_TRUE(c[i * 2 + 1] == 40.0f || c[i * 2 + 1] == 99.0f);
   }
   for (int i = 4; i < 7; ++i)
-    EXPECT_EQ(c[i * 3], 1.0f);
+    EXPECT_EQ(of->floatData()[i], 1.0f);
+
+  // Which is what draws them, each round on itself.
+  PhDrawLineNode line;
+  line.setClosed(true);
+  line.findInput("points")->setValue(PhVariant(corners));
+  line.findInput("line")->setValue(PhVariant(of));
+  line.process();
+  const auto drawn = line.findOutput("drawing")->value().getAs<PhDrawing>();
+  ASSERT_TRUE(drawn);
+  EXPECT_EQ(drawn->count(), 2u) << line.status().message;
 
   // As it was found, the slope is a stair.
   node.setOutlineTolerance(0.0f);
@@ -432,6 +448,7 @@ TEST(PhCvBlobsNode, GivesTheOutlineOfEach) {
   node.findInput("image")->setValue(PhVariant(discs({})));
   node.process();
   EXPECT_FALSE(node.findOutput("outlines")->value().getAs<PhTensor>());
+  EXPECT_FALSE(node.findOutput("outlineBlobs")->value().getAs<PhTensor>());
 }
 
 TEST(PhCvBlobsNode, TrackObjectsFollowsTheBlobs) {

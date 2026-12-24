@@ -18,7 +18,7 @@
 namespace {
 
 constexpr int64_t kColumns = 8;
-constexpr int64_t kCornerColumns = 3;
+constexpr int64_t kCornerColumns = 2;
 
 // The mask's bright part at the picture's size: where to look.
 cv::Mat maskOf(const std::shared_ptr<PhImage> &mask, int cols, int rows) {
@@ -64,6 +64,7 @@ PhCvBlobsNode::PhCvBlobsNode() : _impl(std::make_unique<Impl>()) {
   addOutput("center", "vec2");
   addOutput("radius", "number");
   addOutput("outlines", "tensor");
+  addOutput("outlineBlobs", "tensor");
 }
 
 PhCvBlobsNode::~PhCvBlobsNode() = default;
@@ -107,6 +108,7 @@ void PhCvBlobsNode::process() {
     findOutput("center")->setValue(PhVariant());
     findOutput("radius")->setValue(0.0);
     findOutput("outlines")->setValue(PhVariant());
+    findOutput("outlineBlobs")->setValue(PhVariant());
     return;
   }
   cv::Mat mat = PhCv::toMat(*gray).clone();
@@ -170,15 +172,16 @@ void PhCvBlobsNode::process() {
                  static_cast<float>(blob.box.height), blob.centre.x,
                  blob.centre.y, static_cast<float>(blob.area), blob.radius});
 
-  std::vector<float> corners;
+  std::vector<float> corners, cornerBlobs;
   for (size_t i = 0; i < blobs.size(); ++i) {
     std::vector<cv::Point> outline = outlines[blobs[i].outline];
     if (_impl->outlineTolerance > 0.0f)
       cv::approxPolyDP(outline, outline, _impl->outlineTolerance, true);
     for (const cv::Point &corner : outline)
-      corners.insert(corners.end(),
-                     {static_cast<float>(i), static_cast<float>(corner.x),
-                      static_cast<float>(corner.y)});
+      corners.insert(corners.end(), {static_cast<float>(corner.x),
+                                     static_cast<float>(corner.y)});
+    cornerBlobs.insert(cornerBlobs.end(), outline.size(),
+                       static_cast<float>(i));
   }
 
   auto shown = PhImageOps::convert(*picture, PhPixelFormat::RGBA8);
@@ -221,6 +224,10 @@ void PhCvBlobsNode::process() {
                      ? PhVariant(PhTensor::fromFloats(
                            {cornerCount, kCornerColumns}, corners.data()))
                      : PhVariant());
+  findOutput("outlineBlobs")
+      ->setValue(cornerCount ? PhVariant(PhTensor::fromFloats(
+                                   {cornerCount}, cornerBlobs.data()))
+                             : PhVariant());
 }
 
 PH_REGISTRATION {
