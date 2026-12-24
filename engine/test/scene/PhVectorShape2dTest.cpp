@@ -42,7 +42,8 @@ struct LineFixture {
   }
   const PhShape2d *line() {
     component->onUpdateContent();
-    return component->overlay().shape;
+    const auto lines = component->overlays();
+    return lines.empty() ? nullptr : lines.front().shape;
   }
   // How much of the layer the line covers, in its pixels.
   float covered() {
@@ -321,7 +322,7 @@ TEST(PhVectorShape2dTest, ALineIsAsWideInPixelsHoweverTheLayerIsStretched) {
   component.setLineColor(PhColor(1.0f, 0.0f, 0.0f, 1.0f));
   EXPECT_FALSE(component.shape()->empty());
   const auto *material = dynamic_cast<const PhVectorShapeMaterial2d *>(
-      component.overlay().material);
+      component.overlays().front().material);
   ASSERT_NE(material, nullptr);
   EXPECT_FALSE(material->usesTexture());
   EXPECT_EQ(material->fillColor, PhColor(1.0f, 0.0f, 0.0f, 1.0f));
@@ -372,7 +373,7 @@ TEST(PhVectorShape2dTest, AnOpenOutlineIsALineAlone) {
   // Three sides, and half a circle at each end.
   EXPECT_NEAR(fixture.covered(), 250.0f * 2.0f + 3.1416f, 0.3f);
   EXPECT_TRUE(component.shape()->empty());
-  EXPECT_NE(component.overlay().shape, nullptr);
+  EXPECT_EQ(component.overlays().size(), 1u);
   component.setClosed(true);
   EXPECT_NEAR(fixture.covered(), 300.0f * 2.0f, 0.3f);
   EXPECT_FALSE(component.shape()->empty());

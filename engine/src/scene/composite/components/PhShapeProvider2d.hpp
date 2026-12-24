@@ -5,6 +5,7 @@
 #include "reflection/PhApi.hpp"
 #include "render/PhMaterial2d.hpp"
 
+#include <span>
 #include <string_view>
 
 class PhShape2d;
@@ -29,14 +30,16 @@ public:
   // The geometry to draw (nullptr / empty to fall back to a rect).
   virtual const PhShape2d *shape() const = 0;
 
-  // Another shape on top of it in a material of its own, as a line around what
-  // is filled. It has the renderer's tint, blend and opacity as well, and is
-  // drawn when shape() is empty too.
+  // More shapes in materials of their own, as a line around what is filled: in
+  // their order, those `under` it first and then those over it. They have the
+  // renderer's tint, blend and opacity as well, and are drawn when shape() is
+  // empty too. As they are until it is asked again.
   struct Overlay {
     const PhShape2d *shape = nullptr;
     const PhMaterial2d *material = nullptr;
+    bool under = false;
   };
-  virtual Overlay overlay() const { return {}; }
+  virtual std::span<const Overlay> overlays() const { return {}; }
 
   // Whether it is to be drawn as paths right now, and not as the shapes above:
   // then drawPaths() takes all of it down, with its own colours, for a provider

@@ -7292,6 +7292,14 @@ type SceneComposite.SelectorLayerComponent : ControlLayerComponent
   property value: int
 type SceneComposite.ShaderGraphLayerComponent : LayerShaderComponent
   constructor()
+type SceneComposite.ShapeFillLayerComponent : ShapePartLayerComponent
+  constructor()
+  property fill: ShapeFill
+  property fillColor: Color
+  property fillGradient: Gradient
+  property gradientEnd: Vector2f
+  property gradientStart: Vector2f
+  property hasGradient: bool [readonly]
 type SceneComposite.ShapeLayerComponent : LayerComponent
   constructor()
   property closed: bool [transient]
@@ -7321,6 +7329,24 @@ type SceneComposite.ShapeLayerComponent : LayerComponent
   property points: int
   property shape: ShapeKind
   property vectorShape: VectorShape2d
+type SceneComposite.ShapeLineLayerComponent : ShapePartLayerComponent
+  constructor()
+  property dash: float
+  property dashOffset: float
+  property gap: float
+  property gradientEnd: Vector2f
+  property gradientStart: Vector2f
+  property hasGradient: bool [readonly]
+  property lineCap: ShapeLineCap
+  property lineColor: Color
+  property lineEnd: float
+  property lineGradient: Gradient
+  property lineJoin: ShapeLineJoin
+  property lineStart: float
+  property lineWidth: float
+  property miterLimit: float
+  property paint: ShapeFill
+type SceneComposite.ShapePartLayerComponent : LayerComponent [abstract]
 type SceneComposite.SliderLayerComponent : NumberControlLayerComponent
   constructor()
 type SceneComposite.SolidColorLayerComponent : LayerComponent

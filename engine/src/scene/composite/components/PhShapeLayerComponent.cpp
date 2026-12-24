@@ -1,24 +1,19 @@
 #include "scene/composite/components/PhShapeLayerComponent.hpp"
 
-#include "core/PhImage.hpp"
 #include "reflection/PhReflection.hpp"
-#include "render/PhDrawing.hpp"
 #include "render/PhShape2d.hpp"
 #include "render/PhShapeOutlines2d.hpp"
 #include "render/PhVectorCanvas2d.hpp"
-#include "resource/texture/PhImageTextureResource.hpp"
 #include "scene/PhComponentRules.hpp"
 #include "scene/PhSceneMeta.hpp"
 #include "scene/composite/PhLayer.hpp"
 #include "scene/composite/components/PhCanvasLayerComponent.hpp"
-#include "scene/composite/components/PhVectorShapeMaterial2d.hpp"
+#include "scene/composite/components/PhShapePartLayerComponents.hpp"
+#include "scene/composite/components/PhShapeParts.hpp"
 
 #include <algorithm>
-#include <array>
 #include <atomic>
 #include <cmath>
-#include <cstring>
-#include <iterator>
 #include <utility>
 #include <vector>
 
@@ -28,19 +23,6 @@ using Kind = PhShapeLayerComponent::Kind;
 using Fill = PhShapeLayerComponent::Fill;
 using Cap = PhShapeLayerComponent::Cap;
 
-// How far a curve may be off, in pixels of the layer.
-constexpr float kTolerance = 0.02f;
-
-// Where a gradient is until somebody says so: across, or from the middle out.
-struct Ends {
-  PhVector2f start, end;
-};
-Ends usualEnds(Fill fill) {
-  if (fill == Fill::Radial)
-    return {{0.5f, 0.5f}, {1.0f, 0.5f}};
-  return {{0.0f, 0.5f}, {1.0f, 0.5f}};
-}
-
 // Updates an outline has to stay as it is for until it is drawn as a mesh: that
 // takes longer to make than its path, and less to draw again. Not the same for
 // all, so that those which come to rest together are not all made at once.
@@ -49,14 +31,8 @@ int nextWait() {
   return 8 + static_cast<int>(made++ % 64);
 }
 
-PhVectorTransform scaling(const PhVector2f &by) {
-  return {by.x(), 0.0f, 0.0f, by.y(), 0.0f, 0.0f};
-}
 bool hasArea(const PhVector2f &size) {
   return size.x() > 0.0f && size.y() > 0.0f;
-}
-bool isFinite(const PhVector2f &at) {
-  return std::isfinite(at.x()) && std::isfinite(at.y());
 }
 bool isCurved(const PhVectorPath &path) {
   return std::ranges::find(path.steps, PhVectorPath::Step::Cubic) !=
@@ -100,6 +76,23 @@ bool sameKnots(const PhVectorShape2d &a, const PhVectorShape2d &b) {
                             });
 }
 
+// The fills and lines beside a shape in their order, and null in the place of
+// its own.
+template <typename Each>
+void eachPart(const PhShapeLayerComponent &shape, const Each &each) {
+  const PhLayer *layer = shape.layer();
+  if (!layer) {
+    each(nullptr);
+    return;
+  }
+  for (auto *component : layer->allComponents())
+    if (component == &shape)
+      each(nullptr);
+    else if (auto *part = dynamic_cast<PhShapePartLayerComponent *>(component);
+             part && part->isEnabled())
+      each(part);
+}
+
 } // namespace
 
 struct PhShapeLayerComponent::Impl {
@@ -110,56 +103,33 @@ struct PhShapeLayerComponent::Impl {
   PhVectorShape2d mask;
   PhVectorShape2d taken; // the path as it was last made of a plain shape
 
-  Fill fill = Fill::Solid;
-  PhGradient gradient{{{0.0f, PhColor(1.0f, 1.0f, 1.0f, 1.0f)},
-                       {1.0f, PhColor(0.0f, 0.0f, 0.0f, 1.0f)}}};
-  Ends ends = usualEnds(Fill::Linear);
-
-  PhVectorShapeMaterial2d material; // holds the fill
-  PhImageTextureResource distanceField{PhTextureWrap::ClampToEdge};
-  PhVectorPath path;              // in the layer's (0, 0)-(1, 1)
-  PhVector2f size{0.0f, 0.0f};    // of the layer it was made for
-  bool pathDirty = true;          // and the distance field
-  bool paintDirty = true;         // of a gradient
-  PhShape2d shape;                // what is inside as a mesh, or the field's
-                                  // quad
-  bool meshDirty = false;         // made of the path once it is asked for
-  PhVector2f meshFor{0.0f, 0.0f}; // the size its curves are cut for
-
-  PhDrawing::Pen pen;
-  Cap cap = Cap::Auto;
-  Join join = Join::Miter;
-  float miterLimit = 4.0f;
-  PhVectorShapeMaterial2d lineMaterial;
-  // The pieces of the line in pixels of the layer, those with round ends and
-  // those with flat ones.
-  std::array<PhVectorPath, 2> pieces;
-  PhShape2d line; // as a mesh
-  bool lineDirty = true;
-  bool lineMeshDirty = false;
+  PhShapeOutline outline;
+  PhShapeFillPart fill{PhColor(1.0f, 1.0f, 1.0f, 1.0f)};
+  PhShapeLinePart line{PhColor(0.0f, 0.0f, 0.0f, 1.0f), 0.0f};
+  bool pathDirty = true;
+  bool edgeDirty = true;
+  bool soft = false; // whether there is a fill for the edge to be of
+  std::vector<Overlay> overlays; // as they were last asked for
 
   const int wait = nextWait();
   int still = 0; // updates since it was another one, up to `wait`
-
-  void outlineChanged() { pathDirty = lineDirty = true; }
 
   bool hasCorners() const {
     return kind == Kind::Rectangle || kind == Kind::Polygon ||
            kind == Kind::Star;
   }
-  bool hasGradient() const {
-    return fill == Fill::Linear || fill == Fill::Radial;
-  }
-  bool isFilled() const {
-    return fill != Fill::None && (kind != Kind::Path || mask.closed());
+  bool hasInside() const { return kind != Kind::Path || mask.closed(); }
+  void fadeGammaChanged() {
+    outline.fadeGamma = fill.paint.material.fadeGamma = mask.fadeGamma();
   }
 
   // In the layer's (0, 0)-(1, 1), of the size it has.
-  PhVectorPath outline() const {
+  PhVectorPath path() const {
     if (kind == Kind::Path)
       return mask.path();
     if (kind == Kind::Ellipse)
       return PhShapeOutlines2d::ellipse({1.0f, 1.0f});
+    const PhVector2f &size = outline.size();
     const bool rounds = corner > 0.0f && hasArea(size);
     const PhVector2f in = rounds ? size : PhVector2f(1.0f, 1.0f);
     const float radius = rounds ? corner : 0.0f;
@@ -172,173 +142,10 @@ struct PhShapeLayerComponent::Impl {
       point = {point.x() / in.x(), point.y() / in.y()};
     return made;
   }
-
-  // How a piece of the line is drawn, whichever way.
-  PhVectorPen penOf(bool flat) const {
-    using End = PhOutlines::Pen::Cap;
-    PhVectorPen how;
-    how.width = pen.width;
-    how.join = join;
-    how.miterLimit = miterLimit;
-    how.tolerance = kTolerance;
-    how.cap = cap == Cap::Round                              ? End::Round
-              : cap == Cap::Square                           ? End::Square
-              : cap == Cap::Flat || flat || pen.width < 2.0f ? End::Butt
-                                                             : End::Round;
-    return how;
-  }
-
-  void rebuildLine() {
-    lineDirty = false;
-    lineMeshDirty = true;
-    pieces = {};
-    if (!(pen.width > 0.0f) || !hasArea(size))
-      return;
-    // All of it stays a curve: that is less to draw than its pieces.
-    const bool dashed = pen.dash > 0.0f && pen.gap > 0.0f;
-    if (!dashed && pen.from == 0.0f && pen.to == 1.0f) {
-      pieces[0] = path;
-      for (PhVector2f &point : pieces[0].points)
-        point = {point.x() * size.x(), point.y() * size.y()};
-      return;
-    }
-    PhDrawing drawing;
-    for (const PhVectorPath::Line &way :
-         path.lines(scaling(size), 2.0f * kTolerance)) {
-      pen.closed = way.closed;
-      drawing.line(way.points, PhColor::White, pen);
-    }
-    for (const auto &part : drawing.parts())
-      for (const PhDrawing::Mark &piece : *part) {
-        PhVectorPath &into = pieces[piece.flat ? 1 : 0];
-        const auto &way = piece.points;
-        // One that comes back to where it began has no ends.
-        const bool closed =
-            way.size() > 3 && (way.front() - way.back()).norm() <= 1e-3f;
-        for (size_t i = 0; i + (closed ? 1 : 0) < way.size(); ++i)
-          i == 0 ? into.moveTo(way[i]) : into.lineTo(way[i]);
-        if (closed)
-          into.close();
-      }
-  }
-  // Of outlines in pixels, in the layer's (0, 0)-(1, 1).
-  static void mesh(PhShape2d &into, std::span<const PhOutlines::Outline> of,
-                   const PhVector2f &size, bool withPlaces) {
-    const PhOutlines::Triangles made = PhOutlines::triangles(of, false);
-    into.layout =
-        withPlaces ? PhVertexLayout2d::PosUV : PhVertexLayout2d::PosAlpha;
-    into.vertices.clear();
-    into.vertices.reserve(made.points.size() * (withPlaces ? 4 : 3));
-    for (const PhVector2f &point : made.points) {
-      const float x = point.x() / size.x(), y = point.y() / size.y();
-      into.vertices.insert(into.vertices.end(), {x, y});
-      if (withPlaces)
-        into.vertices.insert(into.vertices.end(), {x, y});
-      else
-        into.vertices.push_back(1.0f);
-    }
-    into.indices = made.indices;
-    ++into.revision;
-  }
-
-  void meshLine() {
-    lineMeshDirty = false;
-    std::vector<PhOutlines::Outline> all;
-    for (size_t flat = 0; flat < pieces.size(); ++flat)
-      for (const PhVectorPath::Line &piece :
-           pieces[flat].lines(PhVectorTransforms::kIdentity, kTolerance))
-        std::ranges::move(
-            PhOutlines::stroke(piece.points, piece.closed, penOf(flat == 1)),
-            std::back_inserter(all));
-    mesh(line, all, size, false);
-  }
-
-  void rebuild() {
-    pathDirty = false;
-    path = outline();
-    meshDirty = false;
-    if (isFilled() && mask.fadeWidth() > 0.0f) {
-      std::vector<PhOutlines::Outline> rings;
-      for (auto &way : path.lines(PhVectorTransforms::kIdentity, 2e-4f))
-        rings.push_back(std::move(way.points));
-      const PhVectorShapeDistanceField field =
-          PhVectorShapeDistanceField::of(rings, mask.fadeWidth(), 1024);
-      if (!field.empty()) {
-        shape.layout = PhVertexLayout2d::PosUV;
-        shape.vertices = {
-            field.minimum.x(), field.minimum.y(), 0.0f, 0.0f,
-            field.maximum.x(), field.minimum.y(), 1.0f, 0.0f,
-            field.maximum.x(), field.maximum.y(), 1.0f, 1.0f,
-            field.minimum.x(), field.maximum.y(), 0.0f, 1.0f,
-        };
-        shape.indices = {0, 1, 2, 0, 2, 3};
-        const PhVector2f extent = field.maximum - field.minimum;
-        material.toShape = {
-            extent.x(),       0.0f, 0.0f, extent.y(), field.minimum.x(),
-            field.minimum.y()};
-
-        auto image = std::make_shared<PhImage>(field.width, field.height,
-                                               PhPixelFormat::R8);
-        std::memcpy(image->data(), field.alphas.data(), field.alphas.size());
-        distanceField.setImage(std::move(image));
-        distanceField.prepareGpuResources();
-        material.setDistanceFieldTexture(&distanceField);
-        ++shape.revision;
-        return;
-      }
-    }
-
-    material.setDistanceFieldTexture(nullptr);
-    material.toShape = PhVectorTransforms::kIdentity;
-    meshDirty = true;
-  }
-
-  void meshShape() {
-    meshDirty = false;
-    meshFor = hasArea(size) ? size : PhVector2f(1000.0f, 1000.0f);
-    std::vector<PhOutlines::Outline> rings;
-    if (isFilled())
-      for (auto &way : path.lines(scaling(meshFor), kTolerance))
-        rings.push_back(std::move(way.points));
-    mesh(shape, rings, meshFor, hasGradient());
-  }
-
-  // The gradient, in the layer's (0, 0)-(1, 1).
-  void rebuildPaint() {
-    paintDirty = false;
-    PhVectorPaint &paint = material.paint;
-    paint.stops.clear();
-    if (!hasGradient()) {
-      paint.kind = PhVectorPaint::Kind::Solid;
-      return;
-    }
-    paint.kind = fill == Fill::Linear ? PhVectorPaint::Kind::Linear
-                                      : PhVectorPaint::Kind::Radial;
-    for (const PhGradientStop &stop : gradient.stops())
-      paint.stops.push_back({stop.position, stop.color});
-    if (paint.stops.empty())
-      paint.stops.push_back({0.0f, PhColor::White});
-    // Along the way it goes and across it, in pixels.
-    const PhVector2f in = hasArea(size) ? size : PhVector2f(1.0f, 1.0f);
-    const PhVector2f from(ends.start.x() * in.x(), ends.start.y() * in.y());
-    PhVector2f way(ends.end.x() * in.x() - from.x(),
-                   ends.end.y() * in.y() - from.y());
-    if (way.norm() < 1e-3f)
-      way = {1e-3f, 0.0f};
-    const PhVector2f along(way * (1.0f / way.squaredNorm()));
-    paint.toGradient = PhVectorTransforms::joined(
-        scaling(in),
-        {along.x(), -along.y(), along.y(), along.x(), -from.dot(along),
-         from.x() * along.y() - from.y() * along.x()});
-  }
 };
 
 PhShapeLayerComponent::PhShapeLayerComponent()
-    : _impl(std::make_unique<Impl>()) {
-  _impl->material.fillColor = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
-  _impl->lineMaterial.fillColor = PhColor(0.0f, 0.0f, 0.0f, 1.0f);
-  _impl->pen.width = 0.0f;
-}
+    : _impl(std::make_unique<Impl>()) {}
 PhShapeLayerComponent::~PhShapeLayerComponent() = default;
 
 template <typename Value>
@@ -353,15 +160,12 @@ void PhShapeLayerComponent::setOutline(float &field, float value,
                                        const char *name) {
   if (field == value || !std::isfinite(value))
     return;
-  _impl->outlineChanged();
+  _impl->pathDirty = true;
   set(field, value, name);
 }
-void PhShapeLayerComponent::setLine(float &field, float value,
-                                    const char *name) {
-  if (field == value || !std::isfinite(value))
-    return;
-  _impl->lineDirty = true;
-  set(field, value, name);
+void PhShapeLayerComponent::changed(bool is, const char *name) {
+  if (is)
+    notifyPropertyChanged(name);
 }
 
 Kind PhShapeLayerComponent::kind() const { return _impl->kind; }
@@ -372,12 +176,11 @@ void PhShapeLayerComponent::setKind(Kind kind) {
                      !sameKnots(_impl->mask, _impl->taken);
   if (kind == Kind::Path && !drawn) {
     if (layer())
-      _impl->size = layer()->size();
-    takeOver(_impl->mask, _impl->outline());
+      _impl->outline.setSize(layer()->size());
+    takeOver(_impl->mask, _impl->path());
     _impl->taken = _impl->mask;
   }
-  _impl->paintDirty = true;
-  _impl->outlineChanged();
+  _impl->pathDirty = true;
   set(_impl->kind, kind, "shape");
 }
 float PhShapeLayerComponent::cornerRadius() const { return _impl->corner; }
@@ -387,8 +190,7 @@ void PhShapeLayerComponent::setCornerRadius(float radius) {
 int PhShapeLayerComponent::points() const { return _impl->points; }
 void PhShapeLayerComponent::setPoints(int count) {
   count = std::clamp(count, 3, 1000);
-  if (_impl->points != count)
-    _impl->outlineChanged();
+  _impl->pathDirty = _impl->pathDirty || _impl->points != count;
   set(_impl->points, count, "points");
 }
 float PhShapeLayerComponent::innerRadius() const { return _impl->inner; }
@@ -400,57 +202,45 @@ bool PhShapeLayerComponent::hasPoints() const {
   return _impl->kind == Kind::Polygon || _impl->kind == Kind::Star;
 }
 
-Fill PhShapeLayerComponent::fill() const { return _impl->fill; }
+Fill PhShapeLayerComponent::fill() const { return _impl->fill.paint.fill(); }
 void PhShapeLayerComponent::setFill(Fill fill) {
-  if (_impl->fill == fill)
-    return;
-  const Ends before = usualEnds(_impl->fill);
-  if (_impl->ends.start == before.start && _impl->ends.end == before.end)
-    _impl->ends = usualEnds(fill);
-  // What is filled at all, and the corners of a gradient, are others.
-  _impl->pathDirty = _impl->paintDirty = true;
-  set(_impl->fill, fill, "fill");
+  changed(_impl->fill.paint.setFill(fill), "fill");
 }
-bool PhShapeLayerComponent::hasGradient() const { return _impl->hasGradient(); }
+bool PhShapeLayerComponent::hasGradient() const {
+  return _impl->fill.paint.hasGradient();
+}
 PhColor PhShapeLayerComponent::fillColor() const {
-  return _impl->material.fillColor;
+  return _impl->fill.paint.color();
 }
 void PhShapeLayerComponent::setFillColor(const PhColor &c) {
-  set(_impl->material.fillColor, c, "fillColor");
+  changed(_impl->fill.paint.setColor(c), "fillColor");
 }
 PhGradient PhShapeLayerComponent::fillGradient() const {
-  return _impl->gradient;
+  return _impl->fill.paint.gradient();
 }
 void PhShapeLayerComponent::setFillGradient(const PhGradient &gradient) {
-  _impl->paintDirty = true;
-  set(_impl->gradient, gradient, "fillGradient");
+  changed(_impl->fill.paint.setGradient(gradient), "fillGradient");
 }
 PhVector2f PhShapeLayerComponent::gradientStart() const {
-  return _impl->ends.start;
+  return _impl->fill.paint.start();
 }
 void PhShapeLayerComponent::setGradientStart(const PhVector2f &at) {
-  if (!isFinite(at))
-    return;
-  _impl->paintDirty = true;
-  set(_impl->ends.start, at, "gradientStart");
+  changed(_impl->fill.paint.setStart(at), "gradientStart");
 }
 PhVector2f PhShapeLayerComponent::gradientEnd() const {
-  return _impl->ends.end;
+  return _impl->fill.paint.end();
 }
 void PhShapeLayerComponent::setGradientEnd(const PhVector2f &at) {
-  if (!isFinite(at))
-    return;
-  _impl->paintDirty = true;
-  set(_impl->ends.end, at, "gradientEnd");
+  changed(_impl->fill.paint.setEnd(at), "gradientEnd");
 }
 
 const PhVectorShape2d &PhShapeLayerComponent::vectorShape() const {
   return _impl->mask;
 }
 void PhShapeLayerComponent::setVectorShape(PhVectorShape2d m) {
-  _impl->material.fadeGamma = m.fadeGamma();
   _impl->mask = std::move(m);
-  _impl->outlineChanged();
+  _impl->fadeGammaChanged();
+  _impl->pathDirty = true;
   notifyPropertyChanged("vectorShape");
 }
 
@@ -459,7 +249,7 @@ PhSplineInterpolation PhShapeLayerComponent::interpolation() const {
 }
 void PhShapeLayerComponent::setInterpolation(PhSplineInterpolation i) {
   _impl->mask.setInterpolation(i);
-  _impl->outlineChanged();
+  _impl->pathDirty = true;
   notifyPropertyChanged("vectorShape");
 }
 
@@ -468,7 +258,7 @@ float PhShapeLayerComponent::fadeWidth() const {
 }
 void PhShapeLayerComponent::setFadeWidth(float w) {
   _impl->mask.setFadeWidth(w);
-  _impl->pathDirty = true;
+  _impl->edgeDirty = true;
   notifyPropertyChanged("vectorShape");
 }
 
@@ -477,7 +267,7 @@ float PhShapeLayerComponent::fadeGamma() const {
 }
 void PhShapeLayerComponent::setFadeGamma(float gamma) {
   _impl->mask.setFadeGamma(gamma);
-  _impl->material.fadeGamma = _impl->mask.fadeGamma();
+  _impl->fadeGammaChanged();
   notifyPropertyChanged("vectorShape");
 }
 
@@ -486,57 +276,57 @@ void PhShapeLayerComponent::setClosed(bool closed) {
   if (_impl->mask.closed() == closed)
     return;
   _impl->mask.setClosed(closed);
-  _impl->outlineChanged();
+  _impl->pathDirty = true;
   notifyPropertyChanged("vectorShape");
 }
 
 PhColor PhShapeLayerComponent::lineColor() const {
-  return _impl->lineMaterial.fillColor;
+  return _impl->line.paint.color();
 }
 void PhShapeLayerComponent::setLineColor(const PhColor &c) {
-  set(_impl->lineMaterial.fillColor, c, "lineColor");
+  changed(_impl->line.paint.setColor(c), "lineColor");
 }
-float PhShapeLayerComponent::lineWidth() const { return _impl->pen.width; }
+float PhShapeLayerComponent::lineWidth() const { return _impl->line.width(); }
 void PhShapeLayerComponent::setLineWidth(float width) {
-  setLine(_impl->pen.width, std::max(width, 0.0f), "lineWidth");
+  changed(_impl->line.setWidth(width), "lineWidth");
 }
-Cap PhShapeLayerComponent::lineCap() const { return _impl->cap; }
+Cap PhShapeLayerComponent::lineCap() const { return _impl->line.cap(); }
 void PhShapeLayerComponent::setLineCap(Cap cap) {
-  _impl->lineDirty = _impl->lineDirty || _impl->cap != cap;
-  set(_impl->cap, cap, "lineCap");
+  changed(_impl->line.setCap(cap), "lineCap");
 }
 PhShapeLayerComponent::Join PhShapeLayerComponent::lineJoin() const {
-  return _impl->join;
+  return _impl->line.join();
 }
 void PhShapeLayerComponent::setLineJoin(Join join) {
-  _impl->lineDirty = _impl->lineDirty || _impl->join != join;
-  set(_impl->join, join, "lineJoin");
+  changed(_impl->line.setJoin(join), "lineJoin");
 }
-float PhShapeLayerComponent::miterLimit() const { return _impl->miterLimit; }
+float PhShapeLayerComponent::miterLimit() const {
+  return _impl->line.miterLimit();
+}
 void PhShapeLayerComponent::setMiterLimit(float limit) {
-  setLine(_impl->miterLimit, std::max(limit, 1.0f), "miterLimit");
+  changed(_impl->line.setMiterLimit(limit), "miterLimit");
 }
-float PhShapeLayerComponent::dash() const { return _impl->pen.dash; }
+float PhShapeLayerComponent::dash() const { return _impl->line.dash(); }
 void PhShapeLayerComponent::setDash(float length) {
-  setLine(_impl->pen.dash, std::max(length, 0.0f), "dash");
+  changed(_impl->line.setDash(length), "dash");
 }
-float PhShapeLayerComponent::gap() const { return _impl->pen.gap; }
+float PhShapeLayerComponent::gap() const { return _impl->line.gap(); }
 void PhShapeLayerComponent::setGap(float length) {
-  setLine(_impl->pen.gap, std::max(length, 0.0f), "gap");
+  changed(_impl->line.setGap(length), "gap");
 }
 float PhShapeLayerComponent::dashOffset() const {
-  return _impl->pen.dashOffset;
+  return _impl->line.dashOffset();
 }
 void PhShapeLayerComponent::setDashOffset(float length) {
-  setLine(_impl->pen.dashOffset, length, "dashOffset");
+  changed(_impl->line.setDashOffset(length), "dashOffset");
 }
-float PhShapeLayerComponent::lineStart() const { return _impl->pen.from; }
+float PhShapeLayerComponent::lineStart() const { return _impl->line.from(); }
 void PhShapeLayerComponent::setLineStart(float at) {
-  setLine(_impl->pen.from, at, "lineStart");
+  changed(_impl->line.setFrom(at), "lineStart");
 }
-float PhShapeLayerComponent::lineEnd() const { return _impl->pen.to; }
+float PhShapeLayerComponent::lineEnd() const { return _impl->line.to(); }
 void PhShapeLayerComponent::setLineEnd(float at) {
-  setLine(_impl->pen.to, at, "lineEnd");
+  changed(_impl->line.setTo(at), "lineEnd");
 }
 
 PhVector2f PhShapeLayerComponent::preferredLayerSize() const {
@@ -552,79 +342,85 @@ PhVector2f PhShapeLayerComponent::preferredLayerSize() const {
 }
 
 const PhShape2d *PhShapeLayerComponent::shape() const {
-  if (_impl->meshDirty)
-    _impl->meshShape();
-  return &_impl->shape;
+  return _impl->fill.shape(_impl->outline);
 }
-PhShapeProvider2d::Overlay PhShapeLayerComponent::overlay() const {
-  if (_impl->lineMeshDirty)
-    _impl->meshLine();
-  if (_impl->line.empty())
-    return {};
-  return {&_impl->line, &_impl->lineMaterial};
+std::span<const PhShapeProvider2d::Overlay>
+PhShapeLayerComponent::overlays() const {
+  auto &all = _impl->overlays;
+  all.clear();
+  bool under = true;
+  const auto add = [&](Overlay overlay) {
+    overlay.under = under;
+    if (overlay.shape && !overlay.shape->empty())
+      all.push_back(overlay);
+  };
+  eachPart(*this, [&](PhShapePartLayerComponent *part) {
+    if (!part)
+      under = false;
+    add(part ? part->mesh(_impl->outline)
+             : Overlay{_impl->line.shape(_impl->outline),
+                       &_impl->line.paint.material});
+  });
+  return all;
 }
 PhMaterial2d *PhShapeLayerComponent::material() const {
-  return &_impl->material;
+  return &_impl->fill.paint.material;
 }
 
 bool PhShapeLayerComponent::isPaths() const {
-  // One that is faded has a texture.
-  return _impl->still < _impl->wait && !_impl->material.textureResource();
+  // A soft edge is a texture.
+  return _impl->still < _impl->wait && !_impl->outline.coverage();
 }
 
 void PhShapeLayerComponent::drawPaths(PhVectorCanvas2d &canvas,
                                       const PhVectorTransform &places,
                                       const Look &look) const {
-  const auto paintOf = [&](const PhVectorShapeMaterial2d &material) {
-    PhVectorCanvas2d::Paint paint(material.tinted(look.tint));
-    paint.opacity = look.opacity;
-    paint.blend = look.blend;
-    return paint;
-  };
-  if (_impl->isFilled())
-    canvas.fill(_impl->path, places, paintOf(_impl->material));
-  const PhVector2f &size = _impl->size;
-  for (size_t flat = 0; flat < _impl->pieces.size(); ++flat) {
-    const PhVectorPath &path = _impl->pieces[flat];
-    if (!path.steps.empty())
-      canvas.stroke(path,
-                    PhVectorTransforms::joined(
-                        scaling({1.0f / size.x(), 1.0f / size.y()}), places),
-                    _impl->penOf(flat == 1), paintOf(_impl->lineMaterial));
-  }
+  eachPart(*this, [&](const PhShapePartLayerComponent *part) {
+    if (part) {
+      part->drawPart(canvas, _impl->outline, places, look);
+      return;
+    }
+    _impl->fill.draw(canvas, _impl->outline, places, look);
+    _impl->line.draw(canvas, _impl->outline, places, look);
+  });
 }
 
 void PhShapeLayerComponent::onUpdateContent() {
   const PhVector2f size = layer() ? layer()->size() : PhVector2f{0.0f, 0.0f};
-  if (_impl->size != size) {
-    _impl->size = size;
-    _impl->lineDirty = true;
-    _impl->paintDirty = _impl->paintDirty || _impl->hasGradient();
+  if (_impl->outline.size() != size) {
+    _impl->outline.setSize(size);
     if (_impl->corner > 0.0f && _impl->hasCorners())
       _impl->pathDirty = true;
-    // Curves that were cut for a much smaller one would show it.
-    else if (!_impl->material.textureResource() && isCurved(_impl->path) &&
-             (size.x() > _impl->meshFor.x() * 1.5f ||
-              size.y() > _impl->meshFor.y() * 1.5f))
-      _impl->meshDirty = true;
   }
-  if (_impl->pathDirty || (_impl->lineDirty && _impl->pen.width > 0.0f))
-    _impl->still = 0;
-  else if (_impl->still < _impl->wait)
-    ++_impl->still;
+  bool soft = false;
+  if (_impl->mask.fadeWidth() > 0.0f)
+    eachPart(*this, [&](const PhShapePartLayerComponent *part) {
+      soft = soft || (part ? part->isFilled() : fill() != Fill::None);
+    });
+
+  bool moves = _impl->pathDirty;
   if (_impl->pathDirty)
-    _impl->rebuild();
-  if (_impl->lineDirty)
-    _impl->rebuildLine();
-  if (_impl->paintDirty)
-    _impl->rebuildPaint();
+    _impl->outline.set(_impl->path(), _impl->hasInside());
+  if (_impl->pathDirty || _impl->edgeDirty || _impl->soft != soft)
+    _impl->outline.setEdge(_impl->mask, soft);
+  _impl->soft = soft;
+  _impl->pathDirty = _impl->edgeDirty = false;
+  eachPart(*this, [&](PhShapePartLayerComponent *part) {
+    if (part) {
+      moves = part->updatePart(_impl->outline) || moves;
+      return;
+    }
+    _impl->fill.update(_impl->outline);
+    moves = _impl->line.update(_impl->outline) || moves;
+  });
+  _impl->still = moves ? 0 : std::min(_impl->still + 1, _impl->wait);
 }
 
-void PhShapeLayerComponent::onStart() { _impl->outlineChanged(); }
+void PhShapeLayerComponent::onStart() { _impl->pathDirty = true; }
 
 PH_REGISTRATION {
-  PhType<PhShapeLayerComponent>("ShapeLayerComponent")
-      .module("SceneComposite")
+  PhType<PhShapeLayerComponent> type("ShapeLayerComponent");
+  type.module("SceneComposite")
       .constructor<>()
       .base<PhLayerComponent>()
       // What it was called while it could only be a path.
@@ -673,8 +469,6 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisible, false)
       .readOnlyProperty("hasPoints", &PhShapeLayerComponent::hasPoints)
       .meta(PhMeta::EditorVisible, false)
-      .readOnlyProperty("hasGradient", &PhShapeLayerComponent::hasGradient)
-      .meta(PhMeta::EditorVisible, false)
       .property("cornerRadius", &PhShapeLayerComponent::cornerRadius,
                 &PhShapeLayerComponent::setCornerRadius)
       .meta(PhMeta::Min, 0)
@@ -694,28 +488,9 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisibleEquals, Kind::Star)
       .meta(PhMeta::Description,
             "How far out the corners between the points are: 1 is as far as "
-            "the points.")
-      .property("fill", &PhShapeLayerComponent::fill,
-                &PhShapeLayerComponent::setFill)
-      .property("fillColor", &PhShapeLayerComponent::fillColor,
-                &PhShapeLayerComponent::setFillColor)
-      .meta(PhMeta::EditorVisibleWhen, "fill")
-      .meta(PhMeta::EditorVisibleEquals, Fill::Solid)
-      .property("fillGradient", &PhShapeLayerComponent::fillGradient,
-                &PhShapeLayerComponent::setFillGradient)
-      .meta(PhMeta::EditorVisibleWhen, "hasGradient")
-      .property("gradientStart", &PhShapeLayerComponent::gradientStart,
-                &PhShapeLayerComponent::setGradientStart)
-      .meta(PhMeta::EditorVisibleWhen, "hasGradient")
-      .meta(PhMeta::Description,
-            "Where the gradient begins, or the middle of a radial one: 0 to 1 "
-            "across the layer and up.")
-      .property("gradientEnd", &PhShapeLayerComponent::gradientEnd,
-                &PhShapeLayerComponent::setGradientEnd)
-      .meta(PhMeta::EditorVisibleWhen, "hasGradient")
-      .meta(PhMeta::Description,
-            "Where the gradient ends, or a place on the rim of a radial one.")
-      .property("interpolation", &PhShapeLayerComponent::interpolation,
+            "the points.");
+  phRegisterShapeFill(type);
+  type.property("interpolation", &PhShapeLayerComponent::interpolation,
                 &PhShapeLayerComponent::setInterpolation)
       .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisibleWhen, "shape")
@@ -742,45 +517,9 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Of a line along the outline, in pixels of the layer. 0 is none.")
       .property("lineColor", &PhShapeLayerComponent::lineColor,
-                &PhShapeLayerComponent::setLineColor)
-      .property("lineCap", &PhShapeLayerComponent::lineCap,
-                &PhShapeLayerComponent::setLineCap)
-      .meta(PhMeta::Description,
-            "The ends of the line. Auto is round there, and flat at the ends "
-            "of dashes.")
-      .property("lineJoin", &PhShapeLayerComponent::lineJoin,
-                &PhShapeLayerComponent::setLineJoin)
-      .property("miterLimit", &PhShapeLayerComponent::miterLimit,
-                &PhShapeLayerComponent::setMiterLimit)
-      .meta(PhMeta::Min, 1)
-      .meta(PhMeta::EditorVisibleWhen, "lineJoin")
-      .meta(PhMeta::EditorVisibleEquals, PhShapeLayerComponent::Join::Miter)
-      .meta(PhMeta::Description,
-            "How far a pointed corner may reach out, in widths of the line. "
-            "Sharper ones are cut off.")
-      .property("dash", &PhShapeLayerComponent::dash,
-                &PhShapeLayerComponent::setDash)
-      .meta(PhMeta::Min, 0)
-      .meta(PhMeta::Description,
-            "How long each piece of a dashed line is, in pixels. 0 is one "
-            "line. A changing dashOffset has it run.")
-      .property("gap", &PhShapeLayerComponent::gap,
-                &PhShapeLayerComponent::setGap)
-      .meta(PhMeta::Min, 0)
-      .meta(PhMeta::Description,
-            "How much is left out between two pieces, in pixels. 0 is one "
-            "line.")
-      .property("dashOffset", &PhShapeLayerComponent::dashOffset,
-                &PhShapeLayerComponent::setDashOffset)
-      .property("lineStart", &PhShapeLayerComponent::lineStart,
-                &PhShapeLayerComponent::setLineStart)
-      .meta(PhMeta::Description,
-            "Where the line begins, as a part of its length: 0 to 1.")
-      .property("lineEnd", &PhShapeLayerComponent::lineEnd,
-                &PhShapeLayerComponent::setLineEnd)
-      .meta(PhMeta::Description,
-            "Where the line ends, as a part of its length: 0 to 1. Around a "
-            "closed outline it may go on past 1.")
+                &PhShapeLayerComponent::setLineColor);
+  phRegisterShapeLine(type);
+  type
       // The mask value carries the outline + fade + persistence; edited via the
       // viewport handles, not a raw inspector row.
       .property("vectorShape", &PhShapeLayerComponent::vectorShape,

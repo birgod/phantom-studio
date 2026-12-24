@@ -12,6 +12,7 @@
 #include <scene/composite/components/PhGroupLayerComponent.hpp>
 #include <scene/composite/components/PhRendererLayerComponent.hpp>
 #include <scene/composite/components/PhShapeLayerComponent.hpp>
+#include <scene/composite/components/PhShapePartLayerComponents.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -369,6 +370,77 @@ TEST_F(PhPathLayerRender, AGradientHasASoftEdgeToo) {
   EXPECT_GT(at(soft, 100, 64).g, 0.5f);
   EXPECT_LT(at(soft, 100, 64).r, 0.1f) << "held past its end";
   EXPECT_NEAR(at(soft, 120, 64).g, 0.2f, 0.02f);
+}
+
+// More fills and lines of one shape, under it and over it.
+TEST_F(PhPathLayerRender, DrawsMorePartsAsAMeshDoes) {
+  using Shape = PhShapeLayerComponent;
+  const auto build = [&](PhLayer &canvas) {
+    PhLayer *on = layer(canvas, 0, 0, 100, 80);
+    auto *under = add<PhShapeLineLayerComponent>(*on);
+    under->setLineWidth(20.0f);
+    under->setLineColor(kGreen);
+    under->setLineJoin(Shape::Join::Round);
+    auto *shape = star(*on, kRed);
+    shape->setKind(Shape::Kind::Rectangle);
+    auto *fill = add<PhShapeFillLayerComponent>(*on);
+    fill->setFill(Shape::Fill::Radial);
+    fill->setFillGradient(
+        PhGradient({{0.0f, PhColor(0.0f, 0.0f, 1.0f, 1.0f)},
+                    {0.5f, PhColor(0.0f, 0.0f, 1.0f, 0.0f)}}));
+    auto *line = add<PhShapeLineLayerComponent>(*on);
+    line->setLineWidth(6.0f);
+    line->setPaint(Shape::Fill::Linear);
+    line->setLineGradient(PhGradient({{0.0f, kGreen}, {1.0f, kRed}}));
+    line->setGradientStart({0.5f, 0.0f});
+    line->setGradientEnd({0.5f, 1.0f});
+  };
+  for (const bool hdr : {false, true}) {
+    SCOPED_TRACE(hdr);
+    expectSame(build, 30, hdr);
+    EXPECT_EQ(CountingRenderer::meshes, 0);
+  }
+
+  for (const bool meshes : {false, true}) {
+    SCOPED_TRACE(meshes);
+    asMeshes = meshes;
+    const auto pixels = picture(build);
+    ASSERT_EQ(pixels.size(), kSize * kSize);
+    EXPECT_NEAR(at(pixels, 64, 64).b, 1.0f, 0.05f) << "over the shape";
+    EXPECT_NEAR(at(pixels, 24, 64).r, 1.0f, 0.02f) << "the shape itself";
+    EXPECT_NEAR(at(pixels, 7, 64).g, 1.0f, 0.02f) << "under it, and wider";
+    // The line, from its bottom to its top.
+    EXPECT_GT(at(pixels, 64, 104).g, 0.9f);
+    EXPECT_GT(at(pixels, 64, 24).r, 0.9f);
+  }
+  asMeshes = false;
+}
+
+// Another fill of a soft shape is as soft.
+TEST_F(PhPathLayerRender, MorePartsHaveTheSoftEdgeToo) {
+  using Shape = PhShapeLayerComponent;
+  const auto draw = [&](bool more) {
+    return picture([&](PhLayer &canvas) {
+      PhLayer *on = layer(canvas, 0, 0, 64, 64);
+      auto *shape = star(*on, kRed);
+      shape->setKind(Shape::Kind::Ellipse);
+      shape->setFadeWidth(0.25f);
+      if (!more)
+        return;
+      shape->setFill(Shape::Fill::None);
+      auto *fill = add<PhShapeFillLayerComponent>(*on);
+      fill->setFill(Shape::Fill::Solid);
+      fill->setFillColor(kRed);
+    });
+  };
+  const auto own = draw(false), more = draw(true);
+  ASSERT_EQ(own.size(), kSize * kSize);
+  ASSERT_EQ(more.size(), kSize * kSize);
+  EXPECT_GT(at(own, 100, 64).r, 0.3f) << "nothing to compare";
+  for (size_t i = 0; i < own.size(); ++i) {
+    ASSERT_NEAR(own[i].r, more[i].r, kNear) << i;
+    ASSERT_NEAR(own[i].g, more[i].g, kNear) << i;
+  }
 }
 
 // What crosses itself is one line, and no darker there.

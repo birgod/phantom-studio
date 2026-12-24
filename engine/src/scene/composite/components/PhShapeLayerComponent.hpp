@@ -11,6 +11,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <span>
 
 class PhShape2d;
 class PhMaterial2d;
@@ -20,7 +21,8 @@ class PhMaterial2d;
 // both the shape and the material to the node's PhRendererLayerComponent. One
 // with hard edges is drawn as paths while its outline changes, and as a mesh
 // once that stays as it is, wherever its layer goes; fades use a generated
-// distance-field quad so offset geometry cannot fold.
+// distance-field quad so offset geometry cannot fold. More fills and lines are
+// PhShapeFillLayerComponent and PhShapeLineLayerComponent beside it.
 //
 // It is stretched with its layer. The width of the line, its dashes and the
 // radius of the corners are in pixels of the layer, so that they are the same
@@ -42,7 +44,7 @@ private:
   template <typename Value>
   void set(Value &field, const Value &value, const char *name);
   void setOutline(float &field, float value, const char *name);
-  void setLine(float &field, float value, const char *name);
+  void changed(bool is, const char *name);
 
 public:
   PhShapeLayerComponent();
@@ -130,7 +132,7 @@ public:
 
   // PhShapeProvider2d / PhMaterialProvider2d.
   const PhShape2d *shape() const override;
-  Overlay overlay() const override;
+  std::span<const Overlay> overlays() const override;
   bool isPaths() const override;
   void drawPaths(PhVectorCanvas2d &canvas, const PhVectorTransform &places,
                  const Look &look) const override;

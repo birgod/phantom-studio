@@ -79,7 +79,8 @@ struct Fixture {
   }
   float lined() {
     shape->onUpdateContent();
-    return covered(shape->overlay().shape);
+    const auto lines = shape->overlays();
+    return lines.empty() ? 0.0f : covered(lines.front().shape);
   }
 };
 

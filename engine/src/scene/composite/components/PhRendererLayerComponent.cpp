@@ -15,6 +15,10 @@
 #include "scene/composite/components/PhShapeProvider2d.hpp"
 #include "scene/composite/components/PhTextureProvider2d.hpp"
 
+#include <memory>
+#include <span>
+#include <vector>
+
 namespace {
 
 // The shape of a layer that is to be drawn as paths, or none. One in the
@@ -37,13 +41,15 @@ struct PhRendererLayerComponent::Impl {
   BlendMode blendMode = BlendMode::Normal;
   PhShape2d defaultShape = PhShape2d::rect();
   PhShapeRenderer2d renderer;
-  // Its own, so that the two shapes are not sent anew each frame.
-  PhShapeRenderer2d overlayRenderer;
+  // One each, so that no shape is sent anew each frame.
+  std::vector<std::unique_ptr<PhShapeRenderer2d>> overlayRenderers;
 
   // What there is to draw of a layer, but for where and into what. Without a
   // shape it is nothing.
   PhShapeDraw2d content(const PhLayer &node);
-  PhShapeDraw2d overlay(const PhLayer &node) const;
+  PhShapeDraw2d overlay(const PhLayer &node,
+                        const PhShapeProvider2d::Overlay &over) const;
+  PhShapeRenderer2d &overlayRenderer(size_t index);
   PhShapeDraw2d look(const PhLayer &node) const;
 };
 
@@ -123,9 +129,11 @@ void PhRendererLayerComponent::upload2d(PhGpuUploads &uploads) {
   // Asked first: most stay as they are.
   if (const auto *shape = sp->shape(); shape && !_impl->renderer.has(*shape))
     _impl->renderer.upload(uploads, _impl->content(*node));
-  if (const auto over = sp->overlay();
-      over.shape && !_impl->overlayRenderer.has(*over.shape))
-    _impl->overlayRenderer.upload(uploads, _impl->overlay(*node));
+  const auto overlays = sp->overlays();
+  for (size_t i = 0; i < overlays.size(); ++i)
+    if (auto &renderer = _impl->overlayRenderer(i);
+        !renderer.has(*overlays[i].shape))
+      renderer.upload(uploads, _impl->overlay(*node, overlays[i]));
 }
 bool PhRendererLayerComponent::drawPaths2d(PhVectorCanvas2d &canvas,
                                            const PhMatrix4f &toPixels) {
@@ -153,8 +161,15 @@ void PhRendererLayerComponent::render2d(PhGpuCommandBuffer &cb,
     what.colorFormat = colorFormat;
     renderer.draw(cb, what);
   };
+  auto *sp = node->getEnabledComponent<PhShapeProvider2d>();
+  const auto overlays =
+      sp ? sp->overlays() : std::span<const PhShapeProvider2d::Overlay>{};
+  size_t next = 0;
+  for (; next < overlays.size() && overlays[next].under; ++next)
+    draw(_impl->overlayRenderer(next), _impl->overlay(*node, overlays[next]));
   draw(_impl->renderer, _impl->content(*node));
-  draw(_impl->overlayRenderer, _impl->overlay(*node));
+  for (; next < overlays.size(); ++next)
+    draw(_impl->overlayRenderer(next), _impl->overlay(*node, overlays[next]));
 }
 
 PhShapeDraw2d PhRendererLayerComponent::Impl::look(const PhLayer &node) const {
@@ -166,15 +181,26 @@ PhShapeDraw2d PhRendererLayerComponent::Impl::look(const PhLayer &node) const {
   return draw;
 }
 
-PhShapeDraw2d
-PhRendererLayerComponent::Impl::overlay(const PhLayer &node) const {
-  auto *sp = node.getEnabledComponent<PhShapeProvider2d>();
-  const auto over = sp ? sp->overlay() : PhShapeProvider2d::Overlay{};
-  if (!over.shape || !over.material)
-    return {};
+PhShapeRenderer2d &
+PhRendererLayerComponent::Impl::overlayRenderer(size_t index) {
+  while (overlayRenderers.size() <= index)
+    overlayRenderers.push_back(std::make_unique<PhShapeRenderer2d>());
+  return *overlayRenderers[index];
+}
+
+PhShapeDraw2d PhRendererLayerComponent::Impl::overlay(
+    const PhLayer &node, const PhShapeProvider2d::Overlay &over) const {
   PhShapeDraw2d draw = look(node);
   draw.shape = over.shape;
   draw.material = over.material;
+  PhTextureResource *texture = over.material->textureResource();
+  PhGpuTexture *picture = texture ? texture->gpuTexture() : nullptr;
+  PhGpuSampler *sampler = texture ? texture->gpuSampler() : nullptr;
+  if (picture && picture->isValid() && sampler && sampler->isValid()) {
+    draw.texture = picture;
+    draw.sampler = sampler;
+    draw.premultiplied = texture->isPremultiplied();
+  }
   return draw;
 }
 
@@ -238,7 +264,7 @@ PhShapeDraw2d PhRendererLayerComponent::Impl::content(const PhLayer &node) {
 }
 void PhRendererLayerComponent::onStop() {
   _impl->renderer.release();
-  _impl->overlayRenderer.release();
+  _impl->overlayRenderers.clear();
 }
 
 PH_REGISTRATION {
