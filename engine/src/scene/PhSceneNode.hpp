@@ -26,6 +26,10 @@ enum class PhNodeFlag : uint32_t {
   HiddenInHierarchy = 1u << 1,
   NotSerializable = 1u << 2,
   NotSelectable = 1u << 3,
+  // Made from a prefab that is used in this scene (PhPrefabUse): drawn and
+  // played as any, and neither the scene's to save nor a person's to pick --
+  // the node the prefab is on is.
+  OfPrefab = 1u << 4,
 };
 
 /**
@@ -388,3 +392,16 @@ public:
 // makeComponent hands out after checking it is one of its own.
 PH_API std::shared_ptr<PhComponent>
 phMakeNodeComponent(const std::string &typeName);
+
+// Whether a person sees the node in a list of what is in the scene.
+inline bool phIsListed(const PhSceneNode &node) {
+  return !node.hasFlag(PhNodeFlag::HiddenInHierarchy) &&
+         !node.hasFlag(PhNodeFlag::OfPrefab);
+}
+// What a pick that lands on `node` is of: the node itself, or the one that the
+// prefab it is made from is on.
+template <typename Node> Node *phPickedAs(Node *node) {
+  while (node && node->hasFlag(PhNodeFlag::OfPrefab) && node->parent())
+    node = node->parent();
+  return node;
+}

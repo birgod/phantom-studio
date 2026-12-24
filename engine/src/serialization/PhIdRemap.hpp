@@ -3,6 +3,7 @@
 #include "reflection/PhApi.hpp"
 
 #include <string>
+#include <string_view>
 #include <unordered_map>
 
 class PhArchive;
@@ -21,4 +22,8 @@ namespace PhIdRemap {
 // Returns what each id became.
 PH_API std::unordered_map<std::string, std::string>
 freshen(PhArchive &nodeArchive);
+// The same, with ids that follow from the old ones and `seed`: made again, on
+// another day or another machine, they are the same.
+PH_API std::unordered_map<std::string, std::string>
+derive(PhArchive &nodeArchive, std::string_view seed);
 } // namespace PhIdRemap

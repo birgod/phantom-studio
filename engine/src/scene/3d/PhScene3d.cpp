@@ -442,7 +442,9 @@ PhNode3d *PhScene3d::pickNode(float screenX, float screenY,
       walk(node->getChild(i));
   };
   walk(rootNode());
-  return best;
+  return excludeFlags & static_cast<uint32_t>(PhNodeFlag::NotSelectable)
+             ? phPickedAs(best)
+             : best;
 }
 
 std::vector<PhNode3d *>
@@ -468,7 +470,13 @@ PhScene3d::pickNodesInRect(const PhVector2f &corner0, const PhVector2f &corner1,
     if ((node->flags() & excludeFlags) == 0) {
       for (auto *c : node->allComponents()) {
         if (c && c->isEnabled() && c != &camera && c->pickRect(ctx)) {
-          hits.push_back(node);
+          PhNode3d *hit =
+              excludeFlags & static_cast<uint32_t>(PhNodeFlag::NotSelectable)
+                  ? phPickedAs(node)
+                  : node;
+          // One prefab may have many meshes.
+          if (std::ranges::find(hits, hit) == hits.end())
+            hits.push_back(hit);
           break;
         }
       }

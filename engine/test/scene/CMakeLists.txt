@@ -917,6 +917,15 @@ set_target_properties(PhShowPlayingTest PROPERTIES
 )
 ph_gtest_discover_tests(PhShowPlayingTest)
 
+add_executable(PhPrefabTest ${CMAKE_CURRENT_SOURCE_DIR}/PhPrefabTest.cpp)
+target_link_libraries(PhPrefabTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+set_target_properties(PhPrefabTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+ph_gtest_discover_tests(PhPrefabTest)
+
 add_executable(PhShowVariablesTest ${CMAKE_CURRENT_SOURCE_DIR}/PhShowVariablesTest.cpp)
 target_link_libraries(PhShowVariablesTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 set_target_properties(PhShowVariablesTest PROPERTIES

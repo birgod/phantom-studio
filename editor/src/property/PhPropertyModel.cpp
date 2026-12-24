@@ -119,6 +119,7 @@
 #include <scene/PhSceneServer.hpp>
 #include <scene/graph/PhGraphScene.hpp>
 #include <scene/graph/nodes/scene/PhCallMethodNode.hpp>
+#include <scene/prefab/PhPrefabUse.hpp>
 #include <scripting/PhScriptHost.hpp>
 #include <scripting/PhScriptNaming.hpp>
 #include <scripting/PhScriptType.hpp>
@@ -7203,6 +7204,7 @@ void PhPropertyModel::showPropertyMenu(const QString &target, int index,
     addExpressionActions(*menu, target, index, property);
     addLearnActions(*menu, target, index, property);
     addSnapshotActions(*menu, target, index, property);
+    addPrefabActions(*menu, target, index, property);
   }
   menu->popup(QCursor::pos());
 }
@@ -7458,6 +7460,51 @@ void PhPropertyModel::addSnapshotActions(QMenu &menu, const QString &target,
                 snapshots->forget(objectId, property);
             });
   }
+}
+
+void PhPropertyModel::addPrefabActions(QMenu &menu, const QString &target,
+                                       int index, const std::string &property) {
+  const auto where = rowTarget(target, index);
+  const auto runtime = runtimeForSceneId(_sceneId);
+  if (!where || !runtime)
+    return;
+  // Of the innermost prefab around the object, when that is being edited.
+  const auto prefabAround = [where](PhScene &scene, std::string &objectId) {
+    PhObject *object = where(scene);
+    const auto *node = dynamic_cast<PhSceneNode *>(object);
+    if (const auto *component = dynamic_cast<PhComponent *>(object))
+      node = component->ownerNode();
+    PhPrefabUse *use = node ? PhPrefabUse::around(*node) : nullptr;
+    if (!use || !use->isEditing())
+      return static_cast<PhPrefabUse *>(nullptr);
+    objectId = object->id();
+    return use;
+  };
+  bool can = false;
+  bool isLetOut = false;
+  runtime->runTaskSync([&](PhScene &scene) {
+    std::string id;
+    const PhPrefabUse *use = prefabAround(scene, id);
+    can = use && PhPrefabUse::canLetOut(*where(scene), property);
+    isLetOut = can && use->isLetOut(id, property);
+  });
+  if (!can)
+    return;
+  menu.addSeparator();
+  QAction *action = menu.addAction(tr("Can Differ in Each Use of the Prefab"));
+  action->setCheckable(true);
+  action->setChecked(isLetOut);
+  connect(action, &QAction::triggered, this,
+          [runtime, prefabAround, property](bool letOut) {
+            runtime->runTaskSync([&](PhScene &scene) {
+              std::string id;
+              PhPrefabUse *use = prefabAround(scene, id);
+              if (use && letOut)
+                use->letOut(id, property);
+              else if (use)
+                use->keepIn(id, property);
+            });
+          });
 }
 
 void PhPropertyModel::addLinkActions(QMenu &menu, const QString &target,

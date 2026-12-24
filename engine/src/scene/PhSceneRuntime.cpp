@@ -48,6 +48,7 @@
 #include "scene/composite/PhSceneComposite.hpp"
 #include "scene/composite/PhSceneCompositeRenderer.hpp"
 #include "scene/composite/components/PhCanvasLayerComponent.hpp"
+#include "scene/prefab/PhPrefabUse.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -1038,6 +1039,8 @@ void PhSceneRuntime::applyControl(Control control) {
     if (_impl->scene->sceneState() != PhScene::SceneState::Stopped)
       _impl->scene->stop();
     restorePlayBaseline();
+    // What prefabs show is in no baseline, and is made anew from their files.
+    PhPrefabUse::refreshAll(*_impl->scene);
     // Solver state was built from the played scene; the next start rebuilds it
     // from the restored one.
     _impl->physicsWorlds.clear();

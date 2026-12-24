@@ -121,7 +121,7 @@ struct PhExpressionNames::World {
 
   void addTree(const PhSceneNode &node) {
     // The editor's own cameras and the like are nobody's to name.
-    if (node.hasFlag(PhNodeFlag::HiddenInHierarchy) && node.parentNode())
+    if (!phIsListed(node) && node.parentNode())
       return;
     // The top of a scene has no name to go by.
     add({.id = node.id(),

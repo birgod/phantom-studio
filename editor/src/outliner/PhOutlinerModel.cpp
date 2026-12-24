@@ -8,6 +8,7 @@
 #include <asset/PhAssetServer.hpp>
 #include <command/PhCommandServer.hpp>
 #include <command/component/PhAddComponentCommand.hpp>
+#include <command/component/PhDetachPrefabCommand.hpp>
 #include <command/graph/PhAddGraphNodeCommand.hpp>
 #include <command/node/PhInsertNodeCommand.hpp>
 #include <command/node/PhMoveNodeCommand.hpp>
@@ -45,6 +46,7 @@
 #include <scene/composite/PhSceneCompositeArchive.hpp>
 #include <scene/composite/components/PhCanvasLayerComponent.hpp>
 #include <scene/graph/PhGraphScene.hpp>
+#include <scene/prefab/PhPrefabUse.hpp>
 #include <scripting/PhScriptClass.hpp>
 #include <scripting/PhScriptingServer.hpp>
 #include <serialization/PhArchive.hpp>
@@ -174,7 +176,17 @@ selectionKindFor(PhOutlinerModel::ItemKind kind) {
 }
 
 bool runtimeVisibleNode(const PhSceneNode *node) {
-  return node && !node->hasFlag(PhNodeFlag::HiddenInHierarchy);
+  return node && phIsListed(*node);
+}
+
+// The prefab used on the node; else the one being edited that the node is in.
+PhPrefabUse *prefabOf(const PhSceneNode &node) {
+  for (PhComponent *component : node.nodeComponents())
+    if (PhPrefabUse *use = component ? PhPrefabUse::of(*component) : nullptr;
+        use && !use->path().empty())
+      return use;
+  PhPrefabUse *around = PhPrefabUse::around(node);
+  return around && around->isEditing() ? around : nullptr;
 }
 
 bool runtimeIsDescendantOf(PhSceneNode *node, PhSceneNode *ancestor) {
@@ -933,41 +945,92 @@ QString PhOutlinerModel::saveNodeAsPrefab(const QModelIndex &index,
   const QString path = destFolder + "/" + name + ".prefab";
   const std::string objectId = item->objectId.toStdString();
   const std::string outputPath = path.toStdString();
-  auto finish = [this, path](bool saved) {
-    emit prefabSaveFinished(path, saved);
+  auto finish = [this, path](const QString &saved) {
+    emit prefabSaveFinished(saved.isEmpty() ? path : saved, !saved.isEmpty());
   };
 
   if (item->kind != ItemKind::Node) {
-    finish(false);
+    finish({});
     return {};
   }
   auto save = [objectId, outputPath](PhScene &taskScene) {
     auto *node = findSceneNodeById<PhSceneNode>(taskScene, objectId);
-    return node && PhSceneNodeArchive::savePrefab(*node, outputPath);
+    return QString::fromStdString(node ? PhPrefabUse::saveAs(*node, outputPath)
+                                       : std::string());
   };
   if (auto runtime = runtimeForSceneId(sceneId);
       runtime && runtime->isThreaded()) {
     QPointer<PhOutlinerModel> guard(this);
     runtime->postTask([guard, save, path](PhScene &taskScene) {
-      const bool saved = save(taskScene);
+      const QString saved = save(taskScene);
       if (guard)
         QMetaObject::invokeMethod(
             guard,
             [guard, path, saved] {
               if (guard)
-                emit guard->prefabSaveFinished(path, saved);
+                emit guard->prefabSaveFinished(saved.isEmpty() ? path : saved,
+                                               !saved.isEmpty());
             },
             Qt::QueuedConnection);
     });
     return {};
   }
 
-  bool saved = false;
+  QString saved;
   const bool synchronized = runSceneTask(
       sceneId, [&saved, save](PhScene &taskScene) { saved = save(taskScene); },
       false);
-  finish(synchronized && saved);
-  return synchronized && saved ? path : QString{};
+  if (!synchronized)
+    saved.clear();
+  finish(saved);
+  return saved;
+}
+
+QString PhOutlinerModel::prefabState(const QModelIndex &index) const {
+  auto *item = itemFromIndex(index);
+  if (!item || item->kind != ItemKind::Node)
+    return {};
+  const auto runtime = runtimeForSceneId(sceneIdForItem(item));
+  QString state;
+  if (runtime)
+    runtime->runTaskSync(
+        [&, id = item->objectId.toStdString()](PhScene &scene) {
+          if (const auto *node = findSceneNodeById<PhSceneNode>(scene, id))
+            if (const PhPrefabUse *use = prefabOf(*node))
+              state = use->isEditing() ? "editing" : "linked";
+        });
+  return state;
+}
+
+void PhOutlinerModel::changePrefab(const QModelIndex &index,
+                                   const QString &action) {
+  auto *item = itemFromIndex(index);
+  if (!item || item->kind != ItemKind::Node)
+    return;
+  runSceneTask(
+      sceneIdForItem(item),
+      [cs = _cs, action, id = item->objectId.toStdString()](PhScene &scene) {
+        auto *node = findSceneNodeById<PhSceneNode>(scene, id);
+        PhPrefabUse *use = node ? prefabOf(*node) : nullptr;
+        if (!use)
+          return;
+        if (use->isEditing()) {
+          if (action == "save")
+            use->save();
+          else if (action == "discard")
+            use->setEditing(false);
+        } else if (action == "edit") {
+          use->setEditing(true);
+        } else if (action == "detach") {
+          auto detach = std::make_unique<PhDetachPrefabCommand>(node);
+          if (cs)
+            cs->execute(std::move(detach));
+          else
+            detach->execute();
+        }
+      },
+      true);
+  refresh();
 }
 
 void PhOutlinerModel::removeNode(const QModelIndex &index) {
@@ -1807,6 +1870,22 @@ void PhOutlinerModel::showContextMenu(const QModelIndex &index) {
       if (auto row = rowNow())
         emit requestSavePrefab(*row);
     });
+  if (const QString state = prefabState(index); !state.isEmpty()) {
+    menu.addSeparator();
+    const auto offer = [&](const QString &text, const QString &action) {
+      menu.addAction(text, this, [this, rowNow, action] {
+        if (auto row = rowNow())
+          changePrefab(*row, action);
+      });
+    };
+    if (state == "linked") {
+      offer(tr("Edit Prefab"), "edit");
+      offer(tr("Detach from Prefab"), "detach");
+    } else {
+      offer(tr("Save Prefab"), "save");
+      offer(tr("Discard Changes to Prefab"), "discard");
+    }
+  }
 
   // A canvas going out to a window: this is where that window's screen is
   // chosen. One entry per window device, so a canvas sent to a stream and a

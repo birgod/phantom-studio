@@ -33,6 +33,7 @@
 #include "scene/PhDropServer.hpp"
 #include "scene/PhSceneBoard.hpp"
 #include "scene/PhSceneServer.hpp"
+#include "scene/prefab/PhPrefabServer.hpp"
 #include "scripting/PhScriptPackageServer.hpp"
 #include "scripting/PhScriptingServer.hpp"
 #include "serial/PhSerialServer.hpp"
@@ -236,6 +237,7 @@ bool PhEngine::initialize(const PhEngineConfig &config) {
   registerSubsystem(std::make_unique<PhAssetServer>());
   registerSubsystem(std::make_unique<PhDropServer>());
   registerSubsystem(std::make_unique<PhPreviewServer>());
+  registerSubsystem(std::make_unique<PhPrefabServer>());
   registerSubsystem(std::make_unique<PhSceneServer>(config));
   registerSubsystem(std::make_unique<PhGraphRunServer>());
   registerSubsystem(std::make_unique<PhOutputServer>());
@@ -577,6 +579,7 @@ void PhEngine::update() {
   // Before the scenes, which may want a plugin that was found just now.
   getSubsystem<PhAudioPluginServer>().update();
   getSubsystem<PhShowGroupServer>().update();
+  getSubsystem<PhPrefabServer>().update();
   getSubsystem<PhSceneServer>().updateRuntimes();
   getSubsystem<PhGraphRunServer>().update();
   // Which scene draws with which one's pictures, worked out again whenever a
@@ -709,6 +712,7 @@ void PhEngine::closeOpenProject() {
   // Scenes before their assets: a scene still running holds what it draws.
   getSubsystem<PhSceneServer>().closeAllScenes();
   getSubsystem<PhGraphRunServer>().clear();
+  getSubsystem<PhPrefabServer>().clear();
   // The project's assets go before another's are found, or they would be
   // saved into it.
   getSubsystem<PhAssetServer>().unloadProjectAssets();

@@ -269,14 +269,13 @@ QString candidateKey(PhTimelineTrackKind kind) {
   }
 }
 
-// Not the user's: editor gizmos, helpers the hierarchy hides.
+// Not the user's: editor gizmos, helpers the hierarchy hides, what a prefab
+// shows.
 bool isEditorObject(PhObject *obj) {
   if (auto *n3 = dynamic_cast<PhNode3d *>(obj))
-    return n3->hasFlag(PhNodeFlag::EditorOnly) ||
-           n3->hasFlag(PhNodeFlag::HiddenInHierarchy);
+    return n3->hasFlag(PhNodeFlag::EditorOnly) || !phIsListed(*n3);
   if (auto *n2 = dynamic_cast<PhLayer *>(obj))
-    return n2->hasFlag(PhNodeFlag::EditorOnly) ||
-           n2->hasFlag(PhNodeFlag::HiddenInHierarchy);
+    return n2->hasFlag(PhNodeFlag::EditorOnly) || !phIsListed(*n2);
   if (auto *c3 = dynamic_cast<PhComponent3d *>(obj))
     return c3->hasFlag(PhComponentFlag::EditorOnly) || !c3->node() ||
            isEditorObject(c3->node());

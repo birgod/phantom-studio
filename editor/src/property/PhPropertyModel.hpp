@@ -790,6 +790,10 @@ private:
   // this property.
   void addSnapshotActions(QMenu &menu, const QString &target, int index,
                           const std::string &property);
+  // The part about the prefab being edited that the object is in: whether each
+  // use of it may have this property otherwise.
+  void addPrefabActions(QMenu &menu, const QString &target, int index,
+                        const std::string &property);
   // The part about controllers: which device a knob to set this is on.
   void addLearnActions(QMenu &menu, const QString &target, int index,
                        const std::string &property);

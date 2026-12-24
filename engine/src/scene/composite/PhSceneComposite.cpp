@@ -859,13 +859,32 @@ bool overlapsRect(const std::array<PhVector2f, 4> &quad, const PhRectf &rect) {
 
 } // namespace
 
+namespace {
+
+// Who picks to select leaves out what is not to be: what a prefab made stands
+// for the layer it is on then.
+PhLayer *pickedAs(PhLayer *layer, uint32_t excludeFlags) {
+  return excludeFlags & static_cast<uint32_t>(PhNodeFlag::NotSelectable)
+             ? phPickedAs(layer)
+             : layer;
+}
+// Once, however many of what a prefab made are hit.
+void addPicked(std::vector<PhLayer *> &hits, PhLayer *layer,
+               uint32_t excludeFlags) {
+  PhLayer *hit = pickedAs(layer, excludeFlags);
+  if (std::ranges::find(hits, hit) == hits.end())
+    hits.push_back(hit);
+}
+
+} // namespace
+
 PhLayer *PhSceneComposite::pickLayer(const PhVector2f &canvasPos,
                                      uint32_t excludeFlags) const {
   std::vector<PhLayer *> nodes;
   collectRenderLayers(_impl->root.get(), nodes);
   for (auto it = nodes.rbegin(); it != nodes.rend(); ++it) {
     if (pickable(**it, excludeFlags) && (*it)->containsPoint(canvasPos))
-      return *it;
+      return pickedAs(*it, excludeFlags);
   }
   return nullptr;
 }
@@ -878,7 +897,7 @@ PhSceneComposite::pickAllLayers(const PhVector2f &canvasPos,
   std::vector<PhLayer *> hits;
   for (auto it = nodes.rbegin(); it != nodes.rend(); ++it) {
     if (pickable(**it, excludeFlags) && (*it)->containsPoint(canvasPos))
-      hits.push_back(*it);
+      addPicked(hits, *it, excludeFlags);
   }
   return hits;
 }
@@ -915,7 +934,7 @@ PhSceneComposite::pickLayersInRect(const PhVector2f &corner0,
                   quad, [&](const auto &p) { return rect.contains(p); })
             : overlapsRect(quad, rect);
     if (hit)
-      hits.push_back(node);
+      addPicked(hits, node, excludeFlags);
   }
   return hits;
 }

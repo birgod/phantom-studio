@@ -499,8 +499,7 @@ std::vector<std::string> phSelectableSceneObjects(PhScene &scene) {
   std::vector<std::string> ids;
   for (auto *object : scene.collectObjects()) {
     if (auto *node = dynamic_cast<PhSceneNode *>(object)) {
-      if (!node->hasFlag(PhNodeFlag::NotSelectable) &&
-          !node->hasFlag(PhNodeFlag::HiddenInHierarchy) &&
+      if (!node->hasFlag(PhNodeFlag::NotSelectable) && phIsListed(*node) &&
           !node->isLockedInHierarchy() && node->parentNode())
         ids.push_back(node->id());
     } else if (auto *graphNode = dynamic_cast<PhGraphNode *>(object)) {

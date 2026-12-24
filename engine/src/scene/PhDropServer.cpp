@@ -46,6 +46,7 @@
 #include "scene/composite/components/PhRendererLayerComponent.hpp"
 #include "scene/composite/components/PhSpriteLayerComponent.hpp"
 #include "scene/composite/components/PhSvgLayerComponent.hpp"
+#include "scene/prefab/PhPrefabUse.hpp"
 #include "scripting/PhScriptHost.hpp"
 #include "scripting/PhScriptingServer.hpp"
 
@@ -395,7 +396,9 @@ PhDropOutcome PhDropServer::resolve(PhDropTarget target,
   case PhDropTarget::SceneComposite: {
     std::unique_ptr<PhLayer> node;
     if (endsWith(payload.path, ".prefab")) {
-      node = PhSceneCompositeArchive::instantiatePrefab(payload.path);
+      node = std::make_unique<PhLayer>();
+      if (!PhPrefabUse::place(*node, payload.path))
+        node = PhSceneCompositeArchive::instantiatePrefab(payload.path);
     } else if (const auto *factory =
                    _impl->factories2d.find(payload.typeName)) {
       node = (*factory)(payload, *this);
@@ -432,7 +435,9 @@ PhDropOutcome PhDropServer::resolve(PhDropTarget target,
 
   // --- Scene3d ---
   if (endsWith(payload.path, ".prefab")) {
-    outcome.node3d = PhScene3dArchive::instantiatePrefab(payload.path);
+    outcome.node3d = std::make_unique<PhNode3d>();
+    if (!PhPrefabUse::place(*outcome.node3d, payload.path))
+      outcome.node3d = PhScene3dArchive::instantiatePrefab(payload.path);
     return outcome;
   }
 

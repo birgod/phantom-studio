@@ -332,7 +332,7 @@ PhSceneObjectDirectoryEntry describeSceneObject(const PhObject &object) {
     entry.active = node->isActive();
     entry.tag = node->tag();
     entry.siblingIndex = siblingIndexOf(node);
-    entry.hiddenInHierarchy = node->hasFlag(PhNodeFlag::HiddenInHierarchy);
+    entry.hiddenInHierarchy = !phIsListed(*node);
     for (const PhAbsentComponent &absent : node->absentComponents())
       entry.absentComponents.push_back(
           {.typeName = absent.archive.value("__type", std::string()),

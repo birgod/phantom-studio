@@ -3,16 +3,20 @@
 #include "PhEditor.hpp"
 #include "common/PhSelectionModel.hpp"
 #include <PhEngine.hpp>
+#include <os/PhFilePath.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
+#include <scene/PhSceneNodeArchive.hpp>
 #include <scene/PhSceneRuntime.hpp>
 #include <scene/PhSceneServer.hpp>
+#include <scene/prefab/PhPrefabUse.hpp>
 
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <atomic>
 #include <chrono>
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <thread>
@@ -321,6 +325,53 @@ struct SetScene {
   PhOutlinerModel model;
   QModelIndex sceneIndex;
 };
+
+TEST_F(PhOutlinerModelTest, WhatAPrefabShowsIsListedOnlyWhileItIsEdited) {
+  auto *scenes = PhEngine::instance().findSubsystem<PhSceneServer>();
+  ASSERT_NE(scenes, nullptr);
+  const auto file =
+      std::filesystem::temp_directory_path() / "PhOutlinerModelTest.prefab";
+  const std::string path = PhFilePath::toUtf8(file);
+  std::filesystem::remove(file);
+  PhNode3d lamp("Lamp");
+  lamp.createChild("Bulb");
+  ASSERT_TRUE(PhSceneNodeArchive::savePrefab(lamp, path));
+
+  constexpr auto sceneName = "outliner-prefab-test";
+  auto scene = std::make_shared<PhScene3d>();
+  PhNode3d *use = scene->rootNode()->createChild("Use");
+  ASSERT_TRUE(scenes->registerScene(sceneName, scene));
+  ASSERT_TRUE(scenes->loadScene(scene->id()));
+  ASSERT_TRUE(PhPrefabUse::place(*use, path));
+  use->setName("Use");
+
+  PhOutlinerModel model;
+  const auto shown = [&] {
+    scenes->findRuntimeForSceneId(scene->id())->flush();
+    model.refresh();
+    return findChildIndex(model, findSceneIndex(model, sceneName), "Use");
+  };
+  ASSERT_TRUE(shown().isValid());
+  EXPECT_EQ(model.rowCount(shown()), 0);
+  EXPECT_EQ(model.prefabState(shown()), "linked");
+
+  model.changePrefab(shown(), "edit");
+  ASSERT_EQ(childDisplays(model, shown()), QStringList("Lamp"));
+  QModelIndex inside = findChildIndex(model, shown(), "Lamp");
+  EXPECT_EQ(childDisplays(model, inside), QStringList("Bulb"));
+  // From what is in it, too.
+  EXPECT_EQ(model.prefabState(inside), "editing");
+  use->childNode(0)->childNode(0)->setName("Tube");
+  model.changePrefab(findChildIndex(model, shown(), "Lamp"), "save");
+  EXPECT_EQ(model.rowCount(shown()), 0);
+
+  model.changePrefab(shown(), "detach");
+  EXPECT_EQ(model.prefabState(shown()), "");
+  inside = findChildIndex(model, shown(), "Lamp");
+  EXPECT_EQ(childDisplays(model, inside), QStringList("Tube"));
+  scenes->unregisterScene(sceneName);
+  std::filesystem::remove(file);
+}
 
 TEST_F(PhOutlinerModelTest, ModifierClicksBuildASet) {
   SetScene set("outliner-modifier-clicks-test");

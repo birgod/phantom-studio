@@ -722,5 +722,6 @@ PH_REGISTRATION {
       .value("EditorOnly", PhNodeFlag::EditorOnly)
       .value("HiddenInHierarchy", PhNodeFlag::HiddenInHierarchy)
       .value("NotSerializable", PhNodeFlag::NotSerializable)
-      .value("NotSelectable", PhNodeFlag::NotSelectable);
+      .value("NotSelectable", PhNodeFlag::NotSelectable)
+      .value("OfPrefab", PhNodeFlag::OfPrefab);
 }

@@ -388,6 +388,8 @@ type Command.CreatePoleTargetCommand : Command
   constructor(component: Object)
 type Command.DeleteNodeCommand : Command
   constructor(node: SceneNode)
+type Command.DetachPrefabCommand : Command
+  constructor(node: SceneNode)
 type Command.DisconnectGraphCommand : Command
   constructor(graph: Graph, connection: GraphConnection, groupId: string = default)
 type Command.EditGroupSlotCommand : Command
@@ -5131,6 +5133,7 @@ type Scene.DropServer : Subsystem
 type Scene.LaunchSettings : Settings
   constructor()
   property scenes: List<string>
+type Scene.PrefabServer : Subsystem
 type Scene.Scene : Object
   method collectObjects() -> List<Object>
   method findObjectById(id: string) -> Object
@@ -6361,6 +6364,20 @@ type Scene3d.PointerEvent3d
   property scroll: Vector2f
   property uv: Vector2f
 type Scene3d.PostEffect3d : Component3d [abstract]
+type Scene3d.PrefabComponent3d : Component3d
+  constructor()
+  method expose(objectId: string, property: string) -> void
+  method isExposed(objectId: string, property: string) -> bool [reads]
+  method savePrefab() -> bool
+  method unexpose(objectId: string, property: string) -> void
+  property contentId: string
+  property controls: List<string>
+  property editing: bool
+  property exposed: List<string> [transient]
+  property parameters: Variant [readonly] [transient]
+  property prefab: string
+  property status: Diagnostic [readonly]
+  property values: Variant
 type Scene3d.ProjectorComponent3d : LightSource3d
   constructor()
   property aspectRatio: float [readonly]
@@ -6994,6 +7011,20 @@ type SceneComposite.PlateSourceLayerComponent : LayerComponent
   property shownSequence: unsigned long [readonly] [transient]
   property skippedFrames: unsigned long [readonly] [transient]
   property status: Diagnostic [readonly] [transient]
+type SceneComposite.PrefabLayerComponent : LayerComponent
+  constructor()
+  method expose(objectId: string, property: string) -> void
+  method isExposed(objectId: string, property: string) -> bool [reads]
+  method savePrefab() -> bool
+  method unexpose(objectId: string, property: string) -> void
+  property contentId: string
+  property controls: List<string>
+  property editing: bool
+  property exposed: List<string> [transient]
+  property parameters: Variant [readonly] [transient]
+  property prefab: string
+  property status: Diagnostic [readonly]
+  property values: Variant
 type SceneComposite.PropertyPanelLayerComponent : ControlLayerComponent
   constructor()
   method rows() -> List<string> [reads]
@@ -7590,7 +7621,7 @@ enum MovieRenderState: Waiting=0 Rendering=1 Done=2 Stopped=3 Failed=4
 enum MsaaMode: Auto=0 Off=1 X2=2 X4=3 X8=4
 enum MusicalScale: Chromatic=0 Major=1 Minor=2 HarmonicMinor=3 Dorian=4 Mixolydian=5 MajorPentatonic=6 MinorPentatonic=7 Blues=8 WholeTone=9
 enum NavigationState: Idle=0 Waiting=1 Going=2 Arrived=3 NoPath=4
-enum NodeFlag [flags]: EditorOnly=1 HiddenInHierarchy=2 NotSerializable=4 NotSelectable=8
+enum NodeFlag [flags]: EditorOnly=1 HiddenInHierarchy=2 NotSerializable=4 NotSelectable=8 OfPrefab=16
 enum NoiseType: White=0 Value=1 Perlin=2 Cellular=3
 enum OAuth2Grant: AuthorizationCode=0 ClientCredentials=1
 enum OAuth2Provider: Custom=0 Google=1 Microsoft=2
