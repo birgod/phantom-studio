@@ -267,6 +267,37 @@ TEST(PhTimelineEdits, KeysAreDeletedAndTheirInterpolationSet) {
   EXPECT_FALSE(PhTimelineEdits::deleteKeys(timeline, 0, 0, "", 1.0));
 }
 
+TEST(PhTimelineEdits, AKeyIsEasedIntoTheNext) {
+  PhTimeline timeline = animatedTimeline();
+  PhKeyEase ease;
+  ease.easing = PhTweenEasing::EaseOutBounce;
+  ASSERT_TRUE(PhTimelineEdits::setKeyInterp(timeline, 0, 0, "position", 0.0,
+                                            PhKeyInterp::Eased, ease));
+  for (size_t c = 0; c < 3; ++c)
+    EXPECT_EQ(channelOf(timeline, "position", c).keys()[0].ease, ease);
+  EXPECT_FALSE(PhTimelineEdits::setKeyInterp(timeline, 0, 0, "position", 0.0,
+                                             PhKeyInterp::Eased, ease));
+  ease.easing = PhTweenEasing::EaseInBack;
+  EXPECT_TRUE(PhTimelineEdits::setKeyInterp(timeline, 0, 0, "position", 0.0,
+                                            PhKeyInterp::Eased, ease));
+
+  // It goes along where the key does.
+  ASSERT_TRUE(PhTimelineEdits::moveKeys(timeline, 0, 0, "position", 0.0, 0.5));
+  EXPECT_EQ(channelOf(timeline, "position", 2).keys()[0].ease, ease);
+
+  // Its handles are one channel's, across no farther than the two keys.
+  ASSERT_TRUE(PhTimelineEdits::setKeyHandles(timeline, 0, 0, "position", 1, 0.5,
+                                             {-0.5f, 1.5f}, {0.25f, -2.0f}));
+  const PhKeyframe key = channelOf(timeline, "position", 1).keys()[0];
+  EXPECT_EQ(key.interp, PhKeyInterp::Handles);
+  EXPECT_EQ(key.ease.leave, PhVector2f(0.0f, 1.5f));
+  EXPECT_EQ(key.ease.arrive, PhVector2f(0.25f, -2.0f));
+  EXPECT_EQ(channelOf(timeline, "position", 0).keys()[0].interp,
+            PhKeyInterp::Eased);
+  EXPECT_FALSE(PhTimelineEdits::setKeyHandles(timeline, 0, 0, "position", 1,
+                                              0.0, {0.0f, 0.0f}, {1.0f, 1.0f}));
+}
+
 TEST(PhTimelineEdits, ACurveDragMovesOneChannelsKey) {
   PhTimeline timeline = animatedTimeline();
 

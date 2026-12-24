@@ -2,6 +2,7 @@
 
 #include <animation/PhKeyframe.hpp>
 
+#include <optional>
 #include <string>
 
 enum class PhTimelineMarkerAction;
@@ -84,8 +85,15 @@ bool moveKeys(PhTimeline &timeline, int track, int clip,
               const std::string &path, double from, double to);
 bool deleteKeys(PhTimeline &timeline, int track, int clip,
                 const std::string &path, double time);
+// How the key leads into the next one: with `ease` where that has a part in
+// it, else with the one it has.
 bool setKeyInterp(PhTimeline &timeline, int track, int clip,
-                  const std::string &path, double time, PhKeyInterp interp);
+                  const std::string &path, double time, PhKeyInterp interp,
+                  const std::optional<PhKeyEase> &ease = {});
+// One channel's key, led on along a curve with these handles (PhKeyEase).
+bool setKeyHandles(PhTimeline &timeline, int track, int clip,
+                   const std::string &path, int channel, double time,
+                   const PhVector2f &leave, const PhVector2f &arrive);
 // One channel's key, moved in time and value (a curve-editor drag).
 bool moveChannelKey(PhTimeline &timeline, int track, int clip,
                     const std::string &path, int channel, double from,

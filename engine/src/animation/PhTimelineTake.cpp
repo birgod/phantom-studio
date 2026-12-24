@@ -65,6 +65,22 @@ std::vector<size_t> cornersOf(std::span<const Sample> samples) {
   return corners;
 }
 
+// The same of each run with as many numbers in one as in the next: a path that
+// got more points goes there at once.
+std::vector<size_t> cornersOfEach(std::span<const Sample> samples) {
+  std::vector<size_t> corners;
+  for (size_t begin = 0; begin < samples.size();) {
+    size_t end = begin + 1;
+    while (end < samples.size() &&
+           samples[end].numbers.size() == samples[begin].numbers.size())
+      ++end;
+    for (const size_t i : cornersOf(samples.subspan(begin, end - begin)))
+      corners.push_back(begin + i);
+    begin = end;
+  }
+  return corners;
+}
+
 // Those that hold something else than the one before.
 std::vector<size_t> stepsOf(std::span<const Sample> samples) {
   std::vector<size_t> steps{0};
@@ -77,23 +93,30 @@ std::vector<size_t> stepsOf(std::span<const Sample> samples) {
 void writeInto(PhTimelineClip &clip, const PhTimelineTake &take,
                std::span<const Sample> samples) {
   PhAnimationTrack &track = clip.animation.track(take.path, take.typeName);
-  const size_t count = samples.front().numbers.size();
+  const PhAnimationValueAdapter &adapter = *track.adapter();
+  const size_t count = adapter.isWhole() ? 1 : samples.front().numbers.size();
   track.ensureChannels(count);
   const double from = clip.localTime(samples.front().time);
   const double to = clip.localTime(samples.back().time);
-  const PhKeyInterp held = track.adapter()->recordedInterp();
+  const PhKeyInterp held = adapter.recordedInterp();
   const PhKeyInterp interp =
       held == PhKeyInterp::Constant ? held : PhKeyInterp::Linear;
-  const std::vector<size_t> at =
-      interp == PhKeyInterp::Constant ? stepsOf(samples) : cornersOf(samples);
+  const std::vector<size_t> at = interp == PhKeyInterp::Constant
+                                     ? stepsOf(samples)
+                                     : cornersOfEach(samples);
   for (size_t c = 0; c < count; ++c) {
     std::vector<PhKeyframe> keys = track.channel(c).keys();
     std::erase_if(keys, [&](const PhKeyframe &key) {
       return key.time > from - kTimeEpsilon && key.time < to + kTimeEpsilon;
     });
-    for (const size_t i : at)
-      keys.emplace_back(std::max(clip.localTime(samples[i].time), 0.0),
-                        samples[i].numbers[c], interp);
+    for (const size_t i : at) {
+      const double time = std::max(clip.localTime(samples[i].time), 0.0);
+      if (adapter.isWhole())
+        keys.push_back(
+            adapter.keysOf(samples[i].numbers, time, interp).front());
+      else
+        keys.emplace_back(time, samples[i].numbers[c], interp);
+    }
     track.channel(c).setKeys(std::move(keys));
   }
   // One with a length of its own plays no keys past it.

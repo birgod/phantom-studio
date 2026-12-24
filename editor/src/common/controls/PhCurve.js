@@ -20,6 +20,53 @@ function autoSlope(keys, i) {
     return Math.max(-most, Math.min(most, slope(i - 1, i + 1)))
 }
 
+// PhTween::ease's, each as it eases in.
+var easeIns = {
+    Quad: function(t) { return t * t },
+    Cubic: function(t) { return t * t * t },
+    Quart: function(t) { return Math.pow(t, 4) },
+    Quint: function(t) { return Math.pow(t, 5) },
+    Sine: function(t) { return 1 - Math.cos(t * Math.PI / 2) },
+    Expo: function(t) { return (Math.pow(2, 10 * (t - 1)) - 1 / 1024) / (1 - 1 / 1024) },
+    Circ: function(t) { return 1 - Math.sqrt(1 - t * t) },
+    Back: function(t) { return t * t * (2.70158 * t - 1.70158) },
+    Elastic: function(t) {
+        return -easeIns.Expo(t) * Math.sin((t - 1.075) * 2 * Math.PI / 0.3) },
+    Bounce: function(t) {
+        var u = 1 - t
+        var falls = [[0, 0], [1.5, 0.75], [2.25, 0.9375], [2.625, 0.984375]]
+        var fall = falls[u < 1 / 2.75 ? 0 : u < 2 / 2.75 ? 1 : u < 2.5 / 2.75 ? 2 : 3]
+        u -= fall[0] / 2.75
+        return 1 - (7.5625 * u * u + fall[1])
+    }
+}
+
+function ease(t, easing) {
+    if (easing === "SmoothStep") return t * t * (3 - 2 * t)
+    if (easing === "SmootherStep") return t * t * t * (t * (t * 6 - 15) + 10)
+    var parts = /^Ease(InOut|In|Out)(\w+)$/.exec(easing)
+    if (!parts || !easeIns[parts[2]]) return t
+    var into = easeIns[parts[2]]
+    if (parts[1] === "In") return into(t)
+    if (parts[1] === "Out") return 1 - into(1 - t)
+    return t < 0.5 ? into(2 * t) / 2 : 1 - into(2 - 2 * t) / 2
+}
+
+// PhTween::bezier's.
+function bezier(t, leave, arrive) {
+    var along = function(s, a, b) {
+        var r = 1 - s
+        return 3 * r * r * s * a + 3 * r * s * s * b + s * s * s
+    }
+    var x1 = Math.max(0, Math.min(1, leave.x)), x2 = Math.max(0, Math.min(1, arrive.x))
+    var low = 0, high = 1, s = t
+    for (var i = 0; i < 50; ++i) {
+        s = (low + high) / 2
+        if (along(s, x1, x2) > t) high = s; else low = s
+    }
+    return along(s, leave.y, arrive.y)
+}
+
 function evaluate(keys, time) {
     var n = keys.length
     if (n === 0) return 0
@@ -33,9 +80,15 @@ function evaluate(keys, time) {
     var u = (time - a.time) / dt
     if (a.interp === "Constant") return a.value
     if (a.interp === "Linear") return a.value + (b.value - a.value) * u
-    var bezier = a.interp === "Bezier"
-    var m0 = bezier ? a.outTangent : autoSlope(keys, i)
-    var m1 = bezier ? b.inTangent : autoSlope(keys, i + 1)
+    // One nobody gave an ease has PhKeyEase's own.
+    if (a.interp === "Eased")
+        return a.value + (b.value - a.value) * ease(u, a.ease ? a.ease.easing : "EaseInOutCubic")
+    if (a.interp === "Handles")
+        return a.value + (b.value - a.value)
+             * (a.ease ? bezier(u, a.ease.leave, a.ease.arrive) : ease(u, "SmoothStep"))
+    var given = a.interp === "Bezier"
+    var m0 = given ? a.outTangent : autoSlope(keys, i)
+    var m1 = given ? b.inTangent : autoSlope(keys, i + 1)
     var u2 = u * u, u3 = u2 * u
     return (2 * u3 - 3 * u2 + 1) * a.value + (u3 - 2 * u2 + u) * m0 * dt
          + (3 * u2 - 2 * u3) * b.value + (u3 - u2) * m1 * dt

@@ -92,6 +92,15 @@ public:
   // Reset to a default centred quad inset within the unit square.
   void reset();
 
+  // What one is on the way to another: the first at 0, the other at 1, and
+  // beyond them past either. With as many points in both, each goes to the one
+  // of its place in the order. With more in one, the other gets points where
+  // those are along it, which leave its shape as it was, and a closed one is
+  // gone around from where the two are most alike. It is closed or not as the
+  // first is, until it is the other.
+  static PhVectorShape2d between(const PhVectorShape2d &from,
+                                 const PhVectorShape2d &to, float progress);
+
 private:
   PhSpline2f _outline;
   float _fadeWidth = 0.0f;

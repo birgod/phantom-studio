@@ -31,7 +31,12 @@ ColumnLayout {
     // typed or dragged past another: what the fields below start over on.
     property int choice: 0
     readonly property var selectedKey: shown[selected] ?? null
-    readonly property var interps: ["Constant", "Linear", "Bezier", "Auto"]
+    // What there are fields for, and what the selected key has besides.
+    readonly property var interps: {
+        var all = ["Constant", "Linear", "Bezier", "Auto"]
+        var own = selectedKey ? selectedKey.interp : "Auto"
+        return all.indexOf(own) < 0 ? all.concat([own]) : all
+    }
     // What the plot spans, still while something is dragged over it.
     property var view: ({ t0: 0, t1: 1, v0: 0, v1: 1 })
 

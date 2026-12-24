@@ -4,6 +4,7 @@
 #include "common/PhSelectionModel.hpp"
 
 #include <QObject>
+#include <QPointF>
 #include <QString>
 #include <QVariantList>
 #include <QVariantMap>
@@ -172,6 +173,10 @@ public:
   Q_INVOKABLE void moveChannelKey(int track, int clip, const QString &path,
                                   int channel, double from, double to,
                                   double value);
+  // The curve one channel's key leads into the next along (PhKeyEase).
+  Q_INVOKABLE void setKeyHandles(int track, int clip, const QString &path,
+                                 int channel, double time, QPointF leave,
+                                 QPointF arrive);
   Q_INVOKABLE void removeProperty(int track, const QString &path);
 
   // Context menus, shown at the cursor (native, as the other panels' are).

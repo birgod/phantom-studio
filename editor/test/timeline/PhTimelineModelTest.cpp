@@ -24,6 +24,7 @@
 #include <scene/composite/PhSceneComposite.hpp>
 #include <scene/composite/components/PhLottieLayerComponent.hpp>
 #include <scene/composite/components/PhShaderGraphLayerComponent.hpp>
+#include <scene/composite/components/PhShapeLayerComponent.hpp>
 #include <scene/composite/components/PhTimelineLayerComponent.hpp>
 #include <scripting/PhScriptHost.hpp>
 #include <scripting/PhScriptType.hpp>
@@ -402,6 +403,69 @@ TEST_F(PhTimelineModelTest, ALottieIsAmongTheMedia) {
   // What its file leaves open, by the names there.
   EXPECT_TRUE(keyablePaths(model, 0).contains("values[fill]"));
   EXPECT_TRUE(keyablePaths(model, 0).contains("values[fade]"));
+}
+
+// The path of a Shape has no row in the panel, and is keyed all the same while
+// the Shape is drawn by it: the whole of it, however many points it has.
+TEST_F(PhTimelineModelTest, AShapesPathIsKeyedAsAWhole) {
+  auto composite = std::make_shared<PhSceneComposite>();
+  auto *layer = composite->createLayer("Blob");
+  auto shape = std::make_shared<PhShapeLayerComponent>();
+  shape->setKind(PhShapeLayerComponent::Kind::Ellipse);
+  layer->addComponent(shape);
+  auto timeline = std::make_shared<PhTimelineLayerComponent>();
+  timeline->setAutoPlay(false);
+  PhTimeline tl;
+  tl.addTrack(PhTimelineTrackKind::Animation, "Blob").target = shape->id();
+  timeline->setTimeline(tl);
+  auto *host = composite->createLayer("Timeline");
+  host->addComponent(timeline);
+  ASSERT_TRUE(scenes->registerScene(sceneName, composite));
+  registered = true;
+  runtime = scenes->findRuntimeForSceneId(composite->id());
+  ASSERT_NE(runtime, nullptr);
+  model.setCommandServer(commands);
+  PhSelectionModel selection;
+  selection.pick(PhSelectionModel::Kind::Node, composite->id(),
+                 std::vector<std::string>{host->id()}, PhSelectOp::Replace);
+  model.setSelection(selection.current());
+  settle();
+  EXPECT_FALSE(keyablePaths(model, 0).contains("vectorShape"))
+      << "it is an ellipse";
+  shape->setKind(PhShapeLayerComponent::Kind::Path);
+  shape->setVectorShape(PhVectorShape2d());
+  model.refresh();
+  settle();
+  ASSERT_TRUE(keyablePaths(model, 0).contains("vectorShape"));
+
+  model.addKey(0, "vectorShape");
+  settle();
+  model.setPlayhead(2.0);
+  settle();
+  PhVectorShape2d wide;
+  wide.setPoints(
+      {{0.0f, 0.2f}, {1.0f, 0.2f}, {1.0f, 0.8f}, {0.5f, 0.9f}, {0.0f, 0.8f}});
+  shape->setVectorShape(wide);
+  model.addKey(0, "vectorShape");
+  settle();
+  ASSERT_EQ(keysOf(model, 0, "vectorShape").size(), 2);
+  const QVariantMap row = propertiesOf(model, 0)[0].toMap();
+  EXPECT_EQ(row["label"].toString(), QStringLiteral("path"));
+  // Its curve is how far it has come: from the first key to the second.
+  const QVariantMap channel = row["channels"].toList()[0].toMap();
+  EXPECT_TRUE(channel["whole"].toBool());
+  EXPECT_EQ(channel["keys"].toList()[1].toMap()["value"].toDouble(), 1.0);
+
+  model.setPlayhead(1.0);
+  settle();
+  EXPECT_NEAR(shape->vectorShape().points().front().x(), 0.1f, 1e-3f)
+      << "halfway from 0.2";
+  model.setPlayhead(2.0);
+  settle();
+  EXPECT_EQ(shape->vectorShape().pointCount(), 5u);
+  model.setPlayhead(0.0);
+  settle();
+  EXPECT_EQ(shape->vectorShape().pointCount(), 4u);
 }
 
 // The values a layer's graph declares are keyed one by one, by their names,

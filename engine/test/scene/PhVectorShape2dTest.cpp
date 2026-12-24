@@ -378,3 +378,147 @@ TEST(PhVectorShape2dTest, AnOpenOutlineIsALineAlone) {
   EXPECT_NEAR(fixture.covered(), 300.0f * 2.0f, 0.3f);
   EXPECT_FALSE(component.shape()->empty());
 }
+
+namespace {
+
+PhVectorShape2d polygonOf(int corners, float radius, float turned = 0.0f,
+                          const PhVector2f &middle = {0.5f, 0.5f}) {
+  std::vector<PhVector2f> points;
+  for (int i = 0; i < corners; ++i) {
+    const float angle = turned + 6.2831853f * i / corners;
+    points.push_back(middle +
+                     PhVector2f(std::cos(angle), std::sin(angle)) * radius);
+  }
+  PhVectorShape2d shape;
+  shape.setPoints(std::move(points));
+  return shape;
+}
+
+double areaOf(const PhVectorShape2d &shape) {
+  const auto points = shape.contour();
+  double area = 0.0;
+  for (size_t i = 0; i < points.size(); ++i) {
+    const PhVector2f &a = points[i], &b = points[(i + 1) % points.size()];
+    area += (a.x() * b.y() - a.y() * b.x()) / 2.0;
+  }
+  return area;
+}
+
+// How far the points of one outline are off the other, at the most.
+double offFrom(const PhVectorShape2d &shape, const PhVectorShape2d &other) {
+  const auto line = other.contour();
+  double most = 0.0;
+  for (const PhVector2f &p : shape.contour()) {
+    double least = 1e9;
+    for (size_t i = 0; i < line.size(); ++i) {
+      const PhVector2f a = line[i], along = line[(i + 1) % line.size()] - a;
+      const float u =
+          std::clamp((p - a).dot(along) / std::max(along.squaredNorm(), 1e-12f),
+                     0.0f, 1.0f);
+      least = std::min<double>(least, (a + along * u - p).norm());
+    }
+    most = std::max(most, least);
+  }
+  return most;
+}
+
+} // namespace
+
+TEST(PhVectorShape2dTest, BetweenTwoOfAsManyPointsEachGoesToItsOwn) {
+  PhVectorShape2d a = polygonOf(4, 0.2f), b = polygonOf(4, 0.4f, 0.5f);
+  a.setFadeWidth(0.1f);
+  b.setFadeWidth(0.3f);
+  const PhVectorShape2d half = PhVectorShape2d::between(a, b, 0.5f);
+  EXPECT_EQ(half.interpolation(), PhSplineInterpolation::Linear);
+  EXPECT_FLOAT_EQ(half.fadeWidth(), 0.2f);
+  ASSERT_EQ(half.pointCount(), 4u);
+  for (int i = 0; i < 4; ++i)
+    expectVecNear(half.point(i), (a.point(i) + b.point(i)) * 0.5f);
+  // On past the end, for an ease that goes there.
+  const PhVectorShape2d past = PhVectorShape2d::between(a, b, 1.5f);
+  expectVecNear(past.point(1), a.point(1) + (b.point(1) - a.point(1)) * 1.5f);
+  EXPECT_EQ(PhVectorShape2d::between(a, b, 1.0f).fadeWidth(), 0.3f);
+
+  // Straight to bent, a quarter of the bend at a quarter of the way.
+  b = a;
+  b.setInterpolation(PhSplineInterpolation::Bezier);
+  const PhVectorShape2d bent = PhVectorShape2d::between(a, b, 0.25f);
+  ASSERT_EQ(bent.pointCount(), 4u);
+  expectVecNear(bent.knots()[2].outTangent, b.knots()[2].outTangent * 0.25f);
+}
+
+// Whatever they are made of, it begins as the one, ends as the other and is
+// neither turned over nor crossed on the way.
+TEST(PhVectorShape2dTest, BetweenTwoOfOtherPointsNothingJumps) {
+  PhVectorShape2d round = polygonOf(4, 0.4f);
+  round.setInterpolation(PhSplineInterpolation::Bezier);
+  PhVectorShape2d star = polygonOf(10, 0.4f, -1.5707963f);
+  for (int i = 1; i < 10; i += 2)
+    star.setPoint(i, PhVector2f(0.5f, 0.5f) +
+                         (star.point(i) - PhVector2f(0.5f, 0.5f)) * 0.4f);
+  // The other way around, and begun elsewhere.
+  PhVectorShape2d back = polygonOf(7, 0.3f, 2.0f);
+  std::vector<PhVector2f> points = back.points();
+  std::reverse(points.begin(), points.end());
+  back.setPoints(points);
+  PhVectorShape2d spot = polygonOf(3, 0.0f);
+
+  const PhVectorShape2d shapes[] = {round, star, back, spot,
+                                    polygonOf(3, 0.35f, 1.0f)};
+  for (const PhVectorShape2d &a : shapes)
+    for (const PhVectorShape2d &b : shapes) {
+      const size_t from = &a - shapes, to = &b - shapes;
+      if (from == to)
+        continue;
+      const auto at = [&](float u) {
+        return PhVectorShape2d::between(a, b, u);
+      };
+      EXPECT_LT(offFrom(a, at(0.0001f)), 0.002) << from << " to " << to;
+      EXPECT_LT(offFrom(at(0.0001f), a), 0.002) << from << " to " << to;
+      EXPECT_LT(offFrom(b, at(0.9999f)), 0.002) << from << " to " << to;
+      EXPECT_LT(offFrom(at(0.9999f), b), 0.002) << from << " to " << to;
+      if (a.pointCount() == b.pointCount())
+        continue; // each point to its own, wherever that is
+      const double least = std::min(std::abs(areaOf(a)), std::abs(areaOf(b)));
+      EXPECT_GT(std::abs(areaOf(at(0.5f))), 0.4 * least)
+          << from << " to " << to;
+    }
+}
+
+// More points along the same outline are the same outline, all of the way.
+TEST(PhVectorShape2dTest, BetweenOneAndItsFinerSelfNothingMoves) {
+  PhVectorShape2d coarse = polygonOf(5, 0.4f);
+  coarse.setInterpolation(PhSplineInterpolation::Bezier);
+  PhSpline2f finer = coarse.outline();
+  finer.splitSegment(3, 0.3f);
+  finer.splitSegment(1, 0.6f);
+  finer.splitSegment(1, 0.5f);
+  PhVectorShape2d fine = coarse;
+  fine.setOutline(finer);
+  for (const float u : {0.25f, 0.5f, 0.75f}) {
+    EXPECT_LT(offFrom(PhVectorShape2d::between(coarse, fine, u), coarse),
+              0.005);
+    EXPECT_LT(offFrom(PhVectorShape2d::between(fine, coarse, u), coarse),
+              0.005);
+  }
+}
+
+TEST(PhVectorShape2dTest, BetweenALineAndAClosedOne) {
+  PhVectorShape2d line, square = polygonOf(4, 0.4f);
+  line.setClosed(false);
+  line.setPoints({{0.0f, 0.5f}, {1.0f, 0.5f}});
+  const PhVectorShape2d opening =
+      PhVectorShape2d::between(line, square, 0.999f);
+  EXPECT_FALSE(opening.closed());
+  // All the way around, back to where it began.
+  expectVecNear(opening.points().front(), square.point(0), 0.002f);
+  expectVecNear(opening.points().back(), square.point(0), 0.002f);
+  EXPECT_LT(offFrom(square, opening), 0.002);
+  EXPECT_TRUE(PhVectorShape2d::between(square, line, 0.5f).closed());
+
+  // With nothing to go to, it stays.
+  PhVectorShape2d none;
+  none.setPoints({});
+  EXPECT_EQ(PhVectorShape2d::between(square, none, 0.5f).pointCount(), 4u);
+  EXPECT_EQ(PhVectorShape2d::between(none, square, 0.5f).pointCount(), 0u);
+}

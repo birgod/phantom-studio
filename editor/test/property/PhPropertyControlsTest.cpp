@@ -4,6 +4,8 @@
 #include "audio/dsp/PhAudioFilter.hpp"
 #include "common/PhFilterResponse.hpp"
 #include "core/PhGradient.hpp"
+#include "property/PhReflectedProperties.hpp"
+#include "resource/particle/PhParticleResource.hpp"
 #include "theme/PhTheme.hpp"
 
 #include <QGuiApplication>
@@ -519,6 +521,38 @@ QtObject {
                                 Q_ARG(QVariant, rows), Q_ARG(QVariant, t));
       EXPECT_NEAR(got.toDouble(), channel.evaluate(t), 1e-9)
           << name << " at " << t;
+    }
+  }
+
+  // Each easing there is, and handles.
+  for (int i = 0; i <= static_cast<int>(PhTweenEasing::EaseInOutBounce) + 1;
+       ++i) {
+    const bool handles = i > static_cast<int>(PhTweenEasing::EaseInOutBounce);
+    PhKeyframe key(0.2, 1.0,
+                   handles ? PhKeyInterp::Handles : PhKeyInterp::Eased);
+    if (handles)
+      key.ease = {PhTweenEasing::Linear, {0.75f, -0.5f}, {0.125f, 1.5f}};
+    else
+      key.ease.easing = static_cast<PhTweenEasing>(i);
+    PhAnimationChannel channel;
+    channel.setKeys({key, PhKeyframe(0.9, 4.0)});
+    // As the panel has it.
+    PhParticleResource particles;
+    PhVariant value(std::make_shared<PhAnimationChannel>(channel));
+    particles.setProperty("sizeOverLife", value);
+    QVariant rows;
+    for (const QVariant &row : phResourceProperties(&particles))
+      if (row.toMap().value("name") == "sizeOverLife")
+        rows = row.toMap().value("value").toMap().value("keys");
+    ASSERT_EQ(rows.toList().size(), 2);
+    for (int step = 0; step <= 50; ++step) {
+      const double t = step / 50.0;
+      QVariant got;
+      QMetaObject::invokeMethod(script.get(), "value",
+                                Q_RETURN_ARG(QVariant, got),
+                                Q_ARG(QVariant, rows), Q_ARG(QVariant, t));
+      EXPECT_NEAR(got.toDouble(), channel.evaluate(t), 1e-6)
+          << "easing " << i << " at " << t;
     }
   }
 

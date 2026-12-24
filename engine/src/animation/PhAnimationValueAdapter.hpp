@@ -28,6 +28,17 @@ public:
   // Per-channel scalars -> a PhVariant writable to the property.
   virtual PhVariant compose(std::span<const double> in) const = 0;
 
+  // A value that takes now more numbers, now fewer (a path) has no channels
+  // for them. Its keys, on one channel, have all of it (PhKeyframe::numbers)
+  // and say only when and how it comes to the next; decompose has nothing to
+  // give, compose takes what numbersOf gave.
+  virtual bool isWhole() const { return false; }
+  // Those of a value: one per channel, or all of a whole one.
+  virtual std::vector<double> numbersOf(const PhVariant &value) const;
+  // The keys they make at a time, one for each channel.
+  std::vector<PhKeyframe> keysOf(std::span<const double> numbers, double time,
+                                 PhKeyInterp interp) const;
+
   // How a key recorded without saying leads into the next one.
   virtual PhKeyInterp recordedInterp() const { return PhKeyInterp::Auto; }
 

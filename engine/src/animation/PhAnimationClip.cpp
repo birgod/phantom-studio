@@ -4,9 +4,8 @@
 #include "reflection/PhReflection.hpp"
 
 #include <algorithm>
-#include <array>
 #include <cmath>
-#include <span>
+#include <vector>
 
 PhAnimationTrack &PhAnimationClip::track(const std::string &path,
                                          const std::string &typeName) {
@@ -64,16 +63,24 @@ void PhAnimationClip::recordValue(const std::string &path,
   PhAnimationValueAdapter *adapter = PhAnimationAdapterRegistry::find(typeName);
   if (!adapter)
     adapter = PhAnimationAdapterRegistry::scalarFallback();
-  const int n = adapter->channelCount();
-  tr.ensureChannels(static_cast<size_t>(n));
+  tr.ensureChannels(static_cast<size_t>(adapter->channelCount()));
 
-  std::array<double, 8> comps{};
-  adapter->decompose(currentValue,
-                     std::span<double>(comps.data(), static_cast<size_t>(n)));
-  const PhKeyInterp leads = interp.value_or(adapter->recordedInterp());
-  for (int c = 0; c < n; ++c)
-    tr.channel(static_cast<size_t>(c))
-        .insertKey(PhKeyframe(time, comps[static_cast<size_t>(c)], leads));
+  std::vector<PhKeyframe> keys =
+      adapter->keysOf(adapter->numbersOf(currentValue), time,
+                      interp.value_or(adapter->recordedInterp()));
+  for (size_t c = 0; c < keys.size(); ++c) {
+    PhAnimationChannel &channel = tr.channel(c);
+    // One already there gets the value and leads on as it did.
+    if (!interp)
+      for (const PhKeyframe &there : channel.keys())
+        if (std::abs(there.time - time) < 1e-9) {
+          keys[c].interp = there.interp;
+          keys[c].ease = there.ease;
+          keys[c].inTangent = there.inTangent;
+          keys[c].outTangent = there.outTangent;
+        }
+    channel.insertKey(keys[c]);
+  }
 }
 
 double PhAnimationClip::effectiveDuration() const {

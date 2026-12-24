@@ -1656,6 +1656,7 @@ Rectangle {
         // dragged in time and value; empty space scrubs.
         Rectangle {
             id: graphView
+            objectName: "graphView"
             x: lanesView.x
             y: lanesView.y
             width: lanesView.width
@@ -1675,7 +1676,7 @@ Rectangle {
                     if (root.selProp && props[p].path !== root.selProp.path) continue;
                     for (var c = 0; c < props[p].channels.length; ++c) {
                         var ch = props[p].channels[c];
-                        out.push({ path: props[p].path, channel: ch.index,
+                        out.push({ path: props[p].path, channel: ch.index, whole: ch.whole,
                                    label: props[p].label + (props[p].channels.length > 1 ? "." + ch.name : ""),
                                    color: root.channelColors[ch.index % root.channelColors.length],
                                    keys: ch.keys, segments: ch.segments });
@@ -1750,6 +1751,42 @@ Rectangle {
                 return null;
             }
 
+            // The two handles of the selected key, on every curve where it leads
+            // into the next one by them: where each is, and what it is of.
+            readonly property int handlesInterp: 5
+            function handles() {
+                var out = [];
+                for (var i = 0; i < curves.length; ++i) {
+                    var keys = curves[i].keys;
+                    for (var j = 0; j + 1 < keys.length; ++j) {
+                        var from = keys[j], to = keys[j + 1];
+                        if (from.interp !== handlesInterp || from.clip !== to.clip
+                            || !root.isSelectedKey(graphTrack, from.clip, curves[i].path, from.local))
+                            continue;
+                        var ends = [from.leave, from.arrive];
+                        for (var h = 0; h < 2; ++h) {
+                            var live = drag && drag.moved && drag.handle === h && drag.path === curves[i].path
+                                       && drag.channel === curves[i].channel;
+                            out.push({ curve: curves[i], from: from, to: to, handle: h,
+                                       at: live ? drag.at : ends[h] });
+                        }
+                    }
+                }
+                return out;
+            }
+            function handleX(h) { return xAt(h.from.time + h.at.x * (h.to.time - h.from.time)); }
+            function handleY(h) { return yAt(h.from.value + h.at.y * (h.to.value - h.from.value)); }
+            function handleAt(px, py) {
+                var all = handles(), best = null, least = 49;
+                for (var i = 0; i < all.length; ++i) {
+                    var dx = handleX(all[i]) - px, dy = handleY(all[i]) - py;
+                    if (dx * dx + dy * dy > least) continue;
+                    least = dx * dx + dy * dy;
+                    best = all[i];
+                }
+                return best;
+            }
+
             Connections {
                 target: lanesView
                 function onContentXChanged() { if (root.graphMode) graph.requestPaint(); }
@@ -1804,11 +1841,12 @@ Rectangle {
                     var curves = gv.curves;
                     var d = gv.drag;
                     for (var c = 0; c < curves.length; ++c) {
-                        var dragged = d && d.moved && curves[c].path === d.path
+                        var changed = d && d.moved && curves[c].path === d.path
                                       && curves[c].channel === d.channel;
+                        var dragged = changed && d.handle === undefined;
                         ctx.strokeStyle = curves[c].color;
                         ctx.lineWidth = 1.5;
-                        ctx.globalAlpha = dragged ? 0.25 : 1;
+                        ctx.globalAlpha = changed ? 0.25 : 1;
                         var segs = curves[c].segments;
                         for (var s = 0; s < segs.length; ++s) {
                             ctx.beginPath();
@@ -1850,6 +1888,30 @@ Rectangle {
                         }
                     }
 
+                    // The handles, and the curve a dragged one bends to.
+                    var handles = gv.handles();
+                    for (var o = 0; o + 1 < handles.length; o += 2) {
+                        var leave = handles[o], arrive = handles[o + 1];
+                        var x0 = gv.xAt(leave.from.time), y0 = gv.yAt(leave.from.value);
+                        var x3 = gv.xAt(leave.to.time), y3 = gv.yAt(leave.to.value);
+                        var x1 = gv.handleX(leave), y1 = gv.handleY(leave);
+                        var x2 = gv.handleX(arrive), y2 = gv.handleY(arrive);
+                        ctx.strokeStyle = leave.curve.color;
+                        if (d && d.moved && d.handle !== undefined && d.channel === leave.curve.channel) {
+                            ctx.lineWidth = 1.5;
+                            ctx.beginPath(); ctx.moveTo(x0, y0);
+                            ctx.bezierCurveTo(x1, y1, x2, y2, x3, y3); ctx.stroke();
+                        }
+                        ctx.lineWidth = 1;
+                        ctx.globalAlpha = 0.7;
+                        ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1);
+                        ctx.moveTo(x3, y3); ctx.lineTo(x2, y2); ctx.stroke();
+                        ctx.globalAlpha = 1;
+                        ctx.fillStyle = theme.color.timeline.clipSelected;
+                        ctx.fillRect(x1 - 3, y1 - 3, 6, 6);
+                        ctx.fillRect(x2 - 3, y2 - 3, 6, 6);
+                    }
+
                     // Which curve is which.
                     for (var l = 0; l < curves.length; ++l) {
                         ctx.fillStyle = curves[l].color;
@@ -1870,6 +1932,16 @@ Rectangle {
                 property var edges: []
                 onPressed: function (mouse) {
                     root.forceActiveFocus();
+                    var held = root.editable && mouse.button === Qt.LeftButton
+                               ? graphView.handleAt(mouse.x, mouse.y) : null;
+                    if (held) {
+                        graphView.drag = { track: graphView.graphTrack, clip: held.from.clip,
+                                           path: held.curve.path, channel: held.curve.channel,
+                                           local: held.from.local, handle: held.handle, at: held.at,
+                                           from: held.from, to: held.to,
+                                           pressX: mouse.x, pressY: mouse.y, moved: false };
+                        return;
+                    }
                     var hit = graphView.keyAt(mouse.x, mouse.y);
                     if (!hit) {
                         if (mouse.button === Qt.LeftButton)
@@ -1890,7 +1962,8 @@ Rectangle {
                     // edit would rebuild the panel and the inspector under
                     // the cursor. The drag is shown here, and lands as one.
                     graphView.drag = { track: track, clip: hit.key.clip, path: hit.curve.path,
-                                       channel: hit.curve.channel, local: hit.key.local,
+                                       channel: hit.curve.channel, whole: hit.curve.whole,
+                                       local: hit.key.local, value: hit.key.value,
                                        start: clip.start, scale: clip.timeScale,
                                        pressX: mouse.x, pressY: mouse.y, moved: false,
                                        liveTime: hit.key.time, liveValue: hit.key.value };
@@ -1905,9 +1978,21 @@ Rectangle {
                     if (!d.moved && Math.abs(mouse.x - d.pressX) < 3 && Math.abs(mouse.y - d.pressY) < 3)
                         return;
                     d.moved = true;
+                    if (d.handle !== undefined) {
+                        // Across between the two keys; up as far as it goes. Between keys of one
+                        // value there is no up, and it stays what it was.
+                        var length = graphView.xAt(d.to.time) - graphView.xAt(d.from.time);
+                        var rise = d.to.value - d.from.value;
+                        d.at = Qt.point(Math.max(0, Math.min(1, (mouse.x - graphView.xAt(d.from.time)) / length)),
+                                        Math.abs(rise) > 1e-9
+                                        ? (graphView.valueAt(mouse.y) - d.from.value) / rise : d.at.y);
+                        graph.requestPaint();
+                        return;
+                    }
                     var t = root.snapped(root.timeOfX(mouse.x + lanesView.contentX), edges, mouse.modifiers);
                     d.liveTime = Math.max(d.start, t);
-                    d.liveValue = graphView.valueAt(mouse.y);
+                    // A path has a time and no value.
+                    d.liveValue = d.whole ? d.value : graphView.valueAt(mouse.y);
                     graph.requestPaint();
                 }
                 onReleased: {
@@ -1915,6 +2000,13 @@ Rectangle {
                     var d = graphView.drag;
                     if (d && d.settling) return;
                     if (!d || !d.moved) { graphView.drag = null; graph.requestPaint(); return; }
+                    if (d.handle !== undefined) {
+                        timelineModel.setKeyHandles(d.track, d.clip, d.path, d.channel, d.local,
+                                                    d.handle === 0 ? d.at : d.from.leave,
+                                                    d.handle === 1 ? d.at : d.from.arrive);
+                        graphView.drag = Object.assign({}, d, { settling: true });
+                        return;
+                    }
                     var local = Math.max(0, (d.liveTime - d.start) * d.scale);
                     timelineModel.moveChannelKey(d.track, d.clip, d.path, d.channel, d.local, local,
                                                   d.liveValue);

@@ -121,3 +121,73 @@ TEST(PhAnimationChannelTest, StartEndTime) {
   EXPECT_DOUBLE_EQ(ch.startTime(), 1.5);
   EXPECT_DOUBLE_EQ(ch.endTime(), 4.0);
 }
+
+TEST(PhAnimationChannelTest, AnEasedKeyLeadsOnByItsFunction) {
+  PhKeyframe key(1.0, 10.0, PhKeyInterp::Eased);
+  key.ease.easing = PhTweenEasing::EaseInQuad;
+  PhAnimationChannel ch;
+  ch.setKeys({key, {3.0, 20.0, PhKeyInterp::Linear}, {4.0, 0.0}});
+  EXPECT_DOUBLE_EQ(ch.evaluate(1.0), 10.0);
+  EXPECT_DOUBLE_EQ(ch.evaluate(2.0), 12.5);
+  EXPECT_DOUBLE_EQ(ch.evaluate(3.0), 20.0);
+  EXPECT_DOUBLE_EQ(ch.evaluate(3.5), 10.0) << "the next goes its own way";
+
+  key.ease.easing = PhTweenEasing::EaseOutBack;
+  ch.insertKey(key);
+  EXPECT_GT(ch.evaluate(2.4), 20.0);
+
+  // Handles; as they are at first, as SmoothStep.
+  key.interp = PhKeyInterp::Handles;
+  ch.insertKey(key);
+  EXPECT_NEAR(ch.evaluate(1.5), 10.0 + 10.0 * 0.15625, 1e-6);
+  key.ease.leave = {0.0f, 1.0f};
+  key.ease.arrive = {0.0f, 1.0f};
+  ch.insertKey(key);
+  EXPECT_GT(ch.evaluate(1.2), 17.0);
+}
+
+// The handles a named easing is turned into are nearly it.
+TEST(PhAnimationChannelTest, HandlesAreLikeTheEasingTheyBeginAs) {
+  for (int i = 0; i < static_cast<int>(PhTweenEasing::EaseInElastic); ++i) {
+    const auto easing = static_cast<PhTweenEasing>(i);
+    const PhKeyEase ease = PhKeyEase::like(easing);
+    EXPECT_EQ(ease.easing, easing);
+    double off = 0.0;
+    for (int step = 0; step <= 100; ++step) {
+      const double t = step / 100.0;
+      off = std::max(off, std::abs(PhTween::bezier(t, ease.leave, ease.arrive) -
+                                   PhTween::ease(t, easing)));
+    }
+    EXPECT_LT(off, 0.06) << i;
+  }
+}
+
+TEST(PhAnimationChannelTest, APlaceIsAmongTheKeysWhateverTheirValues) {
+  PhAnimationChannel ch;
+  EXPECT_EQ(ch.placeAt(1.0).key, 0u);
+  ch.setKeys({{1.0, 0.0, PhKeyInterp::Linear},
+              {2.0, 0.0, PhKeyInterp::Constant},
+              {4.0, 0.0},
+              {5.0, 0.0},
+              {8.0, 0.0}});
+  const auto is = [&](double time, size_t key, double progress) {
+    const PhAnimationChannel::Place place = ch.placeAt(time);
+    EXPECT_EQ(place.key, key) << time;
+    EXPECT_NEAR(place.progress, progress, 1e-9) << time;
+  };
+  is(0.0, 0, 0.0);
+  is(1.25, 0, 0.25);
+  is(3.0, 1, 0.0);
+  EXPECT_NEAR(ch.placeAt(3.0).part, 0.5, 1e-9);
+  is(9.0, 4, 0.0);
+  // Smooth keys go through each at one speed, and never back.
+  const auto at = [&](double time) {
+    const PhAnimationChannel::Place place = ch.placeAt(time);
+    return static_cast<double>(place.key) + place.progress;
+  };
+  const double before = (at(5.0) - at(4.999)) / 0.001;
+  const double after = (at(5.001) - at(5.0)) / 0.001;
+  EXPECT_NEAR(before, after, 0.01);
+  for (int i = 0; i < 400; ++i)
+    EXPECT_LE(at(4.0 + i / 100.0), at(4.0 + (i + 1) / 100.0) + 1e-9) << i;
+}

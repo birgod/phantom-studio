@@ -6,6 +6,7 @@
 #include <math/PhVector.hpp>
 #include <reflection/PhTypeRegistry.hpp>
 #include <reflection/PhVariant.hpp>
+#include <render/PhVectorShape2d.hpp>
 #include <serialization/PhArchive.hpp>
 #include <serialization/PhReflectionArchive.hpp>
 
@@ -13,6 +14,9 @@
 #include <cmath>
 #include <memory>
 #include <numbers>
+#include <string>
+#include <utility>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -130,4 +134,135 @@ TEST(PhAnimationAdapterTest, ClipRoundTripsThroughReflection) {
     EXPECT_FLOAT_EQ(v0->y(), v1->y());
     EXPECT_FLOAT_EQ(v0->z(), v1->z());
   }
+}
+
+TEST(PhAnimationAdapterTest, ARotationIsEasedToo) {
+  auto *a = PhAnimationAdapterRegistry::find("Quaternionf");
+  const double c = std::cos(std::numbers::pi_v<double> / 4.0);
+  std::vector<PhAnimationChannel> ch(4);
+  for (size_t i = 0; i < 4; ++i) {
+    PhKeyframe key(0.0, i == 0 ? 1.0 : 0.0, PhKeyInterp::Eased);
+    key.ease.easing = PhTweenEasing::EaseInQuad;
+    ch[i].insertKey(key);
+    ch[i].insertKey({1.0, i == 0 || i == 3 ? c : 0.0});
+  }
+  auto q = a->sample(ch, 0.5).getAs<PhQuaternionf>();
+  ASSERT_TRUE(q);
+  // A quarter of the 90 degrees.
+  EXPECT_NEAR(q->z(), std::sin(std::numbers::pi_v<double> / 16.0), 1e-4);
+}
+
+namespace {
+
+PhVariant pathOf(std::vector<PhVector2f> points) {
+  auto shape = std::make_shared<PhVectorShape2d>();
+  shape->setPoints(std::move(points));
+  return PhVariant(std::move(shape));
+}
+
+std::shared_ptr<PhVectorShape2d> pathAt(const PhAnimationClip &clip,
+                                        double time) {
+  const auto samples = clip.sampleAll(time);
+  return samples.empty() ? nullptr : samples[0].value.getAs<PhVectorShape2d>();
+}
+
+} // namespace
+
+TEST(PhAnimationAdapterTest, APathIsKeyedAsAWhole) {
+  auto *a = PhAnimationAdapterRegistry::find("VectorShape2d");
+  ASSERT_NE(a, nullptr);
+  EXPECT_TRUE(a->isWhole());
+
+  PhVectorShape2d shape;
+  PhSpline2f outline;
+  outline.setInterpolation(PhSplineInterpolation::Bezier);
+  for (int i = 0; i < 3; ++i) {
+    PhSplineKnot2f knot(PhVector2f(0.1f * i, 0.2f));
+    knot.inTangent = {-0.5f, 0.25f * i};
+    knot.outTangent = {0.5f, 0.125f};
+    outline.addKnot(knot);
+  }
+  shape.setOutline(outline);
+  shape.setClosed(false);
+  shape.setFadeWidth(0.25f);
+  shape.setFadeGamma(2.0f);
+  shape.setTessellation(7);
+  const auto numbers = a->numbersOf(PhVariant::fromReference(shape));
+  const auto back = a->compose(numbers).getAs<PhVectorShape2d>();
+  ASSERT_TRUE(back);
+  EXPECT_EQ(back->interpolation(), PhSplineInterpolation::Bezier);
+  EXPECT_FALSE(back->closed());
+  EXPECT_FLOAT_EQ(back->fadeWidth(), 0.25f);
+  EXPECT_FLOAT_EQ(back->fadeGamma(), 2.0f);
+  EXPECT_EQ(back->tessellation(), 7);
+  ASSERT_EQ(back->pointCount(), 3u);
+  EXPECT_EQ(back->knots()[2].position, shape.knots()[2].position);
+  EXPECT_EQ(back->knots()[2].inTangent, shape.knots()[2].inTangent);
+  EXPECT_EQ(back->knots()[2].outTangent, shape.knots()[2].outTangent);
+}
+
+TEST(PhAnimationAdapterTest, APathGoesFromKeyToKeyAndThroughAFile) {
+  PhAnimationClip clip;
+  clip.recordValue("path", "VectorShape2d", 0.0,
+                   pathOf({{0, 0}, {1, 0}, {1, 1}}), PhKeyInterp::Linear);
+  clip.recordValue("path", "VectorShape2d", 2.0,
+                   pathOf({{0, 0}, {3, 0}, {1, 5}}));
+  ASSERT_EQ(clip.tracks()[0].channels().size(), 1u);
+
+  auto *ti = PhTypeRegistry::getType<PhAnimationClip>();
+  const PhArchive saved = PhReflectionArchive::save(&clip, ti);
+  PhAnimationClip restored;
+  ASSERT_TRUE(PhReflectionArchive::load(&restored, ti, saved));
+  for (const PhAnimationClip *each : {&clip, &restored}) {
+    const auto shape = pathAt(*each, 0.5);
+    ASSERT_TRUE(shape);
+    ASSERT_EQ(shape->pointCount(), 3u);
+    EXPECT_NEAR(shape->point(1).x(), 1.5f, 1e-6f);
+    EXPECT_NEAR(shape->point(2).y(), 2.0f, 1e-6f);
+    EXPECT_EQ(shape->interpolation(), PhSplineInterpolation::Linear);
+    EXPECT_NEAR(pathAt(*each, 5.0)->point(2).y(), 5.0f, 1e-6f);
+  }
+  // A key with nothing in it is none to be drawn, and no harm.
+  PhAnimationClip empty;
+  empty.setKeyframe("path", "VectorShape2d", 0, PhKeyframe(0.0, 0.0));
+  EXPECT_FALSE(empty.sampleAll(0.0)[0].value.isValid());
+}
+
+// The many keys of a model or a take say nothing of what they do not use.
+TEST(PhAnimationAdapterTest, AFileHasTheEaseOfOnlyAnEasedKey) {
+  PhAnimationClip clip;
+  clip.setKeyframe("level", "float", 0, PhKeyframe(0.0, 1.0));
+  auto *ti = PhTypeRegistry::getType<PhAnimationClip>();
+  std::string text = PhReflectionArchive::save(&clip, ti).toJson();
+  EXPECT_EQ(text.find("ease"), std::string::npos) << text;
+  EXPECT_EQ(text.find("numbers"), std::string::npos) << text;
+
+  PhKeyframe key(0.0, 1.0, PhKeyInterp::Eased);
+  key.ease.easing = PhTweenEasing::EaseOutBounce;
+  key.ease.arrive = {0.5f, 2.0f};
+  clip.setKeyframe("level", "float", 0, key);
+  const PhArchive saved = PhReflectionArchive::save(&clip, ti);
+  text = saved.toJson();
+  EXPECT_NE(text.find("EaseOutBounce"), std::string::npos) << text;
+  PhAnimationClip restored;
+  ASSERT_TRUE(PhReflectionArchive::load(&restored, ti, saved));
+  const PhKeyframe &back = restored.tracks()[0].channels()[0].keys()[0];
+  EXPECT_EQ(back.interp, PhKeyInterp::Eased);
+  EXPECT_EQ(back.ease, key.ease);
+}
+
+// Keying a property again where it has a key is a new value, not a new way to
+// the next one.
+TEST(PhAnimationAdapterTest, AKeyGivenAnotherValueKeepsItsEase) {
+  PhAnimationClip clip;
+  PhKeyframe key(1.0, 1.0, PhKeyInterp::Eased);
+  key.ease.easing = PhTweenEasing::EaseOutBounce;
+  clip.setKeyframe("level", "float", 0, key);
+  clip.recordValue("level", "float", 1.0, PhVariant(3.0));
+  const PhKeyframe &now = clip.tracks()[0].channels()[0].keys()[0];
+  EXPECT_DOUBLE_EQ(now.value, 3.0);
+  EXPECT_EQ(now.interp, PhKeyInterp::Eased);
+  EXPECT_EQ(now.ease, key.ease);
+  clip.recordValue("level", "float", 1.0, PhVariant(3.0), PhKeyInterp::Linear);
+  EXPECT_EQ(now.interp, PhKeyInterp::Linear);
 }

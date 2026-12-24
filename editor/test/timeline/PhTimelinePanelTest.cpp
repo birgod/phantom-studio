@@ -3,6 +3,7 @@
 #include "theme/PhTheme.hpp"
 #include "timeline/PhTimelineModel.hpp"
 #include <PhEngine.hpp>
+#include <animation/PhKeyframe.hpp>
 #include <animation/PhTimeline.hpp>
 #include <command/PhCommandServer.hpp>
 #include <scene/3d/PhNode3d.hpp>
@@ -11,8 +12,10 @@
 #include <scene/PhSceneRuntime.hpp>
 #include <scene/PhSceneServer.hpp>
 
-#include <QGuiApplication>
+#include <QAction>
+#include <QApplication>
 #include <QImage>
+#include <QMenu>
 #include <QMouseEvent>
 #include <QQmlComponent>
 #include <QQmlContext>
@@ -479,11 +482,139 @@ TEST_F(PhTimelinePanelTest, TheTempoIsTypedInItsPopup) {
   EXPECT_EQ(timeline->timeline().tempo(), 0.0);
   EXPECT_EQ(button->property("text").toString(), "Beats");
 }
+
+// In the graph, a key that leads on by its handles has them to drag.
+TEST_F(PhTimelinePanelTest, AKeysHandlesAreDraggedInTheGraph) {
+  PhTimeline tl = timeline->timeline();
+  auto &track = tl.addTrack(PhTimelineTrackKind::Animation, "Moved");
+  track.target = timeline->node()->id();
+  PhTimelineClip moved;
+  moved.animation.setKeyframe("level", "float", 0,
+                              PhKeyframe(1.0, 0.0, PhKeyInterp::Handles));
+  PhKeyframe bounce(4.0, 10.0, PhKeyInterp::Eased);
+  bounce.ease.easing = PhTweenEasing::EaseOutBounce;
+  moved.animation.setKeyframe("level", "float", 0, bounce);
+  moved.animation.setKeyframe("level", "float", 0, PhKeyframe(7.0, 2.0));
+  track.clips.push_back(moved);
+  timeline->setTimeline(tl);
+  model.refresh();
+  settle();
+  panel->setProperty("pxPerSec", 120.0);
+  panel->setProperty("selProp", QVariantMap{{"track", 1}, {"path", "level"}});
+  panel->setProperty("selKey", QVariantMap{{"track", 1},
+                                           {"clip", 0},
+                                           {"path", "level"},
+                                           {"local", 1.0}});
+  panel->setProperty("graphMode", true);
+  settle();
+  QQuickItem *graph = box("graphView");
+  ASSERT_NE(graph, nullptr);
+  const auto place = [&](double time, double value) {
+    QVariant x, y;
+    QMetaObject::invokeMethod(graph, "xAt", Q_RETURN_ARG(QVariant, x),
+                              Q_ARG(QVariant, time));
+    QMetaObject::invokeMethod(graph, "yAt", Q_RETURN_ARG(QVariant, y),
+                              Q_ARG(QVariant, value));
+    return graph->mapToScene({x.toDouble(), y.toDouble()}).toPoint();
+  };
+  const auto key = [&] {
+    return timeline->timeline()
+        .tracks()[1]
+        .clips[0]
+        .animation.tracks()[0]
+        .channels()[0]
+        .keys()[0];
+  };
+  // From a third of the way, level, to the middle and halfway up.
+  drag(place(2.0, 0.0), place(2.5, 5.0));
+  EXPECT_EQ(key().interp, PhKeyInterp::Handles);
+  EXPECT_NEAR(key().ease.leave.x(), 0.5f, 0.01f);
+  EXPECT_NEAR(key().ease.leave.y(), 0.5f, 0.03f);
+  EXPECT_EQ(key().ease.arrive, PhKeyEase().arrive);
+  // The other, past the time of its key: no farther than that.
+  drag(place(3.0, 10.0), place(4.5, 10.0));
+  EXPECT_NEAR(key().ease.arrive.x(), 1.0f, 1e-6f);
+  EXPECT_NEAR(key().ease.leave.x(), 0.5f, 0.01f);
+  // The key itself is still what a drag of it moves.
+  drag(place(1.0, 0.0), place(1.5, 2.0));
+  EXPECT_NEAR(key().value, 2.0, 0.1);
+  EXPECT_NEAR(key().ease.leave.x(), 0.5f, 0.01f);
+  QTest::qWait(50);
+  if (const QString file = qEnvironmentVariable("PH_PANEL_IMAGE");
+      !file.isEmpty())
+    EXPECT_TRUE(window.grabWindow().save(file));
+}
+
+// A key's menu eases it into the next, has a mark on what it does now, and
+// hands an ease over to the handles that are like it.
+TEST_F(PhTimelinePanelTest, AKeyIsEasedFromItsMenu) {
+  PhTimeline tl = timeline->timeline();
+  auto &track = tl.addTrack(PhTimelineTrackKind::Animation, "Moved");
+  track.target = timeline->node()->id();
+  PhTimelineClip moved;
+  moved.start = 1.0;
+  moved.animation.setKeyframe("level", "float", 0, PhKeyframe(0.5, 0.0));
+  moved.animation.setKeyframe("level", "float", 0, PhKeyframe(2.0, 1.0));
+  track.clips.push_back(moved);
+  timeline->setTimeline(tl);
+  model.refresh();
+  settle();
+  // Picks "part" or "title > part", and answers what had a mark before.
+  const auto pick = [&](const QString &title, const QString &part) {
+    model.showKeyMenu(1, 0, "level", 0.5);
+    QStringList marked;
+    QAction *found = nullptr;
+    for (QWidget *widget : QApplication::topLevelWidgets()) {
+      auto *menu = qobject_cast<QMenu *>(widget);
+      if (!menu || !menu->isVisible())
+        continue;
+      const auto look = [&](auto &&self, QMenu *in, const QString &of) -> void {
+        for (QAction *action : in->actions()) {
+          if (action->isChecked())
+            marked << (of + " " + action->text()).trimmed();
+          if (action->text() == part && of == title)
+            found = action;
+          if (action->menu())
+            self(self, action->menu(), action->text());
+        }
+      };
+      look(look, menu, "");
+      if (const QString file = qEnvironmentVariable("PH_MENU_IMAGE");
+          !file.isEmpty() && found && found->icon().isNull() == false)
+        qobject_cast<QMenu *>(found->parent())->grab().save(file);
+      EXPECT_NE(found, nullptr) << part.toStdString();
+      if (found)
+        found->trigger();
+      menu->close();
+    }
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    settle();
+    return marked.join(", ").toStdString();
+  };
+  const auto key = [&] {
+    return timeline->timeline()
+        .tracks()[1]
+        .clips[0]
+        .animation.tracks()[0]
+        .channels()[0]
+        .keys()[0];
+  };
+  EXPECT_EQ(pick("Ease Out", "Expo"), "Smooth");
+  EXPECT_EQ(key().interp, PhKeyInterp::Eased);
+  EXPECT_EQ(key().ease.easing, PhTweenEasing::EaseOutExpo);
+  EXPECT_EQ(pick("", "Custom Curve"), "Ease Out Expo");
+  EXPECT_EQ(key().interp, PhKeyInterp::Handles);
+  EXPECT_EQ(key().ease, PhKeyEase::like(PhTweenEasing::EaseOutExpo));
+  EXPECT_EQ(pick("", "Linear"), "Custom Curve");
+  EXPECT_EQ(pick("", "Hold"), "Linear");
+  EXPECT_EQ(key().interp, PhKeyInterp::Constant);
+}
+
 int main(int argc, char **argv) {
   qputenv("QT_QPA_PLATFORM", "offscreen");
   qputenv("QT_QUICK_BACKEND", "software");
   qputenv("QT_QUICK_CONTROLS_STYLE", "PhantomStyle");
-  QGuiApplication app(argc, argv);
+  QApplication app(argc, argv);
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();
 }

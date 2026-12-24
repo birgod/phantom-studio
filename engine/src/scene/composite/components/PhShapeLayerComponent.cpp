@@ -663,5 +663,8 @@ PH_REGISTRATION {
       // viewport handles, not a raw inspector row.
       .property("vectorShape", &PhShapeLayerComponent::vectorShape,
                 &PhShapeLayerComponent::setVectorShape)
-      .meta(PhMeta::EditorVisible, false);
+      .meta(PhMeta::Label, "path")
+      .meta(PhMeta::EditorVisible, false)
+      .meta(PhMeta::EditorVisibleWhen, "shape")
+      .meta(PhMeta::EditorVisibleEquals, Kind::Path);
 }

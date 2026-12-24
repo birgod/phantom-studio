@@ -33,10 +33,18 @@ public:
   // Value at time t. Ends are held (clamped) beyond the first/last key.
   double evaluate(double time) const;
 
+  // Where time t is among the keys, whatever their values: on the way from the
+  // key passed last (the first one, before any) to the next.
+  struct Place {
+    size_t key = 0;
+    double part = 0.0;     // of the time between the two, 0..1
+    double progress = 0.0; // and of the way; past either end with some eases
+  };
+  Place placeAt(double time) const;
+
 private:
   void sort();
-  // The slope (value per second) Auto has at key index i.
-  double autoSlope(size_t i) const;
+  Place segmentAt(double time) const;
 
   std::vector<PhKeyframe> _keys; // time ascending
 };

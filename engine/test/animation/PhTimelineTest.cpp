@@ -1,4 +1,5 @@
 #include <animation/PhAnimationClip.hpp>
+#include <animation/PhAnimationValueAdapter.hpp>
 #include <animation/PhKeyframe.hpp>
 #include <animation/PhTimeline.hpp>
 #include <animation/PhTimelinePlayer.hpp>
@@ -9,6 +10,7 @@
 #include <graph/PhGraphPort.hpp>
 #include <math/PhVector.hpp>
 #include <reflection/PhTypeRegistry.hpp>
+#include <render/PhVectorShape2d.hpp>
 #include <resource/animation/PhTimelineResource.hpp>
 #include <resource/media/PhMediaResource.hpp>
 #include <resource/media/PhMovieResource.hpp>
@@ -1290,6 +1292,40 @@ TEST(PhTimelineTakeTest, ASwitchIsKeyedWhereItSwitches) {
   EXPECT_EQ(sampleP(tl, 0.99, "on"), 0.0);
   EXPECT_EQ(sampleP(tl, 1.5, "on"), 1.0);
   EXPECT_EQ(sampleP(tl, 1.95, "on"), 1.0);
+}
+
+// A path that was drawn on for a while: keys of all of it, where it got another
+// point one after the other.
+TEST(PhTimelineTakeTest, APathIsTakenAsAWhole) {
+  PhTimeline tl;
+  auto &track = tl.addTrack(PhTimelineTrackKind::Animation);
+  track.target = "node";
+  PhAnimationClip clip;
+  PhVectorShape2d shape;
+  clip.recordValue("path", "VectorShape2d", 0.0,
+                   PhVariant(std::make_shared<PhVectorShape2d>(shape)));
+  addAnimClip(track, clip);
+  const auto *adapter = PhAnimationAdapterRegistry::find("VectorShape2d");
+  ASSERT_NE(adapter, nullptr);
+  PhTimelineTake take{"node", "path", "VectorShape2d", {}};
+  for (int i = 0; i <= 200; ++i) {
+    if (i == 100)
+      shape.addPoint({0.1f, 0.5f});
+    shape.setPoint(0, {0.001f * i, 0.2f});
+    take.samples.push_back(
+        {i / 100.0, adapter->numbersOf(PhVariant::fromReference(shape))});
+  }
+  ASSERT_TRUE(take.writeTo(tl));
+  const PhAnimationTrack &made = tl.tracks()[0].clips[0].animation.tracks()[0];
+  ASSERT_EQ(made.channels().size(), 1u);
+  EXPECT_EQ(made.channels()[0].keyCount(), 4u);
+  const auto at = [&](double time) {
+    return made.sample(time).getAs<PhVectorShape2d>();
+  };
+  EXPECT_EQ(at(0.5)->pointCount(), 4u);
+  EXPECT_NEAR(at(0.5)->point(0).x(), 0.05f, 1e-4f);
+  EXPECT_EQ(at(1.5)->pointCount(), 5u);
+  EXPECT_NEAR(at(1.5)->point(0).x(), 0.15f, 1e-4f);
 }
 
 namespace {

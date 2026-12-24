@@ -3,9 +3,14 @@
 #include "math/PhQuaternion.hpp"
 #include "math/PhVector.hpp"
 #include "reflection/PhReflection.hpp"
+#include "render/PhVectorShape2d.hpp"
 
+#include <algorithm>
 #include <array>
 #include <memory>
+#include <optional>
+#include <utility>
+#include <vector>
 
 // Concrete value adapters. This TU is allowed to know the math/colour types;
 // the animation core (channel/track/clip) stays type-agnostic and reaches these
@@ -167,24 +172,107 @@ public:
     };
 
     const auto &ref = channels[0].keys();
-    const size_t n = ref.size();
-    if (n == 1 || time <= ref.front().time)
-      return PhVariant(std::make_shared<PhQuaternionf>(quatAtKey(0)));
-    if (time >= ref.back().time)
-      return PhVariant(std::make_shared<PhQuaternionf>(quatAtKey(n - 1)));
-
-    size_t i = 0;
-    while (i + 1 < n && ref[i + 1].time <= time)
-      ++i;
-    if (ref[i].interp == PhKeyInterp::Constant)
-      return PhVariant(std::make_shared<PhQuaternionf>(quatAtKey(i)));
-
-    const double dt = ref[i + 1].time - ref[i].time;
-    const double u = dt > 0.0 ? (time - ref[i].time) / dt : 0.0;
-    PhQuaternionf q0 = quatAtKey(i);
-    PhQuaternionf q1 = quatAtKey(i + 1);
+    const PhAnimationChannel::Place place = channels[0].placeAt(time);
+    const PhQuaternionf from = quatAtKey(place.key);
+    if (place.part <= 0.0)
+      return PhVariant(std::make_shared<PhQuaternionf>(from));
+    // Its numbers have no slopes to go by: a smooth key leads on straight.
+    const PhKeyInterp interp = ref[place.key].interp;
+    const double u = interp == PhKeyInterp::Auto ? place.part : place.progress;
     return PhVariant(std::make_shared<PhQuaternionf>(
-        q0.slerp(q1, static_cast<float>(u)).normalized()));
+        from.slerp(quatAtKey(place.key + 1), static_cast<float>(u))
+            .normalized()));
+  }
+};
+
+// A path, all of it in every key: how it is drawn, then the place and the two
+// handles of each point.
+class ShapeAdapter : public PhAnimationValueAdapter {
+public:
+  int channelCount() const override { return 1; }
+  const char *channelName(int) const override { return "progress"; }
+  void decompose(const PhVariant &, std::span<double> o) const override {
+    o[0] = 0.0;
+  }
+  bool isWhole() const override { return true; }
+
+  std::vector<double> numbersOf(const PhVariant &value) const override {
+    const auto *shape = readObject<PhVectorShape2d>(value);
+    if (!shape)
+      return {};
+    std::vector<double> numbers{static_cast<double>(shape->interpolation()),
+                                shape->closed() ? 1.0 : 0.0, shape->fadeWidth(),
+                                shape->fadeGamma(),
+                                static_cast<double>(shape->tessellation())};
+    for (const PhSplineKnot2f &knot : shape->outline().knots())
+      for (const PhVector2f &at :
+           {knot.position, knot.inTangent, knot.outTangent}) {
+        numbers.push_back(at.x());
+        numbers.push_back(at.y());
+      }
+    return numbers;
+  }
+  PhVariant compose(std::span<const double> numbers) const override {
+    return variantOf(shapeOf(numbers));
+  }
+
+  PhVariant sample(const std::vector<PhAnimationChannel> &channels,
+                   double time) const override {
+    if (channels.empty() || channels[0].empty())
+      return {};
+    const auto &keys = channels[0].keys();
+    const PhAnimationChannel::Place place = channels[0].placeAt(time);
+    auto from = shapeOf(std::span(keys[place.key].numbers.values()));
+    if (!from || place.part <= 0.0)
+      return variantOf(std::move(from));
+    const auto to = shapeOf(std::span(keys[place.key + 1].numbers.values()));
+    return variantOf(to ? std::optional(PhVectorShape2d::between(
+                              *from, *to, static_cast<float>(place.progress)))
+                        : std::move(from));
+  }
+
+private:
+  static constexpr size_t kHead = 5, kKnot = 6;
+
+  static PhVariant variantOf(std::optional<PhVectorShape2d> shape) {
+    return shape
+               ? PhVariant(std::make_shared<PhVectorShape2d>(std::move(*shape)))
+               : PhVariant();
+  }
+  // None of a key that has none.
+  template <typename Number>
+  static std::optional<PhVectorShape2d>
+  shapeOf(std::span<const Number> numbers) {
+    if (numbers.size() < kHead)
+      return {};
+    const auto whole = [&numbers](size_t i, int low, int high) {
+      const double number = static_cast<double>(numbers[i]);
+      return number > low ? static_cast<int>(std::min<double>(number, high))
+                          : low;
+    };
+    PhSpline2f outline;
+    outline.setClosed(numbers[1] != Number(0));
+    outline.setInterpolation(static_cast<PhSplineInterpolation>(
+        whole(0, 0, static_cast<int>(PhSplineInterpolation::Monotone))));
+    std::vector<PhSplineKnot2f> knots;
+    knots.reserve((numbers.size() - kHead) / kKnot);
+    for (size_t i = kHead; i + kKnot <= numbers.size(); i += kKnot) {
+      const auto at = [&](size_t offset) {
+        return PhVector2f(static_cast<float>(numbers[i + offset]),
+                          static_cast<float>(numbers[i + offset + 1]));
+      };
+      PhSplineKnot2f knot(at(0));
+      knot.inTangent = at(2);
+      knot.outTangent = at(4);
+      knots.push_back(knot);
+    }
+    outline.setKnots(std::move(knots));
+    PhVectorShape2d shape;
+    shape.setFadeWidth(static_cast<float>(numbers[2]));
+    shape.setFadeGamma(static_cast<float>(numbers[3]));
+    shape.setTessellation(whole(4, 1, 1024));
+    shape.setOutline(std::move(outline));
+    return shape;
   }
 };
 
@@ -198,4 +286,5 @@ PH_REGISTRATION {
   R::registerAdapter("Color", std::make_shared<ColorAdapter>());
   R::registerAdapter("Quaternionf", std::make_shared<QuatAdapter>());
   R::registerAdapter("bool", std::make_shared<BoolAdapter>());
+  R::registerAdapter("VectorShape2d", std::make_shared<ShapeAdapter>());
 }

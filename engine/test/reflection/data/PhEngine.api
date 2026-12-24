@@ -35,10 +35,22 @@ type Animation.AnimationTrack
   property channels: List<AnimationChannel>
   property path: string
   property typeName: string
+type Animation.KeyEase
+  constructor()
+  property arrive: Vector2f
+  property easing: TweenEasing
+  property leave: Vector2f
+  property unset: bool [readonly]
+type Animation.KeyNumbers
+  constructor()
+  property empty: bool [readonly]
+  property values: List<float>
 type Animation.Keyframe
   constructor()
+  property ease: KeyEase
   property inTangent: double
   property interp: KeyInterp
+  property numbers: KeyNumbers
   property outTangent: double
   property time: double
   property value: double
@@ -7921,7 +7933,7 @@ enum IntegrateLimit: None=0 Clamp=1 Loop=2 PingPong=3
 enum Joint2dType: Revolute=0 Prismatic=1 Distance=2 Weld=3 Wheel=4
 enum JsonEdit: Set=0 Append=1 Remove=2
 enum Key: None=0 A=4 B=5 C=6 D=7 E=8 F=9 G=10 H=11 I=12 J=13 K=14 L=15 M=16 N=17 O=18 P=19 Q=20 R=21 S=22 T=23 U=24 V=25 W=26 X=27 Y=28 Z=29 Digit1=30 Digit2=31 Digit3=32 Digit4=33 Digit5=34 Digit6=35 Digit7=36 Digit8=37 Digit9=38 Digit0=39 Enter=40 Escape=41 Backspace=42 Tab=43 Space=44 Minus=45 Equal=46 BracketLeft=47 BracketRight=48 Backslash=49 Semicolon=51 Quote=52 Backquote=53 Comma=54 Period=55 Slash=56 CapsLock=57 F1=58 F2=59 F3=60 F4=61 F5=62 F6=63 F7=64 F8=65 F9=66 F10=67 F11=68 F12=69 PrintScreen=70 ScrollLock=71 Pause=72 Insert=73 Home=74 PageUp=75 Delete=76 End=77 PageDown=78 ArrowRight=79 ArrowLeft=80 ArrowDown=81 ArrowUp=82 NumLock=83 NumpadDivide=84 NumpadMultiply=85 NumpadSubtract=86 NumpadAdd=87 NumpadEnter=88 Numpad1=89 Numpad2=90 Numpad3=91 Numpad4=92 Numpad5=93 Numpad6=94 Numpad7=95 Numpad8=96 Numpad9=97 Numpad0=98 NumpadDecimal=99 IntlBackslash=100 ContextMenu=101 NumpadEqual=103 F13=104 F14=105 F15=106 F16=107 F17=108 F18=109 F19=110 F20=111 F21=112 F22=113 F23=114 F24=115 Help=117 AudioVolumeMute=127 AudioVolumeUp=128 AudioVolumeDown=129 NumpadComma=133 IntlRo=135 KanaMode=136 IntlYen=137 Convert=138 NonConvert=139 Lang1=144 Lang2=145 ControlLeft=224 ShiftLeft=225 AltLeft=226 MetaLeft=227 ControlRight=228 ShiftRight=229 AltRight=230 MetaRight=231 MediaTrackNext=267 MediaTrackPrevious=268 MediaStop=269 MediaPlayPause=271
-enum KeyInterp: Constant=0 Linear=1 Bezier=2 Auto=3
+enum KeyInterp: Constant=0 Linear=1 Bezier=2 Auto=3 Eased=4 Handles=5
 enum KinematicJointType: Fixed=0 Revolute=1 Prismatic=2 Ball=3
 enum LayerBlendMode: Normal=0 Multiply=1 Screen=2 Overlay=3 Darken=4 Lighten=5 ColorDodge=6 ColorBurn=7 HardLight=8 SoftLight=9 Difference=10 Exclusion=11 Hue=12 Saturation=13 Color=14 Luminosity=15 Add=16 HardMix=17
 enum LayerMatteMode: None=0 Alpha=1 InvertedAlpha=2 Luma=3 InvertedLuma=4
@@ -8099,7 +8111,7 @@ enum ToneMapping: None=0 Reinhard=1 ACES=2
 enum TrackingMapView: Top=0 Around=1
 enum Transition: Cut=0 Crossfade=1 Dissolve=2 Wipe=3 Slide=4 Push=5 Iris=6 Dip=7 Pattern=8 Tiles=9 Zoom=10 Spin=11 Shrink=12 Hue=13
 enum TuioProfile: Cursors=0 Objects=1 Blobs=2
-enum TweenEasing: Linear=0 SmoothStep=1 SmootherStep=2 EaseInQuad=3 EaseOutQuad=4 EaseInOutQuad=5 EaseInCubic=6 EaseOutCubic=7 EaseInOutCubic=8
+enum TweenEasing: Linear=0 SmoothStep=1 SmootherStep=2 EaseInQuad=3 EaseOutQuad=4 EaseInOutQuad=5 EaseInCubic=6 EaseOutCubic=7 EaseInOutCubic=8 EaseInSine=9 EaseOutSine=10 EaseInOutSine=11 EaseInQuart=12 EaseOutQuart=13 EaseInOutQuart=14 EaseInQuint=15 EaseOutQuint=16 EaseInOutQuint=17 EaseInExpo=18 EaseOutExpo=19 EaseInOutExpo=20 EaseInCirc=21 EaseOutCirc=22 EaseInOutCirc=23 EaseInBack=24 EaseOutBack=25 EaseInOutBack=26 EaseInElastic=27 EaseOutElastic=28 EaseInOutElastic=29 EaseInBounce=30 EaseOutBounce=31 EaseInOutBounce=32
 enum TypeKind: Primitive=0 Class=1 Enum=2 Container=3
 enum UndistortFit: SameLens=0 Inside=1 Whole=2
 enum UnsavedChanges: Refuse=0 Save=1 Discard=2

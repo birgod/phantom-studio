@@ -39,7 +39,7 @@ find_package(Qt6 REQUIRED COMPONENTS Test)
 add_executable(PhTimelinePanelTest
     ${CMAKE_CURRENT_SOURCE_DIR}/PhTimelinePanelTest.cpp)
 target_link_libraries(PhTimelinePanelTest PRIVATE
-    PhEditor PhEngine Qt6::Quick Qt6::Test GTest::gtest)
+    PhEditor PhEngine Qt6::Quick Qt6::Test Qt6::Widgets GTest::gtest)
 set_target_properties(PhTimelinePanelTest PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}")

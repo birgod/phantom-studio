@@ -17,6 +17,7 @@
 #include <core/PhRef.hpp>
 #include <core/PhTransport.hpp>
 #include <graph/nodes/animation/PhAnimationNode.hpp>
+#include <math/PhTween.hpp>
 #include <reflection/PhMeta.hpp>
 #include <reflection/PhPropertyInfo.hpp>
 #include <reflection/PhTypeInfo.hpp>
@@ -43,14 +44,19 @@
 #include <scene/composite/components/PhTimelineLayerComponent.hpp>
 
 #include <QCursor>
+#include <QIcon>
 #include <QMenu>
+#include <QPainter>
+#include <QPixmap>
 #include <QPointer>
+#include <QPolygonF>
 #include <QVariantMap>
 #include <algorithm>
 #include <cmath>
 #include <map>
 #include <optional>
 #include <set>
+#include <vector>
 
 namespace {
 
@@ -60,6 +66,7 @@ namespace {
 constexpr double kDefaultActivationLength = 5.0;
 // Points of a curve per clip, for the graph view.
 constexpr int kCurveSamples = 96;
+constexpr int kEaseSamples = 32;
 // Two key times this close are one key.
 constexpr double kKeyEpsilon = 1e-6;
 
@@ -505,6 +512,17 @@ bool holdsMembers(const PhPropertyInfo &property) {
   return property.meta(PhMeta::Widget) == "parameters";
 }
 
+// A path has no row in the panel, being edited in the view, and is keyed all
+// the same while the object is drawn by it.
+bool isKeyedWhole(PhObject &obj, const PhPropertyInfo &property) {
+  const auto *adapter = PhAnimationAdapterRegistry::find(typeNameOf(property));
+  if (!adapter || !adapter->isWhole())
+    return false;
+  const std::string when = property.meta(PhMeta::EditorVisibleWhen);
+  return when.empty() ||
+         obj.getProperty(when) == property.meta(PhMeta::EditorVisibleEquals);
+}
+
 // The properties of `obj` a key can be set on, its type's own first and then
 // each base's: writable, a row the panel shows, and of a type an animation
 // adapter takes (a vector, a colour, a rotation, a flag) or a plain number. The
@@ -540,7 +558,9 @@ QVariantList animatableOf(PhObject *obj) {
       // A type that declares a base's property again answers for it, also when
       // its answer is that there is nothing to key.
       if (!seen.insert(name).second || masks.contains(name) ||
-          property.isReadOnly() || !property.meta(PhMeta::EditorVisible))
+          property.isReadOnly() ||
+          (!property.meta(PhMeta::EditorVisible) &&
+           !isKeyedWhole(*obj, property)))
         continue;
       if (holdsMembers(property)) {
         for (const Member &member : membersOf(*obj, property)) {
@@ -558,8 +578,9 @@ QVariantList animatableOf(PhObject *obj) {
           !numbers.contains(typeName))
         continue;
       QVariantMap m;
+      const std::string label = property.meta(PhMeta::Label);
       m["path"] = QString::fromStdString(name);
-      m["label"] = m["path"];
+      m["label"] = QString::fromStdString(label.empty() ? name : label);
       m["typeName"] = QString::fromStdString(typeName);
       m["declaredBy"] = QString::fromStdString(type->name());
       out.push_back(m);
@@ -600,6 +621,26 @@ QString channelName(const std::string &typeName, int channel) {
   return QStringLiteral("value");
 }
 
+// Where between 0 and `span` seconds of the timeline a clip's curve is looked
+// at: all along it, and closer where a key eases into the next, which may be a
+// short while of a long clip.
+std::vector<double> samplesOf(const PhAnimationChannel &channel, double span,
+                              double scale) {
+  std::vector<double> times;
+  for (int i = 0; i <= kCurveSamples; ++i)
+    times.push_back(span * i / kCurveSamples);
+  const auto &keys = channel.keys();
+  for (size_t i = 0; i + 1 < keys.size(); ++i)
+    if (keys[i].interp == PhKeyInterp::Eased ||
+        keys[i].interp == PhKeyInterp::Handles)
+      for (int k = 0; k <= kEaseSamples; ++k)
+        times.push_back(std::lerp(keys[i].time, keys[i + 1].time,
+                                  static_cast<double>(k) / kEaseSamples) /
+                        scale);
+  std::sort(times.begin(), times.end());
+  return times;
+}
+
 // An Animation track's properties, as its rows show them: each path its clips
 // key, with its keys in timeline time (one per clip and time, for the row's
 // diamonds) and each channel's keys and sampled curve (for the graph view).
@@ -628,16 +669,23 @@ QVariantList propertiesOf(const PhTimelineTrack &track,
         order.push_back(at.path());
       Row &row = rows[at.path()];
       row.typeName = at.typeName();
+      // Of a whole value the curve is how far it has come along its keys.
+      const bool whole = at.adapter()->isWhole();
       std::vector<double> times; // this clip's key times on the row
       for (size_t chi = 0; chi < at.channels().size(); ++chi) {
         const auto &ch = at.channels()[chi];
-        for (const auto &k : ch.keys()) {
+        for (size_t ki = 0; ki < ch.keys().size(); ++ki) {
+          const PhKeyframe &k = ch.keys()[ki];
           QVariantMap km;
           km["clip"] = static_cast<int>(ci);
           km["local"] = k.time;
           km["time"] = clip.start + k.time / scale;
-          km["value"] = k.value;
+          km["value"] = whole ? static_cast<double>(ki) : k.value;
           km["interp"] = static_cast<int>(k.interp);
+          if (k.interp == PhKeyInterp::Handles) {
+            km["leave"] = QPointF(k.ease.leave.x(), k.ease.leave.y());
+            km["arrive"] = QPointF(k.ease.arrive.x(), k.ease.arrive.y());
+          }
           row.channelKeys[static_cast<int>(chi)].push_back(km);
           if (std::none_of(times.begin(), times.end(), [&](double t) {
                 return std::abs(t - k.time) < kKeyEpsilon;
@@ -648,16 +696,20 @@ QVariantList propertiesOf(const PhTimelineTrack &track,
             rk["local"] = k.time;
             rk["time"] = clip.start + k.time / scale;
             rk["interp"] = static_cast<int>(k.interp);
+            rk["easing"] = static_cast<int>(k.ease.easing);
             row.keys.push_back(rk);
           }
         }
         if (span > 0.0) {
           QVariantList segment;
-          for (int i = 0; i <= kCurveSamples; ++i) {
-            const double t = span * i / kCurveSamples;
+          for (const double t : samplesOf(ch, span, scale)) {
+            const auto place =
+                whole ? ch.placeAt(t * scale) : PhAnimationChannel::Place();
             QVariantMap sm;
             sm["time"] = clip.start + t;
-            sm["value"] = ch.evaluate(t * scale);
+            sm["value"] = whole
+                              ? static_cast<double>(place.key) + place.progress
+                              : ch.evaluate(t * scale);
             segment.push_back(sm);
           }
           row.channelSegments[static_cast<int>(chi)].push_back(segment);
@@ -674,6 +726,8 @@ QVariantList propertiesOf(const PhTimelineTrack &track,
       QVariantMap cm;
       cm["index"] = index;
       cm["name"] = channelName(row.typeName, index);
+      const auto *adapter = PhAnimationAdapterRegistry::find(row.typeName);
+      cm["whole"] = adapter && adapter->isWhole();
       cm["keys"] = keys;
       auto seg = row.channelSegments.find(index);
       cm["segments"] =
@@ -784,6 +838,25 @@ QVariantList buildTracks(PhScene &scene, PhObject *owner,
     out.push_back(tm);
   }
   return out;
+}
+
+// The curve of an easing, small, for its row in a menu.
+QIcon easingIcon(PhTweenEasing easing, const QPalette &palette) {
+  constexpr int kSide = 20, kSharp = 2;
+  QPixmap pixmap(kSide * kSharp, kSide * kSharp);
+  pixmap.setDevicePixelRatio(kSharp);
+  pixmap.fill(Qt::transparent);
+  QPolygonF curve;
+  for (int x = 1; x <= 2 * kSide - 1; ++x) {
+    const double u = (x - 1) / (2.0 * kSide - 2.0);
+    // Room above and below for those that go past their ends.
+    curve << QPointF(x / 2.0, 15.0 - 10.0 * PhTween::ease(u, easing));
+  }
+  QPainter painter(&pixmap);
+  painter.setRenderHint(QPainter::Antialiasing);
+  painter.setPen(QPen(palette.color(QPalette::Text), 1.5));
+  painter.drawPolyline(curve);
+  return QIcon(pixmap);
 }
 
 } // namespace
@@ -1318,6 +1391,20 @@ void PhTimelineModel::moveChannelKey(int track, int clip, const QString &path,
       });
 }
 
+void PhTimelineModel::setKeyHandles(int track, int clip, const QString &path,
+                                    int channel, double time, QPointF leave,
+                                    QPointF arrive) {
+  const std::string p = path.toStdString();
+  const auto handle = [](QPointF at) {
+    return PhVector2f(static_cast<float>(at.x()), static_cast<float>(at.y()));
+  };
+  postTimelineEdit([track, clip, p, channel, time, leave = handle(leave),
+                    arrive = handle(arrive)](PhScene &, PhTimeline &tl) {
+    return PhTimelineEdits::setKeyHandles(tl, track, clip, p, channel, time,
+                                          leave, arrive);
+  });
+}
+
 void PhTimelineModel::removeProperty(int track, const QString &path) {
   const std::string p = path.toStdString();
   postTimelineEdit([track, p](PhScene &, PhTimeline &tl) {
@@ -1607,19 +1694,71 @@ void PhTimelineModel::showKeyMenu(int track, int clip, const QString &path,
   menu->addAction(tr("Move Playhead to Key"), this,
                   [this, at] { setPlayhead(at); });
   menu->addSeparator();
+  // What it does now.
+  int interpNow = -1, easingNow = -1;
+  for (const QVariant &property : trackAt(track)["properties"].toList())
+    if (const QVariantMap row = property.toMap(); row["path"] == path)
+      for (const QVariant &each : row["keys"].toList())
+        if (const QVariantMap key = each.toMap();
+            key["clip"] == clip &&
+            std::abs(key["local"].toDouble() - time) < kKeyEpsilon) {
+          interpNow = key["interp"].toInt();
+          easingNow = key["easing"].toInt();
+        }
+  const auto add = [&](QMenu *to, const QString &name, PhKeyInterp interp,
+                       std::optional<PhKeyEase> ease = {}) {
+    QAction *action =
+        to->addAction(name, this, [this, track, clip, p, time, interp, ease] {
+          postTimelineEdit([=](PhScene &, PhTimeline &tl) {
+            return PhTimelineEdits::setKeyInterp(tl, track, clip, p, time,
+                                                 interp, ease);
+          });
+        });
+    action->setCheckable(true);
+    action->setChecked(interpNow == static_cast<int>(interp) &&
+                       (interp != PhKeyInterp::Eased ||
+                        easingNow == static_cast<int>(ease->easing)));
+    return action;
+  };
   // Hold, straight, or smooth into the next key.
-  const std::pair<QString, PhKeyInterp> interps[] = {
-      {tr("Smooth"), PhKeyInterp::Auto},
-      {tr("Linear"), PhKeyInterp::Linear},
-      {tr("Hold"), PhKeyInterp::Constant}};
-  for (const auto &entry : interps) {
-    const PhKeyInterp interp = entry.second;
-    menu->addAction(entry.first, this, [this, track, clip, p, time, interp] {
-      postTimelineEdit([=](PhScene &, PhTimeline &tl) {
-        return PhTimelineEdits::setKeyInterp(tl, track, clip, p, time, interp);
-      });
-    });
-  }
+  add(menu, tr("Smooth"), PhKeyInterp::Auto);
+  add(menu, tr("Linear"), PhKeyInterp::Linear);
+  add(menu, tr("Hold"), PhKeyInterp::Constant);
+  // Off this one slowly, onto the next, or both, each by a number of functions.
+  using enum PhTweenEasing;
+  static constexpr struct {
+    const char *name;
+    PhTweenEasing in, out, inOut;
+  } kFamilies[] = {
+      {QT_TR_NOOP("Sine"), EaseInSine, EaseOutSine, EaseInOutSine},
+      {QT_TR_NOOP("Quad"), EaseInQuad, EaseOutQuad, EaseInOutQuad},
+      {QT_TR_NOOP("Cubic"), EaseInCubic, EaseOutCubic, EaseInOutCubic},
+      {QT_TR_NOOP("Quart"), EaseInQuart, EaseOutQuart, EaseInOutQuart},
+      {QT_TR_NOOP("Quint"), EaseInQuint, EaseOutQuint, EaseInOutQuint},
+      {QT_TR_NOOP("Expo"), EaseInExpo, EaseOutExpo, EaseInOutExpo},
+      {QT_TR_NOOP("Circ"), EaseInCirc, EaseOutCirc, EaseInOutCirc},
+      {QT_TR_NOOP("Back"), EaseInBack, EaseOutBack, EaseInOutBack},
+      {QT_TR_NOOP("Elastic"), EaseInElastic, EaseOutElastic, EaseInOutElastic},
+      {QT_TR_NOOP("Bounce"), EaseInBounce, EaseOutBounce, EaseInOutBounce}};
+  const auto addEases = [&](const QString &name, auto easingOf) {
+    QMenu *eases = menu->addMenu(name);
+    for (const auto &family : kFamilies) {
+      PhKeyEase ease;
+      ease.easing = easingOf(family);
+      add(eases, tr(family.name), PhKeyInterp::Eased, ease)
+          ->setIcon(easingIcon(ease.easing, eases->palette()));
+    }
+  };
+  addEases(tr("Ease In"), [](const auto &family) { return family.in; });
+  addEases(tr("Ease Out"), [](const auto &family) { return family.out; });
+  addEases(tr("Ease In Out"), [](const auto &family) { return family.inOut; });
+  // By handles in the graph, which begin as what it does now.
+  std::optional<PhKeyEase> handles;
+  if (interpNow == static_cast<int>(PhKeyInterp::Eased))
+    handles = PhKeyEase::like(static_cast<PhTweenEasing>(easingNow));
+  else if (interpNow == static_cast<int>(PhKeyInterp::Linear))
+    handles = PhKeyEase::like(PhTweenEasing::Linear);
+  add(menu, tr("Custom Curve"), PhKeyInterp::Handles, handles);
   menu->addSeparator();
   QAction *del =
       menu->addAction(tr("Delete Key"), this, [this, track, clip, path, time] {

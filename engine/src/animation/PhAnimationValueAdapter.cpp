@@ -1,5 +1,6 @@
 #include "animation/PhAnimationValueAdapter.hpp"
 
+#include <algorithm>
 #include <array>
 #include <unordered_map>
 
@@ -15,6 +16,26 @@ PhAnimationValueAdapter::sample(const std::vector<PhAnimationChannel> &channels,
   }
   return compose(
       std::span<const double>(values.data(), static_cast<size_t>(n)));
+}
+
+std::vector<double>
+PhAnimationValueAdapter::numbersOf(const PhVariant &value) const {
+  std::vector<double> numbers(static_cast<size_t>(channelCount()));
+  decompose(value, numbers);
+  return numbers;
+}
+
+std::vector<PhKeyframe>
+PhAnimationValueAdapter::keysOf(std::span<const double> numbers, double time,
+                                PhKeyInterp interp) const {
+  std::vector<PhKeyframe> keys(static_cast<size_t>(channelCount()),
+                               PhKeyframe(time, 0.0, interp));
+  if (isWhole())
+    keys.front().numbers = PhKeyNumbers({numbers.begin(), numbers.end()});
+  else
+    for (size_t i = 0; i < std::min(keys.size(), numbers.size()); ++i)
+      keys[i].value = numbers[i];
+  return keys;
 }
 
 namespace {

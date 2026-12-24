@@ -372,17 +372,49 @@ bool deleteKeys(PhTimeline &timeline, int track, int clip,
 }
 
 bool setKeyInterp(PhTimeline &timeline, int track, int clip,
-                  const std::string &path, double time, PhKeyInterp interp) {
+                  const std::string &path, double time, PhKeyInterp interp,
+                  const std::optional<PhKeyEase> &ease) {
   auto tracks = timeline.tracks();
   PhTimelineClip *c = clipIn(tracks, track, clip);
   if (!c)
     return false;
   const bool changed = forChannels(*c, path, [&](PhAnimationChannel &ch) {
     const int i = keyAt(ch, time);
-    if (i < 0 || ch.keys()[static_cast<size_t>(i)].interp == interp)
+    if (i < 0)
       return false;
     PhKeyframe key = ch.keys()[static_cast<size_t>(i)];
+    if (key.interp == interp && (!ease || key.ease == *ease))
+      return false;
     key.interp = interp;
+    key.ease = ease.value_or(key.ease);
+    ch.insertKey(key);
+    return true;
+  });
+  if (changed)
+    timeline.setTracks(std::move(tracks));
+  return changed;
+}
+
+bool setKeyHandles(PhTimeline &timeline, int track, int clip,
+                   const std::string &path, int channel, double time,
+                   const PhVector2f &leave, const PhVector2f &arrive) {
+  auto tracks = timeline.tracks();
+  PhTimelineClip *c = clipIn(tracks, track, clip);
+  if (!c || path.empty())
+    return false;
+  int seen = 0;
+  const bool changed = forChannels(*c, path, [&](PhAnimationChannel &ch) {
+    const int i = seen++ == channel ? keyAt(ch, time) : -1;
+    if (i < 0)
+      return false;
+    PhKeyframe key = ch.keys()[static_cast<size_t>(i)];
+    // Time only goes forward.
+    const auto across = [](const PhVector2f &handle) {
+      return PhVector2f(std::clamp(handle.x(), 0.0f, 1.0f), handle.y());
+    };
+    key.interp = PhKeyInterp::Handles;
+    key.ease.leave = across(leave);
+    key.ease.arrive = across(arrive);
     ch.insertKey(key);
     return true;
   });

@@ -3,6 +3,7 @@
 #include "reflection/PhReflection.hpp"
 
 #include <algorithm>
+#include <cmath>
 
 void PhAnimationChannel::setKeys(std::vector<PhKeyframe> keys) {
   _keys = std::move(keys);
@@ -43,12 +44,17 @@ void PhAnimationChannel::removeKey(size_t index) {
     _keys.erase(_keys.begin() + static_cast<std::ptrdiff_t>(index));
 }
 
-double PhAnimationChannel::autoSlope(size_t i) const {
+namespace {
+
+// The slope (per second) Auto has at key i, of whatever each key stands for.
+template <typename ValueOf>
+double autoSlope(const std::vector<PhKeyframe> &keys, size_t i,
+                 ValueOf &&valueOf) {
   const auto slope = [&](size_t from, size_t to) {
-    const double dt = _keys[to].time - _keys[from].time;
-    return dt > 0.0 ? (_keys[to].value - _keys[from].value) / dt : 0.0;
+    const double dt = keys[to].time - keys[from].time;
+    return dt > 0.0 ? (valueOf(to) - valueOf(from)) / dt : 0.0;
   };
-  const size_t last = _keys.size() - 1;
+  const size_t last = keys.size() - 1;
   if (last == 0)
     return 0.0;
   if (i == 0 || i == last)
@@ -63,76 +69,72 @@ double PhAnimationChannel::autoSlope(size_t i) const {
   return std::clamp(slope(i - 1, i + 1), -most, most);
 }
 
-double PhAnimationChannel::evaluate(double time) const {
-  const size_t n = _keys.size();
-  if (n == 0)
-    return 0.0;
-  if (n == 1 || time <= _keys.front().time)
-    return _keys.front().value;
-  if (time >= _keys.back().time)
-    return _keys.back().value;
+// From one value to the next, leaving and arriving at a slope of so much for
+// all of the way.
+double hermite(double from, double to, double leaving, double arriving,
+               double u) {
+  const double u2 = u * u;
+  const double u3 = u2 * u;
+  return (2.0 * u3 - 3.0 * u2 + 1.0) * from + (u3 - 2.0 * u2 + u) * leaving +
+         (3.0 * u2 - 2.0 * u3) * to + (u3 - u2) * arriving;
+}
 
-  // Segment [i, i+1] with keys[i].time <= time < keys[i+1].time.
+} // namespace
+
+// The key passed last and how much of the time to the next is over.
+PhAnimationChannel::Place PhAnimationChannel::segmentAt(double time) const {
+  const size_t n = _keys.size();
+  if (n < 2 || time <= _keys.front().time)
+    return {};
+  if (time >= _keys.back().time)
+    return {n - 1, 0.0, 0.0};
   size_t i = 0;
   while (i + 1 < n && _keys[i + 1].time <= time)
     ++i;
-
-  const PhKeyframe &k0 = _keys[i];
-  const PhKeyframe &k1 = _keys[i + 1];
-  const double dt = k1.time - k0.time;
+  const double dt = _keys[i + 1].time - _keys[i].time;
   if (dt <= 0.0)
-    return k1.value;
+    return {i + 1, 0.0, 0.0};
+  const double part = (time - _keys[i].time) / dt;
+  return {i, part, part};
+}
 
-  const double u = (time - k0.time) / dt;
+PhAnimationChannel::Place PhAnimationChannel::placeAt(double time) const {
+  Place place = segmentAt(time);
+  if (place.part <= 0.0)
+    return place;
+  const size_t i = place.key;
+  if (_keys[i].interp != PhKeyInterp::Auto) {
+    place.progress = _keys[i].progress(place.part);
+    return place;
+  }
+  // As fast as it comes to one key it leaves it.
+  const double dt = _keys[i + 1].time - _keys[i].time;
+  const auto count = [](size_t key) { return static_cast<double>(key); };
+  place.progress = hermite(0.0, 1.0, autoSlope(_keys, i, count) * dt,
+                           autoSlope(_keys, i + 1, count) * dt, place.part);
+  return place;
+}
 
-  switch (k0.interp) {
-  case PhKeyInterp::Constant:
+double PhAnimationChannel::evaluate(double time) const {
+  if (_keys.empty())
+    return 0.0;
+  const Place place = segmentAt(time);
+  const size_t i = place.key;
+  const PhKeyframe &k0 = _keys[i];
+  if (place.part <= 0.0)
     return k0.value;
-  case PhKeyInterp::Linear:
-    return k0.value + (k1.value - k0.value) * u;
-  case PhKeyInterp::Bezier:
-  case PhKeyInterp::Auto: {
-    double m0, m1;
-    if (k0.interp == PhKeyInterp::Bezier) {
-      m0 = k0.outTangent;
-      m1 = k1.inTangent;
-    } else {
-      m0 = autoSlope(i);
-      m1 = autoSlope(i + 1);
-    }
-    // Hermite basis; tangents are value/sec so scale by the segment length.
-    const double u2 = u * u;
-    const double u3 = u2 * u;
-    const double h00 = 2.0 * u3 - 3.0 * u2 + 1.0;
-    const double h10 = u3 - 2.0 * u2 + u;
-    const double h01 = -2.0 * u3 + 3.0 * u2;
-    const double h11 = u3 - u2;
-    return h00 * k0.value + h10 * (m0 * dt) + h01 * k1.value + h11 * (m1 * dt);
+  const PhKeyframe &k1 = _keys[i + 1];
+
+  if (k0.interp == PhKeyInterp::Bezier || k0.interp == PhKeyInterp::Auto) {
+    const auto value = [this](size_t key) { return _keys[key].value; };
+    const bool given = k0.interp == PhKeyInterp::Bezier;
+    const double m0 = given ? k0.outTangent : autoSlope(_keys, i, value);
+    const double m1 = given ? k1.inTangent : autoSlope(_keys, i + 1, value);
+    const double dt = k1.time - k0.time;
+    return hermite(k0.value, k1.value, m0 * dt, m1 * dt, place.part);
   }
-  }
-  return k0.value;
+  return k0.value + (k1.value - k0.value) * k0.progress(place.part);
 }
-
-PH_REGISTRATION {
-  PhEnum<PhKeyInterp>("KeyInterp")
-      .module("Animation")
-      .value("Constant", PhKeyInterp::Constant)
-      .value("Linear", PhKeyInterp::Linear)
-      .value("Bezier", PhKeyInterp::Bezier)
-      .value("Auto", PhKeyInterp::Auto);
-}
-
-PH_REGISTRATION {
-  PhType<PhKeyframe>("Keyframe")
-      .module("Animation")
-      .constructor<>()
-      .property("time", &PhKeyframe::time)
-      .property("value", &PhKeyframe::value)
-      .property("inTangent", &PhKeyframe::inTangent)
-      .property("outTangent", &PhKeyframe::outTangent)
-      .property("interp", &PhKeyframe::interp);
-}
-
 PH_REGISTRATION {
   PhType<PhAnimationChannel>("AnimationChannel")
       .module("Animation")

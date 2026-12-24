@@ -1204,15 +1204,14 @@ std::vector<double> PhTimelinePlayer::numbersOf(const Watched &key,
   const auto *adapter = PhAnimationAdapterRegistry::find(watch.take.typeName);
   if (!adapter)
     adapter = PhAnimationAdapterRegistry::scalarFallback();
-  std::vector<double> numbers(static_cast<size_t>(adapter->channelCount()));
   // A member that is plain data is a list of its numbers.
   if (const auto list = value.getAs<std::vector<PhVariant>>()) {
+    std::vector<double> numbers(static_cast<size_t>(adapter->channelCount()));
     for (size_t i = 0; i < std::min(numbers.size(), list->size()); ++i)
       numbers[i] = (*list)[i].toReal();
     return numbers;
   }
-  adapter->decompose(value, numbers);
-  return numbers;
+  return adapter->numbersOf(value);
 }
 
 PhTimelinePlayer::Readings PhTimelinePlayer::readWatched() const {
@@ -1231,11 +1230,12 @@ void PhTimelinePlayer::record(const Readings &readings) {
     std::vector<double> numbers = reading->second;
     const std::vector<double> &last =
         watch.touched ? watch.take.samples.back().numbers : watch.last.numbers;
-    if (last.size() != numbers.size())
+    if (last.empty())
       continue;
     if (!watch.touched) {
-      bool same = true;
-      for (size_t i = 0; i < numbers.size(); ++i)
+      // A path may have more points now, or fewer.
+      bool same = last.size() == numbers.size();
+      for (size_t i = 0; same && i < numbers.size(); ++i)
         same &= std::abs(numbers[i] - last[i]) <=
                 1e-6 * std::max(1.0, std::abs(last[i]));
       if (same)

@@ -42,10 +42,9 @@ PhVariant plainOf(const PhVariant &value) {
                                : PhTypeRegistry::findType(&value.typeInfo());
   const auto *adapter =
       type ? PhAnimationAdapterRegistry::find(type->name()) : nullptr;
-  if (!adapter)
+  if (!adapter || adapter->isWhole())
     return value;
-  std::vector<double> numbers(static_cast<size_t>(adapter->channelCount()));
-  adapter->decompose(value, numbers);
+  const std::vector<double> numbers = adapter->numbersOf(value);
   return PhVariant(
       std::make_shared<std::vector<PhVariant>>(numbers.begin(), numbers.end()));
 }
