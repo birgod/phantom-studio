@@ -144,7 +144,11 @@ Tools toolsFor(const PipelineKey &key) {
     desc.dstColorBlendFactor = key.kind == Add
                                    ? PhGpuBlendFactor::One
                                    : PhGpuBlendFactor::OneMinusSrcAlpha;
-    desc.dstAlphaBlendFactor = desc.dstColorBlendFactor;
+    // An 8-bit alpha ends at 1. A float one would go past it, and take away
+    // what the picture is then drawn over.
+    desc.dstAlphaBlendFactor = phHoldsLinearLight(key.format)
+                                   ? PhGpuBlendFactor::OneMinusSrcAlpha
+                                   : desc.dstColorBlendFactor;
     auto pipeline = device.newPipeline();
     pipeline->setDescriptor(desc);
     if (!pipeline->create()) {

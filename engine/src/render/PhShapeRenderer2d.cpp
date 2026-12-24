@@ -139,7 +139,11 @@ std::shared_ptr<PhGpuPipeline> buildPipeline(PhGpuDevice &device,
     // up the way projected light does; alpha below 1 still fades the addition.
     desc.dstColorBlendFactor = PhGpuBlendFactor::One;
     desc.srcAlphaBlendFactor = PhGpuBlendFactor::One;
-    desc.dstAlphaBlendFactor = PhGpuBlendFactor::One;
+    // An 8-bit alpha ends at 1. A float one would go past it, and take away
+    // what the picture is then drawn over.
+    desc.dstAlphaBlendFactor = phHoldsLinearLight(key.format)
+                                   ? PhGpuBlendFactor::OneMinusSrcAlpha
+                                   : PhGpuBlendFactor::One;
   } else if (key.blend == PhBlendMode2d::Multiply) {
     // dst * src, with nothing of src added. What is underneath is what gets
     // shaped -- an edge-blend ramp dims the finished image rather than drawing

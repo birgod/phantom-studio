@@ -447,6 +447,27 @@ TEST_F(PhGroupLayerRender, WorksInTheLinearLightOfAnHdrScene) {
   EXPECT_NEAR(pixels[30].b, linear(0.8f) * 0.5f, 0.005f);
 }
 
+// Light that adds up in a group covers what is under it once, and no more.
+TEST_F(PhGroupLayerRender, AddedLightTakesNothingFromWhatIsUnderIt) {
+  scene.setColorMode(PhSceneColorMode::Hdr);
+  rect(*canvas, 0, 64, PhColor(0.5f, 0.5f, 0.5f, 1.0f));
+  PhLayer *group = empty(*canvas);
+  add<PhGroupLayerComponent>(*group);
+  rect(*group, 0, 64, kWhite);
+  rect(*group, 0, 20, kWhite)
+      ->getComponent<PhRendererLayerComponent>()
+      ->setBlendMode(PhBlendMode2d::Additive);
+  PhLayer *inner = rect(*group, 40, 64, kWhite);
+  add<PhGroupLayerComponent>(*inner)->setBlendMode(Blend::Add);
+  const auto pixels = row();
+  ASSERT_EQ(pixels.size(), kSize);
+  EXPECT_NEAR(pixels[10].r, 2.0f, 0.01f);
+  EXPECT_NEAR(pixels[30].r, 1.0f, 0.01f);
+  EXPECT_NEAR(pixels[52].r, 2.0f, 0.01f);
+  for (const int x : {10, 30, 52})
+    EXPECT_NEAR(pixels[x].a, 1.0f, 0.01f) << x;
+}
+
 // Its textures are there for as long as it draws, and few of them.
 TEST_F(PhGroupLayerRender, UsesTheSameTexturesAgain) {
   for (int i = 0; i < 40; ++i) {
