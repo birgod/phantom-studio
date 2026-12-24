@@ -141,8 +141,8 @@ TEST(PhShapeOutlines2dTest, RoundsCornersAsFarAsThereIsRoom) {
       PhVectorPath one;
       one.moveTo(from).cubicTo(star.points[next], star.points[next + 1],
                                star.points[next + 2]);
-      for (const PhVector2f &on :
-           one.lines(PhVectorTransforms::kIdentity, 0.01f).front().points)
+      const auto lines = one.lines(PhVectorTransforms::kIdentity, 0.01f);
+      for (const PhVector2f &on : lines.front().points)
         EXPECT_NEAR((on - middle).norm(), 6.0f, 0.01f);
       next += 3;
     } else {
