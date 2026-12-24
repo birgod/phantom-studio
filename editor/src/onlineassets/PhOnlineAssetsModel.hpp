@@ -38,7 +38,10 @@ class PH_EDITOR_API PhOnlineAssetsModel : public QAbstractListModel {
   // "", "searching", "ready" or "failed", and then `error`.
   Q_PROPERTY(QString state READ state NOTIFY stateChanged)
   Q_PROPERTY(QString error READ error NOTIFY stateChanged)
+  // How many fit; when the site does not say, those shown, with isTotalKnown
+  // false while there are more.
   Q_PROPERTY(int total READ total NOTIFY stateChanged)
+  Q_PROPERTY(bool isTotalKnown READ isTotalKnown NOTIFY stateChanged)
 
   // {id, name, kind, authors, license, licenseUrl, url}; empty for none.
   Q_PROPERTY(QVariantMap chosen READ chosen NOTIFY chosenChanged)
@@ -83,6 +86,7 @@ public:
   QString state() const { return _state; }
   QString error() const { return _error; }
   int total() const { return _total; }
+  bool isTotalKnown() const { return _isTotalKnown; }
   QVariantMap chosen() const;
   QVariantList variants() const;
   int variant() const { return _variant; }
@@ -139,6 +143,7 @@ private:
   QString _state;
   QString _error;
   int _total = 0;
+  bool _isTotalKnown = true;
   size_t _next = 0; // where the page after those shown starts
   std::vector<Row> _rows;
   bool _isUp = false; // the panel has been seen

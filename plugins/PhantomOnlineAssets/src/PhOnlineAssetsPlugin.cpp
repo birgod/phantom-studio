@@ -5,6 +5,7 @@
 #include "PhAmbientCg.hpp"
 #include "PhBlendKit.hpp"
 #include "PhPolyHaven.hpp"
+#include "PhSketchfab.hpp"
 
 #include <memory>
 
@@ -16,6 +17,7 @@ bool PhOnlineAssetsPlugin::initialize() {
     sources->addSource(std::make_shared<PhPolyHaven>());
     sources->addSource(std::make_shared<PhAmbientCg>());
     sources->addSource(std::make_shared<PhBlendKit>());
+    sources->addSource(std::make_shared<PhSketchfab>());
   }
   _initialized = true;
   return true;
@@ -27,6 +29,7 @@ void PhOnlineAssetsPlugin::finalize() {
   // Returns once nothing of this module runs any more.
   if (auto *sources =
           PhEngine::instance().findSubsystem<PhAssetSourceServer>()) {
+    sources->removeSource(PhSketchfab::kName);
     sources->removeSource(PhBlendKit::kName);
     sources->removeSource(PhAmbientCg::kName);
     sources->removeSource(PhPolyHaven::kName);

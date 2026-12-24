@@ -123,7 +123,7 @@ QHash<int, QByteArray> PhOnlineAssetsModel::roleNames() const {
 
 bool PhOnlineAssetsModel::canFetchMore(const QModelIndex &parent) const {
   return !parent.isValid() && _state == "ready" &&
-         _next < static_cast<size_t>(_total);
+         (!_isTotalKnown || _next < static_cast<size_t>(_total));
 }
 
 void PhOnlineAssetsModel::fetchMore(const QModelIndex &parent) {
@@ -276,8 +276,10 @@ void PhOnlineAssetsModel::showPage(PhOnlineAssetPage page, size_t offset) {
     endInsertRows();
   }
   // No more than there are, should a page come short.
-  _total = page.assets.empty() ? static_cast<int>(_rows.size())
-                               : static_cast<int>(page.total);
+  _isTotalKnown = page.total > 0 || page.next == 0;
+  _total = page.assets.empty() || page.total == 0
+               ? static_cast<int>(_rows.size())
+               : static_cast<int>(page.total);
   _next = page.next > 0 ? page.next : _rows.size();
 
   for (size_t i = before; i < _rows.size(); ++i)

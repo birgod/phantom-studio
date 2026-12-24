@@ -26,7 +26,7 @@ struct PhOnlineAsset {
   std::string description;
   std::vector<std::string> tags;
   std::string picture; // a URL, of a small PNG or JPEG
-  // All but the variant, which is chosen later.
+  // All but the variant, which is chosen later, and the name.
   PhAssetOrigin origin;
 };
 
@@ -41,10 +41,11 @@ struct PhOnlineAssetQuery {
 
 struct PhOnlineAssetPage {
   std::vector<PhOnlineAsset> assets;
-  // How many fit, on every page.
+  // How many fit, on every page. 0 with assets: the site does not say.
   size_t total = 0;
   // The offset of the page after this one, from a source that passes over some
-  // of what the site has. 0: right after these assets.
+  // of what the site has. 0: right after these assets, or, with no total, that
+  // there are no more.
   size_t next = 0;
 };
 
@@ -108,7 +109,8 @@ public:
   // Poly Haven"). Empty for nothing.
   virtual std::string credit() const { return {}; }
   virtual std::vector<PhOnlineAssetKind> kinds() const = 0;
-  // What every request to the site carries, those for files too.
+  // What every request to the site carries, those for files too: nothing
+  // secret, a file may be at another host.
   virtual PhHttpClient::Headers headers() const { return {}; }
 
   // Both ask the network and wait. False, with `error`, when there is no
@@ -119,9 +121,9 @@ public:
   virtual bool variants(const PhOnlineAsset &asset, std::stop_token stop,
                         std::vector<PhOnlineAssetVariant> &variants,
                         std::string &error) = 0;
-  // Right before `file` is fetched: puts its address in `url`, for a site that
-  // gives one only to who is about to use it. Asks the network, like the two
-  // above.
+  // Right before `file` is fetched: puts its address in `url`, and its size if
+  // it is another, for a site that gives one only to who is about to use it.
+  // Asks the network, like the two above.
   virtual bool locate(PhOnlineAssetFile &, std::stop_token, std::string &) {
     return true;
   }

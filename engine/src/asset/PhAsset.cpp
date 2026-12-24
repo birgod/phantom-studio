@@ -96,7 +96,8 @@ PH_REGISTRATION {
       .property("url", &PhAssetOrigin::url)
       .property("authors", &PhAssetOrigin::authors)
       .property("license", &PhAssetOrigin::license)
-      .property("licenseUrl", &PhAssetOrigin::licenseUrl);
+      .property("licenseUrl", &PhAssetOrigin::licenseUrl)
+      .property("name", &PhAssetOrigin::name);
 
   PhType<PhAsset>("Asset")
       .module("Asset")

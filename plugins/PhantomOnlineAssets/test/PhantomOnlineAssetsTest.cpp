@@ -13,6 +13,7 @@
 #include "PhAmbientCg.hpp"
 #include "PhBlendKit.hpp"
 #include "PhPolyHaven.hpp"
+#include "PhSketchfab.hpp"
 #include <PhProject.hpp>
 
 #include <atomic>
@@ -469,6 +470,151 @@ TEST_F(PhantomBlendKitTest, AModelIsLocatedWhenItIsWanted) {
   EXPECT_NE(error.find("no files"), std::string::npos) << error;
 }
 
+constexpr const char *kSfList = R"({"cursors": {"next": "24"}, "results": [
+  {"uid": "chair", "name": "Chair", "description": null,
+   "viewerUrl": "https://sketchfab.com/3d-models/chair",
+   "license": {"label": "CC Attribution"}, "isAgeRestricted": false,
+   "archives": {"gltf": {"size": 5}}, "tags": [{"name": "old"}],
+   "user": {"username": "ann1", "displayName": "Ann"},
+   "thumbnails": {"images": [
+     {"width": 64, "url": "https://cdn/64"},
+     {"width": 256, "url": "https://cdn/256"},
+     {"width": 1024, "url": "https://cdn/1024"}]}},
+  {"uid": "nc", "license": {"label": "CC Attribution-NonCommercial"},
+   "archives": {"gltf": {"size": 5}}},
+  {"uid": "own", "license": {"label": "Free Standard"},
+   "archives": {"gltf": {"size": 5}}},
+  {"uid": "none", "license": null, "archives": null},
+  {"uid": "adult", "license": {"label": "CC Attribution"},
+   "isAgeRestricted": true, "archives": {"gltf": {"size": 5}}}]})";
+
+constexpr const char *kSfRest = R"({"cursors": {"next": null}, "results": [
+  {"uid": "stool", "name": "Stool", "license": {"label": "CC0 Public Domain"},
+   "archives": {"gltf": {"size": 6}}, "user": {"username": "ben"}}]})";
+
+class PhantomSketchfabTest : public ::testing::Test {
+protected:
+  void SetUp() override {
+    web.get("/v3/.+", [this](const PhHttpServer::Request &request,
+                             PhHttpServer::Reply &reply) {
+      ++answers;
+      asked = request;
+      if (request.path == "/v3/search")
+        reply.set(200, request.param("cursor").empty() ? kSfList : kSfRest,
+                  "application/json");
+      else if (request.header("Authorization") != "Token mine")
+        reply.set(401, "{}", "application/json");
+      else if (request.path == "/v3/models/chair/download")
+        reply.set(200,
+                  R"({"gltf": {"url": "https://s3/chair?signed", "size": 7}})",
+                  "application/json");
+      else
+        reply.set(200, R"({"usdz": {"url": "https://s3/x"}})",
+                  "application/json");
+    });
+    ASSERT_TRUE(web.start(PhEndpoint(PhIpAddress::loopback(), 0)));
+    signIn("mine");
+  }
+  void signIn(const std::string &token) {
+    site = std::make_unique<PhSketchfab>(
+        "http://127.0.0.1:" + std::to_string(web.port()), "", token);
+  }
+
+  PhHttpServer web;
+  std::atomic<int> answers{0};
+  PhHttpServer::Request asked;
+  std::unique_ptr<PhSketchfab> site;
+  std::string error;
+};
+
+TEST_F(PhantomSketchfabTest, OnlyWhatAnyWorkMayUseIsFound) {
+  PhOnlineAssetPage page;
+  ASSERT_TRUE(site->search({.words = "old & new", .limit = 1}, {}, page, error))
+      << error;
+  EXPECT_EQ(asked.param("q"), "old & new");
+  EXPECT_EQ(asked.param("downloadable"), "true");
+  EXPECT_EQ(asked.header("Authorization"), "") << "a search is anybody's";
+  EXPECT_EQ(page.total, 0u) << "the site does not say";
+  EXPECT_EQ(page.next, 24u);
+  ASSERT_EQ(page.assets.size(), 1u);
+  const PhOnlineAsset &chair = page.assets[0];
+  EXPECT_EQ(chair.id, "chair");
+  EXPECT_EQ(chair.tags, Names{"old"});
+  EXPECT_EQ(chair.picture, "https://cdn/256");
+  EXPECT_EQ(chair.origin.provider, "Sketchfab");
+  EXPECT_EQ(chair.origin.authors, Names{"Ann"});
+  EXPECT_EQ(chair.origin.license, "CC-BY-4.0");
+  EXPECT_EQ(chair.origin.licenseUrl,
+            "https://creativecommons.org/licenses/by/4.0/");
+  EXPECT_EQ(chair.origin.url, "https://sketchfab.com/3d-models/chair");
+
+  // A page is filled from as many answers as it takes.
+  page = {};
+  answers = 0;
+  ASSERT_TRUE(site->search({}, {}, page, error)) << error;
+  EXPECT_EQ(answers, 2);
+  EXPECT_EQ(asked.param("sort_by"), "-likeCount");
+  EXPECT_EQ(asked.param("cursor"), "24");
+  EXPECT_EQ(page.next, 0u);
+  ASSERT_EQ(page.assets.size(), 2u);
+  EXPECT_EQ(page.assets[1].origin.authors, Names{"ben"});
+  EXPECT_EQ(page.assets[1].origin.license, "CC0-1.0");
+}
+
+TEST_F(PhantomSketchfabTest, AModelIsGivenToWhoHasAnAccount) {
+  PhOnlineAssetPage page;
+  ASSERT_TRUE(site->search({}, {}, page, error)) << error;
+  std::vector<PhOnlineAssetVariant> all;
+  ASSERT_TRUE(site->variants(page.assets.at(0), {}, all, error)) << error;
+  ASSERT_EQ(all.size(), 1u);
+  EXPECT_EQ(all[0].size(), 5);
+  ASSERT_EQ(all[0].files.size(), 1u);
+  EXPECT_TRUE(all[0].files[0].isArchive);
+
+  const PhOnlineAssetFile unlocated = all[0].files[0];
+  PhOnlineAssetFile file = unlocated;
+  ASSERT_TRUE(site->locate(file, {}, error)) << error;
+  EXPECT_EQ(file.url, "https://s3/chair?signed");
+  EXPECT_EQ(file.size, 7);
+  // The files are at another host, which is not to learn the token.
+  for (const auto &[name, value] : site->headers())
+    EXPECT_EQ(value.find("mine"), std::string::npos) << name;
+
+  file.url = "https://site/v3/models/other/download";
+  EXPECT_FALSE(site->locate(file, {}, error));
+  EXPECT_NE(error.find("no glTF"), std::string::npos) << error;
+
+  signIn("wrong");
+  file = unlocated;
+  EXPECT_FALSE(site->locate(file, {}, error));
+  EXPECT_NE(error.find("does not know the API token"), std::string::npos)
+      << error;
+  EXPECT_EQ(error.find("wrong"), std::string::npos) << error;
+
+  answers = 0;
+  signIn("");
+  EXPECT_FALSE(site->locate(file, {}, error));
+  EXPECT_NE(error.find("Settings > Credentials"), std::string::npos) << error;
+  EXPECT_EQ(answers, 0);
+}
+
+TEST_F(PhantomSketchfabTest, TheSceneIsUnpackedWithoutItsLicence) {
+  PhOnlineAssetVariant variant;
+  variant.main = "scene.gltf";
+  for (const char *path :
+       {"license.txt", "scene.bin", "scene.gltf", "textures/a.png"}) {
+    PhOnlineAssetFile file;
+    file.path = path;
+    variant.files.push_back(file);
+  }
+  site->unpacked(variant);
+  EXPECT_EQ(variant.files.size(), 3u);
+  EXPECT_EQ(variant.main, "scene.gltf");
+  variant.files.resize(1);
+  site->unpacked(variant);
+  EXPECT_TRUE(variant.files.empty());
+}
+
 // The real sites, asked only when told to: PH_TEST_ASSET_SITES is the program's
 // name to give them. One of each kind, in the smallest size.
 class PhantomOnlineAssetsLiveTest : public ::testing::Test {
@@ -576,6 +722,28 @@ TEST_F(PhantomOnlineAssetsLiveTest, BlendKitGivesModelsThatOpen) {
   EXPECT_FALSE(model->meshes().empty());
   EXPECT_FALSE(model->textures().empty());
   server().removeSource(PhBlendKit::kName);
+}
+
+// A model only with PH_TEST_SKETCHFAB_TOKEN, the API token of an account.
+TEST_F(PhantomOnlineAssetsLiveTest, SketchfabGivesModelsThatOpen) {
+  const std::string token =
+      PhEnvironment::get("PH_TEST_SKETCHFAB_TOKEN").value_or("");
+  server().addSource(
+      std::make_shared<PhSketchfab>("https://api.sketchfab.com", agent, token));
+  std::string error;
+  const auto page =
+      server().search(PhSketchfab::kName, {.words = "chair"}, {}, error);
+  EXPECT_GT(page.assets.size(), 24u) << error;
+  EXPECT_GT(page.next, 24u);
+  if (!page.assets.empty())
+    EXPECT_NE(server().picture(PhSketchfab::kName, page.assets[0], {}), "");
+  if (!token.empty()) {
+    const auto model = std::dynamic_pointer_cast<PhSceneContainer3dResource>(
+        add(PhSketchfab::kName, {.words = "chair"}));
+    ASSERT_NE(model, nullptr);
+    EXPECT_FALSE(model->meshes().empty());
+  }
+  server().removeSource(PhSketchfab::kName);
 }
 
 } // namespace

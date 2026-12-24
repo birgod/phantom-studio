@@ -14,6 +14,7 @@
 //   <folder>/plugins/<id>/      only the plugins the project needs
 //   <folder>/project/           phantom.toml, settings.toml, the assets
 //   <folder>/export.toml        what was shipped and why
+//   <folder>/credits.txt        whose works from asset sites are in it, if any
 //
 // Which plugins: every type the project's files name, the codec that reads
 // each asset's source file, the provider a property names (PhMeta::

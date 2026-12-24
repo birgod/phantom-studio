@@ -4,6 +4,7 @@ add_executable(PhantomOnlineAssetsTest
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhBlendKit.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhPolyHaven.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhSiteApi.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhSketchfab.cpp
 )
 
 target_include_directories(PhantomOnlineAssetsTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src)

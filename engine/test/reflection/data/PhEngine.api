@@ -89,6 +89,7 @@ type Asset.AssetOrigin
   property id: string
   property license: string
   property licenseUrl: string
+  property name: string
   property provider: string
   property url: string
   property variant: string

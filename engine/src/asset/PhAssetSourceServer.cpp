@@ -414,6 +414,7 @@ std::string PhAssetSourceServer::bring(const PhOnlineAssetDownload &download,
   }
   PhAssetOrigin origin = asset.origin;
   origin.variant = variant.name;
+  origin.name = asset.name;
   for (const PhImportedAsset &imported : result.assets)
     assets->setOrigin(imported.assetPath, origin);
   if (isAlone)

@@ -3,6 +3,7 @@
 #include "asset/PhAssetSourceServer.hpp"
 
 #include "PhEngine.hpp"
+#include "asset/PhAssetCredits.hpp"
 #include "asset/PhAssetServer.hpp"
 #include "codec/PhCodecs.hpp"
 #include "core/PhImage.hpp"
@@ -221,6 +222,7 @@ TEST_F(PhAssetSourceServerTest, AnEnvironmentIsOneFileThatSaysWhereItIsFrom) {
   const PhAsset saved = PhAsset::load(path);
   PhAssetOrigin origin = what.origin;
   origin.variant = "1k";
+  origin.name = "Sky";
   EXPECT_EQ(saved.origin, origin);
   EXPECT_EQ(PhFilePath::shorten(server().findBrought(what, variant)),
             PhFilePath::shorten(path));
@@ -282,6 +284,27 @@ TEST_F(PhAssetSourceServerTest, AModelBringsTheFilesItNames) {
   EXPECT_EQ(PhFilePath::shorten(server().findBrought(what, variant)),
             PhFilePath::shorten(path));
   EXPECT_NE(assets().openAsset(path), nullptr);
+}
+
+TEST_F(PhAssetSourceServerTest, TheCreditsNameEachWorkOnce) {
+  const fs::path project = top / "project";
+  EXPECT_EQ(phAssetCredits(project), "");
+  auto what = asset(PhOnlineAssetKind::Environment, "Sky");
+  add(what, {"1k", {offerPicture("sky_1k.png", "png")}, "sky_1k.png", {}});
+  add(what, {"2k", {offerPicture("sky_2k.png", "png")}, "sky_2k.png", {}});
+  what = asset(PhOnlineAssetKind::Environment, "Dawn");
+  what.origin.authors = {"Ann", "Ben"};
+  what.origin.license = "CC-BY-4.0";
+  what.origin.licenseUrl = "https://example.com/by";
+  add(what, {"1k", {offerPicture("dawn.png", "png")}, "dawn.png", {}});
+  EXPECT_EQ(phAssetCredits(project),
+            "Works by others that are used here.\n"
+            "\nDawn, by Ann, Ben\n"
+            "  From Site: https://example.com/the_id\n"
+            "  Licence CC-BY-4.0: https://example.com/by\n"
+            "\nSky, by A. Maker\n"
+            "  From Site: https://example.com/the_id\n"
+            "  Licence CC0-1.0\n");
 }
 
 TEST_F(PhAssetSourceServerTest, AMaterialIsMadeOfItsMaps) {

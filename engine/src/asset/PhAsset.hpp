@@ -28,6 +28,7 @@ struct PH_API PhAssetOrigin {
   std::vector<std::string> authors;
   std::string license; // an SPDX id where there is one: "CC0-1.0"
   std::string licenseUrl;
+  std::string name; // what it is called there: "Old Chair"
 
   bool isEmpty() const { return provider.empty() && url.empty(); }
   bool operator==(const PhAssetOrigin &) const = default;

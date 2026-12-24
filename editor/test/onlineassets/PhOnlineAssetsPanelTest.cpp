@@ -92,6 +92,11 @@ public:
                       "https://example.com/cc0"};
       page.assets.push_back(std::move(asset));
     }
+    if (hidesTotal) {
+      const size_t next = query.offset + query.limit;
+      page.next = next < page.total ? next : 0;
+      page.total = 0;
+    }
     return true;
   }
   bool variants(const PhOnlineAsset &asset, std::stop_token,
@@ -106,6 +111,7 @@ public:
 
   std::atomic<int> searches{0};
   std::atomic<bool> fails{false};
+  std::atomic<bool> hidesTotal{false};
   std::atomic<int> passesOver{0}; // every so many of what it has
 
 private:
@@ -300,6 +306,22 @@ TEST_F(PhOnlineAssetsPanelTest, ASiteMayPassOverSomeOfWhatItHas) {
       "Sky 61");
   EXPECT_FALSE(model->canFetchMore({}));
   EXPECT_EQ(site->searches, 2);
+}
+
+// Then those shown are counted, and that there are more is said.
+TEST_F(PhOnlineAssetsPanelTest, ASiteMayNotSayHowManyThereAre) {
+  site->hidesTotal = true;
+  sources().addSource(site);
+  bringUp();
+  ASSERT_TRUE(ready());
+  EXPECT_EQ(model->total(), 60);
+  EXPECT_FALSE(model->isTotalKnown());
+  ASSERT_TRUE(model->canFetchMore({}));
+  model->fetchMore({});
+  ASSERT_TRUE(ready());
+  EXPECT_EQ(model->total(), 100);
+  EXPECT_TRUE(model->isTotalKnown());
+  EXPECT_FALSE(model->canFetchMore({}));
 }
 
 TEST_F(PhOnlineAssetsPanelTest, TheChosenOneBecomesTheProjects) {

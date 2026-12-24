@@ -1,6 +1,7 @@
 #include "plugin/PhProjectExport.hpp"
 
 #include "PhEngine.hpp"
+#include "asset/PhAssetCredits.hpp"
 #include "asset/PhAssetServer.hpp"
 #include "codec/PhCodecs.hpp"
 #include "core/PhActivity.hpp"
@@ -762,6 +763,20 @@ void copyProject(const fs::path &folder, PhExportReport &report) {
   bringReferencesIn(out / rel, root, report);
 }
 
+// For whoever gets the folder: the licences of most of what is on asset sites
+// ask that its author is named there.
+void writeCredits(const fs::path &folder, PhExportReport &report) {
+  const std::string credits = phAssetCredits(folder / "project");
+  if (credits.empty())
+    return;
+  std::ofstream out(folder / "credits.txt", std::ios::binary);
+  out << credits;
+  out.close();
+  if (!out)
+    report.errors.push_back("Could not write credits.txt");
+  report.bytes += static_cast<int64_t>(credits.size());
+}
+
 void writeReport(const fs::path &folder, const PhExportReport &report) {
   toml::table root;
   const auto list = [](const std::vector<std::string> &items) {
@@ -804,7 +819,8 @@ PhExportReport phWriteExport(PhExportReport report,
     return report;
   }
 
-  for (auto step : {copyRuntime, copyPlugins, copyProject, copyPluginFiles}) {
+  for (auto step :
+       {copyRuntime, copyPlugins, copyProject, copyPluginFiles, writeCredits}) {
     step(folder, report);
     if (!report.errors.empty()) {
       report.succeeded = false;

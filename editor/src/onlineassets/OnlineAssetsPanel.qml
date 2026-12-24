@@ -285,7 +285,8 @@ Rectangle {
                 Layout.fillWidth: true
                 color: theme.color.textFaint
                 text: onlineAssetsModel.state === "" ? ""
-                      : qsTr("%1 assets").arg(onlineAssetsModel.total)
+                      : (onlineAssetsModel.isTotalKnown ? qsTr("%1 assets")
+                                                        : qsTr("%1 assets and more")).arg(onlineAssetsModel.total)
             }
             Link {
                 objectName: "credit"
