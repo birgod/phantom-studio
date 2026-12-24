@@ -3769,6 +3769,12 @@ type Resource.HandEyeCalibratorResource : BoardCalibratorResource
   property tracker: Ref<SensorSourceResource>
   property viewCount: int [readonly] [transient]
   property views: List<HandEyeView>
+type Resource.HidDeviceResource : DeviceResource
+  constructor()
+  method deviceOptions() -> string
+  property device: string
+  property scaled: bool
+  property valueNames: string [readonly] [transient]
 type Resource.HoldoutMaterial3dResource : SurfaceMaterial3dResource
   constructor()
 type Resource.ImageTextureResource : TextureResource
