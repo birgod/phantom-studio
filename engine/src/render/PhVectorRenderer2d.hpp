@@ -1,0 +1,53 @@
+#pragma once
+
+#include "gpu/PhGpuTexture.hpp"
+#include "reflection/PhApi.hpp"
+
+#include <cstdint>
+#include <memory>
+
+class PhGpuCommandBuffer;
+class PhVectorCanvas2d;
+
+/**
+ * @brief Draws a picture of paths (PhVectorCanvas2d) into a texture
+ *
+ * The stencil counts how often a path goes round a place, and what it is
+ * filled with is then drawn wherever that says inside. So a path is never cut
+ * into triangles that fit together, and may cross itself. MSAA smooths the
+ * edges.
+ *
+ * The textures it draws layers on are shared by all of them in the process and
+ * let go of when they have not been used for a while. The corners of what was
+ * drawn last are this one's own.
+ */
+class PH_API PhVectorRenderer2d {
+public:
+  PhVectorRenderer2d();
+  ~PhVectorRenderer2d();
+
+  PhVectorRenderer2d(const PhVectorRenderer2d &) = delete;
+  PhVectorRenderer2d &operator=(const PhVectorRenderer2d &) = delete;
+
+  // Draws over all of `target`: RGBA8, of the picture's size, a ColorTarget.
+  // Its colours become premultiplied, and transparent where nothing is drawn.
+  // Outside of any pass. A sample count the GPU has not is the next lower one.
+  // False when nothing was drawn: no device, another size or format.
+  bool draw(PhGpuCommandBuffer &commands, const PhVectorCanvas2d &picture,
+            PhGpuTexture &target,
+            PhGpuSampleCount samples = PhGpuSampleCount::Count4);
+
+  // Drops this one's GPU objects.
+  void release();
+
+  // Of the last draw: its render passes, and what the shared textures take up.
+  struct Cost {
+    uint32_t passes = 0;
+    uint64_t sharedBytes = 0;
+  };
+  Cost lastCost() const;
+
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+};

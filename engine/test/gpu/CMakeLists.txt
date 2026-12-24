@@ -844,6 +844,19 @@ set_target_properties(PhShapeRenderer2dRenderTest PROPERTIES
 # Holds its own GPU device: one render test at a time (see the top).
 ph_gtest_discover_tests(PhShapeRenderer2dRenderTest PROPERTIES ${PH_GPU_TEST})
 
+add_executable(PhVectorRenderer2dRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhVectorRenderer2dRenderTest.cpp)
+
+target_link_libraries(PhVectorRenderer2dRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhVectorRenderer2dRenderTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+# Holds its own GPU device: one render test at a time (see the top).
+ph_gtest_discover_tests(PhVectorRenderer2dRenderTest PROPERTIES ${PH_GPU_TEST})
+
 add_executable(PhScene2dRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhScene2dRenderTest.cpp)
 
 target_link_libraries(PhScene2dRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)

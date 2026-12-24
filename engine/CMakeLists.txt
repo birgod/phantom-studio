@@ -139,6 +139,8 @@ ph_compile_shaders(PhEngineShaders
         "sort_fold.comp|sort.comp.hlsl|PH_SORT_FOLD"
         "sort_halve.comp|sort.comp.hlsl|PH_SORT_HALVE"
         "sort_finish.comp|sort.comp.hlsl|PH_SORT_FINISH"
+        "vector_layer.frag|vector_layer.frag.hlsl|"
+        "vector_blend.frag|vector_layer.frag.hlsl|PH_VECTOR_BLEND"
         "ycocg_resolve.frag|ycocg_resolve.frag.hlsl|"
         "ycocg_resolve_alpha.frag|ycocg_resolve.frag.hlsl|PH_YCOCG_ALPHA"
 )
