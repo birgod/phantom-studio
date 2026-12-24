@@ -44,6 +44,11 @@ public:
   void setClip(std::shared_ptr<const PhAudioClip> clip);
   std::shared_ptr<const PhAudioClip> clip() const;
 
+  // The sound of a file, read here and now; from any thread. A rate or a number
+  // of channels of 0 is the file's own. Null when it cannot be read.
+  static std::shared_ptr<const PhAudioClip> read(const std::string &path,
+                                                 int sampleRate, int channels);
+
   int frameCount() const;
   int channels() const;
   int sampleRate() const;

@@ -2255,6 +2255,25 @@ type Graph.SignalReverbNode : GraphNode
   property size: float
 type Graph.SignalSampleHoldNode : GraphNode
   constructor()
+type Graph.SignalSamplerNode : GraphNode
+  constructor()
+  property attack: float [s]
+  property bendRange: float [st]
+  property clips: List<Ref<AudioClipResource>>
+  property decay: float [s]
+  property fillKeys: bool
+  property firstKey: int
+  property instrument: Ref<SampledInstrumentResource>
+  property keyStep: int
+  property pitch: float [st]
+  property play: SamplePlay
+  property release: float [s]
+  property status: Diagnostic [readonly]
+  property sustain: float
+  property velocity: float
+  property voices: int
+  property volume: float [dB]
+  property zones: List<Ref<SampleZoneResource>>
 type Graph.SignalScriptNode : GraphNode
   constructor()
   property bound: bool [readonly]
@@ -4446,6 +4465,33 @@ type Resource.RobotSupervisorResource : ProcessorResource
   property warnCellVoltage: float
   property warnTemperature: float
   property warnings: string [readonly] [transient]
+type Resource.SampleZoneResource : Resource
+  constructor()
+  property clip: Ref<AudioClipResource>
+  property end: float [s]
+  property group: int
+  property highKey: int
+  property highVelocity: float
+  property loopEnd: float [s]
+  property loopStart: float [s]
+  property loops: bool [readonly]
+  property lowKey: int
+  property lowVelocity: float
+  property offBy: int
+  property pan: float
+  property pitched: bool
+  property play: SamplePlay
+  property rootKey: int
+  property start: float [s]
+  property tune: float [st]
+  property turn: int
+  property turns: int
+  property volume: float [dB]
+type Resource.SampledInstrumentResource : Resource
+  constructor()
+  property sourcePath: string
+  property status: Diagnostic [readonly]
+  property zoneCount: int [readonly]
 type Resource.ScanSurfaceResource : PrimitiveMesh3dResource
   constructor()
   method build() -> bool
@@ -7487,6 +7533,7 @@ enum RfidKeyKind: None=0 MifareA=1 MifareB=2 NtagPassword=3 DesFireAes=4
 enum RfidTechnology: Unknown=0 Iso14443A=1 Iso14443B=2 Iso15693=3 Felica=4 LowFrequency=5
 enum RobotMode: Drive=0 Follow=1
 enum RobotSupervisorMode: Damp=0 Active=1 Hold=2
+enum SamplePlay: WhileHeld=0 ToTheEnd=1 Loop=2 LoopWhileHeld=3
 enum SceneColorMode: SDR=0 HDR=1
 enum SceneDependencyKind: CameraFeed=0 RenderTexture=1
 enum SceneState: Stopped=0 Running=1 Paused=2
@@ -9183,6 +9230,9 @@ node SignalReverbNode
 node SignalSampleHoldNode
   input gate: signal
   input in: signal
+  output out: signal
+node SignalSamplerNode
+  input notes: events
   output out: signal
 node SignalScriptNode
   input in: signal

@@ -20,7 +20,8 @@
 namespace {
 // A format an audio codec reads is read by the engine itself: sample-exact, and
 // with no media backend. Kept at the file's width (the voice maps channels) but
-// brought to the mixer's rate, which the voice does not convert.
+// brought to the mixer's rate, which the voice does not convert. A rate of 0 is
+// the file's own.
 std::shared_ptr<PhAudioClip> decodeWithCodec(const std::string &path,
                                              int sampleRate) {
   const size_t dot = path.find_last_of("./\\");
@@ -38,6 +39,8 @@ std::shared_ptr<PhAudioClip> decodeWithCodec(const std::string &path,
   // One the codec cannot read (ADPCM in a WAV) may still be the backend's.
   if (!PhDecodeAudio(bytes.data(), bytes.size(), decoded, extension))
     return nullptr;
+  if (sampleRate <= 0)
+    sampleRate = decoded.sampleRate;
   auto pcm = std::make_shared<std::vector<float>>(
       decoded.sampleRate == sampleRate
           ? std::move(decoded.samples)
@@ -125,20 +128,29 @@ void PhAudioClipResource::onLoad() {
   auto *server = PhEngine::instance().findSubsystem<PhAudioServer>();
   const PhAudioFormat format = server ? server->format() : PhAudioFormat{};
 
-  if (auto clip = decodeWithCodec(path, format.sampleRate)) {
+  if (auto clip = read(path, format.sampleRate, format.channels))
     publishClip(std::move(clip), true);
-    return;
-  }
+}
+
+std::shared_ptr<const PhAudioClip>
+PhAudioClipResource::read(const std::string &path, int sampleRate,
+                          int channels) {
+  if (auto clip = decodeWithCodec(path, sampleRate))
+    return clip;
 
   PhMediaDecoder decoder;
-  if (!decoder.open(path, /*video*/ false, /*audio*/ true, format.sampleRate,
-                    format.channels))
-    return;
-  if (!decoder.info().hasAudio)
-    return;
+  if (!decoder.open(path, /*video*/ false, /*audio*/ true, sampleRate,
+                    channels) ||
+      !decoder.info().hasAudio)
+    return nullptr;
+  if (sampleRate <= 0)
+    sampleRate = decoder.info().sampleRate;
+  if (channels <= 0)
+    channels = decoder.info().channels;
+  if (sampleRate <= 0 || channels <= 0)
+    return nullptr;
 
   auto pcm = std::make_shared<std::vector<float>>();
-  const int channels = format.channels;
   const int chunkFrames = 4096;
   std::vector<float> chunk(static_cast<size_t>(chunkFrames) * channels);
   for (;;) {
@@ -148,10 +160,7 @@ void PhAudioClipResource::onLoad() {
     pcm->insert(pcm->end(), chunk.begin(),
                 chunk.begin() + static_cast<size_t>(frames) * channels);
   }
-
-  publishClip(std::make_shared<PhAudioClip>(std::move(pcm), channels,
-                                            format.sampleRate),
-              true);
+  return std::make_shared<PhAudioClip>(std::move(pcm), channels, sampleRate);
 }
 
 size_t PhAudioClipResource::contentBytes() const {

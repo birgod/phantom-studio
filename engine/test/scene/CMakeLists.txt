@@ -248,6 +248,15 @@ set_target_properties(PhFolderNodeTest PROPERTIES
 )
 ph_gtest_discover_tests(PhFolderNodeTest)
 
+add_executable(PhSamplerTest ${CMAKE_CURRENT_SOURCE_DIR}/PhSamplerTest.cpp)
+target_link_libraries(PhSamplerTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+set_target_properties(PhSamplerTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+ph_gtest_discover_tests(PhSamplerTest)
+
 add_executable(PhMusicNodesTest ${CMAKE_CURRENT_SOURCE_DIR}/PhMusicNodesTest.cpp)
 target_link_libraries(PhMusicNodesTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 set_target_properties(PhMusicNodesTest PROPERTIES
