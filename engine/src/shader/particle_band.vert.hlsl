@@ -104,12 +104,12 @@ Output main(uint vertexId : SV_VertexID)
     knot.along = seen.u;
 #endif
 
-    // One thinner than a pixel would come and go: a pixel's width, and as much
-    // fainter.
-    const float pixel = up.w * abs(mul(viewProjection, float4(knot.position, 1.0)).w);
-    if (knot.size < pixel) {
-        knot.color.a *= knot.size / pixel;
-        knot.size = pixel;
+    // One thinner than two pixels would come and go between the samples, being
+    // fainter towards its edges: that width, and as much fainter.
+    const float least = 2.0 * up.w * abs(mul(viewProjection, float4(knot.position, 1.0)).w);
+    if (knot.size < least) {
+        knot.color.a *= knot.size / least;
+        knot.size = least;
     }
     // Square to the way both its quads go, so that they meet.
     const float3 side = cross(next - last, sightOf(knot.position));

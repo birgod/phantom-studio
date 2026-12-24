@@ -1194,6 +1194,30 @@ TEST_F(PhParticleRender, ATrailIsTheWayItCameAndFadesOut) {
   EXPECT_EQ(lightAt(young, -0.06f), 0.0f);
 }
 
+// Seen from afar at a slant, it passes between the middles of the pixels again
+// and again: each row has to get its share of the light all the same.
+TEST_F(PhParticleRender, ATrailThinnerThanAPixelIsInOnePiece) {
+  PhParticleSettings s = rising();
+  // A pixel is 0.045 m there.
+  s.size = PhVector2f(0.03f, 0.03f);
+  s.trail = 5.0f;
+  Rise stage(s);
+  stage.node->transform().setRotation(PhQuaternionf(
+      Eigen::Quaternionf(Eigen::AngleAxisf(0.17f, Eigen::Vector3f::UnitZ()))));
+  const PhImage image = stage.at(1.0);
+  ASSERT_TRUE(image.isValid());
+  float least = 1e9f, most = 0.0f;
+  for (int y = kSize / 2 - 16; y <= kSize / 2 + 16; ++y) {
+    float light = 0.0f;
+    for (int x = 0; x < kSize; ++x)
+      light += toLight(image.getPixel(x, y).r);
+    least = std::min(least, light);
+    most = std::max(most, light);
+  }
+  EXPECT_GT(least, 0.05f);
+  EXPECT_LT(most, least * 1.6f);
+}
+
 TEST_F(PhParticleRender, ATrailIsStillSeenWhenTheParticleHasDied) {
   PhParticleSettings s = rising();
   s.trail = 0.4f;

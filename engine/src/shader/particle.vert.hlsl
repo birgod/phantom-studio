@@ -20,12 +20,12 @@ Output main(uint vertexId : SV_VertexID)
     const float3 center = seen.position;
     float4 color = seen.color;
     float size = seen.size;
-    // One smaller than a pixel would come and go between the samples: a
-    // pixel's size, and as much fainter.
-    const float pixel = up.w * abs(mul(viewProjection, float4(center, 1.0)).w);
-    if (size < pixel) {
-        color.a *= (size * size) / (pixel * pixel);
-        size = pixel;
+    // One smaller than two pixels would come and go between the samples, being
+    // fainter towards its edge: that size, and as much fainter.
+    const float least = 2.0 * up.w * abs(mul(viewProjection, float4(center, 1.0)).w);
+    if (size < least) {
+        color.a *= (size * size) / (least * least);
+        size = least;
     }
     if (size <= 0.0 || color.a <= 0.0)
         return nothing();
