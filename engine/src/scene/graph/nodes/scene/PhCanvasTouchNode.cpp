@@ -12,10 +12,12 @@
 #include "scene/PhSceneRuntime.hpp"
 #include "scene/PhSceneServer.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <map>
 #include <optional>
 #include <utility>
+#include <vector>
 
 namespace {
 
@@ -79,13 +81,24 @@ struct PhCanvasTouchNode::Impl {
 
   void follow(const PhObjectFrame &frame, const PhPanelPicture &picture) {
     std::map<int, Touch> before = std::exchange(touches, {});
-    for (const PhTrackedObject &object : frame.objects) {
-      const auto part = area.surface(object.position);
-      if (!part)
-        continue;
-      const PhVector2f at(part->x() * picture.size.x(),
-                          part->y() * picture.size.y());
-      if (auto known = before.extract(object.id)) {
+    std::vector<std::pair<int, PhVector2f>> there; // on the canvas, 0 to 1
+    for (const PhTrackedObject &object : frame.objects)
+      if (const auto part = area.surface(object.position))
+        there.emplace_back(object.id, *part);
+    // ⚠️ Those that are gone first: a control one of them held is free for one
+    // that comes in the same step.
+    std::erase_if(before, [&](const auto &known) {
+      if (std::ranges::find(there, known.first,
+                            &std::pair<int, PhVector2f>::first) != there.end())
+        return false;
+      post(known.second, Phase::Release);
+      post(known.second, Phase::Cancel); // it is over nothing any more
+      return true;
+    });
+    for (const auto &[id, part] : there) {
+      const PhVector2f at(part.x() * picture.size.x(),
+                          part.y() * picture.size.y());
+      if (auto known = before.extract(id)) {
         Touch &touch = known.mapped();
         const bool moved = touch.at.x() != at.x() || touch.at.y() != at.y();
         touch.at = at;
@@ -97,16 +110,12 @@ struct PhCanvasTouchNode::Impl {
       Touch touch;
       touch.pointer = nextPointer();
       touch.at = at;
-      if (part->x() >= 0.0f && part->x() <= 1.0f && part->y() >= 0.0f &&
-          part->y() <= 1.0f)
+      if (part.x() >= 0.0f && part.x() <= 1.0f && part.y() >= 0.0f &&
+          part.y() <= 1.0f)
         touch.route =
             PhPointerRoutes::resolve(picture.sceneId, canvas, at.x(), at.y());
       post(touch, Phase::Press);
-      touches[object.id] = std::move(touch);
-    }
-    for (const auto &[_, touch] : before) {
-      post(touch, Phase::Release);
-      post(touch, Phase::Cancel); // it is over nothing any more
+      touches[id] = std::move(touch);
     }
   }
 };
