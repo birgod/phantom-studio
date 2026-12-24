@@ -34,10 +34,13 @@ public:
 
   const PhOnlineAsset &asset() const { return _asset; }
   const PhOnlineAssetVariant &variant() const { return _variant; }
-  // Holds the variant's files, by their paths, and has the asset's name.
+  // Holds the variant's files, by their paths, and has the asset's name. They
+  // are what was in the variant's archives by now.
   const std::string &folder() const { return _folder; }
 
 private:
+  friend class PhAssetSourceServer;
+
   PhOnlineAsset _asset;
   PhOnlineAssetVariant _variant;
   std::string _folder;

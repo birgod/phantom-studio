@@ -51,9 +51,12 @@ struct PhOnlineAssetFile {
   std::string url;
   int64_t size = 0; // 0 when the site does not say
   std::string md5;  // in hex; empty when the site does not say
+  // A zip: what PhAssetSource::unpacked wants of it takes its place.
+  bool isArchive = false;
 };
 
-// The maps of a PBR material, as PhPbrMaterial3dResource takes them.
+// The maps of a PBR material. PhPbrMaterial3dResource takes the first ones; the
+// others are made into those (red is what counts in them).
 enum class PhOnlineAssetMap : uint8_t {
   BaseColor,
   Normal, // OpenGL's: green is up
@@ -61,16 +64,22 @@ enum class PhOnlineAssetMap : uint8_t {
   MetalnessRoughness,
   Occlusion, // red
   Emission,
+  Roughness,
+  Metalness,
+  Opacity,
 };
 
 // One of the sizes a thing is offered in.
 struct PhOnlineAssetVariant {
   std::string name; // "2k"
   std::vector<PhOnlineAssetFile> files;
-  // The path of the file the others belong to. Empty for a material.
+  // The path of the file the others belong to, also when it is still in an
+  // archive. Empty for a material.
   std::string main;
   // Of a material: which file is which map, by its path.
   std::map<PhOnlineAssetMap, std::string> maps;
+  // Of a material: what is less than half opaque is not there.
+  bool isCutOut = false;
 
   int64_t size() const {
     int64_t sum = 0;
@@ -107,4 +116,8 @@ public:
   virtual bool variants(const PhOnlineAsset &asset, std::stop_token stop,
                         std::vector<PhOnlineAssetVariant> &variants,
                         std::string &error) = 0;
+  // The files of `variant` are now those in its archives, not yet taken out.
+  // Leaves the ones that are wanted, and says which is the main one and which
+  // are maps.
+  virtual void unpacked(PhOnlineAssetVariant &) const {}
 };

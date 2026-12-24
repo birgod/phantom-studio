@@ -9,6 +9,7 @@
 #include <os/PhFilePath.hpp>
 #include <resource/3d/PhPbrMaterial3dResource.hpp>
 #include <resource/texture/PhTextureResource.hpp>
+#include "PhAmbientCg.hpp"
 #include "PhPolyHaven.hpp"
 #include <PhProject.hpp>
 
@@ -203,58 +204,261 @@ TEST_F(PhantomOnlineAssetsTest, AnOldListIsBetterThanNone) {
   EXPECT_EQ(error, "");
 }
 
-// The real site, asked only when told to: PH_TEST_POLY_HAVEN is the program's
-// name to give it. One of each kind, in the smallest size.
-TEST(PhantomOnlineAssetsLiveTest, TheRealSiteGivesAssetsThatOpen) {
-  const auto agent = PhEnvironment::get("PH_TEST_POLY_HAVEN");
-  if (!agent || agent->empty())
-    GTEST_SKIP() << "PH_TEST_POLY_HAVEN is not set";
-  namespace fs = std::filesystem;
-  PhEngineConfig config;
-  config.gpu = PhEngineGpu::Off;
-  auto &engine = PhEngine::instance();
-  ASSERT_TRUE(engine.initialize(config));
-  const fs::path top = fs::temp_directory_path() / "PhantomOnlineAssetsLive";
-  fs::remove_all(top);
-  fs::create_directories(top / "assets");
-  const std::string root = PhFilePath::toUtf8(top);
-  ASSERT_TRUE(PhProject::create(root, "Live"));
-  ASSERT_NE(engine.openProject(root), nullptr);
-  auto &server = engine.getSubsystem<PhAssetSourceServer>();
-  server.addSource(
-      std::make_shared<PhPolyHaven>("https://api.polyhaven.com", *agent));
-  for (const auto kind : {PhOnlineAssetKind::Model, PhOnlineAssetKind::Material,
-                          PhOnlineAssetKind::Environment}) {
-    std::string error;
-    const auto page = server.search(PhPolyHaven::kName,
-                                    {.kind = kind, .limit = 1}, {}, error);
-    ASSERT_EQ(page.assets.size(), 1u) << error;
-    EXPECT_GT(page.total, 100u);
-    const PhOnlineAsset &asset = page.assets.front();
-    EXPECT_NE(server.picture(PhPolyHaven::kName, asset, {}), "");
-    const auto all = server.variants(PhPolyHaven::kName, asset, {}, error);
-    ASSERT_FALSE(all.empty()) << error;
-    const auto download =
-        server.download(PhPolyHaven::kName, asset, all.front(), {}, {}, error);
-    ASSERT_NE(download, nullptr) << error;
-    const std::string path = server.bring(*download, error);
-    ASSERT_NE(path, "") << error;
-    const auto resource = engine.getSubsystem<PhAssetServer>().openAsset(path);
-    ASSERT_NE(resource, nullptr) << path;
-    EXPECT_TRUE(resource->waitLoaded(std::chrono::seconds(30))) << path;
-    if (kind == PhOnlineAssetKind::Material) {
-      const auto material =
-          std::dynamic_pointer_cast<PhPbrMaterial3dResource>(resource);
-      ASSERT_NE(material, nullptr);
-      EXPECT_TRUE(material->baseColorMap());
-      EXPECT_TRUE(material->metalnessRoughnessMap());
-    }
-    RecordProperty(asset.id, path);
+constexpr const char *kCgList = R"({"totalResults": 2550, "assets": [
+  {"id": "Bricks01", "type": "material", "title": "Bricks 01",
+   "url": "https://ambientcg.com/a/Bricks01", "tags": ["red"],
+   "thumbnails": {"256-JPG-242424": "https://cdn/Bricks01.jpg"}},
+  {"id": "Brush01", "type": "brush", "title": "Brush 01"},
+  {"id": "Sky01", "type": "hdri"}]})";
+
+constexpr const char *kCgBricks = R"({"assets": [{"id": "Bricks01",
+  "downloads": [
+    {"attributes": "2K-JPG", "extension": "zip", "url": "https://dl/2j", "size": 2},
+    {"attributes": "16K-JPG", "extension": "zip", "url": "https://dl/16j", "size": 9},
+    {"attributes": "2K-PNG", "extension": "zip", "url": "https://dl/2p", "size": 3},
+    {"attributes": "2K-PNG-ANIMATED", "extension": "zip", "url": "https://dl/a"},
+    {"attributes": "2K", "extension": "exr", "url": "https://dl/e"}]}]})";
+
+constexpr const char *kCgApple = R"({"assets": [{"id": "Apple",
+  "downloads": [
+    {"attributes": "LQ-1K-JPG", "extension": "zip", "url": "https://dl/l"},
+    {"attributes": "LQ-1K-PNG", "extension": "zip", "url": "https://dl/p"},
+    {"attributes": "HQ-1K-JPG", "extension": "zip", "url": "https://dl/h"}]}]})";
+
+class PhantomAmbientCgTest : public ::testing::Test {
+protected:
+  void SetUp() override {
+    web.get("/api/v3/assets", [this](const PhHttpServer::Request &request,
+                                     PhHttpServer::Reply &reply) {
+      asked = request;
+      const std::string id = request.param("id");
+      reply.set(200,
+                id == "Bricks01"  ? kCgBricks
+                : id == "Apple"   ? kCgApple
+                : id == "Unknown" ? R"({"assets": []})"
+                                  : kCgList,
+                "application/json");
+    });
+    ASSERT_TRUE(web.start(PhEndpoint(PhIpAddress::loopback(), 0)));
+    site = std::make_unique<PhAmbientCg>("http://127.0.0.1:" +
+                                         std::to_string(web.port()));
   }
-  server.removeSource(PhPolyHaven::kName);
-  engine.closeProject();
-  engine.finalize();
-  fs::remove_all(top);
+
+  std::vector<PhOnlineAssetVariant> variants(const std::string &id,
+                                             PhOnlineAssetKind kind) {
+    PhOnlineAsset asset;
+    asset.id = id;
+    asset.kind = kind;
+    std::vector<PhOnlineAssetVariant> all;
+    error.clear();
+    const bool isThere = site->variants(asset, {}, all, error);
+    EXPECT_EQ(isThere, error.empty()) << error;
+    return all;
+  }
+  // What is left of an archive with these files.
+  std::vector<std::string> left(PhOnlineAssetVariant &variant,
+                                const std::vector<std::string> &inside) {
+    variant.files.clear();
+    for (const std::string &path : inside) {
+      PhOnlineAssetFile file;
+      file.path = path;
+      variant.files.push_back(file);
+    }
+    site->unpacked(variant);
+    std::vector<std::string> paths;
+    for (const PhOnlineAssetFile &file : variant.files)
+      paths.push_back(file.path);
+    return paths;
+  }
+
+  PhHttpServer web;
+  PhHttpServer::Request asked;
+  std::unique_ptr<PhAmbientCg> site;
+  std::string error;
+};
+
+using Names = std::vector<std::string>;
+
+TEST_F(PhantomAmbientCgTest, TheSiteSearches) {
+  PhOnlineAssetPage page;
+  ASSERT_TRUE(site->search({.words = "red bricks & more", .offset = 60}, {},
+                           page, error))
+      << error;
+  EXPECT_EQ(asked.param("q"), "red bricks & more");
+  EXPECT_EQ(asked.param("type"), "3d-model,material,hdri");
+  EXPECT_EQ(asked.param("limit"), "60");
+  EXPECT_EQ(asked.param("offset"), "60");
+  EXPECT_TRUE(asked.header("User-Agent").starts_with("PhantomStudio/"));
+  EXPECT_EQ(page.total, 2550u);
+  ASSERT_EQ(page.assets.size(), 2u);
+  const PhOnlineAsset &bricks = page.assets[0];
+  EXPECT_EQ(bricks.name, "Bricks 01");
+  EXPECT_EQ(bricks.kind, PhOnlineAssetKind::Material);
+  EXPECT_EQ(bricks.picture, "https://cdn/Bricks01.jpg");
+  EXPECT_EQ(bricks.origin.provider, "ambientCG");
+  EXPECT_EQ(bricks.origin.id, "Bricks01");
+  EXPECT_EQ(bricks.origin.url, "https://ambientcg.com/a/Bricks01");
+  EXPECT_EQ(bricks.origin.license, "CC0-1.0");
+  EXPECT_EQ(page.assets[1].name, "Sky01");
+  EXPECT_EQ(page.assets[1].origin.url, "https://ambientcg.com/a/Sky01");
+
+  ASSERT_TRUE(
+      site->search({.kind = PhOnlineAssetKind::Environment}, {}, page, error));
+  EXPECT_EQ(asked.param("type"), "hdri");
+}
+
+TEST_F(PhantomAmbientCgTest, ASizeIsAnArchive) {
+  auto all = variants("Bricks01", PhOnlineAssetKind::Material);
+  ASSERT_EQ(all.size(), 3u);
+  EXPECT_EQ(all[0].name, "2k");
+  EXPECT_EQ(all[1].name, "2k PNG");
+  EXPECT_EQ(all[2].name, "16k");
+  ASSERT_EQ(all[0].files.size(), 1u);
+  EXPECT_TRUE(all[0].files[0].isArchive);
+  EXPECT_EQ(all[0].files[0].url, "https://dl/2j");
+  EXPECT_EQ(all[0].size(), 2);
+  EXPECT_EQ(all[0].main, "");
+
+  all = variants("Apple", PhOnlineAssetKind::Model);
+  ASSERT_EQ(all.size(), 2u);
+  EXPECT_EQ(all[0].name, "1k LQ");
+  EXPECT_EQ(all[1].name, "1k HQ");
+  EXPECT_EQ(all[1].main, "Apple_HQ-1K-JPG.obj");
+
+  EXPECT_TRUE(variants("Unknown", PhOnlineAssetKind::Model).empty());
+  EXPECT_NE(error.find("no files"), std::string::npos);
+}
+
+TEST_F(PhantomAmbientCgTest, OnlyWhatIsUsedIsUnpacked) {
+  PhOnlineAssetVariant material;
+  EXPECT_EQ(
+      left(material, {"B_1K-JPG.usdc", "B_1K-JPG_AmbientOcclusion.jpg",
+                      "B_1K-JPG_Color.jpg", "B_1K-JPG_Displacement.jpg",
+                      "B_1K-JPG_NormalDX.jpg", "B_1K-JPG_NormalGL.jpg",
+                      "B_1K-JPG_Roughness.jpg", "B_1K-JPG.blend", "B.png"}),
+      (Names{"B_1K-JPG_AmbientOcclusion.jpg", "B_1K-JPG_Color.jpg",
+             "B_1K-JPG_NormalGL.jpg", "B_1K-JPG_Roughness.jpg"}));
+  const std::map<PhOnlineAssetMap, std::string> maps = {
+      {PhOnlineAssetMap::BaseColor, "B_1K-JPG_Color.jpg"},
+      {PhOnlineAssetMap::Normal, "B_1K-JPG_NormalGL.jpg"},
+      {PhOnlineAssetMap::Occlusion, "B_1K-JPG_AmbientOcclusion.jpg"},
+      {PhOnlineAssetMap::Roughness, "B_1K-JPG_Roughness.jpg"}};
+  EXPECT_EQ(material.maps, maps);
+
+  PhOnlineAssetVariant sky;
+  sky.main = "S_1K_HDR.exr";
+  EXPECT_EQ(left(sky, {"S_1K.usdc", "S_1K_HDR.exr", "S_1K_TONEMAPPED.jpg"}),
+            Names{"S_1K_HDR.exr"});
+
+  PhOnlineAssetVariant apple;
+  apple.main = "A_1K.obj";
+  EXPECT_EQ(left(apple, {"A_1K_AmbientOcclusion.jpg", "A_1K_Color.jpg",
+                         "A_1K_NormalDX.jpg", "A_1K_NormalGL.jpg",
+                         "A_1K_Roughness.jpg", "A_1K.mtl", "Another.obj"}),
+            (Names{"A_1K_Color.jpg", "A_1K_NormalGL.jpg", "A_1K.mtl",
+                   "Another.obj"}));
+  EXPECT_EQ(apple.main, "Another.obj");
+  EXPECT_TRUE(apple.maps.empty());
+  apple.main = "A_1K.obj";
+  EXPECT_EQ(left(apple, {"A_1K_Color.jpg", "A_1K.mtl"}), Names{});
+}
+
+// The real sites, asked only when told to: PH_TEST_ASSET_SITES is the program's
+// name to give them. One of each kind, in the smallest size.
+class PhantomOnlineAssetsLiveTest : public ::testing::Test {
+protected:
+  void SetUp() override {
+    const auto named = PhEnvironment::get("PH_TEST_ASSET_SITES");
+    if (!named || named->empty())
+      GTEST_SKIP() << "PH_TEST_ASSET_SITES is not set";
+    agent = *named;
+    namespace fs = std::filesystem;
+    PhEngineConfig config;
+    config.gpu = PhEngineGpu::Off;
+    ASSERT_TRUE(engine().initialize(config));
+    top = fs::temp_directory_path() /
+          (std::string("PhantomOnlineAssetsLive_") +
+           ::testing::UnitTest::GetInstance()->current_test_info()->name());
+    fs::remove_all(top);
+    fs::create_directories(top / "assets");
+    const std::string root = PhFilePath::toUtf8(top);
+    ASSERT_TRUE(PhProject::create(root, "Live"));
+    ASSERT_NE(engine().openProject(root), nullptr);
+  }
+  void TearDown() override {
+    if (top.empty())
+      return;
+    engine().closeProject();
+    engine().finalize();
+    std::filesystem::remove_all(top);
+  }
+
+  static PhEngine &engine() { return PhEngine::instance(); }
+  static PhAssetSourceServer &server() {
+    return engine().getSubsystem<PhAssetSourceServer>();
+  }
+  std::shared_ptr<PhResource> add(const std::string &site,
+                                  const PhOnlineAssetQuery &query) {
+    std::string error;
+    const auto page = server().search(site, query, {}, error);
+    EXPECT_FALSE(page.assets.empty()) << error;
+    if (page.assets.empty())
+      return nullptr;
+    const PhOnlineAsset &asset = page.assets.front();
+    EXPECT_NE(server().picture(site, asset, {}), "") << asset.picture;
+    const auto all = server().variants(site, asset, {}, error);
+    EXPECT_FALSE(all.empty()) << error;
+    if (all.empty())
+      return nullptr;
+    const auto download =
+        server().download(site, asset, all.front(), {}, {}, error);
+    EXPECT_NE(download, nullptr) << error;
+    if (!download)
+      return nullptr;
+    const std::string path = server().bring(*download, error);
+    EXPECT_NE(path, "") << error;
+    EXPECT_EQ(server().findBrought(asset, all.front()), path);
+    const auto resource =
+        engine().getSubsystem<PhAssetServer>().openAsset(path);
+    EXPECT_NE(resource, nullptr) << path;
+    if (resource)
+      EXPECT_TRUE(resource->waitLoaded(std::chrono::seconds(30))) << path;
+    return resource;
+  }
+  void addOneOfEach(const std::string &site) {
+    EXPECT_NE(add(site, {.kind = PhOnlineAssetKind::Model, .limit = 1}),
+              nullptr);
+    EXPECT_NE(add(site, {.kind = PhOnlineAssetKind::Environment, .limit = 1}),
+              nullptr);
+    const auto material = std::dynamic_pointer_cast<PhPbrMaterial3dResource>(
+        add(site, {.kind = PhOnlineAssetKind::Material, .limit = 1}));
+    ASSERT_NE(material, nullptr);
+    EXPECT_TRUE(material->baseColorMap());
+    EXPECT_TRUE(material->normalMap());
+    EXPECT_TRUE(material->metalnessRoughnessMap());
+  }
+
+  std::string agent;
+  std::filesystem::path top;
+};
+
+TEST_F(PhantomOnlineAssetsLiveTest, PolyHavenGivesAssetsThatOpen) {
+  server().addSource(
+      std::make_shared<PhPolyHaven>("https://api.polyhaven.com", agent));
+  addOneOfEach(PhPolyHaven::kName);
+  server().removeSource(PhPolyHaven::kName);
+}
+
+TEST_F(PhantomOnlineAssetsLiveTest, AmbientCgGivesAssetsThatOpen) {
+  server().addSource(
+      std::make_shared<PhAmbientCg>("https://ambientcg.com", agent));
+  addOneOfEach(PhAmbientCg::kName);
+  const auto fence = std::dynamic_pointer_cast<PhPbrMaterial3dResource>(
+      add(PhAmbientCg::kName,
+          {.words = "metal walkway", .kind = PhOnlineAssetKind::Material}));
+  ASSERT_NE(fence, nullptr);
+  EXPECT_FLOAT_EQ(fence->alphaCutoff(), 0.5f);
+  server().removeSource(PhAmbientCg::kName);
 }
 
 } // namespace

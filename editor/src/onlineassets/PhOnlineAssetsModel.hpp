@@ -6,6 +6,7 @@
 #include <QAbstractListModel>
 #include <QString>
 #include <QStringList>
+#include <QTimer>
 #include <QVariantList>
 #include <QVariantMap>
 #include <cstdint>
@@ -140,6 +141,8 @@ private:
   int _total = 0;
   std::vector<Row> _rows;
   bool _isUp = false; // the panel has been seen
+  // Asks once the typing pauses: some sites are asked anew for each search.
+  QTimer _typing;
   // What comes back for an older question is not shown.
   uint64_t _question = 0;
 

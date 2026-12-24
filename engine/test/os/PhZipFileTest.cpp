@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
 
 #include <gtest/gtest.h>
@@ -59,6 +60,31 @@ TEST_F(PhZipFileTest, AFileIsReadOutOfIt) {
   EXPECT_EQ(phReadFromZip(path(), "first.txt", 100000), "one");
   EXPECT_FALSE(phReadFromZip(path(), "description.xml", 99999)) << "too large";
   EXPECT_FALSE(phReadFromZip(path(), "other.xml", 100000));
+}
+
+TEST_F(PhZipFileTest, ItIsListedAndUnpackedToFiles) {
+  const std::string text = std::string(100000, 'x') + "end";
+  write(zipOf("maps/Color.txt", text));
+  const auto entries = phListZip(path());
+  ASSERT_TRUE(entries);
+  ASSERT_EQ(entries->size(), 2u);
+  EXPECT_EQ((*entries)[0].name, "first.txt");
+  EXPECT_EQ((*entries)[1].name, "maps/Color.txt");
+  EXPECT_EQ((*entries)[1].size, text.size());
+
+  const fs::path target = PhFilePath::fromUtf8(path()).parent_path() / "new" /
+                          PhFilePath::fromUtf8("色.txt");
+  EXPECT_FALSE(
+      phExtractFromZip(path(), "maps/color.txt", PhFilePath::toUtf8(target)));
+  EXPECT_FALSE(fs::exists(target));
+  ASSERT_TRUE(
+      phExtractFromZip(path(), "maps/Color.txt", PhFilePath::toUtf8(target)));
+  std::ifstream in(target, std::ios::binary);
+  EXPECT_EQ(std::string(std::istreambuf_iterator<char>(in), {}), text);
+
+  write("no archive");
+  EXPECT_FALSE(phListZip(path()));
+  EXPECT_FALSE(phExtractFromZip(path(), "a", PhFilePath::toUtf8(target)));
 }
 
 TEST_F(PhZipFileTest, WhatIsNoneGivesNothing) {

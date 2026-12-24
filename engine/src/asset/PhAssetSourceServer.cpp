@@ -3,6 +3,7 @@
 #include "PhEngine.hpp"
 #include "asset/PhAssetServer.hpp"
 #include "asset/PhAssetTypeDesc.hpp"
+#include "asset/PhOnlineAssetFiles.hpp"
 #include "core/PhString.hpp"
 #include "network/PhIpAddress.hpp"
 #include "network/PhTls.hpp"
@@ -50,17 +51,6 @@ std::string fileName(const std::string &name) {
   while (!out.empty() && (out.back() == '.' || out.back() == ' '))
     out.pop_back();
   return out.empty() ? "Asset" : out;
-}
-
-// Whether a path a site gave stays in the folder it is for.
-bool staysInside(const std::string &path) {
-  if (path.empty() || path.find_first_of(":\\") != std::string::npos ||
-      path.front() == '/' || path.back() == '/')
-    return false;
-  return std::ranges::none_of(
-      PhString::split(path, '/', true), [](std::string_view part) {
-        return part.empty() || part == "." || part == "..";
-      });
 }
 
 // Over a connection nobody on the way can change; to this machine there is no
@@ -194,6 +184,7 @@ struct PhAssetSourceServer::Impl {
 
     explicit operator bool() const { return _entry != nullptr; }
     PhAssetSource *operator->() const { return _entry->source.get(); }
+    const PhAssetSource &operator*() const { return *_entry->source; }
     std::stop_token stop() const { return _stop.get_token(); }
 
   private:
@@ -353,7 +344,7 @@ std::shared_ptr<const PhOnlineAssetDownload> PhAssetSourceServer::download(
   }
   std::set<std::string> paths;
   for (const PhOnlineAssetFile &file : variant.files)
-    if (!staysInside(file.path) ||
+    if (!phStaysInside(file.path) ||
         !paths.insert(PhString::toLower(file.path)).second) {
       error = std::format("{} names a file that cannot be written: {}", source,
                           file.path);
@@ -369,14 +360,17 @@ std::shared_ptr<const PhOnlineAssetDownload> PhAssetSourceServer::download(
                           std::format("{}-{}", std::random_device{}(), ++next) /
                           PhFilePath::fromUtf8(fileName(asset.name));
   // Made first: whatever happens next, it takes its files along.
-  auto download = std::make_shared<const PhOnlineAssetDownload>(asset, variant,
-                                                                textOf(folder));
+  auto download =
+      std::make_shared<PhOnlineAssetDownload>(asset, variant, textOf(folder));
+  const fs::path archives = PhFilePath::fromUtf8(textOf(folder) + "-archives");
   const int64_t total = variant.size();
   int64_t before = 0;
   for (const PhOnlineAssetFile &file : variant.files) {
     int64_t length = 0;
     if (!fetch(
-            file.url, use->headers(), folder / PhFilePath::fromUtf8(file.path),
+            file.url, use->headers(),
+            (file.isArchive ? archives : folder) /
+                PhFilePath::fromUtf8(file.path),
             file.size, kMostFile, file.md5, use.stop(),
             [&](int64_t received) {
               length = received;
@@ -387,6 +381,10 @@ std::shared_ptr<const PhOnlineAssetDownload> PhAssetSourceServer::download(
       return nullptr;
     before += length;
   }
+  if (!phUnpackArchives(*use, archives, folder, use.stop(), download->_variant,
+                        error) ||
+      !phCombineMaps(folder, download->_variant, error))
+    return nullptr;
   return download;
 }
 
@@ -485,8 +483,14 @@ std::string PhAssetSourceServer::bring(const PhOnlineAssetDownload &download,
       material->setEmissionColorMap(texture);
       material->setEmissionLuminance(1.0f);
       break;
+    case PhOnlineAssetMap::Roughness:
+    case PhOnlineAssetMap::Metalness:
+    case PhOnlineAssetMap::Opacity:
+      break; // made into others by download()
     }
   }
+  if (variant.isCutOut)
+    material->setAlphaCutoff(0.5f);
   if (!assets->saveInstanceAsset(path) || !assets->setOrigin(path, origin)) {
     error = std::format("{} cannot be written.", path);
     return {};

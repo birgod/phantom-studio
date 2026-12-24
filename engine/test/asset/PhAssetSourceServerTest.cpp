@@ -17,12 +17,14 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <memory>
 #include <string>
 #include <thread>
 
 #include <gtest/gtest.h>
+#include <miniz.h>
 
 namespace fs = std::filesystem;
 
@@ -58,6 +60,12 @@ public:
     return true;
   }
 
+  void unpacked(PhOnlineAssetVariant &variant) const override {
+    if (sorts)
+      sorts(variant);
+  }
+
+  std::function<void(PhOnlineAssetVariant &)> sorts;
   std::atomic<bool> waits{false};
   std::atomic<bool> isSearching{false};
 };
@@ -132,6 +140,34 @@ protected:
     EXPECT_TRUE(PhWriteImage(text(file), *image)) << type;
     return {path, url(file.filename().string()),
             static_cast<int64_t>(fs::file_size(file)), ""};
+  }
+  static std::string bytesOf(const fs::path &file) {
+    std::ifstream in(file, std::ios::binary);
+    return {std::istreambuf_iterator<char>(in), {}};
+  }
+  std::string png(int width, const PhColor &color) {
+    const fs::path file = top / "one.png";
+    EXPECT_TRUE(
+        PhWriteImage(text(file), *PhImage::createSolid(width, width, color)));
+    return bytesOf(file);
+  }
+  PhOnlineAssetFile
+  offerZip(const std::string &path,
+           const std::vector<std::pair<std::string, std::string>> &files) {
+    mz_zip_archive zip{};
+    mz_zip_writer_init_heap(&zip, 0, 0);
+    for (const auto &[name, content] : files)
+      mz_zip_writer_add_mem(&zip, name.c_str(), content.data(), content.size(),
+                            MZ_NO_COMPRESSION);
+    void *made = nullptr;
+    size_t size = 0;
+    mz_zip_writer_finalize_heap_archive(&zip, &made, &size);
+    PhOnlineAssetFile file =
+        offer(path, std::string(static_cast<const char *>(made), size));
+    file.isArchive = true;
+    mz_free(made);
+    mz_zip_writer_end(&zip);
+    return file;
   }
   std::string url(const std::string &name) {
     return "http://127.0.0.1:" + std::to_string(web.port()) + "/" + name;
@@ -307,6 +343,116 @@ TEST_F(PhAssetSourceServerTest, AFileThatIsNotWhatItShouldBeIsRefused) {
   ASSERT_NE(download, nullptr) << error;
   EXPECT_EQ(received, 5);
   EXPECT_EQ(downloadsLeft(), 1u);
+}
+
+TEST_F(PhAssetSourceServerTest, AnArchiveGivesWhatIsWantedOfIt) {
+  // As a site may have it: more than is wanted, maps one by one, and a path
+  // that leads out of the folder.
+  const auto what = asset(PhOnlineAssetKind::Material, "Fence");
+  const PhOnlineAssetVariant variant{
+      "1k",
+      {offerZip("Fence.zip",
+                {{"maps/", ""},
+                 {"maps/F_Color.png", png(4, PhColor(1.0f, 0.0f, 0.0f))},
+                 {"maps/F_Roughness.png", png(4, PhColor(0.4f, 0.4f, 0.4f))},
+                 {"maps/F_Metalness.png", png(2, PhColor(0.8f, 0.8f, 0.8f))},
+                 {"maps/F_Opacity.png", png(4, PhColor(0.2f, 0.2f, 0.2f))},
+                 {"../evil.png", "evil"},
+                 {"F.blend", "a scene"}})},
+      "",
+      {}};
+  std::vector<std::string> seen;
+  site->sorts = [&](PhOnlineAssetVariant &inside) {
+    for (const PhOnlineAssetFile &file : inside.files)
+      seen.push_back(file.path);
+    std::erase_if(inside.files, [](const PhOnlineAssetFile &file) {
+      return file.path == "F.blend";
+    });
+    inside.maps = {{PhOnlineAssetMap::BaseColor, "maps/F_Color.png"},
+                   {PhOnlineAssetMap::Roughness, "maps/F_Roughness.png"},
+                   {PhOnlineAssetMap::Metalness, "maps/F_Metalness.png"},
+                   {PhOnlineAssetMap::Opacity, "maps/F_Opacity.png"}};
+  };
+  const std::string path = add(what, variant);
+  EXPECT_EQ(seen, (std::vector<std::string>{"maps/F_Color.png",
+                                            "maps/F_Roughness.png",
+                                            "maps/F_Metalness.png",
+                                            "maps/F_Opacity.png", "F.blend"}));
+  EXPECT_EQ(downloadsLeft(), 0u);
+
+  const fs::path folder = PhFilePath::resolve(path).parent_path();
+  std::vector<std::string> pictures;
+  for (const auto &entry : fs::recursive_directory_iterator(folder))
+    if (entry.is_regular_file() && entry.path().extension() == ".png")
+      pictures.push_back(entry.path().filename().string());
+  std::ranges::sort(pictures);
+  EXPECT_EQ(pictures, (std::vector<std::string>{"F_ColorOpacity.png",
+                                                "F_MetalnessRoughness.png"}));
+  PhImage image;
+  ASSERT_TRUE(
+      PhReadImage(text(folder / "maps" / "F_MetalnessRoughness.png"), image));
+  EXPECT_EQ(image.width(), 4);
+  EXPECT_NEAR(image.getPixel(3, 3).g, 0.4f, 0.01f);
+  EXPECT_NEAR(image.getPixel(3, 3).b, 0.8f, 0.01f);
+  ASSERT_TRUE(PhReadImage(text(folder / "maps" / "F_ColorOpacity.png"), image));
+  EXPECT_NEAR(image.getPixel(0, 3).r, 1.0f, 0.01f);
+  EXPECT_NEAR(image.getPixel(0, 3).a, 0.2f, 0.01f);
+  const auto material = std::dynamic_pointer_cast<PhPbrMaterial3dResource>(
+      assets().openAsset(path));
+  ASSERT_NE(material, nullptr);
+  EXPECT_TRUE(material->baseColorMap());
+  EXPECT_TRUE(material->metalnessRoughnessMap());
+  EXPECT_FLOAT_EQ(material->alphaCutoff(), 0.5f);
+}
+
+TEST_F(PhAssetSourceServerTest, AnEnvironmentOutOfAnArchiveIsOneFile) {
+  const auto what = asset(PhOnlineAssetKind::Environment, "Sky");
+  const PhOnlineAssetVariant variant{
+      "1k",
+      {offerZip("Sky.zip",
+                {{"readme.txt", "hello"},
+                 {"Sky_HDR.png", png(4, PhColor(1.0f, 1.0f, 1.0f))}})},
+      "Sky_HDR.png",
+      {}};
+  site->sorts = [](PhOnlineAssetVariant &inside) {
+    inside.files.erase(inside.files.begin());
+  };
+  const std::string path = add(what, variant);
+  EXPECT_EQ(PhFilePath::shorten(path), "assets://Online Assets/Sky_HDR.asset");
+  EXPECT_EQ(PhFilePath::shorten(server().findBrought(what, variant)),
+            PhFilePath::shorten(path));
+}
+
+TEST_F(PhAssetSourceServerTest, AnArchiveThatIsBrokenOrUselessIsRefused) {
+  const auto what = asset(PhOnlineAssetKind::Material, "Fence");
+  const auto why = [&](const PhOnlineAssetFile &file) {
+    std::string error;
+    EXPECT_EQ(
+        server().download("Site", what, {"1k", {file}, "", {}}, {}, {}, error),
+        nullptr);
+    EXPECT_EQ(downloadsLeft(), 0u);
+    return error;
+  };
+  PhOnlineAssetFile file = offer("none.zip", "hello");
+  file.isArchive = true;
+  EXPECT_NE(why(file).find("no archive"), std::string::npos);
+
+  file = offerZip("wrong.zip", {{"a.png", "hello, this is all there is"}});
+  std::string bytes = bytesOf(top / "web" / "wrong.zip");
+  bytes[bytes.find("hello")] = 'j';
+  file = offer("wrong.zip", bytes);
+  file.isArchive = true;
+  EXPECT_NE(why(file).find("cannot be unpacked"), std::string::npos);
+
+  file = offerZip("useless.zip", {{"a.txt", "hello"}});
+  site->sorts = [](PhOnlineAssetVariant &inside) { inside.files.clear(); };
+  EXPECT_NE(why(file).find("nothing in it"), std::string::npos);
+
+  file = offerZip("map.zip", {{"a.png", "hello"}});
+  site->sorts = [](PhOnlineAssetVariant &inside) {
+    inside.maps = {{PhOnlineAssetMap::Roughness, "a.png"}};
+  };
+  EXPECT_NE(why(file).find("no picture"), std::string::npos);
 }
 
 TEST_F(PhAssetSourceServerTest, APictureIsFetchedOnce) {

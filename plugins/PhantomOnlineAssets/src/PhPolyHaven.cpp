@@ -2,8 +2,8 @@
 
 #include <core/PhLog.hpp>
 #include <core/PhString.hpp>
-#include <core/PhVersion.hpp>
 #include <network/PhUrl.hpp>
+#include "PhSiteApi.hpp"
 
 #include <algorithm>
 #include <array>
@@ -27,15 +27,6 @@ std::optional<PhOnlineAssetKind> kindOf(int64_t type) {
   default:
     return std::nullopt;
   }
-}
-
-std::vector<std::string> textsOf(const PhArchive &list) {
-  std::vector<std::string> texts;
-  if (list.isArray())
-    for (const PhArchive &each : list.elements())
-      if (each.isString())
-        texts.push_back(each.asString());
-  return texts;
 }
 
 // The pictures are offered as WebP, which not everything that shows them
@@ -72,9 +63,7 @@ const PhArchive *formatOf(const PhArchive &size,
 
 PhPolyHaven::PhPolyHaven(std::string api, std::string userAgent,
                          std::chrono::seconds listAge)
-    : _api(std::move(api)),
-      _userAgent(userAgent.empty() ? "PhantomStudio/" + PhVersion::version()
-                                   : std::move(userAgent)),
+    : _api(std::move(api)), _userAgent(phSiteUserAgent(userAgent)),
       _listAge(listAge) {}
 
 std::vector<PhOnlineAssetKind> PhPolyHaven::kinds() const {
@@ -86,36 +75,12 @@ PhHttpClient::Headers PhPolyHaven::headers() const {
   return {{"User-Agent", _userAgent}};
 }
 
-bool PhPolyHaven::ask(const std::string &path, std::stop_token stop,
-                      PhArchive &answer, std::string &error) const {
-  PhHttpClient client(_api);
-  client.setConnectionTimeout(15);
-  client.setReadTimeout(60);
-  client.setRetryPolicy({.retries = 2});
-  client.setStopToken(std::move(stop));
-  const PhHttpClient::Response response = client.get(path, headers());
-  if (!response.ok()) {
-    error = client.cancelled() ? "stopped"
-            : response.status == 0
-                ? std::format("cannot reach {}: {}", _api, response.error)
-                : std::format("{}{} answered {}", _api, path, response.status);
-    return false;
-  }
-  bool isJson = false;
-  answer = PhArchive::fromJson(response.body, &isJson);
-  if (!isJson || !answer.isObject()) {
-    error = std::format("{}{} did not answer as it should", _api, path);
-    return false;
-  }
-  return true;
-}
-
 bool PhPolyHaven::readList(std::stop_token stop, std::string &error) {
   const auto now = std::chrono::steady_clock::now();
   if (!_list.empty() && now - _readAt < _listAge)
     return true;
   PhArchive answer;
-  if (!ask("/assets", std::move(stop), answer, error)) {
+  if (!phAskSite(_api, "/assets", headers(), std::move(stop), answer, error)) {
     if (_list.empty() || error == "stopped")
       return false;
     // An old list is better than none.
@@ -135,7 +100,7 @@ bool PhPolyHaven::readList(std::stop_token stop, std::string &error) {
     asset.name = said.value("name", id.c_str());
     asset.kind = *kind;
     asset.description = said.value("description", "");
-    asset.tags = textsOf(said["tags"]);
+    asset.tags = phTextsOf(said["tags"]);
     asset.picture = asPng(said.value("thumbnail_url", ""));
     asset.origin.provider = kName;
     asset.origin.id = id;
@@ -150,7 +115,7 @@ bool PhPolyHaven::readList(std::stop_token stop, std::string &error) {
     each.text = asset.name + "\n" + said.value("category", "");
     for (const std::string &tag : asset.tags)
       each.text += "\n" + tag;
-    for (const std::string &category : textsOf(said["categories"]))
+    for (const std::string &category : phTextsOf(said["categories"]))
       each.text += "\n" + category;
     each.text = PhString::toLower(each.text);
     each.downloads = said.value<int64_t>("download_count", 0);
@@ -197,7 +162,8 @@ bool PhPolyHaven::variants(const PhOnlineAsset &asset, std::stop_token stop,
                            std::vector<PhOnlineAssetVariant> &variants,
                            std::string &error) {
   PhArchive files;
-  if (!ask("/files/" + phUrlEncode(asset.id), std::move(stop), files, error))
+  if (!phAskSite(_api, "/files/" + phUrlEncode(asset.id), headers(),
+                 std::move(stop), files, error))
     return false;
 
   switch (asset.kind) {

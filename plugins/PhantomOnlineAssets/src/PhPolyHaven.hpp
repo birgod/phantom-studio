@@ -1,7 +1,6 @@
 #pragma once
 
 #include <asset/PhAssetSource.hpp>
-#include <serialization/PhArchive.hpp>
 
 #include <chrono>
 #include <cstdint>
@@ -45,8 +44,6 @@ private:
     int64_t downloads = 0;
   };
 
-  bool ask(const std::string &path, std::stop_token stop, PhArchive &answer,
-           std::string &error) const;
   // Under _mutex.
   bool readList(std::stop_token stop, std::string &error);
 

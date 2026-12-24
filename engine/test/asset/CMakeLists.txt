@@ -24,7 +24,8 @@ ph_gtest_discover_tests(PhAssetServerTest)
 
 add_executable(PhAssetSourceServerTest ${CMAKE_CURRENT_SOURCE_DIR}/PhAssetSourceServerTest.cpp)
 
-target_link_libraries(PhAssetSourceServerTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+# miniz writes the archives of its site.
+target_link_libraries(PhAssetSourceServerTest PRIVATE PhEngine miniz::miniz GTest::gtest GTest::gtest_main)
 
 set_target_properties(PhAssetSourceServerTest PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"

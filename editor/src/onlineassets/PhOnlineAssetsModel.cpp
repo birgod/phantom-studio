@@ -21,6 +21,7 @@ namespace {
 
 // How many pictures are fetched side by side.
 constexpr int kPictureLines = 4;
+constexpr int kTypingPauseMs = 300;
 
 PhAssetSourceServer *server() {
   return PhEditor::engine().findSubsystem<PhAssetSourceServer>();
@@ -74,6 +75,9 @@ PhOnlineAssetsModel::PhOnlineAssetsModel(QObject *parent)
       _downloading(std::make_unique<PhWorkLine>()) {
   for (int i = 0; i < kPictureLines; ++i)
     _picturing.push_back(std::make_unique<PhWorkLine>());
+  _typing.setSingleShot(true);
+  _typing.setInterval(kTypingPauseMs);
+  connect(&_typing, &QTimer::timeout, this, &PhOnlineAssetsModel::refresh);
   // Told on the main thread, which is this one: a project's plugins come and go
   // with it.
   if (auto *sources = server())
@@ -181,7 +185,11 @@ void PhOnlineAssetsModel::setSearch(const QString &words) {
     return;
   _search = words;
   emit queryChanged();
-  refresh();
+  if (!_isUp || _source.isEmpty())
+    return;
+  ++_question;
+  setState(QStringLiteral("searching"));
+  _typing.start();
 }
 
 void PhOnlineAssetsModel::follow(QWidget *widget) {
@@ -207,6 +215,7 @@ void PhOnlineAssetsModel::setState(const QString &state, const QString &error) {
 }
 
 void PhOnlineAssetsModel::refresh() {
+  _typing.stop();
   if (_source.isEmpty()) {
     // The source went, and what it offered with it.
     ++_question;

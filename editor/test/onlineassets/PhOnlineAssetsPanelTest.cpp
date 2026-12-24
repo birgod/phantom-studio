@@ -262,8 +262,13 @@ TEST_F(PhOnlineAssetsPanelTest, ItAsksOnceItIsUpAndFollowsItsSources) {
   model->setKind("Model");
   ASSERT_TRUE(ready());
   EXPECT_EQ(model->rowCount(), 3);
-  model->setSearch("nothing");
+  // Typed letter by letter, it is asked for once.
+  const int before = site->searches;
+  for (const char *typed : {"n", "no", "nothing"})
+    model->setSearch(typed);
+  EXPECT_EQ(model->state(), "searching");
   ASSERT_TRUE(ready());
+  EXPECT_EQ(site->searches, before + 1);
   EXPECT_EQ(model->rowCount(), 0);
 
   sources().removeSource("Site");
