@@ -18,6 +18,7 @@
 namespace {
 
 constexpr int64_t kColumns = 8;
+constexpr int64_t kCornerColumns = 3;
 
 // The mask's bright part at the picture's size: where to look.
 cv::Mat maskOf(const std::shared_ptr<PhImage> &mask, int cols, int rows) {
@@ -48,6 +49,7 @@ struct PhCvBlobsNode::Impl {
   float maxArea = 0.0f;
   float minRoundness = 0.0f;
   int maxBlobs = 64;
+  float outlineTolerance = 1.0f;
 };
 
 PhCvBlobsNode::PhCvBlobsNode() : _impl(std::make_unique<Impl>()) {
@@ -61,6 +63,7 @@ PhCvBlobsNode::PhCvBlobsNode() : _impl(std::make_unique<Impl>()) {
   addOutput("binary", "image");
   addOutput("center", "vec2");
   addOutput("radius", "number");
+  addOutput("outlines", "tensor");
 }
 
 PhCvBlobsNode::~PhCvBlobsNode() = default;
@@ -88,6 +91,8 @@ PH_BLOB_FIELD(float, minRoundness, setMinRoundness, minRoundness,
               "minRoundness", std::clamp(value, 0.0f, 1.0f))
 PH_BLOB_FIELD(int, maxBlobs, setMaxBlobs, maxBlobs, "maxBlobs",
               std::clamp(value, 1, 10000))
+PH_BLOB_FIELD(float, outlineTolerance, setOutlineTolerance, outlineTolerance,
+              "outlineTolerance", std::max(value, 0.0f))
 #undef PH_BLOB_FIELD
 
 void PhCvBlobsNode::process() {
@@ -101,6 +106,7 @@ void PhCvBlobsNode::process() {
     findOutput("binary")->setValue(PhVariant());
     findOutput("center")->setValue(PhVariant());
     findOutput("radius")->setValue(0.0);
+    findOutput("outlines")->setValue(PhVariant());
     return;
   }
   cv::Mat mat = PhCv::toMat(*gray).clone();
@@ -164,6 +170,17 @@ void PhCvBlobsNode::process() {
                  static_cast<float>(blob.box.height), blob.centre.x,
                  blob.centre.y, static_cast<float>(blob.area), blob.radius});
 
+  std::vector<float> corners;
+  for (size_t i = 0; i < blobs.size(); ++i) {
+    std::vector<cv::Point> outline = outlines[blobs[i].outline];
+    if (_impl->outlineTolerance > 0.0f)
+      cv::approxPolyDP(outline, outline, _impl->outlineTolerance, true);
+    for (const cv::Point &corner : outline)
+      corners.insert(corners.end(),
+                     {static_cast<float>(i), static_cast<float>(corner.x),
+                      static_cast<float>(corner.y)});
+  }
+
   auto shown = PhImageOps::convert(*picture, PhPixelFormat::RGBA8);
   if (shown) {
     const PhImagePainter paint{shown->data(), shown->width(), shown->height()};
@@ -197,6 +214,13 @@ void PhCvBlobsNode::process() {
             : PhVariant());
   findOutput("radius")->setValue(
       count ? static_cast<double>(blobs.front().radius) : 0.0);
+  const auto cornerCount =
+      static_cast<int64_t>(corners.size()) / kCornerColumns;
+  findOutput("outlines")
+      ->setValue(cornerCount
+                     ? PhVariant(PhTensor::fromFloats(
+                           {cornerCount, kCornerColumns}, corners.data()))
+                     : PhVariant());
 }
 
 PH_REGISTRATION {
@@ -245,5 +269,11 @@ PH_REGISTRATION {
       .property("maxBlobs", &PhCvBlobsNode::maxBlobs,
                 &PhCvBlobsNode::setMaxBlobs)
       .meta(PhMeta::Min, 1)
-      .meta(PhMeta::Description, "The most to give, the largest first.");
+      .meta(PhMeta::Description, "The most to give, the largest first.")
+      .property("outlineTolerance", &PhCvBlobsNode::outlineTolerance,
+                &PhCvBlobsNode::setOutlineTolerance)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Description,
+            "How far off the outlines may be, in pixels, for having fewer "
+            "corners. 0: as they were found.");
 }

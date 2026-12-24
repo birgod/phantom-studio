@@ -392,6 +392,48 @@ TEST(PhCvBlobsNode, TheMaskSaysWhereToLookAndDarkCanBeFound) {
   EXPECT_NEAR(rows->floatData()[4], 100.0f, 0.6f);
 }
 
+TEST(PhCvBlobsNode, GivesTheOutlineOfEach) {
+  // A bright square and, smaller, a triangle's worth of steps.
+  auto picture = discs({});
+  for (int y = 40; y < 100; ++y)
+    for (int x = 50; x < 130; ++x)
+      picture->data()[static_cast<size_t>(y) * 320 + x] = 230;
+  for (int y = 0; y < 40; ++y)
+    for (int x = 0; x <= y; ++x)
+      picture->data()[static_cast<size_t>(y + 150) * 320 + x + 200] = 230;
+  PhCvBlobsNode node;
+  node.findInput("image")->setValue(PhVariant(picture));
+  node.process();
+  auto corners = node.findOutput("outlines")->value().getAs<PhTensor>();
+  ASSERT_TRUE(corners);
+  ASSERT_EQ(corners->dim(1), 3);
+  ASSERT_EQ(corners->dim(0), 7) << "four of the square, three of the triangle";
+  const float *c = corners->floatData();
+  for (int i = 0; i < 4; ++i) {
+    EXPECT_EQ(c[i * 3], 0.0f) << "the larger is the first row of blobs";
+    EXPECT_TRUE(c[i * 3 + 1] == 50.0f || c[i * 3 + 1] == 129.0f);
+    EXPECT_TRUE(c[i * 3 + 2] == 40.0f || c[i * 3 + 2] == 99.0f);
+  }
+  for (int i = 4; i < 7; ++i)
+    EXPECT_EQ(c[i * 3], 1.0f);
+
+  // As it was found, the slope is a stair.
+  node.setOutlineTolerance(0.0f);
+  node.findInput("image")->setValue(PhVariant(discs({{100, 100, 30}})));
+  node.process();
+  const auto exact = node.findOutput("outlines")->value().getAs<PhTensor>();
+  ASSERT_TRUE(exact);
+  node.setOutlineTolerance(2.0f);
+  node.process();
+  const auto coarse = node.findOutput("outlines")->value().getAs<PhTensor>();
+  ASSERT_TRUE(coarse);
+  EXPECT_LT(coarse->dim(0), exact->dim(0));
+
+  node.findInput("image")->setValue(PhVariant(discs({})));
+  node.process();
+  EXPECT_FALSE(node.findOutput("outlines")->value().getAs<PhTensor>());
+}
+
 TEST(PhCvBlobsNode, TrackObjectsFollowsTheBlobs) {
   PhCvBlobsNode blobs;
   PhTrackObjectsNode track;

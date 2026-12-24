@@ -1,5 +1,6 @@
 add_executable(PhantomOpenCVTest
     ${CMAKE_CURRENT_SOURCE_DIR}/PhantomOpenCVTest.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/PhCvBackgroundTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PhCvCalibrationTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PhCvCameraRigTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PhCvFacesTest.cpp
@@ -11,6 +12,7 @@ add_executable(PhantomOpenCVTest
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhCvCalibration.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhCvImage.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhCvSensor.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhCvBackgroundNode.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhCvBlobsNode.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhCvCannyNode.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhCvColorMaskNode.cpp
