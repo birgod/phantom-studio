@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/PhPlayPace.hpp"
 #include "core/PhRef.hpp"
 #include "reflection/PhApi.hpp"
 
@@ -111,6 +112,7 @@ public:
   bool loop() const;
   bool setAutoPlay(bool autoPlay);
   bool autoPlay() const;
+  bool setPace(const PhPlayPace &pace);
   bool setVolume(float volume);
   float volume() const;
   bool setMute(bool mute);

@@ -117,8 +117,6 @@ private:
 
   float sampleAt(int channel, double phase, int64_t first, int64_t end,
                  bool wraps) const {
-    const auto whole = static_cast<int64_t>(std::floor(phase));
-    const auto t = static_cast<float>(phase - static_cast<double>(whole));
     const float *samples = _clip->samples()->data();
     const int channels = _clip->channels();
     const auto at = [&](int64_t frame) {
@@ -128,18 +126,7 @@ private:
                  ? samples[frame * channels + channel]
                  : 0.0f;
     };
-    if (t == 0.0f)
-      return at(whole);
-    // Through four of them (Catmull-Rom), so that a slow or a fast clip is not
-    // dulled the way a straight line between two would.
-    const float a = at(whole - 1);
-    const float b = at(whole);
-    const float c = at(whole + 1);
-    const float d = at(whole + 2);
-    return b + 0.5f * t *
-                   (c - a +
-                    t * (2.0f * a - 5.0f * b + 4.0f * c - d +
-                         t * (3.0f * (b - c) + d - a)));
+    return phBetweenSamples(at, phase);
   }
 
   // Where a start that waits will begin; what went on until then is over.

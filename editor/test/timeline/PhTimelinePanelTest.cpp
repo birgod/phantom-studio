@@ -355,6 +355,53 @@ TEST_F(PhTimelinePanelTest, ItIsRuledInBarsAndBeatsOfATempo) {
   EXPECT_DOUBLE_EQ(number("tickOrigin"), 0.0);
 }
 
+TEST_F(PhTimelinePanelTest, AClipIsTrimmedByItsFrontEdge) {
+  auto *part = static_cast<PhTimelineComponent3d *>(
+      scene->createNode("Part")->createComponent("TimelineComponent3d"));
+  model.addTrack(static_cast<int>(PhTimelineTrackKind::Timeline), "Scenes");
+  model.addClip(1, 1.0, 4.0, QString::fromStdString(part->id()));
+  settle();
+  panel->setProperty("pxPerSec", 100.0);
+  settle();
+  const auto trimmed = [&] {
+    return timeline->timeline().tracks()[1].clips[0];
+  };
+  // The lanes are made anew by an edit, and put one below another by the next
+  // frame.
+  const auto isAt = [&](double start) {
+    const QPointF front = at(start, laneY(1));
+    return QTest::qWaitFor([&] {
+      const auto on = [&](auto &&self, QQuickItem *item) -> bool {
+        if (item->objectName() == "clipFront" && item->isVisible() &&
+            item->contains(item->mapFromScene(front)))
+          return true;
+        for (QQuickItem *child : item->childItems())
+          if (self(self, child))
+            return true;
+        return false;
+      };
+      return on(on, panel.get());
+    });
+  };
+  ASSERT_TRUE(isAt(1.01));
+  drag(at(1.01, laneY(1)), at(2.01, laneY(1)));
+  EXPECT_NEAR(trimmed().start, 2.0, 1e-6);
+  EXPECT_NEAR(trimmed().duration, 3.0, 1e-6);
+  EXPECT_NEAR(trimmed().from, 1.0, 1e-6);
+  EXPECT_TRUE(box("clipFrom")->isVisible());
+  ASSERT_TRUE(isAt(2.01));
+  // Out again, as far as what it plays goes.
+  drag(at(2.01, laneY(1)), at(0.31, laneY(1)));
+  EXPECT_NEAR(trimmed().start, 1.0, 1e-6);
+  EXPECT_NEAR(trimmed().from, 0.0, 1e-6);
+  // The last of the bar is still in the window.
+  QQuickItem *open = box("openTimeline");
+  EXPECT_LE(open->mapToScene({open->width(), 0}).x(), window.width());
+  panel->setProperty("selTrack", 0);
+  settle();
+  EXPECT_FALSE(box("clipFrom")->isVisible()) << "a marker";
+}
+
 TEST_F(PhTimelinePanelTest, WhatIsDraggedCatchesOnABeat) {
   model.deleteClip(0, 2);
   settle();

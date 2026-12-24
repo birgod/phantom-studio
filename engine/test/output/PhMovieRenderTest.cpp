@@ -13,6 +13,7 @@
 #include "output/PhMovieRenderServer.hpp"
 #include "resource/PhResourceServer.hpp"
 #include "resource/audio/PhAudioClipResource.hpp"
+#include "resource/media/PhMovieResource.hpp"
 #include "resource/particle/PhParticleResource.hpp"
 #include "resource/vector/PhLottieResource.hpp"
 #include "scene/3d/PhNode3d.hpp"
@@ -25,6 +26,7 @@
 #include "scene/composite/components/PhAudioPlayerLayerComponent.hpp"
 #include "scene/composite/components/PhCanvasLayerComponent.hpp"
 #include "scene/composite/components/PhLottieLayerComponent.hpp"
+#include "scene/composite/components/PhMediaPlayerLayerComponent.hpp"
 #include "scene/composite/components/PhParticleLayerComponent.hpp"
 #include "scene/composite/components/PhRendererLayerComponent.hpp"
 #include "scene/composite/components/PhSolidColorLayerComponent.hpp"
@@ -34,6 +36,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -324,6 +327,45 @@ TEST_F(PhMovieRenderTest, ASoundIsOnItsSample) {
   const PhDiagnostic result = phRenderMovie(settings);
   EXPECT_EQ(result.severity, PhSeverity::Ok) << result.message;
   EXPECT_NEAR(clickAt(), 0.5, 1.0 / 30.0);
+}
+
+// A movie that goes faster, rendered however long its frames take: all of its
+// sound is there, each sample from where the movie is by then.
+TEST_F(PhMovieRenderTest, AMovieAtAnotherSpeedIsInItsPlace) {
+  const int rate =
+      PhEngine::instance().getSubsystem<PhAudioServer>().sampleRate();
+  const auto file = phTestFile("ramp.mov");
+  // Every sample holds a quarter of its time.
+  const std::string make =
+      "ffmpeg -v error -y -f lavfi -i color=c=gray:s=64x64:r=30:d=3 "
+      "-f lavfi -i \"aevalsrc=0.25*t|0.25*t:s=" +
+      std::to_string(rate) + ":d=3\" -c:v mjpeg -c:a pcm_f32le -shortest \"" +
+      PhFilePath::toUtf8(file) + "\"";
+  if (std::system(make.c_str()) != 0)
+    GTEST_SKIP() << "ffmpeg is not available to make a test movie";
+  auto movie = std::make_shared<PhMovieResource>();
+  movie->setSourcePath(PhFilePath::toUtf8(file));
+  kept.push_back(movie);
+  auto player = std::make_shared<PhMediaPlayerLayerComponent>();
+  player->setSource(std::static_pointer_cast<PhResource>(movie));
+  player->setRate(2.0);
+  player->setKeepPitch(false);
+  canvasLayer->addComponent(player);
+  watcher->busy = 10ms;
+
+  const PhDiagnostic result = phRenderMovie(settings);
+  EXPECT_EQ(result.severity, PhSeverity::Ok) << result.message;
+  const Written &written = codec->written;
+  const auto frames = written.sound.size() / written.format.channels;
+  ASSERT_EQ(frames, size_t(rate));
+  size_t first = 0;
+  while (first < frames && written.sound[first * written.format.channels] == 0)
+    ++first;
+  EXPECT_LT(first, size_t(rate / 5));
+  for (size_t i = first + 200; i < frames; ++i)
+    ASSERT_NEAR(written.sound[i * written.format.channels],
+                0.25 * 2.0 * double(i - first) / rate, 2e-3)
+        << i - first;
 }
 
 TEST_F(PhMovieRenderTest, ATimelineWithinAnotherIsInItsPlace) {

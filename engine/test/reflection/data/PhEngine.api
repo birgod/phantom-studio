@@ -56,6 +56,7 @@ type Animation.TimelineClip
   property action: TimelineMarkerAction
   property animation: AnimationClip
   property duration: double
+  property from: double
   property jumpTo: string
   property reference: string
   property start: double
@@ -810,9 +811,15 @@ type Graph.AudioPlayerNode : GraphNode
   method quantizeOptions() -> string
   property bus: string
   property clip: Ref<AudioClipResource>
+  property keepPitch: bool
   property loop: bool
+  property loopEnd: double [s]
+  property loopLength: double [readonly] [transient]
+  property loopStart: double [s]
   property playOnStart: bool
   property quantize: string
+  property rate: double
+  property tempo: double [bpm]
   property volume: float
 type Graph.AudioSpectrumNode : GraphNode
   constructor()
@@ -4047,11 +4054,17 @@ type Resource.MediaTextureResource : TextureResource
   property autoPlay: bool
   property duration: double [readonly]
   property hasDeviceSource: bool [readonly]
+  property keepPitch: bool
   property loop: bool
+  property loopEnd: double [s]
+  property loopLength: double [readonly] [transient]
+  property loopStart: double [s]
   property mute: bool
   property playing: bool [transient]
+  property rate: double
   property sensor: string
   property source: Ref<Resource>
+  property tempo: double [bpm]
   property volume: float
 type Resource.Mesh3dResource : Resource
   constructor()
@@ -5688,10 +5701,16 @@ type Scene3d.AudioSourceComponent3d : Component3d
   property bus: string
   property clip: Ref<AudioClipResource>
   property duration: double [readonly]
+  property keepPitch: bool
   property loop: bool
+  property loopEnd: double [s]
+  property loopLength: double [readonly] [transient]
+  property loopStart: double [s]
   property mute: bool
   property playOnStart: bool
   property playing: bool
+  property rate: double
+  property tempo: double [bpm]
   property volume: float
 type Scene3d.BloomComponent3d : PostEffect3d
   constructor()
@@ -6143,12 +6162,18 @@ type Scene3d.MediaPlayerComponent3d : Component3d
   property duration: double [readonly]
   property hasDeviceSource: bool [readonly]
   property hasPositionedSource: bool [readonly]
+  property keepPitch: bool
   property loop: bool
+  property loopEnd: double [s]
+  property loopLength: double [readonly] [transient]
+  property loopStart: double [s]
   property mute: bool
   property playOnStart: bool
   property playing: bool [transient]
+  property rate: double
   property sensor: string
   property source: Ref<Resource>
+  property tempo: double [bpm]
   property volume: float
 type Scene3d.MeshBooleanComponent3d : MeshModifierComponent3d
   constructor()
@@ -6727,6 +6752,7 @@ type Scene3d.TimelineComponent3d : Component3d
   property chaseOffset: string
   property chaseStatus: string [readonly] [transient]
   property chaseTolerance: double
+  property followsMusic: bool
   property lastMarker: string [readonly] [transient]
   property loop: bool
   property markerCount: long [readonly] [transient]
@@ -6806,10 +6832,16 @@ type SceneComposite.AudioPlayerLayerComponent : LayerComponent
   property bus: string
   property clip: Ref<AudioClipResource>
   property duration: double [readonly]
+  property keepPitch: bool
   property loop: bool
+  property loopEnd: double [s]
+  property loopLength: double [readonly] [transient]
+  property loopStart: double [s]
   property mute: bool
   property playOnStart: bool
   property playing: bool [transient]
+  property rate: double
+  property tempo: double [bpm]
   property volume: float
 type SceneComposite.BlendPadLayerComponent : ControlLayerComponent
   constructor()
@@ -7053,12 +7085,18 @@ type SceneComposite.MediaPlayerLayerComponent : LayerComponent
   property flipVertical: bool
   property hasDeviceSource: bool [readonly]
   property hasPositionedSource: bool [readonly]
+  property keepPitch: bool
   property loop: bool
+  property loopEnd: double [s]
+  property loopLength: double [readonly] [transient]
+  property loopStart: double [s]
   property mute: bool
   property playOnStart: bool
   property playing: bool
+  property rate: double
   property sensor: string
   property source: Ref<Resource>
+  property tempo: double [bpm]
   property volume: float
 type SceneComposite.MenuLayerComponent : ControlLayerComponent
   constructor()
@@ -7356,6 +7394,7 @@ type SceneComposite.TimelineLayerComponent : LayerComponent
   property chaseOffset: string
   property chaseStatus: string [readonly] [transient]
   property chaseTolerance: double
+  property followsMusic: bool
   property lastMarker: string [readonly] [transient]
   property loop: bool
   property markerCount: long [readonly] [transient]

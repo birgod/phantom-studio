@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/PhPlayPace.hpp"
 #include "core/PhRef.hpp"
 #include "core/PhTransportProvider.hpp"
 #include "graph/PhGraphNode.hpp"
@@ -15,10 +16,14 @@ class PhAudioClipResource;
 // Owns a PhAudioPlayer on the named bus. Unlike a scene player it waits for
 // its trigger by default.
 class PH_API PhAudioPlayerNode : public PhGraphNode,
-                                 public PhTransportProvider {
+                                 public PhTransportProvider,
+                                 public PhPaced {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
+
+  void onPaceChanged(const PhPlayPace &pace, const char *property) override;
+  const PhTransport *pacedPlayer() const override;
 
 public:
   PhAudioPlayerNode();

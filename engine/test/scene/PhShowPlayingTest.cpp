@@ -7,6 +7,7 @@
 #include "animation/PhTimeline.hpp"
 #include "asset/PhAssetServer.hpp"
 #include "audio/PhAudioClip.hpp"
+#include "audio/PhMusicalClock.hpp"
 #include "audio/device/PhAudioServer.hpp"
 #include "core/PhHostClock.hpp"
 #include "graph/PhGraph.hpp"
@@ -259,6 +260,41 @@ TEST_F(PhShowPlayingTest, AFollowersSceneDoesAsTheLeadersDoes) {
   other->publish(scene);
   EXPECT_TRUE(
       waitFor([&] { return stateHere() == PhScene::SceneState::Stopped; }));
+}
+
+// A sound that goes with the music, round a part of it: it does that here by
+// itself, and is only kept where the leader's is.
+TEST_F(PhShowPlayingTest, AFollowersSoundGoesWithTheMusicAsTheLeadersDoes) {
+  makeCanvas();
+  PhMusicalClock &music =
+      PhEngine::instance().getSubsystem<PhAudioServer>().music();
+  music.setTempo(130.0);
+  sound->setTempo(100.0);
+  sound->setLoop(true);
+  sound->setLoopStart(10.0);
+  sound->setLoopEnd(12.0);
+  joinAs(PhShowRole::Follower);
+  PhShowScene scene =
+      sceneOf("Canvas.asset", PhShowScene::State::Running, 20.0);
+  scene.heads = {headOf(*timeline, PhPlaybackState::Stopped, 0.0),
+                 headOf(*sound, PhPlaybackState::Playing, 11.0)};
+  scene.heads[1].rate = 1.3f;
+  scene.heads[1].loop = true;
+  other->publish(scene);
+  ASSERT_TRUE(waitFor([&] { return sound->isPlaying(); }));
+  goOn(1500ms);
+  double most = 0.0;
+  for (int i = 0; i < 100; ++i) {
+    goOn(10ms);
+    most = std::max(most, std::abs(std::remainder(off(scene).sound, 2.0)));
+    const double position = sound->transport()->position();
+    EXPECT_GE(position, 10.0);
+    EXPECT_LE(position, 12.0);
+  }
+  EXPECT_LT(most, 0.08);
+  EXPECT_EQ(sound->rate(), 1.0);
+  EXPECT_EQ(sound->transport()->rate(), 1.0) << "the tempo is what it goes by";
+  music.setTempo(120.0);
 }
 
 TEST_F(PhShowPlayingTest, WithoutItsLeaderItPlaysOn) {

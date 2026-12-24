@@ -2,6 +2,7 @@
 
 #include "audio/PhAudioPlayer.hpp"
 #include "core/PhObjectMeta.hpp"
+#include "core/PhPlayPaceRegistration.hpp"
 #include "graph/PhGraphMeta.hpp"
 #include "graph/PhGraphTransportControl.hpp"
 #include "reflection/PhReflection.hpp"
@@ -58,6 +59,16 @@ void PhAudioPlayerNode::setLoop(bool loop) {
   notifyPropertyChanged("loop");
 }
 
+void PhAudioPlayerNode::onPaceChanged(const PhPlayPace &pace,
+                                      const char *property) {
+  pace.applyTo(_impl->player);
+  notifyPropertyChanged(property);
+}
+
+const PhTransport *PhAudioPlayerNode::pacedPlayer() const {
+  return &_impl->player;
+}
+
 bool PhAudioPlayerNode::playOnStart() const { return _impl->playOnStart; }
 void PhAudioPlayerNode::setPlayOnStart(bool playOnStart) {
   if (_impl->playOnStart == playOnStart)
@@ -97,8 +108,8 @@ void PhAudioPlayerNode::process() {
 }
 
 PH_REGISTRATION {
-  PhType<PhAudioPlayerNode>("AudioPlayerNode")
-      .module("Graph")
+  PhType<PhAudioPlayerNode> type("AudioPlayerNode");
+  type.module("Graph")
       .constructor<>()
       .base<PhGraphNode>()
       .typeMeta(PhMeta::Category, "Audio")
@@ -111,8 +122,9 @@ PH_REGISTRATION {
             "The mix this is heard on. Empty is the master mix.")
       .property("volume", &PhAudioPlayerNode::volume,
                 &PhAudioPlayerNode::setVolume)
-      .property("loop", &PhAudioPlayerNode::loop, &PhAudioPlayerNode::setLoop)
-      .property("playOnStart", &PhAudioPlayerNode::playOnStart,
+      .property("loop", &PhAudioPlayerNode::loop, &PhAudioPlayerNode::setLoop);
+  phRegisterPace(type);
+  type.property("playOnStart", &PhAudioPlayerNode::playOnStart,
                 &PhAudioPlayerNode::setPlayOnStart)
       .method("quantizeOptions", &PhAudioPlayerNode::quantizeOptions)
       .property("quantize", &PhAudioPlayerNode::quantize,

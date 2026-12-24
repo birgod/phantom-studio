@@ -222,7 +222,8 @@ GridLayout {
             if ((prop.options ?? []).length > 0)
                 return intOptionsEditor
             return numberEditor
-        case "float": case "double": return numberEditor
+        case "float": case "double":
+            return pMeta.widget === "tempo" && !compact ? tempoEditor : numberEditor
         case "string":
             return stringWidgets[pMeta.widget] ?? stringEditor
         case "stringOptions":
@@ -520,6 +521,22 @@ GridLayout {
             decimals: pDecimals
             step: pMeta.step !== undefined ? pStep : (pType === "int" ? 1 : 0.01)
             min: pMin; max: pMax
+            syncKey: field.revisionKey; forceSyncKey: field.objectKey
+            value: Number(prop.value ?? 0)
+            mixed: field.pMixed
+            onCommit: v => field.doCommit(v)
+            onCommitRelative: e => field.doCommit(e)
+            onEditBegin: field.doEditBegin()
+            onEditEnd: field.doEditEnd()
+        } }
+
+    // Tempo opt-in via widget meta; its source is how long it plays.
+    Component { id: tempoEditor
+        PhTempoField {
+            decimals: pDecimals
+            step: pMeta.step !== undefined ? pStep : 1
+            min: pMin; max: pMax
+            length: Number(prop.widgetSource ?? 0)
             syncKey: field.revisionKey; forceSyncKey: field.objectKey
             value: Number(prop.value ?? 0)
             mixed: field.pMixed

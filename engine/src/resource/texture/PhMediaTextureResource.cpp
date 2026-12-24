@@ -3,6 +3,7 @@
 #include "core/PhImage.hpp"
 #include "core/PhImageOps.hpp"
 #include "core/PhObjectMeta.hpp"
+#include "core/PhPlayPaceRegistration.hpp"
 #include "media/PhMediaPlayback.hpp"
 #include "reflection/PhReflection.hpp"
 #include "video/PhVideoFrame.hpp"
@@ -82,6 +83,16 @@ void PhMediaTextureResource::setAutoPlay(bool autoPlay) {
 }
 bool PhMediaTextureResource::autoPlay() const {
   return _impl->playback.autoPlay();
+}
+
+void PhMediaTextureResource::onPaceChanged(const PhPlayPace &pace,
+                                           const char *property) {
+  _impl->playback.setPace(pace);
+  notifyPropertyChanged(property);
+}
+
+const PhTransport *PhMediaTextureResource::pacedPlayer() const {
+  return _impl->playback.transport();
 }
 
 void PhMediaTextureResource::setVolume(float volume) {
@@ -185,8 +196,8 @@ void PhMediaTextureResource::onDisable() {
 }
 
 PH_REGISTRATION {
-  PhType<PhMediaTextureResource>("MediaTextureResource")
-      .module("Resource")
+  PhType<PhMediaTextureResource> type("MediaTextureResource");
+  type.module("Resource")
       .constructor<>()
       .base<PhTextureResource>()
       .method("sourceOptions", &PhMediaTextureResource::sourceOptions)
@@ -211,8 +222,9 @@ PH_REGISTRATION {
             "Which of the device's sensors. Empty is the first with a "
             "picture.")
       .property("loop", &PhMediaTextureResource::loop,
-                &PhMediaTextureResource::setLoop)
-      .property("autoPlay", &PhMediaTextureResource::autoPlay,
+                &PhMediaTextureResource::setLoop);
+  phRegisterPace(type);
+  type.property("autoPlay", &PhMediaTextureResource::autoPlay,
                 &PhMediaTextureResource::setAutoPlay)
       .property("volume", &PhMediaTextureResource::volume,
                 &PhMediaTextureResource::setVolume)

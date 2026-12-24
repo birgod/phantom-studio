@@ -16,7 +16,7 @@ double PhTimelineClip::footprint() const {
 
 double PhTimelineClip::localTime(double time) const {
   const double scale = timeScale > 1e-9 ? timeScale : 1.0;
-  return (time - start) * scale;
+  return from + (time - start) * scale;
 }
 
 bool PhTimelineClip::activeAt(double time) const {
@@ -69,7 +69,8 @@ PhTimelineClip &PhTimelineTrack::clipToKeyAt(double time) {
         index = static_cast<int>(i);
     auto &first = clips[static_cast<size_t>(index)];
     const double earlier = first.start - time;
-    const double shift = first.localTime(first.start + earlier);
+    const double shift =
+        first.localTime(first.start + earlier) - first.localTime(first.start);
     auto animated = first.animation.tracks();
     for (PhAnimationTrack &track : animated) {
       auto channels = track.channels();
@@ -183,6 +184,10 @@ PH_REGISTRATION {
       .property("start", &PhTimelineClip::start)
       .property("timeScale", &PhTimelineClip::timeScale)
       .property("duration", &PhTimelineClip::duration)
+      .property("from", &PhTimelineClip::from)
+      .meta(PhMeta::Description,
+            "Where in what it plays the clip begins, in seconds: how much is "
+            "cut off its front.")
       .property("animation", &PhTimelineClip::animation)
       .property("reference", &PhTimelineClip::reference)
       .property("action", &PhTimelineClip::action)

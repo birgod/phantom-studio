@@ -62,6 +62,10 @@ public:
   double position() const;
   // And at a moment of the mix clock.
   double positionAt(double mixTime) const;
+  // How many quarters the tempo has counted since the mix began, on through
+  // whatever the music does: it only rises, and rises as fast as the tempo is.
+  // What goes at the speed of the music is as far as this has gone since.
+  double counted(double mixTime) const;
   // Counted from 1, as musicians do; `phase` is how far into the beat, 0 to 1.
   struct Place {
     int bar = 1;

@@ -48,6 +48,9 @@ public:
   void setSpeed(double speed) { _player.setRate(speed); }
   bool loop() const { return _player.loop(); }
   void setLoop(bool loop) { _player.setLoop(loop); }
+  // As fast as the music (PhTimelinePlayer::setMusicCount).
+  bool followsMusic() const { return _followsMusic; }
+  void setFollowsMusic(bool follows);
   bool playing() const { return _player.isPlaying(); }
   double time() const { return _player.time(); }
   void setTime(double time) { _player.setTime(time); }
@@ -94,10 +97,12 @@ private:
   PhScene *scene() const;
   void syncTimelineOverride();
   void applyChase();
+  void applyMusic();
 
   PhTimelinePlayer _player;
   PhRef<PhTimelineResource> _timelineRef;
   bool _autoPlay = true;
+  bool _followsMusic = false;
   PhRef<PhSensorSourceResource> _chaseDevice;
   std::string _chaseOffset = "01:00:00:00";
   double _chaseTolerance = 0.1;

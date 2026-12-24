@@ -10,6 +10,12 @@ enum class PhPlaybackState {
   Ended,   // reached the end (non-looping)
 };
 
+// What a player plays of its material, in seconds.
+struct PhPlayRange {
+  double start = 0.0; // where it goes back to when it loops
+  double end = 0.0;   // where it ends, looping or not
+};
+
 /**
  * @brief Common transport contract implemented by every player
  *
@@ -43,6 +49,24 @@ public:
   virtual bool loop() const = 0;
   virtual void setRate(double rate) = 0;
   virtual double rate() const = 0;
+  // How many beats a minute the material was recorded at: it then goes as fast
+  // as the music (PhMusicalClock), times the rate. 0 has nothing to do with it,
+  // as a player that cannot always does.
+  virtual void setTempo(double tempo) { (void)tempo; }
+  virtual double tempo() const { return 0.0; }
+  // How much of the material goes by in a second now, by both.
+  virtual double speed() const { return rate(); }
+  // Whether its sound has the pitch it was recorded at whatever the speed,
+  // rather than a higher one the faster it goes.
+  virtual void setKeepPitch(bool keepPitch) { (void)keepPitch; }
+  virtual bool keepPitch() const { return false; }
+  // Goes back to `start` when it loops, having played what is before it once,
+  // and ends at `end`, looping or not; 0 is the end of the material.
+  virtual void setLoopRange(double start, double end) {
+    (void)start;
+    (void)end;
+  }
+  virtual PhPlayRange range() const { return {0.0, duration()}; }
   // Silence output without stopping the clock (video keeps playing muted).
   virtual void setMute(bool mute) = 0;
   virtual bool mute() const = 0;

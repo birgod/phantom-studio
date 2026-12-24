@@ -143,6 +143,9 @@ public:
   Q_INVOKABLE void setMarkerAction(int track, int clip, int action,
                                    const QString &jumpTo);
   Q_INVOKABLE void moveClip(int track, int clip, double newStart);
+  // The front edge, what it plays staying where it is.
+  Q_INVOKABLE void trimClip(int track, int clip, double newStart);
+  Q_INVOKABLE void setClipFrom(int track, int clip, double from);
   Q_INVOKABLE void duplicateClip(int track, int clip);
   Q_INVOKABLE void packClip(int track, int clip);
   Q_INVOKABLE void deleteClip(int track, int clip);

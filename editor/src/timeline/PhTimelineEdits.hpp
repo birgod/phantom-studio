@@ -5,6 +5,7 @@
 #include <string>
 
 enum class PhTimelineMarkerAction;
+enum class PhTimelineTrackKind;
 class PhTimeline;
 class PhVariant;
 
@@ -28,6 +29,16 @@ bool setBeats(PhTimeline &timeline, double tempo, int beatsPerBar, int beatUnit,
 // A marker that gets another name is still what others jump to.
 bool setClip(PhTimeline &timeline, int track, int clip, double start,
              double duration, const std::string &reference);
+// Puts the front edge of a clip at `start` and leaves its end and what it plays
+// where they are: that begins later in what it plays, of which `perSecond`
+// seconds go by in one of the timeline. Not of a clip with keys, nor past where
+// what it plays begins.
+bool trimClip(PhTimeline &timeline, int track, int clip, double start,
+              double perSecond = 1.0);
+// Where in what it plays a clip begins.
+bool setClipFrom(PhTimeline &timeline, int track, int clip, double from);
+// Whether the clips of such a track begin somewhere in what they play.
+bool hasFrom(PhTimelineTrackKind kind);
 // What the timeline does at a marker, and the one a Jump goes to.
 bool setMarkerAction(PhTimeline &timeline, int track, int clip,
                      PhTimelineMarkerAction action, const std::string &jumpTo);

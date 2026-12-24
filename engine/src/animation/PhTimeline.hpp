@@ -30,9 +30,12 @@ enum class PhTimelineMarkerAction {
 
 // One clip placed on a track: a time placement plus kind-specific payload.
 struct PH_API PhTimelineClip {
-  double start = 0.0;        // seconds on the timeline
-  double timeScale = 1.0;    // >1 plays faster (shorter footprint); animation
-  double duration = 0.0;     // explicit footprint (0 = derive from payload)
+  double start = 0.0;     // seconds on the timeline
+  double timeScale = 1.0; // >1 plays faster (shorter footprint); animation
+  double duration = 0.0;  // explicit footprint (0 = derive from payload)
+  // Where in what it plays it begins, in seconds of that: what was cut off its
+  // front. For a clip that has a player.
+  double from = 0.0;
   PhAnimationClip animation; // Animation kind: the embedded clip
   // Per-kind string reference: Audio/Media = resource id, Activation = target
   // object id, Marker = marker name, Timeline = the object that plays it. Empty

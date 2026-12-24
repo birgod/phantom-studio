@@ -1383,6 +1383,53 @@ Rectangle {
                                     onDoubleClicked: timelineModel.playhead = clip.clipModel.start
                                 }
 
+                                // Trim: drag the left edge, and what it plays
+                                // stays where it is.
+                                MouseArea {
+                                    objectName: "clipFront"
+                                    visible: !clip.point && root.arrangeable
+                                             && clip.clipModel.room !== undefined
+                                    anchors.top: parent.top
+                                    anchors.bottom: parent.bottom
+                                    anchors.left: parent.left
+                                    anchors.leftMargin: -2
+                                    width: Math.min(8, clip.width / 3 + 2)
+                                    cursorShape: Qt.SizeHorCursor
+                                    property real pressX: 0
+                                    property var edges: []
+                                    onPressed: function (mouse) {
+                                        root.forceActiveFocus();
+                                        root.select(lane.trackIndex, clip.clipModel.index);
+                                        pressX = mapToItem(lane, mouse.x, 0).x;
+                                        edges = root.snapEdges(lane.trackIndex, clip.clipModel.index);
+                                        clip.liveStart = clip.clipModel.start;
+                                        clip.liveDuration = clip.clipModel.duration;
+                                        clip.dragging = true;
+                                    }
+                                    onPositionChanged: function (mouse) {
+                                        if (!pressed) return;
+                                        var model = clip.clipModel;
+                                        var dx = mapToItem(lane, mouse.x, 0).x - pressX;
+                                        var start = root.snapped(model.start + dx / root.pxPerSec,
+                                                                 edges, mouse.modifiers);
+                                        start = Math.max(0, model.start - model.room, start);
+                                        if (model.duration > 0)
+                                            start = Math.min(start, model.start + model.duration - 0.01);
+                                        clip.liveStart = start;
+                                        clip.liveDuration = model.duration > 0
+                                                ? model.duration + model.start - start : 0;
+                                    }
+                                    onReleased: {
+                                        root.snapTime = -1;
+                                        clip.settling = Math.abs(clip.liveStart - clip.clipModel.start) >= 1e-9;
+                                        clip.dragging = false;
+                                        if (clip.settling)
+                                            timelineModel.trimClip(lane.trackIndex, clip.clipModel.index,
+                                                                   clip.liveStart);
+                                    }
+                                    onCanceled: { clip.dragging = false; root.snapTime = -1; }
+                                }
+
                                 // Trim: drag the right edge to set the length.
                                 MouseArea {
                                     visible: !clip.point && root.arrangeable
@@ -1954,6 +2001,20 @@ Rectangle {
                                      Math.max(0, v - inspector.clipData.start),
                                      inspector.clipData.reference);
                 }
+                onFinished: root.forceActiveFocus()
+            }
+
+            // How much is cut off the front of what it plays.
+            PhLabel { anchors.verticalCenter: parent.verticalCenter
+                      visible: clipFrom.visible
+                      color: theme.color.timeline.label; text: "From" }
+            TimeField {
+                id: clipFrom
+                objectName: "clipFrom"
+                anchors.verticalCenter: parent.verticalCenter
+                visible: inspector.clipData.from !== undefined
+                value: inspector.clipData.from ?? 0
+                onCommit: function (v) { timelineModel.setClipFrom(root.selTrack, root.selClip, v); }
                 onFinished: root.forceActiveFocus()
             }
 

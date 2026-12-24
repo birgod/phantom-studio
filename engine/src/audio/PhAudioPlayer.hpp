@@ -77,6 +77,13 @@ public:
   bool loop() const override;
   void setRate(double rate) override;
   double rate() const override;
+  void setTempo(double tempo) override;
+  double tempo() const override;
+  double speed() const override;
+  void setKeepPitch(bool keepPitch) override;
+  bool keepPitch() const override;
+  void setLoopRange(double start, double end) override;
+  PhPlayRange range() const override;
   void setMute(bool mute) override;
   bool mute() const override;
   void setVolume(float volume) override;

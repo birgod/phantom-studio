@@ -2,6 +2,7 @@
 
 #include "core/PhImage.hpp"
 #include "core/PhObjectMeta.hpp"
+#include "core/PhPlayPaceRegistration.hpp"
 #include "media/PhMediaPlayback.hpp"
 #include "reflection/PhReflection.hpp"
 #include "render/PhTextureCrop2d.hpp"
@@ -63,6 +64,16 @@ void PhMediaPlayerLayerComponent::setLoop(bool loop) {
 }
 bool PhMediaPlayerLayerComponent::loop() const {
   return _impl->playback.loop();
+}
+
+void PhMediaPlayerLayerComponent::onPaceChanged(const PhPlayPace &pace,
+                                                const char *property) {
+  _impl->playback.setPace(pace);
+  notifyPropertyChanged(property);
+}
+
+const PhTransport *PhMediaPlayerLayerComponent::pacedPlayer() const {
+  return _impl->playback.transport();
 }
 
 void PhMediaPlayerLayerComponent::setVolume(float volume) {
@@ -229,8 +240,8 @@ void PhMediaPlayerLayerComponent::onStart() {
 void PhMediaPlayerLayerComponent::onStop() { _impl->playback.stop(); }
 
 PH_REGISTRATION {
-  PhType<PhMediaPlayerLayerComponent>("MediaPlayerLayerComponent")
-      .module("SceneComposite")
+  PhType<PhMediaPlayerLayerComponent> type("MediaPlayerLayerComponent");
+  type.module("SceneComposite")
       .constructor<>()
       .base<PhLayerComponent>()
       .typeMeta(PhMeta::NodePreset, "Media Player")
@@ -266,8 +277,9 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisible, false)
       .property("loop", &PhMediaPlayerLayerComponent::loop,
                 &PhMediaPlayerLayerComponent::setLoop)
-      .meta(PhMeta::EditorVisibleWhen, "hasPositionedSource")
-      .property("volume", &PhMediaPlayerLayerComponent::volume,
+      .meta(PhMeta::EditorVisibleWhen, "hasPositionedSource");
+  phRegisterPace(type, "hasPositionedSource");
+  type.property("volume", &PhMediaPlayerLayerComponent::volume,
                 &PhMediaPlayerLayerComponent::setVolume)
       .meta(PhMeta::EditorVisibleWhen, "hasPositionedSource")
       .property("mute", &PhMediaPlayerLayerComponent::mute,

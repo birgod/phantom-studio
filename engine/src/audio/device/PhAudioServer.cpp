@@ -378,11 +378,12 @@ struct PhAudioServer::Impl : public PhAudioCallback {
   std::atomic<int64_t> clockBlockNs{0};
   std::atomic<int> clockRate{0};
 
-  // A block of `frames` has been rendered: that much time has passed on the
-  // speakers, whatever the block had in it.
   // The tempo and the beats, on the clock above.
   PhMusicalClock music;
+  PhAudioTransport blockMusic; // the audio thread's
 
+  // A block of `frames` has been rendered: that much time has passed on the
+  // speakers, whatever the block had in it.
   void advanceClock(int frames, int rate) {
     const int64_t start = clockBlockStart.load(std::memory_order_relaxed) +
                           clockBlockFrames.load(std::memory_order_relaxed);
@@ -1335,6 +1336,8 @@ struct PhAudioServer::Impl : public PhAudioCallback {
                             clockBlockFrames.load(std::memory_order_relaxed),
                         frames);
 
+    blockMusic = transport;
+
     float *scratch = mix.scratch.data();
     for (auto &node : mix.buses) {
       const int width = node.width;
@@ -2193,6 +2196,10 @@ double PhAudioServer::mixTime() const {
 }
 
 PhMusicalClock &PhAudioServer::music() const { return _impl->music; }
+
+const PhAudioTransport &PhAudioServer::blockMusic() const {
+  return _impl->blockMusic;
+}
 
 int64_t PhAudioServer::mixFrame() const {
   const Impl::ClockReading clock = _impl->readClock();

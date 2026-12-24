@@ -171,7 +171,9 @@ void PhShowPlaying::Impl::put(PhTransport &transport,
   const double elapsed =
       seat.lookedNs ? static_cast<double>(hereNs - seat.lookedNs) * 1e-9 : 0.0;
   seat.lookedNs = hereNs;
-  const double length = transport.duration();
+  const PhPlayRange range = transport.range();
+  const double length = range.end;
+  const double lap = range.end - range.start;
   if (!head.isPlaying()) {
     // It gets to its end by itself.
     if (head.state == PhPlaybackState::Ended && seat.isPlaced &&
@@ -198,11 +200,13 @@ void PhShowPlaying::Impl::put(PhTransport &transport,
   seat.isTold = false;
   if (transport.loop() != head.loop)
     transport.setLoop(head.loop);
-  if (std::abs(transport.rate() - static_cast<double>(head.rate)) > 1e-4)
+  // One that goes with the music does so here as well.
+  if (transport.tempo() <= 0.0 &&
+      std::abs(transport.rate() - static_cast<double>(head.rate)) > 1e-4)
     transport.setRate(head.rate);
   const double rate = std::max(static_cast<double>(head.rate), 1e-3);
   double target = head.positionAt(leaderNs);
-  const bool goesRound = head.loop && length > 0.0;
+  const bool goesRound = head.loop && lap > 0.0;
   if (!goesRound && length > 0.0 && target >= length)
     return; // It is over, or about to be.
   const bool isSettling = seat.isPlaced && hereNs - seat.placedNs < kSettleNs;
@@ -211,7 +215,7 @@ void PhShowPlaying::Impl::put(PhTransport &transport,
   if (seat.isPlaced && transport.isPlaying()) {
     double off = transport.position() - target;
     if (goesRound)
-      off = std::remainder(off, length);
+      off = std::remainder(off, lap);
     const double move = seat.drift.settle(off, elapsed);
     if (!seat.drift.isFarOff()) {
       if (move != 0.0)
@@ -227,8 +231,8 @@ void PhShowPlaying::Impl::put(PhTransport &transport,
   }
   const double wait = std::max(kStartLead, -target / rate);
   target += wait * rate;
-  if (goesRound)
-    target = std::fmod(target, length);
+  if (goesRound && target >= range.end)
+    target = range.start + std::fmod(target - range.start, lap);
   transport.playAt(now + wait, target);
   seat.isPlaced = true;
   seat.placedNs = hereNs;
@@ -271,7 +275,7 @@ void PhShowPlaying::lead(PhScene &scene) {
     } else {
       head.state = player.transport->playbackState();
       head.position = player.transport->position();
-      head.rate = static_cast<float>(player.transport->rate());
+      head.rate = static_cast<float>(player.transport->speed());
       head.loop = player.transport->loop();
     }
     head.atNs = PhHostClock::now();

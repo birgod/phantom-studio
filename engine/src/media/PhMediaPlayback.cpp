@@ -30,6 +30,7 @@ struct PhMediaPlayback::Impl {
   std::string openedSensor;
 
   bool loop = false;
+  PhPlayPace pace;
   bool autoPlay = false;
   float volume = 1.0f;
   bool mute = false;
@@ -90,6 +91,7 @@ struct PhMediaPlayback::Impl {
     if (!transport)
       return; // live: already running, and nothing to position
     transport->setLoop(loop);
+    pace.applyTo(*transport);
     transport->setVolume(volume);
     transport->setMute(mute);
     opened->open();
@@ -313,6 +315,15 @@ bool PhMediaPlayback::setLoop(bool loop) {
   return true;
 }
 bool PhMediaPlayback::loop() const { return _impl->loop; }
+
+bool PhMediaPlayback::setPace(const PhPlayPace &pace) {
+  if (_impl->pace == pace)
+    return false;
+  _impl->pace = pace;
+  if (auto *transport = _impl->transport())
+    pace.applyTo(*transport);
+  return true;
+}
 
 bool PhMediaPlayback::setAutoPlay(bool autoPlay) {
   if (_impl->autoPlay == autoPlay)

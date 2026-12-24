@@ -2,6 +2,7 @@
 
 #include "audio/PhAudioPlayer.hpp"
 #include "core/PhObjectMeta.hpp"
+#include "core/PhPlayPaceRegistration.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/audio/PhAudioClipResource.hpp"
 #include "scene/PhSceneMeta.hpp"
@@ -40,6 +41,16 @@ void PhAudioPlayerLayerComponent::setLoop(bool loop) {
   notifyPropertyChanged("loop");
 }
 bool PhAudioPlayerLayerComponent::loop() const { return _impl->player.loop(); }
+
+void PhAudioPlayerLayerComponent::onPaceChanged(const PhPlayPace &pace,
+                                                const char *property) {
+  pace.applyTo(_impl->player);
+  notifyPropertyChanged(property);
+}
+
+const PhTransport *PhAudioPlayerLayerComponent::pacedPlayer() const {
+  return &_impl->player;
+}
 
 void PhAudioPlayerLayerComponent::setVolume(float volume) {
   if (_impl->player.volume() == volume)
@@ -129,8 +140,8 @@ void PhAudioPlayerLayerComponent::onRewind() { _impl->player.seek(0.0); }
 void PhAudioPlayerLayerComponent::onStop() { _impl->player.stop(); }
 
 PH_REGISTRATION {
-  PhType<PhAudioPlayerLayerComponent>("AudioPlayerLayerComponent")
-      .module("SceneComposite")
+  PhType<PhAudioPlayerLayerComponent> type("AudioPlayerLayerComponent");
+  type.module("SceneComposite")
       .constructor<>()
       .base<PhLayerComponent>()
       .typeMeta(PhMeta::NodePreset, "Audio Player")
@@ -139,8 +150,9 @@ PH_REGISTRATION {
                 &PhAudioPlayerLayerComponent::setClip)
       .meta(PhMeta::NoLease)
       .property("loop", &PhAudioPlayerLayerComponent::loop,
-                &PhAudioPlayerLayerComponent::setLoop)
-      .property("volume", &PhAudioPlayerLayerComponent::volume,
+                &PhAudioPlayerLayerComponent::setLoop);
+  phRegisterPace(type);
+  type.property("volume", &PhAudioPlayerLayerComponent::volume,
                 &PhAudioPlayerLayerComponent::setVolume)
       .property("mute", &PhAudioPlayerLayerComponent::mute,
                 &PhAudioPlayerLayerComponent::setMute)

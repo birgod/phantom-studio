@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/PhPlayPace.hpp"
 #include "core/PhRef.hpp"
 #include "core/PhTransportProvider.hpp"
 #include "reflection/PhApi.hpp"
@@ -30,10 +31,14 @@ class PhTransport;
 class PH_API PhMediaPlayerLayerComponent : public PhLayerComponent,
                                            public PhTextureProvider2d,
                                            public PhCroppableLayer,
-                                           public PhTransportProvider {
+                                           public PhTransportProvider,
+                                           public PhPaced {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
+
+  void onPaceChanged(const PhPlayPace &pace, const char *property) override;
+  const PhTransport *pacedPlayer() const override;
 
 public:
   PhMediaPlayerLayerComponent();

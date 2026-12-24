@@ -79,6 +79,9 @@ class PH_API PhTimelinePlayer : public PhTransport {
 public:
   // A clock in seconds. The timeline and the players it starts must share it.
   using Clock = std::function<double()>;
+  // How many quarters the music has counted by a moment of that clock
+  // (PhMusicalClock::counted).
+  using Count = std::function<double(double)>;
 
   // Where an outside clock puts the timeline: at `time` (seconds) on `clock`
   // (the timeline's own clock), moving at `speed`; or standing still.
@@ -178,6 +181,11 @@ public:
   // (PhMusicalTransport). Unset, such a track does nothing.
   void setMusic(std::shared_ptr<PhTransport> music);
 
+  // As fast as the music, which is then to be at the tempo the timeline is
+  // arranged to for it to go at its rate. Null leaves it be; so does a chase,
+  // and a timeline arranged to no tempo.
+  void setMusicCount(Count count);
+
   void resolve(PhScene *scene);
   void evaluate(PhScene *scene);
 
@@ -219,6 +227,7 @@ public:
   // The playhead's speed. Animation follows it; the players run at their own.
   void setRate(double rate) override;
   double rate() const override { return _rate; }
+  double speed() const override { return _part ? _part->rate : _rate * _pace; }
   // A timeline has no sound of its own.
   void setMute(bool) override {}
   bool mute() const override { return false; }
@@ -251,7 +260,6 @@ private:
   double clockAt(double time) const {
     return _anchorClock + (time - _anchorTime) / speed();
   }
-  double speed() const { return _part ? _part->rate : _rate; }
   double wrap(double time) const;
 
   void cueAt(double time);
@@ -266,6 +274,10 @@ private:
   void follow(const Lead &lead, double clock);
   bool isBusy(const std::string &reference) const;
 
+  void keepPace(double clock);
+  // Where in what it plays `clip` is at `time`.
+  double placeIn(const PhTimelineClip &clip, PhTransport &transport,
+                 double time) const;
   // Starts `clip` at `position` of what it plays on the moment `clock`.
   void start(const PhTimelineClip &clip, PhTransport &transport, double clock,
              double position);
@@ -334,6 +346,11 @@ private:
   double _time = 0.0;
   double _rate = 1.0;
   bool _loop = false;
+
+  Count _count;
+  double _pace = 1.0;   // of the music, against the timeline's tempo
+  double _looked = 0.0; // when that was last asked, and what it was then
+  double _counted = 0.0;
 
   // Starting: cueing for a play() until ready, or the moment playAt() gave.
   bool _starting = false;

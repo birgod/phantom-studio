@@ -5,6 +5,7 @@
 #include "audio/device/PhAudioServer.hpp"
 #include "audio/device/PhSpatialAudioSource.hpp"
 #include "core/PhObjectMeta.hpp"
+#include "core/PhPlayPaceRegistration.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/audio/PhAudioClipResource.hpp"
 #include "scene/3d/PhNode3d.hpp"
@@ -88,6 +89,16 @@ void PhAudioSourceComponent3d::setLoop(bool loop) {
   notifyPropertyChanged("loop");
 }
 bool PhAudioSourceComponent3d::loop() const { return _impl->player.loop(); }
+
+void PhAudioSourceComponent3d::onPaceChanged(const PhPlayPace &pace,
+                                             const char *property) {
+  pace.applyTo(_impl->player);
+  notifyPropertyChanged(property);
+}
+
+const PhTransport *PhAudioSourceComponent3d::pacedPlayer() const {
+  return &_impl->player;
+}
 
 void PhAudioSourceComponent3d::setVolume(float volume) {
   if (_impl->player.volume() == volume)
@@ -210,8 +221,8 @@ void PhAudioSourceComponent3d::onUpdate(double deltaTime) {
 }
 
 PH_REGISTRATION {
-  PhType<PhAudioSourceComponent3d>("AudioSourceComponent3d")
-      .module("Scene3d")
+  PhType<PhAudioSourceComponent3d> type("AudioSourceComponent3d");
+  type.module("Scene3d")
       .constructor<>()
       .base<PhComponent3d>()
       .typeMeta(PhMeta::Category, "Audio")
@@ -219,8 +230,9 @@ PH_REGISTRATION {
                 &PhAudioSourceComponent3d::setClip)
       .meta(PhMeta::NoLease)
       .property("loop", &PhAudioSourceComponent3d::loop,
-                &PhAudioSourceComponent3d::setLoop)
-      .property("volume", &PhAudioSourceComponent3d::volume,
+                &PhAudioSourceComponent3d::setLoop);
+  phRegisterPace(type);
+  type.property("volume", &PhAudioSourceComponent3d::volume,
                 &PhAudioSourceComponent3d::setVolume)
       .property("mute", &PhAudioSourceComponent3d::mute,
                 &PhAudioSourceComponent3d::setMute)

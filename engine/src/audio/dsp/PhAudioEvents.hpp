@@ -124,11 +124,15 @@ struct PhAudioTransport {
   double bar = 4.0;   // quarters in one
   uint32_t jumps = 0; // changes when it goes somewhere it does not lead to
   int64_t frame = 0;  // of the mix (PhAudioServer::mixFrame)
+  // How many quarters the tempo has counted by the first frame, whether the
+  // music plays or not (PhMusicalClock::counted).
+  double counted = 0.0;
 
   // The same, `frames` later.
   PhAudioTransport after(int frames) const {
     PhAudioTransport later = *this;
     later.frame += frames;
+    later.counted += perFrame * frames;
     if (playing)
       later.quarter += perFrame * frames;
     return later;

@@ -343,6 +343,35 @@ TEST(PhTimelineEdits, AClipIsPlayedFasterAndTakesUpAsMuch) {
   EXPECT_FALSE(PhTimelineEdits::setClipSpeed(timeline, 0, 1, 2.0));
 }
 
+TEST(PhTimelineEdits, AClipsFrontIsTrimmedAndWhatItPlaysStaysThere) {
+  PhTimeline timeline = audioTimeline({clipAt(1.0, 4.0, "a")});
+  EXPECT_TRUE(PhTimelineEdits::trimClip(timeline, 0, 0, 2.0));
+  EXPECT_EQ(clipOf(timeline, 0, 0).start, 2.0);
+  EXPECT_EQ(clipOf(timeline, 0, 0).duration, 3.0);
+  EXPECT_EQ(clipOf(timeline, 0, 0).from, 1.0);
+  // Drawn out again, no further than what it plays begins.
+  EXPECT_TRUE(PhTimelineEdits::trimClip(timeline, 0, 0, 0.0));
+  EXPECT_EQ(clipOf(timeline, 0, 0).start, 1.0);
+  EXPECT_EQ(clipOf(timeline, 0, 0).duration, 4.0);
+  EXPECT_EQ(clipOf(timeline, 0, 0).from, 0.0);
+  EXPECT_FALSE(PhTimelineEdits::trimClip(timeline, 0, 0, 0.0));
+  // What goes twice as fast has gone twice as far.
+  EXPECT_TRUE(PhTimelineEdits::trimClip(timeline, 0, 0, 2.0, 2.0));
+  EXPECT_EQ(clipOf(timeline, 0, 0).from, 2.0);
+  // Never past its end.
+  EXPECT_TRUE(PhTimelineEdits::trimClip(timeline, 0, 0, 9.0));
+  EXPECT_GT(clipOf(timeline, 0, 0).duration, 0.0);
+  EXPECT_LT(clipOf(timeline, 0, 0).start, 5.0);
+
+  EXPECT_TRUE(PhTimelineEdits::setClipFrom(timeline, 0, 0, 0.5));
+  EXPECT_FALSE(PhTimelineEdits::setClipFrom(timeline, 0, 0, 0.5));
+  EXPECT_EQ(clipOf(timeline, 0, 0).from, 0.5);
+
+  PhTimeline keyed = animatedTimeline();
+  EXPECT_FALSE(PhTimelineEdits::trimClip(keyed, 0, 0, 0.5));
+  EXPECT_FALSE(PhTimelineEdits::setClipFrom(keyed, 0, 0, 0.5));
+}
+
 TEST(PhTimelineEdits, TheMusicItIsArrangedToChangesOnlyWhenItIsAnother) {
   PhTimeline timeline = audioTimeline({clipAt(1.0, 4.0, "a")});
   EXPECT_FALSE(PhTimelineEdits::setBeats(timeline, 0.0, 4, 4, 0.0));

@@ -694,6 +694,22 @@ QVariantList propertiesOf(const PhTimelineTrack &track,
   return out;
 }
 
+// How much of what a clip plays goes by in a second of the timeline.
+double playedPerSecond(PhScene &scene, const PhTimeline &tl,
+                       PhTimelineTrackKind kind, const PhTimelineClip &clip) {
+  const double scale = clip.timeScale > 1e-9 ? clip.timeScale : 1.0;
+  if (kind != PhTimelineTrackKind::Audio && kind != PhTimelineTrackKind::Media)
+    return scale;
+  const PhTransport *player = phFindTransport(&scene, clip.reference);
+  if (!player)
+    return scale;
+  // With the music, both of them.
+  const double speed = player->tempo() > 0.0 && tl.tempo() > 0.0
+                           ? player->rate() * tl.tempo() / player->tempo()
+                           : player->speed();
+  return std::max(speed, 1e-3) * scale;
+}
+
 QVariantList buildTracks(PhScene &scene, PhObject *owner,
                          const PhTimeline &tl) {
   QVariantList out;
@@ -709,6 +725,13 @@ QVariantList buildTracks(PhScene &scene, PhObject *owner,
       cm["duration"] = clip.footprint();
       cm["timeScale"] = clip.timeScale > 1e-9 ? clip.timeScale : 1.0;
       cm["reference"] = QString::fromStdString(clip.reference);
+      if (PhTimelineEdits::hasFrom(track.kind)) {
+        cm["from"] = clip.from;
+        // How far its front edge can be drawn out.
+        cm["room"] = clip.from / playedPerSecond(scene, tl, track.kind, clip);
+      } else if (track.kind == PhTimelineTrackKind::Activation) {
+        cm["room"] = clip.start;
+      }
       // A clip that names an object shows that object's name, and says so
       // when the object is gone; a marker shows its own name.
       QString label;
@@ -1155,6 +1178,25 @@ void PhTimelineModel::moveClip(int track, int clip, double newStart) {
     clips[static_cast<size_t>(clip)].start = newStart < 0.0 ? 0.0 : newStart;
     tl.setTracks(std::move(tracks));
     return true;
+  });
+}
+
+void PhTimelineModel::trimClip(int track, int clip, double newStart) {
+  postTimelineEdit([track, clip, newStart](PhScene &scene, PhTimeline &tl) {
+    if (track < 0 || track >= static_cast<int>(tl.tracks().size()))
+      return false;
+    const PhTimelineTrack &t = tl.tracks()[static_cast<size_t>(track)];
+    if (clip < 0 || clip >= static_cast<int>(t.clips.size()))
+      return false;
+    const double perSecond =
+        playedPerSecond(scene, tl, t.kind, t.clips[static_cast<size_t>(clip)]);
+    return PhTimelineEdits::trimClip(tl, track, clip, newStart, perSecond);
+  });
+}
+
+void PhTimelineModel::setClipFrom(int track, int clip, double from) {
+  postTimelineEdit([track, clip, from](PhScene &, PhTimeline &tl) {
+    return PhTimelineEdits::setClipFrom(tl, track, clip, from);
   });
 }
 

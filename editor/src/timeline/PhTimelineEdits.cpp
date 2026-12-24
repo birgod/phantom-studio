@@ -122,6 +122,52 @@ bool setClip(PhTimeline &timeline, int track, int clip, double start,
   return true;
 }
 
+bool hasFrom(PhTimelineTrackKind kind) {
+  return kind == PhTimelineTrackKind::Audio ||
+         kind == PhTimelineTrackKind::Media ||
+         kind == PhTimelineTrackKind::Music ||
+         kind == PhTimelineTrackKind::Timeline;
+}
+
+bool trimClip(PhTimeline &timeline, int track, int clip, double start,
+              double perSecond) {
+  auto tracks = timeline.tracks();
+  PhTimelineClip *c = clipIn(tracks, track, clip);
+  if (!c || perSecond <= 0.0)
+    return false;
+  const PhTimelineTrackKind kind = tracks[static_cast<size_t>(track)].kind;
+  if (!hasFrom(kind) && kind != PhTimelineTrackKind::Activation)
+    return false;
+  constexpr double kShortest = 0.01;
+  start = std::max(start, 0.0);
+  if (hasFrom(kind))
+    start = std::max(start, c->start - c->from / perSecond);
+  if (c->duration > 0.0)
+    start = std::min(start, c->start + c->duration - kShortest);
+  const double moved = start - c->start;
+  if (std::abs(moved) < 1e-9)
+    return false;
+  c->start = start;
+  if (c->duration > 0.0)
+    c->duration -= moved;
+  if (hasFrom(kind))
+    c->from = std::max(0.0, c->from + moved * perSecond);
+  timeline.setTracks(std::move(tracks));
+  return true;
+}
+
+bool setClipFrom(PhTimeline &timeline, int track, int clip, double from) {
+  auto tracks = timeline.tracks();
+  PhTimelineClip *c = clipIn(tracks, track, clip);
+  from = std::max(from, 0.0);
+  if (!c || !hasFrom(tracks[static_cast<size_t>(track)].kind) ||
+      c->from == from)
+    return false;
+  c->from = from;
+  timeline.setTracks(std::move(tracks));
+  return true;
+}
+
 bool setBeats(PhTimeline &timeline, double tempo, int beatsPerBar, int beatUnit,
               double firstBar) {
   const auto beats = [&] {

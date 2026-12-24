@@ -17,6 +17,7 @@ class PhAudioTap;
 class PhMusicalClock;
 struct PhAudioBusConfig;
 struct PhAudioRoute;
+struct PhAudioTransport;
 struct PhAudioOutputBinding;
 struct PhAudioOutputInfo;
 struct PhAudioInputBinding;
@@ -251,6 +252,10 @@ public:
   // that has to know where in its block a moment falls. Outside a render, the
   // first frame of the next block. Frames at sampleRate().
   int64_t mixFrame() const;
+
+  // The music of the block being rendered, for a source inside read(). Only
+  // there: it is the audio thread's.
+  const PhAudioTransport &blockMusic() const;
 
   // The frame for something that happens this moment and is to be heard at
   // once, a key that is pressed: a block after what is heard now. Always the

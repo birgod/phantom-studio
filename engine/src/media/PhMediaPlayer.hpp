@@ -20,7 +20,8 @@ class PhMovieResource;
  * a bounded video frame queue, and a sound source registered with
  * PhAudioServer. The master clock is the audio clock when audio is playing,
  * otherwise wall time — so playback works both in the editor and headless —
- * and the mix clock once playAt() has anchored it.
+ * and the mix clock once playAt() has anchored it, or when it goes at another
+ * speed than it was recorded at.
  *
  * Not a resource: it references a PhMovieResource (the shared data asset)
  * and is owned by whatever needs its output — a PhMediaTextureResource for
@@ -98,8 +99,16 @@ public:
   double duration() const override;
   void setLoop(bool loop) override;
   bool loop() const override;
+  // From 0, which stands still, to 8.
   void setRate(double rate) override;
   double rate() const override;
+  void setTempo(double tempo) override;
+  double tempo() const override;
+  double speed() const override;
+  void setKeepPitch(bool keepPitch) override;
+  bool keepPitch() const override;
+  void setLoopRange(double start, double end) override;
+  PhPlayRange range() const override;
   void setMute(bool mute) override;
   bool mute() const override;
   void setVolume(float volume) override;

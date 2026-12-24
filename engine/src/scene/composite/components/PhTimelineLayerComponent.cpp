@@ -1,6 +1,7 @@
 #include "scene/composite/components/PhTimelineLayerComponent.hpp"
 
 #include "PhEngine.hpp"
+#include "audio/PhMusicalClock.hpp"
 #include "audio/PhMusicalTransport.hpp"
 #include "audio/device/PhAudioServer.hpp"
 #include "reflection/PhReflection.hpp"
@@ -75,6 +76,24 @@ void PhTimelineLayerComponent::setChaseTolerance(double seconds) {
   notifyPropertyChanged("chaseTolerance");
 }
 
+void PhTimelineLayerComponent::setFollowsMusic(bool follows) {
+  if (_followsMusic == follows)
+    return;
+  _followsMusic = follows;
+  applyMusic();
+  notifyPropertyChanged("followsMusic");
+}
+
+void PhTimelineLayerComponent::applyMusic() {
+  auto *audio = PhEngine::instance().findSubsystem<PhAudioServer>();
+  if (!_followsMusic || !audio) {
+    _player.setMusicCount(nullptr);
+    return;
+  }
+  _player.setMusicCount(
+      [audio](double time) { return audio->music().counted(time); });
+}
+
 void PhTimelineLayerComponent::applyChase() {
   if (!_chaseDevice.get()) {
     _player.setChase(nullptr);
@@ -110,6 +129,7 @@ void PhTimelineLayerComponent::onStart() {
     });
     _player.setMusic(std::make_shared<PhMusicalTransport>(audio->music()));
   }
+  applyMusic();
   applyChase();
   // One that another timeline plays does nothing until that one says so.
   if (!_player.chasing() && PhTimelinePlayer::isConducted(scene(), _player))
@@ -158,6 +178,12 @@ PH_REGISTRATION {
                 &PhTimelineLayerComponent::setLoop)
       .property("speed", &PhTimelineLayerComponent::speed,
                 &PhTimelineLayerComponent::setSpeed)
+      .property("followsMusic", &PhTimelineLayerComponent::followsMusic,
+                &PhTimelineLayerComponent::setFollowsMusic)
+      .meta(PhMeta::Description,
+            "Go as fast as the music: at the tempo the timeline is arranged "
+            "to it goes at its speed. One without a tempo does not follow, "
+            "nor while it follows a timecode.")
       .readOnlyProperty("playing", &PhTimelineLayerComponent::playing)
       .property("chaseDevice", &PhTimelineLayerComponent::chaseDevice,
                 &PhTimelineLayerComponent::setChaseDevice)

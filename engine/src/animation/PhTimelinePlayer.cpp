@@ -306,11 +306,11 @@ void PhTimelinePlayer::joinNewcomers(
     }
     if (part) {
       // From where it would be: what it had to say before that is past.
-      start(clip, t, clockAt(time), clip.localTime(at));
+      start(clip, t, clockAt(time), placeIn(clip, t, at));
     } else {
       // The unwrapped moment this pass of the clip began.
       const double began = time - (at - clip.start);
-      t.playAt(clockAt(began), 0.0);
+      t.playAt(clockAt(began), clip.from);
     }
     if (std::find(_engaged.begin(), _engaged.end(), clip.reference) ==
         _engaged.end())
@@ -339,7 +339,7 @@ void PhTimelinePlayer::cueAt(double time) {
       if (PhTimelinePlayer *part = timelineOf(&t))
         part->cuePart(clip.localTime(time), true);
       else
-        t.cue(clip.localTime(time));
+        t.cue(placeIn(clip, t, time));
       if (!cued(clip.reference))
         _cueing.push_back(clip.reference);
     }
@@ -350,9 +350,9 @@ void PhTimelinePlayer::cueAt(double time) {
     if (clip.start > time && clip.start <= time + kCueAhead &&
         !cued(clip.reference) && !sharesBusy(clip.reference, t)) {
       if (part)
-        part->cuePart(0.0, false);
+        part->cuePart(clip.from, false);
       else
-        t.cue(0.0);
+        t.cue(clip.from);
       _cueing.push_back(clip.reference);
       _engaged.push_back(clip.reference);
     }
@@ -390,7 +390,7 @@ void PhTimelinePlayer::go(double clock) {
   forEachConducted([&](const PhTimelineClip &clip, PhTransport &t) {
     if (!clip.activeAt(_time))
       return;
-    start(clip, t, clock, clip.localTime(_time));
+    start(clip, t, clock, placeIn(clip, t, _time));
     _engaged.push_back(clip.reference);
   });
   _scheduledTo = _time;
@@ -421,7 +421,7 @@ void PhTimelinePlayer::schedule(double until) {
           (isBusy(clip.reference) || sharesBusy(clip.reference, t)))
         _deferred[clip.reference] = {clip, begin};
       else
-        start(clip, t, clockAt(begin), 0.0);
+        start(clip, t, clockAt(begin), clip.from);
       _pending[clip.reference] = begin;
     });
   });
@@ -464,9 +464,9 @@ void PhTimelinePlayer::cueAhead(double until) {
       if (isBusy(clip.reference) || sharesBusy(clip.reference, t))
         return;
       if (PhTimelinePlayer *part = timelineOf(&t))
-        part->cuePart(0.0, false);
+        part->cuePart(clip.from, false);
       else
-        t.cue(0.0);
+        t.cue(clip.from);
     });
   });
   _cuedTo = std::max(_cuedTo, until);
@@ -485,7 +485,7 @@ void PhTimelinePlayer::releaseFinished(double time, double clock) {
     if (deferred.start > time)
       return false;
     if (PhTimelinePlayer *part = timelineOf(transport(reference))) {
-      start(deferred.clip, *part, clockAt(deferred.start), 0.0);
+      start(deferred.clip, *part, clockAt(deferred.start), deferred.clip.from);
       part->evaluate(_scene);
     }
     return true;
@@ -638,12 +638,22 @@ void PhTimelinePlayer::cueJump(const Turn &turn, double time) {
     if (PhTimelinePlayer *part = timelineOf(&t))
       part->cuePart(clip.localTime(to), false);
     else
-      t.cue(clip.localTime(to));
+      t.cue(placeIn(clip, t, to));
     _jumpCued[clip.reference] = turn.at;
   });
 }
 
 // ── Within another timeline ─────────────────────────────────────────────────
+
+// A player goes at a speed of its own while the timeline goes at its, but for
+// the tempo they have in common.
+double PhTimelinePlayer::placeIn(const PhTimelineClip &clip,
+                                 PhTransport &transport, double time) const {
+  const double local = clip.localTime(time);
+  if (timelineOf(&transport))
+    return local;
+  return clip.from + (local - clip.from) * transport.speed() / _pace;
+}
 
 void PhTimelinePlayer::start(const PhTimelineClip &clip, PhTransport &transport,
                              double clock, double position) {
@@ -654,13 +664,15 @@ void PhTimelinePlayer::start(const PhTimelineClip &clip, PhTransport &transport,
   }
   const double scale = clip.timeScale > 1e-9 ? clip.timeScale : 1.0;
   const double length = clip.footprint();
-  part->playPart({.clock = clock,
-                  .position = position,
-                  .rate = speed() * scale,
-                  .until = length > 0.0
-                               ? clock + (length - position / scale) / speed()
-                               : std::numeric_limits<double>::infinity(),
-                  .turns = !_chase && (!_part || _part->turns)});
+  part->playPart(
+      {.clock = clock,
+       .position = position,
+       .rate = speed() * scale,
+       .until =
+           length > 0.0
+               ? clock + (length - (position - clip.from) / scale) / speed()
+               : std::numeric_limits<double>::infinity(),
+       .turns = !_chase && (!_part || _part->turns)});
 }
 
 void PhTimelinePlayer::playPart(const Part &part) {
@@ -827,10 +839,42 @@ bool PhTimelinePlayer::isConducted(PhScene *scene,
   return false;
 }
 
+void PhTimelinePlayer::setMusicCount(Count count) {
+  _count = std::move(count);
+  _looked = 0.0;
+}
+
+// As fast as the music is. Where it is by now is by how much of the music there
+// has been since the last look, whatever that did meanwhile.
+void PhTimelinePlayer::keepPace(double clock) {
+  const double tempo = activeTimeline().tempo();
+  const bool follows = _count && tempo > 0.0 && !_chase && !_part;
+  const double counted = follows ? _count(clock) : 0.0;
+  const double pace =
+      follows ? std::max((_count(clock + 1.0) - counted) * 60.0 / tempo, 1e-3)
+              : 1.0;
+  if (std::abs(pace - _pace) > 1e-9) {
+    if (_state == PhPlaybackState::Playing && !_starting &&
+        clock > _anchorClock) {
+      _anchorTime =
+          follows && _looked > _anchorClock
+              ? timeAt(_looked) + (counted - _counted) * 60.0 / tempo * _rate
+              : timeAt(clock);
+      _anchorClock = clock;
+    }
+    _pace = pace;
+    if (_state == PhPlaybackState::Playing && !_starting)
+      retimeParts(clock);
+  }
+  _looked = follows ? clock : 0.0;
+  _counted = counted;
+}
+
 void PhTimelinePlayer::evaluate(PhScene *scene) {
   _scene = scene;
   resolve(scene);
   const double clock = now();
+  keepPace(clock);
   _moved = false;
   // As things are before they move on.
   const Readings readings = readWatched();
@@ -1076,8 +1120,8 @@ void PhTimelinePlayer::follow(const Lead &lead, double clock) {
     }
     return;
   }
-  if (std::abs(lead.speed - _rate) > 1e-6)
-    setRate(lead.speed);
+  if (std::abs(lead.speed - speed()) > 1e-6)
+    setRate(lead.speed / _pace);
   if (_state == PhPlaybackState::Playing) {
     if (_starting)
       return;

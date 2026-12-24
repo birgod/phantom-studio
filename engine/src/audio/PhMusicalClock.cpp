@@ -23,7 +23,18 @@ struct Motion {
   int unit = 4;
   int sampleRate = 48000;
   uint32_t jumps = 0;
+  // What the tempo had counted at a frame.
+  double counted = 0.0;
+  int64_t countedAt = 0;
 
+  double countedBy(double when) const {
+    return counted + (when - static_cast<double>(countedAt)) * perFrame();
+  }
+  // From here on it counts at another tempo, or in other frames.
+  void countFrom(int64_t when) {
+    counted = countedBy(static_cast<double>(when));
+    countedAt = when;
+  }
   double perFrame() const { return tempo / 60.0 / sampleRate; }
   double at(double when) const {
     return playing ? quarter + (when - static_cast<double>(frame)) * perFrame()
@@ -80,6 +91,8 @@ struct PhMusicalClock::Impl {
   std::atomic<int> unit{4};
   std::atomic<int> sampleRate{48000};
   std::atomic<uint32_t> jumps{0};
+  std::atomic<double> counted{0.0};
+  std::atomic<int64_t> countedAt{0};
   std::atomic<int64_t> nextFrame{-1}; // none
   std::atomic<double> nextQuarter{0.0};
   std::atomic<bool> nextStops{false};
@@ -107,6 +120,8 @@ struct PhMusicalClock::Impl {
     unit.store(motion.unit);
     sampleRate.store(motion.sampleRate);
     jumps.store(motion.jumps);
+    counted.store(motion.counted);
+    countedAt.store(motion.countedAt);
     nextFrame.store(next ? next->frame : -1);
     nextQuarter.store(next ? next->quarter : 0.0);
     nextStops.store(next && next->stops);
@@ -127,6 +142,8 @@ struct PhMusicalClock::Impl {
     now.unit = unit.load();
     now.sampleRate = sampleRate.load();
     now.jumps = jumps.load();
+    now.counted = counted.load();
+    now.countedAt = countedAt.load();
     const Entry entry{nextFrame.load(), nextQuarter.load(), nextStops.load()};
     if (version.load() != before)
       return;
@@ -147,6 +164,7 @@ struct PhMusicalClock::Impl {
   // From the next block on it is counted from there. One still to start is
   // left to.
   void anchor() {
+    motion.countFrom(std::max(motion.countedAt, server.mixFrame()));
     if (const int64_t next = server.mixFrame();
         motion.playing && next > motion.frame) {
       motion.quarter = motion.at(static_cast<double>(next));
@@ -318,6 +336,11 @@ double PhMusicalClock::positionAt(double mixTime) const {
                   std::min(motion.start, motion.quarter));
 }
 
+double PhMusicalClock::counted(double mixTime) const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->motion.countedBy(_impl->frameOf(mixTime));
+}
+
 PhMusicalClock::Place PhMusicalClock::place(double quarter) const {
   std::lock_guard lock(_impl->mutex);
   const Motion &motion = _impl->motion;
@@ -401,6 +424,7 @@ PhAudioTransport PhMusicalClock::transport(int64_t frame, int frames) {
   transport.bar = motion.bar();
   transport.jumps = motion.jumps;
   transport.frame = frame;
+  transport.counted = motion.countedBy(static_cast<double>(frame));
   return transport;
 }
 
@@ -416,6 +440,7 @@ void PhMusicalClock::setSampleRate(int sampleRate, int64_t frame) {
     motion.quarter = motion.at(static_cast<double>(frame));
     motion.frame = frame;
   }
+  motion.countFrom(std::max(motion.countedAt, frame));
   motion.sampleRate = sampleRate;
   _impl->publish();
 }

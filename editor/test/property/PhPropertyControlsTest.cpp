@@ -554,6 +554,34 @@ QtObject {
 
 // The formula of a row is typed under its value, and typing goes on while what
 // it comes to changes with every step.
+// A tempo nobody knows is worked out from how many beats there are.
+TEST_F(PhPropertyRowTest, ATempoIsWorkedOutFromItsBeats) {
+  create(R"(prop: ({name: "tempo", typeName: "double", value: 0,
+      widgetSource: 8, meta: {widget: "tempo", min: 0, step: 1}})
+      property var sent: []
+      commit: function(name, value) { sent.push(name + "=" + value) })");
+  QQuickItem *field = editor();
+  ASSERT_NE(field, nullptr);
+  QVariant likely;
+  QMetaObject::invokeMethod(field, "likelyBeats",
+                            Q_RETURN_ARG(QVariant, likely));
+  EXPECT_EQ(likely.toInt(), 16) << "at 120 rather than at 60";
+  QMetaObject::invokeMethod(field, "commitBeats", Q_ARG(QVariant, 14));
+  QCoreApplication::processEvents();
+  EXPECT_EQ(root->property("sent").value<QJSValue>().toVariant().toList(),
+            QVariantList{"tempo=105"});
+
+  // Of nothing there is none.
+  QVariantMap prop =
+      root->property("prop").value<QJSValue>().toVariant().toMap();
+  prop["widgetSource"] = 0;
+  root->setProperty("prop", prop);
+  QMetaObject::invokeMethod(field, "commitBeats", Q_ARG(QVariant, 14));
+  QCoreApplication::processEvents();
+  EXPECT_EQ(
+      root->property("sent").value<QJSValue>().toVariant().toList().size(), 1);
+}
+
 TEST_F(PhPropertyRowTest, AnExpressionIsShownAndTypedUnderTheValue) {
   create(R"(prop: ({name: "position", typeName: "Vector3f",
       value: {x: 1, y: 2, z: 3}, meta: {},

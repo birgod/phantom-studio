@@ -22,6 +22,24 @@ inline double phApproach(double seconds, int sampleRate) {
   return seconds > 0.0 ? 1.0 - std::exp(-1.0 / (seconds * sampleRate)) : 1.0;
 }
 
+// A recording between two of its samples, where `at(frame)` gives one. Through
+// four of them (Catmull-Rom), so that a slow or a fast one is not dulled the
+// way a straight line between two would.
+template <typename At> float phBetweenSamples(const At &at, double place) {
+  const auto whole = static_cast<int64_t>(std::floor(place));
+  const auto t = static_cast<float>(place - static_cast<double>(whole));
+  if (t == 0.0f)
+    return at(whole);
+  const float a = at(whole - 1);
+  const float b = at(whole);
+  const float c = at(whole + 1);
+  const float d = at(whole + 2);
+  return b + 0.5f * t *
+                 (c - a +
+                  t * (2.0f * a - 5.0f * b + 4.0f * c - d +
+                       t * (3.0f * (b - c) + d - a)));
+}
+
 inline float phParameter(const PhAudioProcessBlock &block, size_t index) {
   return block.params && static_cast<int>(index) < block.paramCount
              ? block.params[index]

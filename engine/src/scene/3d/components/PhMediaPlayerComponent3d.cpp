@@ -4,6 +4,7 @@
 #include "core/PhImage.hpp"
 #include "core/PhMesh3d.hpp"
 #include "core/PhObjectMeta.hpp"
+#include "core/PhPlayPaceRegistration.hpp"
 #include "core/PhPrimitiveMesh3d.hpp"
 #include "gpu/PhGpuBuffer.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
@@ -74,6 +75,16 @@ void PhMediaPlayerComponent3d::setLoop(bool loop) {
     notifyPropertyChanged("loop");
 }
 bool PhMediaPlayerComponent3d::loop() const { return _impl->playback.loop(); }
+
+void PhMediaPlayerComponent3d::onPaceChanged(const PhPlayPace &pace,
+                                             const char *property) {
+  _impl->playback.setPace(pace);
+  notifyPropertyChanged(property);
+}
+
+const PhTransport *PhMediaPlayerComponent3d::pacedPlayer() const {
+  return _impl->playback.transport();
+}
 
 void PhMediaPlayerComponent3d::setVolume(float volume) {
   if (_impl->playback.setVolume(volume))
@@ -268,8 +279,8 @@ void PhMediaPlayerComponent3d::onStop() {
 }
 
 PH_REGISTRATION {
-  PhType<PhMediaPlayerComponent3d>("MediaPlayerComponent3d")
-      .module("Scene3d")
+  PhType<PhMediaPlayerComponent3d> type("MediaPlayerComponent3d");
+  type.module("Scene3d")
       .constructor<>()
       .base<PhComponent3d>()
       .typeMeta(PhMeta::NodePreset, "Media Player")
@@ -302,8 +313,9 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisible, false)
       .property("loop", &PhMediaPlayerComponent3d::loop,
                 &PhMediaPlayerComponent3d::setLoop)
-      .meta(PhMeta::EditorVisibleWhen, "hasPositionedSource")
-      .property("volume", &PhMediaPlayerComponent3d::volume,
+      .meta(PhMeta::EditorVisibleWhen, "hasPositionedSource");
+  phRegisterPace(type, "hasPositionedSource");
+  type.property("volume", &PhMediaPlayerComponent3d::volume,
                 &PhMediaPlayerComponent3d::setVolume)
       .meta(PhMeta::EditorVisibleWhen, "hasPositionedSource")
       .property("mute", &PhMediaPlayerComponent3d::mute,
