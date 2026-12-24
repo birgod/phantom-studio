@@ -1,10 +1,14 @@
+#include <core/PhLog.hpp>
 #include "PhUsdLibrary.hpp"
 
+#include <atomic>
+#include <memory>
 #include <string>
 #include <vector>
 
 #include <gtest/gtest.h>
 #include <pxr/base/gf/vec3f.h>
+#include <pxr/base/tf/diagnostic.h>
 #include <pxr/usd/sdf/layer.h>
 #include <pxr/usd/usd/primRange.h>
 #include <pxr/usd/usd/stage.h>
@@ -25,6 +29,28 @@ pxr::SdfLayerRefPtr layerOf(const std::string &text) {
 } // namespace
 
 TEST(PhantomUSD, FindsItsSchemas) { EXPECT_TRUE(phUsdHasSchemas()); }
+
+TEST(PhantomUSD, SaysWhatItHasToSayInTheEnginesLog) {
+  struct Count : PhLog::Sink {
+    std::atomic<int> warnings{0};
+    void write(const PhLog::Record &record) override {
+      if (record.message.starts_with("OpenUSD: "))
+        ++warnings;
+    }
+  };
+  using namespace pxr; // what the macro names
+  const auto count = std::make_shared<Count>();
+  PhLog::addSink(count);
+  TF_WARN("before");
+  EXPECT_EQ(count->warnings, 0);
+  phUsdStartLogging();
+  phUsdStartLogging(); // twice is once
+  TF_WARN("heard");
+  EXPECT_EQ(count->warnings, 1);
+  phUsdStopLogging();
+  TF_WARN("after");
+  EXPECT_EQ(count->warnings, 1);
+}
 
 TEST(PhantomUSD, ComposesReferencesVariantsAndInstances) {
   const auto asset = layerOf(R"((

@@ -1,7 +1,10 @@
+#include <codec/3d/Ph3dCodec.hpp>
+#include <codec/PhCodecs.hpp>
 #include <plugin/PhPluginServer.hpp>
 
 #include <algorithm>
 #include <filesystem>
+#include <fstream>
 #include <string>
 
 #include <gtest/gtest.h>
@@ -51,6 +54,24 @@ TEST_F(PhUsdBundle, CarriesTheSchemasAndComesBackAfterItWentAway) {
     EXPECT_EQ(stateOf(plugins, "USD"), PhPluginState::Active) << round;
     plugins.unloadPlugin("USD");
   }
+}
+
+TEST_F(PhUsdBundle, ReadsAStage) {
+  const std::string file = (_root / "cube.usda").string();
+  std::ofstream(file) << "#usda 1.0\ndef Cube \"Cube\"\n{\n}\n";
+  PhPluginServer plugins;
+  ASSERT_TRUE(plugins.loadBundle(copyOf("USD")));
+  plugins.initializePlugins();
+  {
+    const auto *codec = Ph3dCodecForExtension("usda");
+    ASSERT_NE(codec, nullptr);
+    Ph3dDecodeResult result;
+    ASSERT_TRUE(codec->decode(file, result));
+    ASSERT_EQ(result.primitives.size(), 1u);
+    EXPECT_EQ(result.primitives[0].key, "Cube");
+  }
+  plugins.unloadPlugin("USD");
+  EXPECT_EQ(Ph3dCodecForExtension("usda"), nullptr);
 }
 
 #ifdef PH_HAS_OPEN3D

@@ -717,7 +717,8 @@ void bringReferencesIn(const fs::path &assets, const fs::path &projectRoot,
     PhArchiveFile::write(file, std::move(*doc), PhArchive::Format::TOML);
     report.copied.push_back(original);
     const std::string ext = extensionOf(source);
-    if (ext == "gltf" || ext == "obj")
+    if (ext == "gltf" || ext == "obj" || ext == "usd" || ext == "usda" ||
+        ext == "usdc")
       report.warnings.push_back(std::format(
           "{} may name files beside it, which are not copied: import it "
           "with Copy instead",

@@ -10,3 +10,8 @@ void phUsdPinModule();
 // Whether OpenUSD found the schemas it ships (UsdGeom's stands for all). They
 // are files beside the library, so a bundle can lack them.
 bool phUsdHasSchemas();
+
+// Sends what OpenUSD has to say to the engine's log, instead of stderr, until
+// asked to stop.
+void phUsdStartLogging();
+void phUsdStopLogging();

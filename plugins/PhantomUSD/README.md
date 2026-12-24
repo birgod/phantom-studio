@@ -1,7 +1,31 @@
 # PhantomUSD
 
-Universal Scene Description through OpenUSD. So far it only carries the library: reading `.usd`,
-`.usda`, `.usdc` and `.usdz` as 3D models is to come.
+Reads Universal Scene Description files (`.usd`, `.usda`, `.usdc`, `.usdz`) as 3D models, through
+OpenUSD.
+
+## Importing
+
+A stage is composed of many files: layers it references, textures. A copy into the project packs it
+with all of them into one `.usdz`. A reference leaves the file where it is, and so does a file that
+is already in the project's folder: it finds the others from there.
+
+## What is read
+
+- The hierarchy, with references, payloads and the selected variants composed, in metres and Y up
+  whatever the stage says. Of an animated stage, its first frame.
+- Meshes, split by the materials of their faces (`GeomSubset`), and `Cube`, `Sphere`, `Cylinder`,
+  `Cone`, `Capsule` and `Plane`. Instances share one set of meshes.
+- `UsdPreviewSurface` materials with their textures.
+- `default` and `render` purposes, of what is visible.
+
+What is there and not read is named in the log. Not yet: animation, skeletons, blend shapes,
+cameras, lights, `PointInstancer`, curves and points, MaterialX materials, and choosing variants.
+A subdivision surface is drawn as its cage, shaded smooth. Of a UDIM texture only the first tile is
+read, and a sheared transform loses its shear.
+
+Meshes, materials and textures are known by the path of their prim, or the name of their file:
+changes made to one stay with it when the file is exported again with more in it. Renaming the prim
+loses them.
 
 ## Dependencies
 

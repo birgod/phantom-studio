@@ -29,7 +29,8 @@ class OpenUSDConan(ConanFile):
         # The TBB PhantomOpen3D's Open3D (0.20.0) carries. The two libraries
         # have one name, so a process holds the one that came first: TBB lets a
         # newer one stand in for an older, not the other way round.
-        self.requires("onetbb/2021.12.0", transitive_headers=True,
+        # Its headers call TBB inline, so whoever uses them links it too.
+        self.requires("onetbb/2021.12.0", transitive_headers=True, transitive_libs=True,
                       options={"tbbmalloc": False, "tbbbind": False})
 
     def validate(self):

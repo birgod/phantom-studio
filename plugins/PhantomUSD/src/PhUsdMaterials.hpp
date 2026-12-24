@@ -1,0 +1,76 @@
+#pragma once
+
+#include "codec/3d/Ph3dCodec.hpp"
+
+#include <map>
+#include <memory>
+#include <set>
+#include <string>
+#include <tuple>
+#include <vector>
+
+#include <Eigen/Geometry>
+#include <pxr/base/tf/token.h>
+#include <pxr/usd/sdf/path.h>
+#include <pxr/usd/usd/timeCode.h>
+#include <pxr/usd/usdShade/material.h>
+
+// A material, and what it reads of the mesh it is on.
+struct PhUsdSurface {
+  int material = -1;                                // in Ph3dDecodeResult
+  pxr::TfToken uvSet;                               // empty: it reads none
+  Eigen::Affine2f uv = Eigen::Affine2f::Identity(); // applied to it
+  // The primvar its colour is; empty when it has one of its own.
+  pxr::TfToken colorSet;
+};
+
+// The path without its leading slash: a part's key.
+std::string phUsdKey(const pxr::SdfPath &path);
+
+// Reads UsdPreviewSurface materials into a result's tables, once each.
+class PhUsdMaterials {
+public:
+  PhUsdMaterials(std::string filepath, pxr::UsdTimeCode time,
+                 Ph3dDecodeResult &out);
+  ~PhUsdMaterials();
+
+  const PhUsdSurface &surfaceOf(const pxr::UsdShadeMaterial &material);
+
+private:
+  struct Image;
+  struct Texture;
+  struct Input;
+  struct Channel;
+
+  PhUsdSurface read(const pxr::UsdShadeMaterial &material);
+  Input inputOf(const pxr::UsdShadeShader &shader, const char *name);
+  Texture textureOf(const pxr::UsdShadeShader &shader,
+                    const pxr::TfToken &output);
+  // With `data`, a picture of light is taken as numbers.
+  std::shared_ptr<const Image> imageAt(const std::string &path, bool data);
+  Channel channelOf(const Texture &texture, int at, bool color,
+                    float scale = 1.0f);
+
+  int baseColorMap(const Input &color, const Input &opacity, bool usesAlpha,
+                   const std::string &key, PhColor &factor);
+  int emissionMap(const Input &color, const std::string &key, PhColor &factor);
+  int metalnessRoughnessMap(const Input &metalness, const Input &roughness,
+                            const std::string &key);
+  int normalMap(const Input &normal, const std::string &key);
+  int occlusionMap(const Input &occlusion, const std::string &key);
+
+  int addFile(const Texture &texture, const Image &image);
+  int addMade(const Texture &like, const std::vector<Channel> &channels,
+              const std::string &key);
+  int add(Ph3dDecodeTexture texture, const Texture &like,
+          const std::string &key);
+  static std::string fileKey(const std::string &path);
+
+  std::string _filepath;
+  pxr::UsdTimeCode _time;
+  Ph3dDecodeResult &_out;
+  std::map<pxr::SdfPath, PhUsdSurface> _surfaces;
+  std::map<std::string, std::shared_ptr<const Image>> _images;
+  std::map<std::tuple<const Image *, PhTextureWrap, PhTextureWrap>, int> _files;
+  std::set<std::string> _keys;
+};

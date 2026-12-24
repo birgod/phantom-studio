@@ -1,11 +1,11 @@
 [plugin]
 id = "USD"
 name = "USD (OpenUSD)"
-version = "0.1.0"
+version = "0.2.0"
 module = "USD"
 api = "1"
 author = "birgod.com and Phantom Studio contributors"
-description = "Universal Scene Description through OpenUSD. Carries the library; reading .usd files as 3D models is to come."
+description = "Reads Universal Scene Description files (.usd, .usda, .usdc, .usdz) as 3D models, through OpenUSD."
 category = "Data"
 
 [build]

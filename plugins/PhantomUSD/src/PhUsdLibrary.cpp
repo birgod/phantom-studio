@@ -2,8 +2,11 @@
 
 #include <core/PhLog.hpp>
 
+#include <string>
+
 #include <pxr/base/plug/plugin.h>
 #include <pxr/base/plug/registry.h>
+#include <pxr/base/tf/diagnosticMgr.h>
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -16,6 +19,50 @@
 #else
 #include <dlfcn.h>
 #endif
+
+namespace {
+
+class Log : public pxr::TfDiagnosticMgr::Delegate {
+public:
+  void IssueStatus(const pxr::TfStatus &status) override {
+    PH_LOG_INFO("OpenUSD: {}", status.GetCommentary());
+  }
+  void IssueWarning(const pxr::TfWarning &warning) override {
+    // Packing a stage, it looks for some files under the names it has just
+    // given them, and says that they are missing. Those that are, the importer
+    // names itself.
+    if (!warning.GetQuiet() &&
+        !warning.GetSourceFileName().ends_with("assetLocalization.cpp"))
+      PH_LOG_WARN("OpenUSD: {}", warning.GetCommentary());
+  }
+  void IssueError(const pxr::TfError &error) override {
+    if (!error.GetQuiet())
+      PH_LOG_ERROR("OpenUSD: {}", error.GetCommentary());
+  }
+  // OpenUSD ends the process after this.
+  void IssueFatalError(const pxr::TfCallContext & /*context*/,
+                       const std::string &message) override {
+    PH_LOG_ERROR("OpenUSD cannot go on: {}", message);
+  }
+};
+
+// Never destroyed: OpenUSD's threads may be in it.
+Log &usdLog() {
+  static Log *log = new Log;
+  return *log;
+}
+
+} // namespace
+
+void phUsdStartLogging() {
+  auto &diagnostics = pxr::TfDiagnosticMgr::GetInstance();
+  diagnostics.RemoveDelegate(&usdLog());
+  diagnostics.AddDelegate(&usdLog());
+}
+
+void phUsdStopLogging() {
+  pxr::TfDiagnosticMgr::GetInstance().RemoveDelegate(&usdLog());
+}
 
 void phUsdPinModule() {
   static const bool pinned = [] {
