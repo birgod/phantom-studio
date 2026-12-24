@@ -9,26 +9,21 @@
 #include <scene/composite/components/PhMediaPlayerLayerComponent.hpp>
 #include <scene/composite/components/PhTextureProvider2d.hpp>
 #include <serialization/PhArchive.hpp>
+#include "PhBrowserHand.hpp"
 #include "PhBrowserPage.hpp"
 #include "PhWebBrowserResource.hpp"
 
 #include <algorithm>
 #include <chrono>
-#include <cmath>
-#include <set>
 
 namespace {
 
 using Clock = std::chrono::steady_clock;
-using Phase = PhScenePointer::Phase;
 
 // How long the keyboard stays the page's without a field to type in: between
 // one field and the next there is none for a moment, nor is there just after
 // the press that is to give one the focus.
 constexpr auto kNoField = std::chrono::milliseconds(600);
-
-// A finger has a number of its own in the upper bits (PhPointerRouter).
-bool isFinger(int pointer) { return pointer >> 20 != 0; }
 
 const char *keyOf(PhTextInput::Kind kind) {
   using Kind = PhTextInput::Kind;
@@ -74,18 +69,10 @@ PhArchive command(const char *what) {
 struct PhWebBrowserInputLayerComponent::Impl {
   PhRef<PhWebBrowserResource> page;
 
-  // A page has one mouse: the one that presses it, or was there last.
-  int mouse = -1;
-  bool held = false;
-  std::set<int> fingers;
-  int clicks = 0;
-  Clock::time_point clickedAt{};
-  PhVector2f clicked{0.0f, 0.0f}; // in the layer's pixels
+  PhBrowserHand hand;
 
   std::shared_ptr<PhTextSession> session;
   Clock::time_point fieldAt{}; // when there was one last
-
-  bool isPressed() const { return held || !fingers.empty(); }
 };
 
 PhWebBrowserInputLayerComponent::PhWebBrowserInputLayerComponent()
@@ -152,97 +139,18 @@ void PhWebBrowserInputLayerComponent::onPointer(const PhLayerPointer &pointer) {
   const PhVector2f uv{pointer.at.x() / pointer.size.x(),
                       pointer.at.y() / pointer.size.y()};
   const PhVector2f at = picture.layerToTexture().apply(uv.x(), uv.y());
-  const auto send = [&](const char *what, const char *phase, auto &&...more) {
-    PhArchive told = command(what);
-    told["phase"] = phase;
-    told["x"] = static_cast<double>(at.x()) * asset->width();
-    told["y"] = static_cast<double>(at.y()) * asset->height();
-    (more(told), ...);
-    page->input(std::move(told));
-  };
-  const auto focus = [&] {
-    PhArchive told = command("focus");
-    told["on"] = true;
-    page->input(std::move(told));
+  PhBrowserHand::Pointer told;
+  told.phase = pointer.phase;
+  told.pointer = pointer.pointer;
+  told.at = {at.x() * static_cast<float>(asset->width()),
+             at.y() * static_cast<float>(asset->height())};
+  told.onPicture = picture.shows(uv);
+  told.felt = pointer.at;
+  told.scroll = pointer.scroll;
+  const bool wasPressed = _impl->hand.isPressed();
+  _impl->hand.take(*page, told);
+  if (wasPressed || _impl->hand.isPressed())
     _impl->fieldAt = Clock::now();
-  };
-
-  if (isFinger(pointer.pointer)) {
-    const auto id = [&](PhArchive &told) { told["id"] = pointer.pointer; };
-    switch (pointer.phase) {
-    case Phase::Press:
-      if (picture.shows(uv) && _impl->fingers.insert(pointer.pointer).second) {
-        focus();
-        send("touch", "press", id);
-      }
-      break;
-    case Phase::Move:
-      if (_impl->fingers.contains(pointer.pointer))
-        send("touch", "move", id);
-      break;
-    case Phase::Release:
-    case Phase::Cancel:
-      if (_impl->fingers.erase(pointer.pointer) > 0) {
-        _impl->fieldAt = Clock::now();
-        send("touch", pointer.phase == Phase::Release ? "release" : "cancel",
-             id);
-      }
-      break;
-    case Phase::Scroll:
-      break;
-    }
-    return;
-  }
-
-  // Another mouse waits until this one is let go.
-  if (_impl->held && _impl->mouse != pointer.pointer)
-    return;
-  const auto held = [&](PhArchive &told) { told["held"] = _impl->held; };
-  const auto clicks = [&](PhArchive &told) { told["clicks"] = _impl->clicks; };
-  switch (pointer.phase) {
-  case Phase::Press: {
-    if (_impl->held || !picture.shows(uv))
-      return;
-    const auto now = Clock::now();
-    const bool again =
-        _impl->mouse == pointer.pointer &&
-        now - _impl->clickedAt < std::chrono::milliseconds(400) &&
-        std::hypot(pointer.at.x() - _impl->clicked.x(),
-                   pointer.at.y() - _impl->clicked.y()) < 6.0f;
-    _impl->clicks = again ? _impl->clicks % 3 + 1 : 1;
-    _impl->clickedAt = now;
-    _impl->clicked = pointer.at;
-    _impl->mouse = pointer.pointer;
-    _impl->held = true;
-    focus();
-    send("pointer", "press", clicks);
-    break;
-  }
-  case Phase::Move:
-    _impl->mouse = pointer.pointer;
-    if (_impl->held || picture.shows(uv))
-      send("pointer", "move", held);
-    else
-      send("pointer", "leave");
-    break;
-  case Phase::Scroll:
-    if (picture.shows(uv))
-      send("pointer", "wheel", [&](PhArchive &told) {
-        told["dx"] = static_cast<double>(pointer.scroll.x());
-        told["dy"] = static_cast<double>(pointer.scroll.y());
-      });
-    break;
-  case Phase::Release:
-  case Phase::Cancel:
-    if (_impl->held) {
-      _impl->held = false;
-      _impl->fieldAt = Clock::now();
-      send("pointer", "release", clicks);
-    }
-    if (pointer.phase == Phase::Cancel)
-      send("pointer", "leave");
-    break;
-  }
 }
 
 // ── What is typed ───────────────────────────────────────────────────────────
@@ -256,8 +164,8 @@ void PhWebBrowserInputLayerComponent::beginTyping(
   // Beside where it was pressed, until the page knows better.
   if (const auto *node = layer();
       node && node->size().x() > 0.0f && node->size().y() > 0.0f)
-    _impl->session->tell({_impl->clicked.x() / node->size().x(),
-                          _impl->clicked.y() / node->size().y(), 0.0f,
+    _impl->session->tell({_impl->hand.pressedAt().x() / node->size().x(),
+                          _impl->hand.pressedAt().y() / node->size().y(), 0.0f,
                           std::min(1.0f, 24.0f / node->size().y())});
 }
 
@@ -317,7 +225,7 @@ void PhWebBrowserInputLayerComponent::onUpdateContent() {
   const auto page = asset ? asset->page() : nullptr;
   const auto now = Clock::now();
   const auto typing = page ? page->typing() : PhBrowserPage::Typing{};
-  if (typing.wanted || _impl->isPressed())
+  if (typing.wanted || _impl->hand.isPressed())
     _impl->fieldAt = now;
   if (now - _impl->fieldAt > kNoField) {
     endTyping(std::shared_ptr<PhTextSession>(_impl->session));
@@ -349,22 +257,7 @@ void PhWebBrowserInputLayerComponent::onUpdateContent() {
 }
 
 void PhWebBrowserInputLayerComponent::onStop() {
-  // Nobody will tell it of the releases.
-  if (const auto page = open()) {
-    if (_impl->held) {
-      PhArchive told = command("pointer");
-      told["phase"] = "release";
-      page->input(std::move(told));
-    }
-    for (const int finger : _impl->fingers) {
-      PhArchive told = command("touch");
-      told["phase"] = "cancel";
-      told["id"] = finger;
-      page->input(std::move(told));
-    }
-  }
-  _impl->held = false;
-  _impl->fingers.clear();
+  _impl->hand.letGo(open().get());
   if (_impl->session)
     endTyping(std::shared_ptr<PhTextSession>(_impl->session));
   PhLayerComponent::onStop();

@@ -12,6 +12,10 @@ New Asset > Web Browser; show it wherever a camera goes: a Media Player, a textu
 - New Layer > Web Browser is a Media Player with a Web Browser Input beside it: choose the
   asset as its source, and the page is used at an output window with a mouse, with fingers
   and with a keyboard, input methods included.
+- The same in a 3D scene: New Node > Web Browser is a screen with the page on it, and on any
+  mesh whose material shows the page, a Web Browser Input beside it lets a mouse and fingers
+  use it, however it is bent. There is no typing there: a page that needs letters brings its
+  own keys.
 - Links lead on to other pages; the asset's Back, Forward and Home (also for the node Call
   Method) lead back, Home to the address of the asset.
 
@@ -63,6 +67,8 @@ cmake -B build -DPH_ENABLE_BROWSER=ON
 
 ## Notes
 
+- A 3D screen whose page is not to be used, a Media Player alone, lets pointers through to
+  what is behind it.
 - The keyboard is the page's only while one of its fields has the focus, so that the keys of
   a graph go on working. Escape gives it back.
 - Not in a page: a menu under the right button, dragging and dropping (moving things with

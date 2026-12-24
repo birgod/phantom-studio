@@ -83,6 +83,11 @@ public:
   // quad (unlit), so a placed media player shows its picture in a 3D scene.
   void render3d(const PhRender3dContext &context) override;
 
+  // Where a ray meets the picture; a miss while there is none. touch() is one
+  // always: a picture is no thing to take hold of, and lets pointers through
+  // to what is behind it, unless something beside it wants them.
+  PhTouch3d touchPicture(const PhPictureRay3d &ray) const;
+
   // Streams on its own, so a stopped scene must keep redrawing.
   bool hasLiveContent() const override;
 

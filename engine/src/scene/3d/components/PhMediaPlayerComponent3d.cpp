@@ -18,6 +18,7 @@
 #include "scene/PhSceneMeta.hpp"
 #include "video/PhVideoFrame.hpp"
 
+#include <cmath>
 #include <memory>
 #include <vector>
 
@@ -218,6 +219,37 @@ void PhMediaPlayerComponent3d::render3d(const PhRender3dContext &context) {
   if (!_impl->material->bind(cb, ctx))
     return;
   cb.drawIndexed(_impl->quad->indexCount(), 1, 0, 0, 0);
+}
+
+PhTouch3d
+PhMediaPlayerComponent3d::touchPicture(const PhPictureRay3d &ray) const {
+  const auto *owner = node();
+  if (!owner || !_impl->lastFrame)
+    return {};
+  const PhMatrix4f toLocal = owner->worldMatrix().inverse();
+  const auto local = [&](const PhVector3f &v, float w) {
+    const auto at = toLocal * PhVector4f(v.x(), v.y(), v.z(), w);
+    return PhVector3f(at(0), at(1), at(2));
+  };
+  const PhVector3f origin = local(ray.origin, 1.0f);
+  const PhVector3f direction = local(ray.direction, 0.0f);
+  if (direction.z() == 0.0f)
+    return {};
+  const float t = -origin.z() / direction.z();
+  const PhVector3f at = origin + direction * t;
+  // The quad's corners are half a unit from the middle, and its left is where
+  // x is most (PhPrimitiveMesh3d::makeQuadGeometry).
+  if (!(t > 0.0f) || std::abs(at.x()) > 0.5f || std::abs(at.y()) > 0.5f)
+    return {};
+  PhTouch3d touch;
+  touch.t = t;
+  touch.uv = {0.5f - at.x(), 0.5f - at.y()};
+  const Eigen::Vector3f normal =
+      toLocal.toEigen().topLeftCorner<3, 3>().transpose() *
+      Eigen::Vector3f::UnitZ();
+  if (normal.squaredNorm() > 0.0f)
+    touch.normal = PhVector3f(normal.normalized());
+  return touch;
 }
 
 void PhMediaPlayerComponent3d::onLoad() { _impl->playback.setActive(true); }

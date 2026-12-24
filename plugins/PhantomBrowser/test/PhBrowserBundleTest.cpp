@@ -13,7 +13,17 @@
 #include <plugin/PhPluginServer.hpp>
 #include <reflection/PhReflection.hpp>
 #include <reflection/PhTypeRegistry.hpp>
+#include <resource/3d/PhPbrMaterial3dResource.hpp>
+#include <resource/3d/PhPrimitiveMeshResources.hpp>
+#include <resource/3d/PhUnlitMaterial3dResource.hpp>
 #include <resource/device/PhDeviceResource.hpp>
+#include <resource/texture/PhMediaTextureResource.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/PhScene3d.hpp>
+#include <scene/3d/components/PhCameraComponent3d.hpp>
+#include <scene/3d/components/PhMediaPlayerComponent3d.hpp>
+#include <scene/3d/components/PhMeshComponent3d.hpp>
+#include <scene/3d/components/PhMeshRendererComponent3d.hpp>
 #include <scene/PhPointerRouting.hpp>
 #include <scene/composite/PhLayer.hpp>
 #include <scene/composite/PhLayerComponent.hpp>
@@ -28,6 +38,8 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <numbers>
+#include <optional>
 #include <random>
 #include <string>
 #include <thread>
@@ -836,6 +848,239 @@ TEST_F(PhBrowserNodesTest, WhatHappensIsToldOnceInOrder) {
       << script.out("result").toString();
   for (auto *each : {&send, &stop, &script})
     each->node->stopNode();
+}
+
+// ── On a thing in a scene ───────────────────────────────────────────────────
+
+class PhBrowserThingTest : public PhBrowserBundleTest {
+protected:
+  using Phase = PhScenePointer::Phase;
+
+  class Heard : public PhComponent3d {
+  public:
+    int downs = 0;
+    void onPointerDown(const PhPointerEvent3d &) override { ++downs; }
+  };
+
+  void SetUp() override {
+    PhBrowserBundleTest::SetUp();
+    if (IsSkipped() || HasFatalFailure())
+      return;
+    page->set("width", 400);
+    page->set("height", 300);
+    scene = std::make_unique<PhScene3d>();
+    auto *eye = scene->createNode("Camera");
+    eye->transform().setPosition({0.0f, 0.0f, -2.0f});
+    eye->transform().lookAt({0.0f, 0.0f, 0.0f});
+    auto component = std::make_shared<PhCameraComponent3d>();
+    component->setResolution({200, 100});
+    component->setPerspective(60.0f, 0.1f, 100.0f);
+    camera = component.get();
+    eye->addComponent(std::move(component));
+    // Turned to the camera, which looks along +z.
+    screen = scene->createNode("Screen");
+    screen->transform().setScale({1.6f, 1.2f, 1.0f});
+    screen->transform().setRotation(
+        PhQuaternionf::fromEuler(0.0f, std::numbers::pi_v<float>, 0.0f));
+    behind = scene->createNode("Behind");
+    behind->transform().setPosition({0.0f, 0.0f, 3.0f});
+    auto box = std::make_shared<PhBoxMesh3dResource>();
+    box->setSize({20.0f, 20.0f, 0.1f});
+    box->load();
+    auto wall = std::make_shared<PhMeshComponent3d>();
+    wall->setMesh(PhRef<PhMesh3dResource>(box));
+    behind->addComponent(wall);
+    wallHeard = std::make_shared<Heard>();
+    behind->addComponent(wallHeard);
+    write("form3.html", kForm);
+    page->show("assets://form3.html");
+    ASSERT_TRUE(says("ready"));
+    ASSERT_TRUE(waitFor([&] { return page->frame().isValid(); }));
+  }
+  void TearDown() override {
+    if (scene)
+      scene->stop();
+    hand.reset();
+    wallHeard.reset();
+    scene.reset();
+    PhBrowserBundleTest::TearDown();
+  }
+
+  bool says(const std::string &title) {
+    return waitFor([&] { return page->title() == title; }, 10s);
+  }
+  void showOnPlayer() {
+    auto player = std::make_shared<PhMediaPlayerComponent3d>();
+    player->setSource(std::static_pointer_cast<PhResource>(page->asset));
+    screen->addComponent(player);
+  }
+  void addHand() {
+    PhTypeInfo *type = PhTypeRegistry::findType("WebBrowserInputComponent3d");
+    ASSERT_NE(type, nullptr);
+    hand =
+        PhVariantCast::convert<std::shared_ptr<PhComponent3d>>(type->create())
+            .value_or(nullptr);
+    ASSERT_NE(hand, nullptr);
+    screen->addComponent(hand);
+  }
+  void play() {
+    scene->load();
+    scene->start();
+    // The player has a picture of the page.
+    const auto *player = screen->getComponent<PhMediaPlayerComponent3d>();
+    PhPictureRay3d ray;
+    ray.origin = {0.0f, 0.0f, -2.0f};
+    ray.direction = {0.0f, 0.0f, 1.0f};
+    EXPECT_TRUE(waitFor([&] {
+      step();
+      return !player || player->touchPicture(ray).t > 0.0f;
+    }));
+  }
+  void step() {
+    for (int i = 0; i < 3; ++i) {
+      scene->update(0.016);
+      scene->updateContent();
+      std::this_thread::sleep_for(5ms);
+    }
+  }
+  // Where a point of the world is in the camera's picture.
+  PhVector2f seen(const PhVector3f &p) const {
+    const auto at =
+        camera->viewProjectionMatrix() * PhVector4f(p.x(), p.y(), p.z(), 1.0f);
+    return {at(0) / at(3) * 0.5f + 0.5f, 0.5f - at(1) / at(3) * 0.5f};
+  }
+  void at(Phase phase, const PhVector3f &world, int pointer = 1,
+          float scroll = 0.0f, int button = 0) {
+    PhScenePointer event;
+    event.phase = phase;
+    event.pointer = pointer;
+    event.button = button;
+    event.cameraId = camera->id();
+    event.uv = seen(world);
+    event.aspect = 2.0f;
+    event.scroll = {0.0f, scroll};
+    scene->pointer(event);
+    if (phase == Phase::Move)
+      step();
+  }
+  // A pixel of the page, on the screen: its left is on the camera's left.
+  PhVector3f pixel(float x, float y) const {
+    const PhVector4f local{0.5f - x / 400.0f, 0.5f - y / 300.0f, 0.0f, 1.0f};
+    const auto world = screen->worldMatrix() * local;
+    return {world(0), world(1), world(2)};
+  }
+
+  std::unique_ptr<PhScene3d> scene;
+  PhCameraComponent3d *camera = nullptr;
+  PhNode3d *screen = nullptr;
+  PhNode3d *behind = nullptr;
+  std::shared_ptr<Heard> wallHeard;
+  std::shared_ptr<PhComponent3d> hand;
+};
+
+TEST_F(PhBrowserThingTest, APlayersPageIsUsedWhereItIsSeen) {
+  showOnPlayer();
+  addHand();
+  play();
+  at(Phase::Press, pixel(300, 20));
+  at(Phase::Release, pixel(300, 20));
+  EXPECT_TRUE(says("mouse 1")) << page->title();
+  at(Phase::Press, pixel(300, 20));
+  at(Phase::Release, pixel(300, 20));
+  EXPECT_TRUE(says("mouse 2")) << page->title();
+  at(Phase::Press, pixel(210, 35), 1 << 20);
+  at(Phase::Release, pixel(210, 35), 1 << 20);
+  EXPECT_TRUE(says("touch 1")) << page->title();
+  at(Phase::Move, pixel(300, 150));
+  EXPECT_TRUE(says("over")) << page->title();
+  at(Phase::Scroll, pixel(300, 150), 1, -1.0f);
+  EXPECT_TRUE(says("wheel 1")) << page->title();
+  // Off its edge, onto the wall.
+  at(Phase::Move, {5.0f, 0.0f, 3.0f});
+  EXPECT_TRUE(says("left")) << page->title();
+  EXPECT_EQ(wallHeard->downs, 0);
+  // Not with another button, and not behind something.
+  at(Phase::Press, pixel(300, 20), 1, 0.0f, 2);
+  at(Phase::Release, pixel(300, 20), 1, 0.0f, 2);
+  std::this_thread::sleep_for(100ms);
+  EXPECT_EQ(page->title(), "left");
+  behind->transform().setPosition({0.0f, 0.0f, -1.0f});
+  at(Phase::Press, pixel(300, 20));
+  at(Phase::Release, pixel(300, 20));
+  EXPECT_EQ(wallHeard->downs, 1);
+  std::this_thread::sleep_for(100ms);
+  EXPECT_EQ(page->title(), "left");
+}
+
+TEST_F(PhBrowserThingTest, WhatIsPressedIsHeldBeyondTheEdge) {
+  write("drag.html",
+        "<!doctype html><style>html,body{height:100%}</style><script>const "
+        "all=[];const t=x=>{all.push(x);document.title=all.join(' ')};"
+        "onmousedown=()=>t('down');onmouseup=e=>t('up@'+e.clientX);"
+        "document.documentElement.onmouseleave=()=>t('left')</script>");
+  page->show("assets://drag.html");
+  showOnPlayer();
+  addHand();
+  play();
+  std::this_thread::sleep_for(200ms);
+  step();
+  at(Phase::Press, pixel(200, 150));
+  EXPECT_TRUE(says("down")) << page->title();
+  at(Phase::Move, pixel(380.5f, 150.5f));
+  at(Phase::Move, {5.0f, 0.0f, 3.0f});
+  EXPECT_EQ(page->title(), "down");
+  at(Phase::Release, {5.0f, 0.0f, 3.0f});
+  // Where it was last on it; and then it is gone.
+  EXPECT_TRUE(says("down up@380 left")) << page->title();
+}
+
+TEST_F(PhBrowserThingTest, WithoutAHandAPlayerLetsPointersThrough) {
+  showOnPlayer();
+  play();
+  at(Phase::Press, pixel(300, 20));
+  at(Phase::Release, pixel(300, 20));
+  EXPECT_EQ(wallHeard->downs, 1);
+  EXPECT_EQ(page->title(), "ready");
+}
+
+TEST_F(PhBrowserThingTest, AMeshIsUsedAsItsMaterialShowsIt) {
+  auto texture = std::make_shared<PhMediaTextureResource>();
+  texture->setSource(std::static_pointer_cast<PhResource>(page->asset));
+  auto sphere = std::make_shared<PhSphereMesh3dResource>();
+  sphere->load();
+  auto mesh = std::make_shared<PhMeshComponent3d>();
+  mesh->setMesh(PhRef<PhMesh3dResource>(sphere));
+  screen->addComponent(mesh);
+  auto renderer = std::make_shared<PhMeshRendererComponent3d>();
+  auto material = std::make_shared<PhPbrMaterial3dResource>();
+  material->setEmissionColorMap(PhRef<PhTextureResource>(texture));
+  material->setUvScale({4.0f, 2.0f});
+  renderer->setMaterials({material});
+  screen->addComponent(renderer);
+  addHand();
+  play();
+  // Find the button by asking the ball where it is on it: the page is there
+  // four times around and twice from top to bottom.
+  PhVector3f found = PhVector3f::Zero();
+  for (float y = -0.4f; y < 0.4f && found.squaredNorm() == 0.0f; y += 0.01f)
+    for (float x = -0.75f; x < 0.75f; x += 0.01f) {
+      PhPictureRay3d ray = *std::optional<PhPictureRay3d>(
+          camera->pictureToRay(seen({x, y, 0.0f}), 2.0f));
+      const PhTouch3d touch = mesh->touch(ray);
+      if (touch.t < 0.0f)
+        continue;
+      const float u = touch.uv.x() * 4.0f, v = touch.uv.y() * 2.0f;
+      const float px = (u - std::floor(u)) * 400.0f;
+      const float py = (v - std::floor(v)) * 300.0f;
+      if (px > 250 && px < 350 && py > 10 && py < 30 && v > 1.0f) {
+        found = {x, y, 0.0f};
+        break;
+      }
+    }
+  ASSERT_GT(found.squaredNorm(), 0.0f);
+  at(Phase::Press, found);
+  at(Phase::Release, found);
+  EXPECT_TRUE(says("mouse 1")) << page->title();
 }
 
 #if defined(__APPLE__)
