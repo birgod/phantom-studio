@@ -23,6 +23,17 @@ public:
   void setAnimation(std::shared_ptr<PhLottie> animation);
   PhLottie *animation() const { return _animation.get(); }
 
+  // Only this part of it, which is then all there is: moments and the length
+  // are the part's. Nothing for the whole.
+  struct Part {
+    double start = 0.0; // in seconds
+    double duration = 0.0;
+    bool operator==(const Part &) const = default;
+  };
+  void setPart(std::optional<Part> part);
+  // From its start, playing on if it did, also to its end.
+  void restart();
+
   // `seconds` have passed for the owner. Nothing unless playing.
   void advance(double seconds);
   // Which frame is shown, and those between two.
@@ -63,6 +74,7 @@ private:
   void anchorHere();
 
   std::shared_ptr<PhLottie> _animation;
+  std::optional<Part> _part;
   PhPlaybackState _state = PhPlaybackState::Stopped;
   double _position = 0.0;
   double _rate = 1.0;

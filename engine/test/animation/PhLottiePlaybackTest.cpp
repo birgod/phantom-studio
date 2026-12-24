@@ -7,8 +7,10 @@
 
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -27,6 +29,34 @@ const std::string kWithPicture =
     R"({"id":"p","w":16,"h":16,"u":"images/","p":"p.png","e":0}],)"
     R"("layers":[{"ty":2,"refId":"p","nm":"a","ip":0,"op":60,"st":0,"sr":1,)"
     R"("ks":{}}]})";
+
+// Its frames are 10 to 70, two seconds. "loop" is the second half of a second
+// from 0.5 on; "in" and "out" are moments; one lies past the end.
+const std::string kWithMarkers =
+    R"({"v":"5.7.0","fr":30,"ip":10,"op":70,"w":320,"h":200,"markers":[)"
+    R"({"tm":55,"cm":"out","dr":0},{"tm":25,"cm":"loop\n","dr":15},)"
+    R"({"tm":10,"cm":"in","dr":0},{"tm":10,"cm":"","dr":5},)"
+    R"({"tm":500,"cm":"never","dr":5},{"tm":30,"cm":"in","dr":5}],)"
+    R"("layers":[{"ty":4,"nm":"a","ip":0,"op":90,"st":0,"sr":1,"ks":{},)"
+    R"("shapes":[]}]})";
+
+// Every kind of value left open: of "title" the file has more than the text.
+const std::string kWithSlots =
+    R"({"v":"5.9.0","fr":30,"ip":0,"op":60,"w":100,"h":100,)"
+    R"("fonts":{"list":[{"fName":"F","fFamily":"Arial","fStyle":"Regular"}]},)"
+    R"("slots":{"title":{"p":{"k":[{"s":{"s":20,"f":"F","t":"a } b\rc",)"
+    R"("j":0,"tr":0,"lh":24,"fc":[0,0,0]},"t":0}]}},)"
+    R"("nobody":{"p":{"a":0,"k":1}},)"
+    R"("fill":{"p":{"a":1,"k":[{"t":0,"s":[0.25,0.5,1]},)"
+    R"({"t":60,"s":[1,1,1]}]}}},)"
+    R"("layers":[{"ty":4,"nm":"a","ip":0,"op":60,"st":0,"sr":1,"ks":{)"
+    R"("o":{"a":0,"k":40,"sid":"fade"}},"shapes":[{"ty":"gr","it":[)"
+    R"({"ty":"rc","p":{"a":0,"k":[50,50]},"s":{"a":0,"k":[60,40],)"
+    R"("sid":"box"},"r":{"a":0,"k":[5],"sid":"round"}},)"
+    R"({"ty":"fl","c":{"sid":"fill"},"o":{"a":0,"k":100}},)"
+    R"({"ty":"tr"}]}]},)"
+    R"({"ty":5,"nm":"t","ip":0,"op":60,"st":0,"sr":1,"ks":{},)"
+    R"("t":{"d":{"sid":"title"},"p":{},"m":{"g":1},"a":[]}}]})";
 
 class PhLottiePlaybackTest : public ::testing::Test {
 protected:
@@ -174,4 +204,75 @@ TEST_F(PhLottiePlaybackTest, AFileIsReadForAnyNumberOfPlayers) {
   EXPECT_EQ(resource.status().severity, PhSeverity::Error);
   std::error_code ignored;
   fs::remove_all(folder, ignored);
+}
+
+TEST_F(PhLottiePlaybackTest, MarkersAreItsParts) {
+  auto lottie = std::make_shared<PhLottie>();
+  ASSERT_TRUE(lottie->load(kWithMarkers));
+  const auto &markers = lottie->markers();
+  ASSERT_EQ(markers.size(), 3u);
+  // Only a moment, so until the next.
+  EXPECT_EQ(markers[0].name, "in");
+  EXPECT_DOUBLE_EQ(markers[0].start, 0.0);
+  EXPECT_DOUBLE_EQ(markers[0].duration, 0.5);
+  EXPECT_EQ(markers[1].name, "loop");
+  EXPECT_DOUBLE_EQ(markers[1].start, 0.5);
+  EXPECT_DOUBLE_EQ(markers[1].duration, 0.5);
+  EXPECT_EQ(markers[2].name, "out");
+  EXPECT_DOUBLE_EQ(markers[2].duration, 0.5);
+
+  playback.setAnimation(lottie);
+  playback.seek(1.5);
+  playback.setPart(PhLottiePlayback::Part{0.5, 0.5});
+  EXPECT_DOUBLE_EQ(playback.duration(), 0.5);
+  EXPECT_DOUBLE_EQ(playback.position(), 0.5);
+  // Not yet what comes after it.
+  EXPECT_LT(playback.frame(), 30.0f);
+  EXPECT_GT(playback.frame(), 29.9f);
+  playback.restart();
+  EXPECT_FLOAT_EQ(playback.frame(), 15.0f);
+  playback.play();
+  playback.advance(0.75);
+  EXPECT_NEAR(playback.frame(), 22.5f, 1e-3f);
+
+  // At its end it goes on with another part, told to.
+  playback.setLoop(false);
+  playback.advance(1.0);
+  EXPECT_EQ(playback.playbackState(), PhPlaybackState::Ended);
+  playback.setPart({});
+  playback.restart();
+  EXPECT_TRUE(playback.isPlaying());
+  EXPECT_FLOAT_EQ(playback.frame(), 0.0f);
+}
+
+TEST_F(PhLottiePlaybackTest, SlotsAreTheValuesItLeavesOpen) {
+  PhLottie lottie;
+  ASSERT_TRUE(lottie.load(kWithSlots));
+  using Kind = PhLottie::Slot::Kind;
+  std::map<std::string, PhLottie::Slot> slots;
+  for (const auto &slot : lottie.openValues())
+    slots[slot.name] = slot;
+  ASSERT_EQ(lottie.openValues().size(), 5u);
+  EXPECT_EQ(lottie.openValues()[0].name, "title"); // as the file lists them
+  EXPECT_EQ(lottie.openValues()[1].name, "fill");
+  EXPECT_EQ(slots["title"].kind, Kind::Text);
+  EXPECT_EQ(slots["title"].value.toString(), "a } b\nc");
+  EXPECT_EQ(slots["fade"].kind, Kind::Percent);
+  EXPECT_DOUBLE_EQ(slots["fade"].value.toDouble(), 40.0);
+  EXPECT_EQ(slots["round"].kind, Kind::Number);
+  EXPECT_DOUBLE_EQ(slots["round"].value.toDouble(), 5.0);
+  EXPECT_EQ(slots["box"].kind, Kind::Point);
+  EXPECT_EQ(slots["fill"].kind, Kind::Color);
+  // Where it moves, what it begins with.
+  const auto fill = slots["fill"].value.getAs<std::vector<PhVariant>>();
+  ASSERT_TRUE(fill && fill->size() == 4);
+  EXPECT_DOUBLE_EQ((*fill)[0].toDouble(), 0.25);
+  EXPECT_DOUBLE_EQ((*fill)[2].toDouble(), 1.0);
+
+  EXPECT_FALSE(lottie.setValues({}));
+  EXPECT_FALSE(lottie.setValues({{"unknown", PhVariant(1.0)}}));
+  EXPECT_FALSE(lottie.setValues({{"title", PhVariant(1.0)}}));
+  EXPECT_TRUE(lottie.setValues({{"round", PhVariant(9.0)}}));
+  EXPECT_FALSE(lottie.setValues({{"round", PhVariant(9.0)}}));
+  EXPECT_TRUE(lottie.setValues({}));
 }

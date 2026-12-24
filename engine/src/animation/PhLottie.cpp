@@ -1,5 +1,6 @@
 #include "animation/PhLottie.hpp"
 
+#include "animation/PhLottieContents.hpp"
 #include "animation/PhLottieFonts.hpp"
 #include "codec/PhCodecs.hpp"
 #include "core/PhImage.hpp"
@@ -522,6 +523,9 @@ struct PhLottie::Impl {
   ImageMap images;
   std::map<std::string, ImagePtr, std::less<>> files;
   std::string folder;
+  PhLottieContents contents;
+  std::string given; // the values set, as ThorVG was told
+  uint32_t slot = 0; // what it calls them
   float width = 0.0f, height = 0.0f;
   uint32_t abandoned = 0;
 
@@ -538,6 +542,9 @@ struct PhLottie::Impl {
     images.clear();
     files.clear();
     folder.clear();
+    contents = {};
+    given.clear();
+    slot = 0;
     width = height = 0.0f;
     abandoned = 0;
   }
@@ -627,6 +634,56 @@ bool PhLottie::load(std::string_view json, const std::string &folder) {
     all.close();
     return false;
   }
+  all.contents =
+      PhLottieContents(json, frameRate(), duration(),
+                       [&](const std::string &name, Slot::Kind &kind) {
+                         switch (all.animation->slotType(name.c_str())) {
+                         case 2:
+                           kind = Slot::Kind::Number;
+                           return true;
+                         case 3:
+                         case 4:
+                           kind = Slot::Kind::Point;
+                           return true;
+                         case 6:
+                           kind = Slot::Kind::Color;
+                           return true;
+                         case 7:
+                           kind = Slot::Kind::Percent;
+                           return true;
+                         case 9:
+                           kind = Slot::Kind::Text;
+                           return true;
+                         default:
+                           return false;
+                         }
+                       });
+  return true;
+}
+
+const std::vector<PhLottie::Slot> &PhLottie::openValues() const {
+  return _impl->contents.openValues();
+}
+
+const std::vector<PhLottie::Marker> &PhLottie::markers() const {
+  return _impl->contents.markers();
+}
+
+bool PhLottie::setValues(const std::map<std::string, PhVariant> &values) {
+  Impl &all = *_impl;
+  if (!isLoaded() || openValues().empty())
+    return false;
+  std::string json = all.contents.slotJson(values);
+  if (json == all.given)
+    return false;
+  // The file's own first: a value left out now is one of them again.
+  if (all.slot)
+    all.animation->del(std::exchange(all.slot, 0));
+  if (!json.empty())
+    all.slot = all.animation->gen(json.c_str());
+  if (all.slot)
+    all.animation->apply(all.slot);
+  all.given = std::move(json);
   return true;
 }
 

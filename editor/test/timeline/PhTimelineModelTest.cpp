@@ -13,6 +13,7 @@
 #include <math/PhVector.hpp>
 #include <resource/control/PhVariablesResource.hpp>
 #include <resource/graph/PhLayerShaderResource.hpp>
+#include <resource/vector/PhLottieResource.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/3d/components/PhAnimationComponent3d.hpp>
@@ -36,6 +37,7 @@
 #include <QVariantMap>
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <map>
 #include <memory>
 #include <string>
@@ -363,6 +365,19 @@ TEST_F(PhTimelineModelTest, ALottieIsAmongTheMedia) {
   auto composite = std::make_shared<PhSceneComposite>();
   auto *layer = composite->createLayer("Loader");
   auto lottie = std::make_shared<PhLottieLayerComponent>();
+  const auto path = std::filesystem::temp_directory_path() /
+                    "PhTimelineModelTest_ALottie.json";
+  std::ofstream(path)
+      << R"({"v":"5.9.0","fr":30,"ip":0,"op":60,"w":100,"h":100,)"
+         R"("slots":{"fill":{"p":{"a":0,"k":[1,0,0]}}},"layers":[)"
+         R"({"ty":4,"ip":0,"op":60,"ks":{"o":{"a":0,"k":50,"sid":"fade"}},)"
+         R"("shapes":[{"ty":"fl","c":{"sid":"fill"}}]}]})";
+  auto animation = std::make_shared<PhLottieResource>();
+  animation->loadSource(path.string());
+  animation->load();
+  std::error_code ignored;
+  std::filesystem::remove(path, ignored);
+  lottie->setAnimation(PhRef<PhLottieResource>(animation));
   layer->addComponent(lottie);
   auto timeline = std::make_shared<PhTimelineLayerComponent>();
   timeline->setAutoPlay(false);
@@ -384,6 +399,9 @@ TEST_F(PhTimelineModelTest, ALottieIsAmongTheMedia) {
   EXPECT_TRUE(listsId(model.candidates()["media"].toList(), lottie->id()));
   EXPECT_FALSE(listsId(model.candidates()["nodes"].toList(), lottie->id()));
   EXPECT_TRUE(keyablePaths(model, 0).contains("position"));
+  // What its file leaves open, by the names there.
+  EXPECT_TRUE(keyablePaths(model, 0).contains("values[fill]"));
+  EXPECT_TRUE(keyablePaths(model, 0).contains("values[fade]"));
 }
 
 // The values a layer's graph declares are keyed one by one, by their names,

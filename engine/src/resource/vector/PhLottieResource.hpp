@@ -1,8 +1,10 @@
 #pragma once
 
+#include "animation/PhLottie.hpp"
 #include "core/PhDiagnostic.hpp"
 #include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
+#include "reflection/PhVariant.hpp"
 #include "resource/PhResource.hpp"
 
 #include <cstddef>
@@ -10,8 +12,6 @@
 #include <mutex>
 #include <string>
 #include <vector>
-
-class PhLottie;
 
 // An animation of shapes from a Lottie file (PhLottie says what of one is
 // read), sharp at any size: shown in a layer by Lottie
@@ -34,6 +34,10 @@ public:
     double duration() const { return _duration; }
     float frameRate() const { return _frameRate; }
     const std::vector<std::string> &missing() const { return _missing; }
+    const std::vector<PhLottie::Marker> &markers() const { return _markers; }
+    // The values it leaves open, as a widget lists them (PhMeta::Widget
+    // "parameters").
+    const PhVariant &parameters() const { return _parameters; }
     size_t bytes() const { return _json.size(); }
     // One for each player, which has it to itself: it is at a moment of its
     // own. From any thread. The first is at hand; another one is read anew.
@@ -45,6 +49,8 @@ public:
     double _duration = 0.0;
     float _frameRate = 0.0f;
     std::vector<std::string> _missing;
+    std::vector<PhLottie::Marker> _markers;
+    PhVariant _parameters;
     mutable std::mutex _mutex;
     mutable std::shared_ptr<PhLottie> _first;
   };
@@ -64,6 +70,7 @@ public:
   PhVector2f size() const;
   double duration() const; // in seconds
   float frameRate() const;
+  std::vector<std::string> markers() const;
   // Which of its pictures are not there, or why it could not be read.
   PhDiagnostic status() const;
 

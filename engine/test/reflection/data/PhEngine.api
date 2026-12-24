@@ -3916,6 +3916,7 @@ type Resource.LottieResource : Resource
   method claimsFile(arg0: string) -> bool [static] [internal]
   property duration: double [s] [readonly] [transient]
   property frameRate: float [readonly] [transient]
+  property markers: List<string> [readonly] [transient]
   property size: Vector2f [readonly] [transient]
   property sourcePath: string
   property status: Diagnostic [readonly] [transient]
@@ -6967,17 +6968,23 @@ type SceneComposite.ListLayerComponent : ControlLayerComponent
   property value: int
 type SceneComposite.LottieLayerComponent : LayerComponent
   constructor()
+  method markerOptions() -> string
   method pause() -> void
   method play() -> void
+  method playMarker(marker: string) -> void
   method seek(seconds: double) -> void
+  method setValue(name: string, value: Variant) -> void
   method stop() -> void
   property animation: Ref<LottieResource>
   property duration: double [s] [readonly] [transient]
   property loop: bool
+  property marker: string
+  property parameters: Variant [readonly] [transient]
   property playOnStart: bool
   property playbackRate: double
   property playing: bool [transient]
   property position: double [s] [transient]
+  property values: Variant
 type SceneComposite.MatrixLayerComponent : ControlLayerComponent
   constructor()
   property cells: List<double>

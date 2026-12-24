@@ -16,8 +16,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <optional>
 #include <utility>
+#include <vector>
 
 namespace {
 
@@ -81,6 +83,8 @@ Pixels pixelsOf(PhLayer &layer) {
           std::max(1, static_cast<int>(std::ceil(height * fit - 1e-3)))};
 }
 
+using Members = std::map<std::string, PhVariant>;
+
 } // namespace
 
 struct PhLottieLayerComponent::Impl {
@@ -88,6 +92,10 @@ struct PhLottieLayerComponent::Impl {
   // What is played of it, held so that another is told from it.
   std::shared_ptr<const PhLottieResource::File> file;
   PhLottiePlayback playback;
+  std::string marker;
+  // Its values are never changed in place: whoever read them holds the same.
+  PhVariant values{std::make_shared<Members>()};
+  bool valuesAreNew = false; // to the animation
   bool playOnStart = true;
   std::optional<double> lastMoment; // PhScene::contentTime
 
@@ -114,6 +122,62 @@ void PhLottieLayerComponent::setAnimation(PhRef<PhLottieResource> animation) {
     return;
   _impl->animation = std::move(animation);
   notifyPropertyChanged("animation");
+  // What there is to set comes from the file.
+  notifyPropertyChanged("parameters");
+}
+
+const PhVariant &PhLottieLayerComponent::values() const {
+  return _impl->values;
+}
+void PhLottieLayerComponent::setValues(const PhVariant &values) {
+  const auto members = values.getAs<Members>();
+  _impl->values =
+      PhVariant(std::make_shared<Members>(members ? *members : Members()));
+  _impl->valuesAreNew = true;
+  notifyPropertyChanged("values");
+}
+void PhLottieLayerComponent::setValue(const std::string &name,
+                                      const PhVariant &value) {
+  Members members = *_impl->values.getAs<Members>();
+  if (value.isValid() && !value.isNull())
+    members[name] = value;
+  else
+    members.erase(name);
+  setValues(PhVariant(std::make_shared<Members>(std::move(members))));
+}
+
+PhVariant PhLottieLayerComponent::parameters() const {
+  if (const auto file = _impl->animation ? _impl->animation->file() : nullptr)
+    return file->parameters();
+  return PhVariant(std::make_shared<std::vector<PhVariant>>());
+}
+
+const std::string &PhLottieLayerComponent::marker() const {
+  return _impl->marker;
+}
+void PhLottieLayerComponent::setMarker(const std::string &marker) {
+  if (_impl->marker == marker)
+    return;
+  _impl->marker = marker;
+  applyMarker();
+  _impl->playback.restart();
+  for (const char *property : {"marker", "duration", "position"})
+    notifyPropertyChanged(property);
+}
+std::string PhLottieLayerComponent::markerOptions() const {
+  std::string options = "\tAll";
+  if (_impl->animation)
+    for (const std::string &name : _impl->animation->markers())
+      options += "\n" + name;
+  return options;
+}
+void PhLottieLayerComponent::applyMarker() {
+  std::optional<PhLottiePlayback::Part> part;
+  if (_impl->file && !_impl->marker.empty())
+    for (const PhLottie::Marker &each : _impl->file->markers())
+      if (each.name == _impl->marker)
+        part = {each.start, each.duration};
+  _impl->playback.setPart(part);
 }
 
 bool PhLottieLayerComponent::loop() const { return _impl->playback.loop(); }
@@ -175,6 +239,13 @@ void PhLottieLayerComponent::seek(double seconds) {
   notifyPropertyChanged("position");
 }
 
+void PhLottieLayerComponent::playMarker(const std::string &marker) {
+  setMarker(marker);
+  _impl->playback.restart();
+  play();
+  notifyPropertyChanged("position");
+}
+
 PhTransport *PhLottieLayerComponent::transport() { return &_impl->playback; }
 
 PhTextureResource *PhLottieLayerComponent::providedTexture() const {
@@ -207,12 +278,16 @@ void PhLottieLayerComponent::onUpdateContent() {
   if (file != _impl->file && !isComing) {
     _impl->file = std::move(file);
     _impl->playback.setAnimation(_impl->file ? _impl->file->open() : nullptr);
+    applyMarker();
+    _impl->valuesAreNew = true;
     _impl->drawn.reset();
     if (!_impl->file)
       _impl->picture.clear();
     // As long as nobody has chosen another.
     if (auto *node = layer(); node && _impl->file)
       node->setSizeIfUnauthored(_impl->file->size());
+    for (const char *property : {"parameters", "duration"})
+      notifyPropertyChanged(property);
   }
   const auto *node = layer();
   const PhScene *scene = node ? node->scene() : nullptr;
@@ -232,6 +307,9 @@ void PhLottieLayerComponent::renderOffscreen2d(PhGpuCommandBuffer &cb) {
   PhLottie *lottie = _impl->playback.animation();
   if (!layer() || !lottie)
     return;
+  if (std::exchange(_impl->valuesAreNew, false) &&
+      lottie->setValues(*_impl->values.getAs<Members>()))
+    _impl->drawn.reset();
   const Impl::Drawn now{_impl->playback.frame(), pixelsOf(*layer())};
   if (now.pixels.width <= 0 || _impl->drawn == now)
     return;
@@ -305,6 +383,27 @@ PH_REGISTRATION {
                 phExclusiveRoles(PhTextureProvider2d::Role))
       .property("animation", &Lottie::animation, &Lottie::setAnimation)
       .meta(PhMeta::Description, "A Lottie file.")
+      .method("markerOptions", &Lottie::markerOptions)
+      .property("marker", &Lottie::marker, &Lottie::setMarker)
+      .meta(PhMeta::OptionsMethod, "markerOptions")
+      .meta(PhMeta::Description,
+            "Only the part of it that has this name in the file is played, "
+            "round and round with Loop on. Position and Duration are then "
+            "those of the part.")
+      .property("values", &Lottie::values, &Lottie::setValues)
+      .meta(PhMeta::Widget, "parameters")
+      .meta(PhMeta::WidgetSource, "parameters")
+      .meta(PhMeta::Description,
+            "What the file leaves open (its slots), an object by the names it "
+            "gives them: a number, a list of them for a point or a colour (as "
+            "seen on screen, 0 to 1), or a text. One left out is the file's "
+            "own.")
+      .readOnlyProperty("parameters", &Lottie::parameters)
+      .meta(PhMeta::EditorVisible, false)
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::Description,
+            "The values the file leaves open: a list of {name, type, "
+            "description, default}.")
       .property("playing", &Lottie::isPlaying, &Lottie::setPlaying)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
@@ -338,6 +437,14 @@ PH_REGISTRATION {
       .meta(PhMeta::Description, "Goes back to its first picture.")
       .method("seek", &Lottie::seek)
       .params({"seconds"})
+      .meta(PhMeta::Description, "Shows it as it is that long after its start.")
+      .method("playMarker", &Lottie::playMarker)
+      .params({"marker"})
       .meta(PhMeta::Description,
-            "Shows it as it is that long after its start.");
+            "Plays the part of that name from its start; no name is all of "
+            "it.")
+      .method("setValue", &Lottie::setValue)
+      .params({"name", "value"})
+      .meta(PhMeta::Description,
+            "Set one value; no value is the file's own again.");
 }

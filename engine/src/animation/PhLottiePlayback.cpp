@@ -22,15 +22,41 @@ void PhLottiePlayback::setAnimation(std::shared_ptr<PhLottie> animation) {
   _animation = std::move(animation);
 }
 
+void PhLottiePlayback::setPart(std::optional<Part> part) {
+  if (_part == part)
+    return;
+  _part = part;
+  if (const double length = duration(); length > 0.0 && _position > length) {
+    _position = length;
+    anchorHere();
+  }
+}
+
+void PhLottiePlayback::restart() {
+  if (_state == PhPlaybackState::Ended)
+    _state = PhPlaybackState::Playing;
+  _position =
+      _rate < 0.0 && _state == PhPlaybackState::Playing ? duration() : 0.0;
+  anchorHere();
+}
+
 double PhLottiePlayback::duration() const {
-  return _animation ? _animation->duration() : 0.0;
+  if (!_animation)
+    return 0.0;
+  return _part ? _part->duration : _animation->duration();
 }
 
 float PhLottiePlayback::frame() const {
   if (!_animation)
     return 0.0f;
-  return std::clamp(static_cast<float>(_position * _animation->frameRate()),
-                    0.0f, _animation->frameCount());
+  const double rate = _animation->frameRate();
+  double frame = _position * rate, last = _animation->frameCount();
+  if (_part) {
+    frame += _part->start * rate;
+    // What is seen at its end is already the next part's beginning.
+    last = std::min(last, (_part->start + _part->duration) * rate - 0.01);
+  }
+  return static_cast<float>(std::clamp(frame, 0.0, std::max(last, 0.0)));
 }
 
 bool PhLottiePlayback::isLive() const {

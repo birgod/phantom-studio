@@ -3,10 +3,12 @@
 #include "core/PhRef.hpp"
 #include "core/PhTransportProvider.hpp"
 #include "reflection/PhApi.hpp"
+#include "reflection/PhVariant.hpp"
 #include "scene/composite/PhLayerComponent.hpp"
 #include "scene/composite/components/PhTextureProvider2d.hpp"
 
 #include <memory>
+#include <string>
 
 class PhLottieResource;
 
@@ -21,6 +23,9 @@ class PhLottieResource;
  * Played like any other content (PhTransport): by the scene, a timeline, or
  * its own buttons while the scene is stopped. Held still, whatever sets
  * `position` leads it: a fader, a sensor, a graph.
+ *
+ * What its file leaves open (colours, texts, numbers) is set by `values`, and
+ * one of the parts it names is all that is played with `marker`.
  */
 class PH_API PhLottieLayerComponent : public PhLayerComponent,
                                       public PhTextureProvider2d,
@@ -34,6 +39,21 @@ public:
 
   PhRef<PhLottieResource> animation() const;
   void setAnimation(PhRef<PhLottieResource> animation);
+
+  // By the names the file gives them: a number, a list of them for a point or
+  // a colour, or a text. One left out has the file's own, and one the file no
+  // longer has is kept, for when it does again.
+  const PhVariant &values() const;
+  void setValues(const PhVariant &values);
+  void setValue(const std::string &name, const PhVariant &value);
+  // What `values` can hold (PhLottieResource::File::parameters).
+  PhVariant parameters() const;
+
+  // Empty for all of it, as a name the file does not have is. Another one
+  // begins at its start, and plays if this one did.
+  const std::string &marker() const;
+  void setMarker(const std::string &marker);
+  std::string markerOptions() const;
 
   bool isPlaying() const;
   void setPlaying(bool playing);
@@ -50,6 +70,8 @@ public:
   void pause();
   void stop();
   void seek(double seconds);
+  // Also the one that is chosen already, from its start.
+  void playMarker(const std::string &marker);
 
   PhTransport *transport() override;
 
@@ -70,6 +92,8 @@ public:
   void onUpdate(double deltaTime) override;
 
 private:
+  void applyMarker();
+
   struct Impl;
   std::unique_ptr<Impl> _impl;
 };

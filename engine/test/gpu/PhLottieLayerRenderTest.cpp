@@ -19,6 +19,7 @@
 #include <fstream>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -40,6 +41,34 @@ std::string barFile(const std::string &opacity = "100") {
          R"({"ty":"rc","d":1,"s":{"a":0,"k":[40,10]},"p":{"a":0,"k":[0,0]},)"
          R"("r":{"a":0,"k":0}},{"ty":"fl","c":{"a":0,"k":[1,0,0]},)"
          R"("o":{"a":0,"k":100}}]}]})";
+}
+
+// Of 100 x 100, two seconds, nothing in it moves of itself. All of it is
+// filled in "fill", red; over its left half goes "cover", which an expression
+// makes blue. The word "word" is white, and there is none.
+const std::string kOpen =
+    R"({"v":"5.9.0","fr":30,"ip":0,"op":60,"w":100,"h":100,)"
+    R"("fonts":{"list":[{"fName":"F","fFamily":"Arial","fStyle":"Regular"}]},)"
+    R"("markers":[{"tm":0,"cm":"first","dr":30},{"tm":30,"cm":"then",)"
+    R"("dr":30}],"slots":{"fill":{"p":{"a":0,"k":[1,0,0]}}},"layers":[)"
+    R"({"ty":5,"nm":"t","ip":0,"op":60,"st":0,"sr":1,"ks":{"p":{"a":0,)"
+    R"("k":[50,95,0]}},"t":{"d":{"k":[{"s":{"s":120,"f":"F","t":"","j":2,)"
+    R"("tr":0,"lh":120,"fc":[1,1,1]},"t":0}],"sid":"word"},"p":{},)"
+    R"("m":{"g":1},"a":[]}},)"
+    R"({"ty":4,"nm":"b","ip":0,"op":60,"st":0,"sr":1,"ks":{},"shapes":[)"
+    R"({"ty":"gr","it":[{"ty":"rc","p":{"a":0,"k":[25,50]},"s":{"a":0,)"
+    R"("k":[50,100]},"r":{"a":0,"k":0}},{"ty":"fl","c":{"a":0,"k":[0,1,0],)"
+    R"("x":"var $bm_rt = [0, value[0], 1];","sid":"cover"},)"
+    R"("o":{"a":0,"k":100}},{"ty":"tr"}]}]},)"
+    R"({"ty":4,"nm":"a","ip":0,"op":60,"st":0,"sr":1,"ks":{},"shapes":[)"
+    R"({"ty":"gr","it":[{"ty":"rc","p":{"a":0,"k":[50,50]},"s":{"a":0,)"
+    R"("k":[100,100]},"r":{"a":0,"k":0}},{"ty":"fl","c":{"sid":"fill"},)"
+    R"("o":{"a":0,"k":100}},{"ty":"tr"}]}]}]})";
+
+PhVariant colour(double r, double g, double b) {
+  const std::vector<double> numbers{r, g, b, 1.0};
+  return PhVariant(
+      std::make_shared<std::vector<PhVariant>>(numbers.begin(), numbers.end()));
 }
 
 class PhLottieLayerRender : public ::testing::Test {
@@ -103,6 +132,12 @@ protected:
     ASSERT_TRUE(texture->download(*cb, image.data()));
   }
   float redAt(int x, int y) const { return image.getPixel(x, y).r; }
+  void expectColour(int x, int y, float r, float g, float b) const {
+    const PhColor seen = image.getPixel(x, y);
+    EXPECT_NEAR(seen.r, r, 0.02f) << x << ", " << y;
+    EXPECT_NEAR(seen.g, g, 0.02f) << x << ", " << y;
+    EXPECT_NEAR(seen.b, b, 0.02f) << x << ", " << y;
+  }
   // The middle of the bar on the canvas, from its top.
   float barAt() const {
     float sum = 0.0f, moment = 0.0f;
@@ -241,4 +276,107 @@ TEST_F(PhLottieLayerRender, HasAThumbnailWithStraightColours) {
   EXPECT_NEAR(bar.r, 1.0f, 0.02f);
   EXPECT_NEAR(bar.a, 0.5f, 0.02f);
   EXPECT_NEAR(thumbnail->getPixel(40, 5).a, 0.0f, 0.02f);
+}
+
+TEST_F(PhLottieLayerRender, WhatItsFileLeavesOpenIsSet) {
+  show(kOpen);
+  layer->setSize({kSize, kSize});
+  draw();
+  expectColour(150, 10, 1.0f, 0.0f, 0.0f);
+  expectColour(10, 10, 0.0f, 0.0f, 1.0f);
+  // It holds still, and shows another value all the same.
+  lottie->setValue("fill", colour(0.0, 1.0, 0.0));
+  draw();
+  expectColour(150, 10, 0.0f, 1.0f, 0.0f);
+  expectColour(10, 10, 0.0f, 0.0f, 1.0f);
+  // In place of an expression, which is back when the value is not.
+  lottie->setValue("cover", colour(1.0, 1.0, 0.0));
+  draw();
+  expectColour(150, 10, 0.0f, 1.0f, 0.0f);
+  expectColour(10, 10, 1.0f, 1.0f, 0.0f);
+  lottie->setValue("cover", {});
+  draw(1.0 / 30.0);
+  expectColour(150, 10, 0.0f, 1.0f, 0.0f);
+  expectColour(10, 10, 0.0f, 0.0f, 1.0f);
+  lottie->setValues({});
+  draw();
+  expectColour(150, 10, 1.0f, 0.0f, 0.0f);
+
+  // As a colour does that is keyed.
+  lottie->play();
+  for (int i = 0; i <= 10; ++i) {
+    lottie->setValue("fill", colour(0.0, i / 10.0, 1.0));
+    draw(1.0 / 60.0);
+    expectColour(150, 10, 0.0f, static_cast<float>(i) / 10.0f, 1.0f);
+  }
+}
+
+TEST_F(PhLottieLayerRender, ATextIsAnother) {
+  show(kOpen);
+  layer->setSize({kSize, kSize});
+  const auto white = [&] {
+    int count = 0;
+    for (int y = 0; y < kSize; ++y)
+      for (int x = 0; x < kSize; ++x)
+        count += image.getPixel(x, y).r > 0.9f && image.getPixel(x, y).g > 0.9f;
+    return count;
+  };
+  draw();
+  EXPECT_EQ(white(), 0);
+  lottie->setValue("word", PhVariant(std::string("I")));
+  draw();
+  const int one = white();
+  EXPECT_GT(one, 500);
+  lottie->setValue("word", PhVariant(std::string("H")));
+  draw();
+  EXPECT_GT(white(), one * 3 / 2);
+  lottie->setValue("word", {});
+  draw();
+  EXPECT_EQ(white(), 0);
+}
+
+// Another file of the same names is given the same values, one without them
+// nothing, and they are not forgotten.
+TEST_F(PhLottieLayerRender, ItsValuesStayWithTheLayer) {
+  show(kOpen);
+  layer->setSize({kSize, kSize});
+  const auto count = [&] {
+    return lottie->parameters().getAs<std::vector<PhVariant>>()->size();
+  };
+  lottie->setValue("fill", colour(0.0, 1.0, 0.0));
+  EXPECT_EQ(count(), 3u);
+  EXPECT_EQ(lottie->markerOptions(), "\tAll\nfirst\nthen");
+  draw();
+  lottie->setAnimation(PhRef<PhLottieResource>(read(barFile())));
+  EXPECT_EQ(count(), 0u);
+  draw();
+  EXPECT_NEAR(barAt(), 25.0f, 0.5f);
+  lottie->setAnimation(PhRef<PhLottieResource>(read(kOpen)));
+  draw();
+  expectColour(150, 10, 0.0f, 1.0f, 0.0f);
+}
+
+TEST_F(PhLottieLayerRender, PlaysOnePartOfIt) {
+  show(kOpen);
+  lottie->setMarker("then");
+  draw();
+  EXPECT_DOUBLE_EQ(lottie->duration(), 1.0);
+  EXPECT_DOUBLE_EQ(lottie->transport()->duration(), 1.0);
+  lottie->play();
+  draw(1.25);
+  EXPECT_NEAR(lottie->position(), 0.25, 1e-9);
+  lottie->setLoop(false);
+  draw(2.0);
+  EXPECT_NEAR(lottie->position(), 1.0, 1e-9);
+  EXPECT_FALSE(lottie->isPlaying());
+  // The one that is over plays the next one.
+  lottie->setMarker("first");
+  EXPECT_TRUE(lottie->isPlaying());
+  EXPECT_DOUBLE_EQ(lottie->position(), 0.0);
+  draw(0.5);
+  lottie->playMarker("first");
+  EXPECT_DOUBLE_EQ(lottie->position(), 0.0);
+  EXPECT_TRUE(lottie->isPlaying());
+  lottie->setMarker("not there");
+  EXPECT_DOUBLE_EQ(lottie->duration(), 2.0);
 }

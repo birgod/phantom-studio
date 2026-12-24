@@ -1,9 +1,11 @@
 #pragma once
 
 #include "reflection/PhApi.hpp"
+#include "reflection/PhVariant.hpp"
 #include "render/PhVectorCanvas2d.hpp"
 
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -45,6 +47,32 @@ public:
   // Frames may be shown at any time between two, 0 to this.
   float frameCount() const;
   double duration() const; // in seconds
+
+  // A value the file leaves open for whoever shows it, by the name it was
+  // given where the file was made (a slot).
+  struct Slot {
+    enum class Kind { Number, Percent, Point, Color, Text };
+    std::string name;
+    Kind kind = Kind::Number;
+    // The file's own, or its first where it moves: a number (0 to 100 for
+    // Percent), a list of two, a list of four for a colour (0 to 1, as seen on
+    // screen; the fourth does nothing), or a text.
+    PhVariant value;
+  };
+  const std::vector<Slot> &openValues() const;
+  // Shows these in place of the file's own, by the slots' names. One left out
+  // is the file's own again, moving as it does there; one of a name or a kind
+  // it does not have is left alone. True if anything is another than before.
+  bool setValues(const std::map<std::string, PhVariant> &values);
+
+  // A part of it that has a name, in seconds from its start. One that is only
+  // a moment in the file goes on until the next one.
+  struct Marker {
+    std::string name;
+    double start = 0.0;
+    double duration = 0.0;
+  };
+  const std::vector<Marker> &markers() const; // by their starts
 
   // Draws what is seen at `frame` over what is on the canvas; one before its
   // start or after its end is the first or the last. `transform` leads from

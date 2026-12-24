@@ -1,6 +1,5 @@
 #include "resource/vector/PhLottieResource.hpp"
 
-#include "animation/PhLottie.hpp"
 #include "asset/PhAssetMeta.hpp"
 #include "core/PhLog.hpp"
 #include "core/PhObjectMeta.hpp"
@@ -10,15 +9,42 @@
 #include "reflection/PhReflection.hpp"
 
 #include <format>
+#include <map>
 #include <utility>
 
 namespace {
 // Pictures are often written into them.
 constexpr int64_t kLargestFile = 256 << 20;
+
+PhVariant parametersOf(const std::vector<PhLottie::Slot> &slots) {
+  using Kind = PhLottie::Slot::Kind;
+  using Members = std::map<std::string, PhVariant>;
+  auto list = std::make_shared<std::vector<PhVariant>>();
+  for (const PhLottie::Slot &slot : slots) {
+    auto item = std::make_shared<Members>();
+    (*item)["name"] = slot.name;
+    (*item)["type"] = std::string(slot.kind == Kind::Color   ? "color"
+                                  : slot.kind == Kind::Point ? "float2"
+                                  : slot.kind == Kind::Text  ? "text"
+                                                             : "float");
+    (*item)["description"] = std::string(
+        slot.kind == Kind::Color
+            ? "Left open in the file. How opaque it is, the file says."
+            : "Left open in the file.");
+    (*item)["default"] = slot.value;
+    if (slot.kind == Kind::Percent) {
+      (*item)["min"] = 0.0;
+      (*item)["max"] = 100.0;
+    }
+    list->push_back(PhVariant(std::move(item)));
+  }
+  return PhVariant(std::move(list));
+}
 } // namespace
 
 PhLottieResource::File::File(std::string json, std::string folder)
-    : _json(std::move(json)), _folder(std::move(folder)) {
+    : _json(std::move(json)), _folder(std::move(folder)),
+      _parameters(parametersOf({})) {
   auto read = std::make_shared<PhLottie>();
   if (!read->load(_json, _folder))
     return;
@@ -26,6 +52,8 @@ PhLottieResource::File::File(std::string json, std::string folder)
   _duration = read->duration();
   _frameRate = read->frameRate();
   _missing = read->missingPictures();
+  _markers = read->markers();
+  _parameters = parametersOf(read->openValues());
   _first = std::move(read);
 }
 
@@ -109,6 +137,14 @@ float PhLottieResource::frameRate() const {
   return file ? file->frameRate() : 0.0f;
 }
 
+std::vector<std::string> PhLottieResource::markers() const {
+  std::vector<std::string> names;
+  if (const auto file = _impl->file.get())
+    for (const PhLottie::Marker &marker : file->markers())
+      names.push_back(marker.name);
+  return names;
+}
+
 PhDiagnostic PhLottieResource::status() const { return _impl->status.get(); }
 
 void PhLottieResource::onLoad() {
@@ -152,7 +188,7 @@ void PhLottieResource::onLoad() {
   }
   markDirty();
   incrementVersion();
-  for (const char *property : {"size", "duration", "frameRate"})
+  for (const char *property : {"size", "duration", "frameRate", "markers"})
     notifyPropertyChanged(property);
 }
 
@@ -214,6 +250,11 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "What it was made at. It is shown at the scene's own rate, with "
             "the moments between two frames worked out.")
+      .readOnlyProperty("markers", &PhLottieResource::markers)
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::Description,
+            "The parts of it that have names: a Lottie's Marker is one of "
+            "them.")
       .readOnlyProperty("status", &PhLottieResource::status)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
