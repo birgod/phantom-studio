@@ -1,7 +1,9 @@
 #pragma once
 
 #include "reflection/PhApi.hpp"
+#include "reflection/PhVariant.hpp"
 
+#include <map>
 #include <memory>
 #include <string>
 
@@ -32,7 +34,9 @@ public:
   PhScene3dPreview(const PhScene3dPreview &) = delete;
   PhScene3dPreview &operator=(const PhScene3dPreview &) = delete;
 
-  bool open(const std::string &sourcePath);
+  // `variants` as PhSceneContainer3dResource::setVariants takes them.
+  bool open(const std::string &sourcePath,
+            const std::map<std::string, PhVariant> &variants = {});
   // Preview a single mesh (e.g. a container subresource) on a neutral
   // material.
   bool openMesh(std::shared_ptr<PhMesh3dResource> mesh);

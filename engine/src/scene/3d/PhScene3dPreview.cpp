@@ -218,7 +218,8 @@ bool PhScene3dPreview::Impl::setupScene(std::unique_ptr<PhNode3d> root) {
   return true;
 }
 
-bool PhScene3dPreview::open(const std::string &sourcePath) {
+bool PhScene3dPreview::open(const std::string &sourcePath,
+                            const std::map<std::string, PhVariant> &variants) {
   close();
 
   // A plugin's whole-file importer wins over the container, as it does on a
@@ -237,6 +238,7 @@ bool PhScene3dPreview::open(const std::string &sourcePath) {
 
   // Private container: nothing is published into the shared resource server.
   auto container = PhSceneContainer3dResource::createFor(sourcePath);
+  container->setVariants(variants);
   if (!container->loadSource(sourcePath))
     return false;
 

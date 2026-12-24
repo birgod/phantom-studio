@@ -13,11 +13,13 @@
 #include "reflection/PhTypeRegistry.hpp"
 #include "reflection/PhVariant.hpp"
 #include "reflection/PhVariantCast.hpp"
+#include "resource/3d/PhCopyPlaces3dResource.hpp"
 #include "resource/3d/PhMaterial3dResource.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
 #include "resource/3d/PhPbrMaterial3dResource.hpp"
 #include "resource/3d/PhSceneContainer3dResource.hpp"
 #include "resource/3d/PhSkin3dResource.hpp"
+#include "resource/3d/PhSurfaceMaterial3dResource.hpp"
 #include "resource/PhResourceServer.hpp"
 #include "resource/animation/PhAnimationClipResource.hpp"
 #include "scene/3d/PhComponent3d.hpp"
@@ -28,6 +30,7 @@
 #include "scene/3d/components/PhCameraComponent3d.hpp"
 #include "scene/3d/components/PhLightComponent3d.hpp"
 #include "scene/3d/components/PhMeshComponent3d.hpp"
+#include "scene/3d/components/PhMeshCopiesComponent3d.hpp"
 #include "scene/3d/components/PhMeshRendererComponent3d.hpp"
 #include "scene/3d/components/PhMorphTargetsComponent3d.hpp"
 #include "scene/3d/components/PhSkinComponent3d.hpp"
@@ -79,8 +82,21 @@ namespace {
 void addPrimitiveComponents(PhNode3d &node,
                             const PhSceneContainer3dResource &container,
                             const PhSceneContainer3dResource::Primitive &prim,
-                            const std::string &skinId) {
+                            const std::string &skinId,
+                            const std::string &placesId) {
   auto meshResource = container.findMesh(prim.meshId);
+  if (auto places = container.findPlaces(placesId)) {
+    auto copies = std::make_shared<PhMeshCopiesComponent3d>();
+    copies->change(&PhMeshCopySettings::layout, PhMeshCopyLayout::Given,
+                   "layout");
+    copies->setPlacement(PhRef<PhCopyPlaces3dResource>(std::move(places)));
+    copies->setMesh(PhRef<PhMesh3dResource>(std::move(meshResource)));
+    if (auto surface = std::dynamic_pointer_cast<PhSurfaceMaterial3dResource>(
+            container.findMaterial(prim.materialId)))
+      copies->setMaterials({std::move(surface)});
+    node.addComponent(std::move(copies));
+    return;
+  }
   const bool morphs =
       meshResource && !meshResource->mesh()->morphTargets().empty();
   auto mesh = std::make_shared<PhMeshComponent3d>();
@@ -148,7 +164,8 @@ buildContainerNode(const PhSceneContainer3dResource &container,
   if (PhSceneContainer3dResource::drawsOnItself(cnode.primitiveIds.size(),
                                                 cnode.childIds.size())) {
     if (const auto *prim = container.findPrimitive(cnode.primitiveIds[0]))
-      addPrimitiveComponents(*node, container, *prim, cnode.skinId);
+      addPrimitiveComponents(*node, container, *prim, cnode.skinId,
+                             cnode.placesId);
   } else {
     for (const auto &primId : cnode.primitiveIds) {
       const auto *prim = container.findPrimitive(primId);
@@ -156,7 +173,8 @@ buildContainerNode(const PhSceneContainer3dResource &container,
         continue;
       auto *child = node->createChild(
           PhSceneContainer3dResource::primitiveNodeName(prim->id));
-      addPrimitiveComponents(*child, container, *prim, cnode.skinId);
+      addPrimitiveComponents(*child, container, *prim, cnode.skinId,
+                             cnode.placesId);
     }
   }
 

@@ -24,6 +24,9 @@
 //   upAxis     "y" or "z", the file's up (right handed either way)
 //   unitScale  metres per file unit
 // A URDF's meshes, say, are metres with z up, whatever their format.
+//
+// And which of the variants the file offers to take, where not those it says:
+//   variants   a map of names, each Ph3dDecodeVariantSet::key's
 using Ph3dDecodeParams = std::unordered_map<std::string, PhVariant>;
 
 struct Ph3dDecodeVertex {
@@ -150,6 +153,9 @@ struct Ph3dDecodeNode {
   int skin = -1;   // index in Ph3dDecodeResult::skins
   int camera = -1; // index in Ph3dDecodeResult::cameras
   int light = -1;  // index in Ph3dDecodeResult::lights
+  // Its primitives are drawn many times over, where these say; index in
+  // Ph3dDecodeResult::copies. No skin bends them.
+  int copies = -1;
   // The node's index in the file, for a format layered on it that names nodes
   // so (a VRM's bones are glTF node indices). The result's own order differs:
   // a parent always comes first. -1 when the format has no such index.
@@ -201,6 +207,30 @@ struct Ph3dDecodeLight {
   std::string key;
 };
 
+// Where the copies of what a node draws stand in the node's space, each with
+// an entry in every list that is not empty.
+struct Ph3dDecodeCopies {
+  std::string name;
+  std::vector<PhVector3f> positions;
+  std::vector<PhQuaternionf> rotations;
+  std::vector<PhVector3f> scales; // none below 0
+  // What multiplies the material's, as seen on screen.
+  std::vector<PhColor> colors;
+  // What the file knows it by, see Ph3dDecodeResult.
+  std::string key;
+};
+
+// Versions of a part the file offers, one at a time.
+struct Ph3dDecodeVariantSet {
+  // What Ph3dDecodeParams' "variants" call it; its own among the file's.
+  std::string key;
+  std::string name;
+  std::string owner; // what it is of, for people
+  std::vector<std::string> options;
+  std::string selected; // the one read; empty for none
+  std::string authored; // the one the file says
+};
+
 // One animated property of one node.
 struct Ph3dDecodeChannel {
   // Weights: the morph targets' weights of the mesh the node draws.
@@ -246,6 +276,9 @@ struct Ph3dDecodeResult {
   // Placed by the nodes that name them.
   std::vector<Ph3dDecodeCamera> cameras;
   std::vector<Ph3dDecodeLight> lights;
+  std::vector<Ph3dDecodeCopies> copies;
+  // What else the file could have been read as.
+  std::vector<Ph3dDecodeVariantSet> variantSets;
 };
 
 // Turns a mesh's triangles over. A mirroring transform reverses the winding,
@@ -309,6 +342,13 @@ inline void ph3dMirrorDepth(Ph3dDecodeResult &result) {
     node.rotation = PhQuaternionf(node.rotation.w(), -node.rotation.x(),
                                   -node.rotation.y(), node.rotation.z());
   }
+  for (auto &copies : result.copies) {
+    for (auto &position : copies.positions)
+      position.z() = -position.z();
+    for (auto &rotation : copies.rotations)
+      rotation = PhQuaternionf(rotation.w(), -rotation.x(), -rotation.y(),
+                               rotation.z());
+  }
   for (auto &skin : result.skins)
     for (auto &matrix : skin.inverseBindMatrices)
       for (int i = 0; i < 4; ++i) {
@@ -332,8 +372,9 @@ inline void ph3dMirrorDepth(Ph3dDecodeResult &result) {
 }
 
 // The result as a pile of meshes in model space: each primitive moved to where
-// every node that draws it puts it (a copy per node), and the hierarchy, skins,
-// animations, cameras and lights dropped. For a reader that wants geometry only
+// every node that draws it puts it (a copy per node, or as many as the node
+// has), and the hierarchy, skins, animations, cameras and lights dropped. For a
+// reader that wants geometry only
 // -- a robot's link mesh -- and not a model to animate. A skinned mesh stays as
 // it was bound.
 inline void ph3dFlatten(Ph3dDecodeResult &result) {
@@ -352,42 +393,63 @@ inline void ph3dFlatten(Ph3dDecodeResult &result) {
                    : local;
   }
   std::vector<Ph3dDecodePrimitive> placed;
-  for (size_t i = 0; i < result.nodes.size(); ++i)
-    for (int index : result.nodes[i].primitives) {
-      if (index < 0 || static_cast<size_t>(index) >= result.primitives.size())
-        continue;
-      Ph3dDecodePrimitive primitive = result.primitives[index];
-      const Eigen::Matrix3f linear = world[i].topLeftCorner<3, 3>();
-      const Eigen::Matrix3f normals = linear.inverse().transpose();
-      for (auto &vertex : primitive.mesh.vertices) {
-        const Eigen::Vector4f p =
-            world[i] * Eigen::Vector4f(vertex.position.x(), vertex.position.y(),
-                                       vertex.position.z(), 1.0f);
-        vertex.position = PhVector3f(p.x(), p.y(), p.z());
-        Eigen::Vector3f n = normals * vertex.normal.toEigen();
-        if (n.squaredNorm() > 1e-20f)
-          n.normalize();
-        vertex.normal = PhVector3f(n);
-      }
-      // Offsets move as directions: the linear part alone.
-      for (auto &target : primitive.mesh.morphTargets) {
-        for (auto &offset : target.positions)
-          offset = PhVector3f(Eigen::Vector3f(linear * offset.toEigen()));
-        for (auto &offset : target.normals)
-          offset = PhVector3f(Eigen::Vector3f(normals * offset.toEigen()));
-      }
-      primitive.mesh.joints.clear();
-      primitive.mesh.weights.clear();
-      if (linear.determinant() < 0.0f)
-        ph3dRewind(primitive.mesh);
-      placed.push_back(std::move(primitive));
+  const auto place = [&](int index, const Eigen::Matrix4f &at) {
+    if (index < 0 || static_cast<size_t>(index) >= result.primitives.size())
+      return;
+    Ph3dDecodePrimitive primitive = result.primitives[index];
+    const Eigen::Matrix3f linear = at.topLeftCorner<3, 3>();
+    const Eigen::Matrix3f normals = linear.inverse().transpose();
+    for (auto &vertex : primitive.mesh.vertices) {
+      const Eigen::Vector4f p =
+          at * Eigen::Vector4f(vertex.position.x(), vertex.position.y(),
+                               vertex.position.z(), 1.0f);
+      vertex.position = PhVector3f(p.x(), p.y(), p.z());
+      Eigen::Vector3f n = normals * vertex.normal.toEigen();
+      if (n.squaredNorm() > 1e-20f)
+        n.normalize();
+      vertex.normal = PhVector3f(n);
     }
+    // Offsets move as directions: the linear part alone.
+    for (auto &target : primitive.mesh.morphTargets) {
+      for (auto &offset : target.positions)
+        offset = PhVector3f(Eigen::Vector3f(linear * offset.toEigen()));
+      for (auto &offset : target.normals)
+        offset = PhVector3f(Eigen::Vector3f(normals * offset.toEigen()));
+    }
+    primitive.mesh.joints.clear();
+    primitive.mesh.weights.clear();
+    if (linear.determinant() < 0.0f)
+      ph3dRewind(primitive.mesh);
+    placed.push_back(std::move(primitive));
+  };
+  for (size_t i = 0; i < result.nodes.size(); ++i) {
+    const Ph3dDecodeNode &node = result.nodes[i];
+    if (node.copies < 0 ||
+        static_cast<size_t>(node.copies) >= result.copies.size()) {
+      for (int index : node.primitives)
+        place(index, world[i]);
+      continue;
+    }
+    const Ph3dDecodeCopies &copies = result.copies[node.copies];
+    for (size_t c = 0; c < copies.positions.size(); ++c) {
+      Eigen::Matrix4f at = Eigen::Matrix4f::Identity();
+      if (c < copies.rotations.size())
+        at.topLeftCorner<3, 3>() =
+            copies.rotations[c].toEigen().toRotationMatrix();
+      if (c < copies.scales.size())
+        at.topLeftCorner<3, 3>() *= copies.scales[c].toEigen().asDiagonal();
+      at.topRightCorner<3, 1>() = copies.positions[c].toEigen();
+      for (int index : node.primitives)
+        place(index, world[i] * at);
+    }
+  }
   result.primitives = std::move(placed);
   result.nodes.clear();
   result.skins.clear();
   result.animations.clear();
   result.cameras.clear();
   result.lights.clear();
+  result.copies.clear();
 }
 
 class PH_API Ph3dCodecInterface {

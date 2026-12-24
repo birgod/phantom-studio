@@ -10,6 +10,7 @@
 #include <memory>
 #include <vector>
 
+class PhCopyPlaces3dResource;
 class PhMesh3dResource;
 class PhNode3d;
 class PhSurfaceMaterial3dResource;
@@ -63,6 +64,11 @@ public:
 
   bool castShadows() const;
   void setCastShadows(bool cast);
+
+  // Where those of the Given layout stand while no data says: as a model's file
+  // scatters them.
+  PhRef<PhCopyPlaces3dResource> placement() const;
+  void setPlacement(PhRef<PhCopyPlaces3dResource> placement);
 
   // What each has of its own, until the scene stops; null for nothing. On the
   // scene's thread.

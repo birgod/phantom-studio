@@ -32,6 +32,7 @@
 #include <resource/3d/PhGraphMaterial3dResource.hpp>
 #include <resource/3d/PhLitMaterial3dResource.hpp>
 #include <resource/3d/PhPrimitiveMeshResources.hpp>
+#include <resource/3d/PhSceneContainer3dResource.hpp>
 #include <resource/PhResourceServer.hpp>
 #include <resource/ai/PhAiModelResource.hpp>
 #include <resource/calibration/PhProjectorCalibratorResource.hpp>
@@ -1768,6 +1769,58 @@ TEST_F(PhPropertyEditsTest, AGraphMaterialHasARowForEachValueOfItsGraph) {
 
 // What they start with is edited while nothing plays, and what they are now
 // while something does.
+// A model that offers versions of itself, as a USD file does.
+class VariantsModel : public PhSceneContainer3dResource {
+public:
+  class Codec : public Ph3dCodecInterface {
+  public:
+    const char *name() const override { return "variants"; }
+    const std::vector<std::string> &extensions() const override {
+      static const std::vector<std::string> none;
+      return none;
+    }
+    bool decode(const std::string &, Ph3dDecodeResult &out,
+                const Ph3dDecodeParams &) const override {
+      out.variantSets = {
+          {"/Car{look}", "look", "Car", {"blue", "red"}, "blue", "blue"}};
+      return true;
+    }
+  };
+  mutable Codec codec;
+
+protected:
+  Ph3dCodecInterface *codecFor(const std::string &) const override {
+    return &codec;
+  }
+};
+
+PH_REGISTRATION {
+  PhType<VariantsModel>("VariantsTestModel")
+      .module("Test")
+      .base<PhSceneContainer3dResource>();
+}
+
+TEST_F(PhPropertyEditsTest, AModelsVariantsAreChosenFromAList) {
+  auto car = std::make_shared<VariantsModel>();
+  ASSERT_TRUE(car->loadSource("car"));
+  const auto row = [&] {
+    return rowNamed(phResourceProperties(car.get()),
+                    "member:variants//Car{look}");
+  };
+  EXPECT_EQ(row()["label"].toString(), "look");
+  EXPECT_EQ(row()["typeName"].toString(), "stringOptions");
+  EXPECT_EQ(row()["options"].toStringList(), (QStringList{"", "blue", "red"}));
+  EXPECT_EQ(row()["value"].toString(), "");
+
+  PhPropertyModel model;
+  model.setResource(car);
+  model.setResourceProperty("member:variants//Car{look}", "red");
+  EXPECT_EQ(row()["value"].toString(), "red");
+  EXPECT_EQ(car->variants().at("/Car{look}").toString(), "red");
+  model.setResourceProperty("member:variants//Car{look}", "");
+  EXPECT_TRUE(car->variants().empty());
+}
+
 TEST_F(PhPropertyEditsTest, VariablesHaveARowEach) {
   auto show = std::make_shared<PhVariablesResource>();
   show->setVariables({"level (number 0..1) = 0.5: of everything",

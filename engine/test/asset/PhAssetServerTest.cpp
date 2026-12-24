@@ -1758,6 +1758,66 @@ TEST(PhAssetOverridesTest, AModelsTexturesReopenWithTheirEdits) {
             PhTextureWrap::ClampToEdge);
 }
 
+// Another variant of a model says other things of the same parts, and has not
+// all of them. Only what was done to them by hand is an edit.
+TEST(PhAssetOverridesTest, PartsKeepTheirEditsWhenTheirModelChanges) {
+  TempProject p;
+  const fs::path gltf = p.root / "external" / "tri.gltf";
+  std::ofstream(gltf) << R"({
+  "asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}],
+  "nodes": [{"mesh": 0}],
+  "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "material": 0}]}],
+  "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3,
+                 "type": "VEC3", "min": [0,0,0], "max": [1,1,0]}],
+  "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": 36}],
+  "buffers": [{"byteLength": 36, "uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAA"}],
+  "materials": [{"pbrMetallicRoughness": {"roughnessFactor": 0.5}}]
+})";
+  const std::string asset = (p.assets / "tri.asset").string();
+  const std::string part = "mat:materials/0";
+  Session session(p.assets);
+  ASSERT_TRUE(
+      session.as
+          .importAsset(gltf.string(), p.assets.string(), PhAssetMode::Reference)
+          .succeeded);
+  auto model = std::dynamic_pointer_cast<PhSceneContainer3dResource>(
+      session.as.openAsset(asset));
+  ASSERT_NE(model, nullptr);
+  const auto paint = std::dynamic_pointer_cast<PhPbrMaterial3dResource>(
+      model->findMaterial("materials/0"));
+  ASSERT_NE(paint, nullptr);
+  paint->setBaseMetalness(0.75f);
+
+  const auto added = std::make_shared<PhPbrMaterial3dResource>();
+  session.as.changeParts(*model, [&] {
+    EXPECT_FLOAT_EQ(paint->baseMetalness(), 1.0f) << "as the file made it";
+    paint->setSpecularRoughness(0.25f);
+    model->addResource("mat:other", "Other", "PbrMaterial3dResource", added);
+  });
+  EXPECT_FLOAT_EQ(paint->baseMetalness(), 0.75f);
+  EXPECT_FLOAT_EQ(paint->specularRoughness(), 0.25f);
+  EXPECT_NE(session.rs.findById(model->id() + "#mat:other"), nullptr);
+  session.as.saveAssets();
+  PhArchive written = PhAsset::load(asset).subresourceOverrides;
+  EXPECT_EQ(written.size(), 1u) << written.toJson();
+  ASSERT_NE(written.find(part), nullptr);
+  EXPECT_EQ(written.find(part)->size(), 1u) << written.toJson();
+
+  // Gone, it is saved with its edit, and has it when it is back.
+  paint->setBaseMetalness(0.5f);
+  session.as.changeParts(*model, [&] { model->clearResources(); });
+  EXPECT_TRUE(session.as.isAssetModified(asset));
+  session.as.saveAssets();
+  written = PhAsset::load(asset).subresourceOverrides;
+  ASSERT_NE(written.find(part), nullptr);
+  EXPECT_FLOAT_EQ(paint->baseMetalness(), 1.0f);
+  session.as.changeParts(*model, [&] {
+    model->addResource(part, "Paint", "PbrMaterial3dResource", paint);
+  });
+  EXPECT_FLOAT_EQ(paint->baseMetalness(), 0.5f);
+  EXPECT_FALSE(session.as.isAssetModified(asset));
+}
+
 // Renaming moves the file, and the open texture follows it. Where the file is
 // now is not an edit, so it must not be written as one -- a recorded path
 // would point at the old name after the next rename.

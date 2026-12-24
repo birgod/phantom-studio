@@ -853,6 +853,8 @@ private:
   double _labelRatio = -1.0;
   QStringList _collapsedCards;
   std::unique_ptr<PhScene3dPreview> _orbitPreview;
+  // The variants of the model that preview, or the picture of it, shows.
+  std::map<std::string, PhVariant> _previewVariants;
   std::unique_ptr<PhMaterial3dPreview> _materialPreview;
   std::unique_ptr<PhMediaDecoder> _videoDecoder;
   QTimer *_videoTimer = nullptr;

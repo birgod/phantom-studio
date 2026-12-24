@@ -16,6 +16,7 @@
 #include <vector>
 
 class PhResource;
+class PhResourceContainer;
 class PhResourceServer;
 class PhTypeInfo;
 
@@ -308,6 +309,13 @@ public:
   // a clone elsewhere still finds it; the absolute path otherwise.
   static std::string makeReferenceSourcePath(const std::string &path);
 
+  // For an open container whose parts are about to be others or hold other
+  // things than its file first gave (another variant of a model): `change`
+  // sees them as the file made them, and what was edited on each is on it again
+  // afterwards -- on one that is gone, when it comes back.
+  void changeParts(PhResourceContainer &container,
+                   const std::function<void()> &change);
+
   // List instantiable PhResource-derived type names via reflection.
   std::vector<std::string> availableAssetTypes() const;
 
@@ -382,6 +390,9 @@ private:
     std::unordered_map<std::string, std::shared_ptr<const PhArchive>>
         subresources; // by local id
     bool subresourcesTracked = false;
+    // The edits of those the container does not have now (changeParts), which
+    // are saved with the others'.
+    std::unordered_map<std::string, PhArchive> away;
   };
   std::mutex _baselineMutex;
   std::unordered_map<std::string, SourceBaseline> _baselines;

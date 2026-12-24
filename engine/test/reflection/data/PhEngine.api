@@ -3621,6 +3621,8 @@ type Resource.ControlPanelResource : DeviceResource
   property user: string
   property variables: Ref<VariablesResource>
   property viewers: int [readonly] [transient]
+type Resource.CopyPlaces3dResource : Resource
+  property count: int [readonly]
 type Resource.CylinderMesh3dResource : PrimitiveMesh3dResource
   constructor()
   property height: float
@@ -4620,6 +4622,8 @@ type Resource.SceneContainer3dResource : ResourceContainer
   method textureCount() -> unsigned long
   property isGpuReady: bool [readonly]
   property isLoaded: bool [readonly]
+  property variantSets: Variant [readonly] [transient]
+  property variants: Variant
 type Resource.ScreenCaptureResource : DeviceResource
   constructor()
   method choose() -> void
@@ -6134,6 +6138,7 @@ type Scene3d.MeshCopiesComponent3d : Component3d
   property materials: List<Ref<SurfaceMaterial3dResource>>
   property maxCopies: int
   property mesh: Ref<Mesh3dResource>
+  property placement: Ref<CopyPlaces3dResource>
   property radius: float
   property randomRotation: Vector3f [°]
   property seed: int

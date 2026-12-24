@@ -1100,6 +1100,63 @@ void PhAssetServer::trackResource(const PhAsset &asset,
   baseline.subresourcesTracked = true;
 }
 
+void PhAssetServer::changeParts(PhResourceContainer &container,
+                                const std::function<void()> &change) {
+  SourceBaseline baseline;
+  {
+    std::lock_guard lock(_baselineMutex);
+    const auto it = _baselines.find(container.id());
+    if (it != _baselines.end() &&
+        it->second.resource.lock().get() == &container)
+      baseline = it->second;
+  }
+  // Not opened yet, or not by this server: no one has edited its parts.
+  if (!baseline.subresourcesTracked) {
+    change();
+    return;
+  }
+  for (const auto &entry : container.resourceEntries()) {
+    const auto base = baseline.subresources.find(entry.id);
+    if (!entry.resource || base == baseline.subresources.end())
+      continue;
+    PhArchive edits =
+        changedMembers(*base->second, editableState(*entry.resource));
+    if (edits.isNull())
+      continue;
+    PhArchive before;
+    for (const auto &[key, value] : edits.members())
+      if (const PhArchive *was = base->second->find(key))
+        before[key] = *was;
+    applyArchive(*entry.resource, before);
+    baseline.away[entry.id] = std::move(edits);
+  }
+  change();
+
+  if (auto *rs = resourceServer())
+    container.publishInto(*rs);
+  const PhAsset *asset = findById(container.id());
+  auto subresources = std::exchange(baseline.subresources, {});
+  for (const auto &entry : container.resourceEntries()) {
+    if (!entry.resource)
+      continue;
+    baseline.subresources[entry.id] =
+        std::make_shared<const PhArchive>(editableState(*entry.resource));
+    if (const auto edits = baseline.away.find(entry.id);
+        edits != baseline.away.end()) {
+      applyArchive(*entry.resource, edits->second);
+      baseline.away.erase(edits);
+    } else if (!subresources.contains(entry.id) && asset &&
+               asset->subresourceOverrides.isObject()) {
+      // It was not there when the others were given what is saved for them.
+      if (const PhArchive *saved = asset->subresourceOverrides.find(entry.id))
+        applyArchive(*entry.resource, *saved);
+    }
+  }
+  _modifiedCheckOwed = true;
+  std::lock_guard lock(_baselineMutex);
+  _baselines[container.id()] = std::move(baseline);
+}
+
 std::shared_ptr<PhResource>
 PhAssetServer::openAssetById(const std::string &id) {
   auto it = _idToPath.find(id);
@@ -1281,6 +1338,8 @@ PhAssetServer::pendingSave(const std::string &canonicalPath, bool forSaving) {
       else
         pending.subresources[entry.id] = std::move(changed);
     }
+  for (const auto &[localId, edits] : baseline.away)
+    pending.subresources[localId] = edits;
   if (pending.subresources.isObject() && pending.subresources.size() == 0)
     pending.subresources = PhArchive();
 

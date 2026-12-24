@@ -1644,8 +1644,24 @@ void PhPropertyModel::updatePreview() {
       emit previewChanged();
       return;
     }
-    // So do an emitter's: the moment on show, worked out again as edited. A
-    // playing one takes the edit with its next step.
+    // A model with other variants than its picture has is shown as it is taken.
+    const auto model =
+        kind == QStringLiteral("scene3d")
+            ? std::dynamic_pointer_cast<PhSceneContainer3dResource>(_resource)
+            : nullptr;
+    if (model && model->variants() != _previewVariants) {
+      _orbitPreview.reset();
+      _previewVariants = model->variants();
+      _previewAssetPath = assetPath;
+      _previewKind = kind;
+      _previewInfo = info;
+      if (orbitSession()) {
+        publishOrbitFrame();
+        return;
+      }
+    }
+    // An emitter's follows its edits too: the moment on show, worked out again
+    // as edited. A playing one takes the edit with its next step.
     if (kind == QStringLiteral("particles") && !_animationPlaying) {
       _previewAssetPath = assetPath;
       _previewKind = kind;
@@ -1809,6 +1825,7 @@ void PhPropertyModel::setPreviewShape(const QString &shape) {
 
 void PhPropertyModel::resetInteractivePreview() {
   _orbitPreview.reset();
+  _previewVariants.clear();
   // The next material starts from the home view too; the shape is the user's
   // and stays.
   if (_materialPreview)
@@ -1934,7 +1951,9 @@ PhScene3dPreview *PhPropertyModel::orbitSession() {
   } else if (_previewKind == QStringLiteral("scene3d")) {
     auto &as = _as ? *_as : PhEditor::engine().getSubsystem<PhAssetServer>();
     const PhAsset *asset = as.findByPath(_previewAssetPath.toStdString());
-    if (!asset || !preview->open(PhAssetServer::resolveSource(*asset)))
+    if (!asset)
+      return nullptr;
+    if (!preview->open(PhAssetServer::resolveSource(*asset), _previewVariants))
       return nullptr;
   } else if (_previewKind == QStringLiteral("animation")) {
     // On the model the clip came with: the container it was published from.
@@ -4373,7 +4392,8 @@ std::string_view channelsOf(std::string_view kind) {
 
 // Whether a value a graph declares (PhMeta::Widget "parameters") has a row.
 bool isParameterKind(const std::string &kind) {
-  return isTypedKind(kind) || kind == "float" || !channelsOf(kind).empty();
+  return isTypedKind(kind) || kind == "float" || kind == "choice" ||
+         !channelsOf(kind).empty();
 }
 
 QVariantMap channelValues(std::string_view channels, const PhVariant &value) {
@@ -4483,6 +4503,21 @@ void appendMemberRows(const PhPropertyInfo *property, const PhVariant &value,
       QVariantMap row = typedRow(prefix + name, name, kind,
                                  memberText(*parameter, "description"), shown,
                                  QObject::tr("This node"));
+      if (const std::string label = memberText(*parameter, "label");
+          !label.empty())
+        row["label"] = QString::fromStdString(label);
+      if (kind == "choice") {
+        // One of the lines of "options", as PhMeta::OptionsMethod has them.
+        QVariantList options;
+        QVariantList labels;
+        for (const QString &line :
+             QString::fromStdString(memberText(*parameter, "options"))
+                 .split('\n', Qt::SkipEmptyParts))
+          appendOption(line, options, labels);
+        row["typeName"] = QStringLiteral("stringOptions");
+        row["options"] = options;
+        row["optionLabels"] = labels;
+      }
       row["readonly"] = readOnly;
       if (parameter->contains("min") && parameter->contains("max")) {
         QVariantMap meta = row["meta"].toMap();

@@ -1,6 +1,8 @@
 #include "resource/3d/PhSceneContainer3dResource.hpp"
 
+#include "PhEngine.hpp"
 #include "asset/PhAssetMeta.hpp"
+#include "asset/PhAssetServer.hpp"
 #include "asset/PhAssetTypeDesc.hpp"
 #include "codec/PhCodecs.hpp"
 #include "core/PhImage.hpp"
@@ -9,6 +11,7 @@
 #include "reflection/PhReflection.hpp"
 #include "reflection/PhTypeInfo.hpp"
 #include "reflection/PhTypeRegistry.hpp"
+#include "resource/3d/PhCopyPlaces3dResource.hpp"
 #include "resource/3d/PhMaterial3dResource.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
 #include "resource/3d/PhPbrMaterial3dResource.hpp"
@@ -41,6 +44,7 @@ struct PhSceneContainer3dResource::Impl {
   std::vector<CameraEntry> cameras;
   std::vector<LightEntry> lights;
   std::vector<SkinEntry> skins;
+  std::vector<PlacesEntry> places;
   std::vector<AnimationEntry> animations;
   std::vector<Primitive> primitives;
   std::vector<Node> nodes;
@@ -50,6 +54,11 @@ struct PhSceneContainer3dResource::Impl {
   std::string sourcePath;
   // One read of the file at a time, however many let-go parts ask at once.
   std::mutex refillMutex;
+  std::map<std::string, PhVariant> variants;
+  std::vector<Ph3dDecodeVariantSet> variantSets;
+  // Every part there has been, by the id it is published under: one a variant
+  // leaves out is itself again when it comes back.
+  std::unordered_map<std::string, std::shared_ptr<PhResource>> parts;
 };
 
 namespace {
@@ -233,6 +242,27 @@ bool PhSceneContainer3dResource::addAnimation(
   return true;
 }
 
+bool PhSceneContainer3dResource::addPlaces(
+    const std::string &id, const std::string &name,
+    std::shared_ptr<PhCopyPlaces3dResource> places) {
+  if (id.empty() || !places)
+    return false;
+  _impl->places.push_back({id, name, places});
+  addResource("places:" + id, name, "CopyPlaces3dResource", std::move(places));
+  return true;
+}
+
+std::shared_ptr<PhCopyPlaces3dResource>
+PhSceneContainer3dResource::findPlaces(const std::string &id) const {
+  const auto it = std::ranges::find(_impl->places, id, &PlacesEntry::id);
+  return it == _impl->places.end() ? nullptr : it->places;
+}
+
+const std::vector<PhSceneContainer3dResource::PlacesEntry> &
+PhSceneContainer3dResource::places() const {
+  return _impl->places;
+}
+
 std::shared_ptr<PhSkin3dResource>
 PhSceneContainer3dResource::findSkin(const std::string &id) const {
   for (const auto &entry : _impl->skins)
@@ -276,8 +306,7 @@ PhSceneContainer3dResource::createFor(const std::string &path) {
 }
 
 bool PhSceneContainer3dResource::loadFromFile(const std::string &filepath) {
-  auto *codec = codecFor(filepath);
-  if (!codec) {
+  if (!codecFor(filepath)) {
     const std::string extension =
         PhFilePath::toUtf8(PhFilePath::fromUtf8(filepath).extension());
     // Nothing downstream looks like a failure: the container publishes no
@@ -292,17 +321,67 @@ bool PhSceneContainer3dResource::loadFromFile(const std::string &filepath) {
   }
 
   Ph3dDecodeResult result;
-  if (!codec->decode(filepath, result)) {
+  if (!decode(filepath, result)) {
     return false;
   }
 
   const std::lock_guard lock(_impl->refillMutex);
   // Before the contents are made: a format's own materials read the file.
   _impl->sourcePath = filepath;
+  _impl->parts.clear();
   if (applyDecodeResult(std::move(result)))
     return true;
   _impl->sourcePath.clear();
   return false;
+}
+
+bool PhSceneContainer3dResource::decode(const std::string &path,
+                                        Ph3dDecodeResult &result) const {
+  auto *codec = codecFor(path);
+  Ph3dDecodeParams params;
+  if (!_impl->variants.empty())
+    params.emplace("variants",
+                   PhVariant(std::make_shared<std::map<std::string, PhVariant>>(
+                       _impl->variants)));
+  return codec && codec->decode(path, result, params);
+}
+
+std::map<std::string, PhVariant> PhSceneContainer3dResource::variants() const {
+  return _impl->variants;
+}
+
+const std::vector<Ph3dDecodeVariantSet> &
+PhSceneContainer3dResource::variantSets() const {
+  return _impl->variantSets;
+}
+
+void PhSceneContainer3dResource::setVariants(
+    std::map<std::string, PhVariant> variants) {
+  if (_impl->variants == variants)
+    return;
+  _impl->variants = std::move(variants);
+  if (_impl->loaded && !_impl->sourcePath.empty()) {
+    Ph3dDecodeResult result;
+    if (decode(_impl->sourcePath, result)) {
+      const auto apply = [&] {
+        const std::lock_guard lock(_impl->refillMutex);
+        for (const Entry &entry : resourceEntries())
+          _impl->parts[entry.id] = entry.resource;
+        applyDecodeResult(std::move(result));
+      };
+      // What was changed on the parts is on them again after.
+      if (auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>())
+        assets->changeParts(*this, apply);
+      else
+        apply();
+    } else {
+      PH_LOG_ERROR("PhSceneContainer3dResource: could not read '{}' again for "
+                   "another variant of it",
+                   _impl->sourcePath);
+    }
+  }
+  notifyPropertyChanged("variants");
+  notifyPropertyChanged("variantSets");
 }
 
 bool PhSceneContainer3dResource::canRefillContent() const {
@@ -326,9 +405,8 @@ void PhSceneContainer3dResource::refillContent() {
   if (images.empty() && meshes.empty())
     return;
 
-  auto *codec = codecFor(_impl->sourcePath);
   Ph3dDecodeResult result;
-  if (!codec || !codec->decode(_impl->sourcePath, result)) {
+  if (!decode(_impl->sourcePath, result)) {
     PH_LOG_ERROR("PhSceneContainer3dResource: could not read '{}' again for "
                  "the parts of it that were let go",
                  _impl->sourcePath);
@@ -561,9 +639,11 @@ void PhSceneContainer3dResource::clearSceneContents() {
   _impl->cameras.clear();
   _impl->lights.clear();
   _impl->skins.clear();
+  _impl->places.clear();
   _impl->animations.clear();
   _impl->primitives.clear();
   _impl->nodes.clear();
+  _impl->variantSets.clear();
   _impl->loaded = false;
   _impl->gpuReady = false;
   clearResources();
@@ -577,8 +657,18 @@ void PhSceneContainer3dResource::onEnable() {
 
 void PhSceneContainer3dResource::onDisable() {}
 
+template <typename T>
+std::shared_ptr<T>
+PhSceneContainer3dResource::part(const std::string &id) const {
+  if (const auto it = _impl->parts.find(id); it != _impl->parts.end())
+    if (auto kept = std::dynamic_pointer_cast<T>(it->second))
+      return kept;
+  return std::make_shared<T>();
+}
+
 bool PhSceneContainer3dResource::applyDecodeResult(Ph3dDecodeResult &&result) {
   clearSceneContents();
+  _impl->variantSets = std::move(result.variantSets);
 
   const auto textureNames = localNames(result.textures);
   const auto materialNames = localNames(result.materials);
@@ -594,13 +684,14 @@ bool PhSceneContainer3dResource::applyDecodeResult(Ph3dDecodeResult &&result) {
     if (!image)
       continue;
     const auto &source = result.textures[i];
-    auto texture = std::make_shared<PhImageTextureResource>(source.wrapU);
+    const std::string index = std::to_string(i);
+    const std::string textureId = "textures/" + textureNames[i];
+    auto texture = part<PhImageTextureResource>("tex:" + textureId);
+    texture->setWrapU(source.wrapU);
     texture->setWrapV(source.wrapV);
     texture->setMinFilter(source.minFilter);
     texture->setMagFilter(source.magFilter);
     texture->setImageFromOwner(image);
-    const std::string index = std::to_string(i);
-    const std::string textureId = "textures/" + textureNames[i];
     const std::string name = result.textures[i].name.empty()
                                  ? "Texture " + index
                                  : result.textures[i].name;
@@ -632,7 +723,7 @@ bool PhSceneContainer3dResource::applyDecodeResult(Ph3dDecodeResult &&result) {
       addMaterial(materialIds[i], name, std::move(own));
       continue;
     }
-    auto material = std::make_shared<PhPbrMaterial3dResource>();
+    auto material = part<PhPbrMaterial3dResource>("mat:" + materialIds[i]);
     material->setBaseColor(src.baseColor);
     material->setBaseMetalness(src.baseMetalness);
     material->setBaseDiffuseRoughness(src.baseDiffuseRoughness);
@@ -665,7 +756,7 @@ bool PhSceneContainer3dResource::applyDecodeResult(Ph3dDecodeResult &&result) {
 
     const bool lines = primitiveData.mesh.topology == Ph3dDecodeTopology::Lines;
     auto meshData = meshFromDecoded(primitiveData.mesh);
-    auto mesh = std::make_shared<PhMesh3dResource>();
+    auto mesh = part<PhMesh3dResource>("mesh:" + meshId);
     mesh->setMeshFromOwner(std::move(meshData));
     const std::string meshName = primitiveData.mesh.name.empty()
                                      ? "Mesh " + index
@@ -682,22 +773,22 @@ bool PhSceneContainer3dResource::applyDecodeResult(Ph3dDecodeResult &&result) {
     if (lines) {
       // Lines have no normals to shade, so they get an unlit material that
       // keeps what the file said about colour; the vertex colours multiply in.
-      auto material = std::make_shared<PhUnlitMaterial3dResource>();
-      if (hasMaterial) {
-        const auto &src = result.materials[primitiveData.material];
-        material->setBaseColor(src.baseColor);
-        material->setBaseColorMap(mapAt(src.baseColorMap));
-        material->setTransparent(src.transparent);
-        material->setAlphaCutoff(src.alphaCutoff);
-      }
       materialId = "materials/lines/" + primitiveNames[i];
+      auto material = part<PhUnlitMaterial3dResource>("mat:" + materialId);
+      static const Ph3dDecodeMaterial kNone;
+      const auto &src =
+          hasMaterial ? result.materials[primitiveData.material] : kNone;
+      material->setBaseColor(src.baseColor);
+      material->setBaseColorMap(mapAt(src.baseColorMap));
+      material->setTransparent(src.transparent);
+      material->setAlphaCutoff(src.alphaCutoff);
       addMaterial(materialId, "Lines " + index, std::move(material));
     } else if (hasMaterial) {
       materialId = materialIds[primitiveData.material];
     } else {
       materialId = "materials/default/" + primitiveNames[i];
       addMaterial(materialId, "Material " + index,
-                  std::make_shared<PhPbrMaterial3dResource>());
+                  part<PhPbrMaterial3dResource>("mat:" + materialId));
     }
     addPrimitive({primitiveId, meshId, materialId});
   }
@@ -869,6 +960,7 @@ void PhSceneContainer3dResource::addHierarchy(Node root,
 
   const auto nodeId = [](int i) { return "nodes/" + std::to_string(i); };
   const auto skinNames = localNames(result.skins);
+  const auto placesNames = localNames(result.copies);
   for (int i : roots)
     root.childIds.push_back(nodeId(i));
   addNode(std::move(root));
@@ -886,6 +978,9 @@ void PhSceneContainer3dResource::addHierarchy(Node root,
         node.primitiveIds.push_back(_impl->primitives[primitive].id);
     if (source.skin >= 0 && source.skin < static_cast<int>(result.skins.size()))
       node.skinId = "skins/" + skinNames[source.skin];
+    if (source.copies >= 0 &&
+        source.copies < static_cast<int>(result.copies.size()))
+      node.placesId = "places/" + placesNames[source.copies];
     if (source.camera >= 0 &&
         source.camera < static_cast<int>(_impl->cameras.size()))
       node.cameraId = _impl->cameras[source.camera].id;
@@ -908,12 +1003,23 @@ void PhSceneContainer3dResource::addHierarchy(Node root,
            j < source.inverseBindMatrices.size() ? source.inverseBindMatrices[j]
                                                  : PhMatrix4f::Identity()});
     }
-    auto skin = std::make_shared<PhSkin3dResource>();
+    const std::string id = "skins/" + skinNames[s];
+    auto skin = part<PhSkin3dResource>("skin:" + id);
     skin->setJoints(std::move(joints));
     const std::string index = std::to_string(s);
-    addSkin("skins/" + skinNames[s],
-            source.name.empty() ? "Skin " + index : source.name,
+    addSkin(id, source.name.empty() ? "Skin " + index : source.name,
             std::move(skin));
+  }
+
+  for (size_t c = 0; c < result.copies.size(); ++c) {
+    const Ph3dDecodeCopies &source = result.copies[c];
+    const std::string id = "places/" + placesNames[c];
+    auto places = part<PhCopyPlaces3dResource>("places:" + id);
+    places->setData(
+        {source.positions, source.rotations, source.scales, source.colors, {}});
+    addPlaces(id,
+              source.name.empty() ? "Places " + std::to_string(c) : source.name,
+              std::move(places));
   }
 
   for (size_t a = 0; a < result.animations.size(); ++a) {
@@ -964,9 +1070,9 @@ void PhSceneContainer3dResource::addHierarchy(Node root,
     // A take from a file is a cycle more often than not: shown looping, it
     // can be seen whole.
     clip.setLoop(true);
-    auto resource = std::make_shared<PhAnimationClipResource>();
-    resource->setClip(std::move(clip));
     const std::string index = std::to_string(a);
+    auto resource = part<PhAnimationClipResource>("anim:animations/" + index);
+    resource->setClip(std::move(clip));
     addAnimation("animations/" + index,
                  source.name.empty() ? "Animation " + index : source.name,
                  std::move(resource));
@@ -980,6 +1086,38 @@ bool PhSceneContainer3dResource::loadSource(const std::string &path) {
 void PhSceneContainer3dResource::markSceneContentsLoaded() {
   _impl->loaded = true;
 }
+
+namespace {
+
+// A choice for each set, as PhMeta::Widget "parameters" lists them.
+PhVariant variantChoices(const PhSceneContainer3dResource &container) {
+  using Members = std::map<std::string, PhVariant>;
+  const auto &sets = container.variantSets();
+  auto choices = std::make_shared<std::vector<PhVariant>>();
+  for (const auto &set : sets) {
+    const bool shared =
+        std::ranges::count(sets, set.name, &Ph3dDecodeVariantSet::name) > 1;
+    // What a set without a pick is, first.
+    std::string options =
+        "\tAs in the file (" +
+        (set.authored.empty() ? std::string("none") : set.authored) + ")";
+    for (const auto &option : set.options)
+      options += "\n" + option;
+    choices->emplace_back(std::make_shared<Members>(Members{
+        {"name", PhVariant(set.key)},
+        {"label",
+         PhVariant(shared ? set.name + " (" + set.owner + ")" : set.name)},
+        {"type", PhVariant(std::string("choice"))},
+        {"options", PhVariant(options)},
+        {"description", PhVariant("Which version of " + set.owner +
+                                  " is taken. Models placed in a scene before "
+                                  "keep the nodes they were built with.")},
+    }));
+  }
+  return PhVariant(std::move(choices));
+}
+
+} // namespace
 
 PH_REGISTRATION {
   PhType<PhSceneContainer3dResource>("SceneContainer3dResource")
@@ -1002,6 +1140,25 @@ PH_REGISTRATION {
       .method("lightCount", &PhSceneContainer3dResource::lightCount)
       .method("primitiveCount", &PhSceneContainer3dResource::primitiveCount)
       .method("nodeCount", &PhSceneContainer3dResource::nodeCount)
+      .property(
+          "variants",
+          [](const PhSceneContainer3dResource &container) {
+            return PhVariant(std::make_shared<std::map<std::string, PhVariant>>(
+                container.variants()));
+          },
+          [](PhSceneContainer3dResource &container, const PhVariant &value) {
+            const auto picks = value.getAs<std::map<std::string, PhVariant>>();
+            container.setVariants(picks ? *picks
+                                        : std::map<std::string, PhVariant>());
+          })
+      .meta(PhMeta::Widget, "parameters")
+      .meta(PhMeta::WidgetSource, "variantSets")
+      .meta(PhMeta::Description,
+            "Which versions of its parts are taken, where the file offers "
+            "several and not the ones it says.")
+      .readOnlyProperty("variantSets", &variantChoices)
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::EditorVisible, false)
       .readOnlyProperty("isLoaded", &PhSceneContainer3dResource::isLoaded)
       .readOnlyProperty("isGpuReady", &PhSceneContainer3dResource::isGpuReady);
 }

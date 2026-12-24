@@ -1,4 +1,6 @@
 #include <codec/3d/Ph3dCodec.hpp>
+#include <reflection/PhReflection.hpp>
+#include <resource/3d/PhCopyPlaces3dResource.hpp>
 #include <resource/3d/PhMesh3dResource.hpp>
 #include <resource/3d/PhPbrMaterial3dResource.hpp>
 #include <resource/3d/PhSceneContainer3dResource.hpp>
@@ -8,7 +10,9 @@
 #include <scene/3d/PhScene3dArchive.hpp>
 #include <scene/3d/components/PhCameraComponent3d.hpp>
 #include <scene/3d/components/PhLightComponent3d.hpp>
+#include <scene/3d/components/PhMeshCopiesComponent3d.hpp>
 
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -30,9 +34,17 @@ public:
     static const std::vector<std::string> none;
     return none;
   }
+  // What it holds with "red" taken of its one set, where it has another.
+  Ph3dDecodeResult red;
+
   bool decode(const std::string & /*filepath*/, Ph3dDecodeResult &out,
-              const Ph3dDecodeParams & /*params*/) const override {
+              const Ph3dDecodeParams &params) const override {
     out = file;
+    if (const auto it = params.find("variants"); it != params.end())
+      if (const auto picks =
+              it->second.getAs<std::map<std::string, PhVariant>>();
+          picks && picks->contains("Car{look}"))
+        out = red;
     return true;
   }
 };
@@ -72,6 +84,12 @@ float xOf(const PhSceneContainer3dResource &model, const std::string &id) {
 }
 
 } // namespace
+
+PH_REGISTRATION {
+  PhType<PartsModel>("PartsTestModel")
+      .module("Test")
+      .base<PhSceneContainer3dResource>();
+}
 
 TEST(PhModelParts, AreCalledByTheirPlaceWithoutAKey) {
   PartsModel model;
@@ -201,4 +219,126 @@ TEST(PhModelParts, SkinsAreCalledByTheirKeys) {
   ASSERT_TRUE(model.loadSource("a.parts"));
   EXPECT_NE(model.findSkin("skins/Body"), nullptr);
   EXPECT_NE(model.findSkin("skins/Hat"), nullptr);
+}
+
+// Another variant is the same model: what a scene shows of it is still there,
+// as it is now.
+TEST(PhModelParts, StayThemselvesInAnotherVariant) {
+  PartsModel model;
+  auto &codec = model.codec;
+  codec.file.primitives = {triangle("Body", 1.0f), triangle("Roof", 2.0f)};
+  codec.file.materials.resize(1);
+  codec.file.materials[0].key = "Paint";
+  codec.file.primitives[0].material = 0;
+  codec.file.variantSets = {
+      {"Car{look}", "look", "Car", {"blue", "red"}, "blue", "blue"}};
+  codec.red = codec.file;
+  codec.red.primitives = {triangle("Rack", 5.0f), triangle("Body", 3.0f)};
+  codec.red.primitives[1].material = 0;
+  codec.red.materials[0].baseColor = PhColor(1.0f, 0.0f, 0.0f, 1.0f);
+  codec.red.variantSets[0].selected = "red";
+  ASSERT_TRUE(model.loadSource("a.parts"));
+  ASSERT_EQ(model.variantSets().size(), 1u);
+
+  const auto body = model.findMesh("meshes/Body");
+  const auto roof = model.findMesh("meshes/Roof");
+  const auto paint = std::dynamic_pointer_cast<PhPbrMaterial3dResource>(
+      model.findMaterial("materials/Paint"));
+  ASSERT_NE(paint, nullptr);
+  model.setVariants({{"Car{look}", PhVariant(std::string("red"))}});
+  EXPECT_EQ(model.findMesh("meshes/Body"), body);
+  EXPECT_FLOAT_EQ(xOf(model, "meshes/Body"), 3.0f);
+  EXPECT_EQ(model.findMaterial("materials/Paint"), paint);
+  EXPECT_FLOAT_EQ(paint->baseColor().g, 0.0f);
+  EXPECT_EQ(model.findMesh("meshes/Roof"), nullptr);
+  EXPECT_FLOAT_EQ(xOf(model, "meshes/Rack"), 5.0f);
+  EXPECT_EQ(model.variantSets()[0].selected, "red");
+
+  // One let go comes back as it is taken, not as the file says.
+  body->load();
+  body->unload();
+  ASSERT_TRUE(body->needsOwnerContent());
+  model.refillContent();
+  EXPECT_FLOAT_EQ(xOf(model, "meshes/Body"), 3.0f);
+
+  model.setVariants({});
+  EXPECT_FLOAT_EQ(xOf(model, "meshes/Body"), 1.0f);
+  EXPECT_EQ(model.findMesh("meshes/Roof"), roof);
+  EXPECT_FLOAT_EQ(paint->baseColor().g, 1.0f);
+}
+
+TEST(PhModelParts, OfferTheirVariantsToChooseFrom) {
+  PartsModel model;
+  model.codec.file.primitives = {triangle("Body", 1.0f)};
+  model.codec.file.variantSets = {
+      {"A{look}", "look", "A", {"blue", "red"}, "blue", "blue"},
+      {"B{look}", "look", "B", {"on"}, "", ""}};
+  ASSERT_TRUE(model.loadSource("a.parts"));
+  using Members = std::map<std::string, PhVariant>;
+  const auto listed =
+      model.getProperty("variantSets").getAs<std::vector<PhVariant>>();
+  ASSERT_TRUE(listed);
+  ASSERT_EQ(listed->size(), 2u);
+  const auto first = (*listed)[0].getAs<Members>();
+  ASSERT_TRUE(first);
+  EXPECT_EQ(first->at("name").toString(), "A{look}");
+  EXPECT_EQ(first->at("label").toString(), "look (A)");
+  EXPECT_EQ(first->at("options").toString(),
+            "\tAs in the file (blue)\nblue\nred");
+}
+
+// What a file scatters is one node with a copy at each place, in the engine's
+// frame.
+TEST(PhModelParts, StandWhereTheFileScattersThem) {
+  PartsModel model;
+  Ph3dDecodeResult &file = model.codec.file;
+  file.primitives = {triangle("Leaf", 1.0f)};
+  file.copies.resize(1);
+  file.copies[0].key = "Tree/Leaf";
+  file.copies[0].positions = {PhVector3f(1.0f, 2.0f, 3.0f),
+                              PhVector3f(4.0f, 5.0f, 6.0f)};
+  file.copies[0].rotations = {PhQuaternionf::Identity(),
+                              PhQuaternionf(0.0f, 1.0f, 0.0f, 0.0f)};
+  file.copies[0].scales = {PhVector3f::Ones(), PhVector3f(2.0f, 2.0f, 2.0f)};
+  file.nodes.resize(1);
+  file.nodes[0].name = "Leaf";
+  file.nodes[0].primitives = {0};
+  file.nodes[0].copies = 0;
+  ph3dMirrorDepth(file);
+
+  Ph3dDecodeResult flat = file;
+  ph3dFlatten(flat);
+  ASSERT_EQ(flat.primitives.size(), 2u);
+  const PhVector3f second = flat.primitives[1].mesh.vertices[0].position;
+  EXPECT_FLOAT_EQ(second.x(), 6.0f);
+  EXPECT_FLOAT_EQ(second.y(), 5.0f);
+  EXPECT_FLOAT_EQ(second.z(), -6.0f);
+
+  ASSERT_TRUE(model.loadSource("a.parts"));
+  const auto places = model.findPlaces("places/Tree/Leaf");
+  ASSERT_NE(places, nullptr);
+  EXPECT_EQ(places->count(), 2);
+  const auto root = PhScene3dArchive::instantiateContainer(model);
+  ASSERT_NE(root, nullptr);
+  ASSERT_NE(root->findByPath("Leaf"), nullptr);
+  auto *copies =
+      root->findByPath("Leaf")->getComponent<PhMeshCopiesComponent3d>();
+  ASSERT_NE(copies, nullptr);
+  EXPECT_EQ(copies->placement().shared(), places);
+  EXPECT_EQ(copies->mesh().shared(), model.findMesh("meshes/Leaf"));
+  EXPECT_EQ(copies->materials().size(), 1u);
+  const auto &placed = copies->places();
+  ASSERT_TRUE(placed.areKnown);
+  ASSERT_EQ(placed.copies.size(), 2u);
+  EXPECT_FLOAT_EQ(placed.copies[1].rows[3], 4.0f);
+  EXPECT_FLOAT_EQ(placed.copies[1].rows[11], -6.0f);
+  EXPECT_FLOAT_EQ(placed.copies[1].rows[0], 2.0f);
+
+  // What a graph says goes before it, and it is back when that ends.
+  auto data = std::make_shared<PhMeshCopyData>();
+  data->positions = {PhVector3f::Zero()};
+  copies->setData(data);
+  EXPECT_EQ(copies->places().copies.size(), 1u);
+  copies->setData(nullptr);
+  EXPECT_EQ(copies->places().copies.size(), 2u);
 }

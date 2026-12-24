@@ -2,14 +2,17 @@
 
 #include "codec/3d/Ph3dCodec.hpp"
 #include "math/PhTransform.hpp"
+#include "reflection/PhVariant.hpp"
 #include "resource/PhResourceContainer.hpp"
 
 #include <functional>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
 
 class PhAnimationClipResource;
+class PhCopyPlaces3dResource;
 class PhMaterial3dResource;
 class PhMesh3dResource;
 class PhNode3d;
@@ -61,6 +64,12 @@ public:
     std::shared_ptr<PhSkin3dResource> skin;
   };
 
+  struct PlacesEntry {
+    std::string id;
+    std::string name;
+    std::shared_ptr<PhCopyPlaces3dResource> places;
+  };
+
   struct AnimationEntry {
     std::string id;
     std::string name;
@@ -83,6 +92,8 @@ public:
     // The skin that deforms this node's primitives; their joints are named by
     // path under the container's single root.
     std::string skinId;
+    // Where the copies of its primitives stand; empty for one, at the node.
+    std::string placesId;
     std::vector<std::string> childIds;
     // The node's index in the file (Ph3dDecodeNode::source); -1 for none.
     int source = -1;
@@ -122,6 +133,8 @@ public:
                 Ph3dDecodeLight light);
   bool addSkin(const std::string &id, const std::string &name,
                std::shared_ptr<PhSkin3dResource> skin);
+  bool addPlaces(const std::string &id, const std::string &name,
+                 std::shared_ptr<PhCopyPlaces3dResource> places);
   bool addAnimation(const std::string &id, const std::string &name,
                     std::shared_ptr<PhAnimationClipResource> clip);
   bool addPrimitive(Primitive primitive);
@@ -134,6 +147,15 @@ public:
   createFor(const std::string &path);
 
   bool loadFromFile(const std::string &filepath);
+  // Which of the versions the file offers of its parts are taken, by the names
+  // variantSets() has; what is not named is as the file says. A loaded one is
+  // read again: a part the file still has is the same resource as before, so
+  // what shows it shows what it is now. Models placed before keep the nodes
+  // they were built with.
+  std::map<std::string, PhVariant> variants() const;
+  void setVariants(std::map<std::string, PhVariant> variants);
+  const std::vector<Ph3dDecodeVariantSet> &variantSets() const;
+
   // A mesh or an image of the file let go while nothing used it is read
   // back from the file, once for all of them.
   bool canRefillContent() const override;
@@ -146,6 +168,8 @@ public:
   findMaterial(const std::string &id) const;
   std::shared_ptr<PhTextureResource> findTexture(const std::string &id) const;
   std::shared_ptr<PhSkin3dResource> findSkin(const std::string &id) const;
+  std::shared_ptr<PhCopyPlaces3dResource>
+  findPlaces(const std::string &id) const;
   const Primitive *findPrimitive(const std::string &id) const;
   const Node *findNode(const std::string &id) const;
   const CameraEntry *findCamera(const std::string &id) const;
@@ -162,6 +186,7 @@ public:
   const std::vector<CameraEntry> &cameras() const;
   const std::vector<LightEntry> &lights() const;
   const std::vector<SkinEntry> &skins() const;
+  const std::vector<PlacesEntry> &places() const;
   const std::vector<AnimationEntry> &animations() const;
   const std::vector<Primitive> &primitives() const;
   const std::vector<Node> &nodes() const;
@@ -214,6 +239,10 @@ protected:
 
 private:
   bool applyDecodeResult(Ph3dDecodeResult &&result);
+  bool decode(const std::string &path, Ph3dDecodeResult &result) const;
+  // The part of the name the file had before it was read again, which takes
+  // what it is now; a new one otherwise.
+  template <typename T> std::shared_ptr<T> part(const std::string &id) const;
   // The file's nodes under `root`, and its skins and animations, which name
   // the nodes by path under it.
   void addHierarchy(Node root, const Ph3dDecodeResult &result);

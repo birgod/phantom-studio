@@ -6,6 +6,7 @@
 #include "render/PhMeshDepth.hpp"
 #include "render/PhMeshSurfaceTable.hpp"
 #include "render/PhPrimitiveBatch.hpp"
+#include "resource/3d/PhCopyPlaces3dResource.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
 #include "resource/3d/PhPbrMaterial3dResource.hpp"
 #include "resource/3d/PhPointCloudResource.hpp"
@@ -110,11 +111,13 @@ struct PhMeshCopiesComponent3d::Impl {
   bool affected = false;
   bool castShadows = true;
   std::shared_ptr<const PhMeshCopyData> data;
+  PhRef<PhCopyPlaces3dResource> placement;
   PhStatus status;
 
   PhMeshCopies copies;
   // Settings or data are others than the copies were made of.
   bool stale = true;
+  std::shared_ptr<const PhMeshCopyData> madeOf;
   PhMeshSurfaceTable table;
   // Counts the steps a source was bent in, whose buffers do not say.
   uint64_t bends = 0;
@@ -164,6 +167,13 @@ struct PhMeshCopiesComponent3d::Impl {
   bool isOutOfSight() const { return settings.isOnSource() || affected; }
   bool isOnSpline() const {
     return settings.layout == PhMeshCopyLayout::Spline;
+  }
+  // What each has of its own; null for nothing.
+  std::shared_ptr<const PhMeshCopyData> given() const {
+    if (data || settings.layout != PhMeshCopyLayout::Given)
+      return data;
+    const PhCopyPlaces3dResource *places = placement.get();
+    return places ? places->data() : nullptr;
   }
   // From the space `copies` are placed in to the world.
   PhMatrix4f frame(const PhNode3d &node) const {
@@ -393,6 +403,17 @@ void PhMeshCopiesComponent3d::setCastShadows(bool cast) {
   notifyPropertyChanged("castShadows");
 }
 
+PhRef<PhCopyPlaces3dResource> PhMeshCopiesComponent3d::placement() const {
+  return _impl->placement;
+}
+void PhMeshCopiesComponent3d::setPlacement(
+    PhRef<PhCopyPlaces3dResource> placement) {
+  if (_impl->placement.shared() == placement.shared())
+    return;
+  _impl->placement = std::move(placement);
+  notifyPropertyChanged("placement");
+}
+
 void PhMeshCopiesComponent3d::setData(
     std::shared_ptr<const PhMeshCopyData> data) {
   if (_impl->data == data)
@@ -408,8 +429,9 @@ const PhMeshCopiesComponent3d::Places &PhMeshCopiesComponent3d::places() const {
   Impl &d = *_impl;
   const PhNode3d *owner = node();
   static const PhMeshCopyData kNone;
-  const PhMeshCopyData &data = d.data ? *d.data : kNone;
-  Impl::From from{d.settings, d.data, d.along()};
+  const auto given = d.given();
+  const PhMeshCopyData &data = given ? *given : kNone;
+  Impl::From from{d.settings, given, d.along()};
   const bool areKnown = owner && !d.settings.isOnSource();
   if (owner)
     from.world = owner->worldMatrix();
@@ -487,7 +509,12 @@ void PhMeshCopiesComponent3d::lateUpdateContent() {
     d.stand = stand;
   }
   static const PhMeshCopyData kNone;
-  const PhMeshCopyData &data = d.data ? *d.data : kNone;
+  auto given = d.given();
+  const PhMeshCopyData &data = given ? *given : kNone;
+  if (d.madeOf != given) {
+    d.madeOf = given;
+    d.stale = true;
+  }
   const auto *simulated = owner->getEnabledComponent<PhCopyBodiesComponent3d>();
   auto bodies = simulated && !onSource ? simulated->drawn() : nullptr;
   if (d.bodies != bodies) {
@@ -798,7 +825,8 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Where they stand. Surface: all over the source's mesh. Points: on "
             "each point of the source's point cloud. Given: only where a Place "
-            "Copies node says. Spline: along the source's Spline, as large as "
+            "Copies node or the placement says. Spline: along the source's "
+            "Spline, as large as "
             "its points are.")
       .readOnlyProperty("isCounted",
                         [](const C &c) {
@@ -821,6 +849,12 @@ PH_REGISTRATION {
                         [](const C &c) { return c.settings().isOnSource(); })
       .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
+      .property("placement", &C::placement, &C::setPlacement)
+      .meta(PhMeta::EditorVisibleWhen, "layout")
+      .meta(PhMeta::EditorVisibleEquals, Layout::Given)
+      .meta(PhMeta::Description,
+            "Where an imported model scatters them. What a Place Copies node "
+            "says goes before it.")
       .property("source", &C::source, &C::setSource)
       .meta(PhMeta::EditorVisibleWhen, "hasSource")
       .meta(PhMeta::Description,
