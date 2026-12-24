@@ -1,0 +1,12 @@
+[plugin]
+id = "OpenImageIO"
+name = "OpenImageIO"
+version = "0.2.0"
+module = "OpenImageIO"
+api = "1"
+author = "birgod.com and Phantom Studio contributors"
+description = "Picture formats the engine does not read itself (TIFF, PSD, TGA, BMP, WebP, GIF, DDS, JPEG 2000 ...), via OpenImageIO."
+category = "Data"
+
+[build]
+ci = "changed"
