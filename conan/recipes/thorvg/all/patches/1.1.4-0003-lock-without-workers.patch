@@ -1,0 +1,18 @@
+diff --git a/src/common/tvgLock.h b/src/common/tvgLock.h
+index e23abc3b..27e94a6c 100644
+--- a/src/common/tvgLock.h
++++ b/src/common/tvgLock.h
+@@ -54,10 +54,9 @@ namespace tvg
+ 
+         ScopedLock(Key& k)
+         {
+-            if (TaskScheduler::threads() > 0) {
+-                k.mtx.lock();
+-                key = &k;
+-            }
++            //also without workers: the threads of an application may each play a file
++            k.mtx.lock();
++            key = &k;
+         }
+ 
+         ScopedLock(StrictKey& k)

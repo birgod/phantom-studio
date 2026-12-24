@@ -8,3 +8,13 @@ foreach(test PhAnimationChannelTest PhAnimationClipTest PhAnimationAdapterTest P
     )
     ph_gtest_discover_tests(${test})
 endforeach()
+
+# Of ThorVG as conan/recipes/thorvg patches it.
+add_executable(PhLottieExpressionTest ${CMAKE_CURRENT_SOURCE_DIR}/PhLottieExpressionTest.cpp)
+target_link_libraries(PhLottieExpressionTest PRIVATE PhEngine thorvg::internal GTest::gtest GTest::gtest_main)
+set_target_properties(PhLottieExpressionTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+ph_gtest_discover_tests(PhLottieExpressionTest)

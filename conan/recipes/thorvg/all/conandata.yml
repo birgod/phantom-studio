@@ -1,0 +1,12 @@
+sources:
+  "1.1.4":
+    url: "https://github.com/thorvg/thorvg/archive/refs/tags/v1.1.4.tar.gz"
+    sha256: "efd8162187992d2ab33851a6da1668f05e2b5e725b307b344d2c1bdff44d7b0d"
+patches:
+  "1.1.4":
+    - patch_file: "patches/1.1.4-0001-limit-expressions.patch"
+      patch_description: "An expression in a file may not stop the application or take it down. What it does is counted, and one that does too much, goes too deep or fills the script engine's 512 KB is left, which its property then does without; ThorVG would never return. Counted and not timed: a file looks the same on every computer and every time. Also: each composition has a script context of its own, or variables reach the next file and point to layers that are gone; arguments that are missing or of the wrong kind and results that are no property are no longer read as if they were right; names and texts are not cut where they are not ASCII; random() is the same for the same frame."
+    - patch_file: "patches/1.1.4-0002-limit-counts.patch"
+      patch_description: "The points of a star, the copies of a repeater and the ridges of a zigzag are limited: a file with a number of a billion takes all the memory there is."
+    - patch_file: "patches/1.1.4-0003-lock-without-workers.patch"
+      patch_description: "What animations share is locked also when ThorVG has no worker threads: the application's own threads play files at the same time."

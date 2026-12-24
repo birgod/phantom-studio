@@ -1,0 +1,1153 @@
+diff --git a/src/modules/lottie/jerryscript/jerry-core/api/jerryscript.cpp b/src/modules/lottie/jerryscript/jerry-core/api/jerryscript.cpp
+index ca3ae016..e873dce9 100644
+--- a/src/modules/lottie/jerryscript/jerry-core/api/jerryscript.cpp
++++ b/src/modules/lottie/jerryscript/jerry-core/api/jerryscript.cpp
+@@ -16,6 +16,7 @@
+ #include "jerryscript.h"
+ 
+ #include <math.h>
++#include <setjmp.h>
+ 
+ #include "ecma-eval.h"
+ #include "ecma-function-object.h"
+@@ -168,6 +169,47 @@ jerry_eval (const jerry_char_t *source_p, /**< source code */
+   return jerry_return (ecma_op_eval_chars_buffer ((void *) &source_char, flags));
+ } /* jerry_eval */
+ 
++/**
++ * Call a function that may do anything with the engine, and return from it even when what it runs
++ * would never end or does not fit in the heap. Not for a call within a limited run.
++ *
++ * Note:
++ *      What the callback has on the C++ stack may be left without being destroyed.
++ *
++ * @return JERRY_LIMIT_NONE, or why it was left: the context can then only be freed
++ */
++jerry_limit_t
++jerry_run_limited (jerry_limited_cb_t callback, /**< what to call */
++                   void *user_p, /**< what to give it */
++                   uint32_t steps) /**< steps it may take */
++{
++  JERRY_DEFINE_CURRENT_CONTEXT ();
++  jmp_buf give_up;
++
++  const int reason = setjmp (give_up);
++  if (reason != 0)
++  {
++    return (jerry_limit_t) reason;
++  }
++
++  JERRY_CONTEXT (stack_base) = (uintptr_t) &give_up;
++  JERRY_CONTEXT (steps_left) = steps;
++  JERRY_CONTEXT (give_up_p) = &give_up;
++  callback (user_p);
++  JERRY_CONTEXT (give_up_p) = NULL;
++  return JERRY_LIMIT_NONE;
++} /* jerry_run_limited */
++
++/**
++ * Steps the last limited run did not take.
++ */
++uint32_t
++jerry_steps_left (void)
++{
++  JERRY_DEFINE_CURRENT_CONTEXT ();
++  return JERRY_CONTEXT (steps_left);
++} /* jerry_steps_left */
++
+ /**
+  * Get global object
+  *
+@@ -252,7 +294,7 @@ jerry_value_is_undefined (const jerry_value_t value) /**< api value */
+ float
+ jerry_value_as_number (const jerry_value_t value) /**< api value */
+ {
+-  return (float) ecma_get_number_from_value (value);
++  return ecma_is_value_number (value) ? (float) ecma_get_number_from_value (value) : 0.0f;
+ } /* jerry_value_as_number */
+ 
+ /**
+@@ -283,6 +325,11 @@ jerry_value_t
+ jerry_value_to_string (const jerry_value_t value) /**< input value */
+ {
+   ecma_string_t *str_p = ecma_op_to_string (value);
++  if (str_p == NULL)
++  {
++    jcontext_release_exception ();
++    return ecma_make_magic_string_value (LIT_MAGIC_STRING__EMPTY);
++  }
+   return ecma_make_string_value (str_p);
+ } /* jerry_value_to_string */
+ 
+@@ -297,7 +344,7 @@ jerry_value_to_string (const jerry_value_t value) /**< input value */
+ int32_t
+ jerry_value_as_int32 (const jerry_value_t value) /**< input value */
+ {
+-  return ecma_number_to_int32 (ecma_get_number_from_value (value));
++  return ecma_is_value_number (value) ? ecma_number_to_int32 (ecma_get_number_from_value (value)) : 0;
+ } /* jerry_value_as_int32 */
+ 
+ /**
+@@ -311,7 +358,7 @@ jerry_value_as_int32 (const jerry_value_t value) /**< input value */
+ uint32_t
+ jerry_value_as_uint32 (const jerry_value_t value) /**< input value */
+ {
+-  return ecma_number_to_uint32 (ecma_get_number_from_value (value));
++  return ecma_is_value_number (value) ? ecma_number_to_uint32 (ecma_get_number_from_value (value)) : 0;
+ } /* jerry_value_as_uint32 */
+ 
+ /**
+@@ -451,6 +498,15 @@ jerry_string_length (const jerry_value_t value) /**< input string */
+   return ecma_string_get_length (ecma_get_string_from_value (value));
+ } /* jerry_string_length */
+ 
++/**
++ * Bytes a string value takes up in UTF-8, without a zero at its end
++ */
++jerry_size_t
++jerry_string_utf8_size (const jerry_value_t value) /**< input string */
++{
++  return ecma_string_get_utf8_size (ecma_get_string_from_value (value));
++} /* jerry_string_utf8_size */
++
+ /**
+  * Copy the characters of a string into the specified buffer using the specified encoding.  The string is truncated to
+  * fit the buffer. If the value is not a string, nothing will be copied to the buffer.
+@@ -516,6 +572,11 @@ jerry_value_t
+ jerry_object_get_index (const jerry_value_t object, /**< object value */
+                         uint32_t index) /**< index to be written */
+ {
++  if (!ecma_is_value_object (object))
++  {
++    return ECMA_VALUE_UNDEFINED;
++  }
++
+   ecma_value_t ret_value = ecma_op_object_get_by_index (ecma_get_object_from_value (object), index);
+   return jerry_return (ret_value);
+ } /* jerry_object_get_index */
+diff --git a/src/modules/lottie/jerryscript/jerry-core/ecma/base/ecma-gc.cpp b/src/modules/lottie/jerryscript/jerry-core/ecma/base/ecma-gc.cpp
+index b5902334..85e38e0d 100644
+--- a/src/modules/lottie/jerryscript/jerry-core/ecma/base/ecma-gc.cpp
++++ b/src/modules/lottie/jerryscript/jerry-core/ecma/base/ecma-gc.cpp
+@@ -2090,6 +2090,7 @@ ecma_gc_run (void)
+   JERRY_ASSERT (JERRY_CONTEXT (ecma_gc_mark_recursion_limit) == JERRY_GC_MARK_LIMIT);
+ #endif /* (JERRY_GC_MARK_LIMIT != 0) */
+ 
++  jcontext_step ((uint32_t) JERRY_CONTEXT (ecma_gc_objects_number));
+   JERRY_CONTEXT (ecma_gc_new_objects) = 0;
+ 
+   ecma_object_t black_list_head;
+diff --git a/src/modules/lottie/jerryscript/jerry-core/ecma/base/ecma-helpers.cpp b/src/modules/lottie/jerryscript/jerry-core/ecma/base/ecma-helpers.cpp
+index b34d6ee0..a0fa9c5f 100644
+--- a/src/modules/lottie/jerryscript/jerry-core/ecma/base/ecma-helpers.cpp
++++ b/src/modules/lottie/jerryscript/jerry-core/ecma/base/ecma-helpers.cpp
+@@ -1669,7 +1669,8 @@ ecma_get_current_stack_usage (void)
+ {
+   JERRY_DEFINE_CURRENT_CONTEXT ();
+   volatile int __sp;
+-  return (uintptr_t) (JERRY_CONTEXT (stack_base) - (uintptr_t) &__sp);
++  const uintptr_t sp = (uintptr_t) &__sp;
++  return JERRY_CONTEXT (stack_base) > sp ? JERRY_CONTEXT (stack_base) - sp : 0;
+ } /* ecma_get_current_stack_usage */
+ 
+ #endif /* (JERRY_STACK_LIMIT != 0) */
+diff --git a/src/modules/lottie/jerryscript/jerry-core/ecma/operations/ecma-function-object.cpp b/src/modules/lottie/jerryscript/jerry-core/ecma/operations/ecma-function-object.cpp
+index 23ef83f0..ef18be77 100644
+--- a/src/modules/lottie/jerryscript/jerry-core/ecma/operations/ecma-function-object.cpp
++++ b/src/modules/lottie/jerryscript/jerry-core/ecma/operations/ecma-function-object.cpp
+@@ -1210,6 +1210,7 @@ ecma_op_function_call_native_built_in (ecma_object_t *func_obj_p, /**< Function
+ {
+   JERRY_DEFINE_CURRENT_CONTEXT ();
+   JERRY_ASSERT (ecma_get_object_type (func_obj_p) == ECMA_OBJECT_TYPE_BUILT_IN_FUNCTION);
++  jcontext_step (4);
+ 
+ #if JERRY_BUILTIN_REALMS
+   ecma_global_object_t *saved_global_object_p = JERRY_CONTEXT (global_object_p);
+@@ -1258,6 +1259,21 @@ ecma_op_function_call_native (ecma_object_t *func_obj_p, /**< Function object */
+   call_info.new_target = (new_target_p == NULL) ? ECMA_VALUE_UNDEFINED : ecma_make_object_value (new_target_p);
+ 
+   JERRY_ASSERT (native_function_p->native_handler_cb != NULL);
++
++  jcontext_step (20);
++
++  /* What the script did not give is undefined, and not whatever lies behind the arguments. */
++  ecma_value_t padded_p[5] = { ECMA_VALUE_UNDEFINED, ECMA_VALUE_UNDEFINED, ECMA_VALUE_UNDEFINED,
++                               ECMA_VALUE_UNDEFINED, ECMA_VALUE_UNDEFINED };
++  if (arguments_list_len < 5)
++  {
++    for (uint32_t i = 0; i < arguments_list_len; i++)
++    {
++      padded_p[i] = arguments_list_p[i];
++    }
++    arguments_list_p = padded_p;
++  }
++
+   ecma_value_t ret_value = native_function_p->native_handler_cb (&call_info, arguments_list_p, arguments_list_len);
+ #if JERRY_BUILTIN_REALMS
+   JERRY_CONTEXT (global_object_p) = saved_global_object_p;
+@@ -1532,6 +1548,7 @@ ecma_op_function_construct_built_in (ecma_object_t *func_obj_p, /**< Function ob
+   JERRY_UNUSED (new_target_p);
+ 
+   JERRY_ASSERT (ecma_get_object_type (func_obj_p) == ECMA_OBJECT_TYPE_BUILT_IN_FUNCTION);
++  jcontext_step (4);
+ 
+ #if JERRY_BUILTIN_REALMS
+   ecma_global_object_t *saved_global_object_p = JERRY_CONTEXT (global_object_p);
+diff --git a/src/modules/lottie/jerryscript/jerry-core/ecma/operations/ecma-objects.cpp b/src/modules/lottie/jerryscript/jerry-core/ecma/operations/ecma-objects.cpp
+index 6e723165..6e4e0937 100644
+--- a/src/modules/lottie/jerryscript/jerry-core/ecma/operations/ecma-objects.cpp
++++ b/src/modules/lottie/jerryscript/jerry-core/ecma/operations/ecma-objects.cpp
+@@ -82,6 +82,7 @@ ecma_op_object_get_own_property (ecma_object_t *object_p, /**< the object */
+ #endif /* JERRY_BUILTIN_PROXY */
+   JERRY_ASSERT (property_name_p != NULL);
+   JERRY_ASSERT (options == ECMA_PROPERTY_GET_NO_OPTIONS || property_ref_p != NULL);
++  jcontext_step (1);
+ 
+   ecma_object_base_type_t base_type = ecma_get_object_base_type (object_p);
+ 
+@@ -466,6 +467,7 @@ ecma_op_object_find_own (ecma_value_t base_value, /**< base value */
+   JERRY_ASSERT (object_p != NULL && !ecma_is_lexical_environment (object_p));
+   JERRY_ASSERT (property_name_p != NULL);
+   JERRY_ASSERT (!ECMA_OBJECT_IS_PROXY (object_p));
++  jcontext_step (1);
+ 
+   ecma_object_base_type_t base_type = ecma_get_object_base_type (object_p);
+ 
+diff --git a/src/modules/lottie/jerryscript/jerry-core/include/jerry-config.h b/src/modules/lottie/jerryscript/jerry-core/include/jerry-config.h
+index 3ee89c41..1baa7333 100644
+--- a/src/modules/lottie/jerryscript/jerry-core/include/jerry-config.h
++++ b/src/modules/lottie/jerryscript/jerry-core/include/jerry-config.h
+@@ -115,10 +115,10 @@
+  * For more detailed description:
+  *   - https://github.com/google/sanitizers/wiki/AddressSanitizerUseAfterReturn#compatibility
+  *
+- * Default value: 0, unlimited
++ * ThorVG: threads have as little as 512 KB (macOS)
+  */
+ #ifndef JERRY_STACK_LIMIT
+-#define JERRY_STACK_LIMIT (0)
++#define JERRY_STACK_LIMIT (192)
+ #endif /* !defined (JERRY_STACK_LIMIT) */
+ 
+ /**
+@@ -253,7 +253,7 @@
+  *  1: Enable vm exec stop callback support.
+  */
+ #ifndef JERRY_VM_HALT
+-#define JERRY_VM_HALT 0
++#define JERRY_VM_HALT 1
+ #endif /* !defined (JERRY_VM_HALT) */
+ 
+ /**
+diff --git a/src/modules/lottie/jerryscript/jerry-core/include/jerryscript-core.h b/src/modules/lottie/jerryscript/jerry-core/include/jerryscript-core.h
+index 14f8a53c..fcbcedf8 100644
+--- a/src/modules/lottie/jerryscript/jerry-core/include/jerryscript-core.h
++++ b/src/modules/lottie/jerryscript/jerry-core/include/jerryscript-core.h
+@@ -20,12 +20,27 @@
+ 
+ JERRY_C_API_BEGIN
+ 
++/**
++ * How a limited run ended. After anything but JERRY_LIMIT_NONE the context is in no known state:
++ * nothing may be done with it but to free its memory (jerry_port_context_free).
++ */
++typedef enum
++{
++  JERRY_LIMIT_NONE = 0, /**< it ran to its end */
++  JERRY_LIMIT_STEPS = 1, /**< it took too many steps */
++  JERRY_LIMIT_MEMORY = 2, /**< the heap is full, or a counter in it is */
++} jerry_limit_t;
++
++typedef void (*jerry_limited_cb_t) (void *user_p);
++
+ void jerry_init (jerry_init_flag_t flags);
+ void jerry_cleanup (void);
+ jerry_value_t jerry_current_realm (void);
+ jerry_value_t jerry_set_realm (jerry_value_t realm);
+ jerry_value_t jerry_eval (const jerry_char_t *source_p, size_t source_size, uint32_t flags);
+ jerry_value_t jerry_run (const jerry_value_t script);
++jerry_limit_t jerry_run_limited (jerry_limited_cb_t callback, void *user_p, uint32_t steps);
++uint32_t jerry_steps_left (void);
+ bool jerry_value_is_undefined (const jerry_value_t value);
+ bool jerry_value_is_number (const jerry_value_t value);
+ bool jerry_value_is_object (const jerry_value_t value);
+@@ -43,6 +58,7 @@ jerry_value_t jerry_number (float value);
+ jerry_value_t jerry_string (const jerry_char_t *buffer_p, jerry_size_t buffer_size, jerry_encoding_t encoding);
+ jerry_value_t jerry_string_sz (const char *str_p);
+ jerry_length_t jerry_string_length (const jerry_value_t value);
++jerry_size_t jerry_string_utf8_size (const jerry_value_t value);
+ jerry_size_t jerry_string_to_buffer (const jerry_value_t value,
+                                      jerry_encoding_t encoding,
+                                      jerry_char_t *buffer_p,
+diff --git a/src/modules/lottie/jerryscript/jerry-core/jcontext/jcontext.cpp b/src/modules/lottie/jerryscript/jerry-core/jcontext/jcontext.cpp
+index 407b4590..6190400c 100644
+--- a/src/modules/lottie/jerryscript/jerry-core/jcontext/jcontext.cpp
++++ b/src/modules/lottie/jerryscript/jerry-core/jcontext/jcontext.cpp
+@@ -15,6 +15,9 @@
+ 
+ #include "jcontext.h"
+ 
++#include <setjmp.h>
++#include <stdlib.h>
++
+ /** \addtogroup context Context
+  * @{
+  */
+@@ -32,6 +35,23 @@ jcontext_has_pending_exception (void)
+   return JERRY_CONTEXT (status_flags) & ECMA_STATUS_EXCEPTION;
+ } /* jcontext_has_pending_exception */
+ 
++/**
++ * Leave the limited run that is under way, from wherever it is. The context is then in no known state.
++ */
++void JERRY_ATTR_NORETURN
++jcontext_give_up (int reason) /**< a jerry_limit_t, not JERRY_LIMIT_NONE */
++{
++  JERRY_DEFINE_CURRENT_CONTEXT ();
++  jmp_buf *give_up_p = (jmp_buf *) JERRY_CONTEXT (give_up_p);
++  if (give_up_p == NULL)
++  {
++    abort ();
++  }
++
++  JERRY_CONTEXT (give_up_p) = NULL;
++  longjmp (*give_up_p, reason);
++} /* jcontext_give_up */
++
+ /**
+  * Check the existence of the ECMA_STATUS_ABORT flag.
+  *
+diff --git a/src/modules/lottie/jerryscript/jerry-core/jcontext/jcontext.h b/src/modules/lottie/jerryscript/jerry-core/jcontext/jcontext.h
+index c1553e17..9b08d5bd 100644
+--- a/src/modules/lottie/jerryscript/jerry-core/jcontext/jcontext.h
++++ b/src/modules/lottie/jerryscript/jerry-core/jcontext/jcontext.h
+@@ -197,6 +197,9 @@ struct jerry_context_t
+   jerry_throw_cb_t vm_throw_callback_p; /**< callback for capturing throws */
+ #endif /* JERRY_VM_THROW */
+ 
++  void *give_up_p; /**< jmp_buf of the limited run that is under way, or NULL */
++  uint32_t steps_left; /**< steps the limited run may still take */
++
+ #if (JERRY_STACK_LIMIT != 0)
+   uintptr_t stack_base; /**< stack base marker */
+ #endif /* (JERRY_STACK_LIMIT != 0) */
+@@ -353,6 +356,26 @@ void jcontext_release_exception (void);
+ 
+ ecma_value_t jcontext_take_exception (void);
+ 
++void JERRY_ATTR_NORETURN jcontext_give_up (int reason);
++
++/**
++ * Count steps of a limited run, and leave it when there are none left. What is counted is what
++ * the script does and not the time it takes, so that a file looks the same on every computer.
++ */
++static inline void
++jcontext_step (uint32_t steps) /**< how many */
++{
++  JERRY_DEFINE_CURRENT_CONTEXT ();
++  if (JERRY_LIKELY (JERRY_CONTEXT (steps_left) > steps))
++  {
++    JERRY_CONTEXT (steps_left) -= steps;
++  }
++  else if (JERRY_CONTEXT (give_up_p) != NULL)
++  {
++    jcontext_give_up (JERRY_LIMIT_STEPS);
++  }
++} /* jcontext_step */
++
+ /**
+  * @}
+  */
+diff --git a/src/modules/lottie/jerryscript/jerry-core/jmem/jmem-heap.cpp b/src/modules/lottie/jerryscript/jerry-core/jmem/jmem-heap.cpp
+index 32283821..5ec2fbf1 100644
+--- a/src/modules/lottie/jerryscript/jerry-core/jmem/jmem-heap.cpp
++++ b/src/modules/lottie/jerryscript/jerry-core/jmem/jmem-heap.cpp
+@@ -283,6 +283,8 @@ jmem_heap_gc_and_alloc_block (const size_t size, /**< required memory size */
+     return NULL;
+   }
+ 
++  jcontext_step ((uint32_t) (1 + size / 64));
++
+   jmem_pressure_t pressure = JMEM_PRESSURE_NONE;
+ 
+   if (JERRY_CONTEXT (jmem_heap_allocated_size) + size >= JERRY_CONTEXT (jmem_heap_limit))
+diff --git a/src/modules/lottie/jerryscript/jerry-core/jrt/jrt-fatals.cpp b/src/modules/lottie/jerryscript/jerry-core/jrt/jrt-fatals.cpp
+index 4ce37293..25936d23 100644
+--- a/src/modules/lottie/jerryscript/jerry-core/jrt/jrt-fatals.cpp
++++ b/src/modules/lottie/jerryscript/jerry-core/jrt/jrt-fatals.cpp
+@@ -18,6 +18,7 @@
+  */
+ 
+ #include "jrt-libc-includes.h"
++#include "jcontext.h"
+ #include "jrt.h"
+ 
+ /*
+@@ -60,10 +61,8 @@ jerry_fatal (jerry_fatal_code_t code) /**< status code */
+   }
+ #endif /* !JERRY_NDEBUG */
+ 
+-  /* to make compiler happy for some RTOS: 'control reaches end of non-void function' */
+-  while (true)
+-  {
+-  }
++  JERRY_UNUSED (code);
++  jcontext_give_up (JERRY_LIMIT_MEMORY);
+ } /* jerry_fatal */
+ 
+ #ifndef JERRY_NDEBUG
+diff --git a/src/modules/lottie/jerryscript/jerry-core/vm/vm.cpp b/src/modules/lottie/jerryscript/jerry-core/vm/vm.cpp
+index a0a73513..aca27a03 100644
+--- a/src/modules/lottie/jerryscript/jerry-core/vm/vm.cpp
++++ b/src/modules/lottie/jerryscript/jerry-core/vm/vm.cpp
+@@ -1077,6 +1077,7 @@ vm_loop (vm_frame_ctx_t *frame_ctx_p) /**< frame context */
+ 
+         if (opcode_data & VM_OC_BACKWARD_BRANCH)
+         {
++          jcontext_step (1 + (uint32_t) branch_offset / 16);
+ #if JERRY_VM_HALT
+           if (JERRY_CONTEXT (vm_exec_stop_cb) != NULL && --JERRY_CONTEXT (vm_exec_stop_counter) == 0)
+           {
+@@ -5133,6 +5134,8 @@ vm_run (vm_frame_ctx_shared_t *shared_p, /**< shared data */
+   vm_frame_ctx_t *frame_ctx_p;
+   size_t frame_size;
+ 
++  jcontext_step (4 + bytecode_header_p->size);
++
+   if (bytecode_header_p->status_flags & CBC_CODE_FLAGS_UINT16_ARGUMENTS)
+   {
+     cbc_uint16_arguments_t *args_p = (cbc_uint16_arguments_t *) bytecode_header_p;
+diff --git a/src/modules/lottie/thorvg_lottie.h b/src/modules/lottie/thorvg_lottie.h
+index 6b285a23..6bddda99 100644
+--- a/src/modules/lottie/thorvg_lottie.h
++++ b/src/modules/lottie/thorvg_lottie.h
+@@ -286,6 +286,15 @@ struct TVG_API LottieAnimation final : Animation
+      */
+     static bool expressions() noexcept;
+ 
++    /**
++     * @brief How many expressions of this animation were given up, for they did not end or took too much memory.
++     *
++     * Their properties keep the values they have without an expression.
++     *
++     * @note Not in ThorVG: added by PhantomStudio's recipe
++     */
++    uint32_t abandonedExpressions() const noexcept;
++
+     /**
+      * @brief Creates a new LottieAnimation object.
+      *
+diff --git a/src/modules/lottie/tvgLottieAnimation.cpp b/src/modules/lottie/tvgLottieAnimation.cpp
+index b4b20ac7..38c45099 100644
+--- a/src/modules/lottie/tvgLottieAnimation.cpp
++++ b/src/modules/lottie/tvgLottieAnimation.cpp
+@@ -40,6 +40,13 @@ uint32_t LottieAnimation::gen(const char* slot) noexcept
+ }
+ 
+ 
++uint32_t LottieAnimation::abandonedExpressions() const noexcept
++{
++    FETCH_LOADER(0);
++    return loader->abandonedExpressions();
++}
++
++
+ Result LottieAnimation::apply(uint32_t id) noexcept
+ {
+     FETCH_LOADER(Result::InsufficientCondition);
+diff --git a/src/modules/lottie/tvgLottieBuilder.cpp b/src/modules/lottie/tvgLottieBuilder.cpp
+index 1feab1b1..6bb3c27a 100644
+--- a/src/modules/lottie/tvgLottieBuilder.cpp
++++ b/src/modules/lottie/tvgLottieBuilder.cpp
+@@ -1777,7 +1777,7 @@ bool LottieBuilder::update(LottieComposition* comp, float frameNo)
+ 
+     if (tween.active) comp->clamp(tween.to);
+ 
+-    if (exps && comp->expressions) exps->update(comp->timeAtFrame(frameNo));
++    if (exps && comp->expressions) exps->update(comp, comp->timeAtFrame(frameNo));
+ 
+     //update children layers
+     ARRAY_REVERSE_FOREACH(child, comp->root->children) {
+diff --git a/src/modules/lottie/tvgLottieExpressions.cpp b/src/modules/lottie/tvgLottieExpressions.cpp
+index 41bc1753..4b8fb9f2 100644
+--- a/src/modules/lottie/tvgLottieExpressions.cpp
++++ b/src/modules/lottie/tvgLottieExpressions.cpp
+@@ -29,9 +29,13 @@
+ 
+ #ifdef THORVG_LOTTIE_EXPRESSIONS_SUPPORT
+ 
+-#ifdef THORVG_THREAD_SUPPORT
+-    #include "jerryscript-port.h"
+-#endif
++#include "jerryscript-port.h"
++
++//what one expression may do before it is given up (LottieComposition::STEPS_MAX: all in one frame). Counted,
++//not timed: a file has to look the same on a slow computer, and the same every time it is rendered.
++#define EXP_STEPS_MAX 2000000
++//expressions given up, after which a composition does without the others
++#define EXP_ABANDONED_MAX 8
+ 
+ /************************************************************************/
+ /* Internal Class Implementation                                        */
+@@ -48,6 +52,7 @@ struct ExpContent
+     };
+     float frameNo;
+     size_t refCnt;
++    enum : uint8_t {Other = 0, Children, Object, Layer} kind;  //Children: data is the array of the children of a group
+ };
+ 
+ static jerry_value_t _content(const jerry_call_info_t* info, const jerry_value_t args[], const jerry_length_t argsCnt);
+@@ -116,6 +121,7 @@ static ExpContent* _expcontent(LottieExpression* exp, float frameNo, void* data,
+     ret->frameNo = frameNo;
+     ret->data = data;
+     ret->refCnt = refCnt;
++    ret->kind = ExpContent::Other;
+     return ret;
+ }
+ 
+@@ -127,9 +133,13 @@ static inline ExpContent* _expcontent(ExpContent* data)
+ }
+ 
+ 
++//one property in one frame gets the same numbers every time, whatever is drawn before it
++static thread_local uint32_t _seed = 1;
++
+ static float _rand()
+ {
+-    return (float)(rand() % 10000001) * 0.0000001f;
++    _seed = _seed * 1664525u + 1013904223u;
++    return (float)(_seed >> 8) / 16777216.0f;
+ }
+ 
+ 
+@@ -249,11 +259,14 @@ static void contentFree(void *native_p, struct jerry_object_native_info_t *info_
+ 
+ static jerry_object_native_info_t freeCb {contentFree, 0, 0};
+ 
++//marks a native pointer as a LottieProperty, which an expression may have for its result
++static jerry_object_native_info_t propertyInfo {nullptr, 0, 0};
++
+ 
+ static char* _name(jerry_value_t args)
+ {
+     auto arg0 = jerry_value_to_string(args);
+-    auto len = jerry_string_length(arg0);
++    auto len = jerry_string_utf8_size(arg0);
+     auto name = tvg::malloc<jerry_char_t>(len * sizeof(jerry_char_t) + 1);
+     jerry_string_to_buffer(arg0, JERRY_ENCODING_UTF8, name, len);
+     name[len] = '\0';
+@@ -288,6 +301,8 @@ static jerry_value_t _point(const Point& v)
+ 
+ static jerry_value_t _buildValue(float frameNo, LottieProperty* property)
+ {
++    if (!std::isfinite(frameNo)) frameNo = 0.0f;
++
+     switch (property->type) {
+         case LottieProperty::Type::Integer: return _number((float)(*static_cast<LottieInteger*>(property))(frameNo));
+         case LottieProperty::Type::Float: return _number((*static_cast<LottieFloat*>(property))(frameNo));
+@@ -296,7 +311,7 @@ static jerry_value_t _buildValue(float frameNo, LottieProperty* property)
+         case LottieProperty::Type::PathSet:
+         {
+             auto obj = jerry_object();
+-            jerry_object_set_native_ptr(obj, nullptr, property);
++            jerry_object_set_native_ptr(obj, &propertyInfo, property);
+             return obj;
+         }
+         case LottieProperty::Type::Color: return _color((*static_cast<LottieColor*>(property))(frameNo));
+@@ -363,7 +378,7 @@ static jerry_value_t _buildPolystar(LottiePolyStar* polystar, float frameNo)
+ {
+     auto obj = jerry_object();
+     auto position = jerry_object();
+-    jerry_object_set_native_ptr(position, nullptr, &polystar->position);
++    jerry_object_set_native_ptr(position, &propertyInfo, &polystar->position);
+     jerry_object_set_sz(obj, "position", position);
+     jerry_value_free(position);
+     auto innerRadius = jerry_number(polystar->innerRadius(frameNo));
+@@ -462,7 +477,8 @@ static jerry_value_t _effect(const jerry_call_info_t* info, const jerry_value_t
+         effect = layer->effectByIdx((int16_t)jerry_value_as_int32(args[0]));
+     }
+ 
+-    if (!effect) return jerry_undefined();
++    //the values of the built-in effects can not be asked for by name
++    if (!effect || effect->type != LottieEffect::Custom) return jerry_undefined();
+ 
+     //find a effect property
+     auto obj = jerry_function_external(_effectProperty);
+@@ -531,7 +547,7 @@ static void _buildLayer(jerry_value_t context, float frameNo, LottieLayer* layer
+     //audioLevels, #the value of the Audio Levels property of the layer in decibels
+ 
+     auto timeRemap = jerry_object();
+-    jerry_object_set_native_ptr(timeRemap, nullptr, &layer->timeRemap);
++    jerry_object_set_native_ptr(timeRemap, &propertyInfo, &layer->timeRemap);
+     jerry_object_set_sz(context, "timeRemap", timeRemap);
+     jerry_value_free(timeRemap);
+ 
+@@ -772,7 +788,7 @@ static jerry_value_t _content(const jerry_call_info_t* info, const jerry_value_t
+         case LottieObject::Group: return _buildGroup(static_cast<LottieGroup*>(target), data->frameNo);
+         case LottieObject::Path: {
+             auto obj = jerry_object();
+-            jerry_object_set_native_ptr(obj, nullptr, &static_cast<LottiePath*>(target)->pathset);
++            jerry_object_set_native_ptr(obj, &propertyInfo, &static_cast<LottiePath*>(target)->pathset);
+             jerry_object_set_sz(obj, "path", obj);
+             return obj;
+         }
+@@ -793,7 +809,7 @@ static jerry_value_t _points(const jerry_call_info_t* info, const jerry_value_t
+     auto data = static_cast<ExpContent*>(jerry_object_get_native_ptr(info->function, &freeCb));
+ 
+     auto obj = jerry_object();
+-    jerry_object_set_native_ptr(obj, nullptr, data->property);
++    jerry_object_set_native_ptr(obj, &propertyInfo, data->property);
+     return obj;
+ }
+ 
+@@ -805,6 +821,7 @@ static jerry_value_t _pointOnPath(const jerry_call_info_t* info, const jerry_val
+     auto progress = _number(args[0]);
+     auto& out = RenderPath::scratch();
+     (*pathset)(data->frameNo, out, nullptr, nullptr);
++    if (out.pts.empty() || out.cmds.empty() || !std::isfinite(progress)) return jerry_undefined();
+     return _point2d(out.point(progress));
+ }
+ 
+@@ -815,6 +832,7 @@ static jerry_value_t _tangentOnPath(const jerry_call_info_t* info, const jerry_v
+     auto progress = _number(args[0]);
+     auto& out = RenderPath::scratch();
+     (*pathset)(data->frameNo, out, nullptr, nullptr);
++    if (out.pts.empty() || out.cmds.empty() || !std::isfinite(progress)) return jerry_undefined();
+ 
+     auto a = out.point(std::max(0.0f, progress - 0.001f));
+     auto b = out.point(std::min(1.0f, progress + 0.001f));
+@@ -859,7 +877,8 @@ static jerry_value_t _layerChild(const jerry_call_info_t* info, const jerry_valu
+     jerry_value_t obj = jerry_undefined();
+ 
+     //find a member by index
+-    if (jerry_value_is_number(args[0])) {
++    if (data->kind == ExpContent::Children) {
++        if (!jerry_value_is_number(args[0])) return obj;
+         auto idx = (uint32_t)jerry_value_as_int32(args[0]) - 1;
+         auto children = static_cast<Array<LottieObject*>*>(data->data);
+         if (idx < children->count) {
+@@ -867,7 +886,7 @@ static jerry_value_t _layerChild(const jerry_call_info_t* info, const jerry_valu
+             jerry_object_set_native_ptr(obj, &freeCb, _expcontent(data->exp, data->frameNo, (*children)[idx]));
+         }
+     //find a member by name
+-    } else {
++    } else if (jerry_value_is_string(args[0])) {
+         auto name = _name(args[0]);
+         if (name) {
+             //for backward compatibility: reserved ADOBE keyword
+@@ -875,9 +894,11 @@ static jerry_value_t _layerChild(const jerry_call_info_t* info, const jerry_valu
+                 auto group = static_cast<LottieGroup*>(data->obj);
+                 if (group->type == LottieObject::Type::Group || group->type == LottieObject::Type::Layer) {
+                     obj = jerry_function_external(_layerChild);
+-                    jerry_object_set_native_ptr(obj, &freeCb, _expcontent(data->exp, data->frameNo, &group->children));
++                    auto content = _expcontent(data->exp, data->frameNo, &group->children);
++                    content->kind = ExpContent::Children;
++                    jerry_object_set_native_ptr(obj, &freeCb, content);
+                 }
+-            } else if (!strcmp(name, "ADBE Vector Shape")) {
++            } else if (!strcmp(name, "ADBE Vector Shape") && data->obj->type == LottieObject::Type::Path) {
+                 obj = jerry_object();
+                 _buildPath(obj, data->frameNo, &static_cast<LottiePath*>(data->obj)->pathset);
+             }
+@@ -1031,7 +1052,7 @@ static jerry_value_t _wiggle(const jerry_call_info_t* info, const jerry_value_t
+     auto data = static_cast<ExpContent*>(jerry_object_get_native_ptr(info->function, &freeCb));
+     auto freq = _number(args[0]);
+     auto amp = _number(args[1]);
+-    auto octaves = (argsCnt > 2) ? jerry_value_as_int32(args[2]) : 1;
++    auto octaves = std::min((argsCnt > 2) ? jerry_value_as_int32(args[2]) : 1, 32);
+     auto ampm = (argsCnt > 3) ? _number(args[3]) : 0.5f;
+     auto time = (argsCnt > 4) ? _number(args[4]) : data->exp->comp->timeAtFrame(data->frameNo);
+ 
+@@ -1087,14 +1108,15 @@ static jerry_value_t _temporalWiggle(const jerry_call_info_t* info, const jerry_
+     auto data = static_cast<ExpContent*>(jerry_object_get_native_ptr(info->function, &freeCb));
+     auto freq = _number(args[0]);
+     auto amp = _number(args[1]);
+-    auto octaves = (argsCnt > 2) ? jerry_value_as_int32(args[2]) : 1;
++    auto octaves = std::min((argsCnt > 2) ? jerry_value_as_int32(args[2]) : 1, 32);
+     auto ampm = (argsCnt > 3) ? _number(args[3]) : 5.0f;
+     auto time = (argsCnt > 4) ? _number(args[4]) : data->exp->comp->timeAtFrame(data->frameNo);
+     auto wiggleTime = time;
+ 
+     for (int o = 0; o < octaves; ++o) {
+-        auto repeat = int(time * freq);
+-        auto frac = (time * freq - float(repeat));
++        auto cycles = time * freq;
++        auto repeat = (cycles < 1000.0f) ? int(cycles) : 1000;
++        auto frac = cycles - floorf(cycles);
+         for (int i = 0; i < repeat; ++i) {
+             wiggleTime += (_rand() * 2.0f - 1.0f) * amp * frac;
+         }
+@@ -1126,13 +1148,20 @@ static LottieProperty::Loop _loopCommon(const jerry_value_t args[], const jerry_
+ }
+ 
+ 
++static uint32_t _loopKey(jerry_value_t arg, LottieProperty* property)
++{
++    auto last = (int32_t) property->frameCnt() - 1;
++    return (uint32_t) std::max(0, std::min(jerry_value_as_int32(arg), last));
++}
++
++
+ #define LOOP_OUT_OFFSET 4
+ 
+ static jerry_value_t _loopOut(const jerry_call_info_t* info, const jerry_value_t args[], const jerry_length_t argsCnt)
+ {
+     auto data = static_cast<ExpContent*>(jerry_object_get_native_ptr(info->function, &freeCb));
+     auto mode = static_cast<LottieProperty::Loop>((int) _loopCommon(args, argsCnt) + LOOP_OUT_OFFSET);
+-    auto key = (argsCnt > 1) ? jerry_value_as_int32(args[1]) : 0;
++    auto key = (argsCnt > 1) ? _loopKey(args[1], data->exp->property) : 0;
+     return _buildValue(data->exp->property->loop(data->frameNo, key, mode, data->exp->layer->outPoint), data->exp->property);
+ }
+ 
+@@ -1150,7 +1179,7 @@ static jerry_value_t _loopIn(const jerry_call_info_t* info, const jerry_value_t
+ {
+     auto data = static_cast<ExpContent*>(jerry_object_get_native_ptr(info->function, &freeCb));
+     auto mode = _loopCommon(args, argsCnt);
+-    auto key = (argsCnt > 1) ? jerry_value_as_int32(args[1]) : 0;
++    auto key = (argsCnt > 1) ? _loopKey(args[1], data->exp->property) : 0;
+     return _buildValue(data->exp->property->loop(data->frameNo, key, mode, data->exp->layer->outPoint), data->exp->property);
+ }
+ 
+@@ -1236,10 +1265,11 @@ static void _buildProperty(float frameNo, jerry_value_t context, LottieExpressio
+     };
+ 
+     //update shared ExpContent in-place
+-    auto updateContent = [&context, exp, frameNo](const char* key, void* target) {
++    //the script may have put another function there, whose content is something else
++    auto updateContent = [&context, exp, frameNo](const char* key, void* target, uint8_t kind) {
+         auto obj = jerry_object_get_sz(context, key);
+         auto data = static_cast<ExpContent*>(jerry_object_get_native_ptr(obj, &freeCb));
+-        if (data) {
++        if (data && data->kind == kind) {
+             data->exp = exp;
+             data->frameNo = frameNo;
+             data->data = target;
+@@ -1264,6 +1294,7 @@ static void _buildProperty(float frameNo, jerry_value_t context, LottieExpressio
+     if (init) {
+         {
+             auto data =  _expcontent(exp, frameNo, exp->object, 7);
++            data->kind = ExpContent::Object;
+             addFunction(_wiggle,          "wiggle",          data);
+             addFunction(_temporalWiggle,  "temporalWiggle",  data);
+             addFunction(_propertyGroup,   "propertyGroup",   data);
+@@ -1279,6 +1310,7 @@ static void _buildProperty(float frameNo, jerry_value_t context, LottieExpressio
+ 
+         {
+             auto data =  _expcontent(exp, frameNo, exp->layer, 2);
++            data->kind = ExpContent::Layer;
+             //content("name"), #look for the named property from a layer
+             addFunction(_content, EXP_CONTENT, data);
+             addFunction(_effect, EXP_EFFECT, data);
+@@ -1286,10 +1318,10 @@ static void _buildProperty(float frameNo, jerry_value_t context, LottieExpressio
+     } else {
+         // since they share the same ExpContent, updating one of them is enough.
+         // update _wiggle, _temporalWiggle, _propertyGroup, _loopIn, _loopOut, _loopInDuration, _loopOutDuration
+-        updateContent("wiggle",    exp->object);
++        updateContent("wiggle", exp->object, ExpContent::Object);
+ 
+         // update _content, _effect since they share the same ExpContent
+-        updateContent(EXP_CONTENT, exp->layer);
++        updateContent(EXP_CONTENT, exp->layer, ExpContent::Layer);
+     }
+ 
+     //expansions per types
+@@ -1519,11 +1551,49 @@ jerry_value_t LottieExpressions::buildGlobal(Context& context)
+     return context.global;
+ }
+ 
+-jerry_value_t LottieExpressions::evaluate(float frameNo, LottieExpression* exp)
++//what the C++ side may read of a result: a finite number, a string, an object with up to three finite numbers,
++//or a property of the same kind. Read here, since reading may run more of the script (getters).
++//undefined: the expression has nothing to say, and the property keeps its own value
++static jerry_value_t _result(jerry_value_t value, LottieProperty* property)
+ {
+-    if (exp->disabled) return jerry_undefined();
++    using Type = LottieProperty::Type;
++
++    if (property->type == Type::TextDoc) return jerry_value_is_string(value) ? value : jerry_undefined();
++
++    if (auto native = static_cast<LottieProperty*>(jerry_object_get_native_ptr(value, &propertyInfo))) {
++        if (native->type != property->type) return jerry_undefined();
++        auto obj = jerry_object();
++        jerry_object_set_native_ptr(obj, nullptr, native);
++        return obj;
++    }
+ 
+-    auto& context = this->context();
++    if (property->type == Type::PathSet || property->type == Type::ColorStop) return jerry_undefined();
++
++    auto single = (property->type == Type::Integer || property->type == Type::Float || property->type == Type::Opacity);
++
++    if (jerry_value_is_number(value)) return (single && std::isfinite(jerry_value_as_number(value))) ? value : jerry_undefined();
++    if (!jerry_value_is_object(value)) return jerry_undefined();
++
++    auto count = single ? 1u : (property->type == Type::Color ? 3u : 2u);
++    auto obj = jerry_object();
++    for (uint32_t i = 0; i < count; ++i) {
++        auto v = jerry_object_get_index(value, i);
++        if (!jerry_value_is_number(v) || !std::isfinite(jerry_value_as_number(v))) return jerry_undefined();
++        jerry_object_set_index(obj, i, v);
++        jerry_value_free(v);
++    }
++    return obj;
++}
++
++
++jerry_value_t LottieExpressions::run(Context& context, float frameNo, LottieExpression* exp)
++{
++    memcpy(&_seed, &frameNo, sizeof(_seed));
++    _seed = (_seed ^ ((uint32_t) exp->layer->ix << 16) ^ exp->property->ix) * 2654435761u + 1u;
++
++    auto time = jerry_number(exp->comp->time);
++    jerry_object_set_sz(context.global, EXP_TIME, time);
++    jerry_value_free(time);
+ 
+     buildGlobal(context, frameNo, exp);
+ 
+@@ -1549,17 +1619,71 @@ jerry_value_t LottieExpressions::evaluate(float frameNo, LottieExpression* exp)
+ 
+     //evaluate the code
+     auto eval = jerry_eval((jerry_char_t *) exp->code, strlen(exp->code), JERRY_PARSE_NO_OPTS);
++    auto failed = jerry_value_is_exception(eval);
++    jerry_value_free(eval);
+ 
+-    if (jerry_value_is_exception(eval)) {
++    if (failed) {
+         TVGERR("LOTTIE", "Failed to dispatch the expressions!");
+-        jerry_value_free(eval);
+         exp->disabled = true;
+         return jerry_undefined();
+     }
+ 
+-    jerry_value_free(eval);
++    auto value = jerry_object_get_sz(context.global, "$bm_rt");
++    auto result = _result(value, exp->property);
++    if (result != value) jerry_value_free(value);
++    return result;
++}
++
++
++struct LottieExpressions::Job
++{
++    LottieExpressions* self;
++    Context* context;
++    LottieExpression* exp;
++    jerry_value_t result;
++    float frameNo;
++};
+ 
+-    return jerry_object_get_sz(context.global, "$bm_rt");
++
++jerry_value_t LottieExpressions::evaluate(float frameNo, LottieExpression* exp)
++{
++    if (exp->disabled) return jerry_undefined();
++
++    auto comp = exp->comp;
++    if (comp->abandoned >= EXP_ABANDONED_MAX) {
++        exp->disabled = true;
++        return jerry_undefined();
++    }
++
++    while (true) {
++        auto& context = this->context(comp);
++        auto alone = !context.used;
++        context.used = true;
++
++        Job job = {this, &context, exp, jerry_undefined(), frameNo};
++        auto steps = std::min((uint32_t) EXP_STEPS_MAX, comp->steps);
++        auto limit = jerry_run_limited([](void* user) {
++            auto job = static_cast<Job*>(user);
++            job->result = job->self->run(*job->context, job->frameNo, job->exp);
++        }, &job, steps);
++
++        if (limit == JERRY_LIMIT_NONE) {
++            comp->steps -= (steps - jerry_steps_left());
++            return job.result;
++        }
++
++        //left in the middle of anything: nothing but the memory can be taken back
++        discard(context);
++        if (limit == JERRY_LIMIT_STEPS) comp->steps -= steps;
++
++        //what filled the memory may have been left by others: try once with all of it
++        if (limit == JERRY_LIMIT_MEMORY && !alone) continue;
++
++        TVGERR("LOTTIE", "An expression is given up: it %s", limit == JERRY_LIMIT_STEPS ? "does not end" : "takes too much memory");
++        exp->disabled = true;
++        ++comp->abandoned;
++        return jerry_undefined();
++    }
+ }
+ 
+ 
+@@ -1588,42 +1712,62 @@ void LottieExpressions::retrieve(LottieExpressions* instance)
+ }
+ 
+ 
+-LottieExpressions::Context& LottieExpressions::context()
++void LottieExpressions::forget(LottieComposition* comp)
++{
++    ScopedLock lock(_lockKey);
++    if (!_exps) return;
++
++    auto& contexts = _exps->contexts;
++    for (uint32_t i = 0; i < contexts.count; ++i) {
++        if (contexts[i]->owner != comp) continue;
++        _exps->clear(*contexts[i]);
++        delete(contexts[i]);
++        contexts[i] = contexts.last();
++        contexts.pop();
++        return;
++    }
++}
++
++
++void LottieExpressions::discard(Context& context)
++{
++    ScopedLock lock(_lockKey);
++    jerry_port_context_set(context.ctx);
++    jerry_port_context_free();
++    for (auto& p : contexts) {
++        if (p != &context) continue;
++        p = contexts.last();
++        contexts.pop();
++        break;
++    }
++    delete(&context);
++}
++
++
++LottieExpressions::Context& LottieExpressions::context(LottieComposition* comp)
+ {
+-#ifdef THORVG_THREAD_SUPPORT
+-    auto tid = this_thread::get_id();
+     ScopedLock lock(_lockKey);
+ 
+     for (auto context : contexts) {
+-        if (context->tid == tid) {
+-            // a thread id can be reused by a new thread, which has no jerry context bound yet
++        if (context->owner == comp) {
++            //a composition may be updated by another thread every time
+             jerry_port_context_set(context->ctx);
+             return *context;
+         }
+     }
+ 
+     auto context = new Context;
+-    context->tid = tid;
++    context->owner = comp;
+     init(*context);
+     contexts.push(context);
+     return *context;
+-#else
+-    if (contexts.empty()) {
+-        auto context = new Context;
+-        init(*context);
+-        contexts.push(context);
+-    }
+-    return *contexts.first();
+-#endif
+ }
+ 
+ 
+ void LottieExpressions::init(Context& context)
+ {
+     jerry_init(JERRY_INIT_EMPTY);
+-#ifdef THORVG_THREAD_SUPPORT
+     context.ctx = jerry_port_context_get();
+-#endif
+     jerry_register_magic_strings(_magicStrings, MAGIC_STRING_COUNT, _magicLengths);
+     _buildMath(buildGlobal(context));
+ }
+@@ -1631,9 +1775,7 @@ void LottieExpressions::init(Context& context)
+ 
+ void LottieExpressions::clear(Context& context)
+ {
+-#ifdef THORVG_THREAD_SUPPORT
+     jerry_port_context_set(context.ctx);
+-#endif
+     jerry_value_free(context.thisProperty);
+     jerry_value_free(context.thisLayer);
+     jerry_value_free(context.thisComp);
+@@ -1666,14 +1808,10 @@ LottieExpressions::LottieExpressions()
+ }
+ 
+ 
+-void LottieExpressions::update(float curTime)
++void LottieExpressions::update(LottieComposition* comp, float curTime)
+ {
+-    auto& context = this->context();
+-
+-    //time, #current time in seconds
+-    auto time = jerry_number(curTime);
+-    jerry_object_set_sz(context.global, EXP_TIME, time);
+-    jerry_value_free(time);
++    comp->time = curTime;
++    comp->steps = LottieComposition::STEPS_MAX;
+ }
+ 
+ Point LottieExpressions::toPoint2d(jerry_value_t obj)
+diff --git a/src/modules/lottie/tvgLottieExpressions.h b/src/modules/lottie/tvgLottieExpressions.h
+index 18daf02d..e0e03529 100644
+--- a/src/modules/lottie/tvgLottieExpressions.h
++++ b/src/modules/lottie/tvgLottieExpressions.h
+@@ -23,10 +23,6 @@
+ #ifndef _TVG_LOTTIE_EXPRESSIONS_H_
+ #define _TVG_LOTTIE_EXPRESSIONS_H_
+ 
+-#ifdef THORVG_THREAD_SUPPORT
+-    #include <thread>
+-#endif
+-
+ #include "tvgArray.h"
+ #include "tvgCommon.h"
+ #include "tvgLottieCommon.h"
+@@ -44,6 +40,7 @@ struct LottieExpressions
+ {
+     static LottieExpressions* instance();
+     static void retrieve(LottieExpressions* instance);
++    static void forget(LottieComposition* comp);
+ 
+     template<typename Property, typename NumType>
+     bool result(float frameNo, NumType& out, LottieExpression* exp)
+@@ -68,7 +65,7 @@ struct LottieExpressions
+         if (auto prop = static_cast<Property*>(jerry_object_get_native_ptr(bm_rt, nullptr))) {
+             out = (*prop)(frameNo);
+         } else {
+-            out = (uint8_t)(toFloat(bm_rt) * 2.55f);
++            out = (uint8_t)(std::max(0.0f, std::min(toFloat(bm_rt), 100.0f)) * 2.55f);
+         }
+         jerry_value_free(bm_rt);
+         return true;
+@@ -143,7 +140,7 @@ struct LottieExpressions
+         if (jerry_value_is_undefined(bm_rt)) return false;
+ 
+         if (jerry_value_is_string(bm_rt)) {
+-            auto len = jerry_string_length(bm_rt);
++            auto len = jerry_string_utf8_size(bm_rt);
+             doc.text = tvg::realloc<char>(doc.text, (len + 1) * sizeof(jerry_char_t));
+             jerry_string_to_buffer(bm_rt, JERRY_ENCODING_UTF8, (jerry_char_t*)doc.text, len);
+             doc.text[len] = '\0';
+@@ -152,7 +149,7 @@ struct LottieExpressions
+         return true;
+     }
+ 
+-    void update(float curTime);
++    void update(LottieComposition* comp, float curTime);
+ 
+ private:
+     LottieExpressions();
+@@ -160,21 +157,25 @@ private:
+ 
+     struct Context
+     {
+-        //global objects, attributes, and methods per local thread instance
++        //global objects, attributes, and methods. One for each composition: what a script leaves behind
++        //(variables, functions bound to a layer) must not reach another file, nor outlive its own
+         jerry_value_t global;
+         jerry_value_t comp;
+         jerry_value_t thisComp;
+         jerry_value_t thisLayer;
+         jerry_value_t thisProperty;
+-#ifdef THORVG_THREAD_SUPPORT
+         jerry_context_t* ctx;
+-        thread::id tid;
+-#endif
++        LottieComposition* owner;
++        bool used = false;
+     };
+ 
+-    Context& context();
++    struct Job;
++
++    Context& context(LottieComposition* comp);
+     void init(Context& context);
+     void clear(Context& context);
++    void discard(Context& context);
++    jerry_value_t run(Context& context, float frameNo, LottieExpression* exp);
+ 
+     jerry_value_t evaluate(float frameNo, LottieExpression* exp);
+     jerry_value_t buildGlobal(Context& context);
+@@ -196,6 +197,7 @@ struct LottieExpressions
+ {
+     static LottieExpressions* instance() { return nullptr; }
+     static void retrieve(TVG_UNUSED LottieExpressions*) {}
++    static void forget(TVG_UNUSED LottieComposition*) {}
+ 
+     template<typename Property, typename NumType> bool result(TVG_UNUSED float, TVG_UNUSED NumType&, TVG_UNUSED LottieExpression*) { return false; }
+     template<typename Property> bool result(TVG_UNUSED float, TVG_UNUSED Point&, LottieExpression*) { return false; }
+@@ -203,7 +205,7 @@ struct LottieExpressions
+     template<typename Property> bool result(TVG_UNUSED float, TVG_UNUSED Fill*, TVG_UNUSED LottieExpression*) { return false; }
+     template<typename Property> bool result(TVG_UNUSED float, TVG_UNUSED RenderPath&, TVG_UNUSED Matrix*, TVG_UNUSED LottieModifier*, TVG_UNUSED LottieExpression*) { return false; }
+     bool result(TVG_UNUSED float, TVG_UNUSED TextDocument& doc, TVG_UNUSED LottieExpression*) { return false; }
+-    void update(TVG_UNUSED float) {}
++    void update(TVG_UNUSED LottieComposition*, TVG_UNUSED float) {}
+ };
+ 
+ #endif //THORVG_LOTTIE_EXPRESSIONS_SUPPORT
+diff --git a/src/modules/lottie/tvgLottieLoader.cpp b/src/modules/lottie/tvgLottieLoader.cpp
+index 63f3fcb9..5e57e782 100644
+--- a/src/modules/lottie/tvgLottieLoader.cpp
++++ b/src/modules/lottie/tvgLottieLoader.cpp
+@@ -377,6 +377,13 @@ bool LottieLoader::frame(float no)
+ }
+ 
+ 
++uint32_t LottieLoader::abandonedExpressions()
++{
++    done();
++    return comp ? comp->abandoned : 0;
++}
++
++
+ float LottieLoader::startFrame()
+ {
+     return segmentBegin;
+diff --git a/src/modules/lottie/tvgLottieLoader.h b/src/modules/lottie/tvgLottieLoader.h
+index b3915b82..8802d62c 100644
+--- a/src/modules/lottie/tvgLottieLoader.h
++++ b/src/modules/lottie/tvgLottieLoader.h
+@@ -71,6 +71,7 @@ struct LottieLoader : AnimLoader, Task
+ 
+     //Frame Controls
+     bool frame(float no) override;
++    uint32_t abandonedExpressions();
+     float curFrame() override;
+     float duration() override;
+ 
+diff --git a/src/modules/lottie/tvgLottieModel.cpp b/src/modules/lottie/tvgLottieModel.cpp
+index b5029b02..0874425d 100644
+--- a/src/modules/lottie/tvgLottieModel.cpp
++++ b/src/modules/lottie/tvgLottieModel.cpp
+@@ -23,6 +23,7 @@
+ #include "tvgMath.h"
+ #include "tvgTaskScheduler.h"
+ #include "tvgLottieModel.h"
++#include "tvgLottieExpressions.h"
+ #include "tvgCompressor.h"
+ 
+ 
+@@ -699,6 +700,8 @@ void LottieLayer::prepare(RGB32* color)
+ 
+ LottieComposition::~LottieComposition()
+ {
++    LottieExpressions::forget(this);
++
+     if (!initiated && root) Paint::rel(root->scene);
+ 
+     delete (root);
+diff --git a/src/modules/lottie/tvgLottieModel.h b/src/modules/lottie/tvgLottieModel.h
+index 6535fbb3..7f930f4a 100644
+--- a/src/modules/lottie/tvgLottieModel.h
++++ b/src/modules/lottie/tvgLottieModel.h
+@@ -1285,6 +1285,10 @@ struct LottieComposition
+     Array<LottieFont*> fonts;
+     Array<LottieSlot*> slots;
+     Array<LottieMarker*> markers;
++    float time = 0.0f;            //what expressions know as time, in seconds
++    static constexpr uint32_t STEPS_MAX = 40000000;
++    uint32_t steps = STEPS_MAX;   //what expressions may still do in this frame
++    uint32_t abandoned = 0;       //expressions given up as endless or too large
+     bool expressions = false;
+     bool initiated = false;
+     uint8_t quality = 50;
