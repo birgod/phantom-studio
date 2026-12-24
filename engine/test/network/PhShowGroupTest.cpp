@@ -338,7 +338,8 @@ TEST_F(PhShowGroupTest, WhatTheLeaderPlaysIsKnownToAll) {
     const auto start = std::chrono::steady_clock::now();
     leader->publish(scene);
     ASSERT_TRUE(waitFor([&] {
-      for (const PhShowPlayhead &head : left->scene(scene.key)->heads)
+      const auto known = left->scene(scene.key);
+      for (const PhShowPlayhead &head : known->heads)
         if (head.key == scene.heads[0].key)
           return head.position == 1000.0 * i;
       return false;
