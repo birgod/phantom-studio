@@ -2,6 +2,7 @@
 
 #include "reflection/PhEnumInfo.hpp"
 #include "reflection/PhModuleInfo.hpp"
+#include "reflection/PhPropertyInfo.hpp"
 #include "reflection/PhRegistrationBlock.hpp"
 #include "reflection/PhTypeInfo.hpp"
 
@@ -36,6 +37,11 @@ struct PhTypeRegistry::Impl {
   // the type again once the name is registered again.
   std::unordered_map<std::string, std::unique_ptr<PhTypeInfo>> retiredTypes;
   std::unordered_map<std::string, PhTypeInfo *> typesByName;
+  struct Former {
+    PhTypeInfo *type = nullptr;
+    Values values;
+  };
+  std::unordered_map<std::string, Former> formerNames;
   // Entered before their declaration, under a name it replaces.
   std::unordered_set<const PhTypeInfo *> provisional;
   // The other direction of PhTypeInfo::baseClasses.
@@ -72,6 +78,12 @@ struct PhTypeRegistry::Impl {
     if (const auto named = typesByName.find(type->name());
         named != typesByName.end() && named->second == type)
       typesByName.erase(named);
+  }
+  PhTypeInfo *byName(const std::string &name) const {
+    if (const auto named = typesByName.find(name); named != typesByName.end())
+      return named->second;
+    const auto former = formerNames.find(name);
+    return former == formerNames.end() ? nullptr : former->second.type;
   }
 
   void addBase(PhTypeInfo *type, PhBaseClassInfo base) {
@@ -236,11 +248,49 @@ PhTypeInfo *PhTypeRegistry::findType(const std::type_info *typeInfo) {
 PhTypeInfo *PhTypeRegistry::findType(std::string_view name) {
   auto &registry = instance();
   std::shared_lock lock(registry._impl->mutex);
-  if (auto it = registry._impl->typesByName.find(std::string(name));
-      it != registry._impl->typesByName.end()) {
-    return it->second;
+  return registry._impl->byName(std::string(name));
+}
+
+void PhTypeRegistry::registerFormerName(PhTypeInfo *type, std::string_view name,
+                                        Values values) {
+  auto &impl = *instance()._impl;
+  std::unique_lock lock(impl.mutex);
+  impl.formerNames.insert_or_assign(std::string(name),
+                                    Impl::Former{type, std::move(values)});
+}
+
+void PhTypeRegistry::applyFormerValues(
+    std::string_view name, void *object,
+    const std::function<bool(const std::string &)> &has) {
+  auto &impl = *instance()._impl;
+  Impl::Former former;
+  {
+    std::shared_lock lock(impl.mutex);
+    const std::string key(name);
+    const auto found = impl.formerNames.find(key);
+    if (found == impl.formerNames.end() || impl.typesByName.contains(key))
+      return;
+    former = found->second;
   }
-  return nullptr;
+  for (const auto &[property, value] : former.values) {
+    if (has(property))
+      continue;
+    void *owner = object;
+    if (PhPropertyInfo *info =
+            former.type->resolveProperty(property, object, &owner))
+      info->setValue(owner, value);
+  }
+}
+
+PhVariant PhTypeRegistry::create(std::string_view name) {
+  PhTypeInfo *type = findType(name);
+  if (!type || type->isAbstract() || type->constructorCount() == 0)
+    return {};
+  PhVariant made = type->create();
+  if (const auto object = made.objectRef())
+    applyFormerValues(name, object.get(),
+                      [](const std::string &) { return false; });
+  return made;
 }
 
 std::vector<PhTypeInfo *> PhTypeRegistry::allTypes() {
@@ -469,6 +519,9 @@ void PhTypeRegistry::withdraw(std::string_view owner) {
     impl.dropName(type.get());
     impl.dropInheritance(type.get());
     impl.provisional.erase(type.get());
+    std::erase_if(impl.formerNames, [&](const auto &entry) {
+      return entry.second.type == type.get();
+    });
   }
   std::erase_if(impl.typesByIndex, [&](const auto &entry) {
     return entry.second->owner() == owner;

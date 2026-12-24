@@ -380,6 +380,17 @@ public:
     return *this;
   }
 
+  // What the type was called before, and what of its properties said the same
+  // then as the name: files, scripts and formulas that have it go on working
+  // (PhTypeRegistry::registerFormerName).
+  //
+  //     .formerName("VectorShape", {{"shape", static_cast<int>(Kind::Path)}})
+  PhType &formerName(std::string_view name,
+                     PhTypeRegistry::Values values = {}) {
+    PhTypeRegistry::registerFormerName(_typeInfo, name, std::move(values));
+    return *this;
+  }
+
   // module() -- declares which namespace this type belongs to. Equivalent to
   // PhModule(name).type<T>(), but stated where the type itself is declared,
   // which is where it is hardest to forget.

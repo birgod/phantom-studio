@@ -193,21 +193,21 @@ void restoreNode(PhSceneNode &node, const PhArchive &archive,
     if (c && !c->hasFlag(PhComponentFlag::EditorOnly) && c->typeInfo())
       existing[c->id()] = c;
 
-  addComponents(node, archive.find("components"), refs,
-                [&](const PhArchive &elem) {
-                  auto it = existing.find(archivedId(elem));
-                  if (it == existing.end())
-                    return false;
-                  PhTypeInfo *ct = it->second->typeInfo();
-                  const PhArchive *type = elem.find("__type");
-                  // An id can outlive its type when a component is swapped out;
-                  // reuse the live instance only while the type still agrees.
-                  if (!ct || !type || ct->name() != type->asString())
-                    return false;
-                  PhReflectionArchive::load(it->second, ct, elem, &refs);
-                  existing.erase(it);
-                  return true;
-                });
+  addComponents(
+      node, archive.find("components"), refs, [&](const PhArchive &elem) {
+        auto it = existing.find(archivedId(elem));
+        if (it == existing.end())
+          return false;
+        PhTypeInfo *ct = it->second->typeInfo();
+        const PhArchive *type = elem.find("__type");
+        // An id can outlive its type when a component is swapped out;
+        // reuse the live instance only while the type still agrees.
+        if (!ct || !type || PhTypeRegistry::findType(type->asString()) != ct)
+          return false;
+        PhReflectionArchive::load(it->second, ct, elem, &refs);
+        existing.erase(it);
+        return true;
+      });
 
   for (auto &[id, stale] : existing)
     node.removeComponent(stale);

@@ -29,7 +29,7 @@ void PhAddComponentByTypeCommand::execute() {
                   _typeName, type->owner());
       return;
     }
-    PhVariant created = type->create();
+    PhVariant created = PhTypeRegistry::create(_typeName);
     auto instance = created.objectRef();
     if (!instance)
       return;

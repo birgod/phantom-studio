@@ -3,13 +3,16 @@
 #include "reflection/PhApi.hpp"
 #include "reflection/PhBaseClassInfo.hpp"
 #include "reflection/PhTypeKind.hpp"
+#include "reflection/PhVariant.hpp"
 
+#include <functional>
 #include <memory>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <type_traits>
 #include <typeinfo>
+#include <utility>
 #include <vector>
 
 class PhTypeInfo;
@@ -70,6 +73,21 @@ public:
   // The one way a type gets a base: what it derives from and what derives from
   // the base are then always the same links.
   static void registerInheritance(PhTypeInfo *derived, PhBaseClassInfo base);
+
+  // What a type was called before: files and scripts still say it. The name
+  // finds the type as long as no other has it. `values` are of the properties
+  // that tell now what the name told then.
+  using Values = std::vector<std::pair<std::string, PhVariant>>;
+  static void registerFormerName(PhTypeInfo *type, std::string_view name,
+                                 Values values);
+  // Sets those of `name` on an object of its type, but the ones `has` says are
+  // set already. None where it is no former name.
+  static void
+  applyFormerValues(std::string_view name, void *object,
+                    const std::function<bool(const std::string &)> &has);
+  // An object of the type that is or was called so; nothing when there is none
+  // to make.
+  static PhVariant create(std::string_view name);
 
   // Every type, set aside or not: a name or a C++ type is all it takes.
   static PhTypeInfo *findType(const std::type_info *typeInfo);

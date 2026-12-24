@@ -625,6 +625,13 @@ bool PhReflectionArchive::load(void *obj, PhTypeInfo *typeInfo,
                                const PhArchiveRefResolver *refs) {
   if (!obj || !typeInfo || !node.isObject())
     return false;
+  // Saved while the type had another name.
+  if (const PhArchive *type = node.find("__type");
+      type && type->isString() && type->asString() != typeInfo->name() &&
+      PhTypeRegistry::findType(type->asString()) == typeInfo)
+    PhTypeRegistry::applyFormerValues(
+        type->asString(), obj,
+        [&](const std::string &name) { return node.find(name) != nullptr; });
   for (const auto &[key, value] : node.members()) {
     if (key == "__type")
       continue;
