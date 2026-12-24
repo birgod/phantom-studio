@@ -173,6 +173,43 @@ TEST(PhLaserLines, LettersAreWhereADrawingShowsThem) {
   EXPECT_NEAR(most.y(), mostShown.y(), 1e-3f);
 }
 
+TEST(PhLaserLines, LettersAlongTheirMiddleTakeHalfAsLong) {
+  PhFontFace face;
+  if (const std::string file = aFont(); file.empty() || !face.open(file))
+    GTEST_SKIP() << "no font on this machine";
+  PhDrawing drawing;
+  drawing.text("HTLO", {50.0f, 50.0f}, 20.0f, kWhite, PhTextAlign::Center);
+  PhLaserLetters middles;
+  const auto around = phLaserLinesOf(drawing, {100.0f, 100.0f}, &face);
+  const auto lines = phLaserLinesOf(drawing, {100.0f, 100.0f}, &face, &middles);
+  EXPECT_EQ(middles.size(), 4u);
+  EXPECT_EQ(lines.size(), 7u); // H 3, T 2, L 1 and O 1
+  const auto measure = [](const PhLaserLines &all) {
+    float length = 0.0f, least = 9.0f, most = -9.0f;
+    for (const PhLaserLine &one : all)
+      for (size_t i = 0; i < one.points.size(); ++i) {
+        least = std::min(least, one.points[i].y());
+        most = std::max(most, one.points[i].y());
+        if (i > 0 || one.closed)
+          length +=
+              PhVector2f(
+                  one.points[i] -
+                  one.points[(i + one.points.size() - 1) % one.points.size()])
+                  .norm();
+      }
+    return PhVector3f(length, least, most);
+  };
+  const PhVector3f before = measure(around), after = measure(lines);
+  EXPECT_LT(after.x(), before.x() * 0.6f);
+  EXPECT_GT(after.x(), before.x() * 0.4f);
+  // As tall as they were, but for the round one.
+  EXPECT_NEAR(after.y(), before.y(), 0.02f);
+  EXPECT_NEAR(after.z(), before.z(), 0.02f);
+  // What is known of a letter is used again.
+  EXPECT_EQ(phLaserLinesOf(drawing, {100.0f, 100.0f}, &face, &middles).size(),
+            7u);
+}
+
 // ── Points ─────────────────────────────────────────────────────────────────
 
 TEST(PhLaserPlan, StepsAreNeverLongerThanTheyMayBe) {

@@ -20,13 +20,22 @@ While **Host** is empty the status says which projectors are found, and **Use Fo
 
 | | |
 |---|---|
-| **Laser Send** | has the projector draw what comes in at `drawing`: from Draw Line, Draw Shapes, Draw Text and the others that make one. **Picture** is an SVG to draw as well. **Size** is how large the drawing is, in its own units |
+| **Laser Send** | has the projector draw what comes in at `drawing`: from Draw Line, Draw Shapes, Draw Text and the others that make one. **Picture** is an SVG to draw as well. **Size** is how large the drawing is, in its own units. **Center Lines** is described below |
 | **ILDA Player** | plays an ILDA file as drawings, for Laser Send's `drawing` |
 | **Laser Preview** | what the projector draws, as a drawing for Show Drawing: placed, and with the zones taken out, armed or not. **Lag** shows it as mirrors would that are a little behind |
 
-A beam has one width and fills nothing. A line is drawn as it goes, however wide it is, and all that is filled as the line around it: shapes, letters, and the lines of an SVG too. Nothing hides what is under it, and opacity is brightness. Several Laser Send nodes draw one picture.
+A beam has one width and fills nothing. A line is drawn as it goes, however wide it is, and all that is filled as the line around it: shapes, letters, and the lines of an SVG too, unless **Center Lines** is on. Nothing hides what is under it, and opacity is brightness. Several Laser Send nodes draw one picture.
 
 Last, turn on **Armed**.
+
+### Center Lines
+
+Around a letter the beam goes there and back, and takes about twice as long as along its middle. With **Center Lines** on, Laser Send draws as a single line:
+
+- the lines of an SVG, exactly as they were drawn, dashes too. What is filled *and* has a line around it is that line.
+- letters, from Draw Text or as shapes in an SVG, and any other shape of the SVG that looks like a thick line, such as those of a logo. Their middle is worked out: ends reach as far as the shape does, and where strokes meet they meet in one place.
+
+What is no line, such as a disc, a star or the dot of an i, is drawn around as before. So are the shapes of Draw Shapes. Plain letters of an even width come out best; where strokes run into each other, as in a heavy face or a dense kanji, small bends are left. A face that is not bold helps.
 
 ## ILDA files
 
@@ -75,7 +84,7 @@ The status says how many points the picture takes and how often a second it is d
 
 ## Not here
 
-Projectors on USB; walls that are not flat; writing ILDA files; the middle of an SVG's lines, which are drawn around as the shapes they are.
+Projectors on USB; walls that are not flat; writing ILDA files.
 
 ## Dependencies
 

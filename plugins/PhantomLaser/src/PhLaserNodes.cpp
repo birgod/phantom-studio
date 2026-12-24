@@ -83,6 +83,14 @@ void PhLaserSendNode::setSize(const PhVector2f &size) {
   notifyPropertyChanged("size");
 }
 
+void PhLaserSendNode::setDrawsMiddle(bool draws) {
+  if (_drawsMiddle == draws)
+    return;
+  _drawsMiddle = draws;
+  _lines.reset();
+  notifyPropertyChanged("drawsMiddle");
+}
+
 void PhLaserSendNode::onStop() {
   if (auto *device = _device.get())
     device->takeBack(this);
@@ -111,10 +119,13 @@ void PhLaserSendNode::process() {
   }
   if (!_lines || drawing != _drawn || picture != _pictured || face != _face) {
     auto lines = std::make_shared<PhLaserLines>();
+    if (face != _face)
+      _middles.clear();
     if (picture)
-      *lines = phLaserLinesOf(picture->picture);
+      *lines = phLaserLinesOf(picture->picture, _drawsMiddle);
     if (drawing) {
-      PhLaserLines more = phLaserLinesOf(*drawing, _size, face.get());
+      PhLaserLines more = phLaserLinesOf(*drawing, _size, face.get(),
+                                         _drawsMiddle ? &_middles : nullptr);
       lines->insert(lines->end(), std::make_move_iterator(more.begin()),
                     std::make_move_iterator(more.end()));
     }
@@ -260,7 +271,8 @@ PH_REGISTRATION {
       .typeMeta(PhMeta::Label, "Laser Send")
       .typeMeta(PhMeta::Description,
                 "Has a laser projector draw a drawing or an SVG: lines as they "
-                "go, and what is filled as the line around it.")
+                "go, and what is filled as the line around it or along its "
+                "middle.")
       .property("device", &PhLaserSendNode::device, &PhLaserSendNode::setDevice)
       .meta(PhMeta::Description, "The Laser Output asset to draw with.")
       .property("picture", &PhLaserSendNode::picture,
@@ -272,6 +284,12 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "How large the drawing is, in its own units. Its longer side is "
             "all of the picture's.")
+      .property("drawsMiddle", &PhLaserSendNode::drawsMiddle,
+                &PhLaserSendNode::setDrawsMiddle)
+      .meta(PhMeta::Label, "Center Lines")
+      .meta(PhMeta::Description,
+            "Letters, and all that looks like a thick line in the SVG, as one "
+            "line along the middle. What is wide is still the line around it.")
       .readOnlyProperty("status", &PhLaserSendNode::status)
       .meta(PhMeta::Transient);
 

@@ -653,6 +653,66 @@ Outline flattened(const NSVGpath &path, float tolerance) {
   return line;
 }
 
+// What of a way is on the page, which a line can leave and come back to.
+void addWay(std::vector<PhVectorPicture::Shape::Way> &ways, const Outline &line,
+            bool closed, const PhVector2f &page) {
+  PhVectorPicture::Shape::Way way;
+  for (const PhVector2f &p : line)
+    if (std::isfinite(p.x()) && std::isfinite(p.y()) &&
+        (way.points.empty() || p != way.points.back()))
+      way.points.push_back(p);
+  while (closed && way.points.size() > 1 &&
+         way.points.front() == way.points.back())
+    way.points.pop_back();
+  way.closed = closed && way.points.size() > 2;
+  const auto isOn = [&](const PhVector2f &p) {
+    return p.x() >= 0.0f && p.y() >= 0.0f && p.x() <= page.x() &&
+           p.y() <= page.y();
+  };
+  if (std::ranges::all_of(way.points, isOn)) {
+    if (!way.points.empty())
+      ways.push_back(std::move(way));
+    return;
+  }
+  if (way.closed)
+    way.points.push_back(way.points.front());
+  const size_t first = ways.size();
+  bool goesOn = false; // the piece before ends where this one begins
+  for (size_t i = 1; i < way.points.size(); ++i) {
+    const PhVector2f from = way.points[i - 1];
+    const PhVector2f along(way.points[i] - from);
+    float enters = 0.0f, leaves = 1.0f;
+    for (int axis = 0; axis < 2; ++axis) {
+      if (along[axis] == 0.0f) {
+        if (from[axis] < 0.0f || from[axis] > page[axis])
+          leaves = -1.0f;
+        continue;
+      }
+      const float a = -from[axis] / along[axis];
+      const float b = (page[axis] - from[axis]) / along[axis];
+      enters = std::max(enters, std::min(a, b));
+      leaves = std::min(leaves, std::max(a, b));
+    }
+    if (enters >= leaves) {
+      goesOn = false;
+      continue;
+    }
+    if (!goesOn || enters > 0.0f)
+      ways.push_back({{PhVector2f(from + along * enters)}, false});
+    ways.back().points.push_back(
+        leaves >= 1.0f ? way.points[i] : PhVector2f(from + along * leaves));
+    goesOn = leaves >= 1.0f;
+  }
+  // One that goes round was begun somewhere on the page, not at an end.
+  if (way.closed && goesOn && ways.size() > first + 1 &&
+      ways[first].points.front() == ways.back().points.back()) {
+    ways.back().points.insert(ways.back().points.end(),
+                              ways[first].points.begin() + 1,
+                              ways[first].points.end());
+    ways.erase(ways.begin() + static_cast<std::ptrdiff_t>(first));
+  }
+}
+
 PhVectorPicture pictureOf(const NSVGimage &image) {
   PhVectorPicture picture;
   picture.size = {image.width, image.height};
@@ -662,7 +722,8 @@ PhVectorPicture pictureOf(const NSVGimage &image) {
                             {image.width, 0.0f},
                             {image.width, image.height},
                             {0.0f, image.height}}};
-  const auto add = [&](std::vector<Outline> outlines, PhVectorPaint paint) {
+  const auto add = [&](std::vector<Outline> outlines, PhVectorPaint paint,
+                       std::vector<PhVectorPicture::Shape::Way> ways = {}) {
     // What is off the page is not seen.
     if (std::ranges::any_of(outlines, [&](const Outline &outline) {
           return std::ranges::any_of(outline, [&](const PhVector2f &p) {
@@ -671,8 +732,11 @@ PhVectorPicture pictureOf(const NSVGimage &image) {
           });
         }))
       outlines = PhOutlines::common(outlines, whole);
-    if (!outlines.empty())
-      picture.shapes.push_back({std::move(outlines), std::move(paint)});
+    if (outlines.empty())
+      return false;
+    picture.shapes.push_back(
+        {std::move(outlines), std::move(paint), std::move(ways)});
+    return true;
   };
 
   for (const NSVGshape *shape = image.shapes; shape; shape = shape->next) {
@@ -681,8 +745,10 @@ PhVectorPicture pictureOf(const NSVGimage &image) {
     std::vector<Outline> lines;
     for (const NSVGpath *path = shape->paths; path; path = path->next)
       lines.push_back(flattened(*path, tolerance));
+    bool isFilled = false;
     if (auto paint = paintOf(shape->fill, shape->opacity))
-      add(PhOutlines::enclosed(lines, shape->fillRule == NSVG_FILLRULE_EVENODD
+      isFilled = add(
+          PhOutlines::enclosed(lines, shape->fillRule == NSVG_FILLRULE_EVENODD
                                           ? PhOutlines::Rule::EvenOdd
                                           : PhOutlines::Rule::NonZero),
           std::move(*paint));
@@ -703,8 +769,11 @@ PhVectorPicture pictureOf(const NSVGimage &image) {
     pen.miterLimit = shape->miterLimit;
     pen.tolerance = tolerance;
     std::vector<Outline> drawn;
+    std::vector<PhVectorPicture::Shape::Way> ways;
     const auto draw = [&](const Outline &line, bool closed) {
       auto made = PhOutlines::stroke(line, closed, pen);
+      if (!made.empty())
+        addWay(ways, line, closed, picture.size);
       std::ranges::move(made, std::back_inserter(drawn));
     };
     size_t index = 0;
@@ -720,8 +789,11 @@ PhVectorPicture pictureOf(const NSVGimage &image) {
       else
         draw(line, path->closed);
     }
-    add(drawn.size() > 1 ? PhOutlines::enclosed(drawn) : std::move(drawn),
-        std::move(*paint));
+    const size_t fill = picture.shapes.size() - 1;
+    if (add(drawn.size() > 1 ? PhOutlines::enclosed(drawn) : std::move(drawn),
+            std::move(*paint), std::move(ways)) &&
+        isFilled)
+      picture.shapes[fill].edged = true;
   }
   return picture;
 }

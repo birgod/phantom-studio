@@ -47,6 +47,15 @@ public:
     // As PhOutlines::enclosed gives them, but seen upside down.
     std::vector<PhOutlines::Outline> outlines;
     PhVectorPaint paint;
+    // Of one drawn with a pen, the ways it went, as far as they are in the
+    // picture: for what draws lines and no surfaces. None of a filled one.
+    struct Way {
+      std::vector<PhVector2f> points; // a single one is a dot
+      bool closed = false;            // on to the first, not there twice
+    };
+    std::vector<Way> ways{};
+    // Filled, and the shape after it is the line around it.
+    bool edged = false;
   };
   PhVector2f size{0.0f, 0.0f};
   std::vector<Shape> shapes; // each over the ones before

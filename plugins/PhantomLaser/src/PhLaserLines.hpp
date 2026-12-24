@@ -2,8 +2,11 @@
 
 #include <core/PhColor.hpp>
 #include <math/PhVector.hpp>
+#include "PhLaserMiddle.hpp"
 
 #include <cstddef>
+#include <cstdint>
+#include <unordered_map>
 #include <vector>
 
 class PhDrawing;
@@ -27,17 +30,26 @@ struct PhLaserLine {
 };
 using PhLaserLines = std::vector<PhLaserLine>;
 
+// The ways that show the letters of one face, in its own units, for whoever
+// draws them again and again.
+using PhLaserLetters = std::unordered_map<uint32_t, std::vector<PhLaserWay>>;
+
 // What is drawn as lines: a beam has one width and fills nothing. So a line is
 // the way it goes, and all that is filled the line around it, letters as well.
 // Nothing hides what is under it. `size` is that of the drawing, whose longer
-// side goes across the whole square. Without a face there are no texts.
+// side goes across the whole square. Without a face there are no texts. Given
+// `middles`, which are those of that face and are added to, letters are the
+// lines along their middle.
 PhLaserLines phLaserLinesOf(const PhDrawing &drawing, const PhVector2f &size,
-                            const PhFontFace *face);
+                            const PhFontFace *face,
+                            PhLaserLetters *middles = nullptr);
 
 // The whole square with its middle, a circle and an arrow that points up: on a
 // wall one sees by them whether it lies there as it should.
 PhLaserLines phLaserFrame();
 
 // The lines around the shapes of an SVG, all of it as large as the square has
-// room for.
-PhLaserLines phLaserLinesOf(const PhVectorPicture &picture);
+// room for. Or, `asMiddle`, its lines as they go, and what else looks like a
+// thick line as its middle.
+PhLaserLines phLaserLinesOf(const PhVectorPicture &picture,
+                            bool asMiddle = false);

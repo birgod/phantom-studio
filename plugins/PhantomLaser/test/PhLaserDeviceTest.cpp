@@ -591,6 +591,23 @@ TEST(PhLaserNodes, ADrawingGoesToTheProjectorAndComesBackAsAPreview) {
   shown = preview.findOutput("drawing")->value().getAs<PhDrawing>();
   EXPECT_GT(shown->count(), 1u);
 
+  // Letters along their middle, and around them again.
+  auto letters = std::make_shared<PhDrawing>();
+  letters->text("HH", {100.0f, 100.0f}, 60.0f, PhColor(1.0f, 1.0f, 1.0f, 1.0f),
+                PhTextAlign::Center);
+  letters->parts();
+  send.findInput("drawing")->setValue(PhVariant(letters));
+  send.process();
+  if (device->plan()->lines > 0) { // where there is a font
+    EXPECT_EQ(device->plan()->lines, 2u);
+    send.setDrawsMiddle(true);
+    send.process();
+    EXPECT_GT(device->plan()->lines, 2u);
+    send.setDrawsMiddle(false);
+    send.process();
+    EXPECT_EQ(device->plan()->lines, 2u);
+  }
+
   send.onStop();
   EXPECT_TRUE(device->plan()->empty());
   preview.process();

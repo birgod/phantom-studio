@@ -127,6 +127,48 @@ TEST(PhSvgTest, NothingReachesOverThePage) {
       }
 }
 
+TEST(PhSvgTest, KeepsTheWaysThatLinesWereDrawn) {
+  const auto read = PhSvg::read(
+      svg("<path d='M10 10H90V40' stroke='red' stroke-width='6' fill='none'/>"
+          "<path d='M20 50H80V70H20Z' stroke='red' fill='blue'/>"
+          "<path d='M0 90H60' stroke='red' stroke-dasharray='10 20'/>"));
+  ASSERT_TRUE(read.picture) << read.error;
+  const auto &shapes = read.picture->shapes;
+  ASSERT_EQ(shapes.size(), 4u);
+  ASSERT_EQ(shapes[0].ways.size(), 1u);
+  EXPECT_FALSE(shapes[0].edged);
+  EXPECT_FALSE(shapes[0].ways[0].closed);
+  ASSERT_EQ(shapes[0].ways[0].points.size(), 3u);
+  EXPECT_NEAR(shapes[0].ways[0].points[1].x(), 90.0f, 1e-3f);
+  EXPECT_NEAR(shapes[0].ways[0].points[1].y(), 10.0f, 1e-3f);
+  // Filled, and then the line around it.
+  EXPECT_TRUE(shapes[1].edged);
+  EXPECT_TRUE(shapes[1].ways.empty());
+  ASSERT_EQ(shapes[2].ways.size(), 1u);
+  EXPECT_TRUE(shapes[2].ways[0].closed);
+  EXPECT_EQ(shapes[2].ways[0].points.size(), 4u);
+  EXPECT_EQ(shapes[3].ways.size(), 2u);
+}
+
+TEST(PhSvgTest, AWayEndsWhereThePageDoes) {
+  const auto read =
+      PhSvg::read(svg("<path d='M50 50H150V80H50' stroke='red' fill='none'/>"
+                      "<path d='M50 20H150V-20H50Z' stroke='red' fill='none'/>"
+                      "<path d='M150 0V90' stroke='red' fill='none'/>"));
+  ASSERT_TRUE(read.picture) << read.error;
+  const auto &shapes = read.picture->shapes;
+  ASSERT_EQ(shapes.size(), 2u);
+  // It goes out and comes back in.
+  ASSERT_EQ(shapes[0].ways.size(), 2u);
+  EXPECT_NEAR(shapes[0].ways[0].points.back().x(), 100.0f, 1e-3f);
+  EXPECT_NEAR(shapes[0].ways[1].points.front().x(), 100.0f, 1e-3f);
+  EXPECT_NEAR(shapes[0].ways[1].points.back().x(), 50.0f, 1e-3f);
+  // And one that goes round is in one piece where it was begun.
+  ASSERT_EQ(shapes[1].ways.size(), 1u);
+  EXPECT_FALSE(shapes[1].ways[0].closed);
+  EXPECT_EQ(shapes[1].ways[0].points.size(), 3u);
+}
+
 TEST(PhSvgTest, SaysWhatIsLeftOut) {
   const auto read =
       PhSvg::read(svg("<text>Hi</text><image width='9' height='9'/>"

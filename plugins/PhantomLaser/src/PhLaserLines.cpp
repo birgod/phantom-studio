@@ -65,7 +65,8 @@ void addArc(std::vector<PhVector2f> &out, const PhVector2f &middle,
 }
 
 void addMark(PhLaserLines &lines, const PhDrawing::Mark &mark,
-             const Square &square, const PhFontFace *face) {
+             const Square &square, const PhFontFace *face,
+             PhLaserLetters *middles) {
   using Kind = PhDrawing::Mark::Kind;
   const std::vector<PhColor> color = {lightOf(mark.color)};
   // Of a mark made about the origin.
@@ -168,17 +169,30 @@ void addMark(PhLaserLines &lines, const PhDrawing::Mark &mark,
                        : mark.align == PhTextAlign::Center
                            ? layout.width * -0.5f
                            : -layout.width;
-    for (const PhPositionedGlyph &glyph : layout.glyphs)
-      for (const auto &contour : face->glyphContours(glyph.codepoint)) {
-        std::vector<PhVector2f> points;
-        points.reserve(contour.size());
-        for (const PhVector2f &p : contour)
-          points.emplace_back((left + glyph.x + p.x()) * mark.height,
-                              (middle - glyph.y - p.y()) * mark.height);
-        if (points.size() > 1 && points.front() == points.back())
-          points.pop_back();
-        add(lines, placed(std::move(points)), color, true);
+    const auto put = [&](const PhPositionedGlyph &glyph,
+                         const std::vector<PhVector2f> &way, bool closed) {
+      std::vector<PhVector2f> points;
+      points.reserve(way.size());
+      for (const PhVector2f &p : way)
+        points.emplace_back((left + glyph.x + p.x()) * mark.height,
+                            (middle - glyph.y - p.y()) * mark.height);
+      if (closed && points.size() > 1 && points.front() == points.back())
+        points.pop_back();
+      add(lines, placed(std::move(points)), color, closed);
+    };
+    for (const PhPositionedGlyph &glyph : layout.glyphs) {
+      if (!middles) {
+        for (const auto &contour : face->glyphContours(glyph.codepoint))
+          put(glyph, contour, true);
+        continue;
       }
+      const auto [letter, isNew] = middles->try_emplace(glyph.codepoint);
+      if (isNew)
+        letter->second = phLaserMiddle(
+            PhOutlines::enclosed(face->glyphContours(glyph.codepoint)), true);
+      for (const PhLaserWay &way : letter->second)
+        put(glyph, way.points, way.closed);
+    }
     break;
   }
   }
@@ -187,13 +201,13 @@ void addMark(PhLaserLines &lines, const PhDrawing::Mark &mark,
 } // namespace
 
 PhLaserLines phLaserLinesOf(const PhDrawing &drawing, const PhVector2f &size,
-                            const PhFontFace *face) {
+                            const PhFontFace *face, PhLaserLetters *middles) {
   PhLaserLines lines;
   const Square square(size);
   PhDrawing own = drawing; // it shares its parts
   for (const auto &marks : own.parts())
     for (const PhDrawing::Mark &mark : *marks)
-      addMark(lines, mark, square, face);
+      addMark(lines, mark, square, face, middles);
   return lines;
 }
 
@@ -213,23 +227,46 @@ PhLaserLines phLaserFrame() {
   };
 }
 
-PhLaserLines phLaserLinesOf(const PhVectorPicture &picture) {
+PhLaserLines phLaserLinesOf(const PhVectorPicture &picture, bool asMiddle) {
   PhLaserLines lines;
   const Square square(picture.size);
-  for (const PhVectorPicture::Shape &shape : picture.shapes)
-    for (const PhOutlines::Outline &outline : shape.outlines) {
-      std::vector<PhVector2f> points;
-      std::vector<PhColor> colors;
-      points.reserve(outline.size());
-      const bool solid = shape.paint.kind == PhVectorPaint::Kind::Solid;
-      if (solid)
-        colors.push_back(lightOf(shape.paint.color));
-      for (const PhVector2f &p : outline) {
-        points.push_back(square(p));
-        if (!solid)
-          colors.push_back(lightOf(shape.paint.colorAt(p)));
-      }
-      add(lines, std::move(points), std::move(colors), true);
+  const auto isLit = [](const PhVectorPaint &paint) {
+    return paint.kind == PhVectorPaint::Kind::Solid
+               ? !isDark(lightOf(paint.color))
+               : !std::ranges::all_of(paint.stops, [](const auto &stop) {
+                   return isDark(lightOf(stop.color));
+                 });
+  };
+  const auto put = [&](const PhVectorPaint &paint,
+                       const std::vector<PhVector2f> &way, bool closed) {
+    std::vector<PhVector2f> points;
+    std::vector<PhColor> colors;
+    points.reserve(way.size());
+    const bool solid = paint.kind == PhVectorPaint::Kind::Solid;
+    if (solid)
+      colors.push_back(lightOf(paint.color));
+    for (const PhVector2f &p : way) {
+      points.push_back(square(p));
+      if (!solid)
+        colors.push_back(lightOf(paint.colorAt(p)));
     }
+    add(lines, std::move(points), std::move(colors), closed);
+  };
+  for (size_t i = 0; i < picture.shapes.size(); ++i) {
+    const PhVectorPicture::Shape &shape = picture.shapes[i];
+    if (!asMiddle) {
+      for (const PhOutlines::Outline &outline : shape.outlines)
+        put(shape.paint, outline, true);
+    } else if (!shape.ways.empty()) {
+      for (const PhVectorPicture::Shape::Way &way : shape.ways)
+        put(shape.paint, way.points, way.closed);
+    } else if (isLit(shape.paint) &&
+               // Its line goes around it already.
+               !(shape.edged && i + 1 < picture.shapes.size() &&
+                 isLit(picture.shapes[i + 1].paint))) {
+      for (const PhLaserWay &way : phLaserMiddle(shape.outlines))
+        put(shape.paint, way.points, way.closed);
+    }
+  }
   return lines;
 }

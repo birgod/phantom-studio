@@ -17,7 +17,8 @@ class PhLaserOutputResource;
 class PhSvgResource;
 
 // Has a laser projector draw what comes in at `drawing`, and an SVG under it.
-// Lines are drawn as they go, and what is filled as the line around it. The
+// Lines are drawn as they go, and what is filled as the line around it, or
+// letters and the lines of an SVG as the line along their middle. The
 // drawing is `size` large, of which the longer side is all of the picture.
 class PhLaserSendNode : public PhGraphNode {
 public:
@@ -32,6 +33,10 @@ public:
   void setFont(PhRef<PhFontResource> font);
   PhVector2f size() const { return _size; }
   void setSize(const PhVector2f &size);
+  // Of letters, and of what looks like a thick line in the SVG, the middle, and
+  // not the line around it.
+  bool drawsMiddle() const { return _drawsMiddle; }
+  void setDrawsMiddle(bool draws);
 
   PhDiagnostic status() const { return _status.get(); }
 
@@ -43,6 +48,7 @@ private:
   PhRef<PhSvgResource> _picture;
   PhRef<PhFontResource> _font;
   PhVector2f _size{1000.0f, 1000.0f};
+  bool _drawsMiddle = false;
   PhStatus _status{this};
 
   // What the lines were made of.
@@ -50,6 +56,8 @@ private:
   std::shared_ptr<const void> _pictured;
   std::shared_ptr<const PhFontFace> _face;
   std::shared_ptr<const PhLaserLines> _lines;
+  // Of the letters of the face, which stay when the text is another.
+  PhLaserLetters _middles;
 };
 
 // What a laser projector draws, as a drawing: with what its zones and its
