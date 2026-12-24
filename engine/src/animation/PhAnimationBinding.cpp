@@ -121,7 +121,7 @@ void PhAnimationBinding::apply(const PhVariant &value) const {
     if (wanted.isValid() && (_variables->isFading(variable) ||
                              !PhReflectionArchive::valueEquals(
                                  _variables->value(variable), wanted)))
-      _variables->setValue(variable, wanted);
+      _variables->animate(variable, wanted);
     return;
   }
   if (entry.empty()) {

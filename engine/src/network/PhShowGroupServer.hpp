@@ -12,7 +12,8 @@
 // (PhShowGroupSettings) or its launch (PhEngineConfig) say. While it follows,
 // the scenes' contents count from the leader's moment (PhShowClock), and its
 // scenes play as the leader's do: they are opened, started and stopped here,
-// and what plays in them goes with it by itself (PhShowPlaying).
+// and what plays in them goes with it by itself (PhShowPlaying). Its Variables
+// have the values of the leader's (PhShowVariables).
 class PH_API PhShowGroupServer : public PhSubsystem {
 public:
   PhShowGroupServer();

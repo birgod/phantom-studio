@@ -45,6 +45,10 @@ public:
   void setValues(const PhVariant &values);
   bool resetWhenStopped() const;
   void setResetWhenStopped(bool reset);
+  // Whether the machines of a show (PhShowGroup) have the same values, those of
+  // the one that leads, or each its own.
+  bool sharedInShow() const;
+  void setSharedInShow(bool shared);
   // The names of those that do not go through what lies between two values as
   // they fade: they switch as it starts, as a text does anyway, or as it ends.
   std::vector<std::string> switchAtStart() const;
@@ -84,6 +88,9 @@ public:
   // Those `values` names, all in step.
   void fadeAll(const PhVariant &values, double seconds,
                PhTweenEasing easing = PhTweenEasing::SmoothStep);
+  // The same as setValue(), for a timeline: the machines of a show each play
+  // their own, and set it at the same moment without telling each other.
+  void animate(const std::string &name, const PhVariant &value);
   // Whether it is on its way to a value; without a name, whether any is.
   bool isFading(const std::string &name = {}) const;
   // All of them back at what they start with.
@@ -94,6 +101,26 @@ public:
   void setCurrent(const PhVariant &values);
   // Whether what they are now is this run's: a scene plays, or one was set.
   bool isLive() const;
+
+  // One that was set in this run: all another machine needs to have the same.
+  struct Setting {
+    std::string name;
+    PhVariant value; // as `values` has it, and so is `before`
+    bool isAnimated = false;
+    // On its way there from `before`, since `startNs` by PhHostClock.
+    double seconds = 0.0;
+    int64_t startNs = 0;
+    PhTweenEasing easing = PhTweenEasing::Linear;
+    bool switches = false;
+    PhVariant before;
+  };
+  std::vector<Setting> settings() const;
+  // From here on the values are those of a show's leader: these, and for all
+  // others what they start with. Until letGo(), what anybody else sets is left
+  // out, but for a timeline where the leader's does the same.
+  void follow(const std::vector<Setting> &settings);
+  void letGo();
+  bool isFollowing() const;
 
   // Rises whenever the variable is set to something else, or starts with it.
   uint64_t changesOf(const std::string &name) const;

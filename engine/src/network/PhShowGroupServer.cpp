@@ -6,6 +6,7 @@
 #include "core/PhShowClock.hpp"
 #include "core/PhVersion.hpp"
 #include "network/PhShowGroupSettings.hpp"
+#include "network/PhShowVariables.hpp"
 #include "os/PhFilePath.hpp"
 #include "output/PhOutputServer.hpp"
 #include "reflection/PhReflection.hpp"
@@ -110,6 +111,7 @@ struct PhShowGroupServer::Impl {
   // The main thread's own.
   std::map<uint64_t, uint64_t> runs; // of the leader's scenes, begun here
   std::map<uint64_t, Clock::time_point> asked; // to be opened
+  PhShowVariables variables;
 
   void findPlaces(const std::vector<PhSceneInfo> &scenes);
   void playAlong(const PhShowGroup &joined,
@@ -125,6 +127,7 @@ struct PhShowGroupServer::Impl {
     }
     runs.clear();
     asked.clear();
+    variables.leave();
   }
 };
 
@@ -209,7 +212,12 @@ PhShowGroupServer::placeOf(const std::string &sceneId) const {
 }
 
 void PhShowGroupServer::update() {
-  if (const auto joined = group())
+  if (const auto joined = group()) {
+    // Before the scenes: what starts here finds the leader's values.
+    if (joined->leads())
+      _impl->variables.lead(*joined);
+    else
+      _impl->variables.follow(*joined);
     if (const auto *server =
             PhEngine::instance().findSubsystem<PhSceneServer>()) {
       const auto scenes = server->sceneInfos();
@@ -217,6 +225,7 @@ void PhShowGroupServer::update() {
       if (!joined->leads())
         _impl->playAlong(*joined, scenes);
     }
+  }
 
   // Nothing else of it changes from one frame to the next.
   const auto now = Clock::now();

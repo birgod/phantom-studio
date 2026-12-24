@@ -14,7 +14,10 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <stdexcept>
+#include <string_view>
+#include <utility>
 
 namespace {
 
@@ -34,6 +37,12 @@ Registry &registry() {
   static auto *instance = new Registry;
   return *instance;
 }
+
+// A timeline sets what it moves in every frame. One that has not for so long
+// stands, or is done.
+constexpr auto kAnimates = std::chrono::milliseconds(300);
+// Two machines know the start of the same fade this well.
+constexpr auto kSameMoment = std::chrono::milliseconds(3);
 
 // How many numbers a value of this type is; 0 for one that is none.
 size_t numbersIn(const std::string &type) {
@@ -148,7 +157,18 @@ struct PhVariablesResource::Impl {
     Clock::time_point start;
     double seconds = 0.0;
     PhTweenEasing easing = PhTweenEasing::Linear;
+    bool isAnimated = false;
 
+    // Whether it says what `other` does, at every moment.
+    bool isLike(const Set &other) const {
+      if (seconds != other.seconds ||
+          phValueJson(value) != phValueJson(other.value))
+        return false;
+      return seconds <= 0.0 ||
+             (std::chrono::abs(start - other.start) <= kSameMoment &&
+              easing == other.easing && switches == other.switches &&
+              phValueJson(before) == phValueJson(other.before));
+    }
     double progress(Clock::time_point now) const {
       return seconds > 0.0
                  ? std::chrono::duration<double>(now - start).count() / seconds
@@ -184,6 +204,10 @@ struct PhVariablesResource::Impl {
   // How often each was set, on top of how often all of them changed.
   std::map<std::string, uint64_t> changes;
   uint64_t allChanges = 1;
+
+  bool isShared = true;
+  bool isFollowing = false;
+  std::set<std::string> animated; // by the leader's timelines
 
   // --- The caller holds the mutex. ------------------------------------------
 
@@ -227,11 +251,14 @@ struct PhVariablesResource::Impl {
   }
 
   void put(const std::string &name, const PhVariant &value, double seconds,
-           PhTweenEasing easing, Clock::time_point now) {
+           PhTweenEasing easing, Clock::time_point now, bool animates = false) {
     const PhGraphParameter *variable = find(name);
     if (!variable)
       throw std::invalid_argument("there is no variable " + name);
+    const bool isOurs = !isFollowing || (animates && animated.contains(name));
     if (!value.isValid()) {
+      if (!isOurs)
+        return;
       set.erase(name);
       changedOne(name);
       return;
@@ -240,12 +267,17 @@ struct PhVariablesResource::Impl {
     if (!wanted)
       throw std::invalid_argument(name + " is a " + variable->type +
                                   ", and cannot be " + phValueText(value));
+    if (!isOurs)
+      return;
     const auto earlier = set.find(name);
     const bool moving =
         earlier != set.end() && earlier->second.progress(now) < 1.0;
     PhVariant before = valueOf(*variable, now);
     const bool same = !moving && isSame(before, *wanted);
-    Set made{.value = std::move(*wanted), .start = now, .easing = easing};
+    Set made{.value = std::move(*wanted),
+             .start = now,
+             .easing = easing,
+             .isAnimated = animates};
     const bool switches = switchesAtEnd(name);
     if (seconds > 0.0 && (switches || mixes(*variable))) {
       made.before = std::move(before);
@@ -318,6 +350,23 @@ void PhVariablesResource::setResetWhenStopped(bool reset) {
     _impl->resetWhenStopped = reset;
   }
   notifyPropertyChanged("resetWhenStopped");
+}
+
+bool PhVariablesResource::sharedInShow() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->isShared;
+}
+
+void PhVariablesResource::setSharedInShow(bool shared) {
+  {
+    std::lock_guard lock(_impl->mutex);
+    if (_impl->isShared == shared)
+      return;
+    _impl->isShared = shared;
+  }
+  // Whoever shares them looks again.
+  ++registry().changes;
+  notifyPropertyChanged("sharedInShow");
 }
 
 std::vector<std::string> PhVariablesResource::switchAtStart() const {
@@ -433,6 +482,15 @@ void PhVariablesResource::fadeTo(const std::string &name,
   notifyPropertyChanged("current");
 }
 
+void PhVariablesResource::animate(const std::string &name,
+                                  const PhVariant &value) {
+  {
+    std::lock_guard lock(_impl->mutex);
+    _impl->put(name, value, 0.0, PhTweenEasing::Linear, Clock::now(), true);
+  }
+  notifyPropertyChanged("current");
+}
+
 void PhVariablesResource::fadeAll(const PhVariant &values, double seconds,
                                   PhTweenEasing easing) {
   const auto given = values.getAs<Members>();
@@ -459,7 +517,7 @@ bool PhVariablesResource::isFading(const std::string &name) const {
 void PhVariablesResource::reset() {
   {
     std::lock_guard lock(_impl->mutex);
-    if (_impl->set.empty())
+    if (_impl->set.empty() || _impl->isFollowing)
       return;
     _impl->set.clear();
     _impl->changedAll();
@@ -483,6 +541,116 @@ void PhVariablesResource::setCurrent(const PhVariant &values) {
 bool PhVariablesResource::isLive() const {
   std::lock_guard lock(_impl->mutex);
   return registry().playing > 0 || !_impl->set.empty();
+}
+
+std::vector<PhVariablesResource::Setting>
+PhVariablesResource::settings() const {
+  std::vector<Setting> settings;
+  std::lock_guard lock(_impl->mutex);
+  for (const PhGraphParameter &variable : _impl->variables) {
+    const auto found = _impl->set.find(variable.name);
+    if (found == _impl->set.end())
+      continue;
+    const Impl::Set &set = found->second;
+    const auto value = taken(variable, set.value);
+    if (!value)
+      continue;
+    Setting &made = settings.emplace_back();
+    made.name = variable.name;
+    made.value = plain(variable.type, *value);
+    made.isAnimated = set.isAnimated;
+    if (set.seconds <= 0.0)
+      continue;
+    made.seconds = set.seconds;
+    made.startNs = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                       set.start.time_since_epoch())
+                       .count();
+    made.easing = set.easing;
+    made.switches = set.switches;
+    made.before =
+        plain(variable.type, taken(variable, set.before).value_or(PhVariant()));
+  }
+  return settings;
+}
+
+void PhVariablesResource::follow(const std::vector<Setting> &settings) {
+  bool isChanged = false;
+  {
+    std::lock_guard lock(_impl->mutex);
+    const auto now = Clock::now();
+    _impl->isFollowing = true;
+    _impl->animated.clear();
+    std::map<std::string_view, const PhGraphParameter *> declared;
+    for (const PhGraphParameter &variable : _impl->variables)
+      declared.emplace(variable.name, &variable);
+    std::map<std::string, Impl::Set> next;
+    std::vector<std::string> changed;
+    for (const Setting &setting : settings) {
+      // Another version of the project may not have it, or as something else.
+      const auto known = declared.find(setting.name);
+      const PhGraphParameter *variable =
+          known == declared.end() ? nullptr : known->second;
+      auto value = variable ? taken(*variable, setting.value)
+                            : std::optional<PhVariant>();
+      if (!value)
+        continue;
+      const auto mine = _impl->set.find(setting.name);
+      const bool isSet = mine != _impl->set.end();
+      if (setting.isAnimated) {
+        _impl->animated.insert(setting.name);
+        if (isSet && mine->second.isAnimated &&
+            now - mine->second.start < kAnimates) {
+          next[setting.name] = mine->second;
+          continue;
+        }
+      }
+      Impl::Set made{.value = std::move(*value), .start = now};
+      if (setting.seconds > 0.0)
+        if (auto before = taken(*variable, setting.before)) {
+          made.before = std::move(*before);
+          made.switches = setting.switches;
+          made.start =
+              Clock::time_point(std::chrono::duration_cast<Clock::duration>(
+                  std::chrono::nanoseconds(setting.startNs)));
+          made.seconds = setting.seconds;
+          made.easing = setting.easing;
+        }
+      if (isSet && mine->second.isLike(made)) {
+        next[setting.name] = mine->second;
+        continue;
+      }
+      if (made.progress(now) < 1.0 ||
+          !isSame(_impl->valueOf(*variable, now), made.value))
+        changed.push_back(setting.name);
+      next[setting.name] = std::move(made);
+    }
+    for (const auto &[name, set] : _impl->set)
+      if (!next.contains(name))
+        changed.push_back(name);
+    _impl->set = std::move(next);
+    for (const std::string &name : changed)
+      _impl->changedOne(name);
+    isChanged = !changed.empty();
+  }
+  if (isChanged)
+    notifyPropertyChanged("current");
+}
+
+void PhVariablesResource::letGo() {
+  {
+    std::lock_guard lock(_impl->mutex);
+    if (!std::exchange(_impl->isFollowing, false))
+      return;
+    _impl->animated.clear();
+  }
+  // The end of the last scene would have done it.
+  if (registry().playing == 0 && resetWhenStopped())
+    reset();
+}
+
+bool PhVariablesResource::isFollowing() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->isFollowing;
 }
 
 uint64_t PhVariablesResource::changesOf(const std::string &name) const {
@@ -568,6 +736,11 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "When the last scene stops, all are back at what they start "
             "with. Off, they stay as they are until the project is closed.")
+      .property("sharedInShow", &R::sharedInShow, &R::setSharedInShow)
+      .meta(PhMeta::Description,
+            "In a Show Group, the followers have the values the leader has, "
+            "and what is set on a follower is left out. Off, each machine has "
+            "its own.")
       .property("switchAtStart", &R::switchAtStart, &R::setSwitchAtStart)
       .meta(PhMeta::Description,
             "The names of variables that switch as a fade starts, rather than "

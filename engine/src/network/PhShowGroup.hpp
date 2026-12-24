@@ -72,6 +72,13 @@ enum class PhShowGroupState : uint8_t {
   Alone, // the leader is gone; it goes on by what it knew of its clock
 };
 
+// One thing the machines have in common (PhShowGroup::share).
+struct PhShowValues {
+  uint64_t key = 0;
+  uint32_t revision = 0;
+  std::shared_ptr<const std::string> bytes;
+};
+
 class PH_API PhShowGroup {
 public:
   static constexpr int kDefaultPort = 8120;
@@ -121,6 +128,16 @@ public:
   // None once it has been gone for a while: what plays then goes on by itself.
   std::vector<PhShowScene> scenes() const;
   std::optional<PhShowScene> scene(uint64_t key) const;
+
+  // What the machines have in common besides, in bytes that mean something to
+  // whoever shares them (PhShowVariables). The leader: as it is now, sent
+  // when it is another than before; empty is not shared any more. False for
+  // more than kLongestValues.
+  static constexpr size_t kLongestValues = 64 * 1024;
+  bool share(uint64_t key, std::string bytes);
+  // A follower: the newest there is of each. Rises when any is another.
+  std::vector<PhShowValues> shared() const;
+  uint64_t sharedChanges() const;
 
 private:
   struct Impl;

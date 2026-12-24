@@ -5,17 +5,19 @@
 #include "core/PhLog.hpp"
 #include "network/PhEndpoint.hpp"
 #include "network/PhIpAddress.hpp"
+#include "network/PhShowBytes.hpp"
 #include "network/PhUdpSocket.hpp"
 #include "network/PhWebhookSignature.hpp"
 #include "os/PhThread.hpp"
 
 #include <algorithm>
-#include <bit>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstring>
 #include <format>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <random>
@@ -43,12 +45,15 @@ constexpr int64_t kGoneNs = 3 * kSecondNs;
 constexpr int64_t kForgetNs = 600 * kSecondNs;
 
 constexpr size_t kMostMachines = 256;
-constexpr size_t kLongestText = 96;
 constexpr size_t kSignature = 16;
 constexpr size_t kMostPacket = 1200;
 constexpr size_t kLongestPath = 512;
 constexpr size_t kMostScenes = 256;
 constexpr size_t kMostHeads = 1024; // of one scene
+constexpr size_t kMostValues = 1024;
+constexpr size_t kValuesPart = 1100; // of one, in a packet
+constexpr size_t kMostParts = PhShowGroup::kLongestValues / kValuesPart + 1;
+static_assert(kMostParts <= 255);
 
 // What plays: anew when nothing of it changed, again after a change, and how
 // soon it is gone when it is not said any more.
@@ -60,7 +65,13 @@ constexpr int64_t kUnsaidNs = 2 * kSecondNs;
 constexpr double kMovedBy = 0.04;
 
 constexpr std::string_view kMagic = "PhSG\1";
-enum class Kind : uint8_t { Ask = 1, Answer = 2, Lead = 3, Play = 4 };
+enum class Kind : uint8_t {
+  Ask = 1,
+  Answer = 2,
+  Lead = 3,
+  Play = 4,
+  Values = 5
+};
 
 // Kept to one organisation (RFC 2365), and picked by nobody else we know of.
 PhIpAddress group() { return *PhIpAddress::fromString("239.255.80.72"); }
@@ -73,93 +84,22 @@ uint64_t randomId() {
   return id;
 }
 
-// Numbers low byte first, texts after their length.
-class Writer {
-public:
-  explicit Writer(Kind kind) : _bytes(kMagic) { number(kind); }
-  template <typename T> Writer &number(T value) {
-    if constexpr (std::is_same_v<T, float>)
-      return number(std::bit_cast<uint32_t>(value));
-    else if constexpr (std::is_same_v<T, double>)
-      return number(std::bit_cast<uint64_t>(value));
-    else {
-      auto bits = static_cast<uint64_t>(value);
-      for (size_t i = 0; i < sizeof(T); ++i, bits >>= 8)
-        _bytes += static_cast<char>(bits & 0xFF);
-      return *this;
-    }
-  }
-  // Never cut short, as a name may be: it would be another.
-  Writer &path(std::string_view path) {
-    number(static_cast<uint16_t>(path.size()));
-    _bytes += path;
-    return *this;
-  }
-  Writer &text(std::string_view text) {
-    // Not in the middle of a character.
-    size_t size = std::min(text.size(), kLongestText);
-    while (size < text.size() && size > 0 &&
-           (static_cast<unsigned char>(text[size]) & 0xC0) == 0x80)
-      --size;
-    number(static_cast<uint8_t>(size));
-    _bytes += text.substr(0, size);
-    return *this;
-  }
-  size_t size() const { return _bytes.size(); }
-  std::string sign(const std::string &key) {
-    _bytes +=
-        phHmac(PhHmacAlgorithm::Sha256, key, _bytes).substr(0, kSignature);
-    return std::move(_bytes);
-  }
+using Reader = PhShowReader;
 
-private:
-  std::string _bytes;
-};
+PhShowWriter begun(Kind kind) {
+  PhShowWriter packet(kMagic);
+  packet.number(kind);
+  return packet;
+}
+std::string sealed(const PhShowWriter &packet, const std::string &key) {
+  const std::string &bytes = packet.bytes();
+  return bytes +
+         phHmac(PhHmacAlgorithm::Sha256, key, bytes).substr(0, kSignature);
+}
 
-class Reader {
-public:
-  Reader(std::string_view bytes) : _rest(bytes) {}
-  template <typename T> T number() {
-    if constexpr (std::is_same_v<T, float>)
-      return std::bit_cast<float>(number<uint32_t>());
-    else if constexpr (std::is_same_v<T, double>)
-      return std::bit_cast<double>(number<uint64_t>());
-    else {
-      if (_rest.size() < sizeof(T)) {
-        _isWhole = false;
-        _rest = {};
-        return T{};
-      }
-      uint64_t bits = 0;
-      for (size_t i = 0; i < sizeof(T); ++i)
-        bits |= static_cast<uint64_t>(static_cast<unsigned char>(_rest[i]))
-                << (8 * i);
-      _rest.remove_prefix(sizeof(T));
-      return static_cast<T>(bits);
-    }
-  }
-  std::string text() { return taken(number<uint8_t>()); }
-  std::string path() { return taken(number<uint16_t>()); }
-  bool isWhole() const { return _isWhole; }
-
-private:
-  std::string taken(size_t size) {
-    if (_rest.size() < size) {
-      _isWhole = false;
-      return {};
-    }
-    std::string text(_rest.substr(0, size));
-    _rest.remove_prefix(size);
-    return text;
-  }
-
-  std::string_view _rest;
-  bool _isWhole = true;
-};
-
-void write(Writer &packet, const PhShowCondition &condition) {
-  packet.text(condition.project)
-      .text(condition.version)
+void write(PhShowWriter &packet, const PhShowCondition &condition) {
+  packet.name(condition.project)
+      .name(condition.version)
       .number(static_cast<uint16_t>(std::clamp(condition.scenes, 0, 65535)))
       .number(condition.fps)
       .number(condition.targetFps)
@@ -168,8 +108,8 @@ void write(Writer &packet, const PhShowCondition &condition) {
 }
 PhShowCondition conditionFrom(Reader &reader) {
   PhShowCondition condition;
-  condition.project = reader.text();
-  condition.version = reader.text();
+  condition.project = reader.name();
+  condition.version = reader.name();
   condition.scenes = reader.number<uint16_t>();
   condition.fps = reader.number<float>();
   condition.targetFps = reader.number<float>();
@@ -182,7 +122,7 @@ constexpr uint8_t kLoops = 0x10;
 constexpr uint8_t kConducted = 0x20;
 constexpr size_t kHeadSize = 8 + 1 + 4 + 8 + 8;
 
-void write(Writer &packet, const PhShowPlayhead &head) {
+void write(PhShowWriter &packet, const PhShowPlayhead &head) {
   packet.number(head.key)
       .number(static_cast<uint8_t>(static_cast<uint8_t>(head.state) |
                                    (head.loop ? kLoops : 0) |
@@ -280,6 +220,22 @@ struct PhShowGroup::Impl {
   };
   std::map<uint64_t, Playing> playing; // by the scenes' keys
 
+  // The values all machines have in common, likewise.
+  struct Shared {
+    std::shared_ptr<const std::string> bytes;
+    uint32_t revision = 0;
+    bool isChanged = true;
+    size_t again = 0;
+    int64_t nextNs = 0;
+    int64_t heardNs = 0;
+    // The next ones, on their way in parts.
+    uint32_t coming = 0;
+    std::vector<std::optional<std::string>> parts;
+  };
+  std::map<uint64_t, Shared> shared;
+  std::atomic<uint64_t> sharedChanges{0};
+  uint32_t revisions = 0; // of all that this leader shared
+
   // The thread's own.
   PhUdpSocket socket;
   std::vector<PhIpAddress> networks;
@@ -321,6 +277,9 @@ struct PhShowGroup::Impl {
   void keepLists();
   void tellWhatPlays();
   void hearWhatPlays(Reader &reader, int64_t gotNs);
+  void tellValues();
+  void hearValues(Reader &reader, int64_t gotNs);
+  void send(const std::vector<std::string> &packets);
   PhShowScene known(const Playing &one, int64_t hereNs) const;
 };
 
@@ -377,7 +336,7 @@ void PhShowGroup::Impl::findTold() {
 
 void PhShowGroup::Impl::ask() {
   PhEndpoint to;
-  Writer packet(Kind::Ask);
+  PhShowWriter packet = begun(Kind::Ask);
   {
     std::lock_guard lock(mutex);
     if (state == PhShowGroupState::Following && others.contains(leaderId))
@@ -390,10 +349,10 @@ void PhShowGroup::Impl::ask() {
     packet.number(clock.isKnown()
                       ? static_cast<float>(clock.roundTripNs()) * 1e-6f
                       : -1.0f);
-    packet.text(options.name);
+    packet.name(options.name);
     write(packet, condition);
   }
-  const std::string signedPacket = packet.sign(key);
+  const std::string signedPacket = sealed(packet, key);
   while (asked.size() > 64)
     asked.erase(asked.begin());
   asked[question] = now();
@@ -434,9 +393,13 @@ void PhShowGroup::Impl::hear(std::string_view packet, const PhEndpoint &from,
     if (!leads())
       hearWhatPlays(reader, gotNs);
     break;
+  case Kind::Values:
+    if (!leads())
+      hearValues(reader, gotNs);
+    break;
   case Kind::Lead: {
     const auto other = reader.number<uint64_t>();
-    const std::string name = reader.text();
+    const std::string name = reader.name();
     if (leads() && reader.isWhole() && other != id)
       sayOf(std::format("'{}' ({}) leads this group too: only one may", name,
                         from.address().toString()));
@@ -453,12 +416,12 @@ void PhShowGroup::Impl::answer(Reader &reader, const PhEndpoint &from,
   const auto number = reader.number<uint32_t>();
   machine.clockMs = reader.number<float>();
   machine.roundTripMs = reader.number<float>();
-  machine.name = reader.text();
+  machine.name = reader.name();
   machine.condition = conditionFrom(reader);
   if (!reader.isWhole() || machine.id == 0)
     return;
   machine.address = from.address().toString();
-  Writer packet(Kind::Answer);
+  PhShowWriter packet = begun(Kind::Answer);
   {
     std::lock_guard lock(mutex);
     const auto known = others.find(machine.id);
@@ -480,11 +443,11 @@ void PhShowGroup::Impl::answer(Reader &reader, const PhEndpoint &from,
       });
     }
     others[machine.id] = {machine, from, number, gotNs};
-    packet.number(machine.id).number(number).number(id).text(options.name);
+    packet.number(machine.id).number(number).number(id).name(options.name);
     write(packet, condition);
   }
   packet.number(options.contentOriginNs).number(gotNs).number(now());
-  const std::string signedPacket = packet.sign(key);
+  const std::string signedPacket = sealed(packet, key);
   socket.sendTo(signedPacket.data(), signedPacket.size(), from);
 }
 
@@ -496,7 +459,7 @@ void PhShowGroup::Impl::learn(Reader &reader, const PhEndpoint &from,
   PhShowMachine leader;
   leader.id = reader.number<uint64_t>();
   leader.role = PhShowRole::Leader;
-  leader.name = reader.text();
+  leader.name = reader.name();
   leader.condition = conditionFrom(reader);
   const auto origin = reader.number<int64_t>();
   const auto itGot = reader.number<int64_t>();
@@ -517,6 +480,8 @@ void PhShowGroup::Impl::learn(Reader &reader, const PhEndpoint &from,
     // Another clock altogether.
     others.clear();
     playing.clear();
+    shared.clear();
+    ++sharedChanges;
     clock.reset();
     leaderId = leader.id;
     quick = kQuickQuestions;
@@ -534,15 +499,27 @@ void PhShowGroup::Impl::learn(Reader &reader, const PhEndpoint &from,
   state = PhShowGroupState::Following;
 }
 
-void PhShowGroup::Impl::tellWhatPlays() {
+// To all that follow.
+void PhShowGroup::Impl::send(const std::vector<std::string> &packets) {
+  if (packets.empty())
+    return;
   std::vector<PhEndpoint> to;
+  {
+    std::lock_guard lock(mutex);
+    for (const auto &[id, other] : others)
+      if (other.machine.isPresent)
+        to.push_back(other.at);
+  }
+  for (const std::string &packet : packets)
+    for (const PhEndpoint &one : to)
+      socket.sendTo(packet.data(), packet.size(), one);
+}
+
+void PhShowGroup::Impl::tellWhatPlays() {
   std::vector<std::string> packets;
   {
     std::lock_guard lock(mutex);
     const int64_t here = now();
-    for (const auto &[id, other] : others)
-      if (other.machine.isPresent)
-        to.push_back(other.at);
     for (auto each = playing.begin(); each != playing.end();) {
       Playing &one = each->second;
       if (std::exchange(one.isChanged, false)) {
@@ -561,8 +538,8 @@ void PhShowGroup::Impl::tellWhatPlays() {
       // As many at a time as go into one packet, each of which stands alone.
       size_t next = 0;
       do {
-        Writer packet(Kind::Play);
-        packet.number(id).number(++said).path(scene.path);
+        PhShowWriter packet = begun(Kind::Play);
+        packet.number(id).number(++said).text(scene.path);
         packet.number(static_cast<uint8_t>(scene.state)).number(scene.run);
         packet.number(scene.atNs).number(scene.age);
         const size_t room =
@@ -571,7 +548,7 @@ void PhShowGroup::Impl::tellWhatPlays() {
         packet.number(static_cast<uint8_t>(count));
         for (const size_t end = next + count; next < end; ++next)
           write(packet, scene.heads[next]);
-        packets.push_back(packet.sign(this->key));
+        packets.push_back(sealed(packet, this->key));
       } while (next < scene.heads.size());
       // Said for the last time.
       if (scene.state == PhShowScene::State::Closed &&
@@ -581,16 +558,87 @@ void PhShowGroup::Impl::tellWhatPlays() {
         ++each;
     }
   }
-  for (const std::string &packet : packets)
-    for (const PhEndpoint &one : to)
-      socket.sendTo(packet.data(), packet.size(), one);
+  send(packets);
+}
+
+void PhShowGroup::Impl::tellValues() {
+  std::vector<std::string> packets;
+  {
+    std::lock_guard lock(mutex);
+    const int64_t here = now();
+    for (auto &[name, one] : shared) {
+      if (std::exchange(one.isChanged, false)) {
+        one.again = 0;
+        one.nextNs = here;
+      }
+      if (here < one.nextNs)
+        continue;
+      one.nextNs =
+          here +
+          (one.again < std::size(kAgainNs) ? kAgainNs[one.again++] : kPlaysNs);
+      const std::string_view bytes = *one.bytes;
+      const size_t parts = (bytes.size() + kValuesPart - 1) / kValuesPart;
+      for (size_t part = 0; part < parts; ++part)
+        packets.push_back(
+            sealed(begun(Kind::Values)
+                       .number(id)
+                       .number(name)
+                       .number(one.revision)
+                       .number(static_cast<uint8_t>(part))
+                       .number(static_cast<uint8_t>(parts))
+                       .text(bytes.substr(part * kValuesPart, kValuesPart)),
+                   this->key));
+    }
+  }
+  send(packets);
+}
+
+void PhShowGroup::Impl::hearValues(Reader &reader, int64_t gotNs) {
+  const auto from = reader.number<uint64_t>();
+  const auto name = reader.number<uint64_t>();
+  const auto revision = reader.number<uint32_t>();
+  const size_t part = reader.number<uint8_t>();
+  const size_t parts = reader.number<uint8_t>();
+  std::string bytes = reader.text();
+  if (!reader.isWhole() || part >= parts || parts > kMostParts)
+    return;
+  std::lock_guard lock(mutex);
+  if (state != PhShowGroupState::Following || from != leaderId)
+    return;
+  if (!shared.contains(name) && shared.size() >= kMostValues)
+    return;
+  Shared &one = shared[name];
+  if (one.bytes && revision == one.revision) {
+    one.heardNs = gotNs;
+    return;
+  }
+  // Older than what is there, or than what is on its way.
+  if ((one.bytes && static_cast<int32_t>(revision - one.revision) < 0) ||
+      (!one.parts.empty() && static_cast<int32_t>(revision - one.coming) < 0))
+    return;
+  if (revision != one.coming || one.parts.size() != parts) {
+    one.coming = revision;
+    one.parts.assign(parts, std::nullopt);
+  }
+  one.parts[part] = std::move(bytes);
+  one.heardNs = gotNs;
+  if (!std::ranges::all_of(one.parts,
+                           [](const auto &each) { return each.has_value(); }))
+    return;
+  std::string whole;
+  for (const auto &each : one.parts)
+    whole += *each;
+  one.parts.clear();
+  one.bytes = std::make_shared<const std::string>(std::move(whole));
+  one.revision = revision;
+  ++sharedChanges;
 }
 
 void PhShowGroup::Impl::hearWhatPlays(Reader &reader, int64_t gotNs) {
   const auto from = reader.number<uint64_t>();
   const auto number = reader.number<uint32_t>();
   PhShowScene scene;
-  scene.path = reader.path();
+  scene.path = reader.text();
   scene.key = phShowKey(scene.path);
   const auto state = reader.number<uint8_t>();
   scene.run = reader.number<uint64_t>();
@@ -657,14 +705,20 @@ void PhShowGroup::Impl::keepLists() {
              here - others[leaderId].heardNs > kGoneNs) {
     state = PhShowGroupState::Alone;
     playing.clear();
+    shared.clear();
+    ++sharedChanges;
     PH_LOG_WARN("Show Group: nothing is heard from '{}' any more; going on "
                 "alone",
                 others[leaderId].machine.name);
   }
-  if (!leads())
-    std::erase_if(playing, [&](const auto &one) {
+  if (!leads()) {
+    const auto isUnsaid = [&](const auto &one) {
       return here - one.second.heardNs > kUnsaidNs;
-    });
+    };
+    std::erase_if(playing, isUnsaid);
+    if (std::erase_if(shared, isUnsaid) > 0)
+      ++sharedChanges;
+  }
 }
 
 void PhShowGroup::Impl::run(std::stop_token stop) {
@@ -697,7 +751,8 @@ void PhShowGroup::Impl::run(std::stop_token stop) {
     if (here >= next) {
       keepLists();
       if (leads()) {
-        everywhere(Writer(Kind::Lead).number(id).text(options.name).sign(key));
+        everywhere(
+            sealed(begun(Kind::Lead).number(id).name(options.name), key));
         next = here + kAnnounceNs;
       } else {
         ask();
@@ -710,8 +765,10 @@ void PhShowGroup::Impl::run(std::stop_token stop) {
                                                   : kSteadyNs);
       }
     }
-    if (leads())
+    if (leads()) {
       tellWhatPlays();
+      tellValues();
+    }
     // What starts to play is not kept waiting: a leader looks often.
     const auto wait = std::chrono::milliseconds(
         std::clamp<int64_t>((next - now()) / kMsNs, 1, leads() ? 4 : 50));
@@ -884,3 +941,34 @@ std::optional<PhShowScene> PhShowGroup::scene(uint64_t key) const {
     return std::nullopt;
   return _impl->known(found->second, _impl->now());
 }
+
+bool PhShowGroup::share(uint64_t key, std::string bytes) {
+  if (!_impl->leads() || bytes.size() > kLongestValues)
+    return false;
+  std::lock_guard lock(_impl->mutex);
+  if (bytes.empty()) {
+    _impl->shared.erase(key);
+    return true;
+  }
+  const auto found = _impl->shared.find(key);
+  if (found != _impl->shared.end() && *found->second.bytes == bytes)
+    return true;
+  if (found == _impl->shared.end() && _impl->shared.size() >= kMostValues)
+    return false;
+  Impl::Shared &one = _impl->shared[key];
+  one.bytes = std::make_shared<const std::string>(std::move(bytes));
+  one.revision = ++_impl->revisions;
+  one.isChanged = true;
+  return true;
+}
+
+std::vector<PhShowValues> PhShowGroup::shared() const {
+  std::vector<PhShowValues> all;
+  std::lock_guard lock(_impl->mutex);
+  for (const auto &[key, one] : _impl->shared)
+    if (one.bytes)
+      all.push_back({key, one.revision, one.bytes});
+  return all;
+}
+
+uint64_t PhShowGroup::sharedChanges() const { return _impl->sharedChanges; }

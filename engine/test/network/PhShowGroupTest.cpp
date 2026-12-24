@@ -371,4 +371,47 @@ TEST_F(PhShowGroupTest, WithoutItsLeaderNothingIsSaidToPlay) {
   EXPECT_TRUE(waitFor([&] { return left->scenes().empty(); }));
 }
 
+TEST_F(PhShowGroupTest, WhatIsSharedIsTheSameEverywhere) {
+  auto leader = make(PhShowRole::Leader, "Stage");
+  auto left = make(PhShowRole::Follower, "Left");
+  const auto of = [](const PhShowGroup &group, uint64_t key) {
+    for (const PhShowValues &one : group.shared())
+      if (one.key == key)
+        return *one.bytes;
+    return std::string();
+  };
+  // Longer than a packet, and as long as it may be.
+  std::string longest(PhShowGroup::kLongestValues, ' ');
+  for (size_t i = 0; i < longest.size(); ++i)
+    longest[i] = static_cast<char>(i * 7 + i / 256);
+  EXPECT_TRUE(leader->share(1, "one"));
+  EXPECT_TRUE(leader->share(2, longest));
+  EXPECT_FALSE(leader->share(3, longest + "!"));
+  EXPECT_FALSE(left->share(4, "from a follower"));
+  ASSERT_TRUE(waitFor([&] { return left->shared().size() == 2; }));
+  EXPECT_EQ(of(*left, 1), "one");
+  EXPECT_EQ(of(*left, 2), longest);
+
+  // Said again, it is no change.
+  const uint64_t changes = left->sharedChanges();
+  leader->share(1, "one");
+  std::this_thread::sleep_for(400ms);
+  EXPECT_EQ(left->sharedChanges(), changes);
+
+  // The last of many counts, for one that comes later too.
+  for (int i = 0; i <= 200; ++i) {
+    leader->share(1, std::to_string(i));
+    std::this_thread::sleep_for(1ms);
+  }
+  EXPECT_TRUE(waitFor([&] { return of(*left, 1) == "200"; }));
+  auto right = make(PhShowRole::Follower, "Right");
+  EXPECT_TRUE(waitFor(
+      [&] { return of(*right, 1) == "200" && of(*right, 2) == longest; }));
+
+  leader->share(2, {});
+  EXPECT_TRUE(waitFor([&] { return left->shared().size() == 1; }));
+  leader.reset();
+  EXPECT_TRUE(waitFor([&] { return left->shared().empty(); }));
+}
+
 } // namespace

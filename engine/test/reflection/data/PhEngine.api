@@ -5000,6 +5000,7 @@ type Resource.VariablesResource : Resource
   property live: bool [readonly] [transient]
   property parameters: Variant [readonly] [transient]
   property resetWhenStopped: bool
+  property sharedInShow: bool
   property switchAtEnd: List<string>
   property switchAtStart: List<string>
   property values: Variant
