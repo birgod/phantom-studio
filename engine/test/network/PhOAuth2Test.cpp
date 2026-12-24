@@ -203,6 +203,34 @@ TEST(PhOAuth2, SendsNoSecretOverPlainHttpToAnotherMachine) {
   const PhOAuth2Result result = phOAuth2Refresh(client, "rt");
   EXPECT_TRUE(result.refused);
   EXPECT_NE(result.error.find("https://"), std::string::npos);
+
+  // Unless it is told to: then it is only that nobody answers there.
+  client.tokenUrl = "http://0.0.0.0:1/token";
+  client.timeout = 2s;
+  EXPECT_TRUE(phOAuth2Refresh(client, "rt").refused);
+  client.allowsPlainHttp = true;
+  EXPECT_TRUE(phOAuth2Refresh(client, "rt").temporary);
+}
+
+TEST(PhOAuth2Consent, TheAddressItComesBackToCanBeTheAppsId) {
+  FakeProvider provider([](const auto &, PhHttpServer::Reply &reply) {
+    json(reply, 200, R"({"access_token":"at"})");
+  });
+  PhOAuth2Client client = provider.client();
+  client.clientId.clear();
+  client.isRedirectItsId = true;
+  PhOAuth2Consent consent;
+  std::string why;
+  const auto query = queryOf(consent.start(client, why));
+  ASSERT_TRUE(query.contains("client_id")) << why;
+  EXPECT_EQ(query.at("client_id"), consent.redirectUri());
+  std::thread browser([&] {
+    comeBack(query.at("redirect_uri"), "code=c&state=" + query.at("state"));
+  });
+  const PhOAuth2Result result = consent.wait(5s);
+  browser.join();
+  ASSERT_TRUE(result.ok) << result.error;
+  EXPECT_EQ(provider.asked().at(0).at("client_id"), query.at("client_id"));
 }
 
 TEST(PhOAuth2Consent, TakesTheCodeTheBrowserBringsBack) {

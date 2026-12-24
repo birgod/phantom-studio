@@ -22,6 +22,14 @@ struct PhOAuth2Client {
   // The host the browser is sent back to, on this machine: 127.0.0.1, or
   // localhost for a provider that takes only that (Microsoft).
   std::string redirectHost = "127.0.0.1";
+  // For a server that registers no apps (IndieAuth): the app's id is the
+  // address the browser is sent back to, and clientId is not used.
+  bool isRedirectItsId = false;
+  // For a server of the person's own, on their network. The tokens can be read
+  // on the way.
+  bool allowsPlainHttp = false;
+  bool verifyPeer = true;
+  std::string caCertPath; // the authority to trust instead of this machine's
   std::chrono::milliseconds timeout{30000};
 };
 

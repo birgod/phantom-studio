@@ -74,7 +74,8 @@ PhOAuth2Result request(const PhOAuth2Client &client, PhUrlFields fields) {
   // The secrets would cross the network as they are.
   const std::string name = host.substr(0, host.rfind(':'));
   if (!base.starts_with("https://") &&
-      !(base.starts_with("http://") && PhIpAddress::isLoopbackHost(name))) {
+      !(base.starts_with("http://") &&
+        (client.allowsPlainHttp || PhIpAddress::isLoopbackHost(name)))) {
     result.error = std::format("'{}' is not an https:// URL.", client.tokenUrl);
     result.refused = true;
     return result;
@@ -89,6 +90,9 @@ PhOAuth2Result request(const PhOAuth2Client &client, PhUrlFields fields) {
   http.setConnectionTimeout(seconds);
   http.setReadTimeout(seconds);
   http.setFollowRedirects(false);
+  http.setVerifyPeer(client.verifyPeer);
+  if (!client.caCertPath.empty())
+    http.setCaCertPath(client.caCertPath);
   const PhHttpClient::Response response =
       http.post(path, phFormEncode(fields), "application/x-www-form-urlencoded",
                 {{"Accept", "application/json"}});
@@ -260,10 +264,12 @@ PhOAuth2Consent::~PhOAuth2Consent() {
   _impl->stopListening();
 }
 
-std::string PhOAuth2Consent::start(const PhOAuth2Client &client,
+std::string PhOAuth2Consent::start(const PhOAuth2Client &app,
                                    std::string &why) {
   _impl->stopListening();
-  if (client.authorizeUrl.empty() || client.clientId.empty()) {
+  PhOAuth2Client client = app;
+  if (client.authorizeUrl.empty() ||
+      (client.clientId.empty() && !client.isRedirectItsId)) {
     why = "Give the client's id and its authorize URL.";
     return {};
   }
@@ -286,6 +292,8 @@ std::string PhOAuth2Consent::start(const PhOAuth2Client &client,
     return {};
   const std::string redirectUri = std::format(
       "http://{}:{}/", client.redirectHost, PhHttpRouter::shared().port(route));
+  if (client.isRedirectItsId)
+    client.clientId = redirectUri;
   {
     std::lock_guard lock(_impl->mutex);
     _impl->client = client;
