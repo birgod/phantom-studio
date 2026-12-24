@@ -136,15 +136,17 @@ void triangulate(const std::vector<GfVec3f> &corners, const GfVec3f &normal,
 }
 
 // Vertices, each kept once: an open table of places in the list, never more
-// than half full.
+// than half full. With `points`, once for each point it is at.
 class Welder {
 public:
-  Welder(std::vector<Ph3dDecodeVertex> &vertices, size_t most)
-      : _vertices(vertices), _table(std::bit_ceil(most * 2 + 1), kFree) {}
+  Welder(std::vector<Ph3dDecodeVertex> &vertices, std::vector<uint32_t> *points,
+         size_t most)
+      : _vertices(vertices), _points(points),
+        _table(std::bit_ceil(most * 2 + 1), kFree) {}
 
-  uint32_t add(const Ph3dDecodeVertex &vertex) {
+  uint32_t add(const Ph3dDecodeVertex &vertex, uint32_t point) {
     const Words words = wordsOf(vertex);
-    uint64_t hash = 0xcbf29ce484222325ull;
+    uint64_t hash = 0xcbf29ce484222325ull ^ (_points ? point : 0u);
     for (const uint32_t word : words)
       hash = (std::rotl(hash, 23) ^ word) * 0x9e3779b97f4a7c15ull;
     const size_t mask = _table.size() - 1;
@@ -152,9 +154,12 @@ public:
       if (_table[at] == kFree) {
         _table[at] = static_cast<uint32_t>(_vertices.size());
         _vertices.push_back(vertex);
+        if (_points)
+          _points->push_back(point);
         return _table[at];
       }
-      if (wordsOf(_vertices[_table[at]]) == words)
+      if ((!_points || (*_points)[_table[at]] == point) &&
+          wordsOf(_vertices[_table[at]]) == words)
         return _table[at];
     }
   }
@@ -172,6 +177,7 @@ private:
   }
 
   std::vector<Ph3dDecodeVertex> &_vertices;
+  std::vector<uint32_t> *_points;
   std::vector<uint32_t> _table;
 };
 
@@ -284,9 +290,14 @@ void PhUsdGeometry::smoothNormals() {
 }
 
 Ph3dDecodeMesh PhUsdGeometry::part(const PhUsdLayout &layout,
-                                   const VtIntArray *faces) const {
-  if (_shape)
-    return shapePart(layout);
+                                   const VtIntArray *faces,
+                                   std::vector<uint32_t> *points) const {
+  if (_shape) {
+    Ph3dDecodeMesh made = shapePart(layout);
+    if (points)
+      points->assign(made.vertices.size(), 0);
+    return made;
+  }
 
   const UsdGeomPrimvarsAPI primvars(_prim);
   Laid<GfVec2f> uvs;
@@ -310,7 +321,7 @@ Ph3dDecodeMesh PhUsdGeometry::part(const PhUsdLayout &layout,
                   : 0;
   else
     most = _indices.size();
-  Welder welder(made.vertices, most);
+  Welder welder(made.vertices, points, most);
   std::vector<GfVec3f> corners;
   std::vector<std::array<int, 3>> triangles;
   const auto addFace = [&](size_t face) {
@@ -353,7 +364,7 @@ Ph3dDecodeMesh PhUsdGeometry::part(const PhUsdLayout &layout,
           // USD counts V up from the bottom; the engine down from the top.
           v.texCoord = PhVector2f(moved.x(), 1.0f - moved.y());
         }
-        made.indices.push_back(welder.add(v));
+        made.indices.push_back(welder.add(v, static_cast<uint32_t>(at.point)));
       }
   };
   if (!faces) {

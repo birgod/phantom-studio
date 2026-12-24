@@ -1,13 +1,18 @@
 add_executable(PhantomUSDTest
     ${CMAKE_CURRENT_SOURCE_DIR}/PhantomUSDTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PhUsdImportTest.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/PhUsdMotionTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PhUsdReadTest.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhUsdAnimation.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhUsdAssetImporter.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhUsdCodec.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhUsdFrame.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhUsdGeometry.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhUsdLibrary.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhUsdMaterials.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhUsdOptics.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhUsdReader.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhUsdSkeletons.cpp
 )
 
 target_include_directories(PhantomUSDTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src)

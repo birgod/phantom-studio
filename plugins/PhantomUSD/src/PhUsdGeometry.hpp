@@ -2,6 +2,7 @@
 
 #include "codec/3d/Ph3dCodec.hpp"
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
@@ -34,10 +35,13 @@ public:
   bool read(std::string &error);
 
   size_t faceCount() const { return _counts.size(); }
+  size_t pointCount() const { return _points.size(); } // none of a shape
   // Its triangles in the prim's space, wound to face out in a right-handed one:
-  // of these faces only when they are given.
+  // of these faces only when they are given. With `points`, which point each
+  // vertex is at, and no vertex at two.
   Ph3dDecodeMesh part(const PhUsdLayout &layout,
-                      const pxr::VtIntArray *faces = nullptr) const;
+                      const pxr::VtIntArray *faces = nullptr,
+                      std::vector<uint32_t> *points = nullptr) const;
 
 private:
   bool readMesh(std::string &error);
