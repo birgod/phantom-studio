@@ -29,23 +29,29 @@ sources:
         Linux:
           x86_64:
             url: "https://download-r2.pytorch.org/libtorch/cu132/libtorch-shared-with-deps-2.16.0%2Bcu132.zip"
+            sha256: "dc7e73284f71791fa61eacce779721121f968baa2f65daecf3ef6c90cf207c48"
         Windows:
           x86_64:
             url: "https://download-r2.pytorch.org/libtorch/cu132/libtorch-win-shared-with-deps-2.16.0%2Bcu132.zip"
+            sha256: "6dc656894da282011d59640582fa4e820cb3d47fa46c5b36d64fe63090abf0c6"
       "cu134":
         Linux:
           x86_64:
             url: "https://download-r2.pytorch.org/libtorch/cu134/libtorch-shared-with-deps-2.16.0%2Bcu134.zip"
+            sha256: "97540a8844c623ce551f1580536daa7b57c8eb686037be665a950ce1c4b90cdb"
         Windows:
           x86_64:
             url: "https://download-r2.pytorch.org/libtorch/cu134/libtorch-win-shared-with-deps-2.16.0%2Bcu134.zip"
+            sha256: "851061bfc2314d66e0658736e0ff44e2b00b9c0c1f9140c0e954bb24b0a8263d"
       "cu135":
         Linux:
           x86_64:
             url: "https://download-r2.pytorch.org/libtorch/cu135/libtorch-shared-with-deps-2.16.0%2Bcu135.zip"
+            sha256: "0ab22513fd4e0007f2ad27d941f2889daabccbec40630ecbb7f7d39b7a19506b"
         Windows:
           x86_64:
             url: "https://download-r2.pytorch.org/libtorch/cu135/libtorch-win-shared-with-deps-2.16.0%2Bcu135.zip"
+            sha256: "e20470ac97383308719df02cc08976cf33ca8b05082b791a6fac7d2f1a9a6151"
       "rocm10.1":
         Linux:
           x86_64:
