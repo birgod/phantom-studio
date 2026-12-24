@@ -18,6 +18,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <span>
 #include <unordered_map>
 #include <utility>
 
@@ -146,11 +147,19 @@ struct Ready {
 class Drawing {
 public:
   Drawing(PhGpuCommandBuffer &commands, const PhLayerPainter::Target &target,
-          const PhMatrix4f &ortho)
-      : _commands(commands), _ortho(ortho), _width(target.picture->width()),
-        _height(target.picture->height()), _format(target.picture->format()),
+          const PhMatrix4f &ortho, PhLayerPainter::Paths &paths)
+      : _commands(commands), _ortho(ortho), _paths(paths),
+        _width(target.picture->width()), _height(target.picture->height()),
+        _format(target.picture->format()),
         _samples(target.samples ? target.samples->sampleCount()
-                                : PhGpuSampleCount::Count1) {}
+                                : PhGpuSampleCount::Count1) {
+    // From NDC, whose Y goes up, to pixels.
+    PhMatrix4f pixels = PhMatrix4f::Identity();
+    pixels(0, 0) = pixels(0, 3) = static_cast<float>(_width) * 0.5f;
+    pixels(1, 3) = static_cast<float>(_height) * 0.5f;
+    pixels(1, 1) = -pixels(1, 3);
+    _toPixels = pixels * _ortho;
+  }
 
   bool draw(Surface &on, const std::vector<Item> &items) {
     std::optional<Ready> ready;
@@ -169,13 +178,9 @@ public:
       // Nothing to draw yet, and nobody to look at it.
       const bool isIdle = then && !reads && !ready && from == next;
       if (!isIdle) {
-        if (!open(on, !then, under.get()))
+        if (!drawRun(on, std::span(items).subspan(from, next - from),
+                     ready ? &*ready : nullptr, !then, under.get()))
           return false;
-        if (ready)
-          show(*ready);
-        for (size_t i = from; i < next; ++i)
-          drawOne(items[i]);
-        _commands.endRenderPass();
         if (reads && !on.samples)
           _commands.blitTexture(*on.picture, *under, 0, 0,
                                 static_cast<int>(_width),
@@ -200,9 +205,87 @@ private:
     return PhTexturePool::take(_width, _height, _format, samples);
   }
 
+  // Neighbours that are drawn in one pass: paths, or anything else.
+  struct Stretch {
+    PhVectorCanvas2d *paths = nullptr;
+    std::vector<PhLayerComponent *> components;
+  };
+
+  // Which of `items` go together. What paths there are is taken down.
+  std::vector<Stretch> stretchesOf(std::span<const Item> items) {
+    std::vector<Stretch> found;
+    PhVectorCanvas2d *next = nullptr; // nothing is on it yet
+    for (const Item &item : items) {
+      if (item.group) // one that is faded to nothing
+        continue;
+      for (auto *component : item.layer->allComponents()) {
+        if (!component->isEnabled() || !component->draws2d())
+          continue;
+        PhStepProfile::Work work(*component, PhStepWork::Drawing);
+        const bool goesOn = !found.empty() && found.back().paths;
+        if (!goesOn && !next)
+          next = takeCanvas();
+        if (component->drawPaths2d(goesOn ? *found.back().paths : *next,
+                                   _toPixels)) {
+          if (!goesOn)
+            found.push_back({std::exchange(next, nullptr), {}});
+        } else if (found.empty() || goesOn) {
+          found.emplace_back();
+        }
+        found.back().components.push_back(component);
+      }
+    }
+    if (next)
+      --_canvases;
+    return found;
+  }
+
+  PhVectorCanvas2d *takeCanvas() {
+    if (_paths.canvases.size() <= _canvases)
+      _paths.canvases.emplace_back(1, 1);
+    PhVectorCanvas2d &canvas = _paths.canvases[_canvases++];
+    canvas.reset(static_cast<int>(_width), static_cast<int>(_height),
+                 phHoldsLinearLight(_format)
+                     ? PhVectorCanvas2d::Terms::LinearLight
+                     : PhVectorCanvas2d::Terms::Signal);
+    return &canvas;
+  }
+
+  // `ready` and then `items`, which are no groups. See targetOf.
+  bool drawRun(Surface &on, std::span<const Item> items, const Ready *ready,
+               bool last, PhGpuTexture *under) {
+    const size_t before = _canvases;
+    std::vector<Stretch> stretches = stretchesOf(items);
+    if (stretches.empty() || (ready && stretches.front().paths))
+      stretches.emplace(stretches.begin());
+    for (size_t i = 0; i < stretches.size(); ++i) {
+      const Stretch &stretch = stretches[i];
+      const bool ends = i + 1 == stretches.size();
+      const PhGpuColorTargetInfo color =
+          targetOf(on, last && ends, ends ? under : nullptr);
+      // Where the renderer has no way to, they are drawn as anything else is.
+      if (!stretch.paths ||
+          !_paths.renderer.drawOver(_commands, *stretch.paths, color)) {
+        if (!open(color))
+          return false;
+        if (ready && i == 0)
+          show(*ready);
+        for (PhLayerComponent *component : stretch.components) {
+          PhStepProfile::Work work(*component, PhStepWork::Drawing);
+          component->render2d(_commands, _ortho, _format);
+        }
+        _commands.endRenderPass();
+      }
+      on.isBegun = true;
+    }
+    _canvases = before;
+    return true;
+  }
+
   // `last`: its picture is done with this pass. Else more is drawn on it, and
   // `under` gets what there is by then.
-  bool open(Surface &on, bool last, PhGpuTexture *under) {
+  static PhGpuColorTargetInfo targetOf(const Surface &on, bool last,
+                                       PhGpuTexture *under) {
     PhGpuColorTargetInfo color;
     color.texture = on.samples ? on.samples : on.picture;
     color.clear = !on.isBegun;
@@ -213,24 +296,17 @@ private:
       color.cycleResolveTexture = last && on.isShown;
     }
     color.cycle = !on.isBegun && on.isShown;
+    return color;
+  }
+
+  bool open(const PhGpuColorTargetInfo &color) {
     if (!_commands.beginRenderPass(&color, 1, nullptr))
       return false;
-    on.isBegun = true;
     _commands.setViewport(
         {0.0f, 0.0f, static_cast<float>(_width), static_cast<float>(_height)});
     _commands.setScissor(
         {0, 0, static_cast<int>(_width), static_cast<int>(_height)});
     return true;
-  }
-
-  void drawOne(const Item &item) {
-    if (item.group) // one that is faded to nothing
-      return;
-    for (auto *component : item.layer->allComponents())
-      if (component->isEnabled()) {
-        PhStepProfile::Work work(*component, PhStepWork::Drawing);
-        component->render2d(_commands, _ortho, _format);
-      }
   }
 
   void show(const Ready &ready) {
@@ -299,6 +375,9 @@ private:
 
   PhGpuCommandBuffer &_commands;
   const PhMatrix4f &_ortho;
+  PhMatrix4f _toPixels;
+  PhLayerPainter::Paths &_paths;
+  size_t _canvases = 0; // of them in use
   uint32_t _width, _height;
   PhGpuTextureFormat _format;
   PhGpuSampleCount _samples;
@@ -308,7 +387,7 @@ private:
 
 bool PhLayerPainter::draw(PhGpuCommandBuffer &commands, const Target &target,
                           const PhMatrix4f &ortho,
-                          const std::vector<PhLayer *> &nodes) {
+                          const std::vector<PhLayer *> &nodes, Paths &paths) {
   if (!target.picture)
     return false;
   Plan plan(nodes);
@@ -324,5 +403,5 @@ bool PhLayerPainter::draw(PhGpuCommandBuffer &commands, const Target &target,
   on.samples = target.samples;
   on.clear = target.clear;
   on.isShown = true;
-  return Drawing(commands, target, ortho).draw(on, plan.items);
+  return Drawing(commands, target, ortho, paths).draw(on, plan.items);
 }

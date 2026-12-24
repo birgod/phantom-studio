@@ -5,6 +5,7 @@
 #include "render/PhDrawing.hpp"
 #include "render/PhPaintMesh.hpp"
 #include "render/PhShape2d.hpp"
+#include "render/PhVectorCanvas2d.hpp"
 #include "resource/texture/PhImageTextureResource.hpp"
 #include "scene/PhComponentRules.hpp"
 #include "scene/PhSceneMeta.hpp"
@@ -13,34 +14,58 @@
 #include "scene/composite/components/PhVectorShapeMaterial2d.hpp"
 
 #include <algorithm>
+#include <array>
+#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <utility>
 #include <vector>
 
+namespace {
+
+// Updates an outline has to stay as it is for until it is drawn as a mesh: that
+// takes longer to make than its path, and less to draw again. Not the same for
+// all, so that those which come to rest together are not all made at once.
+int nextWait() {
+  static std::atomic<unsigned> made{0};
+  return 8 + static_cast<int>(made++ % 64);
+}
+
+} // namespace
+
 struct PhVectorShapeLayerComponent::Impl {
   PhVectorShape2d mask;
   PhVectorShapeMaterial2d material; // holds the fill colour
   PhImageTextureResource distanceField{PhTextureWrap::ClampToEdge};
-  PhShape2d shape; // cached polygon mesh or spline distance-field quad
-  bool meshDirty = true;
-  uint64_t revision = 0;
+  PhVectorPath path;      // of one with hard edges
+  bool pathDirty = true;  // and the distance field
+  PhShape2d shape;        // the polygon as a mesh, or the field's quad
+  bool meshDirty = false; // made of the path once it is asked for
 
   PhDrawing::Pen pen;
   PhVectorShapeMaterial2d lineMaterial;
-  PhShape2d line;
+  // The pieces of the line in pixels of the layer, those with round ends and
+  // those with flat ones.
+  struct Pieces {
+    PhVectorPath path;
+    std::vector<PhVectorPath::Line> lines;
+  };
+  std::array<Pieces, 2> pieces;
+  PhShape2d line;                  // as a mesh
   PhVector2f lineSize{0.0f, 0.0f}; // of the layer it was made for
   bool lineDirty = true;
+  bool lineMeshDirty = false;
 
-  void outlineChanged() { meshDirty = lineDirty = true; }
+  const int wait = nextWait();
+  int still = 0; // updates since it was another one, up to `wait`
+
+  void outlineChanged() { pathDirty = lineDirty = true; }
 
   void rebuildLine(const PhVector2f &size) {
     lineSize = size;
     lineDirty = false;
-    line.layout = PhVertexLayout2d::PosAlpha;
-    line.vertices.clear();
-    line.indices.clear();
-    ++line.revision;
+    lineMeshDirty = true;
+    pieces = {};
     if (!(pen.width > 0.0f) || !(size.x() > 0.0f) || !(size.y() > 0.0f))
       return;
     std::vector<PhVector2f> points = mask.contour();
@@ -49,19 +74,43 @@ struct PhVectorShapeLayerComponent::Impl {
     pen.closed = mask.closed();
     PhDrawing drawing;
     drawing.line(points, PhColor::White, pen);
+    for (const auto &part : drawing.parts())
+      for (const PhDrawing::Mark &piece : *part) {
+        Pieces &into = pieces[piece.flat ? 1 : 0];
+        const auto &way = piece.points;
+        // One that comes back to where it began has no ends.
+        const bool closed =
+            way.size() > 3 && (way.front() - way.back()).norm() <= 1e-3f;
+        for (size_t i = 0; i + (closed ? 1 : 0) < way.size(); ++i)
+          i == 0 ? into.path.moveTo(way[i]) : into.path.lineTo(way[i]);
+        if (closed)
+          into.path.close();
+        into.lines.push_back({way, closed});
+      }
+  }
+
+  void meshLine() {
+    lineMeshDirty = false;
+    line.layout = PhVertexLayout2d::PosAlpha;
+    line.vertices.clear();
+    line.indices.clear();
+    ++line.revision;
     std::vector<float> corners;
     PhPaintMesh mesh(corners, line.indices);
-    for (const auto &part : drawing.parts())
-      for (const PhDrawing::Mark &piece : *part)
-        mesh.line(piece.points, piece.width, piece.widths, piece.flat);
+    for (size_t flat = 0; flat < pieces.size(); ++flat)
+      for (const PhVectorPath::Line &piece : pieces[flat].lines)
+        mesh.line(piece.points, pen.width, {}, flat == 1);
     line.vertices.reserve(corners.size() / 2 * 3);
     for (size_t i = 0; i + 1 < corners.size(); i += 2)
       line.vertices.insert(
           line.vertices.end(),
-          {corners[i] / size.x(), corners[i + 1] / size.y(), 1.0f});
+          {corners[i] / lineSize.x(), corners[i + 1] / lineSize.y(), 1.0f});
   }
 
   void rebuild() {
+    pathDirty = false;
+    path = {};
+    meshDirty = false;
     if (mask.fadeWidth() > 0.0f) {
       const PhVectorShapeDistanceField field = mask.buildDistanceField(1024);
       if (!field.empty()) {
@@ -80,13 +129,23 @@ struct PhVectorShapeLayerComponent::Impl {
         distanceField.setImage(std::move(image));
         distanceField.prepareGpuResources();
         material.setDistanceFieldTexture(&distanceField);
-        shape.revision = ++revision;
-        meshDirty = false;
+        ++shape.revision;
         return;
       }
     }
 
     material.setDistanceFieldTexture(nullptr);
+    meshDirty = true;
+    if (!mask.closed())
+      return;
+    for (const PhVector2f &point : mask.contour())
+      path.steps.empty() ? path.moveTo(point) : path.lineTo(point);
+    if (!path.steps.empty())
+      path.close();
+  }
+
+  void meshShape() {
+    meshDirty = false;
     PhVectorShapeMesh mesh = mask.buildMesh();
     shape.layout = PhVertexLayout2d::PosAlpha;
     shape.vertices.clear();
@@ -100,8 +159,7 @@ struct PhVectorShapeLayerComponent::Impl {
       }
       shape.indices = mesh.indices;
     }
-    shape.revision = ++revision;
-    meshDirty = false;
+    ++shape.revision;
   }
 };
 
@@ -147,7 +205,7 @@ float PhVectorShapeLayerComponent::fadeWidth() const {
 }
 void PhVectorShapeLayerComponent::setFadeWidth(float w) {
   _impl->mask.setFadeWidth(w);
-  _impl->meshDirty = true;
+  _impl->pathDirty = true;
   notifyPropertyChanged("vectorShape");
 }
 
@@ -226,9 +284,13 @@ PhVector2f PhVectorShapeLayerComponent::preferredLayerSize() const {
 }
 
 const PhShape2d *PhVectorShapeLayerComponent::shape() const {
+  if (_impl->meshDirty)
+    _impl->meshShape();
   return &_impl->shape;
 }
 PhShapeProvider2d::Overlay PhVectorShapeLayerComponent::overlay() const {
+  if (_impl->lineMeshDirty)
+    _impl->meshLine();
   if (_impl->line.empty())
     return {};
   return {&_impl->line, &_impl->lineMaterial};
@@ -237,11 +299,53 @@ PhMaterial2d *PhVectorShapeLayerComponent::material() const {
   return &_impl->material;
 }
 
+bool PhVectorShapeLayerComponent::drawPaths(PhVectorCanvas2d &canvas,
+                                            const PhVectorTransform &places,
+                                            const Look &look) const {
+  if (_impl->material.textureResource())
+    return false; // faded
+  if (_impl->still >= _impl->wait)
+    return false;
+  const auto paintOf = [&](const PhColor &c) {
+    const PhColor &tint = look.tint;
+    PhVectorCanvas2d::Paint paint(
+        PhColor(c.r * tint.r, c.g * tint.g, c.b * tint.b, c.a * tint.a));
+    paint.opacity = look.opacity;
+    paint.blend = look.blend;
+    return paint;
+  };
+  canvas.fill(_impl->path, places, paintOf(fillColor()));
+  const PhVector2f &size = _impl->lineSize;
+  for (size_t flat = 0; flat < _impl->pieces.size(); ++flat) {
+    const PhVectorPath &path = _impl->pieces[flat].path;
+    if (path.steps.empty())
+      continue;
+    // As PhPaintMesh::line draws one.
+    PhVectorPen pen;
+    pen.width = _impl->pen.width;
+    pen.join = PhOutlines::Pen::Join::Miter;
+    pen.miterLimit = 2.0f;
+    pen.cap = flat == 1 || pen.width < 2.0f ? PhOutlines::Pen::Cap::Butt
+                                            : PhOutlines::Pen::Cap::Round;
+    canvas.stroke(
+        path,
+        PhVectorTransforms::joined(
+            {1.0f / size.x(), 0.0f, 0.0f, 1.0f / size.y(), 0.0f, 0.0f}, places),
+        pen, paintOf(lineColor()));
+  }
+  return true;
+}
+
 void PhVectorShapeLayerComponent::onUpdateContent() {
-  if (_impl->meshDirty)
-    _impl->rebuild();
   const PhVector2f size = layer() ? layer()->size() : PhVector2f{0.0f, 0.0f};
-  if (_impl->lineDirty || _impl->lineSize != size)
+  const bool isLineOld = _impl->lineDirty || _impl->lineSize != size;
+  if (_impl->pathDirty || (isLineOld && _impl->pen.width > 0.0f))
+    _impl->still = 0;
+  else if (_impl->still < _impl->wait)
+    ++_impl->still;
+  if (_impl->pathDirty)
+    _impl->rebuild();
+  if (isLineOld)
     _impl->rebuildLine(size);
 }
 

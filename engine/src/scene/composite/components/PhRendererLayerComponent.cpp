@@ -95,6 +95,22 @@ void PhRendererLayerComponent::onUpdateContent() {
     node->setSizeIfUnauthored(content);
 }
 
+bool PhRendererLayerComponent::drawPaths2d(PhVectorCanvas2d &canvas,
+                                           const PhMatrix4f &toPixels) {
+  auto *node = layer();
+  auto *shape = node ? node->getEnabledComponent<PhShapeProvider2d>() : nullptr;
+  if (!shape)
+    return false;
+  // One in the material of another component is a mesh.
+  if (auto *material = node->getEnabledComponent<PhMaterialProvider2d>();
+      dynamic_cast<const void *>(material) != dynamic_cast<const void *>(shape))
+    return false;
+  const PhMatrix4f m = toPixels * node->renderMatrix();
+  return shape->drawPaths(
+      canvas, {m(0, 0), m(1, 0), m(0, 1), m(1, 1), m(0, 3), m(1, 3)},
+      {_impl->tint, node->drawnOpacity(), _impl->blendMode});
+}
+
 void PhRendererLayerComponent::render2d(PhGpuCommandBuffer &cb,
                                         const PhMatrix4f &ortho,
                                         PhGpuTextureFormat colorFormat) {

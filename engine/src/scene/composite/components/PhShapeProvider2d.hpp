@@ -1,11 +1,14 @@
 #pragma once
 
+#include "core/PhColor.hpp"
+#include "core/PhVectorPath.hpp"
 #include "reflection/PhApi.hpp"
+#include "render/PhMaterial2d.hpp"
 
 #include <string_view>
 
-class PhMaterial2d;
 class PhShape2d;
+class PhVectorCanvas2d;
 
 /**
  * @brief A 2D component that contributes the shape (geometry) to draw
@@ -34,4 +37,18 @@ public:
     const PhMaterial2d *material = nullptr;
   };
   virtual Overlay overlay() const { return {}; }
+
+  // Takes all of it down as paths, with its own colours: a provider of its
+  // material too. `places` takes (0, 0)-(1, 1), Y up, to the canvas's pixels.
+  // False where it is no paths, and the shapes above are to be drawn.
+  struct Look {
+    PhColor tint{1.0f, 1.0f, 1.0f, 1.0f};
+    float opacity = 1.0f;
+    PhBlendMode2d blend = PhBlendMode2d::Normal;
+  };
+  virtual bool drawPaths(PhVectorCanvas2d & /*canvas*/,
+                         const PhVectorTransform & /*places*/,
+                         const Look & /*look*/) const {
+    return false;
+  }
 };

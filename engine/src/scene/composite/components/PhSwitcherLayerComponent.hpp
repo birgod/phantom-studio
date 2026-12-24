@@ -96,6 +96,7 @@ public:
   bool showsChild(const PhSceneNode &child) const override;
   bool drawsChildren() const override;
   void renderOffscreen2d(PhGpuCommandBuffer &cb) override;
+  bool draws2d() const override { return true; }
   void render2d(PhGpuCommandBuffer &cb, const PhMatrix4f &ortho,
                 PhGpuTextureFormat colorFormat) override;
 

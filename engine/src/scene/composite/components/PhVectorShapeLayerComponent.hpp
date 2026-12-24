@@ -13,9 +13,11 @@ class PhShape2d;
 class PhMaterial2d;
 
 // A drawn polygon shape (MadMapper-style surface / mask). Contributes both the
-// shape and material to the node's PhRendererLayerComponent. Hard edges use the
-// polygon mesh; fades use a generated distance-field quad so offset geometry
-// cannot fold. Editing flows through the viewport handles.
+// shape and material to the node's PhRendererLayerComponent. One with hard
+// edges is drawn as paths while its outline changes, and as a polygon mesh once
+// that stays as it is, wherever its layer goes; fades use a generated
+// distance-field quad so offset geometry cannot fold. Editing flows
+// through the viewport handles.
 //
 // With a line width there is a line along the outline too, over the fill and in
 // a colour of its own. Its measures are in pixels of the layer, so that it is
@@ -84,6 +86,8 @@ public:
   // PhShapeProvider2d / PhMaterialProvider2d.
   const PhShape2d *shape() const override;
   Overlay overlay() const override;
+  bool drawPaths(PhVectorCanvas2d &canvas, const PhVectorTransform &places,
+                 const Look &look) const override;
   PhMaterial2d *material() const override;
 
   void onUpdateContent() override;

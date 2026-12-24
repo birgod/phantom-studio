@@ -13,6 +13,7 @@
 class PhLayer;
 class PhGpuCommandBuffer;
 class PhTextSession;
+class PhVectorCanvas2d;
 struct PhLayerPointer;
 struct PhTextInput;
 enum class PhGpuTextureFormat : uint8_t;
@@ -30,6 +31,19 @@ public:
   // float one takes linear light (an HDR scene's canvas, phHoldsLinearLight).
   virtual void render2d(PhGpuCommandBuffer &cb, const PhMatrix4f &ortho,
                         PhGpuTextureFormat colorFormat) {}
+  // Whether it draws in render2d at all: one that overrides that has to say so
+  // here, or it is not asked.
+  virtual bool draws2d() const { return false; }
+
+  // What is made of paths takes them down on `canvas` instead, whose pixels
+  // `toPixels` takes the scene's places to: all such layers that lie over one
+  // another are drawn at once. False where render2d is to draw it, and then
+  // `canvas` is as it was. Where there is no canvas (what only the editor's
+  // view shows) render2d is asked all the same.
+  virtual bool drawPaths2d(PhVectorCanvas2d & /*canvas*/,
+                           const PhMatrix4f & /*toPixels*/) {
+    return false;
+  }
 
   // Editor overlays (gizmo, warp handles, guides, ...) draw on top of the scene
   // after all canvases, with the scene world→clip projection. Never part of the

@@ -24,6 +24,7 @@ public:
   void setPixelsPerUnit(float pixels);
 
   void renderOffscreen2d(PhGpuCommandBuffer &cb) override;
+  bool draws2d() const override { return true; }
   void render2d(PhGpuCommandBuffer &cb, const PhMatrix4f &ortho,
                 PhGpuTextureFormat colorFormat) override;
   void onRewind() override;

@@ -68,6 +68,7 @@ public:
 
   void onPointer(const PhLayerPointer &pointer) override;
   void onUpdateContent() override;
+  bool draws2d() const override { return true; }
   void render2d(PhGpuCommandBuffer &cb, const PhMatrix4f &ortho,
                 PhGpuTextureFormat colorFormat) override;
 
