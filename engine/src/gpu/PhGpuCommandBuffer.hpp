@@ -45,6 +45,9 @@ struct PhGpuColorTargetInfo {
   // When set, `texture` is an MSAA target that is resolved into this
   // single-sample texture at the end of the pass (store_op = RESOLVE).
   PhGpuTexture *resolveTexture = nullptr;
+  // With resolveTexture: a later pass draws on over the samples (clear off), so
+  // they stay. Otherwise they are gone once resolved.
+  bool keepSamples = false;
   // Request a fresh backing for `texture` (and `resolveTexture`) so this write
   // does not wait for an in-flight read of the previous contents. Used for a
   // sampled render target consumed across threads/frames (e.g. a canvas master

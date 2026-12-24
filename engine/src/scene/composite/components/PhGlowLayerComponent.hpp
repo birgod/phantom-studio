@@ -10,11 +10,12 @@ class PhGpuCommandBuffer;
 class PhGpuTexture;
 
 /**
- * @brief Light spilling out of the bright parts of a canvas
+ * @brief Light spilling out of the bright parts of a canvas or a layer
  *
  * On a canvas's node: whatever the canvas shows -- text, shapes, a shader
- * graph, a movie -- glows where it is bright, over the rest of the canvas. To
- * have only some of it glow, give that a canvas of its own.
+ * graph, a movie -- glows where it is bright, over the rest of the canvas. On
+ * any other layer: only that and what is in it, as one picture
+ * (PhGroupLayerComponent), over what is under it.
  *
  * It is a 3D scene's bloom (PhBloom), and works in linear light whatever the
  * canvas holds. In an SDR canvas nothing is brighter than white, which is why
@@ -36,6 +37,7 @@ public:
   void setTint(const PhColor &tint);
   PhColor tint() const;
 
+  bool drawsAsOne() const override { return true; }
   // Whether it would change anything.
   bool glows() const;
   // Puts `canvas` with its glow into `target`, both premultiplied and of one

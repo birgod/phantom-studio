@@ -188,7 +188,8 @@ bool PhGpuCommandBuffer::beginRenderPass(
     if (src.resolveTexture) {
       dst.resolve_texture =
           static_cast<SDL_GPUTexture *>(src.resolveTexture->nativeTexture());
-      dst.store_op = SDL_GPU_STOREOP_RESOLVE;
+      dst.store_op = src.keepSamples ? SDL_GPU_STOREOP_RESOLVE_AND_STORE
+                                     : SDL_GPU_STOREOP_RESOLVE;
     } else {
       dst.store_op =
           src.store ? SDL_GPU_STOREOP_STORE : SDL_GPU_STOREOP_DONT_CARE;

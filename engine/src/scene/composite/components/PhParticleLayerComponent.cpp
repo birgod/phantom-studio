@@ -55,12 +55,7 @@ void PhParticleLayerComponent::setPixelsPerUnit(float pixels) {
 bool PhParticleLayerComponent::drawSource(PhGpuCommandBuffer &cb,
                                           PhLayer &source) {
   std::vector<PhLayer *> drawn;
-  phCollectDrawLayerSubtree(&source, drawn);
-  // One hidden, for its particles to be all there is to see of it.
-  if (drawn.empty() && !source.isShown()) {
-    drawn.push_back(&source);
-    phCollectDrawLayers(&source, drawn);
-  }
+  phCollectSourceLayers(source, drawn);
   if (!_picture.ensure(static_cast<int>(std::ceil(source.size().x())),
                        static_cast<int>(std::ceil(source.size().y())),
                        /*mipmaps=*/false, PhColor(0.0f, 0.0f, 0.0f, 0.0f),
@@ -176,7 +171,7 @@ void PhParticleLayerComponent::render2d(PhGpuCommandBuffer &cb,
   // Whatever it is drawn into has a pixel for each of the canvas's.
   view.viewportHeight = 2.0f / (ortho.toEigen().row(1).head<3>().norm() *
                                 canvas.col(1).head<3>().norm());
-  view.tint.a = layer()->opacity();
+  view.tint.a = layer()->drawnOpacity();
   drawParticles(cb, view);
 }
 

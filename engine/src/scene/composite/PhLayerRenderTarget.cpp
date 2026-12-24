@@ -1,7 +1,6 @@
 #include "scene/composite/PhLayerRenderTarget.hpp"
 
 #include "PhEngine.hpp"
-#include "core/PhStepProfile.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "gpu/PhGpuDevice.hpp"
 #include "gpu/PhGpuSampler.hpp"
@@ -10,6 +9,7 @@
 #include "scene/PhScene.hpp"
 #include "scene/composite/PhLayer.hpp"
 #include "scene/composite/PhLayerComponent.hpp"
+#include "scene/composite/PhLayerPainter.hpp"
 #include "scene/composite/components/PhCanvasLayerComponent.hpp"
 
 #include <algorithm>
@@ -51,13 +51,21 @@ void collectSubtree(PhLayer *node, std::vector<PhLayer *> &out) {
       phCollectDrawLayerSubtree(node->getChild(i), out);
 }
 
-bool isOpen(const PhLayer *node) {
-  return std::ranges::any_of(node->allComponents(), [](const auto *component) {
+} // namespace
+
+bool phIsLayerOpen(const PhLayer &layer) {
+  return std::ranges::any_of(layer.allComponents(), [](const auto *component) {
     return component && component->isEnabled() && component->isOpen();
   });
 }
 
-} // namespace
+void phCollectSourceLayers(PhLayer &source, std::vector<PhLayer *> &out) {
+  phCollectDrawLayerSubtree(&source, out);
+  if (out.empty() && !source.isShown()) {
+    out.push_back(&source);
+    phCollectDrawLayers(&source, out);
+  }
+}
 
 void phCollectDrawLayerSubtree(PhLayer *node, std::vector<PhLayer *> &out) {
   if (!node || !node->isShown() ||
@@ -84,7 +92,7 @@ void phCollectDrawLayers(PhLayer *parent, std::vector<PhLayer *> &out) {
   for (size_t i = 0; i < parent->childCount(); ++i)
     phCollectDrawLayerSubtree(parent->getChild(i), out);
   std::ranges::stable_partition(
-      out, [](const PhLayer *node) { return !isOpen(node); });
+      out, [](const PhLayer *node) { return !phIsLayerOpen(*node); });
 }
 
 struct PhLayerRenderTarget::Impl {
@@ -201,38 +209,7 @@ bool PhLayerRenderTarget::render(PhGpuCommandBuffer &cb, const PhLayer &frame,
   if (!impl.texture)
     return false;
 
-  for (auto *n : nodes)
-    for (auto *comp : n->allComponents())
-      if (comp->isEnabled()) {
-        PhStepProfile::Work work(*comp, PhStepWork::Drawing);
-        comp->renderOffscreen2d(cb);
-      }
-
-  PhGpuColorTargetInfo colorTarget;
-  if (impl.msaaTexture) {
-    colorTarget.texture = impl.msaaTexture.get();
-    colorTarget.resolveTexture = impl.texture.get();
-  } else {
-    colorTarget.texture = impl.texture.get();
-  }
-  colorTarget.clearColor = impl.texture->clearColor();
-  colorTarget.clear = true;
-  colorTarget.store = true;
-  // Cycle the resolved texture: a window output reads last frame's while this
-  // renders the next one, so a fresh backing avoids stalling this write on that
-  // in-flight read (write-after-read backpressure that periodically dipped
-  // scene FPS). cycle also covers the non-MSAA case where the resolved texture
-  // is the color target itself.
-  colorTarget.cycle = true;
-  colorTarget.cycleResolveTexture = true;
-
-  if (!cb.beginRenderPass(&colorTarget, 1, nullptr))
-    return false;
-
   const int w = impl.width, h = impl.height;
-  cb.setViewport({0.0f, 0.0f, static_cast<float>(w), static_cast<float>(h)});
-  cb.setScissor({0, 0, w, h});
-
   // Frame-local ortho: maps positions in the frame node's space to texture
   // NDC. The frame's origin sits at its pivot, so its rect is x in
   // [-pivot.x*w, (1-pivot.x)*w], y in [-pivot.y*h, (1-pivot.y)*h] (y up).
@@ -248,14 +225,11 @@ bool PhLayerRenderTarget::render(PhGpuCommandBuffer &cb, const PhLayer &frame,
   local(1, 3) = 2.0f * piv.y() - 1.0f;
   const PhMatrix4f ortho = local * frame.worldMatrix().inverse();
 
-  for (auto *n : nodes)
-    for (auto *comp : n->allComponents())
-      if (comp->isEnabled()) {
-        PhStepProfile::Work work(*comp, PhStepWork::Drawing);
-        comp->render2d(cb, ortho, impl.format);
-      }
-
-  cb.endRenderPass();
+  if (!PhLayerPainter::draw(cb,
+                            {impl.texture.get(), impl.msaaTexture.get(),
+                             impl.texture->clearColor()},
+                            ortho, nodes))
+    return false;
 
   if (impl.mipmaps)
     cb.generateMipmaps(*impl.texture);

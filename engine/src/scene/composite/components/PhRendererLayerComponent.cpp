@@ -113,7 +113,7 @@ void PhRendererLayerComponent::render2d(PhGpuCommandBuffer &cb,
   draw.mvp = ortho * node->renderMatrix();
   draw.blend = _impl->blendMode;
   draw.tint = _impl->tint;
-  draw.opacity = node->opacity();
+  draw.opacity = node->drawnOpacity();
   draw.colorFormat = colorFormat;
   _impl->overlayRenderer.draw(cb, draw);
 }
@@ -179,7 +179,7 @@ void PhRendererLayerComponent::Impl::drawContent(
   }
   draw.blend = blendMode;
   draw.tint = tint;
-  draw.opacity = node.opacity();
+  draw.opacity = node.drawnOpacity();
   draw.colorFormat = colorFormat;
   renderer.draw(cb, draw);
 }

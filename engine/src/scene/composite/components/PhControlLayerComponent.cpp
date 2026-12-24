@@ -181,8 +181,8 @@ void PhControlLayerComponent::render2d(PhGpuCommandBuffer &cb,
   place(1, 1) = -1.0f;
   place(0, 3) = -node->pivot().x() * _impl->size.x();
   place(1, 3) = (1.0f - node->pivot().y()) * _impl->size.y();
-  _impl->painter.draw(cb, ortho * node->worldMatrix() * place, node->opacity(),
-                      colorFormat);
+  _impl->painter.draw(cb, ortho * node->worldMatrix() * place,
+                      node->drawnOpacity(), colorFormat);
 }
 
 float PhControlLayerComponent::letters(const PhVector2f &size) const {

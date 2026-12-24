@@ -220,6 +220,14 @@ void PhLayer::setOpacity(float v) {
   _impl->opacity = v;
   notifyPropertyChanged("opacity");
 }
+bool PhLayer::isDrawnAsOne() const {
+  return std::ranges::any_of(allComponents(), [](const auto *component) {
+    return component && component->isEnabled() && component->drawsAsOne();
+  });
+}
+float PhLayer::drawnOpacity() const {
+  return isDrawnAsOne() ? 1.0f : _impl->opacity;
+}
 PhMatrix4f PhLayer::worldMatrix() const {
   float rad = deg2rad(_impl->rotation);
   Eigen::Affine3f local =

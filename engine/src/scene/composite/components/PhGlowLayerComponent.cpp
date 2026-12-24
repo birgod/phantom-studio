@@ -87,12 +87,10 @@ PH_REGISTRATION {
       .module("SceneComposite")
       .constructor<>()
       .base<PhLayerComponent>()
-      .typeMeta(PhMeta::RequiresComponents, "CanvasLayerComponent")
       .typeMeta(PhMeta::Unique)
       .typeMeta(PhMeta::Description,
-                "Light spilling out of the bright parts of this canvas. To "
-                "have only some layers glow, put them on a canvas of their "
-                "own.")
+                "Light spilling out of the bright parts of this canvas, or of "
+                "this layer and all the layers in it.")
       .property("intensity", &PhGlowLayerComponent::intensity,
                 &PhGlowLayerComponent::setIntensity)
       .meta(PhMeta::Min, 0)

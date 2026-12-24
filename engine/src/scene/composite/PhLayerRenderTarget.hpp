@@ -47,8 +47,9 @@ public:
   void reset();
 
   // Draw `nodes`, back to front, in `frame`'s space, over the colour given to
-  // ensure(). Runs the nodes' renderOffscreen2d first: a pass cannot be opened
-  // inside this one.
+  // ensure(): each on its own, and a group (PhLayer::isDrawnAsOne) as one
+  // picture. Runs the nodes' renderOffscreen2d first: a pass cannot be opened
+  // inside another.
   bool render(PhGpuCommandBuffer &cb, const PhLayer &frame,
               const std::vector<PhLayer *> &nodes);
 
@@ -76,6 +77,13 @@ PH_API void phCollectDrawLayers(PhLayer *parent, std::vector<PhLayer *> &out);
 // The same, starting with `node` itself.
 PH_API void phCollectDrawLayerSubtree(PhLayer *node,
                                       std::vector<PhLayer *> &out);
+
+// What a picture of `source` is made of, for another to work with. One that is
+// hidden is drawn too: that is all there is to see of it.
+PH_API void phCollectSourceLayers(PhLayer &source, std::vector<PhLayer *> &out);
+
+// Whether a component of it is open (PhLayerComponent::isOpen).
+PH_API bool phIsLayerOpen(const PhLayer &layer);
 
 // What only the editor's view draws, under `root`: each shown EditorOnly node
 // with its content, in tree order. Never drawn into a canvas -- and so never

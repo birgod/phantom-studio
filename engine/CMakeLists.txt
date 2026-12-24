@@ -135,6 +135,8 @@ ph_compile_shaders(PhEngineShaders
         "particle_textured_soft.frag|particle.frag.hlsl|PH_PARTICLE_TEXTURED PH_PARTICLE_SOFT"
         "particle_trail.vert|particle_band.vert.hlsl|PH_BAND_TRAIL"
         "particle_ribbon.vert|particle_band.vert.hlsl|"
+        "picture_mix.frag|picture_mix.frag.hlsl|"
+        "picture_blend.frag|picture_mix.frag.hlsl|PH_PICTURE_BLEND"
         "sort_blocks.comp|sort.comp.hlsl|PH_SORT_BLOCKS"
         "sort_fold.comp|sort.comp.hlsl|PH_SORT_FOLD"
         "sort_halve.comp|sort.comp.hlsl|PH_SORT_HALVE"

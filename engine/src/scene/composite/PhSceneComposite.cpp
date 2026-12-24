@@ -607,6 +607,10 @@ std::shared_ptr<const PhPanelPicture> panelPicture(PhLayer &canvas) {
     one.layerId = layer->id();
     one.size = layer->size();
     one.opacity = layer->opacity();
+    for (const PhLayer *in = layer->parent(); in && in != &canvas;
+         in = in->parent())
+      if (in->isDrawnAsOne())
+        one.opacity *= in->opacity();
     one.takesPointer = control->takesPointer();
     for (auto &place : control->textPlaces())
       one.places.push_back(

@@ -102,6 +102,12 @@ public:
   void setPivot(const PhVector2f &pivot);
   float opacity() const; // 0-1
   void setOpacity(float opacity);
+  // Whether it is one picture with all in it, by a component of it: a group, a
+  // blur (PhLayerComponent::drawsAsOne).
+  bool isDrawnAsOne() const;
+  // What its components draw themselves with: the opacity, or 1 where that
+  // fades the one picture they are in.
+  float drawnOpacity() const;
 
   // World frame (parent chain * local TRS), excluding this node's size/pivot.
   // This is the coordinate frame children attach to.

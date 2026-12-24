@@ -50,6 +50,10 @@ public:
   // descending (a canvas does the same for a canvas inside it).
   virtual bool drawsChildren() const { return false; }
 
+  // Whether it makes one picture of its node and all in it, which is faded,
+  // blended and worked on as a whole (PhLayer::isDrawnAsOne).
+  virtual bool drawsAsOne() const { return false; }
+
   // Draw what has to exist before the pass that shows it. Called for the
   // components of every node about to be drawn, before that pass opens -- a
   // render pass cannot be opened inside another.

@@ -5,13 +5,16 @@
 #include "gpu/PhGpuDevice.hpp"
 #include "gpu/PhGpuServer.hpp"
 #include "gpu/PhGpuTexture.hpp"
+#include "render/PhPictureMix.hpp"
 #include "scene/composite/PhLayer.hpp"
 #include "scene/composite/PhLayerRenderTarget.hpp"
+#include "scene/composite/components/PhBlurLayerComponent.hpp"
 #include "scene/composite/components/PhCanvasEffectLayerComponent.hpp"
 #include "scene/composite/components/PhGlowLayerComponent.hpp"
 
 #include <array>
 #include <utility>
+#include <vector>
 
 struct PhCanvasFinish::Impl {
   // The canvas as its layers draw it.
@@ -63,11 +66,21 @@ bool PhCanvasFinish::render(PhGpuCommandBuffer &cb, const PhLayer &canvas,
                             const std::vector<PhLayer *> &nodes,
                             const PhColor &background,
                             PhLayerRenderTarget &target) {
-  std::vector<PhCanvasEffectLayerComponent *> effects;
-  for (auto *component : canvas.allComponents())
-    if (auto *effect = dynamic_cast<PhCanvasEffectLayerComponent *>(component);
-        effect && effect->isEnabled())
-      effects.push_back(effect);
+  // One of the two.
+  struct Work {
+    PhCanvasEffectLayerComponent *effect = nullptr;
+    const PhBlurLayerComponent *blur = nullptr;
+  };
+  std::vector<Work> effects;
+  for (auto *component : canvas.allComponents()) {
+    if (!component || !component->isEnabled())
+      continue;
+    if (auto *effect = dynamic_cast<PhCanvasEffectLayerComponent *>(component))
+      effects.push_back({.effect = effect});
+    else if (auto *blur = dynamic_cast<PhBlurLayerComponent *>(component);
+             blur && blur->radius() > 0.0f)
+      effects.push_back({.blur = blur});
+  }
   auto *glow = canvas.getEnabledComponent<PhGlowLayerComponent>();
   if (glow && !glow->glows())
     glow = nullptr;
@@ -97,7 +110,11 @@ bool PhCanvasFinish::render(PhGpuCommandBuffer &cb, const PhLayer &canvas,
             : _impl->ensureBetween(picture == _impl->between[0].get() ? 1 : 0,
                                    *whole, under);
     // One that cannot draw is left out.
-    if (into && effects[i]->render(cb, *picture, *into, into == whole))
+    if (!into)
+      continue;
+    const auto &[effect, blur] = effects[i];
+    if (effect ? effect->render(cb, *picture, *into, into == whole)
+               : PhPictureMix::blur(cb, *picture, *into, blur->sigma()))
       picture = into;
   }
 
