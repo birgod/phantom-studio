@@ -596,11 +596,8 @@ public class Deferred : PhComponent3d
 
   const auto started = std::chrono::steady_clock::now();
   const bool readyImmediately = domain->prepareBuild(false);
-  const auto elapsed = std::chrono::steady_clock::now() - started;
-
+  const auto returned = std::chrono::steady_clock::now();
   EXPECT_FALSE(readyImmediately);
-  EXPECT_LT(std::chrono::duration_cast<std::chrono::milliseconds>(elapsed),
-            std::chrono::milliseconds(200));
 
   // Generous, because this waits on a real compiler: what is being tested is
   // that the call above returned without waiting, not how fast MSBuild is on
@@ -609,6 +606,13 @@ public class Deferred : PhComponent3d
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
 
   ASSERT_TRUE(domain->prepareBuild(false));
+  // Next to the build itself, which a busy machine slows down as well: had the
+  // call waited for it, nothing would have been left to wait for.
+  const auto milliseconds = [](auto time) {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(time);
+  };
+  EXPECT_LT(milliseconds(returned - started),
+            milliseconds(std::chrono::steady_clock::now() - returned));
   const auto classes = domain->classesOf("scripts/Deferred");
   ASSERT_EQ(classes.size(), 1u);
   EXPECT_EQ(classes.front().name, "Deferred");
