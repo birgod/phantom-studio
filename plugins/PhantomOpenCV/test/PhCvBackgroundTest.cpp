@@ -112,7 +112,7 @@ TEST(PhCvBackgroundNode, NothingIsNewWhileItLearns) {
   camera.node.setLearnTime(0.15f);
   const auto began = std::chrono::steady_clock::now();
   int pictures = 0;
-  while (!camera.ready()) {
+  do {
     // Someone walks through meanwhile.
     const auto mask = camera.see({{(pictures * 12) % 130, 30, 20, 50}});
     ASSERT_TRUE(mask);
@@ -121,7 +121,7 @@ TEST(PhCvBackgroundNode, NothingIsNewWhileItLearns) {
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
     ASSERT_LT(std::chrono::steady_clock::now() - began,
               std::chrono::seconds(10));
-  }
+  } while (!camera.ready()); // nothing is said of it before a picture
   EXPECT_GE(std::chrono::steady_clock::now() - began,
             std::chrono::milliseconds(150));
 }
