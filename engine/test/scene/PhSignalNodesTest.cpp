@@ -2216,6 +2216,81 @@ TEST_F(PhSignalPlayingTest, WhatIsRecordedIsWhatWasHeard) {
   std::filesystem::remove_all(folder);
 }
 
+// What came before `start` is in it, and `capture` needs no start at all.
+TEST_F(PhSignalPlayingTest, WhatCameBeforeIsRecordedAsWell) {
+  auto *tone = add<PhSignalPhasorNode>();
+  tone->setFrequency(static_cast<float>(rate) / 1000.0f);
+  auto *recorder = add<PhSignalRecorderNode>();
+  auto clip = std::make_shared<PhAudioClipResource>();
+  recorder->setClip(clip);
+  recorder->setBefore(0.1);
+  const size_t before = static_cast<size_t>(rate) / 10;
+  wire(tone, "out", recorder, "in");
+  run();
+  uint64_t pulses = 0;
+  const auto pulse = [&](const char *name) {
+    recorder->findInput(name)->setValue(++pulses);
+    scene.update(0.01);
+  };
+  // In one piece, however long it is.
+  const auto frames = [&]() -> size_t {
+    const auto made = clip->clip();
+    if (!made)
+      return 0;
+    const auto &samples = *made->samples();
+    for (size_t f = 1; f < static_cast<size_t>(made->frameCount()); ++f) {
+      const float step = samples[f * 2] - samples[(f - 1) * 2];
+      EXPECT_NEAR(step - std::floor(step), 0.001f, 1e-4f) << "a gap at " << f;
+      if (HasFailure())
+        break;
+    }
+    return static_cast<size_t>(made->frameCount());
+  };
+  // Less than that has been heard yet.
+  step(1000);
+  scene.update(0.01);
+  pulse("capture");
+  EXPECT_EQ(frames(), 1000u);
+  EXPECT_FALSE(recorder->isRecording());
+  EXPECT_EQ(recorder->findOutput("done")->revision(), 1u);
+
+  // Far longer than is held at once, so it goes round.
+  for (int i = 0; i < 600; ++i) {
+    step(512);
+    scene.update(0.01);
+  }
+  pulse("start");
+  EXPECT_TRUE(recorder->isRecording());
+  for (int i = 0; i < 10; ++i) {
+    step(500);
+    scene.update(0.01);
+  }
+  pulse("stop");
+  EXPECT_EQ(frames(), before + 5000);
+
+  // It goes on being kept while it was recorded, and after.
+  pulse("capture");
+  EXPECT_EQ(frames(), before);
+  EXPECT_EQ(recorder->findOutput("done")->revision(), 3u);
+
+  // The duration counts from the start.
+  recorder->setDuration(0.05);
+  pulse("start");
+  for (int i = 0; i < 10; ++i) {
+    step(500);
+    scene.update(0.01);
+  }
+  EXPECT_FALSE(recorder->isRecording());
+  EXPECT_EQ(frames(), before + static_cast<size_t>(rate) / 20);
+
+  // With nothing kept there is nothing to capture.
+  recorder->setBefore(0.0);
+  scene.update(0.01);
+  step(500);
+  pulse("capture");
+  EXPECT_EQ(recorder->findOutput("failed")->revision(), 1u);
+}
+
 // --- A loop -----------------------------------------------------------------
 
 TEST_F(PhSignalPlayingTest, ALoopIsRecordedPlayedAndRecordedOver) {

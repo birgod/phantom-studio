@@ -13,6 +13,7 @@
 #include "resource/device/PhSensorRecorderResource.hpp"
 #include "resource/device/PhSensorSourceResource.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -820,4 +821,143 @@ TEST(PhSensorRecordingAssets, TouchesGoRoundAndAreLetGoOfEachTime) {
   })) << playback.status().message;
   EXPECT_TRUE(touches->latest()->objects.empty());
   playback.disable();
+}
+
+// Nobody recorded, and the last of it is there.
+TEST(PhSensorRecordingAssets, WhatCameJustBeforeIsCaptured) {
+  auto device = std::make_shared<FakeScanner>();
+  const std::string path = "user://captured.mcap";
+  PhSensorRecorderResource recorder;
+  recorder.setPath(path);
+  recorder.capture();
+  EXPECT_NE(recorder.status().message.find("Nothing"), std::string::npos)
+      << recorder.status().message;
+  recorder.setDevice(PhRef<PhSensorSourceResource>(device));
+  EXPECT_FALSE(device->isEnabled());
+  recorder.setKeeps(0.5);
+  EXPECT_TRUE(device->isEnabled());
+  ASSERT_TRUE(waitFor([&] {
+    return recorder.status().message.find("Remembering") != std::string::npos;
+  })) << recorder.status().message;
+
+  // Each half its length before the next, for longer than it is kept.
+  std::vector<int64_t> times;
+  for (int i = 0; i < 40; ++i) {
+    device->scan->publish(scanNumbered(i));
+    times.push_back(device->scan->latest()->stamp.hostTimeNs);
+    std::this_thread::sleep_for(std::chrono::milliseconds(25));
+  }
+  const int64_t before = PhHostClock::now();
+  recorder.capture();
+  const int64_t after = PhHostClock::now();
+  EXPECT_FALSE(recorder.isRecording());
+  ASSERT_TRUE(waitFor([&] { return !recorder.lastTake().empty(); }))
+      << recorder.status().message;
+  EXPECT_NE(recorder.status().message.find("Wrote captured.mcap"),
+            std::string::npos)
+      << recorder.status().message;
+
+  const auto count = [&](int64_t now) {
+    return static_cast<uint64_t>(std::ranges::count_if(
+        times, [&](int64_t time) { return time >= now - 500'000'000; }));
+  };
+  PhSensorRecordingReader reader;
+  std::string error;
+  ASSERT_TRUE(reader.open(PhFilePath::resolve(path), error)) << error;
+  ASSERT_EQ(reader.sensors().size(), 1u);
+  EXPECT_LE(reader.sensors()[0].messages, count(before));
+  EXPECT_GE(reader.sensors()[0].messages, count(after));
+  EXPECT_LT(reader.sensors()[0].messages, 40u);
+  // The last is the last there was.
+  const auto codec = phSensorRecordingCodec("LaserScan");
+  PhLaserScanSensor played("Scan");
+  ASSERT_TRUE(reader.read(
+      0, [&](size_t, int64_t, uint64_t, std::span<const std::byte> data) {
+        EXPECT_TRUE(codec->play(played, data, 0));
+        return true;
+      }));
+  EXPECT_EQ(played.latest()->ranges, scanNumbered(39).ranges);
+
+  // Beside a recording it is a file of its own.
+  recorder.startRecording();
+  recorder.capture();
+  ASSERT_TRUE(waitFor([&] {
+    return recorder.lastTake().find("recordings/") != std::string::npos;
+  })) << recorder.lastTake();
+  const auto beside = PhFilePath::resolve(recorder.lastTake());
+  EXPECT_TRUE(std::filesystem::exists(beside));
+  EXPECT_TRUE(recorder.isRecording());
+  recorder.stopRecording();
+  std::filesystem::remove(beside);
+
+  // It is let go of when nothing is to be remembered.
+  EXPECT_TRUE(device->isEnabled());
+  recorder.setKeeps(0.0);
+  EXPECT_FALSE(device->isEnabled());
+}
+
+TEST(PhSensorRecording, WhatIsRememberedHasItsLimits) {
+  PhLaserScanSensor sensor("Scan", 8);
+  PhSensorRecordingMemory memory;
+  memory.setLimits(60.0, 20'000); // some three kilobytes each
+  EXPECT_FALSE(memory.take());
+  ASSERT_TRUE(memory.record(sensor));
+  EXPECT_FALSE(memory.record(PhCameraSensor("Color")));
+  for (int i = 0; i < 4; ++i)
+    sensor.publish(scanNumbered(i));
+  memory.record(sensor);
+  EXPECT_EQ(memory.counts().messages, 4u);
+  EXPECT_FALSE(memory.counts().isCut);
+  for (int i = 4; i < 40; ++i) {
+    sensor.publish(scanNumbered(i));
+    memory.record(sensor);
+  }
+  const auto counts = memory.counts();
+  EXPECT_LT(counts.messages, 8u);
+  EXPECT_GT(counts.messages, 3u);
+  EXPECT_LE(counts.bytes, 20'000u);
+  EXPECT_TRUE(counts.isCut);
+  // A take goes on being what it was.
+  const auto take = memory.take();
+  ASSERT_TRUE(take);
+  memory.clear();
+  EXPECT_EQ(memory.counts().messages, 0u);
+  EXPECT_EQ(take->counts().messages, counts.messages);
+  std::string error;
+  EXPECT_TRUE(take->write(testFile("limits.mcap"), "", "", error)) << error;
+}
+
+// Someone stands still for longer than is remembered: they are there from the
+// beginning all the same.
+TEST(PhSensorRecording, WhoIsThereAsWhatIsRememberedBeginsIsInIt) {
+  FakeTouches device;
+  PhSensorRecordingMemory memory;
+  memory.setLimits(0.05, 1 << 20);
+  memory.record(*device.touches);
+  device.at({{7, 0.25f}});
+  memory.record(*device.touches);
+  std::this_thread::sleep_for(std::chrono::milliseconds(120));
+  memory.record(*device.touches);
+  EXPECT_EQ(memory.counts().messages, 0u);
+  const auto take = memory.take();
+  ASSERT_TRUE(take);
+  const auto file = testFile("standing.mcap");
+  std::string error;
+  ASSERT_TRUE(take->write(file, "", "", error)) << error;
+
+  PhSensorRecordingReader reader;
+  ASSERT_TRUE(reader.open(file, error)) << error;
+  ASSERT_EQ(reader.sensors().size(), 1u);
+  EXPECT_EQ(reader.sensors()[0].messages, 1u);
+  EXPECT_NEAR(static_cast<double>(reader.endNs() - reader.startNs()), 5e7, 1e7);
+  const auto codec = phSensorRecordingCodec(PhObjectFrame::kKind);
+  PhObjectSensor played("Touches");
+  ASSERT_TRUE(reader.read(
+      0, [&](size_t, int64_t, uint64_t, std::span<const std::byte> data) {
+        EXPECT_TRUE(codec->play(played, data, 0));
+        return true;
+      }));
+  ASSERT_TRUE(played.latest());
+  ASSERT_EQ(played.latest()->objects.size(), 1u);
+  EXPECT_NEAR(played.latest()->objects[0].position.x(), 0.25f, 1e-5f);
 }

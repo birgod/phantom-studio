@@ -880,6 +880,85 @@ TEST(PhMusicNodesTest, WhatIsPlayedIsRecorded) {
   std::filesystem::remove_all(folder);
 }
 
+// Nobody started it, and it is there: from the beginning of the bar, back to
+// where nothing was heard for long.
+TEST(PhMusicNodesTest, WhatWasPlayedJustBeforeIsCaptured) {
+  const auto folder =
+      std::filesystem::temp_directory_path() / "ph-note-capture";
+  std::filesystem::remove_all(folder);
+  Patch patch;
+  auto *source = patch.add<Player>();
+  auto *recorder = patch.add<PhNoteRecorderNode>();
+  patch.wire(source, "notes", recorder, "notes");
+  recorder->setPath(PhFilePath::toUtf8(folder / "take-{}.mid"));
+  const int64_t quarter = Patch::kSixteenth * 4;
+  const int64_t bar = quarter * 4;
+  // Long before; the pedal it leaves down holds on.
+  source->on(quarter, 1, 48, 1.0f);
+  source->add(quarter, Type::Control, 0, 64, 1.0f);
+  source->off(quarter * 2, 1, 48);
+  // The second beat of the bar 15, thirty seconds on (120 to the minute).
+  const int64_t begins = bar * 15;
+  source->on(begins + quarter, 2, 60, 1.0f);
+  source->off(begins + quarter * 2, 2, 60);
+  source->on(begins + quarter * 6, 3, 64, 1.0f); // held as it is captured
+
+  recorder->startNode();
+  const auto play = [&](int64_t frames) {
+    for (; frames > 0; frames -= 4096) {
+      patch.play(std::min<int64_t>(frames, 4096));
+      recorder->process();
+    }
+  };
+  int pulses = 0;
+  const auto capture = [&] {
+    recorder->findInput("capture")->setValue(PhVariant(++pulses));
+    recorder->process();
+    PhFile file(recorder->findOutput("file")->value().toString());
+    return file.open(PhFile::ReadOnly) ? phReadMidiFile(file.readAllBytes())
+                                       : std::nullopt;
+  };
+  recorder->process();
+  capture();
+  EXPECT_EQ(recorder->findOutput("failed")->revision(), 1u); // nothing yet
+
+  play(begins + bar * 2);
+  EXPECT_FALSE(recorder->isRecording());
+  const auto clip = capture();
+  ASSERT_TRUE(clip);
+  EXPECT_FALSE(recorder->isRecording());
+  EXPECT_EQ(recorder->findOutput("done")->revision(), 1u);
+  EXPECT_EQ(recorder->findOutput("count")->value().toReal(), 2.0);
+  ASSERT_EQ(clip->notes.size(), 2u);
+  EXPECT_EQ(clip->notes[0].number, 60);
+  EXPECT_NEAR(clip->notes[0].quarter, 1.0, 2e-3);
+  EXPECT_NEAR(clip->notes[0].length, 1.0, 2e-3);
+  EXPECT_NEAR(clip->notes[1].quarter, 6.0, 2e-3);
+  EXPECT_NEAR(clip->notes[1].length, 2.0, 2e-3);
+  EXPECT_NEAR(clip->length, 8.0, 2e-3);
+  ASSERT_EQ(clip->changes.size(), 1u);
+  EXPECT_EQ(clip->changes[0].number, 64);
+  EXPECT_NEAR(clip->changes[0].quarter, 0.0, 1e-9);
+
+  // What is held is heard: no matter how long, it goes back over it.
+  play(bar * 15);
+  const auto held = capture();
+  ASSERT_TRUE(held);
+  ASSERT_EQ(held->notes.size(), 2u);
+  EXPECT_NEAR(held->notes[1].length, 62.0, 2e-3);
+
+  // A recording is none the wiser, and has its own.
+  recorder->findInput("start")->setValue(PhVariant(1));
+  recorder->process();
+  play(quarter);
+  recorder->setKeeps(0.0);
+  capture();
+  EXPECT_EQ(recorder->findOutput("failed")->revision(), 2u);
+  EXPECT_TRUE(recorder->isRecording());
+  recorder->stopNode();
+  std::filesystem::remove_all(folder);
+}
+
 // --- Nodes that play --------------------------------------------------------
 
 TEST(PhMusicNodesTest, AMetronomeIsOnTheSampleAndKnowsTheBar) {

@@ -1708,6 +1708,7 @@ type Graph.NoteLengthNode : GraphNode
 type Graph.NoteRecorderNode : GraphNode
   constructor()
   property isRecording: bool [readonly]
+  property keeps: double [s]
   property path: string
 type Graph.NotesToChordNode : GraphNode
   constructor()
@@ -2313,6 +2314,7 @@ type Graph.SignalRearrangeNode : GraphNode
   property pieces: int
 type Graph.SignalRecorderNode : GraphNode
   constructor()
+  property before: double [s]
   property channels: int
   property clip: Ref<AudioClipResource>
   property duration: double [s]
@@ -4757,9 +4759,12 @@ type Resource.SensorPlaybackResource : ProcessorResource
   property repeat: bool
 type Resource.SensorRecorderResource : Resource
   constructor()
+  method capture() -> void
   method startRecording() -> void
   method stopRecording() -> void
   property device: Ref<SensorSourceResource>
+  property keeps: double [s]
+  property keepsAtMost: double [MB]
   property lastTake: string [readonly] [transient]
   property path: string
   property recording: bool [transient]
@@ -9072,6 +9077,7 @@ node NoteLengthNode
   input notes: events
   output out: events
 node NoteRecorderNode
+  input capture: exec
   input notes: events
   input start: exec
   input stop: exec
@@ -9763,6 +9769,7 @@ node SignalRearrangeNode
   input ramp: signal
   output out: signal
 node SignalRecorderNode
+  input capture: exec
   input in: signal
   input start: exec
   input stop: exec

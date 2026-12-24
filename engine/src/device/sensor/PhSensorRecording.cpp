@@ -17,6 +17,7 @@
 #include <charconv>
 #include <chrono>
 #include <cmath>
+#include <deque>
 #include <format>
 #include <fstream>
 #include <limits>
@@ -508,6 +509,7 @@ public:
     return phSensorOpticalToScene();
   }
 
+  bool holds() const override { return true; }
   std::optional<PhRecordedSample> standing(const PhSensor &sensor,
                                            const std::string &frameId,
                                            int64_t timeNs) const override {
@@ -735,25 +737,165 @@ std::vector<std::string> phSensorRecordingKinds() {
 
 // ── Writer ─────────────────────────────────────────────────────────────────
 
-struct PhSensorRecordingWriter::Impl {
+namespace {
+
+// What a sensor is written as.
+struct SensorTopic {
+  std::string kind;
+  std::string name;
+  PhMatrix4f toDevice = PhMatrix4f::Identity();
+  std::shared_ptr<const PhSensorRecordingCodec> codec;
+
+  std::string key() const { return kind + "/" + name; }
+  std::string frameId() const { return topicOf(name).substr(1); }
+};
+
+// A file, and what is in it so far.
+class RecordingFile {
+public:
   struct Channel {
-    std::shared_ptr<const PhSensorRecordingCodec> codec;
     mcap::ChannelId id = 0;
-    const PhSensor *sensor = nullptr;
-    uint64_t seen = 0;
     uint32_t sequence = 0;
   };
 
-  std::ofstream out;
-  mcap::McapWriter writer;
+  bool open(const std::filesystem::path &file, const std::string &deviceType,
+            const std::string &deviceName, std::string &error) {
+    std::error_code ignored;
+    if (file.has_parent_path())
+      std::filesystem::create_directories(file.parent_path(), ignored);
+    _out.open(file, std::ios::binary | std::ios::trunc);
+    if (!_out) {
+      error = std::format("Could not write {}.", PhFilePath::toUtf8(file));
+      return false;
+    }
+    mcap::McapWriterOptions options("ros2");
+    options.library = "Phantom Studio";
+    options.compression = mcap::Compression::Zstd;
+    options.compressionLevel = mcap::CompressionLevel::Fast;
+    _writer.open(_out, options);
+    // Said for whoever looks at the file; nothing here reads it back.
+    (void)_writer.write(mcap::Metadata{
+        "phantom", {{"deviceType", deviceType}, {"deviceName", deviceName}}});
+    _deviceType = deviceType;
+    _schemas.clear();
+    _topics.clear();
+    _counts = {};
+    return true;
+  }
+
+  Channel add(const SensorTopic &sensor) {
+    auto schema = _schemas.find(sensor.kind);
+    if (schema == _schemas.end()) {
+      mcap::Schema record(sensor.codec->schemaName(), "ros2msg",
+                          sensor.codec->schemaText());
+      _writer.addSchema(record);
+      schema = _schemas.emplace(sensor.kind, record.id).first;
+    }
+    std::string topic = topicOf(sensor.name);
+    if (_topics.contains(topic))
+      topic += "_" + topicOf(sensor.kind).substr(1);
+    _topics.insert(topic);
+    mcap::Channel channel(topic, "cdr", schema->second,
+                          {{kKindKey, sensor.kind},
+                           {kSensorKey, sensor.name},
+                           {kToDeviceKey, matrixText(sensor.toDevice)},
+                           {kDeviceKey, _deviceType}});
+    _writer.addChannel(channel);
+    return {channel.id, 0};
+  }
+
+  void write(Channel &channel, const PhRecordedSample &sample, int64_t timeNs) {
+    mcap::Message message;
+    message.channelId = channel.id;
+    message.sequence = ++channel.sequence;
+    message.logTime =
+        static_cast<mcap::Timestamp>(std::max<int64_t>(timeNs, 0));
+    message.publishTime = message.logTime;
+    message.dataSize = sample.data.size();
+    message.data = sample.data.data();
+    const auto status = _writer.write(message);
+    if (!status.ok()) {
+      PH_LOG_WARN("Sensor recording: {}", status.message);
+      return;
+    }
+    if (!_counts.messages)
+      _counts.firstNs = timeNs;
+    _counts.lastNs = std::max(_counts.lastNs, timeNs);
+    ++_counts.messages;
+  }
+
+  // The take lasts until `end`, or to its last message when that is later.
+  // False when the disk did not take it all.
+  bool close(int64_t end) {
+    if (end > _counts.lastNs) {
+      _counts.lastNs = end;
+      const auto status = _writer.write(
+          mcap::Metadata{kTakeRecord, {{kEndKey, std::to_string(end)}}});
+      if (!status.ok())
+        PH_LOG_WARN("Sensor recording: {}", status.message);
+    }
+    _writer.close();
+    measure();
+    _out.flush();
+    const bool isWhole = _out.good();
+    _out.close();
+    return isWhole;
+  }
+
+  void measure() {
+    if (const auto at = _out.tellp(); at > 0)
+      _counts.written = static_cast<uint64_t>(at);
+  }
+  PhSensorRecordingWriter::Counts &counts() { return _counts; }
+
+private:
+  std::ofstream _out;
+  mcap::McapWriter _writer;
+  std::string _deviceType;
+  std::map<std::string, mcap::SchemaId> _schemas;
+  std::set<std::string> _topics;
+  PhSensorRecordingWriter::Counts _counts;
+};
+
+// What of a sensor was taken already.
+struct SensorPlace {
+  const PhSensor *sensor = nullptr;
+  uint64_t seen = 0;
+
+  // From now on: what it kept from before is not taken.
+  explicit SensorPlace(const PhSensor &of)
+      : sensor(&of), seen(of.frameCount()) {}
+  void find(const PhSensor &now) {
+    if (sensor == &now && now.frameCount() >= seen)
+      return;
+    // The device made it anew: its count starts again.
+    sensor = &now;
+    seen = 0;
+  }
+};
+
+std::optional<SensorTopic> topicFor(const PhSensor &sensor) {
+  auto codec = phSensorRecordingCodec(sensor.kind());
+  if (!codec)
+    return std::nullopt;
+  return SensorTopic{sensor.kind(), sensor.name(), sensor.toDevice(),
+                     std::move(codec)};
+}
+
+} // namespace
+
+struct PhSensorRecordingWriter::Impl {
+  struct Channel {
+    SensorTopic topic;
+    SensorPlace place;
+    RecordingFile::Channel channel;
+  };
+
+  RecordingFile file;
   bool open = false;
-  std::string deviceType;
   int64_t epochOffset = 0;
-  std::map<std::string, mcap::SchemaId> schemas;
   std::map<std::string, Channel> channels;
-  std::set<std::string> topics;
   std::vector<PhRecordedSample> samples;
-  Counts counts;
   int64_t end = 0; // since the epoch; 0 for its last message
 };
 
@@ -767,28 +909,10 @@ bool PhSensorRecordingWriter::open(const std::filesystem::path &file,
                                    const std::string &deviceName,
                                    std::string &error) {
   close();
-  std::error_code ignored;
-  if (file.has_parent_path())
-    std::filesystem::create_directories(file.parent_path(), ignored);
-  _impl->out.open(file, std::ios::binary | std::ios::trunc);
-  if (!_impl->out) {
-    error = std::format("Could not write {}.", PhFilePath::toUtf8(file));
+  if (!_impl->file.open(file, deviceType, deviceName, error))
     return false;
-  }
-  mcap::McapWriterOptions options("ros2");
-  options.library = "Phantom Studio";
-  options.compression = mcap::Compression::Zstd;
-  options.compressionLevel = mcap::CompressionLevel::Fast;
-  _impl->writer.open(_impl->out, options);
-  // Said for whoever looks at the file; nothing here reads it back.
-  (void)_impl->writer.write(mcap::Metadata{
-      "phantom", {{"deviceType", deviceType}, {"deviceName", deviceName}}});
-  _impl->deviceType = deviceType;
   _impl->epochOffset = epochNow() - PhHostClock::now();
-  _impl->schemas.clear();
   _impl->channels.clear();
-  _impl->topics.clear();
-  _impl->counts = {};
   _impl->end = 0;
   _impl->open = true;
   return true;
@@ -803,99 +927,230 @@ bool PhSensorRecordingWriter::record(const PhSensor &sensor) {
   const std::string key = sensor.kind() + "/" + sensor.name();
   auto found = _impl->channels.find(key);
   if (found == _impl->channels.end()) {
-    auto codec = phSensorRecordingCodec(sensor.kind());
-    if (!codec)
+    auto topic = topicFor(sensor);
+    if (!topic)
       return false;
-    auto schema = _impl->schemas.find(sensor.kind());
-    if (schema == _impl->schemas.end()) {
-      mcap::Schema record(codec->schemaName(), "ros2msg", codec->schemaText());
-      _impl->writer.addSchema(record);
-      schema = _impl->schemas.emplace(sensor.kind(), record.id).first;
-    }
-    std::string topic = topicOf(sensor.name());
-    if (_impl->topics.contains(topic))
-      topic += "_" + topicOf(sensor.kind()).substr(1);
-    _impl->topics.insert(topic);
-    mcap::Channel channel(topic, "cdr", schema->second,
-                          {{kKindKey, sensor.kind()},
-                           {kSensorKey, sensor.name()},
-                           {kToDeviceKey, matrixText(sensor.toDevice())},
-                           {kDeviceKey, _impl->deviceType}});
-    _impl->writer.addChannel(channel);
-    Impl::Channel state;
-    state.codec = std::move(codec);
-    state.id = channel.id;
-    state.sensor = &sensor;
-    // From now on: what it kept from before is not part of the take.
-    // But what it last said may hold on into it.
-    state.seen = sensor.frameCount();
-    if (auto held =
-            state.codec->standing(sensor, topicOf(sensor.name()).substr(1),
-                                  PhHostClock::now() + _impl->epochOffset))
+    const auto channel = _impl->file.add(*topic);
+    found = _impl->channels
+                .emplace(key, Impl::Channel{std::move(*topic),
+                                            SensorPlace(sensor), channel})
+                .first;
+    // What it last said may hold on into the take.
+    const SensorTopic &made = found->second.topic;
+    if (auto held = made.codec->standing(
+            sensor, made.frameId(), PhHostClock::now() + _impl->epochOffset))
       _impl->samples.push_back(std::move(*held));
-    found = _impl->channels.emplace(key, std::move(state)).first;
   }
   Impl::Channel &channel = found->second;
-  if (channel.sensor != &sensor || sensor.frameCount() < channel.seen) {
-    // The device made it anew: its count starts again.
-    channel.sensor = &sensor;
-    channel.seen = 0;
-  }
-
-  _impl->counts.lost += channel.codec->take(sensor, channel.seen,
-                                            topicOf(sensor.name()).substr(1),
-                                            _impl->epochOffset, _impl->samples);
-  for (const PhRecordedSample &sample : _impl->samples) {
-    mcap::Message message;
-    message.channelId = channel.id;
-    message.sequence = ++channel.sequence;
-    message.logTime =
-        static_cast<mcap::Timestamp>(std::max<int64_t>(sample.timeNs, 0));
-    message.publishTime = message.logTime;
-    message.dataSize = sample.data.size();
-    message.data = sample.data.data();
-    const auto status = _impl->writer.write(message);
-    if (!status.ok()) {
-      PH_LOG_WARN("Sensor recording: {}", status.message);
-      continue;
-    }
-    Counts &counts = _impl->counts;
-    if (!counts.messages)
-      counts.firstNs = sample.timeNs;
-    counts.lastNs = std::max(counts.lastNs, sample.timeNs);
-    ++counts.messages;
-  }
-  const auto at = _impl->out.tellp();
-  if (at > 0)
-    _impl->counts.written = static_cast<uint64_t>(at);
+  channel.place.find(sensor);
+  _impl->file.counts().lost += channel.topic.codec->take(
+      sensor, channel.place.seen, channel.topic.frameId(), _impl->epochOffset,
+      _impl->samples);
+  for (const PhRecordedSample &sample : _impl->samples)
+    _impl->file.write(channel.channel, sample, sample.timeNs);
+  _impl->file.measure();
   return true;
 }
 
 void PhSensorRecordingWriter::endTake() {
-  if (_impl->open && _impl->counts.messages > 0)
+  if (_impl->open && _impl->file.counts().messages > 0)
     _impl->end = PhHostClock::now() + _impl->epochOffset;
 }
 
 void PhSensorRecordingWriter::close() {
   if (!_impl->open)
     return;
-  if (_impl->end > _impl->counts.lastNs) {
-    _impl->counts.lastNs = _impl->end;
-    const auto status = _impl->writer.write(
-        mcap::Metadata{kTakeRecord, {{kEndKey, std::to_string(_impl->end)}}});
-    if (!status.ok())
-      PH_LOG_WARN("Sensor recording: {}", status.message);
-  }
-  _impl->writer.close();
-  const auto at = _impl->out.tellp();
-  if (at > 0)
-    _impl->counts.written = static_cast<uint64_t>(at);
-  _impl->out.close();
+  _impl->file.close(_impl->end);
   _impl->open = false;
 }
 
 PhSensorRecordingWriter::Counts PhSensorRecordingWriter::counts() const {
+  return _impl->file.counts();
+}
+
+// ── Memory ─────────────────────────────────────────────────────────────────
+
+namespace {
+
+// Kept with each: a small sample is mostly this.
+constexpr uint64_t kBesides = 96;
+
+struct Remembered {
+  size_t topic = 0; // of the memory's
+  std::shared_ptr<const PhRecordedSample> sample;
+
+  uint64_t bytes() const { return sample->data.size() + kBesides; }
+};
+
+} // namespace
+
+struct PhSensorRecordingMemory::Take::Impl {
+  std::vector<SensorTopic> topics;
+  // What held as it began, then what came, oldest first.
+  std::vector<Remembered> held;
+  std::vector<Remembered> samples;
+  int64_t beginNs = 0; // since the epoch
+  int64_t endNs = 0;
+  Counts counts;
+};
+
+PhSensorRecordingMemory::Take::Take(std::unique_ptr<Impl> impl)
+    : _impl(std::move(impl)) {}
+PhSensorRecordingMemory::Take::~Take() = default;
+
+PhSensorRecordingMemory::Counts PhSensorRecordingMemory::Take::counts() const {
   return _impl->counts;
+}
+
+bool PhSensorRecordingMemory::Take::write(const std::filesystem::path &file,
+                                          const std::string &deviceType,
+                                          const std::string &deviceName,
+                                          std::string &error) const {
+  RecordingFile to;
+  if (!to.open(file, deviceType, deviceName, error))
+    return false;
+  std::vector<RecordingFile::Channel> channels;
+  for (const SensorTopic &topic : _impl->topics)
+    channels.push_back(to.add(topic));
+  for (const Remembered &one : _impl->held)
+    to.write(channels[one.topic], *one.sample, _impl->beginNs);
+  for (const Remembered &one : _impl->samples)
+    to.write(channels[one.topic], *one.sample, one.sample->timeNs);
+  if (to.close(_impl->endNs))
+    return true;
+  error = std::format("Could not write all of {}: is the disk full?",
+                      PhFilePath::toUtf8(file));
+  return false;
+}
+
+struct PhSensorRecordingMemory::Impl {
+  mutable std::mutex mutex;
+  int64_t keepsNs = 0;
+  uint64_t most = 0;
+  int64_t epochOffset = epochNow() - PhHostClock::now();
+
+  std::vector<SensorTopic> topics;
+  std::vector<SensorPlace> places;
+  std::vector<std::shared_ptr<const PhRecordedSample>> held;
+  std::map<std::string, size_t> known;
+  std::deque<Remembered> samples;
+  std::vector<PhRecordedSample> fresh;
+  uint64_t bytes = 0;
+  int64_t sinceNs = 0; // when it began to listen
+  int64_t cutNs = 0;   // up to where there was no room for it
+
+  int64_t now() const { return PhHostClock::now() + epochOffset; }
+
+  void drop() {
+    Remembered &oldest = samples.front();
+    bytes -= oldest.bytes();
+    if (topics[oldest.topic].codec->holds())
+      held[oldest.topic] = std::move(oldest.sample);
+    samples.pop_front();
+  }
+  void trim() {
+    const int64_t from = now() - keepsNs;
+    while (!samples.empty() && samples.front().sample->timeNs < from)
+      drop();
+    while (!samples.empty() && bytes > most) {
+      cutNs = samples.front().sample->timeNs + 1;
+      drop();
+    }
+  }
+  // From when on it knows all there was.
+  int64_t begin() const { return std::max({now() - keepsNs, sinceNs, cutNs}); }
+  Counts counts() const {
+    Counts counts;
+    counts.messages = samples.size();
+    counts.bytes = bytes;
+    counts.seconds =
+        sinceNs > 0 ? static_cast<double>(now() - begin()) * 1e-9 : 0.0;
+    counts.isCut = cutNs > now() - keepsNs;
+    return counts;
+  }
+};
+
+PhSensorRecordingMemory::PhSensorRecordingMemory()
+    : _impl(std::make_unique<Impl>()) {}
+PhSensorRecordingMemory::~PhSensorRecordingMemory() = default;
+
+void PhSensorRecordingMemory::setLimits(double seconds, uint64_t bytes) {
+  std::lock_guard lock(_impl->mutex);
+  _impl->keepsNs = static_cast<int64_t>(std::max(0.0, seconds) * 1e9);
+  _impl->most = bytes;
+  _impl->trim();
+}
+
+bool PhSensorRecordingMemory::record(const PhSensor &sensor) {
+  std::lock_guard lock(_impl->mutex);
+  Impl &impl = *_impl;
+  if (impl.sinceNs == 0)
+    impl.sinceNs = impl.now();
+  const std::string key = sensor.kind() + "/" + sensor.name();
+  auto found = impl.known.find(key);
+  if (found == impl.known.end()) {
+    auto topic = topicFor(sensor);
+    if (!topic)
+      return false;
+    found = impl.known.emplace(key, impl.topics.size()).first;
+    impl.places.emplace_back(sensor);
+    auto held = topic->codec->standing(sensor, topic->frameId(), impl.sinceNs);
+    impl.held.push_back(
+        held ? std::make_shared<const PhRecordedSample>(std::move(*held))
+             : nullptr);
+    impl.topics.push_back(std::move(*topic));
+  }
+  const size_t at = found->second;
+  const SensorTopic &topic = impl.topics[at];
+  impl.places[at].find(sensor);
+  impl.fresh.clear();
+  topic.codec->take(sensor, impl.places[at].seen, topic.frameId(),
+                    impl.epochOffset, impl.fresh);
+  for (PhRecordedSample &sample : impl.fresh) {
+    impl.samples.push_back(
+        {at, std::make_shared<const PhRecordedSample>(std::move(sample))});
+    impl.bytes += impl.samples.back().bytes();
+  }
+  impl.trim();
+  return true;
+}
+
+void PhSensorRecordingMemory::clear() {
+  std::lock_guard lock(_impl->mutex);
+  Impl &impl = *_impl;
+  impl.topics.clear();
+  impl.places.clear();
+  impl.held.clear();
+  impl.known.clear();
+  impl.samples.clear();
+  impl.bytes = 0;
+  impl.sinceNs = impl.cutNs = 0;
+}
+
+PhSensorRecordingMemory::Counts PhSensorRecordingMemory::counts() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->counts();
+}
+
+std::shared_ptr<const PhSensorRecordingMemory::Take>
+PhSensorRecordingMemory::take() const {
+  std::lock_guard lock(_impl->mutex);
+  const Impl &impl = *_impl;
+  auto made = std::make_unique<Take::Impl>();
+  made->topics = impl.topics;
+  made->beginNs = impl.begin();
+  made->endNs = impl.now();
+  for (size_t at = 0; at < impl.held.size(); ++at)
+    if (impl.held[at])
+      made->held.push_back({at, impl.held[at]});
+  // Those that came between two looks at the clock.
+  for (const Remembered &one : impl.samples)
+    if (one.sample->timeNs >= made->beginNs)
+      made->samples.push_back(one);
+  if (made->samples.empty() && made->held.empty())
+    return nullptr;
+  made->counts = impl.counts();
+  return std::make_shared<const Take>(std::move(made));
 }
 
 // ── Reader ─────────────────────────────────────────────────────────────────

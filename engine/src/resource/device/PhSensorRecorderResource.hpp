@@ -16,6 +16,9 @@
 // anything else uses it. What is written is what its sensors publish, before
 // anything downstream filters it, so a take can be tried again with other
 // settings. Sensors of a kind with no codec are left out, and said so.
+//
+// It may also remember the last of what came (`keeps`), whether or not it
+// records: `capture` then writes a take of that. The device runs all the while.
 class PH_API PhSensorRecorderResource : public PhResource {
 public:
   struct Impl;
@@ -39,6 +42,16 @@ public:
   void setRecording(bool recording);
   void startRecording();
   void stopRecording();
+
+  // Seconds that are remembered; 0 is nothing.
+  double keeps() const;
+  void setKeeps(double seconds);
+  // And how much memory that may take, in MB.
+  double keepsAtMost() const;
+  void setKeepsAtMost(double megabytes);
+  // Writes a take of what is remembered, on a thread of its own: `lastTake`
+  // says when it is there.
+  void capture();
 
   // The last take written, to point a Sensor Playback at.
   std::string lastTake() const;

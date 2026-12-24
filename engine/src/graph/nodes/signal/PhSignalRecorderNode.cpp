@@ -26,10 +26,15 @@ namespace {
 constexpr int kSecondsHeld = 4;
 // A take that is held in memory ends by itself after so long.
 constexpr int kLongestClip = 600; // seconds
+constexpr double kLongestBefore = 300.0;
+// What is written in one step at most, in seconds: minutes that were kept go to
+// the disk over several.
+constexpr double kAtOnce = 2.0;
 
 // What was recorded, on its way from the audio thread to the file. One writes
 // and one reads: a chain that takes over from another runs after it, never
-// beside it.
+// beside it. What is before `read` may be written over; what is kept of the
+// past is not before it.
 struct Tape {
   std::vector<float> samples; // interleaved
   size_t frames = 0;
@@ -39,9 +44,10 @@ struct Tape {
   std::atomic<uint64_t> lost{0};
   std::atomic<bool> running{false};
 
-  Tape(int channelCount, int sampleRate)
-      : samples(static_cast<size_t>(channelCount) * sampleRate * kSecondsHeld),
-        frames(static_cast<size_t>(sampleRate) * kSecondsHeld),
+  Tape(int channelCount, int sampleRate, size_t before)
+      : samples((static_cast<size_t>(sampleRate) * kSecondsHeld + before) *
+                static_cast<size_t>(channelCount)),
+        frames(static_cast<size_t>(sampleRate) * kSecondsHeld + before),
         channels(channelCount) {}
 };
 
@@ -81,9 +87,14 @@ struct PhSignalRecorderNode::Impl {
   std::string path = "project://recording-{}.wav";
   PhRef<PhAudioClipResource> clip;
   double duration = 0.0;
+  double before = 0.0;
   int channels = 2;
   std::shared_ptr<Tape> tape;
   int tapeRate = 0;
+  uint64_t tapeBefore = 0;  // frames of the past there is room for
+  double tapeSeconds = 0.0; // the same as it was asked for
+  uint64_t taken = 0;       // how far the file has it
+  uint64_t whole = 0;       // nothing is missing from here on
   PhWavFile file;
   // While a clip is recorded, the clip and what there is of it.
   std::shared_ptr<PhAudioClipResource> into;
@@ -91,18 +102,26 @@ struct PhSignalRecorderNode::Impl {
   // Clips that are to be their files again.
   std::vector<std::weak_ptr<PhAudioClipResource>> replaced;
   uint64_t longest = 0; // in frames
+  uint64_t missed = 0;  // of the take
   double lasted = 0.0;  // seconds of the take there is, or was
   uint64_t lastStart = 0;
   uint64_t lastStop = 0;
+  uint64_t lastCapture = 0;
   uint64_t donePulse = 0;
   uint64_t failedPulse = 0;
 
   // The tape for the mix as it is, kept from chain to chain while it fits.
   const std::shared_ptr<Tape> &tapeFor(int sampleRate) {
+    const auto kept = static_cast<uint64_t>(std::llround(before * sampleRate));
     if (!tape || (!isRecording() &&
-                  (tapeRate != sampleRate || tape->channels != channels))) {
-      tape = std::make_shared<Tape>(channels, sampleRate);
+                  (tapeRate != sampleRate || tape->channels != channels ||
+                   tapeBefore != kept))) {
+      tape = std::make_shared<Tape>(channels, sampleRate, kept);
       tapeRate = sampleRate;
+      tapeBefore = kept;
+      tapeSeconds = before;
+      taken = whole = 0;
+      tape->running.store(kept > 0, std::memory_order_release);
     }
     return tape;
   }
@@ -114,14 +133,47 @@ struct PhSignalRecorderNode::Impl {
   }
   bool isFull() const { return frames() >= longest; }
 
-  bool open() {
-    if (!tape)
-      return false;
+  // Where a take begins that is started now.
+  uint64_t beginning() const {
+    const uint64_t now = tape->written.load(std::memory_order_acquire);
+    return std::max({tape->read.load(std::memory_order_relaxed), whole,
+                     now - std::min(now, tapeBefore)});
+  }
+  // What the audio thread may write over: all but the past that is kept, and
+  // what the file does not have yet.
+  void letGo() {
+    const uint64_t now = tape->written.load(std::memory_order_acquire);
+    uint64_t to = now - std::min(now, tapeBefore);
+    if (isRecording())
+      to = std::min(to, taken);
+    if (to > tape->read.load(std::memory_order_relaxed))
+      tape->read.store(to, std::memory_order_release);
+  }
+  // Said once it is over with, when it was missed by a take.
+  void noteLost() {
+    const uint64_t lost = tape->lost.exchange(0);
+    if (lost == 0)
+      return;
+    whole = tape->written.load(std::memory_order_acquire);
+    if (isRecording())
+      missed += lost;
+  }
+
+  // Opened, it goes on from `from`.
+  bool open(uint64_t from) {
     longest =
         duration > 0.0
             ? std::max<uint64_t>(
                   1, static_cast<uint64_t>(std::llround(duration * tapeRate)))
             : std::numeric_limits<uint64_t>::max();
+    // What came before is on top of it.
+    if (duration > 0.0)
+      longest += tape->written.load(std::memory_order_acquire) - from;
+    return openFile(from);
+  }
+  bool openFile(uint64_t from) {
+    taken = from;
+    missed = 0;
     into = clip.shared();
     if (!into)
       return file.open(PhFile::nameOfTake(path), tape->channels, tapeRate);
@@ -138,32 +190,34 @@ struct PhSignalRecorderNode::Impl {
     return true;
   }
 
-  // Whether the file took it all.
-  bool drain() {
-    const uint64_t end = std::min(tape->written.load(std::memory_order_acquire),
-                                  tape->read.load(std::memory_order_relaxed) +
-                                      (longest - std::min(longest, frames())));
-    uint64_t at = tape->read.load(std::memory_order_relaxed);
+  // At most so many of what waits. Whether the file took them.
+  bool drain(uint64_t most) {
+    const uint64_t waiting =
+        tape->written.load(std::memory_order_acquire) - taken;
+    const uint64_t end =
+        taken +
+        std::min({waiting, longest - std::min(longest, frames()), most});
     bool good = true;
-    while (at < end) {
-      const size_t from = at % tape->frames;
-      const size_t count = std::min<uint64_t>(end - at, tape->frames - from);
+    while (taken < end) {
+      const size_t from = taken % tape->frames;
+      const size_t count = std::min<uint64_t>(end - taken, tape->frames - from);
       good = good && write(tape->samples.data() + from * tape->channels, count);
-      at += count;
-      tape->read.store(at, std::memory_order_release);
+      taken += count;
     }
+    letGo();
     lasted = static_cast<double>(frames()) / tapeRate;
     return good;
   }
 
   bool finish() {
-    tape->running.store(false, std::memory_order_release);
-    const bool drained = drain();
+    noteLost();
+    tape->running.store(tapeBefore > 0, std::memory_order_release);
+    const bool drained = drain(std::numeric_limits<uint64_t>::max());
     const bool closed = take ? give() : file.close();
-    if (const uint64_t lost = tape->lost.exchange(0))
+    if (missed > 0)
       PH_LOG_WARN("Signal Recorder: {} samples were lost, the graph having "
                   "stood still for too long",
-                  lost);
+                  missed);
     return drained && closed;
   }
 
@@ -188,6 +242,7 @@ PhSignalRecorderNode::PhSignalRecorderNode() : _impl(std::make_unique<Impl>()) {
   setExecutionPolicy(PhGraphExecutionPolicy::EveryFrame);
   addExecInput("start");
   addExecInput("stop");
+  addExecInput("capture");
   addSignalInput("in");
   addOutput("recording", "bool");
   addOutput("duration", "number");
@@ -198,7 +253,7 @@ PhSignalRecorderNode::PhSignalRecorderNode() : _impl(std::make_unique<Impl>()) {
 PhSignalRecorderNode::~PhSignalRecorderNode() {
   if (_impl->file.isOpen())
     _impl->finish();
-  else if (_impl->tape)
+  if (_impl->tape)
     _impl->tape->running.store(false);
 }
 
@@ -232,6 +287,17 @@ void PhSignalRecorderNode::setDuration(double seconds) {
   notifyPropertyChanged("duration");
 }
 
+double PhSignalRecorderNode::before() const { return _impl->before; }
+void PhSignalRecorderNode::setBefore(double seconds) {
+  if (!std::isfinite(seconds))
+    return;
+  seconds = std::clamp(seconds, 0.0, kLongestBefore);
+  if (_impl->before == seconds)
+    return;
+  _impl->before = seconds;
+  notifyPropertyChanged("before");
+}
+
 int PhSignalRecorderNode::channels() const { return _impl->channels; }
 void PhSignalRecorderNode::setChannels(int channels) {
   channels = std::clamp(channels, 1, 64);
@@ -243,15 +309,22 @@ void PhSignalRecorderNode::setChannels(int channels) {
 
 bool PhSignalRecorderNode::isRecording() const { return _impl->isRecording(); }
 
+// The past is that of this run.
+void PhSignalRecorderNode::onStart() {
+  if (!_impl->tape)
+    return;
+  _impl->whole = _impl->tape->written.load(std::memory_order_acquire);
+  _impl->tape->running.store(_impl->tapeBefore > 0, std::memory_order_release);
+}
+
 void PhSignalRecorderNode::onStop() {
   if (_impl->file.isOpen())
     _impl->finish();
   // Nobody is left to play this one.
-  if (_impl->take) {
+  _impl->take.reset();
+  _impl->into.reset();
+  if (_impl->tape)
     _impl->tape->running.store(false, std::memory_order_release);
-    _impl->take.reset();
-    _impl->into.reset();
-  }
   for (const auto &each : std::exchange(_impl->replaced, {}))
     if (const auto clip = each.lock())
       clip->reload();
@@ -274,20 +347,29 @@ void PhSignalRecorderNode::process() {
 
   const bool stops = pulsed("stop", _impl->lastStop);
   const bool starts = pulsed("start", _impl->lastStart);
+  const bool captures = pulsed("capture", _impl->lastCapture);
   if (_impl->isRecording() && (stops || starts))
     say(_impl->finish());
+  if (_impl->tape)
+    _impl->noteLost();
   if (starts) {
     // Until it has been compiled there is no tape, and nothing to hear.
-    if (_impl->open()) {
-      _impl->tape->read.store(_impl->tape->written.load());
-      _impl->tape->lost.store(0);
+    if (_impl->tape && _impl->open(_impl->beginning()))
       _impl->tape->running.store(true, std::memory_order_release);
-    } else {
+    else
       say(false);
-    }
+  } else if (captures && !_impl->isRecording()) {
+    // A take that is over already, and is written as any is.
+    const uint64_t from = _impl->tape ? _impl->beginning() : 0;
+    _impl->longest = _impl->tape ? _impl->tape->written.load() - from : 0;
+    if (_impl->longest == 0 || !_impl->openFile(from))
+      say(false);
   }
+  if (!_impl->isRecording() && _impl->tape)
+    _impl->letGo();
   if (_impl->isRecording()) {
-    const bool good = _impl->drain();
+    const bool good = _impl->drain(
+        static_cast<uint64_t>(std::llround(kAtOnce * _impl->tapeRate)));
     if (!good) {
       _impl->finish();
       say(false);
@@ -309,8 +391,11 @@ PhSignalRecorderNode::createProcessor(const PhAudioProcessSetup &setup) const {
 // What is being recorded goes on as it began; the next take has the channels
 // that were asked for meanwhile.
 uint64_t PhSignalRecorderNode::processorSignature() const {
-  return static_cast<uint64_t>(_impl->isRecording() ? _impl->tape->channels
-                                                    : _impl->channels);
+  const bool records = _impl->isRecording();
+  const double before = records ? _impl->tapeSeconds : _impl->before;
+  return static_cast<uint64_t>(std::llround(before * 1000.0)) << 8 |
+         static_cast<uint64_t>(records ? _impl->tape->channels
+                                       : _impl->channels);
 }
 
 PH_REGISTRATION {
@@ -345,6 +430,18 @@ PH_REGISTRATION {
             "until stop.")
       .meta(PhMeta::Unit, "s")
       .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Step, 0.1)
+      .property("before", &PhSignalRecorderNode::before,
+                &PhSignalRecorderNode::setBefore)
+      .meta(PhMeta::Description,
+            "How much of what came before start a take has as well, on top of "
+            "its duration: the attack that started it. Capture writes just "
+            "that, though nobody had started it, and nothing while a take is "
+            "made. It is held in memory: five minutes of stereo are about "
+            "115 MB.")
+      .meta(PhMeta::Unit, "s")
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 300.0)
       .meta(PhMeta::Step, 0.1)
       .property("channels", &PhSignalRecorderNode::channels,
                 &PhSignalRecorderNode::setChannels)

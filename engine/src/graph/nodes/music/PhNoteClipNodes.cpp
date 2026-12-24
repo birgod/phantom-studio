@@ -19,8 +19,13 @@
 #include <atomic>
 #include <bit>
 #include <cmath>
+#include <deque>
+#include <limits>
 #include <map>
+#include <optional>
+#include <set>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -230,17 +235,20 @@ constexpr double kFine = 1 << 20;
 struct Tape {
   PhAudioEventLog log;
   std::atomic<double> played{0.0};
-  std::atomic<double> intoBar{0.0}; // of the music; 0 while it stands
-  std::atomic<bool> isInMusic{false};
+  std::atomic<double> seconds{0.0}; // of sound, the same way
+  // Where the bar of the music that is played begins there, which may be
+  // before it began itself; not a number while the music stands.
+  std::atomic<double> line{std::numeric_limits<double>::quiet_NaN()};
 };
 
 class RecorderProcessor : public PhAudioProcessor {
 private:
   std::shared_ptr<Tape> _tape;
+  double _sampleRate;
 
 public:
-  explicit RecorderProcessor(std::shared_ptr<Tape> tape)
-      : _tape(std::move(tape)) {}
+  RecorderProcessor(std::shared_ptr<Tape> tape, int sampleRate)
+      : _tape(std::move(tape)), _sampleRate(sampleRate) {}
 
   void process(const PhAudioProcessBlock &block) override {
     const PhAudioTransport &now = block.transport;
@@ -249,11 +257,15 @@ public:
       _tape->log.add(event,
                      std::llround((at + event.offset * now.perFrame) * kFine));
     const PhAudioTransport next = now.after(block.frames);
-    _tape->intoBar.store(now.playing && now.bar > 0.0 && next.quarter > 0.0
-                             ? std::fmod(next.quarter, now.bar)
-                             : 0.0);
-    _tape->isInMusic.store(now.playing);
-    _tape->played.store(at + now.perFrame * block.frames);
+    const double played = at + now.perFrame * block.frames;
+    const double intoBar = now.bar > 0.0 && next.quarter > 0.0
+                               ? std::fmod(next.quarter, now.bar)
+                               : 0.0;
+    _tape->line.store(now.playing ? played - intoBar
+                                  : std::numeric_limits<double>::quiet_NaN());
+    _tape->seconds.store(_tape->seconds.load(std::memory_order_relaxed) +
+                         block.frames / _sampleRate);
+    _tape->played.store(played);
   }
 };
 
@@ -401,89 +413,258 @@ uint64_t PhNoteClipPlayerNode::processorSignature() const {
 
 // ── The recorder ───────────────────────────────────────────────────────────
 
-struct PhNoteRecorderNode::Impl {
-  std::string path = "project://notes-{}.mid";
-  std::shared_ptr<Tape> tape = std::make_shared<Tape>();
-  bool records = false;
-  std::string file;
+namespace {
+
+// Of what was played, in the order it was, a clip.
+struct Take {
   PhNoteClip clip;
   std::map<uint32_t, size_t> on; // which of the clip's it is
-  uint64_t place = 0;
-  // Where on the tape the file begins; not known before the first note when
-  // there is no music to say.
-  double base = -1.0;
-  uint64_t lastStart = 0;
-  uint64_t lastStop = 0;
-  uint64_t donePulse = 0;
-  uint64_t failedPulse = 0;
 
-  void start() {
-    clip = {};
-    on.clear();
+  Take() {
     if (const auto *clock = music()) {
       clip.tempos.push_back({0.0, clock->tempo()});
       clip.beatsPerBar = clock->beatsPerBar();
       clip.beatUnit = clock->beatUnit();
     }
-    place = tape->log.end();
-    base = tape->isInMusic.load()
-               ? std::max(0.0, tape->played.load() - tape->intoBar.load())
-               : -1.0;
-    file = PhFile::nameOfTake(path);
-    records = true;
   }
 
   void end(size_t note, double at) {
     clip.notes[note].length = std::max(0.0, at - clip.notes[note].quarter);
   }
-
-  void take() {
-    PhAudioEvent event;
-    int64_t where = 0;
-    while (tape->log.read(place, event, where)) {
-      const double played = static_cast<double>(where) / kFine;
-      if (base < 0.0)
-        base = played;
-      const double at = std::max(0.0, played - base);
-      switch (event.type) {
-      case PhAudioEventType::NoteOn:
-        on[event.note] = clip.notes.size();
-        clip.notes.push_back(
-            {at, 0.0, event.number, event.value, event.channel, 0});
-        break;
-      case PhAudioEventType::NoteOff:
-        if (const auto note = on.find(event.note); note != on.end()) {
-          end(note->second, at);
-          on.erase(note);
-        }
-        break;
-      case PhAudioEventType::Silence:
-        for (const auto &[name, note] : on)
-          end(note, at);
-        on.clear();
-        break;
-      default:
-        if (event.note == 0)
-          clip.changes.push_back(
-              {at, event.type, event.number, event.value, event.channel, 0});
-        break;
-      }
-    }
-  }
-
-  bool finish() {
-    take();
-    records = false;
-    const double at =
-        base < 0.0 ? 0.0 : std::max(0.0, tape->played.load() - base);
+  void endAll(double at) {
     for (const auto &[name, note] : on)
       end(note, at);
     on.clear();
-    clip.length = at;
-    PhFile to(file);
+  }
+
+  void add(const PhAudioEvent &event, double at) {
+    switch (event.type) {
+    case PhAudioEventType::NoteOn:
+      on[event.note] = clip.notes.size();
+      clip.notes.push_back(
+          {at, 0.0, event.number, event.value, event.channel, 0});
+      break;
+    case PhAudioEventType::NoteOff:
+      if (const auto note = on.find(event.note); note != on.end()) {
+        end(note->second, at);
+        on.erase(note);
+      }
+      break;
+    case PhAudioEventType::Silence:
+      endAll(at);
+      break;
+    default:
+      if (event.note == 0)
+        clip.changes.push_back(
+            {at, event.type, event.number, event.value, event.channel, 0});
+      break;
+    }
+  }
+
+  bool write(const std::string &path) const {
+    PhFile to(path);
     if (const auto folder = to.resolvedPath().parent_path(); !folder.empty())
       PhFile::makePath(PhFilePath::toUtf8(folder));
     return to.open(PhFile::WriteOnly) && to.write(phWriteMidiFile(clip));
+  }
+};
+
+constexpr double kNowhere = std::numeric_limits<double>::quiet_NaN();
+
+// What was played lately, for whoever wants it after all.
+class Memory {
+private:
+  // More than are played by hand; a sensor on a knob all day is cut short.
+  static constexpr size_t kMost = 1 << 18;
+
+  struct Played {
+    PhAudioEvent event;
+    double at = 0.0;       // on the tape, in quarters
+    double bar = kNowhere; // where the bar it is in begins there, with music
+    double when = 0.0;     // in seconds of sound
+
+    bool isNote() const {
+      return event.type == PhAudioEventType::NoteOn ||
+             event.type == PhAudioEventType::NoteOff ||
+             event.type == PhAudioEventType::Silence;
+    }
+  };
+  std::deque<Played> _played;
+  std::vector<PhNoteClip::Tempo> _tempos; // on the tape as well
+
+public:
+  void clear() {
+    _played.clear();
+    _tempos.clear();
+  }
+
+  // `line`: where on the tape a bar of the music begins, `bar` quarters long;
+  // kNowhere while the music stands.
+  void add(const PhAudioEvent &event, double at, double line, double bar,
+           double when) {
+    const double begins =
+        bar > 0.0 ? line + std::floor((at - line) / bar + 1e-5) * bar
+                  : kNowhere;
+    _played.push_back({event, at, begins, when});
+    if (_played.size() > kMost)
+      _played.pop_front();
+  }
+  void setTempo(double at, double tempo) {
+    if (_tempos.empty() || _tempos.back().tempo != tempo)
+      _tempos.push_back({at, tempo});
+  }
+  void forget(double before) {
+    while (!_played.empty() && _played.front().when < before)
+      _played.pop_front();
+    // The one that holds as the first begins stays.
+    const double first = _played.empty() ? std::numeric_limits<double>::max()
+                                         : _played.front().at;
+    size_t past = 0;
+    while (past + 1 < _tempos.size() && _tempos[past + 1].quarter <= first)
+      ++past;
+    _tempos.erase(_tempos.begin(),
+                  _tempos.begin() + static_cast<std::ptrdiff_t>(past));
+  }
+
+  // Nothing when no note is in it. `now` is on the tape.
+  std::optional<Take> take(double now) const {
+    // Back to where nothing was heard for long: a note that is held is.
+    size_t first = _played.size();
+    double heard = 0.0; // when a note last was
+    std::set<uint32_t> held;
+    for (size_t i = 0; i < _played.size(); ++i) {
+      if (!_played[i].isNote())
+        continue;
+      const PhAudioEvent &event = _played[i].event;
+      if (event.type == PhAudioEventType::NoteOn) {
+        if (first == _played.size() ||
+            (held.empty() &&
+             _played[i].when - heard > PhNoteRecorderNode::kRest))
+          first = i;
+        held.insert(event.note);
+      } else if (event.type == PhAudioEventType::NoteOff) {
+        held.erase(event.note);
+      } else {
+        held.clear();
+      }
+      heard = _played[i].when;
+    }
+    if (first == _played.size())
+      return std::nullopt;
+
+    const double base =
+        std::isnan(_played[first].bar) ? _played[first].at : _played[first].bar;
+    Take made;
+    // How the pedal and the wheels stood as it began.
+    std::map<std::tuple<int, int, int>, PhAudioEvent> stood;
+    for (size_t i = 0; i < first; ++i)
+      if (const PhAudioEvent &event = _played[i].event; !_played[i].isNote())
+        stood[{static_cast<int>(event.type), event.number, event.channel}] =
+            event;
+    for (const auto &[what, event] : stood)
+      made.add(event, 0.0);
+    double end = base;
+    for (size_t i = first; i < _played.size(); ++i) {
+      // A knob that was turned long after the last note is no part of it.
+      if (held.empty() && _played[i].when - heard > PhNoteRecorderNode::kRest)
+        break;
+      made.add(_played[i].event, _played[i].at - base);
+      end = _played[i].at;
+    }
+    if (!made.on.empty())
+      end = std::max(end, now);
+    made.endAll(end - base);
+    made.clip.length = end - base;
+    std::vector<PhNoteClip::Tempo> tempos;
+    for (const PhNoteClip::Tempo &one : _tempos) {
+      if (one.quarter <= base)
+        tempos.clear();
+      if (one.quarter <= end)
+        tempos.push_back({std::max(0.0, one.quarter - base), one.tempo});
+    }
+    if (!tempos.empty())
+      made.clip.tempos = std::move(tempos);
+    return made;
+  }
+};
+
+} // namespace
+
+struct PhNoteRecorderNode::Impl {
+  std::string path = "project://notes-{}.mid";
+  std::shared_ptr<Tape> tape = std::make_shared<Tape>();
+  double keeps = 300.0;
+  Memory memory;
+  std::optional<Take> take; // while it records
+  std::string file;
+  size_t count = 0;
+  uint64_t place = 0;
+  // Where on the tape the file begins; not known before the first note when
+  // there is no music to say.
+  double base = kNowhere;
+  uint64_t lastStart = 0;
+  uint64_t lastStop = 0;
+  uint64_t lastCapture = 0;
+  uint64_t donePulse = 0;
+  uint64_t failedPulse = 0;
+
+  void start() {
+    take.emplace();
+    base = tape->line.load();
+    file = PhFile::nameOfTake(path);
+  }
+
+  // What was played since it last looked.
+  void listen() {
+    PhAudioEvent event;
+    int64_t where = 0;
+    const double now = tape->seconds.load();
+    const double line = tape->line.load();
+    const auto *clock = music();
+    const double length =
+        clock ? 4.0 * clock->beatsPerBar() / clock->beatUnit() : 4.0;
+    if (keeps > 0.0 && clock)
+      memory.setTempo(tape->played.load(), clock->tempo());
+    while (tape->log.read(place, event, where)) {
+      const double played = static_cast<double>(where) / kFine;
+      if (keeps > 0.0)
+        memory.add(event, played, line, length, now);
+      if (!take)
+        continue;
+      if (std::isnan(base))
+        base = played;
+      take->add(event, std::max(0.0, played - base));
+    }
+    memory.forget(now - keeps);
+    if (take)
+      count = take->clip.notes.size();
+  }
+
+  bool finish() {
+    listen();
+    Take made = *std::exchange(take, std::nullopt);
+    const double at =
+        std::isnan(base) ? 0.0 : std::max(0.0, tape->played.load() - base);
+    made.endAll(at);
+    made.clip.length = at;
+    return made.write(file);
+  }
+
+  bool capture() {
+    const auto made = memory.take(tape->played.load());
+    if (!made)
+      return false;
+    const std::string to = PhFile::nameOfTake(path);
+    // Not over the one that is being recorded.
+    if (take && to == file)
+      return false;
+    if (!made->write(to))
+      return false;
+    if (!take) {
+      file = to;
+      count = made->clip.notes.size();
+    }
+    return true;
   }
 };
 
@@ -493,6 +674,7 @@ PhNoteRecorderNode::PhNoteRecorderNode()
   setExecutionPolicy(PhGraphExecutionPolicy::EveryFrame);
   addExecInput("start");
   addExecInput("stop");
+  addExecInput("capture");
   addEventInput("notes");
   addOutput("recording", "bool");
   addOutput("count", "number");
@@ -502,7 +684,7 @@ PhNoteRecorderNode::PhNoteRecorderNode()
 }
 
 PhNoteRecorderNode::~PhNoteRecorderNode() {
-  if (_impl->records)
+  if (_impl->take)
     _impl->finish();
 }
 
@@ -515,15 +697,30 @@ void PhNoteRecorderNode::setPath(const std::string &path) {
   notifyPropertyChanged("path");
 }
 
-bool PhNoteRecorderNode::isRecording() const { return _impl->records; }
+bool PhNoteRecorderNode::isRecording() const { return _impl->take.has_value(); }
+
+double PhNoteRecorderNode::keeps() const { return _impl->keeps; }
+void PhNoteRecorderNode::setKeeps(double seconds) {
+  seconds = std::isfinite(seconds) ? std::clamp(seconds, 0.0, 3600.0) : 0.0;
+  if (_impl->keeps == seconds)
+    return;
+  _impl->keeps = seconds;
+  if (seconds == 0.0)
+    _impl->memory.clear();
+  notifyPropertyChanged("keeps");
+}
 
 void PhNoteRecorderNode::onStart() {
   _impl->lastStart = findInput("start")->revision();
   _impl->lastStop = findInput("stop")->revision();
+  _impl->lastCapture = findInput("capture")->revision();
+  // Of this run only.
+  _impl->memory.clear();
+  _impl->place = _impl->tape->log.end();
 }
 
 void PhNoteRecorderNode::onStop() {
-  if (_impl->records)
+  if (_impl->take)
     _impl->finish();
 }
 
@@ -535,26 +732,31 @@ void PhNoteRecorderNode::process() {
     last = revision;
     return true;
   };
-  const bool stops = pulsed("stop", _impl->lastStop);
-  const bool starts = pulsed("start", _impl->lastStart);
-  if (_impl->records && (stops || starts)) {
-    if (_impl->finish())
+  const auto say = [this](bool good) {
+    if (good)
       findOutput("done")->setValue(++_impl->donePulse);
     else
       findOutput("failed")->setValue(++_impl->failedPulse);
-  }
+  };
+  const bool stops = pulsed("stop", _impl->lastStop);
+  const bool starts = pulsed("start", _impl->lastStart);
+  const bool captures = pulsed("capture", _impl->lastCapture);
+  // What came before `start` is no part of what it starts.
+  _impl->listen();
+  if (_impl->take && (stops || starts))
+    say(_impl->finish());
+  if (captures)
+    say(_impl->capture());
   if (starts)
     _impl->start();
-  if (_impl->records)
-    _impl->take();
-  findOutput("recording")->setValue(_impl->records);
-  findOutput("count")->setValue(static_cast<double>(_impl->clip.notes.size()));
+  findOutput("recording")->setValue(_impl->take.has_value());
+  findOutput("count")->setValue(static_cast<double>(_impl->count));
   findOutput("file")->setValue(PhVariant(_impl->file));
 }
 
 std::unique_ptr<PhAudioProcessor>
-PhNoteRecorderNode::createProcessor(const PhAudioProcessSetup &) const {
-  return std::make_unique<RecorderProcessor>(_impl->tape);
+PhNoteRecorderNode::createProcessor(const PhAudioProcessSetup &setup) const {
+  return std::make_unique<RecorderProcessor>(_impl->tape, setup.sampleRate);
 }
 
 PH_REGISTRATION {
@@ -602,7 +804,9 @@ PH_REGISTRATION {
       .typeMeta(PhMeta::Category, "Music")
       .typeMeta(PhMeta::LiveOnly)
       .typeMeta(PhMeta::Description,
-                "Writes what is played to a MIDI file, from start to stop.")
+                "Writes what is played to a MIDI file, from start to stop. "
+                "Capture writes what was played just before, though nobody had "
+                "started it.")
       .property("path", &PhNoteRecorderNode::path, &PhNoteRecorderNode::setPath)
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathMode, "save")
@@ -610,6 +814,16 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The file. One of that name is replaced; {} in it is the date and "
             "time it was started at, which keeps every take.")
+      .property("keeps", &PhNoteRecorderNode::keeps,
+                &PhNoteRecorderNode::setKeeps)
+      .meta(PhMeta::Description,
+            "How far back capture goes at most. It writes what was played "
+            "since nothing was heard for 20 seconds, from the beginning of a "
+            "bar. 0 remembers nothing.")
+      .meta(PhMeta::Unit, "s")
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 3600.0)
+      .meta(PhMeta::Step, 10.0)
       .readOnlyProperty("isRecording", &PhNoteRecorderNode::isRecording)
       .meta(PhMeta::Description, "Whether it is recording now.");
 }

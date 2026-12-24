@@ -180,6 +180,10 @@ public:
     return std::nullopt;
   }
 
+  // Whether what is said holds until something else is: the sample before a
+  // moment is then what there is at it (`standing`).
+  virtual bool holds() const { return false; }
+
   // Read one and publish it on `sensor`. False when it does not read. `round`
   // counts how often the take has been played before: what has an id has
   // another each time, being someone else to whoever follows it.
@@ -306,6 +310,53 @@ public:
   void close();
 
   Counts counts() const;
+
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+};
+
+// The last of what sensors published, in memory and as it would be written, for
+// whoever wants a take of it after all. Any thread.
+class PH_API PhSensorRecordingMemory {
+public:
+  struct Counts {
+    uint64_t messages = 0;
+    uint64_t bytes = 0;
+    double seconds = 0.0; // from the first there is until now
+    // It is less than was asked for, there being no room.
+    bool isCut = false;
+  };
+  // What there is at a moment, which goes on being that.
+  class PH_API Take {
+  public:
+    struct Impl;
+    explicit Take(std::unique_ptr<Impl> impl);
+    ~Take();
+    // A file as PhSensorRecordingWriter writes it.
+    bool write(const std::filesystem::path &file, const std::string &deviceType,
+               const std::string &deviceName, std::string &error) const;
+    Counts counts() const;
+
+  private:
+    std::unique_ptr<Impl> _impl;
+  };
+
+  PhSensorRecordingMemory();
+  ~PhSensorRecordingMemory();
+  PhSensorRecordingMemory(const PhSensorRecordingMemory &) = delete;
+  PhSensorRecordingMemory &operator=(const PhSensorRecordingMemory &) = delete;
+
+  // So much of the time before now, and no more than so many bytes.
+  void setLimits(double seconds, uint64_t bytes);
+  // Takes in what `sensor` published since it was last asked, and lets go of
+  // what is too old. False when its kind has no codec.
+  bool record(const PhSensor &sensor);
+  void clear();
+
+  Counts counts() const;
+  // Null when there is nothing.
+  std::shared_ptr<const Take> take() const;
 
 private:
   struct Impl;

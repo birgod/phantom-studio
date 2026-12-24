@@ -51,6 +51,10 @@ public:
 // Writes what is played to a MIDI file, from `start` to `stop`. With the music
 // playing, a bar of the file is a bar of the music.
 //
+// `capture` writes what was played just before, whether or not it was being
+// recorded: back to where nothing was heard for kRest seconds, and no further
+// than `keeps`.
+//
 // ⚠️ A file of that name is replaced. {} in the path is the time it was started
 // at, which keeps every take.
 class PH_API PhNoteRecorderNode : public PhSignalSettingsNode {
@@ -65,6 +69,10 @@ public:
   const std::string &path() const;
   void setPath(const std::string &path);
   bool isRecording() const;
+  // Seconds that are remembered for `capture`; 0 is nothing.
+  double keeps() const;
+  void setKeeps(double seconds);
+  static constexpr double kRest = 20.0;
 
   void process() override;
 

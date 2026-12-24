@@ -13,6 +13,9 @@ class PhAudioClipResource;
 // the scene is, from `start` to `stop`. It listens: it records with nothing
 // else wired on.
 //
+// It may remember what came in just before (`before`): a take then begins so
+// much earlier, and `capture` writes that alone, which nobody had to start.
+//
 // A clip is only this run's: one of a file is that file again when the scene
 // stops.
 //
@@ -36,6 +39,10 @@ public:
   // How long a take is, to the sample; 0 is until `stop`.
   double duration() const;
   void setDuration(double seconds);
+  // Seconds of what came before `start` that are in a take as well, on top of
+  // its duration.
+  double before() const;
+  void setBefore(double seconds);
   // How many channels the file has. One that comes in is recorded on all.
   int channels() const;
   void setChannels(int channels);
@@ -49,5 +56,6 @@ public:
   uint64_t processorSignature() const override;
 
 protected:
+  void onStart() override;
   void onStop() override;
 };
