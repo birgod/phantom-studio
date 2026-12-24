@@ -963,3 +963,48 @@ TEST_F(PhVectorRenderer2dRender, OnlyATextureOfItsTermsIsDrawnInto) {
     EXPECT_FALSE(_renderer.draw(*commands, canvas, *target));
   }
 }
+
+// Over what is there already, in a pass that somebody else set up.
+TEST_F(PhVectorRenderer2dRender, DrawsOverWhatIsThere) {
+  auto target = _device->newTexture();
+  target->setFormat(PhGpuTextureFormat::RGBA8);
+  target->setSize(kSize, kSize);
+  target->setUsage(PhGpuTextureUsage::ColorTarget | PhGpuTextureUsage::Sampler);
+  ASSERT_TRUE(target->create());
+  auto commands = _device->acquireCommandBuffer();
+  ASSERT_TRUE(commands && commands->isValid());
+  PhGpuColorTargetInfo onto;
+  onto.texture = target.get();
+  onto.clear = true;
+  onto.clearColor = PhColor(0.0f, 0.0f, 1.0f, 1.0f);
+  Canvas canvas(kSize, kSize);
+  canvas.fill(Path::rect(0, 0, 32, kSize), kPlain, PhColor(0.6f, 0, 0, 1.0f));
+  ASSERT_TRUE(_renderer.drawOver(*commands, canvas, onto));
+
+  onto.clear = false;
+  canvas.reset(kSize, kSize);
+  Canvas::Paint paint(PhColor(0.5f, 0.4f, 0.2f, 1.0f));
+  paint.blend = PhBlendMode2d::Additive;
+  canvas.fill(Path::rect(0, 0, kSize, 16), kPlain, paint);
+  paint.blend = PhBlendMode2d::Multiply;
+  canvas.fill(Path::rect(0, 16, kSize, 16), kPlain, paint);
+  paint.opacity = 0.5f;
+  canvas.fill(Path::rect(0, 32, kSize, 16), kPlain, paint);
+  ASSERT_TRUE(_renderer.drawOver(*commands, canvas, onto));
+
+  // One of another size is not drawn, and nothing is begun.
+  canvas.reset(kSize * 2, kSize);
+  EXPECT_FALSE(_renderer.drawOver(*commands, canvas, onto));
+
+  Picture picture;
+  picture.width = kSize;
+  picture.pixels.assign(kSize * kSize * 4, 0);
+  ASSERT_TRUE(target->download(*commands, picture.pixels.data()));
+  EXPECT_TRUE(near(picture.at(16, 8), {255, 102, 51, 255}, 2));
+  EXPECT_TRUE(near(picture.at(48, 8), {128, 102, 255, 255}, 2));
+  EXPECT_TRUE(near(picture.at(16, 24), {77, 0, 0, 255}, 2));
+  EXPECT_TRUE(near(picture.at(48, 24), {0, 0, 51, 255}, 2));
+  EXPECT_TRUE(near(picture.at(48, 40), {0, 0, 153, 255}, 2));
+  EXPECT_TRUE(near(picture.at(16, 56), {153, 0, 0, 255}));
+  EXPECT_TRUE(near(picture.at(48, 56), {0, 0, 255, 255}));
+}

@@ -403,6 +403,7 @@ void PhVectorCanvas2d::reset(int width, int height, Terms terms) {
 bool PhVectorCanvas2d::color(Op &op, const Transform &transform,
                              const Paint &paint, float opacity) {
   opacity = std::clamp(opacity * paint.opacity, 0.0f, 1.0f);
+  op.blend = paint.blend;
   if (_corners.size() > kMostCorners)
     return false;
   if (paint.image

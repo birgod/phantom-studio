@@ -5,6 +5,7 @@
 #include "core/PhVectorPicture.hpp"
 #include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
+#include "render/PhMaterial2d.hpp"
 
 #include <cstdint>
 #include <memory>
@@ -41,6 +42,8 @@ public:
     Paint(const PhVectorPaint &paint) : PhVectorPaint(paint) {}
     Paint(const PhColor &plain) { color = plain; }
     float opacity = 1.0f;
+    // With what is under it in the same layer.
+    PhBlendMode2d blend = PhBlendMode2d::Normal;
     // Radial: the circle the colours start from, where it is not the origin.
     // In the gradient's places, so that they end at 1 from the origin.
     PhVector2f focal{0.0f, 0.0f};
@@ -171,10 +174,11 @@ public:
     int clip = 0; // of clips
     Triangles path;
     bool evenOdd = false;
-    PhColor color{0.0f, 0.0f, 0.0f, 0.0f}; // premultiplied, in its terms
-    int gradient = -1;                     // or image, instead of the colour
-    int layer = -1;                        // of passes
-    int under = -1; // what is under it, where the blend has to read that
+    PhBlendMode2d blend = PhBlendMode2d::Normal; // of a fill or a stroke
+    PhColor color{0.0f, 0.0f, 0.0f, 0.0f};       // premultiplied, in its terms
+    int gradient = -1; // or image, instead of the colour
+    int layer = -1;    // of passes
+    int under = -1;    // what is under it, where the blend has to read that
     Show show;
   };
   struct Pass {

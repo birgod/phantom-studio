@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <chrono>
 #include <cmath>
 #include <map>
 #include <mutex>
@@ -39,8 +40,9 @@ PhGpuTextureFormat formatOf(Canvas::Terms terms) {
 // whether the place is clipped away in the highest.
 constexpr uint8_t kClipped = 0x80, kCount = 0x7f;
 constexpr int kMostStops = 32;
-// Draws until a shared texture nobody uses is let go of.
-constexpr uint64_t kKeptFor = 240;
+using Clock = std::chrono::steady_clock;
+// Until a shared texture nobody uses is let go of.
+constexpr auto kKeptFor = std::chrono::seconds(3);
 
 enum Pipe : uint8_t {
   CountFill,
@@ -121,7 +123,7 @@ template <typename Block> PhByteArray bytesOf(const Block &block) {
 struct Pooled {
   std::unique_ptr<PhGpuTexture> texture;
   bool used = false;
-  uint64_t lastUse = 0;
+  Clock::time_point lastUse;
 };
 // An image as the GPU has it: premultiplied, and smaller and smaller.
 struct Sent {
@@ -134,7 +136,7 @@ using SentImages = std::map<const PhImage *, Sent>;
 // before they are resolved.
 struct Attachment {
   std::unique_ptr<PhGpuTexture> texture;
-  uint64_t lastUse = 0;
+  Clock::time_point lastUse;
 };
 struct AttachmentKey {
   uint32_t width, height;
@@ -148,18 +150,20 @@ struct PipelinesKey {
   auto operator<=>(const PipelinesKey &) const = default;
 };
 
+// Of each PhBlendMode2d: what covers has all three, and the others the first.
+using Pipelines =
+    std::array<std::array<std::unique_ptr<PhGpuPipeline>, 3>, PipeCount>;
+
 // Of the whole process. A GPU object holds its device weakly, so these may
 // outlive it, and are made anew on the next one.
 struct Shared {
   std::mutex mutex;
   std::array<std::unique_ptr<PhGpuShader>, ProgramCount> programs;
-  std::map<PipelinesKey, std::array<std::unique_ptr<PhGpuPipeline>, PipeCount>>
-      pipelines;
+  std::map<PipelinesKey, Pipelines> pipelines;
   std::unique_ptr<PhGpuSampler> sampler;
   std::vector<std::unique_ptr<Pooled>> pool;
   std::map<AttachmentKey, Attachment> attachments;
   PhGpuTextureFormat depth = PhGpuTextureFormat::Unknown;
-  uint64_t draws = 0;
   PhGpuServer *teardownServer = nullptr;
 
   void drop() {
@@ -172,6 +176,8 @@ struct Shared {
     depth = PhGpuTextureFormat::Unknown;
   }
   bool prepare(PhGpuServer &server, const PipelinesKey &key);
+  bool makePipeline(PhGpuDevice &device, const PipelinesKey &key, Pipe pipe,
+                    PhBlendMode2d blend);
   Pooled *take(PhGpuDevice &device, uint32_t width, uint32_t height,
                PhGpuTextureFormat format);
   PhGpuTexture *attachmentOf(PhGpuDevice &device, const AttachmentKey &key);
@@ -185,7 +191,8 @@ Shared &shared() {
 }
 
 PhGpuGraphicsPipelineDesc describe(Pipe pipe, PhGpuTextureFormat depth,
-                                   const PipelinesKey &key) {
+                                   const PipelinesKey &key,
+                                   PhBlendMode2d blend) {
   using Op = PhGpuStencilOp;
   using Compare = PhGpuCompareOp;
   PhGpuGraphicsPipelineDesc desc;
@@ -268,10 +275,19 @@ PhGpuGraphicsPipelineDesc describe(Pipe pipe, PhGpuTextureFormat depth,
     desc.srcColorBlendFactor = PhGpuBlendFactor::OneMinusDstColor;
   if (pipe == ShowAdd) {
     desc.dstColorBlendFactor = PhGpuBlendFactor::One;
-    // An 8-bit one ends at 1. A float one would hold more, and take away what
-    // it is then drawn over.
-    if (!phHoldsLinearLight(key.format))
-      desc.dstAlphaBlendFactor = PhGpuBlendFactor::One;
+  }
+  // An 8-bit alpha ends at 1. A float one would go past it, and take away what
+  // the picture is then drawn over.
+  if ((pipe == ShowAdd || blend == PhBlendMode2d::Additive) &&
+      !phHoldsLinearLight(key.format))
+    desc.dstAlphaBlendFactor = PhGpuBlendFactor::One;
+  // As PhShapeRenderer2d does them, of a premultiplied colour.
+  if (blend == PhBlendMode2d::Additive) {
+    desc.dstColorBlendFactor = PhGpuBlendFactor::One;
+  } else if (blend == PhBlendMode2d::Multiply) {
+    desc.srcColorBlendFactor = PhGpuBlendFactor::DstColor;
+    desc.srcAlphaBlendFactor = PhGpuBlendFactor::Zero;
+    desc.dstAlphaBlendFactor = PhGpuBlendFactor::One;
   }
   if (pipe == Blend)
     desc.blendEnable = false;
@@ -353,21 +369,27 @@ bool Shared::prepare(PhGpuServer &server, const PipelinesKey &key) {
       return false;
     programs[i] = std::move(program);
   }
-  auto &made = pipelines[key];
-  for (size_t i = 0; i < PipeCount; ++i) {
-    if (made[i])
-      continue;
-    const Pipe pipe = static_cast<Pipe>(i);
-    PhGpuGraphicsPipelineDesc desc = describe(pipe, depth, key);
-    desc.shader = programs[programOf(pipe)].get();
-    auto pipeline = device.newPipeline();
-    pipeline->setDescriptor(desc);
-    if (!pipeline->create()) {
-      PH_LOG_ERROR("VectorRenderer: pipeline {} could not be made", i);
+  for (size_t i = 0; i < PipeCount; ++i)
+    if (!makePipeline(device, key, static_cast<Pipe>(i), PhBlendMode2d::Normal))
       return false;
-    }
-    made[i] = std::move(pipeline);
+  return true;
+}
+
+bool Shared::makePipeline(PhGpuDevice &device, const PipelinesKey &key,
+                          Pipe pipe, PhBlendMode2d blend) {
+  auto &made = pipelines[key][pipe][static_cast<size_t>(blend)];
+  if (made)
+    return true;
+  PhGpuGraphicsPipelineDesc desc = describe(pipe, depth, key, blend);
+  desc.shader = programs[programOf(pipe)].get();
+  auto pipeline = device.newPipeline();
+  pipeline->setDescriptor(desc);
+  if (!pipeline->create()) {
+    PH_LOG_ERROR("VectorRenderer: pipeline {} could not be made",
+                 static_cast<int>(pipe));
+    return false;
   }
+  made = std::move(pipeline);
   return true;
 }
 
@@ -429,14 +451,14 @@ Pooled *Shared::take(PhGpuDevice &device, uint32_t width, uint32_t height,
     found->texture = std::move(texture);
   }
   found->used = true;
-  found->lastUse = draws;
+  found->lastUse = Clock::now();
   return found;
 }
 
 PhGpuTexture *Shared::attachmentOf(PhGpuDevice &device,
                                    const AttachmentKey &key) {
   Attachment &made = attachments[key];
-  made.lastUse = draws;
+  made.lastUse = Clock::now();
   if (!made.texture)
     made.texture =
         newTarget(device, key.width, key.height, key.format,
@@ -451,7 +473,10 @@ PhGpuTexture *Shared::attachmentOf(PhGpuDevice &device,
 }
 
 void Shared::dropUnused() {
-  const auto old = [&](uint64_t lastUse) { return draws - lastUse > kKeptFor; };
+  const auto now = Clock::now();
+  const auto old = [&](Clock::time_point lastUse) {
+    return now - lastUse > kKeptFor;
+  };
   std::erase_if(pool, [&](const auto &each) { return old(each->lastUse); });
   std::erase_if(attachments,
                 [&](const auto &each) { return old(each.second.lastUse); });
@@ -485,10 +510,11 @@ class Drawing {
 public:
   Drawing(Shared &all, PhGpuDevice &device, PhGpuCommandBuffer &commands,
           const Canvas &picture, PhGpuBuffer *corners, SentImages &images,
-          PhGpuTexture &target, PhGpuSampleCount samples)
+          PhGpuTexture &target, PhGpuSampleCount samples,
+          const PhGpuColorTargetInfo *over)
       : _all(all), _device(device), _commands(commands), _picture(picture),
         _corners(corners), _images(images), _target(target), _samples(samples),
-        _pipes(all.pipelines[{target.format(), samples}]),
+        _over(over), _pipes(all.pipelines[{target.format(), samples}]),
         _parts(picture.passCount()) {}
   ~Drawing() {
     for (Part &part : _parts)
@@ -498,6 +524,8 @@ public:
 
   bool run() {
     plan();
+    if (!makePipelines())
+      return false;
     sendImages();
     const size_t last = _parts.size() - 1;
     for (size_t i = 0; i <= last; ++i) {
@@ -550,6 +578,28 @@ private:
       _parts[i].box = i + 1 == _parts.size() ? whole() : _picture.pass(i).box;
   }
 
+  static Pipe coverOf(const Canvas::Op &op, bool image) {
+    const Pipe plain = image              ? CoverImage
+                       : op.gradient >= 0 ? CoverGradient
+                                          : CoverSolid;
+    return static_cast<Pipe>(plain + (op.evenOdd ? 1 : 0));
+  }
+  bool isImage(const Canvas::Op &op) const {
+    return op.gradient >= 0 &&
+           _picture.gradients()[static_cast<size_t>(op.gradient)].paint.image;
+  }
+
+  // Those few pictures need, before a pass is begun.
+  bool makePipelines() {
+    for (size_t i = 0; i < _parts.size(); ++i)
+      for (const Canvas::Op &op : _picture.pass(i).ops)
+        if (op.blend != PhBlendMode2d::Normal &&
+            !_all.makePipeline(_device, {_target.format(), _samples},
+                               coverOf(op, isImage(op)), op.blend))
+          return false;
+    return true;
+  }
+
   void sendImages() {
     std::erase_if(_images,
                   [](const auto &each) { return each.second.image.expired(); });
@@ -568,12 +618,14 @@ private:
         _target.format());
   }
 
-  void bind(Pipe pipe, uint8_t reference) {
-    if (_bound != pipe)
-      _commands.bindGraphicsPipeline(*_pipes[pipe]);
-    if (_bound != pipe || _reference != reference)
+  void bind(Pipe pipe, uint8_t reference,
+            PhBlendMode2d blend = PhBlendMode2d::Normal) {
+    PhGpuPipeline *pipeline = _pipes[pipe][static_cast<size_t>(blend)].get();
+    if (_bound != pipeline)
+      _commands.bindGraphicsPipeline(*pipeline);
+    if (_bound != pipeline || _reference != reference)
       _commands.setStencilReference(reference);
-    _bound = pipe;
+    _bound = pipeline;
     _reference = reference;
   }
   void setView(PlaceBlock &block) const {
@@ -629,7 +681,8 @@ private:
         return false;
       into = part.on->texture.get();
     }
-    const bool resolves = _samples != PhGpuSampleCount::Count1;
+    const PhGpuColorTargetInfo *over = last ? _over : nullptr;
+    const bool resolves = !over && _samples != PhGpuSampleCount::Count1;
     const auto attachment = [&](PhGpuTextureFormat format) {
       return _all.attachmentOf(
           _device, {into->width(), into->height(), format, _samples});
@@ -644,6 +697,8 @@ private:
     color.clearColor = PhColor(0.0f, 0.0f, 0.0f, 0.0f);
     // Whoever still reads the last picture keeps it.
     (resolves ? color.cycleResolveTexture : color.cycle) = last;
+    if (over)
+      color = *over;
     PhGpuDepthStencilTargetInfo depth;
     depth.texture = stencil;
     depth.clearStencilEnabled = true;
@@ -651,7 +706,7 @@ private:
     if (!_commands.beginRenderPass(&color, 1, &depth))
       return false;
     ++_passes;
-    _bound = PipeCount;
+    _bound = nullptr;
     _view = {part.box.x0, part.box.y0, static_cast<float>(into->width()),
              static_cast<float>(into->height())};
     int clip = 0;
@@ -692,7 +747,7 @@ private:
             ? nullptr
             : &_picture.gradients()[static_cast<size_t>(op.gradient)];
     PhGpuTexture *image = nullptr;
-    if (gradient && gradient->paint.image) {
+    if (isImage(op)) {
       image = _images[gradient->paint.image.get()].texture.get();
       if (!image)
         return;
@@ -700,8 +755,8 @@ private:
     // A stroke's reference is what it leaves, and says it is not clipped.
     bind(strokes ? CountStroke : CountFill, strokes ? 1 : 0);
     path(op.path);
+    bind(coverOf(op, image), 0, op.blend);
     if (image) {
-      bind(op.evenOdd ? CoverImageOdd : CoverImage, 0);
       ImageBlock block{};
       setRows(*gradient, block.rowX, block.rowY);
       block.rowX[3] = isLight() ? 1.0f : 0.0f;
@@ -709,10 +764,8 @@ private:
       _commands.bindFragmentSampler(0, *image, *_all.sampler);
       _commands.pushFragmentUniformData(0, bytesOf(block));
     } else if (gradient) {
-      bind(op.evenOdd ? CoverGradientOdd : CoverGradient, 0);
       _commands.pushFragmentUniformData(0, bytesOf(gradientBlock(*gradient)));
     } else {
-      bind(op.evenOdd ? CoverSolidOdd : CoverSolid, 0);
       const float color[4] = {op.color.r, op.color.g, op.color.b, op.color.a};
       _commands.pushFragmentUniformData(0, bytesOf(color));
     }
@@ -859,7 +912,7 @@ private:
     if (!_commands.beginRenderPass(&color, 1))
       return false;
     ++_passes;
-    _bound = PipeCount;
+    _bound = nullptr;
     bind(Blur, 0);
     _commands.setScissor({0, 0, width, height});
     _view = {0, 0, static_cast<float>(color.texture->width()),
@@ -889,10 +942,12 @@ private:
   SentImages &_images;
   PhGpuTexture &_target;
   PhGpuSampleCount _samples;
-  std::array<std::unique_ptr<PhGpuPipeline>, PipeCount> &_pipes;
+  // What the last pass draws on, instead of all of the target.
+  const PhGpuColorTargetInfo *_over;
+  Pipelines &_pipes;
   std::vector<Part> _parts; // of each pass
   View _view;
-  Pipe _bound = PipeCount;
+  PhGpuPipeline *_bound = nullptr;
   uint8_t _reference = 0;
   uint32_t _passes = 0;
 };
@@ -903,6 +958,10 @@ struct PhVectorRenderer2d::Impl {
   std::unique_ptr<PhGpuBuffer> corners;
   SentImages images;
   Cost cost;
+
+  bool draw(PhGpuCommandBuffer &commands, const Canvas &picture,
+            PhGpuTexture &target, PhGpuSampleCount samples,
+            const PhGpuColorTargetInfo *over);
 
   bool upload(PhGpuDevice &device, const std::vector<PhVector2f> &points) {
     const size_t bytes = points.size() * sizeof(PhVector2f);
@@ -940,6 +999,20 @@ PhVectorRenderer2d::Cost PhVectorRenderer2d::lastCost() const {
 bool PhVectorRenderer2d::draw(PhGpuCommandBuffer &commands,
                               const PhVectorCanvas2d &picture,
                               PhGpuTexture &target, PhGpuSampleCount samples) {
+  return _impl->draw(commands, picture, target, samples, nullptr);
+}
+
+bool PhVectorRenderer2d::drawOver(PhGpuCommandBuffer &commands,
+                                  const PhVectorCanvas2d &picture,
+                                  const PhGpuColorTargetInfo &onto) {
+  return onto.texture && _impl->draw(commands, picture, *onto.texture,
+                                     onto.texture->sampleCount(), &onto);
+}
+
+bool PhVectorRenderer2d::Impl::draw(PhGpuCommandBuffer &commands,
+                                    const Canvas &picture, PhGpuTexture &target,
+                                    PhGpuSampleCount samples,
+                                    const PhGpuColorTargetInfo *over) {
   auto *server = PhEngine::instance().findSubsystem<PhGpuServer>();
   const PhGpuTextureFormat format = formatOf(picture.terms());
   if (!server || !server->device() || !target.isValid() ||
@@ -949,26 +1022,25 @@ bool PhVectorRenderer2d::draw(PhGpuCommandBuffer &commands,
       target.height() != static_cast<uint32_t>(picture.height()))
     return false;
   PhGpuDevice &device = *server->device();
-  while (samples != PhGpuSampleCount::Count1 &&
+  while (!over && samples != PhGpuSampleCount::Count1 &&
          !device.supportsSampleCount(format, samples))
     samples = static_cast<PhGpuSampleCount>(static_cast<uint8_t>(samples) - 1);
 
   Shared &all = shared();
   std::lock_guard lock(all.mutex);
   if (!all.prepare(*server, {format, samples}) ||
-      !_impl->upload(device, picture.corners()))
+      !upload(device, picture.corners()))
     return false;
-  ++all.draws;
   bool drawn = false;
   {
     Drawing drawing(all, device, commands, picture,
-                    picture.corners().empty() ? nullptr : _impl->corners.get(),
-                    _impl->images, target, samples);
+                    picture.corners().empty() ? nullptr : corners.get(), images,
+                    target, samples, over);
     drawn = drawing.run();
-    _impl->cost.passes = drawing.passes();
+    cost.passes = drawing.passes();
   }
   all.dropUnused();
-  _impl->cost.sharedBytes = all.bytes();
+  cost.sharedBytes = all.bytes();
   return drawn;
 }
 

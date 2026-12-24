@@ -8,6 +8,7 @@
 
 class PhGpuCommandBuffer;
 class PhImage;
+struct PhGpuColorTargetInfo;
 class PhVectorCanvas2d;
 
 /**
@@ -38,6 +39,13 @@ public:
   bool draw(PhGpuCommandBuffer &commands, const PhVectorCanvas2d &picture,
             PhGpuTexture &target,
             PhGpuSampleCount samples = PhGpuSampleCount::Count4);
+
+  // Draws over what is there already, in a pass of its own on `onto`: a texture
+  // of the picture's size and terms, drawn on with as many samples as it has.
+  // Blends of layers see only what is in the picture. False when nothing was
+  // done, and the pass was not begun.
+  bool drawOver(PhGpuCommandBuffer &commands, const PhVectorCanvas2d &picture,
+                const PhGpuColorTargetInfo &onto);
 
   // The picture read back from the GPU (RGBA8, straight), which waits for it.
   // Null when it was not drawn, as one in Terms::LinearLight is not. Under the
