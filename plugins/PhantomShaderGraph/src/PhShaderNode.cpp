@@ -14,9 +14,10 @@ PH_REGISTRATION {
       .base<PhGraphNode>()
       .typeMeta(PhMeta::Description,
                 "A node of a shader graph: worked out on the GPU for every "
-                "pixel, or every particle.")
+                "pixel, every particle or every place in a solid.")
       // Of every kind of shader graph, unless one says otherwise.
-      .typeMeta(PhMeta::GraphFamily, "shader layerShader particleGraph");
+      .typeMeta(PhMeta::GraphFamily,
+                "shader layerShader particleGraph solidGraph");
 
   PhType<PhShaderOutputNode>("ShaderOutputNode")
       .module("ShaderGraph")

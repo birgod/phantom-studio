@@ -12,6 +12,7 @@
 #include <resource/graph/PhCompiledGraphResource.hpp>
 #include <resource/graph/PhParticleGraphResource.hpp>
 #include <resource/graph/PhShaderGraphResource.hpp>
+#include <resource/graph/PhSolidGraphResource.hpp>
 #include <resource/particle/PhParticleResource.hpp>
 #include <resource/texture/PhImageTextureResource.hpp>
 #include <serialization/PhReflectionArchive.hpp>
@@ -59,7 +60,9 @@ public:
       source.program.passes.resize(3);
     }
     source.program.usesTime = true;
-    source.program.shading = PhShaderGraphProgram::Shading::Unlit;
+    source.program.shading = source.code == "solid"
+                                 ? PhShaderGraphProgram::Shading::Solid
+                                 : PhShaderGraphProgram::Shading::Unlit;
     source.program.values = {
         {"tint", "color", "What it is tinted", {0.25f, 0.5f, 0.75f, 1.0f}},
         {"wear", "float", "", {0.125f}}};
@@ -398,6 +401,20 @@ TEST_F(PhShaderGraphResourceTest, ParticlesAreReadWithTheirGraphAndItsValues) {
   ASSERT_TRUE(values && values->contains("wear"));
   EXPECT_EQ(values->at("wear").toDouble(), 0.5);
   built(*graph);
+}
+
+// Two shaders of one text, and it is known as a solid when it is opened again.
+TEST_F(PhShaderGraphResourceTest, ASolidIsCompiledAsItIsSeenAndForItsDepth) {
+  for (int time = 0; time < 2; ++time) {
+    PhSolidGraphResource graph;
+    graph.setId("solid");
+    graph.setModel(look("solid"));
+    built(graph);
+    const auto program = graph.program();
+    ASSERT_TRUE(program);
+    EXPECT_EQ(program->shading, PhShaderGraphProgram::Shading::Solid);
+    EXPECT_EQ(compiler->compiled, 2);
+  }
 }
 
 TEST_F(PhShaderGraphResourceTest, AGraphsUserGivesItsValuesByName) {

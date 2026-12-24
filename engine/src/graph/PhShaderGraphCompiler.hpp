@@ -133,8 +133,8 @@ struct PhShaderGraphCutout {
   bool operator==(const PhShaderGraphCutout &) const = default;
 };
 
-// A compiled shader graph: a fragment shader, or a particle graph's compute
-// shaders, and what to bind for it.
+// A compiled shader graph: a fragment shader, a solid's two, or a particle
+// graph's compute shaders, and what to bind for it.
 //
 // A surface's (Unlit, Pbr, Custom), all of which PhGraphMaterial3dResource
 // binds:
@@ -200,9 +200,26 @@ struct PhShaderGraphCutout {
 //              is premultiplied (z)
 //       float4 per value, in the order of `values`
 //   t0  the textures, in the order of `textures`, then what the step reads
+//
+// That of a solid (Solid) has no surface to be on: it is drawn with the back of
+// a box as large as the solid may be (surface.vert.hlsl), and goes along each
+// pixel's ray until the graph says that something is there. Two fragment
+// shaders, named by SolidForms, which both write the depth of what they find.
+//
+//   b0  as a surface's up to the textures' bits (no alpha cutoff), then
+//       float4   where the eye is (xyz); with 1 in w the view has no
+//                perspective, and xyz is the way it looks
+//       float4   half the box's sides (xyz), in the solid's own space
+//       float4   how many steps a ray takes at most (x), how near is there (y),
+//                how much of the distance it dares to go at once (z)
+//       float4x4 from the world to the solid's space, back, and from the
+//                solid's space to the view's clip space
+//       float4 per value, in the order of `values`
+//   b1  the scene's lights, t0 the textures and what a Pbr surface has after
+//       them; the one for depth has b0 and the textures alone
 struct PhShaderGraphProgram {
   // Custom: the graph says what becomes of each light.
-  enum class Shading { Unlit, Pbr, Layer, Particles, Custom };
+  enum class Shading { Unlit, Pbr, Layer, Particles, Custom, Solid };
   static constexpr bool isLit(Shading shading) {
     return shading == Shading::Pbr || shading == Shading::Custom;
   }
@@ -254,21 +271,25 @@ struct PhShaderGraphProgram {
     return all;
   }
 
-  // The ends of the names of the steps for particles born on a shape, a mesh,
-  // points and a picture (PhParticleSystem::Source::Kind), and the define each
-  // is compiled with.
-  struct ParticleForm {
+  // One of several shaders made of one text: the end of its name, and the
+  // define it is compiled with.
+  struct Form {
     const char *name;
     const char *define;
   };
-  static constexpr std::array<ParticleForm, 4> ParticleForms = {
+  // The steps for particles born on a shape, a mesh, points and a picture
+  // (PhParticleSystem::Source::Kind).
+  static constexpr std::array<Form, 4> ParticleForms = {
       {{"", ""},
        {"_mesh", "PH_PARTICLES_FROM_MESH"},
        {"_points", "PH_PARTICLES_FROM_POINTS"},
        {"_texture", "PH_PARTICLES_FROM_TEXTURE"}}};
+  // A solid as it is seen, and its depth alone.
+  static constexpr std::array<Form, 2> SolidForms = {
+      {{"", ""}, {"_depth", "PH_SOLID_DEPTH"}}};
 
   static constexpr size_t MaxValues = 64;
-  // A stage has 16 sampler slots. A lit surface's own take five, a layer's
+  // A stage has 16 sampler slots. What lights a surface takes five, a layer's
   // picture one, the passes it reads one each, and the picture particles are
   // born on one.
   static constexpr size_t MaxPasses = 32;
@@ -290,6 +311,7 @@ struct PhShaderGraphProgram {
       return 16;
     case Shading::Pbr:
     case Shading::Custom:
+    case Shading::Solid:
       return 11;
     case Shading::Layer:
     case Shading::Particles:
@@ -360,7 +382,8 @@ public:
     std::vector<PassSource> passes;
     // Of program.offset, less what tells its two shaders apart: a first line
     // that defines PH_INSTANCED or PH_PLACED. No code: it moves nothing. Those
-    // of a particle graph are told apart the same way (ParticleForms).
+    // of a particle graph and of a solid are told apart the same way
+    // (ParticleForms, SolidForms).
     PassSource offset;
     // Of program.cutout. No code: there is none.
     PassSource cutout;

@@ -92,6 +92,16 @@ inline std::vector<PhShaderGraphIssue> compiled(const PhShaderCross &compiler,
         return issues;
     return {};
   }
+  if (source.program.shading == PhShaderGraphProgram::Shading::Solid) {
+    for (const auto &[name, define] : PhShaderGraphProgram::SolidForms)
+      if (auto issues = compiler.compile(
+              (*define ? std::string("#define ") + define + " 1\n" : "") +
+                  source.code,
+              file(source.key + name), PhShaderGraphCompiler::Stage::Fragment);
+          !issues.empty())
+        return issues;
+    return {};
+  }
   for (const auto &[code, key] : shaders)
     if (auto issues = compiler.compile(code, file(key),
                                        PhShaderGraphCompiler::Stage::Fragment);

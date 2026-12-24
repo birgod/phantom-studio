@@ -102,7 +102,7 @@ public:
 
   // Whether it is worked out for pixels, which have others beside them: how
   // things change from one to the next is known then. Not of a vertex, nor of a
-  // particle.
+  // particle, nor of a place in a solid.
   bool hasPixels() const;
   // What is being written says how far a vertex moves. There are no pixels
   // beside it, so nothing that asks how things change from one to the next; nor
@@ -274,6 +274,7 @@ private:
   void writeCutout(const PhShaderOutputNode &output);
   std::string assembleCutout() const;
   static std::string declareTextures(size_t count, const char *space);
+  std::string assembleSolid(const Shader &shader) const;
   std::string materialBlock(const std::string &where) const;
   // `pass` it is, or none for the layer's own.
   std::string assemble(const Shader &shader,

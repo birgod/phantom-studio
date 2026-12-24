@@ -12,6 +12,7 @@
 #include <reflection/PhVariant.hpp>
 #include <resource/graph/PhLayerShaderResource.hpp>
 #include <resource/graph/PhParticleGraphResource.hpp>
+#include <resource/graph/PhSolidGraphResource.hpp>
 #include "PhShaderCode.hpp"
 #include "PhShaderNode.hpp"
 #include "PhShaderParticleNodes.hpp"
@@ -39,6 +40,18 @@ PhVariant fallbackOf(const PhGraphPort &input) {
   const auto *group = dynamic_cast<const PhContainerNode *>(input.node());
   const auto *slot = group ? group->slotForPort(input.id()) : nullptr;
   return slot ? group->slotFallback(*slot) : PhVariant();
+}
+
+// What lights a surface, its pictures from `slot` on.
+std::string lightRegisters(size_t slot) {
+  std::string code;
+  for (const char *name :
+       {"IRRADIANCE", "REFLECTION", "SHADOW", "COOKIE", "OCCLUSION"}) {
+    code += std::format("#define PH_{}_TEX_REG t{}\n", name, slot);
+    code += std::format("#define PH_{}_SMP_REG s{}\n", name, slot);
+    ++slot;
+  }
+  return code + "#include \"pbr_surface.hlsli\"\n";
 }
 
 } // namespace
@@ -356,7 +369,9 @@ bool PhShaderWriter::usesLight(const std::string &what) {
 bool PhShaderWriter::inOffset() const { return _shader == &_offset; }
 
 bool PhShaderWriter::hasPixels() const {
-  return !inOffset() && _source.program.shading != Program::Shading::Particles;
+  return !inOffset() &&
+         _source.program.shading != Program::Shading::Particles &&
+         _source.program.shading != Program::Shading::Solid;
 }
 
 void PhShaderWriter::failInOffset(const std::string &what) {
@@ -871,8 +886,11 @@ const PhShaderOutputNode *PhShaderWriter::findOutput() {
     }
   if (output)
     return output;
-  failAt("", _graph.family() == PhLayerShaderResource::kFamily
+  const std::string family = _graph.family();
+  failAt("", family == PhLayerShaderResource::kFamily
                  ? "Add a Layer Output node: it is what the layer shows"
+             : family == PhSolidGraphResource::kFamily
+                 ? "Add a Solid Output node: it is the shape there is"
                  : "Add a Surface node: it is what the material shows");
   return nullptr;
 }
@@ -1034,7 +1052,9 @@ PhShaderGraphCompiler::Source PhShaderWriter::run() {
         for (std::string *code : {&_source.offset.code, &_source.cutout.code})
           if (!code->empty())
             code->insert(0, kTellsObject);
-      _source.code = assemble(last, nullptr);
+      _source.code = output->shading() == Program::Shading::Solid
+                         ? assembleSolid(last)
+                         : assemble(last, nullptr);
       for (size_t i = 0; i < _passes.size(); ++i)
         _source.passes.push_back(
             {assemble(_passes[i], &_source.program.passes[i]), {}});
@@ -1054,6 +1074,10 @@ std::string PhShaderWriter::materialBlock(const std::string &where) const {
                 "    float4 phSource;\n"
               : "    float4 phCamera;\n    float4 phParams;\n";
   code += "    int4 phTextures;\n";
+  if (program.shading == Program::Shading::Solid)
+    code += "    float4 phSolidEye;\n    float4 phSolidSize;\n"
+            "    float4 phSolidMarch;\n    float4x4 phSolidFromWorld;\n"
+            "    float4x4 phSolidToWorld;\n    float4x4 phSolidToClip;\n";
   if (!program.values.empty())
     code += std::format("    float4 phValues[{}];\n", program.values.size());
   return code;
@@ -1147,6 +1171,25 @@ std::string PhShaderWriter::assembleParticles(
   return code;
 }
 
+// What the graph says of a place is a function, asked at every step of a ray
+// and round where it ends (shader_graph_solid.hlsli).
+std::string PhShaderWriter::assembleSolid(const Shader &shader) const {
+  const size_t textures = shader.reads.textures.size();
+  std::string code = "// Written by the Shader Graph plugin.\n"
+                     "#ifndef PH_SOLID_DEPTH\n";
+  code += lightRegisters(textures);
+  code += "#define PH_FOG_REG b2\n#define PH_FOG_SPACE space3\n"
+          "#include \"fog.hlsli\"\n#endif\n";
+  code += materialBlock("b0, space3") + "};\n";
+  for (size_t i = 0; i < textures; ++i)
+    code += std::format("Texture2D phTexture{0} : register(t{0}, space2);\n"
+                        "SamplerState phSampler{0} : register(s{0}, space2);\n",
+                        i);
+  code += "#include \"shader_graph_solid.hlsli\"\n" + shader.code;
+  code += "PhSolid phSolidGraph(PhGraphPoint at)\n{\n" + shader.body + "}\n";
+  return code;
+}
+
 // PhShaderGraphProgram says what is bound where.
 std::string PhShaderWriter::assemble(const Shader &shader,
                                      const PhShaderGraphPass *pass) const {
@@ -1170,16 +1213,8 @@ std::string PhShaderWriter::assemble(const Shader &shader,
     code += "#define PH_GRAPH_COLOR 1\n";
 
   const bool lit = Program::isLit(program.shading);
-  if (lit) {
-    size_t slot = textures + shader.reads.behind();
-    for (const char *name :
-         {"IRRADIANCE", "REFLECTION", "SHADOW", "COOKIE", "OCCLUSION"}) {
-      code += std::format("#define PH_{}_TEX_REG t{}\n", name, slot);
-      code += std::format("#define PH_{}_SMP_REG s{}\n", name, slot);
-      ++slot;
-    }
-    code += "#include \"pbr_surface.hlsli\"\n";
-  }
+  if (lit)
+    code += lightRegisters(textures + shader.reads.behind());
   if (!layer)
     code += std::format("#define PH_FOG_REG b{}\n#define PH_FOG_SPACE space3\n"
                         "#include \"fog.hlsli\"\n",

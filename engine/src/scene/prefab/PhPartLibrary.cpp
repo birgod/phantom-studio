@@ -54,7 +54,7 @@ bool namesOthers(const fs::path &path) {
   static const std::set<std::string> kinds = {
       ".asset",          ".res",         ".prefab",      ".scene",
       ".graph",          ".shadergraph", ".layershader", ".particlegraph",
-      ".shaderfunction", ".anim",        ".timeline"};
+      ".shaderfunction", ".solidgraph",  ".anim",        ".timeline"};
   return kinds.contains(PhString::toLower(textOf(path.extension())));
 }
 

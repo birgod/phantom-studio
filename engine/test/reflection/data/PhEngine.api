@@ -4963,6 +4963,9 @@ type Resource.SnapshotsResource : Resource
   property selected: string [transient]
   property snapshots: Variant
   property status: Diagnostic [readonly] [transient]
+type Resource.SolidGraphResource : CompiledGraphResource
+  constructor()
+  method newFile(variant: string) -> string [static]
 type Resource.SphereMesh3dResource : PrimitiveMesh3dResource
   constructor()
   property radius: float

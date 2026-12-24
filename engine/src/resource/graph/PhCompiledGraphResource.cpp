@@ -57,12 +57,18 @@ std::vector<Form> offsetForms() {
 
 // Of any other shader of such a graph.
 std::vector<Form> formsOf(Shading shading) {
-  if (shading != Shading::Particles)
-    return {{"", ""}};
   std::vector<Form> forms;
-  for (const auto &[name, define] : PhShaderGraphProgram::ParticleForms)
-    forms.push_back(
-        {name, *define ? std::format("#define {} 1\n", define) : ""});
+  const auto add = [&forms](const auto &all) {
+    for (const auto &[name, define] : all)
+      forms.push_back(
+          {name, *define ? std::format("#define {} 1\n", define) : ""});
+  };
+  if (shading == Shading::Particles)
+    add(PhShaderGraphProgram::ParticleForms);
+  else if (shading == Shading::Solid)
+    add(PhShaderGraphProgram::SolidForms);
+  else
+    forms.push_back({"", ""});
   return forms;
 }
 
@@ -105,7 +111,8 @@ constexpr std::pair<Shading, const char *> kShadings[] = {
     {Shading::Pbr, "pbr"},
     {Shading::Custom, "custom"},
     {Shading::Layer, "layer"},
-    {Shading::Particles, "particles"}};
+    {Shading::Particles, "particles"},
+    {Shading::Solid, "solid"}};
 
 std::string nameOf(Shading shading) {
   for (const auto &[each, name] : kShadings)
