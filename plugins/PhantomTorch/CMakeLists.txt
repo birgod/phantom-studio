@@ -16,8 +16,9 @@ endif()
 find_package(Torch CONFIG REQUIRED)
 
 # Shared libraries, vendored beside the module. A GPU archive also carries
-# libraries libtorch opens by name at run time (cuDNN's engines, NVRTC's
-# builtins), which no link names: those ship as runtime files.
+# libraries libtorch opens by name at run time (on Linux cuDNN's engines and
+# NVRTC's builtins), which no link names: those ship as runtime files. Windows'
+# CUDA archives have no CUDA, cuDNN or CUPTI to vendor (README.md).
 set(TORCH_RUNTIME_FILES "")
 if(NOT TORCH_DEVICE STREQUAL "cpu")
     file(GLOB TORCH_RUNTIME_FILES

@@ -14,9 +14,12 @@ required_conan_version = ">=2.1"
 #
 # device picks the build: "cpu" or one of the GPU lines PyTorch publishes for
 # the version ("cu132", "cu134", "cu135", "rocm10.1", "rocm10.2" for 2.16).
-# The archives are shared libraries with their GPU runtimes inside (cuDNN,
-# cuBLAS, ...), so nothing has to be installed to use them -- not even the
-# CUDA toolkit, which libtorch's own
+# The archives are shared libraries. Linux's have their GPU runtimes inside
+# (cuDNN, cuBLAS, ...), so nothing has to be installed to use them. Windows'
+# CUDA ones have none of them: CUDA of that version, cuDNN and CUPTI have to be
+# there where it runs, or libtorch does not load at all.
+#
+# Neither needs the CUDA toolkit to build, which libtorch's own
 # TorchConfig.cmake would look for: that file is not used. The libraries are
 # named here instead, with the two things it adds that a consumer must not
 # lose (see package_info).
@@ -114,7 +117,7 @@ class LibtorchConan(ConanFile):
              os.path.join(dst, "share", "cmake", "Caffe2"))
         excluded = [f"*{name}*" for name in self._TEST_LIBRARIES]
         # Everything else in lib/: what libtorch links, and what it opens by
-        # name at run time (the GPU archives' cuDNN engines, NVRTC builtins).
+        # name at run time (cuDNN's engines, NVRTC's builtins: Linux's GPU archives).
         copy(self, "*", os.path.join(src, "lib"), os.path.join(dst, "lib"),
              excludes=excluded)
         rmdir(self, os.path.join(dst, "lib", "libshm"))
