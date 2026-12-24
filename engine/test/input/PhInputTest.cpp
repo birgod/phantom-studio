@@ -21,6 +21,9 @@
 #define NOMINMAX
 #include <windows.h>
 #endif
+#ifdef __APPLE__
+#import <AppKit/AppKit.h>
+#endif
 
 #include <SDL3/SDL.h>
 #include <gtest/gtest.h>
@@ -849,6 +852,211 @@ TEST(PhGlobalInput, DISABLED_HearsTheMouse) {
 
   SetCursorPos(start.x, start.y);
   DestroyWindow(shield);
+}
+#endif
+
+#ifdef __APPLE__
+namespace {
+
+bool waitFor(const std::function<bool()> &done) {
+  for (int i = 0; i < 200 && !done(); ++i)
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  return done();
+}
+
+// Checked without asking: a test opens no question of the system's.
+bool mayHearAndSend() {
+  return CGPreflightListenEventAccess() && CGPreflightPostEventAccess();
+}
+
+void send(CGEventRef event, CGEventTapLocation where = kCGHIDEventTap) {
+  CGEventPost(where, event);
+  CFRelease(event);
+}
+
+// F20, which hardly a keyboard has and no program minds.
+constexpr CGKeyCode kF20 = 0x5A;
+void sendF20(bool down) {
+  send(CGEventCreateKeyboardEvent(nullptr, kF20, down));
+}
+
+} // namespace
+
+// This process has no window in front, so what arrives was heard from behind.
+TEST(PhGlobalInput, HearsAKeyWithAnotherApplicationInFront) {
+  if (!mayHearAndSend())
+    GTEST_SKIP() << "this program may not hear or send input";
+  PhInputServer input;
+  auto backend = PhGlobalInput::create(input);
+  ASSERT_TRUE(backend);
+  std::string whyNot;
+  ASSERT_TRUE(backend->start(whyNot)) << whyNot;
+
+  sendF20(true);
+  EXPECT_TRUE(
+      waitFor([&] { return input.isKeyDown(PhKey::F20, Scope::System); }));
+  EXPECT_FALSE(input.isKeyDown(PhKey::F20, Scope::Application));
+  // For as long as it is held, whatever the backend checks meanwhile.
+  std::this_thread::sleep_for(std::chrono::milliseconds(700));
+  EXPECT_TRUE(input.isKeyDown(PhKey::F20, Scope::System));
+  sendF20(false);
+  EXPECT_TRUE(
+      waitFor([&] { return !input.isKeyDown(PhKey::F20, Scope::System); }));
+
+  // Each side of a modifier is a key of its own.
+  constexpr CGKeyCode kShiftRight = 0x3C;
+  send(CGEventCreateKeyboardEvent(nullptr, kShiftRight, true));
+  EXPECT_TRUE(waitFor(
+      [&] { return input.isKeyDown(PhKey::ShiftRight, Scope::System); }));
+  EXPECT_FALSE(input.isKeyDown(PhKey::ShiftLeft, Scope::System));
+  send(CGEventCreateKeyboardEvent(nullptr, kShiftRight, false));
+  EXPECT_TRUE(waitFor(
+      [&] { return !input.isKeyDown(PhKey::ShiftRight, Scope::System); }));
+
+  // Stopped with a key down: it does not stay down, and no more is heard.
+  sendF20(true);
+  EXPECT_TRUE(
+      waitFor([&] { return input.isKeyDown(PhKey::F20, Scope::System); }));
+  backend->stop();
+  EXPECT_FALSE(input.isKeyDown(PhKey::F20, Scope::System));
+  sendF20(false);
+  const uint64_t cursor = input.keyCursor();
+  sendF20(true);
+  sendF20(false);
+  std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  EXPECT_EQ(input.keyCursor(), cursor);
+
+  // And it starts again.
+  ASSERT_TRUE(backend->start(whyNot)) << whyNot;
+}
+
+TEST(PhGlobalInput, StopsRightAfterItStarts) {
+  if (!mayHearAndSend())
+    GTEST_SKIP() << "this program may not hear or send input";
+  PhInputServer input;
+  auto backend = PhGlobalInput::create(input);
+  std::string whyNot;
+  for (int i = 0; i < 20; ++i) {
+    ASSERT_TRUE(backend->start(whyNot)) << whyNot;
+    backend->stop();
+  }
+}
+
+// Moves the real pointer and clicks with it, on a window of its own: run with
+// --gtest_also_run_disabled_tests, and the mouse left alone.
+TEST(PhGlobalInput, DISABLED_HearsTheMouse) {
+  if (!mayHearAndSend())
+    GTEST_SKIP() << "this program may not hear or send input";
+  CGEventRef now = CGEventCreate(nullptr);
+  const CGPoint start = CGEventGetLocation(now);
+  CFRelease(now);
+
+  // Under the pointer, to take the clicks. AppKit counts up from the bottom of
+  // the main screen.
+  [NSApplication sharedApplication];
+  const CGFloat top = NSMaxY(NSScreen.screens.firstObject.frame);
+  NSPanel *shield = [[NSPanel alloc]
+      initWithContentRect:NSMakeRect(start.x - 60, top - start.y - 60, 120, 120)
+                styleMask:NSWindowStyleMaskBorderless |
+                          NSWindowStyleMaskNonactivatingPanel
+                  backing:NSBackingStoreBuffered
+                    defer:NO];
+  shield.releasedWhenClosed = NO;
+  shield.hidesOnDeactivate = NO;
+  shield.level = NSScreenSaverWindowLevel;
+  [shield orderFrontRegardless];
+  const auto turn = [] {
+    for (int i = 0; i < 10; ++i) {
+      while (NSEvent *event = [NSApp nextEventMatchingMask:NSEventMaskAny
+                                                 untilDate:nil
+                                                    inMode:NSDefaultRunLoopMode
+                                                   dequeue:YES])
+        [NSApp sendEvent:event];
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+  };
+  turn();
+  ASSERT_EQ([NSWindow windowNumberAtPoint:NSMakePoint(start.x, top - start.y)
+                belowWindowWithWindowNumber:0],
+            shield.windowNumber);
+
+  PhInputServer input;
+  auto backend = PhGlobalInput::create(input);
+  std::string whyNot;
+  ASSERT_TRUE(backend->start(whyNot)) << whyNot;
+
+  const auto mouse = [&](CGEventType type, CGPoint at, int button) {
+    return CGEventCreateMouseEvent(nullptr, type, at,
+                                   static_cast<CGMouseButton>(button));
+  };
+  const auto moveTo = [&](CGPoint at) {
+    const uint64_t cursor = input.pointerCursor();
+    send(mouse(kCGEventMouseMoved, at, 0));
+    turn();
+    return input.pointerRecordsSince(cursor);
+  };
+  ASSERT_FALSE(moveTo(start).empty());
+  // It says only where it went: how far is worked out.
+  auto records = moveTo(CGPointMake(start.x + 7, start.y - 3));
+  ASSERT_FALSE(records.empty());
+  EXPECT_FLOAT_EQ(records.back().dx, 7.0f);
+  EXPECT_FLOAT_EQ(records.back().dy, -3.0f);
+  EXPECT_TRUE(records.back().hasPosition);
+  EXPECT_NEAR(records.back().x, start.x + 7, 0.51);
+  EXPECT_NEAR(records.back().y, start.y - 3, 0.51);
+  // Against an edge it still moves, as the device says.
+  {
+    const uint64_t cursor = input.pointerCursor();
+    CGEventRef event =
+        mouse(kCGEventMouseMoved, CGPointMake(start.x + 7, start.y - 3), 0);
+    CGEventSetIntegerValueField(event, kCGMouseEventDeltaX, -5);
+    send(event);
+    turn();
+    records = input.pointerRecordsSince(cursor);
+    ASSERT_FALSE(records.empty());
+    EXPECT_FLOAT_EQ(records.back().dx, -5.0f);
+  }
+  moveTo(start);
+
+  const struct {
+    CGEventType down, up;
+    PhMouseButton button;
+  } buttons[] = {
+      {kCGEventLeftMouseDown, kCGEventLeftMouseUp, PhMouseButton::Left},
+      {kCGEventRightMouseDown, kCGEventRightMouseUp, PhMouseButton::Right},
+      {kCGEventOtherMouseDown, kCGEventOtherMouseUp, PhMouseButton::Middle},
+      {kCGEventOtherMouseDown, kCGEventOtherMouseUp, PhMouseButton::Back},
+      {kCGEventOtherMouseDown, kCGEventOtherMouseUp, PhMouseButton::Forward},
+  };
+  for (const auto &[down, up, button] : buttons) {
+    send(mouse(down, start, static_cast<int>(button)));
+    turn();
+    EXPECT_TRUE(input.isMouseButtonDown(button, Scope::System))
+        << static_cast<int>(button);
+    EXPECT_FALSE(input.isMouseButtonDown(button, Scope::Application));
+    send(mouse(up, start, static_cast<int>(button)));
+    turn();
+    EXPECT_FALSE(input.isMouseButtonDown(button, Scope::System))
+        << static_cast<int>(button);
+  }
+
+  // A wheel's step down and one to the right, and a trackpad's 30 points up.
+  const uint64_t cursor = input.pointerCursor();
+  send(CGEventCreateScrollWheelEvent(nullptr, kCGScrollEventUnitLine, 1, -2));
+  send(
+      CGEventCreateScrollWheelEvent(nullptr, kCGScrollEventUnitLine, 2, 0, -1));
+  send(CGEventCreateScrollWheelEvent(nullptr, kCGScrollEventUnitPixel, 1, 30));
+  turn();
+  records = input.pointerRecordsSince(cursor);
+  std::erase_if(records, [](const PhPointerRecord &record) {
+    return record.kind != PhPointerRecord::Kind::Wheel;
+  });
+  ASSERT_EQ(records.size(), 3u);
+  EXPECT_FLOAT_EQ(records[0].dy, -1.0f);
+  EXPECT_FLOAT_EQ(records[1].dx, 1.0f);
+  EXPECT_FLOAT_EQ(records[2].dy, 0.5f);
+
+  [shield close];
 }
 #endif
 

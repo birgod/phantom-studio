@@ -1396,7 +1396,8 @@ PH_REGISTRATION {
             "and Mouse nodes listens to. Everything typed on this machine "
             "reaches the engine while it is on, passwords in other programs "
             "included. Linux reads /dev/input, which needs the 'input' group; "
-            "Windows needs nothing; macOS has none yet.")
+            "Windows needs nothing; macOS asks for the Input Monitoring "
+            "permission (System Settings, Privacy & Security).")
       .property("grabDevices", &PhInputSettings::grabDevices)
       .meta(PhMeta::LocalOnly)
       .meta(PhMeta::Description,
