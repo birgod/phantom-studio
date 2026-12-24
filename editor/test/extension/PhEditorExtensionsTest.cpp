@@ -307,7 +307,9 @@ TEST_F(PhEditorExtensionsTest, TheRevisionMovesWhenTheProjectChanges) {
   ASSERT_TRUE(assets->createFolder(PhFilePath::toUtf8(_root / "assets"),
                                    "Made By A Panel 2"));
   EXPECT_EQ(bridge.revision(), before);
-  QCoreApplication::processEvents();
+  // Not processEvents(): on GLib's loop its first turn may end before it gets
+  // to what was queued.
+  QCoreApplication::sendPostedEvents();
   EXPECT_EQ(bridge.revision(), before + 1);
 }
 

@@ -134,7 +134,9 @@ protected:
 
   // What the list shows, top to bottom.
   QStringList rows() {
-    QCoreApplication::processEvents();
+    // Not processEvents(): on GLib's loop its first turn may end before it gets
+    // to what was queued.
+    QCoreApplication::sendPostedEvents();
     QStringList texts;
     for (int i = 0; i < log.rowCount(); ++i)
       texts
