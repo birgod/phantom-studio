@@ -1,4 +1,5 @@
 #include "PhHelperPlatform.hpp"
+#include "PhHelperScripts.hpp"
 
 #include "include/cef_application_mac.h"
 #include "include/cef_sandbox_mac.h"
@@ -46,7 +47,7 @@ int main(int argc, char **argv) {
 #ifdef PH_BROWSER_SUBPROCESS
   if (!library.LoadInHelper())
     return 1;
-  return CefExecuteProcess(args, nullptr, nullptr);
+  return CefExecuteProcess(args, PhHelperScripts::processApp(), nullptr);
 #else
   if (!library.LoadInMain())
     return 1;

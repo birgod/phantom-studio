@@ -6,6 +6,7 @@
 #include "PhBrowserPage.hpp"
 
 #include <algorithm>
+#include <iterator>
 #include <mutex>
 
 namespace {
@@ -22,6 +23,20 @@ struct PhWebBrowserResource::Impl {
 
   mutable std::mutex mutex; // who reads the page is on other threads
   std::shared_ptr<PhBrowserPage> page;
+  std::vector<std::weak_ptr<PhBrowserListener>> listeners;
+
+  void hear(const PhBrowserMessage &message) {
+    std::vector<std::shared_ptr<PhBrowserListener>> all;
+    {
+      std::lock_guard lock(mutex);
+      std::erase_if(listeners, [](const auto &one) { return one.expired(); });
+      for (const auto &one : listeners)
+        if (auto held = one.lock())
+          all.push_back(std::move(held));
+    }
+    for (const auto &one : all)
+      one->hear(message);
+  }
 
   std::shared_ptr<PhBrowserPage> current() const {
     std::lock_guard lock(mutex);
@@ -54,14 +69,48 @@ std::shared_ptr<PhMediaSource> PhWebBrowserResource::openSource() const {
   return _impl->current();
 }
 
+std::shared_ptr<PhBrowserPage> PhWebBrowserResource::page() const {
+  return _impl->current();
+}
+
+std::vector<PhBrowserMessage> PhBrowserListener::take() {
+  std::lock_guard lock(_mutex);
+  std::vector<PhBrowserMessage> all(std::make_move_iterator(_heard.begin()),
+                                    std::make_move_iterator(_heard.end()));
+  _heard.clear();
+  return all;
+}
+
+void PhBrowserListener::hear(const PhBrowserMessage &message) {
+  // Nobody has listened for a while: the newest are what there is to know.
+  constexpr size_t kMost = 4096;
+  if (!_name.empty() && message.name != _name)
+    return;
+  std::lock_guard lock(_mutex);
+  if (_heard.size() >= kMost)
+    _heard.pop_front();
+  _heard.push_back(message);
+}
+
+std::shared_ptr<PhBrowserListener>
+PhWebBrowserResource::listen(const std::string &name) const {
+  auto listener = std::make_shared<PhBrowserListener>(name);
+  std::lock_guard lock(_impl->mutex);
+  _impl->listeners.push_back(listener);
+  return listener;
+}
+
 void PhWebBrowserResource::onEnable() {
   if (!_impl->current()) {
     // Read again: the file may have been missing the last time.
     _impl->settings.address = PhBrowserAddress::of(_impl->url);
     auto page = std::make_shared<PhBrowserPage>(
-        _impl->settings, [this](const PhBrowserPage::State &state) {
-          statusReporter().report(state.status);
-        });
+        _impl->settings,
+        PhBrowserPage::Listener{
+            [this](const PhBrowserPage::State &state) {
+              statusReporter().report(state.status);
+            },
+            [this](const PhBrowserMessage &message) { _impl->hear(message); }});
     page->setSound(_impl->audioBus, _impl->volume, _impl->mute);
     {
       std::lock_guard lock(_impl->mutex);

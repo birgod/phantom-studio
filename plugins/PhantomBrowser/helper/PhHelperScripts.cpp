@@ -1,0 +1,193 @@
+#include "PhHelperScripts.hpp"
+
+#include <functional>
+#include <string>
+#include <utility>
+
+#include "include/cef_v8.h"
+
+namespace {
+
+using Function =
+    std::function<CefRefPtr<CefV8Value>(const CefV8ValueList &, CefString &)>;
+
+class Native : public CefV8Handler {
+public:
+  explicit Native(Function function) : _function(std::move(function)) {}
+  bool Execute(const CefString &, CefRefPtr<CefV8Value>,
+               const CefV8ValueList &arguments, CefRefPtr<CefV8Value> &result,
+               CefString &exception) override {
+    result = _function(arguments, exception);
+    return true;
+  }
+
+private:
+  Function _function;
+  IMPLEMENT_REFCOUNTING(Native);
+};
+
+// What an application would not want at once by mistake: a page's whole canvas
+// as text is about as large.
+constexpr size_t kLargest = 16u << 20;
+
+// Runs the code once the page's elements are there, and tells of the outcome:
+// done(ok, JSON or what went wrong).
+constexpr const char *kRunner = R"js(
+((run, json, done) => {
+  const there = document.readyState === 'loading'
+      ? new Promise(r => document.addEventListener('DOMContentLoaded', r,
+                                                   {once: true}))
+      : Promise.resolve();
+  there.then(() => run(json === '' ? undefined : JSON.parse(json)))
+      .then(r => done(true, JSON.stringify(r) ?? 'null'))
+      .catch(e => {
+        const line = /phantom-script:(\d+)/.exec(e?.stack);
+        done(false, String(e) + (line ? ` (line ${line[1]})` : ''));
+      });
+}))js";
+
+void ran(CefRefPtr<CefFrame> frame, int id, bool ok, const CefString &text) {
+  auto message = CefProcessMessage::Create(PhHelperScripts::kRan);
+  const auto arguments = message->GetArgumentList();
+  arguments->SetInt(0, id);
+  arguments->SetBool(1, ok);
+  arguments->SetString(2, text);
+  frame->SendProcessMessage(PID_BROWSER, message);
+}
+
+class Scripts : public CefRenderProcessHandler {
+public:
+  void OnContextCreated(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame,
+                        CefRefPtr<CefV8Context> context) override {
+    // An advertisement in a frame of the page has nothing to say.
+    if (!frame->IsMain())
+      return;
+    auto phantom = CefV8Value::CreateObject(nullptr, nullptr);
+    phantom->SetValue(
+        "send",
+        CefV8Value::CreateFunction(
+            "send", new Native([frame, context](const CefV8ValueList &given,
+                                                CefString &exception) {
+              const auto nothing = CefV8Value::CreateUndefined();
+              if (given.empty() || !given[0]->IsString()) {
+                exception = "phantom.send(name, value) needs a name";
+                return nothing;
+              }
+              CefString json;
+              if (given.size() > 1) {
+                const auto stringify =
+                    context->GetGlobal()->GetValue("JSON")->GetValue(
+                        "stringify");
+                const auto text =
+                    stringify->ExecuteFunction(nullptr, {given[1]});
+                if (!text) {
+                  const auto why = stringify->GetException();
+                  exception = why ? why->GetMessage()
+                                  : CefString("The value cannot be sent");
+                  return nothing;
+                }
+                if (text->IsString())
+                  json = text->GetStringValue();
+              }
+              if (json.length() > kLargest) {
+                exception = "The value is too large to be sent";
+                return nothing;
+              }
+              auto message =
+                  CefProcessMessage::Create(PhHelperScripts::kMessage);
+              message->GetArgumentList()->SetString(0,
+                                                    given[0]->GetStringValue());
+              message->GetArgumentList()->SetString(1, json);
+              frame->SendProcessMessage(PID_BROWSER, message);
+              return nothing;
+            })),
+        V8_PROPERTY_ATTRIBUTE_READONLY);
+    context->GetGlobal()->SetValue("phantom", phantom,
+                                   V8_PROPERTY_ATTRIBUTE_DONTENUM);
+  }
+
+  bool OnProcessMessageReceived(CefRefPtr<CefBrowser>,
+                                CefRefPtr<CefFrame> frame, CefProcessId,
+                                CefRefPtr<CefProcessMessage> message) override {
+    if (message->GetName() != PhHelperScripts::kRun)
+      return false;
+    const auto arguments = message->GetArgumentList();
+    run(frame, arguments->GetInt(0), arguments->GetString(1).ToString(),
+        arguments->GetString(2));
+    return true;
+  }
+
+private:
+  static void run(CefRefPtr<CefFrame> frame, int id, const std::string &code,
+                  const CefString &json) {
+    const auto context = frame->GetV8Context();
+    if (!context || !context->Enter()) {
+      ran(frame, id, false, "The page runs no scripts.");
+      return;
+    }
+    CefRefPtr<CefV8Value> function;
+    CefRefPtr<CefV8Value> runner;
+    CefRefPtr<CefV8Exception> why;
+    // An expression is its own result, as in a browser's console; anything
+    // else says what its result is by `return`. The end is on a line of its
+    // own, for code that ends in a comment. An error's stack knows the code by
+    // the name it gives itself, not by the one Eval() is told.
+    const std::string named = "\n//# sourceURL=phantom-script";
+    std::string expression = code;
+    while (!expression.empty() &&
+           std::string_view(" \t\r\n;").find(expression.back()) !=
+               std::string_view::npos)
+      expression.pop_back();
+    const bool compiled =
+        context->Eval("(async (value) => (" + expression + "\n))" + named,
+                      "phantom-script", 1, function, why) ||
+        context->Eval("(async (value) => {" + code + "\n})" + named,
+                      "phantom-script", 1, function, why);
+    if (!compiled || !function || !function->IsFunction()) {
+      ran(frame, id, false,
+          why ? why->GetMessage().ToString() + " (line " +
+                    std::to_string(why->GetLineNumber()) + ")"
+              : std::string("The code cannot be run."));
+    } else if (context->Eval(kRunner, "phantom-runner", 1, runner, why) &&
+               runner && runner->IsFunction()) {
+      const auto done = CefV8Value::CreateFunction(
+          "done",
+          new Native([frame, id](const CefV8ValueList &given, CefString &) {
+            if (given.size() == 2) {
+              const CefString text = given[1]->GetStringValue();
+              if (text.length() > kLargest)
+                ran(frame, id, false, "The result is too large.");
+              else
+                ran(frame, id, given[0]->GetBoolValue(), text);
+            }
+            return CefV8Value::CreateUndefined();
+          }));
+      runner->ExecuteFunction(nullptr,
+                              {function, CefV8Value::CreateString(json), done});
+    } else {
+      ran(frame, id, false, "The page runs no scripts.");
+    }
+    context->Exit();
+  }
+
+  IMPLEMENT_REFCOUNTING(Scripts);
+};
+
+class ProcessApp : public CefApp {
+public:
+  CefRefPtr<CefRenderProcessHandler> GetRenderProcessHandler() override {
+    return PhHelperScripts::handler();
+  }
+
+private:
+  IMPLEMENT_REFCOUNTING(ProcessApp);
+};
+
+} // namespace
+
+CefRefPtr<CefRenderProcessHandler> PhHelperScripts::handler() {
+  static CefRefPtr<CefRenderProcessHandler> scripts(new Scripts);
+  return scripts;
+}
+
+CefRefPtr<CefApp> PhHelperScripts::processApp() { return new ProcessApp; }

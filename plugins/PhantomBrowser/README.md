@@ -9,6 +9,31 @@ New Asset > Web Browser; show it wherever a camera goes: a Media Player, a textu
 - Transparent where the page has no background, if asked for.
 - WebGL on the graphics card; pages may play sound and video by themselves.
 - Sound goes to the mixer, once however many show the page.
+- New Layer > Web Browser is a Media Player with a Web Browser Input beside it: choose the
+  asset as its source, and the page is used at an output window with a mouse, with fingers
+  and with a keyboard, input methods included.
+
+## Pages and graphs
+
+The node **Run in Web Browser** runs JavaScript in the page. Its input is there as `value`:
+
+```js
+document.title                                  // an expression is its own result
+```
+
+```js
+const answer = await fetch('data.json');        // longer code returns it
+return (await answer.json()).items[value];
+```
+
+The other way round, a page sends to **Web Browser Message** nodes:
+
+```js
+phantom.send('score', {player: 1, points: 20}); // a name, and any JSON value
+```
+
+`phantom` is there in the page itself, not in frames within it, and only here: a page that
+is also opened elsewhere asks `window.phantom?.send(...)`.
 
 ## Dependencies
 
@@ -23,6 +48,10 @@ cmake -B build -DPH_ENABLE_BROWSER=ON
 
 ## Notes
 
+- The keyboard is the page's only while one of its fields has the focus, so that the keys of
+  a graph go on working. Escape gives it back.
+- Not in a page: a menu under the right button, dragging and dropping (moving things with
+  pointer events works), choosing files, downloads, `alert`.
 - Pages run in a program of their own (`runtime/<platform>/PhBrowserHelper`), one for all
   pages of the application. When it ends unexpectedly it is started again.
 - No H.264 or AAC: CEF's builds leave out what needs a patent licence. VP9, AV1, Opus,

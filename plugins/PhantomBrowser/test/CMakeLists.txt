@@ -3,7 +3,9 @@ add_executable(PhantomBrowserTest
     ${CMAKE_CURRENT_SOURCE_DIR}/PhantomBrowserTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhBrowserAddress.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhBrowserHost.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhBrowserNodes.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhBrowserPage.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhWebBrowserInputLayerComponent.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhWebBrowserResource.cpp
 )
 target_include_directories(PhantomBrowserTest PRIVATE

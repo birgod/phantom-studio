@@ -7,7 +7,7 @@
 #include "scene/PhSceneRuntime.hpp"
 #include "scene/PhSceneServer.hpp"
 #include "scene/composite/PhLayer.hpp"
-#include "scene/composite/components/PhControlLayerComponent.hpp"
+#include "scene/composite/PhLayerComponent.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -199,7 +199,7 @@ struct PhPointerRouter::Impl {
   // hidden, its scene has stopped -- has had enough.
   static void postText(const Target &target,
                        std::shared_ptr<PhTextSession> session,
-                       std::function<void(PhControlLayerComponent &)> tell) {
+                       std::function<void(PhLayerComponent &)> tell) {
     auto *scenes = PhEngine::instance().findSubsystem<PhSceneServer>();
     if (const auto runtime =
             scenes ? scenes->findRuntimeForSceneId(target.sceneId) : nullptr)
@@ -210,14 +210,13 @@ struct PhPointerRouter::Impl {
                            scene.sceneState() == PhScene::SceneState::Running;
         if (node)
           for (auto *component : node->allComponents()) {
-            auto *field = dynamic_cast<PhControlLayerComponent *>(component);
-            if (!field || !field->takesText())
+            if (!component || !component->takesText())
               continue;
-            if (there && field->isEnabled()) {
-              tell(*field);
+            if (there && component->isEnabled()) {
+              tell(*component);
               return;
             }
-            field->endTyping(session);
+            component->endTyping(session);
           }
         session->end();
       });
@@ -236,7 +235,7 @@ struct PhPointerRouter::Impl {
       return;
     const auto session = std::make_shared<PhTextSession>();
     typing = Typing{target, route, window, session};
-    postText(target, session, [session](PhControlLayerComponent &field) {
+    postText(target, session, [session](PhLayerComponent &field) {
       field.beginTyping(session);
     });
   }
@@ -246,10 +245,9 @@ struct PhPointerRouter::Impl {
     if (!typing)
       return;
     if (const auto session = typing->session.lock())
-      postText(typing->target, session,
-               [session](PhControlLayerComponent &field) {
-                 field.endTyping(session);
-               });
+      postText(typing->target, session, [session](PhLayerComponent &field) {
+        field.endTyping(session);
+      });
     typing.reset();
     input.stopText();
   }
@@ -263,7 +261,7 @@ struct PhPointerRouter::Impl {
       if (!session)
         break;
       postText(typing->target, session,
-               [each = std::move(each)](PhControlLayerComponent &field) {
+               [each = std::move(each)](PhLayerComponent &field) {
                  field.onTextInput(each);
                });
     }

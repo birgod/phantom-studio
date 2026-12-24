@@ -1,14 +1,28 @@
 #pragma once
 
 #include <core/PhDiagnostic.hpp>
+#include <math/PhRect.hpp>
 #include <media/PhMediaSource.hpp>
 #include "PhBrowserAddress.hpp"
 
 #include <functional>
+#include <future>
 #include <memory>
 #include <string>
 
 class PhArchive;
+
+// What some JavaScript came to: its result as JSON, or what went wrong.
+struct PhBrowserAnswer {
+  bool ok = false;
+  std::string text;
+};
+
+// What a page said with phantom.send(name, value).
+struct PhBrowserMessage {
+  std::string name;
+  std::string value; // JSON; empty for none
+};
 
 // A web page as a media source: the plugin's side of one page in the browser
 // program (PhBrowserHost). Its picture comes out of shared memory on a thread
@@ -37,7 +51,10 @@ public:
     std::string address;
     bool loading = false;
   };
-  using Listener = std::function<void(const State &)>;
+  struct Listener {
+    std::function<void(const State &)> state;
+    std::function<void(PhBrowserMessage)> message;
+  };
 
   PhBrowserPage(Settings settings, Listener listener);
   ~PhBrowserPage() override;
@@ -50,6 +67,25 @@ public:
   // Where its sound goes. A bus of its own comes before the one whoever shows
   // it asks for (PhMediaSource::setAudioBus).
   void setSound(const std::string &bus, float volume, bool mute);
+
+  // Runs JavaScript in the page, once it is there. `json` is what the code has
+  // as `value`; empty for none. Answered in any case, from another thread --
+  // unless the page is closed first, which breaks the promise.
+  std::future<PhBrowserAnswer> run(const std::string &code,
+                                   const std::string &json);
+
+  // ── A hand at it ───────────────────────────────────────────────────────
+  // One command of PhHelperInput; lost while there is no page.
+  void input(PhArchive command);
+  struct Typing {
+    // Whether what is typed has somewhere to go: a field has the focus.
+    bool wanted = false;
+    // Of what an input method composes, in the picture's pixels; empty when it
+    // is not known.
+    PhRectf caret{0.0f, 0.0f, 0.0f, 0.0f};
+    std::string selected;
+  };
+  Typing typing() const;
 
   // ── PhMediaSource ──────────────────────────────────────────────────────
   bool open() override;

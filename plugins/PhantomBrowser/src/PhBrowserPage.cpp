@@ -18,9 +18,12 @@
 #include <cmath>
 #include <condition_variable>
 #include <cstring>
+#include <format>
+#include <map>
 #include <mutex>
 #include <random>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -162,6 +165,28 @@ struct PhBrowserPage::Impl {
   int consoleLines = 0;
   std::jthread worker;
 
+  struct Run {
+    PhArchive command;
+    std::promise<PhBrowserAnswer> answer;
+    bool sent = false;
+  };
+  std::map<int, Run> runs; // not answered yet, by their numbers
+  int nextRun = 1;
+  bool runsWait = false; // some are not sent
+  Typing typing;
+
+  // Those the browser had are lost with the page they ran in. With the lock
+  // held.
+  void loseRuns(const char *why) {
+    std::erase_if(runs, [&](auto &each) {
+      if (!each.second.sent)
+        return false;
+      each.second.answer.set_value({false, why});
+      return true;
+    });
+    runsWait = !runs.empty();
+  }
+
   // ── What came ──────────────────────────────────────────────────────────
   mutable std::mutex frameMutex;
   PhVideoFrame latest;
@@ -190,8 +215,8 @@ struct PhBrowserPage::Impl {
   void say(const std::function<void(State &)> &change) {
     std::lock_guard lock(listenerMutex);
     change(state);
-    if (listener)
-      listener(state);
+    if (listener.state)
+      listener.state(state);
   }
   void say(PhDiagnostic status) {
     say([&](State &s) { s.status = std::move(status); });
@@ -244,6 +269,8 @@ struct PhBrowserPage::Impl {
     told.transparent = wanted.transparent;
     address(command);
     reloadWanted = false;
+    loseRuns("The page was closed before it was done.");
+    typing = {};
     return command;
   }
 
@@ -284,6 +311,11 @@ struct PhBrowserPage::Impl {
       if (newPicture(command))
         commands.push_back(std::move(command));
     }
+    // After the address: they are for the page that was asked for before them.
+    if (std::exchange(runsWait, false))
+      for (auto &[id, run] : runs)
+        if (!std::exchange(run.sent, true))
+          commands.push_back(run.command);
   }
 
   void takeFrame(Block &block, bool opaque) {
@@ -406,7 +438,7 @@ struct PhBrowserPage::Impl {
   }
 
   bool differs() const {
-    return reloadWanted || wanted.transparent != told.transparent ||
+    return reloadWanted || runsWait || wanted.transparent != told.transparent ||
            wanted.rate != told.rate || wanted.width != told.width ||
            wanted.height != told.height || wanted.scale != told.scale ||
            wanted.address.url != told.address.url ||
@@ -463,7 +495,52 @@ void PhBrowserPage::reload() {
 
 void PhBrowserPage::stopTelling() {
   std::lock_guard lock(_impl->listenerMutex);
-  _impl->listener = nullptr;
+  _impl->listener = {};
+}
+
+std::future<PhBrowserAnswer> PhBrowserPage::run(const std::string &code,
+                                                const std::string &json) {
+  // More than this has been asked for by mistake: every step, of a page that
+  // does not answer.
+  constexpr size_t kMost = 256;
+  std::promise<PhBrowserAnswer> answer;
+  auto future = answer.get_future();
+  {
+    std::lock_guard lock(_impl->mutex);
+    if (_impl->wanted.address.url.empty()) {
+      answer.set_value({false, _impl->wanted.address.why.empty()
+                                   ? "There is no page: give it an address."
+                                   : _impl->wanted.address.why});
+      return future;
+    }
+    if (_impl->runs.size() >= kMost) {
+      answer.set_value({false, "The page has not done what it was asked "
+                               "before; it is asked no more."});
+      return future;
+    }
+    const int id = _impl->nextRun++;
+    _impl->runs[id] = {
+        PhArchive::object(
+            {{"do", "run"}, {"id", id}, {"code", code}, {"value", json}}),
+        std::move(answer)};
+    _impl->runsWait = true;
+  }
+  _impl->changed.notify_all();
+  return future;
+}
+
+void PhBrowserPage::input(PhArchive command) {
+  {
+    std::lock_guard lock(_impl->mutex);
+    if (!_impl->attached)
+      return;
+  }
+  PhBrowserHost::instance().tell(this, std::move(command));
+}
+
+PhBrowserPage::Typing PhBrowserPage::typing() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->typing;
 }
 
 PhBrowserPage::State PhBrowserPage::state() const {
@@ -528,6 +605,13 @@ void PhBrowserPage::close() {
   PhBrowserHost::instance().remove(this);
   worker.request_stop();
   worker.join();
+  {
+    // Whoever waits hears that there will be no answer.
+    std::lock_guard lock(_impl->mutex);
+    _impl->runs.clear();
+    _impl->runsWait = false;
+    _impl->typing = {};
+  }
   std::unique_ptr<PhAudioQueueSource> queue;
   {
     std::lock_guard lock(_impl->soundMutex);
@@ -572,7 +656,15 @@ PhArchive PhBrowserPage::opening(int id) {
   return command;
 }
 
-void PhBrowserPage::waitFor(const PhDiagnostic &why) { _impl->say(why); }
+void PhBrowserPage::waitFor(const PhDiagnostic &why) {
+  {
+    std::lock_guard lock(_impl->mutex);
+    _impl->attached = false;
+    _impl->loseRuns("The browser ended before it was done.");
+    _impl->typing = {};
+  }
+  _impl->say(why);
+}
 
 void PhBrowserPage::hear(const PhArchive &event) {
   const std::string what = event.value("event", "");
@@ -587,6 +679,30 @@ void PhBrowserPage::hear(const PhArchive &event) {
     std::lock_guard lock(_impl->mutex);
     _impl->soundWaits = true;
     _impl->changed.notify_all();
+  } else if (what == "ran") {
+    std::lock_guard lock(_impl->mutex);
+    if (auto run = _impl->runs.extract(static_cast<int>(event["id"].asInt())))
+      run.mapped().answer.set_value(
+          {event["ok"].asBool(), event.value("text", "")});
+  } else if (what == "message") {
+    std::lock_guard lock(_impl->listenerMutex);
+    if (_impl->listener.message)
+      _impl->listener.message(
+          {event.value("name", ""), event.value("value", "")});
+  } else if (what == "field") {
+    std::lock_guard lock(_impl->mutex);
+    _impl->typing.wanted = event["on"].asBool();
+    _impl->typing.caret = {0.0f, 0.0f, 0.0f, 0.0f};
+  } else if (what == "caret") {
+    const auto number = [&](const char *name) {
+      return static_cast<float>(event[name].asInt());
+    };
+    std::lock_guard lock(_impl->mutex);
+    _impl->typing.caret = {number("x"), number("y"), number("width"),
+                           number("height")};
+  } else if (what == "selected") {
+    std::lock_guard lock(_impl->mutex);
+    _impl->typing.selected = event.value("text", "");
   } else if (what == "loading") {
     _impl->say([&](State &s) { s.loading = event["loading"].asBool(); });
   } else if (what == "title") {

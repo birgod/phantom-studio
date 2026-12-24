@@ -26,6 +26,10 @@ struct PH_API PhTextInput {
     Cut,
     Accept, // Enter
     Cancel, // Escape
+    // In a text of one line these two go to its ends.
+    Up,
+    Down,
+    Next, // Tab; back, with `select`
   };
   Kind kind = Kind::Insert;
   std::string text;

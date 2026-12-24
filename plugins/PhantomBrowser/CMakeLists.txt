@@ -19,7 +19,9 @@ set(PH_BROWSER_RUNTIME "${PH_PLUGIN_DIR}/Browser/runtime/${PH_BROWSER_PLATFORM}"
 set(PH_BROWSER_SOURCES
     helper/PhBrowserHelper.cpp
     helper/PhHelperChannel.cpp
+    helper/PhHelperInput.cpp
     helper/PhHelperPage.cpp
+    helper/PhHelperScripts.cpp
     helper/PhProjectFiles.cpp
     ${CMAKE_SOURCE_DIR}/engine/src/os/PhSharedMemory.cpp
 )
@@ -76,7 +78,8 @@ elseif(APPLE)
         set(PH_BROWSER_PLIST "${CMAKE_CURRENT_BINARY_DIR}/Info${KIND}Helper.plist")
         configure_file(helper/Info.plist.in "${PH_BROWSER_PLIST}" @ONLY)
         set(HELPER PhBrowserHelper${KIND}Process)
-        add_executable(${HELPER} MACOSX_BUNDLE helper/PhHelperMac.mm)
+        add_executable(${HELPER} MACOSX_BUNDLE
+            helper/PhHelperMac.mm helper/PhHelperScripts.cpp)
         ph_browser_program(${HELPER})
         target_compile_definitions(${HELPER} PRIVATE PH_BROWSER_SUBPROCESS)
         set_target_properties(${HELPER} PROPERTIES

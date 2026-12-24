@@ -1,5 +1,8 @@
 #include "PhHelperPlatform.hpp"
 
+#include <cstdlib>
+#include <cstring>
+
 #include <fcntl.h>
 #include <sched.h>
 #include <sys/file.h>
@@ -21,7 +24,17 @@ static bool hasSandbox() {
          WIFEXITED(status) && WEXITSTATUS(status) == 0;
 }
 
+// Chromium makes a socket below the folder for temporary files, whose whole
+// path has to be shorter than 108 characters, and does not start otherwise.
+static void shortenTemporaryFolder() {
+  constexpr size_t kLongest = 60;
+  if (const char *folder = std::getenv("TMPDIR");
+      folder && std::strlen(folder) > kLongest)
+    ::setenv("TMPDIR", "/tmp", 1);
+}
+
 int main(int argc, char **argv) {
+  shortenTemporaryFolder();
   const CefMainArgs args(argc, argv);
   auto line = CefCommandLine::CreateCommandLine();
   line->InitFromArgv(argc, argv);

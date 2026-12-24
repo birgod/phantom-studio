@@ -49,9 +49,11 @@ PhTextEntry::Did PhTextEntry::type(const PhTextInput &input) {
     _line.move(input.word ? Move::WordRight : Move::Right, input.select);
     break;
   case Kind::Start:
+  case Kind::Up:
     _line.move(Move::Start, input.select);
     break;
   case Kind::End:
+  case Kind::Down:
     _line.move(Move::End, input.select);
     break;
   case Kind::Erase:
@@ -77,6 +79,7 @@ PhTextEntry::Did PhTextEntry::type(const PhTextInput &input) {
     return Did::Cancelled;
   case Kind::Insert:
   case Kind::Compose:
+  case Kind::Next:
     break;
   }
   return Did::Changed;

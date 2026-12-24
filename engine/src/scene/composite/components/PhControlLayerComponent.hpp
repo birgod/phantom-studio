@@ -2,7 +2,6 @@
 
 #include "core/PhColor.hpp"
 #include "core/PhRef.hpp"
-#include "math/PhRect.hpp"
 #include "reflection/PhApi.hpp"
 #include "reflection/PhVariant.hpp"
 #include "scene/composite/PhLayerComponent.hpp"
@@ -14,8 +13,6 @@
 class PhControlState;
 class PhFontResource;
 class PhPanelPainter;
-class PhTextSession;
-struct PhTextInput;
 
 /**
  * @brief A control on a panel: what a hand moves, or an eye reads, in a show
@@ -61,29 +58,13 @@ public:
   uint64_t lookRevision() const;
   const std::shared_ptr<PhControlState> &state() const;
 
-  // Whether what is typed goes into it, and that: a browser has a keyboard of
-  // its own for it, and hands over the whole.
-  virtual bool takesText() const { return false; }
+  // What is in it, of one that takes text: a browser has a keyboard of its own
+  // for it, and hands over the whole.
   virtual std::string text() const { return {}; }
   virtual void typed(const std::string & /*text*/) {}
-  // The same for one with several places to type in among other things: a row
-  // each of a property panel. What is typed goes to the place of that name.
-  struct TextPlace {
-    std::string name;
-    // In the layer's pixels, from its top-left; empty while it is out of sight.
-    PhRectf rect;
-    std::string text;
-    bool operator==(const TextPlace &other) const = default;
-  };
-  virtual std::vector<TextPlace> textPlaces() const { return {}; }
+  // The same for one of its places (textPlaces()).
   virtual void typedAt(const std::string & /*place*/,
                        const std::string & /*text*/) {}
-  // At an output window it is typed into the control itself, from the press
-  // that gives it the keyboard to where either has had enough (PhTextSession).
-  virtual void beginTyping(std::shared_ptr<PhTextSession> /*session*/) {}
-  virtual void onTextInput(const PhTextInput & /*input*/) {}
-  // What was typed is kept.
-  virtual void endTyping(const std::shared_ptr<PhTextSession> & /*session*/) {}
 
   void onPointer(const PhLayerPointer &pointer) override;
   void onUpdateContent() override;

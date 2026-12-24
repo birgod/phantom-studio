@@ -61,6 +61,7 @@ struct PhSceneComposite::Impl {
   // What each pointer pressed, and where across it that last was.
   struct Pointer {
     PhRef<PhLayer> pressed;
+    PhRef<PhLayer> over; // one that is told of it unpressed (takesHover)
     PhVector2f uv{0.0f, 0.0f};
     PhVector2f pressedAt{0.0f, 0.0f}; // in the layer's pixels
   };
@@ -455,16 +456,14 @@ routesThrough(PhLayer &canvas,
         layerToUv(*layer) * layer->worldMatrix().inverse() * fromPixel);
     if (const auto *taker = pointerTaker(*layer)) {
       PhPointerRoute route;
-      const auto *control =
-          dynamic_cast<const PhControlLayerComponent *>(taker);
-      route.takesText = control && control->takesText();
+      route.takesText = taker->takesText();
       route.anywhere = taker->isOpen();
       route.sceneId = layer->scene() ? layer->scene()->id() : std::string();
       route.layerId = layer->id();
       route.toLayer = toLayer;
       const PhVector2f size = layer->size();
       if (route.takesText && size.x() > 0.0f && size.y() > 0.0f)
-        for (const auto &[name, rect, text] : control->textPlaces())
+        for (const auto &[name, rect, text] : taker->textPlaces())
           route.textPlaces.push_back({rect.x() / size.x(), rect.y() / size.y(),
                                       rect.width() / size.x(),
                                       rect.height() / size.y()});
@@ -672,23 +671,54 @@ void PhSceneComposite::pointer(const PhScenePointer &event) {
     if (event.phase != Phase::Cancel && event.phase != Phase::Scroll)
       state.uv = event.uv;
   }
-  // Nothing is moved over: only what is pressed hears of a move.
-  const bool wanted =
-      pressed || event.phase == Phase::Press || event.phase == Phase::Scroll;
-  if (!wanted || !layer) {
-    if (event.phase == Phase::Release || event.phase == Phase::Cancel ||
-        !pressed)
+  const auto pointerOn = [&](const PhLayer &to, Phase phase) {
+    PhLayerPointer told;
+    told.phase = phase;
+    told.pointer = event.pointer;
+    told.button = event.button;
+    told.size = {std::max(1.0f, to.size().x()), std::max(1.0f, to.size().y())};
+    told.at = {state.uv.x() * told.size.x(), state.uv.y() * told.size.y()};
+    told.scroll = event.scroll;
+    return told;
+  };
+  // In all of these the state is left as it is to be before anybody is told:
+  // they may stop the scene, which forgets it.
+  if (!pressed &&
+      (event.phase == Phase::Move || event.phase == Phase::Cancel)) {
+    // Of a pointer that presses nothing hears only what asked to.
+    PhLayer *under = event.phase == Phase::Move ? layer : nullptr;
+    if (const auto *taker = under ? pointerTaker(*under) : nullptr;
+        !taker || !taker->takesHover())
+      under = nullptr;
+    const PhRef<PhLayer> left = state.over;
+    const PhRef<PhLayer> over(under);
+    const PhLayerPointer moved =
+        under ? pointerOn(*under, Phase::Move) : PhLayerPointer();
+    const PhLayerPointer gone =
+        left ? pointerOn(*left, Phase::Cancel) : PhLayerPointer();
+    state.over = over;
+    if (!under)
+      _impl->pointers.erase(event.pointer);
+    if (left && left.get() != under)
+      if (auto *taker = pointerTaker(*left))
+        taker->onPointer(gone);
+    if (over && sceneState() == SceneState::Running)
+      if (auto *taker = pointerTaker(*over))
+        taker->onPointer(moved);
+    return;
+  }
+  if (!layer) {
+    if (!pressed)
       _impl->pointers.erase(event.pointer);
     return;
   }
-  PhLayerPointer told;
-  told.phase = event.phase;
-  told.pointer = event.pointer;
-  told.button = event.button;
-  told.size = {std::max(1.0f, layer->size().x()),
-               std::max(1.0f, layer->size().y())};
-  told.at = {state.uv.x() * told.size.x(), state.uv.y() * told.size.y()};
-  told.scroll = event.scroll;
+  // A release of what was not pressed here is nobody's.
+  if (!pressed && event.phase == Phase::Release) {
+    if (!state.over)
+      _impl->pointers.erase(event.pointer);
+    return;
+  }
+  const PhLayerPointer told = pointerOn(*layer, event.phase);
   if (event.phase == Phase::Press) {
     state.pressed = PhRef<PhLayer>(layer);
     state.pressedAt = told.at;
@@ -696,8 +726,9 @@ void PhSceneComposite::pointer(const PhScenePointer &event) {
   const PhVector2f pressedAt = state.pressedAt;
   const bool held = state.pressed && event.phase != Phase::Release &&
                     event.phase != Phase::Cancel;
-  // Before anybody is told: they may stop the scene, which forgets them all.
   if (!held)
+    state.pressed = nullptr;
+  if (event.phase == Phase::Cancel || (!held && !state.over))
     _impl->pointers.erase(event.pointer);
   reportPointer(*layer, told, pressedAt, held);
   tellLayer(*layer, told);

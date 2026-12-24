@@ -9,14 +9,16 @@
 //
 //   PhBrowserHelper --ph-profile=<folder>
 //
-// Commands in, a JSON object a line: open, load, reload, size, rate, close.
-// Events out: ready, unusable, and for each page frame, sound, loading,
-// loaded, failed, error, address, title, console, crashed, closed. It ends when
-// its stdin does.
+// Commands in, a JSON object a line: open, load, reload, size, rate, close,
+// run, and what a hand does there (PhHelperInput). Events out: ready, unusable,
+// and for each page attached, frame, sound, loading, loaded, failed, error,
+// address, title, console, crashed, closed, field, caret, selected, ran,
+// message. It ends when its stdin does.
 
 #include "PhHelperChannel.hpp"
 #include "PhHelperPage.hpp"
 #include "PhHelperPlatform.hpp"
+#include "PhHelperScripts.hpp"
 #include "PhProjectFiles.hpp"
 
 #include <filesystem>
@@ -86,6 +88,9 @@ public:
   CefRefPtr<CefBrowserProcessHandler> GetBrowserProcessHandler() override {
     return this;
   }
+  CefRefPtr<CefRenderProcessHandler> GetRenderProcessHandler() override {
+    return PhHelperScripts::handler();
+  }
 
   void OnBeforeCommandLineProcessing(const CefString &process,
                                      CefRefPtr<CefCommandLine> line) override {
@@ -97,6 +102,8 @@ public:
     line->AppendSwitch("disable-background-timer-throttling");
     line->AppendSwitch("disable-renderer-backgrounding");
     line->AppendSwitch("disable-backgrounding-occluded-windows");
+    // Whether a screen can be touched is seen in the application, not here.
+    line->AppendSwitchWithValue("touch-events", "enabled");
     // Media keys belong to whoever is at the machine, and the password store to
     // the user, who would be asked to unlock it.
     line->AppendSwitchWithValue("disable-features", "HardwareMediaKeyHandling");

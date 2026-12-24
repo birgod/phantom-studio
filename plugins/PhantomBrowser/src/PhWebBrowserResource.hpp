@@ -1,11 +1,28 @@
 #pragma once
 
 #include <resource/device/PhDeviceResource.hpp>
+#include "PhBrowserPage.hpp"
 
+#include <deque>
 #include <memory>
+#include <mutex>
 #include <string>
+#include <utility>
+#include <vector>
 
-class PhMediaSource;
+// Collects what a page says, for somebody on another thread.
+class PhBrowserListener {
+public:
+  explicit PhBrowserListener(std::string name) : _name(std::move(name)) {}
+  // Since the last call, oldest first.
+  std::vector<PhBrowserMessage> take();
+  void hear(const PhBrowserMessage &message);
+
+private:
+  const std::string _name;
+  std::mutex _mutex;
+  std::deque<PhBrowserMessage> _heard;
+};
 
 // A web page as an asset: a site, or an HTML file of the project, live. It is
 // shown wherever a camera goes -- a Media Player, a texture -- and everything
@@ -47,6 +64,11 @@ public:
   bool isLoading() const;
 
   std::shared_ptr<PhMediaSource> openSource() const;
+  // The page while the asset is in use, or null. Any thread.
+  std::shared_ptr<PhBrowserPage> page() const;
+  // Hears what its pages say from here on; under one name, or empty for all.
+  // For as long as it is held. Any thread.
+  std::shared_ptr<PhBrowserListener> listen(const std::string &name) const;
 
 protected:
   void onEnable() override;

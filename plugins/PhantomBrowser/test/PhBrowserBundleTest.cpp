@@ -1,6 +1,10 @@
 #include <PhEngine.hpp>
 #include <audio/device/PhAudioBus.hpp>
 #include <audio/device/PhAudioServer.hpp>
+#include <graph/PhGraphNode.hpp>
+#include <graph/PhGraphPort.hpp>
+#include <graph/PhGraphValue.hpp>
+#include <input/PhTextInput.hpp>
 #include <media/PhMediaService.hpp>
 #include <media/PhMediaSource.hpp>
 #include <network/PhEndpoint.hpp>
@@ -10,6 +14,11 @@
 #include <reflection/PhReflection.hpp>
 #include <reflection/PhTypeRegistry.hpp>
 #include <resource/device/PhDeviceResource.hpp>
+#include <scene/PhPointerRouting.hpp>
+#include <scene/composite/PhLayer.hpp>
+#include <scene/composite/PhLayerComponent.hpp>
+#include <scene/composite/PhSceneComposite.hpp>
+#include <scene/composite/components/PhMediaPlayerLayerComponent.hpp>
 
 #include <chrono>
 #include <cmath>
@@ -17,7 +26,12 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <map>
+#include <memory>
+#include <string>
 #include <thread>
+#include <utility>
+#include <vector>
 
 #include <gtest/gtest.h>
 #if defined(__linux__)
@@ -353,6 +367,306 @@ TEST_F(PhBrowserBundleTest, NothingIsLeftOnceItIsNotInUse) {
   EXPECT_EQ(page->status(), PhDiagnostic::notInUse());
   page->show("assets://red.html");
   EXPECT_TRUE(page->becomes(0xff0000ffu)) << "and it is there when it is again";
+}
+
+// ── A hand at it ────────────────────────────────────────────────────────────
+
+namespace {
+
+// What a field, a button and a list have to say goes into the title.
+constexpr const char *kForm =
+    "<!doctype html><meta charset=utf-8><style>*{position:absolute;margin:0}"
+    "body{width:400px;height:300px}</style>"
+    "<input id=a style='left:0;top:0;width:200px;height:40px'>"
+    "<button id=b style='left:200px;top:0;width:200px;height:40px'>b</button>"
+    "<select id=s style='left:0;top:100px;width:200px;height:40px'>"
+    "<option>one<option>two</select>"
+    "<div id=h style='left:200px;top:100px;width:200px;height:100px'></div>"
+    "<script>const t=x=>document.title=x;a.oninput=()=>t('typed '+a.value);"
+    "b.onclick=e=>t(e.pointerType+' '+e.detail);s.onchange=()=>t(s.value);"
+    "h.onmouseenter=()=>t('over');h.onmouseleave=()=>t('left');"
+    "h.onwheel=e=>t('wheel '+Math.sign(e.deltaY));t('ready')</script>";
+
+} // namespace
+
+class PhBrowserHandTest : public PhBrowserBundleTest {
+protected:
+  using Phase = PhScenePointer::Phase;
+
+  void SetUp() override {
+    PhBrowserBundleTest::SetUp();
+    if (IsSkipped() || HasFatalFailure())
+      return;
+    page->set("width", 400);
+    page->set("height", 300);
+    scene = std::make_unique<PhSceneComposite>();
+    layer = scene->rootLayer()->addChild(std::make_unique<PhLayer>("Page"));
+    // Half as large as the page.
+    layer->setSize({200.0f, 150.0f});
+    auto player = std::make_shared<PhMediaPlayerLayerComponent>();
+    player->setSource(std::static_pointer_cast<PhResource>(page->asset));
+    layer->addComponent(player);
+    PhTypeInfo *type =
+        PhTypeRegistry::findType("WebBrowserInputLayerComponent");
+    ASSERT_NE(type, nullptr);
+    hand = PhVariantCast::convert<std::shared_ptr<PhLayerComponent>>(
+               type->create())
+               .value_or(nullptr);
+    ASSERT_NE(hand, nullptr);
+    layer->addComponent(hand);
+    scene->load();
+    scene->start();
+    write("form.html", kForm);
+    page->show("assets://form.html");
+    ASSERT_TRUE(says("ready"));
+    // It takes a hand once it has been drawn.
+    ASSERT_TRUE(waitFor([&] { return page->frame().isValid(); }));
+  }
+  void TearDown() override {
+    if (scene)
+      scene->stop();
+    hand.reset();
+    scene.reset();
+    PhBrowserBundleTest::TearDown();
+  }
+
+  bool says(const std::string &title) const {
+    return waitFor([&] { return page->title() == title; }, 10s);
+  }
+  // At a pixel of the page.
+  void point(Phase phase, float x, float y, int pointer = 1,
+             float scroll = 0.0f) {
+    PhScenePointer event;
+    event.phase = phase;
+    event.pointer = pointer;
+    event.layerId = layer->id();
+    event.uv = {x / 400.0f, y / 300.0f};
+    event.scroll = {0.0f, scroll};
+    scene->pointer(event);
+  }
+  void press(float x, float y, int pointer = 1) {
+    point(Phase::Press, x, y, pointer);
+    point(Phase::Release, x, y, pointer);
+  }
+  void type(PhTextInput::Kind kind, const std::string &text = {}) {
+    PhTextInput input;
+    input.kind = kind;
+    input.text = text;
+    hand->onTextInput(input);
+  }
+
+  static constexpr int kFinger = 1 << 20;
+  std::unique_ptr<PhSceneComposite> scene;
+  PhLayer *layer = nullptr;
+  std::shared_ptr<PhLayerComponent> hand;
+};
+
+TEST_F(PhBrowserHandTest, AMousePressesTurnsAndPassesOver) {
+  EXPECT_TRUE(hand->takesPointer());
+  press(300, 20);
+  EXPECT_TRUE(says("mouse 1")) << page->title();
+  press(300, 20);
+  EXPECT_TRUE(says("mouse 2")) << page->title();
+  point(Phase::Move, 300, 150);
+  EXPECT_TRUE(says("over")) << page->title();
+  point(Phase::Scroll, 300, 150, 1, -1.0f);
+  EXPECT_TRUE(says("wheel 1")) << page->title();
+  point(Phase::Cancel, 0, 0);
+  EXPECT_TRUE(says("left")) << page->title();
+}
+
+TEST_F(PhBrowserHandTest, AFingerIsAFinger) {
+  press(300, 20, kFinger);
+  EXPECT_TRUE(says("touch 1")) << page->title();
+}
+
+TEST_F(PhBrowserHandTest, AListIsShownOverThePage) {
+  const auto below = [&] { // where the list opens
+    const PhVideoFrame now = page->frame();
+    const uint8_t *at =
+        now.planeData[0] + (static_cast<size_t>(165) * now.width + 150) * 4;
+    return at[0] + at[1] + at[2];
+  };
+  ASSERT_EQ(below(), 3 * 255);
+  press(100, 120);
+  EXPECT_TRUE(waitFor([&] { return below() != 3 * 255; }));
+  type(PhTextInput::Kind::Down); // the keyboard is not the page's yet
+  auto session = std::make_shared<PhTextSession>();
+  hand->beginTyping(session);
+  type(PhTextInput::Kind::Down);
+  type(PhTextInput::Kind::Accept);
+  EXPECT_TRUE(says("two")) << page->title();
+  EXPECT_TRUE(waitFor([&] { return below() == 3 * 255; }));
+}
+
+TEST_F(PhBrowserHandTest, WhatIsTypedGoesIntoTheFieldWithTheFocus) {
+  using Kind = PhTextInput::Kind;
+  auto session = std::make_shared<PhTextSession>();
+  press(100, 20);
+  hand->beginTyping(session);
+  type(Kind::Insert, "a");
+  type(Kind::Compose, "ほん");
+  type(Kind::Compose, "");
+  type(Kind::Insert, "本");
+  EXPECT_TRUE(says("typed a本")) << page->title();
+  // For as long as the field has the focus, and it says where it is.
+  for (int i = 0; i < 80; ++i) {
+    hand->onUpdateContent();
+    std::this_thread::sleep_for(10ms);
+  }
+  EXPECT_FALSE(session->told().ended);
+  type(Kind::SelectAll);
+  EXPECT_TRUE(waitFor([&] {
+    type(Kind::Copy);
+    return session->takeCopied() == "a本";
+  }));
+  type(Kind::Cut);
+  EXPECT_TRUE(says("typed")) << page->title(); // a title ends in no space
+  EXPECT_EQ(session->takeCopied(), "a本");
+  type(Kind::Cancel);
+  EXPECT_TRUE(session->told().ended);
+}
+
+TEST_F(PhBrowserHandTest, TheKeyboardIsGivenBackWhereThereIsNoField) {
+  auto session = std::make_shared<PhTextSession>();
+  press(300, 20);
+  hand->beginTyping(session);
+  hand->onUpdateContent();
+  EXPECT_FALSE(session->told().ended);
+  EXPECT_TRUE(waitFor(
+      [&] {
+        hand->onUpdateContent();
+        return session->told().ended;
+      },
+      5s));
+}
+
+// ── Scripts and messages ────────────────────────────────────────────────────
+
+class PhBrowserNodesTest : public PhBrowserBundleTest {
+protected:
+  // A node of the plugin with its page, running as in a graph.
+  struct Node {
+    std::shared_ptr<PhGraphNode> node;
+    std::map<std::string, uint64_t> seen;
+
+    Node(const char *type, const Page &page) {
+      PhTypeInfo *info = PhTypeRegistry::findType(type);
+      node = PhVariantCast::convert<std::shared_ptr<PhGraphNode>>(
+                 info ? info->create() : PhVariant())
+                 .value_or(nullptr);
+      if (!node)
+        return;
+      EXPECT_TRUE(node->setProperty(
+          "page", PhVariant(std::static_pointer_cast<PhResource>(page.asset))));
+      for (const auto &port : node->outputs())
+        seen[port->name()] = port->revision();
+    }
+    PhVariant out(const char *name) const {
+      return node->findOutput(name)->value();
+    }
+    bool fires(const char *name) {
+      return waitFor(
+          [&] {
+            node->process();
+            return std::exchange(seen[name],
+                                 node->findOutput(name)->revision()) !=
+                   node->findOutput(name)->revision();
+          },
+          20s);
+    }
+    bool run(const std::string &code, const PhVariant &value = {}) {
+      node->setProperty("code", code);
+      node->findInput("value")->setValue(value);
+      node->findInput("run")->receivePulse();
+      node->process();
+      return true;
+    }
+  };
+};
+
+TEST_F(PhBrowserNodesTest, AScriptGivesWhatItComesTo) {
+  write("s.html", "<!doctype html><title>Page</title>"
+                  "<meta http-equiv=Content-Security-Policy "
+                  "content=\"script-src 'self'\">");
+  page->set("url", std::string("assets://s.html"));
+  Node script("WebBrowserScriptNode", *page);
+  ASSERT_NE(script.node, nullptr);
+  // Nothing shows the page: the node has it open, and waits for it.
+  script.node->startNode();
+  script.run("document.title;");
+  EXPECT_TRUE(script.fires("done")) << script.out("error").toString();
+  EXPECT_EQ(script.out("result").toString(), "Page");
+
+  script.run("value.a[1] * 2", *phValueFromJson("{\"a\":[1,21]}"));
+  EXPECT_TRUE(script.fires("done")) << script.out("error").toString();
+  EXPECT_EQ(script.out("result").toDouble(), 42.0);
+
+  script.run("const wait = ms => new Promise(r => setTimeout(r, ms));\n"
+             "await wait(20);\nreturn {x: '日本', y: [1.5]}; // so");
+  EXPECT_TRUE(script.fires("done")) << script.out("error").toString();
+  EXPECT_EQ(phValueJson(script.out("result")), "{\"x\":\"日本\",\"y\":[1.5]}");
+
+  // Each has its answer, in the order they were asked.
+  script.run("1");
+  script.run("2");
+  EXPECT_TRUE(script.fires("done"));
+  EXPECT_EQ(script.out("result").toDouble(), 1.0);
+  EXPECT_TRUE(script.fires("done"));
+  EXPECT_EQ(script.out("result").toDouble(), 2.0);
+
+  script.run("const a = 1;\nnot.there();");
+  EXPECT_TRUE(script.fires("failed"));
+  EXPECT_EQ(script.out("error").toString(),
+            "ReferenceError: not is not defined (line 2)");
+  script.run("const a = 1;\nconst const;");
+  EXPECT_TRUE(script.fires("failed"));
+  EXPECT_NE(script.out("error").toString().find("(line 2)"), std::string::npos)
+      << script.out("error").toString();
+
+  // The page goes on to another one before it is done.
+  write("t.html", "<!doctype html><title>Other</title>");
+  script.run("await new Promise(() => {})");
+  script.run("location.href = 't.html'; await new Promise(() => {})");
+  EXPECT_TRUE(script.fires("failed"));
+  EXPECT_TRUE(script.fires("failed"));
+  EXPECT_EQ(script.out("error").toString(),
+            "The page was left before it was done.");
+  script.run("document.title");
+  EXPECT_TRUE(script.fires("done"));
+  EXPECT_EQ(script.out("result").toString(), "Other");
+  script.node->stopNode();
+  EXPECT_FALSE(page->asset->isEnabled());
+}
+
+TEST_F(PhBrowserNodesTest, WhatAPageSendsIsHeardOnceEach) {
+  write(
+      "m.html",
+      "<!doctype html><script>for(let i=0;i<5;i++)phantom.send('count',i);"
+      "phantom.send('bare');phantom.send('all',{text:'\\u65e5',on:true});"
+      "try{phantom.send()}catch(e){phantom.send('error',e.message)}</script>");
+  page->set("url", std::string("assets://m.html"));
+  Node counts("WebBrowserMessageNode", *page);
+  Node every("WebBrowserMessageNode", *page);
+  ASSERT_NE(counts.node, nullptr);
+  counts.node->setProperty("message", std::string("count"));
+  counts.node->startNode();
+  every.node->startNode();
+  for (int i = 0; i < 5; ++i) {
+    ASSERT_TRUE(counts.fires("received"));
+    EXPECT_EQ(counts.out("value").toDouble(), i);
+    ASSERT_TRUE(every.fires("received"));
+  }
+  ASSERT_TRUE(every.fires("received"));
+  EXPECT_EQ(every.out("name").toString(), "bare");
+  EXPECT_FALSE(every.out("value").isValid());
+  ASSERT_TRUE(every.fires("received"));
+  EXPECT_EQ(phValueJson(every.out("value")), "{\"on\":true,\"text\":\"日\"}");
+  ASSERT_TRUE(every.fires("received"));
+  EXPECT_EQ(every.out("value").toString(),
+            "phantom.send(name, value) needs a name");
+  counts.node->stopNode();
+  every.node->stopNode();
 }
 
 #if defined(__linux__)

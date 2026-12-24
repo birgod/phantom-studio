@@ -120,11 +120,18 @@ std::optional<PhTextInput> editingKey(const SDL_KeyboardEvent &key) {
   case SDLK_RIGHT:
     return as(toEnds ? Kind::End : Kind::Right);
   case SDLK_HOME:
-  case SDLK_UP:
     return as(Kind::Start);
   case SDLK_END:
-  case SDLK_DOWN:
     return as(Kind::End);
+  case SDLK_UP:
+    return as(toEnds ? Kind::Start : Kind::Up);
+  case SDLK_DOWN:
+    return as(toEnds ? Kind::End : Kind::Down);
+  case SDLK_TAB:
+    // With the system's own key beside it, it goes to another window.
+    if (key.mod & (SDL_KMOD_ALT | SDL_KMOD_CTRL | SDL_KMOD_GUI))
+      return std::nullopt;
+    return as(Kind::Next);
   case SDLK_BACKSPACE:
     return as(Kind::Erase);
   case SDLK_DELETE:

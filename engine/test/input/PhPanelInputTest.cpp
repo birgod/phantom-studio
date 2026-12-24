@@ -18,6 +18,7 @@
 #include <scene/PhPointerRouting.hpp>
 #include <scene/PhSceneServer.hpp>
 #include <scene/composite/PhLayer.hpp>
+#include <scene/composite/PhLayerComponent.hpp>
 #include <scene/composite/PhSceneComposite.hpp>
 #include <scene/composite/components/PhButtonLayerComponents.hpp>
 #include <scene/composite/components/PhCanvasLayerComponent.hpp>
@@ -28,6 +29,7 @@
 #include <memory>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include <SDL3/SDL.h>
@@ -68,6 +70,35 @@ public:
     return std::make_unique<WindowTarget>();
   }
   PhVector2i defaultResolution() const override { return {800, 600}; }
+};
+
+// Writes down what it is told.
+class Listening : public PhLayerComponent {
+public:
+  bool hovers = true;
+  std::string pointers;
+  std::string scripts; // what a script on the layer hears
+  std::vector<PhTextInput> typed;
+  std::shared_ptr<PhTextSession> session;
+
+  bool takesPointer() const override { return true; }
+  bool takesHover() const override { return hovers; }
+  void onPointer(const PhLayerPointer &pointer) override {
+    pointers += "mprsc"[static_cast<int>(pointer.phase)];
+  }
+  void onPointerDown(const PhLayerPointer &) override { scripts += "d"; }
+  void onPointerUp(const PhLayerPointer &) override { scripts += "u"; }
+  void onPointerMove(const PhLayerPointer &) override { scripts += "m"; }
+  bool takesText() const override { return true; }
+  void beginTyping(std::shared_ptr<PhTextSession> begun) override {
+    session = std::move(begun);
+  }
+  void onTextInput(const PhTextInput &input) override {
+    typed.push_back(input);
+  }
+  void endTyping(const std::shared_ptr<PhTextSession> &) override {
+    session.reset();
+  }
 };
 
 // A canvas of 400 x 300 on a window of 800 x 600: a pixel of it is two of the
@@ -349,6 +380,50 @@ TEST_F(PhPanelInput, AFingerOutlivesTheKeyboardButNotTheWindow) {
   pump();
 }
 
+// Only what asked for it hears of a mouse that nobody presses, and that it
+// left.
+TEST_F(PhPanelInput, AMouseIsHeardOverWhatAskedForIt) {
+  auto *one = add<Listening>(200, 0, 100, 100);
+  auto *other = add<Listening>(300, 0, 100, 100);
+  other->hovers = false;
+  pump();
+  const auto move = [&](float x, float y) {
+    SDL_Event event{};
+    event.type = SDL_EVENT_MOUSE_MOTION;
+    event.motion.windowID = _window;
+    event.motion.which = 1;
+    event.motion.x = x * 2.0f;
+    event.motion.y = y * 2.0f;
+    _input->handleSdlEvent(event);
+    pump();
+  };
+  move(250, 50);
+  move(251, 50);
+  EXPECT_EQ(one->pointers, "mm");
+  move(350, 50); // to one that did not ask
+  EXPECT_EQ(one->pointers, "mmc");
+  move(250, 250); // over nothing
+  move(250, 50);
+  move(250, 250);
+  EXPECT_EQ(one->pointers, "mmcmc");
+  EXPECT_EQ(other->pointers, "");
+  EXPECT_EQ(one->scripts, ""); // a script hears of what is pressed alone
+  // Pressed, it is one's wherever it goes; let go elsewhere, it has left.
+  one->pointers.clear();
+  move(250, 50);
+  mouse(SDL_EVENT_MOUSE_BUTTON_DOWN, 250, 50);
+  move(350, 50);
+  mouse(SDL_EVENT_MOUSE_BUTTON_UP, 350, 50);
+  move(350, 51);
+  EXPECT_EQ(one->pointers, "mpmrc");
+  EXPECT_EQ(one->scripts, "dmu");
+  mouse(SDL_EVENT_MOUSE_BUTTON_DOWN, 350, 50);
+  mouse(SDL_EVENT_MOUSE_BUTTON_UP, 350, 50);
+  pump();
+  EXPECT_EQ(other->pointers, "pr");
+  EXPECT_EQ(one->pointers, "mpmrc");
+}
+
 // ── Typing ──────────────────────────────────────────────────────────────────
 
 TEST_F(PhPanelInput, APressedFieldTakesWhatIsTyped) {
@@ -379,6 +454,45 @@ TEST_F(PhPanelInput, APressedFieldTakesWhatIsTyped) {
   pump();
   EXPECT_EQ(_name->value(), "Gala 25");
   EXPECT_EQ(_input->textWindow(), 0u);
+}
+
+// It need not be a control; and keys that mean the same in a line of text are
+// told apart.
+TEST_F(PhPanelInput, AnyLayerCanTakeWhatIsTyped) {
+  auto *page = add<Listening>(200, 0, 100, 100);
+  pump();
+  tap(250, 50);
+  ASSERT_NE(page->session, nullptr);
+  EXPECT_EQ(_input->textWindow(), _window);
+  key(SDLK_UP, SDL_SCANCODE_UP);
+  key(SDLK_DOWN, SDL_SCANCODE_DOWN);
+  key(SDLK_HOME, SDL_SCANCODE_HOME);
+  key(SDLK_TAB, SDL_SCANCODE_TAB, SDL_KMOD_LSHIFT);
+  key(SDLK_TAB, SDL_SCANCODE_TAB, SDL_KMOD_LALT);
+  type("a");
+  pump();
+  using Kind = PhTextInput::Kind;
+  std::vector<Kind> kinds;
+  for (const auto &input : page->typed)
+    kinds.push_back(input.kind);
+  EXPECT_EQ(kinds, (std::vector<Kind>{Kind::Up, Kind::Down, Kind::Start,
+                                      Kind::Next, Kind::Insert}));
+  EXPECT_TRUE(page->typed[3].select);
+  page->session->end();
+  pump();
+  EXPECT_EQ(page->session, nullptr);
+  EXPECT_EQ(_input->textWindow(), 0u);
+
+  tap(100, 230);
+  type("bc");
+  key(SDLK_UP, SDL_SCANCODE_UP);
+  type("a");
+  key(SDLK_DOWN, SDL_SCANCODE_DOWN);
+  key(SDLK_TAB, SDL_SCANCODE_TAB);
+  type("d");
+  enter();
+  pump();
+  EXPECT_EQ(_name->value(), "abcd");
 }
 
 // The input method shows what it makes of the keys, and settles it; the keys

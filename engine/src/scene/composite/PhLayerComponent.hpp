@@ -1,15 +1,20 @@
 #pragma once
 
 #include "math/PhMatrix.hpp"
+#include "math/PhRect.hpp"
 #include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
 #include "scene/PhComponent.hpp"
 
 #include <memory>
+#include <string>
+#include <vector>
 
 class PhLayer;
 class PhGpuCommandBuffer;
+class PhTextSession;
 struct PhLayerPointer;
+struct PhTextInput;
 enum class PhGpuTextureFormat : uint8_t;
 
 class PH_API PhLayerComponent : public PhComponent {
@@ -60,6 +65,9 @@ public:
   virtual bool isOpen() const { return false; }
   // While the scene plays, on its thread.
   virtual void onPointer(const PhLayerPointer & /*pointer*/) {}
+  // Whether it is told of a pointer that moves over it without pressing it,
+  // too, and with a Cancel that it has left.
+  virtual bool takesHover() const { return false; }
 
   // For a script on a layer that takes the pointer, whichever component of it
   // does. Whoever pressed it is told of here until the release, wherever that
@@ -68,6 +76,27 @@ public:
   virtual void onPointerUp(const PhLayerPointer &pointer);
   virtual void onPointerMove(const PhLayerPointer &pointer); // while pressed
   virtual void onPointerScroll(const PhLayerPointer &pointer);
+
+  // --- Text -----------------------------------------------------------------
+
+  // Whether what is typed goes into it once it is pressed.
+  virtual bool takesText() const { return false; }
+  // For one with several places to type in among other things: a row each of a
+  // property panel. What is typed goes to the place of that name.
+  struct TextPlace {
+    std::string name;
+    // In the layer's pixels, from its top-left; empty while it is out of sight.
+    PhRectf rect;
+    std::string text;
+    bool operator==(const TextPlace &other) const = default;
+  };
+  virtual std::vector<TextPlace> textPlaces() const { return {}; }
+  // At an output window it is typed into the component itself, from the press
+  // that gives it the keyboard to where either has had enough (PhTextSession).
+  virtual void beginTyping(std::shared_ptr<PhTextSession> /*session*/) {}
+  virtual void onTextInput(const PhTextInput & /*input*/) {}
+  // What was typed is kept.
+  virtual void endTyping(const std::shared_ptr<PhTextSession> & /*session*/) {}
 
   // Start over: whatever this plays over time goes back to its beginning.
   // Asked by whoever shows it anew -- a switcher selecting a branch.
