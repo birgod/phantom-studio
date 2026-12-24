@@ -1,0 +1,4 @@
+sources:
+  "26.11.1":
+    url: "https://github.com/PixarAnimationStudios/OpenUSD/archive/refs/tags/v26.11.1.tar.gz"
+    sha256: "7670896e224ba18cd3cdb7cb58c149eea71af0d83c1120bc7040c1e581c1a559"

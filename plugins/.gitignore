@@ -168,6 +168,8 @@
 !PhantomSyphon/**
 !PhantomTorch/
 !PhantomTorch/**
+!PhantomUSD/
+!PhantomUSD/**
 !PhantomVISCA/
 !PhantomVISCA/**
 !PhantomVMC/
