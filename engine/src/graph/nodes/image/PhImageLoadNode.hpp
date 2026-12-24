@@ -10,7 +10,7 @@ class PhImage;
 
 // Source node: loads an image file and emits it as a shared CPU image on its
 // "image" output (plus width/height numbers). The file is (re)loaded only when
-// the path changes.
+// the path changes, or by a pulse at "reload".
 class PH_API PhImageLoadNode : public PhGraphNode {
 private:
   struct Impl;

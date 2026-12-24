@@ -1142,6 +1142,15 @@ type Graph.FlowStatsNode : GraphNode
   property regionY: float
   property rows: int
   property threshold: float
+type Graph.FolderNode : GraphNode
+  constructor()
+  property existingToo: bool
+  property kind: FolderFiles
+  property order: FolderOrder
+  property path: string
+  property pattern: string
+  property status: Diagnostic [readonly]
+  property subfolders: bool
 type Graph.ForEachNode : ContainerNode
   constructor()
   property finished: long [readonly]
@@ -7300,6 +7309,8 @@ enum FlowColours: Wheel=0 Dark=1
 enum FlowKind: Dense=0 Points=1
 enum FlowModelValues: Auto=0 Byte=1 Unit=2 Centered=3
 enum FlowQuality: Fast=0 Balanced=1 Fine=2
+enum FolderFiles: Any=0 Images=1 Movies=2 Sounds=3
+enum FolderOrder: Name=0 NewestFirst=1 OldestFirst=2
 enum ForEachOnError: Stop=0 KeepError=1 Drop=2
 enum FrameRate: Fps_2398=0 Fps_24=1 Fps_25=2 Fps_2997=3 Fps_30=4 Fps_4795=5 Fps_48=6 Fps_50=7 Fps_5994=8 Fps_60=9 Fps_9590=10 Fps_96=11 Fps_100=12 Fps_11988=13 Fps_120=14 Fps_Custom=15
 enum FullBodyEffector: Hips=0 Head=1 LeftHand=2 RightHand=3 LeftFoot=4 RightFoot=5
@@ -8031,6 +8042,14 @@ node FlowStatsNode
   output speed: number
   output started: exec
   output stopped: exec
+node FolderNode
+  output added: exec
+  output changed: exec
+  output count: number
+  output file: string
+  output files: json
+  output name: string
+  output removed: exec
 node ForEachNode
   input items: json
   input start: exec
@@ -8167,6 +8186,7 @@ node ImageHistogramNode
   output median: number
   output red: channels
 node ImageLoadNode
+  input reload: exec
   output height: number
   output image: image
   output width: number

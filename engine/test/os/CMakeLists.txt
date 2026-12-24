@@ -106,3 +106,15 @@ set_target_properties(PhZipFileTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhZipFileTest)
+
+add_executable(PhFolderWatchTest ${CMAKE_CURRENT_SOURCE_DIR}/PhFolderWatchTest.cpp)
+
+target_link_libraries(PhFolderWatchTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhFolderWatchTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhFolderWatchTest)

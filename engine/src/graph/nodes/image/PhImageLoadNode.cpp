@@ -4,6 +4,7 @@
 #include "core/PhImage.hpp"
 #include "core/PhImageOps.hpp"
 #include "graph/PhGraphPort.hpp"
+#include "graph/PhGraphTriggerState.hpp"
 #include "os/PhFilePath.hpp"
 #include "reflection/PhReflection.hpp"
 
@@ -13,12 +14,14 @@ struct PhImageLoadNode::Impl {
   std::string path;
   std::string loadedPath;
   bool loadAttempted = false;
+  PhGraphTriggerState reload;
   std::shared_ptr<PhImage> image;
 };
 
 PhImageLoadNode::PhImageLoadNode() : _impl(std::make_unique<Impl>()) {
   setName("Image Load");
   setExecutionPolicy(PhGraphExecutionPolicy::OnInputChanged);
+  addExecInput("reload");
   addOutput("image", "image");
   addOutput("width", "number");
   addOutput("height", "number");
@@ -43,7 +46,9 @@ void PhImageLoadNode::onStart() {
 }
 
 void PhImageLoadNode::process() {
-  // Reload only when the path changed since the last attempt.
+  // Reload only when the path changed since the last attempt, or when told to.
+  if (_impl->reload.detect(findInput("reload")->value()))
+    _impl->loadAttempted = false;
   if (!_impl->loadAttempted || _impl->path != _impl->loadedPath) {
     _impl->loadAttempted = true;
     _impl->loadedPath = _impl->path;
@@ -76,6 +81,9 @@ PH_REGISTRATION {
       .constructor<>()
       .base<PhGraphNode>()
       .typeMeta(PhMeta::Category, "Image")
+      .typeMeta(PhMeta::Description,
+                "A picture from a file. reload reads it again, when another "
+                "was written under the same name.")
       .property("path", &PhImageLoadNode::path, &PhImageLoadNode::setPath)
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::PathFilter,
