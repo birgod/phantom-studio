@@ -14,6 +14,7 @@
 
 #include <cmath>
 #include <memory>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -146,4 +147,33 @@ TEST_F(PhDrawingLayerRender, ALetterIsTheRightWayUp) {
       (y < kSize / 2 ? above : below) += image.getPixel(x, y).r > 0.5f;
   EXPECT_GT(above, 0);
   EXPECT_GT(below, above);
+}
+
+// Many that change at once are sent together, each its own, and one that needs
+// more room than before has it.
+TEST_F(PhDrawingLayerRender, ManyChangeEveryFrame) {
+  std::vector<PhDrawingLayerComponent *> all;
+  for (int i = 0; i < 10; ++i)
+    all.push_back(show());
+  for (int frame = 0; frame < 6; ++frame) {
+    const auto shade = [&](int i) {
+      return static_cast<float>((i + frame) % 10) * 0.1f;
+    };
+    for (int i = 0; i < 10; ++i) {
+      all[static_cast<size_t>(i)]->clear();
+      const int pieces = 1 + frame * i;
+      for (int k = 0; k < pieces; ++k)
+        all[static_cast<size_t>(i)]->rect(
+            {static_cast<float>(i) * 2.0f,
+             static_cast<float>(k) * 20.0f / static_cast<float>(pieces)},
+            {2.0f, 20.0f / static_cast<float>(pieces)},
+            PhColor(shade(i), 1.0f - shade(i), 0.5f, 1.0f), 0.0f, 0.0f);
+    }
+    draw();
+    SCOPED_TRACE(frame);
+    for (int i = 0; i < 10; ++i)
+      for (const float y : {1.3f, 18.7f})
+        expectAt(static_cast<float>(i) * 2.0f + 1.0f, y, shade(i),
+                 1.0f - shade(i), 0.5f);
+  }
 }

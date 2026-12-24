@@ -12,6 +12,7 @@
 
 class PhLayer;
 class PhGpuCommandBuffer;
+class PhGpuUploads;
 class PhTextSession;
 class PhVectorCanvas2d;
 struct PhLayerPointer;
@@ -72,6 +73,11 @@ public:
   // components of every node about to be drawn, before that pass opens -- a
   // render pass cannot be opened inside another.
   virtual void renderOffscreen2d(PhGpuCommandBuffer & /*cb*/) {}
+
+  // After that, for those that draw in render2d: what it is about to draw from
+  // and the GPU does not have yet, to be sent with that of all others. What is
+  // not sent here render2d sends by itself, which takes much longer.
+  virtual void upload2d(PhGpuUploads & /*uploads*/) {}
 
   // --- Pointer --------------------------------------------------------------
 

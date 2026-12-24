@@ -1,7 +1,10 @@
 #include "scene/composite/PhLayerPainter.hpp"
 
+#include "PhEngine.hpp"
 #include "core/PhStepProfile.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
+#include "gpu/PhGpuDevice.hpp"
+#include "gpu/PhGpuServer.hpp"
 #include "gpu/PhGpuTexture.hpp"
 #include "render/PhPictureMix.hpp"
 #include "render/PhTexturePool.hpp"
@@ -147,8 +150,8 @@ struct Ready {
 class Drawing {
 public:
   Drawing(PhGpuCommandBuffer &commands, const PhLayerPainter::Target &target,
-          const PhMatrix4f &ortho, PhLayerPainter::Paths &paths)
-      : _commands(commands), _ortho(ortho), _paths(paths),
+          const PhMatrix4f &ortho, PhLayerPainter::Tools &tools)
+      : _commands(commands), _ortho(ortho), _tools(tools),
         _width(target.picture->width()), _height(target.picture->height()),
         _format(target.picture->format()),
         _samples(target.samples ? target.samples->sampleCount()
@@ -241,9 +244,9 @@ private:
   }
 
   PhVectorCanvas2d *takeCanvas() {
-    if (_paths.canvases.size() <= _canvases)
-      _paths.canvases.emplace_back(1, 1);
-    PhVectorCanvas2d &canvas = _paths.canvases[_canvases++];
+    if (_tools.canvases.size() <= _canvases)
+      _tools.canvases.emplace_back(1, 1);
+    PhVectorCanvas2d &canvas = _tools.canvases[_canvases++];
     canvas.reset(static_cast<int>(_width), static_cast<int>(_height),
                  phHoldsLinearLight(_format)
                      ? PhVectorCanvas2d::Terms::LinearLight
@@ -265,7 +268,7 @@ private:
           targetOf(on, last && ends, ends ? under : nullptr);
       // Where the renderer has no way to, they are drawn as anything else is.
       if (!stretch.paths ||
-          !_paths.renderer.drawOver(_commands, *stretch.paths, color)) {
+          !_tools.paths.drawOver(_commands, *stretch.paths, color)) {
         if (!open(color))
           return false;
         if (ready && i == 0)
@@ -376,7 +379,7 @@ private:
   PhGpuCommandBuffer &_commands;
   const PhMatrix4f &_ortho;
   PhMatrix4f _toPixels;
-  PhLayerPainter::Paths &_paths;
+  PhLayerPainter::Tools &_tools;
   size_t _canvases = 0; // of them in use
   uint32_t _width, _height;
   PhGpuTextureFormat _format;
@@ -387,7 +390,7 @@ private:
 
 bool PhLayerPainter::draw(PhGpuCommandBuffer &commands, const Target &target,
                           const PhMatrix4f &ortho,
-                          const std::vector<PhLayer *> &nodes, Paths &paths) {
+                          const std::vector<PhLayer *> &nodes, Tools &tools) {
   if (!target.picture)
     return false;
   Plan plan(nodes);
@@ -397,11 +400,24 @@ bool PhLayerPainter::draw(PhGpuCommandBuffer &commands, const Target &target,
         PhStepProfile::Work work(*component, PhStepWork::Drawing);
         component->renderOffscreen2d(commands);
       }
+  if (!tools.uploads)
+    if (auto *gpu = PhEngine::instance().findSubsystem<PhGpuServer>();
+        gpu && gpu->device())
+      tools.uploads = gpu->device()->newUploads();
+  if (tools.uploads) {
+    for (PhLayer *node : plan.all())
+      for (auto *component : node->allComponents())
+        if (component->isEnabled() && component->draws2d()) {
+          PhStepProfile::Work work(*component, PhStepWork::Drawing);
+          component->upload2d(*tools.uploads);
+        }
+    tools.uploads->send();
+  }
   PhTexturePool::dropUnused();
   Surface on;
   on.picture = target.picture;
   on.samples = target.samples;
   on.clear = target.clear;
   on.isShown = true;
-  return Drawing(commands, target, ortho, paths).draw(on, plan.items);
+  return Drawing(commands, target, ortho, tools).draw(on, plan.items);
 }

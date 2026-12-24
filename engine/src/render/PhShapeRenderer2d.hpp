@@ -14,6 +14,7 @@
 
 class PhGpuCommandBuffer;
 class PhGpuSampler;
+class PhGpuUploads;
 class PhShape2d;
 enum class PhVertexLayout2d;
 
@@ -91,6 +92,12 @@ public:
   // False when nothing was drawn: no device, an empty shape, a pipeline that
   // would not build, or a lookup table the material needs not uploaded yet.
   bool draw(PhGpuCommandBuffer &cb, const PhShapeDraw2d &draw);
+
+  // Has the geometry of `draw` sent with that of others, ahead of the pass it
+  // is drawn in. draw() sends what was not, by itself.
+  void upload(PhGpuUploads &uploads, const PhShapeDraw2d &draw);
+  // Whether that of `shape`, as it is now, was the last to be sent.
+  bool has(const PhShape2d &shape) const;
 
   // Drops this drawer's GPU objects (its geometry, the white texel).
   void release();

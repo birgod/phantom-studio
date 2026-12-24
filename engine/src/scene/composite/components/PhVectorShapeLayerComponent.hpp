@@ -86,7 +86,8 @@ public:
   // PhShapeProvider2d / PhMaterialProvider2d.
   const PhShape2d *shape() const override;
   Overlay overlay() const override;
-  bool drawPaths(PhVectorCanvas2d &canvas, const PhVectorTransform &places,
+  bool isPaths() const override;
+  void drawPaths(PhVectorCanvas2d &canvas, const PhVectorTransform &places,
                  const Look &look) const override;
   PhMaterial2d *material() const override;
 

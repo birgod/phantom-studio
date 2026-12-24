@@ -65,6 +65,7 @@ public:
 
   bool hasLiveContent() const override;
   void onUpdateContent() override;
+  void upload2d(PhGpuUploads &uploads) override;
   bool drawPaths2d(PhVectorCanvas2d &canvas,
                    const PhMatrix4f &toPixels) override;
   bool draws2d() const override { return true; }

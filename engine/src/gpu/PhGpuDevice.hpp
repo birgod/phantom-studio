@@ -13,6 +13,7 @@ class PhGpuPipeline;
 class PhGpuComputePipeline;
 class PhGpuTexture;
 class PhGpuSampler;
+class PhGpuUploads;
 
 class PH_API PhGpuDevice {
 public:
@@ -39,6 +40,8 @@ public:
 
   // Resource creation - Buffers
   std::unique_ptr<PhGpuBuffer> newBuffer();
+  // To fill many of them at once
+  std::unique_ptr<PhGpuUploads> newUploads();
 
   // Resource creation - Shaders
   // Create an uninitialized shader object (call create() on it later)

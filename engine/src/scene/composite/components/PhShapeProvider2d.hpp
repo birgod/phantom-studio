@@ -38,17 +38,17 @@ public:
   };
   virtual Overlay overlay() const { return {}; }
 
-  // Takes all of it down as paths, with its own colours: a provider of its
-  // material too. `places` takes (0, 0)-(1, 1), Y up, to the canvas's pixels.
-  // False where it is no paths, and the shapes above are to be drawn.
+  // Whether it is to be drawn as paths right now, and not as the shapes above:
+  // then drawPaths() takes all of it down, with its own colours, for a provider
+  // of its material too. `places` takes (0, 0)-(1, 1), Y up, to the canvas's
+  // pixels.
+  virtual bool isPaths() const { return false; }
   struct Look {
     PhColor tint{1.0f, 1.0f, 1.0f, 1.0f};
     float opacity = 1.0f;
     PhBlendMode2d blend = PhBlendMode2d::Normal;
   };
-  virtual bool drawPaths(PhVectorCanvas2d & /*canvas*/,
+  virtual void drawPaths(PhVectorCanvas2d & /*canvas*/,
                          const PhVectorTransform & /*places*/,
-                         const Look & /*look*/) const {
-    return false;
-  }
+                         const Look & /*look*/) const {}
 };

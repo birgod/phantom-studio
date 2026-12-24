@@ -997,3 +997,11 @@ set_target_properties(PhPathLayerRenderTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 ph_gtest_discover_tests(PhPathLayerRenderTest PROPERTIES ${PH_GPU_TEST})
+add_executable(PhGpuUploadsTest ${CMAKE_CURRENT_SOURCE_DIR}/PhGpuUploadsTest.cpp)
+target_link_libraries(PhGpuUploadsTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+set_target_properties(PhGpuUploadsTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+ph_gtest_discover_tests(PhGpuUploadsTest PROPERTIES ${PH_GPU_TEST})

@@ -1,11 +1,13 @@
 #pragma once
 
 #include "core/PhColor.hpp"
+#include "gpu/PhGpuUploads.hpp"
 #include "math/PhMatrix.hpp"
 #include "render/PhVectorCanvas2d.hpp"
 #include "render/PhVectorRenderer2d.hpp"
 
 #include <deque>
+#include <memory>
 #include <vector>
 
 class PhGpuCommandBuffer;
@@ -27,16 +29,18 @@ struct Target {
   PhColor clear; // as both are built to be cleared to
 };
 
-// What drawing paths takes, kept by whoever draws for the next time.
-struct Paths {
-  PhVectorRenderer2d renderer;
+// What drawing takes, kept by whoever draws for the next time.
+struct Tools {
+  std::unique_ptr<PhGpuUploads> uploads;
+  PhVectorRenderer2d paths;
   std::deque<PhVectorCanvas2d> canvases;
 };
 
 // Draws `nodes`, back to front, whose world `ortho` takes to the target's NDC.
-// Runs the renderOffscreen2d of all it draws first. Outside of any pass.
+// Runs the renderOffscreen2d and upload2d of all it draws first. Outside of any
+// pass.
 bool draw(PhGpuCommandBuffer &commands, const Target &target,
           const PhMatrix4f &ortho, const std::vector<PhLayer *> &nodes,
-          Paths &paths);
+          Tools &tools);
 
 } // namespace PhLayerPainter

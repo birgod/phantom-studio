@@ -101,7 +101,7 @@ struct PhLayerRenderTarget::Impl {
   std::shared_ptr<PhGpuTexture> texture;     // resolved, sampled
   std::unique_ptr<PhGpuTexture> msaaTexture; // MSAA render target
   std::unique_ptr<PhGpuSampler> sampler;
-  PhLayerPainter::Paths paths;
+  PhLayerPainter::Tools tools;
   int width = 0;
   int height = 0;
   bool mipmaps = false;
@@ -229,7 +229,7 @@ bool PhLayerRenderTarget::render(PhGpuCommandBuffer &cb, const PhLayer &frame,
   if (!PhLayerPainter::draw(cb,
                             {impl.texture.get(), impl.msaaTexture.get(),
                              impl.texture->clearColor()},
-                            ortho, nodes, impl.paths))
+                            ortho, nodes, impl.tools))
     return false;
 
   if (impl.mipmaps)

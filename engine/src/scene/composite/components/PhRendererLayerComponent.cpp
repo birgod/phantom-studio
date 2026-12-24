@@ -15,6 +15,22 @@
 #include "scene/composite/components/PhShapeProvider2d.hpp"
 #include "scene/composite/components/PhTextureProvider2d.hpp"
 
+namespace {
+
+// The shape of a layer that is to be drawn as paths, or none. One in the
+// material of another component is a mesh.
+const PhShapeProvider2d *pathsOf(const PhLayer &node) {
+  auto *shape = node.getEnabledComponent<PhShapeProvider2d>();
+  auto *material = node.getEnabledComponent<PhMaterialProvider2d>();
+  return shape && shape->isPaths() &&
+                 dynamic_cast<const void *>(material) ==
+                     dynamic_cast<const void *>(shape)
+             ? shape
+             : nullptr;
+}
+
+} // namespace
+
 struct PhRendererLayerComponent::Impl {
   PhSpriteMaterial2d defaultMaterial;   // used when no material provider
   PhColor tint{1.0f, 1.0f, 1.0f, 1.0f}; // universal colour modulation
@@ -24,8 +40,11 @@ struct PhRendererLayerComponent::Impl {
   // Its own, so that the two shapes are not sent anew each frame.
   PhShapeRenderer2d overlayRenderer;
 
-  void drawContent(const PhLayer &node, PhGpuCommandBuffer &cb,
-                   const PhMatrix4f &ortho, PhGpuTextureFormat colorFormat);
+  // What there is to draw of a layer, but for where and into what. Without a
+  // shape it is nothing.
+  PhShapeDraw2d content(const PhLayer &node);
+  PhShapeDraw2d overlay(const PhLayer &node) const;
+  PhShapeDraw2d look(const PhLayer &node) const;
 };
 
 PhRendererLayerComponent::PhRendererLayerComponent()
@@ -95,20 +114,30 @@ void PhRendererLayerComponent::onUpdateContent() {
     node->setSizeIfUnauthored(content);
 }
 
+void PhRendererLayerComponent::upload2d(PhGpuUploads &uploads) {
+  auto *node = layer();
+  // The plain rect is sent once, whenever that is.
+  auto *sp = node ? node->getEnabledComponent<PhShapeProvider2d>() : nullptr;
+  if (!sp || (sp->isPaths() && pathsOf(*node)))
+    return;
+  // Asked first: most stay as they are.
+  if (const auto *shape = sp->shape(); shape && !_impl->renderer.has(*shape))
+    _impl->renderer.upload(uploads, _impl->content(*node));
+  if (const auto over = sp->overlay();
+      over.shape && !_impl->overlayRenderer.has(*over.shape))
+    _impl->overlayRenderer.upload(uploads, _impl->overlay(*node));
+}
 bool PhRendererLayerComponent::drawPaths2d(PhVectorCanvas2d &canvas,
                                            const PhMatrix4f &toPixels) {
   auto *node = layer();
-  auto *shape = node ? node->getEnabledComponent<PhShapeProvider2d>() : nullptr;
+  auto *shape = node ? pathsOf(*node) : nullptr;
   if (!shape)
     return false;
-  // One in the material of another component is a mesh.
-  if (auto *material = node->getEnabledComponent<PhMaterialProvider2d>();
-      dynamic_cast<const void *>(material) != dynamic_cast<const void *>(shape))
-    return false;
   const PhMatrix4f m = toPixels * node->renderMatrix();
-  return shape->drawPaths(
-      canvas, {m(0, 0), m(1, 0), m(0, 1), m(1, 1), m(0, 3), m(1, 3)},
-      {_impl->tint, node->drawnOpacity(), _impl->blendMode});
+  shape->drawPaths(canvas,
+                   {m(0, 0), m(1, 0), m(0, 1), m(1, 1), m(0, 3), m(1, 3)},
+                   {_impl->tint, node->drawnOpacity(), _impl->blendMode});
+  return true;
 }
 
 void PhRendererLayerComponent::render2d(PhGpuCommandBuffer &cb,
@@ -117,26 +146,39 @@ void PhRendererLayerComponent::render2d(PhGpuCommandBuffer &cb,
   auto *node = layer();
   if (!node)
     return;
-  _impl->drawContent(*node, cb, ortho, colorFormat);
-
-  auto *sp = node->getEnabledComponent<PhShapeProvider2d>();
-  const auto overlay = sp ? sp->overlay() : PhShapeProvider2d::Overlay{};
-  if (!overlay.shape || !overlay.material)
-    return;
-  PhShapeDraw2d draw;
-  draw.shape = overlay.shape;
-  draw.material = overlay.material;
-  draw.mvp = ortho * node->renderMatrix();
-  draw.blend = _impl->blendMode;
-  draw.tint = _impl->tint;
-  draw.opacity = node->drawnOpacity();
-  draw.colorFormat = colorFormat;
-  _impl->overlayRenderer.draw(cb, draw);
+  const auto draw = [&](PhShapeRenderer2d &renderer, PhShapeDraw2d what) {
+    if (!what.shape)
+      return;
+    what.mvp = ortho * what.mvp;
+    what.colorFormat = colorFormat;
+    renderer.draw(cb, what);
+  };
+  draw(_impl->renderer, _impl->content(*node));
+  draw(_impl->overlayRenderer, _impl->overlay(*node));
 }
 
-void PhRendererLayerComponent::Impl::drawContent(
-    const PhLayer &node, PhGpuCommandBuffer &cb, const PhMatrix4f &ortho,
-    PhGpuTextureFormat colorFormat) {
+PhShapeDraw2d PhRendererLayerComponent::Impl::look(const PhLayer &node) const {
+  PhShapeDraw2d draw;
+  draw.mvp = node.renderMatrix();
+  draw.blend = blendMode;
+  draw.tint = tint;
+  draw.opacity = node.drawnOpacity();
+  return draw;
+}
+
+PhShapeDraw2d
+PhRendererLayerComponent::Impl::overlay(const PhLayer &node) const {
+  auto *sp = node.getEnabledComponent<PhShapeProvider2d>();
+  const auto over = sp ? sp->overlay() : PhShapeProvider2d::Overlay{};
+  if (!over.shape || !over.material)
+    return {};
+  PhShapeDraw2d draw = look(node);
+  draw.shape = over.shape;
+  draw.material = over.material;
+  return draw;
+}
+
+PhShapeDraw2d PhRendererLayerComponent::Impl::content(const PhLayer &node) {
   auto *tp = node.getEnabledComponent<PhTextureProvider2d>();
 
   // A shape provider with nothing to draw draws nothing -- a text with no font
@@ -146,7 +188,7 @@ void PhRendererLayerComponent::Impl::drawContent(
   auto *sp = node.getEnabledComponent<PhShapeProvider2d>();
   const PhShape2d *shape = sp ? sp->shape() : &defaultShape;
   if (!shape || shape->empty())
-    return;
+    return {};
 
   auto *mp = node.getEnabledComponent<PhMaterialProvider2d>();
   PhMaterial2d *material =
@@ -158,7 +200,7 @@ void PhRendererLayerComponent::Impl::drawContent(
 
   // Flip belongs to an authored texture source. Generated material data has
   // its own UV convention and must not inherit a neighbouring source's flip.
-  PhShapeDraw2d draw;
+  PhShapeDraw2d draw = look(node);
   draw.shape = shape;
   draw.material = material;
   draw.flipHorizontal = !materialTexture && tp && tp->flipHorizontal();
@@ -173,14 +215,13 @@ void PhRendererLayerComponent::Impl::drawContent(
   const bool hasPicture =
       picture && picture->isValid() && sampler && sampler->isValid();
   if (!hasPicture && tp && material->showsSourceTexture())
-    return;
+    return {};
   if (hasPicture && material->usesTexture()) {
     draw.texture = picture;
     draw.sampler = sampler;
     draw.premultiplied = tex->isPremultiplied();
   }
 
-  draw.mvp = ortho * node.renderMatrix();
   // A letterboxed source fills only part of the default rect. A shape
   // provider's geometry is its own, as its UVs are (see the flips above).
   if (!sp && !materialTexture && tp) {
@@ -193,13 +234,8 @@ void PhRendererLayerComponent::Impl::drawContent(
     place(1, 3) = 1.0f - content.y() - content.height();
     draw.mvp = draw.mvp * place;
   }
-  draw.blend = blendMode;
-  draw.tint = tint;
-  draw.opacity = node.drawnOpacity();
-  draw.colorFormat = colorFormat;
-  renderer.draw(cb, draw);
+  return draw;
 }
-
 void PhRendererLayerComponent::onStop() {
   _impl->renderer.release();
   _impl->overlayRenderer.release();

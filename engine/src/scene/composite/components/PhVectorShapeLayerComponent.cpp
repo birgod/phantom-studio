@@ -299,13 +299,14 @@ PhMaterial2d *PhVectorShapeLayerComponent::material() const {
   return &_impl->material;
 }
 
-bool PhVectorShapeLayerComponent::drawPaths(PhVectorCanvas2d &canvas,
+bool PhVectorShapeLayerComponent::isPaths() const {
+  // One that is faded has a texture.
+  return _impl->still < _impl->wait && !_impl->material.textureResource();
+}
+
+void PhVectorShapeLayerComponent::drawPaths(PhVectorCanvas2d &canvas,
                                             const PhVectorTransform &places,
                                             const Look &look) const {
-  if (_impl->material.textureResource())
-    return false; // faded
-  if (_impl->still >= _impl->wait)
-    return false;
   const auto paintOf = [&](const PhColor &c) {
     const PhColor &tint = look.tint;
     PhVectorCanvas2d::Paint paint(
@@ -333,7 +334,6 @@ bool PhVectorShapeLayerComponent::drawPaths(PhVectorCanvas2d &canvas,
             {1.0f / size.x(), 0.0f, 0.0f, 1.0f / size.y(), 0.0f, 0.0f}, places),
         pen, paintOf(lineColor()));
   }
-  return true;
 }
 
 void PhVectorShapeLayerComponent::onUpdateContent() {

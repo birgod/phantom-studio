@@ -11,6 +11,7 @@
 #include "gpu/PhGpuServer.hpp"
 #include "gpu/PhGpuShader.hpp"
 #include "gpu/PhGpuTexture.hpp"
+#include "gpu/PhGpuUploads.hpp"
 #include "render/PhShape2d.hpp"
 #include "resource/texture/PhTextureResource.hpp"
 
@@ -19,6 +20,7 @@
 #include <cstring>
 #include <map>
 #include <mutex>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -223,8 +225,6 @@ struct PhShapeRenderer2d::Impl {
   // changes.
   std::unique_ptr<PhGpuBuffer> vertexBuffer;
   std::unique_ptr<PhGpuBuffer> indexBuffer;
-  uint32_t vertexCapacity = 0; // bytes
-  uint32_t indexCapacity = 0;  // bytes
   const PhShape2d *uploadedShape = nullptr;
   uint64_t uploadedRevision = 0;
   bool uploadedFlipH = false;
@@ -234,68 +234,78 @@ struct PhShapeRenderer2d::Impl {
   std::unique_ptr<PhGpuTexture> whiteTexture;
   std::unique_ptr<PhGpuSampler> whiteSampler;
 
-  bool uploadShape(const PhShape2d &shape, bool flipH, bool flipV,
-                   const PhRectf &source);
+  // With what else is sent, or by itself.
+  bool uploadShape(const PhShapeDraw2d &draw, PhGpuUploads *with = nullptr);
+  static bool makeRoom(PhGpuDevice &device, std::unique_ptr<PhGpuBuffer> &in,
+                       PhGpuBufferType type, uint32_t bytes);
   bool ensureWhite();
 };
 
-bool PhShapeRenderer2d::Impl::uploadShape(const PhShape2d &shape, bool flipH,
-                                          bool flipV, const PhRectf &source) {
+bool PhShapeRenderer2d::Impl::makeRoom(PhGpuDevice &device,
+                                       std::unique_ptr<PhGpuBuffer> &in,
+                                       PhGpuBufferType type, uint32_t bytes) {
+  if (in && in->size() >= bytes)
+    return true;
+  // One that was too small once is likely to be again.
+  const uint32_t size = in ? bytes + bytes / 2 : bytes;
+  in = device.newBuffer();
+  in->setType(type);
+  in->setUsage(PhGpuBufferUsage::Static);
+  in->setSize(size);
+  if (in->create())
+    return true;
+  in.reset();
+  return false;
+}
+
+bool PhShapeRenderer2d::Impl::uploadShape(const PhShapeDraw2d &draw,
+                                          PhGpuUploads *with) {
+  const PhShape2d &shape = *draw.shape;
+  const bool flipH = draw.flipHorizontal, flipV = draw.flipVertical;
+  const PhRectf &source = draw.source;
   if (uploadedShape == &shape && uploadedRevision == shape.revision &&
       uploadedFlipH == flipH && uploadedFlipV == flipV &&
       uploadedSource == source && vertexBuffer && indexBuffer)
     return true;
 
   auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
-  if (!gs || !gs->device())
-    return false;
-  auto *device = gs->device();
-
-  const uint32_t vbytes =
-      static_cast<uint32_t>(shape.vertices.size() * sizeof(float));
-  const uint32_t ibytes =
-      static_cast<uint32_t>(shape.indices.size() * sizeof(uint32_t));
-  if (vbytes == 0 || ibytes == 0)
+  if (!gs || !gs->device() || shape.vertices.empty() || shape.indices.empty())
     return false;
 
-  // Copy so flip and crop can rewrite the UVs without touching the provider's
-  // shape.
-  std::vector<float> verts = shape.vertices;
+  // Copied where flip and crop rewrite the UVs: the provider's shape is left
+  // as it is.
+  std::vector<float> rewritten;
   const bool cropped = source != PhRectf(0.0f, 0.0f, 1.0f, 1.0f);
   if (shape.layout == PhVertexLayout2d::PosUV && (flipH || flipV || cropped)) {
-    for (size_t i = 0; i + 3 < verts.size(); i += 4) {
+    rewritten = shape.vertices;
+    for (size_t i = 0; i + 3 < rewritten.size(); i += 4) {
       if (flipH)
-        verts[i + 2] = 1.0f - verts[i + 2];
+        rewritten[i + 2] = 1.0f - rewritten[i + 2];
       if (flipV)
-        verts[i + 3] = 1.0f - verts[i + 3];
-      verts[i + 2] = source.x() + verts[i + 2] * source.width();
-      verts[i + 3] = source.y() + verts[i + 3] * source.height();
+        rewritten[i + 3] = 1.0f - rewritten[i + 3];
+      rewritten[i + 2] = source.x() + rewritten[i + 2] * source.width();
+      rewritten[i + 3] = source.y() + rewritten[i + 3] * source.height();
     }
   }
+  const auto bytesOf = [](const auto &list) {
+    return std::span(reinterpret_cast<const uint8_t *>(list.data()),
+                     list.size() * sizeof(list[0]));
+  };
+  const auto vertices = bytesOf(rewritten.empty() ? shape.vertices : rewritten);
+  const auto indices = bytesOf(shape.indices);
+  if (!makeRoom(*gs->device(), vertexBuffer, PhGpuBufferType::Vertex,
+                static_cast<uint32_t>(vertices.size())) ||
+      !makeRoom(*gs->device(), indexBuffer, PhGpuBufferType::Index,
+                static_cast<uint32_t>(indices.size())))
+    return false;
 
-  if (!vertexBuffer || vertexCapacity < vbytes) {
-    vertexBuffer = device->newBuffer();
-    vertexBuffer->setType(PhGpuBufferType::Vertex);
-    vertexBuffer->setUsage(PhGpuBufferUsage::Static);
-    vertexBuffer->setSize(vbytes);
-    if (!vertexBuffer->create())
-      return false;
-    vertexCapacity = vbytes;
-  }
-  if (!indexBuffer || indexCapacity < ibytes) {
-    indexBuffer = device->newBuffer();
-    indexBuffer->setType(PhGpuBufferType::Index);
-    indexBuffer->setUsage(PhGpuBufferUsage::Static);
-    indexBuffer->setSize(ibytes);
-    if (!indexBuffer->create())
-      return false;
-    indexCapacity = ibytes;
-  }
-
-  vertexBuffer->update(
-      PhByteArray(reinterpret_cast<const uint8_t *>(verts.data()), vbytes));
-  indexBuffer->update(PhByteArray(
-      reinterpret_cast<const uint8_t *>(shape.indices.data()), ibytes));
+  const auto send = [&](PhGpuBuffer &buffer, std::span<const uint8_t> data) {
+    return with ? with->add(buffer, data)
+                : buffer.update(PhByteArray(data.data(), data.size()));
+  };
+  uploadedShape = nullptr;
+  if (!send(*vertexBuffer, vertices) || !send(*indexBuffer, indices))
+    return false;
   uploadedShape = &shape;
   uploadedRevision = shape.revision;
   uploadedFlipH = flipH;
@@ -303,7 +313,6 @@ bool PhShapeRenderer2d::Impl::uploadShape(const PhShape2d &shape, bool flipH,
   uploadedSource = source;
   return true;
 }
-
 bool PhShapeRenderer2d::Impl::ensureWhite() {
   if (whiteTexture && whiteTexture->isValid())
     return true;
@@ -392,7 +401,7 @@ bool PhShapeRenderer2d::draw(PhGpuCommandBuffer &cb, const PhShapeDraw2d &d) {
     if (!bind(gpu, sampler))
       return false;
   }
-  if (!_impl->uploadShape(*d.shape, d.flipHorizontal, d.flipVertical, d.source))
+  if (!_impl->uploadShape(d))
     return false;
 
   cb.bindGraphicsPipeline(*pipeline);
@@ -422,11 +431,20 @@ bool PhShapeRenderer2d::draw(PhGpuCommandBuffer &cb, const PhShapeDraw2d &d) {
   return true;
 }
 
+void PhShapeRenderer2d::upload(PhGpuUploads &uploads,
+                               const PhShapeDraw2d &draw) {
+  if (draw.shape && !draw.shape->empty())
+    _impl->uploadShape(draw, &uploads);
+}
+
+bool PhShapeRenderer2d::has(const PhShape2d &shape) const {
+  return _impl->uploadedShape == &shape &&
+         _impl->uploadedRevision == shape.revision;
+}
+
 void PhShapeRenderer2d::release() {
   _impl->vertexBuffer.reset();
   _impl->indexBuffer.reset();
-  _impl->vertexCapacity = 0;
-  _impl->indexCapacity = 0;
   _impl->uploadedShape = nullptr;
   _impl->whiteTexture.reset();
   _impl->whiteSampler.reset();

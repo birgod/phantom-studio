@@ -10,6 +10,7 @@
 #include "gpu/PhGpuSdl.hpp"
 #include "gpu/PhGpuShader.hpp"
 #include "gpu/PhGpuTexture.hpp"
+#include "gpu/PhGpuUploads.hpp"
 #include "reflection/PhReflection.hpp"
 
 #include <SDL3/SDL_gpu.h>
@@ -177,6 +178,14 @@ std::unique_ptr<PhGpuBuffer> PhGpuDevice::newBuffer() {
   auto buffer = std::make_unique<PhGpuBuffer>();
   buffer->initInternal(_impl->ref(), nullptr, PhGpuBufferDesc{});
   return buffer;
+}
+
+std::unique_ptr<PhGpuUploads> PhGpuDevice::newUploads() {
+  if (!_impl->device)
+    return nullptr;
+  auto uploads = std::make_unique<PhGpuUploads>();
+  uploads->initInternal(_impl->ref());
+  return uploads;
 }
 
 std::unique_ptr<PhGpuShader> PhGpuDevice::newShader() {
