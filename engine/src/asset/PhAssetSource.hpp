@@ -1,0 +1,110 @@
+#pragma once
+
+#include "asset/PhAsset.hpp"
+#include "network/PhHttpClient.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <map>
+#include <optional>
+#include <stop_token>
+#include <string>
+#include <vector>
+
+// What a thing an asset site offers becomes in a project.
+enum class PhOnlineAssetKind : uint8_t {
+  Model,       // a file of meshes and what it names
+  Material,    // a PBR material made of its pictures
+  Environment, // a panorama to light a scene with
+};
+
+// One thing a site offers, as its lists show it.
+struct PhOnlineAsset {
+  std::string id;
+  std::string name;
+  PhOnlineAssetKind kind = PhOnlineAssetKind::Model;
+  std::string description;
+  std::vector<std::string> tags;
+  std::string picture; // a URL, of a small PNG or JPEG
+  // All but the variant, which is chosen later.
+  PhAssetOrigin origin;
+};
+
+struct PhOnlineAssetQuery {
+  // All of them are to fit. Empty: what the site would show first.
+  std::string words;
+  // None for every kind.
+  std::optional<PhOnlineAssetKind> kind;
+  size_t offset = 0;
+  size_t limit = 60;
+};
+
+struct PhOnlineAssetPage {
+  std::vector<PhOnlineAsset> assets;
+  // How many fit, on every page.
+  size_t total = 0;
+};
+
+struct PhOnlineAssetFile {
+  // Where it goes in the asset's folder, with '/': other files name it so.
+  std::string path;
+  std::string url;
+  int64_t size = 0; // 0 when the site does not say
+  std::string md5;  // in hex; empty when the site does not say
+};
+
+// The maps of a PBR material, as PhPbrMaterial3dResource takes them.
+enum class PhOnlineAssetMap : uint8_t {
+  BaseColor,
+  Normal, // OpenGL's: green is up
+  // Green is roughness, blue is metalness.
+  MetalnessRoughness,
+  Occlusion, // red
+  Emission,
+};
+
+// One of the sizes a thing is offered in.
+struct PhOnlineAssetVariant {
+  std::string name; // "2k"
+  std::vector<PhOnlineAssetFile> files;
+  // The path of the file the others belong to. Empty for a material.
+  std::string main;
+  // Of a material: which file is which map, by its path.
+  std::map<PhOnlineAssetMap, std::string> maps;
+
+  int64_t size() const {
+    int64_t sum = 0;
+    for (const PhOnlineAssetFile &file : files)
+      sum += file.size;
+    return sum;
+  }
+};
+
+// A site assets are got from: a plugin implements it and hands it to
+// PhAssetSourceServer. It only says what there is and where; fetching the
+// files, and making assets of them, is the server's.
+//
+// Every call may come from any thread, and several at once.
+class PhAssetSource {
+public:
+  virtual ~PhAssetSource() = default;
+
+  // As a person knows it, and as PhAssetOrigin::provider has it.
+  virtual std::string name() const = 0;
+  virtual std::string website() const = 0;
+  // What is shown beside its assets, where the site asks for that ("Powered by
+  // Poly Haven"). Empty for nothing.
+  virtual std::string credit() const { return {}; }
+  virtual std::vector<PhOnlineAssetKind> kinds() const = 0;
+  // What every request to the site carries, those for files too.
+  virtual PhHttpClient::Headers headers() const { return {}; }
+
+  // Both ask the network and wait. False, with `error`, when there is no
+  // answer; soon after `stop` is asked.
+  virtual bool search(const PhOnlineAssetQuery &query, std::stop_token stop,
+                      PhOnlineAssetPage &page, std::string &error) = 0;
+  // The smallest first.
+  virtual bool variants(const PhOnlineAsset &asset, std::stop_token stop,
+                        std::vector<PhOnlineAssetVariant> &variants,
+                        std::string &error) = 0;
+};

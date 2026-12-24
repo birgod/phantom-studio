@@ -83,6 +83,15 @@ type Asset.AssetModifiedEvent
   constructor()
   property assetPath: string
   property modified: bool
+type Asset.AssetOrigin
+  constructor()
+  property authors: List<string>
+  property id: string
+  property license: string
+  property licenseUrl: string
+  property provider: string
+  property url: string
+  property variant: string
 type Asset.AssetServer : Subsystem
   method allAssets() -> List<Asset> [reads]
   method assetById(id: string) -> Asset [reads]
@@ -112,6 +121,7 @@ type Asset.AssetServer : Subsystem
   method update() -> void [internal]
   signal changed(AssetsChangedEvent)
   signal modifiedChanged(AssetModifiedEvent)
+type Asset.AssetSourceServer : Subsystem
 type Asset.AssetsChangedEvent
   constructor()
   property moved: bool

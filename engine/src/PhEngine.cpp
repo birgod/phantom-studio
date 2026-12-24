@@ -3,6 +3,7 @@
 #include "ai/PhAiServer.hpp"
 #include "ai/PhMcpServer.hpp"
 #include "asset/PhAssetServer.hpp"
+#include "asset/PhAssetSourceServer.hpp"
 #include "asset/preview/PhPreviewServer.hpp"
 #include "audio/device/PhAudioServer.hpp"
 #include "audio/plugin/PhAudioPluginServer.hpp"
@@ -236,6 +237,7 @@ bool PhEngine::initialize(const PhEngineConfig &config) {
   registerSubsystem(std::make_unique<PhAudioPluginServer>());
   registerSubsystem(std::make_unique<PhResourceServer>());
   registerSubsystem(std::make_unique<PhAssetServer>());
+  registerSubsystem(std::make_unique<PhAssetSourceServer>());
   registerSubsystem(std::make_unique<PhDropServer>());
   registerSubsystem(std::make_unique<PhPreviewServer>());
   registerSubsystem(std::make_unique<PhPrefabServer>());

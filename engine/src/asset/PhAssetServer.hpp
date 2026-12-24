@@ -136,6 +136,9 @@ public:
   // imported with. Keeps the asset's id so existing references survive.
   bool reimport(const std::string &assetPath);
 
+  // Say where an asset is from, and write that into its .asset.
+  bool setOrigin(const std::string &assetPath, const PhAssetOrigin &origin);
+
   // Create a blank .asset of the given type at assetPath.
   //
   // `sourceExtension` picks among the formats a type claims, for the ones that

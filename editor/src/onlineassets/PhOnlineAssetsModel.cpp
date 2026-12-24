@@ -1,0 +1,457 @@
+#include "onlineassets/PhOnlineAssetsModel.hpp"
+
+#include "PhEditor.hpp"
+#include "onlineassets/PhWorkLine.hpp"
+#include <PhEngine.hpp>
+#include <asset/PhAssetSourceServer.hpp>
+#include <core/PhLog.hpp>
+#include <os/PhFile.hpp>
+#include <PhProject.hpp>
+
+#include <QCoreApplication>
+#include <QDesktopServices>
+#include <QEvent>
+#include <QPointer>
+#include <QUrl>
+#include <QWidget>
+#include <algorithm>
+#include <optional>
+
+namespace {
+
+// How many pictures are fetched side by side.
+constexpr int kPictureLines = 4;
+
+PhAssetSourceServer *server() {
+  return PhEditor::engine().findSubsystem<PhAssetSourceServer>();
+}
+
+std::string projectRoot() {
+  const PhProject *project = PhEditor::engine().project();
+  return project ? project->root() : std::string();
+}
+
+// Runs on the GUI thread, and only while `self` is alive.
+template <typename F> void post(QPointer<PhOnlineAssetsModel> self, F f) {
+  QMetaObject::invokeMethod(
+      QCoreApplication::instance(),
+      [self = std::move(self), f = std::move(f)]() mutable {
+        if (self)
+          f(*self);
+      },
+      Qt::QueuedConnection);
+}
+
+QString kindName(PhOnlineAssetKind kind) {
+  switch (kind) {
+  case PhOnlineAssetKind::Model:
+    return QStringLiteral("Model");
+  case PhOnlineAssetKind::Material:
+    return QStringLiteral("Material");
+  case PhOnlineAssetKind::Environment:
+    return QStringLiteral("Environment");
+  }
+  return {};
+}
+
+std::optional<PhOnlineAssetKind> kindCalled(const QString &name) {
+  for (const auto kind : {PhOnlineAssetKind::Model, PhOnlineAssetKind::Material,
+                          PhOnlineAssetKind::Environment})
+    if (kindName(kind) == name)
+      return kind;
+  return std::nullopt;
+}
+
+QString fromText(const std::string &text) {
+  return QString::fromStdString(text);
+}
+
+} // namespace
+
+PhOnlineAssetsModel::PhOnlineAssetsModel(QObject *parent)
+    : QAbstractListModel(parent), _asking(std::make_unique<PhWorkLine>()),
+      _choosing(std::make_unique<PhWorkLine>()),
+      _downloading(std::make_unique<PhWorkLine>()) {
+  for (int i = 0; i < kPictureLines; ++i)
+    _picturing.push_back(std::make_unique<PhWorkLine>());
+  // Told on the main thread, which is this one: a project's plugins come and go
+  // with it.
+  if (auto *sources = server())
+    _connection =
+        sources->changed().connect([this](const auto &) { readSources(); });
+  readSources();
+}
+
+PhOnlineAssetsModel::~PhOnlineAssetsModel() {
+  if (auto *sources = server())
+    sources->changed().disconnect(_connection);
+}
+
+int PhOnlineAssetsModel::rowCount(const QModelIndex &parent) const {
+  return parent.isValid() ? 0 : static_cast<int>(_rows.size());
+}
+
+QVariant PhOnlineAssetsModel::data(const QModelIndex &index, int role) const {
+  if (!index.isValid() || index.row() >= rowCount())
+    return {};
+  const Row &row = _rows[static_cast<size_t>(index.row())];
+  switch (role) {
+  case IdRole:
+    return fromText(row.asset.id);
+  case Qt::DisplayRole:
+  case NameRole:
+    return fromText(row.asset.name);
+  case KindRole:
+    return kindName(row.asset.kind);
+  case PictureRole:
+    return row.picture;
+  default:
+    return {};
+  }
+}
+
+QHash<int, QByteArray> PhOnlineAssetsModel::roleNames() const {
+  return {{IdRole, "assetId"},
+          {NameRole, "name"},
+          {KindRole, "kind"},
+          {PictureRole, "picture"}};
+}
+
+bool PhOnlineAssetsModel::canFetchMore(const QModelIndex &parent) const {
+  return !parent.isValid() && _state == "ready" && rowCount() < _total;
+}
+
+void PhOnlineAssetsModel::fetchMore(const QModelIndex &parent) {
+  if (canFetchMore(parent))
+    ask(_rows.size());
+}
+
+void PhOnlineAssetsModel::readSources() {
+  QStringList names;
+  const auto all =
+      server() ? server()->sources() : std::vector<PhAssetSourceInfo>{};
+  for (const PhAssetSourceInfo &source : all)
+    names << fromText(source.name);
+  const QString before = _source;
+  _sources = names;
+  if (!names.contains(_source))
+    _source = names.value(0);
+  _credit.clear();
+  _website.clear();
+  _kinds.clear();
+  for (const PhAssetSourceInfo &source : all) {
+    if (fromText(source.name) != _source)
+      continue;
+    _credit = fromText(source.credit);
+    _website = fromText(source.website);
+    _kinds << QString();
+    for (const PhOnlineAssetKind kind : source.kinds)
+      _kinds << kindName(kind);
+  }
+  if (!_kinds.contains(_kind)) {
+    _kind.clear();
+    emit queryChanged();
+  }
+  emit sourcesChanged();
+  if (_source != before) {
+    choose({});
+    refresh();
+  }
+}
+
+void PhOnlineAssetsModel::setSource(const QString &source) {
+  if (source == _source || !_sources.contains(source))
+    return;
+  _source = source;
+  choose({});
+  readSources();
+  refresh();
+}
+
+void PhOnlineAssetsModel::setKind(const QString &kind) {
+  if (kind == _kind)
+    return;
+  _kind = kind;
+  emit queryChanged();
+  refresh();
+}
+
+void PhOnlineAssetsModel::setSearch(const QString &words) {
+  if (words == _search)
+    return;
+  _search = words;
+  emit queryChanged();
+  refresh();
+}
+
+void PhOnlineAssetsModel::follow(QWidget *widget) {
+  widget->installEventFilter(this);
+  if (widget->isVisible() && !_isUp) {
+    _isUp = true;
+    refresh();
+  }
+}
+
+bool PhOnlineAssetsModel::eventFilter(QObject *watched, QEvent *event) {
+  if (event->type() == QEvent::Show && !_isUp) {
+    _isUp = true;
+    refresh();
+  }
+  return QAbstractListModel::eventFilter(watched, event);
+}
+
+void PhOnlineAssetsModel::setState(const QString &state, const QString &error) {
+  _state = state;
+  _error = error;
+  emit stateChanged();
+}
+
+void PhOnlineAssetsModel::refresh() {
+  if (_source.isEmpty()) {
+    // The source went, and what it offered with it.
+    ++_question;
+    showPage({}, 0);
+    setState({});
+    return;
+  }
+  if (_isUp)
+    ask(0);
+}
+
+void PhOnlineAssetsModel::ask(size_t offset) {
+  const uint64_t question = ++_question;
+  PhOnlineAssetQuery query;
+  query.words = _search.toStdString();
+  query.kind = kindCalled(_kind);
+  query.offset = offset;
+  setState(QStringLiteral("searching"));
+  // Only the newest question matters.
+  _asking->addInstead([self = QPointer(this), sources = server(),
+                       source = _source.toStdString(), query,
+                       question](std::stop_token stop) {
+    std::string error;
+    PhOnlineAssetPage page = sources->search(source, query, stop, error);
+    if (stop.stop_requested())
+      return;
+    post(self, [page = std::move(page), offset = query.offset, question,
+                error](PhOnlineAssetsModel &model) mutable {
+      if (model._question != question)
+        return;
+      if (!error.empty()) {
+        model.setState(QStringLiteral("failed"), fromText(error));
+        return;
+      }
+      model.showPage(std::move(page), offset);
+      model.setState(QStringLiteral("ready"));
+    });
+  });
+}
+
+void PhOnlineAssetsModel::showPage(PhOnlineAssetPage page, size_t offset) {
+  if (offset == 0) {
+    // The pictures of what is no longer shown are not waited for.
+    for (const auto &line : _picturing)
+      line->clear();
+    beginResetModel();
+    _rows.clear();
+    for (PhOnlineAsset &asset : page.assets)
+      _rows.push_back({std::move(asset), {}});
+    endResetModel();
+  } else if (!page.assets.empty()) {
+    beginInsertRows({}, static_cast<int>(_rows.size()),
+                    static_cast<int>(_rows.size() + page.assets.size()) - 1);
+    for (PhOnlineAsset &asset : page.assets)
+      _rows.push_back({std::move(asset), {}});
+    endInsertRows();
+  }
+  // No more than there are, should a page come short.
+  _total = page.assets.empty() ? static_cast<int>(_rows.size())
+                               : static_cast<int>(page.total);
+
+  for (size_t i = offset; i < _rows.size(); ++i)
+    _picturing[i % _picturing.size()]->add(
+        [self = QPointer(this), sources = server(),
+         source = _source.toStdString(), asset = _rows[i].asset,
+         i](std::stop_token stop) {
+          const std::string file = sources->picture(source, asset, stop);
+          if (file.empty() || stop.stop_requested())
+            return;
+          post(self, [file, id = asset.id, i](PhOnlineAssetsModel &model) {
+            if (i >= model._rows.size() || model._rows[i].asset.id != id)
+              return;
+            model._rows[i].picture =
+                QUrl::fromLocalFile(fromText(file)).toString();
+            const QModelIndex at = model.index(static_cast<int>(i));
+            emit model.dataChanged(at, at, {PictureRole});
+          });
+        });
+}
+
+QVariantMap PhOnlineAssetsModel::chosen() const {
+  if (!_chosen)
+    return {};
+  QStringList authors;
+  for (const std::string &author : _chosen->origin.authors)
+    authors << fromText(author);
+  return {{"id", fromText(_chosen->id)},
+          {"name", fromText(_chosen->name)},
+          {"kind", kindName(_chosen->kind)},
+          {"authors", authors.join(QStringLiteral(", "))},
+          {"license", fromText(_chosen->origin.license)},
+          {"licenseUrl", fromText(_chosen->origin.licenseUrl)},
+          {"url", fromText(_chosen->origin.url)}};
+}
+
+QVariantList PhOnlineAssetsModel::variants() const {
+  QVariantList all;
+  for (const PhOnlineAssetVariant &variant : _variants)
+    all << QVariantMap{{"name", fromText(variant.name)},
+                       {"bytes", static_cast<double>(variant.size())}};
+  return all;
+}
+
+void PhOnlineAssetsModel::choose(const QString &id) {
+  const auto row = std::ranges::find(
+      _rows, id.toStdString(), [](const Row &each) { return each.asset.id; });
+  if (_chosen && row != _rows.end() && _chosen->id == row->asset.id &&
+      !_variants.empty())
+    return;
+  _chosen = row == _rows.end() ? nullptr
+                               : std::make_unique<PhOnlineAsset>(row->asset);
+  _variants.clear();
+  _variant = -1;
+  _fetchError.clear();
+  emit chosenChanged();
+  emit fetchingChanged();
+  if (!_chosen) {
+    _choosing->clear();
+    return;
+  }
+  _choosing->addInstead([self = QPointer(this), sources = server(),
+                         source = _source.toStdString(),
+                         asset = *_chosen](std::stop_token stop) {
+    std::string error;
+    auto found = sources->variants(source, asset, stop, error);
+    if (stop.stop_requested())
+      return;
+    post(self, [found = std::move(found), id = asset.id,
+                error](PhOnlineAssetsModel &model) mutable {
+      if (!model._chosen || model._chosen->id != id)
+        return;
+      if (error.empty())
+        return model.showVariants(std::move(found));
+      model._fetchError = fromText(error);
+      emit model.fetchingChanged();
+    });
+  });
+}
+
+void PhOnlineAssetsModel::showVariants(
+    std::vector<PhOnlineAssetVariant> variants) {
+  _variants = std::move(variants);
+  const auto same =
+      std::ranges::find(_variants, _size, &PhOnlineAssetVariant::name);
+  _variant = _variants.empty() ? -1
+             : same == _variants.end()
+                 ? 0
+                 : static_cast<int>(same - _variants.begin());
+  emit chosenChanged();
+}
+
+void PhOnlineAssetsModel::setVariant(int index) {
+  if (index == _variant || index < 0 ||
+      index >= static_cast<int>(_variants.size()))
+    return;
+  _variant = index;
+  _size = _variants[static_cast<size_t>(index)].name;
+  emit chosenChanged();
+}
+
+void PhOnlineAssetsModel::addToProject() {
+  auto *sources = server();
+  const std::string root = projectRoot();
+  if (!sources || !_chosen || _variant < 0 || !_fetching.isEmpty() ||
+      root.empty())
+    return;
+  const PhOnlineAsset asset = *_chosen;
+  const PhOnlineAssetVariant variant = _variants[static_cast<size_t>(_variant)];
+  if (const std::string there = sources->findBrought(asset, variant);
+      !there.empty()) {
+    emit added(fromText(PhFile::resolvePath(there)));
+    return;
+  }
+
+  const uint64_t fetch = ++_fetch;
+  _fetching = fromText(asset.name);
+  _progress = 0.0;
+  _fetchError.clear();
+  emit fetchingChanged();
+  _stopFetching = std::stop_source();
+  _downloading->add([self = QPointer(this), sources, root, fetch, asset,
+                     variant, source = _source.toStdString(),
+                     mine = _stopFetching.get_token()](std::stop_token stop) {
+    // Ended by the person, and by the editor closing.
+    std::stop_source either;
+    const auto ask = [&either] { either.request_stop(); };
+    const std::stop_callback byPerson(mine, ask);
+    const std::stop_callback byClosing(stop, ask);
+    std::string error;
+    int shown = -1;
+    const auto download = sources->download(
+        source, asset, variant, either.get_token(),
+        [&](int64_t received, int64_t total) {
+          const int percent =
+              total > 0 ? static_cast<int>(received * 100 / total) : 0;
+          if (percent == shown)
+            return;
+          shown = percent;
+          post(self, [fetch, percent](PhOnlineAssetsModel &model) {
+            if (model._fetch != fetch || model._fetching.isEmpty())
+              return;
+            model._progress = percent / 100.0;
+            emit model.fetchingChanged();
+          });
+        },
+        error);
+    if (stop.stop_requested())
+      return;
+    post(self, [download, error, root, fetch](PhOnlineAssetsModel &model) {
+      // Cancelled, and said so already.
+      if (model._fetch != fetch || model._fetching.isEmpty())
+        return;
+      if (!download)
+        return model.endFetching(fromText(error));
+      // It was for the project that was open.
+      if (projectRoot() != root)
+        return model.endFetching({});
+      std::string why;
+      const std::string path = server()->bring(*download, why);
+      model.endFetching(fromText(why));
+      if (!path.empty())
+        emit model.added(fromText(PhFile::resolvePath(path)));
+    });
+  });
+}
+
+void PhOnlineAssetsModel::cancelFetching() {
+  if (_fetching.isEmpty())
+    return;
+  endFetching({});
+  _stopFetching.request_stop();
+}
+
+void PhOnlineAssetsModel::endFetching(const QString &error) {
+  if (!error.isEmpty())
+    PH_LOG_ERROR("{}: {}", _fetching.toStdString(), error.toStdString());
+  _fetching.clear();
+  _progress = 0.0;
+  _fetchError = error;
+  emit fetchingChanged();
+}
+
+void PhOnlineAssetsModel::openLink(const QString &url) {
+  const QUrl link(url);
+  // What a site said: a web page, and nothing else this machine would open.
+  if (link.scheme() == QStringLiteral("https"))
+    QDesktopServices::openUrl(link);
+}

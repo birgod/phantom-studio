@@ -771,6 +771,7 @@ PhImportResult PhAssetServer::runImport(const PhImportContext &context) {
       imported.asset.overrides = existing->second->overrides;
       imported.asset.subresourceOverrides =
           existing->second->subresourceOverrides;
+      imported.asset.origin = existing->second->origin;
     }
   }
 
@@ -835,6 +836,7 @@ bool PhAssetServer::reimport(const std::string &assetPath) {
       imported.asset.id = previous.id;
       imported.asset.overrides = previous.overrides;
       imported.asset.subresourceOverrides = previous.subresourceOverrides;
+      imported.asset.origin = previous.origin;
     }
     imported.asset.importer = importer->name();
     imported.asset.importOptions = previous.importOptions;
@@ -842,6 +844,17 @@ bool PhAssetServer::reimport(const std::string &assetPath) {
       loadAsset(imported.assetPath);
   }
   return true;
+}
+
+bool PhAssetServer::setOrigin(const std::string &assetPath,
+                              const PhAssetOrigin &origin) {
+  if (refuseReadOnly(assetPath, "say where it is from for"))
+    return false;
+  const auto known = _byPath.find(canonicalPath(assetPath));
+  if (known == _byPath.end())
+    return false;
+  known->second.origin = origin;
+  return known->second.save(known->first);
 }
 
 bool PhAssetServer::createAsset(const std::string &typeName,

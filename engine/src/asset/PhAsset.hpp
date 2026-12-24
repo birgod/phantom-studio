@@ -5,6 +5,7 @@
 
 #include <string>
 #include <string_view>
+#include <vector>
 
 // How an asset's data file relates to the project.
 //
@@ -15,6 +16,22 @@
 //   Internal  - the asset is authored in-project; its data is a sibling .res
 //               (resource instance) or .scene written by the engine.
 enum class PhAssetMode { Copy, Reference, Internal };
+
+// Where an asset was got from: the site, its author and the licence it is
+// under there. Goes with the asset wherever it is copied to, for whoever has to
+// credit it, or to know what may be done with it.
+struct PH_API PhAssetOrigin {
+  std::string provider; // the site: "Poly Haven"
+  std::string id;       // what the site calls it
+  std::string variant;  // which of what it offers: "2k"
+  std::string url;      // its page
+  std::vector<std::string> authors;
+  std::string license; // an SPDX id where there is one: "CC0-1.0"
+  std::string licenseUrl;
+
+  bool isEmpty() const { return provider.empty() && url.empty(); }
+  bool operator==(const PhAssetOrigin &) const = default;
+};
 
 struct PH_API PhAsset {
   std::string id;
@@ -33,6 +50,8 @@ struct PH_API PhAsset {
   // assets, whose data file already holds everything.
   PhArchive overrides;
   PhArchive subresourceOverrides;
+  // Empty for one that is not from a site (PhAssetSourceServer).
+  PhAssetOrigin origin;
 
   bool isValid() const { return !id.empty() && !source.empty(); }
   // True when the data file lives in the project and dies with the asset.

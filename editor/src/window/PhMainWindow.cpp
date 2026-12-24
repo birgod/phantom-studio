@@ -16,6 +16,7 @@
 #include "log/PhLogPrompt.hpp"
 #include "log/PhQtLogSink.hpp"
 #include "network/PhNetworkServer.hpp"
+#include "onlineassets/PhOnlineAssetsModel.hpp"
 #include "outliner/PhOutlinerModel.hpp"
 #include "output/PhMovieRenderDialog.hpp"
 #include "packages/PhPackagesModel.hpp"
@@ -324,6 +325,8 @@ QString panelIconName(const QString &key) {
     return "package";
   if (key == "parts")
     return "puzzle";
+  if (key == "onlineAssets")
+    return "globe";
   return {};
 }
 
@@ -974,6 +977,18 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
   connect(_outlinerModel, &PhOutlinerModel::partOffered, this,
           [this, partsModel](const QString &prefab, const QString &name) {
             partsModel->save(prefab, name, this);
+          });
+  auto *onlineAssetsModel = new PhOnlineAssetsModel(this);
+  DockPanel *onlineAssetsPanel =
+      createPanel(QStringLiteral("onlineAssets"), tr("Online Assets"),
+                  "qrc:/src/onlineassets/OnlineAssetsPanel.qml",
+                  {{"onlineAssetsModel", onlineAssetsModel}},
+                  besidePanel(kLogPanel, DockArea::Center));
+  onlineAssetsModel->follow(onlineAssetsPanel->widget());
+  connect(onlineAssetsModel, &PhOnlineAssetsModel::added, _assetModel,
+          [this](QString path) {
+            _assetModel->refresh();
+            _assetModel->selectByPath(path);
           });
   createPanel(QStringLiteral("sceneFlow"), tr("Scene Flow"),
               "qrc:/src/sceneflow/SceneFlowPanel.qml",

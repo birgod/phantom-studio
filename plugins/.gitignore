@@ -94,6 +94,8 @@
 !PhantomMujoco/**
 !PhantomNDI/
 !PhantomNDI/**
+!PhantomOnlineAssets/
+!PhantomOnlineAssets/**
 !PhantomOllama/
 !PhantomOllama/**
 !PhantomONNXRuntime/

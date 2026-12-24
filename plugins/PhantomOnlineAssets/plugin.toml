@@ -1,0 +1,16 @@
+[plugin]
+id = "OnlineAssets"
+name = "Online Assets"
+version = "0.1.0"
+module = "OnlineAssets"
+api = "1"
+author = "birgod.com and Phantom Studio contributors"
+description = "Free models, materials and environments from Poly Haven, found and added to the project in the Online Assets panel."
+category = "Data"
+
+[build]
+ci = "pr"
+
+# What it brings is the project's own; an export needs nothing of this.
+[export]
+ship = false

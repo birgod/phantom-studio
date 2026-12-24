@@ -14,6 +14,8 @@ namespace {
 // to the reflected fields rather than through them.
 constexpr const char *kOverrides = "overrides";
 constexpr const char *kSubresourceOverrides = "subresourceOverrides";
+// Written only where there is one: most assets have none.
+constexpr const char *kOrigin = "origin";
 
 bool hasMembers(const PhArchive &node) {
   return node.isObject() && node.size() > 0;
@@ -32,6 +34,9 @@ PhAsset PhAsset::load(const std::string &assetPath) {
     asset.overrides = *overrides;
   if (const PhArchive *overrides = node->find(kSubresourceOverrides))
     asset.subresourceOverrides = *overrides;
+  if (const PhArchive *origin = node->find(kOrigin))
+    PhReflectionArchive::load(
+        &asset.origin, PhTypeRegistry::getType<PhAssetOrigin>(), *origin);
   return asset;
 }
 
@@ -42,6 +47,10 @@ bool PhAsset::save(const std::string &assetPath) const {
     node[kOverrides] = overrides;
   if (hasMembers(subresourceOverrides))
     node[kSubresourceOverrides] = subresourceOverrides;
+  if (!origin.isEmpty())
+    node[kOrigin] =
+        PhReflectionArchive::save(const_cast<PhAssetOrigin *>(&origin),
+                                  PhTypeRegistry::getType<PhAssetOrigin>());
   return PhArchiveFile::write(assetPath, node, PhArchive::Format::TOML);
 }
 
@@ -77,6 +86,17 @@ PH_REGISTRATION {
       .value("Copy", PhAssetMode::Copy)
       .value("Reference", PhAssetMode::Reference)
       .value("Internal", PhAssetMode::Internal);
+
+  PhType<PhAssetOrigin>("AssetOrigin")
+      .module("Asset")
+      .constructor<>()
+      .property("provider", &PhAssetOrigin::provider)
+      .property("id", &PhAssetOrigin::id)
+      .property("variant", &PhAssetOrigin::variant)
+      .property("url", &PhAssetOrigin::url)
+      .property("authors", &PhAssetOrigin::authors)
+      .property("license", &PhAssetOrigin::license)
+      .property("licenseUrl", &PhAssetOrigin::licenseUrl);
 
   PhType<PhAsset>("Asset")
       .module("Asset")

@@ -1,0 +1,518 @@
+#include "asset/PhAssetSourceServer.hpp"
+
+#include "PhEngine.hpp"
+#include "asset/PhAssetServer.hpp"
+#include "asset/PhAssetTypeDesc.hpp"
+#include "core/PhString.hpp"
+#include "network/PhIpAddress.hpp"
+#include "network/PhTls.hpp"
+#include "network/PhWebhookSignature.hpp"
+#include "os/PhFile.hpp"
+#include "os/PhFilePath.hpp"
+#include "reflection/PhReflection.hpp"
+#include "resource/3d/PhPbrMaterial3dResource.hpp"
+#include "resource/texture/PhTextureResource.hpp"
+
+#include <algorithm>
+#include <atomic>
+#include <condition_variable>
+#include <filesystem>
+#include <format>
+#include <fstream>
+#include <mutex>
+#include <random>
+#include <set>
+
+#include <psa/crypto.h>
+
+namespace fs = std::filesystem;
+
+namespace {
+
+constexpr const char *kMaterialType = "PbrMaterial3dResource";
+constexpr const char *kPlace = "assets://Online Assets";
+constexpr int64_t kMostPicture = 8ll * 1024 * 1024;
+// For a file whose size the site does not say.
+constexpr int64_t kMostFile = 4ll * 1024 * 1024 * 1024;
+
+std::string textOf(const fs::path &path) { return PhFilePath::toUtf8(path); }
+
+fs::path cacheFolder() { return PhFilePath::cacheRoot() / "online-assets"; }
+
+// What a folder or a file may be called on every system.
+std::string fileName(const std::string &name) {
+  std::string out;
+  for (const char c : PhString::trim(name))
+    out += std::string_view("<>:\"/\\|?*").find(c) != std::string_view::npos ||
+                   static_cast<unsigned char>(c) < 32
+               ? '_'
+               : c;
+  while (!out.empty() && (out.back() == '.' || out.back() == ' '))
+    out.pop_back();
+  return out.empty() ? "Asset" : out;
+}
+
+// Whether a path a site gave stays in the folder it is for.
+bool staysInside(const std::string &path) {
+  if (path.empty() || path.find_first_of(":\\") != std::string::npos ||
+      path.front() == '/' || path.back() == '/')
+    return false;
+  return std::ranges::none_of(
+      PhString::split(path, '/', true), [](std::string_view part) {
+        return part.empty() || part == "." || part == "..";
+      });
+}
+
+// Over a connection nobody on the way can change; to this machine there is no
+// way.
+bool isTrusted(const std::string &url) {
+  const std::string base = PhString::toLower(phSplitUrl(url).first);
+  if (base.starts_with("https://"))
+    return true;
+  constexpr std::string_view plain = "http://";
+  if (!base.starts_with(plain))
+    return false;
+  const std::string host = base.substr(plain.size());
+  return PhIpAddress::isLoopbackHost(host.substr(0, host.rfind(':')));
+}
+
+// Fetches `url` into `target`. Whatever fails, nothing is left there.
+bool fetch(const std::string &url, const PhHttpClient::Headers &headers,
+           const fs::path &target, int64_t size, int64_t most,
+           const std::string &md5, std::stop_token stop,
+           const std::function<void(int64_t)> &progress, std::string &error) {
+  if (!isTrusted(url)) {
+    error = std::format("{} is not an https address", url);
+    return false;
+  }
+  if (!phTlsInitialize()) {
+    error = "the cryptography library did not start";
+    return false;
+  }
+  std::error_code failed;
+  fs::create_directories(target.parent_path(), failed);
+  std::ofstream out(target, std::ios::binary | std::ios::trunc);
+  if (!out) {
+    error = std::format("cannot write {}", textOf(target));
+    return false;
+  }
+
+  psa_hash_operation_t hash = PSA_HASH_OPERATION_INIT;
+  psa_hash_setup(&hash, PSA_ALG_MD5);
+  const auto [base, path] = phSplitUrl(url);
+  PhHttpClient client(base);
+  client.setConnectionTimeout(15);
+  client.setReadTimeout(60);
+  client.setRetryPolicy({.retries = 2});
+  client.setStopToken(std::move(stop));
+  int64_t received = 0;
+  bool isTooLong = false;
+  const int status = client.getStream(
+      path,
+      [&](const char *data, size_t length) {
+        received += static_cast<int64_t>(length);
+        isTooLong = received > (size > 0 ? size : most);
+        if (isTooLong)
+          return false;
+        out.write(data, static_cast<std::streamsize>(length));
+        psa_hash_update(&hash, reinterpret_cast<const uint8_t *>(data), length);
+        if (progress)
+          progress(received);
+        return static_cast<bool>(out);
+      },
+      headers);
+  out.close();
+  uint8_t digest[PSA_HASH_MAX_SIZE] = {};
+  size_t digestSize = 0;
+  psa_hash_finish(&hash, digest, sizeof(digest), &digestSize);
+
+  if (client.cancelled())
+    error = "stopped";
+  else if (isTooLong || (size > 0 && status == 200 && received != size))
+    error = std::format("{} is not as long as it should be", url);
+  else if (!out)
+    error = std::format("cannot write {}", textOf(target));
+  else if (status < 200 || status >= 300)
+    error = status == 0 ? std::format("cannot reach {}", base)
+                        : std::format("{} answered {}", url, status);
+  else if (!md5.empty() &&
+           !PhString::equalsIgnoreCase(
+               phHexEncode(
+                   {reinterpret_cast<const char *>(digest), digestSize}),
+               md5))
+    error = std::format("{} is not the file it should be (MD5)", url);
+  else
+    return true;
+  fs::remove(target, failed);
+  return false;
+}
+
+struct Entry {
+  std::shared_ptr<PhAssetSource> source;
+  // Asked when the source goes.
+  std::stop_source going;
+  int users = 0;
+};
+
+} // namespace
+
+struct PhAssetSourceServer::Impl {
+  mutable std::mutex mutex;
+  std::condition_variable left;
+  std::map<std::string, std::shared_ptr<Entry>> entries;
+  PhSignal<PhAssetSourcesChangedEvent> changed;
+
+  // A source in use: it does not go while there is one, and what runs in it is
+  // stopped by the caller's token and by its going.
+  class Use {
+  public:
+    Use(Impl &impl, const std::string &name, const std::stop_token &stop)
+        : _impl(impl) {
+      {
+        std::lock_guard lock(impl.mutex);
+        const auto found = impl.entries.find(name);
+        if (found == impl.entries.end())
+          return;
+        _entry = found->second;
+        ++_entry->users;
+      }
+      _onStop.emplace(stop, Ask{&_stop});
+      _onGoing.emplace(_entry->going.get_token(), Ask{&_stop});
+    }
+    ~Use() {
+      if (!_entry)
+        return;
+      _onStop.reset();
+      _onGoing.reset();
+      // Told under the lock: once it is let go, the server may be gone too.
+      std::lock_guard lock(_impl.mutex);
+      --_entry->users;
+      _impl.left.notify_all();
+    }
+    Use(const Use &) = delete;
+    Use &operator=(const Use &) = delete;
+
+    explicit operator bool() const { return _entry != nullptr; }
+    PhAssetSource *operator->() const { return _entry->source.get(); }
+    std::stop_token stop() const { return _stop.get_token(); }
+
+  private:
+    struct Ask {
+      std::stop_source *stop;
+      void operator()() const { stop->request_stop(); }
+    };
+    Impl &_impl;
+    std::shared_ptr<Entry> _entry;
+    std::stop_source _stop;
+    std::optional<std::stop_callback<Ask>> _onStop;
+    std::optional<std::stop_callback<Ask>> _onGoing;
+  };
+
+  static std::string gone(const std::string &name) {
+    return std::format("{} is not here: its plugin may be turned off", name);
+  }
+};
+
+PhOnlineAssetDownload::PhOnlineAssetDownload(PhOnlineAsset asset,
+                                             PhOnlineAssetVariant variant,
+                                             std::string folder)
+    : _asset(std::move(asset)), _variant(std::move(variant)),
+      _folder(std::move(folder)) {}
+
+PhOnlineAssetDownload::~PhOnlineAssetDownload() {
+  // The folder is alone in one made for it.
+  std::error_code ignored;
+  fs::remove_all(PhFilePath::fromUtf8(_folder).parent_path(), ignored);
+}
+
+PhAssetSourceServer::PhAssetSourceServer() : _impl(std::make_unique<Impl>()) {}
+
+PhAssetSourceServer::~PhAssetSourceServer() { finalize(); }
+
+void PhAssetSourceServer::finalize() {
+  for (const PhAssetSourceInfo &source : sources())
+    removeSource(source.name);
+}
+
+void PhAssetSourceServer::addSource(std::shared_ptr<PhAssetSource> source) {
+  if (!source)
+    return;
+  const std::string name = source->name();
+  removeSource(name);
+  {
+    std::lock_guard lock(_impl->mutex);
+    auto entry = std::make_shared<Entry>();
+    entry->source = std::move(source);
+    _impl->entries[name] = std::move(entry);
+  }
+  _impl->changed.notify({name});
+}
+
+void PhAssetSourceServer::removeSource(const std::string &name) {
+  std::shared_ptr<Entry> entry;
+  {
+    std::lock_guard lock(_impl->mutex);
+    const auto found = _impl->entries.find(name);
+    if (found == _impl->entries.end())
+      return;
+    entry = found->second;
+    _impl->entries.erase(found);
+  }
+  entry->going.request_stop();
+  {
+    std::unique_lock lock(_impl->mutex);
+    _impl->left.wait(lock, [&] { return entry->users == 0; });
+  }
+  // Its code goes with its plugin; a Use that is just ending still holds the
+  // entry, so the source is let go here.
+  entry->source.reset();
+  _impl->changed.notify({name});
+}
+
+std::vector<PhAssetSourceInfo> PhAssetSourceServer::sources() const {
+  std::lock_guard lock(_impl->mutex);
+  std::vector<PhAssetSourceInfo> all;
+  for (const auto &[name, entry] : _impl->entries)
+    all.push_back({name, entry->source->website(), entry->source->credit(),
+                   entry->source->kinds()});
+  return all;
+}
+
+PhSignal<PhAssetSourcesChangedEvent> &PhAssetSourceServer::changed() {
+  return _impl->changed;
+}
+
+PhOnlineAssetPage PhAssetSourceServer::search(const std::string &source,
+                                              const PhOnlineAssetQuery &query,
+                                              std::stop_token stop,
+                                              std::string &error) {
+  error.clear();
+  const Impl::Use use(*_impl, source, stop);
+  if (!use) {
+    error = Impl::gone(source);
+    return {};
+  }
+  PhOnlineAssetPage page;
+  return use->search(query, use.stop(), page, error) ? page
+                                                     : PhOnlineAssetPage{};
+}
+
+std::vector<PhOnlineAssetVariant>
+PhAssetSourceServer::variants(const std::string &source,
+                              const PhOnlineAsset &asset, std::stop_token stop,
+                              std::string &error) {
+  error.clear();
+  const Impl::Use use(*_impl, source, stop);
+  if (!use) {
+    error = Impl::gone(source);
+    return {};
+  }
+  std::vector<PhOnlineAssetVariant> found;
+  if (!use->variants(asset, use.stop(), found, error))
+    return {};
+  return found;
+}
+
+std::string PhAssetSourceServer::picture(const std::string &source,
+                                         const PhOnlineAsset &asset,
+                                         std::stop_token stop) {
+  if (asset.picture.empty())
+    return {};
+  const Impl::Use use(*_impl, source, stop);
+  if (!use)
+    return {};
+  const std::string key = phHexEncode(phSha256(asset.picture)).substr(0, 32);
+  const fs::path file = cacheFolder() / "pictures" / key;
+  std::error_code failed;
+  if (fs::is_regular_file(file, failed))
+    return textOf(file);
+  // Under a name of its own until it is whole: another may be fetching it too.
+  static std::atomic<uint64_t> next{0};
+  const fs::path part =
+      cacheFolder() / "pictures" /
+      std::format("{}.{}-{}.part", key, std::random_device{}(), ++next);
+  std::string error;
+  if (!fetch(asset.picture, use->headers(), part, 0, kMostPicture, {},
+             use.stop(), {}, error))
+    return {};
+  fs::rename(part, file, failed);
+  if (failed)
+    fs::remove(part, failed);
+  return fs::is_regular_file(file, failed) ? textOf(file) : std::string();
+}
+
+std::shared_ptr<const PhOnlineAssetDownload> PhAssetSourceServer::download(
+    const std::string &source, const PhOnlineAsset &asset,
+    const PhOnlineAssetVariant &variant, std::stop_token stop,
+    const Progress &progress, std::string &error) {
+  error.clear();
+  const Impl::Use use(*_impl, source, stop);
+  if (!use) {
+    error = Impl::gone(source);
+    return nullptr;
+  }
+  std::set<std::string> paths;
+  for (const PhOnlineAssetFile &file : variant.files)
+    if (!staysInside(file.path) ||
+        !paths.insert(PhString::toLower(file.path)).second) {
+      error = std::format("{} names a file that cannot be written: {}", source,
+                          file.path);
+      return nullptr;
+    }
+  if (paths.empty()) {
+    error = std::format("{} has no files for {}", source, asset.name);
+    return nullptr;
+  }
+
+  static std::atomic<uint64_t> next{0};
+  const fs::path folder = cacheFolder() / "downloads" /
+                          std::format("{}-{}", std::random_device{}(), ++next) /
+                          PhFilePath::fromUtf8(fileName(asset.name));
+  // Made first: whatever happens next, it takes its files along.
+  auto download = std::make_shared<const PhOnlineAssetDownload>(asset, variant,
+                                                                textOf(folder));
+  const int64_t total = variant.size();
+  int64_t before = 0;
+  for (const PhOnlineAssetFile &file : variant.files) {
+    int64_t length = 0;
+    if (!fetch(
+            file.url, use->headers(), folder / PhFilePath::fromUtf8(file.path),
+            file.size, kMostFile, file.md5, use.stop(),
+            [&](int64_t received) {
+              length = received;
+              if (progress)
+                progress(before + received, total);
+            },
+            error))
+      return nullptr;
+    before += length;
+  }
+  return download;
+}
+
+std::string PhAssetSourceServer::bring(const PhOnlineAssetDownload &download,
+                                       std::string &error) {
+  error.clear();
+  auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>();
+  if (!assets || !PhEngine::instance().project()) {
+    error = "No project is open.";
+    return {};
+  }
+  const PhOnlineAsset &asset = download.asset();
+  const PhOnlineAssetVariant &variant = download.variant();
+  const bool isMaterial = asset.kind == PhOnlineAssetKind::Material;
+  const fs::path from = PhFilePath::fromUtf8(download.folder());
+  // It says whether it made one, not whether there is one.
+  PhFile::makePath(kPlace);
+  std::error_code failed;
+  if (!fs::is_directory(PhFilePath::resolve(kPlace), failed)) {
+    error = std::format("{} cannot be written.", kPlace);
+    return {};
+  }
+
+  // One file needs no folder.
+  const bool isAlone = !isMaterial && variant.files.size() == 1;
+  const PhImportResult result = assets->importBeside(
+      isAlone ? textOf(from / PhFilePath::fromUtf8(variant.files[0].path))
+              : download.folder(),
+      kPlace);
+  if (!result.succeeded) {
+    error = std::format("{} could not be imported.", asset.name);
+    return {};
+  }
+  PhAssetOrigin origin = asset.origin;
+  origin.variant = variant.name;
+  for (const PhImportedAsset &imported : result.assets)
+    assets->setOrigin(imported.assetPath, origin);
+  if (isAlone)
+    return result.path;
+
+  // The asset made of one of the files.
+  const fs::path folder = PhFilePath::resolve(result.path);
+  const auto assetOf = [&](const std::string &path) -> std::string {
+    const fs::path file = folder / PhFilePath::fromUtf8(path);
+    for (const PhImportedAsset &imported : result.assets)
+      if (std::error_code none; fs::equivalent(
+              PhFilePath::resolve(imported.asset.source), file, none))
+        return imported.assetPath;
+    return {};
+  };
+  if (!isMaterial) {
+    const std::string main = assetOf(variant.main);
+    if (main.empty())
+      error = std::format("{} has nothing in it that can be used.", asset.name);
+    return main;
+  }
+
+  const std::string name = assets->uniqueNewAssetName(
+      kMaterialType, textOf(folder), fileName(asset.name));
+  const std::string path =
+      textOf(folder / PhFilePath::fromUtf8(name + ".asset"));
+  const auto material =
+      assets->createAsset(kMaterialType, path)
+          ? std::dynamic_pointer_cast<PhPbrMaterial3dResource>(
+                assets->openAsset(path))
+          : nullptr;
+  if (!material) {
+    error = std::format("No material could be made of {}.", asset.name);
+    return {};
+  }
+  for (const auto &[map, file] : variant.maps) {
+    const std::string picture = assetOf(file);
+    const auto texture = picture.empty()
+                             ? nullptr
+                             : std::dynamic_pointer_cast<PhTextureResource>(
+                                   assets->openAsset(picture));
+    if (!texture)
+      continue;
+    switch (map) {
+    case PhOnlineAssetMap::BaseColor:
+      material->setBaseColorMap(texture);
+      break;
+    case PhOnlineAssetMap::Normal:
+      material->setNormalMap(texture);
+      break;
+    case PhOnlineAssetMap::MetalnessRoughness:
+      // They scale what the map says.
+      material->setBaseMetalness(1.0f);
+      material->setSpecularRoughness(1.0f);
+      material->setMetalnessRoughnessMap(texture);
+      break;
+    case PhOnlineAssetMap::Occlusion:
+      material->setGeometryOcclusionMap(texture);
+      break;
+    case PhOnlineAssetMap::Emission:
+      material->setEmissionColorMap(texture);
+      material->setEmissionLuminance(1.0f);
+      break;
+    }
+  }
+  if (!assets->saveInstanceAsset(path) || !assets->setOrigin(path, origin)) {
+    error = std::format("{} cannot be written.", path);
+    return {};
+  }
+  return path;
+}
+
+std::string
+PhAssetSourceServer::findBrought(const PhOnlineAsset &asset,
+                                 const PhOnlineAssetVariant &variant) const {
+  const auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>();
+  if (!assets)
+    return {};
+  const std::string type = asset.kind == PhOnlineAssetKind::Material
+                               ? kMaterialType
+                               : PhAssetTypes::typeForFile(variant.main);
+  for (const PhAsset *known : assets->allAssets())
+    if (known->origin.provider == asset.origin.provider &&
+        known->origin.id == asset.origin.id &&
+        known->origin.variant == variant.name && known->typeName == type)
+      return assets->pathForId(known->id);
+  return {};
+}
+
+PH_REGISTRATION {
+  PhType<PhAssetSourceServer>("AssetSourceServer")
+      .module("Asset")
+      .base<PhSubsystem>();
+}

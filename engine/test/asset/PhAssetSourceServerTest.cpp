@@ -1,0 +1,355 @@
+// From an asset site into a project, with a site made up here.
+
+#include "asset/PhAssetSourceServer.hpp"
+
+#include "PhEngine.hpp"
+#include "asset/PhAssetServer.hpp"
+#include "codec/PhCodecs.hpp"
+#include "core/PhImage.hpp"
+#include "network/PhEndpoint.hpp"
+#include "network/PhHttpServer.hpp"
+#include "os/PhFilePath.hpp"
+#include "resource/3d/PhPbrMaterial3dResource.hpp"
+#include "resource/texture/PhTextureResource.hpp"
+#include "PhProject.hpp"
+
+#include <atomic>
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <memory>
+#include <string>
+#include <thread>
+
+#include <gtest/gtest.h>
+
+namespace fs = std::filesystem;
+
+namespace {
+
+constexpr const char *kHello = "5d41402abc4b2a76b9719d911017c592"; // MD5
+
+class Site : public PhAssetSource {
+public:
+  std::string name() const override { return "Site"; }
+  std::string website() const override { return "https://example.com"; }
+  std::vector<PhOnlineAssetKind> kinds() const override {
+    return {PhOnlineAssetKind::Model};
+  }
+  PhHttpClient::Headers headers() const override {
+    return {{"User-Agent", "Test"}};
+  }
+  bool search(const PhOnlineAssetQuery &, std::stop_token stop,
+              PhOnlineAssetPage &page, std::string &error) override {
+    isSearching = true;
+    while (waits && !stop.stop_requested())
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    if (stop.stop_requested()) {
+      error = "stopped";
+      return false;
+    }
+    page.total = 1;
+    page.assets.resize(1);
+    return true;
+  }
+  bool variants(const PhOnlineAsset &, std::stop_token,
+                std::vector<PhOnlineAssetVariant> &, std::string &) override {
+    return true;
+  }
+
+  std::atomic<bool> waits{false};
+  std::atomic<bool> isSearching{false};
+};
+
+class PhAssetSourceServerTest : public ::testing::Test {
+protected:
+  static void SetUpTestSuite() {
+    PhEngineConfig config;
+    config.gpu = PhEngineGpu::Off;
+    ASSERT_TRUE(PhEngine::instance().initialize(config));
+  }
+  static void TearDownTestSuite() { PhEngine::instance().finalize(); }
+
+  void SetUp() override {
+    top = fs::temp_directory_path() /
+          (std::string("PhAssetSourceServerTest_") +
+           ::testing::UnitTest::GetInstance()->current_test_info()->name());
+    fs::remove_all(top);
+    fs::create_directories(top / "project" / "assets");
+    ASSERT_TRUE(PhProject::create(text(top / "project"), "Show"));
+    ASSERT_NE(PhEngine::instance().openProject(text(top / "project")), nullptr);
+
+    web.get("/.+", [this](const PhHttpServer::Request &request,
+                          PhHttpServer::Reply &reply) {
+      ++asked;
+      agent = request.header("User-Agent");
+      std::ifstream in(top / "web" / request.path.substr(1), std::ios::binary);
+      if (!in)
+        return reply.set(404, "");
+      reply.set(200, std::string(std::istreambuf_iterator<char>(in), {}),
+                "application/octet-stream");
+    });
+    ASSERT_TRUE(web.start(PhEndpoint(PhIpAddress::loopback(), 0)));
+    fs::create_directories(top / "web");
+    site = std::make_shared<Site>();
+    server().addSource(site);
+  }
+  void TearDown() override {
+    server().removeSource("Site");
+    web.stop();
+    PhEngine::instance().closeProject();
+    fs::remove_all(top);
+  }
+
+  static PhAssetSourceServer &server() {
+    return PhEngine::instance().getSubsystem<PhAssetSourceServer>();
+  }
+  static PhAssetServer &assets() {
+    return PhEngine::instance().getSubsystem<PhAssetServer>();
+  }
+  static std::string text(const fs::path &path) {
+    return PhFilePath::toUtf8(path);
+  }
+  static size_t downloadsLeft() {
+    std::error_code none;
+    const fs::path folder =
+        PhFilePath::cacheRoot() / "online-assets" / "downloads";
+    return static_cast<size_t>(std::distance(
+        fs::directory_iterator(folder, none), fs::directory_iterator()));
+  }
+
+  // Has the site offer a file of this content.
+  PhOnlineAssetFile offer(const std::string &path, const std::string &content) {
+    std::ofstream(top / "web" / fs::path(path).filename(), std::ios::binary)
+        << content;
+    return {path, url(fs::path(path).filename().string()),
+            static_cast<int64_t>(content.size()), ""};
+  }
+  PhOnlineAssetFile offerPicture(const std::string &path, const char *type) {
+    const auto image = PhImage::createSolid(4, 4, PhColor(1.0f, 0.0f, 0.0f));
+    const fs::path file = top / "web" / fs::path(path).filename();
+    EXPECT_TRUE(PhWriteImage(text(file), *image)) << type;
+    return {path, url(file.filename().string()),
+            static_cast<int64_t>(fs::file_size(file)), ""};
+  }
+  std::string url(const std::string &name) {
+    return "http://127.0.0.1:" + std::to_string(web.port()) + "/" + name;
+  }
+  static PhOnlineAsset asset(PhOnlineAssetKind kind, const std::string &name) {
+    PhOnlineAsset made;
+    made.id = "the_id";
+    made.name = name;
+    made.kind = kind;
+    made.origin = {"Site",       "the_id",  "", "https://example.com/the_id",
+                   {"A. Maker"}, "CC0-1.0", ""};
+    return made;
+  }
+  std::string add(const PhOnlineAsset &what,
+                  const PhOnlineAssetVariant &variant) {
+    std::string error;
+    const auto download =
+        server().download("Site", what, variant, {}, {}, error);
+    EXPECT_NE(download, nullptr) << error;
+    if (!download)
+      return {};
+    const std::string path = server().bring(*download, error);
+    EXPECT_EQ(error, "");
+    return path;
+  }
+
+  fs::path top;
+  PhHttpServer web;
+  std::atomic<int> asked{0};
+  std::string agent;
+  std::shared_ptr<Site> site;
+};
+
+TEST_F(PhAssetSourceServerTest, AnEnvironmentIsOneFileThatSaysWhereItIsFrom) {
+  const auto what = asset(PhOnlineAssetKind::Environment, "Sky");
+  const PhOnlineAssetVariant variant{
+      "1k", {offerPicture("sky_1k.png", "png")}, "sky_1k.png", {}};
+  EXPECT_EQ(server().findBrought(what, variant), "");
+  const std::string path = add(what, variant);
+  EXPECT_EQ(PhFilePath::shorten(path), "assets://Online Assets/sky_1k.asset");
+  EXPECT_EQ(agent, "Test");
+
+  // From its file, as the next run of the editor has it.
+  const PhAsset saved = PhAsset::load(path);
+  PhAssetOrigin origin = what.origin;
+  origin.variant = "1k";
+  EXPECT_EQ(saved.origin, origin);
+  EXPECT_EQ(PhFilePath::shorten(server().findBrought(what, variant)),
+            PhFilePath::shorten(path));
+  PhOnlineAssetVariant other = variant;
+  other.name = "2k";
+  EXPECT_EQ(server().findBrought(what, other), "");
+
+  // It is still from there read again, and as a copy.
+  ASSERT_TRUE(assets().reimport(path));
+  EXPECT_EQ(PhAsset::load(path).origin, origin);
+  const std::string copy = assets().copy(path, "assets://");
+  EXPECT_EQ(PhAsset::load(copy).origin, origin);
+  EXPECT_EQ(downloadsLeft(), 0u);
+}
+
+TEST_F(PhAssetSourceServerTest, AModelBringsTheFilesItNames) {
+  const std::string gltf = R"({"asset":{"version":"2.0"},
+    "buffers":[{"uri":"Box.bin","byteLength":36}],
+    "bufferViews":[{"buffer":0,"byteLength":36}],
+    "accessors":[{"bufferView":0,"componentType":5126,"count":3,
+                  "type":"VEC3","min":[0,0,0],"max":[1,1,0]}],
+    "meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}],
+    "nodes":[{"mesh":0}],"scenes":[{"nodes":[0]}],"scene":0})";
+  const auto what = asset(PhOnlineAssetKind::Model, "Box: 1/2");
+  const PhOnlineAssetVariant variant{"1k",
+                                     {offer("Box_1k.gltf", gltf),
+                                      offer("Box.bin", std::string(36, '\0')),
+                                      offerPicture("textures/box.png", "png")},
+                                     "Box_1k.gltf",
+                                     {}};
+  const std::string path = add(what, variant);
+  EXPECT_EQ(PhFilePath::shorten(path),
+            "assets://Online Assets/Box_ 1_2/Box_1k.asset");
+  const fs::path folder = PhFilePath::resolve(path).parent_path();
+  EXPECT_TRUE(fs::exists(folder / "Box.bin"));
+  EXPECT_TRUE(fs::exists(folder / "textures" / "box.png"));
+  EXPECT_EQ(PhFilePath::shorten(server().findBrought(what, variant)),
+            PhFilePath::shorten(path));
+  EXPECT_NE(assets().openAsset(path), nullptr);
+}
+
+TEST_F(PhAssetSourceServerTest, AMaterialIsMadeOfItsMaps) {
+  const auto what = asset(PhOnlineAssetKind::Material, "Bricks");
+  const PhOnlineAssetVariant variant{
+      "1k",
+      {offerPicture("bricks_diff.png", "png"),
+       offerPicture("bricks_nor.png", "png"),
+       offerPicture("bricks_arm.png", "png")},
+      "",
+      {{PhOnlineAssetMap::BaseColor, "bricks_diff.png"},
+       {PhOnlineAssetMap::Normal, "bricks_nor.png"},
+       {PhOnlineAssetMap::MetalnessRoughness, "bricks_arm.png"},
+       {PhOnlineAssetMap::Occlusion, "bricks_arm.png"}}};
+  const std::string path = add(what, variant);
+  EXPECT_EQ(PhFilePath::shorten(path),
+            "assets://Online Assets/Bricks/Bricks.asset");
+  EXPECT_EQ(PhFilePath::shorten(server().findBrought(what, variant)),
+            PhFilePath::shorten(path));
+
+  // From its files.
+  const std::string project = text(top / "project");
+  PhEngine::instance().closeProject();
+  ASSERT_NE(PhEngine::instance().openProject(project), nullptr);
+  const auto material = std::dynamic_pointer_cast<PhPbrMaterial3dResource>(
+      assets().openAsset(path));
+  ASSERT_NE(material, nullptr);
+  EXPECT_TRUE(material->baseColorMap());
+  EXPECT_TRUE(material->normalMap());
+  EXPECT_TRUE(material->metalnessRoughnessMap());
+  EXPECT_TRUE(material->geometryOcclusionMap());
+  EXPECT_FALSE(material->emissionColorMap());
+  EXPECT_FLOAT_EQ(material->baseMetalness(), 1.0f);
+  EXPECT_FLOAT_EQ(material->specularRoughness(), 1.0f);
+
+  // Another of the same name goes beside it.
+  auto other = what;
+  other.origin.id = "another";
+  EXPECT_EQ(PhFilePath::shorten(add(other, variant)),
+            "assets://Online Assets/Bricks 1/Bricks.asset");
+}
+
+TEST_F(PhAssetSourceServerTest, AFileThatIsNotWhatItShouldBeIsRefused) {
+  const auto what = asset(PhOnlineAssetKind::Environment, "Sky");
+  const PhOnlineAssetFile good = offer("a.png", "hello");
+  const auto why = [&](PhOnlineAssetFile file) {
+    std::string error;
+    EXPECT_EQ(
+        server().download("Site", what, {"1k", {file}, "", {}}, {}, {}, error),
+        nullptr);
+    EXPECT_EQ(downloadsLeft(), 0u);
+    return error;
+  };
+  PhOnlineAssetFile file = good;
+  file.md5 = std::string(32, '0');
+  EXPECT_NE(why(file).find("MD5"), std::string::npos);
+  for (const int64_t size : {4, 6}) {
+    file = good;
+    file.size = size;
+    EXPECT_NE(why(file).find("as long as"), std::string::npos) << size;
+  }
+  file = good;
+  file.url = url("missing.png");
+  EXPECT_NE(why(file).find("404"), std::string::npos);
+  file.url = "http://example.com/a.png";
+  EXPECT_NE(why(file).find("https"), std::string::npos);
+
+  const int before = asked;
+  for (const char *path : {"../a.png", "/a.png", "C:/a.png", "x/../../a.png",
+                           "..\\a.png", "x//a.png", ""}) {
+    file = good;
+    file.path = path;
+    EXPECT_NE(why(file).find("cannot be written"), std::string::npos) << path;
+  }
+  EXPECT_EQ(asked, before);
+
+  file = good;
+  file.md5 = kHello;
+  std::string error;
+  int64_t received = 0;
+  const auto download = server().download(
+      "Site", what, {"1k", {file}, "", {}}, {},
+      [&](int64_t now, int64_t total) {
+        received = now;
+        EXPECT_EQ(total, 5);
+      },
+      error);
+  ASSERT_NE(download, nullptr) << error;
+  EXPECT_EQ(received, 5);
+  EXPECT_EQ(downloadsLeft(), 1u);
+}
+
+TEST_F(PhAssetSourceServerTest, APictureIsFetchedOnce) {
+  auto what = asset(PhOnlineAssetKind::Model, "Box");
+  EXPECT_EQ(server().picture("Site", what, {}), "");
+  what.picture = offerPicture("box.png", "png").url;
+  const std::string file = server().picture("Site", what, {});
+  EXPECT_TRUE(fs::exists(PhFilePath::fromUtf8(file))) << file;
+  EXPECT_EQ(server().picture("Site", what, {}), file);
+  EXPECT_EQ(asked, 1);
+  what.picture = url("missing.png");
+  EXPECT_EQ(server().picture("Site", what, {}), "");
+  // An address is asked for as it is written: some of Poly Haven's have this.
+  offerPicture("16k+.png", "png");
+  what.picture = url("16k%2B.png");
+  EXPECT_NE(server().picture("Site", what, {}), "");
+}
+
+TEST_F(PhAssetSourceServerTest, ASourceThatGoesEndsWhatRunsInIt) {
+  int changes = 0;
+  const auto connection =
+      server().changed().connect([&](const auto &) { ++changes; });
+  ASSERT_EQ(server().sources().size(), 1u);
+  EXPECT_EQ(server().sources()[0].website, "https://example.com");
+  std::string error;
+  EXPECT_EQ(server().search("Site", {}, {}, error).total, 1u);
+
+  site->waits = true;
+  site->isSearching = false;
+  std::string stopped;
+  std::jthread asking([&] { server().search("Site", {}, {}, stopped); });
+  while (!site->isSearching)
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  server().removeSource("Site");
+  // Nobody holds it any more: its code may go.
+  EXPECT_EQ(site.use_count(), 1);
+  asking.join();
+  EXPECT_EQ(stopped, "stopped");
+  EXPECT_TRUE(server().sources().empty());
+  EXPECT_EQ(server().search("Site", {}, {}, error).total, 0u);
+  EXPECT_NE(error.find("Site is not here"), std::string::npos) << error;
+  EXPECT_EQ(changes, 1);
+  server().changed().disconnect(connection);
+}
+
+} // namespace

@@ -1,0 +1,355 @@
+// What a site offers as the panel shows it, and one of it put into a project.
+
+#include "PhEditor.hpp"
+#include "common/PhIconProvider.hpp"
+#include "onlineassets/PhOnlineAssetsModel.hpp"
+#include "theme/PhTheme.hpp"
+#include <PhEngine.hpp>
+#include <asset/PhAssetSourceServer.hpp>
+#include <network/PhEndpoint.hpp>
+#include <network/PhHttpServer.hpp>
+#include <os/PhFilePath.hpp>
+#include <PhProject.hpp>
+
+#include <QApplication>
+#include <QBuffer>
+#include <QImage>
+#include <QQmlComponent>
+#include <QQmlContext>
+#include <QQmlEngine>
+#include <QQuickItem>
+#include <QQuickWindow>
+#include <QTest>
+#include <QWidget>
+#include <atomic>
+#include <chrono>
+#include <filesystem>
+#include <memory>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+namespace {
+
+namespace fs = std::filesystem;
+
+const bool g_engineAttached =
+    (PhEditor::attachEngine(&PhEngine::instance()), true);
+
+class Editor : public QObject {
+  Q_OBJECT
+  Q_PROPERTY(bool projectOpen MEMBER projectOpen NOTIFY changed)
+public:
+  bool projectOpen = true;
+signals:
+  void changed();
+};
+
+// A hundred environments, each a red picture.
+class Site : public PhAssetSource {
+public:
+  explicit Site(std::string picture) : _picture(std::move(picture)) {}
+
+  std::string name() const override { return "Site"; }
+  std::string website() const override { return "https://example.com"; }
+  std::string credit() const override { return "Powered by Site"; }
+  std::vector<PhOnlineAssetKind> kinds() const override {
+    return {PhOnlineAssetKind::Model, PhOnlineAssetKind::Environment};
+  }
+  bool search(const PhOnlineAssetQuery &query, std::stop_token,
+              PhOnlineAssetPage &page, std::string &error) override {
+    ++searches;
+    if (fails) {
+      error = "cannot reach the site";
+      return false;
+    }
+    const int count = query.words == "nothing"                 ? 0
+                      : query.kind == PhOnlineAssetKind::Model ? 3
+                                                               : 100;
+    page.total = static_cast<size_t>(count);
+    for (int i = static_cast<int>(query.offset);
+         i < count && page.assets.size() < query.limit; ++i) {
+      PhOnlineAsset asset;
+      asset.id = "sky" + std::to_string(i);
+      asset.name = "Sky " + std::to_string(i);
+      asset.kind = PhOnlineAssetKind::Environment;
+      asset.picture = _picture;
+      asset.origin = {"Site",
+                      asset.id,
+                      "",
+                      "https://example.com/sky",
+                      {"Ann", "Ben"},
+                      "CC0-1.0",
+                      "https://example.com/cc0"};
+      page.assets.push_back(std::move(asset));
+    }
+    return true;
+  }
+  bool variants(const PhOnlineAsset &asset, std::stop_token,
+                std::vector<PhOnlineAssetVariant> &variants,
+                std::string &) override {
+    for (const char *size : {"1k", "2k", "4k"}) {
+      const std::string file = asset.id + "_" + size + ".png";
+      variants.push_back({size, {{file, _picture, 0, ""}}, file, {}});
+    }
+    return true;
+  }
+
+  std::atomic<int> searches{0};
+  std::atomic<bool> fails{false};
+
+private:
+  const std::string _picture;
+};
+
+class PhOnlineAssetsPanelTest : public ::testing::Test {
+protected:
+  static void SetUpTestSuite() {
+    PhEngineConfig config;
+    config.gpu = PhEngineGpu::Off;
+    ASSERT_TRUE(PhEngine::instance().initialize(config));
+  }
+  static void TearDownTestSuite() { PhEngine::instance().finalize(); }
+
+  void SetUp() override {
+    top = fs::temp_directory_path() /
+          (std::string("PhOnlineAssetsPanelTest_") +
+           ::testing::UnitTest::GetInstance()->current_test_info()->name());
+    fs::remove_all(top);
+    fs::create_directories(top / "project/assets");
+    ASSERT_TRUE(PhProject::create(text(top / "project"), "Show"));
+    ASSERT_NE(PhEngine::instance().openProject(text(top / "project")), nullptr);
+
+    QImage red(64, 48, QImage::Format_RGB32);
+    red.fill(QColor("#c0392b"));
+    QByteArray png;
+    QBuffer buffer(&png);
+    buffer.open(QIODevice::WriteOnly);
+    ASSERT_TRUE(red.save(&buffer, "PNG"));
+    web.get("/red.png",
+            [this, body = png.toStdString()](const PhHttpServer::Request &,
+                                             PhHttpServer::Reply &reply) {
+              while (isSlow)
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+              reply.set(200, body, "image/png");
+            });
+    ASSERT_TRUE(web.start(PhEndpoint(PhIpAddress::loopback(), 0)));
+    site = std::make_shared<Site>(
+        "http://127.0.0.1:" + std::to_string(web.port()) + "/red.png");
+    model = std::make_unique<PhOnlineAssetsModel>();
+    QObject::connect(model.get(), &PhOnlineAssetsModel::added,
+                     [this](const QString &path) { added = path; });
+  }
+  void TearDown() override {
+    isSlow = false;
+    panel.reset();
+    model.reset();
+    sources().removeSource("Site");
+    web.stop();
+    PhEngine::instance().closeProject();
+    fs::remove_all(top);
+    EXPECT_EQ(warnings.toStdString(), "");
+  }
+
+  static PhAssetSourceServer &sources() {
+    return PhEngine::instance().getSubsystem<PhAssetSourceServer>();
+  }
+  static std::string text(const fs::path &path) {
+    return PhFilePath::toUtf8(path);
+  }
+  template <typename F> static bool until(F isSo) {
+    return QTest::qWaitFor(isSo, 10000);
+  }
+  // As the panel comes up in the editor.
+  void bringUp() {
+    model->follow(&widget);
+    widget.show();
+  }
+  bool ready() {
+    return until([this] { return model->state() == "ready"; });
+  }
+
+  void open() {
+    ASSERT_TRUE(theme.load(qEnvironmentVariable("PH_PANEL_THEME", "dark")));
+    qmlRegisterSingletonType<QObject>(
+        "Phantom", 1, 0, "Theme",
+        [this](QQmlEngine *, QJSEngine *) -> QObject * {
+          QQmlEngine::setObjectOwnership(&theme, QQmlEngine::CppOwnership);
+          return &theme;
+        });
+    engine.addImageProvider("phicon", new PhIconProvider);
+    engine.rootContext()->setContextProperty("theme", &theme);
+    engine.rootContext()->setContextProperty("editorState", &editor);
+    engine.rootContext()->setContextProperty("onlineAssetsModel", model.get());
+    QObject::connect(&engine, &QQmlEngine::warnings, &engine,
+                     [this](const QList<QQmlError> &errors) {
+                       for (const QQmlError &error : errors)
+                         warnings += error.toString() + "\n";
+                     });
+    QQmlComponent component(
+        &engine, QUrl("qrc:/src/onlineassets/OnlineAssetsPanel.qml"));
+    ASSERT_TRUE(component.isReady()) << component.errorString().toStdString();
+    panel.reset(qobject_cast<QQuickItem *>(component.create()));
+    ASSERT_NE(panel, nullptr);
+    panel->setParentItem(window.contentItem());
+    window.show();
+    window.resize(560, 420);
+    panel->setSize(QSizeF(560, 420));
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&window));
+  }
+  void picture(const char *variable) {
+    QTest::qWait(100); // the pictures are read beside
+    if (const QString file = qEnvironmentVariable(variable); !file.isEmpty())
+      EXPECT_TRUE(window.grabWindow().save(file));
+  }
+  QQuickItem *item(const char *name) {
+    return panel->findChild<QQuickItem *>(name);
+  }
+
+  fs::path top;
+  PhHttpServer web;
+  std::atomic<bool> isSlow{false};
+  std::shared_ptr<Site> site;
+  PhTheme theme;
+  Editor editor;
+  QWidget widget;
+  std::unique_ptr<PhOnlineAssetsModel> model;
+  QString added;
+  QString warnings;
+  QQmlEngine engine;
+  QQuickWindow window;
+  std::unique_ptr<QQuickItem> panel;
+};
+
+TEST_F(PhOnlineAssetsPanelTest, ItAsksOnceItIsUpAndFollowsItsSources) {
+  open();
+  EXPECT_TRUE(item("cover")->isVisible());
+  picture("PH_PANEL_IMAGE_EMPTY");
+  sources().addSource(site);
+  EXPECT_EQ(model->source(), "Site");
+  EXPECT_FALSE(item("cover")->isVisible());
+  QTest::qWait(50);
+  EXPECT_EQ(site->searches, 0);
+  bringUp();
+  ASSERT_TRUE(ready());
+  EXPECT_EQ(site->searches, 1);
+  EXPECT_EQ(model->kinds(), (QStringList{"", "Model", "Environment"}));
+  EXPECT_EQ(item("credit")->property("text"), "Powered by Site");
+  EXPECT_EQ(model->total(), 100);
+  EXPECT_TRUE(until([this] {
+    return !model->data(model->index(59), PhOnlineAssetsModel::PictureRole)
+                .toString()
+                .isEmpty();
+  }));
+
+  // The first one is drawn: red, in the middle of its tile.
+  EXPECT_TRUE(until([this] {
+    const QColor seen = window.grabWindow().pixelColor(
+        QPoint(70, 100) * window.devicePixelRatio());
+    return seen.red() > 150 && seen.green() < 100;
+  })) << model->data(model->index(0), PhOnlineAssetsModel::PictureRole)
+             .toString()
+             .toStdString();
+  picture("PH_PANEL_IMAGE_READY");
+
+  // The end of the list brings the rest of it.
+  EXPECT_EQ(model->rowCount(), 60);
+  QMetaObject::invokeMethod(item("grid"), "positionViewAtEnd");
+  EXPECT_TRUE(until([this] { return model->rowCount() == 100; }));
+
+  model->setKind("Model");
+  ASSERT_TRUE(ready());
+  EXPECT_EQ(model->rowCount(), 3);
+  model->setSearch("nothing");
+  ASSERT_TRUE(ready());
+  EXPECT_EQ(model->rowCount(), 0);
+
+  sources().removeSource("Site");
+  EXPECT_TRUE(model->sources().isEmpty());
+  EXPECT_TRUE(item("cover")->isVisible());
+}
+
+TEST_F(PhOnlineAssetsPanelTest, TheChosenOneBecomesTheProjects) {
+  sources().addSource(site);
+  open();
+  bringUp();
+  ASSERT_TRUE(ready());
+  EXPECT_FALSE(item("add")->isVisible());
+  model->choose("sky7");
+  EXPECT_FALSE(item("add")->isEnabled());
+  ASSERT_TRUE(until([this] { return model->variant() >= 0; }));
+  EXPECT_EQ(model->variant(), 1); // 2k
+  EXPECT_EQ(item("chosenName")->property("text"), "Sky 7");
+  EXPECT_EQ(item("chosenOrigin")->property("text"), "CC0-1.0, by Ann, Ben");
+  picture("PH_PANEL_IMAGE");
+
+  model->setVariant(0);
+  ASSERT_TRUE(QMetaObject::invokeMethod(item("add"), "click"));
+  EXPECT_EQ(model->fetching(), "Sky 7");
+  ASSERT_TRUE(until([this] { return !added.isEmpty(); }))
+      << model->fetchError().toStdString();
+  EXPECT_EQ(PhFilePath::shorten(added.toStdString()),
+            "assets://Online Assets/sky7_1k.asset");
+  EXPECT_EQ(model->fetching(), "");
+
+  // Once more, it is only shown.
+  const QString first = std::exchange(added, {});
+  model->addToProject();
+  EXPECT_EQ(added, first);
+  EXPECT_EQ(model->fetching(), "");
+
+  // The next one is offered in the size that was picked.
+  model->choose("sky8");
+  ASSERT_TRUE(until([this] { return model->variant() >= 0; }));
+  EXPECT_EQ(model->variant(), 0);
+}
+
+TEST_F(PhOnlineAssetsPanelTest, FetchingCanBeCancelledAndASiteCanFail) {
+  sources().addSource(site);
+  open();
+  bringUp();
+  ASSERT_TRUE(ready());
+  model->choose("sky0");
+  ASSERT_TRUE(until([this] { return model->variant() >= 0; }));
+  ASSERT_TRUE(until([this] {
+    return !model->data(model->index(0), PhOnlineAssetsModel::PictureRole)
+                .toString()
+                .isEmpty();
+  }));
+  isSlow = true;
+  model->addToProject();
+  EXPECT_EQ(model->fetching(), "Sky 0");
+  picture("PH_PANEL_IMAGE_FETCHING");
+  model->cancelFetching();
+  EXPECT_EQ(model->fetching(), "");
+  isSlow = false;
+  QTest::qWait(200);
+  EXPECT_EQ(added, "");
+  EXPECT_EQ(model->fetchError(), "");
+  model->addToProject();
+  EXPECT_TRUE(until([this] { return !added.isEmpty(); }));
+
+  site->fails = true;
+  model->refresh();
+  ASSERT_TRUE(until([this] { return model->state() == "failed"; }));
+  EXPECT_EQ(model->error(), "cannot reach the site");
+  picture("PH_PANEL_IMAGE_FAILED");
+  site->fails = false;
+  model->refresh();
+  EXPECT_TRUE(ready());
+}
+
+} // namespace
+
+int main(int argc, char **argv) {
+  qputenv("QT_QPA_PLATFORM", "offscreen");
+  qputenv("QT_QUICK_BACKEND", "software");
+  PhEditor::configureQtQuickControlsStyle();
+  QApplication app(argc, argv);
+  ::testing::InitGoogleTest(&argc, argv);
+  return RUN_ALL_TESTS();
+}
+
+#include "PhOnlineAssetsPanelTest.moc"
