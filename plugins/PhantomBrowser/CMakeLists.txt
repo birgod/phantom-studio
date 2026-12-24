@@ -56,7 +56,8 @@ elseif(APPLE)
     # An application, as Chromium wants one there: the framework in its
     # Frameworks folder, and its own processes as applications beside that, one
     # for each set of rights.
-    enable_language(OBJCXX)
+    # Its .mm files are C++ to CMake, as all others here are: a language enabled
+    # in one folder takes theirs over too, and is not there for them.
     set(PH_BROWSER_NAME "PhBrowserHelper")
     set(PH_BROWSER_BUNDLE_ID "com.birgod.phantomstudio.browser")
     set(PH_BROWSER_APP "${PH_BROWSER_RUNTIME}/PhBrowserHelper.app")
