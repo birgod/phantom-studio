@@ -5,6 +5,8 @@
 #include "graph/PhGraphValue.hpp"
 #include "graph/PhListValue.hpp"
 #include "graph/PhNumericValue.hpp"
+#include "math/PhPolyline.hpp"
+#include "ml/PhTensor.hpp"
 #include "reflection/PhReflection.hpp"
 #include "render/PhDrawing.hpp"
 
@@ -142,6 +144,44 @@ std::vector<PhColor> colorsOf(const PhGraphNode &node, const PhColor &without,
   if (colors.empty())
     colors.push_back(without);
   return colors;
+}
+
+// Which places each line goes through, the lines as they first come, and the
+// number of each. All are of one line without numbers, or with only one.
+struct Lines {
+  std::vector<std::vector<size_t>> places;
+  std::vector<double> numbers;
+};
+std::optional<Lines> linesOf(size_t count,
+                             const std::optional<std::vector<double>> &numbers,
+                             std::string &problem) {
+  Lines lines;
+  if (!numbers || numbers->size() == 1) {
+    lines.places.emplace_back(count);
+    std::iota(lines.places.front().begin(), lines.places.front().end(),
+              size_t{0});
+    lines.numbers.push_back(numbers ? numbers->front() : 0.0);
+    return lines;
+  }
+  if (numbers->size() != count) {
+    problem = std::format("line has {} numbers for {} places: it takes one for "
+                          "each.",
+                          numbers->size(), count);
+    return std::nullopt;
+  }
+  std::map<double, size_t> known;
+  for (size_t i = 0; i < count; ++i) {
+    const double number = (*numbers)[i];
+    if (std::isnan(number))
+      continue; // it is of none
+    const auto [line, isNew] = known.try_emplace(number, lines.places.size());
+    if (isNew) {
+      lines.places.emplace_back();
+      lines.numbers.push_back(number);
+    }
+    lines.places[line->second].push_back(i);
+  }
+  return lines;
 }
 
 float at(const std::optional<std::vector<double>> &numbers, size_t i,
@@ -320,27 +360,10 @@ std::string PhDrawLineNode::draw(PhDrawing &drawing) {
   const auto offset = numbersOf(*this, "dashOffset", problem);
   const std::vector<PhColor> colors = colorsOf(*this, color(), problem);
 
-  // Which places each line goes through, the lines as they first come.
-  std::vector<std::vector<size_t>> lines;
-  if (!numbers || numbers->size() == 1) {
-    lines.emplace_back(places->size());
-    std::iota(lines.front().begin(), lines.front().end(), size_t{0});
-  } else if (numbers->size() != places->size()) {
-    return std::format("line has {} numbers for {} places: it takes one for "
-                       "each.",
-                       numbers->size(), places->size());
-  } else {
-    std::map<double, size_t> known;
-    for (size_t i = 0; i < places->size(); ++i) {
-      const double number = (*numbers)[i];
-      if (std::isnan(number))
-        continue; // it is of none
-      const auto [line, isNew] = known.try_emplace(number, lines.size());
-      if (isNew)
-        lines.emplace_back();
-      lines[line->second].push_back(i);
-    }
-  }
+  auto grouped = linesOf(places->size(), numbers, problem);
+  if (!grouped)
+    return problem;
+  std::vector<std::vector<size_t>> &lines = grouped->places;
   if (lines.size() > kMostMarks) {
     if (problem.empty())
       problem = tooMany(lines.size());
@@ -643,6 +666,133 @@ std::string PhDrawStrokeNode::draw(PhDrawing &drawing) {
   return problem;
 }
 
+// --- Reshape Line ------------------------------------------------------------
+
+PhReshapeLineNode::PhReshapeLineNode() {
+  setName("Reshape Line");
+  setExecutionPolicy(PhGraphExecutionPolicy::OnInputChanged);
+  for (const char *pin : {"points", "x", "y", "line"})
+    addInput(pin, "channels");
+  for (const char *pin : {"points", "line", "turn", "lengths"})
+    addOutput(pin, "tensor");
+}
+PhReshapeLineNode::~PhReshapeLineNode() = default;
+
+template <typename T>
+void PhReshapeLineNode::change(T &field, const T &value, const char *name) {
+  if (field == value)
+    return;
+  field = value;
+  notifyPropertyChanged(name);
+}
+void PhReshapeLineNode::setClosed(bool closed) {
+  change(_closed, closed, "closed");
+}
+void PhReshapeLineNode::setSmoothing(float radius) {
+  change(_smoothing, std::max(0.0f, radius), "smoothing");
+}
+void PhReshapeLineNode::setTolerance(float distance) {
+  change(_tolerance, std::max(0.0f, distance), "tolerance");
+}
+void PhReshapeLineNode::setSpacing(float distance) {
+  change(_spacing, std::max(0.0f, distance), "spacing");
+}
+void PhReshapeLineNode::setCount(int count) {
+  change(_count, std::clamp(count, 0, static_cast<int>(PhPolyline::MostPoints)),
+         "count");
+}
+
+void PhReshapeLineNode::process() {
+  // Of one node: more than this is a spacing set by mistake.
+  constexpr size_t kMostPoints = 1000000;
+  constexpr float kNone = std::numeric_limits<float>::quiet_NaN();
+
+  std::vector<float> points, turns, lengths;
+  std::vector<double> numbers;
+  std::string problem;
+  const auto places = placesOf(*this, problem);
+  const auto of = numbersOf(*this, "line", problem);
+  if (!places && problem.empty())
+    problem = "Connect the places the line goes through.";
+  const auto lines =
+      places ? linesOf(places->size(), of, problem) : std::nullopt;
+
+  const auto put = [&](const PhVector2f &point, float turn, double number) {
+    points.insert(points.end(), {point.x(), point.y()});
+    turns.push_back(turn);
+    numbers.push_back(number);
+  };
+  // Adds a line, or what is of it between two places that are none.
+  const auto add = [&](PhPolyline::Points piece, bool closed, double number) {
+    piece = PhPolyline::smoothed(piece, closed, _smoothing);
+    piece = PhPolyline::simplified(piece, closed, _tolerance);
+    if (_count > 0)
+      piece = PhPolyline::resampled(piece, closed, static_cast<size_t>(_count));
+    else if (_spacing > 0.0f)
+      piece = PhPolyline::resampled(
+          piece, closed, PhPolyline::countFor(piece, closed, _spacing));
+    if (turns.size() + piece.size() > kMostPoints)
+      return false;
+    const std::vector<float> ways = PhPolyline::turns(piece, closed);
+    for (size_t i = 0; i < piece.size(); ++i)
+      put(piece[i], ways[i], number);
+    lengths.back() += static_cast<float>(PhPolyline::length(piece, closed));
+    return true;
+  };
+
+  bool isWhole = true;
+  for (size_t i = 0; lines && isWhole && i < lines->places.size(); ++i) {
+    std::vector<PhPolyline::Points> pieces(1);
+    bool broken = false;
+    for (const size_t place : lines->places[i]) {
+      const PhVector2f &point = (*places)[place];
+      if (std::isfinite(point.x()) && std::isfinite(point.y())) {
+        pieces.back().push_back(point);
+        continue;
+      }
+      broken = true;
+      if (!pieces.back().empty())
+        pieces.emplace_back();
+    }
+    if (pieces.back().empty())
+      pieces.pop_back();
+    lengths.push_back(0.0f);
+    for (size_t k = 0; isWhole && k < pieces.size(); ++k) {
+      PhPolyline::Points &piece = pieces[k];
+      bool closed = _closed && !broken;
+      // Some give the first point of what is closed again.
+      if (closed && piece.size() > 1 && piece.front() == piece.back())
+        piece.pop_back();
+      closed = closed && piece.size() > 2;
+      if (k > 0)
+        put({kNone, kNone}, kNone, lines->numbers[i]);
+      isWhole = add(std::move(piece), closed, lines->numbers[i]);
+    }
+  }
+  if (!isWhole && problem.empty())
+    problem = std::format("It makes more than {} points: the rest is left out.",
+                          kMostPoints);
+
+  if (problem.empty())
+    _status.ok(std::format("{} points.", turns.size()));
+  else
+    _status.warning(problem);
+  const auto count = static_cast<int64_t>(turns.size());
+  const auto give = [&](const char *pin, std::shared_ptr<PhTensor> tensor) {
+    findOutput(pin)->setValue(count ? PhVariant(std::move(tensor))
+                                    : PhVariant());
+  };
+  give("points", PhTensor::fromFloats({count, 2}, points.data()));
+  // As they came in, which may be the long numbers of a tracker.
+  auto line = PhTensor::zeros({count}, PhTensorDType::Float64);
+  if (count)
+    std::ranges::copy(numbers, line->doubleData());
+  give("line", std::move(line));
+  give("turn", PhTensor::fromFloats({count}, turns.data()));
+  give("lengths", PhTensor::fromFloats({static_cast<int64_t>(lengths.size())},
+                                       lengths.data()));
+}
+
 PH_REGISTRATION {
   PhType<PhDrawingNode>("DrawingNode")
       .module("Graph")
@@ -774,4 +924,43 @@ PH_REGISTRATION {
                 "keeps, a finger draws on the layer.")
       .property("lineWidth", &Stroke::lineWidth, &Stroke::setLineWidth)
       .meta(PhMeta::Min, 0);
+
+  using Reshape = PhReshapeLineNode;
+  PhType<Reshape>("ReshapeLineNode")
+      .module("Graph")
+      .constructor<>()
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Drawing")
+      .typeMeta(PhMeta::Label, "Reshape Line")
+      .typeMeta(PhMeta::Description,
+                "Other places for a line to go through: smoother, fewer, or "
+                "the same way apart, in this order. It takes places as Draw "
+                "Line does, many lines at once with a number for each place at "
+                "line, and gives points and line for it. turn is where the "
+                "line goes at each point, for shapes along it, and lengths has "
+                "a number for each line, in pixels.")
+      .property("closed", &Reshape::closed, &Reshape::setClosed)
+      .meta(PhMeta::Description, "Goes on from the last place to the first.")
+      .property("smoothing", &Reshape::smoothing, &Reshape::setSmoothing)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Description,
+            "How far along the line, to both sides, each place is the average "
+            "of, in pixels. 0 leaves it as it is.")
+      .property("tolerance", &Reshape::tolerance, &Reshape::setTolerance)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Description,
+            "Leaves out the points the line does without, going no further "
+            "than this from them, in pixels. 0 keeps them all.")
+      .property("spacing", &Reshape::spacing, &Reshape::setSpacing)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Description,
+            "Points about this far apart, in pixels. 0 leaves them where they "
+            "are.")
+      .property("count", &Reshape::count, &Reshape::setCount)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Max, static_cast<int>(PhPolyline::MostPoints))
+      .meta(PhMeta::Description,
+            "As many points for each line, the same way apart, whatever "
+            "spacing says. 0 goes by spacing.")
+      .readOnlyProperty("status", &Reshape::status);
 }

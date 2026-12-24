@@ -3,6 +3,7 @@ add_executable(PhVectorTest ${CMAKE_CURRENT_SOURCE_DIR}/PhVectorTest.cpp)
 add_executable(PhQuaternionTest ${CMAKE_CURRENT_SOURCE_DIR}/PhQuaternionTest.cpp)
 add_executable(PhTransformTest ${CMAKE_CURRENT_SOURCE_DIR}/PhTransformTest.cpp)
 add_executable(PhRandomTest ${CMAKE_CURRENT_SOURCE_DIR}/PhRandomTest.cpp)
+add_executable(PhPolylineTest ${CMAKE_CURRENT_SOURCE_DIR}/PhPolylineTest.cpp)
 add_executable(PhSplineTest ${CMAKE_CURRENT_SOURCE_DIR}/PhSplineTest.cpp)
 add_executable(PhTweenTest ${CMAKE_CURRENT_SOURCE_DIR}/PhTweenTest.cpp)
 add_executable(PhRectTest ${CMAKE_CURRENT_SOURCE_DIR}/PhRectTest.cpp)
@@ -14,6 +15,7 @@ target_link_libraries(PhVectorTest PRIVATE PhEngine GTest::gtest GTest::gtest_ma
 target_link_libraries(PhQuaternionTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 target_link_libraries(PhTransformTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 target_link_libraries(PhRandomTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+target_link_libraries(PhPolylineTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 target_link_libraries(PhSplineTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 target_link_libraries(PhTweenTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 target_link_libraries(PhRectTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
@@ -45,6 +47,12 @@ set_target_properties(PhTransformTest PROPERTIES
 )
 
 set_target_properties(PhRandomTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+set_target_properties(PhPolylineTest PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
     RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
@@ -84,6 +92,7 @@ ph_gtest_discover_tests(PhVectorTest)
 ph_gtest_discover_tests(PhQuaternionTest)
 ph_gtest_discover_tests(PhTransformTest)
 ph_gtest_discover_tests(PhRandomTest)
+ph_gtest_discover_tests(PhPolylineTest)
 ph_gtest_discover_tests(PhSplineTest)
 ph_gtest_discover_tests(PhTweenTest)
 ph_gtest_discover_tests(PhRectTest)

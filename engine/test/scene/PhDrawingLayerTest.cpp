@@ -17,6 +17,7 @@
 #include <scene/graph/nodes/scene/PhTouchNode.hpp>
 #include "PhGraphAssetsTest.hpp"
 
+#include <cmath>
 #include <limits>
 #include <memory>
 #include <string>
@@ -323,6 +324,92 @@ TEST_F(PhDrawingLayer, OneNodeDrawsManyLines) {
   step();
   EXPECT_TRUE(marksOf(*line).empty());
   EXPECT_EQ(line->status().severity, PhSeverity::Warning);
+}
+
+// Between what gives places and the node that draws them.
+TEST_F(PhDrawingLayer, LinesAreReshapedOnTheWay) {
+  auto *reshape = add<PhReshapeLineNode>(graph);
+  auto *line = add<PhDrawLineNode>(graph);
+  const auto numbersAt = [&](const char *pin) {
+    const auto made = reshape->findOutput(pin)->value().getAs<PhTensor>();
+    return made ? PhChannels::numbersOf(*made).value_or(std::vector<double>{})
+                : std::vector<double>{};
+  };
+  const auto pass = [&] {
+    step();
+    line->findInput("points")->setValue(reshape->findOutput("points")->value());
+    line->findInput("line")->setValue(reshape->findOutput("line")->value());
+    line->process();
+    return marksOf(*line);
+  };
+  graph.start();
+  step();
+  EXPECT_EQ(reshape->status().severity, PhSeverity::Warning);
+  EXPECT_FALSE(reshape->findOutput("points")->value().getAs<PhTensor>());
+
+  // Two by turns, one of them with a number that no float can hold.
+  const double tracked = 16777217.0;
+  reshape->findInput("points")->setValue(
+      tensor({6, 2}, {0, 0, 0, 50, 10, 0, 10, 50, 20, 0, 20, 50}));
+  reshape->findInput("line")->setValue(
+      channels({tracked, 3, tracked, 3, tracked, 3}));
+  // As they are, until something is asked for.
+  auto marks = pass();
+  ASSERT_EQ(marks.size(), 2u);
+  EXPECT_EQ(marks[0].points,
+            (std::vector<PhVector2f>{{0, 0}, {10, 0}, {20, 0}}));
+  EXPECT_EQ(numbersAt("line"),
+            (std::vector<double>{tracked, tracked, tracked, 3.0, 3.0, 3.0}));
+  EXPECT_EQ(numbersAt("lengths"), (std::vector<double>{20.0, 20.0}));
+  EXPECT_EQ(reshape->status().severity, PhSeverity::Ok);
+
+  reshape->setTolerance(1.0f);
+  EXPECT_EQ(pass().at(0).points, (std::vector<PhVector2f>{{0, 0}, {20, 0}}));
+  reshape->setSpacing(4.1f);
+  marks = pass();
+  EXPECT_EQ(marks.at(1).points,
+            (std::vector<PhVector2f>{
+                {0, 50}, {4, 50}, {8, 50}, {12, 50}, {16, 50}, {20, 50}}));
+  reshape->setCount(3); // it goes before spacing
+  EXPECT_EQ(pass().at(1).points.size(), 3u);
+  EXPECT_EQ(numbersAt("turn"), std::vector<double>(6, 0.0));
+
+  // Broken where a place is none, and closed only when it is whole.
+  const float none = std::numeric_limits<float>::quiet_NaN();
+  reshape->setCount(0);
+  reshape->setSpacing(0.0f);
+  reshape->setClosed(true);
+  reshape->findInput("line")->setValue(PhVariant());
+  reshape->findInput("points")->setValue(
+      tensor({6, 2}, {none, 0, 0, 0, 30, 0, 0, none, 30, 40, 0, 40}));
+  step();
+  EXPECT_EQ(numbersAt("line").size(), 5u);
+  EXPECT_TRUE(std::isnan(numbersAt("points").at(4)));
+  EXPECT_EQ(numbersAt("lengths"), std::vector<double>{60.0});
+  // The first place again at the end is not there twice.
+  reshape->findInput("points")->setValue(
+      tensor({5, 2}, {0, 0, 30, 0, 30, 40, 0, 40, 0, 0}));
+  step();
+  EXPECT_EQ(numbersAt("line").size(), 4u);
+  EXPECT_EQ(numbersAt("lengths"), std::vector<double>{140.0});
+
+  reshape->findInput("line")->setValue(channels({1, 2}));
+  step();
+  EXPECT_EQ(reshape->status().severity, PhSeverity::Warning);
+  EXPECT_TRUE(numbersAt("points").empty());
+
+  // Lines by the hundred, each of as many points as there can be.
+  std::vector<double> each(200);
+  for (size_t i = 0; i < each.size(); ++i)
+    each[i] = static_cast<double>(i / 2);
+  reshape->setClosed(false);
+  reshape->setCount(100000);
+  reshape->findInput("points")->setValue(PhVariant());
+  reshape->findInput("x")->setValue(channels(each));
+  reshape->findInput("line")->setValue(channels(each));
+  step();
+  EXPECT_EQ(reshape->status().severity, PhSeverity::Warning);
+  EXPECT_EQ(numbersAt("line").size(), 1000000u);
 }
 
 TEST_F(PhDrawingLayer, PlotsNumbersInABox) {

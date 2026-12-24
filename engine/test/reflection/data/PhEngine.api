@@ -1876,6 +1876,14 @@ type Graph.RequestGraphNode : AsyncGraphNode [abstract]
   property attempts: int [readonly]
   property retries: int
   property retryDelay: float [s]
+type Graph.ReshapeLineNode : GraphNode
+  constructor()
+  property closed: bool
+  property count: int
+  property smoothing: float
+  property spacing: float
+  property status: Diagnostic [readonly]
+  property tolerance: float
 type Graph.RetrieveNode : RequestGraphNode
   constructor()
   property documents: string
@@ -8830,6 +8838,15 @@ node ReplaceTextNode
   input text: string
   output count: number
   output text: string
+node ReshapeLineNode
+  input line: channels
+  input points: channels
+  input x: channels
+  input y: channels
+  output lengths: tensor
+  output line: tensor
+  output points: tensor
+  output turn: tensor
 node RetrieveNode
   input embedder: embedder
   input query: string

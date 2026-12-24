@@ -193,3 +193,44 @@ private:
   bool _down = false;
   PhVector2f _last{0.0f, 0.0f};
 };
+
+// Other places for a line to go through than those that come in: smoother, then
+// fewer, then the same way apart (PhPolyline), whichever of them is asked for.
+// What comes in is what Draw Line takes, and what it gives is too, so that it
+// goes between the two; the lines have their numbers at `line` as before, and
+// their points one after another. A line stays broken where a place has a
+// number that is none, and is then as many points as asked for in each part.
+//
+// `turn` is where the line goes at each point, in degrees clockwise, and
+// `lengths` how long each line is, in the order they come.
+class PH_API PhReshapeLineNode : public PhGraphNode {
+public:
+  PhReshapeLineNode();
+  ~PhReshapeLineNode() override;
+
+  bool closed() const { return _closed; }
+  void setClosed(bool closed);
+  // All of these are off at 0, and in what the places are in: pixels.
+  float smoothing() const { return _smoothing; } // to both sides of a place
+  void setSmoothing(float radius);
+  float tolerance() const { return _tolerance; } // of leaving points out
+  void setTolerance(float distance);
+  float spacing() const { return _spacing; }
+  void setSpacing(float distance);
+  int count() const { return _count; } // of each line, in place of spacing
+  void setCount(int count);
+
+  PhDiagnostic status() const { return _status.get(); }
+
+  void process() override;
+
+private:
+  template <typename T> void change(T &field, const T &value, const char *name);
+
+  bool _closed = false;
+  float _smoothing = 0.0f;
+  float _tolerance = 0.0f;
+  float _spacing = 0.0f;
+  int _count = 0;
+  PhStatus _status{this};
+};
