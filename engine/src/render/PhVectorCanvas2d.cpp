@@ -1,5 +1,7 @@
 #include "render/PhVectorCanvas2d.hpp"
 
+#include "core/PhImage.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <numbers>
@@ -13,6 +15,11 @@ constexpr float kTolerance = 0.05f; // of a pixel
 // Pictures' worth of layers a pass may show before it is broken off: until it
 // is drawn, all of them are held.
 constexpr float kMostHeld = 2.0f;
+// Corners of a whole picture, 8 bytes each: what would go past it is left out,
+// or a file with silly numbers could take all the memory there is.
+constexpr size_t kMostCorners = size_t{1} << 23;
+// Points of one path: past them its curves are lines.
+constexpr size_t kMostPoints = size_t{1} << 21;
 
 PhVector2f moved(const Canvas::Transform &m, const PhVector2f &p) {
   return {m[0] * p.x() + m[2] * p.y() + m[4],
@@ -84,7 +91,7 @@ void flatten(const Canvas::Path &path, const Canvas::Transform &m,
              float tolerance, Done done) {
   Line line;
   PhVector2f start{0.0f, 0.0f};
-  size_t next = 0;
+  size_t next = 0, made = 0;
   const auto end = [&](bool closed) {
     line.closed = closed;
     if (!line.points.empty())
@@ -118,9 +125,10 @@ void flatten(const Canvas::Path &path, const Canvas::Transform &m,
       const float bend =
           std::max((a - 2.0f * b + c).norm(), (b - 2.0f * c + d).norm());
       const float needed = std::ceil(std::sqrt(0.75f * bend / tolerance));
-      const int steps = std::isfinite(needed)
+      const int steps = std::isfinite(needed) && made < kMostPoints
                             ? static_cast<int>(std::clamp(needed, 1.0f, 256.0f))
                             : 1;
+      made += static_cast<size_t>(steps);
       for (int i = 1; i <= steps; ++i) {
         const float t = static_cast<float>(i) / static_cast<float>(steps);
         const float u = 1.0f - t;
@@ -148,7 +156,7 @@ Canvas::Triangles fan(const Canvas::Path &path, const Canvas::Transform &m,
     const auto &p = line.points;
     for (const PhVector2f &each : p)
       bounds.add(each);
-    for (size_t i = 1; i + 1 < p.size(); ++i)
+    for (size_t i = 1; i + 1 < p.size() && corners.size() < kMostCorners; ++i)
       corners.insert(corners.end(), {p[0], p[i], p[i + 1]});
   });
   return {first, static_cast<uint32_t>(corners.size()) - first};
@@ -175,7 +183,8 @@ public:
     for (size_t i = 0; i + 1 < line.points.size(); ++i)
       total += (line.points[i + 1] - line.points[i]).norm();
     // Nobody sees dashes this small, and they would take forever.
-    if (!(whole > total * kLeastDash) || !std::isfinite(whole)) {
+    const auto each = static_cast<float>(_pen.dashes.size());
+    if (!(whole * kMostDashes > total * each) || !std::isfinite(whole)) {
       draw(line);
       return;
     }
@@ -219,7 +228,7 @@ public:
         }
         index = (index + 1) % count;
         // Of no length it is a dot, but the line has to go on all the same.
-        left = std::max(length(index), whole * 2e-3f);
+        left = std::max(length(index), total / kMostDashes);
       }
       left -= side - gone;
       if (index % 2 == 0)
@@ -232,7 +241,7 @@ public:
 private:
   using Join = PhOutlines::Pen::Join;
   using Cap = PhOutlines::Pen::Cap;
-  static constexpr float kLeastDash = 1.0f / 4000.0f; // of the line
+  static constexpr float kMostDashes = 8000.0f; // along a line
 
   void put(const PhVector2f &a, const PhVector2f &b, const PhVector2f &c) {
     for (const PhVector2f &each : {a, b, c}) {
@@ -256,6 +265,8 @@ private:
   }
 
   void draw(const Line &raw) {
+    if (_corners.size() > kMostCorners)
+      return;
     // Without points that lie on the one before: they have no direction.
     Line line;
     for (size_t i = 0; i < raw.points.size(); ++i)
@@ -474,7 +485,11 @@ void PhVectorCanvas2d::reset(int width, int height) {
 bool PhVectorCanvas2d::color(Op &op, const Transform &transform,
                              const Paint &paint, float opacity) {
   opacity = std::clamp(opacity * paint.opacity, 0.0f, 1.0f);
-  if (paint.kind == PhVectorPaint::Kind::Solid || paint.stops.empty()) {
+  if (_corners.size() > kMostCorners)
+    return false;
+  if (paint.image
+          ? !paint.image->isValid()
+          : paint.kind == PhVectorPaint::Kind::Solid || paint.stops.empty()) {
     const PhColor &c = paint.color;
     const float a = c.a * opacity;
     op.color = {c.r * a, c.g * a, c.b * a, a};
@@ -572,6 +587,19 @@ void PhVectorCanvas2d::stroke(const Path &path, const Transform &transform,
     add(std::move(op), bounds.pixels(whole()));
 }
 
+void PhVectorCanvas2d::drawImage(std::shared_ptr<const PhImage> image,
+                                 const Transform &transform, float opacity) {
+  if (!image || !image->isValid())
+    return;
+  const auto width = static_cast<float>(image->width()),
+             height = static_cast<float>(image->height());
+  Paint paint;
+  paint.image = std::move(image);
+  paint.toGradient = {1.0f / width, 0.0f, 0.0f, 1.0f / height, 0.0f, 0.0f};
+  paint.opacity = opacity;
+  fill(Path::rect(0.0f, 0.0f, width, height), transform, paint);
+}
+
 void PhVectorCanvas2d::pushClip(const Path &path, const Transform &transform,
                                 PhOutlines::Rule rule) {
   Cut cut = _open.back().cuts.back();
@@ -644,6 +672,15 @@ void PhVectorCanvas2d::show(int layer, const Show &how) {
     op.show.mask = -1;
   // For some masks there is something where the layer has nothing.
   Box box = _passes[static_cast<size_t>(layer)].box;
+  if (const PhVector2f &by = how.offset; by.x() != 0.0f || by.y() != 0.0f) {
+    Bounds bounds;
+    if (!box.empty())
+      for (const PhVector2f &p :
+           {PhVector2f(static_cast<float>(box.x0), static_cast<float>(box.y0)),
+            PhVector2f(static_cast<float>(box.x1), static_cast<float>(box.y1))})
+        bounds.add(p + by);
+    box = bounds.pixels(whole());
+  }
   if (op.show.how == Mask::Add || op.show.how == Mask::Difference ||
       op.show.how == Mask::Lighten)
     box = box.with(_passes[static_cast<size_t>(op.show.mask)].box);

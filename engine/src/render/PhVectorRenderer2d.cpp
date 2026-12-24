@@ -2,6 +2,8 @@
 
 #include "PhEngine.hpp"
 #include "core/PhByteArray.hpp"
+#include "core/PhImage.hpp"
+#include "core/PhImageOps.hpp"
 #include "core/PhLog.hpp"
 #include "gpu/PhGpuBuffer.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
@@ -14,6 +16,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <map>
 #include <mutex>
@@ -42,6 +45,8 @@ enum Pipe : uint8_t {
   CoverSolidOdd,
   CoverGradient,
   CoverGradientOdd,
+  CoverImage,
+  CoverImageOdd,
   Unclip,
   Clip,
   ClipOdd,
@@ -59,6 +64,7 @@ enum Program : uint8_t {
   QuadOnly,
   Solid,
   GradientOf,
+  ImageOf,
   Layer,
   LayerBlend,
   BlurOf,
@@ -76,6 +82,7 @@ constexpr std::array<ProgramSource, ProgramCount> kPrograms = {{
     {"vector_quad", "vector_none", 0, 0},
     {"vector_quad", "vector_solid", 0, 1},
     {"vector_quad", "vector_gradient", 0, 1},
+    {"vector_quad", "vector_image", 1, 1},
     {"vector_quad", "vector_layer", 2, 1},
     {"vector_quad", "vector_blend", 3, 1},
     {"vector_quad", "vector_blur", 1, 1},
@@ -91,12 +98,16 @@ struct GradientBlock {
   float at[kMostStops];
   float colors[kMostStops][4];
 };
+struct ImageBlock {
+  float rowX[4], rowY[4];
+};
 struct BlurBlock {
   float place[4], sourceAt[4], along[4];
 };
 struct LayerBlock {
   float place[4], layerAt[4], maskAt[4], underAt[4];
   int32_t how[4];
+  float dark[4], middle[4], bright[4];
 };
 
 template <typename Block> PhByteArray bytesOf(const Block &block) {
@@ -108,6 +119,13 @@ struct Pooled {
   bool used = false;
   uint64_t lastUse = 0;
 };
+// An image as the GPU has it: premultiplied, and smaller and smaller.
+struct Sent {
+  std::weak_ptr<const PhImage> image;
+  std::unique_ptr<PhGpuTexture> texture; // none if it could not be
+};
+using SentImages = std::map<const PhImage *, Sent>;
+
 // What a pass with MSAA draws on before it is resolved.
 struct Canvases {
   std::unique_ptr<PhGpuTexture> color; // none without MSAA
@@ -204,10 +222,12 @@ PhGpuGraphicsPipelineDesc describe(Pipe pipe, PhGpuTextureFormat depth,
   // What is counted is gone again once it is covered.
   case CoverSolid:
   case CoverGradient:
+  case CoverImage:
     stencil(Compare::NotEqual, kCount, Op::Zero, Op::Zero, kCount);
     break;
   case CoverSolidOdd:
   case CoverGradientOdd:
+  case CoverImageOdd:
     stencil(Compare::NotEqual, 1, Op::Zero, Op::Zero, kCount);
     break;
   case Unclip:
@@ -256,6 +276,9 @@ Program programOf(Pipe pipe) {
   case CoverGradient:
   case CoverGradientOdd:
     return GradientOf;
+  case CoverImage:
+  case CoverImageOdd:
+    return ImageOf;
   case Show:
   case ShowScreen:
   case ShowExclusion:
@@ -333,6 +356,29 @@ bool Shared::prepare(PhGpuServer &server, PhGpuSampleCount samples) {
     made[i] = std::move(pipeline);
   }
   return true;
+}
+
+std::unique_ptr<PhGpuTexture>
+send(PhGpuDevice &device, PhGpuCommandBuffer &commands, const PhImage &image) {
+  const auto plain = PhImageOps::convert(image, PhPixelFormat::RGBA8);
+  if (!plain || !plain->isValid())
+    return nullptr;
+  uint8_t *p = plain->data();
+  for (size_t i = 0, n = plain->totalBytes(); i + 3 < n; i += 4)
+    if (const int a = p[i + 3]; a < 255)
+      for (size_t k = i; k < i + 3; ++k)
+        p[k] = static_cast<uint8_t>((p[k] * a + 127) / 255);
+  auto made = device.newTexture();
+  made->setFormat(kColor);
+  made->setSize(static_cast<uint32_t>(plain->width()),
+                static_cast<uint32_t>(plain->height()));
+  made->setUsage(PhGpuTextureUsage::Sampler | PhGpuTextureUsage::ColorTarget);
+  made->setMipLevels(static_cast<uint32_t>(std::bit_width(
+      static_cast<uint32_t>(std::max(plain->width(), plain->height())))));
+  if (!made->create() || !made->uploadFromImage(commands, *plain))
+    return nullptr;
+  commands.generateMipmaps(*made);
+  return made;
 }
 
 std::unique_ptr<PhGpuTexture> newTarget(PhGpuDevice &device, uint32_t width,
@@ -423,10 +469,10 @@ struct Part {
 class Drawing {
 public:
   Drawing(Shared &all, PhGpuDevice &device, PhGpuCommandBuffer &commands,
-          const Canvas &picture, PhGpuBuffer *corners, PhGpuTexture &target,
-          PhGpuSampleCount samples)
+          const Canvas &picture, PhGpuBuffer *corners, SentImages &images,
+          PhGpuTexture &target, PhGpuSampleCount samples)
       : _all(all), _device(device), _commands(commands), _picture(picture),
-        _corners(corners), _target(target), _samples(samples),
+        _corners(corners), _images(images), _target(target), _samples(samples),
         _pipes(all.pipelines[samples]), _parts(picture.passCount()) {}
   ~Drawing() {
     for (Part &part : _parts)
@@ -436,6 +482,7 @@ public:
 
   bool run() {
     plan();
+    sendImages();
     const size_t last = _parts.size() - 1;
     for (size_t i = 0; i <= last; ++i) {
       if (i != last && !_parts[i].lastUser)
@@ -482,6 +529,15 @@ private:
     }
     for (size_t i = 0; i < _parts.size(); ++i)
       _parts[i].box = i + 1 == _parts.size() ? whole() : _picture.pass(i).box;
+  }
+
+  void sendImages() {
+    std::erase_if(_images,
+                  [](const auto &each) { return each.second.image.expired(); });
+    for (const Canvas::Gradient &each : _picture.gradients())
+      if (const auto &image = each.paint.image;
+          image && !_images.contains(image.get()))
+        _images[image.get()] = {image, send(_device, _commands, *image)};
   }
 
   Pooled *takeFor(int width, int height) {
@@ -606,14 +662,29 @@ private:
 
   void cover(const Canvas::Op &op, const Box &box) {
     const bool strokes = op.kind == Canvas::Op::Kind::Stroke;
+    const Canvas::Gradient *gradient =
+        op.gradient < 0
+            ? nullptr
+            : &_picture.gradients()[static_cast<size_t>(op.gradient)];
+    PhGpuTexture *image = nullptr;
+    if (gradient && gradient->paint.image) {
+      image = _images[gradient->paint.image.get()].texture.get();
+      if (!image)
+        return;
+    }
     // A stroke's reference is what it leaves, and says it is not clipped.
     bind(strokes ? CountStroke : CountFill, strokes ? 1 : 0);
     path(op.path);
-    if (op.gradient >= 0) {
+    if (image) {
+      bind(op.evenOdd ? CoverImageOdd : CoverImage, 0);
+      ImageBlock block{};
+      setRows(*gradient, block.rowX, block.rowY);
+      block.rowY[3] = gradient->paint.opacity;
+      _commands.bindFragmentSampler(0, *image, *_all.sampler);
+      _commands.pushFragmentUniformData(0, bytesOf(block));
+    } else if (gradient) {
       bind(op.evenOdd ? CoverGradientOdd : CoverGradient, 0);
-      _commands.pushFragmentUniformData(
-          0, bytesOf(gradientBlock(
-                 _picture.gradients()[static_cast<size_t>(op.gradient)])));
+      _commands.pushFragmentUniformData(0, bytesOf(gradientBlock(*gradient)));
     } else {
       bind(op.evenOdd ? CoverSolidOdd : CoverSolid, 0);
       const float color[4] = {op.color.r, op.color.g, op.color.b, op.color.a};
@@ -622,15 +693,21 @@ private:
     quad(box);
   }
 
-  GradientBlock gradientBlock(const Canvas::Gradient &gradient) const {
-    const Canvas::Paint &paint = gradient.paint;
+  // From the target's pixels to the gradient's places.
+  void setRows(const Canvas::Gradient &gradient, float (&toX)[4],
+               float (&toY)[4]) const {
     const auto &m = gradient.toGradient;
     const auto x = static_cast<float>(_view.x), y = static_cast<float>(_view.y);
-    GradientBlock block{};
     const float rowX[] = {m[0], m[2], m[0] * x + m[2] * y + m[4]};
     const float rowY[] = {m[1], m[3], m[1] * x + m[3] * y + m[5]};
-    std::ranges::copy(rowX, block.rowX);
-    std::ranges::copy(rowY, block.rowY);
+    std::ranges::copy(rowX, toX);
+    std::ranges::copy(rowY, toY);
+  }
+
+  GradientBlock gradientBlock(const Canvas::Gradient &gradient) const {
+    const Canvas::Paint &paint = gradient.paint;
+    GradientBlock block{};
+    setRows(gradient, block.rowX, block.rowY);
     // One that is not inside is held to the edge.
     PhVector2f focal = paint.focal;
     if (focal.norm() > 0.99f)
@@ -678,7 +755,18 @@ private:
     block.place[1] = static_cast<float>(_view.y);
     block.place[2] = op.show.opacity;
     setAt(block.layerAt, layer);
+    block.layerAt[0] += op.show.offset.x();
+    block.layerAt[1] += op.show.offset.y();
     setAt(block.maskAt, mask);
+    const Canvas::Tones &tones = op.show.tones;
+    block.place[3] = std::clamp(tones.amount, 0.0f, 1.0f);
+    const auto put = [](const PhColor &c, float (&to)[4]) {
+      const float rgba[] = {c.r, c.g, c.b, c.a};
+      std::ranges::copy(rgba, to);
+    };
+    put(tones.dark, block.dark);
+    put(tones.middle, block.middle);
+    put(tones.bright, block.bright);
     block.how[0] = static_cast<int32_t>(op.show.how);
     block.how[1] = static_cast<int32_t>(blend);
     _commands.bindFragmentSampler(0, *layer.on->texture, *_all.sampler);
@@ -770,6 +858,7 @@ private:
   PhGpuCommandBuffer &_commands;
   const Canvas &_picture;
   PhGpuBuffer *_corners;
+  SentImages &_images;
   PhGpuTexture &_target;
   PhGpuSampleCount _samples;
   std::array<std::unique_ptr<PhGpuPipeline>, PipeCount> &_pipes;
@@ -784,6 +873,7 @@ private:
 
 struct PhVectorRenderer2d::Impl {
   std::unique_ptr<PhGpuBuffer> corners;
+  SentImages images;
   Cost cost;
 
   bool upload(PhGpuDevice &device, const std::vector<PhVector2f> &points) {
@@ -810,7 +900,10 @@ struct PhVectorRenderer2d::Impl {
 PhVectorRenderer2d::PhVectorRenderer2d() : _impl(std::make_unique<Impl>()) {}
 PhVectorRenderer2d::~PhVectorRenderer2d() = default;
 
-void PhVectorRenderer2d::release() { _impl->corners.reset(); }
+void PhVectorRenderer2d::release() {
+  _impl->corners.reset();
+  _impl->images.clear();
+}
 
 PhVectorRenderer2d::Cost PhVectorRenderer2d::lastCost() const {
   return _impl->cost;
@@ -841,7 +934,7 @@ bool PhVectorRenderer2d::draw(PhGpuCommandBuffer &commands,
   {
     Drawing drawing(all, device, commands, picture,
                     picture.corners().empty() ? nullptr : _impl->corners.get(),
-                    target, samples);
+                    _impl->images, target, samples);
     drawn = drawing.run();
     _impl->cost.passes = drawing.passes();
   }

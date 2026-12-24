@@ -7,7 +7,10 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <vector>
+
+class PhImage;
 
 /**
  * @brief Takes down a picture of paths, for PhVectorRenderer2d to draw
@@ -43,6 +46,10 @@ public:
 
   // Its gradient is in the path's own places.
   struct Paint : PhVectorPaint {
+    // Instead of colours: a picture, straight, from 0 to 1 across and down the
+    // gradient's places, its edge going on past them. One that is given again
+    // has to be the same still, and is then not sent to the GPU again.
+    std::shared_ptr<const PhImage> image;
     Paint() = default;
     Paint(const PhVectorPaint &paint) : PhVectorPaint(paint) {}
     Paint(const PhColor &plain) { color = plain; }
@@ -95,12 +102,22 @@ public:
     Lighten,
     Darken
   };
+  // Other colours for a layer, by how light its own are: those of what is
+  // black, halfway and white, and what is between them. Their opacity is
+  // multiplied with the layer's. Three times the same one paints it over.
+  struct Tones {
+    PhColor dark, middle, bright;
+    float amount = 0.0f; // 1: only these, 0: only its own
+  };
   struct Show {
     float opacity = 1.0f;
     // With what is under it in the same layer; over nothing it is Normal.
     Blend blend = Blend::Normal;
     Mask how = Mask::None;
     int mask = -1; // another layer
+    Tones tones;
+    // Moves the layer, and not its mask.
+    PhVector2f offset{0.0f, 0.0f};
   };
 
   PhVectorCanvas2d(int width, int height);
@@ -114,6 +131,9 @@ public:
             PhOutlines::Rule rule = PhOutlines::Rule::NonZero);
   void stroke(const Path &path, const Transform &transform, const Pen &pen,
               const Paint &paint);
+  // A pixel of it is as large as 1 of the path's places.
+  void drawImage(std::shared_ptr<const PhImage> image,
+                 const Transform &transform, float opacity = 1.0f);
 
   // Until popClip(), only what is inside of this too is drawn.
   void pushClip(const Path &path, const Transform &transform,
@@ -164,7 +184,7 @@ public:
     Triangles path;
     bool evenOdd = false;
     PhColor color{0.0f, 0.0f, 0.0f, 0.0f}; // premultiplied
-    int gradient = -1;                     // instead of the colour
+    int gradient = -1;                     // or image, instead of the colour
     int layer = -1;                        // of passes
     int under = -1; // what is under it, where the blend has to read that
     Show show;

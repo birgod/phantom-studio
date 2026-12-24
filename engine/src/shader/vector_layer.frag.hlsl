@@ -13,16 +13,28 @@ SamplerState underSampler : register(s2, space2);
 
 cbuffer LayerBlock : register(b0, space3)
 {
-    float4 place;   // the target's origin in the picture; z: opacity
+    float4 place;   // the target's origin in the picture; z: opacity, w: how
+                    // much of its own colours the tones take the place of
     float4 layerAt; // phVectorTexel
     float4 maskAt;
     float4 underAt;
     int4 how;       // PhVectorCanvas2d::Mask and Blend
+    float4 dark;    // PhVectorCanvas2d::Tones, straight
+    float4 middle;
+    float4 bright;
 };
 
 float luminance(float3 color)
 {
     return dot(color, float3(0.2126, 0.7152, 0.0722));
+}
+
+float4 toned(float4 color)
+{
+    float light = luminance(color.rgb) / max(color.a, 1e-6) * 2.0;
+    float4 tone = light < 1.0 ? lerp(dark, middle, light)
+                              : lerp(middle, bright, saturate(light - 1.0));
+    return lerp(color, float4(tone.rgb * tone.a, tone.a) * color.a, place.w);
 }
 
 float4 masked(float4 color, float4 by)
@@ -114,7 +126,10 @@ float3 blended(float3 s, float3 d)
 float4 main(float4 position : SV_Position) : SV_Target
 {
     float2 at = place.xy + position.xy;
-    float4 color = phVectorTexel(layer, layerSampler, layerAt, at) * place.z;
+    float4 color = phVectorTexel(layer, layerSampler, layerAt, at);
+    if (place.w > 0.0)
+        color = toned(color);
+    color *= place.z;
     if (how.x != 0)
         color = masked(color, phVectorTexel(mask, maskSampler, maskAt, at));
 #ifdef PH_VECTOR_BLEND

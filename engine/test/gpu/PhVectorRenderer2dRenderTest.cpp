@@ -1,5 +1,6 @@
 #include <PhEngine.hpp>
 #include <core/PhColor.hpp>
+#include <core/PhImage.hpp>
 #include <gpu/PhGpuCommandBuffer.hpp>
 #include <gpu/PhGpuDevice.hpp>
 #include <gpu/PhGpuServer.hpp>
@@ -582,6 +583,158 @@ TEST_F(PhVectorRenderer2dRender, ManyLayersLieOverOneAnotherInTheirOrder) {
                      i % 2 ? Texel{255, 0, 0, 255} : Texel{255, 255, 255, 255}))
         << i;
   EXPECT_TRUE(near(picture.at(62, 32), {0, 255, 0, 255}));
+}
+
+// Red, green / blue, half a white: each `side` pixels large.
+std::shared_ptr<PhImage> fourColors(int side) {
+  auto image =
+      std::make_shared<PhImage>(side * 2, side * 2, PhPixelFormat::RGBA8);
+  for (int y = 0; y < side * 2; ++y)
+    for (int x = 0; x < side * 2; ++x)
+      image->setPixel(x, y,
+                      y < side   ? x < side ? kRed : kGreen
+                      : x < side ? PhColor(0.0f, 0.0f, 1.0f, 1.0f)
+                                 : PhColor(1.0f, 1.0f, 1.0f, 0.5f));
+  return image;
+}
+
+TEST_F(PhVectorRenderer2dRender, DrawsAnImageWhereItIsPut) {
+  Canvas canvas(kSize, kSize);
+  // Turned by a quarter: what was right is down, and what was down is left.
+  canvas.drawImage(fourColors(8), {0.0f, 2.0f, -2.0f, 0.0f, 48.0f, 16.0f});
+  const Picture picture = render(canvas);
+  EXPECT_TRUE(near(picture.at(40, 24), {255, 0, 0, 255}));
+  EXPECT_TRUE(near(picture.at(40, 40), {0, 255, 0, 255}));
+  EXPECT_TRUE(near(picture.at(24, 24), {0, 0, 255, 255}));
+  EXPECT_TRUE(near(picture.at(24, 40), {128, 128, 128, 128}));
+  EXPECT_EQ(picture.at(15, 40), kNothing);
+  EXPECT_EQ(picture.at(48, 40), kNothing);
+  EXPECT_NEAR(picture.covered(), 1024.0 * 7.0 / 8.0, 4.0);
+}
+
+TEST_F(PhVectorRenderer2dRender, AnImageMadeSmallShowsAllOfIt) {
+  auto image = std::make_shared<PhImage>(256, 256, PhPixelFormat::RGBA8);
+  for (int y = 0; y < 256; ++y) // every fourth line
+    for (int x = 0; x < 256; ++x)
+      image->setPixel(x, y, y % 4 ? PhColor(0.0f, 0.0f, 0.0f, 1.0f) : kWhite);
+  Canvas canvas(kSize, kSize);
+  canvas.drawImage(image, {0.125f, 0.0f, 0.0f, 0.125f, 0.0f, 0.0f}, 0.5f);
+  const Picture picture = render(canvas);
+  for (int y = 4; y < 28; ++y)
+    EXPECT_TRUE(near(picture.at(16, y), {32, 32, 32, 128}, 3)) << y;
+}
+
+TEST_F(PhVectorRenderer2dRender, AnImageFillsAnyPathAndIsClipped) {
+  Canvas canvas(kSize, kSize);
+  Canvas::Paint paint;
+  paint.image = fourColors(16);
+  paint.toGradient = {1.0f / 64.0f, 0.0f, 0.0f, 1.0f / 64.0f, 0.0f, 0.0f};
+  canvas.pushClip(Path::rect(0, 0, 32, 64), kPlain);
+  canvas.fill(Path::ellipse({32.0f, 32.0f}, {30.0f, 30.0f}), kPlain, paint);
+  canvas.popClip();
+  // Another one, and the same again, in one picture.
+  canvas.drawImage(fourColors(1), {4.0f, 0.0f, 0.0f, 4.0f, 56.0f, 0.0f});
+  canvas.fill(Path::rect(56, 56, 8, 8), kPlain, paint);
+  const Picture picture = render(canvas);
+  EXPECT_TRUE(near(picture.at(20, 20), {255, 0, 0, 255}));
+  EXPECT_TRUE(near(picture.at(20, 44), {0, 0, 255, 255}));
+  EXPECT_EQ(picture.at(1, 1), kNothing);
+  EXPECT_EQ(picture.at(40, 32), kNothing);
+  EXPECT_TRUE(near(picture.at(56, 0), {255, 0, 0, 255}));
+  EXPECT_TRUE(near(picture.at(60, 60), {128, 128, 128, 128}));
+}
+
+TEST_F(PhVectorRenderer2dRender, TonesTakeThePlaceOfALayersColours) {
+  Canvas canvas(kSize, kSize);
+  const auto layer = [&] {
+    canvas.beginLayer();
+    canvas.fill(Path::rect(0, 0, 16, kSize), kPlain,
+                PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+    canvas.fill(Path::rect(16, 0, 16, kSize), kPlain,
+                PhColor(0.5f, 0.5f, 0.5f, 1.0f));
+    canvas.fill(Path::rect(32, 0, 16, kSize), kPlain,
+                PhColor(1.0f, 1.0f, 1.0f, 0.5f));
+    return canvas.endLayer();
+  };
+  Canvas::Show show;
+  show.tones = {kRed, kGreen, PhColor(0.0f, 0.0f, 1.0f, 1.0f), 1.0f};
+  canvas.show(layer(), show);
+  Picture picture = render(canvas);
+  EXPECT_TRUE(near(picture.at(8, 32), {255, 0, 0, 255}));
+  EXPECT_TRUE(near(picture.at(24, 32), {0, 254, 1, 255}, 2));
+  EXPECT_TRUE(near(picture.at(40, 32), {0, 0, 128, 128}));
+  EXPECT_EQ(picture.at(56, 32), kNothing);
+
+  // One colour, half seen through, for half of its own; and faded as a whole.
+  canvas.reset(kSize, kSize);
+  const PhColor half(1.0f, 0.0f, 0.0f, 0.5f);
+  show.tones = {half, half, half, 0.5f};
+  show.opacity = 0.5f;
+  canvas.show(layer(), show);
+  picture = render(canvas);
+  EXPECT_TRUE(near(picture.at(8, 32), {32, 0, 0, 96}));
+  EXPECT_TRUE(near(picture.at(40, 32), {48, 32, 32, 48}));
+}
+
+TEST_F(PhVectorRenderer2dRender, AMovedLayerLeavesItsMaskWhereItIs) {
+  Canvas canvas(kSize, kSize);
+  canvas.beginLayer();
+  canvas.fill(Path::rect(8, 8, 16, 16), kPlain, kRed);
+  const int layer = canvas.endLayer();
+  canvas.beginLayer();
+  canvas.fill(Path::rect(0, 0, 36, kSize), kPlain, kWhite);
+  const int mask = canvas.endLayer();
+  Canvas::Show show;
+  show.offset = {16.0f, 24.0f};
+  show.how = Mask::Alpha;
+  show.mask = mask;
+  canvas.show(layer, show);
+  Picture picture = render(canvas);
+  EXPECT_TRUE(near(picture.at(24, 32), {255, 0, 0, 255}));
+  EXPECT_TRUE(near(picture.at(35, 47), {255, 0, 0, 255}));
+  EXPECT_NEAR(picture.covered(), 12.0 * 16.0, 0.1);
+
+  // By less than a pixel, and out of the picture.
+  canvas.reset(kSize, kSize);
+  canvas.beginLayer();
+  canvas.fill(Path::rect(8, 8, 16, 16), kPlain, kRed);
+  const int again = canvas.endLayer();
+  show = {};
+  show.offset = {0.5f, 0.0f};
+  canvas.show(again, show);
+  show.offset = {-1e9f, 1e30f};
+  canvas.show(again, show);
+  picture = render(canvas);
+  EXPECT_TRUE(near(picture.at(8, 12), {128, 0, 0, 128}));
+  EXPECT_TRUE(near(picture.at(24, 12), {128, 0, 0, 128}));
+  EXPECT_NEAR(picture.covered(), 256.0, 0.5);
+}
+
+// What a file may say must not take all the memory: a line in dashes too small
+// to be seen is a whole one, and at some point nothing more is taken.
+TEST_F(PhVectorRenderer2dRender, SmallDashesAndCountlessShapesHaveAnEnd) {
+  Canvas canvas(kSize, kSize);
+  Canvas::Pen pen;
+  pen.width = 2.0f;
+  pen.cap = PhOutlines::Pen::Cap::Round;
+  Path line;
+  line.moveTo({0.0f, 32.0f}).lineTo({64.0f, 32.0f});
+  pen.dashes = {1e-6f, 1e-6f};
+  canvas.stroke(line, kPlain, pen, kRed);
+  EXPECT_LT(canvas.corners().size(), 1000u);
+  pen.dashes.assign(1000, 1e-3f);
+  pen.dashes.push_back(1.0f);
+  canvas.stroke(line, kPlain, pen, kRed);
+  EXPECT_LT(canvas.corners().size(), 8000u * 100u);
+  EXPECT_TRUE(near(render(canvas).at(32, 32), {255, 0, 0, 255}));
+
+  canvas.reset(kSize, kSize);
+  Path many;
+  for (int i = 0; i < 100000; ++i)
+    many.lineTo({static_cast<float>(i % 64), static_cast<float>(i % 63)});
+  for (int i = 0; i < 200; ++i)
+    canvas.fill(many, kPlain, kRed);
+  EXPECT_LT(canvas.corners().size(), size_t{20} << 20);
 }
 
 // Numbers no picture has must not hang or bring anything down.
