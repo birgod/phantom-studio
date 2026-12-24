@@ -136,3 +136,15 @@ set_target_properties(PhParticleResourceTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhParticleResourceTest)
+
+add_executable(PhModelPartsTest ${CMAKE_CURRENT_SOURCE_DIR}/PhModelPartsTest.cpp)
+
+target_link_libraries(PhModelPartsTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhModelPartsTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_gtest_discover_tests(PhModelPartsTest)

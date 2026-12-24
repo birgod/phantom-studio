@@ -27,6 +27,7 @@
 #include <optional>
 #include <set>
 #include <unordered_map>
+#include <unordered_set>
 
 struct PhSceneContainer3dResource::Impl {
   std::vector<MeshEntry> meshes;
@@ -118,6 +119,20 @@ std::shared_ptr<PhImage> toImage(const Ph3dDecodeTexture &texture) {
     return nullptr;
   std::memcpy(image->data(), texture.data.data(), image->totalBytes());
   return image;
+}
+
+// What each part of a decoded table is called in an id: its key, or its index
+// when it has none (or another part has it already).
+template <typename Part>
+std::vector<std::string> localNames(const std::vector<Part> &parts) {
+  std::vector<std::string> names(parts.size());
+  std::unordered_set<std::string> taken;
+  for (size_t i = 0; i < parts.size(); ++i) {
+    const std::string &key = parts[i].key;
+    names[i] =
+        !key.empty() && taken.insert(key).second ? key : std::to_string(i);
+  }
+  return names;
 }
 
 } // namespace
@@ -296,23 +311,17 @@ bool PhSceneContainer3dResource::canRefillContent() const {
 
 void PhSceneContainer3dResource::refillContent() {
   const std::lock_guard lock(_impl->refillMutex);
-  const auto indexOf = [](const std::string &id) -> size_t {
-    const auto slash = id.find('/');
-    return slash == std::string::npos
-               ? SIZE_MAX
-               : static_cast<size_t>(
-                     std::strtoull(id.c_str() + slash + 1, nullptr, 10));
-  };
-  std::vector<std::pair<size_t, PhImageTextureResource *>> images;
+  // By id: the file may have changed since, and its parts moved.
+  std::unordered_map<std::string, PhImageTextureResource *> images;
   for (const auto &entry : _impl->textures)
     if (auto *image =
             dynamic_cast<PhImageTextureResource *>(entry.texture.get());
         image && image->needsOwnerContent())
-      images.emplace_back(indexOf(entry.id), image);
-  std::vector<std::pair<size_t, PhMesh3dResource *>> meshes;
+      images.emplace(entry.id, image);
+  std::unordered_map<std::string, PhMesh3dResource *> meshes;
   for (const auto &entry : _impl->meshes)
     if (entry.mesh && entry.mesh->needsOwnerContent())
-      meshes.emplace_back(indexOf(entry.id), entry.mesh.get());
+      meshes.emplace(entry.id, entry.mesh.get());
   // Put back already, by a part that asked first.
   if (images.empty() && meshes.empty())
     return;
@@ -325,12 +334,16 @@ void PhSceneContainer3dResource::refillContent() {
                  _impl->sourcePath);
     return;
   }
-  for (const auto &[index, image] : images)
-    if (index < result.textures.size())
-      image->setImageFromOwner(toImage(result.textures[index]));
-  for (const auto &[index, mesh] : meshes)
-    if (index < result.primitives.size())
-      mesh->setMeshFromOwner(meshFromDecoded(result.primitives[index].mesh));
+  const auto textureNames = localNames(result.textures);
+  for (size_t i = 0; i < result.textures.size(); ++i)
+    if (const auto it = images.find("textures/" + textureNames[i]);
+        it != images.end())
+      it->second->setImageFromOwner(toImage(result.textures[i]));
+  const auto primitiveNames = localNames(result.primitives);
+  for (size_t i = 0; i < result.primitives.size(); ++i)
+    if (const auto it = meshes.find("meshes/" + primitiveNames[i]);
+        it != meshes.end())
+      it->second->setMeshFromOwner(meshFromDecoded(result.primitives[i].mesh));
 }
 
 void PhSceneContainer3dResource::prepareGpuResources() {
@@ -555,6 +568,10 @@ void PhSceneContainer3dResource::onDisable() {}
 bool PhSceneContainer3dResource::applyDecodeResult(Ph3dDecodeResult &&result) {
   clearSceneContents();
 
+  const auto textureNames = localNames(result.textures);
+  const auto materialNames = localNames(result.materials);
+  const auto primitiveNames = localNames(result.primitives);
+
   // The file's textures and materials, published once each. They are shared
   // tables in the decode result for exactly this reason: a texture used by
   // twenty primitives is one asset, not twenty copies of one image.
@@ -571,7 +588,7 @@ bool PhSceneContainer3dResource::applyDecodeResult(Ph3dDecodeResult &&result) {
     texture->setMagFilter(source.magFilter);
     texture->setImageFromOwner(image);
     const std::string index = std::to_string(i);
-    const std::string textureId = "textures/" + index;
+    const std::string textureId = "textures/" + textureNames[i];
     const std::string name = result.textures[i].name.empty()
                                  ? "Texture " + index
                                  : result.textures[i].name;
@@ -597,7 +614,7 @@ bool PhSceneContainer3dResource::applyDecodeResult(Ph3dDecodeResult &&result) {
   for (size_t i = 0; i < result.materials.size(); ++i) {
     const auto &src = result.materials[i];
     const std::string index = std::to_string(i);
-    materialIds[i] = "materials/" + index;
+    materialIds[i] = "materials/" + materialNames[i];
     const std::string name = src.name.empty() ? "Material " + index : src.name;
     if (auto own = createMaterial(i, src, textureOf)) {
       addMaterial(materialIds[i], name, std::move(own));
@@ -631,8 +648,8 @@ bool PhSceneContainer3dResource::applyDecodeResult(Ph3dDecodeResult &&result) {
   for (size_t i = 0; i < result.primitives.size(); ++i) {
     auto &primitiveData = result.primitives[i];
     const std::string index = std::to_string(i);
-    const std::string meshId = "meshes/" + index;
-    const std::string primitiveId = "primitives/" + index;
+    const std::string meshId = "meshes/" + primitiveNames[i];
+    const std::string primitiveId = "primitives/" + primitiveNames[i];
 
     const bool lines = primitiveData.mesh.topology == Ph3dDecodeTopology::Lines;
     auto meshData = meshFromDecoded(primitiveData.mesh);
@@ -661,12 +678,12 @@ bool PhSceneContainer3dResource::applyDecodeResult(Ph3dDecodeResult &&result) {
         material->setTransparent(src.transparent);
         material->setAlphaCutoff(src.alphaCutoff);
       }
-      materialId = "materials/lines/" + index;
+      materialId = "materials/lines/" + primitiveNames[i];
       addMaterial(materialId, "Lines " + index, std::move(material));
     } else if (hasMaterial) {
       materialId = materialIds[primitiveData.material];
     } else {
-      materialId = "materials/default/" + index;
+      materialId = "materials/default/" + primitiveNames[i];
       addMaterial(materialId, "Material " + index,
                   std::make_shared<PhPbrMaterial3dResource>());
     }
@@ -832,7 +849,9 @@ void PhSceneContainer3dResource::addHierarchy(Node root,
     node.transform.setRotation(source.rotation);
     node.transform.setScale(source.scale);
     for (int primitive : source.primitives)
-      node.primitiveIds.push_back("primitives/" + std::to_string(primitive));
+      if (primitive >= 0 &&
+          primitive < static_cast<int>(_impl->primitives.size()))
+        node.primitiveIds.push_back(_impl->primitives[primitive].id);
     if (source.skin >= 0 && source.skin < static_cast<int>(result.skins.size()))
       node.skinId = "skins/" + std::to_string(source.skin);
     for (int child : children[i])
@@ -879,8 +898,7 @@ void PhSceneContainer3dResource::addHierarchy(Node root,
           const std::string owner =
               paths[channel.node] +
               (onItself ? std::string()
-                        : "/" + primitiveNodeName("primitives/" +
-                                                  std::to_string(p))) +
+                        : "/" + primitiveNodeName(_impl->primitives[p].id)) +
               "#MorphTargetsComponent3d:weights[";
           if (channel.target >= 0) {
             // One target's own keys.

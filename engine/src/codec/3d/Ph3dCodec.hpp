@@ -72,6 +72,8 @@ struct Ph3dDecodeTexture {
   // The texture's index in the file, for a format layered on it that names
   // textures so; -1 when the format has none.
   int source = -1;
+  // What the file knows it by, see Ph3dDecodeResult.
+  std::string key;
 };
 
 // A material as the file describes it, in the vocabulary the engine shades
@@ -121,6 +123,9 @@ struct Ph3dDecodeMaterial {
   int normalMap = -1;
   int geometryOcclusionMap = -1;
   int emissionColorMap = -1;
+
+  // What the file knows it by, see Ph3dDecodeResult.
+  std::string key;
 };
 
 struct Ph3dDecodePrimitive {
@@ -128,6 +133,8 @@ struct Ph3dDecodePrimitive {
   // Index into Ph3dDecodeResult::materials, or -1 when the source gave the
   // primitive none.
   int material = -1;
+  // What the file knows it by, see Ph3dDecodeResult.
+  std::string key;
 };
 
 // One node of the file's hierarchy, where it is relative to its parent.
@@ -183,6 +190,11 @@ struct Ph3dDecodeResult {
   // Shared tables. A file's materials and textures belong to the file, not to
   // whichever primitive happened to mention them first -- keeping them here is
   // what stops one texture becoming N copies of itself.
+  //
+  // What a user changed on one, or hung on it, is found again by its place in
+  // the table -- or by its key, from a format that names its parts for good (a
+  // USD prim's path): then it is found also after the file gained a part before
+  // it. A key is its own among its table's, and holds no '#' or ':'.
   std::vector<Ph3dDecodeTexture> textures;
   std::vector<Ph3dDecodeMaterial> materials;
   std::vector<Ph3dDecodePrimitive> primitives;
