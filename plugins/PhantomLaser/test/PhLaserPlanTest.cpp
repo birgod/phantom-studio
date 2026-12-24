@@ -323,9 +323,10 @@ TEST(PhLaserPlan, NumbersThatAreNoneAreLeftOut) {
   const auto plan = phLaserPlan(
       {line({{kNone, 0.0f}, {kEver, 0.0f}}),
        line({{0.0f, 0.0f}, {kNone, 0.0f}, {0.5f, 0.0f}}), line({}),
+       line({{0.5f, 0.0f}, {1e30f, -1e30f}, {0.0f, 0.0f}, {-1e38f, 0.0f}}),
        PhLaserLine{{{0.0f, 0.0f}, {1.0f, 0.0f}, {1.0f, 1.0f}}, {}, false}},
       {}, {}, kPlenty);
-  EXPECT_EQ(plan.lines, 1u);
+  EXPECT_EQ(plan.lines, 2u);
   for (const PhLaserPoint &p : plan.points)
     EXPECT_TRUE(std::isfinite(p.x) && std::isfinite(p.y));
 }
@@ -481,6 +482,177 @@ TEST(PhLaserCorners, OnlyWhatASquareCanLookLikeIsPossible) {
   corners = {};
   corners.topLeft = {std::numeric_limits<float>::quiet_NaN(), 1.0f};
   EXPECT_FALSE(corners.arePossible());
+}
+
+// ── Walls that are not flat ────────────────────────────────────────────────
+
+// Somebody looks along Z at a wall, and a projector beside and below them does
+// too. Both have what they see from -1 to 1.
+struct Curved {
+  enum class Kind { Column, Corner } kind;
+  static constexpr float Reach = 0.4f;
+  static constexpr float Across = 0.6f, Up = -0.3f; // of the projector, metres
+
+  // How far a way from (x, y) goes along Z until it meets the wall.
+  float meets(float x, float dx) const {
+    if (kind == Kind::Corner) {
+      // Two walls, four metres off where they meet.
+      const float right = (4.0f - x * 0.7f) / (1.0f + dx * 0.7f);
+      const float left = (4.0f + x * 0.7f) / (1.0f - dx * 0.7f);
+      return std::min(right, left);
+    }
+    // Round an upright line five metres off, two metres thick each way.
+    const float a = dx * dx + 1.0f, b = x * dx - 5.0f;
+    const float c = x * x + 25.0f - 4.0f;
+    return (-b - std::sqrt(b * b - a * c)) / a;
+  }
+  PhVector2f told(const PhVector2f &seen) const {
+    const float dx = seen.x() * Reach, dy = seen.y() * Reach;
+    const float z = meets(0.0f, dx);
+    return {(dx * z - Across) / z / Reach, (dy * z - Up) / z / Reach};
+  }
+  PhVector2f seen(const PhVector2f &told) const {
+    const float dx = told.x() * Reach, dy = told.y() * Reach;
+    const float z = meets(Across, dx);
+    return {(Across + dx * z) / z / Reach, (Up + dy * z) / z / Reach};
+  }
+  // What somebody comes to who moves each point to where it should be.
+  PhLaserWall fitted(int columns, int rows) const {
+    PhLaserWall wall = PhLaserWall{}.withGrid(columns, rows);
+    wall.isRound = kind == Kind::Column;
+    for (int row = 0; row < rows; ++row)
+      for (int column = 0; column < columns; ++column) {
+        const PhVector2f place = wall.placeOf(column, row);
+        wall.moves[static_cast<size_t>(row * columns + column)] =
+            told(place) - place;
+      }
+    return wall;
+  }
+};
+
+TEST(PhLaserWall, ACircleIsRoundOnAColumnAndInACorner) {
+  std::vector<PhVector2f> circle;
+  for (int i = 0; i < 200; ++i)
+    circle.emplace_back(std::cos(static_cast<float>(i) * 0.0314159f),
+                        std::sin(static_cast<float>(i) * 0.0314159f));
+  for (const Curved there :
+       {Curved{Curved::Kind::Column}, Curved{Curved::Kind::Corner}}) {
+    const PhVector2f back = there.seen(there.told({0.3f, 0.5f}));
+    ASSERT_NEAR(back.x(), 0.3f, 1e-4f);
+    ASSERT_NEAR(back.y(), 0.5f, 1e-4f);
+    const auto farOff = [&](const PhLaserWall &wall) {
+      PhLaserPlacement placement;
+      placement.size = {0.5f, 0.5f};
+      placement.position = {0.1f, -0.1f};
+      placement.wall = wall;
+      float worst = 0.0f;
+      size_t lit = 0;
+      const auto plan =
+          phLaserPlan({line(circle, true)}, placement, {}, kPlenty);
+      EXPECT_LE(waysOf(plan.points).longestLit, 0.0201f);
+      for (const PhLaserPoint &p : plan.points) {
+        if (!p.isLit())
+          continue;
+        ++lit;
+        const PhVector2f at = there.seen({p.x, p.y});
+        worst = std::max(
+            worst, std::abs(std::hypot(at.x() - 0.1f, at.y() + 0.1f) - 0.5f));
+      }
+      EXPECT_GT(lit, 50u);
+      return worst;
+    };
+    EXPECT_GT(farOff({}), 0.1f);
+    EXPECT_LT(farOff(there.fitted(5, 5)), 0.01f);
+    EXPECT_LT(farOff(there.fitted(9, 9)), 0.004f);
+  }
+}
+
+TEST(PhLaserWall, AFlatOneChangesNothing) {
+  PhLaserPlacement placement;
+  placement.corners.topRight = {0.8f, 0.7f};
+  const PhLaserLines lines = {
+      line({{-0.9f, 0.3f}, {0.8f, 0.4f}, {0.1f, -0.7f}}, true),
+      line({{0.5f, 0.5f}})};
+  const auto before = phLaserPlan(lines, placement, {}, kPlenty);
+  placement.wall = placement.wall.withGrid(7, 4);
+  EXPECT_TRUE(placement.wall.isFlat());
+  EXPECT_EQ(phLaserPlan(lines, placement, {}, kPlenty).points, before.points);
+}
+
+TEST(PhLaserWall, IsMovedByItsPointsAndLastSeenFromTheSide) {
+  PhLaserPlacement placement;
+  placement.corners = {
+      {-0.9f, 0.5f}, {0.7f, 0.9f}, {0.6f, -0.8f}, {-0.8f, -0.4f}};
+  const auto dot = [&](const PhVector2f &at) {
+    const auto plan = phLaserPlan({line({at})}, placement, {}, kPlenty);
+    return PhVector2f{plan.points.front().x, plan.points.front().y};
+  };
+  const PhVector2f wanted = dot({0.2f, -0.1f});
+  const PhVector2f edge = dot({1.0f, 0.0f});
+  placement.wall.moves[4] = {0.2f, -0.1f}; // the middle of three by three
+  EXPECT_NEAR(dot({0.0f, 0.0f}).x(), wanted.x(), 1e-5f);
+  EXPECT_NEAR(dot({0.0f, 0.0f}).y(), wanted.y(), 1e-5f);
+  EXPECT_NEAR(dot({1.0f, 0.0f}).x(), edge.x(), 1e-5f);
+
+  // What is straight has its bend at the line of the grid, or none.
+  PhLaserWall wall;
+  wall.moves[4] = {0.0f, 0.4f};
+  wall.isRound = false;
+  EXPECT_NEAR(wall({0.5f, 0.0f}).y(), 0.2f, 1e-6f);
+  EXPECT_NEAR(wall({0.01f, 0.0f}).y(), 0.396f, 1e-6f);
+  wall.isRound = true;
+  EXPECT_GT(wall({0.5f, 0.0f}).y(), 0.2f);
+  EXPECT_NEAR(wall({0.01f, 0.0f}).y(), 0.4f, 1e-3f);
+  // Beside the square it goes on as at its edge.
+  wall.moves[5] = {0.1f, 0.0f};
+  EXPECT_NEAR(wall({3.0f, 0.0f}).x(), 3.1f, 1e-6f);
+}
+
+TEST(PhLaserWall, KeepsItsShapeWithMorePoints) {
+  const PhLaserWall wall = Curved{Curved::Kind::Column}.fitted(5, 3);
+  const PhLaserWall more = wall.withGrid(9, 5);
+  ASSERT_EQ(more.moves.size(), 45u);
+  for (float x = -1.0f; x <= 1.0f; x += 0.1f)
+    EXPECT_LT((wall({x, 0.3f}) - more({x, 0.3f})).norm(), 0.01f) << x;
+  const PhLaserWall again = more.withGrid(5, 3);
+  for (size_t i = 0; i < wall.moves.size(); ++i)
+    EXPECT_LT((wall.moves[i] - again.moves[i]).norm(), 1e-5f) << i;
+}
+
+TEST(PhLaserWall, IsMendedWhateverItIsReadAs) {
+  const float none = std::numeric_limits<float>::quiet_NaN();
+  PhLaserWall wall;
+  wall.columns = -4;
+  wall.rows = 1000000;
+  wall = wall.mended();
+  EXPECT_EQ(wall.columns, 2);
+  EXPECT_EQ(wall.rows, PhLaserWall::Most);
+  EXPECT_EQ(wall.moves.size(), 2u * PhLaserWall::Most);
+  EXPECT_TRUE(wall.isFlat());
+  wall = {};
+  wall.moves[0] = {none, 0.0f};
+  wall.moves[1] = {90.0f, -0.5f};
+  wall = wall.mended();
+  EXPECT_EQ(wall.moves[0], (PhVector2f{0.0f, 0.0f}));
+  EXPECT_EQ(wall.moves[1], (PhVector2f{1.0f, -0.5f}));
+}
+
+TEST(PhLaserWall, WhatGoesFarOutsideTakesNoLonger) {
+  PhLaserPlacement placement;
+  placement.wall = Curved{Curved::Kind::Column}.fitted(17, 17);
+  std::vector<float> parts;
+  placement.wall.divide(parts, {-1e6f, -0.9f}, {1e6f, 0.9f});
+  // Across the square and up it, and once more at each line of the grid.
+  EXPECT_LE(parts.size(), 100u + 100u + 34u);
+  EXPECT_TRUE(std::ranges::is_sorted(parts));
+  EXPECT_EQ(parts.back(), 1.0f);
+  parts.clear();
+  placement.wall.divide(parts, {0.2f, 0.2f}, {0.2f, 0.2f});
+  EXPECT_EQ(parts, std::vector<float>{1.0f});
+  const auto plan = phLaserPlan({line({{-1e6f, 0.1f}, {1e6f, 0.1f}})},
+                                placement, {}, kPlenty);
+  for (const PhLaserPoint &p : plan.points)
+    EXPECT_TRUE(std::abs(p.x) <= 1.0f && std::abs(p.y) <= 1.0f);
 }
 
 // ── Safety ─────────────────────────────────────────────────────────────────

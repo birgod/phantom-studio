@@ -30,6 +30,10 @@ PhColor between(const PhColor &a, const PhColor &b, float at) {
 bool isFinite(const PhVector2f &v) {
   return std::isfinite(v.x()) && std::isfinite(v.y());
 }
+// So far away that numbers run out on the way there, it is nowhere.
+bool isSomewhere(const PhVector2f &v) {
+  return std::abs(v.x()) < 1e9f && std::abs(v.y()) < 1e9f;
+}
 PhLaserPoint point(const PhVector2f &at, const PhColor &light) {
   return {at.x(), at.y(), light.r, light.g, light.b};
 }
@@ -115,6 +119,23 @@ void addWithin(std::vector<Run> &out, const Run &line) {
   }
   piece.closed = whole && line.closed;
   end();
+}
+
+// A line as it has to be drawn to look like `line` on a wall that is not flat.
+Run bent(const Run &line, const PhLaserWall &wall) {
+  Run out;
+  out.closed = line.closed;
+  out.add(wall(line.points.front()), line.colors.front());
+  std::vector<float> parts;
+  for (size_t i = 1; i < line.points.size(); ++i) {
+    const PhVector2f &a = line.points[i - 1], &b = line.points[i];
+    parts.clear();
+    wall.divide(parts, a, b);
+    for (const float t : parts)
+      out.add(wall(between(a, b, t)),
+              between(line.colors[i - 1], line.colors[i], t));
+  }
+  return out;
 }
 
 // The way from the wall to the projector: what is straight stays so.
@@ -362,6 +383,7 @@ PhLaserPlan phLaserPlan(const PhLaserLines &lines,
   if (!placement.corners.arePossible())
     return plan;
   const Look look(placement.corners);
+  const bool isFlat = placement.wall.isFlat();
   std::vector<Run> runs, seen;
   for (size_t n = 0; n < lines.size(); ++n) {
     const PhLaserLine &line = lines[n];
@@ -377,7 +399,7 @@ PhLaserPlan phLaserPlan(const PhLaserLines &lines,
     for (size_t i = 0; i < line.points.size(); ++i) {
       const PhVector2f at = placement(line.points[i]);
       // The same place twice has no direction.
-      if (isFinite(at) &&
+      if (isSomewhere(at) &&
           (run.points.empty() || distance(run.points.back(), at) > 1e-6f))
         run.add(at, line.colorAt(i));
     }
@@ -386,6 +408,8 @@ PhLaserPlan phLaserPlan(const PhLaserLines &lines,
     run.closed = run.closed && run.points.size() > 2;
     if (run.closed)
       run.add(PhVector2f(run.points.front()), PhColor(run.colors.front()));
+    if (!isFlat)
+      run = bent(run, placement.wall);
     seen.clear();
     addSeen(seen, run, look);
     for (const Run &piece : seen)

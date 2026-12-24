@@ -2,6 +2,7 @@
 #include <reflection/PhReflection.hpp>
 #include <reflection/PhTypeRegistry.hpp>
 #include <render/PhDrawing.hpp>
+#include <serialization/PhReflectionArchive.hpp>
 #include "PhEtherDream.hpp"
 #include "PhIdn.hpp"
 #include "PhLaserNodes.hpp"
@@ -422,14 +423,14 @@ TEST(PhLaserOutput, IsNeverArmedByWhatIsSaved) {
   EXPECT_FALSE(device.armed());
   auto *type = PhTypeRegistry::getType<PhLaserOutputResource>();
   ASSERT_TRUE(type);
-  for (const char *name : {"armed", "showsFrame"}) {
+  for (const char *name : {"armed", "showsFrame", "showsGrid"}) {
     const auto *property = type->findProperty(name);
     ASSERT_TRUE(property) << name;
     EXPECT_TRUE(property->meta(PhMeta::Transient)) << name;
   }
   // Where the corners are is what took the time.
   for (const char *name :
-       {"topLeft", "topRight", "bottomRight", "bottomLeft"}) {
+       {"topLeft", "topRight", "bottomRight", "bottomLeft", "wall"}) {
     const auto *property = type->findProperty(name);
     ASSERT_TRUE(property) << name;
     EXPECT_FALSE(property->meta(PhMeta::Transient)) << name;
@@ -535,6 +536,88 @@ TEST(PhLaserOutput, TheFrameIsThereInPlaceOfThePictureWhileItIsInUse) {
   device.setShowsFrame(true);
   device.disable();
   EXPECT_FALSE(device.showsFrame());
+}
+
+TEST(PhLaserOutput, AWallIsFittedPointByPoint) {
+  PhLaserOutputResource device;
+  device.enable();
+  device.show(&device, square());
+  const auto before = device.plan()->points;
+  device.setWallGrid({5, 4});
+  EXPECT_EQ(device.plan()->points, before);
+  device.setWallPoint({9, 0});
+  EXPECT_EQ(device.wallPoint(), (PhVector2i{5, 1}));
+  device.setWallPoint({3, 2});
+  device.setWallMove({0.1f, -0.2f});
+  EXPECT_EQ(device.wall().moves[7], (PhVector2f{0.1f, -0.2f}));
+  EXPECT_NE(device.plan()->points, before);
+  device.setWallPoint({4, 2});
+  EXPECT_EQ(device.wallMove(), (PhVector2f{0.0f, 0.0f}));
+
+  // The grid is there in place of the picture, or the frame is.
+  device.setShowsFrame(true);
+  device.setShowsGrid(true);
+  EXPECT_FALSE(device.showsFrame());
+  EXPECT_EQ(device.plan()->lines, 10u); // 5, 4 and the ring
+  float widest = 0.0f;
+  for (const PhLaserPoint &p : device.plan()->points)
+    widest = std::max(widest, std::abs(p.x));
+  EXPECT_NEAR(widest, 1.0f, 1e-3f);
+  // Another point has its ring elsewhere.
+  const auto here = device.plan()->points;
+  device.setWallPoint({2, 3});
+  EXPECT_NE(device.plan()->points, here);
+  device.setShowsFrame(true);
+  EXPECT_FALSE(device.showsGrid());
+  device.setShowsGrid(true);
+  device.disable();
+  EXPECT_FALSE(device.showsGrid());
+
+  // Fewer points may leave out the one that was chosen.
+  device.setWallPoint({5, 4});
+  device.setWallGrid({2, 2});
+  EXPECT_EQ(device.wallPoint(), (PhVector2i{2, 2}));
+  device.setWallMove({0.3f, 0.0f});
+  device.resetWall();
+  EXPECT_TRUE(device.wall().isFlat());
+  EXPECT_EQ(device.wallGrid(), (PhVector2i{2, 2}));
+}
+
+TEST(PhLaserOutput, AWallIsThereAgainWhenItIsOpened) {
+  auto *type = PhTypeRegistry::getType<PhLaserOutputResource>();
+  ASSERT_TRUE(type);
+  PhLaserOutputResource device;
+  device.setWallGrid({4, 5});
+  device.setWallRound(false);
+  device.setWallPoint({4, 5});
+  device.setWallMove({0.25f, -0.125f});
+  device.setShowsGrid(true);
+  const PhArchive saved = PhReflectionArchive::save(&device, type);
+  PhLaserOutputResource opened;
+  ASSERT_TRUE(PhReflectionArchive::load(&opened, type, saved));
+  EXPECT_EQ(opened.wall(), device.wall());
+  EXPECT_EQ(opened.wallGrid(), (PhVector2i{4, 5}));
+  EXPECT_FALSE(opened.isWallRound());
+  EXPECT_FALSE(opened.showsGrid());
+}
+
+TEST(PhLaserOutput, AWallMovesThePictureAndNotTheZones) {
+  PhLaserOutputResource device;
+  device.setSize({1.0f, 1.0f});
+  device.setWallPoint({3, 2});
+  device.setWallMove({-0.4f, 0.0f});
+  device.setZones({{{0.6f, 0.0f}, {0.1f, 0.4f}}});
+  device.show(&device, square());
+  float middle = 1.0f;
+  for (const PhLaserPoint &p : device.preview()) {
+    if (!p.isLit())
+      continue;
+    EXPECT_FALSE(std::abs(p.x - 0.6f) < 0.05f && std::abs(p.y) < 0.2f)
+        << p.x << " " << p.y;
+    if (p.x > 0.0f && std::abs(p.y) < 0.5f)
+      middle = std::min(middle, p.x);
+  }
+  EXPECT_LT(middle, 0.75f);
 }
 
 TEST(PhLaserOutput, ThePreviewHasTheZonesAndFullLight) {

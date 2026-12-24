@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PhLaserLines.hpp"
+#include "PhLaserWall.hpp"
 
 #include <cstddef>
 #include <vector>
@@ -38,10 +39,12 @@ struct PhLaserPlacement {
   PhVector2f position{0.0f, 0.0f};
   float turn = 0.0f; // degrees
   bool mirrorX = false, mirrorY = false;
+  // What of the wall is not flat, in the square between the corners.
+  PhLaserWall wall{};
   // From the wall to the projector, last.
   PhLaserCorners corners{};
 
-  // On the wall.
+  // On the wall, as if it were flat.
   PhVector2f operator()(const PhVector2f &place) const;
   bool operator==(const PhLaserPlacement &) const = default;
 };

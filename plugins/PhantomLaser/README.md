@@ -63,7 +63,21 @@ A projector that looks at its wall from the side, or from below, draws a square 
 2. Move the corners until the square is upright on the wall and the circle is round. Moving them in keeps all of it in reach.
 3. Turn Shows Frame off. Size, **Position** and **Turn** are from now on those of the picture on the wall, and it stays upright wherever it is moved.
 
-Zones are not moved along: they stay where they are in what the projector reaches. Corners that cross over draw nothing, and the status says so.
+Zones are not moved along: they stay where they are in what the projector reaches. Corners that cross over draw nothing, and the status says so. For a wall that is not flat, go on [below](#walls-that-are-not-flat).
+
+## Walls that are not flat
+
+On a column, in a corner of a room or on a dome, what is straight looks bent. A grid of points over the square between the corners says how the wall does that:
+
+1. Set the corners first, as above, or leave them. Stand where the picture is to be seen from: it is right from there, and less so the further away one is.
+2. Turn on **Shows Grid**: the lines of the grid in place of the picture, with a ring around the point that is chosen. ⚠️ It goes all across the square, **however small Size is**, so look first where that light goes.
+3. Choose a point by **Wall Point**, its column from the left and its row from the top, and move it by **Wall Move** until it is where it would be on a flat wall. Go on until the lines look straight and evenly far apart.
+4. Where it is still bent between the points, have more of them by **Wall Grid**, up to 17 each way. The shape stays when their number is changed. The more there are, the more the grid flickers, and the picture does not.
+5. Turn Shows Grid off.
+
+**Round Wall** is for what is round. Turn it off for a wall with an edge, such as a corner of a room, and have a line of the grid lie along that edge.
+
+Wall Point and Wall Move can be set by a graph, as from a MIDI controller in the hand of whoever stands in front of the wall. **resetWall** makes it flat again. Zones are not moved along here either, and what is moved out of reach is cut off. Where the wall jumps, as from a pillar to the wall behind it, a line has a gap or a step that no grid takes away.
 
 ## Making it look right
 
@@ -84,7 +98,7 @@ The status says how many points the picture takes and how often a second it is d
 
 ## Not here
 
-Projectors on USB; walls that are not flat; writing ILDA files.
+Projectors on USB; finding the shape of a wall with a camera; writing ILDA files.
 
 ## Dependencies
 

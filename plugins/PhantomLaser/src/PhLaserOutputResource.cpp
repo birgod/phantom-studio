@@ -41,7 +41,9 @@ struct PhLaserOutputResource::Impl {
   std::vector<PhLaserZone> zones;
   float standing = 0.1f;
   PhLaserPlacement placement{.size = {0.5f, 0.5f}};
+  PhVector2i wallPoint{1, 1};
   bool showsFrame = false;
+  bool showsGrid = false;
   PhLaserPace pace;
   int pointRate = 20000;
   int colorDelay = 0;
@@ -65,13 +67,18 @@ struct PhLaserOutputResource::Impl {
     size_t most = 0;
     {
       std::lock_guard lock(mutex);
-      if (showsFrame)
-        lines = phLaserFrame();
-      for (const auto &[from, picture] : drawn)
-        if (picture.lines && !showsFrame)
-          lines.insert(lines.end(), picture.lines->begin(),
-                       picture.lines->end());
       where = placement;
+      if (showsGrid) {
+        lines = phLaserGrid(where.wall, wallPoint.x() - 1, wallPoint.y() - 1);
+        where = {.wall = where.wall, .corners = where.corners};
+      } else if (showsFrame) {
+        lines = phLaserFrame();
+      } else {
+        for (const auto &[from, picture] : drawn)
+          if (picture.lines)
+            lines.insert(lines.end(), picture.lines->begin(),
+                         picture.lines->end());
+      }
       how = pace;
       // One that takes longer than a second is no picture.
       most = static_cast<size_t>(pointRate);
@@ -303,6 +310,7 @@ PhLaserOutputResource::openDriver(std::string &why) {
 void PhLaserOutputResource::onDisable() {
   setArmed(false);
   setShowsFrame(false);
+  setShowsGrid(false);
   PhDeviceResource::onDisable();
 }
 
@@ -563,10 +571,92 @@ void PhLaserOutputResource::resetCorners() {
   for (const char *name : {"topLeft", "topRight", "bottomRight", "bottomLeft"})
     notifyPropertyChanged(name);
 }
+
+PhLaserWall PhLaserOutputResource::wall() const {
+  return get(_impl->placement.wall);
+}
+void PhLaserOutputResource::changeWall(const PhLaserWall &wall) {
+  {
+    std::lock_guard lock(_impl->mutex);
+    if (_impl->placement.wall == wall)
+      return;
+    _impl->placement.wall = wall;
+    // Of a smaller grid it may be none.
+    PhVector2i &point = _impl->wallPoint;
+    point = {std::min(point.x(), wall.columns), std::min(point.y(), wall.rows)};
+  }
+  _impl->makePlan();
+  for (const char *name :
+       {"wall", "wallGrid", "isWallRound", "wallPoint", "wallMove"})
+    notifyPropertyChanged(name);
+}
+void PhLaserOutputResource::setWall(const PhLaserWall &wall) {
+  changeWall(wall.mended());
+}
+PhVector2i PhLaserOutputResource::wallGrid() const {
+  const PhLaserWall now = wall();
+  return {now.columns, now.rows};
+}
+void PhLaserOutputResource::setWallGrid(const PhVector2i &grid) {
+  changeWall(wall().withGrid(grid.x(), grid.y()));
+}
+bool PhLaserOutputResource::isWallRound() const { return wall().isRound; }
+void PhLaserOutputResource::setWallRound(bool isRound) {
+  PhLaserWall other = wall();
+  other.isRound = isRound;
+  changeWall(other);
+}
+PhVector2i PhLaserOutputResource::wallPoint() const {
+  return get(_impl->wallPoint);
+}
+void PhLaserOutputResource::setWallPoint(const PhVector2i &point) {
+  const PhVector2i grid = wallGrid();
+  const PhVector2i wanted{std::clamp(point.x(), 1, grid.x()),
+                          std::clamp(point.y(), 1, grid.y())};
+  if (wallPoint() == wanted)
+    return;
+  change(_impl->wallPoint, wanted, "wallPoint");
+  notifyPropertyChanged("wallMove");
+  if (showsGrid())
+    _impl->makePlan();
+}
+PhVector2f PhLaserOutputResource::wallMove() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->placement.wall.moveOf(_impl->wallPoint.x() - 1,
+                                      _impl->wallPoint.y() - 1);
+}
+void PhLaserOutputResource::setWallMove(const PhVector2f &move) {
+  if (!std::isfinite(move.x()) || !std::isfinite(move.y()))
+    return;
+  PhLaserWall moved;
+  {
+    std::lock_guard lock(_impl->mutex);
+    moved = _impl->placement.wall;
+    const PhVector2i &point = _impl->wallPoint;
+    moved.moves[static_cast<size_t>((point.y() - 1) * moved.columns +
+                                    point.x() - 1)] = move;
+  }
+  setWall(moved);
+}
+void PhLaserOutputResource::resetWall() {
+  PhLaserWall flat = wall();
+  std::ranges::fill(flat.moves, PhVector2f{0.0f, 0.0f});
+  changeWall(flat);
+}
+bool PhLaserOutputResource::showsGrid() const { return get(_impl->showsGrid); }
+void PhLaserOutputResource::setShowsGrid(bool shows) {
+  if (shows)
+    change(_impl->showsFrame, false, "showsFrame");
+  change(_impl->showsGrid, shows, "showsGrid");
+  _impl->makePlan();
+}
+
 bool PhLaserOutputResource::showsFrame() const {
   return get(_impl->showsFrame);
 }
 void PhLaserOutputResource::setShowsFrame(bool shows) {
+  if (shows)
+    change(_impl->showsGrid, false, "showsGrid");
   change(_impl->showsFrame, shows, "showsFrame");
   _impl->makePlan();
 }
@@ -630,6 +720,17 @@ PH_REGISTRATION {
       .property("size", &Z::size)
       .meta(PhMeta::Description, "2 is all there is from one side to the "
                                  "other.");
+
+  using W = PhLaserWall;
+  PhType<W>("LaserWall")
+      .module("Laser")
+      .constructor<>()
+      .typeMeta(PhMeta::Description,
+                "How a wall that is not flat moves what is drawn on it.")
+      .property("columns", &W::columns)
+      .property("rows", &W::rows)
+      .property("moves", &W::moves)
+      .property("isRound", &W::isRound);
 
   using T = PhLaserOutputResource;
   PhType<T>("LaserOutputResource")
@@ -714,6 +815,36 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Draws a square with a circle and an arrow up in place of the "
             "picture, as large as it is, to set the corners by.")
+      .property("wall", &T::wall, &T::setWall)
+      .meta(PhMeta::EditorVisible, false)
+      .property("wallGrid", &T::wallGrid, &T::setWallGrid)
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::Description,
+            "For a wall that is not flat: how many columns and rows of points "
+            "it is fitted by, 2 to 17 each. Another number keeps the shape.")
+      .property("isWallRound", &T::isWallRound, &T::setWallRound)
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::Label, "Round Wall")
+      .meta(PhMeta::Description,
+            "Smooth from point to point, for a column or a dome. Off, lines "
+            "bend at the grid, for the corner of a room.")
+      .property("wallPoint", &T::wallPoint, &T::setWallPoint)
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::Description,
+            "Which point Wall Move is of: its column from the left and its row "
+            "from the top, from 1. Shows Grid has a ring around it.")
+      .property("wallMove", &T::wallMove, &T::setWallMove)
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::Step, 0.005)
+      .meta(PhMeta::Description,
+            "How far that point is moved to the right and up. 1 is half of the "
+            "way across.")
+      .property("showsGrid", &T::showsGrid, &T::setShowsGrid)
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::Description,
+            "Draws the grid in place of the picture, to move its points by. It "
+            "goes all across what lies between the corners, however small the "
+            "picture is.")
       .property("pointRate", &T::pointRate, &T::setPointRate)
       .meta(PhMeta::Min, 1000)
       .meta(PhMeta::Max, 100000)
@@ -756,6 +887,8 @@ PH_REGISTRATION {
       .method("resetCorners", &T::resetCorners)
       .meta(PhMeta::Description,
             "The corners of a projector that looks at its wall straight on.")
+      .method("resetWall", &T::resetWall)
+      .meta(PhMeta::Description, "A flat wall again.")
       .method("useFound", &T::useFound)
       .meta(PhMeta::Description, "Put the projector that was found in Host.")
       .method("emergencyStop", &T::emergencyStop)

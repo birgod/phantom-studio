@@ -17,6 +17,7 @@ add_executable(PhantomLaserTest
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhLaserPlan.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhLaserSafety.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhLaserStream.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhLaserWall.cpp
 )
 
 target_include_directories(PhantomLaserTest PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src)

@@ -87,6 +87,26 @@ public:
   PhVector2f bottomLeft() const;
   void setBottomLeft(const PhVector2f &corner);
   void resetCorners();
+  // For a wall that is not flat. The grid is how many columns and rows of
+  // places there are, the point the one that is looked at, as its column from
+  // the left and its row from the top, both from 1; the move is that point's.
+  PhLaserWall wall() const;
+  void setWall(const PhLaserWall &wall);
+  PhVector2i wallGrid() const;
+  void setWallGrid(const PhVector2i &grid);
+  bool isWallRound() const;
+  void setWallRound(bool isRound);
+  PhVector2i wallPoint() const;
+  void setWallPoint(const PhVector2i &point);
+  PhVector2f wallMove() const;
+  void setWallMove(const PhVector2f &move);
+  // Flat again, with the same grid.
+  void resetWall();
+  // Draws phLaserGrid() in place of the picture, to set the points by; and the
+  // frame no longer. ⚠️ It goes all across the square between the corners,
+  // however small the picture is, and nobody has to go on drawing for it.
+  bool showsGrid() const;
+  void setShowsGrid(bool shows);
   // Draws phLaserFrame() where the picture is, in its place, to set the corners
   // by. ⚠️ Nobody has to go on drawing for that.
   bool showsFrame() const;
@@ -129,6 +149,7 @@ protected:
 private:
   void setCorner(PhVector2f PhLaserCorners::*corner, const PhVector2f &to,
                  const char *name);
+  void changeWall(const PhLaserWall &wall);
   template <typename T> void change(T &field, const T &value, const char *name);
   template <typename T> T get(const T &field) const;
 };
