@@ -1,23 +1,19 @@
 #pragma once
 
-#include "audio/PhAudioSpectrum.hpp"
+#include "audio/PhAudioRise.hpp"
 #include "reflection/PhApi.hpp"
 
 #include <array>
 #include <cstddef>
 #include <functional>
 #include <span>
-#include <vector>
 
 // Where something begins in a sound: a drum, a note, a word. Not where it is
 // loud but where it gets louder, in any part of it, more than it just has been
 // doing.
 class PH_API PhAudioOnsets {
 private:
-  PhAudioSpectrum _spectrum;
-  std::vector<double> _edges;
-  std::vector<double> _before; // how loud each band was
-  std::vector<float> _heard;   // mono, not looked at yet
+  PhAudioRise _rise;
   std::array<double, 40> _rises{};
   size_t _count = 0;
   double _last = 0.0; // the rise before

@@ -3,6 +3,7 @@
 
 #include <PhEngine.hpp>
 #include <animation/PhTimelinePlayer.hpp>
+#include <audio/PhAudioBuffer.hpp>
 #include <audio/PhAudioClip.hpp>
 #include <audio/PhMusicalClock.hpp>
 #include <audio/PhMusicalText.hpp>
@@ -19,6 +20,7 @@
 #include <graph/PhGraphContainer.hpp>
 #include <graph/PhGraphPort.hpp>
 #include <graph/PhSignalChainBuilder.hpp>
+#include <graph/nodes/audio/PhBeatTrackerNode.hpp>
 #include <graph/nodes/graph/PhGraphInputNode.hpp>
 #include <graph/nodes/graph/PhGraphOutputNode.hpp>
 #include <graph/nodes/music/PhClockNodes.hpp>
@@ -1619,6 +1621,102 @@ TEST_F(PhMusicPlayingTest, AGraphSeesTheBeat) {
   EXPECT_FALSE(server->music().isPlaying());
   pulse(control, "rewind");
   EXPECT_NEAR(server->music().position(), 0.0, 1e-9);
+}
+
+// Music somebody else plays, that a microphone hears.
+TEST_F(PhMusicPlayingTest, TheClockGoesAlongWithWhatIsHeard) {
+  PhMusicalClock &music = server->music();
+  auto *control = add<PhClockControlNode>();
+  control->setPlayOnStart(false);
+  control->setTempo(90.0);
+  auto *tracker = add<PhBeatTrackerNode>();
+  tracker->setLeads(true);
+  run();
+  EXPECT_FALSE(music.isPlaying());
+
+  const int block = rate / 100;
+  const double period = 60.0 / 125.0;
+  int64_t heard = 0;
+  double beganAt = 0.0;
+  const auto play = [&](double seconds) {
+    for (int i = 0; i < std::lround(seconds * 100.0); ++i) {
+      std::vector<float> sound(static_cast<size_t>(block));
+      for (float &sample : sound) {
+        const double since =
+            std::fmod(static_cast<double>(heard++) / rate, period);
+        sample = static_cast<float>(0.8 * std::exp(-since * 30.0) *
+                                    std::sin(400.0 * since));
+      }
+      tracker->findInput("audio")->setValue(PhVariant(
+          std::make_shared<PhAudioBuffer>(std::move(sound), 1, rate)));
+      beganAt = server->mixTime() - static_cast<double>(heard) / rate;
+      step(block);
+    }
+  };
+  // How far the clock is from the beat that is heard.
+  const auto off = [&] {
+    const double now = server->mixTime();
+    const double beat = music.positionAt(now) - (now - beganAt) / period;
+    return beat - std::round(beat);
+  };
+  play(12.0);
+  ASSERT_TRUE(tracker->findOutput("found")->value().toBool());
+  EXPECT_TRUE(music.isPlaying());
+  EXPECT_NEAR(music.tempo(), 125.0, 1.0);
+  EXPECT_NEAR(off(), 0.0, 0.06);
+
+  // The first beat of a bar, by hand: it is at the nearest beat after that.
+  play(0.1);
+  pulse(control, "rewind");
+  play(4.0);
+  EXPECT_NEAR(off(), 0.0, 0.06);
+  EXPECT_NEAR(music.position(), 4.0 / period, 0.7);
+
+  // Stopped by hand, it stays so.
+  pulse(control, "stop");
+  play(1.0);
+  EXPECT_FALSE(music.isPlaying());
+}
+
+// Of the mix itself it is known when it is heard: the clock is on the beat to a
+// few milliseconds.
+TEST_F(PhMusicPlayingTest, TheClockGoesAlongWithWhatIsPlayed) {
+  const double period = 0.6;
+  auto samples = std::make_shared<std::vector<float>>(
+      static_cast<size_t>(13.0 * rate), 0.0f);
+  for (size_t f = 0; f < samples->size(); ++f) {
+    const double since = std::fmod(static_cast<double>(f) / rate, period);
+    (*samples)[f] = static_cast<float>(0.8 * std::exp(-since * 30.0) *
+                                       std::cos(400.0 * since));
+  }
+  auto clip = std::make_shared<PhAudioClipResource>();
+  clip->setClip(std::make_shared<PhAudioClip>(std::move(samples), 1, rate));
+  auto *player = add<PhSignalClipPlayerNode>();
+  player->setClip(PhRef<PhAudioClipResource>(clip));
+  player->setPlayOnStart(true);
+  auto *tracker = add<PhBeatTrackerNode>();
+  tracker->setLeads(true);
+  wire(player, "out", add<PhSignalOutputNode>(), "in");
+  wire(player, "out", tracker, "signal");
+  run();
+
+  double beganAt = -1.0;
+  for (int i = 0; i < 1200; ++i) {
+    const int64_t from = server->mixFrame();
+    const std::vector<float> heard = step(rate / 100);
+    if (beganAt >= 0.0)
+      continue;
+    for (size_t f = 0; f < heard.size() && beganAt < 0.0; ++f)
+      if (std::abs(heard[f]) > 0.1f)
+        beganAt = static_cast<double>(from + static_cast<int64_t>(f)) / rate;
+  }
+  ASSERT_GE(beganAt, 0.0);
+  ASSERT_TRUE(tracker->findOutput("found")->value().toBool());
+  PhMusicalClock &music = server->music();
+  EXPECT_NEAR(music.tempo(), 100.0, 0.5);
+  const double now = server->mixTime();
+  const double off = music.positionAt(now) - (now - beganAt) / period;
+  EXPECT_NEAR((off - std::round(off)) * period, 0.0, 0.006);
 }
 
 TEST_F(PhMusicPlayingTest, TapsSetTheTempo) {

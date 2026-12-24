@@ -809,6 +809,12 @@ type Graph.AudioToListNode : GraphNode
 type Graph.AudioToTensorNode : GraphNode
   constructor()
   property planar: bool
+type Graph.BeatTrackerNode : GraphNode
+  constructor()
+  property ahead: double [s]
+  property fastest: double
+  property leads: bool
+  property slowest: double
 type Graph.BoolNode : GraphNode
   constructor()
   property operation: BoolOperation
@@ -7879,6 +7885,16 @@ node AudioToListNode
 node AudioToTensorNode
   input audio: audio
   output tensor: tensor
+node BeatTrackerNode
+  input audio: audio
+  input reset: exec
+  input signal: signal
+  input tap: exec
+  output beat: exec
+  output confidence: number
+  output found: bool
+  output phase: number
+  output tempo: number
 node BoolNode
   input a: bool
   input b: bool

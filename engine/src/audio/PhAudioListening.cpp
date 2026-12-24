@@ -25,6 +25,8 @@ struct Tape {
   int channels;
   int sampleRate;
   std::atomic<uint64_t> written{0};
+  // How much further the mix is than this.
+  std::atomic<int64_t> ahead{0};
 
   Tape(int channelCount, int rate, double longest)
       : samples(framesFor(rate, longest) * static_cast<size_t>(channelCount)),
@@ -78,6 +80,8 @@ public:
                      static_cast<size_t>(c)]
             .store(from ? from[f] : 0.0f, std::memory_order_relaxed);
     }
+    tape.ahead.store(block.transport.frame - static_cast<int64_t>(at),
+                     std::memory_order_relaxed);
     tape.written.store(at + static_cast<uint64_t>(block.frames),
                        std::memory_order_release);
   }
@@ -95,6 +99,7 @@ struct PhAudioListening::Impl {
 
   std::vector<float> heard;
   size_t fresh = 0;
+  std::optional<int64_t> end; // on the mix clock
   int channels = 0;
   int sampleRate = 0;
   double sinceNew = 0.0;
@@ -102,6 +107,7 @@ struct PhAudioListening::Impl {
   void forget() {
     heard.clear();
     fresh = 0;
+    end.reset();
     channels = 0;
     sampleRate = 0;
   }
@@ -125,6 +131,8 @@ struct PhAudioListening::Impl {
       begin(tape->channels, tape->sampleRate);
       had = heard.size();
       seen = tape->read(most(), seen, heard);
+      end = static_cast<int64_t>(seen) +
+            tape->ahead.load(std::memory_order_relaxed);
     } else {
       const auto block = audio.getAs<PhAudioBuffer>();
       if (!block || !block->isValid() || block->sampleRate() <= 0 ||
@@ -132,6 +140,7 @@ struct PhAudioListening::Impl {
         return false;
       lastBlock = block;
       begin(block->channels(), block->sampleRate());
+      end.reset();
       had = heard.size();
       heard.insert(heard.end(), block->samples().begin(),
                    block->samples().end());
@@ -178,6 +187,7 @@ const std::vector<float> &PhAudioListening::heard() const {
   return _impl->heard;
 }
 size_t PhAudioListening::fresh() const { return _impl->fresh; }
+std::optional<int64_t> PhAudioListening::endFrame() const { return _impl->end; }
 int PhAudioListening::channels() const { return _impl->channels; }
 int PhAudioListening::sampleRate() const { return _impl->sampleRate; }
 

@@ -4,7 +4,9 @@
 #include "reflection/PhVariant.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <memory>
+#include <optional>
 #include <vector>
 
 /**
@@ -37,6 +39,9 @@ public:
   size_t fresh() const;
   int channels() const;
   int sampleRate() const;
+  // When the end of it is heard, on the mix clock in frames. Only of a signal:
+  // a block on a wire does not say.
+  std::optional<int64_t> endFrame() const;
   // The last `frames` of it as one channel; fewer when there are not so many.
   std::vector<float> mono(size_t frames) const;
 
