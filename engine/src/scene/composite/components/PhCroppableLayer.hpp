@@ -19,6 +19,9 @@ public:
   virtual PhTextureCrop2d crop() const = 0;
   // Takes crop.normalized(); a crop that changes nothing notifies nothing.
   virtual void setCrop(const PhTextureCrop2d &crop) = 0;
+  // What part of the texture the crop is of, in fractions of it: all of it,
+  // unless the texture is a sheet of pictures.
+  virtual PhRectf uncropped() const { return {0.0f, 0.0f, 1.0f, 1.0f}; }
 };
 
 // Whether components of `type` can be cropped -- asked of the reflected type,

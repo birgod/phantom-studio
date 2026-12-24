@@ -40,7 +40,7 @@ struct Input
 float4 main(Input input) : SV_Target
 {
     float4 texColor = (flags.x != 0)
-        ? phStraight(colorMap.Sample(colorSmp, input.texCoord))
+        ? phStraight(colorMap.Sample(colorSmp, phInPart(input.texCoord)))
         : (float4)1.0;
 #ifdef PH_SPRITE_GRADE
     // The picture is corrected, then tinted: a tint applied first would move

@@ -14,6 +14,7 @@
 #include "render/PhShape2d.hpp"
 #include "resource/texture/PhTextureResource.hpp"
 
+#include <algorithm>
 #include <compare>
 #include <cstring>
 #include <map>
@@ -26,6 +27,20 @@ namespace {
 struct VertUniform {
   float mvp[16];
 };
+
+// Between the middles of the outermost texels of `source`, which a filter does
+// not go beyond.
+void setPart(PhColorBlock2d &block, const PhRectf &source,
+             const PhGpuTexture &texture) {
+  const auto side = [&](int axis, float from, float length, uint32_t texels) {
+    const float half =
+        std::min(0.5f / static_cast<float>(std::max(texels, 1u)), length / 2);
+    block.part[axis] = from + half;
+    block.part[axis + 2] = from + length - half;
+  };
+  side(0, source.x(), source.width(), texture.width());
+  side(1, source.y(), source.height(), texture.height());
+}
 
 struct PipelineKey {
   PhVertexLayout2d layout;
@@ -390,9 +405,11 @@ bool PhShapeRenderer2d::draw(PhGpuCommandBuffer &cb, const PhShapeDraw2d &d) {
 
   cb.pushFragmentUniformData(
       0, material.fragmentUniform(d.opacity, hasTexture, d.tint));
-  const PhColorBlock2d colorBlock = phColorBlock2d(
+  PhColorBlock2d colorBlock = phColorBlock2d(
       sourceLinear, phHoldsLinearLight(d.colorFormat),
       blend == PhBlendMode2d::Multiply, hasTexture && d.premultiplied);
+  if (hasTexture && d.source != PhRectf(0.0f, 0.0f, 1.0f, 1.0f))
+    setPart(colorBlock, d.source, *d.texture);
   cb.pushFragmentUniformData(
       1, PhByteArray(reinterpret_cast<const uint8_t *>(&colorBlock),
                      sizeof(colorBlock)));

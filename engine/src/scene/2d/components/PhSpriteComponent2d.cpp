@@ -102,12 +102,11 @@ void PhSpriteComponent2d::setSortingOrder(int order) {
 }
 
 PhVector2f PhSpriteComponent2d::size() const {
-  PhTextureResource *texture = _impl->texture.get();
-  PhGpuTexture *gpu = texture ? texture->gpuTexture() : nullptr;
-  if (!gpu || !gpu->isValid())
-    return {0.0f, 0.0f};
-  return {static_cast<float>(gpu->width()) / _impl->pixelsPerUnit,
-          static_cast<float>(gpu->height()) / _impl->pixelsPerUnit};
+  const PhVector2i pixels = pictureSize();
+  const PhRectf source = sheet().source();
+  return {
+      static_cast<float>(pixels.x()) * source.width() / _impl->pixelsPerUnit,
+      static_cast<float>(pixels.y()) * source.height() / _impl->pixelsPerUnit};
 }
 
 PhVector2i PhSpriteComponent2d::pictureSize() const {
@@ -123,8 +122,11 @@ PhVector2f PhSpriteComponent2d::pixelToLocal(const PhVector2f &pixel) const {
   const PhVector2i pixels = pictureSize();
   if (pixels.x() <= 0 || pixels.y() <= 0)
     return {0.0f, 0.0f};
-  float u = pixel.x() / static_cast<float>(pixels.x());
-  float v = 1.0f - pixel.y() / static_cast<float>(pixels.y());
+  const PhRectf source = sheet().source();
+  float u = (pixel.x() / static_cast<float>(pixels.x()) - source.x()) /
+            source.width();
+  float v = 1.0f - (pixel.y() / static_cast<float>(pixels.y()) - source.y()) /
+                       source.height();
   if (_impl->flipX)
     u = 1.0f - u;
   if (_impl->flipY)
@@ -146,8 +148,10 @@ PhVector2f PhSpriteComponent2d::localToPixel(const PhVector2f &local) const {
     u = 1.0f - u;
   if (_impl->flipY)
     v = 1.0f - v;
-  return {u * static_cast<float>(pixels.x()),
-          (1.0f - v) * static_cast<float>(pixels.y())};
+  const PhRectf source = sheet().source();
+  return {(source.x() + u * source.width()) * static_cast<float>(pixels.x()),
+          (source.y() + (1.0f - v) * source.height()) *
+              static_cast<float>(pixels.y())};
 }
 
 PhVector2f PhSpriteComponent2d::pixelToWorld(const PhVector2f &pixel) const {
@@ -195,6 +199,7 @@ void PhSpriteComponent2d::draw2d(const PhDraw2dContext &context) {
   draw.sampler = texture->gpuSampler();
   draw.flipHorizontal = _impl->flipX;
   draw.flipVertical = _impl->flipY;
+  draw.source = sheet().source();
   draw.tint = _impl->color;
   draw.colorFormat = context.colorFormat;
   draw.sampleCount = context.sampleCount;
@@ -212,13 +217,13 @@ void PhSpriteComponent2d::onUpdateContent() {
 }
 
 void PhSpriteComponent2d::onStop() {
-  PhComponent2d::onStop();
+  PhSpriteSheetHost::onStop();
   _impl->renderer.release();
 }
 
 PH_REGISTRATION {
-  PhType<PhSpriteComponent2d>("SpriteComponent2d")
-      .module("Scene2d")
+  PhType<PhSpriteComponent2d> type("SpriteComponent2d");
+  type.module("Scene2d")
       .constructor<>()
       .base<PhComponent2d>()
       .typeMeta(PhMeta::NodePreset, "Sprite")
@@ -256,4 +261,5 @@ PH_REGISTRATION {
       .method("worldToPixel", &PhSpriteComponent2d::worldToPixel)
       .params({"world"})
       .meta(PhMeta::ReadOnly);
+  phRegisterSpriteSheet(type);
 }

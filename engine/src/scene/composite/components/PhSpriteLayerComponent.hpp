@@ -2,6 +2,7 @@
 
 #include "core/PhRef.hpp"
 #include "reflection/PhApi.hpp"
+#include "scene/PhSpriteSheetHost.hpp"
 #include "scene/composite/PhLayerComponent.hpp"
 #include "scene/composite/components/PhCroppableLayer.hpp"
 #include "scene/composite/components/PhTextureProvider2d.hpp"
@@ -16,11 +17,12 @@ class PhTextureResource;
  * The data half of a sprite in the source/renderer split. Holds a texture
  * reference and exposes it via PhTextureProvider2d; add a
  * PhRendererLayerComponent (and optionally a warp shape) on the same node to
- * draw it.
+ * draw it. Of a sheet of pictures (PhSpriteSheetHost) it is the one shown.
  */
-class PH_API PhSpriteLayerComponent : public PhLayerComponent,
-                                      public PhTextureProvider2d,
-                                      public PhCroppableLayer {
+class PH_API PhSpriteLayerComponent
+    : public PhSpriteSheetHost<PhLayerComponent>,
+      public PhTextureProvider2d,
+      public PhCroppableLayer {
 private:
   struct Impl;
   std::unique_ptr<Impl> _impl;
@@ -38,11 +40,13 @@ public:
   void setFlipHorizontal(bool flip);
   void setFlipVertical(bool flip);
 
-  // What is trimmed off each edge of the picture (see PhTextureCrop2d). Only
-  // what is drawn: the node keeps its size, so a crop without a matching resize
-  // stretches what is left -- keeping the scale is the crop tool's job.
+  // What is trimmed off each edge of the picture (see PhTextureCrop2d), of a
+  // sheet off each of them. Only what is drawn: the node keeps its size, so a
+  // crop without a matching resize stretches what is left -- keeping the scale
+  // is the crop tool's job.
   PhTextureCrop2d crop() const override;
   void setCrop(const PhTextureCrop2d &crop) override;
+  PhRectf uncropped() const override;
   // Flat accessors for the property panel, one row per edge; the crop value
   // above stays what is stored.
   float cropLeft() const;

@@ -262,3 +262,33 @@ TEST_F(PhLayerCropRender, AnUnsizedLayerTakesTheCroppedSize) {
   EXPECT_FLOAT_EQ(fixture.layer->size().x(), kPatches * 0.5f);
   EXPECT_FLOAT_EQ(fixture.layer->size().y(), kPatches * 0.75f);
 }
+
+// One picture of a sheet, enlarged with a filter that mixes neighbours: up to
+// its very edges there is nothing of the ones around it.
+TEST_F(PhLayerCropRender, ASheetShowsOnePictureAndNothingOfTheNext) {
+  LayerFixture fixture;
+  fixture.texture->setMinFilter(PhTextureFilter::Linear);
+  fixture.texture->setMagFilter(PhTextureFilter::Linear);
+  fixture.texture->update();
+  fixture.sprite->setColumns(kPatches);
+  fixture.sprite->setRows(kPatches);
+  fixture.sprite->setFrame(2 * kPatches + 1);
+
+  PhImage image;
+  ASSERT_TRUE(fixture.readBack(image));
+  expectFilledWith(image, patchColor(1, 2), "the second of the third row");
+  for (int x : {0, kCanvasSize / 2, kCanvasSize - 1})
+    for (int y : {0, kCanvasSize / 2, kCanvasSize - 1})
+      expectColor(image, x, y, patchColor(1, 2), "the edge");
+}
+
+// A layer nobody has sized is as large as one picture of the sheet.
+TEST_F(PhLayerCropRender, AnUnsizedLayerTakesTheSizeOfOnePictureOfASheet) {
+  LayerFixture fixture(/*sized=*/false);
+  fixture.sprite->setColumns(2);
+  fixture.sprite->setRows(4);
+  fixture.renderer->onUpdateContent();
+
+  EXPECT_FLOAT_EQ(fixture.layer->size().x(), kPatches / 2.0f);
+  EXPECT_FLOAT_EQ(fixture.layer->size().y(), kPatches / 4.0f);
+}

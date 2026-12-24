@@ -186,6 +186,44 @@ TEST_F(PhScene2dRender, APictureIsTheRightWayUp) {
   EXPECT_GT(flipped.getPixel(100, 65).g, 0.9f);
 }
 
+// A sheet shows one of its pictures, and is as large as that.
+TEST_F(PhScene2dRender, ASheetShowsOneOfItsPictures) {
+  Fixture f;
+  // Three beside one another, 50 pixels each.
+  PhImage image(150, 50, PhPixelFormat::RGBA8);
+  for (int y = 0; y < 50; ++y)
+    for (int x = 0; x < 150; ++x)
+      image.setPixel(x, y,
+                     x < 50    ? PhColor(1.0f, 0.0f, 0.0f, 1.0f)
+                     : x < 100 ? PhColor(0.0f, 1.0f, 0.0f, 1.0f)
+                               : PhColor(0.0f, 0.0f, 1.0f, 1.0f));
+  auto texture = std::make_shared<PhImageTextureResource>();
+  texture->pushImage(std::make_shared<PhImage>(std::move(image)));
+  texture->update();
+  auto *sprite = f.addSprite("Sheet", {0.0f, 0.0f}, texture);
+  sprite->setColumns(3);
+  sprite->setFrame(1);
+  EXPECT_NEAR(sprite->size().x(), 1.0f, 1e-4f);
+  EXPECT_NEAR(sprite->size().y(), 1.0f, 1e-4f);
+
+  // The square covers pixel columns 75..125.
+  const PhImage &picture = f.render();
+  for (int x : {77, 100, 122}) {
+    EXPECT_GT(picture.getPixel(x, 50).g, 0.9f) << x;
+    EXPECT_LT(picture.getPixel(x, 50).r, 0.1f) << x;
+    EXPECT_LT(picture.getPixel(x, 50).b, 0.1f) << x;
+  }
+  EXPECT_LT(picture.getPixel(70, 50).r, 0.1f) << "nothing beside it";
+
+  // A pixel of the whole sheet is where that one is seen.
+  const PhVector2f middle = sprite->pixelToWorld({75.0f, 25.0f});
+  EXPECT_NEAR(middle.x(), 0.0f, 1e-4f);
+  EXPECT_NEAR(middle.y(), 0.0f, 1e-4f);
+  const PhVector2f pixel = sprite->worldToPixel({0.5f, 0.5f});
+  EXPECT_NEAR(pixel.x(), 100.0f, 1e-2f);
+  EXPECT_NEAR(pixel.y(), 0.0f, 1e-2f);
+}
+
 // The editor's view is not black: it is cleared to its background with a grid
 // of world units over it, the axes through the origin coloured; a camera's
 // picture has none of it.

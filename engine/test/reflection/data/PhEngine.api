@@ -5555,13 +5555,25 @@ type Scene2d.Scene2d : Scene
   property viewScale: float [transient]
 type Scene2d.SpriteComponent2d : Component2d
   constructor()
+  method pause() -> void
   method pixelToWorld(pixel: Vector2f) -> Vector2f [reads]
+  method play() -> void
+  method stop() -> void
   method worldToPixel(world: Vector2f) -> Vector2f [reads]
+  property autoPlay: bool
   property color: Color
+  property columns: int
+  property currentFrame: int [readonly] [transient]
   property flipX: bool
   property flipY: bool
+  property frame: int
+  property frameCount: int
+  property frameRate: float
   property pivot: Vector2f
   property pixelsPerUnit: float
+  property playMode: SpritePlayMode
+  property playing: bool [readonly] [transient]
+  property rows: int
   property size: Vector2f [readonly]
   property sortingOrder: int
   property texture: Ref<TextureResource>
@@ -7131,13 +7143,25 @@ type SceneComposite.SpectrumLayerComponent : ControlLayerComponent
   property style: SpectrumStyle
 type SceneComposite.SpriteLayerComponent : LayerComponent
   constructor()
+  method pause() -> void
+  method play() -> void
+  method stop() -> void
+  property autoPlay: bool
+  property columns: int
   property crop: TextureCrop2d
   property cropBottom: float [transient]
   property cropLeft: float [transient]
   property cropRight: float [transient]
   property cropTop: float [transient]
+  property currentFrame: int [readonly] [transient]
   property flipHorizontal: bool
   property flipVertical: bool
+  property frame: int
+  property frameCount: int
+  property frameRate: float
+  property playMode: SpritePlayMode
+  property playing: bool [readonly] [transient]
+  property rows: int
   property texture: Ref<TextureResource>
 type SceneComposite.SvgLayerComponent : LayerComponent
   constructor()
@@ -7757,6 +7781,7 @@ enum SpectrumStyle: Curve=0 Bars=1
 enum SpeechWhenBusy: Queue=0 Interrupt=1
 enum SplineEnding: Stop=0 Repeat=1 Return=2
 enum SplineInterpolation: Linear=0 Bezier=1 CatmullRom=2 Monotone=3
+enum SpritePlayMode: Loop=0 Once=1 BackAndForth=2
 enum SqlAccess: Read=0 Write=1
 enum TableBetween: Step=0 Linear=1 Smooth=2
 enum TableEdit: SetValue=0 SetRow=1 AddRow=2 RemoveRow=3 Clear=4 Reset=5 SetColumn=6

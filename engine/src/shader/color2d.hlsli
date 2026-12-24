@@ -22,7 +22,17 @@ cbuffer ColorBlock2d : register(b1, space3)
     // z: 1 when the draw multiplies what is under it,
     // w: 1 when the texture's colour is premultiplied (a canvas's).
     int4 colorSpaces;
+    // The least (xy) and the most (zw) of the texture's coordinates that are
+    // of the part being drawn. All 0: all of it is.
+    float4 texturePart;
 };
+
+// Where to take the texel from, so that a filter does not mix in what is next
+// to the part: the picture before on a sheet of them, what is cropped away.
+float2 phInPart(float2 uv)
+{
+    return texturePart.z > 0.0 ? clamp(uv, texturePart.xy, texturePart.zw) : uv;
+}
 
 bool phSourceLinear() { return colorSpaces.x != 0; }
 bool phTargetLinear() { return colorSpaces.y != 0; }

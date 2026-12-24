@@ -22,18 +22,22 @@ enum class PhVertexLayout2d;
 // and whether the target takes it (phHoldsLinearLight of each's format), and
 // whether the draw multiplies what is under it (PhBlendMode2d::Multiply), and
 // whether the texture is premultiplied (PhTextureResource::isPremultiplied).
+// And from where to where its texels are taken, for a draw of a part of it.
 // PhShapeRenderer2d pushes it for every draw; anything else drawing with one
 // of those shaders (sprite.frag, say) pushes it itself.
 struct PhColorBlock2d {
   int32_t colorSpaces[4];
+  // The least and the most u and v; none where all is 0.
+  float part[4] = {};
 };
-static_assert(sizeof(PhColorBlock2d) == 16);
+static_assert(sizeof(PhColorBlock2d) == 32);
 
 inline PhColorBlock2d phColorBlock2d(bool sourceLinear, bool targetLinear,
                                      bool multiplies = false,
                                      bool premultiplied = false) {
   return {{sourceLinear ? 1 : 0, targetLinear ? 1 : 0, multiplies ? 1 : 0,
-           premultiplied ? 1 : 0}};
+           premultiplied ? 1 : 0},
+          {}};
 }
 
 // One 2D draw, said in full: no node, no siblings to ask. Whoever owns the
@@ -50,7 +54,8 @@ struct PhShapeDraw2d {
   PhGpuSampler *sampler = nullptr;
   bool premultiplied = false; // PhTextureResource::isPremultiplied
   // Applied to a PosUV shape's UVs: flipped first, then squeezed into `source`
-  // (a crop names part of the picture, and a flip mirrors that part).
+  // (a crop names part of the picture, and a flip mirrors that part). What is
+  // next to the part does not shine in at its edges.
   bool flipHorizontal = false;
   bool flipVertical = false;
   PhRectf source{0.0f, 0.0f, 1.0f, 1.0f};

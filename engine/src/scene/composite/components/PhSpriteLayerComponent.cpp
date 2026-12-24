@@ -85,8 +85,12 @@ PhTextureResource *PhSpriteLayerComponent::providedTexture() const {
 bool PhSpriteLayerComponent::flipHorizontal() const { return _impl->flipH; }
 bool PhSpriteLayerComponent::flipVertical() const { return _impl->flipV; }
 PhRectf PhSpriteLayerComponent::sourceRect() const {
-  return _impl->crop.sourceRect();
+  const PhRectf shown = sheet().source(), kept = _impl->crop.sourceRect();
+  return {shown.x() + kept.x() * shown.width(),
+          shown.y() + kept.y() * shown.height(), kept.width() * shown.width(),
+          kept.height() * shown.height()};
 }
+PhRectf PhSpriteLayerComponent::uncropped() const { return sheet().source(); }
 
 void PhSpriteLayerComponent::onUpdateContent() {
   if (_impl->texture)
@@ -94,8 +98,8 @@ void PhSpriteLayerComponent::onUpdateContent() {
 }
 
 PH_REGISTRATION {
-  PhType<PhSpriteLayerComponent>("SpriteLayerComponent")
-      .module("SceneComposite")
+  PhType<PhSpriteLayerComponent> type("SpriteLayerComponent");
+  type.module("SceneComposite")
       .constructor<>()
       .base<PhLayerComponent>()
       .typeMeta(PhMeta::NodePreset, "Sprite")
@@ -138,4 +142,5 @@ PH_REGISTRATION {
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Max, 1)
       .meta(PhMeta::Widget, "slider");
+  phRegisterSpriteSheet(type);
 }

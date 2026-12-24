@@ -140,6 +140,53 @@ TEST(PhScene2dTest, ASceneComesBackFromItsArchive) {
   EXPECT_EQ(loaded->getChild(0)->name(), "Hand");
 }
 
+// A sheet of pictures plays with the scene, and what is saved of it is how, and
+// not where it had come to.
+TEST(PhScene2dTest, ASpritesSheetPlaysWhileTheSceneDoes) {
+  PhScene2d scene;
+  PhNode2d *node = scene.createNode("Player");
+  auto sprite = std::make_shared<PhSpriteComponent2d>();
+  sprite->setColumns(4);
+  sprite->setRows(2);
+  sprite->setFrame(4);
+  sprite->setFrameRate(10.0f);
+  sprite->setPlayMode(PhSpritePlayMode::BackAndForth);
+  node->addComponent(sprite);
+  EXPECT_EQ(sprite->currentFrame(), 4);
+
+  scene.start();
+  EXPECT_TRUE(sprite->playing());
+  scene.update(0.25);
+  EXPECT_EQ(sprite->currentFrame(), 6);
+  EXPECT_EQ(sprite->frame(), 4) << "it is not written to";
+  const PhArchive archive = PhScene2dArchive::saveScene(scene);
+  scene.stop();
+  EXPECT_FALSE(sprite->playing());
+  EXPECT_EQ(sprite->currentFrame(), 4);
+
+  // Told to wait, it plays when it is asked to.
+  sprite->setAutoPlay(false);
+  scene.start();
+  scene.update(0.25);
+  EXPECT_EQ(sprite->currentFrame(), 4);
+  sprite->play();
+  scene.update(0.15);
+  EXPECT_EQ(sprite->currentFrame(), 5);
+  scene.stop();
+
+  PhScene2d copy;
+  ASSERT_TRUE(PhScene2dArchive::loadScene(copy, archive));
+  auto *loaded =
+      copy.rootNode()->getChild(0)->getComponent<PhSpriteComponent2d>();
+  ASSERT_NE(loaded, nullptr);
+  EXPECT_EQ(loaded->columns(), 4);
+  EXPECT_EQ(loaded->rows(), 2);
+  EXPECT_EQ(loaded->frame(), 4);
+  EXPECT_FLOAT_EQ(loaded->frameRate(), 10.0f);
+  EXPECT_EQ(loaded->playMode(), PhSpritePlayMode::BackAndForth);
+  EXPECT_EQ(loaded->currentFrame(), 4);
+}
+
 // What a play session changes is put back when it stops -- in place, so the
 // objects the editor holds are the same ones afterwards.
 TEST(PhScene2dTest, StoppingPutsBackWhatPlayChanged) {

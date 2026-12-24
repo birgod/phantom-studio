@@ -68,6 +68,8 @@ struct CropFrame {
   PhRectf source{0.0f, 0.0f, 1.0f, 1.0f};
   bool flipH = false;
   bool flipV = false;
+  // Where the picture is in the texture (PhCroppableLayer::uncropped).
+  PhRectf within{0.0f, 0.0f, 1.0f, 1.0f};
 
   float u(float x) const {
     return source.x() + source.width() * (flipH ? 1.0f - x : x);
@@ -221,7 +223,8 @@ bool PhCropEditLayerComponent::Impl::ensureGhostPipeline() {
 
 bool PhCropEditLayerComponent::Impl::uploadGhost(const CropFrame &frame) {
   if (ghostUploaded && ghostFrame.source == frame.source &&
-      ghostFrame.flipH == frame.flipH && ghostFrame.flipV == frame.flipV)
+      ghostFrame.within == frame.within && ghostFrame.flipH == frame.flipH &&
+      ghostFrame.flipV == frame.flipV)
     return ghostIndexCount > 0;
 
   // Up to four strips: the picture beside, above and below the window. Not
@@ -251,7 +254,10 @@ bool PhCropEditLayerComponent::Impl::uploadGhost(const CropFrame &frame) {
     for (const PhVector2f &p :
          {s.min(), PhVector2f(s.max().x(), s.min().y()), s.max(),
           PhVector2f(s.min().x(), s.max().y())}) {
-      verts.insert(verts.end(), {p.x(), p.y(), frame.u(p.x()), frame.v(p.y())});
+      const PhRectf &within = frame.within;
+      verts.insert(verts.end(),
+                   {p.x(), p.y(), within.x() + frame.u(p.x()) * within.width(),
+                    within.y() + frame.v(p.y()) * within.height()});
     }
     indices.insert(indices.end(), {base, static_cast<uint16_t>(base + 1),
                                    static_cast<uint16_t>(base + 2), base,
@@ -368,9 +374,11 @@ void PhCropEditLayerComponent::onStop() { _impl->releaseGpu(); }
 // Events
 // ---------------------------------------------------------------------------
 namespace {
-CropFrame currentFrame(PhTextureProvider2d &tp) {
+CropFrame currentFrame(const PhCroppableLayer &crop,
+                       const PhTextureProvider2d &tp) {
   CropFrame frame;
-  frame.source = tp.sourceRect();
+  frame.source = crop.crop().sourceRect();
+  frame.within = crop.uncropped();
   frame.flipH = tp.flipHorizontal();
   frame.flipV = tp.flipVertical();
   return frame;
@@ -387,7 +395,7 @@ bool PhCropEditLayerComponent::onMouseButton(const PhMouseButtonEvent &e) {
     return false;
 
   if (e.action == PhMouseButtonEvent::Action::Press) {
-    const CropFrame frame = currentFrame(*tp);
+    const CropFrame frame = currentFrame(*crop, *tp);
     const int hit = hitTest({e.x, e.y});
     const PhVector2f local = viewportToLocal(e.x, e.y);
     // Off the picture altogether is not this tool's: the editor takes it as
@@ -475,8 +483,9 @@ bool PhCropEditLayerComponent::onMouseMove(const PhMouseMoveEvent &e) {
 
   if (!isDragging()) {
     d.hotHandle = hitTest({e.x, e.y});
-    d.hotPicture = d.hotHandle < 0 && currentFrame(*tp).picture().contains(
-                                          viewportToLocal(e.x, e.y));
+    d.hotPicture =
+        d.hotHandle < 0 &&
+        currentFrame(*crop, *tp).picture().contains(viewportToLocal(e.x, e.y));
     return false;
   }
 
@@ -544,15 +553,16 @@ bool PhCropEditLayerComponent::onMouseMove(const PhMouseMoveEvent &e) {
 void PhCropEditLayerComponent::renderOverlay(PhGpuCommandBuffer &cb,
                                              const PhMatrix4f &ortho) {
   auto *node = layer();
+  auto *crop = croppable();
   auto *tp = textureProvider();
   auto *scene = node ? static_cast<PhSceneComposite *>(node->scene()) : nullptr;
-  if (!node || !tp || !scene)
+  if (!node || !crop || !tp || !scene)
     return;
   const float vpW = static_cast<float>(scene->viewportWidth());
   const float vpH = static_cast<float>(scene->viewportHeight());
   if (vpW <= 0.0f || vpH <= 0.0f)
     return;
-  const CropFrame frame = currentFrame(*tp);
+  const CropFrame frame = currentFrame(*crop, *tp);
 
   // The picture outside the window, faint.
   PhTextureResource *texture = tp->providedTexture();

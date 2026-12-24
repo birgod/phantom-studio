@@ -599,6 +599,18 @@ TEST(PhSpriteLayerComponentTest, CropEdgesStayInsideThePicture) {
       << "edges that leave room are taken as they are";
 }
 
+// Of a sheet of pictures a crop is of the one that is shown.
+TEST(PhSpriteLayerComponentTest, ACropTrimsEachPictureOfASheet) {
+  PhSpriteLayerComponent sprite;
+  sprite.setColumns(4);
+  sprite.setRows(2);
+  sprite.setFrame(6);
+  EXPECT_EQ(sprite.sourceRect(), PhRectf(0.5f, 0.5f, 0.25f, 0.5f));
+  sprite.setCrop({.left = 0.5f, .top = 0.0f, .right = 0.0f, .bottom = 0.5f});
+  EXPECT_EQ(sprite.sourceRect(), PhRectf(0.625f, 0.5f, 0.125f, 0.25f));
+  EXPECT_EQ(sprite.uncropped(), PhRectf(0.5f, 0.5f, 0.25f, 0.5f));
+}
+
 // The whole crop is one value, so putting one back is one step: four edge
 // rows put back one at a time would pass through crops the clamp rejects.
 TEST(PhSpriteLayerComponentTest, ACropValueMovesAllEdgesAtOnce) {
@@ -675,6 +687,20 @@ TEST(PhCropEditLayerComponentTest, AnEdgeTrimsWithoutMovingThePicture) {
   // Its right edge stays at world x 50, so its middle is at 12.5.
   EXPECT_NEAR(f.node->position().x(), 12.5f, 1e-3f);
   EXPECT_NEAR(f.node->position().y(), 0.0f, 1e-3f);
+}
+
+// The picture is the one of a sheet that is shown: the tool crops that, as if
+// there were no others.
+TEST(PhCropEditLayerComponentTest, OfASheetTheShownPictureIsCropped) {
+  CropFixture f;
+  f.sprite->setColumns(4);
+  f.sprite->setFrame(2);
+  f.drag({450.0f, 500.0f}, {475.0f, 500.0f});
+
+  EXPECT_NEAR(f.sprite->cropLeft(), 0.25f, 1e-4f);
+  EXPECT_NEAR(f.sprite->cropRight(), 0.0f, 1e-4f);
+  EXPECT_NEAR(f.node->size().x(), 75.0f, 1e-3f);
+  EXPECT_NEAR(f.node->position().x(), 12.5f, 1e-3f);
 }
 
 // The top edge, in a frame where y is up: a corner moves two edges at once.
