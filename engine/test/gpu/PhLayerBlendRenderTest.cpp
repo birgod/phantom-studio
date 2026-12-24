@@ -403,6 +403,7 @@ TEST_F(PhLayerBlendRender, AVectorShapeHasALineOverItsFill) {
   // the first.
   shape->setClosed(false);
   node->setOpacity(0.5f);
+  fixture.scene.beginRenderEpoch(); // a canvas draws once a step
   shape->onUpdateContent();
   ASSERT_TRUE(fixture.readBack(image));
   EXPECT_NEAR(image.getPixel(32, 32).g, 0.0f, 0.02f);
