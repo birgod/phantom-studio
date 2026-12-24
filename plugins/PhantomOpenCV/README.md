@@ -23,6 +23,16 @@ For a camera that stays where it is, wire its picture through these:
 
 Something new that stays as it is becomes background after **Absorb Time**, 5 minutes unless set. Set it to 0 where people stand still for long; the light may then not change, or `learn` has to be pulsed when it has. **Ignore Shadows** needs a picture in colour.
 
+## Markers and codes
+
+**Find Markers** finds printed markers (ArUco, AprilTag): `markers` has a row for each, with its id, centre, size and how far it is turned, and `appeared` and `disappeared` say when one comes and goes. **Make Marker** makes the pictures to print; both have to be set to the same **Marker Set**. Leave a white edge round a marker, one of its squares wide or more. `ArucoOriginal` is for markers that are already printed: it takes a pattern in the room for a marker far sooner than the other sets do.
+
+For things on a table, wire its `frame` to **Objects Filter** for the zones they are in, or to **Object OSC Send**. The ids are the markers' own, so Track Objects is not needed.
+
+`position` and `rotation` say where a marker is seen from the camera. They need the lens, which is either a Camera Sensor's frame in `camera` or a Lens Calibrator in **Lens**, and the side of the printed black square in **Marker Size**. A marker facing the camera squarely shows little of how it is tilted, so its rotation is the least steady then.
+
+**Find Codes** reads QR codes and the barcodes on goods (EAN, UPC). A QR code's squares have to be about 4 pixels wide in the picture; with **Enlarge** at 2, about 3 are enough, for about 4 times the work. A pattern of stripes can now and then pass for a short barcode, so turn **Barcodes** off where only QR codes are used. **Make QR Code** makes one of a text or an address.
+
 ## Notes
 
 - The OpenCV build is shared with PhantomRTABMap and takes several minutes the first time.

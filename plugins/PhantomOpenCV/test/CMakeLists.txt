@@ -4,9 +4,12 @@ add_executable(PhantomOpenCVTest
     ${CMAKE_CURRENT_SOURCE_DIR}/PhCvCalibrationTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PhCvCameraRigTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PhCvFacesTest.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/PhCvMarkersTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PhCvOpticalFlowTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PhCvBoxTrackingTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhCvFaces.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhCvCodes.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhCvMarkers.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhCvOpticalFlow.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhCvBoxTracking.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhCvCalibration.cpp
@@ -15,10 +18,13 @@ add_executable(PhantomOpenCVTest
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhCvBackgroundNode.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhCvBlobsNode.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhCvCannyNode.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhCvCodeImageNodes.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhCvCodesNode.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhCvColorMaskNode.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhCvCornersNode.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhCvDepthMaskNode.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhCvGaussianBlurNode.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhCvMarkersNode.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhCvThresholdNode.cpp
 )
 

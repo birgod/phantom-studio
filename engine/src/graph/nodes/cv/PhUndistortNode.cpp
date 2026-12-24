@@ -1,14 +1,10 @@
 #include "graph/nodes/cv/PhUndistortNode.hpp"
 
-#include "PhEngine.hpp"
-#include "asset/PhAsset.hpp"
-#include "asset/PhAssetServer.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhObjectMeta.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "reflection/PhReflection.hpp"
-#include "resource/calibration/PhLensCalibratorResource.hpp"
-#include "resource/calibration/PhLensResource.hpp"
+#include "resource/calibration/PhLensChoice.hpp"
 
 #include <algorithm>
 
@@ -68,26 +64,10 @@ void PhUndistortNode::setFit(PhUndistortFit fit) {
   notifyPropertyChanged("fit");
 }
 
-std::string PhUndistortNode::lensOptions() const {
-  auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>();
-  if (!assets)
-    return {};
-  std::string choices;
-  for (const PhAsset *asset : assets->allAssets()) {
-    if (!asset || !asset->isValid() ||
-        (asset->typeName != "LensCalibratorResource" &&
-         asset->typeName != "LensResource"))
-      continue;
-    if (!choices.empty())
-      choices += '\n';
-    choices += asset->id + '\t' +
-               (asset->originalName.empty() ? asset->id : asset->originalName);
-  }
-  return choices;
-}
+std::string PhUndistortNode::lensOptions() const { return phLensOptions(); }
 
 bool PhUndistortNode::readsRings() const {
-  return dynamic_cast<PhLensResource *>(_impl->lens.get()) != nullptr;
+  return phLensReadsRings(_impl->lens.get());
 }
 
 void PhUndistortNode::process() {
@@ -97,19 +77,8 @@ void PhUndistortNode::process() {
       ins.empty() ? nullptr : ins[0]->value().getAs<PhImage>();
 
   std::string error;
-  PhCameraIntrinsics lens;
-  PhResource *resource = _impl->lens.get();
-  if (auto *calibrator = dynamic_cast<PhLensCalibratorResource *>(resource)) {
-    lens = calibrator->intrinsics();
-    if (!lens.isValid())
-      error = "This Lens Calibrator has not solved yet.";
-  } else if (auto *table = dynamic_cast<PhLensResource *>(resource)) {
-    lens = table->intrinsicsAt(_impl->zoom, _impl->focus);
-    if (!lens.isValid())
-      error = "This Lens has nothing measured yet.";
-  } else {
-    error = "Choose a Lens Calibrator or a Lens.";
-  }
+  const PhCameraIntrinsics lens =
+      phChosenLens(_impl->lens.get(), _impl->zoom, _impl->focus, error);
 
   std::shared_ptr<PhImage> out;
   if (picture && error.empty()) {
