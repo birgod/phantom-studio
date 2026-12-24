@@ -2,6 +2,7 @@
 
 #include "PhEngine.hpp"
 #include "asset/PhAssetMeta.hpp"
+#include "codec/PhCodecMeta.hpp"
 #include "codec/PhCodecs.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhImageOps.hpp"
@@ -291,15 +292,16 @@ PH_REGISTRATION {
       .module("Resource")
       .constructor<>()
       .base<PhTextureResource>()
-      .typeMeta(PhMeta::Extensions, "png jpg jpeg bmp tga exr hdr")
+      .typeMeta(PhMeta::Extensions, "png jpg jpeg exr hdr")
+      .typeMeta(PhMeta::CodecExtensions, "ImageCodecInterface")
       // Image files keep the cached static thumbnail; other textures (video /
       // webcam / render target) preview live.
       .typeMeta(PhMeta::AssetPreview, "image")
       .property("sourcePath", &PhImageTextureResource::sourcePath,
                 &PhImageTextureResource::setSourcePath)
       .meta(PhMeta::Widget, "path")
-      .meta(PhMeta::PathFilter,
-            "Images (*.png *.jpg *.jpeg *.bmp *.tga *.exr *.hdr)")
+      .meta(PhMeta::PathFilter, "Images")
+      .meta(PhMeta::PathCodecs, "ImageCodecInterface")
       .method("setImage", &PhImageTextureResource::setImage)
       // The reflected form hands out a mutable alias -- the same boundary the
       // image graph nodes have, and for the same reason.

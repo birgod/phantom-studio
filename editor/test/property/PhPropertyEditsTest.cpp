@@ -6,6 +6,7 @@
 #include "property/PhReflectedProperties.hpp"
 #include <PhEngine.hpp>
 #include <asset/PhAssetServer.hpp>
+#include <codec/PhCodecs.hpp>
 #include <command/PhCommandServer.hpp>
 #include <core/PhProviderServer.hpp>
 #include <core/PhRef.hpp>
@@ -44,6 +45,7 @@
 #include <resource/graph/PhShaderGraphResource.hpp>
 #include <resource/media/PhMovieResource.hpp>
 #include <resource/particle/PhParticleResource.hpp>
+#include <resource/texture/PhImageTextureResource.hpp>
 #include <scene/3d/PhComponent3d.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
@@ -2132,4 +2134,17 @@ TEST(PhResourceRows, TheyComeFromEveryClassDownToResource) {
   EXPECT_LT(std::find(first.begin(), first.end(), "camera"),
             std::find(first.begin(), first.end(), "printedBoard"))
       << "what it is, then what this one adds";
+}
+
+// A path to a picture offers the files there is a codec for, asked of the
+// codecs and not listed by hand.
+TEST(PhReflectedPropertiesTest, APictureIsPickedFromWhatACodecReads) {
+  PhImageTextureResource texture;
+  QString filter;
+  for (const QVariant &each : phResourceProperties(&texture))
+    if (const QVariantMap row = each.toMap(); row["name"] == "sourcePath")
+      filter = row["meta"].toMap()["pathFilter"].toString();
+  EXPECT_EQ(filter.toStdString(),
+            "Images (" + PhCodecPatterns("ImageCodecInterface") + ")");
+  EXPECT_TRUE(filter.contains("*.png")) << filter.toStdString();
 }

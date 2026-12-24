@@ -188,6 +188,11 @@ std::string read(Reader in, PhImageDecodeResult &out) {
 
 } // namespace
 
+const std::vector<std::string> &PhRadianceCodec::extensions() const {
+  static const std::vector<std::string> extensions = {"hdr", "pic"};
+  return extensions;
+}
+
 bool PhRadianceCodec::canDecode(const uint8_t *header, size_t headerSize,
                                 const char *ext) const {
   const std::string_view start(reinterpret_cast<const char *>(header),

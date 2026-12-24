@@ -98,6 +98,8 @@ PH_API bool PhReadDocument(const std::string &path, PhDocumentText &out,
 // domain whose codecs do not declare extensions.
 PH_API std::vector<std::string>
 PhCodecExtensions(std::string_view interfaceName);
+// The same as a file dialog's patterns: "*.exr *.hdr".
+PH_API std::string PhCodecPatterns(std::string_view interfaceName);
 
 // Drop every discovered codec, in every registry of any layer (the scene's
 // file importers too), so the next lookup rediscovers.

@@ -10,6 +10,8 @@ class PH_API PhJpegCodec : public PhImageCodecInterface {
 public:
   const char *name() const override { return "jpeg"; }
 
+  const std::vector<std::string> &extensions() const override;
+
   bool canDecode(const uint8_t *header, size_t headerSize,
                  const char *ext) const override;
 

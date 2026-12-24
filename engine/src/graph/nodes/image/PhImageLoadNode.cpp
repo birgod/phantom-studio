@@ -1,5 +1,6 @@
 #include "graph/nodes/image/PhImageLoadNode.hpp"
 
+#include "codec/PhCodecMeta.hpp"
 #include "codec/PhCodecs.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhImageOps.hpp"
@@ -86,7 +87,6 @@ PH_REGISTRATION {
                 "was written under the same name.")
       .property("path", &PhImageLoadNode::path, &PhImageLoadNode::setPath)
       .meta(PhMeta::Widget, "path")
-      .meta(PhMeta::PathFilter,
-            "Images (*.png *.jpg *.jpeg *.bmp *.tga *.gif *.webp *.exr "
-            "*.hdr)");
+      .meta(PhMeta::PathFilter, "Images")
+      .meta(PhMeta::PathCodecs, "ImageCodecInterface");
 }

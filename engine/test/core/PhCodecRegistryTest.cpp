@@ -2,9 +2,11 @@
 #include <codec/PhCodecs.hpp>
 #include <reflection/PhReflection.hpp>
 
+#include <algorithm>
 #include <cstring>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -18,9 +20,17 @@ bool isTestExt(const char *ext) {
   return ext && std::strcmp(ext, kTestExt) == 0;
 }
 
+const std::vector<std::string> &testExtensions() {
+  static const std::vector<std::string> extensions = {kTestExt};
+  return extensions;
+}
+
 class BaselineTestCodec : public PhImageCodecInterface {
 public:
   const char *name() const override { return "baseline"; }
+  const std::vector<std::string> &extensions() const override {
+    return testExtensions();
+  }
   bool canDecode(const uint8_t *, size_t, const char *ext) const override {
     return isTestExt(ext);
   }
@@ -35,6 +45,9 @@ public:
 class PreferredTestCodec : public PhImageCodecInterface {
 public:
   const char *name() const override { return "preferred"; }
+  const std::vector<std::string> &extensions() const override {
+    return testExtensions();
+  }
   bool canDecode(const uint8_t *, size_t, const char *ext) const override {
     return isTestExt(ext);
   }
@@ -48,6 +61,9 @@ public:
 class ManualTestCodec : public PhImageCodecInterface {
 public:
   const char *name() const override { return "manual"; }
+  const std::vector<std::string> &extensions() const override {
+    return testExtensions();
+  }
   bool canDecode(const uint8_t *, size_t, const char *ext) const override {
     return isTestExt(ext);
   }
@@ -114,6 +130,28 @@ TEST(PhCodecRegistryTest, BuiltInImageCodecsAreDiscovered) {
   auto *encoder = PhImageCodecs().findIf(
       [](const PhImageCodecInterface &c) { return c.canEncode("png"); });
   ASSERT_NE(encoder, nullptr);
+}
+
+// What dialogs offer and image textures claim is what some codec reads, each
+// format once, and a codec takes every extension it lists.
+TEST(PhCodecRegistryTest, ImageExtensionsAreTheOnesThatAreRead) {
+  const auto extensions = PhCodecExtensions("ImageCodecInterface");
+  for (const std::string ext : {"png", "jpg", "jpeg", "exr", "hdr", kTestExt})
+    EXPECT_EQ(std::ranges::count(extensions, ext), 1) << ext;
+  for (const auto &codec : PhImageCodecs().all()) {
+    EXPECT_FALSE(codec->extensions().empty()) << codec->name();
+    for (const std::string &ext : codec->extensions())
+      EXPECT_TRUE(codec->canDecode(nullptr, 0, ext.c_str()))
+          << codec->name() << " ." << ext;
+  }
+}
+
+TEST(PhCodecRegistryTest, PatternsAreAFileDialogs) {
+  const std::string patterns =
+      " " + PhCodecPatterns("ImageCodecInterface") + " ";
+  EXPECT_NE(patterns.find(" *.png "), std::string::npos) << patterns;
+  EXPECT_NE(patterns.find(" *.phtest "), std::string::npos) << patterns;
+  EXPECT_EQ(PhCodecPatterns("NoSuchInterface"), "");
 }
 
 // A domain with no codec compiled in resolves to nothing rather than crashing.

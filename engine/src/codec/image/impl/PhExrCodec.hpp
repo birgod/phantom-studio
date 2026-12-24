@@ -12,6 +12,8 @@ class PH_API PhExrCodec : public PhImageCodecInterface {
 public:
   const char *name() const override { return "exr"; }
 
+  const std::vector<std::string> &extensions() const override;
+
   bool canDecode(const uint8_t *header, size_t headerSize,
                  const char *ext) const override;
 

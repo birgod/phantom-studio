@@ -334,6 +334,10 @@ std::vector<std::string> PhCodecExtensions(std::string_view interfaceName) {
     for (const auto &codec : Ph3dCodecs().all())
       extensions.insert(extensions.end(), codec->extensions().begin(),
                         codec->extensions().end());
+  else if (interfaceName == "ImageCodecInterface")
+    for (const auto &codec : PhImageCodecs().all())
+      extensions.insert(extensions.end(), codec->extensions().begin(),
+                        codec->extensions().end());
   else if (interfaceName == "AudioCodecInterface")
     for (const auto &codec : PhAudioCodecs().all())
       extensions.insert(extensions.end(), codec->extensions().begin(),
@@ -350,6 +354,16 @@ std::vector<std::string> PhCodecExtensions(std::string_view interfaceName) {
   const auto [first, last] = std::ranges::unique(extensions);
   extensions.erase(first, last);
   return extensions;
+}
+
+std::string PhCodecPatterns(std::string_view interfaceName) {
+  std::string patterns;
+  for (const std::string &extension : PhCodecExtensions(interfaceName)) {
+    if (!patterns.empty())
+      patterns += ' ';
+    patterns += "*." + extension;
+  }
+  return patterns;
 }
 
 void PhRefreshCodecs() {

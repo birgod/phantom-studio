@@ -37,6 +37,11 @@ void pngFlushMemory(png_structp) {}
 
 } // namespace
 
+const std::vector<std::string> &PhPngCodec::extensions() const {
+  static const std::vector<std::string> extensions = {"png"};
+  return extensions;
+}
+
 bool PhPngCodec::canDecode(const uint8_t *header, size_t headerSize,
                            const char *ext) const {
   if (header && headerSize >= 4 && header[0] == 0x89 && header[1] == 0x50 &&

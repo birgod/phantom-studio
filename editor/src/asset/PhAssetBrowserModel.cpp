@@ -1953,17 +1953,16 @@ void PhAssetBrowserModel::showPasted(const QString &dir,
 }
 
 void PhAssetBrowserModel::importFileInteractive() {
-  const QString images =
-      QStringLiteral("*.png *.jpg *.jpeg *.bmp *.tga *.exr *.hdr");
   // What there is a codec for, a plugin's included.
-  QStringList models;
-  for (const std::string &extension : PhCodecExtensions("Ph3dCodecInterface"))
-    models << "*." + QString::fromStdString(extension);
+  const QString images =
+      QString::fromStdString(PhCodecPatterns("ImageCodecInterface"));
+  const QString models =
+      QString::fromStdString(PhCodecPatterns("Ph3dCodecInterface"));
   const QStringList files = PhEditor::instance().openFiles(
       tr("Import Asset"),
-      QStringList{tr("All supported (%1)").arg(images + " " + models.join(" ")),
+      QStringList{tr("All supported (%1)").arg(images + " " + models),
                   tr("Images (%1)").arg(images),
-                  tr("3D Models (%1)").arg(models.join(" "))}
+                  tr("3D Models (%1)").arg(models)}
           .join(";;"));
   if (files.isEmpty())
     return;

@@ -126,6 +126,11 @@ void orient(PhImageDecodeResult &image, int orientation) {
 
 } // namespace
 
+const std::vector<std::string> &PhJpegCodec::extensions() const {
+  static const std::vector<std::string> extensions = {"jpg", "jpeg"};
+  return extensions;
+}
+
 bool PhJpegCodec::canDecode(const uint8_t *header, size_t headerSize,
                             const char *ext) const {
   if (header && headerSize >= 2 && header[0] == 0xFF && header[1] == 0xD8) {

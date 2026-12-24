@@ -1,4 +1,7 @@
 #include <asset/PhAssetTypeDesc.hpp>
+#include <codec/PhCodecs.hpp>
+
+#include <algorithm>
 
 #include <gtest/gtest.h>
 
@@ -102,6 +105,18 @@ TEST(PhAssetTypeDescTest, Extensions) {
   EXPECT_FALSE(image.creatable);
   // ... unless they opt into internal authoring.
   EXPECT_TRUE(PhAssetTypes::describe("ScriptResource").creatable);
+}
+
+// An image texture is whatever an image codec reads, and nothing more: a
+// format none reads would import as a texture that stays empty.
+TEST(PhAssetTypeDescTest, ImageTexturesAreWhatACodecReads) {
+  const auto readable = PhCodecExtensions("ImageCodecInterface");
+  auto claimed = PhAssetTypes::describe("ImageTextureResource").extensions;
+  std::ranges::sort(claimed);
+  EXPECT_EQ(claimed, readable);
+  for (const std::string &extension : readable)
+    EXPECT_EQ(PhAssetTypes::typeForExtension(extension), "ImageTextureResource")
+        << extension;
 }
 
 TEST(PhAssetTypeDescTest, PreloadOptOutIsHonoured) {

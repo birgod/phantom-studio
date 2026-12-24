@@ -27,6 +27,8 @@
 #include <asset/preview/PhPreviewServer.hpp>
 #include <audio/PhAudioPlayer.hpp>
 #include <audio/dsp/PhAudioFilter.hpp>
+#include <codec/PhCodecMeta.hpp>
+#include <codec/PhCodecs.hpp>
 #include <command/PhCommandServer.hpp>
 #include <command/PhReflectedCommand.hpp>
 #include <command/component/PhAddComponentCommand.hpp>
@@ -3944,6 +3946,11 @@ QVariantMap phPropertyMetadata(const PhPropertyInfo *prop) {
   QVariantMap meta;
   for (const auto &[name, value] : prop->metadata())
     meta[QString::fromStdString(name)] = phVariantToQVariant(value);
+  // Asked for each time: a plugin that comes or goes changes what is read.
+  if (const std::string codecs = prop->meta(PhMeta::PathCodecs);
+      !codecs.empty())
+    meta["pathFilter"] = QString::fromStdString(
+        prop->meta(PhMeta::PathFilter) + " (" + PhCodecPatterns(codecs) + ")");
   if (!meta.contains("editorVisible"))
     meta["editorVisible"] = true;
   return meta;

@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 using PhImageDecodeParams = std::unordered_map<std::string, PhVariant>;
 using PhImageEncodeParams = std::unordered_map<std::string, PhVariant>;
@@ -55,4 +56,8 @@ public:
                       const PhImageEncodeParams &params = {}) const {
     return false;
   }
+
+  // Lowercase extensions without the dot of the files it reads. An image
+  // texture claims the union of these, and file dialogs offer it.
+  virtual const std::vector<std::string> &extensions() const = 0;
 };

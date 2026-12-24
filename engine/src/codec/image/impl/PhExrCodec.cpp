@@ -375,6 +375,11 @@ bool read(Source &source, PhImageDecodeResult &out) {
 
 } // namespace
 
+const std::vector<std::string> &PhExrCodec::extensions() const {
+  static const std::vector<std::string> extensions = {"exr"};
+  return extensions;
+}
+
 bool PhExrCodec::canDecode(const uint8_t *header, size_t headerSize,
                            const char *ext) const {
   constexpr uint8_t kMagic[] = {0x76, 0x2f, 0x31, 0x01};

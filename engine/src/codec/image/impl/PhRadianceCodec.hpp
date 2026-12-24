@@ -10,6 +10,8 @@ class PH_API PhRadianceCodec : public PhImageCodecInterface {
 public:
   const char *name() const override { return "radiance"; }
 
+  const std::vector<std::string> &extensions() const override;
+
   bool canDecode(const uint8_t *header, size_t headerSize,
                  const char *ext) const override;
 
