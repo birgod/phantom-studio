@@ -19,16 +19,6 @@ cbuffer MixBlock : register(b0, space3)
     float4 share; // x: opacity
 };
 
-float3 toSignal(float3 color)
-{
-    return how.z != 0 ? pow(max(color, 0.0), 1.0 / 2.2) : color;
-}
-
-float3 toTarget(float3 signal)
-{
-    return how.z != 0 ? pow(max(signal, 0.0), 2.2) : signal;
-}
-
 float3 straight(float4 color)
 {
     return color.a > 0.0 ? color.rgb / min(color.a, 1.0) : color.rgb;
@@ -36,7 +26,7 @@ float3 straight(float4 color)
 
 float shareLeft(float4 by)
 {
-    float light = saturate(dot(toSignal(straight(by)), float3(0.2126, 0.7152, 0.0722)))
+    float light = saturate(dot(heldToSignal(straight(by), how.z != 0), float3(0.2126, 0.7152, 0.0722)))
                   * saturate(by.a);
     switch (how.x)
     {
@@ -47,33 +37,6 @@ float shareLeft(float4 by)
     default: return 1.0;
     }
 }
-
-#ifdef PH_PICTURE_BLEND
-// Blends are about what the eye sees, so they work on the signal. Light above
-// white is beyond most of them: it is kept as it was.
-float3 mixed(float3 s, float3 d)
-{
-    s = toSignal(s);
-    d = toSignal(d);
-    float3 result;
-    switch (how.y)
-    {
-    case 1:
-    case 4:
-    case 5:
-    case 10:
-        result = blended(how.y, s, d);
-        break;
-    case 2:
-        result = s + d - saturate(s) * saturate(d);
-        break;
-    default:
-        result = blended(how.y, saturate(s), saturate(d)) + max(d - 1.0, 0.0);
-        break;
-    }
-    return toTarget(result);
-}
-#endif
 
 struct Input
 {
@@ -93,7 +56,8 @@ float4 main(Input input) : SV_Target
         discard;
     float4 below = under.Load(at);
     float over = saturate(color.a), had = saturate(below.a);
-    float3 both = mixed(straight(color), straight(below)) * (over * had);
+    float3 both = blendedHeld(how.y, straight(color), straight(below),
+                              how.z != 0) * (over * had);
     color = float4(color.rgb * (1.0 - had) + below.rgb * (1.0 - over) + both,
                    over + had * (1.0 - over));
 #endif

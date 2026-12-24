@@ -19,7 +19,8 @@ cbuffer LayerBlock : register(b0, space3)
     float4 layerAt; // phVectorTexel
     float4 maskAt;
     float4 underAt;
-    int4 how;       // PhVectorCanvas2d::Mask and Blend
+    int4 how;       // PhVectorCanvas2d::Mask and Blend, z: 1 where all of them
+                    // hold linear light
     float4 dark;    // PhVectorCanvas2d::Tones, straight
     float4 middle;
     float4 bright;
@@ -30,12 +31,35 @@ float luminance(float3 color)
     return dot(color, float3(0.2126, 0.7152, 0.0722));
 }
 
+// Of a premultiplied colour.
+float4 asSignal(float4 held)
+{
+    if (how.z == 0)
+        return held;
+    return float4(heldToSignal(held.rgb / max(held.a, 1e-6), true) * held.a, held.a);
+}
+
+float4 asHeld(float4 color)
+{
+    if (how.z == 0)
+        return color;
+    return float4(signalToHeld(color.rgb / max(color.a, 1e-6), true) * color.a, color.a);
+}
+
+// How light it is, and opaque.
+float lightOf(float4 held)
+{
+    float light = luminance(asSignal(held).rgb);
+    return how.z == 0 ? light : min(light, held.a);
+}
+
 float4 toned(float4 color)
 {
+    color = asSignal(color);
     float light = luminance(color.rgb) / max(color.a, 1e-6) * 2.0;
     float4 tone = light < 1.0 ? lerp(dark, middle, light)
                               : lerp(middle, bright, saturate(light - 1.0));
-    return lerp(color, float4(tone.rgb * tone.a, tone.a) * color.a, place.w);
+    return asHeld(lerp(color, float4(tone.rgb * tone.a, tone.a) * color.a, place.w));
 }
 
 float4 masked(float4 color, float4 by)
@@ -45,8 +69,8 @@ float4 masked(float4 color, float4 by)
     {
     case 1: return color * m;
     case 2: return color * (1.0 - m);
-    case 3: return color * luminance(by.rgb);
-    case 4: return color * (1.0 - luminance(by.rgb));
+    case 3: return color * lightOf(by);
+    case 4: return color * (1.0 - lightOf(by));
     case 5: return (a + m * (1.0 - a)).xxxx;
     case 6: return (a * (1.0 - m)).xxxx;
     case 7: return (a * m).xxxx;
@@ -70,7 +94,9 @@ float4 main(float4 position : SV_Position) : SV_Target
 #ifdef PH_VECTOR_BLEND
     float4 below = phVectorTexel(under, underSampler, underAt, at);
     float3 s = color.rgb / max(color.a, 1e-6), d = below.rgb / max(below.a, 1e-6);
-    float3 both = blended(how.y, saturate(s), saturate(d)) * (color.a * below.a);
+    float3 both = how.z != 0 ? blendedHeld(how.y, s, d, true)
+                             : blended(how.y, saturate(s), saturate(d));
+    both *= color.a * below.a;
     color = float4(color.rgb * (1.0 - below.a) + below.rgb * (1.0 - color.a) + both,
                    color.a + below.a * (1.0 - color.a));
 #endif

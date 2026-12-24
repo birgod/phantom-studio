@@ -34,7 +34,8 @@ public:
   struct Paint : PhVectorPaint {
     // Instead of colours: a picture, straight, from 0 to 1 across and down the
     // gradient's places, its edge going on past them. One that is given again
-    // has to be the same still, and is then not sent to the GPU again.
+    // has to be the same still, and is then not sent to the GPU again. Of one
+    // brighter than white only what SDR shows is there.
     std::shared_ptr<const PhImage> image;
     Paint() = default;
     Paint(const PhVectorPaint &paint) : PhVectorPaint(paint) {}
@@ -99,12 +100,20 @@ public:
     PhVector2f offset{0.0f, 0.0f};
   };
 
-  PhVectorCanvas2d(int width, int height);
+  // What its colours are added, faded and put out of focus in, and what the
+  // texture it is drawn into has to hold (phHoldsLinearLight). The colours
+  // given are a signal either way, as picked on screen, and may be brighter
+  // than white in linear light. Gradients go from one to the next, and blends
+  // and masks look at them, as a signal in both.
+  enum class Terms : uint8_t { Signal, LinearLight };
+
+  PhVectorCanvas2d(int width, int height, Terms terms = Terms::Signal);
 
   // Starts anew, and keeps the memory.
-  void reset(int width, int height);
+  void reset(int width, int height, Terms terms = Terms::Signal);
   int width() const { return _width; }
   int height() const { return _height; }
+  Terms terms() const { return _terms; }
 
   void fill(const Path &path, const Transform &transform, const Paint &paint,
             PhOutlines::Rule rule = PhOutlines::Rule::NonZero);
@@ -162,7 +171,7 @@ public:
     int clip = 0; // of clips
     Triangles path;
     bool evenOdd = false;
-    PhColor color{0.0f, 0.0f, 0.0f, 0.0f}; // premultiplied
+    PhColor color{0.0f, 0.0f, 0.0f, 0.0f}; // premultiplied, in its terms
     int gradient = -1;                     // or image, instead of the colour
     int layer = -1;                        // of passes
     int under = -1; // what is under it, where the blend has to read that
@@ -179,7 +188,7 @@ public:
   // them to be used again.
   int halvings(int width, int height) const;
   // Whether the GPU's own blending does it: nothing has to read what is there.
-  static bool blendsInPlace(Blend blend);
+  static bool blendsInPlace(Blend blend, Terms terms);
 
   // What is not in a layer is the last pass; each comes after those it shows.
   size_t passCount() const { return _passes.size() + 1; }
@@ -208,6 +217,7 @@ private:
   float worth(int pass) const;
 
   int _width = 0, _height = 0;
+  Terms _terms = Terms::Signal;
   std::vector<Pass> _passes;
   std::vector<Open> _open; // the picture itself first
   std::vector<PhVector2f> _corners;

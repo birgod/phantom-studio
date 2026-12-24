@@ -384,11 +384,12 @@ PhVectorCanvas2d::Box PhVectorCanvas2d::Box::with(const Box &other) const {
           std::max(x1, other.x1), std::max(y1, other.y1)};
 }
 
-PhVectorCanvas2d::PhVectorCanvas2d(int width, int height) {
-  reset(width, height);
+PhVectorCanvas2d::PhVectorCanvas2d(int width, int height, Terms terms) {
+  reset(width, height, terms);
 }
 
-void PhVectorCanvas2d::reset(int width, int height) {
+void PhVectorCanvas2d::reset(int width, int height, Terms terms) {
+  _terms = terms;
   _width = std::max(width, 0);
   _height = std::max(height, 0);
   _passes.clear();
@@ -408,8 +409,12 @@ bool PhVectorCanvas2d::color(Op &op, const Transform &transform,
           ? !paint.image->isValid()
           : paint.kind == PhVectorPaint::Kind::Solid || paint.stops.empty()) {
     const PhColor &c = paint.color;
-    const float a = c.a * opacity;
-    op.color = {c.r * a, c.g * a, c.b * a, a};
+    const float a = std::clamp(c.a, 0.0f, 1.0f) * opacity;
+    const auto held = [&](float signal) {
+      return _terms == Terms::Signal ? signal
+                                     : std::pow(std::max(signal, 0.0f), 2.2f);
+    };
+    op.color = {held(c.r) * a, held(c.g) * a, held(c.b) * a, a};
     return a > 0.0f;
   }
   const auto back = PhVectorTransforms::inverted(transform);
@@ -569,9 +574,12 @@ int PhVectorCanvas2d::blur(int layer, const PhVector2f &sigma) {
   return static_cast<int>(_passes.size()) - 1;
 }
 
-bool PhVectorCanvas2d::blendsInPlace(Blend blend) {
-  return blend == Blend::Normal || blend == Blend::Screen ||
-         blend == Blend::Exclusion || blend == Blend::Add;
+bool PhVectorCanvas2d::blendsInPlace(Blend blend, Terms terms) {
+  if (blend == Blend::Normal || blend == Blend::Add)
+    return true;
+  // The GPU would work them out on the light.
+  return terms == Terms::Signal &&
+         (blend == Blend::Screen || blend == Blend::Exclusion);
 }
 
 void PhVectorCanvas2d::show(int layer, const Show &how) {
@@ -608,7 +616,7 @@ void PhVectorCanvas2d::show(int layer, const Show &how) {
   const float needs =
       worth(layer) + (op.show.mask >= 0 ? worth(op.show.mask) : 0.0f);
   // A pass cannot read what it draws on.
-  if (!blendsInPlace(op.show.blend))
+  if (!blendsInPlace(op.show.blend, _terms))
     op.under = goOn();
   else if (_open.back().held > 0.0f && _open.back().held + needs > kMostHeld &&
            !_open.back().pass.ops.empty())

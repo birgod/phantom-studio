@@ -30,8 +30,9 @@ public:
   PhVectorRenderer2d(const PhVectorRenderer2d &) = delete;
   PhVectorRenderer2d &operator=(const PhVectorRenderer2d &) = delete;
 
-  // Draws over all of `target`: RGBA8, of the picture's size, a ColorTarget.
-  // Its colours become premultiplied, and transparent where nothing is drawn.
+  // Draws over all of `target`, a ColorTarget of the picture's size: RGBA8 for
+  // one in Terms::Signal, RGBA16F for one in Terms::LinearLight. Its colours
+  // become premultiplied, and transparent where nothing is drawn.
   // Outside of any pass. A sample count the GPU has not is the next lower one.
   // False when nothing was drawn: no device, another size or format.
   bool draw(PhGpuCommandBuffer &commands, const PhVectorCanvas2d &picture,
@@ -39,7 +40,8 @@ public:
             PhGpuSampleCount samples = PhGpuSampleCount::Count4);
 
   // The picture read back from the GPU (RGBA8, straight), which waits for it.
-  // Null when it was not drawn. Under the runtime GPU render lock.
+  // Null when it was not drawn, as one in Terms::LinearLight is not. Under the
+  // runtime GPU render lock.
   std::shared_ptr<PhImage> image(const PhVectorCanvas2d &picture);
 
   // Drops this one's GPU objects.

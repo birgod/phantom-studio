@@ -1,3 +1,5 @@
+#include "blend2d.hlsli"
+
 // A linear gradient goes along x from 0 to 1, a radial one from a circle in it
 // to the one of radius 1 round the origin (PhVectorCanvas2d::Paint).
 cbuffer PaintBlock : register(b0, space3)
@@ -6,9 +8,10 @@ cbuffer PaintBlock : register(b0, space3)
     float4 rowY;
     float4 focal; // its middle and radius; w: the opacity
     int4 how;     // x: 1 where it is radial, y: 0 held, 1 to and fro, 2 again
-                  // and again, z: how many colours
+                  // and again, z: how many colours, w: 1 where the target
+                  // holds linear light
     float4 at[8]; // where they are, four to each
-    float4 colors[32]; // straight
+    float4 colors[32]; // straight, a signal
 };
 
 float whereOf(int i)
@@ -45,5 +48,7 @@ float4 main(float4 position : SV_Position) : SV_Target
         color = lerp(color, colors[i],
                      saturate((along - from) / max(whereOf(i) - from, 1e-6)));
     }
-    return float4(color.rgb * color.a, color.a) * focal.w;
+    color.a = saturate(color.a);
+    return float4(signalToHeld(color.rgb, how.w != 0) * color.a, color.a) *
+           focal.w;
 }

@@ -62,6 +62,31 @@ constexpr Texel kNothing = {0, 0, 0, 0};
   return ::testing::AssertionSuccess();
 }
 
+float halfToFloat(uint16_t half) {
+  const int exponent = (half >> 10) & 0x1f;
+  const auto mantissa = static_cast<float>(half & 0x3ff);
+  const float value = exponent == 0
+                          ? std::ldexp(mantissa, -24)
+                          : std::ldexp(mantissa + 1024.0f, exponent - 25);
+  return half & 0x8000 ? -value : value;
+}
+
+using Light = std::array<float, 4>;
+// What a signal is as linear light.
+float lightOf(float signal) { return std::pow(signal, 2.2f); }
+
+::testing::AssertionResult near(const Light &is, const Light &expected,
+                                float off = 0.004f) {
+  for (size_t i = 0; i < 4; ++i)
+    if (!(std::abs(is[i] - expected[i]) <=
+          std::max(off, std::abs(expected[i]) * 0.01f)))
+      return ::testing::AssertionFailure()
+             << "(" << is[0] << ", " << is[1] << ", " << is[2] << ", " << is[3]
+             << ") instead of (" << expected[0] << ", " << expected[1] << ", "
+             << expected[2] << ", " << expected[3] << ")";
+  return ::testing::AssertionSuccess();
+}
+
 class PhVectorRenderer2dRender : public ::testing::Test {
 protected:
   static bool _engineReady;
@@ -102,6 +127,42 @@ protected:
     EXPECT_TRUE(_renderer.draw(*commands, canvas, *target, samples));
     EXPECT_TRUE(target->download(*commands, picture.pixels.data()));
     return picture;
+  }
+
+  // One in Terms::LinearLight, at places of it.
+  std::vector<Light> light(const Canvas &canvas,
+                           const std::vector<std::array<int, 2>> &places) {
+    const auto width = static_cast<size_t>(canvas.width());
+    std::vector<uint16_t> halves(width * canvas.height() * 4);
+    auto target = _device->newTexture();
+    target->setFormat(PhGpuTextureFormat::RGBA16F);
+    target->setSize(canvas.width(), canvas.height());
+    target->setUsage(PhGpuTextureUsage::ColorTarget |
+                     PhGpuTextureUsage::Sampler);
+    EXPECT_TRUE(target->create());
+    auto commands = _device->acquireCommandBuffer();
+    EXPECT_TRUE(commands && commands->isValid());
+    EXPECT_TRUE(_renderer.draw(*commands, canvas, *target));
+    EXPECT_TRUE(target->download(*commands, halves.data()));
+    std::vector<Light> found;
+    for (const auto &[x, y] : places) {
+      const uint16_t *p = &halves[(static_cast<size_t>(y) * width + x) * 4];
+      found.push_back({halfToFloat(p[0]), halfToFloat(p[1]), halfToFloat(p[2]),
+                       halfToFloat(p[3])});
+    }
+    return found;
+  }
+  // As blend(), in linear light.
+  Light blendLight(Blend how, const PhColor &layer, const PhColor &under) {
+    Canvas canvas(kSize, kSize, Canvas::Terms::LinearLight);
+    canvas.fill(Path::rect(0, 0, 32, kSize), kPlain, under);
+    canvas.beginLayer();
+    canvas.fill(Path::rect(0, 0, kSize, kSize), kPlain, layer);
+    const int made = canvas.endLayer();
+    Canvas::Show show;
+    show.blend = how;
+    canvas.show(made, show);
+    return light(canvas, {{16, 32}})[0];
   }
 
   // `layer` over all of the canvas, blended with `under` in its left half.
@@ -763,4 +824,142 @@ TEST_F(PhVectorRenderer2dRender, SurvivesWhatIsNoShape) {
   canvas.show(canvas.blur(-1, {3.0f, 3.0f}));
   canvas.fill(Path::rect(0, 0, 8, 8), kPlain, kGreen);
   EXPECT_TRUE(near(render(canvas).at(4, 4), {0, 255, 0, 255}));
+}
+
+TEST_F(PhVectorRenderer2dRender, LinearLightHasTheSameColours) {
+  Canvas canvas(kSize, kSize, Canvas::Terms::LinearLight);
+  canvas.fill(Path::rect(0, 0, 16, 16), kPlain, PhColor(0.5f, 0.2f, 1.0f));
+  canvas.fill(Path::rect(16, 0, 16, 16), kPlain,
+              PhColor(0.5f, 3.0f, 0.0f, 0.5f));
+  Canvas::Paint paint;
+  paint.kind = PhVectorPaint::Kind::Linear;
+  paint.stops = {{0.0f, PhColor(0.0f, 1.0f, 0.0f, 1.0f)},
+                 {1.0f, PhColor(2.0f, 0.0f, 0.0f, 1.0f)}};
+  paint.toGradient = {1.0f / 65.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f};
+  canvas.fill(Path::rect(0, 16, kSize, 16), kPlain, paint);
+  auto image = std::make_shared<PhImage>(16, 16, PhPixelFormat::RGBA8);
+  for (size_t i = 0; i < 16 * 16; ++i) {
+    const uint8_t texel[] = {128, 255, 0, 128};
+    std::copy(std::begin(texel), std::end(texel), image->data() + i * 4);
+  }
+  canvas.drawImage(image, {1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 32.0f}, 0.5f);
+  const auto is = light(canvas, {{8, 8}, {24, 8}, {32, 24}, {8, 40}, {40, 50}});
+  EXPECT_TRUE(near(is[0], {lightOf(0.5f), lightOf(0.2f), 1.0f, 1.0f}));
+  EXPECT_TRUE(
+      near(is[1], {lightOf(0.5f) * 0.5f, lightOf(3.0f) * 0.5f, 0.0f, 0.5f}));
+  EXPECT_TRUE(near(is[2], {1.0f, lightOf(0.5f), 0.0f, 1.0f}))
+      << "halfway between two colours is where it is as a signal";
+  const float there = 128.0f / 255.0f * 0.5f;
+  EXPECT_TRUE(near(
+      is[3], {lightOf(128.0f / 255.0f) * there, there, 0.0f, there}, 0.006f));
+  EXPECT_TRUE(near(is[4], {0.0f, 0.0f, 0.0f, 0.0f}));
+}
+
+// A blend is about what the eye sees; light itself adds up.
+TEST_F(PhVectorRenderer2dRender, BlendsLookTheSameInLinearLight) {
+  const PhColor s(0.8f, 0.4f, 0.2f, 1.0f), d(0.25f, 0.5f, 0.75f, 1.0f);
+  for (int i = 0; i <= static_cast<int>(Blend::HardMix); ++i) {
+    const auto how = static_cast<Blend>(i);
+    if (how == Blend::Add)
+      continue;
+    const Texel signal = blend(how, s, d);
+    const Light is = blendLight(how, s, d);
+    for (size_t c = 0; c < 3; ++c)
+      EXPECT_NEAR(std::pow(std::max(is[c], 0.0f), 1.0f / 2.2f),
+                  signal[c] / 255.0f, 0.01f)
+          << "blend " << i << ", " << c;
+    EXPECT_NEAR(is[3], 1.0f, 0.002f) << "blend " << i;
+  }
+  EXPECT_TRUE(
+      near(blendLight(Blend::Add, s, d),
+           {lightOf(0.8f) + lightOf(0.25f), lightOf(0.4f) + lightOf(0.5f),
+            lightOf(0.2f) + lightOf(0.75f), 1.0f}));
+  // Half there over half there.
+  const PhColor a(1.0f, 0.5f, 0.0f, 0.5f), b(0.5f, 1.0f, 1.0f, 0.5f);
+  const float half = lightOf(0.5f);
+  EXPECT_TRUE(near(blendLight(Blend::Multiply, a, b),
+                   {0.25f + 0.25f * half + 0.25f * half,
+                    0.25f * half + 0.25f + 0.25f * half, 0.25f, 0.75f}));
+  EXPECT_TRUE(near(blendLight(Blend::Screen, a, b),
+                   {0.25f + 0.25f * half + 0.25f, 0.25f * half + 0.25f + 0.25f,
+                    0.25f + 0.25f, 0.75f}));
+}
+
+TEST_F(PhVectorRenderer2dRender, LightAboveWhiteComesThroughLayers) {
+  Canvas canvas(kSize, kSize, Canvas::Terms::LinearLight);
+  const float bright = lightOf(2.0f);
+  canvas.beginLayer();
+  canvas.fill(Path::rect(-200, -200, 600, 600), kPlain,
+              PhColor(2.0f, 1.0f, 0.0f, 1.0f));
+  const int layer = canvas.endLayer();
+  canvas.beginLayer();
+  // Of a mask nothing is brighter than white.
+  canvas.fill(Path::rect(0, 16, kSize, 16), kPlain, PhColor(0.5f, 0.5f, 0.5f));
+  canvas.fill(Path::rect(0, 32, kSize, 16), kPlain, PhColor(3.0f, 3.0f, 3.0f));
+  const int mask = canvas.endLayer();
+  Canvas::Show show;
+  show.mask = mask;
+  show.how = Mask::Luma;
+  canvas.pushClip(Path::rect(0, 0, 32, kSize), kPlain);
+  canvas.show(layer, show);
+  canvas.popClip();
+  show.how = Mask::InvertedLuma;
+  show.opacity = 0.5f;
+  canvas.pushClip(Path::rect(32, 0, 32, kSize), kPlain);
+  canvas.show(layer, show);
+  canvas.popClip();
+  const auto is =
+      light(canvas, {{16, 8}, {16, 24}, {16, 40}, {48, 8}, {48, 24}, {48, 40}});
+  EXPECT_TRUE(near(is[0], {0.0f, 0.0f, 0.0f, 0.0f}));
+  EXPECT_TRUE(near(is[1], {bright * 0.5f, 0.5f, 0.0f, 0.5f}));
+  EXPECT_TRUE(near(is[2], {bright, 1.0f, 0.0f, 1.0f}));
+  EXPECT_TRUE(near(is[3], {bright * 0.5f, 0.5f, 0.0f, 0.5f}));
+  EXPECT_TRUE(near(is[4], {bright * 0.25f, 0.25f, 0.0f, 0.25f}));
+  EXPECT_TRUE(near(is[5], {0.0f, 0.0f, 0.0f, 0.0f}));
+
+  // Out of focus, twice over itself and in other colours.
+  canvas.reset(kSize, kSize, Canvas::Terms::LinearLight);
+  canvas.beginLayer();
+  canvas.fill(Path::rect(0, 0, 32, kSize), kPlain,
+              PhColor(2.0f, 0.5f, 0.0f, 1.0f));
+  const int edge = canvas.endLayer();
+  const int soft = canvas.blur(edge, {3.0f, 0.0f});
+  canvas.show(soft);
+  show = {};
+  show.blend = Blend::Add;
+  canvas.pushClip(Path::rect(0, 0, kSize, 16), kPlain);
+  canvas.show(edge, show);
+  canvas.popClip();
+  show = {};
+  const PhColor black(0.0f, 0.0f, 0.0f, 1.0f), grey(0.5f, 0.5f, 0.5f, 1.0f);
+  show.tones = {black, grey, kWhite, 1.0f};
+  canvas.beginLayer();
+  canvas.fill(Path::rect(0, 48, kSize, 16), kPlain, grey);
+  canvas.show(canvas.endLayer(), show);
+  const auto then = light(canvas, {{16, 8}, {16, 32}, {31, 32}, {16, 56}});
+  EXPECT_TRUE(near(then[0], {bright * 2.0f, lightOf(0.5f) * 2.0f, 0.0f, 1.0f}));
+  EXPECT_TRUE(near(then[1], {bright, lightOf(0.5f), 0.0f, 1.0f}));
+  const float left = 0.5f * std::erfc(-0.5f / 3.0f / std::sqrt(2.0f));
+  EXPECT_TRUE(
+      near(then[2], {bright * left, lightOf(0.5f) * left, 0.0f, left}, 0.03f));
+  EXPECT_TRUE(near(then[3], {lightOf(0.5f), lightOf(0.5f), lightOf(0.5f), 1.0f},
+                   0.01f));
+}
+
+TEST_F(PhVectorRenderer2dRender, OnlyATextureOfItsTermsIsDrawnInto) {
+  for (const auto terms : {Canvas::Terms::Signal, Canvas::Terms::LinearLight}) {
+    Canvas canvas(kSize, kSize, terms);
+    canvas.fill(Path::rect(0, 0, 16, 16), kPlain, kRed);
+    auto target = _device->newTexture();
+    target->setFormat(terms == Canvas::Terms::Signal
+                          ? PhGpuTextureFormat::RGBA16F
+                          : PhGpuTextureFormat::RGBA8);
+    target->setSize(kSize, kSize);
+    target->setUsage(PhGpuTextureUsage::ColorTarget |
+                     PhGpuTextureUsage::Sampler);
+    ASSERT_TRUE(target->create());
+    auto commands = _device->acquireCommandBuffer();
+    ASSERT_TRUE(commands && commands->isValid());
+    EXPECT_FALSE(_renderer.draw(*commands, canvas, *target));
+  }
 }

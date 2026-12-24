@@ -68,4 +68,42 @@ float3 blended(int how, float3 s, float3 d)
     }
 }
 
+// What a texture holds as a signal, and back: `isLight` where that is linear
+// light. Unclipped both ways.
+float3 heldToSignal(float3 color, bool isLight)
+{
+    return isLight ? pow(max(color, 0.0), 1.0 / 2.2) : color;
+}
+
+float3 signalToHeld(float3 signal, bool isLight)
+{
+    return isLight ? pow(max(signal, 0.0), 2.2) : signal;
+}
+
+// blended() of what textures hold. Blends are about what the eye sees, so they
+// work on the signal. Light above white is beyond most of them: it is kept as it
+// was.
+float3 blendedHeld(int how, float3 s, float3 d, bool isLight)
+{
+    s = heldToSignal(s, isLight);
+    d = heldToSignal(d, isLight);
+    float3 result;
+    switch (how)
+    {
+    case 1:
+    case 4:
+    case 5:
+    case 10:
+        result = blended(how, s, d);
+        break;
+    case 2:
+        result = s + d - saturate(s) * saturate(d);
+        break;
+    default:
+        result = blended(how, saturate(s), saturate(d)) + max(d - 1.0, 0.0);
+        break;
+    }
+    return signalToHeld(result, isLight);
+}
+
 #endif
