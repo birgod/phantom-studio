@@ -184,8 +184,11 @@ struct PhLightUniformBlock {
   // xy = the picture's size (0 when there is no occlusion), z = metres,
   // w = how much of it holds for the lamps.
   float occlusionParams[4];
+  // The room the environment is (PhEnvironmentRenderData::isRoom): the world
+  // to it by rows, then xyz = where it was taken from, w = 1 when it is one.
+  float environmentRoom[4][4];
 };
-static_assert(sizeof(PhLightUniformBlock) == 2464,
+static_assert(sizeof(PhLightUniformBlock) == 2528,
               "PhLightUniformBlock must match LightBlock in lighting.hlsli");
 
 // A point light shines everywhere, so its map is six: one 90-degree view down

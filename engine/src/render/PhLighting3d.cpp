@@ -29,6 +29,15 @@ void phPackLighting(const PhFrameLighting *lighting, PhLightUniformBlock &out) {
     out.environmentTint[1] = env->tint.g * env->intensity;
     out.environmentTint[2] = env->tint.b * env->intensity;
     out.environmentTint[3] = 1.0f;
+    if (env->isRoom) {
+      for (int row = 0; row < 3; ++row)
+        for (int column = 0; column < 4; ++column)
+          out.environmentRoom[row][column] = env->toBox(row, column);
+      out.environmentRoom[3][0] = env->takenAt.x();
+      out.environmentRoom[3][1] = env->takenAt.y();
+      out.environmentRoom[3][2] = env->takenAt.z();
+      out.environmentRoom[3][3] = 1.0f;
+    }
   }
 
   const size_t count =

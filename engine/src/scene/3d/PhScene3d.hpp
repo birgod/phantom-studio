@@ -29,6 +29,7 @@ class PhNode3d;
 class PhPhysicsWorldComponent3d;
 class PhCameraComponent3d;
 class PhLightComponent3d;
+class PhPanoramaRenderer;
 class PhPanoramicCameraComponent3d;
 class PhRenderTextureResource;
 class PhPostProcessChain;
@@ -358,6 +359,16 @@ private:
                                  PhPanoramicCameraComponent3d &camera,
                                  PhGpuTexture &target);
   struct SceneView;
+  void prepareLightMapsLocked(PhGpuCommandBuffer &commandBuffer,
+                              PhScene3dRenderMode mode);
+  void prepareEnvironmentLocked(PhScene3dRenderMode mode);
+  // Has the Reflection Probes that are due look about them, in command buffers
+  // of its own that are submitted when it returns.
+  void lookAboutLocked(PhScene3dRenderMode mode);
+  // The six views from `view`'s place into `faces`.
+  void renderFacesLocked(PhGpuCommandBuffer &commandBuffer, SceneView view,
+                         PhPanoramaRenderer &faces, const PhColor &background,
+                         float nearPlane, float farPlane);
   void lookThroughLocked(SceneView &view, const PhCameraComponent3d &camera,
                          uint32_t height);
   bool renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,

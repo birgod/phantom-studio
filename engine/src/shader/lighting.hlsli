@@ -2,7 +2,7 @@
 #define PH_LIGHTING_HLSLI
 
 // Scene lighting, shared by every built-in surface shader.
-// Must match PhLightUniformBlock in PhLighting3d.hpp (std140, 2464 bytes).
+// Must match PhLightUniformBlock in PhLighting3d.hpp (std140, 2528 bytes).
 
 #include "depthmap.hlsli"
 
@@ -48,6 +48,9 @@ cbuffer LightBlock : register(b1, space3)
     float4 occlusionView[4];
     // xy=the picture's size (0: no occlusion), z=metres, w=share of the lamps'
     float4 occlusionParams;
+    // The room the environment is, when it is one: the world to -1..1 each way
+    // by rows, then xyz=where it was taken from, w=1 for a room
+    float4 environmentRoom[4];
 };
 
 // Every shadow map this frame, packed into tiles of one texture. Which slot it
@@ -127,6 +130,29 @@ float phLampOcclusion(float open) { return lerp(1.0, open, occlusionParams.w); }
 // Whether the scene has an environment lighting it, as opposed to the flat
 // ambient colour that stands in for one.
 bool phHasEnvironment() { return environmentParams.w > 0.5; }
+
+// Which way the environment has what is seen from `worldPos` along `way`. A sky
+// is as far off as can be, and has it that same way; of a room it is the point
+// of the wall the ray meets, seen from where the room was taken from.
+float3 phEnvironmentWay(float3 worldPos, float3 way)
+{
+    if (environmentRoom[3].w < 0.5)
+        return way;
+    float3 from;
+    float3 along;
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        from[axis] = dot(environmentRoom[axis], float4(worldPos, 1.0));
+        along[axis] = dot(environmentRoom[axis].xyz, way);
+    }
+    // Outside there is no wall it would meet from within.
+    if (any(abs(from) > 1.0))
+        return way;
+    const float3 walls =
+        (1.0 - from * sign(along)) / max(abs(along), (float3)1e-6);
+    const float reach = min(walls.x, min(walls.y, walls.z));
+    return normalize(worldPos + way * reach - environmentRoom[3].xyz);
+}
 
 // What light `i`'s image sends out, from a sample of its tile. A picture
 // authored for display is decoded, the same conversion an unlit surface

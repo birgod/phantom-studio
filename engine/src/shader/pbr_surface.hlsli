@@ -137,7 +137,7 @@ float3 phShadePbr(PhPbrSurface surface, float3 worldPos, float3 V)
             envIrradianceMap.SampleLevel(envIrradianceSmp, irradianceUv, 0).rgb *
             envScale;
 
-        float3 R = reflect(-V, N);
+        float3 R = phEnvironmentWay(worldPos, reflect(-V, N));
         float2 reflectionUv =
             phEnvEquirectangularUv(phEnvRotateAboutY(R, rotation));
         // Roughness picks the mip: level 0 is the mirror, the last is fully

@@ -380,6 +380,8 @@ struct PhMeshRenderBatch3d::Impl {
     PhSurfaceMaterial3dResource *material = nullptr;
     // Mirrored instances cull the other faces, so they cannot share a draw.
     bool mirrored = false;
+    // Nor can those with something else round them.
+    const PhFrameLighting *lighting = nullptr;
 
     bool operator==(const Key &) const = default;
   };
@@ -388,6 +390,8 @@ struct PhMeshRenderBatch3d::Impl {
     size_t operator()(const Key &key) const {
       size_t result = std::hash<PhMesh3dResource *>{}(key.mesh);
       result ^= std::hash<PhSurfaceMaterial3dResource *>{}(key.material) +
+                0x9e3779b9 + (result << 6) + (result >> 2);
+      result ^= std::hash<const PhFrameLighting *>{}(key.lighting) +
                 0x9e3779b9 + (result << 6) + (result >> 2);
       return result ^ static_cast<size_t>(key.mirrored);
     }
@@ -426,7 +430,8 @@ bool PhMeshRenderBatch3d::add(PhMeshRendererComponent3d &renderer,
 
   auto *node = renderer.node();
   const PhMatrix4f world = node ? node->worldMatrix() : PhMatrix4f::Identity();
-  const Impl::Key key{mesh, material, world.determinant() < 0.0f};
+  const Impl::Key key{mesh, material, world.determinant() < 0.0f,
+                      context.lighting};
   auto [group, inserted] = _impl->groupByKey.emplace(key, _impl->groups.size());
   if (inserted)
     _impl->groups.push_back({key, {}});
@@ -442,7 +447,6 @@ void PhMeshRenderBatch3d::flush(const PhRender3dContext &context) {
   materialContext.cameraPosition = context.cameraPosition;
   materialContext.time = context.time;
   materialContext.fog = context.fog;
-  materialContext.lighting = context.lighting;
   materialContext.shadingMode = context.shadingMode;
   materialContext.sampleCount = context.sampleCount;
 
@@ -464,6 +468,7 @@ void PhMeshRenderBatch3d::flush(const PhRender3dContext &context) {
     context.commandBuffer.bindIndexBuffer(*indexBuffer, 0, false);
     materialContext.topology = geometry.topology();
     materialContext.mirrored = group.key.mirrored;
+    materialContext.lighting = group.key.lighting;
     const auto &subMeshes = geometry.subMeshes();
     const uint32_t indexCount = subMeshes.empty()
                                     ? geometry.indexCount()

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/PhColor.hpp"
+#include "math/PhMatrix.hpp"
 #include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
 #include "render/PhToneMapping.hpp"
@@ -72,6 +73,13 @@ struct PhEnvironmentRenderData {
   // agree about that. (The viewport also has no scene camera to carry it.)
   PhToneMapping toneMapping = PhToneMapping::ACES;
   float exposure = 1.0f;
+
+  // Surroundings that are near, the walls of a room: what a mirror shows of
+  // them depends on where in the room it is. `toBox` takes the world to the
+  // room as -1..1 each way, and `takenAt` is where they were seen from.
+  bool isRoom = false;
+  PhMatrix4f toBox = PhMatrix4f::Identity();
+  PhVector3f takenAt{0.0f, 0.0f, 0.0f};
 };
 
 // Prefiltered lighting derived from an environment image: one small map holding
@@ -108,6 +116,15 @@ public:
   // target -- keeps the same PhGpuTexture, and comparing pointers would never
   // notice that the pixels it convolved are gone.
   bool update(PhTextureResource &source, PhEnvironmentLayout layout);
+  // Convolve what `source` holds now, whatever was convolved before. What draws
+  // it has to have been submitted.
+  bool update(PhGpuTexture &source, PhGpuSampler &sampler,
+              PhEnvironmentLayout layout);
+
+  // How many texels the sharpest reflection is across, and how many directions
+  // a rough one is made of. A sky is fine with the 256 of either it has unless
+  // told; a mirror ball in a room wants more of the first.
+  void setDetail(int reflectionWidth, uint32_t samples);
 
   // Force the next update() to re-convolve, for a source that changes without
   // saying so.

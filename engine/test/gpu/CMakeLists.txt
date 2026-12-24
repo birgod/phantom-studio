@@ -78,6 +78,19 @@ set_target_properties(PhPanoramicCameraRenderTest PROPERTIES
 # Holds its own GPU device: one render test at a time (see the top).
 ph_gtest_discover_tests(PhPanoramicCameraRenderTest PROPERTIES ${PH_GPU_TEST})
 
+add_executable(PhReflectionProbeRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhReflectionProbeRenderTest.cpp)
+
+target_link_libraries(PhReflectionProbeRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhReflectionProbeRenderTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+# Holds its own GPU device: one render test at a time (see the top).
+ph_gtest_discover_tests(PhReflectionProbeRenderTest PROPERTIES ${PH_GPU_TEST})
+
 add_executable(PhPanoramicProjectorRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhPanoramicProjectorRenderTest.cpp)
 
 target_link_libraries(PhPanoramicProjectorRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)

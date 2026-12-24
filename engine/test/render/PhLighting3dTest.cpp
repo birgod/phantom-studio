@@ -217,6 +217,30 @@ TEST(PhLighting3dTest, PacksOcclusionOnlyWithItsTexture) {
   EXPECT_FLOAT_EQ(block.occlusionParams[0], 0.0f);
 }
 
+// A sky has no walls; of a room the shader is told where they are.
+TEST(PhLighting3dTest, PacksTheWallsOfARoomOnly) {
+  int maps = 0; // told apart from none, never read
+  PhEnvironmentRenderData environment;
+  environment.irradiance = reinterpret_cast<PhGpuTexture *>(&maps);
+  environment.reflection = reinterpret_cast<PhGpuTexture *>(&maps);
+  environment.mapSampler = reinterpret_cast<PhGpuSampler *>(&maps);
+  environment.toBox(0, 3) = 7.0f;
+  environment.takenAt = {1.0f, 2.0f, 3.0f};
+  PhFrameLighting lighting;
+  lighting.environment = &environment;
+  PhLightUniformBlock block{};
+  phPackLighting(&lighting, block);
+  EXPECT_FLOAT_EQ(block.environment[3], 1.0f);
+  EXPECT_FLOAT_EQ(block.environmentRoom[3][3], 0.0f);
+
+  environment.isRoom = true;
+  phPackLighting(&lighting, block);
+  EXPECT_FLOAT_EQ(block.environmentRoom[0][0], 1.0f);
+  EXPECT_FLOAT_EQ(block.environmentRoom[0][3], 7.0f);
+  EXPECT_FLOAT_EQ(block.environmentRoom[3][1], 2.0f);
+  EXPECT_FLOAT_EQ(block.environmentRoom[3][3], 1.0f);
+}
+
 TEST(PhLighting3dTest, NullLightingPacksAsUnlit) {
   PhLightUniformBlock block{};
   block.count[0] = 5;

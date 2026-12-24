@@ -36,17 +36,13 @@ constexpr int IrradianceHeight = 32;
 
 // Mip 0 is the mirror reflection, so it wants real resolution; the rougher
 // levels blur it away.
-constexpr int ReflectionWidth = 256;
-constexpr int ReflectionHeight = 128;
 constexpr uint32_t ReflectionMipCount = 6;
 
 // The light gathered from the source, which the convolutions read instead of
-// it: finer than either map, with mips for the reflection's wide lobes.
+// it: at least as fine as either map, with mips for the reflection's wide
+// lobes.
 constexpr int LightWidth = 1024;
-constexpr int LightHeight = 512;
 constexpr uint32_t LightMipCount = 9;
-// The mip level of it a texel of the reflection's mip 0 covers.
-constexpr float ReflectionLevel = 2.0f;
 
 // And gathered again for the irradiance, which sums all of it for every texel.
 constexpr int CoarseWidth = 128;
@@ -70,6 +66,7 @@ int gatherCount(uint32_t sourceWidth, uint32_t sourceHeight, int width,
 // Importance samples per texel of the reflection prefilter: few enough for a
 // video to be the surroundings, enough for a sun in them to be smooth.
 constexpr uint32_t ReflectionSampleCount = 256;
+constexpr int ReflectionWidth = 256;
 
 } // namespace
 
@@ -88,13 +85,18 @@ struct PhEnvironmentMap::Impl {
   std::shared_ptr<PhGpuPipeline> reflectionPipeline;
 
   bool dirty = true;
+  int reflectionWidth = ReflectionWidth;
+  uint32_t samples = ReflectionSampleCount;
   // What the current maps were convolved from, so an unchanged source is not
   // convolved twice. The version is what catches a source rewritten in place.
   const PhTextureResource *convolvedSource = nullptr;
   uint64_t convolvedVersion = 0;
   PhEnvironmentLayout convolvedLayout = PhEnvironmentLayout::Equirectangular;
 
+  int lightWidth() const { return std::max(LightWidth, reflectionWidth); }
   bool ensureResources();
+  bool convolve(PhGpuTexture &source, PhGpuSampler &sampler,
+                PhEnvironmentLayout layout);
   bool runPass(PhGpuCommandBuffer &cb, PhGpuPipeline &pipeline,
                PhGpuTexture &source, PhGpuSampler &sourceSampler,
                PhGpuTexture &target, uint32_t mipLevel,
@@ -142,7 +144,7 @@ bool PhEnvironmentMap::Impl::ensureResources() {
   };
 
   if (!light) {
-    light = makeTarget(LightWidth, LightHeight, LightMipCount);
+    light = makeTarget(lightWidth(), lightWidth() / 2, LightMipCount);
     if (!light)
       return false;
   }
@@ -158,7 +160,7 @@ bool PhEnvironmentMap::Impl::ensureResources() {
   }
   if (!reflection) {
     reflection =
-        makeTarget(ReflectionWidth, ReflectionHeight, ReflectionMipCount);
+        makeTarget(reflectionWidth, reflectionWidth / 2, ReflectionMipCount);
     if (!reflection)
       return false;
   }
@@ -273,7 +275,34 @@ bool PhEnvironmentMap::update(PhTextureResource &source,
                              _impl->convolvedLayout != layout;
   if (!_impl->dirty && !sourceChanged)
     return true;
+  if (!_impl->convolve(*sourceTexture, *sourceSampler, layout))
+    return false;
+  _impl->convolvedSource = &source;
+  _impl->convolvedVersion = source.version();
+  _impl->convolvedLayout = layout;
+  return true;
+}
 
+bool PhEnvironmentMap::update(PhGpuTexture &source, PhGpuSampler &sampler,
+                              PhEnvironmentLayout layout) {
+  _impl->convolvedSource = nullptr;
+  return _impl->ensureResources() && _impl->convolve(source, sampler, layout);
+}
+
+void PhEnvironmentMap::setDetail(int reflectionWidth, uint32_t samples) {
+  _impl->samples = std::max(samples, 1u);
+  reflectionWidth = std::max(reflectionWidth, 64);
+  if (_impl->reflectionWidth == reflectionWidth)
+    return;
+  _impl->reflectionWidth = reflectionWidth;
+  _impl->light.reset();
+  _impl->reflection.reset();
+  _impl->dirty = true;
+}
+
+bool PhEnvironmentMap::Impl::convolve(PhGpuTexture &sourceTexture,
+                                      PhGpuSampler &sourceSampler,
+                                      PhEnvironmentLayout layout) {
   auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->device())
     return false;
@@ -283,7 +312,7 @@ bool PhEnvironmentMap::update(PhTextureResource &source,
 
   // The rotation is applied where the environment is read, not baked in, so the
   // maps survive a turn of the sky without re-convolving.
-  const auto gather = [&](PhGpuTexture &from, PhGpuSampler &sampler,
+  const auto gather = [&](PhGpuTexture &from, PhGpuSampler &by,
                           PhEnvironmentLayout fromLayout, PhGpuTexture &to) {
     const int width = static_cast<int>(to.width());
     const int height = static_cast<int>(to.height());
@@ -293,45 +322,45 @@ bool PhEnvironmentMap::update(PhTextureResource &source,
         gatherCount(from.width(), from.height(), width, height));
     block.params[2] = 1.0f / static_cast<float>(width);
     block.params[3] = 1.0f / static_cast<float>(height);
-    return _impl->runPass(*cb, *_impl->gatherPipeline, from, sampler, to, 0,
-                          block);
+    return runPass(*cb, *gatherPipeline, from, by, to, 0, block);
   };
-  if (!gather(*sourceTexture, *sourceSampler, layout, *_impl->light) ||
-      !gather(*_impl->light, *_impl->sampler,
-              PhEnvironmentLayout::Equirectangular, *_impl->coarseLight))
+  if (!gather(sourceTexture, sourceSampler, layout, *light) ||
+      !gather(*light, *sampler, PhEnvironmentLayout::Equirectangular,
+              *coarseLight))
     return false;
-  cb->generateMipmaps(*_impl->light);
+  cb->generateMipmaps(*light);
 
   EnvPrefilterBlock irradianceBlock{};
   irradianceBlock.params[0] = static_cast<float>(CoarseWidth);
   irradianceBlock.params[1] = static_cast<float>(CoarseHeight);
-  if (!_impl->runPass(*cb, *_impl->irradiancePipeline, *_impl->coarseLight,
-                      *_impl->sampler, *_impl->irradiance, 0, irradianceBlock))
+  if (!runPass(*cb, *irradiancePipeline, *coarseLight, *sampler, *irradiance, 0,
+               irradianceBlock))
     return false;
 
+  // The mip level of the light a texel of the sharpest reflection covers.
+  const float sharpest = std::log2(static_cast<float>(lightWidth()) /
+                                   static_cast<float>(reflectionWidth));
   for (uint32_t mip = 0; mip < ReflectionMipCount; ++mip) {
     EnvPrefilterBlock block{};
-    block.params[0] = static_cast<float>(LightWidth);
-    block.params[1] = static_cast<float>(LightHeight);
-    block.source[1] = ReflectionLevel + static_cast<float>(mip);
+    block.params[0] = static_cast<float>(lightWidth());
+    block.params[1] = static_cast<float>(lightWidth() / 2);
+    block.source[1] = sharpest + static_cast<float>(mip);
     block.params[2] = ReflectionMipCount > 1
                           ? static_cast<float>(mip) /
                                 static_cast<float>(ReflectionMipCount - 1)
                           : 0.0f;
-    block.params[3] = static_cast<float>(ReflectionSampleCount);
-    if (!_impl->runPass(*cb, *_impl->reflectionPipeline, *_impl->light,
-                        *_impl->sampler, *_impl->reflection, mip, block))
+    block.params[3] = static_cast<float>(samples);
+    if (!runPass(*cb, *reflectionPipeline, *light, *sampler, *reflection, mip,
+                 block))
       return false;
   }
 
-  // Only now is the work on its way to the GPU; nothing may read these maps
-  // before this returns.
-  cb->submit();
+  // Only now is the work on its way to the GPU, in front of whatever is
+  // submitted after this returns; nothing may read these maps before.
+  if (!cb->submit(/*waitForIdle=*/false))
+    return false;
 
-  _impl->dirty = false;
-  _impl->convolvedSource = &source;
-  _impl->convolvedVersion = source.version();
-  _impl->convolvedLayout = layout;
+  dirty = false;
   return true;
 }
 

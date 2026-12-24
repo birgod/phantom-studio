@@ -43,6 +43,7 @@ class PhNode3d;
 class PhCameraComponent3d;
 class PhProjectorComponent3d;
 class PhPanoramicProjectorComponent3d;
+class PhReflectionProbeComponent3d;
 
 // What prepareLightMaps produced for one light, carried to the point where the
 // frame's lighting is assembled.
@@ -81,6 +82,8 @@ struct PhScene3d::SceneView {
   bool withProjectors = true;
   // The Overlay pass's things too, in the scene's light.
   bool withOverlay = false;
+  // Not shown, nor what is under it.
+  const PhNode3d *without = nullptr;
   // Through a lens that is sharp at one distance only.
   std::optional<PhFocus> focus;
   // Moving while the shutter is open.
@@ -126,6 +129,16 @@ struct PhScene3d::Impl {
   // until the next call. Empty when the scene has none.
   PhEnvironmentRenderData frameEnvironment;
   bool hasFrameEnvironment = false;
+  // The step a live one was last convolved in.
+  uint64_t environmentEpoch = 0;
+  // What the Reflection Probes saw last, for what is about each; refreshed by
+  // prepareLightMaps, which has them look first.
+  struct FrameProbe {
+    PhReflectionProbeComponent3d *probe = nullptr;
+    PhEnvironmentRenderData data;
+  };
+  std::vector<FrameProbe> frameProbes;
+  uint64_t probeEpoch = 0;
   // Collected with it.
   PhPostEffects frameEffects;
   std::optional<PhFogSettings> frameFog;

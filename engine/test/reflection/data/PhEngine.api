@@ -6383,6 +6383,15 @@ type Scene3d.ProjectorComponent3d : LightSource3d
   property texture: Ref<TextureResource>
   property withoutLens: bool [readonly] [transient]
   property zoom: float
+type Scene3d.ReflectionProbeComponent3d : Component3d
+  constructor()
+  method capture() -> void
+  property faceSize: int [px]
+  property fitsRoom: bool
+  property hidesNode: bool
+  property intensity: float
+  property size: Vector3f [m]
+  property update: ReflectionUpdate
 type Scene3d.RetargetComponent3d : Component3d
   constructor()
   method sensorOptions() -> string
@@ -7633,6 +7642,7 @@ enum ProjectionType: Perspective=0 Orthographic=1
 enum ProjectorBlendMode: Normal=0 Additive=1 Multiply=2
 enum ProjectorProjectionType: Perspective=0 Orthographic=1
 enum ProjectorShadingMode: Light=0 Decal=1
+enum ReflectionUpdate: EveryStep=0 Still=1
 enum RenderTextureFormat: RGBA8=0 RGBA16F=1 RGBA32F=2
 enum Renderer2dBlendMode: Normal=0 Additive=1 Multiply=2
 enum ResizeFilter: Nearest=0 Bilinear=1
