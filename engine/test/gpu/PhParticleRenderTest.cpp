@@ -1271,11 +1271,11 @@ TEST_F(PhParticleRender, ARibbonGoesFromEachToTheNext) {
   s.facing = PhParticleFacing::Ribbon;
   stage.asset->setSettings(s);
   EXPECT_GT(gap(), 0.8f);
-  // And no further than its ends.
+  // And no further than what rounds its ends.
   const PhImage image = stage.at(0.9);
   EXPECT_EQ(lightAt(image, 0.02f), 0.0f);
   EXPECT_GT(lightAt(image, 0.85f), 0.8f);
-  EXPECT_EQ(lightAt(image, 0.95f), 0.0f);
+  EXPECT_EQ(lightAt(image, 1.0f), 0.0f);
 
   // Its picture goes along it once.
   PhImage picture(1, 2, PhPixelFormat::RGBA8);
@@ -1329,6 +1329,79 @@ TEST_F(PhParticleRender, ARibbonIsWholeWhereItsEmitterWasHeld) {
     const int y = int(std::floor(kSize / 2 - edge.y() * scale));
     ASSERT_GT(toLight(image.getPixel(x, y).r), 0.2f) << turn;
   }
+}
+
+// Few and far between on a circle: the band is one, not a polygon.
+TEST_F(PhParticleRender, ARibbonBendsBetweenItsParticles) {
+  PhParticleSettings s = still(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+  s.burst = 0;
+  s.rate = 10.0f;
+  s.lifetime = PhVector2f(2.0f, 2.0f);
+  s.size = PhVector2f(0.3f, 0.3f);
+  s.blend = PhParticleBlend::Alpha;
+  s.facing = PhParticleFacing::Ribbon;
+  Stage stage(s);
+  stage.emitter->play();
+  constexpr float kTurn = 0.13f; // a frame, 45 degrees from each to the next
+  constexpr float kRadius = 2.0f;
+  double now = 1.0;
+  for (int i = 0; i <= 70; ++i) {
+    const float turn = float(i) * kTurn;
+    stage.node->transform().setPosition(
+        PhVector3f(kRadius * std::cos(turn), kRadius * std::sin(turn), 5.0f));
+    stage.scene.advanceContent(now += 1.0 / 60.0);
+  }
+  const PhImage image = stage.render();
+  const float scale =
+      float(kSize / 2) / (5.0f * std::numbers::inv_sqrt3_v<float>);
+  // Where the middle of the band is, by its light: a straight one is 0.15 m
+  // further in halfway.
+  for (float turn = 0.0f; turn < 6.28f; turn += 0.05f) {
+    float light = 0.0f, moment = 0.0f;
+    for (float radius = 1.5f; radius < 2.5f; radius += 0.02f) {
+      const float x = kSize / 2 + radius * std::cos(turn) * scale;
+      const float y = kSize / 2 - radius * std::sin(turn) * scale;
+      const float here =
+          toLight(image.getPixel(int(std::floor(x)), int(std::floor(y))).r);
+      light += here;
+      moment += here * radius;
+    }
+    ASSERT_GT(light, 1.0f) << turn;
+    EXPECT_NEAR(moment / light, kRadius, 0.08f) << turn;
+  }
+}
+
+TEST_F(PhParticleRender, ARibbonEndsInARoundOne) {
+  PhParticleSettings s = still(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+  s.burst = 0;
+  s.rate = 10.0f;
+  s.lifetime = PhVector2f(9.0f, 9.0f);
+  s.size = PhVector2f(1.0f, 1.0f);
+  s.blend = PhParticleBlend::Alpha;
+  s.facing = PhParticleFacing::Ribbon;
+  Stage stage(s);
+  stage.emitter->play();
+  double now = 1.0;
+  for (int i = 0; i <= 60; ++i) {
+    stage.node->transform().setPosition(
+        PhVector3f(-1.0f + float(std::min(i, 48)) / 24.0f, 0.0f, 5.0f));
+    stage.scene.advanceContent(now += 1.0 / 60.0);
+  }
+  const PhImage image = stage.render();
+  const float scale =
+      float(kSize / 2) / (5.0f * std::numbers::inv_sqrt3_v<float>);
+  const auto lightAt = [&](float x, float y) {
+    return toLight(image
+                       .getPixel(int(std::floor(kSize / 2 + x * scale)),
+                                 int(std::floor(kSize / 2 - y * scale)))
+                       .r);
+  };
+  // As far on from its end as to its sides, and as much less there.
+  EXPECT_GT(lightAt(1.0f, 0.0f), 0.8f);
+  EXPECT_NEAR(lightAt(1.25f, 0.0f), lightAt(0.0f, 0.25f), 0.12f);
+  EXPECT_GT(lightAt(1.25f, 0.0f), 0.3f);
+  EXPECT_LT(lightAt(1.38f, 0.38f), 0.02f) << "no corner";
+  EXPECT_EQ(lightAt(1.56f, 0.0f), 0.0f);
 }
 
 TEST_F(PhParticleRender, OnACanvasTheyHaveTrailsAndRibbonsToo) {

@@ -46,6 +46,8 @@ constexpr uint32_t kThreads = 64;
 // two vertices of every particle's.
 constexpr uint32_t kTrailPoints = 16;
 constexpr uint32_t kTrailPointBytes = 12;
+// Of a ribbon from each particle to the next: kSteps in the shader.
+constexpr uint32_t kRibbonSteps = 8;
 // What one frame may take on: catching up after a seek must not hold the
 // picture for seconds.
 constexpr uint64_t kParticlesPerFrame = 8'000'000;
@@ -1283,7 +1285,7 @@ void PhParticleSystem::draw(PhGpuCommandBuffer &commands, const View &view,
   // vertex batches from one instance at a time.
   if (s.facing == PhParticleFacing::Ribbon) {
     if (_impl->drawnCount > 1 && bindAs(Form::Ribbon, textured, nullptr))
-      commands.draw((_impl->drawnCount - 1) * 6);
+      commands.draw((_impl->drawnCount - 1) * (kRibbonSteps + 2) * 6);
     return;
   }
   // Unsorted, the table stands in for the order, never read.

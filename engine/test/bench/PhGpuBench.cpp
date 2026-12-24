@@ -69,12 +69,14 @@ std::unique_ptr<PhGpuTexture> target(PhGpuDevice &device,
 }
 
 void benchParticles(PhGpuDevice &device, int count, bool swirling,
-                    float trail = 0.0f, int colliders = 0, int forces = 0) {
+                    float trail = 0.0f, int colliders = 0, int forces = 0,
+                    bool ribbon = false) {
   const std::string name =
-      std::format("particles {}k{}{}{}{}", count / 1000,
+      std::format("particles {}k{}{}{}{}{}", count / 1000,
                   swirling ? " swirling" : "", trail > 0.0f ? " trailing" : "",
                   colliders > 0 ? std::format(" hitting {}", colliders) : "",
-                  forces > 0 ? std::format(" pulled by {}", forces) : "");
+                  forces > 0 ? std::format(" pulled by {}", forces) : "",
+                  ribbon ? " in a ribbon" : "");
   if (!wanted(name))
     return;
   PhParticleSettings s;
@@ -89,6 +91,8 @@ void benchParticles(PhGpuDevice &device, int count, bool swirling,
   s.turbulence = swirling ? 1.0f : 0.0f;
   s.blend = PhParticleBlend::Alpha;
   s.trail = trail;
+  if (ribbon)
+    s.facing = PhParticleFacing::Ribbon;
   if (colliders > 0) {
     s.collision = PhParticleCollision::Bounce;
     s.gravity = PhVector3f(0.0f, -1.0f, 0.0f);
@@ -440,6 +444,8 @@ int main(int argc, char **argv) {
         benchParticles(*device, count, swirling);
     for (const int count : {10'000, 100'000})
       benchParticles(*device, count, false, 0.5f);
+    for (const int count : {1'000, 10'000})
+      benchParticles(*device, count, false, 0.0f, 0, 0, true);
     for (const int colliders : {4, 32})
       benchParticles(*device, 100'000, false, 0.0f, colliders);
     for (const int forces : {4, 32})

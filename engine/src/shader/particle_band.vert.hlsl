@@ -1,7 +1,8 @@
 // The particles of a system as bands that face the camera: with PH_BAND_TRAIL
 // one behind each particle along the way it came, an instance each of two
 // vertices a point; else a single one through all of them in the order they
-// were born, a quad of six vertices from each to the next.
+// were born, a curve of kSteps quads from each to the next and a round end
+// where there is no other to go to.
 
 #include "particle_draw.hlsli"
 
@@ -41,23 +42,47 @@ float secondsAt(uint i)
 #endif
 
 #ifndef PH_BAND_TRAIL
-// The first on one side of `self` that is somewhere else, or `position` at the
-// band's end: an emitter held for a few steps leaves several in one place,
-// which say nothing of the way the band goes.
-float3 beside(uint self, int way, float3 position)
+static const uint kSteps = 8; // kRibbonSteps in PhParticleSystem.cpp
+
+// False where there is none, or it has died.
+bool aliveAt(int place, out Seen seen)
 {
+    seen = seenAt((uint)clamp(place, 0, (int)band.z - 1));
+    return place >= 0 && place < (int)band.z && seen.age < seen.life;
+}
+
+// How far it is from `self` to the first on one side of it that is `reach`
+// away, or to the last that is somewhere else: an emitter held for a few steps
+// leaves several in one place, and those nearer than the band is wide shake.
+// Neither says anything of the way the band goes.
+float3 beside(uint self, int way, float3 position, float reach)
+{
+    float3 to = 0.0;
     for (int i = 1; i <= 8; ++i) {
-        const int at = (int)self + way * i;
-        if (at < 0 || at >= (int)band.z)
-            break;
-        const Seen other = seenAt((uint)at);
-        if (other.age >= other.life)
+        Seen other;
+        if (!aliveAt((int)self + way * i, other))
             break;
         const float3 from = other.position - position;
-        if (dot(from, from) > 1e-10)
-            return other.position;
+        const float square = dot(from, from);
+        if (square > 1e-10)
+            to = from;
+        if (square > reach * reach)
+            break;
     }
-    return position;
+    return to;
+}
+
+// The way the band goes at one of them, as the circle through it and those
+// beside it does: the nearer one says more. Less than one where it turns back.
+float3 wayAt(uint self, Seen seen)
+{
+    const float reach = 0.5 * seen.size;
+    const float3 came = -beside(self, -1, seen.position, reach);
+    const float3 goes = beside(self, 1, seen.position, reach);
+    const float a = length(came), b = length(goes);
+    if (a <= 0.0 || b <= 0.0)
+        return a + b > 0.0 ? (came + goes) / (a + b) : 0.0;
+    return (came / a * b + goes / b * a) / (a + b);
 }
 #endif
 
@@ -68,7 +93,8 @@ Output main(uint vertexId : SV_VertexID)
 #endif
 {
     Knot knot;
-    float3 last, next; // the points on either side of it
+    float3 way; // the band goes there
+    float beyond = 0.0; // the band's end, 1 at the tip of what rounds it
 #ifdef PH_BAND_TRAIL
     const Seen seen = seenAt(place);
     // All of its vertices or none: they share triangles.
@@ -79,29 +105,44 @@ Output main(uint vertexId : SV_VertexID)
     const uint i = vertexId / 2;
     const float seconds = secondsAt(i);
     knot.position = before(seen, slot, seconds);
-    last = i > 0 ? before(seen, slot, secondsAt(i - 1)) : knot.position;
-    next = before(seen, slot, secondsAt(i + 1));
+    way = before(seen, slot, secondsAt(i + 1)) -
+        (i > 0 ? before(seen, slot, secondsAt(i - 1)) : knot.position);
     knot.along = seconds / trail.x;
     knot.color = seen.color;
     knot.color.a *= 1.0 - knot.along;
     knot.size = seen.size * trail.w * (1.0 - knot.along);
 #else
-    const float across = kCorners[vertexId % 6].x;
-    const uint quad = vertexId / 6;
-    const Seen from = seenAt(quad);
-    const Seen to = seenAt(quad + 1);
+    const float2 corner = kCorners[vertexId % 6];
+    const float across = corner.x;
+    const uint piece = vertexId / 6 % (kSteps + 2);
+    const uint self = vertexId / (6 * (kSteps + 2));
+    const Seen from = seenAt(self);
+    const Seen to = seenAt(self + 1);
     if (from.age >= from.life || to.age >= to.life)
         return nothing();
-    const uint self = quad + (kCorners[vertexId % 6].y < 0.0 ? 1 : 0);
-    Seen seen = from;
-    if (self != quad)
-        seen = to;
-    last = beside(self, -1, seen.position);
-    next = beside(self, 1, seen.position);
-    knot.position = seen.position;
-    knot.color = seen.color;
-    knot.size = seen.size;
-    knot.along = seen.u;
+    float t = (piece + (corner.y < 0.0 ? 1.0 : 0.0)) / kSteps;
+    if (piece >= kSteps) {
+        t = piece == kSteps ? 0.0 : 1.0;
+        // A picture is not drawn past its edge.
+        Seen beside;
+        if (sheet.z > 0.5 || aliveAt(t < 0.5 ? (int)self - 1 : (int)self + 2, beside))
+            return nothing();
+        beyond = corner.y < 0.0 ? 1.0 : 0.0;
+    }
+    const float3 chord = to.position - from.position;
+    const float3 left = wayAt(self, from), right = wayAt(self + 1, to);
+    const float3 leaves = left * length(chord), comes = right * length(chord);
+    const float s = 1.0 - t;
+    knot.position = from.position * (s * s * (1.0 + 2.0 * t)) + leaves * (s * s * t) +
+                    to.position * (t * t * (3.0 - 2.0 * t)) - comes * (t * t * s);
+    // At its ends as the one there says: the two may be in one place.
+    way = t <= 0.0 ? left
+        : t >= 1.0 ? right
+                   : chord * (6.0 * s * t) + leaves * (s * (1.0 - 3.0 * t)) +
+                         comes * (t * (3.0 * t - 2.0));
+    knot.color = lerp(from.color, to.color, t);
+    knot.size = lerp(from.size, to.size, t);
+    knot.along = lerp(from.u, to.u, t);
 #endif
 
     // One thinner than two pixels would come and go between the samples, being
@@ -112,11 +153,18 @@ Output main(uint vertexId : SV_VertexID)
         knot.size = least;
     }
     // Square to the way both its quads go, so that they meet.
-    const float3 side = cross(next - last, sightOf(knot.position));
+    const float3 side = cross(way, sightOf(knot.position));
     const float reach = length(side);
-    const float3 world = knot.position +
+    float3 world = knot.position +
         (reach > 1e-12 ? side / reach : 0.0) * (across * 0.5 * knot.size);
-    // Without a picture, the middle of the soft disc from edge to edge.
-    return placed(world, float2(across * 0.5 + 0.5, sheet.z > 0.5 ? knot.along : 0.5),
+#ifndef PH_BAND_TRAIL
+    if (beyond > 0.0 && dot(way, way) > 0.0)
+        world += normalize(way) * ((t < 0.5 ? -0.5 : 0.5) * knot.size);
+#endif
+    // Without a picture, the middle of the soft disc from edge to edge, and
+    // half of one at its ends.
+    return placed(world,
+                  float2(across * 0.5 + 0.5,
+                         sheet.z > 0.5 ? knot.along : 0.5 + 0.5 * beyond),
                   knot.color);
 }
