@@ -8,7 +8,9 @@
 #include "PhShaderCross.hpp"
 #include "PhShaderWriter.hpp"
 
+#include <atomic>
 #include <filesystem>
+#include <format>
 #include <memory>
 #include <string>
 #include <vector>
@@ -72,6 +74,12 @@ inline std::vector<PhShaderGraphIssue> compiled(const PhShaderCross &compiler,
   const auto source = compiler.generate(model, family);
   if (!source.issues.empty())
     return source.issues;
+  // Graphs compiled side by side have passes in common, and Windows lets only
+  // one write a file.
+  const auto file = [&folder](const std::string &name) {
+    static std::atomic<int> count = 0;
+    return PhFilePath::toUtf8(folder / std::format("{}.{}.out", name, ++count));
+  };
   auto shaders = source.passes;
   shaders.push_back({source.code, source.key});
   if (source.program.shading == PhShaderGraphProgram::Shading::Particles) {
@@ -79,25 +87,22 @@ inline std::vector<PhShaderGraphIssue> compiled(const PhShaderCross &compiler,
       if (auto issues = compiler.compile(
               (*define ? std::string("#define ") + define + " 1\n" : "") +
                   source.code,
-              PhFilePath::toUtf8(folder / (source.key + name + ".out")),
-              PhShaderGraphCompiler::Stage::Compute);
+              file(source.key + name), PhShaderGraphCompiler::Stage::Compute);
           !issues.empty())
         return issues;
     return {};
   }
   for (const auto &[code, key] : shaders)
-    if (auto issues =
-            compiler.compile(code, PhFilePath::toUtf8(folder / (key + ".out")),
-                             PhShaderGraphCompiler::Stage::Fragment);
+    if (auto issues = compiler.compile(code, file(key),
+                                       PhShaderGraphCompiler::Stage::Fragment);
         !issues.empty())
       return issues;
   if (!source.offset.code.empty())
     for (const char *placed : {"PH_INSTANCED", "PH_PLACED"})
-      if (auto issues = compiler.compile(
-              std::string("#define ") + placed + " 1\n" + source.offset.code,
-              PhFilePath::toUtf8(folder /
-                                 (source.offset.key + placed + ".out")),
-              PhShaderGraphCompiler::Stage::Vertex);
+      if (auto issues = compiler.compile(std::string("#define ") + placed +
+                                             " 1\n" + source.offset.code,
+                                         file(source.offset.key + placed),
+                                         PhShaderGraphCompiler::Stage::Vertex);
           !issues.empty())
         return issues;
   return {};
