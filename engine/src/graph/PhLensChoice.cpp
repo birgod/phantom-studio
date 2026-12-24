@@ -1,4 +1,4 @@
-#include "resource/calibration/PhLensChoice.hpp"
+#include "graph/PhLensChoice.hpp"
 
 #include "PhEngine.hpp"
 #include "asset/PhAsset.hpp"

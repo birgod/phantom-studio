@@ -8,10 +8,10 @@
 #include <core/PhObjectMeta.hpp>
 #include <device/sensor/PhSensor.hpp>
 #include <graph/PhGraphPort.hpp>
+#include <graph/PhLensChoice.hpp>
 #include <math/PhQuaternion.hpp>
 #include <ml/PhTensor.hpp>
 #include <reflection/PhReflection.hpp>
-#include <resource/calibration/PhLensChoice.hpp>
 #include "PhCvCalibration.hpp"
 
 #include <algorithm>

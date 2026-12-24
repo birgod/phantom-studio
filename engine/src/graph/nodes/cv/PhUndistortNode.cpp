@@ -3,8 +3,8 @@
 #include "core/PhImage.hpp"
 #include "core/PhObjectMeta.hpp"
 #include "graph/PhGraphPort.hpp"
+#include "graph/PhLensChoice.hpp"
 #include "reflection/PhReflection.hpp"
-#include "resource/calibration/PhLensChoice.hpp"
 
 #include <algorithm>
 
