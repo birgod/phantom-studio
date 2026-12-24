@@ -33,6 +33,7 @@
 #include "scene/PhDropServer.hpp"
 #include "scene/PhSceneBoard.hpp"
 #include "scene/PhSceneServer.hpp"
+#include "scene/prefab/PhPartLibrary.hpp"
 #include "scene/prefab/PhPrefabServer.hpp"
 #include "scripting/PhScriptPackageServer.hpp"
 #include "scripting/PhScriptingServer.hpp"
@@ -238,6 +239,7 @@ bool PhEngine::initialize(const PhEngineConfig &config) {
   registerSubsystem(std::make_unique<PhDropServer>());
   registerSubsystem(std::make_unique<PhPreviewServer>());
   registerSubsystem(std::make_unique<PhPrefabServer>());
+  registerSubsystem(std::make_unique<PhPartLibrary>());
   registerSubsystem(std::make_unique<PhSceneServer>(config));
   registerSubsystem(std::make_unique<PhGraphRunServer>());
   registerSubsystem(std::make_unique<PhOutputServer>());

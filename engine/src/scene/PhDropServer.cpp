@@ -46,6 +46,7 @@
 #include "scene/composite/components/PhRendererLayerComponent.hpp"
 #include "scene/composite/components/PhSpriteLayerComponent.hpp"
 #include "scene/composite/components/PhSvgLayerComponent.hpp"
+#include "scene/prefab/PhPrefabServer.hpp"
 #include "scene/prefab/PhPrefabUse.hpp"
 #include "scripting/PhScriptHost.hpp"
 #include "scripting/PhScriptingServer.hpp"
@@ -64,6 +65,19 @@ std::string shownByOf(const std::string &typeName) {
 bool endsWith(const std::string &s, const std::string &suffix) {
   return s.size() >= suffix.size() &&
          s.compare(s.size() - suffix.size(), suffix.size(), suffix) == 0;
+}
+
+// Whether a prefab is of layers, or of nodes in space; one that cannot be read
+// is neither, and whoever takes it says why.
+bool isPrefabOf(const std::string &path, bool isOfLayers) {
+  if (!endsWith(path, ".prefab"))
+    return false;
+  auto *prefabs = PhEngine::instance().findSubsystem<PhPrefabServer>();
+  const auto prefab =
+      prefabs ? prefabs->find(PhFilePath::shorten(path)) : nullptr;
+  if (!prefab || !prefab->error.empty())
+    return true;
+  return (prefab->root.value("__type", "") == "Layer") == isOfLayers;
 }
 
 std::string stemOf(const std::string &path) {
@@ -544,7 +558,7 @@ bool PhDropServer::canAccept(PhDropTarget target, const PhDropPayload &payload,
     return PhTypeRegistry::isDerivedFrom(payload.typeName, "ScriptResource");
 
   case PhDropTarget::SceneComposite:
-    return endsWith(payload.path, ".prefab") ||
+    return isPrefabOf(payload.path, true) ||
            _impl->factories2d.find(payload.typeName) != nullptr ||
            PhTypeRegistry::isDerivedFrom(payload.typeName, "TextureResource") ||
            PhTypeRegistry::isDerivedFrom(payload.typeName, "SvgResource") ||
@@ -554,7 +568,7 @@ bool PhDropServer::canAccept(PhDropTarget target, const PhDropPayload &payload,
     return PhTypeRegistry::isDerivedFrom(payload.typeName, "TextureResource");
 
   case PhDropTarget::Scene3d:
-    return endsWith(payload.path, ".prefab") ||
+    return isPrefabOf(payload.path, false) ||
            hasFileImporter3d(extensionOf(payload.path)) ||
            _impl->factories3d.find(payload.typeName) != nullptr ||
            !shownByOf(payload.typeName).empty() ||

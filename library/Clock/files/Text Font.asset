@@ -1,0 +1,9 @@
+__type = 'Asset'
+formatVersion = 2
+id = 'ce06c852-551d-4f0f-81c2-5572702d7601'
+importOptions = ''
+importer = ''
+mode = 'Internal'
+originalName = 'Text Font'
+source = 'assets://Text Font.res'
+type = 'SystemFontResource'

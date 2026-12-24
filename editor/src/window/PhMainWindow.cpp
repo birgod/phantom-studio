@@ -19,6 +19,7 @@
 #include "outliner/PhOutlinerModel.hpp"
 #include "output/PhMovieRenderDialog.hpp"
 #include "packages/PhPackagesModel.hpp"
+#include "partlibrary/PhPartsModel.hpp"
 #include "performance/PhPerformanceModel.hpp"
 #include "pianoroll/PhPianoRollModel.hpp"
 #include "property/PhPropertyModel.hpp"
@@ -321,6 +322,8 @@ QString panelIconName(const QString &key) {
     return "network";
   if (key == "packages")
     return "package";
+  if (key == "parts")
+    return "puzzle";
   return {};
 }
 
@@ -958,6 +961,20 @@ PhMainWindow::PhMainWindow(QWidget *parent) : QMainWindow(parent) {
               "qrc:/src/packages/PackagesPanel.qml",
               {{"packagesModel", _packagesModel}},
               besidePanel(kLogPanel, DockArea::Center));
+  auto *partsModel = new PhPartsModel(this);
+  DockPanel *partsPanel = createPanel(QStringLiteral("parts"), tr("Parts"),
+                                      "qrc:/src/partlibrary/PartsPanel.qml",
+                                      {{"partsModel", partsModel}},
+                                      besidePanel(kLogPanel, DockArea::Center));
+  partsModel->follow(partsPanel->widget());
+  connect(partsModel, &PhPartsModel::added, _assetModel, [this](QString path) {
+    _assetModel->refresh();
+    _assetModel->selectByPath(path);
+  });
+  connect(_outlinerModel, &PhOutlinerModel::partOffered, this,
+          [this, partsModel](const QString &prefab, const QString &name) {
+            partsModel->save(prefab, name, this);
+          });
   createPanel(QStringLiteral("sceneFlow"), tr("Scene Flow"),
               "qrc:/src/sceneflow/SceneFlowPanel.qml",
               {{"sceneFlowModel", _sceneFlowModel}},

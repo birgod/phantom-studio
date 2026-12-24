@@ -497,6 +497,12 @@ int PhAssetServer::scanDirectory(const std::string &rootPath) {
   return count;
 }
 
+int PhAssetServer::adoptFolder(const std::string &path) {
+  const int count = scanDirectory(path);
+  notifyChanged({path});
+  return count;
+}
+
 void PhAssetServer::unloadProjectAssets() {
   std::vector<std::pair<std::string, std::string>> owned; // path, id
   for (const auto &[path, asset] : _byPath)

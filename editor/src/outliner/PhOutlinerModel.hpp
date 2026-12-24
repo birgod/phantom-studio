@@ -143,6 +143,8 @@ public:
                                const QModelIndex &parentIndex) const;
   Q_INVOKABLE QString saveNodeAsPrefab(const QModelIndex &index,
                                        const QString &destFolder);
+  // Tells partOffered().
+  Q_INVOKABLE void offerAsPart(const QModelIndex &index);
   Q_INVOKABLE void removeNode(const QModelIndex &index);
   // Copy the item next to itself, under fresh object ids. References inside the
   // copied subtree follow the copy; references leaving it are preserved.
@@ -259,6 +261,9 @@ signals:
   void requestPaste(const QModelIndex &index);
   void requestSavePrefab(const QModelIndex &index);
   void prefabSaveFinished(const QString &path, bool saved);
+  // A prefab is to go into the library: the one the row uses, or one made of
+  // the row for that.
+  void partOffered(const QString &prefab, const QString &name);
   // A context-menu action asked the view to start inline-renaming a row.
   void renameRequested(const QModelIndex &index);
   // Scene lifecycle handled by the main window (owns docks and open order).

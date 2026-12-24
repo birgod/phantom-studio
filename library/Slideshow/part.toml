@@ -1,0 +1,37 @@
+description = 'Three pictures, one after another'
+formatVersion = 2
+is3d = false
+name = 'Slideshow'
+prefab = 'files/Slideshow.prefab'
+tags = [ 'photo', 'image', 'gallery' ]
+
+[[files]]
+file = 'Slideshow.prefab'
+from = 'assets://Slideshow.prefab'
+
+[[files]]
+asset = '20fba007-accb-45f6-8c0a-5edf3350cbb6'
+file = 'Picture 1.asset'
+from = 'assets://Picture 1.asset'
+
+[[files]]
+asset = 'c91c7b0e-0bdc-41db-bbed-d4718abdda6d'
+file = 'Picture 2.asset'
+from = 'assets://Picture 2.asset'
+
+[[files]]
+asset = '1bd27cc7-adb4-4fa6-9db5-672c03fedc16'
+file = 'Picture 3.asset'
+from = 'assets://Picture 3.asset'
+
+[[files]]
+file = 'Picture 1.png'
+from = 'assets://Picture 1.png'
+
+[[files]]
+file = 'Picture 2.png'
+from = 'assets://Picture 2.png'
+
+[[files]]
+file = 'Picture 3.png'
+from = 'assets://Picture 3.png'

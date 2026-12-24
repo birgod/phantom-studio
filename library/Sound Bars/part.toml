@@ -1,0 +1,10 @@
+description = 'A bar for each part of the sound, from low to high'
+formatVersion = 2
+is3d = false
+name = 'Sound Bars'
+prefab = 'files/Sound Bars.prefab'
+tags = [ 'audio', 'music', 'spectrum', 'visualizer' ]
+
+[[files]]
+file = 'Sound Bars.prefab'
+from = 'assets://Sound Bars.prefab'

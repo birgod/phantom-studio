@@ -5162,6 +5162,7 @@ type Scene.DropServer : Subsystem
 type Scene.LaunchSettings : Settings
   constructor()
   property scenes: List<string>
+type Scene.PartLibrary : Subsystem
 type Scene.PrefabServer : Subsystem
 type Scene.Scene : Object
   method collectObjects() -> List<Object>

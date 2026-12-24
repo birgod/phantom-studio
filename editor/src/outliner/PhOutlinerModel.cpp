@@ -17,6 +17,7 @@
 #include <graph/PhContainerNode.hpp>
 #include <graph/PhGraphNode.hpp>
 #include <os/PhDisplay.hpp>
+#include <os/PhFilePath.hpp>
 #include <output/PhOutputServer.hpp>
 #include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhTypeRegistry.hpp>
@@ -742,7 +743,7 @@ QModelIndex PhOutlinerModel::dropComponent(const PhDragItem &item,
 
 QModelIndex PhOutlinerModel::dropItem(const QString &descriptor,
                                       const QModelIndex &parentIndex) {
-  const auto items = PhDragItem::parseAll(descriptor);
+  const auto items = PhDragItem::parseAll(PhDragItem::brought(descriptor));
   if (items.size() == 1)
     if (auto refused = componentDropRefusal(items.front(), parentIndex))
       return refused->empty() ? dropComponent(items.front(), parentIndex)
@@ -1000,6 +1001,31 @@ QString PhOutlinerModel::prefabState(const QModelIndex &index) const {
               state = use->isEditing() ? "editing" : "linked";
         });
   return state;
+}
+
+void PhOutlinerModel::offerAsPart(const QModelIndex &index) {
+  auto *item = itemFromIndex(index);
+  const auto runtime = item && item->kind == ItemKind::Node
+                           ? runtimeForSceneId(sceneIdForItem(item))
+                           : nullptr;
+  if (!runtime)
+    return;
+  const QString name = item->displayName;
+  std::string prefab;
+  runtime->runTaskSync([&, id = item->objectId.toStdString()](PhScene &scene) {
+    const auto *node = findSceneNodeById<PhSceneNode>(scene, id);
+    if (!node)
+      return;
+    if (const PhPrefabUse *use = prefabOf(*node)) {
+      prefab = use->path();
+      return;
+    }
+    const std::string path = PhFilePath::resolveString("cache://Part.prefab");
+    if (PhSceneNodeArchive::savePrefab(*node, path))
+      prefab = path;
+  });
+  if (!prefab.empty())
+    emit partOffered(QString::fromStdString(prefab), name);
 }
 
 void PhOutlinerModel::changePrefab(const QModelIndex &index,
@@ -1869,6 +1895,12 @@ void PhOutlinerModel::showContextMenu(const QModelIndex &index) {
     menu.addAction(tr("Save as Prefab"), this, [this, rowNow] {
       if (auto row = rowNow())
         emit requestSavePrefab(*row);
+    });
+  // One that is being edited is not in its file yet.
+  if (canSavePrefab(index) && prefabState(index) != "editing")
+    menu.addAction(tr("Save to Library..."), this, [this, rowNow] {
+      if (auto row = rowNow())
+        offerAsPart(*row);
     });
   if (const QString state = prefabState(index); !state.isEmpty()) {
     menu.addSeparator();

@@ -1,0 +1,328 @@
+formatVersion: 2
+__type: Layer
+position:
+  __type: Vector2f
+  x: 0.0
+  "y": 0.0
+rotation: 0.0
+scale:
+  __type: Vector2f
+  x: 1.0
+  "y": 1.0
+size:
+  __type: Vector2f
+  x: 760.0
+  "y": 130.0
+pivot:
+  __type: Vector2f
+  x: 0.5
+  "y": 0.5
+opacity: 1.0
+active: true
+transformLocked: false
+tag: ""
+flags: 0
+enabled: true
+locked: false
+id: 9c02dadd-6d07-44af-a32b-07af3b124617
+name: Name Title
+components:
+  []
+children:
+  - __type: Layer
+    position:
+      __type: Vector2f
+      x: 0.0
+      "y": 0.0
+    rotation: 0.0
+    scale:
+      __type: Vector2f
+      x: 1.0
+      "y": 1.0
+    size:
+      __type: Vector2f
+      x: 60.0
+      "y": 240.0
+    pivot:
+      __type: Vector2f
+      x: 0.5
+      "y": 0.5
+    opacity: 1.0
+    active: false
+    transformLocked: false
+    tag: ""
+    flags: 0
+    enabled: true
+    locked: false
+    id: 1b5c00af-5b06-4108-9264-901f49dfdce8
+    name: Shown
+    components:
+      - __type: SliderLayerComponent
+        value: 1.0
+        minimum: 0.0
+        maximum: 1.0
+        step: 0.0
+        initial: 1.0
+        label: ""
+        color:
+          __type: Color
+          r: 0.30000001192092896
+          g: 0.6800000071525574
+          b: 1.0
+          a: 1.0
+        background:
+          __type: Color
+          r: 0.11999999731779099
+          g: 0.12999999523162842
+          b: 0.15000000596046448
+          a: 0.9200000166893005
+        textColor:
+          __type: Color
+          r: 0.949999988079071
+          g: 0.9599999785423279
+          b: 0.9800000190734863
+          a: 1.0
+        font: ""
+        textSize: 0.0
+        enabled: true
+        locked: false
+        id: b62d3c55-6e36-4fe6-913b-4e98da84ec5e
+        name: ""
+    children:
+      []
+  - __type: Layer
+    position:
+      __type: Vector2f
+      x: -380.0
+      "y": 0.0
+    rotation: 0.0
+    scale:
+      __type: Vector2f
+      x: 1.0
+      "y": 1.0
+    size:
+      __type: Vector2f
+      x: 760.0
+      "y": 130.0
+    pivot:
+      __type: Vector2f
+      x: 0.0
+      "y": 0.5
+    opacity: 1.0
+    active: true
+    transformLocked: false
+    tag: ""
+    flags: 0
+    enabled: true
+    locked: false
+    id: 2faa84b8-d69d-417e-a8be-ef7384423ef7
+    name: Plate
+    expressions:
+      size.x: 760 * smoothstep(0.15, 0.75, @[b62d3c55-6e36-4fe6-913b-4e98da84ec5e].value)
+    components:
+      - __type: SolidColorLayerComponent
+        color:
+          __type: Color
+          r: 0.054999999701976776
+          g: 0.07000000029802322
+          b: 0.10999999940395355
+          a: 0.9200000166893005
+        enabled: true
+        locked: false
+        id: 039de6e1-a38e-4e6a-aa66-166801f2368d
+        name: ""
+      - __type: RendererLayerComponent
+        tint:
+          __type: Color
+          r: 1.0
+          g: 1.0
+          b: 1.0
+          a: 1.0
+        blendMode: Normal
+        enabled: true
+        locked: false
+        id: de2c0fcb-ab05-4b53-9ad5-2170aff0b0a5
+        name: ""
+    children:
+      []
+  - __type: Layer
+    position:
+      __type: Vector2f
+      x: -380.0
+      "y": 0.0
+    rotation: 0.0
+    scale:
+      __type: Vector2f
+      x: 1.0
+      "y": 1.0
+    size:
+      __type: Vector2f
+      x: 10.0
+      "y": 130.0
+    pivot:
+      __type: Vector2f
+      x: 0.0
+      "y": 0.5
+    opacity: 1.0
+    active: true
+    transformLocked: false
+    tag: ""
+    flags: 0
+    enabled: true
+    locked: false
+    id: 9f30020c-2fc5-45a5-85b0-c44ed9fffb36
+    name: Bar
+    expressions:
+      size.y: 130 * smoothstep(0, 0.3, @[b62d3c55-6e36-4fe6-913b-4e98da84ec5e].value)
+    components:
+      - __type: SolidColorLayerComponent
+        color:
+          __type: Color
+          r: 0.1599999964237213
+          g: 0.6200000047683716
+          b: 0.949999988079071
+          a: 1.0
+        enabled: true
+        locked: false
+        id: 28b27f65-85e3-41b6-97c2-63c38d38d53f
+        name: ""
+      - __type: RendererLayerComponent
+        tint:
+          __type: Color
+          r: 1.0
+          g: 1.0
+          b: 1.0
+          a: 1.0
+        blendMode: Normal
+        enabled: true
+        locked: false
+        id: 06eafde4-8c7f-4b06-86bf-e375f0077fd6
+        name: ""
+    children:
+      []
+  - __type: Layer
+    position:
+      __type: Vector2f
+      x: -342.0
+      "y": 22.0
+    rotation: 0.0
+    scale:
+      __type: Vector2f
+      x: 1.0
+      "y": 1.0
+    size:
+      __type: Vector2f
+      x: 279.219970703125
+      "y": 66.60800170898438
+    pivot:
+      __type: Vector2f
+      x: 0.0
+      "y": 0.5
+    opacity: 1.0
+    active: true
+    transformLocked: false
+    tag: ""
+    flags: 0
+    enabled: true
+    locked: false
+    id: 78c4c425-3995-43ad-9c28-711161814eec
+    name: Name
+    expressions:
+      opacity: smoothstep(0.6, 1, @[b62d3c55-6e36-4fe6-913b-4e98da84ec5e].value)
+    components:
+      - __type: TextLayerComponent
+        text: Alex Morgan
+        font: 2fe6ee79-6715-4a32-acb3-b8cb8fd1d643
+        fontSize: 46
+        color:
+          __type: Color
+          r: 0.9599999785423279
+          g: 0.9700000286102295
+          b: 1.0
+          a: 1.0
+        align: Left
+        lineSpacing: 1.0
+        enabled: true
+        locked: false
+        id: 7cad5979-f3cc-47bc-804f-3cae150dc5bc
+        name: ""
+      - __type: RendererLayerComponent
+        tint:
+          __type: Color
+          r: 1.0
+          g: 1.0
+          b: 1.0
+          a: 1.0
+        blendMode: Normal
+        enabled: true
+        locked: false
+        id: 24c8a8a4-4bdf-4143-a69f-bb238de8fb48
+        name: ""
+    children:
+      []
+  - __type: Layer
+    position:
+      __type: Vector2f
+      x: -342.0
+      "y": -30.0
+    rotation: 0.0
+    scale:
+      __type: Vector2f
+      x: 1.0
+      "y": 1.0
+    size:
+      __type: Vector2f
+      x: 191.46400451660156
+      "y": 37.64799880981445
+    pivot:
+      __type: Vector2f
+      x: 0.0
+      "y": 0.5
+    opacity: 1.0
+    active: true
+    transformLocked: false
+    tag: ""
+    flags: 0
+    enabled: true
+    locked: false
+    id: a191bea5-a9a3-4294-82a8-13bb52f297a6
+    name: Role
+    expressions:
+      opacity: smoothstep(0.6, 1, @[b62d3c55-6e36-4fe6-913b-4e98da84ec5e].value)
+    components:
+      - __type: TextLayerComponent
+        text: Sound Designer
+        font: ce06c852-551d-4f0f-81c2-5572702d7601
+        fontSize: 26
+        color:
+          __type: Color
+          r: 0.7200000286102295
+          g: 0.7599999904632568
+          b: 0.8399999737739563
+          a: 1.0
+        align: Left
+        lineSpacing: 1.0
+        enabled: true
+        locked: false
+        id: 30582bbe-ed50-4d03-b075-b3a6b0a341c2
+        name: ""
+      - __type: RendererLayerComponent
+        tint:
+          __type: Color
+          r: 1.0
+          g: 1.0
+          b: 1.0
+          a: 1.0
+        blendMode: Normal
+        enabled: true
+        locked: false
+        id: e04501ed-e952-4b40-9866-e5926a5f878f
+        name: ""
+    children:
+      []
+prefabControls:
+  - name = @[7cad5979-f3cc-47bc-804f-3cae150dc5bc].text
+  - role = @[30582bbe-ed50-4d03-b075-b3a6b0a341c2].text
+  - color = @[28b27f65-85e3-41b6-97c2-63c38d38d53f].color
+  - plate = @[039de6e1-a38e-4e6a-aa66-166801f2368d].color
+  - "shown = @[b62d3c55-6e36-4fe6-913b-4e98da84ec5e].value: From 0, nothing of it, to 1: a timeline brings it on and off"

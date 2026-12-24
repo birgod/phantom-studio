@@ -296,6 +296,20 @@ install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/templates/"
     COMPONENT ${PH_INSTALL_COMPONENT}
 )
 
+# The parts that come with the application, at exe://library (PhPartLibrary).
+add_custom_target(PhParts ALL
+    COMMAND ${CMAKE_COMMAND} -E rm -rf "${PH_BIN_DIR}/library"
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${CMAKE_CURRENT_SOURCE_DIR}/library" "${PH_BIN_DIR}/library"
+    COMMENT "Copying the library's parts"
+    VERBATIM
+)
+add_dependencies(PhEngine PhParts)
+install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/library/"
+    DESTINATION "${PH_INSTALL_DIR}/library"
+    COMPONENT ${PH_INSTALL_COMPONENT}
+)
+
 # CI names the plugins it builds (tools/ci/pr.cmake). One that skips itself
 # when its SDK or toolchain is not found would otherwise pass, built and tested
 # nowhere. A plugin with only its tests here says so (PH_TESTS_ONLY_PLUGINS).

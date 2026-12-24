@@ -1,0 +1,9 @@
+__type = 'Asset'
+formatVersion = 2
+id = '2fe6ee79-6715-4a32-acb3-b8cb8fd1d643'
+importOptions = ''
+importer = ''
+mode = 'Internal'
+originalName = 'Title Font'
+source = 'assets://Title Font.res'
+type = 'SystemFontResource'

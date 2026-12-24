@@ -714,6 +714,19 @@ set_target_properties(PhMeshPreviewRenderTest PROPERTIES
 
 ph_gtest_discover_tests(PhMeshPreviewRenderTest)
 
+add_executable(PhPartPictureTest ${CMAKE_CURRENT_SOURCE_DIR}/PhPartPictureTest.cpp)
+
+target_link_libraries(PhPartPictureTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhPartPictureTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+# Holds its own GPU device: one render test at a time (see the top).
+ph_gtest_discover_tests(PhPartPictureTest PROPERTIES ${PH_GPU_TEST})
+
 add_executable(PhLineMeshRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhLineMeshRenderTest.cpp)
 
 target_link_libraries(PhLineMeshRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)

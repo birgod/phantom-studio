@@ -478,9 +478,12 @@ bool PhScene3dView::canDropItem(const QString &descriptor) const {
          (_hasScene3d && hasScene() && isMaterialDrag(descriptor));
 }
 
-void PhScene3dView::dropItem(const QString &descriptor, qreal vpX, qreal vpY) {
+void PhScene3dView::dropItem(const QString &dragged, qreal vpX, qreal vpY) {
   if (!_hasScene3d || _cameraNodeId.empty())
     return;
+  // A part of the library is another thing once it is the project's, and so is
+  // not what a preview shows.
+  const QString descriptor = PhDragItem::brought(dragged);
   // A material goes onto what it was let go over; the preview up for it, if
   // any, only showed where.
   if (_materialDrag && _dropPreviewDescriptor == descriptor) {

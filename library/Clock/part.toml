@@ -1,0 +1,37 @@
+description = 'The time of day and the date, while the scene plays'
+formatVersion = 2
+is3d = false
+name = 'Clock'
+prefab = 'files/Clock.prefab'
+tags = [ 'time', 'date' ]
+
+[[files]]
+file = 'Clock.prefab'
+from = 'assets://Clock.prefab'
+
+[[files]]
+asset = '1ea92888-343a-48de-bca3-60f6148a99af'
+file = 'Clock Graph.asset'
+from = 'assets://Clock Graph.asset'
+
+[[files]]
+asset = '2fe6ee79-6715-4a32-acb3-b8cb8fd1d643'
+file = 'Title Font.asset'
+from = 'assets://Title Font.asset'
+
+[[files]]
+asset = 'ce06c852-551d-4f0f-81c2-5572702d7601'
+file = 'Text Font.asset'
+from = 'assets://Text Font.asset'
+
+[[files]]
+file = 'Clock Graph.graph'
+from = 'assets://Clock Graph.graph'
+
+[[files]]
+file = 'Title Font.res'
+from = 'assets://Title Font.res'
+
+[[files]]
+file = 'Text Font.res'
+from = 'assets://Text Font.res'

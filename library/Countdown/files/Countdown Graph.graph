@@ -1,0 +1,445 @@
+formatVersion: 2
+__type: Graph
+execution: Continuous
+enabled: true
+locked: false
+id: 43e02ea7-2755-4051-9b7f-aad3879e0f24
+nodes:
+  - __type: GraphInputNode
+    description: ""
+    parameters:
+      - "text (string): the text the time goes to"
+      - "minutes (string): what has the minutes as its value"
+    sample: ""
+    timeout: 600.0
+    stopTimeout: 2.0
+    whenRunning: Ignore
+    exclusive:
+      []
+    position:
+      __type: Vector2f
+      x: 0.0
+      "y": 0.0
+    width: 0.0
+    collapsed: false
+    paramsVisible: true
+    previewVisible: false
+    previewPort: ""
+    enabled: true
+    locked: false
+    id: 95bac9e8-6a77-4896-88f0-e362055a266e
+    name: Graph Input
+    ports:
+      - __type: GraphPort
+        direction: Output
+        dataType: exec
+        kind: Exec
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 8a3e67cc-58ab-4d9f-8f7f-7fd98cf48903
+        name: started
+      - __type: GraphPort
+        direction: Output
+        dataType: exec
+        kind: Exec
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 60f884fb-2436-42b8-974f-52575d8536e7
+        name: stopping
+      - __type: GraphPort
+        direction: Output
+        dataType: json
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 0b4a9058-2c0f-4fa0-be3d-1c0024daeb8c
+        name: input
+      - __type: GraphPort
+        direction: Output
+        dataType: string
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 58e62802-0b8b-403b-a5a7-cbbc36608889
+        name: text
+      - __type: GraphPort
+        direction: Output
+        dataType: string
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: f16c7d3e-66c2-44c5-8024-486a9ad2be20
+        name: minutes
+  - __type: TickNode
+    position:
+      __type: Vector2f
+      x: 0.0
+      "y": 260.0
+    width: 0.0
+    collapsed: false
+    paramsVisible: true
+    previewVisible: false
+    previewPort: ""
+    enabled: true
+    locked: false
+    id: 30a3b2cd-5a20-45e4-bd88-f0cce0e57366
+    name: Tick
+    ports:
+      - __type: GraphPort
+        direction: Output
+        dataType: exec
+        kind: Exec
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 62fb5dbf-fa34-470a-b261-4ecff2d8c43d
+        name: tick
+  - __type: GetPropertyNode
+    targetId: ""
+    property: value
+    position:
+      __type: Vector2f
+      x: 260.0
+      "y": 420.0
+    width: 0.0
+    collapsed: false
+    paramsVisible: true
+    previewVisible: false
+    previewPort: ""
+    enabled: true
+    locked: false
+    id: 50175b15-73df-4334-912b-4835bcdbc6d1
+    name: Get Property
+    ports:
+      - __type: GraphPort
+        direction: Output
+        dataType: any
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: b7362169-83c1-4580-a7e9-02f7de4ffa4e
+        name: value
+      - __type: GraphPort
+        direction: Input
+        dataType: string
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: targetId
+        id: 784fd1d5-0814-4d07-8f5d-b75b9866e906
+        name: targetId
+  - __type: FormatTextNode
+    format: "{{a}}{{b}}:{{c}}{{d}}"
+    encode: None
+    position:
+      __type: Vector2f
+      x: 860.0
+      "y": 420.0
+    width: 0.0
+    collapsed: false
+    paramsVisible: true
+    previewVisible: false
+    previewPort: ""
+    enabled: true
+    locked: false
+    id: 6f00621a-161f-4791-8789-e403f4b27880
+    name: Format Text
+    ports:
+      - __type: GraphPort
+        direction: Output
+        dataType: string
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 32125e2f-8816-4fa5-951a-eb2a6754d1f3
+        name: text
+      - __type: GraphPort
+        direction: Input
+        dataType: any
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 6e1b671a-1ced-4f0a-9b7a-490fd6d08f0c
+        name: a
+      - __type: GraphPort
+        direction: Input
+        dataType: any
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: af2e554a-d485-4669-949e-d44ab9ae8efa
+        name: b
+      - __type: GraphPort
+        direction: Input
+        dataType: any
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: b14770ca-1089-4bc5-a11e-e558f171df10
+        name: c
+      - __type: GraphPort
+        direction: Input
+        dataType: any
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 0c767d14-ac68-4fe3-9c6b-65eea81f730b
+        name: d
+  - __type: ExpressionNode
+    expression: floor(ceil(max(minutes * 60 - time, 0)) / 600)
+    position:
+      __type: Vector2f
+      x: 540.0
+      "y": 300.0
+    width: 0.0
+    collapsed: false
+    paramsVisible: true
+    previewVisible: false
+    previewPort: ""
+    enabled: true
+    locked: false
+    id: da2dd669-bcf6-4d33-9792-ec5a4b905122
+    name: Expression
+    ports:
+      - __type: GraphPort
+        direction: Output
+        dataType: any
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 843092f4-d29a-4d98-aa4d-e03b69a75b3d
+        name: out
+      - __type: GraphPort
+        direction: Input
+        dataType: any
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: a9965e6b-5e47-4112-9198-8e8a7079fc7b
+        name: minutes
+  - __type: ExpressionNode
+    expression: floor(ceil(max(minutes * 60 - time, 0)) / 60) % 10
+    position:
+      __type: Vector2f
+      x: 540.0
+      "y": 410.0
+    width: 0.0
+    collapsed: false
+    paramsVisible: true
+    previewVisible: false
+    previewPort: ""
+    enabled: true
+    locked: false
+    id: 32b94b57-dc81-426e-aa51-582ec1b16dfe
+    name: Expression
+    ports:
+      - __type: GraphPort
+        direction: Output
+        dataType: any
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 9f7b0268-f88a-4f17-9582-878f2be74a1e
+        name: out
+      - __type: GraphPort
+        direction: Input
+        dataType: any
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: a68b929d-6e5d-4c95-9e39-8c48d7ed3688
+        name: minutes
+  - __type: ExpressionNode
+    expression: floor(ceil(max(minutes * 60 - time, 0)) % 60 / 10)
+    position:
+      __type: Vector2f
+      x: 540.0
+      "y": 520.0
+    width: 0.0
+    collapsed: false
+    paramsVisible: true
+    previewVisible: false
+    previewPort: ""
+    enabled: true
+    locked: false
+    id: 6a28c554-03a7-415c-b274-23809992f991
+    name: Expression
+    ports:
+      - __type: GraphPort
+        direction: Output
+        dataType: any
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 5632cde5-9ba3-4b69-aee4-06a53206aad7
+        name: out
+      - __type: GraphPort
+        direction: Input
+        dataType: any
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: f6983df6-4310-4735-acef-65fdae0346a9
+        name: minutes
+  - __type: ExpressionNode
+    expression: ceil(max(minutes * 60 - time, 0)) % 10
+    position:
+      __type: Vector2f
+      x: 540.0
+      "y": 630.0
+    width: 0.0
+    collapsed: false
+    paramsVisible: true
+    previewVisible: false
+    previewPort: ""
+    enabled: true
+    locked: false
+    id: cd279f17-5a32-47f5-adcb-7c88f7bb8efb
+    name: Expression
+    ports:
+      - __type: GraphPort
+        direction: Output
+        dataType: any
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: cd7fac2b-15f1-4abb-ad34-760cf7d925db
+        name: out
+      - __type: GraphPort
+        direction: Input
+        dataType: any
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 898fa848-4248-435a-a325-fcc41e3eb009
+        name: minutes
+  - __type: SetPropertyNode
+    targetId: ""
+    property: text
+    position:
+      __type: Vector2f
+      x: 1120.0
+      "y": 200.0
+    width: 0.0
+    collapsed: false
+    paramsVisible: true
+    previewVisible: false
+    previewPort: ""
+    enabled: true
+    locked: false
+    id: 5290c333-94c9-4e5b-9ef1-049529d077e6
+    name: Set Property
+    ports:
+      - __type: GraphPort
+        direction: Input
+        dataType: exec
+        kind: Exec
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 12bfdb70-e3e6-4ef0-b4b4-eef91398931b
+        name: trigger
+      - __type: GraphPort
+        direction: Input
+        dataType: any
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 1fd56548-28fc-4776-8776-7f7e40ce5e1e
+        name: value
+      - __type: GraphPort
+        direction: Output
+        dataType: bool
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 5e9497b1-dc5b-4bda-afea-b2c613bde667
+        name: success
+      - __type: GraphPort
+        direction: Output
+        dataType: exec
+        kind: Exec
+        allowsMultiple: false
+        drivesProperty: ""
+        id: 8d29963a-b0d2-4d17-a8a7-2b494643d202
+        name: done
+      - __type: GraphPort
+        direction: Output
+        dataType: exec
+        kind: Exec
+        allowsMultiple: false
+        drivesProperty: ""
+        id: b09108e0-6a80-4f72-8bc5-f00ffc05393c
+        name: failed
+      - __type: GraphPort
+        direction: Input
+        dataType: string
+        kind: Data
+        allowsMultiple: false
+        drivesProperty: targetId
+        id: d0bd7a41-f1b2-4007-9c03-f66f5dca0910
+        name: targetId
+connections:
+  - __type: GraphConnection
+    fromPortId: f16c7d3e-66c2-44c5-8024-486a9ad2be20
+    toPortId: 784fd1d5-0814-4d07-8f5d-b75b9866e906
+    id: be5f6f84-0e75-44e4-b78a-b30d2e16535c
+    name: Connection
+  - __type: GraphConnection
+    fromPortId: b7362169-83c1-4580-a7e9-02f7de4ffa4e
+    toPortId: a9965e6b-5e47-4112-9198-8e8a7079fc7b
+    id: 94b0667c-4322-4efa-ba66-dd33161505ba
+    name: Connection
+  - __type: GraphConnection
+    fromPortId: 843092f4-d29a-4d98-aa4d-e03b69a75b3d
+    toPortId: 6e1b671a-1ced-4f0a-9b7a-490fd6d08f0c
+    id: 3a42b3c7-e012-451d-b571-9b3bbe793f4a
+    name: Connection
+  - __type: GraphConnection
+    fromPortId: b7362169-83c1-4580-a7e9-02f7de4ffa4e
+    toPortId: a68b929d-6e5d-4c95-9e39-8c48d7ed3688
+    id: 7c685e12-b3d9-439d-88f2-b0d4c7b20e29
+    name: Connection
+  - __type: GraphConnection
+    fromPortId: 9f7b0268-f88a-4f17-9582-878f2be74a1e
+    toPortId: af2e554a-d485-4669-949e-d44ab9ae8efa
+    id: c02489dd-33db-43e7-8e77-4be0d7830bd5
+    name: Connection
+  - __type: GraphConnection
+    fromPortId: b7362169-83c1-4580-a7e9-02f7de4ffa4e
+    toPortId: f6983df6-4310-4735-acef-65fdae0346a9
+    id: eecd32e1-ac2b-4eee-8855-a61288f7ea1c
+    name: Connection
+  - __type: GraphConnection
+    fromPortId: 5632cde5-9ba3-4b69-aee4-06a53206aad7
+    toPortId: b14770ca-1089-4bc5-a11e-e558f171df10
+    id: 0529b6b8-7991-483c-be27-8b03f709070b
+    name: Connection
+  - __type: GraphConnection
+    fromPortId: b7362169-83c1-4580-a7e9-02f7de4ffa4e
+    toPortId: 898fa848-4248-435a-a325-fcc41e3eb009
+    id: c0688c9c-444f-4802-a7fa-d7ed48623b83
+    name: Connection
+  - __type: GraphConnection
+    fromPortId: cd7fac2b-15f1-4abb-ad34-760cf7d925db
+    toPortId: 0c767d14-ac68-4fe3-9c6b-65eea81f730b
+    id: 157d2760-6072-4c1a-b8b0-b1d01debff41
+    name: Connection
+  - __type: GraphConnection
+    fromPortId: 58e62802-0b8b-403b-a5a7-cbbc36608889
+    toPortId: d0bd7a41-f1b2-4007-9c03-f66f5dca0910
+    id: f3aeaf97-a229-4ad5-800c-c628ab6fb50d
+    name: Connection
+  - __type: GraphConnection
+    fromPortId: 62fb5dbf-fa34-470a-b261-4ecff2d8c43d
+    toPortId: 12bfdb70-e3e6-4ef0-b4b4-eef91398931b
+    id: ace79665-c47c-4b46-974b-e7a951406738
+    name: Connection
+  - __type: GraphConnection
+    fromPortId: 32125e2f-8816-4fa5-951a-eb2a6754d1f3
+    toPortId: 1fd56548-28fc-4776-8776-7f7e40ce5e1e
+    id: cc683910-5fc6-4bb5-8af8-5cbba40cdf0b
+    name: Connection
+autoStart: true
+frameRate: Fps_60
+customFrameRate: 60.0
+colorMode: SDR
+waitForSources: true
+followDisplay: true

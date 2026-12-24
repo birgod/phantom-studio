@@ -3,6 +3,9 @@
 #include "PhEditor.hpp"
 #include <PhEngine.hpp>
 #include <asset/PhAsset.hpp>
+#include <core/PhLog.hpp>
+#include <os/PhFilePath.hpp>
+#include <scene/prefab/PhPartLibrary.hpp>
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -52,6 +55,26 @@ std::vector<PhDragItem> PhDragItem::parseAll(const QString &json) {
     if (PhDragItem item = fromJson(v.toObject()); item.isValid())
       items.push_back(std::move(item));
   return items;
+}
+
+QString PhDragItem::brought(const QString &descriptor) {
+  auto &library = PhEditor::engine().getSubsystem<PhPartLibrary>();
+  std::vector<PhDragItem> items = parseAll(descriptor);
+  bool isAny = false;
+  std::erase_if(items, [&](PhDragItem &item) {
+    const std::string path = item.path.toStdString();
+    if (item.kind != Kind::Asset || !path.ends_with(".prefab") ||
+        !library.holds(path))
+      return false;
+    isAny = true;
+    std::string error;
+    item.path = QString::fromStdString(
+        PhFilePath::resolveString(library.bring(path, error)));
+    if (!error.empty())
+      PH_LOG_ERROR("{}", error);
+    return !error.empty();
+  });
+  return isAny ? describe(items) : descriptor;
 }
 
 QString PhDragItem::describe(std::span<const PhDragItem> items) {

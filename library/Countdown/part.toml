@@ -1,0 +1,28 @@
+description = 'Runs down to zero from when the scene starts to play'
+formatVersion = 2
+is3d = false
+name = 'Countdown'
+prefab = 'files/Countdown.prefab'
+tags = [ 'time', 'timer' ]
+
+[[files]]
+file = 'Countdown.prefab'
+from = 'assets://Countdown.prefab'
+
+[[files]]
+asset = 'd2048f74-fead-450c-a9ce-a3c1b071cbe0'
+file = 'Countdown Graph.asset'
+from = 'assets://Countdown Graph.asset'
+
+[[files]]
+asset = '2fe6ee79-6715-4a32-acb3-b8cb8fd1d643'
+file = 'Title Font.asset'
+from = 'assets://Title Font.asset'
+
+[[files]]
+file = 'Countdown Graph.graph'
+from = 'assets://Countdown Graph.graph'
+
+[[files]]
+file = 'Title Font.res'
+from = 'assets://Title Font.res'

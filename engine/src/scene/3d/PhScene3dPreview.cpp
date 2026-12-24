@@ -22,6 +22,7 @@
 #include "scene/3d/components/PhAnimationComponent3d.hpp"
 #include "scene/3d/components/PhCameraComponent3d.hpp"
 #include "scene/3d/components/PhMeshComponent3d.hpp"
+#include "scene/3d/components/PhMeshModifierComponents3d.hpp"
 #include "scene/3d/components/PhMeshRendererComponent3d.hpp"
 #include "scene/3d/components/PhParticleComponent3d.hpp"
 #include "scene/PhDropServer.hpp"
@@ -84,7 +85,9 @@ void expandWorldBounds(PhNode3d *node, PhAABB &out) {
   if (!node)
     return;
   for (auto *meshComp : node->getComponents<PhMeshComponent3d>()) {
-    PhMesh3dResource *mesh = meshComp->mesh().get();
+    PhMesh3dResource *mesh = PhMeshModifierComponent3d::resultOn(*node);
+    if (!mesh)
+      mesh = meshComp->mesh().get();
     if (!mesh)
       continue;
     const PhAABB &local = mesh->localBounds();
@@ -263,6 +266,24 @@ bool PhScene3dPreview::openScene(const std::string &scenePath) {
   if (!scn->runtimeCamera() && !_impl->addFramingCamera(*scn, scn->rootNode()))
     return false;
   _impl->scene = std::move(scn);
+  return true;
+}
+
+bool PhScene3dPreview::openNodes(std::unique_ptr<PhNode3d> root) {
+  close();
+  if (!root)
+    return false;
+  auto scene = std::make_unique<PhScene3d>();
+  PhNode3d *placed = scene->rootNode()->addChild(std::move(root));
+  // Some make the shape they show, a text its letters, as they are updated.
+  scene->load();
+  {
+    std::lock_guard lock(PhSceneRuntime::gpuRenderMutex());
+    scene->updateContent();
+  }
+  if (!_impl->addFramingCamera(*scene, placed))
+    return false;
+  _impl->scene = std::move(scene);
   return true;
 }
 

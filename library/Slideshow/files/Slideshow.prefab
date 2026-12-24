@@ -1,0 +1,341 @@
+formatVersion: 2
+__type: Layer
+position:
+  __type: Vector2f
+  x: 0.0
+  "y": 0.0
+rotation: 0.0
+scale:
+  __type: Vector2f
+  x: 1.0
+  "y": 1.0
+size:
+  __type: Vector2f
+  x: 1280.0
+  "y": 720.0
+pivot:
+  __type: Vector2f
+  x: 0.5
+  "y": 0.5
+opacity: 1.0
+active: true
+transformLocked: false
+tag: ""
+flags: 0
+enabled: true
+locked: false
+id: aa80fcbc-217e-49ac-b873-e67cd3ef1501
+name: Slideshow
+components:
+  []
+children:
+  - __type: Layer
+    position:
+      __type: Vector2f
+      x: 0.0
+      "y": 0.0
+    rotation: 0.0
+    scale:
+      __type: Vector2f
+      x: 1.0
+      "y": 1.0
+    size:
+      __type: Vector2f
+      x: 60.0
+      "y": 240.0
+    pivot:
+      __type: Vector2f
+      x: 0.5
+      "y": 0.5
+    opacity: 1.0
+    active: false
+    transformLocked: false
+    tag: ""
+    flags: 0
+    enabled: true
+    locked: false
+    id: f17a3094-bf7d-43ce-bc49-884a5ad7f44f
+    name: Seconds
+    components:
+      - __type: SliderLayerComponent
+        value: 5.0
+        minimum: 0.5
+        maximum: 600.0
+        step: 0.0
+        initial: 5.0
+        label: ""
+        color:
+          __type: Color
+          r: 0.30000001192092896
+          g: 0.6800000071525574
+          b: 1.0
+          a: 1.0
+        background:
+          __type: Color
+          r: 0.11999999731779099
+          g: 0.12999999523162842
+          b: 0.15000000596046448
+          a: 0.9200000166893005
+        textColor:
+          __type: Color
+          r: 0.949999988079071
+          g: 0.9599999785423279
+          b: 0.9800000190734863
+          a: 1.0
+        font: ""
+        textSize: 0.0
+        enabled: true
+        locked: false
+        id: e2a7b687-3b7a-4911-8b48-47ef66c6757c
+        name: ""
+    children:
+      []
+  - __type: Layer
+    position:
+      __type: Vector2f
+      x: 0.0
+      "y": 0.0
+    rotation: 0.0
+    scale:
+      __type: Vector2f
+      x: 1.0
+      "y": 1.0
+    size:
+      __type: Vector2f
+      x: 1280.0
+      "y": 720.0
+    pivot:
+      __type: Vector2f
+      x: 0.5
+      "y": 0.5
+    opacity: 1.0
+    active: true
+    transformLocked: false
+    tag: ""
+    flags: 0
+    enabled: true
+    locked: false
+    id: 3a55f24e-78c2-4f6d-949b-1a4ac6155607
+    name: Pictures
+    components:
+      - __type: SwitcherLayerComponent
+        index: 0
+        transition: Crossfade
+        angle: 0.0
+        pattern: ""
+        softness: 0.0
+        reverse: false
+        grain: 4.0
+        tiles: 6
+        color:
+          __type: Color
+          r: 0.0
+          g: 0.0
+          b: 0.0
+          a: 1.0
+        duration: 1.0
+        easing: SmoothStep
+        restartOnSelect: true
+        enabled: true
+        locked: false
+        id: a7fd6fa1-7593-48b5-b68f-0387f7316ba3
+        name: ""
+        expressions:
+          index: floor(time / max(@[e2a7b687-3b7a-4911-8b48-47ef66c6757c].value, 0.1)) % 3
+    children:
+      - __type: Layer
+        position:
+          __type: Vector2f
+          x: 0.0
+          "y": 0.0
+        rotation: 0.0
+        scale:
+          __type: Vector2f
+          x: 1.0
+          "y": 1.0
+        size:
+          __type: Vector2f
+          x: 1280.0
+          "y": 720.0
+        pivot:
+          __type: Vector2f
+          x: 0.5
+          "y": 0.5
+        opacity: 1.0
+        active: true
+        transformLocked: false
+        tag: ""
+        flags: 0
+        enabled: true
+        locked: false
+        id: ed61dfe9-cb47-4957-a906-923aed729fc4
+        name: Picture 1
+        components:
+          - __type: SpriteLayerComponent
+            texture: 20fba007-accb-45f6-8c0a-5edf3350cbb6
+            flipHorizontal: false
+            flipVertical: false
+            crop:
+              __type: TextureCrop2d
+              left: 0.0
+              top: 0.0
+              right: 0.0
+              bottom: 0.0
+            columns: 1
+            rows: 1
+            frame: 0
+            frameCount: 0
+            frameRate: 0.0
+            playMode: Loop
+            autoPlay: true
+            enabled: true
+            locked: false
+            id: 91793eaa-20c7-435e-9f8e-3850710c0170
+            name: ""
+          - __type: RendererLayerComponent
+            tint:
+              __type: Color
+              r: 1.0
+              g: 1.0
+              b: 1.0
+              a: 1.0
+            blendMode: Normal
+            enabled: true
+            locked: false
+            id: 153c9ab8-8c4d-4bc4-8a1f-e2fb7e7cbc0c
+            name: ""
+        children:
+          []
+      - __type: Layer
+        position:
+          __type: Vector2f
+          x: 0.0
+          "y": 0.0
+        rotation: 0.0
+        scale:
+          __type: Vector2f
+          x: 1.0
+          "y": 1.0
+        size:
+          __type: Vector2f
+          x: 1280.0
+          "y": 720.0
+        pivot:
+          __type: Vector2f
+          x: 0.5
+          "y": 0.5
+        opacity: 1.0
+        active: true
+        transformLocked: false
+        tag: ""
+        flags: 0
+        enabled: true
+        locked: false
+        id: 0321e759-90f2-4abb-84ca-969448fdf4e5
+        name: Picture 2
+        components:
+          - __type: SpriteLayerComponent
+            texture: c91c7b0e-0bdc-41db-bbed-d4718abdda6d
+            flipHorizontal: false
+            flipVertical: false
+            crop:
+              __type: TextureCrop2d
+              left: 0.0
+              top: 0.0
+              right: 0.0
+              bottom: 0.0
+            columns: 1
+            rows: 1
+            frame: 0
+            frameCount: 0
+            frameRate: 0.0
+            playMode: Loop
+            autoPlay: true
+            enabled: true
+            locked: false
+            id: 84a80e37-0f0f-471c-ab87-b47efb921db0
+            name: ""
+          - __type: RendererLayerComponent
+            tint:
+              __type: Color
+              r: 1.0
+              g: 1.0
+              b: 1.0
+              a: 1.0
+            blendMode: Normal
+            enabled: true
+            locked: false
+            id: ac4264b8-a6da-4500-9e7b-ea343b014ae2
+            name: ""
+        children:
+          []
+      - __type: Layer
+        position:
+          __type: Vector2f
+          x: 0.0
+          "y": 0.0
+        rotation: 0.0
+        scale:
+          __type: Vector2f
+          x: 1.0
+          "y": 1.0
+        size:
+          __type: Vector2f
+          x: 1280.0
+          "y": 720.0
+        pivot:
+          __type: Vector2f
+          x: 0.5
+          "y": 0.5
+        opacity: 1.0
+        active: true
+        transformLocked: false
+        tag: ""
+        flags: 0
+        enabled: true
+        locked: false
+        id: dd926c36-d6d5-4eb8-982b-80a2a7786048
+        name: Picture 3
+        components:
+          - __type: SpriteLayerComponent
+            texture: 1bd27cc7-adb4-4fa6-9db5-672c03fedc16
+            flipHorizontal: false
+            flipVertical: false
+            crop:
+              __type: TextureCrop2d
+              left: 0.0
+              top: 0.0
+              right: 0.0
+              bottom: 0.0
+            columns: 1
+            rows: 1
+            frame: 0
+            frameCount: 0
+            frameRate: 0.0
+            playMode: Loop
+            autoPlay: true
+            enabled: true
+            locked: false
+            id: bcb278f1-84b0-47da-bbf5-bd43e46c86fe
+            name: ""
+          - __type: RendererLayerComponent
+            tint:
+              __type: Color
+              r: 1.0
+              g: 1.0
+              b: 1.0
+              a: 1.0
+            blendMode: Normal
+            enabled: true
+            locked: false
+            id: 042af935-397b-4014-8e72-9c30f7d91940
+            name: ""
+        children:
+          []
+prefabControls:
+  - picture1 = @[91793eaa-20c7-435e-9f8e-3850710c0170].texture
+  - picture2 = @[84a80e37-0f0f-471c-ab87-b47efb921db0].texture
+  - picture3 = @[bcb278f1-84b0-47da-bbf5-bd43e46c86fe].texture
+  - "seconds = @[e2a7b687-3b7a-4911-8b48-47ef66c6757c].value: How long each is shown"
+  - transition = @[a7fd6fa1-7593-48b5-b68f-0387f7316ba3].transition
+  - duration = @[a7fd6fa1-7593-48b5-b68f-0387f7316ba3].duration

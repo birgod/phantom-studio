@@ -1,0 +1,9 @@
+__type = 'Asset'
+formatVersion = 2
+id = 'c91c7b0e-0bdc-41db-bbed-d4718abdda6d'
+importOptions = ''
+importer = ''
+mode = 'Copy'
+originalName = 'Picture 2.png'
+source = 'assets://Picture 2.png'
+type = 'ImageTextureResource'

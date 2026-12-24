@@ -8,6 +8,7 @@
 class PhAnimationClipResource;
 class PhImage;
 class PhMesh3dResource;
+class PhNode3d;
 class PhParticleGraphResource;
 class PhParticleResource;
 class PhSceneContainer3dResource;
@@ -39,6 +40,9 @@ public:
   // one, otherwise frames the whole scene. Orbit is disabled with a scene
   // camera (the author's viewpoint is kept).
   bool openScene(const std::string &scenePath);
+  // Preview these nodes, framed on their meshes: loaded ones. They are its own
+  // from here on.
+  bool openNodes(std::unique_ptr<PhNode3d> root);
   // Preview `clip` on `container`'s model, whose nodes its tracks name by
   // path (the model the clip came with). The container's own resources are
   // drawn as they are and nothing is published. Posed at the clip's start;

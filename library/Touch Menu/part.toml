@@ -1,0 +1,28 @@
+description = 'Pages chosen with a finger'
+formatVersion = 2
+is3d = false
+name = 'Touch Menu'
+prefab = 'files/Touch Menu.prefab'
+tags = [ 'kiosk', 'button', 'information', 'panel' ]
+
+[[files]]
+file = 'Touch Menu.prefab'
+from = 'assets://Touch Menu.prefab'
+
+[[files]]
+asset = '2fe6ee79-6715-4a32-acb3-b8cb8fd1d643'
+file = 'Title Font.asset'
+from = 'assets://Title Font.asset'
+
+[[files]]
+asset = 'ce06c852-551d-4f0f-81c2-5572702d7601'
+file = 'Text Font.asset'
+from = 'assets://Text Font.asset'
+
+[[files]]
+file = 'Title Font.res'
+from = 'assets://Title Font.res'
+
+[[files]]
+file = 'Text Font.res'
+from = 'assets://Text Font.res'

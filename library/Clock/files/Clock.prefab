@@ -1,0 +1,161 @@
+formatVersion: 2
+__type: Layer
+position:
+  __type: Vector2f
+  x: 0.0
+  "y": 0.0
+rotation: 0.0
+scale:
+  __type: Vector2f
+  x: 1.0
+  "y": 1.0
+size:
+  __type: Vector2f
+  x: 440.0
+  "y": 220.0
+pivot:
+  __type: Vector2f
+  x: 0.5
+  "y": 0.5
+opacity: 1.0
+active: true
+transformLocked: false
+tag: ""
+flags: 0
+enabled: true
+locked: false
+id: 66ac2dca-2329-4c40-9b08-4fbbdcd35eb7
+name: Clock
+components:
+  - __type: GraphLayerComponent
+    graph: 1ea92888-343a-48de-bca3-60f6148a99af
+    mode: Always
+    startWithScene: true
+    inputs:
+      date: 3de5ec39-3b55-4b1c-9f58-1f5e9751bd96
+      time: 0c514913-8f04-45a7-8915-50476e3a645b
+    enabled: true
+    locked: false
+    id: a5242854-7a04-4f59-a292-8aed8e1eac61
+    name: Graph
+children:
+  - __type: Layer
+    position:
+      __type: Vector2f
+      x: 0.0
+      "y": 28.0
+    rotation: 0.0
+    scale:
+      __type: Vector2f
+      x: 1.0
+      "y": 1.0
+    size:
+      __type: Vector2f
+      x: 354.4199523925781
+      "y": 191.135986328125
+    pivot:
+      __type: Vector2f
+      x: 0.5
+      "y": 0.5
+    opacity: 1.0
+    active: true
+    transformLocked: false
+    tag: ""
+    flags: 0
+    enabled: true
+    locked: false
+    id: a3177bb0-cd50-4ae0-a55b-a76a1f3ee467
+    name: Time
+    components:
+      - __type: TextLayerComponent
+        text: 10:08
+        font: 2fe6ee79-6715-4a32-acb3-b8cb8fd1d643
+        fontSize: 132
+        color:
+          __type: Color
+          r: 0.9599999785423279
+          g: 0.9700000286102295
+          b: 1.0
+          a: 1.0
+        align: Left
+        lineSpacing: 1.0
+        enabled: true
+        locked: false
+        id: 0c514913-8f04-45a7-8915-50476e3a645b
+        name: ""
+      - __type: RendererLayerComponent
+        tint:
+          __type: Color
+          r: 1.0
+          g: 1.0
+          b: 1.0
+          a: 1.0
+        blendMode: Normal
+        enabled: true
+        locked: false
+        id: f217dfe4-82e0-449b-aa03-79aefdda2e89
+        name: ""
+    children:
+      []
+  - __type: Layer
+    position:
+      __type: Vector2f
+      x: 0.0
+      "y": -76.0
+    rotation: 0.0
+    scale:
+      __type: Vector2f
+      x: 1.0
+      "y": 1.0
+    size:
+      __type: Vector2f
+      x: 174.55599975585938
+      "y": 49.231998443603516
+    pivot:
+      __type: Vector2f
+      x: 0.5
+      "y": 0.5
+    opacity: 1.0
+    active: true
+    transformLocked: false
+    tag: ""
+    flags: 0
+    enabled: true
+    locked: false
+    id: b87f95ba-4b96-45e4-888c-d322a85d216b
+    name: Date
+    components:
+      - __type: TextLayerComponent
+        text: 2026-01-01
+        font: ce06c852-551d-4f0f-81c2-5572702d7601
+        fontSize: 34
+        color:
+          __type: Color
+          r: 0.7200000286102295
+          g: 0.7599999904632568
+          b: 0.8399999737739563
+          a: 1.0
+        align: Left
+        lineSpacing: 1.0
+        enabled: true
+        locked: false
+        id: 3de5ec39-3b55-4b1c-9f58-1f5e9751bd96
+        name: ""
+      - __type: RendererLayerComponent
+        tint:
+          __type: Color
+          r: 1.0
+          g: 1.0
+          b: 1.0
+          a: 1.0
+        blendMode: Normal
+        enabled: true
+        locked: false
+        id: 2744f14a-997f-4d5c-9980-4ab94dd9461b
+        name: ""
+    children:
+      []
+prefabControls:
+  - color = @[0c514913-8f04-45a7-8915-50476e3a645b].color
+  - dateColor = @[3de5ec39-3b55-4b1c-9f58-1f5e9751bd96].color
+  - size = @[0c514913-8f04-45a7-8915-50476e3a645b].fontSize

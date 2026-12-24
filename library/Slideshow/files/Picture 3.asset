@@ -1,0 +1,9 @@
+__type = 'Asset'
+formatVersion = 2
+id = '1bd27cc7-adb4-4fa6-9db5-672c03fedc16'
+importOptions = ''
+importer = ''
+mode = 'Copy'
+originalName = 'Picture 3.png'
+source = 'assets://Picture 3.png'
+type = 'ImageTextureResource'

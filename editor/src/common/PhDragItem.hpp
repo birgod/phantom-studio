@@ -36,6 +36,10 @@ struct PH_EDITOR_API PhDragItem {
 
   static PhDragItem parse(const QString &json);
   static std::vector<PhDragItem> parseAll(const QString &json);
+  // What a drop is to make things of. A part of the library is put into the
+  // project first, and is that one's own from here on; one that cannot be is
+  // left out, and the log says why. Not for what is only held over a place.
+  static QString brought(const QString &descriptor);
   static QString describe(std::span<const PhDragItem> items);
 
   QJsonObject toJson() const;

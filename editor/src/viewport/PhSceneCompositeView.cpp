@@ -884,10 +884,13 @@ std::vector<PhVector2f> PhSceneCompositeView::dropPoints(const QPointF &at,
   return points;
 }
 
-void PhSceneCompositeView::dropItem(const QString &descriptor, qreal vpX,
+void PhSceneCompositeView::dropItem(const QString &dragged, qreal vpX,
                                     qreal vpY) {
   if (!_hasSceneComposite)
     return;
+  // A part of the library is another thing once it is the project's, and so is
+  // not what a preview shows.
+  const QString descriptor = PhDragItem::brought(dragged);
 
   // A preview up for this drag is what lands, where it was shown; without
   // one the items are made now.

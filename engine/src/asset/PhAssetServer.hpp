@@ -72,6 +72,9 @@ public:
 
   // Recursively scan a directory and load all .asset files found.
   int scanDirectory(const std::string &rootPath);
+  // The same for a folder that was just written into the project, and tells
+  // changed().
+  int adoptFolder(const std::string &path);
 
   // Unregister every asset but the plugins' -- the project's -- along with
   // what is known of their edits and their resources. PhEngine calls this as
