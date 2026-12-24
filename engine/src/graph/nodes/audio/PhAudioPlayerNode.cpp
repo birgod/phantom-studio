@@ -66,12 +66,24 @@ void PhAudioPlayerNode::setPlayOnStart(bool playOnStart) {
   notifyPropertyChanged("playOnStart");
 }
 
+const std::string &PhAudioPlayerNode::quantize() const {
+  return _impl->control.quantize();
+}
+void PhAudioPlayerNode::setQuantize(const std::string &quantize) {
+  if (_impl->control.setQuantize(quantize))
+    notifyPropertyChanged("quantize");
+}
+std::string PhAudioPlayerNode::quantizeOptions() const {
+  return PhGraphTransportControl::quantizeOptions();
+}
+
 PhTransport *PhAudioPlayerNode::transport() { return &_impl->player; }
 
 void PhAudioPlayerNode::onLoad() { _impl->player.open(); }
 void PhAudioPlayerNode::onUnload() { _impl->player.close(); }
 
 void PhAudioPlayerNode::onStart() {
+  _impl->control.reset();
   if (_impl->playOnStart)
     _impl->player.play();
 }
@@ -101,5 +113,12 @@ PH_REGISTRATION {
                 &PhAudioPlayerNode::setVolume)
       .property("loop", &PhAudioPlayerNode::loop, &PhAudioPlayerNode::setLoop)
       .property("playOnStart", &PhAudioPlayerNode::playOnStart,
-                &PhAudioPlayerNode::setPlayOnStart);
+                &PhAudioPlayerNode::setPlayOnStart)
+      .method("quantizeOptions", &PhAudioPlayerNode::quantizeOptions)
+      .property("quantize", &PhAudioPlayerNode::quantize,
+                &PhAudioPlayerNode::setQuantize)
+      .meta(PhMeta::OptionsMethod, "quantizeOptions")
+      .meta(PhMeta::Description,
+            "Plays, restarts, stops and pauses on the next such line of the "
+            "music, and goes on until then. Empty is at once.");
 }

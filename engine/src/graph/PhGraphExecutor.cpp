@@ -7,6 +7,7 @@
 #include "core/PhShowClock.hpp"
 #include "core/PhStepProfile.hpp"
 #include "graph/PhContainerNode.hpp"
+#include "graph/PhGraph.hpp"
 #include "graph/PhGraphConnection.hpp"
 #include "graph/PhGraphContainer.hpp"
 #include "graph/PhGraphInterfaceNode.hpp"
@@ -788,7 +789,8 @@ double PhGraphExecutor::startMoment() {
   if (!_impl->moment) {
     auto *audio = PhEngine::instance().findSubsystem<PhAudioServer>();
     _impl->moment =
-        audio ? audio->mixTime() + PhShowClock::lead(kStartLead) : -1.0;
+        audio ? audio->mixTime() + PhShowClock::lead(PhGraph::kStartLead)
+              : -1.0;
   }
   return *_impl->moment;
 }

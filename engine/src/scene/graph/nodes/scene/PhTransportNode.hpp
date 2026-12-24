@@ -26,6 +26,13 @@ public:
 
   const std::string &targetId() const;
   void setTargetId(const std::string &id);
+  // The line of the music a pulse waits for (PhGraphTransportControl).
+  const std::string &quantize() const;
+  void setQuantize(const std::string &quantize);
+  std::string quantizeOptions() const;
 
   void process() override;
+
+protected:
+  void onStart() override;
 };

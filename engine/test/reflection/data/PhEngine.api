@@ -806,10 +806,12 @@ type Graph.AudioPitchNode : GraphNode
   property quietest: double [dB]
 type Graph.AudioPlayerNode : GraphNode
   constructor()
+  method quantizeOptions() -> string
   property bus: string
   property clip: Ref<AudioClipResource>
   property loop: bool
   property playOnStart: bool
+  property quantize: string
   property volume: float
 type Graph.AudioSpectrumNode : GraphNode
   constructor()
@@ -862,9 +864,11 @@ type Graph.ClampNode : GraphNode
   property min: double
 type Graph.ClockControlNode : GraphNode
   constructor()
+  method quantizeOptions() -> string
   property beatUnit: int
   property beatsPerBar: int
   property playOnStart: bool
+  property quantize: string
   property tempo: double
 type Graph.ClockNode : GraphNode
   constructor()
@@ -1751,6 +1755,10 @@ type Graph.OmniBaseNode : GraphNode
   property reverseWheels: bool
   property wheelAngles: string
   property wheelRadius: float
+type Graph.OnTheBeatNode : GraphNode
+  constructor()
+  method everyOptions() -> string
+  property every: string
 type Graph.OnceNode : GraphNode
   constructor()
   property armed: bool [readonly]
@@ -2041,6 +2049,7 @@ type Graph.SignalChooseNode : GraphNode
   property channels: string
 type Graph.SignalClipPlayerNode : GraphNode
   constructor()
+  method quantizeOptions() -> string
   property clip: Ref<AudioClipResource>
   property keepPitch: bool
   property loop: bool
@@ -2048,6 +2057,7 @@ type Graph.SignalClipPlayerNode : GraphNode
   property loopStart: float [s]
   property pitch: float [st]
   property playOnStart: bool
+  property quantize: string
   property rate: float
   property tempo: float [bpm]
   property volume: float
@@ -7460,6 +7470,8 @@ type SceneGraph.TouchNode : GraphNode
   property targetId: string
 type SceneGraph.TransportNode : GraphNode
   constructor()
+  method quantizeOptions() -> string
+  property quantize: string
   property targetId: string
 type Scripting.ScriptClass
   constructor()
@@ -8071,6 +8083,7 @@ node AudioPlayerNode
   output ended: exec
   output playing: bool
   output position: number
+  output waiting: bool
 node AudioSpectrumNode
   input audio: audio
   input signal: signal
@@ -8954,6 +8967,11 @@ node OmniBaseNode
   output moveResult: string
   output scale: number
   output wheels: tensor
+node OnTheBeatNode
+  input cancel: exec
+  input in: exec
+  output out: exec
+  output waiting: bool
 node OnceNode
   input in: exec
   input reset: exec
@@ -9358,6 +9376,7 @@ node SignalClipPlayerNode
   output out: signal
   output playing: bool
   output position: number
+  output waiting: bool
 node SignalCombNode
   input in: signal
   input modulation: signal
@@ -9958,6 +9977,7 @@ node TransportNode
   output ended: exec
   output playing: bool
   output position: number
+  output waiting: bool
 node TransposeNode
   input notes: events
   output out: events

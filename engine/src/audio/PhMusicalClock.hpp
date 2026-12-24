@@ -5,8 +5,10 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 
 class PhAudioServer;
+struct PhMusicalLength;
 
 /**
  * @brief Where the music is: its tempo, its bars and its beats
@@ -45,6 +47,8 @@ public:
   void playAt(double quarter, double mixTime);
   // Stays where it is.
   void stop();
+  // The same at that moment of the mix clock; until then it goes on.
+  void stopAt(double mixTime);
   void seek(double quarter);
 
   bool isPlaying() const;
@@ -65,6 +69,14 @@ public:
     double phase = 0.0;
   };
   Place place(double quarter) const;
+  // The first line, not before that moment, of a grid of `every` laid from the
+  // beginning of the music: where it is, in quarters. Nothing while the music
+  // stands, which gets to no line.
+  std::optional<double> nextLine(const PhMusicalLength &every,
+                                 double mixTime) const;
+  // When it is at `quarter`, on the mix clock, as fast as it goes now: another
+  // tempo makes it another moment. Nothing while it stands.
+  std::optional<double> momentOf(double quarter) const;
 
   // Keep up with another clock: it was at `quarter` at `mixTime`, and goes at
   // `tempo`. What is a little off is made up for over the next beat; what is

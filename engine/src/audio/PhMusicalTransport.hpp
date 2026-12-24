@@ -29,6 +29,12 @@ public:
   void playAt(double mixTime, double position) override {
     _clock.playAt(quarterAt(position), mixTime);
   }
+  bool pauseAt(double mixTime) override {
+    if (!_clock.isPlaying())
+      return false;
+    _clock.stopAt(mixTime);
+    return true;
+  }
 
   PhPlaybackState playbackState() const override {
     return _clock.isPlaying() ? PhPlaybackState::Playing

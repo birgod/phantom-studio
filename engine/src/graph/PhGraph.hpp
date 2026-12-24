@@ -189,6 +189,7 @@ public:
   void endGoing();
 
   // See PhGraphExecutor::readInputs / routePulses / startMoment.
+  static constexpr double kStartLead = 0.1; // seconds
   void readInputs(PhGraphNode &node);
   void routePulses(PhGraphNode &node);
   double startMoment();

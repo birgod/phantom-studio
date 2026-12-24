@@ -425,6 +425,28 @@ void PhTimelinePlayer::schedule(double until) {
       _pending[clip.reference] = begin;
     });
   });
+  // One that ends is told so ahead as well, but where the same player goes on
+  // with another clip. What cannot be told is paused as the frame comes.
+  forEachConducted([&](const PhTimelineClip &clip, PhTransport &t) {
+    const double length = clip.footprint();
+    if (length <= 0.0 || timelineOf(&t) || _pending.contains(clip.reference) ||
+        !isBusy(clip.reference) ||
+        (loopLength > 0.0 && clip.start + length > loopLength))
+      return;
+    PhTimelineClip after = clip;
+    after.start += length;
+    forEachStart(after, _scheduledTo, until, loopLength, [&](double end) {
+      // A clip is still there at its very end.
+      const double there =
+          (loopLength > 0.0 ? std::fmod(end, loopLength) : end) + 1e-6;
+      bool goesOn = false;
+      forEachConducted([&](const PhTimelineClip &other, PhTransport &) {
+        goesOn |= other.reference == clip.reference && other.activeAt(there);
+      });
+      if (!goesOn)
+        t.pauseAt(clockAt(end));
+    });
+  });
   _scheduledTo = std::max(_scheduledTo, until);
 }
 

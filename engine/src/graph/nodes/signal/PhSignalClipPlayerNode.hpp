@@ -73,6 +73,10 @@ public:
   }
   bool playOnStart() const;
   void setPlayOnStart(bool playOnStart);
+  // The line of the music a pulse waits for (PhGraphTransportControl).
+  const std::string &quantize() const;
+  void setQuantize(const std::string &quantize);
+  std::string quantizeOptions() const;
 
   void process() override;
   PhTransport *transport() override;

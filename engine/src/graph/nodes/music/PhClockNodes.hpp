@@ -12,6 +12,7 @@
 //
 // Pulses at `tap`, in time with the music, set the tempo (PhTapTempo): a tap a
 // beat. One at `rewind` on the first beat of a bar puts the bars there too.
+// With a `quantize`, a stop and a rewind wait for the next such line.
 class PH_API PhClockControlNode : public PhGraphNode {
 private:
   struct Impl;
@@ -29,6 +30,10 @@ public:
   void setBeatUnit(int unit);
   bool playOnStart() const;
   void setPlayOnStart(bool playOnStart);
+  // A length of the music ("1 bar"), or nothing: at once.
+  const std::string &quantize() const;
+  void setQuantize(const std::string &quantize);
+  std::string quantizeOptions() const;
 
   void process() override;
 

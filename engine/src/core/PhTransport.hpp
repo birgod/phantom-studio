@@ -65,11 +65,20 @@ public:
   // Play from `position` when the mix clock (PhAudioServer::mixTime) reaches
   // `mixTime`. Players given the same moment start on the same sample, and one
   // told too late starts where it would have been by now, so it is still with
-  // the others. A player that cannot keep a schedule starts at once.
+  // the others. A sound that plays goes on until then. A player that cannot
+  // keep a schedule starts at once.
   virtual void playAt(double mixTime, double position) {
     (void)mixTime;
     seek(position);
     play();
+  }
+  // Goes on until the mix clock reaches `mixTime` and is paused there: what
+  // begins at that moment takes over from it on one sample. Whatever else it is
+  // told meanwhile counts instead. False from a player that cannot do it, which
+  // is then to be paused as the moment comes.
+  virtual bool pauseAt(double mixTime) {
+    (void)mixTime;
+    return false;
   }
   // Goes on `seconds` further along than it was, at once and without a break:
   // the few microseconds a frame that keep it with a clock elsewhere. Nothing

@@ -1,5 +1,6 @@
 #include "audio/PhMusicalClock.hpp"
 
+#include "audio/PhMusicalText.hpp"
 #include "audio/device/PhAudioServer.hpp"
 
 #include <algorithm>
@@ -31,13 +32,21 @@ struct Motion {
   double bar() const { return 4.0 * beats / unit; }
 };
 
-// Where it is told to go on from, at a frame that is still to come.
+// Where it is told to go on from, at a frame that is still to come; or that it
+// stops there, wherever it has got to.
 struct Entry {
   int64_t frame = 0;
   double quarter = 0.0;
+  bool stops = false;
 };
 
 Motion after(Motion motion, const Entry &entry) {
+  if (entry.stops) {
+    motion.quarter = motion.at(static_cast<double>(entry.frame));
+    motion.frame = entry.frame;
+    motion.playing = false;
+    return motion;
+  }
   motion.playing = true;
   motion.frame = entry.frame;
   motion.quarter = entry.quarter;
@@ -73,6 +82,7 @@ struct PhMusicalClock::Impl {
   std::atomic<uint32_t> jumps{0};
   std::atomic<int64_t> nextFrame{-1}; // none
   std::atomic<double> nextQuarter{0.0};
+  std::atomic<bool> nextStops{false};
   // The audio thread's own.
   Motion heard;
   std::optional<Entry> heardNext;
@@ -99,6 +109,7 @@ struct PhMusicalClock::Impl {
     jumps.store(motion.jumps);
     nextFrame.store(next ? next->frame : -1);
     nextQuarter.store(next ? next->quarter : 0.0);
+    nextStops.store(next && next->stops);
     version.fetch_add(1);
   }
 
@@ -116,7 +127,7 @@ struct PhMusicalClock::Impl {
     now.unit = unit.load();
     now.sampleRate = sampleRate.load();
     now.jumps = jumps.load();
-    const Entry entry{nextFrame.load(), nextQuarter.load()};
+    const Entry entry{nextFrame.load(), nextQuarter.load(), nextStops.load()};
     if (version.load() != before)
       return;
     heard = now;
@@ -161,8 +172,14 @@ void PhMusicalClock::play(double mixTime) {
   std::lock_guard lock(_impl->mutex);
   _impl->settle();
   Motion &motion = _impl->motion;
-  if (motion.playing)
+  if (motion.playing) {
+    // One that was to stop goes on.
+    if (_impl->next && _impl->next->stops) {
+      _impl->next.reset();
+      _impl->publish();
+    }
     return;
+  }
   _impl->next.reset();
   motion.frame = _impl->server.mixFrame();
   if (mixTime >= 0.0)
@@ -182,7 +199,8 @@ void PhMusicalClock::playAt(double quarter, double mixTime) {
   std::lock_guard lock(_impl->mutex);
   _impl->settle();
   Motion &motion = _impl->motion;
-  Entry entry{std::llround(_impl->frameOf(mixTime)), std::max(0.0, quarter)};
+  Entry entry{std::llround(_impl->frameOf(mixTime)), std::max(0.0, quarter),
+              false};
   if (const int64_t first = _impl->server.mixFrame(); entry.frame < first) {
     entry.quarter +=
         static_cast<double>(first - entry.frame) * motion.perFrame();
@@ -213,6 +231,24 @@ void PhMusicalClock::stop() {
   _impl->publish();
 }
 
+void PhMusicalClock::stopAt(double mixTime) {
+  if (!std::isfinite(mixTime))
+    return;
+  {
+    std::lock_guard lock(_impl->mutex);
+    _impl->settle();
+    const int64_t frame = std::llround(_impl->frameOf(mixTime));
+    if (!_impl->motion.playing)
+      return;
+    if (frame > _impl->server.mixFrame()) {
+      _impl->next = Entry{.frame = frame, .stops = true};
+      _impl->publish();
+      return;
+    }
+  }
+  stop();
+}
+
 void PhMusicalClock::seek(double quarter) {
   if (!std::isfinite(quarter))
     return;
@@ -224,6 +260,7 @@ void PhMusicalClock::seek(double quarter) {
 
 bool PhMusicalClock::isPlaying() const {
   std::lock_guard lock(_impl->mutex);
+  _impl->settle();
   return _impl->motion.playing;
 }
 
@@ -292,6 +329,33 @@ PhMusicalClock::Place PhMusicalClock::place(double quarter) const {
   place.beat = static_cast<int>(std::fmod(whole, motion.beats)) + 1;
   place.phase = std::clamp(beats - whole, 0.0, 1.0);
   return place;
+}
+
+std::optional<double> PhMusicalClock::nextLine(const PhMusicalLength &every,
+                                               double mixTime) const {
+  std::lock_guard lock(_impl->mutex);
+  _impl->settle();
+  const Motion &motion = _impl->motion;
+  PhAudioTransport transport;
+  transport.perFrame = motion.perFrame();
+  transport.bar = motion.bar();
+  const double step = every.quarters(transport, motion.sampleRate);
+  if (!motion.playing || !(step > 0.0) || !std::isfinite(mixTime))
+    return std::nullopt;
+  const double at = std::max(motion.at(_impl->frameOf(mixTime)), motion.start);
+  // A hair past a line is on it.
+  return std::max(0.0, std::ceil(at / step - 1e-6)) * step;
+}
+
+std::optional<double> PhMusicalClock::momentOf(double quarter) const {
+  std::lock_guard lock(_impl->mutex);
+  _impl->settle();
+  const Motion &motion = _impl->motion;
+  if (!motion.playing || !std::isfinite(quarter))
+    return std::nullopt;
+  return (static_cast<double>(motion.frame) +
+          (quarter - motion.quarter) / motion.perFrame()) /
+         motion.sampleRate;
 }
 
 void PhMusicalClock::follow(double quarter, double mixTime, double tempo) {

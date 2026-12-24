@@ -7,6 +7,7 @@
 #include <PhEngine.hpp>
 #include <audio/PhAudioClip.hpp>
 #include <audio/PhAudioPlayer.hpp>
+#include <audio/PhMusicalClock.hpp>
 #include <audio/device/PhAudioServer.hpp>
 #include <audio/device/PhNullAudioBackend.hpp>
 #include <core/PhImage.hpp>
@@ -56,6 +57,20 @@ PhRef<PhAudioClipResource> rampClip(int sampleRate) {
   resource->setClip(
       std::make_shared<PhAudioClip>(std::move(pcm), 1, sampleRate));
   return PhRef<PhAudioClipResource>(resource);
+}
+
+// Three seconds of grey whose every sample of sound holds a quarter of its
+// time. Empty without ffmpeg to make it.
+std::string rampMovie(int sampleRate, const std::string &name = "ramp.mkv") {
+  const auto dir = std::filesystem::temp_directory_path() / "PhPlaybackSync";
+  std::filesystem::create_directories(dir);
+  const auto path = (dir / name).string();
+  const std::string make =
+      "ffmpeg -v error -y -f lavfi -i color=c=gray:s=64x64:r=30:d=3 "
+      "-f lavfi -i \"aevalsrc=0.25*t|0.25*t:s=" +
+      std::to_string(sampleRate) +
+      ":d=3\" -c:v mjpeg -c:a pcm_f32le -shortest \"" + path + "\"";
+  return std::system(make.c_str()) == 0 ? path : std::string();
 }
 
 } // namespace
@@ -244,6 +259,43 @@ TEST_F(PhPlaybackSyncTest, ATimelineStartsItsClipsOnOneSample) {
       ASSERT_FLOAT_EQ(value, 2.0f * rampAt(frame - start, rate))
           << "both on the same sample, at mix frame " << frame;
 
+  scene.stop();
+  scene.unload();
+}
+
+// The end of a clip on a timeline is on its sample too, whatever the frames.
+TEST_F(PhPlaybackSyncTest, ATimelineEndsItsClipsOnTheirSample) {
+  PhSceneComposite scene;
+  PhLayer *node = scene.createLayer("A");
+  auto player = std::make_shared<PhAudioPlayerLayerComponent>();
+  player->setClip(rampClip(rate));
+  player->setPlayOnStart(false);
+  node->addComponent(player);
+  PhTimeline timeline;
+  PhTimelineClip clip;
+  clip.reference = node->id();
+  clip.duration = 0.3;
+  timeline.addTrack(PhTimelineTrackKind::Audio).clips.push_back(clip);
+  timeline.setDuration(0.8);
+  auto conductor = std::make_shared<PhTimelineLayerComponent>();
+  conductor->setTimeline(timeline);
+  scene.createLayer("Timeline")->addComponent(conductor);
+  scene.load();
+  scene.start();
+  for (int i = 0; i < 40; ++i) {
+    scene.update(1.0 / 60.0);
+    for (int b = 0; b < 3; ++b)
+      pump();
+  }
+  const int64_t start = firstHeard();
+  ASSERT_GE(start, 0);
+  const int64_t end = start + std::llround(0.3 * rate);
+  for (const auto &[frame, value] : played)
+    if (frame >= start && frame < end - 1)
+      ASSERT_FLOAT_EQ(value, rampAt(frame - start, rate)) << frame - end;
+    else if (frame >= end + rate / 100)
+      ASSERT_EQ(value, 0.0f) << frame - end;
+  EXPECT_NEAR(player->transport()->position(), 0.3, 2.0 / rate);
   scene.stop();
   scene.unload();
 }
@@ -657,16 +709,9 @@ TEST_F(PhPlaybackSyncTest, OnePulseStartsAClipAndAMediaTextureTogether) {
 // where the seek said it landed. Needs ffmpeg to make the movie and a decoder
 // for it.
 TEST_F(PhPlaybackSyncTest, AMovieIsHeardFromItsMomentAtItsPosition) {
-  const auto dir = std::filesystem::temp_directory_path() / "PhPlaybackSync";
-  std::filesystem::create_directories(dir);
-  const auto path = (dir / "ramp.mkv").string();
-  // The sound is its own clock: every sample holds a quarter of its time.
-  const std::string make =
-      "ffmpeg -v error -y -f lavfi -i color=c=gray:s=64x64:r=30:d=3 "
-      "-f lavfi -i \"aevalsrc=0.25*t|0.25*t:s=" +
-      std::to_string(rate) + ":d=3\" -c:v mjpeg -c:a pcm_f32le -shortest \"" +
-      path + "\"";
-  if (std::system(make.c_str()) != 0)
+  // The sound is its own clock.
+  const std::string path = rampMovie(rate);
+  if (path.empty())
     GTEST_SKIP() << "ffmpeg is not available to make a test movie";
 
   PhMediaPlayer movie;
@@ -710,6 +755,187 @@ TEST_F(PhPlaybackSyncTest, AMovieIsHeardFromItsMomentAtItsPosition) {
               kFrom + server->mixTime() - static_cast<double>(start) / rate,
               1e-9);
   movie.close();
+}
+
+// Paused at a moment to come, a clip is heard up to that sample and stands
+// there; what is left of it is gone within a few milliseconds.
+TEST_F(PhPlaybackSyncTest, AClipIsPausedOnTheSampleItIsTold) {
+  PhAudioPlayer player;
+  player.setClip(rampClip(rate));
+  player.open();
+  EXPECT_FALSE(player.pauseAt(server->mixTime() + 1.0)) << "it does not play";
+  const int64_t start = server->mixFrame();
+  player.playAt(static_cast<double>(start) / rate, 0.25);
+  pump();
+  const int64_t until = start + 5 * kBlock + 77;
+  ASSERT_TRUE(player.pauseAt(static_cast<double>(until) / rate));
+  while (server->mixFrame() < until + rate / 50)
+    pump();
+  for (const auto &[frame, value] : played) {
+    if (frame < until)
+      ASSERT_NEAR(value, rampAt(rate / 4 + frame - start, rate), 1e-6f)
+          << "at mix frame " << frame;
+    else if (frame >= until + rate / 100)
+      ASSERT_EQ(value, 0.0f) << "at mix frame " << frame;
+  }
+  for (size_t i = 1; i < played.size(); ++i)
+    ASSERT_LT(std::abs(played[i].second - played[i - 1].second), 0.3f / 48)
+        << "no click at mix frame " << played[i].first;
+  EXPECT_EQ(player.playbackState(), PhPlaybackState::Paused);
+  EXPECT_NEAR(player.position(),
+              0.25 + static_cast<double>(until - start) / rate, 0.5 / rate);
+
+  // Told to play meanwhile, it is not paused.
+  player.play();
+  ASSERT_TRUE(player.pauseAt(server->mixTime() + 0.02));
+  player.play();
+  while (server->mixFrame() < until + rate / 10)
+    pump();
+  EXPECT_TRUE(player.isPlaying());
+}
+
+// Started again at a moment to come, it goes on until then.
+TEST_F(PhPlaybackSyncTest, AClipThatStartsAgainGoesOnUntilThen) {
+  PhAudioPlayer player;
+  player.setClip(rampClip(rate));
+  player.open();
+  const int64_t start = server->mixFrame();
+  player.playAt(static_cast<double>(start) / rate, 0.0);
+  pump();
+  const int64_t again = start + 4 * kBlock + 33;
+  player.playAt(static_cast<double>(again) / rate, 0.5);
+  while (server->mixFrame() < again + rate / 20)
+    pump();
+  for (const auto &[frame, value] : played) {
+    if (frame < again)
+      ASSERT_NEAR(value, rampAt(frame - start, rate), 1e-6f) << frame - again;
+    else if (frame >= again + rate / 100)
+      ASSERT_NEAR(value, rampAt(rate / 2 + frame - again, rate), 1e-6f)
+          << frame - again;
+  }
+}
+
+// A movie paused at a moment to come: its sound ends there, its picture and
+// its position stand there, and it goes on from there.
+TEST_F(PhPlaybackSyncTest, AMovieIsPausedAtTheMomentItIsTold) {
+  const std::string path = rampMovie(rate, "ramp.mov");
+  if (path.empty())
+    GTEST_SKIP() << "ffmpeg is not available to make a test movie";
+  PhMediaPlayer movie;
+  movie.setSourcePath(path);
+  if (!movie.open() || !movie.hasAudio())
+    GTEST_SKIP() << "no decoder for the test movie";
+  const auto waitFor = [](auto &&done) {
+    const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!done() && std::chrono::steady_clock::now() < end)
+      std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    return done();
+  };
+  movie.cue(1.0);
+  ASSERT_TRUE(waitFor([&] { return movie.isCued(); }));
+  const int64_t start = server->mixFrame() + 100;
+  movie.playAt(static_cast<double>(start) / rate, 1.0);
+  pump();
+  pump();
+  const int64_t until = start + 8 * kBlock + 51;
+  ASSERT_TRUE(movie.pauseAt(static_cast<double>(until) / rate));
+  EXPECT_TRUE(movie.isPlaying());
+  while (server->mixFrame() < until + 4 * kBlock)
+    pump();
+  const double there = 1.0 + static_cast<double>(until - start) / rate;
+  EXPECT_NEAR(movie.position(), there, 1e-6);
+  ASSERT_TRUE(waitFor(
+      [&] { return movie.playbackState() == PhPlaybackState::Paused; }));
+  EXPECT_NEAR(movie.position(), there, 1e-6);
+  int64_t last = -1;
+  for (const auto &[frame, value] : played)
+    if (value != 0.0f)
+      last = frame;
+  EXPECT_LT(last, until);
+  EXPECT_GE(last, until - 2);
+
+  played.clear();
+  movie.play();
+  pump();
+  EXPECT_NEAR(played.front().second, 0.25 * there, 0.25 * 0.002);
+  movie.close();
+}
+
+// A player with a Quantize: a pulse waits for the line of the music, and what
+// it asks for happens on the line's sample.
+TEST_F(PhPlaybackSyncTest, AGraphPlaysRestartsAndStopsOnTheBeat) {
+  PhGraphScene scene;
+  auto *player = static_cast<PhAudioPlayerNode *>(
+      scene.graph().addNode(std::make_shared<PhAudioPlayerNode>()));
+  player->setClip(rampClip(rate));
+  player->setQuantize("1/4");
+  PhMusicalClock &music = server->music();
+  music.setTempo(120.0);
+  scene.load();
+  scene.start();
+  const auto step = [&] {
+    scene.update(1.0 / 60.0);
+    for (int i = 0; i < 3; ++i)
+      pump();
+  };
+  const auto pulse = [&](const char *pin) {
+    PhGraphPort *port = player->findInput(pin);
+    port->setValue(port->revision() + 1);
+    step();
+  };
+  const auto waiting = [&] {
+    return player->findOutput("waiting")->value().toBool();
+  };
+  const auto lineAt = [&](double quarter) {
+    return std::llround(*music.momentOf(quarter) * rate);
+  };
+  const auto goTo = [&](int64_t frame) {
+    while (server->mixFrame() < frame)
+      step();
+  };
+  // Standing, there is nothing to wait for.
+  pulse("restart");
+  EXPECT_FALSE(waiting());
+  EXPECT_TRUE(player->transport()->isPlaying());
+  player->transport()->stop();
+
+  music.playAt(0.0, static_cast<double>(server->mixFrame()) / rate);
+  goTo(lineAt(0.2));
+  played.clear();
+  pulse("play");
+  EXPECT_TRUE(waiting());
+  const int64_t first = lineAt(1.0);
+  goTo(lineAt(1.3));
+  EXPECT_FALSE(waiting());
+  EXPECT_EQ(firstHeard(), first);
+
+  pulse("restart");
+  const int64_t second = lineAt(2.0);
+  goTo(lineAt(2.3));
+  pulse("stop");
+  EXPECT_TRUE(player->transport()->isPlaying());
+  const int64_t third = lineAt(3.0);
+  goTo(lineAt(3.3));
+  EXPECT_FALSE(player->transport()->isPlaying());
+  EXPECT_EQ(player->transport()->position(), 0.0);
+  for (const auto &[frame, value] : played) {
+    const auto by = frame < second ? first : second;
+    if (frame >= third + rate / 100)
+      ASSERT_EQ(value, 0.0f) << frame - third;
+    else if (frame >= first && frame < third &&
+             (frame < second || frame >= second + rate / 100))
+      ASSERT_NEAR(value, rampAt(frame - by, rate), 1e-6f) << frame - by;
+  }
+
+  // The last one asked for is the one that happens.
+  pulse("play");
+  pulse("stop");
+  goTo(lineAt(4.3));
+  EXPECT_FALSE(player->transport()->isPlaying());
+  scene.stop();
+  scene.unload();
+  music.stop();
+  music.seek(0.0);
 }
 
 // A clip still decoding when the player is told to start: the start waits for

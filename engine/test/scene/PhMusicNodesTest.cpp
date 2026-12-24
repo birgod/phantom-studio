@@ -5,6 +5,7 @@
 #include <animation/PhTimelinePlayer.hpp>
 #include <audio/PhAudioBuffer.hpp>
 #include <audio/PhAudioClip.hpp>
+#include <audio/PhBeatWait.hpp>
 #include <audio/PhMusicalClock.hpp>
 #include <audio/PhMusicalText.hpp>
 #include <audio/PhMusicalTransport.hpp>
@@ -28,6 +29,7 @@
 #include <graph/nodes/music/PhNoteBridgeNodes.hpp>
 #include <graph/nodes/music/PhNoteClipNodes.hpp>
 #include <graph/nodes/music/PhNoteEffectNodes.hpp>
+#include <graph/nodes/music/PhOnTheBeatNode.hpp>
 #include <graph/nodes/music/PhScoreFollowerNode.hpp>
 #include <graph/nodes/music/PhSequencerNodes.hpp>
 #include <graph/nodes/music/PhVoicesNode.hpp>
@@ -473,6 +475,98 @@ TEST_F(PhMusicalClockTest, ItGoesOnElsewhereWithoutAGap) {
 
 // A timeline plays the music from its beginning where a clip begins, and
 // stops it where that ends.
+TEST_F(PhMusicalClockTest, ItKnowsWhenItsLinesAre) {
+  const int rate = server.format().sampleRate;
+  const auto every = [](const char *text) {
+    return *PhMusicalLength::parse(text);
+  };
+  EXPECT_FALSE(clock.nextLine(every("1 bar"), 0.0));
+  EXPECT_FALSE(clock.momentOf(4.0));
+  clock.setTimeSignature(3, 4);
+  clock.setTempo(60.0);
+  clock.play();
+  render(rate);
+  const double now = static_cast<double>(server.mixFrame()) / rate;
+  EXPECT_DOUBLE_EQ(*clock.nextLine(every("1 bar"), now), 3.0);
+  EXPECT_DOUBLE_EQ(*clock.nextLine(every("2 bars"), now), 6.0);
+  EXPECT_DOUBLE_EQ(*clock.nextLine(every("1/4"), now), 1.0) << "it is on it";
+  EXPECT_DOUBLE_EQ(*clock.nextLine(every("1/4"), now + 0.1), 2.0);
+  EXPECT_NEAR(*clock.momentOf(3.0), now + 2.0, 1e-9);
+  clock.setTempo(120.0);
+  EXPECT_NEAR(*clock.momentOf(3.0), now + 1.0, 1e-9);
+}
+
+TEST_F(PhMusicalClockTest, ItStopsAtTheMomentItIsTold) {
+  const int rate = server.format().sampleRate;
+  clock.setTempo(60.0);
+  clock.play();
+  render(1000);
+  clock.stopAt(1700.0 / rate);
+  EXPECT_TRUE(clock.isPlaying());
+  EXPECT_TRUE(clock.transport(server.mixFrame(), 512).playing);
+  render(1024);
+  EXPECT_FALSE(clock.isPlaying());
+  EXPECT_FALSE(clock.transport(server.mixFrame(), 512).playing);
+  EXPECT_NEAR(quarter(), 1700.0 / rate, 1e-9);
+  // Played on before it comes, it goes on.
+  clock.play();
+  clock.stopAt(static_cast<double>(server.mixFrame() + 700) / rate);
+  clock.play();
+  render(2048);
+  EXPECT_TRUE(clock.isPlaying());
+}
+
+TEST_F(PhMusicalClockTest, AWaitKeepsItsLine) {
+  const int rate = server.format().sampleRate;
+  const auto now = [&] {
+    return static_cast<double>(server.mixFrame()) / rate;
+  };
+  PhBeatWait wait;
+  EXPECT_FALSE(wait.due(clock, now(), 0.0, 0.0));
+  wait.begin(*PhMusicalLength::parse("1 bar"));
+  EXPECT_EQ(wait.due(clock, now(), 0.0, 0.0), now()) << "the music stands";
+  EXPECT_FALSE(wait.isWaiting());
+
+  clock.setTempo(60.0);
+  clock.play();
+  render(rate / 2);
+  // Where the line is met, and where the music is by then.
+  const auto met = [&] {
+    for (int i = 0; i < 2000; ++i) {
+      if (const auto line = wait.due(clock, now(), 0.0, 0.0))
+        return *line;
+      render(rate / 100);
+    }
+    return -1.0;
+  };
+  wait.begin(*PhMusicalLength::parse("1 bar"));
+  ASSERT_FALSE(wait.due(clock, now(), 0.0, 0.0));
+  // Another tempo: the same line, sooner.
+  clock.setTempo(120.0);
+  const double line = now() + 3.5 / 2.0;
+  EXPECT_NEAR(met(), line, 1e-6);
+
+  // Rewound on that very line, it still is the line.
+  render(rate / 10);
+  wait.begin(*PhMusicalLength::parse("1 bar"));
+  ASSERT_FALSE(wait.due(clock, now(), 0.0, 0.0));
+  const double next = *clock.momentOf(8.0);
+  clock.playAt(0.0, next);
+  EXPECT_NEAR(met(), next, 1e-6);
+
+  // Gone on from elsewhere, the next one from there.
+  render(rate / 10);
+  wait.begin(*PhMusicalLength::parse("1 bar"));
+  ASSERT_FALSE(wait.due(clock, now(), 0.0, 0.0));
+  clock.seek(18.0);
+  EXPECT_NEAR(met(), *clock.momentOf(20.0), 1e-6);
+  render(rate / 10);
+  wait.begin(*PhMusicalLength::parse("1 bar"));
+  ASSERT_FALSE(wait.due(clock, now(), 0.0, 0.0));
+  clock.seek(3.0);
+  EXPECT_NEAR(met(), *clock.momentOf(4.0), 1e-6);
+}
+
 TEST_F(PhMusicalClockTest, ATimelineConductsIt) {
   const int rate = server.format().sampleRate;
   PhTimeline timeline;
@@ -1621,6 +1715,106 @@ TEST_F(PhMusicPlayingTest, AGraphSeesTheBeat) {
   EXPECT_FALSE(server->music().isPlaying());
   pulse(control, "rewind");
   EXPECT_NEAR(server->music().position(), 0.0, 1e-9);
+}
+
+TEST_F(PhMusicPlayingTest, APulseWaitsForTheBeat) {
+  add<PhClockControlNode>()->setTempo(120.0);
+  auto *wait = add<PhOnTheBeatNode>();
+  wait->setEvery("1/4");
+  const auto fired = [&] { return wait->findOutput("out")->revision(); };
+  run();
+  PhMusicalClock &music = server->music();
+  while (music.position() < 0.3)
+    step(rate / 100);
+  pulse(wait, "in");
+  pulse(wait, "in");
+  EXPECT_TRUE(wait->findOutput("waiting")->value().toBool());
+  while (music.position() < 0.95)
+    step(rate / 100);
+  EXPECT_EQ(fired(), 0u);
+  while (music.position() < 1.1)
+    step(rate / 100);
+  EXPECT_EQ(fired(), 1u) << "two for one line are one";
+  EXPECT_FALSE(wait->findOutput("waiting")->value().toBool());
+
+  pulse(wait, "in");
+  pulse(wait, "cancel");
+  while (music.position() < 2.3)
+    step(rate / 100);
+  EXPECT_EQ(fired(), 1u);
+  music.stop();
+  pulse(wait, "in");
+  EXPECT_EQ(fired(), 2u) << "at once while the music stands";
+}
+
+TEST_F(PhMusicPlayingTest, TheMusicIsRewoundAndStoppedOnABar) {
+  auto *control = add<PhClockControlNode>();
+  control->setTempo(240.0);
+  control->setQuantize("1 bar");
+  run();
+  PhMusicalClock &music = server->music();
+  while (music.position() < 1.0)
+    step(rate / 100);
+  pulse(control, "rewind");
+  const double line = *music.momentOf(4.0);
+  while (server->mixTime() < line + 0.1)
+    step(rate / 100);
+  EXPECT_NEAR(*music.momentOf(0.0), line, 1.0 / rate);
+  pulse(control, "stop");
+  EXPECT_TRUE(music.isPlaying());
+  while (server->mixTime() < line + 1.2)
+    step(rate / 100);
+  EXPECT_FALSE(music.isPlaying());
+  EXPECT_NEAR(music.position(), 4.0, 0.001);
+}
+
+TEST_F(PhMusicPlayingTest, AClipStartsAgainOnTheBeatWithoutAGap) {
+  auto samples = std::make_shared<std::vector<float>>(rate);
+  for (int i = 0; i < rate; ++i)
+    (*samples)[i] = static_cast<float>(i + 1) / static_cast<float>(rate);
+  auto clip = std::make_shared<PhAudioClipResource>();
+  clip->setClip(std::make_shared<PhAudioClip>(std::move(samples), 1, rate));
+  add<PhClockControlNode>()->setTempo(120.0);
+  auto *player = add<PhSignalClipPlayerNode>();
+  player->setClip(PhRef<PhAudioClipResource>(clip));
+  player->setQuantize("1/4");
+  wire(player, "out", add<PhSignalOutputNode>(), "in");
+  run();
+  PhMusicalClock &music = server->music();
+  std::vector<float> heard;
+  const int64_t begins = server->mixFrame();
+  const auto goTo = [&](double quarter) {
+    while (music.position() < quarter) {
+      const auto more = step(rate / 100);
+      heard.insert(heard.end(), more.begin(), more.end());
+    }
+  };
+  const auto lineAt = [&](double quarter) {
+    return std::llround(*music.momentOf(quarter) * rate) - begins;
+  };
+  goTo(0.3);
+  pulse(player, "restart");
+  goTo(1.3);
+  pulse(player, "restart");
+  goTo(2.3);
+  pulse(player, "pause");
+  goTo(3.3);
+  const int64_t first = lineAt(1.0);
+  const int64_t second = lineAt(2.0);
+  const int64_t third = lineAt(3.0);
+  const int64_t settles = rate / 100;
+  // To within a sample: the line may be between two.
+  const float near = 1.5f / static_cast<float>(rate);
+  for (int64_t f = 0; f < static_cast<int64_t>(heard.size()); ++f) {
+    if (f < first - 1 || f >= third + settles)
+      ASSERT_EQ(heard[f], 0.0f) << f - first;
+    else if (f >= first + settles && f < second - 1)
+      ASSERT_NEAR(heard[f], static_cast<float>(f - first + 1) / rate, near);
+    else if (f >= second + settles && f < third - 1)
+      ASSERT_NEAR(heard[f], static_cast<float>(f - second + 1) / rate, near);
+  }
+  EXPECT_EQ(player->transport()->playbackState(), PhPlaybackState::Paused);
+  EXPECT_NEAR(player->transport()->position(), 0.5, 2.0 / rate);
 }
 
 // Music somebody else plays, that a microphone hears.

@@ -47,6 +47,19 @@ void PhTransportNode::setTargetId(const std::string &id) {
   notifyPropertyChanged("targetId");
 }
 
+const std::string &PhTransportNode::quantize() const {
+  return _impl->control.quantize();
+}
+void PhTransportNode::setQuantize(const std::string &quantize) {
+  if (_impl->control.setQuantize(quantize))
+    notifyPropertyChanged("quantize");
+}
+std::string PhTransportNode::quantizeOptions() const {
+  return PhGraphTransportControl::quantizeOptions();
+}
+
+void PhTransportNode::onStart() { _impl->control.reset(); }
+
 void PhTransportNode::process() {
   const PhTransportCommands commands = _impl->control.take(*this);
   const std::string &id = _impl->targetId;
@@ -98,5 +111,12 @@ PH_REGISTRATION {
       .typeMeta(PhMeta::Category, "Scene")
       .property("targetId", &PhTransportNode::targetId,
                 &PhTransportNode::setTargetId)
-      .meta(PhMeta::Ref, "object");
+      .meta(PhMeta::Ref, "object")
+      .method("quantizeOptions", &PhTransportNode::quantizeOptions)
+      .property("quantize", &PhTransportNode::quantize,
+                &PhTransportNode::setQuantize)
+      .meta(PhMeta::OptionsMethod, "quantizeOptions")
+      .meta(PhMeta::Description,
+            "Plays, restarts, stops and pauses on the next such line of the "
+            "music, and goes on until then. Empty is at once.");
 }

@@ -66,7 +66,6 @@ public:
   // here or in another scene -- starts on the same sample. A little ahead of
   // now, for the commands to arrive first. Negative with no mixer.
   double startMoment();
-  static constexpr double kStartLead = 0.1;
 
   // Recompile and publish the signal chains if the topology changed, or the
   // buses they play to did. Called by update(); public so a test can drive it

@@ -1,6 +1,7 @@
 #include "graph/nodes/music/PhClockNodes.hpp"
 
 #include "PhEngine.hpp"
+#include "audio/PhBeatWait.hpp"
 #include "audio/PhMusicalClock.hpp"
 #include "audio/PhMusicalText.hpp"
 #include "audio/PhTapTempo.hpp"
@@ -9,6 +10,7 @@
 #include "graph/PhGraph.hpp"
 #include "graph/PhGraphMeta.hpp"
 #include "graph/PhGraphPort.hpp"
+#include "graph/PhGraphTransportControl.hpp"
 #include "reflection/PhReflection.hpp"
 
 #include <algorithm>
@@ -57,6 +59,11 @@ struct PhClockControlNode::Impl {
   uint64_t seenRewind = 0;
   uint64_t seenTap = 0;
   PhTapTempo taps;
+  std::string quantize;
+  PhBeatWait wait;
+  bool stops = false; // on the line it waits for
+  bool rewinds = false;
+  bool rewindsStopped = false; // once it has stopped there
 
   void lead() const {
     if (PhMusicalClock *clock = running ? music() : nullptr) {
@@ -117,7 +124,22 @@ void PhClockControlNode::setPlayOnStart(bool playOnStart) {
   notifyPropertyChanged("playOnStart");
 }
 
+const std::string &PhClockControlNode::quantize() const {
+  return _impl->quantize;
+}
+void PhClockControlNode::setQuantize(const std::string &quantize) {
+  if (_impl->quantize == quantize)
+    return;
+  _impl->quantize = quantize;
+  notifyPropertyChanged("quantize");
+}
+std::string PhClockControlNode::quantizeOptions() const {
+  return PhGraphTransportControl::quantizeOptions();
+}
+
 void PhClockControlNode::onStart() {
+  _impl->wait.end();
+  _impl->rewindsStopped = false;
   _impl->seenPlay = findInput("play")->revision();
   _impl->seenStop = findInput("stop")->revision();
   _impl->seenRewind = findInput("rewind")->revision();
@@ -150,16 +172,49 @@ void PhClockControlNode::process() {
     const uint64_t revision = findInput(pin)->revision();
     return std::exchange(seen, revision) != revision;
   };
-  if (pulsed("stop", _impl->seenStop))
+  const auto every = clock->isPlaying()
+                         ? PhMusicalLength::parse(_impl->quantize)
+                         : std::nullopt;
+  const bool stops = pulsed("stop", _impl->seenStop);
+  const bool rewinds = pulsed("rewind", _impl->seenRewind);
+  const bool plays = pulsed("play", _impl->seenPlay);
+  if (plays || stops || rewinds) {
+    _impl->wait.end();
+    _impl->rewindsStopped = false;
+  }
+  if (stops && !every)
     clock->stop();
   if (pulsed("tap", _impl->seenTap))
     if (const auto beats = _impl->taps.tap(tapTime()))
       setTempo(*beats * 4.0 / _impl->unit);
-  if (pulsed("rewind", _impl->seenRewind))
+  if (rewinds && !every)
     clock->seek(0.0);
-  if (pulsed("play", _impl->seenPlay)) {
+  // One stopped and played at once goes on.
+  if (every && (rewinds || (stops && !plays))) {
+    _impl->stops = stops && !plays;
+    _impl->rewinds = rewinds;
+    _impl->wait.begin(*every);
+  }
+  if (plays) {
     clock->play(graph() ? graph()->startMoment() : -1.0);
     _impl->began = true;
+  }
+  const auto *server = PhEngine::instance().findSubsystem<PhAudioServer>();
+  if (const auto line = _impl->wait.due(*clock, server->mixTime(),
+                                        PhShowClock::lead(PhBeatWait::kReach),
+                                        PhGraph::kStartLead)) {
+    if (_impl->stops) {
+      clock->stopAt(*line);
+      _impl->rewindsStopped = _impl->rewinds;
+    } else if (clock->isPlaying()) {
+      clock->playAt(0.0, *line);
+    } else {
+      clock->seek(0.0);
+    }
+  }
+  if (_impl->rewindsStopped && !clock->isPlaying()) {
+    _impl->rewindsStopped = false;
+    clock->seek(0.0);
   }
 }
 
@@ -289,7 +344,14 @@ PH_REGISTRATION {
                 &PhClockControlNode::setPlayOnStart)
       .meta(PhMeta::Description,
             "Begins from the first bar when the graph starts, and stops with "
-            "it.");
+            "it.")
+      .method("quantizeOptions", &PhClockControlNode::quantizeOptions)
+      .property("quantize", &PhClockControlNode::quantize,
+                &PhClockControlNode::setQuantize)
+      .meta(PhMeta::OptionsMethod, "quantizeOptions")
+      .meta(PhMeta::Description,
+            "Stops and rewinds on the next such line of the music. Empty is "
+            "at once.");
 
   PhType<PhClockNode>("ClockNode")
       .module("Graph")

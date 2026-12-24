@@ -20,6 +20,7 @@
 namespace {
 
 constexpr int64_t kAtOnce = INT64_MIN;
+constexpr int64_t kNever = INT64_MAX;
 
 // What the player was last told, whole: only the last of several commands of
 // one frame is seen.
@@ -28,6 +29,8 @@ struct Order {
   bool moves = false; // to `position`, rather than going on from where it is
   double position = 0.0;
   int64_t start = kAtOnce; // the frame of the mix clock it starts on
+  int64_t until = kNever;  // and the one it is paused on
+  bool keeps = false;      // everything as it is, but for `until`
 };
 
 // Between the node and whichever processor is its own just now.
@@ -38,6 +41,8 @@ private:
   std::atomic<bool> _moves{false};
   std::atomic<double> _position{0.0};
   std::atomic<int64_t> _start{kAtOnce};
+  std::atomic<int64_t> _until{kNever};
+  std::atomic<bool> _keeps{false};
 
 public:
   // What the audio thread says: the order it carried out last, and where it is.
@@ -49,7 +54,8 @@ public:
   bool isPending() const { return version() != done.load(); }
 
   Order order() const {
-    return {_playing.load(), _moves.load(), _position.load(), _start.load()};
+    return {_playing.load(), _moves.load(), _position.load(),
+            _start.load(),   _until.load(), _keeps.load()};
   }
 
   void give(const Order &order) {
@@ -58,6 +64,8 @@ public:
     _moves.store(order.moves);
     _position.store(order.position);
     _start.store(order.start);
+    _until.store(order.until);
+    _keeps.store(order.keeps);
     _version.fetch_add(1);
   }
 
@@ -87,6 +95,9 @@ private:
   bool _playing = false;
   bool _ended = false;
   int64_t _start = kAtOnce;
+  int64_t _until = kNever;
+  double _startPhase = 0.0;
+  bool _goesOn = false; // until it starts, from where it was
   // The frame of the mix clock this block begins on: the clock itself stands
   // still while the chain goes through its blocks.
   int64_t _mixFrame = INT64_MIN;
@@ -129,6 +140,38 @@ private:
                    (c - a +
                     t * (2.0f * a - 5.0f * b + 4.0f * c - d +
                          t * (3.0f * (b - c) + d - a)));
+  }
+
+  // Where a start that waits will begin; what went on until then is over.
+  void begin() {
+    if (!_goesOn)
+      return;
+    jump();
+    _phase = _startPhase;
+    _velocity = 1.0f;
+    _goesOn = false;
+  }
+
+  void obey(const Order &order) {
+    _until = order.until;
+    if (order.keeps)
+      return;
+    const bool waits = order.playing && order.start != kAtOnce;
+    const bool sounds = _playing && (_start == kAtOnce || _goesOn);
+    _goesOn = waits && order.moves && sounds;
+    _playing = order.playing;
+    _start = order.playing ? order.start : kAtOnce;
+    if (_goesOn) {
+      _startPhase = frameOf(order.position);
+      return;
+    }
+    if (order.moves || !order.playing || waits)
+      jump();
+    if (order.moves) {
+      _phase = frameOf(order.position);
+      _ended = false;
+      _velocity = 1.0f;
+    }
   }
 
   void jump() {
@@ -178,12 +221,16 @@ public:
     _playing = from->_playing;
     _ended = from->_ended;
     _start = from->_start;
+    _until = from->_until;
+    _goesOn = from->_goesOn;
     _mixFrame = from->_mixFrame;
     _into = from->_into;
     _velocity = from->_velocity;
     _volume.takeOver(from->_volume);
-    if (_clip && from->_clip)
+    if (_clip && from->_clip) {
       _phase = frameOf(from->_phase / from->_clip->sampleRate());
+      _startPhase = frameOf(from->_startPhase / from->_clip->sampleRate());
+    }
     if (from->_last.size() == _last.size()) {
       _last.swap(from->_last);
       _offset.swap(from->_offset);
@@ -211,17 +258,8 @@ public:
     }
 
     Order order;
-    if (_desk->take(_seen, order)) {
-      if (order.moves || !order.playing || order.start != kAtOnce)
-        jump();
-      if (order.moves) {
-        _phase = frameOf(order.position);
-        _ended = false;
-        _velocity = 1.0f;
-      }
-      _playing = order.playing;
-      _start = order.playing ? order.start : kAtOnce;
-    }
+    if (_desk->take(_seen, order))
+      obey(order);
 
     const int64_t length = _clip->frameCount();
     const double ratio = static_cast<double>(_clip->sampleRate()) / _sampleRate;
@@ -267,14 +305,27 @@ public:
           _playing = true;
           _ended = false;
           _start = kAtOnce;
+          _until = kNever;
+          _goesOn = false;
           _velocity = notes[note].value;
         }
+      if (begins + f >= _until) {
+        _until = kNever;
+        // One that waits to start again still does.
+        if (_start != kAtOnce) {
+          begin();
+        } else if (_playing) {
+          jump();
+          _playing = false;
+        }
+      }
       if (_start != kAtOnce && begins + f >= _start) {
+        begin();
         // Told too late, it starts where it would have been by now.
         _phase += static_cast<double>(begins + f - _start) * rate;
         _start = kAtOnce;
       }
-      const bool sounds = place || (_playing && _start == kAtOnce);
+      bool sounds = place || (_playing && (_start == kAtOnce || _goesOn));
       const auto volume = static_cast<float>(_volume.next());
 
       double phase = _phase;
@@ -292,6 +343,10 @@ public:
           phase = std::fmod(phase - static_cast<double>(first), span);
           phase += static_cast<double>(phase < 0.0 ? end : first);
           _looped = true;
+        } else if (!loop && _goesOn) {
+          begin();
+          phase = _phase;
+          sounds = false;
         } else if (!loop) {
           jump();
           _playing = false;
@@ -346,9 +401,13 @@ private:
   PhSignalClipPlayerNode &_node;
   // The orders since the audio thread last looked are one.
   Order pending() const {
-    if (desk->isPending())
-      return desk->order();
     Order order;
+    if (desk->isPending()) {
+      order = desk->order();
+      order.until = kNever;
+      order.keeps = false;
+      return order;
+    }
     order.playing = desk->state.load() == PhPlaybackState::Playing;
     return order;
   }
@@ -386,6 +445,21 @@ public:
     desk->give(
         {true, true, std::max(0.0, position),
          server ? std::llround(mixTime * server->sampleRate()) : kAtOnce});
+  }
+  bool pauseAt(double mixTime) override {
+    auto *server = PhEngine::instance().findSubsystem<PhAudioServer>();
+    if (!server || !isPlaying())
+      return false;
+    Order order;
+    if (desk->isPending()) {
+      order = desk->order();
+    } else {
+      order.playing = true;
+      order.keeps = true;
+    }
+    order.until = std::llround(mixTime * server->sampleRate());
+    desk->give(order);
+    return true;
   }
 
   PhPlaybackState playbackState() const override {
@@ -470,9 +544,21 @@ void PhSignalClipPlayerNode::setPlayOnStart(bool playOnStart) {
   notifyPropertyChanged("playOnStart");
 }
 
+const std::string &PhSignalClipPlayerNode::quantize() const {
+  return _impl->control.quantize();
+}
+void PhSignalClipPlayerNode::setQuantize(const std::string &quantize) {
+  if (_impl->control.setQuantize(quantize))
+    notifyPropertyChanged("quantize");
+}
+std::string PhSignalClipPlayerNode::quantizeOptions() const {
+  return PhGraphTransportControl::quantizeOptions();
+}
+
 PhTransport *PhSignalClipPlayerNode::transport() { return &_impl->transport; }
 
 void PhSignalClipPlayerNode::onStart() {
+  _impl->control.reset();
   _impl->transport.stop();
   if (_impl->playOnStart) {
     _impl->transport.seek(_impl->transport.beginning());
@@ -571,5 +657,12 @@ PH_REGISTRATION {
       .meta(PhMeta::Step, 0.01)
       .property("playOnStart", &PhSignalClipPlayerNode::playOnStart,
                 &PhSignalClipPlayerNode::setPlayOnStart)
-      .meta(PhMeta::Description, "Whether it plays as the graph starts.");
+      .meta(PhMeta::Description, "Whether it plays as the graph starts.")
+      .method("quantizeOptions", &PhSignalClipPlayerNode::quantizeOptions)
+      .property("quantize", &PhSignalClipPlayerNode::quantize,
+                &PhSignalClipPlayerNode::setQuantize)
+      .meta(PhMeta::OptionsMethod, "quantizeOptions")
+      .meta(PhMeta::Description,
+            "Plays, restarts, stops and pauses on the next such line of the "
+            "music, and goes on until then. Empty is at once.");
 }

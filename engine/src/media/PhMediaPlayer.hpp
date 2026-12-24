@@ -109,6 +109,8 @@ public:
   // Anchors the picture and the sound to the mix clock: both follow it from
   // then on, rather than the movie's own sound or the wall.
   void playAt(double mixTime, double position) override;
+  // The picture stands there as well, on the last one before that moment.
+  bool pauseAt(double mixTime) override;
   // Once playAt() has anchored it.
   void nudge(double seconds) override;
 
