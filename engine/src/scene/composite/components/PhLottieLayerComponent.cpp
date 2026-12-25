@@ -29,7 +29,8 @@ struct PhLottieLayerComponent::Impl {
   // What is played of it, held so that another is told from it.
   std::shared_ptr<const PhLottieResource::File> file;
   PhLottiePlayback playback;
-  std::string clip, marker;
+  std::string clip, theme, marker;
+  PhArchive themed; // what the theme makes of the file
   // Its values are never changed in place: whoever read them holds the same.
   PhVariant values{std::make_shared<Members>()};
   bool valuesAreNew = false; // to the animation
@@ -44,6 +45,10 @@ struct PhLottieLayerComponent::Impl {
   };
   std::optional<Drawn> drawn; // what the picture shows
 
+  void applyTheme() {
+    themed = file ? file->themed(theme) : PhArchive();
+    valuesAreNew = true;
+  }
   // The one to be played, as far as it is there yet.
   std::shared_ptr<const PhLottieResource::File> chosen() const {
     return animation ? animation->file(clip) : nullptr;
@@ -63,7 +68,7 @@ void PhLottieLayerComponent::setAnimation(PhRef<PhLottieResource> animation) {
   _impl->animation = std::move(animation);
   notifyPropertyChanged("animation");
   // What there is to set comes from the file.
-  for (const char *property : {"parameters", "hasClips"})
+  for (const char *property : {"parameters", "hasClips", "hasThemes"})
     notifyPropertyChanged(property);
 }
 
@@ -73,7 +78,8 @@ void PhLottieLayerComponent::setClip(const std::string &clip) {
     return;
   _impl->clip = clip;
   _impl->playback.restart();
-  for (const char *property : {"clip", "parameters", "duration", "position"})
+  for (const char *property :
+       {"clip", "parameters", "duration", "position", "hasThemes"})
     notifyPropertyChanged(property);
 }
 std::string PhLottieLayerComponent::clipOptions() const {
@@ -85,6 +91,34 @@ std::string PhLottieLayerComponent::clipOptions() const {
 }
 bool PhLottieLayerComponent::hasClips() const {
   return _impl->animation && !_impl->animation->animations().empty();
+}
+
+const std::string &PhLottieLayerComponent::theme() const {
+  return _impl->theme;
+}
+void PhLottieLayerComponent::setTheme(const std::string &theme) {
+  if (_impl->theme == theme)
+    return;
+  _impl->theme = theme;
+  _impl->applyTheme();
+  for (const char *property : {"theme", "parameters"})
+    notifyPropertyChanged(property);
+}
+std::string PhLottieLayerComponent::themeOptions() const {
+  const auto file = _impl->chosen();
+  const auto meant = file ? file->theme({}) : nullptr;
+  std::string options =
+      meant ? "\tDefault (" + meant->name + ")" : std::string("\tNone");
+  if (meant)
+    options += std::string("\n") + PhLottieResource::File::kNoTheme + "\tNone";
+  if (file)
+    for (const auto &each : file->themes())
+      options += "\n" + each->id + "\t" + each->name;
+  return options;
+}
+bool PhLottieLayerComponent::hasThemes() const {
+  const auto file = _impl->chosen();
+  return file && (!file->themes().empty() || file->theme({}));
 }
 
 const PhVariant &PhLottieLayerComponent::values() const {
@@ -109,7 +143,7 @@ void PhLottieLayerComponent::setValue(const std::string &name,
 
 PhVariant PhLottieLayerComponent::parameters() const {
   if (const auto file = _impl->chosen())
-    return file->parameters();
+    return file->parameters(_impl->theme);
   return PhVariant(std::make_shared<std::vector<PhVariant>>());
 }
 
@@ -242,14 +276,15 @@ void PhLottieLayerComponent::onUpdateContent() {
     _impl->file = std::move(file);
     _impl->playback.setAnimation(_impl->file ? _impl->file->open() : nullptr);
     applyMarker();
-    _impl->valuesAreNew = true;
+    _impl->applyTheme();
     _impl->drawn.reset();
     if (!_impl->file)
       _impl->picture.clear();
     // As long as nobody has chosen another.
     if (auto *node = layer(); node && _impl->file)
       node->setSizeIfUnauthored(_impl->file->size());
-    for (const char *property : {"parameters", "duration", "hasClips"})
+    for (const char *property :
+         {"parameters", "duration", "hasClips", "hasThemes"})
       notifyPropertyChanged(property);
   }
   const auto *node = layer();
@@ -271,7 +306,7 @@ void PhLottieLayerComponent::renderOffscreen2d(PhGpuCommandBuffer &cb) {
   if (!layer() || !lottie)
     return;
   if (std::exchange(_impl->valuesAreNew, false) &&
-      lottie->setValues(*_impl->values.getAs<Members>()))
+      lottie->setValues(*_impl->values.getAs<Members>(), _impl->themed))
     _impl->drawn.reset();
   const Impl::Drawn now{_impl->playback.frame(),
                         PhLayerVectorPicture::pixelsOf(*layer())};
@@ -353,6 +388,18 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisible, false)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "Whether the file has more than one.")
+      .method("themeOptions", &Lottie::themeOptions)
+      .property("theme", &Lottie::theme, &Lottie::setTheme)
+      .meta(PhMeta::OptionsMethod, "themeOptions")
+      .meta(PhMeta::EditorVisibleWhen, "hasThemes")
+      .meta(PhMeta::Description,
+            "Which of the file's themes it is shown in, by its id there; empty "
+            "is the one it is meant to have, and \"(none)\" is without any. "
+            "What Values has goes before it.")
+      .readOnlyProperty("hasThemes", &Lottie::hasThemes)
+      .meta(PhMeta::EditorVisible, false)
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::Description, "Whether the file has any.")
       .method("markerOptions", &Lottie::markerOptions)
       .property("marker", &Lottie::marker, &Lottie::setMarker)
       .meta(PhMeta::OptionsMethod, "markerOptions")
@@ -366,8 +413,8 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "What the file leaves open (its slots), an object by the names it "
             "gives them: a number, a list of them for a point or a colour (as "
-            "seen on screen, 0 to 1), or a text. One left out is the file's "
-            "own.")
+            "seen on screen, 0 to 1), or a text. One left out is the "
+            "theme's, or the file's own.")
       .readOnlyProperty("parameters", &Lottie::parameters)
       .meta(PhMeta::EditorVisible, false)
       .meta(PhMeta::Transient)

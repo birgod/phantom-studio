@@ -1103,7 +1103,8 @@ set_target_properties(PhSvgLayerRenderTest PROPERTIES
 )
 ph_gtest_discover_tests(PhSvgLayerRenderTest PROPERTIES ${PH_GPU_TEST})
 add_executable(PhLottieLayerRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhLottieLayerRenderTest.cpp)
-target_link_libraries(PhLottieLayerRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+# miniz writes the archives.
+target_link_libraries(PhLottieLayerRenderTest PRIVATE PhEngine miniz::miniz GTest::gtest GTest::gtest_main)
 set_target_properties(PhLottieLayerRenderTest PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
     RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"

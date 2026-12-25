@@ -734,8 +734,18 @@ private:
         given != _how.values.end() && given->second.isValid() &&
         !given->second.isNull() && !given->second.isString())
       return PhArchive::object({{"k", PhArchive::fromVariant(given->second)}});
+    if (const PhArchive &themed = _how.theme[name]["p"]; themed.isObject())
+      return themed;
     const PhArchive &own = _file["slots"][name]["p"];
     return own.isObject() ? own : property;
+  }
+  // The same of a gradient, whose slot has the number of its stops too.
+  PhArchive gradientOr(const PhArchive &gradient) {
+    for (const PhArchive *named : {&gradient, &gradient["k"]})
+      if ((*named)["sid"].isString())
+        if (PhArchive other = openOr(*named); other["k"].isObject())
+          return other;
+    return gradient;
   }
   const Value *keep(Value value) {
     return &_values.emplace_back(std::move(value));
@@ -2219,9 +2229,10 @@ private:
       made.fill = item["t"].asInt(1) == 2 ? Fill::Radial : Fill::Linear;
       made.start = value(item["s"], 2);
       made.end = value(item["e"], 2);
+      const PhArchive gradient = gradientOr(item["g"]);
       made.stopCount =
-          static_cast<size_t>(std::max<int64_t>(item["g"]["p"].asInt(), 0));
-      made.stops = value(item["g"]["k"], 0);
+          static_cast<size_t>(std::max<int64_t>(gradient["p"].asInt(), 0));
+      made.stops = value(gradient["k"], 0);
       if (made.stops->count() < 4)
         made.stops = keep(Value(Numbers{0.0, 1.0, 1.0, 1.0}));
       if (const Value *away = value(item["h"], 1);

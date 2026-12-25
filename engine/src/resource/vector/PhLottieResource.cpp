@@ -1,5 +1,6 @@
 #include "resource/vector/PhLottieResource.hpp"
 
+#include "animation/PhLottieContents.hpp"
 #include "asset/PhAssetMeta.hpp"
 #include "core/PhLog.hpp"
 #include "core/PhObjectMeta.hpp"
@@ -42,22 +43,44 @@ PhVariant parametersOf(const std::vector<PhLottie::Slot> &slots) {
 }
 } // namespace
 
-PhLottieResource::File::File(PhLottieFile::Animation animation,
-                             std::string folder,
-                             std::shared_ptr<const PhLottie::Packed> packed)
-    : _name(std::move(animation.name)), _json(std::move(animation.json)),
-      _folder(std::move(folder)), _packed(std::move(packed)),
-      _parameters(parametersOf({})) {
+PhLottieResource::File::File(PhLottieFile &file, size_t animation)
+    : _folder(file.folder), _packed(file.packed) {
+  PhLottieFile::Animation &from = file.animations[animation];
+  _name = std::move(from.name);
+  _json = std::move(from.json);
+  _themes = std::move(from.themes);
+  _theme = file.theme(from.theme);
   auto read = std::make_shared<PhLottie>();
-  if (!read->load(_json, _folder, _packed))
+  const bool isOne = read->load(_json, _folder, _packed);
+  _contents = read->contents();
+  if (!isOne)
     return;
   _size = {read->width(), read->height()};
   _duration = read->duration();
   _frameRate = read->frameRate();
   _missing = read->missingPictures();
   _markers = read->markers();
-  _parameters = parametersOf(read->openValues());
   _first = std::move(read);
+}
+
+std::shared_ptr<const PhLottieFile::Theme>
+PhLottieResource::File::theme(const std::string &name) const {
+  if (name == kNoTheme)
+    return nullptr;
+  if (!name.empty())
+    for (const auto &each : _themes)
+      if (each->id == name)
+        return each;
+  return _theme;
+}
+
+PhArchive PhLottieResource::File::themed(const std::string &name) const {
+  const auto one = theme(name);
+  return one ? _contents->themed(one->rules, _name) : PhArchive();
+}
+
+PhVariant PhLottieResource::File::parameters(const std::string &theme) const {
+  return parametersOf(_contents->openValues(themed(theme)));
 }
 
 PhLottieResource::File::~File() = default;
@@ -102,6 +125,14 @@ PhLottieResource::file(const std::string &name) const {
       if (each->name() == name)
         return each;
   return files->all[files->first];
+}
+
+std::vector<std::string> PhLottieResource::themes() const {
+  std::vector<std::string> ids;
+  if (const auto first = file())
+    for (const auto &theme : first->themes())
+      ids.push_back(theme->id);
+  return ids;
 }
 
 std::vector<std::string> PhLottieResource::animations() const {
@@ -187,21 +218,21 @@ void PhLottieResource::onLoad() {
     PhLottieFile found = PhLottieFile::read(file.readAll(), path);
     for (size_t i = 0; i < found.animations.size(); ++i) {
       const std::string theme = found.animations[i].theme;
-      auto each = std::make_shared<const File>(std::move(found.animations[i]),
-                                               found.folder, found.packed);
+      auto each = std::make_shared<const File>(found, i);
       if (!each->isValid()) {
         less = std::format("{} in it is no animation.", each->name());
         continue;
       }
       if (i == found.first)
         read->first = read->all.size();
-      if (less.empty() && !theme.empty())
-        less = std::format("The theme {} is not applied: Values can be set "
-                           "where it is shown.",
-                           theme);
+      if (less.empty() && !theme.empty() && !found.theme(theme))
+        less = std::format("The theme {} is not in the file.", theme);
       read->bytes += each->bytes();
       read->all.push_back(std::move(each));
     }
+    for (const auto &theme : found.themes)
+      if (less.empty())
+        less = theme->leftOut;
     if (found.packed)
       for (const auto &[name, bytes] : *found.packed)
         read->bytes += bytes.size();
@@ -244,7 +275,7 @@ void PhLottieResource::onLoad() {
   markDirty();
   incrementVersion();
   for (const char *property :
-       {"size", "duration", "frameRate", "markers", "animations"})
+       {"size", "duration", "frameRate", "markers", "animations", "themes"})
     notifyPropertyChanged(property);
 }
 
@@ -318,6 +349,11 @@ PH_REGISTRATION {
             "The names of the animations in a file (.lottie) that has more "
             "than one: a Lottie's Clip is one of them. Size, Duration and the "
             "others are of the one it shows first.")
+      .readOnlyProperty("themes", &PhLottieResource::themes)
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::Description,
+            "The ids of the themes in a file (.lottie) that has some: a "
+            "Lottie's Theme is one of them.")
       .readOnlyProperty("status", &PhLottieResource::status)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description,

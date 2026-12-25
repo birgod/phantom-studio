@@ -27,6 +27,9 @@ class PhLottieResource;
  * Of a file with several animations (a .lottie), `clip` is the one that is
  * played.
  *
+ * A `theme` of the file gives it other colours, or whatever else the file
+ * leaves open.
+ *
  * What its file leaves open (colours, texts, numbers) is set by `values`, and
  * one of the parts it names is all that is played with `marker`.
  */
@@ -50,6 +53,14 @@ public:
   void setClip(const std::string &clip);
   std::string clipOptions() const;
   bool hasClips() const; // to choose from
+
+  // One of the file's themes, by its id. The one it is meant to be shown with
+  // if it is empty, or an id the file does not have; its own look, without any,
+  // if it is PhLottieResource::File::kNoTheme. `values` go before a theme's.
+  const std::string &theme() const;
+  void setTheme(const std::string &theme);
+  std::string themeOptions() const;
+  bool hasThemes() const;
 
   // By the names the file gives them: a number, a list of them for a point or
   // a colour, or a text. One left out has the file's own, and one the file no

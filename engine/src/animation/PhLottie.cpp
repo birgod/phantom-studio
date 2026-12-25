@@ -525,12 +525,16 @@ struct PhLottie::Impl {
   std::map<std::string, ImagePtr, std::less<>> files;
   std::string folder;
   std::shared_ptr<const Packed> packed;
-  PhLottieContents contents;
+  std::shared_ptr<const PhLottieContents> contents = nothing();
   std::string given; // the values set, as ThorVG was told
   uint32_t slot = 0; // what it calls them
   float width = 0.0f, height = 0.0f;
   uint32_t abandoned = 0;
 
+  static std::shared_ptr<const PhLottieContents> nothing() {
+    static const auto none = std::make_shared<const PhLottieContents>();
+    return none;
+  }
   static void start() {
     static std::once_flag once;
     std::call_once(once, [] {
@@ -545,7 +549,7 @@ struct PhLottie::Impl {
     files.clear();
     folder.clear();
     packed.reset();
-    contents = {};
+    contents = nothing();
     given.clear();
     slot = 0;
     width = height = 0.0f;
@@ -665,46 +669,51 @@ bool PhLottie::load(std::string_view json, const std::string &folder,
     all.close();
     return false;
   }
-  all.contents =
-      PhLottieContents(json, frameRate(), duration(),
-                       [&](const std::string &name, Slot::Kind &kind) {
-                         switch (all.animation->slotType(name.c_str())) {
-                         case 2:
-                           kind = Slot::Kind::Number;
-                           return true;
-                         case 3:
-                         case 4:
-                           kind = Slot::Kind::Point;
-                           return true;
-                         case 6:
-                           kind = Slot::Kind::Color;
-                           return true;
-                         case 7:
-                           kind = Slot::Kind::Percent;
-                           return true;
-                         case 9:
-                           kind = Slot::Kind::Text;
-                           return true;
-                         default:
-                           return false;
-                         }
-                       });
+  all.contents = std::make_shared<const PhLottieContents>(
+      json, frameRate(), duration(), [&](const std::string &name) {
+        using Use = PhLottieContents::Use;
+        // tvg::LottieProperty::Type
+        switch (all.animation->slotType(name.c_str())) {
+        case 2:
+          return Use::Number;
+        case 3:
+        case 4:
+          return Use::Point;
+        case 6:
+          return Use::Color;
+        case 7:
+          return Use::Percent;
+        case 8:
+          return Use::Gradient;
+        case 9:
+          return Use::Text;
+        case 10:
+          return Use::Picture;
+        default:
+          return Use::None;
+        }
+      });
   return true;
 }
 
+std::shared_ptr<const PhLottieContents> PhLottie::contents() const {
+  return _impl->contents;
+}
+
 const std::vector<PhLottie::Slot> &PhLottie::openValues() const {
-  return _impl->contents.openValues();
+  return _impl->contents->openValues();
 }
 
 const std::vector<PhLottie::Marker> &PhLottie::markers() const {
-  return _impl->contents.markers();
+  return _impl->contents->markers();
 }
 
-bool PhLottie::setValues(const std::map<std::string, PhVariant> &values) {
+bool PhLottie::setValues(const std::map<std::string, PhVariant> &values,
+                         const PhArchive &theme) {
   Impl &all = *_impl;
-  if (!isLoaded() || openValues().empty())
+  if (!isLoaded())
     return false;
-  std::string json = all.contents.slotJson(values);
+  std::string json = all.contents->slotJson(values, theme);
   if (json == all.given)
     return false;
   // The file's own first: a value left out now is one of them again.
@@ -724,8 +733,14 @@ bool PhLottie::open(const std::string &path) {
   if (!file.open(PhFile::ReadOnly))
     return false;
   const PhLottieFile read = PhLottieFile::read(file.readAll(), path);
-  return !read.animations.empty() &&
-         load(read.animations[read.first].json, read.folder, read.packed);
+  if (read.animations.empty())
+    return false;
+  const PhLottieFile::Animation &first = read.animations[read.first];
+  if (!load(first.json, read.folder, read.packed))
+    return false;
+  if (const auto theme = read.theme(first.theme))
+    setValues({}, _impl->contents->themed(theme->rules, first.name));
+  return true;
 }
 
 bool PhLottie::isOne(std::string_view json) {

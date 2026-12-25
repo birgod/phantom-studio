@@ -9,9 +9,11 @@
 #include "scene/composite/PhSceneComposite.hpp"
 #include "scene/composite/components/PhLottieLayerComponent.hpp"
 #include "scene/composite/components/PhRendererLayerComponent.hpp"
+#include "scene/composite/components/PhShapeLayerComponent.hpp"
 
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <memory>
 #include <string>
 #include <utility>
@@ -312,6 +314,185 @@ TEST_F(PhLottieFileTest, TheOneThatIsChosenBecomesShapes) {
     while (box->childCount() == 1)
       box = box->getChild(0);
     EXPECT_EQ(box->name(), name) << clip;
+    convert.undo();
+  }
+}
+
+namespace {
+
+// A box whose colour and roundness are open, and a text that is.
+std::string open() {
+  return R"({"v":"5.9.0","fr":30,"ip":0,"op":60,"w":100,"h":100,"fonts":{)"
+         R"("list":[{"fName":"F-1","fFamily":"First","fStyle":"Regular"},)"
+         R"({"fName":"F-2","fFamily":"Second","fStyle":"Regular"}]},)"
+         R"("layers":[{"ty":5,"nm":"t","ip":0,"op":60,"st":0,"sr":1,"ks":{},)"
+         R"("t":{"d":{"sid":"title","k":[{"t":0,"s":{"s":20,"f":"F-1","t":)"
+         R"("own","j":0,"tr":0,"lh":24,"fc":[0,0,0]}}]},"p":{},"m":{"g":1},)"
+         R"("a":[]}},{"ty":4,"nm":"box","ip":0,"op":60,"st":0,"sr":1,)"
+         R"("ks":{},"shapes":[{"ty":"gr","it":[{"ty":"rc","p":{"a":0,)"
+         R"("k":[50,50]},"s":{"a":0,"k":[60,40]},"r":{"a":0,"k":3,)"
+         R"("sid":"round"}},{"ty":"fl","c":{"a":0,"k":[1,0,0],"sid":)"
+         R"("paint"},"o":{"a":0,"k":100}},{"ty":"tr"}]}]}]})";
+}
+const std::string kGreen =
+    R"({"rules":[{"id":"paint","type":"Color","value":[0,1,0]},)"
+    R"({"id":"round","type":"Scalar","keyframes":[{"frame":30,"value":9},)"
+    R"({"frame":0,"value":5}]},{"id":"title","type":"Text","value":{)"
+    R"("text":"two\nlines","fontName":"Second","lineHeight":1.5,)"
+    R"("justify":"Center"}}]})";
+
+std::string themedFile(const std::string &animation,
+                       const std::string &themes = R"({"id":"green",)"
+                                                   R"("name":"All green"},)"
+                                                   R"({"id":"blue"})") {
+  return zipOf(
+      {{"manifest.json", R"({"version":"2","animations":[{"id":"a")" +
+                             animation + R"(}],"themes":[)" + themes + "]}"},
+       {"a/a.json", open()},
+       {"t/green.json", kGreen},
+       {"t/blue.json",
+        R"({"rules":[{"id":"paint","type":"Color","value":[0,0,1,1]}]})"}});
+}
+
+PhVariant defaultOf(const PhVariant &parameters, const std::string &name) {
+  using Members = std::map<std::string, PhVariant>;
+  for (const PhVariant &each : *parameters.getAs<std::vector<PhVariant>>())
+    if (const auto members = each.getAs<Members>();
+        members->at("name").toString() == name)
+      return members->at("default");
+  return {};
+}
+std::vector<double> numbersOf(const PhVariant &value) {
+  std::vector<double> numbers;
+  for (const PhVariant &each : *value.getAs<std::vector<PhVariant>>())
+    numbers.push_back(each.toDouble());
+  return numbers;
+}
+
+} // namespace
+
+TEST_F(PhLottieFileTest, AnAnimationHasTheThemesThatAreForIt) {
+  const auto idsOf = [](const PhLottieFile &file) {
+    std::string ids;
+    for (const auto &theme : file.animations.at(0).themes)
+      ids += theme->id + "=" + theme->name + " ";
+    return ids + "(" + file.animations[0].theme + ")";
+  };
+  const auto read = [&](const std::string &animation) {
+    return idsOf(PhLottieFile::read(themedFile(animation), "a.lottie"));
+  };
+  EXPECT_EQ(read(""), "green=All green blue=blue ()");
+  EXPECT_EQ(read(R"(,"themes":["blue","none"],"initialTheme":"green")"),
+            "blue=blue (green)");
+  EXPECT_EQ(idsOf(PhLottieFile::read(
+                themedFile("", R"({"id":"blue"},{"id":"blue"},{"id":"gone"},)"
+                               R"(3,{"id":"../t/green"})"),
+                "a.lottie")),
+            "blue=blue ()");
+}
+
+TEST_F(PhLottieFileTest, AThemeIsChosenInTheLayer) {
+  PhLottieLayerComponent lottie;
+  lottie.setAnimation(PhRef<PhLottieResource>(resourceOf(two())));
+  EXPECT_FALSE(lottie.hasThemes());
+  const auto resource = resourceOf(themedFile(""));
+  EXPECT_EQ(resource->status().severity, PhSeverity::Ok);
+  EXPECT_EQ(resource->themes(), (std::vector<std::string>{"green", "blue"}));
+  lottie.setAnimation(PhRef<PhLottieResource>(resource));
+  EXPECT_TRUE(lottie.hasThemes());
+  EXPECT_EQ(lottie.themeOptions(), "\tNone\ngreen\tAll green\nblue\tblue");
+
+  // What it leaves open is then the theme's, as long as nobody sets it.
+  using Numbers = std::vector<double>;
+  const auto paint = [&] {
+    return numbersOf(defaultOf(lottie.parameters(), "paint"));
+  };
+  EXPECT_EQ(paint(), (Numbers{1.0, 0.0, 0.0, 1.0}));
+  EXPECT_EQ(defaultOf(lottie.parameters(), "title").toString(), "own");
+  lottie.setTheme("green");
+  EXPECT_EQ(paint(), (Numbers{0.0, 1.0, 0.0, 1.0}));
+  EXPECT_EQ(defaultOf(lottie.parameters(), "round").toDouble(), 5.0);
+  EXPECT_EQ(defaultOf(lottie.parameters(), "title").toString(), "two\nlines");
+  lottie.setTheme("blue");
+  EXPECT_EQ(paint(), (Numbers{0.0, 0.0, 1.0, 1.0}));
+  EXPECT_EQ(defaultOf(lottie.parameters(), "title").toString(), "own");
+  lottie.setTheme("gone");
+  EXPECT_EQ(paint(), (Numbers{1.0, 0.0, 0.0, 1.0}));
+
+  // One that it is meant to have can be taken off.
+  lottie.setAnimation(PhRef<PhLottieResource>(
+      resourceOf(themedFile(R"(,"initialTheme":"green")"))));
+  lottie.setTheme("");
+  EXPECT_EQ(lottie.themeOptions(),
+            "\tDefault (All green)\n(none)\tNone\ngreen\tAll "
+            "green\nblue\tblue");
+  EXPECT_EQ(paint(), (Numbers{0.0, 1.0, 0.0, 1.0}));
+  lottie.setTheme(PhLottieResource::File::kNoTheme);
+  EXPECT_EQ(paint(), (Numbers{1.0, 0.0, 0.0, 1.0}));
+}
+
+TEST_F(PhLottieFileTest, RulesOfAThemeAreOfTheFileThen) {
+  const auto file = resourceOf(themedFile(""))->file();
+  EXPECT_TRUE(file->themed("").isNull());
+  const PhArchive green = file->themed("green");
+  // By their frames.
+  EXPECT_EQ(green["round"].toJson(),
+            R"({"p":{"a":1,"k":[{"t":0,"s":[5.0]},{"t":30,"s":[9.0]}]}})");
+  const PhArchive &title = green["title"]["p"]["k"][size_t{0}]["s"];
+  EXPECT_EQ(title.value("t", ""), "two\rlines");
+  EXPECT_EQ(title.value("f", ""), "F-2");
+  EXPECT_EQ(title.value("lh", 0.0), 30.0);
+  EXPECT_EQ(title.value("j", -1), 2);
+  EXPECT_EQ(title.value("s", 0.0), 20.0) << "what it does not say stays";
+}
+
+TEST_F(PhLottieFileTest, WhatIsNoRuleForItIsLeftOut) {
+  const auto themed = [&](const std::string &rules) {
+    const auto resource = resourceOf(
+        zipOf({{"manifest.json",
+                R"({"animations":[{"id":"a"}],"themes":[{"id":"t"}]})"},
+               {"a/a.json", open()},
+               {"t/t.json", rules}}));
+    return resource->file()->themed("t").toJson();
+  };
+  for (const char *rules :
+       {"no json", "[]", R"({"rules":3})", R"({"rules":[1,null,{}]})",
+        R"({"rules":[{"id":"nobody","type":"Color","value":[0,1,0]}]})",
+        R"({"rules":[{"id":"paint","type":"Scalar","value":1}]})",
+        R"({"rules":[{"id":"paint","type":"Color","value":[0,1]}]})",
+        R"({"rules":[{"id":"paint","type":"Color","value":"red"}]})",
+        R"({"rules":[{"id":"paint","type":"Color","keyframes":[{}]}]})",
+        R"({"rules":[{"id":"paint","type":"Color","expression":"1"}]})",
+        R"({"rules":[{"id":"title","type":"Text","value":"text"}]})",
+        R"({"rules":[{"id":"paint","type":"Color","value":[0,1,0],)"
+        R"("animations":["b"]}]})"})
+    EXPECT_EQ(themed(rules), "{}") << rules;
+  // Within what there is, and the later one of two.
+  EXPECT_EQ(themed(R"({"rules":[{"id":"paint","type":"Color","value":)"
+                   R"([0,0,0]},{"id":"paint","type":"Color","value":)"
+                   R"([-1,0.5,7],"animations":["a"]}]})"),
+            R"({"paint":{"p":{"a":0,"k":[0.0,0.5,1.0]}}})");
+}
+
+TEST_F(PhLottieFileTest, AThemeIsInTheShapesItBecomes) {
+  PhSceneComposite scene;
+  PhLayer *layer = scene.rootLayer()->createChild("Lottie");
+  layer->setSize({100.0f, 100.0f});
+  auto lottie = std::make_shared<PhLottieLayerComponent>();
+  layer->addComponent(lottie);
+  layer->addComponent(std::make_shared<PhRendererLayerComponent>());
+  lottie->setAnimation(PhRef<PhLottieResource>(resourceOf(themedFile(""))));
+  for (const auto &[theme, color] :
+       {std::pair{"", PhColor(1.0f, 0.0f, 0.0f, 1.0f)},
+        std::pair{"blue", PhColor(0.0f, 0.0f, 1.0f, 1.0f)}}) {
+    lottie->setTheme(theme);
+    PhConvertToShapesCommand convert(layer);
+    ASSERT_EQ(convert.whyNot(), "");
+    convert.execute();
+    ASSERT_GE(layer->childCount(), 1u);
+    const auto *box = layer->getChild(0)->getComponent<PhShapeLayerComponent>();
+    ASSERT_TRUE(box);
+    EXPECT_EQ(box->fillColor(), color) << theme;
     convert.undo();
   }
 }

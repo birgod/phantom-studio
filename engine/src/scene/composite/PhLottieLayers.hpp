@@ -6,6 +6,7 @@
 #include "reflection/PhApi.hpp"
 #include "reflection/PhVariant.hpp"
 #include "scene/composite/PhShapeLayers.hpp"
+#include "serialization/PhArchive.hpp"
 
 #include <map>
 #include <string>
@@ -35,6 +36,7 @@ struct How {
   std::string folder;
   // In place of the file's own (PhLottie::setValues).
   std::map<std::string, PhVariant> values;
+  PhArchive theme;
   // The moment the layers are left at, in seconds.
   double at = 0.0;
 };

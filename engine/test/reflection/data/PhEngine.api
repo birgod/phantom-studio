@@ -4050,6 +4050,7 @@ type Resource.LottieResource : Resource
   property size: Vector2f [readonly] [transient]
   property sourcePath: string
   property status: Diagnostic [readonly] [transient]
+  property themes: List<string> [readonly] [transient]
 type Resource.LtcReaderResource : ProcessorResource
   constructor()
   property detectRate: bool
@@ -7308,10 +7309,12 @@ type SceneComposite.LottieLayerComponent : LayerComponent
   method seek(seconds: double) -> void
   method setValue(name: string, value: Variant) -> void
   method stop() -> void
+  method themeOptions() -> string
   property animation: Ref<LottieResource>
   property clip: string
   property duration: double [s] [readonly] [transient]
   property hasClips: bool [readonly] [transient]
+  property hasThemes: bool [readonly] [transient]
   property loop: bool
   property marker: string
   property parameters: Variant [readonly] [transient]
@@ -7319,6 +7322,7 @@ type SceneComposite.LottieLayerComponent : LayerComponent
   property playbackRate: double
   property playing: bool [transient]
   property position: double [s] [transient]
+  property theme: string
   property values: Variant
 type SceneComposite.MatrixLayerComponent : ControlLayerComponent
   constructor()

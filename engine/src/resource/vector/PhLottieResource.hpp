@@ -28,8 +28,8 @@ public:
   // An animation of the file as it was read.
   class PH_API File {
   public:
-    File(PhLottieFile::Animation animation, std::string folder,
-         std::shared_ptr<const PhLottie::Packed> packed);
+    // One of the animations of `file`, which it takes out of it.
+    File(PhLottieFile &file, size_t animation);
     ~File();
     // As an archive lists it. Empty for that of a .json.
     const std::string &name() const { return _name; }
@@ -39,9 +39,20 @@ public:
     float frameRate() const { return _frameRate; }
     const std::vector<std::string> &missing() const { return _missing; }
     const std::vector<PhLottie::Marker> &markers() const { return _markers; }
+    // Those it can be shown with. A theme is named by its id below; an empty
+    // name, or one it does not have, is the one it is meant to have, and
+    // kNoTheme is its own look.
+    using Themes = std::vector<std::shared_ptr<const PhLottieFile::Theme>>;
+    const Themes &themes() const { return _themes; }
+    static constexpr const char *kNoTheme = "(none)";
+    // Null for its own look.
+    std::shared_ptr<const PhLottieFile::Theme>
+    theme(const std::string &name) const;
+    // What that makes of it, for PhLottie::setValues.
+    PhArchive themed(const std::string &name) const;
     // The values it leaves open, as a widget lists them (PhMeta::Widget
-    // "parameters").
-    const PhVariant &parameters() const { return _parameters; }
+    // "parameters"), with those of the theme as its own.
+    PhVariant parameters(const std::string &theme = {}) const;
     size_t bytes() const { return _json.size(); }
     const std::string &json() const { return _json; }
     // Where it is, with its pictures and fonts. Empty if it came in an archive.
@@ -58,7 +69,9 @@ public:
     float _frameRate = 0.0f;
     std::vector<std::string> _missing;
     std::vector<PhLottie::Marker> _markers;
-    PhVariant _parameters;
+    std::shared_ptr<const PhLottieFile::Theme> _theme; // it is meant to have
+    Themes _themes;
+    std::shared_ptr<const PhLottieContents> _contents;
     mutable std::mutex _mutex;
     mutable std::shared_ptr<PhLottie> _first;
   };
@@ -68,6 +81,8 @@ public:
   std::shared_ptr<const File> file(const std::string &name = {}) const;
   // Their names, where the file has more than one.
   std::vector<std::string> animations() const;
+  // The ids of the themes of the one to be shown first.
+  std::vector<std::string> themes() const;
 
   // Whether the file at `path` is such a one (PhMeta::ClaimsFile).
   static bool claimsFile(const std::string &path);

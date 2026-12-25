@@ -2,6 +2,7 @@
 
 #include "animation/PhLottie.hpp"
 #include "reflection/PhApi.hpp"
+#include "serialization/PhArchive.hpp"
 
 #include <cstddef>
 #include <memory>
@@ -16,19 +17,29 @@
  * 2): a zip archive of them with their pictures and fonts, and a manifest that
  * lists them. Which of the two it is, its first bytes say and not its name.
  *
- * The themes of an archive (other values for what an animation leaves open)
- * are not applied, and its state machines (what a click does) not run.
+ * The state machines of an archive (what a click does) are left out.
  */
 struct PH_API PhLottieFile {
+  // Other values for what the animations leave open: other colours, mostly.
+  struct PH_API Theme {
+    std::string id;
+    std::string name;    // for a person to read
+    PhArchive rules;     // as the file has it (PhLottieContents::themed)
+    std::string leftOut; // what of it is, as a sentence; mostly nothing
+  };
   struct Animation {
     std::string name; // empty in a .json
     // Fonts that came in an archive are in it.
     std::string json;
-    std::string theme; // the one it is meant to be shown with; mostly none
+    std::string theme; // the id of the one it is meant to be shown with
+    std::vector<std::shared_ptr<const Theme>> themes; // that are for it
   };
   // In the order of the file. None if it is no such file.
   std::vector<Animation> animations;
   size_t first = 0; // the one to show if nobody chooses
+  std::vector<std::shared_ptr<const Theme>> themes;
+  // The one of that id, or null.
+  std::shared_ptr<const Theme> theme(const std::string &id) const;
   // Where the pictures and fonts of a .json are; none are looked for beside an
   // archive.
   std::string folder;

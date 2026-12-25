@@ -1,11 +1,18 @@
 #include "animation/PhLottieFile.hpp"
 
+#include "codec/PhCodecs.hpp"
 #include "core/PhBase64.hpp"
+#include "core/PhImage.hpp"
 #include "core/PhLog.hpp"
+#include "math/PhVector.hpp"
 #include "os/PhZipFile.hpp"
 #include "serialization/PhArchive.hpp"
 
 #include <algorithm>
+#include <format>
+#include <map>
+#include <optional>
+#include <set>
 #include <utility>
 
 namespace {
@@ -19,6 +26,8 @@ constexpr size_t kMostManifest = 4 << 20;
 // Written into the animations, once for each time one of them names it.
 constexpr size_t kMostFonts = 32 << 20;
 constexpr size_t kMostAnimations = 256;
+constexpr size_t kMostThemes = 256;
+constexpr size_t kMostRules = 4 << 20; // bytes of all of them
 constexpr std::string_view kManifest = "manifest.json";
 
 bool isZip(std::string_view bytes) { return bytes.starts_with("PK\x03\x04"); }
@@ -33,6 +42,10 @@ bool isAnimation(std::string_view path) {
 }
 bool isPicture(std::string_view path) { return isIn(path, "i/", "images/"); }
 bool isFont(std::string_view path) { return isIn(path, "f/", "fonts/"); }
+
+bool isTheme(std::string_view path) {
+  return isIn(path, "t/", "themes/") && path.ends_with(".json");
+}
 
 PhArchive manifestOf(std::string_view archive) {
   const auto files = phUnzip(
@@ -76,6 +89,99 @@ void bringFonts(std::string &json, const Files &fonts, size_t &most) {
     json = file.toJson();
 }
 
+// How large a picture is that a theme puts in place of another.
+PhVector2f sizeOf(const std::string &source, const Files &pictures) {
+  PhImage image;
+  std::optional<std::string> inside;
+  const std::string *bytes = nullptr;
+  if (source.starts_with("data:")) {
+    const size_t at = source.find("base64,");
+    if (at != std::string::npos)
+      inside = phBase64Decode(std::string_view(source).substr(at + 7));
+    bytes = inside ? &*inside : nullptr;
+  } else {
+    bytes = PhLottie::find(pictures, source);
+  }
+  if (!bytes ||
+      !PhDecodeImage(reinterpret_cast<const uint8_t *>(bytes->data()),
+                     bytes->size(), image,
+                     source.substr(std::min(source.rfind('.'), source.size()))))
+    return {0.0f, 0.0f};
+  return {static_cast<float>(image.width()),
+          static_cast<float>(image.height())};
+}
+
+// Says how large its pictures are where it does not, and what is left out.
+void complete(PhLottieFile::Theme &theme, const Files &pictures) {
+  if (!theme.rules.isObject() || !theme.rules["rules"].isArray())
+    return;
+  std::map<std::string, PhVector2f> sizes;
+  for (PhArchive &rule : theme.rules["rules"].elements()) {
+    if (!rule.isObject())
+      continue;
+    if (rule.has("expression"))
+      theme.leftOut =
+          std::format("An expression of the theme {} is left out.", theme.name);
+    if (rule.value("type", "") != "Image" || !rule["value"].isObject())
+      continue;
+    PhArchive &value = rule["value"];
+    const std::string source = value.value("src", "");
+    if (source.starts_with("http:") || source.starts_with("https:")) {
+      theme.leftOut = std::format(
+          "A picture of the theme {} is left out: it is not in the file.",
+          theme.name);
+      continue;
+    }
+    if (value["width"].isNumber() && value["height"].isNumber())
+      continue;
+    const auto [at, isNew] = sizes.try_emplace(source);
+    if (isNew)
+      at->second = sizeOf(source, pictures);
+    if (!(at->second.x() > 0.0f)) {
+      theme.leftOut =
+          std::format("The picture {} of the theme {} is not there.",
+                      source.substr(0, 80), theme.name);
+      continue;
+    }
+    if (!value["width"].isNumber())
+      value["width"] = PhArchive(static_cast<double>(at->second.x()));
+    if (!value["height"].isNumber())
+      value["height"] = PhArchive(static_cast<double>(at->second.y()));
+  }
+}
+
+// In the order of the manifest.
+std::vector<std::shared_ptr<const PhLottieFile::Theme>>
+themesOf(const PhArchive &manifest, const Files &rules, const Files &pictures) {
+  std::vector<std::shared_ptr<const PhLottieFile::Theme>> themes;
+  std::set<std::string> known;
+  size_t most = kMostRules;
+  if (!manifest["themes"].isArray())
+    return themes;
+  for (const PhArchive &listed : manifest["themes"].elements()) {
+    auto theme = std::make_shared<PhLottieFile::Theme>();
+    theme->id = listed.value("id", "");
+    auto at = rules.find("t/" + theme->id + ".json");
+    if (at == rules.end())
+      at = rules.find("themes/" + theme->id + ".json");
+    if (at == rules.end() || at->second.size() > most ||
+        themes.size() == kMostThemes || !known.insert(theme->id).second)
+      continue;
+    most -= at->second.size();
+    theme->name = listed.value("name", "");
+    // On a line of its own among others.
+    std::ranges::replace_if(
+        theme->name, [](char c) { return static_cast<unsigned char>(c) < 32; },
+        ' ');
+    if (theme->name.empty())
+      theme->name = theme->id;
+    theme->rules = PhArchive::fromJson(at->second);
+    complete(*theme, pictures);
+    themes.push_back(std::move(theme));
+  }
+  return themes;
+}
+
 } // namespace
 
 PhLottieFile PhLottieFile::read(std::string bytes, const std::string &path) {
@@ -83,7 +189,7 @@ PhLottieFile PhLottieFile::read(std::string bytes, const std::string &path) {
   if (!isZip(bytes)) {
     const auto slash = path.find_last_of("/\\");
     file.folder = slash == std::string::npos ? "." : path.substr(0, slash);
-    file.animations.push_back({{}, std::move(bytes), {}});
+    file.animations.push_back({{}, std::move(bytes), {}, {}});
     return file;
   }
   const PhArchive manifest = manifestOf(bytes);
@@ -92,19 +198,24 @@ PhLottieFile PhLottieFile::read(std::string bytes, const std::string &path) {
   auto files = phUnzip(
       bytes,
       [](std::string_view name) {
-        return isAnimation(name) || isPicture(name) || isFont(name);
+        return isAnimation(name) || isPicture(name) || isFont(name) ||
+               isTheme(name);
       },
       kMostUnpacked);
   if (!files)
     return file;
 
-  Files fonts, pictures;
+  Files fonts, pictures, rules;
   for (auto at = files->begin(); at != files->end();) {
     const auto next = std::next(at);
     if (!isAnimation(at->first))
-      (isFont(at->first) ? fonts : pictures).insert(files->extract(at));
+      (isFont(at->first)    ? fonts
+       : isTheme(at->first) ? rules
+                            : pictures)
+          .insert(files->extract(at));
     at = next;
   }
+  file.themes = themesOf(manifest, rules, pictures);
   file.packed = std::make_shared<const Files>(std::move(pictures));
 
   // Version 2 says it in the one way, version 1 in the other.
@@ -123,11 +234,28 @@ PhLottieFile PhLottieFile::read(std::string bytes, const std::string &path) {
     if (name == first)
       file.first = file.animations.size();
     bringFonts(at->second, fonts, mostFonts);
-    file.animations.push_back(
-        {name, std::move(at->second), listed.value("initialTheme", "")});
+    Animation animation{
+        name, std::move(at->second), listed.value("initialTheme", ""), {}};
+    // Those it lists, or all if it lists none.
+    if (const PhArchive &own = listed["themes"]; !own.empty()) {
+      for (const PhArchive &id : own.elements())
+        if (auto theme = file.theme(id.asString()))
+          animation.themes.push_back(std::move(theme));
+    } else {
+      animation.themes = file.themes;
+    }
+    file.animations.push_back(std::move(animation));
     files->erase(at); // and one listed twice is there once
   }
   return file;
+}
+
+std::shared_ptr<const PhLottieFile::Theme>
+PhLottieFile::theme(const std::string &id) const {
+  for (const auto &each : themes)
+    if (each->id == id)
+      return each;
+  return nullptr;
 }
 
 bool PhLottieFile::isOne(std::string_view bytes) {

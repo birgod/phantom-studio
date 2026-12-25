@@ -1,6 +1,7 @@
 #include <PhEngine.hpp>
 #include <asset/PhAsset.hpp>
 #include <asset/preview/PhLottiePreviewProvider.hpp>
+#include <codec/PhCodecs.hpp>
 #include <core/PhColor.hpp>
 #include <core/PhImage.hpp>
 #include <gpu/PhGpuCommandBuffer.hpp>
@@ -19,9 +20,11 @@
 #include <fstream>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
+#include <miniz.h>
 
 // A Lottie animation in a layer, by the pixels of the canvas it is on.
 namespace {
@@ -103,7 +106,7 @@ protected:
   }
 
   std::shared_ptr<PhLottieResource> read(const std::string &json) {
-    std::ofstream(file) << json;
+    std::ofstream(file, std::ios::binary) << json;
     auto animation = std::make_shared<PhLottieResource>();
     animation->loadSource(file.string());
     animation->load();
@@ -379,4 +382,108 @@ TEST_F(PhLottieLayerRender, PlaysOnePartOfIt) {
   EXPECT_TRUE(lottie->isPlaying());
   lottie->setMarker("not there");
   EXPECT_DOUBLE_EQ(lottie->duration(), 2.0);
+}
+
+namespace {
+
+std::string
+zipOf(const std::vector<std::pair<std::string, std::string>> &files) {
+  mz_zip_archive zip{};
+  mz_zip_writer_init_heap(&zip, 0, 0);
+  for (const auto &[name, bytes] : files)
+    mz_zip_writer_add_mem(&zip, name.c_str(), bytes.data(), bytes.size(),
+                          MZ_BEST_COMPRESSION);
+  void *made = nullptr;
+  size_t size = 0;
+  mz_zip_writer_finalize_heap_archive(&zip, &made, &size);
+  std::string out(static_cast<const char *>(made), size);
+  mz_free(made);
+  mz_zip_writer_end(&zip);
+  return out;
+}
+std::string picture(const PhColor &color) {
+  PhByteArray png;
+  EXPECT_TRUE(PhEncodeImage(*PhImage::createSolid(8, 8, color), "png", png));
+  return {reinterpret_cast<const char *>(png.data()), png.size()};
+}
+
+} // namespace
+
+TEST_F(PhLottieLayerRender, AThemeGivesItOtherColours) {
+  show(zipOf(
+      {{"manifest.json", R"({"version":"2","animations":[{"id":"a"}],)"
+                         R"("themes":[{"id":"green"},{"id":"moving"}]})"},
+       {"a/a.json", kOpen},
+       {"t/green.json",
+        R"({"rules":[{"id":"fill","type":"Color","value":[0,1,0]},)"
+        R"({"id":"cover","type":"Color","value":[1,1,0]}]})"},
+       {"t/moving.json",
+        R"({"rules":[{"id":"fill","type":"Color","keyframes":[)"
+        R"({"frame":0,"value":[0,0,0]},{"frame":60,"value":[1,1,1]}]}]})"}}));
+  layer->setSize({kSize, kSize});
+  draw();
+  expectColour(150, 10, 1.0f, 0.0f, 0.0f);
+  lottie->setTheme("green");
+  draw();
+  expectColour(150, 10, 0.0f, 1.0f, 0.0f);
+  expectColour(10, 10, 1.0f, 1.0f, 0.0f);
+  // What is set of itself goes before it, and it is there again after that.
+  lottie->setValue("fill", colour(0.0, 0.0, 1.0));
+  draw();
+  expectColour(150, 10, 0.0f, 0.0f, 1.0f);
+  expectColour(10, 10, 1.0f, 1.0f, 0.0f);
+  lottie->setValue("fill", {});
+  draw();
+  expectColour(150, 10, 0.0f, 1.0f, 0.0f);
+  // Another one leaves nothing of it behind.
+  lottie->setTheme("moving");
+  lottie->seek(1.0);
+  draw();
+  expectColour(150, 10, 0.5f, 0.5f, 0.5f);
+  expectColour(10, 10, 0.0f, 0.0f, 1.0f);
+  lottie->setTheme("");
+  draw();
+  expectColour(150, 10, 1.0f, 0.0f, 0.0f);
+}
+
+// A gradient of another number of stops, and a picture of another size.
+TEST_F(PhLottieLayerRender, AThemeHasGradientsAndPictures) {
+  const std::string animation =
+      R"({"v":"5.9.0","fr":30,"ip":0,"op":60,"w":100,"h":100,"assets":[)"
+      R"({"id":"p","w":8,"h":8,"u":"i/","p":"red.png","e":0,"sid":"logo"}],)"
+      R"("layers":[{"ty":2,"refId":"p","nm":"p","ip":0,"op":60,"st":0,"sr":1,)"
+      R"("ks":{}},{"ty":4,"nm":"a","ip":0,"op":60,"st":0,"sr":1,"ks":{},)"
+      R"("shapes":[{"ty":"gr","it":[{"ty":"rc","p":{"a":0,"k":[50,75]},)"
+      R"("s":{"a":0,"k":[100,50]},"r":{"a":0,"k":0}},{"ty":"gf","t":1,)"
+      R"("o":{"a":0,"k":100},"s":{"a":0,"k":[0,0]},"e":{"a":0,"k":[100,0]},)"
+      R"("g":{"p":2,"k":{"a":0,"k":[0,1,0,0,1,1,0,0]},"sid":"sky"}},)"
+      R"({"ty":"tr"}]}]}]})";
+  show(
+      zipOf({{"manifest.json", R"({"version":"2","animations":[{"id":"a"}],)"
+                               R"("themes":[{"id":"t"}]})"},
+             {"a/a.json", animation},
+             {"i/red.png", picture(PhColor(1.0f, 0.0f, 0.0f, 1.0f))},
+             {"i/blue.png", picture(PhColor(0.0f, 0.0f, 1.0f, 1.0f))},
+             {"t/t.json",
+              R"({"rules":[{"id":"sky","type":"Gradient","value":[)"
+              R"({"offset":0,"color":[0,1,0]},{"offset":0.5,"color":[0,0,1]},)"
+              R"({"offset":1,"color":[0,1,0,0]}]},{"id":"logo","type":"Image",)"
+              R"("value":{"src":"blue.png","width":16,"height":16}}]})"}}));
+  layer->setSize({kSize, kSize});
+  draw();
+  expectColour(8, 8, 1.0f, 0.0f, 0.0f);
+  expectColour(24, 24, 0.0f, 0.0f, 0.0f);
+  expectColour(100, 150, 1.0f, 0.0f, 0.0f);
+  lottie->setTheme("t");
+  draw();
+  expectColour(8, 8, 0.0f, 0.0f, 1.0f);
+  expectColour(24, 24, 0.0f, 0.0f, 1.0f);
+  expectColour(1, 150, 0.0f, 1.0f, 0.0f);
+  expectColour(100, 150, 0.0f, 0.0f, 1.0f);
+  expectColour(198, 150, 0.0f, 0.0f, 0.0f);
+  lottie->setTheme("");
+  draw();
+  expectColour(8, 8, 1.0f, 0.0f, 0.0f);
+  expectColour(24, 24, 0.0f, 0.0f, 0.0f);
+  expectColour(198, 150, 1.0f, 0.0f, 0.0f);
 }

@@ -3,6 +3,7 @@
 #include "reflection/PhApi.hpp"
 #include "reflection/PhVariant.hpp"
 #include "render/PhVectorCanvas2d.hpp"
+#include "serialization/PhArchive.hpp"
 
 #include <cstdint>
 #include <functional>
@@ -11,6 +12,8 @@
 #include <string>
 #include <string_view>
 #include <vector>
+
+class PhLottieContents;
 
 /**
  * @brief An animation in a Lottie file, as After Effects and others export them
@@ -43,7 +46,7 @@ public:
   bool load(std::string_view json, const std::string &folder = {},
             std::shared_ptr<const Packed> packed = {});
   // The same from a file (PhLottieFile), of several in it the first to be
-  // shown; project:// paths work.
+  // shown, with the theme it is meant to have; project:// paths work.
   bool open(const std::string &path);
   bool isLoaded() const;
 
@@ -73,7 +76,9 @@ public:
   // Shows these in place of the file's own, by the slots' names. One left out
   // is the file's own again, moving as it does there; one of a name or a kind
   // it does not have is left alone. True if anything is another than before.
-  bool setValues(const std::map<std::string, PhVariant> &values);
+  // With a `theme` (PhLottieContents::themed) its values are the file's own.
+  bool setValues(const std::map<std::string, PhVariant> &values,
+                 const PhArchive &theme = {});
 
   // A part of it that has a name, in seconds from its start. One that is only
   // a moment in the file goes on until the next one.
@@ -83,6 +88,9 @@ public:
     double duration = 0.0;
   };
   const std::vector<Marker> &markers() const; // by their starts
+
+  // What the two above are read from, for the engine: it outlives this.
+  std::shared_ptr<const PhLottieContents> contents() const;
 
   // Draws what is seen at `frame` over what is on the canvas; one before its
   // start or after its end is the first or the last. `transform` leads from

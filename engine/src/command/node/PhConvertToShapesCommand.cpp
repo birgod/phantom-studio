@@ -109,6 +109,7 @@ PhConvertToShapesCommand::sourceOf(const PhLayer &layer) {
     if (const auto values =
             lottie->values().getAs<std::map<std::string, PhVariant>>())
       how.values = *values;
+    how.theme = file->themed(lottie->theme());
     how.at = momentOf(*lottie, *file);
     how.folder = file->folder();
     source.made = PhLottieLayers::make(file->json(), how);
