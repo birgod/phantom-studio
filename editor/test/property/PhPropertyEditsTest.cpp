@@ -190,6 +190,8 @@ class PhTickingComponent3d : public PhComponent3d {
 public:
   int64_t ticks() const { return _ticks; }
   void onUpdate(double) override { ++_ticks; }
+  double position() const { return static_cast<double>(_ticks); }
+  void setPosition(double at) { _ticks = static_cast<int64_t>(at); }
 
 private:
   std::atomic<int64_t> _ticks{0};
@@ -842,6 +844,9 @@ TEST_F(PhPropertyEditsTest, WhatAComponentTellsIsFollowedWhileTheScenePlays) {
     QObject::connect(&before, &PhPropertyModel::nodeChanged,
                      [&] { ++rebuilt; });
     EXPECT_TRUE(goesUp(before));
+    // So is what can be set too but is not kept, as where a player is.
+    EXPECT_GT(before.liveRows()["0:position"].toMap()["value"].toDouble(), 0.0);
+    EXPECT_FALSE(before.liveRows().contains("0:kept"));
     EXPECT_EQ(rebuilt, 0);
 
     PhPropertyModel after;
@@ -1696,7 +1701,12 @@ PH_REGISTRATION {
       .module("Scene3d")
       .constructor<>()
       .base<PhComponent3d>()
-      .readOnlyProperty("ticks", &PhTickingComponent3d::ticks);
+      .readOnlyProperty("ticks", &PhTickingComponent3d::ticks)
+      .property("position", &PhTickingComponent3d::position,
+                &PhTickingComponent3d::setPosition)
+      .meta(PhMeta::Transient)
+      .property("kept", &PhTickingComponent3d::position,
+                &PhTickingComponent3d::setPosition);
   PhType<ModelRowsNode>("ModelRowsTestNode")
       .module("SceneGraph")
       .constructor<>()

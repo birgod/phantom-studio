@@ -703,7 +703,8 @@ void PhPropertyModel::refreshLiveRows() {
     const QString prefix = card.value("index").toString() + ':';
     for (const QVariant &row : card.value("properties").toList())
       if (const QVariantMap fields = row.toMap();
-          fields.value("readonly").toBool() || fields.contains("expressions"))
+          fields.value("readonly").toBool() || fields.contains("moves") ||
+          fields.contains("expressions"))
         show(prefix + fields.value("name").toString(), fields);
   }
   // A transform an expression moves.
@@ -5158,6 +5159,12 @@ QVariantList phReflectedPropertiesFor(const PhSceneObjectDirectoryEntry &entry,
     pm["typeName"] =
         val.isValid() ? phVariantTypeName(val) : phDeclaredTypeName(prop);
     pm["value"] = phVariantToQVariant(val);
+    // What is not kept changes by itself: where a player is. Their fields leave
+    // what is being typed alone, which that of a text does not.
+    if (prop->meta(PhMeta::Transient) &&
+        (pm["typeName"] == "float" || pm["typeName"] == "double" ||
+         pm["typeName"] == "int" || pm["typeName"] == "bool"))
+      pm["moves"] = true;
 
     // Dropdown choices the runtime resolved for us (PhMeta::OptionsMethod). The
     // live object is not reachable from here, so the directory carries them. An

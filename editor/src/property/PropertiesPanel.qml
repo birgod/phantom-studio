@@ -1003,7 +1003,8 @@ Rectangle {
                         model: modelData.properties ?? []
                         delegate: PropertyField {
                             enabled: compDelegate.editable
-                            prop: (modelData.readonly === true || modelData.expressions !== undefined
+                            prop: (modelData.readonly === true || modelData.moves === true
+                                   || modelData.expressions !== undefined
                                    ? propertyModel.liveRows[compDelegate.compIndex + ":" + modelData.name]
                                    : undefined) ?? modelData
                             labelColumn: root.labels

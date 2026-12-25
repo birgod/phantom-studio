@@ -68,9 +68,10 @@ class PH_EDITOR_API PhPropertyModel : public QObject {
       QVariantList absentComponents READ absentComponents NOTIFY nodeChanged)
   // The scene the node is in plays (sceneRunning is of an inspected scene).
   Q_PROPERTY(bool scenePlaying READ scenePlaying NOTIFY scenePlayingChanged)
-  // The components' rows that only tell something, as they are now while the
-  // scene plays, by "<component index>:<row name>". Apart from `components`,
-  // which would make every row again, and the one being typed in with them.
+  // The components' rows that only tell something, or change by themselves (a
+  // player's position), as they are now while the scene plays, by "<component
+  // index>:<row name>". Apart from `components`, which would make every row
+  // again, and the one being typed in with them.
   Q_PROPERTY(QVariantMap liveRows READ liveRows NOTIFY liveRowsChanged)
 
   Q_PROPERTY(bool hasResource READ hasResource NOTIFY resourceChanged)
