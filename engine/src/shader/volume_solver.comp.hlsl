@@ -47,6 +47,16 @@ float4 nearestHalf(float4 value)
     return asfloat((asuint(value) + 0x1000) & ~0x1fffu);
 }
 
+// Where to read a map of `cells` at `place`, counted in them from its corner. A
+// sampler goes by 256ths of a cell: to the nearest on most GPUs, but Windows'
+// software one takes the one below, and with each step all goes a little the
+// same way. So it is given one of them, and a quarter more to be sure of it.
+float3 readAt(float3 place, float3 cells)
+{
+    const float3 step = floor((place - 0.5) * 256.0 + 0.5) + 0.25;
+    return (step / 256.0 + 0.5) / cells;
+}
+
 // From the box's middle, in metres.
 float3 metresAt(float3 place)
 {
@@ -139,7 +149,7 @@ float partIn(Texture3D<float4> map, SamplerState mapSampler, float3 place, int p
     }
     // Not to the texels past the last cell, which mean nothing to this part.
     place = clamp(place, low, float3(flowCells) - low);
-    return map.SampleLevel(mapSampler, (place + texel) / float3(flowCells + 1), 0)[part];
+    return map.SampleLevel(mapSampler, readAt(place + texel, float3(flowCells + 1)), 0)[part];
 }
 
 float flowPart(float3 place, int part)
@@ -160,7 +170,8 @@ float heatAt(float3 place)
 #ifndef PH_VOLUME_FLOW_AHEAD
 float4 smokeAt(float3 place)
 {
-    return smokeMap.SampleLevel(smokeSampler, place / float3(flowCells), 0);
+    return smokeMap.SampleLevel(
+        smokeSampler, readAt(place * float(ratio), float3(flowCells * ratio)), 0);
 }
 #endif
 
@@ -350,7 +361,7 @@ void main(uint3 cell : SV_DispatchThreadID)
 
 float4 spinAt(float3 place)
 {
-    return spinMap.SampleLevel(spinSampler, place / float3(flowCells), 0);
+    return spinMap.SampleLevel(spinSampler, readAt(place, float3(flowCells)), 0);
 }
 
 // Round where it turns the most, the way it does (Fedkiw, Stam and Jensen,
