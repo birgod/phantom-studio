@@ -517,8 +517,7 @@ public:
       : _all(all), _device(device), _commands(commands), _picture(picture),
         _corners(corners), _images(images), _target(target), _samples(samples),
         _over(over), _pipes(all.pipelines[{target.format(), samples}]),
-        _blurPipes(all.pipelines[kBlurKey]),
-        _parts(picture.passCount()) {}
+        _blurPipes(all.pipelines[kBlurKey]), _parts(picture.passCount()) {}
   ~Drawing() {
     for (Part &part : _parts)
       if (part.on)
@@ -679,8 +678,7 @@ private:
   bool fill(const Canvas::Pass &pass, Part &part, bool last) {
     PhGpuTexture *into = &_target;
     if (!last) {
-      part.on =
-          takeFor(part.box.width(), part.box.height(), _target.format());
+      part.on = takeFor(part.box.width(), part.box.height(), _target.format());
       if (!part.on)
         return false;
       into = part.on->texture.get();
