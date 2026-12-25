@@ -428,23 +428,25 @@ void PhPointCode::build() {
         impl->wanted = false;
       }
       impl->buildNow();
+      // Before it is said to be over: who waited for that and then goes a frame
+      // on has been told.
+      PhEngine::instance().post([weak] {
+        const auto built = weak.lock();
+        if (!built)
+          return;
+        std::vector<std::function<void()>> told;
+        {
+          std::lock_guard lock(built->mutex);
+          told = built->told;
+        }
+        for (const auto &tell : told)
+          tell();
+      });
       std::lock_guard lock(impl->mutex);
       again = impl->wanted;
       impl->running = again;
     }
     impl->built.notify_all();
-    PhEngine::instance().post([weak] {
-      const auto built = weak.lock();
-      if (!built)
-        return;
-      std::vector<std::function<void()>> told;
-      {
-        std::lock_guard lock(built->mutex);
-        told = built->told;
-      }
-      for (const auto &tell : told)
-        tell();
-    });
   };
   if (auto *resources = PhEngine::instance().findSubsystem<PhResourceServer>())
     resources->runInBackground(std::move(work));
