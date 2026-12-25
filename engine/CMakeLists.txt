@@ -153,6 +153,12 @@ ph_compile_shaders(PhEngineShaders
         "shape2d_sdf_gradient.frag|shape2d_gradient.frag.hlsl|PH_SHAPE_FADE"
         "vector_layer.frag|vector_layer.frag.hlsl|"
         "vector_blend.frag|vector_layer.frag.hlsl|PH_VECTOR_BLEND"
+        "volume_clear.comp|volume_solver.comp.hlsl|PH_VOLUME_CLEAR"
+        "volume_flow.comp|volume_solver.comp.hlsl|PH_VOLUME_FLOW"
+        "volume_gain.comp|volume_solver.comp.hlsl|PH_VOLUME_GAIN"
+        "volume_pressure.comp|volume_solver.comp.hlsl|PH_VOLUME_PRESSURE"
+        "volume_project.comp|volume_solver.comp.hlsl|PH_VOLUME_PROJECT"
+        "volume_smoke.comp|volume_solver.comp.hlsl|PH_VOLUME_SMOKE"
         "ycocg_resolve.frag|ycocg_resolve.frag.hlsl|"
         "ycocg_resolve_alpha.frag|ycocg_resolve.frag.hlsl|PH_YCOCG_ALPHA"
 )

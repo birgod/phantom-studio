@@ -1,0 +1,509 @@
+#include <PhEngine.hpp>
+#include <gpu/PhGpuCommandBuffer.hpp>
+#include <gpu/PhGpuDevice.hpp>
+#include <gpu/PhGpuServer.hpp>
+#include <gpu/PhGpuTexture.hpp>
+#include <render/PhVolumeSolver.hpp>
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <numbers>
+#include <vector>
+
+#include <Eigen/Geometry>
+#include <gtest/gtest.h>
+
+namespace {
+
+using Settings = PhVolumeSolver::Settings;
+using Source = PhVolumeSolver::Source;
+using Cell = PhVolumeSolver::Cell;
+
+// 32 cells of smoke and 16 of the flow each way, in a box of 2 metres. Nothing
+// is lost on the way.
+Settings small() {
+  Settings settings;
+  settings.cellSize = 1.0f / 16.0f;
+  settings.cooling = 0.0f;
+  settings.fading = 0.0f;
+  return settings;
+}
+
+PhMatrix4f at(float x, float y, float z) {
+  Eigen::Matrix4f matrix = Eigen::Matrix4f::Identity();
+  matrix.block<3, 1>(0, 3) = Eigen::Vector3f(x, y, z);
+  return PhMatrix4f(matrix);
+}
+
+struct Whole {
+  double sum = 0.0;
+  Eigen::Vector3d middle = Eigen::Vector3d::Zero(); // in metres
+};
+
+class PhVolumeSolverTest : public ::testing::Test {
+protected:
+  static bool _engineReady;
+  static void SetUpTestSuite() {
+    _engineReady = PhEngine::instance().initialize();
+  }
+  static void TearDownTestSuite() {
+    if (_engineReady)
+      PhEngine::instance().finalize();
+  }
+  void SetUp() override {
+    if (!_engineReady)
+      GTEST_SKIP() << "engine init failed (no display/GPU)";
+    device = PhEngine::instance().getSubsystem<PhGpuServer>().device();
+    if (!device || !PhVolumeSolver::isSupported(*device))
+      GTEST_SKIP() << "no GPU that writes such 3D textures";
+  }
+
+  PhGpuDevice *device = nullptr;
+  PhVolumeSolver solver;
+
+  void run(double seconds, std::vector<Source> sources = {}) {
+    solver.moveTo(seconds);
+    while (solver.behind() > 0)
+      ASSERT_TRUE(solver.prepare(sources, 16));
+  }
+
+  void waitForGpu() { device->acquireCommandBuffer()->submit(true); }
+
+  Whole whole() const {
+    const auto cells = solver.readSmoke();
+    const auto &grid = solver.grid();
+    const auto &n = grid.smoke;
+    const double size = grid.flowCell / grid.ratio;
+    Whole whole;
+    for (size_t i = 0; i < cells.size(); ++i) {
+      const Eigen::Vector3d place(double(i % n[0]) + 0.5 - 0.5 * n[0],
+                                  double(i / n[0] % n[1]) + 0.5 - 0.5 * n[1],
+                                  double(i / n[0] / n[1]) + 0.5 - 0.5 * n[2]);
+      whole.sum += cells[i][3] * size * size * size;
+      whole.middle += cells[i][3] * size * size * size * size * place;
+    }
+    if (whole.sum > 0.0)
+      whole.middle /= whole.sum;
+    return whole;
+  }
+
+  Cell flowAt(const std::vector<Cell> &flow, uint32_t x, uint32_t y,
+              uint32_t z) const {
+    const auto &n = solver.grid().flow;
+    return flow[x + (n[0] + 1) * (y + size_t{n[1] + 1} * z)];
+  }
+
+  // How much air comes from nowhere or goes there, per second: the root of
+  // the mean square over the cells.
+  double unsolved() const {
+    const auto flow = solver.readFlow();
+    const auto &n = solver.grid().flow;
+    double sum = 0.0;
+    for (uint32_t z = 0; z < n[2]; ++z)
+      for (uint32_t y = 0; y < n[1]; ++y)
+        for (uint32_t x = 0; x < n[0]; ++x) {
+          const Cell here = flowAt(flow, x, y, z);
+          const double gain = (flowAt(flow, x + 1, y, z)[0] - here[0] +
+                               flowAt(flow, x, y + 1, z)[1] - here[1] +
+                               flowAt(flow, x, y, z + 1)[2] - here[2]) /
+                              solver.grid().flowCell;
+          sum += gain * gain;
+        }
+    return std::sqrt(sum / (double(n[0]) * n[1] * n[2]));
+  }
+};
+
+bool PhVolumeSolverTest::_engineReady = false;
+
+} // namespace
+
+TEST(PhVolumeGrid, CoversTheBoxWithCubes) {
+  Settings settings;
+  settings.size = {2.0f, 1.0f, 0.55f};
+  settings.cellSize = 0.05f;
+  settings.flowRatio = 2;
+  const auto grid = PhVolumeSolver::gridOf(settings);
+  EXPECT_EQ(grid.flow, (std::array<uint32_t, 3>{20, 10, 6}));
+  EXPECT_EQ(grid.smoke, (std::array<uint32_t, 3>{40, 20, 12}));
+  EXPECT_FLOAT_EQ(grid.flowCell, 0.1f);
+  EXPECT_NEAR(grid.size().z(), 0.6f, 1e-5f);
+}
+
+TEST(PhVolumeGrid, HasNoMoreCellsThanThereMayBe) {
+  for (const uint32_t ratio : {0u, 1u, 2u, 3u, 9u}) {
+    Settings settings;
+    settings.size = {100.0f, 10.0f, 0.0f};
+    settings.cellSize = 0.0f;
+    settings.flowRatio = ratio;
+    const auto grid = PhVolumeSolver::gridOf(settings);
+    EXPECT_LE(grid.smoke[0], PhVolumeSolver::MaxCells) << ratio;
+    EXPECT_GE(grid.smoke[0], PhVolumeSolver::MaxCells - 4) << ratio;
+    EXPECT_GE(grid.flow[2], 1u) << ratio;
+    EXPECT_GE(grid.size().x(), 99.9f) << ratio;
+  }
+}
+
+TEST_F(PhVolumeSolverTest, BeginsWithStillClearAir) {
+  solver.setSettings(small());
+  EXPECT_EQ(solver.smoke(), nullptr);
+  ASSERT_TRUE(solver.prepare({}));
+  ASSERT_NE(solver.smoke(), nullptr);
+  const auto isNone = [](const Cell &cell) { return cell == Cell{}; };
+  EXPECT_TRUE(std::ranges::all_of(solver.readSmoke(), isNone));
+  EXPECT_TRUE(std::ranges::all_of(solver.readFlow(), isNone));
+}
+
+// The pressure takes away what the source blows into nowhere: the more rounds
+// it gets, the more of it.
+TEST_F(PhVolumeSolverTest, TheAirGoesRound) {
+  Source source;
+  source.shape = Source::Shape::Box;
+  source.velocity = {1.0f, 0.5f, 0.0f};
+  source.grip = 1000.0f;
+  for (const bool closed : {false, true}) {
+    std::vector<double> left;
+    for (const uint32_t rounds : {0u, 10u, 40u, 640u}) {
+      Settings settings = small();
+      settings.pressureRounds = rounds;
+      settings.closed = closed;
+      settings.lift = 0.0f;
+      solver.clear();
+      solver.setSettings(settings);
+      run(PhVolumeSolver::Step, {source});
+      left.push_back(unsolved());
+    }
+    EXPECT_GT(left[0], 0.5) << closed;
+    EXPECT_LT(left[1], left[0] * 0.5) << closed;
+    EXPECT_LT(left[2], left[1] * 0.5) << closed;
+    EXPECT_LT(left[3], left[0] * 0.005) << closed;
+  }
+}
+
+TEST_F(PhVolumeSolverTest, NoAirGoesThroughAWall) {
+  Settings settings = small();
+  settings.closed = true;
+  solver.setSettings(settings);
+  Source source;
+  source.halfSize = {0.9f, 0.9f, 0.9f};
+  source.velocity = {3.0f, 2.0f, 1.0f};
+  source.grip = 100.0f;
+  run(0.5, {source});
+  const auto flow = solver.readFlow();
+  const auto &n = solver.grid().flow;
+  float through = 0.0f, inside = 0.0f;
+  for (uint32_t a = 0; a < n[1]; ++a)
+    for (uint32_t b = 0; b < n[2]; ++b) {
+      for (const uint32_t end : {0u, n[0]}) {
+        through = std::max(through, std::abs(flowAt(flow, end, a, b)[0]));
+        through = std::max(through, std::abs(flowAt(flow, a, end, b)[1]));
+        through = std::max(through, std::abs(flowAt(flow, a, b, end)[2]));
+      }
+      inside = std::max(inside, std::abs(flowAt(flow, n[0] / 2, a, b)[0]));
+    }
+  EXPECT_EQ(through, 0.0f);
+  EXPECT_GT(inside, 0.5f);
+}
+
+TEST_F(PhVolumeSolverTest, AsMuchComesInAsTheSourceLetsIn) {
+  Settings settings = small();
+  settings.lift = 0.0f;
+  solver.setSettings(settings);
+  Source source;
+  source.shape = Source::Shape::Box;
+  source.density = 2.0f;
+  run(0.5, {source});
+  const double in = whole().sum;
+  // A half float rounds each of the 30 steps.
+  EXPECT_NEAR(in, 2.0 * 0.5 * 0.125, 0.125 * 0.005);
+  // And in still air it stays, all of it.
+  run(3.0);
+  EXPECT_EQ(whole().sum, in);
+}
+
+// Stirred in a closed box, most of it does: what is drawn out into wisps finer
+// than the cells is lost, or found, in between them.
+TEST_F(PhVolumeSolverTest, StirredSmokeStaysAboutAsMuch) {
+  Settings settings = small();
+  settings.closed = true;
+  solver.setSettings(settings);
+  Source source;
+  source.softness = 1.0f;
+  source.heat = 4.0f;
+  run(0.5, {source});
+  const Whole in = whole();
+  run(3.0);
+  const Whole later = whole();
+  EXPECT_NEAR(later.sum, in.sum, in.sum * 0.15);
+  EXPECT_GT(later.middle.y(), in.middle.y() + 0.3);
+}
+
+TEST_F(PhVolumeSolverTest, WarmSmokeRisesAndHeavySmokeSinks) {
+  Source source;
+  for (const float turned : {1.0f, -1.0f}) {
+    Settings settings = small();
+    settings.up = {0.0f, turned * 5.0f, 0.0f}; // of any length
+    solver.clear();
+    solver.setSettings(settings);
+    run(0.8, {source});
+    EXPECT_GT(whole().middle.y() * turned, 0.02) << turned;
+    settings.lift = 0.0f;
+    settings.weight = 1.0f;
+    solver.clear();
+    solver.setSettings(settings);
+    run(0.8, {source});
+    EXPECT_LT(whole().middle.y() * turned, -0.02) << turned;
+  }
+}
+
+// Nothing in the box says left from right, so neither does what comes of it:
+// a part of the flow half a cell off would.
+TEST_F(PhVolumeSolverTest, IsTheSameOnBothSides) {
+  solver.setSettings(small());
+  Source source;
+  source.matrix = at(0.0f, -0.4f, 0.0f);
+  source.heat = 3.0f;
+  run(1.0, {source});
+  const auto cells = solver.readSmoke();
+  const auto &n = solver.grid().smoke;
+  const auto smoke = [&](uint32_t x, uint32_t y, uint32_t z) {
+    return cells[x + n[0] * (y + size_t{n[1]} * z)][3];
+  };
+  float most = 0.0f, apart = 0.0f;
+  for (uint32_t z = 0; z < n[2]; ++z)
+    for (uint32_t y = 0; y < n[1]; ++y)
+      for (uint32_t x = 0; x < n[0]; ++x) {
+        const float here = smoke(x, y, z);
+        most = std::max(most, here);
+        apart = std::max({apart, std::abs(here - smoke(n[0] - 1 - x, y, z)),
+                          std::abs(here - smoke(x, y, n[2] - 1 - z)),
+                          std::abs(here - smoke(z, y, x))});
+      }
+  EXPECT_GT(most, 0.3f);
+  EXPECT_LT(apart, most * 0.02f);
+  EXPECT_NEAR(whole().middle.x(), 0.0, 1e-3);
+}
+
+// Blown along at a metre a second, along each way, that is how far it goes.
+TEST_F(PhVolumeSolverTest, SmokeGoesAsFastAsTheAir) {
+  for (int way = 0; way < 3; ++way) {
+    Settings settings = small();
+    settings.lift = 0.0f;
+    settings.pressureRounds = 60;
+    solver.clear();
+    solver.setSettings(settings);
+    Eigen::Vector3f start = Eigen::Vector3f::Zero(), speed = start;
+    start[way] = -0.5f;
+    speed[way] = 1.0f;
+    Source wind;
+    wind.shape = Source::Shape::Box;
+    wind.halfSize = {4.0f, 4.0f, 4.0f};
+    wind.density = wind.heat = 0.0f;
+    wind.velocity = PhVector3f(speed);
+    wind.grip = 1000.0f;
+    Source puff;
+    puff.matrix = at(start.x(), start.y(), start.z());
+    puff.density = 60.0f;
+    puff.heat = 0.0f;
+    run(PhVolumeSolver::Step, {wind, puff});
+    const Whole before = whole();
+    run(PhVolumeSolver::Step + 0.8, {wind});
+    const Whole after = whole();
+    const Eigen::Vector3d gone = after.middle - before.middle;
+    EXPECT_NEAR(gone[way], 0.8, 0.01) << way;
+    EXPECT_NEAR(gone.norm(), std::abs(gone[way]), 0.01) << way;
+    EXPECT_NEAR(after.sum, before.sum, before.sum * 0.01) << way;
+  }
+}
+
+TEST_F(PhVolumeSolverTest, SmokeLeavesAnOpenBox) {
+  solver.setSettings(small());
+  Source source;
+  source.velocity = {2.0f, 0.0f, 0.0f};
+  source.grip = 20.0f;
+  run(0.5, {source});
+  const double in = whole().sum;
+  source.density = 0.0f;
+  source.heat = 0.0f;
+  run(6.0, {source});
+  EXPECT_LT(whole().sum, in * 0.1);
+}
+
+TEST_F(PhVolumeSolverTest, WhatIsLostInASecondIsLost) {
+  Settings settings = small();
+  settings.lift = 0.0f;
+  settings.fading = 1.0f;
+  settings.cooling = 2.0f;
+  solver.setSettings(settings);
+  Source source;
+  source.shape = Source::Shape::Box;
+  source.density = 30.0f;
+  source.heat = 30.0f;
+  source.color = PhColor(1.0f, 0.5f, 0.25f, 1.0f);
+  run(PhVolumeSolver::Step, {source});
+  const auto middle = [&] {
+    const auto &n = solver.grid().smoke;
+    return solver
+        .readSmoke()[n[0] / 2 + n[0] * (n[1] / 2 + size_t{n[1]} * (n[2] / 2))];
+  };
+  const auto heat = [&] {
+    const auto &n = solver.grid().flow;
+    return flowAt(solver.readFlow(), n[0] / 2, n[1] / 2, n[2] / 2)[3];
+  };
+  EXPECT_NEAR(middle()[3], 0.5f, 0.005f);
+  EXPECT_NEAR(middle()[0], 0.5f, 0.005f);
+  EXPECT_NEAR(middle()[1], 0.25f, 0.005f);
+  EXPECT_NEAR(middle()[2], 0.125f, 0.005f);
+  EXPECT_NEAR(heat(), 0.5f, 0.005f);
+  run(PhVolumeSolver::Step + 1.0);
+  EXPECT_NEAR(middle()[3], 0.5f / std::numbers::e_v<float>, 0.01f);
+  EXPECT_NEAR(heat(), 0.5f * std::exp(-2.0f), 0.01f);
+}
+
+// A source is where its matrix puts it, turned as that turns it.
+TEST_F(PhVolumeSolverTest, ASourceIsWhereItsMatrixSays) {
+  Settings settings = small();
+  settings.lift = 0.0f;
+  solver.setSettings(settings);
+  Source source;
+  source.shape = Source::Shape::Box;
+  source.halfSize = {0.6f, 0.125f, 0.125f};
+  Eigen::Affine3f place = Eigen::Affine3f::Identity();
+  place.translate(Eigen::Vector3f(0.25f, 0.125f, -0.25f));
+  place.rotate(Eigen::AngleAxisf(0.5f * std::numbers::pi_v<float>,
+                                 Eigen::Vector3f::UnitY()));
+  source.matrix = PhMatrix4f(place.matrix());
+  source.density = 60.0f;
+  run(PhVolumeSolver::Step, {source});
+  const Whole in = whole();
+  EXPECT_NEAR(in.middle.x(), 0.25, 0.01);
+  EXPECT_NEAR(in.middle.y(), 0.125, 0.01);
+  EXPECT_NEAR(in.middle.z(), -0.25, 0.01);
+  const auto cells = solver.readSmoke();
+  const auto &n = solver.grid().smoke;
+  const auto smoke = [&](float x, float y, float z) {
+    const auto cell = [](float metres) {
+      return size_t((metres + 1.0f) * 16.0f);
+    };
+    return cells[cell(x) + n[0] * (cell(y) + n[1] * cell(z))][3];
+  };
+  EXPECT_GT(smoke(0.25f, 0.125f, 0.2f), 0.9f); // long along z
+  EXPECT_EQ(smoke(0.7f, 0.125f, -0.25f), 0.0f);
+}
+
+// Whatever the frames, the same moment is the same smoke to the last bit, and
+// so is it when it is played again.
+TEST_F(PhVolumeSolverTest, TheSameMomentIsTheSameSmoke) {
+  Source source;
+  source.matrix = at(0.1f, -0.4f, 0.05f);
+  source.velocity = {0.3f, 0.0f, 0.2f};
+  source.grip = 3.0f;
+  solver.setSettings(small());
+  run(1.0, {source});
+  const auto once = solver.readSmoke();
+  const auto flowOnce = solver.readFlow();
+  EXPECT_GT(whole().sum, 0.01);
+
+  // Back to an earlier time, and on by frames of 24 a second.
+  run(0.25, {source});
+  EXPECT_NE(solver.readSmoke(), once);
+  for (int frame = 6; frame <= 24; ++frame)
+    run(frame / 24.0, {source});
+  EXPECT_EQ(solver.readSmoke(), once);
+  EXPECT_EQ(solver.readFlow(), flowOnce);
+
+  // In someone else's command buffer, a step at a time.
+  PhVolumeSolver other;
+  other.setSettings(small());
+  other.moveTo(1.0);
+  auto commands = device->acquireCommandBuffer();
+  const Source sources[] = {source};
+  for (int i = 0; i < 60; ++i)
+    ASSERT_TRUE(other.prepare(sources, 1, commands.get()));
+  EXPECT_EQ(other.behind(), 0u);
+  ASSERT_TRUE(commands->submit());
+  EXPECT_EQ(other.readSmoke(), once);
+}
+
+TEST_F(PhVolumeSolverTest, StepsLeftAreRunLaterOrLetGoOf) {
+  solver.setSettings(small());
+  const Source sources[] = {Source()};
+  solver.moveTo(10.0 * PhVolumeSolver::Step);
+  EXPECT_EQ(solver.behind(), 10u);
+  ASSERT_TRUE(solver.prepare(sources, 4));
+  EXPECT_EQ(solver.behind(), 6u);
+  const double four = whole().sum;
+  solver.skipBehind();
+  EXPECT_EQ(solver.behind(), 0u);
+  ASSERT_TRUE(solver.prepare(sources, 4));
+  EXPECT_EQ(whole().sum, four);
+  solver.moveTo(11.0 * PhVolumeSolver::Step);
+  EXPECT_EQ(solver.behind(), 1u);
+  ASSERT_TRUE(solver.prepare(sources, 4));
+  EXPECT_GT(whole().sum, four);
+}
+
+TEST_F(PhVolumeSolverTest, OtherCellsBeginAgainAndOtherSettingsGoOn) {
+  Settings settings = small();
+  solver.setSettings(settings);
+  run(0.2, {Source()});
+  const double sum = whole().sum;
+  settings.lift = 3.0f;
+  settings.pressureRounds = 20;
+  solver.setSettings(settings);
+  EXPECT_EQ(whole().sum, sum);
+  settings.size = {1.0f, 2.0f, 1.0f};
+  solver.setSettings(settings);
+  EXPECT_EQ(solver.smoke(), nullptr);
+  run(0.2, {Source()});
+  EXPECT_EQ(solver.readSmoke().size(), 16u * 32u * 16u);
+}
+
+// More sources than there may be, and one flattened to nothing.
+TEST_F(PhVolumeSolverTest, OddSourcesDoNoHarm) {
+  solver.setSettings(small());
+  std::vector<Source> sources(PhVolumeSolver::MaxSources + 5);
+  for (Source &source : sources)
+    source.density = 0.1f;
+  sources[0].halfSize = {0.0f, 0.3f, 0.3f};
+  Eigen::Matrix4f flat = Eigen::Matrix4f::Identity();
+  flat(1, 1) = 0.0f;
+  sources[1].matrix = PhMatrix4f(flat);
+  run(0.3, sources);
+  for (const auto &cells : {solver.readSmoke(), solver.readFlow()})
+    EXPECT_TRUE(std::ranges::all_of(cells, [](const Cell &cell) {
+      return std::ranges::all_of(cell,
+                                 [](float v) { return std::isfinite(v); });
+    }));
+  EXPECT_GT(whole().sum, 0.0);
+}
+
+// PH_VOLUME_TIMES=1: what a step takes, printed.
+TEST_F(PhVolumeSolverTest, Times) {
+  if (!std::getenv("PH_VOLUME_TIMES"))
+    GTEST_SKIP() << "set PH_VOLUME_TIMES to measure";
+  const Source sources[] = {Source()};
+  for (const auto &[cells, ratio] :
+       {std::pair{64, 2}, {128, 2}, {128, 1}, {256, 2}}) {
+    Settings settings;
+    settings.cellSize = 2.0f / float(cells);
+    settings.flowRatio = uint32_t(ratio);
+    solver.setSettings(settings);
+    solver.moveTo(0.2);
+    while (solver.behind() > 0)
+      ASSERT_TRUE(solver.prepare(sources));
+    waitForGpu();
+    constexpr int kSteps = 60;
+    const auto start = std::chrono::steady_clock::now();
+    solver.moveTo(0.2 + kSteps * PhVolumeSolver::Step);
+    while (solver.behind() > 0)
+      ASSERT_TRUE(solver.prepare(sources));
+    waitForGpu();
+    const std::chrono::duration<double, std::milli> taken =
+        std::chrono::steady_clock::now() - start;
+    std::printf("%d^3 smoke, %d^3 flow: %.2f ms a step\n", cells, cells / ratio,
+                taken.count() / kSteps);
+  }
+}

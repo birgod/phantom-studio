@@ -1,0 +1,145 @@
+#pragma once
+
+#include "core/PhColor.hpp"
+#include "math/PhMatrix.hpp"
+#include "math/PhVector.hpp"
+#include "reflection/PhApi.hpp"
+
+#include <array>
+#include <cstdint>
+#include <memory>
+#include <span>
+#include <vector>
+
+class PhGpuCommandBuffer;
+class PhGpuDevice;
+class PhGpuTexture;
+
+// Smoke in a box, worked out on the GPU: air that carries it along, turned
+// aside by its own pressure and driven by warmth and by sources. Nothing comes
+// back; what is drawn samples the textures.
+//
+// Each cell takes what was where its air comes from (Stam, "Stable Fluids",
+// 1999), which holds at any speed but does not count: smoke that is stirred
+// loses some, a tenth in a few seconds.
+//
+// Time goes in steps of a fixed length whatever the picture's rate, from still
+// air: the same moment is the same smoke, as long as no step was skipped and
+// the sources were the same at each.
+class PH_API PhVolumeSolver {
+public:
+  // The length of a step, in seconds.
+  static constexpr double Step = 1.0 / 60.0;
+  // Cells of smoke along the longest side. Finer than that is made coarser.
+  static constexpr uint32_t MaxCells = 256;
+  static constexpr size_t MaxSources = 16;
+
+  struct Settings {
+    // Of the box, in metres.
+    PhVector3f size{2.0f, 2.0f, 2.0f};
+    // How large a cell of smoke is, in metres.
+    float cellSize = 1.0f / 32.0f;
+    // How many of those go into one of the flow's along each side, 1 to 4.
+    uint32_t flowRatio = 2;
+    // Rounds the pressure is worked out in: the more, the less the air comes
+    // from nowhere or goes there.
+    uint32_t pressureRounds = 30;
+    // Walls all round. Otherwise the air is free to come and go.
+    bool closed = false;
+    // Which way warm air rises, in the box's frame.
+    PhVector3f up{0.0f, 1.0f, 0.0f};
+    // How fast it does, in metres per second squared for a temperature of 1.
+    float lift = 1.0f;
+    // How smoke sinks, the same for a density of 1.
+    float weight = 0.0f;
+    // What is lost of each in a second: 1 leaves 1/e.
+    float drag = 0.0f;
+    float cooling = 0.5f;
+    float fading = 0.2f;
+
+    bool operator==(const Settings &) const = default;
+  };
+
+  // What the settings come to: cells that are cubes, as many as cover the box.
+  struct Grid {
+    std::array<uint32_t, 3> flow{};
+    std::array<uint32_t, 3> smoke{};
+    uint32_t ratio = 1;
+    float flowCell = 0.0f; // metres
+    // What the cells cover together, which is no less than the box.
+    PhVector3f size() const;
+    bool operator==(const Grid &) const = default;
+  };
+  static Grid gridOf(const Settings &settings);
+
+  // Something that lets smoke and warmth into the box, or blows.
+  struct Source {
+    enum class Shape { Ellipsoid, Box };
+    Shape shape = Shape::Ellipsoid;
+    PhVector3f halfSize{0.25f, 0.25f, 0.25f};
+    // From its own frame, in metres, to the box's, whose middle is 0.
+    PhMatrix4f matrix = PhMatrix4f::Identity();
+    // How far its edge fades, as a part of its smallest half. It fades over a
+    // cell at least.
+    float softness = 0.0f;
+    float density = 1.0f;                  // let in per second
+    PhColor color{1.0f, 1.0f, 1.0f, 1.0f}; // linear light
+    float heat = 1.0f;                     // per second
+    // The air in it takes up this, in metres per second in the box's frame, by
+    // so much a second. 0 leaves it alone.
+    PhVector3f velocity{0.0f, 0.0f, 0.0f};
+    float grip = 0.0f;
+  };
+
+  PhVolumeSolver();
+  ~PhVolumeSolver();
+
+  PhVolumeSolver(const PhVolumeSolver &) = delete;
+  PhVolumeSolver &operator=(const PhVolumeSolver &) = delete;
+
+  // Whether this GPU can write the textures it takes.
+  static bool isSupported(const PhGpuDevice &device);
+
+  // What is in the box goes on under the new ones, unless they come to other
+  // cells: then it begins again.
+  void setSettings(const Settings &settings);
+  const Settings &settings() const;
+  const Grid &grid() const;
+
+  // The smoke as it is `seconds` after it began. Later than the last time goes
+  // on from there; earlier begins again from still air. Decides the steps;
+  // prepare() runs them.
+  void moveTo(double seconds);
+  // Still air, and the next moveTo() begins again.
+  void clear();
+
+  // Runs the steps moveTo() left, `mostSteps` at most, in `commands` or a
+  // command buffer of its own; outside any pass. The first MaxSources count.
+  // False when the GPU would not.
+  bool prepare(std::span<const Source> sources, uint32_t mostSteps = 4,
+               PhGpuCommandBuffer *commands = nullptr);
+  // How many steps are left.
+  uint64_t behind() const;
+  // Lets go of those: time goes on, the smoke stays as it is. For a picture
+  // that is shown live, and would otherwise never catch up.
+  void skipBehind();
+
+  // To sample: the smoke is rgba, its colour times how much there is and that;
+  // the flow as volume_solver.comp.hlsl has it. Null before the first
+  // prepare(). Others after each.
+  PhGpuTexture *smoke() const;
+  PhGpuTexture *flow() const;
+
+  // What is there now, x first, then y. ⚠️ Waits for the GPU: for tests and
+  // diagnosis.
+  using Cell = std::array<float, 4>;
+  std::vector<Cell> readSmoke() const;
+  // One more each way than the flow has cells.
+  std::vector<Cell> readFlow() const;
+
+  void release();
+
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+};
