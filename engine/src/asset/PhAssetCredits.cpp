@@ -38,6 +38,8 @@ std::string phAssetCredits(const fs::path &folder) {
       text +=
           std::format("  Licence {}{}{}\n", origin.license,
                       origin.licenseUrl.empty() ? "" : ": ", origin.licenseUrl);
+    if (origin.isNonCommercial)
+      text += "  Not for commercial use\n";
   }
   return text.empty() ? text : "Works by others that are used here.\n" + text;
 }

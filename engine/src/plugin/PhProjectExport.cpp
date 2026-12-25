@@ -119,6 +119,9 @@ struct Planner {
   bool hasOutputs = false;
   std::vector<fs::path> shaderGraphs; // their .asset files
   std::string protectedLicense;       // of the first protected asset
+  // What is not for commercial use, as a person knows it. All the files of a
+  // model are the same work.
+  std::set<std::string> nonCommercial;
   // The code of its Point Code nodes, and where it is.
   std::map<std::string, std::string> pointCodes;
 
@@ -279,11 +282,18 @@ struct Planner {
     type(assetType, where);
     if (PhTypeRegistry::isDerivedFrom(assetType, "CompiledGraphResource"))
       shaderGraphs.push_back(path);
-    if (const PhArchive *origin = doc.find("origin");
-        origin && origin->value("isProtected", false)) {
-      if (report.protectedAssets.empty())
-        protectedLicense = origin->value("license", "");
-      report.protectedAssets.push_back(where);
+    if (const PhArchive *origin = doc.find("origin")) {
+      const std::string license = origin->value("license", "");
+      if (origin->value("isProtected", false)) {
+        if (report.protectedAssets.empty())
+          protectedLicense = license;
+        report.protectedAssets.push_back(where);
+      }
+      if (origin->value("isNonCommercial", false)) {
+        report.nonCommercialAssets.push_back(where);
+        nonCommercial.insert(std::format(
+            "{} ({})", origin->value("name", where.c_str()), license));
+      }
     }
     // What was changed on it since its file was read.
     if (const PhArchive *changed = doc.find("overrides"))
@@ -572,6 +582,7 @@ struct Planner {
       package(chosen);
     }
     protect(chosen);
+    tellOfNonCommercial();
 #if defined(_WIN32)
     program += ".exe";
 #elif defined(__APPLE__)
@@ -601,6 +612,24 @@ struct Planner {
           what + ". Pack the project into one file, and encrypt it");
     if (chosen.remoteManagement)
       report.errors.push_back(what + ". Turn off remote management (MCP)");
+  }
+
+  // Whether a use is a commercial one is for people to say.
+  void tellOfNonCommercial() {
+    constexpr size_t kNamed = 3;
+    if (nonCommercial.empty())
+      return;
+    std::string what;
+    size_t named = 0;
+    for (const std::string &work : nonCommercial)
+      if (named < kNamed)
+        what += (named++ == 0 ? "" : ", ") + work;
+    if (const size_t more = nonCommercial.size() - named; more > 0)
+      what += std::format(" and {} more", more);
+    report.warnings.push_back(
+        "Not for commercial use: " + what +
+        ". Do not sell this or use it in paid work, unless who made them "
+        "allows it");
   }
 
   // One file to hand on and a signature, and what this machine lacks for them.
@@ -1417,6 +1446,10 @@ PH_REGISTRATION {
             "Assets whose licence asks that nobody can take them out, relative "
             "to the project: only an application that is packed and encrypted "
             "may have them")
+      .property("nonCommercialAssets", &PhExportReport::nonCommercialAssets)
+      .meta(PhMeta::Description,
+            "Assets whose licence allows no commercial use, relative to the "
+            "project")
       .property("copied", &PhExportReport::copied)
       .meta(PhMeta::Description,
             "Files from outside the project that were copied in")

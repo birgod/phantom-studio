@@ -101,7 +101,9 @@ PH_REGISTRATION {
       .property("isProtected", &PhAssetOrigin::isProtected)
       .meta(PhMeta::Description,
             "Its licence asks that nobody can take it out of the work it is "
-            "used in");
+            "used in")
+      .property("isNonCommercial", &PhAssetOrigin::isNonCommercial)
+      .meta(PhMeta::Description, "Its licence allows no commercial use");
 
   PhType<PhAsset>("Asset")
       .module("Asset")

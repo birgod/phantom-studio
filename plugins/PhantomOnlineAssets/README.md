@@ -9,7 +9,7 @@ Free models, materials and environments from asset sites, found and added to the
 | [Poly Haven](https://polyhaven.com) | models, materials, HDRI environments | CC0: free for any use, no credit needed |
 | [ambientCG](https://ambientcg.com) | materials, HDRI environments, a few models | CC0: free for any use, no credit needed |
 | [BlendKit](https://www.blendkit.com) | models, of many authors | CC0 and, if you agree to it, Royalty Free: see below |
-| [Sketchfab](https://sketchfab.com) | models, of many authors | CC0, CC BY and CC BY-SA: see below |
+| [Sketchfab](https://sketchfab.com) | models, of many authors | CC0, CC BY and CC BY-SA and, if you agree to it, CC BY-NC and CC BY-NC-SA: see below |
 
 Only Sketchfab needs an account. The panel shows where its assets come from, as Poly Haven asks of a program that uses its live API.
 
@@ -35,14 +35,19 @@ The API is the one the site's own add-ons use. It has no public description, so 
 
 Anybody can search it, but it gives a model only to who has an account there, which is free. Sign in on the site, copy the API token from [its settings](https://sketchfab.com/settings/password), and put it in Settings > Credentials as the secret `Sketchfab`. It stays on this machine and is sent to Sketchfab alone.
 
-Shown are the models that may be used in any work, sold or not: CC0, CC BY and CC BY-SA. Those for non-commercial use only, those that may not be changed and those under Sketchfab's own licences are left out. What the two others ask for:
+Shown are the models that may be used in any work, sold or not: CC0, CC BY and CC BY-SA. Those that may not be changed and those under Sketchfab's own licences are left out. What the two others ask for:
 
 - **CC BY**: name the author, the model's page and the licence where the work is shown or handed on, and say so if you changed the model.
 - **CC BY-SA**: the same, and what you make of the model is to be under the same licence.
 
+Models that are not for commercial use (CC BY-NC and CC BY-NC-SA) are left out at first too. Tick **Show Creative Commons NonCommercial assets too**, read what the licence asks, and agree to it: that is remembered on this machine until you untick it. These models have **NC** on their picture. They ask for what CC BY and CC BY-SA ask, and also:
+
+- Not to be used in work that is mainly for commercial advantage or payment, whether the model is changed or not. Work for a client, a paid show and an application that is sold are most likely that; studies, tests and a hobby are most likely not. The licence draws no exact line, so ask the author when in doubt: they may allow it.
+- An export of a project with one of them is made, with a warning that names it, and `credits.txt` says it of each. Before a project becomes paid work, look for `isNonCommercial = true` in its `.asset` files, or at that warning, and replace what is there.
+
 ## Credits
 
-An export has a `credits.txt` beside the program when anything in the project is from one of these sites: what it is called, by whom, where it is from and its licence. A show whose audience never sees that file may need the credits somewhere else too.
+An export has a `credits.txt` beside the program when anything in the project is from one of these sites: what it is called, by whom, where it is from, its licence, and whether that allows no commercial use. A show whose audience never sees that file may need the credits somewhere else too.
 
 ## Adding one
 
@@ -54,7 +59,7 @@ Turn the plugin on in Settings > Plugins and open the Online Assets panel. Pick 
 | Material | a folder with a PBR material and its maps |
 | Environment | one `.hdr` or `.exr` file, for the texture of an Environment component |
 
-Adding the same one in the same size again shows the one the project has. Each asset says in its `.asset` file, under `[origin]`, which site, author and licence it is from, and with `isProtected` that nobody may be able to take it out. A file copied out of the project by hand, and imported again, no longer says so.
+Adding the same one in the same size again shows the one the project has. Each asset says in its `.asset` file, under `[origin]`, which site, author and licence it is from, with `isProtected` that nobody may be able to take it out, and with `isNonCommercial` that it is not for commercial use. A file copied out of the project by hand, and imported again, no longer says so.
 
 ambientCG gives a zip for each size, and only what is used of it comes into the project. The PBR material takes some maps together, so these are made into one PNG each: roughness with metalness, and opacity with the colour. A material with an opacity map is cut out where it is less than half opaque (its Alpha Cutoff).
 
@@ -69,7 +74,7 @@ Nothing is asked of a site before the panel is opened.
 
 ## Another site
 
-Implement `PhAssetSource` (engine/src/asset/PhAssetSource.hpp) and hand it to `PhAssetSourceServer::addSource`. The site is then in the panel with the others. If it has assets that nobody may take out of a work, `protectedLicense()` says what is to be agreed to, and `PhAssetOrigin::isProtected` marks each of them.
+Implement `PhAssetSource` (engine/src/asset/PhAssetSource.hpp) and hand it to `PhAssetSourceServer::addSource`. The site is then in the panel with the others. If it has assets that nobody may take out of a work, or that are not for commercial use, `restrictedLicense()` says what is to be agreed to, and `PhAssetOrigin::isProtected` or `isNonCommercial` marks each of them.
 
 ## Dependencies
 

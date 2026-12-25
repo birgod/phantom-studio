@@ -18,14 +18,20 @@ struct License {
   const char *label; // as a search has it
   const char *id;    // SPDX's
   const char *url;
+  bool isNonCommercial = false;
 };
-constexpr std::array<License, 3> kLicenses = {
+// Left out: those that allow no changes, and the site's own.
+constexpr std::array<License, 5> kLicenses = {
     {{"CC0 Public Domain", "CC0-1.0",
       "https://creativecommons.org/publicdomain/zero/1.0/"},
      {"CC Attribution", "CC-BY-4.0",
       "https://creativecommons.org/licenses/by/4.0/"},
      {"CC Attribution-ShareAlike", "CC-BY-SA-4.0",
-      "https://creativecommons.org/licenses/by-sa/4.0/"}}};
+      "https://creativecommons.org/licenses/by-sa/4.0/"},
+     {"CC Attribution-NonCommercial", "CC-BY-NC-4.0",
+      "https://creativecommons.org/licenses/by-nc/4.0/", true},
+     {"CC Attribution-NonCommercial-ShareAlike", "CC-BY-NC-SA-4.0",
+      "https://creativecommons.org/licenses/by-nc-sa/4.0/", true}}};
 
 // The API gives 24 in one answer, and some of them are passed over: it is asked
 // this often at most to fill a page.
@@ -54,6 +60,22 @@ PhSketchfab::PhSketchfab(std::string api, std::string userAgent,
     : _api(std::move(api)), _userAgent(phSiteUserAgent(userAgent)),
       _token(std::move(token)) {}
 
+PhRestrictedLicense PhSketchfab::restrictedLicense() const {
+  return {
+      .name = "Creative Commons NonCommercial",
+      .version = "4.0",
+      .url = "https://creativecommons.org/licenses/by-nc/4.0/legalcode.en",
+      .terms =
+          "You may use these models, changed or not, if you name the author, "
+          "the model's page and the licence.\n"
+          "You may not use them in work that is mainly for commercial "
+          "advantage or payment, such as work for a client or an application "
+          "that is sold. For that, ask the author.\n"
+          "Under the ones that are ShareAlike too, what you make of a model is "
+          "to be under the same licence.",
+      .isNonCommercial = true};
+}
+
 PhHttpClient::Headers PhSketchfab::headers() const {
   return {{"User-Agent", _userAgent}};
 }
@@ -67,7 +89,7 @@ bool PhSketchfab::search(const PhOnlineAssetQuery &query, std::stop_token stop,
                            : "&q=" + phUrlEncode(query.words));
   page.next = query.offset;
   for (int answers = 0; answers < kMostAnswers; ++answers) {
-    if (!addAnswer(path, stop, page, error))
+    if (!addAnswer(path, query.withRestricted, stop, page, error))
       return false;
     if (page.next == 0 || page.assets.size() >= query.limit)
       break;
@@ -75,7 +97,7 @@ bool PhSketchfab::search(const PhOnlineAssetQuery &query, std::stop_token stop,
   return true;
 }
 
-bool PhSketchfab::addAnswer(const std::string &path,
+bool PhSketchfab::addAnswer(const std::string &path, bool withRestricted,
                             const std::stop_token &stop,
                             PhOnlineAssetPage &page, std::string &error) {
   PhArchive answer;
@@ -103,7 +125,8 @@ bool PhSketchfab::addAnswer(const std::string &path,
     const std::string label = said["license"].value("label", "");
     const auto license = std::ranges::find(kLicenses, label, &License::label);
     const int64_t size = said["archives"]["gltf"].value<int64_t>("size", 0);
-    if (asset.id.empty() || license == kLicenses.end() || size <= 0 ||
+    if (asset.id.empty() || license == kLicenses.end() ||
+        (license->isNonCommercial && !withRestricted) || size <= 0 ||
         said.value("isAgeRestricted", false))
       continue;
     asset.name = said.value("name", asset.id.c_str());
@@ -125,6 +148,7 @@ bool PhSketchfab::addAnswer(const std::string &path,
       asset.origin.authors = {std::move(author)};
     asset.origin.license = license->id;
     asset.origin.licenseUrl = license->url;
+    asset.origin.isNonCommercial = license->isNonCommercial;
     {
       std::lock_guard lock(_mutex);
       _sizes[asset.id] = size;

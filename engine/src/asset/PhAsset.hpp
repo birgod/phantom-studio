@@ -32,7 +32,11 @@ struct PH_API PhAssetOrigin {
   // The licence asks that nobody can take it out of the work it is used in: an
   // export hands it on only packed and encrypted.
   bool isProtected = false;
+  // The licence allows no commercial use: an export says so.
+  bool isNonCommercial = false;
 
+  // It is brought in only by who agreed to its licence.
+  bool isRestricted() const { return isProtected || isNonCommercial; }
   bool isEmpty() const { return provider.empty() && url.empty(); }
   bool operator==(const PhAssetOrigin &) const = default;
 };

@@ -52,7 +52,7 @@ PhBlendKit::PhBlendKit(std::string api, std::string userAgent)
       _scene(newUuid()) {}
 
 // 5.4, 5.5, 5.7 and 5.8 of the terms.
-PhProtectedLicense PhBlendKit::protectedLicense() const {
+PhRestrictedLicense PhBlendKit::restrictedLicense() const {
   return {
       .name = kRoyaltyFree,
       .version = "2026-06-12",
@@ -64,7 +64,8 @@ PhProtectedLicense PhBlendKit::protectedLicense() const {
           "taken out of again: not in a project folder either. You answer for "
           "it when somebody does take one out.\n"
           "The licence is between you and the author of the model, from when "
-          "you download it."};
+          "you download it.",
+      .isProtected = true};
 }
 
 PhHttpClient::Headers PhBlendKit::headers() const {
@@ -83,7 +84,7 @@ bool PhBlendKit::search(const PhOnlineAssetQuery &query, std::stop_token stop,
                   "+verification_status:validated+sexualizedContent:false"
                   "&page_size={}&page={}",
                   phUrlEncode(PhString::trim(words)),
-                  query.withProtected ? "" : "+license:cc_zero", size,
+                  query.withRestricted ? "" : "+license:cc_zero", size,
                   query.offset / size + 1);
   PhArchive answer;
   if (!phAskSite(_api, path, headers(), std::move(stop), answer, error))
@@ -104,7 +105,7 @@ bool PhBlendKit::search(const PhOnlineAssetQuery &query, std::stop_token stop,
     const std::string license = said.value("license", "");
     const bool isRoyaltyFree = license == "royalty_free";
     if (asset.id.empty() ||
-        !(license == "cc_zero" || (isRoyaltyFree && query.withProtected)) ||
+        !(license == "cc_zero" || (isRoyaltyFree && query.withRestricted)) ||
         !said.value("isFree", false) || !modelFile(said))
       continue;
     asset.name = said.value("displayName", "");

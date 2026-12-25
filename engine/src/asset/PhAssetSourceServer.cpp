@@ -258,7 +258,7 @@ std::vector<PhAssetSourceInfo> PhAssetSourceServer::sources() const {
   std::vector<PhAssetSourceInfo> all;
   for (const auto &[number, source] : inOrder)
     all.push_back({source->name(), source->website(), source->credit(),
-                   source->kinds(), source->protectedLicense()});
+                   source->kinds(), source->restrictedLicense()});
   return all;
 }
 

@@ -966,6 +966,21 @@ TEST_F(PhRuntimeTest, AnExportKeepsWhatIsProtected) {
       << seen;
   EXPECT_TRUE(isLoose());
 
+  // What is not for commercial use is exported, and named once however many
+  // files it has.
+  for (const char *name : {"seat", "legs"})
+    std::ofstream(assets / (std::string(name) + ".asset"))
+        << "id = \"" << name
+        << "\"\nmode = \"Copy\"\noriginalName = \"wall.png\"\n"
+           "source = \"assets://wall.png\"\ntype = \"ImageTextureResource\"\n"
+           "[origin]\nprovider = \"Site\"\nname = \"Old Chair\"\n"
+           "license = \"CC-BY-NC-4.0\"\nisNonCommercial = true\n";
+  EXPECT_EQ(exported({}, seen), 0) << seen;
+  EXPECT_NE(
+      seen.find("Not for commercial use: Old Chair (CC-BY-NC-4.0). Do not"),
+      std::string::npos)
+      << seen;
+
   // Seen only when it is packed: a script opens it.
   std::ofstream(assets / "open.py") << "open('wall.png')\n";
   EXPECT_EQ(exported({}, seen), 1) << seen;

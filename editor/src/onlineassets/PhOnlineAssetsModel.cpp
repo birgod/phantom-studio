@@ -66,7 +66,7 @@ std::optional<PhOnlineAssetKind> kindCalled(const QString &name) {
 }
 
 // What PhEditorUiState::agreedAssetLicenses has of one.
-std::string agreementTo(const PhProtectedLicense &license) {
+std::string agreementTo(const PhRestrictedLicense &license) {
   return license.name + " " + license.version;
 }
 
@@ -125,6 +125,8 @@ QVariant PhOnlineAssetsModel::data(const QModelIndex &index, int role) const {
     return row.picture;
   case ProtectedRole:
     return row.asset.origin.isProtected;
+  case NonCommercialRole:
+    return row.asset.origin.isNonCommercial;
   default:
     return {};
   }
@@ -135,7 +137,8 @@ QHash<int, QByteArray> PhOnlineAssetsModel::roleNames() const {
           {NameRole, "name"},
           {KindRole, "kind"},
           {PictureRole, "picture"},
-          {ProtectedRole, "isProtected"}};
+          {ProtectedRole, "isProtected"},
+          {NonCommercialRole, "isNonCommercial"}};
 }
 
 bool PhOnlineAssetsModel::canFetchMore(const QModelIndex &parent) const {
@@ -160,14 +163,14 @@ void PhOnlineAssetsModel::readSources() {
     _source = names.value(0);
   _credit.clear();
   _website.clear();
-  _protected = {};
+  _restricted = {};
   _kinds.clear();
   for (const PhAssetSourceInfo &source : all) {
     if (fromText(source.name) != _source)
       continue;
     _credit = fromText(source.credit);
     _website = fromText(source.website);
-    _protected = source.protectedLicense;
+    _restricted = source.restrictedLicense;
     _kinds << QString();
     for (const PhOnlineAssetKind kind : source.kinds)
       _kinds << kindName(kind);
@@ -175,7 +178,7 @@ void PhOnlineAssetsModel::readSources() {
   if (!_kinds.contains(_kind))
     _kind.clear();
   emit sourcesChanged();
-  emit queryChanged(); // withProtected is the source's
+  emit queryChanged(); // withRestricted is the source's
   if (_source != before) {
     choose({});
     refresh();
@@ -191,38 +194,40 @@ void PhOnlineAssetsModel::setSource(const QString &source) {
   refresh();
 }
 
-QVariantMap PhOnlineAssetsModel::protectedLicense() const {
-  if (_protected.name.empty())
+QVariantMap PhOnlineAssetsModel::restrictedLicense() const {
+  if (_restricted.name.empty())
     return {};
-  return {{"name", fromText(_protected.name)},
-          {"version", fromText(_protected.version)},
-          {"url", fromText(_protected.url)},
-          {"terms", fromText(_protected.terms)}};
+  return {{"name", fromText(_restricted.name)},
+          {"version", fromText(_restricted.version)},
+          {"url", fromText(_restricted.url)},
+          {"terms", fromText(_restricted.terms)},
+          {"isProtected", _restricted.isProtected},
+          {"isNonCommercial", _restricted.isNonCommercial}};
 }
 
-bool PhOnlineAssetsModel::withProtected() const {
+bool PhOnlineAssetsModel::withRestricted() const {
   const PhEditorUiState *state = phUiState();
-  return state && !_protected.name.empty() &&
+  return state && !_restricted.name.empty() &&
          std::ranges::count(state->agreedAssetLicenses,
-                            agreementTo(_protected)) > 0;
+                            agreementTo(_restricted)) > 0;
 }
 
 void PhOnlineAssetsModel::agreeToLicense() {
   PhEditorUiState *state = phUiState();
-  if (!state || _protected.name.empty() || withProtected())
+  if (!state || _restricted.name.empty() || withRestricted())
     return;
-  state->agreedAssetLicenses.push_back(agreementTo(_protected));
+  state->agreedAssetLicenses.push_back(agreementTo(_restricted));
   phPersistUiState();
   emit queryChanged();
   refresh();
 }
 
-void PhOnlineAssetsModel::leaveProtectedOut() {
-  if (!withProtected())
+void PhOnlineAssetsModel::leaveRestrictedOut() {
+  if (!withRestricted())
     return;
-  std::erase(phUiState()->agreedAssetLicenses, agreementTo(_protected));
+  std::erase(phUiState()->agreedAssetLicenses, agreementTo(_restricted));
   phPersistUiState();
-  if (_chosen && _chosen->origin.isProtected)
+  if (_chosen && _chosen->origin.isRestricted())
     choose({});
   emit queryChanged();
   refresh();
@@ -289,7 +294,7 @@ void PhOnlineAssetsModel::ask(size_t offset) {
   query.words = _search.toStdString();
   query.kind = kindCalled(_kind);
   query.offset = offset;
-  query.withProtected = withProtected();
+  query.withRestricted = withRestricted();
   setState(QStringLiteral("searching"));
   // Only the newest question matters.
   _asking->addInstead([self = QPointer(this), sources = server(),
@@ -370,7 +375,8 @@ QVariantMap PhOnlineAssetsModel::chosen() const {
           {"license", fromText(_chosen->origin.license)},
           {"licenseUrl", fromText(_chosen->origin.licenseUrl)},
           {"url", fromText(_chosen->origin.url)},
-          {"isProtected", _chosen->origin.isProtected}};
+          {"isProtected", _chosen->origin.isProtected},
+          {"isNonCommercial", _chosen->origin.isNonCommercial}};
 }
 
 QVariantList PhOnlineAssetsModel::variants() const {
@@ -444,7 +450,7 @@ void PhOnlineAssetsModel::addToProject() {
   if (!sources || !_chosen || _variant < 0 || !_fetching.isEmpty() ||
       root.empty())
     return;
-  if (_chosen->origin.isProtected && !withProtected())
+  if (_chosen->origin.isRestricted() && !withRestricted())
     return;
   const PhOnlineAsset asset = *_chosen;
   const PhOnlineAssetVariant variant = _variants[static_cast<size_t>(_variant)];

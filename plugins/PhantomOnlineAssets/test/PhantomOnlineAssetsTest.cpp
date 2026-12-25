@@ -445,7 +445,7 @@ TEST_F(PhantomBlendKitTest, OnlyFreeCc0ModelsWithAGltfAreFound) {
 TEST_F(PhantomBlendKitTest, WhoAgreedToItFindsRoyaltyFreeModelsToo) {
   PhOnlineAssetPage page;
   ASSERT_TRUE(
-      site->search({.words = "chair", .withProtected = true}, {}, page, error))
+      site->search({.words = "chair", .withRestricted = true}, {}, page, error))
       << error;
   EXPECT_EQ(asked.param("query"),
             "chair asset_type:model is_free:true "
@@ -454,10 +454,11 @@ TEST_F(PhantomBlendKitTest, WhoAgreedToItFindsRoyaltyFreeModelsToo) {
   EXPECT_FALSE(page.assets[0].origin.isProtected);
   EXPECT_EQ(page.assets[1].id, "royal");
   EXPECT_TRUE(page.assets[1].origin.isProtected);
-  const PhProtectedLicense license = site->protectedLicense();
+  const PhRestrictedLicense license = site->restrictedLicense();
   EXPECT_EQ(page.assets[1].origin.license, license.name);
   EXPECT_FALSE(license.version.empty());
   EXPECT_FALSE(license.terms.empty());
+  EXPECT_TRUE(license.isProtected);
 }
 
 TEST_F(PhantomBlendKitTest, AModelIsLocatedWhenItIsWanted) {
@@ -501,6 +502,12 @@ constexpr const char *kSfList = R"({"cursors": {"next": "24"}, "results": [
      {"width": 256, "url": "https://cdn/256"},
      {"width": 1024, "url": "https://cdn/1024"}]}},
   {"uid": "nc", "license": {"label": "CC Attribution-NonCommercial"},
+   "archives": {"gltf": {"size": 5}}},
+  {"uid": "ncsa",
+   "license": {"label": "CC Attribution-NonCommercial-ShareAlike"},
+   "archives": {"gltf": {"size": 5}}},
+  {"uid": "ncnd",
+   "license": {"label": "CC Attribution-NonCommercial-NoDerivs"},
    "archives": {"gltf": {"size": 5}}},
   {"uid": "own", "license": {"label": "Free Standard"},
    "archives": {"gltf": {"size": 5}}},
@@ -579,6 +586,30 @@ TEST_F(PhantomSketchfabTest, OnlyWhatAnyWorkMayUseIsFound) {
   ASSERT_EQ(page.assets.size(), 2u);
   EXPECT_EQ(page.assets[1].origin.authors, Names{"ben"});
   EXPECT_EQ(page.assets[1].origin.license, "CC0-1.0");
+}
+
+TEST_F(PhantomSketchfabTest, WhoAgreedToItFindsNonCommercialModelsToo) {
+  PhOnlineAssetPage page;
+  ASSERT_TRUE(
+      site->search({.limit = 1, .withRestricted = true}, {}, page, error))
+      << error;
+  ASSERT_EQ(page.assets.size(), 3u);
+  EXPECT_EQ(page.assets[0].id, "chair");
+  EXPECT_FALSE(page.assets[0].origin.isNonCommercial);
+  EXPECT_EQ(page.assets[1].id, "nc");
+  EXPECT_EQ(page.assets[1].origin.license, "CC-BY-NC-4.0");
+  EXPECT_EQ(page.assets[2].id, "ncsa");
+  EXPECT_EQ(page.assets[2].origin.license, "CC-BY-NC-SA-4.0");
+  for (const size_t i : {1, 2}) {
+    EXPECT_TRUE(page.assets[i].origin.isNonCommercial);
+    EXPECT_FALSE(page.assets[i].origin.isProtected);
+  }
+  const PhRestrictedLicense license = site->restrictedLicense();
+  EXPECT_FALSE(license.name.empty());
+  EXPECT_FALSE(license.version.empty());
+  EXPECT_FALSE(license.terms.empty());
+  EXPECT_TRUE(license.isNonCommercial);
+  EXPECT_FALSE(license.isProtected);
 }
 
 TEST_F(PhantomSketchfabTest, AModelIsGivenToWhoHasAnAccount) {
@@ -743,7 +774,7 @@ TEST_F(PhantomOnlineAssetsLiveTest, BlendKitGivesModelsThatOpen) {
   EXPECT_FALSE(model->textures().empty());
   std::string error;
   const auto both = server().search(
-      PhBlendKit::kName, {.words = "chair", .withProtected = true}, {}, error);
+      PhBlendKit::kName, {.words = "chair", .withRestricted = true}, {}, error);
   const auto isProtected = [](const PhOnlineAsset &asset) {
     return asset.origin.isProtected;
   };
@@ -765,6 +796,15 @@ TEST_F(PhantomOnlineAssetsLiveTest, SketchfabGivesModelsThatOpen) {
   EXPECT_GT(page.next, 24u);
   if (!page.assets.empty())
     EXPECT_NE(server().picture(PhSketchfab::kName, page.assets[0], {}), "");
+  const auto isNonCommercial = [](const PhOnlineAsset &asset) {
+    return asset.origin.isNonCommercial;
+  };
+  EXPECT_TRUE(std::ranges::none_of(page.assets, isNonCommercial));
+  const auto both =
+      server().search(PhSketchfab::kName,
+                      {.words = "chair", .withRestricted = true}, {}, error);
+  EXPECT_TRUE(std::ranges::any_of(both.assets, isNonCommercial)) << error;
+  EXPECT_FALSE(std::ranges::all_of(both.assets, isNonCommercial));
   if (!token.empty()) {
     const auto model = std::dynamic_pointer_cast<PhSceneContainer3dResource>(
         add(PhSketchfab::kName, {.words = "chair"}));

@@ -12,7 +12,8 @@
 // (https://docs.sketchfab.com/data-api/v3/). Anybody may search; a model is
 // given only to who has an account there, by the API token of their own.
 //
-// Only what may be used in any work, sold or not: CC0, CC BY and CC BY-SA.
+// What may be used in any work, sold or not: CC0, CC BY and CC BY-SA. For who
+// agreed to it also what is not for commercial use: CC BY-NC and CC BY-NC-SA.
 class PhSketchfab : public PhAssetSource {
 public:
   // Also what the token is called among this machine's secrets.
@@ -29,6 +30,7 @@ public:
   std::vector<PhOnlineAssetKind> kinds() const override {
     return {PhOnlineAssetKind::Model};
   }
+  PhRestrictedLicense restrictedLicense() const override;
   PhHttpClient::Headers headers() const override;
 
   bool search(const PhOnlineAssetQuery &query, std::stop_token stop,
@@ -42,8 +44,9 @@ public:
 
 private:
   // One answer more of a search, from page.next on.
-  bool addAnswer(const std::string &path, const std::stop_token &stop,
-                 PhOnlineAssetPage &page, std::string &error);
+  bool addAnswer(const std::string &path, bool withRestricted,
+                 const std::stop_token &stop, PhOnlineAssetPage &page,
+                 std::string &error);
 
   const std::string _api;
   const std::string _userAgent;

@@ -102,6 +102,7 @@ type Asset.AssetOrigin
   constructor()
   property authors: List<string>
   property id: string
+  property isNonCommercial: bool
   property isProtected: bool
   property license: string
   property licenseUrl: string
@@ -3282,6 +3283,7 @@ type Plugin.ExportReport
   property keyFile: string
   property leftOut: List<string>
   property loose: List<string>
+  property nonCommercialAssets: List<string>
   property packed: long
   property plugins: List<ExportPlugin>
   property program: string

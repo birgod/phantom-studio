@@ -212,6 +212,7 @@ protected:
 TEST_F(PhAssetSourceServerTest, AnEnvironmentIsOneFileThatSaysWhereItIsFrom) {
   auto what = asset(PhOnlineAssetKind::Environment, "Sky");
   what.origin.isProtected = true;
+  what.origin.isNonCommercial = true;
   const PhOnlineAssetVariant variant{
       "1k", {offerPicture("sky_1k.png", "png")}, "sky_1k.png", {}};
   EXPECT_EQ(server().findBrought(what, variant), "");
@@ -226,6 +227,7 @@ TEST_F(PhAssetSourceServerTest, AnEnvironmentIsOneFileThatSaysWhereItIsFrom) {
   origin.name = "Sky";
   EXPECT_EQ(saved.origin, origin);
   EXPECT_TRUE(saved.origin.isProtected);
+  EXPECT_TRUE(saved.origin.isNonCommercial);
   EXPECT_EQ(PhFilePath::shorten(server().findBrought(what, variant)),
             PhFilePath::shorten(path));
   PhOnlineAssetVariant other = variant;
@@ -296,14 +298,16 @@ TEST_F(PhAssetSourceServerTest, TheCreditsNameEachWorkOnce) {
   add(what, {"2k", {offerPicture("sky_2k.png", "png")}, "sky_2k.png", {}});
   what = asset(PhOnlineAssetKind::Environment, "Dawn");
   what.origin.authors = {"Ann", "Ben"};
-  what.origin.license = "CC-BY-4.0";
-  what.origin.licenseUrl = "https://example.com/by";
+  what.origin.license = "CC-BY-NC-4.0";
+  what.origin.licenseUrl = "https://example.com/by-nc";
+  what.origin.isNonCommercial = true;
   add(what, {"1k", {offerPicture("dawn.png", "png")}, "dawn.png", {}});
   EXPECT_EQ(phAssetCredits(project),
             "Works by others that are used here.\n"
             "\nDawn, by Ann, Ben\n"
             "  From Site: https://example.com/the_id\n"
-            "  Licence CC-BY-4.0: https://example.com/by\n"
+            "  Licence CC-BY-NC-4.0: https://example.com/by-nc\n"
+            "  Not for commercial use\n"
             "\nSky, by A. Maker\n"
             "  From Site: https://example.com/the_id\n"
             "  Licence CC0-1.0\n");

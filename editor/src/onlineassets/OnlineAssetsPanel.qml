@@ -12,7 +12,7 @@ Rectangle {
 
     readonly property var chosen: onlineAssetsModel.chosen
     readonly property bool isAnyChosen: chosen.id !== undefined
-    readonly property var license: onlineAssetsModel.protectedLicense
+    readonly property var license: onlineAssetsModel.restrictedLicense
     // Its terms are shown, to be agreed to.
     property bool isAsking: false
 
@@ -114,13 +114,16 @@ Rectangle {
 
         // ── A licence to agree to before its assets are shown ───────────
         PhCheckBox {
-            objectName: "withProtected"
+            objectName: "withRestricted"
+            // Its text goes on in a second line rather than out of the panel.
+            Layout.fillWidth: true
+            Component.onCompleted: contentItem.wrapMode = Text.WordWrap
             visible: root.license.name !== undefined
             text: qsTr("Show %1 assets too").arg(root.license.name ?? "")
-            checked: onlineAssetsModel.withProtected || root.isAsking
+            checked: onlineAssetsModel.withRestricted || root.isAsking
             onToggled: {
-                if (onlineAssetsModel.withProtected)
-                    onlineAssetsModel.leaveProtectedOut()
+                if (onlineAssetsModel.withRestricted)
+                    onlineAssetsModel.leaveRestrictedOut()
                 else
                     root.isAsking = !root.isAsking
             }
@@ -154,8 +157,16 @@ Rectangle {
                     PhLabel {
                         Layout.fillWidth: true
                         wrapMode: Text.WordWrap
+                        visible: root.license.isProtected ?? false
                         color: theme.color.textMuted
                         text: qsTr("A project with one of them is exported only as an application that is packed and encrypted, and without remote management.")
+                    }
+                    PhLabel {
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                        visible: root.license.isNonCommercial ?? false
+                        color: theme.color.textMuted
+                        text: qsTr("These models are marked NC, and exporting a project with one of them names it in a warning.")
                     }
                 }
             }
@@ -222,6 +233,7 @@ Rectangle {
                 required property string name
                 required property string picture
                 required property bool isProtected
+                required property bool isNonCommercial
                 readonly property bool isChosen: root.chosen.id === assetId
 
                 width: grid.cellWidth
@@ -260,6 +272,21 @@ Rectangle {
                             sourceSize: Qt.size(28, 28)
                             visible: tile.isProtected
                             source: "image://phicon/lock?color=%23e0b050"
+                        }
+                        Rectangle {
+                            objectName: "nonCommercial"
+                            anchors { top: parent.top; right: parent.right; margins: 5 }
+                            width: nc.implicitWidth + 6; height: nc.implicitHeight + 2
+                            radius: 2
+                            visible: tile.isNonCommercial
+                            color: "#e0b050"
+                            PhLabel {
+                                id: nc
+                                anchors.centerIn: parent
+                                color: "#202020"
+                                font.pixelSize: theme.font.size.small
+                                text: "NC"
+                            }
                         }
                     }
                     PhLabel {
@@ -329,6 +356,14 @@ Rectangle {
                     elide: Text.ElideRight
                     color: theme.color.textMuted
                     text: qsTr("Exported only packed and encrypted")
+                }
+                PhLabel {
+                    objectName: "chosenNonCommercial"
+                    Layout.fillWidth: true
+                    visible: root.isAnyChosen && root.chosen.isNonCommercial
+                    elide: Text.ElideRight
+                    color: theme.color.textMuted
+                    text: qsTr("Not for commercial use")
                 }
             }
             PhComboBox {

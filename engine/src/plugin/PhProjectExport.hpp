@@ -54,7 +54,8 @@
 // What is in the project from asset sites under a licence that asks that nobody
 // can take it out (PhAssetOrigin::isProtected) goes only into an application
 // whose pack is encrypted, and which cannot be looked into over MCP. A folder
-// says that it is not to be handed on.
+// says that it is not to be handed on. What allows no commercial use
+// (PhAssetOrigin::isNonCommercial) is exported, and the report names it.
 
 enum class PhExportForm {
   // A program of its own, to give to someone.
@@ -146,6 +147,9 @@ struct PH_API PhExportReport {
   // The assets whose licence asks that nobody can take them out
   // (PhAssetOrigin::isProtected), relative to the project.
   std::vector<std::string> protectedAssets;
+  // Those whose licence allows no commercial use
+  // (PhAssetOrigin::isNonCommercial), relative to the project.
+  std::vector<std::string> nonCommercialAssets;
   // Files from outside the project that were copied in.
   std::vector<std::string> copied;
   // Whether the project is to be packed, how many of its files then were, and

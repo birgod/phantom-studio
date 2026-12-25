@@ -59,17 +59,25 @@ public:
   std::vector<PhOnlineAssetKind> kinds() const override {
     return {PhOnlineAssetKind::Model, PhOnlineAssetKind::Environment};
   }
-  PhProtectedLicense protectedLicense() const override {
+  PhRestrictedLicense restrictedLicense() const override {
+    if (isNonCommercial)
+      return {.name = "Creative Commons NonCommercial",
+              .version = version,
+              .url = "https://example.com/nc",
+              .terms = "Use it as you like, but not in work that is mainly "
+                       "for commercial advantage or payment.",
+              .isNonCommercial = true};
     return isSelling
-               ? PhProtectedLicense{"Site Royalty Free", version,
-                                    "https://example.com/terms",
-                                    "Use it as you like.\nNobody may be able "
-                                    "to take it out of your work again. You "
-                                    "answer for it when somebody does take "
-                                    "it out, also when you did not know of "
-                                    "that. This one is between you and who "
-                                    "made it, from when you download it."}
-               : PhProtectedLicense{};
+               ? PhRestrictedLicense{"Site Royalty Free", version,
+                                     "https://example.com/terms",
+                                     "Use it as you like.\nNobody may be able "
+                                     "to take it out of your work again. You "
+                                     "answer for it when somebody does take "
+                                     "it out, also when you did not know of "
+                                     "that. This one is between you and who "
+                                     "made it, from when you download it.",
+                                     true}
+               : PhRestrictedLicense{};
   }
   bool search(const PhOnlineAssetQuery &query, std::stop_token,
               PhOnlineAssetPage &page, std::string &error) override {
@@ -103,9 +111,10 @@ public:
                       {"Ann", "Ben"},
                       "CC0-1.0",
                       "https://example.com/cc0"};
-      if (query.withProtected && i % 2 == 1) {
-        asset.origin.license = "Site Royalty Free";
-        asset.origin.isProtected = true;
+      if (query.withRestricted && i % 2 == 1) {
+        asset.origin.license = restrictedLicense().name;
+        asset.origin.isProtected = isSelling;
+        asset.origin.isNonCommercial = isNonCommercial;
       }
       page.assets.push_back(std::move(asset));
     }
@@ -128,6 +137,7 @@ public:
 
   std::string version = "2026-01-01"; // of its licence
   std::atomic<bool> isSelling{false};
+  std::atomic<bool> isNonCommercial{false};
   std::atomic<int> searches{0};
   std::atomic<bool> fails{false};
   std::atomic<bool> hidesTotal{false};
@@ -252,6 +262,17 @@ protected:
   }
   QQuickItem *item(const char *name) {
     return panel->findChild<QQuickItem *>(name);
+  }
+  // A panel docked small has what agrees to a licence in sight too.
+  void expectAnswerInSmallPanel(const char *variable) {
+    panel->setSize(QSizeF(260, 190));
+    picture(variable);
+    const QRectF agree = item("agree")->mapRectToItem(
+        panel.get(), item("agree")->boundingRect());
+    EXPECT_TRUE(panel->boundingRect().contains(agree))
+        << agree.x() << ", " << agree.y() << " + " << agree.width() << " x "
+        << agree.height();
+    panel->setSize(QSizeF(560, 420));
   }
 
   fs::path top;
@@ -404,32 +425,25 @@ TEST_F(PhOnlineAssetsPanelTest, ALicenceIsAgreedToBeforeItsAssetsAreShown) {
         .toBool();
   };
   EXPECT_FALSE(isProtected(1));
-  ASSERT_TRUE(item("withProtected")->isVisible());
+  ASSERT_TRUE(item("withRestricted")->isVisible());
   EXPECT_FALSE(item("terms")->isVisible());
 
   // Asked, and not yet agreed.
-  ASSERT_TRUE(QMetaObject::invokeMethod(item("withProtected"), "click"));
+  ASSERT_TRUE(QMetaObject::invokeMethod(item("withRestricted"), "click"));
   EXPECT_TRUE(item("terms")->isVisible());
-  EXPECT_FALSE(model->withProtected());
+  EXPECT_FALSE(model->withRestricted());
   picture("PH_PANEL_IMAGE_TERMS");
-  // A panel docked small has the answer in sight too.
-  panel->setSize(QSizeF(260, 190));
-  picture("PH_PANEL_IMAGE_TERMS_SMALL");
-  const QRectF agree =
-      item("agree")->mapRectToItem(panel.get(), item("agree")->boundingRect());
-  EXPECT_TRUE(panel->boundingRect().contains(agree))
-      << agree.y() << " + " << agree.height();
-  panel->setSize(QSizeF(560, 420));
-  ASSERT_TRUE(QMetaObject::invokeMethod(item("withProtected"), "click"));
+  expectAnswerInSmallPanel("PH_PANEL_IMAGE_TERMS_SMALL");
+  ASSERT_TRUE(QMetaObject::invokeMethod(item("withRestricted"), "click"));
   EXPECT_FALSE(item("terms")->isVisible());
-  EXPECT_FALSE(model->withProtected());
-  EXPECT_FALSE(item("withProtected")->property("checked").toBool());
+  EXPECT_FALSE(model->withRestricted());
+  EXPECT_FALSE(item("withRestricted")->property("checked").toBool());
 
-  ASSERT_TRUE(QMetaObject::invokeMethod(item("withProtected"), "click"));
+  ASSERT_TRUE(QMetaObject::invokeMethod(item("withRestricted"), "click"));
   ASSERT_TRUE(QMetaObject::invokeMethod(item("agree"), "click"));
-  EXPECT_TRUE(model->withProtected());
+  EXPECT_TRUE(model->withRestricted());
   EXPECT_FALSE(item("terms")->isVisible());
-  EXPECT_TRUE(item("withProtected")->property("checked").toBool());
+  EXPECT_TRUE(item("withRestricted")->property("checked").toBool());
   ASSERT_TRUE(ready());
   EXPECT_FALSE(isProtected(0));
   EXPECT_TRUE(isProtected(1));
@@ -444,24 +458,61 @@ TEST_F(PhOnlineAssetsPanelTest, ALicenceIsAgreedToBeforeItsAssetsAreShown) {
   // Remembered for the next time, but not for other terms.
   panel.reset();
   model = std::make_unique<PhOnlineAssetsModel>();
-  EXPECT_TRUE(model->withProtected());
+  EXPECT_TRUE(model->withRestricted());
   sources().removeSource("Site");
   site->version = "2027-01-01";
   sources().addSource(site);
-  EXPECT_FALSE(model->withProtected());
+  EXPECT_FALSE(model->withRestricted());
   sources().removeSource("Site");
   site->version = "2026-01-01";
   sources().addSource(site);
-  EXPECT_TRUE(model->withProtected());
+  EXPECT_TRUE(model->withRestricted());
 
   bringUp();
   ASSERT_TRUE(ready());
   model->choose("sky1");
-  model->leaveProtectedOut();
-  EXPECT_FALSE(model->withProtected());
+  model->leaveRestrictedOut();
+  EXPECT_FALSE(model->withRestricted());
   EXPECT_TRUE(model->chosen().isEmpty());
   ASSERT_TRUE(ready());
   EXPECT_FALSE(isProtected(1));
+}
+
+TEST_F(PhOnlineAssetsPanelTest, WhatIsNotForCommercialUseSaysSo) {
+  site->isNonCommercial = true;
+  sources().addSource(site);
+  open();
+  bringUp();
+  ASSERT_TRUE(ready());
+  const auto isNonCommercial = [this](int row) {
+    return model
+        ->data(model->index(row), PhOnlineAssetsModel::NonCommercialRole)
+        .toBool();
+  };
+  EXPECT_FALSE(isNonCommercial(1));
+  ASSERT_TRUE(QMetaObject::invokeMethod(item("withRestricted"), "click"));
+  ASSERT_TRUE(item("terms")->isVisible());
+  picture("PH_PANEL_IMAGE_TERMS_NC");
+  expectAnswerInSmallPanel("PH_PANEL_IMAGE_TERMS_NC_SMALL");
+  ASSERT_TRUE(QMetaObject::invokeMethod(item("agree"), "click"));
+  ASSERT_TRUE(ready());
+  EXPECT_FALSE(isNonCommercial(0));
+  EXPECT_TRUE(isNonCommercial(1));
+  model->choose("sky1");
+  ASSERT_TRUE(until([this] { return model->variant() >= 0; }));
+  EXPECT_TRUE(item("chosenNonCommercial")->isVisible());
+  EXPECT_FALSE(item("chosenProtected")->isVisible());
+  picture("PH_PANEL_IMAGE_NC");
+  model->addToProject();
+  ASSERT_TRUE(until([this] { return !added.isEmpty(); }));
+  const PhAssetOrigin origin = PhAsset::load(added.toStdString()).origin;
+  EXPECT_TRUE(origin.isNonCommercial);
+  EXPECT_FALSE(origin.isProtected);
+
+  model->leaveRestrictedOut();
+  EXPECT_TRUE(model->chosen().isEmpty());
+  ASSERT_TRUE(ready());
+  EXPECT_FALSE(isNonCommercial(1));
 }
 
 TEST_F(PhOnlineAssetsPanelTest, FetchingCanBeCancelledAndASiteCanFail) {

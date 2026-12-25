@@ -26,7 +26,7 @@ public:
   std::vector<PhOnlineAssetKind> kinds() const override {
     return {PhOnlineAssetKind::Model};
   }
-  PhProtectedLicense protectedLicense() const override;
+  PhRestrictedLicense restrictedLicense() const override;
   PhHttpClient::Headers headers() const override;
 
   bool search(const PhOnlineAssetQuery &query, std::stop_token stop,
