@@ -61,12 +61,20 @@ PhRef<PhAudioClipResource> rampClip(int sampleRate) {
   return PhRef<PhAudioClipResource>(resource);
 }
 
+// Where a movie of this test alone is made: another that runs beside it would
+// write the same one anew while it is played.
+std::filesystem::path moviePath(const std::string &name) {
+  const auto dir =
+      std::filesystem::temp_directory_path() / "PhPlaybackSync" /
+      testing::UnitTest::GetInstance()->current_test_info()->name();
+  std::filesystem::create_directories(dir);
+  return dir / name;
+}
+
 // Three seconds of grey whose every sample of sound holds a quarter of its
 // time. Empty without ffmpeg to make it.
 std::string rampMovie(int sampleRate, const std::string &name = "ramp.mkv") {
-  const auto dir = std::filesystem::temp_directory_path() / "PhPlaybackSync";
-  std::filesystem::create_directories(dir);
-  const auto path = (dir / name).string();
+  const std::string path = moviePath(name).string();
   const std::string make =
       "ffmpeg -v error -y -f lavfi -i color=c=gray:s=64x64:r=30:d=3 "
       "-f lavfi -i \"aevalsrc=0.25*t|0.25*t:s=" +
@@ -77,9 +85,7 @@ std::string rampMovie(int sampleRate, const std::string &name = "ramp.mkv") {
 
 // Three seconds of grey with a tone of 440 Hz.
 std::string toneMovie(int sampleRate, const std::string &name) {
-  const auto dir = std::filesystem::temp_directory_path() / "PhPlaybackSync";
-  std::filesystem::create_directories(dir);
-  const auto path = (dir / name).string();
+  const std::string path = moviePath(name).string();
   const std::string make =
       "ffmpeg -v error -y -f lavfi -i color=c=gray:s=64x64:r=30:d=3 "
       "-f lavfi -i \"aevalsrc=0.4*sin(2*PI*440*t)|0.4*sin(2*PI*440*t):s=" +
