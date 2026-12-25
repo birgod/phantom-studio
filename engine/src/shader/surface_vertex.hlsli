@@ -11,10 +11,13 @@
 // Another shader may include it with PH_SURFACE_OFFSET, having defined
 //
 //   float3 phSurfaceOffset(float3 position, float3 normal, float2 uv,
-//                          float4 color)
+//                          float4 color, float4x4 model)
 //
 // how far a vertex moves, in the world, from what the outputs would be without.
 // Not in the plain form: that has no matrix from the world to the picture.
+//
+// With PH_SURFACE_OBJECT the outputs have the model matrix, too, for a fragment
+// shader that asks where the thing it is on is.
 
 #if defined(PH_PLACED)
 #include "placements.hlsli"
@@ -69,6 +72,11 @@ struct Output
 #ifdef PH_SURFACE_OFFSET
     float3 restPos : TEXCOORD4; // before it moved
 #endif
+#ifdef PH_SURFACE_OBJECT
+    nointerpolation float4 modelX : TEXCOORD5; // its rows
+    nointerpolation float4 modelY : TEXCOORD6;
+    nointerpolation float4 modelZ : TEXCOORD7;
+#endif
     float4 position : SV_Position;
 };
 
@@ -86,6 +94,11 @@ Output main(Input input)
         output.vertexColor = 0;
 #ifdef PH_SURFACE_OFFSET
         output.restPos = 0;
+#endif
+#ifdef PH_SURFACE_OBJECT
+        output.modelX = 0;
+        output.modelY = 0;
+        output.modelZ = 0;
 #endif
         output.position = kNowhere;
         return output;
@@ -122,8 +135,13 @@ Output main(Input input)
 #ifdef PH_SURFACE_OFFSET
     output.restPos = worldPos.xyz;
     worldPos.xyz += phSurfaceOffset(worldPos.xyz, output.worldNormal,
-                                    input.texCoord, output.vertexColor);
+                                    input.texCoord, output.vertexColor, model);
     output.worldPos = worldPos.xyz;
+#endif
+#ifdef PH_SURFACE_OBJECT
+    output.modelX = model[0];
+    output.modelY = model[1];
+    output.modelZ = model[2];
 #endif
 #if defined(PH_INSTANCED) || defined(PH_PLACED)
     output.position = mul(viewProjection, worldPos);

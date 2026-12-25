@@ -154,8 +154,11 @@ bool PhGraphMaterial3dResource::movesVertices() const {
 }
 
 const char *PhGraphMaterial3dResource::vertexShaderName() const {
-  return movesVertices() ? _impl->program->offset.shader.c_str()
-                         : PhSurfaceMaterial3dResource::vertexShaderName();
+  if (movesVertices())
+    return _impl->program->offset.shader.c_str();
+  return _impl->program && _impl->program->tellsObject
+             ? kObjectVertexShader
+             : PhSurfaceMaterial3dResource::vertexShaderName();
 }
 
 uint32_t PhGraphMaterial3dResource::vertexUniformBufferCount() const {
@@ -304,7 +307,9 @@ PhGraphMaterial3dResource::cutoutShader(double time) const {
   if (const auto offset = vertexOffset(time))
     cutout->vertices = *offset;
   else
-    cutout->vertices.shader = PhVertexOffset::kStill;
+    cutout->vertices.shader = program->tellsObject
+                                  ? PhVertexOffset::kStillObject
+                                  : PhVertexOffset::kStill;
   cutout->parameters = blockOf(*program, *given, PhVector3f::Zero(),
                                program->cutout.usesTime ? time : 0.0);
   for (size_t slot = 0; slot < program->cutout.textures; ++slot)

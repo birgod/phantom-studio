@@ -24,6 +24,9 @@ struct PhMeshPlacements;
 // alone (kStill).
 struct PH_API PhVertexOffset {
   static constexpr const char *kStill = "exe://shader/surface";
+  // With the model matrix among the outputs
+  // (PhShaderGraphProgram::tellsObject).
+  static constexpr const char *kStillObject = "exe://shader/surface_object";
 
   // PhShaderGraphOffset::shader.
   std::string shader;

@@ -115,6 +115,8 @@ protected:
   // material moves its vertices itself (an inverted-hull outline). Its
   // instanced twin is the same name with "_instanced".
   virtual const char *vertexShaderName() const { return "surface"; }
+  // The same with the model matrix among its outputs.
+  static constexpr const char *kObjectVertexShader = "surface_object";
   // It is that of a PhVertexOffset: there is the instanced twin, which draws a
   // single one as well, and one with "_placed".
   virtual bool movesVertices() const { return false; }

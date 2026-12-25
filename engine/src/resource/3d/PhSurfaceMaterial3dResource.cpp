@@ -543,7 +543,10 @@ bool PhSurfaceMaterial3dResource::bindPlaced(
   if (!placements)
     return false;
   beginDraw();
-  if ((vertexShaderName() != std::string_view("surface") && !movesVertices()) ||
+  // The others have no form that is placed.
+  const std::string_view vertices = vertexShaderName();
+  if ((vertices != "surface" && vertices != kObjectVertexShader &&
+       !movesVertices()) ||
       !ensurePipeline(Placing::Placed, ctx))
     return false;
   cb.bindGraphicsPipeline(

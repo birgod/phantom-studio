@@ -248,6 +248,7 @@ struct Record {
          {"usesPicture", program.usesPicture},
          {"tellsFrame", program.tellsFrame},
          {"tellsView", program.tellsView},
+         {"tellsObject", program.tellsObject},
          {"values", ::toArchive(program.values)},
          {"textures", ::toArchive(program.textures)},
          {"reads", ::toArchive(program.reads)},
@@ -334,6 +335,7 @@ std::optional<Record> readRecord(const Place &place) {
   record.program.usesPicture = file.value("usesPicture", false);
   record.program.tellsFrame = file.value("tellsFrame", false);
   record.program.tellsView = file.value("tellsView", false);
+  record.program.tellsObject = file.value("tellsObject", false);
   record.program.values = parametersFrom(file["values"]);
   record.program.textures = parametersFrom(file["textures"]);
   record.program.reads = readsFrom(file["reads"]);

@@ -29,6 +29,10 @@ struct PhGraphPoint
     float4 color; // the vertex's
     float3 drawn; // where it is seen
     float2 pixel; // of the picture; a vertex has none
+#ifdef PH_GRAPH_OBJECT
+    float4 object[3]; // the rows of the matrix that takes what it is on here
+    bool front;       // the side that faces outwards; a vertex has none
+#endif
 };
 
 float phGraphTime() { return phCamera.w; }
@@ -54,6 +58,68 @@ float2 phGraphAroundUv(float3 direction, int layout)
     return phEnvEquirectangularUv(direction);
 }
 
+#ifdef PH_GRAPH_OBJECT
+// phGraphPoint's thing: its own space, and the world.
+
+float phGraphObjectTurn(PhGraphPoint at)
+{
+    return dot(at.object[0].xyz, cross(at.object[1].xyz, at.object[2].xyz));
+}
+
+float3 phGraphObjectOrigin(PhGraphPoint at)
+{
+    return float3(at.object[0].w, at.object[1].w, at.object[2].w);
+}
+
+float3 phGraphObjectScale(PhGraphPoint at)
+{
+    return float3(
+        length(float3(at.object[0].x, at.object[1].x, at.object[2].x)),
+        length(float3(at.object[0].y, at.object[1].y, at.object[2].y)),
+        length(float3(at.object[0].z, at.object[1].z, at.object[2].z)));
+}
+
+float3 phGraphFromObject(PhGraphPoint at, float3 way)
+{
+    return float3(dot(at.object[0].xyz, way), dot(at.object[1].xyz, way),
+                  dot(at.object[2].xyz, way));
+}
+
+// What is squashed flat has no way back: none then.
+float3 phGraphToObject(PhGraphPoint at, float3 way)
+{
+    const float3 x = at.object[0].xyz;
+    const float3 y = at.object[1].xyz;
+    const float3 z = at.object[2].xyz;
+    const float turn = phGraphObjectTurn(at);
+    if (abs(turn) < 1e-30)
+        return 0.0;
+    return (cross(y, z) * way.x + cross(z, x) * way.y + cross(x, y) * way.z) /
+           turn;
+}
+
+// Normals stay at a right angle to what they are of.
+float3 phGraphNormalFromObject(PhGraphPoint at, float3 normal)
+{
+    const float3 x = at.object[0].xyz;
+    const float3 y = at.object[1].xyz;
+    const float3 z = at.object[2].xyz;
+    const float3 turned = float3(dot(cross(y, z), normal),
+                                 dot(cross(z, x), normal),
+                                 dot(cross(x, y), normal));
+    return phGraphNormalize(phGraphObjectTurn(at) < 0.0 ? -turned : turned,
+                            normal);
+}
+
+float3 phGraphNormalToObject(PhGraphPoint at, float3 normal)
+{
+    return phGraphNormalize(at.object[0].xyz * normal.x +
+                                at.object[1].xyz * normal.y +
+                                at.object[2].xyz * normal.z,
+                            normal);
+}
+#endif
+
 #ifdef PH_GRAPH_OFFSET
 // How far a vertex there moves; no camera is known.
 float3 phGraphOffset(PhGraphPoint at);
@@ -67,10 +133,15 @@ float3 phGraphWithin(float3 offset, float reach)
 
 #ifdef PH_GRAPH_VERTEX
 
+#ifdef PH_GRAPH_OBJECT
+#define PH_SURFACE_OBJECT 1
+#endif
+
 // Reads all that the generated shader declares.
 float3 phGraphDeclared();
 
-float3 phSurfaceOffset(float3 position, float3 normal, float2 uv, float4 color)
+float3 phSurfaceOffset(float3 position, float3 normal, float2 uv, float4 color,
+                       float4x4 model)
 {
     PhGraphPoint at;
     at.position = position;
@@ -80,6 +151,12 @@ float3 phSurfaceOffset(float3 position, float3 normal, float2 uv, float4 color)
     at.color = color;
     at.drawn = position;
     at.pixel = 0.0;
+#ifdef PH_GRAPH_OBJECT
+    at.object[0] = model[0];
+    at.object[1] = model[1];
+    at.object[2] = model[2];
+    at.front = true;
+#endif
     const float3 offset = phGraphOffset(at);
     // Never so for a surface.
     if (phTextures.w != 0)
@@ -99,7 +176,15 @@ struct PhGraphInput
 #ifdef PH_GRAPH_OFFSET
     float3 rest : TEXCOORD4;
 #endif
+#ifdef PH_GRAPH_OBJECT
+    nointerpolation float4 objectX : TEXCOORD5;
+    nointerpolation float4 objectY : TEXCOORD6;
+    nointerpolation float4 objectZ : TEXCOORD7;
+#endif
     float4 pixel : SV_Position;
+#ifdef PH_GRAPH_OBJECT
+    bool front : SV_IsFrontFace;
+#endif
 };
 
 #ifdef PH_GRAPH_OFFSET
@@ -146,6 +231,13 @@ PhGraphPoint phGraphPoint(PhGraphInput input)
     at.color = input.color;
     at.drawn = input.position;
     at.pixel = input.pixel.xy;
+#ifdef PH_GRAPH_OBJECT
+    at.object[0] = input.objectX;
+    at.object[1] = input.objectY;
+    at.object[2] = input.objectZ;
+    // What is mirrored has its triangles the other way round.
+    at.front = input.front == (phGraphObjectTurn(at) >= 0.0);
+#endif
 #ifdef PH_GRAPH_OFFSET
     at.position = input.rest;
     at.normal = phGraphMovedNormal(at);
@@ -172,6 +264,36 @@ float3 phGraphNormalMap(PhGraphPoint at, float2 uv, float3 sampled,
     float3 B = -phGraphNormalize(cross(at.normal, T), (float3)0.0);
     return phGraphNormalize(
         mul(tangentNormal, float3x3(T, B, at.normal)), at.normal);
+}
+
+// Along the surface, normalized and at right angles: x the way the texture's
+// picture goes to the right, y the way it goes up, z the way it faces. A normal
+// map's lean is told in these.
+float3x3 phGraphAlongTexture(PhGraphPoint at)
+{
+    const float3 x = ddx(at.drawn);
+    const float3 y = ddy(at.drawn);
+    const float2 uvX = ddx(at.uv);
+    const float2 uvY = ddy(at.uv);
+    // Seen from behind, or mirrored, the picture goes the other way round.
+    const bool turned = uvX.x * uvY.y - uvX.y * uvY.x < 0.0;
+    const float3 normal = at.normal;
+    float3 right = x * uvY.y - y * uvX.y;
+    if (turned)
+        right = -right;
+    right -= normal * dot(normal, right);
+    // Any way there is where the texture is the same all over.
+    right = phGraphNormalize(
+        right, phGraphNormalize(cross(abs(normal.y) < 0.9
+                                          ? float3(0.0, 1.0, 0.0)
+                                          : float3(1.0, 0.0, 0.0),
+                                      normal),
+                                float3(1.0, 0.0, 0.0)));
+    float3 up = x * uvY.x - y * uvX.x;
+    if (turned)
+        up = -up;
+    const float3 across = cross(normal, right);
+    return float3x3(right, dot(across, up) < 0.0 ? -across : across, normal);
 }
 
 // phGraphAroundUv's from pixel to pixel, by how the direction changes: its own
