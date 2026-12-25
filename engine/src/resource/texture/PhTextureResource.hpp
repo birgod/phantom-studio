@@ -87,6 +87,12 @@ protected:
   // when the device has no BC support at all.
   bool uploadImageToGpu(const PhImage &image);
 
+  // Whether an uploaded picture gets smaller and smaller copies of itself, for
+  // where it is drawn small. One in blocks, or that a pass resolves, has none.
+  // False when it is so already; the picture there stays as it is.
+  bool setMipmapped(bool mipmapped);
+  bool isMipmapped() const;
+
   // Create a GPU color target (ColorTarget|Sampler) + sampler owned by the
   // base. Used by render targets (e.g. PhRenderTextureResource). No image
   // upload. With `mipLevels` above 1 whoever writes it fills the levels below
@@ -116,6 +122,8 @@ protected:
   void destroyGpuResources();
 
 private:
+  // The levels a picture so large gets.
+  uint32_t pictureLevels(const PhImage &image) const;
   // The sampler for the current filter/wrap settings, created on first use and
   // kept (see Impl::samplers). Called with gpuMutex held.
   PhGpuSampler *currentSampler();

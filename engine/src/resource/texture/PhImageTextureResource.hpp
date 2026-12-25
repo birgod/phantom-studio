@@ -34,6 +34,11 @@ public:
   bool hasColorSpace() const;
   // For the panel, one a line, the empty name first.
   std::string colorSpaceOptions() const;
+  // With smaller copies of itself, so that it is smooth where it is seen small
+  // or at a slant; a third more video memory.
+  bool mipmaps() const { return isMipmapped(); }
+  void setMipmaps(bool enabled);
+
   // Whether the colour space could be used.
   PhDiagnostic status() const;
 

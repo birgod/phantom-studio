@@ -109,6 +109,15 @@ std::string PhImageTextureResource::colorSpaceOptions() const {
   return phColorSpaceOptions("As the file says");
 }
 
+void PhImageTextureResource::setMipmaps(bool enabled) {
+  if (!setMipmapped(enabled))
+    return;
+  // Anew in the background; the one there is drawn until then.
+  if (isGpuReady())
+    uploadInBackground();
+  notifyPropertyChanged("mipmaps");
+}
+
 PhDiagnostic PhImageTextureResource::status() const {
   return _impl->status.get();
 }
@@ -389,6 +398,13 @@ PH_REGISTRATION {
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
             "Whether the file could be read, and in its colour space.")
+      .property("mipmaps", &PhImageTextureResource::mipmaps,
+                &PhImageTextureResource::setMipmaps)
+      .meta(PhMeta::Description,
+            "Smaller copies of the picture, for where it is drawn small or at "
+            "a slant: without them a fine pattern on a 3D surface shimmers. "
+            "Also what a shader graph reads by a level. Takes a third more "
+            "video memory; a picture in compressed blocks has none.")
       .method("setImage", &PhImageTextureResource::setImage)
       // The reflected form hands out a mutable alias -- the same boundary the
       // image graph nodes have, and for the same reason.

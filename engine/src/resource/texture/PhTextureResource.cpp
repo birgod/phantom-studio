@@ -15,6 +15,8 @@
 #include "render/PhYuvResolver.hpp"
 
 #include <algorithm>
+#include <atomic>
+#include <bit>
 #include <mutex>
 #include <optional>
 #include <unordered_map>
@@ -46,6 +48,8 @@ struct PhTextureResource::Impl {
   int gpuWidth = 0;
   int gpuHeight = 0;
   PhImage::Format imageFormat = PhImage::Format::Unknown;
+
+  std::atomic<bool> mipmapped{false};
 
   mutable std::mutex gpuMutex;
 
@@ -192,7 +196,27 @@ bool deviceSamplesEveryPlane(const PhGpuDevice &device, PhPixelFormat format) {
   return true;
 }
 
+// The smaller copies are drawn, one from the other.
+PhGpuTextureUsage usageWith(uint32_t mipLevels) {
+  return mipLevels > 1
+             ? PhGpuTextureUsage::Sampler | PhGpuTextureUsage::ColorTarget
+             : PhGpuTextureUsage::Sampler;
+}
+
 } // namespace
+
+bool PhTextureResource::setMipmapped(bool mipmapped) {
+  return _impl->mipmapped.exchange(mipmapped) != mipmapped;
+}
+
+bool PhTextureResource::isMipmapped() const { return _impl->mipmapped; }
+
+uint32_t PhTextureResource::pictureLevels(const PhImage &image) const {
+  if (!_impl->mipmapped || phIsBlockCompressed(image.format()))
+    return 1;
+  return static_cast<uint32_t>(std::bit_width(
+      static_cast<uint32_t>(std::max(image.width(), image.height()))));
+}
 
 bool PhTextureResource::uploadImageToGpu(const PhImage &image) {
   if (!image.isValid())
@@ -252,18 +276,20 @@ PhTextureResource::buildGpuTexture(const PhImage &image) const {
   if (format == PhGpuTextureFormat::Unknown)
     return nullptr;
 
+  const uint32_t mipLevels = pictureLevels(*pixels);
   auto texture = device->newTexture();
   texture->setType(PhGpuTextureType::Texture2D);
   texture->setFormat(format);
   texture->setSize(pixels->width(), pixels->height());
-  texture->setUsage(PhGpuTextureUsage::Sampler);
-  texture->setMipLevels(1);
+  texture->setUsage(usageWith(mipLevels));
+  texture->setMipLevels(mipLevels);
   if (!texture->create())
     return nullptr;
   auto commands = device->acquireCommandBuffer();
   if (!commands)
     return nullptr;
   texture->uploadFromImage(*commands, *pixels);
+  commands->generateMipmaps(*texture);
   // Submitted before it is published, so every draw that can see it is
   // submitted after the copy.
   commands->submit(/*waitForIdle=*/false);
@@ -304,12 +330,14 @@ bool PhTextureResource::uploadDirect(const PhImage &image,
     return false;
 
   auto *device = gs->device();
+  const uint32_t mipLevels = pictureLevels(image);
 
   const bool needsCreate = !_impl->gpuReady || !_impl->gpuTexture ||
                            _impl->gpuWidth != image.width() ||
                            _impl->gpuHeight != image.height() ||
                            _impl->imageFormat != image.format() ||
-                           _impl->gpuTexture->format() != texFormat;
+                           _impl->gpuTexture->format() != texFormat ||
+                           _impl->gpuTexture->mipLevels() != mipLevels;
 
   if (needsCreate) {
     if (_impl->gpuTexture) {
@@ -321,8 +349,8 @@ bool PhTextureResource::uploadDirect(const PhImage &image,
     _impl->gpuTexture->setType(PhGpuTextureType::Texture2D);
     _impl->gpuTexture->setFormat(texFormat);
     _impl->gpuTexture->setSize(image.width(), image.height());
-    _impl->gpuTexture->setUsage(PhGpuTextureUsage::Sampler);
-    _impl->gpuTexture->setMipLevels(1);
+    _impl->gpuTexture->setUsage(usageWith(mipLevels));
+    _impl->gpuTexture->setMipLevels(mipLevels);
 
     if (!_impl->gpuTexture->create())
       return false;
@@ -340,6 +368,7 @@ bool PhTextureResource::uploadDirect(const PhImage &image,
     return false;
 
   _impl->gpuTexture->uploadFromImage(*cmdBuffer, image);
+  cmdBuffer->generateMipmaps(*_impl->gpuTexture);
   // Not waiting for idle: the pixels are already in the transfer buffer, and
   // anything that samples the texture is submitted after this on the same
   // queue. Waiting made every streamed frame (a movie, a camera) wait for the
