@@ -1105,6 +1105,51 @@ TEST(PhMusicNodesTest, NotesWaitForTheNextStep) {
             (std::vector<int64_t>{9000, 13000}));
 }
 
+// The second of every two sixteenths is late in the file, and soft.
+TEST(PhMusicNodesTest, NotesSwingAsAFileDoes) {
+  Patch patch;
+  auto *player = patch.add<Player>();
+  player->on(0, 1, 60, 0.5f);
+  player->off(3000, 1, 60);
+  player->on(6000, 2, 60, 0.5f);
+  player->off(9000, 2, 60);
+  player->on(Patch::kSixteenth * 17, 3, 60, 0.5f); // the next time round
+  auto *groove = patch.add<PhGrooveNode>();
+  std::vector<PhNoteClip::Note> swung;
+  for (int i = 0; i < 16; ++i)
+    swung.push_back(
+        {i * 0.25 + (i % 2 ? 0.05 : 0.0), 0.1, 36, i % 2 ? 0.4f : 0.8f, 1, 0});
+  groove->setGroove(PhRef<PhNoteClipResource>(clipOf(swung, 4.0)));
+  auto *heard = patch.add<Listener>();
+  patch.wire(player, "notes", groove, "notes");
+  patch.wire(groove, "out", heard, "notes");
+  patch.play(Patch::kSixteenth * 17 + 12000);
+  const auto near = [](int64_t is, int64_t at) {
+    return std::abs(is - at) <= 1;
+  };
+  const auto on = framesOf(*heard->take, Type::NoteOn);
+  ASSERT_EQ(on.size(), 3u);
+  EXPECT_EQ(on[0], 0);
+  EXPECT_TRUE(near(on[1], 7200)) << on[1];
+  EXPECT_TRUE(near(on[2], Patch::kSixteenth * 17 + 1200)) << on[2];
+  const auto off = framesOf(*heard->take, Type::NoteOff);
+  ASSERT_EQ(off.size(), 2u);
+  EXPECT_EQ(off[0], 3000);
+  EXPECT_TRUE(near(off[1], 10200)) << off[1] << ": as long as it was";
+  EXPECT_NEAR((*heard->take)[0].event.value, 0.5 * 0.8 / 0.6, 1e-3);
+  // None of it, and it is as it was played.
+  groove->setTiming(0.0f);
+  groove->setVelocity(0.0f);
+  heard->take->clear();
+  player->score->clear();
+  const int64_t next = patch.now.frame / 24000 * 24000 + 30000;
+  player->on(next, 9, 60, 0.5f);
+  player->off(next + 10, 9, 60);
+  patch.play(30000);
+  EXPECT_EQ(framesOf(*heard->take, Type::NoteOn), std::vector<int64_t>{next});
+  EXPECT_EQ((*heard->take)[0].event.value, 0.5f);
+}
+
 TEST(PhMusicNodesTest, NotesAreAllAsLong) {
   Patch patch;
   auto *player = patch.add<Player>();

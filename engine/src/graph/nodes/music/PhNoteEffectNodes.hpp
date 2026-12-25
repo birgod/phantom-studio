@@ -1,6 +1,7 @@
 #pragma once
 
 #include "audio/PhMusicalScale.hpp"
+#include "core/PhRef.hpp"
 #include "graph/PhSignalSettingsNode.hpp"
 #include "reflection/PhApi.hpp"
 
@@ -8,6 +9,7 @@
 #include <memory>
 #include <string>
 
+class PhNoteClipResource;
 struct PhMusicalLength;
 
 // Notes that are played by hand, put on the lines of a grid: each waits for the
@@ -77,4 +79,41 @@ public:
 
   std::unique_ptr<PhAudioProcessor>
   createProcessor(const PhAudioProcessSetup &setup) const override;
+};
+
+// Notes that swing as those of a MIDI file do: as late as the ones there are on
+// each step, and as hard. What repeats is the file's bars.
+//
+// ⚠️ A note cannot be played before it comes: one that the file has early is
+// played on time.
+class PH_API PhGrooveNode : public PhSignalSettingsNode {
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
+
+public:
+  PhGrooveNode();
+  ~PhGrooveNode() override;
+
+  PhRef<PhNoteClipResource> groove() const;
+  void setGroove(PhRef<PhNoteClipResource> groove);
+  // The grid that both are on.
+  const std::string &every() const;
+  void setEvery(const std::string &every);
+  std::string everyOptions() const;
+  // How much of what is late in the file.
+  float timing() const { return setting(0); }
+  void setTiming(float timing) { setSetting(0, timing, 0.0f, 2.0f, "timing"); }
+  // How much of what is loud and soft in it.
+  float velocity() const { return setting(1); }
+  void setVelocity(float velocity) {
+    setSetting(1, velocity, 0.0f, 2.0f, "velocity");
+  }
+  // Late by up to this much of a step besides, each note otherwise.
+  float random() const { return setting(2); }
+  void setRandom(float random) { setSetting(2, random, 0.0f, 1.0f, "random"); }
+
+  std::unique_ptr<PhAudioProcessor>
+  createProcessor(const PhAudioProcessSetup &setup) const override;
+  uint64_t processorSignature() const override;
 };

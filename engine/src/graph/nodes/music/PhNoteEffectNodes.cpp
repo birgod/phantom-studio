@@ -1,15 +1,21 @@
 #include "graph/nodes/music/PhNoteEffectNodes.hpp"
 
+#include "audio/PhMusicalClock.hpp"
 #include "audio/PhMusicalText.hpp"
+#include "audio/PhNoteClip.hpp"
 #include "audio/dsp/PhAudioMath.hpp"
 #include "audio/dsp/PhAudioNotes.hpp"
 #include "graph/PhGraphMeta.hpp"
 #include "reflection/PhReflection.hpp"
+#include "resource/audio/PhNoteClipResource.hpp"
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstdint>
+#include <utility>
+#include <vector>
 
 namespace {
 
@@ -129,6 +135,135 @@ public:
       }
     }
     _ends.run(now.frame, block.frames, *out);
+  }
+};
+
+// Of each step of a file's bars: how late its notes are, in quarters, and how
+// hard, 1 being as hard as they are on the whole.
+struct Groove {
+  struct Step {
+    double late = 0.0;
+    double velocity = 1.0;
+  };
+  double step = 0.25;
+  std::vector<Step> steps;
+};
+
+std::shared_ptr<const Groove> grooveOf(const PhNoteClip &clip, double step) {
+  auto groove = std::make_shared<Groove>();
+  groove->step = step;
+  const double all = clip.wholeBars();
+  const auto count =
+      static_cast<size_t>(std::clamp(std::round(all / step), 1.0, 65536.0));
+  groove->steps.resize(count);
+  std::vector<double> late(count), velocity(count);
+  std::vector<int> notes(count);
+  double loudness = 0.0;
+  for (const PhNoteClip::Note &note : clip.notes) {
+    const double nearest = std::round(note.quarter / step);
+    const size_t at = static_cast<size_t>(nearest) % count;
+    late[at] += note.quarter - nearest * step;
+    velocity[at] += note.velocity;
+    loudness += note.velocity;
+    ++notes[at];
+  }
+  loudness /= std::max<double>(1.0, static_cast<double>(clip.notes.size()));
+  for (size_t i = 0; i < count; ++i)
+    if (notes[i] > 0)
+      groove->steps[i] = {late[i] / notes[i],
+                          loudness > 0.0 ? velocity[i] / notes[i] / loudness
+                                         : 1.0};
+  return groove;
+}
+
+class GrooveProcessor : public PhAudioProcessor {
+private:
+  struct Late {
+    uint32_t note = 0;
+    int64_t by = 0;
+  };
+  std::shared_ptr<const Groove> _groove; // null: straight
+  double _step;
+  std::array<Late, 128> _late;
+  size_t _count = 0;
+  PhAudioEventQueue _waiting;
+  uint32_t _seed = 0x9e3779b9u;
+  uint32_t _jumps = 0;
+  bool _running = false;
+
+  double chance() {
+    _seed ^= _seed << 13;
+    _seed ^= _seed >> 17;
+    _seed ^= _seed << 5;
+    return _seed / 4294967296.0;
+  }
+
+public:
+  GrooveProcessor(std::shared_ptr<const Groove> groove, double step)
+      : _groove(std::move(groove)), _step(step) {}
+
+  void takeOver(PhAudioProcessor &previous) override {
+    const auto *from = dynamic_cast<GrooveProcessor *>(&previous);
+    if (!from)
+      return;
+    _late = from->_late;
+    _count = from->_count;
+    _waiting = from->_waiting;
+    _seed = from->_seed;
+    _jumps = from->_jumps;
+    _running = from->_running;
+  }
+
+  void process(const PhAudioProcessBlock &block) override {
+    PhAudioEventList *out = block.eventsOut();
+    if (!out)
+      return;
+    const PhAudioTransport &now = block.transport;
+    if (_running && (!now.playing || now.jumps != _jumps)) {
+      _waiting.end(0, *out);
+      _count = 0;
+    }
+    _running = now.playing;
+    _jumps = now.jumps;
+    const double timing = phParameter(block, 0);
+    const double velocity = phParameter(block, 1);
+    const double random = phParameter(block, 2);
+    for (PhAudioEvent event : block.eventsIn()) {
+      int64_t by = 0;
+      if (event.type == PhAudioEventType::Silence) {
+        _waiting.end(event.offset, *out);
+        _count = 0;
+      } else if (event.type == PhAudioEventType::NoteOn && now.playing &&
+                 now.perFrame > 0.0) {
+        double late = random * _step * chance();
+        const double at = now.quarter + event.offset * now.perFrame;
+        const double step = std::round(at / _step);
+        if (_groove && step >= 0.0) {
+          const Groove::Step &is =
+              _groove->steps[static_cast<size_t>(step) % _groove->steps.size()];
+          late += std::max(0.0, is.late) * timing;
+          event.value = static_cast<float>(std::clamp(
+              event.value * (1.0 + (is.velocity - 1.0) * velocity), 0.01, 1.0));
+        }
+        by = std::llround(late / now.perFrame);
+        if (by > 0 && _count < _late.size())
+          _late[_count++] = {event.note, by};
+        else
+          by = 0;
+      } else if (event.type == PhAudioEventType::NoteOff) {
+        const auto end = _late.begin() + static_cast<std::ptrdiff_t>(_count);
+        const auto at = std::find_if(_late.begin(), end, [&](const Late &l) {
+          return l.note == event.note;
+        });
+        if (at != end) {
+          by = at->by;
+          *at = _late[--_count];
+        }
+      }
+      if (by == 0 || !_waiting.add(event, now.frame + event.offset + by))
+        out->add(event);
+    }
+    _waiting.run(now.frame, block.frames, *out);
   }
 };
 
@@ -267,6 +402,74 @@ PhTransposeNode::createProcessor(const PhAudioProcessSetup &) const {
   return std::make_unique<TransposeProcessor>();
 }
 
+struct PhGrooveNode::Impl {
+  PhRef<PhNoteClipResource> clip;
+  std::string every = "1/16";
+  double step = 0.25;
+  // What was made of what, made again when that is another.
+  mutable std::shared_ptr<const PhNoteClip> read;
+  mutable std::shared_ptr<const Groove> groove;
+
+  std::shared_ptr<const PhNoteClip> held() const {
+    const auto *resource = clip.get();
+    auto notes = resource ? resource->clip() : nullptr;
+    return notes && !notes->notes.empty() ? notes : nullptr;
+  }
+};
+
+PhGrooveNode::PhGrooveNode()
+    : PhSignalSettingsNode("Groove", {1.0f, 1.0f, 0.0f}),
+      _impl(std::make_unique<Impl>()) {
+  addEventInput("notes");
+  addEventOutput("out");
+}
+
+PhGrooveNode::~PhGrooveNode() = default;
+
+PhRef<PhNoteClipResource> PhGrooveNode::groove() const {
+  return _impl->clip.shared();
+}
+void PhGrooveNode::setGroove(PhRef<PhNoteClipResource> groove) {
+  if (_impl->clip.shared() == groove.shared())
+    return;
+  _impl->clip = groove.shared();
+  notifyPropertyChanged("groove");
+}
+
+const std::string &PhGrooveNode::every() const { return _impl->every; }
+void PhGrooveNode::setEvery(const std::string &every) {
+  if (_impl->every == every)
+    return;
+  _impl->every = every;
+  if (const auto length = PhMusicalLength::parse(every);
+      length && length->unit == PhMusicalLength::Unit::Quarters) {
+    _impl->step = std::max(1.0 / 64.0, length->amount);
+    _impl->read.reset();
+  }
+  notifyPropertyChanged("every");
+}
+std::string PhGrooveNode::everyOptions() const {
+  return "1/4\n1/8\n1/8t\n1/16\n1/16t\n1/32";
+}
+
+std::unique_ptr<PhAudioProcessor>
+PhGrooveNode::createProcessor(const PhAudioProcessSetup &) const {
+  if (const auto notes = _impl->held(); !notes) {
+    _impl->read.reset();
+    _impl->groove.reset();
+  } else if (notes != _impl->read) {
+    _impl->read = notes;
+    _impl->groove = grooveOf(*notes, _impl->step);
+  }
+  return std::make_unique<GrooveProcessor>(_impl->groove, _impl->step);
+}
+
+uint64_t PhGrooveNode::processorSignature() const {
+  const auto notes = _impl->held();
+  const uint64_t held = notes ? std::bit_cast<uintptr_t>(notes.get()) : 0;
+  return held * 1099511628211ull ^ std::bit_cast<uint64_t>(_impl->step);
+}
+
 PH_REGISTRATION {
   PhType<PhQuantizeNode>("QuantizeNode")
       .module("Graph")
@@ -342,5 +545,40 @@ PH_REGISTRATION {
       .meta(PhMeta::Description, "How hard they are played, times this.")
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Max, 10.0)
+      .meta(PhMeta::Step, 0.01);
+
+  PhType<PhGrooveNode>("GrooveNode")
+      .module("Graph")
+      .constructor<>()
+      .base<PhGraphNode>()
+      .typeMeta(PhMeta::Category, "Music")
+      .typeMeta(PhMeta::LiveOnly)
+      .typeMeta(PhMeta::Description,
+                "Notes that swing as those of a MIDI file do: late and loud "
+                "where those are. One that the file has early is played on "
+                "time, there being no way to play it before it comes.")
+      .property("groove", &PhGrooveNode::groove, &PhGrooveNode::setGroove)
+      .meta(PhMeta::Description,
+            "The MIDI file that is played as these are to be; its bars go "
+            "round. None leaves only what is random.")
+      .method("everyOptions", &PhGrooveNode::everyOptions)
+      .property("every", &PhGrooveNode::every, &PhGrooveNode::setEvery)
+      .meta(PhMeta::OptionsMethod, "everyOptions")
+      .meta(PhMeta::Description, "The grid both are on.")
+      .property("timing", &PhGrooveNode::timing, &PhGrooveNode::setTiming)
+      .meta(PhMeta::Description, "How much of what is late in it.")
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 2.0)
+      .meta(PhMeta::Step, 0.01)
+      .property("velocity", &PhGrooveNode::velocity, &PhGrooveNode::setVelocity)
+      .meta(PhMeta::Description, "How much of what is loud and soft in it.")
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 2.0)
+      .meta(PhMeta::Step, 0.01)
+      .property("random", &PhGrooveNode::random, &PhGrooveNode::setRandom)
+      .meta(PhMeta::Description,
+            "Late besides, each note otherwise: by up to this much of a step.")
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 1.0)
       .meta(PhMeta::Step, 0.01);
 }

@@ -1431,6 +1431,14 @@ type Graph.GraphRunTransition
 type Graph.GraphsChangedEvent
   constructor()
   property revision: unsigned long
+type Graph.GrooveNode : GraphNode
+  constructor()
+  method everyOptions() -> string
+  property every: string
+  property groove: Ref<NoteClipResource>
+  property random: float
+  property timing: float
+  property velocity: float
 type Graph.GroupNode : StartableNode
   constructor()
   property mode: GraphMode
@@ -8782,6 +8790,9 @@ node GraphOutputNode
   input finish: exec
   input result: any
 node GraphPartNode
+node GrooveNode
+  input notes: events
+  output out: events
 node GroupNode
   output result: any
 node HoldNode
