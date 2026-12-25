@@ -30,7 +30,7 @@ struct PbrMaterialBlock {
                            // useMetalnessRoughness, useGeometryOcclusion
   float emissionColor[4];  // rgb=emission
   int32_t flags2[4];       // x=useEmissionColor, y=base colour map holds
-                           // linear light
+                           // linear light, z=bySecondSet
   float specularParams[4]; // specularWeight, specularIor, baseDiffuseRoughness
   float specularColor[4];  // rgb=specular tint
   float coatParams[4];     // coatWeight, coatRoughness, coatIor
@@ -97,6 +97,29 @@ struct PbrMaterialParams {
     const auto own =
         std::ranges::find(mapPlacements, map, &PhMapPlacement::map);
     return own != mapPlacements.end() ? own->placement : placement;
+  }
+  bool isBySecondSet(size_t map) const {
+    return placementOf(static_cast<PhPbrMap>(map)).uvSet == 1;
+  }
+  // Those there are on a mesh with a second set of texture coordinates, or on
+  // one without.
+  std::array<std::shared_ptr<PhTextureResource>, kPhPbrMaps>
+  mapsOn(bool hasSecondSet) const {
+    std::array<std::shared_ptr<PhTextureResource>, kPhPbrMaps> there;
+    const auto all = maps();
+    for (size_t i = 0; i < all.size(); ++i)
+      if (*all[i] && (hasSecondSet || !isBySecondSet(i)))
+        there[i] = all[i]->shared();
+    return there;
+  }
+  // A bit for each map that lies by the second set.
+  int bySecondSet() const {
+    int which = 0;
+    const auto all = maps();
+    for (size_t i = 0; i < all.size(); ++i)
+      if (*all[i] && isBySecondSet(i))
+        which |= 1 << i;
+    return which;
   }
   // As a uniform block has them, as many maps as it holds.
   void writePlacements(std::span<float[4]> axes,
@@ -353,6 +376,16 @@ void PhPbrMaterial3dResource::setUvRotation(float v) {
   notifyPropertyChanged("uvRotation");
 }
 
+int PhPbrMaterial3dResource::uvSet() const { return _impl->placement.uvSet; }
+void PhPbrMaterial3dResource::setUvSet(int v) {
+  v = std::clamp(v, 0, 1);
+  if (_impl->placement.uvSet == v)
+    return;
+  _impl->placement.uvSet = v;
+  _impl->publish();
+  notifyPropertyChanged("uvSet");
+}
+
 std::vector<PhMapPlacement> PhPbrMaterial3dResource::mapPlacements() const {
   return _impl->mapPlacements;
 }
@@ -484,9 +517,12 @@ PhRef<PhTextureResource> PhPbrMaterial3dResource::fuzzRoughnessMap() const {
 void PhPbrMaterial3dResource::bindParameters(
     PhGpuCommandBuffer &cb, const PhMaterialRenderContext &ctx) {
   const auto p = _impl->drawn.get();
-  uint32_t slot = 0;
-  for (const auto *map : p->maps())
-    bindTexture(cb, slot++, map->shared());
+  const auto maps = p->mapsOn(ctx.secondTexCoords != nullptr);
+  for (size_t i = 0; i < maps.size(); ++i)
+    bindTexture(cb, static_cast<uint32_t>(i), maps[i]);
+  const auto of = [&](PhPbrMap map) -> const auto & {
+    return maps[static_cast<size_t>(map)];
+  };
 
   PbrMaterialBlock mb{};
   mb.baseColor[0] = p->baseColor.r;
@@ -507,17 +543,18 @@ void PhPbrMaterial3dResource::bindParameters(
   // The base colour slot always samples: the shared white texture stands in
   // when no map is set, so there is no branch to take.
   mb.flags[0] = 1;
-  mb.flags[1] = p->normalMap ? 1 : 0;
-  mb.flags[2] = p->metalnessRoughnessMap ? 1 : 0;
-  mb.flags[3] = p->geometryOcclusionMap ? 1 : 0;
+  mb.flags[1] = of(PhPbrMap::Normal) ? 1 : 0;
+  mb.flags[2] = of(PhPbrMap::MetalnessRoughness) ? 1 : 0;
+  mb.flags[3] = of(PhPbrMap::GeometryOcclusion) ? 1 : 0;
 
   mb.emissionColor[0] = p->emissionColor.r;
   mb.emissionColor[1] = p->emissionColor.g;
   mb.emissionColor[2] = p->emissionColor.b;
   mb.emissionColor[3] = 1.0f;
 
-  mb.flags2[0] = p->emissionColorMap ? 1 : 0;
-  mb.flags2[1] = bindsLinearLight(p->baseColorMap.shared()) ? 1 : 0;
+  mb.flags2[0] = of(PhPbrMap::EmissionColor) ? 1 : 0;
+  mb.flags2[1] = bindsLinearLight(of(PhPbrMap::BaseColor)) ? 1 : 0;
+  mb.flags2[2] = p->bySecondSet();
 
   mb.specularParams[0] = p->specularWeight;
   mb.specularParams[1] = p->specularIor;
@@ -545,10 +582,10 @@ void PhPbrMaterial3dResource::bindParameters(
   mb.detailParams[2] = std::cos(turn);
   mb.detailParams[3] = std::sin(turn);
 
-  mb.flags3[0] = p->specularRoughnessAnisotropyMap ? 1 : 0;
-  mb.flags3[1] = p->fuzzColorMap ? 1 : 0;
-  mb.flags3[2] = bindsLinearLight(p->fuzzColorMap.shared()) ? 1 : 0;
-  mb.flags3[3] = p->fuzzRoughnessMap ? 1 : 0;
+  mb.flags3[0] = of(PhPbrMap::SpecularRoughnessAnisotropy) ? 1 : 0;
+  mb.flags3[1] = of(PhPbrMap::FuzzColor) ? 1 : 0;
+  mb.flags3[2] = bindsLinearLight(of(PhPbrMap::FuzzColor)) ? 1 : 0;
+  mb.flags3[3] = of(PhPbrMap::FuzzRoughness) ? 1 : 0;
 
   p->writePlacements(mb.uvAxes, mb.uvOffsets);
 
@@ -566,7 +603,7 @@ struct PbrAsLitBlock {
   int32_t flags[4];      // useBaseColor, useNormal, useEmission,
                          // base colour map holds linear light
   float uvAxes[3][4];    // PhUvPlacement::axes of each map
-  float uvOffsets[2][4]; // two to a vector
+  float uvOffsets[2][4]; // two to a vector; the last is bySecondSet
 };
 static_assert(sizeof(PbrAsLitBlock) == 160, "PbrAsLitBlock must be 160 bytes");
 
@@ -574,9 +611,9 @@ void PhPbrMaterial3dResource::bindSimpleParameters(
     PhGpuCommandBuffer &cb, const PhMaterialRenderContext &ctx) {
   const auto p = _impl->drawn.get();
   // The Lit shader's three maps, in its order.
-  bindTexture(cb, 0, p->baseColorMap.shared());
-  bindTexture(cb, 1, p->normalMap.shared());
-  bindTexture(cb, 2, p->emissionColorMap.shared());
+  const auto maps = p->mapsOn(ctx.secondTexCoords != nullptr);
+  for (uint32_t i = 0; i < 3; ++i)
+    bindTexture(cb, i, maps[i]);
 
   PbrAsLitBlock mb{};
   mb.baseColor[0] = p->baseColor.r;
@@ -605,11 +642,12 @@ void PhPbrMaterial3dResource::bindSimpleParameters(
   mb.emissionColor[3] = 1.0f;
 
   mb.flags[0] = 1;
-  mb.flags[1] = p->normalMap ? 1 : 0;
-  mb.flags[2] = p->emissionColorMap ? 1 : 0;
-  mb.flags[3] = bindsLinearLight(p->baseColorMap.shared()) ? 1 : 0;
+  mb.flags[1] = maps[1] ? 1 : 0;
+  mb.flags[2] = maps[2] ? 1 : 0;
+  mb.flags[3] = bindsLinearLight(maps[0]) ? 1 : 0;
 
   p->writePlacements(mb.uvAxes, mb.uvOffsets);
+  mb.uvOffsets[1][3] = static_cast<float>(p->bySecondSet() & 7);
 
   PhByteArray data(reinterpret_cast<const uint8_t *>(&mb), sizeof(mb));
   cb.pushFragmentUniformData(0, data);
@@ -633,6 +671,10 @@ void PhPbrMaterial3dResource::updateTextures() {
   for (const auto *map : p->maps())
     if (*map)
       (*map)->update();
+}
+
+bool PhPbrMaterial3dResource::readsSecondTexCoords() const {
+  return _impl->drawn.get()->bySecondSet() != 0;
 }
 
 std::optional<PhMaterial3dResource::ShadowCutout>
@@ -725,14 +767,22 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Turns the pictures clockwise, about the corner the texture "
             "coordinates begin at.")
+      .property("uvSet", &PhPbrMaterial3dResource::uvSet,
+                &PhPbrMaterial3dResource::setUvSet)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Max, 1)
+      .meta(PhMeta::Description,
+            "Which of the mesh's texture coordinates the maps go by: 0 the "
+            "first, 1 the second, which only some models have. Without them "
+            "the maps are not there.")
       .property("mapPlacements", &PhPbrMaterial3dResource::mapPlacements,
                 &PhPbrMaterial3dResource::setMapPlacements)
       .meta(PhMeta::EditorVisible, false)
       .meta(PhMeta::OmitWhen, "empty")
       .meta(PhMeta::Description,
-            "The maps that lie another way than uvScale, uvOffset and "
-            "uvRotation say, each with its own of the three. A model's file "
-            "may have them.")
+            "The maps that lie another way than uvScale, uvOffset, "
+            "uvRotation and uvSet say, each with its own of the four. A "
+            "model's file may have them.")
       .property("emissionColor", &PhPbrMaterial3dResource::emissionColor,
                 &PhPbrMaterial3dResource::setEmissionColor)
       .property("emissionLuminance",

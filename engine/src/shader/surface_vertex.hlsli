@@ -17,7 +17,8 @@
 // Not in the plain form: that has no matrix from the world to the picture.
 //
 // With PH_SURFACE_OBJECT the outputs have the model matrix, too, for a fragment
-// shader that asks where the thing it is on is.
+// shader that asks where the thing it is on is; with PH_SURFACE_UV2 the mesh's
+// second texture coordinates.
 
 #if defined(PH_PLACED)
 #include "placements.hlsli"
@@ -58,6 +59,9 @@ struct Input
     float3 normal : TEXCOORD1;
     float4 color : TEXCOORD2;
     float2 texCoord : TEXCOORD3;
+#ifdef PH_SURFACE_UV2
+    float2 secondTexCoord : TEXCOORD4;
+#endif
 #if defined(PH_INSTANCED) || defined(PH_PLACED)
     uint instanceId : SV_InstanceID;
 #endif
@@ -69,6 +73,9 @@ struct Output
     float3 worldNormal : TEXCOORD1;
     float2 texCoord : TEXCOORD2;
     float4 vertexColor : TEXCOORD3;
+#ifdef PH_SURFACE_UV2
+    float2 secondTexCoord : TEXCOORD4;
+#endif
 #ifdef PH_SURFACE_OFFSET
     float3 restPos : TEXCOORD4; // before it moved
 #endif
@@ -92,6 +99,9 @@ Output main(Input input)
         output.worldNormal = 0;
         output.texCoord = 0;
         output.vertexColor = 0;
+#ifdef PH_SURFACE_UV2
+        output.secondTexCoord = 0;
+#endif
 #ifdef PH_SURFACE_OFFSET
         output.restPos = 0;
 #endif
@@ -126,6 +136,9 @@ Output main(Input input)
     output.worldNormal = normalize(worldN);
 
     output.texCoord = input.texCoord;
+#ifdef PH_SURFACE_UV2
+    output.secondTexCoord = input.secondTexCoord;
+#endif
     output.vertexColor = input.color;
 #ifdef PH_PLACED
     output.vertexColor *= placing.y != 0

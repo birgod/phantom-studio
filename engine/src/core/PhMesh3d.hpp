@@ -69,6 +69,7 @@ private:
   uint32_t _indexCount = 0;
   Topology _topology = Topology::Triangles;
   std::vector<PhSubMesh3d> _subMeshes;
+  std::vector<PhVector2f> _secondTexCoords;
   std::vector<Influence> _influences;
   std::vector<MorphTarget> _morphTargets;
 
@@ -97,6 +98,20 @@ public:
 
   Topology topology() const { return _topology; }
   void setTopology(Topology topology) { _topology = topology; }
+
+  // A further set of texture coordinates, for the maps that lie by it
+  // (PhUvPlacement::uvSet): one per vertex, or none, as most meshes have it.
+  // What makes another mesh of this one (a cut, a simplification) leaves it
+  // out; what only moves its vertices keeps it.
+  void setSecondTexCoords(std::vector<PhVector2f> texCoords) {
+    _secondTexCoords = std::move(texCoords);
+  }
+  const std::vector<PhVector2f> &secondTexCoords() const {
+    return _secondTexCoords;
+  }
+  bool hasSecondTexCoords() const {
+    return !_secondTexCoords.empty() && _secondTexCoords.size() == _vertexCount;
+  }
 
   // One per vertex, or none when the mesh is not skinned.
   void setInfluences(std::vector<Influence> influences) {

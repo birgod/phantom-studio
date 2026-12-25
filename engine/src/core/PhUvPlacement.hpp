@@ -13,6 +13,9 @@ struct PH_API PhUvPlacement {
   PhVector2f scale = PhVector2f(1.0f, 1.0f);
   PhVector2f offset = PhVector2f(0.0f, 0.0f);
   float rotation = 0.0f; // degrees, the picture's clockwise
+  // Which of the mesh's texture coordinates: 0 the ones of its vertices, 1
+  // PhMesh3d::secondTexCoords.
+  int uvSet = 0;
 
   // The two rows the coordinates are multiplied with before the offset.
   std::array<float, 4> axes() const;

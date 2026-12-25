@@ -25,8 +25,8 @@
 namespace {
 
 struct PipelineCache {
-  // [cutout][placed]
-  std::array<std::array<PhVertexOffset::Made, 2>, 2> entries;
+  // [Cut][placed]
+  std::array<std::array<PhVertexOffset::Made, 2>, 3> entries;
   // The server whose teardown this cache is hooked into; null once torn down.
   PhGpuServer *teardownServer = nullptr;
 };
@@ -37,7 +37,10 @@ PipelineCache &pipelineCache() {
 }
 
 // What of a vertex the shader takes.
-enum class Takes { Position, Uv, All };
+enum class Takes { Position, Uv, SecondUv, All };
+
+// Whether a mesh is drawn with holes, and by which of its texture coordinates.
+enum class Cut { None, ByFirstSet, BySecondSet };
 
 // The rest of a pipeline into a depth map, for a shader that is there.
 PhVertexOffset::Made depthPipelineOf(std::unique_ptr<PhGpuShader> shader,
@@ -75,8 +78,15 @@ PhVertexOffset::Made depthPipelineOf(std::unique_ptr<PhGpuShader> shader,
     add(PhGpuVertexFormat::Float3, offsetof(PhMesh3d::Vertex, normal));
     add(PhGpuVertexFormat::Float4, offsetof(PhMesh3d::Vertex, color));
   }
-  if (takes != Takes::Position)
+  if (takes == Takes::SecondUv) {
+    vertices.binding = 1;
+    vertices.stride = sizeof(PhVector2f);
+    desc.vertexBindings.push_back(vertices);
+    add(PhGpuVertexFormat::Float2, 0);
+    desc.vertexAttributes.back().binding = 1;
+  } else if (takes != Takes::Position) {
     add(PhGpuVertexFormat::Float2, offsetof(PhMesh3d::Vertex, texCoord));
+  }
 
   auto pipeline = device.newPipeline();
   pipeline->setDescriptor(desc);
@@ -110,9 +120,10 @@ PhGpuPipeline *cutDepthPipeline(const PhCutoutShader &cutout, bool placed) {
       });
 }
 
-PhGpuPipeline *depthPipeline(bool cutout, bool placed) {
+PhGpuPipeline *depthPipeline(Cut cut, bool placed) {
+  const bool cutout = cut != Cut::None;
   PipelineCache &cache = pipelineCache();
-  auto &entry = cache.entries[cutout][placed];
+  auto &entry = cache.entries[static_cast<size_t>(cut)][placed];
   if (entry.pipeline && entry.pipeline->isValid())
     return entry.pipeline.get();
 
@@ -139,8 +150,10 @@ PhGpuPipeline *depthPipeline(bool cutout, bool placed) {
   shader->setVertexStorageBufferCount(placed ? 1 : 0);
   shader->setFragmentSamplerCount(cutout ? 1 : 0);
   shader->setFragmentUniformBufferCount(cutout ? 1 : 0);
-  entry =
-      depthPipelineOf(std::move(shader), cutout ? Takes::Uv : Takes::Position);
+  entry = depthPipelineOf(std::move(shader),
+                          cut == Cut::BySecondSet  ? Takes::SecondUv
+                          : cut == Cut::ByFirstSet ? Takes::Uv
+                                                   : Takes::Position);
   return entry.pipeline.get();
 }
 
@@ -160,7 +173,7 @@ void drawMeshDepth(
   commands.bindIndexBuffer(*indices, 0, false);
 
   const PhMatrix4f transform = model ? viewProjection * *model : viewProjection;
-  std::optional<bool> bound; // cut out or not; none after a shader of its own
+  std::optional<Cut> bound; // none after a shader of its own
   const auto draw = [&](size_t slot, uint32_t indexCount, uint32_t firstIndex,
                         int32_t vertexOffset) {
     // Cut out by the slot's material where it says so and its texture is up;
@@ -202,7 +215,13 @@ void drawMeshDepth(
                         ? cutout->texture->gpuTexture()
                         : nullptr;
     auto *sampler = texture ? cutout->texture->gpuSampler() : nullptr;
-    const bool cut = texture && sampler;
+    // A map that lies by coordinates the mesh does not have is not there.
+    const bool second = cutout && cutout->placement.uvSet == 1;
+    auto *secondTexCoords = second ? mesh.secondTexCoordBuffer() : nullptr;
+    const Cut cut = !texture || !sampler || (second && !secondTexCoords)
+                        ? Cut::None
+                    : second ? Cut::BySecondSet
+                             : Cut::ByFirstSet;
     if (bound != cut) {
       PhGpuPipeline *pipeline = depthPipeline(cut, placements != nullptr);
       if (!pipeline)
@@ -213,9 +232,11 @@ void drawMeshDepth(
                          16 * sizeof(float)));
       if (placements)
         commands.bindVertexStorageBuffers(0, {{placements->buffer}});
+      if (secondTexCoords)
+        commands.bindVertexBuffer(1, *secondTexCoords, 0);
       bound = cut;
     }
-    if (cut) {
+    if (cut != Cut::None) {
       commands.bindFragmentSampler(0, *texture, *sampler);
       const auto axes = cutout->placement.axes();
       const PhVector2f &offset = cutout->placement.offset;
@@ -273,8 +294,9 @@ void phCombineMeshDepth(uint64_t &signature,
                   reinterpret_cast<uintptr_t>(cutout->texture.get()));
   PhHash::combine(signature, cutout->texture && cutout->texture->isGpuReady());
   const PhUvPlacement &lies = cutout->placement;
-  const float values[7] = {cutout->cutoff, cutout->alpha,   lies.scale.x(),
-                           lies.scale.y(), lies.offset.x(), lies.offset.y(),
-                           lies.rotation};
-  PhHash::combineFloats(signature, values, 7);
+  const float values[8] = {cutout->cutoff,  cutout->alpha,
+                           lies.scale.x(),  lies.scale.y(),
+                           lies.offset.x(), lies.offset.y(),
+                           lies.rotation,   static_cast<float>(lies.uvSet)};
+  PhHash::combineFloats(signature, values, 8);
 }

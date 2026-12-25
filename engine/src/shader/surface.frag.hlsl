@@ -58,6 +58,9 @@ struct Input
     float3 worldNormal : TEXCOORD1;
     float2 texCoord : TEXCOORD2;
     float4 vertexColor : TEXCOORD3;
+#ifdef PH_SURFACE_UV2
+    float2 secondTexCoord : TEXCOORD4;
+#endif
 #ifdef PH_SURFACE_SHADED
     bool frontFace : SV_IsFrontFace;
 #endif
@@ -115,7 +118,7 @@ cbuffer MaterialBlock : register(b0, space3)
     int4 flags;           // x=useBaseColorMap, y=useNormalMap,
                           // z=useEmissionColorMap, w=base colour map is linear
     float4 uvAxes[3];     // see mapUv
-    float4 uvOffsets[2];
+    float4 uvOffsets[2];  // the last: which maps lie by the second set
 };
 #endif
 
@@ -130,7 +133,8 @@ cbuffer MaterialBlock : register(b0, space3)
                            // z=useMetalnessRoughnessMap,
                            // w=useGeometryOcclusionMap
     float4 emissionColor;  // rgb=emission
-    int4 flags2;           // x=useEmissionColorMap, y=base colour map is linear
+    int4 flags2;           // x=useEmissionColorMap, y=base colour map is linear,
+                           // z=which maps lie by the second set
     float4 specularParams; // x=specularWeight, y=specularIor,
                            // z=baseDiffuseRoughness, w=alphaCutoff (0: none)
     float4 specularColor;  // rgb=specular tint
@@ -177,7 +181,17 @@ float3 baseColorToLinear(float3 sampled)
 // to a vector.
 float2 mapUv(Input input, int map)
 {
-    const float2 uv = input.texCoord;
+    float2 uv = input.texCoord;
+#ifdef PH_SURFACE_UV2
+    // A bit for each.
+#ifdef PH_SURFACE_PBR
+    const int second = flags2.z;
+#else
+    const int second = (int)uvOffsets[1].w;
+#endif
+    if (((second >> map) & 1) != 0)
+        uv = input.secondTexCoord;
+#endif
     const float4 offsets = uvOffsets[map / 2];
     return float2(dot(uvAxes[map].xy, uv), dot(uvAxes[map].zw, uv)) +
            (map % 2 == 0 ? offsets.xy : offsets.zw);

@@ -38,8 +38,12 @@
 #include <utility>
 
 #include <gtest/gtest.h>
+#include <pxr/base/gf/vec2f.h>
+#include <pxr/base/tf/token.h>
+#include <pxr/base/vt/array.h>
 #include <pxr/usd/sdf/attributeSpec.h>
 #include <pxr/usd/sdf/layer.h>
+#include <pxr/usd/usd/attribute.h>
 #include <pxr/usd/usd/primRange.h>
 #include <pxr/usd/usd/stage.h>
 
@@ -297,6 +301,50 @@ TEST_F(PhUsdExport, PicturesLieAsTheyDid) {
        at = text.find("UsdTransform2d", at + 1))
     ++steps;
   EXPECT_EQ(steps, 2u);
+}
+
+TEST_F(PhUsdExport, SecondTextureCoordinatesAreWritten) {
+  using namespace pxr;
+  const auto texture = std::make_shared<PhImageTextureResource>();
+  texture->setName("Paint");
+  const uint8_t pixel[] = {200, 100, 50, 255};
+  texture->setImage(std::make_shared<PhImage>(PhByteArray(pixel, sizeof(pixel)),
+                                              1, 1, PhPixelFormat::RGBA8));
+  const auto material = std::make_shared<PhPbrMaterial3dResource>();
+  material->setBaseColorMap(PhRef<PhTextureResource>(texture));
+  material->setGeometryOcclusionMap(PhRef<PhTextureResource>(texture));
+  PhUvPlacement second;
+  second.uvSet = 1;
+  material->setMapPlacements({{PhPbrMap::GeometryOcclusion, second}});
+  const auto shape = mesh();
+  shape->mesh()->setSecondTexCoords(
+      {{0.0f, 0.0f}, {1.0f, 0.0f}, {0.0f, 1.0f}, {0.5f, 0.25f}});
+  draws(_root, "Wedge", shape, {material});
+
+  const UsdStageRefPtr stage = UsdStage::Open(write("a.usda"));
+  ASSERT_TRUE(stage);
+  std::set<std::string> read;
+  size_t meshes = 0;
+  for (const UsdPrim &prim : stage->Traverse()) {
+    TfToken shader;
+    if (UsdAttribute id = prim.GetAttribute(TfToken("info:id"));
+        id && id.Get(&shader) && shader == TfToken("UsdPrimvarReader_float2")) {
+      std::string name;
+      ASSERT_TRUE(prim.GetAttribute(TfToken("inputs:varname")).Get(&name));
+      read.insert(name);
+    }
+    if (UsdAttribute at = prim.GetAttribute(TfToken("primvars:st1"))) {
+      VtVec2fArray corners;
+      ASSERT_TRUE(at.Get(&corners));
+      // Up is up there.
+      EXPECT_EQ(corners,
+                (VtVec2fArray{
+                    {0.0f, 1.0f}, {1.0f, 1.0f}, {0.0f, 0.0f}, {0.5f, 0.75f}}));
+      ++meshes;
+    }
+  }
+  EXPECT_EQ(meshes, 1u);
+  EXPECT_EQ(read, (std::set<std::string>{"st", "st1"}));
 }
 
 TEST_F(PhUsdExport, PicturesOfOneNameAreFilesOfTheirOwn) {

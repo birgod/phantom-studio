@@ -153,6 +153,7 @@ void PhMorphTargetsComponent3d::morph() {
     mesh->addSubMesh(subMesh);
   // A skin bends this copy: it keeps the influences.
   mesh->setInfluences(source->influences());
+  mesh->setSecondTexCoords(source->secondTexCoords());
   if (!impl.morphed)
     impl.morphed = std::make_shared<PhMesh3dResource>();
   impl.morphed->setMesh(std::move(mesh));

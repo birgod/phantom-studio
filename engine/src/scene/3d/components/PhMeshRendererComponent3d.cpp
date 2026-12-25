@@ -468,6 +468,7 @@ void PhMeshRenderBatch3d::flush(const PhRender3dContext &context) {
     context.commandBuffer.bindVertexBuffer(0, *vertexBuffer, 0);
     context.commandBuffer.bindIndexBuffer(*indexBuffer, 0, false);
     materialContext.topology = geometry.topology();
+    materialContext.secondTexCoords = view.secondTexCoordBuffer();
     materialContext.mirrored = group.key.mirrored;
     materialContext.lighting = group.key.lighting;
     const auto &subMeshes = geometry.subMeshes();
@@ -591,6 +592,7 @@ void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
   ctx.lighting = context.lighting;
   ctx.shadingMode = context.shadingMode;
   ctx.topology = geometry.topology();
+  ctx.secondTexCoords = view.secondTexCoordBuffer();
   ctx.sampleCount = context.sampleCount;
   ctx.mirrored = modelMatrix.determinant() < 0.0f;
   ctx.viewport = context.viewport();

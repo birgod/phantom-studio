@@ -15,7 +15,7 @@
 
 namespace {
 
-constexpr std::string_view kMagic = "PHCMDL04";
+constexpr std::string_view kMagic = "PHCMDL05";
 
 // What is written and read as it is in memory: numbers side by side.
 template <typename T> struct IsPlain : std::false_type {};
@@ -35,8 +35,8 @@ template <> struct IsPlain<std::array<uint16_t, 4>> : std::true_type {};
 static_assert(sizeof(PhVector2f) == 8 && sizeof(PhVector3f) == 12 &&
               sizeof(PhVector4f) == 16 && sizeof(PhQuaternionf) == 16 &&
               sizeof(PhMatrix4f) == 64 && sizeof(PhColor) == 16 &&
-              sizeof(Ph3dDecodeVertex) == 48 && sizeof(PhUvPlacement) == 20 &&
-              sizeof(PhMapPlacement) == 24);
+              sizeof(Ph3dDecodeVertex) == 48 && sizeof(PhUvPlacement) == 24 &&
+              sizeof(PhMapPlacement) == 28);
 
 class Writer {
 public:
@@ -118,8 +118,8 @@ void parts(Archive &archive, Ph3dDecodeMesh::MorphTarget &it) {
   all(archive, it.name, it.positions, it.normals, it.weight);
 }
 template <typename Archive> void parts(Archive &archive, Ph3dDecodeMesh &it) {
-  all(archive, it.name, it.topology, it.vertices, it.indices, it.joints,
-      it.weights, it.morphTargets);
+  all(archive, it.name, it.topology, it.vertices, it.secondTexCoords,
+      it.indices, it.joints, it.weights, it.morphTargets);
 }
 template <typename Archive>
 void parts(Archive &archive, Ph3dDecodeTexture &it) {

@@ -115,6 +115,10 @@ public:
   void setUvOffset(const PhVector2f &offset);
   float uvRotation() const;
   void setUvRotation(float degrees);
+  // Of the mesh's two sets of texture coordinates. A map that lies by one the
+  // mesh does not have is not there.
+  int uvSet() const;
+  void setUvSet(int set);
   // The maps that lie another way: each by what is said here alone, whatever
   // the three above are.
   std::vector<PhMapPlacement> mapPlacements() const;
@@ -157,6 +161,7 @@ public:
 
 protected:
   std::optional<ShadowCutout> alphaSource() const override;
+  bool readsSecondTexCoords() const override;
   const char *fragmentShaderName() const override { return "surface_pbr"; }
   // 8 material maps, the environment's 2, the two atlases and the view's
   // occlusion.

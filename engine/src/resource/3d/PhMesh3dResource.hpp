@@ -56,6 +56,8 @@ public:
     const PhMesh3d &mesh() const;
     PhGpuBuffer *vertexBuffer() const;
     PhGpuBuffer *indexBuffer() const;
+    // PhMesh3d::secondTexCoords; null where the mesh has none.
+    PhGpuBuffer *secondTexCoordBuffer() const;
     bool isGpuReady() const;
 
   private:

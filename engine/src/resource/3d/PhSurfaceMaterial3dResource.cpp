@@ -73,7 +73,7 @@ struct SurfacePipelineEntry {
 // shader name plus the fill mode, which is all of it that reaches the pipeline.
 using SurfacePipelineKey =
     std::tuple<std::string, bool, bool, PhGpuSampleCount, int, bool,
-               PhMesh3d::Topology, bool, std::string, bool, bool, bool>;
+               PhMesh3d::Topology, bool, std::string, bool, bool, bool, bool>;
 
 // A shader by name: the engine's, or one at a path of its own.
 std::string shaderPath(std::string_view name, std::string_view stage) {
@@ -140,6 +140,7 @@ struct PhSurfaceMaterial3dResource::Impl {
   PhMesh3d::Topology pipelineTopology = PhMesh3d::Topology::Triangles;
   PhGpuSampleCount pipelineSampleCount = PhGpuSampleCount::Count1;
   bool pipelineMirrored = false;
+  bool pipelineSecondTexCoords = false;
 };
 
 // Fragment uniform block for the unlit shader, which is what wireframe draws
@@ -294,6 +295,8 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
   const bool transparentDepth =
       transparent && !additive && writesDepthWhenTransparent();
   const char *shader = shaderNameFor(ctx);
+  const bool secondTexCoords = ctx.secondTexCoords && readsSecondTexCoords() &&
+                               shader != std::string_view("surface_unlit");
   const bool sameState =
       _impl->pipelineGeneration == surfacePipelineCache().generation &&
       _impl->pipelineShader == shader &&
@@ -303,7 +306,8 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
       _impl->pipelineAdditive == additive && _impl->pipelineMode == mode &&
       _impl->pipelineTopology == ctx.topology &&
       _impl->pipelineSampleCount == ctx.sampleCount &&
-      _impl->pipelineMirrored == ctx.mirrored;
+      _impl->pipelineMirrored == ctx.mirrored &&
+      _impl->pipelineSecondTexCoords == secondTexCoords;
   PhGpuPipeline *&activePipeline =
       _impl->pipelines[static_cast<size_t>(placing)];
   if (sameState && activePipeline && activePipeline->isValid())
@@ -320,6 +324,7 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
   _impl->pipelineTopology = ctx.topology;
   _impl->pipelineSampleCount = ctx.sampleCount;
   _impl->pipelineMirrored = ctx.mirrored;
+  _impl->pipelineSecondTexCoords = secondTexCoords;
 
   auto *gs = PhEngine::instance().findSubsystem<PhGpuServer>();
   if (!gs || !gs->device())
@@ -342,14 +347,16 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
                                vertexShaderName(),
                                cullsFrontFaces(),
                                transparentDepth,
-                               additive};
+                               additive,
+                               secondTexCoords};
   auto &entry = cache.pipelines[key];
   if (!entry.pipeline || !entry.pipeline->isValid()) {
     constexpr const char *kPlacings[] = {"", "_instanced", "_placed"};
+    const std::string form = secondTexCoords ? "_uv2" : "";
     const std::string vertPath = shaderPath(
-        std::string(std::get<8>(key)) + kPlacings[static_cast<size_t>(placing)],
+        std::get<8>(key) + form + kPlacings[static_cast<size_t>(placing)],
         "vert");
-    const std::string fragPath = shaderPath(std::get<0>(key), "frag");
+    const std::string fragPath = shaderPath(std::get<0>(key) + form, "frag");
 
     auto gpuShader = device->newShader();
     if (!gpuShader->loadVertexBytecodeFromFile(vertPath) ||
@@ -401,6 +408,15 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
             offsetof(PhMesh3dResource::Vertex, color));
     addAttr(3, PhGpuVertexFormat::Float2,
             offsetof(PhMesh3dResource::Vertex, texCoord));
+    if (secondTexCoords) {
+      PhGpuVertexBinding second;
+      second.binding = 1;
+      second.stride = sizeof(PhVector2f);
+      second.inputRate = PhGpuVertexInputRate::Vertex;
+      desc.vertexBindings.push_back(second);
+      addAttr(4, PhGpuVertexFormat::Float2, 0);
+      desc.vertexAttributes.back().binding = 1;
+    }
 
     // Lit surfaces render into the scene's HDR target; tone mapping happens
     // later, in the post-process chain.
@@ -445,6 +461,15 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
 
   activePipeline = entry.pipeline.get();
   return true;
+}
+
+// What ensurePipeline made ready.
+void PhSurfaceMaterial3dResource::bindPipeline(
+    PhGpuCommandBuffer &cb, Placing placing,
+    const PhMaterialRenderContext &ctx) {
+  cb.bindGraphicsPipeline(*_impl->pipelines[static_cast<size_t>(placing)]);
+  if (_impl->pipelineSecondTexCoords)
+    cb.bindVertexBuffer(1, *ctx.secondTexCoords, 0);
 }
 
 // Wireframe draws every material the same flat colour. The point of the view is
@@ -497,7 +522,7 @@ bool PhSurfaceMaterial3dResource::bind(PhGpuCommandBuffer &cb,
   const Placing placing = moves ? Placing::Instanced : Placing::One;
   if (!ensurePipeline(placing, ctx))
     return false;
-  cb.bindGraphicsPipeline(*_impl->pipelines[static_cast<size_t>(placing)]);
+  bindPipeline(cb, placing, ctx);
 
   SurfaceTransformBlock tb{};
   std::memcpy(tb.mvp, (moves ? ctx.viewProjection : ctx.mvp).data(),
@@ -520,8 +545,7 @@ bool PhSurfaceMaterial3dResource::bindInstanced(
   beginDraw();
   if (!ensurePipeline(Placing::Instanced, ctx))
     return false;
-  cb.bindGraphicsPipeline(
-      *_impl->pipelines[static_cast<size_t>(Placing::Instanced)]);
+  bindPipeline(cb, Placing::Instanced, ctx);
 
   SurfaceInstancedTransformBlock tb{};
   std::memcpy(tb.viewProjection, ctx.viewProjection.data(),
@@ -549,8 +573,7 @@ bool PhSurfaceMaterial3dResource::bindPlaced(
        !movesVertices()) ||
       !ensurePipeline(Placing::Placed, ctx))
     return false;
-  cb.bindGraphicsPipeline(
-      *_impl->pipelines[static_cast<size_t>(Placing::Placed)]);
+  bindPipeline(cb, Placing::Placed, ctx);
 
   SurfacePlacedTransformBlock tb{};
   std::memcpy(tb.viewProjection, ctx.viewProjection.data(),

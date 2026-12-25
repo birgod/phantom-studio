@@ -224,14 +224,20 @@ PhUsdMaterialWriter::write(const std::shared_ptr<PhMaterial3dResource> &from,
 
   // Where the pictures are taken from the mesh: its coordinates, and a step
   // for each way they lie on it.
-  UsdShadeShader coordinates;
+  UsdShadeShader coordinatesOf[2]; // PhUvPlacement::uvSet
   std::vector<std::pair<PhUvPlacement, UsdShadeShader>> places;
   const auto placeAt = [&](const PhUvPlacement &lies) {
+    const bool second = lies.uvSet == 1;
+    UsdShadeShader &coordinates = coordinatesOf[second];
     if (!coordinates) {
-      coordinates = shaderAt("Coordinates", "UsdPrimvarReader_float2");
-      set(coordinates, "varname", SdfValueTypeNames->String, std::string("st"));
+      coordinates = shaderAt(second ? "Coordinates_1" : "Coordinates",
+                             "UsdPrimvarReader_float2");
+      set(coordinates, "varname", SdfValueTypeNames->String,
+          std::string(second ? "st1" : "st"));
     }
-    if (lies == PhUvPlacement())
+    PhUvPlacement asItIs;
+    asItIs.uvSet = lies.uvSet;
+    if (lies == asItIs)
       return coordinates;
     for (const auto &[made, shader] : places)
       if (made == lies)

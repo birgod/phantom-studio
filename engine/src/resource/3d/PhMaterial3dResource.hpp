@@ -19,6 +19,7 @@ class PhTextureResource;
 struct PhFogUniform;
 struct PhCutoutShader;
 struct PhVertexOffset;
+class PhGpuBuffer;
 
 // Per-draw render context passed to PhMaterial3dResource::bind()
 struct PhMaterialRenderContext {
@@ -41,6 +42,9 @@ struct PhMaterialRenderContext {
   // How the mesh being drawn groups its indices. Part of the pipeline, so the
   // material has to know before it binds one.
   PhMesh3d::Topology topology = PhMesh3d::Topology::Triangles;
+  // Its second texture coordinates; null where it has none. A material that
+  // goes by them binds them itself, as vertex buffer 1.
+  PhGpuBuffer *secondTexCoords = nullptr;
   // Samples per pixel of the pass (PhRender3dContext::sampleCount), likewise
   // part of the pipeline.
   PhGpuSampleCount sampleCount = PhGpuSampleCount::Count1;

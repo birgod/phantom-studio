@@ -369,7 +369,7 @@ struct Decoding {
   // The first of the two textures stretch() makes of an anisotropy's, a
   // roughness's and the numbers with them.
   std::map<std::tuple<int, int, float, float, bool>, int> stretched;
-  // A texture lies by a set of texture coordinates that is not read.
+  // A texture lies by a third set of texture coordinates, or one after it.
   bool otherCoordinates = false;
 
   const PhImageDecodeResult *image(int index) {
@@ -508,7 +508,9 @@ Map mapOf(int index, int64_t coordinates, const tg3_value *transform,
   if (const tg3_value *other = memberOf(transform, "texCoord");
       other && other->type == TG3_VALUE_INT)
     coordinates = other->int_val;
-  if (coordinates != 0)
+  if (coordinates == 1)
+    map.placement.uvSet = 1;
+  else if (coordinates != 0)
     decoding.otherCoordinates = true;
   return map;
 }
@@ -907,6 +909,8 @@ decodePrimitive(const tg3_model &model, const tg3_primitive &primitive) {
       readAttribute(model, attributeIndex(primitive, "NORMAL"));
   const auto texCoords =
       readAttribute(model, attributeIndex(primitive, "TEXCOORD_0"));
+  const auto secondTexCoords =
+      readAttribute(model, attributeIndex(primitive, "TEXCOORD_1"));
   const auto colors =
       readAttribute(model, attributeIndex(primitive, "COLOR_0"));
 
@@ -936,6 +940,14 @@ decodePrimitive(const tg3_model &model, const tg3_primitive &primitive) {
         texCoords && i < texCoords->count
             ? PhVector2f(texCoords->at(i, 0, 0), texCoords->at(i, 1, 0))
             : PhVector2f(0.0f, 0.0f);
+  }
+
+  if (secondTexCoords && secondTexCoords->components >= 2 &&
+      secondTexCoords->count >= vertexCount) {
+    mesh.secondTexCoords.resize(vertexCount);
+    for (uint32_t i = 0; i < vertexCount; ++i)
+      mesh.secondTexCoords[i] = PhVector2f(secondTexCoords->at(i, 0, 0),
+                                           secondTexCoords->at(i, 1, 0));
   }
 
   // Morph targets: an offset per vertex for the position, and for the normal
@@ -1187,8 +1199,8 @@ bool PhGltfCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
   for (uint32_t i = 0; i < model.materials_count; ++i)
     out.materials.push_back(translateMaterial(model.materials[i], decoding));
   if (decoding.otherCoordinates)
-    PH_LOG_WARN("glTF '{}' lays textures out by a further set of texture "
-                "coordinates, which is not read: they lie by the first",
+    PH_LOG_WARN("glTF '{}' lays textures out by more than two sets of texture "
+                "coordinates, of which two are read: they lie by the first",
                 filepath);
 
   // Each mesh decoded once, in its own space; every node that draws it says so.

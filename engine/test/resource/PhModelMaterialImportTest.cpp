@@ -470,7 +470,7 @@ TEST(PhModelMaterialImport, GltfTextureTransformsReachTheDescription) {
   expectAt({1.0f, 1.0f}, 0.5f, 0.5f);
 
   EXPECT_EQ(result.materials[1].placement,
-            (PhUvPlacement{{2.0f, 3.0f}, {0.0f, 0.0f}}));
+            (PhUvPlacement{{2.0f, 3.0f}, {0.0f, 0.0f}, 0.0f, 1}));
   EXPECT_TRUE(result.materials[1].mapPlacements.empty());
   EXPECT_EQ(result.materials[3].placement, PhUvPlacement());
 
@@ -524,6 +524,74 @@ TEST(PhModelMaterialImport, GltfTextureTransformsReachTheDescription) {
       PhSerializer::Format::TOML));
   EXPECT_EQ(again.placementOf(PhPbrMap::BaseColor), cloth.placement);
   EXPECT_EQ(again.mapPlacements(), cloth.mapPlacements);
+}
+
+// A mesh's second texture coordinates, and the maps that go by them.
+TEST(PhModelMaterialImport, GltfSecondTextureCoordinatesReachTheMesh) {
+  ModelFixture fixture;
+  if (fixture.writePng("a.png").empty())
+    GTEST_SKIP() << "no PNG encoder available";
+  // The triangle's corners are its coordinates too: 0, 0; 1, 0; 0, 1.
+  const std::string path = fixture.write("second.gltf", R"({
+  "asset": {"version": "2.0"},
+  "scene": 0,
+  "scenes": [{"nodes": [0]}],
+  "nodes": [{"mesh": 0}],
+  "meshes": [{"primitives": [
+    {"attributes": {"POSITION": 0, "TEXCOORD_1": 1}, "material": 0},
+    {"attributes": {"POSITION": 0}, "material": 0}
+  ]}],
+  "accessors": [
+    {"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3",
+     "min": [0,0,0], "max": [1,1,0]},
+    {"bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC2"}
+  ],
+  "bufferViews": [
+    {"buffer": 0, "byteOffset": 0, "byteLength": 36},
+    {"buffer": 0, "byteOffset": 0, "byteLength": 36, "byteStride": 12}
+  ],
+  "buffers": [{
+    "byteLength": 36,
+    "uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAA"
+  }],
+  "materials": [{
+    "pbrMetallicRoughness": {
+      "baseColorTexture": {"index": 0},
+      "metallicRoughnessTexture": {"index": 0, "texCoord": 0}
+    },
+    "occlusionTexture": {"index": 0, "texCoord": 1}
+  }, {
+    "normalTexture": {"index": 0, "texCoord": 1, "extensions": {
+      "KHR_texture_transform": {"texCoord": 0, "offset": [0.5, 0]}}},
+    "emissiveTexture": {"index": 0, "texCoord": 2}
+  }],
+  "textures": [{"source": 0}],
+  "images": [{"uri": "a.png"}]
+})");
+  Ph3dDecodeResult result;
+  ASSERT_TRUE(decode(path, "gltf", result));
+  ASSERT_EQ(result.primitives.size(), 2u);
+  EXPECT_EQ(result.primitives[0].mesh.secondTexCoords,
+            (std::vector<PhVector2f>{{0, 0}, {1, 0}, {0, 1}}));
+  EXPECT_TRUE(result.primitives[1].mesh.secondTexCoords.empty());
+  const auto &occluded = result.materials[0];
+  EXPECT_EQ(occluded.placement, PhUvPlacement());
+  ASSERT_EQ(occluded.mapPlacements.size(), 1u);
+  EXPECT_EQ(occluded.mapPlacements[0].map, PhPbrMap::GeometryOcclusion);
+  EXPECT_EQ(occluded.mapPlacements[0].placement.uvSet, 1);
+  // What the transform says stands before what the texture says; of a third
+  // set there is nothing to go by but the first.
+  EXPECT_EQ(result.materials[1].placement.uvSet, 0);
+  ASSERT_EQ(result.materials[1].mapPlacements.size(), 1u);
+  EXPECT_EQ(result.materials[1].mapPlacements[0].placement.uvSet, 0);
+
+  PhSceneContainer3dResource model;
+  ASSERT_TRUE(model.loadSource(path));
+  const auto mesh = model.findMesh("meshes/0");
+  ASSERT_NE(mesh, nullptr);
+  EXPECT_TRUE(mesh->mesh()->hasSecondTexCoords());
+  EXPECT_EQ(mesh->mesh()->secondTexCoords(),
+            result.primitives[0].mesh.secondTexCoords);
 }
 
 // A material that emits nothing must not be given a luminance. The strength

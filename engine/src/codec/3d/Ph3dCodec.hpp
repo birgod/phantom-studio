@@ -51,6 +51,8 @@ struct Ph3dDecodeMesh {
   std::string name;
   Ph3dDecodeTopology topology = Ph3dDecodeTopology::Triangles;
   std::vector<Ph3dDecodeVertex> vertices;
+  // PhMesh3d::secondTexCoords.
+  std::vector<PhVector2f> secondTexCoords;
   std::vector<uint32_t> indices;
   // A skinned mesh's influences, one entry per vertex (empty when it is not
   // skinned): four joints, indices into its skin's joints, and their weights.

@@ -31,7 +31,13 @@ PH_REGISTRATION {
             "coordinates begin, from 0 to 1 to the right and down.")
       .property("rotation", &PhUvPlacement::rotation)
       .meta(PhMeta::Unit, "deg")
-      .meta(PhMeta::Description, "How far the picture is turned, clockwise.");
+      .meta(PhMeta::Description, "How far the picture is turned, clockwise.")
+      .property("uvSet", &PhUvPlacement::uvSet)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Max, 1)
+      .meta(PhMeta::Description,
+            "Which of the mesh's texture coordinates it goes by: 0 the first, "
+            "1 the second.");
 
   PhEnum<PhPbrMap>("PbrMap")
       .module("Core")

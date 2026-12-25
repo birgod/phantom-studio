@@ -107,6 +107,7 @@ toMaterial(const Ph3dDecodeMaterial &src,
   material->setUvScale(src.placement.scale);
   material->setUvOffset(src.placement.offset);
   material->setUvRotation(src.placement.rotation);
+  material->setUvSet(src.placement.uvSet);
   material->setMapPlacements(src.mapPlacements);
   return material;
 }

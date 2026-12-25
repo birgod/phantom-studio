@@ -671,6 +671,7 @@ type Core.UvPlacement
   property offset: Vector2f
   property rotation: float [deg]
   property scale: Vector2f
+  property uvSet: int
 type Core.Variant
 type Core.Version
   method commit() -> string [static]
@@ -4460,6 +4461,7 @@ type Resource.PbrMaterial3dResource : SurfaceMaterial3dResource
   property uvOffset: Vector2f
   property uvRotation: float [deg]
   property uvScale: Vector2f
+  property uvSet: int
 type Resource.PhotoReconstructionResource : ProcedureResource
   constructor()
   method buildSurfaceAndWait() -> bool

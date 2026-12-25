@@ -252,6 +252,11 @@ TEST(PhSkinnedModel, ABlendShapeMovesTheMeshTheSkinBends) {
   morphs->morph();
   EXPECT_EQ(morphs->morphedMesh(), nullptr);
 
+  // What it lies by goes along with it, through the skin too.
+  const auto authored = mesh->mesh()->mesh();
+  authored->setSecondTexCoords(
+      std::vector<PhVector2f>(authored->vertexCount(), {0.25f, 0.75f}));
+
   // Halfway, then all the way; with the skin at rest the bent mesh is the
   // moved one.
   morphs->setWeight("Reach", 0.5);
@@ -264,6 +269,10 @@ TEST(PhSkinnedModel, ABlendShapeMovesTheMeshTheSkinBends) {
   EXPECT_EQ(mesh->drawnMesh(), skin->skinnedMesh());
   EXPECT_LT((vertex(*skin->skinnedMesh(), 2) - PhVector3f(0, 3, 0)).norm(),
             1e-5f);
+  EXPECT_EQ(morphs->morphedMesh()->mesh()->secondTexCoords(),
+            authored->secondTexCoords());
+  EXPECT_EQ(skin->skinnedMesh()->mesh()->secondTexCoords(),
+            authored->secondTexCoords());
 
   // The upper bone a quarter turn about Z: the moved tip, two units up from
   // the joint, swings to (-2, 1, 0).

@@ -25,6 +25,7 @@ struct PhMesh3dResource::Geometry {
   std::mutex gpuMutex;
   std::unique_ptr<PhGpuBuffer> vertexBuffer;
   std::unique_ptr<PhGpuBuffer> indexBuffer;
+  std::unique_ptr<PhGpuBuffer> secondTexCoordBuffer;
   std::atomic<bool> gpuReady{false};
 
   ~Geometry() {
@@ -32,6 +33,8 @@ struct PhMesh3dResource::Geometry {
       vertexBuffer->destroy();
     if (indexBuffer)
       indexBuffer->destroy();
+    if (secondTexCoordBuffer)
+      secondTexCoordBuffer->destroy();
   }
 
   // Made on first ask, on the thread that asks (small, and a View keeps them).
@@ -68,6 +71,19 @@ struct PhMesh3dResource::Geometry {
         return false;
       buffer->update(indexData, 0);
       indexBuffer = std::move(buffer);
+    }
+    if (mesh->hasSecondTexCoords() && !secondTexCoordBuffer) {
+      const auto &all = mesh->secondTexCoords();
+      const PhByteArray data(reinterpret_cast<const uint8_t *>(all.data()),
+                             all.size() * sizeof(all[0]));
+      auto buffer = device->newBuffer();
+      buffer->setType(PhGpuBufferType::Vertex);
+      buffer->setUsage(PhGpuBufferUsage::Static);
+      buffer->setSize(data.size());
+      if (!buffer->create())
+        return false;
+      buffer->update(data, 0);
+      secondTexCoordBuffer = std::move(buffer);
     }
     gpuReady = true;
     return true;
@@ -108,6 +124,13 @@ PhGpuBuffer *PhMesh3dResource::View::indexBuffer() const {
     return nullptr;
   _geometry->prepare();
   return _geometry->indexBuffer.get();
+}
+
+PhGpuBuffer *PhMesh3dResource::View::secondTexCoordBuffer() const {
+  if (!_geometry || !_geometry->mesh->hasSecondTexCoords())
+    return nullptr;
+  _geometry->prepare();
+  return _geometry->secondTexCoordBuffer.get();
 }
 
 bool PhMesh3dResource::View::isGpuReady() const {
@@ -223,7 +246,8 @@ size_t PhMesh3dResource::contentBytes() const {
   if (!geometry || !geometry->mesh)
     return 0;
   return geometry->mesh->vertexData().size() +
-         geometry->mesh->indexData().size();
+         geometry->mesh->indexData().size() +
+         geometry->mesh->secondTexCoords().size() * sizeof(PhVector2f);
 }
 
 bool PhMesh3dResource::canReleaseContent() const {

@@ -133,6 +133,11 @@ protected:
   // through its near (hair drawn see-through); others behind it in the same
   // pass are then hidden too.
   virtual bool writesDepthWhenTransparent() const { return false; }
+  // Whether a map of it lies by the second texture coordinates
+  // (PhUvPlacement::uvSet). Where the mesh has them, it is then drawn with the
+  // forms of the surface shaders that have PH_SURFACE_UV2.
+  virtual bool readsSecondTexCoords() const { return false; }
+
   // Where its opacity comes from (ShadowCutout less the cutoff): its base
   // colour's alpha and map. None: no shadow has holes.
   virtual std::optional<ShadowCutout> alphaSource() const {
@@ -181,6 +186,8 @@ private:
 
   const char *shaderNameFor(const PhMaterialRenderContext &ctx) const;
   bool ensurePipeline(Placing placing, const PhMaterialRenderContext &ctx);
+  void bindPipeline(PhGpuCommandBuffer &cb, Placing placing,
+                    const PhMaterialRenderContext &ctx);
   // Bind whichever parameter block the mode's shader expects.
   void bindParametersForMode(PhGpuCommandBuffer &cb,
                              const PhMaterialRenderContext &ctx);

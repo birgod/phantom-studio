@@ -130,6 +130,7 @@ std::shared_ptr<PhMesh3d> bendOnCpu(const PhMesh3d &source,
     mesh->setIndexData(source.indexData(), source.indexCount());
   for (const auto &subMesh : source.subMeshes())
     mesh->addSubMesh(subMesh);
+  mesh->setSecondTexCoords(source.secondTexCoords());
   return mesh;
 }
 

@@ -138,7 +138,9 @@ TEST(PhCookedModel, ComesBackWhole) {
   was.materials[1].specularRoughnessAnisotropyMap = 2;
   was.materials[1].fuzzColorMap = 0;
   was.materials[1].fuzzRoughnessMap = 1;
-  was.materials[1].placement = {{2.0f, 3.0f}, {0.5f, 0.25f}, 90.0f};
+  was.primitives[0].mesh.secondTexCoords = {
+      {0.1f, 0.2f}, {0.3f, 0.4f}, {0.5f, 0.6f}};
+  was.materials[1].placement = {{2.0f, 3.0f}, {0.5f, 0.25f}, 90.0f, 1};
   was.materials[1].mapPlacements = {{PhPbrMap::FuzzColor, {{4.0f, 5.0f}}}};
   const auto bytes = phWriteCookedModel(was);
   ASSERT_TRUE(phIsCookedModel(bytes.data(), bytes.size()));
@@ -172,6 +174,7 @@ TEST(PhCookedModel, ComesBackWhole) {
   EXPECT_EQ(mesh.indices, (std::vector<uint32_t>{0, 1, 2}));
   EXPECT_FLOAT_EQ(mesh.vertices[1].position.z(), 3.0f);
   EXPECT_FLOAT_EQ(mesh.vertices[2].texCoord.y(), 0.25f);
+  EXPECT_EQ(mesh.secondTexCoords, was.primitives[0].mesh.secondTexCoords);
   EXPECT_EQ(mesh.joints[2][0], 3);
   ASSERT_EQ(mesh.morphTargets.size(), 1u);
   EXPECT_EQ(mesh.morphTargets[0].name, "Smile");

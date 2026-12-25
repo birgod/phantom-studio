@@ -85,6 +85,8 @@ std::shared_ptr<PhMesh3d> meshFromDecoded(const Ph3dDecodeMesh &decoded) {
   PhByteArray vertexData(reinterpret_cast<const uint8_t *>(vertices.data()),
                          vertexCount * sizeof(PhMesh3d::Vertex));
   meshData->setVertexData(std::move(vertexData), vertexCount);
+  if (decoded.secondTexCoords.size() == vertexCount)
+    meshData->setSecondTexCoords(decoded.secondTexCoords);
   if (decoded.joints.size() == vertexCount &&
       decoded.weights.size() == vertexCount) {
     std::vector<PhMesh3d::Influence> influences(vertexCount);
@@ -774,6 +776,7 @@ bool PhSceneContainer3dResource::applyDecodeResult(Ph3dDecodeResult &&result) {
     material->setUvScale(src.placement.scale);
     material->setUvOffset(src.placement.offset);
     material->setUvRotation(src.placement.rotation);
+    material->setUvSet(src.placement.uvSet);
     material->setMapPlacements(src.mapPlacements);
     addMaterial(materialIds[i], name, material);
   }

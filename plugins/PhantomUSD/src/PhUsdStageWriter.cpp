@@ -395,6 +395,16 @@ private:
           .CreatePrimvar(TfToken("st"), SdfValueTypeNames->TexCoord2fArray,
                          UsdGeomTokens->vertex)
           .Set(places);
+    if (mesh.hasSecondTexCoords()) {
+      VtVec2fArray second;
+      second.reserve(vertices.size());
+      for (const PhVector2f &uv : mesh.secondTexCoords())
+        second.push_back(GfVec2f(uv.x(), 1.0f - uv.y()));
+      primvars
+          .CreatePrimvar(TfToken("st1"), SdfValueTypeNames->TexCoord2fArray,
+                         UsdGeomTokens->vertex)
+          .Set(second);
+    }
     if (!tints.empty()) {
       VtVec3fArray colors(vertices.size(), GfVec3f(1.0f));
       for (size_t p = 0; p < parts.size(); ++p)

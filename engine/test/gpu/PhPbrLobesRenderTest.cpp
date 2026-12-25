@@ -495,6 +495,21 @@ TEST_F(PhPbrLobesRender, EachMapLiesAsItIsPlaced) {
                   corners.size() * sizeof(corners[0])),
       static_cast<uint32_t>(corners.size()));
 
+  // Its first coordinates are others altogether, and its second the sheet's.
+  auto second = sheet();
+  std::vector<PhMesh3d::Vertex> elsewhere(second->vertices().begin(),
+                                          second->vertices().end());
+  std::vector<PhVector2f> own;
+  for (PhMesh3d::Vertex &corner : elsewhere) {
+    own.push_back(corner.texCoord);
+    corner.texCoord = corner.texCoord * 7.0f;
+  }
+  second->setVertexData(
+      PhByteArray(reinterpret_cast<const uint8_t *>(elsewhere.data()),
+                  elsewhere.size() * sizeof(elsewhere[0])),
+      static_cast<uint32_t>(elsewhere.size()));
+  second->setSecondTexCoords(own);
+
   const auto farthest = [](const Seen &a, const Seen &b) {
     float most = 0.0f;
     for (size_t i = 0; i < a.pixels.size(); ++i)
@@ -526,13 +541,22 @@ TEST_F(PhPbrLobesRender, EachMapLiesAsItIsPlaced) {
       whole->setUvRotation(kLies.rotation);
       EXPECT_LT(farthest(look(sheet(), whole, mode), as), 0.02f);
 
+      whole->setUvSet(1);
+      EXPECT_LT(farthest(look(second, whole, mode), as), 0.02f);
+      // Where the mesh has none, the map is not there.
+      const auto without = materialWith(map);
+      (without.get()->*sets[map])({});
+      EXPECT_EQ(
+          farthest(look(sheet(), whole, mode), look(sheet(), without, mode)),
+          0.0f);
+
       // By itself, whatever the others do.
-      const auto own = materialWith(map);
-      own->setUvScale({11.0f, 2.0f});
-      own->setMapPlacements({{static_cast<PhPbrMap>(map), kLies}});
-      EXPECT_LT(farthest(look(sheet(), own, mode), as), 0.02f);
-      own->setMapPlacements(
+      const auto alone = materialWith(map);
+      alone->setUvScale({11.0f, 2.0f});
+      alone->setMapPlacements({{static_cast<PhPbrMap>(map), kLies}});
+      EXPECT_LT(farthest(look(sheet(), alone, mode), as), 0.02f);
+      alone->setMapPlacements(
           {{static_cast<PhPbrMap>((map + 1) % kPhPbrMaps), kLies}});
-      EXPECT_GT(farthest(look(sheet(), own, mode), as), 0.05f);
+      EXPECT_GT(farthest(look(sheet(), alone, mode), as), 0.05f);
     }
 }

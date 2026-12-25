@@ -34,10 +34,13 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <iterator>
 #include <limits>
+#include <map>
 #include <memory>
 #include <numbers>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <tuple>
 #include <utility>
@@ -268,6 +271,32 @@ std::shared_ptr<PhPbrMaterial3dResource> leaf() {
   return material;
 }
 
+// The same by the second texture coordinates of a mesh.
+std::shared_ptr<PhPbrMaterial3dResource> leafBySecond() {
+  auto material = leaf();
+  material->setUvSet(1);
+  return material;
+}
+
+// A box whose first texture coordinates are of no use, and whose second are
+// what they were.
+std::shared_ptr<PhMesh3dResource> boxOfTwo(float x, float y, float z) {
+  auto mesh = PhPrimitiveMesh3d::makeBoxGeometry(x, y, z);
+  std::vector<PhMesh3d::Vertex> corners(mesh->vertices().begin(),
+                                        mesh->vertices().end());
+  std::vector<PhVector2f> second;
+  for (PhMesh3d::Vertex &corner : corners) {
+    second.push_back(corner.texCoord);
+    corner.texCoord = {0.25f, 0.25f};
+  }
+  mesh->setVertexData(
+      PhByteArray(reinterpret_cast<const uint8_t *>(corners.data()),
+                  corners.size() * sizeof(corners[0])),
+      static_cast<uint32_t>(corners.size()));
+  mesh->setSecondTexCoords(std::move(second));
+  return std::make_shared<PhMesh3dResource>(std::move(mesh));
+}
+
 } // namespace
 
 TEST_F(PhMeshCopiesRender, AGridIsWhatANodeForEachIs) {
@@ -275,9 +304,11 @@ TEST_F(PhMeshCopiesRender, AGridIsWhatANodeForEachIs) {
     const char *name;
     std::shared_ptr<PhSurfaceMaterial3dResource> material;
   };
+  std::map<float, PhImage> leaves;
   const Look looks[] = {{"pbr", pbr({0.9f, 0.3f, 0.2f, 1.0f})},
                         {"unlit", unlit({0.9f, 0.5f, 0.2f, 1.0f})},
-                        {"leaf", leaf()}};
+                        {"leaf", leaf()},
+                        {"leaf by second", leafBySecond()}};
   for (const Look &look : looks)
     for (const float mirror : {1.0f, -1.0f}) {
       const std::string what = look.name + std::to_string(mirror);
@@ -289,7 +320,9 @@ TEST_F(PhMeshCopiesRender, AGridIsWhatANodeForEachIs) {
             PhQuaternionf::fromEulerYXZ(PhVector3f(0.2f, 0.5f, 0.1f)));
         each->transform().setScale({mirror, 1.2f, 0.8f});
       }
-      const auto mesh = box(0.4f, 0.6f, 0.3f);
+      const bool bySecond = &look == std::end(looks) - 1;
+      const auto mesh =
+          bySecond ? boxOfTwo(0.4f, 0.6f, 0.3f) : box(0.4f, 0.6f, 0.3f);
       for (int y = 0; y < 2; ++y)
         for (int z = 0; z < 2; ++z)
           for (int x = 0; x < 3; ++x)
@@ -300,13 +333,18 @@ TEST_F(PhMeshCopiesRender, AGridIsWhatANodeForEachIs) {
       copied.copy(mesh, {look.material});
       copied.set(&S::gridCount, PhVector3i(3, 2, 2));
       copied.set(&S::spacing, PhVector3f(1.0f, 1.0f, 1.5f));
-      const PhImage expected = nodes.render();
+      PhImage expected = nodes.render();
       expectSame(expected, copied.render(), what);
+      // As the leaf is, holes, shadows and all.
+      if (bySecond)
+        expectSame(leaves.at(mirror), expected, what);
       EXPECT_EQ(copied.copies->copyCount(), 12);
       EXPECT_GT(differing(expected, empty.render()), 1500) << what;
 
       copied.copies->setCastShadows(false);
       EXPECT_GT(differing(expected, copied.render()), 200) << what;
+      if (std::string_view(look.name) == "leaf")
+        leaves.emplace(mirror, std::move(expected));
     }
 }
 

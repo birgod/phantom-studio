@@ -284,6 +284,27 @@ TEST_F(PhShadowRender, ACutoutsHolesAreWhereItsMapLies) {
       {{PhPbrMap::BaseColor, {{0.01f, 0.01f}, {0.27f, 0.0f}, 180.0f}}});
   ASSERT_TRUE(sampleFloor(fixture.scene, shadowed, lit));
   EXPECT_GT(shadowed.r, lit.r * 0.8f);
+
+  // By the second coordinates there is no picture, and no hole, until the mesh
+  // has them.
+  PhUvPlacement second;
+  second.uvSet = 1;
+  material->setMapPlacements({{PhPbrMap::BaseColor, second}});
+  ASSERT_TRUE(sampleFloor(fixture.scene, shadowed, lit));
+  EXPECT_LT(shadowed.r, lit.r * 0.5f);
+  auto *mesh =
+      fixture.blockerNode->getComponent<PhMeshComponent3d>()->mesh().get();
+  const auto all = [&](float u) {
+    auto next = std::make_shared<PhMesh3d>(*mesh->mesh());
+    next->setSecondTexCoords(
+        std::vector<PhVector2f>(next->vertexCount(), {u, 0.5f}));
+    mesh->setMesh(std::move(next));
+    ASSERT_TRUE(sampleFloor(fixture.scene, shadowed, lit));
+  };
+  all(0.25f);
+  EXPECT_GT(shadowed.r, lit.r * 0.8f);
+  all(0.75f);
+  EXPECT_LT(shadowed.r, lit.r * 0.5f);
 }
 
 // castShadows is what asks for any of this. With it off the light reaches
