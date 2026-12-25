@@ -43,7 +43,7 @@ bool hasAlpha(const PhShaderCode &code) {
 std::vector<Pin> pinsOf(const PhShaderCode &code) {
   std::vector<Pin> pins;
   for (const auto &argument : code.arguments)
-    if (!argument.output)
+    if (!argument.output && !argument.isTexture())
       pins.push_back({argument.name, pinType(argument), false});
   if (code.returns != "void")
     pins.push_back({"out", pinType({.type = code.returns}), true});
@@ -124,12 +124,22 @@ void PhShaderCodeNode::write(PhShaderWriter &out) const {
     } else if (argument.isPicture()) {
       if (!out.hasPictures()) {
         out.fail(PhShaderCode::at(argument.line,
-                                  "Only a layer's graph has pictures: use a "
-                                  "Texture node, and take its colour in"));
+                                  std::format("Only a layer's graph has "
+                                              "pictures. Texture {} is one "
+                                              "that is set by that name",
+                                              argument.name)));
         return;
       }
       out.line(std::format("Picture {};", variable));
       out.givePicture(argument.name, variable, code.usesLevels);
+    } else if (argument.isTexture()) {
+      const int slot = out.texture(argument.name, "");
+      if (slot < 0)
+        return;
+      out.line(std::format("Texture {};", variable));
+      out.line(std::format("{}.texels = phTexture{};", variable, slot));
+      out.line(std::format("{}.samples = phSampler{};", variable, slot));
+      out.line(std::format("{0}.slot = {1};", variable, slot));
     } else if (out.wired(argument.name)) {
       value = out.input(argument.name, argument.width());
       if (argument.type == "int")
@@ -182,11 +192,16 @@ PH_REGISTRATION {
       .meta(PhMeta::Widget, "code")
       .meta(PhMeta::Description,
             "A main and whatever it calls. An argument is a float, float2, "
-            "float3, float4, int, bool or, in a layer's graph, a Picture; "
+            "float3, float4, int, bool, a Texture or, in a layer's graph, a "
+            "Picture; "
             "float amount = 0.5 is what it is with nothing wired in, and "
             "float2 uv is then where the pixel is. Of a Picture there are "
             "source.Sample(uv), its colour and alpha there, "
             "source.SampleLevel(uv, level), source.Load(pixel) and "
-            "source.Size() in pixels. A loop without an end can hang the "
-            "whole GPU.");
+            "source.Size() in pixels. A Texture has no pin: Texture bricks is "
+            "the one materials and layers set by the name bricks, with "
+            "bricks.Sample(uv), SampleLevel(uv, level) and "
+            "SampleGrad(uv, across, down) for its colour, bricks.Data(uv) and "
+            "Data(uv, level) for numbers as they are, bricks.Size() and "
+            "bricks.IsSet(). A loop without an end can hang the whole GPU.");
 }

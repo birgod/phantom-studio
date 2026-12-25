@@ -10,6 +10,7 @@ float phGraphAspect() { return 1.0; }
 float3 phGraphToSignal(float3 color) { return color; }
 float3 phGraphFromSignal(float3 signal) { return signal; }
 
+#define PH_GRAPH_PARTICLE 1
 #include "shader_graph.hlsli"
 
 // One particle, as it is before the graph has its say.

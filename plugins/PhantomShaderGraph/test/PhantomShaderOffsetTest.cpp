@@ -4,6 +4,7 @@
 #include <core/PhMeshModify.hpp>
 #include <core/PhPrimitiveMesh3d.hpp>
 #include <core/PhProviderServer.hpp>
+#include <render/PhCutoutShader.hpp>
 #include <render/PhPostProcessChain.hpp>
 #include <render/PhVertexOffset.hpp>
 #include <resource/3d/PhGraphMaterial3dResource.hpp>
@@ -21,12 +22,14 @@
 #include <scene/3d/components/PhMeshCopiesComponent3d.hpp>
 #include <scene/3d/components/PhMeshRendererComponent3d.hpp>
 #include <scene/3d/components/PhProjectorComponent3d.hpp>
-#include "PhShaderGraphTesting.hpp"
 #include "PhShaderInputNodes.hpp"
+#include "PhShaderLogicNodes.hpp"
 #include "PhShaderMathNodes.hpp"
+#include "PhShaderSceneTesting.hpp"
 #include "PhShaderSurfaceNode.hpp"
 #include "PhShaderTextureNodes.hpp"
 #include "PhShaderVectorNodes.hpp"
+#include "PhShaderViewNodes.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -44,9 +47,6 @@
 // its shadows, and what lies on it all have to be of that shape.
 namespace {
 
-using namespace std::chrono_literals;
-
-constexpr int kSize = 192;
 constexpr float kHeight = 0.35f;
 constexpr float kWaves = 2.5f;
 
@@ -88,11 +88,16 @@ PhShaderSurfaceNode *wavy(Drawing &drawing, bool moving = false) {
   return surface;
 }
 
-std::shared_ptr<PhPbrMaterial3dResource> plain() {
-  auto material = std::make_shared<PhPbrMaterial3dResource>();
-  material->setBaseColor(PhColor(0.7f, 0.4f, 0.2f, 1.0f));
-  material->setSpecularRoughness(0.5f);
-  return material;
+// Only what is to the left of x = 0 is there.
+PhShaderCompareNode *halved(Drawing &drawing, PhShaderSurfaceNode *surface) {
+  auto *split = drawing.add<PhShaderSplitNode>();
+  auto *left = drawing.add<PhShaderCompareNode>();
+  left->setComparison(PhShaderCompareNode::Comparison::Less);
+  left->setB(0.0f);
+  drawing.wire(drawing.add<PhShaderGeometryNode>(), "position", split, "in");
+  drawing.wire(split, "x", left, "a");
+  drawing.wire(left, "out", surface, "opacity");
+  return left;
 }
 
 std::shared_ptr<PhMesh3d> sheet(float size = 3.0f, int levels = 6) {
@@ -100,145 +105,7 @@ std::shared_ptr<PhMesh3d> sheet(float size = 3.0f, int levels = 6) {
       PhPrimitiveMesh3d::makePlaneGeometry(size, size), levels, false);
 }
 
-std::shared_ptr<PhMesh3dResource> resource(std::shared_ptr<PhMesh3d> mesh) {
-  return std::make_shared<PhMesh3dResource>(std::move(mesh));
-}
-
-struct Difference {
-  float mean = 1000.0f;
-  int far = -1; // pixels off by more than `most`
-};
-Difference between(const PhImage &a, const PhImage &b, int most = 12) {
-  if (!a.isValid() || !b.isValid())
-    return {};
-  Difference difference{0.0f, 0};
-  const size_t pixels = size_t(a.width()) * a.height();
-  for (size_t i = 0; i < pixels; ++i) {
-    int worst = 0;
-    for (int c = 0; c < 3; ++c)
-      worst = std::max(
-          worst, std::abs(int(a.data()[i * 4 + c]) - int(b.data()[i * 4 + c])));
-    difference.mean += float(worst) / float(pixels);
-    difference.far += worst > most;
-  }
-  return difference;
-}
-
-class PhShaderOffsetRender : public ::testing::Test {
-protected:
-  static bool _engineReady;
-  static void SetUpTestSuite() {
-    _engineReady = PhEngine::instance().initialize();
-    if (_engineReady)
-      PhEngine::instance()
-          .getSubsystem<PhProviderServer>()
-          .add<PhShaderGraphCompiler>(
-              std::make_shared<PhShaderCross>(bundle()));
-  }
-  static void TearDownTestSuite() {
-    if (_engineReady)
-      PhEngine::instance().finalize();
-  }
-
-  TempProject project;
-  PhScene3d scene;
-  std::shared_ptr<PhShaderGraphResource> graph;
-  std::shared_ptr<PhGraphMaterial3dResource> material;
-
-  // A floor under a low sun, seen from above and the front.
-  void SetUp() override {
-    if (!_engineReady)
-      GTEST_SKIP() << "engine init failed (no display/GPU)";
-    scene.setAmbientLight(PhColor(0.3f, 0.3f, 0.3f, 1.0f));
-    auto *eye = add("Camera");
-    auto camera = std::make_shared<PhCameraComponent3d>();
-    eye->addComponent(camera);
-    eye->transform().setPosition({0.5f, 3.0f, -4.0f});
-    eye->transform().lookAt(PhVector3f(0.0f, 0.3f, 0.0f));
-    camera->setPerspective(50.0f, 0.1f, 100.0f);
-    camera->setResolution({kSize, kSize});
-    scene.setRuntimeCamera(camera.get());
-    auto *sun = add("Sun");
-    sun->transform().setPosition({4.0f, 3.0f, -1.0f});
-    sun->transform().lookAt(PhVector3f::Zero());
-    auto light = std::make_shared<PhLightComponent3d>();
-    light->setLightType(PhLightComponent3d::LightType::Directional);
-    light->setCastShadows(true);
-    sun->addComponent(light);
-    show(resource(PhPrimitiveMesh3d::makeBoxGeometry(12.0f, 0.1f, 12.0f)),
-         std::make_shared<PhPbrMaterial3dResource>())
-        ->transform()
-        .setPosition({0.0f, -0.05f, 0.0f});
-    // As fine a shadow map whatever stands there.
-    show(resource(PhPrimitiveMesh3d::makeBoxGeometry(0.01f, 0.01f, 0.01f)),
-         std::make_shared<PhPbrMaterial3dResource>())
-        ->transform()
-        .setPosition({5.9f, 5.0f, 5.9f});
-
-    graph = std::make_shared<PhShaderGraphResource>();
-    material = std::make_shared<PhGraphMaterial3dResource>();
-    material->setGraph(PhRef<PhShaderGraphResource>(graph));
-  }
-
-  PhNode3d *add(const char *name) {
-    return scene.rootNode()->addChild(std::make_unique<PhNode3d>(name));
-  }
-  PhNode3d *show(std::shared_ptr<PhMesh3dResource> mesh,
-                 std::shared_ptr<PhMaterial3dResource> look) {
-    auto *node = add("Mesh");
-    auto shape = std::make_shared<PhMeshComponent3d>();
-    shape->setMesh(PhRef<PhMesh3dResource>(std::move(mesh)));
-    node->addComponent(std::move(shape));
-    auto renderer = std::make_shared<PhMeshRendererComponent3d>();
-    renderer->setMaterials({std::move(look)});
-    node->addComponent(std::move(renderer));
-    return node;
-  }
-  static uint64_t shadowOf(PhNode3d *node) {
-    return node->getComponent<PhMeshRendererComponent3d>()->depthSignature();
-  }
-
-  void compile(const Drawing &drawing) {
-    graph->setModel(drawing.model());
-    ASSERT_TRUE(graph->waitBuilt(60s));
-    ASSERT_TRUE(graph->issues().empty()) << text(graph->issues());
-    ASSERT_TRUE(graph->program());
-  }
-
-  PhImage picture() {
-    PhScene3dRenderer view;
-    view.setSize(kSize, kSize);
-    view.setClearColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
-    view.postProcess().setToneMapping(PhToneMapping::None);
-    if (!view.render(scene) || !view.image())
-      return {};
-    const PhImage &drawn = *view.image();
-    PhImage image(drawn.width(), drawn.height(), PhPixelFormat::RGBA8);
-    std::memcpy(image.data(), drawn.data(),
-                size_t(drawn.width()) * drawn.height() * 4);
-    return image;
-  }
-
-  // The graph's material on `mesh` against `reference` on the mesh as moved.
-  void expectAs(std::shared_ptr<PhMesh3d> mesh, std::shared_ptr<PhMesh3d> moved,
-                const char *name, const PhVector3f &at = {0.0f, 0.6f, 0.0f}) {
-    const PhImage empty = picture();
-    auto *node = show(resource(std::move(moved)), plain());
-    node->transform().setPosition(at);
-    const PhImage expected = picture();
-    node->setActive(false);
-    node = show(resource(std::move(mesh)), material);
-    node->transform().setPosition(at);
-    const PhImage drawn = picture();
-    node->setActive(false);
-    EXPECT_GT(between(empty, expected).far, 2000) << name;
-    const auto off = between(expected, drawn);
-    EXPECT_LT(off.mean, 1.0f) << name;
-    EXPECT_LT(off.far, kSize * kSize / 250) << name;
-  }
-};
-
-bool PhShaderOffsetRender::_engineReady = false;
+using PhShaderOffsetRender = PhShaderSceneTest;
 
 } // namespace
 
@@ -577,11 +444,12 @@ TEST_F(PhShaderOffsetRender, AnEditIsDrawnAndLetsTheOldOneGo) {
 // An exported project: the shaders, and nothing that makes them.
 TEST_F(PhShaderOffsetRender, DrawsWhatWasCompiledWithoutTheCompiler) {
   Drawing drawing;
-  wavy(drawing, /*moving=*/true);
+  halved(drawing, wavy(drawing, /*moving=*/true));
   compile(drawing);
   const std::string file =
       PhFilePath::toUtf8(project.path / "Waves.shadergraph");
   ASSERT_TRUE(graph->saveSource(file));
+  material->setAlphaCutoff(0.5f);
   show(resource(sheet()), material);
   const PhImage made = picture();
 
@@ -594,6 +462,8 @@ TEST_F(PhShaderOffsetRender, DrawsWhatWasCompiledWithoutTheCompiler) {
   EXPECT_TRUE(shipped->waitBuilt(30s));
   ASSERT_TRUE(shipped->program()) << shipped->status().message;
   EXPECT_EQ(shipped->program()->offset, graph->program()->offset);
+  ASSERT_TRUE(shipped->program()->cutout);
+  EXPECT_EQ(shipped->program()->cutout, graph->program()->cutout);
   material->setGraph(PhRef<PhShaderGraphResource>(shipped));
   EXPECT_EQ(between(made, picture(), 0).far, 0);
   providers.add<PhShaderGraphCompiler>(
@@ -614,4 +484,182 @@ TEST_F(PhShaderOffsetRender, DrawsWhatWasCompiledWithoutTheCompiler) {
   EXPECT_FALSE(broken->program());
   providers.add<PhShaderGraphCompiler>(
       std::make_shared<PhShaderCross>(bundle()));
+}
+
+// ── The holes in it ──────────────────────────────────────────────────────────
+
+TEST(PhShaderCutout, IsOfWhatTheOpacityReadsAlone) {
+  Drawing drawing;
+  auto *surface = drawing.add<PhShaderSurfaceNode>();
+  EXPECT_TRUE(written(drawing).cutout.code.empty());
+  auto *color = drawing.add<PhShaderTextureNode>();
+  color->setTexture("color");
+  auto *height = drawing.add<PhShaderTextureNode>();
+  height->setTexture("height");
+  auto *mask = drawing.add<PhShaderTextureNode>();
+  mask->setTexture("mask");
+  drawing.wire(color, "color", surface, "baseColor");
+  drawing.wire(drawing.add<PhShaderTimeNode>(), "sine", surface, "roughness");
+  drawing.wire(mask, "r", surface, "opacity");
+  auto source = written(drawing);
+  ASSERT_TRUE(source.issues.empty()) << text(source.issues);
+  ASSERT_EQ(source.program.textures.size(), 2u);
+  EXPECT_EQ(source.program.textures[0].name, "mask");
+  EXPECT_EQ(source.program.cutout.textures, 1u);
+  EXPECT_FALSE(source.program.cutout.usesTime);
+  EXPECT_EQ(source.cutout.code.find("phTexture1"), std::string::npos);
+  EXPECT_EQ(source.cutout.code.find("phShadePbr"), std::string::npos);
+
+  // It is cut as it moved: what moves it comes first in all of them.
+  drawing.wire(height, "r", surface, "offset");
+  source = written(drawing);
+  ASSERT_TRUE(source.issues.empty()) << text(source.issues);
+  ASSERT_EQ(source.program.textures.size(), 3u);
+  EXPECT_EQ(source.program.textures[0].name, "height");
+  EXPECT_EQ(source.program.textures[1].name, "mask");
+  EXPECT_EQ(source.program.offset.textures, 1u);
+  EXPECT_EQ(source.program.cutout.textures, 2u);
+  EXPECT_EQ(source.program.reads.textures, (std::vector<size_t>{0, 1, 2}));
+}
+
+TEST(PhShaderCutout, GoesByNothingALightDoesNotKnow) {
+  const auto cut = [](auto *of, const char *output) {
+    using Node = std::remove_pointer_t<decltype(of)>;
+    Drawing drawing;
+    auto *surface = drawing.add<PhShaderSurfaceNode>();
+    drawing.wire(drawing.add<Node>(), output, surface, "opacity");
+    const auto source = written(drawing);
+    EXPECT_TRUE(source.issues.empty()) << text(source.issues);
+    EXPECT_FALSE(source.code.empty());
+    return !source.cutout.code.empty();
+  };
+  EXPECT_FALSE(cut(static_cast<PhShaderFresnelNode *>(nullptr), "out"));
+  EXPECT_FALSE(cut(static_cast<PhShaderCameraNode *>(nullptr), "distance"));
+  EXPECT_FALSE(cut(static_cast<PhShaderDepthFadeNode *>(nullptr), "fade"));
+  EXPECT_FALSE(cut(static_cast<PhShaderScreenPositionNode *>(nullptr), "uv"));
+  EXPECT_TRUE(cut(static_cast<PhShaderNoiseNode *>(nullptr), "out"));
+
+  // The colours may, and the opacity need not.
+  Drawing drawing;
+  auto *surface = drawing.add<PhShaderSurfaceNode>();
+  drawing.wire(drawing.add<PhShaderScreenPositionNode>(), "uv", surface,
+               "baseColor");
+  drawing.wire(drawing.add<PhShaderNoiseNode>(), "out", surface, "opacity");
+  const auto source = written(drawing);
+  EXPECT_FALSE(source.cutout.code.empty());
+  EXPECT_TRUE(source.program.tellsView);
+}
+
+TEST_F(PhShaderOffsetRender, ItsHolesAreInItsShadow) {
+  Drawing drawing;
+  auto *surface = drawing.add<PhShaderSurfaceNode>();
+  surface->setBaseColor(PhColor(0.7f, 0.4f, 0.2f, 1.0f));
+  halved(drawing, surface);
+  compile(drawing);
+  material->setAlphaCutoff(0.5f);
+  const auto half = PhMeshModify::move(
+      PhPrimitiveMesh3d::makePlaneGeometry(1.5f, 3.0f),
+      [](const PhVector3f &p) { return p - PhVector3f(0.75f, 0.0f, 0.0f); });
+  expectAs(sheet(3.0f, 0), half, "half");
+}
+
+TEST_F(PhShaderOffsetRender, IsCutAsItMoved) {
+  Drawing drawing;
+  halved(drawing, wavy(drawing));
+  compile(drawing);
+  material->setAlphaCutoff(0.5f);
+  const auto half = PhMeshModify::subdivide(
+      PhPrimitiveMesh3d::makePlaneGeometry(1.5f, 3.0f), 6, false);
+  expectAs(sheet(),
+           PhMeshModify::move(half,
+                              [](const PhVector3f &p) {
+                                return waved(p - PhVector3f(0.75f, 0.0f, 0.0f));
+                              }),
+           "half of the waves");
+}
+
+// In copies, too, which are drawn by another vertex shader.
+TEST_F(PhShaderOffsetRender, CopiesHaveTheHolesOfOne) {
+  Drawing drawing;
+  auto *surface = drawing.add<PhShaderSurfaceNode>();
+  halved(drawing, surface);
+  compile(drawing);
+  material->setAlphaCutoff(0.5f);
+  const auto mesh = resource(sheet(0.8f, 0));
+  auto copies = std::make_shared<PhMeshCopiesComponent3d>();
+  auto *node = add("Copies");
+  node->transform().setPosition({0.2f, 0.6f, 0.0f});
+  node->addComponent(copies);
+  copies->setMesh(PhRef<PhMesh3dResource>(mesh));
+  copies->setMaterials({material});
+  copies->change(&PhMeshCopySettings::gridCount, PhVector3i(3, 1, 2),
+                 "gridCount");
+  copies->change(&PhMeshCopySettings::spacing, PhVector3f(1.0f, 1.0f, 1.0f),
+                 "spacing");
+  scene.advanceContent(0.01);
+  const auto places = copies->readCopies();
+  ASSERT_EQ(places.size(), 6u);
+  const PhImage copied = picture();
+  node->setActive(false);
+  EXPECT_GT(between(copied, picture()).far, 500);
+  for (const PhMeshCopy &place : places)
+    show(mesh, material)
+        ->transform()
+        .setPosition({place.rows[3], place.rows[7], place.rows[11]});
+  EXPECT_EQ(between(copied, picture(), 2).far, 0);
+}
+
+TEST_F(PhShaderOffsetRender, ItsShadowIsDrawnAgainWhenTheHolesChange) {
+  Drawing drawing;
+  auto *surface = drawing.add<PhShaderSurfaceNode>();
+  auto *mask = drawing.add<PhShaderTextureNode>();
+  mask->setTexture("mask");
+  auto *amount = drawing.add<PhShaderFloatNode>();
+  amount->setParameter("amount");
+  amount->setValue(1.0f);
+  auto *times = drawing.add<PhShaderMathNode>();
+  drawing.wire(mask, "a", times, "a");
+  drawing.wire(amount, "out", times, "b");
+  drawing.wire(times, "out", surface, "opacity");
+  drawing.wire(drawing.add<PhShaderTimeNode>(), "sine", surface, "roughness");
+  compile(drawing);
+  auto *node = show(resource(sheet(2.0f, 0)), material);
+  EXPECT_FALSE(material->cutoutShader(0.0)) << "with no cutoff all of it is";
+  const uint64_t whole = shadowOf(node);
+  material->setAlphaCutoff(0.5f);
+  ASSERT_TRUE(material->cutoutShader(0.0));
+  uint64_t before = shadowOf(node);
+  EXPECT_NE(before, whole);
+  scene.advanceContent(1.0);
+  EXPECT_EQ(shadowOf(node), before) << "only the colours read the clock";
+  material->setValue("amount", PhVariant(0.8));
+  EXPECT_NE(shadowOf(node), before);
+  before = shadowOf(node);
+  material->setAlphaCutoff(0.6f);
+  EXPECT_NE(shadowOf(node), before);
+  before = shadowOf(node);
+  auto texture = std::make_shared<PhImageTextureResource>();
+  auto image = std::make_shared<PhImage>(4, 4, PhPixelFormat::RGBA8);
+  image->fill(PhColor(1.0f, 1.0f, 1.0f, 0.0f));
+  texture->setImage(image);
+  texture->prepareGpuResources();
+  material->setTexture("mask", texture);
+  EXPECT_NE(shadowOf(node), before);
+  // None of it is left, nor of its shadow.
+  const PhImage gone = picture();
+  node->setActive(false);
+  EXPECT_EQ(between(gone, picture(), 0).far, 0);
+  // One that is seen through casts all of its shadow, as others do.
+  material->setTransparent(true);
+  EXPECT_FALSE(material->cutoutShader(0.0));
+
+  Drawing moving;
+  auto *left = halved(moving, moving.add<PhShaderSurfaceNode>());
+  moving.wire(moving.add<PhShaderTimeNode>(), "time", left, "b");
+  material->setTransparent(false);
+  compile(moving);
+  node->setActive(true);
+  before = shadowOf(node);
+  scene.advanceContent(0.5);
+  EXPECT_NE(shadowOf(node), before);
 }

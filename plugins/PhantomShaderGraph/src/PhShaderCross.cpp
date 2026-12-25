@@ -207,6 +207,8 @@ PhShaderCross::generate(const PhArchive &model,
     pass.key = finish(pass.code);
   if (!source.offset.code.empty())
     source.offset.key = finish(source.offset.code);
+  if (!source.cutout.code.empty())
+    source.cutout.key = finish(source.cutout.code);
   return source;
 }
 

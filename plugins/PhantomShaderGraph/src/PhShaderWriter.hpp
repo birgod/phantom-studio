@@ -76,8 +76,19 @@ public:
   // picture the pixel is, and for those that ask how far what is behind it is.
   void usesView();
   void usesDepth();
+  struct Level {
+    // Which of its smaller copies, an expression; empty for the one that is as
+    // fine as the pixels are, `bias` levels further (an expression, too).
+    std::string level;
+    std::string bias;
+  };
   // That slot's texel at `uv`, an expression.
-  std::string texel(int slot, const std::string &uv) const;
+  std::string texel(int slot, const std::string &uv, const Level &from) const;
+  std::string texel(int slot, const std::string &uv) const {
+    return texel(slot, uv, {});
+  }
+  // The slot's names, as a call takes them.
+  static std::string names(int slot);
 
   // Whether it is worked out for pixels, which have others beside them: how
   // things change from one to the next is known then. Not of a vertex, nor of a
@@ -237,6 +248,9 @@ private:
       const std::vector<const PhShaderParticleOutputNode *> &outputs) const;
   void writeOffset(const PhShaderOutputNode &output);
   std::string assembleOffset() const;
+  void writeCutout(const PhShaderOutputNode &output);
+  std::string assembleCutout() const;
+  static std::string declareTextures(size_t count, const char *space);
   std::string materialBlock(const std::string &where) const;
   // `pass` it is, or none for the layer's own.
   std::string assemble(const Shader &shader,
@@ -250,6 +264,8 @@ private:
   // What moves the vertices; no code when nothing does.
   Shader _offset;
   const char *_offsetInput = nullptr; // of the graph's output
+  // What cuts holes into its shadow; no code when nothing does.
+  Shader _cutout;
   // The nodes being written, or waiting for what they read to be, in whichever
   // shader: one that is come to again is in a loop.
   std::unordered_set<const PhShaderNode *> _open;

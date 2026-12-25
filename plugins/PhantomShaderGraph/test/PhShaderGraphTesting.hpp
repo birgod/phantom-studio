@@ -105,6 +105,9 @@ inline std::vector<PhShaderGraphIssue> compiled(const PhShaderCross &compiler,
                                          PhShaderGraphCompiler::Stage::Vertex);
           !issues.empty())
         return issues;
+  if (!source.cutout.code.empty())
+    return compiler.compile(source.cutout.code, file(source.cutout.key),
+                            PhShaderGraphCompiler::Stage::Fragment);
   return {};
 }
 

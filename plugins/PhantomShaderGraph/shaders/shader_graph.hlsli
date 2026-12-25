@@ -36,6 +36,135 @@ float4 phGraphFraction(float4 x) { return x - floor(x); }
 
 bool phGraphHasTexture(int slot) { return ((phTextures.x >> slot) & 1) != 0; }
 
+// ── Textures read in ways of their own ───────────────────────────────────────
+
+float4 phGraphColor(float4 sampled, int slot);
+float4 phGraphData(float4 sampled, int slot);
+
+// `ways` is how far it is from a pixel to the next, across (xy) and down (zw),
+// told by who knows: where `uv` jumps, the pixels beside it do not. None at all
+// for what has no pixels.
+float4 phGraphRead(Texture2D from, SamplerState samples, float2 uv, float4 ways)
+{
+    if (any(ways != 0.0))
+        return from.SampleGrad(samples, uv, ways.xy, ways.zw);
+    return from.SampleLevel(samples, uv, 0.0);
+}
+
+int phGraphWrap(int index, int count) { return (index % count + count) % count; }
+
+// Of a sheet of pictures, in rows from the top left, the one of that number: no
+// other shows at its edges.
+float4 phGraphCell(Texture2D from, SamplerState samples, float2 uv, int2 cells,
+                   int index, float4 ways)
+{
+    float2 size;
+    from.GetDimensions(size.x, size.y);
+    const float2 whole = max(size / (float2)cells, 1.0);
+    // As wide as the texels of the copy that is read.
+    const float2 texel = max(max(abs(ways.xy), abs(ways.zw)), 1.0 / whole);
+    const float2 edge = min(0.5 * max(texel.x * whole.x, texel.y * whole.y) /
+                            whole, 0.5);
+    const float2 cell = float2(index % cells.x, index / cells.x);
+    return phGraphRead(from, samples,
+                       (cell + clamp(uv, edge, 1.0 - edge)) / (float2)cells,
+                       ways / float4(cells, cells));
+}
+
+float4 phGraphFlipbook(Texture2D from, SamplerState samples, float2 uv,
+                       int2 cells, int count, float frame, bool blended,
+                       float4 ways)
+{
+    const float whole = floor(frame);
+    uv = phGraphFraction(uv);
+    const float4 now = phGraphCell(from, samples, uv, cells,
+                                   phGraphWrap((int)whole, count), ways);
+    if (!blended)
+        return now;
+    return lerp(now, phGraphCell(from, samples, uv, cells,
+                                 phGraphWrap((int)whole + 1, count), ways),
+                frame - whole);
+}
+
+// A solid, as slices from its front to its back. `ways` is of xy.
+float4 phGraphVolume(Texture2D from, SamplerState samples, float3 place,
+                     int2 cells, int count, bool repeats, float4 ways)
+{
+    place = repeats ? phGraphFraction(place) : saturate(place);
+    // The middle of a slice is where it is.
+    const float depth = place.z * (float)count - 0.5;
+    const int before = (int)floor(depth);
+    const int2 slices = int2(before, before + 1);
+    const int2 there = repeats ? int2(phGraphWrap(slices.x, count),
+                                      phGraphWrap(slices.y, count))
+                               : clamp(slices, 0, count - 1);
+    const float2 uv = float2(place.x, 1.0 - place.y);
+    return lerp(phGraphCell(from, samples, uv, cells, there.x, ways),
+                phGraphCell(from, samples, uv, cells, there.y, ways),
+                depth - (float)before);
+}
+
+// How much of each of the three sides of a box shows where a surface faces that
+// way.
+float3 phGraphSides(float3 normal, float sharpness)
+{
+    const float3 weights = pow(max(abs(normal), 1e-4), max(sharpness, 1.0));
+    return weights / (weights.x + weights.y + weights.z);
+}
+// Where on the side that `axis` goes through; upright, and not mirrored.
+float2 phGraphSide(float3 place, float3 normal, int axis)
+{
+    const float way = normal[axis] < 0.0 ? -1.0 : 1.0;
+    if (axis == 0)
+        return float2(place.z * way, -place.y);
+    if (axis == 1)
+        return float2(place.x * way, -place.z);
+    return float2(-place.x * way, -place.y);
+}
+
+// What a Texture argument of a Shader Code node is.
+struct Texture
+{
+    Texture2D texels;
+    SamplerState samples;
+    int slot;
+
+    // As the colours of the graph are, and alpha.
+    float4 Sample(float2 uv) { return phGraphColor(Taken(uv), slot); }
+    float4 SampleLevel(float2 uv, float level)
+    {
+        return phGraphColor(texels.SampleLevel(samples, uv, level), slot);
+    }
+    float4 SampleGrad(float2 uv, float2 across, float2 down)
+    {
+        return phGraphColor(texels.SampleGrad(samples, uv, across, down), slot);
+    }
+    // Numbers as they are: a height, a mask.
+    float4 Data(float2 uv) { return phGraphData(Taken(uv), slot); }
+    float4 Data(float2 uv, float level)
+    {
+        return phGraphData(texels.SampleLevel(samples, uv, level), slot);
+    }
+    // In pixels.
+    float2 Size()
+    {
+        float2 size;
+        texels.GetDimensions(size.x, size.y);
+        return size;
+    }
+    // Whether there is one: it is white otherwise.
+    bool IsSet() { return phGraphHasTexture(slot); }
+
+    float4 Taken(float2 uv)
+    {
+#if defined(PH_GRAPH_VERTEX) || defined(PH_GRAPH_PARTICLE)
+        return texels.SampleLevel(samples, uv, 0.0);
+#else
+        return texels.Sample(samples, uv);
+#endif
+    }
+};
+
 // ── Noise ────────────────────────────────────────────────────────────────────
 
 // Of whole numbers, by integers: the same on every GPU, unlike sin().

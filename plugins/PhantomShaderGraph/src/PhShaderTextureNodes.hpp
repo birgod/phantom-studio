@@ -6,13 +6,13 @@
 
 // A shader graph's textures: each is one a material sets, by its name.
 
-class PhShaderTextureNode : public PhShaderNode {
+// One that gives what such a texture has somewhere.
+class PhShaderTexturedNode : public PhShaderNode {
 public:
   // What the texture's numbers are.
   enum class Content { Color, Data };
 
-  PhShaderTextureNode();
-  void write(PhShaderWriter &out) const override;
+  using PhShaderNode::PhShaderNode;
   const std::string &texture() const { return _texture; }
   void setTexture(const std::string &v) { change(_texture, v, "texture"); }
   const std::string &description() const { return _description; }
@@ -22,10 +22,28 @@ public:
   Content content() const { return _content; }
   void setContent(Content v) { change(_content, v, "content"); }
 
+protected:
+  void addOutputs();
+  // Its slot; -1 when there is no room.
+  int slot(PhShaderWriter &out) const;
+  // Sets them all, from what was read of it: an expression.
+  void give(PhShaderWriter &out, int slot, const std::string &sampled) const;
+
 private:
   std::string _texture = "texture";
   std::string _description;
   Content _content = Content::Color;
+};
+
+class PhShaderTextureNode : public PhShaderTexturedNode {
+public:
+  PhShaderTextureNode();
+  void write(PhShaderWriter &out) const override;
+  float bias() const { return _bias; }
+  void setBias(float v) { change(_bias, v, "bias"); }
+
+private:
+  float _bias = 0.0f;
 };
 
 class PhShaderNormalMapNode : public PhShaderNode {

@@ -257,6 +257,8 @@ TEST_F(PhShaderCrossTest, EveryNodeCompiles) {
       choice = "operation", choices = 3;
     else if (name == "ShaderShapeNode")
       choice = "shape", choices = 3;
+    else if (name == "ShaderPanoramaNode")
+      choice = "layout", choices = 3;
     else if (name == "ShaderPolarNode")
       choice = "conversion", choices = 2;
     for (int c = 0; c < choices; ++c)
@@ -282,7 +284,8 @@ TEST_F(PhShaderCrossTest, EveryNodeCompiles) {
         if (name != "ShaderCameraNode" && name != "ShaderFresnelNode" &&
             name != "ShaderNormalMapNode" && name != "ShaderPixelWidthNode" &&
             name != "ShaderScreenPositionNode" &&
-            name != "ShaderSceneDepthNode" && name != "ShaderDepthFadeNode")
+            name != "ShaderSceneDepthNode" && name != "ShaderDepthFadeNode" &&
+            name != "ShaderPanoramaNode" && name != "ShaderParallaxNode")
           drawing.wire(node, node->outputs().front()->name().c_str(), surface,
                        "offset");
         std::string label =

@@ -172,8 +172,8 @@ size_t closeOf(const std::vector<Token> &tokens, size_t open) {
   throw Error{opened.line, std::format("This {} is not closed", opened.text)};
 }
 
-constexpr std::array<std::string_view, 7> kTypes = {
-    "float", "float2", "float3", "float4", "int", "bool", "Picture"};
+constexpr std::array<std::string_view, 8> kTypes = {
+    "float", "float2", "float3", "float4", "int", "bool", "Picture", "Texture"};
 
 // What others call it.
 std::string_view hlslFor(std::string_view type) {
@@ -191,17 +191,18 @@ std::string_view hlslFor(std::string_view type) {
 void checkType(const Token &type, PhShaderCode::Of of) {
   const bool pictures = of == PhShaderCode::Of::Pixel;
   if (std::ranges::find(kTypes, type.text) != kTypes.end() &&
-      (pictures || type.text != "Picture"))
+      (pictures || (type.text != "Picture" && type.text != "Texture")))
     return;
   if (const auto hlsl = hlslFor(type.text);
       !hlsl.empty() && (pictures || hlsl != "Picture"))
     throw Error{type.line,
                 std::format("Write {} for {} here", hlsl, type.text)};
-  throw Error{type.line,
-              std::format("A pin cannot be a {}: float, float2, float3, "
-                          "float4, int{}",
-                          type.text,
-                          pictures ? ", bool or Picture" : " or bool")};
+  throw Error{
+      type.line,
+      std::format("A pin cannot be a {}: float, float2, float3, "
+                  "float4, int{}",
+                  type.text,
+                  pictures ? ", bool, Picture or Texture" : " or bool")};
 }
 
 // Of the tokens from `begin` up to `end`, which are one argument's.
@@ -235,6 +236,8 @@ PhShaderCode::Argument argumentFrom(const std::string &code,
   if (argument.output && argument.isPicture())
     throw Error{line, "A Picture only goes in: give a float4 back, and wire it "
                       "into a Pass"};
+  if (argument.output && argument.isTexture())
+    throw Error{line, "A Texture only goes in: give a float4 back"};
   // The node's own properties and pins, which the pin would be taken for.
   constexpr std::string_view kOfPoints[] = {"points", "reset", "count",
                                             "stepRate"};
@@ -247,7 +250,7 @@ PhShaderCode::Argument argumentFrom(const std::string &code,
   if (at == end)
     return argument;
   if (tokens[at].text != "=" || argument.output || argument.isPicture() ||
-      at + 1 == end)
+      argument.isTexture() || at + 1 == end)
     throw Error{tokens[at].line,
                 std::format("After {} there can be a value (= 0.5) for when "
                             "nothing is wired in, and nothing else",
@@ -351,6 +354,8 @@ PhShaderCode understood(const std::string &code, PhShaderCode::Of of) {
           checkType(type, of);
         if (type.text == "Picture")
           throw Error{type.line, "Give a float4 back, and wire it into a Pass"};
+        if (type.text == "Texture")
+          throw Error{type.line, "Give a float4 back"};
         result.returns = type.text;
       }
       // Of a function the end; of a struct, or of a list of values, there is

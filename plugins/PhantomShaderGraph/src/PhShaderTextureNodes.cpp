@@ -8,26 +8,44 @@
 #include <algorithm>
 #include <format>
 
-PhShaderTextureNode::PhShaderTextureNode() {
-  setName("Texture");
-  addInput("uv", "float2");
+void PhShaderTexturedNode::addOutputs() {
   addOutput("color", "float4");
   addOutput("r", "float");
   addOutput("g", "float");
   addOutput("b", "float");
   addOutput("a", "float");
 }
-void PhShaderTextureNode::write(PhShaderWriter &out) const {
-  const int slot = out.texture(_texture, _description);
-  if (slot < 0)
-    return;
+int PhShaderTexturedNode::slot(PhShaderWriter &out) const {
+  return out.texture(_texture, _description);
+}
+void PhShaderTexturedNode::give(PhShaderWriter &out, int slot,
+                                const std::string &sampled) const {
   out.set(
       "color", 4,
       std::format("{}({}, {})",
                   _content == Content::Color ? "phGraphColor" : "phGraphData",
-                  out.texel(slot, out.uv()), slot));
+                  sampled, slot));
   for (const char *channel : {"r", "g", "b", "a"})
     out.set(channel, 1, std::format("{}.{}", out.local("out_color"), channel));
+}
+
+PhShaderTextureNode::PhShaderTextureNode() {
+  setName("Texture");
+  addInput("uv", "float2");
+  addInput("level", "float");
+  addInput("bias", "float");
+  addOutputs();
+}
+void PhShaderTextureNode::write(PhShaderWriter &out) const {
+  const int from = slot(out);
+  if (from < 0)
+    return;
+  PhShaderWriter::Level level;
+  if (out.wired("level"))
+    level.level = out.input("level", 1);
+  else if (out.wired("bias") || _bias != 0.0f)
+    level.bias = std::format("clamp({}, -15.0, 15.0)", out.input("bias", 1));
+  give(out, from, out.texel(from, out.uv(), level));
 }
 
 PhShaderNormalMapNode::PhShaderNormalMapNode() {
@@ -165,30 +183,45 @@ PH_REGISTRATION {
   constexpr const char *kName = "The name materials and layers set the texture "
                                 "by. Nodes of the same name read the "
                                 "same texture.";
-  PhType<PhShaderTextureNode>("ShaderTextureNode")
+  PhType<PhShaderTexturedNode>("ShaderTexturedNode")
       .module("ShaderGraph")
-      .constructor<>()
       .base<PhShaderNode>()
       .typeMeta(PhMeta::Category, "Texture")
-      .typeMeta(PhMeta::Description,
-                "A texture each material or layer sets for itself; white in "
-                "one that does not. Read at the pixel's own UV when none is "
-                "wired in (UV says what a particle's is).")
-      .beginEnum<PhShaderTextureNode::Content>("ShaderTextureContent")
-      .value("Color", PhShaderTextureNode::Content::Color)
-      .value("Data", PhShaderTextureNode::Content::Data)
+      .beginEnum<PhShaderTexturedNode::Content>("ShaderTextureContent")
+      .value("Color", PhShaderTexturedNode::Content::Color)
+      .value("Data", PhShaderTexturedNode::Content::Data)
       .endEnum()
-      .property("texture", &PhShaderTextureNode::texture,
-                &PhShaderTextureNode::setTexture)
+      .property("texture", &PhShaderTexturedNode::texture,
+                &PhShaderTexturedNode::setTexture)
       .meta(PhMeta::Description, kName)
-      .property("description", &PhShaderTextureNode::description,
-                &PhShaderTextureNode::setDescription)
-      .property("content", &PhShaderTextureNode::content,
-                &PhShaderTextureNode::setContent)
+      .property("description", &PhShaderTexturedNode::description,
+                &PhShaderTexturedNode::setDescription)
+      .property("content", &PhShaderTexturedNode::content,
+                &PhShaderTexturedNode::setContent)
       .meta(PhMeta::Description,
             "Color is a picture, read as the colours of the graph are: "
             "linear in a material, as seen on screen elsewhere. Data is "
             "numbers as they are: roughness, a mask, a height.");
+  PhType<PhShaderTextureNode>("ShaderTextureNode")
+      .module("ShaderGraph")
+      .constructor<>()
+      .base<PhShaderTexturedNode>()
+      .typeMeta(PhMeta::Category, "Texture")
+      .typeMeta(PhMeta::Description,
+                "A texture each material or layer sets for itself; white in "
+                "one that does not. Read at the pixel's own UV when none is "
+                "wired in (UV says what a particle's is). A level wired in "
+                "says which of its smaller copies is read, 0 the texture "
+                "itself and each one after half as large: a blur, for one with "
+                "mipmaps. Otherwise it is the one as fine as the pixels.")
+      .property("bias", &PhShaderTextureNode::bias,
+                &PhShaderTextureNode::setBias)
+      .meta(PhMeta::Min, -4.0)
+      .meta(PhMeta::Max, 8.0)
+      .meta(PhMeta::Description,
+            "How many levels further than the one as fine as the pixels: "
+            "above 0 is softer, below 0 sharper. Not with a level wired in, "
+            "nor for a texture without mipmaps.");
   PhType<PhShaderNormalMapNode>("ShaderNormalMapNode")
       .module("ShaderGraph")
       .constructor<>()

@@ -56,6 +56,11 @@ public:
   }
   // What is cut to that length, in metres.
   virtual float maxOffset() const { return 0.0f; }
+  // The input that says how much of the surface is there, for its shadow: a
+  // shader of its own, too. Null: all of it is.
+  virtual const char *cutoutInput(const PhShaderWriter & /*out*/) const {
+    return nullptr;
+  }
 };
 
 // One that is a value of the graph itself: a constant, or, given a name, a

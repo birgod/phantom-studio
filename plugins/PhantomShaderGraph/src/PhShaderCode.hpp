@@ -19,13 +19,16 @@ struct PhShaderCode {
 
   struct Argument {
     std::string name;
-    std::string type; // "float" to "float4", "int", "bool" or "Picture"
+    // "float" to "float4", "int", "bool", "Picture" or "Texture".
+    std::string type;
     bool output = false;
     // What it is with nothing given, an expression; may be empty.
     std::string otherwise;
     int line = 1; // where that is
 
     bool isPicture() const { return type == "Picture"; }
+    // One the graph's users set by its name, not one on a wire.
+    bool isTexture() const { return type == "Texture"; }
     // As many numbers as it is.
     int width() const;
   };

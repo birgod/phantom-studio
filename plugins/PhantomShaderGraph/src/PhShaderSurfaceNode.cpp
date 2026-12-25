@@ -31,6 +31,10 @@ const char *PhShaderSurfaceNode::offsetInput(const PhShaderWriter &out) const {
   return out.wired("offset") || _offset.norm() > 0.0f ? "offset" : nullptr;
 }
 
+const char *PhShaderSurfaceNode::cutoutInput(const PhShaderWriter &out) const {
+  return out.wired("opacity") || _opacity < 1.0f ? "opacity" : nullptr;
+}
+
 void PhShaderSurfaceNode::write(PhShaderWriter &out) const {
   // A cutout: what is not there is not drawn, depth included.
   out.line(std::format("float alpha = {};", out.input("opacity", 1)));
@@ -104,7 +108,9 @@ PH_REGISTRATION {
                      &PhShaderSurfaceNode::setOpacity))
       .meta(PhMeta::Description,
             "Seen by a material that is transparent or has an alpha cutoff. "
-            "Its shadow stays that of the whole mesh.");
+            "Where a cutoff leaves holes its shadow has them, too, unless the "
+            "opacity goes by the camera; one that is transparent casts that of "
+            "the whole mesh.");
   part(type.property("metalness", &PhShaderSurfaceNode::metalness,
                      &PhShaderSurfaceNode::setMetalness));
   part(type.property("roughness", &PhShaderSurfaceNode::roughness,

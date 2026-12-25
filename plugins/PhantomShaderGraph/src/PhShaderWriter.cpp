@@ -297,6 +297,8 @@ void PhShaderWriter::usesTime() {
   _source.program.usesTime = true;
   if (inOffset())
     _source.program.offset.usesTime = true;
+  if (_shader == &_cutout)
+    _source.program.cutout.usesTime = true;
 }
 
 void PhShaderWriter::usesView() { _source.program.tellsView = true; }
@@ -324,12 +326,19 @@ void PhShaderWriter::failInOffset(const std::string &what) {
                    what));
 }
 
-std::string PhShaderWriter::texel(int slot, const std::string &uv) const {
-  return hasPixels()
-             ? std::format("phTexture{0}.Sample(phSampler{0}, {1})", slot, uv)
-             : std::format("phTexture{0}.SampleLevel(phSampler{0}, {1}, "
-                           "0.0)",
-                           slot, uv);
+std::string PhShaderWriter::texel(int slot, const std::string &uv,
+                                  const Level &from) const {
+  if (!from.level.empty() || !hasPixels())
+    return std::format("phTexture{0}.SampleLevel(phSampler{0}, {1}, {2})", slot,
+                       uv, from.level.empty() ? "0.0" : from.level);
+  if (!from.bias.empty())
+    return std::format("phTexture{0}.SampleBias(phSampler{0}, {1}, {2})", slot,
+                       uv, from.bias);
+  return std::format("phTexture{0}.Sample(phSampler{0}, {1})", slot, uv);
+}
+
+std::string PhShaderWriter::names(int slot) {
+  return std::format("phTexture{0}, phSampler{0}", slot);
 }
 
 int PhShaderWriter::texture(const std::string &name,
@@ -790,6 +799,49 @@ void PhShaderWriter::writeOffset(const PhShaderOutputNode &output) {
   _node = nullptr;
 }
 
+// Where the surface has holes, for its shadow: the opacity alone, which takes
+// none of what the colours do.
+void PhShaderWriter::writeCutout(const PhShaderOutputNode &output) {
+  _node = &output;
+  const char *const input = output.cutoutInput(*this);
+  _node = nullptr;
+  if (!input)
+    return;
+  Shader *const around = std::exchange(_shader, &_cutout);
+  // The same textures in the same places, in all three.
+  _cutout.reads.textures = _offset.reads.textures;
+  _cutout.code = _offset.code;
+  // The surface itself may go by the view all the same.
+  const bool toldView = std::exchange(_source.program.tellsView, false);
+  const From from = sourceOf(output, input);
+  if (from.wrong) {
+    failAt(from.wrong->id(), from.why);
+  } else if (!from.node || visit(*from.node)) {
+    _node = &output;
+    begin(output);
+    line(std::format("if ({} < phParams.x) discard;", this->input(input, 1)));
+    // A light does not know who looks: its shadow is that of the whole mesh.
+    const bool goesByView =
+        _source.program.tellsView ||
+        std::ranges::any_of(
+            std::array{"at.view", "phCamera"}, [this](const char *read) {
+              return _cutout.body.find(read) != std::string::npos ||
+                     _cutout.code.find(read) != std::string::npos;
+            });
+    if (goesByView) {
+      _source.program.cutout = {};
+    } else {
+      _source.cutout.code = assembleCutout();
+      _source.program.cutout.textures = _cutout.reads.textures.size();
+      // It is cut as it moved.
+      _source.program.cutout.usesTime |= _source.program.offset.usesTime;
+    }
+  }
+  _source.program.tellsView |= toldView;
+  _shader = around;
+  _node = nullptr;
+}
+
 // Its two outputs, each a function the step calls, in one shader.
 void PhShaderWriter::writeParticles() {
   _source.program.shading = Program::Shading::Particles;
@@ -847,9 +899,12 @@ PhShaderGraphCompiler::Source PhShaderWriter::run() {
   if (const PhShaderOutputNode *output = findOutput()) {
     _source.program.shading = output->shading();
     writeOffset(*output);
+    writeCutout(*output);
+    // The same textures in the same places, so that it is the same code.
+    last.reads.textures = _cutout.reads.textures.empty()
+                              ? _offset.reads.textures
+                              : _cutout.reads.textures;
     if (_offsetInput) {
-      // The same textures in the same places, so that it is the same code.
-      last.reads.textures = _offset.reads.textures;
       last.code = _offset.code;
       _source.offset.code = assembleOffset();
     }
@@ -891,6 +946,29 @@ std::string PhShaderWriter::materialBlock(const std::string &where) const {
   return code;
 }
 
+std::string PhShaderWriter::declareTextures(size_t count, const char *space) {
+  std::string code;
+  for (size_t i = 0; i < count; ++i)
+    code += std::format("Texture2D phTexture{0} : register(t{0}, {1});\n"
+                        "SamplerState phSampler{0} : register(s{0}, {1});\n",
+                        i, space);
+  return code;
+}
+
+std::string PhShaderWriter::assembleCutout() const {
+  std::string code = "// Written by the Shader Graph plugin.\n";
+  if (_offsetInput)
+    code += "#define PH_GRAPH_OFFSET 1\n";
+  code += materialBlock("b0, space3") + "};\n";
+  code += declareTextures(_cutout.reads.textures.size(), "space2");
+  code += "#include \"shader_graph_surface.hlsli\"\n";
+  code += _cutout.code;
+  code += "float4 main(PhGraphInput input) : SV_Target\n{\n"
+          "    PhGraphPoint at = phGraphPoint(input);\n" +
+          _cutout.body + "    return (float4)1.0;\n}\n";
+  return code;
+}
+
 std::string PhShaderWriter::assembleOffset() const {
   const size_t textures = _offset.reads.textures.size();
   std::string code = "// Written by the Shader Graph plugin.\n"
@@ -900,10 +978,7 @@ std::string PhShaderWriter::assembleOffset() const {
                       "#define PH_PLACEMENT_ORDER_REG t{}\n",
                       textures, textures + 1);
   code += materialBlock("b1, space1") + "};\n";
-  for (size_t i = 0; i < textures; ++i)
-    code += std::format("Texture2D phTexture{0} : register(t{0}, space0);\n"
-                        "SamplerState phSampler{0} : register(s{0}, space0);\n",
-                        i);
+  code += declareTextures(textures, "space0");
   code += "#include \"shader_graph_surface.hlsli\"\n";
   code += _offset.code;
   // On Metal the storage buffers come after what is left of the uniform ones,
@@ -945,10 +1020,7 @@ std::string PhShaderWriter::assembleParticles(
   code += "#else\n";
   buffers(textures);
   code += "#endif\n#include \"particle_step.hlsli\"\n";
-  for (size_t i = 0; i < textures; ++i)
-    code += std::format("Texture2D phTexture{0} : register(t{0}, space0);\n"
-                        "SamplerState phSampler{0} : register(s{0}, space0);\n",
-                        i);
+  code += declareTextures(textures, "space0");
   code += "#include \"shader_graph_particle.hlsli\"\n";
   // Reads all of them, which it never comes to: on Metal the buffers are
   // counted from those that are left of what is declared.

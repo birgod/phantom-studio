@@ -14,6 +14,7 @@ float3 phGraphToSignal(float3 color)
 }
 float3 phGraphFromSignal(float3 signal) { return pow(max(signal, 0.0), 2.2); }
 
+#include "environment.hlsli"
 #include "shader_graph.hlsli"
 
 // Where on the surface the pixel is, in world space.
@@ -42,6 +43,16 @@ float4 phGraphColor(float4 sampled, int slot)
 }
 
 float4 phGraphData(float4 sampled, int slot) { return sampled; }
+
+// Where in a picture of all that is around, laid out as an environment's is.
+float2 phGraphAroundUv(float3 direction, int layout)
+{
+    if (layout == PH_ENV_CUBEMAP_CROSS)
+        return phEnvCubemapCrossUv(direction);
+    if (layout == PH_ENV_DOMEMASTER)
+        return phEnvDomemasterUv(direction);
+    return phEnvEquirectangularUv(direction);
+}
 
 #ifdef PH_GRAPH_OFFSET
 // How far a vertex there moves; no camera is known.
@@ -161,6 +172,58 @@ float3 phGraphNormalMap(PhGraphPoint at, float2 uv, float3 sampled,
     float3 B = -phGraphNormalize(cross(at.normal, T), (float3)0.0);
     return phGraphNormalize(
         mul(tangentNormal, float3x3(T, B, at.normal)), at.normal);
+}
+
+// phGraphAroundUv's from pixel to pixel, by how the direction changes: its own
+// jumps where the picture begins again, and from one side of a cube to another.
+float4 phGraphAroundWays(float3 direction, int layout)
+{
+    const float angle =
+        max(length(ddx(direction)), length(ddy(direction))) / PH_ENV_PI;
+    if (layout == PH_ENV_CUBEMAP_CROSS)
+        return float4(angle * 0.5, 0.0, 0.0, angle * 2.0 / 3.0);
+    if (layout == PH_ENV_DOMEMASTER)
+        return float4(angle, 0.0, 0.0, angle);
+    // Towards the poles it is drawn out.
+    const float around = sqrt(saturate(1.0 - direction.y * direction.y));
+    return float4(min(angle * 0.5 / max(around, 1e-3), 0.5), 0.0, 0.0, angle);
+}
+
+// Where on a texture that is seen at `uv` which goes down behind the surface by
+// up to `depth` metres: its white is level with it, its black the lowest.
+float2 phGraphParallax(PhGraphPoint at, float3 view, Texture2D heights,
+                       SamplerState samples, float2 uv, float depth, int steps)
+{
+    const float4 ways = float4(ddx(uv), ddy(uv));
+    const float3 x = ddx(at.drawn);
+    const float3 y = ddy(at.drawn);
+    const float3 across = cross(y, at.normal);
+    const float3 down = cross(at.normal, x);
+    const float area = dot(x, across);
+    if (abs(area) < 1e-20)
+        return uv;
+    // Along the surface, for each metre the line of sight goes in. At a grazing
+    // angle no further than a depth of its own makes sense of.
+    const float facing = dot(at.normal, view);
+    const float3 way = (at.normal * facing - view) / max(facing, 0.05);
+    const float2 shift =
+        (ways.xy * dot(way, across) + ways.zw * dot(way, down)) / area * depth;
+    const float stride = 1.0 / (float)steps;
+    float above = 1.0 - phGraphRead(heights, samples, uv, ways).r;
+    float gone = 0.0;
+    [loop] for (int i = 0; i < steps && above > 0.0; ++i)
+    {
+        const float next = gone + stride;
+        const float left =
+            1.0 - phGraphRead(heights, samples, uv + shift * next, ways).r -
+            next;
+        // Between the two the ground is taken to be straight.
+        if (left <= 0.0)
+            return uv + shift * (gone + stride * above / (above - left));
+        above = left;
+        gone = next;
+    }
+    return uv + shift * gone;
 }
 
 #ifdef PH_GRAPH_VIEW
