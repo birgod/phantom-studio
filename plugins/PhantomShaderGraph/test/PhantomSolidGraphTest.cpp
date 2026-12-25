@@ -180,19 +180,20 @@ protected:
     // after what is left of the block, which SDL does not know: it is read
     // whatever the graph makes of it (phTextures.w is never set). Nor does SDL
     // tell the size of a buffer there, so how many there are is written in.
-    std::string code = "#define PH_SOLID_DEPTH 1\n#define main phPixel\n" +
-                       source.code +
-                       "#undef main\n"
-                       "RWStructuredBuffer<float4> probes : "
-                       "register(u0, space1);\n"
-                       "[numthreads(64, 1, 1)]\n"
-                       "void main(uint3 id : SV_DispatchThreadID)\n{\n"
-                       "if (id.x >= " +
-                       std::to_string(asked.size()) +
-                       " || phTextures.w != 0) return;\n"
-                       "const float4 asked = probes[id.x];\n"
-                       "float4 given = 0;\n" +
-                       answer + "\nprobes[id.x] = given;\n}\n";
+    // ⚠️ Bytes, not a structured buffer: SDL gives Direct3D 12 a view of
+    // bytes, and through that a GPU may take every place for the first.
+    std::string code =
+        "#define PH_SOLID_DEPTH 1\n#define main phPixel\n" + source.code +
+        "#undef main\n"
+        "RWByteAddressBuffer probes : register(u0, space1);\n"
+        "[numthreads(64, 1, 1)]\n"
+        "void main(uint3 id : SV_DispatchThreadID)\n{\n"
+        "if (id.x >= " +
+        std::to_string(asked.size()) +
+        " || phTextures.w != 0) return;\n"
+        "const float4 asked = asfloat(probes.Load4(id.x * 16));\n"
+        "float4 given = 0;\n" +
+        answer + "\nprobes.Store4(id.x * 16, asuint(given));\n}\n";
     const std::string block = "#define PH_SOLID_TOLD space3";
     const size_t at = code.find(block);
     EXPECT_NE(at, std::string::npos);
