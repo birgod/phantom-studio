@@ -31,6 +31,8 @@ struct PhUsdMaterialWriter::Look {
   float occlusion = 1.0f;
   float cutoff = 0.0f;
   bool seeThrough = false;
+  // Its light is added to what is behind, which no preview surface does.
+  bool addsLight = false;
   PhVector2f uvScale{1.0f, 1.0f};
   std::shared_ptr<PhTextureResource> colorMap;
   std::shared_ptr<PhTextureResource> surfaceMap; // G roughness, B metalness
@@ -66,6 +68,7 @@ PhUsdMaterialWriter::lookOf(const PhMaterial3dResource &material) {
           dynamic_cast<const PhSurfaceMaterial3dResource *>(&material)) {
     look.cutoff = surface->alphaCutoff();
     look.seeThrough = surface->transparent();
+    look.addsLight = surface->additive();
   }
   if (const auto *pbr =
           dynamic_cast<const PhPbrMaterial3dResource *>(&material)) {
@@ -174,6 +177,8 @@ PhUsdMaterialWriter::write(const std::shared_ptr<PhMaterial3dResource> &from,
   if (!look.isKnown)
     ++_leftOut[from->typeInfo() ? from->typeInfo()->name()
                                 : std::string("material of its own kind")];
+  if (look.addsLight)
+    ++_leftOut["light a material adds to what is behind it"];
 
   UsdGeomScope::Define(_stage, _scope);
   const SdfPath path = phUsdFreePath(_stage, _scope, from->name());

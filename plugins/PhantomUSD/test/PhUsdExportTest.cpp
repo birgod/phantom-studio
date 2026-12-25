@@ -374,6 +374,23 @@ TEST_F(PhUsdExport, CopiesKeepTheirColours) {
   EXPECT_NEAR(base.b * light(second.b), 0.25f, 1e-4f);
 }
 
+// No preview surface adds its light to what is behind it.
+TEST_F(PhUsdExport, SaysThatAGlowIsNotWritten) {
+  const auto glow = std::make_shared<PhPbrMaterial3dResource>();
+  glow->setName("Glow");
+  glow->setAdditive(true);
+  const auto shape = mesh();
+  draws(_root, "Beam", shape, {glow});
+  draws(_root, "Halo", shape, {glow});
+  const Ph3dDecodeResult stage = read(write("glow.usda"));
+  // Once, however many are drawn with it.
+  ASSERT_EQ(_result.leftOut.size(), 1u);
+  EXPECT_EQ(_result.leftOut[0], "1 light a material adds to what is behind it");
+  // The rest of it is there.
+  ASSERT_EQ(stage.materials.size(), 1u);
+  EXPECT_EQ(stage.materials[0].name, "Glow");
+}
+
 TEST_F(PhUsdExport, FlatLightsKeepTheirSize) {
   using Type = PhLightComponent3d::LightType;
   const auto add = [&](const std::string &name, Type type, float width,
