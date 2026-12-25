@@ -53,12 +53,7 @@ TEST_F(PhVrmMToonRender, LeansAsItsVerticesWould) {
       [this](const Texture &map) { return toon(map); });
 }
 
-// Mirrored, a plane is the same plane, and its back is its back.
-TEST_F(PhVrmMToonRender, AMirroredOneFacesTheSameWay) {
-  const auto &all = poses();
-  const auto flat = [&](const Pose &pose) {
-    return seen(plane(false, false, false), toon(nullptr), pose);
-  };
-  EXPECT_LT(apart(flat(all[0]), flat(all[1])), 0.012f);
-  EXPECT_LT(apart(flat(all[2]), flat(all[3])), 0.012f);
+TEST_F(PhVrmMToonRender, IsLitOnTheSideThatIsSeen) {
+  expectLitOnTheSideThatIsSeen(
+      [this](const Texture &map) { return toon(map); });
 }

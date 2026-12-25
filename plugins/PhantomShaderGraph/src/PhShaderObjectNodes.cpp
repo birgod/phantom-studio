@@ -164,8 +164,8 @@ PH_REGISTRATION {
                 "Which side of the surface is seen, on a material that is "
                 "double sided: front is 1 on the outer one and 0 on the inner "
                 "one, for a Choose or a Mix. normal is the surface's, or the "
-                "one wired in, turned to the side that is seen: wired into "
-                "the Surface, the inner side is lit as one of its own.");
+                "one wired in, turned to the side that is seen, as the Surface "
+                "and the light nodes turn theirs by themselves.");
   PhType<PhShaderTangentNode>("ShaderTangentNode")
       .module("ShaderGraph")
       .constructor<>()

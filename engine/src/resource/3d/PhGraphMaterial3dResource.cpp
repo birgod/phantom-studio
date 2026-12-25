@@ -208,7 +208,8 @@ void PhGraphMaterial3dResource::bindParameters(
   const auto given = _impl->inputs.given();
   for (uint32_t slot = 0; slot < program->textures.size(); ++slot)
     bindTexture(cb, slot, given->texture(program->textures[slot].name));
-  auto block = blockOf(*program, *given, ctx.cameraPosition, ctx.time);
+  auto block =
+      blockOf(*program, *given, ctx.cameraPosition, ctx.time, ctx.mirrored);
   PhGpuSampler *const depthSampler = program->reads.depth && ctx.sceneDepth
                                          ? PhSceneDepth::sampler()
                                          : nullptr;
@@ -251,14 +252,15 @@ void PhGraphMaterial3dResource::bindVertexParameters(
 std::vector<uint8_t>
 PhGraphMaterial3dResource::blockOf(const PhShaderGraphProgram &program,
                                    const PhShaderGraphInputs::Given &given,
-                                   const PhVector3f &camera,
-                                   double time) const {
+                                   const PhVector3f &camera, double time,
+                                   bool mirrored) const {
   GraphMaterialBlock head{};
   head.camera[0] = camera.x();
   head.camera[1] = camera.y();
   head.camera[2] = camera.z();
   head.camera[3] = PhShaderGraphInputs::shaderTime(time);
   head.params[0] = alphaCutoff();
+  head.params[1] = mirrored ? 1.0f : 0.0f;
   for (uint32_t slot = 0; slot < program.textures.size(); ++slot) {
     const auto texture = given.texture(program.textures[slot].name);
     if (texture && texture->isGpuReady())

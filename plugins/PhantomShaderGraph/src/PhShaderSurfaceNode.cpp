@@ -49,10 +49,11 @@ void PhShaderSurfaceNode::write(PhShaderWriter &out) const {
                          out.input("baseColor", 3), emission));
     return;
   }
-  const std::string normal =
+  const std::string normal = std::format(
+      "phGraphSeenNormal(at, {})",
       out.wired("normal") ? std::format("phGraphNormalize({}, at.normal)",
                                         out.input("normal", 3))
-                          : "at.normal";
+                          : "at.normal");
   if (_shading == Shading::Custom) {
     const std::string color = out.local("color");
     out.line(

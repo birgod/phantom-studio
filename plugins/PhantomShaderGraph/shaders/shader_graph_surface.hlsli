@@ -30,9 +30,9 @@ struct PhGraphPoint
     float4 color; // the vertex's
     float3 drawn; // where it is seen
     float2 pixel; // of the picture; a vertex has none
+    bool front;   // the side that faces outwards; a vertex has none
 #ifdef PH_GRAPH_OBJECT
     float4 object[3]; // the rows of the matrix that takes what it is on here
-    bool front;       // the side that faces outwards; a vertex has none
 #endif
 };
 
@@ -152,11 +152,11 @@ float3 phSurfaceOffset(float3 position, float3 normal, float2 uv, float4 color,
     at.color = color;
     at.drawn = position;
     at.pixel = 0.0;
+    at.front = true;
 #ifdef PH_GRAPH_OBJECT
     at.object[0] = model[0];
     at.object[1] = model[1];
     at.object[2] = model[2];
-    at.front = true;
 #endif
     const float3 offset = phGraphOffset(at);
     // Never so for a surface.
@@ -183,9 +183,7 @@ struct PhGraphInput
     nointerpolation float4 objectZ : TEXCOORD7;
 #endif
     float4 pixel : SV_Position;
-#ifdef PH_GRAPH_OBJECT
     bool front : SV_IsFrontFace;
-#endif
 };
 
 #ifdef PH_GRAPH_OFFSET
@@ -236,9 +234,13 @@ PhGraphPoint phGraphPoint(PhGraphInput input)
     at.object[0] = input.objectX;
     at.object[1] = input.objectY;
     at.object[2] = input.objectZ;
-    // What is mirrored has its triangles the other way round.
-    at.front = input.front == (phGraphObjectTurn(at) >= 0.0);
+    const bool mirrored = phGraphObjectTurn(at) < 0.0;
+#else
+    // Not told where its shadow is drawn, which is not lit.
+    const bool mirrored = phParams.y > 0.5;
 #endif
+    // What is mirrored has its triangles the other way round.
+    at.front = input.front != mirrored;
 #ifdef PH_GRAPH_OFFSET
     at.position = input.rest;
     at.normal = phGraphMovedNormal(at);
@@ -246,6 +248,13 @@ PhGraphPoint phGraphPoint(PhGraphInput input)
     at.position = input.position;
 #endif
     return at;
+}
+
+// A normal for the light that falls on the side that is seen: turned over with
+// the surface seen from behind, unless the graph has done so.
+float3 phGraphSeenNormal(PhGraphPoint at, float3 normal)
+{
+    return at.front || dot(normal, at.normal) < 0.0 ? normal : -normal;
 }
 
 // A normal map's normal in world space.

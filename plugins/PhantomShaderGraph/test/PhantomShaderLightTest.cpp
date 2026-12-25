@@ -2,6 +2,7 @@
 #include "PhShaderLightNodes.hpp"
 #include "PhShaderLogicNodes.hpp"
 #include "PhShaderMathNodes.hpp"
+#include "PhShaderObjectNodes.hpp"
 #include "PhShaderSceneTesting.hpp"
 #include "PhShaderSurfaceNode.hpp"
 #include "PhShaderTextureNodes.hpp"
@@ -247,6 +248,78 @@ TEST_F(PhShaderLightRender, IsLitAsTheOthersAre) {
     EXPECT_LT(off.far, kSize * kSize / 250);
     node->setActive(false);
   }
+}
+
+// A sheet seen from behind is lit by what falls on that side, whether the graph
+// says nothing of its normal, says the surface's, or has turned it over.
+TEST_F(PhShaderLightRender, LightsTheSideThatIsSeen) {
+  // It has on what is tried here.
+  floor->setActive(false);
+  enum class Normal { Unwired, Geometry, Side };
+  const auto sheet = resource(PhPrimitiveMesh3d::makePlaneGeometry(2.0f, 2.0f));
+  const auto seen = [&](std::shared_ptr<PhMaterial3dResource> look, bool behind,
+                        float mirrored) {
+    auto *node = show(sheet, std::move(look));
+    node->transform().setPosition({0.0f, 0.6f, 0.0f});
+    node->setEulerAngles({0.0f, 0.0f, behind ? 180.0f : 0.0f});
+    node->transform().setScale({mirrored, 1.0f, 1.0f});
+    PhImage drawn = picture();
+    node->setActive(false);
+    return drawn;
+  };
+  const PhImage empty = picture();
+  const PhImage standard = seen(plain(), false, 1.0f);
+  EXPECT_GT(between(empty, standard).far, 2000);
+  for (const Shading shading : {Shading::Pbr, Shading::Custom})
+    for (const bool byNodes : {false, true})
+      for (const Normal normal :
+           {Normal::Unwired, Normal::Geometry, Normal::Side}) {
+        // Nothing to wire it into.
+        if (byNodes && shading == Shading::Pbr)
+          continue;
+        SCOPED_TRACE(::testing::Message()
+                     << "shading " << int(shading) << ", by nodes " << byNodes
+                     << ", normal " << int(normal));
+        Drawing drawing;
+        PhShaderSurfaceNode *surface = nullptr;
+        if (shading == Shading::Custom) {
+          surface = custom(drawing);
+        } else {
+          surface = drawing.add<PhShaderSurfaceNode>();
+          surface->setBaseColor(PhColor(0.7f, 0.4f, 0.2f, 1.0f));
+          surface->setRoughness(0.5f);
+        }
+        PhGraphNode *given = nullptr;
+        if (normal == Normal::Geometry)
+          given = drawing.add<PhShaderGeometryNode>();
+        else if (normal == Normal::Side)
+          given = drawing.add<PhShaderSideNode>();
+        if (byNodes) {
+          surface->setBaseColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+          auto *light = drawing.add<PhShaderLightNode>();
+          auto *around = drawing.add<PhShaderAmbientLightNode>();
+          if (given) {
+            drawing.wire(given, "normal", light, "normal");
+            drawing.wire(given, "normal", around, "normal");
+          }
+          auto *facing = times(drawing, light, "facing", light, "color");
+          drawing.wire(facing, "out", surface, "lighting");
+          drawing.wire(around, "light", surface, "emission");
+        } else if (given) {
+          drawing.wire(given, "normal", surface, "normal");
+        }
+        compile(drawing);
+        const PhImage front = seen(material, false, 1.0f);
+        // White by its nodes, it is much like the ground behind it.
+        EXPECT_GT(between(empty, front).far, 1000);
+        if (shading == Shading::Pbr)
+          EXPECT_LT(between(standard, front).mean, 1.0f);
+        for (const float mirrored : {1.0f, -1.0f})
+          for (const bool behind : {false, true})
+            EXPECT_LT(between(front, seen(material, behind, mirrored), 3).far,
+                      kSize * kSize / 250)
+                << "behind " << behind << ", mirrored " << mirrored;
+      }
 }
 
 TEST_F(PhShaderLightRender, LightsAddUp) {

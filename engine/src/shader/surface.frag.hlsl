@@ -58,6 +58,9 @@ struct Input
     float3 worldNormal : TEXCOORD1;
     float2 texCoord : TEXCOORD2;
     float4 vertexColor : TEXCOORD3;
+#ifdef PH_SURFACE_SHADED
+    bool frontFace : SV_IsFrontFace;
+#endif
 };
 
 // ── Textures ──────────────────────────────────────────────────────────────────
@@ -101,7 +104,7 @@ cbuffer MaterialBlock : register(b0, space3)
     float4 baseColor;     // rgb=colour, a=opacity
     float4 litParams;     // x=specular, y=shininess, z=emissionLuminance,
                           // w=alphaCutoff (0: none)
-    float4 cameraPos;     // xyz=camera world position
+    float4 cameraPos;     // xyz=camera world position, w=1 when mirrored
     float4 emissionColor; // rgb=emission
     int4 flags;           // x=useBaseColorMap, y=useNormalMap,
                           // z=useEmissionColorMap, w=base colour map is linear
@@ -115,7 +118,7 @@ cbuffer MaterialBlock : register(b0, space3)
     float4 baseColor;      // rgb=colour, a=opacity
     float4 surfaceParams;  // x=baseMetalness, y=specularRoughness,
                            // z=geometryOcclusion, w=emissionLuminance
-    float4 cameraPos;      // xyz=camera world position
+    float4 cameraPos;      // xyz=camera world position, w=1 when mirrored
     int4 flags;            // x=useBaseColorMap, y=useNormalMap,
                            // z=useMetalnessRoughnessMap,
                            // w=useGeometryOcclusionMap
@@ -161,13 +164,15 @@ float2 surfaceUv(Input input)
 #endif
 
 #ifdef PH_SURFACE_SHADED
+// The normal of the side that is seen.
 float3 surfaceNormal(Input input, float2 uv)
 {
     float3 N = normalize(input.worldNormal);
-    if (flags.y == 0)
-        return N;
-    return phLeantNormal(N, input.worldPos, uv,
-                         phNormalOf(normalMap.Sample(normalSmp, uv).xyz));
+    if (flags.y != 0)
+        N = phLeantNormal(N, input.worldPos, uv,
+                          phNormalOf(normalMap.Sample(normalSmp, uv).xyz));
+    // What is mirrored has its triangles the other way round.
+    return input.frontFace == (cameraPos.w < 0.5) ? N : -N;
 }
 
 float3 surfaceEmissive(float2 uv, float3 color, float strength, bool useMap)

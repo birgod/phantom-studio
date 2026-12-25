@@ -669,6 +669,9 @@ PH_REGISTRATION {
       .base<PhMaterial3dResource>()
       .property("doubleSided", &PhSurfaceMaterial3dResource::doubleSided,
                 &PhSurfaceMaterial3dResource::setDoubleSided)
+      .meta(PhMeta::Description,
+            "Seen from behind too, and lit there by the light that falls on "
+            "that side.")
       .property("transparent", &PhSurfaceMaterial3dResource::transparent,
                 &PhSurfaceMaterial3dResource::setTransparent)
       .property("additive", &PhSurfaceMaterial3dResource::additive,

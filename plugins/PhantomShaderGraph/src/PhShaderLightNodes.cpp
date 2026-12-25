@@ -20,10 +20,11 @@ void PhShaderLightNode::write(PhShaderWriter &out) const {
   if (!out.inLight())
     return out.fail("Only what goes into the lighting of a Surface whose "
                     "shading is Custom knows a light");
-  const std::string normal = out.wired("normal")
-                                 ? std::format("phGraphNormalize({}, phShaded)",
-                                               out.input("normal", 3))
-                                 : "phShaded";
+  const std::string normal =
+      out.wired("normal")
+          ? std::format("phGraphSeenNormal(at, phGraphNormalize({}, phShaded))",
+                        out.input("normal", 3))
+          : "phShaded";
   out.set("color", 3, "phLight.color");
   out.set("shadow", 1, "phLight.shadow");
   out.set("facing", 1, std::format("phGraphFacing(phLight, at, {})", normal));
@@ -44,11 +45,13 @@ void PhShaderAmbientLightNode::write(PhShaderWriter &out) const {
   if (!out.usesLight("the scene's light"))
     return;
   const std::string normal = out.local("normal");
-  out.line(std::format("const float3 {} = {};", normal,
-                       out.wired("normal")
-                           ? std::format("phGraphNormalize({}, at.normal)",
-                                         out.input("normal", 3))
-                           : "at.normal"));
+  out.line(std::format(
+      "const float3 {} = {};", normal,
+      std::format("phGraphSeenNormal(at, {})",
+                  out.wired("normal")
+                      ? std::format("phGraphNormalize({}, at.normal)",
+                                    out.input("normal", 3))
+                      : "at.normal")));
   out.set("light", 3, std::format("phLightAround({})", normal));
   out.set("mirrored", 3,
           std::format("phMirroredAround(at.drawn, reflect(-at.view, {}), "

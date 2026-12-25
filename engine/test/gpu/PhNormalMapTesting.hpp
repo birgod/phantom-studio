@@ -188,4 +188,15 @@ protected:
         }
     }
   }
+
+  // Lying the same way round it is as bright whichever side of it is up: the
+  // light that falls on the side that is seen lights it.
+  void expectLitOnTheSideThatIsSeen(const Look &look) {
+    std::vector<PhColor> sides;
+    for (const Pose &pose : poses())
+      sides.push_back(seen(plane(false, false, false), look(nullptr), pose));
+    for (size_t i = 1; i < sides.size(); ++i)
+      EXPECT_LT(apart(sides[0], sides[i]), 0.012f)
+          << poses()[i].name << ": " << sides[i].r << " and not " << sides[0].r;
+  }
 };
