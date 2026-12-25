@@ -1,8 +1,10 @@
 #include <codec/3d/Ph3dCodec.hpp>
 #include <reflection/PhReflection.hpp>
+#include <resource/3d/PhCollisionShapeResource.hpp>
 #include <resource/3d/PhCopyPlaces3dResource.hpp>
 #include <resource/3d/PhMesh3dResource.hpp>
 #include <resource/3d/PhPbrMaterial3dResource.hpp>
+#include <resource/3d/PhPhysicsMaterialResource.hpp>
 #include <resource/3d/PhSceneContainer3dResource.hpp>
 #include <resource/3d/PhSkin3dResource.hpp>
 #include <resource/texture/PhTextureResource.hpp>
@@ -11,6 +13,11 @@
 #include <scene/3d/components/PhCameraComponent3d.hpp>
 #include <scene/3d/components/PhLightComponent3d.hpp>
 #include <scene/3d/components/PhMeshCopiesComponent3d.hpp>
+#include <scene/3d/components/physics/PhActuatorComponent3d.hpp>
+#include <scene/3d/components/physics/PhColliderComponent3d.hpp>
+#include <scene/3d/components/physics/PhJointComponent3d.hpp>
+#include <scene/3d/components/physics/PhPhysicsWorldComponent3d.hpp>
+#include <scene/3d/components/physics/PhRigidBodyComponent3d.hpp>
 
 #include <map>
 #include <string>
@@ -350,4 +357,179 @@ TEST(PhModelParts, StandWhereTheFileScattersThem) {
   EXPECT_EQ(copies->places().copies.size(), 1u);
   copies->setData(nullptr);
   EXPECT_EQ(copies->places().copies.size(), 2u);
+}
+
+namespace {
+
+// A door on its frame, in right-handed axes.
+Ph3dDecodeResult door() {
+  Ph3dDecodeResult file;
+  file.primitives = {triangle("Panel", 1.0f)};
+  file.nodes.resize(3);
+  file.nodes[0].name = "House";
+  file.nodes[1].parent = 0;
+  file.nodes[2].parent = 0;
+  file.nodes[1].name = "Frame";
+  file.nodes[2].name = "Door";
+  file.nodes[2].primitives = {0};
+
+  Ph3dDecodePhysics &physics = file.physics;
+  physics.gravity = PhVector3f(0.0f, -5.0f, 1.0f);
+  physics.bodies.resize(2);
+  physics.bodies[0].node = 1;
+  physics.bodies[0].motion = PhPhysicsBodyMotion::Static;
+  physics.bodies[1].node = 2;
+  physics.bodies[1].mass = 12.0f;
+  physics.bodies[1].centerOfMass = PhVector3f(0.1f, 0.2f, 0.3f);
+  physics.bodies[1].linearVelocity = PhVector3f(1.0f, 2.0f, 3.0f);
+  physics.bodies[1].angularVelocity = PhVector3f(1.0f, 2.0f, 3.0f);
+  physics.bodies[1].passes = {0};
+  physics.shapes.resize(1);
+  physics.shapes[0].name = "Panel";
+  physics.shapes[0].key = "Door/Panel";
+  physics.shapes[0].type = PhCollisionShapeType::ConvexHull;
+  physics.shapes[0].primitive = 0;
+  physics.surfaces.resize(1);
+  physics.surfaces[0].key = "Looks/Wood";
+  physics.surfaces[0].friction = 0.3f;
+  physics.colliders.resize(1);
+  physics.colliders[0].node = 2;
+  physics.colliders[0].shape = 0;
+  physics.colliders[0].surface = 0;
+  physics.colliders[0].position = PhVector3f(0.0f, 1.0f, 2.0f);
+  physics.colliders[0].layer = 2;
+  physics.joints.resize(1);
+  physics.joints[0].name = "Hinge";
+  physics.joints[0].body = 1;
+  physics.joints[0].to = 0;
+  physics.joints[0].type = PhPhysicsJointType::Hinge;
+  physics.joints[0].anchor = PhVector3f(1.0f, 2.0f, 3.0f);
+  physics.joints[0].axis = PhVector3f(0.0f, 1.0f, 0.0f);
+  physics.joints[0].lowerLimit = -0.5f;
+  physics.joints[0].upperLimit = 1.5f;
+  physics.joints[0].drive = Ph3dDecodePhysics::Drive{0.7f, 20.0f, 3.0f, 9.0f};
+  return file;
+}
+
+void expectSame(const PhVector3f &a, const PhVector3f &b) {
+  EXPECT_FLOAT_EQ(a.x(), b.x());
+  EXPECT_FLOAT_EQ(a.y(), b.y());
+  EXPECT_FLOAT_EQ(a.z(), b.z());
+}
+
+} // namespace
+
+TEST(PhModelParts, MoveAndMeetAsTheFileSays) {
+  PartsModel model;
+  model.codec.file = door();
+  ph3dMirrorDepth(model.codec.file);
+  ASSERT_TRUE(model.loadSource("a.parts"));
+  const auto root = PhScene3dArchive::instantiateContainer(model);
+  ASSERT_NE(root, nullptr);
+
+  const auto *world = root->getComponent<PhPhysicsWorldComponent3d>();
+  ASSERT_NE(world, nullptr);
+  expectSame(world->gravity(), {0.0f, -5.0f, -1.0f});
+
+  auto *frame = root->findByPath("House/Frame");
+  auto *panel = root->findByPath("House/Door");
+  ASSERT_TRUE(frame && panel);
+  auto *still = frame->getComponent<PhRigidBodyComponent3d>();
+  auto *body = panel->getComponent<PhRigidBodyComponent3d>();
+  ASSERT_TRUE(still && body);
+  EXPECT_EQ(still->motionType(), PhPhysicsBodyMotion::Static);
+  EXPECT_EQ(body->motionType(), PhPhysicsBodyMotion::Dynamic);
+  EXPECT_FLOAT_EQ(body->mass(), 12.0f);
+  // A place is mirrored in depth, a turn the other way about.
+  expectSame(body->centerOfMass(), {0.1f, 0.2f, -0.3f});
+  expectSame(body->linearVelocity(), {1.0f, 2.0f, -3.0f});
+  expectSame(body->angularVelocity(), {-1.0f, -2.0f, 3.0f});
+  EXPECT_EQ(body->collisionExclusions(),
+            (std::vector<std::string>{still->id()}));
+
+  const auto *collider = panel->getComponent<PhColliderComponent3d>();
+  ASSERT_NE(collider, nullptr);
+  EXPECT_EQ(collider->shape().shared(),
+            model.findResource("shape:shapes/Door/Panel"));
+  ASSERT_NE(collider->shape().get(), nullptr);
+  EXPECT_EQ(collider->shape()->mesh().shared(), model.findMesh("meshes/Panel"));
+  EXPECT_EQ(collider->material().shared(),
+            model.findResource("surface:surfaces/Looks/Wood"));
+  expectSame(collider->localTransform().position(), {0.0f, 1.0f, -2.0f});
+  EXPECT_EQ(collider->layer(), 2u);
+
+  auto *joint = panel->getComponent<PhJointComponent3d>();
+  ASSERT_NE(joint, nullptr);
+  EXPECT_EQ(joint->name(), "Hinge");
+  EXPECT_EQ(joint->connectedBody().get(), still);
+  expectSame(joint->anchor(), {1.0f, 2.0f, -3.0f});
+  expectSame(joint->axis(), {0.0f, -1.0f, 0.0f});
+  EXPECT_FLOAT_EQ(joint->lowerLimit(), -0.5f);
+  EXPECT_FLOAT_EQ(joint->upperLimit(), 1.5f);
+
+  const auto *drive = panel->getComponent<PhActuatorComponent3d>();
+  ASSERT_NE(drive, nullptr);
+  EXPECT_EQ(drive->targetJoint().get(), joint);
+  EXPECT_EQ(drive->actuatorType(), PhPhysicsActuatorType::Position);
+  EXPECT_FLOAT_EQ(drive->control(), 0.7f);
+  EXPECT_FLOAT_EQ(drive->gain(), 20.0f);
+  EXPECT_FLOAT_EQ(drive->damping(), 3.0f);
+  EXPECT_FLOAT_EQ(drive->forceMax(), 9.0f);
+}
+
+// Another variant is the same model: what is placed has the shapes as they are
+// now.
+TEST(PhModelParts, KeepTheirShapesInAnotherVariant) {
+  PartsModel model;
+  auto &codec = model.codec;
+  codec.file = door();
+  codec.file.variantSets = {
+      {"Car{look}", "look", "Car", {"blue", "red"}, "blue", "blue"}};
+  codec.red = codec.file;
+  codec.red.variantSets[0].selected = "red";
+  auto &physics = codec.red.physics;
+  physics.shapes.insert(physics.shapes.begin(), Ph3dDecodePhysics::Shape{});
+  physics.surfaces[0].friction = 0.8f;
+  ASSERT_TRUE(model.loadSource("a.parts"));
+  const auto shape = model.collisionShape(0);
+  const auto surface = model.collisionSurface(0);
+  ASSERT_TRUE(shape && surface);
+
+  model.setVariants({{"Car{look}", PhVariant(std::string("red"))}});
+  EXPECT_EQ(model.collisionShape(1), shape);
+  EXPECT_EQ(model.collisionSurface(0), surface);
+  EXPECT_FLOAT_EQ(surface->friction(), 0.8f);
+
+  // A file without any has none left over.
+  codec.file.physics = {};
+  ASSERT_TRUE(model.loadSource("a.parts"));
+  model.setVariants({});
+  EXPECT_TRUE(model.physics().empty());
+  EXPECT_EQ(model.collisionShape(0), nullptr);
+}
+
+// A file that says what cannot be is placed without that.
+TEST(PhModelParts, WhatPointsNowhereIsLeftOut) {
+  PartsModel model;
+  model.codec.file = door();
+  auto &physics = model.codec.file.physics;
+  physics.bodies[1].passes = {7, -1};
+  physics.bodies.push_back({.node = 9});
+  physics.shapes.push_back(
+      {.type = PhCollisionShapeType::TriangleMesh, .primitive = 5});
+  physics.colliders.push_back({.node = 2, .shape = 8});
+  physics.colliders.push_back({.node = -1, .shape = 0});
+  physics.colliders[0].surface = 4;
+  physics.joints.push_back({.name = "Loose", .body = 1, .to = 2});
+  physics.joints.push_back({.name = "Lost", .body = 6, .to = 0});
+  ASSERT_TRUE(model.loadSource("a.parts"));
+  const auto root = PhScene3dArchive::instantiateContainer(model);
+  ASSERT_NE(root, nullptr);
+  auto *panel = root->findByPath("House/Door");
+  ASSERT_NE(panel, nullptr);
+  EXPECT_EQ(panel->getComponents<PhColliderComponent3d>().size(), 1u);
+  EXPECT_EQ(panel->getComponents<PhJointComponent3d>().size(), 1u);
+  EXPECT_TRUE(panel->getComponent<PhRigidBodyComponent3d>()
+                  ->collisionExclusions()
+                  .empty());
 }

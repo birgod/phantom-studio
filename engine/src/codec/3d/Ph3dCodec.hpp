@@ -6,12 +6,14 @@
 #include <math/PhMatrix.hpp>
 #include <math/PhQuaternion.hpp>
 #include <math/PhVector.hpp>
+#include <physics/PhPhysicsTypes.hpp>
 #include <reflection/PhApi.hpp>
 #include <reflection/PhVariant.hpp>
 
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -265,6 +267,86 @@ struct Ph3dDecodeAnimation {
   std::vector<Ph3dDecodeChannel> channels;
 };
 
+// What the file says of how its nodes move and meet. Everything is in the frame
+// of the node it is on, whose scale it leaves out: a body's is its place and
+// its turn, and no more.
+struct Ph3dDecodePhysics {
+  // A rigid body: a node, and what is under it as far as the next.
+  struct Body {
+    int node = -1;
+    PhPhysicsBodyMotion motion = PhPhysicsBodyMotion::Dynamic;
+    float mass = 1.0f; // kg
+    PhVector3f centerOfMass = PhVector3f::Zero();
+    // Zero: as its colliders have it.
+    PhVector3f inertiaDiagonal = PhVector3f::Zero();
+    PhQuaternionf inertiaRotation = PhQuaternionf::Identity();
+    // In the model's frame, per second, the turn in radians.
+    PhVector3f linearVelocity = PhVector3f::Zero();
+    PhVector3f angularVelocity = PhVector3f::Zero();
+    bool startAsleep = false;
+    std::vector<int> passes; // the bodies it goes through
+  };
+  // As PhCollisionShapeResource has them.
+  struct Shape {
+    std::string name;
+    PhCollisionShapeType type = PhCollisionShapeType::Box;
+    PhVector3f halfExtents = PhVector3f(0.5f, 0.5f, 0.5f);
+    float radius = 0.5f;
+    float height = 1.0f;
+    int primitive = -1; // of a hull or a mesh; no node need draw it
+    std::string key;
+  };
+  struct Surface {
+    std::string name;
+    float friction = 0.6f;
+    float restitution = 0.0f;
+    float density = 1.0f;
+    std::string key;
+  };
+  // Its shape is as large as it says: a backend has no scale for one.
+  struct Collider {
+    int node = -1;
+    int shape = -1;
+    int surface = -1; // -1: any
+    PhVector3f position = PhVector3f::Zero();
+    PhQuaternionf rotation = PhQuaternionf::Identity();
+    uint32_t layer = 1;
+    uint32_t mask = 0xffffffffu;
+  };
+  // What moves a joint: with a stiffness toward a place, without one at a
+  // speed.
+  struct Drive {
+    // Radians or metres from where the file has the joint, or those per second
+    // of a speed.
+    float target = 0.0f;
+    float stiffness = 0.0f;
+    float damping = 0.0f;
+    float maxForce = 0.0f; // 0: any
+  };
+  struct Joint {
+    std::string name;
+    int body = -1; // what it holds, in whose frame it is; index in bodies
+    int to = -1;   // what to; index in bodies
+    PhPhysicsJointType type = PhPhysicsJointType::Fixed;
+    PhVector3f anchor = PhVector3f::Zero();
+    PhVector3f axis = PhVector3f(0.0f, 1.0f, 0.0f);
+    // Radians or metres from where the file has it; the same for none.
+    float lowerLimit = 0.0f;
+    float upperLimit = 0.0f;
+    std::optional<Drive> drive;
+  };
+
+  std::vector<Body> bodies;
+  std::vector<Shape> shapes;
+  std::vector<Surface> surfaces;
+  std::vector<Collider> colliders;
+  std::vector<Joint> joints;
+  // Of a file that is a world of its own; metres per second squared.
+  std::optional<PhVector3f> gravity;
+
+  bool empty() const { return bodies.empty() && !gravity; }
+};
+
 struct Ph3dDecodeResult {
   // Shared tables. A file's materials and textures belong to the file, not to
   // whichever primitive happened to mention them first -- keeping them here is
@@ -287,6 +369,7 @@ struct Ph3dDecodeResult {
   std::vector<Ph3dDecodeCamera> cameras;
   std::vector<Ph3dDecodeLight> lights;
   std::vector<Ph3dDecodeCopies> copies;
+  Ph3dDecodePhysics physics;
   // What else the file could have been read as.
   std::vector<Ph3dDecodeVariantSet> variantSets;
 };
@@ -373,6 +456,34 @@ inline void ph3dMirrorDepth(Ph3dDecodeResult &result) {
       rotation = PhQuaternionf(rotation.w(), -rotation.x(), -rotation.y(),
                                rotation.z());
   }
+  // What turns something goes the other way round where a place is mirrored.
+  const auto place = [](PhVector3f &v) { v.z() = -v.z(); };
+  const auto turn = [](PhVector3f &v) {
+    v.x() = -v.x();
+    v.y() = -v.y();
+  };
+  const auto turned = [](PhQuaternionf &q) {
+    q = PhQuaternionf(q.w(), -q.x(), -q.y(), q.z());
+  };
+  for (auto &body : result.physics.bodies) {
+    place(body.centerOfMass);
+    turned(body.inertiaRotation);
+    place(body.linearVelocity);
+    turn(body.angularVelocity);
+  }
+  for (auto &collider : result.physics.colliders) {
+    place(collider.position);
+    turned(collider.rotation);
+  }
+  for (auto &joint : result.physics.joints) {
+    place(joint.anchor);
+    if (joint.type == PhPhysicsJointType::Slider)
+      place(joint.axis);
+    else
+      turn(joint.axis);
+  }
+  if (result.physics.gravity)
+    place(*result.physics.gravity);
   for (auto &skin : result.skins)
     for (auto &matrix : skin.inverseBindMatrices)
       for (int i = 0; i < 4; ++i) {
@@ -397,10 +508,9 @@ inline void ph3dMirrorDepth(Ph3dDecodeResult &result) {
 
 // The result as a pile of meshes in model space: each primitive moved to where
 // every node that draws it puts it (a copy per node, or as many as the node
-// has), and the hierarchy, skins, animations, cameras and lights dropped. For a
-// reader that wants geometry only
-// -- a robot's link mesh -- and not a model to animate. A skinned mesh stays as
-// it was bound.
+// has), and the hierarchy, skins, animations, cameras, lights and physics
+// dropped. For a reader that wants geometry only -- a robot's link mesh -- and
+// not a model to animate. A skinned mesh stays as it was bound.
 inline void ph3dFlatten(Ph3dDecodeResult &result) {
   if (result.nodes.empty())
     return;
@@ -474,6 +584,7 @@ inline void ph3dFlatten(Ph3dDecodeResult &result) {
   result.cameras.clear();
   result.lights.clear();
   result.copies.clear();
+  result.physics = {};
 }
 
 class PH_API Ph3dCodecInterface {

@@ -8,6 +8,7 @@
 #include <resource/vector/PhSvgResource.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
+#include <scene/3d/PhSceneExporter3d.hpp>
 #include <scene/PhSceneNodeArchive.hpp>
 #include <scene/PhSceneRuntime.hpp>
 #include <scene/PhSceneServer.hpp>
@@ -525,6 +526,48 @@ TEST_F(PhOutlinerModelTest, DraggingASelectedRowMovesTheSetInTreeOrder) {
   EXPECT_EQ(childDisplays(set.model, set.sceneIndex),
             (QStringList{"Parent", "B", "D"}));
   EXPECT_EQ(childDisplays(set.model, parent), (QStringList{"A", "C"}));
+}
+
+// Keeps what it was given in place of writing it.
+class NamesExporter : public PhSceneExporter3dInterface {
+public:
+  const char *name() const override { return "names"; }
+  const std::vector<std::string> &extensions() const override {
+    static const std::vector<std::string> extensions{"names"};
+    return extensions;
+  }
+  PhSceneExport3d write(const PhNode3d &root,
+                        const std::string &path) override {
+    names.clear();
+    if (root.parent())
+      names.push_back(root.name());
+    for (const PhNode3d *child : root.children())
+      names.push_back(child->name());
+    written = path;
+    return {true, {}, {}};
+  }
+  std::vector<std::string> names;
+  std::string written;
+};
+
+TEST_F(PhOutlinerModelTest, ExportsTheSceneOrANodeOfIt) {
+  SetScene set("outliner-export-test");
+  ASSERT_TRUE(set.sceneIndex.isValid());
+  const auto exporter = std::make_shared<NamesExporter>();
+  PhSceneExporters3d().add(exporter);
+
+  EXPECT_TRUE(set.model.canExport(set.sceneIndex));
+  EXPECT_TRUE(set.model.exportTo(set.sceneIndex, "a.names").done);
+  EXPECT_EQ(exporter->names,
+            (std::vector<std::string>{"Parent", "A", "B", "C", "D"}));
+  EXPECT_EQ(exporter->written, "a.names");
+  EXPECT_TRUE(set.model.exportTo(set.row("B"), "b.NAMES").done);
+  EXPECT_EQ(exporter->names, (std::vector<std::string>{"B"}));
+
+  const PhSceneExport3d other = set.model.exportTo(set.row("B"), "b.nothing");
+  EXPECT_FALSE(other.done);
+  EXPECT_FALSE(other.error.empty());
+  PhSceneExporters3d().remove("names");
 }
 
 } // namespace

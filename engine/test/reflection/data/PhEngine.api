@@ -6780,6 +6780,7 @@ type Scene3d.Scene3d : Scene
   property rootNode: Node3d [readonly]
   property stepDevice: Ref<SensorSourceResource>
   property stepSensor: string
+type Scene3d.SceneExporter3dInterface [abstract]
 type Scene3d.SensorComponent3d : Component3d
   constructor()
   method sensorOptions() -> string

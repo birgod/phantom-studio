@@ -58,9 +58,11 @@
 #include <QClipboard>
 #include <QCoreApplication>
 #include <QCursor>
+#include <QFileDialog>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QMenu>
+#include <QMessageBox>
 #include <QMetaObject>
 #include <QPointer>
 #include <QQmlEngine>
@@ -1029,6 +1031,88 @@ void PhOutlinerModel::offerAsPart(const QModelIndex &index) {
     emit partOffered(QString::fromStdString(prefab), name);
 }
 
+bool PhOutlinerModel::canExport(const QModelIndex &index) const {
+  const auto *item = itemFromIndex(index);
+  return item && _ss &&
+         _ss->findSceneTypeForId(sceneIdForItem(item)) ==
+             PhScene::SceneType::Scene3D &&
+         !PhSceneExporters3d().all().empty();
+}
+
+PhSceneExport3d PhOutlinerModel::exportTo(const QModelIndex &index,
+                                          const QString &path) {
+  PhSceneExport3d result;
+  const std::string file = path.toStdString();
+  auto *exporter =
+      PhSceneExporter3dForExtension(QFileInfo(path).suffix().toStdString());
+  if (!exporter) {
+    result.error = tr("nothing here writes such a file").toStdString();
+    return result;
+  }
+  auto *item = itemFromIndex(index);
+  const auto runtime =
+      canExport(index) ? runtimeForSceneId(sceneIdForItem(item)) : nullptr;
+  if (!runtime) {
+    result.error = tr("the scene is not open").toStdString();
+    return result;
+  }
+  const bool whole = item->kind == ItemKind::Scene;
+  runtime->runTaskSync([&, id = item->objectId.toStdString()](PhScene &scene) {
+    const auto *scene3d = dynamic_cast<const PhScene3d *>(&scene);
+    const PhNode3d *root = !scene3d ? nullptr
+                           : whole  ? scene3d->rootNode()
+                                    : findSceneNodeById<PhNode3d>(scene, id);
+    if (root)
+      result = exporter->write(*root, file);
+    else
+      result.error = tr("it is not there any more").toStdString();
+  });
+  return result;
+}
+
+void PhOutlinerModel::exportAs(const QModelIndex &index) {
+  const auto *item = itemFromIndex(index);
+  if (!item || !canExport(index))
+    return;
+  // It may be rebuilt while the dialog is up.
+  const QString key = stableKey(index);
+  const QString name = item->displayName;
+  QStringList filters;
+  QString first;
+  for (const auto &exporter : PhSceneExporters3d().all())
+    for (const std::string &extension : exporter->extensions()) {
+      const QString suffix = QString::fromStdString(extension);
+      if (first.isEmpty())
+        first = suffix;
+      filters << QStringLiteral("%1 (*.%2)")
+                     .arg(QString::fromUtf8(exporter->name()), suffix);
+    }
+  QString chosen;
+  QString path = QFileDialog::getSaveFileName(
+      nullptr, tr("Export %1").arg(name), name + '.' + first,
+      filters.join(QStringLiteral(";;")), &chosen);
+  if (path.isEmpty())
+    return;
+  if (QFileInfo(path).suffix().isEmpty())
+    path += chosen.section(QStringLiteral("*"), 1).chopped(1);
+  const PhSceneExport3d result = exportTo(indexForStableKey(key), path);
+  if (!result.done) {
+    QMessageBox::warning(nullptr, tr("Export %1").arg(name),
+                         tr("%1 could not be written: %2")
+                             .arg(path, QString::fromStdString(result.error)));
+    return;
+  }
+  if (result.leftOut.empty())
+    return;
+  QStringList left;
+  for (const std::string &each : result.leftOut)
+    left << QString::fromStdString(each);
+  QMessageBox::information(
+      nullptr, tr("Export %1").arg(name),
+      tr("%1 is written, without what such a file has no place for:\n\n%2")
+          .arg(path, left.join('\n')));
+}
+
 void PhOutlinerModel::changePrefab(const QModelIndex &index,
                                    const QString &action) {
   auto *item = itemFromIndex(index);
@@ -1937,6 +2021,11 @@ void PhOutlinerModel::showContextMenu(const QModelIndex &index) {
     menu.addAction(tr("Save to Library..."), this, [this, rowNow] {
       if (auto row = rowNow())
         offerAsPart(*row);
+    });
+  if (canExport(index))
+    menu.addAction(tr("Export..."), this, [this, rowNow] {
+      if (auto row = rowNow())
+        exportAs(*row);
     });
   if (canConvertToShapes(index)) {
     menu.addSeparator();

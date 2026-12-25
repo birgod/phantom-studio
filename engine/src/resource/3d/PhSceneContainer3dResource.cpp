@@ -13,10 +13,12 @@
 #include "reflection/PhReflection.hpp"
 #include "reflection/PhTypeInfo.hpp"
 #include "reflection/PhTypeRegistry.hpp"
+#include "resource/3d/PhCollisionShapeResource.hpp"
 #include "resource/3d/PhCopyPlaces3dResource.hpp"
 #include "resource/3d/PhMaterial3dResource.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
 #include "resource/3d/PhPbrMaterial3dResource.hpp"
+#include "resource/3d/PhPhysicsMaterialResource.hpp"
 #include "resource/3d/PhSkin3dResource.hpp"
 #include "resource/3d/PhUnlitMaterial3dResource.hpp"
 #include "resource/animation/PhAnimationClipResource.hpp"
@@ -50,6 +52,9 @@ struct PhSceneContainer3dResource::Impl {
   std::vector<AnimationEntry> animations;
   std::vector<Primitive> primitives;
   std::vector<Node> nodes;
+  Ph3dDecodePhysics physics;
+  std::vector<std::shared_ptr<PhCollisionShapeResource>> shapes;
+  std::vector<std::shared_ptr<PhPhysicsMaterialResource>> surfaces;
   bool loaded = false;
   bool gpuReady = false;
   // The file read last: what a mesh or an image let go is read back from.
@@ -652,6 +657,9 @@ void PhSceneContainer3dResource::clearSceneContents() {
   _impl->animations.clear();
   _impl->primitives.clear();
   _impl->nodes.clear();
+  _impl->physics = {};
+  _impl->shapes.clear();
+  _impl->surfaces.clear();
   _impl->variantSets.clear();
   _impl->loaded = false;
   _impl->gpuReady = false;
@@ -831,6 +839,7 @@ bool PhSceneContainer3dResource::applyDecodeResult(Ph3dDecodeResult &&result) {
     addNode(std::move(rootNode));
   } else {
     addHierarchy(std::move(rootNode), result);
+    addPhysics(std::move(result.physics));
   }
 
   _impl->loaded = true;
@@ -967,16 +976,15 @@ void PhSceneContainer3dResource::addHierarchy(Node root,
                    : names[i];
   }
 
-  const auto nodeId = [](int i) { return "nodes/" + std::to_string(i); };
   const auto skinNames = ph3dPartNames(result.skins);
   const auto placesNames = ph3dPartNames(result.copies);
   for (int i : roots)
-    root.childIds.push_back(nodeId(i));
+    root.childIds.push_back(nodeIdOf(i));
   addNode(std::move(root));
   for (size_t i = 0; i < count; ++i) {
     const Ph3dDecodeNode &source = result.nodes[i];
     Node node;
-    node.id = nodeId(static_cast<int>(i));
+    node.id = nodeIdOf(static_cast<int>(i));
     node.name = names[i];
     node.transform.setPosition(source.position);
     node.transform.setRotation(source.rotation);
@@ -997,7 +1005,7 @@ void PhSceneContainer3dResource::addHierarchy(Node root,
         source.light < static_cast<int>(_impl->lights.size()))
       node.lightId = _impl->lights[source.light].id;
     for (int child : children[i])
-      node.childIds.push_back(nodeId(child));
+      node.childIds.push_back(nodeIdOf(child));
     node.source = source.source;
     addNode(std::move(node));
   }
@@ -1086,6 +1094,63 @@ void PhSceneContainer3dResource::addHierarchy(Node root,
                  source.name.empty() ? "Animation " + index : source.name,
                  std::move(resource));
   }
+}
+
+std::string PhSceneContainer3dResource::nodeIdOf(int index) {
+  return "nodes/" + std::to_string(index);
+}
+
+const Ph3dDecodePhysics &PhSceneContainer3dResource::physics() const {
+  return _impl->physics;
+}
+
+std::shared_ptr<PhCollisionShapeResource>
+PhSceneContainer3dResource::collisionShape(int index) const {
+  return index >= 0 && index < static_cast<int>(_impl->shapes.size())
+             ? _impl->shapes[index]
+             : nullptr;
+}
+
+std::shared_ptr<PhPhysicsMaterialResource>
+PhSceneContainer3dResource::collisionSurface(int index) const {
+  return index >= 0 && index < static_cast<int>(_impl->surfaces.size())
+             ? _impl->surfaces[index]
+             : nullptr;
+}
+
+void PhSceneContainer3dResource::addPhysics(Ph3dDecodePhysics &&physics) {
+  const auto shapeNames = ph3dPartNames(physics.shapes);
+  for (size_t i = 0; i < physics.shapes.size(); ++i) {
+    const Ph3dDecodePhysics::Shape &source = physics.shapes[i];
+    const std::string id = "shape:shapes/" + shapeNames[i];
+    auto shape = part<PhCollisionShapeResource>(id);
+    shape->setShapeType(source.type);
+    shape->setHalfExtents(source.halfExtents);
+    shape->setRadius(source.radius);
+    shape->setHeight(source.height);
+    if (source.primitive >= 0 &&
+        source.primitive < static_cast<int>(_impl->primitives.size()))
+      shape->setMesh(PhRef<PhMesh3dResource>(
+          findMesh(_impl->primitives[source.primitive].meshId)));
+    addResource(
+        id, source.name.empty() ? "Shape " + std::to_string(i) : source.name,
+        "CollisionShapeResource", shape);
+    _impl->shapes.push_back(std::move(shape));
+  }
+  const auto surfaceNames = ph3dPartNames(physics.surfaces);
+  for (size_t i = 0; i < physics.surfaces.size(); ++i) {
+    const Ph3dDecodePhysics::Surface &source = physics.surfaces[i];
+    const std::string id = "surface:surfaces/" + surfaceNames[i];
+    auto surface = part<PhPhysicsMaterialResource>(id);
+    surface->setFriction(source.friction);
+    surface->setRestitution(source.restitution);
+    surface->setDensity(source.density);
+    addResource(
+        id, source.name.empty() ? "Surface " + std::to_string(i) : source.name,
+        "PhysicsMaterialResource", surface);
+    _impl->surfaces.push_back(std::move(surface));
+  }
+  _impl->physics = std::move(physics);
 }
 
 bool PhSceneContainer3dResource::loadSource(const std::string &path) {

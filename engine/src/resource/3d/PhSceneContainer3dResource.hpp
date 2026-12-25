@@ -12,10 +12,12 @@
 #include <vector>
 
 class PhAnimationClipResource;
+class PhCollisionShapeResource;
 class PhCopyPlaces3dResource;
 class PhMaterial3dResource;
 class PhMesh3dResource;
 class PhNode3d;
+class PhPhysicsMaterialResource;
 class PhSkin3dResource;
 class PhTextureResource;
 
@@ -191,6 +193,13 @@ public:
   const std::vector<Primitive> &primitives() const;
   const std::vector<Node> &nodes() const;
 
+  // How the file has its nodes move and meet, each named by its index in what
+  // was read, and the resources its shapes and surfaces are, by theirs there.
+  const Ph3dDecodePhysics &physics() const;
+  static std::string nodeIdOf(int index);
+  std::shared_ptr<PhCollisionShapeResource> collisionShape(int index) const;
+  std::shared_ptr<PhPhysicsMaterialResource> collisionSurface(int index) const;
+
   size_t meshCount() const;
   size_t materialCount() const;
   size_t textureCount() const;
@@ -246,4 +255,5 @@ private:
   // The file's nodes under `root`, and its skins and animations, which name
   // the nodes by path under it.
   void addHierarchy(Node root, const Ph3dDecodeResult &result);
+  void addPhysics(Ph3dDecodePhysics &&physics);
 };

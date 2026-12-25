@@ -1,6 +1,7 @@
 #pragma once
 
 #include "common/PhSelectionModel.hpp"
+#include <scene/3d/PhSceneExporter3d.hpp>
 #include <scene/PhScene.hpp>
 
 #include <QAbstractItemModel>
@@ -145,6 +146,12 @@ public:
                                        const QString &destFolder);
   // Tells partOffered().
   Q_INVOKABLE void offerAsPart(const QModelIndex &index);
+  // Whether the row is a 3D scene, or a node of one, and something writes those
+  // for other programs (PhSceneExporter3dInterface).
+  bool canExport(const QModelIndex &index) const;
+  PhSceneExport3d exportTo(const QModelIndex &index, const QString &path);
+  // The same to a file a person is asked for, who is told how it went.
+  void exportAs(const QModelIndex &index);
   Q_INVOKABLE void removeNode(const QModelIndex &index);
   // Copy the item next to itself, under fresh object ids. References inside the
   // copied subtree follow the copy; references leaving it are preserved.

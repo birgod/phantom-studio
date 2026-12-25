@@ -13,10 +13,12 @@
 #include "reflection/PhTypeRegistry.hpp"
 #include "reflection/PhVariant.hpp"
 #include "reflection/PhVariantCast.hpp"
+#include "resource/3d/PhCollisionShapeResource.hpp"
 #include "resource/3d/PhCopyPlaces3dResource.hpp"
 #include "resource/3d/PhMaterial3dResource.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
 #include "resource/3d/PhPbrMaterial3dResource.hpp"
+#include "resource/3d/PhPhysicsMaterialResource.hpp"
 #include "resource/3d/PhSceneContainer3dResource.hpp"
 #include "resource/3d/PhSkin3dResource.hpp"
 #include "resource/3d/PhSurfaceMaterial3dResource.hpp"
@@ -34,6 +36,11 @@
 #include "scene/3d/components/PhMeshRendererComponent3d.hpp"
 #include "scene/3d/components/PhMorphTargetsComponent3d.hpp"
 #include "scene/3d/components/PhSkinComponent3d.hpp"
+#include "scene/3d/components/physics/PhActuatorComponent3d.hpp"
+#include "scene/3d/components/physics/PhColliderComponent3d.hpp"
+#include "scene/3d/components/physics/PhJointComponent3d.hpp"
+#include "scene/3d/components/physics/PhPhysicsWorldComponent3d.hpp"
+#include "scene/3d/components/physics/PhRigidBodyComponent3d.hpp"
 #include "scene/PhSceneNodeArchive.hpp"
 #include "serialization/PhArchiveFile.hpp"
 #include "serialization/PhIdRemap.hpp"
@@ -153,10 +160,120 @@ std::shared_ptr<PhLightComponent3d> makeLight(const Ph3dDecodeLight &from) {
   return light;
 }
 
+// The nodes built, by the container's ids of them.
+using MadeNodes = std::unordered_map<std::string, PhNode3d *>;
+
+void addDrive(PhNode3d &node, const std::shared_ptr<PhJointComponent3d> &joint,
+              const Ph3dDecodePhysics::Drive &drive) {
+  auto actuator = std::make_shared<PhActuatorComponent3d>();
+  actuator->setName(joint->name());
+  actuator->setTargetJoint(PhRef<PhJointComponent3d>(joint));
+  const bool servo = drive.stiffness > 0.0f;
+  actuator->setActuatorType(servo ? PhPhysicsActuatorType::Position
+                                  : PhPhysicsActuatorType::Velocity);
+  actuator->setGain(servo ? drive.stiffness : drive.damping);
+  if (servo)
+    actuator->setDamping(drive.damping);
+  if (drive.maxForce > 0.0f) {
+    actuator->setForceMin(-drive.maxForce);
+    actuator->setForceMax(drive.maxForce);
+  }
+  actuator->setControl(drive.target);
+  node.addComponent(std::move(actuator));
+}
+
+// What the file says of how its nodes move and meet, as components on them.
+void addContainerPhysics(const PhSceneContainer3dResource &container,
+                         const MadeNodes &made, PhNode3d &root) {
+  const Ph3dDecodePhysics &physics = container.physics();
+  if (physics.empty())
+    return;
+  const auto nodeOf = [&](int index) -> PhNode3d * {
+    const auto it = made.find(PhSceneContainer3dResource::nodeIdOf(index));
+    return it == made.end() ? nullptr : it->second;
+  };
+  if (physics.gravity) {
+    auto world = std::make_shared<PhPhysicsWorldComponent3d>();
+    world->setGravity(*physics.gravity);
+    root.addComponent(std::move(world));
+  }
+
+  std::vector<std::shared_ptr<PhRigidBodyComponent3d>> bodies;
+  for (const Ph3dDecodePhysics::Body &source : physics.bodies) {
+    auto body = std::make_shared<PhRigidBodyComponent3d>();
+    body->setMotionType(source.motion);
+    body->setMass(source.mass);
+    body->setCenterOfMass(source.centerOfMass);
+    body->setInertiaDiagonal(source.inertiaDiagonal);
+    body->setInertiaRotation(source.inertiaRotation);
+    body->setLinearVelocity(source.linearVelocity);
+    body->setAngularVelocity(source.angularVelocity);
+    body->setStartAsleep(source.startAsleep);
+    if (PhNode3d *node = nodeOf(source.node))
+      node->addComponent(body);
+    else
+      body.reset();
+    bodies.push_back(std::move(body));
+  }
+  const auto bodyOf = [&](int index) {
+    return index >= 0 && index < static_cast<int>(bodies.size()) ? bodies[index]
+                                                                 : nullptr;
+  };
+  for (size_t i = 0; i < bodies.size(); ++i) {
+    std::vector<std::string> passes;
+    for (const int other : physics.bodies[i].passes)
+      if (const auto body = bodyOf(other))
+        passes.push_back(body->id());
+    if (bodies[i] && !passes.empty())
+      bodies[i]->setCollisionExclusions(std::move(passes));
+  }
+
+  for (const Ph3dDecodePhysics::Collider &source : physics.colliders) {
+    PhNode3d *node = nodeOf(source.node);
+    auto shape = container.collisionShape(source.shape);
+    if (!node || !shape)
+      continue;
+    auto collider = std::make_shared<PhColliderComponent3d>();
+    collider->setName(shape->name());
+    collider->setShape(PhRef<PhCollisionShapeResource>(std::move(shape)));
+    collider->setMaterial(PhRef<PhPhysicsMaterialResource>(
+        container.collisionSurface(source.surface)));
+    PhTransformf at;
+    at.setPosition(source.position);
+    at.setRotation(source.rotation);
+    collider->setLocalTransform(at);
+    collider->setLayer(source.layer);
+    collider->setMask(source.mask);
+    node->addComponent(std::move(collider));
+  }
+
+  for (const Ph3dDecodePhysics::Joint &source : physics.joints) {
+    const auto body = bodyOf(source.body);
+    const auto to = bodyOf(source.to);
+    if (!body || !to)
+      continue;
+    auto joint = std::make_shared<PhJointComponent3d>();
+    if (!source.name.empty())
+      joint->setName(source.name);
+    joint->setJointType(source.type);
+    joint->setConnectedBody(PhRef<PhRigidBodyComponent3d>(to));
+    joint->setAnchor(source.anchor);
+    joint->setAxis(source.axis);
+    joint->setLowerLimit(source.lowerLimit);
+    joint->setUpperLimit(source.upperLimit);
+    PhNode3d &node = *nodeOf(physics.bodies[source.body].node);
+    node.addComponent(joint);
+    if (source.drive)
+      addDrive(node, joint, *source.drive);
+  }
+}
+
 std::unique_ptr<PhNode3d>
 buildContainerNode(const PhSceneContainer3dResource &container,
-                   const PhSceneContainer3dResource::Node &cnode) {
+                   const PhSceneContainer3dResource::Node &cnode,
+                   MadeNodes &made) {
   auto node = std::make_unique<PhNode3d>(cnode.name);
+  made[cnode.id] = node.get();
   node->transform() = cnode.transform;
   if (const auto *entry = container.findCamera(cnode.cameraId))
     node->addComponent(makeCamera(entry->camera));
@@ -184,7 +301,7 @@ buildContainerNode(const PhSceneContainer3dResource &container,
 
   for (const auto &childId : cnode.childIds)
     if (const auto *child = container.findNode(childId))
-      node->addChild(buildContainerNode(container, *child));
+      node->addChild(buildContainerNode(container, *child, made));
 
   return node;
 }
@@ -193,9 +310,10 @@ buildContainerNode(const PhSceneContainer3dResource &container,
 // its first animation plays there (the others are the container's to choose).
 std::unique_ptr<PhNode3d>
 rigContainerNode(const PhSceneContainer3dResource &container,
-                 std::unique_ptr<PhNode3d> root) {
+                 const MadeNodes &made, std::unique_ptr<PhNode3d> root) {
   if (!root)
     return nullptr;
+  addContainerPhysics(container, made, *root);
   const std::function<void(PhNode3d &)> walk = [&](PhNode3d &node) {
     for (auto *skin : node.getComponents<PhSkinComponent3d>())
       skin->setSkeleton(PhRef<PhNode3d>(root.get()));
@@ -227,7 +345,8 @@ buildContainer(const PhSceneContainer3dResource &container) {
     synthetic.name = "Model";
     for (const auto &prim : container.primitives())
       synthetic.primitiveIds.push_back(prim.id);
-    return buildContainerNode(container, synthetic);
+    MadeNodes made;
+    return buildContainerNode(container, synthetic, made);
   }
 
   // Roots = nodes never referenced as another node's child.
@@ -242,15 +361,17 @@ buildContainer(const PhSceneContainer3dResource &container) {
   if (roots.empty())
     return nullptr;
 
-  if (roots.size() == 1)
-    return rigContainerNode(container,
-                            buildContainerNode(container, *roots[0]));
+  MadeNodes made;
+  if (roots.size() == 1) {
+    auto root = buildContainerNode(container, *roots[0], made);
+    return rigContainerNode(container, made, std::move(root));
+  }
 
   // Multiple roots: wrap them under one node.
   auto wrapper = std::make_unique<PhNode3d>("Model");
   for (const auto *root : roots)
-    wrapper->addChild(buildContainerNode(container, *root));
-  return rigContainerNode(container, std::move(wrapper));
+    wrapper->addChild(buildContainerNode(container, *root, made));
+  return rigContainerNode(container, made, std::move(wrapper));
 }
 
 } // namespace
