@@ -108,6 +108,42 @@ Value PhObjectExpressions::Target::of(const Value &all) const {
 
 namespace {
 constexpr std::string_view kLink = "<->";
+constexpr std::string_view kMoved = "~>";
+constexpr std::string_view kPassed = "|>";
+} // namespace
+
+std::pair<std::string_view, std::string_view>
+PhObjectExpressions::split(std::string_view text) {
+  const auto trim = [&] {
+    while (!text.empty() && PhString::isAsciiSpace(text.front()))
+      text.remove_prefix(1);
+  };
+  const std::string_view whole = text;
+  trim();
+  for (const std::string_view sign : {kLink, kMoved, kPassed})
+    if (text.starts_with(sign)) {
+      text.remove_prefix(sign.size());
+      trim();
+      return {sign, text};
+    }
+  return {{}, whole};
+}
+
+PhObjectExpressions::Takeover
+PhObjectExpressions::takeoverOf(std::string_view text) {
+  const std::string_view sign = split(text).first;
+  return sign == kMoved    ? Takeover::Moved
+         : sign == kPassed ? Takeover::Passed
+                           : Takeover::Jump;
+}
+
+std::string PhObjectExpressions::withTakeover(std::string_view text,
+                                              Takeover takeover) {
+  const std::string_view formula = split(text).second;
+  if (takeover == Takeover::Jump)
+    return std::string(formula);
+  return std::format("{} {}", takeover == Takeover::Moved ? kMoved : kPassed,
+                     formula);
 }
 
 std::string PhObjectExpressions::link(std::string_view reference) {
@@ -116,16 +152,8 @@ std::string PhObjectExpressions::link(std::string_view reference) {
 
 std::optional<std::string_view>
 PhObjectExpressions::linkedTo(std::string_view text) {
-  const auto trim = [&] {
-    while (!text.empty() && PhString::isAsciiSpace(text.front()))
-      text.remove_prefix(1);
-  };
-  trim();
-  if (!text.starts_with(kLink))
-    return std::nullopt;
-  text.remove_prefix(kLink.size());
-  trim();
-  return text;
+  const auto [sign, rest] = split(text);
+  return sign == kLink ? std::optional(rest) : std::nullopt;
 }
 
 PhObjectExpressions::~PhObjectExpressions() {
@@ -186,9 +214,9 @@ void PhObjectExpressions::setTexts(PhObject &object, const PhVariant &texts) {
         continue;
       Entry &entry = entries[key];
       entry.text = written;
-      const auto linked = linkedTo(written);
-      entry.link = linked.has_value();
-      entry.expression = PhExpression(linked ? *linked : written);
+      entry.link = linkedTo(written).has_value();
+      entry.takeover = takeoverOf(written);
+      entry.expression = PhExpression(split(written).second);
       entry.error = entry.expression.error();
     }
   PhObjectExpressions *mine = object.expressions();
@@ -313,9 +341,13 @@ void PhObjectExpressions::begin(PhObject &object) {
   if (!mine)
     return;
   letGo(object);
-  for (const auto &[key, entry] : mine->_entries) {
+  for (auto &[key, entry] : mine->_entries) {
     if (entry.link)
       continue;
+    entry.hasTaken = entry.isStill = false;
+    entry.set.reset();
+    entry.last.reset();
+    entry.passed = 0;
     const Target target(key);
     const auto now = read(object, target.property);
     if (!now)
@@ -428,14 +460,19 @@ bool PhObjectExpressions::isDriving(const PhObject &object,
   if (!mine)
     return false;
   const Target target(key);
-  for (const auto &[name, entry] : mine->_entries)
-    if (const Target other(name); entry.link && entry.onlyFollows &&
-                                  other.property == target.property &&
-                                  (other.parts() & target.parts()))
+  unsigned free = 0;
+  for (const auto &[name, entry] : mine->_entries) {
+    const Target other(name);
+    if (other.property != target.property)
+      continue;
+    if (entry.link && entry.onlyFollows && (other.parts() & target.parts()))
       return true;
+    if (entry.takeover != Takeover::Jump)
+      free |= other.parts();
+  }
   const auto held = mine->_held.find(target.property);
   return held != mine->_held.end() && held->second.wrote &&
-         (held->second.parts & target.parts());
+         (held->second.parts & target.parts() & ~free);
 }
 
 namespace {

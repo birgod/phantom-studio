@@ -532,3 +532,69 @@ TEST_F(PhPropertyExpressionTest, AKnobSetsAPropertyOnceItIsMoved) {
   EXPECT_FALSE(knobs->isEnabled());
   EXPECT_FLOAT_EQ(xOf(cube), 7.0f);
 }
+
+// What there is stays until the knob is moved, or is where the value is; and
+// whoever sets the property after that has it, until the knob takes it again.
+TEST_F(PhPropertyExpressionTest, AKnobTakesAPropertyOver) {
+  auto knobs = std::make_shared<PhTestKnobs>();
+  knobs->setName("Faders");
+  knobs->at["knob1"] = 0.2;
+  PhNode3d *moved = node("Moved");
+  PhNode3d *passed = node("Passed");
+  const auto put = [](PhNode3d *at, float x) {
+    at->transform().setPosition({x, 0.0f, 0.0f});
+  };
+  put(moved, 7.0f);
+  put(passed, 7.0f);
+  express(moved, "position.x", "~> @Faders.knob1 * 10");
+  express(passed, "position.x", "|> @Faders.knob1 * 10");
+  const PhExpressionNames names(*moved);
+  EXPECT_EQ(PhObjectExpressions::of(*moved).at("position.x").text,
+            "~> @[" + knobs->id() + "].knob1 * 10");
+  EXPECT_EQ(names.shown(PhObjectExpressions::of(*moved).at("position.x").text),
+            "~> @Faders.knob1 * 10");
+  const auto expectAt = [&](double knob, float movedX, float passedX) {
+    knobs->at["knob1"] = knob;
+    play(2);
+    EXPECT_FLOAT_EQ(xOf(moved), movedX) << "knob at " << knob;
+    EXPECT_FLOAT_EQ(xOf(passed), passedX) << "knob at " << knob;
+  };
+  expectAt(0.2, 7.0f, 7.0f);
+  expectAt(0.3, 3.0f, 7.0f);
+  expectAt(0.8, 8.0f, 8.0f); // past the 7 in one go
+  expectAt(0.5, 5.0f, 5.0f);
+  EXPECT_FALSE(PhObjectExpressions::isDriving(*moved, "position.x"))
+      << "it is anybody's to set";
+
+  // A snapshot is recalled.
+  put(moved, 1.0f);
+  put(passed, 1.0f);
+  expectAt(0.5, 1.0f, 1.0f);
+  expectAt(0.4, 4.0f, 1.0f);
+  expectAt(0.1, 1.0f, 1.0f); // there
+  expectAt(0.6, 6.0f, 6.0f);
+
+  scene.stop();
+  EXPECT_FLOAT_EQ(xOf(moved), 7.0f);
+  EXPECT_FLOAT_EQ(xOf(passed), 7.0f);
+
+  // One that nobody has moved since it was switched on says nothing yet: that
+  // it does is that it was moved.
+  knobs->at.clear();
+  play(2);
+  EXPECT_FLOAT_EQ(xOf(moved), 7.0f);
+  expectAt(0.9, 9.0f, 7.0f);
+  EXPECT_EQ(errorOf(moved, "position.x"), "");
+}
+
+TEST_F(PhPropertyExpressionTest, HowAFormulaTakesOverIsPartOfItsText) {
+  using Takeover = PhObjectExpressions::Takeover;
+  EXPECT_EQ(PhObjectExpressions::takeoverOf("time"), Takeover::Jump);
+  EXPECT_EQ(PhObjectExpressions::takeoverOf(" ~> time"), Takeover::Moved);
+  EXPECT_EQ(PhObjectExpressions::takeoverOf("|>time"), Takeover::Passed);
+  EXPECT_EQ(PhObjectExpressions::withTakeover("~> time", Takeover::Passed),
+            "|> time");
+  EXPECT_EQ(PhObjectExpressions::withTakeover("|> time", Takeover::Jump),
+            "time");
+  EXPECT_FALSE(PhObjectExpressions::linkedTo("~> time"));
+}

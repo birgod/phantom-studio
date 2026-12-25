@@ -400,8 +400,8 @@ std::string PhExpressionNames::find(const PhExpressionReference &reference,
 }
 
 std::string PhExpressionNames::stored(std::string_view text) const {
-  if (const auto linked = PhObjectExpressions::linkedTo(text))
-    return PhObjectExpressions::link(stored(*linked));
+  if (const auto [sign, rest] = PhObjectExpressions::split(text); !sign.empty())
+    return std::format("{} {}", sign, stored(rest));
   std::string result(text);
   const PhExpression expression(text);
   const auto &references = expression.references();
@@ -416,8 +416,8 @@ std::string PhExpressionNames::stored(std::string_view text) const {
 }
 
 std::string PhExpressionNames::shown(std::string_view text) const {
-  if (const auto linked = PhObjectExpressions::linkedTo(text))
-    return PhObjectExpressions::link(shown(*linked));
+  if (const auto [sign, rest] = PhObjectExpressions::split(text); !sign.empty())
+    return std::format("{} {}", sign, shown(rest));
   std::string result(text);
   const PhExpression expression(text);
   const auto &references = expression.references();

@@ -21,6 +21,7 @@
 #include "scene/PhSceneObjectDirectory.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <format>
 #include <map>
 #include <optional>
@@ -35,6 +36,7 @@ namespace {
 using Value = PhExpressionValue;
 using Target = PhObjectExpressions::Target;
 using Entry = PhObjectExpressions::Entry;
+using Takeover = PhObjectExpressions::Takeover;
 
 // How often what could not be found is looked for again, and a scene without
 // expressions is looked through for one that came into it.
@@ -819,6 +821,19 @@ struct PhExpressionRunner::Impl {
       std::optional<Value> value;
       if (error.empty())
         value = valueOf(binding, applying, error);
+      if (Entry *entry = PhObjectExpressions::entry(*object, binding.key);
+          entry && entry->takeover != Takeover::Jump && error.empty()) {
+        // Nothing of it is seen while nothing plays: what there is stays until
+        // it takes over.
+        if (applying)
+          error = takeOver(*object, *entry, binding.target, value);
+        if (!error.empty())
+          PhObjectExpressions::letGo(*object, binding.target);
+        PhObjectExpressions::tell(
+            *object, binding.key,
+            error.empty() && value ? value->toVariant() : PhVariant(), error);
+        continue;
+      }
       if (value && applying) {
         error = PhObjectExpressions::write(*object, binding.target, *value);
       } else if (value) {
@@ -832,6 +847,55 @@ struct PhExpressionRunner::Impl {
     }
     would.clear();
     lookedAll();
+  }
+
+  // One that sets its property only once it has taken it over.
+  static std::string takeOver(PhObject &object, Entry &entry,
+                              const Target &target,
+                              const std::optional<Value> &value) {
+    if (!value) {
+      entry.isStill = true;
+      return {};
+    }
+    const auto all = PhObjectExpressions::read(object, target.property);
+    if (!all)
+      return std::format("There is no property {}", target.property);
+    std::string error;
+    const auto fitted =
+        PhObjectExpressions::fit(object, target, *all, *value, error);
+    if (!fitted)
+      return error;
+    const Value now = target.of(*all);
+    const Value next = target.of(*fitted);
+    if (entry.hasTaken && entry.set && !same(now, *entry.set)) {
+      // Somebody else has it now.
+      entry.hasTaken = false;
+      entry.passed = 0;
+    }
+    if (!entry.hasTaken) {
+      if (entry.takeover == Takeover::Moved) {
+        entry.hasTaken = entry.last ? !same(next, *entry.last) : entry.isStill;
+      } else {
+        const Value &last = entry.last ? *entry.last : next;
+        for (int i = 0; i < next.width; ++i) {
+          const auto at = static_cast<size_t>(i);
+          // As near as a float is to its number.
+          const double near = 1e-6 * std::max(1.0, std::abs(now.v[at]));
+          const double from = last.v[at] - now.v[at];
+          const double to = next.v[at] - now.v[at];
+          if (std::abs(to) <= near || from * to < 0.0)
+            entry.passed |= 1u << i;
+        }
+        entry.hasTaken = entry.passed == (1u << next.width) - 1;
+      }
+    }
+    entry.last = next;
+    if (!entry.hasTaken)
+      return {};
+    error = PhObjectExpressions::write(object, target, *value);
+    if (const auto set = PhObjectExpressions::read(object, target.property))
+      entry.set = target.of(*set);
+    return error;
   }
 
   std::string foresee(PhObject &object, const Target &target,

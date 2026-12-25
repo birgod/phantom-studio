@@ -41,10 +41,23 @@ struct PhLinkReceipt {
 // the scene plays and while it does not. One that cannot be set (what a sensor
 // reads, or what an expression drives) is only followed.
 //
+// Or a formula that takes the property over rather than having it from the
+// start, for a knob that is not where the value is: "~> @Faders.cc21" sets it
+// from when it comes to something else than before, "|> @Faders.cc21" from when
+// it passes the value there is. Whoever else sets the property has it from then
+// on, until the knob takes it over again: a snapshot that is recalled stays.
+//
 // Touched on the thread of the object it is on.
 class PH_API PhObjectExpressions
     : public std::enable_shared_from_this<PhObjectExpressions> {
 public:
+  // When a formula sets its property though another value is in it.
+  enum class Takeover {
+    Jump,   // at once, and always
+    Moved,  // from when it comes to another value than before
+    Passed, // from when it is, or has passed, the value there is
+  };
+
   struct Entry {
     // Objects by their ids, so that renaming one breaks nothing
     // (PhExpressionNames turns names into ids and back).
@@ -64,6 +77,15 @@ public:
     // Sent to another scene, and not yet seen in what that one publishes.
     std::shared_ptr<PhLinkReceipt> sent;
     int patience = 0; // steps it is still waited for
+
+    // Of one that takes over: whether it has, with which value, and otherwise
+    // what it came to last and which of its numbers have passed.
+    Takeover takeover = Takeover::Jump;
+    bool hasTaken = false;
+    std::optional<PhExpressionValue> set;
+    std::optional<PhExpressionValue> last;
+    unsigned passed = 0;
+    bool isStill = false; // it had no value yet: a knob nobody has moved
   };
   // By what they are of: a property, or one number of it ("position.x").
   using Entries = std::map<std::string, Entry, std::less<>>;
@@ -102,6 +124,14 @@ public:
   // is no link.
   static std::string link(std::string_view reference);
   static std::optional<std::string_view> linkedTo(std::string_view text);
+  // How the formula `text` takes over, and the same one doing so in another
+  // way.
+  static Takeover takeoverOf(std::string_view text);
+  static std::string withTakeover(std::string_view text, Takeover takeover);
+  // What is written before the formula itself ("<->", "~>", "|>" or nothing),
+  // and the formula.
+  static std::pair<std::string_view, std::string_view>
+  split(std::string_view text);
 
   // Whether any object has any, and a number that changes whenever the ones of
   // some object do.
@@ -138,7 +168,8 @@ public:
   static void letGo(PhObject &object, const Target &target);
   static void letGo(PhObject &object);
   // Whether the property has a value in it now that is not a hand's to set: an
-  // expression's, or that of something it is linked to and only follows.
+  // expression's, or that of something it is linked to and only follows. One
+  // that takes over leaves it a hand's.
   static bool isDriving(const PhObject &object, std::string_view key);
 
   // What a file gets for a property that now has the value `current`.

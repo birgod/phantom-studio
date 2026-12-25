@@ -797,6 +797,9 @@ private:
   // The part about controllers: which device a knob to set this is on.
   void addLearnActions(QMenu &menu, const QString &target, int index,
                        const std::string &property);
+  // Who has a property that an expression and somebody else set.
+  void addTakeoverActions(QMenu &menu, const QString &target, int index,
+                          const std::string &property);
   void followLearning();
   // A value for the row of each selected object, from its own object.
   void setRowValue(const QString &target, int index, const std::string &name,

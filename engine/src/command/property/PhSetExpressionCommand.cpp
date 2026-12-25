@@ -89,7 +89,10 @@ PH_REGISTRATION {
                 "property, or one number of it: \"position.x\". "
                 "\"<-> @Slider.value\" links the two instead: they are one "
                 "value, whichever of them is changed, also while nothing "
-                "plays. No text takes either away.")
+                "plays. \"~> @Faders.cc21\" leaves the value there is until "
+                "the formula comes to another one, and \"|> @Faders.cc21\" "
+                "until it passes that value; whoever sets the property then "
+                "has it again. No text takes any of them away.")
       .base<PhCommand>()
       .constructor<PhObject *, std::string, std::string>()
       .params({"target", "key", "text"});

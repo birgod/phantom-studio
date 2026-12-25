@@ -127,6 +127,7 @@
 #include <video/PhVideoFrame.hpp>
 
 #include <QAction>
+#include <QActionGroup>
 #include <QClipboard>
 #include <QCoreApplication>
 #include <QCursor>
@@ -7253,6 +7254,7 @@ void PhPropertyModel::showPropertyMenu(const QString &target, int index,
   if (editable) {
     addExpressionActions(*menu, target, index, property);
     addLearnActions(*menu, target, index, property);
+    addTakeoverActions(*menu, target, index, property);
     addSnapshotActions(*menu, target, index, property);
     addPrefabActions(*menu, target, index, property);
   }
@@ -7381,6 +7383,44 @@ void PhPropertyModel::addLearnActions(QMenu &menu, const QString &target,
     QMenu *each = sub->addMenu(name);
     for (const char part : parts)
       add(*each, QString(QLatin1Char(part)).toUpper(), std::string(".") + part);
+  }
+}
+
+void PhPropertyModel::addTakeoverActions(QMenu &menu, const QString &target,
+                                         int index,
+                                         const std::string &property) {
+  using Takeover = PhObjectExpressions::Takeover;
+  const auto where = rowTarget(target, index);
+  const auto runtime = runtimeForSceneId(_sceneId);
+  if (!where || !runtime)
+    return;
+  // Those that read something which can stand elsewhere than the value does.
+  std::map<std::string, std::string> texts;
+  runtime->runTaskSync([&](PhScene &scene) {
+    if (const PhObject *object = where(scene))
+      for (const auto &[key, entry] : PhObjectExpressions::of(*object))
+        if (PhObjectExpressions::Target(key).property == property &&
+            !entry.link && !entry.expression.references().empty())
+          texts[key] = entry.text;
+  });
+  if (texts.empty())
+    return;
+  const Takeover now = PhObjectExpressions::takeoverOf(texts.begin()->second);
+  QMenu *sub = menu.addMenu(tr("When It Is Set Elsewhere"));
+  auto *group = new QActionGroup(sub);
+  for (const auto &[takeover, label] :
+       {std::pair(Takeover::Jump, tr("The Expression Always Counts")),
+        std::pair(Takeover::Moved, tr("Until the Knob Moves")),
+        std::pair(Takeover::Passed, tr("Until the Knob Passes the Value"))}) {
+    QAction *action = group->addAction(sub->addAction(label));
+    action->setCheckable(true);
+    action->setChecked(takeover == now);
+    connect(action, &QAction::triggered, this, [=, this, takeover = takeover] {
+      for (const auto &[key, text] : texts)
+        setExpression(target, index, QString::fromStdString(key),
+                      QString::fromStdString(
+                          PhObjectExpressions::withTakeover(text, takeover)));
+    });
   }
 }
 
