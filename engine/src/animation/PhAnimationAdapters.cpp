@@ -1,5 +1,6 @@
 #include "animation/PhAnimationValueAdapter.hpp"
 #include "core/PhColor.hpp"
+#include "core/PhGradient.hpp"
 #include "math/PhQuaternion.hpp"
 #include "math/PhVector.hpp"
 #include "reflection/PhReflection.hpp"
@@ -276,6 +277,59 @@ private:
   }
 };
 
+// A gradient, all of it in every key: the place and the colour of each stop.
+class GradientAdapter : public PhAnimationValueAdapter {
+public:
+  int channelCount() const override { return 1; }
+  const char *channelName(int) const override { return "progress"; }
+  void decompose(const PhVariant &, std::span<double> o) const override {
+    o[0] = 0.0;
+  }
+  bool isWhole() const override { return true; }
+
+  std::vector<double> numbersOf(const PhVariant &value) const override {
+    const auto *gradient = readObject<PhGradient>(value);
+    std::vector<double> numbers;
+    if (gradient)
+      for (const PhGradientStop &stop : gradient->stops())
+        for (const float number : {stop.position, stop.color.r, stop.color.g,
+                                   stop.color.b, stop.color.a})
+          numbers.push_back(number);
+    return numbers;
+  }
+  PhVariant compose(std::span<const double> numbers) const override {
+    std::vector<PhGradientStop> stops;
+    for (size_t i = 0; i + kStop <= numbers.size(); i += kStop) {
+      const auto at = [&](size_t part) {
+        return static_cast<float>(numbers[i + part]);
+      };
+      stops.push_back({at(0), PhColor(at(1), at(2), at(3), at(4))});
+    }
+    return PhVariant(std::make_shared<PhGradient>(std::move(stops)));
+  }
+
+  // Each stop goes to the one of its place in the order. With more or fewer in
+  // the next key it stays as it is until that.
+  PhVariant sample(const std::vector<PhAnimationChannel> &channels,
+                   double time) const override {
+    if (channels.empty() || channels[0].empty())
+      return {};
+    const auto &keys = channels[0].keys();
+    const PhAnimationChannel::Place place = channels[0].placeAt(time);
+    const auto &from = keys[place.key].numbers.values();
+    std::vector<double> numbers(from.begin(), from.end());
+    if (place.part > 0.0)
+      if (const auto &to = keys[place.key + 1].numbers.values();
+          to.size() == from.size())
+        for (size_t i = 0; i < numbers.size(); ++i)
+          numbers[i] += (to[i] - numbers[i]) * place.progress;
+    return compose(numbers);
+  }
+
+private:
+  static constexpr size_t kStop = 5;
+};
+
 } // namespace
 
 PH_REGISTRATION {
@@ -287,4 +341,5 @@ PH_REGISTRATION {
   R::registerAdapter("Quaternionf", std::make_shared<QuatAdapter>());
   R::registerAdapter("bool", std::make_shared<BoolAdapter>());
   R::registerAdapter("VectorShape2d", std::make_shared<ShapeAdapter>());
+  R::registerAdapter("Gradient", std::make_shared<GradientAdapter>());
 }

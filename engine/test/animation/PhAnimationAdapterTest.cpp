@@ -2,6 +2,7 @@
 #include <animation/PhAnimationClip.hpp>
 #include <animation/PhAnimationValueAdapter.hpp>
 #include <core/PhColor.hpp>
+#include <core/PhGradient.hpp>
 #include <math/PhQuaternion.hpp>
 #include <math/PhVector.hpp>
 #include <reflection/PhTypeRegistry.hpp>
@@ -226,6 +227,41 @@ TEST(PhAnimationAdapterTest, APathGoesFromKeyToKeyAndThroughAFile) {
   PhAnimationClip empty;
   empty.setKeyframe("path", "VectorShape2d", 0, PhKeyframe(0.0, 0.0));
   EXPECT_FALSE(empty.sampleAll(0.0)[0].value.isValid());
+}
+
+TEST(PhAnimationAdapterTest, AGradientIsKeyedAsAWhole) {
+  const auto of = [](std::vector<PhGradientStop> stops) {
+    return PhVariant(std::make_shared<PhGradient>(std::move(stops)));
+  };
+  const PhColor red(1.0f, 0.0f, 0.0f, 1.0f), blue(0.0f, 0.0f, 1.0f, 0.5f);
+  PhAnimationClip clip;
+  clip.recordValue("paint", "Gradient", 0.0, of({{0.0f, red}, {0.5f, blue}}),
+                   PhKeyInterp::Linear);
+  clip.recordValue("paint", "Gradient", 2.0, of({{0.2f, blue}, {1.0f, red}}),
+                   PhKeyInterp::Linear);
+  clip.recordValue("paint", "Gradient", 3.0, of({{0.0f, blue}}));
+  ASSERT_EQ(clip.tracks()[0].channels().size(), 1u);
+
+  auto *ti = PhTypeRegistry::getType<PhAnimationClip>();
+  PhAnimationClip restored;
+  ASSERT_TRUE(PhReflectionArchive::load(&restored, ti,
+                                        PhReflectionArchive::save(&clip, ti)));
+  for (const PhAnimationClip *each : {&clip, &restored}) {
+    const auto at = [&](double time) {
+      const PhVariant value = each->sampleAll(time)[0].value;
+      const auto gradient = value.getAs<PhGradient>();
+      return gradient ? gradient->stops() : std::vector<PhGradientStop>();
+    };
+    const auto middle = at(1.0);
+    ASSERT_EQ(middle.size(), 2u);
+    EXPECT_NEAR(middle[0].position, 0.1f, 1e-6f);
+    EXPECT_NEAR(middle[1].position, 0.75f, 1e-6f);
+    EXPECT_NEAR(middle[0].color.r, 0.5f, 1e-6f);
+    EXPECT_NEAR(middle[0].color.a, 0.75f, 1e-6f);
+    // One with fewer stops is there at once.
+    EXPECT_EQ(at(2.9).size(), 2u);
+    EXPECT_EQ(at(3.0).size(), 1u);
+  }
 }
 
 // The many keys of a model or a take say nothing of what they do not use.
