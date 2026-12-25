@@ -138,6 +138,7 @@ float4 main(Input input) : SV_Target
     if (hasMap(2))
         shift += shadingShiftMap.Sample(shadingShiftSmp, uv).r * shading.y;
     float toony = shadeColor.a;
+    const float3 facet = phFacet(input.worldPos);
 
     // Each light steps from the shade colour to the lit one; only the first
     // brings the shade, so a second light does not shade the first's light.
@@ -153,7 +154,7 @@ float4 main(Input input) : SV_Target
             continue;
         float NdotL = dot(N, light.L);
         float step = linearStep(-1.0 + toony, 1.0 - toony, NdotL + shift);
-        step *= phShadowFactor(i, input.worldPos, saturate(NdotL));
+        step *= phShadowFactor(i, input.worldPos, saturate(NdotL), facet);
         float3 color = light.radiance / 3.14159265359;
         direct += (i == 0 ? lerp(shade, lit, step) : lit * step) * color;
         lightColor += color;
