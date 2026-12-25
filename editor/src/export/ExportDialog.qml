@@ -131,6 +131,21 @@ Rectangle {
                     onToggled: exporter.setRemoteManagement(checked)
                 }
 
+                PhCheckBox {
+                    visible: exporter.application && exporter.isWindows
+                    Layout.leftMargin: root.labelWidth
+                    text: qsTr("Make an installer (needs NSIS)")
+                    checked: exporter.installer
+                    onToggled: exporter.setInstaller(checked)
+                }
+                PhCheckBox {
+                    visible: exporter.application && exporter.isWindows
+                    Layout.leftMargin: root.labelWidth
+                    text: qsTr("Sign it (Settings > Signing)")
+                    checked: exporter.isSigned
+                    onToggled: exporter.setSigned(checked)
+                }
+
                 Heading { text: qsTr("Destination") }
                 PhPathField {
                     label: qsTr("Folder"); labelWidth: root.labelWidth

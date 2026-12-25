@@ -15,6 +15,7 @@
 #include "os/PhFile.hpp"
 #include "os/PhFilePath.hpp"
 #include "output/PhOutputBindings.hpp"
+#include "plugin/PhInstaller.hpp"
 #include "plugin/PhPluginManifest.hpp"
 #include "plugin/PhPluginServer.hpp"
 #include "plugin/PhPluginSettings.hpp"
@@ -558,11 +559,38 @@ struct Planner {
       }
       if (chosen.carriesOutputs)
         outputs();
+      forWindows(chosen);
     }
 #ifdef _WIN32
     program += ".exe";
 #endif
     report.program = program;
+  }
+
+  // An installer and a signature, and what this machine lacks for them.
+  void forWindows(const PhExportSettings &chosen) {
+#ifdef _WIN32
+    if (chosen.isSigned) {
+      const auto *settings = PhSettingsServer::section<PhSigningSettings>();
+      std::string error;
+      report.signer = PhProgramSigner::of(
+          settings ? *settings : PhSigningSettings{}, error);
+      if (!report.signer)
+        report.errors.push_back(error);
+    }
+    if (chosen.installer) {
+      report.installerMaker = phFindInstallerMaker();
+      if (report.installerMaker.empty())
+        report.errors.push_back(
+            "An installer needs NSIS, which this computer does not have: get "
+            "it from https://nsis.sourceforge.io");
+    }
+#else
+    if (chosen.installer || chosen.isSigned)
+      report.warnings.push_back(
+          "Installers and signatures are made only where the export is on "
+          "Windows");
+#endif
   }
 
   void icon(const std::string &file) {
@@ -973,6 +1001,37 @@ void packProject(const fs::path &folder, PhExportReport &report) {
   report.inModels = std::move(made.inModels);
 }
 
+// Last of all that is written into the folder: a signature is of what a program
+// is then.
+void signPrograms(const fs::path &folder, PhExportReport &report) {
+  if (!report.signer)
+    return;
+  const std::string problem = report.signer->sign(phUnsignedPrograms(folder));
+  if (!problem.empty())
+    report.errors.push_back("Could not sign the application: " + problem);
+}
+
+void makeInstaller(const fs::path &folder, PhExportReport &report) {
+  if (report.installerMaker.empty())
+    return;
+  const PhInstaller installer{
+      .app = report.app,
+      .program = report.program,
+      .folder = folder,
+      .file = folder.parent_path() /
+              PhFilePath::fromUtf8(phInstallerName(report.app)),
+      .icon = report.icon,
+      .signer = report.signer};
+  const std::string problem = phMakeInstaller(installer, report.installerMaker);
+  if (!problem.empty())
+    report.errors.push_back(
+        "The application is in its folder, but its installer could not be "
+        "made: " +
+        problem);
+  else
+    report.installer = PhFilePath::toUtf8(installer.file);
+}
+
 // For whoever gets the folder: the licences of most of what is on asset sites
 // ask that its author is named there.
 void writeCredits(const fs::path &folder, PhExportReport &report) {
@@ -1031,8 +1090,9 @@ PhExportReport phWriteExport(PhExportReport report,
 
   // The file that says it is an export comes early, so that one that failed
   // half way can be made again in the same place.
-  for (auto step : {copyRuntime, makeApplication, copyPlugins, copyProject,
-                    copyPluginFiles, writeCredits, packProject}) {
+  for (auto step :
+       {copyRuntime, makeApplication, copyPlugins, copyProject, copyPluginFiles,
+        writeCredits, packProject, signPrograms, makeInstaller}) {
     step(folder, report);
     if (!report.errors.empty()) {
       report.succeeded = false;
@@ -1123,6 +1183,14 @@ PH_REGISTRATION {
             "Whether whoever runs the application can set it up for the "
             "place: its screens, projector shapes, edge blends and sound, on "
             "a page that Ctrl+F10 on its window opens.")
+      .property("installer", &PhExportSettings::installer)
+      .meta(PhMeta::Description,
+            "Whether there is an installer of the application, in one file "
+            "beside its folder. On Windows, with NSIS on this machine.")
+      .property("isSigned", &PhExportSettings::isSigned)
+      .meta(PhMeta::Description,
+            "Whether the application and its installer are signed, with what "
+            "this machine has for that (SigningSettings). On Windows.")
       .property("include", &PhExportSettings::include)
       .meta(PhMeta::Description,
             "Plugins the export ships even when the project's files do not "
@@ -1164,6 +1232,8 @@ PH_REGISTRATION {
       .property("copied", &PhExportReport::copied)
       .meta(PhMeta::Description,
             "Files from outside the project that were copied in")
+      .property("installer", &PhExportReport::installer)
+      .meta(PhMeta::Description, "The file that installs it, when there is one")
       .property("packed", &PhExportReport::packed)
       .meta(PhMeta::Description,
             "How many of the project's files are in its pack")

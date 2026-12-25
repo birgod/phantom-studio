@@ -25,6 +25,10 @@ class PH_EDITOR_API PhExportModel : public QObject {
   Q_PROPERTY(bool compressTextures READ compressTextures NOTIFY changed)
   Q_PROPERTY(bool siteSetup READ siteSetup NOTIFY changed)
   Q_PROPERTY(bool remoteManagement READ remoteManagement NOTIFY changed)
+  // These are only for Windows, as the editor is here.
+  Q_PROPERTY(bool isWindows READ isWindows CONSTANT)
+  Q_PROPERTY(bool installer READ installer NOTIFY changed)
+  Q_PROPERTY(bool isSigned READ isSigned NOTIFY changed)
   Q_PROPERTY(QString folder READ folder NOTIFY changed)
   // Why it cannot be exported like this; empty when it can.
   Q_PROPERTY(QString problem READ problem NOTIFY changed)
@@ -47,6 +51,9 @@ public:
   bool compressTextures() const;
   bool siteSetup() const;
   bool remoteManagement() const;
+  bool isWindows() const;
+  bool installer() const;
+  bool isSigned() const;
   QString folder() const;
   QString problem() const { return _problem; }
 
@@ -61,6 +68,8 @@ public:
   Q_INVOKABLE void setCompressTextures(bool compress);
   Q_INVOKABLE void setSiteSetup(bool allowed);
   Q_INVOKABLE void setRemoteManagement(bool allowed);
+  Q_INVOKABLE void setInstaller(bool makes);
+  Q_INVOKABLE void setSigned(bool isSigned);
   // The export's own folder. One that holds something else gets a folder in
   // it, named after the export.
   Q_INVOKABLE void setFolder(const QString &folder);

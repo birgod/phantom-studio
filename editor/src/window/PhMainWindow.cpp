@@ -2510,6 +2510,10 @@ void showExportReport(QWidget *parent, const PhExportReport &report) {
     details << QObject::tr("Its key: %1")
                    .arg(QDir::toNativeSeparators(
                        QString::fromStdString(report.keyFile)));
+  if (!report.installer.empty())
+    details << QObject::tr("Its installer: %1")
+                   .arg(QDir::toNativeSeparators(
+                       QString::fromStdString(report.installer)));
   for (const auto &warning : report.warnings)
     details << QObject::tr("Warning: %1").arg(QString::fromStdString(warning));
   for (const auto &error : report.errors)
@@ -2529,6 +2533,10 @@ void showExportReport(QWidget *parent, const PhExportReport &report) {
                        .arg(QString::fromStdString(report.program))
                  : QObject::tr("%n warning(s): see the details.", nullptr,
                                static_cast<int>(report.warnings.size())));
+    if (!report.installer.empty())
+      told << QObject::tr("%1, beside the folder, installs it.")
+                  .arg(QFileInfo(QString::fromStdString(report.installer))
+                           .fileName());
     if (!report.keyFile.empty())
       told << QObject::tr("It runs only with its key, %1, which is beside the "
                           "folder: give that to the machines it is for, and "

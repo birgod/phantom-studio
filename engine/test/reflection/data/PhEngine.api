@@ -3277,6 +3277,7 @@ type Plugin.ExportReport
   property folder: string
   property form: ExportForm
   property inModels: List<string>
+  property installer: string
   property keyFile: string
   property leftOut: List<string>
   property loose: List<string>
@@ -3296,6 +3297,8 @@ type Plugin.ExportSettings : Settings
   property form: ExportForm
   property icon: string
   property include: List<string>
+  property installer: bool
+  property isSigned: bool
   property name: string
   property packs: bool
   property remoteManagement: bool
@@ -3433,6 +3436,12 @@ type Plugin.PluginsStoppingEvent
   constructor()
   property plugins: List<string>
   property types: List<string>
+type Plugin.SigningSettings : Settings
+  constructor()
+  property arguments: List<string>
+  property certificate: string
+  property timestamp: string
+  property tool: string
 type RFID.RfidSettings : Settings
   constructor()
   property keys: Map<string, string>

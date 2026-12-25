@@ -85,6 +85,22 @@ bool PhExportModel::remoteManagement() const {
   return settings() && settings()->remoteManagement;
 }
 
+bool PhExportModel::isWindows() const {
+#ifdef Q_OS_WIN
+  return true;
+#else
+  return false;
+#endif
+}
+
+bool PhExportModel::installer() const {
+  return settings() && settings()->installer;
+}
+
+bool PhExportModel::isSigned() const {
+  return settings() && settings()->isSigned;
+}
+
 QString PhExportModel::folder() const {
   if (!_chosen.isEmpty())
     return _chosen;
@@ -179,6 +195,18 @@ void PhExportModel::setSiteSetup(bool allowed) {
 void PhExportModel::setRemoteManagement(bool allowed) {
   if (settings())
     settings()->remoteManagement = allowed;
+  settle();
+}
+
+void PhExportModel::setInstaller(bool makes) {
+  if (settings())
+    settings()->installer = makes;
+  settle();
+}
+
+void PhExportModel::setSigned(bool isSigned) {
+  if (settings())
+    settings()->isSigned = isSigned;
   settle();
 }
 

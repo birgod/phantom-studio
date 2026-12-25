@@ -16,7 +16,7 @@ PhExportDialog::PhExportDialog(QWidget *parent,
                                std::function<bool(const QString &)> start)
     : QDialog(parent), _start(std::move(start)) {
   setWindowTitle(tr("Export Project"));
-  resize(500, 540);
+  resize(500, 660);
 
   auto *view = new QQuickWidget(this);
   view->setResizeMode(QQuickWidget::SizeRootObjectToView);

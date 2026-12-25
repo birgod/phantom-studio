@@ -2,10 +2,12 @@
 
 #include "plugin/PhExportedApp.hpp"
 #include "plugin/PhProgramFile.hpp"
+#include "plugin/PhProgramSigning.hpp"
 #include "reflection/PhApi.hpp"
 #include "settings/PhSettings.hpp"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -21,6 +23,9 @@
 //   <folder>/../<name>.phkey    not in the folder, as it is not to be handed
 //                               on with it: the key of the pack, when that is
 //                               kept in a file of its own
+//   <folder>/../<name>-<version>-setup.exe
+//                               on Windows, when asked for: the folder in one
+//                               program that installs it (PhInstaller.hpp)
 //   <folder>/phantom-app.toml   what the application is (PhExportedApp)
 //   <folder>/phantom-defaults.toml
 //                               which hardware its outputs went to here
@@ -84,6 +89,11 @@ public:
   bool remoteManagement = false;
   bool siteSetup = true;
 
+  // On Windows, of an application: whether there is an installer of it, and
+  // whether it is signed (PhSigningSettings, which this machine has).
+  bool installer = false;
+  bool isSigned = false;
+
   // Plugins the export ships whatever it finds (include) or never (exclude).
   std::vector<std::string> include;
   std::vector<std::string> exclude;
@@ -114,6 +124,8 @@ struct PH_API PhExportReport {
   PhExportedApp app;
   std::vector<PhProgramIcon> icon;
   std::string userDefaults; // the text of that file; empty for none
+  std::optional<PhProgramSigner> signer;
+  std::string installerMaker; // what makes the installer; empty for none
   std::vector<PhExportPlugin> plugins;
   // Installed plugins that are not shipped.
   std::vector<std::string> leftOut;
@@ -130,6 +142,8 @@ struct PH_API PhExportReport {
   // The file its key is in, when that is one of its own. The same one again
   // when it was there already, so that machines that have it go on.
   std::string keyFile;
+  // The installer, when there is one.
+  std::string installer;
   int64_t packed = 0;
   std::vector<std::string> loose;
   // How many pictures were compressed for the GPU, and what is not shipped as

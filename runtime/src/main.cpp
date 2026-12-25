@@ -470,6 +470,10 @@ int exportProject(PhPluginServer &plugins, const std::string &folder) {
     std::printf("  runs only with its key, %s\n", report.keyFile.c_str());
   for (const auto &file : report.loose)
     std::printf("        %s\n", file.c_str());
+  if (report.signer)
+    std::printf("  is signed\n");
+  if (!report.installer.empty())
+    std::printf("  is installed by %s\n", report.installer.c_str());
   for (const auto &file : report.copied)
     std::printf("  copies in %s\n", file.c_str());
   for (const auto &warning : report.warnings)

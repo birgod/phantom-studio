@@ -116,6 +116,10 @@ TEST_F(PhExportModelTest, IsKeptWithTheProject) {
   model.setEncryption(2);
   EXPECT_TRUE(model.compressTextures());
   model.setCompressTextures(false);
+  EXPECT_FALSE(model.installer());
+  model.setInstaller(true);
+  EXPECT_FALSE(model.isSigned());
+  model.setSigned(true);
   model.keep();
   auto &server = PhEngine::instance().getSubsystem<PhSettingsServer>();
   *PhSettingsServer::section<PhExportSettings>() = {};
@@ -125,6 +129,8 @@ TEST_F(PhExportModelTest, IsKeptWithTheProject) {
   EXPECT_FALSE(model.carriesOutputs());
   EXPECT_EQ(model.encryption(), 2);
   EXPECT_FALSE(model.compressTextures());
+  EXPECT_TRUE(model.installer());
+  EXPECT_TRUE(model.isSigned());
 }
 
 TEST_F(PhExportModelTest, TheDialogStartsWhatWasChosen) {
