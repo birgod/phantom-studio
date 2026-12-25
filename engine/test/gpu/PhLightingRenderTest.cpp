@@ -204,6 +204,23 @@ TEST_F(PhLightingRender, DisablingALightRemovesItsContribution) {
   EXPECT_GT(unlit.g, 0.2f);
 }
 
+// A light faded to nothing leaves the dark, not the headlight.
+TEST_F(PhLightingRender, ALightTurnedDownToNothingLeavesTheDark) {
+  LitSceneFixture fixture;
+  auto *light = fixture.addLight(PhLightComponent3d::LightType::Directional,
+                                 PhColor::White, 0.0f);
+  fixture.scene.setAmbientLight(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+
+  PhColor center;
+  if (!renderCenter(fixture.scene, center))
+    GTEST_SKIP() << "offscreen render unavailable";
+  EXPECT_LT(center.g, 0.01f);
+
+  light->setEnabled(false);
+  ASSERT_TRUE(renderCenter(fixture.scene, center));
+  EXPECT_GT(center.g, 0.2f) << "a disabled one is not there";
+}
+
 // Scene ambient reaches the shader. It replaced a constant baked into the
 // fragment source, so changing it must change the render.
 TEST_F(PhLightingRender, AmbientLightsUnlitFacing) {

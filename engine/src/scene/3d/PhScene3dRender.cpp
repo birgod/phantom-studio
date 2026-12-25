@@ -167,7 +167,15 @@ PhLightRenderData defaultHeadlight(const PhVector3f &cameraPosition,
   return light;
 }
 
-void collectLighting(PhNode3d *root, PhScene3dRenderMode mode,
+// One turned down to nothing is there still: a scene fades to black.
+bool hasLamp(const std::vector<PhLightSource3d *> &sources) {
+  return std::ranges::any_of(sources, [](const PhLightSource3d *source) {
+    return dynamic_cast<const PhLightComponent3d *>(source) != nullptr;
+  });
+}
+
+// Whether there is a lamp among what it found.
+bool collectLighting(PhNode3d *root, PhScene3dRenderMode mode,
                      const PhColor &ambient, const PhVector3f &cameraPosition,
                      const PhVector3f &cameraForward, PhFrameLighting &out) {
   out.ambient = ambient;
@@ -183,8 +191,10 @@ void collectLighting(PhNode3d *root, PhScene3dRenderMode mode,
       out.lights.push_back(data);
   }
 
-  if (out.lights.empty())
+  const bool lamp = hasLamp(sources);
+  if (out.lights.empty() && !lamp)
     out.lights.push_back(defaultHeadlight(cameraPosition, cameraForward));
+  return lamp;
 }
 
 // Attach the maps prepareLightMaps rendered to the sources they belong to. Both
@@ -831,8 +841,9 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
                       static_cast<float>(_impl->lightMaps.depthTilesPerSide()),
                       projectors);
   PhFrameLighting lighting;
-  collectLighting(rootNode(), view.mode, _impl->ambientLight,
-                  view.cameraPosition, view.cameraForward, lighting);
+  const bool lamp =
+      collectLighting(rootNode(), view.mode, _impl->ambientLight,
+                      view.cameraPosition, view.cameraForward, lighting);
   applyLightMaps(_impl->frameShadows, _impl->frameCookies, lighting);
   // Bound whenever the atlas holds anything, not only when a light casts: the
   // projectors read their occlusion out of the same texture.
@@ -842,7 +853,7 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
     std::erase_if(lighting.lights, [](const PhLightRenderData &light) {
       return light.kind == PhLightKind::Projector;
     });
-    if (lighting.lights.empty())
+    if (lighting.lights.empty() && !lamp)
       lighting.lights.push_back(
           defaultHeadlight(view.cameraPosition, view.cameraForward));
   }
