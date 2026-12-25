@@ -18,7 +18,7 @@ struct LitMaterialBlock {
   float litParams[4];     // specular, shininess, emissionLuminance
   float cameraPos[4];     // xyz=camera world position, w=1 when mirrored
   float emissionColor[4]; // rgb=emissive
-  int32_t flags[4];       // useBaseColor, useNormal, useEmissive,
+  int32_t flags[4];       // useBaseColor, useNormal, emissionMapFlag,
                           // base colour map holds linear light
   float uvAxes[3][4];     // PhUvPlacement::axes of each map
   float uvOffsets[2][4];  // two to a vector
@@ -181,7 +181,7 @@ void PhLitMaterial3dResource::bindParameters(
   // The base colour slot always samples; the shared white texture stands in.
   mb.flags[0] = 1;
   mb.flags[1] = p->normalMap ? 1 : 0;
-  mb.flags[2] = p->emissionColorMap ? 1 : 0;
+  mb.flags[2] = emissionMapFlag(p->emissionColorMap.shared());
   mb.flags[3] = bindsLinearLight(p->baseColorMap.shared()) ? 1 : 0;
 
   const PhUvPlacement lies{p->uvScale};

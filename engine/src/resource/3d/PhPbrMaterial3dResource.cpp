@@ -29,7 +29,7 @@ struct PbrMaterialBlock {
   int32_t flags[4];        // useBaseColor, useNormal,
                            // useMetalnessRoughness, useGeometryOcclusion
   float emissionColor[4];  // rgb=emission
-  int32_t flags2[4];       // x=useEmissionColor, y=base colour map holds
+  int32_t flags2[4];       // x=emissionMapFlag, y=base colour map holds
                            // linear light, z=bySecondSet, w=which of the
                            // coat's maps there are, a bit for each
   float specularParams[4]; // specularWeight, specularIor, baseDiffuseRoughness
@@ -589,7 +589,7 @@ void PhPbrMaterial3dResource::bindParameters(
   mb.emissionColor[2] = p->emissionColor.b;
   mb.emissionColor[3] = 1.0f;
 
-  mb.flags2[0] = of(PhPbrMap::EmissionColor) ? 1 : 0;
+  mb.flags2[0] = emissionMapFlag(of(PhPbrMap::EmissionColor));
   mb.flags2[1] = bindsLinearLight(of(PhPbrMap::BaseColor)) ? 1 : 0;
   mb.flags2[2] = p->bySecondSet();
   mb.flags2[3] = (of(PhPbrMap::CoatWeight) ? 1 : 0) |
@@ -640,7 +640,7 @@ struct PbrAsLitBlock {
   float litParams[4]; // specular, shininess, emissionLuminance
   float cameraPos[4];
   float emissionColor[4];
-  int32_t flags[4];      // useBaseColor, useNormal, useEmission,
+  int32_t flags[4];      // useBaseColor, useNormal, emissionMapFlag,
                          // base colour map holds linear light
   float uvAxes[3][4];    // PhUvPlacement::axes of each map
   float uvOffsets[2][4]; // two to a vector; the last is bySecondSet
@@ -683,7 +683,7 @@ void PhPbrMaterial3dResource::bindSimpleParameters(
 
   mb.flags[0] = 1;
   mb.flags[1] = maps[1] ? 1 : 0;
-  mb.flags[2] = maps[2] ? 1 : 0;
+  mb.flags[2] = emissionMapFlag(maps[2]);
   mb.flags[3] = bindsLinearLight(maps[0]) ? 1 : 0;
 
   p->writePlacements(mb.uvAxes, mb.uvOffsets);

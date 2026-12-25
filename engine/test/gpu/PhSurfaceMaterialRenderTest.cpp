@@ -3,6 +3,7 @@
 #include <core/PhColor.hpp>
 #include <core/PhImage.hpp>
 #include <core/PhPrimitiveMesh3d.hpp>
+#include <math/PhHalf.hpp>
 #include <render/PhPostProcessChain.hpp>
 #include <resource/3d/PhLitMaterial3dResource.hpp>
 #include <resource/3d/PhMesh3dResource.hpp>
@@ -20,6 +21,7 @@
 #include <scene/3d/components/PhMeshRendererComponent3d.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <memory>
 
 #include <gtest/gtest.h>
@@ -103,10 +105,12 @@ struct SurfaceSceneFixture {
 // Tests reading a *colour* therefore keep the specular lobe out of the way
 // (roughness up, or specular off); tests reading the *highlight* want it.
 bool renderCenter(PhScene3d &scene, PhColor &out,
-                  PhToneMapping toneMapping = PhToneMapping::ACES) {
+                  PhToneMapping toneMapping = PhToneMapping::ACES,
+                  PhShadingMode mode = PhShadingMode::Full) {
   PhScene3dRenderer renderer;
   renderer.setSize(64, 64);
   renderer.setClearColor(kClearColor);
+  renderer.setShadingMode(mode);
   renderer.postProcess().setToneMapping(toneMapping);
   if (!renderer.render(scene))
     return false;
@@ -190,6 +194,70 @@ TEST_F(PhSurfaceMaterialRender, PbrRespondsToSceneLight) {
 
   EXPECT_GT(center.g, 0.3f);
   EXPECT_LT(center.r, 0.25f);
+}
+
+// A picture that glows is as it was authored, as one that is a colour is, and a
+// map of linear light is that light.
+TEST_F(PhSurfaceMaterialRender, AnEmissionMapIsDecodedAsAPictureIs) {
+  const PhColor shown(0.25f, 0.5f, 0.75f, 1.0f);
+  const auto light = [](float v) { return std::pow(v, 2.2f); };
+  const PhColor linear(light(shown.r), light(shown.g), light(shown.b), 1.0f);
+  const auto textureOf = [](const std::shared_ptr<PhImage> &image) {
+    auto texture = std::make_shared<PhImageTextureResource>();
+    texture->setImage(image);
+    texture->prepareGpuResources();
+    return PhRef<PhTextureResource>(texture);
+  };
+  auto drawn = std::make_shared<PhImage>(4, 4, PhPixelFormat::RGBA8);
+  for (int i = 0; i < 16; ++i)
+    drawn->setPixel(i % 4, i / 4, shown);
+  auto lit = std::make_shared<PhImage>(4, 4, PhPixelFormat::RGBA16F);
+  lit->setColorSpace({.transfer = PhColorTransfer::Linear});
+  auto *halves = reinterpret_cast<uint16_t *>(lit->data());
+  for (int i = 0; i < 16; ++i) {
+    halves[i * 4] = phFloatToHalf(linear.r);
+    halves[i * 4 + 1] = phFloatToHalf(linear.g);
+    halves[i * 4 + 2] = phFloatToHalf(linear.b);
+    halves[i * 4 + 3] = phFloatToHalf(1.0f);
+  }
+  const auto render = [](auto material, const PhColor &color,
+                         const PhRef<PhTextureResource> &map,
+                         PhShadingMode mode, PhColor &out) {
+    material->setBaseColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+    material->setEmissionColor(color);
+    material->setEmissionLuminance(1.0f);
+    material->setEmissionColorMap(map);
+    SurfaceSceneFixture fixture;
+    fixture.use(material);
+    return renderCenter(fixture.scene, out, PhToneMapping::None, mode);
+  };
+  const auto check = [&](auto make, PhShadingMode mode) {
+    const PhColor white(1.0f, 1.0f, 1.0f, 1.0f);
+    PhColor told, picture, map;
+    if (!render(make(), linear, {}, mode, told))
+      GTEST_SKIP() << "offscreen render unavailable";
+    ASSERT_TRUE(render(make(), white, textureOf(drawn), mode, picture));
+    ASSERT_TRUE(render(make(), white, textureOf(lit), mode, map));
+    for (const PhColor &found : {told, picture, map}) {
+      EXPECT_NEAR(found.r, shown.r, 0.02f);
+      EXPECT_NEAR(found.g, shown.g, 0.02f);
+      EXPECT_NEAR(found.b, shown.b, 0.02f);
+    }
+  };
+  const auto pbr = [] {
+    auto material = std::make_shared<PhPbrMaterial3dResource>();
+    material->setSpecularWeight(0.0f);
+    return material;
+  };
+  check(pbr, PhShadingMode::Full);
+  check(pbr, PhShadingMode::Simple);
+  check(
+      [] {
+        auto material = std::make_shared<PhLitMaterial3dResource>();
+        material->setSpecular(0.0f);
+        return material;
+      },
+      PhShadingMode::Full);
 }
 
 // A normal map in two channels, as an exported project has it, leans the

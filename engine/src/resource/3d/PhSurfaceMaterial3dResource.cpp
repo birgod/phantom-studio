@@ -232,6 +232,11 @@ bool PhSurfaceMaterial3dResource::bindsLinearLight(
   return gpuTexture && phHoldsLinearLight(gpuTexture->format());
 }
 
+int PhSurfaceMaterial3dResource::emissionMapFlag(
+    const std::shared_ptr<PhTextureResource> &texture) const {
+  return !texture ? 0 : bindsLinearLight(texture) ? 2 : 1;
+}
+
 std::shared_ptr<PhTextureResource> PhSurfaceMaterial3dResource::whiteTexture() {
   auto *server = PhEngine::instance().findSubsystem<PhGpuServer>();
   if (!server || !server->device())

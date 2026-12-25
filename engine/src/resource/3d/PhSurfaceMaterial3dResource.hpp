@@ -96,6 +96,9 @@ public:
   // texture, phHoldsLinearLight) rather than a picture authored for display.
   bool
   bindsLinearLight(const std::shared_ptr<PhTextureResource> &texture) const;
+  // How the shaders are told of a map of emission: 0 none, 1 a picture, 2
+  // linear light.
+  int emissionMapFlag(const std::shared_ptr<PhTextureResource> &texture) const;
   // The same, for the vertex stage.
   void
   bindVertexTexture(PhGpuCommandBuffer &cb, uint32_t slot,

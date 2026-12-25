@@ -123,7 +123,8 @@ cbuffer MaterialBlock : register(b0, space3)
     float4 cameraPos;     // xyz=camera world position, w=1 when mirrored
     float4 emissionColor; // rgb=emission
     int4 flags;           // x=useBaseColorMap, y=useNormalMap,
-                          // z=useEmissionColorMap, w=base colour map is linear
+                          // z=useEmissionColorMap (2: it is linear), w=base
+                          // colour map is linear
     float4 uvAxes[3];     // see mapUv
     float4 uvOffsets[2];  // the last: which maps lie by the second set
 };
@@ -140,10 +141,10 @@ cbuffer MaterialBlock : register(b0, space3)
                            // z=useMetalnessRoughnessMap,
                            // w=useGeometryOcclusionMap
     float4 emissionColor;  // rgb=emission
-    int4 flags2;           // x=useEmissionColorMap, y=base colour map is linear,
-                           // z=which maps lie by the second set, w=which of
-                           // the coat's there are: 1 weight, 2 roughness,
-                           // 4 normal
+    int4 flags2;           // x=useEmissionColorMap (2: it is linear), y=base
+                           // colour map is linear, z=which maps lie by the
+                           // second set, w=which of the coat's there are:
+                           // 1 weight, 2 roughness, 4 normal
     float4 specularParams; // x=specularWeight, y=specularIor,
                            // z=baseDiffuseRoughness, w=alphaCutoff (0: none)
     float4 specularColor;  // rgb=specular tint
@@ -238,11 +239,13 @@ float3 coatNormal(Input input)
 }
 #endif
 
-float3 surfaceEmissive(Input input, float3 color, float strength, bool useMap)
+float3 surfaceEmissive(Input input, float3 color, float strength, int useMap)
 {
     float3 e = color * strength;
-    if (useMap)
-        e *= emissionColorMap.Sample(emissionColorSmp, mapUv(input, 2)).rgb;
+    if (useMap != 0)
+        e *= mapToLinear(
+            emissionColorMap.Sample(emissionColorSmp, mapUv(input, 2)).rgb,
+            useMap == 2);
     return e;
 }
 
@@ -321,7 +324,7 @@ float4 main(Input input) : SV_Target
 
     float3 ambient = ambientColor.rgb * albedo * open;
     float3 emissive = surfaceEmissive(input, emissionColor.rgb, litParams.z,
-                                      flags.z != 0);
+                                      flags.z);
     return float4(phFogged(ambient + Lo + emissive, input.worldPos), alpha);
 #endif
 
@@ -405,7 +408,7 @@ float4 main(Input input) : SV_Target
     surface.occlusion = occlusion;
     surface.normal = N;
     surface.emission = surfaceEmissive(input, emissionColor.rgb,
-                                       surfaceParams.w, flags2.x != 0);
+                                       surfaceParams.w, flags2.x);
     return float4(phFogged(phShadePbr(surface, input.worldPos, V), input.worldPos),
                   alpha);
 #endif
