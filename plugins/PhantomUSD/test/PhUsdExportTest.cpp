@@ -303,6 +303,75 @@ TEST_F(PhUsdExport, PicturesLieAsTheyDid) {
   EXPECT_EQ(steps, 2u);
 }
 
+// How much of a coat there is, how rough it is and how uneven.
+TEST_F(PhUsdExport, ACoatHasItsPictures) {
+  const auto texture = [](const std::string &name, std::array<uint8_t, 4> at) {
+    const auto made = std::make_shared<PhImageTextureResource>();
+    made->setName(name);
+    made->setImage(std::make_shared<PhImage>(PhByteArray(at.data(), at.size()),
+                                             1, 1, PhPixelFormat::RGBA8));
+    return PhRef<PhTextureResource>(made);
+  };
+  const auto coat = texture("Coat", {200, 100, 50, 255});
+  const auto bumps = texture("Bumps", {128, 128, 255, 255});
+  const auto material = std::make_shared<PhPbrMaterial3dResource>();
+  material->setCoatWeight(0.5f);
+  material->setCoatRoughness(1.0f);
+  material->setCoatWeightMap(coat);
+  material->setCoatRoughnessMap(coat);
+  material->setNormalMap(bumps);
+  material->setCoatNormalMap(bumps);
+  PhUvPlacement second;
+  second.uvSet = 1;
+  material->setMapPlacements({{PhPbrMap::CoatRoughness, second}});
+  const auto shape = mesh();
+  shape->mesh()->setSecondTexCoords(
+      {{0.0f, 0.0f}, {1.0f, 0.0f}, {0.0f, 1.0f}, {0.5f, 0.25f}});
+  draws(_root, "Wedge", shape, {material});
+
+  const Ph3dDecodeResult result = read(write("a.usda"));
+  EXPECT_TRUE(_result.leftOut.empty());
+  const Ph3dDecodeMaterial &back = result.materials.at(0);
+  const auto pixel = [&](int map, int channel) {
+    return static_cast<int>(result.textures.at(map).data.data()[channel]);
+  };
+  EXPECT_FLOAT_EQ(back.coatWeight, 1.0f);
+  ASSERT_GE(back.coatWeightMap, 0);
+  EXPECT_EQ(pixel(back.coatWeightMap, 0), 100) << "half of it";
+  EXPECT_FLOAT_EQ(back.coatRoughness, 1.0f);
+  ASSERT_GE(back.coatRoughnessMap, 0);
+  EXPECT_EQ(pixel(back.coatRoughnessMap, 1), 100);
+  ASSERT_GE(back.normalMap, 0);
+  EXPECT_EQ(back.coatNormalMap, back.normalMap);
+  // By which set each lies, whichever of them came to be the first.
+  const auto setOf = [&](PhPbrMap map) {
+    for (const PhMapPlacement &own : back.mapPlacements)
+      if (own.map == map)
+        return own.placement.uvSet;
+    return 0;
+  };
+  EXPECT_EQ(setOf(PhPbrMap::CoatWeight), setOf(PhPbrMap::Normal));
+  EXPECT_NE(setOf(PhPbrMap::CoatWeight), setOf(PhPbrMap::CoatRoughness));
+  size_t files = 0;
+  for (const auto &file :
+       std::filesystem::directory_iterator(_files.root() / "a_textures"))
+    files += file.is_regular_file();
+  EXPECT_EQ(files, 2u) << "each once";
+
+  // There is no place for a coat that is smooth over it.
+  material->setCoatNormalMap({});
+  write("b.usda");
+  EXPECT_EQ(_result.leftOut,
+            (std::vector<std::string>{
+                "1 coat whose normals are not those of what it covers"}));
+  // Without a coat nothing is lost, and its pictures are nobody's.
+  material->setCoatWeight(0.0f);
+  const Ph3dDecodeResult bare = read(write("c.usda"));
+  EXPECT_TRUE(_result.leftOut.empty());
+  EXPECT_EQ(bare.materials.at(0).coatWeightMap, -1);
+  EXPECT_FALSE(std::filesystem::exists(_files.root() / "c_textures/Coat.png"));
+}
+
 TEST_F(PhUsdExport, SecondTextureCoordinatesAreAsTheyWere) {
   using namespace pxr;
   const auto texture = std::make_shared<PhImageTextureResource>();

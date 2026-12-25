@@ -31,6 +31,8 @@ struct PhUsdMaterialWriter::Look {
   float ior = 1.5f;
   float coat = 0.0f;
   float coatRoughness = 0.01f;
+  // It has one normal for the coat and what is below it.
+  bool coatLiesApart = false;
   PhColor emission{0.0f, 0.0f, 0.0f, 1.0f}; // as bright as it is
   float occlusion = 1.0f;
   float cutoff = 0.0f;
@@ -42,11 +44,15 @@ struct PhUsdMaterialWriter::Look {
   std::shared_ptr<PhTextureResource> normalMap;
   std::shared_ptr<PhTextureResource> occlusionMap;
   std::shared_ptr<PhTextureResource> emissionMap;
+  std::shared_ptr<PhTextureResource> coatMap;          // R
+  std::shared_ptr<PhTextureResource> coatRoughnessMap; // G
   PhUvPlacement colorPlace;
   PhUvPlacement surfacePlace;
   PhUvPlacement normalPlace;
   PhUvPlacement occlusionPlace;
   PhUvPlacement emissionPlace;
+  PhUvPlacement coatPlace;
+  PhUvPlacement coatRoughnessPlace;
   bool glowsOnly = false; // its colour is what it sends out
   bool isKnown = true;
 };
@@ -98,6 +104,15 @@ PhUsdMaterialWriter::lookOf(const PhMaterial3dResource &material) {
     look.normalPlace = pbr->placementOf(PhPbrMap::Normal);
     look.occlusionPlace = pbr->placementOf(PhPbrMap::GeometryOcclusion);
     look.emissionPlace = pbr->placementOf(PhPbrMap::EmissionColor);
+    look.coatMap = pbr->coatWeightMap().shared();
+    look.coatRoughnessMap = pbr->coatRoughnessMap().shared();
+    look.coatPlace = pbr->placementOf(PhPbrMap::CoatWeight);
+    look.coatRoughnessPlace = pbr->placementOf(PhPbrMap::CoatRoughness);
+    const auto coatNormal = pbr->coatNormalMap().shared();
+    look.coatLiesApart =
+        coatNormal != look.normalMap ||
+        (coatNormal &&
+         pbr->placementOf(PhPbrMap::CoatNormal) != look.normalPlace);
   } else if (const auto *lit =
                  dynamic_cast<const PhLitMaterial3dResource *>(&material)) {
     look.color = lit->baseColor();
@@ -337,8 +352,24 @@ PhUsdMaterialWriter::write(const std::shared_ptr<PhMaterial3dResource> &from,
   }
   set(surface, "ior", kFloat, look.ior);
   if (look.coat > 0.0f) {
-    set(surface, "clearcoat", kFloat, look.coat);
-    set(surface, "clearcoatRoughness", kFloat, look.coatRoughness);
+    if (UsdShadeShader picture =
+            textureAt("CoatTexture", look.coatMap, look.coatPlace, true)) {
+      set(picture, "scale", kFloat4, GfVec4f(look.coat, 1.0f, 1.0f, 1.0f));
+      feed(surface, "clearcoat", kFloat, picture, "r");
+    } else {
+      set(surface, "clearcoat", kFloat, look.coat);
+    }
+    if (UsdShadeShader picture =
+            textureAt("CoatRoughnessTexture", look.coatRoughnessMap,
+                      look.coatRoughnessPlace, true)) {
+      set(picture, "scale", kFloat4,
+          GfVec4f(1.0f, look.coatRoughness, 1.0f, 1.0f));
+      feed(surface, "clearcoatRoughness", kFloat, picture, "g");
+    } else {
+      set(surface, "clearcoatRoughness", kFloat, look.coatRoughness);
+    }
+    if (look.coatLiesApart)
+      ++_leftOut["coat whose normals are not those of what it covers"];
   }
   return at->second = material;
 }

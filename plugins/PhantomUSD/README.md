@@ -94,8 +94,10 @@ It is written as it stands, in metres and Y up:
 
 Skeletons, blend shapes and animations are not written: a bent mesh is written bent. Of a material,
 what `UsdPreviewSurface` has no place for is lost, such as the weight and colour of its highlight,
-and a light's range. Text, particles, triggers, collision layers and the rest have no place in the
-file either; what was left out is told when it is written.
+its fuzz and its anisotropy, and a light's range. A clear coat has the normals of what it covers
+there, so one that is smooth over a normal map, or has a normal map of its own, looks different.
+Text, particles, triggers, collision layers and the rest have no place in the file either; what was
+left out is told when it is written.
 
 ## Changing the file
 
