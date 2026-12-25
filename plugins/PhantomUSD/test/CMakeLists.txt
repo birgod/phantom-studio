@@ -27,6 +27,15 @@ add_library(PhantomUSDTestSources OBJECT
 target_include_directories(PhantomUSDTestSources PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/../src)
 target_link_libraries(PhantomUSDTestSources PUBLIC PhEngine OpenUSD::OpenUSD)
 
+# OpenUSD looks for its schemas beside its library. On Windows that is a copy
+# beside the tests, which the schemas do not come with, so they are told where
+# the package has them.
+set(PH_USD_TEST_PROPERTIES "")
+if(WIN32)
+    set(PH_USD_TEST_PROPERTIES PROPERTIES
+        ENVIRONMENT "PHANTOM_USD_PLUGINPATH=${openusd_RES_DIRS_RELEASE}")
+endif()
+
 add_executable(PhantomUSDTest
     ${CMAKE_CURRENT_SOURCE_DIR}/PhantomUSDTest.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/PhUsdExportTest.cpp
@@ -41,7 +50,7 @@ target_link_libraries(PhantomUSDTest PRIVATE
     PhantomUSDTestSources GTest::gtest GTest::gtest_main)
 add_dependencies(PhantomUSDTest PhantomUSD)
 
-ph_gtest_discover_tests(PhantomUSDTest)
+ph_gtest_discover_tests(PhantomUSDTest ${PH_USD_TEST_PROPERTIES})
 
 # The built bundle, loaded as the engine loads it. An executable of its own: one
 # linked to OpenUSD would find the schemas of the package, not the bundle's.
@@ -100,7 +109,7 @@ function(ph_usd_simulation_test PLUGIN PROVIDER)
         PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
     )
     add_dependencies(${NAME} PhantomUSD)
-    ph_gtest_discover_tests(${NAME})
+    ph_gtest_discover_tests(${NAME} ${PH_USD_TEST_PROPERTIES})
 endfunction()
 
 ph_usd_simulation_test(PhantomJolt PhJoltProvider)

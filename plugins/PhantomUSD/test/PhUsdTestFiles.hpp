@@ -3,20 +3,21 @@
 #include <codec/PhCodecs.hpp>
 #include <core/PhImage.hpp>
 
-#include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <random>
 #include <string>
 #include <vector>
 
-// A folder of its own for the files a test writes, gone with it.
+// A folder of its own for the files a test writes, gone with it. By chance and
+// not by the time: tests run beside each other, and two begin at once.
 class PhUsdTestFiles {
 public:
-  PhUsdTestFiles()
-      : _root(std::filesystem::temp_directory_path() /
-              ("ph-usd-test-" + std::to_string(std::chrono::steady_clock::now()
-                                                   .time_since_epoch()
-                                                   .count()))) {
+  PhUsdTestFiles() {
+    std::random_device random;
+    _root =
+        std::filesystem::temp_directory_path() /
+        ("ph-usd-test-" + std::to_string(random()) + std::to_string(random()));
     std::filesystem::create_directories(_root);
   }
   ~PhUsdTestFiles() {
