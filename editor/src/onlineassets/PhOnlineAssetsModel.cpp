@@ -6,6 +6,7 @@
 #include <asset/PhAssetSourceServer.hpp>
 #include <core/PhLog.hpp>
 #include <os/PhFile.hpp>
+#include <os/PhFilePath.hpp>
 #include <PhProject.hpp>
 
 #include <QCoreApplication>
@@ -65,6 +66,13 @@ std::optional<PhOnlineAssetKind> kindCalled(const QString &name) {
 
 QString fromText(const std::string &text) {
   return QString::fromStdString(text);
+}
+
+// As the asset browser knows it, which goes from the project's folder as that
+// is given: the assets are kept by where they really are (/var is /private/var
+// on macOS, and a short 8.3 name a long one on Windows).
+QString inProject(const std::string &path) {
+  return fromText(PhFile::resolvePath(PhFilePath::shorten(path)));
 }
 
 } // namespace
@@ -391,7 +399,7 @@ void PhOnlineAssetsModel::addToProject() {
   const PhOnlineAssetVariant variant = _variants[static_cast<size_t>(_variant)];
   if (const std::string there = sources->findBrought(asset, variant);
       !there.empty()) {
-    emit added(fromText(PhFile::resolvePath(there)));
+    emit added(inProject(there));
     return;
   }
 
@@ -442,7 +450,7 @@ void PhOnlineAssetsModel::addToProject() {
       const std::string path = server()->bring(*download, why);
       model.endFetching(fromText(why));
       if (!path.empty())
-        emit model.added(fromText(PhFile::resolvePath(path)));
+        emit model.added(inProject(path));
     });
   });
 }
