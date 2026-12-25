@@ -1,0 +1,233 @@
+#include "scene/3d/components/PhFieldEmitterComponent3d.hpp"
+
+#include "reflection/PhReflection.hpp"
+#include "scene/3d/PhNode3d.hpp"
+#include "scene/3d/PhShapeOutline3d.hpp"
+#include "scene/PhSceneMeta.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+#include <Eigen/Dense>
+
+namespace {
+
+const PhColor kGizmoColor{1.0f, 1.0f, 1.0f, 1.0f};
+const PhColor kGizmoSelectedColor{1.0f, 0.6f, 0.1f, 1.0f};
+constexpr float kMarkerRadiusPx = 16.0f;
+
+PhVector3f originOf(const PhMatrix4f &world) {
+  return {world(0, 3), world(1, 3), world(2, 3)};
+}
+
+// Of a colour as it is chosen, a display's signal.
+PhColor linearOf(const PhColor &color) {
+  const auto light = [](float signal) {
+    return std::pow(std::max(signal, 0.0f), 2.2f);
+  };
+  return {light(color.r), light(color.g), light(color.b), color.a};
+}
+
+} // namespace
+
+PhFieldEmitterComponent3d::PhFieldEmitterComponent3d() = default;
+PhFieldEmitterComponent3d::~PhFieldEmitterComponent3d() = default;
+
+template <typename T>
+void PhFieldEmitterComponent3d::change(T &held, const T &value,
+                                       const char *property) {
+  if (held == value)
+    return;
+  held = value;
+  notifyPropertyChanged(property);
+}
+
+void PhFieldEmitterComponent3d::setShape(PhFieldEmitterShape shape) {
+  change(_shape, shape, "shape");
+}
+void PhFieldEmitterComponent3d::setRadius(float radius) {
+  change(_radius, std::max(radius, 0.0f), "radius");
+}
+void PhFieldEmitterComponent3d::setBoxSize(const PhVector3f &size) {
+  change(_boxSize, PhVector3f(size.toEigen().cwiseMax(0.0f)), "boxSize");
+}
+void PhFieldEmitterComponent3d::setSoftness(float softness) {
+  change(_softness, std::clamp(softness, 0.0f, 1.0f), "softness");
+}
+void PhFieldEmitterComponent3d::setDensity(float density) {
+  change(_density, std::max(density, 0.0f), "density");
+}
+void PhFieldEmitterComponent3d::setColor(const PhColor &color) {
+  change(_color, color, "color");
+}
+void PhFieldEmitterComponent3d::setHeat(float heat) {
+  change(_heat, heat, "heat");
+}
+void PhFieldEmitterComponent3d::setVelocity(const PhVector3f &velocity) {
+  change(_velocity, velocity, "velocity");
+}
+void PhFieldEmitterComponent3d::setGrip(float grip) {
+  change(_grip, std::max(grip, 0.0f), "grip");
+}
+void PhFieldEmitterComponent3d::setGroup(uint32_t group) {
+  change(_group, group, "group");
+}
+
+PhFieldEmitterComponent3d::Placed PhFieldEmitterComponent3d::placed() const {
+  PhTransformf frame(node() ? node()->worldMatrix() : PhMatrix4f::Identity());
+  const PhVector3f half = _shape == PhFieldEmitterShape::Box
+                              ? PhVector3f(_boxSize * 0.5f)
+                              : PhVector3f(_radius, _radius, _radius);
+  Placed placed;
+  placed.halfSize = half.cwiseProduct(PhVector3f(frame.scale().cwiseAbs()));
+  frame.setScale({1.0f, 1.0f, 1.0f});
+  placed.matrix = frame.toMatrix();
+  return placed;
+}
+
+std::optional<PhVolumeSolver::Source>
+PhFieldEmitterComponent3d::in(const PhMatrix4f &field,
+                              const PhVector3f &size) const {
+  const Placed here = placed();
+  const Eigen::Matrix4f toBox = field.toEigen().inverse();
+  if (!toBox.allFinite())
+    return std::nullopt;
+  const Eigen::Matrix4f matrix = toBox * here.matrix.toEigen();
+  // By the box round it in the field's own directions.
+  const Eigen::Vector3f reach =
+      matrix.topLeftCorner<3, 3>().cwiseAbs() * here.halfSize.toEigen();
+  for (int axis = 0; axis < 3; ++axis)
+    if (!(std::abs(matrix(axis, 3)) - reach[axis] < size[axis] * 0.5f))
+      return std::nullopt;
+
+  using Source = PhVolumeSolver::Source;
+  Source source;
+  source.shape = _shape == PhFieldEmitterShape::Box ? Source::Shape::Box
+                                                    : Source::Shape::Ellipsoid;
+  source.halfSize = here.halfSize;
+  source.matrix = PhMatrix4f(matrix);
+  source.softness = _softness;
+  source.density = _density;
+  source.color = linearOf(_color);
+  source.heat = _heat;
+  source.velocity = PhVector3f(
+      Eigen::Vector3f(matrix.topLeftCorner<3, 3>() * _velocity.toEigen()));
+  source.grip = _grip;
+  return source;
+}
+
+void PhFieldEmitterComponent3d::renderGizmo(
+    const PhEditorDrawContext &context) {
+  if (!node())
+    return;
+  const PhColor &color = context.selected ? kGizmoSelectedColor : kGizmoColor;
+  const Placed shown = placed();
+  const PhVector3f origin = originOf(shown.matrix);
+  const float pixel = context.worldPerPixel(origin);
+
+  // Three puffs, one on another.
+  const PhVector3f x = PhVector3f::UnitX(), y = PhVector3f::UnitY(),
+                   z = PhVector3f::UnitZ();
+  const PhMatrix4f world = PhMatrix4f::Identity();
+  const PhShapeOutline3d puffs{context.batch, world, color};
+  const PhVector3f &right = context.cameraRight, &up = context.cameraUp;
+  puffs.circle(origin - up * (8.0f * pixel), right, up, 4.0f * pixel);
+  puffs.circle(origin + right * (3.0f * pixel), right, up, 5.0f * pixel);
+  puffs.circle(origin + up * (10.0f * pixel) - right * (2.0f * pixel), right,
+               up, 6.0f * pixel);
+  if (!context.selected)
+    return;
+
+  const PhShapeOutline3d outline{context.batch, shown.matrix, color};
+  const PhVector3f &half = shown.halfSize;
+  if (_shape == PhFieldEmitterShape::Box) {
+    outline.box(half * 2.0f);
+  } else {
+    outline.ellipse(PhVector3f::Zero(), x * half.x(), y * half.y());
+    outline.ellipse(PhVector3f::Zero(), y * half.y(), z * half.z());
+    outline.ellipse(PhVector3f::Zero(), z * half.z(), x * half.x());
+  }
+  // Where it blows, as far as that goes in a tenth of a second.
+  if (_grip > 0.0f)
+    outline.line(PhVector3f::Zero(), _velocity * 0.1f);
+}
+
+float PhFieldEmitterComponent3d::pick(const PhPickContext &context) const {
+  return node() ? context.hitMarker(originOf(node()->worldMatrix()),
+                                    kMarkerRadiusPx)
+                : -1.0f;
+}
+
+bool PhFieldEmitterComponent3d::pickRect(
+    const PhRectPickContext &context) const {
+  return node() && context.containsPoint(originOf(node()->worldMatrix()));
+}
+
+PH_REGISTRATION {
+  using C = PhFieldEmitterComponent3d;
+  PhEnum<PhFieldEmitterShape>("FieldEmitterShape")
+      .module("Scene3d")
+      .value("Sphere", PhFieldEmitterShape::Sphere)
+      .value("Box", PhFieldEmitterShape::Box);
+
+  PhType<C>("FieldEmitterComponent3d")
+      .module("Scene3d")
+      .constructor<>()
+      .base<PhComponent3d>()
+      .typeMeta(PhMeta::NodePreset, "Field Emitter")
+      .typeMeta(PhMeta::PresetCategory, "Rendering")
+      .typeMeta(PhMeta::Description,
+                "Lets smoke and warmth into the Volume Fields it is in, or "
+                "blows in them.")
+      .property("shape", &C::shape, &C::setShape)
+      .property("radius", &C::radius, &C::setRadius)
+      .meta(PhMeta::EditorVisibleWhen, "shape")
+      .meta(PhMeta::EditorVisibleEquals, PhFieldEmitterShape::Sphere)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Step, 0.05)
+      .meta(PhMeta::Unit, "m")
+      .meta(PhMeta::Description, "The sphere's.")
+      .property("boxSize", &C::boxSize, &C::setBoxSize)
+      .meta(PhMeta::EditorVisibleWhen, "shape")
+      .meta(PhMeta::EditorVisibleEquals, PhFieldEmitterShape::Box)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Step, 0.05)
+      .meta(PhMeta::Unit, "m")
+      .meta(PhMeta::Description, "The box's, from side to side.")
+      .property("softness", &C::softness, &C::setSoftness)
+      .meta(PhMeta::Widget, "slider")
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Max, 1)
+      .meta(PhMeta::Description,
+            "How softly its edge fades: 0 at once, 1 all the way from the "
+            "middle.")
+      .property("density", &C::density, &C::setDensity)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Step, 0.1)
+      .meta(PhMeta::Description,
+            "How much smoke it lets in each second. 0 lets in none, and what "
+            "is there goes on.")
+      .property("color", &C::color, &C::setColor)
+      .meta(PhMeta::Description, "The smoke's.")
+      .property("heat", &C::heat, &C::setHeat)
+      .meta(PhMeta::Step, 0.1)
+      .meta(PhMeta::Description,
+            "How much warmer it makes the air each second: warm air rises. "
+            "Below 0 it cools it, and it sinks.")
+      .property("velocity", &C::velocity, &C::setVelocity)
+      .meta(PhMeta::Step, 0.1)
+      .meta(PhMeta::Unit, "m/s")
+      .meta(PhMeta::Description,
+            "How fast, and which way of the node, it blows, with a Grip above "
+            "0.")
+      .property("grip", &C::grip, &C::setGrip)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Step, 0.5)
+      .meta(PhMeta::Description,
+            "How fast the air in it takes up its Velocity. 0 leaves the air "
+            "alone.")
+      .property("group", &C::group, &C::setGroup)
+      .meta(PhMeta::Description,
+            "Which fields it is for, a bit each: those with one of these in "
+            "their Emitter Mask.");
+}

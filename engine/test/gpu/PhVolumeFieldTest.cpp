@@ -1,0 +1,430 @@
+#include <PhEngine.hpp>
+#include <core/PhColor.hpp>
+#include <core/PhImage.hpp>
+#include <core/PhPrimitiveMesh3d.hpp>
+#include <core/PhShowClock.hpp>
+#include <render/PhPostProcessChain.hpp>
+#include <resource/3d/PhMesh3dResource.hpp>
+#include <resource/3d/PhUnlitMaterial3dResource.hpp>
+#include <scene/3d/PhNode3d.hpp>
+#include <scene/3d/PhScene3d.hpp>
+#include <scene/3d/PhScene3dRenderer.hpp>
+#include <scene/3d/components/PhCameraComponent3d.hpp>
+#include <scene/3d/components/PhFieldEmitterComponent3d.hpp>
+#include <scene/3d/components/PhFogComponent3d.hpp>
+#include <scene/3d/components/PhLightComponent3d.hpp>
+#include <scene/3d/components/PhMeshComponent3d.hpp>
+#include <scene/3d/components/PhMeshRendererComponent3d.hpp>
+#include <scene/3d/components/PhVolumeFieldComponent3d.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <cstring>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+// Smoke in a scene, by the picture it makes.
+namespace {
+
+constexpr int kSize = 128;
+constexpr double kFrame = 1.0 / 30.0;
+
+class PhVolumeField : public ::testing::Test {
+protected:
+  static bool _engineReady;
+  static void SetUpTestSuite() {
+    _engineReady = PhEngine::instance().initialize();
+  }
+  static void TearDownTestSuite() {
+    if (_engineReady)
+      PhEngine::instance().finalize();
+  }
+
+  PhScene3d scene;
+  std::shared_ptr<PhCameraComponent3d> camera;
+  std::shared_ptr<PhLightComponent3d> light;
+  std::shared_ptr<PhVolumeFieldComponent3d> field;
+  std::shared_ptr<PhFieldEmitterComponent3d> emitter;
+  PhColor background{0.0f, 0.0f, 0.0f, 1.0f};
+  double now = 0.0;
+
+  // A box two metres wide, seen from the front, with an emitter in its middle.
+  void SetUp() override {
+    if (!_engineReady)
+      GTEST_SKIP() << "engine init failed (no display/GPU)";
+    scene.setAmbientLight(PhColor(0.6f, 0.6f, 0.6f, 1.0f));
+    auto *eye = add("Camera");
+    camera = std::make_shared<PhCameraComponent3d>();
+    eye->addComponent(camera);
+    eye->transform().setPosition({0.0f, 0.0f, 4.0f});
+    eye->transform().lookAt(PhVector3f::Zero());
+    camera->setPerspective(45.0f, 0.1f, 100.0f);
+    camera->setResolution({kSize, kSize});
+    scene.setRuntimeCamera(camera.get());
+    // Dark until a test wants it: a scene with none is given one.
+    auto *sun = add("Sun");
+    sun->transform().setPosition({5.0f, 0.0f, 0.0f});
+    sun->transform().lookAt(PhVector3f::Zero());
+    light = std::make_shared<PhLightComponent3d>();
+    light->setLightType(PhLightComponent3d::LightType::Directional);
+    light->setColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+    light->setCastShadows(true);
+    sun->addComponent(light);
+    field = std::make_shared<PhVolumeFieldComponent3d>();
+    change(&PhVolumeSolver::Settings::cellSize, 1.0f / 16.0f);
+    add("Field")->addComponent(field);
+    emitter = std::make_shared<PhFieldEmitterComponent3d>();
+    add("Emitter")->addComponent(emitter);
+    scene.load();
+    scene.advanceContent(now);
+  }
+
+  template <typename V> void change(V PhVolumeSolver::Settings::*what, V to) {
+    field->change(what, to, "test");
+  }
+  PhNode3d *add(const char *name) {
+    return scene.rootNode()->addChild(std::make_unique<PhNode3d>(name));
+  }
+  PhNode3d *showBox(const PhVector3f &size, const PhVector3f &at) {
+    auto *node = add("Mesh");
+    auto shape = std::make_shared<PhMeshComponent3d>();
+    shape->setMesh(PhRef<PhMesh3dResource>(std::make_shared<PhMesh3dResource>(
+        PhPrimitiveMesh3d::makeBoxGeometry(size.x(), size.y(), size.z()))));
+    node->addComponent(std::move(shape));
+    auto material = std::make_shared<PhUnlitMaterial3dResource>();
+    material->setBaseColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+    auto renderer = std::make_shared<PhMeshRendererComponent3d>();
+    renderer->setMaterials({std::move(material)});
+    node->addComponent(std::move(renderer));
+    node->transform().setPosition(at);
+    return node;
+  }
+
+  void run(double seconds) {
+    for (const double end = now + seconds; now < end - 1e-6;) {
+      now += kFrame;
+      scene.advanceContent(now);
+    }
+  }
+
+  // The box full of smoke that is as thick everywhere: `density` in it.
+  void fill(float density) {
+    emitter->setShape(PhFieldEmitterShape::Box);
+    emitter->setBoxSize({20.0f, 20.0f, 20.0f});
+    emitter->setSoftness(0.0f);
+    emitter->setHeat(0.0f);
+    emitter->setDensity(density);
+    change(&PhVolumeSolver::Settings::fading, 0.0f);
+    change(&PhVolumeSolver::Settings::closed, true);
+    field->play();
+    run(1.0);
+    field->pause();
+  }
+
+  PhImage picture() {
+    PhScene3dRenderer view;
+    view.setSize(kSize, kSize);
+    view.setClearColor(background);
+    view.postProcess().setToneMapping(PhToneMapping::None);
+    if (!view.render(scene) || !view.image())
+      return {};
+    const PhImage &drawn = *view.image();
+    PhImage image(drawn.width(), drawn.height(), PhPixelFormat::RGBA8);
+    std::memcpy(image.data(), drawn.data(),
+                size_t(drawn.width()) * drawn.height() * 4);
+    return image;
+  }
+};
+
+bool PhVolumeField::_engineReady = false;
+
+int at(const PhImage &image, int x, int y) {
+  return image.data()[(size_t(y) * image.width() + x) * 4 + 1];
+}
+int middle(const PhImage &image) { return at(image, kSize / 2, kSize / 2); }
+
+// How bright a picture is, and where on the whole, as parts of its sides from
+// the top left.
+struct Weight {
+  double sum = 0.0, x = 0.0, y = 0.0;
+};
+Weight weigh(const PhImage &image) {
+  Weight weight;
+  for (int y = 0; y < image.height(); ++y)
+    for (int x = 0; x < image.width(); ++x) {
+      const double light = at(image, x, y);
+      weight.sum += light;
+      weight.x += light * x / image.width();
+      weight.y += light * y / image.height();
+    }
+  weight.x /= std::max(weight.sum, 1.0);
+  weight.y /= std::max(weight.sum, 1.0);
+  return weight;
+}
+
+// Of the light behind it, as the picture says.
+double through(int level) { return std::pow(level / 255.0, 2.2); }
+
+std::vector<PhVolumeSolver::Cell> smokeOf(const PhVolumeFieldComponent3d &of) {
+  return of.solver().readSmoke();
+}
+bool same(const std::vector<PhVolumeSolver::Cell> &a,
+          const std::vector<PhVolumeSolver::Cell> &b) {
+  return a.size() == b.size() && !a.empty() &&
+         std::memcmp(a.data(), b.data(), a.size() * sizeof(a[0])) == 0;
+}
+
+} // namespace
+
+TEST_F(PhVolumeField, RisesFromTheMiddle) {
+  EXPECT_EQ(weigh(picture()).sum, 0.0) << "it does not play yet";
+  field->play();
+  run(0.4);
+  const Weight early = weigh(picture());
+  EXPECT_GT(early.sum, 1000.0);
+  EXPECT_NEAR(early.x, 0.5, 0.02);
+  run(1.2);
+  const Weight late = weigh(picture());
+  EXPECT_NEAR(late.x, 0.5, 0.02);
+  EXPECT_LT(late.y, early.y - 0.05);
+  field->stop();
+  scene.advanceContent(now);
+  EXPECT_EQ(weigh(picture()).sum, 0.0);
+}
+
+// Up is the world's, whichever way the box is turned.
+TEST_F(PhVolumeField, RisesInABoxTurnedOver) {
+  field->node()->transform().setRotation(
+      PhQuaternionf(PhVector3f::UnitZ(), 3.14159265f));
+  field->play();
+  run(0.4);
+  const Weight early = weigh(picture());
+  run(1.2);
+  EXPECT_LT(weigh(picture()).y, early.y - 0.05);
+}
+
+// It lets through what its thickness says: two metres of a density of 0.25
+// that hides 2 a metre.
+TEST_F(PhVolumeField, HidesAsMuchAsItIsThick) {
+  background = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
+  scene.setAmbientLight(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+  camera->setOrthographic(-1.5f, 1.5f, -1.5f, 1.5f, 0.1f, 100.0f);
+  field->setOpacity(2.0f);
+  fill(0.25f);
+  const double expected = std::exp(-2.0 * 0.25 * 2.0);
+  PhImage image = picture();
+  EXPECT_NEAR(through(middle(image)), expected, 0.01);
+  EXPECT_EQ(at(image, 5, 5), 255) << "beside the box";
+  // One a pixel stops at has fewer steps, not less smoke.
+  field->setSteps(8);
+  EXPECT_NEAR(through(middle(picture())), expected, 0.01);
+  field->setSteps(128);
+  camera->setPerspective(45.0f, 0.1f, 100.0f);
+  EXPECT_NEAR(through(middle(picture())), expected, 0.01);
+  // As large as the node makes it, and as hard to see through.
+  field->node()->transform().setScale({1.3f, 1.3f, 1.3f});
+  EXPECT_NEAR(through(middle(picture())), expected, 0.01);
+  field->node()->transform().setScale({-1.0f, 1.0f, 1.0f});
+  EXPECT_NEAR(through(middle(picture())), expected, 0.01) << "turned back";
+  // From the middle of it there is half as much.
+  field->node()->transform().setScale({1.0f, 1.0f, 1.0f});
+  camera->node()->transform().setPosition({0.0f, 0.0f, 0.0f});
+  EXPECT_NEAR(through(middle(picture())), std::exp(-2.0 * 0.25), 0.01);
+}
+
+// All the light there is comes from it alike: it cannot be brighter.
+TEST_F(PhVolumeField, IsAsBrightAsTheLightAllRound) {
+  scene.setAmbientLight(PhColor(0.5f, 0.5f, 0.5f, 1.0f));
+  field->setOpacity(50.0f);
+  fill(1.0f);
+  EXPECT_NEAR(through(middle(picture())), 0.5, 0.02);
+}
+
+TEST_F(PhVolumeField, IsBehindAndBeforeWhatIsThere) {
+  field->setOpacity(2.0f);
+  fill(0.25f);
+  const double alone = through(middle(picture()));
+  EXPECT_GT(alone, 0.2);
+  // The meshes are black: what is seen before them is smoke.
+  auto *wall = showBox({3.0f, 3.0f, 0.02f}, {0.0f, 0.0f, 1.5f});
+  EXPECT_EQ(middle(picture()), 0) << "all behind it";
+  wall->transform().setPosition({0.0f, 0.0f, -1.5f});
+  EXPECT_NEAR(through(middle(picture())), alone, 0.01) << "all before it";
+  wall->transform().setPosition({0.0f, 0.0f, 0.0f});
+  const double half = (1.0 - std::exp(-0.5)) / (1.0 - std::exp(-1.0));
+  EXPECT_NEAR(through(middle(picture())), alone * half, 0.01);
+}
+
+TEST_F(PhVolumeField, StandsInShadowsAndInItsOwn) {
+  scene.setAmbientLight(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+  light->setColor(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+  light->setIntensity(2.0f);
+  field->setOpacity(4.0f);
+  fill(1.0f);
+  const PhImage lit = picture();
+  const int row = kSize / 2, near = kSize * 3 / 16, far = kSize * 13 / 16;
+  EXPECT_GT(at(lit, near, row), 60);
+  EXPECT_GT(at(lit, near, row), 2 * at(lit, far, row)) << "+X is on the left";
+  // A wall between the sun and its lower half.
+  showBox({0.1f, 4.0f, 4.0f}, {2.0f, -2.0f, 0.0f});
+  const PhImage shaded = picture();
+  EXPECT_LT(at(shaded, near, kSize * 3 / 4), 5);
+  EXPECT_GT(at(shaded, near, kSize * 5 / 16),
+            at(lit, near, kSize * 5 / 16) * 9 / 10);
+}
+
+TEST_F(PhVolumeField, IsTheSameAgainAfterAJump) {
+  field->play();
+  run(1.0);
+  field->pause();
+  scene.advanceContent(now);
+  const auto played = smokeOf(*field);
+  const double moment = field->position();
+  run(0.2);
+  EXPECT_TRUE(same(played, smokeOf(*field))) << "it is held";
+  EXPECT_FALSE(field->hasLiveContent());
+  for (const double before : {0.3, moment + 0.5}) {
+    field->seek(before);
+    run(1.0);
+    EXPECT_FALSE(same(played, smokeOf(*field)));
+    field->seek(moment);
+    EXPECT_EQ(field->position(), moment);
+    scene.advanceContent(now);
+    EXPECT_TRUE(field->hasLiveContent()) << "there is more to work out";
+    for (int i = 0; i < 100 && field->hasLiveContent(); ++i)
+      scene.advanceContent(now);
+    EXPECT_FALSE(field->hasLiveContent());
+    EXPECT_TRUE(same(played, smokeOf(*field)));
+  }
+}
+
+TEST_F(PhVolumeField, PlaysWithItsScene) {
+  scene.start();
+  EXPECT_TRUE(field->isPlaying());
+  for (int i = 0; i < 15; ++i) {
+    scene.update(kFrame);
+    run(kFrame);
+  }
+  EXPECT_NEAR(field->position(), 15 * kFrame, 1e-6) << "once, not twice";
+  EXPECT_GT(weigh(picture()).sum, 1000.0);
+  scene.stop();
+  EXPECT_FALSE(field->isPlaying());
+  EXPECT_EQ(weigh(picture()).sum, 0.0);
+}
+
+// Pictures that come too slowly: it goes on from what there was time for.
+TEST_F(PhVolumeField, LeavesStepsOutRatherThanFallBehind) {
+  field->play();
+  run(0.5);
+  EXPECT_EQ(field->status().severity, PhSeverity::Ok)
+      << field->status().message;
+  for (int i = 0; i < 3; ++i)
+    scene.advanceContent(now += 0.5);
+  EXPECT_EQ(field->solver().behind(), 0u);
+  EXPECT_EQ(field->status().severity, PhSeverity::Warning);
+  run(1.5);
+  EXPECT_EQ(field->status().severity, PhSeverity::Ok)
+      << field->status().message;
+}
+
+TEST_F(PhVolumeField, SaysWhatIsMissing) {
+  field->play();
+  run(kFrame);
+  EXPECT_EQ(field->status().severity, PhSeverity::Ok);
+  emitter->node()->transform().setPosition({1.3f, 0.0f, 0.0f});
+  run(kFrame);
+  EXPECT_NE(field->status().message.find("Field Emitter"), std::string::npos);
+  emitter->node()->transform().setPosition({1.1f, 0.0f, 0.0f});
+  run(kFrame);
+  EXPECT_EQ(field->status().severity, PhSeverity::Ok) << "part of it is in";
+  field->setEmitterMask(2);
+  run(kFrame);
+  EXPECT_NE(field->status().message.find("Field Emitter"), std::string::npos);
+  field->setEmitterMask(3);
+  for (size_t i = 0; i < PhVolumeSolver::MaxSources; ++i)
+    add("More")->addComponent(std::make_shared<PhFieldEmitterComponent3d>());
+  run(kFrame);
+  EXPECT_EQ(field->status().severity, PhSeverity::Warning);
+}
+
+// A field and an emitter each turned, scaled and moved.
+TEST_F(PhVolumeField, AnEmitterIsWhereItsNodeIs) {
+  const auto quarter = PhQuaternionf(PhVector3f::UnitZ(), 1.57079633f);
+  auto *node = emitter->node();
+  node->transform().setPosition({0.0f, 1.0f, 0.0f});
+  node->transform().setRotation(quarter);
+  node->transform().setScale({2.0f, 1.0f, 1.0f});
+  emitter->setRadius(0.25f);
+  emitter->setVelocity({3.0f, 0.0f, 0.0f});
+  const PhTransformf twice({0.0f, 0.0f, 0.0f}, PhQuaternionf::Identity(),
+                           {2.0f, 2.0f, 2.0f});
+  const auto source = emitter->in(twice.toMatrix(), {2.0f, 2.0f, 2.0f});
+  ASSERT_TRUE(source);
+  EXPECT_NEAR(source->halfSize.x(), 0.5f, 1e-5f);
+  EXPECT_NEAR(source->halfSize.y(), 0.25f, 1e-5f);
+  // Its own x is the world's y, and a metre there half of one in the box.
+  EXPECT_NEAR(source->velocity.x(), 0.0f, 1e-5f);
+  EXPECT_NEAR(source->velocity.y(), 1.5f, 1e-5f);
+  EXPECT_NEAR(source->matrix(1, 3), 0.5f, 1e-5f);
+  // It reaches half a metre up, and a quarter to the side.
+  const auto from = [&](const PhVector3f &at) {
+    node->transform().setPosition(at);
+    return bool(emitter->in(PhMatrix4f::Identity(), {2.0f, 2.0f, 2.0f}));
+  };
+  EXPECT_TRUE(from({0.0f, 1.45f, 0.0f}));
+  EXPECT_FALSE(from({0.0f, 1.55f, 0.0f}));
+  EXPECT_TRUE(from({1.2f, 0.0f, 0.0f}));
+  EXPECT_FALSE(from({1.3f, 0.0f, 0.0f}));
+}
+
+// MSAA draws another way: the depth it stops at is taken before the picture.
+TEST_F(PhVolumeField, IsTheSameWithMsaa) {
+  fill(0.25f);
+  showBox({3.0f, 0.5f, 0.02f}, PhVector3f::Zero());
+  const PhImage expected = picture();
+  camera->setAntiAliasing(PhCameraComponent3d::AntiAliasing::MSAA4x);
+  const PhImage drawn = picture();
+  ASSERT_GT(middle(expected), 60);
+  int off = 0;
+  for (int y = 0; y < kSize; ++y)
+    for (int x = 0; x < kSize; ++x)
+      off += std::abs(at(expected, x, y) - at(drawn, x, y)) > 3;
+  // But for the edges of what is there.
+  EXPECT_LT(off, 4 * kSize);
+}
+
+// Thick, it is where its face is: three metres into the air.
+TEST_F(PhVolumeField, IsInTheFogAsFarAsItIsAway) {
+  field->setOpacity(50.0f);
+  fill(1.0f);
+  const double clear = through(middle(picture()));
+  auto fog = std::make_shared<PhFogComponent3d>();
+  fog->setColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+  fog->setDensity(0.2f);
+  fog->setHeight(100.0f);
+  fog->setStartDistance(0.0f);
+  add("Fog")->addComponent(fog);
+  EXPECT_NEAR(through(middle(picture())), clear * std::exp(-0.2 * 3.0), 0.01);
+}
+
+// ⚠️ Last: the clock cannot be let go of again (PhShowClock). A movie render at
+// ten pictures a second has all the steps between, as one at thirty does.
+TEST_F(PhVolumeField, LeavesNothingOutOfAMovie) {
+  field->play();
+  run(1.2);
+  field->pause();
+  const auto live = smokeOf(*field);
+  PhShowClock::drive(0);
+  field->stop();
+  scene.advanceContent(now);
+  field->play();
+  for (int i = 0; i < 6; ++i)
+    scene.advanceContent(now += 0.2);
+  EXPECT_NEAR(field->position(), 1.2, 1e-6);
+  EXPECT_TRUE(same(live, smokeOf(*field)));
+  EXPECT_EQ(field->status().severity, PhSeverity::Ok);
+}

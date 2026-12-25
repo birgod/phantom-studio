@@ -460,6 +460,19 @@ set_target_properties(PhVolumeSolverTest PROPERTIES
 # Holds its own GPU device: one render test at a time (see the top).
 ph_gtest_discover_tests(PhVolumeSolverTest PROPERTIES ${PH_GPU_TEST})
 
+add_executable(PhVolumeFieldTest ${CMAKE_CURRENT_SOURCE_DIR}/PhVolumeFieldTest.cpp)
+
+target_link_libraries(PhVolumeFieldTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhVolumeFieldTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+# Holds its own GPU device: one render test at a time (see the top).
+ph_gtest_discover_tests(PhVolumeFieldTest PROPERTIES ${PH_GPU_TEST})
+
 add_executable(PhGpuFenceTest ${CMAKE_CURRENT_SOURCE_DIR}/PhGpuFenceTest.cpp)
 
 target_link_libraries(PhGpuFenceTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)

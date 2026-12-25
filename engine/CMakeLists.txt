@@ -137,6 +137,8 @@ ph_compile_shaders(PhEngineShaders
         "point_survey_parts.comp|point_survey.comp.hlsl|PH_SURVEY_PARTS"
         "point_cloud.vert|point_cloud.vert.hlsl|"
         "point_cloud_full.vert|point_cloud.vert.hlsl|PH_POINTS_IN_FULL"
+        "volume.vert|volume.vert.hlsl|"
+        "volume.frag|volume.frag.hlsl|"
         "particle.frag|particle.frag.hlsl|"
         "particle_textured.frag|particle.frag.hlsl|PH_PARTICLE_TEXTURED"
         "particle_soft.frag|particle.frag.hlsl|PH_PARTICLE_SOFT"

@@ -6024,6 +6024,18 @@ type Scene3d.ExtrudeComponent3d : MeshModifierComponent3d
   property depth: float [m]
   property lineWidth: float [m]
   property spline: Ref<Node3d>
+type Scene3d.FieldEmitterComponent3d : Component3d
+  constructor()
+  property boxSize: Vector3f [m]
+  property color: Color
+  property density: float
+  property grip: float
+  property group: unsigned int
+  property heat: float
+  property radius: float [m]
+  property shape: FieldEmitterShape
+  property softness: float
+  property velocity: Vector3f [m/s]
 type Scene3d.FileImporter3dInterface [abstract]
 type Scene3d.FogComponent3d : Component3d
   constructor()
@@ -6912,6 +6924,31 @@ type Scene3d.ViewTransformComponent3d : PostEffect3d
   property provider: string
   property status: Diagnostic [readonly] [transient]
   property view: string
+type Scene3d.VolumeFieldComponent3d : Component3d
+  constructor()
+  method pause() -> void
+  method play() -> void
+  method seek(seconds: double) -> void
+  method stop() -> void
+  property cellSize: float [m]
+  property closed: bool
+  property cooling: float
+  property drag: float
+  property emitterMask: unsigned int
+  property fading: float
+  property flowRatio: int
+  property lift: float
+  property opacity: float
+  property playOnStart: bool
+  property playbackRate: double
+  property playing: bool [transient]
+  property position: double [s] [readonly]
+  property pressureRounds: int
+  property size: Vector3f [m]
+  property status: Diagnostic [readonly]
+  property steps: int
+  property tint: Color
+  property weight: float
 type SceneComposite.AnimationLayerComponent : LayerComponent
   constructor()
   method pause() -> void
@@ -8001,6 +8038,7 @@ enum ExportEncryption: None=0 KeyInProgram=1 KeyInFile=2
 enum ExportForm: Application=0 Folder=1
 enum FaceLandmarks: None=0 EyeCorners5=1 Points5=2 Ibug68=3
 enum FaceStage: Detect=0 Landmarks=1 Describe=2
+enum FieldEmitterShape: Sphere=0 Box=1
 enum FlowColours: Wheel=0 Dark=1
 enum FlowKind: Dense=0 Points=1
 enum FlowModelValues: Auto=0 Byte=1 Unit=2 Centered=3
