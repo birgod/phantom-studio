@@ -36,18 +36,28 @@ jobs:
       # Each artifact in its own folder: every job packs the bundles the release
       # lacks, so several hold the same file, and merged they are written to
       # one path at once, interleaved into a corrupt archive.
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: ${{ !inputs.run-id }}
+      # A download has hung until the job's time was up: it is cut off and
+      # tried once more.
+      - name: Download packages
+        id: download
+        continue-on-error: true
+        timeout-minutes: 10
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: ${{ inputs.artifact }}-*
           path: deps
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: ${{ inputs.run-id }}
+          # This run's own artifacts need no token, another run's do.
+          run-id: ${{ inputs.run-id || github.run_id }}
+          github-token: ${{ inputs.run-id && github.token || '' }}
+      - name: Download packages again
+        if: steps.download.outcome == 'failure'
+        timeout-minutes: 10
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: ${{ inputs.artifact }}-*
           path: deps
-          run-id: ${{ inputs.run-id }}
-          github-token: ${{ github.token }}
+          run-id: ${{ inputs.run-id || github.run_id }}
+          github-token: ${{ inputs.run-id && github.token || '' }}
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
