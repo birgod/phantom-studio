@@ -43,6 +43,11 @@ Ph3dDecodeResult model() {
   made.materials[0].normalMap = 1;
   made.materials[0].alphaCutoff = 0.5f;
   made.materials[1].doubleSided = true;
+  made.materials[1].specularRoughnessAnisotropy = 0.7f;
+  made.materials[1].geometryTangentRotation = 30.0f;
+  made.materials[1].fuzzWeight = 0.6f;
+  made.materials[1].fuzzColor = PhColor(0.9f, 0.8f, 0.7f, 1.0f);
+  made.materials[1].fuzzRoughness = 0.2f;
   made.materials[1].key = "Second";
   Ph3dDecodePrimitive primitive;
   primitive.material = 0;
@@ -104,6 +109,11 @@ TEST(PhCookedModel, ComesBackWhole) {
   EXPECT_EQ(is.materials[0].normalMap, 1);
   EXPECT_FLOAT_EQ(is.materials[0].alphaCutoff, 0.5f);
   EXPECT_TRUE(is.materials[1].doubleSided);
+  EXPECT_FLOAT_EQ(is.materials[1].specularRoughnessAnisotropy, 0.7f);
+  EXPECT_FLOAT_EQ(is.materials[1].geometryTangentRotation, 30.0f);
+  EXPECT_FLOAT_EQ(is.materials[1].fuzzWeight, 0.6f);
+  EXPECT_FLOAT_EQ(is.materials[1].fuzzColor.g, 0.8f);
+  EXPECT_FLOAT_EQ(is.materials[1].fuzzRoughness, 0.2f);
   ASSERT_EQ(is.primitives.size(), 1u);
   const Ph3dDecodeMesh &mesh = is.primitives[0].mesh;
   EXPECT_EQ(mesh.indices, (std::vector<uint32_t>{0, 1, 2}));

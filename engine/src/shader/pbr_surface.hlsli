@@ -12,6 +12,7 @@
 
 #include "brdf.hlsli"
 #include "environment.hlsli"
+#include "fuzz.hlsli"
 #include "lighting.hlsli"
 
 #if !defined(PH_IRRADIANCE_TEX_REG) || !defined(PH_IRRADIANCE_SMP_REG) || \
@@ -52,6 +53,39 @@ float3 phMirroredAround(float3 worldPos, float3 way, float roughness)
            environmentTint.rgb * environmentParams.x;
 }
 
+// As phMirroredAround, by a surface that is rougher along `along` than across it
+// (phStretchedAlpha): what is all round is drawn out that way. Read at several
+// places, each as a surface as smooth as this one is across, tipped along.
+#define PH_STRETCHED_READS 12
+float3 phMirroredStretched(float3 worldPos, float3 N, float3 V, float3 along,
+                           float2 alpha)
+{
+    if (!phHasEnvironment())
+        return ambientColor.rgb;
+    const float spread = sqrt(max(alpha.x * alpha.x - alpha.y * alpha.y, 0.0));
+    float3 sum = (float3)0.0;
+    float weight = 0.0;
+    for (int k = 0; k < PH_STRETCHED_READS; ++k)
+    {
+        const float u = (k + 0.5) / PH_STRETCHED_READS * 2.0 - 1.0;
+        const float rest = 1.0 / sqrt(1.0 - u * u);
+        const float3 H = normalize(N + along * (u * rest * spread));
+        const float3 L = reflect(-V, H);
+        const float NdotL = dot(N, L);
+        if (NdotL <= 0.0)
+            continue;
+        // Wide enough to reach towards the next.
+        const float apart =
+            spread * rest * rest * rest * 2.0 / PH_STRETCHED_READS;
+        const float wide = min(max(alpha.y * rest, 0.25 * apart), 1.0);
+        sum += phMirroredAround(worldPos, L, sqrt(wide)) * NdotL;
+        weight += NdotL;
+    }
+    return weight > 0.0 ? sum / weight
+                        : phMirroredAround(worldPos, reflect(-V, N),
+                                           sqrt(alpha.x));
+}
+
 struct PhPbrSurface
 {
     float3 baseColor; // linear
@@ -64,6 +98,13 @@ struct PhPbrSurface
     float coatWeight;
     float coatRoughness;
     float coatIor;
+    float fuzzWeight;
+    float3 fuzzColor;
+    float fuzzRoughness;
+    // How much smoother it is across `tangent` than along it, 0 to 1: brushed
+    // metal, whose scratches go across it, hair, satin.
+    float anisotropy;
+    float3 tangent; // world space; what of it goes along the surface counts
     float occlusion;
     float3 normal;   // world space, normalized
     float3 emission; // linear
@@ -102,6 +143,20 @@ float3 phShadePbr(PhPbrSurface surface, float3 worldPos, float3 V)
     float coatAttenuation =
         1.0 - coatWeight * coatF0 * (1.0 - phEnvBRDFApprox(NdotV, coatRoughness).y);
 
+    // On top of all, coat included: what it sends to the eye does not come from
+    // below.
+    const bool fuzzy = surface.fuzzWeight > 0.0;
+    const PhAreaLobe fuzz = phFuzzLobe(NdotV, surface.fuzzRoughness);
+    const float3 fuzzTint =
+        surface.fuzzColor * (surface.fuzzWeight * fuzz.size.x);
+    const float underFuzz = 1.0 - surface.fuzzWeight * fuzz.size.x;
+
+    const bool stretched = surface.anisotropy > 0.0;
+    const float2 alphas =
+        phStretchedAlpha(specularRoughness, surface.anisotropy);
+    const float3x3 ways = phAreaFrame(N, surface.tangent);
+    const float3 eyeWay = float3(mul(ways, V).xy, NdotV);
+
 #ifdef PH_SURFACE_NO_TRIANGLES
     // Its neighbours on screen may be somewhere else altogether.
     const float3 facet = N;
@@ -109,6 +164,7 @@ float3 phShadePbr(PhPbrSurface surface, float3 worldPos, float3 V)
     const float3 facet = phFacet(worldPos);
 #endif
     float3 Lo = (float3)0.0;
+    float3 fuzzLight = (float3)0.0;
     for (int i = 0; i < lightCount.x; ++i)
     {
         PhLightSample light;
@@ -136,7 +192,13 @@ float3 phShadePbr(PhPbrSurface surface, float3 worldPos, float3 V)
         if (phIsAreaLight(i))
         {
             const PhAreaShape shape = phAreaOf(i, worldPos);
-            const PhAreaLobe lobe = phAreaLobe(NdotV, specularRoughness);
+            PhAreaLobe lobe = phAreaLobe(NdotV, specularRoughness);
+            if (stretched)
+            {
+                const float2 size = lobe.size;
+                lobe = phAreaStretchedLobe(NdotV, alphas, N, V, ways[0]);
+                lobe.size = size;
+            }
             float3 mirrored = (F0 * lobe.size.x + lobe.size.y) * energy *
                               phAreaMirrored(shape, light.side, N, V, lobe) *
                               coatAttenuation;
@@ -149,11 +211,25 @@ float3 phShadePbr(PhPbrSurface surface, float3 worldPos, float3 V)
             Lo += (diffuse * light.radiance * (NdotL * coatAttenuation) +
                    mirrored * light.shine) *
                   (shadow * lamp);
+            if (fuzzy)
+                fuzzLight += light.shine *
+                             (phAreaMirrored(shape, light.side, N, V, fuzz) *
+                              shadow * lamp);
             continue;
         }
 
-        float D = phDistributionGGX(NdotH, alphaR);
-        float Vis = phVisibilitySmithGGXCorrelated(NdotV, NdotL, alphaR);
+        float D, Vis;
+        if (stretched)
+        {
+            const float3 lightWay = float3(mul(ways, light.L).xy, NdotL);
+            D = phDistributionGGXStretched(mul(ways, H), alphas);
+            Vis = phVisibilitySmithGGXStretched(eyeWay, lightWay, alphas);
+        }
+        else
+        {
+            D = phDistributionGGX(NdotH, alphaR);
+            Vis = phVisibilitySmithGGXCorrelated(NdotV, NdotL, alphaR);
+        }
         float3 specular = D * Vis * F * energy;
         float3 contribution = (diffuse + specular) * coatAttenuation;
 
@@ -168,6 +244,9 @@ float3 phShadePbr(PhPbrSurface surface, float3 worldPos, float3 V)
         }
 
         Lo += contribution * light.radiance * (NdotL * shadow * lamp);
+        if (fuzzy)
+            fuzzLight += light.radiance *
+                         (phFuzzFrom(fuzz, N, V, light.L) * shadow * lamp);
     }
 
     // Indirect light. With an environment bound this is real image-based
@@ -180,8 +259,12 @@ float3 phShadePbr(PhPbrSurface surface, float3 worldPos, float3 V)
     if (phHasEnvironment())
     {
         float3 irradiance = phLightAround(N);
-        float3 prefiltered =
-            phMirroredAround(worldPos, reflect(-V, N), specularRoughness);
+        float3 prefiltered;
+        if (stretched)
+            prefiltered = phMirroredStretched(worldPos, N, V, ways[0], alphas);
+        else
+            prefiltered =
+                phMirroredAround(worldPos, reflect(-V, N), specularRoughness);
 
         // Split sum: the prefiltered radiance times the BRDF's response over
         // the hemisphere. Fresnel here uses the roughness-aware form, so a
@@ -200,7 +283,9 @@ float3 phShadePbr(PhPbrSurface surface, float3 worldPos, float3 V)
     {
         ambient = ambientColor.rgb * albedo * occlusion * coatAttenuation;
     }
-    return ambient + Lo + surface.emission;
+    if (fuzzy)
+        ambient = ambient * underFuzz + fuzzTint * phLightAround(N) * occlusion;
+    return ambient + Lo * underFuzz + fuzzTint * fuzzLight + surface.emission;
 }
 
 #endif // PH_PBR_SURFACE_HLSLI

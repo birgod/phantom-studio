@@ -30,6 +30,7 @@
 #include "PhShaderInputNodes.hpp"
 #include "PhShaderLogicNodes.hpp"
 #include "PhShaderMathNodes.hpp"
+#include "PhShaderObjectNodes.hpp"
 #include "PhShaderPatternNodes.hpp"
 #include "PhShaderSurfaceNode.hpp"
 #include "PhShaderTextureNodes.hpp"
@@ -469,6 +470,28 @@ TEST_F(PhShaderGraphRender, APbrSurfaceHasAllThePbrMaterialHas) {
   pbr->setCoatRoughness(0.5f);
   pbr->setCoatIor(2.8f);
   same("coatIor");
+  surface->setCoatWeight(0.0f);
+  pbr->setCoatWeight(0.0f);
+  const PhColor round = center(pbr);
+  surface->setAnisotropy(0.8f);
+  pbr->setSpecularRoughnessAnisotropy(0.8f);
+  same("anisotropy");
+  const PhColor along = center(pbr);
+  EXPECT_GT(std::abs(along.b - round.b), 0.02f) << "it is seen";
+  // The other way about.
+  auto *tangent = drawing.add<PhShaderTangentNode>();
+  drawing.wire(tangent, "bitangent", surface, "tangent");
+  pbr->setGeometryTangentRotation(90.0f);
+  same("tangent");
+  const PhColor turned = center(pbr);
+  surface->setFuzzWeight(0.9f);
+  surface->setFuzzColor(PhColor(0.0f, 0.4f, 1.0f, 1.0f));
+  surface->setFuzzRoughness(0.9f);
+  pbr->setFuzzWeight(0.9f);
+  pbr->setFuzzColor(surface->fuzzColor());
+  pbr->setFuzzRoughness(0.9f);
+  same("fuzz");
+  EXPECT_GT(std::abs(center(pbr).g - turned.g), 0.01f) << "it is seen";
 }
 
 // Over a red plane, a green one that adds: what is behind stays, and fog dims

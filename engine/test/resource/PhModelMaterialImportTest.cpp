@@ -12,6 +12,7 @@
 #include <resource/texture/PhTextureResource.hpp>
 
 #include <chrono>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -145,6 +146,55 @@ TEST(PhModelMaterialImport, GltfPbrParametersReachTheDescription) {
   EXPECT_FLOAT_EQ(material.coatRoughness, 0.2f);
   EXPECT_TRUE(material.doubleSided);
   EXPECT_TRUE(material.transparent);
+}
+
+// The colour of a glTF's sheen is a weight and a colour here, and its
+// anisotropy widens the roughness one way where OpenPBR's keeps the two of a
+// size.
+TEST(PhModelMaterialImport, GltfSheenAndAnisotropyReachTheDescription) {
+  ModelFixture fixture;
+  const std::string path = fixture.write("cloth.gltf", gltfWithMaterials(R"([{
+    "name": "Velvet",
+    "extensions": {
+      "KHR_materials_sheen": {
+        "sheenColorFactor": [0.8, 0.4, 0], "sheenRoughnessFactor": 0.6
+      }
+    }
+  }, {
+    "name": "Brushed",
+    "pbrMetallicRoughness": {"roughnessFactor": 0.4},
+    "extensions": {
+      "KHR_materials_anisotropy": {
+        "anisotropyStrength": 0.5, "anisotropyRotation": 1.5707963
+      }
+    }
+  }, {"name": "Plain"}])"));
+
+  Ph3dDecodeResult result;
+  ASSERT_TRUE(decode(path, "gltf", result));
+  ASSERT_EQ(result.materials.size(), 3u);
+  const auto &velvet = result.materials[0];
+  EXPECT_FLOAT_EQ(velvet.fuzzWeight, 0.8f);
+  EXPECT_FLOAT_EQ(velvet.fuzzColor.r, 1.0f);
+  EXPECT_FLOAT_EQ(velvet.fuzzColor.g, 0.5f);
+  EXPECT_FLOAT_EQ(velvet.fuzzColor.b, 0.0f);
+  EXPECT_FLOAT_EQ(velvet.fuzzRoughness, 0.6f);
+  EXPECT_FLOAT_EQ(velvet.specularRoughnessAnisotropy, 0.0f);
+
+  const auto &brushed = result.materials[1];
+  // The squares of its roughnesses: 0.16 and a quarter of the way on to 1.
+  const float across = 0.16f;
+  const float along = 0.16f + 0.84f * 0.25f;
+  const float less = 1.0f - brushed.specularRoughnessAnisotropy;
+  const float square = brushed.specularRoughness * brushed.specularRoughness;
+  EXPECT_NEAR(less, across / along, 1e-4f);
+  EXPECT_NEAR(square * std::sqrt(2.0f / (1.0f + less * less)), along, 1e-4f);
+  EXPECT_NEAR(brushed.geometryTangentRotation, 90.0f, 1e-3f);
+  EXPECT_FLOAT_EQ(brushed.fuzzWeight, 0.0f);
+
+  const auto &plain = result.materials[2];
+  EXPECT_FLOAT_EQ(plain.fuzzWeight, 0.0f);
+  EXPECT_FLOAT_EQ(plain.specularRoughnessAnisotropy, 0.0f);
 }
 
 // A material that emits nothing must not be given a luminance. The strength

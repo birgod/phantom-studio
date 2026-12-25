@@ -748,9 +748,14 @@ bool PhSceneContainer3dResource::applyDecodeResult(Ph3dDecodeResult &&result) {
     material->setSpecularWeight(src.specularWeight);
     material->setSpecularIor(src.specularIor);
     material->setSpecularColor(src.specularColor);
+    material->setSpecularRoughnessAnisotropy(src.specularRoughnessAnisotropy);
+    material->setGeometryTangentRotation(src.geometryTangentRotation);
     material->setCoatWeight(src.coatWeight);
     material->setCoatRoughness(src.coatRoughness);
     material->setCoatIor(src.coatIor);
+    material->setFuzzWeight(src.fuzzWeight);
+    material->setFuzzColor(src.fuzzColor);
+    material->setFuzzRoughness(src.fuzzRoughness);
     material->setEmissionColor(src.emissionColor);
     material->setEmissionLuminance(src.emissionLuminance);
     material->setGeometryOcclusion(src.geometryOcclusion);

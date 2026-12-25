@@ -16,10 +16,12 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <numbers>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include <Eigen/Dense>
@@ -421,26 +423,45 @@ struct Decoding {
   }
 };
 
-// A number from a glTF extension's JSON, or the fallback when the extension is
+// What a glTF extension's JSON has of that name; null when the extension is
 // absent or does not carry it.
-double extensionNumber(const tg3_material &material, std::string_view extension,
-                       std::string_view field, double fallback) {
+const tg3_value *extensionValue(const tg3_material &material,
+                                std::string_view extension,
+                                std::string_view field) {
   for (uint32_t i = 0; i < material.ext.extensions_count; ++i) {
     const auto &ext = material.ext.extensions[i];
     if (view(ext.name) != extension || ext.value.type != TG3_VALUE_OBJECT)
       continue;
-    for (uint32_t j = 0; j < ext.value.object_count; ++j) {
-      const auto &entry = ext.value.object_data[j];
-      if (view(entry.key) != field)
-        continue;
-      if (entry.value.type == TG3_VALUE_REAL)
-        return entry.value.real_val;
-      if (entry.value.type == TG3_VALUE_INT)
-        return static_cast<double>(entry.value.int_val);
-      return fallback;
-    }
+    for (uint32_t j = 0; j < ext.value.object_count; ++j)
+      if (view(ext.value.object_data[j].key) == field)
+        return &ext.value.object_data[j].value;
   }
+  return nullptr;
+}
+
+double numberOf(const tg3_value &value, double fallback) {
+  if (value.type == TG3_VALUE_REAL)
+    return value.real_val;
+  if (value.type == TG3_VALUE_INT)
+    return static_cast<double>(value.int_val);
   return fallback;
+}
+
+double extensionNumber(const tg3_material &material, std::string_view extension,
+                       std::string_view field, double fallback) {
+  const tg3_value *value = extensionValue(material, extension, field);
+  return value ? numberOf(*value, fallback) : fallback;
+}
+
+PhColor extensionColor(const tg3_material &material, std::string_view extension,
+                       std::string_view field, const PhColor &fallback) {
+  const tg3_value *value = extensionValue(material, extension, field);
+  if (!value || value->type != TG3_VALUE_ARRAY || value->array_count < 3)
+    return fallback;
+  const auto at = [&](uint32_t i) {
+    return static_cast<float>(numberOf(value->array_data[i], 0.0));
+  };
+  return PhColor(at(0), at(1), at(2), 1.0f);
 }
 
 Ph3dDecodeMaterial translateMaterial(const tg3_material &material,
@@ -481,6 +502,51 @@ Ph3dDecodeMaterial translateMaterial(const tg3_material &material,
       material, "KHR_materials_clearcoat", "clearcoatFactor", 0.0));
   result.coatRoughness = static_cast<float>(extensionNumber(
       material, "KHR_materials_clearcoat", "clearcoatRoughnessFactor", 0.1));
+
+  // One colour there is a weight and a colour here. What the brightest channel
+  // sends is kept from what is below, which is what the weight does.
+  const PhColor sheen =
+      extensionColor(material, "KHR_materials_sheen", "sheenColorFactor",
+                     PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+  result.fuzzWeight =
+      std::clamp(std::max({sheen.r, sheen.g, sheen.b}), 0.0f, 1.0f);
+  if (result.fuzzWeight > 0.0f) {
+    result.fuzzColor =
+        PhColor(sheen.r / result.fuzzWeight, sheen.g / result.fuzzWeight,
+                sheen.b / result.fuzzWeight, 1.0f);
+    result.fuzzRoughness = static_cast<float>(extensionNumber(
+        material, "KHR_materials_sheen", "sheenRoughnessFactor", 0.0));
+  }
+
+  const float strength = std::clamp(
+      static_cast<float>(extensionNumber(material, "KHR_materials_anisotropy",
+                                         "anisotropyStrength", 0.0)),
+      0.0f, 1.0f);
+  if (strength > 0.0f) {
+    const bool mapped = pbr.metallic_roughness_texture.index >= 0;
+    // It goes by the roughness, of which a texture has one for every pixel: the
+    // middle of what that can be stands for them.
+    const float factor = result.specularRoughness;
+    const float roughness = mapped ? factor * 0.5f : factor;
+    const float across = std::max(roughness * roughness, 0.0009f);
+    result.setRoughnessEachWay(std::lerp(across, 1.0f, strength * strength),
+                               across);
+    if (mapped)
+      result.specularRoughness = factor;
+    result.geometryTangentRotation =
+        static_cast<float>(extensionNumber(material, "KHR_materials_anisotropy",
+                                           "anisotropyRotation", 0.0) *
+                           180.0 / std::numbers::pi);
+  }
+
+  for (const auto &[extension, field] :
+       {std::pair{"KHR_materials_sheen", "sheenColorTexture"},
+        std::pair{"KHR_materials_sheen", "sheenRoughnessTexture"},
+        std::pair{"KHR_materials_anisotropy", "anisotropyTexture"}})
+    if (extensionValue(material, extension, field))
+      PH_LOG_WARN("glTF material '{}': its {} is not read, the numbers with it "
+                  "are",
+                  result.name, field);
 
   result.doubleSided = material.double_sided != 0;
   // MASK is a cutout, drawn opaque: blended, a cutout's layers (hair over a
@@ -835,7 +901,9 @@ bool PhGltfCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
   // what it encodes, so say so rather than hand back an empty model quietly.
   static constexpr std::string_view kRead[] = {
       "KHR_mesh_quantization", "KHR_materials_emissive_strength",
-      "KHR_materials_ior", "KHR_materials_clearcoat", "EXT_texture_webp"};
+      "KHR_materials_ior",     "KHR_materials_clearcoat",
+      "KHR_materials_sheen",   "KHR_materials_anisotropy",
+      "EXT_texture_webp"};
   for (uint32_t i = 0; i < model.extensions_required_count; ++i)
     if (const auto name = view(model.extensions_required[i]);
         std::ranges::find(kRead, name) == std::end(kRead))

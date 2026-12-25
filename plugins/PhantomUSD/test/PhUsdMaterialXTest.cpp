@@ -84,6 +84,10 @@ TEST(PhUsdMaterialX, ReadsAnOpenPbrSurface) {
         float inputs:specular_ior = 1.4
         float inputs:coat_weight = 0.7
         float inputs:coat_roughness = 0.2
+        float inputs:fuzz_weight = 0.6
+        color3f inputs:fuzz_color = (1, 0.5, 0.25)
+        float inputs:fuzz_roughness = 0.4
+        float inputs:specular_roughness_anisotropy = 0.3
         color3f inputs:emission_color = (1, 0.5, 0)
         float inputs:emission_luminance = 3
         float inputs:geometry_opacity = 0.75
@@ -104,6 +108,10 @@ TEST(PhUsdMaterialX, ReadsAnOpenPbrSurface) {
   EXPECT_FLOAT_EQ(material.coatWeight, 0.7f);
   EXPECT_FLOAT_EQ(material.coatRoughness, 0.2f);
   EXPECT_FLOAT_EQ(material.coatIor, 1.6f);
+  EXPECT_FLOAT_EQ(material.fuzzWeight, 0.6f);
+  EXPECT_FLOAT_EQ(material.fuzzColor.b, 0.25f);
+  EXPECT_FLOAT_EQ(material.fuzzRoughness, 0.4f);
+  EXPECT_FLOAT_EQ(material.specularRoughnessAnisotropy, 0.3f);
   EXPECT_FLOAT_EQ(material.emissionColor.g, 0.5f);
   EXPECT_FLOAT_EQ(material.emissionLuminance, 3.0f);
 }
@@ -138,6 +146,44 @@ TEST(PhUsdMaterialX, KnowsEachSurfacesOwnDefaults) {
           .materials[0];
   EXPECT_FLOAT_EQ(preview.baseColor.b, 0.3f);
   EXPECT_FLOAT_EQ(preview.specularRoughness, 0.5f);
+}
+
+// Each says how light goes along a surface and across it in its own way, and
+// how much its fibres send.
+TEST(PhUsdMaterialX, ClothAndBrushedMetalOfEverySurface) {
+  PhUsdTestFiles files;
+  const auto check = [](const Ph3dDecodeMaterial &material, float along,
+                        float across) {
+    const float less = 1.0f - material.specularRoughnessAnisotropy;
+    const float square =
+        material.specularRoughness * material.specularRoughness;
+    EXPECT_NEAR(less, across / along, 1e-4f);
+    EXPECT_NEAR(square * std::sqrt(2.0f / (1.0f + less * less)), along, 1e-4f);
+  };
+  const auto standard = read(files, shader("Mtlx", kStandard, R"(
+        float inputs:specular_roughness = 0.4
+        float inputs:specular_anisotropy = 0.75
+        float inputs:specular_rotation = 0.25
+        float inputs:sheen = 0.5
+        color3f inputs:sheen_color = (0.2, 0.4, 0.6)
+)"))
+                            .materials[0];
+  check(standard, 0.32f, 0.08f);
+  EXPECT_FLOAT_EQ(standard.geometryTangentRotation, -90.0f);
+  EXPECT_FLOAT_EQ(standard.fuzzWeight, 0.5f);
+  EXPECT_FLOAT_EQ(standard.fuzzColor.g, 0.4f);
+  EXPECT_FLOAT_EQ(standard.fuzzRoughness, 0.3f) << "the definition's own";
+  const auto gltf = read(files, shader("Mtlx", "ND_gltf_pbr_surfaceshader", R"(
+        float inputs:roughness = 0.4
+        float inputs:anisotropy_strength = 0.5
+        color3f inputs:sheen_color = (0.8, 0.4, 0)
+        float inputs:sheen_roughness = 0.6
+)"))
+                        .materials[0];
+  check(gltf, 0.37f, 0.16f);
+  EXPECT_FLOAT_EQ(gltf.fuzzWeight, 0.8f);
+  EXPECT_FLOAT_EQ(gltf.fuzzColor.g, 0.5f);
+  EXPECT_FLOAT_EQ(gltf.fuzzRoughness, 0.6f);
 }
 
 // The engine's own packing: roughness in green, metalness in blue, and colours

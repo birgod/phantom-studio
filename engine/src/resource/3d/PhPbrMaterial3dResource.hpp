@@ -20,9 +20,9 @@ class PhTextureResource;
 // ambient occlusion is `geometryOcclusion`, in the `geometry_*` family, because
 // it describes the surface's geometry rather than its substance.
 //
-// Not implemented: base weight, coat colour and darkening, transmission,
-// subsurface, fuzz, thin film and anisotropy. Adding one is adding a parameter
-// and a lobe, not a rename.
+// Not implemented: base weight, coat colour, darkening and anisotropy,
+// transmission, subsurface and thin film. Adding one is adding a parameter and
+// a lobe, not a rename.
 class PH_API PhPbrMaterial3dResource : public PhSurfaceMaterial3dResource {
 private:
   struct Impl;
@@ -64,6 +64,15 @@ public:
   void setSpecularIor(float v);
   PhColor specularColor() const;
   void setSpecularColor(const PhColor &color);
+  // How much smoother the surface is across its tangent than along it, which
+  // draws highlights out along it: the scratches of brushed metal go across.
+  // The tangent is the texture's way to the right, turned by the rotation
+  // (degrees, towards the texture's up). OpenPBR has a `geometry_tangent`
+  // there.
+  float specularRoughnessAnisotropy() const;
+  void setSpecularRoughnessAnisotropy(float v);
+  float geometryTangentRotation() const;
+  void setGeometryTangentRotation(float degrees);
 
   // Coat layer (OpenPBR coat_*): a second smooth lobe over everything else,
   // attenuating what is below it. Car paint, lacquer, a wet surface.
@@ -73,6 +82,15 @@ public:
   void setCoatRoughness(float v);
   float coatIor() const;
   void setCoatIor(float v);
+
+  // Fuzz (OpenPBR fuzz_*): the short fibres on top of everything, seen where
+  // the surface turns away. Velvet, felt, dust.
+  float fuzzWeight() const;
+  void setFuzzWeight(float v);
+  PhColor fuzzColor() const;
+  void setFuzzColor(const PhColor &color);
+  float fuzzRoughness() const;
+  void setFuzzRoughness(float v);
 
   // Emission (OpenPBR emission_*). Luminance is relative here, on the same
   // footing as a light's intensity, until the renderer carries absolute units.

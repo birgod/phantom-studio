@@ -165,6 +165,8 @@ struct PhAreaLobe
 {
     float4 bend;  // m11, m22, m13
     float2 lean;  // cosine and sine
+    // Undoes phAreaStretchedLobe's drawing out: a symmetrical matrix's xx, xy, yy.
+    float3 stretch;
     float2 size;  // of all light, F0 * x + y
 };
 
@@ -188,15 +190,35 @@ PhAreaLobe phAreaLobe(float NdotV, float roughness)
     lobe.size = lerp(lerp(kAreaSizes[one], kAreaSizes[one + 1], part.x),
                      lerp(kAreaSizes[two], kAreaSizes[two + 1], part.x), part.y);
     lobe.bend = float4(bend.xyz * (roughness * roughness), 0.0);
+    lobe.stretch = float3(1.0, 0.0, 1.0);
     sincos(bend.w - angle, lobe.lean.y, lobe.lean.x);
+    return lobe;
+}
+
+// Of a surface that is rougher along `along` than across it (the squares of its
+// roughnesses). The lobe is wider by as much, one of the roughness between the
+// two. Off by some hundredths of the peak away from it, and by more where it is
+// seen at a slant of over 70 degrees.
+PhAreaLobe phAreaStretchedLobe(float NdotV, float2 alpha, float3 normal,
+                               float3 toEye, float3 along)
+{
+    const float middle = sqrt(alpha.x * alpha.y);
+    PhAreaLobe lobe = phAreaLobe(NdotV, sqrt(middle));
+    const float2 way = mul(phAreaFrame(normal, toEye), along).xy;
+    const float2 less = middle / alpha;
+    lobe.stretch = float3(way.x * way.x * less.x + way.y * way.y * less.y,
+                          way.x * way.y * (less.x - less.y),
+                          way.y * way.y * less.x + way.x * way.x * less.y);
     return lobe;
 }
 
 float3 phAreaBend(PhAreaLobe lobe, float3 at)
 {
-    const float x = lobe.lean.x * at.x - lobe.lean.y * at.z;
     const float z = lobe.lean.y * at.x + lobe.lean.x * at.z;
-    return float3((x - lobe.bend.z * z) / lobe.bend.x, at.y / lobe.bend.y, z);
+    const float2 spot = float2(
+        (lobe.lean.x * at.x - lobe.lean.y * at.z - lobe.bend.z * z) / lobe.bend.x,
+        at.y / lobe.bend.y);
+    return float3(dot(lobe.stretch.xy, spot), dot(lobe.stretch.yz, spot), z);
 }
 
 // Which share of the lobe the light fills.

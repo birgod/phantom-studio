@@ -129,6 +129,9 @@ cbuffer MaterialBlock : register(b0, space3)
                            // z=baseDiffuseRoughness, w=alphaCutoff (0: none)
     float4 specularColor;  // rgb=specular tint
     float4 coatParams;     // x=coatWeight, y=coatRoughness, z=coatIor
+    float4 fuzzColor;      // rgb=fuzz tint, w=fuzzWeight
+    float4 detailParams;   // x=fuzzRoughness, y=specularRoughnessAnisotropy,
+                           // zw=cosine and sine of the tangent's rotation
 };
 #endif
 
@@ -290,6 +293,17 @@ float4 main(Input input) : SV_Target
     surface.coatWeight = coatParams.x;
     surface.coatRoughness = coatParams.y;
     surface.coatIor = coatParams.z;
+    surface.fuzzWeight = fuzzColor.w;
+    surface.fuzzColor = fuzzColor.rgb;
+    surface.fuzzRoughness = detailParams.x;
+    surface.anisotropy = detailParams.y;
+    surface.tangent = float3(1.0, 0.0, 0.0);
+    if (detailParams.y > 0.0)
+    {
+        const float3x3 along = phAlongTexture(N, input.worldPos, uv);
+        surface.tangent =
+            along[0] * detailParams.z + along[1] * detailParams.w;
+    }
     surface.occlusion = occlusion;
     surface.normal = N;
     surface.emission = surfaceEmissive(uv, emissionColor.rgb, surfaceParams.w,

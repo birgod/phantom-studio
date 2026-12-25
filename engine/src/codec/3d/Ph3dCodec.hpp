@@ -11,6 +11,7 @@
 #include <reflection/PhVariant.hpp>
 
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -107,10 +108,16 @@ struct Ph3dDecodeMaterial {
   float specularWeight = 1.0f;
   float specularIor = 1.5f;
   PhColor specularColor = {1.0f, 1.0f, 1.0f, 1.0f};
+  float specularRoughnessAnisotropy = 0.0f;
+  float geometryTangentRotation = 0.0f; // degrees
 
   float coatWeight = 0.0f;
   float coatRoughness = 0.1f;
   float coatIor = 1.5f;
+
+  float fuzzWeight = 0.0f;
+  PhColor fuzzColor = {1.0f, 1.0f, 1.0f, 1.0f};
+  float fuzzRoughness = 0.5f;
 
   PhColor emissionColor = {0.0f, 0.0f, 0.0f, 1.0f};
   float emissionLuminance = 0.0f;
@@ -138,6 +145,17 @@ struct Ph3dDecodeMaterial {
 
   // What the file knows it by, see Ph3dDecodeResult.
   std::string key;
+
+  // For a format that states the roughness along the tangent and across it,
+  // each squared, rather than a roughness and an anisotropy. `along` is the
+  // greater.
+  void setRoughnessEachWay(float along, float across) {
+    if (along <= 0.0f)
+      return;
+    specularRoughnessAnisotropy = 1.0f - across / along;
+    specularRoughness =
+        std::pow((along * along + across * across) / 2.0f, 0.25f);
+  }
 };
 
 struct Ph3dDecodePrimitive {

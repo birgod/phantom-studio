@@ -159,10 +159,19 @@ translateMaterial(const ufbx_material &material, Ph3dDecodeResult &out,
   result.specularIor = mapReal(pbr.specular_ior, 1.5f);
   result.specularColor =
       mapColor(pbr.specular_color, PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+  result.specularRoughnessAnisotropy = mapReal(pbr.specular_anisotropy, 0.0f);
+  // In turns, and clockwise as MaterialX's definition of Standard Surface has
+  // it.
+  result.geometryTangentRotation =
+      mapReal(pbr.specular_rotation, 0.0f) * -360.0f;
 
   result.coatWeight = mapReal(pbr.coat_factor, 0.0f);
   result.coatRoughness = mapReal(pbr.coat_roughness, 0.1f);
   result.coatIor = mapReal(pbr.coat_ior, 1.5f);
+
+  result.fuzzWeight = mapReal(pbr.sheen_factor, 0.0f);
+  result.fuzzColor = mapColor(pbr.sheen_color, PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+  result.fuzzRoughness = mapReal(pbr.sheen_roughness, 0.3f);
 
   result.emissionColor =
       mapColor(pbr.emission_color, PhColor(0.0f, 0.0f, 0.0f, 1.0f));

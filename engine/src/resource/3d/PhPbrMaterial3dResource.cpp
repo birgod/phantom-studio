@@ -10,11 +10,13 @@
 #include "resource/texture/PhTextureResource.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <numbers>
 
 // Fragment uniform block — must match surface.frag.hlsl MaterialBlock under
-// PH_SURFACE_PBR (std140, 160 bytes). Scene lighting is a separate per-frame
+// PH_SURFACE_PBR (std140, 192 bytes). Scene lighting is a separate per-frame
 // block at slot 1; this one is per-draw.
 struct PbrMaterialBlock {
   float baseColor[4];      // rgb=colour, a=opacity
@@ -30,9 +32,12 @@ struct PbrMaterialBlock {
   float specularParams[4]; // specularWeight, specularIor, baseDiffuseRoughness
   float specularColor[4];  // rgb=specular tint
   float coatParams[4];     // coatWeight, coatRoughness, coatIor
+  float fuzzColor[4];      // rgb=fuzz tint, a=fuzzWeight
+  float detailParams[4];   // fuzzRoughness, specularRoughnessAnisotropy,
+                           // cosine and sine of geometryTangentRotation
 };
-static_assert(sizeof(PbrMaterialBlock) == 160,
-              "PbrMaterialBlock must be 160 bytes");
+static_assert(sizeof(PbrMaterialBlock) == 192,
+              "PbrMaterialBlock must be 192 bytes");
 
 // What a draw reads, written by the setters on the engine's thread. ⚠️ A
 // setter that writes here calls publish(), or the change is never drawn.
@@ -47,10 +52,16 @@ struct PbrMaterialParams {
   float specularWeight = 1.0f;
   float specularIor = 1.5f;
   PhColor specularColor = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
+  float specularRoughnessAnisotropy = 0.0f;
+  float geometryTangentRotation = 0.0f;
 
   float coatWeight = 0.0f;
   float coatRoughness = 0.1f;
   float coatIor = 1.5f;
+
+  float fuzzWeight = 0.0f;
+  PhColor fuzzColor = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
+  float fuzzRoughness = 0.5f;
 
   PhColor emissionColor = PhColor(0.0f, 0.0f, 0.0f, 1.0f);
   float emissionLuminance = 0.0f;
@@ -221,6 +232,60 @@ void PhPbrMaterial3dResource::setCoatIor(float v) {
   notifyPropertyChanged("coatIor");
 }
 
+float PhPbrMaterial3dResource::specularRoughnessAnisotropy() const {
+  return _impl->specularRoughnessAnisotropy;
+}
+void PhPbrMaterial3dResource::setSpecularRoughnessAnisotropy(float v) {
+  v = std::clamp(v, 0.0f, 1.0f);
+  if (_impl->specularRoughnessAnisotropy == v)
+    return;
+  _impl->specularRoughnessAnisotropy = v;
+  _impl->publish();
+  notifyPropertyChanged("specularRoughnessAnisotropy");
+}
+
+float PhPbrMaterial3dResource::geometryTangentRotation() const {
+  return _impl->geometryTangentRotation;
+}
+void PhPbrMaterial3dResource::setGeometryTangentRotation(float v) {
+  if (_impl->geometryTangentRotation == v)
+    return;
+  _impl->geometryTangentRotation = v;
+  _impl->publish();
+  notifyPropertyChanged("geometryTangentRotation");
+}
+
+float PhPbrMaterial3dResource::fuzzWeight() const { return _impl->fuzzWeight; }
+void PhPbrMaterial3dResource::setFuzzWeight(float v) {
+  v = std::clamp(v, 0.0f, 1.0f);
+  if (_impl->fuzzWeight == v)
+    return;
+  _impl->fuzzWeight = v;
+  _impl->publish();
+  notifyPropertyChanged("fuzzWeight");
+}
+
+PhColor PhPbrMaterial3dResource::fuzzColor() const { return _impl->fuzzColor; }
+void PhPbrMaterial3dResource::setFuzzColor(const PhColor &v) {
+  if (_impl->fuzzColor == v)
+    return;
+  _impl->fuzzColor = v;
+  _impl->publish();
+  notifyPropertyChanged("fuzzColor");
+}
+
+float PhPbrMaterial3dResource::fuzzRoughness() const {
+  return _impl->fuzzRoughness;
+}
+void PhPbrMaterial3dResource::setFuzzRoughness(float v) {
+  v = std::clamp(v, 0.0f, 1.0f);
+  if (_impl->fuzzRoughness == v)
+    return;
+  _impl->fuzzRoughness = v;
+  _impl->publish();
+  notifyPropertyChanged("fuzzRoughness");
+}
+
 PhVector2f PhPbrMaterial3dResource::uvScale() const { return _impl->uvScale; }
 void PhPbrMaterial3dResource::setUvScale(const PhVector2f &s) {
   if (_impl->uvScale == s)
@@ -368,6 +433,18 @@ void PhPbrMaterial3dResource::bindParameters(
   mb.coatParams[1] = p->coatRoughness;
   mb.coatParams[2] = p->coatIor;
 
+  mb.fuzzColor[0] = p->fuzzColor.r;
+  mb.fuzzColor[1] = p->fuzzColor.g;
+  mb.fuzzColor[2] = p->fuzzColor.b;
+  mb.fuzzColor[3] = p->fuzzWeight;
+
+  const float turn =
+      p->geometryTangentRotation * std::numbers::pi_v<float> / 180.0f;
+  mb.detailParams[0] = p->fuzzRoughness;
+  mb.detailParams[1] = p->specularRoughnessAnisotropy;
+  mb.detailParams[2] = std::cos(turn);
+  mb.detailParams[3] = std::sin(turn);
+
   PhByteArray mbData(reinterpret_cast<const uint8_t *>(&mb), sizeof(mb));
   cb.pushFragmentUniformData(0, mbData);
 }
@@ -486,12 +563,47 @@ PH_REGISTRATION {
                 &PhPbrMaterial3dResource::setSpecularIor)
       .property("specularColor", &PhPbrMaterial3dResource::specularColor,
                 &PhPbrMaterial3dResource::setSpecularColor)
+      .property("specularRoughnessAnisotropy",
+                &PhPbrMaterial3dResource::specularRoughnessAnisotropy,
+                &PhPbrMaterial3dResource::setSpecularRoughnessAnisotropy)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 1.0)
+      .meta(PhMeta::Step, 0.01)
+      .meta(PhMeta::Description,
+            "Draws highlights and reflections out along the surface's tangent, "
+            "as on brushed metal, hair and satin: the higher, the longer and "
+            "the thinner. The coat stays as it is.")
+      .property("geometryTangentRotation",
+                &PhPbrMaterial3dResource::geometryTangentRotation,
+                &PhPbrMaterial3dResource::setGeometryTangentRotation)
+      .meta(PhMeta::Unit, "deg")
+      .meta(PhMeta::Description,
+            "Which way they are drawn out: at 0 the way the texture's picture "
+            "goes to the right, at 90 the way it goes up.")
       .property("coatWeight", &PhPbrMaterial3dResource::coatWeight,
                 &PhPbrMaterial3dResource::setCoatWeight)
       .property("coatRoughness", &PhPbrMaterial3dResource::coatRoughness,
                 &PhPbrMaterial3dResource::setCoatRoughness)
       .property("coatIor", &PhPbrMaterial3dResource::coatIor,
                 &PhPbrMaterial3dResource::setCoatIor)
+      .property("fuzzWeight", &PhPbrMaterial3dResource::fuzzWeight,
+                &PhPbrMaterial3dResource::setFuzzWeight)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 1.0)
+      .meta(PhMeta::Step, 0.01)
+      .meta(PhMeta::Description,
+            "How much of the surface short fibres cover, as on velvet and "
+            "felt, or dust. They catch the light where it turns away.")
+      .property("fuzzColor", &PhPbrMaterial3dResource::fuzzColor,
+                &PhPbrMaterial3dResource::setFuzzColor)
+      .property("fuzzRoughness", &PhPbrMaterial3dResource::fuzzRoughness,
+                &PhPbrMaterial3dResource::setFuzzRoughness)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 1.0)
+      .meta(PhMeta::Step, 0.01)
+      .meta(PhMeta::Description,
+            "How far in from the edges the fibres are seen: low for the thin "
+            "rim of satin, high for felt.")
       .property("uvScale", &PhPbrMaterial3dResource::uvScale,
                 &PhPbrMaterial3dResource::setUvScale)
       .property("emissionColor", &PhPbrMaterial3dResource::emissionColor,

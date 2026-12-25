@@ -247,6 +247,11 @@ PhUsdSurface PhUsdMaterials::make(const UsdShadeMaterial &material,
   made.coatWeight = shaded.coatWeight;
   made.coatRoughness = shaded.coatRoughness;
   made.coatIor = shaded.coatIor;
+  made.fuzzWeight = shaded.fuzzWeight;
+  made.fuzzColor = shaded.fuzzColor;
+  made.fuzzRoughness = shaded.fuzzRoughness;
+  made.specularRoughnessAnisotropy = shaded.anisotropy;
+  made.geometryTangentRotation = shaded.tangentRotation;
   made.doubleSided = shaded.thin;
 
   if (shaded.luminance > 0.0f) {

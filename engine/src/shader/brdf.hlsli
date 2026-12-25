@@ -27,6 +27,36 @@ float phVisibilitySmithGGXCorrelated(float NdotV, float NdotL, float alpha)
     return 0.5 / max(lambdaV + lambdaL, 1e-7);
 }
 
+// The squares of the roughnesses along a surface's tangent and across it, as
+// OpenPBR has them: at 0 both are the roughness's, at 1 there is none across.
+// Scratches go across: they are what makes it rough along the tangent.
+float2 phStretchedAlpha(float roughness, float anisotropy)
+{
+    const float across = 1.0 - saturate(anisotropy);
+    const float along =
+        roughness * roughness * sqrt(2.0 / (1.0 + across * across));
+    // As smooth as pbr_surface.hlsli lets any be.
+    return clamp(float2(along, along * across), 0.0009, 1.0);
+}
+
+// GGX with a roughness each way; x along the tangent, y across it, z along the
+// normal.
+float phDistributionGGXStretched(float3 H, float2 alpha)
+{
+    const float area = alpha.x * alpha.y;
+    const float3 v = float3(alpha.y * H.x, alpha.x * H.y, area * H.z);
+    const float share = area / max(dot(v, v), 1e-20);
+    return area * share * share / PH_PI;
+}
+
+// phVisibilitySmithGGXCorrelated's.
+float phVisibilitySmithGGXStretched(float3 V, float3 L, float2 alpha)
+{
+    const float lambdaV = L.z * length(float3(alpha * V.xy, V.z));
+    const float lambdaL = V.z * length(float3(alpha * L.xy, L.z));
+    return 0.5 / max(lambdaV + lambdaL, 1e-7);
+}
+
 float3 phFresnelSchlick(float cosTheta, float3 F0)
 {
     float f = pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);

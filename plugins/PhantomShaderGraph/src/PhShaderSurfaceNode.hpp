@@ -57,6 +57,14 @@ public:
   void setCoatRoughness(float v) { change(_coatRoughness, v, "coatRoughness"); }
   float coatIor() const { return _coatIor; }
   void setCoatIor(float v) { change(_coatIor, v, "coatIor"); }
+  float anisotropy() const { return _anisotropy; }
+  void setAnisotropy(float v) { change(_anisotropy, v, "anisotropy"); }
+  float fuzzWeight() const { return _fuzzWeight; }
+  void setFuzzWeight(float v) { change(_fuzzWeight, v, "fuzzWeight"); }
+  const PhColor &fuzzColor() const { return _fuzzColor; }
+  void setFuzzColor(const PhColor &v) { change(_fuzzColor, v, "fuzzColor"); }
+  float fuzzRoughness() const { return _fuzzRoughness; }
+  void setFuzzRoughness(float v) { change(_fuzzRoughness, v, "fuzzRoughness"); }
   const PhVector3f &offset() const { return _offset; }
   void setOffset(const PhVector3f &v) { change(_offset, v, "offset"); }
   float maxOffset() const override { return _maxOffset; }
@@ -78,6 +86,10 @@ private:
   float _coatWeight = 0.0f;
   float _coatRoughness = 0.0f;
   float _coatIor = 1.6f;
+  float _anisotropy = 0.0f;
+  float _fuzzWeight = 0.0f;
+  PhColor _fuzzColor = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
+  float _fuzzRoughness = 0.5f;
   PhVector3f _offset = PhVector3f::Zero();
   float _maxOffset = 1.0f;
 };

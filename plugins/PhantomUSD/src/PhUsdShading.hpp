@@ -81,6 +81,12 @@ struct PhUsdShaded {
   float coatWeight = 0.0f;
   float coatRoughness = 0.0f;
   float coatIor = 1.5f;
+  float fuzzWeight = 0.0f;
+  PhColor fuzzColor{1.0f, 1.0f, 1.0f, 1.0f};
+  float fuzzRoughness = 0.5f;
+  // As OpenPBR has it, and the way it goes in degrees from the texture's right.
+  float anisotropy = 0.0f;
+  float tangentRotation = 0.0f;
 
   // Nodes there was no way to read, by name, for which something else stands.
   std::vector<std::string> unread;

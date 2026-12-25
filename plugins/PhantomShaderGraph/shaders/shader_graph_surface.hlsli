@@ -266,34 +266,10 @@ float3 phGraphNormalMap(PhGraphPoint at, float2 uv, float3 sampled,
     return phLeantNormal(at.normal, at.drawn, uv, lean);
 }
 
-// Along the surface, normalized and at right angles: x the way the texture's
-// picture goes to the right, y the way it goes up, z the way it faces. A normal
-// map's lean is told in these.
+// phAlongTexture's.
 float3x3 phGraphAlongTexture(PhGraphPoint at)
 {
-    const float3 x = ddx(at.drawn);
-    const float3 y = ddy(at.drawn);
-    const float2 uvX = ddx(at.uv);
-    const float2 uvY = ddy(at.uv);
-    // Seen from behind, or mirrored, the picture goes the other way round.
-    const bool turned = uvX.x * uvY.y - uvX.y * uvY.x < 0.0;
-    const float3 normal = at.normal;
-    float3 right = x * uvY.y - y * uvX.y;
-    if (turned)
-        right = -right;
-    right -= normal * dot(normal, right);
-    // Any way there is where the texture is the same all over.
-    right = phGraphNormalize(
-        right, phGraphNormalize(cross(abs(normal.y) < 0.9
-                                          ? float3(0.0, 1.0, 0.0)
-                                          : float3(1.0, 0.0, 0.0),
-                                      normal),
-                                float3(1.0, 0.0, 0.0)));
-    float3 up = x * uvY.x - y * uvX.x;
-    if (turned)
-        up = -up;
-    const float3 across = cross(normal, right);
-    return float3x3(right, dot(across, up) < 0.0 ? -across : across, normal);
+    return phAlongTexture(at.normal, at.drawn, at.uv);
 }
 
 // The way the surface would face were it so many metres higher at each pixel

@@ -24,6 +24,11 @@ PhShaderSurfaceNode::PhShaderSurfaceNode() {
   addInput("coatWeight", "float");
   addInput("coatRoughness", "float");
   addInput("coatIor", "float");
+  addInput("anisotropy", "float");
+  addInput("tangent", "float3");
+  addInput("fuzzWeight", "float");
+  addInput("fuzzColor", "float3");
+  addInput("fuzzRoughness", "float");
   addInput("offset", "float3");
   addInput("lighting", "float3");
 }
@@ -93,6 +98,15 @@ void PhShaderSurfaceNode::write(PhShaderWriter &out) const {
   field("coatWeight", number("coatWeight"));
   field("coatRoughness", number("coatRoughness"));
   field("coatIor", out.input("coatIor", 1));
+  field("fuzzWeight", number("fuzzWeight"));
+  field("fuzzColor", std::format("max({}, 0.0)", out.input("fuzzColor", 3)));
+  field("fuzzRoughness", number("fuzzRoughness"));
+  field("anisotropy", number("anisotropy"));
+  // The way of the texture is only asked for where it is seen.
+  const bool stretched = out.wired("anisotropy") || _anisotropy > 0.0f;
+  field("tangent", !stretched             ? "float3(1.0, 0.0, 0.0)"
+                   : out.wired("tangent") ? out.input("tangent", 3)
+                                          : "phGraphAlongTexture(at)[0]");
   field("occlusion", number("occlusion"));
   field("normal", normal);
   field("emission", emission);
@@ -176,8 +190,27 @@ PH_REGISTRATION {
       .meta(PhMeta::Min, 1.0)
       .meta(PhMeta::Max, 3.0)
       .meta(PhMeta::Description,
-            "The coat's index of refraction: the higher, the more it mirrors.")
-      .property("offset", &PhShaderSurfaceNode::offset,
+            "The coat's index of refraction: the higher, the more it mirrors.");
+  part(type.property("anisotropy", &PhShaderSurfaceNode::anisotropy,
+                     &PhShaderSurfaceNode::setAnisotropy))
+      .meta(PhMeta::Description,
+            "Draws highlights and reflections out along the tangent, as on "
+            "brushed metal, hair and satin. With no tangent wired in that is "
+            "the way the texture's picture goes to the right (the Tangent "
+            "node); a Rotate About Axis turns it about the normal.");
+  part(type.property("fuzzWeight", &PhShaderSurfaceNode::fuzzWeight,
+                     &PhShaderSurfaceNode::setFuzzWeight))
+      .meta(PhMeta::Description,
+            "How much of the surface short fibres cover, as on velvet and "
+            "felt, or dust. They catch the light where it turns away.");
+  type.property("fuzzColor", &PhShaderSurfaceNode::fuzzColor,
+                &PhShaderSurfaceNode::setFuzzColor);
+  part(type.property("fuzzRoughness", &PhShaderSurfaceNode::fuzzRoughness,
+                     &PhShaderSurfaceNode::setFuzzRoughness))
+      .meta(PhMeta::Description,
+            "How far in from the edges the fibres are seen: low for the thin "
+            "rim of satin, high for felt.");
+  type.property("offset", &PhShaderSurfaceNode::offset,
                 &PhShaderSurfaceNode::setOffset)
       .meta(PhMeta::Description,
             "How far each vertex of the mesh moves, in metres along the axes "
