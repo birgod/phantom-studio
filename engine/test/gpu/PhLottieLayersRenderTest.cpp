@@ -1,6 +1,7 @@
 #include <PhEngine.hpp>
 #include <command/node/PhConvertToShapesCommand.hpp>
 #include <core/PhColor.hpp>
+#include <font/PhFontSystem.hpp>
 #include <gpu/PhGpuCommandBuffer.hpp>
 #include <gpu/PhGpuDevice.hpp>
 #include <gpu/PhGpuServer.hpp>
@@ -73,9 +74,10 @@ protected:
       GTEST_SKIP() << "engine init failed (no display/GPU)";
   }
 
-  // `most`: of the numbers of a picture, how many may be quite others.
+  // `most`: of the numbers of a picture, how many may be quite others. `notes`:
+  // how much is said of what is another then.
   void expectSame(const std::string &layers, const std::string &more = {},
-                  int most = 24) {
+                  int most = 24, size_t notes = 0) {
     SCOPED_TRACE(layers);
     const auto file =
         std::filesystem::temp_directory_path() / "PhLottieLayersRender.json";
@@ -128,7 +130,7 @@ protected:
 
     PhConvertToShapesCommand convert(on);
     ASSERT_EQ(convert.whyNot(), "");
-    EXPECT_TRUE(convert.notes().empty()) << convert.notes().front();
+    EXPECT_EQ(convert.notes().size(), notes);
     convert.execute();
     const auto expectNear = [&](const Picture &is, const Picture &was,
                                 double at) {
@@ -189,6 +191,37 @@ TEST_F(PhLottieLayersRender, WhatMovesALayerAndWhatIsInIt) {
                         layer(kMiddle, box(5, 5, 30, 30) + "," + fill("0,1,0"));
   expectSame(inner + "," + outer);
   expectSame(inner + "," + other + "," + outer);
+}
+
+// In a font this computer has.
+TEST_F(PhLottieLayersRender, Texts) {
+  const auto font = PhFontSystem::find("", "Arial", "Regular");
+  if (!font || font->family != "Arial")
+    GTEST_SKIP() << "no Arial on this computer";
+  const std::string fonts =
+      R"("fonts":{"list":[{"fName":"F","fFamily":"Arial","fStyle":"Regular"}]},)";
+  const auto text = [](const std::string &by, const std::string &said,
+                       const std::string &more = {}) {
+    return R"({"ty":5,"ip":0,"op":60,"st":0,"ks":{)" + by +
+           R"(},"t":{"d":{"k":[{"t":0,"s":{"f":"F","fc":[0.6,0,0.2],)" + said +
+           "}}" + more + "]}}}";
+  };
+  expectSame(text(kTurning, R"("s":24,"j":0,"t":"Text")"), fonts, 100);
+  expectSame(
+      text(kTurning + R"(,"a":{"k":[10,-5]},"s":)" + keys("100,100", "50,150"),
+           R"("s":18.6,"j":2,"lh":20,"t":"One\rThree")"),
+      fonts, 100);
+  expectSame(
+      text(R"("p":)" + keys("80,20", "95,60") + R"(,"o":)" + keys("100", "30"),
+           R"("s":15,"j":1,"lh":18,"t":"One\rThree")"),
+      fonts, 100);
+  expectSame(text(kTurning, R"("s":12,"j":0,"lh":14,"t":"In a box that is )"
+                            R"(narrow","ps":[-25,-20],"sz":[50,60])"),
+             fonts, 100, 1);
+  expectSame(text(kTurning, R"("s":30,"j":2,"t":"A")",
+                  R"(,{"t":20,"s":{"f":"F","fc":[0,0,1],"s":24,"j":2,)"
+                  R"("t":"BC"}})"),
+             fonts, 100);
 }
 
 TEST_F(PhLottieLayersRender, WhatFades) {

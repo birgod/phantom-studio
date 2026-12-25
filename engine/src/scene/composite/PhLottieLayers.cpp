@@ -2,11 +2,20 @@
 
 #include "animation/PhAnimationValueAdapter.hpp"
 #include "animation/PhLottieValue.hpp"
+#include "asset/PhOnlineAssetFiles.hpp"
+#include "core/PhBase64.hpp"
+#include "core/PhCodePoints.hpp"
 #include "core/PhGradient.hpp"
+#include "core/PhString.hpp"
 #include "core/PhVectorDocument.hpp"
+#include "font/PhFontFace.hpp"
+#include "font/PhFontSystem.hpp"
 #include "math/PhTween.hpp"
+#include "os/PhFile.hpp"
 #include "reflection/PhReflection.hpp"
 #include "render/PhVectorShape2d.hpp"
+#include "resource/font/PhFileFontResource.hpp"
+#include "resource/font/PhSystemFontResource.hpp"
 #include "scene/composite/PhLayer.hpp"
 #include "scene/composite/components/PhBlurLayerComponent.hpp"
 #include "scene/composite/components/PhGroupLayerComponent.hpp"
@@ -14,10 +23,13 @@
 #include "scene/composite/components/PhShapeLayerComponent.hpp"
 #include "scene/composite/components/PhShapeModifierLayerComponents.hpp"
 #include "scene/composite/components/PhShapePartLayerComponents.hpp"
+#include "scene/composite/components/PhTextAnimatorLayerComponent.hpp"
+#include "scene/composite/components/PhTextLayerComponent.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <deque>
+#include <format>
 #include <functional>
 #include <limits>
 #include <memory>
@@ -555,6 +567,86 @@ Numbers stopsOf(const Numbers &from, size_t count) {
   return made;
 }
 
+// ── Letters ──────────────────────────────────────────────────────────────────
+
+// As a text of the file is written: its lines end as they do there.
+std::u32string lettersOf(const std::string &text, bool areCapitals) {
+  std::u32string letters;
+  char32_t before = 0;
+  for (char32_t letter : phCodePoints(text)) {
+    const bool isSecond = letter == U'\n' && before == U'\r';
+    before = letter;
+    if (letter == U'\r' || letter == U'\x03')
+      letter = U'\n';
+    if (letter == U'\t')
+      letter = U' ';
+    if (isSecond || (letter < 0x20 && letter != U'\n'))
+      continue;
+    letters += areCapitals ? phUpperCase(letter) : letter;
+  }
+  while (letters.ends_with(U'\n'))
+    letters.pop_back();
+  return letters;
+}
+
+// How many of it the font has not. `which` gets them, each once.
+size_t missingIn(const PhFontFace &face, const std::u32string &letters,
+                 std::set<char32_t> *which = nullptr) {
+  size_t count = 0;
+  for (const char32_t letter : letters)
+    if (letter != U'\n' && !phIsSpace(letter) && !face.hasGlyph(letter)) {
+      ++count;
+      if (which)
+        which->insert(letter);
+    }
+  return count;
+}
+
+// With a new line wherever one becomes wider than that: at a space, or else
+// within the word. For a font size of 1. `known` has how wide the letters are
+// that are not as in the font.
+std::u32string wrapped(const std::u32string &letters, const PhFontFace &face,
+                       const std::map<char32_t, double> &known, double width,
+                       double spacing) {
+  std::u32string all, line;
+  double pen = 0.0;
+  const auto wide = [&](char32_t before, char32_t letter) {
+    if (const auto at = known.find(letter); at != known.end())
+      return at->second + (before ? spacing : 0.0);
+    return face.glyphMetrics(letter).advance +
+           (before ? face.kerning(before, letter) + spacing : 0.0);
+  };
+  const auto put = [&](char32_t letter) {
+    pen += wide(line.empty() ? 0 : line.back(), letter);
+    line += letter;
+  };
+  for (const char32_t letter : letters) {
+    if (letter == U'\n') {
+      all += line + U'\n';
+      line.clear();
+      pen = 0.0;
+      continue;
+    }
+    // Spaces go past the edge.
+    if (!line.empty() && !phIsSpace(letter) &&
+        pen + wide(line.back(), letter) > width + 1e-4) {
+      size_t space = line.size();
+      while (space > 0 && !phIsSpace(line[space - 1]))
+        --space;
+      const std::u32string rest = line.substr(space > 0 ? space : line.size());
+      if (space > 0)
+        line.resize(space - 1);
+      all += line + U'\n';
+      line.clear();
+      pen = 0.0;
+      for (const char32_t each : rest)
+        put(each);
+    }
+    put(letter);
+  }
+  return all + line;
+}
+
 // ── The layers ───────────────────────────────────────────────────────────────
 
 class Maker {
@@ -595,7 +687,7 @@ public:
     if (_made.isTooMuch)
       return failed();
     tidyAll(around);
-    if (!hasShape(around))
+    if (!hasPicture(around))
       return std::move(_made);
     show(0.0);
     fitAll(around);
@@ -1297,12 +1389,10 @@ private:
     case 0:
     case 1:
     case 4:
+    case 5:
       return true;
     case 2:
       note("Pictures are left out.");
-      return false;
-    case 5:
-      note("Texts are left out.");
       return false;
     case 6:
       note("Sounds are left out.");
@@ -1360,6 +1450,8 @@ private:
       shapes(from["shapes"], {}, within, clock, 0);
     } else if (kind == 1) {
       solid(from, within);
+    } else if (kind == 5) {
+      texts(from, within, clock);
     } else {
       precomposed(from, within, clock, depth);
     }
@@ -1412,6 +1504,439 @@ private:
     _inside.push_back(asset);
     composition((*asset)["layers"], own, within, depth + 1);
     _inside.pop_back();
+  }
+
+  // ── Texts ──────────────────────────────────────────────────────────────
+
+  struct Font {
+    std::shared_ptr<PhFontResource> resource;
+    std::shared_ptr<const PhFontFace> face;
+    std::string name; // for a person
+    int weight = 400;
+  };
+
+  static Font opened(std::shared_ptr<PhFontResource> resource,
+                     std::string name) {
+    resource->load();
+    auto face = resource->face();
+    if (!face->isReady())
+      return {};
+    return {std::move(resource), std::move(face), std::move(name)};
+  }
+  Font installed(const PhFontFaceInfo &info) {
+    const std::string name =
+        info.style.empty() ? info.family : info.family + " " + info.style;
+    const auto [at, isNew] = _installed.try_emplace(name);
+    if (isNew) {
+      auto resource = std::make_shared<PhSystemFontResource>();
+      resource->setFamily(info.family);
+      resource->setStyle(info.style);
+      at->second = opened(std::move(resource), name);
+      at->second.weight = info.weight;
+    }
+    return at->second;
+  }
+  // One that came with the file: in it, or beside it.
+  Font broughtAlong(const PhArchive &listed, const std::string &name) const {
+    const std::string source = listed.value("fPath", "");
+    std::string file;
+    if (constexpr std::string_view kBytes = ";base64,";
+        source.starts_with("data:")) {
+      const size_t at = source.find(kBytes);
+      const auto bytes = at == std::string::npos
+                             ? std::nullopt
+                             : phBase64Decode(std::string_view(source).substr(
+                                   at + kBytes.size()));
+      if (!bytes || bytes->size() < 4)
+        return {};
+      const std::string folder = std::format("cache://fonts/{:016x}",
+                                             std::hash<std::string>()(*bytes));
+      file = folder + "/" + phAssetFileName(name) +
+             (bytes->starts_with("OTTO") ? ".otf" : ".ttf");
+      if (PhFile::size(file) != bytes->size() || !PhFile::isFile(file)) {
+        PhFile::makePath(folder);
+        PhFile out(file);
+        if (!out.open(PhFile::WriteOnly | PhFile::Truncate) ||
+            !out.write(*bytes))
+          return {};
+      }
+    } else if (!source.empty() && !_how.folder.empty() &&
+               source.find(':') == std::string::npos && source.front() != '/' &&
+               source.front() != '\\' && phStaysInside(source)) {
+      file = _how.folder + "/" + source;
+    }
+    if (file.empty() || !PhFile::isFile(file))
+      return {};
+    auto resource = std::make_shared<PhFileFontResource>();
+    resource->setSourcePath(file);
+    return opened(std::move(resource), name);
+  }
+
+  // Of the name the file has for it, or another that has the letters.
+  Font fontFor(const std::string &name, const std::u32string &letters) {
+    const auto [at, isNew] = _fonts.try_emplace(name);
+    if (isNew) {
+      const PhArchive none;
+      const PhArchive *listed = &none;
+      for (const PhArchive &each : _file["fonts"]["list"].elements())
+        if (each.value("fName", "") == name)
+          listed = &each;
+      const std::string family = listed->value("fFamily", "");
+      std::string style = listed->value("fStyle", "");
+      if (std::ranges::none_of(style, PhString::isAsciiAlnum))
+        style.clear(); // "?", where it was not known
+      at->second = broughtAlong(*listed, name);
+      if (!at->second.face)
+        if (const auto found = PhFontSystem::find(name, family, style)) {
+          at->second = installed(*found);
+          if (at->second.face && !isSame(found->postScriptName, name) &&
+              !isSame(found->family, family.empty() ? name : family))
+            note(std::format("The font {} is not on this computer: {} is in "
+                             "its place.",
+                             family.empty() ? name : family, at->second.name));
+        }
+    }
+    const Font &own = at->second;
+    std::set<char32_t> missing;
+    size_t least = own.face ? missingIn(*own.face, letters, &missing) : 1;
+    if (!own.face || least == 0)
+      return own;
+    Font best = own;
+    constexpr size_t kMostTried = 8;
+    for (std::set<char32_t> tried; least > 0 && tried.size() < kMostTried;) {
+      const auto next = std::ranges::find_if(
+          missing, [&](char32_t each) { return !tried.contains(each); });
+      if (next == missing.end())
+        break;
+      tried.insert(*next);
+      const auto [spare, isNew] = _spares.try_emplace({*next, own.weight});
+      if (isNew)
+        if (const auto found = PhFontSystem::findFor(*next, own.weight))
+          spare->second = installed(*found);
+      const Font &other = spare->second;
+      if (!other.face)
+        continue;
+      std::set<char32_t> still;
+      if (const size_t count = missingIn(*other.face, letters, &still);
+          count < least) {
+        least = count;
+        best = other;
+        missing = std::move(still);
+      }
+    }
+    if (best.resource != own.resource)
+      note(std::format("{} has not all the letters: {} is in its place.",
+                       own.name, best.name));
+    else
+      note(std::format("{} has not all the letters.", own.name));
+    return best;
+  }
+  static bool isSame(const std::string &a, const std::string &b) {
+    const auto plain = [](const std::string &name) {
+      std::string made;
+      for (const char c : name)
+        if (c != ' ' && c != '-' && c != '_')
+          made += PhString::toAsciiLower(c);
+      return made;
+    };
+    return plain(a) == plain(b);
+  }
+
+  // One layer for each thing it says, there as long as it does.
+  void texts(const PhArchive &from, const Place &within, const Clock &clock) {
+    const PhArchive &text = from["t"];
+    const PhArchive document = openOr(text["d"]);
+    struct Said {
+      double at = -std::numeric_limits<double>::infinity();
+      const PhArchive *what = nullptr;
+      std::string text;
+    };
+    std::vector<Said> all;
+    const auto say = [&](double at, const PhArchive &what) {
+      if (!what.isObject())
+        return;
+      std::string words = what.value("t", "");
+      if (const auto given = _how.values.find(text["d"].value("sid", ""));
+          given != _how.values.end() && given->second.isString())
+        words = PhArchive::fromVariant(given->second).asString();
+      if (all.empty())
+        at = -std::numeric_limits<double>::infinity();
+      else if (*all.back().what == what)
+        return;
+      all.push_back({at, &what, std::move(words)});
+    };
+    const PhArchive &keys = document["k"];
+    if (keys.isArray())
+      for (const PhArchive &key : keys.elements())
+        say(key["t"].asDouble(), key["s"]);
+    else
+      say(0.0, keys.has("s") && keys["s"].isObject() ? keys["s"] : keys);
+    if (document["x"].isString())
+      note("What an expression does is left out.");
+    if (text["p"]["m"].isNumber())
+      note("A text along a path is straight.");
+
+    const std::string name = nameOf(from, "Text");
+    for (size_t i = 0; i < all.size() && spend(); ++i)
+      textLayer(*all[i].what, all[i].text, text,
+                all.size() > 1 ? std::format("{} {}", name, i + 1) : name,
+                within, clock, all[i].at,
+                i + 1 < all.size() ? all[i + 1].at
+                                   : std::numeric_limits<double>::infinity());
+  }
+
+  void textLayer(const PhArchive &said, const std::string &words,
+                 const PhArchive &whole, const std::string &name,
+                 const Place &within, const Clock &clock, double from,
+                 double to) {
+    const double size = said["s"].asDouble();
+    const int64_t capitals = said["ca"].asInt();
+    std::u32string letters = lettersOf(words, capitals == 1 || capitals == 2);
+    if (!(size > 0.0) || !(size < 1e5) ||
+        std::ranges::all_of(letters, phIsSpace))
+      return;
+    const Font font = fontFor(said.value("f", ""), letters);
+    if (!font.face) {
+      note("Texts are left out: there is no font for them.");
+      return;
+    }
+    if (capitals == 2)
+      note("Small capitals are as large as the others.");
+    PhLayer *made = layer(*within.in, name);
+    during(*made, clock, from, to);
+    if (const auto times = _times.find(made);
+        times != _times.end() && times->second.empty()) {
+      forget(*made);
+      within.in->takeChild(made);
+      return;
+    }
+
+    const double tracking = said["tr"].asDouble() * 1e-3;
+    const auto two = [&](const char *key) {
+      return std::pair{said[key][size_t{0}].asDouble(),
+                       said[key][size_t{1}].asDouble()};
+    };
+    const auto [boxWidth, boxHeight] = two("sz");
+    const auto [boxX, boxY] = two("ps");
+    if (boxWidth > 0.0) {
+      const size_t before = std::ranges::count(letters, U'\n');
+      letters = wrapped(letters, *font.face, widthsOf(said.value("f", "")),
+                        boxWidth / size, tracking);
+      if (std::ranges::count(letters, U'\n') > std::ptrdiff_t(before))
+        note("The lines of a text in a box end where they do now, whatever is "
+             "written there then.");
+    }
+    const int64_t side = said["j"].asInt();
+    const float along = side == 1 ? 1.0f : side == 2 ? 0.5f : 0.0f;
+    const PhFontMetrics &metrics = font.face->metrics();
+    // Its size is a whole number, and the layer makes up for the rest.
+    const int pixels = std::max(static_cast<int>(std::lround(size)), 1);
+    const double larger = size / pixels;
+
+    add<PhRendererLayerComponent>(*made);
+    auto *text = add<PhTextLayerComponent>(*made);
+    text->setAlign(side == 1   ? PhTextAlign::Right
+                   : side == 2 ? PhTextAlign::Center
+                               : PhTextAlign::Left);
+    if (const double height = said["lh"].asDouble();
+        height > 0.0 && metrics.lineHeight > 0.0f)
+      text->setLineSpacing(
+          static_cast<float>(height / (metrics.lineHeight * size)));
+    text->setLetterSpacing(static_cast<float>(tracking));
+    text->setText(phFromCodePoints(letters));
+    text->setFontSize(pixels);
+    text->setFont(PhRef<PhFontResource>(font.resource));
+    text->setColor(textColor(said));
+
+    // By its first line, which stays where it is however many there are.
+    made->setPivot({along, 1.0f});
+    made->setScale({static_cast<float>(larger), static_cast<float>(larger)});
+    double base = boxY - said["ls"].asDouble();
+    if (boxHeight > 0.0)
+      base += std::min(ascentOf(said.value("f", ""), metrics.ascent) * size,
+                       boxHeight);
+    made->setPosition(
+        within.from +
+        PhVector2f(static_cast<float>(boxX + boxWidth * along),
+                   static_cast<float>(metrics.ascent * size - base)));
+
+    const double capital = font.face->glyphMetrics(U'H').bearingY;
+    for (const PhArchive &animator : whole["a"].elements())
+      moveLetters(*made, animator, whole["m"], letters, larger,
+                  (capital > 0.0 ? capital : metrics.ascent) * size, clock);
+  }
+
+  // Of the letters of a font as the file has them: so its lines end where they
+  // did, whatever is in the place of it here.
+  const std::map<char32_t, double> &widthsOf(const std::string &name) {
+    const auto [at, isNew] = _widths.try_emplace(name);
+    auto &widths = at->second;
+    if (!isNew)
+      return widths;
+    for (const PhArchive &font : _file["fonts"]["list"].elements())
+      if (font.value("fName", "") == name)
+        for (const PhArchive &each : _file["chars"].elements())
+          if (each["fFamily"] == font["fFamily"] &&
+              each["style"] == font["fStyle"] && each["w"].isNumber())
+            if (const auto letter = phCodePoints(each.value("ch", ""));
+                letter.size() == 1)
+              widths.try_emplace(letter[0], each["w"].asDouble() * 0.01);
+    return widths;
+  }
+  // Of the first line in a box, for a font size of 1.
+  double ascentOf(const std::string &name, double otherwise) const {
+    for (const PhArchive &each : _file["fonts"]["list"].elements())
+      if (const double ascent = each["ascent"].asDouble();
+          ascent > 0.0 && each.value("fName", "") == name)
+        return ascent * 0.01;
+    return otherwise;
+  }
+  PhColor textColor(const PhArchive &said) {
+    const bool hasLine = said["sc"].size() >= 3 && said["sw"].asDouble() > 0.0;
+    if (hasLine)
+      note("The outlines of texts are left out.");
+    const PhArchive &color =
+        said["fc"].size() >= 3 || !hasLine ? said["fc"] : said["sc"];
+    const auto part = [&](size_t i) {
+      return static_cast<float>(std::clamp(color[i].asDouble(), 0.0, 1.0));
+    };
+    return tinted({part(0), part(1), part(2), 1.0f});
+  }
+
+  // One of the things that move, fade or colour a part of its letters. `larger`
+  // is how much larger they are than on their layer, and `capital` how high.
+  void moveLetters(PhLayer &on, const PhArchive &from,
+                   const PhArchive &grouping, const std::u32string &letters,
+                   double larger, double capital, const Clock &clock) {
+    using Animator = PhTextAnimatorLayerComponent;
+    using Falloff = Animator::Falloff;
+    using Unit = Animator::Unit;
+    const PhArchive &range = from["s"], &style = from["a"];
+    if (range["t"].asInt() == 1) {
+      note("What an expression does is left out.");
+      return;
+    }
+    const auto number = [&](const PhArchive &of, const char *key,
+                            double otherwise = 0.0) {
+      return value(of[key], 1, otherwise);
+    };
+    const auto isSet = [&](const PhArchive &of, const char *key,
+                           double otherwise = 0.0) {
+      if (!of.has(key))
+        return false;
+      const Value *at = value(of[key], 1, otherwise);
+      return at->moves() || at->at(0.0, 0) != otherwise;
+    };
+    auto *made = add<Animator>(on);
+    constexpr Unit kUnits[]{Unit::Characters, Unit::Letters, Unit::Words,
+                            Unit::Lines};
+    const auto kind =
+        static_cast<size_t>(std::clamp<int64_t>(range["b"].asInt(1), 1, 4) - 1);
+    made->setUnit(kUnits[kind]);
+    made->setSelection(Animator::Selection::Range);
+    if (range["rn"].asInt() != 0 || range["rn"].asBool()) {
+      made->setOrder(Animator::Order::Random);
+      note("Letters in a random order come in another one.");
+    }
+    constexpr Falloff kFalloffs[]{Falloff::Square,   Falloff::RampUp,
+                                  Falloff::RampDown, Falloff::Triangle,
+                                  Falloff::Round,    Falloff::Smooth};
+    const auto shape = static_cast<size_t>(
+        std::clamp<int64_t>(range["sh"].asInt(1), 1, 6) - 1);
+    made->setFalloff(kFalloffs[shape]);
+    if (shape == 0)
+      drive(*made, "smoothness",
+            {of(number(range, "sm", 100.0), &clock, 0, 0.01)});
+    else if (isSet(range, "xe") || isSet(range, "ne"))
+      note("What moves the letters of a text does so evenly.");
+
+    // By the part of the text, or by how many of them.
+    const bool isCounted = range["r"].asInt(1) == 2;
+    const double count =
+        isCounted ? std::max(countOf(letters, kind), 1) : 100.0;
+    drive(*made, "start", {of(number(range, "s"), &clock, 0, 1.0 / count)});
+    drive(*made, "end",
+          {of(number(range, "e", count), &clock, 0, 1.0 / count)});
+    drive(*made, "offset", {of(number(range, "o"), &clock, 0, 1.0 / count)});
+    drive(*made, "amount", {of(number(range, "a", 100.0), &clock, 0, 0.01)});
+
+    if (style.has("p")) {
+      const Value *place = value(style["p"], 2);
+      drive(*made, "position",
+            {of(place, &clock, 0, 1.0 / larger),
+             of(place, &clock, 1, -1.0 / larger)},
+            kPixels);
+    }
+    if (style.has("r"))
+      drive(*made, "rotation", {of(number(style, "r"), &clock, 0, -1.0)},
+            kPixels);
+    if (style.has("s")) {
+      const Value *scale = value(style["s"], 2, 100.0);
+      drive(*made, "scale",
+            {of(scale, &clock, 0, 0.01), of(scale, &clock, 1, 0.01)});
+    }
+    if (style.has("r") || style.has("s")) {
+      // Each about the middle of its foot, if the file says nothing else.
+      const Value *align = value(grouping["a"], 2),
+                  *anchor = value(style["a"], 2);
+      made->setAnchor(
+          {0.5f, static_cast<float>(-(align->at(0.0, 1) * 0.01 * capital +
+                                      anchor->at(0.0, 1)) /
+                                    capital)});
+      const int64_t group = grouping["g"].asInt(1);
+      if ((kind == 2 && group != 2) || (kind == 3 && group != 3) ||
+          (kind < 2 && group != 1) || align->at(0.0, 0) != 0.0 ||
+          anchor->at(0.0, 0) != 0.0 || anchor->moves() || align->moves())
+        note("The letters of a text turn and grow about other places.");
+    }
+    if (style.has("t"))
+      drive(*made, "letterSpacing",
+            {of(number(style, "t"), &clock, 0, 1.0 / larger)}, kPixels);
+    // There are no lines to be faded apart from what they are around.
+    const bool isFaded = style.has("o"), isFillFaded = style.has("fo");
+    if (isFaded && isFillFaded) {
+      const Value *all = number(style, "o", 100.0),
+                  *fill = number(style, "fo", 100.0);
+      drive(*made, "opacity",
+            {by(
+                [all, fill, &clock](double seconds) {
+                  const double frame = clock.frameAt(seconds);
+                  return all->at(frame, 0) * fill->at(frame, 0) * 1e-4;
+                },
+                all->moves() || fill->moves())});
+    } else if (isFaded || isFillFaded) {
+      drive(*made, "opacity",
+            {of(number(style, isFaded ? "o" : "fo", 100.0), &clock, 0, 0.01)});
+    }
+    if (style.has("fc")) {
+      made->setRecolors(true);
+      const Value *color = value(style["fc"], 3);
+      drive(*made, "color",
+            {of(color, &clock, 0, tintOf(0)), of(color, &clock, 1, tintOf(1)),
+             of(color, &clock, 2, tintOf(2)), still(1.0)});
+    }
+    for (const char *key :
+         {"fh", "fs", "fb", "sw", "ls", "sk", "rx", "ry", "bl"})
+      if (isSet(style, key))
+        note("Letters are moved, turned, scaled, faded and coloured. What else "
+             "the file does to them is left out.");
+  }
+  // Characters, those that are no spaces, words or lines.
+  static int countOf(const std::u32string &letters, size_t kind) {
+    int count = 0;
+    bool begins = true;
+    for (const char32_t letter : letters) {
+      if (letter == U'\n') {
+        begins = true;
+        continue;
+      }
+      const bool isSpace = phIsSpace(letter);
+      if (kind == 0 || (kind == 1 && !isSpace) ||
+          (kind >= 2 && begins && (kind == 3 || !isSpace)))
+        ++count;
+      begins = kind == 2 && isSpace;
+    }
+    return count;
   }
 
   // When a layer is there, in frames.
@@ -2449,10 +2974,14 @@ private:
         each = one;
     }
   }
-  static bool hasShape(const PhLayer &layer) {
+  static bool isPicture(const PhLayer &layer) {
     return layer.getComponent<PhShapeLayerComponent>() ||
+           layer.getComponent<PhTextLayerComponent>();
+  }
+  static bool hasPicture(const PhLayer &layer) {
+    return isPicture(layer) ||
            std::ranges::any_of(layer.children(), [](const PhLayer *each) {
-             return hasShape(*each);
+             return hasPicture(*each);
            });
   }
   void forget(PhLayer &layer) {
@@ -2488,6 +3017,18 @@ private:
     if (isOuterStill) {
       shift(inner, outer.position());
       carry(outer, inner, {"opacity"});
+    } else if (inner.getComponent<PhTextLayerComponent>()) {
+      // It keeps the place it grows from as it is written.
+      if (hasAny(outer, {"rotation", "scale"}))
+        return nullptr;
+      const PhVector2f by = PhVectorTransforms::moved(
+          placing({0.0f, 0.0f}, {0.0f, 0.0f}, outer.rotation(), outer.scale()),
+          inner.position());
+      inner.setPosition(outer.position());
+      inner.setRotation(outer.rotation());
+      inner.setScale(inner.scale().cwiseProduct(outer.scale()));
+      carry(outer, inner, {"position", "opacity"});
+      shift(inner, by);
     } else if (isInnerStill) {
       const PhVector2f by = inner.position();
       const bool isShape = inner.getComponent<PhShapeLayerComponent>();
@@ -2557,7 +3098,7 @@ private:
   void fitAll(PhLayer &around) {
     for (PhLayer *each : around.children()) {
       fitAll(*each);
-      if (each->getComponent<PhShapeLayerComponent>())
+      if (isPicture(*each))
         continue;
       std::optional<Box> all;
       for (const PhLayer *inner : each->children()) {
@@ -2577,9 +3118,7 @@ private:
     for (PhLayer *each : around.children()) {
       asOne(*each);
       if (!each->isDrawnAsOne() && fades(*each) &&
-          (paintsOf(*each) > 1 ||
-           !(each->getComponent<PhShapeLayerComponent>() ||
-             isFadedBelow(*each))))
+          (paintsOf(*each) > 1 || !(isPicture(*each) || isFadedBelow(*each))))
         group(*each);
     }
   }
@@ -2590,7 +3129,7 @@ private:
   // there is but one shape in it, that is faded in its place.
   bool isFadedBelow(PhLayer &layer) {
     PhLayer *one = &layer;
-    while (!one->getComponent<PhShapeLayerComponent>()) {
+    while (!isPicture(*one)) {
       if (one->childCount() != 1)
         return false;
       one = one->getChild(0);
@@ -2610,6 +3149,7 @@ private:
       count += (shape->fill() != Fill::None) + (shape->lineWidth() > 0.0f) +
                layer.getComponents<PhShapePartLayerComponent>().size() +
                layer.getComponents<PhShapeRepeaterLayerComponent>().size();
+    count += layer.getComponent<PhTextLayerComponent>() ? 1 : 0;
     if (!layer.getComponent<PhShapeMergeLayerComponent>())
       for (const PhLayer *each : layer.children())
         count += std::max<size_t>(paintsOf(*each), 1);
@@ -2731,6 +3271,14 @@ private:
           box.most.x() > page.most.x() + 0.5f ||
           box.most.y() > page.most.y() + 0.5f)
         return true;
+    } else if (layer.getComponent<PhTextLayerComponent>()) {
+      const Box box = moved(m, rectOf(layer));
+      if (layer.getComponent<PhTextAnimatorLayerComponent>() ||
+          box.least.x() < page.least.x() - 0.5f ||
+          box.least.y() < page.least.y() - 0.5f ||
+          box.most.x() > page.most.x() + 0.5f ||
+          box.most.y() > page.most.y() + 0.5f)
+        return true;
     } else if (layer.getComponent<PhBlurLayerComponent>()) {
       return true;
     }
@@ -2832,6 +3380,10 @@ private:
   std::deque<Clock> _clocks;
   const Clock *_now = nullptr; // of what is being made
 
+  std::map<std::string, Font> _fonts;     // by what the file calls them
+  std::map<std::string, Font> _installed; // by family and style
+  std::map<std::pair<char32_t, int>, Font> _spares; // for a letter, so heavy
+  std::map<std::string, std::map<char32_t, double>> _widths;
   std::vector<const PhArchive *> _inside; // compositions around this one
   std::vector<Track> _tracks;
   std::map<const PhObject *, size_t> _trackOf;

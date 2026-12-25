@@ -1,7 +1,11 @@
 #include "command/node/PhConvertToShapesCommand.hpp"
 
+#include "PhEngine.hpp"
+#include "asset/PhAssetServer.hpp"
+#include "asset/PhFontAssets.hpp"
 #include "core/PhLog.hpp"
 #include "reflection/PhReflection.hpp"
+#include "resource/font/PhFontResource.hpp"
 #include "resource/vector/PhLottieResource.hpp"
 #include "resource/vector/PhSvgResource.hpp"
 #include "scene/composite/PhLayer.hpp"
@@ -11,6 +15,7 @@
 #include "scene/composite/components/PhLottieLayerComponent.hpp"
 #include "scene/composite/components/PhRendererLayerComponent.hpp"
 #include "scene/composite/components/PhSvgLayerComponent.hpp"
+#include "scene/composite/components/PhTextLayerComponent.hpp"
 #include "scene/composite/components/PhTimelineLayerComponent.hpp"
 
 #include <algorithm>
@@ -36,6 +41,16 @@ timelineFor(PhTimeline timeline, const PhLottieLayerComponent &lottie,
   made->setSpeed(lottie.playbackRate());
   made->setTime(at);
   return made;
+}
+
+// Gives the texts fonts of the project, which are there when it is opened
+// again. Without a project they keep those they have.
+void keepFonts(const PhLayer &layer, PhAssetServer &assets) {
+  if (auto *text = layer.getComponent<PhTextLayerComponent>())
+    if (auto font = phFontAssetOf(assets, text->font().shared()))
+      text->setFont(PhRef<PhFontResource>(std::move(font)));
+  for (const PhLayer *each : layer.children())
+    keepFonts(*each, assets);
 }
 
 // The moment of the whole animation it is at.
@@ -94,6 +109,7 @@ PhConvertToShapesCommand::sourceOf(const PhLayer &layer) {
             lottie->values().getAs<std::map<std::string, PhVariant>>())
       how.values = *values;
     how.at = momentOf(*lottie, *file);
+    how.folder = file->folder();
     source.made = PhLottieLayers::make(file->json(), how);
     if (!lottie->marker().empty() && !source.made.layers.empty())
       source.made.notes.push_back(
@@ -106,7 +122,7 @@ PhConvertToShapesCommand::sourceOf(const PhLayer &layer) {
     source.whyNot = "It would be more than " +
                     std::to_string(PhShapeLayers::kMostLayers) + " layers.";
   else if (source.made.layers.empty())
-    source.whyNot = "It has no shapes.";
+    source.whyNot = "It has no shapes or texts.";
   return source;
 }
 
@@ -124,6 +140,11 @@ PhConvertToShapesCommand::PhConvertToShapesCommand(PhSceneNode *node)
   PhLottieLayers::Made &made = source.made;
   const auto *renderer = layer->getComponent<PhRendererLayerComponent>();
   _notes = std::move(made.notes);
+  auto &engine = PhEngine::instance();
+  if (auto *assets = engine.findSubsystem<PhAssetServer>();
+      assets && engine.project())
+    for (const auto &each : made.layers)
+      keepFonts(*each, *assets);
 
   // What it is as a whole is so as one picture.
   const auto *own = layer->getComponent<PhGroupLayerComponent>();
@@ -223,6 +244,6 @@ PH_REGISTRATION {
       .constructor<PhSceneNode *>()
       .params({"node"})
       .typeMeta(PhMeta::Description,
-                "Makes the SVG or the Lottie animation on a layer Shape layers "
-                "under it, to be edited and animated one by one.");
+                "Makes the SVG or the Lottie animation on a layer Shape and "
+                "Text layers under it, to be edited and animated one by one.");
 }

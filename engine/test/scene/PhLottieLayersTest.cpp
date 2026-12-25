@@ -1,5 +1,10 @@
 #include <animation/PhTimeline.hpp>
 #include <command/node/PhConvertToShapesCommand.hpp>
+#include <core/PhBase64.hpp>
+#include <font/PhFontFace.hpp>
+#include <font/PhFontSystem.hpp>
+#include <resource/font/PhFileFontResource.hpp>
+#include <resource/font/PhSystemFontResource.hpp>
 #include <resource/vector/PhLottieResource.hpp>
 #include <scene/composite/PhLayer.hpp>
 #include <scene/composite/PhLottieLayers.hpp>
@@ -10,13 +15,18 @@
 #include <scene/composite/components/PhShapeLayerComponent.hpp>
 #include <scene/composite/components/PhShapeModifierLayerComponents.hpp>
 #include <scene/composite/components/PhShapePartLayerComponents.hpp>
+#include <scene/composite/components/PhTextAnimatorLayerComponent.hpp>
+#include <scene/composite/components/PhTextLayerComponent.hpp>
 #include <scene/composite/components/PhTimelineLayerComponent.hpp>
 
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <memory>
 #include <string>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -73,7 +83,273 @@ size_t keysOf(const PhLottieLayers::Made &made, const PhObject &object,
   return track ? track->channels().front().keyCount() : 0;
 }
 
+// The first font there is, by the name "F" in the files. `more` as in fileOf.
+std::string textFileOf(const std::string &layers, const std::string &more = {},
+                       const std::string &font = {}) {
+  const auto found = PhFontSystem::find("", "Arial", "Regular");
+  const std::string listed = !font.empty()
+                                 ? font
+                                 : R"("fFamily":")" + found->family +
+                                       R"(","fStyle":")" + found->style + "\"";
+  return fileOf(layers,
+                R"("fonts":{"list":[{"fName":"F",)" + listed + "}]}," + more);
+}
+// `document`: its "k". `more`: a comma and what else the text has.
+std::string textOf(const std::string &by, const std::string &document,
+                   const std::string &more = {}) {
+  return R"({"ty":5,"nm":"Title","ip":0,"op":20,"st":0,"ks":{)" + by +
+         R"(},"t":{"d":{"k":)" + document + "}" + more + "}}";
+}
+std::string saying(const std::string &text, const std::string &more = {}) {
+  return R"({"f":"F","s":20,"fc":[1,0,0],"j":0,"t":")" + text + "\"" + more +
+         "}";
+}
+std::string always(const std::string &text, const std::string &more = {}) {
+  return R"([{"t":0,"s":)" + saying(text, more) + "}]";
+}
+
+class PhLottieTexts : public ::testing::Test {
+protected:
+  void SetUp() override {
+    if (!PhFontSystem::find("", "Arial", "Regular"))
+      GTEST_SKIP() << "no fonts on this computer";
+  }
+};
+
 } // namespace
+
+TEST_F(PhLottieTexts, ATextIsATextWhereItsFirstLineIs) {
+  const auto all = made(textFileOf(
+      textOf(kMiddle, always("One\\rTwo\\r", R"(,"tr":100,"lh":30,"ls":5)"))));
+  EXPECT_TRUE(all.notes.empty());
+  ASSERT_EQ(all.layers.size(), 1u);
+  const PhLayer &layer = *all.layers[0];
+  EXPECT_EQ(layer.name(), "Title");
+  EXPECT_EQ(layer.childCount(), 0u);
+  EXPECT_TRUE(layer.getComponent<PhRendererLayerComponent>());
+  auto *text = layer.getComponent<PhTextLayerComponent>();
+  ASSERT_TRUE(text);
+  EXPECT_EQ(text->text(), "One\nTwo");
+  EXPECT_EQ(text->fontSize(), 20);
+  EXPECT_EQ(text->color(), PhColor(1.0f, 0.0f, 0.0f, 1.0f));
+  EXPECT_FLOAT_EQ(text->letterSpacing(), 0.1f);
+  EXPECT_TRUE(dynamic_cast<PhSystemFontResource *>(text->font().get()));
+  const PhFontMetrics metrics = text->font()->face()->metrics();
+  EXPECT_NEAR(text->lineSpacing() * metrics.lineHeight * 20.0f, 30.0f, 1e-3f);
+  // Its corner is over where it is written by as much as letters are high, and
+  // is what it keeps as it gets longer.
+  EXPECT_EQ(layer.pivot(), PhVector2f(0.0f, 1.0f));
+  EXPECT_NEAR(layer.position().x(), 0.0f, 1e-3f);
+  EXPECT_NEAR(layer.position().y(), metrics.ascent * 20.0f + 5.0f, 1e-3f);
+  const PhVector2f before = layer.position();
+  text->setText("One\nTwo\nThree");
+  EXPECT_EQ(layer.position(), before);
+  EXPECT_EQ(layer.pivot(), PhVector2f(0.0f, 1.0f));
+}
+
+TEST_F(PhLottieTexts, SidesSizesAndCapitals) {
+  using Align = PhTextAlign;
+  for (const auto &[side, align, pivot] : {std::tuple{"1", Align::Right, 1.0f},
+                                           {"2", Align::Center, 0.5f},
+                                           {"0", Align::Left, 0.0f},
+                                           {"3", Align::Left, 0.0f}}) {
+    std::string said = always("Wide");
+    said.replace(said.find(R"("j":0)"), 5, std::string(R"("j":)") + side);
+    const auto all = made(textFileOf(textOf(kMiddle, said)));
+    ASSERT_EQ(all.layers.size(), 1u);
+    EXPECT_EQ(all.layers[0]->getComponent<PhTextLayerComponent>()->align(),
+              align);
+    EXPECT_FLOAT_EQ(all.layers[0]->pivot().x(), pivot);
+    EXPECT_NEAR(all.layers[0]->position().x(), 0.0f, 1e-3f);
+  }
+  // A size between two whole ones, on a layer that is scaled itself.
+  std::string said = always("ab \u00e9", R"(,"ca":1)");
+  said.replace(said.find(R"("s":20)"), 6, R"("s":10.4)");
+  const auto all = made(textFileOf(
+      textOf(kMiddle + R"(,"s":{"k":[200,200]},"r":{"k":90})", said)));
+  ASSERT_EQ(all.layers.size(), 1u);
+  const PhLayer &layer = *all.layers[0];
+  auto *text = layer.getComponent<PhTextLayerComponent>();
+  ASSERT_TRUE(text) << "one layer";
+  EXPECT_EQ(text->text(), "AB \u00c9");
+  EXPECT_EQ(text->fontSize(), 10);
+  EXPECT_NEAR(layer.scale().x(), 2.08f, 1e-4f);
+  EXPECT_NEAR(layer.rotation(), -90.0f, 1e-3f);
+  EXPECT_NEAR(layer.position().x(),
+              text->font()->face()->metrics().ascent * 20.8f, 1e-3f);
+  EXPECT_NEAR(layer.position().y(), 0.0f, 1e-3f);
+}
+
+TEST_F(PhLottieTexts, ABoxBreaksItsLines) {
+  const auto linesIn = [](const std::string &text, int width,
+                          const std::string &chars = {}) {
+    const auto all = made(textFileOf(
+        textOf(kMiddle, always(text, R"(,"ps":[-40,-30],"sz":[)" +
+                                         std::to_string(width) + ",60]")),
+        chars));
+    return all.layers.empty()
+               ? std::string()
+               : all.layers[0]->getComponent<PhTextLayerComponent>()->text();
+  };
+  EXPECT_EQ(linesIn("aaaa bbbb cccc", 500), "aaaa bbbb cccc");
+  EXPECT_EQ(linesIn("aaaa bbbb cccc", 70), "aaaa\nbbbb\ncccc");
+  EXPECT_EQ(linesIn("a\\rbbbb cccc", 70), "a\nbbbb\ncccc");
+  const std::string broken = linesIn("aaaaaaaaaaaaaaaa", 70);
+  EXPECT_NE(broken.find('\n'), std::string::npos);
+  EXPECT_EQ(std::ranges::count(broken, 'a'), 16);
+  // Nothing fits, and there is one on each line.
+  EXPECT_EQ(linesIn("abc", 1), "a\nb\nc");
+  // As wide as the file says its own letters are.
+  const auto found = PhFontSystem::find("", "Arial", "Regular");
+  const std::string own =
+      R"("fFamily":")" + found->family + R"(","style":")" + found->style + "\"";
+  const auto narrow = [&](const char *letter) {
+    return std::string(R"({"ch":")") + letter + R"(","w":5,)" + own + "}";
+  };
+  EXPECT_EQ(linesIn("aaaa bbbb", 70,
+                    R"("chars":[)" + narrow("a") + "," + narrow("b") + "],"),
+            "aaaa bbbb");
+}
+
+TEST_F(PhLottieTexts, EachThingItSaysHasItsTime) {
+  const std::string said = R"([{"t":0,"s":)" + saying("One") +
+                           R"(},{"t":5,"s":)" + saying("One") +
+                           R"(},{"t":10,"s":)" + saying("Two") +
+                           R"(},{"t":15,"s":)" + saying(" ") + "}]";
+  const auto all = made(textFileOf(textOf(kMiddle, said)));
+  ASSERT_EQ(all.layers.size(), 1u);
+  const PhLayer &title = *all.layers[0];
+  ASSERT_EQ(title.childCount(), 2u) << "the same again is the same";
+  EXPECT_TRUE(title.getChild(0)->isActive());
+  EXPECT_FALSE(title.getChild(1)->isActive());
+  std::vector<std::pair<double, double>> times;
+  for (const PhTimelineTrack &track : all.timeline.tracks())
+    if (track.kind == Track::Activation)
+      for (const PhTimelineClip &clip : track.clips)
+        times.emplace_back(clip.start, clip.start + clip.duration);
+  std::ranges::sort(times);
+  ASSERT_EQ(times.size(), 2u);
+  EXPECT_NEAR(times[0].second, 1.0, 1e-3);
+  EXPECT_NEAR(times[1].first, 1.0, 1e-9);
+  EXPECT_NEAR(times[1].second, 1.5, 1e-3);
+}
+
+TEST_F(PhLottieTexts, AnOpenTextSaysWhatItIsGiven) {
+  std::string layer = textOf(kMiddle, always("Own"));
+  layer.replace(layer.find(R"("d":{)"), 5, R"("d":{"sid":"title",)");
+  const std::string slots =
+      R"("slots":{"title":{"p":{"k":)" + always("Slot") + "}}},";
+  const auto textIn = [](const PhLottieLayers::Made &all) {
+    return all.layers.empty()
+               ? std::string()
+               : all.layers[0]->getComponent<PhTextLayerComponent>()->text();
+  };
+  EXPECT_EQ(textIn(made(textFileOf(layer))), "Own");
+  EXPECT_EQ(textIn(made(textFileOf(layer, slots))), "Slot");
+  PhLottieLayers::How how;
+  how.values["title"] = std::string("Given");
+  EXPECT_EQ(textIn(made(textFileOf(layer, slots), how)), "Given");
+}
+
+TEST_F(PhLottieTexts, WhatMovesLettersIsATextAnimator) {
+  const std::string moved =
+      R"(,"a":[{"s":{"t":0,"b":2,"sh":1,"r":1,"s":{"a":1,"k":[{"t":0,"s":[0]},)"
+      R"({"t":10,"s":[100]}]},"e":{"k":100},"sm":{"k":0}},"a":{"o":{"k":0},)"
+      R"("p":{"k":[4,10]},"r":{"k":30},"s":{"k":[50,50]},"t":{"k":3},)"
+      R"("fc":{"k":[0,0,1]}}},)"
+      R"({"s":{"b":3,"sh":2,"r":2,"s":{"k":1},"e":{"k":2}},"a":{"o":{"k":50}}}])";
+  const auto all = made(textFileOf(textOf(kMiddle, always("ab cd ef"), moved)));
+  EXPECT_TRUE(all.notes.empty()) << all.notes.front();
+  ASSERT_EQ(all.layers.size(), 1u);
+  using Animator = PhTextAnimatorLayerComponent;
+  const auto animators = all.layers[0]->getComponents<Animator>();
+  ASSERT_EQ(animators.size(), 2u);
+  const Animator &first = *animators[0], &second = *animators[1];
+  EXPECT_EQ(first.selection(), Animator::Selection::Range);
+  EXPECT_EQ(first.unit(), Animator::Unit::Letters);
+  EXPECT_FLOAT_EQ(first.smoothness(), 0.0f);
+  EXPECT_FLOAT_EQ(first.opacity(), 0.0f);
+  EXPECT_EQ(first.position(), PhVector2f(4.0f, -10.0f));
+  EXPECT_FLOAT_EQ(first.rotation(), -30.0f);
+  EXPECT_EQ(first.scale(), PhVector2f(0.5f, 0.5f));
+  EXPECT_EQ(first.anchor(), PhVector2f(0.5f, 0.0f));
+  EXPECT_FLOAT_EQ(first.letterSpacing(), 3.0f);
+  EXPECT_TRUE(first.recolors());
+  EXPECT_EQ(first.color(), PhColor(0.0f, 0.0f, 1.0f, 1.0f));
+  const auto *start = trackOf(all.timeline, first, "start");
+  ASSERT_TRUE(start);
+  EXPECT_NEAR(start->channels()[0].keys().back().value, 1.0, 1e-9);
+  EXPECT_NEAR(start->channels()[0].keys().back().time, 1.0, 1e-9);
+  // The second of three words.
+  EXPECT_EQ(second.unit(), Animator::Unit::Words);
+  EXPECT_EQ(second.falloff(), Animator::Falloff::RampUp);
+  EXPECT_NEAR(second.start(), 1.0f / 3.0f, 1e-5f);
+  EXPECT_NEAR(second.end(), 2.0f / 3.0f, 1e-5f);
+}
+
+TEST_F(PhLottieTexts, FontsComeWithTheFileOrAreTheNearest) {
+  const auto fontOf = [](const PhLottieLayers::Made &all) {
+    return all.layers.empty() ? std::shared_ptr<PhFontResource>()
+                              : all.layers[0]
+                                    ->getComponent<PhTextLayerComponent>()
+                                    ->font()
+                                    .shared();
+  };
+  const std::string layer = textOf(kMiddle, always("Abc"));
+  const auto other = made(
+      textFileOf(layer, {}, R"("fFamily":"No Such Font","fStyle":"Regular")"));
+  ASSERT_TRUE(fontOf(other));
+  EXPECT_TRUE(fontOf(other)->isFaceReady());
+  ASSERT_EQ(other.notes.size(), 1u);
+  EXPECT_NE(other.notes[0].find("No Such Font"), std::string::npos);
+
+  // In it, or beside it.
+  const auto found = PhFontSystem::find("", "Arial", "Regular");
+  std::ifstream in(found->file, std::ios::binary);
+  const std::string bytes{std::istreambuf_iterator<char>(in), {}};
+  if (found->index != 0 || bytes.empty())
+    GTEST_SKIP() << "no font in a file of its own";
+  const auto within =
+      made(textFileOf(layer, {},
+                      R"("fFamily":"Mine","fPath":"data:font/ttf;base64,)" +
+                          phBase64Encode(bytes) + "\""));
+  EXPECT_TRUE(within.notes.empty());
+  const auto mine =
+      std::dynamic_pointer_cast<PhFileFontResource>(fontOf(within));
+  ASSERT_TRUE(mine);
+  EXPECT_TRUE(mine->isFaceReady());
+
+  const auto folder =
+      std::filesystem::temp_directory_path() / "PhLottieLayersTestFonts";
+  std::filesystem::create_directories(folder / "font");
+  std::ofstream(folder / "font" / "Mine.ttf", std::ios::binary) << bytes;
+  PhLottieLayers::How how;
+  how.folder = folder.string();
+  const auto at = [&](const std::string &path) {
+    return std::dynamic_pointer_cast<PhFileFontResource>(fontOf(made(
+        textFileOf(layer, {}, R"("fFamily":"Mine","fPath":")" + path + "\""),
+        how)));
+  };
+  EXPECT_TRUE(at("font/Mine.ttf"));
+  EXPECT_FALSE(at("font/Other.ttf"));
+  how.folder = (folder / "font").string();
+  EXPECT_FALSE(at("../font/Mine.ttf")) << "not outside of its folder";
+  std::filesystem::remove_all(folder);
+}
+
+TEST_F(PhLottieTexts, WhatATextCannotHaveIsSaid) {
+  const auto all = made(textFileOf(textOf(
+      kMiddle, always("Abc", R"(,"sc":[0,0,1],"sw":2,"ca":2)"),
+      R"(,"p":{"m":0},"a":[{"s":{"t":1},"a":{}},{"s":{},"a":{"sk":{"k":9}}}])")));
+  ASSERT_EQ(all.layers.size(), 1u);
+  EXPECT_EQ(all.notes.size(), 5u);
+  // Nor is anything made of what is no text.
+  for (const char *document :
+       {"[]", "{}", "3", R"([{"t":0}])", R"([{"t":0,"s":{"t":"a","s":-3}}])",
+        R"([{"t":0,"s":{"t":"a","s":1e30}}])", R"([{"t":0,"s":{"s":10}}])"})
+    EXPECT_TRUE(made(textFileOf(textOf(kMiddle, document))).layers.empty())
+        << document;
+}
 
 TEST(PhLottieLayers, ALayerIsALayerWithTheKeysOfTheFile) {
   const auto all = made(fileOf(
@@ -222,7 +498,7 @@ TEST(PhLottieLayers, MattesMasksAndCompositionsHaveTheirTime) {
 
 TEST(PhLottieLayers, SaysWhatIsLeftOutAndRefusesWhatIsNone) {
   const auto all = made(fileOf(
-      R"({"ty":5,"nm":"T","ip":0,"op":20,"ks":{}},)" +
+      R"({"ty":2,"nm":"T","ip":0,"op":20,"ks":{}},)" +
       layerOf("A", kMiddle, kBox + "," + kRed + R"(,{"ty":"mm","mm":1})")));
   EXPECT_EQ(all.layers.size(), 1u);
   EXPECT_EQ(all.notes.size(), 2u);

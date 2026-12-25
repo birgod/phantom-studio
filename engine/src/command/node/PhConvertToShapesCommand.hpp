@@ -15,12 +15,13 @@ class PhLayer;
 class PhSceneNode;
 
 // Makes the SVG or the Lottie animation on a layer (PhSvgLayerComponent,
-// PhLottieLayerComponent) layers under it, one for each of its shapes, to be
-// edited and animated as any other (PhShapeLayers, PhLottieLayers). They look
-// as it does at the size it has, and what moves does so by a Timeline the layer
-// gets. The layer stays with all else on it, and what is under it already stays
-// over them. The file is not touched, and what becomes of it is nothing to
-// them.
+// PhLottieLayerComponent) layers under it, one for each of its shapes and
+// texts, to be edited and animated as any other (PhShapeLayers,
+// PhLottieLayers). They look as it does at the size it has, and what moves does
+// so by a Timeline the layer gets. The layer stays with all else on it, and
+// what is under it already stays over them. The file is not touched, and what
+// becomes of it is nothing to them. Fonts its texts are in become assets of the
+// project (phFontAssetOf) as the command is made, and stay when it is undone.
 class PH_API PhConvertToShapesCommand : public PhCommand {
 public:
   explicit PhConvertToShapesCommand(PhSceneNode *node);

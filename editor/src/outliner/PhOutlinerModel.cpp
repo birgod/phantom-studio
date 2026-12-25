@@ -1079,7 +1079,8 @@ void PhOutlinerModel::convertToShapes(const QModelIndex &index) {
   if (!canConvertToShapes(index))
     return;
   auto *item = itemFromIndex(index);
-  runSceneTask(
+  // Waited for: it may make assets, which are otherwise changed here.
+  runSceneTaskSync(
       sceneIdForItem(item),
       [cs = _cs, id = item->objectId.toStdString()](PhScene &scene) {
         auto *node = findSceneNodeById<PhSceneNode>(scene, id);
@@ -1090,8 +1091,7 @@ void PhOutlinerModel::convertToShapes(const QModelIndex &index) {
           cs->execute(std::move(convert));
         else if (convert->whyNot().empty())
           convert->execute();
-      },
-      true);
+      });
   refresh();
 }
 
