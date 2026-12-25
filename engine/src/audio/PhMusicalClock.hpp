@@ -1,5 +1,6 @@
 #pragma once
 
+#include "audio/PhMusicalScale.hpp"
 #include "audio/dsp/PhAudioEvents.hpp"
 #include "reflection/PhApi.hpp"
 
@@ -57,6 +58,11 @@ public:
   int beatsPerBar() const;
   int beatUnit() const; // 4 is a quarter note, 8 an eighth
   void setTimeSignature(int beatsPerBar, int beatUnit);
+  // What it is in, for whatever plays on its notes: `root` is 0 for C to 11 for
+  // B. Chromatic is in none.
+  int root() const;
+  PhMusicalScale scale() const;
+  void setKey(int root, PhMusicalScale scale);
 
   // What is heard now.
   double position() const;

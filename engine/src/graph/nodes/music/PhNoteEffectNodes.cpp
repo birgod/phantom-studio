@@ -10,7 +10,6 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
-#include <initializer_list>
 
 namespace {
 
@@ -134,10 +133,10 @@ public:
 };
 
 // The nearest key of the scale, the lower of two as near.
-int onScale(int number, uint16_t scale, int root) {
+int onScale(int number, uint16_t keys) {
   for (int off = 0; off < 12; ++off)
     for (const int at : {number - off, number + off})
-      if (scale & (1u << (((at - root) % 12 + 12) % 12)))
+      if (keys & (1u << ((at % 12 + 12) % 12)))
         return at;
   return number;
 }
@@ -164,11 +163,11 @@ public:
     if (!out)
       return;
     const auto semitones = static_cast<int>(phParameter(block, 0));
-    const uint16_t scale = phMusicalScaleKeys(
-        static_cast<PhMusicalScale>(static_cast<int>(phParameter(block, 1))));
-    const auto root = static_cast<int>(phParameter(block, 2));
+    const uint16_t keys = phMusicalKeys(
+        static_cast<PhMusicalScale>(static_cast<int>(phParameter(block, 1))),
+        static_cast<int>(phParameter(block, 2)), block.transport.keys);
     const auto made = [&](int number) {
-      return onScale(number + semitones, scale, root);
+      return onScale(number + semitones, keys);
     };
     for (PhAudioEvent event : block.eventsIn()) {
       const auto end = _on.begin() + static_cast<std::ptrdiff_t>(_count);
@@ -204,38 +203,6 @@ public:
 };
 
 } // namespace
-
-uint16_t phMusicalScaleKeys(PhMusicalScale scale) {
-  const auto maskOf = [](std::initializer_list<int> keys) {
-    uint16_t mask = 0;
-    for (const int key : keys)
-      mask = static_cast<uint16_t>(mask | (1u << key));
-    return mask;
-  };
-  switch (scale) {
-  case PhMusicalScale::Major:
-    return maskOf({0, 2, 4, 5, 7, 9, 11});
-  case PhMusicalScale::Minor:
-    return maskOf({0, 2, 3, 5, 7, 8, 10});
-  case PhMusicalScale::HarmonicMinor:
-    return maskOf({0, 2, 3, 5, 7, 8, 11});
-  case PhMusicalScale::Dorian:
-    return maskOf({0, 2, 3, 5, 7, 9, 10});
-  case PhMusicalScale::Mixolydian:
-    return maskOf({0, 2, 4, 5, 7, 9, 10});
-  case PhMusicalScale::MajorPentatonic:
-    return maskOf({0, 2, 4, 7, 9});
-  case PhMusicalScale::MinorPentatonic:
-    return maskOf({0, 3, 5, 7, 10});
-  case PhMusicalScale::Blues:
-    return maskOf({0, 3, 5, 6, 7, 10});
-  case PhMusicalScale::WholeTone:
-    return maskOf({0, 2, 4, 6, 8, 10});
-  case PhMusicalScale::Chromatic:
-    break;
-  }
-  return 0xfff;
-}
 
 PhQuantizeNode::PhQuantizeNode()
     : PhSignalSettingsNode("Quantize", {0.25f, 0.0f, 0.2f}) {
@@ -346,7 +313,8 @@ PH_REGISTRATION {
       .value("MajorPentatonic", PhMusicalScale::MajorPentatonic)
       .value("MinorPentatonic", PhMusicalScale::MinorPentatonic)
       .value("Blues", PhMusicalScale::Blues)
-      .value("WholeTone", PhMusicalScale::WholeTone);
+      .value("WholeTone", PhMusicalScale::WholeTone)
+      .value("Music", PhMusicalScale::Music);
 
   PhType<PhTransposeNode>("TransposeNode")
       .module("Graph")
@@ -363,7 +331,8 @@ PH_REGISTRATION {
       .meta(PhMeta::Max, 127)
       .property("scale", &PhTransposeNode::scale, &PhTransposeNode::setScale)
       .meta(PhMeta::Description,
-            "A note that is not in it is played as the nearest that is.")
+            "A note that is not in it is played as the nearest that is. Music "
+            "is the one a Clock Control says, with its root.")
       .property("root", &PhTransposeNode::root, &PhTransposeNode::setRoot)
       .meta(PhMeta::Description, "What the scale begins on: 0 is C, 11 is B.")
       .meta(PhMeta::Min, 0)

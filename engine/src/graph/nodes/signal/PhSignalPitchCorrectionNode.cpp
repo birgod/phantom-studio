@@ -55,11 +55,9 @@ public:
         --held;
     }
     PhAudioTuner::Settings settings;
-    const unsigned keys = phMusicalScaleKeys(
-        static_cast<PhMusicalScale>(static_cast<int>(phParameter(block, 0))));
-    const int root = std::clamp(static_cast<int>(phParameter(block, 1)), 0, 11);
-    settings.keys =
-        static_cast<uint16_t>((keys << root | keys >> (12 - root)) & 0xfffu);
+    settings.keys = phMusicalKeys(
+        static_cast<PhMusicalScale>(static_cast<int>(phParameter(block, 0))),
+        static_cast<int>(phParameter(block, 1)), block.transport.keys);
     for (size_t key = 0; key < _held.size(); ++key)
       settings.held[key] = _held[key] > 0;
     settings.amount = phParameter(block, 2);

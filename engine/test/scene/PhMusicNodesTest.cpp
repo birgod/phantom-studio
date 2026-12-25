@@ -7,6 +7,7 @@
 #include <audio/PhAudioClip.hpp>
 #include <audio/PhBeatWait.hpp>
 #include <audio/PhMusicalClock.hpp>
+#include <audio/PhMusicalScale.hpp>
 #include <audio/PhMusicalText.hpp>
 #include <audio/PhMusicalTransport.hpp>
 #include <audio/PhNoteClip.hpp>
@@ -397,6 +398,19 @@ TEST_F(PhMusicalClockTest, ItGoesWithTheSound) {
   clock.seek(1.0);
   EXPECT_NEAR(quarter(), 1.0, 1e-9);
   EXPECT_NE(clock.transport(0).jumps, jumps);
+}
+
+TEST_F(PhMusicalClockTest, ItSaysWhichKeyTheMusicIsIn) {
+  EXPECT_EQ(clock.transport(0).keys, 0xfff);
+  clock.setKey(2, PhMusicalScale::Major);
+  // D E F# G A B C#
+  EXPECT_EQ(clock.transport(0).keys, 0b101011010110);
+  EXPECT_EQ(clock.root(), 2);
+  EXPECT_EQ(clock.scale(), PhMusicalScale::Major);
+  clock.setKey(5, PhMusicalScale::Music); // says nothing
+  EXPECT_EQ(clock.root(), 2);
+  clock.setKey(2, PhMusicalScale::Chromatic);
+  EXPECT_EQ(clock.transport(0).keys, 0xfff);
 }
 
 TEST_F(PhMusicalClockTest, ItStartsAtTheMomentItIsTold) {
@@ -1107,6 +1121,24 @@ TEST(PhMusicNodesTest, NotesAreAllAsLong) {
   EXPECT_EQ(framesOf(*heard->take, Type::NoteOff),
             (std::vector<int64_t>{4800, 24800}));
   EXPECT_EQ(leftOn(*heard->take), 0);
+}
+
+// Whatever the music is in, which is every note until somebody says.
+TEST(PhMusicNodesTest, NotesFollowTheKeyOfTheMusic) {
+  Patch patch;
+  auto *player = patch.add<Player>();
+  player->on(0, 1, 61);
+  player->on(600, 2, 61);
+  auto *transpose = patch.add<PhTransposeNode>();
+  transpose->setScale(PhMusicalScale::Music);
+  transpose->setRoot(7); // is not asked
+  auto *heard = patch.add<Listener>();
+  patch.wire(player, "notes", transpose, "notes");
+  patch.wire(transpose, "out", heard, "notes");
+  patch.play(512);
+  patch.now.keys = phMusicalKeys(PhMusicalScale::Major, 0, 0xfff);
+  patch.play(512);
+  EXPECT_EQ(numbersOf(*heard->take), (std::vector<int>{61, 60}));
 }
 
 TEST(PhMusicNodesTest, NotesAreMovedOntoAScale) {

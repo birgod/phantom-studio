@@ -51,6 +51,8 @@ struct PhClockControlNode::Impl {
   double tempo = 120.0;
   int beats = 4;
   int unit = 4;
+  int root = 0;
+  PhMusicalScale scale = PhMusicalScale::Chromatic;
   bool playOnStart = true;
   bool running = false; // the graph
   bool began = false;   // it was this that set it playing
@@ -69,6 +71,7 @@ struct PhClockControlNode::Impl {
     if (PhMusicalClock *clock = running ? music() : nullptr) {
       clock->setTempo(tempo);
       clock->setTimeSignature(beats, unit);
+      clock->setKey(root, scale);
     }
   }
 };
@@ -114,6 +117,28 @@ void PhClockControlNode::setBeatUnit(int unit) {
   _impl->unit = unit;
   _impl->lead();
   notifyPropertyChanged("beatUnit");
+}
+
+int PhClockControlNode::root() const { return _impl->root; }
+void PhClockControlNode::setRoot(int root) {
+  root = std::clamp(root, 0, 11);
+  if (_impl->root == root)
+    return;
+  _impl->root = root;
+  _impl->lead();
+  notifyPropertyChanged("root");
+}
+
+PhMusicalScale PhClockControlNode::scale() const { return _impl->scale; }
+void PhClockControlNode::setScale(PhMusicalScale scale) {
+  // It is this that says what the music's is.
+  if (scale == PhMusicalScale::Music)
+    scale = PhMusicalScale::Chromatic;
+  if (_impl->scale == scale)
+    return;
+  _impl->scale = scale;
+  _impl->lead();
+  notifyPropertyChanged("scale");
 }
 
 bool PhClockControlNode::playOnStart() const { return _impl->playOnStart; }
@@ -340,6 +365,15 @@ PH_REGISTRATION {
             "The lower one: 4 is a quarter note, 8 an eighth.")
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Max, 64)
+      .property("scale", &PhClockControlNode::scale,
+                &PhClockControlNode::setScale)
+      .meta(PhMeta::Description,
+            "What the music is in, for a Transpose and a Pitch Correction "
+            "whose scale is Music. Chromatic is every note.")
+      .property("root", &PhClockControlNode::root, &PhClockControlNode::setRoot)
+      .meta(PhMeta::Description, "What the scale begins on: 0 is C, 11 is B.")
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Max, 11)
       .property("playOnStart", &PhClockControlNode::playOnStart,
                 &PhClockControlNode::setPlayOnStart)
       .meta(PhMeta::Description,

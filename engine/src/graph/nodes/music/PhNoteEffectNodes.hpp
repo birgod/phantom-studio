@@ -1,5 +1,6 @@
 #pragma once
 
+#include "audio/PhMusicalScale.hpp"
 #include "graph/PhSignalSettingsNode.hpp"
 #include "reflection/PhApi.hpp"
 
@@ -48,21 +49,6 @@ public:
   createProcessor(const PhAudioProcessSetup &setup) const override;
 };
 
-enum class PhMusicalScale {
-  Chromatic,
-  Major,
-  Minor,
-  HarmonicMinor,
-  Dorian,
-  Mixolydian,
-  MajorPentatonic,
-  MinorPentatonic,
-  Blues,
-  WholeTone,
-};
-// The keys of it from its root, a bit each. From the audio thread too.
-PH_API uint16_t phMusicalScaleKeys(PhMusicalScale scale);
-
 // Notes higher or lower, and onto the notes of a scale.
 class PH_API PhTransposeNode : public PhSignalSettingsNode {
 public:
@@ -76,7 +62,7 @@ public:
     return static_cast<PhMusicalScale>(static_cast<int>(setting(1)));
   }
   void setScale(PhMusicalScale scale) {
-    setSetting(1, static_cast<float>(scale), 0.0f, 9.0f, "scale");
+    setSetting(1, static_cast<float>(scale), 0.0f, 10.0f, "scale");
   }
   // What the scale begins on: 0 is C, 11 is B.
   int root() const { return static_cast<int>(setting(2)); }

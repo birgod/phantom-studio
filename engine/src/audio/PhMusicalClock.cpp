@@ -96,6 +96,9 @@ struct PhMusicalClock::Impl {
   std::atomic<int64_t> nextFrame{-1}; // none
   std::atomic<double> nextQuarter{0.0};
   std::atomic<bool> nextStops{false};
+  // One number, so nothing of it can be half new: the root, and the scale
+  // above it.
+  std::atomic<uint32_t> key{0};
   // The audio thread's own.
   Motion heard;
   std::optional<Entry> heardNext;
@@ -408,6 +411,21 @@ void PhMusicalClock::follow(double quarter, double mixTime, double tempo) {
   _impl->publish();
 }
 
+int PhMusicalClock::root() const {
+  return static_cast<int>(_impl->key.load() & 0xffu);
+}
+
+PhMusicalScale PhMusicalClock::scale() const {
+  return static_cast<PhMusicalScale>(_impl->key.load() >> 8);
+}
+
+void PhMusicalClock::setKey(int root, PhMusicalScale scale) {
+  if (scale == PhMusicalScale::Music)
+    return; // it is what that asks for
+  _impl->key.store(static_cast<uint32_t>(std::clamp(root, 0, 11)) |
+                   static_cast<uint32_t>(scale) << 8);
+}
+
 PhAudioTransport PhMusicalClock::transport(int64_t frame, int frames) {
   _impl->read();
   // From the block it falls in, which is quiet until then.
@@ -425,6 +443,9 @@ PhAudioTransport PhMusicalClock::transport(int64_t frame, int frames) {
   transport.jumps = motion.jumps;
   transport.frame = frame;
   transport.counted = motion.countedBy(static_cast<double>(frame));
+  const uint32_t key = _impl->key.load();
+  transport.keys = phMusicalKeys(static_cast<PhMusicalScale>(key >> 8),
+                                 static_cast<int>(key & 0xffu), 0xfff);
   return transport;
 }
 

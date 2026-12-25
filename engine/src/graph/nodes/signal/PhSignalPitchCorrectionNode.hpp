@@ -1,7 +1,7 @@
 #pragma once
 
+#include "audio/PhMusicalScale.hpp"
 #include "graph/PhSignalSettingsNode.hpp"
-#include "graph/nodes/music/PhNoteEffectNodes.hpp"
 #include "reflection/PhApi.hpp"
 
 #include <memory>
@@ -22,7 +22,7 @@ public:
     return static_cast<PhMusicalScale>(static_cast<int>(setting(0)));
   }
   void setScale(PhMusicalScale scale) {
-    setSetting(0, static_cast<float>(scale), 0.0f, 9.0f, "scale");
+    setSetting(0, static_cast<float>(scale), 0.0f, 10.0f, "scale");
   }
   int root() const { return static_cast<int>(setting(1)); }
   void setRoot(int root) {

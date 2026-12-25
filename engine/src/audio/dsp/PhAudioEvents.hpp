@@ -127,6 +127,9 @@ struct PhAudioTransport {
   // How many quarters the tempo has counted by the first frame, whether the
   // music plays or not (PhMusicalClock::counted).
   double counted = 0.0;
+  // The keys the music is in, a bit each from C on (PhMusicalClock::setKey);
+  // all of them when nobody says.
+  uint16_t keys = 0xfff;
 
   // The same, `frames` later.
   PhAudioTransport after(int frames) const {

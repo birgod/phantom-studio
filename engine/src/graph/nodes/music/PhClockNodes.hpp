@@ -1,5 +1,6 @@
 #pragma once
 
+#include "audio/PhMusicalScale.hpp"
 #include "graph/PhGraphNode.hpp"
 #include "reflection/PhApi.hpp"
 
@@ -28,6 +29,11 @@ public:
   void setBeatsPerBar(int beats);
   int beatUnit() const;
   void setBeatUnit(int unit);
+  // What it is in: 0 is C, 11 is B.
+  int root() const;
+  void setRoot(int root);
+  PhMusicalScale scale() const;
+  void setScale(PhMusicalScale scale);
   bool playOnStart() const;
   void setPlayOnStart(bool playOnStart);
   // A length of the music ("1 bar"), or nothing: at once.
