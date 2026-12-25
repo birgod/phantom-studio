@@ -22,7 +22,14 @@
 #define PH_LIGHT_RECTANGLE 5
 #define PH_LIGHT_DISK 6
 
-cbuffer LightBlock : register(b1, space3)
+// A fragment shader's places, unless the including stage names its own.
+#ifndef PH_LIGHT_REG
+#define PH_LIGHT_REG b1
+#define PH_LIGHT_SPACE space3
+#define PH_LIGHT_MAP_SPACE space2
+#endif
+
+cbuffer LightBlock : register(PH_LIGHT_REG, PH_LIGHT_SPACE)
 {
     float4 lightPositionRange[PH_MAX_LIGHTS];  // xyz=world position, w=range
     float4 lightDirectionKind[PH_MAX_LIGHTS];  // xyz=travel direction, w=kind
@@ -67,11 +74,11 @@ cbuffer LightBlock : register(b1, space3)
     !defined(PH_COOKIE_TEX_REG) || !defined(PH_COOKIE_SMP_REG)
 #error "define PH_SHADOW_/PH_COOKIE_ TEX_REG and SMP_REG before including lighting.hlsli"
 #endif
-Texture2D shadowAtlasMap : register(PH_SHADOW_TEX_REG, space2);
-SamplerState shadowAtlasSmp : register(PH_SHADOW_SMP_REG, space2);
+Texture2D shadowAtlasMap : register(PH_SHADOW_TEX_REG, PH_LIGHT_MAP_SPACE);
+SamplerState shadowAtlasSmp : register(PH_SHADOW_SMP_REG, PH_LIGHT_MAP_SPACE);
 // Every image the frame's sources project, tiled the same way.
-Texture2D cookieAtlasMap : register(PH_COOKIE_TEX_REG, space2);
-SamplerState cookieAtlasSmp : register(PH_COOKIE_SMP_REG, space2);
+Texture2D cookieAtlasMap : register(PH_COOKIE_TEX_REG, PH_LIGHT_MAP_SPACE);
+SamplerState cookieAtlasSmp : register(PH_COOKIE_SMP_REG, PH_LIGHT_MAP_SPACE);
 
 #ifdef PH_OCCLUSION_TEX_REG
 // How much of the light from all round there is at every other pixel of the

@@ -1,9 +1,9 @@
 #include "scene/3d/components/PhVolumeFieldComponent3d.hpp"
 
 #include "reflection/PhReflection.hpp"
-#include "render/PhShadingMode.hpp"
-#include "render/PhVolumeDraw.hpp"
+#include "resource/3d/PhVolumeMaterialResource.hpp"
 #include "scene/3d/PhNode3d.hpp"
+#include "scene/3d/PhParticleSurroundings3d.hpp"
 #include "scene/3d/PhShapeOutline3d.hpp"
 #include "scene/3d/components/PhFieldEmitterComponent3d.hpp"
 #include "scene/PhScene.hpp"
@@ -21,8 +21,6 @@ namespace {
 
 const PhColor kGizmoColor{1.0f, 0.6f, 0.1f, 1.0f};
 constexpr float kSmallest = 0.01f; // metres
-
-float linearOf(float signal) { return std::pow(std::max(signal, 0.0f), 2.2f); }
 
 using Found =
     std::vector<std::pair<const std::string *, PhVolumeSolver::Source>>;
@@ -59,9 +57,27 @@ std::array<PhVector3f, 8> cornersOf(const PhMatrix4f &world,
 
 } // namespace
 
-PhVolumeFieldComponent3d::PhVolumeFieldComponent3d() { _status.setOwner(this); }
+PhVolumeFieldComponent3d::PhVolumeFieldComponent3d() {
+  _status.setOwner(this);
+  // Smoke curls.
+  _settings.swirl = 4.0f;
+  _settings.turbulence = 0.6f;
+}
 PhVolumeFieldComponent3d::~PhVolumeFieldComponent3d() = default;
 
+PhRef<PhVolumeMaterialResource> PhVolumeFieldComponent3d::material() const {
+  return _material;
+}
+void PhVolumeFieldComponent3d::setMaterial(
+    PhRef<PhVolumeMaterialResource> material) {
+  if (_material.shared() == material.shared())
+    return;
+  _material = std::move(material);
+  notifyPropertyChanged("material");
+}
+void PhVolumeFieldComponent3d::setEdgeSoftness(float metres) {
+  set(_edgeSoftness, std::max(metres, 0.0f), "edgeSoftness");
+}
 void PhVolumeFieldComponent3d::setOpacity(float opacity) {
   set(_opacity, std::max(opacity, 0.0f), "opacity");
 }
@@ -73,6 +89,12 @@ void PhVolumeFieldComponent3d::setSteps(int steps) {
 }
 void PhVolumeFieldComponent3d::setEmitterMask(uint32_t mask) {
   set(_emitterMask, mask, "emitterMask");
+}
+void PhVolumeFieldComponent3d::setForceMask(uint32_t mask) {
+  set(_forceMask, mask, "forceMask");
+}
+void PhVolumeFieldComponent3d::setCollisionMask(uint32_t mask) {
+  set(_collisionMask, mask, "collisionMask");
 }
 
 void PhVolumeFieldComponent3d::setPlaybackRate(double rate) {
@@ -114,6 +136,7 @@ void PhVolumeFieldComponent3d::onStart() {
 void PhVolumeFieldComponent3d::onStop() {
   stop();
   _playback.release();
+  _light.release();
   PhComponent3d::onStop();
 }
 
@@ -174,9 +197,19 @@ void PhVolumeFieldComponent3d::lateUpdateContent() {
     if (up.allFinite())
       settings.up = PhVector3f(up);
   }
-  const auto from = sources();
-  _playback.prepare(settings, from);
-  _status.report(diagnostic(from.size()));
+  PhVolumePlayback::Around around;
+  around.sources = sources();
+  const size_t count = around.sources.size();
+  // Nothing looks for them while it is stopped.
+  if (node() && _playback.playbackState() != PhPlaybackState::Stopped) {
+    const PhMatrix4f world = node()->worldMatrix();
+    around.forces = phForcesOn(*node(), _forceMask, world);
+    // For what they add up to not to depend on how the scene came to be.
+    std::ranges::sort(around.forces, {}, &PhParticleSystem::Force::id);
+    around.colliders = phCollidersNear(*node(), _collisionMask, world);
+  }
+  _playback.prepare(settings, std::move(around));
+  _status.report(diagnostic(count));
 }
 
 PhDiagnostic PhVolumeFieldComponent3d::diagnostic(size_t sources) const {
@@ -208,10 +241,8 @@ bool PhVolumeFieldComponent3d::readsSceneDepth() const {
   return _playback.smoke() != nullptr;
 }
 
-void PhVolumeFieldComponent3d::render3d(const PhRender3dContext &context) {
-  PhGpuTexture *const smoke = _playback.smoke();
-  if (!smoke || !node())
-    return;
+PhVolumeDraw
+PhVolumeFieldComponent3d::drawIn(const PhRender3dContext &context) const {
   const auto &grid = solver().grid();
   PhVolumeDraw draw;
   draw.viewProjection = context.viewProjection;
@@ -223,10 +254,29 @@ void PhVolumeFieldComponent3d::render3d(const PhRender3dContext &context) {
   draw.world = node()->worldMatrix();
   draw.size = grid.size();
   draw.cellSize = grid.flowCell / float(grid.ratio);
-  draw.opacity = _opacity;
-  draw.tint = {linearOf(_tint.r), linearOf(_tint.g), linearOf(_tint.b), 1.0f};
+  if (_material)
+    draw.look = *_material->look();
+  draw.look.opacity *= _opacity;
+  for (float PhColor::*part : {&PhColor::r, &PhColor::g, &PhColor::b})
+    draw.look.tint.*part *= _tint.*part;
+  draw.edgeSoftness = _edgeSoftness;
+  draw.drift = PhVector3f(solver().settings().up.toEigen() *
+                          float(position() * draw.look.detailSpeed));
+  draw.flow = solver().flow();
+  draw.flowCells = grid.flow;
   draw.steps = _steps;
-  phDrawVolume(context.commandBuffer, *smoke, draw);
+  return draw;
+}
+
+void PhVolumeFieldComponent3d::prepareView3d(const PhRender3dContext &context) {
+  if (PhGpuTexture *const smoke = _playback.smoke(); smoke && node())
+    _light.prepare(context.commandBuffer, *smoke, drawIn(context));
+}
+
+void PhVolumeFieldComponent3d::render3d(const PhRender3dContext &context) {
+  if (PhGpuTexture *const smoke = _playback.smoke(); smoke && node())
+    phDrawVolume(context.commandBuffer, *smoke, _light.texture(),
+                 drawIn(context));
 }
 
 void PhVolumeFieldComponent3d::renderGizmo(const PhEditorDrawContext &context) {
@@ -358,6 +408,44 @@ PH_REGISTRATION {
             "How strongly smoke sinks: a heavy mist, with emitters that have "
             "no heat.")
       .property(
+          "swirl", [](const C &c) { return c.settings().swirl; },
+          [](C &c, float swirl) {
+            c.change(&S::swirl, std::max(swirl, 0.0f), "swirl");
+          })
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Step, 0.5)
+      .meta(PhMeta::Description,
+            "Keeps the small swirls turning that cells of this size would "
+            "smooth out.")
+      .property(
+          "turbulence", [](const C &c) { return c.settings().turbulence; },
+          [](C &c, float turbulence) {
+            c.change(&S::turbulence, turbulence, "turbulence");
+          })
+      .meta(PhMeta::Step, 0.1)
+      .meta(PhMeta::Description,
+            "How strongly smoke and warm air are pushed here and there. 0 is "
+            "a smooth column.")
+      .property(
+          "turbulenceSize",
+          [](const C &c) { return c.settings().turbulenceSize; },
+          [](C &c, float size) {
+            c.change(&S::turbulenceSize, std::max(size, 1e-3f),
+                     "turbulenceSize");
+          })
+      .meta(PhMeta::Min, 0.001)
+      .meta(PhMeta::Step, 0.05)
+      .meta(PhMeta::Unit, "m")
+      .meta(PhMeta::Description, "How large a swirl of that is.")
+      .property(
+          "turbulenceSpeed",
+          [](const C &c) { return c.settings().turbulenceSpeed; },
+          [](C &c, float speed) {
+            c.change(&S::turbulenceSpeed, speed, "turbulenceSpeed");
+          })
+      .meta(PhMeta::Step, 0.05)
+      .meta(PhMeta::Description, "How fast those swirls change.")
+      .property(
           "drag", [](const C &c) { return c.settings().drag; },
           [](C &c, float drag) {
             c.change(&S::drag, std::max(drag, 0.0f), "drag");
@@ -381,6 +469,10 @@ PH_REGISTRATION {
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Step, 0.05)
       .meta(PhMeta::Description, "How fast smoke disappears.")
+      .property("material", &C::material, &C::setMaterial)
+      .meta(PhMeta::Description,
+            "What it looks like: a Volume Material makes a cloud or a fire of "
+            "it. Plain smoke without one.")
       .property("opacity", &C::opacity, &C::setOpacity)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Step, 0.5)
@@ -389,6 +481,13 @@ PH_REGISTRATION {
             "moves.")
       .property("tint", &C::tint, &C::setTint)
       .meta(PhMeta::Description, "What multiplies its colour.")
+      .property("edgeSoftness", &C::edgeSoftness, &C::setEdgeSoftness)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Step, 0.05)
+      .meta(PhMeta::Unit, "m")
+      .meta(PhMeta::Description,
+            "How far from the sides of the box the smoke begins to thin out. "
+            "At 0 it is cut off there.")
       .property("steps", &C::steps, &C::setSteps)
       .meta(PhMeta::Min, 8)
       .meta(PhMeta::Max, 512)
@@ -399,6 +498,14 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Which of the scene's Field Emitters it takes, a bit for each "
             "group; 0 for none.")
+      .property("forceMask", &C::forceMask, &C::setForceMask)
+      .meta(PhMeta::Description,
+            "Which of the scene's Particle Forces blow it about, a bit for "
+            "each group; 0 for none.")
+      .property("collisionMask", &C::collisionMask, &C::setCollisionMask)
+      .meta(PhMeta::Description,
+            "Which layers' colliders it goes round, a bit each; 0 for none. "
+            "What is thinner than its cells it may go through.")
       .property("playbackRate", &C::playbackRate, &C::setPlaybackRate)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Step, 0.05)

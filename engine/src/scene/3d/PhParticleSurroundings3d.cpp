@@ -1,0 +1,118 @@
+#include "scene/3d/PhParticleSurroundings3d.hpp"
+
+#include "resource/3d/PhCollisionShapeResource.hpp"
+#include "scene/3d/PhNode3d.hpp"
+#include "scene/3d/components/PhParticleForceComponent3d.hpp"
+#include "scene/3d/components/physics/PhColliderComponent3d.hpp"
+
+#include <algorithm>
+#include <functional>
+#include <span>
+#include <string>
+#include <utility>
+
+#include <Eigen/Dense>
+
+namespace {
+
+// The shapes under `node` that particles can meet, in the world, with how far
+// from `origin` each begins.
+void collectColliders(
+    const PhNode3d &node, uint32_t mask, const PhVector3f &origin,
+    std::vector<std::pair<float, PhParticleSystem::Collider>> &found) {
+  using Shape = PhParticleSystem::Collider::Shape;
+  if (!node.isActiveInHierarchy())
+    return;
+  for (const auto *component : node.getComponents<PhColliderComponent3d>()) {
+    const auto resource = component->shape();
+    const auto *given = resource.get();
+    if (!given || !component->isEnabled() || component->isTrigger() ||
+        component->hasFlag(PhComponentFlag::EditorOnly) ||
+        !(component->layer() & mask))
+      continue;
+    PhParticleSystem::Collider collider;
+    const float radius = given->radius();
+    switch (given->shapeType()) {
+    case PhCollisionShapeType::Plane:
+      collider.shape = Shape::Plane;
+      break;
+    case PhCollisionShapeType::Box:
+      collider.shape = Shape::Box;
+      collider.size = given->halfExtents();
+      break;
+    case PhCollisionShapeType::Sphere:
+      collider.shape = Shape::Capsule;
+      collider.size = {radius, 0.0f, 0.0f};
+      break;
+    case PhCollisionShapeType::Capsule:
+      collider.shape = Shape::Capsule;
+      collider.size = {radius, given->height() * 0.5f - radius, 0.0f};
+      break;
+    case PhCollisionShapeType::Cylinder:
+      collider.shape = Shape::Cylinder;
+      collider.size = {radius, given->height() * 0.5f, 0.0f};
+      break;
+    case PhCollisionShapeType::Ellipsoid:
+      collider.shape = Shape::Ellipsoid;
+      collider.size = given->halfExtents();
+      break;
+    case PhCollisionShapeType::ConvexHull:
+    case PhCollisionShapeType::TriangleMesh:
+    case PhCollisionShapeType::HeightField:
+      continue;
+    }
+    collider.id = std::hash<std::string>{}(component->id());
+    // A node's scale does not reach its shape, as in the physics.
+    PhTransformf placed(node.worldMatrix() *
+                        component->localTransform().toMatrix());
+    placed.setScale({1.0f, 1.0f, 1.0f});
+    collider.matrix = placed.toMatrix();
+    const float away =
+        collider.shape == Shape::Plane
+            ? 0.0f
+            : (placed.position() - origin).norm() - collider.size.norm();
+    found.emplace_back(std::max(away, 0.0f), collider);
+  }
+  for (size_t i = 0; i < node.childCount(); ++i)
+    collectColliders(*node.getChild(i), mask, origin, found);
+}
+
+} // namespace
+
+std::vector<PhParticleSystem::Collider>
+phCollidersNear(const PhNode3d &node, uint32_t mask, const PhMatrix4f &space) {
+  std::vector<PhParticleSystem::Collider> found;
+  const PhNode3d *root = &node;
+  while (root->parent())
+    root = root->parent();
+  const PhMatrix4f world = node.worldMatrix();
+  const PhVector3f origin(world(0, 3), world(1, 3), world(2, 3));
+  const Eigen::Matrix4f toSpace = space.toEigen().inverse();
+  std::vector<std::pair<float, PhParticleSystem::Collider>> nearby;
+  collectColliders(*root, mask, origin, nearby);
+  const auto count = std::min(nearby.size(), PhParticleSystem::MaxColliders);
+  std::ranges::stable_sort(nearby, {},
+                           [](const auto &entry) { return entry.first; });
+  for (auto &[distance, collider] : std::span(nearby).first(count)) {
+    collider.matrix.toEigen() =
+        Eigen::Matrix4f(toSpace * collider.matrix.toEigen());
+    found.push_back(collider);
+  }
+  return found;
+}
+
+std::vector<PhParticleSystem::Force>
+phForcesOn(const PhNode3d &node, uint32_t mask, const PhMatrix4f &space) {
+  std::vector<PhParticleSystem::Force> found;
+  if (!mask)
+    return found;
+  const Eigen::Matrix4f toSpace = space.toEigen().inverse();
+  for (auto *each : PhParticleForceRoll::of(node.scene()))
+    if (const auto *force = dynamic_cast<PhParticleForceComponent3d *>(each);
+        force && force->reaches(mask)) {
+      auto &placed = found.emplace_back(force->placed());
+      placed.matrix.toEigen() =
+          Eigen::Matrix4f(toSpace * placed.matrix.toEigen());
+    }
+  return found;
+}

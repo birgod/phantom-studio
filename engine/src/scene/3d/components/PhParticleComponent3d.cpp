@@ -6,18 +6,16 @@
 #include "render/PhMeshDepth.hpp"
 #include "render/PhMeshPlacements.hpp"
 #include "render/PhPrimitiveBatch.hpp"
-#include "resource/3d/PhCollisionShapeResource.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
 #include "resource/3d/PhPbrMaterial3dResource.hpp"
 #include "resource/3d/PhPointCloudResource.hpp"
 #include "resource/3d/PhSurfaceMaterial3dResource.hpp"
 #include "scene/3d/PhNode3d.hpp"
+#include "scene/3d/PhParticleSurroundings3d.hpp"
 #include "scene/3d/PhPlacedMeshDraw3d.hpp"
 #include "scene/3d/PhShapeOutline3d.hpp"
 #include "scene/3d/PhShownPoints3d.hpp"
 #include "scene/3d/components/PhMeshComponent3d.hpp"
-#include "scene/3d/components/PhParticleForceComponent3d.hpp"
-#include "scene/3d/components/physics/PhColliderComponent3d.hpp"
 #include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
@@ -57,68 +55,6 @@ struct Outline : PhShapeOutline3d {
       line(out * radius, out * reach + y * height);
   }
 };
-
-// The shapes under `node` that particles can meet, in the world, with how far
-// from `origin` each begins.
-void collectColliders(
-    const PhNode3d &node, uint32_t mask, const PhVector3f &origin,
-    std::vector<std::pair<float, PhParticleSystem::Collider>> &found) {
-  using Shape = PhParticleSystem::Collider::Shape;
-  if (!node.isActiveInHierarchy())
-    return;
-  for (const auto *component : node.getComponents<PhColliderComponent3d>()) {
-    const auto resource = component->shape();
-    const auto *given = resource.get();
-    if (!given || !component->isEnabled() || component->isTrigger() ||
-        component->hasFlag(PhComponentFlag::EditorOnly) ||
-        !(component->layer() & mask))
-      continue;
-    PhParticleSystem::Collider collider;
-    const float radius = given->radius();
-    switch (given->shapeType()) {
-    case PhCollisionShapeType::Plane:
-      collider.shape = Shape::Plane;
-      break;
-    case PhCollisionShapeType::Box:
-      collider.shape = Shape::Box;
-      collider.size = given->halfExtents();
-      break;
-    case PhCollisionShapeType::Sphere:
-      collider.shape = Shape::Capsule;
-      collider.size = {radius, 0.0f, 0.0f};
-      break;
-    case PhCollisionShapeType::Capsule:
-      collider.shape = Shape::Capsule;
-      collider.size = {radius, given->height() * 0.5f - radius, 0.0f};
-      break;
-    case PhCollisionShapeType::Cylinder:
-      collider.shape = Shape::Cylinder;
-      collider.size = {radius, given->height() * 0.5f, 0.0f};
-      break;
-    case PhCollisionShapeType::Ellipsoid:
-      collider.shape = Shape::Ellipsoid;
-      collider.size = given->halfExtents();
-      break;
-    case PhCollisionShapeType::ConvexHull:
-    case PhCollisionShapeType::TriangleMesh:
-    case PhCollisionShapeType::HeightField:
-      continue;
-    }
-    collider.id = std::hash<std::string>{}(component->id());
-    // A node's scale does not reach its shape, as in the physics.
-    PhTransformf placed(node.worldMatrix() *
-                        component->localTransform().toMatrix());
-    placed.setScale({1.0f, 1.0f, 1.0f});
-    collider.matrix = placed.toMatrix();
-    const float away =
-        collider.shape == Shape::Plane
-            ? 0.0f
-            : (placed.position() - origin).norm() - collider.size.norm();
-    found.emplace_back(std::max(away, 0.0f), collider);
-  }
-  for (size_t i = 0; i < node.childCount(); ++i)
-    collectColliders(*node.getChild(i), mask, origin, found);
-}
 
 } // namespace
 
@@ -174,39 +110,13 @@ float PhParticleComponent3d::unitSize() const {
 
 std::vector<PhParticleSystem::Collider>
 PhParticleComponent3d::colliders() const {
-  std::vector<PhParticleSystem::Collider> found;
-  const PhNode3d *root = node();
-  if (!root)
-    return found;
-  while (root->parent())
-    root = root->parent();
-  const PhVector3f origin = originOf(node()->worldMatrix());
-  const Eigen::Matrix4f toSpace = modelMatrix().toEigen().inverse();
-  std::vector<std::pair<float, PhParticleSystem::Collider>> nearby;
-  collectColliders(*root, _collisionMask, origin, nearby);
-  const auto count = std::min(nearby.size(), PhParticleSystem::MaxColliders);
-  std::ranges::stable_sort(nearby, {},
-                           [](const auto &entry) { return entry.first; });
-  for (auto &[distance, collider] : std::span(nearby).first(count)) {
-    collider.matrix.toEigen() = toSpace * collider.matrix.toEigen();
-    found.push_back(collider);
-  }
-  return found;
+  return node() ? phCollidersNear(*node(), _collisionMask, modelMatrix())
+                : std::vector<PhParticleSystem::Collider>{};
 }
 
 std::vector<PhParticleSystem::Force> PhParticleComponent3d::forces() const {
-  std::vector<PhParticleSystem::Force> found;
-  if (!node() || !forceMask())
-    return found;
-  const Eigen::Matrix4f toSpace = modelMatrix().toEigen().inverse();
-  for (auto *each : PhParticleForceRoll::of(node()->scene()))
-    if (const auto *force = dynamic_cast<PhParticleForceComponent3d *>(each);
-        force && force->reaches(forceMask())) {
-      auto &placed = found.emplace_back(force->placed());
-      placed.matrix.toEigen() =
-          Eigen::Matrix4f(toSpace * placed.matrix.toEigen());
-    }
-  return found;
+  return node() ? phForcesOn(*node(), forceMask(), modelMatrix())
+                : std::vector<PhParticleSystem::Force>{};
 }
 
 bool PhParticleComponent3d::hasLiveContent() const {

@@ -15,6 +15,7 @@
 #include "render/PhFog.hpp"
 #include "render/PhGpuSort.hpp"
 #include "render/PhMeshPlacements.hpp"
+#include "render/PhParticleEntries.hpp"
 #include "render/PhPointGrid.hpp"
 #include "render/PhSceneDepth.hpp"
 #include "render/PhSight.hpp"
@@ -89,43 +90,6 @@ static_assert(sizeof(StepUniform) == 560);
 // block: a graph's textures and values follow.
 static_assert(sizeof(StepUniform) + 16 + 16 * PhShaderGraphProgram::MaxValues <=
               4096);
-
-// As particle_collide.hlsli reads it.
-struct ColliderEntry {
-  float toShapeBefore[12];
-  float toShapeAfter[12];
-  float backBefore[12];
-  float backAfter[12];
-  float size[3];
-  float shape;
-};
-static_assert(sizeof(ColliderEntry) == 208);
-
-// As particle_forces.hlsli reads it.
-struct ForceEntry {
-  float toForceBefore[12];
-  float toForceAfter[12];
-  float backBefore[12];
-  float backAfter[12];
-  float halfSize[3];
-  float kind;
-  float axis[3];
-  float area;
-  float strength;
-  float grip;
-  float falloff;
-  float outside;
-  float swirlSize;
-  float swirlSpeed;
-  float unused[2];
-};
-static_assert(sizeof(ForceEntry) == 256);
-
-void putRows(float (&to)[12], const Eigen::Matrix4f &m) {
-  for (int row = 0; row < 3; ++row)
-    for (int column = 0; column < 4; ++column)
-      to[row * 4 + column] = m(row, column);
-}
 
 struct DrawUniform {
   float viewProjection[16];
@@ -445,11 +409,11 @@ struct PhParticleSystem::Impl {
   // What they run into: where it was at the end of the last step decided, and
   // from there to the time asked for as the steps are told.
   std::vector<Collider> lastColliders;
-  std::vector<ColliderEntry> meets;
+  std::vector<PhColliderEntry> meets;
   bool meetsStale = true;
   // And what moves them, the same way.
   std::vector<Force> lastForces;
-  std::vector<ForceEntry> pulls;
+  std::vector<PhForceEntry> pulls;
   bool pullsStale = true;
 
   std::deque<StepUniform> pending;
@@ -470,8 +434,8 @@ struct PhParticleSystem::Impl {
   std::unique_ptr<PhGpuBuffer> trails;
   std::unique_ptr<PhGpuBuffer> trailQuads; // the indices of one trail's
   std::unique_ptr<PhGpuBuffer> table;
-  std::unique_ptr<PhGpuBuffer> colliders; // ColliderEntry
-  std::unique_ptr<PhGpuBuffer> forces;    // ForceEntry
+  std::unique_ptr<PhGpuBuffer> colliders; // PhColliderEntry
+  std::unique_ptr<PhGpuBuffer> forces;    // PhForceEntry
   PhPointGrid grid;                       // of those alive before a step
   std::unique_ptr<PhGpuBuffer> order;     // PhGpuSort's pairs
   std::unique_ptr<PhGpuBuffer> placed;    // PhMeshPlacements
@@ -535,18 +499,12 @@ struct PhParticleSystem::Impl {
     float part = 0.0f;
   };
 
-  // Where one of a collider's or a force's id was; where it is, for a new one.
-  template <typename T>
-  static Eigen::Matrix4f placeBefore(const std::vector<T> &last, const T &now) {
-    const auto found = std::ranges::find(last, now.id, &T::id);
-    return (found == last.end() ? now : *found).matrix.toEigen();
-  }
   // The last step decided ends `part` of their way to where they are now.
   template <typename T>
   static void leave(std::vector<T> &last, std::span<const T> now, float part) {
     std::vector<T> left(now.begin(), now.end());
     for (T &each : left) {
-      const Eigen::Matrix4f before = placeBefore(last, each);
+      const Eigen::Matrix4f before = phPlaceBefore(last, each);
       each.matrix.toEigen() =
           Eigen::Matrix4f(before + part * (each.matrix.toEigen() - before));
     }
@@ -573,20 +531,11 @@ struct PhParticleSystem::Impl {
                             settings->collision == PhParticleCollision::None
                                 ? size_t(0)
                                 : MaxColliders));
-    std::vector<ColliderEntry> entries;
+    std::vector<PhColliderEntry> entries;
     entries.reserve(shown.size());
-    for (const Collider &collider : shown) {
-      const Eigen::Matrix4f after = collider.matrix.toEigen();
-      const Eigen::Matrix4f before = placeBefore(lastColliders, collider);
-      ColliderEntry &entry = entries.emplace_back();
-      putRows(entry.toShapeBefore, before.inverse());
-      putRows(entry.toShapeAfter, after.inverse());
-      putRows(entry.backBefore, before);
-      putRows(entry.backAfter, after);
-      for (int i = 0; i < 3; ++i)
-        entry.size[i] = std::max(collider.size[i], 1e-4f);
-      entry.shape = static_cast<float>(collider.shape);
-    }
+    for (const Collider &collider : shown)
+      entries.push_back(
+          phEntryOf(collider, phPlaceBefore(lastColliders, collider)));
     meetsStale |= renew(meets, std::move(entries));
   }
 
@@ -596,39 +545,10 @@ struct PhParticleSystem::Impl {
   }
   // As setColliders, and after it.
   void setForces(const Emitter &emitter) {
-    std::vector<ForceEntry> entries;
-    for (const Force &each : shownForces(emitter)) {
-      const Eigen::Matrix4f after = each.matrix.toEigen();
-      const Eigen::Matrix4f before = placeBefore(lastForces, each);
-      Eigen::Matrix4f toBefore = before.inverse(), toAfter = after.inverse();
-      // Squashed flat there is no way back, and what a particle got from it
-      // would never leave it.
-      if (!before.allFinite() || !after.allFinite() || !toBefore.allFinite() ||
-          !toAfter.allFinite())
-        continue;
-      if (each.flat) {
-        toBefore.row(2).setZero();
-        toAfter.row(2).setZero();
-      }
-      const PhParticleForce &f = each.force;
-      ForceEntry &entry = entries.emplace_back();
-      putRows(entry.toForceBefore, toBefore);
-      putRows(entry.toForceAfter, toAfter);
-      putRows(entry.backBefore, before);
-      putRows(entry.backAfter, after);
-      for (int i = 0; i < 3; ++i) {
-        entry.halfSize[i] = std::max(each.halfSize[i], 1e-4f);
-        entry.axis[i] = each.axis[i];
-      }
-      entry.kind = static_cast<float>(f.kind);
-      entry.area = static_cast<float>(f.area);
-      entry.strength = f.strength;
-      entry.grip = std::max(f.grip, 0.0f);
-      entry.falloff = std::clamp(f.falloff, 0.0f, 1.0f);
-      entry.outside = f.outside ? 1.0f : 0.0f;
-      entry.swirlSize = std::max(f.turbulenceSize, 1e-3f);
-      entry.swirlSpeed = f.turbulenceSpeed;
-    }
+    std::vector<PhForceEntry> entries;
+    for (const Force &each : shownForces(emitter))
+      if (const auto entry = phEntryOf(each, phPlaceBefore(lastForces, each)))
+        entries.push_back(*entry);
     pullsStale |= renew(pulls, std::move(entries));
   }
 

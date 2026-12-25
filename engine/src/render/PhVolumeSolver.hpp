@@ -4,6 +4,7 @@
 #include "math/PhMatrix.hpp"
 #include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
+#include "render/PhParticleSystem.hpp"
 
 #include <array>
 #include <cstdint>
@@ -56,6 +57,14 @@ public:
     float drag = 0.0f;
     float cooling = 0.5f;
     float fading = 0.2f;
+    // How much of the swirls that cells this large smooth out is given back, a
+    // second.
+    float swirl = 0.0f;
+    // Pushes smoke and warm air here and there, in metres per second squared:
+    // how large the swirls of it are, in metres, and how fast they change.
+    float turbulence = 0.0f;
+    float turbulenceSize = 0.5f;
+    float turbulenceSpeed = 0.5f;
 
     bool operator==(const Settings &) const = default;
   };
@@ -112,6 +121,15 @@ public:
   void moveTo(double seconds);
   // Still air, and the next moveTo() begins again.
   void clear();
+
+  // What pushes the air, and what it goes round, where they are as of the last
+  // moveTo(), as particles have them (PhParticleSystem::Emitter) in the box's
+  // frame. Those that move take the air along. A wind blows all of the air, the
+  // other forces push smoke and warm air; one that ends particles clears it.
+  // The first MaxForces and MaxColliders count; what is thinner than a cell of
+  // the flow may be missed.
+  void setForces(std::vector<PhParticleSystem::Force> forces);
+  void setColliders(std::vector<PhParticleSystem::Collider> colliders);
 
   // Runs the steps moveTo() left, `mostSteps` at most, in `commands` or a
   // command buffer of its own; outside any pass. The first MaxSources count.

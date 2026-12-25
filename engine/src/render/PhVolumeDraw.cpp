@@ -4,6 +4,7 @@
 #include "core/PhByteArray.hpp"
 #include "core/PhLog.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
+#include "gpu/PhGpuComputePipeline.hpp"
 #include "gpu/PhGpuDevice.hpp"
 #include "gpu/PhGpuPipeline.hpp"
 #include "gpu/PhGpuSampler.hpp"
@@ -20,6 +21,7 @@
 #include "resource/texture/PhTextureResource.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <map>
@@ -44,8 +46,24 @@ struct VolumeUniform {
   float box[4];
   float look[4];
   float march[4];
+  float shape[4];
+  float drift[4];
+  float flame[4];
+  float flowPart[4];
+  float glows[16][4];
 };
-static_assert(sizeof(VolumeUniform) == 144);
+static_assert(sizeof(VolumeUniform) == 464);
+
+// Must match volume_light.comp.hlsl's Volume.
+struct LightUniform {
+  float toWorld[16];
+  float toBox[16];
+  float box[4];
+  float look[4];
+};
+static_assert(sizeof(LightUniform) == 160);
+
+constexpr uint32_t kThreads = 4;
 
 struct Cache {
   std::unique_ptr<PhGpuShader> shader;
@@ -53,6 +71,7 @@ struct Cache {
   std::map<std::pair<PhGpuSampleCount, bool>, std::unique_ptr<PhGpuPipeline>>
       pipelines;
   std::unique_ptr<PhGpuSampler> between;
+  std::unique_ptr<PhGpuComputePipeline> light;
   // The server whose teardown this is hooked into; null once torn down.
   PhGpuServer *teardownServer = nullptr;
 };
@@ -75,6 +94,18 @@ bool ensure(PhGpuDevice &device) {
       return false;
     made.between = std::move(sampler);
   }
+  if (!made.light) {
+    PhGpuComputePipeline::Desc desc;
+    desc.path = "exe://shader/volume_light.comp.spv";
+    desc.samplers = 3;
+    desc.readWriteStorageTextures = 1;
+    desc.uniformBuffers = 2;
+    desc.threadsX = desc.threadsY = desc.threadsZ = kThreads;
+    auto light = device.newComputePipeline();
+    if (!light->create(desc))
+      return false;
+    made.light = std::move(light);
+  }
   if (made.shader)
     return true;
   auto shader = device.newShader();
@@ -92,7 +123,7 @@ bool ensure(PhGpuDevice &device) {
   return true;
 }
 
-PhGpuPipeline *pipelineFor(PhGpuSampleCount samples, bool turned) {
+PhGpuDevice *ready() {
   auto *server = PhEngine::instance().findSubsystem<PhGpuServer>();
   if (!server || !server->device())
     return nullptr;
@@ -103,15 +134,22 @@ PhGpuPipeline *pipelineFor(PhGpuSampleCount samples, bool turned) {
     server->addDeviceTeardownHandler([] {
       cache().pipelines.clear();
       cache().shader.reset();
+      cache().light.reset();
       cache().between.reset();
       cache().teardownServer = nullptr;
     });
   }
+  return ensure(*server->device()) ? server->device() : nullptr;
+}
+
+PhGpuPipeline *pipelineFor(PhGpuSampleCount samples, bool turned) {
+  PhGpuDevice *const device = ready();
+  if (!device)
+    return nullptr;
+  Cache &made = cache();
   auto &slot = made.pipelines[{samples, turned}];
   if (slot)
     return slot.get();
-  if (!ensure(*server->device()))
-    return nullptr;
 
   PhGpuGraphicsPipelineDesc desc;
   desc.shader = made.shader.get();
@@ -129,7 +167,7 @@ PhGpuPipeline *pipelineFor(PhGpuSampleCount samples, bool turned) {
   desc.dstColorBlendFactor = PhGpuBlendFactor::OneMinusSrcAlpha;
   desc.srcAlphaBlendFactor = PhGpuBlendFactor::One;
   desc.dstAlphaBlendFactor = PhGpuBlendFactor::OneMinusSrcAlpha;
-  auto pipeline = server->device()->newPipeline();
+  auto pipeline = device->newPipeline();
   pipeline->setDescriptor(desc);
   if (!pipeline->create()) {
     PH_LOG_ERROR("PhVolumeDraw: pipeline create failed");
@@ -147,10 +185,88 @@ void put(float (&to)[16], const PhMatrix4f &matrix) {
   std::memcpy(to, matrix.data(), sizeof(to));
 }
 
+float linearOf(float signal) { return std::pow(std::max(signal, 0.0f), 2.2f); }
+
 } // namespace
 
+PhVolumeLight::PhVolumeLight() = default;
+PhVolumeLight::~PhVolumeLight() = default;
+
+void PhVolumeLight::release() {
+  _isReady = false;
+  _texture.reset();
+}
+
+bool PhVolumeLight::prepare(PhGpuCommandBuffer &commands, PhGpuTexture &smoke,
+                            const PhVolumeDraw &draw) {
+  _isReady = false;
+  const PhFrameLighting *const lit = draw.lighting;
+  if (!lit || lit->lights.empty())
+    return false;
+  const PhMatrix4f toBox = draw.world.inverse();
+  PhGpuDevice *const device = ready();
+  const auto white = PhSurfaceMaterial3dResource::whiteTexture();
+  if (!device || !toBox.toEigen().allFinite() || !white ||
+      !white->gpuTexture() || !white->gpuSampler())
+    return false;
+
+  std::array<uint32_t, 3> cells = {smoke.width(), smoke.height(),
+                                   smoke.depthOrLayers()};
+  const uint32_t longest = std::max({cells[0], cells[1], cells[2]});
+  if (longest > MaxCells)
+    for (uint32_t &count : cells)
+      count = std::max(count * MaxCells / longest, 1u);
+  if (!_texture || _texture->width() != cells[0] ||
+      _texture->height() != cells[1] || _texture->depthOrLayers() != cells[2]) {
+    auto texture = device->newTexture();
+    texture->setType(PhGpuTextureType::Texture3D);
+    texture->setFormat(PhGpuTextureFormat::RGBA16F);
+    texture->setSize(cells[0], cells[1], cells[2]);
+    texture->setUsage(PhGpuTextureUsage::Sampler |
+                      PhGpuTextureUsage::ComputeStorageWrite);
+    if (!texture->create())
+      return false;
+    _texture = std::move(texture);
+  }
+
+  LightUniform volume{};
+  put(volume.toWorld, draw.world);
+  put(volume.toBox, toBox);
+  for (int i = 0; i < 3; ++i)
+    volume.box[i] = draw.size[i] * 0.5f;
+  volume.box[3] = std::max(draw.edgeSoftness, 0.0f);
+  volume.look[0] = std::max(draw.look.opacity, 0.0f);
+  volume.look[1] = std::clamp(draw.look.scattering, 0.0f, 1.0f);
+  PhLightUniformBlock lights{};
+  phPackLighting(lit, lights);
+
+  // Not in place: a view drawn before this one may still read its own.
+  const PhGpuStorageTextureTarget target{_texture.get()};
+  if (!commands.beginComputePass({&target, 1}, {}))
+    return false;
+  commands.bindComputePipeline(*cache().light);
+  const auto bind = [&](uint32_t slot, PhGpuTexture *texture,
+                        PhGpuSampler *sampler) {
+    const bool there = texture && sampler;
+    commands.bindComputeSampler(slot, there ? *texture : *white->gpuTexture(),
+                                there ? *sampler : *white->gpuSampler());
+  };
+  bind(0, &smoke, cache().between.get());
+  bind(1, lit->shadowAtlas, lit->shadowSampler);
+  bind(2, lit->cookieAtlas, lit->cookieSampler);
+  commands.pushComputeUniformData(0, bytesOf(volume));
+  commands.pushComputeUniformData(1, bytesOf(lights));
+  const auto groups = [](uint32_t count) {
+    return (count + kThreads - 1) / kThreads;
+  };
+  commands.dispatch(groups(cells[0]), groups(cells[1]), groups(cells[2]));
+  commands.endComputePass();
+  _isReady = true;
+  return true;
+}
+
 bool phDrawVolume(PhGpuCommandBuffer &commands, PhGpuTexture &smoke,
-                  const PhVolumeDraw &draw) {
+                  PhGpuTexture *light, const PhVolumeDraw &draw) {
   Eigen::Matrix4f cube = draw.world.toEigen();
   for (int axis = 0; axis < 3; ++axis)
     cube.col(axis) *= draw.size[axis];
@@ -182,12 +298,35 @@ bool phDrawVolume(PhGpuCommandBuffer &commands, PhGpuTexture &smoke,
   const bool isHidden = draw.sceneDepth && nearest;
   volume.ahead[3] = isHidden ? 1.0f : 0.0f;
   volume.box[3] = std::max(draw.cellSize, 1e-5f);
-  volume.look[0] = draw.tint.r;
-  volume.look[1] = draw.tint.g;
-  volume.look[2] = draw.tint.b;
-  volume.look[3] = std::max(draw.opacity, 0.0f);
+  const PhVolumeLook &look = draw.look;
+  volume.look[0] = linearOf(look.tint.r);
+  volume.look[1] = linearOf(look.tint.g);
+  volume.look[2] = linearOf(look.tint.b);
+  volume.look[3] = std::max(look.opacity, 0.0f);
   volume.march[0] = static_cast<float>(std::max(draw.steps, 1));
-  volume.march[1] = draw.lighting ? 1.0f : 0.0f;
+  volume.march[1] = !draw.lighting ? 0.0f : light ? 2.0f : 1.0f;
+  const float lump = std::max(look.detailSize, 1e-4f);
+  volume.shape[0] = std::max(draw.edgeSoftness, 0.0f);
+  volume.shape[1] = std::clamp(look.detail, 0.0f, 1.0f);
+  volume.shape[2] = 1.0f / lump;
+  volume.shape[3] = lump;
+  for (int i = 0; i < 3; ++i) {
+    volume.drift[i] = draw.drift[i] / lump;
+    // It has the far faces of the last cells too.
+    volume.flowPart[i] =
+        float(draw.flowCells[i]) / float(draw.flowCells[i] + 1);
+  }
+  volume.flame[0] = draw.flow ? std::max(look.flame, 0.0f) : 0.0f;
+  volume.flame[1] = look.flameHeat[0];
+  volume.flame[2] =
+      1.0f / std::max(look.flameHeat[1] - look.flameHeat[0], 1e-4f);
+  if (volume.flame[0] > 0.0f)
+    for (int i = 0; i < 16; ++i) {
+      const PhColor color = look.flameColors.color(float(i) / 15.0f);
+      volume.glows[i][0] = linearOf(color.r) * color.a;
+      volume.glows[i][1] = linearOf(color.g) * color.a;
+      volume.glows[i][2] = linearOf(color.b) * color.a;
+    }
 
   const PhFrameLighting *const lit = draw.lighting;
   PhLightUniformBlock lights{};
@@ -208,10 +347,10 @@ bool phDrawVolume(PhGpuCommandBuffer &commands, PhGpuTexture &smoke,
   };
   bind(0, &smoke, cache().between.get());
   bind(1, isHidden ? draw.sceneDepth : nullptr, nearest);
-  bind(2, lit ? lit->shadowAtlas : nullptr, lit ? lit->shadowSampler : nullptr);
-  bind(3, lit ? lit->cookieAtlas : nullptr, lit ? lit->cookieSampler : nullptr);
-  bind(4, isAround ? around->irradiance : nullptr,
+  bind(2, light ? light : &smoke, cache().between.get());
+  bind(3, isAround ? around->irradiance : nullptr,
        isAround ? around->mapSampler : nullptr);
+  bind(4, draw.flow ? draw.flow : &smoke, cache().between.get());
   commands.pushVertexUniformData(0, bytesOf(box));
   commands.pushFragmentUniformData(0, bytesOf(volume));
   commands.pushFragmentUniformData(1, bytesOf(lights));

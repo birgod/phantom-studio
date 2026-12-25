@@ -3,15 +3,15 @@
 #include "core/PhShowClock.hpp"
 
 #include <algorithm>
+#include <utility>
 
 void PhVolumePlayback::advance(double seconds) {
   if (_state == PhPlaybackState::Playing)
     _position += std::max(0.0, seconds * _rate);
 }
 
-void PhVolumePlayback::prepare(
-    const PhVolumeSolver::Settings &settings,
-    std::span<const PhVolumeSolver::Source> sources) {
+void PhVolumePlayback::prepare(const PhVolumeSolver::Settings &settings,
+                               Around around) {
   if (_state == PhPlaybackState::Stopped) {
     _solver.clear();
     return;
@@ -22,6 +22,9 @@ void PhVolumePlayback::prepare(
   if (_solver.grid() != before)
     _makesUp = true;
   _solver.moveTo(_position);
+  _solver.setForces(std::move(around.forces));
+  _solver.setColliders(std::move(around.colliders));
+  const auto &sources = around.sources;
 
   if (PhShowClock::isDriven()) {
     do

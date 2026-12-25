@@ -11,6 +11,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <numbers>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 #include <Eigen/Geometry>
@@ -480,14 +482,229 @@ TEST_F(PhVolumeSolverTest, OddSourcesDoNoHarm) {
   EXPECT_GT(whole().sum, 0.0);
 }
 
+// A box in the way: smoke let in round it is not in it, no air goes through it,
+// and what is left to solve gets less with more rounds, as without one.
+TEST_F(PhVolumeSolverTest, GoesRoundWhatIsInTheWay) {
+  PhParticleSystem::Collider box;
+  box.shape = PhParticleSystem::Collider::Shape::Box;
+  box.size = {0.375f, 0.25f, 0.375f}; // whole cells of the flow
+  Source source;
+  source.halfSize = {0.5f, 0.5f, 0.5f};
+  source.velocity = {0.0f, 1.0f, 0.0f};
+  source.grip = 5.0f;
+  std::vector<double> left;
+  for (const uint32_t rounds : {10u, 40u, 320u}) {
+    Settings settings = small();
+    settings.closed = true;
+    settings.pressureRounds = rounds;
+    solver.setSettings(settings);
+    solver.clear();
+    solver.setColliders({box});
+    run(1.0, {source});
+    left.push_back(unsolved());
+  }
+  EXPECT_LT(left[1], left[0]);
+  EXPECT_LT(left[2], 1e-3); // as near as halves come
+
+  const auto smoke = solver.readSmoke();
+  const auto flow = solver.readFlow();
+  const auto &grid = solver.grid();
+  // Its corners are as round as the flow's cells make them.
+  double inside = 0.0, core = 0.0, above = 0.0;
+  for (uint32_t z = 0; z < 32; ++z)
+    for (uint32_t y = 0; y < 32; ++y)
+      for (uint32_t x = 0; x < 32; ++x) {
+        const double density = smoke[x + 32 * (y + size_t{32} * z)][3];
+        const bool isIn =
+            x >= 10 && x < 22 && y >= 12 && y < 20 && z >= 10 && z < 22;
+        (isIn ? inside : above) += isIn || y >= 20 ? density : 0.0;
+        if (x >= 11 && x < 21 && y >= 13 && y < 19 && z >= 11 && z < 21)
+          core += density;
+      }
+  EXPECT_EQ(core, 0.0);
+  EXPECT_LT(inside, 0.01 * above);
+  EXPECT_GT(above, 10.0);
+  ASSERT_EQ(grid.flow[0], 16u);
+  for (uint32_t z = 5; z < 11; ++z)
+    for (uint32_t x = 5; x < 11; ++x)
+      for (uint32_t y = 6; y <= 10; ++y)
+        ASSERT_EQ(flowAt(flow, x, y, z)[1], 0.0f) << x << " " << y << " " << z;
+  // Gone, the air is free again.
+  solver.setColliders({});
+  run(1.5, {source});
+  EXPECT_GT(flowAt(solver.readFlow(), 8, 8, 8)[1], 0.05f);
+}
+
+// One that moves takes the air along at its own speed, however many steps a
+// picture has.
+TEST_F(PhVolumeSolverTest, IsPushedByWhatMoves) {
+  PhParticleSystem::Collider ball;
+  ball.id = 1;
+  ball.shape = PhParticleSystem::Collider::Shape::Capsule;
+  ball.size = {0.4f, 0.0f, 0.0f};
+  for (const double frame : {1.0 / 144.0, 1.0 / 60.0, 1.0 / 20.0}) {
+    solver.setSettings(small());
+    solver.clear();
+    for (int i = 0; i * frame < 0.5 + 1e-6; ++i) {
+      ball.matrix = at(-0.5f + float(i * frame), 0.0f, 0.0f);
+      solver.moveTo(i * frame);
+      solver.setColliders({ball});
+      while (solver.behind() > 0)
+        ASSERT_TRUE(solver.prepare({}, 2));
+    }
+    const auto flow = solver.readFlow();
+    // It is in the middle now, going to +X by a metre a second.
+    EXPECT_NEAR(flowAt(flow, 8, 8, 8)[0], 1.0f, 0.02f) << frame;
+    EXPECT_GT(flowAt(flow, 12, 8, 8)[0], 0.1f) << "before it, " << frame;
+  }
+}
+
+TEST_F(PhVolumeSolverTest, IsMovedByForces) {
+  using Force = PhParticleSystem::Force;
+  Source source;
+  source.density = 10.0f;
+  source.heat = 0.0f;
+  const auto moved = [&](std::vector<Force> forces) {
+    solver.setSettings(small());
+    solver.clear();
+    solver.setForces({});
+    run(0.1, {source});
+    const Whole before = whole();
+    solver.setForces(std::move(forces));
+    run(0.6);
+    const Whole after = whole();
+    solver.setForces({});
+    return std::pair(Eigen::Vector3d(after.middle - before.middle),
+                     after.sum / before.sum);
+  };
+  Force wind;
+  wind.force.kind = PhParticleForceKind::Wind;
+  wind.force.area = PhParticleForceArea::Everywhere;
+  wind.force.strength = 1.0f;
+  wind.force.grip = 1000.0f;
+  // Its own up is the box's +X.
+  Eigen::Matrix4f turned = Eigen::Matrix4f::Identity();
+  turned.topLeftCorner<3, 3>() =
+      Eigen::AngleAxisf(-std::numbers::pi_v<float> / 2.0f,
+                        Eigen::Vector3f::UnitZ())
+          .toRotationMatrix();
+  wind.matrix = PhMatrix4f(turned);
+  const auto [blown, kept] = moved({wind});
+  EXPECT_NEAR(blown.x(), 0.5, 0.05);
+  EXPECT_NEAR(blown.y(), 0.0, 0.01);
+  EXPECT_NEAR(kept, 1.0, 0.05);
+
+  Force pull;
+  pull.force.strength = 5.0f;
+  pull.halfSize = {0.8f, 0.8f, 0.8f};
+  pull.matrix = at(0.0f, 0.5f, 0.0f);
+  const Eigen::Vector3d drawn = moved({pull}).first;
+  EXPECT_GT(drawn.y(), 0.05);
+  EXPECT_NEAR(drawn.x(), 0.0, 0.01);
+
+  Force kill;
+  kill.force.kind = PhParticleForceKind::Kill;
+  kill.force.area = PhParticleForceArea::Box;
+  kill.halfSize = {1.0f, 1.0f, 1.0f};
+  kill.matrix = at(1.0f, 0.0f, 0.0f);
+  const auto [away, half] = moved({kill});
+  EXPECT_NEAR(half, 0.5, 0.05);
+  EXPECT_LT(away.x(), -0.05);
+}
+
+// A column of air that turns keeps its core, which would spread out.
+TEST_F(PhVolumeSolverTest, KeepsItsSwirls) {
+  Source full;
+  full.shape = Source::Shape::Box;
+  full.halfSize = {2.0f, 2.0f, 2.0f};
+  full.density = 10.0f;
+  full.heat = 0.0f;
+  PhParticleSystem::Force vortex;
+  vortex.force.kind = PhParticleForceKind::Vortex;
+  vortex.force.strength = 4.0f;
+  vortex.halfSize = {0.6f, 0.6f, 0.6f};
+  const auto turning = [&](float swirl) {
+    Settings settings = small();
+    settings.closed = true;
+    settings.swirl = 0.0f;
+    solver.setSettings(settings);
+    solver.clear();
+    solver.setForces({vortex});
+    run(0.5, {full});
+    solver.setForces({});
+    settings.swirl = swirl;
+    solver.setSettings(settings);
+    run(1.0);
+    // How sharply it turns: the root of the mean square over the cells.
+    const auto flow = solver.readFlow();
+    const auto along = [&](int axis, int part, uint32_t x, uint32_t y,
+                           uint32_t z) {
+      const uint32_t dx = axis == 0, dy = axis == 1, dz = axis == 2;
+      return (flowAt(flow, x + dx, y + dy, z + dz)[part] -
+              flowAt(flow, x - dx, y - dy, z - dz)[part]) *
+             4.0;
+    };
+    double sum = 0.0;
+    for (uint32_t z = 1; z < 15; ++z)
+      for (uint32_t y = 1; y < 15; ++y)
+        for (uint32_t x = 1; x < 15; ++x) {
+          const Eigen::Vector3d turn(
+              along(1, 2, x, y, z) - along(2, 1, x, y, z),
+              along(2, 0, x, y, z) - along(0, 2, x, y, z),
+              along(0, 1, x, y, z) - along(1, 0, x, y, z));
+          sum += turn.squaredNorm();
+        }
+    return std::sqrt(sum / (14.0 * 14.0 * 14.0));
+  };
+  const double lost = turning(0.0f), kept = turning(2.0f);
+  EXPECT_GT(lost, 0.1);
+  EXPECT_GT(kept, lost * 1.1);
+}
+
+TEST_F(PhVolumeSolverTest, TurbulenceIsTheSameEveryTime) {
+  Settings settings = small();
+  settings.turbulence = 3.0f;
+  settings.swirl = 4.0f;
+  Source source;
+  source.density = 4.0f;
+  const auto after = [&](double frame) {
+    solver.setSettings(settings);
+    solver.clear();
+    for (int i = 1; i * frame < 1.0 + 1e-6; ++i)
+      run(i * frame, {source});
+    return solver.readSmoke();
+  };
+  const auto smoke = after(1.0 / 60.0);
+  EXPECT_GT(whole().sum, 0.01);
+  // It has a side to it, which without it nothing has.
+  EXPECT_GT(std::abs(whole().middle.x()) + std::abs(whole().middle.z()), 0.005);
+  EXPECT_EQ(smoke, after(1.0 / 20.0));
+  settings.turbulence = 0.0f;
+  settings.swirl = 0.0f;
+  after(1.0 / 60.0);
+  EXPECT_NEAR(whole().middle.x(), 0.0, 0.002);
+}
+
 // PH_VOLUME_TIMES=1: what a step takes, printed.
 TEST_F(PhVolumeSolverTest, Times) {
   if (!std::getenv("PH_VOLUME_TIMES"))
     GTEST_SKIP() << "set PH_VOLUME_TIMES to measure";
   const Source sources[] = {Source()};
-  for (const auto &[cells, ratio] :
-       {std::pair{64, 2}, {128, 2}, {128, 1}, {256, 2}}) {
+  PhParticleSystem::Collider ball;
+  ball.id = 1;
+  ball.shape = PhParticleSystem::Collider::Shape::Ellipsoid;
+  ball.size = {0.3f, 0.3f, 0.3f};
+  for (const auto &[cells, ratio, isFull] : {std::tuple{64, 2, false},
+                                             {128, 2, false},
+                                             {128, 1, false},
+                                             {256, 2, false},
+                                             {128, 2, true}}) {
     Settings settings;
+    // As a field has it, and something in the way.
+    settings.swirl = isFull ? 4.0f : 0.0f;
+    settings.turbulence = isFull ? 0.6f : 0.0f;
+    if (isFull)
+      solver.setColliders({ball});
     settings.cellSize = 2.0f / float(cells);
     settings.flowRatio = uint32_t(ratio);
     solver.setSettings(settings);
@@ -503,7 +720,8 @@ TEST_F(PhVolumeSolverTest, Times) {
     waitForGpu();
     const std::chrono::duration<double, std::milli> taken =
         std::chrono::steady_clock::now() - start;
-    std::printf("%d^3 smoke, %d^3 flow: %.2f ms a step\n", cells, cells / ratio,
+    std::printf("%d^3 smoke, %d^3 flow%s: %.2f ms a step\n", cells,
+                cells / ratio, isFull ? ", with all" : "",
                 taken.count() / kSteps);
   }
 }

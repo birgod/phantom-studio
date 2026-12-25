@@ -2,15 +2,20 @@
 // from where that enters the box, or from the eye, to where it leaves or meets
 // something. Drawn on the box's far faces, which are there from inside too.
 
-#define PH_SHADOW_TEX_REG t2
-#define PH_SHADOW_SMP_REG s2
-#define PH_COOKIE_TEX_REG t3
-#define PH_COOKIE_SMP_REG s3
 #define PH_FOG_REG b2
 #define PH_FOG_SPACE space3
+// Of lighting.hlsli it takes what is all round alone: what comes from the
+// lamps is in lightMap (volume_light.comp.hlsl). These stay unused, after all
+// that is there.
+#define PH_SHADOW_TEX_REG t5
+#define PH_SHADOW_SMP_REG s5
+#define PH_COOKIE_TEX_REG t6
+#define PH_COOKIE_SMP_REG s6
 #include "environment.hlsli"
 #include "lighting.hlsli"
 #include "fog.hlsli"
+#include "gradient_noise.hlsli"
+#include "volume_box.hlsli"
 
 // rgb: its colour times how much there is; a: that.
 Texture3D smokeMap : register(t0, space2);
@@ -19,8 +24,13 @@ SamplerState smokeSmp : register(s0, space2);
 // through its sampler for Metal's sake, as occlusionMap is.
 Texture2D sceneDepth : register(t1, space2);
 SamplerState sceneDepthSmp : register(s1, space2);
-Texture2D irradianceMap : register(t4, space2);
-SamplerState irradianceSmp : register(s4, space2);
+Texture3D lightMap : register(t2, space2);
+SamplerState lightSmp : register(s2, space2);
+Texture2D irradianceMap : register(t3, space2);
+SamplerState irradianceSmp : register(s3, space2);
+// w: how warm the air is (PhVolumeSolver::flow).
+Texture3D flowMap : register(t4, space2);
+SamplerState flowSmp : register(s4, space2);
 
 cbuffer VolumeBlock : register(b0, space3)
 {
@@ -30,7 +40,16 @@ cbuffer VolumeBlock : register(b0, space3)
     float4 box;     // xyz: half its sides; w: a cell's
     // rgb: multiplies its colour; w: how much a metre of a density of 1 hides
     float4 look;
-    float4 march;   // x: steps at most; y: 1 where it is lit
+    float4 march;   // x: steps at most; y: 1 where it is lit, 2 by lamps too
+    // x: metres the box's edges are soft for; y: how deep the lumps bite;
+    // z: how many are in a metre; w: how large they are
+    float4 shape;
+    float4 drift;   // xyz: how far the lumps have gone
+    // x: how bright flames are; y: how warm the faintest is; z: 1 by how much
+    // warmer the brightest is
+    float4 flame;
+    float4 flowPart; // xyz: of flowMap, what is its cells
+    float4 glows[16]; // rgb: a flame's light, from the faintest to the brightest
 };
 
 struct Input
@@ -39,54 +58,27 @@ struct Input
     float4 position : SV_Position;
 };
 
-// Towards a light: few, as what is far off matters little one by one.
-static const int kShadeSteps = 6;
+float3 inTexture(float3 at) { return at / (2.0 * box.xyz) + 0.5; }
 
-float4 smokeAt(float3 at)
+// 0 to 1: lumps, with smaller ones on them.
+float lumps(float3 at)
 {
-    return smokeMap.SampleLevel(smokeSmp, at / (2.0 * box.xyz) + 0.5, 0);
+    const float3 p = at * shape.z - drift.xyz;
+    const float sum = noiseAt(p).w + 0.5 * noiseAt(p * 2.03 + 17.1 - drift.xyz).w;
+    return saturate(0.5 + 0.6 * sum);
 }
 
-// Where a line is in the box, from and to; not at all where that is backwards.
-float2 inBox(float3 start, float3 along)
+// What is there takes it, and what is thin is gone.
+float bitten(float there, float bites)
 {
-    const float3 slope = float3(abs(along.x) < 1e-7 ? 1e-7 : along.x,
-                                abs(along.y) < 1e-7 ? 1e-7 : along.y,
-                                abs(along.z) < 1e-7 ? 1e-7 : along.z);
-    const float3 a = (-box.xyz - start) / slope;
-    const float3 b = (box.xyz - start) / slope;
-    const float3 near = min(a, b), far = max(a, b);
-    return float2(max(near.x, max(near.y, near.z)), min(far.x, min(far.y, far.z)));
+    return saturate((there - bites) / max(1.0 - bites, 1e-3));
 }
 
-// Whether nothing of the scene is between; one tap, as the fog's shafts.
-bool shines(int i, float3 world)
+float3 glowOf(float hot)
 {
-    if (lightShadowTile[i].w < 0.5)
-        return true;
-    PhDepthMapLookup lookup;
-    if (phLooksAllRound(i))
-        lookup = phPointShadowLookup(i, world);
-    else
-        lookup = phDepthMapProject(lightShadowViewProjection[i], world, lightShadowTile[i].xyz);
-    return !lookup.inside ||
-           lookup.depth - 0.0004 <= shadowAtlasMap.SampleLevel(shadowAtlasSmp, lookup.uv, 0).r;
-}
-
-// What is left of a light after the smoke between.
-float comesThrough(int i, float3 world, float3 at, float3 toLight)
-{
-    const float3 along = mul((float3x3)toBox, toLight);
-    float far = inBox(at, along).y;
-    if ((int)lightDirectionKind[i].w != PH_LIGHT_DIRECTIONAL)
-        far = min(far, length(lightPositionRange[i].xyz - world));
-    if (far <= 0.0)
-        return 1.0;
-    const float stride = far / kShadeSteps;
-    float thick = 0.0;
-    for (int k = 0; k < kShadeSteps; ++k)
-        thick += smokeAt(at + along * ((k + 0.5) * stride)).a;
-    return exp(-thick * look.w * stride * length(along));
+    const float at = hot * 15.0;
+    const int below = min((int)at, 14);
+    return lerp(glows[below].rgb, glows[below + 1].rgb, at - below);
 }
 
 // The light from all round: alike everywhere, as smoke has no side.
@@ -100,20 +92,6 @@ float3 fromAllRound()
     for (int i = 0; i < 6; ++i)
         sum += irradianceMap.SampleLevel(irradianceSmp, phEnvEquirectangularUv(kWays[i]), 0).rgb;
     return sum / 6.0 * environmentTint.rgb * environmentParams.x;
-}
-
-float3 fromLamps(float3 world, float3 at)
-{
-    float3 sum = 0.0;
-    for (int i = 0; i < lightCount.x; ++i) {
-        PhLightSample lamp;
-        if (!phSampleLight(i, world, lamp) || !shines(i, world))
-            continue;
-        // As a white wall sends it back: light goes to and fro in smoke before
-        // it leaves, and a single turn on its way would be far too dark.
-        sum += lamp.radiance * (comesThrough(i, world, at, lamp.L) / 3.14159265);
-    }
-    return sum;
 }
 
 // Premultiplied, over what is there.
@@ -130,7 +108,7 @@ float4 main(Input input) : SV_Target
     // The same line in the box, still by metres of the world.
     const float3 start = mul(toBox, float4(from, 1.0)).xyz;
     const float3 along = mul((float3x3)toBox, way);
-    const float2 inside = inBox(start, along);
+    const float2 inside = inBox(start, along, box.xyz);
     const float near = max(inside.x, 0.0);
     float far = inside.y;
     if (ahead.w > 0.5) {
@@ -153,31 +131,56 @@ float4 main(Input input) : SV_Target
     const uint order = ((low.x ^ low.y) << 3) | (low.y << 2) | ((high.x ^ high.y) << 1) | high.y;
     const float offset = (order + 0.5) / 16.0;
 
-    const bool isLit = march.y > 0.5;
-    const float3 allRound = isLit ? fromAllRound() : (float3)1.0;
+    const float3 allRound = march.y > 0.5 ? fromAllRound() : (float3)1.0;
     float3 light = 0.0;
     float through = 1.0;
     float distances = 0.0;
+    float weights = 0.0;
     for (int k = 0; k < (int)steps && through > 0.005; ++k) {
         const float away = near + (k + offset) * stride;
         const float3 at = start + along * away;
-        const float4 smoke = smokeAt(at);
-        const float thick = smoke.a * look.w;
-        if (thick < 1e-4)
+        const float edge = byTheEdge(at, box.xyz, shape.x);
+        const float4 smoke = smokeMap.SampleLevel(smokeSmp, inTexture(at), 0);
+        float thick = smoke.a * look.w * edge;
+        float hot = 0.0;
+        if (flame.x > 0.0) {
+            const float heat = flowMap.SampleLevel(flowSmp, inTexture(at) * flowPart.xyz, 0).w;
+            hot = saturate((heat - flame.y) * flame.z);
+        }
+        if (thick < 1e-4 && hot <= 0.0)
             continue;
+        if (shape.y > 0.0) {
+            const float bites = shape.y * lumps(at);
+            // By what a lump of it hides, thin or thick as smoke may be.
+            const float hides = 1.0 - exp(-thick * shape.w);
+            thick *= bitten(hides, bites) / max(hides, 1e-6);
+            hot = bitten(hot, bites);
+        }
+        const float metres = stride * metresOf;
         // What this step sends to the eye is as much as it hides.
-        const float share = through * (1.0 - exp(-thick * stride * metresOf));
-        float3 shine = allRound;
-        if (isLit)
-            shine += fromLamps(from + way * away, at);
-        light += smoke.rgb / smoke.a * look.rgb * shine * share;
-        distances += away * share;
+        const float share = through * (1.0 - exp(-thick * metres));
+        float weight = share;
+        if (share > 0.0) {
+            float3 shine = allRound;
+            if (march.y > 1.5)
+                shine += lightMap.SampleLevel(lightSmp, inTexture(at), 0).rgb;
+            light += smoke.rgb / max(smoke.a, 1e-6) * look.rgb * shine * share;
+        }
+        if (hot > 0.0) {
+            // It glows all along the step, of which the smoke hides the rest.
+            const float seen = thick * metres > 1e-3 ? share / thick : through * metres;
+            const float3 glow = glowOf(hot) * (flame.x * edge * seen);
+            light += glow;
+            weight += max(glow.r, max(glow.g, glow.b));
+        }
+        distances += away * weight;
+        weights += weight;
         through -= share;
     }
-    const float cover = 1.0 - through;
-    if (cover < 1e-4)
+    if (weights < 1e-4)
         discard;
+    const float cover = 1.0 - through;
     // The air before it, as far as it is on the whole.
-    const float hidden = phFogCoverOf(from + way * (distances / cover));
+    const float hidden = phFogCoverOf(from + way * (distances / weights));
     return float4(light * (1.0 - hidden) + fogLight.rgb * (hidden * cover), cover);
 }

@@ -5,7 +5,7 @@
 #include "reflection/PhApi.hpp"
 #include "render/PhVolumeSolver.hpp"
 
-#include <span>
+#include <vector>
 
 // Smoke being played: the clock and the PhVolumeSolver that keeps up with it.
 //
@@ -20,9 +20,14 @@ public:
 
   // `seconds` have passed for the owner. Nothing unless playing.
   void advance(double seconds);
+  // What acts on the smoke now, in the box's frame.
+  struct Around {
+    std::vector<PhVolumeSolver::Source> sources;
+    std::vector<PhParticleSystem::Force> forces;
+    std::vector<PhParticleSystem::Collider> colliders;
+  };
   // The smoke of this moment, or on the way to it. Outside any render pass.
-  void prepare(const PhVolumeSolver::Settings &settings,
-               std::span<const PhVolumeSolver::Source> sources);
+  void prepare(const PhVolumeSolver::Settings &settings, Around around);
   // The picture is not finished with itself: playing, or behind.
   bool isLive() const;
   PhDiagnostic diagnostic() const;

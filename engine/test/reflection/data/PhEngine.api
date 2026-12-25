@@ -5200,6 +5200,17 @@ type Resource.VideoTimecodeResource : ProcessorResource
   property rate: TimecodeRate
   property source: Ref<Resource>
   property timecode: string [readonly] [transient]
+type Resource.VolumeMaterialResource : Resource
+  constructor()
+  property detail: float
+  property detailSize: float [m]
+  property detailSpeed: float [m/s]
+  property flame: float
+  property flameColors: Gradient
+  property flameHeat: Vector2f
+  property opacity: float
+  property scattering: float
+  property tint: Color
 type Resource.WebCameraResource : VideoInputResource
   constructor()
   method deviceOptions() -> string
@@ -6932,12 +6943,16 @@ type Scene3d.VolumeFieldComponent3d : Component3d
   method stop() -> void
   property cellSize: float [m]
   property closed: bool
+  property collisionMask: unsigned int
   property cooling: float
   property drag: float
+  property edgeSoftness: float [m]
   property emitterMask: unsigned int
   property fading: float
   property flowRatio: int
+  property forceMask: unsigned int
   property lift: float
+  property material: Ref<VolumeMaterialResource>
   property opacity: float
   property playOnStart: bool
   property playbackRate: double
@@ -6947,7 +6962,11 @@ type Scene3d.VolumeFieldComponent3d : Component3d
   property size: Vector3f [m]
   property status: Diagnostic [readonly]
   property steps: int
+  property swirl: float
   property tint: Color
+  property turbulence: float
+  property turbulenceSize: float [m]
+  property turbulenceSpeed: float
   property weight: float
 type SceneComposite.AnimationLayerComponent : LayerComponent
   constructor()

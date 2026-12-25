@@ -2,6 +2,7 @@
 
 #include "PhEngine.hpp"
 #include "core/PhByteArray.hpp"
+#include "gpu/PhGpuBuffer.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "gpu/PhGpuComputePipeline.hpp"
 #include "gpu/PhGpuDevice.hpp"
@@ -9,6 +10,7 @@
 #include "gpu/PhGpuServer.hpp"
 #include "gpu/PhGpuTexture.hpp"
 #include "math/PhHalf.hpp"
+#include "render/PhParticleEntries.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -45,8 +47,18 @@ struct VolumeUniform {
   float flowKept;
   float heatKept;
   float smokeKept;
+  uint32_t forceCount;
+  uint32_t colliderCount;
+  float part;
+  float pace;
+  float swirl;
+  float turbulence;
+  float turbulenceSize;
+  float turbulenceSpeed;
+  float now;
+  float unused[3];
 };
-static_assert(sizeof(VolumeUniform) == 64);
+static_assert(sizeof(VolumeUniform) == 112);
 
 struct SourceUniform {
   float rows[3][4];
@@ -75,7 +87,17 @@ void put(float (&to)[3], const PhVector3f &from) {
   to[2] = from.z();
 }
 
-enum Stage : size_t { Clear, Flow, Gain, Pressure, Project, Smoke, StageCount };
+enum Stage : size_t {
+  Clear,
+  Solid,
+  Spin,
+  Flow,
+  Gain,
+  Pressure,
+  Project,
+  Smoke,
+  StageCount
+};
 
 // For the whole process; dropped at device teardown, which it outlives.
 struct PipelineCache {
@@ -134,20 +156,23 @@ bool ensure(PipelineCache &cache) {
     return false;
   struct Made {
     const char *path;
-    uint32_t samplers, textures, uniforms;
+    uint32_t samplers, buffers, textures, uniforms;
   };
   constexpr std::array<Made, StageCount> kMade = {{
-      {"exe://shader/volume_clear.comp.spv", 0, 3, 1},
-      {"exe://shader/volume_flow.comp.spv", 2, 1, 2},
-      {"exe://shader/volume_gain.comp.spv", 1, 1, 1},
-      {"exe://shader/volume_pressure.comp.spv", 2, 1, 1},
-      {"exe://shader/volume_project.comp.spv", 2, 1, 1},
-      {"exe://shader/volume_smoke.comp.spv", 2, 1, 2},
+      {"exe://shader/volume_clear.comp.spv", 0, 0, 3, 1},
+      {"exe://shader/volume_solid.comp.spv", 0, 1, 1, 1},
+      {"exe://shader/volume_spin.comp.spv", 1, 0, 1, 1},
+      {"exe://shader/volume_flow.comp.spv", 4, 1, 1, 2},
+      {"exe://shader/volume_gain.comp.spv", 2, 0, 1, 1},
+      {"exe://shader/volume_pressure.comp.spv", 3, 0, 1, 1},
+      {"exe://shader/volume_project.comp.spv", 3, 0, 1, 1},
+      {"exe://shader/volume_smoke.comp.spv", 3, 1, 1, 2},
   }};
   for (size_t i = 0; i < StageCount; ++i) {
     PhGpuComputePipeline::Desc desc;
     desc.path = kMade[i].path;
     desc.samplers = kMade[i].samplers;
+    desc.readOnlyStorageBuffers = kMade[i].buffers;
     desc.readWriteStorageTextures = kMade[i].textures;
     desc.uniformBuffers = kMade[i].uniforms;
     desc.threadsX = desc.threadsY = desc.threadsZ = kThreads;
@@ -212,11 +237,88 @@ struct PhVolumeSolver::Impl {
   bool isBegun = false;
 
   Turns flow, smoke, pressure;
-  std::unique_ptr<PhGpuTexture> gain;
+  std::unique_ptr<PhGpuTexture> gain, solid, spin;
+
+  using Force = PhParticleSystem::Force;
+  using Collider = PhParticleSystem::Collider;
+  std::vector<Force> forces, lastForces;
+  std::vector<Collider> colliders, lastColliders;
+  // In seconds: when these are where they are, and when the last ones were.
+  double moment = 0.0;
+  double lastMoment = 0.0;
+  std::unique_ptr<PhGpuBuffer> forceBuffer, colliderBuffer;
+  uint32_t forceCount = 0;
+  // `solid` says there is nothing.
+  bool isSolidClear = false;
 
   bool ensureTextures(PhGpuDevice &device);
+  bool upload(PhGpuDevice &device);
+  // Of the way from the last places to these, once `step` is done.
+  float partAt(uint64_t step) const {
+    const double passed = moment - lastMoment;
+    return passed > 1e-9
+               ? float(std::clamp((double(step) * Step - lastMoment) / passed,
+                                  0.0, 1.0))
+               : 1.0f;
+  }
+  // The last places are those at the last step done.
+  void leave();
   VolumeUniform uniform(size_t sourceCount) const;
 };
+
+namespace {
+
+template <typename T>
+bool fill(PhGpuDevice &device, std::unique_ptr<PhGpuBuffer> &buffer,
+          const std::vector<T> &entries, size_t most) {
+  if (!buffer) {
+    auto made = device.newBuffer();
+    made->setType(PhGpuBufferType::Storage);
+    // Rewritten whole while the last steps may be in flight.
+    made->setUsage(PhGpuBufferUsage::Stream);
+    made->setSize(uint32_t(most * sizeof(T)));
+    if (!made->create())
+      return false;
+    buffer = std::move(made);
+  }
+  return entries.empty() ||
+         buffer->update(
+             PhByteArray(reinterpret_cast<const uint8_t *>(entries.data()),
+                         entries.size() * sizeof(T)));
+}
+
+template <typename T>
+void leaveAt(std::vector<T> &last, std::vector<T> now, float part) {
+  for (T &each : now) {
+    const Eigen::Matrix4f before = phPlaceBefore(last, each);
+    each.matrix.toEigen() =
+        Eigen::Matrix4f(before + part * (each.matrix.toEigen() - before));
+  }
+  last = std::move(now);
+}
+
+} // namespace
+
+bool PhVolumeSolver::Impl::upload(PhGpuDevice &device) {
+  std::vector<PhForceEntry> pulls;
+  for (const Force &force : forces)
+    if (const auto entry = phEntryOf(force, phPlaceBefore(lastForces, force)))
+      pulls.push_back(*entry);
+  std::vector<PhColliderEntry> meets;
+  for (const Collider &collider : colliders)
+    meets.push_back(
+        phEntryOf(collider, phPlaceBefore(lastColliders, collider)));
+  forceCount = uint32_t(pulls.size());
+  return fill(device, forceBuffer, pulls, PhParticleSystem::MaxForces) &&
+         fill(device, colliderBuffer, meets, PhParticleSystem::MaxColliders);
+}
+
+void PhVolumeSolver::Impl::leave() {
+  const float part = partAt(done);
+  leaveAt(lastForces, forces, part);
+  leaveAt(lastColliders, colliders, part);
+  lastMoment = std::min(double(done) * Step, moment);
+}
 
 bool PhVolumeSolver::Impl::ensureTextures(PhGpuDevice &device) {
   if (gain)
@@ -228,8 +330,13 @@ bool PhVolumeSolver::Impl::ensureTextures(PhGpuDevice &device) {
     if (!flow.textures[i] || !smoke.textures[i] || !pressure.textures[i])
       return false;
   }
-  gain = makeGrid(device, kSolved, grid.flow);
+  solid = makeGrid(device, kCarried, grid.flow);
+  spin = makeGrid(device, kCarried, grid.flow);
+  // The last: with it there are all.
+  if (solid && spin)
+    gain = makeGrid(device, kSolved, grid.flow);
   isBegun = false;
+  isSolidClear = false;
   return gain != nullptr;
 }
 
@@ -252,6 +359,14 @@ VolumeUniform PhVolumeSolver::Impl::uniform(size_t sourceCount) const {
   u.flowKept = kept(settings.drag);
   u.heatKept = kept(settings.cooling);
   u.smokeKept = kept(settings.fading);
+  u.forceCount = forceCount;
+  u.colliderCount = uint32_t(colliders.size());
+  const double passed = moment - lastMoment;
+  u.pace = passed > 1e-9 ? float(1.0 / passed) : 0.0f;
+  u.swirl = std::max(settings.swirl, 0.0f);
+  u.turbulence = settings.turbulence;
+  u.turbulenceSize = std::max(settings.turbulenceSize, 1e-3f);
+  u.turbulenceSpeed = settings.turbulenceSpeed;
   return u;
 }
 
@@ -314,12 +429,31 @@ void PhVolumeSolver::moveTo(double seconds) {
   if (goal < _impl->done)
     clear();
   _impl->goal = goal;
+  _impl->moment = std::max(seconds, 0.0);
 }
 
 void PhVolumeSolver::clear() {
   _impl->done = 0;
   _impl->goal = 0;
   _impl->isBegun = false;
+  _impl->lastForces.clear();
+  _impl->lastColliders.clear();
+  _impl->lastMoment = 0.0;
+}
+
+void PhVolumeSolver::setForces(std::vector<PhParticleSystem::Force> forces) {
+  forces.resize(std::min(forces.size(), PhParticleSystem::MaxForces));
+  _impl->forces = std::move(forces);
+}
+
+void PhVolumeSolver::setColliders(
+    std::vector<PhParticleSystem::Collider> colliders) {
+  // One squashed flat is nowhere.
+  std::erase_if(colliders, [](const auto &collider) {
+    return !collider.matrix.toEigen().inverse().allFinite();
+  });
+  colliders.resize(std::min(colliders.size(), PhParticleSystem::MaxColliders));
+  _impl->colliders = std::move(colliders);
 }
 
 uint64_t PhVolumeSolver::behind() const { return _impl->goal - _impl->done; }
@@ -334,11 +468,11 @@ bool PhVolumeSolver::prepare(std::span<const Source> sources,
   PhGpuDevice *device = gpuDevice();
   PipelineCache &cache = pipelineCache();
   if (!device || !isSupported(*device) || !ensure(cache) ||
-      !_impl->ensureTextures(*device))
+      !_impl->ensureTextures(*device) || !_impl->upload(*device))
     return false;
 
   sources = sources.first(std::min(sources.size(), MaxSources));
-  const VolumeUniform volume = _impl->uniform(sources.size());
+  VolumeUniform volume = _impl->uniform(sources.size());
   SourcesUniform blowing{};
   for (size_t i = 0; i < sources.size(); ++i) {
     const Source &source = sources[i];
@@ -373,7 +507,8 @@ bool PhVolumeSolver::prepare(std::span<const Source> sources,
   // what still reads them was sent before.
   const auto run = [&](Stage stage,
                        std::initializer_list<PhGpuTexture *> written,
-                       std::initializer_list<PhGpuTexture *> read) {
+                       std::initializer_list<PhGpuTexture *> read,
+                       PhGpuBuffer *buffer = nullptr) {
     std::vector<PhGpuStorageTextureTarget> targets;
     for (PhGpuTexture *texture : written)
       targets.push_back({texture});
@@ -385,6 +520,8 @@ bool PhVolumeSolver::prepare(std::span<const Source> sources,
     for (PhGpuTexture *texture : read)
       commands->bindComputeSampler(slot++, *texture,
                                    isBetween ? *cache.between : *cache.exact);
+    if (buffer)
+      commands->bindComputeStorageBuffers(0, {&buffer, 1});
     commands->pushComputeUniformData(0, bytesOf(volume));
     if (isBetween)
       commands->pushComputeUniformData(1, bytesOf(blowing));
@@ -405,26 +542,39 @@ bool PhVolumeSolver::prepare(std::span<const Source> sources,
   const auto runAll = [&] {
     Turns &flow = _impl->flow, &smoke = _impl->smoke,
           &pressure = _impl->pressure;
-    PhGpuTexture &gain = *_impl->gain;
+    PhGpuTexture &gain = *_impl->gain, &solid = *_impl->solid,
+                 &spin = *_impl->spin;
+    PhGpuBuffer *const forces = _impl->forceBuffer.get();
     if (!_impl->isBegun &&
         !run(Clear, {&flow.now(), &smoke.now(), &pressure.now()}, {}))
       return false;
     for (uint64_t step = 0; step < steps; ++step) {
-      if (!run(Flow, {&flow.next()}, {&flow.now(), &smoke.now()}))
+      volume.part = _impl->partAt(_impl->done + step + 1);
+      volume.now = float(double(_impl->done + step) * Step);
+      if ((!_impl->colliders.empty() || !_impl->isSolidClear) &&
+          !run(Solid, {&solid}, {}, _impl->colliderBuffer.get()))
+        return false;
+      _impl->isSolidClear = _impl->colliders.empty();
+      if (volume.swirl > 0.0f && !run(Spin, {&spin}, {&flow.now()}))
+        return false;
+      if (!run(Flow, {&flow.next()}, {&flow.now(), &smoke.now(), &solid, &spin},
+               forces))
         return false;
       flow.turn();
-      if (!run(Gain, {&gain}, {&flow.now()}))
+      if (!run(Gain, {&gain}, {&flow.now(), &solid}))
         return false;
       // From the last step's, which is near it already.
       for (uint32_t i = 0; i < _impl->settings.pressureRounds; ++i) {
-        if (!run(Pressure, {&pressure.next()}, {&pressure.now(), &gain}))
+        if (!run(Pressure, {&pressure.next()},
+                 {&pressure.now(), &gain, &solid}))
           return false;
         pressure.turn();
       }
-      if (!run(Project, {&flow.next()}, {&flow.now(), &pressure.now()}))
+      if (!run(Project, {&flow.next()}, {&flow.now(), &pressure.now(), &solid}))
         return false;
       flow.turn();
-      if (!run(Smoke, {&smoke.next()}, {&flow.now(), &smoke.now()}))
+      if (!run(Smoke, {&smoke.next()}, {&flow.now(), &smoke.now(), &solid},
+               forces))
         return false;
       smoke.turn();
     }
@@ -433,11 +583,14 @@ bool PhVolumeSolver::prepare(std::span<const Source> sources,
   if (!runAll()) {
     // Some of it may have run: from the beginning, then.
     _impl->isBegun = false;
+    _impl->isSolidClear = false;
     _impl->done = 0;
     return false;
   }
   _impl->isBegun = true;
   _impl->done += steps;
+  if (steps > 0)
+    _impl->leave();
   return true;
 }
 
@@ -463,4 +616,6 @@ void PhVolumeSolver::release() {
   _impl->smoke = {};
   _impl->pressure = {};
   _impl->gain.reset();
+  _impl->solid.reset();
+  _impl->spin.reset();
 }

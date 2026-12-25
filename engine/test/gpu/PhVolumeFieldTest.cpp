@@ -4,8 +4,10 @@
 #include <core/PhPrimitiveMesh3d.hpp>
 #include <core/PhShowClock.hpp>
 #include <render/PhPostProcessChain.hpp>
+#include <resource/3d/PhCollisionShapeResource.hpp>
 #include <resource/3d/PhMesh3dResource.hpp>
 #include <resource/3d/PhUnlitMaterial3dResource.hpp>
+#include <resource/3d/PhVolumeMaterialResource.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/3d/PhScene3dRenderer.hpp>
@@ -15,7 +17,11 @@
 #include <scene/3d/components/PhLightComponent3d.hpp>
 #include <scene/3d/components/PhMeshComponent3d.hpp>
 #include <scene/3d/components/PhMeshRendererComponent3d.hpp>
+#include <scene/3d/components/PhParticleForceComponent3d.hpp>
 #include <scene/3d/components/PhVolumeFieldComponent3d.hpp>
+#include <scene/3d/components/physics/PhColliderComponent3d.hpp>
+#include <serialization/PhArchive.hpp>
+#include <serialization/PhReflectionArchive.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -76,6 +82,9 @@ protected:
     sun->addComponent(light);
     field = std::make_shared<PhVolumeFieldComponent3d>();
     change(&PhVolumeSolver::Settings::cellSize, 1.0f / 16.0f);
+    // Straight up, and alike on both sides.
+    change(&PhVolumeSolver::Settings::turbulence, 0.0f);
+    field->setEdgeSoftness(0.0f);
     add("Field")->addComponent(field);
     emitter = std::make_shared<PhFieldEmitterComponent3d>();
     add("Emitter")->addComponent(emitter);
@@ -123,6 +132,12 @@ protected:
     field->play();
     run(1.0);
     field->pause();
+  }
+
+  void look(const PhVolumeLook &look) {
+    auto material = std::make_shared<PhVolumeMaterialResource>();
+    material->setLook(look);
+    field->setMaterial(PhRef<PhVolumeMaterialResource>(std::move(material)));
   }
 
   PhImage picture() {
@@ -409,6 +424,193 @@ TEST_F(PhVolumeField, IsInTheFogAsFarAsItIsAway) {
   fog->setStartDistance(0.0f);
   add("Fog")->addComponent(fog);
   EXPECT_NEAR(through(middle(picture())), clear * std::exp(-0.2 * 3.0), 0.01);
+}
+
+// Seen from the side of the sun and from the other one, a view after another:
+// each has the light of its own.
+TEST_F(PhVolumeField, IsLitTheSameInEveryView) {
+  scene.setAmbientLight(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+  light->setColor(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+  fill(1.0f);
+  const PhImage front = picture();
+  camera->node()->transform().setPosition({0.0f, 0.0f, -4.0f});
+  camera->node()->transform().lookAt(PhVector3f::Zero());
+  const PhImage back = picture();
+  const int row = kSize / 2;
+  ASSERT_GT(at(front, kSize * 3 / 16, row), 40);
+  for (const int x : {3, 6, 10, 13})
+    EXPECT_NEAR(at(front, kSize * x / 16, row),
+                at(back, kSize - 1 - kSize * x / 16, row), 4);
+}
+
+TEST_F(PhVolumeField, ScatteringBrightensWhatIsDeep) {
+  scene.setAmbientLight(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+  light->setColor(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+  field->setOpacity(3.0f);
+  fill(1.0f);
+  const int row = kSize / 2, near = kSize * 3 / 16, far = kSize * 13 / 16;
+  const PhImage dark = picture();
+  look({.scattering = 1.0f});
+  const PhImage bright = picture();
+  EXPECT_GT(through(at(bright, far, row)), 2.0 * through(at(dark, far, row)));
+  EXPECT_NEAR(through(at(bright, near, row)), through(at(dark, near, row)),
+              0.35 * through(at(dark, near, row)));
+}
+
+TEST_F(PhVolumeField, ThinsOutTowardsTheSidesOfTheBox) {
+  camera->setOrthographic(-1.5f, 1.5f, -1.5f, 1.5f, 0.1f, 100.0f);
+  field->setOpacity(4.0f);
+  fill(1.0f);
+  // 0.95 and 0.5 metres from the middle.
+  const int row = kSize / 2, side = int(kSize * (0.5 + 0.95 / 3.0)),
+            within = int(kSize * (0.5 + 0.5 / 3.0));
+  const PhImage hard = picture();
+  field->setEdgeSoftness(0.4f);
+  const PhImage soft = picture();
+  EXPECT_GT(at(hard, side, row), 150);
+  EXPECT_LT(at(soft, side, row), 40);
+  EXPECT_NEAR(at(soft, within, row), at(hard, within, row), 3);
+}
+
+// Two metres of air that glows alike: as bright as those add up to.
+TEST_F(PhVolumeField, WarmAirGlowsByItsWarmth) {
+  scene.setAmbientLight(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+  change(&PhVolumeSolver::Settings::cooling, 0.0f);
+  fill(0.0f);
+  emitter->setHeat(1.0f);
+  field->play();
+  run(0.5);
+  field->pause();
+  const auto flow = field->solver().readFlow();
+  const auto cells = field->solver().grid().flow;
+  const float heat =
+      flow[(cells[2] / 2 * (cells[1] + 1) + cells[1] / 2) * (cells[0] + 1) +
+           cells[0] / 2][3];
+  ASSERT_GT(heat, 0.3f);
+  PhVolumeLook fire;
+  fire.flame = 0.4f;
+  // As much light as it is hot.
+  fire.flameColors = PhGradient({{0.0f, PhColor(1.0f, 1.0f, 1.0f, 0.0f)},
+                                 {1.0f, PhColor(1.0f, 1.0f, 1.0f, 1.0f)}});
+  fire.flameHeat = PhVector2f(0.0f, 2.0f * heat);
+  EXPECT_EQ(middle(picture()), 0) << "no fire without a material";
+  look(fire);
+  EXPECT_NEAR(through(middle(picture())), 0.4 * 0.5 * 2.0, 0.02);
+  // Too cool to glow.
+  fire.flameHeat = PhVector2f(2.0f * heat, 3.0f * heat);
+  look(fire);
+  EXPECT_EQ(middle(picture()), 0);
+}
+
+// Lumps take of what is thin, leave what is thick, and move.
+TEST_F(PhVolumeField, DetailBitesWhatIsThin) {
+  camera->setOrthographic(-0.9f, 0.9f, -0.9f, 0.9f, 0.1f, 100.0f);
+  field->setOpacity(1.0f);
+  fill(1.0f);
+  const PhImage plain = picture();
+  look({.detail = 0.6f, .detailSpeed = 0.0f});
+  const PhImage bitten = picture();
+  EXPECT_LT(weigh(bitten).sum, weigh(plain).sum * 0.9);
+  int least = 255, most = 0;
+  for (int x = 0; x < kSize; ++x) {
+    least = std::min(least, at(bitten, x, kSize / 2));
+    most = std::max(most, at(bitten, x, kSize / 2));
+  }
+  EXPECT_GT(most - least, 15);
+  EXPECT_EQ(weigh(picture()).sum, weigh(bitten).sum) << "it holds still";
+  look({.detail = 0.6f, .detailSpeed = 0.3f});
+  EXPECT_NE(weigh(picture()).sum, weigh(bitten).sum);
+  look({.opacity = 100.0f, .detail = 0.6f});
+  const double bittenThick = weigh(picture()).sum;
+  look({.opacity = 100.0f});
+  EXPECT_NEAR(bittenThick / weigh(picture()).sum, 1.0, 0.02);
+}
+
+TEST_F(PhVolumeField, TakesTheOpacityAndTintOfBoth) {
+  field->setOpacity(2.0f);
+  fill(0.25f);
+  field->setTint(PhColor(0.5f, 0.5f, 0.5f, 1.0f));
+  look({.opacity = 1.5f, .tint = PhColor(0.5f, 0.5f, 0.5f, 1.0f)});
+  const PhImage both = picture();
+  field->setMaterial({});
+  field->setOpacity(3.0f);
+  field->setTint(PhColor(0.25f, 0.25f, 0.25f, 1.0f));
+  EXPECT_GT(middle(both), 10);
+  EXPECT_NEAR(middle(picture()), middle(both), 1);
+}
+
+// The scene's colliders and forces are its own too, but for those of layers
+// and groups it leaves out.
+TEST_F(PhVolumeField, GoesRoundCollidersAndWithForces) {
+  auto *ball = add("Ball");
+  auto shape = std::make_shared<PhCollisionShapeResource>();
+  shape->setShapeType(PhCollisionShapeType::Sphere);
+  shape->setRadius(0.4f);
+  auto collider = std::make_shared<PhColliderComponent3d>();
+  collider->setShape(PhRef<PhCollisionShapeResource>(shape));
+  ball->addComponent(collider);
+  emitter->node()->transform().setPosition({0.0f, -0.7f, 0.0f});
+  const auto inBall = [&] {
+    const auto smoke = smokeOf(*field);
+    const int n = int(field->solver().grid().smoke[0]);
+    double sum = 0.0;
+    for (int z = n / 2 - 2; z < n / 2 + 2; ++z)
+      for (int y = n / 2 - 2; y < n / 2 + 2; ++y)
+        for (int x = n / 2 - 2; x < n / 2 + 2; ++x)
+          sum += smoke[size_t((z * n + y) * n + x)][3];
+    return sum;
+  };
+  field->play();
+  run(2.0);
+  EXPECT_EQ(inBall(), 0.0);
+  EXPECT_GT(weigh(picture()).sum, 1000.0);
+  field->setCollisionMask(0);
+  run(1.5);
+  EXPECT_GT(inBall(), 0.1);
+
+  field->stop();
+  auto wind = std::make_shared<PhParticleForceComponent3d>();
+  wind->change(&PhParticleForce::kind, PhParticleForceKind::Wind, "kind");
+  wind->change(&PhParticleForce::area, PhParticleForceArea::Everywhere, "area");
+  wind->change(&PhParticleForce::strength, 1.0f, "strength");
+  auto *blower = add("Wind");
+  blower->addComponent(wind);
+  // Its own up to the world's +X.
+  blower->transform().setRotation(
+      PhQuaternionf(PhVector3f::UnitZ(), -1.57079633f));
+  field->play();
+  run(1.0);
+  EXPECT_LT(weigh(picture()).x, 0.42) << "+X is on the left";
+  field->stop();
+  field->setForceMask(0);
+  field->play();
+  run(1.0);
+  EXPECT_NEAR(weigh(picture()).x, 0.5, 0.02);
+}
+
+TEST(PhVolumeMaterial, IsSavedAndReadBack) {
+  PhVolumeMaterialResource material;
+  const auto before = material.look();
+  PhVolumeLook look;
+  look.opacity = 2.5f;
+  look.scattering = 0.75f;
+  look.flame = 12.0f;
+  look.flameColors = PhGradient({{0.5f, PhColor(0.0f, 0.5f, 1.0f, 0.25f)}});
+  look.flameHeat = PhVector2f(0.5f, 3.0f);
+  look.detail = 0.5f;
+  look.detailSize = 0.07f;
+  look.detailSpeed = -1.0f;
+  material.setLook(look);
+  EXPECT_NE(material.look(), before);
+  EXPECT_EQ(*before, PhVolumeLook()) << "whoever took it has what it was";
+  PhVolumeMaterialResource again;
+  PhReflectionArchive::load(
+      &again, again.typeInfo(),
+      PhReflectionArchive::save(&material, material.typeInfo()));
+  EXPECT_EQ(*again.look(), look);
+  look.detail = 7.0f;
+  material.setLook(look);
+  EXPECT_EQ(material.look()->detail, 1.0f);
 }
 
 // ⚠️ Last: the clock cannot be let go of again (PhShowClock). A movie render at
