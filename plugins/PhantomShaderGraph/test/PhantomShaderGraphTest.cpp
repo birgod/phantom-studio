@@ -380,6 +380,8 @@ protected:
     view.setSize(64, 64);
     view.setClearColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
     view.postProcess().setToneMapping(PhToneMapping::None);
+    // The pixel by itself: smoothed, one beside an edge has some of the next.
+    view.postProcess().setFxaaEnabled(false);
     if (!view.render(scene) || !view.image()) {
       ADD_FAILURE() << "nothing rendered";
       return {};
