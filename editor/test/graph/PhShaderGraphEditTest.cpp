@@ -2,13 +2,19 @@
 // has against one shown at it, and a picture of what it looks like.
 
 #include "PhEditor.hpp"
+#include "common/PhDragItem.hpp"
 #include "graph/PhGraphModel.hpp"
 #include "graph/PhShaderGraphView.hpp"
+#include "property/PhReflectedProperties.hpp"
 #include "settings/PhGraphSettings.hpp"
 #include <PhEngine.hpp>
 #include <asset/PhAssetServer.hpp>
 #include <command/PhCommandServer.hpp>
 #include <core/PhProviderServer.hpp>
+#include <graph/PhContainerNode.hpp>
+#include <graph/PhGraph.hpp>
+#include <graph/PhGraphContainer.hpp>
+#include <graph/nodes/graph/PhGraphInputNode.hpp>
 #include <os/PhFilePath.hpp>
 #include <plugin/PhPluginManifest.hpp>
 #include <plugin/PhProjectExport.hpp>
@@ -61,9 +67,10 @@ protected:
 
     auto &assets = engine.getSubsystem<PhAssetServer>();
     ASSERT_TRUE(assets.createAsset(assetType(), path));
-    graph = std::dynamic_pointer_cast<PhCompiledGraphResource>(
-        assets.openAsset(path));
-    ASSERT_TRUE(graph);
+    const auto opened = assets.openAsset(path);
+    ASSERT_TRUE(opened);
+    // A function is compiled only as a part of others.
+    graph = std::dynamic_pointer_cast<PhCompiledGraphResource>(opened);
     const std::string scene =
         engine.getSubsystem<PhSceneServer>().openSceneAsset(path);
     ASSERT_FALSE(scene.empty());
@@ -105,6 +112,19 @@ protected:
     return {};
   }
 
+  // Of a node shown on the canvas with its preview on.
+  QVariantMap preview(const QString &id) const {
+    return model.nodePreviews().value(id).toMap();
+  }
+  bool isDrawn(const QString &id) {
+    model.setNodeProperty(id, "previewVisible", true);
+    model.setPreviewNodes({id});
+    return eventually([&] {
+      return preview(id).value("kind").toString() == "image" &&
+             !preview(id).value("source").toString().isEmpty();
+    });
+  }
+
   const std::string path = "assets://Paint.asset";
   fs::path root;
   fs::path projectBefore;
@@ -116,6 +136,11 @@ protected:
 class PhLayerShaderEditTest : public PhShaderGraphEditTest {
 protected:
   const char *assetType() const override { return "LayerShaderResource"; }
+};
+
+class PhShaderFunctionEditTest : public PhShaderGraphEditTest {
+protected:
+  const char *assetType() const override { return "ShaderFunctionResource"; }
 };
 
 class PhParticleGraphEditTest : public PhShaderGraphEditTest {
@@ -158,6 +183,122 @@ TEST_F(PhShaderGraphEditTest, ShowsWhatItLooksLikeAndWhatIsWrongAtTheNode) {
     });
   }));
   EXPECT_FALSE(view->source().isEmpty()) << "what drew before goes on";
+}
+
+TEST_F(PhShaderGraphEditTest, ANodeShowsWhatIsOnItsPin) {
+  ASSERT_TRUE(eventually([&] { return !model.nodes().isEmpty(); }));
+  const QString id = node("ShaderColorNode").value("id").toString();
+  // What it makes, and not what it takes in.
+  EXPECT_EQ(node("ShaderSurfaceNode").value("previewPorts").toList().size(), 0);
+  ASSERT_TRUE(isDrawn(id));
+  const QString before = preview(id).value("source").toString();
+  model.setNodeProperty(
+      id, "value", QVariantMap{{"r", 0.9}, {"g", 0.1}, {"b", 0.1}, {"a", 1.0}});
+  EXPECT_TRUE(eventually(
+      [&] { return preview(id).value("source").toString() != before; }));
+  // What goes by the surface is seen on one.
+  const QString shape = model.addNode("ShaderGeometryNode", 0, 0);
+  ASSERT_TRUE(
+      eventually([&] { return !node("ShaderGeometryNode").isEmpty(); }));
+  EXPECT_TRUE(isDrawn(shape));
+  // It is no edit of the graph's own look.
+  EXPECT_TRUE(graph->issues().empty());
+}
+
+TEST_F(PhShaderGraphEditTest, AGroupIsMadeAndSaysWhatIsWrongInIt) {
+  ASSERT_TRUE(eventually([&] { return !model.nodes().isEmpty(); }));
+  model.groupNodes({node("ShaderColorNode").value("id").toString()});
+  ASSERT_TRUE(eventually([&] { return !node("GroupNode").isEmpty(); }));
+  const QString id = node("GroupNode").value("id").toString();
+  EXPECT_TRUE(eventually(
+      [&] { return graph->waitBuilt(std::chrono::milliseconds(1)); }));
+  EXPECT_TRUE(graph->issues().empty());
+  // One shown through it, and one in it.
+  EXPECT_TRUE(isDrawn(id));
+
+  model.enterGroup(id);
+  ASSERT_TRUE(eventually([&] { return !node("ShaderColorNode").isEmpty(); }));
+  EXPECT_TRUE(isDrawn(node("ShaderColorNode").value("id").toString()));
+  // A second surface, in there.
+  model.addNode("ShaderSurfaceNode", 0, 0);
+  EXPECT_TRUE(eventually([&] {
+    return !node("ShaderSurfaceNode").value("problem").toString().isEmpty();
+  }));
+  model.exitToDepth(0);
+  EXPECT_TRUE(eventually([&] {
+    return !node("GroupNode").value("problem").toString().isEmpty();
+  }));
+}
+
+TEST_F(PhShaderGraphEditTest, TakesFunctionsAndNoGraphThatPlays) {
+  ASSERT_TRUE(eventually([&] { return !model.nodes().isEmpty(); }));
+  auto &assets = PhEngine::instance().getSubsystem<PhAssetServer>();
+  ASSERT_TRUE(
+      assets.createAsset("ShaderFunctionResource", "assets://Tint.asset"));
+  ASSERT_TRUE(assets.createAsset("GraphResource", "assets://Plays.asset"));
+  const auto dragged = [](const char *asset, const char *type) {
+    const PhDragItem item = PhDragItem::asset(asset, type);
+    return PhDragItem::describe(std::span(&item, 1));
+  };
+  EXPECT_FALSE(
+      model.canDropItem(dragged("assets://Plays.asset", "GraphResource")));
+  const QString tint = dragged("assets://Tint.asset", "ShaderFunctionResource");
+  EXPECT_TRUE(model.canDropItem(tint));
+  model.dropItem(tint, 0, 0);
+  ASSERT_TRUE(eventually([&] { return !node("GraphPartNode").isEmpty(); }));
+  EXPECT_EQ(node("GraphPartNode").value("name").toString(), "Tint");
+  EXPECT_EQ(node("GraphPartNode").value("inputs").toList().size(), 1);
+  EXPECT_TRUE(node("GraphPartNode").value("problem").toString().isEmpty());
+}
+
+// What is set on a group in a shader graph: its inputs, and nothing of runs.
+TEST(PhShaderGraphRows, AreTheInputsOfAGroup) {
+  PhGraph graph;
+  graph.setFamily("shader");
+  auto *group = dynamic_cast<PhContainerNode *>(graph.createNode("GroupNode"));
+  ASSERT_NE(group, nullptr);
+  for (auto *node : group->container().nodes())
+    if (auto *input = dynamic_cast<PhGraphInputNode *>(node))
+      input->setParameters({"amount (float) = 0.5", "tint (color)"});
+  const auto names = [](PhGraphNode *node) {
+    QStringList names;
+    for (const QVariant &row : phGraphNodeProperties(node))
+      names << row.toMap().value("name").toString();
+    return names;
+  };
+  const QStringList ofGroup = names(group);
+  EXPECT_TRUE(ofGroup.contains("pin:amount"));
+  EXPECT_TRUE(ofGroup.contains("pin:tint"));
+  EXPECT_FALSE(ofGroup.contains("mode"));
+  const QStringList ofInput = names(graph.createNode("GraphInputNode"));
+  EXPECT_TRUE(ofInput.contains("parameters"));
+  EXPECT_FALSE(ofInput.contains("timeout"));
+
+  for (const QVariant &row :
+       phGraphNodeProperties(graph.createNode("GraphPartNode")))
+    if (row.toMap().value("name").toString() == "graph")
+      EXPECT_EQ(row.toMap().value("meta").toMap().value("newAsset").toString(),
+                "ShaderFunctionResource");
+  PhGraph plays;
+  EXPECT_TRUE(names(plays.createNode("GroupNode")).contains("mode"));
+}
+
+TEST_F(PhShaderFunctionEditTest, OffersTheNodesOfAnyShaderAndShowsThem) {
+  ASSERT_TRUE(eventually([&] { return !model.nodes().isEmpty(); }));
+  const QStringList kinds = model.nodeCatalog();
+  for (const char *kind : {"ShaderMathNode", "ShaderPictureNode", "GroupNode",
+                           "GraphPartNode", "GraphOutputNode", "CommentNode"})
+    EXPECT_TRUE(kinds.contains(kind)) << kind;
+  for (const char *kind : {"ShaderSurfaceNode", "ShaderLayerOutputNode",
+                           "MathNode", "ForEachNode"})
+    EXPECT_FALSE(kinds.contains(kind)) << kind;
+  // It is nothing to look at by itself, and its nodes are.
+  auto *view = qobject_cast<PhShaderGraphView *>(model.shaderView());
+  ASSERT_NE(view, nullptr);
+  EXPECT_FALSE(view->available());
+  const QString id = model.addNode("ShaderColorNode", 0, 0);
+  ASSERT_TRUE(eventually([&] { return !node("ShaderColorNode").isEmpty(); }));
+  EXPECT_TRUE(isDrawn(id));
 }
 
 // How the wires are drawn is a setting, and an open graph follows it.
@@ -217,8 +358,19 @@ TEST_F(PhLayerShaderEditTest, ShowsAPictureWithItAndWhatIsWrongAtTheNode) {
   EXPECT_FALSE(view->source().isEmpty()) << "what drew before goes on";
 }
 
+TEST_F(PhLayerShaderEditTest, ANodeShowsWhatIsOnItsPin) {
+  ASSERT_TRUE(eventually([&] { return !model.nodes().isEmpty(); }));
+  EXPECT_TRUE(isDrawn(node("ShaderPictureNode").value("id").toString()));
+  const QString noise = model.addNode("ShaderNoiseNode", 0, 0);
+  ASSERT_TRUE(eventually([&] { return !node("ShaderNoiseNode").isEmpty(); }));
+  EXPECT_TRUE(isDrawn(noise));
+}
+
 TEST_F(PhParticleGraphEditTest, ShowsParticlesThatGoByIt) {
   ASSERT_TRUE(eventually([&] { return !model.nodes().isEmpty(); }));
+  // What is worked out for each particle is no picture.
+  for (const QVariant &node : model.nodes())
+    EXPECT_TRUE(node.toMap().value("previewPorts").toList().isEmpty());
   const QStringList kinds = model.nodeCatalog();
   EXPECT_TRUE(kinds.contains("ShaderParticleNode"));
   EXPECT_TRUE(kinds.contains("ShaderParticleBirthNode"));

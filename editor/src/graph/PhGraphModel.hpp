@@ -27,6 +27,7 @@ class PhGraphRunView;
 class PhObject;
 class PhScriptResource;
 class PhShaderGraphView;
+class PhShaderNodePreviews;
 class PhCommandServer;
 class PhImage;
 class PhSceneRuntime;
@@ -37,7 +38,10 @@ class QTimer;
 // (nothing set) when the pin has no value right now.
 struct PhGraphPreviewSample {
   std::string nodeId;
-  std::string port;  // the previewPort key (see PhGraphNode::previewPort)
+  std::string port; // the previewPort key (see PhGraphNode::previewPort)
+  // Of a shader graph's pin, which has no value: what is on it is drawn
+  // (PhShaderNodePreviews).
+  std::string shaderPortId;
   QString portLabel; // as the preview names it
   std::shared_ptr<const PhImage> image;
   // The pin's recent waveform (PhGraphAudioPreview::peaks).
@@ -305,13 +309,14 @@ private:
   void rebuildPortValues();
   // Turn the latest samples into the {nodeId: preview} snapshot: publish new
   // frames to PhLiveImageProvider, extend the waveform / plot histories.
-  void applyNodePreviews(const std::vector<PhGraphPreviewSample> &samples);
+  void applyNodePreviews(std::vector<PhGraphPreviewSample> samples);
   void clearNodePreviews();
 
 private:
   std::string _sceneId;
   PhGraphRunView *_runView = nullptr;
   PhShaderGraphView *_shaderView = nullptr;
+  std::unique_ptr<PhShaderNodePreviews> _shaderPreviews;
   // Group ids from the graph root to the currently open sub-graph (empty =
   // root). All snapshots and structural edits are scoped to this container.
   std::vector<std::string> _containerPath;

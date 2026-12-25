@@ -50,6 +50,7 @@
 #include <expression/PhObjectExpressions.hpp>
 #include <graph/PhChannels.hpp>
 #include <graph/PhContainerNode.hpp>
+#include <graph/PhGraph.hpp>
 #include <graph/PhGraphConnection.hpp>
 #include <graph/PhGraphContainer.hpp>
 #include <graph/PhGraphInterfaceNode.hpp>
@@ -59,6 +60,7 @@
 #include <graph/nodes/graph/PhGraphPartNode.hpp>
 #include <graph/nodes/variables/PhSetVariableNode.hpp>
 #include <graph/run/PhGraphDefinition.hpp>
+#include <graph/run/PhGraphLibrary.hpp>
 #include <graph/run/PhGraphRunServer.hpp>
 #include <math/PhMath.hpp>
 #include <math/PhMatrix.hpp>
@@ -4372,9 +4374,11 @@ bool isTypedKind(const std::string &kind) {
   return kTyped.contains(kind);
 }
 
-// Channels, of which one number is typed for all.
+// Channels, or as many as a shader's pin takes, of which one number is typed
+// for all.
 bool isNumberKind(std::string_view kind) {
-  return kind == "number" || kind == "float" || kind == "channels";
+  return kind == "number" || kind == "float" || kind == "floatN" ||
+         kind == "channels";
 }
 
 // The names a shader graph's vectors and colours have their numbers by in a
@@ -4393,7 +4397,7 @@ std::string_view channelsOf(std::string_view kind) {
 
 // Whether a value a graph declares (PhMeta::Widget "parameters") has a row.
 bool isParameterKind(const std::string &kind) {
-  return isTypedKind(kind) || kind == "float" || kind == "choice" ||
+  return isTypedKind(kind) || isNumberKind(kind) || kind == "choice" ||
          !channelsOf(kind).empty();
 }
 
@@ -4910,8 +4914,10 @@ constexpr std::string_view kPinRow = "pin:";
 // what a variable is set to.
 void appendPinRows(const PhGraphNode &node, QVariantList &rows) {
   const auto *part = dynamic_cast<const PhGraphPartNode *>(&node);
-  // A variable takes a list of numbers for its vector or colour.
-  const bool lists = dynamic_cast<const PhSetVariableNode *>(&node);
+  // A variable takes a list of numbers for its vector or colour, and so does a
+  // shader.
+  const bool lists =
+      dynamic_cast<const PhSetVariableNode *>(&node) || !node.isPlayed();
   std::unordered_set<const PhGraphPort *> wired;
   if (const auto *container = node.owningContainer())
     for (const auto *wire : container->connectionsForNode(&node))
@@ -4947,6 +4953,18 @@ QVariantList phGraphNodeProperties(PhGraphNode *node) {
       dynamic_cast<const PhCallMethodNode *>(node) ||
       dynamic_cast<const PhSetVariableNode *>(node))
     appendPinRows(*node, rows);
+  // What a shader graph has for a graph of the project is another kind.
+  if (!node->isPlayed() && dynamic_cast<const PhGraphPartNode *>(node))
+    for (QVariant &row : rows) {
+      QVariantMap map = row.toMap();
+      QVariantMap meta = map.value("meta").toMap();
+      if (meta.value("newAsset").toString().isEmpty())
+        continue;
+      meta["newAsset"] = QString::fromLatin1(
+          PhGraphLibrary::assetTypeFor(node->graph()->family()));
+      map["meta"] = meta;
+      row = map;
+    }
   return rows;
 }
 

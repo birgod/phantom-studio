@@ -7,6 +7,7 @@
 #include "common/PhSelectionEdits.hpp"
 #include "graph/PhGraphRunView.hpp"
 #include "graph/PhShaderGraphView.hpp"
+#include "graph/PhShaderNodePreviews.hpp"
 #include "property/PhReflectedProperties.hpp"
 #include "script/PhScriptCreate.hpp"
 #include "settings/PhGraphSettings.hpp"
@@ -64,6 +65,8 @@
 #include <resource/PhResource.hpp>
 #include <resource/PhResourceServer.hpp>
 #include <resource/graph/PhCompiledGraphResource.hpp>
+#include <resource/graph/PhParticleGraphResource.hpp>
+#include <resource/graph/PhShaderFunctionResource.hpp>
 #include <resource/script/PhScriptResource.hpp>
 #include <scene/PhScene.hpp>
 #include <scene/PhSceneObjectDirectory.hpp>
@@ -101,7 +104,7 @@ namespace {
 QVariantList buildNodeSnapshot(PhGraphContainer &container);
 QVariantMap buildPortValuesSnapshot(PhGraphContainer &container);
 uint64_t paramSignature(PhGraphScene &scene, PhGraphContainer &container);
-void showShaderIssues(const PhCompiledGraphResource &graph,
+void showShaderIssues(const PhCompiledGraphResource &shader, PhGraph &graph,
                       QVariantList &nodes);
 QVariantList buildConnectionSnapshot(PhGraphContainer &container);
 QString nodeTypeLabel(const QString &typeName);
@@ -187,6 +190,7 @@ PhGraphModel::PhGraphModel(QObject *parent) : QObject(parent) {
   connect(_runView, &PhGraphRunView::changed, this,
           &PhGraphModel::portValuesChanged);
   _shaderView = new PhShaderGraphView(this);
+  _shaderPreviews = std::make_unique<PhShaderNodePreviews>();
   _refreshTimer = new QTimer(this);
   _refreshTimer->setInterval(33);
   connect(_refreshTimer, &QTimer::timeout, this, [this]() {
@@ -195,6 +199,7 @@ PhGraphModel::PhGraphModel(QObject *parent) : QObject(parent) {
     rebuildPortValues();
     _runView->poll();
     _shaderView->poll();
+    _shaderPreviews->poll();
   });
   _refreshTimer->start();
   // A plugin turned on gives an open graph its nodes back (PhSceneServer), on
@@ -460,10 +465,13 @@ void PhGraphModel::rebuildSnapshots(bool emitChanged) {
     // A Graph's model: its runs and the nodes that are it have its values. A
     // shader graph is an asset too, and has no runs.
     root["isModel"] = scene.editsGraph() && graph.family().empty();
+    if (const auto edited = scene.editedResource();
+        edited && !graph.family().empty())
+      root["shaderModelId"] = QString::fromStdString(edited->id());
     if (const auto shader = std::dynamic_pointer_cast<PhCompiledGraphResource>(
             scene.editedResource())) {
       root["shaderGraphId"] = QString::fromStdString(shader->id());
-      showShaderIssues(*shader, nodes);
+      showShaderIssues(*shader, graph, nodes);
     }
     breadcrumb.front() = root;
     params = paramSignature(scene, *container);
@@ -553,13 +561,12 @@ void PhGraphModel::showRunsOfView() {
       !_breadcrumbSnapshot.isEmpty() &&
       _breadcrumbSnapshot.front().toMap().value("isModel").toBool();
   _runView->setView(graphId, isOneShot, isModel, std::move(inside));
-  _shaderView->setGraph(_breadcrumbSnapshot.isEmpty()
-                            ? std::string()
-                            : _breadcrumbSnapshot.front()
-                                  .toMap()
-                                  .value("shaderGraphId")
-                                  .toString()
-                                  .toStdString());
+  const QVariantMap root = _breadcrumbSnapshot.isEmpty()
+                               ? QVariantMap()
+                               : _breadcrumbSnapshot.front().toMap();
+  _shaderView->setGraph(root.value("shaderGraphId").toString().toStdString());
+  _shaderPreviews->setGraph(
+      root.value("shaderModelId").toString().toStdString());
 }
 
 void PhGraphModel::rebuildPortValues() {
@@ -653,7 +660,16 @@ constexpr int kPlotPoints = 120;
 } // namespace
 
 void PhGraphModel::applyNodePreviews(
-    const std::vector<PhGraphPreviewSample> &samples) {
+    std::vector<PhGraphPreviewSample> samples) {
+  std::vector<PhShaderNodePreviews::Pin> pins;
+  for (const auto &sample : samples)
+    if (!sample.shaderPortId.empty())
+      pins.push_back({sample.nodeId, sample.shaderPortId});
+  _shaderPreviews->show(pins);
+  for (auto &sample : samples)
+    if (!sample.shaderPortId.empty())
+      sample.image = _shaderPreviews->picture(sample.nodeId);
+
   QVariantMap previews;
   QHash<QString, const void *> published;
   QHash<QString, PreviewHistory> history;
@@ -692,9 +708,12 @@ void PhGraphModel::applyNodePreviews(
       published[liveKey] = sample.image.get();
       entry["kind"] = QStringLiteral("image");
       entry["source"] = PhLiveImageProvider::urlFor(liveKey);
-      entry["info"] = QStringLiteral("%1 × %2")
-                          .arg(sample.image->width())
-                          .arg(sample.image->height());
+      // How large a shader's is says nothing of the shader.
+      entry["info"] = sample.shaderPortId.empty()
+                          ? QStringLiteral("%1 × %2")
+                                .arg(sample.image->width())
+                                .arg(sample.image->height())
+                          : QString();
     } else if (sample.peaks) {
       QVariantList peaks;
       peaks.reserve(static_cast<qsizetype>(sample.peaks->size()));
@@ -1051,12 +1070,15 @@ void PhGraphModel::showNodeMenu(const QString &id) {
       const bool started = nodeMap.value("isStartable").toBool();
       QAction *ungroup =
           menu.addAction(tr("Ungroup"), this, [this, id] { ungroupNode(id); });
-      QAction *each = menu.addAction(tr("Turn Into For Each"), this,
-                                     [this, id] { turnIntoForEach(id); });
-      for (QAction *action : {ungroup, each})
-        action->setEnabled(!started);
-      menu.addAction(tr("Extract as Graph"), this,
-                     [this, id] { extractGraph(id); });
+      ungroup->setEnabled(!started);
+      if (graphFamily().isEmpty()) {
+        QAction *each = menu.addAction(tr("Turn Into For Each"), this,
+                                       [this, id] { turnIntoForEach(id); });
+        each->setEnabled(!started);
+      }
+      menu.addAction(graphFamily().isEmpty() ? tr("Extract as Graph")
+                                             : tr("Extract as Shader Function"),
+                     this, [this, id] { extractGraph(id); });
     }
     menu.addSeparator();
   }
@@ -1119,7 +1141,9 @@ void PhGraphModel::showNodeMenu(const QString &id) {
   }
   menu.addSeparator();
 
-  menu.addAction(tr("Execute Node"), this, [this, id] { executeNode(id); });
+  // Nothing in a graph that is made into a shader is run.
+  if (graphFamily().isEmpty())
+    menu.addAction(tr("Execute Node"), this, [this, id] { executeNode(id); });
   // A graph's node again, the others giving what they gave in the run
   // shown: to try an edit to it without the event coming again.
   if (_runView->available() &&
@@ -1287,7 +1311,7 @@ void PhGraphModel::showAddMenu(qreal worldX, qreal worldY) {
 
   // Group the current selection, if any, from the canvas background too.
   const bool plays = graphFamily().isEmpty();
-  if (const QStringList sel = selectedNodeIds(); plays && !sel.isEmpty())
+  if (const QStringList sel = selectedNodeIds(); !sel.isEmpty())
     menu.addAction(tr("Group Selection (%1)").arg(sel.size()), this,
                    [this, sel] { groupNodes(sel); });
   if (PhSelectionEdits(_selection).canPaste(_sceneId))
@@ -1400,13 +1424,29 @@ int previewRank(const PhGraphPort &port) {
   return 3;
 }
 
+bool isInPart(const PhGraphNode &node) {
+  for (const auto *group = node.parent(); group; group = group->parent())
+    if (dynamic_cast<const PhGraphPartNode *>(group))
+      return true;
+  return false;
+}
+
 // The pins a preview can show: every data pin, outputs before inputs. An
 // input is worth seeing too -- what an audio out is being fed.
+//
+// A shader graph's are drawn from the graph's model (PhShaderNodePreviews):
+// what a node makes, where that is a picture and the model has the node.
 std::vector<PhGraphPort *> previewCandidates(const PhGraphNode &node) {
   std::vector<PhGraphPort *> out;
+  if (!node.isPlayed() &&
+      (node.graph()->family() == PhParticleGraphResource::kFamily ||
+       isInPart(node)))
+    return out;
   for (auto *p : node.outputs())
     if (p && !p->isExec())
       out.push_back(p);
+  if (!node.isPlayed())
+    return out;
   for (auto *p : node.inputs())
     if (p && !p->isExec())
       out.push_back(p);
@@ -1655,17 +1695,27 @@ QVariantList buildNodeSnapshot(PhGraphContainer &container) {
 // from its file.
 // What the compiler has against a node, as the node's own problem: drawn as a
 // node that cannot do what it is for.
-void showShaderIssues(const PhCompiledGraphResource &graph,
+// Of a node in a group, the group's too: what is seen while it is closed.
+void showShaderIssues(const PhCompiledGraphResource &shader, PhGraph &graph,
                       QVariantList &nodes) {
-  for (const PhShaderGraphIssue &issue : graph.issues())
+  for (const PhShaderGraphIssue &issue : shader.issues()) {
+    std::map<QString, QString> said;
+    QString message = QString::fromStdString(issue.message);
+    said[QString::fromStdString(issue.node)] = message;
+    if (const PhGraphNode *node = graph.findNodeRecursive(issue.node))
+      for (; node->parent(); node = node->parent()) {
+        message = QString::fromStdString(node->name()) + ": " + message;
+        said[QString::fromStdString(node->parent()->id())] = message;
+      }
     for (QVariant &node : nodes) {
       QVariantMap m = node.toMap();
-      if (m.value("id").toString().toStdString() != issue.node ||
-          !m.value("problem").toString().isEmpty())
+      const auto found = said.find(m.value("id").toString());
+      if (found == said.end() || !m.value("problem").toString().isEmpty())
         continue;
-      m["problem"] = QString::fromStdString(issue.message);
+      m["problem"] = found->second;
       node = m;
     }
+  }
 }
 
 uint64_t paramSignature(PhGraphScene &scene, PhGraphContainer &container) {
@@ -1721,6 +1771,11 @@ PhPreviewSamples buildPreviewSamples(PhGraph &graph,
     if (auto *port = previewPortOf(*n)) {
       sample.port = previewKeyOf(*port);
       sample.portLabel = previewLabelOf(*port);
+      if (!n->isPlayed()) {
+        sample.shaderPortId = port->id();
+        out.push_back(std::move(sample));
+        continue;
+      }
       const PhVariant &v = port->value();
       // A sound is shown from what the scene recorded of it, not from the
       // block on the pin now: that is one tick of it, and often none.
@@ -1957,7 +2012,8 @@ QList<std::pair<QString, QString>> PhGraphModel::projectGraphs() const {
   QList<std::pair<QString, QString>> graphs;
   const QString own = sceneAssetPath();
   const auto &assets = PhEditor::engine().getSubsystem<PhAssetServer>();
-  for (const auto &path : assets.assetPathsOfType("GraphResource"))
+  for (const auto &path : assets.assetPathsOfType(
+           PhGraphLibrary::assetTypeFor(graphFamily().toStdString())))
     if (const QString file = QString::fromStdString(path);
         file != own && assets.isOffered(path))
       graphs.append({QFileInfo(file).completeBaseName(), file});
@@ -1970,13 +2026,31 @@ QList<std::pair<QString, QString>> PhGraphModel::projectGraphs() const {
 void PhGraphModel::addGraphs(const QStringList &paths, qreal x, qreal y) {
   std::vector<PhDragItem> items;
   for (const QString &path : paths)
-    items.push_back(PhDragItem::asset(path, QStringLiteral("GraphResource")));
+    items.push_back(PhDragItem::asset(
+        path, QString::fromLatin1(
+                  PhGraphLibrary::assetTypeFor(graphFamily().toStdString()))));
   dropItem(PhDragItem::describe(items), x, y);
 }
 
+namespace {
+// A graph that plays and one that is made into a shader have parts of their own
+// kind, and no other asset has a node in the latter.
+bool fitsGraph(const PhDragItem &item, const std::string &family) {
+  const std::string type = item.toPayload().typeName;
+  return family.empty() ? type != PhGraphLibrary::assetTypeFor(
+                                      PhShaderFunctionResource::kFamily)
+                        : type == PhGraphLibrary::assetTypeFor(family);
+}
+} // namespace
+
 bool PhGraphModel::canDropItem(const QString &descriptor) const {
   return viewedPart().isEmpty() &&
-         PhDragItem::canDropAny(descriptor, PhDropTarget::SceneGraph);
+         PhDragItem::canDropAny(descriptor, PhDropTarget::SceneGraph) &&
+         std::ranges::any_of(
+             PhDragItem::parseAll(descriptor),
+             [family = graphFamily().toStdString()](const PhDragItem &item) {
+               return fitsGraph(item, family);
+             });
 }
 
 void PhGraphModel::dropItem(const QString &descriptor, qreal x, qreal y) {
@@ -1984,7 +2058,10 @@ void PhGraphModel::dropItem(const QString &descriptor, qreal x, qreal y) {
     return;
   auto &drops = PhEditor::engine().getSubsystem<PhDropServer>();
   std::vector<std::shared_ptr<PhGraphNode>> made;
-  for (const PhDragItem &item : PhDragItem::parseAll(descriptor))
+  const std::string family = graphFamily().toStdString();
+  for (const PhDragItem &item : PhDragItem::parseAll(descriptor)) {
+    if (!fitsGraph(item, family))
+      continue;
     if (auto outcome =
             drops.resolve(PhDropTarget::SceneGraph, item.toPayload());
         outcome.graphNode) {
@@ -1994,6 +2071,7 @@ void PhGraphModel::dropItem(const QString &descriptor, qreal x, qreal y) {
           {static_cast<float>(x) + step, static_cast<float>(y) + step});
       made.push_back(std::move(outcome.graphNode));
     }
+  }
   if (made.empty())
     return;
   const std::string groupId = currentGroupId().toStdString();
@@ -2068,8 +2146,8 @@ void PhGraphModel::makeGraphOf(
   auto &engine = PhEditor::engine();
   const std::string file =
       engine.getSubsystem<PhAssetServer>().uniqueNewAssetName(
-          "GraphResource", folder.path().toStdString(),
-          name.simplified().toStdString());
+          PhGraphLibrary::assetTypeFor(graphFamily().toStdString()),
+          folder.path().toStdString(), name.simplified().toStdString());
   const PhDiagnostic made = make(
       engine.getSubsystem<PhGraphRunServer>(),
       PhObjectRegistry::find(id.toStdString()).get(),
