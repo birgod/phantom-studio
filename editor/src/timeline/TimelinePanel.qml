@@ -35,7 +35,8 @@ Rectangle {
     // A property row under an opened Animation track.
     readonly property int propH: 22
     readonly property int toolbarH: 30
-    readonly property int inspectorH: 32
+    // Of a field in the bar of the selected clip.
+    readonly property int fieldH: 24
     // How close, in pixels, a dragged edge has to come to catch on another.
     readonly property real snapPx: 8
     readonly property string outlinerDragKey: "application/x-phantom-outliner-node"
@@ -544,6 +545,27 @@ Rectangle {
             timeField.finished();
         }
         Keys.onEscapePressed: { text = shown(); timeField.finished(); }
+    }
+
+    // One with its name before it, which stay together.
+    component NamedTimeField: Row {
+        id: named
+        property alias name: nameLabel.text
+        property alias value: namedField.value
+        signal commit(real v)
+        signal finished()
+        spacing: 6
+        PhLabel {
+            id: nameLabel
+            anchors.verticalCenter: parent.verticalCenter
+            color: theme.color.timeline.label
+        }
+        TimeField {
+            id: namedField
+            height: root.fieldH
+            onCommit: function (v) { named.commit(v); }
+            onFinished: named.finished()
+        }
     }
 
     // ── Toolbar ──────────────────────────────────────────────────────────────
@@ -2031,7 +2053,7 @@ Rectangle {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        height: root.inspectorH
+        height: inspectorFlow.height + 8
         // A clip owner's one clip has nothing here to set.
         visible: root.arrangeable && root.selectedClipData !== null
         color: theme.color.timeline.rulerBackground
@@ -2046,40 +2068,43 @@ Rectangle {
             timelineModel.setClip(root.selTrack, root.selClip, start, duration, reference);
         }
 
-        Row {
+        // What does not fit beside the rest goes below it.
+        Flow {
+            id: inspectorFlow
+            objectName: "clipBar"
+            anchors.left: parent.left
+            anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
             leftPadding: 8
+            rightPadding: 8
             spacing: 6
 
-            Rectangle {
-                anchors.verticalCenter: parent.verticalCenter
-                width: 8; height: 8; radius: 2
-                color: root.kindColors[inspector.kind % root.kindColors.length]
+            Item {
+                width: 8; height: root.fieldH
+                Rectangle {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 8; height: 8; radius: 2
+                    color: root.kindColors[inspector.kind % root.kindColors.length]
+                }
             }
-            PhLabel { anchors.verticalCenter: parent.verticalCenter
-                      color: theme.color.timeline.label; text: "Start" }
-            TimeField {
-                anchors.verticalCenter: parent.verticalCenter
+            NamedTimeField {
+                name: "Start"
                 value: inspector.clipData.start
                 onCommit: function (v) {
                     inspector.commit(v, inspector.clipData.duration, inspector.clipData.reference);
                 }
                 onFinished: root.forceActiveFocus()
             }
-            PhLabel { anchors.verticalCenter: parent.verticalCenter
-                      color: theme.color.timeline.label; text: "Length" }
-            TimeField {
-                anchors.verticalCenter: parent.verticalCenter
+            NamedTimeField {
+                name: "Length"
                 value: inspector.clipData.duration
                 onCommit: function (v) {
                     inspector.commit(inspector.clipData.start, v, inspector.clipData.reference);
                 }
                 onFinished: root.forceActiveFocus()
             }
-            PhLabel { anchors.verticalCenter: parent.verticalCenter
-                      color: theme.color.timeline.label; text: "End" }
-            TimeField {
-                anchors.verticalCenter: parent.verticalCenter
+            NamedTimeField {
+                name: "End"
                 value: inspector.clipData.start + inspector.clipData.duration
                 onCommit: function (v) {
                     inspector.commit(inspector.clipData.start,
@@ -2090,13 +2115,10 @@ Rectangle {
             }
 
             // How much is cut off the front of what it plays.
-            PhLabel { anchors.verticalCenter: parent.verticalCenter
-                      visible: clipFrom.visible
-                      color: theme.color.timeline.label; text: "From" }
-            TimeField {
+            NamedTimeField {
                 id: clipFrom
                 objectName: "clipFrom"
-                anchors.verticalCenter: parent.verticalCenter
+                name: "From"
                 visible: inspector.clipData.from !== undefined
                 value: inspector.clipData.from ?? 0
                 onCommit: function (v) { timelineModel.setClipFrom(root.selTrack, root.selClip, v); }
@@ -2106,11 +2128,10 @@ Rectangle {
             // What the clip plays: one of the scene's players (or nodes).
             PhComboBox {
                 id: referenceBox
-                anchors.verticalCenter: parent.verticalCenter
                 visible: inspector.kind !== root.kindMarker
                          && (inspector.choices.length > 0 || inspector.clipData.missing === true)
                 width: 200
-                height: 24
+                height: root.fieldH
                 model: inspector.choices
                 textRole: "name"
                 valueRole: "id"
@@ -2130,26 +2151,20 @@ Rectangle {
                 }
             }
             // How fast another timeline is played, and the way into it.
-            PhLabel { anchors.verticalCenter: parent.verticalCenter
-                      visible: clipSpeed.visible
-                      color: theme.color.timeline.label; text: "Speed" }
-            TimeField {
+            NamedTimeField {
                 id: clipSpeed
                 objectName: "clipSpeed"
-                anchors.verticalCenter: parent.verticalCenter
+                name: "Speed"
                 visible: inspector.kind === root.kindTimeline
                 value: inspector.clipData.timeScale ?? 1
                 onCommit: function (v) { timelineModel.setClipSpeed(root.selTrack, root.selClip, v); }
                 onFinished: root.forceActiveFocus()
             }
             // How the sound of a scene comes in and goes out.
-            PhLabel { anchors.verticalCenter: parent.verticalCenter
-                      visible: clipFadeIn.visible
-                      color: theme.color.timeline.label; text: "Fade In" }
-            TimeField {
+            NamedTimeField {
                 id: clipFadeIn
                 objectName: "clipFadeIn"
-                anchors.verticalCenter: parent.verticalCenter
+                name: "Fade In"
                 visible: inspector.kind === root.kindScene
                 value: inspector.clipData.fadeIn ?? 0
                 onCommit: function (v) {
@@ -2158,13 +2173,10 @@ Rectangle {
                 }
                 onFinished: root.forceActiveFocus()
             }
-            PhLabel { anchors.verticalCenter: parent.verticalCenter
-                      visible: clipFadeOut.visible
-                      color: theme.color.timeline.label; text: "Fade Out" }
-            TimeField {
+            NamedTimeField {
                 id: clipFadeOut
                 objectName: "clipFadeOut"
-                anchors.verticalCenter: parent.verticalCenter
+                name: "Fade Out"
                 visible: inspector.kind === root.kindScene
                 value: inspector.clipData.fadeOut ?? 0
                 onCommit: function (v) {
@@ -2175,7 +2187,7 @@ Rectangle {
             }
             PhButton {
                 objectName: "openTimeline"
-                anchors.verticalCenter: parent.verticalCenter
+                height: root.fieldH
                 visible: inspector.kind === root.kindTimeline && !!inspector.clipData.node
                 text: "Open"
                 toolTip: "Show the timeline it plays"
@@ -2184,10 +2196,9 @@ Rectangle {
             // A marker's name.
             PhTextField {
                 id: markerName
-                anchors.verticalCenter: parent.verticalCenter
                 visible: inspector.kind === root.kindMarker
                 width: 110
-                height: 24
+                height: root.fieldH
                 font.pixelSize: theme.font.size.small
                 readonly property string value: inspector.clipData.reference
                 onValueChanged: if (!activeFocus) text = value
@@ -2204,10 +2215,9 @@ Rectangle {
             PhComboBox {
                 id: markerAction
                 objectName: "markerAction"
-                anchors.verticalCenter: parent.verticalCenter
                 visible: inspector.kind === root.kindMarker
                 width: 100
-                height: 24
+                height: root.fieldH
                 model: ["Only Fires", "Pauses", "Jumps to"]
                 readonly property int value: inspector.clipData.action ?? 0
                 currentIndex: value
@@ -2222,10 +2232,9 @@ Rectangle {
             PhComboBox {
                 id: markerTarget
                 objectName: "markerTarget"
-                anchors.verticalCenter: parent.verticalCenter
                 visible: markerAction.visible && markerAction.value === 2
                 width: 110
-                height: 24
+                height: root.fieldH
                 model: visible ? root.markerNames(inspector.clipData.reference) : []
                 readonly property string value: inspector.clipData.jumpTo ?? ""
                 readonly property int selectedIndex: model.indexOf(value)
@@ -2240,7 +2249,7 @@ Rectangle {
             }
 
             PhButton {
-                anchors.verticalCenter: parent.verticalCenter
+                height: root.fieldH
                 text: "Duplicate"
                 toolTip: "A copy right after this clip (Ctrl+D)"
                 onClicked: {
@@ -2250,7 +2259,7 @@ Rectangle {
                 }
             }
             PhButton {
-                anchors.verticalCenter: parent.verticalCenter
+                height: root.fieldH
                 // These bars are long enough: the clip's menu has this too.
                 visible: inspector.kind !== root.kindMarker && inspector.kind !== root.kindTimeline
                          && inspector.kind !== root.kindScene
@@ -2259,7 +2268,7 @@ Rectangle {
                 onClicked: timelineModel.packClip(root.selTrack, root.selClip)
             }
             PhButton {
-                anchors.verticalCenter: parent.verticalCenter
+                height: root.fieldH
                 text: "Delete"
                 toolTip: "Delete the clip (Del)"
                 onClicked: root.deleteSelected()

@@ -124,6 +124,25 @@ protected:
         return found;
     return nullptr;
   }
+  // Whether all there is to set of a clip is to be seen in a panel this wide.
+  // Items are put in their places as a frame is made, not before.
+  bool barFits(int width) {
+    window.resize(width, 260);
+    panel->setWidth(width);
+    settle();
+    window.grabWindow();
+    const QQuickItem *bar = box("clipBar");
+    const QRectF inside(0.0, number("toolbarH"), width,
+                        260.0 - number("toolbarH"));
+    int shown = 0;
+    for (const QQuickItem *item : bar->childItems())
+      if (item->isVisible()) {
+        ++shown;
+        if (!inside.contains(item->mapRectToScene(item->boundingRect())))
+          return false;
+      }
+    return shown > 5;
+  }
   // Picks a row, as its popup does.
   void pick(QQuickItem *box, int row) {
     box->setProperty("currentIndex", row);
@@ -289,9 +308,13 @@ TEST_F(PhTimelinePanelTest, AClipThatPlaysATimelineHasItsSpeedAndAWayIn) {
   QQuickItem *open = box("openTimeline");
   ASSERT_NE(open, nullptr);
   EXPECT_TRUE(open->isVisible());
-  // The last of the bar, too, is in the window.
-  QQuickItem *last = open->parentItem()->childItems().back();
-  EXPECT_LE(last->mapToScene({last->width(), 0}).x(), window.width());
+  // Narrower, it has more rows; wider again, one.
+  EXPECT_TRUE(barFits(1200));
+  EXPECT_TRUE(barFits(600));
+  const double tall = box("clipBar")->height();
+  EXPECT_TRUE(barFits(1500));
+  EXPECT_LT(box("clipBar")->height(), tall / 2.0);
+  EXPECT_TRUE(barFits(1200));
   QString asked;
   QObject::connect(&model, &PhTimelineModel::nodeRequested, &model,
                    [&](const QString &node, const QString &) { asked = node; });
@@ -397,9 +420,7 @@ TEST_F(PhTimelinePanelTest, AClipIsTrimmedByItsFrontEdge) {
   drag(at(2.01, laneY(1)), at(0.31, laneY(1)));
   EXPECT_NEAR(trimmed().start, 1.0, 1e-6);
   EXPECT_NEAR(trimmed().from, 0.0, 1e-6);
-  // The last of the bar is still in the window.
-  QQuickItem *open = box("openTimeline");
-  EXPECT_LE(open->mapToScene({open->width(), 0}).x(), window.width());
+  EXPECT_TRUE(barFits(1200));
   panel->setProperty("selTrack", 0);
   settle();
   EXPECT_FALSE(box("clipFrom")->isVisible()) << "a marker";
