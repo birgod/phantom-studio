@@ -8,6 +8,7 @@
 #include <resource/3d/PhPbrMaterial3dResource.hpp>
 #include <resource/3d/PhPointCloudResource.hpp>
 #include <resource/3d/PhUnlitMaterial3dResource.hpp>
+#include <resource/particle/PhParticleResource.hpp>
 #include <resource/texture/PhImageTextureResource.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
@@ -21,6 +22,7 @@
 #include <scene/3d/components/PhMeshModifierComponents3d.hpp>
 #include <scene/3d/components/PhMeshRendererComponent3d.hpp>
 #include <scene/3d/components/PhMorphTargetsComponent3d.hpp>
+#include <scene/3d/components/PhParticleComponent3d.hpp>
 #include <scene/3d/components/PhPointCloudRendererComponent3d.hpp>
 #include <scene/3d/components/PhSplineComponent3d.hpp>
 
@@ -752,6 +754,159 @@ TEST_F(PhMeshCopiesRender, OnACloudThereIsOneOnEachPoint) {
   stage.copies->setSourceColor(false);
   for (const PhMeshCopy &copy : stage.placed())
     EXPECT_NEAR(copy.color[0], 1.0f, 1e-5f);
+}
+
+namespace {
+
+// Out of a box and up, turning, of two colours; before the copies in the tree,
+// for these to stand where they are now.
+std::shared_ptr<PhParticleComponent3d> emit(Stage &stage,
+                                            PhParticleSettings settings) {
+  auto asset = std::make_shared<PhParticleResource>();
+  asset->setSettings(settings);
+  auto emitter = std::make_shared<PhParticleComponent3d>();
+  emitter->setParticles(PhRef<PhParticleResource>(asset));
+  emitter->setPlayOnStart(false);
+  auto *node = stage.scene.rootNode()->insertChild(
+      std::make_unique<PhNode3d>("Particles"), 0);
+  node->transform().setPosition({0.0f, 0.2f, 0.0f});
+  node->addComponent(emitter);
+  stage.set(&S::layout, Layout::Particles);
+  stage.copies->setSource(PhRef<PhNode3d>(node));
+  return emitter;
+}
+
+PhParticleSettings rising() {
+  PhParticleSettings s;
+  s.rate = 40.0f;
+  s.lifetime = {1.0f, 1.0f};
+  s.maxParticles = 64;
+  s.shape = PhParticleShape::Box;
+  s.shapeSize = {4.0f, 0.2f, 2.0f};
+  s.speed = {0.5f, 2.0f};
+  s.size = {0.2f, 0.5f};
+  s.rotation = {-180.0f, 180.0f};
+  s.color = PhColor(1.0f, 0.5f, 0.2f, 1.0f);
+  s.colorTo = PhColor(0.2f, 0.6f, 1.0f, 1.0f);
+  return s;
+}
+
+} // namespace
+
+// As the particles draw a mesh themselves.
+TEST_F(PhMeshCopiesRender, OnParticlesTheyAreAsThoseAre) {
+  for (const auto facing :
+       {PhParticleFacing::Billboard, PhParticleFacing::Stretched}) {
+    Stage own, copied;
+    auto settings = rising();
+    settings.facing = facing;
+    settings.stretch = 0.2f;
+    const auto cube = box(1.0f, 0.5f, 0.8f);
+    const auto white = pbr({1.0f, 1.0f, 1.0f, 1.0f});
+    auto drawn = emit(own, settings);
+    drawn->particles()->setMesh(PhRef<PhMesh3dResource>(cube));
+    drawn->particles()->setMaterial(PhRef<PhSurfaceMaterial3dResource>(white));
+    auto hidden = emit(copied, settings);
+    hidden->setDrawn(false);
+    copied.copy(cube, {white});
+    for (auto &each : {drawn, hidden})
+      each->seek(1.7);
+    const PhImage expected = own.render();
+    expectSame(expected, copied.render());
+    EXPECT_EQ(copied.copies->status().severity, PhSeverity::Ok)
+        << copied.copies->status().message;
+    // All those alive and no more, though there is room for others.
+    EXPECT_EQ(copied.copies->copyCount(), hidden->liveCount());
+    EXPECT_LT(copied.copies->copyCount(), 64);
+    EXPECT_GT(copied.copies->copyCount(), 30);
+    // And something is to be seen: without them it is another picture.
+    copied.copies->setSource({});
+    EXPECT_GT(differing(expected, copied.render()), 200);
+  }
+}
+
+// What a particle has of its own stays with it while others die and are born,
+// whichever of the shapes it is.
+TEST_F(PhMeshCopiesRender, AParticleKeepsItsCopyForLife) {
+  const Shapes shapes;
+  for (const int most : {10000, 20}) {
+    Stage stage;
+    auto settings = rising();
+    settings.speed = {0.0f, 0.0f};
+    auto emitter = emit(stage, settings);
+    emitter->setDrawn(false);
+    stage.set(&S::maxCopies, most);
+    stage.set(&S::align, false);
+    stage.copies->setSourceColor(false);
+    auto *all = stage.add("Shapes");
+    for (int i = 0; i < 3; ++i)
+      stage.show(shapes.cube, shapes.red, all);
+    stage.copies->setShapes(PhRef<PhNode3d>(all));
+    // Told apart by their colour: its light is the slot.
+    auto data = std::make_shared<PhMeshCopyData>();
+    for (int i = 0; i < 64; ++i)
+      data->colors.push_back(
+          PhColor(std::pow(float(i + 1) / 64.0f, 1.0f / 2.2f), 0, 0, 1));
+    stage.copies->setData(data);
+    const int stride = most < 64 ? 4 : 1;
+    for (const double at : {0.5, 1.5, 1.61, 3.0, 4.9}) {
+      emitter->seek(at);
+      const auto placed = stage.placed();
+      const auto alive = emitter->system().read();
+      const uint32_t oldest = emitter->system().slots().oldest;
+      ASSERT_EQ(emitter->system().slots().count, 64u);
+      size_t expected = 0;
+      for (size_t i = 0; i < alive.size(); ++i) {
+        const uint32_t slot = (oldest + uint32_t(i)) % 64u;
+        // The moment shown is a little after the last step, where it may have
+        // died.
+        const double since =
+            at - std::floor(at / PhParticleSystem::Step + 1e-6) *
+                     PhParticleSystem::Step;
+        if (slot % stride != 0 || alive[i].age + since >= alive[i].life)
+          continue;
+        ++expected;
+        const auto of = std::ranges::find_if(placed, [&](const auto &copy) {
+          return std::abs(copy.color[0] * 64.0f - float(slot / stride + 1)) <
+                 0.1f;
+        });
+        ASSERT_NE(of, placed.end()) << at << " " << slot;
+        for (int axis = 0; axis < 3; ++axis)
+          EXPECT_NEAR(placeOf(*of)[axis], alive[i].position[axis], 1e-4f)
+              << at << " " << slot;
+        EXPECT_NEAR(axisOf(*of, 0).x(), alive[i].size, 1e-4f);
+      }
+      EXPECT_EQ(std::ranges::count_if(placed,
+                                      [](const auto &copy) {
+                                        return axisOf(copy, 0).norm() > 0.0f;
+                                      }),
+                expected)
+          << at;
+    }
+  }
+}
+
+TEST_F(PhMeshCopiesRender, WithoutParticlesThereAreNone) {
+  Stage stage;
+  stage.copy(box(1.0f, 1.0f, 1.0f), {});
+  auto emitter = emit(stage, rising());
+  // Before the first is born.
+  stage.scene.advanceContent(0.0);
+  EXPECT_EQ(stage.copies->copyCount(), 0);
+  EXPECT_EQ(stage.copies->status().severity, PhSeverity::Ok)
+      << stage.copies->status().message;
+  emitter->seek(1.0);
+  stage.scene.advanceContent(0.0);
+  EXPECT_GT(stage.copies->copyCount(), 0);
+  // Not shown, they have nothing on them either.
+  emitter->node()->setActive(false);
+  stage.scene.advanceContent(0.0);
+  EXPECT_EQ(stage.copies->copyCount(), 0);
+  EXPECT_EQ(stage.copies->status().severity, PhSeverity::Warning);
+  stage.copies->setSource(
+      PhRef<PhNode3d>(stage.show(box(1, 1, 1), pbr({1.0f, 1.0f, 1.0f, 1.0f}))));
+  stage.scene.advanceContent(0.0);
+  EXPECT_EQ(stage.copies->status().severity, PhSeverity::Warning);
 }
 
 TEST_F(PhMeshCopiesRender, HeldStillTheyAreNotWorkedOutAgain) {

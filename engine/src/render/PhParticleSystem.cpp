@@ -1807,6 +1807,10 @@ PhMeshPlacements PhParticleSystem::placements() const {
   return placements;
 }
 
+PhParticleSystem::Slots PhParticleSystem::slots() const {
+  return {_impl->drawnSlot, _impl->capacity};
+}
+
 uint64_t PhParticleSystem::placementsVersion() const {
   return _impl->placedVersion;
 }

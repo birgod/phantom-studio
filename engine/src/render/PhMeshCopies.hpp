@@ -26,7 +26,7 @@ public:
   // What they stand on. Whoever fills it holds what it names until place() is
   // over.
   struct Source {
-    enum class Kind { None, Mesh, Points };
+    enum class Kind { None, Mesh, Points, Particles };
     Kind kind = Kind::None;
     PhGpuBuffer *vertices = nullptr;  // PhMesh3d::Vertex
     PhGpuBuffer *triangles = nullptr; // PhMeshSurfaceTable
@@ -34,13 +34,19 @@ public:
     // In full they are turned and sized as well, and some are not shown.
     PhPointLayout layout = PhPointLayout::Packed;
     uint32_t count = 0; // of triangles, or of points
+    // Of a system's particles (PhParticleSystem::placements), oldest first, and
+    // in the world already: `count` is how many it has room for, and each keeps
+    // the copy its slot has for as long as it lives.
+    PhGpuBuffer *particles = nullptr;
+    uint32_t oldest = 0; // its slot
+    uint32_t alive = 0;
     // Another number whenever what the buffers hold is another.
     uint64_t version = 0;
     // From it to the world.
     PhMatrix4f matrix = PhMatrix4f::Identity();
     bool colored = false; // they take the colour of where they stand
     bool upright = true;  // +Y along the surface's normal
-    uint32_t stride = 1;  // every how manyth point has one
+    uint32_t stride = 1;  // every how manyth point or slot has one
     uint32_t seed = 0;    // of where on the surface
 
     bool isReady() const;
@@ -70,6 +76,8 @@ public:
                  std::vector<uint32_t> numbers = {});
   const std::vector<PhMeshCopy> &copies() const;
   const std::vector<uint32_t> &numbers() const;
+  // Which of all there are the `i`th of those placed is.
+  uint32_t numberOf(size_t i) const;
 
   // Works out the first `count` of them, turned and sized by `node`, and
   // without a source placed by it too; outside any render pass, and nothing

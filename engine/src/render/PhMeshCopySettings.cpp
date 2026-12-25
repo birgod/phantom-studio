@@ -120,6 +120,7 @@ Eigen::Affine3f placeOf(const PhMeshCopySettings &s, uint32_t i,
   case PhMeshCopyLayout::Points:
   case PhMeshCopyLayout::Given:
   case PhMeshCopyLayout::Spline:
+  case PhMeshCopyLayout::Particles:
     break;
   }
   return place;
@@ -154,7 +155,8 @@ uint32_t PhMeshCopySettings::copies(size_t points, size_t given) const {
   case PhMeshCopyLayout::Spline:
     wanted = static_cast<uint64_t>(std::max(count, 0));
     break;
-  case PhMeshCopyLayout::Points: {
+  case PhMeshCopyLayout::Points:
+  case PhMeshCopyLayout::Particles: {
     const uint64_t stride = pointStride(points);
     wanted = (points + stride - 1) / stride;
     break;
@@ -255,7 +257,8 @@ PH_REGISTRATION {
       .value("Surface", PhMeshCopyLayout::Surface)
       .value("Points", PhMeshCopyLayout::Points)
       .value("Given", PhMeshCopyLayout::Given)
-      .value("Spline", PhMeshCopyLayout::Spline);
+      .value("Spline", PhMeshCopyLayout::Spline)
+      .value("Particles", PhMeshCopyLayout::Particles);
   PhEnum<PhMeshCopyChoice>("MeshCopyChoice")
       .module("Render")
       .value("InTurn", PhMeshCopyChoice::InTurn)

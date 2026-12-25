@@ -316,6 +316,23 @@ TEST(PhMeshCopySettings, ThereAreNeverMoreThanThereIsRoomFor) {
   EXPECT_EQ(s.copies(1000, 0), 100u);
 }
 
+TEST(PhMeshCopiesComponent, EveryLayoutIsSaved) {
+  for (const Layout layout :
+       {Layout::Grid, Layout::Circle, Layout::Line, Layout::Surface,
+        Layout::Points, Layout::Given, Layout::Spline, Layout::Particles}) {
+    PhMeshCopiesComponent3d saved, loaded;
+    saved.change(&PhMeshCopySettings::layout, layout, "layout");
+    // One that is not the one there is.
+    loaded.change(&PhMeshCopySettings::layout,
+                  layout == Layout::Line ? Layout::Grid : Layout::Line,
+                  "layout");
+    PhReflectionArchive::load(
+        &loaded, loaded.typeInfo(),
+        PhReflectionArchive::save(&saved, saved.typeInfo()));
+    EXPECT_EQ(loaded.settings().layout, layout) << int(layout);
+  }
+}
+
 TEST(PhMeshCopiesComponent, IsSavedAsItIsSetAndNotWhatAGraphSaid) {
   using S = PhMeshCopySettings;
   PhMeshCopiesComponent3d copies;

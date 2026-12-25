@@ -14,13 +14,14 @@ class PhSplinePath3d;
 
 // Where the copies of a mesh stand.
 enum class PhMeshCopyLayout {
-  Grid,    // in rows along x, y and z, about the middle
-  Circle,  // round +Y, the first at +Z
-  Line,    // from the node to a point
-  Surface, // all over a mesh another node shows
-  Points,  // one on each point of a cloud
-  Given,   // all at the node: only what the data says moves them
-  Spline,  // along one another node has (PhSplineComponent3d)
+  Grid,      // in rows along x, y and z, about the middle
+  Circle,    // round +Y, the first at +Z
+  Line,      // from the node to a point
+  Surface,   // all over a mesh another node shows
+  Points,    // one on each point of a cloud
+  Given,     // all at the node: only what the data says moves them
+  Spline,    // along one another node has (PhSplineComponent3d)
+  Particles, // one on each particle another node sends out
 };
 
 // Which of several meshes each copy is, while no data says.
@@ -67,7 +68,7 @@ struct PH_API PhMeshCopySettings {
   float radius = 3.0f;
   float arc = 360.0f; // degrees
   PhVector3f lineEnd{10.0f, 0.0f, 0.0f};
-  int maxCopies = 10000; // Points
+  int maxCopies = 10000; // Points, Particles
   // How far they have gone along the spline, as from each to the next: 1 has
   // each where the one after it was. One that goes over the end comes in again
   // at the beginning.
@@ -87,12 +88,17 @@ struct PH_API PhMeshCopySettings {
 
   bool operator==(const PhMeshCopySettings &) const = default;
 
+  // Whether there is one on each of what the source has many of.
+  bool isOnEach() const {
+    return layout == PhMeshCopyLayout::Points ||
+           layout == PhMeshCopyLayout::Particles;
+  }
   // Whether the places are on what another node shows, known to the GPU alone.
   bool isOnSource() const {
-    return layout == PhMeshCopyLayout::Surface ||
-           layout == PhMeshCopyLayout::Points;
+    return layout == PhMeshCopyLayout::Surface || isOnEach();
   }
-  // How many there are, with `points` in the cloud and `given` in the data.
+  // How many there are, with `points` in the cloud, or room for so many
+  // particles, and `given` in the data.
   uint32_t copies(size_t points, size_t given) const;
   // Every how manyth point of a cloud has one, so that they are within
   // maxCopies and spread over all of it.

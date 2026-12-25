@@ -1,6 +1,7 @@
 // Takes the copies of a mesh (PhMeshCopies) into the world, as the draws read
 // them (placements.hlsli). With PH_COPIES_ON_MESH each stands somewhere on a
-// mesh's surface, with PH_COPIES_ON_POINTS on a point of a cloud.
+// mesh's surface, with PH_COPIES_ON_POINTS on a point of a cloud, with
+// PH_COPIES_ON_PARTICLES on a particle.
 
 #include "particle_hash.hlsli"
 #include "gradient_noise.hlsli"
@@ -16,6 +17,11 @@ ByteAddressBuffer sourceTriangles : register(t2, space0);
 #elif defined(PH_COPIES_ON_POINTS)
 // PhPointCloud::PackedPoint, or points.hlsli's.
 ByteAddressBuffer sourcePoints : register(t1, space0);
+#define PH_EFFECTORS t2
+#define PH_NUMBERS t3
+#elif defined(PH_COPIES_ON_PARTICLES)
+// What particle_place.comp.hlsl made of each, oldest first.
+ByteAddressBuffer particles : register(t1, space0);
 #define PH_EFFECTORS t2
 #define PH_NUMBERS t3
 #else
@@ -43,6 +49,9 @@ cbuffer Params : register(b0, space2)
     // numbered, the mesh is moved in them; y: upright on it; z: the
     // points are in full, turned and sized each; w: how many effectors there are.
     uint4 how;
+    // On particles. x: which of the copies is the first; y: after how many they
+    // begin again; z: the slot of the oldest particle; w: how many are alive.
+    uint4 window;
     // From the mesh to the copy it is a part of.
     float4x4 own;
 };
@@ -65,8 +74,14 @@ void main(uint3 id : SV_DispatchThreadID)
     const uint i = id.x;
     if (i >= counts.x)
         return;
-    const uint at = i * 64;
-    const uint number = (how.x & 2) != 0 ? numbers.Load(i * 4) : i;
+    const uint to = i * 64;
+#if defined(PH_COPIES_ON_PARTICLES)
+    const uint which = (window.x + i) % window.y;
+#else
+    const uint which = i;
+#endif
+    const uint at = which * 64;
+    const uint number = (how.x & 2) != 0 ? numbers.Load(which * 4) : which;
     const float4x4 copy = float4x4(asfloat(copies.Load4(at)), asfloat(copies.Load4(at + 16)),
                                    asfloat(copies.Load4(at + 32)), float4(0, 0, 0, 1));
     float4 color = asfloat(copies.Load4(at + 48));
@@ -107,6 +122,24 @@ void main(uint3 id : SV_DispatchThreadID)
     // Authored for the display, kept as light.
     if ((how.x & 1) != 0)
         color *= float4(pow(max(tinted.rgb, 0.0), 2.2), saturate(tinted.a));
+#elif defined(PH_COPIES_ON_PARTICLES)
+    const uint age = (number * counts.z + counts.y - window.z) % counts.y;
+    const uint on = age * 64;
+    there = age < window.w;
+    const float4x4 stand = float4x4(asfloat(particles.Load4(on)), asfloat(particles.Load4(on + 16)),
+                                    asfloat(particles.Load4(on + 32)), float4(0, 0, 0, 1));
+    float3x3 turned = (float3x3)stand;
+    const float size = length(float3(turned[0].x, turned[1].x, turned[2].x));
+    // One that has died has none.
+    there = there && size > 0.0;
+    if (how.y == 0)
+        turned = float3x3(size, 0, 0, 0, size, 0, 0, 0, size);
+    // The node's own turn is the mesh's, before the particle's.
+    turned = mul(turned, (float3x3)node);
+    place = float4x4(float4(turned[0], stand[0].w), float4(turned[1], stand[1].w),
+                     float4(turned[2], stand[2].w), float4(0, 0, 0, 1));
+    if ((how.x & 1) != 0)
+        color *= asfloat(particles.Load4(on + 48));
 #endif
     // One that is not shown stays all zero, by which the draws know it.
     float4x4 placed = mul(place, copy);
@@ -121,8 +154,8 @@ void main(uint3 id : SV_DispatchThreadID)
     }
     if ((how.x & 4) != 0)
         placed = mul(placed, own);
-    placements.Store4(at, shown ? asuint(placed[0]) : uint4(0, 0, 0, 0));
-    placements.Store4(at + 16, shown ? asuint(placed[1]) : uint4(0, 0, 0, 0));
-    placements.Store4(at + 32, shown ? asuint(placed[2]) : uint4(0, 0, 0, 0));
-    placements.Store4(at + 48, asuint(color));
+    placements.Store4(to, shown ? asuint(placed[0]) : uint4(0, 0, 0, 0));
+    placements.Store4(to + 16, shown ? asuint(placed[1]) : uint4(0, 0, 0, 0));
+    placements.Store4(to + 32, shown ? asuint(placed[2]) : uint4(0, 0, 0, 0));
+    placements.Store4(to + 48, asuint(color));
 }

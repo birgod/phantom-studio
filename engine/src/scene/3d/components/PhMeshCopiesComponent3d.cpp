@@ -17,6 +17,7 @@
 #include "scene/3d/components/PhCopyEffectorComponent3d.hpp"
 #include "scene/3d/components/PhMeshComponent3d.hpp"
 #include "scene/3d/components/PhMeshRendererComponent3d.hpp"
+#include "scene/3d/components/PhParticleComponent3d.hpp"
 #include "scene/3d/components/PhSplineComponent3d.hpp"
 #include "scene/3d/components/physics/PhCopyBodiesComponent3d.hpp"
 #include "scene/PhSceneMeta.hpp"
@@ -94,7 +95,8 @@ struct Ground {
   PhMeshCopies::Source source;
   PhMesh3dResource::View surface;
   PhPointCloudResource::Draw points;
-  PhAABB bounds; // in the world
+  PhAABB bounds; // in the world; none for particles, which only the GPU knows
+  bool mirrored = false;
 };
 
 // One of the meshes that are copied, and what it is drawn with.
@@ -141,6 +143,8 @@ struct PhMeshCopiesComponent3d::Impl {
   PhRef<PhNode3d> source;
   bool sourceColor = true;
   uint32_t effectorMask = 0xffffffffu;
+  // Whether what they stand on turns them inside out.
+  bool mirrored = false;
   // Whether some worked on them in the last step.
   bool affected = false;
   bool castShadows = true;
@@ -375,6 +379,22 @@ std::optional<Ground> PhMeshCopiesComponent3d::Impl::ground() {
       PhHash::combine(from.version, ++bends);
     if (const PhAABB &box = drawn->localBounds(); box.isValid())
       ground.bounds = boundsOf(box, affine(from.matrix));
+  } else if (settings.layout == PhMeshCopyLayout::Particles) {
+    auto *sent = owner->getEnabledComponent<PhParticleComponent3d>();
+    const PhParticleSystem *system = sent ? sent->placed() : nullptr;
+    if (!system)
+      return std::nullopt;
+    const PhMeshPlacements placed = system->placements();
+    const PhParticleSystem::Slots slots = system->slots();
+    from.kind = Kind::Particles;
+    from.particles = placed.buffer;
+    from.oldest = slots.oldest;
+    from.alive = placed.count;
+    from.count = slots.count;
+    from.version = system->placementsVersion();
+    from.stride = settings.pointStride(from.count);
+    ground.mirrored =
+        settings.align && sent->modelMatrix().determinant() < 0.0f;
   } else {
     const auto [cloud, toWorld] = PhShownPoints3d::of(*owner);
     if (!cloud)
@@ -658,7 +678,7 @@ std::vector<PhMeshCopy> PhMeshCopiesComponent3d::readCopies() const {
   _impl->eachShape([&](const Impl::Drawn &shown) {
     const auto read = shown.copies.read();
     for (size_t i = 0; i < read.size(); ++i)
-      all.emplace_back(numberOf(shown.copies, i), read[i]);
+      all.emplace_back(shown.copies.numberOf(i), read[i]);
   });
   std::ranges::sort(all, {}, &std::pair<uint32_t, PhMeshCopy>::first);
   std::vector<PhMeshCopy> copies;
@@ -702,6 +722,7 @@ void PhMeshCopiesComponent3d::lateUpdateContent() {
   std::optional<Ground> ground;
   if (shapes > 0 && onSource)
     ground = d.ground();
+  d.mirrored = ground && ground->mirrored;
   // Along a spline they are put in the world here, by the CPU.
   const bool onSpline = d.isOnSpline();
   const auto path = d.along();
@@ -799,11 +820,16 @@ void PhMeshCopiesComponent3d::lateUpdateContent() {
   else if (onSource && !d.source)
     d.status.info(d.settings.layout == PhMeshCopyLayout::Surface
                       ? "Choose the node with the mesh to stand them on."
+                  : d.settings.layout == PhMeshCopyLayout::Particles
+                      ? "Choose the node that sends out the particles to stand "
+                        "them on."
                       : "Choose the node with the point cloud or the sensor to "
                         "stand them on.");
   else if (onSource && !ground)
     d.status.warning(d.settings.layout == PhMeshCopyLayout::Surface
                          ? "The source shows no mesh with a surface."
+                     : d.settings.layout == PhMeshCopyLayout::Particles
+                         ? "The source is not shown, or sends out no particles."
                          : "The source shows no point cloud.");
   else if (onSpline && !d.source)
     d.status.info("Choose the node with the spline to stand them along.");
@@ -814,6 +840,11 @@ void PhMeshCopiesComponent3d::lateUpdateContent() {
         "The spline has fewer than two points in different places.");
   else if (count == 0 && d.settings.layout == PhMeshCopyLayout::Given)
     d.status.info("Waiting for a Place Copies node to say where they are.");
+  else if (d.settings.layout == PhMeshCopyLayout::Particles)
+    d.status.ok(ground->source.stride > 1
+                    ? std::format("Up to {} copies, on one particle in {}.",
+                                  count, ground->source.stride)
+                    : std::format("Up to {} copies.", count));
   else if (ground && ground->source.stride > 1)
     d.status.ok(std::format("{} copies, on one point in {}.", count,
                             ground->source.stride));
@@ -861,7 +892,8 @@ void PhMeshCopiesComponent3d::prepareView3d(const PhRender3dContext &context) {
 void PhMeshCopiesComponent3d::render3d(const PhRender3dContext &context) {
   if (!node())
     return;
-  const bool mirrored = node()->worldMatrix().determinant() < 0.0f;
+  const bool mirrored =
+      _impl->mirrored != (node()->worldMatrix().determinant() < 0.0f);
   const auto pieces = _impl->placedPieces();
   for (size_t i = 0; i < pieces.size(); ++i) {
     const Piece &piece = pieces[i];
@@ -1103,8 +1135,8 @@ PH_REGISTRATION {
             "Where they stand. Surface: all over the source's mesh. Points: on "
             "each point of the source's point cloud. Given: only where a Place "
             "Copies node or the placement says. Spline: along the source's "
-            "Spline, as large as "
-            "its points are.")
+            "Spline, as large as its points are. Particles: on each particle "
+            "the source sends out, as large and turned as that is.")
       .readOnlyProperty("isCounted",
                         [](const C &c) {
                           const Layout layout = c.settings().layout;
@@ -1126,6 +1158,10 @@ PH_REGISTRATION {
                         [](const C &c) { return c.settings().isOnSource(); })
       .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
+      .readOnlyProperty("isOnEach",
+                        [](const C &c) { return c.settings().isOnEach(); })
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::EditorVisible, false)
       .property("placement", &C::placement, &C::setPlacement)
       .meta(PhMeta::EditorVisibleWhen, "layout")
       .meta(PhMeta::EditorVisibleEquals, Layout::Given)
@@ -1136,7 +1172,8 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisibleWhen, "hasSource")
       .meta(PhMeta::Description,
             "The node they stand on: its mesh, bent as it is drawn, its point "
-            "cloud, what its sensor measures, or its Spline.")
+            "cloud, what its sensor measures, its Spline, or the particles it "
+            "sends out. Turn Drawn off there to see only the copies.")
       .property("gridCount", read<&S::gridCount>(),
                 write<&S::gridCount>("gridCount"))
       .meta(PhMeta::EditorVisibleWhen, "layout")
@@ -1177,13 +1214,12 @@ PH_REGISTRATION {
             "Where the last one stands. The first is at the node.")
       .property("maxCopies", read<&S::maxCopies>(),
                 write<&S::maxCopies>("maxCopies"))
-      .meta(PhMeta::EditorVisibleWhen, "layout")
-      .meta(PhMeta::EditorVisibleEquals, Layout::Points)
+      .meta(PhMeta::EditorVisibleWhen, "isOnEach")
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Max, S::MostCopies)
       .meta(PhMeta::Description,
-            "A cloud of more points than this has a copy on every second, "
-            "third... of them.")
+            "More points, or room for more particles, than this has a copy on "
+            "every second, third... of them.")
       .property("slide", read<&S::slide>(), write<&S::slide>("slide"))
       .meta(PhMeta::EditorVisibleWhen, "layout")
       .meta(PhMeta::EditorVisibleEquals, Layout::Spline)
@@ -1198,7 +1234,8 @@ PH_REGISTRATION {
       .property("align", read<&S::align>(), write<&S::align>("align"))
       .meta(PhMeta::Description,
             "Turns each with its place: its front (+Z) outwards on a circle "
-            "and along a line or a spline, upright (+Y) on a surface.")
+            "and along a line or a spline, upright (+Y) on a surface, as the "
+            "particle is on one.")
       .property("sizeRange", read<&S::sizeRange>(),
                 write<&S::sizeRange>("sizeRange"))
       .meta(PhMeta::Min, 0)

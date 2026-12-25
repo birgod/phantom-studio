@@ -29,6 +29,11 @@ public:
   bool castShadows() const { return _castShadows; }
   void setCastShadows(bool cast);
 
+  // Off, they are there only for what goes by them: copies on them, smoke from
+  // them, what is born of them.
+  bool drawn() const { return _drawn; }
+  void setDrawn(bool drawn);
+
   // Which layers' colliders they run into, with an asset that collides.
   uint32_t collisionMask() const { return _collisionMask; }
   void setCollisionMask(uint32_t mask);
@@ -42,6 +47,9 @@ public:
 
   // From the space they move in to the world.
   PhMatrix4f modelMatrix() const;
+  // For copies of meshes to stand on them (PhParticleSystem::placements), as
+  // they were last brought up to the moment. Null while they are not shown.
+  const PhParticleSystem *placed();
 
   bool hasLiveContent() const override;
   bool drawsInPass(PhRender3dPass pass) const override;
@@ -85,6 +93,7 @@ private:
   PhMeshSurfaceTable _surface;
   std::shared_ptr<PhPbrMaterial3dResource> _plain;
   bool _castShadows = true;
+  bool _drawn = true;
   uint32_t _collisionMask = 0xffffffffu;
   PhParticleEvent _sourceEvent = PhParticleEvent::Alive;
   float _inheritVelocity = 0.0f;

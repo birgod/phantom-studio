@@ -121,6 +121,7 @@ ph_compile_shaders(PhEngineShaders
         "mesh_copies.comp|mesh_copies.comp.hlsl|"
         "mesh_copies_mesh.comp|mesh_copies.comp.hlsl|PH_COPIES_ON_MESH"
         "mesh_copies_points.comp|mesh_copies.comp.hlsl|PH_COPIES_ON_POINTS"
+        "mesh_copies_particles.comp|mesh_copies.comp.hlsl|PH_COPIES_ON_PARTICLES"
         "points_cloud.comp|points.comp.hlsl|PH_POINTS_FROM_CLOUD"
         "points_depth.comp|points.comp.hlsl|PH_POINTS_FROM_DEPTH"
         "points_surface.comp|points.comp.hlsl|PH_POINTS_FROM_MESH PH_POINTS_ON_SURFACE"

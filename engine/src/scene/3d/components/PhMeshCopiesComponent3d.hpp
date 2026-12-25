@@ -58,7 +58,8 @@ public:
     notifyPropertyChanged(property);
   }
 
-  // What the Surface, Points and Spline layouts stand on.
+  // What the Surface, Points, Spline and Particles layouts stand on. Particles
+  // later in the scene than this are those of the frame before.
   PhRef<PhNode3d> source() const;
   void setSource(PhRef<PhNode3d> source);
   bool sourceColor() const;

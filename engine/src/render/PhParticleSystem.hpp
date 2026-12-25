@@ -261,6 +261,13 @@ public:
   bool place(const Placing &placing, PhGpuCommandBuffer *commands = nullptr);
   // What that came to, in the order of the last sort; none before it.
   PhMeshPlacements placements() const;
+  // A particle keeps its slot for as long as it lives. Which the oldest has,
+  // and how many there are: the one after the last is the first again.
+  struct Slots {
+    uint32_t oldest = 0;
+    uint32_t count = 0;
+  };
+  Slots slots() const;
   // Different whenever the placements may be.
   uint64_t placementsVersion() const;
 

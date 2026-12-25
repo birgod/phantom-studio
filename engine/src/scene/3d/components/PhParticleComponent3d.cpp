@@ -162,7 +162,7 @@ void PhParticleComponent3d::followed() {
         "None come: the asset's Rate says how many do of each a second."));
   else
     reportFollowed();
-  if (mesh())
+  if (_drawn && mesh())
     placeParticles(modelMatrix());
   for (auto *next : followers())
     next->followed();
@@ -182,6 +182,20 @@ void PhParticleComponent3d::setCastShadows(bool cast) {
     return;
   _castShadows = cast;
   notifyPropertyChanged("castShadows");
+}
+
+void PhParticleComponent3d::setDrawn(bool drawn) {
+  if (_drawn == drawn)
+    return;
+  _drawn = drawn;
+  notifyPropertyChanged("drawn");
+}
+
+const PhParticleSystem *PhParticleComponent3d::placed() {
+  if (!isShown())
+    return nullptr;
+  placeParticles(modelMatrix());
+  return &system();
 }
 
 void PhParticleComponent3d::setCollisionMask(uint32_t mask) {
@@ -252,6 +266,8 @@ void PhParticleComponent3d::onUpdateContent() {
 }
 
 bool PhParticleComponent3d::drawsInPass(PhRender3dPass pass) const {
+  if (!_drawn)
+    return false;
   if (pass == PhRender3dPass::Transparent)
     return !mesh() || material()->isTransparent() || hasBands();
   return pass == PhRender3dPass::Opaque && mesh() &&
@@ -322,7 +338,7 @@ void PhParticleComponent3d::lateUpdateContent() {
   prepareParticles(local ? PhMatrix4f::Identity() : world, from,
                    local ? world.inverse() * fromWorld : fromWorld, nullptr,
                    follows);
-  if (mesh())
+  if (_drawn && mesh())
     placeParticles(modelMatrix());
   for (auto *each : born)
     each->followed();
@@ -331,14 +347,15 @@ void PhParticleComponent3d::lateUpdateContent() {
 void PhParticleComponent3d::prepareView3d(const PhRender3dContext &context) {
   const auto shown = particles();
   // Light added comes to the same in any order.
-  if (shown && (mesh() ? material()->isTransparent()
-                       : shown->settings()->blend == PhParticleBlend::Alpha))
+  if (_drawn && shown &&
+      (mesh() ? material()->isTransparent()
+              : shown->settings()->blend == PhParticleBlend::Alpha))
     sortParticles(context.commandBuffer, viewOf(context));
 }
 
 bool PhParticleComponent3d::readsSceneDepth() const {
   const auto shown = particles();
-  if (!shown || liveCount() == 0)
+  if (!_drawn || !shown || liveCount() == 0)
     return false;
   if (mesh() && material()->isTransparent() && material()->readsSceneDepth())
     return true;
@@ -346,7 +363,7 @@ bool PhParticleComponent3d::readsSceneDepth() const {
 }
 
 bool PhParticleComponent3d::readsSceneColor() const {
-  return particles() && liveCount() > 0 && mesh() &&
+  return _drawn && particles() && liveCount() > 0 && mesh() &&
          material()->isTransparent() && material()->readsSceneColor();
 }
 
@@ -371,7 +388,7 @@ void PhParticleComponent3d::drawMeshes(const PhRender3dContext &context) {
 
 uint64_t PhParticleComponent3d::depthSignature() const {
   const auto resource = mesh();
-  if (!_castShadows || !resource || !system().placements())
+  if (!_drawn || !_castShadows || !resource || !system().placements())
     return 0;
   uint64_t signature = 0;
   PhHash::combine(signature, reinterpret_cast<uintptr_t>(resource.get()));
@@ -385,7 +402,7 @@ uint64_t PhParticleComponent3d::depthSignature() const {
 void PhParticleComponent3d::renderDepth3d(
     const PhDepthRender3dContext &context) {
   if (const auto resource = mesh();
-      (_castShadows || context.forView) && resource)
+      _drawn && (_castShadows || context.forView) && resource)
     phDrawMeshDepth(
         context.commandBuffer, resource->view(), context.viewProjection,
         system().placements(),
@@ -501,6 +518,11 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "How much of the velocity of the particle they are born of they "
             "take along: 0 none, 1 all of it.")
+      .property("drawn", &PhParticleComponent3d::drawn,
+                &PhParticleComponent3d::setDrawn)
+      .meta(PhMeta::Description,
+            "Off, they are not seen themselves, only what goes by them: Mesh "
+            "Copies on them, smoke from them, what is born of them.")
       .property("castShadows", &PhParticleComponent3d::castShadows,
                 &PhParticleComponent3d::setCastShadows)
       .meta(PhMeta::Description,

@@ -31,10 +31,11 @@ struct PlaceUniform {
   float source[16];
   uint32_t counts[4];
   uint32_t how[4];
+  uint32_t window[4];
   float own[16];
   bool operator==(const PlaceUniform &) const = default;
 };
-static_assert(sizeof(PlaceUniform) == 224);
+static_assert(sizeof(PlaceUniform) == 240);
 
 // As shader/copy_effectors.hlsli reads it.
 struct EffectorEntry {
@@ -109,7 +110,14 @@ template <typename T> PhByteArray bytesOf(const T &value) {
 
 // The pipelines, for the whole process. Dropped at device teardown, which this
 // outlives.
-enum Program { PlaceAsTheyAre, PlaceOnMesh, PlaceOnPoints, Keys, Programs };
+enum Program {
+  PlaceAsTheyAre,
+  PlaceOnMesh,
+  PlaceOnPoints,
+  PlaceOnParticles,
+  Keys,
+  Programs
+};
 
 struct PipelineCache {
   std::mutex mutex;
@@ -136,6 +144,7 @@ PhGpuComputePipeline *pipelineOf(PhGpuDevice &device, Program program) {
       {"exe://shader/mesh_copies.comp.spv", 3},
       {"exe://shader/mesh_copies_mesh.comp.spv", 5},
       {"exe://shader/mesh_copies_points.comp.spv", 4},
+      {"exe://shader/mesh_copies_particles.comp.spv", 4},
       {"exe://shader/mesh_copies_keys.comp.spv", 1}};
   PipelineCache &cache = pipelineCache();
   std::lock_guard lock(cache.mutex);
@@ -194,6 +203,8 @@ bool PhMeshCopies::Source::isReady() const {
     return vertices && triangles && count > 0;
   case Kind::Points:
     return points && count > 0;
+  case Kind::Particles:
+    return particles && count > 0 && alive > 0;
   }
   return false;
 }
@@ -209,6 +220,30 @@ struct PhMeshCopies::Impl {
   std::unique_ptr<PhGpuBuffer> order;
   uint32_t count = 0;
   uint64_t version = 0;
+  // Which of the copies the first of those placed is, and after how many they
+  // begin again.
+  uint32_t first = 0, round = 1;
+
+  // Of the first `total`, those whose particles can be alive: from `first` on,
+  // round to the first again.
+  uint32_t onParticles(const Source &source, uint32_t total) {
+    const uint32_t stride = std::max(source.stride, 1u);
+    const auto from = [&](uint32_t slot) {
+      const uint32_t number = (slot + stride - 1) / stride;
+      return numbers.empty()
+                 ? std::min(number, total)
+                 : static_cast<uint32_t>(
+                       std::lower_bound(numbers.begin(),
+                                        numbers.begin() + total, number) -
+                       numbers.begin());
+    };
+    const uint32_t begin = from(source.oldest);
+    const uint32_t end = source.oldest + std::min(source.alive, source.count);
+    first = begin % total;
+    round = total;
+    return end <= source.count ? from(end) - begin
+                               : total - begin + from(end - source.count);
+  }
 
   // What they were last placed and sorted for.
   struct Placed {
@@ -240,6 +275,12 @@ const std::vector<uint32_t> &PhMeshCopies::numbers() const {
   return _impl->numbers;
 }
 
+uint32_t PhMeshCopies::numberOf(size_t i) const {
+  const size_t at = (_impl->first + i) % _impl->round;
+  return _impl->numbers.empty() ? static_cast<uint32_t>(at)
+                                : _impl->numbers[at];
+}
+
 bool PhMeshCopies::place(const PhMatrix4f &node, uint32_t count,
                          const Source &source,
                          std::span<const Effector> effectors,
@@ -247,6 +288,10 @@ bool PhMeshCopies::place(const PhMatrix4f &node, uint32_t count,
   Impl &d = *_impl;
   count = std::min(count, static_cast<uint32_t>(d.copies.size()));
   const bool numbered = d.numbers.size() == d.copies.size();
+  d.first = 0;
+  d.round = std::max(count, 1u);
+  if (count > 0 && source.kind == Source::Kind::Particles && source.isReady())
+    count = d.onParticles(source, count);
   if (count == 0 || !source.isReady()) {
     if (std::exchange(d.count, 0) != 0)
       ++d.version;
@@ -257,8 +302,9 @@ bool PhMeshCopies::place(const PhMatrix4f &node, uint32_t count,
 
   Impl::Placed wanted{};
   wanted.kind = source.kind;
-  wanted.from =
-      source.kind == Source::Kind::Mesh ? source.vertices : source.points;
+  wanted.from = source.kind == Source::Kind::Mesh        ? source.vertices
+                : source.kind == Source::Kind::Particles ? source.particles
+                                                         : source.points;
   wanted.version = source.version;
   PlaceUniform &u = wanted.uniform;
   std::memcpy(u.node, node.data(), sizeof(u.node));
@@ -267,6 +313,12 @@ bool PhMeshCopies::place(const PhMatrix4f &node, uint32_t count,
   u.counts[1] = source.count;
   u.counts[2] = std::max(source.stride, 1u);
   u.counts[3] = source.seed;
+  if (source.kind == Source::Kind::Particles) {
+    u.window[0] = d.first;
+    u.window[1] = d.round;
+    u.window[2] = source.oldest;
+    u.window[3] = source.alive;
+  }
   std::memcpy(u.own, own.data(), sizeof(u.own));
   const bool moved = own != PhMatrix4f::Identity();
   u.how[0] = (source.colored ? 1 : 0) | (numbered ? 2 : 0) | (moved ? 4 : 0);
@@ -316,9 +368,10 @@ bool PhMeshCopies::place(const PhMatrix4f &node, uint32_t count,
       !d.effectors->update(PhByteArray(
           reinterpret_cast<const uint8_t *>(entries.data()), bytes)))
     return false;
-  const Program program = source.kind == Source::Kind::Mesh ? PlaceOnMesh
-                          : source.kind == Source::Kind::Points
-                              ? PlaceOnPoints
+  const Program program = source.kind == Source::Kind::Mesh     ? PlaceOnMesh
+                          : source.kind == Source::Kind::Points ? PlaceOnPoints
+                          : source.kind == Source::Kind::Particles
+                              ? PlaceOnParticles
                               : PlaceAsTheyAre;
   PhGpuComputePipeline *pipeline = pipelineOf(*device, program);
   if (!pipeline || !ensureStorage(*device, d.placed,
@@ -333,6 +386,8 @@ bool PhMeshCopies::place(const PhMatrix4f &node, uint32_t count,
     read.insert(read.end(), {source.vertices, source.triangles});
   else if (program == PlaceOnPoints)
     read.push_back(source.points);
+  else if (program == PlaceOnParticles)
+    read.push_back(source.particles);
   read.push_back(d.effectors.get());
   read.push_back(d.numbered.get());
   commands->bindComputePipeline(*pipeline);
