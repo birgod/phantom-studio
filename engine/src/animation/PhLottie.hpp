@@ -15,6 +15,7 @@
 #include <string_view>
 #include <vector>
 
+class PhImage;
 class PhLottieContents;
 
 /**
@@ -66,12 +67,13 @@ public:
   // A value the file leaves open for whoever shows it, by the name it was
   // given where the file was made (a slot).
   struct Slot {
-    enum class Kind { Number, Percent, Point, Color, Text };
+    enum class Kind { Number, Percent, Point, Color, Text, Gradient, Picture };
     std::string name;
     Kind kind = Kind::Number;
     // The file's own, or its first where it moves: a number (0 to 100 for
     // Percent), a list of two, a list of four for a colour (0 to 1, as seen on
-    // screen; the fourth does nothing), or a text.
+    // screen; the fourth does nothing), a text, a gradient as
+    // PhGradient::toPlain() has it, or an empty text for a picture.
     PhVariant value;
   };
   const std::vector<Slot> &openValues() const;
@@ -79,8 +81,12 @@ public:
   // is the file's own again, moving as it does there; one of a name or a kind
   // it does not have is left alone. True if anything is another than before.
   // With a `theme` (PhLottieContents::themed) its values are the file's own.
+  // Of a picture the value is not looked at, but what is in `pictures`: all of
+  // it is seen in the middle of where the file's own is. Nobody may change one
+  // that was given here.
+  using Pictures = std::map<std::string, std::shared_ptr<const PhImage>>;
   bool setValues(const std::map<std::string, PhVariant> &values,
-                 const PhArchive &theme = {});
+                 const PhArchive &theme = {}, const Pictures &pictures = {});
 
   // A part of it that has a name, in seconds from its start. One that is only
   // a moment in the file goes on until the next one.

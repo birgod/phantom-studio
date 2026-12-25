@@ -3,6 +3,7 @@
 #include "animation/PhAnimationValueAdapter.hpp"
 #include "asset/PhAssetServer.hpp"
 #include "command/property/PhPropertyEditSession.hpp"
+#include "core/PhGradient.hpp"
 #include "core/PhObject.hpp"
 #include "reflection/PhReflection.hpp"
 #include "reflection/PhTypeRegistry.hpp"
@@ -35,8 +36,10 @@ size_t colonOf(std::string_view path) {
 }
 
 // A sampled value as plain data has it: a vector or a colour is a list of its
-// numbers.
+// numbers, a gradient an object with its stops.
 PhVariant plainOf(const PhVariant &value) {
+  if (const auto gradient = value.getAs<PhGradient>())
+    return gradient->toPlain();
   const PhTypeInfo *type = value.isNumeric() || value.isBool()
                                ? nullptr
                                : PhTypeRegistry::findType(&value.typeInfo());

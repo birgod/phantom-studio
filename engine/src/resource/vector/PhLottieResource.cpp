@@ -24,15 +24,22 @@ PhVariant parametersOf(const std::vector<PhLottie::Slot> &slots) {
   for (const PhLottie::Slot &slot : slots) {
     auto item = std::make_shared<Members>();
     (*item)["name"] = slot.name;
-    (*item)["type"] = std::string(slot.kind == Kind::Color   ? "color"
-                                  : slot.kind == Kind::Point ? "float2"
-                                  : slot.kind == Kind::Text  ? "text"
-                                                             : "float");
+    (*item)["type"] = std::string(slot.kind == Kind::Color      ? "color"
+                                  : slot.kind == Kind::Point    ? "float2"
+                                  : slot.kind == Kind::Text     ? "text"
+                                  : slot.kind == Kind::Gradient ? "gradient"
+                                  : slot.kind == Kind::Picture  ? "picture"
+                                                                : "float");
     (*item)["description"] = std::string(
         slot.kind == Kind::Color
             ? "Left open in the file. How opaque it is, the file says."
+        : slot.kind == Kind::Picture
+            ? "Left open in the file. All of the picture is seen, as large as "
+              "it fits where the file has its own."
             : "Left open in the file.");
     (*item)["default"] = slot.value;
+    if (slot.kind == Kind::Picture)
+      (*item)["empty"] = std::string("The file's own");
     if (slot.kind == Kind::Percent) {
       (*item)["min"] = 0.0;
       (*item)["max"] = 100.0;
@@ -81,6 +88,14 @@ PhArchive PhLottieResource::File::themed(const std::string &name) const {
 
 PhVariant PhLottieResource::File::parameters(const std::string &theme) const {
   return parametersOf(_contents->openValues(themed(theme)));
+}
+
+std::vector<std::string> PhLottieResource::File::openPictures() const {
+  std::vector<std::string> names;
+  for (const PhLottie::Slot &slot : _contents->openValues())
+    if (slot.kind == PhLottie::Slot::Kind::Picture)
+      names.push_back(slot.name);
+  return names;
 }
 
 PhLottieResource::File::~File() = default;

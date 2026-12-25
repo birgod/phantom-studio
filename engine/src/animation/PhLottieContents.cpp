@@ -1,5 +1,8 @@
 #include "animation/PhLottieContents.hpp"
 
+#include "animation/PhLottieValue.hpp"
+#include "core/PhGradient.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <initializer_list>
@@ -35,6 +38,8 @@ size_t countOf(Kind kind) {
   case Kind::Color:
     return 4;
   case Kind::Text:
+  case Kind::Gradient:
+  case Kind::Picture:
     break;
   }
   return 0;
@@ -82,8 +87,36 @@ std::string shownText(std::string text) {
   return text;
 }
 
+// Its colours and how opaque they are in one; white where it has none.
+PhVariant shownGradient(const PhArchive &property) {
+  Numbers numbers;
+  for (const PhArchive &number : firstOf(property["k"]).elements()) {
+    if (numbers.size() >= kMostStops * 6)
+      break;
+    const double one = number.asDouble();
+    numbers.push_back(std::isfinite(one) ? std::clamp(one, 0.0, 1.0) : 0.0);
+  }
+  const Numbers all = PhLottieValue::stopsOf(
+      numbers,
+      static_cast<size_t>(std::max<int64_t>(property["p"].asInt(), 0)));
+  std::vector<PhGradientStop> stops;
+  for (size_t i = 0; i + 5 <= all.size() && stops.size() < kMostStops; i += 5) {
+    const auto at = [&](size_t part) {
+      return static_cast<float>(all[i + part]);
+    };
+    stops.push_back({at(0), PhColor(at(1), at(2), at(3), at(4))});
+  }
+  if (stops.empty())
+    stops = {{0.0f, {}}, {1.0f, {}}};
+  return PhGradient(std::move(stops)).toPlain();
+}
+
 // The value of a slot as it is shown to a person; none if it is no such one.
 PhVariant shownOf(Kind kind, const PhArchive &property) {
+  if (kind == Kind::Gradient)
+    return shownGradient(property);
+  if (kind == Kind::Picture)
+    return PhVariant(std::string());
   if (kind == Kind::Text) {
     const PhArchive &shown = property["k"][size_t{0}]["s"];
     return shown.isObject() ? PhVariant(shownText(shown.value("t", "")))
@@ -209,6 +242,21 @@ PhArchive numberProperty(const PhArchive &rule, Kind kind) {
 
 struct Stops {
   std::vector<Numbers> all; // where, and four of the colour
+
+  bool isClear() const {
+    return std::ranges::any_of(
+        all, [](const Numbers &stop) { return stop[4] < 1.0; });
+  }
+  // First all the colours, then how opaque they are, if anything is clear.
+  PhArchive numbers(bool isClear) const {
+    Numbers made;
+    for (const Numbers &stop : all)
+      made.insert(made.end(), stop.begin(), stop.begin() + 4);
+    if (isClear)
+      for (const Numbers &stop : all)
+        made.insert(made.end(), {stop[0], stop[4]});
+    return PhArchive::arrayOf(made);
+  }
 };
 Stops stopsOf(const PhArchive &value) {
   Stops stops;
@@ -228,16 +276,14 @@ Stops stopsOf(const PhArchive &value) {
                            [](const Numbers &stop) { return stop.front(); });
   return stops;
 }
-// A file has one number of stops for all keys, and first all the colours, then
-// how opaque they are.
+// A file has one number of stops for all keys.
 PhArchive gradientProperty(const PhArchive &rule, size_t &left) {
   size_t count = 0;
   bool isClear = false;
   const auto look = [&](const PhArchive &value) {
     const Stops stops = stopsOf(value);
     count = std::max(count, stops.all.size());
-    for (const Numbers &stop : stops.all)
-      isClear |= stop[4] < 1.0;
+    isClear |= stops.isClear();
   };
   look(rule["value"]);
   const auto keys = keysOf(rule);
@@ -250,13 +296,7 @@ PhArchive gradientProperty(const PhArchive &rule, size_t &left) {
     if (stops.all.empty())
       return PhArchive();
     stops.all.resize(count, Numbers(stops.all.back()));
-    Numbers numbers;
-    for (const Numbers &stop : stops.all)
-      numbers.insert(numbers.end(), stop.begin(), stop.begin() + 4);
-    if (isClear)
-      for (const Numbers &stop : stops.all)
-        numbers.insert(numbers.end(), {stop[0], stop[4]});
-    return PhArchive::arrayOf(numbers);
+    return stops.numbers(isClear);
   });
   return property.isNull()
              ? property
@@ -412,23 +452,31 @@ void PhLottieContents::readSlots(const PhArchive &file, const UseOf &useOf) {
     case Use::Text:
       slot.kind = Kind::Text;
       break;
-    default:
+    case Use::Gradient:
+      slot.kind = Kind::Gradient;
+      break;
+    case Use::Picture:
+      slot.kind = Kind::Picture;
+      break;
+    case Use::None:
       _known.emplace(name, Known{use});
       return;
     }
     slot.value = shownOf(slot.kind, property);
     if (!slot.value.isValid())
       return;
-    PhArchive text;
+    PhArchive other;
     if (use == Use::Text) {
-      text = property;
+      other = property;
       // What is set is not worked out by an expression, nor open again.
-      text.remove("x");
-      text.remove("sid");
+      other.remove("x");
+      other.remove("sid");
+    } else if (use == Use::Picture) {
+      other = PhArchive::object({{"w", property["w"]}, {"h", property["h"]}});
     }
     _known.emplace(name, Known{use, _slots.size()});
     _slots.push_back(std::move(slot));
-    _texts.push_back(std::move(text));
+    _others.push_back(std::move(other));
   };
 
   // Those that have their value in the list of them, in its order.
@@ -444,6 +492,10 @@ void PhLottieContents::readSlots(const PhArchive &file, const UseOf &useOf) {
     left.pop_back();
     if (at.isObject()) {
       if (const PhArchive &name = at["sid"]; name.isString())
+        add(name.asString(), at);
+      // Of a gradient it may be on the numbers, beside how many stops they are.
+      if (const PhArchive &name = at["k"]["sid"];
+          name.isString() && at["p"].isNumber())
         add(name.asString(), at);
       for (const auto &[key, member] : at.members() | std::views::reverse)
         if ((member.isObject() || member.isArray()) &&
@@ -528,7 +580,7 @@ PhArchive PhLottieContents::themed(const PhArchive &rules,
       if (kind == Kind::Text) {
         if (type == "Text")
           property =
-              textProperty(rule, _texts[known->second.slot], _fonts, left);
+              textProperty(rule, _others[known->second.slot], _fonts, left);
       } else if (isFor(type, kind)) {
         property = numberProperty(rule, kind);
       }
@@ -552,24 +604,84 @@ PhLottieContents::openValues(const PhArchive &theme) const {
   return slots;
 }
 
+PhArchive PhLottieContents::gradientOf(const PhVariant &value) {
+  const auto gradient = PhGradient::fromPlain(value);
+  if (!gradient)
+    return {};
+  Stops stops;
+  for (const PhGradientStop &stop :
+       gradient->stops() | std::views::take(kMostStops)) {
+    Numbers one{stop.position, stop.color.r, stop.color.g, stop.color.b,
+                stop.color.a};
+    for (double &number : one)
+      number = std::clamp(number, 0.0, 1.0);
+    stops.all.push_back(std::move(one));
+  }
+  return PhArchive::object(
+      {{"p", stops.all.size()},
+       {"k",
+        PhArchive::object({{"a", 0}, {"k", stops.numbers(stops.isClear())}})}});
+}
+
+PhArchive
+PhLottieContents::pictures(const std::map<std::string, Picture> &given,
+                           const PhArchive &theme) const {
+  PhArchive all = PhArchive::object();
+  for (size_t i = 0; i < _slots.size(); ++i) {
+    if (_slots[i].kind != Kind::Picture)
+      continue;
+    const std::string &name = _slots[i].name;
+    const PhArchive &themed = theme[name]["p"];
+    const auto at = given.find(name);
+    if (at == given.end()) {
+      if (themed.isObject())
+        all[name] = theme[name];
+      continue;
+    }
+    const auto size =
+        numbersOf(themed.isObject()
+                      ? PhArchive::array({themed["w"], themed["h"]})
+                      : PhArchive::array({_others[i]["w"], _others[i]["h"]}),
+                  2, {0.0, kFarthest});
+    const bool isSized = size && (*size)[0] > 0.0 && (*size)[1] > 0.0;
+    all[name] = PhArchive::object(
+        {{"p",
+          PhArchive::object({{"id", "set"},
+                             {"w", isSized ? (*size)[0] : at->second.width},
+                             {"h", isSized ? (*size)[1] : at->second.height},
+                             {"u", ""},
+                             {"p", at->second.path},
+                             {"e", 0}})}});
+  }
+  return all;
+}
+
 std::string
 PhLottieContents::slotJson(const std::map<std::string, PhVariant> &values,
-                           const PhArchive &theme) const {
+                           const PhArchive &theme,
+                           const PhArchive &pictures) const {
   PhArchive all = theme.isObject() ? theme : PhArchive::object();
+  if (pictures.isObject())
+    for (const auto &[name, picture] : pictures.members())
+      all[name] = picture;
   for (size_t i = 0; i < _slots.size(); ++i) {
     const PhLottie::Slot &slot = _slots[i];
     const auto given = values.find(slot.name);
-    if (given == values.end() || !given->second.isValid() ||
-        given->second.isNull())
+    if (slot.kind == Kind::Picture || given == values.end() ||
+        !given->second.isValid() || given->second.isNull())
       continue;
     const PhArchive &themed = theme[slot.name]["p"];
     PhArchive property;
-    if (slot.kind == Kind::Text) {
+    if (slot.kind == Kind::Gradient) {
+      property = gradientOf(given->second);
+      if (property.isNull())
+        continue;
+    } else if (slot.kind == Kind::Text) {
       if (!given->second.isString())
         continue;
       std::string text = given->second.toString();
       std::ranges::replace(text, '\n', '\r');
-      property = themed.isObject() ? themed : _texts[i];
+      property = themed.isObject() ? themed : _others[i];
       for (PhArchive &key : property["k"].elements())
         if (key["s"].isObject())
           key["s"]["t"] = PhArchive(text);

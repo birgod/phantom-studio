@@ -288,7 +288,7 @@ public:
   bool isWhole() const override { return true; }
 
   std::vector<double> numbersOf(const PhVariant &value) const override {
-    const auto *gradient = readObject<PhGradient>(value);
+    const auto gradient = PhGradient::fromPlain(value);
     std::vector<double> numbers;
     if (gradient)
       for (const PhGradientStop &stop : gradient->stops())

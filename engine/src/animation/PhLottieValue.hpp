@@ -41,6 +41,11 @@ public:
   static constexpr size_t kPoint = 6;
   static PhLottieValue pathOf(const PhArchive &property);
   bool isClosed() const { return _closed; } // of a path
+  // The numbers of a gradient: `count` stops of 4, where they are and their
+  // colour, and then those of 2, how opaque it is there. As one row of 5
+  // numbers for each stop.
+  static std::vector<double> stopsOf(const std::vector<double> &from,
+                                     size_t count);
 
   // In the order of their times; none where it stays as it is, also where all
   // keys say the same.

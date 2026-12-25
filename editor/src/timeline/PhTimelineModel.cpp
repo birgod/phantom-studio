@@ -493,11 +493,8 @@ std::vector<Member> membersOf(PhObject &obj, const PhPropertyInfo &property) {
   using Members = std::map<std::string, PhVariant>;
   // PhShaderGraphParameter::type, in the adapters' names.
   static const std::map<std::string, std::string> types = {
-      {"float", "float"},
-      {"float2", "Vector2f"},
-      {"float3", "Vector3f"},
-      {"color", "Color"},
-      {"bool", "bool"}};
+      {"float", "float"}, {"float2", "Vector2f"}, {"float3", "Vector3f"},
+      {"color", "Color"}, {"bool", "bool"},       {"gradient", "Gradient"}};
   std::vector<Member> out;
   const std::string source = property.meta(PhMeta::WidgetSource);
   if (source.empty() || !propertyOf(obj, source))
@@ -514,19 +511,29 @@ std::vector<Member> membersOf(PhObject &obj, const PhPropertyInfo &property) {
     if (type == types.end())
       continue;
     const std::string name = fields->at("name").toString();
-    // What is set, and the graph's own for the numbers that are not.
-    std::vector<double> numbers;
-    if (const auto own = fields->find("default"); own != fields->end())
-      numbers = numbersOf(own->second);
-    if (set && set->contains(name)) {
-      const std::vector<double> given = numbersOf(set->at(name));
-      numbers.resize(std::max(numbers.size(), given.size()));
-      std::copy(given.begin(), given.end(), numbers.begin());
-    }
     auto *adapter = PhAnimationAdapterRegistry::find(type->second);
     if (!adapter)
       adapter = PhAnimationAdapterRegistry::scalarFallback();
-    numbers.resize(static_cast<size_t>(adapter->channelCount()));
+    const bool isWhole = adapter->isWhole();
+    const auto read = [&](const PhVariant &value) {
+      return isWhole ? adapter->numbersOf(value) : numbersOf(value);
+    };
+    // What is set, and the graph's own for the numbers that are not.
+    std::vector<double> numbers;
+    if (const auto own = fields->find("default"); own != fields->end())
+      numbers = read(own->second);
+    if (set && set->contains(name)) {
+      std::vector<double> given = read(set->at(name));
+      if (!isWhole && given.size() < numbers.size())
+        given.insert(given.end(),
+                     numbers.begin() +
+                         static_cast<std::ptrdiff_t>(given.size()),
+                     numbers.end());
+      if (!given.empty())
+        numbers = std::move(given);
+    }
+    if (!isWhole)
+      numbers.resize(static_cast<size_t>(adapter->channelCount()));
     out.push_back({name, property.name() + "[" + name + "]", type->second,
                    adapter->compose(numbers)});
   }

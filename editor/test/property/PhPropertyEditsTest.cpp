@@ -47,6 +47,7 @@
 #include <resource/media/PhMovieResource.hpp>
 #include <resource/particle/PhParticleResource.hpp>
 #include <resource/texture/PhImageTextureResource.hpp>
+#include <resource/vector/PhLottieResource.hpp>
 #include <scene/3d/PhComponent3d.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
@@ -64,6 +65,7 @@
 #include <scene/composite/components/PhCanvasSourceLayerComponent.hpp>
 #include <scene/composite/components/PhGuideLayerComponent.hpp>
 #include <scene/composite/components/PhLayoutLayerComponent.hpp>
+#include <scene/composite/components/PhLottieLayerComponent.hpp>
 #include <scene/composite/components/PhMediaPlayerLayerComponent.hpp>
 #include <scene/composite/components/PhShaderGraphLayerComponent.hpp>
 #include <scene/composite/components/PhWarpLayerComponent.hpp>
@@ -1733,6 +1735,73 @@ TEST(PhPropertyEdits, AModelAssetRowSaysWhatItsDefaultIs) {
         << row.value("emptyName").toString().toStdString();
     EXPECT_TRUE(row.contains("candidateIds"));
   }
+}
+
+// What a Lottie file leaves open: a gradient has the gradient's editor, and a
+// picture is chosen among the textures, or dropped there.
+TEST_F(PhPropertyEditsTest, ALottiesGradientsAndPicturesHaveRows) {
+  const auto path =
+      std::filesystem::temp_directory_path() / "PhPropertyEditsLottie.json";
+  std::ofstream(path)
+      << R"({"v":"5.9.0","fr":30,"ip":0,"op":60,"w":100,"h":100,"assets":[)"
+         R"({"id":"p","w":8,"h":8,"u":"","p":"no.png","e":0,"sid":"logo"}],)"
+         R"("layers":[{"ty":2,"refId":"p","ip":0,"op":60,"st":0,"ks":{}},)"
+         R"({"ty":4,"ip":0,"op":60,"st":0,"ks":{},"shapes":[{"ty":"gf",)"
+         R"("t":1,"o":{"k":100},"s":{"k":[0,0]},"e":{"k":[100,0]},"g":)"
+         R"({"p":2,"k":{"a":0,"k":[0,1,0,0,1,0,0,1]},"sid":"sky"}}]}]})";
+  auto animation = std::make_shared<PhLottieResource>();
+  animation->loadSource(path.string());
+  animation->load();
+  std::filesystem::remove(path);
+  PhLottieLayerComponent lottie;
+  lottie.setAnimation(PhRef<PhLottieResource>(animation));
+  const auto row = [&](const char *name) {
+    return rowNamed(
+        phReflectedPropertiesFor(
+            &lottie, PhTypeRegistry::getType<PhLottieLayerComponent>()),
+        name);
+  };
+  const auto apply = [&](const std::optional<PhScenePropertyEdit> &edit) {
+    return edit && lottie.setProperty(edit->name, edit->value);
+  };
+  QVariantMap sky = row("member:values/sky");
+  EXPECT_EQ(sky["typeName"].toString(), "Gradient");
+  QVariantList stops = sky["value"].toMap()["stops"].toList();
+  ASSERT_EQ(stops.size(), 2);
+  EXPECT_DOUBLE_EQ(stops[1].toMap()["color"].toMap()["b"].toDouble(), 1.0);
+  stops.append(QVariantMap{
+      {"position", 0.5},
+      {"color", QVariantMap{{"r", 0.0}, {"g", 1.0}, {"b", 0.0}, {"a", 0.5}}}});
+  ASSERT_TRUE(apply(phMakeValueEdit(&lottie, "member:values/sky",
+                                    QVariantMap{{"stops", stops}})));
+  stops = row("member:values/sky")["value"].toMap()["stops"].toList();
+  ASSERT_EQ(stops.size(), 3);
+  EXPECT_DOUBLE_EQ(stops[1].toMap()["color"].toMap()["a"].toDouble(), 0.5);
+  EXPECT_FALSE(phMakeValueEdit(&lottie, "member:values/sky", "red"));
+  ASSERT_TRUE(apply(phMakeValueEdit(&lottie, "member:values/sky", {})));
+  EXPECT_EQ(row("member:values/sky")["value"].toMap()["stops"].toList().size(),
+            2);
+
+  EXPECT_EQ(row("member:values/logo")["typeName"].toString(), "ref");
+  EXPECT_EQ(row("member:values/logo")["refTypeName"].toString(),
+            "TextureResource");
+  EXPECT_EQ(row("member:values/logo")["emptyName"].toString(),
+            "The file's own");
+  auto &server = PhEngine::instance().getSubsystem<PhResourceServer>();
+  const auto texture = server.create<PhImageTextureResource>("lottie-row");
+  texture->setName("Photo");
+  ASSERT_TRUE(apply(
+      phMakeRefEdit(&lottie, "member:values/logo", texture->id(), texture)));
+  EXPECT_EQ(row("member:values/logo")["value"].toString(), "lottie-row");
+  EXPECT_EQ(row("member:values/logo")["valueName"].toString(), "Photo");
+  // Nothing else goes there, nor a texture where no picture is.
+  EXPECT_FALSE(
+      phMakeRefEdit(&lottie, "member:values/logo", animation->id(), animation));
+  EXPECT_FALSE(
+      phMakeRefEdit(&lottie, "member:values/sky", texture->id(), texture));
+  ASSERT_TRUE(apply(phMakeRefEdit(&lottie, "member:values/logo", "", nullptr)));
+  EXPECT_EQ(row("member:values/logo")["value"].toString(), "");
+  server.destroy("lottie-row");
 }
 
 // ⚠️ A colour or vector edit brings only the channels that changed: the others

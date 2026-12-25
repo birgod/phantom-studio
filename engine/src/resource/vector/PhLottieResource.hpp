@@ -56,6 +56,8 @@ public:
     // The values it leaves open, as a widget lists them (PhMeta::Widget
     // "parameters"), with those of the theme as its own.
     PhVariant parameters(const std::string &theme = {}) const;
+    // Which of them are pictures: their value is the id of a texture.
+    std::vector<std::string> openPictures() const;
     size_t bytes() const { return _json.size(); }
     const std::string &json() const { return _json; }
     // Where it is, with its pictures and fonts. Empty if it came in an archive.

@@ -3,11 +3,16 @@
 #include "animation/PhLottie.hpp"
 #include "animation/PhLottieMachineRun.hpp"
 #include "animation/PhLottiePlayback.hpp"
+#include "asset/PhAssetServer.hpp"
+#include "core/PhGradient.hpp"
+#include "core/PhLease.hpp"
 #include "core/PhLog.hpp"
 #include "gpu/PhGpuTexture.hpp"
 #include "math/PhTween.hpp"
 #include "reflection/PhReflection.hpp"
+#include "reflection/PhTypeRegistry.hpp"
 #include "render/PhVectorCanvas2d.hpp"
+#include "resource/texture/PhTextureResource.hpp"
 #include "resource/vector/PhLottieResource.hpp"
 #include "scene/PhComponentRules.hpp"
 #include "scene/PhControlBoard.hpp"
@@ -20,6 +25,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <exception>
 #include <map>
 #include <optional>
 #include <set>
@@ -36,6 +42,32 @@ using File = PhLottieResource::File;
 PhVariant membersOf(const PhVariant &given) {
   const auto members = given.getAs<Members>();
   return PhVariant(std::make_shared<Members>(members ? *members : Members()));
+}
+
+// Of values, one is only kept as plain data is.
+PhVariant plainMembersOf(const PhVariant &given) {
+  PhVariant all = membersOf(given);
+  for (auto &[name, value] : *all.getAs<Members>())
+    if (const auto gradient = value.getAs<PhGradient>())
+      value = gradient->toPlain();
+  return all;
+}
+
+// None if there is no such texture, or it does not come up.
+PhLease<PhTextureResource> textureOf(const std::string &id) {
+  std::string error;
+  const PhVariant found = PhAssetServer::resolveReference(
+      id, PhTypeRegistry::getType<PhTextureResource>(), &error);
+  auto texture = found.getAs<PhTextureResource>();
+  try {
+    if (texture && texture.use_count() > 0)
+      return PhLease(std::move(texture));
+  } catch (const std::exception &e) {
+    error = e.what();
+  }
+  PH_LOG_WARN("Lottie: a picture is left as it is: {}",
+              error.empty() ? id + " cannot be used" : error);
+  return {};
 }
 
 PhVariant variantOf(const Machine::Value &value) {
@@ -85,6 +117,16 @@ struct PhLottieLayerComponent::Impl final : MachineRun::Stage {
   PhVariant values{std::make_shared<Members>()};
   PhVariant inputs{std::make_shared<Members>()};
   bool themeIsNew = false, valuesAreNew = false; // to the animation
+  // The textures shown in place of the file's pictures, by the slots' names.
+  struct Picture {
+    std::string id;
+    PhLease<PhTextureResource> use; // while the layer is shown
+    std::shared_ptr<const PhImage> image;
+    bool isLookedFor = false; // whether there is one or not
+    bool isComing = false;    // is still being read
+  };
+  std::map<std::string, Picture> pictures;
+  bool picturesAreNew = false; // there may be others by now
   bool playOnStart = true;
   std::optional<double> lastMoment; // PhScene::contentTime
 
@@ -169,8 +211,53 @@ struct PhLottieLayerComponent::Impl final : MachineRun::Stage {
       playback.setPart(partOf(file.get(), marker));
     themeIsNew = true;
     fileIsNew = true;
+    picturesAreNew = true;
     drawn.reset();
     return true;
+  }
+
+  void findPictures() {
+    std::map<std::string, Picture> next;
+    const auto given = values.getAs<Members>();
+    if (file)
+      for (const std::string &name : file->openPictures()) {
+        const auto value = given->find(name);
+        if (value == given->end() || !value->second.isString() ||
+            value->second.toString().empty())
+          continue;
+        const std::string id = value->second.toString();
+        Picture &one = next[name];
+        if (const auto at = pictures.find(name);
+            at != pictures.end() && at->second.id == id)
+          one = std::move(at->second);
+        one.id = id;
+        if (!std::exchange(one.isLookedFor, true))
+          one.use = textureOf(id);
+      }
+    pictures = std::move(next);
+    valuesAreNew = true;
+  }
+  // What they show by now. One that is being read leaves what there was.
+  void followPictures() {
+    if (std::exchange(picturesAreNew, false))
+      findPictures();
+    for (auto &[name, one] : pictures) {
+      if (!one.use)
+        continue;
+      one.isComing = one.use->loadStatus() == PhResourceStatus::Loading;
+      one.use->update();
+      auto image = one.use->acquireImage();
+      if (image == one.image || (!image && one.isComing))
+        continue;
+      one.image = std::move(image);
+      valuesAreNew = true;
+    }
+  }
+  bool picturesMove() const {
+    return std::ranges::any_of(pictures, [](const auto &each) {
+      const Picture &one = each.second;
+      return one.use && (one.isComing || one.use->isLive());
+    });
   }
 
   // The animation, with the values it is to have by now.
@@ -181,9 +268,13 @@ struct PhLottieLayerComponent::Impl final : MachineRun::Stage {
       themed = file ? file->themed(isLed ? *led->theme : theme) : PhArchive();
       valuesAreNew = true;
     }
-    if (lottie && std::exchange(valuesAreNew, false) &&
-        lottie->setValues(*values.getAs<Members>(), themed))
-      drawn.reset();
+    if (lottie && std::exchange(valuesAreNew, false)) {
+      PhLottie::Pictures shown;
+      for (const auto &[name, one] : pictures)
+        shown[name] = one.image;
+      if (lottie->setValues(*values.getAs<Members>(), themed, shown))
+        drawn.reset();
+    }
     return lottie;
   }
 
@@ -388,8 +479,9 @@ const PhVariant &PhLottieLayerComponent::values() const {
   return _impl->values;
 }
 void PhLottieLayerComponent::setValues(const PhVariant &values) {
-  _impl->values = membersOf(values);
+  _impl->values = plainMembersOf(values);
   _impl->valuesAreNew = true;
+  _impl->picturesAreNew = true;
   notifyPropertyChanged("values");
 }
 void PhLottieLayerComponent::setValue(const std::string &name,
@@ -679,6 +771,8 @@ PhVector2f PhLottieLayerComponent::preferredLayerSize() const {
 }
 
 bool PhLottieLayerComponent::hasLiveContent() const {
+  if (_impl->picturesMove())
+    return true;
   if (_impl->led && (_impl->led->isHeld || _impl->led->blend))
     return !_impl->led->isHeld;
   return _impl->playback.isLive();
@@ -687,6 +781,7 @@ bool PhLottieLayerComponent::hasLiveContent() const {
 void PhLottieLayerComponent::onUpdateContent() {
   _impl->followMachine();
   _impl->takeFile();
+  _impl->followPictures();
   if (_impl->led)
     for (const std::string &each : {id(), layer() ? layer()->id() : id()})
       if (PhControlBoard::find(each) != _impl->led->control)
@@ -728,10 +823,16 @@ void PhLottieLayerComponent::renderOffscreen2d(PhGpuCommandBuffer &cb) {
     _impl->drawn = now;
 }
 
-// No time passes for it while it is not shown.
+// No time passes for it while it is not shown, and it uses no textures.
 void PhLottieLayerComponent::onActiveInHierarchyChanged(bool active) {
   PhLayerComponent::onActiveInHierarchyChanged(active);
   _impl->lastMoment.reset();
+  if (!active)
+    for (auto &[name, one] : _impl->pictures) {
+      one.use.reset();
+      one.isLookedFor = false;
+    }
+  _impl->picturesAreNew = true;
 }
 
 void PhLottieLayerComponent::onRewind() {
@@ -749,6 +850,7 @@ void PhLottieLayerComponent::onUnload() {
   _impl->led.reset();
   _impl->playback.setAnimation(nullptr);
   _impl->file.reset();
+  _impl->pictures.clear();
   _impl->drawn.reset();
   _impl->picture.release();
   PhLayerComponent::onUnload();
@@ -824,8 +926,9 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "What the file leaves open (its slots), an object by the names it "
             "gives them: a number, a list of them for a point or a colour (as "
-            "seen on screen, 0 to 1), or a text. One left out is the "
-            "theme's, or the file's own.")
+            "seen on screen, 0 to 1), a text, a gradient ({stops: [{position, "
+            "color: {r, g, b, a}}]}), or the id of a texture for a picture. "
+            "One left out is the theme's, or the file's own.")
       .readOnlyProperty("parameters", &Lottie::parameters)
       .meta(PhMeta::EditorVisible, false)
       .meta(PhMeta::Transient)

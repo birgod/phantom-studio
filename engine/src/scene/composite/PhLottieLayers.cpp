@@ -1,6 +1,7 @@
 #include "scene/composite/PhLottieLayers.hpp"
 
 #include "animation/PhAnimationValueAdapter.hpp"
+#include "animation/PhLottieContents.hpp"
 #include "animation/PhLottieValue.hpp"
 #include "asset/PhOnlineAssetFiles.hpp"
 #include "core/PhBase64.hpp"
@@ -531,43 +532,6 @@ double lengthOf(const PhVectorPath &path) {
   return length;
 }
 
-// Those of 4 numbers each, where they are and their colour, and those of 2, how
-// opaque it is there: as one row of 5 numbers each.
-Numbers stopsOf(const Numbers &from, size_t count) {
-  if (count == 0 || count * 4 > from.size())
-    count = from.size() / 4;
-  Numbers places;
-  for (size_t i = 0; i < count; ++i)
-    places.push_back(from[i * 4]);
-  for (size_t i = count * 4; i + 1 < from.size(); i += 2)
-    if (std::ranges::none_of(
-            places, [&](double at) { return std::abs(at - from[i]) < 1e-6; }))
-      places.push_back(from[i]);
-  std::ranges::stable_sort(places);
-  const auto mix = [&](double at, size_t first, size_t end, size_t step,
-                       size_t number) {
-    for (size_t i = first; i + step <= end; i += step)
-      if (from[i] >= at - 1e-9) {
-        if (i == first || from[i] - from[i - step] < 1e-9)
-          return from[i + number];
-        const double part = (at - from[i - step]) / (from[i] - from[i - step]);
-        const double a = from[i - step + number], b = from[i + number];
-        return a + (b - a) * part;
-      }
-    return from[(end - first) / step * step + first - step + number];
-  };
-  Numbers made;
-  for (const double at : places) {
-    made.push_back(at);
-    for (size_t i = 1; i < 4; ++i)
-      made.push_back(mix(at, 0, count * 4, 4, i));
-    made.push_back(from.size() >= count * 4 + 2
-                       ? mix(at, count * 4, from.size(), 2, 1)
-                       : 1.0);
-  }
-  return made;
-}
-
 // ── Letters ──────────────────────────────────────────────────────────────────
 
 // As a text of the file is written: its lines end as they do there.
@@ -734,6 +698,10 @@ private:
         given != _how.values.end() && given->second.isValid() &&
         !given->second.isNull() && !given->second.isString())
       return PhArchive::object({{"k", PhArchive::fromVariant(given->second)}});
+    return unsetOr(property);
+  }
+  PhArchive unsetOr(const PhArchive &property) {
+    const std::string name = property["sid"].asString();
     if (const PhArchive &themed = _how.theme[name]["p"]; themed.isObject())
       return themed;
     const PhArchive &own = _file["slots"][name]["p"];
@@ -741,11 +709,23 @@ private:
   }
   // The same of a gradient, whose slot has the number of its stops too.
   PhArchive gradientOr(const PhArchive &gradient) {
-    for (const PhArchive *named : {&gradient, &gradient["k"]})
-      if ((*named)["sid"].isString())
-        if (PhArchive other = openOr(*named); other["k"].isObject())
-          return other;
-    return gradient;
+    PhArchive made = gradient;
+    for (const PhArchive *named : {&gradient, &gradient["k"]}) {
+      const PhArchive &name = (*named)["sid"];
+      if (!name.isString())
+        continue;
+      if (const auto given = _how.values.find(name.asString());
+          given != _how.values.end())
+        if (PhArchive set = PhLottieContents::gradientOf(given->second);
+            !set.isNull())
+          return set;
+      if (PhArchive other = unsetOr(*named); other["k"].isObject())
+        made = std::move(other);
+      break;
+    }
+    if (made["k"].isObject())
+      made["k"].remove("sid"); // it is looked up by now
+    return made;
   }
   const Value *keep(Value value) {
     return &_values.emplace_back(std::move(value));
@@ -2805,7 +2785,7 @@ private:
     const Clock *clock = _now;
     const auto made = [this, count = paint.stopCount](const Numbers &from,
                                                       double opacity) {
-      Numbers stops = stopsOf(from, count);
+      Numbers stops = Value::stopsOf(from, count);
       for (size_t i = 0; i < stops.size(); ++i)
         if (const size_t part = i % 5; part > 0)
           stops[i] *= part < 4 ? tintOf(part - 1) : opacity;

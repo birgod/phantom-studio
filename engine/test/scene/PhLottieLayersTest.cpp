@@ -1,6 +1,7 @@
 #include <animation/PhTimeline.hpp>
 #include <command/node/PhConvertToShapesCommand.hpp>
 #include <core/PhBase64.hpp>
+#include <core/PhGradient.hpp>
 #include <font/PhFontFace.hpp>
 #include <font/PhFontSystem.hpp>
 #include <resource/font/PhFileFontResource.hpp>
@@ -625,6 +626,39 @@ TEST(PhLottieLayers, APaintBelowAGroupIsUnderIt) {
     ASSERT_TRUE(one);
     EXPECT_EQ(one->fillColor(), PhColor(1.0f, 0.0f, 0.0f, 1.0f));
     EXPECT_FLOAT_EQ(one->lineWidth(), 4.0f);
+  }
+}
+
+TEST(PhLottieLayers, AnOpenGradientIsTheOneItIsGiven) {
+  const auto gradientOf = [](const std::string &g,
+                             const PhLottieLayers::How &how) {
+    const auto all =
+        made(fileOf(layerOf("Sky", kMiddle,
+                            kBox +
+                                R"(,{"ty":"gf","t":1,"o":{"k":100},"s":{"k":[)"
+                                R"(0,0]},"e":{"k":[10,0]},"g":)" +
+                                g + "}")),
+             how);
+    const PhLayer *sky = all.layers.at(0).get();
+    while (!sky->getComponent<PhShapeLayerComponent>() && sky->childCount())
+      sky = sky->getChild(0);
+    return sky->getComponent<PhShapeLayerComponent>()->fillGradient();
+  };
+  const PhColor red(1.0f, 0.0f, 0.0f, 1.0f), blue(0.0f, 0.0f, 1.0f, 1.0f);
+  // Two at one place are a hard edge.
+  const PhGradient own({{0.0f, red}, {0.5f, red}, {0.5f, blue}});
+  const PhGradient given(
+      {{0.0f, blue}, {1.0f, PhColor(1.0f, 1.0f, 0.0f, 0.5f)}});
+  const std::string numbers = R"("k":[0,1,0,0,0.5,1,0,0,0.5,0,0,1])";
+  PhLottieLayers::How set, wrong;
+  set.values["sky"] = given.toPlain();
+  wrong.values["sky"] = PhVariant(1.0);
+  for (const std::string &g :
+       {R"({"p":3,"sid":"sky","k":{)" + numbers + "}}",
+        R"({"p":3,"k":{"sid":"sky",)" + numbers + "}}"}) {
+    EXPECT_EQ(gradientOf(g, {}), own) << g;
+    EXPECT_EQ(gradientOf(g, set), given) << g;
+    EXPECT_EQ(gradientOf(g, wrong), own) << g;
   }
 }
 

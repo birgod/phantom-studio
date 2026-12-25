@@ -3,6 +3,9 @@
 #include <animation/PhLottiePlayback.hpp>
 #include <audio/device/PhAudioServer.hpp>
 #include <audio/device/PhNullAudioBackend.hpp>
+#include <core/PhColor.hpp>
+#include <core/PhGradient.hpp>
+#include <core/PhImage.hpp>
 #include <resource/vector/PhLottieResource.hpp>
 
 #include <filesystem>
@@ -353,4 +356,52 @@ TEST_F(PhLottiePlaybackTest, SlotsAreTheValuesItLeavesOpen) {
   EXPECT_TRUE(lottie.setValues({{"round", PhVariant(9.0)}}));
   EXPECT_FALSE(lottie.setValues({{"round", PhVariant(9.0)}}));
   EXPECT_TRUE(lottie.setValues({}));
+}
+
+// The name of a gradient may be on all of it or only on its numbers.
+TEST_F(PhLottiePlaybackTest, GradientsAndPicturesAreLeftOpenToo) {
+  const std::string file =
+      R"({"v":"5.9.0","fr":30,"ip":0,"op":60,"w":100,"h":100,"assets":[)"
+      R"({"id":"p","w":8,"h":8,"u":"","p":"no.png","e":0,"sid":"logo"}],)"
+      R"("layers":[{"ty":2,"refId":"p","ip":0,"op":60,"st":0,"ks":{}},)"
+      R"({"ty":4,"ip":0,"op":60,"st":0,"sr":1,"ks":{},"shapes":[)"
+      R"({"ty":"rc","p":{"k":[50,50]},"s":{"k":[60,40]},"r":{"k":0}},)"
+      R"({"ty":"gf","t":1,"o":{"k":100},"s":{"k":[0,0]},"e":{"k":[100,0]},)"
+      R"("g":{"p":3,"sid":"sky","k":{"a":0,"k":[0,1,0,0,0.5,0,1,0,0.5,0,0,1,)"
+      R"(0,1,1,0]}}},{"ty":"gs","t":1,"o":{"k":100},"w":{"k":2},)"
+      R"("s":{"k":[0,0]},"e":{"k":[100,0]},"g":{"p":2,"k":{"sid":"edge",)"
+      R"("a":1,"k":[{"t":0,"s":[0,1,1,1,1,0,0,0]},{"t":60,)"
+      R"("s":[0,0,0,0,1,1,1,1]}]}}}]}]})";
+  PhLottie lottie;
+  ASSERT_TRUE(lottie.load(file));
+  using Kind = PhLottie::Slot::Kind;
+  std::map<std::string, PhLottie::Slot> slots;
+  for (const auto &slot : lottie.openValues())
+    slots[slot.name] = slot;
+  ASSERT_EQ(slots.size(), 3u);
+  EXPECT_EQ(slots["logo"].kind, Kind::Picture);
+  ASSERT_EQ(slots["sky"].kind, Kind::Gradient);
+  // A hard edge stays one.
+  const PhGradient sky({{0.0f, PhColor(1.0f, 0.0f, 0.0f, 1.0f)},
+                        {0.5f, PhColor(0.0f, 1.0f, 0.0f, 0.5f)},
+                        {0.5f, PhColor(0.0f, 0.0f, 1.0f, 0.5f)},
+                        {1.0f, PhColor(0.0f, 0.0f, 1.0f, 0.0f)}});
+  EXPECT_EQ(PhGradient::fromPlain(slots["sky"].value), sky);
+  ASSERT_EQ(slots["edge"].kind, Kind::Gradient);
+  const auto edge = PhGradient::fromPlain(slots["edge"].value);
+  ASSERT_TRUE(edge);
+  ASSERT_EQ(edge->stops().size(), 2u);
+  EXPECT_EQ(edge->stops()[1].color, PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+
+  EXPECT_FALSE(lottie.setValues({{"sky", PhVariant(1.0)}}));
+  EXPECT_FALSE(lottie.setValues({{"logo", PhVariant("an id")}}));
+  EXPECT_TRUE(lottie.setValues({{"sky", slots["edge"].value}}));
+  EXPECT_FALSE(lottie.setValues({{"sky", slots["edge"].value}}));
+  EXPECT_TRUE(lottie.setValues({}));
+  const std::shared_ptr<const PhImage> image =
+      PhImage::createSolid(4, 4, PhColor(1.0f, 0.0f, 0.0f, 1.0f));
+  EXPECT_TRUE(lottie.setValues({}, {}, {{"logo", image}}));
+  EXPECT_FALSE(lottie.setValues({}, {}, {{"logo", image}}));
+  EXPECT_TRUE(lottie.setValues({}, {}, {{"logo", nullptr}}));
+  EXPECT_FALSE(lottie.setValues({}, {}, {{"sky", image}, {"nobody", image}}));
 }

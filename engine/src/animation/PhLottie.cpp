@@ -37,7 +37,11 @@ namespace {
 using Canvas = PhVectorCanvas2d;
 using ImagePtr = std::shared_ptr<const PhImage>;
 // Of ThorVG's paints, by where their pixels are.
-using ImageMap = std::map<const void *, ImagePtr>;
+struct Shown {
+  ImagePtr image;
+  bool isSet = false; // in place of the file's own
+};
+using ImageMap = std::map<const void *, Shown>;
 
 Canvas::Transform transformOf(const tvg::Matrix &m) {
   return {m.e11, m.e21, m.e12, m.e22, m.e13, m.e23};
@@ -497,12 +501,15 @@ private:
       return;
     const auto [at, isNew] = _images.try_emplace(picture.bitmap->data);
     if (isNew)
-      at->second = imageOf(*picture.bitmap);
-    const float scale =
-        std::min(picture.w / picture.loader->w, picture.h / picture.loader->h);
-    const tvg::Matrix sized{scale, 0.0f, 0.0f, 0.0f, scale,
-                            0.0f,  0.0f, 0.0f, 1.0f};
-    _canvas.drawImage(at->second, transformOf(m * moved * sized), opacity);
+      at->second.image = imageOf(*picture.bitmap);
+    const auto &[image, isSet] = at->second;
+    const float w = picture.loader->w, h = picture.loader->h;
+    const float scale = std::min(picture.w / w, picture.h / h);
+    const float part = isSet ? 0.5f : 0.0f; // in the middle
+    const tvg::Matrix sized{scale, 0.0f,  part * (picture.w - w * scale),
+                            0.0f,  scale, part * (picture.h - h * scale),
+                            0.0f,  0.0f,  1.0f};
+    _canvas.drawImage(image, transformOf(m * moved * sized), opacity);
   }
 
   void text(tvg::TextImpl &text, const tvg::Matrix &m, float opacity) {
@@ -568,8 +575,19 @@ struct PhLottie::Impl {
   static constexpr std::string_view kFolder = "lottie:";
 
   std::unique_ptr<tvg::LottieAnimation> animation;
-  // Of files of their own, which ThorVG reads from here, and those it decoded.
+  // Of files of their own, which ThorVG reads from here, those it decoded, and
+  // those that are set.
   ImageMap images;
+  // Some may be of nobody by now: of those that were set, and of those ThorVG
+  // decoded.
+  bool areSetOld = false, areDecodedOld = false;
+  struct Set {
+    ImagePtr given, shown; // the same, or that as ThorVG takes it
+    std::string path;      // what it asks for it by
+  };
+  std::map<std::string, Set> set; // by the slots' names
+  uint64_t setCount = 0;          // so far, for the paths
+  std::string unset;              // which are, and what the others show
   std::map<std::string, ImagePtr, std::less<>> files;
   std::string folder;
   std::shared_ptr<const Packed> packed;
@@ -594,6 +612,9 @@ struct PhLottie::Impl {
   void close() {
     animation.reset(); // before the images: it reads them
     images.clear();
+    areSetOld = areDecodedOld = false;
+    set.clear();
+    unset.clear();
     files.clear();
     folder.clear();
     packed.reset();
@@ -622,10 +643,13 @@ struct PhLottie::Impl {
       source.remove_prefix(kFolder.size());
     if (source.starts_with('/'))
       source.remove_prefix(1);
-    const ImagePtr image = file(source);
+    const auto given = std::ranges::find_if(
+        set, [&](const auto &each) { return each.second.path == source; });
+    const bool isSet = given != set.end();
+    const ImagePtr image = isSet ? given->second.shown : file(source);
     if (!image)
       return true;
-    images[image->data()] = image;
+    images[image->data()] = {image, isSet};
     static_cast<tvg::Picture *>(paint)->load(
         reinterpret_cast<const uint32_t *>(image->data()),
         static_cast<uint32_t>(image->width()),
@@ -660,6 +684,53 @@ struct PhLottie::Impl {
     return made;
   }
 
+  // Takes the pictures that are to be set. What of them ThorVG can be asked to
+  // show, by the names of their slots.
+  std::map<std::string, PhLottieContents::Picture>
+  take(const Pictures &pictures) {
+    std::map<std::string, Set> next;
+    std::map<std::string, PhLottieContents::Picture> taken;
+    for (const auto &[name, image] : pictures) {
+      if (!image || !image->isValid())
+        continue;
+      Set one;
+      if (const auto at = set.find(name);
+          at != set.end() && at->second.given == image) {
+        one = at->second;
+      } else {
+        const bool isPlain =
+            image->format() == PhPixelFormat::RGBA8 && !image->lightCurve();
+        one.given = image;
+        one.shown =
+            isPlain ? image : PhImageOps::convert(*image, PhPixelFormat::RGBA8);
+        one.path = "set:" + std::to_string(++setCount);
+      }
+      if (one.shown && one.shown->isValid())
+        taken[name] = {one.path, static_cast<double>(one.shown->width()),
+                       static_cast<double>(one.shown->height())};
+      next[name] = std::move(one);
+    }
+    set = std::move(next);
+    return taken;
+  }
+
+  // Once ThorVG has let go of what it does not show any more. The pixels of one
+  // it decoded are gone with that, and others may lie there next.
+  void forgetOldImages() {
+    const bool isDecoded = std::exchange(areDecodedOld, false);
+    if (!std::exchange(areSetOld, false) && !isDecoded)
+      return;
+    std::erase_if(images, [&](const auto &each) {
+      const auto &[image, isSet] = each.second;
+      if (isSet)
+        return std::ranges::none_of(
+            set, [&](const auto &one) { return one.second.shown == image; });
+      return isDecoded && std::ranges::none_of(files, [&](const auto &one) {
+               return image && one.second == image;
+             });
+    });
+  }
+
   tvg::Scene *root() const {
     auto *picture = tvg::to<tvg::PictureImpl>(animation->picture());
     picture->load();
@@ -680,7 +751,10 @@ struct PhLottie::Impl {
                        std::min(moment.way, 1.0f));
     else
       animation->frame(frame);
-    return root();
+    tvg::Scene *all = root();
+    if (all)
+      forgetOldImages();
+    return all;
   }
 };
 
@@ -772,13 +846,24 @@ const std::vector<PhLottie::Marker> &PhLottie::markers() const {
 }
 
 bool PhLottie::setValues(const std::map<std::string, PhVariant> &values,
-                         const PhArchive &theme) {
+                         const PhArchive &theme, const Pictures &pictures) {
   Impl &all = *_impl;
   if (!isLoaded())
     return false;
-  std::string json = all.contents->slotJson(values, theme);
+  const PhArchive shown = all.contents->pictures(all.take(pictures), theme);
+  std::string json = all.contents->slotJson(values, theme, shown);
   if (json == all.given)
     return false;
+  all.areSetOld = true;
+  std::string unset;
+  for (const auto &[name, slot] : shown.members()) {
+    const std::string path = slot["p"].value("p", "");
+    unset += name + (path.starts_with("set:") ? "\n" : slot.toJson());
+    // One within the theme is decoded anew each time.
+    all.areDecodedOld |= path.starts_with("data:");
+  }
+  all.areDecodedOld |= unset != all.unset;
+  all.unset = std::move(unset);
   // The file's own first: a value left out now is one of them again.
   if (all.slot)
     all.animation->del(std::exchange(all.slot, 0));

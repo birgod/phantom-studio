@@ -2,12 +2,17 @@
 #include <asset/PhAsset.hpp>
 #include <asset/preview/PhLottiePreviewProvider.hpp>
 #include <codec/PhCodecs.hpp>
+#include <core/PhBase64.hpp>
 #include <core/PhColor.hpp>
+#include <core/PhGradient.hpp>
 #include <core/PhImage.hpp>
 #include <gpu/PhGpuCommandBuffer.hpp>
 #include <gpu/PhGpuDevice.hpp>
 #include <gpu/PhGpuServer.hpp>
 #include <gpu/PhGpuTexture.hpp>
+#include <reflection/PhTypeRegistry.hpp>
+#include <resource/PhResourceServer.hpp>
+#include <resource/texture/PhImageTextureResource.hpp>
 #include <resource/texture/PhTextureResource.hpp>
 #include <resource/vector/PhLottieResource.hpp>
 #include <scene/PhControlBoard.hpp>
@@ -17,9 +22,12 @@
 #include <scene/composite/components/PhCanvasLayerComponent.hpp>
 #include <scene/composite/components/PhLottieLayerComponent.hpp>
 #include <scene/composite/components/PhRendererLayerComponent.hpp>
+#include <serialization/PhReflectionArchive.hpp>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <memory>
 #include <string>
 #include <utility>
@@ -488,6 +496,137 @@ TEST_F(PhLottieLayerRender, AThemeHasGradientsAndPictures) {
   expectColour(8, 8, 1.0f, 0.0f, 0.0f);
   expectColour(24, 24, 0.0f, 0.0f, 0.0f);
   expectColour(198, 150, 1.0f, 0.0f, 0.0f);
+}
+
+namespace {
+
+// Of 100 x 100. A red picture, 40 x 40, at the top left; below it, from red to
+// red, what is "sky". Beside the picture is another one that is not open,
+// green, in the file itself.
+std::string openPicture() {
+  const auto data = [](const PhColor &color) {
+    return "data:image/png;base64," + phBase64Encode(picture(color));
+  };
+  return R"({"v":"5.9.0","fr":30,"ip":0,"op":60,"w":100,"h":100,"assets":[)"
+         R"({"id":"p","w":40,"h":40,"u":"","p":")" +
+         data(PhColor(1.0f, 0.0f, 0.0f, 1.0f)) +
+         R"(","e":1,"sid":"logo"},{"id":"q","w":40,"h":40,"u":"","p":")" +
+         data(PhColor(0.0f, 1.0f, 0.0f, 1.0f)) +
+         R"(","e":1}],"layers":[)"
+         R"({"ty":2,"refId":"p","ip":0,"op":60,"st":0,"sr":1,"ks":{}},)"
+         R"({"ty":2,"refId":"q","ip":0,"op":60,"st":0,"sr":1,)"
+         R"("ks":{"p":{"a":0,"k":[50,0]}}},)"
+         R"({"ty":4,"ip":0,"op":60,"st":0,"sr":1,"ks":{},"shapes":[)"
+         R"({"ty":"gr","it":[{"ty":"rc","p":{"a":0,"k":[50,75]},"s":{"a":0,)"
+         R"("k":[100,50]},"r":{"a":0,"k":0}},{"ty":"gf","t":1,"o":{"a":0,)"
+         R"("k":100},"s":{"a":0,"k":[0,0]},"e":{"a":0,"k":[100,0]},"g":)"
+         R"({"p":2,"k":{"a":0,"k":[0,1,0,0,1,1,0,0]},"sid":"sky"}},)"
+         R"({"ty":"tr"}]}]}]})";
+}
+
+std::shared_ptr<PhImageTextureResource>
+texture(const std::string &id, const PhColor &color, int w, int h) {
+  auto made = PhEngine::instance()
+                  .getSubsystem<PhResourceServer>()
+                  .create<PhImageTextureResource>(id);
+  made->setImage(PhImage::createSolid(w, h, color));
+  return made;
+}
+
+} // namespace
+
+TEST_F(PhLottieLayerRender, ItsPicturesAndGradientsAreSet) {
+  show(openPicture());
+  layer->setSize({kSize, kSize});
+  draw();
+  expectColour(40, 40, 1.0f, 0.0f, 0.0f);
+  expectColour(120, 40, 0.0f, 1.0f, 0.0f);
+  expectColour(100, 150, 1.0f, 0.0f, 0.0f);
+  // Wider than high: all of it, in the middle of where the file's own is.
+  const auto blue =
+      texture("lottie-blue", PhColor(0.0f, 0.0f, 1.0f, 1.0f), 16, 8);
+  lottie->setValue("logo", PhVariant(blue->id()));
+  const PhGradient sky({{0.0f, PhColor(0.0f, 1.0f, 0.0f, 1.0f)},
+                        {0.5f, PhColor(0.0f, 0.0f, 1.0f, 1.0f)},
+                        {1.0f, PhColor(0.0f, 1.0f, 0.0f, 0.0f)}});
+  lottie->setValue("sky", PhVariant(std::make_shared<PhGradient>(sky)));
+  draw();
+  expectColour(40, 40, 0.0f, 0.0f, 1.0f);
+  expectColour(4, 24, 0.0f, 0.0f, 1.0f);
+  expectColour(76, 56, 0.0f, 0.0f, 1.0f);
+  expectColour(40, 12, 0.0f, 0.0f, 0.0f);
+  expectColour(40, 68, 0.0f, 0.0f, 0.0f);
+  expectColour(120, 40, 0.0f, 1.0f, 0.0f);
+  expectColour(1, 150, 0.0f, 1.0f, 0.0f);
+  expectColour(100, 150, 0.0f, 0.0f, 1.0f);
+  expectColour(198, 150, 0.0f, 0.0f, 0.0f);
+  EXPECT_FALSE(scene.hasLiveContent());
+  EXPECT_TRUE(blue->isEnabled());
+
+  // A file has them as plain data.
+  auto *type = PhTypeRegistry::getType<PhLottieLayerComponent>();
+  const PhArchive saved =
+      PhArchive::fromJson(PhReflectionArchive::save(lottie, type).toJson());
+  PhLottieLayerComponent restored;
+  ASSERT_TRUE(PhReflectionArchive::load(&restored, type, saved));
+  const auto values =
+      restored.values().getAs<std::map<std::string, PhVariant>>();
+  ASSERT_TRUE(values && values->contains("sky") && values->contains("logo"));
+  EXPECT_EQ(PhGradient::fromPlain(values->at("sky")), sky);
+  EXPECT_EQ(values->at("logo").toString(), blue->id());
+
+  // An id of nothing leaves the file's own, as none does.
+  lottie->setValue("logo", PhVariant("lottie-nothing"));
+  lottie->setValue("sky", {});
+  draw();
+  expectColour(40, 12, 1.0f, 0.0f, 0.0f);
+  expectColour(100, 150, 1.0f, 0.0f, 0.0f);
+  EXPECT_FALSE(blue->isEnabled());
+  lottie->setValue("logo", PhVariant(blue->id()));
+  draw();
+  expectColour(40, 40, 0.0f, 0.0f, 1.0f);
+  lottie->setValue("logo", {});
+  draw();
+  expectColour(40, 40, 1.0f, 0.0f, 0.0f);
+}
+
+// A camera or a movie in a picture's place: each frame is seen, and none is
+// kept after it.
+TEST_F(PhLottieLayerRender, APictureOfItMayBeLive) {
+  show(openPicture());
+  layer->setSize({kSize, kSize});
+  const auto camera =
+      texture("lottie-camera", PhColor(0.0f, 0.0f, 0.0f, 1.0f), 8, 8);
+  lottie->setValue("logo", PhVariant(camera->id()));
+  std::vector<std::weak_ptr<const PhImage>> frames;
+  for (int i = 0; i < 40; ++i) {
+    const float shade = static_cast<float>(i % 5) / 4.0f;
+    // Now and then of another size.
+    const int size = i % 7 == 0 ? 16 : 8;
+    std::shared_ptr<const PhImage> frame = PhImage::createSolid(
+        size, size, PhColor(shade, 1.0f - shade, 1.0f, 1.0f));
+    frames.push_back(frame);
+    camera->pushImage(std::move(frame));
+    draw();
+    expectColour(4, 4, shade, 1.0f - shade, 1.0f);
+    expectColour(76, 76, shade, 1.0f - shade, 1.0f);
+    expectColour(120, 40, 0.0f, 1.0f, 0.0f);
+  }
+  EXPECT_TRUE(scene.hasLiveContent());
+  EXPECT_LE(std::ranges::count_if(
+                frames, [](const auto &frame) { return !frame.expired(); }),
+            3);
+  // Nobody uses it for a layer that is not shown.
+  EXPECT_TRUE(camera->isEnabled());
+  layer->setActive(false);
+  EXPECT_FALSE(camera->isEnabled());
+  layer->setActive(true);
+  draw();
+  EXPECT_TRUE(camera->isEnabled());
+  lottie->setValue("logo", {});
+  draw();
+  expectColour(4, 4, 1.0f, 0.0f, 0.0f);
+  EXPECT_FALSE(scene.hasLiveContent());
 }
 
 namespace {

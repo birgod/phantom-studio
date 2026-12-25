@@ -4408,7 +4408,7 @@ std::string_view channelsOf(std::string_view kind) {
 // Whether a value a graph declares (PhMeta::Widget "parameters") has a row.
 bool isParameterKind(const std::string &kind) {
   return isTypedKind(kind) || isNumberKind(kind) || kind == "choice" ||
-         !channelsOf(kind).empty();
+         kind == "gradient" || kind == "picture" || !channelsOf(kind).empty();
 }
 
 QVariantMap channelValues(std::string_view channels, const PhVariant &value) {
@@ -4420,6 +4420,42 @@ QVariantMap channelValues(std::string_view channels, const PhVariant &value) {
             ? (*list)[i].toDouble()
             : 0.0;
   return numbers;
+}
+
+QVariantMap gradientValue(const PhVariant &value) {
+  QVariantList stops;
+  if (const auto gradient = PhGradient::fromPlain(value))
+    for (const PhGradientStop &stop : gradient->stops())
+      stops.append(QVariantMap{{"position", stop.position},
+                               {"color", QVariantMap{{"r", stop.color.r},
+                                                     {"g", stop.color.g},
+                                                     {"b", stop.color.b},
+                                                     {"a", stop.color.a}}}});
+  return {{"stops", stops}};
+}
+
+// Nothing if it is none.
+PhVariant gradientOf(const QVariant &typed) {
+  std::vector<PhGradientStop> stops;
+  for (const QVariant &each : typed.toMap().value("stops").toList()) {
+    const QVariantMap stop = each.toMap(), color = stop.value("color").toMap();
+    stops.push_back(
+        {stop.value("position").toFloat(),
+         PhColor(color.value("r").toFloat(), color.value("g").toFloat(),
+                 color.value("b").toFloat(),
+                 color.value("a", 1.0f).toFloat())});
+  }
+  return stops.empty() ? PhVariant() : PhGradient(std::move(stops)).toPlain();
+}
+
+// Of a texture; `unset` says what is there without one.
+void offerPictures(QVariantMap &row, const QString &id, const QString &unset) {
+  row["typeName"] = QStringLiteral("ref");
+  row["refTypeName"] = QString::fromStdString(
+      PhTypeRegistry::getType<PhTextureResource>()->name());
+  row["value"] = id;
+  row["valueName"] = objectRefDisplayName(id.toStdString());
+  row["emptyName"] = unset;
 }
 
 // A row that edits a value of a graph's pin type (PhGraphParameter::type), or
@@ -4448,6 +4484,9 @@ QVariantMap typedRow(const std::string &rowName, const std::string &name,
   } else if (kind == "bool") {
     row["typeName"] = QStringLiteral("bool");
     row["value"] = value.isBool() && value.toBool();
+  } else if (kind == "gradient") {
+    row["typeName"] = QStringLiteral("Gradient");
+    row["value"] = gradientValue(value);
   } else {
     row["typeName"] = QStringLiteral("string");
     row["value"] = QString::fromStdString(phValueText(value));
@@ -4456,6 +4495,8 @@ QVariantMap typedRow(const std::string &rowName, const std::string &name,
     offerAssets(row);
   else if (kind == "node")
     offerNodes(row, row["value"].toString(), unsetNode);
+  else if (kind == "picture")
+    offerPictures(row, row["value"].toString(), QObject::tr("None"));
   return row;
 }
 
@@ -4477,6 +4518,8 @@ PhVariant valueOfKind(const std::string &kind, const QVariant &typed,
     return PhVariant(typed.toDouble());
   if (kind == "bool")
     return PhVariant(typed.toBool());
+  if (kind == "gradient")
+    return gradientOf(typed);
   const std::string text = typed.toString().toStdString();
   if (kind == "json" || kind == "any")
     if (auto value = phValueFromJson(text))
@@ -4521,6 +4564,9 @@ void appendMemberRows(const PhPropertyInfo *property, const PhVariant &value,
       if (const std::string label = memberText(*parameter, "label");
           !label.empty())
         row["label"] = QString::fromStdString(label);
+      if (const std::string empty = memberText(*parameter, "empty");
+          kind == "picture" && !empty.empty())
+        row["emptyName"] = QString::fromStdString(empty);
       if (kind == "choice") {
         // One of the lines of "options", as PhMeta::OptionsMethod has them.
         QVariantList options;
@@ -4582,9 +4628,11 @@ void appendMemberRows(const PhPropertyInfo *property, const PhVariant &value,
 
 // The edit of the property a member row is of, with that member changed.
 // Nothing, as text taken away, leaves the member out: the graph's own default
-// again.
+// again. `dropped` is what was put on the row, if it was not chosen from its
+// list.
 std::optional<PhScenePropertyEdit>
-makeMemberEdit(PhObject *object, std::string_view row, const QVariant &typed) {
+makeMemberEdit(PhObject *object, std::string_view row, const QVariant &typed,
+               const PhResource *dropped = nullptr) {
   row.remove_prefix(kMemberRow.size());
   const size_t slash = row.find('/');
   if (!object || slash == std::string_view::npos)
@@ -4612,11 +4660,17 @@ makeMemberEdit(PhObject *object, std::string_view row, const QVariant &typed) {
         }
   if (kind.empty())
     return std::nullopt;
+  if (dropped &&
+      (kind != "picture" || !dropped->typeInfo()->isOfferedFor(
+                                PhTypeRegistry::getType<PhTextureResource>())))
+    return std::nullopt;
   const auto given = property->getValue(owner).getAs<Members>();
   auto changed = std::make_shared<Members>(given ? *given : Members());
   if (given && given->contains(name))
     current = given->at(name);
   PhVariant value = valueOfKind(kind, typed, current);
+  if (typed.isValid() && !value.isValid())
+    return std::nullopt;
   if (!typed.isValid() || (value.isString() && value.toString().empty()))
     changed->erase(name);
   else
@@ -6157,6 +6211,10 @@ makeRefPropertyEdit(PhObject *comp, std::string propName,
                     std::shared_ptr<PhResource> resource) {
   if (!comp)
     return std::nullopt;
+  if (propName.starts_with(kMemberRow))
+    return makeMemberEdit(
+        comp, propName, QString::fromStdString(resource ? resource->id() : ""),
+        resource.get());
 
   auto *typeInfo = comp->typeInfo();
   if (!typeInfo)
@@ -6321,7 +6379,10 @@ phMakeValueEdit(PhObject *object, std::string propName, const QVariant &value) {
 std::optional<PhScenePropertyEdit>
 phMakeRefEdit(PhObject *object, std::string propName, const std::string &id,
               std::shared_ptr<PhResource> resource) {
-  if (propName.starts_with(kPinRow) || propName.starts_with(kMemberRow))
+  if (propName.starts_with(kMemberRow))
+    return makeMemberEdit(object, propName, QString::fromStdString(id),
+                          resource.get());
+  if (propName.starts_with(kPinRow))
     return phMakeValueEdit(object, std::move(propName),
                            QString::fromStdString(id));
   auto *typeInfo = object ? object->typeInfo() : nullptr;

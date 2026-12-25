@@ -2,7 +2,9 @@
 
 #include "core/PhColor.hpp"
 #include "reflection/PhApi.hpp"
+#include "reflection/PhVariant.hpp"
 
+#include <optional>
 #include <vector>
 
 struct PhGradientStop {
@@ -27,6 +29,13 @@ public:
   PhColor color(float position) const;
 
   bool operator==(const PhGradient &) const = default;
+
+  // As plain data has it, for a value among others by name: {stops: [{position,
+  // color: {r, g, b, a}}]}, the way it is saved.
+  PhVariant toPlain() const;
+  // Of that, where a colour may be a list of its numbers too, or of a gradient
+  // itself. None of anything else, nor without a stop.
+  static std::optional<PhGradient> fromPlain(const PhVariant &value);
 
 private:
   std::vector<PhGradientStop> _stops;

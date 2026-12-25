@@ -264,6 +264,34 @@ TEST(PhAnimationAdapterTest, AGradientIsKeyedAsAWhole) {
   }
 }
 
+// Among other values by name it is plain data, which a file and a script have.
+TEST(PhAnimationAdapterTest, AGradientIsPlainAmongOtherValues) {
+  const PhGradient gradient({{0.0f, PhColor(1.0f, 0.0f, 0.0f, 1.0f)},
+                             {0.5f, PhColor(0.0f, 1.0f, 0.0f, 0.5f)},
+                             {0.5f, PhColor(0.0f, 0.0f, 1.0f, 1.0f)}});
+  const PhArchive saved = PhArchive::fromVariant(gradient.toPlain());
+  const auto restored =
+      PhGradient::fromPlain(PhArchive::fromJson(saved.toJson()).toVariant());
+  ASSERT_TRUE(restored);
+  EXPECT_EQ(*restored, gradient);
+  EXPECT_EQ(
+      PhGradient::fromPlain(PhVariant(std::make_shared<PhGradient>(gradient))),
+      gradient);
+  const auto of = [](const char *json) {
+    return PhGradient::fromPlain(PhArchive::fromJson(json).toVariant());
+  };
+  const auto listed = of(R"({"stops":[{"position":2,"color":[1,0.5,0]},)"
+                         R"({"position":"far","color":[1,1,1]},)"
+                         R"({"position":0,"color":"red"}]})");
+  ASSERT_TRUE(listed);
+  ASSERT_EQ(listed->stops().size(), 1u);
+  EXPECT_FLOAT_EQ(listed->stops()[0].position, 1.0f);
+  EXPECT_EQ(listed->stops()[0].color, PhColor(1.0f, 0.5f, 0.0f, 1.0f));
+  for (const char *none : {"1", "[]", "{}", R"({"stops":[]})",
+                           R"({"stops":{"position":0}})", R"("red")"})
+    EXPECT_FALSE(of(none)) << none;
+}
+
 // The many keys of a model or a take say nothing of what they do not use.
 TEST(PhAnimationAdapterTest, AFileHasTheEaseOfOnlyAnEasedKey) {
   PhAnimationClip clip;

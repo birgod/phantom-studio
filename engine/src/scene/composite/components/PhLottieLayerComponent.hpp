@@ -30,8 +30,9 @@ class PhLottieResource;
  * A `theme` of the file gives it other colours, or whatever else the file
  * leaves open.
  *
- * What its file leaves open (colours, texts, numbers) is set by `values`, and
- * one of the parts it names is all that is played with `marker`.
+ * What its file leaves open (colours, texts, numbers, gradients, pictures) is
+ * set by `values`, and one of the parts it names is all that is played with
+ * `marker`.
  *
  * A file that says what it does when it is pointed at (a state machine) does
  * so while the scene plays, and then chooses itself what is played, how, and in
@@ -70,8 +71,9 @@ public:
   bool hasThemes() const;
 
   // By the names the file gives them: a number, a list of them for a point or
-  // a colour, or a text. One left out has the file's own, and one the file no
-  // longer has is kept, for when it does again.
+  // a colour, a text, a gradient (PhGradient::toPlain), or the id of a texture
+  // for a picture, which may be a live one. One left out has the file's own,
+  // and one the file no longer has is kept, for when it does again.
   const PhVariant &values() const;
   void setValues(const PhVariant &values);
   void setValue(const std::string &name, const PhVariant &value);

@@ -9,6 +9,8 @@
 #include <audio/PhMusicalClock.hpp>
 #include <audio/device/PhAudioServer.hpp>
 #include <command/PhCommandServer.hpp>
+#include <core/PhColor.hpp>
+#include <core/PhGradient.hpp>
 #include <core/PhProviderServer.hpp>
 #include <math/PhVector.hpp>
 #include <resource/control/PhVariablesResource.hpp>
@@ -373,7 +375,9 @@ TEST_F(PhTimelineModelTest, ALottieIsAmongTheMedia) {
       << R"({"v":"5.9.0","fr":30,"ip":0,"op":60,"w":100,"h":100,)"
          R"("slots":{"fill":{"p":{"a":0,"k":[1,0,0]}}},"layers":[)"
          R"({"ty":4,"ip":0,"op":60,"ks":{"o":{"a":0,"k":50,"sid":"fade"}},)"
-         R"("shapes":[{"ty":"fl","c":{"sid":"fill"}}]}]})";
+         R"("shapes":[{"ty":"fl","c":{"sid":"fill"}},{"ty":"gf","t":1,)"
+         R"("o":{"k":100},"s":{"k":[0,0]},"e":{"k":[100,0]},"g":{"p":2,)"
+         R"("k":{"a":0,"k":[0,1,0,0,1,0,0,1]},"sid":"sky"}}]}]})";
   auto animation = std::make_shared<PhLottieResource>();
   animation->loadSource(path.string());
   animation->load();
@@ -404,6 +408,28 @@ TEST_F(PhTimelineModelTest, ALottieIsAmongTheMedia) {
   // What its file leaves open, by the names there.
   EXPECT_TRUE(keyablePaths(model, 0).contains("values[fill]"));
   EXPECT_TRUE(keyablePaths(model, 0).contains("values[fade]"));
+  // A gradient as a whole. What a key puts there is as if it was set.
+  ASSERT_TRUE(keyablePaths(model, 0).contains("values[sky]"));
+  model.addKey(0, "values[sky]");
+  settle();
+  model.setPlayhead(1.0);
+  settle();
+  const PhColor green(0.0f, 1.0f, 0.0f, 1.0f);
+  lottie->setValue("sky", PhGradient({{0.0f, green}, {1.0f, green}}).toPlain());
+  model.addKey(0, "values[sky]");
+  settle();
+  EXPECT_EQ(keysOf(model, 0, "values[sky]").size(), 2);
+  model.setPlayhead(0.5);
+  settle();
+  const auto values =
+      lottie->values().getAs<std::map<std::string, PhVariant>>();
+  ASSERT_TRUE(values && values->contains("sky"));
+  EXPECT_FALSE(values->at("sky").getAs<PhGradient>()) << "not plain";
+  const auto sky = PhGradient::fromPlain(values->at("sky"));
+  ASSERT_TRUE(sky);
+  ASSERT_EQ(sky->stops().size(), 2u);
+  EXPECT_NEAR(sky->stops()[0].color.r, 0.5f, 0.05f);
+  EXPECT_NEAR(sky->stops()[0].color.g, 0.5f, 0.05f);
 }
 
 // The path of a Shape has no row in the panel, and is keyed all the same while

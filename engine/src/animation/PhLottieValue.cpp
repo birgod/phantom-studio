@@ -315,3 +315,49 @@ double PhLottieValue::direction(double frame) const {
   const auto way = curve.way(std::clamp(curve.after(part), 0.01, 0.99));
   return std::atan2(way[1], way[0]);
 }
+
+std::vector<double> PhLottieValue::stopsOf(const std::vector<double> &from,
+                                           size_t count) {
+  if (count == 0 || count * 4 > from.size())
+    count = from.size() / 4;
+  struct Place {
+    double at;
+    size_t stop; // of the colours; `count` where only the opacity has one
+  };
+  std::vector<Place> places;
+  for (size_t i = 0; i < count; ++i)
+    places.push_back({from[i * 4], i});
+  for (size_t i = count * 4; i + 1 < from.size(); i += 2)
+    if (std::ranges::none_of(places, [&](const Place &place) {
+          return std::abs(place.at - from[i]) < 1e-6;
+        }))
+      places.push_back({from[i], count});
+  std::ranges::stable_sort(places, {}, &Place::at);
+  const auto mix = [&](double at, size_t first, size_t end, size_t step,
+                       size_t number) {
+    for (size_t i = first; i + step <= end; i += step)
+      if (from[i] >= at - 1e-9) {
+        if (i == first || from[i] - from[i - step] < 1e-9)
+          return from[i + number];
+        const double part = (at - from[i - step]) / (from[i] - from[i - step]);
+        const double a = from[i - step + number], b = from[i + number];
+        return a + (b - a) * part;
+      }
+    return from[(end - first) / step * step + first - step + number];
+  };
+  Numbers made;
+  for (const auto &[at, stop] : places) {
+    made.push_back(at);
+    // Two at one place are a hard edge: each has its own colour.
+    for (size_t i = 1; i < 4; ++i)
+      made.push_back(stop < count ? from[stop * 4 + i]
+                                  : mix(at, 0, count * 4, 4, i));
+    const size_t opacity = count * 4 + stop * 2;
+    made.push_back(from.size() < count * 4 + 2 ? 1.0
+                   : stop < count && opacity + 1 < from.size() &&
+                           std::abs(from[opacity] - at) < 1e-6
+                       ? from[opacity + 1]
+                       : mix(at, count * 4, from.size(), 2, 1));
+  }
+  return made;
+}
