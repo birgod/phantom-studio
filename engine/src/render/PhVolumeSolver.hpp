@@ -75,7 +75,7 @@ public:
   };
 
   // What the settings come to: cells that are cubes, as many as cover the box.
-  struct Grid {
+  struct PH_API Grid {
     std::array<uint32_t, 3> flow{};
     std::array<uint32_t, 3> smoke{};
     uint32_t ratio = 1;
