@@ -387,7 +387,9 @@ std::vector<Outline> dashed(std::span<const PhVector2f> line, bool closed,
   float left = std::fmod(offset, total * 2.0f);
   if (left < 0.0f)
     left += total * 2.0f;
-  while (left >= lengthAt(at) && at < lengths.size() * 2) {
+  // One of no length is a dot where it is drawn, the first one too.
+  while (left >= lengthAt(at) && at < lengths.size() * 2 &&
+         !(left == 0.0f && at % 2 == 0)) {
     left -= lengthAt(at);
     ++at;
   }

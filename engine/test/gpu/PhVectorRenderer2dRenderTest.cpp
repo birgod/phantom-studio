@@ -290,6 +290,25 @@ TEST_F(PhVectorRenderer2dRender, APenCoversItsWidthOnceWhereItOverlaps) {
               40.0 * 8.0 * 2.0 - 16.0 + 3.14159 * 16.0 * 1.25, 2.5);
 }
 
+// Whichever way it goes, there is half a circle past the end.
+TEST_F(PhVectorRenderer2dRender, ALineThatTurnsBackIsRoundThere) {
+  const PhVector2f ways[] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {0.6f, 0.8f}};
+  for (const PhVector2f &way : ways) {
+    const PhVector2f middle(32.0f, 32.0f);
+    Path path;
+    path.moveTo(middle)
+        .lineTo(PhVector2f(middle + way * 20.0f))
+        .lineTo(PhVector2f(middle + way * 4.0f));
+    Canvas::Pen pen;
+    pen.width = 12.0f;
+    pen.join = PhOutlines::Pen::Join::Round;
+    Canvas canvas(kSize, kSize);
+    canvas.stroke(path, kPlain, pen, kWhite);
+    EXPECT_NEAR(render(canvas).covered(), 20.0 * 12.0 + 3.14159 * 18.0, 1.5)
+        << way.x() << ", " << way.y();
+  }
+}
+
 TEST_F(PhVectorRenderer2dRender, DashesAreDrawnAndLeftOutInTurn) {
   Path path;
   path.moveTo({0, 32}).lineTo({64, 32});

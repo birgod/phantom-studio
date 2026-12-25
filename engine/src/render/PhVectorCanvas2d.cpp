@@ -313,7 +313,9 @@ private:
     const PhVector2f b(-out.y() * side, out.x() * side);
     if (corner && _pen.join == Join::Round) {
       const float from = std::atan2(a.y(), a.x());
-      round(at, from, from + std::atan2(turn, straight));
+      // To the same side where it turns right back, and has none.
+      const float by = std::atan2(std::abs(turn), straight);
+      round(at, from, from + (turn > 0.0f ? by : -by));
       return;
     }
     put(at, at + a, at + b);

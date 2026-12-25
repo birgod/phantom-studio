@@ -257,3 +257,16 @@ TEST(PhOutlinesTest, ADashedLineIsInPieces) {
   const auto later = dashed(line, false, lengths, 1.0f);
   EXPECT_NEAR(later[0].back().x(), 1.0f, 1e-5f);
 }
+
+// Those of no length are where round ends are drawn, the first at the start.
+TEST(PhOutlinesTest, DashesOfNoLengthAreDots) {
+  const std::vector<PhVector2f> line = {{0, 0}, {10, 0}};
+  const std::vector<float> lengths = {0.0f, 4.0f};
+  auto pieces = dashed(line, false, lengths, 0.0f);
+  ASSERT_EQ(pieces.size(), 3u);
+  for (size_t i = 0; i < pieces.size(); ++i)
+    EXPECT_NEAR(pieces[i].front().x(), 4.0f * static_cast<float>(i), 1e-5f);
+  pieces = dashed(line, false, lengths, 1.0f);
+  ASSERT_EQ(pieces.size(), 2u);
+  EXPECT_NEAR(pieces[0].front().x(), 3.0f, 1e-5f);
+}
