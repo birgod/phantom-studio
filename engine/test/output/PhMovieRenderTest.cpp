@@ -40,6 +40,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <memory>
 #include <string>
 #include <thread>
@@ -125,9 +126,12 @@ public:
   std::vector<double> mix;
   std::vector<double> content;
   std::chrono::milliseconds busy{0};
+  std::function<void()> also; // done as well
 
 protected:
   void onUpdate(double seconds) override {
+    if (also)
+      also();
     std::this_thread::sleep_for(busy);
     steps.push_back(seconds);
     mix.push_back(PhEngine::instance().getSubsystem<PhAudioServer>().mixTime());
@@ -204,10 +208,16 @@ protected:
 
   // A player of silence with one click in it, `at` seconds in.
   std::shared_ptr<PhAudioPlayerLayerComponent> addClick(double at) {
-    const int rate =
-        PhEngine::instance().getSubsystem<PhAudioServer>().sampleRate();
-    std::vector<float> samples(size_t(rate), 0.0f);
-    samples[size_t(at * rate)] = 0.5f;
+    std::vector<float> samples(size_t(sampleRate()), 0.0f);
+    samples[size_t(at * sampleRate())] = 0.5f;
+    return addSound(*canvasLayer, samples);
+  }
+  static int sampleRate() {
+    return PhEngine::instance().getSubsystem<PhAudioServer>().sampleRate();
+  }
+  std::shared_ptr<PhAudioPlayerLayerComponent>
+  addSound(PhLayer &layer, const std::vector<float> &samples) {
+    const int rate = sampleRate();
     PhByteArray wav;
     if (!PhEncodeAudio({samples.data(), samples.size(), 1, rate}, "wav", wav))
       return nullptr;
@@ -221,8 +231,14 @@ protected:
     auto player = std::make_shared<PhAudioPlayerLayerComponent>();
     player->setClip(PhRef<PhAudioClipResource>(clip));
     player->setPlayOnStart(false);
-    canvasLayer->addComponent(player);
+    layer.addComponent(player);
     return player;
+  }
+  // The sound written, a moment in.
+  float soundAt(double seconds) const {
+    const Written &written = codec->written;
+    const auto frame = size_t(seconds * written.format.sampleRate);
+    return written.sound.at(frame * written.format.channels);
   }
 
   // Where the click is in what was written, in seconds; -1 for none.
@@ -414,6 +430,138 @@ TEST_F(PhMovieRenderTest, ATimelineWithinAnotherIsInItsPlace) {
   for (size_t i = 0; i < 30; ++i)
     EXPECT_EQ(brightPixels(codec->written.frames[i]) > 0, i >= 15) << i;
   EXPECT_NEAR(clickAt(), 0.5, 0.002);
+}
+
+// A scene of its own that a timeline of the first plays.
+TEST_F(PhMovieRenderTest, ASceneATimelinePlaysBeginsWhereItsClipDoes) {
+  auto part = std::make_shared<PhSceneComposite>();
+  auto *layer = part->rootLayer()->addChild(std::make_unique<PhLayer>("Part"));
+  auto inPart = std::make_shared<Watcher>();
+  layer->addComponent(inPart);
+  // Its own timeline, which moves what is in it.
+  auto *moved = layer->addChild(std::make_unique<PhLayer>("Moved"));
+  PhTimeline inner;
+  auto &track = inner.addTrack(PhTimelineTrackKind::Animation);
+  track.target = moved->id();
+  auto &keys = track.clips.emplace_back().animation.track("opacity", "float");
+  keys.ensureChannels(1);
+  keys.channel(0).insertKey({0.0, 0.0, PhKeyInterp::Linear});
+  keys.channel(0).insertKey({1.0, 1.0, PhKeyInterp::Linear});
+  auto timeline = std::make_shared<PhTimelineLayerComponent>();
+  timeline->setTimeline(inner);
+  layer->addComponent(timeline);
+  auto &scenes = PhEngine::instance().getSubsystem<PhSceneServer>();
+  ASSERT_TRUE(scenes.registerScene("scenes/part.scene", part));
+  settings.scenes.push_back("scenes/part.scene");
+
+  auto show = std::make_shared<PhTimelineLayerComponent>();
+  canvasLayer->addComponent(show);
+  const auto render = [&](std::vector<double> starts) {
+    PhTimeline outer;
+    auto &clips = outer.addTrack(PhTimelineTrackKind::Scene).clips;
+    for (const double start : starts)
+      clips.push_back(
+          {.start = start, .duration = 0.3, .reference = part->id()});
+    outer.setDuration(1.0);
+    show->setTimeline(outer);
+    const PhDiagnostic result = phRenderMovie(settings);
+    EXPECT_EQ(result.severity, PhSeverity::Ok) << result.message;
+  };
+
+  // Once at the very beginning, and once more: from its beginning again.
+  render({0.0, 0.5});
+  ASSERT_EQ(inPart->mix.size(), 18u);
+  for (size_t i = 0; i < 18; ++i) {
+    const double in = double(i % 9) / 30.0;
+    EXPECT_NEAR(inPart->mix[i], (i < 9 ? 0.0 : 0.5) + in, 1e-4) << i;
+    EXPECT_NEAR(inPart->steps[i], 1.0 / 30.0, 1e-6) << i;
+    // As the last frame was drawn; what it shows is no other the second time.
+    if (i % 9 > 0)
+      EXPECT_NEAR(inPart->content[i], in, 1e-6) << i;
+  }
+  // Stopped where its clip ends, with its timeline as far as that.
+  EXPECT_EQ(part->sceneState(), PhScene::SceneState::Stopped);
+  EXPECT_NEAR(moved->opacity(), 8.0 / 30.0, 1e-4);
+
+  inPart.reset();
+  timeline.reset();
+  scenes.unregisterScene("scenes/part.scene");
+}
+
+// What a clip plays of another scene fades with the clip, whatever plays it.
+TEST_F(PhMovieRenderTest, ASceneATimelinePlaysFadesWithItsClip) {
+  auto part = std::make_shared<PhSceneComposite>();
+  auto *layer = part->rootLayer()->addChild(std::make_unique<PhLayer>("Part"));
+  auto tone = addSound(*layer, std::vector<float>(size_t(sampleRate()), 0.5f));
+  ASSERT_NE(tone, nullptr);
+  tone->setPlayOnStart(true);
+  auto &scenes = PhEngine::instance().getSubsystem<PhSceneServer>();
+  ASSERT_TRUE(scenes.registerScene("scenes/part.scene", part));
+  settings.scenes.push_back("scenes/part.scene");
+
+  PhTimeline outer;
+  outer.addTrack(PhTimelineTrackKind::Scene).clips = {
+      {.start = 0.0, .duration = 0.4, .reference = part->id(), .fadeOut = 0.2},
+      {.start = 0.5, .duration = 0.3, .reference = part->id(), .fadeIn = 0.2}};
+  outer.setDuration(1.0);
+  auto show = std::make_shared<PhTimelineLayerComponent>();
+  show->setTimeline(outer);
+  canvasLayer->addComponent(show);
+  const PhDiagnostic result = phRenderMovie(settings);
+  EXPECT_EQ(result.severity, PhSeverity::Ok) << result.message;
+
+  const float half = 0.5f * std::sqrt(0.5f);
+  EXPECT_NEAR(soundAt(0.15), 0.5f, 1e-3f);
+  EXPECT_NEAR(soundAt(0.3), half, 1e-2f);
+  EXPECT_NEAR(soundAt(0.45), 0.0f, 1e-3f);
+  EXPECT_NEAR(soundAt(0.51), 0.0f, 0.05f);
+  EXPECT_NEAR(soundAt(0.6), half, 1e-2f);
+  EXPECT_NEAR(soundAt(0.75), 0.5f, 1e-3f);
+  EXPECT_NEAR(soundAt(0.85), 0.0f, 1e-3f);
+
+  tone.reset();
+  scenes.unregisterScene("scenes/part.scene");
+}
+
+// Its sound and its timeline go by a clock that a paused scene does not stop.
+TEST_F(PhMovieRenderTest, APausedSceneGoesOnWhereItWas) {
+  auto part = std::make_shared<PhSceneComposite>();
+  auto *layer = part->rootLayer()->addChild(std::make_unique<PhLayer>("Part"));
+  // As loud as it is far in, so what is heard says where it is.
+  std::vector<float> ramp(size_t(sampleRate()) * 2);
+  for (size_t i = 0; i < ramp.size(); ++i)
+    ramp[i] = float(i) / float(sampleRate()) * 0.5f;
+  auto sound = addSound(*layer, ramp);
+  ASSERT_NE(sound, nullptr);
+  auto timeline = std::make_shared<PhTimelineLayerComponent>();
+  PhTimeline plays;
+  plays.addTrack(PhTimelineTrackKind::Audio)
+      .clips.push_back({.duration = 2.0, .reference = sound->id()});
+  timeline->setTimeline(plays);
+  layer->addComponent(timeline);
+  auto &scenes = PhEngine::instance().getSubsystem<PhSceneServer>();
+  ASSERT_TRUE(scenes.registerScene("scenes/part.scene", part));
+  settings.scenes.push_back("scenes/part.scene");
+  watcher->also = [&, frame = 0]() mutable {
+    if (frame == 9)
+      scenes.pauseScene(part->id());
+    if (frame == 18)
+      scenes.resumeScene(part->id());
+    ++frame;
+  };
+  const PhDiagnostic result = phRenderMovie(settings);
+  EXPECT_EQ(result.severity, PhSeverity::Ok) << result.message;
+
+  const float begins = 0.2f * 0.5f - soundAt(0.2);
+  EXPECT_NEAR(begins, 0.0f, 0.05f);
+  EXPECT_FLOAT_EQ(soundAt(0.45), 0.0f);
+  EXPECT_FLOAT_EQ(soundAt(0.55), 0.0f);
+  EXPECT_NEAR(soundAt(0.9), (0.9f - 0.3f) * 0.5f - begins, 0.02f);
+  EXPECT_NEAR(timeline->player().time(), 0.7, 0.07);
+
+  sound.reset();
+  timeline.reset();
+  scenes.unregisterScene("scenes/part.scene");
 }
 
 // White from 0.2 seconds on, and begun by a timeline at 0.3.

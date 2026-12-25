@@ -6,10 +6,13 @@
 #include "core/PhTransportProvider.hpp"
 #include "reflection/PhVariant.hpp"
 #include "scene/PhScene.hpp"
+#include "scene/PhSceneBoard.hpp"
+#include "scene/PhScenePlayer.hpp"
 #include "scene/PhSceneTransport.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <limits>
 #include <numeric>
 #include <utility>
@@ -36,11 +39,16 @@ const std::string kMusic = "\x01music";
 bool namesPlayer(PhTimelineTrackKind kind) {
   return kind == PhTimelineTrackKind::Media ||
          kind == PhTimelineTrackKind::Audio ||
-         kind == PhTimelineTrackKind::Timeline;
+         kind == PhTimelineTrackKind::Timeline ||
+         kind == PhTimelineTrackKind::Scene;
 }
 
 PhTimelinePlayer *timelineOf(PhTransport *transport) {
   return dynamic_cast<PhTimelinePlayer *>(transport);
+}
+
+PhScenePlayer *sceneOf(PhTransport *transport) {
+  return dynamic_cast<PhScenePlayer *>(transport);
 }
 } // namespace
 
@@ -176,6 +184,10 @@ void PhTimelinePlayer::pause() {
   _state = PhPlaybackState::Paused;
   _starting = false;
   pauseAll();
+  forEachConducted([this](const PhTimelineClip &clip, PhTransport &t) {
+    if (PhScenePlayer *scene = sceneOf(&t); scene && clip.activeAt(_time))
+      scene->pauseAtPosition(placeIn(clip, t, _time));
+  });
   // Cued again where it stopped, so playing on has nothing to wait for.
   _cueValid = false;
 }
@@ -184,6 +196,8 @@ void PhTimelinePlayer::stop() {
   pause();
   release();
   endRanges();
+  for (const auto &[_, scene] : _scenes)
+    scene->stop();
   _time = 0.0;
   _heldAt.reset();
   _state = PhPlaybackState::Stopped;
@@ -262,6 +276,8 @@ void PhTimelinePlayer::resolve(PhScene *scene) {
     b.resolve(scene);
 
   const auto previous = std::exchange(_transports, {});
+  // Closed or not, for joinNewcomers looks at them.
+  const auto previousScenes = std::exchange(_scenes, {});
   if (scene)
     for (const auto &track : activeTimeline().tracks()) {
       if (!namesPlayer(track.kind))
@@ -269,8 +285,25 @@ void PhTimelinePlayer::resolve(PhScene *scene) {
       for (const auto &clip : track.clips) {
         if (clip.reference.empty() || _pinned.contains(clip.reference))
           continue;
+        if (track.kind == PhTimelineTrackKind::Scene) {
+          // Two that play each other would start each other for ever.
+          const bool playsThis =
+              clip.reference == scene->id() ||
+              PhSceneBoard::plays(clip.reference, scene->id());
+          if (auto player = playsThis
+                                ? nullptr
+                                : PhSceneBoard::playerOf(clip.reference)) {
+            _transports[clip.reference] = player.get();
+            _scenes[clip.reference] = std::move(player);
+          }
+          continue;
+        }
         PhTransport *t = phFindTransport(scene, clip.reference);
         PhTimelinePlayer *part = timelineOf(t);
+        // ⚠️ Only one of this scene: a part is evaluated here and now, and what
+        // it moves in another scene is another thread's.
+        if (part && !scene->findObjectById(clip.reference))
+          continue;
         if (!t || (!part && track.kind == PhTimelineTrackKind::Timeline) ||
             (part && (part == this || conducts(scene, *part, *this))))
           continue;
@@ -310,7 +343,7 @@ void PhTimelinePlayer::joinNewcomers(
     } else {
       // The unwrapped moment this pass of the clip began.
       const double began = time - (at - clip.start);
-      t.playAt(clockAt(began), clip.from);
+      start(clip, t, clockAt(began), clip.from);
     }
     if (std::find(_engaged.begin(), _engaged.end(), clip.reference) ==
         _engaged.end())
@@ -358,6 +391,10 @@ void PhTimelinePlayer::cueAt(double time) {
     }
   });
   _engaged.clear();
+  // At its end the timeline holds the last picture, and so the scene it is of.
+  for (const auto &[reference, scene] : _scenes)
+    if (_state != PhPlaybackState::Ended && !cued(reference))
+      scene->stop();
   forEachConducted([&](const PhTimelineClip &clip, PhTransport &t) {
     PhTimelinePlayer *part = timelineOf(&t);
     if (!part)
@@ -512,6 +549,8 @@ void PhTimelinePlayer::releaseFinished(double time, double clock) {
     PhTransport *t = transport(reference);
     if (PhTimelinePlayer *part = timelineOf(t))
       part->rest();
+    else if (PhScenePlayer *scene = sceneOf(t))
+      scene->stop();
     else if (t)
       t->pause();
     return true;
@@ -554,6 +593,28 @@ void PhTimelinePlayer::follow(double clock) {
   if (turn && turn->to)
     cueJump(*turn, time);
   releaseFinished(time, clock);
+  tellSpans(time);
+}
+
+// ⚠️ A scene stopped when its clip is seen to be over is heard a frame or two
+// into the next one: it is told ahead.
+void PhTimelinePlayer::tellSpans(double time) {
+  forEachConducted([&](const PhTimelineClip &clip, PhTransport &t) {
+    PhScenePlayer *scene = sceneOf(&t);
+    if (scene && clip.activeAt(_time) && isBusy(clip.reference))
+      scene->setSpan(spanOf(clip, clockAt(time - _time + clip.start)));
+  });
+}
+
+PhScenePlayer::Span PhTimelinePlayer::spanOf(const PhTimelineClip &clip,
+                                             double begin) const {
+  const double length = clip.footprint();
+  return {.begin = begin,
+          .end = begin + length / speed(),
+          .fadeIn = clip.fadeIn / speed(),
+          .fadeOut = clip.fadeOut / speed(),
+          // With the timeline's own end.
+          .isHeld = !_loop && clip.start + length >= duration()};
 }
 
 // ── Stopping and jumping ────────────────────────────────────────────────────
@@ -658,6 +719,13 @@ double PhTimelinePlayer::placeIn(const PhTimelineClip &clip,
 void PhTimelinePlayer::start(const PhTimelineClip &clip, PhTransport &transport,
                              double clock, double position) {
   PhTimelinePlayer *part = timelineOf(&transport);
+  if (PhScenePlayer *scene = sceneOf(&transport)) {
+    const double scale = clip.timeScale > 1e-9 ? clip.timeScale : 1.0;
+    scene->playAt(clock, position,
+                  spanOf(clip, clock - (position - clip.from) * _pace /
+                                           (scale * speed())));
+    return;
+  }
   if (!part) {
     transport.playAt(clock, position);
     return;
@@ -822,6 +890,54 @@ bool PhTimelinePlayer::conducts(PhScene *scene,
                                 const PhTimelinePlayer &other) {
   std::set<const PhTimelinePlayer *> seen;
   return reaches(scene, timeline, other, seen);
+}
+
+std::vector<std::string> PhTimelinePlayer::scenesPlayed() const {
+  std::vector<std::string> scenes;
+  for (const auto &track : activeTimeline().tracks())
+    if (!track.muted && track.kind == PhTimelineTrackKind::Scene)
+      for (const auto &clip : track.clips)
+        if (!clip.reference.empty() &&
+            std::ranges::find(scenes, clip.reference) == scenes.end())
+          scenes.push_back(clip.reference);
+  return scenes;
+}
+
+std::vector<std::string>
+PhTimelinePlayer::scenesPlayedIn(const PhScene &scene) {
+  std::vector<std::string> scenes;
+  for (PhObject *object : scene.collectObjects())
+    if (auto *provider = dynamic_cast<PhTransportProvider *>(object))
+      if (const PhTimelinePlayer *timeline = timelineOf(provider->transport()))
+        std::ranges::move(timeline->scenesPlayed(), std::back_inserter(scenes));
+  return scenes;
+}
+
+double PhTimelinePlayer::longestIn(const PhScene &scene) {
+  double longest = 0.0;
+  for (PhObject *object : scene.collectObjects())
+    if (auto *provider = dynamic_cast<PhTransportProvider *>(object))
+      if (const PhTimelinePlayer *timeline = timelineOf(provider->transport()))
+        longest = std::max(longest, timeline->duration());
+  return longest;
+}
+
+void PhTimelinePlayer::playWithScene() {
+  if (const double late = PhShowClock::headStart(); late > 0.0)
+    playAt(now() - late, _time);
+  else
+    play();
+  if (!PhShowClock::isDriven())
+    return;
+  // ⚠️ Driven, a scene makes its step before the one that plays it: told by
+  // that one's first step, the scenes it begins with would be a frame late.
+  for (const auto &track : activeTimeline().tracks())
+    if (!track.muted && track.kind == PhTimelineTrackKind::Scene)
+      for (const auto &clip : track.clips)
+        if (const auto player = clip.activeAt(_time)
+                                    ? PhSceneBoard::playerOf(clip.reference)
+                                    : nullptr)
+          start(clip, *player, now(), placeIn(clip, *player, _time));
 }
 
 bool PhTimelinePlayer::isConducted(PhScene *scene,

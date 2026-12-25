@@ -32,6 +32,7 @@
 #include <scene/3d/components/PhMediaPlayerComponent3d.hpp>
 #include <scene/3d/components/PhTimelineComponent3d.hpp>
 #include <scene/PhScene.hpp>
+#include <scene/PhSceneBoard.hpp>
 #include <scene/PhSceneRuntime.hpp>
 #include <scene/PhSceneServer.hpp>
 #include <scene/PhSceneTransport.hpp>
@@ -255,6 +256,8 @@ QString kindName(PhTimelineTrackKind kind) {
     return QStringLiteral("Music");
   case PhTimelineTrackKind::Timeline:
     return QStringLiteral("Timeline");
+  case PhTimelineTrackKind::Scene:
+    return QStringLiteral("Scene");
   }
   return {};
 }
@@ -272,6 +275,8 @@ QString candidateKey(PhTimelineTrackKind kind) {
     return QStringLiteral("nodes");
   case PhTimelineTrackKind::Timeline:
     return QStringLiteral("timelines");
+  case PhTimelineTrackKind::Scene:
+    return QStringLiteral("scenes");
   default:
     return {};
   }
@@ -384,6 +389,23 @@ bool canPlay(PhScene &scene, PhObject *owner, PhObject *obj) {
          !PhTimelinePlayer::conducts(&scene, *other, *mine);
 }
 
+// The other scenes that are open and do not play this one in their turn.
+QVariantList scenesFor(const PhScene &scene) {
+  QVariantList scenes;
+  for (const auto &entry : PhSceneBoard::scenes()) {
+    if (!entry.player || entry.id == scene.id() ||
+        PhSceneBoard::plays(entry.id, scene.id()))
+      continue;
+    QVariantMap other;
+    other["id"] = QString::fromStdString(entry.id);
+    other["name"] =
+        QString::fromStdString(entry.name.empty() ? entry.id : entry.name);
+    other["duration"] = entry.duration;
+    scenes.push_back(other);
+  }
+  return scenes;
+}
+
 // `variables` are the project's Variables assets, as the pickers list them.
 QVariantMap candidatesOf(PhScene &scene, PhObject *owner,
                          const QVariantList &variables) {
@@ -428,6 +450,8 @@ QVariantMap candidatesOf(PhScene &scene, PhObject *owner,
   std::sort(media.begin(), media.end(), byName);
   std::sort(nodes.begin(), nodes.end(), byName);
   std::sort(timelines.begin(), timelines.end(), byName);
+  QVariantList scenes = scenesFor(scene);
+  std::sort(scenes.begin(), scenes.end(), byName);
   for (const QVariant &asset : variables) {
     QVariantMap target = asset.toMap();
     target["duration"] = 0.0;
@@ -439,6 +463,7 @@ QVariantMap candidatesOf(PhScene &scene, PhObject *owner,
   out["media"] = media;
   out["nodes"] = nodes;
   out["timelines"] = timelines;
+  out["scenes"] = scenes;
   out["objects"] = objects;
   return out;
 }
@@ -770,6 +795,9 @@ QVariantList buildTracks(PhScene &scene, PhObject *owner,
   int trackIndex = 0;
   for (const auto &track : tl.tracks()) {
     const bool pointsAtObject = !candidateKey(track.kind).isEmpty();
+    const QVariantList scenes = track.kind == PhTimelineTrackKind::Scene
+                                    ? scenesFor(scene)
+                                    : QVariantList{};
     QVariantList clips;
     int clipIndex = 0;
     for (const auto &clip : track.clips) {
@@ -790,7 +818,16 @@ QVariantList buildTracks(PhScene &scene, PhObject *owner,
       // when the object is gone; a marker shows its own name.
       QString label;
       bool missing = false;
-      if (pointsAtObject && !clip.reference.empty()) {
+      if (track.kind == PhTimelineTrackKind::Scene) {
+        cm["fadeIn"] = clip.fadeIn;
+        cm["fadeOut"] = clip.fadeOut;
+        missing = true;
+        for (const QVariant &other : scenes)
+          if (const QVariantMap m = other.toMap(); m["id"] == cm["reference"]) {
+            label = m["name"].toString();
+            missing = false;
+          }
+      } else if (pointsAtObject && !clip.reference.empty()) {
         PhObject *obj = scene.findObjectById(clip.reference);
         if (obj)
           label = displayName(obj);
@@ -1125,11 +1162,10 @@ void PhTimelineModel::setRecording(bool recording) {
   });
 }
 
-void PhTimelineModel::addTrack(int kind, const QString &name) {
-  const auto k = static_cast<PhTimelineTrackKind>(kind);
+void PhTimelineModel::addTrack(PhTimelineTrackKind kind, const QString &name) {
   const std::string n = name.toStdString();
-  postTimelineEdit([k, n](PhScene &, PhTimeline &tl) {
-    tl.addTrack(k, n);
+  postTimelineEdit([kind, n](PhScene &, PhTimeline &tl) {
+    tl.addTrack(kind, n);
     return true;
   });
 }
@@ -1197,6 +1233,11 @@ void PhTimelineModel::addClip(int track, double start, double duration,
             if (clip.duration <= 0.0 &&
                 target.kind == PhTimelineTrackKind::Timeline)
               clip.duration = kDefaultActivationLength;
+          } else if (target.kind == PhTimelineTrackKind::Scene) {
+            clip.duration = kDefaultActivationLength;
+            for (const auto &entry : PhSceneBoard::scenes())
+              if (entry.id == ref && entry.duration > 0.0)
+                clip.duration = entry.duration;
           } else if (target.kind == PhTimelineTrackKind::Activation ||
                      target.kind == PhTimelineTrackKind::Music ||
                      target.kind == PhTimelineTrackKind::Animation) {
@@ -1221,6 +1262,13 @@ void PhTimelineModel::setClip(int track, int clip, double start,
 void PhTimelineModel::setClipSpeed(int track, int clip, double speed) {
   postTimelineEdit([track, clip, speed](PhScene &, PhTimeline &tl) {
     return PhTimelineEdits::setClipSpeed(tl, track, clip, speed);
+  });
+}
+
+void PhTimelineModel::setClipFades(int track, int clip, double fadeIn,
+                                   double fadeOut) {
+  postTimelineEdit([=](PhScene &, PhTimeline &tl) {
+    return PhTimelineEdits::setClipFades(tl, track, clip, fadeIn, fadeOut);
   });
 }
 
@@ -1500,6 +1548,8 @@ void PhTimelineModel::addClipActions(QMenu &menu, int track, double time) {
                        ? tr("No nodes in this scene")
                    : kind == PhTimelineTrackKind::Timeline
                        ? tr("No other timelines in this scene to play")
+                   : kind == PhTimelineTrackKind::Scene
+                       ? tr("No other scenes are open")
                        : tr("No %1 players in this scene")
                              .arg(kindName(kind).toLower()))
         ->setEnabled(false);
@@ -1570,6 +1620,25 @@ void PhTimelineModel::showLaneMenu(int track, double time) {
   }
   menu->addAction(tr("Move Playhead Here"), this,
                   [this, time] { setPlayhead(time); });
+  menu->popup(QCursor::pos());
+}
+
+void PhTimelineModel::showAddTrackMenu() {
+  auto *menu = new QMenu(qobject_cast<QWidget *>(QObject::parent()));
+  menu->setAttribute(Qt::WA_DeleteOnClose);
+  const auto offer = [this, menu](const QString &text, PhTimelineTrackKind kind,
+                                  const QString &name) {
+    menu->addAction(text, this, [this, kind, name] { addTrack(kind, name); });
+  };
+  using enum PhTimelineTrackKind;
+  offer(tr("Animation"), Animation, "Animation");
+  offer(tr("Audio"), Audio, "Audio");
+  offer(tr("Media"), Media, "Media");
+  offer(tr("Activation"), Activation, "Activation");
+  offer(tr("Marker"), Marker, "Marker");
+  offer(tr("Music"), Music, "Music");
+  offer(tr("Timeline"), Timeline, "Timelines");
+  offer(tr("Scene"), Scene, "Scenes");
   menu->popup(QCursor::pos());
 }
 

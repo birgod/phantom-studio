@@ -14,6 +14,7 @@
 
 class PhObject;
 class PhTimeline;
+enum class PhTimelineTrackKind;
 class PhScene;
 class PhSceneRuntime;
 class PhCommandServer;
@@ -30,8 +31,9 @@ class QMenu;
 //
 // The snapshot also carries what a clip can point at: the scene's audio
 // players, media players and nodes (`candidates`, keyed "audio" / "media" /
-// "nodes"), each {id, name, duration}, so a clip is placed by dropping or
-// picking one of them rather than by typing an object id; and what an
+// "nodes") and the other scenes that are open ("scenes"), each {id, name,
+// duration}, so a clip is placed by dropping or picking one of them rather than
+// by typing an object id; and what an
 // Animation track can animate ("objects": nodes and their components).
 //
 // An Animation track is one object's animation, as a layer is in After
@@ -123,7 +125,7 @@ public:
   Q_INVOKABLE void follow();
 
   // Authoring (undoable). Track/clip indices are into the published snapshot.
-  Q_INVOKABLE void addTrack(int kind, const QString &name);
+  void addTrack(PhTimelineTrackKind kind, const QString &name);
   Q_INVOKABLE void setTrackMuted(int track, bool muted);
   // Whether a timeline that records does so on this (Animation) track.
   Q_INVOKABLE void setTrackRecord(int track, bool record);
@@ -138,6 +140,9 @@ public:
                            const QString &reference);
   // How fast it plays the timeline it names.
   Q_INVOKABLE void setClipSpeed(int track, int clip, double speed);
+  // The seconds the sound of the scene it plays comes in and goes out over.
+  Q_INVOKABLE void setClipFades(int track, int clip, double fadeIn,
+                                double fadeOut);
   // Selects the node of the timeline the clip plays.
   Q_INVOKABLE void openTimelineOf(int track, int clip);
   // `action` is a PhTimelineMarkerAction.
@@ -183,6 +188,7 @@ public:
   Q_INVOKABLE void showClipMenu(int track, int clip);
   Q_INVOKABLE void showLaneMenu(int track, double time);
   Q_INVOKABLE void showTrackMenu(int track);
+  Q_INVOKABLE void showAddTrackMenu();
   Q_INVOKABLE void showPropertyMenu(int track, const QString &path);
   Q_INVOKABLE void showKeyMenu(int track, int clip, const QString &path,
                                double time);

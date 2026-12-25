@@ -313,7 +313,10 @@ private:
   // the runtime thread (threaded) or applied inline (non-threaded).
   enum class Control { Start, Stop, Pause, Resume };
   bool postControl(Control control);
-  void applyControl(Control control);
+  // `late`: how long ago the scene should have started.
+  void applyControl(Control control, double late = 0.0);
+  // What the scene's player was told (PhScenePlayer), done now; how late.
+  double takePlayerStep();
 
   void loopThread(std::stop_token stopToken);
   struct QueuedTask;

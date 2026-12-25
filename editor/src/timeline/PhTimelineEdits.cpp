@@ -281,6 +281,26 @@ bool setClipSpeed(PhTimeline &timeline, int track, int clip, double speed) {
   return true;
 }
 
+bool setClipFades(PhTimeline &timeline, int track, int clip, double fadeIn,
+                  double fadeOut) {
+  auto tracks = timeline.tracks();
+  if (!validTrack(tracks, track))
+    return false;
+  auto &clips = tracks[static_cast<size_t>(track)].clips;
+  if (clip < 0 || clip >= static_cast<int>(clips.size()))
+    return false;
+  PhTimelineClip &edited = clips[static_cast<size_t>(clip)];
+  const double length = edited.footprint();
+  fadeIn = std::clamp(fadeIn, 0.0, length);
+  fadeOut = std::clamp(fadeOut, 0.0, length);
+  if (edited.fadeIn == fadeIn && edited.fadeOut == fadeOut)
+    return false;
+  edited.fadeIn = fadeIn;
+  edited.fadeOut = fadeOut;
+  timeline.setTracks(std::move(tracks));
+  return true;
+}
+
 bool setTrackRecord(PhTimeline &timeline, int track, bool record) {
   auto tracks = timeline.tracks();
   if (!validTrack(tracks, track))

@@ -374,6 +374,15 @@ TEST(PhTimelineEdits, AClipIsPlayedFasterAndTakesUpAsMuch) {
   EXPECT_FALSE(PhTimelineEdits::setClipSpeed(timeline, 0, 1, 2.0));
 }
 
+TEST(PhTimelineEdits, AFadeIsNoLongerThanItsClip) {
+  PhTimeline timeline = audioTimeline({clipAt(1.0, 4.0, "a")});
+  EXPECT_TRUE(PhTimelineEdits::setClipFades(timeline, 0, 0, 0.5, 9.0));
+  EXPECT_EQ(clipOf(timeline, 0, 0).fadeIn, 0.5);
+  EXPECT_EQ(clipOf(timeline, 0, 0).fadeOut, 4.0);
+  EXPECT_FALSE(PhTimelineEdits::setClipFades(timeline, 0, 0, 0.5, 4.0));
+  EXPECT_FALSE(PhTimelineEdits::setClipFades(timeline, 0, 1, 1.0, 1.0));
+}
+
 TEST(PhTimelineEdits, AClipsFrontIsTrimmedAndWhatItPlaysStaysThere) {
   PhTimeline timeline = audioTimeline({clipAt(1.0, 4.0, "a")});
   EXPECT_TRUE(PhTimelineEdits::trimClip(timeline, 0, 0, 2.0));

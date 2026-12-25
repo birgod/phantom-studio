@@ -195,7 +195,16 @@ PH_REGISTRATION {
             "Of a marker: what the timeline does as it plays up to it. Not "
             "where it is started on it, nor while it follows a timecode.")
       .property("jumpTo", &PhTimelineClip::jumpTo)
-      .meta(PhMeta::Description, "The name of the marker a Jump goes on from.");
+      .meta(PhMeta::Description, "The name of the marker a Jump goes on from.")
+      .property("fadeIn", &PhTimelineClip::fadeIn)
+      .meta(PhMeta::Description,
+            "Of a scene: the seconds all it plays comes in over, from the "
+            "beginning of the clip. Two that cross are as loud together as "
+            "each alone.")
+      .property("fadeOut", &PhTimelineClip::fadeOut)
+      .meta(PhMeta::Description,
+            "Of a scene: the seconds all it plays goes out over, up to the end "
+            "of the clip.");
 }
 
 PH_REGISTRATION {
@@ -210,6 +219,7 @@ PH_REGISTRATION {
       .value("Marker", PhTimelineTrackKind::Marker)
       .value("Music", PhTimelineTrackKind::Music)
       .value("Timeline", PhTimelineTrackKind::Timeline)
+      .value("Scene", PhTimelineTrackKind::Scene)
       .endEnum()
       .property("kind", &PhTimelineTrack::kind)
       .property("name", &PhTimelineTrack::name)

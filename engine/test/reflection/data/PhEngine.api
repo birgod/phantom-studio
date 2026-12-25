@@ -68,6 +68,8 @@ type Animation.TimelineClip
   property action: TimelineMarkerAction
   property animation: AnimationClip
   property duration: double
+  property fadeIn: double
+  property fadeOut: double
   property from: double
   property jumpTo: string
   property reference: string
@@ -6934,6 +6936,7 @@ type SceneComposite.CameraSourceLayerComponent : LayerComponent
   method sourceCameraOptions() -> string
   property fitMode: CameraSourceFitMode
   property resolutionMode: CameraSourceResolutionMode
+  property showBackground: bool
   property sourceCamera: string
 type SceneComposite.CanvasEffectLayerComponent : LayerShaderComponent
   constructor()
@@ -8100,7 +8103,7 @@ enum RobotMode: Drive=0 Follow=1
 enum RobotSupervisorMode: Damp=0 Active=1 Hold=2
 enum SamplePlay: WhileHeld=0 ToTheEnd=1 Loop=2 LoopWhileHeld=3
 enum SceneColorMode: SDR=0 HDR=1
-enum SceneDependencyKind: CameraFeed=0 RenderTexture=1
+enum SceneDependencyKind: CameraFeed=0 RenderTexture=1 Timeline=2
 enum SceneState: Stopped=0 Running=1 Paused=2
 enum SceneSyncPolicy: Wait=0 Latest=1
 enum SceneType: Scene3D=0 Scene2D=1 SceneComposite=2 SceneGraph=3 Custom=4
@@ -8163,7 +8166,7 @@ enum TextureWrap: Repeat=0 ClampToEdge=1 MirroredRepeat=2
 enum TimecodeGeneratorSource: Internal=0 TimeOfDay=1 Transport=2 Timecode=3
 enum TimecodeRate: Fps_2398=0 Fps_24=1 Fps_25=2 Fps_2997_Drop=3 Fps_2997=4 Fps_30=5
 enum TimelineMarkerAction: None=0 Pause=1 Jump=2
-enum TimelineTrackKind: Animation=0 Audio=1 Media=2 Activation=3 Marker=4 Music=5 Timeline=6
+enum TimelineTrackKind: Animation=0 Audio=1 Media=2 Activation=3 Marker=4 Music=5 Timeline=6 Scene=7
 enum ToneMapping: None=0 Reinhard=1 ACES=2
 enum TrackingMapView: Top=0 Around=1
 enum Transition: Cut=0 Crossfade=1 Dissolve=2 Wipe=3 Slide=4 Push=5 Iris=6 Dip=7 Pattern=8 Tiles=9 Zoom=10 Spin=11 Shrink=12 Hue=13

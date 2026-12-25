@@ -135,7 +135,7 @@ void PhTimelineLayerComponent::onStart() {
   if (!_player.chasing() && PhTimelinePlayer::isConducted(scene(), _player))
     _player.rest();
   else if (_autoPlay && !_player.chasing())
-    _player.play();
+    _player.playWithScene();
 }
 
 void PhTimelineLayerComponent::onStop() {

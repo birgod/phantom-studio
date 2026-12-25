@@ -40,13 +40,15 @@ Rectangle {
     readonly property real snapPx: 8
     readonly property string outlinerDragKey: "application/x-phantom-outliner-node"
 
-    // Clip colour by track kind (Animation/Audio/Media/Activation/Marker/Music).
+    // Clip colour by track kind (Animation/Audio/Media/Activation/Marker/Music/
+    // Timeline/Scene).
     readonly property var kindColors: theme.color.timeline.kinds
     // Curve colour by channel index (x/r, y/g, z/b, w/a).
     readonly property var channelColors: theme.color.timeline.channels
     readonly property int kindAnimation: 0
     readonly property int kindMarker: 4
     readonly property int kindTimeline: 6
+    readonly property int kindScene: 7
 
     property var trackData: []
     property var candidates: ({})
@@ -191,6 +193,7 @@ Rectangle {
         if (kind === 2) return candidates.media || [];
         if (kind === 3) return candidates.nodes || [];
         if (kind === kindTimeline) return candidates.timelines || [];
+        if (kind === kindScene) return candidates.scenes || [];
         return [];
     }
     // What a lane of `kind` takes from a drop: a clip's player, or for an
@@ -586,17 +589,7 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             text: "+ Track"
             enabled: root.arrangeable
-            onClicked: addMenu.open()
-            PhMenu {
-                id: addMenu
-                PhMenuItem { text: "Animation"; onTriggered: timelineModel.addTrack(0, "Animation") }
-                PhMenuItem { text: "Audio";      onTriggered: timelineModel.addTrack(1, "Audio") }
-                PhMenuItem { text: "Media";      onTriggered: timelineModel.addTrack(2, "Media") }
-                PhMenuItem { text: "Activation"; onTriggered: timelineModel.addTrack(3, "Activation") }
-                PhMenuItem { text: "Marker";     onTriggered: timelineModel.addTrack(4, "Marker") }
-                PhMenuItem { text: "Music";      onTriggered: timelineModel.addTrack(5, "Music") }
-                PhMenuItem { text: "Timeline";   onTriggered: timelineModel.addTrack(6, "Timelines") }
-            }
+            onClicked: timelineModel.showAddTrackMenu()
         }
         PhButton {
             anchors.verticalCenter: parent.verticalCenter
@@ -2149,6 +2142,37 @@ Rectangle {
                 onCommit: function (v) { timelineModel.setClipSpeed(root.selTrack, root.selClip, v); }
                 onFinished: root.forceActiveFocus()
             }
+            // How the sound of a scene comes in and goes out.
+            PhLabel { anchors.verticalCenter: parent.verticalCenter
+                      visible: clipFadeIn.visible
+                      color: theme.color.timeline.label; text: "Fade In" }
+            TimeField {
+                id: clipFadeIn
+                objectName: "clipFadeIn"
+                anchors.verticalCenter: parent.verticalCenter
+                visible: inspector.kind === root.kindScene
+                value: inspector.clipData.fadeIn ?? 0
+                onCommit: function (v) {
+                    timelineModel.setClipFades(root.selTrack, root.selClip, v,
+                                               inspector.clipData.fadeOut);
+                }
+                onFinished: root.forceActiveFocus()
+            }
+            PhLabel { anchors.verticalCenter: parent.verticalCenter
+                      visible: clipFadeOut.visible
+                      color: theme.color.timeline.label; text: "Fade Out" }
+            TimeField {
+                id: clipFadeOut
+                objectName: "clipFadeOut"
+                anchors.verticalCenter: parent.verticalCenter
+                visible: inspector.kind === root.kindScene
+                value: inspector.clipData.fadeOut ?? 0
+                onCommit: function (v) {
+                    timelineModel.setClipFades(root.selTrack, root.selClip,
+                                               inspector.clipData.fadeIn, v);
+                }
+                onFinished: root.forceActiveFocus()
+            }
             PhButton {
                 objectName: "openTimeline"
                 anchors.verticalCenter: parent.verticalCenter
@@ -2229,6 +2253,7 @@ Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
                 // These bars are long enough: the clip's menu has this too.
                 visible: inspector.kind !== root.kindMarker && inspector.kind !== root.kindTimeline
+                         && inspector.kind !== root.kindScene
                 text: "Close Gap"
                 toolTip: "Move it to where the clip before it ends"
                 onClicked: timelineModel.packClip(root.selTrack, root.selClip)

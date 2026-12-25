@@ -302,6 +302,26 @@ TEST_F(PhCameraSourceRender, WhereTheCameraSeesNothingTheLayerIsClear) {
       << "the empty part of the picture is not transparent";
 }
 
+TEST_F(PhCameraSourceRender, TheBackgroundIsPartOfThePictureWhenAskedFor) {
+  editStudio([&] { _studio->setClearColor(PhColor(0.0f, 0.0f, 1.0f, 1.0f)); });
+  point(_layer);
+  frames(4);
+  auto picture = pictureOf(_layer);
+  if (!picture)
+    GTEST_SKIP() << "offscreen render unavailable";
+  const auto bottom = [&] {
+    return picture->getPixel(picture->width() / 2, picture->height() * 3 / 4);
+  };
+  EXPECT_LT(bottom().a, 0.1f);
+  _layer->setShowBackground(true);
+  frames(4);
+  picture = pictureOf(_layer);
+  ASSERT_NE(picture, nullptr);
+  EXPECT_GT(bottom().a, 0.9f);
+  EXPECT_GT(bottom().b, 0.5f);
+  EXPECT_LT(bottom().r, 0.1f);
+}
+
 // ⚠️ The picture's edges are anti-aliased against nothing, and what they blend
 // with is how much of the pixel the ball covers, never its colour: a layer
 // is composited with straight alpha, so an edge darkened towards the

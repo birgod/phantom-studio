@@ -1057,3 +1057,12 @@ set_target_properties(PhShowVariablesTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 ph_gtest_discover_tests(PhShowVariablesTest)
+
+add_executable(PhScenePlayerTest ${CMAKE_CURRENT_SOURCE_DIR}/PhScenePlayerTest.cpp)
+target_link_libraries(PhScenePlayerTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+set_target_properties(PhScenePlayerTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+ph_gtest_discover_tests(PhScenePlayerTest)

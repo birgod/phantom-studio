@@ -407,7 +407,13 @@ QString PhEditor::objectChoiceForDrop(const QString &dragged,
       return {};
     const QString id = QString::fromStdString(
         PhSubAsset::makeId(asset->id, item.fragment.toStdString()));
-    return choices.contains(id) ? id : QString();
+    if (choices.contains(id))
+      return id;
+    // A scene's, for the scene that is open from it.
+    const QString sceneId = QString::fromStdString(
+        PhEditor::engine().getSubsystem<PhSceneServer>().getSceneId(
+            item.path.toStdString()));
+    return choices.contains(sceneId) ? sceneId : QString();
   }
   if (item.isValid() && item.kind == PhDragItem::Kind::Object)
     objectId = item.objectId;

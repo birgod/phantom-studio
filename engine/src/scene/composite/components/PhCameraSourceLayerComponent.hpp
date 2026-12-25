@@ -80,6 +80,11 @@ public:
   void setResolutionMode(ResolutionMode mode);
   ResolutionMode resolutionMode() const;
 
+  // Whether what is behind everything in the camera's scene is part of the
+  // picture, rather than left clear for the layers beneath.
+  void setShowBackground(bool show);
+  bool showBackground() const;
+
   // The size the picture is asked for at, per the two modes: of the frame's
   // shape, or of the layer's for Fill.
   int pictureWidth() const;

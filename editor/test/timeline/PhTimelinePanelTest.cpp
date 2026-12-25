@@ -233,7 +233,7 @@ TEST_F(PhTimelinePanelTest, ATrackIsMarkedAndThenRecordedOn) {
   ASSERT_NE(record, nullptr);
   EXPECT_GT(record->height(), 10.0);
   EXPECT_FALSE(record->isEnabled()) << "nothing to record on";
-  model.addTrack(0, "Moves");
+  model.addTrack(PhTimelineTrackKind::Animation, "Moves");
   settle();
   QQuickItem *mark = box("trackRecord1");
   ASSERT_NE(mark, nullptr);
@@ -278,7 +278,7 @@ TEST_F(PhTimelinePanelTest, WhatStartsAndStopsItElsewhereIsShown) {
 TEST_F(PhTimelinePanelTest, AClipThatPlaysATimelineHasItsSpeedAndAWayIn) {
   auto *part = static_cast<PhTimelineComponent3d *>(
       scene->createNode("Part")->createComponent("TimelineComponent3d"));
-  model.addTrack(static_cast<int>(PhTimelineTrackKind::Timeline), "Scenes");
+  model.addTrack(PhTimelineTrackKind::Timeline, "Scenes");
   model.addClip(1, 1.0, 4.0, QString::fromStdString(part->id()));
   settle();
   select(0);
@@ -361,7 +361,7 @@ TEST_F(PhTimelinePanelTest, ItIsRuledInBarsAndBeatsOfATempo) {
 TEST_F(PhTimelinePanelTest, AClipIsTrimmedByItsFrontEdge) {
   auto *part = static_cast<PhTimelineComponent3d *>(
       scene->createNode("Part")->createComponent("TimelineComponent3d"));
-  model.addTrack(static_cast<int>(PhTimelineTrackKind::Timeline), "Scenes");
+  model.addTrack(PhTimelineTrackKind::Timeline, "Scenes");
   model.addClip(1, 1.0, 4.0, QString::fromStdString(part->id()));
   settle();
   panel->setProperty("pxPerSec", 100.0);

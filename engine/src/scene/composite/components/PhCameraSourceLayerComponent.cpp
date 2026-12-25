@@ -83,9 +83,11 @@ PhVector2f cameraResolution(const std::string &id) {
 }
 
 bool feedMatches(const PhCameraFeed *feed, const std::string &sceneId,
-                 const std::string &cameraId, int width, int height) {
-  return feed && feed->sceneId() == sceneId && feed->cameraId() == cameraId &&
-         feed->width() == width && feed->height() == height;
+                 const std::string &cameraId, int width, int height,
+                 const PhCameraFeedPicture &picture) {
+  return feed && feed->picture() == picture && feed->sceneId() == sceneId &&
+         feed->cameraId() == cameraId && feed->width() == width &&
+         feed->height() == height;
 }
 
 } // namespace
@@ -94,6 +96,7 @@ struct PhCameraSourceLayerComponent::Impl {
   std::string sourceCamera;
   FitMode fitMode = FitMode::Fill;
   ResolutionMode resolutionMode = ResolutionMode::Camera;
+  bool showBackground = false;
   // What is shown, and -- while the layer changes size or camera -- the feed
   // that replaces it once it has a picture, so the layer never shows nothing
   // in between.
@@ -150,6 +153,17 @@ void PhCameraSourceLayerComponent::setResolutionMode(ResolutionMode mode) {
 PhCameraSourceLayerComponent::ResolutionMode
 PhCameraSourceLayerComponent::resolutionMode() const {
   return _impl->resolutionMode;
+}
+
+void PhCameraSourceLayerComponent::setShowBackground(bool show) {
+  if (_impl->showBackground == show)
+    return;
+  _impl->showBackground = show;
+  notifyPropertyChanged("showBackground");
+}
+
+bool PhCameraSourceLayerComponent::showBackground() const {
+  return _impl->showBackground;
 }
 
 int PhCameraSourceLayerComponent::pictureWidth() const {
@@ -219,14 +233,18 @@ void PhCameraSourceLayerComponent::onUpdateContent() {
 
   const int width = pictureWidth();
   const int height = pictureHeight();
-  if (feedMatches(_impl->feed.get(), sceneId, cameraId, width, height)) {
+  const PhCameraFeedPicture picture{.background = _impl->showBackground};
+  if (feedMatches(_impl->feed.get(), sceneId, cameraId, width, height,
+                  picture)) {
     _impl->pending.reset();
     return;
   }
   // Ask for the new picture and keep showing the old one until it arrives:
   // a resize drag would otherwise blink with every step.
-  if (!feedMatches(_impl->pending.get(), sceneId, cameraId, width, height))
-    _impl->pending = PhCameraFeed::acquire(sceneId, cameraId, width, height);
+  if (!feedMatches(_impl->pending.get(), sceneId, cameraId, width, height,
+                   picture))
+    _impl->pending =
+        PhCameraFeed::acquire(sceneId, cameraId, width, height, picture);
   if (_impl->pending && (_impl->pending->hasFrame() || !_impl->feed)) {
     _impl->feed = std::move(_impl->pending);
     _impl->pending.reset();
@@ -269,5 +287,12 @@ PH_REGISTRATION {
       .value("Layer", PhCameraSourceLayerComponent::ResolutionMode::Layer)
       .endEnum()
       .property("resolutionMode", &PhCameraSourceLayerComponent::resolutionMode,
-                &PhCameraSourceLayerComponent::setResolutionMode);
+                &PhCameraSourceLayerComponent::setResolutionMode)
+      .property("showBackground", &PhCameraSourceLayerComponent::showBackground,
+                &PhCameraSourceLayerComponent::setShowBackground)
+      .meta(PhMeta::Description,
+            "Fills in the background colour of the camera's scene, where the "
+            "layers beneath show through otherwise. Light that is only added, "
+            "such as glowing particles, is as bright as in the scene only over "
+            "a background.");
 }

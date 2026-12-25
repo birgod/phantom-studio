@@ -56,6 +56,9 @@ bool deleteTrack(PhTimeline &timeline, int track);
 bool moveTrack(PhTimeline &timeline, int track, int to);
 // How fast a clip plays what it names; what it takes up stays as it is.
 bool setClipSpeed(PhTimeline &timeline, int track, int clip, double speed);
+// Of a scene, in seconds: neither is longer than the clip has room for.
+bool setClipFades(PhTimeline &timeline, int track, int clip, double fadeIn,
+                  double fadeOut);
 // Whether an Animation track is recorded on.
 bool setTrackRecord(PhTimeline &timeline, int track, bool record);
 // The object an Animation track animates.

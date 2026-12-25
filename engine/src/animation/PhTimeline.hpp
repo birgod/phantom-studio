@@ -18,7 +18,8 @@ enum class PhTimelineTrackKind {
   Activation, // clips toggle an object active over a range
   Marker,     // point signals
   Music,    // clips play the musical clock (PhMusicalClock) from its beginning
-  Timeline, // clips play another timeline, as a part of this one
+  Timeline, // clips play another timeline of the scene, as a part of this one
+  Scene,    // clips play another scene, from its beginning (PhScenePlayer)
 };
 
 // What the timeline does as it plays up to a marker, besides saying so.
@@ -38,13 +39,16 @@ struct PH_API PhTimelineClip {
   double from = 0.0;
   PhAnimationClip animation; // Animation kind: the embedded clip
   // Per-kind string reference: Audio/Media = resource id, Activation = target
-  // object id, Marker = marker name, Timeline = the object that plays it. Empty
-  // for pure Animation clips.
+  // object id, Marker = marker name, Timeline = the object that plays it, Scene
+  // = the scene's id. Empty for pure Animation clips.
   std::string reference;
   // Marker kind. One with a duration is a range, which the playhead is in or
   // is not; what it does it does where it begins.
   PhTimelineMarkerAction action = PhTimelineMarkerAction::None;
   std::string jumpTo; // the name of another marker
+  // Scene kind: seconds its sound comes in over, and goes out.
+  double fadeIn = 0.0;
+  double fadeOut = 0.0;
 
   // Footprint on the timeline in seconds.
   double footprint() const;

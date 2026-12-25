@@ -13,14 +13,18 @@
 #include <vector>
 
 class PhDisplayClock;
+class PhScenePlayer;
 
-// How one scene uses another's pictures.
+// How one scene uses another.
 enum class PhSceneDependencyKind {
   // A layer showing a camera of the other scene
   // (PhCameraSourceLayerComponent).
   CameraFeed,
   // A render texture the other scene draws into and this one shows.
   RenderTexture,
+  // A timeline here plays the other scene (PhTimelineTrackKind::Scene). It
+  // draws nothing with it by that.
+  Timeline,
 };
 
 // What the downstream scene does about it each step.
@@ -69,11 +73,18 @@ public:
     bool waitForSources = true; // PhScene::waitForSources
     bool followDisplay = true;  // PhScene::followDisplay
     std::shared_ptr<const PhSceneObjectDirectory> directory;
+    std::shared_ptr<PhScenePlayer> player; // null for one that is never played
+    std::vector<std::string> plays;        // the scenes its timelines play
+    double duration = 0.0; // of its longest timeline, in seconds; 0 for none
   };
 
   // Posted by each scene's runtime, on its own thread.
   static void publishScene(SceneEntry entry);
   static void forgetScene(const std::string &sceneId);
+  // What plays the scene for a timeline in another; null when it is not open.
+  static std::shared_ptr<PhScenePlayer> playerOf(const std::string &sceneId);
+  // Whether a timeline of `sceneId` plays `other`, through others or not.
+  static bool plays(const std::string &sceneId, const std::string &other);
   // One of the scene's steps is done as far as other scenes go: everything
   // they can take from it -- its render textures, its cameras' feeds -- has
   // been submitted. The editor's views of it may still be drawing. What a

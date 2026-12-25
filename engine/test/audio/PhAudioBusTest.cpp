@@ -2,8 +2,10 @@
 
 #include "audio/device/PhAudioServer.hpp"
 #include "audio/device/PhAudioSource.hpp"
+#include "audio/device/PhAudioStem.hpp"
 
 #include <cmath>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -359,4 +361,52 @@ TEST_F(PhAudioBusTest, TheLayoutVersionMovesWithNamesAndWidthsOnly) {
   const uint64_t widened = server.mixLayoutVersion();
   server.setBusLayout({});
   EXPECT_NE(server.mixLayoutVersion(), widened);
+}
+
+TEST_F(PhAudioBusTest, AStemFadesOnTheMixClock) {
+  const auto stem = std::make_shared<PhAudioStem>();
+  ConstantSource member(0.5f), other(0.25f);
+  server.bus("aside");
+  {
+    const PhAudioStem::Joining joining(stem);
+    server.addSource(&member);
+  }
+  server.addSource(&other);
+  const double block = double(kFrames) / server.sampleRate();
+  stem->setFade({.begin = 0.0, .fadeIn = 2.0 * block, .end = 4.0 * block});
+
+  EXPECT_NEAR(render()[0], 0.25f, 1e-6f);
+  EXPECT_NEAR(render()[0], 0.25f + 0.5f * std::sqrt(0.5f), 1e-4f);
+  // Another bus is no other stem.
+  server.addSource(&member, "aside");
+  EXPECT_FLOAT_EQ(render()[kFrames], 0.75f);
+  render();
+  EXPECT_FLOAT_EQ(render()[0], 0.25f);
+  EXPECT_EQ(member.reads(), 5) << "faded out, it goes on";
+
+  server.removeSource(&member);
+  server.removeSource(&other);
+}
+
+TEST_F(PhAudioBusTest, AStemThatIsHeldStandsStill) {
+  const auto stem = std::make_shared<PhAudioStem>();
+  ConstantSource member(0.5f);
+  {
+    const PhAudioStem::Joining joining(stem);
+    server.addSource(&member);
+  }
+  EXPECT_FLOAT_EQ(render()[0], 0.5f);
+  stem->setHeld(true);
+  // Out over a block, without a step.
+  const auto out = render();
+  EXPECT_FLOAT_EQ(out[0], 0.5f);
+  EXPECT_LT(out[2 * (kFrames - 1)], 0.02f);
+  const int reads = member.reads();
+  EXPECT_FLOAT_EQ(render()[0], 0.0f);
+  EXPECT_EQ(member.reads(), reads);
+  stem->setHeld(false);
+  EXPECT_FLOAT_EQ(render()[0], 0.0f);
+  EXPECT_FLOAT_EQ(render()[0], 0.5f);
+
+  server.removeSource(&member);
 }

@@ -1,6 +1,9 @@
 #include "scene/PhSceneRuntime.hpp"
 
 #include "PhEngine.hpp"
+#include "animation/PhTimelinePlayer.hpp"
+#include "audio/device/PhAudioServer.hpp"
+#include "audio/device/PhAudioStem.hpp"
 #include "command/PhCommandServer.hpp"
 #include "command/property/PhPropertyEditSession.hpp"
 #include "core/PhHostClock.hpp"
@@ -41,7 +44,9 @@
 #include "scene/PhPointerRouting.hpp"
 #include "scene/PhScene.hpp"
 #include "scene/PhSceneBoard.hpp"
+#include "scene/PhSceneHold.hpp"
 #include "scene/PhSceneObjectDirectory.hpp"
+#include "scene/PhScenePlayer.hpp"
 #include "scene/PhSceneServer.hpp"
 #include "scene/PhShowPlaying.hpp"
 #include "scene/composite/PhLayer.hpp"
@@ -335,6 +340,9 @@ struct PhSceneRuntime::Impl {
   // processes editor work.
   std::shared_ptr<PhScene> scene;
   PhShowPlaying show; // with the other machines of it
+  PhSceneHold hold;
+  // Shared, for a timeline that plays the scene may outlive it.
+  std::shared_ptr<PhScenePlayer> player = std::make_shared<PhScenePlayer>();
   PhEventQueue eventQueue;
   std::mutex taskMutex;
   std::vector<QueuedTask> pendingTasks;
@@ -1025,19 +1033,30 @@ void PhSceneRuntime::stepOnce() {
   runTaskSync([this, fixedDt](PhScene &) { tickSimulation(fixedDt, false); });
 }
 
-void PhSceneRuntime::applyControl(Control control) {
+namespace {
+double mixNow() {
+  const auto *audio = PhEngine::instance().findSubsystem<PhAudioServer>();
+  return audio ? audio->mixTime() : 0.0;
+}
+} // namespace
+
+void PhSceneRuntime::applyControl(Control control, double late) {
   switch (control) {
   case Control::Start:
     // Only a cold start defines the baseline; resuming from pause keeps it.
     if (_impl->scene->sceneState() == PhScene::SceneState::Stopped) {
       capturePlayBaseline();
-      const PhShowClock::HeadStart ahead(_impl->show.begin(*_impl->scene));
+      const PhShowClock::HeadStart ahead(
+          std::max(_impl->show.begin(*_impl->scene), late));
       _impl->scene->start();
+      _impl->player->started(false);
     }
     break;
   case Control::Stop:
     if (_impl->scene->sceneState() != PhScene::SceneState::Stopped)
       _impl->scene->stop();
+    _impl->player->stopped(mixNow());
+    _impl->hold.forget();
     restorePlayBaseline();
     // What prefabs show is in no baseline, and is made anew from their files.
     PhPrefabUse::refreshAll(*_impl->scene);
@@ -1055,6 +1074,37 @@ void PhSceneRuntime::applyControl(Control control) {
     _impl->scene->resume();
     break;
   }
+}
+
+double PhSceneRuntime::takePlayerStep() {
+  using Action = PhScenePlayer::Action;
+  const double now = mixNow();
+  const auto [action, late] =
+      _impl->player->take(_impl->scene->sceneState(), now);
+  switch (action) {
+  case Action::None:
+    return 0.0;
+  case Action::Restart:
+    applyControl(Control::Stop);
+    [[fallthrough]];
+  case Action::Start:
+    applyControl(Control::Start, late);
+    if (_impl->scene->sceneState() == PhScene::SceneState::Running)
+      _impl->player->started(true, now - late);
+    break;
+  case Action::Stop:
+    applyControl(Control::Stop);
+    break;
+  case Action::Pause:
+    applyControl(Control::Pause);
+    break;
+  case Action::Resume:
+    applyControl(Control::Resume);
+    break;
+  }
+  refreshLifecycleSnapshot();
+  publishObjectDirectory();
+  return late;
 }
 
 void PhSceneRuntime::start() { postControl(Control::Start); }
@@ -1361,6 +1411,7 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
   // by definition -- which is the only thread allowed to ask the scene.
   RunningCommandHost commandHost(_impl->commandHost, _impl->commandDispatch);
   const Stepping stepping(this);
+  const PhAudioStem::Joining sound(_impl->player->sound());
   // When this step began: what the room left for its views is counted from.
   const int64_t stepStartNs = PhHostClock::now();
   _impl->stepWaitedNs = 0;
@@ -1394,6 +1445,12 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
   const bool eventsRan = !events.empty();
   for (const auto &event : events)
     _impl->scene->onSceneEvent(event);
+
+  // Before anything asks whether the scene runs: one that is due starts in this
+  // very step, which is as much longer as it is late.
+  if (advanceSimulation)
+    frameTime += takePlayerStep();
+  _impl->hold.follow(*_impl->scene, *_impl->player->sound(), mixNow());
 
   const bool running =
       _impl->scene->sceneState() == PhScene::SceneState::Running;
@@ -1525,7 +1582,9 @@ void PhSceneRuntime::stepRuntime(double frameTime, bool advanceSimulation) {
     PhStepProfile::enter(PhStepPart::Gpu);
     std::lock_guard gpuLock(gpuRenderMutex());
     PhStepProfile::enter(PhStepPart::Content);
-    _impl->scene->advanceContent(PhShowClock::contentSeconds(showNs));
+    _impl->scene->advanceContent(
+        _impl->player->contentTime(PhShowClock::contentSeconds(showNs),
+                                   frameTime, _impl->scene->sceneState()));
   }
   // Where a pointer on what this step draws goes: as it now stands.
   _impl->scene->publishPointerRoutes();
@@ -2297,6 +2356,7 @@ bool PhSceneRuntime::runTaskSync(Task task, Publish publish) {
     {
       RunningCommandHost commandHost(_impl->commandHost,
                                      _impl->commandDispatch);
+      const PhAudioStem::Joining sound(_impl->player->sound());
       work(*_impl->scene);
     }
     _impl->ranSinceStep.store(true);
@@ -2656,7 +2716,9 @@ void PhSceneRuntime::publishObjectDirectory() {
   PhSceneBoard::publishScene(
       {_impl->scene->id(), _impl->scene->name(), _impl->scene->sceneType(),
        _impl->scene->resolvedFps(), _impl->scene->waitForSources(),
-       _impl->scene->followDisplay(), directory});
+       _impl->scene->followDisplay(), directory, _impl->player,
+       PhTimelinePlayer::scenesPlayedIn(*_impl->scene),
+       PhTimelinePlayer::longestIn(*_impl->scene)});
 
   std::lock_guard lock(_impl->objectDirectoryMutex);
   _impl->latestObjectDirectory = std::move(directory);

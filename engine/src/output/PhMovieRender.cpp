@@ -1,6 +1,7 @@
 #include "output/PhMovieRender.hpp"
 
 #include "PhEngine.hpp"
+#include "animation/PhTimelinePlayer.hpp"
 #include "audio/device/PhAudioServer.hpp"
 #include "codec/PhCodecs.hpp"
 #include "core/PhLog.hpp"
@@ -26,6 +27,7 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <iterator>
 #include <memory>
 #include <numeric>
 #include <system_error>
@@ -325,8 +327,14 @@ PhDiagnostic phRenderMovie(
   if (const std::string why = reader.open(*device, format); !why.empty())
     return failed(why);
 
+  // A scene that a timeline plays is started by that.
+  std::vector<std::string> played;
   for (const auto &runtime : runtimes)
-    runtime->start();
+    std::ranges::move(PhTimelinePlayer::scenesPlayedIn(*runtime->scene()),
+                      std::back_inserter(played));
+  for (const auto &runtime : runtimes)
+    if (std::ranges::find(played, runtime->scene()->id()) == played.end())
+      runtime->start();
 
   std::unique_ptr<PhMovieWriter> writer;
   std::vector<float> sound;

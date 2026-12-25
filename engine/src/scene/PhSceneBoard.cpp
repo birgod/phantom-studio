@@ -168,6 +168,13 @@ inferDependencies(const std::vector<PhSceneBoard::SceneEntry> &scenes) {
     }
   }
 
+  for (const auto &scene : scenes)
+    for (const std::string &played : scene.plays)
+      for (const auto &other : scenes)
+        if (other.id == played && other.id != scene.id)
+          addEdge({other.id, scene.id, PhSceneDependencyKind::Timeline,
+                   other.id, other.name});
+
   // Whether anything leads from `from` back to `to`: such an edge closes a
   // loop, and two scenes each waiting for the other would only time out.
   const auto reaches = [&](const std::string &from, const std::string &to) {
@@ -181,7 +188,8 @@ inferDependencies(const std::vector<PhSceneBoard::SceneEntry> &scenes) {
       if (!seen.insert(current).second)
         continue;
       for (const auto &edge : edges)
-        if (edge.upstreamSceneId == current)
+        if (edge.upstreamSceneId == current &&
+            edge.kind != PhSceneDependencyKind::Timeline)
           pending.push_back(edge.downstreamSceneId);
     }
     return false;
@@ -193,11 +201,15 @@ inferDependencies(const std::vector<PhSceneBoard::SceneEntry> &scenes) {
     return static_cast<const PhSceneBoard::SceneEntry *>(nullptr);
   };
   for (auto &edge : edges)
-    edge.inLoop = reaches(edge.downstreamSceneId, edge.upstreamSceneId);
+    edge.inLoop = edge.kind != PhSceneDependencyKind::Timeline &&
+                  reaches(edge.downstreamSceneId, edge.upstreamSceneId);
   for (auto &edge : edges) {
     const auto *up = entryOf(edge.upstreamSceneId);
     const auto *down = entryOf(edge.downstreamSceneId);
-    if (down && !down->waitForSources) {
+    if (edge.kind == PhSceneDependencyKind::Timeline) {
+      edge.policy = PhSceneSyncPolicy::Latest;
+      edge.latestReason = "the scene is played, not shown, by this";
+    } else if (down && !down->waitForSources) {
       edge.policy = PhSceneSyncPolicy::Latest;
       edge.latestReason = "the scene is set not to wait for its sources";
     } else if (up && down && up->targetFps > 0.0f && down->targetFps > 0.0f &&
@@ -234,6 +246,32 @@ void PhSceneBoard::forgetScene(const std::string &sceneId) {
   }
   // Anyone waiting for it stops: it will not step again.
   b.stepped.notify_all();
+}
+
+std::shared_ptr<PhScenePlayer>
+PhSceneBoard::playerOf(const std::string &sceneId) {
+  auto &b = board();
+  std::lock_guard lock(b.mutex);
+  auto it = b.scenes.find(sceneId);
+  return it != b.scenes.end() ? it->second.player : nullptr;
+}
+
+bool PhSceneBoard::plays(const std::string &sceneId, const std::string &other) {
+  auto &b = board();
+  std::lock_guard lock(b.mutex);
+  std::vector<std::string> reached{sceneId};
+  for (size_t i = 0; i < reached.size(); ++i) {
+    const auto it = b.scenes.find(reached[i]);
+    if (it == b.scenes.end())
+      continue;
+    for (const std::string &played : it->second.plays) {
+      if (played == other)
+        return true;
+      if (std::ranges::find(reached, played) == reached.end())
+        reached.push_back(played);
+    }
+  }
+  return false;
 }
 
 void PhSceneBoard::stepped(const std::string &sceneId) {
@@ -382,7 +420,8 @@ bool PhSceneBoard::feedsOutput(const std::string &sceneId) {
     if (b.outputScenes.contains(current))
       return true;
     for (const auto &edge : b.dependencies)
-      if (edge.upstreamSceneId == current)
+      if (edge.upstreamSceneId == current &&
+          edge.kind != PhSceneDependencyKind::Timeline)
         pending.push_back(edge.downstreamSceneId);
   }
   return false;
@@ -419,7 +458,8 @@ PH_REGISTRATION {
   PhEnum<PhSceneDependencyKind>("SceneDependencyKind")
       .module("Scene")
       .value("CameraFeed", PhSceneDependencyKind::CameraFeed)
-      .value("RenderTexture", PhSceneDependencyKind::RenderTexture);
+      .value("RenderTexture", PhSceneDependencyKind::RenderTexture)
+      .value("Timeline", PhSceneDependencyKind::Timeline);
 
   PhEnum<PhSceneSyncPolicy>("SceneSyncPolicy")
       .module("Scene")

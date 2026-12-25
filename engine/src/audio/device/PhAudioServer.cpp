@@ -6,6 +6,7 @@
 #include "audio/device/PhAudioOutputLink.hpp"
 #include "audio/device/PhAudioSettings.hpp"
 #include "audio/device/PhAudioSource.hpp"
+#include "audio/device/PhAudioStem.hpp"
 #include "audio/device/PhMiniaudioBackend.hpp"
 #include "audio/dsp/PhAudioHandover.hpp"
 #include "audio/dsp/PhAudioProgram.hpp"
@@ -37,6 +38,14 @@ namespace {
 // cannot destroy the one the audio thread is running; the old snapshot is
 // released on the control thread when it is handed back.
 struct PhAudioMixGraph {
+  struct Voice {
+    PhAudioSource *source = nullptr;
+    PhAudioStem *stem = nullptr; // of `stems`, or none
+  };
+  struct Program {
+    std::shared_ptr<PhAudioProgram> program;
+    PhAudioStem *stem = nullptr;
+  };
   // The last of what a bus produced, for the routes that send it later. It
   // goes on from mix to mix: a new one is published whenever a sound begins.
   // Written and read by the audio thread only.
@@ -80,9 +89,9 @@ struct PhAudioMixGraph {
     int channels = 0;
     // What `channels` came to for the block being rendered. Audio thread.
     int width = 0;
-    std::vector<std::shared_ptr<PhAudioProgram>> programs;
+    std::vector<Program> programs;
     std::shared_ptr<PhAudioMeter> meter;
-    std::vector<PhAudioSource *> sources;
+    std::vector<Voice> sources;
     std::vector<PhAudioTap *> taps;
     std::vector<float> mix;     // this bus's own sum, interleaved
     std::shared_ptr<Past> past; // null when no route is late
@@ -104,6 +113,10 @@ struct PhAudioMixGraph {
   // that resizing it for a new format is a handover like any other edit and
   // never a reallocation under the audio thread.
   std::vector<float> scratch;
+  // Where a patch whose level is its stem's plays before it is summed.
+  std::vector<float> aside;
+  // Each once, for each has one level a block however many sounds are its.
+  std::vector<std::shared_ptr<PhAudioStem>> stems;
   // What reaches the main device, and where on it.
   std::vector<Route> routes;
   // What reaches each other output: its routes, laid out at its device's
@@ -359,11 +372,13 @@ struct PhAudioServer::Impl : public PhAudioCallback {
     PhAudioSource *source = nullptr;
     std::string bus;
     std::shared_ptr<PhAudioSource> owned; // set for a one-shot
+    std::shared_ptr<PhAudioStem> stem = PhAudioStem::joining();
   };
   struct Player {
     std::shared_ptr<PhAudioProgram> program;
     std::string bus;
     bool ending = false;
+    std::shared_ptr<PhAudioStem> stem = PhAudioStem::joining();
   };
   struct Listener {
     PhAudioTap *tap = nullptr;
@@ -583,6 +598,11 @@ struct PhAudioServer::Impl : public PhAudioCallback {
     const ClockReading clock = readClock();
     music.setSampleRate(next->sampleRate, clock.blockStart + clock.blockFrames);
     next->buses.reserve(buses.size());
+    const auto stemOf = [&](const std::shared_ptr<PhAudioStem> &stem) {
+      if (stem && std::ranges::find(next->stems, stem) == next->stems.end())
+        next->stems.push_back(stem);
+      return stem.get();
+    };
     // Master last: by the time it is reached every bus feeding it is rendered.
     std::vector<const PhAudioBus *> order;
     for (size_t i = 1; i < buses.size(); ++i)
@@ -604,19 +624,21 @@ struct PhAudioServer::Impl : public PhAudioCallback {
       node.mix.assign(static_cast<size_t>(blockFrames) * width, 0.0f);
       for (const Voice &voice : voices)
         if (resolveBus(voice.bus) == bus) {
-          node.sources.push_back(voice.source);
+          node.sources.push_back({voice.source, stemOf(voice.stem)});
           if (voice.owned)
             next->owned.push_back(voice.owned);
         }
       for (const Player &player : players)
         if (resolveBus(player.bus) == bus)
-          node.programs.push_back(player.program);
+          node.programs.push_back({player.program, stemOf(player.stem)});
       for (const Listener &listener : listeners)
         if (resolveBus(listener.bus) == bus)
           node.taps.push_back(listener.tap);
       next->buses.push_back(std::move(node));
     }
     next->scratch.assign(static_cast<size_t>(blockFrames) * widest, 0.0f);
+    if (!next->stems.empty())
+      next->aside.assign(next->scratch.size(), 0.0f);
 
     for (Output &output : outputs) {
       if (!output.link || output.link->channels() <= 0)
@@ -1343,12 +1365,14 @@ struct PhAudioServer::Impl : public PhAudioCallback {
 
   // ── Audio thread ──────────────────────────────────────────────────────────
 
-  static void accumulate(PhAudioSource *src, float *scratch, float *out,
-                         int frames, int channels) {
+  static void accumulate(PhAudioSource *src, const PhAudioStem *stem,
+                         float *scratch, float *out, int frames, int channels) {
     const size_t samples = static_cast<size_t>(frames) * channels;
     std::fill_n(scratch, samples, 0.0f);
 
     const int produced = src->read(scratch, frames, channels);
+    if (stem && !stem->isOpen())
+      stem->apply(scratch, channels);
     const float gain = src->gain();
     const int validSamples = std::clamp(produced, 0, frames) * channels;
     for (int i = 0; i < validSamples; ++i)
@@ -1402,10 +1426,11 @@ struct PhAudioServer::Impl : public PhAudioCallback {
     if (frames <= 0)
       return 0;
 
-    const PhAudioTransport transport =
-        music.transport(clockBlockStart.load(std::memory_order_relaxed) +
-                            clockBlockFrames.load(std::memory_order_relaxed),
-                        frames);
+    const int64_t first = clockBlockStart.load(std::memory_order_relaxed) +
+                          clockBlockFrames.load(std::memory_order_relaxed);
+    const PhAudioTransport transport = music.transport(first, frames);
+    for (const auto &stem : mix.stems)
+      stem->beginBlock(first, frames, mix.sampleRate);
 
     blockMusic = transport;
 
@@ -1436,25 +1461,34 @@ struct PhAudioServer::Impl : public PhAudioCallback {
         }
       }
 
-      for (PhAudioSource *src : node.sources) {
-        if (src->isFinished())
+      for (const auto &[source, stem] : node.sources) {
+        if (source->isFinished() || (stem && stem->isStill()))
           continue;
-        accumulate(src, scratch, busMix, frames, width);
+        accumulate(source, stem, scratch, busMix, frames, width);
       }
 
       // What has a sound of its own first, and then what works on the bus:
       // an effect hears the patches that play into it, whichever was opened
       // before the other.
       bool hasEffects = false;
-      for (const auto &program : node.programs) {
-        if (program->begin())
+      for (const auto &[program, stem] : node.programs) {
+        if (program->begin()) {
           hasEffects = true;
-        else
+        } else if (!stem || stem->isOpen()) {
           program->process(busMix, scratch, width, frames, mix.sampleRate,
                            transport);
+        } else if (!stem->isStill()) {
+          float *aside = mix.aside.data();
+          std::fill_n(aside, samples, 0.0f);
+          program->process(aside, scratch, width, frames, mix.sampleRate,
+                           transport);
+          stem->apply(aside, width);
+          for (size_t i = 0; i < samples; ++i)
+            busMix[i] += aside[i];
+        }
       }
       if (hasEffects)
-        for (const auto &program : node.programs)
+        for (const auto &[program, stem] : node.programs)
           if (program->isInserted())
             program->process(busMix, scratch, width, frames, mix.sampleRate,
                              transport);
@@ -1849,10 +1883,13 @@ void PhAudioServer::addSource(PhAudioSource *source,
   auto found = std::find_if(
       _impl->voices.begin(), _impl->voices.end(),
       [&](const Impl::Voice &voice) { return voice.source == source; });
-  if (found != _impl->voices.end())
+  if (found != _impl->voices.end()) {
     found->bus = busName;
-  else
+    if (auto stem = PhAudioStem::joining())
+      found->stem = std::move(stem);
+  } else {
     _impl->voices.push_back({source, busName, nullptr});
+  }
   _impl->reapAndRepublish();
 }
 
@@ -1915,10 +1952,13 @@ void PhAudioServer::addProgram(std::shared_ptr<PhAudioProgram> program,
   _impl->ensureOpen();
   auto found =
       std::ranges::find(_impl->players, program, &Impl::Player::program);
-  if (found != _impl->players.end())
+  if (found != _impl->players.end()) {
     found->bus = busName;
-  else
+    if (auto stem = PhAudioStem::joining())
+      found->stem = std::move(stem);
+  } else {
     _impl->players.push_back({std::move(program), busName});
+  }
   _impl->reapAndRepublish();
 }
 

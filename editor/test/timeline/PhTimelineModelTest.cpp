@@ -18,6 +18,8 @@
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/3d/components/PhAnimationComponent3d.hpp>
 #include <scene/3d/components/PhTimelineComponent3d.hpp>
+#include <scene/PhSceneBoard.hpp>
+#include <scene/PhScenePlayer.hpp>
 #include <scene/PhSceneRuntime.hpp>
 #include <scene/PhSceneServer.hpp>
 #include <scene/composite/PhLayer.hpp>
@@ -354,8 +356,7 @@ TEST_F(PhTimelineModelTest, AnAnimationComponentIsOneTrackOfItsClip) {
   EXPECT_TRUE(model.loop());
 
   // A second track, or a clip of its own, is not something it holds.
-  model.addTrack(static_cast<int>(PhTimelineTrackKind::Animation),
-                 QStringLiteral("More"));
+  model.addTrack(PhTimelineTrackKind::Animation, QStringLiteral("More"));
   settle();
   EXPECT_EQ(model.tracks().size(), 1);
   EXPECT_EQ(animation->clip().tracks().size(), 1u);
@@ -645,7 +646,7 @@ TEST_F(PhTimelineModelTest, ATimelineIsAClipOfAnother) {
   part->setTimeline(tl);
   open();
   select(show->node());
-  const int kind = static_cast<int>(PhTimelineTrackKind::Timeline);
+  const auto kind = PhTimelineTrackKind::Timeline;
   const auto offered = [&] { return model.candidates()["timelines"].toList(); };
   ASSERT_EQ(offered().size(), 1) << "not itself";
   EXPECT_EQ(offered()[0].toMap()["name"].toString(), "Part");
@@ -677,6 +678,39 @@ TEST_F(PhTimelineModelTest, ATimelineIsAClipOfAnother) {
   settle();
   EXPECT_TRUE(
       trackAt(model, 1)["clips"].toList()[0].toMap()["missing"].toBool());
+}
+
+// Another scene that is open is what a Scene track's clips play.
+TEST_F(PhTimelineModelTest, AnotherSceneIsAClip) {
+  auto *film = addTimeline({});
+  open();
+  PhSceneBoard::publishScene({.id = "cut",
+                              .name = "First Cut",
+                              .player = std::make_shared<PhScenePlayer>(),
+                              .duration = 12.0});
+  select(film->node());
+  model.addTrack(PhTimelineTrackKind::Scene, "Scenes");
+  settle();
+  const auto offered = model.candidates()["scenes"].toList();
+  ASSERT_EQ(offered.size(), 1) << "not this one";
+  EXPECT_EQ(offered[0].toMap()["name"].toString(), "First Cut");
+  model.addClip(0, 1.0, 0.0, "cut");
+  settle();
+  const auto clip = [&] {
+    return trackAt(model, 0)["clips"].toList().value(0).toMap();
+  };
+  EXPECT_EQ(clip()["label"].toString(), "First Cut");
+  EXPECT_EQ(clip()["duration"].toDouble(), 12.0) << "as long as it is";
+  EXPECT_FALSE(clip()["missing"].toBool());
+  model.setClipFades(0, 0, 0.5, 1.0);
+  settle();
+  EXPECT_EQ(clip()["fadeIn"].toDouble(), 0.5);
+  EXPECT_EQ(film->timeline().tracks()[0].clips[0].fadeOut, 1.0);
+
+  PhSceneBoard::forgetScene("cut");
+  model.refresh();
+  settle();
+  EXPECT_TRUE(clip()["missing"].toBool());
 }
 
 TEST_F(PhTimelineModelTest, TheTempoIsSetTakenFromTheClockAndUndone) {

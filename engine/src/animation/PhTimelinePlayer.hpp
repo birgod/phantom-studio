@@ -6,6 +6,7 @@
 #include "core/PhDrift.hpp"
 #include "core/PhTransport.hpp"
 #include "reflection/PhApi.hpp"
+#include "scene/PhScenePlayer.hpp"
 
 #include <compare>
 #include <cstdint>
@@ -70,6 +71,10 @@ class PhScene;
  * parts that follow each other can animate the same objects. What it activates
  * is not active then. One that would play itself, through others, is not
  * played.
+ *
+ * **A scene within a timeline.** A clip may name another scene (its id), open
+ * beside this one: it is started from its beginning where the clip begins, and
+ * stopped where the clip ends. It runs by itself, on its own thread.
  *
  * Commands (play / pause / cue / playAt) say what is wanted; evaluate(), which
  * has the scene, does it. Players are looked up by object id on every evaluate
@@ -212,6 +217,15 @@ public:
   // Whether one of the timelines in `scene` plays it.
   static bool isConducted(PhScene *scene, const PhTimelinePlayer &timeline);
 
+  // The scenes its clips play, by id, and those all timelines in `scene` do.
+  std::vector<std::string> scenesPlayed() const;
+  static std::vector<std::string> scenesPlayedIn(const PhScene &scene);
+  // How long the longest timeline in `scene` is, in seconds; 0 for none.
+  static double longestIn(const PhScene &scene);
+  // Plays, for the scene it is in begins: as if it had with the scene, when
+  // that begins late (PhShowClock::headStart).
+  void playWithScene();
+
   // ── PhTransport ───────────────────────────────────────────────────────────
   void play() override;
   void pause() override;
@@ -268,6 +282,8 @@ private:
   void schedule(double until);
   void cueAhead(double until);
   void releaseFinished(double time, double clock);
+  void tellSpans(double time);
+  PhScenePlayer::Span spanOf(const PhTimelineClip &clip, double begin) const;
   void joinNewcomers(const std::map<std::string, PhTransport *> &previous);
   void pauseAll();
   void chase(double clock);
@@ -338,6 +354,8 @@ private:
   std::shared_ptr<PhTransport> _music;
   std::map<std::string, PhTransport *> _pinned;     // setTransport()
   std::map<std::string, PhTransport *> _transports; // resolved by evaluate
+  // Those of them that are scenes, which may be closed meanwhile.
+  std::map<std::string, std::shared_ptr<PhScenePlayer>> _scenes;
 
   Clock _clock;
   double _ownClock = 0.0;
