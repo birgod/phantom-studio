@@ -476,7 +476,7 @@ private:
         if (item.group)
           return boundsOf(item.group->items);
         Box own;
-        const PhRectf bounds = item.layer->worldBounds();
+        const PhRectf bounds = item.layer->shownBounds();
         for (const float x : {bounds.min().x(), bounds.max().x()})
           for (const float y : {bounds.min().y(), bounds.max().y()})
             own.include(

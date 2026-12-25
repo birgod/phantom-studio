@@ -13,6 +13,7 @@
 #include <scene/composite/components/PhMotionBlurLayerComponent.hpp>
 #include <scene/composite/components/PhRendererLayerComponent.hpp>
 #include <scene/composite/components/PhShapeLayerComponent.hpp>
+#include <scene/composite/components/PhShapeModifierLayerComponents.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -305,6 +306,32 @@ TEST_F(PhMotionBlurLayerRender, HasAllOfAShapeThatIsLargerThanItsLayer) {
     EXPECT_EQ(is, picture()) << way;
     unseen->setActive(false);
     expectSame(is, meanOf(place, 1.0f), 60);
+  }
+}
+
+// One beside the layer goes a longer way than it when that turns.
+TEST_F(PhMotionBlurLayerRender, ACopyBesideTheLayerHasNoStepsInItsWay) {
+  PhLayer *layer = canvas->createChild("Copies");
+  layer->setSize({8.0f, 3.0f});
+  add<PhRendererLayerComponent>(*layer);
+  add<PhShapeLayerComponent>(*layer)->setFillColor(
+      PhColor(1.0f, 0.0f, 0.0f, 1.0f));
+  auto *repeater = add<PhShapeRepeaterLayerComponent>(*layer);
+  repeater->setCopies(2);
+  repeater->setMove({100.0f, 0.0f});
+  add<PhMotionBlurLayerComponent>(*layer)->setShutterAngle(360.0f);
+  const auto place = [&](float t) { layer->setRotation(20.0f * t); };
+  place(0.0f);
+  scene.start();
+  step();
+  place(1.0f);
+  step();
+  // 3 high and 8 wide, 35 on its way up: as much light in each row of that.
+  const Picture is = picture();
+  for (int y = 100; y < 122; ++y) {
+    const auto row = is.begin() + y * kSize;
+    EXPECT_NEAR(std::accumulate(row + 200, row + kSize, 0.0f), 0.7f, 0.15f)
+        << y;
   }
 }
 

@@ -170,7 +170,7 @@ std::shared_ptr<PhImage> phDrawPrefab(const std::string &path, int size) {
     phCollectDrawLayers(canvas, drawn);
     PhRectf all;
     for (const PhLayer *each : drawn)
-      if (const PhRectf own = each->worldBounds(); !own.isEmpty())
+      if (const PhRectf own = each->shownBounds(); !own.isEmpty())
         all = all.isEmpty() ? own : all.merged(own);
     if (all.isEmpty())
       return nullptr;
