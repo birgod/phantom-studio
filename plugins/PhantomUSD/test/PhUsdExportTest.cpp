@@ -46,6 +46,7 @@
 #include <pxr/usd/usd/attribute.h>
 #include <pxr/usd/usd/primRange.h>
 #include <pxr/usd/usd/stage.h>
+#include <pxr/usd/usdShade/material.h>
 
 namespace {
 
@@ -358,18 +359,157 @@ TEST_F(PhUsdExport, ACoatHasItsPictures) {
     files += file.is_regular_file();
   EXPECT_EQ(files, 2u) << "each once";
 
-  // There is no place for a coat that is smooth over it.
+  // A coat that is smooth over it, which takes more than a preview surface.
   material->setCoatNormalMap({});
-  write("b.usda");
-  EXPECT_EQ(_result.leftOut,
-            (std::vector<std::string>{
-                "1 coat whose normals are not those of what it covers"}));
+  const Ph3dDecodeResult smooth = read(write("b.usda"));
+  EXPECT_TRUE(_result.leftOut.empty());
+  EXPECT_GE(smooth.materials.at(0).normalMap, 0);
+  EXPECT_EQ(smooth.materials.at(0).coatNormalMap, -1);
+  EXPECT_EQ(pixel(back.coatWeightMap, 0), 100);
   // Without a coat nothing is lost, and its pictures are nobody's.
   material->setCoatWeight(0.0f);
   const Ph3dDecodeResult bare = read(write("c.usda"));
   EXPECT_TRUE(_result.leftOut.empty());
   EXPECT_EQ(bare.materials.at(0).coatWeightMap, -1);
   EXPECT_FALSE(std::filesystem::exists(_files.root() / "c_textures/Coat.png"));
+}
+
+// What a UsdPreviewSurface has no place for is said with MaterialX beside it.
+TEST_F(PhUsdExport, AMaterialIsAllThatItWas) {
+  using namespace pxr;
+  const auto texture = [](const std::string &name, std::array<uint8_t, 4> at) {
+    const auto made = std::make_shared<PhImageTextureResource>();
+    made->setName(name);
+    made->setImage(std::make_shared<PhImage>(PhByteArray(at.data(), at.size()),
+                                             1, 1, PhPixelFormat::RGBA8));
+    return PhRef<PhTextureResource>(made);
+  };
+  const auto material = std::make_shared<PhPbrMaterial3dResource>();
+  material->setName("Rich");
+  material->setBaseColor({0.5f, 0.25f, 1.0f, 1.0f});
+  material->setBaseColorMap(texture("Color", {200, 100, 50, 150}));
+  material->setAlphaCutoff(0.4f);
+  material->setBaseDiffuseRoughness(0.7f);
+  material->setMetalnessRoughnessMap(texture("Surface", {0, 90, 180, 255}));
+  material->setBaseMetalness(1.0f);
+  material->setSpecularRoughness(1.0f);
+  material->setSpecularWeight(0.6f);
+  material->setSpecularColor({1.0f, 0.5f, 0.25f, 1.0f});
+  material->setSpecularIor(1.4f);
+  material->setNormalMap(texture("Bumps", {120, 130, 250, 255}));
+  material->setSpecularRoughnessAnisotropy(0.75f);
+  material->setGeometryTangentRotation(30.0f);
+  material->setSpecularRoughnessAnisotropyMap(
+      texture("Brushed", {220, 60, 140, 255}));
+  material->setCoatWeight(1.0f);
+  material->setCoatRoughness(0.2f);
+  material->setCoatIor(1.7f);
+  material->setCoatNormalMap(texture("Orange", {140, 110, 240, 255}));
+  material->setFuzzWeight(0.8f);
+  material->setFuzzColor({1.0f, 0.5f, 0.75f, 1.0f});
+  material->setFuzzRoughness(1.0f);
+  const auto cloth = texture("Cloth", {10, 60, 30, 77});
+  material->setFuzzColorMap(cloth);
+  material->setFuzzRoughnessMap(cloth);
+  material->setGeometryOcclusionMap(texture("Shade", {99, 99, 99, 255}));
+  material->setEmissionColor({1.0f, 0.5f, 0.0f, 1.0f});
+  material->setEmissionLuminance(3.0f);
+  PhUvPlacement turned;
+  turned.scale = {2.0f, 3.0f};
+  turned.offset = {0.1f, 0.2f};
+  turned.rotation = 40.0f;
+  material->setMapPlacements({{PhPbrMap::FuzzColor, turned}});
+  PhNode3d *node = draws(_root, "Wedge", mesh(), {material});
+
+  const std::string path = write("a.usda");
+  const Ph3dDecodeResult result = read(path);
+  EXPECT_TRUE(_result.leftOut.empty());
+  const Ph3dDecodeMaterial &back = result.materials.at(0);
+  // Each picture as it was: none made of others.
+  const auto keyOf = [&](int map) {
+    return map < 0 ? std::string() : result.textures.at(map).key;
+  };
+  EXPECT_EQ(back.name, "Rich");
+  EXPECT_FLOAT_EQ(back.baseColor.g, 0.25f);
+  EXPECT_EQ(keyOf(back.baseColorMap), "Color.png");
+  EXPECT_FLOAT_EQ(back.alphaCutoff, 0.4f);
+  EXPECT_FALSE(back.transparent);
+  EXPECT_FLOAT_EQ(back.baseDiffuseRoughness, 0.7f);
+  EXPECT_EQ(keyOf(back.metalnessRoughnessMap), "Surface.png");
+  EXPECT_FLOAT_EQ(back.baseMetalness, 1.0f);
+  EXPECT_FLOAT_EQ(back.specularRoughness, 1.0f);
+  EXPECT_FLOAT_EQ(back.specularWeight, 0.6f);
+  EXPECT_FLOAT_EQ(back.specularColor.g, 0.5f);
+  EXPECT_FLOAT_EQ(back.specularIor, 1.4f);
+  EXPECT_EQ(keyOf(back.normalMap), "Bumps.png");
+  EXPECT_FLOAT_EQ(back.specularRoughnessAnisotropy, 0.75f);
+  EXPECT_FLOAT_EQ(back.geometryTangentRotation, 30.0f);
+  EXPECT_EQ(keyOf(back.specularRoughnessAnisotropyMap), "Brushed.png");
+  EXPECT_FLOAT_EQ(back.coatWeight, 1.0f);
+  EXPECT_FLOAT_EQ(back.coatRoughness, 0.2f);
+  EXPECT_FLOAT_EQ(back.coatIor, 1.7f);
+  EXPECT_EQ(keyOf(back.coatNormalMap), "Orange.png");
+  EXPECT_FLOAT_EQ(back.fuzzWeight, 0.8f);
+  EXPECT_FLOAT_EQ(back.fuzzColor.b, 0.75f);
+  EXPECT_FLOAT_EQ(back.fuzzRoughness, 1.0f);
+  EXPECT_EQ(keyOf(back.fuzzColorMap), "Cloth.png");
+  EXPECT_EQ(keyOf(back.fuzzRoughnessMap), "Cloth.png");
+  EXPECT_EQ(keyOf(back.geometryOcclusionMap), "Shade.png");
+  EXPECT_FLOAT_EQ(back.emissionColor.g, 0.5f);
+  EXPECT_FLOAT_EQ(back.emissionLuminance, 3.0f);
+
+  // Laid as it was, which the coordinates have in them here: the engine's from
+  // the top, by the picture's placement.
+  ASSERT_EQ(back.mapPlacements.size(), 1u);
+  EXPECT_EQ(back.mapPlacements[0].map, PhPbrMap::FuzzColor);
+  const Ph3dDecodeMesh &shape = result.primitives.at(0).mesh;
+  ASSERT_EQ(shape.secondTexCoords.size(), shape.vertices.size());
+  for (size_t i = 0; i < shape.vertices.size(); ++i) {
+    const PhVector2f there = turned.at(shape.vertices[i].texCoord);
+    EXPECT_NEAR(shape.secondTexCoords[i].x(), there.x(), 1e-4f);
+    EXPECT_NEAR(shape.secondTexCoords[i].y(), there.y(), 1e-4f);
+  }
+
+  // As in a package.
+  const Ph3dDecodeResult packed = read(write("a.usdz"));
+  const int fibres = packed.materials.at(0).fuzzColorMap;
+  ASSERT_GE(fibres, 0);
+  EXPECT_EQ(packed.textures.at(fibres).data.data()[1], 60);
+  EXPECT_GE(packed.materials.at(0).coatNormalMap, 0);
+
+  // Without the pictures, the numbers are the same.
+  material->setSpecularRoughnessAnisotropyMap({});
+  material->setFuzzColorMap({});
+  material->setAlphaCutoff(0.0f);
+  material->setTransparent(true);
+  material->setBaseColorMap({});
+  material->setBaseColor({0.5f, 0.25f, 1.0f, 0.3f});
+  const Ph3dDecodeMaterial plain = read(write("b.usda")).materials.at(0);
+  EXPECT_EQ(plain.specularRoughnessAnisotropyMap, -1);
+  EXPECT_FLOAT_EQ(plain.specularRoughnessAnisotropy, 0.75f);
+  EXPECT_FLOAT_EQ(plain.geometryTangentRotation, 30.0f);
+  EXPECT_FLOAT_EQ(plain.fuzzWeight, 0.8f);
+  EXPECT_FLOAT_EQ(plain.fuzzColor.g, 0.5f);
+  EXPECT_TRUE(plain.transparent);
+  EXPECT_FLOAT_EQ(plain.baseColor.a, 0.3f);
+
+  // Both are there, for each program to take the one it knows, and a material
+  // that is no more than a preview surface has that alone.
+  const auto hasMaterialX = [&](const std::string &file) {
+    const auto stage = UsdStage::Open(file);
+    bool has = false;
+    for (const UsdPrim &prim : stage->Traverse())
+      if (prim.IsA<UsdShadeMaterial>()) {
+        const UsdShadeMaterial made(prim);
+        EXPECT_TRUE(made.ComputeSurfaceSource());
+        has |= bool(made.GetSurfaceOutput(TfToken("mtlx")));
+      }
+    return has;
+  };
+  EXPECT_TRUE(hasMaterialX(path));
+  node->getComponent<PhMeshRendererComponent3d>()->setMaterials(
+      {std::make_shared<PhPbrMaterial3dResource>()});
+  EXPECT_FALSE(hasMaterialX(write("c.usda")));
 }
 
 TEST_F(PhUsdExport, SecondTextureCoordinatesAreAsTheyWere) {

@@ -116,6 +116,54 @@ TEST(PhUsdMaterialX, ReadsAnOpenPbrSurface) {
   EXPECT_FLOAT_EQ(material.emissionLuminance, 3.0f);
 }
 
+TEST(PhUsdMaterialX, TakesOcclusionFromThePreviewSurfaceBesideIt) {
+  PhUsdTestFiles files;
+  const std::string preview =
+      "    token outputs:surface.connect = </Paint/Preview.outputs:out>\n";
+  const std::string beside = shader("Preview", "UsdPreviewSurface", R"(
+        float inputs:occlusion = 0.25
+        float inputs:roughness = 0.9
+)");
+  const auto open =
+      read(files, shader("Mtlx", kOpenPbr, "") + beside, preview).materials[0];
+  EXPECT_FLOAT_EQ(open.geometryOcclusion, 0.25f);
+  EXPECT_FLOAT_EQ(open.specularRoughness, 0.3f) << "but nothing else";
+  // This one has its own, said or not.
+  const auto gltf =
+      read(files, shader("Mtlx", "ND_gltf_pbr_surfaceshader", "") + beside,
+           preview)
+          .materials[0];
+  EXPECT_FLOAT_EQ(gltf.geometryOcclusion, 1.0f);
+}
+
+TEST(PhUsdMaterialX, ReadsAnOpenPbrSurfaceThatIsCutOutAndTurned) {
+  PhUsdTestFiles files;
+  const auto made =
+      read(files,
+           shader("Mtlx", kOpenPbr,
+                  "        float inputs:specular_roughness_anisotropy = 0.5\n" +
+                      from("float", "geometry_opacity", "Step") +
+                      from("float3", "geometry_tangent", "Turned")) +
+               shader("Step", "ND_ifgreatereq_float", R"(
+        float inputs:value1 = 0.7
+        float inputs:value2 = 0.4
+        float inputs:in1 = 1
+        float inputs:in2 = 0
+)") +
+               shader("Turned", "ND_rotate3d_vector3",
+                      "        float inputs:amount = -25\n" +
+                          from("float3", "in", "Tangent") +
+                          from("float3", "axis", "Normal")) +
+               shader("Tangent", "ND_tangent_vector3", "") +
+               shader("Normal", "ND_normal_vector3", ""))
+          .materials[0];
+  EXPECT_FLOAT_EQ(made.alphaCutoff, 0.4f);
+  EXPECT_FLOAT_EQ(made.baseColor.a, 0.7f);
+  EXPECT_FALSE(made.transparent);
+  EXPECT_FLOAT_EQ(made.specularRoughnessAnisotropy, 0.5f);
+  EXPECT_FLOAT_EQ(made.geometryTangentRotation, 25.0f);
+}
+
 TEST(PhUsdMaterialX, KnowsEachSurfacesOwnDefaults) {
   PhUsdTestFiles files;
   const auto open = read(files, shader("Mtlx", kOpenPbr, "")).materials[0];

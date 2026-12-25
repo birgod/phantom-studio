@@ -110,7 +110,7 @@ PhUsdSurface PhUsdMaterials::read(const UsdShadeMaterial &material) {
 
   // MaterialX's says more, and stands before the other -- unless a part of it
   // cannot be read, and the other is made to look like it as it is.
-  const auto rich = _materialX.read(
+  auto rich = _materialX.read(
       material.ComputeSurfaceSource(TfTokenVector{TfToken("mtlx")}));
   if (rich && (rich->unread.empty() || !preview)) {
     if (!rich->unread.empty())
@@ -121,6 +121,9 @@ PhUsdSurface PhUsdMaterials::read(const UsdShadeMaterial &material) {
       PH_LOG_INFO("PhUsdReader: '{}' in '{}' has what a material here has not: "
                   "{}",
                   path, _filepath, listed(rich->missing));
+    // Most of them have no place for it.
+    if (preview && rich->occlusion.isValue() && !rich->occlusion.value)
+      rich->occlusion = inputOf(shader, "occlusion");
     return make(material, *rich);
   }
   if (preview) {
@@ -320,8 +323,10 @@ PhUsdSurface PhUsdMaterials::make(const UsdShadeMaterial &material,
            : std::vector<const Input *>{&shaded.anisotropy});
   lies(PhPbrMap::SpecularRoughnessAnisotropy,
        made.specularRoughnessAnisotropyMap,
-       shaded.anisotropy.texture || shaded.turn.texture
-           ? std::vector<const Input *>{&shaded.anisotropy, &shaded.turn}
+       shaded.anisotropy.texture || shaded.turn.texture ||
+               shaded.tangent.texture
+           ? std::vector<const Input *>{&shaded.tangent, &shaded.anisotropy,
+                                        &shaded.turn}
            : std::vector<const Input *>{&roughness});
   lies(PhPbrMap::FuzzColor, made.fuzzColorMap,
        {&shaded.fuzzColor, &shaded.fuzzWeight});
@@ -678,6 +683,33 @@ void PhUsdMaterials::setStretch(const PhUsdShaded &shaded,
       shaded.anisotropy.number(0.0f), shaded.turn.number(0.0f)};
   if (!isDrawn(Much) && numbers[Much] <= 0.0f)
     return;
+  if (shaded.tangent.texture) {
+    made.geometryTangentRotation = numbers[Turn] * shaded.turned;
+    // The engine's own map says it so, in [0, 1], and how much in blue.
+    Texture way = *shaded.tangent.texture;
+    way.colorSpace = "raw";
+    for (int i = 0; i < 3; ++i) {
+      way.scale[i] *= 0.5f;
+      way.bias[i] = (way.bias[i] + 1.0f) * 0.5f;
+    }
+    float much = numbers[Much];
+    std::vector<Channel> channels{channelOf(way, 0, false),
+                                  channelOf(way, 1, false), Channel::of(255)};
+    if (isDrawn(Much)) {
+      much = std::min(factorOf(*inputs[Much]->texture)[0], 1.0f);
+      channels[2] = channelOf(*inputs[Much]->texture, 0, false, much);
+    }
+    made.specularRoughnessAnisotropy = much;
+    const auto image = imageAt(way.path, true);
+    bool isAsItIs = image && image->channels >= 3;
+    for (int i = 0; i < 3; ++i)
+      isAsItIs = isAsItIs && channels[i].isPlain() &&
+                 channels[i].component == i && channels[i].image == image;
+    made.specularRoughnessAnisotropyMap =
+        isAsItIs ? addFile(way, *image)
+                 : addMade(way, channels, made.key + ".anisotropy");
+    return;
+  }
   made.geometryTangentRotation =
       isDrawn(Turn) ? 0.0f : numbers[Turn] * shaded.turned;
   // With OpenPBR's the one does not go by the other.

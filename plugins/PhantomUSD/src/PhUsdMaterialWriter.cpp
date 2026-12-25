@@ -10,6 +10,7 @@
 #include "resource/3d/PhPbrMaterial3dResource.hpp"
 #include "resource/3d/PhUnlitMaterial3dResource.hpp"
 #include "resource/texture/PhTextureResource.hpp"
+#include "PhUsdMaterialXWriter.hpp"
 #include "PhUsdNames.hpp"
 
 #include <set>
@@ -31,8 +32,6 @@ struct PhUsdMaterialWriter::Look {
   float ior = 1.5f;
   float coat = 0.0f;
   float coatRoughness = 0.01f;
-  // It has one normal for the coat and what is below it.
-  bool coatLiesApart = false;
   PhColor emission{0.0f, 0.0f, 0.0f, 1.0f}; // as bright as it is
   float occlusion = 1.0f;
   float cutoff = 0.0f;
@@ -108,11 +107,6 @@ PhUsdMaterialWriter::lookOf(const PhMaterial3dResource &material) {
     look.coatRoughnessMap = pbr->coatRoughnessMap().shared();
     look.coatPlace = pbr->placementOf(PhPbrMap::CoatWeight);
     look.coatRoughnessPlace = pbr->placementOf(PhPbrMap::CoatRoughness);
-    const auto coatNormal = pbr->coatNormalMap().shared();
-    look.coatLiesApart =
-        coatNormal != look.normalMap ||
-        (coatNormal &&
-         pbr->placementOf(PhPbrMap::CoatNormal) != look.normalPlace);
   } else if (const auto *lit =
                  dynamic_cast<const PhLitMaterial3dResource *>(&material)) {
     look.color = lit->baseColor();
@@ -368,8 +362,14 @@ PhUsdMaterialWriter::write(const std::shared_ptr<PhMaterial3dResource> &from,
     } else {
       set(surface, "clearcoatRoughness", kFloat, look.coatRoughness);
     }
-    if (look.coatLiesApart)
-      ++_leftOut["coat whose normals are not those of what it covers"];
   }
+  if (const auto *pbr =
+          dynamic_cast<const PhPbrMaterial3dResource *>(from.get());
+      pbr && phUsdNeedsMaterialX(*pbr))
+    phUsdWriteMaterialX(
+        material, *pbr, colored,
+        [this](const std::shared_ptr<PhTextureResource> &texture) {
+          return fileOf(texture);
+        });
   return at->second = material;
 }

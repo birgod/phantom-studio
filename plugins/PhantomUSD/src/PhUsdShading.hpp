@@ -101,6 +101,9 @@ struct PhUsdShaded {
   PhUsdInput anisotropy;
   PhUsdInput turn;
   float turned = 360.0f;
+  // OpenPBR's own way of saying which: a texture that gives it from -1 to 1
+  // along the texture's right and up, before `turn`.
+  PhUsdInput tangent;
   enum class Stretch { OpenPbr, StandardSurface, Gltf };
   Stretch stretch = Stretch::OpenPbr;
 

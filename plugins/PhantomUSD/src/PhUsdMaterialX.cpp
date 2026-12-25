@@ -95,7 +95,6 @@ std::optional<PhUsdShaded> PhUsdMaterialX::read(const UsdShadeShader &shader) {
     if (normal && (made.coatWeight.texture || made.coatWeight.number(0) > 0.0f))
       made.coatNormal = in(normal, none);
   };
-  made.occlusion = valued(one);
   made.normal = in("normal", none);
   if (id.starts_with("ND_open_pbr_surface")) {
     made.color = times(in("base_color", GfVec4f(0.8f)), in("base_weight", one));
@@ -109,15 +108,18 @@ std::optional<PhUsdShaded> PhUsdMaterialX::read(const UsdShadeShader &shader) {
     made.coatIor = number(shader, "coat_ior", 1.6f);
     made.emission = in("emission_color", one);
     made.luminance = number(shader, "emission_luminance", 0.0f);
-    made.opacity = in("geometry_opacity", one);
+    setOpacity(shader, made);
     made.normal = in("geometry_normal", none);
     made.thin = number(shader, "geometry_thin_walled", 0.0f) != 0.0f;
     misses("transmission_weight", "transmission");
     misses("subsurface_weight", "subsurface scattering");
-    made.fuzzWeight = part("fuzz_weight", none);
-    made.fuzzColor = part("fuzz_color", one);
+    if (!setBrightestFuzz(shader, made)) {
+      made.fuzzWeight = part("fuzz_weight", none);
+      made.fuzzColor = part("fuzz_color", one);
+    }
     made.fuzzRoughness = part("fuzz_roughness", GfVec4f(0.5f));
     made.anisotropy = part("specular_roughness_anisotropy", none);
+    setTangent(shader, made);
   } else if (id.starts_with("ND_standard_surface")) {
     const bool old = id.ends_with("_100");
     made.color = times(in("base_color", GfVec4f(old ? 1.0f : 0.8f)),
@@ -186,6 +188,125 @@ std::optional<PhUsdShaded> PhUsdMaterialX::read(const UsdShadeShader &shader) {
   made.unread = std::move(_unread);
   made.missing = std::move(_missing);
   return made;
+}
+
+void PhUsdMaterialX::setOpacity(const UsdShadeShader &shader,
+                                PhUsdShaded &made) {
+  const GfVec4f none(0.0f);
+  const GfVec4f one(1.0f);
+  // Nothing below a threshold and all of it above is what is cut out.
+  TfToken id;
+  if (const auto step = phUsdFeeding(shader, "geometry_opacity", &id);
+      step && id == "ND_ifgreatereq_float") {
+    const PhUsdInput threshold = input(step, "value2", none);
+    const PhUsdInput above = input(step, "in1", none);
+    const PhUsdInput below = input(step, "in2", none);
+    if (threshold.isValue() && above.isValue() && below.isValue() &&
+        above.number(0.0f) == 1.0f && below.number(0.0f) == 0.0f) {
+      made.opacity = input(step, "value1", one);
+      made.cutoff = threshold.number(0.0f);
+      return;
+    }
+  }
+  made.opacity = input(shader, "geometry_opacity", one);
+}
+
+namespace {
+
+// Which channels of `whole` it is the brightest of, a bit for each; anything
+// else in it makes it none.
+int brightestOf(const UsdShadeShader &shader, const UsdAttribute &whole,
+                int depth = 0) {
+  int channels = 0;
+  for (const char *name : {"in1", "in2"}) {
+    TfToken id;
+    const UsdShadeShader feeding = phUsdFeeding(shader, name, &id);
+    if (!feeding) {
+      // What keeps it from being divided by nothing.
+      const auto least = phUsdNumbers(
+          phUsdConstant(shader, name, UsdTimeCode::EarliestTime()));
+      if (least && (*least)[0] > 0.001f)
+        return 0;
+    } else if (id == "ND_max_float" && depth < 4) {
+      const int more = brightestOf(feeding, whole, depth + 1);
+      if (more == 0)
+        return 0;
+      channels |= more;
+    } else if (id == "ND_separate3_color3" &&
+               phUsdSource(feeding, "in") == whole) {
+      channels |=
+          1 << channelOf(phUsdSource(shader, name).GetBaseName().GetString());
+    } else {
+      return 0;
+    }
+  }
+  return channels;
+}
+
+} // namespace
+
+// A colour by its own brightest channel, and that for how much there is: the
+// engine's map of both.
+bool PhUsdMaterialX::setBrightestFuzz(const UsdShadeShader &shader,
+                                      PhUsdShaded &made) {
+  TfToken id;
+  const UsdShadeShader parted = phUsdFeeding(shader, "fuzz_color", &id);
+  if (!parted || id != "ND_divide_color3FA")
+    return false;
+  const UsdShadeShader brightest = phUsdFeeding(parted, "in2", &id);
+  if (!brightest || id != "ND_max_float" ||
+      brightestOf(brightest, phUsdSource(parted, "in1")) != 0b111)
+    return false;
+  UsdShadeShader weight = phUsdFeeding(shader, "fuzz_weight", &id);
+  PhUsdInput by = valued(GfVec4f(1.0f));
+  if (weight && id == "ND_multiply_float") {
+    by = input(weight, "in2", GfVec4f(1.0f));
+    weight = phUsdFeeding(weight, "in1", &id);
+  }
+  if (!weight || weight.GetPath() != brightest.GetPath() || !by.isValue())
+    return false;
+  PhUsdInput color = input(parted, "in1", GfVec4f(1.0f));
+  if (!color.texture)
+    return false;
+  made.fuzzWeight = std::move(by);
+  made.fuzzColor = std::move(color);
+  return true;
+}
+
+// The mesh's own, turned about its normal, or a texture that says which way.
+void PhUsdMaterialX::setTangent(const UsdShadeShader &shader,
+                                PhUsdShaded &made) {
+  UsdShadeShader at = shader;
+  const char *name = "geometry_tangent";
+  float turn = 0.0f;
+  for (int depth = 0; depth < kDeepest; ++depth) {
+    TfToken id;
+    const UsdShadeShader feeding = phUsdFeeding(at, name, &id);
+    if (!feeding && depth == 0)
+      return;
+    if (!feeding)
+      break;
+    if (id == "ND_rotate3d_vector3") {
+      const PhUsdInput amount = input(feeding, "amount", GfVec4f(0.0f));
+      phUsdFeeding(feeding, "axis", &id);
+      if (!amount.isValue() || id != "ND_normal_vector3")
+        break;
+      turn -= amount.number(0.0f); // MaterialX turns clockwise
+      at = feeding;
+      name = "in";
+      continue;
+    }
+    if (id.GetString().starts_with("ND_normalmap"))
+      made.tangent = node(feeding, id.GetString(), "out", 0);
+    else if (id != "ND_tangent_vector3")
+      break;
+    if (id != "ND_tangent_vector3" && !made.tangent.texture)
+      break;
+    made.turn = valued(GfVec4f(turn));
+    made.turned = 1.0f;
+    return;
+  }
+  _missing.emplace_back("a tangent of its own");
 }
 
 float PhUsdMaterialX::number(const UsdShadeShader &shader, const char *name,

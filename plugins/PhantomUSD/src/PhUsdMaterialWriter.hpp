@@ -16,7 +16,8 @@ class PhMaterial3dResource;
 class PhTextureResource;
 
 // Writes the engine's materials into a stage, each once, as the
-// UsdPreviewSurface every program reads, and their pictures beside it.
+// UsdPreviewSurface every program reads, and their pictures beside it. What
+// that has no place for is said with MaterialX as well.
 class PhUsdMaterialWriter {
 public:
   // `pictures` is the folder they go into, made with the first; `from` is what

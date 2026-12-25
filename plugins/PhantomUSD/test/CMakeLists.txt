@@ -9,6 +9,7 @@ add_library(PhantomUSDTestSources OBJECT
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhUsdLibrary.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhUsdMaterialWriter.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhUsdMaterialX.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhUsdMaterialXWriter.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhUsdMaterials.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhUsdNames.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/PhUsdOptics.cpp

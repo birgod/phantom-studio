@@ -22,7 +22,7 @@ is already in the project's folder: it finds the others from there.
 - MaterialX materials written inside the file: `open_pbr_surface`, `standard_surface`, `gltf_pbr`
   and `UsdPreviewSurface`, with images, how they are laid out, and what a texture can be scaled and
   moved by. Where a node is not read (noise, say) and the material has a `UsdPreviewSurface` as well,
-  that one is taken.
+  that one is taken. So is its occlusion, where the other has no place for it.
 - Skeletons and what they bend, each joint a node under its `Skeleton`. A point follows the four
   joints it leans on most.
 - Blend shapes, as morph targets. The shapes in between are passed over.
@@ -86,18 +86,19 @@ It is written as it stands, in metres and Y up:
 
 - the nodes, but those that are off
 - meshes as they are drawn, a mesh of several nodes once
-- materials, as `UsdPreviewSurface`, with their pictures
+- materials, as `UsdPreviewSurface`, with their pictures. One that is more than that has places for
+  (the weight and colour of the highlight, a rough diffuse, fuzz, anisotropy, a coat with an index of
+  refraction or normals of its own) is said in full beside it, as MaterialX's `open_pbr_surface`
 - Mesh Copies, as a `PointInstancer`
 - cameras and lights
 - bodies, colliders, joints and the servos on them; a body under another, as a robot's links are,
   stands in the world, since no stage has one move with the other
 
-Skeletons, blend shapes and animations are not written: a bent mesh is written bent. Of a material,
-what `UsdPreviewSurface` has no place for is lost, such as the weight and colour of its highlight,
-its fuzz and its anisotropy, and a light's range. A clear coat has the normals of what it covers
-there, so one that is smooth over a normal map, or has a normal map of its own, looks different.
-Text, particles, triggers, collision layers and the rest have no place in the file either; what was
-left out is told when it is written.
+Skeletons, blend shapes and animations are not written: a bent mesh is written bent. A program that
+does not know MaterialX shows the `UsdPreviewSurface`, without what is in the other alone: a clear
+coat then has the normals of what it covers. A light's range is lost, and text, particles, triggers,
+collision layers and the rest have no place in the file either; what was left out is told when it is
+written.
 
 ## Changing the file
 

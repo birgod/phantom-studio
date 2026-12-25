@@ -39,6 +39,12 @@ private:
   PhColor color(const pxr::UsdShadeShader &shader, const char *name,
                 const PhColor &fallback);
 
+  // An OpenPBR surface's opacity, fuzz and tangent, each of which can be said
+  // by several nodes that are one thing here.
+  void setOpacity(const pxr::UsdShadeShader &shader, PhUsdShaded &made);
+  bool setBrightestFuzz(const pxr::UsdShadeShader &shader, PhUsdShaded &made);
+  void setTangent(const pxr::UsdShadeShader &shader, PhUsdShaded &made);
+
   PhUsdInput times(PhUsdInput a, PhUsdInput b);
   PhUsdInput plus(PhUsdInput a, PhUsdInput b);
   PhUsdInput combined(const std::vector<PhUsdInput> &parts);
