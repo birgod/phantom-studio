@@ -21,6 +21,7 @@
 struct PhImageTextureResource::Impl {
   std::string sourcePath;
   std::string colorSpace; // under imageMutex
+  std::atomic<PhTextureCompression> compression{PhTextureCompression::Auto};
   // What `image` was read from, and as what: an edit reads again only when one
   // of them is another. Under readMutex, which is held from there to the
   // picture being up: of two edits close together, the later one is what stays.
@@ -103,6 +104,15 @@ void PhImageTextureResource::setColorSpace(const std::string &name) {
 bool PhImageTextureResource::hasColorSpace() const {
   const std::lock_guard lock(_impl->imageMutex);
   return !_impl->colorSpace.empty();
+}
+
+PhTextureCompression PhImageTextureResource::compression() const {
+  return _impl->compression;
+}
+
+void PhImageTextureResource::setCompression(PhTextureCompression compression) {
+  if (_impl->compression.exchange(compression) != compression)
+    notifyPropertyChanged("compression");
 }
 
 std::string PhImageTextureResource::colorSpaceOptions() const {
@@ -328,8 +338,11 @@ void PhImageTextureResource::onEnable() { prepareGpuResources(); }
 
 size_t PhImageTextureResource::contentBytes() const {
   size_t bytes = 0;
-  if (const auto loaded = image())
+  if (const auto loaded = image()) {
     bytes += loaded->totalBytes();
+    for (const auto &level : loaded->mipmaps())
+      bytes += level->totalBytes();
+  }
   std::lock_guard lock(_impl->readableMutex);
   if (_impl->readable)
     bytes += _impl->readable->totalBytes();
@@ -365,6 +378,14 @@ bool PhImageTextureResource::loadSource(const std::string &path) {
 }
 
 PH_REGISTRATION {
+  PhEnum<PhTextureCompression>("TextureCompression")
+      .module("Resource")
+      .value("Auto", PhTextureCompression::Auto)
+      .value("None", PhTextureCompression::None)
+      .value("Color", PhTextureCompression::Color)
+      .value("Normal", PhTextureCompression::Normal)
+      .value("Data", PhTextureCompression::Data);
+
   PhType<PhImageTextureResource>("ImageTextureResource")
       .module("Resource")
       .constructor<>()
@@ -389,6 +410,15 @@ PH_REGISTRATION {
             "camera's log: they are turned into the light they stand for, as "
             "an EXR holds. Empty is what the file says of itself. Needs a "
             "plugin that manages colour (OpenColorIO).")
+      .property("compression", &PhImageTextureResource::compression,
+                &PhImageTextureResource::setCompression)
+      .meta(PhMeta::Description,
+            "How an exported application has the picture; here it is as its "
+            "file has it. Auto compresses it for the GPU when only materials "
+            "of surfaces use it, which takes a quarter of the memory; None "
+            "leaves it as it is. Color, Normal and Data compress it whatever "
+            "uses it, as what it is: a shader graph's normal map, say, is a "
+            "Normal.")
       .method("colorSpaceOptions", &PhImageTextureResource::colorSpaceOptions)
       .readOnlyProperty("hasColorSpace", &PhImageTextureResource::hasColorSpace)
       .meta(PhMeta::EditorVisible, false)
@@ -400,11 +430,13 @@ PH_REGISTRATION {
             "Whether the file could be read, and in its colour space.")
       .property("mipmaps", &PhImageTextureResource::mipmaps,
                 &PhImageTextureResource::setMipmaps)
-      .meta(PhMeta::Description,
-            "Smaller copies of the picture, for where it is drawn small or at "
-            "a slant: without them a fine pattern on a 3D surface shimmers. "
-            "Also what a shader graph reads by a level. Takes a third more "
-            "video memory; a picture in compressed blocks has none.")
+      .meta(
+          PhMeta::Description,
+          "Smaller copies of the picture, for where it is drawn small or at "
+          "a slant: without them a fine pattern on a 3D surface shimmers. "
+          "Also what a shader graph reads by a level. Takes a third more "
+          "video memory; a picture in compressed blocks has none. One that an "
+          "export compresses has them whatever this says.")
       .method("setImage", &PhImageTextureResource::setImage)
       // The reflected form hands out a mutable alias -- the same boundary the
       // image graph nodes have, and for the same reason.

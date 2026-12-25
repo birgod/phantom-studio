@@ -91,7 +91,7 @@ float3 surfaceNormal(Input input, float2 uv)
     float3 N = normalize(input.worldNormal);
     if (hasMap(3))
     {
-        float3 t = normalMap.Sample(normalSmp, uv).xyz * 2.0 - 1.0;
+        float3 t = phNormalOf(normalMap.Sample(normalSmp, uv).xyz);
         t.xy *= shading.w;
         N = phLeantNormal(N, input.worldPos, uv, t);
     }

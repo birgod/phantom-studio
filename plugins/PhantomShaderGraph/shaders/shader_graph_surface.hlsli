@@ -252,7 +252,7 @@ PhGraphPoint phGraphPoint(PhGraphInput input)
 float3 phGraphNormalMap(PhGraphPoint at, float2 uv, float3 sampled,
                         float strength)
 {
-    float3 lean = sampled * 2.0 - 1.0;
+    float3 lean = phNormalOf(sampled);
     lean.xy *= strength;
     return phLeantNormal(at.normal, at.drawn, uv, lean);
 }

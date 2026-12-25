@@ -55,8 +55,12 @@ enum class PhGpuTextureFormat : uint8_t {
   BC7_RGBA,
   // 10 bits a colour channel, 2 of alpha, in one 32-bit word (R in bits 0-9).
   // An HDR signal's surface: a PQ or HLG output and an HDR10 swapchain, at
-  // the bandwidth of RGBA8. Last so the others keep their numbers.
-  RGB10A2
+  // the bandwidth of RGBA8.
+  RGB10A2,
+  // More blocks: two channels, and light (none below 0). New formats go last,
+  // so the others keep their numbers.
+  BC5_RG,
+  BC6H_RGB
 };
 
 PH_API bool phIsBlockCompressed(PhGpuTextureFormat format);
@@ -246,7 +250,8 @@ public:
   PhGpuSampleCount sampleCount() const;
   PhColor clearColor() const;
 
-  // Upload texture data from PhImage.
+  // Upload texture data from PhImage, and its mipmaps into as many of the
+  // levels below as there are of both.
   // Note: This uses the command buffer to upload the data.
   // `cycle` requests a fresh backing so the write does not clobber an in-flight
   // read of this texture (needed when re-uploading without waiting for idle).

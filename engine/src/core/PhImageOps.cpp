@@ -393,8 +393,8 @@ std::shared_ptr<PhImage> convert(const PhImage &src, PhPixelFormat target) {
     return target == PhPixelFormat::RGBA8 ? rgba : convert(*rgba, target);
   }
 
-  // Formats meant for the GPU (decoder output) are expanded to RGBA8 first,
-  // the same way the GPU would read them.
+  // Formats meant for the GPU (decoder output) are expanded first, to RGBA8 or
+  // to light, the same way the GPU would read them.
   if (src.isValid() &&
       (phIsBlockCompressed(src.format()) || phIsYuvFormat(src.format()))) {
     auto rgba = std::make_shared<PhImage>();
@@ -403,7 +403,7 @@ std::shared_ptr<PhImage> convert(const PhImage &src, PhPixelFormat target) {
                               : phDecompressBlockImage(src, *rgba);
     if (!expanded)
       return nullptr;
-    return target == PhPixelFormat::RGBA8 ? rgba : convert(*rgba, target);
+    return target == rgba->format() ? rgba : convert(*rgba, target);
   }
 
   if (src.isValid() && (src.format() == PhPixelFormat::RGBA16F ||

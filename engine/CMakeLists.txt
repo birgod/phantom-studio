@@ -56,6 +56,9 @@ find_package(zstd REQUIRED CONFIG)
 find_package(lz4 REQUIRED CONFIG)
 find_package(highway REQUIRED CONFIG)
 find_package(miniz REQUIRED CONFIG)
+find_package(bc7enc_rdo REQUIRED CONFIG)
+find_package(convection-kernels REQUIRED CONFIG)
+find_package(bcdec REQUIRED CONFIG)
 
 # The shader compiler (shadercross::shadercross), a Conan tool: HLSL to SPIR-V,
 # DXIL or MSL with SDL GPU's bindings, on every platform alike.
@@ -278,6 +281,9 @@ target_link_libraries(PhEngine
         LZ4::lz4_static
         highway::hwy
         miniz::miniz
+        bc7enc_rdo::bc7enc_rdo
+        convection-kernels::convection-kernels
+        bcdec::bcdec
         Freetype::Freetype
         Fontconfig::Fontconfig
         # Its headers are only for the two files below.

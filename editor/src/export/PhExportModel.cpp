@@ -73,6 +73,10 @@ int PhExportModel::encryption() const {
                                      : PhExportEncryption::None);
 }
 
+bool PhExportModel::compressTextures() const {
+  return settings() && settings()->compressTextures;
+}
+
 bool PhExportModel::siteSetup() const {
   return settings() && settings()->siteSetup;
 }
@@ -157,6 +161,12 @@ void PhExportModel::setPacks(bool packs) {
 void PhExportModel::setEncryption(int encryption) {
   if (settings())
     settings()->encryption = static_cast<PhExportEncryption>(encryption);
+  settle();
+}
+
+void PhExportModel::setCompressTextures(bool compress) {
+  if (settings())
+    settings()->compressTextures = compress;
   settle();
 }
 

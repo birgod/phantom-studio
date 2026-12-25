@@ -71,7 +71,7 @@ Options:
 - **Application**: a program of its own, with its own name, icon (on Windows) and settings folder. It runs its own project and no other, and closing its last window ends it. Give the whole folder to whoever runs it.
 - **Folder**: `PhantomRuntime` with the project beside it, and `export.toml` saying what was shipped and why.
 
-An application starts what the project opens at launch, and shows what its scenes send to an output. Its scenes, settings, pictures and fonts are in one file, `project.phpack`; movies, 3D models, scripts and other files that are opened by their path stay as they are in `project/`. Nothing is written to it: what changes where the application runs is kept in its settings folder, and removing that brings back what was shipped. Passwords and keys (**Settings > Credentials**) are never in it: give them where it runs, with `--secret <name>=<secret>` or the variable `PH_SECRET_<NAME>`.
+An application starts what the project opens at launch, and shows what its scenes send to an output. Its scenes, settings, pictures, 3D models and fonts are in one file, `project.phpack`; movies, scripts, models that a plugin reads in its own way (VRM, URDF, MuJoCo) or that come in variants (USD), and other files that are opened by their path stay as they are in `project/`. Nothing is written to it: what changes where the application runs is kept in its settings folder, and removing that brings back what was shipped. Passwords and keys (**Settings > Credentials**) are never in it: give them where it runs, with `--secret <name>=<secret>` or the variable `PH_SECRET_<NAME>`.
 
 The pack is encrypted, and **Encryption** in the export dialog says where its key is:
 
@@ -80,6 +80,8 @@ The pack is encrypted, and **Encryption** in the export dialog says where its ke
 - **None**: the pack keeps the project together and out of sight, no more.
 
 What stays beside the pack in `project/` is not encrypted; the export lists it.
+
+3D models are in the pack as the engine reads them, without the files they were made of. With **Compress the textures of 3D surfaces for the GPU** (on by default), pictures that only materials use, and those of models, are in it as the GPU takes them. They need a quarter of the GPU's memory and load faster, and they have mipmaps: a surface seen from afar shimmers less than in the editor. The pack can become larger, above all where the pictures were JPEGs. Pictures used in 2D, in a user interface or in a graph stay as they are. A picture's **Compression** says otherwise for that one: **None**, or **Color**, **Normal** or **Data** for what it is on a surface.
 
 To hang an application in a new place, press **Ctrl+F10** on its window, or start it with `--setup`. A page opens in the browser of that machine to choose the screen or device of each output and the sound's, and to fit warps and edge blends to the projectors. Nothing else of the show can be changed there, and what is set stays when a new version of the application is put in its place. Turn it off with **Let its outputs be set up on site** in the export dialog.
 

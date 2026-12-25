@@ -148,3 +148,12 @@ set_target_properties(PhModelPartsTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhModelPartsTest)
+
+add_executable(PhCookedModelTest ${CMAKE_CURRENT_SOURCE_DIR}/PhCookedModelTest.cpp)
+target_link_libraries(PhCookedModelTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+set_target_properties(PhCookedModelTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+ph_gtest_discover_tests(PhCookedModelTest)

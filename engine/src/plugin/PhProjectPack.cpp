@@ -5,6 +5,7 @@
 #include "core/PhString.hpp"
 #include "os/PhFilePack.hpp"
 #include "os/PhFilePath.hpp"
+#include "plugin/PhProjectCook.hpp"
 #include "reflection/PhTypeInfo.hpp"
 #include "reflection/PhTypeRegistry.hpp"
 #include "serialization/PhArchiveFile.hpp"
@@ -16,8 +17,10 @@
 #include <fstream>
 #include <iterator>
 #include <map>
+#include <optional>
 #include <set>
 #include <string_view>
+#include <utility>
 
 namespace fs = std::filesystem;
 
@@ -33,9 +36,9 @@ std::string nameIn(const fs::path &file, const fs::path &root) {
   return name;
 }
 
-std::string contentsOf(const fs::path &file) {
+std::string contentsOf(const fs::path &file, uint64_t most = kLargestText) {
   std::error_code failed;
-  if (fs::file_size(file, failed) > kLargestText || failed)
+  if (fs::file_size(file, failed) > most || failed)
     return {};
   std::ifstream in(file, std::ios::binary);
   return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
@@ -46,6 +49,14 @@ bool isDocument(const fs::path &file) {
   const auto ext = file.extension();
   return ext == ".asset" || ext == ".res" || ext == ".scene" ||
          ext == ".prefab";
+}
+
+// Scenes are TOML or YAML by kind, and say neither in their name.
+std::optional<PhArchive> readDocument(const fs::path &file) {
+  const std::string path = PhFilePath::toUtf8(file);
+  if (auto toml = PhArchiveFile::read(path, PhArchive::Format::TOML))
+    return toml;
+  return PhArchiveFile::read(path, PhArchive::Format::YAML);
 }
 
 bool readsPacked(const std::string &assetType, const fs::path &source) {
@@ -92,6 +103,30 @@ std::string percentEncoded(const std::string &name) {
   return out;
 }
 
+// Which of `files` a file called `name` has the path of in its text, as it goes
+// on from its own folder: what it is read with.
+std::set<std::string> filesBeside(const std::string &name,
+                                  const std::string &contents,
+                                  const std::set<std::string> &files) {
+  const std::string text = PhString::toLower(contents);
+  const std::string folder = name.substr(0, name.rfind('/') + 1);
+  std::set<std::string> found;
+  for (const std::string &file : files) {
+    if (file == name || !file.starts_with(folder))
+      continue;
+    const std::string path = file.substr(folder.size());
+    std::string encoded = percentEncoded(path);
+    for (size_t at; (at = encoded.find("%2F")) != std::string::npos;)
+      encoded.replace(at, 3, "/");
+    std::string windows = path;
+    std::ranges::replace(windows, '/', '\\');
+    for (const std::string &form : {path, encoded, windows})
+      if (text.find(PhString::toLower(form)) != std::string::npos)
+        found.insert(file);
+  }
+  return found;
+}
+
 // Which of some file names are in a text.
 class NameFinder {
 public:
@@ -132,8 +167,10 @@ private:
 } // namespace
 
 PhPackedProject phPackProject(const fs::path &project, const fs::path &assets,
-                              const fs::path &pack, const PhPackKey *key) {
+                              const fs::path &pack, const PhPackKey *key,
+                              bool compressesPictures) {
   PhPackedProject result;
+  PhProjectCook cook(compressesPictures);
   std::map<std::string, fs::path> files; // by name in the project
   std::error_code error;
   for (auto it = fs::recursive_directory_iterator(project, error);
@@ -148,6 +185,8 @@ PhPackedProject phPackProject(const fs::path &project, const fs::path &assets,
   std::set<std::string> packed;  // by name in the project
   std::set<std::string> sources; // of these, what an asset is read from
   std::set<std::string> named;   // paths given somewhere, in lower case
+  std::set<std::string> read;    // what any asset is read from
+  std::vector<PhArchive> assetsRead;
   const std::string assetsName = nameIn(assets, project);
   const auto lookThrough = [&](const std::string &text) {
     collectPaths(text, PhFilePath::AssetsPrefix, assetsName + "/", named);
@@ -176,15 +215,38 @@ PhPackedProject phPackProject(const fs::path &project, const fs::path &assets,
       else if (given.starts_with(PhFilePath::ProjectPrefix))
         file = given.substr(PhFilePath::ProjectPrefix.size());
       if (const auto it = files.find(file);
-          it != files.end() && !isDocument(it->second) &&
-          readsPacked(type->asString(), it->second)) {
-        sources.insert(file);
-        lookThrough(contentsOf(it->second));
+          it != files.end() && !isDocument(it->second)) {
+        read.insert(file);
+        cook.addAsset(*asset, file);
+        if (readsPacked(type->asString(), it->second)) {
+          sources.insert(file);
+          lookThrough(contentsOf(it->second));
+        }
       }
     }
     // Its own source is named here by what it is, not by who opens it.
     asset->remove("source");
     lookThrough(asset->dump(PhArchive::Format::TOML));
+    assetsRead.push_back(std::move(*asset));
+  }
+  for (const std::string &name : read)
+    if (cook.isModel(name)) {
+      sources.insert(name);
+      lookThrough(contentsOf(files.at(name)));
+    }
+
+  // What uses which picture.
+  for (const PhArchive &asset : assetsRead)
+    cook.lookThroughAsset(asset);
+  for (const auto &[name, path] : files) {
+    if (path.extension() == ".asset" || name.starts_with(".phantom/"))
+      continue;
+    if (!isDocument(path)) {
+      if (!cook.isCooked(name))
+        cook.lookThroughText(contentsOf(path));
+    } else if (const auto document = readDocument(path)) {
+      cook.lookThrough(*document);
+    }
   }
 
   const auto isNamed = [&](const std::string &name) {
@@ -200,34 +262,91 @@ PhPackedProject phPackProject(const fs::path &project, const fs::path &assets,
     return false;
   };
   std::erase_if(sources, isNamed);
-  // What stays may open its neighbours, which may stay then for the same
-  // reason (a script that names another).
-  for (bool goesOn = true; goesOn && !sources.empty();) {
-    NameFinder finder;
-    for (const std::string &name : sources)
-      finder.add(name.substr(name.rfind('/') + 1));
-    std::set<std::string> found;
-    for (const auto &[name, path] : files)
-      if (!packed.contains(name) && !sources.contains(name))
-        finder.look(contentsOf(path), found);
-    goesOn = std::erase_if(sources, [&](const std::string &name) {
-               return found.contains(
-                   PhString::toLower(name.substr(name.rfind('/') + 1)));
-             }) > 0;
+  // Leaves of `some` only what nothing that stays names. That may open its
+  // neighbours, which may stay then for the same reason (a script that names
+  // another).
+  std::set<std::string> inModels;
+  const auto dropNamed = [&](std::set<std::string> &some) {
+    for (bool goesOn = true; goesOn && !some.empty();) {
+      NameFinder finder;
+      for (const std::string &name : some)
+        finder.add(name.substr(name.rfind('/') + 1));
+      std::set<std::string> found;
+      for (const auto &[name, path] : files)
+        if (!packed.contains(name) && !sources.contains(name) &&
+            !inModels.contains(name))
+          finder.look(contentsOf(path), found);
+      goesOn = std::erase_if(some, [&](const std::string &name) {
+                 return found.contains(
+                     PhString::toLower(name.substr(name.rfind('/') + 1)));
+               }) > 0;
+    }
+  };
+  dropNamed(sources);
+
+  // Models first: one that cannot be read here stays, and what it names too.
+  std::set<std::string> others; // files that nobody is known to read
+  for (const auto &[name, path] : files)
+    if (!packed.contains(name) && !read.contains(name) && !isNamed(name))
+      others.insert(name);
+  const std::set<std::string> before = sources;
+  for (const std::string &name : before) {
+    if (!cook.isModel(name))
+      continue;
+    const fs::path &file = files.at(name);
+    // Its neighbours, and theirs: an .obj names an .mtl, which names pictures.
+    std::set<std::string> beside;
+    if (!others.empty()) {
+      beside = filesBeside(name, contentsOf(file, UINT64_MAX), others);
+      for (std::set<std::string> next = beside; !next.empty();) {
+        std::set<std::string> further;
+        for (const std::string &each : next)
+          further.merge(filesBeside(each, contentsOf(files.at(each)), others));
+        std::erase_if(further, [&](const std::string &each) {
+          return !beside.insert(each).second;
+        });
+        next = std::move(further);
+      }
+    }
+    const auto model = cook.cook(name, file);
+    if (!model) {
+      sources.erase(name);
+      continue;
+    }
+    // In place of the file for now: there may be many, and large.
+    std::ofstream out(file, std::ios::binary);
+    out.write(reinterpret_cast<const char *>(model->data()),
+              static_cast<std::streamsize>(model->size()));
+    out.close();
+    if (!out) {
+      result.error = "could not write " + name;
+      return result;
+    }
+    inModels.merge(beside);
   }
+  if (sources.size() != before.size())
+    dropNamed(sources);
+  dropNamed(inModels);
   packed.insert(sources.begin(), sources.end());
 
   PhFilePackWriter writer(pack, key);
-  for (const std::string &name : packed)
-    if (!writer.add(name, files.at(name)))
+  for (const std::string &name : packed) {
+    const fs::path &file = files.at(name);
+    std::optional<std::vector<uint8_t>> picture;
+    if (sources.contains(name) && !cook.isModel(name))
+      picture = cook.cook(name, file);
+    if (!(picture ? writer.add(name, *picture) : writer.add(name, file)))
       break;
+  }
   if (!writer.finish()) {
     result.error = writer.error();
     return result;
   }
   result.files = packed.size();
+  result.compressed = cook.compressed();
+  result.inModels = {inModels.begin(), inModels.end()};
   for (const auto &[name, path] : files)
-    if (packed.contains(name))
+    if (packed.contains(name) || inModels.contains(name))
       fs::remove(path, error);
     else
       result.loose.push_back(name);

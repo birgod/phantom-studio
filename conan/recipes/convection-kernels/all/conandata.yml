@@ -1,0 +1,4 @@
+sources:
+  "cci.20220622":
+    url: "https://github.com/elasota/ConvectionKernels/archive/350416daa4e98f1c17ffc273b134d0120a2ef230.tar.gz"
+    sha256: "955df000fff2480962509bfbea767bb1c53b5b29883aba94ad832ad42f075803"

@@ -4,9 +4,11 @@
 #include "asset/PhAssetMeta.hpp"
 #include "asset/PhAssetServer.hpp"
 #include "asset/PhAssetTypeDesc.hpp"
+#include "codec/3d/PhCookedModel.hpp"
 #include "codec/PhCodecs.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhLog.hpp"
+#include "os/PhFile.hpp"
 #include "os/PhFilePath.hpp"
 #include "reflection/PhReflection.hpp"
 #include "reflection/PhTypeInfo.hpp"
@@ -22,6 +24,7 @@
 #include "resource/texture/PhTextureResource.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cstdint>
 #include <cstdlib>
@@ -30,7 +33,6 @@
 #include <optional>
 #include <set>
 #include <unordered_map>
-#include <unordered_set>
 
 struct PhSceneContainer3dResource::Impl {
   std::vector<MeshEntry> meshes;
@@ -109,6 +111,8 @@ std::shared_ptr<PhMesh3d> meshFromDecoded(const Ph3dDecodeMesh &decoded) {
 // The file's pixels as an engine image. Returns null for a channel count the
 // engine has no format for, which is the one thing that can go wrong here.
 std::shared_ptr<PhImage> toImage(const Ph3dDecodeTexture &texture) {
+  if (texture.picture)
+    return texture.picture;
   PhImage::Format format = PhImage::Format::Unknown;
   switch (texture.channels) {
   case 1:
@@ -130,18 +134,21 @@ std::shared_ptr<PhImage> toImage(const Ph3dDecodeTexture &texture) {
   return image;
 }
 
-// What each part of a decoded table is called in an id: its key, or its index
-// when it has none (or another part has it already).
-template <typename Part>
-std::vector<std::string> localNames(const std::vector<Part> &parts) {
-  std::vector<std::string> names(parts.size());
-  std::unordered_set<std::string> taken;
-  for (size_t i = 0; i < parts.size(); ++i) {
-    const std::string &key = parts[i].key;
-    names[i] =
-        !key.empty() && taken.insert(key).second ? key : std::to_string(i);
-  }
-  return names;
+// In an exported project a model is under the name its file had, read already.
+bool isCooked(const std::string &path) {
+  PhFile file(path);
+  std::array<uint8_t, 8> header{};
+  return file.open(PhFile::ReadOnly) &&
+         phIsCookedModel(header.data(),
+                         file.read(header.data(), header.size()));
+}
+
+bool readCooked(const std::string &path, Ph3dDecodeResult &result) {
+  PhFile file(path);
+  if (!file.open(PhFile::ReadOnly))
+    return false;
+  const auto bytes = file.readAllBytes();
+  return phReadCookedModel(bytes.data(), bytes.size(), result);
 }
 
 } // namespace
@@ -306,7 +313,7 @@ PhSceneContainer3dResource::createFor(const std::string &path) {
 }
 
 bool PhSceneContainer3dResource::loadFromFile(const std::string &filepath) {
-  if (!codecFor(filepath)) {
+  if (!codecFor(filepath) && !isCooked(filepath)) {
     const std::string extension =
         PhFilePath::toUtf8(PhFilePath::fromUtf8(filepath).extension());
     // Nothing downstream looks like a failure: the container publishes no
@@ -337,6 +344,8 @@ bool PhSceneContainer3dResource::loadFromFile(const std::string &filepath) {
 
 bool PhSceneContainer3dResource::decode(const std::string &path,
                                         Ph3dDecodeResult &result) const {
+  if (isCooked(path))
+    return readCooked(path, result);
   auto *codec = codecFor(path);
   Ph3dDecodeParams params;
   if (!_impl->variants.empty())
@@ -412,12 +421,12 @@ void PhSceneContainer3dResource::refillContent() {
                  _impl->sourcePath);
     return;
   }
-  const auto textureNames = localNames(result.textures);
+  const auto textureNames = ph3dPartNames(result.textures);
   for (size_t i = 0; i < result.textures.size(); ++i)
     if (const auto it = images.find("textures/" + textureNames[i]);
         it != images.end())
       it->second->setImageFromOwner(toImage(result.textures[i]));
-  const auto primitiveNames = localNames(result.primitives);
+  const auto primitiveNames = ph3dPartNames(result.primitives);
   for (size_t i = 0; i < result.primitives.size(); ++i)
     if (const auto it = meshes.find("meshes/" + primitiveNames[i]);
         it != meshes.end())
@@ -670,9 +679,9 @@ bool PhSceneContainer3dResource::applyDecodeResult(Ph3dDecodeResult &&result) {
   clearSceneContents();
   _impl->variantSets = std::move(result.variantSets);
 
-  const auto textureNames = localNames(result.textures);
-  const auto materialNames = localNames(result.materials);
-  const auto primitiveNames = localNames(result.primitives);
+  const auto textureNames = ph3dPartNames(result.textures);
+  const auto materialNames = ph3dPartNames(result.materials);
+  const auto primitiveNames = ph3dPartNames(result.primitives);
 
   // The file's textures and materials, published once each. They are shared
   // tables in the decode result for exactly this reason: a texture used by
@@ -795,7 +804,7 @@ bool PhSceneContainer3dResource::applyDecodeResult(Ph3dDecodeResult &&result) {
 
   // Without a node there is nowhere for them to be.
   if (!result.nodes.empty()) {
-    const auto cameraNames = localNames(result.cameras);
+    const auto cameraNames = ph3dPartNames(result.cameras);
     for (size_t i = 0; i < result.cameras.size(); ++i) {
       Ph3dDecodeCamera &camera = result.cameras[i];
       addCamera("cameras/" + cameraNames[i],
@@ -803,7 +812,7 @@ bool PhSceneContainer3dResource::applyDecodeResult(Ph3dDecodeResult &&result) {
                                     : camera.name,
                 std::move(camera));
     }
-    const auto lightNames = localNames(result.lights);
+    const auto lightNames = ph3dPartNames(result.lights);
     for (size_t i = 0; i < result.lights.size(); ++i) {
       Ph3dDecodeLight &light = result.lights[i];
       addLight("lights/" + lightNames[i],
@@ -959,8 +968,8 @@ void PhSceneContainer3dResource::addHierarchy(Node root,
   }
 
   const auto nodeId = [](int i) { return "nodes/" + std::to_string(i); };
-  const auto skinNames = localNames(result.skins);
-  const auto placesNames = localNames(result.copies);
+  const auto skinNames = ph3dPartNames(result.skins);
+  const auto placesNames = ph3dPartNames(result.copies);
   for (int i : roots)
     root.childIds.push_back(nodeId(i));
   addNode(std::move(root));

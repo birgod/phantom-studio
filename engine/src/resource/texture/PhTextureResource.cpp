@@ -171,6 +171,12 @@ PhGpuTextureFormat blockGpuFormat(PhPixelFormat format) {
     return PhGpuTextureFormat::BC3_RGBA;
   case PhPixelFormat::BC4_R:
     return PhGpuTextureFormat::BC4_R;
+  case PhPixelFormat::BC5_RG:
+    return PhGpuTextureFormat::BC5_RG;
+  case PhPixelFormat::BC6H_RGB:
+    return PhGpuTextureFormat::BC6H_RGB;
+  case PhPixelFormat::BC7_RGBA:
+    return PhGpuTextureFormat::BC7_RGBA;
   default:
     return PhGpuTextureFormat::Unknown;
   }
@@ -196,9 +202,10 @@ bool deviceSamplesEveryPlane(const PhGpuDevice &device, PhPixelFormat format) {
   return true;
 }
 
-// The smaller copies are drawn, one from the other.
-PhGpuTextureUsage usageWith(uint32_t mipLevels) {
-  return mipLevels > 1
+// The smaller copies are drawn, one from the other. Blocks cannot be drawn
+// into: theirs come with the picture.
+PhGpuTextureUsage usageWith(uint32_t mipLevels, PhPixelFormat format) {
+  return mipLevels > 1 && !phIsBlockCompressed(format)
              ? PhGpuTextureUsage::Sampler | PhGpuTextureUsage::ColorTarget
              : PhGpuTextureUsage::Sampler;
 }
@@ -212,6 +219,8 @@ bool PhTextureResource::setMipmapped(bool mipmapped) {
 bool PhTextureResource::isMipmapped() const { return _impl->mipmapped; }
 
 uint32_t PhTextureResource::pictureLevels(const PhImage &image) const {
+  if (!image.mipmaps().empty())
+    return static_cast<uint32_t>(image.mipmaps().size() + 1);
   if (!_impl->mipmapped || phIsBlockCompressed(image.format()))
     return 1;
   return static_cast<uint32_t>(std::bit_width(
@@ -240,7 +249,7 @@ bool PhTextureResource::uploadImageToGpu(const PhImage &image) {
     PhImage decompressed;
     if (!phDecompressBlockImage(image, decompressed))
       return false;
-    return uploadDirect(decompressed, PhGpuTextureFormat::RGBA8);
+    return uploadDirect(decompressed, gpuFormatFor(decompressed.format()));
   }
 
   if (needsYCoCgResolve(image.format()))
@@ -270,7 +279,7 @@ PhTextureResource::buildGpuTexture(const PhImage &image) const {
       if (!phDecompressBlockImage(image, decompressed))
         return nullptr;
       pixels = &decompressed;
-      format = PhGpuTextureFormat::RGBA8;
+      format = gpuFormatFor(decompressed.format());
     }
   }
   if (format == PhGpuTextureFormat::Unknown)
@@ -281,7 +290,7 @@ PhTextureResource::buildGpuTexture(const PhImage &image) const {
   texture->setType(PhGpuTextureType::Texture2D);
   texture->setFormat(format);
   texture->setSize(pixels->width(), pixels->height());
-  texture->setUsage(usageWith(mipLevels));
+  texture->setUsage(usageWith(mipLevels, pixels->format()));
   texture->setMipLevels(mipLevels);
   if (!texture->create())
     return nullptr;
@@ -289,7 +298,8 @@ PhTextureResource::buildGpuTexture(const PhImage &image) const {
   if (!commands)
     return nullptr;
   texture->uploadFromImage(*commands, *pixels);
-  commands->generateMipmaps(*texture);
+  if (pixels->mipmaps().empty())
+    commands->generateMipmaps(*texture);
   // Submitted before it is published, so every draw that can see it is
   // submitted after the copy.
   commands->submit(/*waitForIdle=*/false);
@@ -349,7 +359,7 @@ bool PhTextureResource::uploadDirect(const PhImage &image,
     _impl->gpuTexture->setType(PhGpuTextureType::Texture2D);
     _impl->gpuTexture->setFormat(texFormat);
     _impl->gpuTexture->setSize(image.width(), image.height());
-    _impl->gpuTexture->setUsage(usageWith(mipLevels));
+    _impl->gpuTexture->setUsage(usageWith(mipLevels, image.format()));
     _impl->gpuTexture->setMipLevels(mipLevels);
 
     if (!_impl->gpuTexture->create())
@@ -368,7 +378,8 @@ bool PhTextureResource::uploadDirect(const PhImage &image,
     return false;
 
   _impl->gpuTexture->uploadFromImage(*cmdBuffer, image);
-  cmdBuffer->generateMipmaps(*_impl->gpuTexture);
+  if (image.mipmaps().empty())
+    cmdBuffer->generateMipmaps(*_impl->gpuTexture);
   // Not waiting for idle: the pixels are already in the transfer buffer, and
   // anything that samples the texture is submitted after this on the same
   // queue. Waiting made every streamed frame (a movie, a camera) wait for the
@@ -641,7 +652,7 @@ bool PhTextureResource::uploadRgbResolved(const PhImage &image) {
       if (!phDecompressBlockImage(image, decompressed))
         return false;
       pixels = &decompressed;
-      format = PhGpuTextureFormat::RGBA8;
+      format = gpuFormatFor(decompressed.format());
     }
   }
   if (format == PhGpuTextureFormat::Unknown)

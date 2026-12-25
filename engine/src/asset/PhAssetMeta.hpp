@@ -53,6 +53,11 @@ inline constexpr PhMetaKey<std::string> Companions{"companions"};
 // a type that was looked through: a library that opens the path itself does
 // not find it then.
 inline constexpr PhMetaKey<bool> PacksSource{"packsSource"};
+// Property-level, on a material's reference to a texture: what the numbers of
+// that are on a surface, by a name of PhTextureCompression ("Color", "Normal",
+// "Data"). An exported project has a picture that only such properties name
+// compressed for that.
+inline constexpr PhMetaKey<std::string> PictureUse{"pictureUse"};
 // Type-level. Read ahead when its project opens; false for what is heavy or
 // wanted only on demand.
 inline constexpr PhMetaKey<bool> Preload{"preload", true};

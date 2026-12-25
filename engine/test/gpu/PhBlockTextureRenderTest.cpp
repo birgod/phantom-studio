@@ -1,13 +1,18 @@
 #include <PhEngine.hpp>
+#include <codec/image/PhPictureCompression.hpp>
 #include <core/PhBlockCompression.hpp>
 #include <core/PhImage.hpp>
 #include <gpu/PhGpuCommandBuffer.hpp>
 #include <gpu/PhGpuDevice.hpp>
+#include <gpu/PhGpuSampler.hpp>
 #include <gpu/PhGpuServer.hpp>
 #include <gpu/PhGpuTexture.hpp>
+#include <render/PhColorConvertBlit.hpp>
 #include <resource/texture/PhTextureResource.hpp>
 
+#include <algorithm>
 #include <cstring>
+#include <memory>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -240,5 +245,105 @@ TEST_F(PhBlockTextureRender, GpuResolveMatchesTheCpuFallback) {
   for (int channel = 0; channel < 4; ++channel) {
     EXPECT_NEAR(gpuPixels[channel], cpuPixels.data()[channel], 2)
         << "channel " << channel;
+  }
+}
+
+// A picture of a surface has its mipmaps on the GPU: seen at a size, it is the
+// level of that size, down to those smaller than a block.
+TEST_F(PhBlockTextureRender, EveryMipmapIsWhereItIsSeen) {
+  const auto check = [&](int fullWidth, int fullHeight, PhPixelFormat format,
+                         PhPictureUse use, PhGpuTextureFormat blocks,
+                         int channels) {
+    auto first = std::make_shared<PhImage>(fullWidth, fullHeight, format);
+    if (format == PhPixelFormat::RGBA16F) {
+      auto *halves = reinterpret_cast<uint16_t *>(first->data());
+      std::fill_n(halves, first->totalBytes() / 2, uint16_t{0x3C00}); // 1
+    } else {
+      std::fill_n(first->data(), first->totalBytes(), uint8_t{200});
+    }
+    // Every level in a grey of its own, which no averaging would make.
+    const auto plain = phCompressPicture(first, use);
+    ASSERT_NE(plain, nullptr);
+    std::vector<std::shared_ptr<const PhImage>> levels;
+    for (size_t i = 0; i < plain->mipmaps().size(); ++i) {
+      const PhImage &size = *plain->mipmaps()[i];
+      auto level = std::make_shared<PhImage>(size.width() * 4,
+                                             size.height() * 4, format);
+      if (format == PhPixelFormat::RGBA16F) {
+        auto *halves = reinterpret_cast<uint16_t *>(level->data());
+        for (size_t at = 0; at < level->totalBytes() / 2; ++at)
+          halves[at] =
+              at % 4 == 3 ? 0x3C00 : static_cast<uint16_t>(0x3800 - i * 0x200);
+      } else {
+        std::fill_n(level->data(), level->totalBytes(),
+                    static_cast<uint8_t>(180 - i * 25));
+      }
+      // Its blocks, of one colour, are those of the smaller one as well.
+      const auto large = phCompressPicture(level, use);
+      auto small = std::make_shared<PhImage>(size.width(), size.height(),
+                                             plain->format());
+      std::memcpy(small->data(), large->data(), small->totalBytes());
+      levels.push_back(std::move(small));
+    }
+    plain->setMipmaps(levels);
+
+    TestTexture texture;
+    ASSERT_TRUE(texture.uploadImageToGpu(*plain));
+    ASSERT_NE(texture.gpuTexture(), nullptr);
+    if (_device->supportsTextureFormat(blocks))
+      EXPECT_EQ(texture.gpuTexture()->format(), blocks);
+    ASSERT_EQ(texture.gpuTexture()->mipLevels(), levels.size() + 1);
+
+    PhImage decompressed;
+    if (phIsBlockCompressed(plain->format())) {
+      ASSERT_TRUE(phDecompressBlockImage(*plain, decompressed));
+    }
+    const PhImage &read =
+        phIsBlockCompressed(plain->format()) ? decompressed : *plain;
+    const auto sampler = PhColorConvertBlit::newSampler();
+    for (size_t i = 0; i < levels.size(); ++i) {
+      const int width = levels[i]->width(), height = levels[i]->height();
+      // Rounded down too far, it is between two levels.
+      if (fullHeight / height > 1.2 * (2 << i) && i + 1 < levels.size())
+        continue;
+      // In the texture's own kind, so that nothing is converted.
+      const bool isLight = format == PhPixelFormat::RGBA16F;
+      auto target = _device->newTexture();
+      target->setFormat(isLight ? PhGpuTextureFormat::RGBA16F
+                                : PhGpuTextureFormat::RGBA8);
+      target->setSize(width, height);
+      target->setUsage(PhGpuTextureUsage::ColorTarget |
+                       PhGpuTextureUsage::Sampler);
+      ASSERT_TRUE(target->create());
+      auto commands = _device->acquireCommandBuffer();
+      ASSERT_TRUE(PhColorConvertBlit::draw(*commands, *texture.gpuTexture(),
+                                           *sampler, *target));
+      std::vector<uint8_t> pixels(static_cast<size_t>(width) * height *
+                                  (isLight ? 8 : 4));
+      ASSERT_TRUE(target->download(*commands, pixels.data()));
+      const PhImage &wanted = *read.mipmaps()[i];
+      for (int c = 0; c < channels; ++c)
+        if (isLight)
+          EXPECT_NEAR(reinterpret_cast<const uint16_t *>(pixels.data())[c],
+                      reinterpret_cast<const uint16_t *>(wanted.data())[c], 150)
+              << "level " << i + 1 << " channel " << c;
+        else
+          EXPECT_NEAR(pixels[c], wanted.data()[c], 12)
+              << "level " << i + 1 << " channel " << c;
+    }
+  };
+  // One that fits no blocks brings its own too, and none are drawn over them.
+  check(130, 66, PhPixelFormat::RGB8, PhPictureUse::Color,
+        PhGpuTextureFormat::RGBA8, 3);
+  // Sides that halve to the end, and others: 30x14, 15x7, 7x3.
+  for (const auto &[width, height] : {std::pair{128, 64}, {120, 56}}) {
+    check(width, height, PhPixelFormat::RGB8, PhPictureUse::Color,
+          PhGpuTextureFormat::BC7_RGBA, 3);
+    check(width, height, PhPixelFormat::RGB8, PhPictureUse::Normal,
+          PhGpuTextureFormat::BC5_RG, 2);
+    check(width, height, PhPixelFormat::R8, PhPictureUse::Data,
+          PhGpuTextureFormat::BC4_R, 1);
+    check(width, height, PhPixelFormat::RGBA16F, PhPictureUse::Color,
+          PhGpuTextureFormat::BC6H_RGB, 3);
   }
 }

@@ -73,6 +73,7 @@ bool phHasAlpha(PhPixelFormat format) {
   case PhPixelFormat::RGBA32F:
   case PhPixelFormat::BC3_RGBA:
   case PhPixelFormat::BC3_YCoCg_BC4_A:
+  case PhPixelFormat::BC7_RGBA:
     return true;
   default:
     return false;
@@ -90,6 +91,9 @@ int phBlockBytes(PhPixelFormat format) {
     return 8;
   case PhPixelFormat::BC3_RGBA:
   case PhPixelFormat::BC3_YCoCg:
+  case PhPixelFormat::BC5_RG:
+  case PhPixelFormat::BC6H_RGB:
+  case PhPixelFormat::BC7_RGBA:
     return 16;
   case PhPixelFormat::BC3_YCoCg_BC4_A:
     // Both planes' share of one 4x4 block. Only the total is meaningful here;
@@ -198,6 +202,7 @@ struct PhImage::Impl {
   PhYuvEncoding yuv;
   PhColorSpace color;
   std::shared_ptr<const PhLightCurve> curve;
+  std::vector<std::shared_ptr<const PhImage>> mipmaps;
   // Whose pixels these are, when not its own (reread).
   std::shared_ptr<const PhImage> lender;
 };
@@ -275,6 +280,14 @@ void PhImage::setLightCurve(std::shared_ptr<const PhLightCurve> curve) {
   _impl->curve = std::move(curve);
 }
 
+const std::vector<std::shared_ptr<const PhImage>> &PhImage::mipmaps() const {
+  return _impl->mipmaps;
+}
+
+void PhImage::setMipmaps(std::vector<std::shared_ptr<const PhImage>> mipmaps) {
+  _impl->mipmaps = std::move(mipmaps);
+}
+
 std::shared_ptr<const PhImage>
 PhImage::reread(std::shared_ptr<const PhImage> image,
                 const PhYuvEncoding &encoding,
@@ -306,6 +319,7 @@ void PhImage::resize(int width, int height, Format format) {
   }
 
   _impl->lender.reset();
+  _impl->mipmaps.clear();
   _impl->width = width;
   _impl->height = height;
   _impl->format = format;
@@ -434,6 +448,7 @@ std::shared_ptr<PhImage> PhImage::createSolid(int width, int height,
 
 void PhImage::clear() {
   _impl->lender.reset();
+  _impl->mipmaps.clear();
   _impl->pixelData.clear();
   _impl->width = 0;
   _impl->height = 0;
@@ -469,6 +484,9 @@ PH_REGISTRATION {
       .value("V210", PhPixelFormat::V210)
       .value("R16", PhPixelFormat::R16)
       .value("RG16", PhPixelFormat::RG16)
+      .value("BC5_RG", PhPixelFormat::BC5_RG)
+      .value("BC6H_RGB", PhPixelFormat::BC6H_RGB)
+      .value("BC7_RGBA", PhPixelFormat::BC7_RGBA)
       .endEnum()
       .readOnlyProperty("width", &PhImage::width)
       .readOnlyProperty("height", &PhImage::height)

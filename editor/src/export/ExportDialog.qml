@@ -104,10 +104,17 @@ Rectangle {
                         qsTr("Runs anywhere as it is. Keeps out who looks into its files, not who takes the program apart."),
                         qsTr("Runs only where it is given the .phkey file written beside the folder. Nobody can read the project without that.")
                     ][exporter.encryption] + (exporter.encryption === 0 ? ""
-                        : " " + qsTr("Movies, 3D models and scripts stay as they are."))
+                        : " " + qsTr("Movies and scripts stay as they are."))
                     color: theme.color.textMuted
                     font.pixelSize: theme.font.size.small
                     wrapMode: Text.Wrap
+                }
+                PhCheckBox {
+                    visible: exporter.application && exporter.packs
+                    Layout.leftMargin: root.labelWidth
+                    text: qsTr("Compress the textures of 3D surfaces for the GPU")
+                    checked: exporter.compressTextures
+                    onToggled: exporter.setCompressTextures(checked)
                 }
                 PhCheckBox {
                     visible: exporter.application

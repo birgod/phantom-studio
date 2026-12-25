@@ -2494,6 +2494,12 @@ void showExportReport(QWidget *parent, const PhExportReport &report) {
   }
   for (const auto &file : report.copied)
     details << QObject::tr("Copies in %1").arg(QString::fromStdString(file));
+  if (report.compressed > 0)
+    details << QObject::tr("Compresses %n picture(s) for the GPU", nullptr,
+                           static_cast<int>(report.compressed));
+  for (const auto &file : report.inModels)
+    details << QObject::tr("In its model, not shipped: %1")
+                   .arg(QString::fromStdString(file));
   // What anybody can still open is worth knowing to who had it encrypted.
   const bool isEncrypted = report.encryption != PhExportEncryption::None;
   if (isEncrypted)

@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <vector>
 
 // CPU-side pixel format. Channel count and byte sizes are derived through the
 // helper functions below rather than encoded in the enum value, so float and
@@ -65,6 +66,12 @@ enum class PhPixelFormat : uint8_t {
   // them, and phIsFloatFormat says no.
   R16,
   RG16,
+  // More blocks of 16 bytes, which a picture on a surface is compressed to
+  // (phCompressPicture). BC5 is two channels; BC6H is light (RGB half floats,
+  // none below 0); BC7 is RGB or RGBA with next to nothing lost.
+  BC5_RG,
+  BC6H_RGB,
+  BC7_RGBA,
 };
 
 // How a YUV image's samples map to RGB. Ignored for every other format.
@@ -188,6 +195,13 @@ public:
   // camera's log. Null for every other picture. Kept like the others.
   const std::shared_ptr<const PhLightCurve> &lightCurve() const;
   void setLightCurve(std::shared_ptr<const PhLightCurve> curve);
+
+  // The picture made smaller, for where it is seen small: the first half its
+  // size, each half the one before, down to one pixel or not as far, in its
+  // format. Empty for most pictures, which then shimmer from afar. Whoever
+  // changes the picture sets them again, or none; resize and clear drop them.
+  const std::vector<std::shared_ptr<const PhImage>> &mipmaps() const;
+  void setMipmaps(std::vector<std::shared_ptr<const PhImage>> mipmaps);
 
   // The pixels of `image`, not copied, said to stand for something else: how a
   // person overrules what a file says of itself while others hold the picture

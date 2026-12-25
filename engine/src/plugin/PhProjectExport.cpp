@@ -552,8 +552,10 @@ struct Planner {
             "application shows no window");
       icon(chosen.icon);
       report.packs = chosen.packs;
-      if (chosen.packs)
+      if (chosen.packs) {
         report.encryption = chosen.encryption;
+        report.compressTextures = chosen.compressTextures;
+      }
       if (chosen.carriesOutputs)
         outputs();
     }
@@ -961,11 +963,14 @@ void packProject(const fs::path &folder, PhExportReport &report) {
   }
   PhPackedProject made =
       phPackProject(project, project / PhFilePath::fromUtf8(assets),
-                    folder / PhExportedApp::kPack, key ? &*key : nullptr);
+                    folder / PhExportedApp::kPack, key ? &*key : nullptr,
+                    report.compressTextures);
   if (!made.error.empty())
     report.errors.push_back("Could not pack the project: " + made.error);
   report.packed = static_cast<int64_t>(made.files);
   report.loose = std::move(made.loose);
+  report.compressed = static_cast<int64_t>(made.compressed);
+  report.inModels = std::move(made.inModels);
 }
 
 // For whoever gets the folder: the licences of most of what is on asset sites
@@ -1094,8 +1099,8 @@ PH_REGISTRATION {
             "otherwise.")
       .property("packs", &PhExportSettings::packs)
       .meta(PhMeta::Description,
-            "The application has its project in one file. Movies, models, "
-            "scripts and what is opened by its path stay beside it.")
+            "The application has its project in one file. Movies, scripts and "
+            "what is opened by its path stay beside it.")
       .property("encryption", &PhExportSettings::encryption)
       .meta(PhMeta::Description,
             "Whether that file is encrypted; what stays beside it is not. "
@@ -1103,6 +1108,12 @@ PH_REGISTRATION {
             "into its files, not who takes the program apart. KeyInFile "
             "writes the key into a .phkey file beside the exported folder: "
             "the application runs only where it is given that.")
+      .property("compressTextures", &PhExportSettings::compressTextures)
+      .meta(PhMeta::Description,
+            "The pictures only materials of 3D surfaces use are in that file "
+            "as the GPU takes them: a quarter of the memory there, and calmer "
+            "from afar. One that is to be otherwise says so itself "
+            "(compression of the picture).")
       .property("remoteManagement", &PhExportSettings::remoteManagement)
       .meta(PhMeta::Description,
             "Whether a machine that runs the application may have it looked "
@@ -1158,6 +1169,14 @@ PH_REGISTRATION {
             "How many of the project's files are in its pack")
       .property("loose", &PhExportReport::loose)
       .meta(PhMeta::Description, "Those that are beside it, not encrypted")
+      .property("compressed", &PhExportReport::compressed)
+      .meta(PhMeta::Description,
+            "How many pictures were compressed for the GPU, those of models "
+            "too")
+      .property("inModels", &PhExportReport::inModels)
+      .meta(PhMeta::Description,
+            "Files that only models were read from (their textures): in those "
+            "now, and not shipped")
       .property("encryption", &PhExportReport::encryption)
       .meta(PhMeta::Description, "Where the key of the pack is")
       .property("keyFile", &PhExportReport::keyFile)

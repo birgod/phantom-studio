@@ -3,6 +3,13 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <memory>
+#include <utility>
+#include <vector>
+
+#define BCDECDEF static inline
+#define BCDEC_IMPLEMENTATION
+#include <bcdec.h>
 
 namespace {
 
@@ -116,11 +123,34 @@ void ycocgToRgb(Rgba texels[16]) {
   }
 }
 
-} // namespace
+// Light, which RGBA8 does not hold.
+void decompressLight(const PhImage &source, PhImage &destination) {
+  const int width = source.width(), height = source.height();
+  const uint8_t *block = source.data();
+  auto *halves = reinterpret_cast<uint16_t *>(destination.data());
+  for (int y = 0; y < height; y += 4)
+    for (int x = 0; x < width; x += 4, block += BCDEC_BC6H_BLOCK_SIZE) {
+      uint16_t texels[16][3];
+      bcdec_bc6h_half(block, texels, 4 * 3, /*isSigned=*/0);
+      // As far as the block is in the picture.
+      for (int i = 0; i < 16; ++i)
+        if (x + i % 4 < width && y + i / 4 < height) {
+          uint16_t *out =
+              halves + (static_cast<size_t>(y + i / 4) * width + x + i % 4) * 4;
+          std::memcpy(out, texels[i], sizeof(texels[i]));
+          out[3] = 0x3C00; // 1
+        }
+    }
+}
 
-bool phDecompressBlockImage(const PhImage &source, PhImage &destination) {
+bool decompress(const PhImage &source, PhImage &destination) {
   if (!source.isValid() || !phIsBlockCompressed(source.format()))
     return false;
+  if (source.format() == PhPixelFormat::BC6H_RGB) {
+    destination.resize(source.width(), source.height(), PhPixelFormat::RGBA16F);
+    decompressLight(source, destination);
+    return true;
+  }
 
   const int width = source.width();
   const int height = source.height();
@@ -164,6 +194,17 @@ bool phDecompressBlockImage(const PhImage &source, PhImage &destination) {
       case PhPixelFormat::BC3_YCoCg:
         decodeColorBlock(block + 8, true, texels);
         decodeAlphaBlock(block, texels);
+        break;
+      case PhPixelFormat::BC5_RG: {
+        uint8_t pairs[16][2];
+        bcdec_bc5(block, pairs, 4 * 2);
+        for (int t = 0; t < 16; ++t)
+          texels[t] = {pairs[t][0], pairs[t][1], 0, 255};
+        break;
+      }
+      case PhPixelFormat::BC7_RGBA:
+        static_assert(sizeof(Rgba) == 4);
+        bcdec_bc7(block, texels, 4 * 4);
         break;
       case PhPixelFormat::BC4_R:
         // One channel, which BC4 stores the way BC3 stores alpha. Spread it
@@ -213,5 +254,23 @@ bool phDecompressBlockImage(const PhImage &source, PhImage &destination) {
     }
   }
 
+  return true;
+}
+
+} // namespace
+
+bool phDecompressBlockImage(const PhImage &source, PhImage &destination) {
+  if (!decompress(source, destination))
+    return false;
+  destination.setColorSpace(source.colorSpace());
+  std::vector<std::shared_ptr<const PhImage>> mipmaps;
+  for (const auto &level : source.mipmaps()) {
+    auto decompressed = std::make_shared<PhImage>();
+    if (!decompress(*level, *decompressed))
+      return false;
+    decompressed->setColorSpace(source.colorSpace());
+    mipmaps.push_back(std::move(decompressed));
+  }
+  destination.setMipmaps(std::move(mipmaps));
   return true;
 }

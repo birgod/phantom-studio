@@ -1,0 +1,36 @@
+#pragma once
+
+#include "core/PhImage.hpp"
+#include "reflection/PhApi.hpp"
+
+#include <memory>
+
+// What the numbers of a picture on a surface are, which decides how it is made
+// smaller and what is lost in it.
+enum class PhPictureUse {
+  Color,  // seen as it is
+  Normal, // which way the surface faces: x, y and z in red, green and blue
+  Data,   // a number in each channel: roughness, a mask
+};
+// For one that is used in two ways: what does harm to neither.
+PH_API PhPictureUse phUseForBoth(PhPictureUse one, PhPictureUse other);
+
+// The picture in blocks the GPU samples as they are, at a quarter of the memory
+// of RGBA8 or an eighth of RGBA16F:
+//
+//   colours and data   BC7, or BC4 for one channel
+//   normals            BC5: x and y, and who reads it works out z
+//   light (RGBA16F)    BC6H
+//
+// One they cannot hold stays in its format: one whose sides are no multiples of
+// four, and light with an alpha or below 0.
+//
+// Either way it comes with its mipmaps, down to one pixel, each averaged from
+// the one before: colours as light, and as much as they are seen; normals as
+// directions.
+//
+// For 8-bit pictures of 1, 3 or 4 channels and for RGBA16F; null for any other.
+// Takes a moment (a tenth of a second for 1024x1024), on as many
+// threads as the machine has.
+PH_API std::shared_ptr<PhImage>
+phCompressPicture(std::shared_ptr<const PhImage> picture, PhPictureUse use);

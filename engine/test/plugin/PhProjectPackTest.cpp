@@ -2,6 +2,10 @@
 // or writes through PhFile finds a project as before.
 
 #include <asset/PhAsset.hpp>
+#include <codec/3d/PhCookedModel.hpp>
+#include <codec/PhCodecs.hpp>
+#include <codec/image/PhCookedPicture.hpp>
+#include <core/PhImage.hpp>
 #include <os/PhAtomicFile.hpp>
 #include <os/PhFile.hpp>
 #include <os/PhFileMounts.hpp>
@@ -54,6 +58,32 @@ protected:
     std::ifstream in(root / PhFilePath::fromUtf8(name), std::ios::binary);
     return {std::istreambuf_iterator<char>(in),
             std::istreambuf_iterator<char>()};
+  }
+  // An asset that is read from `source`, with more lines on it.
+  void asset(const std::string &name, const std::string &type,
+             const std::string &source, const std::string &more = {}) const {
+    write("project/assets/" + name + ".asset",
+          "id = \"" + name + "\"\nmode = \"Copy\"\noriginalName = \"" + name +
+              "\"\nsource = \"assets://" + source + "\"\ntype = \"" + type +
+              "\"\n" + more);
+  }
+  void picture(const std::string &source, int side = 8) const {
+    PhImage image(side, side, PhPixelFormat::RGB8);
+    image.fill(uint8_t{90}, uint8_t{120}, uint8_t{230});
+    const fs::path file = root / "project" / "assets" / source;
+    fs::create_directories(file.parent_path());
+    ASSERT_TRUE(PhWriteImage(PhFilePath::toUtf8(file), image));
+  }
+  // The files of the pack of project/, which it was moved to.
+  std::shared_ptr<const PhFilePack> pack(PhPackedProject &made,
+                                         bool compressesPictures = true) const {
+    made = phPackProject(root / "project", root / "project" / "assets",
+                         root / "project.phpack", nullptr, compressesPictures);
+    EXPECT_EQ(made.error, "");
+    std::string error;
+    auto packed = PhFilePack::open(root / "project.phpack", &error);
+    EXPECT_NE(packed, nullptr) << error;
+    return packed;
   }
   static std::string read(const std::string &path) {
     PhFile file(path);
@@ -385,4 +415,149 @@ TEST_F(PhProjectPackTest, OnlyWhatIsReadPackedIsPacked) {
     EXPECT_TRUE(pack->has(name)) << name;
   EXPECT_FALSE(fs::exists(root / "project" / ".phantom"));
   EXPECT_FALSE(fs::exists(root / "project" / "phantom.toml"));
+}
+
+TEST_F(PhProjectPackTest, PicturesOfSurfacesAreMadeForTheGpu) {
+  for (const char *name : {"Wall", "Bumps", "Rough", "Both", "Poster", "Nobody",
+                           "Own", "Forced", "Log", "Pixels", "Script"})
+    picture(std::string(name) + ".png");
+  asset("Wall", "ImageTextureResource", "Wall.png");
+  asset("Bumps", "ImageTextureResource", "Bumps.png");
+  asset("Rough", "ImageTextureResource", "Rough.png");
+  asset("Both", "ImageTextureResource", "Both.png");
+  asset("Poster", "ImageTextureResource", "Poster.png");
+  asset("Nobody", "ImageTextureResource", "Nobody.png");
+  asset("Own", "ImageTextureResource", "Own.png",
+        "[overrides]\ncompression = \"None\"\n");
+  asset("Forced", "ImageTextureResource", "Forced.png",
+        "[overrides]\ncompression = \"Normal\"\n");
+  asset("Log", "ImageTextureResource", "Log.png",
+        "[overrides]\ncolorSpace = \"ACEScg\"\n");
+  asset("Pixels", "ImageTextureResource", "Pixels.png",
+        "[overrides]\nmagFilter = \"Nearest\"\n");
+  asset("Script", "ImageTextureResource", "Script.png");
+  asset("Code", "ScriptResource", "Code.py");
+  write("project/assets/Code.py", "picture = load('Script')\n");
+  // By a material of its own, one in a scene, and a script.
+  write("project/assets/A.res",
+        "__type = \"PbrMaterial3dResource\"\nbaseColorMap = \"Wall\"\n"
+        "normalMap = \"Bumps\"\nmetalnessRoughnessMap = \"Rough\"\n"
+        "emissionColorMap = \"Script\"\ngeometryOcclusionMap = \"Both\"\n");
+  write("project/assets/Main.scene",
+        "[node]\npicture = \"Poster\"\nlist = [\"Both\"]\n[node.material]\n"
+        "__type = \"UnlitMaterial3dResource\"\nbaseColorMap = \"Own\"\n"
+        "[other.material]\n__type = \"LitMaterial3dResource\"\n"
+        "baseColorMap = \"Log\"\nemissionColorMap = \"Pixels\"\n");
+
+  PhPackedProject made;
+  auto packed = pack(made);
+  ASSERT_NE(packed, nullptr);
+  const auto formatOf = [&](const std::string &name) {
+    const auto bytes = packed->read("assets/" + name + ".png");
+    if (!bytes)
+      return PhPixelFormat::Unknown;
+    // By whoever reads pictures, cooked or not.
+    PhImage image;
+    EXPECT_TRUE(PhDecodeImage(bytes->data(), bytes->size(), image, "png"));
+    EXPECT_EQ(image.width(), 8);
+    EXPECT_EQ(phIsCookedPicture(bytes->data(), bytes->size()),
+              !image.mipmaps().empty());
+    return image.format();
+  };
+  EXPECT_EQ(formatOf("Wall"), PhPixelFormat::BC7_RGBA);
+  EXPECT_EQ(formatOf("Bumps"), PhPixelFormat::BC5_RG);
+  EXPECT_EQ(formatOf("Rough"), PhPixelFormat::BC7_RGBA);
+  EXPECT_EQ(formatOf("Forced"), PhPixelFormat::BC5_RG);
+  for (const char *name :
+       {"Both", "Poster", "Nobody", "Own", "Log", "Pixels", "Script"})
+    EXPECT_EQ(formatOf(name), PhPixelFormat::RGB8) << name;
+  EXPECT_EQ(made.compressed, 4u);
+}
+
+TEST_F(PhProjectPackTest, PicturesStayAsTheyAreWhenAskedTo) {
+  picture("Wall.png");
+  asset("Wall", "ImageTextureResource", "Wall.png",
+        "[overrides]\ncompression = \"Color\"\n");
+  const std::string before = onDisk("project/assets/Wall.png");
+  PhPackedProject made;
+  const auto packed = pack(made, false);
+  ASSERT_NE(packed, nullptr);
+  EXPECT_EQ(packed->read("assets/Wall.png"), bytesOf(before));
+  EXPECT_EQ(made.compressed, 0u);
+}
+
+TEST_F(PhProjectPackTest, AModelIsInItAsItWasRead) {
+  const std::string triangle = "v 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvt 1 0\n"
+                               "vt 0 1\nusemtl Wood\nf 1/1 2/2 3/3\n";
+  asset("Chair", "SceneContainer3dResource", "chair/Chair.obj");
+  write("project/assets/chair/Chair.obj", "mtllib Chair.mtl\n" + triangle);
+  write("project/assets/chair/Chair.mtl",
+        "newmtl Wood\nKd 1 1 1\nmap_Kd wood.png\n");
+  picture("chair/wood.png");
+  picture("chair/unknown.png");
+  // As the first, but a script opens it.
+  asset("Table", "SceneContainer3dResource", "table/Table.obj");
+  write("project/assets/table/Table.obj", "mtllib Table.mtl\n" + triangle);
+  write("project/assets/table/Table.mtl",
+        "newmtl Wood\nKd 1 1 1\nmap_Kd oak.png\n");
+  picture("table/oak.png");
+  write("project/assets/tool.py", "open('Table.obj')\n");
+  // Nobody can read this one.
+  asset("Broken", "SceneContainer3dResource", "Broken.gltf");
+  write("project/assets/Broken.gltf", "{\"uri\": \"broken.png\"}");
+  picture("broken.png");
+
+  PhPackedProject made;
+  const auto packed = pack(made);
+  ASSERT_NE(packed, nullptr);
+  EXPECT_EQ(made.inModels, (std::vector<std::string>{"assets/chair/Chair.mtl",
+                                                     "assets/chair/wood.png"}));
+  EXPECT_EQ(made.loose, (std::vector<std::string>{
+                            "assets/Broken.gltf", "assets/broken.png",
+                            "assets/chair/unknown.png",
+                            "assets/table/Table.mtl", "assets/table/Table.obj",
+                            "assets/table/oak.png", "assets/tool.py"}));
+  EXPECT_FALSE(fs::exists(root / "project/assets/chair/wood.png"));
+  const auto bytes = packed->read("assets/chair/Chair.obj");
+  ASSERT_TRUE(bytes.has_value());
+  Ph3dDecodeResult model;
+  ASSERT_TRUE(phReadCookedModel(bytes->data(), bytes->size(), model));
+  ASSERT_EQ(model.primitives.size(), 1u);
+  EXPECT_EQ(model.primitives[0].mesh.indices.size(), 3u);
+  ASSERT_EQ(model.textures.size(), 1u);
+  ASSERT_NE(model.textures[0].picture, nullptr);
+  EXPECT_EQ(model.textures[0].picture->format(), PhPixelFormat::BC7_RGBA);
+  EXPECT_EQ(made.compressed, 1u);
+}
+
+// A part of a model that is shown elsewhere too, or says so itself, is as the
+// file has it.
+TEST_F(PhProjectPackTest, APictureOfAModelMayBeSomethingElseToo) {
+  const std::string obj = "mtllib M.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\n"
+                          "vt 1 0\nvt 0 1\nusemtl A\nf 1/1 2/2 3/3\n";
+  const auto model = [&](const std::string &name, const std::string &more) {
+    asset(name, "SceneContainer3dResource", name + "/M.obj", more);
+    write("project/assets/" + name + "/M.obj", obj);
+    write("project/assets/" + name + "/M.mtl",
+          "newmtl A\nKd 1 1 1\nmap_Kd a.png\n");
+    picture(name + "/a.png");
+  };
+  model("Shown", "");
+  model("Told", "[subresourceOverrides.\"tex:textures/0\"]\n"
+                "compression = \"None\"\n");
+  model("Used", "");
+  write("project/assets/Main.scene",
+        "[node]\npicture = \"Shown#tex:textures/0\"\nmesh = \"Used#mesh:0\"\n");
+  PhPackedProject made;
+  const auto packed = pack(made);
+  ASSERT_NE(packed, nullptr);
+  const auto isCompressed = [&](const std::string &name) {
+    const auto bytes = packed->read("assets/" + name + "/M.obj");
+    Ph3dDecodeResult read;
+    EXPECT_TRUE(bytes && phReadCookedModel(bytes->data(), bytes->size(), read));
+    return read.textures.size() == 1 && read.textures[0].picture != nullptr;
+  };
+  EXPECT_FALSE(isCompressed("Shown"));
+  EXPECT_FALSE(isCompressed("Told"));
+  EXPECT_TRUE(isCompressed("Used"));
 }

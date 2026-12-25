@@ -460,6 +460,12 @@ int exportProject(PhPluginServer &plugins, const std::string &folder) {
                 report.encryption == PhExportEncryption::None ? ""
                                                               : "and encrypts ",
                 static_cast<long long>(report.packed), report.loose.size());
+  if (report.compressed > 0)
+    std::printf("  compresses %lld textures for the GPU\n",
+                static_cast<long long>(report.compressed));
+  if (!report.inModels.empty())
+    std::printf("  puts %zu files into the models that read them\n",
+                report.inModels.size());
   if (!report.keyFile.empty())
     std::printf("  runs only with its key, %s\n", report.keyFile.c_str());
   for (const auto &file : report.loose)

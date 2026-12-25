@@ -165,6 +165,8 @@ bool phIsBlockCompressed(PhGpuTextureFormat format) {
   case PhGpuTextureFormat::BC1_RGBA:
   case PhGpuTextureFormat::BC3_RGBA:
   case PhGpuTextureFormat::BC4_R:
+  case PhGpuTextureFormat::BC5_RG:
+  case PhGpuTextureFormat::BC6H_RGB:
   case PhGpuTextureFormat::BC7_RGBA:
     return true;
   default:
@@ -180,6 +182,7 @@ bool phHoldsLinearLight(PhGpuTextureFormat format) {
   case PhGpuTextureFormat::R32F:
   case PhGpuTextureFormat::RG32F:
   case PhGpuTextureFormat::RGBA32F:
+  case PhGpuTextureFormat::BC6H_RGB:
     return true;
   default:
     return false;
@@ -504,12 +507,41 @@ bool PhGpuTexture::uploadFromImage(PhGpuCommandBuffer &commandBuffer,
   // A float image goes up as it is, into a texture of the same layout.
   const size_t gpuBytesPerPixel = phTexelBytes(_impl->desc.format);
 
-  size_t dataSize =
-      blockCompressed
-          ? phImageByteSize(planeWidth, planeHeight, planeFormat)
-          : static_cast<size_t>(planeWidth) * planeHeight * gpuBytesPerPixel;
-  const size_t planeOffset =
-      phImagePlaneOffset(image.width(), image.height(), image.format(), plane);
+  // The plane, and what of the image's mipmaps the texture has a level for.
+  struct Level {
+    const uint8_t *pixels;
+    size_t available;
+    int width, height;
+    size_t offset, size; // in the transfer buffer
+  };
+  std::vector<Level> levels;
+  size_t dataSize = 0;
+  const auto addLevel = [&](const PhImage &from, size_t start, int width,
+                            int height) {
+    // Vulkan copies whole blocks from where a block may begin.
+    const size_t offset = (dataSize + 15) / 16 * 16;
+    const size_t size =
+        blockCompressed
+            ? phImageByteSize(width, height, planeFormat)
+            : static_cast<size_t>(width) * height * gpuBytesPerPixel;
+    levels.push_back({from.data() + start, from.totalBytes() - start, width,
+                      height, offset, size});
+    dataSize = offset + size;
+  };
+  addLevel(
+      image,
+      phImagePlaneOffset(image.width(), image.height(), image.format(), plane),
+      planeWidth, planeHeight);
+  for (const auto &smaller : image.mipmaps()) {
+    if (plane != 0 || levels.size() >= _impl->desc.mipLevels)
+      break;
+    const Level &before = levels.back();
+    if (smaller->format() != image.format() ||
+        smaller->width() != std::max(1, before.width / 2) ||
+        smaller->height() != std::max(1, before.height / 2))
+      return false;
+    addLevel(*smaller, 0, smaller->width(), smaller->height());
+  }
 
   auto *sdlCmdBuffer =
       static_cast<SDL_GPUCommandBuffer *>(commandBuffer.nativeCommandBuffer());
@@ -555,36 +587,28 @@ bool PhGpuTexture::uploadFromImage(PhGpuCommandBuffer &commandBuffer,
     return false;
   }
 
-  if (image.format() == PhImage::Format::RGB8 &&
-      _impl->desc.format == PhGpuTextureFormat::RGBA8) {
-    const uint8_t *src = image.data();
-    uint8_t *dst = static_cast<uint8_t *>(mappedData);
-    for (int i = 0; i < image.width() * image.height(); ++i) {
-      dst[i * 4 + 0] = src[i * 3 + 0];
-      dst[i * 4 + 1] = src[i * 3 + 1];
-      dst[i * 4 + 2] = src[i * 3 + 2];
-      dst[i * 4 + 3] = 255;
+  for (const Level &level : levels) {
+    const uint8_t *src = level.pixels;
+    uint8_t *dst = static_cast<uint8_t *>(mappedData) + level.offset;
+    if (image.format() == PhImage::Format::RGB8 &&
+        _impl->desc.format == PhGpuTextureFormat::RGBA8) {
+      for (int i = 0; i < level.width * level.height; ++i) {
+        dst[i * 4 + 0] = src[i * 3 + 0];
+        dst[i * 4 + 1] = src[i * 3 + 1];
+        dst[i * 4 + 2] = src[i * 3 + 2];
+        dst[i * 4 + 3] = 255;
+      }
+    } else {
+      std::memcpy(dst, src, std::min(level.size, level.available));
     }
-  } else {
-    std::memcpy(mappedData, image.data() + planeOffset,
-                std::min(dataSize, image.totalBytes() - planeOffset));
   }
   SDL_UnmapGPUTransferBuffer(gpu.get(), transferBuffer);
 
-  SDL_GPUTextureTransferInfo transferSrc{};
-  transferSrc.transfer_buffer = transferBuffer;
-  transferSrc.offset = 0;
-
-  SDL_GPUTextureRegion textureRegion{};
-  textureRegion.texture = _impl->texture;
-  textureRegion.x = 0;
-  textureRegion.y = 0;
-  textureRegion.z = 0;
-  textureRegion.w = _impl->desc.width;
-  textureRegion.h = _impl->desc.height;
-  textureRegion.d = 1;
-  textureRegion.mip_level = 0;
-  textureRegion.layer = 0;
+  // Direct3D 12 takes whole blocks, also where the last one reaches past a
+  // level that is no multiple of four; Vulkan and Metal take the level's size.
+  const char *driver = SDL_GetGPUDeviceDriver(gpu.get());
+  const bool wholeBlocks =
+      blockCompressed && driver && std::string_view(driver) == "direct3d12";
 
   SDL_GPUCopyPass *copyPass = SDL_BeginGPUCopyPass(sdlCmdBuffer);
   if (!copyPass) {
@@ -592,7 +616,22 @@ bool PhGpuTexture::uploadFromImage(PhGpuCommandBuffer &commandBuffer,
     return false;
   }
 
-  SDL_UploadToGPUTexture(copyPass, &transferSrc, &textureRegion, cycle);
+  for (size_t i = 0; i < levels.size(); ++i) {
+    const Level &level = levels[i];
+    SDL_GPUTextureTransferInfo transferSrc{};
+    transferSrc.transfer_buffer = transferBuffer;
+    transferSrc.offset = static_cast<uint32_t>(level.offset);
+
+    SDL_GPUTextureRegion textureRegion{};
+    textureRegion.texture = _impl->texture;
+    textureRegion.w = wholeBlocks ? (level.width + 3) / 4 * 4 : level.width;
+    textureRegion.h = wholeBlocks ? (level.height + 3) / 4 * 4 : level.height;
+    textureRegion.d = 1;
+    textureRegion.mip_level = static_cast<uint32_t>(i);
+    // One fresh backing for all of them.
+    SDL_UploadToGPUTexture(copyPass, &transferSrc, &textureRegion,
+                           cycle && i == 0);
+  }
 
   SDL_EndGPUCopyPass(copyPass);
 

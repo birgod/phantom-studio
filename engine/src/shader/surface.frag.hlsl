@@ -167,7 +167,7 @@ float3 surfaceNormal(Input input, float2 uv)
     if (flags.y == 0)
         return N;
     return phLeantNormal(N, input.worldPos, uv,
-                         normalMap.Sample(normalSmp, uv).xyz * 2.0 - 1.0);
+                         phNormalOf(normalMap.Sample(normalSmp, uv).xyz));
 }
 
 float3 surfaceEmissive(float2 uv, float3 color, float strength, bool useMap)

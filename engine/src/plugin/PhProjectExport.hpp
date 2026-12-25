@@ -77,6 +77,9 @@ public:
   // The project in one file, not as a folder anyone can look into.
   bool packs = true;
   PhExportEncryption encryption = PhExportEncryption::KeyInProgram;
+  // The pictures of surfaces in it as the GPU takes them (PhTextureCompression
+  // says otherwise for one).
+  bool compressTextures = true;
   // PhExportedApp::remoteManagement and siteSetup.
   bool remoteManagement = false;
   bool siteSetup = true;
@@ -122,12 +125,17 @@ struct PH_API PhExportReport {
   // Whether the project is to be packed, how many of its files then were, and
   // which stay beside the pack.
   bool packs = false;
+  bool compressTextures = false;
   PhExportEncryption encryption = PhExportEncryption::None; // of the pack
   // The file its key is in, when that is one of its own. The same one again
   // when it was there already, so that machines that have it go on.
   std::string keyFile;
   int64_t packed = 0;
   std::vector<std::string> loose;
+  // How many pictures were compressed for the GPU, and what is not shipped as
+  // only models were read from it.
+  int64_t compressed = 0;
+  std::vector<std::string> inModels;
   std::vector<std::string> warnings;
   std::vector<std::string> errors;
   int64_t bytes = 0;

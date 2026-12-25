@@ -1,4 +1,5 @@
 #include <PhEngine.hpp>
+#include <codec/image/PhPictureCompression.hpp>
 #include <core/PhColor.hpp>
 #include <core/PhImage.hpp>
 #include <core/PhPrimitiveMesh3d.hpp>
@@ -9,6 +10,7 @@
 #include <resource/3d/PhShaderMaterial3dResource.hpp>
 #include <resource/3d/PhSurfaceMaterial3dResource.hpp>
 #include <resource/3d/PhUnlitMaterial3dResource.hpp>
+#include <resource/texture/PhImageTextureResource.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/3d/PhScene3dRenderer.hpp>
@@ -188,6 +190,49 @@ TEST_F(PhSurfaceMaterialRender, PbrRespondsToSceneLight) {
 
   EXPECT_GT(center.g, 0.3f);
   EXPECT_LT(center.r, 0.25f);
+}
+
+// A normal map in two channels, as an exported project has it, leans the
+// surface as the one of three does, in both shaders.
+TEST_F(PhSurfaceMaterialRender, ANormalMapInBlocksLeansTheSurfaceAsItDid) {
+  auto leaning = std::make_shared<PhImage>(16, 16, PhPixelFormat::RGB8);
+  leaning->fill(uint8_t{230}, uint8_t{100}, uint8_t{197});
+  const std::shared_ptr<PhImage> blocks =
+      phCompressPicture(leaning, PhPictureUse::Normal);
+  ASSERT_NE(blocks, nullptr);
+  ASSERT_EQ(blocks->format(), PhPixelFormat::BC5_RG);
+  const auto render = [](auto material, const std::shared_ptr<PhImage> &map,
+                         PhColor &out) {
+    SurfaceSceneFixture fixture;
+    // Dark enough for the tone mapping to leave the difference.
+    material->setBaseColor(PhColor(0.4f, 0.4f, 0.4f, 1.0f));
+    if (map) {
+      auto texture = std::make_shared<PhImageTextureResource>();
+      texture->setImage(map);
+      material->setNormalMap(PhRef<PhTextureResource>(texture));
+    }
+    fixture.use(material);
+    return renderCenter(fixture.scene, out);
+  };
+  const auto check = [&](auto make) {
+    PhColor flat, wanted, found;
+    if (!render(make(), nullptr, flat))
+      GTEST_SKIP() << "offscreen render unavailable";
+    ASSERT_TRUE(render(make(), leaning, wanted));
+    ASSERT_TRUE(render(make(), blocks, found));
+    EXPECT_LT(wanted.r, flat.r - 0.05f);
+    EXPECT_NEAR(found.r, wanted.r, 0.02f);
+  };
+  check([] {
+    auto material = std::make_shared<PhLitMaterial3dResource>();
+    material->setSpecular(0.0f);
+    return material;
+  });
+  check([] {
+    auto material = std::make_shared<PhPbrMaterial3dResource>();
+    material->setSpecularRoughness(1.0f);
+    return material;
+  });
 }
 
 // ── Lit ──────────────────────────────────────────────────────────────────────

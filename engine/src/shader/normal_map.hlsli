@@ -1,6 +1,17 @@
 #ifndef PH_NORMAL_MAP_HLSLI
 #define PH_NORMAL_MAP_HLSLI
 
+// A sample of a normal map as a direction. One in blocks of two channels (BC5,
+// what an exported project has of them) has no blue, which no other normal map
+// is without: z is then what makes the direction one long.
+float3 phNormalOf(float3 sampled)
+{
+    float3 normal = sampled * 2.0 - 1.0;
+    if (sampled.z <= 0.0)
+        normal.z = sqrt(saturate(1.0 - dot(normal.xy, normal.xy)));
+    return normal;
+}
+
 // The way a surface faces where its normal map leans it: `normal` the way it
 // faces by itself, `lean` what the map says (x the way the picture goes to the
 // right, y the way it goes up). On a frame from screen-space derivatives, so a

@@ -1,5 +1,6 @@
 #include "resource/3d/PhLitMaterial3dResource.hpp"
 
+#include "asset/PhAssetMeta.hpp"
 #include "core/PhByteArray.hpp"
 #include "core/PhSnapshot.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
@@ -237,8 +238,11 @@ PH_REGISTRATION {
                 &PhLitMaterial3dResource::setEmissionLuminance)
       .property("baseColorMap", &PhLitMaterial3dResource::baseColorMap,
                 &PhLitMaterial3dResource::setBaseColorMap)
+      .meta(PhMeta::PictureUse, "Color")
       .property("normalMap", &PhLitMaterial3dResource::normalMap,
                 &PhLitMaterial3dResource::setNormalMap)
+      .meta(PhMeta::PictureUse, "Normal")
       .property("emissionColorMap", &PhLitMaterial3dResource::emissionColorMap,
-                &PhLitMaterial3dResource::setEmissionColorMap);
+                &PhLitMaterial3dResource::setEmissionColorMap)
+      .meta(PhMeta::PictureUse, "Color");
 }

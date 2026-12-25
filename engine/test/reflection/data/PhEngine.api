@@ -3269,12 +3269,14 @@ type Plugin.ExportPlugin
 type Plugin.ExportReport
   constructor()
   property bytes: long
+  property compressed: long
   property copied: List<string>
   property encryption: ExportEncryption
   property errors: List<string>
   property files: List<string>
   property folder: string
   property form: ExportForm
+  property inModels: List<string>
   property keyFile: string
   property leftOut: List<string>
   property loose: List<string>
@@ -3288,6 +3290,7 @@ type Plugin.ExportSettings : Settings
   constructor()
   property carriesOutputs: bool
   property company: string
+  property compressTextures: bool
   property encryption: ExportEncryption
   property exclude: List<string>
   property form: ExportForm
@@ -3902,6 +3905,7 @@ type Resource.ImageTextureResource : TextureResource
   method prepareGpuResources() -> void
   method setImage(arg0: Image) -> void
   property colorSpace: string
+  property compression: TextureCompression
   property hasColorSpace: bool [readonly] [transient]
   property mipmaps: bool
   property sourcePath: string
@@ -8072,7 +8076,7 @@ enum PinDirection: Input=0 Output=1
 enum PinDrive: PushPull=0 OpenDrain=1 OpenSource=2
 enum PinEdge: None=0 Rising=1 Falling=2 Both=3
 enum PinPull: None=0 Up=1 Down=2
-enum PixelFormat: Unknown=0 R8=1 RG8=2 RGB8=3 RGBA8=4 BGR8=5 BGRA8=6 R16F=7 RGBA16F=8 R32F=9 RG32F=10 RGBA32F=11 BC1_RGB=12 BC3_RGBA=13 BC3_YCoCg=14 BC4_R=15 BC3_YCoCg_BC4_A=16 NV12=17 UYVY=18 P010=19 V210=20 R16=21 RG16=22
+enum PixelFormat: Unknown=0 R8=1 RG8=2 RGB8=3 RGBA8=4 BGR8=5 BGRA8=6 R16F=7 RGBA16F=8 R32F=9 RG32F=10 RGBA32F=11 BC1_RGB=12 BC3_RGBA=13 BC3_YCoCg=14 BC4_R=15 BC3_YCoCg_BC4_A=16 NV12=17 UYVY=18 P010=19 V210=20 R16=21 RG16=22 BC5_RG=23 BC6H_RGB=24 BC7_RGBA=25
 enum PlaybackState: Stopped=0 Playing=1 Paused=2 Ended=3
 enum PlayedControl: Controller=0 Pressure=1 PitchBend=2
 enum PlotStyle: Line=0 Area=1 Bars=2 Dots=3
@@ -8165,6 +8169,7 @@ enum TextAnimatorUnit: Letters=0 Words=1 Lines=2
 enum TextChange: Uppercase=0 Lowercase=1 Capitalize=2 Trim=3 Reverse=4
 enum TextCode: Characters=0 Bytes=1
 enum TextEncoding: None=0 Url=1 Json=2 Html=3
+enum TextureCompression: Auto=0 None=1 Color=2 Normal=3 Data=4
 enum TextureFilter: Nearest=0 Linear=1
 enum TextureWrap: Repeat=0 ClampToEdge=1 MirroredRepeat=2
 enum TimecodeGeneratorSource: Internal=0 TimeOfDay=1 Transport=2 Timecode=3

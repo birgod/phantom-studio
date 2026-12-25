@@ -78,6 +78,10 @@ inline SDL_GPUTextureFormat phToSdlTextureFormat(PhGpuTextureFormat format) {
     return SDL_GPU_TEXTUREFORMAT_BC7_RGBA_UNORM;
   case PhGpuTextureFormat::RGB10A2:
     return SDL_GPU_TEXTUREFORMAT_R10G10B10A2_UNORM;
+  case PhGpuTextureFormat::BC5_RG:
+    return SDL_GPU_TEXTUREFORMAT_BC5_RG_UNORM;
+  case PhGpuTextureFormat::BC6H_RGB:
+    return SDL_GPU_TEXTUREFORMAT_BC6H_RGB_UFLOAT;
   default:
     return SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
   }

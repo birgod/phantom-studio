@@ -1,3 +1,12 @@
+add_executable(PhPictureCompressionTest ${CMAKE_CURRENT_SOURCE_DIR}/PhPictureCompressionTest.cpp)
+target_link_libraries(PhPictureCompressionTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+set_target_properties(PhPictureCompressionTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+ph_gtest_discover_tests(PhPictureCompressionTest)
+
 add_executable(PhVariantTest ${CMAKE_CURRENT_SOURCE_DIR}/PhVariantTest.cpp)
 add_executable(PhTypeTest ${CMAKE_CURRENT_SOURCE_DIR}/PhTypeTest.cpp)
 add_executable(PhTypeLineageTest ${CMAKE_CURRENT_SOURCE_DIR}/PhTypeLineageTest.cpp)

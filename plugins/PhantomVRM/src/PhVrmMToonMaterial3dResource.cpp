@@ -1,5 +1,6 @@
 #include "PhVrmMToonMaterial3dResource.hpp"
 
+#include <asset/PhAssetMeta.hpp>
 #include <core/PhByteArray.hpp>
 #include <gpu/PhGpuCommandBuffer.hpp>
 #include <reflection/PhReflection.hpp>
@@ -330,6 +331,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description, "The colour where light falls (linear).")
       .property("baseColorMap", &Material::map<&Parameters::baseColorMap>,
                 &Material::setMap<&Parameters::baseColorMap, "baseColorMap">)
+      .meta(PhMeta::PictureUse, "Color")
       .meta(PhMeta::Description, "Multiplies the base colour and opacity.")
       .property("shadeColor", get<&Parameters::shadeColor>(),
                 set<&Parameters::shadeColor, "shadeColor">())
@@ -337,6 +339,7 @@ PH_REGISTRATION {
       .property(
           "shadeMultiplyMap", &Material::map<&Parameters::shadeMultiplyMap>,
           &Material::setMap<&Parameters::shadeMultiplyMap, "shadeMultiplyMap">)
+      .meta(PhMeta::PictureUse, "Color")
       .meta(PhMeta::Description, "Multiplies the shade colour.")
       .property("shadingShift", get<&Parameters::shadingShift>(),
                 set<&Parameters::shadingShift, "shadingShift">())
@@ -345,6 +348,7 @@ PH_REGISTRATION {
       .property(
           "shadingShiftMap", &Material::map<&Parameters::shadingShiftMap>,
           &Material::setMap<&Parameters::shadingShiftMap, "shadingShiftMap">)
+      .meta(PhMeta::PictureUse, "Data")
       .meta(PhMeta::Description, "Adds to the shift, by its red, scaled.")
       .property(
           "shadingShiftMapScale", get<&Parameters::shadingShiftMapScale>(),
@@ -365,6 +369,7 @@ PH_REGISTRATION {
             "side.")
       .property("normalMap", &Material::map<&Parameters::normalMap>,
                 &Material::setMap<&Parameters::normalMap, "normalMap">)
+      .meta(PhMeta::PictureUse, "Normal")
       .meta(PhMeta::Description, "Bends the surface's normal.")
       .property("normalScale", get<&Parameters::normalScale>(),
                 set<&Parameters::normalScale, "normalScale">())
@@ -375,12 +380,14 @@ PH_REGISTRATION {
       .property(
           "emissionColorMap", &Material::map<&Parameters::emissionColorMap>,
           &Material::setMap<&Parameters::emissionColorMap, "emissionColorMap">)
+      .meta(PhMeta::PictureUse, "Color")
       .meta(PhMeta::Description, "Multiplies the emission.")
       .property("matcapColor", get<&Parameters::matcapColor>(),
                 set<&Parameters::matcapColor, "matcapColor">())
       .meta(PhMeta::Description, "Multiplies the matcap (linear).")
       .property("matcapMap", &Material::map<&Parameters::matcapMap>,
                 &Material::setMap<&Parameters::matcapMap, "matcapMap">)
+      .meta(PhMeta::PictureUse, "Color")
       .meta(PhMeta::Description,
             "Added by the normal as the camera sees it: a sheen.")
       .property("rimColor", get<&Parameters::rimColor>(),
@@ -390,6 +397,7 @@ PH_REGISTRATION {
       .property(
           "rimMultiplyMap", &Material::map<&Parameters::rimMultiplyMap>,
           &Material::setMap<&Parameters::rimMultiplyMap, "rimMultiplyMap">)
+      .meta(PhMeta::PictureUse, "Color")
       .meta(PhMeta::Description, "Multiplies the rim and the matcap.")
       .property("rimLightingMix", get<&Parameters::rimLightingMix>(),
                 set<&Parameters::rimLightingMix, "rimLightingMix">())
@@ -415,6 +423,7 @@ PH_REGISTRATION {
       .property(
           "outlineWidthMap", &Material::map<&Parameters::outlineWidthMap>,
           &Material::setMap<&Parameters::outlineWidthMap, "outlineWidthMap">)
+      .meta(PhMeta::PictureUse, "Data")
       .meta(PhMeta::Description,
             "Multiplies the width, by its green: black draws none.")
       .property("outlineColor", get<&Parameters::outlineColor>(),
@@ -430,6 +439,7 @@ PH_REGISTRATION {
                 &Material::map<&Parameters::uvAnimationMaskMap>,
                 &Material::setMap<&Parameters::uvAnimationMaskMap,
                                   "uvAnimationMaskMap">)
+      .meta(PhMeta::PictureUse, "Data")
       .meta(PhMeta::Description, "Where the UV animation moves, by its blue.")
       .property("uvAnimationScrollX", get<&Parameters::uvAnimationScrollX>(),
                 set<&Parameters::uvAnimationScrollX, "uvAnimationScrollX">())

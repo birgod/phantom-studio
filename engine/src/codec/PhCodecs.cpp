@@ -1,5 +1,6 @@
 #include "codec/PhCodecs.hpp"
 
+#include "codec/image/PhCookedPicture.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhImageOps.hpp"
 #include "core/PhString.hpp"
@@ -177,6 +178,14 @@ bool PhDecodeImage(const uint8_t *data, size_t size, PhImage &out,
                    const PhImageDecodeParams &params) {
   if (!data || size == 0)
     return false;
+  // Under the name its file had, in an exported project.
+  if (phIsCookedPicture(data, size)) {
+    auto picture = phReadCookedPicture(data, size);
+    if (!picture)
+      return false;
+    out = std::move(*picture);
+    return true;
+  }
   const std::string ext = extensionKey(extension);
   auto *codec = PhImageCodecs().findIf([&](const PhImageCodecInterface &c) {
     return c.canDecode(data, std::min<size_t>(size, 16),

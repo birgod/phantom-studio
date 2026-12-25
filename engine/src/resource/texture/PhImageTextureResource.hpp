@@ -8,6 +8,20 @@
 
 class PhImage;
 
+// What an exported project has of a picture. Here it is as its file has it.
+enum class PhTextureCompression {
+  // In blocks the GPU samples as they are, when only materials of surfaces use
+  // it: there it takes a quarter of the memory, and does not shimmer from afar.
+  Auto,
+  // As its file has it.
+  None,
+  // In such blocks whatever uses it, as what it is on a surface: a colour, the
+  // way it faces, or a number a channel (roughness, a mask).
+  Color,
+  Normal,
+  Data,
+};
+
 class PH_API PhImageTextureResource : public PhTextureResource {
 private:
   struct Impl;
@@ -32,6 +46,9 @@ public:
   std::string colorSpace() const;
   void setColorSpace(const std::string &name);
   bool hasColorSpace() const;
+  // For an exported project; not of a picture in a colour space of its own.
+  PhTextureCompression compression() const;
+  void setCompression(PhTextureCompression compression);
   // For the panel, one a line, the empty name first.
   std::string colorSpaceOptions() const;
   // With smaller copies of itself, so that it is smooth where it is seen small

@@ -11,12 +11,16 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
 #include <Eigen/Dense>
+
+class PhImage;
 
 // Codec specific, except for what a caller may know about a file that the file
 // itself does not say. A format that states its axes and unit (glTF, FBX,
@@ -62,6 +66,9 @@ struct Ph3dDecodeMesh {
 
 struct Ph3dDecodeTexture {
   std::string name;
+  // The pixels, in place of those here when it is not null: a picture made for
+  // the GPU has other formats (PhCookedModel.hpp).
+  std::shared_ptr<PhImage> picture;
   PhByteArray data;
   int width = 0;
   int height = 0;
@@ -283,6 +290,20 @@ struct Ph3dDecodeResult {
   // What else the file could have been read as.
   std::vector<Ph3dDecodeVariantSet> variantSets;
 };
+
+// What each part of a table is called in the id it is published under: its key,
+// or its index when it has none (or another part has it already).
+template <typename Part>
+std::vector<std::string> ph3dPartNames(const std::vector<Part> &parts) {
+  std::vector<std::string> names(parts.size());
+  std::unordered_set<std::string> taken;
+  for (size_t i = 0; i < parts.size(); ++i) {
+    const std::string &key = parts[i].key;
+    names[i] =
+        !key.empty() && taken.insert(key).second ? key : std::to_string(i);
+  }
+  return names;
+}
 
 // Turns a mesh's triangles over. A mirroring transform reverses the winding,
 // so whatever applies one rewinds to keep the triangles facing out.

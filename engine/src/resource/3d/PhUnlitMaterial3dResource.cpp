@@ -1,5 +1,6 @@
 #include "resource/3d/PhUnlitMaterial3dResource.hpp"
 
+#include "asset/PhAssetMeta.hpp"
 #include "core/PhByteArray.hpp"
 #include "core/PhSnapshot.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
@@ -115,5 +116,6 @@ PH_REGISTRATION {
       .property("baseColor", &PhUnlitMaterial3dResource::baseColor,
                 &PhUnlitMaterial3dResource::setBaseColor)
       .property("baseColorMap", &PhUnlitMaterial3dResource::baseColorMap,
-                &PhUnlitMaterial3dResource::setBaseColorMap);
+                &PhUnlitMaterial3dResource::setBaseColorMap)
+      .meta(PhMeta::PictureUse, "Color");
 }
