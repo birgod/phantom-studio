@@ -22,9 +22,12 @@ struct Driven {
   std::vector<std::string> late;
 };
 
+// Both kept to the end of the process, as PhGpuServer::renderMutex() is and for
+// its reason: the engine goes at exit after what was first reached while it
+// ran, and unloads its scenes with a last step that asks for the time.
 Driven &driven() {
-  static Driven instance;
-  return instance;
+  static auto *instance = new Driven;
+  return *instance;
 }
 } // namespace
 
@@ -48,8 +51,8 @@ struct Shared {
   std::shared_ptr<const PhShowClock::Content> content;
 };
 Shared &shared() {
-  static Shared instance;
-  return instance;
+  static auto *instance = new Shared;
+  return *instance;
 }
 } // namespace
 
