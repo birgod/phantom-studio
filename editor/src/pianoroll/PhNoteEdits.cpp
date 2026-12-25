@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numeric>
+#include <random>
 
 namespace {
 
@@ -22,6 +23,13 @@ Notes heldTo(const PhNoteClip &clip, Notes notes) {
 
 PhNoteClip::Note &at(PhNoteClip &clip, int note) {
   return clip.notes[static_cast<size_t>(note)];
+}
+
+// That of the notes that are in the track.
+int channelOf(const PhNoteClip &clip, int track) {
+  const auto note =
+      std::ranges::find(clip.notes, track, &PhNoteClip::Note::track);
+  return note == clip.notes.end() ? 1 : note->channel;
 }
 
 // The notes in the order of time again, `notes` where they went, and the clip
@@ -59,12 +67,7 @@ Notes add(PhNoteClip &clip, int track, double quarter, double length,
   track = std::max(0, track);
   if (clip.trackNames.size() <= static_cast<size_t>(track))
     clip.trackNames.resize(static_cast<size_t>(track) + 1);
-  int channel = 1;
-  for (const PhNoteClip::Note &other : clip.notes)
-    if (other.track == track) {
-      channel = other.channel;
-      break;
-    }
+  const int channel = channelOf(clip, track);
   clip.notes.push_back({std::max(0.0, quarter), std::max(kShortest, length),
                         std::clamp(number, 0, 127),
                         static_cast<float>(std::clamp(velocity, 0.01, 1.0)),
@@ -132,6 +135,30 @@ bool changeVelocity(PhNoteClip &clip, const Notes &notes, double by) {
   return changed;
 }
 
+bool changeChance(PhNoteClip &clip, const Notes &notes, double by) {
+  bool changed = false;
+  for (const int note : heldTo(clip, notes)) {
+    float &chance = at(clip, note).chance;
+    const auto next = static_cast<float>(
+        std::clamp(static_cast<double>(chance) + by, 0.0, 1.0));
+    changed |= next != chance;
+    chance = next;
+  }
+  return changed;
+}
+
+bool changeVelocityRange(PhNoteClip &clip, const Notes &notes, double by) {
+  bool changed = false;
+  for (const int note : heldTo(clip, notes)) {
+    float &range = at(clip, note).velocityRange;
+    const auto next = static_cast<float>(
+        std::clamp(static_cast<double>(range) + by, -1.0, 1.0));
+    changed |= next != range;
+    range = next;
+  }
+  return changed;
+}
+
 bool duplicate(PhNoteClip &clip, Notes &notes, double step) {
   notes = heldTo(clip, std::move(notes));
   if (notes.empty())
@@ -169,6 +196,141 @@ bool quantize(PhNoteClip &clip, Notes &notes, double step) {
   if (changed)
     settle(clip, notes);
   return changed;
+}
+
+bool humanize(PhNoteClip &clip, Notes &notes, double quarters, double velocity,
+              uint32_t seed) {
+  notes = heldTo(clip, std::move(notes));
+  if (notes.empty())
+    return false;
+  // Not std::uniform_real_distribution, which differs from machine to machine.
+  std::mt19937 random(seed);
+  const auto either = [&] { return random() / 2147483647.5 - 1.0; };
+  for (const int note : notes) {
+    PhNoteClip::Note &is = at(clip, note);
+    is.quarter = std::max(0.0, is.quarter + quarters * either());
+    is.velocity = static_cast<float>(
+        std::clamp(is.velocity + velocity * either(), 0.01, 1.0));
+  }
+  settle(clip, notes);
+  return true;
+}
+
+bool strum(PhNoteClip &clip, Notes &notes, double quarters) {
+  notes = heldTo(clip, std::move(notes));
+  bool changed = false;
+  for (size_t first = 0; first < notes.size();) {
+    const double begins = at(clip, notes[first]).quarter;
+    size_t last = first + 1;
+    while (last < notes.size() && at(clip, notes[last]).quarter - begins < 1e-3)
+      ++last;
+    Notes chord(notes.begin() + static_cast<std::ptrdiff_t>(first),
+                notes.begin() + static_cast<std::ptrdiff_t>(last));
+    std::ranges::stable_sort(chord, [&](int a, int b) {
+      const int up = at(clip, a).number, on = at(clip, b).number;
+      return quarters < 0.0 ? up > on : up < on;
+    });
+    for (size_t i = 1; i < chord.size(); ++i) {
+      PhNoteClip::Note &is = at(clip, chord[i]);
+      const double by = std::abs(quarters) * static_cast<double>(i);
+      is.quarter += by;
+      is.length = std::max(std::min(is.length, kShortest), is.length - by);
+      changed |= by > 0.0;
+    }
+    first = last;
+  }
+  if (changed)
+    settle(clip, notes);
+  return changed;
+}
+
+bool legato(PhNoteClip &clip, const Notes &notes) {
+  const Notes held = heldTo(clip, notes);
+  bool changed = false;
+  for (size_t i = 0; i < held.size(); ++i) {
+    PhNoteClip::Note &is = at(clip, held[i]);
+    // The rest of a chord is not the next.
+    size_t next = i + 1;
+    while (next < held.size() &&
+           at(clip, held[next]).quarter - is.quarter < kShortest)
+      ++next;
+    if (next == held.size())
+      break;
+    const double length = at(clip, held[next]).quarter - is.quarter;
+    changed |= length != is.length;
+    is.length = length;
+  }
+  return changed;
+}
+
+bool invert(PhNoteClip &clip, const Notes &notes) {
+  const Notes held = heldTo(clip, notes);
+  int lowest = 127, highest = 0;
+  for (const int note : held) {
+    lowest = std::min(lowest, at(clip, note).number);
+    highest = std::max(highest, at(clip, note).number);
+  }
+  if (lowest >= highest)
+    return false;
+  for (const int note : held)
+    at(clip, note).number = lowest + highest - at(clip, note).number;
+  return true;
+}
+
+bool reverse(PhNoteClip &clip, Notes &notes) {
+  notes = heldTo(clip, std::move(notes));
+  if (notes.empty())
+    return false;
+  const double from = at(clip, notes.front()).quarter;
+  double to = from;
+  for (const int note : notes)
+    to = std::max(to, at(clip, note).quarter + at(clip, note).length);
+  bool changed = false;
+  for (const int note : notes) {
+    PhNoteClip::Note &is = at(clip, note);
+    const double next = std::max(0.0, from + to - is.quarter - is.length);
+    changed |= next != is.quarter;
+    is.quarter = next;
+  }
+  if (changed)
+    settle(clip, notes);
+  return changed;
+}
+
+PhNoteClip copy(const PhNoteClip &clip, const Notes &notes, double step) {
+  PhNoteClip copied;
+  for (const int note : heldTo(clip, notes))
+    copied.notes.push_back(clip.notes[static_cast<size_t>(note)]);
+  if (copied.notes.empty())
+    return copied;
+  step = std::max(step, kShortest);
+  const double from =
+      std::floor(copied.notes.front().quarter / step + 1e-6) * step;
+  for (PhNoteClip::Note &note : copied.notes) {
+    note.quarter = std::max(0.0, note.quarter - from);
+    note.track = 0;
+  }
+  return copied;
+}
+
+bool paste(PhNoteClip &clip, Notes &notes, const PhNoteClip &from, int track,
+           double quarter) {
+  if (from.notes.empty())
+    return false;
+  track = std::max(0, track);
+  if (clip.trackNames.size() <= static_cast<size_t>(track))
+    clip.trackNames.resize(static_cast<size_t>(track) + 1);
+  const int channel = channelOf(clip, track);
+  notes.clear();
+  for (PhNoteClip::Note note : from.notes) {
+    note.quarter += std::max(0.0, quarter);
+    note.track = track;
+    note.channel = channel;
+    notes.push_back(static_cast<int>(clip.notes.size()));
+    clip.notes.push_back(note);
+  }
+  settle(clip, notes);
+  return true;
 }
 
 bool setLength(PhNoteClip &clip, double quarters) {

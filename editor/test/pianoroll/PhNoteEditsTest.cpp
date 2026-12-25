@@ -1,6 +1,11 @@
 #include "pianoroll/PhNoteEdits.hpp"
 
+#include "pianoroll/PhNoteTone.hpp"
 #include <audio/PhNoteClip.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -132,4 +137,111 @@ TEST(PhNoteEditsTest, WhatIsOfTheWholeClip) {
   EXPECT_EQ(PhNoteEdits::addTrack(clip), 1);
   PhNoteClip blank;
   EXPECT_EQ(PhNoteEdits::addTrack(blank), 1);
+}
+
+TEST(PhNoteEditsTest, ChancesAndRangesStayWithinWhatTheyCanBe) {
+  PhNoteClip clip = chordClip();
+  EXPECT_FALSE(PhNoteEdits::changeChance(clip, {0}, 0.5));
+  EXPECT_TRUE(PhNoteEdits::changeChance(clip, {0, 1}, -0.25));
+  EXPECT_FLOAT_EQ(clip.notes[1].chance, 0.75f);
+  EXPECT_TRUE(PhNoteEdits::changeChance(clip, {1}, -3.0));
+  EXPECT_EQ(clip.notes[1].chance, 0.0f);
+  EXPECT_TRUE(PhNoteEdits::changeVelocityRange(clip, {2}, -0.25));
+  EXPECT_FLOAT_EQ(clip.notes[2].velocityRange, -0.25f);
+  EXPECT_TRUE(PhNoteEdits::changeVelocityRange(clip, {2}, -3.0));
+  EXPECT_EQ(clip.notes[2].velocityRange, -1.0f);
+}
+
+TEST(PhNoteEditsTest, HumanizedNotesAreALittleOff) {
+  PhNoteClip clip = chordClip();
+  Notes notes{0, 1, 2};
+  EXPECT_TRUE(PhNoteEdits::humanize(clip, notes, 0.05, 0.1, 7));
+  PhNoteClip again = chordClip();
+  Notes same{0, 1, 2};
+  PhNoteEdits::humanize(again, same, 0.05, 0.1, 7);
+  bool differs = false;
+  for (size_t i = 0; i < 3; ++i) {
+    EXPECT_GE(clip.notes[i].quarter, 0.0);
+    EXPECT_NEAR(clip.notes[i].quarter, static_cast<double>(i), 0.05);
+    EXPECT_NEAR(clip.notes[i].velocity, 0.5, 0.1);
+    EXPECT_EQ(clip.notes[i].quarter, again.notes[i].quarter);
+    differs |= clip.notes[i].quarter != static_cast<double>(i);
+  }
+  EXPECT_TRUE(differs);
+}
+
+TEST(PhNoteEditsTest, AChordIsStrummedUpOrDown) {
+  PhNoteClip clip = chordClip();
+  for (auto &note : clip.notes)
+    note.quarter = 1.0;
+  Notes notes{0, 1, 2};
+  PhNoteClip down = clip;
+  EXPECT_TRUE(PhNoteEdits::strum(clip, notes, 0.125));
+  EXPECT_EQ(numbers(clip), (std::vector<int>{60, 64, 67}));
+  EXPECT_EQ(clip.notes[2].quarter, 1.25);
+  EXPECT_EQ(clip.notes[2].length, 0.75) << "it ends where it did";
+  EXPECT_FALSE(PhNoteEdits::strum(clip, notes, 0.125)) << "no chord now";
+  EXPECT_TRUE(PhNoteEdits::strum(down, notes, -0.125));
+  EXPECT_EQ(numbers(down), (std::vector<int>{67, 64, 60}));
+}
+
+TEST(PhNoteEditsTest, LegatoLastsUntilTheNext) {
+  PhNoteClip clip = chordClip();
+  clip.notes[0].length = 0.25;
+  clip.notes[1].length = 5.0;
+  EXPECT_TRUE(PhNoteEdits::legato(clip, {0, 1, 2}));
+  EXPECT_EQ(clip.notes[0].length, 1.0);
+  EXPECT_EQ(clip.notes[1].length, 1.0);
+  EXPECT_EQ(clip.notes[2].length, 1.0);
+  EXPECT_FALSE(PhNoteEdits::legato(clip, {0, 1, 2}));
+}
+
+TEST(PhNoteEditsTest, NotesAreTurnedUpsideDownAndBackwards) {
+  PhNoteClip clip = chordClip();
+  EXPECT_TRUE(PhNoteEdits::invert(clip, {0, 1, 2}));
+  EXPECT_EQ(numbers(clip), (std::vector<int>{67, 63, 60}));
+  clip.notes[2].length = 2.0;
+  Notes notes{0, 1, 2};
+  EXPECT_TRUE(PhNoteEdits::reverse(clip, notes));
+  EXPECT_EQ(numbers(clip), (std::vector<int>{60, 63, 67}));
+  EXPECT_EQ(clip.notes[0].quarter, 0.0);
+  EXPECT_EQ(clip.notes[1].quarter, 2.0);
+  EXPECT_EQ(clip.notes[2].quarter, 3.0);
+  EXPECT_EQ(notes, (Notes{0, 1, 2}));
+}
+
+TEST(PhNoteEditsTest, WhatIsCopiedIsPastedElsewhere) {
+  PhNoteClip clip = chordClip();
+  clip.notes[1].quarter = 1.1; // off the line, and stays so
+  const PhNoteClip copied = PhNoteEdits::copy(clip, {1, 2}, 0.25);
+  ASSERT_EQ(copied.notes.size(), 2u);
+  EXPECT_NEAR(copied.notes[0].quarter, 0.1, 1e-9);
+  Notes notes;
+  EXPECT_TRUE(PhNoteEdits::paste(clip, notes, copied, 1, 6.0));
+  EXPECT_EQ(notes, (Notes{3, 4}));
+  EXPECT_NEAR(clip.notes[3].quarter, 6.1, 1e-9);
+  EXPECT_EQ(clip.notes[3].track, 1);
+  EXPECT_EQ(clip.notes[3].channel, 1);
+  EXPECT_EQ(clip.wholeBars(), 8.0) << "as long as they need";
+  EXPECT_FALSE(PhNoteEdits::paste(clip, notes, {}, 0, 0.0));
+}
+
+TEST(PhNoteToneTest, ItIsAsHighAsTheNoteAndEnds) {
+  PhNoteTone tone(69, 1.0, 48000);
+  std::vector<float> sound(48000 * 2);
+  int frames = 0;
+  while (!tone.isFinished())
+    frames += tone.read(&sound[static_cast<size_t>(frames) * 2], 512, 2);
+  EXPECT_EQ(frames, 28800);
+  EXPECT_EQ(tone.read(sound.data(), 512, 2), 0);
+  // How often it goes up through nothing in a tenth of a second.
+  int rises = 0;
+  float loudest = 0.0f;
+  for (size_t f = 1; f < 4800; ++f) {
+    rises += sound[(f - 1) * 2] < 0.0f && sound[f * 2] >= 0.0f;
+    loudest = std::max(loudest, std::abs(sound[f * 2]));
+  }
+  EXPECT_NEAR(rises, 44, 1);
+  EXPECT_LT(loudest, 0.4f);
+  EXPECT_LT(std::abs(sound[(28800 - 1) * 2]), 0.01f);
 }

@@ -6,6 +6,7 @@
 #include <command/PhCommandServer.hpp>
 #include <resource/audio/PhNoteClipResource.hpp>
 
+#include <QClipboard>
 #include <QGuiApplication>
 #include <QImage>
 #include <QMouseEvent>
@@ -223,6 +224,97 @@ TEST_F(PhPianoRollPanelTest, TheBarsBelowAreHowLoudTheyAre) {
   drag(bar, bar - QPoint(0, 10));
   EXPECT_NEAR(note(1).velocity, 0.7f, 1e-4);
   EXPECT_EQ(note(0).velocity, 0.5f);
+}
+
+TEST_F(PhPianoRollPanelTest, TheBarsBelowMayBeHowLikelyTheyAre) {
+  const QQuickItem *lane = box("velocities");
+  const auto click = [&](const QString &name) {
+    const QQuickItem *item = box(name);
+    ASSERT_NE(item, nullptr) << name.toStdString();
+    QTest::mouseClick(&window, Qt::LeftButton, {},
+                      item->mapToScene({8, item->height() / 2}).toPoint());
+    settle();
+  };
+  const QPoint bar =
+      lane->mapToScene({2.0 * number("pxPerQuarter") + 1, 20}).toPoint();
+  click("lane-chance");
+  EXPECT_EQ(panel->property("lane").toString(), "chance");
+  drag(bar, bar + QPoint(0, 20));
+  EXPECT_NEAR(note(1).chance, 0.6f, 1e-4);
+  EXPECT_EQ(note(1).velocity, 0.5f);
+  click("lane-range");
+  drag(bar, bar + QPoint(0, 10));
+  EXPECT_NEAR(note(1).velocityRange, -0.2f, 1e-4);
+  EXPECT_NEAR(note(1).chance, 0.6f, 1e-4);
+  EXPECT_EQ(note(0).chance, 1.0f);
+}
+
+TEST_F(PhPianoRollPanelTest, OnlyTheNotesOfAScaleAreShown) {
+  EXPECT_EQ(panel->property("rows").toList().size(), 128);
+  panel->setProperty("scaleRoot", 0);
+  panel->setProperty("scale", 1); // C major
+  settle();
+  const auto rows = [&] { return panel->property("rows").toList(); };
+  EXPECT_EQ(rows().size(), 75);
+  EXPECT_FALSE(rows().contains(61));
+  // One that is not in it, but played.
+  model.setSelection({0});
+  model.moveNotes(0.0, 1);
+  settle();
+  EXPECT_EQ(rows().size(), 76);
+  EXPECT_TRUE(rows().contains(61));
+  // Written in a row: the note that the row is.
+  const auto row = [&](double quarter, int key) {
+    const QQuickItem *view = box("view");
+    return view
+        ->mapToScene(
+            {quarter * number("pxPerQuarter") -
+                 view->property("contentX").toDouble(),
+             (static_cast<double>(rows().indexOf(key)) + 0.5) * number("rowH") -
+                 view->property("contentY").toDouble()})
+        .toPoint();
+  };
+  key(Qt::Key_B);
+  drag(row(3.05, 65), row(3.05, 65));
+  ASSERT_EQ(clip->noteCount(), 4);
+  EXPECT_EQ(note(2).number, 65);
+  // Up two rows: A and B.
+  drag(row(3.1, 65), row(3.1, 69));
+  EXPECT_EQ(note(2).number, 69);
+  if (const QString file = qEnvironmentVariable("PH_PANEL_IMAGE");
+      !file.isEmpty()) {
+    QTest::qWait(200);
+    EXPECT_TRUE(window.grabWindow().save(file + ".scale.png"));
+  }
+  panel->setProperty("scale", 0);
+  settle();
+  EXPECT_EQ(rows().size(), 128);
+}
+
+TEST_F(PhPianoRollPanelTest, NotesAreCopiedCutAndPasted) {
+  model.setSelection({0, 1});
+  key(Qt::Key_C, Qt::ControlModifier);
+  EXPECT_EQ(clip->noteCount(), 3);
+  // To where the mouse is: the second beat of the next bar.
+  QTest::mouseMove(&window, at(5.1, 62));
+  settle();
+  key(Qt::Key_V, Qt::ControlModifier);
+  ASSERT_EQ(clip->noteCount(), 5);
+  EXPECT_EQ(note(3).quarter, 5.0);
+  EXPECT_EQ(note(3).number, 60);
+  EXPECT_EQ(note(4).quarter, 7.0);
+  EXPECT_EQ(model.selection(), (QVariantList{3, 4}));
+  key(Qt::Key_X, Qt::ControlModifier);
+  EXPECT_EQ(clip->noteCount(), 3);
+  panel->setProperty("track", 1);
+  settle();
+  EXPECT_TRUE(model.pasteNotes(1, 0.0));
+  EXPECT_EQ(clip->noteCount(), 5);
+  EXPECT_EQ(note(1).track, 1);
+  EXPECT_EQ(note(1).channel, 2);
+  QGuiApplication::clipboard()->setText("a note 1 2 3\nand more");
+  EXPECT_FALSE(model.pasteNotes(0, 0.0));
+  EXPECT_EQ(clip->noteCount(), 5);
 }
 
 TEST_F(PhPianoRollPanelTest, WhatIsTypedIsOfTheWholeClip) {

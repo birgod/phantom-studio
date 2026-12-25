@@ -25,7 +25,8 @@ class PH_EDITOR_API PhPianoRollModel : public QObject {
 
   Q_PROPERTY(bool hasClip READ hasClip NOTIFY changed)
   Q_PROPERTY(QString name READ name NOTIFY changed)
-  // {quarter, length, number, velocity, track}, in the order of time.
+  // {quarter, length, number, velocity, track, chance, range}, in the order of
+  // time.
   Q_PROPERTY(QVariantList notes READ notes NOTIFY changed)
   // What to call each track.
   Q_PROPERTY(QStringList tracks READ tracks NOTIFY changed)
@@ -67,15 +68,34 @@ public:
   Q_INVOKABLE bool isPlaying() const;
   Q_INVOKABLE double playhead() const;
 
+  // What the scales are called, in the order of PhMusicalScale, and the keys of
+  // one from C on, a bit each. That of the music is the musical clock's.
+  Q_INVOKABLE QStringList scales() const;
+  Q_INVOKABLE int keysOf(int scale, int root) const;
+  // A plain tone, to hear how high it is.
+  Q_INVOKABLE void hear(int number, double velocity) const;
+
   Q_INVOKABLE void addNote(int track, double quarter, double length, int number,
                            double velocity);
+  // What was copied, in the track and `quarter` on. False when there is
+  // nothing.
+  Q_INVOKABLE bool pasteNotes(int track, double quarter);
   // All below are of the chosen notes.
   Q_INVOKABLE void moveNotes(double quarters, int semitones);
   Q_INVOKABLE void stretchNotes(double quarters);
   Q_INVOKABLE void changeVelocity(double by);
+  Q_INVOKABLE void changeChance(double by);
+  Q_INVOKABLE void changeVelocityRange(double by);
   Q_INVOKABLE void removeNotes();
+  // As text, for another clip too, or another program's text field.
+  Q_INVOKABLE void copyNotes(double step);
   Q_INVOKABLE void duplicateNotes(double step);
   Q_INVOKABLE void quantizeNotes(double step);
+  Q_INVOKABLE void humanizeNotes(double quarters, double velocity);
+  Q_INVOKABLE void strumNotes(double quarters);
+  Q_INVOKABLE void legatoNotes();
+  Q_INVOKABLE void invertNotes();
+  Q_INVOKABLE void reverseNotes();
 
   Q_INVOKABLE void setBars(int bars);
   Q_INVOKABLE void setTempo(double tempo);

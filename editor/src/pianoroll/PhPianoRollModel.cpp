@@ -1,10 +1,12 @@
 #include "pianoroll/PhPianoRollModel.hpp"
 
 #include "PhEditor.hpp"
+#include "pianoroll/PhNoteTone.hpp"
 #include <PhEngine.hpp>
 #include <asset/PhAsset.hpp>
 #include <asset/PhAssetServer.hpp>
 #include <audio/PhMusicalClock.hpp>
+#include <audio/PhMusicalScale.hpp>
 #include <audio/PhNoteClip.hpp>
 #include <audio/device/PhAudioServer.hpp>
 #include <command/PhCommandServer.hpp>
@@ -12,10 +14,13 @@
 #include <resource/PhResourceServer.hpp>
 #include <resource/audio/PhNoteClipResource.hpp>
 
+#include <QClipboard>
 #include <QFile>
 #include <QFileDialog>
+#include <QGuiApplication>
 #include <QMessageBox>
 #include <QPointer>
+#include <QRandomGenerator>
 #include <algorithm>
 #include <cmath>
 
@@ -101,7 +106,9 @@ void PhPianoRollModel::refresh() {
                                  {"length", note.length},
                                  {"number", note.number},
                                  {"velocity", note.velocity},
-                                 {"track", note.track}});
+                                 {"track", note.track},
+                                 {"chance", note.chance},
+                                 {"range", note.velocityRange}});
   // Somebody else changed them, an undo for one: which they are now is not
   // known. Those of an edit made here are said right after.
   const bool hadSelection = !_selection.empty();
@@ -176,6 +183,38 @@ double PhPianoRollModel::playhead() const {
   return std::fmod(at, _shown->wholeBars());
 }
 
+QStringList PhPianoRollModel::scales() const {
+  return {tr("All Notes"),
+          tr("Major"),
+          tr("Minor"),
+          tr("Harmonic Minor"),
+          tr("Dorian"),
+          tr("Mixolydian"),
+          tr("Major Pentatonic"),
+          tr("Minor Pentatonic"),
+          tr("Blues"),
+          tr("Whole Tone"),
+          tr("Of the Music")};
+}
+
+int PhPianoRollModel::keysOf(int scale, int root) const {
+  const auto *clock = musicalClock();
+  const uint16_t music =
+      clock ? phMusicalKeys(clock->scale(), clock->root(), 0xfff)
+            : uint16_t{0xfff};
+  return phMusicalKeys(static_cast<PhMusicalScale>(scale), root, music);
+}
+
+void PhPianoRollModel::hear(int number, double velocity) const {
+  auto *server = PhEditor::engine().findSubsystem<PhAudioServer>();
+  if (!server)
+    return;
+  // The device says how fast it is once it is open.
+  server->outputDevice();
+  server->playOneShot(std::make_shared<PhNoteTone>(
+      number, velocity, server->format().sampleRate));
+}
+
 void PhPianoRollModel::edit(
     const std::function<bool(PhNoteClip &, PhNoteEdits::Notes &)> &edit) {
   if (!hasClip())
@@ -232,7 +271,40 @@ void PhPianoRollModel::changeVelocity(double by) {
   });
 }
 
+void PhPianoRollModel::changeChance(double by) {
+  edit([&](PhNoteClip &clip, PhNoteEdits::Notes &chosen) {
+    return PhNoteEdits::changeChance(clip, chosen, by);
+  });
+}
+
+void PhPianoRollModel::changeVelocityRange(double by) {
+  edit([&](PhNoteClip &clip, PhNoteEdits::Notes &chosen) {
+    return PhNoteEdits::changeVelocityRange(clip, chosen, by);
+  });
+}
+
 void PhPianoRollModel::removeNotes() { edit(PhNoteEdits::remove); }
+
+void PhPianoRollModel::copyNotes(double step) {
+  const PhNoteClip copied = PhNoteEdits::copy(*_shown, _selection, step);
+  auto *clipboard = QGuiApplication::clipboard();
+  if (clipboard && !copied.notes.empty())
+    clipboard->setText(QString::fromStdString(phWriteNoteText(copied)));
+}
+
+bool PhPianoRollModel::pasteNotes(int track, double quarter) {
+  const auto *clipboard = QGuiApplication::clipboard();
+  if (!clipboard)
+    return false;
+  // A text about something else has no notes.
+  const PhNoteClip from = phReadNoteText(clipboard->text().toStdString());
+  if (from.notes.empty())
+    return false;
+  edit([&](PhNoteClip &clip, PhNoteEdits::Notes &chosen) {
+    return PhNoteEdits::paste(clip, chosen, from, track, quarter);
+  });
+  return true;
+}
 
 void PhPianoRollModel::duplicateNotes(double step) {
   edit([&](PhNoteClip &clip, PhNoteEdits::Notes &chosen) {
@@ -245,6 +317,23 @@ void PhPianoRollModel::quantizeNotes(double step) {
     return PhNoteEdits::quantize(clip, chosen, step);
   });
 }
+
+void PhPianoRollModel::humanizeNotes(double quarters, double velocity) {
+  edit([&](PhNoteClip &clip, PhNoteEdits::Notes &chosen) {
+    return PhNoteEdits::humanize(clip, chosen, quarters, velocity,
+                                 QRandomGenerator::global()->generate());
+  });
+}
+
+void PhPianoRollModel::strumNotes(double quarters) {
+  edit([&](PhNoteClip &clip, PhNoteEdits::Notes &chosen) {
+    return PhNoteEdits::strum(clip, chosen, quarters);
+  });
+}
+
+void PhPianoRollModel::legatoNotes() { edit(PhNoteEdits::legato); }
+void PhPianoRollModel::invertNotes() { edit(PhNoteEdits::invert); }
+void PhPianoRollModel::reverseNotes() { edit(PhNoteEdits::reverse); }
 
 void PhPianoRollModel::setBars(int bars) {
   edit([&](PhNoteClip &clip, PhNoteEdits::Notes &) {

@@ -9,8 +9,9 @@ import PhantomEditor
 // A double click writes a note, and going on dragging makes it longer; with
 // Draw (B) on, a press does. A note is moved by dragging it and made longer or
 // shorter by its right edge, all the chosen ones with it; a drag over nothing
-// chooses what it goes over. The bars below are how loud each is. Places catch
-// on the grid, freely with Alt. The wheel scrolls, Shift across, and Ctrl zooms.
+// chooses what it goes over. The bars below are how loud each is, how likely it
+// is played, or how much its loudness varies. Places catch on the grid, freely
+// with Alt. The wheel scrolls, Shift across, and Ctrl zooms.
 //
 // Only one track is written in at a time; the others show behind it.
 Rectangle {
@@ -40,6 +41,21 @@ Rectangle {
     property real nextLength: 0
     property real nextVelocity: 0.8
 
+    // What the bars below say: "velocity", "chance" or "range".
+    property string lane: "velocity"
+    // A note is heard as it is written, taken or moved to another key.
+    property bool hearing: false
+    // Of the notes there are, those that are shown: by place in
+    // pianoRollModel.scales(), 0 being all.
+    property int scale: 0
+    property int scaleRoot: 0
+    readonly property int musicScale: pianoRollModel.scales().length - 1
+    property int keys: 0xfff
+    // From the top down, and the row each number is in: one that has none is
+    // in that of the next below.
+    property var rows: allRows()
+    property var rowOf: placesOf(rows)
+
     property real pxPerQuarter: 60
     property real rowH: 12
     // One shown before the panel has a size is fitted once it has one.
@@ -60,8 +76,47 @@ Rectangle {
                + (Math.floor(number / 12) - 1);
     }
     function xOf(quarter) { return quarter * pxPerQuarter; }
-    function yOf(number) { return (127 - number) * rowH; }
-    function numberAt(y) { return Math.max(0, Math.min(127, 127 - Math.floor(y / rowH))); }
+    function yOf(number) { return rowOf[Math.max(0, Math.min(127, number))] * rowH; }
+    function numberAt(y) { return rows[Math.max(0, Math.min(rows.length - 1, Math.floor(y / rowH)))]; }
+    function inScale(number) { return (keys >> (number % 12) & 1) === 1; }
+    function allRows() {
+        var all = [];
+        for (var number = 127; number >= 0; --number) all.push(number);
+        return all;
+    }
+    function placesOf(rows) {
+        var places = [], row = 0;
+        for (var number = 127; number >= 0; --number) {
+            while (row < rows.length - 1 && rows[row] > number) ++row;
+            places[number] = row;
+        }
+        return places;
+    }
+    // Those of the scale, and any that a note is on: none is out of sight.
+    function reroll() {
+        keys = scale === 0 ? 0xfff : pianoRollModel.keysOf(scale, scaleRoot);
+        var used = {}, next = [];
+        for (var i = 0; i < notes.length; ++i) used[notes[i].number] = true;
+        for (var number = 127; number >= 0; --number)
+            if (inScale(number) || used[number]) next.push(number);
+        if (next.length === rows.length && next.every(function (n, at) { return n === rows[at]; })) return;
+        // What is in the middle stays there.
+        var middle = numberAt(view.contentY + view.height / 2);
+        rows = next;
+        rowOf = placesOf(next);
+        view.contentY = clampY(yOf(middle) + rowH / 2 - view.height / 2);
+        repaint();
+    }
+    onScaleChanged: reroll()
+    onScaleRootChanged: reroll()
+    onLaneChanged: repaint()
+    function hear(number, velocity) { if (hearing) pianoRollModel.hear(number, velocity); }
+    function paste() {
+        // Where the mouse is, or else at the bar that comes first in sight.
+        var quarter = mouse.containsMouse ? Math.floor(mouse.mouseX / pxPerQuarter / step) * step
+                                          : Math.ceil(view.contentX / pxPerQuarter / barLength - 1e-6) * barLength;
+        pianoRollModel.pasteNotes(track, quarter);
+    }
     function snap(quarter, modifiers) {
         return modifiers & Qt.AltModifier ? quarter : Math.round(quarter / step) * step;
     }
@@ -74,16 +129,19 @@ Rectangle {
     function shown(i) {
         var n = notes[i];
         if (!drag || !chosen[i]) return n;
-        if (drag.mode === "move")
-            return { quarter: n.quarter + drag.quarters, length: n.length,
-                     number: n.number + drag.semitones, velocity: n.velocity, track: n.track };
-        if (drag.mode === "stretch")
-            return { quarter: n.quarter, length: Math.max(Math.min(n.length, 1 / 64), n.length + drag.quarters),
-                     number: n.number, velocity: n.velocity, track: n.track };
-        if (drag.mode === "velocity")
-            return { quarter: n.quarter, length: n.length, number: n.number, track: n.track,
-                     velocity: Math.max(0.01, Math.min(1, n.velocity + drag.by)) };
-        return n;
+        var next = Object.assign({}, n);
+        if (drag.mode === "move") {
+            next.quarter = n.quarter + drag.quarters;
+            next.number = n.number + drag.semitones;
+        } else if (drag.mode === "stretch")
+            next.length = Math.max(Math.min(n.length, 1 / 64), n.length + drag.quarters);
+        else if (drag.mode === "velocity")
+            next.velocity = Math.max(0.01, Math.min(1, n.velocity + drag.by));
+        else if (drag.mode === "chance")
+            next.chance = Math.max(0, Math.min(1, n.chance + drag.by));
+        else if (drag.mode === "range")
+            next.range = Math.max(-1, Math.min(1, n.range + drag.by));
+        return next;
     }
     // The topmost note of the track there, or -1.
     function noteAt(x, y) {
@@ -123,6 +181,7 @@ Rectangle {
         // The places of the notes a drag began with are not these ones'.
         drag = null;
         notes = pianoRollModel.notes;
+        reroll();
         rechoose();
         track = Math.min(track, pianoRollModel.tracks.length - 1);
         repaint();
@@ -164,8 +223,8 @@ Rectangle {
             low = Math.min(low, notes[i].number);
             high = Math.max(high, notes[i].number);
         }
-        var middle = low <= high ? (low + high) / 2 : 60;
-        view.contentY = clampY((127.5 - middle) * rowH - view.height / 2);
+        if (low > high) low = high = 60;
+        view.contentY = clampY((yOf(low) + yOf(high) + rowH - view.height) / 2);
     }
     function zoomAt(factor, viewX) {
         var at = (view.contentX + viewX) / pxPerQuarter;
@@ -193,6 +252,9 @@ Rectangle {
         if (event.key === Qt.Key_Delete || event.key === Qt.Key_Backspace) pianoRollModel.removeNotes();
         else if (event.key === Qt.Key_A && ctrl) chooseAll();
         else if (event.key === Qt.Key_D && ctrl) pianoRollModel.duplicateNotes(step);
+        else if (event.key === Qt.Key_C && ctrl) pianoRollModel.copyNotes(step);
+        else if (event.key === Qt.Key_X && ctrl) { pianoRollModel.copyNotes(step); pianoRollModel.removeNotes(); }
+        else if (event.key === Qt.Key_V && ctrl) paste();
         else if (event.key === Qt.Key_Escape && drag) drag = null;
         else if (event.key === Qt.Key_Escape) choose([]);
         else if (event.key === Qt.Key_Up) pianoRollModel.moveNotes(0, shift ? 12 : 1);
@@ -292,6 +354,60 @@ Rectangle {
             enabled: pianoRollModel.selection.length > 0
             toolTip: "The chosen notes begin on the grid (Q)"
             onClicked: pianoRollModel.quantizeNotes(root.step)
+        }
+        PhButton {
+            objectName: "change"
+            anchors.verticalCenter: parent.verticalCenter
+            text: "Change"
+            enabled: pianoRollModel.selection.length > 0
+            toolTip: "What else can be done with the chosen notes"
+            onClicked: changeMenu.open()
+            PhMenu {
+                id: changeMenu
+                PhMenuItem { text: "Humanize"; onTriggered: pianoRollModel.humanizeNotes(root.step / 10, 0.08) }
+                PhMenuItem { text: "Strum Up"; onTriggered: pianoRollModel.strumNotes(1 / 16) }
+                PhMenuItem { text: "Strum Down"; onTriggered: pianoRollModel.strumNotes(-1 / 16) }
+                PhMenuItem { text: "Legato"; onTriggered: pianoRollModel.legatoNotes() }
+                PhMenuItem { text: "Upside Down"; onTriggered: pianoRollModel.invertNotes() }
+                PhMenuItem { text: "Backwards"; onTriggered: pianoRollModel.reverseNotes() }
+            }
+        }
+        PhComboBox {
+            objectName: "scale"
+            anchors.verticalCenter: parent.verticalCenter
+            width: 120; height: 24
+            model: pianoRollModel.scales()
+            currentIndex: root.scale
+            onActivated: function (index) {
+                root.scale = index;
+                currentIndex = Qt.binding(function () { return root.scale; });
+                root.forceActiveFocus();
+            }
+        }
+        PhComboBox {
+            objectName: "scaleRoot"
+            anchors.verticalCenter: parent.verticalCenter
+            visible: root.scale > 0 && root.scale !== root.musicScale
+            width: 54; height: 24
+            model: ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+            currentIndex: root.scaleRoot
+            onActivated: function (index) {
+                root.scaleRoot = index;
+                currentIndex = Qt.binding(function () { return root.scaleRoot; });
+                root.forceActiveFocus();
+            }
+        }
+        PhToolButton {
+            objectName: "hear"
+            anchors.verticalCenter: parent.verticalCenter
+            text: "Hear"
+            checkable: true
+            checked: root.hearing
+            toolTip: "A plain tone for each note that is written, taken or moved to another key"
+            onToggled: {
+                root.hearing = checked;
+                checked = Qt.binding(function () { return root.hearing; });
+            }
         }
 
         Rectangle { width: 1; height: 18; anchors.verticalCenter: parent.verticalCenter
@@ -406,23 +522,37 @@ Rectangle {
         Column {
             y: -view.contentY
             Repeater {
-                model: 128
+                model: root.rows
                 Rectangle {
-                    required property int index
-                    readonly property int number: 127 - index
+                    required property int modelData
+                    readonly property int number: modelData
                     width: root.keysW
                     height: root.rowH
                     color: root.isBlack(number) ? theme.color.timeline.laneBorder
                                                 : theme.color.timeline.trackHeader
                     PhLabel {
                         anchors { right: parent.right; rightMargin: 4; verticalCenter: parent.verticalCenter }
-                        visible: number % 12 === 0
+                        // With some left out there is no counting from C.
+                        visible: number % 12 === 0 || root.rows.length < 128 && root.rowH >= 10
                         color: theme.color.timeline.trackName
                         font.pixelSize: Math.min(theme.font.size.small, root.rowH)
                         text: root.noteName(number)
                     }
                 }
             }
+        }
+        MouseArea {
+            objectName: "keyMouse"
+            anchors.fill: parent
+            property int heard: -1
+            function hearAt(y) {
+                var number = root.numberAt(y + view.contentY);
+                if (number === heard) return;
+                heard = number;
+                pianoRollModel.hear(number, root.nextVelocity);
+            }
+            onPressed: function (event) { root.forceActiveFocus(); heard = -1; hearAt(event.y); }
+            onPositionChanged: function (event) { hearAt(event.y); }
         }
     }
 
@@ -437,7 +567,7 @@ Rectangle {
         clip: true
         interactive: false
         contentWidth: Math.max(width, root.xOf(root.span))
-        contentHeight: 128 * root.rowH
+        contentHeight: root.rows.length * root.rowH
         onWidthChanged: if (root.needsFit) Qt.callLater(root.fit)
         onHeightChanged: if (root.needsFit) Qt.callLater(root.fit)
         onContentXChanged: root.repaint()
@@ -458,8 +588,9 @@ Rectangle {
                 var left = view.contentX, top = view.contentY;
                 ctx.fillStyle = c.lane;
                 ctx.fillRect(0, 0, width, height);
-                for (var number = root.numberAt(top); number >= root.numberAt(top + height); --number) {
-                    var y = root.yOf(number) - top;
+                for (var row = Math.max(0, Math.floor(top / root.rowH));
+                     row < root.rows.length && row * root.rowH < top + height; ++row) {
+                    var number = root.rows[row], y = row * root.rowH - top;
                     if (root.isBlack(number)) {
                         ctx.fillStyle = c.laneAlt;
                         ctx.fillRect(0, y, width, root.rowH);
@@ -542,6 +673,7 @@ Rectangle {
                     quarter = Math.floor(quarter / root.step + 1e-6) * root.step;
                 root.drag = { mode: "draw", quarter: quarter, number: root.numberAt(y), x: x,
                               length: root.nextLength > 0 ? root.nextLength : root.step };
+                root.hear(root.drag.number, root.nextVelocity);
             }
             onPressed: function (event) {
                 root.forceActiveFocus();
@@ -551,6 +683,7 @@ Rectangle {
                     if (!root.chosen[at]) return; // it was let go
                     root.drag = { mode: root.isEdge(at, event.x) ? "stretch" : "move", note: root.notes[at],
                                   x: event.x, row: root.numberAt(event.y), quarters: 0, semitones: 0 };
+                    root.hear(root.notes[at].number, root.notes[at].velocity);
                 } else if (root.drawing) {
                     beginDraw(event.x, event.y, event.modifiers);
                 } else {
@@ -577,6 +710,8 @@ Rectangle {
                     next.quarters = Math.abs(event.x - drag.x) < 3 && drag.quarters === 0 ? 0
                         : root.snap(drag.note.quarter + by, event.modifiers) - drag.note.quarter;
                     next.semitones = root.numberAt(event.y) - drag.row;
+                    if (next.semitones !== drag.semitones)
+                        root.hear(drag.note.number + next.semitones, drag.note.velocity);
                 } else if (drag.mode === "stretch") {
                     var end = drag.note.quarter + drag.note.length;
                     next.quarters = Math.abs(event.x - drag.x) < 3 && drag.quarters === 0 ? 0
@@ -648,17 +783,42 @@ Rectangle {
             onTriggered: {
                 playhead.visible = pianoRollModel.isPlaying();
                 if (playhead.visible) playhead.x = root.xOf(pianoRollModel.playhead());
+                // The music may go to another key.
+                if (root.scale === root.musicScale && !root.drag
+                        && root.keys !== pianoRollModel.keysOf(root.scale, 0)) root.reroll();
             }
         }
     }
 
-    // ── How loud they are ────────────────────────────────────────────────────
-    PhLabel {
+    // ── How loud they are, and how likely ────────────────────────────────────
+    Column {
         visible: pianoRollModel.hasClip
-        anchors { left: parent.left; leftMargin: 6; verticalCenter: velocities.verticalCenter }
-        color: theme.color.timeline.label
-        font.pixelSize: theme.font.size.small
-        text: "Vel"
+        anchors { left: parent.left; verticalCenter: velocities.verticalCenter }
+        Repeater {
+            model: [{ lane: "velocity", text: "Vel", hint: "How loud each is" },
+                    { lane: "chance", text: "Chance", hint: "How likely it is played, each time round" },
+                    { lane: "range", text: "Range", hint: "How much louder it may be each time, or softer" }]
+            Item {
+                required property var modelData
+                objectName: "lane-" + modelData.lane
+                width: root.keysW
+                height: root.velocityH / 3
+                PhLabel {
+                    anchors { left: parent.left; leftMargin: 4; verticalCenter: parent.verticalCenter }
+                    color: root.lane === modelData.lane ? theme.color.timeline.clipSelected
+                                                        : theme.color.timeline.label
+                    font.pixelSize: theme.font.size.small
+                    text: modelData.text
+                }
+                MouseArea {
+                    id: laneMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    onClicked: { root.lane = modelData.lane; root.forceActiveFocus(); }
+                }
+                PhToolTip { text: modelData.hint; hovered: laneMouse.containsMouse }
+            }
+        }
     }
     Canvas {
         id: velocities
@@ -679,9 +839,18 @@ Rectangle {
                     if (root.notes[i].track !== root.track || isChosen !== (pass === 1)) continue;
                     var n = root.shown(i), x = root.xOf(n.quarter) - view.contentX;
                     if (x < -4 || x > width) continue;
-                    var h = n.velocity * (height - 6);
+                    var h = (root.lane === "chance" ? n.chance : n.velocity) * (height - 6);
                     ctx.fillStyle = isChosen ? c.clipSelected : root.trackColor(n.track);
+                    if (root.lane !== "range") {
+                        ctx.fillRect(x, height - h, 3, h);
+                        continue;
+                    }
+                    // How loud it is faintly, and from there as far as it goes.
+                    ctx.globalAlpha = 0.35;
                     ctx.fillRect(x, height - h, 3, h);
+                    ctx.globalAlpha = 1;
+                    var to = Math.max(0, Math.min(1, n.velocity + n.range)) * (height - 6);
+                    ctx.fillRect(x, height - Math.max(h, to) - 1, 3, Math.abs(to - h) + 2);
                 }
         }
         MouseArea {
@@ -704,7 +873,7 @@ Rectangle {
                 if (at < 0) return;
                 root.pickNote(at, event.modifiers);
                 if (root.chosen[at])
-                    root.drag = { mode: "velocity", y: event.y, by: 0, note: root.notes[at] };
+                    root.drag = { mode: root.lane, y: event.y, by: 0, note: root.notes[at] };
             }
             onPositionChanged: function (event) {
                 if (!root.drag) return;
@@ -716,6 +885,8 @@ Rectangle {
                 var drag = root.drag;
                 root.drag = null;
                 if (!drag || drag.by === 0) return;
+                if (drag.mode === "chance") { pianoRollModel.changeChance(drag.by); return; }
+                if (drag.mode === "range") { pianoRollModel.changeVelocityRange(drag.by); return; }
                 root.nextVelocity = Math.max(0.01, Math.min(1, drag.note.velocity + drag.by));
                 pianoRollModel.changeVelocity(drag.by);
             }
