@@ -14,7 +14,7 @@ namespace {
 // How far a value may be from where it is said to go: nobody can see it.
 constexpr float kNear = 1e-5f;
 
-bool near(const float *a, const float *b, size_t width) {
+bool isNear(const float *a, const float *b, size_t width) {
   for (size_t i = 0; i < width; ++i)
     if (std::abs(a[i] - b[i]) > kNear * std::max(1.0f, std::abs(a[i])))
       return false;
@@ -53,7 +53,7 @@ void thin(std::vector<double> &times, std::vector<float> &values, size_t width,
               static_cast<float>((times[i] - times[from]) /
                                  (times[to] - times[from])),
               width, turns, at.data());
-      if (!near(at.data(), &values[i * width], width))
+      if (!isNear(at.data(), &values[i * width], width))
         return false;
     }
     return true;
@@ -154,7 +154,7 @@ void PhUsdAnimation::add(int node, Ph3dDecodeChannel::Property property,
   // One that never changes is the node's own.
   bool still = true;
   for (size_t key = 1; still && key < times.size(); ++key)
-    still = near(&values[0], &values[key * width], width);
+    still = isNear(&values[0], &values[key * width], width);
   if (still)
     return;
   Moving moving;
