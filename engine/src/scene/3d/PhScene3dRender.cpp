@@ -873,6 +873,8 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
   context.sampleCount =
       msaa ? target.msaaColor->sampleCount() : PhGpuSampleCount::Count1;
   context.time = contentTime();
+  context.viewportX = viewport.x;
+  context.viewportY = viewport.y;
   if (view.requests)
     *view.requests = {};
 

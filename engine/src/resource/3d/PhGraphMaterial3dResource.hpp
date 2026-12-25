@@ -60,6 +60,7 @@ public:
   std::unique_ptr<const PhVertexOffset>
   vertexOffset(double time) const override;
   float vertexReach() const override;
+  bool readsSceneDepth() const override;
 
 protected:
   void beginDraw() override;

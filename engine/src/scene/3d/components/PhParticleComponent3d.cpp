@@ -298,8 +298,11 @@ void PhParticleComponent3d::prepareView3d(const PhRender3dContext &context) {
 
 bool PhParticleComponent3d::readsSceneDepth() const {
   const auto shown = particles();
-  return shown && shown->settings()->softness > 0.0f && liveCount() > 0 &&
-         (!mesh() || hasBands());
+  if (!shown || liveCount() == 0)
+    return false;
+  if (mesh() && material()->isTransparent() && material()->readsSceneDepth())
+    return true;
+  return shown->settings()->softness > 0.0f && (!mesh() || hasBands());
 }
 
 void PhParticleComponent3d::render3d(const PhRender3dContext &context) {

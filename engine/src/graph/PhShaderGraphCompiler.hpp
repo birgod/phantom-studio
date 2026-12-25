@@ -42,10 +42,12 @@ struct PhShaderGraphReads {
   // Of them too, as they were a frame earlier (PhShaderGraphPass::kept).
   std::vector<size_t> previous;
   std::vector<size_t> histories; // of PhShaderGraphProgram::histories
+  // How far what is behind it is (PhSceneDepth). A surface's alone.
+  bool depth = false;
 
   size_t count() const {
     return (picture ? 1 : 0) + textures.size() + passes.size() +
-           previous.size() + histories.size();
+           previous.size() + histories.size() + (depth ? 1 : 0);
   }
   bool operator==(const PhShaderGraphReads &) const = default;
 };
@@ -121,8 +123,19 @@ struct PhShaderGraphOffset {
 //       float4 alpha cutoff (x)
 //       int4   a bit per texture: given at all (x), holds linear light (y)
 //       float4 per value, in the order of `values`
+//       with tellsView alone, ViewRows of them:
+//       float4 the way the view looks (xyz); that times a place, and this, is
+//              how far along it the place is, in metres (w)
+//       float4 where in what is drawn into the view begins (xy) and how large
+//              it is (zw), in pixels
+//       float4 from the camera to its top left corner, one metre along the way
+//              it looks (xyz); 1 without perspective, when it is a place, none
+//              along it (w)
+//       float4 from there to its top right (xyz); 1 when the depth is there (w)
+//       float4 and to its bottom left (xyz)
 //   b1  the scene's lights (lighting.hlsli)              -- Pbr only
-//   t0  the textures, in the order of `textures`, then   -- Pbr only:
+//   t0  the textures, in the order of `textures`, the depth where it reads
+//       that, then                                       -- Pbr only:
 //       irradiance, reflection, shadow atlas, cookie atlas, the view's
 //       occlusion
 //
@@ -173,6 +186,8 @@ struct PhShaderGraphProgram {
   bool usesPicture = false;
   // Its shaders are told which frame it is, and when.
   bool tellsFrame = false;
+  // Its shader is told where in the picture it is. A surface's alone.
+  bool tellsView = false;
   // Every shader of it has all of them.
   std::vector<PhShaderGraphParameter> values;
   std::vector<PhShaderGraphParameter> textures;
@@ -219,6 +234,8 @@ struct PhShaderGraphProgram {
   static constexpr size_t MaxHistoriesRead = 3;
   // How many float4 tellsFrame adds.
   static constexpr size_t FrameRows = 2;
+  // And tellsView.
+  static constexpr size_t ViewRows = 5;
   static_assert(64 + 16 * (MaxValues +
                            MaxHistoriesRead * PhShaderGraphHistory::Rows +
                            FrameRows) <=

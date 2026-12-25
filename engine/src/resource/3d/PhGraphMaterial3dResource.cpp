@@ -4,11 +4,13 @@
 #include "core/PhByteArray.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "reflection/PhReflection.hpp"
+#include "render/PhSceneDepth.hpp"
 #include "render/PhShaderGraphInputs.hpp"
 #include "render/PhVertexOffset.hpp"
 #include "resource/graph/PhShaderGraphResource.hpp"
 #include "resource/texture/PhTextureResource.hpp"
 
+#include <array>
 #include <cstdint>
 #include <cstring>
 #include <utility>
@@ -37,6 +39,41 @@ static_assert(sizeof(PlaceholderBlock) == 48,
               "PlaceholderBlock must be 48 bytes");
 
 constexpr const char *kPlaceholderShader = "surface_unlit";
+
+using ViewRows = std::array<std::array<float, 4>, Program::ViewRows>;
+
+// Where the view looks, and what of it a pixel shows (Program::tellsView).
+ViewRows viewRowsOf(const PhMaterialRenderContext &ctx, bool hasDepth) {
+  const Eigen::Matrix4d vp = ctx.viewProjection.toEigen().cast<double>();
+  const Eigen::Matrix4d inverse = vp.inverse();
+  const auto unproject = [&](double x, double y, double z) {
+    const Eigen::Vector4d p = inverse * Eigen::Vector4d(x, y, z, 1.0);
+    return Eigen::Vector3d(p.head<3>() / p.w());
+  };
+  const Eigen::Vector3d eye = ctx.cameraPosition.toEigen().cast<double>();
+  const Eigen::Vector3d ahead =
+      (unproject(0.0, 0.0, 1.0) - unproject(0.0, 0.0, 0.0)).normalized();
+  const bool flat = vp.row(3).head<3>().norm() < 1e-6;
+  const auto corner = [&](double x, double y) -> Eigen::Vector3d {
+    const Eigen::Vector3d p = unproject(x, y, 0.5);
+    const double metres = ahead.dot(p - eye);
+    if (flat)
+      return p - ahead * metres;
+    return (p - eye) / metres;
+  };
+  const Eigen::Vector3d topLeft = corner(-1.0, 1.0);
+  const auto row = [](const Eigen::Vector3d &xyz, double w) {
+    return std::array<float, 4>{
+        static_cast<float>(xyz.x()), static_cast<float>(xyz.y()),
+        static_cast<float>(xyz.z()), static_cast<float>(w)};
+  };
+  return {
+      row(ahead, -ahead.dot(eye)),
+      {ctx.viewport.x(), ctx.viewport.y(), ctx.viewport.z(), ctx.viewport.w()},
+      row(topLeft, flat ? 1.0 : 0.0),
+      row(corner(1.0, 1.0) - topLeft, hasDepth ? 1.0 : 0.0),
+      row(corner(-1.0, -1.0) - topLeft, 0.0)};
+}
 
 } // namespace
 
@@ -133,8 +170,10 @@ bool PhGraphMaterial3dResource::usesLighting() const {
 }
 
 uint32_t PhGraphMaterial3dResource::environmentSamplerSlot() const {
-  return _impl->program ? static_cast<uint32_t>(_impl->program->textures.size())
-                        : 0u;
+  if (!_impl->program)
+    return 0;
+  return static_cast<uint32_t>(_impl->program->textures.size()) +
+         (_impl->program->reads.depth ? 1u : 0u);
 }
 
 uint32_t PhGraphMaterial3dResource::fragmentSamplerCount() const {
@@ -163,7 +202,22 @@ void PhGraphMaterial3dResource::bindParameters(
   const auto given = _impl->inputs.given();
   for (uint32_t slot = 0; slot < program->textures.size(); ++slot)
     bindTexture(cb, slot, given->texture(program->textures[slot].name));
-  const auto block = blockOf(*program, *given, ctx.cameraPosition, ctx.time);
+  auto block = blockOf(*program, *given, ctx.cameraPosition, ctx.time);
+  PhGpuSampler *const depthSampler = program->reads.depth && ctx.sceneDepth
+                                         ? PhSceneDepth::sampler()
+                                         : nullptr;
+  if (program->reads.depth) {
+    const auto slot = static_cast<uint32_t>(program->textures.size());
+    if (depthSampler)
+      cb.bindFragmentSampler(slot, *ctx.sceneDepth, *depthSampler);
+    else
+      bindTexture(cb, slot, nullptr);
+  }
+  if (program->tellsView) {
+    const ViewRows rows = viewRowsOf(ctx, depthSampler != nullptr);
+    const auto *bytes = reinterpret_cast<const uint8_t *>(rows.data());
+    block.insert(block.end(), bytes, bytes + sizeof(rows));
+  }
   cb.pushFragmentUniformData(0, PhByteArray(block.data(), block.size()));
 }
 
@@ -227,6 +281,11 @@ PhGraphMaterial3dResource::vertexOffset(double time) const {
 float PhGraphMaterial3dResource::vertexReach() const {
   const auto program = _impl->inputs.given()->program();
   return program && program->offset ? program->offset.reach : 0.0f;
+}
+
+bool PhGraphMaterial3dResource::readsSceneDepth() const {
+  const auto program = _impl->inputs.given()->program();
+  return program && program->reads.depth;
 }
 
 void PhGraphMaterial3dResource::bindSubmesh(PhGpuCommandBuffer &cb) {

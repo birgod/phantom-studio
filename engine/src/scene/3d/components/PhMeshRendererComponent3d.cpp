@@ -449,6 +449,7 @@ void PhMeshRenderBatch3d::flush(const PhRender3dContext &context) {
   materialContext.fog = context.fog;
   materialContext.shadingMode = context.shadingMode;
   materialContext.sampleCount = context.sampleCount;
+  materialContext.viewport = context.viewport();
 
   for (const auto &group : _impl->groups) {
     auto *mesh = group.key.mesh;
@@ -592,6 +593,8 @@ void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
   ctx.topology = geometry.topology();
   ctx.sampleCount = context.sampleCount;
   ctx.mirrored = modelMatrix.determinant() < 0.0f;
+  ctx.viewport = context.viewport();
+  ctx.sceneDepth = context.sceneDepth;
 
   auto *vb = view.vertexBuffer();
   auto *ib = view.indexBuffer();
@@ -754,6 +757,14 @@ int PhMeshRendererComponent3d::transparentOrder() const {
       lowest =
           std::min(lowest.value_or(mat->renderOrder()), mat->renderOrder());
   return lowest.value_or(0);
+}
+
+bool PhMeshRendererComponent3d::readsSceneDepth() const {
+  for (size_t slot = 0; slot < _impl->materials.size(); ++slot)
+    if (auto *mat = _impl->drawnAt(slot);
+        mat && mat->isTransparent() && mat->readsSceneDepth())
+      return true;
+  return false;
 }
 
 uint64_t PhMeshRendererComponent3d::depthSignature() const {

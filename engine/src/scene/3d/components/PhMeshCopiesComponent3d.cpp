@@ -623,6 +623,14 @@ int PhMeshCopiesComponent3d::transparentOrder() const {
   return lowest.value_or(0);
 }
 
+bool PhMeshCopiesComponent3d::readsSceneDepth() const {
+  for (size_t slot = 0; slot < _impl->slots(); ++slot)
+    if (const auto *material = _impl->materialAt(slot);
+        material->isTransparent() && material->readsSceneDepth())
+      return true;
+  return false;
+}
+
 void PhMeshCopiesComponent3d::prepareView3d(const PhRender3dContext &context) {
   _impl->copies.sort(context.commandBuffer, context.viewProjection,
                      context.cameraPosition);

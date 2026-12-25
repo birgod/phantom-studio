@@ -59,6 +59,8 @@ void phDrawPlacedMesh(
   drawn.topology = mesh.mesh().topology();
   drawn.sampleCount = context.sampleCount;
   drawn.mirrored = mirrored;
+  drawn.viewport = context.viewport();
+  drawn.sceneDepth = context.sceneDepth;
 
   // What hides what is behind it needs no order.
   PhMeshPlacements placed = placements;

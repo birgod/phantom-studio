@@ -135,6 +135,15 @@ struct PhRender3dContext {
   // The air between, in the Transparent pass: what is drawn there fogs itself
   // (shader/fog.hlsli), as the opaque things have been. Null for none.
   const PhFogUniform *fog = nullptr;
+  // Where in its target the view begins, in pixels: a face of a panorama is one
+  // of several.
+  float viewportX = 0.0f;
+  float viewportY = 0.0f;
+
+  // PhMaterialRenderContext::viewport.
+  PhVector4f viewport() const {
+    return {viewportX, viewportY, viewportWidth, viewportHeight};
+  }
 };
 
 // Context for PhComponent3d::renderGizmo. Editor-only visualizations append

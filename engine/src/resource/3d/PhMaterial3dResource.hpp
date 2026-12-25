@@ -46,6 +46,12 @@ struct PhMaterialRenderContext {
   // which turns every triangle's winding over. Part of the pipeline: the
   // faces that are culled are the other ones.
   bool mirrored = false;
+  // Where in its target the view is drawn (xy) and how large it is (zw), in
+  // pixels.
+  PhVector4f viewport = PhVector4f::Zero();
+  // How far what is behind it is; null unless it is there
+  // (PhRender3dContext::sceneDepth).
+  PhGpuTexture *sceneDepth = nullptr;
 };
 
 class PH_API PhMaterial3dResource : public PhResource {
@@ -79,6 +85,9 @@ public:
   // Whether this material blends with what is behind it, so the scene draws it
   // in the transparent pass. Opaque by default.
   virtual bool isTransparent() const { return false; }
+  // It wants PhMaterialRenderContext::sceneDepth, which only what is drawn over
+  // the opaque part of a view can have.
+  virtual bool readsSceneDepth() const { return false; }
 
   // Where its shadow has holes: where `texture`'s alpha (read at
   // uv * scale + offset) times `alpha` falls below `cutoff` -- hair cards,

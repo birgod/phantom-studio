@@ -31,7 +31,7 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr int64_t kRecordVersion = 7;
+constexpr int64_t kRecordVersion = 8;
 constexpr const char *kRecordFile = "shader.json";
 
 using Place = PhShaderPlace;
@@ -156,12 +156,12 @@ std::vector<PhShaderGraphParameter> parametersFrom(const PhArchive &list) {
 }
 
 PhArchive toArchive(const PhShaderGraphReads &reads) {
-  return PhArchive::object(
-      {{"picture", reads.picture},
-       {"textures", PhArchive::arrayOf(reads.textures)},
-       {"passes", PhArchive::arrayOf(reads.passes)},
-       {"previous", PhArchive::arrayOf(reads.previous)},
-       {"histories", PhArchive::arrayOf(reads.histories)}});
+  return PhArchive::object({{"picture", reads.picture},
+                            {"textures", PhArchive::arrayOf(reads.textures)},
+                            {"passes", PhArchive::arrayOf(reads.passes)},
+                            {"previous", PhArchive::arrayOf(reads.previous)},
+                            {"histories", PhArchive::arrayOf(reads.histories)},
+                            {"depth", reads.depth}});
 }
 
 std::vector<size_t> indexesFrom(const PhArchive &list) {
@@ -177,7 +177,8 @@ PhShaderGraphReads readsFrom(const PhArchive &file) {
           .textures = indexesFrom(file["textures"]),
           .passes = indexesFrom(file["passes"]),
           .previous = indexesFrom(file["previous"]),
-          .histories = indexesFrom(file["histories"])};
+          .histories = indexesFrom(file["histories"]),
+          .depth = file.value("depth", false)};
 }
 
 // What was compiled, kept beside it: all that drawing with it takes, so that a
@@ -230,6 +231,7 @@ struct Record {
          {"usesTime", program.usesTime},
          {"usesPicture", program.usesPicture},
          {"tellsFrame", program.tellsFrame},
+         {"tellsView", program.tellsView},
          {"values", ::toArchive(program.values)},
          {"textures", ::toArchive(program.textures)},
          {"reads", ::toArchive(program.reads)},
@@ -254,6 +256,9 @@ std::vector<std::string> namesFrom(const PhArchive &list) {
 // Whether what its shaders read is there, and drawn before them or kept from
 // the frame before: a file may say anything.
 bool isSound(const PhShaderGraphProgram &program) {
+  const bool surface =
+      program.shading == PhShaderGraphProgram::Shading::Unlit ||
+      program.shading == PhShaderGraphProgram::Shading::Pbr;
   const auto sound = [&](const PhShaderGraphReads &reads, size_t before) {
     return std::ranges::all_of(
                reads.textures,
@@ -265,6 +270,7 @@ bool isSound(const PhShaderGraphProgram &program) {
                                  return index < program.passes.size() &&
                                         program.passes[index].kept;
                                }) &&
+           (!reads.depth || (surface && program.tellsView)) &&
            reads.histories.size() <= PhShaderGraphProgram::MaxHistoriesRead &&
            std::ranges::all_of(reads.histories, [&](size_t index) {
              return index < program.histories.size();
@@ -306,6 +312,7 @@ std::optional<Record> readRecord(const Place &place) {
   record.program.usesTime = file.value("usesTime", false);
   record.program.usesPicture = file.value("usesPicture", false);
   record.program.tellsFrame = file.value("tellsFrame", false);
+  record.program.tellsView = file.value("tellsView", false);
   record.program.values = parametersFrom(file["values"]);
   record.program.textures = parametersFrom(file["textures"]);
   record.program.reads = readsFrom(file["reads"]);
