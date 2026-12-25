@@ -14,6 +14,9 @@ public:
   void write(PhShaderWriter &out) const override;
   const char *offsetInput(const PhShaderWriter &out) const override;
   const char *cutoutInput(const PhShaderWriter &out) const override;
+  const char *lightInput() const override {
+    return _shading == Shading::Custom ? "lighting" : nullptr;
+  }
 
   Shading shading() const override { return _shading; }
   void setShading(Shading shading) { change(_shading, shading, "shading"); }

@@ -25,6 +25,7 @@ PhShaderSurfaceNode::PhShaderSurfaceNode() {
   addInput("coatRoughness", "float");
   addInput("coatIor", "float");
   addInput("offset", "float3");
+  addInput("lighting", "float3");
 }
 
 const char *PhShaderSurfaceNode::offsetInput(const PhShaderWriter &out) const {
@@ -48,6 +49,30 @@ void PhShaderSurfaceNode::write(PhShaderWriter &out) const {
                          out.input("baseColor", 3), emission));
     return;
   }
+  const std::string normal =
+      out.wired("normal") ? std::format("phGraphNormalize({}, at.normal)",
+                                        out.input("normal", 3))
+                          : "at.normal";
+  if (_shading == Shading::Custom) {
+    const std::string color = out.local("color");
+    out.line(
+        std::format("const float3 {} = {};", color, out.input("baseColor", 3)));
+    const std::string around = out.local("around");
+    out.line(std::format("const float3 {} = {} * phLightAround({}) * "
+                         "min(saturate({}), phAmbientOcclusion(at.drawn)) + "
+                         "{};",
+                         around, color, normal, out.input("occlusion", 1),
+                         emission));
+    // Matt, unless the graph says something else.
+    const std::string lights = out.sumOfLights(
+        "lighting", normal,
+        std::format("{} * phLight.color * (phLight.shadow * "
+                    "max(phGraphFacing(phLight, at, phShaded), 0.0))",
+                    color));
+    out.line(std::format("return float4(phFogged({} + {}, at.drawn), alpha);",
+                         around, lights));
+    return;
+  }
   out.line("PhPbrSurface surface;");
   const auto field = [&](const char *name, const std::string &value) {
     out.line(std::format("surface.{} = {};", name, value));
@@ -68,10 +93,7 @@ void PhShaderSurfaceNode::write(PhShaderWriter &out) const {
   field("coatRoughness", number("coatRoughness"));
   field("coatIor", out.input("coatIor", 1));
   field("occlusion", number("occlusion"));
-  field("normal", out.wired("normal")
-                      ? std::format("phGraphNormalize({}, at.normal)",
-                                    out.input("normal", 3))
-                      : "at.normal");
+  field("normal", normal);
   field("emission", emission);
   out.line("return float4(phFogged(phShadePbr(surface, at.drawn, at.view), "
            "at.drawn), alpha);");
@@ -95,12 +117,17 @@ PH_REGISTRATION {
       .beginEnum<PhShaderSurfaceNode::Shading>("ShaderSurfaceShading")
       .value("Unlit", PhShaderSurfaceNode::Shading::Unlit)
       .value("Pbr", PhShaderSurfaceNode::Shading::Pbr)
+      .value("Custom", PhShaderSurfaceNode::Shading::Custom)
       .endEnum()
       .property("shading", &PhShaderSurfaceNode::shading,
                 &PhShaderSurfaceNode::setShading)
       .meta(PhMeta::Description,
             "Pbr is lit by the scene as the PBR material is. Unlit shows the "
-            "base colour and the emission as they are.")
+            "base colour and the emission as they are. Custom is lit as what "
+            "is wired into its lighting says, worked out for each light (the "
+            "Light node) and added up; to that comes the base colour in the "
+            "light from all round, and the emission. With nothing wired in "
+            "it is matt.")
       .property("baseColor", &PhShaderSurfaceNode::baseColor,
                 &PhShaderSurfaceNode::setBaseColor)
       .meta(PhMeta::Description, "Linear, as every colour in the graph.");

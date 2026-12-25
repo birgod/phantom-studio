@@ -268,6 +268,80 @@ float phGraphBehind(float2 screen)
 }
 #endif
 
+#ifdef PH_GRAPH_COLOR
+// Where in the picture a place is seen.
+float2 phGraphOnScreen(float3 place)
+{
+    const float ahead = max(phGraphAhead(place), 1e-3);
+    const float3 ray = (phView[2].w > 0.5 ? place - phView[0].xyz * ahead
+                                          : (place - phCamera.xyz) / ahead) -
+                       phView[2].xyz;
+    return float2(dot(ray, phView[3].xyz) / dot(phView[3].xyz, phView[3].xyz),
+                  dot(ray, phView[4].xyz) / dot(phView[4].xyz, phView[4].xyz));
+}
+
+// What is behind the surface, as light: what is seen there in the picture,
+// blurred by so much of its height. The air before the surface is in it already
+// and comes over the surface once more, so that is taken out.
+float3 phGraphSceneColor(PhGraphPoint at, float2 screen, float blur)
+{
+    if (phView[4].w < 0.5)
+        return 0.0;
+    screen = saturate(screen);
+    float3 light;
+    const float pixels = blur * phView[1].w;
+    if (pixels < 0.05)
+    {
+        light = phSceneColor.SampleLevel(phSceneColorSampler, screen, 0.0).rgb;
+    }
+    else
+    {
+        // A Gaussian of that deviation, by places evenly over a disk, each of
+        // a copy whose texels are as wide as they are apart.
+        const int kPlaces = 24;
+        const float level = log2(max(pixels * 0.75, 1.0));
+        const float2 deviation =
+            blur * float2(phView[1].w / phView[1].z, 1.0);
+        float total = 0.0;
+        light = 0.0;
+        [loop] for (int i = 0; i < kPlaces; ++i)
+        {
+            const float far = 2.2 * sqrt((i + 0.5) / kPlaces);
+            float2 way;
+            sincos(i * 2.39996323, way.y, way.x);
+            const float weight = exp(-0.5 * far * far);
+            light += phSceneColor.SampleLevel(
+                phSceneColorSampler, saturate(screen + way * far * deviation),
+                level).rgb * weight;
+            total += weight;
+        }
+        light /= total;
+    }
+    const float cover = phFogCoverOf(at.drawn);
+    return cover > 0.0 ? max(light - fogLight.rgb * cover, 0.0) /
+                             max(1.0 - cover, 1e-3)
+                       : light;
+}
+
+#ifdef PH_GRAPH_DEPTH
+// Where what is seen through the surface is, when the light is bent as it goes
+// in and leaves again `thickness` metres on.
+float2 phGraphRefracted(PhGraphPoint at, float3 normal, float ior,
+                        float thickness)
+{
+    const float2 own = phGraphScreen(at);
+    const float3 way =
+        phView[2].w > 0.5 ? phView[0].xyz : -at.view;
+    if (dot(normal, way) > 0.0)
+        normal = -normal;
+    const float3 bent = refract(way, normal, 1.0 / max(ior, 1.0));
+    const float2 there = phGraphOnScreen(at.drawn + bent * thickness);
+    // Not what is before the surface, which stands in the way there.
+    return phGraphBehind(saturate(there)) < phGraphAhead(at.drawn) ? own : there;
+}
+#endif
+#endif
+
 #endif // PH_GRAPH_VERTEX
 
 #endif // PH_SHADER_GRAPH_SURFACE_HLSLI

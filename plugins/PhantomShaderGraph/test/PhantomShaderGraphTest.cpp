@@ -237,7 +237,8 @@ TEST_F(PhShaderCrossTest, EveryNodeCompiles) {
     // A comment, a group: nothing of its own to compile.
     if (!name.starts_with("Shader"))
       continue;
-    if (name == "ShaderSurfaceNode")
+    // The light's own have a test of theirs.
+    if (name == "ShaderSurfaceNode" || name == "ShaderLightNode")
       continue;
     std::string choice;
     int choices = 1;
@@ -285,7 +286,9 @@ TEST_F(PhShaderCrossTest, EveryNodeCompiles) {
             name != "ShaderNormalMapNode" && name != "ShaderPixelWidthNode" &&
             name != "ShaderScreenPositionNode" &&
             name != "ShaderSceneDepthNode" && name != "ShaderDepthFadeNode" &&
-            name != "ShaderPanoramaNode" && name != "ShaderParallaxNode")
+            name != "ShaderPanoramaNode" && name != "ShaderParallaxNode" &&
+            name != "ShaderSceneColorNode" && name != "ShaderRefractionNode" &&
+            name != "ShaderAmbientLightNode")
           drawing.wire(node, node->outputs().front()->name().c_str(), surface,
                        "offset");
         std::string label =

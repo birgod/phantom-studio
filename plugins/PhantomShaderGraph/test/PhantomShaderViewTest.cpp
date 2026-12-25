@@ -13,6 +13,7 @@
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/3d/PhScene3dRenderer.hpp>
 #include <scene/3d/components/PhCameraComponent3d.hpp>
+#include <scene/3d/components/PhFogComponent3d.hpp>
 #include <scene/3d/components/PhLightComponent3d.hpp>
 #include <scene/3d/components/PhMeshComponent3d.hpp>
 #include <scene/3d/components/PhMeshCopiesComponent3d.hpp>
@@ -53,7 +54,7 @@ PhRef<PhMesh3dResource> box(float width, float height, float depth) {
       PhPrimitiveMesh3d::makeBoxGeometry(width, height, depth)));
 }
 
-std::string textures(int count, bool depth) {
+std::string textures(int count, bool depth, bool color = false) {
   Drawing drawing;
   auto *surface = drawing.add<PhShaderSurfaceNode>();
   PhShaderNode *sum = drawing.add<PhShaderFloatNode>();
@@ -70,6 +71,9 @@ std::string textures(int count, bool depth) {
   if (depth)
     drawing.wire(drawing.add<PhShaderDepthFadeNode>(), "fade", surface,
                  "opacity");
+  if (color)
+    drawing.wire(drawing.add<PhShaderSceneColorNode>(), "color", surface,
+                 "emission");
   return text(written(drawing).issues);
 }
 
@@ -79,11 +83,15 @@ TEST(PhShaderViewWriter, TheDepthTakesTheRoomOfATexture) {
   EXPECT_EQ(textures(11, false), "");
   EXPECT_EQ(textures(10, true), "");
   EXPECT_NE(textures(11, true).find("at most 10 textures"), std::string::npos);
+  EXPECT_EQ(textures(9, true, true), "");
+  EXPECT_NE(textures(10, true, true).find("at most 9 textures"),
+            std::string::npos);
 }
 
 TEST(PhShaderViewWriter, AVertexIsNowhereInThePicture) {
   for (const char *name : {"ShaderScreenPositionNode", "ShaderSceneDepthNode",
-                           "ShaderDepthFadeNode"}) {
+                           "ShaderDepthFadeNode", "ShaderSceneColorNode",
+                           "ShaderRefractionNode"}) {
     Drawing drawing;
     auto *surface = drawing.add<PhShaderSurfaceNode>();
     auto *node = drawing.graph.createNode(name);
@@ -337,6 +345,9 @@ TEST_F(PhShaderViewRender, AFaceOfAPanoramaIsAPictureOfItsOwn) {
   const PhVector3f uv = at(drawing, screen, "uv", 1.0f, 64, 32);
   EXPECT_NEAR(uv.x(), 0.5f, 0.03f);
   EXPECT_NEAR(uv.y(), 0.5f, 0.03f);
+  auto *color = drawing.add<PhShaderSceneColorNode>();
+  EXPECT_NEAR(at(drawing, color, "color", 1.0f, 64, 32).x(), 1.0f, 0.01f);
+  EXPECT_NEAR(at(drawing, color, "color", 1.0f, 64, 32).y(), 0.0f, 0.01f);
   // On the way through the pane's own place, whichever way round the picture
   // is.
   auto *here = drawing.add<PhShaderGeometryNode>();
@@ -368,9 +379,137 @@ TEST_F(PhShaderViewRender, CopiesKnowItToo) {
   auto *screen = drawing.add<PhShaderScreenPositionNode>();
   EXPECT_NEAR(at(drawing, behind, "gap", 0.25f).x(), 0.5f, 0.01f);
   EXPECT_TRUE(copies->readsSceneDepth());
+  EXPECT_FALSE(copies->readsSceneColor());
+  auto *color = drawing.add<PhShaderSceneColorNode>();
+  EXPECT_NEAR(at(drawing, color, "color", 1.0f).x(), 1.0f, 0.01f);
+  EXPECT_TRUE(copies->readsSceneColor());
   EXPECT_NEAR(at(drawing, screen, "uv", 1.0f, 48, 16).x(), place(48, 64),
               0.01f);
   EXPECT_FALSE(copies->readsSceneDepth());
+}
+
+// A pane that shows what is behind it is not to be seen, whatever is between
+// and however the view is drawn.
+TEST_F(PhShaderViewRender, WhatIsBehindItIsAsWithoutIt) {
+  auto blue = std::make_shared<PhUnlitMaterial3dResource>();
+  blue->setBaseColor(PhColor(0.1f, 0.3f, 0.9f, 1.0f));
+  show("Step", box(10.0f, 40.0f, 0.02f), blue,
+       std::make_shared<PhMeshRendererComponent3d>())
+      ->transform()
+      .setPosition({5.0f, 0.0f, -0.99f});
+  auto fog = std::make_shared<PhFogComponent3d>();
+  fog->setDensity(0.12f);
+  fog->setColor(PhColor(0.6f, 0.7f, 0.5f, 1.0f));
+  scene.rootNode()->addComponent(fog);
+  for (const bool bent : {false, true}) {
+    Drawing drawing;
+    auto *surface = drawing.add<PhShaderSurfaceNode>();
+    surface->setShading(PhShaderSurfaceNode::Shading::Unlit);
+    surface->setBaseColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+    if (bent) {
+      auto *glass = drawing.add<PhShaderRefractionNode>();
+      glass->setIor(1.0f);
+      glass->setThickness(1.5f);
+      drawing.wire(glass, "color", surface, "emission");
+    } else {
+      drawing.wire(drawing.add<PhShaderSceneColorNode>(), "color", surface,
+                   "emission");
+    }
+    compile(drawing);
+    for (const bool air : {false, true})
+      for (const bool flat : {false, true})
+        for (const auto samples : {AntiAliasing::None, AntiAliasing::MSAA4x}) {
+          SCOPED_TRACE(std::string(bent ? "bent, " : "") +
+                       (air ? "in fog, " : "") + (flat ? "flat, " : "") +
+                       (samples == AntiAliasing::None ? "" : "multisampled"));
+          fog->setEnabled(air);
+          if (flat)
+            camera->setOrthographic(-3.0f, 3.0f, -3.0f, 3.0f, 0.1f, 100.0f);
+          else
+            camera->setPerspective(60.0f, 0.1f, 100.0f);
+          camera->setAntiAliasing(samples);
+          for (const auto &[x, y] :
+               {std::pair{32, 32}, {8, 50}, {50, 8}, {60, 60}}) {
+            paneNode->setActive(false);
+            const PhColor expected = pixel(x, y);
+            paneNode->setActive(true);
+            EXPECT_TRUE(pane->readsSceneColor());
+            const PhColor seen = pixel(x, y);
+            EXPECT_NEAR(seen.r, expected.r, 0.012f) << x << "," << y;
+            EXPECT_NEAR(seen.g, expected.g, 0.012f) << x << "," << y;
+            EXPECT_NEAR(seen.b, expected.b, 0.012f) << x << "," << y;
+          }
+        }
+  }
+  // What covers is drawn with it, and sees nothing.
+  material->setTransparent(false);
+  EXPECT_FALSE(pane->readsSceneColor());
+  fog->setEnabled(false);
+  EXPECT_NEAR(pixel(8, 50).r, 0.0f, 0.01f);
+}
+
+TEST_F(PhShaderViewRender, SeesAnyPlaceBlurred) {
+  auto blue = std::make_shared<PhUnlitMaterial3dResource>();
+  blue->setBaseColor(PhColor(0.0f, 0.0f, 1.0f, 1.0f));
+  // From the middle to the right.
+  show("Half", box(10.0f, 40.0f, 0.02f), blue,
+       std::make_shared<PhMeshRendererComponent3d>())
+      ->transform()
+      .setPosition({5.0f, 0.0f, -0.03f});
+  Drawing drawing;
+  auto *there = drawing.add<PhShaderVector2Node>();
+  auto *behind = drawing.add<PhShaderSceneColorNode>();
+  drawing.wire(there, "out", behind, "uv");
+  const auto seen = [&](float x, float blur) {
+    there->setValue({x, 0.5f});
+    behind->setBlur(blur);
+    return at(drawing, behind, "color", 1.0f);
+  };
+  EXPECT_NEAR(seen(0.25f, 0.0f).x(), 1.0f, 0.01f);
+  EXPECT_NEAR(seen(0.75f, 0.0f).z(), 1.0f, 0.01f);
+  EXPECT_NEAR(seen(4.0f, 0.0f).z(), 1.0f, 0.01f) << "past the edge";
+  const PhVector3f middle = seen(0.5f, 0.05f);
+  EXPECT_NEAR(middle.x(), 0.5f, 0.08f);
+  EXPECT_NEAR(middle.z(), 0.5f, 0.08f);
+  // A deviation from it there is a sixth of the other.
+  EXPECT_NEAR(seen(0.45f, 0.05f).z(), 0.16f, 0.06f);
+  EXPECT_NEAR(seen(0.2f, 0.05f).z(), 0.0f, 0.01f);
+}
+
+TEST_F(PhShaderViewRender, GlassBendsWhatIsSeenThroughIt) {
+  Drawing drawing;
+  auto *glass = drawing.add<PhShaderRefractionNode>();
+  glass->setIor(1.5f);
+  glass->setThickness(1.0f);
+  const float half = std::tan(0.5236f);
+  for (const int x : {4, 32, 52}) {
+    const float slope = (2.0f * place(float(x), 64) - 1.0f) * half;
+    const float inside = slope / std::sqrt(1.0f + slope * slope) / 1.5f;
+    const float across = kPane * slope + inside;
+    const float ahead = kPane + std::sqrt(1.0f - inside * inside);
+    EXPECT_NEAR(at(drawing, glass, "uv", 1.0f, x, 32).x(),
+                0.5f + 0.5f * across / ahead / half, 0.006f)
+        << x;
+  }
+  // A pane of slanted glass, leant either way.
+  auto *normal = drawing.add<PhShaderVector3Node>();
+  drawing.wire(normal, "out", glass, "normal");
+  const auto leant = [&](float lean) {
+    normal->setValue({lean, 0.0f, -0.7f});
+    return at(drawing, glass, "uv", 1.0f).x() - place(32, 64);
+  };
+  const float left = leant(0.7f);
+  const float right = leant(-0.7f);
+  EXPECT_NEAR(left, -0.05f, 0.01f);
+  EXPECT_NEAR(right, 0.05f, 0.01f);
+  // What stands before the pane is not seen in it.
+  show("Post", box(4.0f, 40.0f, 0.02f),
+       std::make_shared<PhUnlitMaterial3dResource>(),
+       std::make_shared<PhMeshRendererComponent3d>())
+      ->transform()
+      .setPosition({2.06f, 0.0f, -kWall + 2.0f});
+  EXPECT_NEAR(leant(0.7f), left, 0.004f);
+  EXPECT_NEAR(leant(-0.7f), 0.0f, 0.004f);
 }
 
 // The depth is bound between the graph's textures and the scene's light.
@@ -418,8 +557,12 @@ TEST_F(PhShaderViewRender, ReadsTheDepthWithoutTheCompiler) {
   auto *fade = drawing.add<PhShaderDepthFadeNode>();
   fade->setDistance(4.0f);
   drawing.wire(fade, "fade", surface, "baseColor");
+  // Which is red.
+  auto *behind = drawing.add<PhShaderSceneColorNode>();
+  drawing.wire(behind, "color", surface, "emission");
   compile(drawing);
   const PhColor expected = pixel(32, 32);
+  EXPECT_NEAR(expected.r, 1.0f, 0.01f);
   EXPECT_NEAR(expected.g, std::pow(0.5f, 1.0f / 2.2f), 0.01f);
   const std::string file =
       PhFilePath::toUtf8(project.path / "Fade.shadergraph");
@@ -436,7 +579,9 @@ TEST_F(PhShaderViewRender, ReadsTheDepthWithoutTheCompiler) {
       << shipped->status().message;
   material->setGraph(PhRef<PhShaderGraphResource>(shipped));
   EXPECT_TRUE(pane->readsSceneDepth());
+  EXPECT_TRUE(pane->readsSceneColor());
   EXPECT_NEAR(pixel(32, 32).g, expected.g, 0.01f);
+  EXPECT_NEAR(pixel(32, 32).r, expected.r, 0.01f);
   providers.add<PhShaderGraphCompiler>(
       std::make_shared<PhShaderCross>(bundle()));
 }

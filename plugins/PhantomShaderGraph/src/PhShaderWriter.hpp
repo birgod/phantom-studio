@@ -76,6 +76,11 @@ public:
   // picture the pixel is, and for those that ask how far what is behind it is.
   void usesView();
   void usesDepth();
+  // And for those that ask what that looks like.
+  void usesColor();
+  // For code that reads the scene's light: false, and said so at the node,
+  // where there is none. `what` it needs, for that.
+  bool usesLight(const std::string &what);
   struct Level {
     // Which of its smaller copies, an expression; empty for the one that is as
     // fine as the pixels are, `bias` levels further (an expression, too).
@@ -100,6 +105,14 @@ public:
   bool inOffset() const;
   // Says so at the node, which needs `what`.
   void failInOffset(const std::string &what);
+  // What is being written is worked out for each of the scene's lights: there
+  // is a PhGraphLight `phLight`, and `phShaded`, the way the surface faces.
+  bool inLight() const { return _inLight; }
+  // For the output: the input of that name for each light, `width` 3, and all
+  // of them added up, as a variable's name. `otherwise` it is with nothing
+  // wired in, an expression that may read the two above; `normal` is phShaded.
+  std::string sumOfLights(const std::string &name, const std::string &normal,
+                          const std::string &otherwise);
   // The layer's picture at `uv`, an expression; where the pixel is when empty.
   std::string picture(const std::string &uv);
   // For code that reads phPicture itself.
@@ -236,6 +249,11 @@ private:
   int writeKept(size_t index);
   void writeAllKept();
   bool hasRoom() const;
+  bool usesBehind(bool PhShaderGraphReads::*what);
+  bool goesByLight(const PhShaderNode &node,
+                   std::unordered_set<const PhShaderNode *> &asked) const;
+  void writeBefore(const PhShaderNode &node,
+                   std::unordered_set<const PhShaderNode *> &done);
   void failRoom();
   // draw(), of code that is no node's.
   int drawShader(const Target &target, const std::function<void()> &body);
@@ -266,6 +284,9 @@ private:
   const char *_offsetInput = nullptr; // of the graph's output
   // What cuts holes into its shadow; no code when nothing does.
   Shader _cutout;
+  // It asked for what there is not in a light's view of the mesh.
+  bool _cutoutAsksMore = false;
+  bool _inLight = false;
   // The nodes being written, or waiting for what they read to be, in whichever
   // shader: one that is come to again is in a loop.
   std::unordered_set<const PhShaderNode *> _open;

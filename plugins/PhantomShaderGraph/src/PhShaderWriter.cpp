@@ -303,15 +303,39 @@ void PhShaderWriter::usesTime() {
 
 void PhShaderWriter::usesView() { _source.program.tellsView = true; }
 
-void PhShaderWriter::usesDepth() {
+bool PhShaderWriter::usesBehind(bool PhShaderGraphReads::*what) {
   usesView();
-  if (_shader->reads.depth)
-    return;
-  if (!hasRoom())
-    return fail(std::format("A graph that reads the depth has at most {} "
-                            "textures",
-                            Program::maxTextures(_source.program.shading) - 1));
-  _shader->reads.depth = true;
+  if (_shader->reads.*what)
+    return true;
+  if (!hasRoom()) {
+    fail(std::format("A graph that reads what is behind it has at most {} "
+                     "textures",
+                     Program::maxTextures(_source.program.shading) -
+                         _shader->reads.behind() - 1));
+    return false;
+  }
+  _shader->reads.*what = true;
+  return true;
+}
+
+void PhShaderWriter::usesDepth() { usesBehind(&PhShaderGraphReads::depth); }
+
+void PhShaderWriter::usesColor() { usesBehind(&PhShaderGraphReads::color); }
+
+bool PhShaderWriter::usesLight(const std::string &what) {
+  if (inOffset()) {
+    failInOffset(what);
+    return false;
+  }
+  if (!Program::isLit(_source.program.shading)) {
+    fail(std::format("This node needs {}: set the Surface's shading to Pbr or "
+                     "Custom",
+                     what));
+    return false;
+  }
+  if (_shader == &_cutout)
+    _cutoutAsksMore = true;
+  return true;
 }
 
 bool PhShaderWriter::inOffset() const { return _shader == &_offset; }
@@ -361,10 +385,10 @@ int PhShaderWriter::texture(const std::string &name,
              ? std::format("At most {} textures can be read at once: a Pass "
                            "node takes some of them together",
                            most)
-         : _shader->reads.depth
-             ? std::format("A graph that reads the depth has at most {} "
-                           "textures",
-                           most - 1)
+         : _shader->reads.behind() > 0
+             ? std::format("A graph that reads what is behind it has at most "
+                           "{} textures",
+                           most - _shader->reads.behind())
              : std::format("A graph has at most {} textures", most));
     return -1;
   }
@@ -423,10 +447,14 @@ bool PhShaderWriter::visitInputs(const PhShaderNode &node) {
   for (const PhGraphPort *port : node.inputs()) {
     if (port->dataType() == kPhShaderPicture)
       continue;
-    // Written already, as a function of its own.
-    if (_offsetInput && dynamic_cast<const PhShaderOutputNode *>(&node) &&
-        port->name() == _offsetInput)
-      continue;
+    if (const auto *output = dynamic_cast<const PhShaderOutputNode *>(&node)) {
+      // Written already, as a function of its own.
+      if (_offsetInput && port->name() == _offsetInput)
+        continue;
+      // And this as the output is.
+      if (const char *each = output->lightInput(); each && port->name() == each)
+        continue;
+    }
     const From from = sourceOf(*port);
     if (from.wrong) {
       failAt(from.wrong->id(), from.why);
@@ -461,6 +489,70 @@ bool PhShaderWriter::visit(const PhShaderNode &node) {
   }
   _open.erase(&node);
   return read;
+}
+
+bool PhShaderWriter::goesByLight(
+    const PhShaderNode &node,
+    std::unordered_set<const PhShaderNode *> &asked) const {
+  if (node.goesByLight())
+    return true;
+  // One in a circle is said to be where it is written.
+  if (!asked.insert(&node).second)
+    return false;
+  return std::ranges::any_of(node.inputs(), [&](const PhGraphPort *port) {
+    const From from = sourceOf(*port);
+    return from.node && goesByLight(*from.node, asked);
+  });
+}
+
+// All that `node` reads, and itself, but what goes by the light.
+void PhShaderWriter::writeBefore(
+    const PhShaderNode &node, std::unordered_set<const PhShaderNode *> &done) {
+  if (!done.insert(&node).second)
+    return;
+  std::unordered_set<const PhShaderNode *> asked;
+  if (!goesByLight(node, asked)) {
+    visit(node);
+    return;
+  }
+  for (const PhGraphPort *port : node.inputs())
+    if (const From from = sourceOf(*port); from.node)
+      writeBefore(*from.node, done);
+}
+
+std::string PhShaderWriter::sumOfLights(const std::string &name,
+                                        const std::string &normal,
+                                        const std::string &otherwise) {
+  const std::string sum = local("lights");
+  const From from = sourceOf(*_node, name);
+  if (from.wrong)
+    failAt(from.wrong->id(), from.why);
+  // What is the same for all of them once, and not for each.
+  if (std::unordered_set<const PhShaderNode *> done; from.node)
+    writeBefore(*from.node, done);
+  begin(*_node);
+  line(std::format("const float3 phShaded = {};", normal));
+  line("const float3 phFacetHere = phFacet(at.drawn);");
+  line("const float phLampHere = "
+       "phLampOcclusion(phAmbientOcclusion(at.drawn));");
+  line(std::format("float3 {} = 0.0;", sum));
+  line("[loop] for (int phIndex = 0; phIndex < lightCount.x; ++phIndex)");
+  line("{");
+  line("const PhGraphLight phLight = phGraphLightOf(phIndex, at, phShaded, "
+       "phFacetHere, phLampHere);");
+  // The variables of what is written for each are not there after it.
+  const auto written = _shader->written;
+  const auto outputs = _shader->outputs;
+  _inLight = true;
+  const bool there = !from.node || visit(*from.node);
+  begin(*_node);
+  if (there)
+    line(std::format("{} += {};", sum, from.port ? input(name, 3) : otherwise));
+  _inLight = false;
+  _shader->written = written;
+  _shader->outputs = outputs;
+  line("}");
+  return sum;
 }
 
 // The pass that holds the picture on an input, or kLayerPicture.
@@ -822,7 +914,7 @@ void PhShaderWriter::writeCutout(const PhShaderOutputNode &output) {
     line(std::format("if ({} < phParams.x) discard;", this->input(input, 1)));
     // A light does not know who looks: its shadow is that of the whole mesh.
     const bool goesByView =
-        _source.program.tellsView ||
+        _source.program.tellsView || _cutoutAsksMore ||
         std::ranges::any_of(
             std::array{"at.view", "phCamera"}, [this](const char *read) {
               return _cutout.body.find(read) != std::string::npos ||
@@ -1051,9 +1143,12 @@ std::string PhShaderWriter::assemble(const Shader &shader,
     code += "#define PH_GRAPH_VIEW 1\n";
   if (shader.reads.depth)
     code += "#define PH_GRAPH_DEPTH 1\n";
+  if (shader.reads.color)
+    code += "#define PH_GRAPH_COLOR 1\n";
 
-  if (program.shading == Program::Shading::Pbr) {
-    size_t slot = textures + (shader.reads.depth ? 1 : 0);
+  const bool lit = Program::isLit(program.shading);
+  if (lit) {
+    size_t slot = textures + shader.reads.behind();
     for (const char *name :
          {"IRRADIANCE", "REFLECTION", "SHADOW", "COOKIE", "OCCLUSION"}) {
       code += std::format("#define PH_{}_TEX_REG t{}\n", name, slot);
@@ -1065,7 +1160,7 @@ std::string PhShaderWriter::assemble(const Shader &shader,
   if (!layer)
     code += std::format("#define PH_FOG_REG b{}\n#define PH_FOG_SPACE space3\n"
                         "#include \"fog.hlsli\"\n",
-                        program.shading == Program::Shading::Pbr ? 2 : 1);
+                        lit ? 2 : 1);
   code += materialBlock("b0, space3");
   const size_t histories = shader.reads.histories.size();
   if (histories > 0)
@@ -1097,12 +1192,16 @@ std::string PhShaderWriter::assemble(const Shader &shader,
             "Texture2DArray");
   if (shader.reads.depth)
     declare("phSceneDepth", "phSceneDepthSampler");
+  if (shader.reads.color)
+    declare("phSceneColor", "phSceneColorSampler");
   if (histories > 0)
     code += std::format("#define PH_GRAPH_HISTORY_ROWS {}\n",
                         PhShaderGraphHistory::Rows);
 
   code += layer ? "#include \"shader_graph_layer.hlsli\"\n"
                 : "#include \"shader_graph_surface.hlsli\"\n";
+  if (lit)
+    code += "#include \"shader_graph_light.hlsli\"\n";
   code += shader.code;
   // What goes on from frame to frame is checked: a number that is none would
   // stay, and spread.

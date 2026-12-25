@@ -29,6 +29,9 @@ public:
   // (PhShaderGraphPass::data). Asked before it is drawn, too.
   virtual bool holdsData(PhShaderWriter & /*out*/) const { return false; }
 
+  // Whether what it gives is another for each light (PhShaderWriter::inLight).
+  virtual bool goesByLight() const { return false; }
+
 protected:
   // The pins' types: as many numbers as it is wide, "floatN" for as many as
   // what is wired into the node.
@@ -54,6 +57,9 @@ public:
   virtual const char *offsetInput(const PhShaderWriter & /*out*/) const {
     return nullptr;
   }
+  // The input that says what the surface gives back of a light, worked out for
+  // each of them: it writes that itself (PhShaderWriter::sumOfLights).
+  virtual const char *lightInput() const { return nullptr; }
   // What is cut to that length, in metres.
   virtual float maxOffset() const { return 0.0f; }
   // The input that says how much of the surface is there, for its shadow: a

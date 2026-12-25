@@ -50,6 +50,53 @@ void PhShaderSceneDepthNode::write(PhShaderWriter &out) const {
   out.set("hit", 1, std::format("{} < kPhGraphFar ? 1.0 : 0.0", behind));
 }
 
+PhShaderSceneColorNode::PhShaderSceneColorNode() {
+  setName("Scene Color");
+  addInput("uv", "float2");
+  addInput("blur", "float");
+  addOutput("color", "float3");
+}
+void PhShaderSceneColorNode::write(PhShaderWriter &out) const {
+  if (out.inOffset())
+    return out.failInOffset("the picture");
+  out.usesColor();
+  out.set(
+      "color", 3,
+      std::format("phGraphSceneColor(at, {}, max({}, 0.0))",
+                  out.wired("uv") ? out.input("uv", 2) : "phGraphScreen(at)",
+                  out.input("blur", 1)));
+}
+
+PhShaderRefractionNode::PhShaderRefractionNode() {
+  setName("Refraction");
+  addInput("normal", "float3");
+  addInput("ior", "float");
+  addInput("thickness", "float");
+  addInput("roughness", "float");
+  addOutput("color", "float3");
+  addOutput("uv", "float2");
+}
+void PhShaderRefractionNode::write(PhShaderWriter &out) const {
+  if (out.inOffset())
+    return out.failInOffset("the picture");
+  out.usesDepth();
+  out.usesColor();
+  out.set("uv", 2,
+          std::format("phGraphRefracted(at, {}, {}, {})",
+                      out.wired("normal")
+                          ? std::format("phGraphNormalize({}, at.normal)",
+                                        out.input("normal", 3))
+                          : "at.normal",
+                      out.input("ior", 1), out.input("thickness", 1)));
+  const std::string roughness = out.local("roughness");
+  out.line(std::format("const float {} = saturate({});", roughness,
+                       out.input("roughness", 1)));
+  // As the reflections have it, twice as rough is four times as wide.
+  out.set("color", 3,
+          std::format("phGraphSceneColor(at, {0}, {1} * {1} * 0.12)",
+                      out.local("out_uv"), roughness));
+}
+
 PhShaderDepthFadeNode::PhShaderDepthFadeNode() {
   setName("Depth Fade");
   addInput("distance", "float");
@@ -96,6 +143,58 @@ PH_REGISTRATION {
                 "where in the world. hit is 0 where there is none, which is a "
                 "million metres away. Only a material that is transparent or "
                 "additive has anything behind it.");
+  PhType<PhShaderSceneColorNode>("ShaderSceneColorNode")
+      .module("ShaderGraph")
+      .constructor<>()
+      .base<PhShaderNode>()
+      .typeMeta(PhMeta::GraphFamily, PhShaderGraphResource::kFamily)
+      .typeMeta(PhMeta::Category, "Input")
+      .typeMeta(PhMeta::Description,
+                "What the opaque things behind the pixel look like, or at the "
+                "uv of a Screen Position: frosted glass, a heat haze, a lens "
+                "that turns colours round. Into the emission of a surface "
+                "whose base colour is black and whose opacity is 1. Black in a "
+                "material that is neither transparent nor additive, and "
+                "without the other transparent things.")
+      .property("blur", &PhShaderSceneColorNode::blur,
+                &PhShaderSceneColorNode::setBlur)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 0.2)
+      .meta(PhMeta::Step, 0.001)
+      .meta(PhMeta::Description,
+            "How far it is blurred, in heights of the picture. Reads it 24 "
+            "times, 0 once.");
+  PhType<PhShaderRefractionNode>("ShaderRefractionNode")
+      .module("ShaderGraph")
+      .constructor<>()
+      .base<PhShaderNode>()
+      .typeMeta(PhMeta::GraphFamily, PhShaderGraphResource::kFamily)
+      .typeMeta(PhMeta::Category, "Input")
+      .typeMeta(PhMeta::Description,
+                "What is behind the surface, seen through it as through glass "
+                "or water: bent by the way it faces, or a normal wired in. "
+                "Into the emission, as a Scene Color, which can also read at "
+                "its uv. Only what is in the picture can be seen through it.")
+      .property("ior", &PhShaderRefractionNode::ior,
+                &PhShaderRefractionNode::setIor)
+      .meta(PhMeta::Min, 1.0)
+      .meta(PhMeta::Max, 3.0)
+      .meta(PhMeta::Description,
+            "The index of refraction: 1 bends nothing, water is 1.33, glass "
+            "1.5.")
+      .property("thickness", &PhShaderRefractionNode::thickness,
+                &PhShaderRefractionNode::setThickness)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Description,
+            "How far the light goes on inside, in metres: the further, the "
+            "more what is behind is moved.")
+      .property("roughness", &PhShaderRefractionNode::roughness,
+                &PhShaderRefractionNode::setRoughness)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 1.0)
+      .meta(PhMeta::Step, 0.01)
+      .meta(PhMeta::Description,
+            "Frosted glass: blurs it. Reads the picture 24 times, 0 once.");
   PhType<PhShaderDepthFadeNode>("ShaderDepthFadeNode")
       .module("ShaderGraph")
       .constructor<>()
