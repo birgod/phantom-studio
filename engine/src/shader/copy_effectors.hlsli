@@ -1,12 +1,15 @@
 // What the effectors about them do to the copies of a mesh
 // (PhMeshCopies::Effector). The one that includes this has particle_hash,
-// gradient_noise and points.hlsli before it, and declares `effectors`, 160 bytes
-// each: from the world to the effector's own frame, where a metre is a metre,
+// gradient_noise and points.hlsli before it, and declares the pictures and
+// `effectors`, 160 bytes each: from the world to the effector's own frame, where a metre is a metre,
 // three rows; half its size and its kind; its area, falloff, whether it works
 // outside, and its strength; how far it moves them and how much of its colour
 // they take; how it turns them, in radians, and its seed; how it sizes them and
 // whether its waves are rings; its colour, as light; and how large the noise or
-// a wave is and how far it has gone on.
+// a wave is and how far it has gone on. Of a sound the size is followed by how
+// its bands lie, which number its first is of those after the effectors, and how
+// many there are; of a picture there are how wide and high it is, which one, and
+// 1 where it holds linear light plus 2 where its colour is scaled by its alpha.
 
 #include "area_share.hlsli"
 
@@ -89,6 +92,40 @@ struct Drive
     float tint;
 };
 
+// How loud a sound is `part` of the way from its first band to its last, and
+// nothing beyond them. `first`: in bytes.
+float levelAt(uint first, uint many, float part)
+{
+    if (many == 0 || !(part >= 0.0 && part <= 1.0))
+        return 0.0;
+    const float at = part * (float)(many - 1);
+    const uint low = min((uint)at, many - 1), high = min(low + 1, many - 1);
+    return lerp(asfloat(effectors.Load(first + low * 4)),
+                asfloat(effectors.Load(first + high * 4)), at - (float)low);
+}
+
+#define PH_LOOK_AT(which)                                                                          \
+    {                                                                                              \
+        picture##which.GetDimensions(size.x, size.y);                                              \
+        const float2 rim = 0.5 / max(size, 1.0);                                                   \
+        return picture##which.SampleLevel(pictureSampler##which, clamp(uv, rim, 1.0 - rim), 0);    \
+    }
+// Up to the middle of its outermost pixels: one that repeats has the other
+// side's past them. Nothing where there is no such picture.
+float4 lookAt(uint which, float2 uv)
+{
+    float2 size;
+    if (which == 0)
+        PH_LOOK_AT(0)
+    if (which == 1)
+        PH_LOOK_AT(1)
+    if (which == 2)
+        PH_LOOK_AT(2)
+    if (which == 3)
+        PH_LOOK_AT(3)
+    return 0.0;
+}
+
 // All of them, one after the other, on the `number`th copy. False when it is
 // not shown any more.
 bool affect(inout Placed copy, uint number, uint count)
@@ -144,11 +181,12 @@ bool affect(inout Placed copy, uint number, uint count)
         const float4 moveColor = asfloat(effectors.Load4(at + 80));
         const float4 turnSeed = asfloat(effectors.Load4(at + 96));
         const float4 scaleRings = asfloat(effectors.Load4(at + 112));
-        const float2 pace = asfloat(effectors.Load2(at + 144));
+        const float4 pace = asfloat(effectors.Load4(at + 144));
         const uint seed = asuint(turnSeed.w);
         Drive drive;
         drive.move = drive.turn = 1.0;
         drive.grow = drive.tint = 1.0;
+        float4 taken = asfloat(effectors.Load4(at + 128));
         if (kind == 1) { // Random
             // A stream of its own: 0 and 1 are where and how they stand.
             Random random = randomOf(number, seed, 2);
@@ -172,6 +210,35 @@ bool affect(inout Placed copy, uint number, uint count)
             drive.move = drive.turn = wave;
             drive.grow = wave;
             drive.tint = wave * 0.5 + 0.5;
+        } else if (kind == 6) { // Sound: as loud as its band
+            const uint along = (uint)pace.y, many = (uint)pace.w;
+            const uint first = count * 160 + (uint)pace.z * 4;
+            const float level =
+                along == 0 ? many == 0 ? 0.0 : asfloat(effectors.Load(first + number % many * 4))
+                           : levelAt(first, many, (along == 1 ? length(p) : p.z) / pace.x);
+            drive.move = drive.turn = level;
+            drive.grow = level;
+            drive.tint = abs(level);
+        } else if (kind == 7) { // Picture: as bright as it is there, in its colour
+            // As on a quad that faces the same way (makeQuadGeometry): seen from
+            // the front, its left is at +X.
+            const float2 uv = 0.5 - p.xy / pace.xy;
+            if (any(uv < 0.0) || any(uv > 1.0))
+                continue;
+            float4 texel = lookAt((uint)pace.z, uv);
+            const uint made = (uint)pace.w;
+            if ((made & 2) != 0 && texel.a > 0.0)
+                texel.rgb /= texel.a;
+            const float3 light = (made & 1) != 0 ? max(texel.rgb, 0.0)
+                                                 : pow(max(texel.rgb, 0.0), 2.2);
+            const float alpha = saturate(texel.a);
+            // As one sees it: half as far where it looks half as bright.
+            const float bright =
+                saturate(pow(dot(light, float3(0.2126, 0.7152, 0.0722)), 1.0 / 2.2)) * alpha;
+            drive.move = drive.turn = bright;
+            drive.grow = bright;
+            drive.tint = alpha;
+            taken.rgb *= light;
         }
 
         copy.position +=
@@ -186,7 +253,7 @@ bool affect(inout Placed copy, uint number, uint count)
             copy.axes[2] = own[0] * z.x + own[1] * z.y + own[2] * z.z;
         }
         copy.size *= max(1.0 + (scaleRings.xyz - 1.0) * drive.grow * amount, 0.0);
-        copy.color = lerp(copy.color, asfloat(effectors.Load4(at + 128)),
+        copy.color = lerp(copy.color, taken,
                           saturate(moveColor.w * drive.tint * abs(amount)));
     }
     return isNumber(copy.position) && isNumber(copy.size) && any(copy.size > 0.0);

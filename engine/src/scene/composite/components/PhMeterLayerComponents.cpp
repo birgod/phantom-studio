@@ -1,9 +1,8 @@
 #include "scene/composite/components/PhMeterLayerComponents.hpp"
 
 #include "PhEngine.hpp"
-#include "audio/PhAudioSpectrum.hpp"
-#include "audio/device/PhAudioBus.hpp"
 #include "audio/device/PhAudioServer.hpp"
+#include "audio/device/PhBusEar.hpp"
 #include "core/PhShowClock.hpp"
 #include "reflection/PhReflection.hpp"
 #include "render/PhPanelPainter.hpp"
@@ -19,9 +18,6 @@
 
 namespace {
 
-// What the mix that reaches the speakers is called here, where no name at all
-// is no bus.
-constexpr const char *kMaster = "Master";
 constexpr float kQuietest = -60.0f; // dB, the bottom of a meter
 constexpr float kFalls = 26.0f;     // dB a second
 constexpr double kPeakStays = 1.2;  // seconds
@@ -30,84 +26,9 @@ PhAudioServer *mixer() {
   return PhEngine::instance().findSubsystem<PhAudioServer>();
 }
 
-std::string busCalled(const std::string &name) {
-  return name == kMaster ? std::string() : name;
-}
-
-std::string busesThereAre() {
-  std::string names = kMaster;
-  if (const auto *audio = mixer())
-    for (const std::string &name : audio->busNames())
-      if (!name.empty() && name != kMaster)
-        names += "\n" + name;
-  return names;
-}
-
 float cornerOf(const PhVector2f &size) {
   return std::min(6.0f, std::min(size.x(), size.y()) * 0.15f);
 }
-
-// What a bus of the mix sounds like, since it was last asked.
-class BusEar {
-public:
-  BusEar() = default;
-  BusEar(const BusEar &) = delete;
-  BusEar &operator=(const BusEar &) = delete;
-  ~BusEar() { let(); }
-
-  int sampleRate() const { return _tap ? _tap->sampleRate() : 0; }
-  // Another whenever what comes next has nothing to do with what came before.
-  uint64_t turn() const { return _turn; }
-
-  // Hands `take` what there is, so many channels to a frame. False when there
-  // was nothing.
-  template <typename Take> bool listen(const std::string &bus, Take &&take) {
-    auto *audio = mixer();
-    if (!audio || bus.empty()) {
-      let();
-      return false;
-    }
-    if (!_tap || _bus != bus || _layout != audio->mixLayoutVersion()) {
-      let();
-      _bus = bus;
-      _layout = audio->mixLayoutVersion();
-      const std::string name = busCalled(bus);
-      _tap = std::make_unique<PhAudioTap>(
-          audio->sampleRate(), std::max(1, audio->busChannels(name)));
-      audio->addTap(_tap.get(), name);
-    }
-    const int channels = _tap->channels();
-    _read.resize(1024 * static_cast<size_t>(channels));
-    bool heard = false;
-    for (int more = 0; more < 128; ++more) {
-      const int got = _tap->read(_read.data(), 1024);
-      if (got <= 0)
-        break;
-      heard = true;
-      take(std::span<const float>(_read.data(),
-                                  static_cast<size_t>(got) *
-                                      static_cast<size_t>(channels)),
-           channels);
-    }
-    return heard;
-  }
-
-private:
-  void let() {
-    if (!_tap)
-      return;
-    if (auto *audio = mixer())
-      audio->removeTap(_tap.get());
-    _tap.reset();
-    ++_turn;
-  }
-
-  std::unique_ptr<PhAudioTap> _tap;
-  std::string _bus;
-  uint64_t _layout = 0;
-  uint64_t _turn = 0;
-  std::vector<float> _read;
-};
 
 } // namespace
 
@@ -169,7 +90,7 @@ void PhMeterLayerComponent::setBus(const std::string &bus) {
   notifyPropertyChanged("bus");
 }
 std::string PhMeterLayerComponent::busOptions() const {
-  return busesThereAre();
+  return PhBusEar::options();
 }
 
 bool PhMeterLayerComponent::hasLiveContent() const {
@@ -188,9 +109,9 @@ void PhMeterLayerComponent::onUpdateContent() {
     }
   } else {
     const auto *audio = mixer();
-    std::vector<float> levels = audio
-                                    ? audio->getBusLevels(busCalled(_impl->bus))
-                                    : std::vector<float>();
+    std::vector<float> levels =
+        audio ? audio->getBusLevels(PhBusEar::nameOf(_impl->bus))
+              : std::vector<float>();
     if (levels.empty())
       levels.assign(1, 0.0f);
     if (_impl->bars.size() != levels.size()) {
@@ -283,41 +204,8 @@ struct PhScopeLayerComponent::Impl {
   double time = 0.0;
   std::deque<Moment> moments;
 
-  // The bus as it is heard, all channels as one.
-  BusEar ear;
-  uint64_t turn = 0;
-  std::vector<float> wave;
-
-  size_t frames() const {
-    return ear.sampleRate() > 0
-               ? static_cast<size_t>(std::clamp(
-                     std::min(seconds, 1.0) * ear.sampleRate(), 32.0, 96000.0))
-               : 0;
-  }
-
-  bool listen() {
-    std::vector<float> fresh;
-    const bool heard =
-        ear.listen(bus, [&](std::span<const float> sound, int channels) {
-          const auto width = static_cast<size_t>(channels);
-          for (size_t f = 0; f + width <= sound.size(); f += width) {
-            float sum = 0.0f;
-            for (size_t c = 0; c < width; ++c)
-              sum += sound[f + c];
-            fresh.push_back(sum / static_cast<float>(channels));
-          }
-        });
-    const bool isOther = turn != ear.turn();
-    if (isOther) {
-      turn = ear.turn();
-      wave.clear();
-    }
-    wave.insert(wave.end(), fresh.begin(), fresh.end());
-    // Twice what is shown, for a crossing to be looked for.
-    if (const size_t most = frames() * 2; wave.size() > most)
-      wave.erase(wave.begin(), wave.end() - static_cast<std::ptrdiff_t>(most));
-    return heard || isOther;
-  }
+  // The bus as it is heard.
+  PhBusWave wave;
 };
 
 PhScopeLayerComponent::PhScopeLayerComponent()
@@ -346,7 +234,7 @@ void PhScopeLayerComponent::setBus(const std::string &bus) {
   notifyPropertyChanged("bus");
 }
 std::string PhScopeLayerComponent::busOptions() const {
-  return busesThereAre();
+  return PhBusEar::options();
 }
 
 bool PhScopeLayerComponent::hasLiveContent() const {
@@ -380,7 +268,7 @@ void PhScopeLayerComponent::onUpdate(double deltaTime) {
 }
 
 void PhScopeLayerComponent::onUpdateContent() {
-  if (_impl->listen())
+  if (_impl->wave.listen(_impl->bus, _impl->seconds))
     touch();
   PhControlLayerComponent::onUpdateContent();
 }
@@ -408,17 +296,9 @@ void PhScopeLayerComponent::paint(PhPanelPainter &painter,
                                          1.0 - (_impl->time - moment.time) /
                                                    _impl->seconds)),
            high(moment.value)});
-  } else if (const size_t shown =
-                 std::min(_impl->frames(), _impl->wave.size() / 2);
-             shown > 1) {
-    const std::vector<float> &wave = _impl->wave;
-    // The last crossing upwards that has all of it still after it.
-    size_t from = wave.size() - shown;
-    for (size_t i = from; i > 0; --i)
-      if (wave[i - 1] < 0.0f && wave[i] >= 0.0f) {
-        from = i;
-        break;
-      }
+  } else if (const auto wave = _impl->wave.shown(_impl->seconds);
+             !wave.empty()) {
+    const size_t shown = wave.size();
     // For each column the lowest and the highest, so that nothing is missed.
     const auto columns =
         static_cast<size_t>(std::clamp(size.x() * 0.5f, 16.0f, 1024.0f));
@@ -426,13 +306,13 @@ void PhScopeLayerComponent::paint(PhPanelPainter &painter,
       for (size_t i = 0; i < shown; ++i)
         line.push_back(
             {size.x() * static_cast<float>(i) / static_cast<float>(shown - 1),
-             high(wave[from + i])});
+             high(wave[i])});
     } else {
       for (size_t c = 0; c < columns; ++c) {
-        const auto begin = wave.begin() + static_cast<std::ptrdiff_t>(
-                                              from + c * shown / columns);
-        const auto end = wave.begin() + static_cast<std::ptrdiff_t>(
-                                            from + (c + 1) * shown / columns);
+        const auto begin =
+            wave.begin() + static_cast<std::ptrdiff_t>(c * shown / columns);
+        const auto end = wave.begin() +
+                         static_cast<std::ptrdiff_t>((c + 1) * shown / columns);
         const auto [low, top] = std::minmax_element(begin, end);
         const float x =
             size.x() * static_cast<float>(c) / static_cast<float>(columns - 1);
@@ -459,14 +339,6 @@ void PhScopeLayerComponent::paint(PhPanelPainter &painter,
 
 namespace {
 
-constexpr int kMostBands = 256;
-constexpr double kSilence = -200.0; // dB
-// How much of the sound is looked at: long enough to tell low notes apart, and
-// short enough for a beat to be seen.
-constexpr double kLooked = 8192.0 / 48000.0; // seconds
-// Nothing has come for so long that there is none.
-constexpr double kGone = 0.25; // seconds
-
 std::string hertzText(double hertz) {
   return hertz >= 1000.0 ? std::format("{:.3g} kHz", hertz / 1000.0)
                          : std::format("{:.0f} Hz", hertz);
@@ -475,7 +347,7 @@ std::string hertzText(double hertz) {
 } // namespace
 
 struct PhSpectrumLayerComponent::Impl {
-  std::string bus = kMaster;
+  std::string bus = PhBusEar::Master;
   PhSpectrumStyle style = PhSpectrumStyle::Curve;
   int bands = 60;
   double lowest = 20.0;
@@ -483,15 +355,7 @@ struct PhSpectrumLayerComponent::Impl {
   double minimum = -90.0;
   double maximum = 0.0;
 
-  BusEar ear;
-  uint64_t turn = 0;
-  int channels = 1;
-  std::vector<float> sound;
-  double quiet = 0.0;  // for how long nothing has come
-  double fallen = 0.0; // for how long the levels have been as they are
-  PhAudioSpectrum spectrum;
-  std::vector<double> levels;
-  int64_t last = PhShowClock::now();
+  PhBusSpectrum heard;
 
   int finger = -1;
   float at = 0.0f; // of the way across, where it is
@@ -502,57 +366,12 @@ struct PhSpectrumLayerComponent::Impl {
 
   // Whether it looks another now.
   bool listen() {
-    const int64_t now = PhShowClock::now();
-    const double passed =
-        std::clamp(static_cast<double>(now - last) * 1e-9, 0.0, 0.5);
-    last = now;
-
-    std::vector<float> fresh;
-    int width = channels;
-    const bool heard =
-        ear.listen(bus, [&](std::span<const float> more, int given) {
-          fresh.insert(fresh.end(), more.begin(), more.end());
-          width = given;
-        });
-    if (turn != ear.turn() || width != channels) {
-      turn = ear.turn();
-      channels = width;
-      sound.clear();
-    }
-    sound.insert(sound.end(), fresh.begin(), fresh.end());
-    const size_t most = static_cast<size_t>(kLooked * ear.sampleRate()) *
-                        static_cast<size_t>(channels);
-    if (sound.size() > most)
-      sound.erase(sound.begin(),
-                  sound.end() - static_cast<std::ptrdiff_t>(most));
-    quiet = heard ? 0.0 : quiet + passed;
-    fallen += passed;
-    if (quiet > kGone)
-      sound.clear();
-
-    const auto many = static_cast<size_t>(bands);
-    std::vector<double> loud(many, 0.0);
-    if (!sound.empty() && (heard || levels.size() != many))
-      loud = spectrum.measure(sound, channels, ear.sampleRate(),
-                              PhAudioSpectrum::edges(bands, lowest, highest));
-    else if (!sound.empty())
-      return false; // the same sound as a moment ago
-    bool isOther = false;
-    if (levels.size() != many) {
-      levels.assign(many, kSilence);
-      isOther = true;
-    }
-    for (size_t i = 0; i < many; ++i) {
-      const double decibels =
-          std::max(kSilence, 20.0 * std::log10(std::max(loud[i], 1e-10)));
-      // Nobody sees how far below the bottom it is.
-      const double level =
-          std::max({decibels, levels[i] - kFalls * fallen, minimum});
-      isOther = isOther || std::abs(level - levels[i]) > 0.01;
-      levels[i] = level;
-    }
-    fallen = 0.0;
-    return isOther;
+    return heard.listen({.bus = bus,
+                         .bands = bands,
+                         .lowest = lowest,
+                         .highest = highest,
+                         .quietest = minimum,
+                         .falls = kFalls});
   }
 };
 
@@ -569,7 +388,7 @@ void PhSpectrumLayerComponent::setBus(const std::string &bus) {
   notifyPropertyChanged("bus");
 }
 std::string PhSpectrumLayerComponent::busOptions() const {
-  return busesThereAre();
+  return PhBusEar::options();
 }
 PhSpectrumStyle PhSpectrumLayerComponent::style() const { return _impl->style; }
 void PhSpectrumLayerComponent::setStyle(PhSpectrumStyle style) {
@@ -581,7 +400,7 @@ void PhSpectrumLayerComponent::setStyle(PhSpectrumStyle style) {
 }
 int PhSpectrumLayerComponent::bands() const { return _impl->bands; }
 void PhSpectrumLayerComponent::setBands(int bands) {
-  bands = std::clamp(bands, 2, kMostBands);
+  bands = std::clamp(bands, 2, PhBusSpectrum::MostBands);
   if (_impl->bands == bands)
     return;
   _impl->bands = bands;
@@ -599,7 +418,7 @@ PH_METER(PhSpectrumLayerComponent, maximum, setMaximum, maximum, given)
 #undef PH_METER
 
 const std::vector<double> &PhSpectrumLayerComponent::levels() const {
-  return _impl->levels;
+  return _impl->heard.levels();
 }
 
 bool PhSpectrumLayerComponent::hasLiveContent() const {
@@ -681,7 +500,7 @@ void PhSpectrumLayerComponent::paint(PhPanelPainter &painter,
     if (line > least)
       painter.line({{0.0f, high(line)}, {size.x(), high(line)}}, 1.0f, faint);
 
-  const std::vector<double> &levels = _impl->levels;
+  const std::vector<double> &levels = _impl->heard.levels();
   const float wide =
       size.x() / static_cast<float>(std::max<size_t>(1, levels.size()));
   if (_impl->style == PhSpectrumStyle::Bars) {
@@ -737,7 +556,7 @@ PH_REGISTRATION {
       .property("style", &Spectrum::style, &Spectrum::setStyle)
       .property("bands", &Spectrum::bands, &Spectrum::setBands)
       .meta(PhMeta::Min, 2)
-      .meta(PhMeta::Max, kMostBands)
+      .meta(PhMeta::Max, PhBusSpectrum::MostBands)
       .meta(PhMeta::Description,
             "Into how many it is divided, each as wide as another to the ear.")
       .property("lowest", &Spectrum::lowest, &Spectrum::setLowest)

@@ -958,6 +958,12 @@ void PhMeshCopiesComponent3d::lateUpdateContent() {
     d.status.ok(std::format("{} copies, {:.2f} times as far apart: closer "
                             "there would be too many.",
                             count, d.filling.wider));
+  else if (std::ranges::count_if(effectors, [](const auto &each) {
+             return each.texture != nullptr;
+           }) > static_cast<std::ptrdiff_t>(PhMeshCopies::MaxPictures))
+    d.status.warning(
+        std::format("Only the first {} pictures of the Copy Effectors work.",
+                    PhMeshCopies::MaxPictures));
   else if (d.settings.layout == PhMeshCopyLayout::Steps && !d.bodies &&
            count < std::min(d.settings.count, d.settings.MostCopies))
     d.status.warning(

@@ -5,15 +5,23 @@
 #include "reflection/PhApi.hpp"
 
 // What an effector does to the copies of a mesh it reaches
-// (PhMeshCopySettings). Those before Aim move, turn, size and colour them, each
-// copy as much as the kind says.
+// (PhMeshCopySettings). All but Aim and Hide move, turn, size and colour them,
+// each copy as much as the kind says.
 enum class PhCopyEffectorKind {
-  Move,   // all alike
-  Random, // each its own, as far either way
-  Noise,  // those near one another nearly alike
-  Wave,   // to and fro
-  Aim,    // turns their front (+Z) to its middle
-  Hide,   // shrinks them to nothing
+  Move,    // all alike
+  Random,  // each its own, as far either way
+  Noise,   // those near one another nearly alike
+  Wave,    // to and fro
+  Aim,     // turns their front (+Z) to its middle
+  Hide,    // shrinks them to nothing
+  Sound,   // as loud as the band of a sound is that each goes by
+  Picture, // as bright as a picture is where each stands
+};
+// Which of a sound's bands each copy goes by.
+enum class PhCopyEffectorAlong {
+  Number,    // the first copy the lowest, the next the next, and round again
+  Distance,  // the lowest at the effector's middle, the highest `size` away
+  Direction, // the same, along its front (+Z)
 };
 // Where it works.
 enum class PhCopyEffectorArea { Everywhere, Sphere, Box };
@@ -36,14 +44,21 @@ struct PH_API PhCopyEffector {
   float colorAmount = 0.0f; // 1: they have that colour, 0: their own
 
   // Noise: how far apart two are that have nothing to do with one another.
-  // Wave: from one crest to the next.
+  // Wave: from one crest to the next. Sound: from the lowest band to the
+  // highest.
   float size = 2.0f;
   // Noise: how fast it changes. Wave: how many go by a second.
   float speed = 0.5f;
   bool rings = true; // Wave: out from its middle, else along its front (+Z)
   int seed = 0;      // Random, Noise
+  PhCopyEffectorAlong along = PhCopyEffectorAlong::Number; // Sound
+  // Picture: how large it lies about the middle, upright and seen from the
+  // effector's front.
+  PhVector2f pictureSize{4.0f, 4.0f};
 
-  bool drives() const { return kind < PhCopyEffectorKind::Aim; }
+  bool drives() const {
+    return kind != PhCopyEffectorKind::Aim && kind != PhCopyEffectorKind::Hide;
+  }
   // Whether it does something else as time goes on.
   bool isMoving() const {
     return strength != 0.0f && speed != 0.0f &&

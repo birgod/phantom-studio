@@ -15,6 +15,8 @@
 
 class PhGpuBuffer;
 class PhGpuCommandBuffer;
+class PhGpuSampler;
+class PhGpuTexture;
 
 // Copies of a mesh on the GPU: how each stands in its place comes from the CPU
 // (PhMeshCopySettings::place), and a compute shader takes them all into the
@@ -60,7 +62,17 @@ public:
     // From its own frame, in metres and without a scale, to the world.
     PhMatrix4f matrix = PhMatrix4f::Identity();
     double time = 0.0; // seconds its noise or its waves have gone on for
+    // Sound: how loud each band is, -1 to 1, the lowest first.
+    std::shared_ptr<const std::vector<float>> levels;
+    // Picture: what it looks at, held by whoever fills this until place() is
+    // over. Another version whenever the same texture shows something else.
+    PhGpuTexture *texture = nullptr;
+    PhGpuSampler *sampler = nullptr;
+    bool premultiplied = false;
+    uint64_t version = 0;
   };
+  // Of those that look at a picture only the first so many do anything.
+  static constexpr size_t MaxPictures = 4;
   static constexpr size_t MaxEffectors = 32;
 
   PhMeshCopies();

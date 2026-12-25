@@ -5937,25 +5937,44 @@ type Scene3d.CopyBodiesComponent3d : Component3d
   property status: Diagnostic [readonly]
 type Scene3d.CopyEffectorComponent3d : Component3d
   constructor()
+  method busOptions() -> string
+  property along: CopyEffectorAlong
   property area: CopyEffectorArea
+  property bands: int
   property boxSize: Vector3f [m]
+  property bus: string
   property color: Color
   property colorAmount: float
   property falloff: float
+  property falls: float [dB/s]
   property group: unsigned int
+  property hasSize: bool [readonly] [transient]
+  property hasStatus: bool [readonly] [transient]
+  property highest: float [Hz]
   property isDriving: bool [readonly] [transient]
   property isFlowing: bool [readonly] [transient]
+  property isHearing: bool [readonly] [transient]
+  property isHearingBands: bool [readonly] [transient]
+  property isHearingWave: bool [readonly] [transient]
   property isSeeded: bool [readonly] [transient]
   property kind: CopyEffectorKind
+  property loudest: float [dB]
+  property lowest: float [Hz]
   property offset: Vector3f [m]
   property outside: bool
+  property picture: Ref<TextureResource>
+  property pictureSize: Vector2f [m]
+  property quietest: float [dB]
   property radius: float [m]
   property rings: bool
   property rotation: Vector3f [°]
   property scale: Vector3f
+  property seconds: float [s]
   property seed: int
   property size: float [m]
+  property sound: CopyEffectorSound
   property speed: float
+  property status: Diagnostic [readonly]
   property strength: float
 type Scene3d.DeformableComponent3d : Component3d
   constructor()
@@ -8074,8 +8093,10 @@ enum ComponentFlag [flags]: EditorOnly=1
 enum ContainerType: Sequential=0 Associative=1 Set=2
 enum ConversationStoreKind: Memory=0 File=1 Database=2
 enum CopyBodyShape: Box=0 Sphere=1 Hull=2
+enum CopyEffectorAlong: Number=0 Distance=1 Direction=2
 enum CopyEffectorArea: Everywhere=0 Sphere=1 Box=2
-enum CopyEffectorKind: Move=0 Random=1 Noise=2 Wave=3 Aim=4 Hide=5
+enum CopyEffectorKind: Move=0 Random=1 Noise=2 Wave=3 Aim=4 Hide=5 Sound=6 Picture=7
+enum CopyEffectorSound: Spectrum=0 Wave=1
 enum CounterEnd: Wrap=0 Stop=1 Bounce=2
 enum DatabaseLocation: Project=0 UserData=1
 enum DetectionMerge: NMS=0 SoftNMS=1 WBF=2

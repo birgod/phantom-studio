@@ -6,27 +6,36 @@
 #include "particle_hash.hlsli"
 #include "gradient_noise.hlsli"
 
+// What effectors that go by a picture look at; white where there is none.
+Texture2D picture0 : register(t0, space0);
+Texture2D picture1 : register(t1, space0);
+Texture2D picture2 : register(t2, space0);
+Texture2D picture3 : register(t3, space0);
+SamplerState pictureSampler0 : register(s0, space0);
+SamplerState pictureSampler1 : register(s1, space0);
+SamplerState pictureSampler2 : register(s2, space0);
+SamplerState pictureSampler3 : register(s3, space0);
 // PhMeshCopy: three rows of a matrix, and a colour as light.
-ByteAddressBuffer copies : register(t0, space0);
+ByteAddressBuffer copies : register(t4, space0);
 #if defined(PH_COPIES_ON_MESH)
-ByteAddressBuffer sourceVertices : register(t1, space0);
-ByteAddressBuffer sourceTriangles : register(t2, space0);
+ByteAddressBuffer sourceVertices : register(t5, space0);
+ByteAddressBuffer sourceTriangles : register(t6, space0);
 #define PH_SURFACE_OF_MESH
-#define PH_EFFECTORS t3
-#define PH_NUMBERS t4
+#define PH_EFFECTORS t7
+#define PH_NUMBERS t8
 #elif defined(PH_COPIES_ON_POINTS)
 // PhPointCloud::PackedPoint, or points.hlsli's.
-ByteAddressBuffer sourcePoints : register(t1, space0);
-#define PH_EFFECTORS t2
-#define PH_NUMBERS t3
+ByteAddressBuffer sourcePoints : register(t5, space0);
+#define PH_EFFECTORS t6
+#define PH_NUMBERS t7
 #elif defined(PH_COPIES_ON_PARTICLES)
 // What particle_place.comp.hlsl made of each, oldest first.
-ByteAddressBuffer particles : register(t1, space0);
-#define PH_EFFECTORS t2
-#define PH_NUMBERS t3
+ByteAddressBuffer particles : register(t5, space0);
+#define PH_EFFECTORS t6
+#define PH_NUMBERS t7
 #else
-#define PH_EFFECTORS t1
-#define PH_NUMBERS t2
+#define PH_EFFECTORS t5
+#define PH_NUMBERS t6
 #endif
 ByteAddressBuffer effectors : register(PH_EFFECTORS, space0);
 // Which each is of all there are, where these are not all of them.

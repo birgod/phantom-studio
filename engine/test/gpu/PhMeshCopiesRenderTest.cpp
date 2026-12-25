@@ -1,4 +1,7 @@
 #include <PhEngine.hpp>
+#include <audio/device/PhAudioServer.hpp>
+#include <audio/device/PhAudioSource.hpp>
+#include <audio/device/PhNullAudioBackend.hpp>
 #include <core/PhImage.hpp>
 #include <core/PhMesh3d.hpp>
 #include <core/PhPointCloud.hpp>
@@ -27,6 +30,7 @@
 #include <scene/3d/components/PhSplineComponent3d.hpp>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -1701,4 +1705,314 @@ TEST_F(PhMeshCopiesRender, AlongASplineTheyFollowItAndNotTheirNode) {
   copies = stage.placed();
   EXPECT_LT(apart(placeOf(copies[1]), {4.0f, 0.0f, 0.0f}), 1e-3f);
   EXPECT_LT(apart(placeOf(copies[2]), {8.0f, 1.0f, 0.0f}), 1e-3f);
+}
+
+// ── By a sound ───────────────────────────────────────────────────────────────
+
+namespace {
+
+class Sine : public PhAudioSource {
+public:
+  Sine(double hertz, float level) : _hertz(hertz), _level(level) {}
+  int read(float *output, int frames, int channels) override {
+    for (int f = 0; f < frames; ++f, ++_frame)
+      for (int c = 0; c < channels; ++c)
+        output[f * channels + c] =
+            _level *
+            static_cast<float>(std::sin(2.0 * std::numbers::pi * _hertz *
+                                        static_cast<double>(_frame) / rate));
+    return frames;
+  }
+  double rate = 48000.0;
+
+private:
+  double _hertz;
+  float _level;
+  int64_t _frame = 0;
+};
+
+// A mix that goes on only as it is told to, and a sine in it.
+struct Playing {
+  PhAudioServer *server;
+  PhNullAudioDevice *device = nullptr;
+  Sine sine;
+
+  Playing(double hertz, float level)
+      : server(PhEngine::instance().findSubsystem<PhAudioServer>()),
+        sine(hertz, level) {
+    server->registerBackend(std::make_shared<PhNullAudioBackend>());
+    server->setOutputDeviceId(
+        PhAudioServer::makeDeviceId(PhNullAudioBackend::kName));
+    device = static_cast<PhNullAudioDevice *>(server->outputDevice());
+    sine.rate = server->sampleRate();
+    server->addSource(&sine);
+  }
+  ~Playing() { server->removeSource(&sine); }
+  std::vector<PhMeshCopy> heard(Stage &stage) {
+    stage.placed(); // it listens from here on
+    for (int i = 0; i < 10; ++i) {
+      device->pump(2048);
+      stage.scene.advanceContent(0.0);
+    }
+    return stage.placed();
+  }
+};
+
+using Hearing = PhCopyEffectorHearing;
+
+// Eight bands, an octave each, from 100 Hz up; -46 dB to 4 is 0 to 1.
+void octaves(PhCopyEffectorComponent3d &effector) {
+  effector.hear(&Hearing::bands, 8, "bands");
+  effector.hear(&Hearing::lowest, 100.0f, "lowest");
+  effector.hear(&Hearing::highest, 25600.0f, "highest");
+  effector.hear(&Hearing::quietest, -46.0f, "quietest");
+  effector.hear(&Hearing::loudest, 4.0f, "loudest");
+}
+
+} // namespace
+
+TEST_F(PhMeshCopiesRender, ASoundMovesEachAsLoudAsItsBand) {
+  // In the middle of the fourth octave, at -6 dB: 0.8 of the way.
+  Playing playing(100.0 * std::pow(2.0, 3.5), 0.5f);
+  ASSERT_NE(playing.device, nullptr);
+  Stage stage;
+  row(stage, 21);
+  auto effector = stage.affect(Kind::Sound);
+  octaves(*effector);
+  put(*effector, &E::offset, PhVector3f(0.0f, 1.0f, 0.0f));
+  put(*effector, &E::size, 7.0f);
+  // Another beside it, with half as many bands: each finds its own.
+  auto beside = stage.affect(Kind::Sound);
+  octaves(*beside);
+  beside->hear(&Hearing::bands, 4, "bands");
+  put(*beside, &E::offset, PhVector3f(0.0f, 0.0f, 1.0f));
+  EXPECT_TRUE(effector->hasLiveContent());
+
+  auto copies = playing.heard(stage);
+  ASSERT_EQ(copies.size(), 21u);
+  EXPECT_EQ(effector->status().severity, PhSeverity::Ok);
+  ASSERT_EQ(effector->levels().size(), 8u);
+  for (int i = 0; i < 21; ++i) {
+    EXPECT_NEAR(placeOf(copies[i]).y(), i % 8 == 3 ? 0.8f : 0.0f, 0.03f) << i;
+    EXPECT_NEAR(placeOf(copies[i]).z(), i % 4 == 1 ? 0.8f : 0.0f, 0.03f) << i;
+  }
+  beside->setEnabled(false);
+
+  // From its middle out, or along its front, turned to +X here.
+  effector->node()->transform().setRotation(PhQuaternionf::fromEulerYXZ(
+      PhVector3f(0.0f, std::numbers::pi_v<float> / 2.0f, 0.0f)));
+  for (const auto along :
+       {PhCopyEffectorAlong::Distance, PhCopyEffectorAlong::Direction}) {
+    put(*effector, &E::along, along);
+    copies = playing.heard(stage);
+    for (int i = 0; i < 21; ++i) {
+      const int x = i - 10;
+      const bool isThere =
+          x == 3 || (x == -3 && along == PhCopyEffectorAlong::Distance);
+      EXPECT_NEAR(placeOf(copies[i]).y(), isThere ? 0.8f : 0.0f, 0.03f)
+          << int(along) << " " << x;
+    }
+  }
+  // Within its bounds.
+  EXPECT_LE(effector->effector().farthest(), 1.0f);
+
+  // It goes down again once there is nothing.
+  playing.sine = Sine(1000.0, 0.0f);
+  effector->hear(&Hearing::falls, 1000.0f, "falls");
+  const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+  while (effector->levels()[3] > 0.0f) {
+    playing.heard(stage);
+    ASSERT_LT(std::chrono::steady_clock::now(), end);
+  }
+  EXPECT_NEAR(placeOf(stage.placed()[13]).y(), 0.0f, 1e-5f);
+}
+
+TEST_F(PhMeshCopiesRender, ASoundsWaveMovesThemToAndFro) {
+  Playing playing(100.0, 0.5f);
+  Stage stage;
+  row(stage, 64);
+  auto effector = stage.affect(Kind::Sound);
+  effector->hear(&Hearing::sound, PhCopyEffectorSound::Wave, "sound");
+  effector->hear(&Hearing::bands, 64, "bands");
+  effector->hear(&Hearing::seconds, 0.02f, "seconds"); // two of its waves
+  put(*effector, &E::offset, PhVector3f(0.0f, 1.0f, 0.0f));
+  const auto copies = playing.heard(stage);
+  ASSERT_EQ(copies.size(), 64u);
+  for (int i = 0; i < 64; ++i) {
+    const double at = (i + 0.5) / 64.0 * 2.0;
+    EXPECT_NEAR(placeOf(copies[i]).y(),
+                0.5 * std::sin(2.0 * std::numbers::pi * at), 0.06)
+        << i;
+  }
+
+  // Which bus it is, and whether there is one.
+  effector->hear(&Hearing::bus, std::string("Nowhere"), "bus");
+  stage.placed();
+  EXPECT_EQ(effector->status().severity, PhSeverity::Warning);
+  effector->hear(&Hearing::bus, std::string(), "bus");
+  EXPECT_NEAR(placeOf(stage.placed()[8]).y(), 0.0f, 1e-5f);
+  EXPECT_EQ(effector->status().severity, PhSeverity::Info);
+  EXPECT_FALSE(effector->hasLiveContent());
+  put(*effector, &E::kind, Kind::Move);
+  EXPECT_NEAR(placeOf(stage.placed()[8]).y(), 1.0f, 1e-5f);
+  EXPECT_TRUE(effector->levels().empty());
+}
+
+// ── By a picture ─────────────────────────────────────────────────────────────
+
+namespace {
+
+std::shared_ptr<PhImage>
+pixels(int width, int height,
+       const std::vector<std::array<uint8_t, 4>> &colors) {
+  auto image = std::make_shared<PhImage>(width, height, PhPixelFormat::RGBA8);
+  std::memcpy(image->data(), colors.data(), colors.size() * 4);
+  return image;
+}
+
+std::shared_ptr<PhImageTextureResource>
+picture(int width, int height,
+        const std::vector<std::array<uint8_t, 4>> &colors) {
+  auto texture = std::make_shared<PhImageTextureResource>();
+  texture->setImage(pixels(width, height, colors));
+  return texture;
+}
+
+float asLight(int value) { return std::pow(float(value) / 255.0f, 2.2f); }
+
+} // namespace
+
+TEST_F(PhMeshCopiesRender, APictureMovesEachAsBrightAsItIsThere) {
+  Stage stage;
+  row(stage, 6);
+  auto effector = stage.affect(Kind::Picture);
+  put(*effector, &E::offset, PhVector3f(0.0f, 1.0f, 0.0f));
+  put(*effector, &E::pictureSize, PhVector2f(4.0f, 1.0f));
+  const auto before = stage.placed();
+  EXPECT_EQ(effector->status().severity, PhSeverity::Info);
+  for (const PhMeshCopy &copy : before)
+    EXPECT_NEAR(placeOf(copy).y(), 0.0f, 1e-6f);
+
+  // The way round a quad shows it that faces as the effector does; a copy
+  // stands in the middle of each pixel, and one past it on either side.
+  const auto quad = PhPrimitiveMesh3d::makeQuadGeometry(4.0f, 1.0f);
+  for (const auto &corner : quad->vertices())
+    ASSERT_EQ(corner.texCoord[0], corner.position[0] < 0.0f ? 1.0f : 0.0f);
+  effector->setPicture(
+      PhRef<PhTextureResource>(picture(4, 1,
+                                       {{0, 0, 0, 255},
+                                        {128, 128, 128, 255},
+                                        {255, 255, 255, 255}, //
+                                        {255, 0, 0, 128}})));
+  put(*effector, &E::colorAmount, 1.0f);
+  put(*effector, &E::color, PhColor(1.0f, 1.0f, 0.5f, 1.0f));
+  auto copies = stage.placed();
+  EXPECT_EQ(effector->status().severity, PhSeverity::Ok);
+  ASSERT_EQ(copies.size(), 6u);
+  const float red = std::pow(0.2126f, 1.0f / 2.2f) * 128.0f / 255.0f;
+  const float heights[] = {0.0f, red, 1.0f, 128.0f / 255.0f, 0.0f, 0.0f};
+  for (int i = 0; i < 6; ++i)
+    EXPECT_NEAR(placeOf(copies[i]).y(), heights[i], 2e-3f) << i;
+  // In its colours, as much as is there of them.
+  EXPECT_NEAR(copies[0].color[0], 1.0f, 1e-5f);
+  EXPECT_NEAR(copies[4].color[0], 0.0f, 1e-3f);
+  EXPECT_NEAR(copies[3].color[0], asLight(128), 2e-3f);
+  EXPECT_NEAR(copies[3].color[2], asLight(128) * std::pow(0.5f, 2.2f), 2e-3f);
+  EXPECT_NEAR(copies[1].color[0], 1.0f, 2e-3f);
+  EXPECT_NEAR(copies[1].color[1], 127.0f / 255.0f, 3e-3f);
+
+  // On its very edge there is nothing of the other side's.
+  row(stage, 5);
+  copies = stage.placed();
+  EXPECT_NEAR(placeOf(copies[0]).y(), red, 2e-3f);
+  EXPECT_NEAR(placeOf(copies[4]).y(), 0.0f, 2e-3f);
+
+  // Upright.
+  put(*effector, &E::pictureSize, PhVector2f(100.0f, 2.0f));
+  effector->setPicture(PhRef<PhTextureResource>(
+      picture(1, 2, {{255, 255, 255, 255}, {0, 0, 0, 255}})));
+  stage.node->transform().setPosition({0.0f, 0.5f, 0.0f});
+  EXPECT_NEAR(placeOf(stage.placed()[0]).y(), 1.5f, 2e-3f);
+  stage.node->transform().setPosition({0.0f, -0.5f, 0.0f});
+  EXPECT_NEAR(placeOf(stage.placed()[0]).y(), -0.5f, 2e-3f);
+  // Laid on the floor its upper edge is the far one, seen from above.
+  effector->node()->transform().setRotation(PhQuaternionf::fromEulerYXZ(
+      PhVector3f(-std::numbers::pi_v<float> / 2.0f, 0.0f, 0.0f)));
+  put(*effector, &E::offset, PhVector3f(0.0f, 0.0f, 1.0f));
+  stage.node->transform().setPosition({0.0f, 0.0f, -0.5f});
+  EXPECT_NEAR(placeOf(stage.placed()[0]).y(), 1.0f, 2e-3f);
+  stage.node->transform().setPosition({0.0f, 0.0f, 0.5f});
+  EXPECT_NEAR(placeOf(stage.placed()[0]).y(), 0.0f, 2e-3f);
+}
+
+TEST_F(PhMeshCopiesRender, APictureThatChangesMovesThemAgain) {
+  Stage stage;
+  row(stage, 3);
+  auto live = std::make_shared<PhImageTextureResource>();
+  auto effector = stage.affect(Kind::Picture);
+  put(*effector, &E::pictureSize, PhVector2f(100.0f, 100.0f));
+  effector->setPicture(PhRef<PhTextureResource>(live));
+  for (const int value : {255, 0, 51, 204}) {
+    const auto grey = static_cast<uint8_t>(value);
+    live->pushImage(pixels(1, 1, {{grey, grey, grey, 255}}));
+    EXPECT_NEAR(placeOf(stage.placed()[1]).y(), float(value) / 255.0f, 3e-3f);
+  }
+  EXPECT_TRUE(effector->hasLiveContent());
+  effector->setPicture(PhRef<PhTextureResource>(picture(1, 1, {{9, 9, 9, 9}})));
+  EXPECT_FALSE(effector->hasLiveContent());
+}
+
+// Whatever they stand on: white all over it does what Move does.
+TEST_F(PhMeshCopiesRender, APictureWorksOnEverySource) {
+  const auto white = picture(1, 1, {{255, 255, 255, 255}});
+  for (const Layout layout :
+       {Layout::Grid, Layout::Surface, Layout::Points, Layout::Particles}) {
+    std::vector<PhMeshCopy> all[2];
+    for (const bool looks : {false, true}) {
+      Stage stage;
+      stage.copy(box(0.1f, 0.1f, 0.1f), {});
+      if (layout == Layout::Particles)
+        emit(stage, rising())->seek(1.7);
+      stage.set(&S::layout, layout);
+      stage.set(&S::count, 100);
+      if (layout == Layout::Surface)
+        stage.copies->setSource(PhRef<PhNode3d>(
+            stage.show(box(2.0f, 1.0f, 2.0f), pbr({1.0f, 1.0f, 1.0f, 1.0f}))));
+      if (layout == Layout::Points)
+        stage.copies->setSource(PhRef<PhNode3d>(
+            stage.cloud({{{1.0f, 0.0f, 0.0f}, PhColor::White, 0.0f},
+                         {{2.0f, 0.0f, 0.0f}, PhColor::White, 0.0f}})));
+      auto effector = stage.affect(looks ? Kind::Picture : Kind::Move);
+      put(*effector, &E::pictureSize, PhVector2f(100.0f, 100.0f));
+      put(*effector, &E::offset, PhVector3f(0.5f, 2.0f, 0.0f));
+      put(*effector, &E::rotation, PhVector3f(10.0f, 40.0f, 0.0f));
+      put(*effector, &E::scale, PhVector3f(2.0f, 1.0f, 0.5f));
+      effector->setPicture(PhRef<PhTextureResource>(white));
+      all[looks ? 1 : 0] = stage.placed();
+    }
+    ASSERT_FALSE(all[0].empty()) << int(layout);
+    ASSERT_EQ(all[0].size(), all[1].size()) << int(layout);
+    for (size_t i = 0; i < all[0].size(); ++i)
+      for (int n = 0; n < 12; ++n)
+        ASSERT_NEAR(all[0][i].rows[n], all[1][i].rows[n], 1e-4f)
+            << int(layout) << " " << i;
+  }
+}
+
+TEST_F(PhMeshCopiesRender, OnlySoManyPicturesWorkAndItSaysSo) {
+  Stage stage;
+  row(stage, 1);
+  std::shared_ptr<PhCopyEffectorComponent3d> last;
+  // Each a brightness of its own: none looks at another's.
+  for (const uint8_t value : {51, 102, 153, 204, 255}) {
+    last = stage.affect(Kind::Picture);
+    put(*last, &E::pictureSize, PhVector2f(100.0f, 100.0f));
+    last->setPicture(
+        PhRef<PhTextureResource>(picture(1, 1, {{value, value, value, 255}})));
+  }
+  EXPECT_NEAR(placeOf(stage.placed()[0]).y(), 2.0f, 5e-3f);
+  EXPECT_EQ(stage.copies->status().severity, PhSeverity::Warning);
+  last->setEnabled(false);
+  EXPECT_NEAR(placeOf(stage.placed()[0]).y(), 2.0f, 5e-3f);
+  EXPECT_EQ(stage.copies->status().severity, PhSeverity::Ok);
 }

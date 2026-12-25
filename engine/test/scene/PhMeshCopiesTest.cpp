@@ -537,6 +537,23 @@ TEST(PhCopyEffectorComponent, IsSavedAsItIsSet) {
   set("speed", &E::speed, 0.125f);
   set("rings", &E::rings, false);
   set("seed", &E::seed, 9);
+  set("along", &E::along, PhCopyEffectorAlong::Direction);
+  set("pictureSize", &E::pictureSize, PhVector2f(2.0f, 1.5f));
+  using H = PhCopyEffectorHearing;
+  const auto hear = [&](const char *name, auto member, auto value) {
+    ASSERT_TRUE(type->findProperty(name)) << name;
+    ASSERT_NE(effector.hearing().*member, value) << name;
+    effector.hear(member, value, name);
+  };
+  hear("bus", &H::bus, std::string("Desk"));
+  hear("sound", &H::sound, PhCopyEffectorSound::Wave);
+  hear("bands", &H::bands, 17);
+  hear("lowest", &H::lowest, 55.0f);
+  hear("highest", &H::highest, 7000.0f);
+  hear("quietest", &H::quietest, -48.0f);
+  hear("loudest", &H::loudest, -3.0f);
+  hear("falls", &H::falls, 12.0f);
+  hear("seconds", &H::seconds, 0.05f);
   effector.setRadius(3.0f);
   effector.setBoxSize(PhVector3f(1.0f, 2.0f, 3.0f));
   effector.setGroup(5);
@@ -559,6 +576,27 @@ TEST(PhCopyEffectorComponent, IsSavedAsItIsSet) {
   EXPECT_EQ(b.speed, a.speed);
   EXPECT_EQ(b.rings, a.rings);
   EXPECT_EQ(b.seed, a.seed);
+  EXPECT_EQ(b.along, a.along);
+  EXPECT_EQ(b.pictureSize, a.pictureSize);
+  const H &c = effector.hearing(), &d = read.hearing();
+  EXPECT_EQ(d.bus, c.bus);
+  EXPECT_EQ(d.sound, c.sound);
+  EXPECT_EQ(d.bands, c.bands);
+  EXPECT_EQ(d.lowest, c.lowest);
+  EXPECT_EQ(d.highest, c.highest);
+  EXPECT_EQ(d.quietest, c.quietest);
+  EXPECT_EQ(d.loudest, c.loudest);
+  EXPECT_EQ(d.falls, c.falls);
+  EXPECT_EQ(d.seconds, c.seconds);
+  // Every kind there is.
+  for (int kind = 0; kind <= int(PhCopyEffectorKind::Picture); ++kind) {
+    PhCopyEffectorComponent3d one, other;
+    one.change(&E::kind, PhCopyEffectorKind(kind), "kind");
+    other.change(&E::kind, PhCopyEffectorKind(kind == 0 ? 1 : 0), "kind");
+    PhReflectionArchive::load(&other, other.typeInfo(),
+                              PhReflectionArchive::save(&one, type));
+    EXPECT_EQ(other.effector().kind, one.effector().kind) << kind;
+  }
   EXPECT_EQ(read.radius(), 3.0f);
   EXPECT_EQ(read.boxSize(), effector.boxSize());
   EXPECT_EQ(read.group(), 5u);

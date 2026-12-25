@@ -23,7 +23,8 @@ bool PhCopyEffector::isFinite() const {
          scale.toEigen().allFinite() && std::isfinite(color.r) &&
          std::isfinite(color.g) && std::isfinite(color.b) &&
          std::isfinite(color.a) && std::isfinite(colorAmount) &&
-         std::isfinite(size) && std::isfinite(speed);
+         std::isfinite(size) && std::isfinite(speed) &&
+         pictureSize.toEigen().allFinite();
 }
 
 float PhCopyEffector::farthest() const {
@@ -47,7 +48,14 @@ PH_REGISTRATION {
       .value("Noise", PhCopyEffectorKind::Noise)
       .value("Wave", PhCopyEffectorKind::Wave)
       .value("Aim", PhCopyEffectorKind::Aim)
-      .value("Hide", PhCopyEffectorKind::Hide);
+      .value("Hide", PhCopyEffectorKind::Hide)
+      .value("Sound", PhCopyEffectorKind::Sound)
+      .value("Picture", PhCopyEffectorKind::Picture);
+  PhEnum<PhCopyEffectorAlong>("CopyEffectorAlong")
+      .module("Render")
+      .value("Number", PhCopyEffectorAlong::Number)
+      .value("Distance", PhCopyEffectorAlong::Distance)
+      .value("Direction", PhCopyEffectorAlong::Direction);
   PhEnum<PhCopyEffectorArea>("CopyEffectorArea")
       .module("Render")
       .value("Everywhere", PhCopyEffectorArea::Everywhere)

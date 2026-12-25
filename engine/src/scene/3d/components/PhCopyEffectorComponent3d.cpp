@@ -1,12 +1,16 @@
 #include "scene/3d/components/PhCopyEffectorComponent3d.hpp"
 
+#include "audio/device/PhBusEar.hpp"
 #include "reflection/PhReflection.hpp"
+#include "resource/texture/PhTextureResource.hpp"
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/PhShapeOutline3d.hpp"
 #include "scene/PhScene.hpp"
 #include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <format>
 
 namespace {
 
@@ -48,6 +52,25 @@ template <auto Member> auto writeFrom(const char *property, float least) {
     component.change(Member, std::max(value, least), property);
   };
 }
+// One of what it hears.
+template <auto Member> auto readHearing() {
+  return [](const PhCopyEffectorComponent3d &component) {
+    return component.hearing().*Member;
+  };
+}
+template <auto Member> auto writeHearing(const char *property) {
+  return [property](PhCopyEffectorComponent3d &component, const auto &value) {
+    component.hear(Member, value, property);
+  };
+}
+// The same within bounds, and only a number.
+template <auto Member, typename T>
+auto writeHearing(const char *property, T least, T most) {
+  return [=](PhCopyEffectorComponent3d &component, T value) {
+    if (std::isfinite(static_cast<double>(value)))
+      component.hear(Member, std::clamp(value, least, most), property);
+  };
+}
 template <auto Member> auto writeShare(const char *property) {
   return [property](PhCopyEffectorComponent3d &component, float value) {
     component.change(Member, std::clamp(value, 0.0f, 1.0f), property);
@@ -56,8 +79,116 @@ template <auto Member> auto writeShare(const char *property) {
 
 } // namespace
 
-PhCopyEffectorComponent3d::PhCopyEffectorComponent3d() = default;
+struct PhCopyEffectorComponent3d::Ears {
+  PhBusSpectrum spectrum;
+  PhBusWave wave;
+};
+
+PhCopyEffectorComponent3d::PhCopyEffectorComponent3d() {
+  _status.setOwner(this);
+}
 PhCopyEffectorComponent3d::~PhCopyEffectorComponent3d() = default;
+
+std::string PhCopyEffectorComponent3d::busOptions() const {
+  return PhBusEar::options();
+}
+
+std::vector<float> PhCopyEffectorComponent3d::levels() const {
+  return _levels ? *_levels : std::vector<float>();
+}
+
+void PhCopyEffectorComponent3d::setPicture(PhRef<PhTextureResource> picture) {
+  if (_picture.shared() == picture.shared())
+    return;
+  _picture = std::move(picture);
+  notifyPropertyChanged("picture");
+}
+
+bool PhCopyEffectorComponent3d::hasLiveContent() const {
+  switch (_effector.kind) {
+  case PhCopyEffectorKind::Sound:
+    return !_hearing.bus.empty();
+  case PhCopyEffectorKind::Picture:
+    return _picture && _picture->isLive();
+  default:
+    return _effector.isMoving();
+  }
+}
+
+void PhCopyEffectorComponent3d::onUpdateContent() {
+  PhComponent3d::onUpdateContent();
+  if (_effector.kind == PhCopyEffectorKind::Sound) {
+    listen();
+  } else {
+    // Nothing is kept for one that does not listen.
+    _ears.reset();
+    _levels.reset();
+  }
+  if (_effector.kind != PhCopyEffectorKind::Picture)
+    return;
+  if (!_picture) {
+    _status.info("Choose the picture.");
+    return;
+  }
+  _picture->update();
+  if (!_picture->isGpuReady())
+    _picture->prepareGpuResources();
+  if (_picture->isLive())
+    ++_pictureVersion;
+  if (const PhGpuTexture *shown =
+          _picture->isGpuReady() ? _picture->gpuTexture() : nullptr)
+    _status.ok(std::format("{} x {} pixels.", shown->width(), shown->height()));
+  else
+    _status.info("The picture is not there yet.");
+}
+
+void PhCopyEffectorComponent3d::listen() {
+  const PhCopyEffectorHearing &h = _hearing;
+  if (h.bus.empty())
+    _status.info("Choose the bus to listen to.");
+  else if (!PhBusEar::isThere(h.bus))
+    _status.warning(std::format("The mix has no bus called {}.", h.bus));
+  else
+    _status.ok(std::format("Listening to {}.", h.bus));
+  if (!_ears)
+    _ears = std::make_unique<Ears>();
+  std::vector<float> levels(static_cast<size_t>(h.bands), 0.0f);
+  if (h.sound == PhCopyEffectorSound::Spectrum) {
+    _ears->spectrum.listen({.bus = h.bus,
+                            .bands = h.bands,
+                            .lowest = h.lowest,
+                            .highest = std::max(h.highest, h.lowest * 1.01f),
+                            .quietest = std::min(h.quietest, h.loudest),
+                            .falls = h.falls});
+    const auto &heard = _ears->spectrum.levels();
+    const float span = h.loudest - h.quietest;
+    for (size_t i = 0; i < std::min(levels.size(), heard.size()); ++i) {
+      const float over = static_cast<float>(heard[i]) - h.quietest;
+      levels[i] = span > 0.0f   ? std::clamp(over / span, 0.0f, 1.0f)
+                  : over > 0.0f ? 1.0f
+                                : 0.0f;
+    }
+  } else {
+    _ears->wave.listen(h.bus, h.seconds);
+    // One that does not go on is no sound any more.
+    constexpr double kGone = 0.25; // seconds
+    if (const auto wave = _ears->wave.shown(h.seconds);
+        !wave.empty() && _ears->wave.quiet() < kGone)
+      for (size_t i = 0; i < levels.size(); ++i) {
+        // The furthest out of each stretch, so that no beat falls between two.
+        const size_t from =
+            std::min(i * wave.size() / levels.size(), wave.size() - 1);
+        const size_t to =
+            std::max((i + 1) * wave.size() / levels.size(), from + 1);
+        const float out = *std::ranges::max_element(
+            wave.subspan(from, to - from), {},
+            [](float value) { return std::abs(value); });
+        levels[i] = std::isfinite(out) ? std::clamp(out, -1.0f, 1.0f) : 0.0f;
+      }
+  }
+  if (!_levels || *_levels != levels)
+    _levels = std::make_shared<const std::vector<float>>(std::move(levels));
+}
 
 void PhCopyEffectorComponent3d::setRadius(float radius) {
   radius = std::max(radius, 0.0f);
@@ -104,6 +235,15 @@ PhCopyEffectorComponent3d::placed() const {
   if (const PhScene *scene = node() ? node()->scene() : nullptr;
       scene && _effector.isMoving())
     placed.time = scene->contentTime();
+  if (_effector.kind == PhCopyEffectorKind::Sound) {
+    placed.levels = _levels;
+  } else if (_effector.kind == PhCopyEffectorKind::Picture && _picture &&
+             _picture->isGpuReady()) {
+    placed.texture = _picture->gpuTexture();
+    placed.sampler = _picture->gpuSampler();
+    placed.premultiplied = _picture->isPremultiplied();
+    placed.version = _pictureVersion;
+  }
   return placed;
 }
 
@@ -129,9 +269,9 @@ void PhCopyEffectorComponent3d::renderGizmo(
 
   // Three little squares in a row, the middle one lifted out of it.
   for (int i = -1; i <= 1; ++i) {
-    const PhVector3f at =
-        origin + context.cameraRight * (float(i) * 11.0f * pixel) +
-        context.cameraUp * ((i == 0 ? 7.0f : -4.0f) * pixel);
+    const PhVector3f at = origin +
+                          context.cameraRight * (float(i) * 11.0f * pixel) +
+                          context.cameraUp * ((i == 0 ? 7.0f : -4.0f) * pixel);
     context.batch.addPoint(at, i == 0 ? 9.0f : 7.0f, color);
   }
   if (!context.selected)
@@ -151,11 +291,28 @@ void PhCopyEffectorComponent3d::renderGizmo(
   // How far it moves them, or which way a wave goes.
   if (_effector.drives())
     outline.line(PhVector3f::Zero(), _effector.offset * _effector.strength);
-  if (_effector.kind == PhCopyEffectorKind::Wave && !_effector.rings) {
-    const PhVector3f tip = z * (60.0f * pixel);
+  if (_effector.kind == PhCopyEffectorKind::Picture) {
+    // The picture's edges, and a notch in the upper one.
+    const PhVector3f across = x * (_effector.pictureSize.x() * 0.5f);
+    const PhVector3f up = y * (_effector.pictureSize.y() * 0.5f);
+    outline.line(-across - up, across - up);
+    outline.line(across - up, across + up);
+    outline.line(across + up, up);
+    outline.line(up, -across + up);
+    outline.line(-across + up, -across - up);
+    outline.line(up, up * 0.9f);
+  }
+  const bool bandsAhead = _effector.kind == PhCopyEffectorKind::Sound &&
+                          _effector.along == PhCopyEffectorAlong::Direction;
+  if (_effector.kind == PhCopyEffectorKind::Sound &&
+      _effector.along == PhCopyEffectorAlong::Distance)
+    outline.ellipse(PhVector3f::Zero(), x * _effector.size, z * _effector.size);
+  if (bandsAhead ||
+      (_effector.kind == PhCopyEffectorKind::Wave && !_effector.rings)) {
+    const PhVector3f tip = z * (bandsAhead ? _effector.size : 60.0f * pixel);
     outline.line(PhVector3f::Zero(), tip);
     for (const PhVector3f &side : {x, PhVector3f(-x)})
-      outline.line(tip, tip * 0.75f + side * (7.0f * pixel));
+      outline.line(tip, tip - z * (15.0f * pixel) + side * (7.0f * pixel));
   }
 }
 
@@ -175,22 +332,43 @@ PH_REGISTRATION {
   using E = PhCopyEffector;
   using Kind = PhCopyEffectorKind;
   using Area = PhCopyEffectorArea;
+  using Along = PhCopyEffectorAlong;
+  using Sound = PhCopyEffectorSound;
+  using H = PhCopyEffectorHearing;
+  PhEnum<Sound>("CopyEffectorSound")
+      .module("Scene3d")
+      .value("Spectrum", Sound::Spectrum)
+      .value("Wave", Sound::Wave);
   PhType<C>("CopyEffectorComponent3d")
       .module("Scene3d")
       .constructor<>()
       .base<PhComponent3d>()
       .typeMeta(PhMeta::NodePreset, "Copy Effector")
       .typeMeta(PhMeta::PresetCategory, "Geometry")
-      .typeMeta(PhMeta::Description,
-                "Works on the copies of Mesh Copies that are near it: moves, "
-                "turns, sizes and colours them, all alike, at random, by noise "
-                "or in waves, turns them to it, or hides them.")
+      .typeMeta(
+          PhMeta::Description,
+          "Works on the copies of Mesh Copies that are near it: moves, "
+          "turns, sizes and colours them, all alike, at random, by noise, "
+          "in waves, by a sound or by a picture, turns them to it, or "
+          "hides them.")
       .property("kind", read<&E::kind>(), write<&E::kind>("kind"))
       .meta(PhMeta::Description,
             "Move: all alike. Random: each its own, up to as far either way. "
             "Noise: those near one another nearly alike. Wave: to and fro. "
             "Aim: turns their front (+Z) to its middle. Hide: shrinks them to "
-            "nothing.")
+            "nothing. Sound: as loud as the band of a bus is that each goes "
+            "by. Picture: as bright as a picture is where each stands, in its "
+            "colours.")
+      .readOnlyProperty("hasStatus",
+                        [](const C &c) {
+                          return c.effector().kind == Kind::Sound ||
+                                 c.effector().kind == Kind::Picture;
+                        })
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::EditorVisible, false)
+      .readOnlyProperty("status", &C::status)
+      .meta(PhMeta::EditorVisibleWhen, "hasStatus")
+      .meta(PhMeta::Description, "How the sound or the picture is doing.")
       .property("area", read<&E::area>(), write<&E::area>("area"))
       .meta(PhMeta::Description, "Where it works.")
       .property("radius", &C::radius, &C::setRadius)
@@ -254,7 +432,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Max, 1)
       .meta(PhMeta::Description,
             "How much of the effector's colour they take in place of their "
-            "own.")
+            "own; of a Picture, that times the picture's.")
       .property("color", read<&E::color>(), write<&E::color>("color"))
       .meta(PhMeta::EditorVisibleWhen, "isDriving")
       .meta(PhMeta::Description, "The colour they take.")
@@ -265,13 +443,23 @@ PH_REGISTRATION {
                         })
       .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
+      .readOnlyProperty("hasSize",
+                        [](const C &c) {
+                          return c.effector().kind == Kind::Noise ||
+                                 c.effector().kind == Kind::Wave ||
+                                 (c.effector().kind == Kind::Sound &&
+                                  c.effector().along != Along::Number);
+                        })
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::EditorVisible, false)
       .property("size", read<&E::size>(), writeFrom<&E::size>("size", 1e-3f))
-      .meta(PhMeta::EditorVisibleWhen, "isFlowing")
+      .meta(PhMeta::EditorVisibleWhen, "hasSize")
       .meta(PhMeta::Min, 0.001)
       .meta(PhMeta::Step, 0.1)
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Description,
-            "How large the noise is, or a wave from crest to crest.")
+            "How large the noise is, a wave from crest to crest, or how far it "
+            "is from a sound's lowest band to its highest.")
       .property("speed", read<&E::speed>(), write<&E::speed>("speed"))
       .meta(PhMeta::EditorVisibleWhen, "isFlowing")
       .meta(PhMeta::Step, 0.05)
@@ -295,6 +483,105 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "What its randomness follows from: the same seed is the same "
             "every time.")
+      .readOnlyProperty(
+          "isHearing",
+          [](const C &c) { return c.effector().kind == Kind::Sound; })
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::EditorVisible, false)
+      .readOnlyProperty("isHearingBands",
+                        [](const C &c) {
+                          return c.effector().kind == Kind::Sound &&
+                                 c.hearing().sound == Sound::Spectrum;
+                        })
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::EditorVisible, false)
+      .readOnlyProperty("isHearingWave",
+                        [](const C &c) {
+                          return c.effector().kind == Kind::Sound &&
+                                 c.hearing().sound == Sound::Wave;
+                        })
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::EditorVisible, false)
+      .property("bus", readHearing<&H::bus>(), writeHearing<&H::bus>("bus"))
+      .meta(PhMeta::OptionsMethod, "busOptions")
+      .meta(PhMeta::EditorVisibleWhen, "isHearing")
+      .meta(PhMeta::Description,
+            "The bus of the mix to go by. Master is what reaches the "
+            "speakers.")
+      .property("sound", readHearing<&H::sound>(),
+                writeHearing<&H::sound>("sound"))
+      .meta(PhMeta::EditorVisibleWhen, "isHearing")
+      .meta(PhMeta::Description,
+            "Spectrum: how loud it is at each height. Wave: the wave itself, "
+            "to and fro.")
+      .property("along", read<&E::along>(), write<&E::along>("along"))
+      .meta(PhMeta::EditorVisibleWhen, "isHearing")
+      .meta(PhMeta::Description,
+            "Which band each copy goes by. Number: the first copy the lowest, "
+            "the next the next, and round again. Distance: the lowest at its "
+            "middle, the highest as far out as Size. Direction: the same, "
+            "along its front (+Z).")
+      .property(
+          "bands", readHearing<&H::bands>(),
+          writeHearing<&H::bands, int>("bands", 1, PhBusSpectrum::MostBands))
+      .meta(PhMeta::EditorVisibleWhen, "isHearing")
+      .meta(PhMeta::Min, 1)
+      .meta(PhMeta::Max, PhBusSpectrum::MostBands)
+      .meta(PhMeta::Description,
+            "How many it is taken apart into. As many as a grid has across, "
+            "each row shows all of it.")
+      .property("lowest", readHearing<&H::lowest>(),
+                writeHearing<&H::lowest, float>("lowest", 1.0f, 96000.0f))
+      .meta(PhMeta::EditorVisibleWhen, "isHearingBands")
+      .meta(PhMeta::Unit, "Hz")
+      .meta(PhMeta::Description, "Where the lowest band begins.")
+      .property("highest", readHearing<&H::highest>(),
+                writeHearing<&H::highest, float>("highest", 1.0f, 96000.0f))
+      .meta(PhMeta::EditorVisibleWhen, "isHearingBands")
+      .meta(PhMeta::Unit, "Hz")
+      .meta(PhMeta::Description, "Where the highest band ends.")
+      .property("quietest", readHearing<&H::quietest>(),
+                writeHearing<&H::quietest, float>("quietest", -120.0f, 24.0f))
+      .meta(PhMeta::EditorVisibleWhen, "isHearingBands")
+      .meta(PhMeta::Unit, "dB")
+      .meta(PhMeta::Description, "A band no louder than this does nothing.")
+      .property("loudest", readHearing<&H::loudest>(),
+                writeHearing<&H::loudest, float>("loudest", -120.0f, 24.0f))
+      .meta(PhMeta::EditorVisibleWhen, "isHearingBands")
+      .meta(PhMeta::Unit, "dB")
+      .meta(PhMeta::Description, "One as loud as this does all of it.")
+      .property("falls", readHearing<&H::falls>(),
+                writeHearing<&H::falls, float>("falls", 1.0f, 10000.0f))
+      .meta(PhMeta::EditorVisibleWhen, "isHearingBands")
+      .meta(PhMeta::Unit, "dB/s")
+      .meta(PhMeta::Description,
+            "How fast a band goes down again once it is quieter. It goes up "
+            "at once.")
+      .property("seconds", readHearing<&H::seconds>(),
+                writeHearing<&H::seconds, float>("seconds", 0.001f, 1.0f))
+      .meta(PhMeta::EditorVisibleWhen, "isHearingWave")
+      .meta(PhMeta::Step, 0.005)
+      .meta(PhMeta::Unit, "s")
+      .meta(PhMeta::Description,
+            "How much of the wave there is from the first band to the last.")
+      .method("busOptions", &C::busOptions)
+      .property("picture", &C::picture, &C::setPicture)
+      .meta(PhMeta::EditorVisibleWhen, "kind")
+      .meta(PhMeta::EditorVisibleEquals, Kind::Picture)
+      .meta(PhMeta::Description,
+            "What it looks at: a picture, a video, or what a camera draws. "
+            "The first four pictures work on the same copies.")
+      .property("pictureSize", read<&E::pictureSize>(),
+                write<&E::pictureSize>("pictureSize"))
+      .meta(PhMeta::EditorVisibleWhen, "kind")
+      .meta(PhMeta::EditorVisibleEquals, Kind::Picture)
+      .meta(PhMeta::Min, 0.001)
+      .meta(PhMeta::Step, 0.1)
+      .meta(PhMeta::Unit, "m")
+      .meta(PhMeta::Description,
+            "How wide and high it lies about the effector, seen from its "
+            "front (+Z) and going through all that is before and behind it. "
+            "Turn the node by -90° about X to lay it on the floor.")
       .property("group", &C::group, &C::setGroup)
       .meta(PhMeta::Description,
             "Which copies it works on, a bit each: those with one of these in "

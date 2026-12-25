@@ -2,11 +2,14 @@
 
 #include "PhEngine.hpp"
 #include "core/PhByteArray.hpp"
+#include "core/PhImage.hpp"
 #include "gpu/PhGpuBuffer.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "gpu/PhGpuComputePipeline.hpp"
 #include "gpu/PhGpuDevice.hpp"
+#include "gpu/PhGpuSampler.hpp"
 #include "gpu/PhGpuServer.hpp"
+#include "gpu/PhGpuTexture.hpp"
 #include "render/PhGpuSort.hpp"
 #include "render/PhSight.hpp"
 
@@ -55,7 +58,7 @@ struct EffectorEntry {
   float color[4];
   float size;
   float gone;
-  float unused[2];
+  float more[2];
   bool operator==(const EffectorEntry &) const = default;
 };
 static_assert(sizeof(EffectorEntry) == 160);
@@ -94,6 +97,14 @@ EffectorEntry entryOf(const PhMeshCopies::Effector &placed) {
   const double gone = placed.time * e.speed;
   entry.gone = static_cast<float>(
       e.kind == PhCopyEffectorKind::Wave ? gone - std::floor(gone) : gone);
+  // Where a sound's bands and which picture is said by whoever puts them there.
+  if (e.kind == PhCopyEffectorKind::Sound) {
+    entry.gone = static_cast<float>(e.along);
+  } else if (e.kind == PhCopyEffectorKind::Picture) {
+    entry.size = std::max(e.pictureSize.x(), 1e-3f);
+    entry.gone = std::max(e.pictureSize.y(), 1e-3f);
+    entry.more[0] = static_cast<float>(PhMeshCopies::MaxPictures); // none
+  }
   return entry;
 }
 
@@ -122,6 +133,9 @@ enum Program {
 struct PipelineCache {
   std::mutex mutex;
   std::array<std::unique_ptr<PhGpuComputePipeline>, Programs> pipelines;
+  // What is bound where there is no picture.
+  std::unique_ptr<PhGpuTexture> blank;
+  std::unique_ptr<PhGpuSampler> blankSampler;
   PhGpuServer *teardownServer = nullptr;
 };
 
@@ -158,12 +172,15 @@ PhGpuComputePipeline *pipelineOf(PhGpuDevice &device, Program program) {
       PipelineCache &dropped = pipelineCache();
       std::lock_guard held(dropped.mutex);
       dropped.pipelines = {};
+      dropped.blank.reset();
+      dropped.blankSampler.reset();
       dropped.teardownServer = nullptr;
     });
   }
   auto made = device.newComputePipeline();
   PhGpuComputePipeline::Desc desc;
   desc.path = kShaders[program].path;
+  desc.samplers = program == Keys ? 0 : PhMeshCopies::MaxPictures;
   desc.readOnlyStorageBuffers = kShaders[program].reads;
   desc.readWriteStorageBuffers = 1;
   desc.uniformBuffers = 1;
@@ -172,6 +189,35 @@ PhGpuComputePipeline *pipelineOf(PhGpuDevice &device, Program program) {
     return nullptr;
   slot = std::move(made);
   return slot.get();
+}
+
+// White, for where there is no picture to look at; nulls when the GPU would
+// not. Whoever has a pipeline has seen to its teardown.
+std::pair<PhGpuTexture *, PhGpuSampler *> blankPicture(PhGpuDevice &device) {
+  PipelineCache &cache = pipelineCache();
+  std::lock_guard lock(cache.mutex);
+  if (!cache.blank) {
+    auto sampler = device.newSampler();
+    auto made = device.newTexture();
+    made->setType(PhGpuTextureType::Texture2D);
+    made->setFormat(PhGpuTextureFormat::RGBA8);
+    made->setUsage(PhGpuTextureUsage::Sampler);
+    made->setSize(1, 1);
+    made->setMipLevels(1);
+    if (!sampler->create() || !made->create())
+      return {};
+    PhImage image(1, 1, PhImage::Format::RGBA8);
+    image.fill(255, 255, 255, 255);
+    const auto commands = device.acquireCommandBuffer();
+    if (!commands || !commands->isValid())
+      return {};
+    made->uploadFromImage(*commands, image);
+    if (!commands->submit())
+      return {};
+    cache.blankSampler = std::move(sampler);
+    cache.blank = std::move(made);
+  }
+  return {cache.blank.get(), cache.blankSampler.get()};
 }
 
 // At least so large. What grows gets half as much again, so that a cloud with
@@ -252,6 +298,14 @@ struct PhMeshCopies::Impl {
     PhGpuBuffer *from;
     uint64_t version;
     std::vector<EffectorEntry> effectors;
+    std::vector<float> levels; // of those that go by a sound, one after another
+    struct Picture {
+      PhGpuTexture *texture = nullptr;
+      PhGpuSampler *sampler = nullptr;
+      uint64_t version = 0;
+      bool operator==(const Picture &) const = default;
+    };
+    std::array<Picture, MaxPictures> pictures;
     bool operator==(const Placed &) const = default;
   };
   std::optional<Placed> placedFor;
@@ -324,9 +378,25 @@ bool PhMeshCopies::place(const PhMatrix4f &node, uint32_t count,
   u.how[0] = (source.colored ? 1 : 0) | (numbered ? 2 : 0) | (moved ? 4 : 0);
   u.how[1] = source.upright ? 1 : 0;
   u.how[2] = source.layout == PhPointLayout::Full ? 1 : 0;
+  size_t pictures = 0;
   for (const Effector &each :
-       effectors.first(std::min(effectors.size(), MaxEffectors)))
-    wanted.effectors.push_back(entryOf(each));
+       effectors.first(std::min(effectors.size(), MaxEffectors))) {
+    EffectorEntry entry = entryOf(each);
+    if (each.effector.kind == PhCopyEffectorKind::Sound && each.levels) {
+      entry.more[0] = static_cast<float>(wanted.levels.size());
+      entry.more[1] = static_cast<float>(each.levels->size());
+      wanted.levels.insert(wanted.levels.end(), each.levels->begin(),
+                           each.levels->end());
+    } else if (each.effector.kind == PhCopyEffectorKind::Picture &&
+               each.texture && each.sampler && pictures < MaxPictures) {
+      entry.more[0] = static_cast<float>(pictures);
+      entry.more[1] =
+          (phHoldsLinearLight(each.texture->format()) ? 1.0f : 0.0f) +
+          (each.premultiplied ? 2.0f : 0.0f);
+      wanted.pictures[pictures++] = {each.texture, each.sampler, each.version};
+    }
+    wanted.effectors.push_back(entry);
+  }
   u.how[3] = static_cast<uint32_t>(wanted.effectors.size());
   // Held still, they stay: a shadow of them need not be drawn again.
   if (d.uploaded && d.placedFor == wanted)
@@ -360,14 +430,20 @@ bool PhMeshCopies::place(const PhMatrix4f &node, uint32_t count,
   // Something has to be there, though without effectors it is not read. Not one
   // of the others: a buffer bound twice is told twice what it is to be.
   const size_t bytes =
-      std::max<size_t>(entries.size(), 1) * sizeof(EffectorEntry);
+      std::max<size_t>(entries.size(), 1) * sizeof(EffectorEntry) +
+      wanted.levels.size() * sizeof(float);
   if (!ensureStorage(*device, d.effectors, bytes) ||
       !ensureStorage(*device, d.numbered, sizeof(uint32_t)))
     return false;
-  if (!entries.empty() &&
-      !d.effectors->update(PhByteArray(
-          reinterpret_cast<const uint8_t *>(entries.data()), bytes)))
-    return false;
+  if (!entries.empty()) {
+    PhByteArray told(bytes);
+    const size_t before = entries.size() * sizeof(EffectorEntry);
+    std::memcpy(told.data(), entries.data(), before);
+    if (!wanted.levels.empty())
+      std::memcpy(told.data() + before, wanted.levels.data(), bytes - before);
+    if (!d.effectors->update(told))
+      return false;
+  }
   const Program program = source.kind == Source::Kind::Mesh     ? PlaceOnMesh
                           : source.kind == Source::Kind::Points ? PlaceOnPoints
                           : source.kind == Source::Kind::Particles
@@ -376,6 +452,9 @@ bool PhMeshCopies::place(const PhMatrix4f &node, uint32_t count,
   PhGpuComputePipeline *pipeline = pipelineOf(*device, program);
   if (!pipeline || !ensureStorage(*device, d.placed,
                                   uint64_t(count) * PhMeshPlacements::Stride))
+    return false;
+  const auto [blank, blankSampler] = blankPicture(*device);
+  if (!blank)
     return false;
   const auto commands = device->acquireCommandBuffer();
   PhGpuBuffer *const written[] = {d.placed.get()};
@@ -391,6 +470,12 @@ bool PhMeshCopies::place(const PhMatrix4f &node, uint32_t count,
   read.push_back(d.effectors.get());
   read.push_back(d.numbered.get());
   commands->bindComputePipeline(*pipeline);
+  for (uint32_t i = 0; i < MaxPictures; ++i) {
+    const auto &picture = wanted.pictures[i];
+    commands->bindComputeSampler(i, picture.texture ? *picture.texture : *blank,
+                                 picture.texture ? *picture.sampler
+                                                 : *blankSampler);
+  }
   commands->bindComputeStorageBuffers(0, read);
   commands->pushComputeUniformData(0, bytesOf(u));
   commands->dispatch((count + kThreads - 1) / kThreads);
