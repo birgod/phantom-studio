@@ -1806,6 +1806,10 @@ QVariantList buildConnectionSnapshot(PhGraphContainer &container) {
     m["id"] = QString::fromStdString(c->id());
     m["from"] = QString::fromStdString(c->fromPortId());
     m["to"] = QString::fromStdString(c->toPortId());
+    QVariantList points;
+    for (const PhVector2f &point : c->points())
+      points.append(QVariantMap{{"x", point.x()}, {"y", point.y()}});
+    m["points"] = points;
     out.append(m);
   }
   return out;
@@ -2534,6 +2538,37 @@ bool PhGraphModel::connectPorts(const QString &fromPortId,
   if (synchronized)
     refresh();
   return true;
+}
+
+void PhGraphModel::setConnectionPoints(const QString &id,
+                                       const QVariantList &points) {
+  if (!hasCurrentGraphScene())
+    return;
+  const auto way = std::make_shared<std::vector<PhVector2f>>();
+  for (const QVariant &each : points) {
+    const QVariantMap point = each.toMap();
+    way->emplace_back(point.value("x").toFloat(), point.value("y").toFloat());
+  }
+  applyGraphPropertyEdit(
+      [connectionId = id.toStdString(),
+       groupId = currentGroupId().toStdString(),
+       way](PhGraph &scene) -> std::optional<PhScenePropertyEdit> {
+        auto *container = scene.containerForGroup(groupId);
+        if (!container)
+          return std::nullopt;
+        for (auto *connection : container->connections()) {
+          if (connection->id() != connectionId)
+            continue;
+          // As it cannot be removed from a locked node.
+          for (auto *p : {connection->fromPort(), connection->toPort()})
+            if (auto *n = p ? p->node() : nullptr;
+                n && n->isLockedInHierarchy())
+              return std::nullopt;
+          return PhScenePropertyEdit{PhRef<PhObject>(connection), "points",
+                                     PhVariant(way)};
+        }
+        return std::nullopt;
+      });
 }
 
 void PhGraphModel::removeConnection(const QString &id) {

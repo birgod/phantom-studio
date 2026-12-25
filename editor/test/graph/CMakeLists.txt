@@ -39,3 +39,19 @@ set_target_properties(PhExpressionNodeEditTest PROPERTIES
 )
 
 ph_gtest_discover_tests(PhExpressionNodeEditTest)
+
+# The canvas itself, used with the mouse.
+find_package(Qt6 REQUIRED COMPONENTS Test)
+add_executable(PhGraphWirePointsTest ${CMAKE_CURRENT_SOURCE_DIR}/PhGraphWirePointsTest.cpp)
+
+target_link_libraries(PhGraphWirePointsTest PRIVATE
+    PhEditor PhEngine Qt6::Quick Qt6::Test GTest::gtest)
+
+set_target_properties(PhGraphWirePointsTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+ph_test_use_offscreen_platform(PhGraphWirePointsTest)
+ph_gtest_discover_tests(PhGraphWirePointsTest)

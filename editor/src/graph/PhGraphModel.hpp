@@ -198,6 +198,9 @@ public:
   Q_INVOKABLE bool connectPorts(const QString &fromPortId,
                                 const QString &toPortId);
   Q_INVOKABLE void removeConnection(const QString &id);
+  // Where a wire goes on its way from its output to its input: {x, y} each.
+  Q_INVOKABLE void setConnectionPoints(const QString &id,
+                                       const QVariantList &points);
 
   // Evaluate the graph once (dataflow), then refresh so QML can read values.
   // Run/stop is unified in the Inspector (PhPropertyModel scene controls); this

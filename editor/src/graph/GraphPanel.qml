@@ -52,6 +52,8 @@ Rectangle {
     // Live drag overrides (id -> {x,y}) and a revision counter that geometry
     // bindings depend on so they re-evaluate without rebuilding delegates.
     property var live: ({})
+    // The same of the wires' points (id -> [{x,y}]).
+    property var livePoints: ({})
     property int rev: 0
 
     // The shared selection as this canvas draws it: the active node and the
@@ -67,6 +69,8 @@ Rectangle {
     property real marqueeY1: 0
     // Per-node start positions captured at the start of a (multi) drag.
     property var dragStart: ({})
+    // Of the wires between them (id -> [{x,y}]).
+    property var dragStartPoints: ({})
     // True while a node drag is in progress. A snapshot rebuild during a drag
     // destroys the grabbing delegate and cancels the move, so rebuilds are
     // deferred until the drag ends.
@@ -125,6 +129,7 @@ Rectangle {
         portMap = pm
         portById = ports
         live = ({})
+        livePoints = ({})
         // After a rebuild no delegate (hence no field) is focused; reset the
         // guard so a lost focus-out signal can't leave it stuck.
         editingFields = 0
@@ -439,6 +444,71 @@ Rectangle {
                         Math.min(Math.hypot(dx, dy) / 2, 80))
     }
     function wireHandleY(dy) { return curvedWires ? 0 : dy / 3 }
+
+    // Where a wire goes on its way, as it is being dragged or as it is.
+    function wirePoints(wire) { return livePoints[wire.id] || wire.points }
+    function isWireLocked(wire) {
+        return [wire.from, wire.to].some(function(port) {
+            var node = portMap[port] ? nodeById[portMap[port].nodeId] : null
+            return !node || node.locked === true
+        })
+    }
+
+    // A wire from a to b through its points, as cubics that go smoothly into
+    // one another: [{x0, y0, x1, y1, x2, y2, x3, y3, from, to}], the last two
+    // being which part of it, of 1, each is.
+    function wireLegs(a, points, b) {
+        if (!a || !b)
+            return []
+        var stops = [a, ...points, b]
+        // Which way it goes through a point: as from the one before it to the
+        // one after it.
+        function way(i) {
+            var dx = stops[i + 1].x - stops[i - 1].x
+            var dy = stops[i + 1].y - stops[i - 1].y
+            var length = Math.max(Math.hypot(dx, dy), 1e-6)
+            return { x: dx / length, y: dy / length }
+        }
+        var legs = [], whole = 0
+        for (var i = 0; i + 1 < stops.length; ++i) {
+            var p = stops[i], q = stops[i + 1]
+            var dx = q.x - p.x, dy = q.y - p.y
+            var length = Math.hypot(dx, dy)
+            var out = { x: wireHandle(dx, dy), y: wireHandleY(dy) }
+            var into = { x: out.x, y: out.y }
+            if (curvedWires && i > 0) {
+                var w = way(i)
+                out = { x: w.x * length / 3, y: w.y * length / 3 }
+            }
+            if (curvedWires && i + 2 < stops.length) {
+                var v = way(i + 1)
+                into = { x: v.x * length / 3, y: v.y * length / 3 }
+            }
+            legs.push({ x0: p.x, y0: p.y, x1: p.x + out.x, y1: p.y + out.y,
+                        x2: q.x - into.x, y2: q.y - into.y, x3: q.x, y3: q.y,
+                        from: whole, to: whole + length })
+            whole += length
+        }
+        for (var leg of legs) {
+            leg.from = whole > 0 ? leg.from / whole : 0
+            leg.to = whole > 0 ? leg.to / whole : 1
+        }
+        return legs
+    }
+    function legAt(leg, t) {
+        var u = 1 - t
+        var a = u * u * u, b = 3 * u * u * t, c = 3 * u * t * t, d = t * t * t
+        return Qt.point(a * leg.x0 + b * leg.x1 + c * leg.x2 + d * leg.x3,
+                        a * leg.y0 + b * leg.y1 + c * leg.y2 + d * leg.y3)
+    }
+    function legWay(leg, t) {
+        var u = 1 - t
+        var a = 3 * u * u, b = 6 * u * t, c = 3 * t * t
+        return Qt.point(a * (leg.x1 - leg.x0) + b * (leg.x2 - leg.x1)
+                        + c * (leg.x3 - leg.x2),
+                        a * (leg.y1 - leg.y0) + b * (leg.y2 - leg.y1)
+                        + c * (leg.y3 - leg.y2))
+    }
 
     // A small icon button in a node header. Takes its own press, so a click
     // on it neither selects nor drags the node.
@@ -1053,6 +1123,9 @@ Rectangle {
                 required property var modelData
                 property var a: { root.rev; root.portCenter(modelData.from) }
                 property var b: { root.rev; root.portCenter(modelData.to) }
+                readonly property var points: { root.rev; root.wirePoints(modelData) }
+                readonly property bool locked: root.isWireLocked(modelData)
+                readonly property var legs: root.wireLegs(a, points, b)
                 readonly property var fromPort: root.portById[modelData.from]
                 readonly property bool execLine:
                     !!fromPort && fromPort.kind === "exec"
@@ -1082,25 +1155,66 @@ Rectangle {
                     (b ? b.y : 0) - (a ? a.y : 0)
                 readonly property real lineLength:
                     Math.hypot(lineDx, lineDy)
+                // From stop to stop on its way.
+                readonly property real wireLength: legs.reduce(
+                    (sum, leg) => sum + Math.hypot(leg.x3 - leg.x0,
+                                                   leg.y3 - leg.y0), 0)
                 readonly property real lineAngle:
                     Math.atan2(lineDy, lineDx) * 180 / Math.PI
-                readonly property real handle: root.wireHandle(lineDx, lineDy)
-                readonly property bool hovered: lineHover.hovered
-                                                || curveHover.hovered
+                readonly property bool hovered: wireHover.hovered
 
-                // Of a curved wire: where it is at t, 0 to 1, from its start,
-                // and which way and how fast it goes there.
+                // Where it is at t, 0 to 1, from its start, and which way and
+                // how fast it goes there.
+                function legOf(t) {
+                    for (var i = 0; i + 1 < legs.length; ++i)
+                        if (t < legs[i].to)
+                            return legs[i]
+                    return legs[legs.length - 1]
+                }
                 function curveAt(t) {
-                    var u = 1 - t
-                    return Qt.point(3 * u * t * handle * (u - t)
-                                    + t * t * (3 - 2 * t) * lineDx,
-                                    t * t * (3 - 2 * t) * lineDy)
+                    var leg = legOf(t)
+                    return root.legAt(leg, (t - leg.from)
+                                           / Math.max(leg.to - leg.from, 1e-6))
                 }
                 function curveWay(t) {
-                    var u = 1 - t
-                    return Qt.point(3 * handle * (1 - 6 * u * t)
-                                    + 6 * u * t * lineDx,
-                                    6 * u * t * lineDy)
+                    var leg = legOf(t)
+                    var part = Math.max(leg.to - leg.from, 1e-6)
+                    var way = root.legWay(leg, (t - leg.from) / part)
+                    return Qt.point(way.x / part, way.y / part)
+                }
+                // The place on it nearest to one, how far that is, and on
+                // which of its legs.
+                function nearest(x, y) {
+                    var best = { away: Infinity, x: 0, y: 0, leg: 0 }
+                    var steps = 24
+                    for (var l = 0; l < legs.length; ++l) {
+                        var from = Qt.point(legs[l].x0, legs[l].y0)
+                        for (var i = 1; i <= steps; ++i) {
+                            var to = root.legAt(legs[l], i / steps)
+                            var dx = to.x - from.x, dy = to.y - from.y
+                            var along = ((x - from.x) * dx + (y - from.y) * dy)
+                                        / Math.max(dx * dx + dy * dy, 1e-6)
+                            along = Math.max(0, Math.min(1, along))
+                            var px = from.x + along * dx, py = from.y + along * dy
+                            var away = Math.hypot(px - x, py - y)
+                            if (away < best.away)
+                                best = { away: away, x: px, y: py, leg: l }
+                            from = to
+                        }
+                    }
+                    return best
+                }
+                // Another point where it is now, so that it stays there.
+                function addPoint(x, y) {
+                    var on = nearest(x, y)
+                    var next = points.slice()
+                    next.splice(on.leg, 0, { x: on.x, y: on.y })
+                    graphModel.setConnectionPoints(modelData.id, next)
+                }
+                function removePoint(index) {
+                    var next = points.slice()
+                    next.splice(index, 1)
+                    graphModel.setConnectionPoints(modelData.id, next)
                 }
                 visible: a !== null && b !== null
                 preferredRendererType: Shape.CurveRenderer
@@ -1185,21 +1299,17 @@ Rectangle {
                                  : root.portIdColor(modelData.from)
                     strokeWidth: conn.hovered ? 3 : 2
                     fillColor: "transparent"
-                    startX: conn.a ? conn.a.x : 0
-                    startY: conn.a ? conn.a.y : 0
-                    PathCubic {
-                        x: conn.b ? conn.b.x : 0
-                        y: conn.b ? conn.b.y : 0
-                        relativeControl1X: conn.handle
-                        relativeControl1Y: root.wireHandleY(conn.lineDy)
-                        relativeControl2X: conn.lineDx - conn.handle
-                        relativeControl2Y:
-                            conn.lineDy - root.wireHandleY(conn.lineDy)
+                    PathSvg {
+                        path: conn.legs.map(function(leg, i) {
+                            return (i > 0 ? "" : "M " + leg.x0 + " " + leg.y0)
+                                   + " C " + [leg.x1, leg.y1, leg.x2, leg.y2,
+                                              leg.x3, leg.y3].join(" ")
+                        }).join("")
                     }
                 }
                 Item {
                     id: pulseFlow
-                    visible: conn.visible && !root.curvedWires
+                    visible: conn.visible && !curveFlow.follows
                              && (conn.execLine ? conn.pulseAlpha
                                                : conn.dataPulseAlpha) > 0
                              && conn.lineLength > 1
@@ -1255,18 +1365,19 @@ Rectangle {
                     }
                 }
 
-                // The same along a curve, in pieces short enough to follow it.
+                // The same where it is not one line, in pieces short enough to
+                // follow it.
                 Loader {
                     id: curveFlow
+                    readonly property bool follows:
+                        root.curvedWires || conn.points.length > 0
                     readonly property bool flowing:
                         conn.execLine ? conn.pulseActive : conn.dataPulseActive
                     readonly property real progress:
                         conn.execLine ? conn.pulseProgress
                                       : conn.dataPulseProgress
-                    active: conn.visible && root.curvedWires && flowing
-                            && conn.lineLength > 1
-                    x: conn.a ? conn.a.x : 0
-                    y: conn.a ? conn.a.y : 0
+                    active: conn.visible && follows && flowing
+                            && conn.wireLength > 1
                     opacity: conn.execLine ? conn.pulseAlpha
                                            : conn.dataPulseAlpha
                     sourceComponent: Item {
@@ -1274,7 +1385,7 @@ Rectangle {
                         readonly property int count: 12
                         // How much of the wire is lit, of 1.
                         readonly property real lit:
-                            Math.min(0.38, 72 / conn.lineLength)
+                            Math.min(0.38, 72 / conn.wireLength)
                         Repeater {
                             model: pieces.count
                             Rectangle {
@@ -1303,70 +1414,132 @@ Rectangle {
                     }
                 }
 
-                // Invisible hover strip along the segment so the delete handle
-                // only shows while the pointer is near the line.
+                // Invisible, around all of the wire and asked of the wire
+                // itself, so the delete handle only shows while the pointer is
+                // near it.
                 Item {
-                    id: hoverStrip
-                    visible: conn.visible && !root.curvedWires
-                    readonly property real ax: conn.a ? conn.a.x : 0
-                    readonly property real ay: conn.a ? conn.a.y : 0
-                    x: ax; y: ay - height / 2
-                    width: conn.lineLength; height: 14
-                    transformOrigin: Item.Left
-                    rotation: conn.lineAngle
-                    HoverHandler { id: lineHover }
-                }
-
-                // The same near a curve: around all of it, and asked of the
-                // curve itself.
-                Item {
-                    id: curveStrip
+                    id: wireStrip
                     readonly property real reach: 7
-                    // Past its ends where it turns round; never further than
-                    // three quarters of a handle.
-                    readonly property real past:
-                        Math.max(0, conn.handle * 0.75) + reach
-                    visible: conn.visible && root.curvedWires
-                    x: (conn.a ? conn.a.x : 0) + Math.min(0, conn.lineDx) - past
-                    y: (conn.a ? conn.a.y : 0) + Math.min(0, conn.lineDy) - reach
-                    width: Math.abs(conn.lineDx) + 2 * past
-                    height: Math.abs(conn.lineDy) + 2 * reach
+                    // A cubic never leaves what is around its four points.
+                    readonly property var bounds: {
+                        var xs = [], ys = []
+                        for (var leg of conn.legs) {
+                            xs.push(leg.x0, leg.x1, leg.x2, leg.x3)
+                            ys.push(leg.y0, leg.y1, leg.y2, leg.y3)
+                        }
+                        if (xs.length === 0)
+                            return Qt.rect(0, 0, 0, 0)
+                        var left = Math.min(...xs) - reach
+                        var top = Math.min(...ys) - reach
+                        return Qt.rect(left, top, Math.max(...xs) + reach - left,
+                                       Math.max(...ys) + reach - top)
+                    }
+                    visible: conn.visible
+                    x: bounds.x; y: bounds.y
+                    width: bounds.width; height: bounds.height
                     containmentMask: QtObject {
                         function contains(p: point): bool {
-                            if (p.x < 0 || p.y < 0 || p.x > curveStrip.width
-                                || p.y > curveStrip.height)
-                                return false
-                            var x = p.x + curveStrip.x - (conn.a ? conn.a.x : 0)
-                            var y = p.y + curveStrip.y - (conn.a ? conn.a.y : 0)
-                            var steps = 24
-                            var from = Qt.point(0, 0)
-                            for (var i = 1; i <= steps; ++i) {
-                                var to = conn.curveAt(i / steps)
-                                var dx = to.x - from.x, dy = to.y - from.y
-                                var along = ((x - from.x) * dx
-                                             + (y - from.y) * dy)
-                                            / Math.max(dx * dx + dy * dy, 1e-6)
-                                along = Math.max(0, Math.min(1, along))
-                                if (Math.hypot(from.x + along * dx - x,
-                                               from.y + along * dy - y)
-                                    <= curveStrip.reach)
-                                    return true
-                                from = to
-                            }
-                            return false
+                            return p.x >= 0 && p.y >= 0 && p.x <= wireStrip.width
+                                   && p.y <= wireStrip.height
+                                   && conn.nearest(p.x + wireStrip.x,
+                                                   p.y + wireStrip.y).away
+                                      <= wireStrip.reach
                         }
                     }
-                    HoverHandler { id: curveHover }
+                    HoverHandler { id: wireHover }
+                    // Double-clicked, it is given a point to be led by.
+                    TapHandler {
+                        enabled: !conn.locked
+                        onDoubleTapped: (at) => conn.addPoint(
+                            at.position.x + wireStrip.x,
+                            at.position.y + wireStrip.y)
+                    }
                 }
 
-                // Delete handle at the wire's middle, curved or not.
+                // The points it goes through: dragged, or double-clicked away.
+                Repeater {
+                    model: conn.points.length
+                    Rectangle {
+                        id: knot
+                        required property int index
+                        readonly property var at:
+                            conn.points[index] || Qt.point(0, 0)
+                        objectName: "wirePoint"
+                        width: 10; height: 10; radius: 5
+                        x: at.x - width / 2
+                        y: at.y - height / 2
+                        visible: conn.visible
+                        color: knotArea.containsMouse || knotArea.pressed
+                               ? Qt.lighter(root.portIdColor(conn.modelData.from), 1.3)
+                               : root.portIdColor(conn.modelData.from)
+                        MouseArea {
+                            id: knotArea
+                            anchors.fill: parent; anchors.margins: -3
+                            hoverEnabled: true
+                            enabled: !conn.locked
+                            cursorShape: Qt.SizeAllCursor
+                            property real pressX: 0
+                            property real pressY: 0
+                            property bool moving: false
+                            function finish(keep) {
+                                if (!moving)
+                                    return
+                                moving = false
+                                var id = conn.modelData.id
+                                var moved = root.livePoints[id]
+                                if (keep && moved) {
+                                    graphModel.setConnectionPoints(id, moved)
+                                } else {
+                                    root.livePoints = ({})
+                                    root.rev++
+                                }
+                                root.endDrag()
+                            }
+                            onPressed: (m) => {
+                                root.forceActiveFocus()
+                                // Shift pans, as over a node.
+                                if (m.modifiers & Qt.ShiftModifier) {
+                                    m.accepted = false
+                                    return
+                                }
+                                pressX = m.x; pressY = m.y
+                            }
+                            onPositionChanged: (m) => {
+                                if (!pressed)
+                                    return
+                                if (!moving) {
+                                    if (Math.abs(m.x - pressX)
+                                        + Math.abs(m.y - pressY) < 4)
+                                        return
+                                    moving = true
+                                    root.dragging = true
+                                }
+                                var to = world.mapFromItem(knotArea, m.x, m.y)
+                                var next = conn.points.slice()
+                                next[knot.index] = { x: to.x, y: to.y }
+                                root.livePoints[conn.modelData.id] = next
+                                root.rev++
+                            }
+                            onReleased: finish(true)
+                            onCanceled: finish(false)
+                            onDoubleClicked: conn.removePoint(knot.index)
+                        }
+                    }
+                }
+
+                // Delete handle in the middle of the wire, or of the leg that
+                // is there: its points are left free.
                 Rectangle {
+                    readonly property var leg:
+                        conn.legs[Math.floor(conn.legs.length / 2)]
+                    readonly property point at: leg ? root.legAt(leg, 0.5)
+                                                    : Qt.point(0, 0)
                     width: 12; height: 12; radius: 6
                     color: del.containsMouse ? theme.color.error
                                              : theme.color.graph.deleteHandle
                     border.color: theme.color.error; border.width: 1
-                    x: (conn.a && conn.b ? (conn.a.x + conn.b.x) / 2 : 0) - 6
-                    y: (conn.a && conn.b ? (conn.a.y + conn.b.y) / 2 : 0) - 6
+                    x: at.x - 6
+                    y: at.y - 6
                     visible: conn.visible && (conn.hovered || del.containsMouse)
                     MouseArea {
                         id: del
@@ -1505,6 +1678,15 @@ Rectangle {
                             start[nodeRect.nodeId] = { x: root.nodeX(nodeRect.nodeId, modelData.x),
                                                        y: root.nodeY(nodeRect.nodeId, modelData.y) }
                         root.dragStart = start
+                        // A wire between two of them goes along with them.
+                        var ways = {}
+                        for (var wire of root.connData)
+                            if (wire.points.length > 0
+                                    && [wire.from, wire.to].every(
+                                        (port) => root.portMap[port]
+                                            && root.portMap[port].nodeId in start))
+                                ways[wire.id] = root.wirePoints(wire)
+                        root.dragStartPoints = ways
                         moving = true
                         root.dragging = true
                         graphModel.beginEdit()
@@ -1519,8 +1701,13 @@ Rectangle {
                             if (p)
                                 graphModel.setNodePosition(ids[i], p.x, p.y)
                         }
+                        for (var wire in root.dragStartPoints)
+                            if (root.livePoints[wire])
+                                graphModel.setConnectionPoints(
+                                    wire, root.livePoints[wire])
                         moving = false
                         root.dragStart = ({})
+                        root.dragStartPoints = ({})
                         root.endDrag()
                         graphModel.endEdit()
                         graphModel.endNodeDrag()
@@ -1592,6 +1779,9 @@ Rectangle {
                             var st = root.dragStart[ids[i]]
                             root.live[ids[i]] = { x: st.x + dx, y: st.y + dy }
                         }
+                        for (var wire in root.dragStartPoints)
+                            root.livePoints[wire] = root.dragStartPoints[wire].map(
+                                (at) => ({ x: at.x + dx, y: at.y + dy }))
                         root.rev++
                     }
                     onReleased: { armed = false; commitMove() }
@@ -1601,6 +1791,7 @@ Rectangle {
                             return
                         moving = false
                         root.dragStart = ({})
+                        root.dragStartPoints = ({})
                         root.endDrag()
                         graphModel.endEdit()
                         graphModel.endNodeDrag()
