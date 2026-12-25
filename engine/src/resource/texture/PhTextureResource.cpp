@@ -119,11 +119,11 @@ PhTextureResource::~PhTextureResource() { destroyGpuResources(); }
 namespace {
 
 // The GPU format uncompressed CPU pixels are uploaded as. RGB8 widens to RGBA8
-// during the copy; anything else without a match is rejected.
+// during the copy, and so does R8: a texture of one channel is red to whoever
+// samples it, not grey. Anything else without a match is rejected.
 PhGpuTextureFormat gpuFormatFor(PhPixelFormat format) {
   switch (format) {
   case PhPixelFormat::R8:
-    return PhGpuTextureFormat::R8;
   case PhPixelFormat::RGB8:
   case PhPixelFormat::RGBA8:
     return PhGpuTextureFormat::RGBA8;

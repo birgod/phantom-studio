@@ -130,6 +130,12 @@ bool PhPngCodec::decode(const uint8_t *data, size_t size,
   if (png_get_valid(png, info, PNG_INFO_tRNS)) {
     png_set_tRNS_to_alpha(png);
   }
+  // Grey that can be seen through: a picture has one, three or four channels.
+  if (colorType == PNG_COLOR_TYPE_GRAY_ALPHA ||
+      (colorType == PNG_COLOR_TYPE_GRAY &&
+       png_get_valid(png, info, PNG_INFO_tRNS))) {
+    png_set_gray_to_rgb(png);
+  }
 
   png_read_update_info(png, info);
 

@@ -187,9 +187,11 @@ void takeBlock(const PhImage &picture, int blockX, int blockY,
     if constexpr (sizeof(Channel) == 2) {
       std::memcpy(out[i], at, size);
     } else {
-      out[i][1] = out[i][2] = 0;
       out[i][3] = 255;
-      std::memcpy(out[i], at, channels);
+      if (channels == 1)
+        std::fill_n(out[i], 3, *at);
+      else
+        std::memcpy(out[i], at, channels);
     }
   }
 }
@@ -242,9 +244,7 @@ std::shared_ptr<const PhImage> inBlocks(const PhImage &picture,
     for (int x = 0; x < across; ++x) {
       uint8_t pixels[16][4];
       takeBlock(picture, x, y, pixels);
-      if (format == PhPixelFormat::BC4_R)
-        rgbcx::encode_bc4_hq(target(x, y), pixels[0]);
-      else if (format == PhPixelFormat::BC5_RG)
+      if (format == PhPixelFormat::BC5_RG)
         rgbcx::encode_bc5_hq(target(x, y), pixels[0]);
       else
         bc7enc_compress_block(target(x, y), pixels, &params);
@@ -274,8 +274,6 @@ PhPixelFormat blocksFor(const PhImage &picture, PhPictureUse use) {
   if (isLight(picture))
     return fitsLightBlocks(picture) ? PhPixelFormat::BC6H_RGB
                                     : PhPixelFormat::Unknown;
-  if (picture.format() == PhPixelFormat::R8)
-    return PhPixelFormat::BC4_R;
   return use == PhPictureUse::Normal ? PhPixelFormat::BC5_RG
                                      : PhPixelFormat::BC7_RGBA;
 }

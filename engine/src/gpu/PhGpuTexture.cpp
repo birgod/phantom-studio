@@ -609,6 +609,12 @@ bool PhGpuTexture::uploadFromImage(PhGpuCommandBuffer &commandBuffer,
         dst[i * 4 + 2] = src[i * 3 + 2];
         dst[i * 4 + 3] = 255;
       }
+    } else if (planeFormat == PhPixelFormat::R8 &&
+               _impl->desc.format == PhGpuTextureFormat::RGBA8) {
+      for (int i = 0; i < level.width * level.height; ++i) {
+        dst[i * 4 + 0] = dst[i * 4 + 1] = dst[i * 4 + 2] = src[i];
+        dst[i * 4 + 3] = 255;
+      }
     } else {
       std::memcpy(dst, src, std::min(level.size, level.available));
     }

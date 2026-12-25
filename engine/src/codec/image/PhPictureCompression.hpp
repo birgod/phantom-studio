@@ -18,7 +18,7 @@ PH_API PhPictureUse phUseForBoth(PhPictureUse one, PhPictureUse other);
 // The picture in blocks the GPU samples as they are, at a quarter of the memory
 // of RGBA8 or an eighth of RGBA16F:
 //
-//   colours and data   BC7, or BC4 for one channel
+//   colours and data   BC7, grey too: BC4 is red to whoever samples it
 //   normals            BC5: x and y, and who reads it works out z
 //   light (RGBA16F)    BC6H
 //

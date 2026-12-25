@@ -248,6 +248,36 @@ TEST_F(PhBlockTextureRender, GpuResolveMatchesTheCpuFallback) {
   }
 }
 
+// A picture of one channel is grey, whichever channel is asked for, in blocks
+// and not.
+TEST_F(PhBlockTextureRender, GreyIsGrey) {
+  auto grey = std::make_shared<PhImage>(16, 16, PhPixelFormat::R8);
+  std::fill_n(grey->data(), grey->totalBytes(), uint8_t{100});
+  for (const bool inBlocks : {false, true}) {
+    SCOPED_TRACE(inBlocks ? "in blocks" : "as it is");
+    const std::shared_ptr<const PhImage> picture =
+        inBlocks ? phCompressPicture(grey, PhPictureUse::Data) : grey;
+    ASSERT_NE(picture, nullptr);
+    EXPECT_EQ(phIsBlockCompressed(picture->format()), inBlocks);
+    TestTexture texture;
+    ASSERT_TRUE(texture.uploadImageToGpu(*picture));
+    auto target = _device->newTexture();
+    target->setFormat(PhGpuTextureFormat::RGBA8);
+    target->setSize(16, 16);
+    target->setUsage(PhGpuTextureUsage::ColorTarget |
+                     PhGpuTextureUsage::Sampler);
+    ASSERT_TRUE(target->create());
+    const auto sampler = PhColorConvertBlit::newSampler();
+    auto commands = _device->acquireCommandBuffer();
+    ASSERT_TRUE(PhColorConvertBlit::draw(*commands, *texture.gpuTexture(),
+                                         *sampler, *target));
+    std::vector<uint8_t> pixels(16 * 16 * 4);
+    ASSERT_TRUE(target->download(*commands, pixels.data()));
+    for (int c = 0; c < 4; ++c)
+      EXPECT_NEAR(pixels[c], c < 3 ? 100 : 255, 1) << "channel " << c;
+  }
+}
+
 // A picture of a surface has its mipmaps on the GPU: seen at a size, it is the
 // level of that size, down to those smaller than a block.
 TEST_F(PhBlockTextureRender, EveryMipmapIsWhereItIsSeen) {
@@ -342,7 +372,7 @@ TEST_F(PhBlockTextureRender, EveryMipmapIsWhereItIsSeen) {
     check(width, height, PhPixelFormat::RGB8, PhPictureUse::Normal,
           PhGpuTextureFormat::BC5_RG, 2);
     check(width, height, PhPixelFormat::R8, PhPictureUse::Data,
-          PhGpuTextureFormat::BC4_R, 1);
+          PhGpuTextureFormat::BC7_RGBA, 3);
     check(width, height, PhPixelFormat::RGBA16F, PhPictureUse::Color,
           PhGpuTextureFormat::BC6H_RGB, 3);
   }

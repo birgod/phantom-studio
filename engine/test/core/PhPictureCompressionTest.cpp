@@ -150,7 +150,7 @@ TEST(PhPictureCompression, LosesNextToNothing) {
   check(waves(100, 52, PhPixelFormat::RGBA8), PhPictureUse::Data,
         PhPixelFormat::BC7_RGBA, 4, 6.0);
   check(waves(100, 52, PhPixelFormat::R8), PhPictureUse::Data,
-        PhPixelFormat::BC4_R, 1, 2.0);
+        PhPixelFormat::BC7_RGBA, 1, 2.0);
   check(bumps(100, 52), PhPictureUse::Normal, PhPixelFormat::BC5_RG, 2, 1.0);
 }
 
