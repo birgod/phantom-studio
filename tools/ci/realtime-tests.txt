@@ -41,3 +41,4 @@ PhMidiMixTest\.NotesComeOnTheirSample
 PhMidiDevice\.ItsTimecodeCanBeChased
 PhShowPlayingTest\.WhatCountsFromTheBeginningOfASceneCountsFromItThere
 PhSensorLooperTest\.AGraphLoopsAValueForAsLongAsItWasHeld
+PhSensorRecordingAssets\.TouchesGoRoundAndAreLetGoOfEachTime
