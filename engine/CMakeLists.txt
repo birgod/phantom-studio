@@ -164,6 +164,13 @@ ph_compile_shaders(PhEngineShaders
         "volume_pressure.comp|volume_solver.comp.hlsl|PH_VOLUME_PRESSURE"
         "volume_project.comp|volume_solver.comp.hlsl|PH_VOLUME_PROJECT"
         "volume_smoke.comp|volume_solver.comp.hlsl|PH_VOLUME_SMOKE"
+        "volume_flow_ahead.comp|volume_solver.comp.hlsl|PH_VOLUME_FLOW_AHEAD"
+        "volume_smoke_ahead.comp|volume_solver.comp.hlsl|PH_VOLUME_SMOKE_AHEAD"
+        "volume_flow_in.comp|volume_solver.comp.hlsl|PH_VOLUME_FLOW_IN"
+        "volume_smoke_in.comp|volume_solver.comp.hlsl|PH_VOLUME_SMOKE_IN"
+        "volume_scatter_clear.comp|volume_scatter.comp.hlsl|PH_SCATTER_CLEAR"
+        "volume_scatter_points.comp|volume_scatter.comp.hlsl|"
+        "volume_scatter_surface.comp|volume_scatter.comp.hlsl|PH_SCATTER_SURFACE"
         "ycocg_resolve.frag|ycocg_resolve.frag.hlsl|"
         "ycocg_resolve_alpha.frag|ycocg_resolve.frag.hlsl|PH_YCOCG_ALPHA"
 )

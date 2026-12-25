@@ -33,6 +33,9 @@ public:
   uint32_t collisionMask() const { return _collisionMask; }
   void setCollisionMask(uint32_t mask);
 
+  // From the space they move in to the world.
+  PhMatrix4f modelMatrix() const;
+
   bool hasLiveContent() const override;
   bool drawsInPass(PhRender3dPass pass) const override;
   void onUpdateContent() override;
@@ -53,7 +56,6 @@ private:
   std::shared_ptr<PhSurfaceMaterial3dResource> material() const;
   // Trails, or lines between them.
   bool hasBands() const;
-  PhMatrix4f modelMatrix() const;
   // How large one of size 1 is, in the space they move in.
   float unitSize() const;
   std::vector<PhParticleSystem::Collider> colliders() const;

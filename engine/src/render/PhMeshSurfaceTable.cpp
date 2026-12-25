@@ -19,7 +19,8 @@ struct Triangle {
 };
 static_assert(sizeof(Triangle) == 16);
 
-std::vector<Triangle> trianglesOf(const PhMesh3d &mesh) {
+// And twice the area of them all.
+std::vector<Triangle> trianglesOf(const PhMesh3d &mesh, double &area) {
   std::vector<Triangle> triangles;
   if (mesh.topology() != PhMesh3d::Topology::Triangles)
     return triangles;
@@ -27,7 +28,6 @@ std::vector<Triangle> trianglesOf(const PhMesh3d &mesh) {
   const auto *indices =
       reinterpret_cast<const uint32_t *>(mesh.indexData().data());
   std::vector<double> upTo;
-  double area = 0.0;
   const auto add = [&](uint32_t first, uint32_t count, int64_t offset) {
     const uint64_t end =
         std::min<uint64_t>(uint64_t(first) + count, mesh.indexCount());
@@ -71,6 +71,7 @@ struct PhMeshSurfaceTable::Impl {
   std::shared_ptr<const PhMesh3d> mesh;
   std::unique_ptr<PhGpuBuffer> buffer;
   uint32_t count = 0;
+  float area = 0.0f;
 };
 
 PhMeshSurfaceTable::PhMeshSurfaceTable() : _impl(std::make_unique<Impl>()) {}
@@ -83,7 +84,8 @@ bool PhMeshSurfaceTable::update(const std::shared_ptr<const PhMesh3d> &mesh) {
   auto *server = PhEngine::instance().findSubsystem<PhGpuServer>();
   if (!mesh || !server || !server->device())
     return false;
-  const std::vector<Triangle> triangles = trianglesOf(*mesh);
+  double twice = 0.0;
+  const std::vector<Triangle> triangles = trianglesOf(*mesh, twice);
   if (!triangles.empty()) {
     const PhByteArray bytes(reinterpret_cast<const uint8_t *>(triangles.data()),
                             triangles.size() * sizeof(Triangle));
@@ -94,6 +96,7 @@ bool PhMeshSurfaceTable::update(const std::shared_ptr<const PhMesh3d> &mesh) {
       return false;
     _impl->buffer = std::move(made);
     _impl->count = static_cast<uint32_t>(triangles.size());
+    _impl->area = static_cast<float>(twice * 0.5);
   }
   _impl->mesh = mesh;
   return _impl->count > 0;
@@ -101,3 +104,4 @@ bool PhMeshSurfaceTable::update(const std::shared_ptr<const PhMesh3d> &mesh) {
 
 PhGpuBuffer *PhMeshSurfaceTable::buffer() const { return _impl->buffer.get(); }
 uint32_t PhMeshSurfaceTable::triangleCount() const { return _impl->count; }
+float PhMeshSurfaceTable::area() const { return _impl->area; }

@@ -35,8 +35,17 @@ cbuffer Volume : register(b0, space2)
     float turbulenceSize; // of a swirl, in metres
     float turbulenceSpeed;
     float now; // seconds since the start
-    float3 unusedVolume;
+    uint isSharp; // what spreads as it goes along is put back
+    float2 unusedVolume;
 };
+
+// The nearest of the halves a texture keeps. ⚠️ A GPU may cut off what one has
+// no room for (GeForce GTX 1080 Ti): a little less at each step, which in a
+// second is some hundredths of the smoke.
+float4 nearestHalf(float4 value)
+{
+    return asfloat((asuint(value) + 0x1000) & ~0x1fffu);
+}
 
 // From the box's middle, in metres.
 float3 metresAt(float3 place)
@@ -48,7 +57,7 @@ float3 metresAt(float3 place)
     defined(PH_VOLUME_PROJECT)
 #define PH_SOLID_TEX t2
 #define PH_SOLID_SMP s2
-#elif defined(PH_VOLUME_GAIN)
+#elif defined(PH_VOLUME_GAIN) || defined(PH_VOLUME_FLOW_IN) || defined(PH_VOLUME_SMOKE_IN)
 #define PH_SOLID_TEX t1
 #define PH_SOLID_SMP s1
 #endif
@@ -82,6 +91,13 @@ bool isSolid(int3 cell)
 #endif
 
 #if defined(PH_VOLUME_FLOW) || defined(PH_VOLUME_SMOKE)
+#define PH_VOLUME_CARRY
+#endif
+#if defined(PH_VOLUME_FLOW_AHEAD) || defined(PH_VOLUME_SMOKE_AHEAD)
+#define PH_VOLUME_AHEAD
+#endif
+
+#ifdef PH_VOLUME_CARRY
 struct Source
 {
     float4 rows[3]; // from metres round the box's middle to its own frame
@@ -100,22 +116,34 @@ cbuffer Sources : register(b1, space2)
 {
     Source sources[16];
 };
+#endif
 
+#if defined(PH_VOLUME_CARRY) || defined(PH_VOLUME_AHEAD)
 Texture3D<float4> flowMap : register(t0, space0);
 SamplerState flowSampler : register(s0, space0);
+#ifndef PH_VOLUME_FLOW_AHEAD
 Texture3D<float4> smokeMap : register(t1, space0);
 SamplerState smokeSampler : register(s1, space0);
+#endif
 
-// The three parts of the flow lie half a cell apart.
-float flowPart(float3 place, int part)
+// The three parts of the flow lie half a cell apart, and the fourth, the
+// warmth, in the middle.
+float partIn(Texture3D<float4> map, SamplerState mapSampler, float3 place, int part)
 {
     float3 low = 0.5;
     float3 texel = 0.0;
-    low[part] = 0.0;
-    texel[part] = 0.5;
+    if (part < 3) {
+        low[part] = 0.0;
+        texel[part] = 0.5;
+    }
     // Not to the texels past the last cell, which mean nothing to this part.
     place = clamp(place, low, float3(flowCells) - low);
-    return flowMap.SampleLevel(flowSampler, (place + texel) / float3(flowCells + 1), 0)[part];
+    return map.SampleLevel(mapSampler, (place + texel) / float3(flowCells + 1), 0)[part];
+}
+
+float flowPart(float3 place, int part)
+{
+    return partIn(flowMap, flowSampler, place, part);
 }
 
 float3 flowAt(float3 place)
@@ -125,14 +153,15 @@ float3 flowAt(float3 place)
 
 float heatAt(float3 place)
 {
-    place = clamp(place, 0.5, float3(flowCells) - 0.5);
-    return flowMap.SampleLevel(flowSampler, place / float3(flowCells + 1), 0).w;
+    return flowPart(place, 3);
 }
 
+#ifndef PH_VOLUME_FLOW_AHEAD
 float4 smokeAt(float3 place)
 {
     return smokeMap.SampleLevel(smokeSampler, place / float3(flowCells), 0);
 }
+#endif
 
 // Where what is at `place` now was a step ago, by the flow half way there.
 float3 cameFrom(float3 place)
@@ -148,7 +177,41 @@ bool isInside(float3 place)
 {
     return isClosed || (all(place >= 0.0) && all(place <= float3(flowCells)));
 }
+#endif
 
+#ifdef PH_VOLUME_CARRY
+// To take what was in between cells spreads it a little, by as much as is known:
+// that is put back, from cell to cell, so that nothing comes from nowhere, and
+// no further than what is next to it, so that nothing rings (Boris and Book,
+// "Flux-Corrected Transport", 1973).
+//
+// `aheadMap` is what is there now, taken along and nothing else done.
+#ifdef PH_VOLUME_FLOW
+Texture3D<float4> aheadMap : register(t4, space0);
+SamplerState aheadSampler : register(s4, space0);
+#else
+Texture3D<float4> aheadMap : register(t3, space0);
+SamplerState aheadSampler : register(s3, space0);
+#endif
+
+// Of a face, how much is put back over it for a difference of 1. `place` is
+// where it is, and `fine` how many cells go into one of the flow's.
+float spreadOver(float3 place, int axis, float fine)
+{
+    const float gone = frac(abs(flowPart(place, axis)) * timeStep / cellSize * fine);
+    return 0.5 * gone * (1.0 - gone);
+}
+
+// What goes over the face between `b` and `c`, up the slope. A third for each
+// axis: together they take no more than there is.
+float4 putBack(float4 a, float4 b, float4 c, float4 d, float spread)
+{
+    const float4 up = sign(c - b);
+    return up * max(0.0, min(spread * abs(c - b), min(up * (b - a), up * (d - c)) / 3.0));
+}
+#endif
+
+#ifdef PH_VOLUME_CARRY
 // How much of a cell of `size` metres at `place` is in a source.
 float shareOf(Source source, float3 place, float size)
 {
@@ -162,13 +225,14 @@ float shareOf(Source source, float3 place, float size)
     return saturate(0.5 - away / max(source.softness * least, size));
 }
 
+// After the textures, of which each has a sampler.
 #ifdef PH_VOLUME_FLOW
 // Round what the air turns at the middle of each cell, and how fast (a).
 Texture3D<float4> spinMap : register(t3, space0);
 SamplerState spinSampler : register(s3, space0);
-ByteAddressBuffer forces : register(t4, space0);
+ByteAddressBuffer forces : register(t5, space0);
 #else
-ByteAddressBuffer forces : register(t3, space0);
+ByteAddressBuffer forces : register(t4, space0);
 #endif
 #include "gradient_noise.hlsli"
 #include "particle_forces.hlsli"
@@ -276,6 +340,35 @@ float3 turnedOn(float3 place)
     return swirl * cellSize * cross(rise / (length(rise) + 1e-4), spinAt(place).xyz);
 }
 
+float aheadIn(int3 cell, int part)
+{
+    int3 last = int3(flowCells) - 1;
+    if (part < 3)
+        last[part] += 1;
+    cell = clamp(cell, 0, last);
+    return aheadMap.SampleLevel(aheadSampler, (float3(cell) + 0.5) / float3(flowCells + 1), 0)[part];
+}
+
+// A part of the flow, or its warmth, that comes to `cell` from `from`.
+float carried(int3 cell, float3 place, float3 from, int part)
+{
+    if (!isSharp)
+        return part < 3 || isInside(from) ? flowPart(from, part) : 0.0;
+    const float here = aheadIn(cell, part);
+    float to = here;
+    for (int axis = 0; axis < 3; ++axis) {
+        int3 next = 0;
+        next[axis] = 1;
+        const float before = aheadIn(cell - next, part), after = aheadIn(cell + next, part);
+        const float3 half_way = 0.5 * float3(next);
+        to += putBack(aheadIn(cell - 2 * next, part), before, here, after,
+                      spreadOver(place - half_way, axis, 1.0)).x;
+        to -= putBack(before, here, after, aheadIn(cell + 2 * next, part),
+                      spreadOver(place + half_way, axis, 1.0)).x;
+    }
+    return to;
+}
+
 [[vk::image_format("rgba16f")]] RWTexture3D<float4> flow : register(u0, space1);
 
 [numthreads(4, 4, 4)]
@@ -301,7 +394,7 @@ void main(uint3 cell : SV_DispatchThreadID)
             continue;
         }
         const float3 from = cameFrom(place);
-        float speed = flowPart(from, axis) * flowKept;
+        float speed = carried(int3(cell), place, from, axis) * flowKept;
         // How much there is for a force to take hold of: what pushes all of the
         // air the same way, or to one place, its pressure would undo.
         float hold = 0.0;
@@ -333,17 +426,45 @@ void main(uint3 cell : SV_DispatchThreadID)
     if (all(cell < flowCells)) {
         const float3 place = float3(cell) + 0.5;
         const float3 from = cameFrom(place);
-        to.w = isInside(from) ? heatAt(from) * heatKept : 0.0;
+        to.w = carried(int3(cell), place, from, 3) * heatKept;
         for (uint i = 0; i < sourceCount; ++i)
             to.w += timeStep * sources[i].heat * shareOf(sources[i], place, cellSize);
         if (isSolid(int3(cell)) ||
             (forceCount > 0 && pullAt(metresAt(place), forceCount, part, now).ends))
             to.w = 0.0;
     }
-    flow[cell] = to;
+    flow[cell] = nearestHalf(to);
 }
 
 #elif defined(PH_VOLUME_SMOKE)
+
+float4 aheadIn(int3 cell)
+{
+    const float3 cells = float3(flowCells * ratio);
+    cell = clamp(cell, 0, int3(cells) - 1);
+    return aheadMap.SampleLevel(aheadSampler, (float3(cell) + 0.5) / cells, 0);
+}
+
+float4 carried(int3 cell, float3 place)
+{
+    if (!isSharp) {
+        const float3 from = cameFrom(place);
+        return isInside(from) ? smokeAt(from) : 0.0;
+    }
+    const float4 here = aheadIn(cell);
+    float4 to = here;
+    for (int axis = 0; axis < 3; ++axis) {
+        int3 next = 0;
+        next[axis] = 1;
+        const float4 before = aheadIn(cell - next), after = aheadIn(cell + next);
+        const float3 half_way = 0.5 * float3(next) / float(ratio);
+        to += putBack(aheadIn(cell - 2 * next), before, here, after,
+                      spreadOver(place - half_way, axis, float(ratio)));
+        to -= putBack(before, here, after, aheadIn(cell + 2 * next),
+                      spreadOver(place + half_way, axis, float(ratio)));
+    }
+    return to;
+}
 
 [[vk::image_format("rgba16f")]] RWTexture3D<float4> smoke : register(u0, space1);
 
@@ -353,8 +474,7 @@ void main(uint3 cell : SV_DispatchThreadID)
     if (any(cell >= flowCells * ratio))
         return;
     const float3 place = (float3(cell) + 0.5) / float(ratio);
-    const float3 from = cameFrom(place);
-    float4 to = isInside(from) ? smokeAt(from) * smokeKept : 0.0;
+    float4 to = carried(int3(cell), place) * smokeKept;
     for (uint i = 0; i < sourceCount; ++i)
         to += timeStep * sources[i].smoke * shareOf(sources[i], place, cellSize / float(ratio)) *
                float4(sources[i].color, 1.0);
@@ -363,8 +483,126 @@ void main(uint3 cell : SV_DispatchThreadID)
          solidMap.SampleLevel(solidSampler, place / float3(flowCells), 0).a < 0.0) ||
         (forceCount > 0 && pullAt(metresAt(place), forceCount, part, now).ends))
         to = 0.0;
-    smoke[cell] = to;
+    smoke[cell] = nearestHalf(to);
 }
+
+#elif defined(PH_VOLUME_FLOW_AHEAD)
+
+[[vk::image_format("rgba16f")]] RWTexture3D<float4> ahead : register(u0, space1);
+
+[numthreads(4, 4, 4)]
+void main(uint3 cell : SV_DispatchThreadID)
+{
+    if (any(cell > flowCells))
+        return;
+    float4 to = 0.0;
+    for (int part = 0; part < 4; ++part) {
+        float3 place = float3(cell) + 0.5;
+        if (part < 3)
+            place[part] -= 0.5;
+        const float3 from = cameFrom(place);
+        to[part] = part < 3 || isInside(from) ? flowPart(from, part) : 0.0;
+    }
+    ahead[cell] = nearestHalf(to);
+}
+
+#elif defined(PH_VOLUME_SMOKE_AHEAD)
+
+[[vk::image_format("rgba16f")]] RWTexture3D<float4> ahead : register(u0, space1);
+
+[numthreads(4, 4, 4)]
+void main(uint3 cell : SV_DispatchThreadID)
+{
+    if (any(cell >= flowCells * ratio))
+        return;
+    const float3 from = cameFrom((float3(cell) + 0.5) / float(ratio));
+    ahead[cell] = isInside(from) ? nearestHalf(smokeAt(from)) : 0.0;
+}
+
+#elif defined(PH_VOLUME_FLOW_IN) || defined(PH_VOLUME_SMOKE_IN)
+
+// What a source of many small balls lets in, where volume_scatter.comp.hlsl
+// found them to be.
+
+cbuffer Letting : register(b1, space2)
+{
+    float3 inColor;
+    float inSmoke; // per second
+    float3 inVelocity; // on top of the balls' own
+    float inGrip;
+    float inHeat; // per second
+    float3 unusedLetting;
+};
+
+SamplerState heldSampler : register(s0, space0);
+Texture3D<float4> heldMap : register(t0, space0);
+ByteAddressBuffer shares : register(t2, space0);
+[[vk::image_format("rgba16f")]] RWTexture3D<float4> held : register(u0, space1);
+
+#ifdef PH_VOLUME_FLOW_IN
+
+// xyz: how fast the balls go in a cell; w: how much of it they fill.
+float4 ballsIn(int3 cell)
+{
+    if (!isCell(cell))
+        return 0.0;
+    const uint4 sums = shares.Load4(
+        16 * (uint(cell.x) + flowCells.x * (uint(cell.y) + flowCells.y * uint(cell.z))));
+    if (sums.w == 0)
+        return 0.0;
+    const float whole = float(sums.w) / 1024.0;
+    return float4(float3(asint(sums.xyz)) / 512.0 / whole, whole);
+}
+
+[numthreads(4, 4, 4)]
+void main(uint3 cell : SV_DispatchThreadID)
+{
+    if (any(cell > flowCells))
+        return;
+    const int3 at = int3(cell);
+    float4 to = heldMap.Load(int4(at, 0));
+    const float4 here = ballsIn(at);
+    if (inGrip > 0.0) {
+        for (int axis = 0; axis < 3; ++axis) {
+            int3 before = at;
+            before[axis] -= 1;
+            if (isClosed && (cell[axis] == 0 || cell[axis] == flowCells[axis]))
+                continue;
+            const float4 next = ballsIn(before);
+            const float whole = here.w + next.w;
+            if (whole <= 0.0 || isSolid(before) || isSolid(at))
+                continue;
+            const float speed = (here[axis] * here.w + next[axis] * next.w) / whole;
+            const float share = 0.5 * (min(here.w, 1.0) + min(next.w, 1.0));
+            to[axis] = lerp(to[axis], inVelocity[axis] + speed,
+                            1.0 - exp(-timeStep * inGrip * share));
+        }
+    }
+    if (!isSolid(at))
+        to.w += timeStep * inHeat * min(here.w, 1.0);
+    held[cell] = nearestHalf(to);
+}
+
+#else
+
+[numthreads(4, 4, 4)]
+void main(uint3 cell : SV_DispatchThreadID)
+{
+    const uint3 cells = flowCells * ratio;
+    if (any(cell >= cells))
+        return;
+    const float3 place = (float3(cell) + 0.5) / float(ratio);
+    // Through its sampler, as in solidIn().
+    float4 to = heldMap.SampleLevel(heldSampler, place / float3(flowCells), 0);
+    const uint sum = shares.Load(4 * (cell.x + cells.x * (cell.y + cells.y * cell.z)));
+    // As the smoke's own step has it, by how far out of it this place is.
+    if (sum > 0 && !(colliderCount > 0 &&
+                     solidMap.SampleLevel(solidSampler, place / float3(flowCells), 0).a < 0.0))
+        to += timeStep * inSmoke * min(float(sum) / 1024.0, 1.0) * float4(inColor, 1.0);
+    held[cell] = nearestHalf(to);
+}
+
+#endif
 
 #elif defined(PH_VOLUME_GAIN)
 
@@ -467,7 +705,7 @@ void main(uint3 cell : SV_DispatchThreadID)
             continue;
         to[axis] -= (here - pressureOf(before)) / cellSize;
     }
-    flow[cell] = to;
+    flow[cell] = nearestHalf(to);
 }
 
 #endif

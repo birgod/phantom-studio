@@ -30,7 +30,7 @@ void collectSources(const PhNode3d &node, uint32_t mask,
                     Found &found) {
   if (!node.isActiveInHierarchy())
     return;
-  for (const auto *emitter : node.getComponents<PhFieldEmitterComponent3d>()) {
+  for (auto *emitter : node.getComponents<PhFieldEmitterComponent3d>()) {
     if (!emitter || !emitter->isEnabled() || !(emitter->group() & mask) ||
         emitter->hasFlag(PhComponentFlag::EditorOnly))
       continue;
@@ -395,6 +395,12 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Walls all round the box. Off, smoke leaves it where it gets to "
             "the edge.")
+      .property(
+          "sharp", [](const C &c) { return c.settings().sharp; },
+          [](C &c, bool sharp) { c.change(&S::sharp, sharp, "sharp"); })
+      .meta(PhMeta::Description,
+            "Keeps fine detail from blurring as the air takes it along. It "
+            "takes longer, and more memory.")
       .property(
           "lift", [](const C &c) { return c.settings().lift; },
           [](C &c, float lift) { c.change(&S::lift, lift, "lift"); })

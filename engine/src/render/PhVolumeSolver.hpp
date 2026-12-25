@@ -12,6 +12,7 @@
 #include <span>
 #include <vector>
 
+class PhGpuBuffer;
 class PhGpuCommandBuffer;
 class PhGpuDevice;
 class PhGpuTexture;
@@ -65,6 +66,10 @@ public:
     float turbulence = 0.0f;
     float turbulenceSize = 0.5f;
     float turbulenceSpeed = 0.5f;
+    // Puts back what is spread out as the air takes it along, so that fine
+    // detail stays fine; for nearly twice the time, and another texture of
+    // the smoke and of the flow.
+    bool sharp = false;
 
     bool operator==(const Settings &) const = default;
   };
@@ -83,9 +88,14 @@ public:
 
   // Something that lets smoke and warmth into the box, or blows.
   struct Source {
-    enum class Shape { Ellipsoid, Box };
+    enum class Shape {
+      Ellipsoid,
+      Box,
+      Points,  // a small ball round each
+      Surface, // the same all over a mesh
+    };
     Shape shape = Shape::Ellipsoid;
-    PhVector3f halfSize{0.25f, 0.25f, 0.25f};
+    PhVector3f halfSize{0.25f, 0.25f, 0.25f}; // of the first two
     // From its own frame, in metres, to the box's, whose middle is 0.
     PhMatrix4f matrix = PhMatrix4f::Identity();
     // How far its edge fades, as a part of its smallest half. It fades over a
@@ -98,7 +108,29 @@ public:
     // so much a second. 0 leaves it alone.
     PhVector3f velocity{0.0f, 0.0f, 0.0f};
     float grip = 0.0f;
+
+    // The last two's. Whoever fills it holds what it names until prepare() is
+    // over; without it nothing comes.
+    PhGpuBuffer *points = nullptr;
+    // In full, one that is not shown lets nothing in, and one that lets light
+    // through less.
+    PhPointLayout layout = PhPointLayout::Packed;
+    PhGpuBuffer *vertices = nullptr;  // PhMesh3d::Vertex
+    PhGpuBuffer *triangles = nullptr; // PhMeshSurfaceTable
+    uint32_t count = 0;               // of points, or of triangles
+    float area = 0.0f; // of the surface, in square metres in the box
+    // A ball's radius, in metres: a cell of smoke at least, three at most. A
+    // cell many of them reach is in the source, and no more than that.
+    float reach = 0.05f;
+    // On top of `velocity`: how much of its own a point in full has, or how
+    // fast out of the surface, in metres per second.
+    float along = 0.0f;
+    bool isScattered() const {
+      return shape == Shape::Points || shape == Shape::Surface;
+    }
   };
+  // Balls of one source at most. Of more points, one in so many counts.
+  static constexpr uint32_t MostBalls = 1u << 17;
 
   PhVolumeSolver();
   ~PhVolumeSolver();

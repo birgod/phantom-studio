@@ -426,7 +426,8 @@ struct PhParticleSystem::Impl {
   // What `placed` holds, and how many times it has changed.
   std::optional<PlaceUniform> placedFor;
   uint64_t placedVersion = 0;
-  // What `links` were found for.
+  // What `points` holds, and what `links` were found for.
+  std::optional<PointsUniform> pointsFor;
   std::optional<PointsUniform> linkedFor;
 
   // ── The GPU's ─────────────────────────────────────────────────────────────
@@ -439,7 +440,7 @@ struct PhParticleSystem::Impl {
   PhPointGrid grid;                       // of those alive before a step
   std::unique_ptr<PhGpuBuffer> order;     // PhGpuSort's pairs
   std::unique_ptr<PhGpuBuffer> placed;    // PhMeshPlacements
-  std::unique_ptr<PhGpuBuffer> points;    // PhGpuPoint, for `links`
+  std::unique_ptr<PhGpuBuffer> points;    // PhGpuPoint
   PhPointLinks links;
   bool tableStale = true;
 
@@ -669,6 +670,7 @@ struct PhParticleSystem::Impl {
     }
     tableStale = !table->update(bytesOf(entries));
     placedFor.reset();
+    pointsFor.reset();
     linkedFor.reset();
     return !tableStale;
   }
@@ -698,6 +700,19 @@ struct PhParticleSystem::Impl {
            upload(device, forces, pulls, pullsStale, MaxForces) &&
            uploadTable(device);
   }
+
+  // The first `count` as points at the moment drawn.
+  PointsUniform pointsUpTo(uint32_t count) const {
+    PointsUniform u{};
+    u.range[0] = drawnSlot;
+    u.range[1] = capacity;
+    u.range[2] = count;
+    u.looks[0] = sinceDrawn();
+    return u;
+  }
+  // With room for so many, for the buffer to stay the same as more are born.
+  bool writePoints(PhGpuDevice &device, PhGpuCommandBuffer &commands,
+                   const PointsUniform &u, uint32_t room);
 
   template <typename T>
   static bool upload(PhGpuDevice &device, std::unique_ptr<PhGpuBuffer> &buffer,
@@ -800,6 +815,7 @@ void PhParticleSystem::setSettings(
     clear();
   _impl->settings = std::move(settings);
   _impl->tableStale = true;
+  _impl->pointsFor.reset();
   _impl->linkedFor.reset();
   const auto capacity = static_cast<uint32_t>(std::clamp(
       _impl->settings->maxParticles, 1, PhParticleSettings::MaxParticles));
@@ -849,6 +865,7 @@ void PhParticleSystem::clear() {
   _impl->lastForces.clear();
   _impl->sortedFor.reset();
   _impl->placedFor.reset();
+  _impl->pointsFor.reset();
   _impl->linkedFor.reset();
   _impl->overflowing = false;
   _impl->links.clear();
@@ -1026,6 +1043,7 @@ bool PhParticleSystem::prepare(const Source &source,
   _impl->drawnCount = last.range[2];
   _impl->sortedFor.reset();
   _impl->placedFor.reset();
+  _impl->pointsFor.reset();
   _impl->linkedFor.reset();
   _impl->pending.erase(_impl->pending.begin(),
                        _impl->pending.begin() + std::ptrdiff_t(taken));
@@ -1267,6 +1285,53 @@ bool PhParticleSystem::place(const Placing &placing,
   return true;
 }
 
+bool PhParticleSystem::Impl::writePoints(PhGpuDevice &device,
+                                         PhGpuCommandBuffer &commands,
+                                         const PointsUniform &u,
+                                         uint32_t room) {
+  if (pointsFor == u)
+    return true;
+  pointsFor.reset();
+  PhGpuComputePipeline *pipeline = readingPipeline(
+      device, &PipelineCache::points, "exe://shader/particle_points.comp.spv");
+  const uint32_t bytes = room * PhGpuPoints::Stride;
+  if (!pipeline || ((!points || points->size() < bytes) &&
+                    !ensureStorage(device, points, bytes)))
+    return false;
+  PhGpuBuffer *const written[] = {points.get()};
+  if (!commands.beginComputePass(written, true))
+    return false;
+  PhGpuBuffer *const read[] = {particles.get(), table.get()};
+  commands.bindComputePipeline(*pipeline);
+  commands.bindComputeStorageBuffers(0, read);
+  commands.pushComputeUniformData(0, bytesOf(u));
+  commands.dispatch((u.range[2] + kThreads - 1) / kThreads);
+  commands.endComputePass();
+  pointsFor = u;
+  return true;
+}
+
+PhParticleSystem::Points PhParticleSystem::points(PhGpuCommandBuffer *given) {
+  if (_impl->drawnCount == 0 || !_impl->particles || !_impl->table)
+    return {};
+  const PointsUniform u = _impl->pointsUpTo(_impl->drawnCount);
+  if (_impl->pointsFor != u) {
+    PhGpuDevice *device = gpuDevice();
+    std::unique_ptr<PhGpuCommandBuffer> own;
+    if (device && !given)
+      own = device->acquireCommandBuffer();
+    PhGpuCommandBuffer *const commands = given ? given : own.get();
+    if (!device || !commands ||
+        !_impl->writePoints(*device, *commands, u, _impl->capacity))
+      return {};
+    if (own && !own->submit(false)) {
+      _impl->pointsFor.reset();
+      return {};
+    }
+  }
+  return {_impl->points.get(), _impl->drawnCount};
+}
+
 bool PhParticleSystem::link(PhGpuCommandBuffer *given) {
   const PhParticleSettings &s = *_impl->settings;
   if (!(s.linkDistance > 0.0f) || s.linkMost < 1 || _impl->drawnCount < 2 ||
@@ -1275,11 +1340,8 @@ bool PhParticleSystem::link(PhGpuCommandBuffer *given) {
     _impl->linkedFor.reset();
     return true;
   }
-  PointsUniform u{};
-  u.range[0] = _impl->drawnSlot;
-  u.range[1] = _impl->capacity;
-  u.range[2] = std::min(_impl->drawnCount, PhPointLinks::MostPoints);
-  u.looks[0] = _impl->sinceDrawn();
+  const PointsUniform u =
+      _impl->pointsUpTo(std::min(_impl->drawnCount, PhPointLinks::MostPoints));
   // Held still, they stay.
   if (_impl->linkedFor == u)
     return true;
@@ -1287,26 +1349,12 @@ bool PhParticleSystem::link(PhGpuCommandBuffer *given) {
   _impl->links.clear();
   const uint32_t room = std::min(_impl->capacity, PhPointLinks::MostPoints);
   PhGpuDevice *device = gpuDevice();
-  PhGpuComputePipeline *pipeline =
-      device ? readingPipeline(*device, &PipelineCache::points,
-                               "exe://shader/particle_points.comp.spv")
-             : nullptr;
-  if (!pipeline ||
-      !Impl::ensureStorage(*device, _impl->points, room * PhGpuPoints::Stride))
-    return false;
   std::unique_ptr<PhGpuCommandBuffer> own;
-  if (!given)
+  if (device && !given)
     own = device->acquireCommandBuffer();
   PhGpuCommandBuffer *const commands = given ? given : own.get();
-  PhGpuBuffer *const written[] = {_impl->points.get()};
-  if (!commands || !commands->beginComputePass(written, true))
+  if (!device || !commands || !_impl->writePoints(*device, *commands, u, room))
     return false;
-  PhGpuBuffer *const read[] = {_impl->particles.get(), _impl->table.get()};
-  commands->bindComputePipeline(*pipeline);
-  commands->bindComputeStorageBuffers(0, read);
-  commands->pushComputeUniformData(0, bytesOf(u));
-  commands->dispatch((u.range[2] + kThreads - 1) / kThreads);
-  commands->endComputePass();
   PhPointLinks::Finding finding;
   finding.points = _impl->points.get();
   finding.count = u.range[2];
@@ -1316,6 +1364,7 @@ bool PhParticleSystem::link(PhGpuCommandBuffer *given) {
   const bool found = _impl->links.find(*commands, finding, room);
   if ((own && !own->submit(false)) || !found) {
     _impl->links.clear();
+    _impl->pointsFor.reset();
     return false;
   }
   _impl->linkedFor = u;

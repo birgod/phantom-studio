@@ -1,13 +1,17 @@
 #include <PhEngine.hpp>
+#include <core/PhByteArray.hpp>
 #include <core/PhColor.hpp>
 #include <core/PhImage.hpp>
+#include <core/PhPointCloud.hpp>
 #include <core/PhPrimitiveMesh3d.hpp>
 #include <core/PhShowClock.hpp>
 #include <render/PhPostProcessChain.hpp>
 #include <resource/3d/PhCollisionShapeResource.hpp>
 #include <resource/3d/PhMesh3dResource.hpp>
+#include <resource/3d/PhPointCloudResource.hpp>
 #include <resource/3d/PhUnlitMaterial3dResource.hpp>
 #include <resource/3d/PhVolumeMaterialResource.hpp>
+#include <resource/particle/PhParticleResource.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/3d/PhScene3dRenderer.hpp>
@@ -17,7 +21,9 @@
 #include <scene/3d/components/PhLightComponent3d.hpp>
 #include <scene/3d/components/PhMeshComponent3d.hpp>
 #include <scene/3d/components/PhMeshRendererComponent3d.hpp>
+#include <scene/3d/components/PhParticleComponent3d.hpp>
 #include <scene/3d/components/PhParticleForceComponent3d.hpp>
+#include <scene/3d/components/PhPointCloudRendererComponent3d.hpp>
 #include <scene/3d/components/PhVolumeFieldComponent3d.hpp>
 #include <scene/3d/components/physics/PhColliderComponent3d.hpp>
 #include <serialization/PhArchive.hpp>
@@ -28,6 +34,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -586,6 +593,70 @@ TEST_F(PhVolumeField, GoesRoundCollidersAndWithForces) {
   field->play();
   run(1.0);
   EXPECT_NEAR(weigh(picture()).x, 0.5, 0.02);
+}
+
+// Off what another node shows, in place of the shape, wherever that is.
+TEST_F(PhVolumeField, SmokeComesOffWhatANodeShows) {
+  change(&PhVolumeSolver::Settings::lift, 0.0f);
+  emitter->setHeat(0.0f);
+  // Where on the whole the smoke is across the box, from -1 to 1; nothing
+  // without any.
+  const auto across = [&]() -> std::optional<double> {
+    field->stop();
+    field->play();
+    run(0.5);
+    const auto cells = smokeOf(*field);
+    const size_t n = field->solver().grid().smoke[0];
+    double sum = 0.0, moment = 0.0;
+    for (size_t i = 0; i < cells.size(); ++i) {
+      sum += cells[i][3];
+      moment += cells[i][3] * ((double(i % n) + 0.5) / double(n) * 2.0 - 1.0);
+    }
+    return sum > 0.0 ? std::optional(moment / sum) : std::nullopt;
+  };
+  EXPECT_NEAR(across().value_or(9.0), 0.0, 0.01);
+
+  PhNode3d *const box = showBox({0.4f, 0.4f, 0.4f}, {0.5f, 0.0f, 0.0f});
+  emitter->setSource(PhRef<PhNode3d>(box));
+  EXPECT_NEAR(across().value_or(9.0), 0.5, 0.02);
+  box->setActive(false);
+  EXPECT_FALSE(across());
+  EXPECT_NE(field->status().message.find("Field Emitter"), std::string::npos);
+
+  PhPointCloud cloud;
+  const PhPointCloud::PackedPoint two[] = {{PhVector3f(0.0f, 0.1f, 0.0f)},
+                                           {PhVector3f(0.0f, -0.1f, 0.0f)}};
+  cloud.setPackedPoints(
+      PhByteArray(reinterpret_cast<const uint8_t *>(two), sizeof(two)), 2);
+  auto points = std::make_shared<PhPointCloudResource>();
+  points->setPointCloud(std::move(cloud));
+  auto drawn = std::make_shared<PhPointCloudRendererComponent3d>();
+  drawn->setPointCloud(PhRef<PhPointCloudResource>(points));
+  PhNode3d *const dots = add("Dots");
+  dots->addComponent(drawn);
+  dots->transform().setPosition({-0.4f, 0.0f, 0.0f});
+  emitter->setSource(PhRef<PhNode3d>(dots));
+  EXPECT_NEAR(across().value_or(9.0), -0.4, 0.02);
+
+  // Particles go their own way in the world, whatever their node does then.
+  auto asset = std::make_shared<PhParticleResource>();
+  PhParticleSettings flying = *asset->settings();
+  flying.shape = PhParticleShape::Point;
+  flying.rate = 200.0f;
+  flying.lifetime = {5.0f, 5.0f};
+  flying.speed = {0.0f, 0.0f};
+  flying.gravity = {0.0f, 0.0f, 0.0f};
+  asset->setSettings(flying);
+  auto sparks = std::make_shared<PhParticleComponent3d>();
+  sparks->setParticles(PhRef<PhParticleResource>(asset));
+  PhNode3d *const from = add("Sparks");
+  from->addComponent(sparks);
+  from->transform().setPosition({0.7f, 0.0f, 0.0f});
+  emitter->setSource(PhRef<PhNode3d>(from));
+  EXPECT_FALSE(across()) << "there are none yet";
+  sparks->play();
+  run(0.5);
+  EXPECT_NEAR(across().value_or(9.0), 0.7, 0.02);
 }
 
 TEST(PhVolumeMaterial, IsSavedAndReadBack) {

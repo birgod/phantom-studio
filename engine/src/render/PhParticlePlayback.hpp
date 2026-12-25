@@ -42,6 +42,7 @@ public:
   bool place(const PhParticleSystem::Placing &placing) {
     return _system.place(placing);
   }
+  PhParticleSystem::Points points() { return _system.points(); }
   // The picture is not finished with itself: playing, or behind.
   bool isLive() const;
   PhDiagnostic diagnostic() const;

@@ -236,6 +236,16 @@ public:
   // ⚠️ Waits for the GPU, as read().
   std::vector<PhPointLinks::Line> readLinks() const;
 
+  // Them as they are at the moment drawn, for what takes points: PhGpuPoint in
+  // the space they move in, those that have died not shown. After prepare(),
+  // and `commands` as there. The buffer is this system's, and other after the
+  // next prepare().
+  struct Points {
+    PhGpuBuffer *buffer = nullptr; // null when there are none
+    uint32_t count = 0;
+  };
+  Points points(PhGpuCommandBuffer *commands = nullptr);
+
   // How many numbers can be alive in what is drawn: some of them have died
   // already, where lifetimes differ.
   uint32_t liveCount() const;

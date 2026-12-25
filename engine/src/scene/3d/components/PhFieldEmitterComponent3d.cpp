@@ -1,12 +1,17 @@
 #include "scene/3d/components/PhFieldEmitterComponent3d.hpp"
 
 #include "reflection/PhReflection.hpp"
+#include "resource/3d/PhPointCloudResource.hpp"
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/PhShapeOutline3d.hpp"
+#include "scene/3d/PhShownPoints3d.hpp"
+#include "scene/3d/components/PhMeshComponent3d.hpp"
+#include "scene/3d/components/PhParticleComponent3d.hpp"
 #include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 #include <Eigen/Dense>
 
@@ -54,6 +59,21 @@ void PhFieldEmitterComponent3d::setBoxSize(const PhVector3f &size) {
 void PhFieldEmitterComponent3d::setSoftness(float softness) {
   change(_softness, std::clamp(softness, 0.0f, 1.0f), "softness");
 }
+void PhFieldEmitterComponent3d::setSource(PhRef<PhNode3d> source) {
+  if (_source.get() == source.get())
+    return;
+  _source = std::move(source);
+  notifyPropertyChanged("source");
+}
+void PhFieldEmitterComponent3d::setReach(float metres) {
+  change(_reach, std::max(metres, 0.0f), "reach");
+}
+void PhFieldEmitterComponent3d::setFollow(float part) {
+  change(_follow, part, "follow");
+}
+void PhFieldEmitterComponent3d::setOutward(float speed) {
+  change(_outward, speed, "outward");
+}
 void PhFieldEmitterComponent3d::setDensity(float density) {
   change(_density, std::max(density, 0.0f), "density");
 }
@@ -85,19 +105,77 @@ PhFieldEmitterComponent3d::Placed PhFieldEmitterComponent3d::placed() const {
   return placed;
 }
 
+bool PhFieldEmitterComponent3d::scatter(PhNode3d &shown,
+                                        const PhMatrix4f &toBox,
+                                        PhVolumeSolver::Source &source) {
+  using Shape = PhVolumeSolver::Source::Shape;
+  // How large a metre of the space that `matrix` takes to the box is there.
+  const auto scaleOf = [](const PhMatrix4f &matrix) {
+    return std::cbrt(
+        std::abs(matrix.toEigen().topLeftCorner<3, 3>().determinant()));
+  };
+  _mesh = {};
+  _points.reset();
+  const float metre = scaleOf(toBox);
+  source.reach = _reach * metre;
+  if (auto *particles = shown.getComponent<PhParticleComponent3d>()) {
+    const auto points = particles->points();
+    source.shape = Shape::Points;
+    source.points = points.buffer;
+    source.count = points.count;
+    source.layout = PhPointLayout::Full;
+    source.along = _follow;
+    source.matrix = toBox * particles->modelMatrix();
+  } else if (auto *mesh = shown.getComponent<PhMeshComponent3d>()) {
+    // As a particle emitter has it: the areas are those at rest, where the
+    // same vertices are bent, and else those of what is drawn.
+    auto *drawn = mesh->renderMesh();
+    auto *rest = mesh->mesh().get();
+    if (!drawn)
+      return false;
+    _mesh = drawn->view();
+    if (!rest || rest->vertexCount() != drawn->vertexCount())
+      rest = drawn;
+    if (!_mesh || !_surface.update(rest->mesh()))
+      return false;
+    source.shape = Shape::Surface;
+    source.matrix = toBox * shown.worldMatrix();
+    source.vertices = _mesh.vertexBuffer();
+    source.triangles = _surface.buffer();
+    source.count = _surface.triangleCount();
+    const float scale = scaleOf(source.matrix);
+    source.area = _surface.area() * scale * scale;
+    source.along = _outward * metre;
+  } else {
+    const auto [cloud, toWorld] = PhShownPoints3d::of(shown);
+    if (!cloud)
+      return false;
+    const auto draw = cloud->takeDraw();
+    _points = draw.buffer;
+    source.shape = Shape::Points;
+    source.points = _points.get();
+    source.count = draw.count;
+    source.layout = draw.layout;
+    source.along = _follow;
+    source.matrix = toBox * toWorld;
+  }
+  return source.count > 0;
+}
+
 std::optional<PhVolumeSolver::Source>
-PhFieldEmitterComponent3d::in(const PhMatrix4f &field,
-                              const PhVector3f &size) const {
+PhFieldEmitterComponent3d::in(const PhMatrix4f &field, const PhVector3f &size) {
   const Placed here = placed();
   const Eigen::Matrix4f toBox = field.toEigen().inverse();
   if (!toBox.allFinite())
     return std::nullopt;
   const Eigen::Matrix4f matrix = toBox * here.matrix.toEigen();
+  PhNode3d *const shown = _source.get();
   // By the box round it in the field's own directions.
   const Eigen::Vector3f reach =
       matrix.topLeftCorner<3, 3>().cwiseAbs() * here.halfSize.toEigen();
   for (int axis = 0; axis < 3; ++axis)
-    if (!(std::abs(matrix(axis, 3)) - reach[axis] < size[axis] * 0.5f))
+    if (!shown &&
+        !(std::abs(matrix(axis, 3)) - reach[axis] < size[axis] * 0.5f))
       return std::nullopt;
 
   using Source = PhVolumeSolver::Source;
@@ -113,6 +191,9 @@ PhFieldEmitterComponent3d::in(const PhMatrix4f &field,
   source.velocity = PhVector3f(
       Eigen::Vector3f(matrix.topLeftCorner<3, 3>() * _velocity.toEigen()));
   source.grip = _grip;
+  if (shown && (!shown->isActiveInHierarchy() ||
+                !scatter(*shown, PhMatrix4f(toBox), source)))
+    return std::nullopt;
   return source;
 }
 
@@ -135,7 +216,7 @@ void PhFieldEmitterComponent3d::renderGizmo(
   puffs.circle(origin + right * (3.0f * pixel), right, up, 5.0f * pixel);
   puffs.circle(origin + up * (10.0f * pixel) - right * (2.0f * pixel), right,
                up, 6.0f * pixel);
-  if (!context.selected)
+  if (!context.selected || _source)
     return;
 
   const PhShapeOutline3d outline{context.batch, shown.matrix, color};
@@ -201,6 +282,28 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "How softly its edge fades: 0 at once, 1 all the way from the "
             "middle.")
+      .property("source", &C::source, &C::setSource)
+      .meta(PhMeta::Description,
+            "A node for smoke to come off in place of the shape: all over its "
+            "mesh, round each of its particles, or of the points of its cloud "
+            "or its sensor.")
+      .property("reach", &C::reach, &C::setReach)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Step, 0.01)
+      .meta(PhMeta::Unit, "m")
+      .meta(PhMeta::Description,
+            "How far from the Source smoke comes. A cell of the field at "
+            "least, and three at most.")
+      .property("follow", &C::follow, &C::setFollow)
+      .meta(PhMeta::Step, 0.1)
+      .meta(PhMeta::Description,
+            "How much of the Source's particles' own velocity the air takes "
+            "up, with a Grip above 0.")
+      .property("outward", &C::outward, &C::setOutward)
+      .meta(PhMeta::Step, 0.1)
+      .meta(PhMeta::Unit, "m/s")
+      .meta(PhMeta::Description,
+            "How fast it blows out of the Source's mesh, with a Grip above 0.")
       .property("density", &C::density, &C::setDensity)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Step, 0.1)

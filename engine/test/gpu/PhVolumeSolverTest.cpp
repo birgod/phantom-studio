@@ -1,15 +1,25 @@
 #include <PhEngine.hpp>
+#include <core/PhByteArray.hpp>
+#include <core/PhMesh3d.hpp>
+#include <core/PhPrimitiveMesh3d.hpp>
+#include <gpu/PhGpuBuffer.hpp>
 #include <gpu/PhGpuCommandBuffer.hpp>
 #include <gpu/PhGpuDevice.hpp>
 #include <gpu/PhGpuServer.hpp>
 #include <gpu/PhGpuTexture.hpp>
+#include <render/PhGpuPoints.hpp>
+#include <render/PhMeshSurfaceTable.hpp>
 #include <render/PhVolumeSolver.hpp>
+#include <resource/3d/PhMesh3dResource.hpp>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <limits>
+#include <memory>
 #include <numbers>
 #include <tuple>
 #include <utility>
@@ -70,6 +80,25 @@ protected:
     solver.moveTo(seconds);
     while (solver.behind() > 0)
       ASSERT_TRUE(solver.prepare(sources, 16));
+  }
+
+  std::unique_ptr<PhGpuBuffer> pointed;
+  // A source round each of them.
+  Source round(const std::vector<PhGpuPoint> &points) {
+    pointed = device->newBuffer();
+    pointed->setType(PhGpuBufferType::Storage);
+    pointed->setSize(uint32_t(points.size() * sizeof(PhGpuPoint)));
+    EXPECT_TRUE(pointed->create());
+    EXPECT_TRUE(pointed->update(
+        PhByteArray(reinterpret_cast<const uint8_t *>(points.data()),
+                    points.size() * sizeof(PhGpuPoint))));
+    Source source;
+    source.shape = Source::Shape::Points;
+    source.points = pointed.get();
+    source.layout = PhPointLayout::Full;
+    source.count = uint32_t(points.size());
+    source.heat = 0.0f;
+    return source;
   }
 
   void waitForGpu() { device->acquireCommandBuffer()->submit(true); }
@@ -685,43 +714,314 @@ TEST_F(PhVolumeSolverTest, TurbulenceIsTheSameEveryTime) {
   EXPECT_NEAR(whole().middle.x(), 0.0, 0.002);
 }
 
+// One ball lets in what the same ball as a shape does, wherever it is.
+TEST_F(PhVolumeSolverTest, APointIsASmallBall) {
+  Settings settings = small();
+  settings.lift = 0.0f;
+  solver.setSettings(settings);
+  PhGpuPoint point;
+  point.position[0] = 0.2f;
+  Source source = round({point});
+  source.reach = 0.15f;
+  source.density = 2.0f;
+  source.color = {1.0f, 0.5f, 0.0f, 1.0f};
+  source.matrix = at(0.1f, 0.4f, -0.3f);
+  run(0.5, {source});
+  const Whole balls = whole();
+  const auto cells = solver.readSmoke();
+  const auto thickest = std::ranges::max_element(
+      cells, {}, [](const Cell &cell) { return cell[3]; });
+  EXPECT_NEAR((*thickest)[0], (*thickest)[3], 1e-3f);
+  EXPECT_NEAR((*thickest)[1], (*thickest)[3] * 0.5f, 1e-3f);
+  EXPECT_EQ((*thickest)[2], 0.0f);
+
+  Source shape;
+  shape.halfSize = {0.15f, 0.15f, 0.15f};
+  shape.heat = 0.0f;
+  shape.density = 2.0f;
+  shape.matrix = at(0.3f, 0.4f, -0.3f);
+  solver.clear();
+  run(0.5, {shape});
+  EXPECT_GT(balls.sum, 0.0);
+  EXPECT_NEAR(balls.sum, whole().sum, balls.sum * 0.01);
+  EXPECT_NEAR((balls.middle - whole().middle).norm(), 0.0, 0.005);
+}
+
+// A cell is in the source or it is not, however many reach it; and what is not
+// shown, or nowhere, lets in nothing.
+TEST_F(PhVolumeSolverTest, ManyPointsInOnePlaceAreAsOne) {
+  Settings settings = small();
+  settings.lift = 0.0f;
+  solver.setSettings(settings);
+  // Up to its edge, as many reach further in where one only half fills.
+  const auto thickest = [&](const std::vector<PhGpuPoint> &points) {
+    solver.clear();
+    run(0.5, {round(points)});
+    float most = 0.0f;
+    for (const Cell &cell : solver.readSmoke())
+      most = std::max(most, cell[3]);
+    return most;
+  };
+  // In the middle of a cell.
+  PhGpuPoint point;
+  std::ranges::fill(point.position, 1.0f / 32.0f);
+  const float one = thickest({point});
+  EXPECT_NEAR(one, 0.5f, 0.005f);
+  EXPECT_NEAR(thickest(std::vector<PhGpuPoint>(1000, point)), one, 0.001f);
+  PhGpuPoint faint = point;
+  faint.color[3] = 0.5f;
+  EXPECT_NEAR(thickest({faint}), one * 0.5f, 0.005f);
+  PhGpuPoint hidden = point, lost = point, far = point;
+  hidden.size = 0.0f;
+  lost.position[1] = std::numeric_limits<float>::quiet_NaN();
+  far.position[2] = 1e30f;
+  EXPECT_EQ(thickest({hidden, lost, far}), 0.0f);
+}
+
+TEST_F(PhVolumeSolverTest, PointsTakeTheAirAlong) {
+  Settings settings = small();
+  settings.lift = 0.0f;
+  solver.setSettings(settings);
+  std::vector<PhGpuPoint> points(200);
+  for (size_t i = 0; i < points.size(); ++i) {
+    points[i].position[0] = 0.3f * std::sin(float(i) * 2.4f);
+    points[i].position[2] = 0.3f * std::cos(float(i) * 1.7f);
+    points[i].velocity[1] = -1.0f;
+  }
+  Source source = round(points);
+  source.reach = 0.1f;
+  source.grip = 20.0f;
+  run(0.8, {source});
+  EXPECT_NEAR(whole().middle.y(), 0.0, 0.01) << "it follows none of it";
+  source.along = 1.0f;
+  solver.clear();
+  run(0.8, {source});
+  EXPECT_LT(whole().middle.y(), -0.1);
+  // Turned with the matrix.
+  Eigen::Matrix4f over = Eigen::Matrix4f::Identity();
+  over(1, 1) = over(2, 2) = -1.0f;
+  source.matrix = PhMatrix4f(over);
+  solver.clear();
+  run(0.8, {source});
+  EXPECT_GT(whole().middle.y(), 0.1);
+}
+
+TEST_F(PhVolumeSolverTest, SmokeComesOffAMesh) {
+  Settings settings = small();
+  settings.lift = 0.0f;
+  solver.setSettings(settings);
+  const auto mesh = std::shared_ptr<PhMesh3d>(
+      PhPrimitiveMesh3d::makeSphereGeometry(0.25f, 32, 24));
+  PhMesh3dResource resource(mesh);
+  const auto view = resource.view();
+  ASSERT_TRUE(view);
+  PhMeshSurfaceTable table;
+  ASSERT_TRUE(table.update(resource.mesh()));
+  EXPECT_NEAR(table.area(), 4.0f * std::numbers::pi_v<float> * 0.0625f, 0.02f);
+
+  // Twice as large.
+  Source source;
+  source.shape = Source::Shape::Surface;
+  source.vertices = view.vertexBuffer();
+  source.triangles = table.buffer();
+  source.count = table.triangleCount();
+  source.area = table.area() * 4.0f;
+  source.reach = 0.1f;
+  source.density = 1.0f;
+  source.heat = 0.0f;
+  Eigen::Matrix4f matrix = Eigen::Matrix4f::Identity();
+  matrix.diagonal() << 2.0f, 2.0f, 2.0f, 1.0f;
+  matrix(0, 3) = 0.2f;
+  source.matrix = PhMatrix4f(matrix);
+  run(1.0, {source});
+  const auto shells = [&] {
+    // By how far from the middle of the ball: on its shell, in it, and out.
+    const auto cells = solver.readSmoke();
+    const uint32_t n = solver.grid().smoke[0];
+    std::array<double, 3> sums{}, counts{};
+    for (size_t i = 0; i < cells.size(); ++i) {
+      const Eigen::Vector3d place((double(i % n) + 0.5) / 16.0 - 1.2,
+                                  (double(i / n % n) + 0.5) / 16.0 - 1.0,
+                                  (double(i / n / n) + 0.5) / 16.0 - 1.0);
+      const double away = place.norm() - 0.5;
+      const int where = std::abs(away) < 0.04 ? 0 : away < -0.2 ? 1 : 2;
+      if (where == 2 && away < 0.2)
+        continue;
+      sums[size_t(where)] += cells[i][3];
+      ++counts[size_t(where)];
+    }
+    return std::array{sums[0] / counts[0], sums[1] / counts[1],
+                      sums[2] / counts[2]};
+  };
+  const auto still = shells();
+  // No gaps in it: all of a second's worth.
+  EXPECT_NEAR(still[0], 1.0, 0.03);
+  EXPECT_EQ(still[1], 0.0);
+  EXPECT_EQ(still[2], 0.0);
+  // Blown outwards, it gets further out.
+  source.grip = 20.0f;
+  source.along = 1.0f;
+  solver.clear();
+  run(1.0, {source});
+  EXPECT_GT(shells()[2], 0.002);
+}
+
+// Two of them, with shapes between and steps at a time: each has its own.
+TEST_F(PhVolumeSolverTest, ScatteredSourcesAddUp) {
+  Settings settings = small();
+  settings.lift = 0.0f;
+  solver.setSettings(settings);
+  PhGpuPoint left, right;
+  left.position[0] = -0.5f;
+  right.position[0] = 0.5f;
+  Source a = round({left});
+  const auto first = std::move(pointed);
+  Source b = round({right});
+  b.density = 3.0f;
+  a.reach = b.reach = 0.15f;
+  Source empty; // names nothing
+  empty.shape = Source::Shape::Surface;
+  run(0.5, {a, empty, b});
+  const Whole both = whole();
+  EXPECT_NEAR(both.middle.x(), 0.25, 0.01);
+  solver.clear();
+  for (int i = 1; i <= 30; ++i)
+    run(i / 60.0, {a, empty, b});
+  EXPECT_NEAR(whole().sum, both.sum, both.sum * 1e-6);
+  solver.clear();
+  run(0.5, {a});
+  EXPECT_NEAR(whole().sum, both.sum * 0.25, both.sum * 0.005);
+}
+
+// A puff blown along for long enough to be smoothed out keeps more of its
+// height, goes as far, and nothing rings: less than none, or more than there
+// was.
+TEST_F(PhVolumeSolverTest, SharpKeepsWhatIsFine) {
+  struct Blown {
+    float most = 0.0f, least = 0.0f;
+    double before = 0.0;
+    Whole whole;
+  };
+  const auto blown = [&](bool sharp) {
+    Settings settings = small();
+    settings.lift = 0.0f;
+    settings.pressureRounds = 60;
+    settings.sharp = sharp;
+    solver.clear();
+    solver.setSettings(settings);
+    Source wind;
+    wind.shape = Source::Shape::Box;
+    wind.halfSize = {4.0f, 4.0f, 4.0f};
+    wind.density = wind.heat = 0.0f;
+    wind.velocity = {0.7f, 0.4f, 0.3f};
+    wind.grip = 1000.0f;
+    Source puff;
+    puff.halfSize = {0.12f, 0.12f, 0.12f};
+    puff.matrix = at(-0.4f, -0.3f, -0.2f);
+    puff.density = 60.0f;
+    puff.heat = 0.0f;
+    run(PhVolumeSolver::Step, {wind, puff});
+    Blown blown;
+    blown.before = whole().sum;
+    run(PhVolumeSolver::Step + 1.0, {wind});
+    blown.whole = whole();
+    for (const Cell &cell : solver.readSmoke()) {
+      blown.most = std::max(blown.most, cell[3]);
+      blown.least = std::min(blown.least, cell[3]);
+    }
+    return blown;
+  };
+  const Blown plain = blown(false), sharp = blown(true);
+  EXPECT_LT(plain.most, 0.2f);
+  EXPECT_GT(sharp.most, plain.most * 2.0f);
+  EXPECT_LE(sharp.most, 1.001f);
+  EXPECT_GE(sharp.least, 0.0f);
+  EXPECT_NEAR((sharp.whole.middle - plain.whole.middle).norm(), 0.0, 0.015);
+  // All of it, though it is rounded twice at each of 60 steps.
+  for (const Blown &each : {plain, sharp})
+    EXPECT_NEAR(each.whole.sum, each.before, each.before * 0.001);
+}
+
+// And the air's own swirls, which it carries along as well.
+TEST_F(PhVolumeSolverTest, SharpAirKeepsMoving) {
+  const auto speedAfter = [&](bool sharp) {
+    Settings settings = small();
+    settings.closed = true;
+    settings.lift = 0.0f;
+    settings.sharp = sharp;
+    solver.clear();
+    solver.setSettings(settings);
+    Source stir;
+    stir.halfSize = {0.3f, 0.3f, 0.3f};
+    stir.velocity = {2.0f, 0.0f, 0.0f};
+    stir.grip = 50.0f;
+    run(0.3, {stir});
+    run(1.5);
+    double sum = 0.0;
+    for (const Cell &cell : solver.readFlow())
+      sum += cell[0] * cell[0] + cell[1] * cell[1] + cell[2] * cell[2];
+    return sum;
+  };
+  const double plain = speedAfter(false), sharp = speedAfter(true);
+  EXPECT_GT(plain, 0.0);
+  EXPECT_GT(sharp, plain * 1.1);
+  EXPECT_LT(sharp, plain * 20.0) << "it does not run away";
+}
+
 // PH_VOLUME_TIMES=1: what a step takes, printed.
 TEST_F(PhVolumeSolverTest, Times) {
   if (!std::getenv("PH_VOLUME_TIMES"))
     GTEST_SKIP() << "set PH_VOLUME_TIMES to measure";
-  const Source sources[] = {Source()};
   PhParticleSystem::Collider ball;
   ball.id = 1;
   ball.shape = PhParticleSystem::Collider::Shape::Ellipsoid;
   ball.size = {0.3f, 0.3f, 0.3f};
-  for (const auto &[cells, ratio, isFull] : {std::tuple{64, 2, false},
-                                             {128, 2, false},
-                                             {128, 1, false},
-                                             {256, 2, false},
-                                             {128, 2, true}}) {
+  std::vector<PhGpuPoint> spread(100'000);
+  for (size_t i = 0; i < spread.size(); ++i)
+    for (size_t axis = 0; axis < 3; ++axis)
+      spread[i].position[axis] =
+          std::fmod(float(i) * std::array{0.7549f, 0.5698f, 0.3247f}[axis],
+                    1.0f) -
+          0.5f;
+  const Source points = round(spread);
+  enum Kind { Bare, Full, Sharp, Points };
+  constexpr std::array kNames = {"", ", with all", ", sharp",
+                                 ", 100000 points"};
+  for (const auto &[cells, ratio, kind] : {std::tuple{64, 2, Bare},
+                                           {128, 2, Bare},
+                                           {128, 1, Bare},
+                                           {256, 2, Bare},
+                                           {128, 2, Full},
+                                           {128, 2, Sharp},
+                                           {128, 2, Points}}) {
     Settings settings;
     // As a field has it, and something in the way.
-    settings.swirl = isFull ? 4.0f : 0.0f;
-    settings.turbulence = isFull ? 0.6f : 0.0f;
-    if (isFull)
-      solver.setColliders({ball});
+    settings.swirl = kind == Full ? 4.0f : 0.0f;
+    settings.turbulence = kind == Full ? 0.6f : 0.0f;
+    settings.sharp = kind == Sharp;
+    solver.setColliders(kind == Full ? std::vector{ball}
+                                     : std::vector<decltype(ball)>{});
+    const std::vector<Source> sources{kind == Points ? points : Source()};
     settings.cellSize = 2.0f / float(cells);
     settings.flowRatio = uint32_t(ratio);
+    solver.clear();
     solver.setSettings(settings);
-    solver.moveTo(0.2);
-    while (solver.behind() > 0)
-      ASSERT_TRUE(solver.prepare(sources));
-    waitForGpu();
+    // One a frame, as it is played: points are scattered again for each.
+    int step = 0;
+    const auto play = [&](int steps) {
+      for (const int end = step + steps; step < end;) {
+        solver.moveTo(++step * PhVolumeSolver::Step);
+        ASSERT_TRUE(solver.prepare(sources));
+      }
+      waitForGpu();
+    };
+    play(12);
     constexpr int kSteps = 60;
     const auto start = std::chrono::steady_clock::now();
-    solver.moveTo(0.2 + kSteps * PhVolumeSolver::Step);
-    while (solver.behind() > 0)
-      ASSERT_TRUE(solver.prepare(sources));
-    waitForGpu();
+    play(kSteps);
     const std::chrono::duration<double, std::milli> taken =
         std::chrono::steady_clock::now() - start;
     std::printf("%d^3 smoke, %d^3 flow%s: %.2f ms a step\n", cells,
-                cells / ratio, isFull ? ", with all" : "",
-                taken.count() / kSteps);
+                cells / ratio, kNames[kind], taken.count() / kSteps);
   }
 }

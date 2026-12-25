@@ -161,6 +161,8 @@ public:
     return static_cast<int>(_playback.system().liveCount());
   }
   const PhParticleSystem &system() const { return _playback.system(); }
+  // Those there are now, for what else in the scene goes by them.
+  PhParticleSystem::Points points() { return _playback.points(); }
 
   PhTransport *transport() override { return &_playback; }
 

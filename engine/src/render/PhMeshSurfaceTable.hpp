@@ -27,6 +27,8 @@ public:
 
   PhGpuBuffer *buffer() const;
   uint32_t triangleCount() const;
+  // Of all of them, in the mesh's own units.
+  float area() const;
 
 private:
   struct Impl;

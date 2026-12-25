@@ -6040,12 +6040,16 @@ type Scene3d.FieldEmitterComponent3d : Component3d
   property boxSize: Vector3f [m]
   property color: Color
   property density: float
+  property follow: float
   property grip: float
   property group: unsigned int
   property heat: float
+  property outward: float [m/s]
   property radius: float [m]
+  property reach: float [m]
   property shape: FieldEmitterShape
   property softness: float
+  property source: Ref<Node3d>
   property velocity: Vector3f [m/s]
 type Scene3d.FileImporter3dInterface [abstract]
 type Scene3d.FogComponent3d : Component3d
@@ -6959,6 +6963,7 @@ type Scene3d.VolumeFieldComponent3d : Component3d
   property playing: bool [transient]
   property position: double [s] [readonly]
   property pressureRounds: int
+  property sharp: bool
   property size: Vector3f [m]
   property status: Diagnostic [readonly]
   property steps: int
