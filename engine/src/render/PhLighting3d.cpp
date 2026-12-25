@@ -214,11 +214,12 @@ bool phLightViewProjection(const PhLightRenderData &light, const PhAABB &bounds,
 
   if (light.kind == PhLightKind::Spot) {
     const float farPlane = std::max(light.range, 0.01f);
-    // The cone's full angle, widened a little so the map still covers the rim
-    // the falloff lights.
-    const float halfAngle = std::acos(std::clamp(light.cosOuter, -1.0f, 1.0f));
-    const float fovDegrees = std::min(
-        179.0f, 2.0f * halfAngle * (180.0f / std::numbers::pi_v<float>)*1.1f);
+    // Past the cone by the edge the shading blurs over, and no more: by its
+    // angle, a wide one would be a speck in the middle of its map.
+    const float cosine = std::clamp(light.cosOuter, 1e-3f, 1.0f);
+    const float edge = std::sqrt(1.0f - cosine * cosine) / cosine * 1.02f;
+    const float fovDegrees = std::max(
+        1.0f, 2.0f * std::atan(edge) * (180.0f / std::numbers::pi_v<float>));
     projection.setPerspective(fovDegrees, 1.0f, farPlane * 0.005f, farPlane);
     out = projection.matrix() * viewFrom(light.position);
     return true;

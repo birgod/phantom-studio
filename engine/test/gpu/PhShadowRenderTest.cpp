@@ -192,6 +192,20 @@ TEST_F(PhShadowRender, SpotLightCastsAShadow) {
       << "the floor under the blocker is as bright as the floor beside it";
 }
 
+// A cone that is nearly flat still has a map fine enough for something thin.
+TEST_F(PhShadowRender, AWideSpotLightSeesWhatIsThin) {
+  ShadowSceneFixture fixture;
+  fixture.light->setSpotAngle(80.0f);
+  fixture.blockerNode->transform().setScale({0.15f, 1.0f, 1.0f});
+
+  PhColor shadowed;
+  PhColor lit;
+  if (!sampleFloor(fixture.scene, shadowed, lit))
+    GTEST_SKIP() << "offscreen render unavailable";
+  ASSERT_GT(lit.r, 0.2f) << "the unshadowed floor is not lit at all";
+  EXPECT_LT(shadowed.r, lit.r * 0.2f);
+}
+
 // The same for a directional light, which has no position and fits its
 // projection around the scene instead.
 TEST_F(PhShadowRender, DirectionalLightCastsAShadow) {
