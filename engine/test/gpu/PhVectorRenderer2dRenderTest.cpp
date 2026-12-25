@@ -415,6 +415,36 @@ TEST_F(PhVectorRenderer2dRender, AnEvenOddClipLeavesItsHoleOut) {
   EXPECT_EQ(picture.at(32, 32), kNothing);
 }
 
+// Its last line leads back to where it began, or two of its points are one: the
+// triangles that are nothing then may not take the others with them.
+TEST_F(PhVectorRenderer2dRender, ARectangleClosedOnItselfIsWhole) {
+  using Step = Path::Step;
+  const std::array<PhVector2f, 4> corners{
+      PhVector2f(20.25f, 56.0f), PhVector2f(20.25f, 8.5f),
+      PhVector2f(42.75f, 8.5f), PhVector2f(42.75f, 56.0f)};
+  const double area = 22.5 * 47.5;
+  for (size_t first = 0; first < 4; ++first)
+    for (size_t twice = 0; twice < 5; ++twice) { // 4: the one it began at
+      Path path;
+      const auto add = [&](size_t i) {
+        path.steps.push_back(path.steps.empty() ? Step::Move : Step::Line);
+        path.points.push_back(corners[(first + i) % 4]);
+      };
+      for (size_t i = 0; i < 4; ++i) {
+        add(i);
+        if (i == twice)
+          add(i);
+      }
+      if (twice == 4)
+        add(0);
+      path.steps.push_back(Step::Close);
+      Canvas canvas(kSize, kSize);
+      canvas.fill(path, kPlain, kWhite);
+      EXPECT_NEAR(render(canvas).covered(), area, 40.0)
+          << "from corner " << first << ", " << twice << " twice";
+    }
+}
+
 // As one: where they overlap is no less see-through.
 TEST_F(PhVectorRenderer2dRender, ALayerFadesItsShapesAsOne) {
   Canvas canvas(kSize, kSize);

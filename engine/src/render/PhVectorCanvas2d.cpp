@@ -129,8 +129,14 @@ Canvas::Triangles fan(const Canvas::Path &path, const Canvas::Transform &m,
     const auto &p = line.points;
     for (const PhVector2f &each : p)
       bounds.add(each);
-    for (size_t i = 1; i + 1 < p.size() && corners.size() < kMostCorners; ++i)
-      corners.insert(corners.end(), {p[0], p[i], p[i + 1]});
+    for (size_t i = 1; i + 1 < p.size() && corners.size() < kMostCorners; ++i) {
+      // ⚠️ Not those without an area, as the last one of a line that ends where
+      // it began: Mesa's llvmpipe draws nothing at all of a rectangle that has
+      // one with it (an "I" of most fonts).
+      const PhVector2f to = p[i] - p[0], on = p[i + 1] - p[0];
+      if (to.x() * on.y() != to.y() * on.x())
+        corners.insert(corners.end(), {p[0], p[i], p[i + 1]});
+    }
   });
   return {first, static_cast<uint32_t>(corners.size()) - first};
 }
