@@ -636,6 +636,9 @@ struct PhParticleSystem::Impl {
     u.cruising[0] = std::max(s.cruiseSpeed, 0.0f);
     // Not at once: what pushes them is to be seen.
     u.cruising[1] = 2.0f;
+    u.cruising[2] = std::max(s.returnStrength, 0.0f);
+    u.cruising[3] =
+        2.0f * std::max(s.returnDamping, 0.0f) * std::sqrt(u.cruising[2]);
     pending.push_back(u);
   }
 

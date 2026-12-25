@@ -269,6 +269,24 @@ PH_REGISTRATION {
       .meta(PhMeta::Unit, "m/s²")
       .meta(PhMeta::Description,
             "An acceleration towards the emitter; below 0 away from it.")
+      .property("returnStrength", read<&S::returnStrength>(),
+                write<&S::returnStrength>())
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Step, 1)
+      .meta(PhMeta::Unit, "/s²")
+      .meta(PhMeta::Description,
+            "How strongly each is drawn back to where on the shape or the "
+            "emitter's Source it was born, as that moves and bends: with a "
+            "long Lifetime, forces scatter the shape and it comes together "
+            "again. 10 takes about two seconds, 100 less than one. 0 is not "
+            "at all.")
+      .property("returnDamping", read<&S::returnDamping>(),
+                write<&S::returnDamping>())
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Step, 0.1)
+      .meta(PhMeta::Description,
+            "How each comes to rest there: 1 without swinging past, less "
+            "swings, 0 for good.")
       .property("collision", read<&S::collision>(), write<&S::collision>())
       .meta(PhMeta::Description,
             "What comes of running into the scene's colliders, in 3D: Bounce "

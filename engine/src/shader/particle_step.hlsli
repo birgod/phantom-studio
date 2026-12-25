@@ -136,6 +136,8 @@ cbuffer Params : register(b0, space2)
     // fast they take after one another's velocity, a second.
     float4 flocking;
     // x: the speed they keep up, 0 for none; y: how fast they come to it, a
+    // second; z: how strongly they are drawn to where they were born, an
+    // acceleration for each metre, 0 for not; w: how fast that comes to rest, a
     // second.
     float4 cruising;
 #ifdef PH_STEP_PARAMETERS
@@ -272,6 +274,31 @@ bool originOf(inout Random random, out Origin origin)
 #endif
 }
 #endif
+
+// Where one was born, were it now: what it drew at random follows from its
+// number, so nothing of it is kept, and it is on the source as that is bent and
+// where it has gone. At the step's start and at its end; false where there is
+// no such place any more.
+bool homeOf(uint number, out float3 homeFrom, out float3 homeTo)
+{
+    Random random = randomOf(number, born.w, 0);
+    homeFrom = 0;
+    homeTo = 0;
+    if (source.y != 0)
+        return false;
+#ifdef PH_PARTICLES_FROM_SOURCE
+    Origin origin;
+    if (!originOf(random, origin))
+        return false;
+    homeFrom = mul(sourceFrom, float4(origin.position, 1.0)).xyz;
+    homeTo = mul(sourceTo, float4(origin.position, 1.0)).xyz;
+#else
+    const Birth birth = birthOf(random);
+    homeFrom = mul(emitterFrom, float4(birth.position, 1.0)).xyz;
+    homeTo = mul(emitterTo, float4(birth.position, 1.0)).xyz;
+#endif
+    return true;
+}
 
 #include "particle_forces.hlsli"
 #include "particle_flock.hlsli"
@@ -503,8 +530,17 @@ void main(uint3 id : SV_DispatchThreadID)
         if (speed > 1e-6)
             velocity *= lerp(cruising.x, speed, exp(-cruising.y * dt)) / speed;
     }
-    velocity += force * dt;
     const float2 factors = factorsAt(age / life);
+    float3 homeFrom, homeTo;
+    if (cruising.z > 0.0 && homeOf(number, homeFrom, homeTo)) {
+        // A spring, at rest where it goes along with its home. No stiffer than
+        // steps of this length can follow.
+        const float3 pace = (homeTo - homeFrom) / timing.z;
+        const float most = 1.0 / (max(abs(factors.y), 1.0) * timing.z * timing.z);
+        velocity = pace + (velocity - pace) * exp(-cruising.w * dt);
+        force += min(cruising.z, most) * (lerp(homeFrom, homeTo, when) - position);
+    }
+    velocity += force * dt;
     age += dt;
     if (met.x == 0) {
         position += velocity * factors.y * dt;

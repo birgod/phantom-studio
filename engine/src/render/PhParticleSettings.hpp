@@ -56,6 +56,11 @@ struct PhParticleSettings {
   // Accelerations round the emitter's +Y, and towards it.
   float vortex = 0.0f;
   float attraction = 0.0f;
+  // Back to where on the shape or the source each was born, wherever that is
+  // now: an acceleration for each metre away, and how it comes to rest there,
+  // 1 without swinging past and 0 never.
+  float returnStrength = 0.0f;
+  float returnDamping = 1.0f;
 
   PhParticleCollision collision = PhParticleCollision::None;
   // Of the speed into a surface, how much they come back with.
