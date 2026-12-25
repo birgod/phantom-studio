@@ -403,7 +403,8 @@ TEST_F(PhShaderGraphResourceTest, ParticlesAreReadWithTheirGraphAndItsValues) {
   built(*graph);
 }
 
-// Two shaders of one text, and it is known as a solid when it is opened again.
+// Three shaders of one text -- as it is seen, for its depth and for how far it
+// is -- and it is known as a solid when it is opened again.
 TEST_F(PhShaderGraphResourceTest, ASolidIsCompiledAsItIsSeenAndForItsDepth) {
   for (int time = 0; time < 2; ++time) {
     PhSolidGraphResource graph;
@@ -413,7 +414,7 @@ TEST_F(PhShaderGraphResourceTest, ASolidIsCompiledAsItIsSeenAndForItsDepth) {
     const auto program = graph.program();
     ASSERT_TRUE(program);
     EXPECT_EQ(program->shading, PhShaderGraphProgram::Shading::Solid);
-    EXPECT_EQ(compiler->compiled, 2);
+    EXPECT_EQ(compiler->compiled, 3);
   }
 }
 
