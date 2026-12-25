@@ -7,6 +7,7 @@
 #include "PhUsdGeometry.hpp"
 #include "PhUsdMaterials.hpp"
 #include "PhUsdOptics.hpp"
+#include "PhUsdPhysics.hpp"
 #include "PhUsdScatter.hpp"
 #include "PhUsdSkeletons.hpp"
 #include "PhUsdVariants.hpp"
@@ -16,6 +17,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -70,6 +72,11 @@ public:
     for (const UsdPrim &prim : _stage->GetPseudoRoot().GetFilteredChildren(
              UsdTraverseInstanceProxies()))
       visit(prim, -1);
+    phUsdReadPhysics({_stage, _filepath, _time, _frame,
+                      [this](const UsdPrim &prim) { return nodeOf(prim); },
+                      [this](const UsdPrim &prim) { return meshOf(prim); }},
+                     _out, _unread);
+    _looks.resize(_out.nodes.size(), false);
     for (Ph3dDecodePrimitive &primitive : _out.primitives)
       for (Ph3dDecodeVertex &vertex : primitive.mesh.vertices) {
         vertex.position = _frame.place(GfVec3f(
@@ -230,11 +237,10 @@ private:
   // Has the node draw its primitives wherever a copy stands.
   void spread(const UsdPrim &prim, int node, const GfMatrix4d &at,
               Copied &copied) {
-    // The colour of each is that of what has none.
+    // The colour of each is that of what has none, or asks for it.
     const std::vector<int> primitives = _out.nodes[node].primitives;
     const bool plain = std::ranges::all_of(primitives, [&](int primitive) {
-      const int material = _out.primitives[primitive].material;
-      return _out.materials[material].key.starts_with("default/");
+      return _takesColor.contains(_out.primitives[primitive].material);
     });
     const UsdGeomPrimvar own =
         UsdGeomPrimvarsAPI(prim).FindPrimvarWithInheritance(
@@ -351,6 +357,7 @@ private:
     _out.nodes.push_back(std::move(node));
     _looks.resize(_out.nodes.size(), false);
     _looks[index] = optics;
+    _nodes[prim.GetPath()] = index;
 
     // What is under it is what it puts about, and is not there itself.
     if (prim.IsA<UsdGeomPointInstancer>()) {
@@ -371,9 +378,65 @@ private:
     for (const UsdPrim &child :
          prim.GetFilteredChildren(UsdTraverseInstanceProxies()))
       kept |= visit(child, index);
-    if (!kept)
+    if (!kept) {
       _out.nodes.pop_back();
+      _nodes.erase(prim.GetPath());
+    }
     return kept;
+  }
+
+  // The node a prim is; of one that is not drawn, one made for it, which is
+  // where it is.
+  int nodeOf(const UsdPrim &prim) {
+    if (!prim || prim.IsPseudoRoot())
+      return -1;
+    if (const auto found = _nodes.find(prim.GetPath()); found != _nodes.end())
+      return found->second;
+    Ph3dDecodeNode node;
+    node.name = prim.GetName().GetString();
+    node.parent = nodeOf(prim.GetParent());
+    _looks.resize(_out.nodes.size(), false);
+    if (const UsdGeomXformable xformable(prim); xformable)
+      place(xformable, node, false);
+    const int index = static_cast<int>(_out.nodes.size());
+    _out.nodes.push_back(std::move(node));
+    _looks.resize(_out.nodes.size(), false);
+    _nodes[prim.GetPath()] = index;
+    return index;
+  }
+
+  // The primitive that has all the prim's faces: the one that is drawn, or one
+  // that nothing draws.
+  int meshOf(const UsdPrim &prim) {
+    if (const auto node = _nodes.find(prim.GetPath()); node != _nodes.end())
+      if (const std::vector<int> &drawn = _out.nodes[node->second].primitives;
+          drawn.size() == 1 && _out.nodes[node->second].copies < 0 &&
+          UsdShadeMaterialBindingAPI(prim).GetMaterialBindSubsets().empty())
+        return drawn[0];
+    const auto [at, fresh] = _whole.emplace(
+        prim.IsInstanceProxy() ? prim.GetPrimInPrototype().GetPath()
+                               : prim.GetPath(),
+        -1);
+    if (!fresh)
+      return at->second;
+    if (!PhUsdGeometry::reads(prim))
+      return -1;
+    PhUsdGeometry geometry(prim, _time);
+    if (std::string error; !geometry.read(error)) {
+      if (!error.empty())
+        PH_LOG_WARN("PhUsdReader: '{}' in '{}' has no faces to collide: {}",
+                    prim.GetPath().GetString(), _filepath, error);
+      return -1;
+    }
+    Ph3dDecodePrimitive whole;
+    whole.mesh = geometry.part({});
+    if (whole.mesh.vertices.empty())
+      return -1;
+    whole.mesh.name = prim.GetName().GetString() + " collision";
+    whole.key = phUsdKey(prim.GetPath()) + ".collision";
+    at->second = static_cast<int>(_out.primitives.size());
+    _out.primitives.push_back(std::move(whole));
+    return at->second;
   }
 
   // A node's own transform out of its prim's.
@@ -643,6 +706,9 @@ private:
     UsdGeomGprim(prim).GetDoubleSidedAttr().Get(&doubleSided, _time);
     if (material) {
       primitive.material = surface.material;
+      // A shader's name for it has no namespace.
+      if (surface.colorSet == "displayColor")
+        _takesColor.insert(surface.material);
       // The mesh says it in USD, the material in the engine.
       _out.materials[surface.material].doubleSided |= doubleSided;
     } else {
@@ -653,6 +719,7 @@ private:
       for (const Ph3dDecodeVertex &vertex : primitive.mesh.vertices)
         own.transparent |= vertex.color.a < 1.0f;
       primitive.material = static_cast<int>(_out.materials.size());
+      _takesColor.insert(primitive.material);
       _out.materials.push_back(std::move(own));
     }
     index = static_cast<int>(_out.primitives.size());
@@ -667,7 +734,10 @@ private:
   PhUsdMaterials _materials;
   PhUsdFrame _frame;
   PhUsdSkeletons _skeletons;
-  std::vector<bool> _looks; // of each node: it is a camera or a light
+  std::set<int> _takesColor; // the materials whose colour is displayColor
+  std::map<SdfPath, int> _nodes;
+  std::map<SdfPath, int> _whole; // the primitives nothing draws
+  std::vector<bool> _looks;      // of each node: it is a camera or a light
 
   struct Placed {
     int node = -1;

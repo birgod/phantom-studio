@@ -1,7 +1,7 @@
 # PhantomUSD
 
-Reads Universal Scene Description files (`.usd`, `.usda`, `.usdc`, `.usdz`) as 3D models, through
-OpenUSD.
+Reads Universal Scene Description files (`.usd`, `.usda`, `.usdc`, `.usdz`) as 3D models, and writes
+3D scenes as such files, through OpenUSD.
 
 ## Importing
 
@@ -33,6 +33,7 @@ is already in the project's folder: it finds the others from there.
   point, rectangle or disk light that falls as bright from afar, with their colour temperature and
   whether they cast shadows. One with a cone is a spot light, which has no size.
 - `default` and `render` purposes, of what is visible.
+- Rigid bodies, colliders and joints (UsdPhysics); see below.
 
 What is there and not read is named in the log. Not yet: curves and points, and `.mtlx` files, which
 USD needs MaterialX itself for. A material here has no transmission, subsurface scattering, sheen or
@@ -53,6 +54,48 @@ A model is read again when another variant is chosen, and its parts stay the one
 already in a scene show the new shapes, colours and textures of the parts they have. They keep the
 nodes they were built with, so a variant that adds or takes away parts, or gives them other
 materials, shows in a model placed afterwards.
+
+## Physics
+
+A model placed in a scene has the bodies, colliders and joints its file says, as components on its
+nodes. A collider without a body stands still, and so does what a joint to nothing holds on to. They
+move once the scene has a Physics World; a file with a `PhysicsScene` brings one, with its gravity,
+which goes for the model alone.
+
+- Mass, where it lies and how it resists being turned: from what the file says of them, or from
+  densities and volumes.
+- Colliders that are a `Cube`, `Sphere`, `Capsule`, `Cylinder`, `Plane` or `Cone`, or a mesh: as it
+  is, as its hull, or as the hull of its bounds. One that is not drawn collides all the same. A
+  convex decomposition is one hull on what moves.
+- Dynamic friction and restitution, collision groups (up to 14) and filtered pairs. The engine
+  multiplies the friction of two that touch.
+- Revolute, prismatic, spherical and fixed joints, and those that limits make one of them or several
+  at once, with their limits and force drives, which become actuators. What a joint holds together
+  does not collide, unless the file says so of one that holds on to what stands still. Limits and
+  targets are counted from where the bodies stand in the file.
+
+Not read: distance joints, the cone of a spherical one, forces that break a joint, drives that say an
+acceleration, merged groups, what a `PointInstancer` puts about, and what other programs add of their
+own (PhysX's schemas).
+
+## Exporting
+
+Export... in the menu of a 3D scene or a node in the Outliner writes it with what is under it: a
+`.usdz` has its pictures in it, and the others have them in a folder beside the file, named after it.
+It is written as it stands, in metres and Y up:
+
+- the nodes, but those that are off
+- meshes as they are drawn, a mesh of several nodes once
+- materials, as `UsdPreviewSurface`, with their pictures
+- Mesh Copies, as a `PointInstancer`
+- cameras and lights
+- bodies, colliders, joints and the servos on them; a body under another, as a robot's links are,
+  stands in the world, since no stage has one move with the other
+
+Skeletons, blend shapes and animations are not written: a bent mesh is written bent. Of a material,
+what `UsdPreviewSurface` has no place for is lost, such as the weight and colour of its highlight,
+and a light's range. Text, particles, triggers, collision layers and the rest have no place in the
+file either; what was left out is told when it is written.
 
 ## Changing the file
 

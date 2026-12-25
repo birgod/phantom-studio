@@ -4,10 +4,9 @@
 #include "core/PhLog.hpp"
 #include "os/PhFile.hpp"
 #include "os/PhFilePath.hpp"
+#include "PhUsdPackage.hpp"
 
 #include <algorithm>
-#include <atomic>
-#include <chrono>
 #include <filesystem>
 #include <set>
 #include <string>
@@ -19,7 +18,6 @@
 #include <pxr/usd/sdf/assetPath.h>
 #include <pxr/usd/sdf/layer.h>
 #include <pxr/usd/sdf/layerUtils.h>
-#include <pxr/usd/sdf/zipFile.h>
 #include <pxr/usd/usdUtils/localizeAsset.h>
 #include <pxr/usd/usdUtils/userProcessingFunc.h>
 
@@ -38,14 +36,6 @@ bool isPacked(const PhImportContext &context) {
   std::error_code error;
   return !fs::equivalent(source.parent_path(),
                          PhFilePath::resolve(context.targetDir), error);
-}
-
-// A folder nobody else has, for the package on its way.
-fs::path freshFolder() {
-  static std::atomic<int> count{0};
-  const auto now = std::chrono::steady_clock::now().time_since_epoch().count();
-  return fs::temp_directory_path() / ("ph-usd-import-" + std::to_string(now) +
-                                      "-" + std::to_string(++count));
 }
 
 // The import of the package that the source becomes.
@@ -88,33 +78,6 @@ bool gather(const std::string &source, const fs::path &folder) {
   return done;
 }
 
-std::string genericUtf8(const fs::path &path) {
-  std::string text = PhFilePath::toUtf8(path);
-  std::ranges::replace(text, '\\', '/');
-  return text;
-}
-
-// Makes a .usdz of a folder. The stage to open goes first in one.
-bool pack(const fs::path &folder, const fs::path &root,
-          const std::string &package) {
-  std::vector<fs::path> others;
-  std::error_code error;
-  for (auto it = fs::recursive_directory_iterator(folder, error);
-       !error && it != fs::recursive_directory_iterator(); it.increment(error))
-    if (it->is_regular_file() && it->path() != folder / root)
-      others.push_back(it->path().lexically_relative(folder));
-  if (error)
-    return false;
-  std::ranges::sort(others);
-  auto writer = pxr::SdfZipFileWriter::CreateNew(package);
-  const auto add = [&](const fs::path &file) {
-    return !writer.AddFile(PhFilePath::toUtf8(folder / file), genericUtf8(file))
-                .empty();
-  };
-  return writer && add(root) && std::ranges::all_of(others, add) &&
-         writer.Save();
-}
-
 } // namespace
 
 bool PhUsdAssetImporter::canImport(const PhImportProbe &probe) const {
@@ -127,7 +90,7 @@ std::vector<std::string>
 PhUsdAssetImporter::wouldReplace(const PhImportContext &context) const {
   const PhFileAssetImporter files;
   return files.wouldReplace(
-      isPacked(context) ? packedContext(context, freshFolder()) : context);
+      isPacked(context) ? packedContext(context, phUsdFreshFolder()) : context);
 }
 
 PhImportResult PhUsdAssetImporter::import(const PhImportContext &context) {
@@ -138,14 +101,15 @@ PhImportResult PhUsdAssetImporter::import(const PhImportContext &context) {
   const std::string source = PhFilePath::resolveString(context.sourcePath);
   if (!PhFile::isFile(source))
     return PhImportResult::failure();
-  const fs::path folder = freshFolder();
+  const fs::path folder = phUsdFreshFolder();
   std::error_code error;
   fs::create_directories(folder, error);
   const PhImportContext packed = packedContext(context, folder);
   PhImportResult result;
   const fs::path parts = folder / "parts";
   if (!error && gather(source, parts) &&
-      pack(parts, PhFilePath::fromUtf8(source).filename(), packed.sourcePath))
+      phUsdPack(parts, PhFilePath::fromUtf8(source).filename(),
+                packed.sourcePath))
     result = files.import(packed);
   else
     PH_LOG_ERROR("PhUsdAssetImporter: cannot pack '{}' with what it names",

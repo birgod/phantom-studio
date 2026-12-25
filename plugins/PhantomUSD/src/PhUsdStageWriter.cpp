@@ -1,0 +1,665 @@
+#include "PhUsdStageWriter.hpp"
+
+#include "core/PhMesh3d.hpp"
+#include "reflection/PhTypeInfo.hpp"
+#include "resource/3d/PhMaterial3dResource.hpp"
+#include "resource/3d/PhMesh3dResource.hpp"
+#include "resource/3d/PhSurfaceMaterial3dResource.hpp"
+#include "scene/3d/PhNode3d.hpp"
+#include "scene/3d/components/PhAnimationComponent3d.hpp"
+#include "scene/3d/components/PhCameraComponent3d.hpp"
+#include "scene/3d/components/PhLightComponent3d.hpp"
+#include "scene/3d/components/PhMeshComponent3d.hpp"
+#include "scene/3d/components/PhMeshCopiesComponent3d.hpp"
+#include "scene/3d/components/PhMeshModifierComponents3d.hpp"
+#include "scene/3d/components/PhMeshRendererComponent3d.hpp"
+#include "scene/3d/components/PhMorphTargetsComponent3d.hpp"
+#include "scene/3d/components/PhSkinComponent3d.hpp"
+#include "scene/3d/components/physics/PhActuatorComponent3d.hpp"
+#include "scene/3d/components/physics/PhColliderComponent3d.hpp"
+#include "scene/3d/components/physics/PhJointComponent3d.hpp"
+#include "scene/3d/components/physics/PhPhysicsWorldComponent3d.hpp"
+#include "scene/3d/components/physics/PhRigidBodyComponent3d.hpp"
+#include "PhUsdMaterialWriter.hpp"
+#include "PhUsdNames.hpp"
+#include "PhUsdPhysicsWriter.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <numbers>
+#include <span>
+#include <tuple>
+#include <vector>
+
+#include <pxr/base/gf/camera.h>
+#include <pxr/usd/kind/registry.h>
+#include <pxr/usd/usd/modelAPI.h>
+#include <pxr/usd/usdGeom/camera.h>
+#include <pxr/usd/usdGeom/metrics.h>
+#include <pxr/usd/usdGeom/pointInstancer.h>
+#include <pxr/usd/usdGeom/primvarsAPI.h>
+#include <pxr/usd/usdGeom/subset.h>
+#include <pxr/usd/usdGeom/xform.h>
+#include <pxr/usd/usdLux/diskLight.h>
+#include <pxr/usd/usdLux/distantLight.h>
+#include <pxr/usd/usdLux/rectLight.h>
+#include <pxr/usd/usdLux/shadowAPI.h>
+#include <pxr/usd/usdLux/shapingAPI.h>
+#include <pxr/usd/usdLux/sphereLight.h>
+#include <pxr/usd/usdShade/materialBindingAPI.h>
+
+using namespace pxr;
+
+namespace {
+
+GfVec3f vec(const Eigen::Vector3f &v) { return GfVec3f(v.x(), v.y(), v.z()); }
+
+void place(const UsdGeomXformable &prim, const PhUsdPose &pose) {
+  if (!pose.position.isZero())
+    prim.AddTranslateOp().Set(
+        GfVec3d(pose.position.x(), pose.position.y(), pose.position.z()));
+  const PhQuaternionf &q = pose.rotation;
+  if (std::abs(q.w()) < 1.0f - 1.0e-7f)
+    prim.AddOrientOp().Set(GfQuatf(q.w(), q.x(), q.y(), q.z()));
+  if (pose.scale.x() != 1.0f || pose.scale.y() != 1.0f ||
+      pose.scale.z() != 1.0f)
+    prim.AddScaleOp().Set(
+        GfVec3f(pose.scale.x(), pose.scale.y(), pose.scale.z()));
+}
+
+// A run of triangles that one material is on.
+struct Part {
+  uint32_t slot = 0;
+  std::vector<int> faces; // of the mesh as it is written
+};
+
+// The corners of the triangles that are drawn, facing out in a right-handed
+// frame, and which part each triangle is of.
+std::vector<int> cornersOf(const PhMesh3d &mesh, std::vector<Part> &parts) {
+  std::vector<uint32_t> indices(mesh.indexCount());
+  if (!indices.empty())
+    std::memcpy(indices.data(), mesh.indexData().data(),
+                indices.size() * sizeof(uint32_t));
+  else
+    for (uint32_t i = 0; i < mesh.vertexCount(); ++i)
+      indices.push_back(i);
+  std::vector<PhMesh3d::PhSubMesh3d> runs = mesh.subMeshes();
+  if (runs.empty())
+    runs.push_back({0, static_cast<uint32_t>(indices.size()), 0, 0});
+
+  std::vector<int> corners;
+  for (const PhMesh3d::PhSubMesh3d &run : runs) {
+    auto part = std::ranges::find(parts, run.materialSlotIndex, &Part::slot);
+    if (part == parts.end())
+      part = parts.insert(parts.end(), Part{run.materialSlotIndex, {}});
+    const size_t end = std::min<size_t>(indices.size(), size_t(run.firstIndex) +
+                                                            run.indexCount);
+    for (size_t i = run.firstIndex; i + 2 < end; i += 3) {
+      part->faces.push_back(static_cast<int>(corners.size() / 3));
+      for (const size_t corner : {i, i + 2, i + 1})
+        corners.push_back(static_cast<int>(indices[corner]) + run.vertexOffset);
+    }
+  }
+  return corners;
+}
+
+void writePoints(const PhMesh3d &mesh, const std::vector<int> &corners,
+                 const UsdGeomMesh &to) {
+  const auto vertices = mesh.vertices();
+  VtVec3fArray points(vertices.size());
+  for (size_t i = 0; i < vertices.size(); ++i)
+    points[i] = vec(phUsdOutOf(vertices[i].position));
+  VtVec3fArray extent;
+  UsdGeomPointBased::ComputeExtent(points, &extent);
+  to.CreatePointsAttr().Set(points);
+  to.CreateExtentAttr().Set(extent);
+  to.CreateFaceVertexCountsAttr().Set(VtIntArray(corners.size() / 3, 3));
+  to.CreateFaceVertexIndicesAttr().Set(
+      VtIntArray(corners.begin(), corners.end()));
+  to.CreateSubdivisionSchemeAttr().Set(UsdGeomTokens->none);
+}
+
+class StageWriter {
+public:
+  StageWriter(const PhUsdStageWriting &options,
+              std::map<std::string, int> &leftOut)
+      : _stage(UsdStage::CreateInMemory()),
+        _root(SdfPath::AbsoluteRootPath().AppendChild(
+            TfToken(phUsdNameOf(options.name)))),
+        _leftOut(leftOut),
+        _materials(_stage, _root.AppendChild(TfToken("Materials")),
+                   options.pictures, options.from, leftOut),
+        _physics(_stage, _root, leftOut) {}
+
+  UsdStageRefPtr write(const PhNode3d &root) {
+    UsdGeomSetStageUpAxis(_stage, UsdGeomTokens->y);
+    UsdGeomSetStageMetersPerUnit(_stage, 1.0);
+    const auto top = UsdGeomXform::Define(_stage, _root);
+    UsdModelAPI(top.GetPrim()).SetKind(KindTokens->component);
+    _stage->SetDefaultPrim(top.GetPrim());
+    // Names of their own come first.
+    _stage->DefinePrim(_root.AppendChild(TfToken("Materials")),
+                       TfToken("Scope"));
+
+    count(root);
+    if (root.parent()) {
+      const PhTransformf at(root.worldMatrix());
+      visit(root, _root, &at);
+    } else {
+      addContents(root, _root);
+      for (const PhNode3d *child : root.children())
+        visit(*child, _root, nullptr, PhUsdPhysicsWriter::isBody(root));
+    }
+    _physics.finish();
+    return _stage;
+  }
+
+private:
+  static bool isWritten(const PhNode3d &node) {
+    return node.isActive() && !node.hasFlag(PhNodeFlag::EditorOnly);
+  }
+  static bool isOn(const PhComponent *component) {
+    return component && component->isEnabled() &&
+           !component->hasFlag(PhComponentFlag::EditorOnly);
+  }
+
+  // A disk of two sizes, which a stage has only as a scale.
+  static bool isEllipse(const PhLightComponent3d *light) {
+    return isOn(light) &&
+           light->lightType() == PhLightComponent3d::LightType::Disk &&
+           light->areaWidth() > 0.0f &&
+           light->areaWidth() != light->areaHeight();
+  }
+
+  // The mesh a node draws, as it stands.
+  static std::shared_ptr<PhMesh3d> meshOf(const PhNode3d &node) {
+    const auto *mesh = node.getComponent<PhMeshComponent3d>();
+    if (!isOn(mesh) || !isOn(node.getComponent<PhMeshRendererComponent3d>()))
+      return nullptr;
+    PhMesh3dResource *drawn = mesh->drawnMesh();
+    auto shown = drawn ? drawn->mesh() : nullptr;
+    return shown && shown->isValid() &&
+                   shown->topology() == PhMesh3d::Topology::Triangles
+               ? shown
+               : nullptr;
+  }
+
+  // How many nodes draw each mesh: what several do is written once.
+  void count(const PhNode3d &node) {
+    if (!isWritten(node))
+      return;
+    if (const auto mesh = meshOf(node))
+      ++_uses[mesh];
+    for (const PhNode3d *child : node.children())
+      count(*child);
+  }
+
+  // `carried`: a body is above it.
+  void visit(const PhNode3d &node, const SdfPath &parent,
+             const PhTransformf *at = nullptr, bool carried = false) {
+    if (!isWritten(node))
+      return;
+    const SdfPath path = phUsdFreePath(_stage, parent, node.name());
+    // One thing alone is its node's prim; else it is under it, for what is
+    // drawn has nothing under it in a stage.
+    const bool alone =
+        contentsOf(node) == 1 && !PhUsdPhysicsWriter::collides(node) &&
+        !isEllipse(node.getComponent<PhLightComponent3d>()) &&
+        std::ranges::none_of(node.children(), [](const PhNode3d *child) {
+          return isWritten(*child);
+        });
+    if (alone)
+      addContents(node, path, true);
+    else
+      UsdGeomXform::Define(_stage, path);
+    const UsdPrim prim = _stage->GetPrimAtPath(path);
+    const bool isBody = PhUsdPhysicsWriter::isBody(node);
+    if (carried && isBody) {
+      // A stage has no body move with another: it stands in the world.
+      const UsdGeomXformable own(prim);
+      phUsdPlace(own, phUsdOutOf(node.worldMatrix().toEigen()));
+      own.SetResetXformStack(true);
+    } else {
+      phUsdPlace(UsdGeomXformable(prim), at ? *at : node.transform());
+    }
+    if (path.GetName() != node.name())
+      prim.SetDisplayName(node.name());
+    if (!alone)
+      addContents(node, path);
+    else
+      _physics.add(node, path);
+    for (const PhNode3d *child : node.children())
+      visit(*child, path, nullptr, carried || isBody);
+  }
+
+  static int contentsOf(const PhNode3d &node) {
+    return (meshOf(node) ? 1 : 0) +
+           (isOn(node.getComponent<PhMeshCopiesComponent3d>()) ? 1 : 0) +
+           (isOn(node.getComponent<PhCameraComponent3d>()) ? 1 : 0) +
+           (isOn(node.getComponent<PhLightComponent3d>()) ? 1 : 0);
+  }
+
+  // What a node shows, at `path` itself or under it.
+  void addContents(const PhNode3d &node, const SdfPath &path,
+                   bool itself = false) {
+    const auto pathOf = [&](const char *name) {
+      return itself ? path : phUsdFreePath(_stage, path, name);
+    };
+    if (const auto mesh = meshOf(node)) {
+      const auto materials =
+          node.getComponent<PhMeshRendererComponent3d>()->materials();
+      addMesh(mesh, materials, pathOf("Mesh"));
+    }
+    if (const auto *copies = node.getComponent<PhMeshCopiesComponent3d>();
+        isOn(copies))
+      addCopies(node, *copies, pathOf("Copies"));
+    if (const auto *camera = node.getComponent<PhCameraComponent3d>();
+        isOn(camera))
+      addCamera(*camera, pathOf("Camera"));
+    if (const auto *light = node.getComponent<PhLightComponent3d>();
+        isOn(light))
+      addLight(*light, pathOf("Light"));
+    for (const auto *component : node.getComponents<PhComponent3d>())
+      if (isOn(component))
+        note(node, *component);
+    if (!itself)
+      _physics.add(node, path);
+  }
+
+  void note(const PhNode3d &node, const PhComponent3d &component) {
+    const auto is = [&]<typename... Kinds>() {
+      return (... || (dynamic_cast<const Kinds *>(&component) != nullptr));
+    };
+    if (is.template operator()<
+            PhMeshRendererComponent3d, PhMeshCopiesComponent3d,
+            PhCameraComponent3d, PhLightComponent3d, PhMeshModifierComponent3d,
+            PhRigidBodyComponent3d, PhColliderComponent3d, PhJointComponent3d,
+            PhActuatorComponent3d, PhPhysicsWorldComponent3d>())
+      return;
+    if (dynamic_cast<const PhMeshComponent3d *>(&component)) {
+      if (!meshOf(node) && isOn(node.getComponent<PhMeshRendererComponent3d>()))
+        ++_leftOut["mesh of lines, or of nothing"];
+      return;
+    }
+    // Its mesh is there as it stands.
+    if (is.template
+        operator()<PhSkinComponent3d, PhMorphTargetsComponent3d>()) {
+      ++_leftOut
+          ["skeleton or blend shapes, whose mesh is written as it stands"];
+      return;
+    }
+    if (is.template operator()<PhAnimationComponent3d>()) {
+      ++_leftOut["animation"];
+      return;
+    }
+    const PhTypeInfo *type = component.typeInfo();
+    ++_leftOut[type ? type->name() : std::string("component")];
+  }
+
+  void addMesh(const std::shared_ptr<PhMesh3d> &mesh,
+               const std::vector<std::shared_ptr<PhMaterial3dResource>> &with,
+               const SdfPath &path, bool colorIsGiven = false) {
+    std::vector<Part> parts;
+    const std::vector<int> corners = cornersOf(*mesh, parts);
+    const auto materialOf = [&](const Part &part) {
+      return part.slot < with.size() ? with[part.slot] : nullptr;
+    };
+    const auto isWhite = [](const PhColor &color) {
+      return color.r == 1.0f && color.g == 1.0f && color.b == 1.0f;
+    };
+    const auto vertices = mesh->vertices();
+    const bool colored = std::ranges::any_of(
+        vertices, [&](const auto &vertex) { return !isWhite(vertex.color); });
+
+    // The colours of the vertices, with those of the materials in them.
+    std::vector<GfVec3f> tints;
+    for (const Part &part : parts) {
+      const PhColor tint = PhUsdMaterialWriter::tintOf(materialOf(part).get());
+      tints.emplace_back(tint.r, tint.g, tint.b);
+    }
+
+    UsdGeomMesh to;
+    const Written key{mesh, colored ? tints : std::vector<GfVec3f>()};
+    const auto shared = std::ranges::find(_written, key, &Shared::of);
+    if (shared != _written.end()) {
+      to = UsdGeomMesh::Define(_stage, path);
+      to.GetPrim().GetReferences().AddInternalReference(shared->path);
+    } else {
+      SdfPath at = path;
+      if (_uses[mesh] > 1) {
+        // Drawn nowhere itself: what is under a class is only there to be
+        // referred to.
+        if (_library.IsEmpty()) {
+          _library = phUsdFreePath(_stage, SdfPath::AbsoluteRootPath(),
+                                   "SharedMeshes");
+          _stage->CreateClassPrim(_library);
+        }
+        at = phUsdFreePath(_stage, _library, path.GetName());
+        _written.push_back({key, at});
+      }
+      to = UsdGeomMesh::Define(_stage, at);
+      writePoints(*mesh, corners, to);
+      writeLooks(*mesh, corners, parts, key.tints, to);
+      if (at != path) {
+        to = UsdGeomMesh::Define(_stage, path);
+        to.GetPrim().GetReferences().AddInternalReference(at);
+      }
+    }
+
+    bool doubleSided = false;
+    for (const Part &part : parts) {
+      const auto material = materialOf(part);
+      if (const auto *surface =
+              dynamic_cast<const PhSurfaceMaterial3dResource *>(material.get()))
+        doubleSided |= surface->doubleSided();
+      const bool pictured = PhUsdMaterialWriter::hasColorMap(material.get());
+      if (colored && pictured)
+        ++_leftOut["colours of vertices under a picture"];
+      const UsdShadeMaterial made =
+          _materials.write(material, (colored || colorIsGiven) && !pictured);
+      if (!made)
+        continue;
+      const UsdPrim on =
+          parts.size() == 1
+              ? to.GetPrim()
+              : _stage->OverridePrim(path.AppendChild(partName(part)));
+      UsdShadeMaterialBindingAPI::Apply(on).Bind(made);
+    }
+    if (doubleSided)
+      to.CreateDoubleSidedAttr().Set(true);
+  }
+
+  static TfToken partName(const Part &part) {
+    return TfToken("Part_" + std::to_string(part.slot));
+  }
+
+  void writeLooks(const PhMesh3d &mesh, const std::vector<int> &corners,
+                  const std::vector<Part> &parts,
+                  const std::vector<GfVec3f> &tints, UsdGeomMesh &to) {
+    const auto vertices = mesh.vertices();
+    VtVec3fArray normals(vertices.size());
+    VtVec2fArray places(vertices.size());
+    bool placed = false;
+    for (size_t i = 0; i < vertices.size(); ++i) {
+      normals[i] = vec(phUsdOutOf(vertices[i].normal));
+      const PhVector2f &uv = vertices[i].texCoord;
+      places[i] = GfVec2f(uv.x(), 1.0f - uv.y());
+      placed |= uv.x() != 0.0f || uv.y() != 0.0f;
+    }
+    to.CreateNormalsAttr().Set(normals);
+    to.SetNormalsInterpolation(UsdGeomTokens->vertex);
+    const UsdGeomPrimvarsAPI primvars(to);
+    if (placed)
+      primvars
+          .CreatePrimvar(TfToken("st"), SdfValueTypeNames->TexCoord2fArray,
+                         UsdGeomTokens->vertex)
+          .Set(places);
+    if (!tints.empty()) {
+      VtVec3fArray colors(vertices.size(), GfVec3f(1.0f));
+      for (size_t p = 0; p < parts.size(); ++p)
+        for (const int face : parts[p].faces)
+          for (int corner = 0; corner < 3; ++corner) {
+            const size_t vertex = corners[face * 3 + corner];
+            if (vertex >= vertices.size())
+              continue;
+            const PhColor &color = vertices[vertex].color;
+            colors[vertex] =
+                GfCompMult(GfVec3f(color.r, color.g, color.b), tints[p]);
+          }
+      to.CreateDisplayColorPrimvar(UsdGeomTokens->vertex).Set(colors);
+    }
+    if (parts.size() < 2)
+      return;
+    for (const Part &part : parts)
+      UsdGeomSubset::CreateGeomSubset(
+          to, partName(part), UsdGeomTokens->face,
+          VtIntArray(part.faces.begin(), part.faces.end()),
+          UsdShadeTokens->materialBind, UsdGeomTokens->partition);
+  }
+
+  void addCopies(const PhNode3d &node, const PhMeshCopiesComponent3d &from,
+                 const SdfPath &path) {
+    const auto source = from.copiedMesh();
+    const auto mesh = source ? source->mesh() : nullptr;
+    const PhMeshCopiesComponent3d::Places &places = from.places();
+    const auto to = UsdGeomPointInstancer::Define(_stage, path);
+    if (!places.areKnown || !mesh || !mesh->isValid()) {
+      ++_leftOut["copies whose places only the GPU knows"];
+      return;
+    }
+    const Eigen::Matrix4f home = node.worldMatrix().toEigen().inverse();
+    VtVec3fArray positions;
+    VtQuathArray turns;
+    VtVec3fArray scales;
+    VtVec3fArray colors;
+    bool colored = false;
+    for (const PhMeshCopy &copy : places.copies) {
+      Eigen::Matrix4f at = Eigen::Matrix4f::Identity();
+      at.topRows<3>() =
+          Eigen::Map<const Eigen::Matrix<float, 3, 4, Eigen::RowMajor>>(
+              copy.rows);
+      if (at.topLeftCorner<3, 3>().isZero(0.0f))
+        continue; // one that is not shown
+      PhUsdPose pose;
+      if (!phUsdPose(phUsdOutOf(Eigen::Matrix4f(home * at)).cast<double>(),
+                     pose))
+        ++_leftOut["shear of a copy"];
+      positions.push_back(
+          GfVec3f(pose.position.x(), pose.position.y(), pose.position.z()));
+      const PhQuaternionf &q = pose.rotation;
+      turns.push_back(
+          GfQuath(GfHalf(q.w()), GfHalf(q.x()), GfHalf(q.y()), GfHalf(q.z())));
+      scales.push_back(GfVec3f(pose.scale.x(), pose.scale.y(), pose.scale.z()));
+      colors.push_back(GfVec3f(copy.color[0], copy.color[1], copy.color[2]));
+      colored |= colors.back() != GfVec3f(1.0f);
+    }
+    const auto slots = from.materials();
+    std::vector<std::shared_ptr<PhMaterial3dResource>> materials(slots.begin(),
+                                                                 slots.end());
+    // A slot without one is drawn with the first.
+    std::vector<Part> parts;
+    cornersOf(*mesh, parts);
+    if (!materials.empty())
+      for (const Part &part : parts) {
+        if (part.slot >= materials.size())
+          materials.resize(part.slot + 1);
+        if (!materials[part.slot])
+          materials[part.slot] = materials[0];
+      }
+    if (colored)
+      colored = tintCopies(*mesh, parts, materials, colors);
+    const SdfPath prototype = phUsdFreePath(_stage, path, "Prototype");
+    addMesh(mesh, materials, prototype, colored);
+    to.CreatePrototypesRel().SetTargets({prototype});
+    to.CreateProtoIndicesAttr().Set(VtIntArray(positions.size(), 0));
+    to.CreatePositionsAttr().Set(positions);
+    to.CreateOrientationsAttr().Set(turns);
+    to.CreateScalesAttr().Set(scales);
+    if (colored)
+      UsdGeomPrimvarsAPI(to)
+          .CreatePrimvar(UsdGeomTokens->primvarsDisplayColor,
+                         SdfValueTypeNames->Color3fArray, UsdGeomTokens->vertex)
+          .Set(colors);
+  }
+
+  // Puts the colour of the material in that of each copy, which is all of the
+  // colour there. False when a stage has no place for the copies' colours.
+  bool tintCopies(
+      const PhMesh3d &mesh, const std::vector<Part> &parts,
+      const std::vector<std::shared_ptr<PhMaterial3dResource>> &materials,
+      VtVec3fArray &colors) {
+    const auto leave = [&](const char *what) {
+      ++_leftOut[what];
+      return false;
+    };
+    if (std::ranges::any_of(mesh.vertices(), [](const auto &vertex) {
+          const PhColor &color = vertex.color;
+          return color.r != 1.0f || color.g != 1.0f || color.b != 1.0f;
+        }))
+      return leave("colours of copies whose vertices have their own");
+    std::vector<GfVec3f> tints;
+    for (const Part &part : parts) {
+      const auto material =
+          part.slot < materials.size() ? materials[part.slot] : nullptr;
+      if (PhUsdMaterialWriter::hasColorMap(material.get()))
+        return leave("colours of copies under a picture");
+      const PhColor tint = PhUsdMaterialWriter::tintOf(material.get());
+      tints.emplace_back(tint.r, tint.g, tint.b);
+    }
+    if (tints.empty())
+      return false;
+    if (std::ranges::any_of(
+            tints, [&](const GfVec3f &tint) { return tint != tints[0]; }))
+      return leave("colours of copies in more than one material");
+    for (GfVec3f &color : colors)
+      color = GfCompMult(color, tints[0]);
+    return true;
+  }
+
+  void addCamera(const PhCameraComponent3d &from, const SdfPath &path) {
+    const auto to = UsdGeomCamera::Define(_stage, path);
+    GfCamera camera;
+    const float aspect = std::max(from.aspectRatio(), 1.0e-3f);
+    if (from.projectionType() ==
+        PhCameraComponent3d::ProjectionType::Orthographic) {
+      camera.SetProjection(GfCamera::Orthographic);
+      // Its apertures are in tenths of the stage's unit.
+      const PhMatrix4f projection = from.projectionMatrix();
+      camera.SetHorizontalAperture(20.0f / std::abs(projection(0, 0)));
+      camera.SetVerticalAperture(20.0f / std::abs(projection(1, 1)));
+    } else {
+      // As much as a full frame of film sees, as wide.
+      constexpr float kWidth = 36.0f;
+      const float height = kWidth / aspect;
+      const float half =
+          0.5f * from.fieldOfView() * std::numbers::pi_v<float> / 180.0f;
+      camera.SetHorizontalAperture(kWidth);
+      camera.SetVerticalAperture(height);
+      camera.SetFocalLength(0.5f * height / std::tan(half));
+      const PhVector2f shift = from.lensShift();
+      camera.SetHorizontalApertureOffset(0.5f * shift.x() * kWidth);
+      camera.SetVerticalApertureOffset(0.5f * shift.y() * height);
+    }
+    camera.SetClippingRange(GfRange1f(from.nearPlane(), from.farPlane()));
+    to.CreateProjectionAttr().Set(camera.GetProjection() ==
+                                          GfCamera::Orthographic
+                                      ? UsdGeomTokens->orthographic
+                                      : UsdGeomTokens->perspective);
+    to.CreateHorizontalApertureAttr().Set(camera.GetHorizontalAperture());
+    to.CreateVerticalApertureAttr().Set(camera.GetVerticalAperture());
+    to.CreateHorizontalApertureOffsetAttr().Set(
+        camera.GetHorizontalApertureOffset());
+    to.CreateVerticalApertureOffsetAttr().Set(
+        camera.GetVerticalApertureOffset());
+    to.CreateFocalLengthAttr().Set(camera.GetFocalLength());
+    to.CreateClippingRangeAttr().Set(
+        GfVec2f(camera.GetClippingRange().GetMin(),
+                camera.GetClippingRange().GetMax()));
+  }
+
+  void addLight(const PhLightComponent3d &from, const SdfPath &path) {
+    using Type = PhLightComponent3d::LightType;
+    UsdLuxLightAPI light;
+    float intensity = from.intensity();
+    if (from.lightType() == Type::Directional) {
+      const auto distant = UsdLuxDistantLight::Define(_stage, path);
+      distant.CreateAngleAttr().Set(0.53f); // the sun's
+      light = UsdLuxLightAPI(distant);
+    } else if (from.lightType() == Type::Rectangle) {
+      const auto rect = UsdLuxRectLight::Define(_stage, path);
+      rect.CreateWidthAttr().Set(from.areaWidth());
+      rect.CreateHeightAttr().Set(from.areaHeight());
+      light = UsdLuxLightAPI(rect);
+    } else if (from.lightType() == Type::Disk) {
+      const auto disk = UsdLuxDiskLight::Define(_stage, path);
+      disk.CreateRadiusAttr().Set(0.5f * from.areaWidth());
+      // On a prim of its own, see visit.
+      if (isEllipse(&from))
+        disk.AddScaleOp().Set(
+            GfVec3f(1.0f, from.areaHeight() / from.areaWidth(), 1.0f));
+      light = UsdLuxLightAPI(disk);
+    } else {
+      const auto sphere = UsdLuxSphereLight::Define(_stage, path);
+      sphere.CreateRadiusAttr().Set(0.05f);
+      sphere.CreateTreatAsPointAttr().Set(true);
+      light = UsdLuxLightAPI(sphere);
+      // What a ball sends out is over four times what is seen of it.
+      intensity *= 4.0f;
+      if (from.lightType() == Type::Spot) {
+        const auto shaping = UsdLuxShapingAPI::Apply(sphere.GetPrim());
+        const float cone = from.spotAngle();
+        shaping.CreateShapingConeAngleAttr().Set(cone);
+        shaping.CreateShapingConeSoftnessAttr().Set(
+            cone > 0.0f
+                ? std::clamp(1.0f - from.innerSpotAngle() / cone, 0.0f, 1.0f)
+                : 0.0f);
+      }
+    }
+    const bool isFlat =
+        from.lightType() == Type::Rectangle || from.lightType() == Type::Disk;
+    if (isFlat && from.twoSided())
+      ++_leftOut["back of a light that shines from both sides"];
+    // The same however large it is.
+    light.CreateNormalizeAttr().Set(true);
+    light.CreateIntensityAttr().Set(intensity);
+    const PhColor color = from.color();
+    light.CreateColorAttr().Set(GfVec3f(color.r, color.g, color.b));
+    UsdLuxShadowAPI::Apply(light.GetPrim())
+        .CreateShadowEnableAttr()
+        .Set(from.castShadows());
+  }
+
+  struct Written {
+    std::shared_ptr<PhMesh3d> mesh;
+    std::vector<GfVec3f> tints;
+    bool operator==(const Written &) const = default;
+  };
+  struct Shared {
+    Written of;
+    SdfPath path;
+  };
+
+  UsdStageRefPtr _stage;
+  SdfPath _root;
+  std::map<std::string, int> &_leftOut;
+  PhUsdMaterialWriter _materials;
+  PhUsdPhysicsWriter _physics;
+  std::map<std::shared_ptr<PhMesh3d>, int> _uses;
+  std::vector<Shared> _written;
+  SdfPath _library;
+};
+
+} // namespace
+
+void phUsdPlace(const UsdGeomXformable &prim, const PhTransformf &at) {
+  PhUsdPose pose;
+  pose.position = PhVector3f(phUsdOutOf(at.position()));
+  pose.rotation = PhQuaternionf(phUsdOutOf(at.rotation()));
+  pose.scale = at.scale();
+  place(prim, pose);
+}
+
+void phUsdPlace(const UsdGeomXformable &prim, const Eigen::Matrix4f &at) {
+  PhUsdPose pose;
+  if (phUsdPose(at.cast<double>(), pose)) {
+    place(prim, pose);
+    return;
+  }
+  GfMatrix4d matrix;
+  for (int row = 0; row < 4; ++row)
+    for (int column = 0; column < 4; ++column)
+      matrix[row][column] = at(column, row);
+  prim.AddTransformOp().Set(matrix);
+}
+
+void phUsdWriteFaces(const PhMesh3d &mesh, const UsdGeomMesh &to) {
+  std::vector<Part> parts;
+  writePoints(mesh, cornersOf(mesh, parts), to);
+}
+
+UsdStageRefPtr phUsdWriteStage(const PhNode3d &root,
+                               const PhUsdStageWriting &options,
+                               std::map<std::string, int> &leftOut) {
+  return StageWriter(options, leftOut).write(root);
+}
