@@ -21,7 +21,10 @@ PH_API PhVectorPath trimmed(const PhVectorPath &path, float from, float to,
 
 // Its corners as parts of a circle of that radius, as far as there is room. A
 // curve has corners where it turns at once, and not along its way.
-PH_API PhVectorPath rounded(const PhVectorPath &path, float radius);
+// `alongSides`: the radius is how far of each side is gone, and not that of the
+// circle, as Lottie and After Effects have it. The same for a right angle.
+PH_API PhVectorPath rounded(const PhVectorPath &path, float radius,
+                            bool alongSides = false);
 
 // What is inside of its outlines and `by` further out, or in where that is less
 // than 0: lines instead of curves, off by the tolerance at most. Those that are

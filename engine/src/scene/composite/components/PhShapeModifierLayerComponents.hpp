@@ -63,11 +63,15 @@ class PH_API PhShapeRoundLayerComponent : public PhShapeModifierLayerComponent {
 public:
   float radius() const { return _radius; }
   void setRadius(float pixels) { change(_radius, pixels, "radius"); }
+  // It is how much of each side goes, and not that of a circle.
+  bool alongSides() const { return _alongSides; }
+  void setAlongSides(bool along) { change(_alongSides, along, "alongSides"); }
 
   void modify(Content &content) override;
 
 private:
   float _radius = 10.0f;
+  bool _alongSides = false;
 };
 
 // A larger or a smaller one, as far out or in everywhere.

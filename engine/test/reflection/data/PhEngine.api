@@ -7426,6 +7426,7 @@ type SceneComposite.ShapeRepeaterLayerComponent : ShapeModifierLayerComponent
   property under: bool
 type SceneComposite.ShapeRoundLayerComponent : ShapeModifierLayerComponent
   constructor()
+  property alongSides: bool
   property radius: float [px]
 type SceneComposite.ShapeTrimLayerComponent : ShapeModifierLayerComponent
   constructor()

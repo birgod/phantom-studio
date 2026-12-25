@@ -364,7 +364,8 @@ PhVectorPath PhPathEdits::trimmed(const PhVectorPath &path, float from,
   return made;
 }
 
-PhVectorPath PhPathEdits::rounded(const PhVectorPath &path, float radius) {
+PhVectorPath PhPathEdits::rounded(const PhVectorPath &path, float radius,
+                                  bool alongSides) {
   if (!(radius > 0.0f) || !std::isfinite(radius))
     return path;
   PhVectorPath made;
@@ -395,9 +396,12 @@ PhVectorPath PhPathEdits::rounded(const PhVectorPath &path, float radius) {
       const float half = std::tan(turn * 0.5f);
       if (!(half > 0.0f) || half > 1e4f) // back again
         continue;
-      corners[i].cut = std::min({radius * half, room(i), room(next)});
+      corners[i].cut =
+          std::min({alongSides ? radius : radius * half, room(i), room(next)});
       corners[i].reach =
-          corners[i].cut * 4.0f / 3.0f * std::tan(turn * 0.25f) / half;
+          corners[i].cut * (alongSides
+                                ? 0.5522847f
+                                : 4.0f / 3.0f * std::tan(turn * 0.25f) / half);
     }
     Way result;
     result.closed = way.closed;

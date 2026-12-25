@@ -35,7 +35,7 @@ void PhShapeTrimLayerComponent::modify(Content &content) {
 }
 
 void PhShapeRoundLayerComponent::modify(Content &content) {
-  content.path = PhPathEdits::rounded(content.path, _radius);
+  content.path = PhPathEdits::rounded(content.path, _radius, _alongSides);
 }
 
 void PhShapeOffsetLayerComponent::setMiterLimit(float limit) {
@@ -242,7 +242,11 @@ PH_REGISTRATION {
       .meta(PhMeta::Unit, "px")
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Description,
-            "In pixels of the layer, as far as there is room for it.");
+            "In pixels of the layer, as far as there is room for it.")
+      .property("alongSides", &Round::alongSides, &Round::setAlongSides)
+      .meta(PhMeta::Description,
+            "The radius is how much of each side goes, as After Effects has "
+            "it, and not that of a circle. The same for a right angle.");
 
   using Offset = PhShapeOffsetLayerComponent;
   PhType<Offset> offset("ShapeOffsetLayerComponent");

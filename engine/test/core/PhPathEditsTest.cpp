@@ -147,6 +147,24 @@ TEST(PhPathEditsTest, ACornerIsPartOfACircle) {
   EXPECT_NEAR(areaOf(most), 6000.0f - (4.0f - kPi) * 900.0f, 1.0f);
 }
 
+// The radius is how much of each side goes: more than that of a circle where a
+// corner is sharp, and the same for a right angle.
+TEST(PhPathEditsTest, ACornerIsAsLongAsItSaysAlongItsSides) {
+  const PhVectorPath rect = PhVectorPath::rect(0, 0, 100, 60);
+  EXPECT_NEAR(areaOf(rounded(rect, 20.0f, true)), areaOf(rounded(rect, 20.0f)),
+              0.5f);
+  PhVectorPath sharp;
+  sharp.moveTo({0.0f, 0.0f});
+  sharp.lineTo({100.0f, 0.0f});
+  sharp.lineTo({50.0f, 86.60254f});
+  sharp.close();
+  const auto begins = [](const PhVectorPath &path) {
+    return path.points.front().x();
+  };
+  EXPECT_NEAR(begins(rounded(sharp, 10.0f, true)), 10.0f, 1e-2f);
+  EXPECT_NEAR(begins(rounded(sharp, 10.0f)), 17.32f, 1e-2f);
+}
+
 TEST(PhPathEditsTest, WhatHasNoCornersStaysAsItIs) {
   const PhVectorPath whole = circle(50.0f);
   const PhVectorPath round = rounded(whole, 10.0f);
