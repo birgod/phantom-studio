@@ -32,7 +32,11 @@ PH_API const std::vector<PhFontFaceInfo> &listFonts();
 // Distinct family names, sorted.
 PH_API std::vector<std::string> listFamilies();
 
-// Resolve a family (and optional style) to a font file path, or empty if none.
+// The face of a family (and optional style), or the one fontconfig has in its
+// place; none only without any font.
+PH_API std::optional<PhFontFaceInfo> faceFor(const std::string &family,
+                                             const std::string &style = {});
+// The path of its file, or empty if none.
 PH_API std::string resolve(const std::string &family,
                            const std::string &style = {});
 

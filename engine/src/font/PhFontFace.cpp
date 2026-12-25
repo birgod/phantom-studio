@@ -204,7 +204,7 @@ bool PhFontFace::isReady() const { return _impl->ready; }
 
 const PhFontMetrics &PhFontFace::metrics() const { return _impl->metrics; }
 
-bool PhFontFace::open(const std::string &file) {
+bool PhFontFace::open(const std::string &file, int index) {
   close();
   if (file.empty())
     return false;
@@ -220,7 +220,7 @@ bool PhFontFace::open(const std::string &file) {
   {
     std::lock_guard<std::mutex> lk(lib.mutex());
     if (FT_New_Memory_Face(lib.handle(), _impl->fileData.data(),
-                           static_cast<FT_Long>(_impl->fileData.size()), 0,
+                           static_cast<FT_Long>(_impl->fileData.size()), index,
                            &_impl->face) != 0) {
       _impl->face = nullptr;
       _impl->fileData.clear();

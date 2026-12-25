@@ -23,6 +23,7 @@ public:
 
 protected:
   std::string faceFile() const override;
+  int faceIndex() const override;
 
 private:
   std::string _family;

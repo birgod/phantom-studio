@@ -1,4 +1,6 @@
+#include <font/PhFontFace.hpp>
 #include <font/PhFontSystem.hpp>
+#include <resource/font/PhSystemFontResource.hpp>
 
 #include <string>
 
@@ -65,4 +67,30 @@ TEST(PhFontSystemTest, ALetterIsFoundInAFontThatHasIt) {
   if (!regular || !bold)
     GTEST_SKIP() << "no font with Japanese on this computer";
   EXPECT_GE(bold->weight, regular->weight);
+}
+
+TEST(PhFontSystemTest, AFontIsTheOneMeantOfThoseInItsFile) {
+  bool any = false;
+  for (const PhFontFaceInfo &font : PhFontSystem::listFonts()) {
+    const auto chosen = PhFontSystem::faceFor(font.family, font.style);
+    ASSERT_TRUE(chosen);
+    EXPECT_EQ(PhFontSystem::resolve(font.family, font.style), chosen->file);
+    // Those of a collection; the numbers past it are of variable fonts.
+    if (any || chosen->index <= 0 || chosen->index > 0xffff)
+      continue;
+    PhFontFace first, own;
+    if (!first.open(chosen->file) || !own.open(chosen->file, chosen->index) ||
+        first.glyphMetrics(U'W').advance == own.glyphMetrics(U'W').advance)
+      continue;
+    any = true;
+    PhSystemFontResource resource;
+    resource.setFamily(font.family);
+    resource.setStyle(font.style);
+    resource.load();
+    EXPECT_FLOAT_EQ(resource.face()->glyphMetrics(U'W').advance,
+                    own.glyphMetrics(U'W').advance)
+        << font.family;
+  }
+  if (!any)
+    GTEST_SKIP() << "no file with several fonts on this computer";
 }

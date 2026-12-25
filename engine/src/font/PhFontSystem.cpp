@@ -208,7 +208,8 @@ std::vector<std::string> listFamilies() {
   return out;
 }
 
-std::string resolve(const std::string &family, const std::string &style) {
+std::optional<PhFontFaceInfo> faceFor(const std::string &family,
+                                      const std::string &style) {
   // Exact (family, style) wins; otherwise prefer the Regular/Book face of the
   // family, else any face of it.
   const PhFontFaceInfo *best = nullptr;
@@ -216,17 +217,17 @@ std::string resolve(const std::string &family, const std::string &style) {
     if (f.family != family)
       continue;
     if (!style.empty() && f.style == style)
-      return f.file;
+      return f;
     bool fReg = f.style == "Regular" || f.style == "Book";
     bool bReg = best && (best->style == "Regular" || best->style == "Book");
     if (!best || (fReg && !bReg))
       best = &f;
   }
   if (best)
-    return best->file;
+    return *best;
 
   // Fall back to fontconfig matching (honors aliases like "sans-serif").
-  std::string result;
+  std::optional<PhFontFaceInfo> result;
   FcPattern *pat = FcPatternCreate();
   FcPatternAddString(pat, FC_FAMILY,
                      reinterpret_cast<const FcChar8 *>(family.c_str()));
@@ -237,13 +238,16 @@ std::string resolve(const std::string &family, const std::string &style) {
   FcDefaultSubstitute(pat);
   FcResult res;
   if (FcPattern *match = FcFontMatch(nullptr, pat, &res)) {
-    if (const char *file = fcString(match, FC_FILE, 0))
-      if (isFontFile(file))
-        result = file;
+    result = faceOf(match);
     FcPatternDestroy(match);
   }
   FcPatternDestroy(pat);
   return result;
+}
+
+std::string resolve(const std::string &family, const std::string &style) {
+  const auto face = faceFor(family, style);
+  return face ? face->file : std::string();
 }
 
 int weightOf(std::string_view style) {

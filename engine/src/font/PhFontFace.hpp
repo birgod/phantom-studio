@@ -58,7 +58,8 @@ public:
   PhFontFace &operator=(const PhFontFace &) = delete;
 
   // Opens the face in a file (engine-virtual or absolute); false if it cannot.
-  bool open(const std::string &file);
+  // Of a file with several, the one of that number (PhFontFaceInfo::index).
+  bool open(const std::string &file, int index = 0);
   void close();
   bool isReady() const;
 

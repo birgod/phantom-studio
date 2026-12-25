@@ -27,6 +27,8 @@ protected:
 
   // Path (engine-virtual or absolute) of the face to load; empty = no face.
   virtual std::string faceFile() const = 0;
+  // Which face of that file, where it has several.
+  virtual int faceIndex() const { return 0; }
   // Open the face faceFile() names now, in place of the current one; for
   // subclasses whose face selection changed (e.g. a system font's family).
   void reloadFace();

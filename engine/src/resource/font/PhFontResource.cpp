@@ -17,7 +17,7 @@ void PhFontResource::onUnload() {
 
 void PhFontResource::reloadFace() {
   auto face = std::make_shared<PhFontFace>();
-  face->open(faceFile());
+  face->open(faceFile(), faceIndex());
   _face.set(std::move(face));
   incrementVersion();
 }

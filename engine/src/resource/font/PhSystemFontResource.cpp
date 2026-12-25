@@ -48,6 +48,10 @@ std::string PhSystemFontResource::faceFile() const {
     return {};
   return PhFontSystem::resolve(_family, _style);
 }
+int PhSystemFontResource::faceIndex() const {
+  const auto face = PhFontSystem::faceFor(_family, _style);
+  return face ? face->index : 0;
+}
 
 PH_REGISTRATION {
   PhType<PhSystemFontResource>("SystemFontResource")
