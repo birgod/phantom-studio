@@ -59,6 +59,9 @@ PH_API PhProjectorLensBend phProjectorLensBend(const PhCameraIntrinsics &lens,
 // can read it across the resource boundary.
 struct PhLightRenderData {
   PhLightKind kind = PhLightKind::Directional;
+  // Of what is drawn, by the layers it is in. For whoever says what each thing
+  // is lit by: the shading knows nothing of it.
+  uint32_t affects = 0xffffffffu;
   // The way the light travels: the node's forward (+Z) axis, normalized.
   PhVector3f direction = PhVector3f(0.0f, 0.0f, 1.0f);
   PhVector3f position = PhVector3f(0.0f, 0.0f, 0.0f);

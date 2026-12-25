@@ -29,8 +29,9 @@ Hit nearestOn(const PhPictureRay3d &ray, PhNode3d *root) {
     if (!node || !node->isActiveInHierarchy() ||
         (node->flags() & static_cast<uint32_t>(PhNodeFlag::EditorOnly)) != 0)
       return;
+    const bool isShown = (node->shownLayers() & ray.layers) != 0;
     for (auto *component : node->allComponents()) {
-      if (!component || !component->isEnabled())
+      if (!isShown || !component || !component->isEnabled())
         continue;
       const PhTouch3d touch = component->touch(ray);
       if (touch.t >= 0.0f && touch.t <= best.touch.t)
@@ -41,6 +42,13 @@ Hit nearestOn(const PhPictureRay3d &ray, PhNode3d *root) {
   };
   walk(root);
   return best;
+}
+
+std::optional<PhPictureRay3d> shownTo(const PhCameraComponent3d &camera,
+                                      std::optional<PhPictureRay3d> ray) {
+  if (ray)
+    ray->layers = camera.cullingMask();
+  return ray;
 }
 
 template <typename Chain>
@@ -74,12 +82,13 @@ PhScenePointers3d::rayOf(const PhScenePointer &event) const {
     const auto *camera = _viewCamera.get();
     if (!camera || _viewSize.x() <= 0.0f || _viewSize.y() <= 0.0f)
       return std::nullopt;
-    return camera->viewToRay(
-        {event.pixel.x() / _viewSize.x(), event.pixel.y() / _viewSize.y()});
+    return shownTo(*camera,
+                   camera->viewToRay({event.pixel.x() / _viewSize.x(),
+                                      event.pixel.y() / _viewSize.y()}));
   }
   PhObject *source = _scene.findObjectById(event.cameraId);
   if (const auto *camera = dynamic_cast<PhCameraComponent3d *>(source))
-    return camera->pictureToRay(event.uv, event.aspect);
+    return shownTo(*camera, camera->pictureToRay(event.uv, event.aspect));
   // What a projector is sent is drawn from where it stands (renderCameraFeeds).
   if (const auto *projector = dynamic_cast<PhProjectorComponent3d *>(source)) {
     PhNode3d rig("ProjectorEye");

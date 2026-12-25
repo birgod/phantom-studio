@@ -6,6 +6,7 @@
 #include "gpu/PhGpuTexture.hpp"
 
 #include <algorithm>
+#include <map>
 
 struct PhLightMapBaker::Impl {
   PhShadowAtlas depth;
@@ -79,6 +80,7 @@ void PhLightMapBaker::bake(PhGpuCommandBuffer &commandBuffer,
   struct Request {
     PhMatrix4f viewProjection;
     uint32_t tile;
+    uint32_t layers;
   };
   struct Blit {
     PhGpuTexture *source;
@@ -109,7 +111,7 @@ void PhLightMapBaker::bake(PhGpuCommandBuffer &commandBuffer,
                                 placement.depthTile.y(),
                                 placement.depthTile.z());
       }
-      requests.push_back({source.depthViews[face], tile});
+      requests.push_back({source.depthViews[face], tile, source.layers});
     }
 
     if (!source.cookie || !cookiesReady)
@@ -152,9 +154,15 @@ void PhLightMapBaker::bake(PhGpuCommandBuffer &commandBuffer,
   // viewpoint's own matrix, and of nothing else: not the viewing camera, not
   // time. Hash all of them together with the atlas's shape -- growing it builds
   // a new texture and loses everything in it.
-  uint64_t signature = geometry.geometrySignature();
+  uint64_t signature = 0;
   PhHash::combine(signature, _impl->depth.tileCapacity());
+  // Mostly the same layers for all of them, and it walks the whole scene.
+  std::map<uint32_t, uint64_t> geometries;
   for (const auto &request : requests) {
+    const auto [seen, isNew] = geometries.try_emplace(request.layers);
+    if (isNew)
+      seen->second = geometry.geometrySignature(request.layers);
+    PhHash::combine(signature, seen->second);
     PhHash::combineFloats(signature, request.viewProjection.data(), 16);
     PhHash::combine(signature, request.tile);
   }
@@ -200,7 +208,7 @@ void PhLightMapBaker::bake(PhGpuCommandBuffer &commandBuffer,
     scissor.h = tileSize;
     commandBuffer.setScissor(scissor);
 
-    geometry.drawDepth(commandBuffer, request.viewProjection);
+    geometry.drawDepth(commandBuffer, request.viewProjection, request.layers);
     commandBuffer.endRenderPass();
   }
 

@@ -26,6 +26,9 @@ struct PhPictureRay3d {
   // The way the camera looks: what is as far as something else lies in a plane
   // across it.
   PhVector3f forward = PhVector3f::UnitZ();
+  // It goes through what the camera does not show
+  // (PhCameraComponent3d::cullingMask).
+  uint32_t layers = 0xffffffffu;
 };
 
 // A pointer on a 3D scene: a mouse or a finger on the picture of a camera,

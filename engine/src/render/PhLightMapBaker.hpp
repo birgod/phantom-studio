@@ -28,6 +28,8 @@ struct PhLightMapSource {
   // One matrix per depth map. Empty when the source casts no shadow and
   // occludes nothing; six when it looks in every direction.
   std::vector<PhMatrix4f> depthViews;
+  // The layers of what is in them, for the sink.
+  uint32_t layers = 0xffffffffu;
   // The image the source projects, or null when it projects none.
   PhGpuTexture *cookie = nullptr;
 };
@@ -56,15 +58,15 @@ class PH_API PhDepthDrawSink {
 public:
   virtual ~PhDepthDrawSink() = default;
 
-  // Draw everything that occludes, seen through `viewProjection`, into the pass
-  // the baker has already opened.
+  // Draw everything that occludes in one of `layers`, seen through
+  // `viewProjection`, into the pass the baker has already opened.
   virtual void drawDepth(PhGpuCommandBuffer &commandBuffer,
-                         const PhMatrix4f &viewProjection) = 0;
+                         const PhMatrix4f &viewProjection, uint32_t layers) = 0;
 
   // A hash of exactly what drawDepth would rasterize. The baker skips the whole
   // pass when this and the viewpoints are unchanged, so it has to mirror the
   // traversal rather than approximate it.
-  virtual uint64_t geometrySignature() const = 0;
+  virtual uint64_t geometrySignature(uint32_t layers) const = 0;
 };
 
 class PH_API PhLightMapBaker {

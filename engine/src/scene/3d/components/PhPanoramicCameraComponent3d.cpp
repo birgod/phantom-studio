@@ -29,6 +29,7 @@ struct PhPanoramicCameraComponent3d::Impl {
   int faceSize = 1024;
   float nearPlane = 0.1f;
   float farPlane = 1000.0f;
+  uint32_t cullingMask = 0xffffffffu;
   PhColor backgroundColor = PhColor(0.0f, 0.0f, 0.0f, 1.0f);
   PhRef<PhRenderTextureResource> target;
 };
@@ -150,6 +151,17 @@ bool PhPanoramicCameraComponent3d::pickRect(
       PhVector3f(world(0, 3), world(1, 3), world(2, 3)));
 }
 
+uint32_t PhPanoramicCameraComponent3d::cullingMask() const {
+  return _impl->cullingMask;
+}
+
+void PhPanoramicCameraComponent3d::setCullingMask(uint32_t layers) {
+  if (_impl->cullingMask == layers)
+    return;
+  _impl->cullingMask = layers;
+  notifyPropertyChanged("cullingMask");
+}
+
 PH_REGISTRATION {
   PhType<PhPanoramicCameraComponent3d>("PanoramicCameraComponent3d")
       .module("Scene3d")
@@ -161,6 +173,11 @@ PH_REGISTRATION {
                 &PhPanoramicCameraComponent3d::setLayout)
       .property("faceSize", &PhPanoramicCameraComponent3d::faceSize,
                 &PhPanoramicCameraComponent3d::setFaceSize)
+      .property("cullingMask", &PhPanoramicCameraComponent3d::cullingMask,
+                &PhPanoramicCameraComponent3d::setCullingMask)
+      .meta(PhMeta::Description,
+            "Which nodes it shows, by their Layer, a bit each, and the sky and "
+            "the fog too.")
       .property("nearPlane", &PhPanoramicCameraComponent3d::nearPlane,
                 &PhPanoramicCameraComponent3d::setNearPlane)
       .property("farPlane", &PhPanoramicCameraComponent3d::farPlane,

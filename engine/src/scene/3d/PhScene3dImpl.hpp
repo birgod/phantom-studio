@@ -83,6 +83,8 @@ struct PhScene3d::SceneView {
   bool withProjectors = true;
   // The Overlay pass's things too, in the scene's light.
   bool withOverlay = false;
+  // What is shown: the nodes in one of these layers.
+  uint32_t layers = 0xffffffffu;
   // Not shown, nor what is under it.
   const PhNode3d *without = nullptr;
   // Through a lens that is sharp at one distance only.
@@ -129,6 +131,9 @@ struct PhScene3d::Impl {
   // The environment resolved for this frame by prepareEnvironment(), valid
   // until the next call. Empty when the scene has none.
   PhEnvironmentRenderData frameEnvironment;
+  // Whose layers its sky is in, and those of the fog.
+  uint32_t frameSkyLayers = 1;
+  uint32_t frameFogLayers = 1;
   bool hasFrameEnvironment = false;
   // The step a live one was last convolved in.
   uint64_t environmentEpoch = 0;

@@ -55,6 +55,9 @@ public:
 
   void setTargetTexture(PhRef<PhRenderTextureResource> texture);
   PhRef<PhRenderTextureResource> targetTexture() const;
+  // Bits: as a camera's (PhCameraComponent3d::cullingMask).
+  uint32_t cullingMask() const;
+  void setCullingMask(uint32_t layers);
 
   void renderGizmo(const PhEditorDrawContext &context) override;
   float pick(const PhPickContext &context) const override;

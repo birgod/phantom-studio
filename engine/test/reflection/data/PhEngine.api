@@ -5870,6 +5870,7 @@ type Scene3d.CameraComponent3d : Component3d
   property aperture: float [readonly] [transient]
   property aspectRatio: float [readonly]
   property cullingEnabled: bool
+  property cullingMask: unsigned int
   property distortion: LensDistortion
   property distortionCoefficients: List<float>
   property drawDistortion: bool
@@ -6327,6 +6328,7 @@ type Scene3d.LightComponent3d : LightSource3d
   property spotAngle: float [deg]
   property twoSided: bool
 type Scene3d.LightSource3d : Component3d [abstract]
+  property affects: unsigned int
 type Scene3d.LookAtComponent3d : Component3d
   constructor()
   property axis: Vector3f
@@ -6567,6 +6569,7 @@ type Scene3d.Node3d : SceneNode [scriptable]
 type Scene3d.PanoramicCameraComponent3d : Component3d
   constructor()
   property backgroundColor: Color
+  property cullingMask: unsigned int
   property faceSize: int
   property farPlane: float
   property layout: EnvironmentLayout
@@ -6746,6 +6749,8 @@ type Scene3d.ProjectorComponent3d : LightSource3d
 type Scene3d.ReflectionProbeComponent3d : Component3d
   constructor()
   method capture() -> void
+  property affects: unsigned int
+  property cullingMask: unsigned int
   property faceSize: int [px]
   property fitsRoom: bool
   property hidesNode: bool

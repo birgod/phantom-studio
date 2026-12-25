@@ -354,7 +354,8 @@ private:
   void renderDepthNode(PhNode3d *node, const PhDepthRender3dContext &context);
   // Hash of everything renderDepthNode would rasterize in this mode. Mirrors
   // its traversal, so what the maps are cached against is what gets drawn.
-  uint64_t depthGeometrySignature(PhScene3dRenderMode mode) const;
+  uint64_t depthGeometrySignature(PhScene3dRenderMode mode,
+                                  uint32_t layers) const;
   bool renderPanoramicViewLocked(PhGpuCommandBuffer &commandBuffer,
                                  PhPanoramicCameraComponent3d &camera,
                                  PhGpuTexture &target);

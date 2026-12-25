@@ -45,6 +45,12 @@ public:
   // Whether the node it is on, and what is under it, stays out of the picture.
   bool hidesNode() const;
   void setHidesNode(bool hides);
+  // Bits: what it sees, as a camera's (PhCameraComponent3d::cullingMask).
+  uint32_t cullingMask() const;
+  void setCullingMask(uint32_t layers);
+  // Bits: the nodes in one of these layers reflect it, where its area has them.
+  uint32_t affects() const;
+  void setAffects(uint32_t layers);
 
   PhReflectionUpdate update() const;
   void setUpdate(PhReflectionUpdate update);

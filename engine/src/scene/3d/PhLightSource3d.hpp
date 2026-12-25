@@ -4,6 +4,8 @@
 #include "render/PhLighting3d.hpp"
 #include "scene/3d/PhComponent3d.hpp"
 
+#include <cstdint>
+
 class PhGpuTexture;
 
 // Anything that puts light into the scene.
@@ -45,4 +47,12 @@ public:
   // frame into the scene's cookie atlas, so a live source -- a video, a camera
   // feed -- shows its current frame.
   virtual PhGpuTexture *cookieTexture() const { return nullptr; }
+
+  // Bits: it reaches the nodes in one of these layers (PhNode3d::layer), and
+  // only they are in its way.
+  uint32_t affects() const { return _affects; }
+  void setAffects(uint32_t layers);
+
+private:
+  uint32_t _affects = 0xffffffffu;
 };

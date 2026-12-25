@@ -666,8 +666,9 @@ void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
 
   std::vector<const PhProjectorRenderData *> active;
   active.reserve(context.projectors->size());
+  const uint32_t layers = node() ? node()->shownLayers() : 1u;
   for (const auto &projector : *context.projectors)
-    if (projector.texture && projector.sampler)
+    if (projector.texture && projector.sampler && (projector.affects & layers))
       active.push_back(&projector);
 
   // The mesh as it was drawn above: where a slot's material moves its vertices

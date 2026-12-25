@@ -33,6 +33,8 @@ struct PhProjectorRenderData {
   PhVector3f position = PhVector3f(0.0f, 0.0f, 0.0f);
   PhColor color = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
   float intensity = 1.0f;
+  // PhLightSource3d::affects.
+  uint32_t affects = 0xffffffffu;
   float opacity = 1.0f;
   float angleFadeStart = 0.05f;
   float angleFadeEnd = 0.25f;
@@ -75,6 +77,8 @@ struct PhDepthRender3dContext {
   // For a view's own depth, not a light's: what casts no shadow is in it, what
   // is seen through is not.
   bool forView = false;
+  // Only what is in one of them (PhNode3d::shownLayers).
+  uint32_t layers = 0xffffffffu;
 };
 
 // Context for PhComponent3d::render3d. Bundles the command buffer and the
@@ -129,6 +133,8 @@ struct PhRender3dContext {
   PhRender3dRequests *requests = nullptr;
   // The moment drawn (PhScene::contentTime).
   double time = 0.0;
+  // Only what is in one of them is drawn (PhNode3d::shownLayers).
+  uint32_t layers = 0xffffffffu;
   // How far the opaque things behind are, in the Transparent pass, when
   // something in it reads that (readsSceneDepth); see PhSceneDepth.
   PhGpuTexture *sceneDepth = nullptr;

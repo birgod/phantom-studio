@@ -229,6 +229,7 @@ struct PhCameraComponent3d::Impl {
   // Culling
   bool cullingEnabled = true;
   bool takesPointer = true;
+  uint32_t cullingMask = 0xffffffffu;
   // Read by the scene's render thread while the editor may set it.
   std::atomic<AntiAliasing> antiAliasing{AntiAliasing::FXAA};
 
@@ -711,6 +712,15 @@ bool PhCameraComponent3d::pickRect(const PhRectPickContext &context) const {
 
 void PhCameraComponent3d::onUpdate(double deltaTime) { (void)deltaTime; }
 
+uint32_t PhCameraComponent3d::cullingMask() const { return _impl->cullingMask; }
+
+void PhCameraComponent3d::setCullingMask(uint32_t layers) {
+  if (_impl->cullingMask == layers)
+    return;
+  _impl->cullingMask = layers;
+  notifyPropertyChanged("cullingMask");
+}
+
 PH_REGISTRATION {
   PhType<PhCameraComponent3d>("CameraComponent3d")
       .module("Scene3d")
@@ -821,6 +831,13 @@ PH_REGISTRATION {
       .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
       .readOnlyProperty("aspectRatio", &PhCameraComponent3d::aspectRatio)
+      .property("cullingMask", &PhCameraComponent3d::cullingMask,
+                &PhCameraComponent3d::setCullingMask)
+      .meta(PhMeta::Description,
+            "Which nodes it shows, by their Layer, a bit each: things, smoke, "
+            "the sky and the fog. What it does not show still casts its "
+            "shadow. Two cameras in one place, each with a part, make layers "
+            "to lay over one another.")
       .property("cullingEnabled", &PhCameraComponent3d::isCullingEnabled,
                 &PhCameraComponent3d::setCullingEnabled)
       .beginEnum<PhCameraComponent3d::AntiAliasing>("CameraAntiAliasing")

@@ -202,6 +202,13 @@ void PhNode3d::setLayer(uint32_t layer) {
 
 uint32_t PhNode3d::layer() const { return _impl->layer; }
 
+uint32_t PhNode3d::shownLayers() const {
+  for (const PhNode3d *node = this; node; node = node->parent())
+    if (const uint32_t own = node->layer())
+      return own;
+  return 1;
+}
+
 PhMatrix4f PhNode3d::worldMatrix() const {
   return _impl->transform.worldMatrix();
 }
@@ -274,6 +281,11 @@ PH_REGISTRATION {
           "layer",
           [](const PhNode3d &n) { return static_cast<int32_t>(n.layer()); },
           [](PhNode3d &n, int32_t v) { n.setLayer(static_cast<uint32_t>(v)); })
+      .meta(PhMeta::Description,
+            "Which layers it is in, a bit each: 1, 2, 4, 8 and so on, or a sum "
+            "of them. A camera with none of them in its Culling Mask does not "
+            "show it, and a light with none of them in its Affects does not "
+            "reach it. 0 for those of the node it is under, or 1.")
       .readOnlyProperty("parent", &PhNode3d::parent)
       .readOnlyProperty("children", &PhNode3d::children)
       .readOnlyProperty("components", &PhNode3d::allComponents<>)

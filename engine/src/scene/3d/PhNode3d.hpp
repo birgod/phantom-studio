@@ -76,8 +76,13 @@ public:
   // The properties the transform lock covers.
   static bool isTransformProperty(std::string_view name);
 
+  // Bits: a camera shows it, and a light reaches it, whose mask has one of them
+  // (PhCameraComponent3d::cullingMask, PhLightSource3d::affects). 0 for those
+  // of the node it is under; the topmost has the first.
   void setLayer(uint32_t layer);
   uint32_t layer() const;
+  // Never 0.
+  uint32_t shownLayers() const;
 
   PhMatrix4f worldMatrix() const;
 

@@ -68,6 +68,11 @@ public:
   // Whether a pointer on a layer that shows this camera is one on the scene.
   // Without, it is one on what the layer lies over.
   bool takesPointer() const;
+  // Bits: it shows the nodes in one of these layers (PhNode3d::layer), and the
+  // sky and the fog of an Environment and a Fog there. What it does not show
+  // casts its shadow all the same.
+  uint32_t cullingMask() const;
+  void setCullingMask(uint32_t layers);
   void setTakesPointer(bool takes);
 
   void setFieldOfView(float fov);

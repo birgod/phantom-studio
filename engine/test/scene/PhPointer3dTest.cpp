@@ -224,6 +224,23 @@ TEST(PhPointer3d, TheNearestTakesItAndWhatItIsInHears) {
   EXPECT_EQ(behind->told, (Told{"enter", "move"}));
 }
 
+// What the camera does not show is not in the way of what it does.
+TEST(PhPointer3d, ItGoesThroughWhatTheCameraDoesNotShow) {
+  Stage stage;
+  auto *front = stage.box("Front", {0.0f, 0.0f, 0.0f});
+  front->setLayer(2);
+  auto *hidden = Stage::listen(front);
+  auto *behind = Stage::listen(stage.box("Behind", {0.0f, 0.0f, 3.0f}));
+  stage.camera->setCullingMask(1);
+  stage.play();
+  stage.moveTo({0.0f, 0.0f, 2.5f});
+  EXPECT_TRUE(hidden->told.empty());
+  EXPECT_EQ(behind->told, (Told{"enter", "move"}));
+  stage.camera->setCullingMask(3);
+  stage.moveTo({0.0f, 0.0f, -0.5f});
+  EXPECT_EQ(hidden->told, (Told{"enter", "move"}));
+}
+
 // Two fingers, each its own; one lifted lets go of its own.
 TEST(PhPointer3d, EachFingerHasItsOwn) {
   Stage stage;

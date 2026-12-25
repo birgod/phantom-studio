@@ -34,6 +34,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <map>
 #include <mutex>
 #include <optional>
 #include <unordered_set>
@@ -78,6 +79,7 @@ void collectProjectors(
     if (!projector->getRenderData(data))
       continue;
     data.occlusionTile = tile->second;
+    data.affects = projector->affects();
     out.push_back(data);
   }
 
@@ -100,6 +102,7 @@ void collectProjectors(
       continue;
     data.occlusionTile = tile->second;
     data.atlasTilesPerSide = atlasTilesPerSide;
+    data.affects = projector->affects();
     out.push_back(data);
   }
 
@@ -187,8 +190,10 @@ bool collectLighting(PhNode3d *root, PhScene3dRenderMode mode,
     if (out.lights.size() >= PhFrameLighting::MaxLights)
       break;
     PhLightRenderData data;
-    if (source->getLightData(data))
+    if (source->getLightData(data)) {
+      data.affects = source->affects();
       out.lights.push_back(data);
+    }
   }
 
   const bool lamp = hasLamp(sources);
@@ -418,11 +423,12 @@ void collectDrawn(PhNode3d *node, const PhRender3dContext &context,
   if (!editor && node->hasFlag(PhNodeFlag::EditorOnly))
     return;
 
-  for (auto *c : node->allComponents())
-    if (c && c->isEnabled() &&
-        (editor || !c->hasFlag(PhComponentFlag::EditorOnly)) &&
-        c->drawsInPass(context.pass))
-      out.push_back(c);
+  if (node->shownLayers() & context.layers)
+    for (auto *c : node->allComponents())
+      if (c && c->isEnabled() &&
+          (editor || !c->hasFlag(PhComponentFlag::EditorOnly)) &&
+          c->drawsInPass(context.pass))
+        out.push_back(c);
 
   for (size_t i = 0; i < node->childCount(); ++i)
     collectDrawn(node->getChild(i), context, without, out);
@@ -509,6 +515,29 @@ PhVector3f middleOf(const PhComponent3d &component) {
   return PhVector3f((box.min + box.max) * 0.5f);
 }
 
+// Of `probes`, a scene's, the one that `component`, in `layers`, reflects; null
+// for none.
+template <typename Probe>
+const Probe *probeFor(const std::vector<Probe> &probes,
+                      const PhComponent3d &component, uint32_t layers) {
+  if (probes.empty())
+    return nullptr;
+  for (const PhNode3d *on = component.node(); on; on = on->parent())
+    for (const Probe &each : probes)
+      if (each.probe->node() == on && (each.probe->affects() & layers))
+        return &each;
+  const PhVector3f middle = middleOf(component);
+  const Probe *nearest = nullptr;
+  float smallest = std::numeric_limits<float>::max();
+  for (const Probe &each : probes)
+    if ((each.probe->affects() & layers) && each.probe->volume() < smallest &&
+        each.probe->contains(middle)) {
+      smallest = each.probe->volume();
+      nearest = &each;
+    }
+  return nearest;
+}
+
 } // namespace
 
 PhAABB PhScene3d::computeWorldBounds() const {
@@ -525,17 +554,18 @@ public:
       : _scene(scene), _mode(mode) {}
 
   void drawDepth(PhGpuCommandBuffer &commandBuffer,
-                 const PhMatrix4f &viewProjection) override {
+                 const PhMatrix4f &viewProjection, uint32_t layers) override {
     const PhRender3dMode depthMode = _mode == PhScene3dRenderMode::Editor
                                          ? PhRender3dMode::Editor
                                          : PhRender3dMode::Runtime;
     PhDepthRender3dContext ctx{commandBuffer, viewProjection, depthMode,
                                _scene.contentTime()};
+    ctx.layers = layers;
     _scene.renderDepthNode(_scene.rootNode(), ctx);
   }
 
-  uint64_t geometrySignature() const override {
-    return _scene.depthGeometrySignature(_mode);
+  uint64_t geometrySignature(uint32_t layers) const override {
+    return _scene.depthGeometrySignature(_mode, layers);
   }
 
 private:
@@ -588,6 +618,7 @@ void PhScene3d::prepareLightMapsLocked(PhGpuCommandBuffer &commandBuffer,
   std::vector<PhLightMapSource> requests(sources.size());
   for (size_t i = 0; i < sources.size(); ++i) {
     PhLightSource3d *source = sources[i];
+    requests[i].layers = source->affects();
     if (source->wantsDepthMap()) {
       // A source that shines in every direction wants six maps, everything
       // else one. A view it declines to describe ends the run: the baker
@@ -685,8 +716,10 @@ void PhScene3d::prepareEnvironmentLocked(PhScene3dRenderMode mode) {
 
   _impl->frameFog.reset();
   if (const auto *fog = findFirst<PhFogComponent3d>(rootNode(), mode);
-      fog && fog->density() > 0.0f)
+      fog && fog->density() > 0.0f) {
     _impl->frameFog = fog->settings();
+    _impl->frameFogLayers = fog->node()->shownLayers();
+  }
 
   auto *environment = findFirst<PhEnvironmentComponent3d>(rootNode(), mode);
   if (!environment)
@@ -719,6 +752,7 @@ void PhScene3d::prepareEnvironmentLocked(PhScene3dRenderMode mode) {
   if (!environment->getRenderData(data))
     return;
   _impl->frameEnvironment = data;
+  _impl->frameSkyLayers = environment->node()->shownLayers();
   _impl->hasFrameEnvironment = true;
 }
 
@@ -778,6 +812,7 @@ void PhScene3d::lookAboutLocked(PhScene3dRenderMode mode) {
     // way for all six.
     view.cameraForward = PhVector3f(0.0f, 0.0f, 1.0f);
     view.without = probe->hidesNode() ? probe->node() : nullptr;
+    view.layers = probe->cullingMask();
     renderFacesLocked(*commands, view, into, background, kProbeNear, kProbeFar);
     return !probe->foldLook(*commands, authored, view.cameraPosition);
   });
@@ -805,6 +840,7 @@ bool PhScene3d::renderScene(PhGpuCommandBuffer &commandBuffer,
   view.cameraForward = cameraForwardAxis(camera);
   view.mode = mode;
   view.shadingMode = shadingMode;
+  view.layers = camera.cullingMask();
   view.requests = &_impl->frameRequests;
   if (mode == PhScene3dRenderMode::Runtime &&
       shadingMode == PhShadingMode::Full && target.color)
@@ -884,6 +920,7 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
   context.sampleCount =
       msaa ? target.msaaColor->sampleCount() : PhGpuSampleCount::Count1;
   context.time = contentTime();
+  context.layers = view.layers;
   context.viewportX = viewport.x;
   context.viewportY = viewport.y;
   if (view.requests)
@@ -909,27 +946,42 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
     return true;
   };
   // By what each thing is lit: the same but for what is round it, where a
-  // Reflection Probe says. Filled once the view's lighting is all there.
-  std::vector<PhFrameLighting> probed;
+  // Reflection Probe says, and for the lights that do not reach it. Those lit
+  // alike have the same one, for they are drawn together.
+  std::map<std::pair<const Impl::FrameProbe *, uint32_t>, PhFrameLighting> lit;
+  const bool reachesAll =
+      std::ranges::all_of(lighting.lights, [](const PhLightRenderData &light) {
+        return light.affects == 0xffffffffu;
+      });
+  const auto lightingIn =
+      [&](uint32_t layers,
+          const Impl::FrameProbe *probe) -> const PhFrameLighting * {
+    if (reachesAll && !probe)
+      return &lighting;
+    uint32_t reaching = 0; // a bit for each light
+    static_assert(PhFrameLighting::MaxLights <= 32);
+    for (size_t i = 0; i < lighting.lights.size(); ++i)
+      if (lighting.lights[i].affects & layers)
+        reaching |= 1u << i;
+    const auto [found, isNew] = lit.try_emplace({probe, reaching});
+    if (isNew) {
+      PhFrameLighting &own = found->second;
+      own = lighting;
+      own.lights.clear();
+      for (size_t i = 0; i < lighting.lights.size(); ++i)
+        if (reaching & (1u << i))
+          own.lights.push_back(lighting.lights[i]);
+      if (probe)
+        own.environment = &probe->data;
+    }
+    return &found->second;
+  };
   const auto lightingOf =
       [&](const PhComponent3d &component) -> const PhFrameLighting * {
-    if (probed.empty() || !component.node())
+    if (!component.node())
       return &lighting;
-    for (const PhNode3d *on = component.node(); on; on = on->parent())
-      for (size_t i = 0; i < probed.size(); ++i)
-        if (_impl->frameProbes[i].probe->node() == on)
-          return &probed[i];
-    const PhVector3f middle = middleOf(component);
-    const PhFrameLighting *nearest = &lighting;
-    float smallest = std::numeric_limits<float>::max();
-    for (size_t i = 0; i < probed.size(); ++i) {
-      const auto &probe = *_impl->frameProbes[i].probe;
-      if (probe.volume() < smallest && probe.contains(middle)) {
-        smallest = probe.volume();
-        nearest = &probed[i];
-      }
-    }
-    return nearest;
+    const uint32_t layers = component.node()->shownLayers();
+    return lightingIn(layers, probeFor(_impl->frameProbes, component, layers));
   };
   const auto drawOpaque = [&](PhRender3dContext opaque) {
     PhMeshRenderBatch3d batch;
@@ -954,14 +1006,16 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
       context.sceneColor = _impl->sceneColor.texture();
   };
   const auto drawBackdrop = [&](PhGpuSampleCount samples) {
-    if (_impl->hasFrameEnvironment && _impl->frameEnvironment.showBackground)
+    if (_impl->hasFrameEnvironment && _impl->frameEnvironment.showBackground &&
+        (_impl->frameSkyLayers & view.layers))
       _impl->skyboxRenderer.render(commandBuffer, _impl->frameEnvironment,
                                    view.viewProjection, view.cameraPosition,
                                    samples);
   };
   // Over the opaque part; what blends over that fogs itself.
   const PhFogSettings *const fog =
-      _impl->frameFog && view.shadingMode == PhShadingMode::Full
+      _impl->frameFog && view.shadingMode == PhShadingMode::Full &&
+              (_impl->frameFogLayers & view.layers)
           ? &*_impl->frameFog
           : nullptr;
   PhFogUniform air;
@@ -978,7 +1032,7 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
     fogView.height = static_cast<int>(viewport.h);
     fogView.sampleCount = context.sampleCount;
     fogView.sceneDepth = context.sceneDepth;
-    fogView.lighting = &lighting;
+    fogView.lighting = lightingIn(_impl->frameFogLayers, nullptr);
     _impl->fog.prepare(commandBuffer, *fog, fogView);
   };
 
@@ -987,8 +1041,12 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
       drawnComponents(rootNode(), context, view.without);
   for (auto *component : transparent) {
     PhStepProfile::Work work(*component, PhStepWork::Drawing);
+    context.lighting = lightingOf(*component);
     component->prepareView3d(context);
   }
+  context.lighting = &lighting;
+  // The view's lighting is only all there after this.
+  lit.clear();
   const bool depthRead =
       fog || std::ranges::any_of(transparent, [](const auto *c) {
         return c->readsSceneDepth();
@@ -1008,13 +1066,11 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
           PhDepthRender3dContext depth{commandBuffer, view.viewProjection,
                                        context.mode, context.time};
           depth.forView = true;
+          depth.layers = view.layers;
           renderDepthNode(rootNode(), depth);
         });
     lighting.occlusion = _impl->ambientOcclusion->data();
   }
-  probed.assign(_impl->frameProbes.size(), lighting);
-  for (size_t i = 0; i < probed.size(); ++i)
-    probed[i].environment = &_impl->frameProbes[i].data;
 
   // SDL samples no multisampled texture, so the depth comes from the opaque
   // things drawn once more, by one sample: into the target the real pass
@@ -1144,6 +1200,7 @@ void PhScene3d::renderOverlay(PhGpuCommandBuffer &commandBuffer,
                             PhRender3dPass::Overlay,
                             nullptr};
   context.time = contentTime();
+  context.layers = camera.cullingMask();
   renderNode(rootNode(), context);
 
   if (mode == PhScene3dRenderMode::Editor)
@@ -1228,6 +1285,7 @@ bool PhScene3d::renderPanoramicViewLocked(PhGpuCommandBuffer &commandBuffer,
   SceneView view;
   view.cameraPosition = position;
   view.cameraForward = PhVector3f::Zero(); // each face its own
+  view.layers = camera.cullingMask();
   renderFacesLocked(commandBuffer, view, _impl->panorama, background,
                     camera.nearPlane(), camera.farPlane());
 
@@ -1514,6 +1572,7 @@ bool PhScene3d::renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
         PhVector3f(viewInv(0, 3), viewInv(1, 3), viewInv(2, 3));
     view.cameraForward = cameraForwardAxis(*cam);
     view.withProjectors = withProjectors;
+    view.layers = cam->cullingMask();
     // A lens bends what is on top too, and the depth it would be tested against
     // is only straight in this target. So it is drawn here, and graded with the
     // scene: a grid placed in a scene is meant to be seen as the camera sees
@@ -1558,6 +1617,7 @@ bool PhScene3d::renderCameraIntoLocked(PhGpuCommandBuffer &commandBuffer,
       context.pass = PhRender3dPass::Overlay;
       context.overlayFormat = color->format();
       context.time = contentTime();
+      context.layers = view.layers;
       renderNode(rootNode(), context);
       commandBuffer.endRenderPass();
     }
@@ -1590,15 +1650,16 @@ namespace {
 // Mirrors renderDepthNode's filtering: the signature must cover exactly the
 // nodes and components that pass would draw, no more and no less.
 void accumulateDepthSignature(const PhNode3d *node, PhScene3dRenderMode mode,
-                              uint64_t &seed) {
+                              uint32_t layers, uint64_t &seed) {
   if (!node || !node->isActiveInHierarchy())
     return;
   if (mode == PhScene3dRenderMode::Runtime &&
       node->hasFlag(PhNodeFlag::EditorOnly))
     return;
 
+  const bool isIn = (node->shownLayers() & layers) != 0;
   for (const auto *c : node->allComponents()) {
-    if (!c || !c->isEnabled())
+    if (!isIn || !c || !c->isEnabled())
       continue;
     if (mode == PhScene3dRenderMode::Runtime &&
         c->hasFlag(PhComponentFlag::EditorOnly))
@@ -1609,14 +1670,15 @@ void accumulateDepthSignature(const PhNode3d *node, PhScene3dRenderMode mode,
   }
 
   for (size_t i = 0; i < node->childCount(); ++i)
-    accumulateDepthSignature(node->getChild(i), mode, seed);
+    accumulateDepthSignature(node->getChild(i), mode, layers, seed);
 }
 
 } // namespace
 
-uint64_t PhScene3d::depthGeometrySignature(PhScene3dRenderMode mode) const {
+uint64_t PhScene3d::depthGeometrySignature(PhScene3dRenderMode mode,
+                                           uint32_t layers) const {
   uint64_t seed = 0;
-  accumulateDepthSignature(rootNode(), mode, seed);
+  accumulateDepthSignature(rootNode(), mode, layers, seed);
   return seed;
 }
 
@@ -1628,8 +1690,9 @@ void PhScene3d::renderDepthNode(PhNode3d *node,
       node->hasFlag(PhNodeFlag::EditorOnly))
     return;
 
+  const bool isIn = (node->shownLayers() & context.layers) != 0;
   for (auto *c : node->allComponents())
-    if (c && c->isEnabled() &&
+    if (isIn && c && c->isEnabled() &&
         (context.mode == PhRender3dMode::Editor ||
          !c->hasFlag(PhComponentFlag::EditorOnly))) {
       PhStepProfile::Work work(*c, PhStepWork::Drawing);

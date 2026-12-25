@@ -41,6 +41,8 @@ struct PhReflectionProbeComponent3d::Impl {
   PhVector3f size{10.0f, 10.0f, 10.0f};
   bool fitsRoom = false;
   bool hidesNode = true;
+  uint32_t cullingMask = 0xffffffffu;
+  uint32_t affects = 0xffffffffu;
   PhReflectionUpdate update = PhReflectionUpdate::EveryStep;
   float intensity = 1.0f;
   int faceSize = 256;
@@ -297,6 +299,29 @@ bool PhReflectionProbeComponent3d::pickRect(
   return node() && context.containsPoint(originOf(node()->worldMatrix()));
 }
 
+uint32_t PhReflectionProbeComponent3d::cullingMask() const {
+  return _impl->cullingMask;
+}
+
+void PhReflectionProbeComponent3d::setCullingMask(uint32_t layers) {
+  if (_impl->cullingMask == layers)
+    return;
+  _impl->cullingMask = layers;
+  _impl->isAsked = true;
+  notifyPropertyChanged("cullingMask");
+}
+
+uint32_t PhReflectionProbeComponent3d::affects() const {
+  return _impl->affects;
+}
+
+void PhReflectionProbeComponent3d::setAffects(uint32_t layers) {
+  if (_impl->affects == layers)
+    return;
+  _impl->affects = layers;
+  notifyPropertyChanged("affects");
+}
+
 PH_REGISTRATION {
   PhEnum<PhReflectionUpdate>("ReflectionUpdate")
       .module("Scene3d")
@@ -329,6 +354,17 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Leaves the node it is on, and what is under it, out of what it "
             "sees: the ball it is put on would be all there is.")
+      .property("cullingMask", &PhReflectionProbeComponent3d::cullingMask,
+                &PhReflectionProbeComponent3d::setCullingMask)
+      .meta(PhMeta::Description,
+            "Which nodes it sees, by their Layer, a bit each, and the sky and "
+            "the fog too.")
+      .property("affects", &PhReflectionProbeComponent3d::affects,
+                &PhReflectionProbeComponent3d::setAffects)
+      .meta(
+          PhMeta::Description,
+          "Which nodes reflect it, by their Layer, a bit each. The others take "
+          "the next one, or the environment.")
       .property("update", &C::update, &C::setUpdate)
       .meta(PhMeta::Description,
             "Every Step has what moves move in the reflection, and draws the "
