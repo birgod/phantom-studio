@@ -1002,6 +1002,14 @@ set_target_properties(PhGroupLayerRenderTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 ph_gtest_discover_tests(PhGroupLayerRenderTest PROPERTIES ${PH_GPU_TEST})
+add_executable(PhMotionBlurLayerRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhMotionBlurLayerRenderTest.cpp)
+target_link_libraries(PhMotionBlurLayerRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+set_target_properties(PhMotionBlurLayerRenderTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+ph_gtest_discover_tests(PhMotionBlurLayerRenderTest PROPERTIES ${PH_GPU_TEST})
 add_executable(PhPathLayerRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhPathLayerRenderTest.cpp)
 target_link_libraries(PhPathLayerRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
 set_target_properties(PhPathLayerRenderTest PROPERTIES

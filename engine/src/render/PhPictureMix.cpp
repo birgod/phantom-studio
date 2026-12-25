@@ -24,7 +24,7 @@ namespace {
 
 using PhPictureMix::Blend;
 
-enum Kind : uint8_t { Over, Add, Replace, Blurred, KindCount };
+enum Kind : uint8_t { Over, Add, Replace, Blurred, Smeared, KindCount };
 
 struct KindSource {
   const char *fragment;
@@ -35,6 +35,7 @@ constexpr std::array<KindSource, KindCount> kSources = {{
     {"picture_mix", 2},
     {"picture_blend", 3},
     {"picture_blur", 1},
+    {"picture_smear", 1},
 }};
 
 // Must match picture_mix.frag.hlsl's MixBlock.
@@ -45,6 +46,13 @@ struct MixBlock {
 // Must match picture_blur.frag.hlsl's BlurBlock.
 struct BlurBlock {
   float along[4];
+};
+
+// Must match picture_smear.frag.hlsl's SmearBlock.
+struct SmearBlock {
+  float places[PhPictureMix::kMostMoments * 2][4];
+  float goesOn[4];
+  float size[4];
 };
 
 template <typename Block> PhByteArray bytesOf(const Block &block) {
@@ -160,11 +168,14 @@ Tools toolsFor(const PipelineKey &key) {
   return {made.get(), all.sampler.get()};
 }
 
-// Over all of `target`, along one axis, or none with no sigma.
-bool blurStep(PhGpuCommandBuffer &commands, PhGpuTexture &source,
-              PhGpuTexture &target, int axis, float sigma) {
+// Over all of `target`, from `source` alone. There is nothing outside of
+// `area`, where it is given.
+template <typename Block>
+bool pass(PhGpuCommandBuffer &commands, Kind kind, PhGpuTexture &source,
+          PhGpuTexture &target, const Block &block,
+          const PhVectorCanvas2d::Box *area = nullptr) {
   const Tools tools =
-      toolsFor({Blurred, target.format(), PhGpuSampleCount::Count1});
+      toolsFor({kind, target.format(), PhGpuSampleCount::Count1});
   if (!tools.pipeline)
     return false;
   PhGpuColorTargetInfo color;
@@ -174,8 +185,21 @@ bool blurStep(PhGpuCommandBuffer &commands, PhGpuTexture &source,
     return false;
   commands.setViewport({0.0f, 0.0f, static_cast<float>(target.width()),
                         static_cast<float>(target.height())});
-  commands.bindGraphicsPipeline(*tools.pipeline);
-  commands.bindFragmentSampler(0, source, *tools.sampler);
+  if (area)
+    commands.setScissor({area->x0, area->y0, area->width(), area->height()});
+  if (!area || !area->empty()) {
+    commands.bindGraphicsPipeline(*tools.pipeline);
+    commands.bindFragmentSampler(0, source, *tools.sampler);
+    commands.pushFragmentUniformData(0, bytesOf(block));
+    commands.draw(3);
+  }
+  commands.endRenderPass();
+  return true;
+}
+
+// Along one axis, or none with no sigma.
+bool blurStep(PhGpuCommandBuffer &commands, PhGpuTexture &source,
+              PhGpuTexture &target, int axis, float sigma) {
   BlurBlock block{};
   if (sigma > 0.0f) {
     block.along[axis] =
@@ -183,10 +207,7 @@ bool blurStep(PhGpuCommandBuffer &commands, PhGpuTexture &source,
     block.along[2] = sigma;
     block.along[3] = std::ceil(sigma * 3.0f);
   }
-  commands.pushFragmentUniformData(0, bytesOf(block));
-  commands.draw(3);
-  commands.endRenderPass();
-  return true;
+  return pass(commands, Blurred, source, target, block);
 }
 
 } // namespace
@@ -256,4 +277,27 @@ bool PhPictureMix::blur(PhGpuCommandBuffer &commands, PhGpuTexture &source,
   if (!isSmaller)
     return blurStep(commands, *from, target, 1, sigma);
   return step(1, sigma) && blurStep(commands, *from, target, 0, 0.0f);
+}
+
+bool PhPictureMix::smear(PhGpuCommandBuffer &commands, PhGpuTexture &source,
+                         PhGpuTexture &target, std::span<const Place> moments,
+                         size_t all, const std::array<bool, 4> &goesOn,
+                         const PhVectorCanvas2d::Box &area) {
+  if (moments.size() > kMostMoments || all < moments.size() || all == 0)
+    return false;
+  const auto width = static_cast<float>(source.width());
+  const auto height = static_cast<float>(source.height());
+  SmearBlock block{};
+  for (size_t i = 0; i < moments.size(); ++i)
+    for (size_t j = 0; j < 3; ++j) {
+      block.places[i * 2][j] = moments[i][j] / width;
+      block.places[i * 2 + 1][j] = moments[i][j + 3] / height;
+    }
+  for (size_t i = 0; i < goesOn.size(); ++i)
+    block.goesOn[i] = goesOn[i] ? 1.0f : 0.0f;
+  block.size[0] = width;
+  block.size[1] = height;
+  block.size[2] = static_cast<float>(moments.size());
+  block.size[3] = 1.0f / static_cast<float>(all);
+  return pass(commands, Smeared, source, target, block, &area);
 }

@@ -7175,6 +7175,9 @@ type SceneComposite.MeterLayerComponent : ControlLayerComponent
   property maximum: double
   property minimum: double
   property value: double
+type SceneComposite.MotionBlurLayerComponent : LayerComponent
+  constructor()
+  property shutterAngle: float [deg]
 type SceneComposite.MultiSliderLayerComponent : ControlLayerComponent
   constructor()
   method columnOptions() -> string [reads]

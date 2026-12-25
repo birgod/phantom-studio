@@ -4,7 +4,10 @@
 #include "reflection/PhApi.hpp"
 #include "render/PhVectorCanvas2d.hpp"
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
+#include <span>
 
 class PhGpuCommandBuffer;
 
@@ -42,5 +45,20 @@ PH_API bool draw(PhGpuCommandBuffer &commands, const Mix &mix,
 // of a picture is not known, and is rarely nothing. Outside of any pass.
 PH_API bool blur(PhGpuCommandBuffer &commands, PhGpuTexture &source,
                  PhGpuTexture &target, float sigma);
+
+// Where in a picture a pixel of another is taken from: x and y of the pixel,
+// and 1, by the first three for x and by the others for y, in pixels of both.
+using Place = std::array<float, 6>;
+constexpr size_t kMostMoments = 32;
+
+// Puts `source` over all of `target` as it was at several moments, each as much
+// of it: `all` of them, though only `moments` have anything to show. What is
+// past an edge of the source is nothing, or as it is there where it goesOn
+// (left, top, right, bottom). `area` is where in the target there is any of it
+// at all. Outside of any pass.
+PH_API bool smear(PhGpuCommandBuffer &commands, PhGpuTexture &source,
+                  PhGpuTexture &target, std::span<const Place> moments,
+                  size_t all, const std::array<bool, 4> &goesOn,
+                  const PhVectorCanvas2d::Box &area);
 
 } // namespace PhPictureMix

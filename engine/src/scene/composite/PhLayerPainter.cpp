@@ -15,9 +15,12 @@
 #include "scene/composite/components/PhCanvasLayerComponent.hpp"
 #include "scene/composite/components/PhGlowLayerComponent.hpp"
 #include "scene/composite/components/PhGroupLayerComponent.hpp"
+#include "scene/composite/components/PhMotionBlurLayerComponent.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <set>
@@ -25,10 +28,14 @@
 #include <unordered_map>
 #include <utility>
 
+#include <Eigen/Dense>
+
 namespace {
 
 using Blend = PhPictureMix::Blend;
 using Taken = PhTexturePool::Taken;
+// Whole pixels of a picture, with nothing on it outside of them.
+using Area = PhVectorCanvas2d::Box;
 
 // Groups in groups: each keeps textures of its own while it is drawn.
 constexpr size_t kDeepest = 16;
@@ -137,25 +144,107 @@ struct Surface {
   // Whoever still reads its last picture keeps it.
   bool isShown = false;
   bool isBegun = false;
+  Area area; // what has been drawn on
 };
 
 // A group as a picture, to be put over what is under it.
 struct Ready {
   const Group *group = nullptr;
   Taken picture;
+  Area area;
   Taken matte;
   Taken under;
+};
+
+// Pixels of a target, Y down.
+struct Box {
+  double left = std::numeric_limits<double>::max(), top = left;
+  double right = std::numeric_limits<double>::lowest(), bottom = right;
+  void include(const Eigen::Vector2d &at) {
+    left = std::min(left, at.x());
+    right = std::max(right, at.x());
+    top = std::min(top, at.y());
+    bottom = std::max(bottom, at.y());
+  }
+  bool isEmpty() const { return !(left < right && top < bottom); }
+  std::array<Eigen::Vector2d, 4> corners() const {
+    return {{{left, top}, {right, top}, {left, bottom}, {right, bottom}}};
+  }
+  Box within(const Box &other) const {
+    return {std::max(left, other.left), std::max(top, other.top),
+            std::min(right, other.right), std::min(bottom, other.bottom)};
+  }
+};
+
+// From a pixel of the target to what of the layer is seen there at a moment, as
+// a pixel of where that is now.
+using Moment = Eigen::Matrix3d;
+
+Eigen::Matrix3d flat(const PhMatrix4f &matrix) {
+  Eigen::Matrix3d made;
+  made << matrix(0, 0), matrix(0, 1), matrix(0, 3), matrix(1, 0), matrix(1, 1),
+      matrix(1, 3), 0.0, 0.0, 1.0;
+  return made;
+}
+
+// How a group moved while the shutter was open.
+class Smear {
+public:
+  Smear(const PhMotionBlurLayerComponent &blur, const PhLayer *within,
+        const PhMatrix4f &toPixels)
+      : _blur(blur), _within(within), _toPixels(flat(toPixels)),
+        _now(_toPixels * flat(blur.worldAt(0.0f, within))) {}
+
+  // Nothing where it was too small to be seen.
+  std::optional<Moment> at(double back) const {
+    const Eigen::Matrix3d was =
+        _toPixels * flat(_blur.worldAt(static_cast<float>(back), _within));
+    const double area = was.topLeftCorner<2, 2>().determinant();
+    if (!(std::abs(area) > 1e-9))
+      return std::nullopt;
+    const Moment made = _now * was.inverse();
+    return made.allFinite() ? std::optional(made) : std::nullopt;
+  }
+
+  // The longest way any point of `box` came.
+  double way(const Box &box) const {
+    constexpr int kParts = 8;
+    double longest = 0.0;
+    for (const Eigen::Vector2d &corner : box.corners()) {
+      double sum = 0.0;
+      Eigen::Vector3d from = corner.homogeneous();
+      for (int i = 1; i <= kParts; ++i)
+        if (const auto moment = at(static_cast<double>(i) / kParts)) {
+          const Eigen::Vector3d to = *moment * corner.homogeneous();
+          sum += (to - from).norm();
+          from = to;
+        }
+      longest = std::max(longest, sum);
+    }
+    return longest;
+  }
+
+private:
+  const PhMotionBlurLayerComponent &_blur;
+  const PhLayer *_within;
+  Eigen::Matrix3d _toPixels, _now;
 };
 
 class Drawing {
 public:
   Drawing(PhGpuCommandBuffer &commands, const PhLayerPainter::Target &target,
           const PhMatrix4f &ortho, PhLayerPainter::Tools &tools)
-      : _commands(commands), _ortho(ortho), _tools(tools),
-        _width(target.picture->width()), _height(target.picture->height()),
-        _format(target.picture->format()),
-        _samples(target.samples ? target.samples->sampleCount()
-                                : PhGpuSampleCount::Count1) {
+      : Drawing(commands, target.picture->width(), target.picture->height(),
+                target.picture->format(),
+                target.samples ? target.samples->sampleCount()
+                               : PhGpuSampleCount::Count1,
+                ortho, tools) {}
+
+  Drawing(PhGpuCommandBuffer &commands, uint32_t width, uint32_t height,
+          PhGpuTextureFormat format, PhGpuSampleCount samples,
+          const PhMatrix4f &ortho, PhLayerPainter::Tools &tools)
+      : _commands(commands), _ortho(ortho), _tools(tools), _width(width),
+        _height(height), _format(format), _samples(samples) {
     // From NDC, whose Y goes up, to pixels.
     PhMatrix4f pixels = PhMatrix4f::Identity();
     pixels(0, 0) = pixels(0, 3) = static_cast<float>(_width) * 0.5f;
@@ -271,13 +360,20 @@ private:
           !_tools.paths.drawOver(_commands, *stretch.paths, color)) {
         if (!open(color))
           return false;
-        if (ready && i == 0)
+        if (ready && i == 0) {
           show(*ready);
+          on.area = on.area.with(ready->area);
+        }
         for (PhLayerComponent *component : stretch.components) {
           PhStepProfile::Work work(*component, PhStepWork::Drawing);
           component->render2d(_commands, _ortho, _format);
+          on.area = all(); // it does not say where
         }
         _commands.endRenderPass();
+      } else {
+        const PhVectorCanvas2d &paths = *stretch.paths;
+        for (const auto &op : paths.pass(paths.passCount() - 1).ops)
+          on.area = on.area.with(op.box);
       }
       on.isBegun = true;
     }
@@ -312,7 +408,15 @@ private:
     return true;
   }
 
+  Area all() const {
+    return {0, 0, static_cast<int>(_width), static_cast<int>(_height)};
+  }
+
   void show(const Ready &ready) {
+    const Area area = ready.area.cut(all());
+    if (area.empty())
+      return;
+    _commands.setScissor({area.x0, area.y0, area.width(), area.height()});
     PhPictureMix::Mix mix;
     mix.picture = ready.picture.get();
     mix.opacity = ready.group->layer->opacity();
@@ -325,10 +429,12 @@ private:
     }
     mix.under = ready.under.get();
     PhPictureMix::draw(_commands, mix, _format, _samples);
+    _commands.setScissor(
+        {0, 0, static_cast<int>(_width), static_cast<int>(_height)});
   }
 
   // Of `items`, on nothing. Null when it could not be drawn.
-  Taken pictureOf(const std::vector<Item> &items) {
+  Taken pictureOf(const std::vector<Item> &items, Area *area = nullptr) {
     Taken picture = take();
     Taken samples =
         _samples == PhGpuSampleCount::Count1 ? nullptr : take(_samples);
@@ -337,7 +443,11 @@ private:
     Surface on;
     on.picture = picture.get();
     on.samples = samples.get();
-    return draw(on, items) ? picture : nullptr;
+    if (!draw(on, items))
+      return nullptr;
+    if (area)
+      *area = on.area;
+    return picture;
   }
 
   // Pixels of the target for each of the layer's.
@@ -349,16 +459,60 @@ private:
     return std::sqrt(area);
   }
 
-  std::optional<Ready> drawGroup(const Group &group) {
-    Ready ready;
-    ready.group = &group;
-    ready.picture = pictureOf(group.items);
-    if (!ready.picture)
-      return std::nullopt;
+  // As pictureOf, with what is drawn into it moving with `layer`.
+  Taken pictureIn(const PhLayer *layer, const std::vector<Item> &items,
+                  Area *area = nullptr) {
+    const PhLayer *const before = std::exchange(_smeared, layer);
+    Taken picture = pictureOf(items, area);
+    _smeared = before;
+    return picture;
+  }
+
+  // Where the layers of a group are, as far as they say.
+  Box boundsOf(const std::vector<Item> &items) const {
+    Box box;
+    for (const Item &item : items) {
+      const Box part = [&] {
+        if (item.group)
+          return boundsOf(item.group->items);
+        Box own;
+        const PhRectf bounds = item.layer->worldBounds();
+        for (const float x : {bounds.min().x(), bounds.max().x()})
+          for (const float y : {bounds.min().y(), bounds.max().y()})
+            own.include(
+                (flat(_toPixels) * Eigen::Vector3d(x, y, 1.0)).head<2>());
+        return own;
+      }();
+      for (const Eigen::Vector2d &corner : part.corners())
+        if (!part.isEmpty())
+          box.include(corner);
+    }
+    return box;
+  }
+  Box whole() const {
+    return {0.0, 0.0, static_cast<double>(_width),
+            static_cast<double>(_height)};
+  }
+
+  // Whether a glow is worked out in it, whose reach goes by the size of the
+  // picture.
+  static bool glows(const Group &group) {
+    const auto *glow = group.layer->getEnabledComponent<PhGlowLayerComponent>();
+    return (glow && glow->glows()) ||
+           std::ranges::any_of(group.items, [](const Item &item) {
+             return item.group && glows(*item.group);
+           });
+  }
+
+  // The group's own work on its picture, but for what is done as it is put over
+  // what is under it.
+  void finish(const Group &group, Taken &picture, Area &area) {
     const auto pass = [&](const auto &work) {
       Taken into = take();
-      if (into && work(*ready.picture, *into))
-        ready.picture = std::move(into);
+      if (!into || !work(*picture, *into))
+        return;
+      picture = std::move(into);
+      area = all(); // it spreads
     };
     if (auto *blur = group.layer->getEnabledComponent<PhBlurLayerComponent>())
       if (const float sigma = blur->sigma() * scaleOf(*group.layer);
@@ -371,10 +525,211 @@ private:
       pass([&](PhGpuTexture &from, PhGpuTexture &into) {
         return glow->render(_commands, from, into);
       });
-    if (group.isCut && !(ready.matte = pictureOf(group.matte)))
+  }
+
+  // Cut out by a matte that moves with it.
+  bool cut(const Group &group, Taken &picture) {
+    Taken matte = pictureIn(group.layer, group.matte);
+    Taken into = take();
+    if (!matte || !into)
+      return false;
+    PhGpuColorTargetInfo color;
+    color.texture = into.get();
+    color.clear = true;
+    color.clearColor = into->clearColor();
+    if (!open(color))
+      return false;
+    PhPictureMix::Mix mix;
+    mix.picture = picture.get();
+    mix.matteMode = group.how->matteMode();
+    mix.matte = matte.get();
+    PhPictureMix::draw(_commands, mix, _format, PhGpuSampleCount::Count1);
+    _commands.endRenderPass();
+    picture = std::move(into);
+    return true;
+  }
+
+  std::optional<Ready> drawGroup(const Group &group) {
+    Ready ready;
+    ready.group = &group;
+    const PhLayer &layer = *group.layer;
+    const bool isCutWithin =
+        group.isCut && isWithin(group.how->matteLayer(), &layer);
+    if (const auto *blur =
+            layer.getEnabledComponent<PhMotionBlurLayerComponent>();
+        blur && blur->moves()) {
+      const Smear smear(*blur, isWithin(&layer, _smeared) ? _smeared : nullptr,
+                        _toPixels);
+      ready.picture = drawSmeared(group, smear, isCutWithin, ready.area);
+    }
+    const bool isCut = ready.picture && isCutWithin;
+    // Where that cannot be done it is sharp.
+    if (!ready.picture) {
+      ready.picture = pictureOf(group.items, &ready.area);
+      if (!ready.picture)
+        return std::nullopt;
+      finish(group, ready.picture, ready.area);
+    }
+    // One elsewhere has nothing to do with how this one moves.
+    if (group.isCut && !isCut &&
+        !(ready.matte = isCutWithin ? pictureOf(group.matte)
+                                    : pictureIn(nullptr, group.matte)))
       return std::nullopt;
     return ready;
   }
+
+  // The picture of a group drawn out along its way, and cut out before that by
+  // a matte that comes along.
+  Taken drawSmeared(const Group &group, const Smear &smear, bool isCutWithin,
+                    Area &area) {
+    const Box bounds = boundsOf(group.items);
+    // What is seen of it at any of the moments: with what is outside of the
+    // target now and was inside.
+    constexpr int kLooks = 8;
+    Box seen;
+    for (int i = 0; i <= kLooks; ++i)
+      if (const auto moment = smear.at(static_cast<double>(i) / kLooks))
+        for (const Eigen::Vector2d &corner : whole().corners())
+          seen.include((*moment * corner.homogeneous()).head<2>());
+    seen = bounds.isEmpty() ? whole() : seen.within(bounds);
+    const double way = seen.isEmpty() ? 0.0 : smear.way(seen);
+
+    // Room for that. ⚠️ Of one size, or each picture would be another for the
+    // pool to keep.
+    Drawing *by = this;
+    std::optional<Drawing> wider;
+    PhMatrix4f ortho = _ortho;
+    double left = 0.0, top = 0.0;
+    if (way >= kLeastWay && !seen.isEmpty() && !glows(group)) {
+      const auto room = [](double before, double after, uint32_t &size) {
+        before = std::max(before, 0.0);
+        after = std::max(after, 0.0);
+        if (before + after < 0.5)
+          return 0.0;
+        const uint32_t more = (size + 3) / 4;
+        size += more;
+        return std::floor(more * before / (before + after));
+      };
+      uint32_t width = _width, height = _height;
+      left = room(-seen.left, seen.right - _width, width);
+      top = room(-seen.top, seen.bottom - _height, height);
+      if (width != _width || height != _height) {
+        const double w = _width, h = _height;
+        PhMatrix4f moved = PhMatrix4f::Identity();
+        moved(0, 0) = static_cast<float>(w / width);
+        moved(0, 3) = static_cast<float>((w + 2.0 * left) / width - 1.0);
+        moved(1, 1) = static_cast<float>(h / height);
+        moved(1, 3) = static_cast<float>(1.0 - (h + 2.0 * top) / height);
+        ortho = moved * _ortho;
+        by = &wider.emplace(_commands, width, height, _format, _samples, ortho,
+                            _tools);
+      }
+    }
+
+    Taken picture = by->pictureIn(group.layer, group.items, &area);
+    if (!picture)
+      return nullptr;
+    by->finish(group, picture, area);
+    if (isCutWithin && !by->cut(group, picture))
+      return nullptr;
+    if (way < kLeastWay)
+      return picture;
+
+    // A moment for each pixel of the way, `each` of them over a short part of
+    // it. A long one is that drawn out once more, `times` one after the other.
+    constexpr size_t kMost = PhPictureMix::kMostMoments;
+    const auto moments = static_cast<size_t>(std::clamp(
+        std::ceil(way) + 1.0, 2.0, static_cast<double>(kMost * kMost)));
+    size_t each = moments, times = 1;
+    if (moments > kMost) {
+      each = static_cast<size_t>(
+          std::ceil(std::sqrt(static_cast<double>(moments))));
+      times = (moments + each - 1) / each;
+    }
+    const auto step = [&](size_t count, double from, double apart,
+                          PhGpuTexture &source, PhGpuTexture &target) {
+      // Where the target's own first pixel is in what is drawn into.
+      const bool isRoomy =
+          target.width() != _width || target.height() != _height;
+      const double x = isRoomy ? left : 0.0, y = isRoomy ? top : 0.0;
+      std::vector<PhPictureMix::Place> places;
+      for (size_t i = 0; i < count; ++i)
+        if (const auto moment =
+                smear.at(from + apart * static_cast<double>(i))) {
+          const Moment &m = *moment;
+          const auto along = [&](int row, double to) {
+            return static_cast<float>(m(row, 2) - m(row, 0) * x -
+                                      m(row, 1) * y + to);
+          };
+          places.push_back({static_cast<float>(m(0, 0)),
+                            static_cast<float>(m(0, 1)), along(0, left),
+                            static_cast<float>(m(1, 0)),
+                            static_cast<float>(m(1, 1)), along(1, top)});
+        }
+      // Where there is more of it than there was room for.
+      std::array<bool, 4> goesOn;
+      goesOn[0] = bounds.left + left < -0.5;
+      goesOn[1] = bounds.top + top < -0.5;
+      goesOn[2] = bounds.right + left > source.width() + 0.5;
+      goesOn[3] = bounds.bottom + top > source.height() + 0.5;
+      const Area on{0, 0, static_cast<int>(target.width()),
+                    static_cast<int>(target.height())};
+      area = std::ranges::find(goesOn, true) != goesOn.end()
+                 ? on
+                 : areaOf(area, places, on);
+      return PhPictureMix::smear(_commands, source, target, places, count,
+                                 goesOn, area);
+    };
+    const double part = 1.0 / static_cast<double>(times);
+    const double apart = part / static_cast<double>(each);
+    if (times > 1) {
+      // Finer than 8 bits, or the steps between would show.
+      Taken shorter = PhTexturePool::take(picture->width(), picture->height(),
+                                          PhGpuTextureFormat::RGBA16F);
+      if (!shorter || !step(each, 0.5 * apart, apart, *picture, *shorter))
+        return nullptr;
+      picture = std::move(shorter);
+    }
+    Taken into = take();
+    const bool isDrawn =
+        into && (times > 1 ? step(times, 0.0, part, *picture, *into)
+                           : step(each, 0.5 * apart, apart, *picture, *into));
+    return isDrawn ? into : nullptr;
+  }
+
+  // Where in `on` anything of `area` is seen at any of the moments.
+  static Area areaOf(const Area &area,
+                     const std::vector<PhPictureMix::Place> &places,
+                     const Area &on) {
+    if (area.empty())
+      return {};
+    // A pixel more all round, for what is between two of them.
+    const Box wide{area.x0 - 1.0, area.y0 - 1.0, area.x1 + 1.0, area.y1 + 1.0};
+    Box seen;
+    for (const PhPictureMix::Place &place : places) {
+      Eigen::Matrix2d turn;
+      turn << place[0], place[1], place[3], place[4];
+      const Eigen::Matrix2d back = turn.inverse();
+      const Eigen::Vector2d from(place[2], place[5]);
+      for (const Eigen::Vector2d &corner : wide.corners()) {
+        const Eigen::Vector2d at = back * (corner - from);
+        if (!at.allFinite())
+          return on;
+        seen.include(at);
+      }
+    }
+    seen = seen.within({on.x0 - 1.0, on.y0 - 1.0, on.x1 + 1.0, on.y1 + 1.0});
+    if (seen.isEmpty())
+      return {};
+    return Area{static_cast<int>(std::floor(seen.left)),
+                static_cast<int>(std::floor(seen.top)),
+                static_cast<int>(std::ceil(seen.right)),
+                static_cast<int>(std::ceil(seen.bottom))}
+        .cut(on);
+  }
+
+  // Shorter ways, in pixels, are none.
+  static constexpr double kLeastWay = 0.25;
 
   PhGpuCommandBuffer &_commands;
   const PhMatrix4f &_ortho;
@@ -384,6 +739,8 @@ private:
   uint32_t _width, _height;
   PhGpuTextureFormat _format;
   PhGpuSampleCount _samples;
+  // The layer that all being drawn is drawn out along the way of, if any.
+  const PhLayer *_smeared = nullptr;
 };
 
 } // namespace
