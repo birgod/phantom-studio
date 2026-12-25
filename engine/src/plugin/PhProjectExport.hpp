@@ -50,6 +50,11 @@
 // that is only for making things stays behind, and what it made is shipped
 // (PhPluginManifest::exportShips). PhExportSettings adds and removes by id for
 // what none of that sees.
+//
+// What is in the project from asset sites under a licence that asks that nobody
+// can take it out (PhAssetOrigin::isProtected) goes only into an application
+// whose pack is encrypted, and which cannot be looked into over MCP. A folder
+// says that it is not to be handed on.
 
 enum class PhExportForm {
   // A program of its own, to give to someone.
@@ -138,6 +143,9 @@ struct PH_API PhExportReport {
   // What those made in the project for it to run on without them
   // (PhPluginManifest::exportShips), relative to the project: copied there.
   std::vector<std::string> files;
+  // The assets whose licence asks that nobody can take them out
+  // (PhAssetOrigin::isProtected), relative to the project.
+  std::vector<std::string> protectedAssets;
   // Files from outside the project that were copied in.
   std::vector<std::string> copied;
   // Whether the project is to be packed, how many of its files then were, and

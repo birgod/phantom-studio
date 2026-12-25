@@ -25,6 +25,7 @@
 #include <chrono>
 #include <filesystem>
 #include <memory>
+#include <random>
 #include <string>
 #include <thread>
 #include <vector>
@@ -58,6 +59,18 @@ public:
   std::vector<PhOnlineAssetKind> kinds() const override {
     return {PhOnlineAssetKind::Model, PhOnlineAssetKind::Environment};
   }
+  PhProtectedLicense protectedLicense() const override {
+    return isSelling
+               ? PhProtectedLicense{"Site Royalty Free", version,
+                                    "https://example.com/terms",
+                                    "Use it as you like.\nNobody may be able "
+                                    "to take it out of your work again. You "
+                                    "answer for it when somebody does take "
+                                    "it out, also when you did not know of "
+                                    "that. This one is between you and who "
+                                    "made it, from when you download it."}
+               : PhProtectedLicense{};
+  }
   bool search(const PhOnlineAssetQuery &query, std::stop_token,
               PhOnlineAssetPage &page, std::string &error) override {
     ++searches;
@@ -90,6 +103,10 @@ public:
                       {"Ann", "Ben"},
                       "CC0-1.0",
                       "https://example.com/cc0"};
+      if (query.withProtected && i % 2 == 1) {
+        asset.origin.license = "Site Royalty Free";
+        asset.origin.isProtected = true;
+      }
       page.assets.push_back(std::move(asset));
     }
     if (hidesTotal) {
@@ -109,6 +126,8 @@ public:
     return true;
   }
 
+  std::string version = "2026-01-01"; // of its licence
+  std::atomic<bool> isSelling{false};
   std::atomic<int> searches{0};
   std::atomic<bool> fails{false};
   std::atomic<bool> hidesTotal{false};
@@ -123,9 +142,22 @@ protected:
   static void SetUpTestSuite() {
     PhEngineConfig config;
     config.gpu = PhEngineGpu::Off;
+    // What is agreed to is kept there.
+    config.userDir = text(userFolder());
     ASSERT_TRUE(PhEngine::instance().initialize(config));
   }
-  static void TearDownTestSuite() { PhEngine::instance().finalize(); }
+  static void TearDownTestSuite() {
+    PhEngine::instance().finalize();
+    std::error_code ignored;
+    fs::remove_all(userFolder(), ignored);
+  }
+  // Of this process: the tests run side by side.
+  static const fs::path &userFolder() {
+    static const fs::path folder =
+        fs::temp_directory_path() / ("PhOnlineAssetsPanelTest_user" +
+                                     std::to_string(std::random_device{}()));
+    return folder;
+  }
 
   void SetUp() override {
     top = fs::temp_directory_path() /
@@ -357,6 +389,79 @@ TEST_F(PhOnlineAssetsPanelTest, TheChosenOneBecomesTheProjects) {
   model->choose("sky8");
   ASSERT_TRUE(until([this] { return model->variant() >= 0; }));
   EXPECT_EQ(model->variant(), 0);
+}
+
+// Those nobody may take out again are shown to who agreed to that, and only for
+// as long as the licence is the one they saw.
+TEST_F(PhOnlineAssetsPanelTest, ALicenceIsAgreedToBeforeItsAssetsAreShown) {
+  site->isSelling = true;
+  sources().addSource(site);
+  open();
+  bringUp();
+  ASSERT_TRUE(ready());
+  const auto isProtected = [this](int row) {
+    return model->data(model->index(row), PhOnlineAssetsModel::ProtectedRole)
+        .toBool();
+  };
+  EXPECT_FALSE(isProtected(1));
+  ASSERT_TRUE(item("withProtected")->isVisible());
+  EXPECT_FALSE(item("terms")->isVisible());
+
+  // Asked, and not yet agreed.
+  ASSERT_TRUE(QMetaObject::invokeMethod(item("withProtected"), "click"));
+  EXPECT_TRUE(item("terms")->isVisible());
+  EXPECT_FALSE(model->withProtected());
+  picture("PH_PANEL_IMAGE_TERMS");
+  // A panel docked small has the answer in sight too.
+  panel->setSize(QSizeF(260, 190));
+  picture("PH_PANEL_IMAGE_TERMS_SMALL");
+  const QRectF agree =
+      item("agree")->mapRectToItem(panel.get(), item("agree")->boundingRect());
+  EXPECT_TRUE(panel->boundingRect().contains(agree))
+      << agree.y() << " + " << agree.height();
+  panel->setSize(QSizeF(560, 420));
+  ASSERT_TRUE(QMetaObject::invokeMethod(item("withProtected"), "click"));
+  EXPECT_FALSE(item("terms")->isVisible());
+  EXPECT_FALSE(model->withProtected());
+  EXPECT_FALSE(item("withProtected")->property("checked").toBool());
+
+  ASSERT_TRUE(QMetaObject::invokeMethod(item("withProtected"), "click"));
+  ASSERT_TRUE(QMetaObject::invokeMethod(item("agree"), "click"));
+  EXPECT_TRUE(model->withProtected());
+  EXPECT_FALSE(item("terms")->isVisible());
+  EXPECT_TRUE(item("withProtected")->property("checked").toBool());
+  ASSERT_TRUE(ready());
+  EXPECT_FALSE(isProtected(0));
+  EXPECT_TRUE(isProtected(1));
+  model->choose("sky1");
+  ASSERT_TRUE(until([this] { return model->variant() >= 0; }));
+  EXPECT_TRUE(item("chosenProtected")->isVisible());
+  picture("PH_PANEL_IMAGE_PROTECTED");
+  model->addToProject();
+  ASSERT_TRUE(until([this] { return !added.isEmpty(); }));
+  EXPECT_TRUE(PhAsset::load(added.toStdString()).origin.isProtected);
+
+  // Remembered for the next time, but not for other terms.
+  panel.reset();
+  model = std::make_unique<PhOnlineAssetsModel>();
+  EXPECT_TRUE(model->withProtected());
+  sources().removeSource("Site");
+  site->version = "2027-01-01";
+  sources().addSource(site);
+  EXPECT_FALSE(model->withProtected());
+  sources().removeSource("Site");
+  site->version = "2026-01-01";
+  sources().addSource(site);
+  EXPECT_TRUE(model->withProtected());
+
+  bringUp();
+  ASSERT_TRUE(ready());
+  model->choose("sky1");
+  model->leaveProtectedOut();
+  EXPECT_FALSE(model->withProtected());
+  EXPECT_TRUE(model->chosen().isEmpty());
+  ASSERT_TRUE(ready());
+  EXPECT_FALSE(isProtected(1));
 }
 
 TEST_F(PhOnlineAssetsPanelTest, FetchingCanBeCancelledAndASiteCanFail) {

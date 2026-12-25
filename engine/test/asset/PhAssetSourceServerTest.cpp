@@ -210,7 +210,8 @@ protected:
 };
 
 TEST_F(PhAssetSourceServerTest, AnEnvironmentIsOneFileThatSaysWhereItIsFrom) {
-  const auto what = asset(PhOnlineAssetKind::Environment, "Sky");
+  auto what = asset(PhOnlineAssetKind::Environment, "Sky");
+  what.origin.isProtected = true;
   const PhOnlineAssetVariant variant{
       "1k", {offerPicture("sky_1k.png", "png")}, "sky_1k.png", {}};
   EXPECT_EQ(server().findBrought(what, variant), "");
@@ -224,6 +225,7 @@ TEST_F(PhAssetSourceServerTest, AnEnvironmentIsOneFileThatSaysWhereItIsFrom) {
   origin.variant = "1k";
   origin.name = "Sky";
   EXPECT_EQ(saved.origin, origin);
+  EXPECT_TRUE(saved.origin.isProtected);
   EXPECT_EQ(PhFilePath::shorten(server().findBrought(what, variant)),
             PhFilePath::shorten(path));
   PhOnlineAssetVariant other = variant;

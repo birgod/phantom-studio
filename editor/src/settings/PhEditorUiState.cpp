@@ -98,5 +98,7 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisible, false)
       .property("packageApprovedProjects",
                 &PhEditorUiState::packageApprovedProjects)
+      .meta(PhMeta::EditorVisible, false)
+      .property("agreedAssetLicenses", &PhEditorUiState::agreedAssetLicenses)
       .meta(PhMeta::EditorVisible, false);
 }

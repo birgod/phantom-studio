@@ -97,7 +97,11 @@ PH_REGISTRATION {
       .property("authors", &PhAssetOrigin::authors)
       .property("license", &PhAssetOrigin::license)
       .property("licenseUrl", &PhAssetOrigin::licenseUrl)
-      .property("name", &PhAssetOrigin::name);
+      .property("name", &PhAssetOrigin::name)
+      .property("isProtected", &PhAssetOrigin::isProtected)
+      .meta(PhMeta::Description,
+            "Its licence asks that nobody can take it out of the work it is "
+            "used in");
 
   PhType<PhAsset>("Asset")
       .module("Asset")

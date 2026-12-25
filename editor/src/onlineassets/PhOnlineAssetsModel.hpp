@@ -29,6 +29,11 @@ class PH_EDITOR_API PhOnlineAssetsModel : public QAbstractListModel {
   Q_PROPERTY(QString source READ source WRITE setSource NOTIFY sourcesChanged)
   Q_PROPERTY(QString credit READ credit NOTIFY sourcesChanged)
   Q_PROPERTY(QString website READ website NOTIFY sourcesChanged)
+  // {name, version, url, terms} of PhAssetSource::protectedLicense(); empty for
+  // none. Its assets are listed once someone agreed to it.
+  Q_PROPERTY(
+      QVariantMap protectedLicense READ protectedLicense NOTIFY sourcesChanged)
+  Q_PROPERTY(bool withProtected READ withProtected NOTIFY queryChanged)
   // "" for every kind, and then what the source has: "Model", "Material",
   // "Environment".
   Q_PROPERTY(QStringList kinds READ kinds NOTIFY sourcesChanged)
@@ -43,7 +48,8 @@ class PH_EDITOR_API PhOnlineAssetsModel : public QAbstractListModel {
   Q_PROPERTY(int total READ total NOTIFY stateChanged)
   Q_PROPERTY(bool isTotalKnown READ isTotalKnown NOTIFY stateChanged)
 
-  // {id, name, kind, authors, license, licenseUrl, url}; empty for none.
+  // {id, name, kind, authors, license, licenseUrl, url, isProtected}; empty
+  // for none.
   Q_PROPERTY(QVariantMap chosen READ chosen NOTIFY chosenChanged)
   // Its sizes: [{name, bytes}]; empty while they are asked for.
   Q_PROPERTY(QVariantList variants READ variants NOTIFY chosenChanged)
@@ -60,7 +66,8 @@ public:
     IdRole = Qt::UserRole + 1,
     NameRole,
     KindRole,
-    PictureRole, // a URL; empty until it is there
+    PictureRole,   // a URL; empty until it is there
+    ProtectedRole, // PhAssetOrigin::isProtected
   };
 
   explicit PhOnlineAssetsModel(QObject *parent = nullptr);
@@ -78,6 +85,8 @@ public:
   void setSource(const QString &source);
   QString credit() const { return _credit; }
   QString website() const { return _website; }
+  QVariantMap protectedLicense() const;
+  bool withProtected() const;
   QStringList kinds() const { return _kinds; }
   QString kind() const { return _kind; }
   void setKind(const QString &kind);
@@ -98,6 +107,10 @@ public:
   // Asks the source for the first time when `widget` comes up.
   void follow(QWidget *widget);
 
+  // Someone read the source's protected licence and agrees to it: remembered,
+  // for this version of it, until they want its assets no more.
+  Q_INVOKABLE void agreeToLicense();
+  Q_INVOKABLE void leaveProtectedOut();
   // Asks again what is asked now.
   Q_INVOKABLE void refresh();
   Q_INVOKABLE void choose(const QString &id);
@@ -137,6 +150,7 @@ private:
   QString _source;
   QString _credit;
   QString _website;
+  PhProtectedLicense _protected;
   QStringList _kinds;
   QString _kind;
   QString _search;

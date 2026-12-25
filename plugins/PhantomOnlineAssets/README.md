@@ -8,16 +8,26 @@ Free models, materials and environments from asset sites, found and added to the
 |---|---|---|
 | [Poly Haven](https://polyhaven.com) | models, materials, HDRI environments | CC0: free for any use, no credit needed |
 | [ambientCG](https://ambientcg.com) | materials, HDRI environments, a few models | CC0: free for any use, no credit needed |
-| [BlendKit](https://www.blendkit.com) | models, of many authors | CC0, under the site's terms: see below |
+| [BlendKit](https://www.blendkit.com) | models, of many authors | CC0 and, if you agree to it, Royalty Free: see below |
 | [Sketchfab](https://sketchfab.com) | models, of many authors | CC0, CC BY and CC BY-SA: see below |
 
 Only Sketchfab needs an account. The panel shows where its assets come from, as Poly Haven asks of a program that uses its live API.
 
 ## BlendKit
 
-Only the free CC0 models that have a glTF file are shown. The site has far more under its Royalty Free licence, and those are left out: that licence asks that nobody can take a model out of the project it is used in, and an exported project has its files as they are.
+Shown are the models that are free without an account and have a glTF file. Those that need a paid plan are left out.
 
-By its [terms](https://www.blendkit.com/terms-and-conditions-2021/) a CC0 model from BlendKit, too, may be passed on as a part of a project but not by itself. Many of them are Poly Haven's and are there without that condition. That a model is CC0 is what the person who shared it says; the name and the design of a real product in it may be somebody else's.
+At first these are the CC0 ones only. The site has far more under its Royalty Free licence: tick **Show BlendKit Royalty Free assets too**, read what the licence asks, and agree to it. That is remembered on this machine until you untick it, or until the plugin knows of newer terms. These models have a lock on their picture.
+
+What the [terms](https://www.blendkit.com/terms-and-conditions/) of 12 June 2026 ask, as far as we read them (this is no legal advice, and the terms themselves are what counts):
+
+- A Royalty Free model may be used in any work, sold or not, without naming its author. Pictures, movies, projections and shows made with it are free to use.
+- It may be handed on only inside a work that it cannot be taken out of again. So it goes only into an application that is packed, encrypted and without remote management: anything else stops the export. An export as a folder has the model as a file, and is for yourself only.
+- The project itself has the model as a file too. Do not hand on the project folder, and do not put it into a public repository.
+- You answer to the author when somebody takes the model out, even if you did not know of it. The terms name reverse engineering, so **Key in a File** is the safer encryption: with **Key in the Application**, somebody determined can take the program apart. The site's [FAQ](https://www.blendkit.com/docs/licenses/licensing-faq/) asks for less, that a model cannot be extracted "in an easy way".
+- The same rule about handing on is there for CC0 models from BlendKit (5.9). Many of them are Poly Haven's, and are there without that condition. Nothing stops an export because of a CC0 model.
+
+That a model may be shared is what the person who shared it says; the name and the design of a real product in it may be somebody else's.
 
 The API is the one the site's own add-ons use. It has no public description, so it may change without notice. A download carries a random number in place of the Blender scene the add-ons name, a new one each time the plugin starts.
 
@@ -44,7 +54,7 @@ Turn the plugin on in Settings > Plugins and open the Online Assets panel. Pick 
 | Material | a folder with a PBR material and its maps |
 | Environment | one `.hdr` or `.exr` file, for the texture of an Environment component |
 
-Adding the same one in the same size again shows the one the project has. Each asset says in its `.asset` file, under `[origin]`, which site, author and licence it is from.
+Adding the same one in the same size again shows the one the project has. Each asset says in its `.asset` file, under `[origin]`, which site, author and licence it is from, and with `isProtected` that nobody may be able to take it out. A file copied out of the project by hand, and imported again, no longer says so.
 
 ambientCG gives a zip for each size, and only what is used of it comes into the project. The PBR material takes some maps together, so these are made into one PNG each: roughness with metalness, and opacity with the colour. A material with an opacity map is cut out where it is less than half opaque (its Alpha Cutoff).
 
@@ -53,13 +63,13 @@ Nothing is asked of a site before the panel is opened.
 ## Not here
 
 - Displacement: the PBR material has no map for it.
-- BlendKit's materials, HDRIs and scenes: they are Blender files. So are some of its models, and what needs an account.
+- BlendKit's materials, HDRIs and scenes: they are Blender files, and so are some of its models. Its models that need a paid plan.
 - ambientCG's decals, atlases, terrains and Substance files.
 - The roughness map of ambientCG's models: an OBJ comes with its colour and normal maps.
 
 ## Another site
 
-Implement `PhAssetSource` (engine/src/asset/PhAssetSource.hpp) and hand it to `PhAssetSourceServer::addSource`. The site is then in the panel with the others.
+Implement `PhAssetSource` (engine/src/asset/PhAssetSource.hpp) and hand it to `PhAssetSourceServer::addSource`. The site is then in the panel with the others. If it has assets that nobody may take out of a work, `protectedLicense()` says what is to be agreed to, and `PhAssetOrigin::isProtected` marks each of them.
 
 ## Dependencies
 

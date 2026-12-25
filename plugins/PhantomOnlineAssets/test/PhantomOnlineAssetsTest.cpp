@@ -16,6 +16,7 @@
 #include "PhSketchfab.hpp"
 #include <PhProject.hpp>
 
+#include <algorithm>
 #include <atomic>
 #include <filesystem>
 #include <memory>
@@ -436,8 +437,27 @@ TEST_F(PhantomBlendKitTest, OnlyFreeCc0ModelsWithAGltfAreFound) {
   EXPECT_EQ(chair.origin.provider, "BlendKit");
   EXPECT_EQ(chair.origin.authors, Names{"Ann"});
   EXPECT_EQ(chair.origin.license, "CC0-1.0");
+  EXPECT_FALSE(chair.origin.isProtected);
   EXPECT_EQ(chair.origin.url,
             "https://www.blendkit.com/asset-gallery-detail/chair/");
+}
+
+TEST_F(PhantomBlendKitTest, WhoAgreedToItFindsRoyaltyFreeModelsToo) {
+  PhOnlineAssetPage page;
+  ASSERT_TRUE(
+      site->search({.words = "chair", .withProtected = true}, {}, page, error))
+      << error;
+  EXPECT_EQ(asked.param("query"),
+            "chair asset_type:model is_free:true "
+            "verification_status:validated sexualizedContent:false");
+  ASSERT_EQ(page.assets.size(), 2u);
+  EXPECT_FALSE(page.assets[0].origin.isProtected);
+  EXPECT_EQ(page.assets[1].id, "royal");
+  EXPECT_TRUE(page.assets[1].origin.isProtected);
+  const PhProtectedLicense license = site->protectedLicense();
+  EXPECT_EQ(page.assets[1].origin.license, license.name);
+  EXPECT_FALSE(license.version.empty());
+  EXPECT_FALSE(license.terms.empty());
 }
 
 TEST_F(PhantomBlendKitTest, AModelIsLocatedWhenItIsWanted) {
@@ -721,6 +741,14 @@ TEST_F(PhantomOnlineAssetsLiveTest, BlendKitGivesModelsThatOpen) {
   ASSERT_NE(model, nullptr);
   EXPECT_FALSE(model->meshes().empty());
   EXPECT_FALSE(model->textures().empty());
+  std::string error;
+  const auto both = server().search(
+      PhBlendKit::kName, {.words = "chair", .withProtected = true}, {}, error);
+  const auto isProtected = [](const PhOnlineAsset &asset) {
+    return asset.origin.isProtected;
+  };
+  EXPECT_TRUE(std::ranges::any_of(both.assets, isProtected)) << error;
+  EXPECT_FALSE(std::ranges::all_of(both.assets, isProtected));
   server().removeSource(PhBlendKit::kName);
 }
 

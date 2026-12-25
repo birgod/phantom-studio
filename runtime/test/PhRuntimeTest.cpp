@@ -899,6 +899,81 @@ TEST_F(PhRuntimeTest, AnExportedApplicationMayNeedItsKeyFromOutside) {
   EXPECT_TRUE(runs({}, seen)) << seen;
 }
 
+// What nobody may be able to take out goes only into an application that keeps
+// it, and what is left of one that failed does not have it.
+TEST_F(PhRuntimeTest, AnExportKeepsWhatIsProtected) {
+  makeProject(true);
+  const fs::path assets = root / "project" / "assets";
+  ASSERT_TRUE(
+      PhWriteImage(PhFilePath::toUtf8(assets / "wall.png"),
+                   *PhImage::createSolid(8, 8, PhColor(1.0f, 0.0f, 0.0f))));
+  std::ofstream(assets / "wall.asset")
+      << "id = \"wall\"\nmode = \"Copy\"\noriginalName = \"wall.png\"\n"
+         "source = \"assets://wall.png\"\ntype = \"ImageTextureResource\"\n"
+         "[origin]\nprovider = \"Site\"\nlicense = \"Royalty Free\"\n"
+         "isProtected = true\n";
+  auto &server = PhEngine::instance().getSubsystem<PhSettingsServer>();
+  auto *settings = PhSettingsServer::section<PhExportSettings>();
+  ASSERT_NE(settings, nullptr);
+  const fs::path out = root / "export";
+  const auto exported = [&](const PhExportSettings &chosen, std::string &seen) {
+    settings->form = chosen.form;
+    settings->packs = chosen.packs;
+    settings->encryption = chosen.encryption;
+    settings->remoteManagement = chosen.remoteManagement;
+    server.saveScope(PhSettingsScope::Project);
+    settings->form = PhExportForm::Application;
+    settings->packs = true;
+    settings->encryption = PhExportEncryption::KeyInProgram;
+    settings->remoteManagement = false;
+    fs::remove_all(out);
+    seen.clear();
+    PhProcess process;
+    EXPECT_TRUE(start(process, {PhFilePath::toUtf8(root / "project"),
+                                "--export", PhFilePath::toUtf8(out)}));
+    waitForLine(process, "Exported to", 300s, seen);
+    const int code = exitCode(process);
+    for (std::string line; process.readLineFor(line, 100ms);)
+      seen += line + "\n";
+    return code;
+  };
+  const auto isLoose = [&] {
+    for (const auto &entry : fs::recursive_directory_iterator(out))
+      if (entry.path().filename() == "wall.png")
+        return true;
+    return false;
+  };
+
+  std::string seen;
+  PhExportSettings chosen;
+  chosen.encryption = PhExportEncryption::None;
+  chosen.remoteManagement = true;
+  EXPECT_EQ(exported(chosen, seen), 1) << seen;
+  EXPECT_NE(seen.find("wall.asset (Royalty Free): nobody may"),
+            std::string::npos)
+      << seen;
+  EXPECT_NE(seen.find("encrypt it"), std::string::npos) << seen;
+  EXPECT_NE(seen.find("remote management"), std::string::npos) << seen;
+  EXPECT_FALSE(fs::exists(out));
+
+  EXPECT_EQ(exported({}, seen), 0) << seen;
+  EXPECT_FALSE(isLoose());
+
+  chosen = {};
+  chosen.form = PhExportForm::Folder;
+  EXPECT_EQ(exported(chosen, seen), 0) << seen;
+  EXPECT_NE(seen.find("keep the folder to yourself"), std::string::npos)
+      << seen;
+  EXPECT_TRUE(isLoose());
+
+  // Seen only when it is packed: a script opens it.
+  std::ofstream(assets / "open.py") << "open('wall.png')\n";
+  EXPECT_EQ(exported({}, seen), 1) << seen;
+  EXPECT_NE(seen.find("wall.png is under a licence"), std::string::npos)
+      << seen;
+  EXPECT_FALSE(isLoose());
+}
+
 // The compiler of shader graphs stays behind: what goes is what it made, and
 // with that the graph draws.
 TEST_F(PhRuntimeTest, AnExportCarriesShadersAndNotTheirCompiler) {

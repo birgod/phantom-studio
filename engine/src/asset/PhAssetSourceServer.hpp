@@ -21,6 +21,7 @@ struct PH_API PhAssetSourceInfo {
   std::string website;
   std::string credit;
   std::vector<PhOnlineAssetKind> kinds;
+  PhProtectedLicense protectedLicense;
 };
 
 // Files fetched and not yet the project's. They are deleted with this.

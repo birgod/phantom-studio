@@ -186,6 +186,7 @@ PhPackedProject phPackProject(const fs::path &project, const fs::path &assets,
   std::set<std::string> sources; // of these, what an asset is read from
   std::set<std::string> named;   // paths given somewhere, in lower case
   std::set<std::string> read;    // what any asset is read from
+  std::set<std::string> guarded; // of protected assets, in lower case
   std::vector<PhArchive> assetsRead;
   const std::string assetsName = nameIn(assets, project);
   const auto lookThrough = [&](const std::string &text) {
@@ -214,6 +215,9 @@ PhPackedProject phPackProject(const fs::path &project, const fs::path &assets,
         file = assetsName + "/" + given.substr(PhFilePath::AssetsPrefix.size());
       else if (given.starts_with(PhFilePath::ProjectPrefix))
         file = given.substr(PhFilePath::ProjectPrefix.size());
+      if (const PhArchive *origin = asset->find("origin");
+          origin && origin->value("isProtected", false))
+        guarded.insert(PhString::toLower(file));
       if (const auto it = files.find(file);
           it != files.end() && !isDocument(it->second)) {
         read.insert(file);
@@ -308,6 +312,9 @@ PhPackedProject phPackProject(const fs::path &project, const fs::path &assets,
         next = std::move(further);
       }
     }
+    if (guarded.contains(PhString::toLower(name)))
+      for (const std::string &each : beside)
+        guarded.insert(PhString::toLower(each));
     const auto model = cook.cook(name, file);
     if (!model) {
       sources.erase(name);
@@ -328,6 +335,16 @@ PhPackedProject phPackProject(const fs::path &project, const fs::path &assets,
     dropNamed(sources);
   dropNamed(inModels);
   packed.insert(sources.begin(), sources.end());
+  for (const auto &[name, path] : files)
+    if (guarded.contains(PhString::toLower(name)) && !packed.contains(name) &&
+        !inModels.contains(name)) {
+      result.error = std::format(
+          "{} is under a licence that asks that nobody can take it out, and it "
+          "would stay a file of its own: another one there, such as a script, "
+          "names it by its path, or it is of a kind that cannot be packed",
+          name);
+      return result;
+    }
 
   PhFilePackWriter writer(pack, key);
   for (const std::string &name : packed) {

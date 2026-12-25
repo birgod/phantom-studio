@@ -561,3 +561,45 @@ TEST_F(PhProjectPackTest, APictureOfAModelMayBeSomethingElseToo) {
   EXPECT_FALSE(isCompressed("Told"));
   EXPECT_TRUE(isCompressed("Used"));
 }
+
+// One nobody may take out is in the pack, with all it is read with, or there is
+// no pack.
+TEST_F(PhProjectPackTest, WhatIsProtectedDoesNotStayBeside) {
+  const std::string triangle = "v 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvt 1 0\n"
+                               "vt 0 1\nusemtl Wood\nf 1/1 2/2 3/3\n";
+  const std::string origin =
+      "[origin]\nprovider = \"Site\"\nisProtected = true\n";
+  const auto makeProject = [&] {
+    fs::remove_all(root / "project");
+    asset("Chair", "SceneContainer3dResource", "chair/Chair.obj", origin);
+    write("project/assets/chair/Chair.obj", "mtllib Chair.mtl\n" + triangle);
+    write("project/assets/chair/Chair.mtl",
+          "newmtl Wood\nKd 1 1 1\nmap_Kd wood.png\n");
+    picture("chair/wood.png");
+    write("project/assets/notes.txt", "nobody's");
+  };
+  makeProject();
+  PhPackedProject made;
+  ASSERT_NE(pack(made), nullptr);
+  EXPECT_EQ(made.loose, std::vector<std::string>{"assets/notes.txt"});
+
+  const auto problem = [&](const std::string &name, const std::string &text) {
+    fs::remove(root / "project.phpack");
+    makeProject();
+    write("project/assets/" + name, text);
+    const PhPackedProject refused = phPackProject(
+        root / "project", root / "project" / "assets", root / "project.phpack");
+    EXPECT_FALSE(fs::exists(root / "project.phpack"));
+    return refused.error;
+  };
+  EXPECT_TRUE(problem("tool.py", "open('Chair.obj')\n")
+                  .starts_with("assets/chair/Chair.obj is under a licence"));
+  EXPECT_TRUE(problem("tool.py", "open('wood.png')\n")
+                  .starts_with("assets/chair/wood.png is under a licence"));
+  // The asset may write its file in other letters, where that is the same file.
+  EXPECT_TRUE(problem("Chair.asset", "id = \"Chair\"\nmode = \"Copy\"\n"
+                                     "source = \"assets://chair/CHAIR.obj\"\n"
+                                     "type = \"SceneContainer3dResource\"\n" +
+                                         origin)
+                  .starts_with("assets/chair/Chair.obj is under a licence"));
+}

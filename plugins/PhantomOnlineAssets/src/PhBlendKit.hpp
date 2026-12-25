@@ -9,9 +9,9 @@
 // drawn in Blender. The site searches, by the API its own add-ons use; there is
 // no other description of it.
 //
-// Only its CC0 models that need no account. Its Royalty Free licence asks that
-// nobody can take a model out of what it is used in, and an exported project
-// has its files as they are.
+// Only its models that need no account: those under CC0, and, for who agreed to
+// it, those under its Royalty Free licence, which asks that nobody can take a
+// model out of what it is used in.
 class PhBlendKit : public PhAssetSource {
 public:
   static constexpr const char *kName = "BlendKit";
@@ -22,10 +22,11 @@ public:
 
   std::string name() const override { return kName; }
   std::string website() const override { return "https://www.blendkit.com"; }
-  std::string credit() const override { return "CC0 models from BlendKit"; }
+  std::string credit() const override { return "Models from BlendKit"; }
   std::vector<PhOnlineAssetKind> kinds() const override {
     return {PhOnlineAssetKind::Model};
   }
+  PhProtectedLicense protectedLicense() const override;
   PhHttpClient::Headers headers() const override;
 
   bool search(const PhOnlineAssetQuery &query, std::stop_token stop,

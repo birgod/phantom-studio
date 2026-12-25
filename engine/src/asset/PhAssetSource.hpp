@@ -37,6 +37,9 @@ struct PhOnlineAssetQuery {
   std::optional<PhOnlineAssetKind> kind;
   size_t offset = 0;
   size_t limit = 60;
+  // Also those of PhAssetSource::protectedLicense(). Whoever asks for them
+  // knows it and agreed to it.
+  bool withProtected = false;
 };
 
 struct PhOnlineAssetPage {
@@ -93,6 +96,17 @@ struct PhOnlineAssetVariant {
   }
 };
 
+// A licence a site has things under that may go into a work, but that nobody
+// may be able to take out of it again (PhAssetOrigin::isProtected).
+struct PhProtectedLicense {
+  std::string name; // empty for none
+  // Of its text. Who agreed to another one is asked again.
+  std::string version;
+  std::string url;
+  // What it asks, in short, for whoever is about to agree to it.
+  std::string terms;
+};
+
 // A site assets are got from: a plugin implements it and hands it to
 // PhAssetSourceServer. It only says what there is and where; fetching the
 // files, and making assets of them, is the server's.
@@ -109,6 +123,7 @@ public:
   // Poly Haven"). Empty for nothing.
   virtual std::string credit() const { return {}; }
   virtual std::vector<PhOnlineAssetKind> kinds() const = 0;
+  virtual PhProtectedLicense protectedLicense() const { return {}; }
   // What every request to the site carries, those for files too: nothing
   // secret, a file may be at another host.
   virtual PhHttpClient::Headers headers() const { return {}; }

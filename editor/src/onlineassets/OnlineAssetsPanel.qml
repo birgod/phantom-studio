@@ -12,6 +12,14 @@ Rectangle {
 
     readonly property var chosen: onlineAssetsModel.chosen
     readonly property bool isAnyChosen: chosen.id !== undefined
+    readonly property var license: onlineAssetsModel.protectedLicense
+    // Its terms are shown, to be agreed to.
+    property bool isAsking: false
+
+    Connections {
+        target: onlineAssetsModel
+        function onSourcesChanged() { root.isAsking = false }
+    }
 
     function kindLabel(kind) {
         switch (kind) {
@@ -104,6 +112,79 @@ Rectangle {
             }
         }
 
+        // ── A licence to agree to before its assets are shown ───────────
+        PhCheckBox {
+            objectName: "withProtected"
+            visible: root.license.name !== undefined
+            text: qsTr("Show %1 assets too").arg(root.license.name ?? "")
+            checked: onlineAssetsModel.withProtected || root.isAsking
+            onToggled: {
+                if (onlineAssetsModel.withProtected)
+                    onlineAssetsModel.leaveProtectedOut()
+                else
+                    root.isAsking = !root.isAsking
+            }
+        }
+        Rectangle {
+            id: terms
+            objectName: "terms"
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            visible: root.isAsking && root.license.name !== undefined
+            radius: theme.metric.radiusSmall
+            color: theme.color.control.background
+
+            // The answer is in sight however small the panel is.
+            PhScrollView {
+                id: termsText
+                anchors { left: parent.left; right: parent.right
+                          top: parent.top; margins: 10 }
+                height: Math.min(contentHeight, terms.height - answer.height - 30)
+                contentWidth: availableWidth
+                clip: true
+                ColumnLayout {
+                    width: termsText.availableWidth
+                    spacing: 6
+                    PhLabel {
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                        color: theme.color.text
+                        text: root.license.terms ?? ""
+                    }
+                    PhLabel {
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                        color: theme.color.textMuted
+                        text: qsTr("A project with one of them is exported only as an application that is packed and encrypted, and without remote management.")
+                    }
+                }
+            }
+            RowLayout {
+                id: answer
+                anchors { left: parent.left; right: parent.right
+                          top: termsText.bottom; margins: 10 }
+                spacing: 8
+                Link {
+                    Layout.fillWidth: true
+                    color: theme.color.accent
+                    text: qsTr("Read all of the terms (%1)").arg(root.license.version ?? "")
+                    url: root.license.url ?? ""
+                }
+                PhButton {
+                    text: qsTr("Cancel")
+                    onClicked: root.isAsking = false
+                }
+                PhButton {
+                    objectName: "agree"
+                    text: qsTr("I Agree")
+                    onClicked: {
+                        onlineAssetsModel.agreeToLicense()
+                        root.isAsking = false
+                    }
+                }
+            }
+        }
+
         RowLayout {
             Layout.fillWidth: true
             visible: onlineAssetsModel.state === "failed"
@@ -121,6 +202,7 @@ Rectangle {
         GridView {
             id: grid
             objectName: "grid"
+            visible: !terms.visible
 
             readonly property int columns: Math.max(1, Math.floor(width / 132))
 
@@ -139,6 +221,7 @@ Rectangle {
                 required property string assetId
                 required property string name
                 required property string picture
+                required property bool isProtected
                 readonly property bool isChosen: root.chosen.id === assetId
 
                 width: grid.cellWidth
@@ -169,6 +252,14 @@ Rectangle {
                             asynchronous: true
                             smooth: true
                             mipmap: true
+                        }
+                        Image {
+                            objectName: "protected"
+                            anchors { top: parent.top; right: parent.right; margins: 5 }
+                            width: 14; height: 14
+                            sourceSize: Qt.size(28, 28)
+                            visible: tile.isProtected
+                            source: "image://phicon/lock?color=%23e0b050"
                         }
                     }
                     PhLabel {
@@ -230,6 +321,14 @@ Rectangle {
                             ? qsTr("%1, by %2").arg(root.chosen.license).arg(root.chosen.authors)
                             : root.chosen.license
                     url: root.isAnyChosen ? root.chosen.licenseUrl : ""
+                }
+                PhLabel {
+                    objectName: "chosenProtected"
+                    Layout.fillWidth: true
+                    visible: root.isAnyChosen && root.chosen.isProtected
+                    elide: Text.ElideRight
+                    color: theme.color.textMuted
+                    text: qsTr("Exported only packed and encrypted")
                 }
             }
             PhComboBox {

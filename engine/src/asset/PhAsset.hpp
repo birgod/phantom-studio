@@ -29,6 +29,9 @@ struct PH_API PhAssetOrigin {
   std::string license; // an SPDX id where there is one: "CC0-1.0"
   std::string licenseUrl;
   std::string name; // what it is called there: "Old Chair"
+  // The licence asks that nobody can take it out of the work it is used in: an
+  // export hands it on only packed and encrypted.
+  bool isProtected = false;
 
   bool isEmpty() const { return provider.empty() && url.empty(); }
   bool operator==(const PhAssetOrigin &) const = default;

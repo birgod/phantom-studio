@@ -118,6 +118,7 @@ struct Planner {
   bool hasMovies = false;
   bool hasOutputs = false;
   std::vector<fs::path> shaderGraphs; // their .asset files
+  std::string protectedLicense;       // of the first protected asset
   // The code of its Point Code nodes, and where it is.
   std::map<std::string, std::string> pointCodes;
 
@@ -278,6 +279,12 @@ struct Planner {
     type(assetType, where);
     if (PhTypeRegistry::isDerivedFrom(assetType, "CompiledGraphResource"))
       shaderGraphs.push_back(path);
+    if (const PhArchive *origin = doc.find("origin");
+        origin && origin->value("isProtected", false)) {
+      if (report.protectedAssets.empty())
+        protectedLicense = origin->value("license", "");
+      report.protectedAssets.push_back(where);
+    }
     // What was changed on it since its file was read.
     if (const PhArchive *changed = doc.find("overrides"))
       archive(*changed, PhTypeRegistry::findType(assetType), where);
@@ -564,6 +571,7 @@ struct Planner {
         outputs();
       package(chosen);
     }
+    protect(chosen);
 #if defined(_WIN32)
     program += ".exe";
 #elif defined(__APPLE__)
@@ -571,6 +579,28 @@ struct Planner {
       program += ".app";
 #endif
     report.program = program;
+  }
+
+  // What is under a licence that asks that nobody can take it out.
+  void protect(const PhExportSettings &chosen) {
+    if (report.protectedAssets.empty())
+      return;
+    std::string what = report.protectedAssets.front();
+    if (const size_t more = report.protectedAssets.size() - 1; more > 0)
+      what += std::format(" and {} more", more);
+    what += std::format(" ({}): nobody may be able to take it out",
+                        protectedLicense);
+    if (chosen.form == PhExportForm::Folder) {
+      report.warnings.push_back(
+          what + ". This folder has it as a file, so keep the folder to "
+                 "yourself, and hand on an application instead");
+      return;
+    }
+    if (!chosen.packs || chosen.encryption == PhExportEncryption::None)
+      report.errors.push_back(
+          what + ". Pack the project into one file, and encrypt it");
+    if (chosen.remoteManagement)
+      report.errors.push_back(what + ". Turn off remote management (MCP)");
   }
 
   // One file to hand on and a signature, and what this machine lacks for them.
@@ -1240,6 +1270,12 @@ PhExportReport phWriteExport(PhExportReport report,
     step(folder, report);
     if (!report.errors.empty()) {
       report.succeeded = false;
+      const fs::path files = placesIn(folder, report).files;
+      // The copy of the project is not left lying there unprotected.
+      if (std::error_code none; report.form == PhExportForm::Application &&
+                                !report.protectedAssets.empty() &&
+                                !fs::exists(files / PhExportedApp::kPack, none))
+        fs::remove_all(files / PhExportedApp::kProject, none);
       return report;
     }
   }
@@ -1376,6 +1412,11 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "What plugins that are not shipped made in the project for it to "
             "run on without them, relative to the project: shipped there")
+      .property("protectedAssets", &PhExportReport::protectedAssets)
+      .meta(PhMeta::Description,
+            "Assets whose licence asks that nobody can take them out, relative "
+            "to the project: only an application that is packed and encrypted "
+            "may have them")
       .property("copied", &PhExportReport::copied)
       .meta(PhMeta::Description,
             "Files from outside the project that were copied in")

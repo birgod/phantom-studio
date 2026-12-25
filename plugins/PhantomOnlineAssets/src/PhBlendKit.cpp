@@ -19,6 +19,9 @@ constexpr size_t kMostAtOnce = 100;
 // by Draco, which the engine does not read.
 constexpr const char *kFileType = "gltf_godot";
 
+constexpr const char *kLicenses = "https://www.blendkit.com/docs/licenses/";
+constexpr const char *kRoyaltyFree = "BlendKit Royalty Free";
+
 const PhArchive *modelFile(const PhArchive &asset) {
   if (const PhArchive *files = asset.find("files"); files && files->isArray())
     for (const PhArchive &file : files->elements())
@@ -48,6 +51,22 @@ PhBlendKit::PhBlendKit(std::string api, std::string userAgent)
     : _api(std::move(api)), _userAgent(phSiteUserAgent(userAgent)),
       _scene(newUuid()) {}
 
+// 5.4, 5.5, 5.7 and 5.8 of the terms.
+PhProtectedLicense PhBlendKit::protectedLicense() const {
+  return {
+      .name = kRoyaltyFree,
+      .version = "2026-06-12",
+      .url = "https://www.blendkit.com/terms-and-conditions/",
+      .terms =
+          "You may use these models in any work, sold or not, and show it "
+          "anywhere, without naming the author.\n"
+          "You may not pass a model on by itself, nor in anything it can be "
+          "taken out of again: not in a project folder either. You answer for "
+          "it when somebody does take one out.\n"
+          "The licence is between you and the author of the model, from when "
+          "you download it."};
+}
+
 PhHttpClient::Headers PhBlendKit::headers() const {
   return {{"User-Agent", _userAgent}};
 }
@@ -59,11 +78,13 @@ bool PhBlendKit::search(const PhOnlineAssetQuery &query, std::stop_token stop,
   std::ranges::replace_if(
       words, [](char c) { return c == '+' || c == ':'; }, ' ');
   const size_t size = std::clamp(query.limit, size_t{1}, kMostAtOnce);
-  const std::string path = std::format(
-      "/api/v1/search/?query={}+asset_type:model+license:cc_zero+is_free:true"
-      "+verification_status:validated+sexualizedContent:false"
-      "&page_size={}&page={}",
-      phUrlEncode(PhString::trim(words)), size, query.offset / size + 1);
+  const std::string path =
+      std::format("/api/v1/search/?query={}+asset_type:model{}+is_free:true"
+                  "+verification_status:validated+sexualizedContent:false"
+                  "&page_size={}&page={}",
+                  phUrlEncode(PhString::trim(words)),
+                  query.withProtected ? "" : "+license:cc_zero", size,
+                  query.offset / size + 1);
   PhArchive answer;
   if (!phAskSite(_api, path, headers(), std::move(stop), answer, error))
     return false;
@@ -80,7 +101,10 @@ bool PhBlendKit::search(const PhOnlineAssetQuery &query, std::stop_token stop,
     PhOnlineAsset asset;
     asset.id = said.value("assetBaseId", "");
     // What the query asks for, seen to: the origin says it is so.
-    if (asset.id.empty() || said.value("license", "") != "cc_zero" ||
+    const std::string license = said.value("license", "");
+    const bool isRoyaltyFree = license == "royalty_free";
+    if (asset.id.empty() ||
+        !(license == "cc_zero" || (isRoyaltyFree && query.withProtected)) ||
         !said.value("isFree", false) || !modelFile(said))
       continue;
     asset.name = said.value("displayName", "");
@@ -98,8 +122,9 @@ bool PhBlendKit::search(const PhOnlineAssetQuery &query, std::stop_token stop,
         author && author->isObject())
       if (std::string who = author->value("fullName", ""); !who.empty())
         asset.origin.authors = {std::move(who)};
-    asset.origin.license = "CC0-1.0";
-    asset.origin.licenseUrl = "https://www.blendkit.com/docs/licenses/";
+    asset.origin.license = isRoyaltyFree ? kRoyaltyFree : "CC0-1.0";
+    asset.origin.licenseUrl = kLicenses;
+    asset.origin.isProtected = isRoyaltyFree;
     page.assets.push_back(std::move(asset));
   }
   return true;

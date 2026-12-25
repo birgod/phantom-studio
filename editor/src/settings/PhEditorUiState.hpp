@@ -63,6 +63,9 @@ public:
   // Projects whose script packages someone let this machine download and
   // install (PhPackagesModel), by root folder.
   std::vector<std::string> packageApprovedProjects;
+  // Licences of asset sites someone agreed to here, and whose assets are shown
+  // since (PhOnlineAssetsModel): their name and the version of their text.
+  std::vector<std::string> agreedAssetLicenses;
 };
 
 // The live instance, or nullptr before the settings server is up.

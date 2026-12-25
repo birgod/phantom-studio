@@ -30,6 +30,9 @@ struct PH_API PhPackedProject {
 // the engine and the GPU take them (PhProjectCook). A model that comes in
 // variants, or that a plugin reads in its own way (a VRM), stays where it is.
 //
+// One whose licence asks that nobody can take it out (PhAssetOrigin::
+// isProtected) is in the pack, or there is none and `error` names it.
+//
 // `project` is the copy that is shipped, `assets` the folder in it. With a key
 // the pack is encrypted; what stays beside it is not.
 PH_API PhPackedProject phPackProject(const std::filesystem::path &project,
