@@ -112,7 +112,9 @@ protected:
   }
   bool doubleClick(const PhVector2f &local) {
     click(local);
+    press(local); // Qt tells of the second one before the double-click
     const bool taken = editor->doubleClick(inView(local));
+    move(local); // a hand is never quite still
     release(local);
     return taken;
   }

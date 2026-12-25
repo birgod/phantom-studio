@@ -17,6 +17,7 @@
 #include <cmath>
 #include <functional>
 #include <memory>
+#include <utility>
 #include <vector>
 
 static constexpr float kPointPx = 9.0f;
@@ -77,6 +78,7 @@ struct PhPathEditLayerComponent::Impl {
   PhVectorShape2d undoMask; // what undoing the drag goes back to
   Handle dragHandle;        // no knot: the points are dragged
   bool pressInserted = false;
+  bool clickInserted = false; // so did the press before
 
   bool isSelected(int i) const {
     return std::find(selection.begin(), selection.end(), i) != selection.end();
@@ -256,7 +258,7 @@ bool PhPathEditLayerComponent::onMouseButton(const PhMouseButtonEvent &e) {
   const PhVector2f mouse(e.x, e.y);
   if (e.action == PhMouseButtonEvent::Action::Press) {
     _impl->dropGonePoints(comp->vectorShape().pointCount());
-    _impl->pressInserted = false;
+    _impl->clickInserted = std::exchange(_impl->pressInserted, false);
     updateHot(mouse);
     const int hit = _impl->hotIndex;
     const bool ctrl = e.modifiers & PhModCtrl;
@@ -354,8 +356,14 @@ bool PhPathEditLayerComponent::onDoubleClick(const PhVector2f &viewportMouse) {
   const int hit = hitTest(viewportMouse);
   if (!comp || hit < 0)
     return false;
+  // The press of the second click drags nothing: its release would put the
+  // point back as it was, or be a step of its own.
+  _impl->dragAnchor = -1;
+  _impl->dragHandle = {};
+  _impl->dragMoved = false;
+  _impl->pressCollapseIndex = -1;
   // One that the first of the two clicks has made stays as it was made.
-  if (_impl->pressInserted)
+  if (_impl->clickInserted)
     return true;
   const PhVectorShape2d before = comp->vectorShape();
   PhVectorShape2d m = before;
