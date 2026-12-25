@@ -10,6 +10,7 @@
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <numbers>
 #include <tuple>
 #include <utility>
 
@@ -199,8 +200,14 @@ PhUsdSurface PhUsdMaterials::make(const UsdShadeMaterial &material,
 
   made.baseMetalness = metalness.number(0.0f);
   made.specularRoughness = roughness.number(0.5f);
-  made.metalnessRoughnessMap = metalnessRoughnessMap(
-      metalness, roughness, made.key + ".metalnessRoughness");
+  setStretch(shaded, made);
+  if (made.metalnessRoughnessMap < 0) {
+    PhUsdInput rough = roughness;
+    if (rough.isValue())
+      rough.value = GfVec4f(made.specularRoughness);
+    made.metalnessRoughnessMap = metalnessRoughnessMap(
+        metalness, rough, made.key + ".metalnessRoughness");
+  }
   if (made.metalnessRoughnessMap >= 0) {
     if (metalness.texture)
       made.baseMetalness = 1.0f;
@@ -241,11 +248,18 @@ PhUsdSurface PhUsdMaterials::make(const UsdShadeMaterial &material,
       made.coatRoughness = 1.0f;
   }
   made.coatIor = shaded.coatIor;
-  made.fuzzWeight = shaded.fuzzWeight;
-  made.fuzzColor = shaded.fuzzColor;
-  made.fuzzRoughness = shaded.fuzzRoughness;
-  made.specularRoughnessAnisotropy = shaded.anisotropy;
-  made.geometryTangentRotation = shaded.tangentRotation;
+  made.fuzzWeight =
+      shaded.fuzzWeight.texture ? 1.0f : shaded.fuzzWeight.number(0.0f);
+  made.fuzzColor = shaded.fuzzColor.color({1.0f, 1.0f, 1.0f, 1.0f});
+  made.fuzzRoughness = shaded.fuzzRoughness.number(0.5f);
+  if (made.fuzzWeight > 0.0f) {
+    made.fuzzColorMap = fuzzColorMap(shaded.fuzzColor, shaded.fuzzWeight,
+                                     made.key + ".fuzzColor", made.fuzzColor);
+    made.fuzzRoughnessMap =
+        numberMap(shaded.fuzzRoughness, 3, made.key + ".fuzzRoughness");
+    if (made.fuzzRoughnessMap >= 0)
+      made.fuzzRoughness = 1.0f;
+  }
   made.doubleSided = shaded.thin;
 
   if (shaded.luminance > 0.0f) {
@@ -270,7 +284,7 @@ PhUsdSurface PhUsdMaterials::make(const UsdShadeMaterial &material,
   // is made into one map lies as the first of it.
   bool isLost = false;
   const auto lies = [&](PhPbrMap map, int taken,
-                        std::initializer_list<const Input *> inputs) {
+                        const std::vector<const Input *> &inputs) {
     const PhUsdCoordinates *uv = nullptr;
     for (const Input *input : inputs)
       if (taken >= 0 && input->texture) {
@@ -299,8 +313,19 @@ PhUsdSurface PhUsdMaterials::make(const UsdShadeMaterial &material,
   lies(PhPbrMap::CoatNormal, made.coatNormalMap, {&coatNormal});
   lies(PhPbrMap::CoatWeight, made.coatWeightMap, {&shaded.coatWeight});
   lies(PhPbrMap::CoatRoughness, made.coatRoughnessMap, {&shaded.coatRoughness});
+  // What only goes by the other of these two lies as that does.
   lies(PhPbrMap::MetalnessRoughness, made.metalnessRoughnessMap,
-       {&roughness, &metalness});
+       roughness.texture || metalness.texture
+           ? std::vector<const Input *>{&roughness, &metalness}
+           : std::vector<const Input *>{&shaded.anisotropy});
+  lies(PhPbrMap::SpecularRoughnessAnisotropy,
+       made.specularRoughnessAnisotropyMap,
+       shaded.anisotropy.texture || shaded.turn.texture
+           ? std::vector<const Input *>{&shaded.anisotropy, &shaded.turn}
+           : std::vector<const Input *>{&roughness});
+  lies(PhPbrMap::FuzzColor, made.fuzzColorMap,
+       {&shaded.fuzzColor, &shaded.fuzzWeight});
+  lies(PhPbrMap::FuzzRoughness, made.fuzzRoughnessMap, {&shaded.fuzzRoughness});
   lies(PhPbrMap::GeometryOcclusion, made.geometryOcclusionMap, {&occlusion});
   lies(PhPbrMap::EmissionColor, made.emissionColorMap, {&emission});
   if (isLost)
@@ -585,7 +610,152 @@ int PhUsdMaterials::numberMap(const Input &number, int channel,
   const Channel from = channelOf(*number.texture, 0, false);
   if (image && from.isPlain() && from.component == channel)
     return addFile(*number.texture, *image);
-  return addMade(*number.texture, {from, from, from}, key);
+  std::vector<Channel> channels(3, from);
+  if (channel == 3)
+    channels.push_back(from);
+  return addMade(*number.texture, channels, key);
+}
+
+int PhUsdMaterials::fuzzColorMap(const Input &color, const Input &weight,
+                                 const std::string &key, PhColor &factor) {
+  if (!weight.texture)
+    return color.texture ? baseColorMap(color, {}, false, key, factor) : -1;
+  // How much there is of it is in the colour, encoded as that is: so it is
+  // still their product.
+  std::vector<Channel> channels{channelOf(*weight.texture, 0, false)};
+  for (uint8_t &value : channels[0].table)
+    value = static_cast<uint8_t>(
+        std::lround(std::pow(value / 255.0f, 1.0f / Gamma) * 255.0f));
+  if (color.texture) {
+    const auto carried = factorOf(*color.texture);
+    factor = PhColor(carried[0], carried[1], carried[2], 1.0f);
+    for (int i = 0; i < 3; ++i)
+      channels.push_back(channelOf(*color.texture, i, true, carried[i]));
+  }
+  int width = 1;
+  int height = 1;
+  const auto from = pixelsOf(channels, width, height);
+  std::vector<uint8_t> pixels(size_t(width) * height * 3);
+  for (size_t i = 0; i < pixels.size(); ++i) {
+    const uint8_t *one = from.data() + i / 3 * channels.size();
+    const int tint = color.texture ? one[1 + i % 3] : 255;
+    pixels[i] = static_cast<uint8_t>((one[0] * tint + 127) / 255);
+  }
+  return addPixels(color.texture ? *color.texture : *weight.texture, pixels,
+                   width, height, key);
+}
+
+namespace {
+
+// Roughness and anisotropy as OpenPBR has them, of a surface that says them so.
+std::array<float, 2> stretched(PhUsdShaded::Stretch stretch, float roughness,
+                               float much) {
+  if (stretch == PhUsdShaded::Stretch::OpenPbr || much <= 0.0f)
+    return {roughness, std::max(much, 0.0f)};
+  Ph3dDecodeMaterial made;
+  // As smooth as the engine lets any be.
+  const float rough = std::max(roughness * roughness, 0.0009f);
+  if (stretch == PhUsdShaded::Stretch::Gltf) {
+    made.setRoughnessEachWay(
+        std::lerp(rough, 1.0f, std::min(much * much, 1.0f)), rough);
+  } else {
+    const float aspect = std::sqrt(1.0f - std::min(much, 0.98f));
+    made.setRoughnessEachWay(std::min(rough / aspect, 1.0f), rough * aspect);
+  }
+  return {made.specularRoughness, made.specularRoughnessAnisotropy};
+}
+
+} // namespace
+
+void PhUsdMaterials::setStretch(const PhUsdShaded &shaded,
+                                Ph3dDecodeMaterial &made) {
+  enum { Rough, Metal, Much, Turn, Count };
+  const Input *const inputs[Count] = {&shaded.roughness, &shaded.metalness,
+                                      &shaded.anisotropy, &shaded.turn};
+  const auto isDrawn = [&](int i) { return inputs[i]->texture.has_value(); };
+  const std::array<float, Count> numbers{
+      shaded.roughness.number(0.5f), shaded.metalness.number(0.0f),
+      shaded.anisotropy.number(0.0f), shaded.turn.number(0.0f)};
+  if (!isDrawn(Much) && numbers[Much] <= 0.0f)
+    return;
+  made.geometryTangentRotation =
+      isDrawn(Turn) ? 0.0f : numbers[Turn] * shaded.turned;
+  // With OpenPBR's the one does not go by the other.
+  const bool isBoth = shaded.stretch != PhUsdShaded::Stretch::OpenPbr &&
+                      (isDrawn(Rough) || isDrawn(Much));
+  if (!isBoth) {
+    const auto [roughness, anisotropy] =
+        stretched(shaded.stretch, numbers[Rough], numbers[Much]);
+    made.specularRoughness = roughness;
+    made.specularRoughnessAnisotropy = anisotropy;
+    if (!isDrawn(Much) && !isDrawn(Turn))
+      return;
+  }
+
+  // Lying differently, what is at a pixel of the one is at any of the other's:
+  // each then goes by the other as a whole.
+  const int first = isDrawn(Rough) ? Rough : isDrawn(Metal) ? Metal : Much;
+  const int second = isDrawn(Much) ? Much : isDrawn(Turn) ? Turn : Rough;
+  const Texture &rough =
+      isDrawn(first) ? *inputs[first]->texture : *inputs[Turn]->texture;
+  const Texture &way = *inputs[second]->texture;
+  const bool isTogether = rough.uv.isAs(way.uv);
+  const auto make = [&](bool isWay) {
+    std::array<float, Count> value = numbers;
+    std::vector<Channel> channels;
+    std::vector<int> which;
+    for (int i = 0; i < Count; ++i) {
+      if (!isDrawn(i))
+        continue;
+      const Channel channel = channelOf(*inputs[i]->texture, 0, false);
+      if (isTogether || isWay == (i >= Much)) {
+        channels.push_back(channel);
+        which.push_back(i);
+        continue;
+      }
+      int width = 1;
+      int height = 1;
+      double sum = 0.0;
+      const auto all = pixelsOf({channel}, width, height);
+      for (const uint8_t one : all)
+        sum += one;
+      value[i] = static_cast<float>(sum / all.size() / 255.0);
+    }
+    int width = 1;
+    int height = 1;
+    const auto from = pixelsOf(channels, width, height);
+    std::vector<uint8_t> pixels(size_t(width) * height * 3);
+    const auto byte = [](float number) {
+      return static_cast<uint8_t>(
+          std::lround(std::clamp(number, 0.0f, 1.0f) * 255.0f));
+    };
+    for (size_t i = 0; i < pixels.size(); i += 3) {
+      for (size_t c = 0; c < which.size(); ++c)
+        value[which[c]] = from[i / 3 * which.size() + c] / 255.0f;
+      const auto [roughness, anisotropy] =
+          stretched(shaded.stretch, value[Rough], value[Much]);
+      const float angle =
+          value[Turn] * shaded.turned * std::numbers::pi_v<float> / 180.0f;
+      const std::array<float, 3> shown =
+          isWay ? std::array{0.5f + (isDrawn(Turn) ? 0.5f * std::cos(angle)
+                                                   : 0.5f),
+                             0.5f + (isDrawn(Turn) ? 0.5f * std::sin(angle)
+                                                   : 0.0f),
+                             anisotropy}
+                : std::array{1.0f, roughness,
+                             isDrawn(Metal) ? value[Metal] : 1.0f};
+      std::ranges::transform(shown, pixels.begin() + i, byte);
+    }
+    return addPixels(isWay ? way : rough, pixels, width, height,
+                     made.key +
+                         (isWay ? ".anisotropy" : ".metalnessRoughness"));
+  };
+  made.specularRoughnessAnisotropy = 1.0f;
+  made.specularRoughnessAnisotropyMap = make(true);
+  if (isBoth) {
+    made.specularRoughness = 1.0f;
+    made.metalnessRoughnessMap = make(false);
+  }
 }
 
 int PhUsdMaterials::addFile(const Texture &texture, const Image &image) {
@@ -602,11 +772,11 @@ int PhUsdMaterials::addFile(const Texture &texture, const Image &image) {
   return _files[which] = add(std::move(made), texture, key);
 }
 
-int PhUsdMaterials::addMade(const Texture &like,
-                            const std::vector<Channel> &channels,
-                            const std::string &key) {
-  int width = 1;
-  int height = 1;
+std::vector<uint8_t>
+PhUsdMaterials::pixelsOf(const std::vector<Channel> &channels, int &width,
+                         int &height) {
+  width = 1;
+  height = 1;
   for (const Channel &channel : channels)
     if (channel.image) {
       width = std::max(width, channel.image->width);
@@ -634,11 +804,26 @@ int PhUsdMaterials::addMade(const Texture &like,
           channel.table[from ? from[i * image->channels + channel.component]
                              : 255];
   }
+  return pixels;
+}
+
+int PhUsdMaterials::addMade(const Texture &like,
+                            const std::vector<Channel> &channels,
+                            const std::string &key) {
+  int width = 1;
+  int height = 1;
+  const auto pixels = pixelsOf(channels, width, height);
+  return addPixels(like, pixels, width, height, key);
+}
+
+int PhUsdMaterials::addPixels(const Texture &like,
+                              const std::vector<uint8_t> &pixels, int width,
+                              int height, const std::string &key) {
   Ph3dDecodeTexture made;
   made.data = PhByteArray(pixels.data(), pixels.size());
   made.width = width;
   made.height = height;
-  made.channels = static_cast<int>(channels.size());
+  made.channels = static_cast<int>(pixels.size() / (size_t(width) * height));
   const size_t slash = key.rfind('/');
   made.name = slash == std::string::npos ? key : key.substr(slash + 1);
   return add(std::move(made), like, key);

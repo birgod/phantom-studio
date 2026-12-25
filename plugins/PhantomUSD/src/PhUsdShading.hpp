@@ -93,12 +93,16 @@ struct PhUsdShaded {
   float coatIor = 1.5f;
   // Whether the coat goes by `normal` as what is below it does.
   bool isCoatAsBelow = false;
-  float fuzzWeight = 0.0f;
-  PhColor fuzzColor{1.0f, 1.0f, 1.0f, 1.0f};
-  float fuzzRoughness = 0.5f;
-  // As OpenPBR has it, and the way it goes in degrees from the texture's right.
-  float anisotropy = 0.0f;
-  float tangentRotation = 0.0f;
+  PhUsdInput fuzzWeight;
+  PhUsdInput fuzzColor;
+  PhUsdInput fuzzRoughness;
+  // How far highlights are drawn out, as `stretch` has it, and which way: in
+  // turns from the texture's right, `turned` degrees each.
+  PhUsdInput anisotropy;
+  PhUsdInput turn;
+  float turned = 360.0f;
+  enum class Stretch { OpenPbr, StandardSurface, Gltf };
+  Stretch stretch = Stretch::OpenPbr;
 
   // Nodes there was no way to read, by name, for which something else stands.
   std::vector<std::string> unread;

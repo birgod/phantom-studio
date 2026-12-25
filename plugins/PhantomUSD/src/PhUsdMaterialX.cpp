@@ -43,29 +43,16 @@ int channelOf(const std::string &output) {
 }
 
 // A surface that says how much light its fibres send as a colour alone.
-void setFuzz(PhUsdShaded &made, const PhColor &color) {
-  const float most = std::max({color.r, color.g, color.b});
-  if (most <= 0.0f)
-    return;
-  made.fuzzWeight = most;
-  made.fuzzColor =
-      PhColor(color.r / most, color.g / most, color.b / most, 1.0f);
-}
-
-// The square of its roughness; of the middle one where a texture has it.
-float squaredRoughness(const PhUsdShaded &made) {
-  const float roughness =
-      made.roughness.isValue() ? made.roughness.number(0.5f) : 0.5f;
-  return std::max(roughness * roughness, 0.0009f);
-}
-
-// Of one that says its roughness each way otherwise than OpenPBR does: the
-// squares of them, `along` the greater.
-void setStretch(PhUsdShaded &made, float along, float across) {
-  made.anisotropy = 1.0f - across / along;
-  if (made.roughness.isValue())
-    made.roughness = valued(
-        GfVec4f(std::pow((along * along + across * across) / 2.0f, 0.25f)));
+void setFuzz(PhUsdShaded &made, PhUsdInput color) {
+  made.fuzzWeight = valued(GfVec4f(1.0f));
+  if (color.isValue()) {
+    const GfVec4f all = color.value.value_or(GfVec4f(0.0f));
+    const float most = std::max({all[0], all[1], all[2]});
+    made.fuzzWeight = valued(GfVec4f(most));
+    if (most > 0.0f)
+      color.value = all / most;
+  }
+  made.fuzzColor = std::move(color);
 }
 
 } // namespace
@@ -95,16 +82,16 @@ std::optional<PhUsdShaded> PhUsdMaterialX::read(const UsdShadeShader &shader) {
   };
 
   PhUsdShaded made;
+  const auto part = [&](const char *name, const GfVec4f &fallback) {
+    PhUsdInput given = in(name, fallback);
+    if (!given.isValue() && !given.texture)
+      _missing.push_back(std::string("a primvar for ") + name);
+    return given;
+  };
   const auto coat = [&](const char *weight, const char *roughness, float smooth,
                         const char *normal) {
-    const auto part = [&](const char *name, float fallback) {
-      const PhUsdInput given = in(name, GfVec4f(fallback));
-      if (!given.isValue() && !given.texture)
-        _missing.push_back(std::string("a primvar for ") + name);
-      return given;
-    };
-    made.coatWeight = part(weight, 0.0f);
-    made.coatRoughness = part(roughness, smooth);
+    made.coatWeight = part(weight, none);
+    made.coatRoughness = part(roughness, GfVec4f(smooth));
     if (normal && (made.coatWeight.texture || made.coatWeight.number(0) > 0.0f))
       made.coatNormal = in(normal, none);
   };
@@ -127,10 +114,10 @@ std::optional<PhUsdShaded> PhUsdMaterialX::read(const UsdShadeShader &shader) {
     made.thin = number(shader, "geometry_thin_walled", 0.0f) != 0.0f;
     misses("transmission_weight", "transmission");
     misses("subsurface_weight", "subsurface scattering");
-    made.fuzzWeight = number(shader, "fuzz_weight", 0.0f);
-    made.fuzzColor = color(shader, "fuzz_color", white);
-    made.fuzzRoughness = number(shader, "fuzz_roughness", 0.5f);
-    made.anisotropy = number(shader, "specular_roughness_anisotropy", 0.0f);
+    made.fuzzWeight = part("fuzz_weight", none);
+    made.fuzzColor = part("fuzz_color", one);
+    made.fuzzRoughness = part("fuzz_roughness", GfVec4f(0.5f));
+    made.anisotropy = part("specular_roughness_anisotropy", none);
   } else if (id.starts_with("ND_standard_surface")) {
     const bool old = id.ends_with("_100");
     made.color = times(in("base_color", GfVec4f(old ? 1.0f : 0.8f)),
@@ -149,18 +136,13 @@ std::optional<PhUsdShaded> PhUsdMaterialX::read(const UsdShadeShader &shader) {
     made.thin = number(shader, "thin_walled", 0.0f) != 0.0f;
     misses("transmission", "transmission");
     misses("subsurface", "subsurface scattering");
-    made.fuzzWeight = number(shader, "sheen", 0.0f);
-    made.fuzzColor = color(shader, "sheen_color", white);
-    made.fuzzRoughness = number(shader, "sheen_roughness", 0.3f);
-    if (const float much = number(shader, "specular_anisotropy", 0.0f);
-        much > 0.0f) {
-      const float rough = squaredRoughness(made);
-      const float aspect = std::sqrt(1.0f - std::min(much, 0.98f));
-      setStretch(made, std::min(rough / aspect, 1.0f), rough * aspect);
-      // MaterialX turns clockwise.
-      made.tangentRotation =
-          number(shader, "specular_rotation", 0.0f) * -360.0f;
-    }
+    made.fuzzWeight = part("sheen", none);
+    made.fuzzColor = part("sheen_color", one);
+    made.fuzzRoughness = part("sheen_roughness", GfVec4f(0.3f));
+    made.stretch = PhUsdShaded::Stretch::StandardSurface;
+    made.anisotropy = part("specular_anisotropy", none);
+    made.turn = part("specular_rotation", none);
+    made.turned = -360.0f; // MaterialX turns clockwise
   } else if (id.starts_with("ND_gltf_pbr")) {
     made.color = in("base_color", one);
     made.metalness = in("metallic", one);
@@ -178,16 +160,13 @@ std::optional<PhUsdShaded> PhUsdMaterialX::read(const UsdShadeShader &shader) {
     if (mode == 1)
       made.cutoff = number(shader, "alpha_cutoff", 0.5f);
     misses("transmission", "transmission");
-    setFuzz(made, color(shader, "sheen_color", {0.0f, 0.0f, 0.0f, 1.0f}));
-    made.fuzzRoughness = number(shader, "sheen_roughness", 0.0f);
-    if (const float much = number(shader, "anisotropy_strength", 0.0f);
-        much > 0.0f) {
-      const float rough = squaredRoughness(made);
-      setStretch(made, std::lerp(rough, 1.0f, std::min(much * much, 1.0f)),
-                 rough);
-      made.tangentRotation = number(shader, "anisotropy_rotation", 0.0f) *
-                             180.0f / std::numbers::pi_v<float>;
-    }
+    setFuzz(made, part("sheen_color", none));
+    made.fuzzRoughness = part("sheen_roughness", none);
+    made.stretch = PhUsdShaded::Stretch::Gltf;
+    made.anisotropy = part("anisotropy_strength", none);
+    // In radians.
+    made.turn = times(part("anisotropy_rotation", none),
+                      valued(GfVec4f(0.5f / std::numbers::pi_v<float>)));
   } else if (id.starts_with("ND_UsdPreviewSurface")) {
     made.color = in("diffuseColor", GfVec4f(0.18f));
     made.metalness = in("metallic", none);

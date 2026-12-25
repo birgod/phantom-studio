@@ -186,6 +186,183 @@ TEST(PhUsdMaterialX, ClothAndBrushedMetalOfEverySurface) {
   EXPECT_FLOAT_EQ(gltf.fuzzRoughness, 0.6f);
 }
 
+// How much of the fibres there is and their colour are one picture here, and
+// how rough they are is in an alpha.
+TEST(PhUsdMaterialX, PutsClothTogether) {
+  PhUsdTestFiles files;
+  files.png("color.png", {200, 100, 50});
+  files.png("much.png", {55});
+  const std::string nodes =
+      shader("Color", "ND_image_color3", file("color.png", "srgb_texture")) +
+      shader("Much", "ND_image_float", file("much.png"));
+  const auto of = [&](const std::string &id, const std::string &inputs) {
+    return read(files, shader("Mtlx", id, inputs) + nodes);
+  };
+  const auto pixel = [](const Ph3dDecodeResult &result, int map) {
+    const auto &texture = result.textures.at(map);
+    return std::vector<int>(texture.data.data(),
+                            texture.data.data() + texture.channels);
+  };
+  const auto both = of(kStandard, from("float", "sheen", "Much") +
+                                      from("color3f", "sheen_color", "Color") +
+                                      from("float", "sheen_roughness", "Much"));
+  const auto &cloth = both.materials[0];
+  EXPECT_FLOAT_EQ(cloth.fuzzWeight, 1.0f);
+  EXPECT_FLOAT_EQ(cloth.fuzzRoughness, 1.0f);
+  ASSERT_GE(cloth.fuzzColorMap, 0);
+  const auto shown = pixel(both, cloth.fuzzColorMap);
+  // 55 of 255 is 0.216, as pictures have it 0.498.
+  EXPECT_NEAR(shown[0], 100, 1);
+  EXPECT_NEAR(shown[1], 50, 1);
+  EXPECT_NEAR(shown[2], 25, 1);
+  ASSERT_GE(cloth.fuzzRoughnessMap, 0);
+  EXPECT_EQ(pixel(both, cloth.fuzzRoughnessMap).at(3), 55);
+
+  const auto colored = of(kOpenPbr, "        float inputs:fuzz_weight = 0.5\n" +
+                                        from("color3f", "fuzz_color", "Color"));
+  EXPECT_FLOAT_EQ(colored.materials[0].fuzzWeight, 0.5f);
+  ASSERT_GE(colored.materials[0].fuzzColorMap, 0);
+  EXPECT_EQ(colored.textures[colored.materials[0].fuzzColorMap].key,
+            "color.png");
+
+  const auto gltf =
+      of("ND_gltf_pbr_surfaceshader", from("color3f", "sheen_color", "Color"));
+  EXPECT_FLOAT_EQ(gltf.materials[0].fuzzWeight, 1.0f);
+  EXPECT_GE(gltf.materials[0].fuzzColorMap, 0);
+
+  // Without any its textures are nobody's.
+  const auto bare = of(kStandard, from("color3f", "sheen_color", "Color"));
+  EXPECT_EQ(bare.materials[0].fuzzColorMap, -1);
+  EXPECT_TRUE(bare.textures.empty());
+}
+
+// Worked out for each pixel from what a surface has for it, by the same rule as
+// from numbers.
+TEST(PhUsdMaterialX, StretchesHighlightsByTextures) {
+  PhUsdTestFiles files;
+  files.png("rough.png", {102});  // 0.4
+  files.png("much.png", {191});   // 0.75
+  files.png("quarter.png", {64}); // 0.25
+  const std::string nodes =
+      shader("Rough", "ND_image_float", file("rough.png")) +
+      shader("Much", "ND_image_float", file("much.png")) +
+      shader("Quarter", "ND_image_float", file("quarter.png"));
+  const auto pixel = [](const Ph3dDecodeResult &result, int map, int channel) {
+    return result.textures.at(map).data.data()[channel] / 255.0f;
+  };
+  struct Said {
+    std::string id, rough, much, turn;
+  };
+  for (const Said &said :
+       {Said{kStandard, "specular_roughness", "specular_anisotropy",
+             "specular_rotation"},
+        Said{"ND_gltf_pbr_surfaceshader", "roughness", "anisotropy_strength",
+             "anisotropy_rotation"}}) {
+    SCOPED_TRACE(said.id);
+    const auto number = [](const std::string &name, float value) {
+      return "        float inputs:" + name + " = " + std::to_string(value) +
+             "\n";
+    };
+    const auto numbers =
+        read(files, shader("Mtlx", said.id,
+                           number(said.rough, 0.4f) + number(said.much, 0.75f)))
+            .materials[0];
+    EXPECT_EQ(numbers.specularRoughnessAnisotropyMap, -1);
+    for (const int drawn : {1, 2, 3}) {
+      SCOPED_TRACE(drawn);
+      const auto result =
+          read(files, shader("Mtlx", said.id,
+                             (drawn & 1 ? from("float", said.rough, "Rough")
+                                        : number(said.rough, 0.4f)) +
+                                 (drawn & 2 ? from("float", said.much, "Much")
+                                            : number(said.much, 0.75f))) +
+                          nodes);
+      const auto &material = result.materials[0];
+      ASSERT_GE(material.metalnessRoughnessMap, 0);
+      ASSERT_GE(material.specularRoughnessAnisotropyMap, 0);
+      EXPECT_EQ(result.textures.size(), 2u) << "none that nothing has";
+      EXPECT_NEAR(material.specularRoughness *
+                      pixel(result, material.metalnessRoughnessMap, 1),
+                  numbers.specularRoughness, 0.005f);
+      EXPECT_NEAR(material.specularRoughnessAnisotropy *
+                      pixel(result, material.specularRoughnessAnisotropyMap, 2),
+                  numbers.specularRoughnessAnisotropy, 0.005f);
+      EXPECT_NEAR(pixel(result, material.specularRoughnessAnisotropyMap, 0),
+                  1.0f, 0.005f);
+    }
+    // The way alone.
+    const auto turned =
+        read(files, shader("Mtlx", said.id,
+                           number(said.rough, 0.4f) + number(said.much, 0.75f) +
+                               from("float", said.turn, "Quarter")) +
+                        nodes);
+    const auto &material = turned.materials[0];
+    EXPECT_EQ(material.metalnessRoughnessMap, -1);
+    EXPECT_FLOAT_EQ(material.specularRoughness, numbers.specularRoughness);
+    ASSERT_GE(material.specularRoughnessAnisotropyMap, 0);
+    const int map = material.specularRoughnessAnisotropyMap;
+    // A quarter turn clockwise, or a quarter of a radian the other way.
+    const bool isTurn = said.id == kStandard;
+    EXPECT_NEAR(pixel(turned, map, 0),
+                isTurn ? 0.5f : 0.5f + 0.5f * std::cos(0.25f), 0.01f);
+    EXPECT_NEAR(pixel(turned, map, 1),
+                isTurn ? 0.0f : 0.5f + 0.5f * std::sin(0.25f), 0.01f);
+  }
+
+  // OpenPBR's own is as the engine has it, and leaves the roughness alone.
+  const auto open = read(
+      files, shader("Mtlx", kOpenPbr,
+                    from("float", "specular_roughness_anisotropy", "Much") +
+                        "        float inputs:specular_roughness = 0.4\n") +
+                 nodes);
+  EXPECT_FLOAT_EQ(open.materials[0].specularRoughness, 0.4f);
+  EXPECT_EQ(open.materials[0].metalnessRoughnessMap, -1);
+  EXPECT_NEAR(pixel(open, open.materials[0].specularRoughnessAnisotropyMap, 2),
+              0.75f, 0.005f);
+}
+
+// Two that lie differently have no pixel in common: each goes by the other as a
+// whole, and lies as it did. Metalness stays beside the roughness.
+TEST(PhUsdMaterialX, StretchesHighlightsByTexturesThatLieApart) {
+  PhUsdTestFiles files;
+  files.png("rough.png", {102}); // 0.4
+  files.png("metal.png", {51});  // 0.2
+  files.png("much.png", {191});  // 0.75
+  const auto numbers = read(files, shader("Mtlx", kStandard, R"(
+        float inputs:specular_roughness = 0.4
+        float inputs:specular_anisotropy = 0.75
+)"))
+                           .materials[0];
+  const auto result =
+      read(files, shader("Mtlx", kStandard,
+                         from("float", "specular_roughness", "Rough") +
+                             from("float", "metalness", "Metal") +
+                             from("float", "specular_anisotropy", "Much")) +
+                      shader("Rough", "ND_image_float", file("rough.png")) +
+                      shader("Metal", "ND_image_float", file("metal.png")) +
+                      shader("Much", "ND_tiledimage_float",
+                             file("much.png") +
+                                 "        float2 inputs:uvtiling = (2, 2)\n"));
+  const auto &material = result.materials[0];
+  ASSERT_GE(material.metalnessRoughnessMap, 0);
+  ASSERT_GE(material.specularRoughnessAnisotropyMap, 0);
+  const auto pixel = [&](int map, int channel) {
+    return result.textures.at(map).data.data()[channel] / 255.0f;
+  };
+  EXPECT_FLOAT_EQ(material.specularRoughness, 1.0f);
+  EXPECT_FLOAT_EQ(material.baseMetalness, 1.0f);
+  EXPECT_NEAR(pixel(material.metalnessRoughnessMap, 1),
+              numbers.specularRoughness, 0.005f);
+  EXPECT_NEAR(pixel(material.metalnessRoughnessMap, 2), 0.2f, 0.005f);
+  EXPECT_NEAR(pixel(material.specularRoughnessAnisotropyMap, 2),
+              numbers.specularRoughnessAnisotropy, 0.005f);
+  PhUvPlacement second;
+  second.uvSet = 1;
+  EXPECT_EQ(material.mapPlacements,
+            (std::vector<PhMapPlacement>{
+                {PhPbrMap::SpecularRoughnessAnisotropy, second}}));
+}
+
 // The engine's own packing: roughness in green, metalness in blue, and colours
 // that are encoded.
 TEST(PhUsdMaterialX, TakesFilesAsTheyAreWhereItCan) {

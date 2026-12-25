@@ -1,5 +1,6 @@
 #include "codec/3d/impl/PhGltfCodec.hpp"
 
+#include "codec/3d/impl/PhTexturePixels.hpp"
 #include "codec/PhCodecs.hpp"
 #include "core/PhBase64.hpp"
 #include "core/PhLog.hpp"
@@ -539,62 +540,6 @@ Map extensionMap(const tg3_material &material, std::string_view extension,
                memberOf(memberOf(info, "extensions"), kTransform), decoding);
 }
 
-// Reads a decoded texture as the GPU would, between its pixels.
-class Pixels {
-public:
-  explicit Pixels(const Ph3dDecodeTexture &texture) : _of(texture) {}
-  // Red, green and blue at the middle of a pixel of a picture so large.
-  std::array<float, 3> at(int x, int y, int width, int height) const {
-    if (width == _of.width && height == _of.height)
-      return pixel(x, y);
-    const float u = (x + 0.5f) * _of.width / width - 0.5f;
-    const float v = (y + 0.5f) * _of.height / height - 0.5f;
-    const int left = static_cast<int>(std::floor(u));
-    const int top = static_cast<int>(std::floor(v));
-    std::array<float, 3> sum{};
-    for (const int down : {0, 1})
-      for (const int right : {0, 1}) {
-        const float share = (right ? u - left : 1.0f - (u - left)) *
-                            (down ? v - top : 1.0f - (v - top));
-        const auto one = pixel(wrapped(left + right, _of.width, _of.wrapU),
-                               wrapped(top + down, _of.height, _of.wrapV));
-        for (size_t i = 0; i < sum.size(); ++i)
-          sum[i] += one[i] * share;
-      }
-    return sum;
-  }
-  // All of it as one.
-  std::array<float, 3> mean() const {
-    std::array<double, 3> sum{};
-    for (int y = 0; y < _of.height; ++y)
-      for (int x = 0; x < _of.width; ++x) {
-        const auto one = pixel(x, y);
-        for (size_t i = 0; i < sum.size(); ++i)
-          sum[i] += one[i];
-      }
-    const double all = static_cast<double>(_of.width) * _of.height;
-    return {static_cast<float>(sum[0] / all), static_cast<float>(sum[1] / all),
-            static_cast<float>(sum[2] / all)};
-  }
-
-private:
-  // At most one beyond the edge.
-  static int wrapped(int at, int size, PhTextureWrap wrap) {
-    return wrap == PhTextureWrap::Repeat ? (at + size) % size
-                                         : std::clamp(at, 0, size - 1);
-  }
-  std::array<float, 3> pixel(int x, int y) const {
-    const uint8_t *from =
-        _of.data.data() +
-        (static_cast<size_t>(y) * _of.width + static_cast<size_t>(x)) *
-            _of.channels;
-    const bool gray = _of.channels < 3;
-    return {from[0] / 255.0f, from[gray ? 0 : 1] / 255.0f,
-            from[gray ? 0 : 2] / 255.0f};
-  }
-  const Ph3dDecodeTexture &_of;
-};
-
 // glTF's anisotropy, whose strength takes the roughness one way towards 1 and
 // leaves it the other. How far apart the two are then goes by the roughness, so
 // where a texture has either for each pixel, both are worked out for each:
@@ -607,14 +552,14 @@ void stretch(Ph3dDecodeMaterial &material, float strength, Map &rough,
     const float across = std::max(roughness * roughness, 0.0009f);
     to.setRoughnessEachWay(std::lerp(across, 1.0f, much * much), across);
   };
-  const auto pixelsOf = [&](int index) -> std::optional<Pixels> {
+  const auto pixelsOf = [&](int index) -> std::optional<PhTexturePixels> {
     if (index < 0)
       return std::nullopt;
     const Ph3dDecodeTexture &texture = decoding.out.textures[index];
     const size_t size =
         static_cast<size_t>(texture.width) * texture.height * texture.channels;
     return size > 0 && texture.data.size() >= size
-               ? std::optional<Pixels>(texture)
+               ? std::optional<PhTexturePixels>(texture)
                : std::nullopt;
   };
   const auto roughness = pixelsOf(rough.texture);

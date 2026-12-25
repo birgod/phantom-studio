@@ -36,8 +36,8 @@ is already in the project's folder: it finds the others from there.
 - Rigid bodies, colliders and joints (UsdPhysics); see below.
 
 What is there and not read is named in the log. Not yet: curves and points, and `.mtlx` files, which
-USD needs MaterialX itself for. A material here has no transmission or subsurface scattering, and of
-fuzz (sheen) and anisotropy only the numbers are read, not textures. A `PointInstancer` stands as in the first frame, and nothing in it bends or moves. Points that
+USD needs MaterialX itself for. A material here has no transmission or subsurface scattering. A
+`PointInstancer` stands as in the first frame, and nothing in it bends or moves. Points that
 move by themselves (a simulation written out), visibility, lenses and lights that change stay as
 they are in the first frame, and `DomeLight` and cameras without perspective are left out. A
 subdivision surface is drawn as its cage, shaded smooth. Of a UDIM texture only the first tile is

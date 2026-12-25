@@ -1,5 +1,6 @@
 #include "codec/3d/impl/PhFbxCodec.hpp"
 
+#include "codec/3d/impl/PhTexturePixels.hpp"
 #include "codec/PhCodecs.hpp"
 #include "core/PhLog.hpp"
 #include "os/PhFilePath.hpp"
@@ -12,7 +13,10 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <map>
+#include <numbers>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <vector>
 
@@ -143,6 +147,53 @@ bool isGrey(const Ph3dDecodeTexture &texture) {
   return true;
 }
 
+// The textures that are made here of the file's own, by what of, which and how
+// much: once for all the materials that have them.
+using MadeTextures = std::map<std::tuple<std::string, int, int, float>, int>;
+
+// One of `Channels`, each pixel what `pixel` makes of those of one or two
+// textures. One that is not there (-1) is white.
+template <size_t Channels, typename Pixel>
+int makeTexture(Ph3dDecodeResult &out, MadeTextures &made,
+                const std::string &what, int first, int second, float by,
+                const Pixel &pixel) {
+  const auto [found, isNew] = made.try_emplace({what, first, second, by}, -1);
+  if (!isNew)
+    return found->second;
+  const auto of = [&](int index) {
+    return index >= 0 ? &out.textures[index] : nullptr;
+  };
+  const Ph3dDecodeTexture *const from[] = {of(first), of(second)};
+  const Ph3dDecodeTexture &like = from[0] ? *from[0] : *from[1];
+  Ph3dDecodeTexture texture;
+  texture.name = like.name + " " + what;
+  texture.wrapU = like.wrapU;
+  texture.wrapV = like.wrapV;
+  texture.channels = Channels;
+  for (const Ph3dDecodeTexture *one : from)
+    if (one) {
+      texture.width = std::max(texture.width, one->width);
+      texture.height = std::max(texture.height, one->height);
+    }
+  const auto at = [&](const Ph3dDecodeTexture *one, int x, int y) {
+    return one ? PhTexturePixels(*one).at(x, y, texture.width, texture.height)
+               : std::array{1.0f, 1.0f, 1.0f};
+  };
+  texture.data.resize(static_cast<size_t>(texture.width) * texture.height *
+                      Channels);
+  uint8_t *to = texture.data.data();
+  for (int y = 0; y < texture.height; ++y)
+    for (int x = 0; x < texture.width; ++x) {
+      const std::array<float, Channels> value =
+          pixel(at(from[0], x, y), at(from[1], x, y));
+      for (const float channel : value)
+        *to++ = static_cast<uint8_t>(
+            std::lround(std::clamp(channel, 0.0f, 1.0f) * 255.0f));
+    }
+  out.textures.push_back(std::move(texture));
+  return found->second = static_cast<int>(out.textures.size()) - 1;
+}
+
 float mapReal(const ufbx_material_map &map, float fallback) {
   return map.has_value ? static_cast<float>(map.value_real) : fallback;
 }
@@ -192,7 +243,7 @@ Ph3dDecodeMaterial
 translateMaterial(const ufbx_scene &scene, const ufbx_material &material,
                   Ph3dDecodeResult &out,
                   std::unordered_map<const ufbx_texture *, int> &seen,
-                  UvSets &uvSets) {
+                  MadeTextures &made, UvSets &uvSets) {
   const ufbx_material_pbr_maps &pbr = material.pbr;
   Ph3dDecodeMaterial result;
   result.name = toString(material.name);
@@ -224,7 +275,8 @@ translateMaterial(const ufbx_scene &scene, const ufbx_material &material,
   result.coatRoughness = mapReal(pbr.coat_roughness, 0.1f);
   result.coatIor = mapReal(pbr.coat_ior, 1.5f);
 
-  result.fuzzWeight = mapReal(pbr.sheen_factor, 0.0f);
+  // Where a shader has only the colour, ufbx says whether that is any.
+  result.fuzzWeight = static_cast<float>(pbr.sheen_factor.value_real);
   result.fuzzColor = mapColor(pbr.sheen_color, PhColor(1.0f, 1.0f, 1.0f, 1.0f));
   result.fuzzRoughness = mapReal(pbr.sheen_roughness, 0.3f);
 
@@ -278,6 +330,81 @@ translateMaterial(const ufbx_scene &scene, const ufbx_material &material,
       result.coatNormalMap = normals;
   }
 
+  // How much of the fibres there is and their colour are one texture here. It
+  // holds a colour as pictures do, which goes for how much, too.
+  const int fibres = numberMap(pbr.sheen_factor, result.fuzzWeight);
+  const int tint = takeTexture(pbr.sheen_color, out, seen);
+  if (tint >= 0) {
+    if (!multiplies || !pbr.sheen_color.has_value)
+      result.fuzzColor = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
+    if (!pbr.sheen_factor.has_value)
+      result.fuzzWeight = 1.0f;
+    result.fuzzColorMap = tint;
+    widenGrey(out.textures[tint]);
+  } else if (fibres < 0 && !pbr.sheen_factor.has_value &&
+             result.fuzzWeight > 0.0f) {
+    // The colour alone says how much there is.
+    PhColor &color = result.fuzzColor;
+    const float most = std::max({color.r, color.g, color.b});
+    result.fuzzWeight = std::min(most, 1.0f);
+    color = PhColor(color.r / most, color.g / most, color.b / most, 1.0f);
+  }
+  const auto warnApart = [&](const ufbx_material_map &one, int first,
+                             const ufbx_material_map &other, int second) {
+    if (first >= 0 && second >= 0 &&
+        toString(one.texture->uv_set) != toString(other.texture->uv_set))
+      PH_LOG_WARN("PhFbxCodec: '{}' has textures by several sets of texture "
+                  "coordinates that are one here; both lie by the first",
+                  result.name);
+  };
+  warnApart(pbr.sheen_color, tint, pbr.sheen_factor, fibres);
+  if (fibres >= 0)
+    result.fuzzColorMap = makeTexture<3>(
+        out, made, "Fuzz", tint, fibres, 1.0f,
+        [](const auto &color, const auto &much) -> std::array<float, 3> {
+          const float shown = std::pow(much[0], 1.0f / 2.2f);
+          return {color[0] * shown, color[1] * shown, color[2] * shown};
+        });
+  if (result.fuzzWeight <= 0.0f) {
+    result.fuzzColorMap = -1;
+  } else if (const int rough =
+                 numberMap(pbr.sheen_roughness, result.fuzzRoughness);
+             rough >= 0) {
+    // Alpha is read of it, where glTF has it.
+    if (material.shader_type != UFBX_SHADER_GLTF_MATERIAL)
+      result.fuzzRoughnessMap = makeTexture<4>(
+          out, made, "Fuzz Roughness", rough, -1, 1.0f,
+          [](const auto &number, const auto &) -> std::array<float, 4> {
+            return {1.0f, 1.0f, 1.0f, number[0]};
+          });
+    else if (out.textures[rough].channels == 4)
+      result.fuzzRoughnessMap = rough;
+  }
+
+  // Blue says how far highlights are drawn out, red and green which way, from
+  // the texture's right.
+  const int stretched =
+      numberMap(pbr.specular_anisotropy, result.specularRoughnessAnisotropy);
+  if (result.specularRoughnessAnisotropy > 0.0f) {
+    const int turned = takeTexture(pbr.specular_rotation, out, seen);
+    if (turned >= 0)
+      result.geometryTangentRotation = 0.0f;
+    warnApart(pbr.specular_anisotropy, stretched, pbr.specular_rotation,
+              turned);
+    const float turns =
+        turned < 0 ? 0.0f
+                   : (multiplies ? mapReal(pbr.specular_rotation, 1.0f) : 1.0f);
+    if (stretched >= 0 || turned >= 0)
+      result.specularRoughnessAnisotropyMap = makeTexture<3>(
+          out, made, "Anisotropy", stretched, turned, turns,
+          [turns](const auto &much, const auto &turn) -> std::array<float, 3> {
+            const float angle =
+                turn[0] * turns * -2.0f * std::numbers::pi_v<float>;
+            return {0.5f + 0.5f * std::cos(angle),
+                    0.5f + 0.5f * std::sin(angle), much[0]};
+          });
+  }
+
   const auto lies = [&](PhPbrMap map, const ufbx_material_map &from,
                         int taken) {
     if (taken < 0)
@@ -310,6 +437,12 @@ translateMaterial(const ufbx_scene &scene, const ufbx_material &material,
   lies(PhPbrMap::CoatWeight, pbr.coat_factor, result.coatWeightMap);
   lies(PhPbrMap::CoatRoughness, pbr.coat_roughness, result.coatRoughnessMap);
   lies(PhPbrMap::CoatNormal, pbr.coat_normal, result.coatNormalMap);
+  lies(PhPbrMap::FuzzColor, tint >= 0 ? pbr.sheen_color : pbr.sheen_factor,
+       result.fuzzColorMap);
+  lies(PhPbrMap::FuzzRoughness, pbr.sheen_roughness, result.fuzzRoughnessMap);
+  lies(PhPbrMap::SpecularRoughnessAnisotropy,
+       stretched >= 0 ? pbr.specular_anisotropy : pbr.specular_rotation,
+       result.specularRoughnessAnisotropyMap);
 
   return result;
 }
@@ -360,6 +493,7 @@ bool PhFbxCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
   // does not own them.
   std::unordered_map<const ufbx_texture *, int> textureIndices;
   std::unordered_map<const ufbx_material *, int> materialIndices;
+  MadeTextures madeTextures;
   std::vector<UvSets> uvSets; // of each
   out.materials.reserve(scene->materials.count);
   for (size_t i = 0; i < scene->materials.count; ++i) {
@@ -367,8 +501,9 @@ bool PhFbxCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
     if (!material)
       continue;
     materialIndices.emplace(material, static_cast<int>(out.materials.size()));
-    out.materials.push_back(translateMaterial(
-        *scene, *material, out, textureIndices, uvSets.emplace_back()));
+    out.materials.push_back(translateMaterial(*scene, *material, out,
+                                              textureIndices, madeTextures,
+                                              uvSets.emplace_back()));
   }
 
   // A node's mesh, one primitive per material, in the node's own space (the

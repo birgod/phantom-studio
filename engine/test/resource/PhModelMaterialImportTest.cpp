@@ -1054,6 +1054,120 @@ Objects:  {
   EXPECT_EQ(bare.coatNormalMap, -1);
 }
 
+// Cloth and brushed metal, which other programs have a texture for each number
+// of: 3ds Max's OpenPBR and Physical Material.
+TEST(PhModelMaterialImport, FbxClothAndBrushedMetalTexturesReachTheMaterial) {
+  ModelFixture fixture;
+  if (fixture.writePng("a.png").empty() ||
+      fixture.writeGreyPng("grey.png", 55).empty() ||
+      fixture.writeGreyPng("quarter.png", 64).empty())
+    GTEST_SKIP() << "no PNG encoder available";
+  const auto material = [](int id, const std::string &name, int a, int b,
+                           const std::string &numbers) {
+    return "Material: " + std::to_string(id) + ", \"Material::" + name +
+           "\", \"\" {\n Properties70:  {\n"
+           "  P: \"3dsMax|ClassIDa\", \"int\", \"Integer\", \"\"," +
+           std::to_string(a) +
+           "\n  P: \"3dsMax|ClassIDb\", \"int\", \"Integer\", \"\"," +
+           std::to_string(b) + "\n" + numbers + " }\n}\n";
+  };
+  const auto number = [](const std::string &name, const std::string &value) {
+    return "  P: \"3dsMax|Parameters|" + name + "\", \"Float\", \"\", \"A\"," +
+           value + "\n";
+  };
+  const auto texture = [](int id, const std::string &file) {
+    return "Texture: " + std::to_string(id) + ", \"Texture::" + file +
+           "\", \"\" {\n RelativeFilename: \"" + file + "\"\n}\n";
+  };
+  const auto put = [](int child, int parent, const std::string &on) {
+    return "C: \"OP\"," + std::to_string(child) + "," + std::to_string(parent) +
+           ", \"3dsMax|Parameters|" + on + "\"\n";
+  };
+  const std::string path = fixture.write(
+      "cloth.fbx",
+      R"(; FBX 7.4.0 project file
+FBXHeaderExtension:  {
+ FBXHeaderVersion: 1003
+ FBXVersion: 7400
+}
+Objects:  {
+)" + material(30, "Cloth", -246079949, 939201335, number("fuzz_weight", "0")) +
+          material(31, "Brushed", 1030429932, -559038463,
+                   number("anisotropy", "0") + number("aniso_angle", "0.5")) +
+          material(32, "Same", 1030429932, -559038463, "") +
+          texture(40, "a.png") + texture(41, "grey.png") +
+          texture(42, "quarter.png") + "}\nConnections:  {\n" +
+          put(41, 30, "fuzz_weight_map") + put(40, 30, "fuzz_color_map") +
+          put(41, 30, "fuzz_roughness_map") + put(41, 31, "anisotropy_map") +
+          put(42, 31, "aniso_angle_map") + put(41, 32, "anisotropy_map") +
+          put(42, 32, "aniso_angle_map") + "}\n");
+  Ph3dDecodeResult result;
+  ASSERT_TRUE(decode(path, "fbx", result));
+  ASSERT_EQ(result.materials.size(), 3u);
+  const auto pixel = [&](int map, int channel) {
+    return static_cast<int>(result.textures.at(map).data.data()[channel]);
+  };
+  // Red, and as much of it as 55 of 255 is in a picture of a colour.
+  const auto &cloth = result.materials[0];
+  EXPECT_FLOAT_EQ(cloth.fuzzWeight, 1.0f);
+  EXPECT_FLOAT_EQ(cloth.fuzzColor.g, 1.0f);
+  ASSERT_GE(cloth.fuzzColorMap, 0);
+  EXPECT_NEAR(pixel(cloth.fuzzColorMap, 0), 127, 1);
+  EXPECT_EQ(pixel(cloth.fuzzColorMap, 1), 0);
+  EXPECT_FLOAT_EQ(cloth.fuzzRoughness, 1.0f);
+  ASSERT_GE(cloth.fuzzRoughnessMap, 0);
+  ASSERT_EQ(result.textures[cloth.fuzzRoughnessMap].channels, 4);
+  EXPECT_EQ(pixel(cloth.fuzzRoughnessMap, 3), 55);
+
+  // A quarter turn clockwise.
+  const auto &brushed = result.materials[1];
+  EXPECT_FLOAT_EQ(brushed.specularRoughnessAnisotropy, 1.0f);
+  EXPECT_FLOAT_EQ(brushed.geometryTangentRotation, 0.0f);
+  ASSERT_GE(brushed.specularRoughnessAnisotropyMap, 0);
+  EXPECT_NEAR(pixel(brushed.specularRoughnessAnisotropyMap, 0), 128, 2);
+  EXPECT_NEAR(pixel(brushed.specularRoughnessAnisotropyMap, 1), 0, 1);
+  EXPECT_EQ(pixel(brushed.specularRoughnessAnisotropyMap, 2), 55);
+  EXPECT_EQ(result.materials[2].specularRoughnessAnisotropyMap,
+            brushed.specularRoughnessAnisotropyMap)
+      << "made once";
+}
+
+// An OBJ has only a colour for its cloth, which says how much there is, too.
+TEST(PhModelMaterialImport, ObjClothReachesTheMaterial) {
+  ModelFixture fixture;
+  if (fixture.writePng("a.png").empty())
+    GTEST_SKIP() << "no PNG encoder available";
+  fixture.write("cloth.mtl", R"(newmtl Number
+Ps 0.4 0.2 0.0
+newmtl Texture
+map_Ps a.png
+newmtl None
+Kd 1 1 1
+)");
+  const std::string path = fixture.write("cloth.obj", R"(mtllib cloth.mtl
+v 0 0 0
+v 1 0 0
+v 1 1 0
+usemtl Number
+f 1 2 3
+usemtl Texture
+f 1 2 3
+usemtl None
+f 1 2 3
+)");
+  Ph3dDecodeResult result;
+  ASSERT_TRUE(decode(path, "obj", result));
+  ASSERT_EQ(result.materials.size(), 3u);
+  EXPECT_FLOAT_EQ(result.materials[0].fuzzWeight, 0.4f);
+  EXPECT_FLOAT_EQ(result.materials[0].fuzzColor.r, 1.0f);
+  EXPECT_FLOAT_EQ(result.materials[0].fuzzColor.g, 0.5f);
+  EXPECT_FLOAT_EQ(result.materials[1].fuzzWeight, 1.0f);
+  EXPECT_FLOAT_EQ(result.materials[1].fuzzColor.r, 1.0f);
+  EXPECT_GE(result.materials[1].fuzzColorMap, 0);
+  EXPECT_FLOAT_EQ(result.materials[2].fuzzWeight, 0.0f);
+  EXPECT_EQ(result.materials[2].fuzzColorMap, -1);
+}
+
 // An OBJ's number multiplies its texture.
 TEST(PhModelMaterialImport, ObjCoatTexturesReachTheMaterial) {
   ModelFixture fixture;

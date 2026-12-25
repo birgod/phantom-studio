@@ -66,8 +66,18 @@ private:
   int normalMap(const Input &normal, const std::string &key);
   // One the engine reads a number from that channel of.
   int numberMap(const Input &number, int channel, const std::string &key);
+  int fuzzColorMap(const Input &color, const Input &weight,
+                   const std::string &key, PhColor &factor);
+  // The roughness and anisotropy of a surface that is smoother one way than the
+  // other, in OpenPBR's numbers: textures where they are not the same all over.
+  void setStretch(const PhUsdShaded &shaded, Ph3dDecodeMaterial &made);
 
   int addFile(const Texture &texture, const Image &image);
+  // The channels side by side, as large as the largest.
+  static std::vector<uint8_t> pixelsOf(const std::vector<Channel> &channels,
+                                       int &width, int &height);
+  int addPixels(const Texture &like, const std::vector<uint8_t> &pixels,
+                int width, int height, const std::string &key);
   int addMade(const Texture &like, const std::vector<Channel> &channels,
               const std::string &key);
   int add(Ph3dDecodeTexture texture, const Texture &like,
