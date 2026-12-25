@@ -11,8 +11,11 @@
 #include "render/PhShadowAtlas.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
-#include <vector>
+#include <span>
+
+class PhGpuBuffer;
 
 enum class PhLightKind : int32_t {
   Directional = 0,
@@ -116,6 +119,15 @@ struct PhLightRenderData {
   PhVector3f shadowTile = PhVector3f(0.0f, 0.0f, 1.0f);
 };
 
+// Lights of a view, a bit each.
+using PhLightMask = std::array<uint32_t, 8>;
+constexpr PhLightMask phAllLights() {
+  PhLightMask all{};
+  for (uint32_t &word : all)
+    word = 0xffffffffu;
+  return all;
+}
+
 // How much of the light from all round reaches what a view shows
 // (PhAmbientOcclusion): x of `texture`, at half the picture's size, with the
 // metres along the view it holds for in y.
@@ -131,14 +143,29 @@ struct PhOcclusionRenderData {
   float direct = 0.0f; // how much of it holds for the lamps too
 };
 
+// How a shader finds the lights of a place in the view (PhLightGrid).
+struct PhLightGridView {
+  bool isThere = false;
+  // A point of the world to x, y and w of the view.
+  float rows[3][4] = {};
+  // log2(w) * depthScale + depthOffset is which of its depths it is in.
+  float depthScale = 0.0f;
+  float depthOffset = 0.0f;
+};
+
 // Everything a frame is lit by. Collected once per view and handed to every
 // material through PhMaterialRenderContext.
 struct PhFrameLighting {
-  // Forward rendering caps how many lights one draw can reach; the collector
-  // keeps the first MaxLights it meets in document order.
-  static constexpr size_t MaxLights = 8;
+  // Those of the scene that light it, in document order.
+  static constexpr size_t MaxLights = 256;
 
-  std::vector<PhLightRenderData> lights;
+  // Borrowed for the length of the frame, as all that follows. The shaders see
+  // them once they are in a buffer (PhLightBuffer::fill), and not before.
+  std::span<const PhLightRenderData> lights;
+  PhGpuBuffer *lightBuffer = nullptr;
+  PhLightGridView grid;
+  // Which of them light what is drawn: a bit each.
+  PhLightMask reaching = phAllLights();
   PhColor ambient = PhColor(0.0f, 0.0f, 0.0f, 1.0f);
   // The scene environment, when one is present and resident. Owned by the
   // component; borrowed for the length of the frame. Null means the flat
@@ -160,38 +187,23 @@ struct PhFrameLighting {
   // a rectangle, which is how a point light's six faces are found.
   uint32_t shadowTilesPerSide = 1;
 };
+static_assert(PhFrameLighting::MaxLights == sizeof(PhLightMask) * 8);
 
 // std140 layout of the fragment LightBlock, shared by every built-in surface
 // shader (see shader/lighting.hlsli). Packed once here rather than in each
-// material, so the layout and the shader stay in one correspondence.
+// material, so the layout and the shader stay in one correspondence. The lights
+// themselves are in PhFrameLighting::lightBuffer.
 struct PhLightUniformBlock {
-  float positionRange[PhFrameLighting::MaxLights][4];
-  float directionKind[PhFrameLighting::MaxLights][4];
-  float colorIntensity[PhFrameLighting::MaxLights][4];
-  float spot[PhFrameLighting::MaxLights][4];
   float ambient[4];
+  // x = lights in the buffer, y = words of a mask that say something of them,
+  // z = where in the buffer the grid's masks are, in bytes, w = 1 with a grid
   int32_t count[4];
   // x=lightingIntensity, y=rotation (radians), z=reflection mip count,
   // w=1 when an environment is bound
   float environment[4];
   float environmentTint[4];
-  // Per light: world -> its clip space, and the tile it occupies.
-  float shadowViewProjection[PhFrameLighting::MaxLights][16];
-  // xy = tile origin in uv, z = tile extent, w = 1 when the light casts.
-  float shadowTile[PhFrameLighting::MaxLights][4];
   // x = one atlas texel in uv, y = tiles along one edge of the atlas.
   float shadowParams[4];
-  // Per source: world -> its clip space, for the ones whose shape is a frustum.
-  float frustum[PhFrameLighting::MaxLights][16];
-  // xy = cookie tile origin in uv, z = extent, w = 1 when an image is bound
-  // (2 when it is linear light already).
-  float cookieTile[PhFrameLighting::MaxLights][4];
-  // A projector's lens bend (PhProjectorLensBend): the frame (zero width when
-  // it does not bend), the pixel mapping, and the coefficients in two.
-  float bendFrame[PhFrameLighting::MaxLights][4];
-  float bendPixel[PhFrameLighting::MaxLights][4];
-  float bendRadial[PhFrameLighting::MaxLights][4];
-  float bendRational[PhFrameLighting::MaxLights][4];
   // A point of the world to x, y and w of the view, and to metres along it.
   float occlusionView[4][4];
   // xy = the picture's size (0 when there is no occlusion), z = metres,
@@ -200,8 +212,12 @@ struct PhLightUniformBlock {
   // The room the environment is (PhEnvironmentRenderData::isRoom): the world
   // to it by rows, then xyz = where it was taken from, w = 1 when it is one.
   float environmentRoom[4][4];
+  // PhFrameLighting::reaching, and its grid.
+  uint32_t reaching[2][4];
+  float gridRows[3][4];
+  float gridDepths[4]; // x = scale, y = offset
 };
-static_assert(sizeof(PhLightUniformBlock) == 2528,
+static_assert(sizeof(PhLightUniformBlock) == 320,
               "PhLightUniformBlock must match LightBlock in lighting.hlsli");
 
 // A point light shines everywhere, so its map is six: one 90-degree view down

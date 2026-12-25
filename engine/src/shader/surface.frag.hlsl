@@ -28,6 +28,8 @@
 // The last there is: a stage may have sixteen.
 #define PH_OCCLUSION_TEX_REG t15
 #define PH_OCCLUSION_SMP_REG s15
+// Buffers come after all of the pictures.
+#define PH_LIGHTS_REG t16
 #else
 #define PH_SHADOW_TEX_REG t3
 #define PH_SHADOW_SMP_REG s3
@@ -35,6 +37,7 @@
 #define PH_COOKIE_SMP_REG s4
 #define PH_OCCLUSION_TEX_REG t5
 #define PH_OCCLUSION_SMP_REG s5
+#define PH_LIGHTS_REG t6
 #endif
 #ifdef PH_SURFACE_PBR
 #include "pbr_surface.hlsli"
@@ -302,7 +305,9 @@ float4 main(Input input) : SV_Target
     const float lamp = phLampOcclusion(open);
     const float3 facet = phFacet(input.worldPos);
     float3 Lo = (float3)0.0;
-    for (int i = 0; i < lightCount.x; ++i)
+    PhLightWalk walk = phLightsAt(input.worldPos);
+    int i;
+    while (phNextLight(walk, i))
     {
         PhLightSample light;
         if (!phSampleLight(i, input.worldPos, light))

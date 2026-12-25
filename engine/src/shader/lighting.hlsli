@@ -2,12 +2,13 @@
 #define PH_LIGHTING_HLSLI
 
 // Scene lighting, shared by every built-in surface shader.
-// Must match PhLightUniformBlock in PhLighting3d.hpp (std140, 2528 bytes).
+// Must match PhLightUniformBlock in PhLighting3d.hpp (std140, 320 bytes) and
+// PhPackedLight in PhLightBuffer.hpp.
 
 #include "area_light.hlsli"
 #include "depthmap.hlsli"
 
-#define PH_MAX_LIGHTS 8
+#define PH_LIGHT_BYTES 288
 
 #define PH_LIGHT_DIRECTIONAL 0
 #define PH_LIGHT_POINT 1
@@ -31,33 +32,15 @@
 
 cbuffer LightBlock : register(PH_LIGHT_REG, PH_LIGHT_SPACE)
 {
-    float4 lightPositionRange[PH_MAX_LIGHTS];  // xyz=world position, w=range
-    float4 lightDirectionKind[PH_MAX_LIGHTS];  // xyz=travel direction, w=kind
-    float4 lightColorIntensity[PH_MAX_LIGHTS]; // rgb=color, a=intensity,
-                                               // of a surface each point's
-    // x=cos(outer), y=cos(inner), z=lens layout for a panoramic projector; of a
-    // surface x=1 when it shines both ways, y=how far its middle is from its rim
-    float4 lightSpot[PH_MAX_LIGHTS];
     float4 ambientColor;                       // rgb=ambient
-    int4 lightCount;                           // x=active lights
+    // x=lights there are, y=words of a mask that say something of them, z=where
+    // in sceneLights the grid's masks begin, w=1 with a grid
+    int4 lightCount;
     // x=lighting intensity, y=rotation (radians), z=reflection mip count,
     // w=1 when an environment is bound
     float4 environmentParams;
     float4 environmentTint;                    // rgb=tint * intensity
-    float4x4 lightShadowViewProjection[PH_MAX_LIGHTS];
-    // xy=tile origin in uv, z=tile extent, w=1 when the light casts
-    float4 lightShadowTile[PH_MAX_LIGHTS];
     float4 shadowParams;                       // x=one atlas texel in uv
-    // Of a surface, the first two columns: from its middle to two of its sides
-    float4x4 lightFrustum[PH_MAX_LIGHTS];
-    // xy=cookie tile origin in uv, z=extent, w=1 when an image is bound (2 when
-    // it is linear light already, phCookieRadiance)
-    float4 lightCookieTile[PH_MAX_LIGHTS];
-    // A projector's lens (phBendToPicture): zero width when it bends nothing
-    float4 lightBendFrame[PH_MAX_LIGHTS];
-    float4 lightBendPixel[PH_MAX_LIGHTS];
-    float4 lightBendRadial[PH_MAX_LIGHTS];
-    float4 lightBendRational[PH_MAX_LIGHTS];
     // The world to x, y and w of the view, and to metres along it, by rows
     float4 occlusionView[4];
     // xy=the picture's size (0: no occlusion), z=metres, w=share of the lamps'
@@ -65,20 +48,126 @@ cbuffer LightBlock : register(PH_LIGHT_REG, PH_LIGHT_SPACE)
     // The room the environment is, when it is one: the world to -1..1 each way
     // by rows, then xyz=where it was taken from, w=1 for a room
     float4 environmentRoom[4];
+    uint4 lightReaching[2]; // those that light what is drawn, a bit each
+    float4 lightGridRows[3]; // the world to x, y and w of the view
+    float4 lightGridDepths;  // log2(w) * x + y is which of its depths it is in
 };
 
 // Every shadow map this frame, packed into tiles of one texture. Which slot it
 // lands on depends on how many maps the including variant declares before it,
 // so the caller names the registers -- the atlas is always last.
 #if !defined(PH_SHADOW_TEX_REG) || !defined(PH_SHADOW_SMP_REG) || \
-    !defined(PH_COOKIE_TEX_REG) || !defined(PH_COOKIE_SMP_REG)
-#error "define PH_SHADOW_/PH_COOKIE_ TEX_REG and SMP_REG before including lighting.hlsli"
+    !defined(PH_COOKIE_TEX_REG) || !defined(PH_COOKIE_SMP_REG) || !defined(PH_LIGHTS_REG)
+#error "define PH_SHADOW_/PH_COOKIE_ TEX_REG and SMP_REG, and PH_LIGHTS_REG, before including lighting.hlsli"
 #endif
 Texture2D shadowAtlasMap : register(PH_SHADOW_TEX_REG, PH_LIGHT_MAP_SPACE);
 SamplerState shadowAtlasSmp : register(PH_SHADOW_SMP_REG, PH_LIGHT_MAP_SPACE);
 // Every image the frame's sources project, tiled the same way.
 Texture2D cookieAtlasMap : register(PH_COOKIE_TEX_REG, PH_LIGHT_MAP_SPACE);
 SamplerState cookieAtlasSmp : register(PH_COOKIE_SMP_REG, PH_LIGHT_MAP_SPACE);
+// The view's lights, PH_LIGHT_BYTES each, then the masks of its grid
+// (PhLightGrid). A storage buffer comes after every texture there is.
+ByteAddressBuffer sceneLights : register(PH_LIGHTS_REG, PH_LIGHT_MAP_SPACE);
+
+float4 phOfLight(int i, uint at) { return asfloat(sceneLights.Load4(i * PH_LIGHT_BYTES + at)); }
+
+float4x4 phMatrixOfLight(int i, uint at)
+{
+    // By columns.
+    return transpose(float4x4(phOfLight(i, at), phOfLight(i, at + 16),
+                              phOfLight(i, at + 32), phOfLight(i, at + 48)));
+}
+
+// xyz=world position, w=range
+float4 lightPositionRange(int i) { return phOfLight(i, 0); }
+// xyz=travel direction, w=kind
+float4 lightDirectionKind(int i) { return phOfLight(i, 16); }
+// rgb=color, a=intensity, of a surface each point's
+float4 lightColorIntensity(int i) { return phOfLight(i, 32); }
+// x=cos(outer), y=cos(inner), z=lens layout for a panoramic projector; of a
+// surface x=1 when it shines both ways, y=how far its middle is from its rim
+float4 lightSpot(int i) { return phOfLight(i, 48); }
+float4x4 lightShadowViewProjection(int i) { return phMatrixOfLight(i, 64); }
+// xy=tile origin in uv, z=tile extent, w=1 when the light casts
+float4 lightShadowTile(int i) { return phOfLight(i, 128); }
+float4x4 lightFrustum(int i) { return phMatrixOfLight(i, 144); }
+// Of a surface: from its middle to the middle of two of its sides
+float3 lightHalfAcross(int i) { return phOfLight(i, 144).xyz; }
+float3 lightHalfUp(int i) { return phOfLight(i, 160).xyz; }
+// xy=cookie tile origin in uv, z=extent, w=1 when an image is bound (2 when it
+// is linear light already, phCookieRadiance)
+float4 lightCookieTile(int i) { return phOfLight(i, 208); }
+// A projector's lens (phBendToPicture): zero width when it bends nothing
+float4 lightBendFrame(int i) { return phOfLight(i, 224); }
+float4 lightBendPixel(int i) { return phOfLight(i, 240); }
+float4 lightBendRadial(int i) { return phOfLight(i, 256); }
+float4 lightBendRational(int i) { return phOfLight(i, 272); }
+
+// Goes through the lights, in their order:
+//
+//   PhLightWalk walk = phLightsAt(worldPos);
+//   int i;
+//   while (phNextLight(walk, i))
+struct PhLightWalk
+{
+    int word;
+    uint left;  // of that word's lights, those still to come
+    uint3 grid; // where the masks of the place are, in bytes
+    bool isInGrid;
+};
+
+// All that light what is drawn, wherever it is.
+PhLightWalk phAllLights()
+{
+    PhLightWalk walk;
+    walk.word = -1;
+    walk.left = 0;
+    walk.grid = 0;
+    walk.isInGrid = false;
+    return walk;
+}
+
+// Those of them that may reach a place in the view. By the world, not by the
+// pixel, which an edge drawn by several samples does not say.
+PhLightWalk phLightsAt(float3 worldPos)
+{
+    PhLightWalk walk = phAllLights();
+    if (lightCount.w == 0)
+        return walk;
+    const float4 at = float4(worldPos, 1.0);
+    const float3 seen = float3(dot(lightGridRows[0], at), dot(lightGridRows[1], at),
+                               dot(lightGridRows[2], at));
+    // Out of the picture the grid knows nothing.
+    if (seen.z <= 0.0 || any(abs(seen.xy) >= seen.z))
+        return walk;
+    const float3 part = float3((seen.xy / seen.z * 0.5 + 0.5) * 64.0,
+                               log2(seen.z) * lightGridDepths.x + lightGridDepths.y);
+    walk.grid = lightCount.z +
+                ((uint3)clamp(floor(part), 0.0, 63.0) + uint3(0, 64, 128)) * 32;
+    walk.isInGrid = true;
+    return walk;
+}
+
+bool phNextLight(inout PhLightWalk walk, out int i)
+{
+    i = 0;
+    while (walk.left == 0)
+    {
+        ++walk.word;
+        if (walk.word >= lightCount.y)
+            return false;
+        walk.left = lightReaching[walk.word >> 2][walk.word & 3];
+        if (walk.isInGrid && walk.left != 0)
+        {
+            const uint3 at = walk.grid + walk.word * 4;
+            walk.left &= sceneLights.Load(at.x) & sceneLights.Load(at.y) &
+                         sceneLights.Load(at.z);
+        }
+    }
+    i = walk.word * 32 + (int)firstbitlow(walk.left);
+    walk.left &= walk.left - 1;
+    return true;
+}
 
 #ifdef PH_OCCLUSION_TEX_REG
 // How much of the light from all round there is at every other pixel of the
@@ -174,23 +263,23 @@ float3 phEnvironmentWay(float3 worldPos, float3 way)
 // (an HDR video) is as it is.
 float3 phCookieRadiance(int i, float4 image)
 {
-    float3 light = lightCookieTile[i].w > 1.5 ? max(image.rgb, 0.0)
+    float3 light = lightCookieTile(i).w > 1.5 ? max(image.rgb, 0.0)
                                                : pow(max(image.rgb, 0.0), 2.2);
     return light * image.a;
 }
 
-bool phIsAreaLight(int i) { return (int)lightDirectionKind[i].w >= PH_LIGHT_RECTANGLE; }
+bool phIsAreaLight(int i) { return (int)lightDirectionKind(i).w >= PH_LIGHT_RECTANGLE; }
 
 // Its surface, from `worldPos`.
 PhAreaShape phAreaOf(int i, float3 worldPos)
 {
     PhAreaShape shape;
-    shape.middle = lightPositionRange[i].xyz - worldPos;
-    shape.across = lightFrustum[i]._m00_m10_m20;
-    shape.up = lightFrustum[i]._m01_m11_m21;
-    shape.facing = lightDirectionKind[i].xyz;
-    shape.round = (int)lightDirectionKind[i].w == PH_LIGHT_DISK;
-    shape.bothWays = lightSpot[i].x > 0.5;
+    shape.middle = lightPositionRange(i).xyz - worldPos;
+    shape.across = lightHalfAcross(i);
+    shape.up = lightHalfUp(i);
+    shape.facing = lightDirectionKind(i).xyz;
+    shape.round = (int)lightDirectionKind(i).w == PH_LIGHT_DISK;
+    shape.bothWays = lightSpot(i).x > 0.5;
     return shape;
 }
 
@@ -198,20 +287,20 @@ PhAreaShape phAreaOf(int i, float3 worldPos)
 // projector's, whose lens covers everything, and a surface's, from its middle.
 bool phLooksAllRound(int i)
 {
-    const int kind = (int)lightDirectionKind[i].w;
+    const int kind = (int)lightDirectionKind(i).w;
     return kind == PH_LIGHT_POINT || kind == PH_LIGHT_PANORAMIC || phIsAreaLight(i);
 }
 
 // How far such a map sees. A surface's light ends at the range from its rim.
 float phAllRoundReach(int i)
 {
-    return lightPositionRange[i].w + (phIsAreaLight(i) ? lightSpot[i].y : 0.0);
+    return lightPositionRange(i).w + (phIsAreaLight(i) ? lightSpot(i).y : 0.0);
 }
 
 PhDepthMapLookup phPointShadowLookup(int i, float3 worldPos)
 {
-    return phCubeDepthMapLookup(worldPos - lightPositionRange[i].xyz,
-                                phAllRoundReach(i), lightShadowTile[i].xyz,
+    return phCubeDepthMapLookup(worldPos - lightPositionRange(i).xyz,
+                                phAllRoundReach(i), lightShadowTile(i).xyz,
                                 shadowParams.y);
 }
 
@@ -250,8 +339,8 @@ float phFirstAlong(int i, float3 way, float reach)
     const float3 a = abs(way);
     const float most = max(a.x, max(a.y, a.z));
     const PhDepthMapLookup lookup = phCubeDepthMapLookup(
-        way * (reach * 0.5 / most), reach, lightShadowTile[i].xyz, shadowParams.y);
-    const float extent = lightShadowTile[i].z;
+        way * (reach * 0.5 / most), reach, lightShadowTile(i).xyz, shadowParams.y);
+    const float extent = lightShadowTile(i).z;
     const float2 uv = phDepthMapClamp(
         lookup.uv, float3(lookup.uv - lookup.local * extent, extent), shadowParams.x);
     const float depth = shadowAtlasMap.SampleLevel(shadowAtlasSmp, uv, 0).r;
@@ -279,7 +368,7 @@ float phAreaShadow(int i, float3 worldPos, float3 facet)
         return 1.0;
 
     // The map knows nothing smaller than a pixel of it, here in metres.
-    const float pixel = 2.0 * ahead * shadowParams.x / lightShadowTile[i].z;
+    const float pixel = 2.0 * ahead * shadowParams.x / lightShadowTile(i).z;
     const float least = 1.5 * pixel / max(length(shape.across), length(shape.up));
     // Along the lit surface, and not a step before it, is what is not hidden.
     const float along = dot(way, facet);
@@ -342,7 +431,7 @@ float3 phFacet(float3 worldPos)
 // unconditionally. `facet` is phFacet's.
 float phShadowFactor(int i, float3 worldPos, float NdotL, float3 facet)
 {
-    if (lightShadowTile[i].w < 0.5)
+    if (lightShadowTile(i).w < 0.5)
         return 1.0;
     if (phIsAreaLight(i))
         return phAreaShadow(i, worldPos, facet);
@@ -359,7 +448,7 @@ float phShadowFactor(int i, float3 worldPos, float NdotL, float3 facet)
     }
 
     PhDepthMapLookup lookup = phDepthMapProject(
-        lightShadowViewProjection[i], worldPos, lightShadowTile[i].xyz);
+        lightShadowViewProjection(i), worldPos, lightShadowTile(i).xyz);
     // Outside what the light's map covers, so nothing is known to occlude it.
     if (!lookup.inside)
         return 1.0;
@@ -378,7 +467,7 @@ float phShadowFactor(int i, float3 worldPos, float NdotL, float3 facet)
         for (int x = -1; x <= 1; ++x)
         {
             float2 tap = phDepthMapClamp(lookup.uv + float2(x, y) * texel,
-                                         lightShadowTile[i].xyz, texel);
+                                         lightShadowTile(i).xyz, texel);
             float mapped = shadowAtlasMap.SampleLevel(shadowAtlasSmp, tap, 0).r;
             lit += (lookup.depth - bias) <= mapped ? 1.0 : 0.0;
         }
@@ -405,7 +494,7 @@ bool phSampleArea(int i, float3 worldPos, inout PhLightSample result)
     // Windowed by how far its nearest point is. The square of the distance is in
     // how large it looks.
     const float3 off = shape.middle + phAreaNearest(shape, -shape.middle);
-    const float range = max(lightPositionRange[i].w, 1e-4);
+    const float range = max(lightPositionRange(i).w, 1e-4);
     const float ratio = dot(off, off) / (range * range);
     const float window = saturate(1.0 - ratio * ratio);
     if (window <= 0.0)
@@ -415,8 +504,8 @@ bool phSampleArea(int i, float3 worldPos, inout PhLightSample result)
     if (much < 1e-7)
         return false;
     result.L = flux / much;
-    result.shine = lightColorIntensity[i].rgb *
-                   (lightColorIntensity[i].a * window * window);
+    result.shine = lightColorIntensity(i).rgb *
+                   (lightColorIntensity(i).a * window * window);
     result.radiance = result.shine * much;
     return true;
 }
@@ -431,18 +520,18 @@ bool phSampleLight(int i, float3 worldPos, out PhLightSample result)
     result.shine = (float3)0.0;
     result.side = 0.0;
 
-    int kind = (int)lightDirectionKind[i].w;
+    int kind = (int)lightDirectionKind(i).w;
     if (phIsAreaLight(i))
         return phSampleArea(i, worldPos, result);
     float attenuation = 1.0;
 
     if (kind == PH_LIGHT_DIRECTIONAL)
     {
-        result.L = normalize(-lightDirectionKind[i].xyz);
+        result.L = normalize(-lightDirectionKind(i).xyz);
     }
     else
     {
-        float3 toLight = lightPositionRange[i].xyz - worldPos;
+        float3 toLight = lightPositionRange(i).xyz - worldPos;
         float distSq = dot(toLight, toLight);
         if (distSq < 1e-8)
             return false;
@@ -452,7 +541,7 @@ bool phSampleLight(int i, float3 worldPos, out PhLightSample result)
         // Inverse square, windowed smoothly to zero at `range` so a light has
         // bounded influence. The +1 keeps the near field finite instead of
         // blowing up as the distance approaches zero.
-        float range = max(lightPositionRange[i].w, 1e-4);
+        float range = max(lightPositionRange(i).w, 1e-4);
         float ratio = distSq / (range * range);
         float window = saturate(1.0 - ratio * ratio);
         attenuation = (window * window) / (distSq + 1.0);
@@ -465,19 +554,19 @@ bool phSampleLight(int i, float3 worldPos, out PhLightSample result)
             // here is somewhere in the image, or nowhere at all. The matrix
             // turns the world direction into the projector's own frame, since
             // a layout is written about an up axis.
-            float3 local = normalize(mul((float3x3)lightFrustum[i], -toLight));
-            int layout = (int)lightSpot[i].z;
+            float3 local = normalize(mul((float3x3)lightFrustum(i), -toLight));
+            int layout = (int)lightSpot(i).z;
             if (!phEnvDirectionCovered(local, layout))
                 return false;
-            if (lightCookieTile[i].w > 0.5)
+            if (lightCookieTile(i).w > 0.5)
             {
                 float2 imageUv = phEnvDirectionToUv(local, layout);
-                float2 uv = lightCookieTile[i].xy +
-                            saturate(imageUv) * lightCookieTile[i].z;
+                float2 uv = lightCookieTile(i).xy +
+                            saturate(imageUv) * lightCookieTile(i).z;
                 float4 image = cookieAtlasMap.SampleLevel(cookieAtlasSmp, uv, 0);
                 result.radiance = phCookieRadiance(i, image);
-                result.radiance *= lightColorIntensity[i].rgb *
-                                   lightColorIntensity[i].a * attenuation;
+                result.radiance *= lightColorIntensity(i).rgb *
+                                   lightColorIntensity(i).a * attenuation;
                 result.L = normalize(toLight);
                 return true;
             }
@@ -487,35 +576,35 @@ bool phSampleLight(int i, float3 worldPos, out PhLightSample result)
             // A rectangle, not a cone: the frustum's own matrix says what is
             // covered, and where in the image each covered point falls.
             PhDepthMapLookup lookup = phDepthMapProject(
-                lightFrustum[i], worldPos, lightCookieTile[i].xyz);
+                lightFrustum(i), worldPos, lightCookieTile(i).xyz);
             if (!lookup.inside)
                 return false;
             // Through the lens: which pixel of the picture lands here, if
             // any does -- with or without an image, the lens decides what
             // is lit.
             float2 picture;
-            if (!phBendToPicture(lookup.local, lightBendFrame[i],
-                                 lightBendPixel[i], lightBendRadial[i],
-                                 lightBendRational[i], picture))
+            if (!phBendToPicture(lookup.local, lightBendFrame(i),
+                                 lightBendPixel(i), lightBendRadial(i),
+                                 lightBendRational(i), picture))
                 return false;
-            if (lightCookieTile[i].w > 0.5)
+            if (lightCookieTile(i).w > 0.5)
             {
-                float2 cookieUv = lightCookieTile[i].xy +
-                                  picture * lightCookieTile[i].z;
+                float2 cookieUv = lightCookieTile(i).xy +
+                                  picture * lightCookieTile(i).z;
                 float4 image = cookieAtlasMap.SampleLevel(cookieAtlasSmp,
                                                           cookieUv, 0);
                 result.radiance = phCookieRadiance(i, image);
-                result.radiance *= lightColorIntensity[i].rgb *
-                                   lightColorIntensity[i].a * attenuation;
+                result.radiance *= lightColorIntensity(i).rgb *
+                                   lightColorIntensity(i).a * attenuation;
                 result.L = normalize(toLight);
                 return true;
             }
         }
         else if (kind == PH_LIGHT_SPOT)
         {
-            float cosAngle = dot(normalize(lightDirectionKind[i].xyz), -result.L);
-            float cosOuter = lightSpot[i].x;
-            float cosInner = lightSpot[i].y;
+            float cosAngle = dot(normalize(lightDirectionKind(i).xyz), -result.L);
+            float cosOuter = lightSpot(i).x;
+            float cosInner = lightSpot(i).y;
             float cone = saturate((cosAngle - cosOuter) /
                                   max(cosInner - cosOuter, 1e-4));
             if (cone <= 0.0)
@@ -525,7 +614,7 @@ bool phSampleLight(int i, float3 worldPos, out PhLightSample result)
         }
     }
 
-    result.radiance = lightColorIntensity[i].rgb * lightColorIntensity[i].a *
+    result.radiance = lightColorIntensity(i).rgb * lightColorIntensity(i).a *
                       attenuation;
     return true;
 }

@@ -11,6 +11,7 @@
 #define PH_SHADOW_SMP_REG s1
 #define PH_COOKIE_TEX_REG t2
 #define PH_COOKIE_SMP_REG s2
+#define PH_LIGHTS_REG t3
 #include "environment.hlsli"
 #include "lighting.hlsli"
 #else
@@ -53,7 +54,7 @@ bool shines(int i, float3 world)
     if (phLooksAllRound(i))
         lookup = phPointShadowLookup(i, world);
     else
-        lookup = phDepthMapProject(lightShadowViewProjection[i], world, lightShadowTile[i].xyz);
+        lookup = phDepthMapProject(lightShadowViewProjection(i), world, lightShadowTile(i).xyz);
     return !lookup.inside ||
            lookup.depth - 0.0004 <= shadowAtlasMap.SampleLevel(shadowAtlasSmp, lookup.uv, 0).r;
 }
@@ -80,13 +81,15 @@ float4 main(Input input) : SV_Target
     const float offset = (order + 0.5) / 16.0;
 
     float3 light = 0;
-    for (int i = 0; i < lightCount.x; ++i) {
-        if (lightShadowTile[i].w < 0.5)
+    PhLightWalk walk = phAllLights();
+    int i;
+    while (phNextLight(walk, i)) {
+        if (lightShadowTile(i).w < 0.5)
             continue;
         float from = fogShape.z, to = end;
-        if ((int)lightDirectionKind[i].w != PH_LIGHT_DIRECTIONAL) {
+        if ((int)lightDirectionKind(i).w != PH_LIGHT_DIRECTIONAL) {
             // No further than it reaches.
-            const float3 away = lightPositionRange[i].xyz - ray.from;
+            const float3 away = lightPositionRange(i).xyz - ray.from;
             const float nearest = dot(away, ray.way);
             const float furthest = phAllRoundReach(i);
             const float reach = furthest * furthest - (dot(away, away) - nearest * nearest);

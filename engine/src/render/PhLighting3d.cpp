@@ -4,6 +4,7 @@
 #include "math/PhProjection3d.hpp"
 #include "math/PhQuaternion.hpp"
 #include "math/PhTransform.hpp"
+#include "render/PhLightBuffer.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -40,70 +41,22 @@ void phPackLighting(const PhFrameLighting *lighting, PhLightUniformBlock &out) {
     }
   }
 
+  // Those the GPU knows nothing of are not there.
   const size_t count =
-      std::min(lighting->lights.size(), PhFrameLighting::MaxLights);
+      lighting->lightBuffer
+          ? std::min(lighting->lights.size(), PhFrameLighting::MaxLights)
+          : 0;
   out.count[0] = static_cast<int32_t>(count);
-
-  for (size_t i = 0; i < count; ++i) {
-    const PhLightRenderData &light = lighting->lights[i];
-
-    out.positionRange[i][0] = light.position.x();
-    out.positionRange[i][1] = light.position.y();
-    out.positionRange[i][2] = light.position.z();
-    out.positionRange[i][3] = light.range;
-
-    out.directionKind[i][0] = light.direction.x();
-    out.directionKind[i][1] = light.direction.y();
-    out.directionKind[i][2] = light.direction.z();
-    out.directionKind[i][3] = static_cast<float>(light.kind);
-
-    out.colorIntensity[i][0] = light.color.r;
-    out.colorIntensity[i][1] = light.color.g;
-    out.colorIntensity[i][2] = light.color.b;
-    out.colorIntensity[i][3] = light.intensity;
-
-    out.spot[i][0] = light.cosOuter;
-    out.spot[i][1] = light.cosInner;
-    out.spot[i][2] = static_cast<float>(light.cookieLayout);
-
-    std::memcpy(out.frustum[i], light.frustum.data(), sizeof(out.frustum[i]));
-
-    if (phIsAreaLight(light.kind)) {
-      // What each point of it sends: from afar they add up to the intensity.
-      out.colorIntensity[i][3] /= std::max(phLightArea(light), 1e-8f);
-      out.spot[i][0] = light.twoSided ? 1.0f : 0.0f;
-      out.spot[i][1] = phLightRim(light);
-      std::copy_n(light.halfAcross.data(), 3, out.frustum[i]);
-      std::copy_n(light.halfUp.data(), 3, out.frustum[i] + 4);
-    }
-
-    if (light.hasCookie) {
-      out.cookieTile[i][0] = light.cookieTile.x();
-      out.cookieTile[i][1] = light.cookieTile.y();
-      out.cookieTile[i][2] = light.cookieTile.z();
-      out.cookieTile[i][3] = light.cookieLinear ? 2.0f : 1.0f;
-    }
-
-    if (light.lensBend.bends) {
-      std::memcpy(out.bendFrame[i], light.lensBend.frame,
-                  sizeof(out.bendFrame[i]));
-      std::memcpy(out.bendPixel[i], light.lensBend.pixel,
-                  sizeof(out.bendPixel[i]));
-      std::memcpy(out.bendRadial[i], light.lensBend.coeffs,
-                  sizeof(out.bendRadial[i]));
-      std::memcpy(out.bendRational[i], light.lensBend.coeffs + 4,
-                  sizeof(out.bendRational[i]));
-    }
-
-    if (light.castsShadows) {
-      std::memcpy(out.shadowViewProjection[i],
-                  light.shadowViewProjection.data(),
-                  sizeof(out.shadowViewProjection[i]));
-      out.shadowTile[i][0] = light.shadowTile.x();
-      out.shadowTile[i][1] = light.shadowTile.y();
-      out.shadowTile[i][2] = light.shadowTile.z();
-      out.shadowTile[i][3] = 1.0f;
-    }
+  out.count[1] = static_cast<int32_t>((count + 31) / 32);
+  out.count[2] = static_cast<int32_t>(count * sizeof(PhPackedLight));
+  for (size_t i = 0; i < count; ++i)
+    out.reaching[i / 128][i / 32 % 4] |=
+        lighting->reaching[i / 32] & (1u << (i % 32));
+  if (const PhLightGridView &grid = lighting->grid; grid.isThere) {
+    out.count[3] = 1;
+    std::memcpy(out.gridRows, grid.rows, sizeof(out.gridRows));
+    out.gridDepths[0] = grid.depthScale;
+    out.gridDepths[1] = grid.depthOffset;
   }
 
   if (const PhOcclusionRenderData *occlusion = lighting->occlusion;

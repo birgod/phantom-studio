@@ -178,27 +178,25 @@ bool hasLamp(const std::vector<PhLightSource3d *> &sources) {
 }
 
 // Whether there is a lamp among what it found.
-bool collectLighting(PhNode3d *root, PhScene3dRenderMode mode,
-                     const PhColor &ambient, const PhVector3f &cameraPosition,
-                     const PhVector3f &cameraForward, PhFrameLighting &out) {
-  out.ambient = ambient;
-  out.lights.clear();
-
+bool collectLights(PhNode3d *root, PhScene3dRenderMode mode,
+                   const PhVector3f &cameraPosition,
+                   const PhVector3f &cameraForward,
+                   std::vector<PhLightRenderData> &out) {
   std::vector<PhLightSource3d *> sources;
   collectLightSources(root, mode, sources);
   for (auto *source : sources) {
-    if (out.lights.size() >= PhFrameLighting::MaxLights)
+    if (out.size() >= PhFrameLighting::MaxLights)
       break;
     PhLightRenderData data;
     if (source->getLightData(data)) {
       data.affects = source->affects();
-      out.lights.push_back(data);
+      out.push_back(data);
     }
   }
 
   const bool lamp = hasLamp(sources);
-  if (out.lights.empty() && !lamp)
-    out.lights.push_back(defaultHeadlight(cameraPosition, cameraForward));
+  if (out.empty() && !lamp)
+    out.push_back(defaultHeadlight(cameraPosition, cameraForward));
   return lamp;
 }
 
@@ -207,20 +205,20 @@ bool collectLighting(PhNode3d *root, PhScene3dRenderMode mode,
 // link -- a source's place among the frame's lights is what identifies it.
 void applyLightMaps(const std::vector<PhScene3dShadowAssignment> &shadows,
                     const std::vector<PhScene3dCookieAssignment> &cookies,
-                    PhFrameLighting &lighting) {
+                    std::vector<PhLightRenderData> &lights) {
   for (const auto &assignment : shadows) {
-    if (assignment.lightIndex >= lighting.lights.size())
+    if (assignment.lightIndex >= lights.size())
       continue;
-    PhLightRenderData &light = lighting.lights[assignment.lightIndex];
+    PhLightRenderData &light = lights[assignment.lightIndex];
     light.castsShadows = true;
     light.shadowViewProjection = assignment.viewProjection;
     light.shadowTile =
         PhVector3f(assignment.tileU, assignment.tileV, assignment.tileExtent);
   }
   for (const auto &assignment : cookies) {
-    if (assignment.lightIndex >= lighting.lights.size())
+    if (assignment.lightIndex >= lights.size())
       continue;
-    PhLightRenderData &light = lighting.lights[assignment.lightIndex];
+    PhLightRenderData &light = lights[assignment.lightIndex];
     light.hasCookie = true;
     light.cookieTile = assignment.tile;
     light.cookieLinear = assignment.linear;
@@ -876,23 +874,26 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
                       _impl->framePanoramicTiles,
                       static_cast<float>(_impl->lightMaps.depthTilesPerSide()),
                       projectors);
+  std::vector<PhLightRenderData> lights;
+  const bool lamp = collectLights(rootNode(), view.mode, view.cameraPosition,
+                                  view.cameraForward, lights);
+  applyLightMaps(_impl->frameShadows, _impl->frameCookies, lights);
   PhFrameLighting lighting;
-  const bool lamp =
-      collectLighting(rootNode(), view.mode, _impl->ambientLight,
-                      view.cameraPosition, view.cameraForward, lighting);
-  applyLightMaps(_impl->frameShadows, _impl->frameCookies, lighting);
+  lighting.ambient = _impl->ambientLight;
   // Bound whenever the atlas holds anything, not only when a light casts: the
   // projectors read their occlusion out of the same texture.
   _impl->lightMaps.applyTo(lighting);
   // After the maps, which go by a light's place in the list.
   if (!view.withProjectors) {
-    std::erase_if(lighting.lights, [](const PhLightRenderData &light) {
+    std::erase_if(lights, [](const PhLightRenderData &light) {
       return light.kind == PhLightKind::Projector;
     });
-    if (lighting.lights.empty() && !lamp)
-      lighting.lights.push_back(
+    if (lights.empty() && !lamp)
+      lights.push_back(
           defaultHeadlight(view.cameraPosition, view.cameraForward));
   }
+  lighting.lights = lights;
+  _impl->lightBuffer.fill(lighting, &view.viewProjection);
   if (_impl->hasFrameEnvironment)
     lighting.environment = &_impl->frameEnvironment;
 
@@ -948,7 +949,9 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
   // By what each thing is lit: the same but for what is round it, where a
   // Reflection Probe says, and for the lights that do not reach it. Those lit
   // alike have the same one, for they are drawn together.
-  std::map<std::pair<const Impl::FrameProbe *, uint32_t>, PhFrameLighting> lit;
+  std::map<std::pair<const Impl::FrameProbe *, PhLightMask>, PhFrameLighting>
+      lit;
+  std::map<uint32_t, PhLightMask> reachingLayers;
   const bool reachesAll =
       std::ranges::all_of(lighting.lights, [](const PhLightRenderData &light) {
         return light.affects == 0xffffffffu;
@@ -958,19 +961,16 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
           const Impl::FrameProbe *probe) -> const PhFrameLighting * {
     if (reachesAll && !probe)
       return &lighting;
-    uint32_t reaching = 0; // a bit for each light
-    static_assert(PhFrameLighting::MaxLights <= 32);
-    for (size_t i = 0; i < lighting.lights.size(); ++i)
-      if (lighting.lights[i].affects & layers)
-        reaching |= 1u << i;
-    const auto [found, isNew] = lit.try_emplace({probe, reaching});
+    const auto [reaching, isFirst] = reachingLayers.try_emplace(layers);
+    if (isFirst)
+      for (size_t i = 0; i < lights.size(); ++i)
+        if (lights[i].affects & layers)
+          reaching->second[i / 32] |= 1u << (i % 32);
+    const auto [found, isNew] = lit.try_emplace({probe, reaching->second});
     if (isNew) {
       PhFrameLighting &own = found->second;
       own = lighting;
-      own.lights.clear();
-      for (size_t i = 0; i < lighting.lights.size(); ++i)
-        if (reaching & (1u << i))
-          own.lights.push_back(lighting.lights[i]);
+      own.reaching = reaching->second;
       if (probe)
         own.environment = &probe->data;
     }

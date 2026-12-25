@@ -11,6 +11,7 @@
 #define PH_SHADOW_SMP_REG s5
 #define PH_COOKIE_TEX_REG t6
 #define PH_COOKIE_SMP_REG s6
+#define PH_LIGHTS_REG t7
 #include "environment.hlsli"
 #include "lighting.hlsli"
 #include "fog.hlsli"

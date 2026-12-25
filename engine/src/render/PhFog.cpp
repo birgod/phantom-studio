@@ -8,6 +8,7 @@
 #include "gpu/PhGpuPipeline.hpp"
 #include "gpu/PhGpuServer.hpp"
 #include "gpu/PhGpuShader.hpp"
+#include "render/PhLightBuffer.hpp"
 #include "render/PhLighting3d.hpp"
 #include "render/PhPostProcessChain.hpp"
 #include "render/PhSceneDepth.hpp"
@@ -36,9 +37,10 @@ struct PassDesc {
   const char *shader;
   uint32_t samplers;
   uint32_t uniforms;
+  uint32_t buffers = 0;
 };
 constexpr PassDesc kPasses[] = {{"fog", 1, 2},
-                                {"fog_shafts_march", 3, 3},
+                                {"fog_shafts_march", 3, 3, 1},
                                 {"fog_shafts_smooth", 2, 2},
                                 {"fog_shafts", 2, 2}};
 
@@ -91,6 +93,7 @@ PhGpuPipeline *pipelineFor(Pass pass, PhGpuSampleCount samples) {
     made->setVertexUniformBufferCount(0);
     made->setFragmentSamplerCount(described.samplers);
     made->setFragmentUniformBufferCount(described.uniforms);
+    made->setFragmentStorageBufferCount(described.buffers);
     if (!made->create() || !made->isValid())
       return nullptr;
     shader = std::move(made);
@@ -243,7 +246,7 @@ void PhFogRenderer::prepare(PhGpuCommandBuffer &commands,
   _hasShafts = false;
   if (fog.shafts <= 0.0f || fog.density <= 0.0f || !view.sceneDepth ||
       !view.lighting || !view.lighting->shadowAtlas ||
-      !view.lighting->shadowSampler ||
+      !view.lighting->shadowSampler || !view.lighting->lightBuffer ||
       std::ranges::none_of(view.lighting->lights,
                            &PhLightRenderData::castsShadows))
     return;
@@ -275,13 +278,20 @@ void PhFogRenderer::prepare(PhGpuCommandBuffer &commands,
 
   if (!begin(*_marched, Pass::March))
     return;
-  const PhFrameLighting &lit = *view.lighting;
+  // Of those whose shadows it goes by: a line passes many places, so it does
+  // not ask the grid.
+  PhFrameLighting lit = *view.lighting;
+  lit.grid = {};
+  for (size_t i = 0; i < lit.lights.size(); ++i)
+    if (i < PhFrameLighting::MaxLights && !lit.lights[i].castsShadows)
+      lit.reaching[i / 32] &= ~(1u << (i % 32));
   commands.bindFragmentSampler(1, *lit.shadowAtlas, *lit.shadowSampler);
   // Without a picture among the lamps nothing reads the second.
   const bool pictures = lit.cookieAtlas && lit.cookieSampler;
   commands.bindFragmentSampler(
       2, pictures ? *lit.cookieAtlas : *lit.shadowAtlas,
       pictures ? *lit.cookieSampler : *lit.shadowSampler);
+  commands.bindFragmentStorageBuffers(0, {&lit.lightBuffer, 1});
   PhLightUniformBlock lights{};
   phPackLighting(&lit, lights);
   commands.pushFragmentUniformData(1, bytesOf(lights));

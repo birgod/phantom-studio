@@ -158,7 +158,7 @@ struct PhShaderGraphCutout {
 //   t0  the textures, in the order of `textures`, the depth and the colour of
 //       what is behind it where it reads those, then     -- isLit() only:
 //       irradiance, reflection, shadow atlas, cookie atlas, the view's
-//       occlusion
+//       occlusion, and the storage buffer of the lights
 //
 // The vertex shaders of its offset (PhVertexOffset binds them for others) take
 // surface_vertex.hlsli's block at b0, the one above at b1, and at t0 the

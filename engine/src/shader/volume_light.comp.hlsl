@@ -8,6 +8,7 @@
 #define PH_SHADOW_SMP_REG s1
 #define PH_COOKIE_TEX_REG t2
 #define PH_COOKIE_SMP_REG s2
+#define PH_LIGHTS_REG t3
 #include "environment.hlsli"
 #include "lighting.hlsli"
 #include "volume_box.hlsli"
@@ -36,7 +37,7 @@ bool shines(int i, float3 world)
     if (phLooksAllRound(i))
         lookup = phPointShadowLookup(i, world);
     else
-        lookup = phDepthMapProject(lightShadowViewProjection[i], world, lightShadowTile[i].xyz);
+        lookup = phDepthMapProject(lightShadowViewProjection(i), world, lightShadowTile(i).xyz);
     return !lookup.inside ||
            lookup.depth - 0.0004 <= shadowAtlasMap.SampleLevel(shadowAtlasSmp, lookup.uv, 0).r;
 }
@@ -44,7 +45,7 @@ bool shines(int i, float3 world)
 // How much of a cell it shines on: by four corners of it, none beside another.
 float shinesOn(int i, float3 at, float3 cell)
 {
-    if (lightShadowTile[i].w < 0.5)
+    if (lightShadowTile(i).w < 0.5)
         return 1.0;
     float sum = 0.0;
     for (int k = 0; k < 4; ++k) {
@@ -60,8 +61,8 @@ float comesThrough(int i, float3 world, float3 at, float3 toLight)
 {
     const float3 along = mul((float3x3)toBox, toLight);
     float far = inBox(at, along, box.xyz).y;
-    if ((int)lightDirectionKind[i].w != PH_LIGHT_DIRECTIONAL)
-        far = min(far, length(lightPositionRange[i].xyz - world));
+    if ((int)lightDirectionKind(i).w != PH_LIGHT_DIRECTIONAL)
+        far = min(far, length(lightPositionRange(i).xyz - world));
     if (far <= 0.0)
         return 1.0;
     const float stride = far / kShadeSteps;
@@ -88,7 +89,9 @@ void main(uint3 cell : SV_DispatchThreadID)
     const float3 at = (cell + 0.5) * size - box.xyz;
     const float3 world = mul(toWorld, float4(at, 1.0)).xyz;
     float3 sum = 0.0;
-    for (int i = 0; i < lightCount.x; ++i) {
+    PhLightWalk walk = phAllLights();
+    int i;
+    while (phNextLight(walk, i)) {
         PhLightSample lamp;
         if (!phSampleLight(i, world, lamp))
             continue;

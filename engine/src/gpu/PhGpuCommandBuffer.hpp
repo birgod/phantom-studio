@@ -132,6 +132,10 @@ public:
   // in space0). Inside a render pass.
   void bindVertexStorageBuffers(uint32_t firstSlot,
                                 std::span<PhGpuBuffer *const> buffers);
+  // The same for the fragment stage, counted apart from the textures they come
+  // after (t.. in space2).
+  void bindFragmentStorageBuffers(uint32_t firstSlot,
+                                  std::span<PhGpuBuffer *const> buffers);
 
   // Texture binding
   void bindFragmentSampler(uint32_t slot, PhGpuTexture &texture,

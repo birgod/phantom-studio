@@ -1,17 +1,23 @@
+#include <math/PhProjection3d.hpp>
 #include <math/PhQuaternion.hpp>
 #include <math/PhTransform.hpp>
 #include <reflection/PhEnumInfo.hpp>
 #include <reflection/PhPropertyInfo.hpp>
 #include <reflection/PhTypeInfo.hpp>
 #include <reflection/PhTypeRegistry.hpp>
+#include <render/PhLightBuffer.hpp>
 #include <render/PhLighting3d.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/3d/components/PhLightComponent3d.hpp>
 
+#include <bit>
 #include <cmath>
 #include <memory>
 #include <numbers>
+#include <random>
+#include <span>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -207,10 +213,7 @@ TEST(PhLighting3dTest, LightTypeIsExposedAsAnEnum) {
 // Uniform packing
 // ============================================================================
 
-TEST(PhLighting3dTest, PacksLightsIntoUniformBlock) {
-  PhFrameLighting lighting;
-  lighting.ambient = PhColor(0.1f, 0.2f, 0.3f, 1.0f);
-
+TEST(PhLighting3dTest, PacksALight) {
   PhLightRenderData spot;
   spot.kind = PhLightKind::Spot;
   spot.position = PhVector3f(1.0f, 2.0f, 3.0f);
@@ -220,26 +223,20 @@ TEST(PhLighting3dTest, PacksLightsIntoUniformBlock) {
   spot.range = 12.0f;
   spot.cosOuter = 0.5f;
   spot.cosInner = 0.9f;
-  lighting.lights.push_back(spot);
 
-  PhLightUniformBlock block{};
-  phPackLighting(&lighting, block);
-
-  EXPECT_EQ(block.count[0], 1);
-  EXPECT_FLOAT_EQ(block.ambient[2], 0.3f);
-  EXPECT_FLOAT_EQ(block.positionRange[0][0], 1.0f);
-  EXPECT_FLOAT_EQ(block.positionRange[0][3], 12.0f);
-  EXPECT_FLOAT_EQ(block.directionKind[0][1], -1.0f);
-  EXPECT_FLOAT_EQ(block.directionKind[0][3],
+  const PhPackedLight packed = phPackLight(spot);
+  EXPECT_FLOAT_EQ(packed.positionRange[0], 1.0f);
+  EXPECT_FLOAT_EQ(packed.positionRange[3], 12.0f);
+  EXPECT_FLOAT_EQ(packed.directionKind[1], -1.0f);
+  EXPECT_FLOAT_EQ(packed.directionKind[3],
                   static_cast<float>(PhLightKind::Spot));
-  EXPECT_FLOAT_EQ(block.colorIntensity[0][3], 4.0f);
-  EXPECT_FLOAT_EQ(block.spot[0][0], 0.5f);
-  EXPECT_FLOAT_EQ(block.spot[0][1], 0.9f);
+  EXPECT_FLOAT_EQ(packed.colorIntensity[3], 4.0f);
+  EXPECT_FLOAT_EQ(packed.spot[0], 0.5f);
+  EXPECT_FLOAT_EQ(packed.spot[1], 0.9f);
 }
 
 // Each point of a surface has its share of the intensity.
 TEST(PhLighting3dTest, PacksTheSurfaceOfAnAreaLight) {
-  PhFrameLighting lighting;
   PhLightRenderData panel;
   panel.kind = PhLightKind::Rectangle;
   panel.direction = PhVector3f(0.0f, -1.0f, 0.0f);
@@ -247,23 +244,164 @@ TEST(PhLighting3dTest, PacksTheSurfaceOfAnAreaLight) {
   panel.halfUp = PhVector3f(0.0f, 0.0f, 1.5f);
   panel.intensity = 24.0f;
   panel.twoSided = true;
-  lighting.lights.push_back(panel);
-  PhLightUniformBlock block{};
-  phPackLighting(&lighting, block);
-  EXPECT_FLOAT_EQ(block.colorIntensity[0][3], 2.0f);
-  EXPECT_FLOAT_EQ(block.spot[0][0], 1.0f);
-  EXPECT_FLOAT_EQ(block.spot[0][1], 2.5f);
-  EXPECT_FLOAT_EQ(block.frustum[0][0], 2.0f);
-  EXPECT_FLOAT_EQ(block.frustum[0][6], 1.5f);
+  const PhPackedLight packed = phPackLight(panel);
+  EXPECT_FLOAT_EQ(packed.colorIntensity[3], 2.0f);
+  EXPECT_FLOAT_EQ(packed.spot[0], 1.0f);
+  EXPECT_FLOAT_EQ(packed.spot[1], 2.5f);
+  EXPECT_FLOAT_EQ(packed.frustum[0], 2.0f);
+  EXPECT_FLOAT_EQ(packed.frustum[6], 1.5f);
 }
 
-TEST(PhLighting3dTest, PackingCapsAtMaxLights) {
+// No shader looks for a light that is not in the buffer, however many are said
+// to be there.
+TEST(PhLighting3dTest, PacksTheLightsThatReach) {
+  const std::vector<PhLightRenderData> lights(PhFrameLighting::MaxLights + 4);
+  int there = 0; // told apart from none, never read
   PhFrameLighting lighting;
-  lighting.lights.resize(PhFrameLighting::MaxLights + 4);
-
+  lighting.lights = std::span(lights).first(40);
   PhLightUniformBlock block{};
   phPackLighting(&lighting, block);
+  EXPECT_EQ(block.count[0], 0);
+  EXPECT_EQ(block.reaching[0][0], 0u);
+
+  lighting.lightBuffer = reinterpret_cast<PhGpuBuffer *>(&there);
+  lighting.reaching[0] = 0xfffffffeu;
+  phPackLighting(&lighting, block);
+  EXPECT_EQ(block.count[0], 40);
+  EXPECT_EQ(block.count[1], 2);
+  EXPECT_EQ(block.count[2], 40 * int(sizeof(PhPackedLight)));
+  EXPECT_EQ(block.count[3], 0);
+  EXPECT_EQ(block.reaching[0][0], 0xfffffffeu);
+  EXPECT_EQ(block.reaching[0][1], 0xffu);
+  EXPECT_EQ(block.reaching[0][2], 0u);
+
+  lighting.lights = lights;
+  phPackLighting(&lighting, block);
   EXPECT_EQ(block.count[0], static_cast<int32_t>(PhFrameLighting::MaxLights));
+  EXPECT_EQ(block.reaching[1][3], 0xffffffffu);
+}
+
+namespace {
+
+bool holds(const PhLightMask &mask, size_t i) {
+  return (mask[i / 32] >> (i % 32)) & 1u;
+}
+
+int countOf(const PhLightMask &mask) {
+  int count = 0;
+  for (const uint32_t word : mask)
+    count += std::popcount(word);
+  return count;
+}
+
+} // namespace
+
+// Nothing lights beyond its reach, and a cone's ball is no larger than its
+// range.
+TEST(PhLighting3dTest, WhatALightReachesIsInItsBall) {
+  std::mt19937 random(7);
+  std::uniform_real_distribution<float> any(-1.0f, 1.0f);
+  for (const float degrees : {5.0f, 30.0f, 44.0f, 46.0f, 70.0f, 89.0f}) {
+    PhLightRenderData spot;
+    spot.kind = PhLightKind::Spot;
+    spot.position = {1.0f, 2.0f, 3.0f};
+    spot.direction = PhVector3f(0.3f, -1.0f, 0.2f).normalized();
+    spot.range = 8.0f;
+    spot.cosOuter = std::cos(degrees * std::numbers::pi_v<float> / 180.0f);
+    const PhLightReach reach = phLightReach(spot);
+    EXPECT_LE(reach.radius, 8.0f);
+    int inside = 0;
+    for (int i = 0; i < 20000; ++i) {
+      const PhVector3f off(any(random) * 8.0f, any(random) * 8.0f,
+                           any(random) * 8.0f);
+      if (off.norm() > 8.0f ||
+          off.normalized().dot(spot.direction) < spot.cosOuter)
+        continue;
+      ++inside;
+      ASSERT_LE((spot.position + off - reach.middle).norm(),
+                reach.radius * 1.0001f)
+          << degrees;
+    }
+    EXPECT_GT(inside, 5);
+  }
+  EXPECT_LT(phLightReach({}).radius, 0.0f) << "a directional one has no end";
+}
+
+// Whatever the view: no light is missed where it shines, and most are not asked
+// where they do not.
+TEST(PhLighting3dTest, TheGridFindsTheLightsOfAPlace) {
+  std::mt19937 random(11);
+  std::uniform_real_distribution<float> any(-1.0f, 1.0f);
+  std::vector<PhLightRenderData> lights(PhFrameLighting::MaxLights);
+  for (size_t i = 0; i < lights.size(); ++i) {
+    PhLightRenderData &light = lights[i];
+    light.kind = i == 5       ? PhLightKind::Directional
+                 : i % 3 == 0 ? PhLightKind::Spot
+                 : i % 7 == 0 ? PhLightKind::Rectangle
+                              : PhLightKind::Point;
+    light.position = {any(random) * 30.0f, any(random) * 10.0f,
+                      any(random) * 30.0f};
+    light.direction =
+        PhVector3f(any(random), any(random), any(random)).normalized();
+    light.range = 1.0f + 2.0f * (any(random) + 1.0f);
+    light.cosOuter = 0.5f + 0.45f * any(random);
+  }
+  PhTransformf eye;
+  eye.setPosition({4.0f, 3.0f, -20.0f});
+  eye.setRotation(PhQuaternionf::lookAt(
+      PhVector3f(0.1f, -0.2f, 1.0f).normalized(), PhVector3f(0, 1, 0)));
+  const PhMatrix4f view = PhProjection3d::getGpuViewMatrix(eye.toMatrix());
+  PhProjection3d projections[2];
+  projections[0].setPerspective(60.0f, 1.6f, 0.05f, 500.0f);
+  projections[1].setOrthographic(-12.0f, 12.0f, -8.0f, 8.0f, 0.05f, 200.0f);
+  for (const PhProjection3d &projection : projections) {
+    const PhMatrix4f seenBy = projection.matrix() * view;
+    const PhLightGrid grid(lights, seenBy);
+    ASSERT_EQ(grid.masks().size(), 3 * PhLightGrid::Parts);
+    int places = 0;
+    double asked = 0.0;
+    for (int n = 0; n < 200000; ++n) {
+      const PhVector3f place(any(random) * 35.0f, any(random) * 14.0f,
+                             any(random) * 35.0f);
+      const auto clip =
+          seenBy * PhVector4f(place.x(), place.y(), place.z(), 1.0f);
+      if (clip(3) <= 0.0f || std::abs(clip(0)) >= clip(3) ||
+          std::abs(clip(1)) >= clip(3) || clip(2) < 0.0f)
+        continue;
+      ++places;
+      const PhLightMask found = grid.at(place);
+      asked += countOf(found);
+      for (size_t i = 0; i < lights.size(); ++i) {
+        const PhLightReach reach = phLightReach(lights[i]);
+        if (reach.radius < 0.0f ||
+            (place - reach.middle).norm() < reach.radius) {
+          ASSERT_TRUE(holds(found, i)) << "light " << i << " at place " << n;
+        }
+      }
+    }
+    EXPECT_GT(places, 5000);
+    EXPECT_LT(asked / places, 60.0);
+  }
+}
+
+// Of those behind the eye none is asked, and one it stands in is by all.
+TEST(PhLighting3dTest, TheGridKnowsWhatIsBehindTheEye) {
+  std::vector<PhLightRenderData> lights(2);
+  for (PhLightRenderData &light : lights) {
+    light.kind = PhLightKind::Point;
+    light.range = 2.0f;
+  }
+  lights[0].position = {0.0f, 0.0f, -5.0f};
+  lights[1].position = {0.0f, 0.0f, -0.5f};
+  PhProjection3d projection;
+  projection.setPerspective(60.0f, 1.0f, 0.05f, 100.0f);
+  const PhLightGrid grid(
+      lights, projection.matrix() *
+                  PhProjection3d::getGpuViewMatrix(PhMatrix4f::Identity()));
+  const PhLightMask here = grid.at({0.0f, 0.0f, 0.5f});
+  EXPECT_FALSE(holds(here, 0));
+  EXPECT_TRUE(holds(here, 1));
+  EXPECT_FALSE(holds(grid.at({0.0f, 0.0f, 50.0f}), 0));
 }
 
 // Without a texture there is none: the shader goes by the size alone.

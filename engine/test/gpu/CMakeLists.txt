@@ -143,6 +143,19 @@ set_target_properties(PhLayerMaskRenderTest PROPERTIES
 # Holds its own GPU device: one render test at a time (see the top).
 ph_gtest_discover_tests(PhLayerMaskRenderTest PROPERTIES ${PH_GPU_TEST})
 
+add_executable(PhManyLightsRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhManyLightsRenderTest.cpp)
+
+target_link_libraries(PhManyLightsRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhManyLightsRenderTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+# Holds its own GPU device: one render test at a time (see the top).
+ph_gtest_discover_tests(PhManyLightsRenderTest PROPERTIES ${PH_GPU_TEST})
+
 add_executable(PhShadowRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhShadowRenderTest.cpp)
 
 target_link_libraries(PhShadowRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)

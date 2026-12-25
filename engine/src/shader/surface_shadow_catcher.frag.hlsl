@@ -9,6 +9,7 @@
 #define PH_COOKIE_SMP_REG s1
 #define PH_OCCLUSION_TEX_REG t2
 #define PH_OCCLUSION_SMP_REG s2
+#define PH_LIGHTS_REG t3
 #include "environment.hlsli"
 #include "lighting.hlsli"
 
@@ -50,7 +51,9 @@ float4 main(Input input) : SV_Target
     const float lamp = phLampOcclusion(occlusion);
     float shaded = open * occlusion;
     const float3 facet = phFacet(input.worldPos);
-    for (int i = 0; i < lightCount.x; ++i)
+    PhLightWalk walk = phLightsAt(input.worldPos);
+    int i;
+    while (phNextLight(walk, i))
     {
         PhLightSample light;
         if (!phSampleLight(i, input.worldPos, light))

@@ -13,6 +13,7 @@
 #include "gpu/PhGpuTexture.hpp"
 #include "render/PhEnvironmentMap.hpp"
 #include "render/PhFog.hpp"
+#include "render/PhLightBuffer.hpp"
 #include "render/PhLighting3d.hpp"
 #include "render/PhPostProcessChain.hpp"
 #include "render/PhSceneDepth.hpp"
@@ -98,6 +99,7 @@ bool ensure(PhGpuDevice &device) {
     PhGpuComputePipeline::Desc desc;
     desc.path = "exe://shader/volume_light.comp.spv";
     desc.samplers = 3;
+    desc.readOnlyStorageBuffers = 1;
     desc.readWriteStorageTextures = 1;
     desc.uniformBuffers = 2;
     desc.threadsX = desc.threadsY = desc.threadsZ = kThreads;
@@ -201,7 +203,7 @@ bool PhVolumeLight::prepare(PhGpuCommandBuffer &commands, PhGpuTexture &smoke,
                             const PhVolumeDraw &draw) {
   _isReady = false;
   const PhFrameLighting *const lit = draw.lighting;
-  if (!lit || lit->lights.empty())
+  if (!lit || lit->lights.empty() || !lit->lightBuffer)
     return false;
   const PhMatrix4f toBox = draw.world.inverse();
   PhGpuDevice *const device = ready();
@@ -237,8 +239,28 @@ bool PhVolumeLight::prepare(PhGpuCommandBuffer &commands, PhGpuTexture &smoke,
   volume.box[3] = std::max(draw.edgeSoftness, 0.0f);
   volume.look[0] = std::max(draw.look.opacity, 0.0f);
   volume.look[1] = std::clamp(draw.look.scattering, 0.0f, 1.0f);
+  // Of those that reach the box: its cells are not places in the picture, so
+  // they do not ask the grid.
+  PhFrameLighting near = *lit;
+  near.grid = {};
+  const Eigen::Matrix4f &place = draw.world.toEigen();
+  float across = 0.0f;
+  for (int corner = 0; corner < 4; ++corner) {
+    Eigen::Vector3f half = draw.size.toEigen() * 0.5f;
+    half.y() *= corner & 1 ? 1.0f : -1.0f;
+    half.z() *= corner & 2 ? 1.0f : -1.0f;
+    across = std::max(across, (place.topLeftCorner<3, 3>() * half).norm());
+  }
+  for (size_t i = 0;
+       i < std::min(lit->lights.size(), PhFrameLighting::MaxLights); ++i) {
+    const PhLightReach reach = phLightReach(lit->lights[i]);
+    if (reach.radius >= 0.0f &&
+        (reach.middle.toEigen() - place.topRightCorner<3, 1>()).norm() >
+            reach.radius + across)
+      near.reaching[i / 32] &= ~(1u << (i % 32));
+  }
   PhLightUniformBlock lights{};
-  phPackLighting(lit, lights);
+  phPackLighting(&near, lights);
 
   // Not in place: a view drawn before this one may still read its own.
   const PhGpuStorageTextureTarget target{_texture.get()};
@@ -254,6 +276,7 @@ bool PhVolumeLight::prepare(PhGpuCommandBuffer &commands, PhGpuTexture &smoke,
   bind(0, &smoke, cache().between.get());
   bind(1, lit->shadowAtlas, lit->shadowSampler);
   bind(2, lit->cookieAtlas, lit->cookieSampler);
+  commands.bindComputeStorageBuffers(0, {&near.lightBuffer, 1});
   commands.pushComputeUniformData(0, bytesOf(volume));
   commands.pushComputeUniformData(1, bytesOf(lights));
   const auto groups = [](uint32_t count) {

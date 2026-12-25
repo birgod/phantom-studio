@@ -42,6 +42,9 @@ public:
   // Read-only storage buffers the vertex stage reads (t.. in space0),
   // bound with PhGpuCommandBuffer::bindVertexStorageBuffers.
   void setVertexStorageBufferCount(uint32_t count);
+  // Those the fragment stage reads (t.. in space2, after its samplers), bound
+  // with PhGpuCommandBuffer::bindFragmentStorageBuffers.
+  void setFragmentStorageBufferCount(uint32_t count);
 
   // Create shader using the current configuration
   bool create();

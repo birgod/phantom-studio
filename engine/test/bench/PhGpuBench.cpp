@@ -11,6 +11,7 @@
 #include "render/PhAmbientOcclusion.hpp"
 #include "render/PhDepthOfField.hpp"
 #include "render/PhFog.hpp"
+#include "render/PhLightBuffer.hpp"
 #include "render/PhLighting3d.hpp"
 #include "render/PhMeshDepth.hpp"
 #include "render/PhMotionBlur.hpp"
@@ -285,6 +286,7 @@ void benchFog(PhGpuDevice &device, int lamps) {
     return;
   PhFogSettings fog;
   fog.shafts = lamps > 0 ? 1.0f : 0.0f;
+  std::vector<PhLightRenderData> lights;
   PhFrameLighting lighting;
   // Every lamp shines on all of the view, by a depth map nothing stands in.
   lighting.shadowAtlas = far.get();
@@ -293,8 +295,11 @@ void benchFog(PhGpuDevice &device, int lamps) {
     PhLightRenderData lamp;
     lamp.kind = PhLightKind::Directional;
     lamp.castsShadows = true;
-    lighting.lights.push_back(lamp);
+    lights.push_back(lamp);
   }
+  lighting.lights = lights;
+  PhLightBuffer lightBuffer;
+  lightBuffer.fill(lighting);
   PhFogRenderer renderer;
   PhFogRenderer::View view;
   Eigen::Matrix4f projection = Eigen::Matrix4f::Zero();

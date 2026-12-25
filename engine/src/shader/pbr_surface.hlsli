@@ -169,7 +169,9 @@ float3 phShadePbr(PhPbrSurface surface, float3 worldPos, float3 V)
 #endif
     float3 Lo = (float3)0.0;
     float3 fuzzLight = (float3)0.0;
-    for (int i = 0; i < lightCount.x; ++i)
+    PhLightWalk walk = phLightsAt(worldPos);
+    int i;
+    while (phNextLight(walk, i))
     {
         PhLightSample light;
         if (!phSampleLight(i, worldPos, light))

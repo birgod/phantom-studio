@@ -10,6 +10,7 @@
 #include "render/PhDepthOfField.hpp"
 #include "render/PhEnvironmentMap.hpp"
 #include "render/PhFog.hpp"
+#include "render/PhLightBuffer.hpp"
 #include "render/PhLightMapBaker.hpp"
 #include "render/PhMotionBlur.hpp"
 #include "render/PhPanoramaRenderer.hpp"
@@ -121,6 +122,8 @@ struct PhScene3d::Impl {
   // the atlases and decides when a bake can be skipped; the scene only says
   // what the sources are and how to draw the geometry.
   PhLightMapBaker lightMaps;
+  // Of the view being drawn.
+  PhLightBuffer lightBuffer;
   std::vector<PhScene3dShadowAssignment> frameShadows;
   std::vector<PhScene3dCookieAssignment> frameCookies;
   // Which atlas tile each projector's occlusion map went to this frame.

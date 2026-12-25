@@ -51,6 +51,7 @@ std::string lightRegisters(size_t slot) {
     code += std::format("#define PH_{}_SMP_REG s{}\n", name, slot);
     ++slot;
   }
+  code += std::format("#define PH_LIGHTS_REG t{}\n", slot);
   return code + "#include \"pbr_surface.hlsli\"\n";
 }
 
