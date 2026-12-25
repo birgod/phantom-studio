@@ -4,6 +4,7 @@
 #include "resource/3d/PhCollisionShapeResource.hpp"
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/components/PhParticleForceComponent3d.hpp"
+#include "scene/3d/components/PhSolidComponent3d.hpp"
 #include "scene/3d/components/physics/PhColliderComponent3d.hpp"
 
 #include <algorithm>
@@ -80,6 +81,25 @@ void collectColliders(
             ? 0.0f
             : (placed.position() - origin).norm() - collider.size.norm();
     found.emplace_back(std::max(away, 0.0f), collider);
+  }
+  for (const auto *component : node.getComponents<PhSolidComponent3d>()) {
+    if (!component->isEnabled() ||
+        component->hasFlag(PhComponentFlag::EditorOnly) ||
+        !(component->collisionLayer() & mask))
+      continue;
+    const auto measured = component->measured();
+    if (!measured.field)
+      continue;
+    PhParticleSystem::Collider collider;
+    collider.id = std::hash<std::string>{}(component->id());
+    collider.shape = Shape::Field;
+    collider.field = measured.field;
+    collider.size = measured.field->reach();
+    collider.matrix = measured.frame;
+    const PhVector3f at(measured.frame(0, 3), measured.frame(1, 3),
+                        measured.frame(2, 3));
+    found.emplace_back(
+        std::max((at - origin).norm() - collider.size.norm(), 0.0f), collider);
   }
   for (size_t i = 0; i < node.childCount(); ++i)
     collectColliders(*node.getChild(i), mask, origin, found);

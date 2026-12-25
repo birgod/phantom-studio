@@ -1,12 +1,14 @@
 #include "scene/3d/components/PhFieldEmitterComponent3d.hpp"
 
 #include "reflection/PhReflection.hpp"
+#include "render/PhDistanceField.hpp"
 #include "resource/3d/PhPointCloudResource.hpp"
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/PhShapeOutline3d.hpp"
 #include "scene/3d/PhShownPoints3d.hpp"
 #include "scene/3d/components/PhMeshComponent3d.hpp"
 #include "scene/3d/components/PhParticleComponent3d.hpp"
+#include "scene/3d/components/PhSolidComponent3d.hpp"
 #include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
@@ -146,6 +148,21 @@ bool PhFieldEmitterComponent3d::scatter(PhNode3d &shown,
     const float scale = scaleOf(source.matrix);
     source.area = _surface.area() * scale * scale;
     source.along = _outward * metre;
+  } else if (const auto *solid = shown.getComponent<PhSolidComponent3d>()) {
+    const auto measured = solid->measured();
+    if (measured.field != _field) {
+      _field = measured.field;
+      _deepest = _field ? -std::ranges::min(_field->values) : 0.0f;
+    }
+    // There may be no inside to it.
+    if (_deepest <= 0.0f)
+      return false;
+    source.shape = Shape::Field;
+    source.field = _field;
+    source.halfSize = {_deepest, _deepest, _deepest};
+    source.matrix = toBox * measured.frame;
+    source.along = _outward * metre;
+    return true;
   } else {
     const auto [cloud, toWorld] = PhShownPoints3d::of(shown);
     if (!cloud)
@@ -286,14 +303,14 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "A node for smoke to come off in place of the shape: all over its "
             "mesh, round each of its particles, or of the points of its cloud "
-            "or its sensor.")
+            "or its sensor, or all through its Solid.")
       .property("reach", &C::reach, &C::setReach)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Step, 0.01)
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Description,
             "How far from the Source smoke comes. A cell of the field at "
-            "least, and three at most.")
+            "least, and three at most. A Solid has the Softness for it.")
       .property("follow", &C::follow, &C::setFollow)
       .meta(PhMeta::Step, 0.1)
       .meta(PhMeta::Description,
@@ -303,7 +320,8 @@ PH_REGISTRATION {
       .meta(PhMeta::Step, 0.1)
       .meta(PhMeta::Unit, "m/s")
       .meta(PhMeta::Description,
-            "How fast it blows out of the Source's mesh, with a Grip above 0.")
+            "How fast it blows out of the Source's mesh or Solid, with a Grip "
+            "above 0.")
       .property("density", &C::density, &C::setDensity)
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Step, 0.1)

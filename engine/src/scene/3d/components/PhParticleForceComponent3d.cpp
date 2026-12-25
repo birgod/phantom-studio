@@ -5,6 +5,7 @@
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/PhShapeOutline3d.hpp"
 #include "scene/3d/components/PhMeshComponent3d.hpp"
+#include "scene/3d/components/PhSolidComponent3d.hpp"
 #include "scene/3d/components/PhVolumeFieldComponent3d.hpp"
 #include "scene/PhSceneMeta.hpp"
 
@@ -87,7 +88,14 @@ PhParticleSystem::Force PhParticleForceComponent3d::placed() const {
       return placed;
     placed.matrix = shown->worldMatrix();
     if (force().kind == PhParticleForceKind::Surface) {
-      placed.field = field(*shown);
+      const auto *solid = shown->getComponent<PhSolidComponent3d>();
+      if (solid && !shown->getComponent<PhMeshComponent3d>()) {
+        const auto measured = solid->measured();
+        placed.field = measured.field;
+        placed.matrix = measured.frame;
+      } else {
+        placed.field = field(*shown);
+      }
     } else if (const auto *volume =
                    shown->getComponent<PhVolumeFieldComponent3d>();
                volume && volume->isEnabled()) {
@@ -218,8 +226,9 @@ PH_REGISTRATION {
       .property("target", &C::target, &C::setTarget)
       .meta(PhMeta::EditorVisibleWhen, "hasTarget")
       .meta(PhMeta::Description,
-            "Surface: the node whose mesh they are drawn to; one that is bent "
-            "they follow a little behind. Field: the node whose Volume Field "
+            "Surface: the node whose mesh or Solid they are drawn to; one that "
+            "is bent they follow a little behind. Field: the node whose Volume "
+            "Field "
             "takes them along. This node's own for none.")
       .property("follow", &C::follow, &C::setFollow)
       .meta(PhMeta::EditorVisibleWhen, "kind")

@@ -102,14 +102,15 @@ struct Source
 {
     float4 rows[3]; // from metres round the box's middle to its own frame
     float3 halfSize;
-    float isBox; // or an ellipsoid
+    float shape; // 0 an ellipsoid, 1 a box, 2 where a field is below 0
     float3 color;
     float softness; // of its edge, as a part of its smallest half
     float3 velocity;
     float grip; // how fast the air takes that up, per second
     float smoke; // per second
     float heat;  // per second
-    float2 unused;
+    float field; // where that begins (distance_field.hlsli)
+    float along; // how fast out of it, on top of the velocity
 };
 
 cbuffer Sources : register(b1, space2)
@@ -212,19 +213,6 @@ float4 putBack(float4 a, float4 b, float4 c, float4 d, float spread)
 #endif
 
 #ifdef PH_VOLUME_CARRY
-// How much of a cell of `size` metres at `place` is in a source.
-float shareOf(Source source, float3 place, float size)
-{
-    const float4 metres = float4(metresAt(place), 1.0);
-    const float3 p = float3(dot(source.rows[0], metres), dot(source.rows[1], metres),
-                            dot(source.rows[2], metres));
-    const float3 q = abs(p) - source.halfSize;
-    const float least = min(source.halfSize.x, min(source.halfSize.y, source.halfSize.z));
-    const float away = source.isBox > 0.5 ? max(q.x, max(q.y, q.z))
-                                          : (length(p / source.halfSize) - 1.0) * least;
-    return saturate(0.5 - away / max(source.softness * least, size));
-}
-
 // After the textures, of which each has a sampler.
 #ifdef PH_VOLUME_FLOW
 // Round what the air turns at the middle of each cell, and how fast (a).
@@ -236,6 +224,38 @@ ByteAddressBuffer fields : register(t6, space0);
 ByteAddressBuffer forces : register(t4, space0);
 ByteAddressBuffer fields : register(t5, space0);
 #endif
+#include "distance_field.hlsli"
+
+// How much of a cell of `size` metres at `place` is in a source; `way` is out
+// of one that is a field, of length 1, and 0 for others.
+float shareOf(Source source, float3 place, float size, out float3 way)
+{
+    const float4 metres = float4(metresAt(place), 1.0);
+    const float3 p = float3(dot(source.rows[0], metres), dot(source.rows[1], metres),
+                            dot(source.rows[2], metres));
+    const float3 q = abs(p) - source.halfSize;
+    const float least = min(source.halfSize.x, min(source.halfSize.y, source.halfSize.z));
+    way = 0.0;
+    float away;
+    if (source.shape > 1.5) {
+        const FieldPlace found = fieldAt(source.field, p);
+        away = found.away;
+        way = normalize(found.way.x * source.rows[0].xyz + found.way.y * source.rows[1].xyz +
+                        found.way.z * source.rows[2].xyz);
+    } else if (source.shape > 0.5) {
+        away = max(q.x, max(q.y, q.z));
+    } else {
+        away = (length(p / source.halfSize) - 1.0) * least;
+    }
+    return saturate(0.5 - away / max(source.softness * least, size));
+}
+
+float shareOf(Source source, float3 place, float size)
+{
+    float3 way;
+    return shareOf(source, place, size, way);
+}
+
 #include "gradient_noise.hlsli"
 #include "particle_forces.hlsli"
 #endif
@@ -421,8 +441,9 @@ void main(uint3 cell : SV_DispatchThreadID)
                              1.0 - exp(-timeStep * pull.grip));
         }
         for (uint i = 0; i < sourceCount; ++i) {
-            const float share = shareOf(sources[i], place, cellSize);
-            speed = lerp(speed, sources[i].velocity[axis],
+            float3 way;
+            const float share = shareOf(sources[i], place, cellSize, way);
+            speed = lerp(speed, sources[i].velocity[axis] + sources[i].along * way[axis],
                          1.0 - exp(-timeStep * sources[i].grip * share));
         }
         to[axis] = speed;

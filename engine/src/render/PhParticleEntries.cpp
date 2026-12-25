@@ -12,8 +12,9 @@ void putRows(float (&to)[12], const Eigen::Matrix4f &m) {
 
 void phHoldFields(PhFieldBuffer &fields,
                   std::span<const PhParticleSystem::Collider> colliders,
-                  std::span<const PhParticleSystem::Force> forces) {
-  std::vector<std::shared_ptr<const PhDistanceField>> needed;
+                  std::span<const PhParticleSystem::Force> forces,
+                  std::vector<std::shared_ptr<const PhDistanceField>> more) {
+  std::vector<std::shared_ptr<const PhDistanceField>> needed = std::move(more);
   for (const auto &collider : colliders)
     if (collider.shape == PhParticleSystem::Collider::Shape::Field)
       needed.push_back(collider.field);

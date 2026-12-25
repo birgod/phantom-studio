@@ -4,7 +4,9 @@
 #include "core/PhByteArray.hpp"
 #include "core/PhHash.hpp"
 #include "core/PhMesh3d.hpp"
+#include "gpu/PhGpuBuffer.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
+#include "gpu/PhGpuComputePipeline.hpp"
 #include "gpu/PhGpuDevice.hpp"
 #include "gpu/PhGpuPipeline.hpp"
 #include "gpu/PhGpuSampler.hpp"
@@ -67,6 +69,7 @@ struct DepthPipeline {
 struct PipelineCache {
   // By the graph's shader; [the cube's faces are turned over]
   std::map<std::string, std::array<DepthPipeline, 2>> made;
+  std::map<std::string, std::unique_ptr<PhGpuComputePipeline>> fields;
   // The server whose teardown this cache is hooked into; null once torn down.
   PhGpuServer *teardownServer = nullptr;
 };
@@ -130,8 +133,8 @@ DepthPipeline makeDepthPipeline(PhGpuDevice &device, const Program &program,
   return made;
 }
 
-PhGpuPipeline *depthPipeline(const Program &program, bool turned) {
-  auto *server = PhEngine::instance().findSubsystem<PhGpuServer>();
+// The cache while there is a device, whose its pipelines are.
+PipelineCache *cacheOf(PhGpuServer *server) {
   if (!server || !server->device())
     return nullptr;
   PipelineCache &cache = pipelineCache();
@@ -140,15 +143,47 @@ PhGpuPipeline *depthPipeline(const Program &program, bool turned) {
     cache.teardownServer = server;
     server->addDeviceTeardownHandler([] {
       pipelineCache().made.clear();
+      pipelineCache().fields.clear();
       pipelineCache().teardownServer = nullptr;
     });
   }
+  return &cache;
+}
+
+PhGpuPipeline *depthPipeline(const Program &program, bool turned) {
+  auto *server = PhEngine::instance().findSubsystem<PhGpuServer>();
+  PipelineCache *const cache = cacheOf(server);
+  if (!cache)
+    return nullptr;
   // One that would not is kept too, not to be tried every frame.
-  const auto [found, isNew] = cache.made.try_emplace(program.shader);
+  const auto [found, isNew] = cache->made.try_emplace(program.shader);
   if (isNew)
     for (const bool each : {false, true})
       found->second[each] = makeDepthPipeline(*server->device(), program, each);
   return found->second[turned].pipeline.get();
+}
+
+constexpr uint32_t kGridThreads = 4; // each way
+
+PhGpuComputePipeline *fieldPipeline(PhGpuDevice &device,
+                                    const Program &program) {
+  PipelineCache *const cache =
+      cacheOf(PhEngine::instance().findSubsystem<PhGpuServer>());
+  if (!cache)
+    return nullptr;
+  const auto [found, isNew] = cache->fields.try_emplace(program.shader);
+  if (isNew) {
+    PhGpuComputePipeline::Desc desc;
+    desc.path = program.shader + Program::SolidField.name + ".comp.spv";
+    desc.samplers = static_cast<uint32_t>(program.textures.size());
+    desc.readWriteStorageBuffers = 1;
+    desc.uniformBuffers = 1;
+    desc.threadsX = desc.threadsY = desc.threadsZ = kGridThreads;
+    auto made = device.newComputePipeline();
+    if (made->create(desc))
+      found->second = std::move(made);
+  }
+  return found->second.get();
 }
 
 std::shared_ptr<const Program>
@@ -255,12 +290,19 @@ uint64_t PhSolidSurface3d::depthSignature(double time) const {
   const auto block =
       blockOf(*program, *given, PhMatrix4f::Identity(), PhVector3f::Zero(),
               program->usesTime ? time : 0.0);
+  return signatureOf(*program, *given, block);
+}
+
+uint64_t
+PhSolidSurface3d::signatureOf(const Program &program,
+                              const PhShaderGraphInputs::Given &given,
+                              const std::vector<uint8_t> &block) const {
   PhHash::Stream stream;
-  stream << program->shader
+  stream << program.shader
          << std::string_view(reinterpret_cast<const char *>(block.data()),
                              block.size());
-  for (const auto &parameter : program->textures) {
-    const auto texture = given->texture(parameter.name);
+  for (const auto &parameter : program.textures) {
+    const auto texture = given.texture(parameter.name);
     stream << static_cast<const void *>(texture.get());
     if (!texture)
       continue;
@@ -271,6 +313,73 @@ uint64_t PhSolidSurface3d::depthSignature(double time) const {
       stream << ++moment;
   }
   return stream.value();
+}
+
+uint64_t PhSolidSurface3d::gridSignature(const Grid &grid, double time) const {
+  const auto given = inputs.given();
+  const auto program = programOf(*given);
+  return program ? signatureOf(*program, *given,
+                               blockOf(*program, *given, grid,
+                                       program->usesTime ? time : 0.0))
+                 : 0;
+}
+
+bool PhSolidSurface3d::measure(PhGpuDevice &device,
+                               PhGpuCommandBuffer &commands, const Grid &grid,
+                               double time, PhGpuBuffer &to) const {
+  const auto given = inputs.given();
+  const auto program = programOf(*given);
+  auto *pipeline = program ? fieldPipeline(device, *program) : nullptr;
+  if (!pipeline)
+    return false;
+  std::vector<std::shared_ptr<PhTextureResource>> textures;
+  for (const auto &parameter : program->textures) {
+    auto texture = given->texture(parameter.name);
+    if (!texture || !texture->isGpuReady())
+      texture = whiteTexture();
+    if (!texture || !texture->gpuTexture() || !texture->gpuSampler())
+      return false;
+    textures.push_back(std::move(texture));
+  }
+  PhGpuBuffer *const written[] = {&to};
+  if (!commands.beginComputePass(written))
+    return false;
+  commands.bindComputePipeline(*pipeline);
+  for (uint32_t slot = 0; slot < textures.size(); ++slot)
+    commands.bindComputeSampler(slot, *textures[slot]->gpuTexture(),
+                                *textures[slot]->gpuSampler());
+  const auto block = blockOf(*program, *given, grid, time);
+  commands.pushComputeUniformData(0, PhByteArray(block.data(), block.size()));
+  const auto groups = [](uint32_t count) {
+    return (count + kGridThreads - 1) / kGridThreads;
+  };
+  commands.dispatch(groups(grid.corners[0]), groups(grid.corners[1]),
+                    groups(grid.corners[2]));
+  commands.endComputePass();
+  return true;
+}
+
+std::vector<uint8_t>
+PhSolidSurface3d::blockOf(const Program &program,
+                          const PhShaderGraphInputs::Given &given,
+                          const Grid &grid, double time) const {
+  auto block =
+      blockOf(program, given, PhMatrix4f::Identity(), PhVector3f::Zero(), time);
+  SolidBlock head;
+  std::memcpy(&head, block.data(), sizeof(head));
+  for (int axis = 0; axis < 3; ++axis) {
+    head.eye[axis] = grid.origin[axis];
+    head.march[axis] = static_cast<float>(grid.corners[size_t(axis)]);
+  }
+  head.eye[3] = grid.cell;
+  head.march[3] = grid.scale.toEigen().minCoeff();
+  Eigen::Map<Eigen::Matrix4f> from(head.fromWorld), to(head.toWorld),
+      clip(head.toClip);
+  to = Eigen::Affine3f(Eigen::Scaling(grid.scale.toEigen())).matrix();
+  from = to.inverse();
+  clip.setIdentity();
+  std::memcpy(block.data(), &head, sizeof(head));
+  return block;
 }
 
 std::vector<uint8_t>
@@ -316,4 +425,5 @@ void PhSolidSurface3d::dropShader(const std::string &name) {
   PhSurfaceMaterial3dResource::dropShader(name);
   const std::lock_guard render(PhGpuServer::renderMutex());
   pipelineCache().made.erase(name);
+  pipelineCache().fields.erase(name);
 }

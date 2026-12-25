@@ -6870,6 +6870,7 @@ type Scene3d.SolidComponent3d : Component3d
   method setTexture(name: string, texture: TextureResource) -> void
   method setValue(name: string, value: Variant) -> void
   property castShadows: bool
+  property collisionLayer: unsigned int
   property graph: Ref<SolidGraphResource>
   property parameters: Variant [readonly] [transient]
   property size: Vector3f [m]

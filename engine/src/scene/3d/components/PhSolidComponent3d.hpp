@@ -1,16 +1,19 @@
 #pragma once
 
 #include "core/PhRef.hpp"
+#include "math/PhMatrix.hpp"
 #include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
 #include "reflection/PhVariant.hpp"
 #include "render/PhShaderGraphInputs.hpp"
 #include "scene/3d/PhComponent3d.hpp"
 
+#include <cstdint>
 #include <memory>
 #include <string>
 
 class PhSolidGraphResource;
+struct PhDistanceField;
 
 // Shows a solid graph where its node is: a shape with no mesh, found along the
 // ray of each pixel (PhSolidGraphResource). It is lit, casts shadows and hides
@@ -68,6 +71,25 @@ public:
   PhAABB worldBox() const;
   bool castShadows() const;
   void setCastShadows(bool castShadows);
+
+  // Bits: particles and smoke run into it where their own mask has one of them
+  // (PhParticleComponent3d::collisionMask). 0 for none.
+  uint32_t collisionLayer() const;
+  void setCollisionLayer(uint32_t layer);
+
+  // How far places are from its shape, in metres round the node in `frame`,
+  // which has the node's scale taken out; that is in the field, and in `half`,
+  // half of its box. No field where there is nothing to show, or none yet: it
+  // comes from the GPU some frames after it was first asked for, and again
+  // whenever the shape is another (PhSolidFieldBaker).
+  struct Measured {
+    std::shared_ptr<const PhDistanceField> field;
+    PhMatrix4f frame = PhMatrix4f::Identity();
+    PhVector3f half = PhVector3f::Zero();
+  };
+  Measured measured() const;
+  // Whether there is one to come.
+  bool isMeasuring() const;
 
   bool hasLiveContent() const override;
   void onUpdateContent() override;

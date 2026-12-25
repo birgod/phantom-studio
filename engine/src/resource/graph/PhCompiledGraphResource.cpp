@@ -43,37 +43,40 @@ using Stage = PhShaderGraphCompiler::Stage;
 using Shading = PhShaderGraphProgram::Shading;
 
 // One of the shaders made of one text, or the only one: the end of its name,
-// and the line it begins with.
+// the line it begins with, and what it is.
 struct Form {
   std::string end;
   std::string line;
+  Stage stage = Stage::Fragment;
 };
 
 // Of an offset (PhShaderGraphOffset::shader).
 std::vector<Form> offsetForms() {
-  return {{"_instanced", "#define PH_INSTANCED 1\n"},
-          {"_placed", "#define PH_PLACED 1\n"}};
+  return {{"_instanced", "#define PH_INSTANCED 1\n", Stage::Vertex},
+          {"_placed", "#define PH_PLACED 1\n", Stage::Vertex}};
 }
 
 // Of any other shader of such a graph.
 std::vector<Form> formsOf(Shading shading) {
   std::vector<Form> forms;
-  const auto add = [&forms](const auto &all) {
-    for (const auto &[name, define] : all)
-      forms.push_back(
-          {name, *define ? std::format("#define {} 1\n", define) : ""});
+  const auto add = [&forms](const PhShaderGraphProgram::Form &form,
+                            Stage stage) {
+    forms.push_back(
+        {form.name,
+         *form.define ? std::format("#define {} 1\n", form.define) : "",
+         stage});
   };
-  if (shading == Shading::Particles)
-    add(PhShaderGraphProgram::ParticleForms);
-  else if (shading == Shading::Solid)
-    add(PhShaderGraphProgram::SolidForms);
-  else
+  if (shading == Shading::Particles) {
+    for (const auto &form : PhShaderGraphProgram::ParticleForms)
+      add(form, Stage::Compute);
+  } else if (shading == Shading::Solid) {
+    for (const auto &form : PhShaderGraphProgram::SolidForms)
+      add(form, Stage::Fragment);
+    add(PhShaderGraphProgram::SolidField, Stage::Compute);
+  } else {
     forms.push_back({"", ""});
+  }
   return forms;
-}
-
-Stage stageOf(Shading shading) {
-  return shading == Shading::Particles ? Stage::Compute : Stage::Fragment;
 }
 
 // The files that shaders of these keys come to.
@@ -88,7 +91,7 @@ std::vector<Compiled> compiledOf(Shading shading,
   std::vector<Compiled> files;
   for (const std::string &key : keys)
     for (const Form &form : formsOf(shading))
-      files.push_back({key + form.end, stageOf(shading)});
+      files.push_back({key + form.end, form.stage});
   if (!offsetKey.empty())
     for (const Form &form : offsetForms())
       files.push_back({offsetKey + form.end, Stage::Vertex});
@@ -514,7 +517,7 @@ PhCompiledGraphResource::Impl::Outcome PhCompiledGraphResource::Impl::compile(
       continue;
     for (const Form &form : formsOf(shading))
       shaders.push_back(
-          {{form.line + text.code, text.key + form.end}, stageOf(shading)});
+          {{form.line + text.code, text.key + form.end}, form.stage});
   }
   if (!source.offset.code.empty())
     for (const Form &form : offsetForms())

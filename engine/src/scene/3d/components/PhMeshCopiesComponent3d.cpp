@@ -19,6 +19,7 @@
 #include "scene/3d/components/PhMeshComponent3d.hpp"
 #include "scene/3d/components/PhMeshRendererComponent3d.hpp"
 #include "scene/3d/components/PhParticleComponent3d.hpp"
+#include "scene/3d/components/PhSolidComponent3d.hpp"
 #include "scene/3d/components/PhSplineComponent3d.hpp"
 #include "scene/3d/components/physics/PhCopyBodiesComponent3d.hpp"
 #include "scene/PhSceneMeta.hpp"
@@ -173,9 +174,9 @@ struct PhMeshCopiesComponent3d::Impl {
   PhMatrix4f stand = PhMatrix4f::Identity();
   // What they fill, and where in it they stand.
   struct Filling {
-    bool hasMesh = false;
+    bool hasShape = false;
     std::shared_ptr<const PhDistanceField> field;
-    PhAABB about; // the mesh before anything bent it
+    PhAABB about; // the mesh before anything bent it, or a Solid's box
     PhVector3f spacing;
     int most = 0;
     // How large the source has its mesh, along each of its axes.
@@ -187,6 +188,8 @@ struct PhMeshCopiesComponent3d::Impl {
   };
   Filling filling;
   PhDistanceFieldBaker baker;
+  bool isMeasuring = false; // a Solid, when they were last placed
+  bool isFinding() const { return baker.isBusy() || isMeasuring; }
   // The places they were last put in.
   std::shared_ptr<const std::vector<PhVector3f>> inside;
   // Where physics has them, in the world, when it does
@@ -466,22 +469,31 @@ void PhMeshCopiesComponent3d::Impl::fill() {
   const auto *shape =
       owner ? owner->getComponent<PhMeshComponent3d>() : nullptr;
   const PhMesh3dResource *drawn = shape ? shape->drawnMesh() : nullptr;
-  const auto field = baker.of(drawn ? drawn->mesh() : nullptr);
+  auto field = baker.of(drawn ? drawn->mesh() : nullptr);
+  const auto *solid =
+      owner && !shape ? owner->getComponent<PhSolidComponent3d>() : nullptr;
+  PhSolidComponent3d::Measured measured;
+  if (solid) {
+    measured = solid->measured();
+    field = measured.field;
+  }
+  isMeasuring = solid && solid->isMeasuring();
   if (!field) {
     filling = {};
-    filling.hasMesh = drawn != nullptr;
+    filling.hasShape = drawn != nullptr || isMeasuring;
     return;
   }
   Filling &f = filling;
-  f.hasMesh = true;
-  const auto world = affine(owner->worldMatrix());
+  f.hasShape = true;
+  // Those of a Solid are in metres.
+  const auto world = affine(solid ? measured.frame : owner->worldMatrix());
   Eigen::Vector3f sizes = world.linear().colwise().norm().transpose();
   // Not others for each rounding.
   if (sizes.isApprox(f.sizes, 1e-4f))
     sizes = f.sizes;
   if (!sizes.allFinite() || !(sizes.minCoeff() > 1e-6f)) {
     f = {};
-    f.hasMesh = true;
+    f.hasShape = true;
     return;
   }
   Eigen::Affine3f frame = world;
@@ -489,8 +501,14 @@ void PhMeshCopiesComponent3d::Impl::fill() {
   f.frame = PhMatrix4f(Eigen::Matrix4f(frame.matrix()));
   // By the mesh before a skin or blend shapes move it: else the grid would
   // go to and fro with every limb.
-  const PhMesh3dResource *rest = shape->mesh().get();
-  const PhAABB about = (rest ? rest : drawn)->localBounds();
+  PhAABB about;
+  if (solid) {
+    about.expand(PhVector3f(-measured.half));
+    about.expand(measured.half);
+  } else {
+    const PhMesh3dResource *rest = shape->mesh().get();
+    about = (rest ? rest : drawn)->localBounds();
+  }
   const int most = std::clamp(settings.maxCopies, 1, settings.MostCopies);
   if (f.places && f.field == field && f.sizes == sizes &&
       f.spacing == settings.spacing && f.most == most &&
@@ -844,7 +862,7 @@ std::vector<PhMeshCopy> PhMeshCopiesComponent3d::readCopies() const {
 bool PhMeshCopiesComponent3d::hasLiveContent() const {
   // Until what they fill is worked out, there is nothing to see of them; and
   // springs swing on by themselves.
-  return _impl->baker.isBusy() ||
+  return _impl->isFinding() ||
          std::ranges::any_of(
              _impl->drawn,
              [](const auto &each) { return each->copies.isSettling(); }) ||
@@ -1007,15 +1025,15 @@ void PhMeshCopiesComponent3d::lateUpdateContent() {
     d.status.warning(
         "The spline has fewer than two points in different places.");
   else if (d.isInVolume() && !d.source)
-    d.status.info("Choose the node with the mesh to fill.");
-  else if (d.isInVolume() && !d.filling.hasMesh)
-    d.status.warning("The source shows no mesh to fill.");
-  else if (d.isInVolume() && !inside && d.baker.isBusy())
-    d.status.info("Working out what is inside of the mesh.");
+    d.status.info("Choose the node with the mesh or the Solid to fill.");
+  else if (d.isInVolume() && !d.filling.hasShape)
+    d.status.warning("The source shows no mesh or Solid to fill.");
+  else if (d.isInVolume() && !inside && d.isFinding())
+    d.status.info("Working out what is inside of it.");
   else if (d.isInVolume() && !inside)
     d.status.warning("The source shows no mesh with a surface.");
   else if (d.isInVolume() && count == 0)
-    d.status.warning("None fits inside of the mesh: make the spacing smaller.");
+    d.status.warning("None fits inside of it: make the spacing smaller.");
   else if (d.isInVolume() && !d.filling.field->isSolid)
     d.status.warning(std::format("{} copies along the surface: the mesh is "
                                  "open, and has no inside.",
@@ -1393,7 +1411,8 @@ PH_REGISTRATION {
             "The node they stand on: its mesh, bent as it is drawn, its point "
             "cloud, what its sensor measures, its Spline, or the particles it "
             "sends out. Turn Drawn off there to see only the copies. Or the "
-            "node whose mesh they fill; switch its renderer off to see them.")
+            "node whose mesh or Solid they fill; switch its renderer or the "
+            "Solid off to see them.")
       .property("gridCount", read<&S::gridCount>(),
                 write<&S::gridCount>("gridCount"))
       .meta(PhMeta::EditorVisibleWhen, "layout")

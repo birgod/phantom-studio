@@ -47,9 +47,12 @@ struct PhForceEntry {
 static_assert(sizeof(PhForceEntry) == 512);
 
 // Holds the fields of all of them, for phEntryOf().
-void phHoldFields(PhFieldBuffer &fields,
-                  std::span<const PhParticleSystem::Collider> colliders,
-                  std::span<const PhParticleSystem::Force> forces);
+// `more`: others that are looked up.
+void phHoldFields(
+    PhFieldBuffer &fields,
+    std::span<const PhParticleSystem::Collider> colliders,
+    std::span<const PhParticleSystem::Force> forces,
+    std::vector<std::shared_ptr<const PhDistanceField>> more = {});
 
 // On its way from `before` to where it is. Nothing for a Field without one.
 std::optional<PhColliderEntry>

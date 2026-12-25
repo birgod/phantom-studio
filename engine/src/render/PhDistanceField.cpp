@@ -522,25 +522,33 @@ PhDistanceField::Inside PhDistanceField::fill(const PhVector3f &apart,
                                          : longest * 1e-4;
   }
 
-  // Between its corners, as the shaders have it.
-  const auto valueAt = [&](const D &p) {
-    std::array<size_t, 3> first;
-    std::array<float, 3> along;
-    for (int axis = 0; axis < 3; ++axis) {
-      const double at = (p[axis] - low[axis]) / cell;
+  // Between which corners each place along an axis is, and how far on: the
+  // same for all that share it.
+  struct Between {
+    size_t corner = 0;
+    float along = 0.0f;
+  };
+  const auto betweenOf = [&](int axis, double first, double by, int64_t count) {
+    std::vector<Between> all(static_cast<size_t>(count));
+    for (size_t i = 0; i < all.size(); ++i) {
+      const double at = (first + by * double(i) - low[axis]) / cell;
       const double from =
           std::clamp(std::floor(at), 0.0, double(corners[size_t(axis)]) - 2.0);
-      first[size_t(axis)] = size_t(from);
-      along[size_t(axis)] = float(at - from);
+      all[i] = {size_t(from), float(at - from)};
     }
+    return all;
+  };
+  // What a line along x has at the corners there, then what is between those:
+  // as the shaders have it.
+  std::vector<float> line(corners[0]);
+  const auto takeLine = [&](const Between &y, const Between &z) {
     const size_t row = corners[0], slice = row * corners[1];
-    const float *at = &values[first[0] + first[1] * row + first[2] * slice];
-    const auto edge = [&](size_t from) {
-      return std::lerp(at[from], at[from + 1], along[0]);
-    };
-    return std::lerp(std::lerp(edge(0), edge(row), along[1]),
-                     std::lerp(edge(slice), edge(slice + row), along[1]),
-                     along[2]);
+    const float *at = &values[y.corner * row + z.corner * slice];
+    const float far = y.along * z.along, up = y.along - far, in = z.along - far;
+    const float here = 1.0f - y.along - in;
+    for (size_t x = 0; x < row; ++x)
+      line[x] = here * at[x] + up * at[x + row] + in * at[x + slice] +
+                far * at[x + slice + row];
   };
 
   // By how much of it is inside, not to look at far too many first.
@@ -571,15 +579,21 @@ PhDistanceField::Inside PhDistanceField::fill(const PhVector3f &apart,
       continue;
     }
     inside.places.clear();
-    for (int64_t y = 0; y < lines[1]; ++y)
-      for (int64_t z = 0; z < lines[2]; ++z)
-        for (int64_t x = 0; x < lines[0]; ++x) {
-          const D p =
-              first + by.cwiseProduct(D(double(x), double(y), double(z)));
-          if (valueAt(p) < 0.0f)
-            inside.places.emplace_back(float(p.x()), float(p.y()),
-                                       float(p.z()));
+    const auto xs = betweenOf(0, first.x(), by.x(), lines[0]);
+    const auto ys = betweenOf(1, first.y(), by.y(), lines[1]);
+    const auto zs = betweenOf(2, first.z(), by.z(), lines[2]);
+    for (size_t y = 0; y < ys.size(); ++y)
+      for (size_t z = 0; z < zs.size(); ++z) {
+        takeLine(ys[y], zs[z]);
+        for (size_t x = 0; x < xs.size(); ++x) {
+          const float from = line[xs[x].corner];
+          const float to = line[xs[x].corner + 1];
+          if (from + (to - from) * xs[x].along < 0.0f)
+            inside.places.emplace_back(float(first.x() + by.x() * double(x)),
+                                       float(first.y() + by.y() * double(y)),
+                                       float(first.z() + by.z() * double(z)));
         }
+      }
     if (inside.places.size() <= most)
       break;
     wider *=

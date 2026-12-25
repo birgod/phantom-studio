@@ -91,11 +91,13 @@ public:
     enum class Shape {
       Ellipsoid,
       Box,
+      Field,   // where a PhDistanceField is below 0
       Points,  // a small ball round each
       Surface, // the same all over a mesh
     };
     Shape shape = Shape::Ellipsoid;
-    PhVector3f halfSize{0.25f, 0.25f, 0.25f}; // of the first two
+    PhVector3f halfSize{0.25f, 0.25f, 0.25f}; // of the first three: a
+    // Field's is how deep it is, each way
     // From its own frame, in metres, to the box's, whose middle is 0.
     PhMatrix4f matrix = PhMatrix4f::Identity();
     // How far its edge fades, as a part of its smallest half. It fades over a
@@ -108,6 +110,8 @@ public:
     // so much a second. 0 leaves it alone.
     PhVector3f velocity{0.0f, 0.0f, 0.0f};
     float grip = 0.0f;
+
+    std::shared_ptr<const PhDistanceField> field; // a Field's, in metres
 
     // The last two's. Whoever fills it holds what it names until prepare() is
     // over; without it nothing comes.
@@ -123,7 +127,7 @@ public:
     // cell many of them reach is in the source, and no more than that.
     float reach = 0.05f;
     // On top of `velocity`: how much of its own a point in full has, or how
-    // fast out of the surface, in metres per second.
+    // fast out of the surface or the Field, in metres per second.
     float along = 0.0f;
     bool isScattered() const {
       return shape == Shape::Points || shape == Shape::Surface;

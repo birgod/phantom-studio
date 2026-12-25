@@ -5,6 +5,7 @@
 #include "graph/PhShaderGraphCompiler.hpp"
 #include "reflection/PhReflection.hpp"
 #include "render/PhPrimitiveBatch.hpp"
+#include "render/PhSolidFieldBaker.hpp"
 #include "render/PhSolidSurface3d.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
 #include "resource/graph/PhSolidGraphResource.hpp"
@@ -52,6 +53,9 @@ struct PhSolidComponent3d::Impl {
   std::shared_ptr<PhMesh3dResource> mesh = std::make_shared<PhMesh3dResource>(
       PhPrimitiveMesh3d::makeBoxGeometry(1.0f, 1.0f, 1.0f));
   bool castShadows = true;
+  uint32_t collisionLayer = 0;
+  PhSolidFieldBaker baker;
+  PhVector3f scale{1.0f, 1.0f, 1.0f}; // the last one it was measured with
 
   // The shader hasLiveContent last found, and the one a step was drawn for
   // (PhLayerShaderComponent::Impl).
@@ -178,15 +182,47 @@ void PhSolidComponent3d::setCastShadows(bool castShadows) {
   change(_impl->castShadows, castShadows, "castShadows");
 }
 
+uint32_t PhSolidComponent3d::collisionLayer() const {
+  return _impl->collisionLayer;
+}
+
+void PhSolidComponent3d::setCollisionLayer(uint32_t layer) {
+  change(_impl->collisionLayer, layer, "collisionLayer");
+}
+
+PhSolidComponent3d::Measured PhSolidComponent3d::measured() const {
+  Measured measured;
+  if (!_impl->settle(node()))
+    return measured;
+  Eigen::Matrix4f frame = node()->worldMatrix().toEigen();
+  Eigen::Vector3f scale =
+      frame.topLeftCorner<3, 3>().colwise().norm().transpose();
+  // Not another for each rounding as the node turns.
+  if (scale.isApprox(_impl->scale.toEigen(), 1e-4f))
+    scale = _impl->scale.toEigen();
+  _impl->scale = PhVector3f(scale);
+  for (int axis = 0; axis < 3; ++axis)
+    frame.col(axis) /= scale[axis];
+  measured.frame = PhMatrix4f(frame);
+  measured.half =
+      PhVector3f(Eigen::Vector3f(0.5f * size().toEigen().cwiseProduct(scale)));
+  measured.field =
+      _impl->baker.of(*_impl->surface, _impl->scale, contentTime());
+  return measured;
+}
+
+bool PhSolidComponent3d::isMeasuring() const { return _impl->baker.isBusy(); }
+
 bool PhSolidComponent3d::hasLiveContent() const {
   const auto given = _impl->surface->inputs.given();
   _impl->found = given->program();
-  return _impl->found != _impl->shown || given->isLive();
+  return _impl->found != _impl->shown || given->isLive() || isMeasuring();
 }
 
 void PhSolidComponent3d::onUpdateContent() {
   _impl->shown = _impl->found;
   _impl->surface->inputs.given()->updateTextures();
+  _impl->baker.update();
 }
 
 void PhSolidComponent3d::render3d(const PhRender3dContext &context) {
@@ -340,6 +376,12 @@ PH_REGISTRATION {
             "it where a noise or a twist tears the shape; it takes more steps.")
       .property("castShadows", &PhSolidComponent3d::castShadows,
                 &PhSolidComponent3d::setCastShadows)
+      .property("collisionLayer", &PhSolidComponent3d::collisionLayer,
+                &PhSolidComponent3d::setCollisionLayer)
+      .meta(PhMeta::Description,
+            "Which particles and smoke run into its shape, a bit each: those "
+            "with one of these in their Collision Mask. 0 for none. What is "
+            "thinner than about a sixtieth of its box they go through.")
       .method("setValue", &PhSolidComponent3d::setValue)
       .params({"name", "value"})
       .meta(PhMeta::Description,

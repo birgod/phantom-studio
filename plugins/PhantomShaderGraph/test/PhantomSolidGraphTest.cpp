@@ -193,12 +193,12 @@ protected:
                        "const float4 asked = probes[id.x];\n"
                        "float4 given = 0;\n" +
                        answer + "\nprobes[id.x] = given;\n}\n";
-    const std::string block = "register(b0, space3)";
+    const std::string block = "#define PH_SOLID_TOLD space3";
     const size_t at = code.find(block);
     EXPECT_NE(at, std::string::npos);
     if (at == std::string::npos)
       return {};
-    code.replace(at, block.size(), "register(b0, space2)");
+    code.replace(at, block.size(), "#define PH_SOLID_TOLD space2");
 #if defined(PH_PLATFORM_WINDOWS)
     const char *form = ".dxil";
 #elif defined(PH_PLATFORM_MACOS)

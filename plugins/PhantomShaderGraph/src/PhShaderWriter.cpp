@@ -1175,17 +1175,22 @@ std::string PhShaderWriter::assembleParticles(
 // and round where it ends (shader_graph_solid.hlsli).
 std::string PhShaderWriter::assembleSolid(const Shader &shader) const {
   const size_t textures = shader.reads.textures.size();
-  std::string code = "// Written by the Shader Graph plugin.\n"
-                     "#ifndef PH_SOLID_DEPTH\n"
-                     "#define PH_SURFACE_NO_TRIANGLES 1\n";
+  std::string code =
+      "// Written by the Shader Graph plugin.\n"
+      "#ifdef PH_SOLID_FIELD\n"
+      "#define PH_SOLID_READS space0\n"
+      "#define PH_SOLID_TOLD space2\n"
+      "#else\n"
+      "#define PH_SOLID_READS space2\n"
+      "#define PH_SOLID_TOLD space3\n"
+      "#endif\n"
+      "#if !defined(PH_SOLID_DEPTH) && !defined(PH_SOLID_FIELD)\n"
+      "#define PH_SURFACE_NO_TRIANGLES 1\n";
   code += lightRegisters(textures);
   code += "#define PH_FOG_REG b2\n#define PH_FOG_SPACE space3\n"
           "#include \"fog.hlsli\"\n#endif\n";
-  code += materialBlock("b0, space3") + "};\n";
-  for (size_t i = 0; i < textures; ++i)
-    code += std::format("Texture2D phTexture{0} : register(t{0}, space2);\n"
-                        "SamplerState phSampler{0} : register(s{0}, space2);\n",
-                        i);
+  code += materialBlock("b0, PH_SOLID_TOLD") + "};\n";
+  code += declareTextures(textures, "PH_SOLID_READS");
   code += "#include \"shader_graph_solid.hlsli\"\n" + shader.code;
   code += "PhSolid phSolidGraph(PhGraphPoint at)\n{\n" + shader.body + "}\n";
   return code;

@@ -15,6 +15,7 @@
 #include <optional>
 
 class PhNode3d;
+struct PhDistanceField;
 
 enum class PhFieldEmitterShape { Sphere, Box };
 
@@ -23,7 +24,7 @@ enum class PhFieldEmitterShape { Sphere, Box };
 //
 // With a source it comes off what another node shows in place of the shape: all
 // over its mesh, bent as it is drawn, or round each of its particles, or of the
-// points of its cloud or its sensor.
+// points of its cloud or its sensor. Of a Solid it fills the inside.
 class PH_API PhFieldEmitterComponent3d : public PhComponent3d {
 public:
   PhFieldEmitterComponent3d();
@@ -47,7 +48,7 @@ public:
   // How much of the particles' own velocity it adds to its own.
   float follow() const { return _follow; }
   void setFollow(float part);
-  // How fast out of the mesh, in metres per second.
+  // How fast out of the mesh or the Solid, in metres per second.
   float outward() const { return _outward; }
   void setOutward(float speed);
 
@@ -109,4 +110,7 @@ private:
   PhMeshSurfaceTable _surface;
   PhMesh3dResource::View _mesh;
   std::shared_ptr<PhGpuBuffer> _points;
+  // A Solid's, and how far in its deepest place is.
+  std::shared_ptr<const PhDistanceField> _field;
+  float _deepest = 0.0f;
 };

@@ -217,6 +217,13 @@ struct PhShaderGraphCutout {
 //       float4 per value, in the order of `values`
 //   b1  the scene's lights, t0 the textures and what a Pbr surface has after
 //       them; the one for depth has b0 and the textures alone
+//
+// And a compute shader, SolidField, that works out how far the corners of a
+// grid are from it (PhSolidFieldBaker): the same b0, but for the first corner
+// and how far it is to the next (w) in place of the eye, how many there are and
+// how much of a metre the smallest unit of the solid's space is (w) in place of
+// the steps, and a world that is the solid's space in metres. t0 the textures,
+// u0 a float per corner, x first, then y.
 struct PhShaderGraphProgram {
   // Custom: the graph says what becomes of each light.
   enum class Shading { Unlit, Pbr, Layer, Particles, Custom, Solid };
@@ -287,6 +294,7 @@ struct PhShaderGraphProgram {
   // A solid as it is seen, and its depth alone.
   static constexpr std::array<Form, 2> SolidForms = {
       {{"", ""}, {"_depth", "PH_SOLID_DEPTH"}}};
+  static constexpr Form SolidField = {"_field", "PH_SOLID_FIELD"};
 
   static constexpr size_t MaxValues = 64;
   // A stage has 16 sampler slots. What lights a surface takes five, a layer's
@@ -383,7 +391,7 @@ public:
     // Of program.offset, less what tells its two shaders apart: a first line
     // that defines PH_INSTANCED or PH_PLACED. No code: it moves nothing. Those
     // of a particle graph and of a solid are told apart the same way
-    // (ParticleForms, SolidForms).
+    // (ParticleForms, SolidForms, SolidField).
     PassSource offset;
     // Of program.cutout. No code: there is none.
     PassSource cutout;

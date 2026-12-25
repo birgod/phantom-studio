@@ -65,14 +65,15 @@ static_assert(sizeof(VolumeUniform) == 112);
 struct SourceUniform {
   float rows[3][4];
   float halfSize[3];
-  float isBox;
+  float shape;
   float color[3];
   float softness;
   float velocity[3];
   float grip;
   float smoke;
   float heat;
-  float unused[2];
+  float field;
+  float along;
 };
 static_assert(sizeof(SourceUniform) == 112);
 using SourcesUniform = std::array<SourceUniform, PhVolumeSolver::MaxSources>;
@@ -319,7 +320,7 @@ struct PhVolumeSolver::Impl {
   bool ensureShares(PhGpuDevice &device);
   // False when the GPU would not.
   bool scatter(PhGpuCommandBuffer &commands, const Source &source) const;
-  bool upload(PhGpuDevice &device);
+  bool upload(PhGpuDevice &device, std::span<const Source> sources);
   // Of the way from the last places to these, once `step` is done.
   float partAt(uint64_t step) const {
     const double passed = moment - lastMoment;
@@ -366,8 +367,13 @@ void leaveAt(std::vector<T> &last, std::vector<T> now, float part) {
 
 } // namespace
 
-bool PhVolumeSolver::Impl::upload(PhGpuDevice &device) {
-  phHoldFields(fields, colliders, forces);
+bool PhVolumeSolver::Impl::upload(PhGpuDevice &device,
+                                  std::span<const Source> sources) {
+  std::vector<std::shared_ptr<const PhDistanceField>> filled;
+  for (const Source &source : sources)
+    if (source.shape == Source::Shape::Field)
+      filled.push_back(source.field);
+  phHoldFields(fields, colliders, forces, std::move(filled));
   std::vector<PhForceEntry> pulls;
   for (const Force &force : forces)
     if (const auto entry =
@@ -636,7 +642,7 @@ bool PhVolumeSolver::prepare(std::span<const Source> sources,
   PipelineCache &cache = pipelineCache();
   if (!device || !isSupported(*device) || !ensure(cache) ||
       !_impl->ensureTextures(*device) || !_impl->ensureAhead(*device) ||
-      !_impl->upload(*device))
+      !_impl->upload(*device, sources))
     return false;
 
   SourcesUniform blowing{};
@@ -652,6 +658,9 @@ bool PhVolumeSolver::prepare(std::span<const Source> sources,
         scattered.push_back(&source);
       continue;
     }
+    const bool isField = source.shape == Source::Shape::Field;
+    if (isField && !source.field)
+      continue;
     SourceUniform &u = blowing[shapes++];
     const Eigen::Matrix4f toSource = source.matrix.toEigen().inverse();
     // One scaled to nothing lets nothing in.
@@ -663,7 +672,9 @@ bool PhVolumeSolver::prepare(std::span<const Source> sources,
     put(u.halfSize, PhVector3f(std::max(source.halfSize.x(), 1e-4f),
                                std::max(source.halfSize.y(), 1e-4f),
                                std::max(source.halfSize.z(), 1e-4f)));
-    u.isBox = source.shape == Source::Shape::Box ? 1.0f : 0.0f;
+    u.shape = float(source.shape);
+    u.field = isField ? _impl->fields.at(source.field.get()) : 0.0f;
+    u.along = isField ? source.along : 0.0f;
     put(u.color, PhVector3f(source.color.r, source.color.g, source.color.b));
     u.softness = std::max(source.softness, 0.0f);
     put(u.velocity, source.velocity);

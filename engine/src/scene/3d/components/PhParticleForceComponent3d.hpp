@@ -30,8 +30,8 @@ public:
   // Of a Field: how many times as fast as its air.
   float follow() const { return force().follow; }
   void setFollow(float follow);
-  // The node whose mesh the Surface is, or whose Volume Field; its own for
-  // none.
+  // The node whose mesh or Solid the Surface is, or whose Volume Field; its own
+  // for none.
   PhRef<PhNode3d> target() const { return _target; }
   void setTarget(PhRef<PhNode3d> target);
 

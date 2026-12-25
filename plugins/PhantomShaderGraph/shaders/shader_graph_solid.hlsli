@@ -6,7 +6,8 @@
 // along the ray of each pixel by it, no further at once than the nearest thing
 // is, until something is there. Its colours are linear light.
 //
-// With PH_SOLID_DEPTH only the depth comes of it, and nothing is lit.
+// With PH_SOLID_DEPTH only the depth comes of it, and nothing is lit. With
+// PH_SOLID_FIELD no ray is gone along: it is asked at the corners of a grid.
 
 // There is no picture it is wrapped in.
 float phGraphAspect() { return 1.0; }
@@ -216,18 +217,87 @@ PhGraphPoint phSolidPoint(float3 position)
     return at;
 }
 
+// How far out of a box, `halves` from its middle to its sides.
+float phSolidOutOfBox(float3 position, float3 halves)
+{
+    const float3 q = abs(position) - halves;
+    return length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0);
+}
+
 // Cut off at the box, which closes what reaches out of it.
 float phSolidDistance(float3 position)
 {
     const float shape = phSolidGraph(phSolidPoint(position)).distance;
-    const float3 q = abs(position) - phSolidSize.xyz;
-    const float box =
-        length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0);
     // A graph may come to no number at all: nothing is there. By its bits, for
     // a compiler may take it that there are none such.
     const bool isNumber = (asuint(shape) & 0x7fffffff) < 0x7f800000;
-    return isNumber ? max(shape, box) : 1e6;
+    return isNumber ? max(shape, phSolidOutOfBox(position, phSolidSize.xyz)) : 1e6;
 }
+
+#ifdef PH_SOLID_FIELD
+
+// Where the grid is, instead of an eye and of how to go along a ray
+// (PhShaderGraphProgram).
+#define phSolidFirst phSolidEye.xyz
+#define phSolidCell phSolidEye.w
+#define phSolidCorners uint3(phSolidMarch.xyz)
+#define phSolidLeastUnit phSolidMarch.w
+
+RWByteAddressBuffer phSolidField : register(u0, space1);
+
+// Of the shape alone, not cut off at the box. In metres, and no more than it
+// changes by: where the solid's space is stretched one way more than another
+// this is too little.
+float phSolidMetres(float3 metres)
+{
+    const float3 position = mul(phSolidFromWorld, float4(metres, 1.0)).xyz;
+    const float shape = phSolidGraph(phSolidPoint(position)).distance;
+    const bool isNumber = (asuint(shape) & 0x7fffffff) < 0x7f800000;
+    return isNumber ? shape * phSolidLeastUnit : 1e6;
+}
+
+[numthreads(4, 4, 4)]
+void main(uint3 corner : SV_DispatchThreadID)
+{
+    const uint3 corners = phSolidCorners;
+    if (any(corner >= corners))
+        return;
+    const float cell = phSolidCell;
+    const float3 at = phSolidFirst + float3(corner) * cell;
+    const float most = length(float3(corners)) * cell;
+    float away = phSolidMetres(at);
+    // A graph gives what is near enough to go along a ray by. Near the surface
+    // what counts is where that is: by how fast the distance changes there. One
+    // that changes too fast is too far everywhere.
+    const float reach = cell * 0.25;
+    float3 across = 0.0;
+    float steepest = 0.0;
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        float3 off = 0.0;
+        off[axis] = reach;
+        const float up = phSolidMetres(at + off);
+        const float down = phSolidMetres(at - off);
+        // Where the graph has no number there is no telling.
+        if (max(abs(up), abs(down)) >= 1e6)
+            continue;
+        across[axis] = (up - down) / (2.0 * reach);
+        // Where two sides are as near, the middle of both is too little.
+        steepest = max(steepest, max(abs(up - away), abs(down - away)) / reach);
+    }
+    const float least = lerp(0.1, 1.0, saturate(abs(away) / cell - 1.0));
+    const float there =
+        abs(away) / max(max(length(across), steepest), least);
+    away = sign(away) * min(there, max(abs(away), 2.0 * cell));
+    // As phSolidDistance has it.
+    const float3 stretch = float3(phSolidToWorld[0][0], phSolidToWorld[1][1],
+                                  phSolidToWorld[2][2]);
+    away = max(away, phSolidOutOfBox(at, phSolidSize.xyz * stretch));
+    phSolidField.Store(4 * (corner.x + corners.x * (corner.y + corners.y * corner.z)),
+                       asuint(clamp(away, -most, most)));
+}
+
+#else // PH_SOLID_FIELD
 
 float phSolidNear() { return max(phSolidMarch.y, 1e-5); }
 
@@ -352,5 +422,6 @@ float4 main(PhGraphInput input, out float depth : SV_Depth) : SV_Target
 }
 
 #endif // PH_SOLID_DEPTH
+#endif // PH_SOLID_FIELD
 
 #endif // PH_SHADER_GRAPH_SOLID_HLSLI
