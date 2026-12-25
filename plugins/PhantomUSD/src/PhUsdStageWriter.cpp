@@ -313,14 +313,12 @@ private:
         vertices, [&](const auto &vertex) { return !isWhite(vertex.color); });
 
     // The colours of the vertices, with those of the materials in them.
-    std::vector<GfVec3f> tints;
-    for (const Part &part : parts) {
-      const PhColor tint = PhUsdMaterialWriter::tintOf(materialOf(part).get());
-      tints.emplace_back(tint.r, tint.g, tint.b);
-    }
+    std::vector<PhUsdTint> tints;
+    for (const Part &part : parts)
+      tints.push_back(PhUsdMaterialWriter::tintOf(materialOf(part).get()));
 
     UsdGeomMesh to;
-    const Written key{mesh, colored ? tints : std::vector<GfVec3f>()};
+    const Written key{mesh, colored ? tints : std::vector<PhUsdTint>()};
     const auto shared = std::ranges::find(_written, key, &Shared::of);
     if (shared != _written.end()) {
       to = UsdGeomMesh::Define(_stage, path);
@@ -376,7 +374,7 @@ private:
 
   void writeLooks(const PhMesh3d &mesh, const std::vector<int> &corners,
                   const std::vector<Part> &parts,
-                  const std::vector<GfVec3f> &tints, UsdGeomMesh &to) {
+                  const std::vector<PhUsdTint> &tints, UsdGeomMesh &to) {
     const auto vertices = mesh.vertices();
     VtVec3fArray normals(vertices.size());
     VtVec2fArray places(vertices.size());
@@ -413,9 +411,7 @@ private:
             const size_t vertex = corners[face * 3 + corner];
             if (vertex >= vertices.size())
               continue;
-            const PhColor &color = vertices[vertex].color;
-            colors[vertex] =
-                GfCompMult(GfVec3f(color.r, color.g, color.b), tints[p]);
+            colors[vertex] = tints[p].of(vertices[vertex].color);
           }
       to.CreateDisplayColorPrimvar(UsdGeomTokens->vertex).Set(colors);
     }
@@ -574,8 +570,8 @@ private:
             part.slot < of.materials.size() ? of.materials[part.slot] : nullptr;
         if (PhUsdMaterialWriter::hasColorMap(material.get()))
           return leave("colours of copies under a picture");
-        const PhColor tint = PhUsdMaterialWriter::tintOf(material.get());
-        tints.emplace_back(tint.r, tint.g, tint.b);
+        // A copy's own colour is light, whatever it is copied in.
+        tints.push_back(PhUsdMaterialWriter::tintOf(material.get()).color);
       }
     }
     if (tints.empty())
@@ -682,7 +678,7 @@ private:
 
   struct Written {
     std::shared_ptr<PhMesh3d> mesh;
-    std::vector<GfVec3f> tints;
+    std::vector<PhUsdTint> tints;
     bool operator==(const Written &) const = default;
   };
   struct Shared {

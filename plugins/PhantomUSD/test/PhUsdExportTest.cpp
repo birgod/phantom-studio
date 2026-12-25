@@ -7,6 +7,7 @@
 #include <resource/3d/PhMesh3dResource.hpp>
 #include <resource/3d/PhPbrMaterial3dResource.hpp>
 #include <resource/3d/PhSceneContainer3dResource.hpp>
+#include <resource/3d/PhUnlitMaterial3dResource.hpp>
 #include <resource/texture/PhImageTextureResource.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
@@ -27,6 +28,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstring>
 #include <fstream>
 #include <functional>
@@ -39,6 +41,7 @@
 
 #include <gtest/gtest.h>
 #include <pxr/base/gf/vec2f.h>
+#include <pxr/base/gf/vec3f.h>
 #include <pxr/base/tf/token.h>
 #include <pxr/base/vt/array.h>
 #include <pxr/usd/sdf/attributeSpec.h>
@@ -657,6 +660,55 @@ TEST_F(PhUsdExport, CamerasLightsAndCopiesAreAsTheyWere) {
   ASSERT_EQ(result.copies[0].positions.size(), 2u);
   expectNear(result.copies[0].positions[1], {4, 5, 6});
   expectNear(result.copies[0].scales[1], {2, 2, 2});
+}
+
+// An unlit material's colour and those of its vertices are as they are seen,
+// where a stage's are light.
+TEST_F(PhUsdExport, AnUnlitColourIsLightThere) {
+  const auto light = [](float seen) { return std::pow(seen, 2.2f); };
+  const auto material = std::make_shared<PhUnlitMaterial3dResource>();
+  material->setBaseColor({0.5f, 0.25f, 1.0f, 1.0f});
+  PhNode3d *node = draws(_root, "Wedge", mesh(), {material});
+  const Ph3dDecodeMaterial plain = read(write("a.usda")).materials.at(0);
+  const auto shone = [](const Ph3dDecodeMaterial &of, float value) {
+    return value * of.emissionLuminance;
+  };
+  EXPECT_NEAR(shone(plain, plain.emissionColor.r), light(0.5f), 1e-4f);
+  EXPECT_NEAR(shone(plain, plain.emissionColor.g), light(0.25f), 1e-4f);
+  EXPECT_NEAR(shone(plain, plain.emissionColor.b), 1.0f, 1e-4f);
+
+  const auto painted = mesh();
+  std::vector<PhMesh3d::Vertex> vertices(painted->mesh()->vertices().begin(),
+                                         painted->mesh()->vertices().end());
+  for (PhMesh3d::Vertex &vertex : vertices)
+    vertex.color = PhColor(0.8f, 0.5f, 0.3f, 1.0f);
+  painted->mesh()->setVertexData(
+      PhByteArray(reinterpret_cast<const uint8_t *>(vertices.data()),
+                  vertices.size() * sizeof(vertices[0])),
+      static_cast<uint32_t>(vertices.size()));
+  node->getComponent<PhMeshComponent3d>()->setMesh(
+      PhRef<PhMesh3dResource>(painted));
+  const auto colorIn = [](const std::string &path) {
+    pxr::VtArray<pxr::GfVec3f> colors;
+    const auto stage = pxr::UsdStage::Open(path);
+    for (const pxr::UsdPrim &prim : stage->Traverse())
+      if (const auto attribute =
+              prim.GetAttribute(pxr::TfToken("primvars:displayColor")))
+        attribute.Get(&colors);
+    return colors.empty() ? pxr::GfVec3f(-1.0f) : colors[0];
+  };
+  const pxr::GfVec3f seen = colorIn(write("b.usda"));
+  EXPECT_NEAR(seen[0], light(0.8f * 0.5f), 1e-4f);
+  EXPECT_NEAR(seen[1], light(0.5f * 0.25f), 1e-4f);
+  EXPECT_NEAR(seen[2], light(0.3f), 1e-4f);
+
+  // Those of one that is lit are light already.
+  const auto lit = std::make_shared<PhPbrMaterial3dResource>();
+  lit->setBaseColor({0.5f, 0.25f, 1.0f, 1.0f});
+  node->getComponent<PhMeshRendererComponent3d>()->setMaterials({lit});
+  const pxr::GfVec3f own = colorIn(write("c.usda"));
+  EXPECT_NEAR(own[0], 0.4f, 1e-4f);
+  EXPECT_NEAR(own[2], 0.3f, 1e-4f);
 }
 
 TEST_F(PhUsdExport, CopiesKeepTheirColours) {

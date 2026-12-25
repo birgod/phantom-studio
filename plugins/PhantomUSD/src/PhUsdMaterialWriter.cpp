@@ -13,6 +13,8 @@
 #include "PhUsdMaterialXWriter.hpp"
 #include "PhUsdNames.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <set>
 #include <string>
 #include <system_error>
@@ -70,6 +72,12 @@ PhColor times(const PhColor &color, float by) {
   return PhColor(color.r * by, color.g * by, color.b * by, 1.0f);
 }
 
+// An unlit material's colours are as they are seen.
+PhColor lightOf(const PhColor &seen) {
+  const auto light = [](float v) { return std::pow(std::max(v, 0.0f), 2.2f); };
+  return PhColor(light(seen.r), light(seen.g), light(seen.b), seen.a);
+}
+
 GfVec3f rgb(const PhColor &color) { return GfVec3f(color.r, color.g, color.b); }
 
 } // namespace
@@ -122,7 +130,7 @@ PhUsdMaterialWriter::lookOf(const PhMaterial3dResource &material) {
     // It is as bright as it is, and sends back nothing.
     look.color = PhColor(0.0f, 0.0f, 0.0f, unlit->baseColor().a);
     look.roughness = 1.0f;
-    look.emission = times(unlit->baseColor(), 1.0f);
+    look.emission = times(lightOf(unlit->baseColor()), 1.0f);
     look.emissionMap = unlit->baseColorMap().shared();
     look.glowsOnly = true;
   } else {
@@ -131,13 +139,17 @@ PhUsdMaterialWriter::lookOf(const PhMaterial3dResource &material) {
   return look;
 }
 
-PhColor PhUsdMaterialWriter::tintOf(const PhMaterial3dResource *material) {
+GfVec3f PhUsdTint::of(const PhColor &vertex) const {
+  return GfCompMult(rgb(isOfSeen ? lightOf(vertex) : vertex), color);
+}
+
+PhUsdTint PhUsdMaterialWriter::tintOf(const PhMaterial3dResource *material) {
   if (!material)
-    return PhColor(1.0f, 1.0f, 1.0f, 1.0f);
+    return {};
   if (const auto *unlit =
           dynamic_cast<const PhUnlitMaterial3dResource *>(material))
-    return unlit->baseColor();
-  return lookOf(*material).color;
+    return {rgb(lightOf(unlit->baseColor())), true};
+  return {rgb(lookOf(*material).color)};
 }
 
 bool PhUsdMaterialWriter::hasColorMap(const PhMaterial3dResource *material) {

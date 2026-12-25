@@ -8,12 +8,23 @@
 #include <string>
 #include <utility>
 
+#include <pxr/base/gf/vec3f.h>
 #include <pxr/usd/sdf/path.h>
 #include <pxr/usd/usd/stage.h>
 #include <pxr/usd/usdShade/material.h>
 
 class PhMaterial3dResource;
 class PhTextureResource;
+
+// What a material makes of the colours of a mesh's vertices, as light.
+struct PhUsdTint {
+  pxr::GfVec3f color{1.0f};
+  // Its vertices' are as they are seen, not light: an unlit one's.
+  bool isOfSeen = false;
+
+  pxr::GfVec3f of(const PhColor &vertex) const;
+  bool operator==(const PhUsdTint &) const = default;
+};
 
 // Writes the engine's materials into a stage, each once, as the
 // UsdPreviewSurface every program reads, and their pictures beside it. What
@@ -27,10 +38,10 @@ public:
                       std::map<std::string, int> &leftOut);
 
   // Invalid for none. With `colored` its colour is what its mesh has for
-  // displayColor, which is to have tintOf() in it.
+  // displayColor, which is to be what tintOf() makes of it.
   pxr::UsdShadeMaterial write(const std::shared_ptr<PhMaterial3dResource> &from,
                               bool colored);
-  static PhColor tintOf(const PhMaterial3dResource *material);
+  static PhUsdTint tintOf(const PhMaterial3dResource *material);
   // Whether a picture is its colour, which leaves a mesh's own none.
   static bool hasColorMap(const PhMaterial3dResource *material);
 
