@@ -147,24 +147,24 @@ void PhLottieResource::sourceMoved(const std::string &newPath) {
 }
 
 PhVector2f PhLottieResource::size() const {
-  const auto file = this->file();
-  return file ? file->size() : PhVector2f{0.0f, 0.0f};
+  const auto first = file();
+  return first ? first->size() : PhVector2f{0.0f, 0.0f};
 }
 
 double PhLottieResource::duration() const {
-  const auto file = this->file();
-  return file ? file->duration() : 0.0;
+  const auto first = file();
+  return first ? first->duration() : 0.0;
 }
 
 float PhLottieResource::frameRate() const {
-  const auto file = this->file();
-  return file ? file->frameRate() : 0.0f;
+  const auto first = file();
+  return first ? first->frameRate() : 0.0f;
 }
 
 std::vector<std::string> PhLottieResource::markers() const {
   std::vector<std::string> names;
-  if (const auto file = this->file())
-    for (const PhLottie::Marker &marker : file->markers())
+  if (const auto first = file())
+    for (const PhLottie::Marker &marker : first->markers())
       names.push_back(marker.name);
   return names;
 }
@@ -222,7 +222,7 @@ void PhLottieResource::onLoad() {
       missing.insert(missing.end(), each->missing().begin(),
                      each->missing().end());
     }
-    const PhVector2f size = this->size();
+    const PhVector2f pixels = size();
     if (!missing.empty())
       _impl->status.warning(std::format(
           "{}{} not there: {}", missing.front(),
@@ -236,7 +236,7 @@ void PhLottieResource::onLoad() {
       _impl->status.warning(less);
     else
       _impl->status.ok(std::format(
-          "{:g} x {:g}, {:.1f} seconds{}.", size.x(), size.y(), duration(),
+          "{:g} x {:g}, {:.1f} seconds{}.", pixels.x(), pixels.y(), duration(),
           read->all.size() > 1
               ? std::format(", the first of {} animations", read->all.size())
               : ""));
