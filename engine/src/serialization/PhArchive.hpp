@@ -140,7 +140,8 @@ public:
   // pretty-printed with that many spaces otherwise. Text that is not UTF-8 is
   // written with U+FFFD in place of the bad bytes rather than refused.
   std::string toJson(int indent = -1) const;
-  // Null on malformed text, with ok (if provided) false.
+  // Null on malformed text, with ok (if provided) false; and so on text that is
+  // nested more than 512 deep, which nobody writes but to use up the stack.
   static PhArchive fromJson(std::string_view text, bool *ok = nullptr);
 
   // Untyped bridge to reflection values. Null, bool, integer, real and string

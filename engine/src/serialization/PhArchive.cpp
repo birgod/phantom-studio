@@ -272,6 +272,33 @@ PhArchive fromNlohmann(const Json &j) {
   }
 }
 
+// Lists and objects in one another: each takes some of the stack to be read,
+// written or walked, and a few kilobytes of brackets would use up all of it.
+constexpr int kMostNestedJson = 512;
+constexpr const char *kTooDeep = "it is nested too deeply";
+
+bool isTooDeep(std::string_view text) {
+  int depth = 0;
+  bool isText = false;
+  for (size_t i = 0; i < text.size(); ++i) {
+    const char c = text[i];
+    if (isText) {
+      if (c == '\\')
+        ++i;
+      else if (c == '"')
+        isText = false;
+    } else if (c == '"') {
+      isText = true;
+    } else if (c == '[' || c == '{') {
+      if (++depth > kMostNestedJson)
+        return true;
+    } else if (c == ']' || c == '}') {
+      --depth;
+    }
+  }
+  return false;
+}
+
 std::string dumpJson(const PhArchive &a, int indent) {
   return toNlohmann(a).dump(indent, ' ', false, Json::error_handler_t::replace);
 }
@@ -735,6 +762,8 @@ PhArchive PhArchive::parse(const std::string &text, Format format, bool *ok,
     PhArchive result;
     switch (format) {
     case Format::JSON:
+      if (isTooDeep(text))
+        return fail(kTooDeep);
       // Throws on bad input; the message is what the catch below reports.
       result = fromNlohmann(Json::parse(text));
       break;
@@ -775,7 +804,9 @@ std::string PhArchive::toJson(int indent) const {
 }
 
 PhArchive PhArchive::fromJson(std::string_view text, bool *ok) {
-  Json parsed = Json::parse(text.begin(), text.end(), nullptr, false);
+  const Json parsed =
+      isTooDeep(text) ? Json(Json::value_t::discarded)
+                      : Json::parse(text.begin(), text.end(), nullptr, false);
   const bool parsedOk = !parsed.is_discarded();
   if (ok)
     *ok = parsedOk;

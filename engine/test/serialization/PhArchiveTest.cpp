@@ -63,6 +63,34 @@ TEST(PhArchiveTest, JsonIndentPrettyPrints) {
   EXPECT_EQ(doc.toJson(2), "{\n  \"a\": 1\n}");
 }
 
+// A few kilobytes of brackets would use up the stack of whoever reads them.
+TEST(PhArchiveTest, JsonNestedTooDeeplyIsMalformed) {
+  const auto nested = [](int depth) {
+    return std::string(depth, '[') + std::string(depth, ']');
+  };
+  bool ok = false;
+  EXPECT_TRUE(PhArchive::fromJson(nested(512), &ok).isArray());
+  EXPECT_TRUE(ok);
+  for (const int depth : {513, 1000000}) {
+    EXPECT_TRUE(PhArchive::fromJson(nested(depth), &ok).isNull());
+    EXPECT_FALSE(ok);
+    std::string error;
+    PhArchive::parse(nested(depth), PhArchive::Format::JSON, &ok, &error);
+    EXPECT_FALSE(ok);
+    EXPECT_NE(error.find("deep"), std::string::npos) << error;
+  }
+  // Beside one another, and in a text, they are not in one another.
+  std::string many = "[", quoted = "[\"\\\"";
+  for (int i = 0; i < 2000; ++i) {
+    many += i ? ",[]" : "[]";
+    quoted += "[{";
+  }
+  PhArchive::fromJson(many + "]", &ok);
+  EXPECT_TRUE(ok);
+  PhArchive::fromJson(quoted + "\"]", &ok);
+  EXPECT_TRUE(ok);
+}
+
 TEST(PhArchiveTest, MalformedJsonIsNullAndNotOk) {
   bool ok = true;
   EXPECT_TRUE(PhArchive::fromJson("{\"a\":", &ok).isNull());
