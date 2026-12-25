@@ -37,12 +37,13 @@ Units unitsOf(const PhTextLayout &layout, Unit unit) {
     if (glyph.line != line)
       begins = true;
     line = glyph.line;
-    if (unit != Unit::Lines && isSpace(glyph.codepoint)) {
+    if ((unit == Unit::Letters || unit == Unit::Words) &&
+        isSpace(glyph.codepoint)) {
       units.of.push_back(-1);
       begins = true;
       continue;
     }
-    if (begins || unit == Unit::Letters)
+    if (begins || unit == Unit::Letters || unit == Unit::Characters)
       ++units.count;
     begins = false;
     units.of.push_back(units.count - 1);
@@ -129,6 +130,9 @@ void Animator::setDuration(float seconds) {
     return;
   change(_duration, std::max(seconds, 0.0f), "duration");
 }
+void Animator::setSmoothness(float smoothness) {
+  change(_smoothness, std::clamp(smoothness, 0.0f, 1.0f), "smoothness");
+}
 void Animator::setWiggle(float part) {
   change(_wiggle, std::clamp(part, 0.0f, 1.0f), "wiggle");
 }
@@ -188,6 +192,10 @@ std::vector<float> Animator::amounts(int count) const {
       all[i] = static_cast<float>(within(_falloff, ranks[i] / (last + 1.0),
                                          (ranks[i] + 1.0) / (last + 1.0), start,
                                          end));
+    if (_falloff == Falloff::Square && _smoothness < 1.0f)
+      for (float &amount : all)
+        amount = std::clamp(
+            (amount - 0.5f) / std::max(_smoothness, 1e-6f) + 0.5f, 0.0f, 1.0f);
   }
   for (float &amount : all)
     amount *= _amount;
@@ -215,8 +223,9 @@ Animator::arranged(const Text &text,
                    std::span<const Animator *const> animators) {
   const std::vector<PhPositionedGlyph> &glyphs = text.layout.glyphs;
   const size_t count = glyphs.size();
-  constexpr Unit kUnits[] = {Unit::Letters, Unit::Words, Unit::Lines};
-  Units units[3];
+  constexpr Unit kUnits[] = {Unit::Letters, Unit::Characters, Unit::Words,
+                             Unit::Lines};
+  Units units[std::size(kUnits)];
   std::vector<std::vector<float>> amounts;
   for (const Animator *animator : animators) {
     Units &of = units[static_cast<size_t>(animator->_unit)];
@@ -358,6 +367,7 @@ PH_REGISTRATION {
       .value("Letters", Unit::Letters)
       .value("Words", Unit::Words)
       .value("Lines", Unit::Lines)
+      .value("Characters", Unit::Characters)
       .endEnum()
       .beginEnum<Animator::Selection>("TextAnimatorSelection")
       .value("Sequence", Animator::Selection::Sequence)
@@ -380,7 +390,8 @@ PH_REGISTRATION {
       .endEnum()
       .property("unit", &Animator::unit, &Animator::setUnit)
       .meta(PhMeta::Description,
-            "What moves as one piece. Words are what is between spaces.")
+            "What moves as one piece. Words are what is between spaces. "
+            "Characters are letters too, but spaces take their turn as well.")
       .property("selection", &Animator::selection, &Animator::setSelection)
       .meta(PhMeta::Description,
             "Sequence brings one after the other to its place in the text. "
@@ -442,6 +453,15 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisibleEquals, Animator::Selection::Range)
       .meta(PhMeta::Description,
             "How much those from its start to its end are changed.")
+      .property("smoothness", &Animator::smoothness, &Animator::setSmoothness)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Max, 1)
+      .meta(PhMeta::Step, 0.01)
+      .meta(PhMeta::EditorVisibleWhen, "falloff")
+      .meta(PhMeta::EditorVisibleEquals, Falloff::Square)
+      .meta(PhMeta::Description,
+            "At 1 a letter the range reaches in part is changed in part. At 0 "
+            "each is changed all at once, as if it was typed.")
       .property("amount", &Animator::amount, &Animator::setAmount)
       .meta(PhMeta::Step, 0.01)
       .meta(PhMeta::Description, "Of all that is done to them.")

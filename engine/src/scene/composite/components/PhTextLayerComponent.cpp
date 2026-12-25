@@ -21,6 +21,7 @@ struct PhTextLayerComponent::Impl {
   int fontSize = 32;
   PhTextAlign align = PhTextAlign::Left;
   float lineSpacing = 1.0f;
+  float letterSpacing = 0.0f;
   PhTextLayout layout;
   PhVector2f contentSize{0.0f, 0.0f};
   float capHeight = 0.0f; // of the font, for a size of 1
@@ -129,6 +130,20 @@ void PhTextLayerComponent::setLineSpacing(float spacing) {
 }
 float PhTextLayerComponent::lineSpacing() const { return _impl->lineSpacing; }
 
+void PhTextLayerComponent::setLetterSpacing(float spacing) {
+  if (!std::isfinite(spacing) ||
+      std::abs(_impl->letterSpacing - spacing) < 1e-6f)
+    return;
+  _impl->letterSpacing = spacing;
+  _impl->layoutDirty = true;
+  _impl->dirty = true;
+  updateLayout();
+  notifyPropertyChanged("letterSpacing");
+}
+float PhTextLayerComponent::letterSpacing() const {
+  return _impl->letterSpacing;
+}
+
 PhVector2f PhTextLayerComponent::contentSize() const {
   return _impl->contentSize;
 }
@@ -155,8 +170,8 @@ bool PhTextLayerComponent::updateLayout() {
   std::shared_ptr<const PhFontFace> face = _impl->font->face();
   if (!face->isReady())
     return false;
-  _impl->layout =
-      phLayoutText(*face, _impl->text, _impl->align, _impl->lineSpacing);
+  _impl->layout = phLayoutText(*face, _impl->text, _impl->align,
+                               _impl->lineSpacing, _impl->letterSpacing);
   const float capital = face->glyphMetrics(U'H').bearingY;
   _impl->capHeight = capital > 0.0f ? capital : face->metrics().ascent;
   _impl->laidOutWith = std::move(face);
@@ -363,6 +378,12 @@ PH_REGISTRATION {
                 &PhTextLayerComponent::setAlign)
       .property("lineSpacing", &PhTextLayerComponent::lineSpacing,
                 &PhTextLayerComponent::setLineSpacing)
+      .property("letterSpacing", &PhTextLayerComponent::letterSpacing,
+                &PhTextLayerComponent::setLetterSpacing)
+      .meta(PhMeta::Step, 0.01)
+      .meta(PhMeta::Description,
+            "Added between a letter and the next, as a part of the font size: "
+            "0.1 is a tenth of it.")
       .readOnlyProperty("contentSize", &PhTextLayerComponent::contentSize)
       .meta(PhMeta::EditorVisible, false)
       .meta(PhMeta::Transient);

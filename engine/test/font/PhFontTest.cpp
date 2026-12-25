@@ -158,4 +158,14 @@ TEST_F(PhFontTest, LayoutMultilineAndAlign) {
   EXPECT_GT(right.glyphs.front().x, left.glyphs.front().x);
 }
 
+TEST_F(PhFontTest, LettersAreSetApart) {
+  const PhTextLayout close = phLayoutText(_font, "ABC\nA"),
+                     apart = phLayoutText(_font, "ABC\nA", PhTextAlign::Right,
+                                          1.0f, 0.5f);
+  // Between them, and not after the last.
+  EXPECT_NEAR(apart.width, close.width + 1.0f, 1e-5f);
+  EXPECT_NEAR(apart.glyphs[2].x, close.glyphs[2].x + 1.0f, 1e-5f);
+  EXPECT_NEAR(apart.glyphs[3].x + apart.glyphs[3].advance, apart.width, 1e-5f);
+}
+
 } // namespace

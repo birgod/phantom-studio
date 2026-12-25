@@ -45,7 +45,8 @@ std::vector<char32_t> phDecodeUtf8(const std::string &utf8) {
 }
 
 PhTextLayout phLayoutText(const PhFontFace &font, const std::string &utf8,
-                          PhTextAlign align, float lineSpacing) {
+                          PhTextAlign align, float lineSpacing,
+                          float letterSpacing) {
   PhTextLayout layout;
   const PhFontMetrics &m = font.metrics();
   if (m.unitsPerEm <= 0)
@@ -79,7 +80,7 @@ PhTextLayout phLayoutText(const PhFontFace &font, const std::string &utf8,
       continue;
     }
     if (prev != 0)
-      pen += font.kerning(prev, cp);
+      pen += font.kerning(prev, cp) + letterSpacing;
     const float advance = font.glyphMetrics(cp).advance;
     current.push_back({cp, pen, advance});
     pen += advance;

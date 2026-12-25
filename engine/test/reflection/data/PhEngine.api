@@ -7560,6 +7560,7 @@ type SceneComposite.TextAnimatorLayerComponent : LayerComponent
   property scale: Vector2f
   property seed: int
   property selection: TextAnimatorSelection
+  property smoothness: float
   property start: float
   property unit: TextAnimatorUnit
   property wiggle: float
@@ -7575,6 +7576,7 @@ type SceneComposite.TextLayerComponent : LayerComponent
   property contentSize: Vector2f [readonly] [transient]
   property font: Ref<FontResource>
   property fontSize: int
+  property letterSpacing: float
   property lineSpacing: float
   property text: string
 type SceneComposite.TimelineLayerComponent : LayerComponent
@@ -8177,7 +8179,7 @@ enum TextAlign: Left=0 Center=1 Right=2
 enum TextAnimatorFalloff: Square=0 RampUp=1 RampDown=2 Triangle=3 Round=4 Smooth=5
 enum TextAnimatorOrder: Forward=0 Backward=1 FromMiddle=2 ToMiddle=3 Random=4
 enum TextAnimatorSelection: Sequence=0 Range=1
-enum TextAnimatorUnit: Letters=0 Words=1 Lines=2
+enum TextAnimatorUnit: Letters=0 Words=1 Lines=2 Characters=3
 enum TextChange: Uppercase=0 Lowercase=1 Capitalize=2 Trim=3 Reverse=4
 enum TextCode: Characters=0 Bytes=1
 enum TextEncoding: None=0 Url=1 Json=2 Html=3

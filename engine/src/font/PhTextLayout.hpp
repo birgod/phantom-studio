@@ -32,8 +32,10 @@ struct PhTextLayout {
 std::vector<char32_t> PH_API phDecodeUtf8(const std::string &utf8);
 
 // Lay out text using the font's metrics and kerning. '\n' starts a new line.
-// All outputs are em-normalized; lineSpacing scales the font line height.
+// All outputs are em-normalized; lineSpacing scales the font line height, and
+// letterSpacing is added between a letter and the next.
 PhTextLayout PH_API phLayoutText(const PhFontFace &font,
                                  const std::string &utf8,
                                  PhTextAlign align = PhTextAlign::Left,
-                                 float lineSpacing = 1.0f);
+                                 float lineSpacing = 1.0f,
+                                 float letterSpacing = 0.0f);

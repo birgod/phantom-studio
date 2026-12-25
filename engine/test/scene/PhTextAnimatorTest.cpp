@@ -102,6 +102,39 @@ std::shared_ptr<Animator> addAnimator(PhLayer &layer) {
 
 } // namespace
 
+TEST(PhTextAnimatorTest, SpacesTakeTheirTurnAmongCharacters) {
+  Animator animator;
+  animator.setSelection(Selection::Range);
+  animator.setPosition({0.0f, 100.0f});
+  animator.setEnd(0.5f);
+  EXPECT_EQ(heights(arranged(U"a bc", {&animator})),
+            (std::vector<float>{100, 0, 50, 0}));
+  animator.setUnit(Unit::Characters);
+  EXPECT_EQ(heights(arranged(U"a bc", {&animator})),
+            (std::vector<float>{100, 100, 0, 0}));
+  EXPECT_EQ(heights(arranged(U"a b\nc", {&animator})),
+            (std::vector<float>{100, 100, 0, -100}))
+      << "the end of a line is none";
+}
+
+TEST(PhTextAnimatorTest, ARangeTakesLettersAtOnce) {
+  Animator animator;
+  animator.setSelection(Selection::Range);
+  animator.setPosition({0.0f, 100.0f});
+  const auto at = [&](float end) {
+    animator.setEnd(end);
+    return heights(arranged(U"abcd", {&animator}));
+  };
+  EXPECT_EQ(at(0.35f), (std::vector<float>{100, 40, 0, 0}));
+  animator.setSmoothness(0.5f);
+  EXPECT_EQ(at(0.35f), (std::vector<float>{100, 30, 0, 0}));
+  animator.setSmoothness(0.0f);
+  EXPECT_EQ(at(0.35f), (std::vector<float>{100, 0, 0, 0}));
+  EXPECT_EQ(at(0.4f), (std::vector<float>{100, 100, 0, 0}));
+  animator.setSmoothness(7.0f);
+  EXPECT_FLOAT_EQ(animator.smoothness(), 1.0f);
+}
+
 TEST(PhTextAnimatorTest, OneAfterTheOtherGetsToItsPlace) {
   Animator animator;
   animator.setPosition({0.0f, 100.0f});

@@ -51,6 +51,9 @@ public:
 
   void setLineSpacing(float spacing);
   float lineSpacing() const;
+  // Between a letter and the next, as a part of the font size.
+  void setLetterSpacing(float spacing);
+  float letterSpacing() const;
 
   PhVector2f contentSize() const;
 

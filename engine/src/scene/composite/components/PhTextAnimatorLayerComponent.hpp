@@ -18,8 +18,9 @@
 // is moved may be outside of it.
 class PH_API PhTextAnimatorLayerComponent : public PhLayerModifierComponent {
 public:
-  // What is moved as one piece, about its own anchor.
-  enum class Unit { Letters, Words, Lines };
+  // What is moved as one piece, about its own anchor. Characters are letters
+  // and the spaces between them, which take their turn as well.
+  enum class Unit { Letters, Words, Lines, Characters };
   // How it is said how much of it each has: one after the other gets to its
   // place in the text (or leaves it), or by where in the text it is.
   enum class Selection { Sequence, Range };
@@ -62,6 +63,11 @@ public:
   void setOffset(float by) { change(_offset, by, "offset"); }
   Falloff falloff() const { return _falloff; }
   void setFalloff(Falloff falloff) { change(_falloff, falloff, "falloff"); }
+
+  // Of a square falloff: at 1 what is in the range in part has that part of it,
+  // and at 0 all or nothing of it, from its middle on.
+  float smoothness() const { return _smoothness; }
+  void setSmoothness(float smoothness);
 
   // Times how much each has of it.
   float amount() const { return _amount; }
@@ -138,6 +144,7 @@ private:
   bool _leaving = false;
   float _start = 0.0f, _end = 1.0f, _offset = 0.0f;
   Falloff _falloff = Falloff::Square;
+  float _smoothness = 1.0f;
   float _amount = 1.0f;
   float _wiggle = 0.0f, _wiggleSpeed = 1.0f, _wigglePhase = 0.0f;
   PhVector2f _position{0.0f, 0.0f};
