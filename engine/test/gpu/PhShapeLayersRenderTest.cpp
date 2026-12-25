@@ -214,6 +214,12 @@ TEST_F(PhShapeLayersRender, WhatTheLayerMakesOfIt) {
     layer.setSize({150.0f, 90.0f});
     layer.setRotation(20.0f);
   });
+  expectSame(two + "<circle cx='100' cy='100' r='60' fill='red'/>",
+             [](PhLayer &layer, auto &, auto &) {
+               layer.setPivot({0.0f, 0.8f});
+               layer.setPosition({-90.0f, 40.0f});
+               layer.setRotation(10.0f);
+             });
   expectSame(two, [](auto &, PhSvgLayerComponent &svg,
                      PhRendererLayerComponent &renderer) {
     svg.setSingleColor(true);

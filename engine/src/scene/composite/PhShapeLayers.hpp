@@ -1,13 +1,16 @@
 #pragma once
 
 #include "core/PhColor.hpp"
+#include "core/PhOutlines.hpp"
 #include "core/PhVectorDocument.hpp"
+#include "core/PhVectorPath.hpp"
 #include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
 
 #include <cstddef>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -25,6 +28,7 @@ constexpr size_t kMostLayers = 5000;
 struct How {
   // Of the layer it comes to lie in, in pixels: the page is stretched over it.
   PhVector2f size{0.0f, 0.0f};
+  PhVector2f pivot{0.5f, 0.5f};
   // One for all of it, as PhSvgLayerComponent has it, and what its colours are
   // multiplied by.
   std::optional<PhColor> oneColor;
@@ -42,5 +46,15 @@ struct Made {
   bool isTooMuch = false;
 };
 PH_API Made make(const PhVectorDocument &document, const How &how);
+
+// Which of several closed outlines, by their places among them, is filled and
+// which are the holes in it.
+struct Island {
+  size_t outline = 0;
+  std::vector<size_t> holes;
+};
+// Nothing where some of them cross, or make no difference.
+PH_API std::optional<std::vector<Island>>
+islandsOf(std::span<const PhVectorPath> outlines, PhOutlines::Rule rule);
 
 } // namespace PhShapeLayers

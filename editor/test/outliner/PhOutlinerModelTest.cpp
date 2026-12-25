@@ -4,6 +4,7 @@
 #include "common/PhSelectionModel.hpp"
 #include <PhEngine.hpp>
 #include <os/PhFilePath.hpp>
+#include <resource/vector/PhLottieResource.hpp>
 #include <resource/vector/PhSvgResource.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
@@ -12,6 +13,7 @@
 #include <scene/PhSceneServer.hpp>
 #include <scene/composite/PhLayer.hpp>
 #include <scene/composite/PhSceneComposite.hpp>
+#include <scene/composite/components/PhLottieLayerComponent.hpp>
 #include <scene/composite/components/PhRendererLayerComponent.hpp>
 #include <scene/composite/components/PhSvgLayerComponent.hpp>
 #include <scene/prefab/PhPrefabUse.hpp>
@@ -416,6 +418,46 @@ TEST_F(PhOutlinerModelTest, AnSvgBecomesShapesUnderItsLayer) {
   model.convertToShapes(shown("Icon"));
   EXPECT_FALSE(model.canConvertToShapes(shown("Icon")));
   EXPECT_EQ(childDisplays(model, shown("Icon")), (QStringList{"Box", "Way"}));
+  scenes->unregisterScene(sceneName);
+}
+
+TEST_F(PhOutlinerModelTest, ALottieBecomesShapesUnderItsLayer) {
+  auto *scenes = PhEngine::instance().findSubsystem<PhSceneServer>();
+  ASSERT_NE(scenes, nullptr);
+  const auto file =
+      std::filesystem::temp_directory_path() / "PhOutlinerModelTest.json";
+  std::ofstream(file)
+      << R"({"fr":30,"ip":0,"op":30,"w":40,"h":40,"layers":[{"ty":4,)"
+         R"("nm":"Ball","ip":0,"op":30,"ks":{"p":{"a":1,"k":[{"t":0,)"
+         R"("s":[10,10]},{"t":30,"s":[30,30]}]}},"shapes":[{"ty":"el",)"
+         R"("p":{"k":[0,0]},"s":{"k":[9,9]}},{"ty":"fl","c":{"k":[1,0,0]},)"
+         R"("o":{"k":100}}]}]})";
+  auto animation = std::make_shared<PhLottieResource>();
+  animation->loadSource(PhFilePath::toUtf8(file));
+  animation->load();
+  std::filesystem::remove(file);
+
+  constexpr auto sceneName = "outliner-lottie-test";
+  auto scene = std::make_shared<PhSceneComposite>();
+  PhLayer *layer = scene->rootLayer()->createChild("Icon");
+  layer->setSize({40.0f, 40.0f});
+  auto lottie = std::make_shared<PhLottieLayerComponent>();
+  lottie->setAnimation(PhRef<PhLottieResource>(animation));
+  layer->addComponent(std::move(lottie));
+  layer->addComponent(std::make_shared<PhRendererLayerComponent>());
+  ASSERT_TRUE(scenes->registerScene(sceneName, scene));
+  ASSERT_TRUE(scenes->loadScene(scene->id()));
+
+  PhOutlinerModel model;
+  const auto shown = [&] {
+    scenes->findRuntimeForSceneId(scene->id())->flush();
+    model.refresh();
+    return findChildIndex(model, findSceneIndex(model, sceneName), "Icon");
+  };
+  ASSERT_TRUE(model.canConvertToShapes(shown()));
+  model.convertToShapes(shown());
+  EXPECT_FALSE(model.canConvertToShapes(shown()));
+  EXPECT_EQ(childDisplays(model, shown()), QStringList("Ball"));
   scenes->unregisterScene(sceneName);
 }
 

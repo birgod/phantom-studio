@@ -2,50 +2,127 @@
 
 #include "core/PhLog.hpp"
 #include "reflection/PhReflection.hpp"
+#include "resource/vector/PhLottieResource.hpp"
 #include "resource/vector/PhSvgResource.hpp"
 #include "scene/composite/PhLayer.hpp"
+#include "scene/composite/PhLottieLayers.hpp"
 #include "scene/composite/PhShapeLayers.hpp"
 #include "scene/composite/components/PhGroupLayerComponent.hpp"
+#include "scene/composite/components/PhLottieLayerComponent.hpp"
 #include "scene/composite/components/PhRendererLayerComponent.hpp"
 #include "scene/composite/components/PhSvgLayerComponent.hpp"
+#include "scene/composite/components/PhTimelineLayerComponent.hpp"
 
 #include <algorithm>
+#include <map>
+
+// What is on a layer to be converted, and the layers of it.
+struct PhConvertToShapesCommand::Source {
+  const PhLayerComponent *component = nullptr;
+  PhLottieLayers::Made made;
+  std::string whyNot;
+};
+
+namespace {
+
+// Plays as the animation does, from where it is.
+std::shared_ptr<PhTimelineLayerComponent>
+timelineFor(PhTimeline timeline, const PhLottieLayerComponent &lottie,
+            double at) {
+  auto made = std::make_shared<PhTimelineLayerComponent>();
+  made->setTimeline(std::move(timeline));
+  made->setAutoPlay(lottie.playOnStart());
+  made->setLoop(lottie.loop());
+  made->setSpeed(lottie.playbackRate());
+  made->setTime(at);
+  return made;
+}
+
+// The moment of the whole animation it is at.
+double momentOf(const PhLottieLayerComponent &lottie,
+                const PhLottieResource::File &file) {
+  double at = lottie.position();
+  for (const PhLottie::Marker &each : file.markers())
+    if (each.name == lottie.marker() && !lottie.marker().empty())
+      at += each.start;
+  return std::clamp(at, 0.0, file.duration());
+}
+
+} // namespace
 
 bool PhConvertToShapesCommand::isFor(const PhSceneNode &node) {
   const auto *layer = dynamic_cast<const PhLayer *>(&node);
-  return layer && layer->getComponent<PhSvgLayerComponent>();
+  return layer && (layer->getComponent<PhSvgLayerComponent>() ||
+                   layer->getComponent<PhLottieLayerComponent>());
+}
+
+PhConvertToShapesCommand::Source
+PhConvertToShapesCommand::sourceOf(const PhLayer &layer) {
+  Source source;
+  const auto *renderer = layer.getComponent<PhRendererLayerComponent>();
+  if (const auto *svg = layer.getComponent<PhSvgLayerComponent>()) {
+    source.component = svg;
+    const auto drawing = svg->picture() ? svg->picture()->drawing() : nullptr;
+    if (!drawing) {
+      source.whyNot = "Its SVG is not there, or not read yet.";
+      return source;
+    }
+    PhShapeLayers::How how;
+    how.size = layer.size();
+    how.pivot = layer.pivot();
+    if (svg->singleColor())
+      how.oneColor = svg->color();
+    if (renderer)
+      how.tint = renderer->tint();
+    static_cast<PhShapeLayers::Made &>(source.made) =
+        PhShapeLayers::make(*drawing->document, how);
+  } else if (const auto *lottie =
+                 layer.getComponent<PhLottieLayerComponent>()) {
+    source.component = lottie;
+    const auto file =
+        lottie->animation() ? lottie->animation()->file() : nullptr;
+    if (!file || !file->isValid()) {
+      source.whyNot = "Its animation is not there, or not read yet.";
+      return source;
+    }
+    PhLottieLayers::How how;
+    how.size = layer.size();
+    how.pivot = layer.pivot();
+    if (renderer)
+      how.tint = renderer->tint();
+    if (const auto values =
+            lottie->values().getAs<std::map<std::string, PhVariant>>())
+      how.values = *values;
+    how.at = momentOf(*lottie, *file);
+    source.made = PhLottieLayers::make(file->json(), how);
+    if (!lottie->marker().empty() && !source.made.layers.empty())
+      source.made.notes.push_back(
+          "All of it is played, and not only its marker.");
+  } else {
+    source.whyNot = "There is no SVG or Lottie animation on it.";
+    return source;
+  }
+  if (source.made.isTooMuch)
+    source.whyNot = "It would be more than " +
+                    std::to_string(PhShapeLayers::kMostLayers) + " layers.";
+  else if (source.made.layers.empty())
+    source.whyNot = "It has no shapes.";
+  return source;
 }
 
 PhConvertToShapesCommand::PhConvertToShapesCommand(PhSceneNode *node)
     : _node(node) {
   auto *layer = dynamic_cast<PhLayer *>(node);
-  auto *svg = layer ? layer->getComponent<PhSvgLayerComponent>() : nullptr;
-  if (!svg) {
-    _whyNot = "There is no SVG on it.";
+  if (!layer) {
+    _whyNot = "There is no SVG or Lottie animation on it.";
     return;
   }
-  const auto drawing = svg->picture() ? svg->picture()->drawing() : nullptr;
-  if (!drawing) {
-    _whyNot = "Its SVG is not there, or not read yet.";
+  Source source = sourceOf(*layer);
+  _whyNot = std::move(source.whyNot);
+  if (!_whyNot.empty())
     return;
-  }
-  PhShapeLayers::How how;
-  how.size = layer->size();
-  if (svg->singleColor())
-    how.oneColor = svg->color();
+  PhLottieLayers::Made &made = source.made;
   const auto *renderer = layer->getComponent<PhRendererLayerComponent>();
-  if (renderer)
-    how.tint = renderer->tint();
-  PhShapeLayers::Made made = PhShapeLayers::make(*drawing->document, how);
-  if (made.isTooMuch) {
-    _whyNot = "It would be more than " +
-              std::to_string(PhShapeLayers::kMostLayers) + " layers.";
-    return;
-  }
-  if (made.layers.empty()) {
-    _whyNot = "It has no shapes.";
-    return;
-  }
   _notes = std::move(made.notes);
 
   // What it is as a whole is so as one picture.
@@ -72,6 +149,7 @@ PhConvertToShapesCommand::PhConvertToShapesCommand(PhSceneNode *node)
     // What else is there is not cut by the page.
     auto within = std::make_unique<PhLayer>("Page");
     within->setSize(layer->size());
+    within->setPivot(layer->pivot());
     PhLayer *page = made.page.get();
     made.layers.push_back(std::move(made.page));
     for (auto &each : made.layers)
@@ -82,14 +160,21 @@ PhConvertToShapesCommand::PhConvertToShapesCommand(PhSceneNode *node)
     made.layers.clear();
     made.layers.push_back(std::move(within));
   }
-  _group = std::move(group);
+  if (group)
+    _after.push_back(std::move(group));
+  if (!made.timeline.tracks().empty())
+    if (const auto *lottie =
+            dynamic_cast<const PhLottieLayerComponent *>(source.component))
+      _after.push_back(
+          timelineFor(std::move(made.timeline), *lottie,
+                      momentOf(*lottie, *lottie->animation()->file())));
   for (auto &each : made.layers) {
     _madeRefs.emplace_back(each.get());
     _made.push_back(std::move(each));
   }
   for (size_t i = 0; i < layer->componentCount(); ++i)
     if (auto component = layer->nodeComponentShared(i);
-        component.get() == svg || component.get() == renderer)
+        component.get() == source.component || component.get() == renderer)
       _before.emplace_back(std::move(component), i);
 }
 
@@ -101,8 +186,8 @@ void PhConvertToShapesCommand::execute() {
     return;
   for (const auto &[component, index] : _before)
     node->removeComponent(component.get());
-  if (_group)
-    node->insertNodeComponent(_group, SIZE_MAX);
+  for (const auto &component : _after)
+    node->insertNodeComponent(component, SIZE_MAX);
   // Under what is there, as the picture was.
   for (size_t i = 0; i < _made.size(); ++i)
     node->insertChildNode(std::move(_made[i]), i);
@@ -124,8 +209,8 @@ void PhConvertToShapesCommand::undo() {
         ref = PhRef<PhSceneNode>(_made.back().get());
         break;
       }
-  if (_group)
-    node->removeComponent(_group.get());
+  for (const auto &component : _after)
+    node->removeComponent(component.get());
   for (const auto &[component, index] : _before)
     node->insertNodeComponent(component, index);
 }
@@ -138,6 +223,6 @@ PH_REGISTRATION {
       .constructor<PhSceneNode *>()
       .params({"node"})
       .typeMeta(PhMeta::Description,
-                "Makes the SVG on a layer Shape layers under it, to be edited "
-                "and animated one by one.");
+                "Makes the SVG or the Lottie animation on a layer Shape layers "
+                "under it, to be edited and animated one by one.");
 }

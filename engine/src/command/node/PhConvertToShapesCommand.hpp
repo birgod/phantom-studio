@@ -11,13 +11,16 @@
 #include <vector>
 
 class PhComponent;
+class PhLayer;
 class PhSceneNode;
 
-// Makes the SVG on a layer (PhSvgLayerComponent) layers under it, one for each
-// of its shapes, to be edited and animated as any other (PhShapeLayers). They
-// look as it does at the size it has. The layer stays with all else on it, and
-// what is under it already stays over them. The file is not touched, and what
-// becomes of it is nothing to them.
+// Makes the SVG or the Lottie animation on a layer (PhSvgLayerComponent,
+// PhLottieLayerComponent) layers under it, one for each of its shapes, to be
+// edited and animated as any other (PhShapeLayers, PhLottieLayers). They look
+// as it does at the size it has, and what moves does so by a Timeline the layer
+// gets. The layer stays with all else on it, and what is under it already stays
+// over them. The file is not touched, and what becomes of it is nothing to
+// them.
 class PH_API PhConvertToShapesCommand : public PhCommand {
 public:
   explicit PhConvertToShapesCommand(PhSceneNode *node);
@@ -39,12 +42,15 @@ public:
   const std::vector<std::string> &notes() const { return _notes; }
 
 private:
+  struct Source;
+  static Source sourceOf(const PhLayer &layer);
+
   PhRef<PhSceneNode> _node;
   std::string _whyNot;
   std::vector<std::string> _notes;
   // What it had, and where among its components.
   std::vector<std::pair<std::shared_ptr<PhComponent>, size_t>> _before;
-  std::shared_ptr<PhComponent> _group; // what it gets, if anything
+  std::vector<std::shared_ptr<PhComponent>> _after; // what it gets, if anything
   // The layers, here as long as they are not in the scene.
   std::vector<std::unique_ptr<PhSceneNode>> _made;
   std::vector<PhRef<PhSceneNode>> _madeRefs;

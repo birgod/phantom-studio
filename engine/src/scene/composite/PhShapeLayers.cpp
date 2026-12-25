@@ -208,6 +208,7 @@ struct Island {
   Contour outline;
   std::vector<Contour> holes;
   size_t from = 0; // which of the outlines it is
+  std::vector<size_t> holesFrom;
 };
 struct Insides {
   std::vector<Island> islands;
@@ -289,9 +290,11 @@ Insides nested(const std::vector<Contour> &contours,
     } else if (place.filled) {
       place.island = i;
       islandOf[i] = made.islands.size();
-      made.islands.push_back({contours[i], {}, i});
+      made.islands.push_back({contours[i], {}, i, {}});
     } else if (around.island != kNone) {
-      made.islands[islandOf[around.island]].holes.push_back(contours[i]);
+      Island &island = made.islands[islandOf[around.island]];
+      island.holes.push_back(contours[i]);
+      island.holesFrom.push_back(i);
     }
   }
   std::ranges::sort(made.islands, {}, &Island::from);
@@ -300,7 +303,7 @@ Insides nested(const std::vector<Contour> &contours,
 
 Insides insidesOf(const std::vector<Contour> &contours, PhOutlines::Rule rule) {
   if (contours.size() == 1 && rule == PhOutlines::Rule::NonZero)
-    return {{{contours.front(), {}, 0}}, true, true};
+    return {{{contours.front(), {}, 0, {}}}, true, true};
   std::vector<std::vector<Outline>> rings;
   std::vector<Outline> all;
   for (const Contour &contour : contours) {
@@ -377,6 +380,12 @@ Frame frameOf(const PhVectorTransform &m) {
                              std::numbers::pi),
           {static_cast<float>(sizes.x() / mean),
            static_cast<float>(sizes.y() / mean)}};
+}
+
+// Where the page lies in the layer, from its pivot on.
+Bounds pageOf(const PhShapeLayers::How &how) {
+  const PhVector2f least(-how.pivot.cwiseProduct(how.size));
+  return {least, least + how.size};
 }
 
 class Maker {
@@ -477,10 +486,10 @@ public:
     white.color = PhColor::White;
     Contour whole;
     whole.closed = true;
-    const PhVector2f half(_how.size * 0.5f);
+    const Bounds page = pageOf(_how);
     for (const PhVector2f &corner :
-         {PhVector2f(-half), PhVector2f(half.x(), -half.y()), half,
-          PhVector2f(-half.x(), half.y())})
+         {page.least, PhVector2f(page.most.x(), page.least.y()), page.most,
+          PhVector2f(page.least.x(), page.most.y())})
       whole.knots.emplace_back(corner);
     auto layer = shape(whole, {}, "Page");
     paintFill(*layer, white, kIdentity);
@@ -1052,17 +1061,18 @@ PhShapeLayers::Made PhShapeLayers::make(const PhVectorDocument &document,
   if (!(least(page) > 0.0f) || !(least(size) > 0.0f) || !isNumber(page) ||
       !isNumber(size))
     return {};
-  // From the page's upper left corner to the layer's middle, Y up.
+  // From the page's upper left corner to the layer's pivot, Y up.
+  const Bounds whole = pageOf(how);
   const PhVectorTransform places{
-      size.x() / page.x(), 0.0f,           0.0f, -size.y() / page.y(),
-      size.x() * -0.5f,    size.y() * 0.5f};
+      size.x() / page.x(), 0.0f,          0.0f, -size.y() / page.y(),
+      whole.least.x(),     whole.most.y()};
   Maker maker(how);
   Layers layers = maker.whole(document.root, places);
   if (!maker.made.isTooMuch && !layers.empty()) {
     int left = kMostNodes;
     if (const auto reach = reachOf(document.root, places, left)) {
-      const PhVector2f past(most(sizes(reach->least), sizes(reach->most)) -
-                            size * 0.5f);
+      const PhVector2f past(
+          most(whole.least - reach->least, reach->most - whole.most));
       if (most(past) > 0.5f)
         maker.made.page = maker.page();
     }
@@ -1072,4 +1082,26 @@ PhShapeLayers::Made PhShapeLayers::make(const PhVectorDocument &document,
   else
     maker.made.layers = std::move(layers);
   return std::move(maker.made);
+}
+
+std::optional<std::vector<PhShapeLayers::Island>>
+PhShapeLayers::islandsOf(std::span<const PhVectorPath> outlines,
+                         PhOutlines::Rule rule) {
+  std::vector<Contour> contours;
+  for (const PhVectorPath &path : outlines) {
+    auto own = contoursOf(path, kIdentity);
+    if (own.size() != 1)
+      return std::nullopt;
+    contours.push_back(std::move(own.front()));
+    contours.back().closed = true;
+  }
+  if (contours.empty())
+    return std::nullopt;
+  const Insides insides = insidesOf(contours, rule);
+  if (!insides.isWhole)
+    return std::nullopt;
+  std::vector<Island> all;
+  for (const auto &each : insides.islands)
+    all.push_back({each.from, each.holesFrom});
+  return all;
 }

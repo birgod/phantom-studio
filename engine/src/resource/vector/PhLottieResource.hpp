@@ -39,6 +39,7 @@ public:
     // "parameters").
     const PhVariant &parameters() const { return _parameters; }
     size_t bytes() const { return _json.size(); }
+    const std::string &json() const { return _json; }
     // One for each player, which has it to itself: it is at a moment of its
     // own. From any thread. The first is at hand; another one is read anew.
     std::shared_ptr<PhLottie> open() const;
