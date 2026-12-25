@@ -108,6 +108,9 @@ TEST_F(PhParticleGraphCross, EveryNodeCompiles) {
   auto *color = drawing.add<PhShaderColorNode>();
   PhGraphNode *sum = nullptr;
   for (const std::string &name : names) {
+    // A comment, a group: nothing of its own to compile.
+    if (!name.starts_with("Shader"))
+      continue;
     if (name.starts_with("ShaderParticle") && name != "ShaderParticleNode")
       continue;
     for (const bool wired : {false, true}) {

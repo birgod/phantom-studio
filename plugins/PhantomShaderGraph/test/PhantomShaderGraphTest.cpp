@@ -6,8 +6,10 @@
 #include <graph/PhGraph.hpp>
 #include <graph/PhGraphArchive.hpp>
 #include <graph/PhGraphContainer.hpp>
+#include <graph/PhGraphMeta.hpp>
 #include <graph/PhGraphPort.hpp>
 #include <os/PhFilePath.hpp>
+#include <reflection/PhTypeRegistry.hpp>
 #include <render/PhPostProcessChain.hpp>
 #include <resource/3d/PhGraphMaterial3dResource.hpp>
 #include <resource/3d/PhMesh3dResource.hpp>
@@ -171,8 +173,13 @@ TEST(PhShaderGraphPins, AreAWorldOfTheirOwn) {
                                            surface->findInput("roughness")));
   EXPECT_FALSE(PhGraphContainer::canConnect(color->findOutput("color"),
                                             log->findInput("in")));
-  for (const std::string &name : drawing.graph.nodeTypeNames())
-    EXPECT_TRUE(name.starts_with("Shader")) << name;
+  for (const std::string &name : drawing.graph.nodeTypeNames()) {
+    const PhTypeInfo *type = PhTypeRegistry::findType(name);
+    // What draws a graph in parts is for any.
+    EXPECT_TRUE(name.starts_with("Shader") ||
+                (type && type->inheritedMeta(PhMeta::GraphFamily) == "*"))
+        << name;
+  }
   const auto playing = PhGraph().nodeTypeNames();
   EXPECT_EQ(std::ranges::count(playing, "ShaderColorNode"), 0);
 }
@@ -227,6 +234,9 @@ TEST_F(PhShaderCrossTest, EveryNodeCompiles) {
   const auto names = catalog.nodeTypeNames();
   ASSERT_GE(names.size(), 20u);
   for (const std::string &name : names) {
+    // A comment, a group: nothing of its own to compile.
+    if (!name.starts_with("Shader"))
+      continue;
     if (name == "ShaderSurfaceNode")
       continue;
     std::string choice;

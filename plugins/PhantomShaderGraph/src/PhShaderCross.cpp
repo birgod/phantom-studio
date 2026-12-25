@@ -2,6 +2,7 @@
 
 #include <graph/PhGraph.hpp>
 #include <graph/PhGraphArchive.hpp>
+#include <graph/PhGraphPort.hpp>
 #include <network/PhWebhookSignature.hpp>
 #include <os/PhFile.hpp>
 #include <os/PhFilePath.hpp>
@@ -167,7 +168,14 @@ PhShaderCross::generate(const PhArchive &model,
   graph.setFamily(family);
   if (!PhGraphArchive::loadGraph(graph, copy))
     return {.issues = {{"", "The graph could not be read"}}};
-  Source source = PhShaderWriter(graph).run();
+  PhShaderWriter writer(graph);
+  if (const std::string shown = copy.value(Preview, ""); !shown.empty()) {
+    const PhGraphPort *port = graph.findPort(shown);
+    if (!port || !port->isOutput())
+      return {.issues = {{"", "There is no such pin"}}};
+    writer.show(*port);
+  }
+  Source source = writer.run();
 
   std::unordered_map<std::string, std::string> original;
   for (const auto &[before, now] : fresh)

@@ -374,6 +374,9 @@ TEST(PhLayerShaderCross, EveryNodeCompiles) {
   const TempProject project;
   std::vector<std::pair<std::string, std::future<std::string>>> running;
   for (const std::string &name : LayerDrawing().graph.nodeTypeNames()) {
+    // A comment, a group: nothing of its own to compile.
+    if (!name.starts_with("Shader"))
+      continue;
     if (name == "ShaderLayerOutputNode")
       continue;
     for (const bool wired : {false, true}) {

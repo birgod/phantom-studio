@@ -22,6 +22,7 @@ PH_REGISTRATION {
       .module("ShaderGraph")
       .base<PhShaderNode>()
       .typeMeta(PhMeta::Category, "Output")
+      .typeMeta(PhMeta::WholeGraph)
       .typeMeta(PhMeta::Description, "What a shader graph comes to.");
 
   PhType<PhShaderValueNode>("ShaderValueNode")

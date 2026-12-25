@@ -4,17 +4,21 @@
 
 #include <array>
 #include <functional>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
 class PhGraph;
+class PhGraphContainer;
 class PhGraphNode;
 class PhGraphPort;
+class PhVariant;
 class PhShaderNode;
 class PhShaderOutputNode;
 class PhShaderParticleOutputNode;
+class PhShaderPreviewNode;
 struct PhShaderCode;
 
 // Writes a shader graph as HLSL: the nodes its output is made of, each after
@@ -25,12 +29,21 @@ struct PhShaderCode;
 // many read it. A node that a shader and one of those before it both read is
 // written in each.
 //
+// A Group is only a frame around nodes: a wire goes through its edge to what is
+// on the other side of it.
+//
 // Or it is what one of them drew a frame earlier (previous): then what drew it
 // is written last, when all that may read it has been, so that it can be made
 // of what it was itself.
 class PhShaderWriter {
 public:
   explicit PhShaderWriter(const PhGraph &graph);
+
+  ~PhShaderWriter();
+
+  // Has the shader show what is on an output of one of its nodes, wherever that
+  // is in it (PhShaderGraphCompiler::Preview). Before run().
+  void show(const PhGraphPort &output);
 
   // The whole shader. Its nodes are named by the ids they have in `graph`.
   PhShaderGraphCompiler::Source run();
@@ -186,8 +199,24 @@ private:
     float rate = 0.0f;
   };
 
-  const PhGraphPort *sourceOf(const PhGraphPort &input) const;
+  // Where what comes in on an input is from, past the edges of the groups
+  // between them. All null when nothing comes in.
+  struct From {
+    // What it is an output of, or an input of a group that nothing is wired to:
+    // its value then.
+    const PhGraphPort *port = nullptr;
+    const PhShaderNode *node = nullptr;
+    // Neither: what is wrong, and where.
+    const PhGraphNode *wrong = nullptr;
+    const char *why = "";
+    // How many numbers it is made into on the way, the last edge first.
+    std::vector<int> widths;
+  };
+  void addWires(const PhGraphContainer &container);
+  From sourceOf(const PhGraphPort &input) const;
+  From sourceOf(const PhShaderNode &node, const std::string &input) const;
   Value read(const std::string &name);
+  static Value constant(const PhVariant &value);
   bool visit(const PhShaderNode &node);
   bool visitInputs(const PhShaderNode &node);
   bool canWrite(const PhShaderNode &node);
@@ -214,6 +243,7 @@ private:
                        const PhShaderGraphPass *pass) const;
 
   const PhGraph &_graph;
+  std::unique_ptr<PhShaderPreviewNode> _shown;
   PhShaderGraphCompiler::Source _source;
   Shader *_shader = nullptr;
   std::vector<Shader> _passes; // those of _source.program.passes

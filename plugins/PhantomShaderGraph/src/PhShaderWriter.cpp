@@ -1,10 +1,13 @@
 #include "PhShaderWriter.hpp"
 
 #include <core/PhColor.hpp>
+#include <graph/PhContainerNode.hpp>
 #include <graph/PhGraph.hpp>
 #include <graph/PhGraphConnection.hpp>
+#include <graph/PhGraphContainer.hpp>
 #include <graph/PhGraphNode.hpp>
 #include <graph/PhGraphPort.hpp>
+#include <graph/nodes/graph/PhGraphInputNode.hpp>
 #include <math/PhVector.hpp>
 #include <reflection/PhVariant.hpp>
 #include <resource/graph/PhLayerShaderResource.hpp>
@@ -12,6 +15,7 @@
 #include "PhShaderCode.hpp"
 #include "PhShaderNode.hpp"
 #include "PhShaderParticleNodes.hpp"
+#include "PhShaderPreviewNode.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -24,6 +28,15 @@ using Program = PhShaderGraphProgram;
 
 std::string typeOf(int width) {
   return width == 1 ? "float" : std::format("float{}", width);
+}
+
+constexpr const char *kNoShaderNode = "Not a node a shader can be made of";
+
+// What a group declares its input to be with nothing wired to it.
+PhVariant fallbackOf(const PhGraphPort &input) {
+  const auto *group = dynamic_cast<const PhContainerNode *>(input.node());
+  const auto *slot = group ? group->slotForPort(input.id()) : nullptr;
+  return slot ? group->slotFallback(*slot) : PhVariant();
 }
 
 } // namespace
@@ -66,9 +79,26 @@ std::string phShaderLiteral(const std::array<float, 4> &value, int width) {
 }
 
 PhShaderWriter::PhShaderWriter(const PhGraph &graph) : _graph(graph) {
-  for (const PhGraphConnection *wire : graph.connections())
+  addWires(graph.rootContainer());
+}
+
+PhShaderWriter::~PhShaderWriter() = default;
+
+void PhShaderWriter::show(const PhGraphPort &output) {
+  _shown = std::make_unique<PhShaderPreviewNode>(
+      output.dataType(), _graph.family() == PhLayerShaderResource::kFamily
+                             ? Program::Shading::Layer
+                             : Program::Shading::Unlit);
+  _wires[_shown->findInput("value")] = &output;
+}
+
+void PhShaderWriter::addWires(const PhGraphContainer &container) {
+  for (const PhGraphConnection *wire : container.connections())
     if (wire->fromPort() && wire->toPort())
       _wires[wire->toPort()] = wire->fromPort();
+  for (const PhGraphNode *node : container.nodes())
+    if (const auto *group = dynamic_cast<const PhContainerNode *>(node))
+      addWires(group->container());
 }
 
 void PhShaderWriter::failAt(const std::string &node,
@@ -83,26 +113,110 @@ void PhShaderWriter::fail(const std::string &message) {
   failAt(_node ? _node->id() : std::string(), message);
 }
 
-const PhGraphPort *PhShaderWriter::sourceOf(const PhGraphPort &input) const {
-  const auto found = _wires.find(&input);
-  return found == _wires.end() ? nullptr : found->second;
+PhShaderWriter::From PhShaderWriter::sourceOf(const PhGraphPort &input) const {
+  From from;
+  const auto through = [&](const PhGraphPort &edge) {
+    // One of "floatN" takes as many as there are.
+    if (const std::string &type = edge.dataType();
+        type.starts_with("float") && type != "floatN")
+      from.widths.push_back(phShaderWidth(type));
+  };
+  std::unordered_set<const PhGraphPort *> passed;
+  for (const PhGraphPort *at = &input;;) {
+    const auto found = _wires.find(at);
+    if (found == _wires.end())
+      return {};
+    const PhGraphPort *port = found->second;
+    const PhGraphNode *node = port->node();
+    if (!node)
+      return {};
+    if (!passed.insert(port).second)
+      return {.wrong = node,
+              .why = "The wires go in a circle through this node"};
+    if (const auto *shader = dynamic_cast<const PhShaderNode *>(node)) {
+      from.port = port;
+      from.node = shader;
+      return from;
+    }
+    if (const auto *group = dynamic_cast<const PhContainerNode *>(node)) {
+      // Into it, to what its Graph Output takes in.
+      const auto *slot = group->slotForPort(port->id());
+      const PhGraphPort *inside = slot ? group->proxyPort(*slot) : nullptr;
+      if (!inside)
+        return {.wrong = node, .why = "Nothing in it gives what is read of it"};
+      through(*inside);
+      at = inside;
+      continue;
+    }
+    // Out of the group it is in, to what that takes in.
+    const auto *group =
+        dynamic_cast<const PhGraphInputNode *>(node) ? node->parent() : nullptr;
+    const auto *slot = group ? group->slotForPort(port->id()) : nullptr;
+    const PhGraphPort *outside =
+        slot ? group->findPort(slot->externalPortId) : nullptr;
+    if (!outside && _shown && dynamic_cast<const PhGraphInputNode *>(node)) {
+      // A part looked at by itself: what it declares.
+      if (!port->value().isValid())
+        return {};
+      from.port = port;
+      return from;
+    }
+    if (!outside)
+      return {.wrong = node,
+              .why = dynamic_cast<const PhGraphInputNode *>(node)
+                         ? "A Graph Input gives what is wired into the group "
+                           "it is in, and this one is in none"
+                         : kNoShaderNode};
+    through(*outside);
+    if (!_wires.contains(outside)) {
+      // What it was set to, or is declared to be; with neither, what reads it
+      // has its own.
+      if (!outside->value().isValid() && !group->slotFallback(*slot).isValid())
+        return {};
+      from.port = outside;
+      return from;
+    }
+    at = outside;
+  }
+}
+
+PhShaderWriter::From PhShaderWriter::sourceOf(const PhShaderNode &node,
+                                              const std::string &input) const {
+  const PhGraphPort *port = node.findInput(input);
+  return port ? sourceOf(*port) : From{};
 }
 
 bool PhShaderWriter::wired(const std::string &name) const {
-  const PhGraphPort *port = _node->findInput(name);
-  return port && sourceOf(*port);
+  return sourceOf(*_node, name).port;
 }
 
 PhShaderWriter::Value PhShaderWriter::read(const std::string &name) {
-  if (const PhGraphPort *port = _node->findInput(name))
-    if (const PhGraphPort *source = sourceOf(*port)) {
-      // Written already (visit), unless it is no shader node or failed.
-      const auto found = _shader->outputs.find(source);
-      return found != _shader->outputs.end() ? found->second : Value{"0.0", 1};
-    }
-
+  if (const From from = sourceOf(*_node, name); from.port) {
+    Value value{"0.0", 1};
+    if (!from.node)
+      value = constant(from.port->value().isValid() ? from.port->value()
+                                                    : fallbackOf(*from.port));
+    // Written already (visit), unless it failed.
+    else if (const auto found = _shader->outputs.find(from.port);
+             found != _shader->outputs.end())
+      value = found->second;
+    for (auto width = from.widths.rbegin(); width != from.widths.rend();
+         ++width)
+      value = {phShaderConvert(value.expression, value.width, *width), *width};
+    return value;
+  }
   // Its property.
-  const PhVariant value = _node->getProperty(name);
+  return constant(_node->getProperty(name));
+}
+
+PhShaderWriter::Value PhShaderWriter::constant(const PhVariant &value) {
+  if (const auto list = value.getAs<std::vector<PhVariant>>()) {
+    std::array<float, 4> numbers{};
+    const int width = std::clamp(static_cast<int>(list->size()), 1, 4);
+    for (size_t i = 0; i < std::min(list->size(), numbers.size()); ++i)
+      numbers[i] = (*list)[i].isNumeric() ? (*list)[i].toFloat() : 0.0f;
+    return {phShaderLiteral(numbers, width), width};
+  }
   if (value.isNumeric())
     return {phShaderLiteral({value.toFloat()}, 1), 1};
   if (value.isBool())
@@ -298,19 +412,18 @@ bool PhShaderWriter::canWrite(const PhShaderNode &node) {
 // the node asks for that as it needs it (pictureOn).
 bool PhShaderWriter::visitInputs(const PhShaderNode &node) {
   for (const PhGraphPort *port : node.inputs()) {
-    const PhGraphPort *source = sourceOf(*port);
-    if (!source || !source->node() || port->dataType() == kPhShaderPicture)
+    if (port->dataType() == kPhShaderPicture)
       continue;
     // Written already, as a function of its own.
     if (_offsetInput && dynamic_cast<const PhShaderOutputNode *>(&node) &&
         port->name() == _offsetInput)
       continue;
-    const auto *before = dynamic_cast<const PhShaderNode *>(source->node());
-    if (!before) {
-      failAt(source->node()->id(), "Not a node a shader can be made of");
+    const From from = sourceOf(*port);
+    if (from.wrong) {
+      failAt(from.wrong->id(), from.why);
       return false;
     }
-    if (!visit(*before))
+    if (from.node && !visit(*from.node))
       return false;
   }
   return true;
@@ -343,15 +456,12 @@ bool PhShaderWriter::visit(const PhShaderNode &node) {
 
 // The pass that holds the picture on an input, or kLayerPicture.
 int PhShaderWriter::pictureOn(const std::string &name) {
-  const PhGraphPort *port = _node->findInput(name);
-  const PhGraphPort *source = port ? sourceOf(*port) : nullptr;
-  if (!source || !source->node())
+  const From from = sourceOf(*_node, name);
+  if (from.wrong)
+    failAt(from.wrong->id(), from.why);
+  const PhShaderNode *const node = from.node;
+  if (!node)
     return kLayerPicture;
-  const auto *node = dynamic_cast<const PhShaderNode *>(source->node());
-  if (!node) {
-    failAt(source->node()->id(), "Not a node a shader can be made of");
-    return kLayerPicture;
-  }
   if (const auto found = _pictures.find(node); found != _pictures.end())
     return found->second;
   if (!canWrite(*node))
@@ -379,10 +489,7 @@ std::string PhShaderWriter::sample(const std::string &name,
 // Of the nodes, not of a pass: that of an earlier frame is not written yet when
 // it is asked about.
 bool PhShaderWriter::holdsData(const std::string &name) {
-  const PhGraphPort *port = _node->findInput(name);
-  const PhGraphPort *source = port ? sourceOf(*port) : nullptr;
-  const auto *node =
-      source ? dynamic_cast<const PhShaderNode *>(source->node()) : nullptr;
+  const PhShaderNode *const node = sourceOf(*_node, name).node;
   // One come to again says what the others in the loop do.
   if (!node || !_asked.insert(node).second)
     return false;
@@ -394,8 +501,7 @@ bool PhShaderWriter::holdsData(const std::string &name) {
 }
 
 int PhShaderWriter::previous(const std::string &name) {
-  const PhGraphPort *port = _node->findInput(name);
-  const PhGraphPort *source = port ? sourceOf(*port) : nullptr;
+  const PhGraphPort *const source = sourceOf(*_node, name).port;
   auto found = std::ranges::find(_kept, source, &Kept::source);
   if (found == _kept.end()) {
     _kept.push_back({.node = _node, .input = name, .source = source});
@@ -628,6 +734,8 @@ int PhShaderWriter::drawShader(const Target &target,
 }
 
 const PhShaderOutputNode *PhShaderWriter::findOutput() {
+  if (_shown)
+    return _shown.get();
   const PhShaderOutputNode *output = nullptr;
   for (const PhGraphNode *node : _graph.nodes()) {
     const auto *found = dynamic_cast<const PhShaderOutputNode *>(node);
@@ -640,11 +748,17 @@ const PhShaderOutputNode *PhShaderWriter::findOutput() {
     }
     output = found;
   }
-  if (!output)
-    failAt("", _graph.family() == PhLayerShaderResource::kFamily
-                   ? "Add a Layer Output node: it is what the layer shows"
-                   : "Add a Surface node: it is what the material shows");
-  return output;
+  for (const PhGraphNode *node : _graph.allNodesRecursive())
+    if (node->parent() && dynamic_cast<const PhShaderOutputNode *>(node)) {
+      failAt(node->id(), "Not into a group: the graph itself ends in this");
+      return nullptr;
+    }
+  if (output)
+    return output;
+  failAt("", _graph.family() == PhLayerShaderResource::kFamily
+                 ? "Add a Layer Output node: it is what the layer shows"
+                 : "Add a Surface node: it is what the material shows");
+  return nullptr;
 }
 
 // How far a vertex moves, as a function in two shaders: the one that moves it,
@@ -658,13 +772,10 @@ void PhShaderWriter::writeOffset(const PhShaderOutputNode &output) {
   Shader *const around = std::exchange(_shader, &_offset);
   // Names of its own: what it reads may be written in the other, too.
   _offset.index = 1000;
-  const PhGraphPort *port = output.findInput(input);
-  const PhGraphPort *source = port ? sourceOf(*port) : nullptr;
-  const auto *before =
-      source ? dynamic_cast<const PhShaderNode *>(source->node()) : nullptr;
-  if (source && !before) {
-    failAt(source->node()->id(), "Not a node a shader can be made of");
-  } else if (!before || visit(*before)) {
+  const From from = sourceOf(output, input);
+  if (from.wrong) {
+    failAt(from.wrong->id(), from.why);
+  } else if (!from.node || visit(*from.node)) {
     _node = &output;
     begin(output);
     line(std::format("return phGraphWithin({}, {});", this->input(input, 3),
@@ -725,7 +836,10 @@ void PhShaderWriter::writeParticles() {
 
 PhShaderGraphCompiler::Source PhShaderWriter::run() {
   if (_graph.family() == PhParticleGraphResource::kFamily) {
-    writeParticles();
+    if (_shown)
+      failAt("", "What is worked out for each particle is no picture");
+    else
+      writeParticles();
     return std::move(_source);
   }
   Shader last;
@@ -742,6 +856,15 @@ PhShaderGraphCompiler::Source PhShaderWriter::run() {
     if (visit(*output))
       writeAllKept();
     if (_source.issues.empty()) {
+      _source.program.readsShape =
+          _shown && (_source.program.tellsView ||
+                     std::ranges::any_of(
+                         std::array{"at.position", "at.normal", "at.view",
+                                    "at.drawn", "at.color", "phCamera"},
+                         [&](const char *read) {
+                           return last.body.find(read) != std::string::npos ||
+                                  last.code.find(read) != std::string::npos;
+                         }));
       _source.program.reads = last.reads;
       _source.code = assemble(last, nullptr);
       for (size_t i = 0; i < _passes.size(); ++i)
