@@ -241,3 +241,32 @@ TEST_F(PhLightMapBakerTest, OnlySourcesWithAnImageTakeACookieTile) {
   EXPECT_TRUE(placements[1].hasCookie)
       << "the source's image has nowhere to be read from";
 }
+
+// Nothing casts a shadow, on the first frame there is.
+TEST_F(PhLightMapBakerTest, AnImageNeedsNoShadow) {
+  PhLightMapBaker baker;
+  CountingGeometry geometry;
+
+  auto *gpu = PhEngine::instance().findSubsystem<PhGpuServer>();
+  ASSERT_NE(gpu, nullptr);
+  ASSERT_NE(gpu->device(), nullptr);
+  auto texture = gpu->device()->newTexture();
+  texture->setFormat(PhGpuTextureFormat::RGBA8);
+  texture->setSize(16, 16);
+  texture->setUsage(PhGpuTextureUsage::ColorTarget |
+                    PhGpuTextureUsage::Sampler);
+  ASSERT_TRUE(texture->create());
+
+  for (const bool isSurface : {false, true}) {
+    std::vector<PhLightMapSource> sources(1);
+    sources[0].cookie = texture.get();
+    sources[0].isSurface = isSurface;
+    std::vector<PhLightMapPlacement> placements;
+    if (!bakeOnce(baker, sources, geometry, placements))
+      GTEST_SKIP() << "no GPU device";
+    EXPECT_TRUE(placements[0].hasCookie);
+    EXPECT_FALSE(placements[0].hasDepth);
+    EXPECT_EQ(placements[0].cookieLinear, isSurface);
+  }
+  EXPECT_EQ(geometry.draws, 0);
+}

@@ -1,10 +1,14 @@
 #pragma once
 
 #include "core/PhColor.hpp"
+#include "core/PhRef.hpp"
 #include "reflection/PhApi.hpp"
 #include "scene/3d/PhLightSource3d.hpp"
 
 #include <memory>
+
+class PhGpuTexture;
+class PhTextureResource;
 
 class PH_API PhLightComponent3d : public PhLightSource3d {
 public:
@@ -55,10 +59,16 @@ public:
   void setTwoSided(bool twoSided);
   bool twoSided() const;
 
+  // What a rectangle or disk shows and shines with, a video or another scene
+  // too: seen from the front, and spread over what it lights. White without.
+  void setTexture(PhRef<PhTextureResource> texture);
+  PhRef<PhTextureResource> texture() const;
+
   void setCastShadows(bool castShadows);
   bool castShadows() const;
 
   bool getLightData(PhLightRenderData &out) const override;
+  PhGpuTexture *cookieTexture() const override;
   bool wantsDepthMap() const override;
   uint32_t depthMapCount() const override;
   bool getDepthMapMatrix(const PhAABB &sceneBounds, uint32_t index,

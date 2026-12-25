@@ -6330,6 +6330,7 @@ type Scene3d.LightComponent3d : LightSource3d
   property lightType: LightType
   property range: float
   property spotAngle: float [deg]
+  property texture: Ref<TextureResource>
   property twoSided: bool
 type Scene3d.LightSource3d : Component3d [abstract]
   property affects: unsigned int

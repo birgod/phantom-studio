@@ -106,6 +106,8 @@ ph_compile_shaders(PhEngineShaders
         "ao_half.frag|ambient_occlusion.frag.hlsl|PH_AO_HALF"
         "ao_trace.frag|ambient_occlusion.frag.hlsl|PH_AO_TRACE"
         "ao_smooth.frag|ambient_occlusion.frag.hlsl|PH_AO_SMOOTH"
+        "area_picture_take.frag|area_picture.frag.hlsl|PH_AREA_PICTURE_TAKE"
+        "area_picture_smooth.frag|area_picture.frag.hlsl|PH_AREA_PICTURE_SMOOTH"
         "bloom_bright.frag|bloom.frag.hlsl|PH_BLOOM_BRIGHT"
         "bloom_down.frag|bloom.frag.hlsl|PH_BLOOM_DOWN"
         "bloom_up.frag|bloom.frag.hlsl|PH_BLOOM_UP"

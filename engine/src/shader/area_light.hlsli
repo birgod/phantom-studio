@@ -86,7 +86,7 @@ float3 phAreaFlux(PhAreaShape shape, float side)
 // goes along the horizon instead. It is convex, so there is one such stretch.
 struct PhAreaWalk
 {
-    float sum;
+    float3 sum;
     float3 leaves;
     float3 returns;
     bool dips;
@@ -95,7 +95,7 @@ struct PhAreaWalk
 PhAreaWalk phAreaWalkStart()
 {
     PhAreaWalk walk;
-    walk.sum = 0.0;
+    walk.sum = (float3)0.0;
     walk.leaves = (float3)0.0;
     walk.returns = (float3)0.0;
     walk.dips = false;
@@ -123,15 +123,45 @@ bool phAreaClip(inout PhAreaWalk walk, inout float3 from, inout float3 to)
 void phAreaStep(inout PhAreaWalk walk, float3 from, float3 to)
 {
     if (phAreaClip(walk, from, to))
-        walk.sum += phAreaEdge(from, to).z;
+        walk.sum += phAreaEdge(from, to);
 }
 
-// How much a cosine about z gets of it.
-float phAreaWalkEnd(PhAreaWalk walk, float side)
+// How much a cosine about z gets of it, and the way that comes from on the
+// whole.
+float phAreaWalkEnd(PhAreaWalk walk, float side, out float3 way)
 {
     if (walk.dips)
-        walk.sum += phAreaEdge(walk.leaves, walk.returns).z;
-    return max(walk.sum * side * 0.5, 0.0);
+        walk.sum += phAreaEdge(walk.leaves, walk.returns);
+    way = walk.sum * side;
+    return max(way.z * 0.5, 0.0);
+}
+
+// Where on a surface its light comes from.
+struct PhAreaPlace
+{
+    float2 spot; // from its middle, 1 at its sides
+    float blur;  // over how wide a part, 1 as wide as the surface
+};
+
+// That of the light that comes along `way`; none need be as long as 1.
+PhAreaPlace phAreaPlaceOf(float3 middle, float3 across, float3 up, float3 way)
+{
+    PhAreaPlace place;
+    place.spot = (float2)0.0;
+    place.blur = 1.0;
+    const float3 facing = cross(across, up);
+    const float size = dot(facing, facing);
+    const float ahead = dot(way, facing);
+    if (size <= 0.0 || ahead == 0.0)
+        return place;
+    const float off = dot(middle, facing);
+    const float3 at = way * (off / ahead) - middle;
+    place.spot = clamp(float2(dot(cross(at, up), facing), dot(cross(across, at), facing)) / size,
+                       -1.0, 1.0);
+    // How far it is, of a square as large: what looks along `facing` from there
+    // sees about as wide a part.
+    place.blur = abs(off) * 0.5 * pow(size, -0.75);
+    return place;
 }
 
 float3x3 phAreaFrame(float3 normal, float3 along)
@@ -157,7 +187,8 @@ float phAreaOnto(PhAreaShape shape, float side, float3 normal)
         phAreaStep(walk, from, to);
         from = to;
     }
-    return phAreaWalkEnd(walk, side);
+    float3 way;
+    return phAreaWalkEnd(walk, side, way);
 }
 
 // How a surface of some roughness, seen from some angle, mirrors a light.
@@ -221,9 +252,9 @@ float3 phAreaBend(PhAreaLobe lobe, float3 at)
     return float3(dot(lobe.stretch.xy, spot), dot(lobe.stretch.yz, spot), z);
 }
 
-// Which share of the lobe the light fills.
+// Which share of the lobe the light fills, and where on it that is.
 float phAreaMirrored(PhAreaShape shape, float side, float3 normal, float3 toEye,
-                     PhAreaLobe lobe)
+                     PhAreaLobe lobe, out PhAreaPlace place)
 {
     const float3x3 frame = phAreaFrame(normal, toEye);
     const int count = shape.round ? PH_AREA_CORNERS_GLOSSY : 4;
@@ -243,7 +274,12 @@ float phAreaMirrored(PhAreaShape shape, float side, float3 normal, float3 toEye,
     if (surface.dips)
         phAreaStep(walk, phAreaBend(lobe, surface.leaves),
                    phAreaBend(lobe, surface.returns));
-    return saturate(phAreaWalkEnd(walk, side) / 3.14159265359);
+    float3 way;
+    const float much = phAreaWalkEnd(walk, side, way);
+    place = phAreaPlaceOf(phAreaBend(lobe, mul(frame, shape.middle)),
+                          phAreaBend(lobe, mul(frame, shape.across)),
+                          phAreaBend(lobe, mul(frame, shape.up)), way);
+    return saturate(much / 3.14159265359);
 }
 
 #endif // PH_AREA_LIGHT_HLSLI

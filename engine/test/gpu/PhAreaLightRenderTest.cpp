@@ -6,6 +6,7 @@
 #include <resource/3d/PhMesh3dResource.hpp>
 #include <resource/3d/PhPbrMaterial3dResource.hpp>
 #include <resource/3d/PhShadowCatcherMaterial3dResource.hpp>
+#include <resource/texture/PhImageTextureResource.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
 #include <scene/3d/PhScene3dRenderer.hpp>
@@ -150,9 +151,10 @@ struct Stage {
 
   // What a matt, white floor sends from `at`, the light added up piece by
   // piece, of which `reaches` says whether the floor sees it.
-  float
-  sent(const PhVector3f &at,
-       const std::function<bool(const PhVector3f &)> &reaches = {}) const {
+  // `shows` how much of the light a place on it has, 1 at its sides.
+  float sent(const PhVector3f &at,
+             const std::function<bool(const PhVector3f &)> &reaches = {},
+             const std::function<float(float, float)> &shows = {}) const {
     PhLightRenderData data;
     if (!light->getLightData(data))
       return 0.0f;
@@ -173,7 +175,8 @@ struct Stage {
       if (to.y() <= 0.0f || (leaves <= 0.0f && !data.twoSided) ||
           (reaches && !reaches(place)))
         continue;
-      sum += to.y() / far * std::abs(leaves) / (far * far);
+      sum += to.y() / far * std::abs(leaves) / (far * far) *
+             (shows ? shows(u, v) : 1.0f);
     }
     return static_cast<float>(sum / count) * data.intensity / kPi;
   }
@@ -215,6 +218,111 @@ TEST_F(PhAreaLightRender, FallsAsAllItsPiecesTogetherDo) {
             << " at " << x << ", " << y;
       }
     }
+}
+
+// A picture's light, `shows` of it at a place as Stage::sent has it: seen from
+// the front, where a light's right is left.
+std::shared_ptr<PhImageTextureResource>
+pictureOf(const std::function<float(float, float)> &shows) {
+  constexpr int kPixels = 64;
+  PhImage image(kPixels, kPixels, PhPixelFormat::RGBA8);
+  for (int y = 0; y < kPixels; ++y)
+    for (int x = 0; x < kPixels; ++x) {
+      const float signal = std::pow(
+          shows(1 - (x + 0.5f) / kPixels * 2, 1 - (y + 0.5f) / kPixels * 2),
+          1.0f / 2.2f);
+      image.setPixel(x, y, PhColor(signal, signal, signal, 1.0f));
+    }
+  auto texture = std::make_shared<PhImageTextureResource>();
+  texture->setImage(std::make_shared<PhImage>(std::move(image)));
+  texture->prepareGpuResources();
+  return texture;
+}
+
+// The colours of an LED wall fall on the floor each before its own part.
+TEST_F(PhAreaLightRender, APictureFallsAsAllItsPiecesTogetherDo) {
+  const std::function<float(float, float)> pictures[] = {
+      [](float u, float) { return u < 0.0f ? 1.0f : 0.05f; },
+      [](float, float v) { return v < 0.0f ? 1.0f : 0.05f; },
+      [](float u, float v) { return u * u + v * v < 0.3f ? 1.0f : 0.1f; }};
+  struct Pose {
+    std::string name;
+    PhVector3f from;
+    PhVector3f at;
+  };
+  const Pose poses[] = {{"above", {0.5f, 2.0f, 0.0f}, {0.5f, 0.0f, 0.001f}},
+                        {"wall", {-3.0f, 1.1f, 0.0f}, {0.0f, 1.1f, 0.0f}}};
+  for (const Type type : {Type::Rectangle, Type::Disk})
+    for (const Pose &pose : poses)
+      for (size_t i = 0; i < std::size(pictures); ++i) {
+        Stage stage(type, matt());
+        stage.aim(pose.from, pose.at);
+        stage.light->setAreaWidth(4.0f);
+        stage.light->setAreaHeight(2.0f);
+        stage.light->setIntensity(10.0f);
+        stage.light->setTexture(
+            PhRef<PhTextureResource>(pictureOf(pictures[i])));
+        const auto seen = stage.render();
+        if (!seen)
+          GTEST_SKIP() << "offscreen render unavailable";
+        for (const auto &[x, y] : kPlaces) {
+          const PhVector3f at = stage.floorAt(x, y);
+          const float sent = std::min(stage.sent(at, {}, pictures[i]), 1.0f);
+          // It reads one blurred part of the picture for the whole.
+          EXPECT_NEAR(seen(x, y), sent, 0.02f + sent * 0.2f)
+              << pose.name << (type == Type::Disk ? " disk" : " rectangle")
+              << " of picture " << i << " at " << x << ", " << y;
+        }
+      }
+}
+
+// A mirror shows the picture itself, the right way round.
+TEST_F(PhAreaLightRender, APictureIsSharpInAMirror) {
+  auto metal = std::make_shared<PhPbrMaterial3dResource>();
+  metal->setBaseColor(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+  metal->setBaseMetalness(1.0f);
+  metal->setSpecularRoughness(0.05f);
+  Stage stage(Type::Rectangle, metal);
+  stage.aim({0.0f, 6.0f, 0.0f}, {0.0f, 0.0f, 0.001f});
+  stage.light->setAreaWidth(4.0f);
+  stage.light->setAreaHeight(4.0f);
+  stage.light->setIntensity(0.5f * 16.0f);
+  // One quarter of it, towards the light's own right and up.
+  stage.light->setTexture(PhRef<PhTextureResource>(pictureOf(
+      [](float u, float v) { return u > 0.0f && v > 0.0f ? 1.0f : 0.0f; })));
+  const auto seen = stage.render();
+  if (!seen)
+    GTEST_SKIP() << "offscreen render unavailable";
+  PhLightRenderData data;
+  ASSERT_TRUE(stage.light->getLightData(data));
+  // Half as far out in the floor as the light is.
+  int lit = 0;
+  for (int y = 0; y < kSize; ++y)
+    for (int x = 0; x < kSize; ++x) {
+      const PhVector3f at = stage.floorAt(x, y) * 2.0f;
+      const float u = at.dot(data.halfAcross) / 4.0f;
+      const float v = at.dot(data.halfUp) / 4.0f;
+      if (std::abs(u) < 0.2f || std::abs(v) < 0.2f || std::abs(u) > 0.8f ||
+          std::abs(v) > 0.8f)
+        continue;
+      const bool isLit = u > 0.0f && v > 0.0f;
+      lit += isLit;
+      EXPECT_NEAR(seen(x, y), isLit ? 0.5f : 0.0f, 0.05f) << u << ", " << v;
+    }
+  EXPECT_GT(lit, 20);
+}
+
+// Only what has a surface shows a picture.
+TEST_F(PhAreaLightRender, ALampWithoutASizeHasNoPicture) {
+  Stage stage(Type::Point, matt());
+  stage.aim({0.0f, 3.0f, 0.0f}, {0.0f, 0.0f, 0.001f});
+  stage.light->setIntensity(6.0f);
+  const auto plain = stage.render();
+  if (!plain)
+    GTEST_SKIP() << "offscreen render unavailable";
+  stage.light->setTexture(
+      PhRef<PhTextureResource>(pictureOf([](float, float) { return 0.0f; })));
+  EXPECT_NEAR(stage.render()(64, 64), plain(64, 64), 0.004f);
 }
 
 // As bright as a lamp without a size from far away, however large it is.

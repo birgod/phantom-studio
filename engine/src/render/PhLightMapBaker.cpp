@@ -4,6 +4,7 @@
 #include "core/PhHash.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "gpu/PhGpuTexture.hpp"
+#include "render/PhAreaPicture.hpp"
 
 #include <algorithm>
 #include <map>
@@ -11,6 +12,7 @@
 struct PhLightMapBaker::Impl {
   PhShadowAtlas depth;
   PhCookieAtlas cookies;
+  PhAreaPicture surfaces;
   // Everything the maps in the atlas were rendered from: the geometry, every
   // viewpoint's matrix, and the atlas's own shape. Equal means the atlas still
   // holds exactly what a re-render would produce, so the pass is skipped.
@@ -32,6 +34,7 @@ uint32_t PhLightMapBaker::depthTilesPerSide() const {
 void PhLightMapBaker::invalidate() {
   _impl->depth.invalidate();
   _impl->cookies.invalidate();
+  _impl->surfaces.invalidate();
   _impl->valid = false;
 }
 
@@ -62,18 +65,21 @@ void PhLightMapBaker::bake(PhGpuCommandBuffer &commandBuffer,
   for (const auto &source : sources)
     maps += static_cast<uint32_t>(source.depthViews.size());
 
-  if (!_impl->depth.beginFrame(maps)) {
-    _impl->valid = false;
-    return;
-  }
-
   // Sized before anything is allocated, so a source's tile is stable for the
-  // whole frame. Always created, even with no images at all: the surface
-  // shaders declare the sampler unconditionally.
+  // whole frame. With a shadow it is created even with no images at all: the
+  // surface shaders declare the sampler unconditionally.
   uint32_t cookieCount = 0;
   for (const auto &source : sources)
     if (source.cookie)
       ++cookieCount;
+
+  // A scene without a shadow may still have images.
+  const bool depthReady = _impl->depth.beginFrame(maps);
+  if (!depthReady) {
+    _impl->valid = false;
+    if (cookieCount == 0)
+      return;
+  }
   const bool cookiesReady = _impl->cookies.beginFrame(cookieCount);
 
   // One viewpoint's depth map: where it looks from and which tile it landed in.
@@ -85,6 +91,8 @@ void PhLightMapBaker::bake(PhGpuCommandBuffer &commandBuffer,
   struct Blit {
     PhGpuTexture *source;
     uint32_t tile;
+    bool isSurface;
+    bool isRound;
   };
   std::vector<Request> requests;
   std::vector<Blit> blits;
@@ -100,7 +108,8 @@ void PhLightMapBaker::bake(PhGpuCommandBuffer &commandBuffer,
 
     // The views are allocated back to back, so shading finds face k by
     // advancing k tiles from the first -- no need to carry six rectangles.
-    for (size_t face = 0; face < source.depthViews.size(); ++face) {
+    for (size_t face = 0; depthReady && face < source.depthViews.size();
+         ++face) {
       uint32_t tile = 0;
       if (!_impl->depth.allocateTile(tile))
         break;
@@ -122,11 +131,13 @@ void PhLightMapBaker::bake(PhGpuCommandBuffer &commandBuffer,
     placement.hasCookie = true;
     // The atlas is a float texture, so either kind of picture goes in as it
     // is; shading decodes the ones that are a signal.
-    placement.cookieLinear = phHoldsLinearLight(source.cookie->format());
+    // A surface's is made light on the way.
+    placement.cookieLinear =
+        source.isSurface || phHoldsLinearLight(source.cookie->format());
     _impl->cookies.tileUvRect(tile, placement.cookieTile.x(),
                               placement.cookieTile.y(),
                               placement.cookieTile.z());
-    blits.push_back({source.cookie, tile});
+    blits.push_back({source.cookie, tile, source.isSurface, source.isRound});
   }
 
   // The images go in every frame: a source can be projecting a video or a live
@@ -139,6 +150,13 @@ void PhLightMapBaker::bake(PhGpuCommandBuffer &commandBuffer,
     int y = 0;
     int tileSize = 0;
     _impl->cookies.tileViewport(blit.tile, x, y, tileSize);
+    if (blit.isSurface) {
+      if (_impl->surfaces.draw(commandBuffer, *blit.source,
+                               *_impl->cookies.texture(), x, y, tileSize,
+                               blit.isRound, firstBlit))
+        firstBlit = false;
+      continue;
+    }
     commandBuffer.blitTexture(*blit.source, *_impl->cookies.texture(), x, y,
                               tileSize, tileSize, PhColor::Transparent, 0, 0, 0,
                               0, firstBlit);

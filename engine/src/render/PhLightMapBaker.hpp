@@ -32,6 +32,10 @@ struct PhLightMapSource {
   uint32_t layers = 0xffffffffu;
   // The image the source projects, or null when it projects none.
   PhGpuTexture *cookie = nullptr;
+  // Whether it shines from a surface that shows the image (PhAreaPicture), and
+  // that is a disk.
+  bool isSurface = false;
+  bool isRound = false;
 };
 
 // Where a source's things ended up, as xy = tile origin in uv, z = its extent.

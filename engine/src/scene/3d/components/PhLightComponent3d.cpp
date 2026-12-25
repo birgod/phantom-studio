@@ -2,6 +2,7 @@
 
 #include "reflection/PhReflection.hpp"
 #include "render/PhPrimitiveBatch.hpp"
+#include "resource/texture/PhTextureResource.hpp"
 #include "scene/3d/PhComponent3d.hpp"
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/PhSceneMeta.hpp"
@@ -233,6 +234,7 @@ struct PhLightComponent3d::Impl {
   float areaWidth = 1.0f;
   float areaHeight = 1.0f;
   bool twoSided = false;
+  PhRef<PhTextureResource> texture;
 
   // Shadows
   bool castShadows = false;
@@ -335,6 +337,17 @@ void PhLightComponent3d::setTwoSided(bool twoSided) {
 }
 
 bool PhLightComponent3d::twoSided() const { return _impl->twoSided; }
+
+void PhLightComponent3d::setTexture(PhRef<PhTextureResource> texture) {
+  if (_impl->texture.shared() == texture.shared())
+    return;
+  _impl->texture = texture.shared();
+  notifyPropertyChanged("texture");
+}
+
+PhRef<PhTextureResource> PhLightComponent3d::texture() const {
+  return _impl->texture.shared();
+}
 
 void PhLightComponent3d::setCastShadows(bool castShadows) {
   if (_impl->castShadows == castShadows) {
@@ -486,6 +499,16 @@ bool PhLightComponent3d::pickRect(const PhRectPickContext &context) const {
       PhVector3f(world(0, 3), world(1, 3), world(2, 3)));
 }
 
+PhGpuTexture *PhLightComponent3d::cookieTexture() const {
+  if (_impl->lightType != LightType::Rectangle &&
+      _impl->lightType != LightType::Disk)
+    return nullptr;
+  auto *texture = _impl->texture.get();
+  if (!texture || !texture->isGpuReady())
+    return nullptr;
+  return texture->gpuTexture();
+}
+
 bool PhLightComponent3d::wantsDepthMap() const { return _impl->castShadows; }
 
 uint32_t PhLightComponent3d::depthMapCount() const {
@@ -511,7 +534,9 @@ bool PhLightComponent3d::getDepthMapMatrix(const PhAABB &sceneBounds,
 }
 
 void PhLightComponent3d::onUpdate(double deltaTime) {
-  // Light update logic (if needed)
+  // A video goes on, a file that changed is read again.
+  if (_impl->texture)
+    _impl->texture->update();
 }
 
 PH_REGISTRATION {
@@ -559,6 +584,11 @@ PH_REGISTRATION {
                 &PhLightComponent3d::setTwoSided)
       .meta(PhMeta::Description,
             "Whether a rectangle or disk light shines from its back too")
+      .property("texture", &PhLightComponent3d::texture,
+                &PhLightComponent3d::setTexture)
+      .meta(PhMeta::Description,
+            "The picture a rectangle or disk light shines with, such as that "
+            "of an LED wall")
       .property("castShadows", &PhLightComponent3d::castShadows,
                 &PhLightComponent3d::setCastShadows);
 }

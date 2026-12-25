@@ -268,6 +268,43 @@ float3 phCookieRadiance(int i, float4 image)
     return light * image.a;
 }
 
+// As many as PhAreaPicture draws, each half as large as the one before.
+#define PH_AREA_PICTURE_LEVELS 10
+// How many pixels of the largest the light comes from, on a surface as far off
+// as it is wide.
+#define PH_AREA_PICTURE_BLUR 500.0
+
+// The picture of a surface light in one of its sizes, which lie in its tile as
+// PhAreaPicture says.
+float4 phAreaPictureAt(float4 tile, float2 uv, int level)
+{
+    const float size = exp2(-1.0 - level);
+    const float2 corner =
+        level == 0 ? (float2)0.0 : float2(0.5, 0.5 - exp2(-(float)level));
+    const float edge = 0.5 / 1024.0;
+    const float2 at = corner + clamp(uv * size, edge, size - edge);
+    return cookieAtlasMap.SampleLevel(cookieAtlasSmp, tile.xy + at * tile.z, 0);
+}
+
+// What surface light `i` shows there, as linear light: 1 without a picture.
+float3 phAreaPicture(int i, PhAreaPlace place)
+{
+    const float4 tile = lightCookieTile(i);
+    if (tile.w < 0.5)
+        return (float3)1.0;
+    // Upright from the side it shines to, where `across` goes to the left.
+    const float2 uv = 0.5 - 0.5 * place.spot;
+    const float level = clamp(log2(max(place.blur, 1e-6) * PH_AREA_PICTURE_BLUR),
+                              0.0, PH_AREA_PICTURE_LEVELS - 1.0);
+    const int sharper = (int)level;
+    const float4 light =
+        lerp(phAreaPictureAt(tile, uv, sharper),
+             phAreaPictureAt(tile, uv, min(sharper + 1, PH_AREA_PICTURE_LEVELS - 1)),
+             level - sharper);
+    // A disk's is not in the corners.
+    return light.rgb / max(light.a, 1e-3);
+}
+
 bool phIsAreaLight(int i) { return (int)lightDirectionKind(i).w >= PH_LIGHT_RECTANGLE; }
 
 // Its surface, from `worldPos`.
@@ -479,8 +516,10 @@ struct PhLightSample
 {
     float3 L;         // surface -> light, normalized; the middle of one with a size
     float3 radiance;  // colour * intensity * attenuation
-    // Of a surface light only: what each of its points sends, and phAreaSide.
+    // Of a surface light only: what each of its points sends, without its
+    // picture, how much of it there is to see, and phAreaSide.
     float3 shine;
+    float spread;
     float side;
 };
 
@@ -506,7 +545,10 @@ bool phSampleArea(int i, float3 worldPos, inout PhLightSample result)
     result.L = flux / much;
     result.shine = lightColorIntensity(i).rgb *
                    (lightColorIntensity(i).a * window * window);
-    result.radiance = result.shine * much;
+    result.spread = much;
+    result.radiance =
+        result.shine * much *
+        phAreaPicture(i, phAreaPlaceOf(shape.middle, shape.across, shape.up, flux));
     return true;
 }
 
@@ -518,6 +560,7 @@ bool phSampleLight(int i, float3 worldPos, out PhLightSample result)
     result.L = float3(0.0, 1.0, 0.0);
     result.radiance = (float3)0.0;
     result.shine = (float3)0.0;
+    result.spread = 0.0;
     result.side = 0.0;
 
     int kind = (int)lightDirectionKind(i).w;
@@ -626,11 +669,18 @@ float phFalling(int i, float3 worldPos, float3 N, PhLightSample light)
 {
     if (!phIsAreaLight(i))
         return max(dot(N, light.L), 0.0);
-    const float much = max(max(light.radiance.r, light.radiance.g), light.radiance.b);
-    const float each = max(max(light.shine.r, light.shine.g), light.shine.b);
-    if (much <= 0.0)
+    if (light.spread <= 0.0)
         return 0.0;
-    return phAreaOnto(phAreaOf(i, worldPos), light.side, N) * each / much;
+    return phAreaOnto(phAreaOf(i, worldPos), light.side, N) / light.spread;
+}
+
+// Of what each point of a surface light sends, how much a lobe mirrors.
+float3 phAreaShone(int i, PhAreaShape shape, float side, float3 N, float3 V,
+                   PhAreaLobe lobe)
+{
+    PhAreaPlace place;
+    const float much = phAreaMirrored(shape, side, N, V, lobe, place);
+    return phAreaPicture(i, place) * much;
 }
 
 // Where the light is that a mirror facing along `N` shows the eye, or nearest to

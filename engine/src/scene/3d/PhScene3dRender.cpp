@@ -603,17 +603,19 @@ void PhScene3d::prepareLightMapsLocked(PhGpuCommandBuffer &commandBuffer,
   // that has nowhere else to read one from.
   std::vector<bool> lights(sources.size(), false);
   std::vector<size_t> lightIndices(sources.size(), 0);
+  std::vector<PhLightMapSource> requests(sources.size());
   {
     size_t next = 0;
     for (size_t i = 0; i < sources.size(); ++i) {
       PhLightRenderData data;
       lights[i] =
           next < PhFrameLighting::MaxLights && sources[i]->getLightData(data);
+      requests[i].isSurface = lights[i] && phIsAreaLight(data.kind);
+      requests[i].isRound = data.kind == PhLightKind::Disk;
       lightIndices[i] = lights[i] ? next++ : 0;
     }
   }
 
-  std::vector<PhLightMapSource> requests(sources.size());
   for (size_t i = 0; i < sources.size(); ++i) {
     PhLightSource3d *source = sources[i];
     requests[i].layers = source->affects();

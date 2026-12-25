@@ -200,8 +200,8 @@ float3 phShadePbr(PhPbrSurface surface, float3 worldPos, float3 V)
                 const PhAreaLobe coat = phAreaLobe(coatNdotV, coatRoughness);
                 shone = light.shine *
                         ((coatF0 * coat.size.x + coat.size.y) *
-                         phAreaMirrored(phAreaOf(i, worldPos), light.side,
-                                        coatN, V, coat));
+                         phAreaShone(i, phAreaOf(i, worldPos), light.side,
+                                     coatN, V, coat));
             }
             else
             {
@@ -235,14 +235,14 @@ float3 phShadePbr(PhPbrSurface surface, float3 worldPos, float3 V)
                 lobe.size = size;
             }
             float3 mirrored = (F0 * lobe.size.x + lobe.size.y) * energy *
-                              phAreaMirrored(shape, light.side, N, V, lobe) *
+                              phAreaShone(i, shape, light.side, N, V, lobe) *
                               coatAttenuation;
             Lo += (diffuse * light.radiance * (NdotL * coatAttenuation) +
                    mirrored * light.shine) *
                   (shadow * lamp);
             if (fuzzy)
                 fuzzLight += light.shine *
-                             (phAreaMirrored(shape, light.side, N, V, fuzz) *
+                             (phAreaShone(i, shape, light.side, N, V, fuzz) *
                               shadow * lamp);
             continue;
         }
