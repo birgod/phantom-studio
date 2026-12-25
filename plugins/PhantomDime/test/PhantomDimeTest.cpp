@@ -6,6 +6,7 @@
 #include "PhDimeCodec.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -175,6 +176,43 @@ TEST(PhDimeCodecTest, NestedBlocksExplodeWithTheirTransformsAndColours) {
   const PhColor &wallColor = wall->mesh.vertices.front().color;
   EXPECT_NEAR(wallColor.r, 1.0f, 1e-3f);
   EXPECT_NEAR(wallColor.g, 0.0f, 1e-3f);
+}
+
+// The palette is of colours as they are seen: light in the model, and seen the
+// same again on the line that is drawn.
+TEST(PhDimeCodecTest, AColourOfThePaletteIsShownAsItIs) {
+  DxfFile file(dxf({{0, "SECTION"},
+                    {2, "ENTITIES"},
+                    {0, "LINE"},
+                    {8, "0"},
+                    {62, "30"}, // orange: 1, 0.5, 0
+                    {10, "0"},
+                    {20, "0"},
+                    {30, "0"},
+                    {11, "2"},
+                    {21, "0"},
+                    {31, "0"},
+                    {0, "ENDSEC"},
+                    {0, "EOF"}}));
+  Ph3dDecodeResult result;
+  ASSERT_TRUE(PhDimeCodec().decode(file.path(), result));
+  ASSERT_EQ(result.primitives.size(), 1u);
+  const PhColor &light = result.primitives[0].mesh.vertices.front().color;
+  EXPECT_NEAR(light.r, 1.0f, 1e-4f);
+  EXPECT_NEAR(light.g, std::pow(0.5f, 2.2f), 1e-4f);
+  EXPECT_NEAR(light.b, 0.0f, 1e-4f);
+
+  PhSceneContainer3dResource container;
+  ASSERT_TRUE(container.loadFromFile(file.path()));
+  ASSERT_EQ(container.primitives().size(), 1u);
+  const auto mesh = container.findMesh(container.primitives()[0].meshId);
+  ASSERT_NE(mesh, nullptr);
+  const PhColor &shown = reinterpret_cast<const PhMesh3d::Vertex *>(
+                             mesh->mesh()->vertexData().data())
+                             ->color;
+  EXPECT_NEAR(shown.r, 1.0f, 1e-4f);
+  EXPECT_NEAR(shown.g, 0.5f, 1e-4f);
+  EXPECT_NEAR(shown.b, 0.0f, 1e-4f);
 }
 
 TEST(PhDimeCodecTest, TheDrawingPlaneLiesOnTheGround) {

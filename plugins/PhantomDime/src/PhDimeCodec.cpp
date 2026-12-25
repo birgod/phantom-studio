@@ -224,7 +224,11 @@ void collectSegments(dxfLayerData &data, std::vector<RawPoint> &points,
 PhColor aciToColor(int color) {
   dxfdouble r = 1.0f, g = 1.0f, b = 1.0f;
   dimeLayer::colorToRGB(color, r, g, b);
-  return PhColor(r, g, b, 1.0f);
+  // The palette is of colours as they are seen; a model's are light.
+  const auto light = [](dxfdouble seen) {
+    return std::pow(static_cast<float>(seen), 2.2f);
+  };
+  return PhColor(light(r), light(g), light(b), 1.0f);
 }
 
 } // namespace

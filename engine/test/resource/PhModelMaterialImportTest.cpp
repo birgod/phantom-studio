@@ -9,6 +9,7 @@
 #include <resource/3d/PhMesh3dResource.hpp>
 #include <resource/3d/PhPbrMaterial3dResource.hpp>
 #include <resource/3d/PhSceneContainer3dResource.hpp>
+#include <resource/3d/PhUnlitMaterial3dResource.hpp>
 #include <resource/PhResourceServer.hpp>
 #include <resource/texture/PhImageTextureResource.hpp>
 #include <resource/texture/PhTextureResource.hpp>
@@ -593,6 +594,69 @@ TEST(PhModelMaterialImport, GltfCoatTexturesReachTheMaterial) {
   EXPECT_EQ(made->coatWeightMap().shared(), model.findTexture("textures/1"));
   EXPECT_EQ(made->coatRoughnessMap().shared(), model.findTexture("textures/1"));
   EXPECT_EQ(made->coatNormalMap().shared(), model.findTexture("textures/2"));
+}
+
+// A line's colours are light in the file and drawn as they are given here, so
+// they arrive as they are seen. A mesh's stay light: it is lit.
+TEST(PhModelMaterialImport, GltfLinesAreShownInTheirColours) {
+  ModelFixture fixture;
+  const std::string path = fixture.write("lines.gltf", R"({
+  "asset": {"version": "2.0"},
+  "scene": 0,
+  "scenes": [{"nodes": [0]}],
+  "nodes": [{"mesh": 0}],
+  "meshes": [{"primitives": [
+    {"attributes": {"POSITION": 0, "COLOR_0": 1}, "material": 0, "mode": 1},
+    {"attributes": {"POSITION": 0, "COLOR_0": 1}, "material": 0,
+     "indices": 2, "mode": 4}
+  ]}],
+  "accessors": [
+    {"bufferView": 0, "componentType": 5126, "count": 2, "type": "VEC3",
+     "min": [0,0,0], "max": [1,0,0]},
+    {"bufferView": 1, "componentType": 5126, "count": 2, "type": "VEC4"},
+    {"bufferView": 2, "componentType": 5121, "count": 3, "type": "SCALAR"}
+  ],
+  "bufferViews": [
+    {"buffer": 0, "byteOffset": 0, "byteLength": 24},
+    {"buffer": 0, "byteOffset": 24, "byteLength": 32},
+    {"buffer": 0, "byteOffset": 0, "byteLength": 3}
+  ],
+  "buffers": [{
+    "byteLength": 56,
+    "uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAACAPgAAAAAAAAA/AAAAPwAAgD8AAIA/AACAPwAAgD8="
+  }],
+  "materials": [{"pbrMetallicRoughness": {
+    "baseColorFactor": [0.5, 0.25, 1, 0.5]}}]
+})");
+  PhSceneContainer3dResource model;
+  ASSERT_TRUE(model.loadSource(path));
+  ASSERT_EQ(model.primitives().size(), 2u);
+
+  const auto firstColor = [&](size_t primitive) {
+    const auto mesh = model.findMesh(model.primitives()[primitive].meshId);
+    return reinterpret_cast<const PhMesh3d::Vertex *>(
+               mesh->mesh()->vertexData().data())
+        ->color;
+  };
+  const auto seen = [](float light) { return std::pow(light, 1.0f / 2.2f); };
+  const PhColor onLine = firstColor(0);
+  EXPECT_NEAR(onLine.r, seen(0.25f), 1e-4f);
+  EXPECT_EQ(onLine.g, 0.0f);
+  EXPECT_NEAR(onLine.b, seen(0.5f), 1e-4f);
+  EXPECT_EQ(onLine.a, 0.5f);
+  EXPECT_EQ(firstColor(1), PhColor(0.25f, 0.0f, 0.5f, 0.5f));
+
+  const auto lines = std::dynamic_pointer_cast<PhUnlitMaterial3dResource>(
+      model.findMaterial(model.primitives()[0].materialId));
+  ASSERT_NE(lines, nullptr);
+  EXPECT_NEAR(lines->baseColor().r, seen(0.5f), 1e-4f);
+  EXPECT_NEAR(lines->baseColor().g, seen(0.25f), 1e-4f);
+  EXPECT_NEAR(lines->baseColor().b, 1.0f, 1e-4f);
+  EXPECT_EQ(lines->baseColor().a, 0.5f);
+  const auto mesh = std::dynamic_pointer_cast<PhPbrMaterial3dResource>(
+      model.findMaterial(model.primitives()[1].materialId));
+  ASSERT_NE(mesh, nullptr);
+  EXPECT_EQ(mesh->baseColor(), PhColor(0.5f, 0.25f, 1.0f, 0.5f));
 }
 
 // A mesh's second texture coordinates, and the maps that go by them.

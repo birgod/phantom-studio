@@ -28,6 +28,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -70,6 +71,15 @@ struct PhSceneContainer3dResource::Impl {
 
 namespace {
 
+// A colour a file gives as light, as an unlit material and the vertex colours
+// of a line are given: as it is seen. Lines are drawn unlit whatever they wear.
+PhColor asSeen(const PhColor &light) {
+  const auto seen = [](float value) {
+    return std::pow(std::max(value, 0.0f), 1.0f / 2.2f);
+  };
+  return PhColor(seen(light.r), seen(light.g), seen(light.b), light.a);
+}
+
 // A primitive's geometry as the engine holds it.
 std::shared_ptr<PhMesh3d> meshFromDecoded(const Ph3dDecodeMesh &decoded) {
   const bool lines = decoded.topology == Ph3dDecodeTopology::Lines;
@@ -80,7 +90,9 @@ std::shared_ptr<PhMesh3d> meshFromDecoded(const Ph3dDecodeMesh &decoded) {
   std::vector<PhMesh3d::Vertex> vertices(vertexCount);
   for (uint32_t vertexIndex = 0; vertexIndex < vertexCount; ++vertexIndex) {
     const auto &src = decoded.vertices[vertexIndex];
-    vertices[vertexIndex] = {src.position, src.normal, src.color, src.texCoord};
+    vertices[vertexIndex] = {src.position, src.normal,
+                             lines ? asSeen(src.color) : src.color,
+                             src.texCoord};
   }
   PhByteArray vertexData(reinterpret_cast<const uint8_t *>(vertices.data()),
                          vertexCount * sizeof(PhMesh3d::Vertex));
@@ -814,7 +826,7 @@ bool PhSceneContainer3dResource::applyDecodeResult(Ph3dDecodeResult &&result) {
       static const Ph3dDecodeMaterial kNone;
       const auto &src =
           hasMaterial ? result.materials[primitiveData.material] : kNone;
-      material->setBaseColor(src.baseColor);
+      material->setBaseColor(asSeen(src.baseColor));
       material->setBaseColorMap(mapAt(src.baseColorMap));
       material->setTransparent(src.transparent);
       material->setAlphaCutoff(src.alphaCutoff);
