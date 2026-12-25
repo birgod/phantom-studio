@@ -510,6 +510,7 @@ TEST(PhOpenImageIOCodecTest, TakesOnlyWhatTheEngineDoesNot) {
   EXPECT_EQ(codecFor({}, "png"), "png");
   EXPECT_EQ(codecFor({}, "jpg"), "jpeg");
   EXPECT_EQ(codecFor({}, "gif"), "gif");
+  EXPECT_EQ(codecFor({}, "webp"), "webp");
   EXPECT_EQ(codecFor({}, "exr"), "exr");
   EXPECT_EQ(codecFor({}, "hdr"), "radiance");
   EXPECT_EQ(codecFor({0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}, "tif"),
@@ -517,9 +518,12 @@ TEST(PhOpenImageIOCodecTest, TakesOnlyWhatTheEngineDoesNot) {
   EXPECT_EQ(codecFor({}, "tga"), "openimageio");
   EXPECT_EQ(codecFor({}, "TIF"), "openimageio");
   for (const auto &[extension, file] : oneOfEach()) {
-    if (extension != "tga") { // which has nothing to be known by
-      EXPECT_EQ(codecFor(file, nullptr), "openimageio") << extension;
-    }
+    if (extension == "tga") // which has nothing to be known by
+      continue;
+    const bool isOfTheEngine = extension == "gif" || extension == "webp";
+    EXPECT_EQ(codecFor(file, nullptr),
+              isOfTheEngine ? extension : "openimageio")
+        << extension;
   }
   EXPECT_EQ(codecFor({'h', 'e', 'l', 'l', 'o'}, "txt"), "none");
 }
