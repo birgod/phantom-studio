@@ -24,6 +24,7 @@ PhShaderSurfaceNode::PhShaderSurfaceNode() {
   addInput("coatWeight", "float");
   addInput("coatRoughness", "float");
   addInput("coatIor", "float");
+  addInput("coatNormal", "float3");
   addInput("anisotropy", "float");
   addInput("tangent", "float3");
   addInput("fuzzWeight", "float");
@@ -54,11 +55,14 @@ void PhShaderSurfaceNode::write(PhShaderWriter &out) const {
                          out.input("baseColor", 3), emission));
     return;
   }
-  const std::string normal = std::format(
-      "phGraphSeenNormal(at, {})",
-      out.wired("normal") ? std::format("phGraphNormalize({}, at.normal)",
-                                        out.input("normal", 3))
-                          : "at.normal");
+  const auto facing = [&](const char *input) {
+    return std::format("phGraphSeenNormal(at, {})",
+                       out.wired(input)
+                           ? std::format("phGraphNormalize({}, at.normal)",
+                                         out.input(input, 3))
+                           : "at.normal");
+  };
+  const std::string normal = facing("normal");
   if (_shading == Shading::Custom) {
     const std::string color = out.local("color");
     out.line(
@@ -109,8 +113,8 @@ void PhShaderSurfaceNode::write(PhShaderWriter &out) const {
                                           : "phGraphAlongTexture(at)[0]");
   field("occlusion", number("occlusion"));
   field("normal", normal);
-  // A graph has one normal for all of it.
-  field("coatNormal", "surface.normal");
+  field("coatNormal",
+        out.wired("coatNormal") ? facing("coatNormal") : "surface.normal");
   field("emission", emission);
   out.line("return float4(phFogged(phShadePbr(surface, at.drawn, at.view), "
            "at.drawn), alpha);");
@@ -184,7 +188,11 @@ PH_REGISTRATION {
             "How dusty it is: flatter towards its edges, as clay and the moon "
             "are.");
   part(type.property("coatWeight", &PhShaderSurfaceNode::coatWeight,
-                     &PhShaderSurfaceNode::setCoatWeight));
+                     &PhShaderSurfaceNode::setCoatWeight))
+      .meta(PhMeta::Description,
+            "How much of the surface a clear layer covers, as on car paint and "
+            "lacquer. With no coat normal wired in it is as uneven as what is "
+            "below it; the Geometry node's normal makes it smooth.");
   part(type.property("coatRoughness", &PhShaderSurfaceNode::coatRoughness,
                      &PhShaderSurfaceNode::setCoatRoughness));
   type.property("coatIor", &PhShaderSurfaceNode::coatIor,

@@ -510,7 +510,28 @@ TEST_F(PhShaderGraphRender, ACoatFacesTheWayTheGraphSays) {
   drawing.wire(leant, "out", surface, "normal");
   show(drawing);
   ASSERT_TRUE(graph->program()) << graph->status().message;
-  EXPECT_GT(center().g, flat.g + 0.05f);
+  const PhColor shining = center();
+  EXPECT_GT(shining.g, flat.g + 0.05f);
+  // Smooth over what is uneven.
+  auto *mesh = drawing.add<PhShaderGeometryNode>();
+  drawing.wire(mesh, "normal", surface, "coatNormal");
+  show(drawing);
+  ASSERT_TRUE(graph->program()) << graph->status().message;
+  EXPECT_COLOR(center(), flat.r, flat.g, flat.b);
+
+  // Uneven over what is smooth.
+  Drawing other;
+  auto *smooth = other.add<PhShaderSurfaceNode>();
+  smooth->setBaseColor(surface->baseColor());
+  smooth->setSpecularWeight(0.0f);
+  smooth->setCoatWeight(1.0f);
+  smooth->setCoatRoughness(0.4f);
+  auto *way = other.add<PhShaderVector3Node>();
+  way->setValue(leant->value());
+  other.wire(way, "out", smooth, "coatNormal");
+  show(other);
+  ASSERT_TRUE(graph->program()) << graph->status().message;
+  EXPECT_COLOR(center(), shining.r, shining.g, shining.b);
 }
 
 // Over a red plane, a green one that adds: what is behind stays, and fog dims
