@@ -47,14 +47,16 @@ float4 nearestHalf(float4 value)
     return asfloat((asuint(value) + 0x1000) & ~0x1fffu);
 }
 
-// Where to read a map of `cells` at `place`, counted in them from its corner. A
-// sampler goes by 256ths of a cell: to the nearest on most GPUs, but Windows'
-// software one takes the one below, and with each step all goes a little the
-// same way. So it is given one of them, and a quarter more to be sure of it.
+// Where to read a map of `cells` at `place`, counted in them from its corner.
+// Most GPUs' samplers go by the nearest 256th of a cell, but Windows' software
+// one takes the one below, and with each step all goes a little the same way;
+// Linux's takes the place as it is. So all are given the 256th itself, and never
+// a rounding less than that. Nothing is added on top: Linux's would go by it.
 float3 readAt(float3 place, float3 cells)
 {
-    const float3 step = floor((place - 0.5) * 256.0 + 0.5) + 0.25;
-    return (step / 256.0 + 0.5) / cells;
+    const float3 at = floor((place - 0.5) * 256.0 + 0.5) / 256.0 + 0.5;
+    const float3 part = at / cells;
+    return asfloat(asuint(part) + uint3(part * cells < at));
 }
 
 // From the box's middle, in metres.
