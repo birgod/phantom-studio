@@ -1,16 +1,21 @@
 #include <PhEngine.hpp>
 #include <core/PhByteArray.hpp>
+#include <core/PhColor.hpp>
 #include <gpu/PhGpuBuffer.hpp>
 #include <gpu/PhGpuCommandBuffer.hpp>
 #include <gpu/PhGpuComputePipeline.hpp>
 #include <gpu/PhGpuDevice.hpp>
+#include <gpu/PhGpuPipeline.hpp>
 #include <gpu/PhGpuSampler.hpp>
 #include <gpu/PhGpuServer.hpp>
+#include <gpu/PhGpuShader.hpp>
 #include <gpu/PhGpuTexture.hpp>
 
 #include <array>
+#include <cmath>
 #include <cstring>
 #include <memory>
+#include <utility>
 #include <vector>
 
 #include <Eigen/Core>
@@ -196,6 +201,93 @@ TEST_F(PhGpuStorageTexture, StepsGoOnFromOneAnother) {
         std::abs(float(cells[i][0]) - float(i % kWidth + kSteps)) > 0.05f ||
         float(cells[i][3]) != -0.5f + 0.25f * kSteps;
   EXPECT_EQ(wrong, 0);
+}
+
+// More of them than a descriptor heap has samplers. None of them is lost, nor
+// what they are to write.
+TEST_F(PhGpuStorageTexture, ACommandBufferHasRoomForManySteps) {
+  auto one = makeGrid(), other = makeGrid();
+  auto numbers = makeGrid(PhGpuTextureFormat::R16F);
+  auto count = makeCount();
+  auto commands = device->acquireCommandBuffer();
+  ASSERT_TRUE(runFill(*commands, *one, *numbers, *count));
+  constexpr int kSteps = 4500, kRound = 1000; // a half float counts to 2048
+  for (int i = 1; i <= kSteps; ++i) {
+    Step next;
+    next.add[0] = i % kRound == 0 ? 1.0f - kRound : 1.0f;
+    ASSERT_TRUE(runStep(*commands, *one, {other.get()}, next));
+    std::swap(one, other);
+  }
+  ASSERT_TRUE(commands->submit());
+  const auto cells = read<Half4>(*one);
+  int wrong = 0;
+  for (uint32_t i = 0; i < kCells; ++i)
+    wrong += std::abs(float(cells[i][0]) -
+                      float(i % kWidth + kSteps % kRound)) > 0.6f;
+  EXPECT_EQ(wrong, 0);
+}
+
+// The same with draws, of which one has three samplers: what is left of a heap
+// may be too little for it. What the vertices sample is bound once for all.
+TEST_F(PhGpuStorageTexture, ACommandBufferHasRoomForManyDraws) {
+  const auto makeTarget = [&](PhGpuTextureFormat format) {
+    auto texture = device->newTexture();
+    texture->setFormat(format);
+    texture->setSize(4, 4);
+    texture->setUsage(PhGpuTextureUsage::Sampler |
+                      PhGpuTextureUsage::ColorTarget);
+    EXPECT_TRUE(texture->create());
+    return texture;
+  };
+  auto shader = device->newShader();
+  ASSERT_TRUE(shader->loadVertexBytecodeFromFile(
+      "exe://test_shader/add_three.vert.spv"));
+  ASSERT_TRUE(shader->loadFragmentBytecodeFromFile(
+      "exe://test_shader/add_three.frag.spv"));
+  shader->setVertexSamplerCount(1);
+  shader->setFragmentSamplerCount(3);
+  ASSERT_TRUE(shader->create());
+  PhGpuGraphicsPipelineDesc desc;
+  desc.shader = shader.get();
+  desc.colorAttachmentFormats = {PhGpuTextureFormat::RGBA16F};
+  desc.blendEnable = true;
+  desc.dstColorBlendFactor = desc.dstAlphaBlendFactor = PhGpuBlendFactor::One;
+  auto pipeline = device->newPipeline();
+  pipeline->setDescriptor(desc);
+  ASSERT_TRUE(pipeline->create());
+
+  auto sum = makeTarget(PhGpuTextureFormat::RGBA16F);
+  auto full = makeTarget(PhGpuTextureFormat::RGBA8),
+       none = makeTarget(PhGpuTextureFormat::RGBA8);
+  auto commands = device->acquireCommandBuffer();
+  const auto begin = [&](PhGpuTexture &texture, float red) {
+    PhGpuColorTargetInfo target{};
+    target.texture = &texture;
+    target.clearColor = PhColor(red, 0.0f, 0.0f, 0.0f);
+    return commands->beginRenderPass(&target, 1);
+  };
+  ASSERT_TRUE(begin(*full, 1.0f));
+  commands->endRenderPass();
+  ASSERT_TRUE(begin(*none, 0.0f));
+  commands->endRenderPass();
+  ASSERT_TRUE(begin(*sum, 0.0f));
+  commands->bindGraphicsPipeline(*pipeline);
+  commands->bindVertexSampler(0, *full, *sampler);
+  constexpr int kDraws = 1800; // a half float counts to 2048
+  for (int i = 0; i < kDraws; ++i) {
+    commands->bindFragmentSampler(0, *full, *sampler);
+    commands->bindFragmentSampler(1, i % 2 ? *full : *none, *sampler);
+    commands->bindFragmentSampler(2, i % 3 ? *full : *none, *sampler);
+    commands->draw(3);
+  }
+  commands->endRenderPass();
+  ASSERT_TRUE(commands->submit());
+  for (const Half4 &pixel : read<Half4>(*sum)) {
+    EXPECT_EQ(float(pixel[0]), float(kDraws));
+    EXPECT_EQ(float(pixel[1]), float(kDraws / 2));
+    EXPECT_EQ(float(pixel[2]), float(kDraws / 3 * 2));
+    EXPECT_EQ(float(pixel[3]), float(kDraws));
+  }
 }
 
 // Between cells there is what lies between them, along each way: advection

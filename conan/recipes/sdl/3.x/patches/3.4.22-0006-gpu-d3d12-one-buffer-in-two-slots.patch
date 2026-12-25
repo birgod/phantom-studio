@@ -1,0 +1,148 @@
+diff --git a/src/gpu/d3d12/SDL_gpu_d3d12.c b/src/gpu/d3d12/SDL_gpu_d3d12.c
+index c448b26..b176859 100644
+--- a/src/gpu/d3d12/SDL_gpu_d3d12.c
++++ b/src/gpu/d3d12/SDL_gpu_d3d12.c
+@@ -5932,6 +5932,63 @@ static void D3D12_BindComputeSamplers(
+     }
+ }
+ 
++/* A resource can be in several read-only slots at once, but it has one state:
++ * it changes with the first slot that takes it and the last one that lets go.
++ */
++static bool D3D12_INTERNAL_IsComputeStorageTextureBound(
++    D3D12CommandBuffer *commandBuffer,
++    D3D12Texture *texture)
++{
++    for (Uint32 i = 0; i < MAX_STORAGE_TEXTURES_PER_STAGE; i += 1) {
++        if (commandBuffer->computeReadOnlyStorageTextures[i] == texture) {
++            return true;
++        }
++    }
++    return false;
++}
++
++static bool D3D12_INTERNAL_IsComputeStorageBufferBound(
++    D3D12CommandBuffer *commandBuffer,
++    D3D12Buffer *buffer)
++{
++    for (Uint32 i = 0; i < MAX_STORAGE_BUFFERS_PER_STAGE; i += 1) {
++        if (commandBuffer->computeReadOnlyStorageBuffers[i] == buffer) {
++            return true;
++        }
++    }
++    return false;
++}
++
++static void D3D12_INTERNAL_ReleaseComputeStorageTextureSlot(
++    D3D12CommandBuffer *commandBuffer,
++    Uint32 slot)
++{
++    D3D12Texture *texture = commandBuffer->computeReadOnlyStorageTextures[slot];
++
++    commandBuffer->computeReadOnlyStorageTextures[slot] = NULL;
++    if (texture != NULL && !D3D12_INTERNAL_IsComputeStorageTextureBound(commandBuffer, texture)) {
++        D3D12_INTERNAL_TextureTransitionToDefaultUsage(
++            commandBuffer,
++            D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
++            texture);
++    }
++}
++
++static void D3D12_INTERNAL_ReleaseComputeStorageBufferSlot(
++    D3D12CommandBuffer *commandBuffer,
++    Uint32 slot)
++{
++    D3D12Buffer *buffer = commandBuffer->computeReadOnlyStorageBuffers[slot];
++
++    commandBuffer->computeReadOnlyStorageBuffers[slot] = NULL;
++    if (buffer != NULL && !D3D12_INTERNAL_IsComputeStorageBufferBound(commandBuffer, buffer)) {
++        D3D12_INTERNAL_BufferTransitionToDefaultUsage(
++            commandBuffer,
++            D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
++            buffer);
++    }
++}
++
+ static void D3D12_BindComputeStorageTextures(
+     SDL_GPUCommandBuffer *commandBuffer,
+     Uint32 firstSlot,
+@@ -5945,19 +6002,16 @@ static void D3D12_BindComputeStorageTextures(
+ 
+         if (d3d12CommandBuffer->computeReadOnlyStorageTextures[firstSlot + i] != container->activeTexture) {
+             /* If a different texture was in this slot, transition it back to its default usage */
+-            if (d3d12CommandBuffer->computeReadOnlyStorageTextures[firstSlot + i] != NULL) {
+-                D3D12_INTERNAL_TextureTransitionToDefaultUsage(
++            D3D12_INTERNAL_ReleaseComputeStorageTextureSlot(d3d12CommandBuffer, firstSlot + i);
++
++            /* Then transition the new texture and prepare it for binding */
++            if (!D3D12_INTERNAL_IsComputeStorageTextureBound(d3d12CommandBuffer, container->activeTexture)) {
++                D3D12_INTERNAL_TextureTransitionFromDefaultUsage(
+                     d3d12CommandBuffer,
+                     D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
+-                    d3d12CommandBuffer->computeReadOnlyStorageTextures[firstSlot + i]);
++                    container->activeTexture);
+             }
+ 
+-            /* Then transition the new texture and prepare it for binding */
+-            D3D12_INTERNAL_TextureTransitionFromDefaultUsage(
+-                d3d12CommandBuffer,
+-                D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
+-                container->activeTexture);
+-
+             D3D12_INTERNAL_TrackTexture(
+                 d3d12CommandBuffer,
+                 container->activeTexture);
+@@ -5983,19 +6037,16 @@ static void D3D12_BindComputeStorageBuffers(
+ 
+         if (d3d12CommandBuffer->computeReadOnlyStorageBuffers[firstSlot + i] != buffer) {
+             /* If a different buffer was in this slot, transition it back to its default usage */
+-            if (d3d12CommandBuffer->computeReadOnlyStorageBuffers[firstSlot + i] != NULL) {
+-                D3D12_INTERNAL_BufferTransitionToDefaultUsage(
++            D3D12_INTERNAL_ReleaseComputeStorageBufferSlot(d3d12CommandBuffer, firstSlot + i);
++
++            /* Then transition the new buffer and prepare it for binding */
++            if (!D3D12_INTERNAL_IsComputeStorageBufferBound(d3d12CommandBuffer, buffer)) {
++                D3D12_INTERNAL_BufferTransitionFromDefaultUsage(
+                     d3d12CommandBuffer,
+                     D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
+-                    d3d12CommandBuffer->computeReadOnlyStorageBuffers[firstSlot + i]);
++                    buffer);
+             }
+ 
+-            /* Then transition the new buffer and prepare it for binding */
+-            D3D12_INTERNAL_BufferTransitionFromDefaultUsage(
+-                d3d12CommandBuffer,
+-                D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
+-                buffer);
+-
+             D3D12_INTERNAL_TrackBuffer(
+                 d3d12CommandBuffer,
+                 buffer);
+@@ -6234,25 +6285,11 @@ static void D3D12_EndComputePass(
+     d3d12CommandBuffer->computeReadWriteStorageBufferCount = 0;
+ 
+     for (Uint32 i = 0; i < MAX_STORAGE_TEXTURES_PER_STAGE; i += 1) {
+-        if (d3d12CommandBuffer->computeReadOnlyStorageTextures[i]) {
+-            D3D12_INTERNAL_TextureTransitionToDefaultUsage(
+-                d3d12CommandBuffer,
+-                D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
+-                d3d12CommandBuffer->computeReadOnlyStorageTextures[i]);
+-
+-            d3d12CommandBuffer->computeReadOnlyStorageTextures[i] = NULL;
+-        }
++        D3D12_INTERNAL_ReleaseComputeStorageTextureSlot(d3d12CommandBuffer, i);
+     }
+ 
+     for (Uint32 i = 0; i < MAX_STORAGE_BUFFERS_PER_STAGE; i += 1) {
+-        if (d3d12CommandBuffer->computeReadOnlyStorageBuffers[i]) {
+-            D3D12_INTERNAL_BufferTransitionToDefaultUsage(
+-                d3d12CommandBuffer,
+-                D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
+-                d3d12CommandBuffer->computeReadOnlyStorageBuffers[i]);
+-
+-            d3d12CommandBuffer->computeReadOnlyStorageBuffers[i] = NULL;
+-        }
++        D3D12_INTERNAL_ReleaseComputeStorageBufferSlot(d3d12CommandBuffer, i);
+     }
+ 
+     SDL_zeroa(d3d12CommandBuffer->computeSamplerTextureDescriptorHandles);
