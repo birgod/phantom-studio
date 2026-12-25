@@ -71,6 +71,10 @@ public:
   // The canvas whose node has this id, or null. What a layer showing a canvas
   // (PhCanvasSourceLayerComponent) refers to it by.
   PhLayer *findCanvasById(const std::string &id) const;
+  // Where what is put at a place of the world belongs: the canvas in front
+  // there (the last one drawn), else the first, so that it is seen. Null
+  // without any canvas.
+  PhLayer *canvasFor(const PhVector2f &world) const;
   // The canvas `node` is drawn into: itself or its nearest ancestor carrying a
   // PhCanvasLayerComponent. Null outside any canvas.
   static PhLayer *enclosingCanvas(PhLayer *node);
@@ -128,6 +132,7 @@ public:
 
   // Map a viewport pixel (top-left origin) to scene world coordinates.
   PhVector2f viewportToWorld(float x, float y) const;
+  PhVector2f worldToViewport(const PhVector2f &world) const;
 
   // Render gizmo/tool overlays into the current render pass (world ortho).
   void renderOverlays(PhGpuCommandBuffer &cb, const PhMatrix4f &ortho);

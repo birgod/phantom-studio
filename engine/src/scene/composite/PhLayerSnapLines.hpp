@@ -1,5 +1,6 @@
 #pragma once
 
+#include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
 
 #include <span>
@@ -36,3 +37,9 @@ PH_API void phCollectLayerSnapLines(const PhSceneComposite &scene,
                                     std::span<const PhLayer *const> dragged,
                                     std::vector<float> &outX,
                                     std::vector<float> &outY);
+
+// A place of the world on the nearest of those lines, each axis for itself, as
+// far as one is within that many pixels of the view.
+PH_API PhVector2f phSnapToLayerLines(const PhSceneComposite &scene,
+                                     std::span<const PhLayer *const> dragged,
+                                     const PhVector2f &world, float reachPx);

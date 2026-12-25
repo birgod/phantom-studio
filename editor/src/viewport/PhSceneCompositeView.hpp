@@ -6,12 +6,14 @@
 #include <math/PhVector.hpp>
 #include <scene/composite/components/PhCanvasControllerLayerComponent.hpp>
 #include <scene/composite/components/PhCropEditLayerComponent.hpp>
+#include <scene/composite/components/PhPenLayerComponent.hpp>
 #include <scene/composite/components/PhShapeEditLayerComponent.hpp>
 #include <scene/composite/components/PhTransformGizmoLayerComponent.hpp>
 
 #include <QPointF>
 #include <QSGSimpleTextureNode>
 #include <QSGTextureProvider>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -28,6 +30,7 @@ class PH_EDITOR_API PhSceneCompositeView : public PhSceneView {
   // never from the tool -- a node carries at most one (PhComponentRules).
   // Crop swaps it for the crop tool, on a node whose picture can be cropped.
   // Its own mode rather than part of Edit: a warped picture has both.
+  // Pen is on no node: it draws paths on the canvas, each a new Shape layer.
   Q_PROPERTY(
       ToolMode toolMode READ toolMode WRITE setToolMode NOTIFY toolModeChanged)
   // False when the selected node has nothing to edit, so the UI can disable
@@ -44,7 +47,7 @@ class PH_EDITOR_API PhSceneCompositeView : public PhSceneView {
                  snapEnabledChanged)
 
 public:
-  enum ToolMode { Select, Edit, Crop };
+  enum ToolMode { Select, Edit, Crop, Pen };
   Q_ENUM(ToolMode)
 
   explicit PhSceneCompositeView(QQuickItem *parent = nullptr);
@@ -81,6 +84,12 @@ public:
   Q_INVOKABLE void deleteEditSelection();
   Q_INVOKABLE void selectAllEditPoints();
 
+  // Pen mode: whether a path is being drawn, being done with it as it is, and
+  // taking its last point back.
+  Q_INVOKABLE bool isDrawingPath() const;
+  Q_INVOKABLE void finishPath();
+  Q_INVOKABLE void takeBackPathPoint();
+
 signals:
   void viewChanged();
   void toolModeChanged();
@@ -90,8 +99,10 @@ signals:
 
 protected:
   // A double-click on a croppable picture crops it, and one while cropping is
-  // done, the way a slide editor has it. In Edit mode it is the shape editor's.
+  // done, the way a slide editor has it. In Edit mode it is the shape editor's,
+  // and in Pen mode the path is done.
   void mouseDoubleClickEvent(QMouseEvent *e) override;
+  bool event(QEvent *e) override;
   void onViewportResized(uint32_t w, uint32_t h) override;
   void onHoverLeft() override;
   void onHoverMoved(float x, float y) override;
@@ -150,6 +161,12 @@ private:
   // so a mode or selection change never leaves a stale overlay behind.
   void detachOverlays(const std::string &nodeId);
   void attachOverlay(const std::string &nodeId);
+  // The pen on the scene, and off it, done with what it was drawing.
+  void attachPen();
+  void detachPen();
+  // Has the pen do something and selects the layer it is done with, if any.
+  void
+  runPen(std::function<void(PhPenLayerComponent &, PhSceneComposite &)> run);
   // Reflected name of the editor for `nodeId`'s shape provider, empty when it
   // has none. Runs in a scene task, so it is only called from one.
   static std::string editComponentTypeFor(PhSceneComposite &scene,
@@ -197,5 +214,6 @@ private:
   std::shared_ptr<PhShapeEditLayerComponent> _editComponent;
   // One for the view, moved to whichever node is cropped, as the gizmo is.
   std::shared_ptr<PhCropEditLayerComponent> _cropComponent;
+  std::shared_ptr<PhPenLayerComponent> _penComponent;
   std::shared_ptr<PhCanvasControllerLayerComponent> _canvasController;
 };

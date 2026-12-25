@@ -26,6 +26,27 @@ Rectangle {
                 event.accepted = true
                 return
             }
+            // Drawing a path: Enter and Esc are done with it, and Backspace and
+            // Ctrl+Z take its last point back. Without one Esc puts the pen
+            // away.
+            if (sceneCompositeView.toolMode === PhSceneCompositeView.Pen) {
+                const drawing = sceneCompositeView.isDrawingPath()
+                const enter = event.key === Qt.Key_Return || event.key === Qt.Key_Enter
+                const undo = event.key === Qt.Key_Z
+                             && event.modifiers === Qt.ControlModifier
+                event.accepted = true
+                if (drawing && (enter || event.key === Qt.Key_Escape))
+                    sceneCompositeView.finishPath()
+                else if (drawing && (undo || event.key === Qt.Key_Backspace
+                                     || event.key === Qt.Key_Delete))
+                    sceneCompositeView.takeBackPathPoint()
+                else if (event.key === Qt.Key_Escape)
+                    sceneCompositeView.toolMode = PhSceneCompositeView.Select
+                else
+                    event.accepted = false
+                if (event.accepted)
+                    return
+            }
             // In Edit mode Delete and Ctrl+A are the shape's points'; the rest
             // of the edit keys act on the nodes in either mode.
             if (sceneCompositeView.toolMode === PhSceneCompositeView.Edit) {
@@ -43,7 +64,13 @@ Rectangle {
             if (editKeys.handle(event))
                 return
 
-            // Tab toggles Select <-> Edit (and leaves Crop for Select).
+            if (event.key === Qt.Key_P && event.modifiers === Qt.NoModifier) {
+                sceneCompositeView.toolMode = PhSceneCompositeView.Pen
+                event.accepted = true
+                return
+            }
+
+            // Tab toggles Select <-> Edit (and leaves the others for Select).
             // Entering Edit needs something to edit; when there is nothing it
             // stays in Select rather than switching to an empty overlay.
             // Accepted either way, so Tab never walks the focus chain out of
@@ -157,7 +184,7 @@ Rectangle {
     // Tool mode (top-left). Select transforms the node; Edit edits whatever
     // shape it carries -- the viewport does not name warp or vector shape, the
     // node's own component decides which editor appears. Crop trims the
-    // picture of an image or movie layer.
+    // picture of an image or movie layer. Pen draws new shapes.
     ViewportButtonGroup {
         anchors.top: parent.top
         anchors.left: parent.left
@@ -190,6 +217,14 @@ Rectangle {
             onTapped: sceneCompositeView.toolMode =
                       sceneCompositeView.toolMode === PhSceneCompositeView.Crop
                       ? PhSceneCompositeView.Select : PhSceneCompositeView.Crop
+        }
+        ViewportToolButton {
+            icon: "vector-spline"
+            label: qsTr("Pen (P) — click for corners, drag for curves, the first point closes, Enter is done")
+            checked: sceneCompositeView.toolMode === PhSceneCompositeView.Pen
+            onTapped: sceneCompositeView.toolMode =
+                      sceneCompositeView.toolMode === PhSceneCompositeView.Pen
+                      ? PhSceneCompositeView.Select : PhSceneCompositeView.Pen
         }
     }
 

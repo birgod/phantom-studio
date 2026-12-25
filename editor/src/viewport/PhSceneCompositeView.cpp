@@ -21,6 +21,8 @@
 
 #include <QCoreApplication>
 #include <QImage>
+#include <QKeyEvent>
+#include <QKeySequence>
 #include <QMouseEvent>
 #include <QPointer>
 #include <QQmlEngine>
@@ -50,18 +52,14 @@ constexpr uint32_t kDropPreviewFlags =
     static_cast<uint32_t>(PhNodeFlag::NotSelectable);
 
 // What a node dropped at world point `w` goes under: a canvas at the scene
-// root; other content into the canvas in front under the point (the last one
-// drawn), else the first canvas, so it is rendered.
+// root; other content into the canvas for that place.
 PhLayer *dropParent(PhSceneComposite &scene, const PhLayer &node,
                     const PhVector2f &w) {
   PhLayer *root = scene.rootLayer();
   if (node.getComponent<PhCanvasLayerComponent>())
     return root;
-  const auto canvases = scene.canvases();
-  for (auto c = canvases.rbegin(); c != canvases.rend(); ++c)
-    if ((*c)->containsPoint(w))
-      return *c;
-  return canvases.empty() ? root : canvases.front();
+  PhLayer *canvas = scene.canvasFor(w);
+  return canvas ? canvas : root;
 }
 
 // Put `node` at world point `w` in the frame of `parent` (which it need not be
@@ -90,6 +88,8 @@ void PhSceneCompositeView::setSceneId(std::string sceneId) {
   // Taken out of the scene it is in, before the view leaves it.
   if (baseSceneId() != sceneId)
     endDropPreview();
+  if (_toolMode == Pen)
+    detachPen();
   if (_hasSceneComposite && _canvasController) {
     auto controller = _canvasController;
     runSceneTask([controller](PhScene &scene) {
@@ -122,6 +122,8 @@ void PhSceneCompositeView::setSceneId(std::string sceneId) {
       auto &sceneComposite = static_cast<PhSceneComposite &>(scene);
       sceneComposite.rootLayer()->addComponent(controller);
     });
+    if (_toolMode == Pen)
+      attachPen();
     _pendingViewFit = true;
     refreshViewState(false);
     pushSnapEnabled();
@@ -210,11 +212,86 @@ PhSceneCompositeView::editComponentTypeFor(PhSceneComposite &scene,
   return {};
 }
 
+void PhSceneCompositeView::attachPen() {
+  if (!_penComponent)
+    _penComponent = std::make_shared<PhPenLayerComponent>();
+  runPen([pen = _penComponent](PhPenLayerComponent &, PhSceneComposite &scene) {
+    scene.rootLayer()->addComponent(pen);
+    scene.addPriorityEventHandler(pen.get());
+    scene.setHoverLayer(nullptr);
+  });
+}
+
+void PhSceneCompositeView::detachPen() {
+  runPen([](PhPenLayerComponent &pen, PhSceneComposite &scene) {
+    pen.finish();
+    pen.leave();
+    scene.removePriorityEventHandler(&pen);
+    scene.rootLayer()->removeComponent(&pen);
+  });
+}
+
+void PhSceneCompositeView::runPen(
+    std::function<void(PhPenLayerComponent &, PhSceneComposite &)> run) {
+  if (!_penComponent)
+    return;
+  auto drawn = std::make_shared<std::string>();
+  QPointer<PhSceneCompositeView> view(this);
+  runSceneTask(
+      [pen = _penComponent, run = std::move(run), drawn](PhScene &scene) {
+        if (scene.sceneType() != PhScene::SceneType::SceneComposite)
+          return;
+        run(*pen, static_cast<PhSceneComposite &>(scene));
+        *drawn = pen->takeDrawn();
+      },
+      // After the publish, as for what is dropped (insertAt).
+      [view, drawn, sceneId = baseSceneId()] {
+        if (!view || drawn->empty() || view->baseSceneId() != sceneId)
+          return;
+        if (view->_selection)
+          view->_selection->pick(PhSelectionModel::Kind::Node, sceneId,
+                                 std::span(drawn.get(), 1),
+                                 PhSelectOp::Replace);
+        else
+          view->setSelectedNodeId(*drawn);
+        view->update();
+      });
+}
+
+bool PhSceneCompositeView::isDrawingPath() const {
+  return _toolMode == Pen && _penComponent && _penComponent->isDrawing();
+}
+
+void PhSceneCompositeView::finishPath() {
+  runPen([](PhPenLayerComponent &pen, PhSceneComposite &) { pen.finish(); });
+}
+
+void PhSceneCompositeView::takeBackPathPoint() {
+  runPen([](PhPenLayerComponent &pen, PhSceneComposite &) { pen.takeBack(); });
+}
+
+bool PhSceneCompositeView::event(QEvent *e) {
+  // While a path is drawn, undoing is taking its last point back: the key is
+  // the view's then, and not the window's shortcut.
+  if (e->type() == QEvent::ShortcutOverride && isDrawingPath() &&
+      static_cast<QKeyEvent *>(e)->matches(QKeySequence::Undo)) {
+    e->accept();
+    return true;
+  }
+  return PhSceneView::event(e);
+}
+
 void PhSceneCompositeView::attachOverlay(const std::string &nodeId) {
+  if (_toolMode == Pen)
+    runPen([nodeId](PhPenLayerComponent &pen, PhSceneComposite &) {
+      pen.setContinued(nodeId);
+    });
   if (nodeId.empty() || !_hasSceneComposite) {
     setSelectionEditable(false);
     return;
   }
+  if (_toolMode == Pen)
+    return;
 
   if (_toolMode == Edit) {
     // The editor is chosen by the node, not by the tool: resolve its shape
@@ -345,7 +422,15 @@ void PhSceneCompositeView::setToolMode(ToolMode mode) {
   if (mode == _toolMode)
     return;
   detachOverlays(_selectedObjectId);
+  if (_toolMode == Pen) {
+    detachPen();
+    unsetCursor();
+  }
   _toolMode = mode;
+  if (_toolMode == Pen) {
+    attachPen();
+    setCursor(Qt::CrossCursor);
+  }
   _editComponent.reset();
   attachOverlay(_selectedObjectId);
   emit toolModeChanged();
@@ -487,9 +572,11 @@ void PhSceneCompositeView::onViewportResized(uint32_t w, uint32_t h) {
 
 void PhSceneCompositeView::onHoverLeft() {
   auto controller = _canvasController;
-  postSceneTask([controller](PhScene &scene) {
+  postSceneTask([controller, pen = _penComponent](PhScene &scene) {
     if (controller)
       controller->resetDrag(); // its release may have gone elsewhere
+    if (pen)
+      pen->leave();
     if (scene.sceneType() != PhScene::SceneType::SceneComposite)
       return;
     static_cast<PhSceneComposite &>(scene).setHoverLayer(nullptr);
@@ -497,7 +584,8 @@ void PhSceneCompositeView::onHoverLeft() {
 }
 
 void PhSceneCompositeView::onHoverMoved(float x, float y) {
-  if (!_hasSceneComposite)
+  // Nothing is picked with the pen, which has its own cursor.
+  if (!_hasSceneComposite || _toolMode == Pen)
     return;
 
   // Exactly one overlay is attached per mode, so every branch feeds the same
@@ -587,8 +675,10 @@ void PhSceneCompositeView::onAfterMousePress(const PhMouseButtonEvent &event,
               Qt::QueuedConnection);
         });
   }
-  // Shift/Alt+Left pans the view; don't let it change the selection
-  if (!consumed && event.button == PhMouseButtonEvent::Button::Left &&
+  // Shift/Alt+Left pans the view; don't let it change the selection. Nor does
+  // the pen, whatever became of the press.
+  if (!consumed && _toolMode != Pen &&
+      event.button == PhMouseButtonEvent::Button::Left &&
       !(event.modifiers & (PhModShift | PhModAlt)) && _selection) {
     const std::string sceneId = baseSceneId();
     const bool toggle = (event.modifiers & PhModCtrl) != 0;
@@ -682,8 +772,12 @@ void PhSceneCompositeView::onAfterMouseMove() { refreshViewState(true); }
 
 void PhSceneCompositeView::onAfterMouseRelease(
     const PhMouseButtonEvent &event) {
-  if (event.button == PhMouseButtonEvent::Button::Left)
+  if (event.button == PhMouseButtonEvent::Button::Left) {
     finishClick(QPointF(event.x, event.y));
+    // It may have closed the path.
+    if (_toolMode == Pen)
+      runPen([](PhPenLayerComponent &, PhSceneComposite &) {});
+  }
   refreshViewState(true);
 }
 
@@ -783,6 +877,10 @@ void PhSceneCompositeView::mouseDoubleClickEvent(QMouseEvent *e) {
     return;
   }
   e->accept();
+  if (_toolMode == Pen) {
+    finishPath(); // the first of the two clicks made its last point
+    return;
+  }
   if (_toolMode == Crop) {
     setToolMode(Select);
     return;

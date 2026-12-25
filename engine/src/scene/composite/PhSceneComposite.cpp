@@ -165,6 +165,14 @@ PhLayer *PhSceneComposite::findCanvasById(const std::string &id) const {
   return nullptr;
 }
 
+PhLayer *PhSceneComposite::canvasFor(const PhVector2f &world) const {
+  const auto all = canvases();
+  for (auto canvas = all.rbegin(); canvas != all.rend(); ++canvas)
+    if ((*canvas)->containsPoint(world))
+      return *canvas;
+  return all.empty() ? nullptr : all.front();
+}
+
 PhLayer *PhSceneComposite::enclosingCanvas(PhLayer *node) {
   for (; node; node = node->parent())
     if (node->getComponent<PhCanvasLayerComponent>())
@@ -800,6 +808,13 @@ PhVector2f PhSceneComposite::viewportToWorld(float x, float y) const {
   const float wx = (x - vpCx - _impl->viewOffsetX) / z;
   const float wy = (-(y - vpCy) + _impl->viewOffsetY) / z;
   return {wx, wy};
+}
+
+PhVector2f PhSceneComposite::worldToViewport(const PhVector2f &world) const {
+  const float middleX = static_cast<float>(_impl->viewportWidth) * 0.5f;
+  const float middleY = static_cast<float>(_impl->viewportHeight) * 0.5f;
+  return {world.x() * _impl->viewZoom + middleX + _impl->viewOffsetX,
+          -world.y() * _impl->viewZoom + middleY + _impl->viewOffsetY};
 }
 
 void PhSceneComposite::renderOverlays(PhGpuCommandBuffer &cb,

@@ -66,12 +66,7 @@ PhShapeEditLayerComponent::localToViewport(const PhVector2f &local) const {
   auto *scene = node ? static_cast<PhSceneComposite *>(node->scene()) : nullptr;
   if (!scene)
     return {};
-  const PhVector2f world = transformPoint2d(node->renderMatrix(), local);
-  const float centerX = scene->viewportWidth() * 0.5f;
-  const float centerY = scene->viewportHeight() * 0.5f;
-  const float zoom = scene->viewZoom();
-  return {world.x() * zoom + centerX + scene->viewOffsetX(),
-          -world.y() * zoom + centerY + scene->viewOffsetY()};
+  return scene->worldToViewport(transformPoint2d(node->renderMatrix(), local));
 }
 
 PhVector2f PhShapeEditLayerComponent::viewportToLocal(float viewportX,
@@ -126,25 +121,9 @@ PhVector2f PhShapeEditLayerComponent::snapLocalToLines(const PhVector2f &local,
   if (disableSnap || !scene)
     return local;
 
-  std::vector<float> xs;
-  std::vector<float> ys;
   const PhLayer *dragged[] = {node};
-  phCollectLayerSnapLines(*scene, dragged, xs, ys);
-  if (xs.empty() && ys.empty())
-    return local;
-
-  const float zoom = std::max(scene->viewZoom(), 1e-4f);
-  const float threshold = kSnapThresholdPx / zoom;
-  auto nearest = [threshold](const std::vector<float> &lines, float value) {
-    float best = value;
-    float bestGap = threshold;
-    for (float line : lines)
-      if (const float gap = std::abs(line - value); gap < bestGap) {
-        bestGap = gap;
-        best = line;
-      }
-    return best;
-  };
   const PhVector2f world = localToWorld(local);
-  return worldToLocal({nearest(xs, world.x()), nearest(ys, world.y())});
+  const PhVector2f snapped =
+      phSnapToLayerLines(*scene, dragged, world, kSnapThresholdPx);
+  return snapped == world ? local : worldToLocal(snapped);
 }

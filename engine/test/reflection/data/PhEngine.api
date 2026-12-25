@@ -7283,6 +7283,8 @@ type SceneComposite.ParticleLayerComponent : LayerComponent
   property tint: Color
 type SceneComposite.PathEditLayerComponent : LayerComponent
   constructor()
+type SceneComposite.PenLayerComponent : LayerComponent
+  constructor()
 type SceneComposite.PlateSourceLayerComponent : LayerComponent
   constructor()
   method cameraLayerOptions() -> string [reads]

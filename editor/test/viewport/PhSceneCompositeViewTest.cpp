@@ -2,11 +2,15 @@
 
 #include "PhEditor.hpp"
 #include "PhEngine.hpp"
+#include "common/PhEditorState.hpp"
+#include "common/PhIconProvider.hpp"
 #include "common/PhSelectionModel.hpp"
+#include "theme/PhTheme.hpp"
 #include <scene/PhSceneRuntime.hpp>
 #include <scene/composite/PhLayer.hpp>
 #include <scene/composite/PhSceneComposite.hpp>
 #include <scene/composite/components/PhCropEditLayerComponent.hpp>
+#include <scene/composite/components/PhPenLayerComponent.hpp>
 #include <scene/composite/components/PhShapeLayerComponent.hpp>
 #include <scene/composite/components/PhSpriteLayerComponent.hpp>
 #include <scene/composite/components/PhWarpLayerComponent.hpp>
@@ -15,7 +19,11 @@
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QGuiApplication>
+#include <QKeyEvent>
 #include <QMouseEvent>
+#include <QQmlComponent>
+#include <QQmlContext>
+#include <QQmlEngine>
 #include <chrono>
 #include <thread>
 
@@ -160,6 +168,203 @@ TEST(PhSceneCompositeViewEditTest, ADoubleClickReachesTheShapeEditor) {
   selection.clear();
   runtime->flush();
   view.clearScene();
+}
+
+// A path drawn with the pen: its layer is selected once it is done, by whatever
+// finishes it, and undoing is the pen's while there is one.
+class PhSceneCompositeViewPenTest : public ::testing::TestWithParam<bool> {};
+
+TEST_P(PhSceneCompositeViewPenTest, WhatIsDrawnIsSelected) {
+  auto scene = std::make_shared<PhSceneComposite>();
+  auto *root = scene->rootLayer();
+  scene->setSnapEnabled(false);
+  auto runtime = std::make_shared<PhSceneRuntime>(scene);
+  runtime->setThreaded(GetParam());
+  PhSelectionModel selection;
+  PhSceneCompositeView view;
+  view.setSize({400.0, 300.0});
+  view.setRuntime(runtime);
+  view.setSceneId(scene->id());
+  view.setSnapEnabled(false);
+  view.setSelectionModel(&selection);
+  runtime->runTaskSync([&](PhScene &) {
+    scene->setViewportSize(400, 300);
+    scene->setViewZoom(1.0f);
+    scene->setViewOffset(0.0f, 0.0f);
+  });
+  const auto send = [&](QEvent::Type type, const QPointF &at) {
+    const bool up = type == QEvent::MouseButtonRelease;
+    QMouseEvent event(type, at, at, Qt::LeftButton,
+                      up ? Qt::NoButton : Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(&view, &event);
+    runtime->runTaskSync([](PhScene &) {});
+  };
+  const auto click = [&](const QPointF &at) {
+    send(QEvent::MouseButtonPress, at);
+    send(QEvent::MouseButtonRelease, at);
+  };
+  const auto undoIsTaken = [&] {
+    QKeyEvent key(QEvent::ShortcutOverride, Qt::Key_Z, Qt::ControlModifier);
+    key.ignore();
+    QCoreApplication::sendEvent(&view, &key);
+    return key.isAccepted();
+  };
+  const auto layers = [&] {
+    size_t count = 0;
+    runtime->runTaskSync([&](PhScene &) { count = root->childCount(); });
+    return count;
+  };
+
+  click({100.0, 100.0});
+  EXPECT_EQ(layers(), 0u) << "the pen is not the tool yet";
+  view.setToolMode(PhSceneCompositeView::Pen);
+  EXPECT_FALSE(view.isDrawingPath());
+  EXPECT_FALSE(undoIsTaken());
+
+  // Closed by a click.
+  click({100.0, 100.0});
+  EXPECT_TRUE(view.isDrawingPath());
+  EXPECT_TRUE(undoIsTaken());
+  click({200.0, 100.0});
+  click({200.0, 200.0});
+  click({100.0, 100.0});
+  EXPECT_FALSE(view.isDrawingPath());
+  EXPECT_FALSE(undoIsTaken());
+  EXPECT_TRUE(waitUntil([&] { return !selection.activeId().empty(); }));
+  const std::string first = selection.activeId();
+  EXPECT_EQ(view.toolMode(), PhSceneCompositeView::Pen);
+  EXPECT_EQ(layers(), 1u);
+
+  // Done by a double click, whose second press makes no point.
+  click({250.0, 100.0});
+  click({300.0, 100.0});
+  click({300.0, 50.0});
+  view.takeBackPathPoint();
+  click({350.0, 150.0});
+  send(QEvent::MouseButtonDblClick, {350.0, 150.0});
+  send(QEvent::MouseButtonRelease, {350.0, 150.0});
+  EXPECT_FALSE(view.isDrawingPath());
+  EXPECT_TRUE(waitUntil([&] { return selection.activeId() != first; }));
+  const std::string second = selection.activeId();
+  runtime->runTaskSync([&](PhScene &) {
+    auto *layer = dynamic_cast<PhLayer *>(scene->findObjectById(second));
+    ASSERT_NE(layer, nullptr);
+    EXPECT_EQ(layer->getComponent<PhShapeLayerComponent>()
+                  ->vectorShape()
+                  .pointCount(),
+              3u);
+  });
+
+  // Another tool does not lose the path.
+  click({50.0, 250.0});
+  click({150.0, 250.0});
+  view.setToolMode(PhSceneCompositeView::Select);
+  EXPECT_FALSE(view.isDrawingPath());
+  EXPECT_TRUE(waitUntil([&] {
+    return selection.activeId() != first && selection.activeId() != second;
+  }));
+  EXPECT_EQ(layers(), 3u);
+  bool attached = true;
+  runtime->runTaskSync([&](PhScene &) {
+    attached = root->getComponent<PhPenLayerComponent>() != nullptr;
+  });
+  EXPECT_FALSE(attached);
+  click({20.0, 20.0});
+  EXPECT_EQ(layers(), 3u);
+
+  selection.clear();
+  runtime->setThreaded(false);
+  runtime->flush();
+  view.clearScene();
+}
+
+INSTANTIATE_TEST_SUITE_P(RuntimeModes, PhSceneCompositeViewPenTest,
+                         ::testing::Bool());
+
+// The keys of the pen, in the panel as the window has it.
+TEST(PhSceneCompositeViewPenKeysTest, ThePanelDrawsByKeys) {
+  auto scene = std::make_shared<PhSceneComposite>();
+  auto *root = scene->rootLayer();
+  auto runtime = std::make_shared<PhSceneRuntime>(scene);
+  PhSelectionModel selection;
+
+  PhTheme theme;
+  ASSERT_TRUE(theme.load("dark"));
+  PhEditorState state;
+  QQmlEngine engine;
+  PhIconProvider::install(&engine);
+  QStringList warnings;
+  QObject::connect(&engine, &QQmlEngine::warnings,
+                   [&](const QList<QQmlError> &errors) {
+                     for (const auto &error : errors)
+                       warnings << error.toString();
+                   });
+  engine.rootContext()->setContextProperty("editor", &PhEditor::instance());
+  engine.rootContext()->setContextProperty("theme", &theme);
+  engine.rootContext()->setContextProperty("editorState", &state);
+  engine.rootContext()->setContextProperty("documentSceneId",
+                                           QString::fromStdString(scene->id()));
+  QQmlComponent component(&engine,
+                          QUrl("qrc:/src/viewport/ViewportPanelComposite.qml"));
+  std::unique_ptr<QObject> panel(component.create());
+  ASSERT_NE(panel, nullptr) << component.errorString().toStdString();
+  EXPECT_TRUE(warnings.isEmpty()) << warnings.join("\n").toStdString();
+  auto *view = panel->findChild<PhSceneCompositeView *>("sceneView");
+  ASSERT_NE(view, nullptr);
+  view->setRuntime(runtime);
+  view->setSceneId(scene->id());
+  view->setSnapEnabled(false);
+  view->setSelectionModel(&selection);
+
+  const auto key = [&](Qt::Key which, Qt::KeyboardModifiers modifiers = {}) {
+    QKeyEvent event(QEvent::KeyPress, which, modifiers);
+    event.ignore();
+    QCoreApplication::sendEvent(view, &event);
+    runtime->flush();
+    return event.isAccepted();
+  };
+  const auto click = [&](const QPointF &at) {
+    for (const auto type :
+         {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+      QMouseEvent event(type, at, at, Qt::LeftButton,
+                        type == QEvent::MouseButtonPress ? Qt::LeftButton
+                                                         : Qt::NoButton,
+                        Qt::NoModifier);
+      QCoreApplication::sendEvent(view, &event);
+      runtime->flush();
+    }
+  };
+  EXPECT_FALSE(key(Qt::Key_Escape)) << "nobody's without the pen";
+  EXPECT_TRUE(key(Qt::Key_P));
+  EXPECT_EQ(view->toolMode(), PhSceneCompositeView::Pen);
+  click({10.0, 10.0});
+  click({60.0, 10.0});
+  click({60.0, 60.0});
+  click({90.0, 60.0});
+  EXPECT_TRUE(key(Qt::Key_Z, Qt::ControlModifier));
+  EXPECT_TRUE(key(Qt::Key_Backspace));
+  EXPECT_TRUE(key(Qt::Key_Return));
+  EXPECT_FALSE(view->isDrawingPath());
+  ASSERT_EQ(root->childCount(), 1u);
+  EXPECT_EQ(root->getChild(0)
+                ->getComponent<PhShapeLayerComponent>()
+                ->vectorShape()
+                .pointCount(),
+            2u);
+  EXPECT_FALSE(key(Qt::Key_Return));
+
+  click({200.0, 10.0});
+  click({260.0, 10.0});
+  EXPECT_TRUE(key(Qt::Key_Escape));
+  EXPECT_EQ(root->childCount(), 2u);
+  EXPECT_EQ(view->toolMode(), PhSceneCompositeView::Pen);
+  EXPECT_TRUE(key(Qt::Key_Escape));
+  EXPECT_EQ(view->toolMode(), PhSceneCompositeView::Select);
+  EXPECT_TRUE(warnings.isEmpty()) << warnings.join("\n").toStdString();
+
+  selection.clear();
+  runtime->flush();
+  view->clearScene();
 }
 
 class PhSceneCompositeViewCropTest : public ::testing::TestWithParam<bool> {};

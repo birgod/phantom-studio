@@ -7,6 +7,7 @@
 #include "scene/composite/components/PhRendererLayerComponent.hpp"
 
 #include <algorithm>
+#include <cmath>
 
 namespace {
 
@@ -63,4 +64,24 @@ void phCollectLayerSnapLines(const PhSceneComposite &scene,
         addLines(*layer->layer(), false, outX, outY);
     }
   }
+}
+
+PhVector2f phSnapToLayerLines(const PhSceneComposite &scene,
+                              std::span<const PhLayer *const> dragged,
+                              const PhVector2f &world, float reachPx) {
+  std::vector<float> xs;
+  std::vector<float> ys;
+  phCollectLayerSnapLines(scene, dragged, xs, ys);
+  const float reach = reachPx / std::max(scene.viewZoom(), 1e-4f);
+  const auto nearest = [reach](const std::vector<float> &lines, float value) {
+    float best = value;
+    float bestGap = reach;
+    for (float line : lines)
+      if (const float gap = std::abs(line - value); gap < bestGap) {
+        bestGap = gap;
+        best = line;
+      }
+    return best;
+  };
+  return {nearest(xs, world.x()), nearest(ys, world.y())};
 }
