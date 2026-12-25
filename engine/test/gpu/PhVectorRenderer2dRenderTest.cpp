@@ -651,9 +651,14 @@ TEST_F(PhVectorRenderer2dRender, LayersTakeTurnsOnFewTextures) {
     // Broken off now and then to let go of what it has shown.
     EXPECT_LT(_renderer.lastCost().passes, 40u);
   }
-  // What is drawn on, with 4 samples of 8 bytes, and up to 4 pictures' worth of
-  // layers; of each the smaller sizes, too. All 20 at once would be twice that.
-  EXPECT_LT(most, uint64_t{kLarge} * kLarge * (32 + 4 * 4) * 4 / 3);
+  // What is drawn on, with 4 samples of 8 bytes, or of 12 where the stencil has
+  // a depth of 32 bits with it (Apple's GPUs), and up to 4 pictures' worth of
+  // layers; of each the smaller sizes, too. All 20 at once would be more.
+  const bool isSmall = _device->supportsTextureFormat(
+      PhGpuTextureFormat::D24S8, PhGpuTextureType::Texture2D,
+      PhGpuTextureUsage::DepthStencilTarget);
+  EXPECT_LT(most,
+            uint64_t{kLarge} * kLarge * ((isSmall ? 32 : 48) + 4 * 4) * 4 / 3);
 }
 
 // Breaking a pass off must not be seen: the first and the last are there, in
