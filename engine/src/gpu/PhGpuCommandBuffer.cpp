@@ -256,10 +256,33 @@ void PhGpuCommandBuffer::endRenderPass() {
 
 bool PhGpuCommandBuffer::beginComputePass(std::span<PhGpuBuffer *const> written,
                                           bool inPlace) {
+  return beginComputePass({}, written, inPlace);
+}
+
+bool PhGpuCommandBuffer::beginComputePass(
+    std::span<const PhGpuStorageTextureTarget> textures,
+    std::span<PhGpuBuffer *const> buffers, bool inPlace) {
   if (!_impl->commandBuffer || _impl->renderPass || _impl->computePass)
     return false;
+  // SDL asserts some of this in a debug device only, and never that a 3D
+  // texture has no layers.
+  std::vector<SDL_GPUStorageTextureReadWriteBinding> targets;
+  for (const PhGpuStorageTextureTarget &target : textures) {
+    const PhGpuTexture *texture = target.texture;
+    if (!texture || !texture->isValid() ||
+        !hasFlag(texture->usage(), PhGpuTextureUsage::ComputeStorageWrite) ||
+        (texture->type() != PhGpuTextureType::Texture2D &&
+         texture->type() != PhGpuTextureType::Texture3D) ||
+        target.mipLevel >= texture->mipLevels())
+      return false;
+    SDL_GPUStorageTextureReadWriteBinding binding{};
+    binding.texture = static_cast<SDL_GPUTexture *>(texture->nativeTexture());
+    binding.mip_level = target.mipLevel;
+    binding.cycle = !inPlace;
+    targets.push_back(binding);
+  }
   std::vector<SDL_GPUStorageBufferReadWriteBinding> bindings;
-  for (PhGpuBuffer *buffer : written) {
+  for (PhGpuBuffer *buffer : buffers) {
     if (!buffer || !buffer->nativeBuffer())
       return false;
     SDL_GPUStorageBufferReadWriteBinding binding{};
@@ -267,9 +290,10 @@ bool PhGpuCommandBuffer::beginComputePass(std::span<PhGpuBuffer *const> written,
     binding.cycle = !inPlace;
     bindings.push_back(binding);
   }
-  _impl->computePass =
-      SDL_BeginGPUComputePass(_impl->commandBuffer, nullptr, 0, bindings.data(),
-                              static_cast<uint32_t>(bindings.size()));
+  _impl->computePass = SDL_BeginGPUComputePass(
+      _impl->commandBuffer, targets.data(),
+      static_cast<uint32_t>(targets.size()), bindings.data(),
+      static_cast<uint32_t>(bindings.size()));
   return _impl->computePass != nullptr;
 }
 

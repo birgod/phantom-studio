@@ -217,6 +217,17 @@ struct PhGpuTexture::Impl {
   SDL_GPUTexture *texture = nullptr;
   PhGpuTextureDesc desc;
   PhGpuMemoryShare memory{PhGpuMemoryShare::Of::Textures};
+  // Slices of a level 0 that is copied whole; layers are not that.
+  uint32_t depth() const {
+    return desc.type == PhGpuTextureType::Texture3D ? desc.depthOrLayers : 1;
+  }
+  // What level 0 takes in a transfer buffer, or 0 if that is more than one
+  // holds.
+  uint32_t downloadBytes() const {
+    const uint64_t bytes = uint64_t{desc.width} * desc.height * depth() *
+                           phTexelBytes(desc.format);
+    return bytes <= UINT32_MAX ? static_cast<uint32_t>(bytes) : 0;
+  }
   // When true the texture is owned elsewhere (e.g. a swapchain image) and must
   // not be released by destroy().
   bool borrowed = false;
@@ -653,8 +664,9 @@ bool PhGpuTexture::download(PhGpuCommandBuffer &commandBuffer,
   auto *sdlCmdBuffer =
       static_cast<SDL_GPUCommandBuffer *>(commandBuffer.nativeCommandBuffer());
 
-  const uint32_t size =
-      _impl->desc.width * _impl->desc.height * phTexelBytes(_impl->desc.format);
+  const uint32_t size = _impl->downloadBytes();
+  if (size == 0)
+    return false;
 
   // Pipelined path: first drain the previous frame's readback when it is ready,
   // then reuse the transfer buffer for this frame's copy below. Never wait for
@@ -712,7 +724,7 @@ bool PhGpuTexture::download(PhGpuCommandBuffer &commandBuffer,
   textureRegion.z = 0;
   textureRegion.w = _impl->desc.width;
   textureRegion.h = _impl->desc.height;
-  textureRegion.d = 1;
+  textureRegion.d = _impl->depth();
   textureRegion.mip_level = 0;
   textureRegion.layer = 0;
 
@@ -791,8 +803,9 @@ PhGpuTexture::downloadBorrowed(PhGpuCommandBuffer &commandBuffer) {
     return borrowed;
   auto *sdlCmdBuffer =
       static_cast<SDL_GPUCommandBuffer *>(commandBuffer.nativeCommandBuffer());
-  const uint32_t size =
-      _impl->desc.width * _impl->desc.height * phTexelBytes(_impl->desc.format);
+  const uint32_t size = _impl->downloadBytes();
+  if (size == 0)
+    return borrowed;
 
   // Take the oldest finished read-back. Do not wait for it: up to three copies
   // can remain in flight, and a slow GPU should shed intermediate frames
@@ -859,7 +872,7 @@ PhGpuTexture::downloadBorrowed(PhGpuCommandBuffer &commandBuffer) {
   textureRegion.texture = _impl->texture;
   textureRegion.w = _impl->desc.width;
   textureRegion.h = _impl->desc.height;
-  textureRegion.d = 1;
+  textureRegion.d = _impl->depth();
 
   SDL_GPUCopyPass *copyPass = SDL_BeginGPUCopyPass(sdlCmdBuffer);
   if (!copyPass) {
@@ -924,6 +937,7 @@ bool PhGpuTexture::copyFrom(PhGpuCommandBuffer &commandBuffer,
 
   if (!source.isValid() || source.width() != _impl->desc.width ||
       source.height() != _impl->desc.height ||
+      source._impl->depth() != _impl->depth() ||
       source.format() != _impl->desc.format)
     return submitWithoutCopy();
 
@@ -938,7 +952,7 @@ bool PhGpuTexture::copyFrom(PhGpuCommandBuffer &commandBuffer,
   // Never cycled: an external texture cannot be, and for one of ours the
   // fence is what says the write is done, not a fresh backing.
   SDL_CopyGPUTextureToTexture(copyPass, &from, &to, _impl->desc.width,
-                              _impl->desc.height, 1, false);
+                              _impl->desc.height, _impl->depth(), false);
   SDL_EndGPUCopyPass(copyPass);
 
   return submitWrite(commandBuffer);

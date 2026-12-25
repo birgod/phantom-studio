@@ -261,7 +261,8 @@ public:
   bool uploadFromImage(PhGpuCommandBuffer &commandBuffer, const PhImage &image,
                        bool cycle = false, int plane = 0);
 
-  // Download texture data to CPU memory. Submits the command buffer internally.
+  // Download texture data to CPU memory: level 0, of a 3D texture slice after
+  // slice. Submits the command buffer internally.
   // pipelined=false waits for completion, so `destination` holds this frame's
   // pixels on return (one-shot renders: thumbnails, previews). pipelined=true
   // instead fetches the previous call's result into `destination` and issues

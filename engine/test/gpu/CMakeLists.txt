@@ -427,6 +427,26 @@ set_target_properties(PhGpuTextureUploadTest PROPERTIES
 # Holds its own GPU device: one render test at a time (see the top).
 ph_gtest_discover_tests(PhGpuTextureUploadTest PROPERTIES ${PH_GPU_TEST})
 
+# Shaders of the tests alone, beside the engine's and not among them.
+ph_compile_shaders(PhGpuTestShaders
+    SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/shader
+    OUTPUT_DIR ${PH_BIN_DIR}/test_shader
+)
+
+add_executable(PhGpuStorageTextureTest ${CMAKE_CURRENT_SOURCE_DIR}/PhGpuStorageTextureTest.cpp)
+add_dependencies(PhGpuStorageTextureTest PhGpuTestShaders)
+
+target_link_libraries(PhGpuStorageTextureTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhGpuStorageTextureTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+# Holds its own GPU device: one render test at a time (see the top).
+ph_gtest_discover_tests(PhGpuStorageTextureTest PROPERTIES ${PH_GPU_TEST})
+
 add_executable(PhGpuFenceTest ${CMAKE_CURRENT_SOURCE_DIR}/PhGpuFenceTest.cpp)
 
 target_link_libraries(PhGpuFenceTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)

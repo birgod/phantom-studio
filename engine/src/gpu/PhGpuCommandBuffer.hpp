@@ -67,6 +67,13 @@ struct PhGpuDepthStencilTargetInfo {
   bool storeStencil = false;
 };
 
+// One level of a texture a compute pass writes: all of it, however deep. It is
+// 2D or 3D, with the usage ComputeStorageWrite.
+struct PhGpuStorageTextureTarget {
+  PhGpuTexture *texture = nullptr;
+  uint32_t mipLevel = 0;
+};
+
 class PH_API PhGpuCommandBuffer {
   friend class PhGpuDevice;
 
@@ -143,6 +150,15 @@ public:
   // pass may run at once; what goes on from another's result is in a pass of
   // its own.
   bool beginComputePass(std::span<PhGpuBuffer *const> written,
+                        bool inPlace = false);
+  // The same with textures, which come before the buffers: u0.. are
+  // `textures`, and `buffers` go on from there. A shader writes them and does
+  // not read them. What it goes on from is another texture, sampled, so what is
+  // worked on in steps is two that take turns. ⚠️ Those are written `inPlace`:
+  // cycled, each step of one command buffer would take memory of its own. What
+  // a cycled one held is gone, also where nothing is written.
+  bool beginComputePass(std::span<const PhGpuStorageTextureTarget> textures,
+                        std::span<PhGpuBuffer *const> buffers,
                         bool inPlace = false);
   void bindComputePipeline(PhGpuComputePipeline &pipeline);
   // A texture its dispatches sample (t[slot], s[slot] in space0).
