@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string>
 
 // Has the PhTextLayerComponent it is beside run along the outline of a Shape on
 // another layer, as it is made there by its modifiers, whether that is seen or
@@ -60,8 +61,9 @@ public:
 
   // Whether there is a path to run along.
   bool leads() const { return _along.length() > 0.0f; }
-  // Whether the path is in the layer of the text, and so goes where that does.
-  bool isCarried() const { return _carried; }
+  // The id of the layer the path is on, where that is not in the layer of the
+  // text and so does not go where that does.
+  const std::string &carrierId() const { return _carrierId; }
   // Puts the letters of the text on it. `corner`: where their (0, 0) is from
   // the pivot of the layer.
   void lead(std::span<PhTextAnimatorLayerComponent::Letter> letters,
@@ -81,6 +83,6 @@ private:
   uint64_t _outline = 0; // PhShapeLayerComponent::bringUpToDate
   std::optional<PhVectorTransform> _places;
   PhVector2f _pivot{0.0f, 0.0f};
-  bool _carried = false;
+  std::string _carrierId;
   PhStatus _status;
 };

@@ -91,14 +91,21 @@ struct PhTransformGizmoLayerComponent::Impl {
     PhVector2f canvasPosition;
     PhVector2f size;
     PhVector2f axis{1.0f, 0.0f}; // its local x, in canvas space
+    bool isCarrier = false;      // not selected, but one that is goes by it
   };
 
   PhLayer *resolve(const PhLayer &leader, const std::string &id) const;
+  // The layer that has to move for this one to be seen to
+  // (PhLayerFrame::carrierId), if it is another.
+  PhLayer *carrierOf(const PhLayer &layer) const;
+  // Whether that is there but cannot be moved.
+  bool isHeld(const PhLayer &layer) const;
   // Whether the canvas-space point is on the body of the leader or of anyone
   // selected with it -- whatever is drawn in front of it there.
   bool selectionContains(const PhLayer &leader, const PhVector2f &point) const;
   // `withLeader`: the gizmo's own node is one of them too (a group drag,
-  // where everyone moves by the same rule about the selection's box).
+  // where everyone moves by the same rule about the selection's box). What a
+  // selected one is carried by is always one.
   void gatherFollowers(PhLayer &leader, bool withLeader = false);
   // Move and turn the followers the way the leader has gone since the press:
   // by `canvasDelta`, then by `degrees` about `pivot` (canvas space).
@@ -280,12 +287,6 @@ Sides sidesOf(const PhLayer &layer) {
           frame.min().y() * scale.y(), frame.max().y() * scale.y()};
 }
 
-// A layer that is seen elsewhere, which moving it does not change.
-bool isElsewhere(const PhLayer &layer) {
-  const auto frame = layer.shownFrame();
-  return frame && !frame->isCarried;
-}
-
 // A locked layer, one whose transform is locked, or one that a layout places is
 // not moved here.
 bool holdsStill(const PhLayer &layer) {
@@ -299,6 +300,18 @@ PhTransformGizmoLayerComponent::Impl::resolve(const PhLayer &leader,
                                               const std::string &id) const {
   auto *scene = leader.scene();
   return scene ? dynamic_cast<PhLayer *>(scene->findObjectById(id)) : nullptr;
+}
+
+PhLayer *
+PhTransformGizmoLayerComponent::Impl::carrierOf(const PhLayer &layer) const {
+  const auto frame = layer.shownFrame();
+  return frame && !frame->carrierId.empty() ? resolve(layer, frame->carrierId)
+                                            : nullptr;
+}
+
+bool PhTransformGizmoLayerComponent::Impl::isHeld(const PhLayer &layer) const {
+  const PhLayer *carrier = carrierOf(layer);
+  return carrier && holdsStill(*carrier);
 }
 
 bool PhTransformGizmoLayerComponent::Impl::selectionContains(
@@ -326,6 +339,20 @@ void PhTransformGizmoLayerComponent::Impl::gatherFollowers(PhLayer &leader,
   for (const auto &id : selection)
     if (auto *node = resolve(leader, id); node && node != &leader)
       nodes.push_back(node);
+  std::vector<PhLayer *> carriers;
+  for (size_t i = 0, count = nodes.size(); i <= count; ++i)
+    if (auto *carrier = carrierOf(i < count ? *nodes[i] : leader);
+        carrier && carrier != &leader &&
+        std::ranges::find(carriers, carrier) == carriers.end())
+      carriers.push_back(carrier);
+  const auto isOneOf = [](const std::vector<PhLayer *> &all,
+                          const PhLayer *node) {
+    return std::ranges::find(all, node) != all.end();
+  };
+  const std::vector<PhLayer *> selected = nodes;
+  for (PhLayer *carrier : carriers)
+    if (!isOneOf(nodes, carrier))
+      nodes.push_back(carrier);
   const auto follow = [&](PhLayer &node) {
     const PhMatrix4f parent = parentWorldOf(node);
     const float radians = node.rotation() * std::numbers::pi_v<float> / 180.0f;
@@ -336,10 +363,9 @@ void PhTransformGizmoLayerComponent::Impl::gatherFollowers(PhLayer &leader,
     followers.push_back(
         {node.id(), node.position(), node.rotation(),
          transformPoint2d(parent, node.position()), node.size(),
-         length > 1e-6f ? PhVector2f(axis / length) : PhVector2f(1.0f, 0.0f)});
+         length > 1e-6f ? PhVector2f(axis / length) : PhVector2f(1.0f, 0.0f),
+         &node != &leader && !isOneOf(selected, &node)});
   };
-  if (withLeader)
-    follow(leader);
 
   auto isAncestor = [](const PhLayer *ancestor, const PhLayer *node) {
     for (auto *p = node->parent(); p; p = p->parent())
@@ -347,10 +373,17 @@ void PhTransformGizmoLayerComponent::Impl::gatherFollowers(PhLayer &leader,
         return true;
     return false;
   };
+  // One that carries the gizmo's own and is above it takes it along.
+  const bool isTaken = std::ranges::any_of(carriers, [&](PhLayer *carrier) {
+    return isAncestor(carrier, &leader) && !holdsStill(*carrier);
+  });
+  if (withLeader && !isTaken)
+    follow(leader);
   for (auto *node : nodes) {
     // A node under another that moves is carried by it; one above the gizmo's
     // own would carry that one along a second time.
-    if (isAncestor(&leader, node) || isAncestor(node, &leader) ||
+    if (isAncestor(&leader, node) ||
+        (isAncestor(node, &leader) && !isOneOf(carriers, node)) ||
         holdsStill(*node) ||
         std::ranges::any_of(nodes, [&](const PhLayer *other) {
           return isAncestor(other, node);
@@ -419,8 +452,10 @@ std::optional<PhRectf> PhTransformGizmoLayerComponent::Impl::selectionBounds(
 PhRectf PhTransformGizmoLayerComponent::Impl::movingBounds(
     const PhLayer &leader) const {
   PhRectf bounds = leader.worldFrame();
-  for (const auto *node : moving(leader))
-    bounds = bounds.merged(node->worldFrame());
+  for (const auto &follower : followers)
+    if (const auto *node = resolve(leader, follower.id);
+        node && !follower.isCarrier)
+      bounds = bounds.merged(node->worldFrame());
   return bounds;
 }
 
@@ -555,7 +590,7 @@ PhTransformGizmoLayerComponent::computeHandlesLocal() const {
   if (zoom <= 0.0f)
     zoom = 1.0f;
   h.rot = toLocal(mx, b + kRotHandleOffset / zoom);
-  h.turns = !isElsewhere(*node);
+  h.turns = !_impl->isHeld(*node);
 
   h.valid = true;
   return h;
@@ -621,7 +656,7 @@ PhTransformGizmoLayerComponent::hitTestGizmo(const PhVector2f &vpMouse) const {
   // on it moves it rather than picking up whatever is drawn over it there (a
   // click without a drag still picks that, see PhSceneCompositeView).
   // One that would not be seen to move has none.
-  if (!_impl->selectionBounds(*node) && isElsewhere(*node))
+  if (!_impl->selectionBounds(*node) && _impl->isHeld(*node))
     return PhTransformGizmoLayerHandle::None;
   if (_impl->selectionContains(*node,
                                viewportToCanvas(vpMouse.x(), vpMouse.y())))
@@ -666,7 +701,15 @@ bool PhTransformGizmoLayerComponent::onMouseButton(
     // Several selected: everyone, this node too, moves by one rule about the
     // box around the selection.
     _impl->group = false;
-    if (const auto box = _impl->selectionBounds(*node)) {
+    // So does one with what carries it, but for its size, about its own frame.
+    auto box = _impl->selectionBounds(*node);
+    if (!box && _impl->carrierOf(*node) &&
+        (hit == PhTransformGizmoLayerHandle::Body ||
+         hit == PhTransformGizmoLayerHandle::RotateHandle))
+      box = PhRectf(
+          transformPoint2d(node->worldMatrix(), node->frameRect().center()),
+          {0.0f, 0.0f});
+    if (box) {
       _impl->group = true;
       _impl->gatherFollowers(*node, true);
       const PhVector2f mouse = viewportToCanvas(e.x, e.y);
@@ -815,7 +858,7 @@ bool PhTransformGizmoLayerComponent::onMouseButton(
                                                                : "Move";
     if (_impl->group) {
       // Every one of them, this node too, is a follower.
-      PhCommandGroupScope group(cs, _impl->followers.size(), step);
+      PhCommandGroupScope group(cs, _impl->followers.size() + 1, step);
       _impl->commitFollowers(*node, cs);
       _impl->dragMode = DragMode2d::None;
       _impl->resizeHandle = PhTransformGizmoLayerHandle::None;

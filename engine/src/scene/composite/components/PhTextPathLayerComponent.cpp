@@ -80,9 +80,10 @@ void TextPath::lookAround() {
                                            -on->pivot().y() * on->size().y()},
                                           *places);
   }
-  _carried = false;
-  for (const PhLayer *above = on; above; above = above->parent())
-    _carried = _carried || above == own;
+  const PhLayer *above = on;
+  while (above && above != own)
+    above = above->parent();
+  _carrierId = on && !above ? on->id() : std::string();
   if (own && own->pivot() != _pivot) {
     _pivot = own->pivot();
     touch();
@@ -105,7 +106,7 @@ void TextPath::lookAround() {
   else
     _status.report(PhDiagnostic::ok(
         "Along " + on->name() +
-        (_carried ? "." : ". Move that layer to move the text.")));
+        (_carrierId.empty() ? "." : ". The text is where that layer is.")));
 }
 
 void TextPath::lead(std::span<PhTextAnimatorLayerComponent::Letter> letters,

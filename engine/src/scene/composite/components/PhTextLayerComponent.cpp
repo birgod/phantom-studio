@@ -455,7 +455,7 @@ void PhTextLayerComponent::rebuild() {
     for (const float x : {0.0f, 1.0f})
       for (const float y : {0.0f, 1.0f})
         around.expand(PhVectorTransforms::moved(part, {x, y}));
-  _impl->frame = PhLayerFrame{around};
+  _impl->frame = PhLayerFrame{around, {}};
 }
 
 const PhShape2d *PhTextLayerComponent::shape() const { return &_impl->shape; }
@@ -517,7 +517,7 @@ void PhTextLayerComponent::onUpdateContent() {
   if (_impl->dirty)
     rebuild();
   if (_impl->frame && _impl->path)
-    _impl->frame->isCarried = _impl->path->isCarried();
+    _impl->frame->carrierId = _impl->path->carrierId();
 }
 
 void PhTextLayerComponent::onLoad() {

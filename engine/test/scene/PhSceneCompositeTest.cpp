@@ -460,49 +460,121 @@ TEST(PhTransformGizmoLayerComponentTest, ASelectionTurnsAboutItsMiddle) {
   EXPECT_NEAR(f.other->position().y(), -100.0f, 1e-2f);
 }
 
-// What is seen beside the layer has the handles around it.
-TEST(PhTransformGizmoLayerComponentTest, TheFrameIsWhereALayerIsSeen) {
+namespace {
+
+// The fixture's node is seen in the world's 100..200, 0..100, beside itself.
+struct BesideFixture : GizmoFixture {
   class Beside : public PhLayerComponent {
   public:
-    bool isCarried = false;
-    // World 100..200, 0..100 for the layer of 100 by 100.
+    std::string carrierId;
     std::optional<PhLayerFrame> shownFrame() const override {
-      return PhLayerFrame{{1.5f, 0.5f, 1.0f, 1.0f}, isCarried};
+      return PhLayerFrame{{1.5f, 0.5f, 1.0f, 1.0f}, carrierId};
     }
   };
-  GizmoFixture f;
-  f.scene.setSnapEnabled(false);
-  auto beside = std::make_shared<Beside>();
-  f.node->addComponent(beside);
-  const auto press = [&](float x, float y) {
-    return f.gizmo->onEvent(
-        leftButton(PhMouseButtonEvent::Action::Press, x, y));
-  };
-  const auto move = [&](float x, float y) {
-    f.gizmo->onEvent(PhMouseMoveEvent{.x = x, .y = y, .dx = 0.0f, .dy = 0.0f});
-  };
-  // Moving or turning it would change nothing to be seen.
-  EXPECT_EQ(f.cursorAt(650.0f, 450.0f), PhCursorShape::Default);
-  EXPECT_EQ(f.cursorAt(650.0f, 370.0f), PhCursorShape::Default);
-  EXPECT_FALSE(press(650.0f, 450.0f));
-  EXPECT_FALSE(press(550.0f, 500.0f)) << "no handle of the layer's rectangle";
+  std::shared_ptr<Beside> beside = std::make_shared<Beside>();
+
+  BesideFixture() {
+    scene.setSnapEnabled(false);
+    node->addComponent(beside);
+  }
+  bool press(float x, float y) {
+    return gizmo->onEvent(leftButton(PhMouseButtonEvent::Action::Press, x, y));
+  }
+  void move(float x, float y) {
+    gizmo->onEvent(PhMouseMoveEvent{.x = x, .y = y, .dx = 0.0f, .dy = 0.0f});
+  }
+  static void expectAt(const PhLayer &layer, float x, float y) {
+    EXPECT_NEAR(layer.position().x(), x, 1e-2f) << layer.name();
+    EXPECT_NEAR(layer.position().y(), y, 1e-2f) << layer.name();
+  }
+};
+
+} // namespace
+
+// What is seen beside the layer has the handles around it.
+TEST(PhTransformGizmoLayerComponentTest, TheFrameIsWhereALayerIsSeen) {
+  BesideFixture f;
+  EXPECT_NE(f.cursorAt(550.0f, 500.0f), PhCursorShape::ResizeH)
+      << "no handle of its rectangle";
+  EXPECT_EQ(f.cursorAt(650.0f, 370.0f), PhCursorShape::Rotate);
 
   // As much larger as the corner is pulled, and it stays where it is.
   EXPECT_EQ(f.cursorAt(700.0f, 400.0f), PhCursorShape::ResizeNESW);
-  ASSERT_TRUE(press(700.0f, 400.0f));
-  move(800.0f, 300.0f);
+  ASSERT_TRUE(f.press(700.0f, 400.0f));
+  f.move(800.0f, 300.0f);
   EXPECT_NEAR(f.node->size().x(), 200.0f, 1e-3f);
   EXPECT_NEAR(f.node->size().y(), 200.0f, 1e-3f);
-  EXPECT_EQ(f.node->position(), PhVector2f(0.0f, 0.0f));
+  f.expectAt(*f.node, 0.0f, 0.0f);
   f.gizmo->onEvent(
       leftButton(PhMouseButtonEvent::Action::Release, 800.0f, 300.0f));
   f.node->setSize({100.0f, 100.0f});
 
-  beside->isCarried = true;
-  EXPECT_EQ(f.cursorAt(650.0f, 370.0f), PhCursorShape::Rotate);
-  ASSERT_TRUE(press(650.0f, 450.0f));
-  move(680.0f, 440.0f);
-  EXPECT_EQ(f.node->position(), PhVector2f(30.0f, 10.0f));
+  ASSERT_TRUE(f.press(650.0f, 450.0f));
+  f.move(680.0f, 440.0f);
+  f.expectAt(*f.node, 30.0f, 10.0f);
+}
+
+// Letters on a path go where the layer of that goes: it is taken along.
+TEST(PhTransformGizmoLayerComponentTest, WhatALayerIsSeenByComesAlong) {
+  {
+    BesideFixture f;
+    PhLayer *carrier = f.scene.rootLayer()->createChild("Carrier");
+    carrier->setPosition({300.0f, 0.0f});
+    f.beside->carrierId = carrier->id();
+    EXPECT_EQ(f.cursorAt(650.0f, 450.0f), PhCursorShape::Move);
+    ASSERT_TRUE(f.press(650.0f, 450.0f));
+    EXPECT_TRUE(f.gizmo->pressedBody());
+    f.move(680.0f, 440.0f);
+    f.expectAt(*f.node, 30.0f, 10.0f);
+    f.expectAt(*carrier, 330.0f, 10.0f);
+  }
+  {
+    // A quarter turn about the middle of the frame, at (150, 50).
+    BesideFixture f;
+    PhLayer *carrier = f.scene.rootLayer()->createChild("Carrier");
+    carrier->setPosition({150.0f, 0.0f});
+    f.beside->carrierId = carrier->id();
+    ASSERT_TRUE(f.press(650.0f, 370.0f));
+    f.move(730.0f, 450.0f);
+    EXPECT_NEAR(f.node->rotation(), -90.0f, 1e-3f);
+    EXPECT_NEAR(carrier->rotation(), -90.0f, 1e-3f);
+    f.expectAt(*carrier, 100.0f, 50.0f);
+    f.expectAt(*f.node, 100.0f, 200.0f);
+  }
+  {
+    // One that is selected with it goes as far as it, not twice.
+    BesideFixture f;
+    PhLayer *carrier = f.scene.rootLayer()->createChild("Carrier");
+    f.beside->carrierId = carrier->id();
+    f.gizmo->setSelection({f.node->id(), carrier->id()});
+    ASSERT_TRUE(f.press(650.0f, 450.0f));
+    f.move(680.0f, 440.0f);
+    f.expectAt(*f.node, 30.0f, 10.0f);
+    f.expectAt(*carrier, 30.0f, 10.0f);
+  }
+  {
+    // Where the layer is in it, that is all there is to move.
+    BesideFixture f;
+    PhLayer *carrier = f.scene.rootLayer()->createChild("Carrier");
+    f.scene.rootLayer()->takeChild(f.node).release();
+    carrier->addChild(std::unique_ptr<PhLayer>(f.node));
+    f.beside->carrierId = carrier->id();
+    ASSERT_TRUE(f.press(650.0f, 450.0f));
+    f.move(680.0f, 440.0f);
+    f.expectAt(*carrier, 30.0f, 10.0f);
+    f.expectAt(*f.node, 0.0f, 0.0f);
+  }
+  {
+    // One that is locked holds it.
+    BesideFixture f;
+    PhLayer *carrier = f.scene.rootLayer()->createChild("Carrier");
+    f.beside->carrierId = carrier->id();
+    carrier->setLocked(true);
+    EXPECT_EQ(f.cursorAt(650.0f, 450.0f), PhCursorShape::Default);
+    EXPECT_EQ(f.cursorAt(650.0f, 370.0f), PhCursorShape::Default);
+    EXPECT_FALSE(f.press(650.0f, 450.0f));
+    EXPECT_TRUE(f.press(700.0f, 400.0f)) << "its size is its own";
+  }
 }
 
 // Ctrl on a body is the editor's (it toggles the node in the selection), and

@@ -288,7 +288,7 @@ TEST_F(PhTextPathTest, TheTextIsDrawnThere) {
   // The frame is around it there, and moves with a path that is in the layer.
   auto frame = text->shownFrame();
   ASSERT_TRUE(frame);
-  EXPECT_TRUE(frame->isCarried);
+  EXPECT_TRUE(frame->carrierId.empty());
   EXPECT_TRUE(frame->rect.contains({3.0f, 2.0f}));
   EXPECT_FALSE(frame->rect.contains({3.0f, -4.0f}));
   EXPECT_NEAR(frame->rect.height(), words->contentSize().x(), 0.05f);
@@ -298,8 +298,9 @@ TEST_F(PhTextPathTest, TheTextIsDrawnThere) {
   words->onUpdateContent();
   frame = text->shownFrame();
   ASSERT_TRUE(frame);
-  EXPECT_FALSE(frame->isCarried);
-  EXPECT_NE(lead->status().message.find("Move that layer"), std::string::npos);
+  EXPECT_EQ(frame->carrierId, path->id());
+  EXPECT_NE(lead->status().message.find("where that layer is"),
+            std::string::npos);
   // Without it, straight again.
   lead->setEnabled(false);
   words->onUpdateContent();
