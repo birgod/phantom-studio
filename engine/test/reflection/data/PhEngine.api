@@ -5002,6 +5002,7 @@ type Resource.StructuredLightResource : ProcedureResource
   property warpRegion: Vector4f
   property window: int
 type Resource.SurfaceMaterial3dResource : Material3dResource [abstract]
+  property additive: bool
   property alphaCutoff: float
   property doubleSided: bool
   property transparent: bool

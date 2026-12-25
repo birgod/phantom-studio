@@ -402,6 +402,36 @@ TEST_F(PhSurfaceMaterialRender, ATransparentSurfaceMayWriteDepth) {
   EXPECT_LT(center.g, 0.1f);
 }
 
+// One surface at the place of another: added, both show, and the first hides
+// nothing by its depth, though it is of a kind that writes it.
+TEST_F(PhSurfaceMaterialRender, AnAdditiveSurfaceHidesNothing) {
+  SurfaceSceneFixture fixture;
+  auto green = std::make_shared<DepthWritingUnlit>();
+  green->setBaseColor(PhColor(0.0f, 0.6f, 0.0f, 1.0f));
+  green->setAdditive(true);
+  EXPECT_TRUE(green->isTransparent());
+  fixture.use(green);
+  auto red = std::make_shared<PhUnlitMaterial3dResource>();
+  red->setBaseColor(PhColor(0.6f, 0.0f, 0.0f, 1.0f));
+  red->setAdditive(true);
+  red->setRenderOrder(1);
+  auto *over =
+      fixture.scene.rootNode()->addChild(std::make_unique<PhNode3d>("Over"));
+  auto mesh = std::make_shared<PhMeshComponent3d>();
+  mesh->setMesh(PhRef<PhMesh3dResource>(fixture.plane));
+  over->addComponent(std::move(mesh));
+  auto renderer = std::make_shared<PhMeshRendererComponent3d>();
+  renderer->setMaterialAt(0, red);
+  over->addComponent(std::move(renderer));
+
+  PhColor center;
+  if (!renderCenter(fixture.scene, center, PhToneMapping::None))
+    GTEST_SKIP() << "offscreen render unavailable";
+  EXPECT_NEAR(center.r, 0.6f, 0.03f);
+  EXPECT_NEAR(center.g, 0.6f, 0.03f);
+  EXPECT_LT(center.b, 0.05f);
+}
+
 // A live material draws in its slot's place, the saved one untouched, and
 // set back to none the saved one draws again.
 TEST_F(PhSurfaceMaterialRender, ALiveMaterialDrawsInTheSlotsPlace) {

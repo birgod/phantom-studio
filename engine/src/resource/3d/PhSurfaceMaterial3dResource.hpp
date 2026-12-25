@@ -50,7 +50,11 @@ public:
   // off. Importers set it for a base colour whose alpha is below one.
   bool transparent() const;
   void setTransparent(bool v);
-  bool isTransparent() const override { return transparent(); }
+  // Its light is added to what is behind, by its opacity: a glow, which hides
+  // nothing. Drawn in the transparent pass whatever `transparent` says.
+  bool additive() const;
+  void setAdditive(bool v);
+  bool isTransparent() const override { return transparent() || additive(); }
 
   // Below this opacity a fragment is not drawn at all: a cutout (glTF's
   // MASK), drawn in the opaque pass and writing depth, so the hair behind a

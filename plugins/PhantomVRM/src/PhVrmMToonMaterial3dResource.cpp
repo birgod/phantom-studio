@@ -135,6 +135,7 @@ PhVrmMToonMaterial3dResource::copy() const {
   out->setName(name());
   out->setDoubleSided(doubleSided());
   out->setTransparent(transparent());
+  out->setAdditive(additive());
   out->setAlphaCutoff(alphaCutoff());
   out->setRenderOrder(renderOrder());
   out->setTransparentWithZWrite(_transparentWithZWrite);
@@ -209,7 +210,7 @@ void PhVrmMToonMaterial3dResource::bindFor(
   block.cameraPos[1] = ctx.cameraPosition.y();
   block.cameraPos[2] = ctx.cameraPosition.z();
   block.alpha[0] = alphaCutoff();
-  block.alpha[1] = transparent() ? 1.0f : 0.0f;
+  block.alpha[1] = isTransparent() ? 1.0f : 0.0f;
   block.maps[0] = present;
   cb.pushFragmentUniformData(
       0, PhByteArray(reinterpret_cast<const uint8_t *>(&block), sizeof(block)));

@@ -69,12 +69,11 @@ struct SurfacePipelineEntry {
 
 // Key: (fragment shader, doubleSided, transparent, sampleCount, instanced,
 // wireframe, topology, mirrored, vertex shader, front faces culled, depth
-// written though transparent). The
-// shading mode is folded in as the shader name plus the fill mode, which is
-// all of it that reaches the pipeline.
+// written though transparent, additive). The shading mode is folded in as the
+// shader name plus the fill mode, which is all of it that reaches the pipeline.
 using SurfacePipelineKey =
     std::tuple<std::string, bool, bool, PhGpuSampleCount, int, bool,
-               PhMesh3d::Topology, bool, std::string, bool, bool>;
+               PhMesh3d::Topology, bool, std::string, bool, bool, bool>;
 
 // A shader by name: the engine's, or one at a path of its own.
 std::string shaderPath(std::string_view name, std::string_view stage) {
@@ -127,12 +126,14 @@ struct PhSurfaceMaterial3dResource::Impl {
   // Set on the engine's thread, read by a draw on a scene's.
   std::atomic<bool> doubleSided{true};
   std::atomic<bool> transparent{false};
+  std::atomic<bool> additive{false};
   std::atomic<float> alphaCutoff{0.0f};
   // What the cached pipeline pointers were built for. A draw's alone: draws
   // are made one at a time, under the GPU lock.
   bool pipelineDoubleSided = true;
   bool pipelineTransparent = false;
   bool pipelineTransparentDepth = false;
+  bool pipelineAdditive = false;
   std::string pipelineShader;
   uint64_t pipelineGeneration = 0;
   PhShadingMode pipelineMode = PhShadingMode::Full;
@@ -173,6 +174,14 @@ void PhSurfaceMaterial3dResource::setTransparent(bool v) {
     return;
   _impl->transparent = v;
   notifyPropertyChanged("transparent");
+}
+
+bool PhSurfaceMaterial3dResource::additive() const { return _impl->additive; }
+void PhSurfaceMaterial3dResource::setAdditive(bool v) {
+  if (_impl->additive == v)
+    return;
+  _impl->additive = v;
+  notifyPropertyChanged("additive");
 }
 
 float PhSurfaceMaterial3dResource::alphaCutoff() const {
@@ -280,7 +289,10 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
   const bool doubleSided = _impl->doubleSided;
   // A material drawn as another's pass (an outline) is as transparent as it.
   const bool transparent = isTransparent();
-  const bool transparentDepth = transparent && writesDepthWhenTransparent();
+  const bool additive = _impl->additive;
+  // A glow has nothing of its own to hide.
+  const bool transparentDepth =
+      transparent && !additive && writesDepthWhenTransparent();
   const char *shader = shaderNameFor(ctx);
   const bool sameState =
       _impl->pipelineGeneration == surfacePipelineCache().generation &&
@@ -288,7 +300,8 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
       _impl->pipelineDoubleSided == doubleSided &&
       _impl->pipelineTransparent == transparent &&
       _impl->pipelineTransparentDepth == transparentDepth &&
-      _impl->pipelineMode == mode && _impl->pipelineTopology == ctx.topology &&
+      _impl->pipelineAdditive == additive && _impl->pipelineMode == mode &&
+      _impl->pipelineTopology == ctx.topology &&
       _impl->pipelineSampleCount == ctx.sampleCount &&
       _impl->pipelineMirrored == ctx.mirrored;
   PhGpuPipeline *&activePipeline =
@@ -302,6 +315,7 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
   _impl->pipelineDoubleSided = doubleSided;
   _impl->pipelineTransparent = transparent;
   _impl->pipelineTransparentDepth = transparentDepth;
+  _impl->pipelineAdditive = additive;
   _impl->pipelineMode = mode;
   _impl->pipelineTopology = ctx.topology;
   _impl->pipelineSampleCount = ctx.sampleCount;
@@ -327,7 +341,8 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
                                ctx.mirrored,
                                vertexShaderName(),
                                cullsFrontFaces(),
-                               transparentDepth};
+                               transparentDepth,
+                               additive};
   auto &entry = cache.pipelines[key];
   if (!entry.pipeline || !entry.pipeline->isValid()) {
     constexpr const char *kPlacings[] = {"", "_instanced", "_placed"};
@@ -405,12 +420,17 @@ bool PhSurfaceMaterial3dResource::ensurePipeline(
     const bool transparent = std::get<2>(key);
     desc.depthWriteEnable = !transparent || std::get<10>(key);
     if (transparent) {
+      const bool add = std::get<11>(key);
       desc.blendEnable = true;
       desc.srcColorBlendFactor = PhGpuBlendFactor::SrcAlpha;
-      desc.dstColorBlendFactor = PhGpuBlendFactor::OneMinusSrcAlpha;
+      desc.dstColorBlendFactor =
+          add ? PhGpuBlendFactor::One : PhGpuBlendFactor::OneMinusSrcAlpha;
       desc.colorBlendOp = PhGpuBlendOp::Add;
-      desc.srcAlphaBlendFactor = PhGpuBlendFactor::One;
-      desc.dstAlphaBlendFactor = PhGpuBlendFactor::OneMinusSrcAlpha;
+      // Added light covers nothing: what is behind keeps its coverage.
+      desc.srcAlphaBlendFactor =
+          add ? PhGpuBlendFactor::Zero : PhGpuBlendFactor::One;
+      desc.dstAlphaBlendFactor =
+          add ? PhGpuBlendFactor::One : PhGpuBlendFactor::OneMinusSrcAlpha;
       desc.alphaBlendOp = PhGpuBlendOp::Add;
     }
     desc.depthAttachmentFormat = PhGpuTextureFormat::D32F;
@@ -570,7 +590,10 @@ void PhSurfaceMaterial3dResource::bindSceneLighting(
       substituted ? shader == std::string("surface_lit") : usesLighting();
   const bool bindsEnvironment = substituted ? false : usesEnvironment();
 
-  const PhFogUniform fog = ctx.fog ? *ctx.fog : PhFogUniform();
+  PhFogUniform fog = ctx.fog ? *ctx.fog : PhFogUniform();
+  // Fog dims what is added; its own light is there already, behind.
+  if (additive())
+    std::fill_n(fog.light, 3, 0.0f);
   cb.pushFragmentUniformData(
       lit ? 2 : 1,
       PhByteArray(reinterpret_cast<const uint8_t *>(&fog), sizeof(fog)));
@@ -645,6 +668,12 @@ PH_REGISTRATION {
                 &PhSurfaceMaterial3dResource::setDoubleSided)
       .property("transparent", &PhSurfaceMaterial3dResource::transparent,
                 &PhSurfaceMaterial3dResource::setTransparent)
+      .property("additive", &PhSurfaceMaterial3dResource::additive,
+                &PhSurfaceMaterial3dResource::setAdditive)
+      .meta(PhMeta::Description,
+            "Adds its light to what is behind, by its opacity: a glow, a "
+            "hologram, a beam. Black adds nothing. Drawn after everything "
+            "opaque, as a transparent one is.")
       .property("alphaCutoff", &PhSurfaceMaterial3dResource::alphaCutoff,
                 &PhSurfaceMaterial3dResource::setAlphaCutoff)
       .meta(PhMeta::Min, 0.0)
