@@ -17,6 +17,7 @@ public:
     Min,
     Max,
     Step,
+    ArcTangent2,
   };
   PhShaderMathNode();
   void write(PhShaderWriter &out) const override;
@@ -50,6 +51,14 @@ public:
     Cosine,
     Exponential,
     Logarithm,
+    Tangent,
+    ArcSine,
+    ArcCosine,
+    ArcTangent,
+    Truncate,
+    Reciprocal,
+    ToRadians,
+    ToDegrees,
   };
   PhShaderFunctionNode();
   void write(PhShaderWriter &out) const override;

@@ -84,6 +84,79 @@ float phGraphNoise(float3 p, int octaves)
     return sum / total;
 }
 
+// ── Cells ────────────────────────────────────────────────────────────────────
+
+// 0 up to, never at, 1 each.
+float3 phGraphHash3(int3 cell)
+{
+    uint x = pcg((uint)cell.x + pcg((uint)cell.y + pcg((uint)cell.z)));
+    uint y = pcg(x);
+    return float3((float)(x >> 8), (float)(y >> 8), (float)(pcg(y) >> 8)) /
+           16777216.0;
+}
+
+struct PhGraphCells
+{
+    float distance; // to the middle of the cell the place is in
+    float edge;     // to the nearest cell beside it
+    float cell;     // a random number of the cell's own, 0 to 1
+};
+
+// Each whole number has a point somewhere around it, and a cell is all that is
+// nearer to its point than to another. `depth` is 1 in space and 0 on a plane,
+// which z has no part in.
+PhGraphCells phGraphVoronoi(float3 p, float irregularity, int depth)
+{
+    p.z *= (float)depth;
+    float3 whole = floor(p);
+    int3 home = (int3)whole;
+    float3 f = p - whole;
+    float astray = saturate(irregularity);
+    float3 stays = float3(1.0, 1.0, (float)depth);
+    float3 ways[27];
+    float least = 1e9;
+    int nearest = 0;
+    int count = 0;
+    int z;
+    int y;
+    int x;
+    for (z = -depth; z <= depth; ++z)
+        for (y = -1; y <= 1; ++y)
+            for (x = -1; x <= 1; ++x)
+            {
+                int3 beside = int3(x, y, z);
+                float3 middle =
+                    0.5 + (phGraphHash3(home + beside) - 0.5) * astray;
+                float3 way = ((float3)beside + middle - f) * stays;
+                ways[count] = way;
+                float far = dot(way, way);
+                if (far < least)
+                {
+                    least = far;
+                    nearest = count;
+                }
+                ++count;
+            }
+    // The border with another is half way between the two points, across the
+    // line from one to the other.
+    float edge = 1e9;
+    for (int i = 0; i < count; ++i)
+    {
+        float3 between = ways[i] - ways[nearest];
+        float far = length(between);
+        if (far > 1e-5)
+            edge = min(edge, dot(0.5 * (ways[i] + ways[nearest]),
+                                 between / far));
+    }
+    int3 owner = home + int3(nearest % 3 - 1, (nearest / 3) % 3 - 1,
+                             nearest / 9 - depth);
+    PhGraphCells cells;
+    cells.distance = sqrt(least);
+    cells.edge = max(edge, 0.0);
+    cells.cell = phGraphHash(owner);
+    return cells;
+}
+
 // ── Checks ───────────────────────────────────────────────────────────────────
 
 // 0 or 1, square by square.
@@ -180,6 +253,71 @@ float2 phGraphMosaic(float2 uv, float count)
     float2 squares = max(count, 1e-3) * float2(phGraphAspect(), 1.0);
     return (floor(uv * squares) + 0.5) / squares;
 }
+
+// ── Shapes ───────────────────────────────────────────────────────────────────
+
+// Each says how far outside the shape `p` is, in heights, and below zero inside.
+// `p` is from its middle, and `reach` how far it goes from there each way.
+
+float2 phGraphShapePlace(float2 uv, float2 center, float degrees)
+{
+    float s, c;
+    sincos(radians(degrees), s, c);
+    float2 p = phGraphFrom(uv, center) * 0.5;
+    return float2(p.x * c + p.y * s, p.y * c - p.x * s);
+}
+float2 phGraphShapeReach(float2 extent)
+{
+    return max(abs(extent) * 0.5, 1e-5);
+}
+
+// Exact of a circle, and near the edge of any other.
+float phGraphEllipse(float2 p, float2 reach)
+{
+    float far = length(p / reach);
+    float steep = length(p / (reach * reach));
+    return far > 1e-6 ? far * (far - 1.0) / steep : -min(reach.x, reach.y);
+}
+
+float phGraphRectangle(float2 p, float2 reach, float rounding)
+{
+    float corner = saturate(rounding) * min(reach.x, reach.y);
+    float2 over = abs(p) - reach + corner;
+    return length(max(over, 0.0)) + min(max(over.x, over.y), 0.0) - corner;
+}
+
+// Of one as wide as high it is exact.
+float phGraphPolygon(float2 p, float2 reach, float sides, float rounding)
+{
+    float turn = kPhGraphTurn / max(round(sides), 3.0);
+    // Its corners are 1 from its middle, its sides this far.
+    float side, inner;
+    sincos(turn * 0.5, side, inner);
+    float slope = side / inner;
+    float corner = saturate(rounding) * inner;
+    inner -= corner;
+    p /= reach;
+    // From the top, where a corner is, to the middle of the side it is beside.
+    float around = dot(p, p) > 1e-12 ? atan2(p.x, p.y) : 0.0;
+    around -= (floor(around / turn) + 0.5) * turn;
+    float2 beside = length(p) * float2(cos(around), abs(sin(around)));
+    float2 over = beside - float2(inner, min(beside.y, inner * slope));
+    float far = beside.x < inner ? beside.x - inner : length(over);
+    return (far - corner) * min(reach.x, reach.y);
+}
+
+// 1 inside, and half at the edge.
+float phGraphHardFill(float distance, float softness)
+{
+    return saturate(0.5 - distance / max(softness, 1e-6));
+}
+#ifndef PH_GRAPH_VERTEX
+float phGraphFill(float distance, float softness)
+{
+    return phGraphHardFill(distance,
+                           max(phGraphPixelWidth(distance), softness));
+}
+#endif
 
 // ── Gradients ────────────────────────────────────────────────────────────────
 

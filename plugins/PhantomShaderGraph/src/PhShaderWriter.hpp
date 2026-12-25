@@ -51,11 +51,10 @@ public:
   // A name for a variable of the node's own.
   std::string local(const std::string &name) const;
 
-  // A value the graph's users set (PhShaderGraphParameter), as an expression as
-  // wide as its type. The same name twice is the same value.
-  std::string parameter(const std::string &name, const std::string &type,
-                        const std::string &description,
-                        std::array<float, 4> value);
+  // A value the graph's users set, as an expression as wide as its type. The
+  // same name twice is the same value; what the first says nothing of -- its
+  // range, its choices -- another may.
+  std::string parameter(const PhShaderGraphParameter &asked);
   // A texture they set: its slot in the shader being written, for the functions
   // of shader_graph.hlsli; -1 when there is no room.
   int texture(const std::string &name, const std::string &description);

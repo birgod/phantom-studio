@@ -26,7 +26,9 @@
 #include "PhShaderCross.hpp"
 #include "PhShaderGraphTesting.hpp"
 #include "PhShaderInputNodes.hpp"
+#include "PhShaderLogicNodes.hpp"
 #include "PhShaderMathNodes.hpp"
+#include "PhShaderPatternNodes.hpp"
 #include "PhShaderSurfaceNode.hpp"
 #include "PhShaderTextureNodes.hpp"
 #include "PhShaderWriter.hpp"
@@ -110,6 +112,55 @@ TEST(PhShaderWriter, OneNameIsOneValueOfOneType) {
   EXPECT_EQ(source.issues[1].node, first->id());
 }
 
+TEST(PhShaderWriter, AValueSaysWhatItMayBe) {
+  Drawing drawing;
+  auto *surface = drawing.add<PhShaderSurfaceNode>();
+  auto *plain = drawing.add<PhShaderFloatNode>();
+  plain->setParameter("wear");
+  auto *ranged = drawing.add<PhShaderFloatNode>();
+  ranged->setParameter("wear");
+  ranged->setMin(0.0f);
+  ranged->setMax(2.0f);
+  drawing.wire(plain, "out", surface, "roughness");
+  drawing.wire(ranged, "out", surface, "metalness");
+  auto *on = drawing.add<PhShaderBoolNode>();
+  on->setParameter("on");
+  on->setValue(true);
+  drawing.wire(on, "out", surface, "coatWeight");
+  auto *kind = drawing.add<PhShaderChoiceNode>();
+  kind->setParameter("kind");
+  kind->setChoices("Wood\n\nStone\nGlass");
+  kind->setValue(7);
+  EXPECT_EQ(kind->valueOptions(), "0\tWood\n1\tStone\n2\tGlass\n");
+  drawing.wire(kind, "out", surface, "emissionLuminance");
+  auto *four = drawing.add<PhShaderVector4Node>();
+  four->setParameter("four");
+  four->setValue({1.0f, 2.0f, 3.0f, 4.0f});
+  drawing.wire(four, "out", surface, "emission");
+
+  const auto source = written(drawing);
+  ASSERT_TRUE(source.issues.empty()) << text(source.issues);
+  std::map<std::string, PhShaderGraphParameter> values;
+  for (const auto &value : source.program.values)
+    values[value.name] = value;
+  ASSERT_EQ(values.size(), 4u);
+  EXPECT_EQ(values["wear"].min, 0.0f);
+  EXPECT_EQ(values["wear"].max, 2.0f) << "whichever node says so";
+  EXPECT_EQ(values["on"].type, "bool");
+  EXPECT_EQ(values["on"].value[0], 1.0f);
+  EXPECT_EQ(values["kind"].type, "float");
+  EXPECT_EQ(values["kind"].value[0], 2.0f) << "no more than there are";
+  ASSERT_EQ(values["kind"].choices.size(), 3u);
+  EXPECT_EQ(values["kind"].choices[1].name, "Stone");
+  EXPECT_EQ(values["kind"].choices[1].value, 1.0f);
+  EXPECT_EQ(values["four"].type, "float4");
+  EXPECT_EQ(values["four"].value[3], 4.0f);
+
+  kind->setChoices("");
+  ASSERT_EQ(written(drawing).issues.size(), 1u);
+  EXPECT_EQ(written(drawing).issues[0].node, kind->id());
+}
+
 TEST(PhShaderGraphPins, AreAWorldOfTheirOwn) {
   Drawing drawing;
   auto *surface = drawing.add<PhShaderSurfaceNode>();
@@ -159,9 +210,9 @@ TEST_F(PhShaderCrossTest, SaysAtWhichNodeTheCompilerStopped) {
   const size_t at = source.code.find(mark);
   ASSERT_NE(at, std::string::npos) << source.code;
   source.code.insert(at + mark.size(), "nonsense = 1.0;\n");
-  const auto issues = compiler.compile(
-      source.code, PhFilePath::toUtf8(project.path / "broken"),
-      PhShaderGraphCompiler::Stage::Fragment);
+  const auto issues =
+      compiler.compile(source.code, PhFilePath::toUtf8(project.path / "broken"),
+                       PhShaderGraphCompiler::Stage::Fragment);
   ASSERT_FALSE(issues.empty());
   EXPECT_EQ(issues[0].node, color->id());
   EXPECT_NE(issues[0].message.find("nonsense"), std::string::npos);
@@ -181,14 +232,20 @@ TEST_F(PhShaderCrossTest, EveryNodeCompiles) {
     std::string choice;
     int choices = 1;
     if (name == "ShaderMathNode")
-      choice = "operation", choices = 9;
+      choice = "operation", choices = 10;
     else if (name == "ShaderVectorMathNode")
       choice = "operation", choices = 4;
     else if (name == "ShaderFunctionNode")
-      choice = "function", choices = 14;
+      choice = "function", choices = 22;
     else if (name == "ShaderTextureNode")
       choice = "content", choices = 2;
     else if (name == "ShaderGradientNode")
+      choice = "shape", choices = 3;
+    else if (name == "ShaderCompareNode")
+      choice = "comparison", choices = 6;
+    else if (name == "ShaderLogicNode")
+      choice = "operation", choices = 3;
+    else if (name == "ShaderShapeNode")
       choice = "shape", choices = 3;
     else if (name == "ShaderPolarNode")
       choice = "conversion", choices = 2;
@@ -311,6 +368,20 @@ protected:
     return view.image()->getPixel(32, 32);
   }
   PhColor center() { return center(material); }
+
+  // What an output comes to at the middle of the plane, which is the middle of
+  // its UV map: a number from 0 to 1, or the first three of a colour.
+  PhColor at(Drawing &drawing, PhGraphNode *node, const char *out) {
+    auto *surface = drawing.add<PhShaderSurfaceNode>();
+    surface->setShading(PhShaderSurfaceNode::Shading::Unlit);
+    drawing.wire(node, out, surface, "baseColor");
+    show(drawing);
+    EXPECT_TRUE(graph->program()) << graph->status().message;
+    const PhColor seen = center();
+    drawing.graph.removeNode(surface);
+    return PhColor(std::pow(seen.r, 2.2f), std::pow(seen.g, 2.2f),
+                   std::pow(seen.b, 2.2f), 1.0f);
+  }
 };
 
 bool PhShaderGraphRender::_engineReady = false;
@@ -343,6 +414,304 @@ TEST_F(PhShaderGraphRender, APbrSurfaceIsThePbrMaterials) {
       EXPECT_GT(expected.r, 0.05f);
       EXPECT_COLOR(center(), expected.r, expected.g, expected.b);
     }
+}
+
+TEST_F(PhShaderGraphRender, APbrSurfaceHasAllThePbrMaterialHas) {
+  Drawing drawing;
+  auto *surface = drawing.add<PhShaderSurfaceNode>();
+  auto pbr = std::make_shared<PhPbrMaterial3dResource>();
+  surface->setBaseColor(PhColor(0.7f, 0.3f, 0.1f, 1.0f));
+  surface->setRoughness(0.4f);
+  pbr->setBaseColor(surface->baseColor());
+  pbr->setSpecularRoughness(0.4f);
+  const auto same = [&](const char *what) {
+    show(drawing);
+    ASSERT_TRUE(graph->program()) << graph->status().message;
+    const PhColor expected = center(pbr);
+    SCOPED_TRACE(what);
+    EXPECT_COLOR(center(), expected.r, expected.g, expected.b);
+  };
+  const PhColor plain = center(pbr);
+  surface->setSpecularIor(2.5f);
+  pbr->setSpecularIor(2.5f);
+  surface->setSpecularColor(PhColor(0.0f, 0.2f, 1.0f, 1.0f));
+  pbr->setSpecularColor(surface->specularColor());
+  same("specularColor");
+  surface->setDiffuseRoughness(1.0f);
+  pbr->setBaseDiffuseRoughness(1.0f);
+  same("diffuseRoughness");
+  EXPECT_GT(std::abs(center(pbr).r - plain.r), 0.02f) << "it is seen";
+  surface->setCoatWeight(1.0f);
+  surface->setCoatRoughness(0.5f);
+  surface->setCoatIor(2.8f);
+  pbr->setCoatWeight(1.0f);
+  pbr->setCoatRoughness(0.5f);
+  pbr->setCoatIor(2.8f);
+  same("coatIor");
+}
+
+// Over a red plane, a green one that adds: what is behind stays, and fog dims
+// what is added but adds no light of its own again.
+TEST_F(PhShaderGraphRender, AnAdditiveSurfaceAddsItsLight) {
+  Drawing drawing;
+  auto *surface = drawing.add<PhShaderSurfaceNode>();
+  surface->setShading(PhShaderSurfaceNode::Shading::Unlit);
+  surface->setBaseColor(PhColor(0.0f, 0.5f, 0.0f, 1.0f));
+  show(drawing);
+  ASSERT_TRUE(graph->program()) << graph->status().message;
+  auto red = std::make_shared<PhPbrMaterial3dResource>();
+  red->setBaseColor(PhColor(0.8f, 0.0f, 0.0f, 1.0f));
+  red->setSpecularWeight(0.0f);
+  const PhColor behind = center(red);
+
+  auto *over = scene.rootNode()->addChild(std::make_unique<PhNode3d>("Glow"));
+  over->transform().setPosition({0.0f, 1.0f, 0.0f});
+  auto mesh = std::make_shared<PhMeshComponent3d>();
+  mesh->setMesh(PhRef<PhMesh3dResource>(std::make_shared<PhMesh3dResource>(
+      PhPrimitiveMesh3d::makePlaneGeometry(1.0f, 1.0f))));
+  over->addComponent(std::move(mesh));
+  auto glow = std::make_shared<PhMeshRendererComponent3d>();
+  glow->setMaterialAt(0, material);
+  glow->setCastShadows(false);
+  over->addComponent(glow);
+
+  EXPECT_COLOR(center(red), 0.0f, std::pow(0.5f, 1.0f / 2.2f), 0.0f);
+  EXPECT_FALSE(material->isTransparent());
+  material->setAdditive(true);
+  EXPECT_TRUE(material->isTransparent());
+  EXPECT_COLOR(center(red), behind.r, std::pow(0.5f, 1.0f / 2.2f), behind.b);
+  surface->setOpacity(0.5f);
+  show(drawing);
+  EXPECT_COLOR(center(red), behind.r, std::pow(0.25f, 1.0f / 2.2f), behind.b);
+
+  auto fog = std::make_shared<PhFogComponent3d>();
+  fog->setColor(PhColor(0.0f, 0.0f, 0.8f, 1.0f));
+  fog->setFalloff(0.0f);
+  fog->setDensity(0.1f);
+  scene.rootNode()
+      ->addChild(std::make_unique<PhNode3d>("Fog"))
+      ->addComponent(fog);
+  const PhColor fogged = center(red);
+  over->transform().setPosition({50.0f, 1.0f, 0.0f});
+  const PhColor without = center(red);
+  EXPECT_NEAR(fogged.b, without.b, 0.02f);
+  EXPECT_GT(fogged.g, without.g + 0.1f);
+  EXPECT_LT(fogged.g, std::pow(0.25f, 1.0f / 2.2f) - 0.05f);
+}
+
+TEST_F(PhShaderGraphRender, ChoosesByACondition) {
+  Drawing drawing;
+  auto *compare = drawing.add<PhShaderCompareNode>();
+  using Comparison = PhShaderCompareNode::Comparison;
+  const auto so = [&](Comparison comparison, float a, float b) {
+    compare->setComparison(comparison);
+    compare->setA(a);
+    compare->setB(b);
+    return at(drawing, compare, "out").r > 0.5f;
+  };
+  EXPECT_TRUE(so(Comparison::Less, 1.0f, 2.0f));
+  EXPECT_FALSE(so(Comparison::Less, 2.0f, 2.0f));
+  EXPECT_TRUE(so(Comparison::LessOrEqual, 2.0f, 2.0f));
+  EXPECT_FALSE(so(Comparison::Greater, 2.0f, 2.0f));
+  EXPECT_TRUE(so(Comparison::GreaterOrEqual, 2.0f, 2.0f));
+  EXPECT_TRUE(so(Comparison::Equal, 2.0f, 2.0005f));
+  EXPECT_FALSE(so(Comparison::Equal, 2.0f, 2.1f));
+  EXPECT_TRUE(so(Comparison::NotEqual, 2.0f, 2.1f));
+
+  auto *logic = drawing.add<PhShaderLogicNode>();
+  using Operation = PhShaderLogicNode::Operation;
+  for (const bool a : {false, true})
+    for (const bool b : {false, true}) {
+      logic->setA(a);
+      logic->setB(b);
+      logic->setOperation(Operation::And);
+      EXPECT_EQ(at(drawing, logic, "out").r > 0.5f, a && b);
+      logic->setOperation(Operation::Or);
+      EXPECT_EQ(at(drawing, logic, "out").r > 0.5f, a || b);
+      logic->setOperation(Operation::ExclusiveOr);
+      EXPECT_EQ(at(drawing, logic, "out").r > 0.5f, a != b);
+    }
+}
+
+// A switch and a list, as a material sets them.
+TEST_F(PhShaderGraphRender, AMaterialSwitchesAndChooses) {
+  Drawing drawing;
+  auto *on = drawing.add<PhShaderBoolNode>();
+  on->setParameter("on");
+  auto *kind = drawing.add<PhShaderChoiceNode>();
+  kind->setParameter("kind");
+  kind->setChoices("Red\nGreen\nBlue");
+  auto *choose = drawing.add<PhShaderChooseNode>();
+  drawing.wire(kind, "out", choose, "index");
+  const PhColor colors[] = {{1.0f, 0.0f, 0.0f, 1.0f},
+                            {0.0f, 1.0f, 0.0f, 1.0f},
+                            {0.0f, 0.0f, 1.0f, 1.0f}};
+  const char *pins[] = {"first", "second", "third"};
+  for (int i = 0; i < 3; ++i) {
+    auto *color = drawing.add<PhShaderColorNode>();
+    color->setValue(colors[i]);
+    drawing.wire(color, "color", choose, pins[i]);
+  }
+  auto *when = drawing.add<PhShaderIfNode>();
+  drawing.wire(on, "out", when, "condition");
+  drawing.wire(choose, "out", when, "whenTrue");
+  auto *surface = drawing.add<PhShaderSurfaceNode>();
+  surface->setShading(PhShaderSurfaceNode::Shading::Unlit);
+  drawing.wire(when, "out", surface, "baseColor");
+  show(drawing);
+  ASSERT_TRUE(graph->program()) << graph->status().message;
+  EXPECT_COLOR(center(), 0.0f, 0.0f, 0.0f);
+  material->setValue("on", PhVariant(true));
+  EXPECT_COLOR(center(), 1.0f, 0.0f, 0.0f);
+  material->setValue("kind", PhVariant(1.0));
+  EXPECT_COLOR(center(), 0.0f, 1.0f, 0.0f);
+  material->setValue("kind", PhVariant(2.0));
+  EXPECT_COLOR(center(), 0.0f, 0.0f, 1.0f);
+}
+
+TEST_F(PhShaderGraphRender, WorksOutTheAngles) {
+  Drawing drawing;
+  auto *function = drawing.add<PhShaderFunctionNode>();
+  using Function = PhShaderFunctionNode::Function;
+  const auto of = [&](Function what, float x) {
+    function->setFunction(what);
+    function->setIn(x);
+    return at(drawing, function, "out").r;
+  };
+  EXPECT_NEAR(of(Function::Tangent, 0.5f), 0.5463f, 0.02f);
+  EXPECT_NEAR(of(Function::ArcSine, 0.5f), 0.5236f, 0.02f);
+  EXPECT_NEAR(of(Function::ArcCosine, 0.8f), 0.6435f, 0.02f);
+  EXPECT_NEAR(of(Function::ArcCosine, 1.5f), 0.0f, 0.02f) << "a number";
+  EXPECT_NEAR(of(Function::ArcTangent, 0.5f), 0.4636f, 0.02f);
+  EXPECT_NEAR(of(Function::Truncate, -0.7f), 0.0f, 0.02f);
+  EXPECT_NEAR(of(Function::Reciprocal, 4.0f), 0.25f, 0.02f);
+  EXPECT_NEAR(of(Function::ToRadians, 45.0f), 0.7854f, 0.02f);
+  EXPECT_NEAR(of(Function::ToDegrees, 0.01f), 0.573f, 0.02f);
+
+  auto *math = drawing.add<PhShaderMathNode>();
+  math->setOperation(PhShaderMathNode::Operation::ArcTangent2);
+  math->setA(1.0f);
+  math->setB(2.0f);
+  EXPECT_NEAR(at(drawing, math, "out").r, 0.4636f, 0.02f);
+  math->setA(0.0f);
+  math->setB(0.0f);
+  EXPECT_NEAR(at(drawing, math, "out").r, 0.0f, 0.02f);
+}
+
+TEST_F(PhShaderGraphRender, AGradientMapGoesThroughAllItsColors) {
+  Drawing drawing;
+  auto *map = drawing.add<PhShaderGradientMapNode>();
+  const PhGradient gradient({{0.0f, PhColor(1.0f, 0.0f, 0.0f, 1.0f)},
+                             {0.4f, PhColor(0.0f, 1.0f, 0.0f, 1.0f)},
+                             {0.6f, PhColor(0.0f, 0.0f, 1.0f, 1.0f)},
+                             {0.6f, PhColor(1.0f, 1.0f, 1.0f, 1.0f)},
+                             {0.8f, PhColor(0.2f, 0.0f, 0.4f, 1.0f)}});
+  map->setGradient(gradient);
+  auto *amount = drawing.add<PhShaderFloatNode>();
+  drawing.wire(amount, "out", map, "amount");
+  for (const float x : {-1.0f, 0.1f, 0.4f, 0.5f, 0.59f, 0.61f, 0.7f, 2.0f}) {
+    amount->setValue(x);
+    const PhColor expected = gradient.color(x);
+    SCOPED_TRACE(x);
+    EXPECT_COLOR(at(drawing, map, "color"), expected.r, expected.g, expected.b);
+  }
+  // Kept in the file with all of them.
+  PhGraph opened;
+  ASSERT_TRUE(PhGraphArchive::loadGraph(opened, drawing.model()));
+  for (PhGraphNode *node : opened.nodes())
+    if (auto *read = dynamic_cast<PhShaderGradientMapNode *>(node))
+      EXPECT_EQ(read->gradient(), gradient);
+}
+
+TEST_F(PhShaderGraphRender, AShapeSaysHowFarItsEdgeIs) {
+  Drawing drawing;
+  auto *shape = drawing.add<PhShaderShapeNode>();
+  using Shape = PhShaderShapeNode::Shape;
+  auto *less = drawing.add<PhShaderMathNode>(); // seen from 0 to 1
+  less->setOperation(PhShaderMathNode::Operation::Add);
+  less->setB(0.5f);
+  drawing.wire(shape, "distance", less, "a");
+  // The pixel is not quite at the middle of the map.
+  const PhColor here = at(drawing, drawing.add<PhShaderUvNode>(), "uv");
+  EXPECT_NEAR(here.r, 0.5f, 0.03f);
+  EXPECT_NEAR(here.g, 0.5f, 0.03f);
+  // That pixel, `x` and `y` from the shape's middle, up being up.
+  const auto distance = [&](float x, float y) {
+    shape->setCenter({here.r - x, here.g + y});
+    return at(drawing, less, "out").r - 0.5f;
+  };
+  const auto mask = [&](float x, float y) {
+    shape->setCenter({here.r - x, here.g + y});
+    return at(drawing, shape, "mask").r;
+  };
+  shape->setExtent({0.4f, 0.4f});
+  EXPECT_NEAR(distance(0.0f, 0.0f), -0.2f, 0.02f);
+  EXPECT_NEAR(distance(0.3f, 0.0f), 0.1f, 0.02f);
+  EXPECT_NEAR(distance(0.0f, 0.3f), 0.1f, 0.02f);
+  EXPECT_NEAR(mask(0.1f, 0.1f), 1.0f, 0.02f);
+  EXPECT_NEAR(mask(0.3f, 0.1f), 0.0f, 0.02f);
+
+  shape->setShape(Shape::Rectangle);
+  shape->setExtent({0.6f, 0.2f});
+  EXPECT_NEAR(distance(0.2f, 0.0f), -0.1f, 0.02f);
+  EXPECT_NEAR(distance(0.0f, 0.2f), 0.1f, 0.02f);
+  EXPECT_NEAR(mask(0.28f, 0.08f), 1.0f, 0.02f);
+  shape->setRounding(1.0f);
+  EXPECT_NEAR(mask(0.28f, 0.08f), 0.0f, 0.02f) << "off with its corners";
+  shape->setRounding(0.0f);
+  shape->setAngle(90.0f);
+  EXPECT_NEAR(distance(0.2f, 0.0f), 0.1f, 0.02f) << "it stands";
+
+  // A triangle on its side: its corner on top is as far as the circle goes, its
+  // side below half as far.
+  shape->setShape(Shape::Polygon);
+  shape->setExtent({0.8f, 0.8f});
+  shape->setAngle(0.0f);
+  shape->setSides(3.0f);
+  EXPECT_NEAR(mask(0.0f, 0.35f), 1.0f, 0.02f);
+  EXPECT_NEAR(mask(0.0f, 0.45f), 0.0f, 0.02f);
+  EXPECT_NEAR(mask(0.0f, -0.15f), 1.0f, 0.02f);
+  EXPECT_NEAR(mask(0.0f, -0.25f), 0.0f, 0.02f);
+  EXPECT_NEAR(distance(0.0f, -0.4f), 0.2f, 0.02f);
+  EXPECT_NEAR(distance(0.0f, 0.5f), 0.1f, 0.02f) << "from the corner";
+  shape->setRounding(1.0f);
+  EXPECT_NEAR(mask(0.0f, 0.35f), 0.0f, 0.02f);
+  EXPECT_NEAR(distance(0.0f, 0.3f), 0.1f, 0.02f) << "the circle in it";
+}
+
+// Of a regular grid, in space and flat, it is known what they are.
+TEST_F(PhShaderGraphRender, ACellKnowsItsMiddleAndItsEdge) {
+  Drawing drawing;
+  auto *voronoi = drawing.add<PhShaderVoronoiNode>();
+  voronoi->setScale(1.0f);
+  voronoi->setIrregularity(0.0f);
+  auto *flat = drawing.add<PhShaderVector2Node>();
+  flat->setValue({3.8f, -1.5f});
+  drawing.wire(flat, "out", voronoi, "position");
+  EXPECT_NEAR(at(drawing, voronoi, "distance").r, 0.3f, 0.02f);
+  EXPECT_NEAR(at(drawing, voronoi, "edge").r, 0.2f, 0.02f);
+  // In space it is as far off the middle in z as well.
+  drawing.graph.removeNode(flat);
+  auto *space = drawing.add<PhShaderVector3Node>();
+  space->setValue({3.8f, -1.5f, 7.1f});
+  drawing.wire(space, "out", voronoi, "position");
+  EXPECT_NEAR(at(drawing, voronoi, "distance").r, 0.5f, 0.02f);
+  EXPECT_NEAR(at(drawing, voronoi, "edge").r, 0.1f, 0.02f);
+  const float cell = at(drawing, voronoi, "cell").r;
+  space->setValue({3.1f, -1.1f, 7.9f});
+  EXPECT_NEAR(at(drawing, voronoi, "cell").r, cell, 0.01f) << "the same one";
+
+  // Astray, it is a matter of the numbers; that they are some, and differ.
+  voronoi->setIrregularity(1.0f);
+  float least = 1.0f;
+  float most = 0.0f;
+  for (int i = 0; i < 6; ++i) {
+    space->setValue({1.37f * i, 0.71f * i, -2.3f * i});
+    const float random = at(drawing, voronoi, "cell").r;
+    least = std::min(least, random);
+    most = std::max(most, random);
+  }
+  EXPECT_GT(most - least, 0.2f);
 }
 
 // With what stands beside it keeping light out too, which both read of the

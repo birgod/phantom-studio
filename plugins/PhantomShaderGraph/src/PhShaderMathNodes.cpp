@@ -52,6 +52,11 @@ void PhShaderMathNode::write(PhShaderWriter &out) const {
   case Operation::Step:
     code = call("step");
     break;
+  case Operation::ArcTangent2:
+    // Of nothing at all it is no number on some GPUs.
+    code =
+        std::format("atan2({0}, ({1}) + step(abs({0}) + abs({1}), 0.0))", a, b);
+    break;
   }
   out.set("out", width, code);
 }
@@ -113,6 +118,31 @@ void PhShaderFunctionNode::write(PhShaderWriter &out) const {
     break;
   case Function::Logarithm:
     code = std::format("log(max({}, 1e-20))", in);
+    break;
+  case Function::Tangent:
+    code = call("tan");
+    break;
+  case Function::ArcSine:
+    // Past 1 it has no answer.
+    code = std::format("asin(clamp({}, -1.0, 1.0))", in);
+    break;
+  case Function::ArcCosine:
+    code = std::format("acos(clamp({}, -1.0, 1.0))", in);
+    break;
+  case Function::ArcTangent:
+    code = call("atan");
+    break;
+  case Function::Truncate:
+    code = call("trunc");
+    break;
+  case Function::Reciprocal:
+    code = std::format("1.0 / ({})", in);
+    break;
+  case Function::ToRadians:
+    code = call("radians");
+    break;
+  case Function::ToDegrees:
+    code = call("degrees");
     break;
   }
   out.set("out", width, code);
@@ -200,10 +230,13 @@ PH_REGISTRATION {
       .value("Min", Operation::Min)
       .value("Max", Operation::Max)
       .value("Step", Operation::Step)
+      .value("ArcTangent2", Operation::ArcTangent2)
       .endEnum()
       .property("operation", &PhShaderMathNode::operation,
                 &PhShaderMathNode::setOperation)
-      .meta(PhMeta::Description, "Step is 1 where b is at least a, else 0.")
+      .meta(PhMeta::Description,
+            "Step is 1 where b is at least a, else 0. ArcTangent2 is the "
+            "angle, in radians, of the way that goes a up and b to the right.")
       .property("a", &PhShaderMathNode::a, &PhShaderMathNode::setA)
       .property("b", &PhShaderMathNode::b, &PhShaderMathNode::setB);
   PhType<PhShaderFunctionNode>("ShaderFunctionNode")
@@ -227,11 +260,21 @@ PH_REGISTRATION {
       .value("Cosine", Function::Cosine)
       .value("Exponential", Function::Exponential)
       .value("Logarithm", Function::Logarithm)
+      .value("Tangent", Function::Tangent)
+      .value("ArcSine", Function::ArcSine)
+      .value("ArcCosine", Function::ArcCosine)
+      .value("ArcTangent", Function::ArcTangent)
+      .value("Truncate", Function::Truncate)
+      .value("Reciprocal", Function::Reciprocal)
+      .value("ToRadians", Function::ToRadians)
+      .value("ToDegrees", Function::ToDegrees)
       .endEnum()
       .property("function", &PhShaderFunctionNode::function,
                 &PhShaderFunctionNode::setFunction)
       .meta(PhMeta::Description,
-            "Saturate keeps it from 0 to 1. Sine and cosine are of radians.")
+            "Saturate keeps it from 0 to 1. Sine, cosine and tangent are of "
+            "radians, and the arc ones give them. Truncate cuts off what is "
+            "after the point; Reciprocal is 1 over it.")
       .property("in", &PhShaderFunctionNode::in, &PhShaderFunctionNode::setIn);
   PhType<PhShaderMixNode>("ShaderMixNode")
       .module("ShaderGraph")

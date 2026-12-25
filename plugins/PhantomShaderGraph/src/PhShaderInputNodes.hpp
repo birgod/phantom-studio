@@ -12,9 +12,45 @@ public:
   void write(PhShaderWriter &out) const override;
   float value() const { return _value; }
   void setValue(float v) { change(_value, v, "value"); }
+  float min() const { return _min; }
+  void setMin(float v) { change(_min, v, "min"); }
+  float max() const { return _max; }
+  void setMax(float v) { change(_max, v, "max"); }
 
 private:
   float _value = 0.0f;
+  float _min = 0.0f;
+  float _max = 0.0f;
+};
+
+// 1 or 0.
+class PhShaderBoolNode : public PhShaderValueNode {
+public:
+  PhShaderBoolNode();
+  void write(PhShaderWriter &out) const override;
+  bool value() const { return _value; }
+  void setValue(bool v) { change(_value, v, "value"); }
+
+private:
+  bool _value = false;
+};
+
+// One of a few, by their names: a number, from 0 on.
+class PhShaderChoiceNode : public PhShaderValueNode {
+public:
+  PhShaderChoiceNode();
+  void write(PhShaderWriter &out) const override;
+  // A name a line.
+  const std::string &choices() const { return _choices; }
+  void setChoices(const std::string &v) { change(_choices, v, "choices"); }
+  int value() const { return _value; }
+  void setValue(int v) { change(_value, v, "value"); }
+  // As PhMeta::OptionsMethod has them.
+  std::string valueOptions() const;
+
+private:
+  std::string _choices = "First\nSecond";
+  int _value = 0;
 };
 
 class PhShaderVector2Node : public PhShaderValueNode {
@@ -37,6 +73,17 @@ public:
 
 private:
   PhVector3f _value = PhVector3f::Zero();
+};
+
+class PhShaderVector4Node : public PhShaderValueNode {
+public:
+  PhShaderVector4Node();
+  void write(PhShaderWriter &out) const override;
+  const PhVector4f &value() const { return _value; }
+  void setValue(const PhVector4f &v) { change(_value, v, "value"); }
+
+private:
+  PhVector4f _value = PhVector4f::Zero();
 };
 
 class PhShaderColorNode : public PhShaderValueNode {

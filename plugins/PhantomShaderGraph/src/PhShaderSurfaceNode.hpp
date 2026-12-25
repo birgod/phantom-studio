@@ -39,10 +39,20 @@ public:
   }
   float specularIor() const { return _specularIor; }
   void setSpecularIor(float v) { change(_specularIor, v, "specularIor"); }
+  const PhColor &specularColor() const { return _specularColor; }
+  void setSpecularColor(const PhColor &v) {
+    change(_specularColor, v, "specularColor");
+  }
+  float diffuseRoughness() const { return _diffuseRoughness; }
+  void setDiffuseRoughness(float v) {
+    change(_diffuseRoughness, v, "diffuseRoughness");
+  }
   float coatWeight() const { return _coatWeight; }
   void setCoatWeight(float v) { change(_coatWeight, v, "coatWeight"); }
   float coatRoughness() const { return _coatRoughness; }
   void setCoatRoughness(float v) { change(_coatRoughness, v, "coatRoughness"); }
+  float coatIor() const { return _coatIor; }
+  void setCoatIor(float v) { change(_coatIor, v, "coatIor"); }
   const PhVector3f &offset() const { return _offset; }
   void setOffset(const PhVector3f &v) { change(_offset, v, "offset"); }
   float maxOffset() const override { return _maxOffset; }
@@ -59,8 +69,11 @@ private:
   float _emissionLuminance = 1.0f;
   float _specularWeight = 1.0f;
   float _specularIor = 1.5f;
+  PhColor _specularColor = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
+  float _diffuseRoughness = 0.0f;
   float _coatWeight = 0.0f;
   float _coatRoughness = 0.0f;
+  float _coatIor = 1.6f;
   PhVector3f _offset = PhVector3f::Zero();
   float _maxOffset = 1.0f;
 };

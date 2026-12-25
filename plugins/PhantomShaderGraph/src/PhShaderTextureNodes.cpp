@@ -130,6 +130,37 @@ void PhShaderGradientNode::write(PhShaderWriter &out) const {
                       out.input("to", 4), out.local("out_amount")));
 }
 
+PhShaderGradientMapNode::PhShaderGradientMapNode() {
+  setName("Gradient Map");
+  addInput("amount", "float");
+  addOutput("color", "float4");
+  addOutput("alpha", "float");
+}
+void PhShaderGradientMapNode::write(PhShaderWriter &out) const {
+  const auto literal = [](const PhColor &color) {
+    return phShaderLiteral({color.r, color.g, color.b, color.a}, 4);
+  };
+  const auto &stops = _gradient.stops();
+  const std::string along = out.local("along");
+  const std::string color = out.local("color");
+  out.line(std::format("float {} = {};", along,
+                       out.wired("amount") ? out.input("amount", 1)
+                                           : std::string("at.uv.x")));
+  out.line(std::format("float4 {} = {};", color,
+                       literal(stops.empty() ? PhColor(1.0f, 1.0f, 1.0f, 1.0f)
+                                             : stops.front().color)));
+  // Each over those before it. Two at one place are a hard edge.
+  for (size_t i = 1; i < stops.size(); ++i) {
+    const float before = stops[i - 1].position;
+    out.line(std::format(
+        "{0} = lerp({0}, {1}, saturate(({2} - {3}) / {4}));", color,
+        literal(stops[i].color), along, phShaderLiteral({before}, 1),
+        phShaderLiteral({std::max(stops[i].position - before, 1e-6f)}, 1)));
+  }
+  out.set("color", 4, color);
+  out.set("alpha", 1, color + ".a");
+}
+
 PH_REGISTRATION {
   constexpr const char *kName = "The name materials and layers set the texture "
                                 "by. Nodes of the same name read the "
@@ -247,4 +278,19 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Which way Linear goes, or where Angular starts: 0 is to the "
             "right, 90 up. Radial has none.");
+  PhType<PhShaderGradientMapNode>("ShaderGradientMapNode")
+      .module("ShaderGraph")
+      .constructor<>()
+      .base<PhShaderNode>()
+      .typeMeta(PhMeta::Category, "Texture")
+      .typeMeta(PhMeta::Description,
+                "The colour of a gradient of any number of them, at an amount "
+                "from 0 to 1: a noise as fire, a brightness as heat. With "
+                "nothing wired in, from left to right across the UV map or "
+                "the layer.")
+      .property("gradient", &PhShaderGradientMapNode::gradient,
+                &PhShaderGradientMapNode::setGradient)
+      .meta(PhMeta::Description,
+            "The colours, as the Color node has them. Two at one place are a "
+            "hard edge.");
 }

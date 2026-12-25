@@ -19,8 +19,11 @@ PhShaderSurfaceNode::PhShaderSurfaceNode() {
   addInput("emissionLuminance", "float");
   addInput("specularWeight", "float");
   addInput("specularIor", "float");
+  addInput("specularColor", "float3");
+  addInput("diffuseRoughness", "float");
   addInput("coatWeight", "float");
   addInput("coatRoughness", "float");
+  addInput("coatIor", "float");
   addInput("offset", "float3");
 }
 
@@ -52,13 +55,14 @@ void PhShaderSurfaceNode::write(PhShaderWriter &out) const {
   field("baseColor", std::format("max({}, 0.0)", out.input("baseColor", 3)));
   field("metalness", number("metalness"));
   field("roughness", number("roughness"));
-  field("diffuseRoughness", "0.0");
+  field("diffuseRoughness", number("diffuseRoughness"));
   field("specularWeight", number("specularWeight"));
   field("specularIor", out.input("specularIor", 1));
-  field("specularColor", "(float3)1.0");
+  field("specularColor",
+        std::format("max({}, 0.0)", out.input("specularColor", 3)));
   field("coatWeight", number("coatWeight"));
   field("coatRoughness", number("coatRoughness"));
-  field("coatIor", "1.6");
+  field("coatIor", out.input("coatIor", 1));
   field("occlusion", number("occlusion"));
   field("normal", out.wired("normal")
                       ? std::format("phGraphNormalize({}, at.normal)",
@@ -118,12 +122,28 @@ PH_REGISTRATION {
   type.property("specularIor", &PhShaderSurfaceNode::specularIor,
                 &PhShaderSurfaceNode::setSpecularIor)
       .meta(PhMeta::Min, 1.0)
-      .meta(PhMeta::Max, 3.0);
+      .meta(PhMeta::Max, 3.0)
+      .property("specularColor", &PhShaderSurfaceNode::specularColor,
+                &PhShaderSurfaceNode::setSpecularColor)
+      .meta(PhMeta::Description,
+            "Tints what a surface that is no metal mirrors; a metal's has the "
+            "base colour.");
+  part(type.property("diffuseRoughness", &PhShaderSurfaceNode::diffuseRoughness,
+                     &PhShaderSurfaceNode::setDiffuseRoughness))
+      .meta(PhMeta::Description,
+            "How dusty it is: flatter towards its edges, as clay and the moon "
+            "are.");
   part(type.property("coatWeight", &PhShaderSurfaceNode::coatWeight,
                      &PhShaderSurfaceNode::setCoatWeight));
   part(type.property("coatRoughness", &PhShaderSurfaceNode::coatRoughness,
                      &PhShaderSurfaceNode::setCoatRoughness));
-  type.property("offset", &PhShaderSurfaceNode::offset,
+  type.property("coatIor", &PhShaderSurfaceNode::coatIor,
+                &PhShaderSurfaceNode::setCoatIor)
+      .meta(PhMeta::Min, 1.0)
+      .meta(PhMeta::Max, 3.0)
+      .meta(PhMeta::Description,
+            "The coat's index of refraction: the higher, the more it mirrors.")
+      .property("offset", &PhShaderSurfaceNode::offset,
                 &PhShaderSurfaceNode::setOffset)
       .meta(PhMeta::Description,
             "How far each vertex of the mesh moves, in metres along the axes "

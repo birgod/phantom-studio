@@ -105,6 +105,8 @@ PhShaderWriter::Value PhShaderWriter::read(const std::string &name) {
   const PhVariant value = _node->getProperty(name);
   if (value.isNumeric())
     return {phShaderLiteral({value.toFloat()}, 1), 1};
+  if (value.isBool())
+    return {value.toBool() ? "1.0" : "0.0", 1};
   if (const auto color = value.getAs<PhColor>())
     return {phShaderLiteral({color->r, color->g, color->b, color->a}, 4), 4};
   if (const auto vector = value.getAs<PhVector2f>())
@@ -149,26 +151,32 @@ void PhShaderWriter::set(const std::string &output, int width,
   _shader->outputs[port] = {variable, width};
 }
 
-std::string PhShaderWriter::parameter(const std::string &name,
-                                      const std::string &type,
-                                      const std::string &description,
-                                      std::array<float, 4> value) {
+std::string PhShaderWriter::parameter(const PhShaderGraphParameter &asked) {
+  const int width = phShaderWidth(asked.type);
   auto &values = _source.program.values;
-  auto found = std::ranges::find(values, name, &PhShaderGraphParameter::name);
-  if (found != values.end() && found->type != type) {
-    fail(std::format("\"{}\" is a {} in another node", name, found->type));
-    return phShaderLiteral(value, phShaderWidth(type));
+  auto found =
+      std::ranges::find(values, asked.name, &PhShaderGraphParameter::name);
+  if (found != values.end() && found->type != asked.type) {
+    fail(
+        std::format("\"{}\" is a {} in another node", asked.name, found->type));
+    return phShaderLiteral(asked.value, width);
   }
   if (found == values.end()) {
     if (values.size() == Program::MaxValues) {
       fail(std::format("A graph has at most {} values", Program::MaxValues));
-      return phShaderLiteral(value, phShaderWidth(type));
+      return phShaderLiteral(asked.value, width);
     }
-    values.push_back({name, type, description, value});
+    values.push_back(asked);
     found = std::prev(values.end());
   }
+  if (found->min == found->max) {
+    found->min = asked.min;
+    found->max = asked.max;
+  }
+  if (found->choices.empty())
+    found->choices = asked.choices;
   return phShaderConvert(std::format("phValues[{}]", found - values.begin()), 4,
-                         phShaderWidth(type));
+                         width);
 }
 
 void PhShaderWriter::usesTime() {

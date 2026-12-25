@@ -1,6 +1,7 @@
 #pragma once
 
 #include <core/PhColor.hpp>
+#include <core/PhGradient.hpp>
 #include "PhShaderNode.hpp"
 
 // A shader graph's textures: each is one a material sets, by its name.
@@ -108,4 +109,17 @@ private:
   PhColor _from = PhColor(0.0f, 0.0f, 0.0f, 1.0f);
   PhColor _to = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
   float _angle = 0.0f;
+};
+
+// Any number of colours along a line, where Gradient has two.
+class PhShaderGradientMapNode : public PhShaderNode {
+public:
+  PhShaderGradientMapNode();
+  void write(PhShaderWriter &out) const override;
+  const PhGradient &gradient() const { return _gradient; }
+  void setGradient(const PhGradient &v) { change(_gradient, v, "gradient"); }
+
+private:
+  PhGradient _gradient{{{0.0f, PhColor(0.0f, 0.0f, 0.0f, 1.0f)},
+                        {1.0f, PhColor(1.0f, 1.0f, 1.0f, 1.0f)}}};
 };
