@@ -23,19 +23,11 @@ void PhParticlePlayback::advance(double seconds) {
   }
 }
 
-void PhParticlePlayback::prepare(PhParticleResource *particles,
-                                 const PhParticleSystem::Source &source,
-                                 PhGpuCommandBuffer *commands) {
+bool PhParticlePlayback::take(PhParticleResource *particles) {
   _hasAsset = particles != nullptr;
-  // Held still, a source that has come is one the moment shown is born on.
-  if (source.isReady() != _sourceReady) {
-    _sourceReady = source.isReady();
-    if (_state != PhPlaybackState::Playing)
-      _system.clear();
-  }
   if (!particles || _state == PhPlaybackState::Stopped) {
     _system.clear();
-    return;
+    return false;
   }
   auto settings = particles->settings();
   const bool regraphed = takeGraph(*particles);
@@ -49,8 +41,67 @@ void PhParticlePlayback::prepare(PhParticleResource *particles,
     if (_state != PhPlaybackState::Playing)
       _system.clear();
   }
-  _system.moveTo(_position, _emitter);
+  return true;
+}
+
+std::vector<PhParticleSystem::Follower>
+PhParticlePlayback::lead(const std::vector<Follow> &followers) {
+  std::vector<PhParticleSystem::Follower> born;
+  _tail = 0.0;
+  for (const Follow &each : followers) {
+    PhParticlePlayback &playback = *each.playback;
+    playback._state = _state;
+    playback._position = _position;
+    playback._sourceReady = true;
+    if (!playback.take(each.particles))
+      continue;
+    PhParticleSystem::Follower &follower = born.emplace_back();
+    follower.system = &playback._system;
+    follower.emitter = playback._emitter;
+    follower.event = each.event;
+    follower.inherit = each.inherit;
+    follower.colored = each.colored;
+    follower.followers = playback.lead(each.followers);
+    const PhParticleSettings &settings = *playback._settings;
+    _tail =
+        std::max(_tail, std::max(settings.lifetime.x(), settings.lifetime.y()) +
+                            settings.trail + playback._tail);
+    // Held still, one that has to begin again needs all it is born of again.
+    if (_state != PhPlaybackState::Playing && !playback._system.hasBegun())
+      _system.clear();
+  }
+  return born;
+}
+
+void PhParticlePlayback::led(const std::vector<Follow> &followers,
+                             PhGpuCommandBuffer *commands) {
+  for (const Follow &each : followers) {
+    each.playback->_failed =
+        _failed || (each.particles && !each.playback->_system.link(commands));
+    each.playback->led(each.followers, commands);
+  }
+}
+
+void PhParticlePlayback::prepare(PhParticleResource *particles,
+                                 const PhParticleSystem::Source &source,
+                                 PhGpuCommandBuffer *commands,
+                                 const std::vector<Follow> &followers) {
+  // Held still, a source that has come is one the moment shown is born on.
+  if (source.isReady() != _sourceReady) {
+    _sourceReady = source.isReady();
+    if (_state != PhPlaybackState::Playing)
+      _system.clear();
+  }
+  const bool taken = take(particles);
+  auto born = lead(followers);
+  if (!taken) {
+    for (const auto &each : born)
+      each.system->clear();
+    return;
+  }
+  _system.moveTo(_position, _emitter, std::move(born));
   _failed = !_system.prepare(source, commands) || !_system.link(commands);
+  led(followers, commands);
 }
 
 bool PhParticlePlayback::takeGraph(const PhParticleResource &particles) {
@@ -156,7 +207,7 @@ double PhParticlePlayback::end() const {
   // The settings may not have been seen yet: then it cannot end.
   if (!_settings)
     return std::numeric_limits<double>::max();
-  return _emitter.duration +
+  return _tail + _emitter.duration +
          std::max(_settings->lifetime.x(), _settings->lifetime.y()) +
          _settings->trail;
 }

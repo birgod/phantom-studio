@@ -6528,6 +6528,7 @@ type Scene3d.ParticleComponent3d : Component3d
   property collisionMask: unsigned int
   property emitDuration: double [s]
   property forceMask: unsigned int
+  property inheritVelocity: float
   property liveCount: int [readonly]
   property loop: bool
   property particles: Ref<ParticleResource>
@@ -6541,6 +6542,7 @@ type Scene3d.ParticleComponent3d : Component3d
   property source: Ref<Node3d>
   property sourceArea: ParticleSourceArea
   property sourceColor: bool
+  property sourceEvent: ParticleEvent
   property sourceTexture: Ref<TextureResource>
   property space: ParticleSpace
   property speedScale: float
@@ -8167,6 +8169,7 @@ enum PanoramicProjectorShadingMode: Light=0 Decal=1
 enum PaperSize: A5=0 A4=1 A3=2 A2=3 A1=4 A0=5 Letter=6 Tabloid=7
 enum ParticleBlend: Additive=0 Alpha=1
 enum ParticleCollision: None=0 Bounce=1 Die=2
+enum ParticleEvent: Alive=0 Death=1 Hit=2
 enum ParticleFacing: Billboard=0 Stretched=1 Ribbon=2
 enum ParticleForceArea: Everywhere=0 Sphere=1 Box=2
 enum ParticleForceKind: Attract=0 Vortex=1 Wind=2 Turbulence=3 Kill=4 Surface=5 Field=6

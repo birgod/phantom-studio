@@ -16,6 +16,7 @@
 #include "render/PhGpuSort.hpp"
 #include "render/PhMeshPlacements.hpp"
 #include "render/PhParticleEntries.hpp"
+#include "render/PhParticleEvents.hpp"
 #include "render/PhPointGrid.hpp"
 #include "render/PhSceneDepth.hpp"
 #include "render/PhSight.hpp"
@@ -271,7 +272,8 @@ makeStep(PhGpuDevice &device, const std::string &shader,
                                                        : 6;
   desc.samplers =
       static_cast<uint32_t>(textures) + (kind == Kind::Texture ? 1 : 0);
-  desc.readWriteStorageBuffers = 2;
+  // The particles, their trails, what became of them.
+  desc.readWriteStorageBuffers = 3;
   desc.uniformBuffers = 1;
   desc.threadsX = kThreads;
   auto made = device.newComputePipeline();
@@ -468,6 +470,14 @@ struct PhParticleSystem::Impl {
   };
   std::deque<Births> births;
   bool overflowing = false;
+  // Of a follower, the last step there was something for it to be born of, and
+  // that its slots still hold those of another time.
+  std::optional<uint64_t> lastFed;
+  uint32_t fedFrom = 0; // how many slots what it is born of has, 0 for none
+  bool stale = false;
+  bool fresh = false; // begun, and not gone anywhere yet
+  // moveTo()'s, until prepare() is over.
+  std::vector<Follower> followers;
 
   double lastTime = 0.0;
   PhMatrix4f lastMatrix = PhMatrix4f::Identity();
@@ -505,6 +515,8 @@ struct PhParticleSystem::Impl {
   // ── The GPU's ─────────────────────────────────────────────────────────────
   std::unique_ptr<PhGpuBuffer> particles;
   std::unique_ptr<PhGpuBuffer> trails;
+  std::unique_ptr<PhGpuBuffer> notes;      // particle_notes.hlsli, by the slot
+  PhParticleEvents events;                 // what bears a follower's
   std::unique_ptr<PhGpuBuffer> trailQuads; // the indices of one trail's
   std::unique_ptr<PhGpuBuffer> table;
   std::unique_ptr<PhGpuBuffer> colliders; // PhColliderEntry
@@ -552,7 +564,10 @@ struct PhParticleSystem::Impl {
 
   // As if every step before `step` had been taken, with what has come of them
   // dead by now.
-  void begin(uint64_t step, const Emitter &emitter) {
+  // Of a follower, `leader` is what it is born of.
+  void begin(uint64_t step, double seconds, const Emitter &emitter,
+             const Impl *leader = nullptr) {
+    fedFrom = leader ? leader->capacity : 0;
     const uint64_t period = durationSteps(emitter);
     emission = {0.0, 0, rateFor(emitter), stepSeconds};
     uint64_t bursts = step > 0 ? 1 : 0;
@@ -568,6 +583,14 @@ struct PhParticleSystem::Impl {
     drawnCount = 0;
     overflowing = false;
     begun = true;
+    lastFed.reset();
+    stale = fresh = true;
+    lastColliders.clear();
+    lastForces.clear();
+    lastTime = seconds;
+    lastMatrix = emitter.matrix;
+    lastSource = emitter.sourceMatrix;
+    seed = emitter.seed;
   }
 
   // Where the emitter and its source are at one end of a step.
@@ -637,16 +660,20 @@ struct PhParticleSystem::Impl {
     pullsStale |= renew(pulls, std::move(entries));
   }
 
-  void planStep(const Emitter &emitter, const Place &from, const Place &to) {
+  // Of a follower, `leader` has planned as many already.
+  void planStep(const Emitter &emitter, const Place &from, const Place &to,
+                const Impl *leader) {
     const PhParticleSettings &s = *settings;
     const uint64_t step = planned++;
+    if (leader && leader->pending[pending.size()].step.range[2] > 0)
+      lastFed = step;
     const uint64_t period = durationSteps(emitter);
-    const bool emitting = emitter.loop || step < period;
+    const bool emitting = !leader && (emitter.loop || step < period);
     emission.setRate(step, emitting ? rateFor(emitter) : 0.0);
 
     const bool beginning = emitter.loop ? step % period == 0 : step == 0;
     const uint64_t burst =
-        beginning ? static_cast<uint64_t>(std::max(s.burst, 0)) : 0;
+        beginning && !leader ? static_cast<uint64_t>(std::max(s.burst, 0)) : 0;
     const double before = emission.at(step);
     const double after = emission.at(step + 1);
     const double first = std::ceil(before);
@@ -681,6 +708,13 @@ struct PhParticleSystem::Impl {
         oldest > firstNew ? static_cast<uint32_t>(oldest - firstNew) : 0;
     u.born[2] = static_cast<uint32_t>(burst);
     u.born[3] = emitter.seed;
+    if (leader) {
+      // Any slot may hold one: the GPU alone knows. As long as one can live on.
+      const bool any = lastFed && step - *lastFed <= lifeSteps();
+      u.range[0] = u.range[1] = 0;
+      u.range[2] = u.born[0] = any ? capacity : 0;
+      u.trail[3] = 1;
+    }
     const double through = after - before;
     u.timing[0] =
         through > 0.0 ? static_cast<float>((first - before) / through) : 0.0f;
@@ -814,6 +848,54 @@ struct PhParticleSystem::Impl {
     return u;
   }
   // With room for so many, for the buffer to stay the same as more are born.
+  double stepFor(const std::vector<Follower> &following) const;
+  static void keepStep(PhParticleSystem &system, double step,
+                       const std::vector<Follower> &following);
+  uint64_t windowSteps(const std::vector<Follower> &following) const;
+  void beginFollowers(uint64_t step, double seconds,
+                      const std::vector<Follower> &all) const;
+  void lead(double seconds, uint64_t target,
+            const std::vector<Follower> &following);
+  void advance(double seconds, uint64_t target, const Emitter &emitter,
+               const Impl *leader);
+
+  struct Bound {
+    PhGpuTexture *texture;
+    PhGpuSampler *sampler;
+  };
+  // What the steps of one frame have in common.
+  struct Run {
+    Impl *impl = nullptr;
+    const Follower *as = nullptr; // none for the first
+    Source source;
+    bool ready = false;
+    bool linear = false;
+    // The cache's, or the graph's own.
+    PhGpuComputePipeline *pipeline = nullptr;
+    std::shared_ptr<PhGpuComputePipeline> graphed;
+    // The step's block, and what the graph is given after it.
+    std::vector<uint8_t> block;
+    std::vector<Bound> textures;
+    std::vector<PhGpuBuffer *> read;
+    size_t grid = 0; // where in those its two are
+    std::vector<Run> followers;
+  };
+  bool start(PhGpuDevice &device, PhGpuCommandBuffer &commands, Run &run,
+             const std::vector<Follower> &following);
+  static uint64_t costOf(const Run &run, size_t which);
+  // The `which`th of the steps left, and those of the followers after it. Of a
+  // follower, `leader` has gone that one already.
+  bool go(PhGpuDevice &device, PhGpuCommandBuffer &commands, Run &run,
+          size_t which, const Impl *leader);
+  bool stepOn(PhGpuDevice &device, PhGpuCommandBuffer &commands, Run &run,
+              size_t which);
+  bool bearFrom(PhGpuCommandBuffer &commands, const Run &run, size_t which,
+                const Impl &leader);
+  static void finish(Run &run, size_t taken);
+  // Has the GPU hold what an edit changed, without a step to show it.
+  static bool freshen(PhGpuDevice &device, Impl &impl,
+                      const std::vector<Follower> &following);
+
   // Has those of a liquid keep out of one another's way, after a step.
   bool settle(PhGpuDevice &device, PhGpuCommandBuffer &commands,
               LiquidUniform u, int rounds);
@@ -865,10 +947,6 @@ struct PhParticleSystem::Impl {
 
   float sinceDrawn() const { return pending.empty() ? sinceStep : 0.0f; }
 
-  struct Bound {
-    PhGpuTexture *texture;
-    PhGpuSampler *sampler;
-  };
   // What the graph's shader takes after the step's own `block`, and its
   // textures, which `graph` and the white one keep.
   std::vector<Bound> bindGraph(std::vector<uint8_t> &block) const {
@@ -917,10 +995,8 @@ void PhParticleSystem::setSettings(
   if (!settings)
     settings = std::make_shared<const PhParticleSettings>();
   // What was kept is of other moments.
-  const double step = stepOf(*settings);
-  if (settings->trail != _impl->settings->trail || step != _impl->stepSeconds)
+  if (settings->trail != _impl->settings->trail)
     clear();
-  _impl->stepSeconds = step;
   _impl->settings = std::move(settings);
   _impl->tableStale = true;
   _impl->pointsFor.reset();
@@ -979,66 +1055,118 @@ void PhParticleSystem::clear() {
   _impl->links.clear();
 }
 
-void PhParticleSystem::moveTo(double seconds, const Emitter &emitter) {
+// The shortest that any of them needs, for all go in step.
+double
+PhParticleSystem::Impl::stepFor(const std::vector<Follower> &following) const {
+  double step = stepOf(*settings);
+  for (const Follower &each : following)
+    step = std::min(step, each.system->_impl->stepFor(each.followers));
+  return step;
+}
+
+void PhParticleSystem::Impl::keepStep(PhParticleSystem &system, double step,
+                                      const std::vector<Follower> &following) {
+  if (system._impl->stepSeconds != step)
+    system.clear();
+  system._impl->stepSeconds = step;
+  for (const Follower &each : following)
+    keepStep(*each.system, step, each.followers);
+}
+
+// How far back something that can be seen of them may have begun.
+uint64_t PhParticleSystem::Impl::windowSteps(
+    const std::vector<Follower> &following) const {
+  uint64_t longest = 0;
+  for (const Follower &each : following)
+    longest =
+        std::max(longest, each.system->_impl->windowSteps(each.followers));
+  return lifeSteps() + longest;
+}
+
+void PhParticleSystem::Impl::beginFollowers(
+    uint64_t step, double seconds, const std::vector<Follower> &all) const {
+  for (const Follower &each : all) {
+    each.system->_impl->begin(step, seconds, each.emitter, this);
+    each.system->_impl->beginFollowers(step, seconds, each.followers);
+  }
+}
+
+void PhParticleSystem::moveTo(double seconds, const Emitter &emitter,
+                              std::vector<Follower> followers) {
   seconds = std::max(0.0, seconds);
+  Impl::keepStep(*this, _impl->stepFor(followers), followers);
   const auto target = static_cast<uint64_t>(
       std::floor(seconds / _impl->stepSeconds + kSameMoment));
-  const uint64_t window = _impl->lifeSteps();
-  const bool anew = !_impl->begun || emitter.seed != _impl->seed ||
-                    target < _impl->planned || target - _impl->planned > window;
-  if (anew) {
-    _impl->begin(target > window ? target - window : 0, emitter);
-    _impl->lastColliders.clear();
-    _impl->lastForces.clear();
-    _impl->lastTime = seconds;
-    _impl->lastMatrix = emitter.matrix;
-    _impl->lastSource = emitter.sourceMatrix;
-    _impl->seed = emitter.seed;
+  const uint64_t window = _impl->windowSteps(followers);
+  if (!_impl->begun || _impl->fedFrom != 0 || emitter.seed != _impl->seed ||
+      target < _impl->planned || target - _impl->planned > window) {
+    const uint64_t first = target > window ? target - window : 0;
+    clear();
+    _impl->begin(first, seconds, emitter);
+    _impl->beginFollowers(first, seconds, followers);
   }
+  _impl->advance(seconds, target, emitter, nullptr);
+  _impl->lead(seconds, target, followers);
+  _impl->followers = std::move(followers);
+}
 
-  phHoldFields(_impl->fields, _impl->shownColliders(emitter),
-               Impl::shownForces(emitter));
-  _impl->setColliders(emitter);
-  _impl->setForces(emitter);
-  const double met = double(_impl->planned) * _impl->stepSeconds;
+// They have the same steps left as this one, for each to come after its own.
+void PhParticleSystem::Impl::lead(double seconds, uint64_t target,
+                                  const std::vector<Follower> &following) {
+  const uint64_t done = planned - pending.size();
+  for (const Follower &each : following) {
+    Impl &impl = *each.system->_impl;
+    if (impl.fedFrom != capacity || impl.seed != each.emitter.seed ||
+        impl.planned - impl.pending.size() != done)
+      each.system->clear();
+    if (!impl.begun)
+      impl.begin(done, seconds, each.emitter, this);
+    impl.advance(seconds, target, each.emitter, this);
+    impl.lead(seconds, target, each.followers);
+  }
+}
+
+void PhParticleSystem::Impl::advance(double seconds, uint64_t target,
+                                     const Emitter &emitter,
+                                     const Impl *leader) {
+  phHoldFields(fields, shownColliders(emitter), shownForces(emitter));
+  setColliders(emitter);
+  setForces(emitter);
+  const double met = double(planned) * stepSeconds;
   const auto partAt = [&](uint64_t step) {
-    return seconds > met ? static_cast<float>(std::clamp(
-                               (double(step) * _impl->stepSeconds - met) /
-                                   (seconds - met),
-                               0.0, 1.0))
-                         : 1.0f;
+    return seconds > met
+               ? static_cast<float>(std::clamp(
+                     (double(step) * stepSeconds - met) / (seconds - met), 0.0,
+                     1.0))
+               : 1.0f;
   };
 
   // Where the emitter was in between is on the way from where it was.
-  const double since = seconds - _impl->lastTime;
+  const double since = seconds - lastTime;
   const auto placeAt = [&](uint64_t step) {
     const double part =
-        since > 0.0
-            ? (double(step) * _impl->stepSeconds - _impl->lastTime) / since
-            : 1.0;
+        since > 0.0 ? (double(step) * stepSeconds - lastTime) / since : 1.0;
     const auto t = static_cast<float>(std::clamp(part, 0.0, 1.0));
     const auto between = [t](const PhMatrix4f &from, const PhMatrix4f &to) {
       return PhMatrix4f((1.0f - t) * from.toEigen() + t * to.toEigen());
     };
-    return Impl::Place{between(_impl->lastMatrix, emitter.matrix),
-                       between(_impl->lastSource, emitter.sourceMatrix),
-                       partAt(step)};
+    return Place{between(lastMatrix, emitter.matrix),
+                 between(lastSource, emitter.sourceMatrix), partAt(step)};
   };
   // Where they all are as it begins is where they come from, too.
-  const bool leaves = anew || _impl->planned < target;
-  while (_impl->planned < target)
-    _impl->planStep(emitter, placeAt(_impl->planned),
-                    placeAt(_impl->planned + 1));
-  if (leaves) {
-    Impl::leave(_impl->lastColliders, _impl->shownColliders(emitter),
-                partAt(target));
-    Impl::leave(_impl->lastForces, Impl::shownForces(emitter), partAt(target));
+  if (fresh || planned < target) {
+    const float part = partAt(target);
+    while (planned < target)
+      planStep(emitter, placeAt(planned), placeAt(planned + 1), leader);
+    leave(lastColliders, shownColliders(emitter), part);
+    leave(lastForces, shownForces(emitter), part);
   }
-  _impl->lastTime = seconds;
-  _impl->lastMatrix = emitter.matrix;
-  _impl->lastSource = emitter.sourceMatrix;
-  _impl->sinceStep = static_cast<float>(std::clamp(
-      seconds - double(target) * _impl->stepSeconds, 0.0, _impl->stepSeconds));
+  fresh = false;
+  lastTime = seconds;
+  lastMatrix = emitter.matrix;
+  lastSource = emitter.sourceMatrix;
+  sinceStep = static_cast<float>(
+      std::clamp(seconds - double(target) * stepSeconds, 0.0, stepSeconds));
 }
 
 bool PhParticleSystem::Source::isReady() const {
@@ -1055,48 +1183,89 @@ bool PhParticleSystem::Source::isReady() const {
   return false;
 }
 
+bool PhParticleSystem::Impl::freshen(PhGpuDevice &device, Impl &impl,
+                                     const std::vector<Follower> &following) {
+  if (impl.tableStale && impl.particles && !impl.ensureGpu(device))
+    return false;
+  return std::ranges::all_of(following, [&](const Follower &each) {
+    return freshen(device, *each.system->_impl, each.followers);
+  });
+}
+
+bool PhParticleSystem::Impl::start(PhGpuDevice &device,
+                                   PhGpuCommandBuffer &commands, Run &run,
+                                   const std::vector<Follower> &following) {
+  using Kind = Source::Kind;
+  // Bound whether or not anything is written down.
+  if (!ensureGpu(device) ||
+      !ensureStorage(device, notes, following.empty() ? 16 : capacity * 4))
+    return false;
+  const Source &source = run.source;
+  // None of a follower's are born in its own step.
+  run.ready = !run.as && source.isReady();
+  const Kind kind = run.ready ? source.kind : Kind::None;
+  const PhShaderGraphProgram *const program = graph.program.get();
+  if (program)
+    run.graphed = stepPipeline(device, kind, *program);
+  run.pipeline = program ? run.graphed.get() : stepPipeline(device, kind);
+  if (!run.pipeline)
+    return false;
+  run.block.resize(sizeof(StepUniform));
+  run.textures = bindGraph(run.block);
+  run.read = {table.get()};
+  if (kind == Kind::Mesh)
+    run.read.insert(run.read.end(), {source.vertices, source.triangles});
+  else if (kind == Kind::Points)
+    run.read.push_back(source.points);
+  run.read.insert(run.read.end(), {colliders.get(), forces.get()});
+  // The grid's two, made anew for each step. Without one the table stands in.
+  run.grid = run.read.size();
+  run.read.insert(run.read.end(), 2, table.get());
+  run.read.push_back(fields.buffer());
+  run.linear =
+      kind == Kind::Texture && phHoldsLinearLight(source.texture->format());
+  if (!fields.write(commands))
+    return false;
+  for (const Follower &each : following) {
+    Run follows;
+    follows.impl = each.system->_impl.get();
+    follows.as = &each;
+    if (!follows.impl->start(device, commands, follows, each.followers))
+      return false;
+    run.followers.push_back(std::move(follows));
+  }
+  return true;
+}
+
+uint64_t PhParticleSystem::Impl::costOf(const Run &run, size_t which) {
+  const auto &[step, liquid, rounds] = run.impl->pending[which];
+  const uint64_t count = step.range[2];
+  const bool flocking =
+      step.pulled[1] != 0 && std::min(step.born[0], step.range[2]) > 1;
+  uint64_t cost =
+      count * (1 + (flocking ? kFlockingCost : 0) + (liquid ? kLiquidCost : 0));
+  for (const Run &each : run.followers)
+    cost += costOf(each, which);
+  return cost;
+}
+
 bool PhParticleSystem::prepare(const Source &source,
                                PhGpuCommandBuffer *given) {
-  if (_impl->pending.empty() && (!_impl->tableStale || !_impl->particles))
-    return true;
   PhGpuDevice *device = gpuDevice();
-  if (!device || !_impl->ensureGpu(*device))
-    return false;
+  // The followers need not be there any longer than this.
+  const std::vector<Follower> followers = std::move(_impl->followers);
+  _impl->followers.clear();
   if (_impl->pending.empty())
-    return true;
-
-  using Kind = Source::Kind;
-  const bool ready = source.isReady();
-  const Kind kind = ready ? source.kind : Kind::None;
-  const PhShaderGraphProgram *const program = _impl->graph.program.get();
-  const std::shared_ptr<PhGpuComputePipeline> graphed =
-      program ? stepPipeline(*device, kind, *program) : nullptr;
-  PhGpuComputePipeline *const pipeline =
-      program ? graphed.get() : stepPipeline(*device, kind);
+    return device ? Impl::freshen(*device, *_impl, followers)
+                  : !_impl->tableStale || !_impl->particles;
   std::unique_ptr<PhGpuCommandBuffer> own;
-  if (!given)
+  if (device && !given)
     own = device->acquireCommandBuffer();
   PhGpuCommandBuffer *const commands = given ? given : own.get();
-  if (!pipeline || !commands)
-    return false;
-  // The step's block, and what the graph is given after it.
-  std::vector<uint8_t> block(sizeof(StepUniform));
-  const std::vector<Impl::Bound> textures = _impl->bindGraph(block);
-  PhGpuBuffer *const written[] = {_impl->particles.get(), _impl->trails.get()};
-  std::vector<PhGpuBuffer *> read{_impl->table.get()};
-  if (kind == Kind::Mesh)
-    read.insert(read.end(), {source.vertices, source.triangles});
-  else if (kind == Kind::Points)
-    read.push_back(source.points);
-  read.insert(read.end(), {_impl->colliders.get(), _impl->forces.get()});
-  // The grid's two, made anew for each step. Without one the table stands in.
-  const size_t grid = read.size();
-  read.insert(read.end(), 2, _impl->table.get());
-  read.push_back(_impl->fields.buffer());
-  const std::span<PhGpuBuffer *> gridded = std::span(read).subspan(grid, 2);
-  const bool linear =
-      kind == Kind::Texture && phHoldsLinearLight(source.texture->format());
-  if (!_impl->fields.write(*commands))
+  Impl::Run run;
+  run.impl = _impl.get();
+  run.source = source;
+  if (!device || !commands || !_impl->start(*device, *commands, run, followers))
     return false;
   uint64_t moved = 0;
   size_t taken = 0;
@@ -1104,75 +1273,140 @@ bool PhParticleSystem::prepare(const Source &source,
   const auto parts =
       static_cast<size_t>(std::lround(Step / _impl->stepSeconds));
   for (; taken < _impl->pending.size() && taken < kMostSteps * parts; ++taken) {
-    StepUniform &step = _impl->pending[taken].step;
-    const auto &liquid = _impl->pending[taken].liquid;
-    const uint32_t count = step.range[2];
-    // Those that were there before it.
-    const uint32_t old = std::min(step.born[0], count);
-    const bool flocking = step.pulled[1] != 0 && old > 1;
-    const uint64_t cost = count * (1 + (flocking ? kFlockingCost : 0) +
-                                   (liquid ? kLiquidCost : 0));
+    const uint64_t cost = Impl::costOf(run, taken);
     if (taken >= kLeastSteps * parts && moved + cost > kParticlesPerFrame)
       break;
-    if (count == 0)
-      continue;
-    step.source[0] = source.count;
-    step.source[1] = ready ? 0 : 1;
-    step.source[2] = source.byBrightness ? 1 : 0;
-    step.source[3] = source.colored ? 1 : 0;
-    step.sourcePicture[2] = source.layout == PhPointLayout::Full ? 1 : 0;
-    step.sourcePicture[0] = linear ? 1 : 0;
-    step.sourcePicture[1] = source.premultiplied ? 1 : 0;
-    step.met[0] = static_cast<uint32_t>(_impl->meets.size());
-    step.pulled[0] = static_cast<uint32_t>(_impl->pulls.size());
-    step.pulled[1] = flocking ? 1 : 0;
-    if (flocking) {
-      PhPointGrid::Source alive;
-      alive.buffer = _impl->particles.get();
-      alive.particles = true;
-      alive.first = step.range[1];
-      alive.slots = step.range[3];
-      alive.count = old;
-      if (!_impl->grid.build(*commands, alive, step.flocking[0],
-                             _impl->capacity))
-        return false;
-      gridded[0] = _impl->grid.points();
-      gridded[1] = _impl->grid.places();
-      step.pulled[2] = _impl->grid.placeMask();
-    }
-    // A pass each: a step goes on from the last one's result.
-    if (!commands->beginComputePass(written, true))
-      return false;
-    commands->bindComputePipeline(*pipeline);
-    commands->bindComputeStorageBuffers(0, read);
-    uint32_t slot = 0;
-    for (const auto &[texture, sampler] : textures)
-      commands->bindComputeSampler(slot++, *texture, *sampler);
-    if (kind == Kind::Texture)
-      commands->bindComputeSampler(slot, *source.texture, *source.sampler);
-    std::memcpy(block.data(), &step, sizeof(step));
-    commands->pushComputeUniformData(0,
-                                     PhByteArray(block.data(), block.size()));
-    commands->dispatch((count + kThreads - 1) / kThreads);
-    commands->endComputePass();
-    if (liquid && count > 1 &&
-        !_impl->settle(*device, *commands, *liquid,
-                       _impl->pending[taken].rounds))
+    if (!_impl->go(*device, *commands, run, taken, nullptr))
       return false;
     moved += cost;
   }
   if (own && !own->submit(false))
     return false;
-  const StepUniform &last = _impl->pending[taken - 1].step;
-  _impl->drawnSlot = last.range[1];
-  _impl->drawnCount = last.range[2];
-  _impl->sortedFor.reset();
-  _impl->placedFor.reset();
-  _impl->pointsFor.reset();
-  _impl->linkedFor.reset();
-  _impl->pending.erase(_impl->pending.begin(),
-                       _impl->pending.begin() + std::ptrdiff_t(taken));
+  Impl::finish(run, taken);
   return true;
+}
+
+void PhParticleSystem::Impl::finish(Run &run, size_t taken) {
+  Impl &impl = *run.impl;
+  const StepUniform &last = impl.pending[taken - 1].step;
+  impl.drawnSlot = last.range[1];
+  impl.drawnCount = last.range[2];
+  impl.sortedFor.reset();
+  impl.placedFor.reset();
+  impl.pointsFor.reset();
+  impl.linkedFor.reset();
+  impl.pending.erase(impl.pending.begin(),
+                     impl.pending.begin() + std::ptrdiff_t(taken));
+  for (Run &each : run.followers)
+    finish(each, taken);
+}
+
+bool PhParticleSystem::Impl::go(PhGpuDevice &device,
+                                PhGpuCommandBuffer &commands, Run &run,
+                                size_t which, const Impl *leader) {
+  if (pending[which].step.range[2] > 0) {
+    if (leader && stale) {
+      const PhParticleEvents::New slots{.particles = particles.get(),
+                                        .slots = capacity};
+      if (!events.clear(commands, leader->capacity, slots))
+        return false;
+      stale = false;
+    }
+    // Those born of the leader's step set off with the next.
+    if (!stepOn(device, commands, run, which) ||
+        (leader && !bearFrom(commands, run, which, *leader)))
+      return false;
+  }
+  return std::ranges::all_of(run.followers, [&](Run &each) {
+    return each.impl->go(device, commands, each, which, this);
+  });
+}
+
+bool PhParticleSystem::Impl::bearFrom(PhGpuCommandBuffer &commands,
+                                      const Run &run, size_t which,
+                                      const Impl &leader) {
+  const StepUniform &step = pending[which].step;
+  const StepUniform &theirs = leader.pending[which].step;
+  PhParticleEvents::Others others;
+  others.particles = leader.particles.get();
+  others.notes = leader.notes.get();
+  others.first = theirs.range[1];
+  others.slots = theirs.range[3];
+  others.count = theirs.range[2];
+  PhParticleEvents::New born;
+  born.particles = particles.get();
+  born.trails = trails.get();
+  born.notes = notes.get();
+  born.slots = capacity;
+  born.trailPoints = trailPoints();
+  born.noted = !run.followers.empty();
+  PhParticleEvents::Birth birth;
+  std::memcpy(birth.fromOthers.data(), step.sourceTo, sizeof(step.sourceTo));
+  std::memcpy(birth.emitter.data(), step.emitterTo, sizeof(step.emitterTo));
+  birth.event = run.as->event;
+  birth.seed = step.born[3];
+  birth.colored = run.as->colored;
+  birth.count = (birth.event == PhParticleEvent::Alive
+                     ? settings->rate
+                     : static_cast<float>(settings->burst)) *
+                run.as->emitter.rateScale;
+  birth.inherit = run.as->inherit;
+  birth.speedScale = run.as->emitter.speedScale;
+  birth.step = static_cast<float>(stepSeconds);
+  return events.bear(commands, others, born, *settings, birth);
+}
+
+bool PhParticleSystem::Impl::stepOn(PhGpuDevice &device,
+                                    PhGpuCommandBuffer &commands, Run &run,
+                                    size_t which) {
+  StepUniform &step = pending[which].step;
+  const auto &liquid = pending[which].liquid;
+  const uint32_t count = step.range[2];
+  // Those that were there before it.
+  const uint32_t old = std::min(step.born[0], count);
+  const bool flocking = step.pulled[1] != 0 && old > 1;
+  step.source[0] = run.source.count;
+  step.source[1] = run.ready ? 0 : 1;
+  step.source[2] = run.source.byBrightness ? 1 : 0;
+  step.source[3] = run.source.colored ? 1 : 0;
+  step.sourcePicture[2] = run.source.layout == PhPointLayout::Full ? 1 : 0;
+  step.sourcePicture[0] = run.linear ? 1 : 0;
+  step.sourcePicture[1] = run.source.premultiplied ? 1 : 0;
+  step.trail[2] = run.followers.empty() ? 0 : 1;
+  step.met[0] = static_cast<uint32_t>(meets.size());
+  step.pulled[0] = static_cast<uint32_t>(pulls.size());
+  step.pulled[1] = flocking ? 1 : 0;
+  if (flocking) {
+    PhPointGrid::Source alive;
+    alive.buffer = particles.get();
+    alive.particles = true;
+    alive.first = step.range[1];
+    alive.slots = step.range[3];
+    alive.count = old;
+    if (!grid.build(commands, alive, step.flocking[0], capacity))
+      return false;
+    run.read[run.grid] = grid.points();
+    run.read[run.grid + 1] = grid.places();
+    step.pulled[2] = grid.placeMask();
+  }
+  // A pass each: a step goes on from the last one's result.
+  PhGpuBuffer *const written[] = {particles.get(), trails.get(), notes.get()};
+  if (!commands.beginComputePass(written, true))
+    return false;
+  commands.bindComputePipeline(*run.pipeline);
+  commands.bindComputeStorageBuffers(0, run.read);
+  uint32_t slot = 0;
+  for (const auto &[texture, sampler] : run.textures)
+    commands.bindComputeSampler(slot++, *texture, *sampler);
+  if (run.ready && run.source.kind == Source::Kind::Texture)
+    commands.bindComputeSampler(slot, *run.source.texture, *run.source.sampler);
+  std::memcpy(run.block.data(), &step, sizeof(step));
+  commands.pushComputeUniformData(
+      0, PhByteArray(run.block.data(), run.block.size()));
+  commands.dispatch((count + kThreads - 1) / kThreads);
+  commands.endComputePass();
+  return !liquid || count < 2 ||
+         settle(device, commands, *liquid, pending[which].rounds);
 }
 
 bool PhParticleSystem::Impl::settle(PhGpuDevice &device,
@@ -1235,6 +1469,8 @@ bool PhParticleSystem::Impl::settle(PhGpuDevice &device,
   PhGpuBuffer *const read[] = {from, nearOnes.get(), grid.points()};
   return run(*end, written, read);
 }
+
+bool PhParticleSystem::hasBegun() const { return _impl->begun; }
 
 bool PhParticleSystem::isBehind() const { return !_impl->pending.empty(); }
 
@@ -1612,6 +1848,8 @@ void PhParticleSystem::release() {
   for (auto &places : _impl->pushed)
     places.reset();
   _impl->nearOnes.reset();
+  _impl->notes.reset();
+  _impl->events.release();
   _impl->links.release();
   _impl->tableStale = true;
 }
@@ -1637,6 +1875,12 @@ PH_REGISTRATION {
       .value("None", PhParticleCollision::None)
       .value("Bounce", PhParticleCollision::Bounce)
       .value("Die", PhParticleCollision::Die);
+
+  PhEnum<PhParticleEvent>("ParticleEvent")
+      .module("Render")
+      .value("Alive", PhParticleEvent::Alive)
+      .value("Death", PhParticleEvent::Death)
+      .value("Hit", PhParticleEvent::Hit);
 
   PhEnum<PhParticleBlend>("ParticleBlend")
       .module("Render")

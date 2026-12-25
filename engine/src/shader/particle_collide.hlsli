@@ -148,10 +148,13 @@ struct Surfaces
 };
 
 // Moves a ball on for `dt` at `velocity` times `factor`; `gained` is what a
-// force added to it in the step. False when it dies of what it hits.
+// force added to it in the step. False when it dies of what it hits. `struck`:
+// the way out of what it hit the hardest, and how fast it went into that, 0 for
+// nothing: lying on something is not hitting it.
 bool travel(inout float3 position, inout float3 velocity, float factor,
-            float3 gained, float radius, float dt, Surfaces met)
+            float3 gained, float radius, float dt, Surfaces met, out float4 struck)
 {
+    struck = 0.0;
     float part = met.from;
     float3 carried = 0;
     // Into a corner is two or three; more is wedged, and goes with the last.
@@ -189,8 +192,11 @@ bool travel(inout float3 position, inout float3 velocity, float factor,
         const float3 placeBefore = mul(before, float4(first.at, 1.0));
         const float3 placeAfter = mul(after, float4(first.at, 1.0));
         position = along(placeBefore, placeAfter, part);
-        if (met.deadly)
+        const float3 outwards = mul((float3x3)after, first.normal);
+        if (met.deadly) {
+            struck = float4(outwards / max(length(outwards), 1e-12), length(velocity));
             return false;
+        }
 
         // As the surface sees it.
         carried = (placeAfter - placeBefore) * met.pace;
@@ -201,6 +207,8 @@ bool travel(inout float3 position, inout float3 velocity, float factor,
             // and never still if it had one.
             const float weight = abs(dot(mul((float3x3)toShape, gained * factor), first.normal));
             const float bounce = into > 2.0 * weight ? met.bounce : 0.0;
+            if (into > 2.0 * weight && into > struck.w)
+                struck = float4(outwards / max(length(outwards), 1e-12), into);
             float3 slide = seen + first.normal * into;
             const float slip = length(slide);
             if (slip > 0.0)

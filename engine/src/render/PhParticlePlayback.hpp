@@ -7,6 +7,7 @@
 
 #include <cstddef>
 #include <memory>
+#include <vector>
 
 class PhParticleResource;
 
@@ -27,12 +28,24 @@ public:
 
   // `seconds` have passed for the owner. Nothing unless playing.
   void advance(double seconds);
+  // Another that is born of this one's particles (PhParticleSystem::Follower):
+  // it has this one's clock, whatever its own says.
+  struct Follow {
+    PhParticlePlayback *playback = nullptr;
+    PhParticleResource *particles = nullptr;
+    PhParticleEvent event = PhParticleEvent::Alive;
+    float inherit = 0.0f;
+    bool colored = true;
+    std::vector<Follow> followers;
+  };
+
   // The particles of this moment on the GPU, with the emitter where emitter()
   // says and born on `source`. After everything has moved, outside any render
-  // pass; `commands` as PhParticleSystem::prepare's.
+  // pass; `commands` as PhParticleSystem::prepare's. Those of `followers` too.
   void prepare(PhParticleResource *particles,
                const PhParticleSystem::Source &source = {},
-               PhGpuCommandBuffer *commands = nullptr);
+               PhGpuCommandBuffer *commands = nullptr,
+               const std::vector<Follow> &followers = {});
   // As PhParticleSystem's.
   void sort(PhGpuCommandBuffer &commands, const PhParticleSystem::View &view) {
     _system.sort(commands, view);
@@ -72,6 +85,11 @@ public:
 
 private:
   double end() const;
+  // Has the system go by the asset now. False without one, or stopped.
+  bool take(PhParticleResource *particles);
+  std::vector<PhParticleSystem::Follower>
+  lead(const std::vector<Follow> &followers);
+  void led(const std::vector<Follow> &followers, PhGpuCommandBuffer *commands);
 
   PhParticleSystem _system;
   PhParticleSystem::Emitter _emitter;
@@ -86,6 +104,8 @@ private:
   bool _hasAsset = false;
   bool _failed = false;
   bool _sourceReady = true;
+  // How long those that follow can go on after the last of these has died.
+  double _tail = 0.0;
   PhPlaybackState _state = PhPlaybackState::Stopped;
   double _position = 0.0;
   double _rate = 1.0;

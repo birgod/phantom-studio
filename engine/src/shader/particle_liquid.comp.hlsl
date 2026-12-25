@@ -274,7 +274,8 @@ void main(uint3 id : SV_DispatchThreadID)
         surfaces.from = meeting.x;
         surfaces.pace = 0.0;
         float3 velocity = push * liquid.x / liquid.y;
-        travel(to, velocity, 1.0, 0.0, size * meeting.y, liquid.y, surfaces);
+        float4 struck;
+        travel(to, velocity, 1.0, 0.0, size * meeting.y, liquid.y, surfaces, struck);
     }
     // Of the last round: it is in its first step.
     const bool young = asfloat(particles.Load(at + 12)) <= 1.01 * liquid.y;

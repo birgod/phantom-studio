@@ -33,6 +33,13 @@ public:
   uint32_t collisionMask() const { return _collisionMask; }
   void setCollisionMask(uint32_t mask);
 
+  // Where the source's node sends out particles itself, they are born of those,
+  // and this is when. Their time is then that of those.
+  PhParticleEvent sourceEvent() const { return _sourceEvent; }
+  void setSourceEvent(PhParticleEvent event);
+  float inheritVelocity() const { return _inheritVelocity; }
+  void setInheritVelocity(float part);
+
   // From the space they move in to the world.
   PhMatrix4f modelMatrix() const;
 
@@ -60,6 +67,18 @@ private:
   float unitSize() const;
   std::vector<PhParticleSystem::Collider> colliders() const;
   std::vector<PhParticleSystem::Force> forces() const;
+  // What they run into and what moves them, for the step.
+  void gatherSurroundings();
+  // Whose particles these are born of, if any.
+  PhParticleComponent3d *leader() const;
+  // The first of those before it, each born of the next; null when there is
+  // none that is shown, or they go round in a circle.
+  PhParticleComponent3d *firstLeader();
+  bool isShown() const;
+  // Those shown that are born of these.
+  std::vector<PhParticleComponent3d *> followers() const;
+  PhParticlePlayback::Follow follow(const PhMatrix4f &leaderModel);
+  void followed();
   void drawMeshes(const PhRender3dContext &context);
   PhParticleSystem::View viewOf(const PhRender3dContext &context) const;
 
@@ -67,4 +86,6 @@ private:
   std::shared_ptr<PhPbrMaterial3dResource> _plain;
   bool _castShadows = true;
   uint32_t _collisionMask = 0xffffffffu;
+  PhParticleEvent _sourceEvent = PhParticleEvent::Alive;
+  float _inheritVelocity = 0.0f;
 };

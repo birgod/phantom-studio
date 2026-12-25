@@ -21,6 +21,8 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <map>
+#include <mutex>
 #include <numbers>
 #include <span>
 #include <string>
@@ -39,6 +41,20 @@ constexpr float kPi = std::numbers::pi_v<float>;
 PhVector3f originOf(const PhMatrix4f &world) {
   return {world(0, 3), world(1, 3), world(2, 3)};
 }
+
+// Those born of another's particles, by their scene, for that one to find.
+// Scenes run on threads of their own.
+struct Roll {
+  std::mutex mutex;
+  std::map<PhParticleComponent3d *, const PhScene *> following;
+};
+Roll &roll() {
+  static Roll roll;
+  return roll;
+}
+
+// More than anybody would have born one of another.
+constexpr int kMostInARow = 32;
 
 // A shape's outline, in the emitter's own space.
 struct Outline : PhShapeOutline3d {
@@ -60,7 +76,106 @@ struct Outline : PhShapeOutline3d {
 
 PhParticleComponent3d::PhParticleComponent3d()
     : _plain(std::make_shared<PhPbrMaterial3dResource>()) {}
-PhParticleComponent3d::~PhParticleComponent3d() = default;
+PhParticleComponent3d::~PhParticleComponent3d() {
+  const std::lock_guard lock(roll().mutex);
+  roll().following.erase(this);
+}
+
+void PhParticleComponent3d::setSourceEvent(PhParticleEvent event) {
+  if (_sourceEvent == event)
+    return;
+  _sourceEvent = event;
+  sourceChanged("sourceEvent");
+}
+
+void PhParticleComponent3d::setInheritVelocity(float part) {
+  if (_inheritVelocity == part)
+    return;
+  _inheritVelocity = part;
+  sourceChanged("inheritVelocity");
+}
+
+PhParticleComponent3d *PhParticleComponent3d::leader() const {
+  auto *owner = source().get();
+  if (!owner || owner->getComponent<PhMeshComponent3d>())
+    return nullptr;
+  auto *leader = owner->getComponent<PhParticleComponent3d>();
+  return leader == this ? nullptr : leader;
+}
+
+bool PhParticleComponent3d::isShown() const {
+  return isEnabled() && node() && node()->isActiveInHierarchy();
+}
+
+PhParticleComponent3d *PhParticleComponent3d::firstLeader() {
+  PhParticleComponent3d *first = this;
+  for (int i = 0; i < kMostInARow; ++i) {
+    if (!first->isShown())
+      return nullptr;
+    auto *next = first->leader();
+    if (!next)
+      return first;
+    first = next;
+  }
+  return nullptr;
+}
+
+std::vector<PhParticleComponent3d *> PhParticleComponent3d::followers() const {
+  std::vector<PhParticleComponent3d *> found;
+  if (!node())
+    return found;
+  {
+    const std::lock_guard lock(roll().mutex);
+    for (const auto &[each, scene] : roll().following)
+      if (scene == node()->scene())
+        found.push_back(each);
+  }
+  std::erase_if(found, [this](PhParticleComponent3d *each) {
+    return !each->isShown() || each->leader() != this;
+  });
+  return found;
+}
+
+PhParticlePlayback::Follow
+PhParticleComponent3d::follow(const PhMatrix4f &leaderModel) {
+  gatherSurroundings();
+  const PhMatrix4f world = node()->worldMatrix();
+  const bool local = space() == PhParticleSpace::Local;
+  PhParticlePlayback::Follow follow =
+      asFollower(local ? PhMatrix4f::Identity() : world,
+                 modelMatrix().inverse() * leaderModel);
+  follow.event = _sourceEvent;
+  follow.inherit = _inheritVelocity;
+  for (auto *each : followers())
+    follow.followers.push_back(each->follow(modelMatrix()));
+  return follow;
+}
+
+void PhParticleComponent3d::followed() {
+  const auto shown = particles();
+  const bool each = _sourceEvent != PhParticleEvent::Alive;
+  if (shown && each && shown->settings()->burst == 0)
+    reportFollowed(PhDiagnostic::warning(
+        "None come: the asset's Burst says how many do at each event."));
+  else if (shown && !each && shown->settings()->rate == 0.0f)
+    reportFollowed(PhDiagnostic::warning(
+        "None come: the asset's Rate says how many do of each a second."));
+  else
+    reportFollowed();
+  if (mesh())
+    placeParticles(modelMatrix());
+  for (auto *next : followers())
+    next->followed();
+}
+
+void PhParticleComponent3d::gatherSurroundings() {
+  const auto shown = particles();
+  if (shown && shown->settings()->collision != PhParticleCollision::None)
+    setColliders(colliders(), unitSize());
+  else
+    setColliders({}, 1.0f);
+  setForces(forces());
+}
 
 void PhParticleComponent3d::setCastShadows(bool cast) {
   if (_castShadows == cast)
@@ -128,6 +243,12 @@ void PhParticleComponent3d::onUpdateContent() {
   PhParticleHost::onUpdateContent();
   if (mesh())
     material()->updateTextures();
+  const bool follows = node() && leader();
+  const std::lock_guard lock(roll().mutex);
+  if (follows)
+    roll().following[this] = node()->scene();
+  else
+    roll().following.erase(this);
 }
 
 bool PhParticleComponent3d::drawsInPass(PhRender3dPass pass) const {
@@ -139,6 +260,13 @@ bool PhParticleComponent3d::drawsInPass(PhRender3dPass pass) const {
 
 void PhParticleComponent3d::lateUpdateContent() {
   using Kind = PhParticleSystem::Source::Kind;
+  if (leader()) {
+    // The first of them prepares them all.
+    if (!firstLeader())
+      stopFollowing(PhDiagnostic::warning(
+          "What they are born of is not shown, or is born of them."));
+    return;
+  }
   const PhMatrix4f world =
       node() ? node()->worldMatrix() : PhMatrix4f::Identity();
   const bool local = space() == PhParticleSpace::Local;
@@ -186,16 +314,18 @@ void PhParticleComponent3d::lateUpdateContent() {
         Eigen::Scaling(aspect, 1.0f, 1.0f);
     fromWorld = world * PhMatrix4f(upright.matrix());
   }
-  const auto shown = particles();
-  if (shown && shown->settings()->collision != PhParticleCollision::None)
-    setColliders(colliders(), unitSize());
-  else
-    setColliders({}, 1.0f);
-  setForces(forces());
+  gatherSurroundings();
+  const auto born = followers();
+  std::vector<PhParticlePlayback::Follow> follows;
+  for (auto *each : born)
+    follows.push_back(each->follow(modelMatrix()));
   prepareParticles(local ? PhMatrix4f::Identity() : world, from,
-                   local ? world.inverse() * fromWorld : fromWorld);
+                   local ? world.inverse() * fromWorld : fromWorld, nullptr,
+                   follows);
   if (mesh())
     placeParticles(modelMatrix());
+  for (auto *each : born)
+    each->followed();
 }
 
 void PhParticleComponent3d::prepareView3d(const PhRender3dContext &context) {
@@ -355,9 +485,23 @@ PH_REGISTRATION {
       PhMeta::PresetCategory, "Rendering");
   phRegisterParticleHost(
       type, "A node to send them out from in place of the asset's shape: the "
-            "surface of its mesh, its point cloud, or what its sensor "
-            "measures.");
-  type.property("castShadows", &PhParticleComponent3d::castShadows,
+            "surface of its mesh, its point cloud, what its sensor measures, "
+            "or the particles it sends out itself (Source Event).");
+  type.property("sourceEvent", &PhParticleComponent3d::sourceEvent,
+                &PhParticleComponent3d::setSourceEvent)
+      .meta(PhMeta::Description,
+            "Where the source sends out particles: Alive leaves these behind "
+            "each of them, the asset's Rate a second; Death has the asset's "
+            "Burst of them come where one dies, Hit where one runs into "
+            "something. Rate Scale is a factor on either. They play when the "
+            "source does.")
+      .property("inheritVelocity", &PhParticleComponent3d::inheritVelocity,
+                &PhParticleComponent3d::setInheritVelocity)
+      .meta(PhMeta::Step, 0.05)
+      .meta(PhMeta::Description,
+            "How much of the velocity of the particle they are born of they "
+            "take along: 0 none, 1 all of it.")
+      .property("castShadows", &PhParticleComponent3d::castShadows,
                 &PhParticleComponent3d::setCastShadows)
       .meta(PhMeta::Description,
             "Copies of the asset's mesh cast shadows. A picture facing the "

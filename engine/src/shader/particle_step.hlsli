@@ -14,6 +14,7 @@
 // first, so it says where all else is bound, too.
 
 #include "particle_hash.hlsli"
+#include "particle_spread.hlsli"
 #include "gradient_noise.hlsli"
 #include "points.hlsli"
 
@@ -87,6 +88,9 @@ RWByteAddressBuffer particles : register(u0, space1);
 // every step that is to be kept writes the next. Those from before its birth
 // are where it was born.
 RWByteAddressBuffer trails : register(u1, space1);
+// What became of each in this step, by its slot, for those born of it
+// (particle_notes.hlsli).
+RWByteAddressBuffer notes : register(u2, space1);
 
 cbuffer Params : register(b0, space2)
 {
@@ -125,7 +129,8 @@ cbuffer Params : register(b0, space2)
     // z: the points are in full.
     uint4 sourcePicture;
     // x: points kept of each, 0 for none; y: the one this step's end is, or
-    // past them.
+    // past them; z: what becomes of them is written down; w: they are born of
+    // others (particle_events.comp.hlsl), none of them here.
     uint4 trail;
     // x: how many things they run into; y: they die of it.
     uint2 met;
@@ -151,26 +156,13 @@ cbuffer Params : register(b0, space2)
 };
 
 #include "particle_collide.hlsli"
-
-static const float kPi = 3.14159265;
+#include "particle_notes.hlsli"
 
 struct Birth
 {
     float3 position;
     float3 direction;
 };
-
-// Up to `angle` away from `axis`, evenly over that part of the sphere.
-float3 spreadFrom(float3 axis, float angle, inout Random random)
-{
-    const float z = lerp(1.0, cos(angle), next(random));
-    const float turn = 2.0 * kPi * next(random);
-    const float r = sqrt(saturate(1.0 - z * z));
-    const float3 side = normalize(abs(axis.y) < 0.9 ? cross(axis, float3(0, 1, 0))
-                                                    : cross(axis, float3(1, 0, 0)));
-    const float3 other = cross(axis, side);
-    return axis * z + (side * cos(turn) + other * sin(turn)) * r;
-}
 
 // In the emitter's own space.
 Birth birthOf(inout Random random)
@@ -342,6 +334,35 @@ struct StepParticle
     float time;
 };
 void phStepBirth(inout StepParticle p);
+#ifdef PH_STEP_BIRTH
+// What the graph makes of one that is born, at `when` in the step.
+void bornByGraph(uint number, float when, inout float3 position, inout float3 velocity,
+                 inout float size, inout float4 color, inout float life)
+{
+    StepParticle p;
+    p.position = position;
+    p.velocity = velocity;
+    p.force = 0.0;
+    p.size = size;
+    p.color = color;
+    p.life = life;
+    p.ends = false;
+    p.age = 0.0;
+    p.number = number;
+    p.emitter = float3(emitterFrom[0][3], emitterFrom[1][3], emitterFrom[2][3])
+        + float3(emitterTo[0][3] - emitterFrom[0][3], emitterTo[1][3] - emitterFrom[1][3],
+                 emitterTo[2][3] - emitterFrom[2][3]) * when;
+    p.time = timing.w + timing.z * when;
+    phStepBirth(p);
+    position = p.position;
+    velocity = p.velocity;
+    size = p.size;
+    color = p.color;
+    // ⚠️ No longer than the settings let one live: which numbers can be
+    // alive follows from those.
+    life = clamp(p.life, 1e-3, max(max(body.x, body.y), 1e-3));
+}
+#endif
 void phStepMove(inout StepParticle p);
 
 uint2 packedColor(float4 color)
@@ -357,9 +378,11 @@ void main(uint3 id : SV_DispatchThreadID)
     const uint i = id.x;
     if (i >= range.z)
         return;
-    const uint number = range.x + i;
     const uint slot = (range.y + i) % range.w;
     const uint at = slot * 48;
+    const uint number = trail.w == 0 ? range.x + i : particles.Load(at + 36);
+    if (trail.z != 0)
+        notes.Store(slot * 4, 0);
 
     float3 position, velocity;
     float age, life, size;
@@ -404,26 +427,7 @@ void main(uint3 id : SV_DispatchThreadID)
         size = between(random, body.zw);
         float4 color = lerp(colorA, colorB, next(random)) * own;
 #ifdef PH_STEP_BIRTH
-        StepParticle p;
-        p.position = position;
-        p.velocity = velocity;
-        p.force = 0.0;
-        p.size = size;
-        p.color = color;
-        p.life = life;
-        p.ends = false;
-        p.age = 0.0;
-        p.number = number;
-        p.emitter = float3(emitter[0][3], emitter[1][3], emitter[2][3]);
-        p.time = timing.w + timing.z * when;
-        phStepBirth(p);
-        position = p.position;
-        velocity = p.velocity;
-        size = p.size;
-        color = p.color;
-        // ⚠️ No longer than the settings let one live: which numbers can be
-        // alive follows from those.
-        life = clamp(p.life, 1e-3, max(max(body.x, body.y), 1e-3));
+        bornByGraph(number, when, position, velocity, size, color, life);
 #endif
         const uint4 halves = f32tof16(color);
         particles.Store4(at + 32, uint4(asuint(size), number,
@@ -442,6 +446,17 @@ void main(uint3 id : SV_DispatchThreadID)
         velocity = velocityLife.xyz;
         life = velocityLife.w;
         size = asfloat(particles.Load(at + 32));
+#ifdef PH_STEP_BIRTH
+        if (trail.w != 0 && age == 0.0 && life > 0.0) {
+            const uint2 halves = particles.Load2(at + 40);
+            float4 color =
+                f16tof32(uint4(halves.x, halves.x >> 16, halves.y, halves.y >> 16) & 0xffff);
+            bornByGraph(number, 0.0, position, velocity, size, color, life);
+            particles.Store(at + 28, asuint(life));
+            particles.Store(at + 32, asuint(size));
+            particles.Store2(at + 40, packedColor(color));
+        }
+#endif
         if (age >= life) {
             // Its trail catches up with where it died.
             if (trail.x != 0) {
@@ -453,6 +468,7 @@ void main(uint3 id : SV_DispatchThreadID)
         }
     }
 
+    float4 struck = 0.0;
     float3 force = fall.xyz;
 #ifdef PH_STEP_MOVE
     {
@@ -478,6 +494,8 @@ void main(uint3 id : SV_DispatchThreadID)
         particles.Store2(at + 40, packedColor(p.color));
         if (p.ends) {
             particles.Store4(at, asuint(float4(position, max(age, life))));
+            if (trail.z != 0)
+                notes.Store(slot * 4, noteOf(true, 0.0));
             particles.Store3(at + 16, asuint(velocity));
             if (trail.y < trail.x)
                 keep(slot, trail.y, position);
@@ -504,6 +522,8 @@ void main(uint3 id : SV_DispatchThreadID)
                                  meeting.y, timing.w + timing.z * when);
         if (pull.ends) {
             particles.Store4(at, asuint(float4(position, max(age, life))));
+            if (trail.z != 0)
+                notes.Store(slot * 4, noteOf(true, 0.0));
             particles.Store3(at + 16, asuint(velocity));
             if (trail.y < trail.x)
                 keep(slot, trail.y, position);
@@ -559,12 +579,14 @@ void main(uint3 id : SV_DispatchThreadID)
         surfaces.from = meeting.x + meeting.y * timing.z * when;
         surfaces.pace = meeting.y;
         if (!travel(position, velocity, factors.y, force * dt,
-                    size * factors.x * meeting.z, dt, surfaces))
+                    size * factors.x * meeting.z, dt, surfaces, struck))
             age = max(age, life);
     }
 
     particles.Store4(at, asuint(float4(position, age)));
     particles.Store3(at + 16, asuint(velocity));
+    if (trail.z != 0)
+        notes.Store(slot * 4, noteOf(age >= life, struck.xyz));
     if (trail.y < trail.x)
         keep(slot, trail.y, position);
 }

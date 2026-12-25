@@ -139,6 +139,21 @@ public:
     bool isReady() const;
   };
 
+  // Particles that are born of this system's: each step of theirs comes right
+  // after one of this one's, so they need no moveTo() nor prepare() of their
+  // own. `burst` of them come at each event, times the emitter's rateScale, or
+  // `rate` a second while one lives.
+  struct Follower {
+    PhParticleSystem *system = nullptr;
+    // Its `sourceMatrix` is from the space this system's move in to theirs;
+    // `duration` and `loop` count for nothing.
+    Emitter emitter;
+    PhParticleEvent event = PhParticleEvent::Alive;
+    float inherit = 0.0f; // how much of the velocity of what bore them
+    bool colored = true;  // they take its colour
+    std::vector<Follower> followers;
+  };
+
   struct Picture {
     PhGpuTexture *texture = nullptr; // a soft disc without one
     PhGpuSampler *sampler = nullptr;
@@ -173,7 +188,7 @@ public:
     float velocity[3];
     float life;
     float size;
-    uint32_t number;
+    uint32_t number;   // of a follower, one that follows from what bore it
     uint32_t color[2]; // four halves
   };
   static_assert(sizeof(Particle) == 48);
@@ -203,9 +218,16 @@ public:
   // the last time goes on from there; earlier, or so much later that nothing
   // of the last is left, begins again from as far back as anything alive then
   // was born. Decides the steps; prepare() runs them.
-  void moveTo(double seconds, const Emitter &emitter);
+  // One of `followers` that is new comes in with the next step.
+  void moveTo(double seconds, const Emitter &emitter) {
+    moveTo(seconds, emitter, {});
+  }
+  void moveTo(double seconds, const Emitter &emitter,
+              std::vector<Follower> followers);
   // None, and the next moveTo() begins again.
   void clear();
+  // There is a moment it is at.
+  bool hasBegun() const;
 
   // Runs the steps moveTo() left, as many as fit in a frame, in `commands`
   // or a command buffer of its own; outside any render pass. False
@@ -260,7 +282,8 @@ public:
   Points points(PhGpuCommandBuffer *commands = nullptr);
 
   // How many numbers can be alive in what is drawn: some of them have died
-  // already, where lifetimes differ.
+  // already, where lifetimes differ. Of a follower, as many as there is room
+  // for: only the GPU knows.
   uint32_t liveCount() const;
   // More were alive than there is room for: the oldest went early.
   bool isOverflowing() const;

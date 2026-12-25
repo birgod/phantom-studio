@@ -186,7 +186,8 @@ PH_REGISTRATION {
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Max, 4000000)
       .meta(PhMeta::Description, "How many come at once when the emitter "
-                                 "begins, and again at every loop.")
+                                 "begins, and again at every loop; or at each "
+                                 "Source Event.")
       .property("maxParticles", read<&S::maxParticles>(),
                 write<&S::maxParticles>())
       .meta(PhMeta::Min, 1)

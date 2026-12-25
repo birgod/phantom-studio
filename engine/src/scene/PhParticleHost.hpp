@@ -196,16 +196,38 @@ protected:
   // The particles of this moment, with the emitter at `matrix` in the space
   // they move in, and `source` at `sourceMatrix`. After everything has moved,
   // outside any render pass; `commands` as PhParticleSystem::prepare's.
-  void prepareParticles(const PhMatrix4f &matrix,
-                        PhParticleSystem::Source source = {},
-                        const PhMatrix4f &sourceMatrix = PhMatrix4f::Identity(),
-                        PhGpuCommandBuffer *commands = nullptr) {
+  void prepareParticles(
+      const PhMatrix4f &matrix, PhParticleSystem::Source source = {},
+      const PhMatrix4f &sourceMatrix = PhMatrix4f::Identity(),
+      PhGpuCommandBuffer *commands = nullptr,
+      const std::vector<PhParticlePlayback::Follow> &followers = {}) {
     source.byBrightness = _sourceArea == PhParticleSourceArea::Bright;
     source.colored = _sourceColor;
     _playback.emitter().matrix = matrix;
     _playback.emitter().sourceMatrix = sourceMatrix;
-    _playback.prepare(_particles.get(), source, commands);
+    _playback.prepare(_particles.get(), source, commands, followers);
     _status.report(_playback.diagnostic());
+  }
+  // As one born of another's particles, which prepares it with its own:
+  // prepareParticles is not for it, but then reportFollowed.
+  PhParticlePlayback::Follow asFollower(const PhMatrix4f &matrix,
+                                        const PhMatrix4f &sourceMatrix) {
+    _playback.emitter().matrix = matrix;
+    _playback.emitter().sourceMatrix = sourceMatrix;
+    PhParticlePlayback::Follow follow;
+    follow.playback = &_playback;
+    follow.particles = _particles.get();
+    follow.colored = _sourceColor;
+    return follow;
+  }
+  void reportFollowed(const PhDiagnostic &instead = {}) {
+    _status.report(instead.message.empty() ? _playback.diagnostic() : instead);
+  }
+  // What bore it is gone, and with it the time that passed.
+  void stopFollowing(const PhDiagnostic &why) {
+    _playback.stop();
+    _playback.restart();
+    _status.report(why);
   }
   // What they run into, before prepareParticles; `unit` is how many metres
   // across one of size 1 is drawn, but for this emitter's own scale.

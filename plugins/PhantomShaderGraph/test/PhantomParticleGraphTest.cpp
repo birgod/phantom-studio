@@ -561,6 +561,52 @@ TEST_F(PhParticleGraphRender, HasItsSayWhateverTheyAreBornOn) {
   }
 }
 
+// Those born of others too, on the GPU, begin as the graph says.
+TEST_F(PhParticleGraphRender, HasItsSayAboutThoseBornOfOthers) {
+  Drawing drawing(kFamily);
+  auto *particle = drawing.add<PhShaderParticleNode>();
+  auto *birth = drawing.add<PhShaderParticleBirthNode>();
+  auto *lifted = drawing.add<PhShaderMathNode>();
+  lifted->setOperation(PhShaderMathNode::Operation::Add);
+  drawing.wire(particle, "position", lifted, "a");
+  drawing.wire(vector(drawing, {0.0f, 100.0f, 0.0f}), "out", lifted, "b");
+  drawing.wire(lifted, "out", birth, "position");
+  drawing.wire(number(drawing, 0.25f), "out", birth, "size");
+  show(drawing);
+
+  PhScene3d scene;
+  const auto add = [&](std::shared_ptr<PhParticleResource> asset) {
+    auto *node = scene.rootNode()->addChild(std::make_unique<PhNode3d>("One"));
+    auto emitter = std::make_shared<PhParticleComponent3d>();
+    emitter->setParticles(PhRef<PhParticleResource>(asset));
+    emitter->setLoop(false);
+    node->addComponent(emitter);
+    return emitter;
+  };
+  auto others = std::make_shared<PhParticleResource>();
+  auto brief = still(20);
+  brief.lifetime = PhVector2f(0.5f, 0.5f);
+  others->setSettings(brief);
+  auto first = add(others);
+  set(still(3));
+  auto second = add(particles);
+  second->setSource(PhRef<PhNode3d>(first->node()));
+  second->setSourceEvent(PhParticleEvent::Death);
+  scene.load();
+  first->seek(1.0);
+  do
+    scene.updateContent();
+  while (first->system().isBehind());
+  const auto alive = second->system().read();
+  ASSERT_EQ(alive.size(), 60u) << first->system().read().size() << " others, "
+                               << second->status().message;
+  for (const Particle &p : alive) {
+    // Once, not at every step.
+    ASSERT_NEAR(p.position[1], 100.0f, 1e-3f);
+    ASSERT_EQ(p.size, 0.25f);
+  }
+}
+
 // An exported project: the shaders, and nothing that makes them.
 TEST_F(PhParticleGraphRender, MovesThemWithoutTheCompiler) {
   Drawing drawing(kFamily);

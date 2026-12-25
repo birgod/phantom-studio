@@ -21,6 +21,13 @@ enum class PhParticleCollision {
   Die,
 };
 
+// When particles are born of others.
+enum class PhParticleEvent {
+  Alive, // all the while one of the others lives
+  Death,
+  Hit, // whenever it runs into something
+};
+
 // What a kind of particle is: how it comes, moves, ages and looks. Lengths are
 // the space's own (metres in 3D), up is +Y. A pair is a range each particle
 // draws its own number from.

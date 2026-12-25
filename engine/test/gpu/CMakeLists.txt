@@ -299,6 +299,19 @@ set_target_properties(PhParticleLiquidTest PROPERTIES
 # Holds its own GPU device: one render test at a time (see the top).
 ph_gtest_discover_tests(PhParticleLiquidTest PROPERTIES ${PH_GPU_TEST})
 
+add_executable(PhParticleEventsTest ${CMAKE_CURRENT_SOURCE_DIR}/PhParticleEventsTest.cpp)
+
+target_link_libraries(PhParticleEventsTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhParticleEventsTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+# Holds its own GPU device: one render test at a time (see the top).
+ph_gtest_discover_tests(PhParticleEventsTest PROPERTIES ${PH_GPU_TEST})
+
 add_executable(PhDistanceFieldTest ${CMAKE_CURRENT_SOURCE_DIR}/PhDistanceFieldTest.cpp)
 
 target_link_libraries(PhDistanceFieldTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
