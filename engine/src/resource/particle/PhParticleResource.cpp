@@ -352,6 +352,36 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The speed each comes back to by itself, whichever way it goes: "
             "what keeps a flock flying. 0 is none.")
+      .property("liquid", read<&S::liquid>(), write<&S::liquid>())
+      .meta(PhMeta::Description,
+            "They keep one another out of the way as water does: they fill "
+            "what they are poured into and find their level. Give them "
+            "Gravity, a long Lifetime and a Collision with little Bounce. It "
+            "takes the GPU many times as long as particles that pass through "
+            "one another.")
+      .property("liquidSpacing", read<&S::liquidSpacing>(),
+                write<&S::liquidSpacing>())
+      .meta(PhMeta::Min, 0.001)
+      .meta(PhMeta::Step, 0.01)
+      .meta(PhMeta::Unit, "m")
+      .meta(PhMeta::Description,
+            "How far apart those of a liquid are at rest: a litre is 8 of them "
+            "at 0.05, 1000 at 0.01. Size is best a little larger.")
+      .property("viscosity", read<&S::viscosity>(), write<&S::viscosity>())
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Step, 0.1)
+      .meta(PhMeta::Unit, "/s")
+      .meta(PhMeta::Description,
+            "How quickly each part of a liquid takes after the way those round "
+            "it go: about 1 for water, 30 and more for syrup.")
+      .property("surfaceTension", read<&S::surfaceTension>(),
+                write<&S::surfaceTension>())
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Step, 0.5)
+      .meta(PhMeta::Unit, "m/s²")
+      .meta(PhMeta::Description,
+            "How strongly a liquid holds together: it gathers in drops and "
+            "strands instead of spraying. 0 is not at all.")
       .property("size", read<&S::size>(), write<&S::size>())
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Step, 0.01)

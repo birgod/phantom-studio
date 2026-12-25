@@ -40,7 +40,7 @@ class PhGpuTexture;
 // moment is the same particles, played to or sought.
 class PH_API PhParticleSystem {
 public:
-  // The length of a step, in seconds.
+  // The length of a step, in seconds. A fine liquid's is a part of it.
   static constexpr double Step = 1.0 / 60.0;
 
   // Something they run into, with a collision among the settings.

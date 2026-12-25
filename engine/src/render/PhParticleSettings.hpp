@@ -83,6 +83,15 @@ struct PhParticleSettings {
            (repulsion != 0.0f || cohesion != 0.0f || alignment > 0.0f);
   }
 
+  // Or they are a liquid, no more of them in a place than there is room for:
+  // so far apart where they lie still.
+  bool liquid = false;
+  float liquidSpacing = 0.05f;
+  float viscosity = 1.0f; // how fast one takes after those round it, a second
+  // How strongly those near one another hold together: an acceleration.
+  float surfaceTension = 0.0f;
+  bool isLiquid() const { return liquid && liquidSpacing > 0.0f; }
+
   // ── Looking ───────────────────────────────────────────────────────────────
   PhVector2f size{0.05f, 0.1f};
   PhVector2f rotation{0.0f, 0.0f}; // degrees

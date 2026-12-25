@@ -4380,6 +4380,8 @@ type Resource.ParticleResource : Resource
   property linkMost: int
   property linkOpacity: float
   property linkWidth: float [m]
+  property liquid: bool
+  property liquidSpacing: float [m]
   property material: Ref<SurfaceMaterial3dResource>
   property maxParticles: int
   property mesh: Ref<Mesh3dResource>
@@ -4403,12 +4405,14 @@ type Resource.ParticleResource : Resource
   property spread: float [°]
   property stretch: float [s]
   property surfaceOnly: bool
+  property surfaceTension: float [m/s²]
   property texture: Ref<TextureResource>
   property trail: float [s]
   property trailWidth: float
   property turbulence: float [m/s²]
   property turbulenceSize: float [m]
   property turbulenceSpeed: float
+  property viscosity: float [/s]
   property vortex: float [m/s²]
   property wind: Vector3f [m/s]
 type Resource.PbrMaterial3dResource : SurfaceMaterial3dResource

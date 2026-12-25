@@ -5,23 +5,30 @@
 //
 // The points are in order of their place, and in one place of their number, 32
 // bytes each: position and number, velocity and one unused. A place is 8
-// bytes: where its points begin and where they end, both 0 for none.
+// bytes: where its points begin and where they end, both 0 for none. Those that
+// are not there come after all others, with the number kNobody.
 
 #include "particle_hash.hlsli"
 
 // Of the points of one place, how many are looked at: evenly picked from more,
 // each then counting for as many as it stands for.
 static const uint kMostLookedAt = 32;
+static const uint kNobody = 0xffffffff;
 
 int3 cubeOf(float3 position, float side)
 {
     return (int3)floor(clamp(position / side, -1e9, 1e9));
 }
 
-// `mask`: how many places there are, a power of two, less one.
+// `mask`: how many places there are, a power of two of 64 at least, less one.
+// Blocks of 4 cubes each way lie together: near one another in memory is what
+// is looked at together.
 uint placeOfCube(int3 cube, uint mask)
 {
-    return pcg((uint)cube.x ^ pcg((uint)cube.y ^ pcg((uint)cube.z))) & mask;
+    const int3 block = cube >> 2;
+    const uint3 part = (uint3)cube & 3;
+    const uint hash = pcg((uint)block.x ^ pcg((uint)block.y ^ pcg((uint)block.z)));
+    return ((hash << 6) & mask) | part.x | (part.y << 2) | (part.z << 4);
 }
 
 #ifdef PH_GRID_POINTS

@@ -73,8 +73,10 @@ void main(uint3 id : SV_DispatchThreadID)
     if (i >= counts.x)
         return;
     const uint2 own = pairs.Load2(i * 8);
-    if (own.x == kNowhere)
+    if (own.x == kNowhere) {
+        sorted.Store(i * 32 + 12, kNobody);
         return;
+    }
     const Entry entry = entryAt(own.y);
     sorted.Store4(i * 32, uint4(asuint(entry.position), own.y));
     sorted.Store4(i * 32 + 16, uint4(asuint(entry.velocity), 0));

@@ -56,6 +56,20 @@ constexpr size_t kLeastSteps = 4;
 constexpr size_t kMostSteps = 240;
 // How many of them one costs that looks for those near it.
 constexpr uint64_t kFlockingCost = 16;
+// And one of a liquid.
+constexpr uint64_t kLiquidCost = 64;
+// How often in a step those of a liquid push one another. Each push reaches as
+// far as they notice one another, so a deep one gives way a little.
+constexpr int kLiquidRounds = 4;
+// And in one that many are born in at once, in one another's place.
+constexpr int kLiquidRoundsAtBurst = 32;
+// How much of what would do for each by itself a round pushes: many do so at
+// once, and above 0.75 they throw one another ever farther.
+constexpr float kLiquidPush = 0.7f;
+// How far a liquid may fall in a step from rest, of what is between two.
+constexpr double kFallInStep = 0.035;
+// particle_liquid.comp.hlsl's.
+constexpr uint32_t kNearBytes = 192;
 // Two ways of adding frames up to the same moment differ by this much.
 constexpr double kSameMoment = 1e-6;
 
@@ -90,6 +104,16 @@ static_assert(sizeof(StepUniform) == 560);
 // block: a graph's textures and values follow.
 static_assert(sizeof(StepUniform) + 16 + 16 * PhShaderGraphProgram::MaxValues <=
               4096);
+
+struct LiquidUniform {
+  uint32_t range[4];
+  uint32_t counts[4];
+  float liquid[4];
+  float meeting[4];
+  uint32_t trail[4];
+  float round[4];
+};
+static_assert(sizeof(LiquidUniform) == 96);
 
 struct DrawUniform {
   float viewProjection[16];
@@ -188,6 +212,7 @@ struct PipelineCache {
   std::unique_ptr<PhGpuComputePipeline> keys;
   std::unique_ptr<PhGpuComputePipeline> place;
   std::unique_ptr<PhGpuComputePipeline> points;
+  std::array<std::unique_ptr<PhGpuComputePipeline>, 4> liquid;
   // [form][textured][soft]
   std::array<std::array<std::array<std::unique_ptr<PhGpuShader>, 2>, 2>, 3>
       shaders;
@@ -220,6 +245,8 @@ void dropAtTeardown(PipelineCache &cache) {
     dropped.keys.reset();
     dropped.place.reset();
     dropped.points.reset();
+    for (auto &pass : dropped.liquid)
+      pass.reset();
     dropped.draws.clear();
     dropped.shaders = {};
     dropped.teardownServer = nullptr;
@@ -311,6 +338,33 @@ readingPipeline(PhGpuDevice &device,
   return (cache.*slot).get();
 }
 
+// Of a liquid's rounds, and what comes after them.
+enum class LiquidPass { Find, Press, Push, End };
+
+PhGpuComputePipeline *liquidPipeline(PhGpuDevice &device, LiquidPass pass) {
+  PipelineCache &cache = pipelineCache();
+  std::lock_guard lock(cache.mutex);
+  auto &slot = cache.liquid[static_cast<size_t>(pass)];
+  if (slot)
+    return slot.get();
+  dropAtTeardown(cache);
+  constexpr const char *kPasses[] = {"_find", "", "_push", "_end"};
+  PhGpuComputePipeline::Desc desc;
+  desc.path = std::string("exe://shader/particle_liquid") +
+              kPasses[static_cast<size_t>(pass)] + ".comp.spv";
+  constexpr uint32_t kRead[] = {2, 4, 7, 3};
+  constexpr uint32_t kWritten[] = {2, 1, 1, 2};
+  desc.readOnlyStorageBuffers = kRead[static_cast<size_t>(pass)];
+  desc.readWriteStorageBuffers = kWritten[static_cast<size_t>(pass)];
+  desc.uniformBuffers = 1;
+  desc.threadsX = kThreads;
+  auto made = device.newComputePipeline();
+  if (!made->create(desc))
+    return nullptr;
+  slot = std::move(made);
+  return slot.get();
+}
+
 PhGpuPipeline *drawPipeline(PhGpuDevice &device, const DrawKey &key) {
   PipelineCache &cache = pipelineCache();
   std::lock_guard lock(cache.mutex);
@@ -361,6 +415,17 @@ PhGpuPipeline *drawPipeline(PhGpuDevice &device, const DrawKey &key) {
   return slot.get();
 }
 
+// Of a liquid, the shorter the nearer together they lie: what they fall in one
+// is to be little of that, or they end up in one another's place faster than
+// they can push themselves out of it.
+double stepOf(const PhParticleSettings &settings) {
+  if (!settings.isLiquid())
+    return PhParticleSystem::Step;
+  const double most = std::sqrt(kFallInStep * settings.liquidSpacing / 9.8);
+  return PhParticleSystem::Step /
+         std::clamp(std::ceil(PhParticleSystem::Step / most), 1.0, 8.0);
+}
+
 // How many have come after `steps`, all from one rate since `from`. Computed
 // from there rather than summed, so that every way to a step agrees on it.
 struct Emission {
@@ -368,9 +433,10 @@ struct Emission {
   uint64_t from = 0;
   double rate = 0.0;
 
+  double seconds = PhParticleSystem::Step; // of a step
+
   double at(uint64_t step) const {
-    return base +
-           rate * static_cast<double>(step - from) * PhParticleSystem::Step;
+    return base + rate * static_cast<double>(step - from) * seconds;
   }
   void setRate(uint64_t step, double newRate) {
     if (newRate == rate)
@@ -387,6 +453,7 @@ struct PhParticleSystem::Impl {
   std::shared_ptr<const PhParticleSettings> settings =
       std::make_shared<const PhParticleSettings>();
   uint32_t capacity = 0;
+  double stepSeconds = Step;
   Graph graph;
 
   // ── The CPU's side of it: which numbers there are ─────────────────────────
@@ -416,7 +483,12 @@ struct PhParticleSystem::Impl {
   std::vector<PhForceEntry> pulls;
   bool pullsStale = true;
 
-  std::deque<StepUniform> pending;
+  struct Planned {
+    StepUniform step{};
+    std::optional<LiquidUniform> liquid;
+    int rounds = 0; // of the liquid's
+  };
+  std::deque<Planned> pending;
   // What the last step run left on the GPU.
   uint32_t drawnSlot = 0;
   uint32_t drawnCount = 0;
@@ -438,10 +510,14 @@ struct PhParticleSystem::Impl {
   std::unique_ptr<PhGpuBuffer> colliders; // PhColliderEntry
   std::unique_ptr<PhGpuBuffer> forces;    // PhForceEntry
   PhFieldBuffer fields;                   // of the meshes among both
-  PhPointGrid grid;                       // of those alive before a step
-  std::unique_ptr<PhGpuBuffer> order;     // PhGpuSort's pairs
-  std::unique_ptr<PhGpuBuffer> placed;    // PhMeshPlacements
-  std::unique_ptr<PhGpuBuffer> points;    // PhGpuPoint
+  // Of those alive before a step, and of a liquid's after it.
+  PhPointGrid grid;
+  // Where a liquid's are while they push one another, by turns.
+  std::array<std::unique_ptr<PhGpuBuffer>, 2> pushed;
+  std::unique_ptr<PhGpuBuffer> nearOnes; // which are near each
+  std::unique_ptr<PhGpuBuffer> order;    // PhGpuSort's pairs
+  std::unique_ptr<PhGpuBuffer> placed;   // PhMeshPlacements
+  std::unique_ptr<PhGpuBuffer> points;   // PhGpuPoint
   PhPointLinks links;
   bool tableStale = true;
 
@@ -451,7 +527,7 @@ struct PhParticleSystem::Impl {
         std::max(settings->lifetime.x(), settings->lifetime.y()) +
         settings->trail;
     return static_cast<uint64_t>(
-               std::ceil(std::max(longest, 0.0f) / PhParticleSystem::Step)) +
+               std::ceil(std::max(longest, 0.0f) / stepSeconds)) +
            1;
   }
 
@@ -459,15 +535,15 @@ struct PhParticleSystem::Impl {
     return settings->trail > 0.0f ? kTrailPoints : 0;
   }
   // From each point of a trail to the next: as many as reach its end.
-  static uint64_t trailSteps(const PhParticleSettings &settings) {
+  uint64_t trailSteps() const {
     return std::max<uint64_t>(
-        1, static_cast<uint64_t>(
-               std::ceil(settings.trail / Step / double(kTrailPoints - 1))));
+        1, static_cast<uint64_t>(std::ceil(settings->trail / stepSeconds /
+                                           double(kTrailPoints - 1))));
   }
 
-  static uint64_t durationSteps(const Emitter &emitter) {
+  uint64_t durationSteps(const Emitter &emitter) const {
     return static_cast<uint64_t>(
-        std::max(1.0, std::round(emitter.duration / PhParticleSystem::Step)));
+        std::max(1.0, std::round(emitter.duration / stepSeconds)));
   }
 
   double rateFor(const Emitter &emitter) const {
@@ -478,7 +554,7 @@ struct PhParticleSystem::Impl {
   // dead by now.
   void begin(uint64_t step, const Emitter &emitter) {
     const uint64_t period = durationSteps(emitter);
-    emission = {0.0, 0, rateFor(emitter)};
+    emission = {0.0, 0, rateFor(emitter), stepSeconds};
     uint64_t bursts = step > 0 ? 1 : 0;
     if (emitter.loop)
       bursts = (step + period - 1) / period;
@@ -532,8 +608,11 @@ struct PhParticleSystem::Impl {
   }
   // Those left of an earlier time meet them where they were at its end.
   void setColliders(const Emitter &emitter) {
-    for (StepUniform &step : pending)
-      step.meeting[0] = step.meeting[1] = 0.0f;
+    for (Planned &planned : pending) {
+      planned.step.meeting[0] = planned.step.meeting[1] = 0.0f;
+      if (planned.liquid)
+        planned.liquid->meeting[0] = 0.0f;
+    }
     const auto shown = shownColliders(emitter);
     std::vector<PhColliderEntry> entries;
     entries.reserve(shown.size());
@@ -606,9 +685,8 @@ struct PhParticleSystem::Impl {
     u.timing[0] =
         through > 0.0 ? static_cast<float>((first - before) / through) : 0.0f;
     u.timing[1] = through > 0.0 ? static_cast<float>(1.0 / through) : 0.0f;
-    u.timing[2] = static_cast<float>(PhParticleSystem::Step);
-    u.timing[3] =
-        static_cast<float>(static_cast<double>(step) * PhParticleSystem::Step);
+    u.timing[2] = static_cast<float>(stepSeconds);
+    u.timing[3] = static_cast<float>(static_cast<double>(step) * stepSeconds);
     put(u.shape, s.shapeSize, static_cast<float>(s.shape));
     put(u.launch, s.speed * emitter.speedScale,
         PhVector2f(radians(s.spread), s.surfaceOnly ? 1.0f : 0.0f));
@@ -622,7 +700,7 @@ struct PhParticleSystem::Impl {
     put(u.colorA, s.color);
     put(u.colorB, s.colorTo);
     u.trail[0] = trailPoints();
-    const uint64_t every = trailSteps(s);
+    const uint64_t every = trailSteps();
     u.trail[1] = (step + 1) % every == 0
                      ? static_cast<uint32_t>((step + 1) / every % kTrailPoints)
                      : kTrailPoints;
@@ -630,8 +708,7 @@ struct PhParticleSystem::Impl {
     u.rebound[0] = std::clamp(s.bounce, 0.0f, 1.0f);
     u.rebound[1] = std::max(s.friction, 0.0f);
     u.meeting[0] = from.part;
-    u.meeting[1] =
-        static_cast<float>((to.part - from.part) / PhParticleSystem::Step);
+    u.meeting[1] = static_cast<float>((to.part - from.part) / stepSeconds);
     u.meeting[2] = 0.5f * std::max(s.collisionSize * emitter.metres, 0.0f);
     u.pulled[1] = s.isFlocking() ? 1 : 0;
     u.flocking[0] = s.neighborDistance;
@@ -644,7 +721,25 @@ struct PhParticleSystem::Impl {
     u.cruising[2] = std::max(s.returnStrength, 0.0f);
     u.cruising[3] =
         2.0f * std::max(s.returnDamping, 0.0f) * std::sqrt(u.cruising[2]);
-    pending.push_back(u);
+    Planned &planned = pending.emplace_back();
+    planned.step = u;
+    if (!s.isLiquid())
+      return;
+    LiquidUniform &l = planned.liquid.emplace();
+    l.range[0] = u.range[1];
+    l.range[1] = u.range[3];
+    l.range[2] = u.range[2];
+    l.range[3] = emitter.seed;
+    l.liquid[0] = 2.0f * s.liquidSpacing;
+    l.liquid[1] = u.timing[2];
+    l.liquid[2] = 1.0f - std::exp(-std::max(s.viscosity, 0.0f) * u.timing[2]);
+    l.liquid[3] = std::max(s.surfaceTension, 0.0f);
+    l.meeting[0] = to.part;
+    l.meeting[1] = u.meeting[2];
+    l.meeting[2] = u.rebound[1];
+    l.meeting[3] = std::max(emitter.metres, 1e-6f);
+    planned.rounds = burst > 0 ? kLiquidRoundsAtBurst : kLiquidRounds;
+    std::copy_n(u.trail, 4, l.trail);
   }
 
   // Colour, size and speed over life, as the shaders read them.
@@ -719,6 +814,9 @@ struct PhParticleSystem::Impl {
     return u;
   }
   // With room for so many, for the buffer to stay the same as more are born.
+  // Has those of a liquid keep out of one another's way, after a step.
+  bool settle(PhGpuDevice &device, PhGpuCommandBuffer &commands,
+              LiquidUniform u, int rounds);
   bool writePoints(PhGpuDevice &device, PhGpuCommandBuffer &commands,
                    const PointsUniform &u, uint32_t room);
 
@@ -819,8 +917,10 @@ void PhParticleSystem::setSettings(
   if (!settings)
     settings = std::make_shared<const PhParticleSettings>();
   // What was kept is of other moments.
-  if (settings->trail != _impl->settings->trail)
+  const double step = stepOf(*settings);
+  if (settings->trail != _impl->settings->trail || step != _impl->stepSeconds)
     clear();
+  _impl->stepSeconds = step;
   _impl->settings = std::move(settings);
   _impl->tableStale = true;
   _impl->pointsFor.reset();
@@ -881,8 +981,8 @@ void PhParticleSystem::clear() {
 
 void PhParticleSystem::moveTo(double seconds, const Emitter &emitter) {
   seconds = std::max(0.0, seconds);
-  const auto target =
-      static_cast<uint64_t>(std::floor(seconds / Step + kSameMoment));
+  const auto target = static_cast<uint64_t>(
+      std::floor(seconds / _impl->stepSeconds + kSameMoment));
   const uint64_t window = _impl->lifeSteps();
   const bool anew = !_impl->begun || emitter.seed != _impl->seed ||
                     target < _impl->planned || target - _impl->planned > window;
@@ -900,19 +1000,22 @@ void PhParticleSystem::moveTo(double seconds, const Emitter &emitter) {
                Impl::shownForces(emitter));
   _impl->setColliders(emitter);
   _impl->setForces(emitter);
-  const double met = double(_impl->planned) * Step;
+  const double met = double(_impl->planned) * _impl->stepSeconds;
   const auto partAt = [&](uint64_t step) {
-    return seconds > met
-               ? static_cast<float>(std::clamp(
-                     (double(step) * Step - met) / (seconds - met), 0.0, 1.0))
-               : 1.0f;
+    return seconds > met ? static_cast<float>(std::clamp(
+                               (double(step) * _impl->stepSeconds - met) /
+                                   (seconds - met),
+                               0.0, 1.0))
+                         : 1.0f;
   };
 
   // Where the emitter was in between is on the way from where it was.
   const double since = seconds - _impl->lastTime;
   const auto placeAt = [&](uint64_t step) {
     const double part =
-        since > 0.0 ? (double(step) * Step - _impl->lastTime) / since : 1.0;
+        since > 0.0
+            ? (double(step) * _impl->stepSeconds - _impl->lastTime) / since
+            : 1.0;
     const auto t = static_cast<float>(std::clamp(part, 0.0, 1.0));
     const auto between = [t](const PhMatrix4f &from, const PhMatrix4f &to) {
       return PhMatrix4f((1.0f - t) * from.toEigen() + t * to.toEigen());
@@ -934,8 +1037,8 @@ void PhParticleSystem::moveTo(double seconds, const Emitter &emitter) {
   _impl->lastTime = seconds;
   _impl->lastMatrix = emitter.matrix;
   _impl->lastSource = emitter.sourceMatrix;
-  _impl->sinceStep = static_cast<float>(
-      std::clamp(seconds - double(target) * Step, 0.0, Step));
+  _impl->sinceStep = static_cast<float>(std::clamp(
+      seconds - double(target) * _impl->stepSeconds, 0.0, _impl->stepSeconds));
 }
 
 bool PhParticleSystem::Source::isReady() const {
@@ -997,14 +1100,19 @@ bool PhParticleSystem::prepare(const Source &source,
     return false;
   uint64_t moved = 0;
   size_t taken = 0;
-  for (; taken < _impl->pending.size() && taken < kMostSteps; ++taken) {
-    StepUniform &step = _impl->pending[taken];
+  // Of shorter steps as many more: what a frame shows is as long.
+  const auto parts =
+      static_cast<size_t>(std::lround(Step / _impl->stepSeconds));
+  for (; taken < _impl->pending.size() && taken < kMostSteps * parts; ++taken) {
+    StepUniform &step = _impl->pending[taken].step;
+    const auto &liquid = _impl->pending[taken].liquid;
     const uint32_t count = step.range[2];
     // Those that were there before it.
     const uint32_t old = std::min(step.born[0], count);
     const bool flocking = step.pulled[1] != 0 && old > 1;
-    const uint64_t cost = count * (flocking ? kFlockingCost : 1);
-    if (taken >= kLeastSteps && moved + cost > kParticlesPerFrame)
+    const uint64_t cost = count * (1 + (flocking ? kFlockingCost : 0) +
+                                   (liquid ? kLiquidCost : 0));
+    if (taken >= kLeastSteps * parts && moved + cost > kParticlesPerFrame)
       break;
     if (count == 0)
       continue;
@@ -1047,11 +1155,15 @@ bool PhParticleSystem::prepare(const Source &source,
                                      PhByteArray(block.data(), block.size()));
     commands->dispatch((count + kThreads - 1) / kThreads);
     commands->endComputePass();
+    if (liquid && count > 1 &&
+        !_impl->settle(*device, *commands, *liquid,
+                       _impl->pending[taken].rounds))
+      return false;
     moved += cost;
   }
   if (own && !own->submit(false))
     return false;
-  const StepUniform &last = _impl->pending[taken - 1];
+  const StepUniform &last = _impl->pending[taken - 1].step;
   _impl->drawnSlot = last.range[1];
   _impl->drawnCount = last.range[2];
   _impl->sortedFor.reset();
@@ -1061,6 +1173,67 @@ bool PhParticleSystem::prepare(const Source &source,
   _impl->pending.erase(_impl->pending.begin(),
                        _impl->pending.begin() + std::ptrdiff_t(taken));
   return true;
+}
+
+bool PhParticleSystem::Impl::settle(PhGpuDevice &device,
+                                    PhGpuCommandBuffer &commands,
+                                    LiquidUniform u, int rounds) {
+  PhGpuComputePipeline *const find = liquidPipeline(device, LiquidPass::Find);
+  PhGpuComputePipeline *const press = liquidPipeline(device, LiquidPass::Press);
+  PhGpuComputePipeline *const push = liquidPipeline(device, LiquidPass::Push);
+  PhGpuComputePipeline *const end = liquidPipeline(device, LiquidPass::End);
+  PhPointGrid::Source alive;
+  alive.buffer = particles.get();
+  alive.particles = true;
+  alive.first = u.range[0];
+  alive.slots = u.range[1];
+  alive.count = u.range[2];
+  if (!find || !press || !push || !end ||
+      !ensureStorage(device, pushed[0], capacity * 16) ||
+      !ensureStorage(device, pushed[1], capacity * 16) ||
+      !ensureStorage(device, nearOnes,
+                     (capacity + kThreads - 1) / kThreads * kThreads *
+                         kNearBytes) ||
+      !grid.build(commands, alive, u.liquid[0], capacity))
+    return false;
+  u.counts[0] = grid.placeMask();
+  u.counts[1] = static_cast<uint32_t>(meets.size());
+  u.round[0] = kLiquidPush;
+  const auto run = [&](PhGpuComputePipeline &pipeline,
+                       std::span<PhGpuBuffer *const> written,
+                       std::span<PhGpuBuffer *const> read) {
+    if (!commands.beginComputePass(written, true))
+      return false;
+    commands.bindComputePipeline(pipeline);
+    commands.bindComputeStorageBuffers(0, read);
+    commands.pushComputeUniformData(0, bytesOf(u));
+    commands.dispatch((u.range[2] + kThreads - 1) / kThreads);
+    commands.endComputePass();
+    return true;
+  };
+  PhGpuBuffer *const from = pushed[0].get();
+  PhGpuBuffer *const by = pushed[1].get();
+  PhGpuBuffer *const found[] = {nearOnes.get(), from};
+  PhGpuBuffer *const finding[] = {grid.points(), grid.places()};
+  if (!run(*find, found, finding))
+    return false;
+  for (int round = 0; round < rounds; ++round) {
+    PhGpuBuffer *const pressing[] = {from, nearOnes.get(), colliders.get(),
+                                     fields.buffer()};
+    PhGpuBuffer *const pushing[] = {by,
+                                    nearOnes.get(),
+                                    colliders.get(),
+                                    fields.buffer(),
+                                    grid.points(),
+                                    particles.get(),
+                                    table.get()};
+    if (!run(*press, std::span(&by, 1), pressing) ||
+        !run(*push, std::span(&from, 1), pushing))
+      return false;
+  }
+  PhGpuBuffer *const written[] = {particles.get(), trails.get()};
+  PhGpuBuffer *const read[] = {from, nearOnes.get(), grid.points()};
+  return run(*end, written, read);
 }
 
 bool PhParticleSystem::isBehind() const { return !_impl->pending.empty(); }
@@ -1164,11 +1337,11 @@ void PhParticleSystem::draw(PhGpuCommandBuffer &commands, const View &view,
   u.sheet[1] = textured ? static_cast<float>(std::max(s.sheetRows, 1)) : 1;
   u.sheet[2] = textured ? 1.0f : 0.0f;
   const uint64_t done = _impl->planned - _impl->pending.size();
-  const uint64_t every = Impl::trailSteps(s);
+  const uint64_t every = _impl->trailSteps();
   u.trail[0] = s.trail;
-  u.trail[1] =
-      static_cast<float>(double(done % every) * Step) + _impl->sinceDrawn();
-  u.trail[2] = static_cast<float>(double(every) * Step);
+  u.trail[1] = static_cast<float>(double(done % every) * _impl->stepSeconds) +
+               _impl->sinceDrawn();
+  u.trail[2] = static_cast<float>(double(every) * _impl->stepSeconds);
   u.trail[3] = std::max(s.trailWidth, 0.0f);
   u.band[0] = kTrailPoints;
   u.band[1] = static_cast<uint32_t>(done / every % kTrailPoints);
@@ -1436,6 +1609,9 @@ void PhParticleSystem::release() {
   _impl->placed.reset();
   _impl->points.reset();
   _impl->grid.release();
+  for (auto &places : _impl->pushed)
+    places.reset();
+  _impl->nearOnes.reset();
   _impl->links.release();
   _impl->tableStale = true;
 }
