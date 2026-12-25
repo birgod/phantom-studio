@@ -3,7 +3,7 @@
 #include "PhEngine.hpp"
 #include "command/PhCommandServer.hpp"
 #include "command/node/PhInsertNodeCommand.hpp"
-#include "command/property/PhSetPropertyCommand.hpp"
+#include "command/property/PhEditPathCommand.hpp"
 #include "core/PhVectorPath.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "math/PhSpline.hpp"
@@ -426,10 +426,7 @@ void PhPenLayerComponent::commitContinued(bool closed) {
   after.setOutline(splineOf(std::move(knots), closed));
   shape->setVectorShape(after);
   if (auto *commands = PhEngine::instance().findSubsystem<PhCommandServer>())
-    commands->execute(std::make_unique<PhSetPropertyCommand>(
-        shape, "vectorShape",
-        PhVariant(std::make_shared<PhVectorShape2d>(before)),
-        PhVariant(std::make_shared<PhVectorShape2d>(after))));
+    commands->execute(std::make_unique<PhEditPathCommand>(*shape, before));
   _impl->drawn = _impl->continued = _impl->layerId;
 }
 

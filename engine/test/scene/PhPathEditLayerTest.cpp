@@ -302,6 +302,30 @@ TEST_F(PhPathEditLayerTest, TheEndsOfAnOpenPathHaveOneHandle) {
   EXPECT_TRUE(press(PhVector2f(first.position + first.outTangent)));
 }
 
+// A point dragged out of the layer takes it along, and the points are still
+// where they are seen.
+TEST_F(PhPathEditLayerTest, TheLayerGoesAlongWithItsPath) {
+  drag({0.8f, 0.8f}, {1.5f, 1.25f});
+  expectNear(node->size(), {600.0f, 250.0f}, 0.05f);
+  EXPECT_EQ(scene.pickLayer({290.0f, 145.0f}), node); // (1.225, 1.225) before
+  const auto at = [&](int i) {
+    const PhMatrix4f m = node->renderMatrix();
+    const PhVector2f p = shape->vectorShape().point(i);
+    return PhVector2f(m(0, 0) * p.x() + m(0, 3), m(1, 1) * p.y() + m(1, 3));
+  };
+  expectNear(at(0), {-120.0f, -60.0f}, 0.05f);
+  expectNear(at(2), {400.0f, 150.0f}, 0.05f);
+
+  // Taken again there, and back again.
+  drag({1.5f, 1.25f}, {0.8f, 0.8f});
+  expectNear(at(2), {120.0f, 60.0f}, 0.05f);
+  commands->undo();
+  commands->undo();
+  expectNear(node->size(), {400.0f, 200.0f});
+  expectNear(knot(2).position, {0.8f, 0.8f});
+  EXPECT_FALSE(commands->canUndo());
+}
+
 TEST_F(PhPathEditLayerTest, ALockedLayerIsLeftAlone) {
   node->setLocked(true);
   EXPECT_FALSE(doubleClick({0.2f, 0.2f}));

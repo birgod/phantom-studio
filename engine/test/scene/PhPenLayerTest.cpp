@@ -379,7 +379,7 @@ TEST_F(PhPenLayerTest, AnOpenPathGoesOnFromEitherEnd) {
   pen->finish();
   PhLayer *layer = drawn();
   ASSERT_NE(layer, nullptr);
-  const PhVector2f size = layer->size();
+  expectNear(layer->size(), {100.0f, 1.0f});
 
   // From the last one, which it is known by without being selected.
   click({100.0f, 0.0f});
@@ -392,7 +392,10 @@ TEST_F(PhPenLayerTest, AnOpenPathGoesOnFromEitherEnd) {
   ASSERT_EQ(knots.size(), 3u);
   expectNear(knots[2].position, {100.0f, 100.0f});
   EXPECT_EQ(shapeOf(layer)->interpolation(), Interpolation::Linear);
-  expectNear(layer->size(), size);
+  // Its layer goes along.
+  expectNear(layer->size(), {100.0f, 100.0f});
+  expectNear(layer->position(), {50.0f, 50.0f});
+  expectNear(layer->pivot(), {0.5f, 0.5f});
 
   // From the first one the new points are before it, though the layer moves
   // meanwhile.
@@ -414,6 +417,7 @@ TEST_F(PhPenLayerTest, AnOpenPathGoesOnFromEitherEnd) {
   commands->undo();
   EXPECT_EQ(shapeOf(layer)->vectorShape().pointCount(), 2u);
   EXPECT_EQ(shapeOf(layer)->interpolation(), Interpolation::Linear);
+  expectNear(layer->size(), {100.0f, 1.0f});
 }
 
 TEST_F(PhPenLayerTest, AnOpenPathIsClosedAtItsOtherEnd) {

@@ -16,7 +16,7 @@ class PhVectorShape2d;
 // the whole shape, and Delete removes the selection. A double-click on a point
 // makes a corner round or a round one a corner. The handles of a round point
 // stay opposite one another unless Alt is held. Every change is one undoable
-// edit of "vectorShape".
+// edit, with which the layer goes along (PhEditPathCommand).
 class PH_API PhPathEditLayerComponent : public PhShapeEditLayerComponent {
 private:
   struct Impl;

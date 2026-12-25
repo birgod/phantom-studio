@@ -2,7 +2,7 @@
 
 #include "PhEngine.hpp"
 #include "command/PhCommandServer.hpp"
-#include "command/property/PhSetPropertyCommand.hpp"
+#include "command/property/PhEditPathCommand.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "reflection/PhReflection.hpp"
 #include "render/PhPrimitiveBatch.hpp"
@@ -214,15 +214,13 @@ void PhPathEditLayerComponent::commitMask(const PhVectorShape2d &before,
   auto *comp = maskComponent();
   if (!comp)
     return;
-  auto *cs = PhEngine::instance().findSubsystem<PhCommandServer>();
-  auto wrap = [](const PhVectorShape2d &m) {
+  const auto wrap = [](const PhVectorShape2d &m) {
     return PhVariant(std::make_shared<PhVectorShape2d>(m));
   };
-  const PhVariant oldV = wrap(before);
-  const PhVariant newV = wrap(comp->vectorShape());
-  if (cs && !PhReflectionArchive::valueEquals(oldV, newV))
-    cs->execute(std::make_unique<PhSetPropertyCommand>(comp, "vectorShape",
-                                                       oldV, newV, mergeKey));
+  auto *cs = PhEngine::instance().findSubsystem<PhCommandServer>();
+  if (cs && !PhReflectionArchive::valueEquals(wrap(before),
+                                              wrap(comp->vectorShape())))
+    cs->execute(std::make_unique<PhEditPathCommand>(*comp, before, mergeKey));
 }
 
 void PhPathEditLayerComponent::updateHot(const PhVector2f &vp) {
