@@ -76,8 +76,10 @@ class OrbbecSdkConan(ConanFile):
         else:
             runtime = "lib"
             copy(self, "libOrbbecSDK*", lib, os.path.join(dst, "lib"))
+            # Without the Physis 257g's stereo depth engine: 92 MB of CUDA
+            # libraries and models, for Jetson only, that no other camera uses.
             copy(self, "*", os.path.join(lib, "extensions"),
-                 os.path.join(dst, "lib", "extensions"))
+                 os.path.join(dst, "lib", "extensions"), excludes="stereolib/*")
         save(self, os.path.join(dst, "lib", "cmake", "orbbecsdk-extensions.cmake"),
              "set(ORBBECSDK_EXTENSIONS_DIR "
              f"\"${{CMAKE_CURRENT_LIST_DIR}}/../../{runtime}/extensions\")\n"
