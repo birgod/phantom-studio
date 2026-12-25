@@ -7,6 +7,7 @@
 #include <initializer_list>
 #include <map>
 #include <mutex>
+#include <string_view>
 #include <utility>
 
 #include <fontconfig/fontconfig.h>
@@ -98,6 +99,14 @@ std::string plain(std::string_view name) {
   return PhString::toLower(out);
 }
 
+// macOS's own sign for each kind of letter no font has. It says it has them
+// all.
+bool isLastResort(FcPattern *font) {
+  const char *file = fcString(font, FC_FILE, 0);
+  return file &&
+         std::string_view(file).find("LastResort") != std::string_view::npos;
+}
+
 struct Request {
   std::vector<const char *> families;
   int weight = 400;
@@ -129,16 +138,30 @@ std::optional<PhFontFaceInfo> match(const Request &request) {
     }
   FcConfigSubstitute(nullptr, pat, FcMatchPattern);
   FcDefaultSubstitute(pat);
+  const auto suits = [&](FcPattern *font) {
+    FcCharSet *has = nullptr;
+    return !request.letter ||
+           (!isLastResort(font) &&
+            FcPatternGetCharSet(font, FC_CHARSET, 0, &has) == FcResultMatch &&
+            FcCharSetHasChar(has, request.letter));
+  };
   std::optional<PhFontFaceInfo> found;
+  bool isHidden = false; // another one may have the letter
   FcResult result;
   if (FcPattern *best = FcFontMatch(nullptr, pat, &result)) {
-    FcCharSet *has = nullptr;
-    if (!request.letter ||
-        (FcPatternGetCharSet(best, FC_CHARSET, 0, &has) == FcResultMatch &&
-         FcCharSetHasChar(has, request.letter)))
+    if (suits(best))
       found = faceOf(best);
+    else
+      isHidden = isLastResort(best);
     FcPatternDestroy(best);
   }
+  if (isHidden)
+    if (FcFontSet *all = FcFontSort(nullptr, pat, FcFalse, nullptr, &result)) {
+      for (int i = 0; i < all->nfont && !found; ++i)
+        if (suits(all->fonts[i]))
+          found = faceOf(all->fonts[i]);
+      FcFontSetDestroy(all);
+    }
   FcPatternDestroy(pat);
   return found;
 }

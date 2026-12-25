@@ -58,7 +58,8 @@ TEST(PhFontSystemTest, AFontThatIsNotThereComesToAnother) {
 TEST(PhFontSystemTest, ALetterIsFoundInAFontThatHasIt) {
   if (!PhFontSystem::findFor(U'A'))
     GTEST_SKIP() << "no fonts on this computer";
-  EXPECT_FALSE(PhFontSystem::findFor(U'\U0010fffe')) << "no letter at all";
+  const auto none = PhFontSystem::findFor(U'\U0010fffe');
+  EXPECT_FALSE(none) << "no letter at all, and " << none->file << " has it";
   const auto regular = PhFontSystem::findFor(U'\u3042');
   const auto bold = PhFontSystem::findFor(U'\u3042', 700);
   if (!regular || !bold)
