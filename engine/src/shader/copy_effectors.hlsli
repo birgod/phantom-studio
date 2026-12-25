@@ -1,7 +1,8 @@
 // What the effectors about them do to the copies of a mesh
 // (PhMeshCopies::Effector). The one that includes this has particle_hash,
-// gradient_noise and points.hlsli before it, and declares the pictures and
-// `effectors`, 160 bytes each: from the world to the effector's own frame, where a metre is a metre,
+// gradient_noise and points.hlsli before it, and declares the pictures, what
+// springs remember, which of the effectors work now, and `effectors`, 160 bytes
+// each: from the world to the effector's own frame, where a metre is a metre,
 // three rows; half its size and its kind; its area, falloff, whether it works
 // outside, and its strength; how far it moves them and how much of its colour
 // they take; how it turns them, in radians, and its seed; how it sizes them and
@@ -126,11 +127,200 @@ float4 lookAt(uint which, float2 uv)
     return 0.0;
 }
 
-// All of them, one after the other, on the `number`th copy. False when it is
-// not shown any more.
-bool affect(inout Placed copy, uint number, uint count)
+// The copy's turn in the space `to` takes it to. One that is inside out has none
+// of its own: that of its mirror image.
+float4 turnIn(float3x3 to, Placed copy)
 {
-    for (uint i = 0; i < count; ++i) {
+    float3 x = mul(to, copy.axes[0]);
+    const float3 y = mul(to, copy.axes[1]), z = mul(to, copy.axes[2]);
+    if (!(dot(x, x) > 0.0 && dot(y, y) > 0.0 && dot(z, z) > 0.0))
+        return float4(0, 0, 0, 1);
+    if (dot(cross(x, y), z) < 0.0)
+        x = -x;
+    return turnOf(transpose(float3x3(x, y, z)));
+}
+
+float4 undone(float4 q) { return float4(-q.xyz, q.w); }
+
+void turnCopy(inout Placed copy, float4 turn)
+{
+    [unroll] for (int axis = 0; axis < 3; ++axis)
+        copy.axes[axis] = turnBy(turn, copy.axes[axis]);
+}
+
+float stepped(float x, float by) { return by > 0.0 ? floor(x / by + 0.5) * by : x; }
+
+// To the nearest of the steps along and about the effector's axes. False where
+// it is too small for the smallest size.
+bool quantise(inout Placed copy, float3 p, float3x3 toFrame, float3 move, float3 turn, float size,
+              float share)
+{
+    const float3 there = float3(stepped(p.x, move.x), stepped(p.y, move.y), stepped(p.z, move.z));
+    copy.position += mul(transpose(toFrame), (there - p) * share);
+    if (any(turn > 0.0)) {
+        const float4 now = turnIn(toFrame, copy);
+        const float3 x = turnBy(now, float3(1, 0, 0)), y = turnBy(now, float3(0, 1, 0)),
+                     z = turnBy(now, float3(0, 0, 1));
+        // As PhQuaternion::toEulerYXZ has it.
+        const float s = clamp(-z.y, -1.0, 1.0);
+        const float3 angles = abs(s) > 1.0 - 1e-6
+            ? float3(asin(s), atan2(-x.z, x.x), 0.0)
+            : float3(asin(s), atan2(z.x, z.z), atan2(x.y, y.y));
+        const float4 to = turnOf(float3(stepped(angles.x, turn.x), stepped(angles.y, turn.y),
+                                        stepped(angles.z, turn.z)));
+        const float4 way = partOf(turnAfter(to, undone(now)), share);
+        // Back in the world, about the same axis there.
+        turnCopy(copy, float4(mul(transpose(toFrame), way.xyz), way.w));
+    }
+    // By its longest side: it keeps its shape.
+    const float longest = max(copy.size.x, max(copy.size.y, copy.size.z));
+    if (size > 0.0 && longest > 0.0)
+        copy.size *= lerp(1.0, stepped(longest, size) / longest, share);
+    return any(copy.size > 0.0);
+}
+
+// Takes `x` and how fast it goes on by the time that has passed, while what
+// pulls it went evenly on `from` one place `to` another. `by`: what of how far
+// off and how fast it was is left, worked out for a constant pull
+// (PhMeshCopies.cpp); `pace`: for how long it trails behind, and 1 over the
+// time, 0 for none.
+void springOn(inout float3 x, inout float3 speed, float3 from, float3 to, float4 by, float2 pace)
+{
+    if (pace.y <= 0.0)
+        return;
+    const float3 pull = (to - from) * pace.y;
+    const float3 behind = pull * pace.x;
+    const float3 off = x - from + behind, rate = speed - pull;
+    x = to - behind + off * by.x + rate * by.y;
+    speed = off * by.z + rate * by.w + pull;
+}
+
+// Whether what is remembered under a number is this copy's: on particles a
+// slot may have gone to another one since.
+bool isKnown(uint number, uint stamp)
+{
+    if ((part.w & 1) != 0 || stamp != part.z - 1)
+        return false;
+    if ((part.w & 2) == 0)
+        return true;
+    const uint age = (number * counts.z + counts.y - were.x) % counts.y;
+    return age >= were.y && age < were.z;
+}
+
+// Goes after where it should be. `which`: where it is remembered, by the `nth`
+// spring.
+void spring(inout Placed copy, uint number, uint which, uint nth, float4 by, float2 pace,
+            float share)
+{
+    const uint at = (nth * were.w + which) * 96;
+    const float4 turnTo = turnIn(float3x3(1, 0, 0, 0, 1, 0, 0, 0, 1), copy);
+    float3 position = copy.position, speed = 0, size = copy.size, growth = 0, spin = 0;
+    float4 turn = turnTo;
+    const float4 a = asfloat(states.Load4(at));
+    if (isKnown(number, asuint(a.w))) {
+        const float4 b = asfloat(states.Load4(at + 16)), c = asfloat(states.Load4(at + 32)),
+                     d = asfloat(states.Load4(at + 48));
+        turn = asfloat(states.Load4(at + 64));
+        spin = asfloat(states.Load3(at + 80));
+        position = a.xyz;
+        speed = b.xyz;
+        size = float3(b.w, c.w, d.w);
+        growth = d.xyz;
+        springOn(position, speed, c.xyz, copy.position, by, pace);
+        springOn(size, growth, copy.size, copy.size, by, pace);
+        // The turn that is left to do, about one axis, the short way round.
+        float4 left = turnAfter(turn, undone(turnTo));
+        left = left.w < 0.0 ? -left : left;
+        const float s = length(left.xyz);
+        float3 off = s > 1e-7 ? left.xyz * (2.0 * atan2(s, left.w) / s) : left.xyz * 2.0;
+        springOn(off, spin, 0, 0, by, pace);
+        const float angle = length(off);
+        turn = normalize(turnAfter(
+            angle > 1e-7 ? float4(off * (sin(angle * 0.5) / angle), cos(angle * 0.5))
+                         : float4(off * 0.5, 1.0),
+            turnTo));
+    }
+    // What is no number would never be one again.
+    const bool whole = isNumber(position) && isNumber(speed) && isNumber(size) &&
+                       isNumber(growth) && isNumber(turn.xyz) && isNumber(spin);
+    states.Store4(at, uint4(asuint(position), whole ? part.z : 0));
+    states.Store4(at + 16, asuint(float4(speed, size.x)));
+    states.Store4(at + 32, asuint(float4(copy.position, size.y)));
+    states.Store4(at + 48, asuint(float4(growth, size.z)));
+    states.Store4(at + 64, asuint(turn));
+    states.Store4(at + 80, asuint(float4(spin, 0)));
+    if (!whole)
+        return;
+    copy.position = lerp(copy.position, position, share);
+    copy.size = max(lerp(copy.size, size, share), 0.0);
+    turnCopy(copy, partOf(turnAfter(turn, undone(turnTo)), share));
+}
+
+#if defined(PH_COPIES_AGAIN)
+float4x4 rowsOf(ByteAddressBuffer from, uint i)
+{
+    return float4x4(asfloat(from.Load4(i * 64)), asfloat(from.Load4(i * 64 + 16)),
+                    asfloat(from.Load4(i * 64 + 32)), float4(0, 0, 0, 1));
+}
+
+// The turn that took a copy from one place to another.
+float4 turnFrom(Placed was, Placed now)
+{
+    float3x3 m = 0;
+    [unroll] for (int k = 0; k < 3; ++k) {
+        if (!(dot(was.axes[k], was.axes[k]) > 0.0 && dot(now.axes[k], now.axes[k]) > 0.0))
+            return float4(0, 0, 0, 1);
+        m[0] += now.axes[k].x * was.axes[k];
+        m[1] += now.axes[k].y * was.axes[k];
+        m[2] += now.axes[k].z * was.axes[k];
+    }
+    return turnOf(m);
+}
+
+// What was done to the `i`th and to those up to `reach` before and after it, the
+// near counting more, is evened out: not where they stand, so that a row stays
+// as long as it is and those at the end of one do not go to the next.
+void smoothOut(inout Placed copy, uint i, int reach, float share)
+{
+    const Placed was = placedOf(rowsOf(rest, i), 0);
+    const float4 own = turnFrom(was, copy);
+    float3 move = 0, grow = 0;
+    float4 turn = 0, color = 0;
+    float all = 0;
+    for (int k = -reach; k <= reach; ++k) {
+        const int j = (int)i + k;
+        if (j < 0 || j >= (int)counts.x)
+            continue;
+        const float4x4 rows = rowsOf(copies, j);
+        if (!(any(rows[0].xyz != 0.0) || any(rows[1].xyz != 0.0) || any(rows[2].xyz != 0.0)))
+            continue;
+        const float weight = 1.0 - abs((float)k) / (float)(reach + 1);
+        const Placed now = placedOf(rows, asfloat(copies.Load4(j * 64 + 48)));
+        const Placed before = placedOf(rowsOf(rest, j), 0);
+        const float4 q = turnFrom(before, now);
+        move += (now.position - before.position) * weight;
+        grow += now.size / max(before.size, 1e-20) * weight;
+        turn += (dot(q, own) < 0.0 ? -q : q) * weight;
+        color += now.color * weight;
+        all += weight;
+    }
+    if (all <= 0.0)
+        return;
+    copy.position = lerp(copy.position, was.position + move / all, share);
+    copy.size = lerp(copy.size, was.size * grow / all, share);
+    copy.color = lerp(copy.color, color / all, share);
+    if (dot(turn, turn) > 1e-12)
+        turnCopy(copy, partOf(turnAfter(normalize(turn), undone(own)), share));
+}
+#endif
+
+// Those that work now, one after the other, on the `number`th copy, which is the
+// `place`th of those there are now and remembered as the `which`th. False when
+// it is not shown any more.
+bool affect(inout Placed copy, uint number, uint which, uint place)
+{
+    const uint count = how.w;
+    for (uint i = part.x; i < part.y; ++i) {
         const uint at = i * 160;
         const float3x4 toFrame = float3x4(asfloat(effectors.Load4(at)),
                                           asfloat(effectors.Load4(at + 16)),
@@ -175,6 +365,23 @@ bool affect(inout Placed copy, uint number, uint count)
                 float4(mul(transpose((float3x3)toFrame), turn.xyz), turn.w);
             [unroll] for (int axis = 0; axis < 3; ++axis)
                 copy.axes[axis] = turnBy(turned, copy.axes[axis]);
+            continue;
+        }
+
+        if (kind >= 8) {
+            const float share = saturate(amount);
+            const float4 a = asfloat(effectors.Load4(at + 80)), b = asfloat(effectors.Load4(at + 96)),
+                         c = asfloat(effectors.Load4(at + 112)),
+                         d = asfloat(effectors.Load4(at + 144));
+            if (kind == 8 && !quantise(copy, p, (float3x3)toFrame, a.xyz, b.xyz, c.x, share))
+                return false;
+            // One there is no room for does nothing.
+            if (kind == 9 && d.z >= 0.0)
+                spring(copy, number, which, (uint)d.z, c, d.xy, share);
+#if defined(PH_COPIES_AGAIN)
+            if (kind == 10)
+                smoothOut(copy, place, (int)c.x, share);
+#endif
             continue;
         }
 

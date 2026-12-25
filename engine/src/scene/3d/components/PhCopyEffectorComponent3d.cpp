@@ -233,7 +233,8 @@ PhCopyEffectorComponent3d::placed() const {
   frame.setScale({1.0f, 1.0f, 1.0f});
   placed.matrix = frame.toMatrix();
   if (const PhScene *scene = node() ? node()->scene() : nullptr;
-      scene && _effector.isMoving())
+      scene &&
+      (_effector.isMoving() || _effector.kind == PhCopyEffectorKind::Spring))
     placed.time = scene->contentTime();
   if (_effector.kind == PhCopyEffectorKind::Sound) {
     placed.levels = _levels;
@@ -292,7 +293,7 @@ void PhCopyEffectorComponent3d::renderGizmo(
   if (_effector.drives())
     outline.line(PhVector3f::Zero(), _effector.offset * _effector.strength);
   if (_effector.kind == PhCopyEffectorKind::Picture) {
-    // The picture's edges, and a notch in the upper one.
+    // The picture's edges, and a tick on the upper one.
     const PhVector3f across = x * (_effector.pictureSize.x() * 0.5f);
     const PhVector3f up = y * (_effector.pictureSize.y() * 0.5f);
     outline.line(-across - up, across - up);
@@ -350,7 +351,8 @@ PH_REGISTRATION {
           "Works on the copies of Mesh Copies that are near it: moves, "
           "turns, sizes and colours them, all alike, at random, by noise, "
           "in waves, by a sound or by a picture, turns them to it, or "
-          "hides them.")
+          "hides them. Or it puts what those before it did on steps, on "
+          "springs, or evens it out.")
       .property("kind", read<&E::kind>(), write<&E::kind>("kind"))
       .meta(PhMeta::Description,
             "Move: all alike. Random: each its own, up to as far either way. "
@@ -358,7 +360,9 @@ PH_REGISTRATION {
             "Aim: turns their front (+Z) to its middle. Hide: shrinks them to "
             "nothing. Sound: as loud as the band of a bus is that each goes "
             "by. Picture: as bright as a picture is where each stands, in its "
-            "colours.")
+            "colours. Quantise: puts them on steps. Spring: they go after "
+            "where they should be, and swing there. Smooth: evens out what "
+            "the effectors before it did to one and to those next to it.")
       .readOnlyProperty("hasStatus",
                         [](const C &c) {
                           return c.effector().kind == Kind::Sound ||
@@ -582,6 +586,66 @@ PH_REGISTRATION {
             "How wide and high it lies about the effector, seen from its "
             "front (+Z) and going through all that is before and behind it. "
             "Turn the node by -90° about X to lay it on the floor.")
+      .property("moveStep", read<&E::moveStep>(),
+                write<&E::moveStep>("moveStep"))
+      .meta(PhMeta::EditorVisibleWhen, "kind")
+      .meta(PhMeta::EditorVisibleEquals, Kind::Quantise)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Step, 0.1)
+      .meta(PhMeta::Unit, "m")
+      .meta(PhMeta::Description,
+            "From one place to the next along the effector's axes; 0 leaves "
+            "them where they are.")
+      .property("turnStep", read<&E::turnStep>(),
+                write<&E::turnStep>("turnStep"))
+      .meta(PhMeta::EditorVisibleWhen, "kind")
+      .meta(PhMeta::EditorVisibleEquals, Kind::Quantise)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Unit, "°")
+      .meta(PhMeta::Description,
+            "From one turn to the next about the effector's axes; 0 leaves "
+            "them turned as they are.")
+      .property("sizeStep", read<&E::sizeStep>(),
+                writeFrom<&E::sizeStep>("sizeStep", 0.0f))
+      .meta(PhMeta::EditorVisibleWhen, "kind")
+      .meta(PhMeta::EditorVisibleEquals, Kind::Quantise)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Step, 0.05)
+      .meta(PhMeta::Description,
+            "From one size to the next, as times the mesh's own; those of "
+            "less than half a step are gone. 0 leaves them as large as they "
+            "are.")
+      .property("springStrength", read<&E::springStrength>(),
+                writeFrom<&E::springStrength>("springStrength", 0.0f))
+      .meta(PhMeta::EditorVisibleWhen, "kind")
+      .meta(PhMeta::EditorVisibleEquals, Kind::Spring)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Step, 1)
+      .meta(PhMeta::Description,
+            "How hard they are drawn to where they should be: at 60 they "
+            "swing a little more than once a second, at four times that twice "
+            "as fast. 0 has them there at once.")
+      .property("springDamping", read<&E::springDamping>(),
+                writeShare<&E::springDamping>("springDamping"))
+      .meta(PhMeta::EditorVisibleWhen, "kind")
+      .meta(PhMeta::EditorVisibleEquals, Kind::Spring)
+      .meta(PhMeta::Widget, "slider")
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Max, 1)
+      .meta(PhMeta::Description,
+            "How soon they come to rest: 1 without going past, 0 never.")
+      .property("neighbors", read<&E::neighbors>(),
+                [](C &c, int value) {
+                  c.change(&E::neighbors,
+                           std::clamp(value, 0, E::MostNeighbors), "neighbors");
+                })
+      .meta(PhMeta::EditorVisibleWhen, "kind")
+      .meta(PhMeta::EditorVisibleEquals, Kind::Smooth)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Max, E::MostNeighbors)
+      .meta(PhMeta::Description,
+            "How many before and after each it goes by, the near counting "
+            "more. Of several shapes those of the same one.")
       .property("group", &C::group, &C::setGroup)
       .meta(PhMeta::Description,
             "Which copies it works on, a bit each: those with one of these in "

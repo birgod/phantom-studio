@@ -1,7 +1,8 @@
 // Takes the copies of a mesh (PhMeshCopies) into the world, as the draws read
 // them (placements.hlsli). With PH_COPIES_ON_MESH each stands somewhere on a
 // mesh's surface, with PH_COPIES_ON_POINTS on a point of a cloud, with
-// PH_COPIES_ON_PARTICLES on a particle.
+// PH_COPIES_ON_PARTICLES on a particle. With PH_COPIES_AGAIN they are placed
+// already, and the effectors from one that evens them out on go on from there.
 
 #include "particle_hash.hlsli"
 #include "gradient_noise.hlsli"
@@ -33,6 +34,12 @@ ByteAddressBuffer sourcePoints : register(t5, space0);
 ByteAddressBuffer particles : register(t5, space0);
 #define PH_EFFECTORS t6
 #define PH_NUMBERS t7
+#elif defined(PH_COPIES_AGAIN)
+// Where they were before any effector; `copies` is where the last pass left
+// them.
+ByteAddressBuffer rest : register(t5, space0);
+#define PH_EFFECTORS t6
+#define PH_NUMBERS t7
 #else
 #define PH_EFFECTORS t5
 #define PH_NUMBERS t6
@@ -42,9 +49,9 @@ ByteAddressBuffer effectors : register(PH_EFFECTORS, space0);
 ByteAddressBuffer numbers : register(PH_NUMBERS, space0);
 #include "surface_points.hlsli"
 #include "points.hlsli"
-#include "copy_effectors.hlsli"
-
 RWByteAddressBuffer placements : register(u0, space1);
+// What springs remember of each copy, 96 bytes, one spring after another.
+RWByteAddressBuffer states : register(u1, space1);
 
 cbuffer Params : register(b0, space2)
 {
@@ -63,7 +70,16 @@ cbuffer Params : register(b0, space2)
     uint4 window;
     // From the mesh to the copy it is a part of.
     float4x4 own;
+    // Which effectors work now, x up to y, of all there are (how.w); z: which
+    // time this is, for what springs remember; w: a bit each, they remember
+    // nothing, the slots are of particles.
+    uint4 part;
+    // Of the last time, on particles. x: the slot of the oldest; y: how many have
+    // gone since; z: how many were alive. w: how many copies a spring has.
+    uint4 were;
 };
+
+#include "copy_effectors.hlsli"
 
 // What turns +Y towards `up` by the shortest way.
 float3x3 standingOn(float3 up)
@@ -84,17 +100,19 @@ void main(uint3 id : SV_DispatchThreadID)
     if (i >= counts.x)
         return;
     const uint to = i * 64;
-#if defined(PH_COPIES_ON_PARTICLES)
     const uint which = (window.x + i) % window.y;
+#if defined(PH_COPIES_AGAIN)
+    const uint at = i * 64;
 #else
-    const uint which = i;
-#endif
     const uint at = which * 64;
+#endif
     const uint number = (how.x & 2) != 0 ? numbers.Load(which * 4) : which;
     const float4x4 copy = float4x4(asfloat(copies.Load4(at)), asfloat(copies.Load4(at + 16)),
                                    asfloat(copies.Load4(at + 32)), float4(0, 0, 0, 1));
     float4 color = asfloat(copies.Load4(at + 48));
+#if !defined(PH_COPIES_AGAIN)
     float4x4 place = node;
+#endif
     bool there = true;
 #if defined(PH_COPIES_ON_MESH) || defined(PH_COPIES_ON_POINTS)
     float3 position;
@@ -151,13 +169,17 @@ void main(uint3 id : SV_DispatchThreadID)
         color *= asfloat(particles.Load4(on + 48));
 #endif
     // One that is not shown stays all zero, by which the draws know it.
+#if defined(PH_COPIES_AGAIN)
+    float4x4 placed = copy;
+#else
     float4x4 placed = mul(place, copy);
+#endif
     bool shown = there && (any(copy[0].xyz != 0.0) || any(copy[1].xyz != 0.0) ||
                            any(copy[2].xyz != 0.0));
     // Left as they are, to the bit, where there are none.
-    if (shown && how.w != 0) {
+    if (shown && part.y > part.x) {
         Placed affected = placedOf(placed, color);
-        shown = affect(affected, number, how.w);
+        shown = affect(affected, number, which, i);
         placed = matrixOf(affected);
         color = affected.color;
     }

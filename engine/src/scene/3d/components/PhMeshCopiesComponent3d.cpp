@@ -375,6 +375,14 @@ struct PhMeshCopiesComponent3d::Impl {
   }
   void fill();
   std::optional<Ground> ground();
+  // Where they have been of late: on springs they may still be there.
+  struct Wake {
+    PhAABB now, before;
+    double since = 0.0;
+  };
+  Wake wake;
+  PhAABB withWake(const PhAABB &bounds,
+                  const std::vector<PhMeshCopies::Effector> &effectors);
   void measure(const std::vector<Piece> &pieces);
   PhAABB boundsWith(const std::vector<PhMeshCopies::Effector> &effectors,
                     const PhMatrix4f &world, const Ground *ground) const;
@@ -599,6 +607,53 @@ PhAABB PhMeshCopiesComponent3d::Impl::boundsWith(
   return bounds;
 }
 
+// `bounds`, where they should be, and as far beyond where they were as springs
+// among `effectors` may have them swing.
+PhAABB PhMeshCopiesComponent3d::Impl::withWake(
+    const PhAABB &bounds,
+    const std::vector<PhMeshCopies::Effector> &effectors) {
+  double settles = 0.0, time = 0.0;
+  float swings = 0.0f, moved = 0.0f, larger = 1.0f;
+  for (const auto &each : effectors) {
+    moved += each.effector.farthest();
+    larger *= each.effector.largest();
+    if (each.effector.kind != PhCopyEffectorKind::Spring)
+      continue;
+    settles = std::max(settles, each.effector.settles());
+    swings = std::max(swings, each.effector.overshoot());
+    time = each.time;
+  }
+  if (settles == 0.0 || !bounds.isValid()) {
+    wake = {};
+    return bounds;
+  }
+  const auto join = [](PhAABB &to, const PhAABB &with) {
+    if (with.isValid()) {
+      to.expand(with.min);
+      to.expand(with.max);
+    }
+  };
+  // Forgotten after once to twice as long as they take to come to rest.
+  if (!wake.now.isValid() || time < wake.since)
+    wake = {bounds, {}, time};
+  else if (time - wake.since > std::min(settles, 60.0))
+    wake = {bounds, wake.now, time};
+  join(wake.now, bounds);
+  PhAABB all = wake.now;
+  join(all, wake.before);
+  const float far = ((all.max - all.min) - (bounds.max - bounds.min)).norm();
+  const float reach =
+      swings * (far + 2.0f * moved +
+                (larger - 1.0f) / larger * (bounds.max - bounds.min).norm());
+  if (!std::isfinite(reach))
+    return bounds;
+  const PhVector3f out(reach, reach, reach);
+  PhAABB wide;
+  wide.expand(all.min - out);
+  wide.expand(all.max + out);
+  return wide;
+}
+
 PhMeshCopiesComponent3d::PhMeshCopiesComponent3d()
     : _impl(std::make_unique<Impl>()) {
   _impl->self = this;
@@ -782,10 +837,14 @@ std::vector<PhMeshCopy> PhMeshCopiesComponent3d::readCopies() const {
 }
 
 bool PhMeshCopiesComponent3d::hasLiveContent() const {
-  // Until what they fill is worked out, there is nothing to see of them.
-  return _impl->baker.isBusy() || _impl->anyMaterial([](const auto &material) {
-    return material.hasLiveTexture();
-  });
+  // Until what they fill is worked out, there is nothing to see of them; and
+  // springs swing on by themselves.
+  return _impl->baker.isBusy() ||
+         std::ranges::any_of(
+             _impl->drawn,
+             [](const auto &each) { return each->copies.isSettling(); }) ||
+         _impl->anyMaterial(
+             [](const auto &material) { return material.hasLiveTexture(); });
 }
 
 void PhMeshCopiesComponent3d::onUpdateContent() {
@@ -899,7 +958,9 @@ void PhMeshCopiesComponent3d::lateUpdateContent() {
       d.measure(pieces);
     }
     if (d.affected) {
-      d.bounds = d.boundsWith(effectors, world, ground ? &*ground : nullptr);
+      d.bounds = d.withWake(
+          d.boundsWith(effectors, world, ground ? &*ground : nullptr),
+          effectors);
     } else if (!ground) {
       if (d.extent.box.isValid())
         d.bounds = boundsOf(d.extent.box, affine(world));
@@ -964,6 +1025,12 @@ void PhMeshCopiesComponent3d::lateUpdateContent() {
     d.status.warning(
         std::format("Only the first {} pictures of the Copy Effectors work.",
                     PhMeshCopies::MaxPictures));
+  else if (std::ranges::count_if(effectors, [](const auto &each) {
+             return each.effector.kind == PhCopyEffectorKind::Spring;
+           }) > static_cast<std::ptrdiff_t>(PhMeshCopies::MaxSprings))
+    d.status.warning(
+        std::format("Only the first {} springs of the Copy Effectors work.",
+                    PhMeshCopies::MaxSprings));
   else if (d.settings.layout == PhMeshCopyLayout::Steps && !d.bodies &&
            count < std::min(d.settings.count, d.settings.MostCopies))
     d.status.warning(

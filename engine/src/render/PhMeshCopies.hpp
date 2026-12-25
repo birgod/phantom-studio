@@ -61,7 +61,9 @@ public:
     PhVector3f halfSize{1.0f, 1.0f, 1.0f};
     // From its own frame, in metres and without a scale, to the world.
     PhMatrix4f matrix = PhMatrix4f::Identity();
-    double time = 0.0; // seconds its noise or its waves have gone on for
+    // Seconds its noise or its waves have gone on for; of a spring, the moment
+    // it is.
+    double time = 0.0;
     // Sound: how loud each band is, -1 to 1, the lowest first.
     std::shared_ptr<const std::vector<float>> levels;
     // Picture: what it looks at, held by whoever fills this until place() is
@@ -73,6 +75,8 @@ public:
   };
   // Of those that look at a picture only the first so many do anything.
   static constexpr size_t MaxPictures = 4;
+  // Of the springs too: each remembers every copy, 96 bytes.
+  static constexpr size_t MaxSprings = 4;
   static constexpr size_t MaxEffectors = 32;
 
   PhMeshCopies();
@@ -102,6 +106,10 @@ public:
   bool place(const PhMatrix4f &node, uint32_t count, const Source &source,
              std::span<const Effector> effectors = {},
              const PhMatrix4f &own = PhMatrix4f::Identity());
+
+  // Whether springs still have some way to go though nothing else changes: then
+  // they are to be placed again as time goes on.
+  bool isSettling() const;
 
   // Puts them in order from the back for a view, for those one sees through;
   // the draws keep to it until they are placed or sorted anew.

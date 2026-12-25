@@ -2016,3 +2016,274 @@ TEST_F(PhMeshCopiesRender, OnlySoManyPicturesWorkAndItSaysSo) {
   EXPECT_NEAR(placeOf(stage.placed()[0]).y(), 2.0f, 5e-3f);
   EXPECT_EQ(stage.copies->status().severity, PhSeverity::Ok);
 }
+
+// ── What was done before ─────────────────────────────────────────────────────
+
+TEST_F(PhMeshCopiesRender, QuantisedTheyStandOnSteps) {
+  Stage stage;
+  row(stage, 40);
+  stage.set(&S::spacing, PhVector3f(0.13f, 1.0f, 1.0f));
+  auto noise = stage.affect(Kind::Random);
+  put(*noise, &E::offset, PhVector3f(0.0f, 2.0f, 2.0f));
+  put(*noise, &E::rotation, PhVector3f(0.0f, 170.0f, 0.0f));
+  put(*noise, &E::scale, PhVector3f(1.8f, 1.8f, 1.8f));
+  const auto before = stage.placed();
+  auto effector = stage.affect(Kind::Quantise);
+  put(*effector, &E::moveStep, PhVector3f(0.5f, 0.0f, 0.25f));
+  put(*effector, &E::turnStep, PhVector3f(0.0f, 45.0f, 0.0f));
+  put(*effector, &E::sizeStep, 0.5f);
+  const auto after = stage.placed();
+  const auto isOn = [](float x, float step) {
+    return std::abs(x / step - std::round(x / step)) < 1e-3f;
+  };
+  int gone = 0;
+  for (size_t i = 0; i < after.size(); ++i) {
+    const float size = axisOf(before[i], 0).norm();
+    if (!isShown(after[i])) {
+      EXPECT_LT(size, 0.2501f) << i;
+      ++gone;
+      continue;
+    }
+    const PhVector3f at = placeOf(after[i]), was = placeOf(before[i]);
+    EXPECT_TRUE(isOn(at.x(), 0.5f) && isOn(at.z(), 0.25f)) << i;
+    EXPECT_NEAR(at.y(), was.y(), 1e-4f);
+    EXPECT_LE(std::abs(at.x() - was.x()), 0.2501f);
+    EXPECT_NEAR(axisOf(after[i], 0).norm(), std::round(size / 0.5f) * 0.5f,
+                1e-3f);
+    const auto turn = [](const PhMeshCopy &copy) {
+      const PhVector3f front = axisOf(copy, 2);
+      return std::atan2(front.x(), front.z()) * 180.0f /
+             std::numbers::pi_v<float>;
+    };
+    EXPECT_TRUE(isOn(turn(after[i]), 45.0f)) << i << " " << turn(after[i]);
+    const float way = std::remainder(turn(after[i]) - turn(before[i]), 360.0f);
+    EXPECT_LE(std::abs(way), 22.51f) << i;
+  }
+  EXPECT_LT(gone, 20);
+
+  // By the effector's own axes, and as much of the way as it is strong.
+  noise->setEnabled(false);
+  put(*effector, &E::sizeStep, 0.0f);
+  put(*effector, &E::turnStep, PhVector3f(0.0f, 0.0f, 0.0f));
+  put(*effector, &E::moveStep, PhVector3f(1.0f, 0.0f, 0.0f));
+  effector->node()->transform().setPosition({0.4f, 0.0f, 0.0f});
+  for (const PhMeshCopy &copy : stage.placed())
+    EXPECT_TRUE(isOn(placeOf(copy).x() - 0.4f, 1.0f));
+  stage.set(&S::gridCount, PhVector3i(1, 1, 1));
+  put(*effector, &E::strength, 0.25f);
+  EXPECT_NEAR(placeOf(stage.placed()[0]).x(), 0.1f, 1e-4f);
+}
+
+namespace {
+
+// Where something at rest at 0 is `t` after it is drawn to 1.
+double swung(double strength, double damping, double t) {
+  const double w = std::sqrt(strength), a = damping * w;
+  if (damping >= 1.0)
+    return 1.0 - std::exp(-w * t) * (1.0 + w * t);
+  const double wd = w * std::sqrt(1.0 - damping * damping);
+  return 1.0 -
+         std::exp(-a * t) * (std::cos(wd * t) + a / wd * std::sin(wd * t));
+}
+
+} // namespace
+
+TEST_F(PhMeshCopiesRender, OnSpringsTheyGoAfterWhereTheyShouldBe) {
+  for (const float damping : {0.2f, 1.0f, 0.0f}) {
+    Stage stage;
+    row(stage, 3);
+    auto push = stage.affect(Kind::Move);
+    put(*push, &E::offset, PhVector3f(0.0f, 0.0f, 0.0f));
+    auto spring = stage.affect(Kind::Spring);
+    put(*spring, &E::springStrength, 50.0f);
+    put(*spring, &E::springDamping, damping);
+    // They begin where they are.
+    EXPECT_NEAR(placeOf(stage.placed(1.0)[1]).y(), 0.0f, 1e-6f);
+    EXPECT_NEAR(placeOf(stage.placed(1.5)[1]).y(), 0.0f, 1e-6f);
+    EXPECT_FALSE(stage.copies->hasLiveContent());
+    // All at once: a thousandth of a second is no way at all.
+    put(*push, &E::offset, PhVector3f(0.0f, 1.0f, 0.0f));
+    put(*push, &E::scale, PhVector3f(2.0f, 2.0f, 2.0f));
+    put(*push, &E::rotation, PhVector3f(0.0f, 60.0f, 0.0f));
+    EXPECT_NEAR(placeOf(stage.placed(1.501)[1]).y(), 0.0f, 1e-3f);
+    EXPECT_TRUE(stage.copies->hasLiveContent());
+    double time = 1.501;
+    // However the time is cut up.
+    for (const double step : {0.02, 0.05, 0.001, 0.3, 0.1, 0.033}) {
+      time += step;
+      const auto copies = stage.placed(time);
+      const double at = swung(50.0, damping, time - 1.5005);
+      EXPECT_NEAR(placeOf(copies[1]).y(), at, 6e-3) << damping << " " << time;
+      EXPECT_NEAR(axisOf(copies[1], 0).norm(), 1.0 + at, 1e-2);
+      const PhVector3f front = axisOf(copies[1], 2);
+      EXPECT_NEAR(std::atan2(front.x(), front.z()), at * std::numbers::pi / 3.0,
+                  1e-2);
+      // Looked at again it is where it was.
+      EXPECT_TRUE(same(stage.placed(time)[1], copies[1]));
+      const PhAABB bounds = stage.copies->worldBounds();
+      EXPECT_LE(bounds.min.y(), placeOf(copies[1]).y());
+      EXPECT_GE(bounds.max.y(), placeOf(copies[1]).y());
+    }
+    // At rest it is left alone.
+    if (damping > 0.0f) {
+      for (int i = 0; i < 40; ++i)
+        stage.placed(time += 0.5);
+      EXPECT_FALSE(stage.copies->hasLiveContent());
+      EXPECT_NEAR(placeOf(stage.placed(time)[1]).y(), 1.0f, 1e-3f);
+    } else {
+      stage.placed(time += 100.0);
+      EXPECT_TRUE(stage.copies->hasLiveContent());
+    }
+    // Back in time it begins anew.
+    EXPECT_NEAR(placeOf(stage.placed(0.0)[1]).y(), 1.0f, 1e-5f);
+  }
+}
+
+// Behind the node, too, and as far whatever the frame rate.
+TEST_F(PhMeshCopiesRender, SpringsTrailAlikeAtEveryFrameRate) {
+  std::vector<float> places;
+  for (const int rate : {24, 60, 240}) {
+    Stage stage;
+    row(stage, 1);
+    auto spring = stage.affect(Kind::Spring);
+    put(*spring, &E::springDamping, 0.5f);
+    float at = 0.0f;
+    for (int i = 0; i <= rate; ++i) {
+      const float x = 3.0f * float(i) / float(rate);
+      stage.node->transform().setPosition({x, 0.0f, 0.0f});
+      at = placeOf(stage.placed(double(i) / rate)[0]).x();
+    }
+    places.push_back(at);
+  }
+  // Two damping over the root of the strength, times 3 m/s.
+  EXPECT_NEAR(places[0], 3.0f - 3.0f / std::sqrt(60.0f), 0.05f);
+  EXPECT_NEAR(places[1], places[0], 2e-3f);
+  EXPECT_NEAR(places[2], places[0], 2e-3f);
+}
+
+TEST_F(PhMeshCopiesRender, AParticleTakesNothingOverFromTheLastInItsSlot) {
+  Stage stage;
+  auto settings = rising();
+  settings.maxParticles = 20; // a slot goes to another at once
+  settings.speed = {0.0f, 0.0f};
+  auto emitter = emit(stage, settings);
+  stage.copy(box(0.1f, 0.1f, 0.1f), {});
+  auto spring = stage.affect(Kind::Spring);
+  put(*spring, &E::springStrength, 5.0f);
+  // They stand still, so on springs each is where it is without them.
+  for (int i = 0; i < 60; ++i) {
+    emitter->seek(0.5 + i / 60.0);
+    const auto on = stage.placed(i / 60.0);
+    ASSERT_FALSE(on.empty());
+    std::vector<PhVector3f> all;
+    for (const PhMeshCopy &copy : on)
+      all.push_back(placeOf(copy));
+    if (i % 10 != 9)
+      continue;
+    spring->setEnabled(false);
+    const auto off = stage.placed(i / 60.0);
+    spring->setEnabled(true);
+    ASSERT_EQ(off.size(), all.size());
+    for (size_t n = 0; n < off.size(); ++n)
+      EXPECT_LT(apart(placeOf(off[n]), all[n]), 1e-3f) << i << " " << n;
+  }
+}
+
+TEST_F(PhMeshCopiesRender, SmoothedEachIsMoreLikeThoseNextToIt) {
+  Stage stage;
+  stage.copy(box(0.1f, 0.1f, 0.1f), {});
+  stage.set(&S::gridCount, PhVector3i(10, 1, 30));
+  stage.set(&S::spacing, PhVector3f(1.0f, 1.0f, 1.0f));
+  const auto rest = stage.placed();
+  auto random = stage.affect(Kind::Random);
+  put(*random, &E::offset, PhVector3f(0.3f, 1.0f, 0.0f));
+  put(*random, &E::rotation, PhVector3f(0.0f, 60.0f, 0.0f));
+  put(*random, &E::scale, PhVector3f(1.5f, 1.5f, 1.5f));
+  const auto rough = stage.placed();
+  auto smooth = stage.affect(Kind::Smooth);
+  put(*smooth, &E::neighbors, 3);
+  const auto even = stage.placed();
+  ASSERT_EQ(even.size(), 300u);
+  const auto turn = [](const PhMeshCopy &copy) {
+    return std::atan2(axisOf(copy, 2).x(), axisOf(copy, 2).z());
+  };
+  for (int i = 0; i < 300; ++i) {
+    // The near count more; what was done, and not where they stand.
+    PhVector3f move(0.0f, 0.0f, 0.0f);
+    float size = 0.0f, turned = 0.0f, all = 0.0f;
+    for (int k = -3; k <= 3; ++k)
+      if (const int j = i + k; j >= 0 && j < 300) {
+        const float weight = 1.0f - std::abs(float(k)) / 4.0f;
+        move += (placeOf(rough[j]) - placeOf(rest[j])) * weight;
+        size += axisOf(rough[j], 0).norm() * weight;
+        turned += turn(rough[j]) * weight;
+        all += weight;
+      }
+    EXPECT_LT(apart(placeOf(even[i]), placeOf(rest[i]) + move / all), 1e-3f)
+        << i;
+    EXPECT_NEAR(axisOf(even[i], 0).norm(), size / all, 1e-3f) << i;
+    EXPECT_NEAR(turn(even[i]), turned / all, 0.05f) << i;
+  }
+
+  // Those after it go on from there, and a second one from them; the mesh is
+  // where a part of a shape is, once.
+  auto lift = stage.affect(Kind::Move);
+  put(*lift, &E::offset, PhVector3f(0.0f, 5.0f, 0.0f));
+  const auto lifted = stage.placed();
+  EXPECT_LT(apart(placeOf(lifted[77]),
+                  placeOf(even[77]) + PhVector3f(0.0f, 5.0f, 0.0f)),
+            1e-4f);
+  for (int more = 0; more < 2; ++more)
+    put(*stage.affect(Kind::Smooth), &E::neighbors, 0);
+  const auto again = stage.placed();
+  for (int i = 0; i < 300; ++i)
+    EXPECT_LT(apart(placeOf(again[i]), placeOf(lifted[i])), 1e-3f) << i;
+
+  // None of it does nothing.
+  lift->setEnabled(false);
+  put(*smooth, &E::strength, 0.0f);
+  const auto none = stage.placed();
+  for (int i = 0; i < 300; ++i)
+    EXPECT_LT(apart(placeOf(none[i]), placeOf(rough[i])), 1e-3f) << i;
+}
+
+// Whatever they stand on, a shape of several meshes, and inside out.
+TEST_F(PhMeshCopiesRender, WhatIsDoneAlikeStaysSoWhenItIsEvenedOut) {
+  const Shapes shapes;
+  for (const Layout layout :
+       {Layout::Grid, Layout::Surface, Layout::Points, Layout::Particles})
+    for (const bool several : {false, true}) {
+      std::vector<PhMeshCopy> all[2];
+      for (const bool evens : {false, true}) {
+        Stage stage;
+        stage.copy(shapes.cube, {shapes.red});
+        if (layout == Layout::Particles)
+          emit(stage, rising())->seek(1.7);
+        stage.set(&S::layout, layout);
+        stage.set(&S::count, 100);
+        stage.node->transform().setScale({-1.0f, 1.0f, 1.0f});
+        if (several)
+          stage.copies->setShapes(PhRef<PhNode3d>(shapes.group(stage)));
+        if (layout == Layout::Surface)
+          stage.copies->setSource(
+              PhRef<PhNode3d>(stage.show(box(2.0f, 1.0f, 2.0f), shapes.green)));
+        if (layout == Layout::Points)
+          stage.copies->setSource(PhRef<PhNode3d>(
+              stage.cloud({{{1.0f, 0.0f, 0.0f}, PhColor::White, 0.0f},
+                           {{2.0f, 0.0f, 0.0f}, PhColor::White, 0.0f},
+                           {{3.0f, 0.0f, 0.0f}, PhColor::White, 0.0f},
+                           {{4.0f, 0.0f, 0.0f}, PhColor::White, 0.0f}})));
+        put(*stage.affect(Kind::Move), &E::offset,
+            PhVector3f(0.5f, 2.0f, 0.0f));
+        if (evens)
+          stage.affect(Kind::Smooth);
+        all[evens ? 1 : 0] = stage.placed();
+      }
+      ASSERT_FALSE(all[0].empty()) << int(layout);
+      ASSERT_EQ(all[0].size(), all[1].size()) << int(layout);
+      for (size_t i = 0; i < all[0].size(); ++i)
+        for (int n = 0; n < 12; ++n)
+          ASSERT_NEAR(all[0][i].rows[n], all[1][i].rows[n], 2e-3f)
+              << int(layout) << several << " " << i;
+    }
+}

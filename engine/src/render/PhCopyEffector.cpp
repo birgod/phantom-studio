@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace {
 
@@ -24,20 +25,40 @@ bool PhCopyEffector::isFinite() const {
          std::isfinite(color.g) && std::isfinite(color.b) &&
          std::isfinite(color.a) && std::isfinite(colorAmount) &&
          std::isfinite(size) && std::isfinite(speed) &&
-         pictureSize.toEigen().allFinite();
+         pictureSize.toEigen().allFinite() && moveStep.toEigen().allFinite() &&
+         turnStep.toEigen().allFinite() && std::isfinite(sizeStep) &&
+         std::isfinite(springStrength) && std::isfinite(springDamping);
 }
 
 float PhCopyEffector::farthest() const {
+  if (kind == PhCopyEffectorKind::Quantise) // to the nearest
+    return moveStep.toEigen().cwiseMax(0.0f).norm() * 0.5f;
   return drives() ? offset.norm() * mostOf(*this) : 0.0f;
 }
 
 float PhCopyEffector::largest() const {
+  if (kind == PhCopyEffectorKind::Quantise && sizeStep > 0.0f)
+    return 2.0f; // half a step becomes a whole one
   if (!drives())
     return 1.0f;
   const float change =
       std::max({std::abs(scale.x() - 1.0f), std::abs(scale.y() - 1.0f),
                 std::abs(scale.z() - 1.0f)});
   return 1.0f + change * mostOf(*this);
+}
+
+double PhCopyEffector::settles() const {
+  if (kind != PhCopyEffectorKind::Spring || !(springStrength > 0.0f))
+    return 0.0;
+  // To a ten-thousandth of the way.
+  const double damping = std::clamp(springDamping, 0.0f, 1.0f);
+  return damping > 0.0 ? 12.0 / (damping * std::sqrt(double(springStrength)))
+                       : std::numeric_limits<double>::infinity();
+}
+
+float PhCopyEffector::overshoot() const {
+  // Pulled to and fro just as it swings, it goes this far.
+  return 1.0f / (2.0f * std::clamp(springDamping, 0.05f, 0.5f));
 }
 
 PH_REGISTRATION {
@@ -50,7 +71,10 @@ PH_REGISTRATION {
       .value("Aim", PhCopyEffectorKind::Aim)
       .value("Hide", PhCopyEffectorKind::Hide)
       .value("Sound", PhCopyEffectorKind::Sound)
-      .value("Picture", PhCopyEffectorKind::Picture);
+      .value("Picture", PhCopyEffectorKind::Picture)
+      .value("Quantise", PhCopyEffectorKind::Quantise)
+      .value("Spring", PhCopyEffectorKind::Spring)
+      .value("Smooth", PhCopyEffectorKind::Smooth);
   PhEnum<PhCopyEffectorAlong>("CopyEffectorAlong")
       .module("Render")
       .value("Number", PhCopyEffectorAlong::Number)

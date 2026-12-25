@@ -36,9 +36,14 @@ struct PlaceUniform {
   uint32_t how[4];
   uint32_t window[4];
   float own[16];
+  uint32_t part[4];
+  uint32_t were[4];
   bool operator==(const PlaceUniform &) const = default;
 };
-static_assert(sizeof(PlaceUniform) == 240);
+static_assert(sizeof(PlaceUniform) == 272);
+
+// What a spring remembers of a copy (copy_effectors.hlsli).
+constexpr uint64_t kSpringBytes = 96;
 
 // As shader/copy_effectors.hlsli reads it.
 struct EffectorEntry {
@@ -104,8 +109,57 @@ EffectorEntry entryOf(const PhMeshCopies::Effector &placed) {
     entry.size = std::max(e.pictureSize.x(), 1e-3f);
     entry.gone = std::max(e.pictureSize.y(), 1e-3f);
     entry.more[0] = static_cast<float>(PhMeshCopies::MaxPictures); // none
+  } else if (e.kind == PhCopyEffectorKind::Quantise) {
+    for (int i = 0; i < 3; ++i) {
+      entry.offset[i] = std::max(e.moveStep[i], 0.0f);
+      entry.rotation[i] =
+          std::max(e.turnStep[i], 0.0f) * std::numbers::pi_v<float> / 180.0f;
+    }
+    entry.scale[0] = std::max(e.sizeStep, 0.0f);
+  } else if (e.kind == PhCopyEffectorKind::Spring) {
+    // How it goes on is said once it is known how much time has passed.
+    entry.offset[0] = std::max(e.springStrength, 0.0f);
+    entry.offset[1] = std::clamp(e.springDamping, 0.0f, 1.0f);
+    entry.size = entry.gone = 0.0f;
+    entry.more[0] = -1.0f;
+  } else if (e.kind == PhCopyEffectorKind::Smooth) {
+    entry.scale[0] = static_cast<float>(
+        std::clamp(e.neighbors, 0, PhCopyEffector::MostNeighbors));
   }
   return entry;
+}
+
+// What is left after `seconds` of how far off and how fast something on a
+// spring was, the pull staying where it is: worked out in one, so that it comes
+// to the same however the time is cut up.
+void springFor(EffectorEntry &entry, double seconds) {
+  const double pull = entry.offset[0], damping = entry.offset[1];
+  // Without a pull it stays with what it should follow.
+  if (!(pull > 0.0)) {
+    entry.more[0] = -1.0f;
+    return;
+  }
+  const double w = std::sqrt(pull), a = damping * w;
+  const double fades = std::exp(-a * seconds);
+  double by[4];
+  if (const double swings = 1.0 - damping * damping; swings > 1e-6) {
+    const double wd = w * std::sqrt(swings);
+    const double c = std::cos(wd * seconds), s = std::sin(wd * seconds) / wd;
+    by[0] = fades * (c + a * s);
+    by[1] = fades * s;
+    by[2] = -fades * pull * s;
+    by[3] = fades * (c - a * s);
+  } else {
+    by[0] = fades * (1.0 + w * seconds);
+    by[1] = fades * seconds;
+    by[2] = -fades * pull * seconds;
+    by[3] = fades * (1.0 - w * seconds);
+  }
+  for (int i = 0; i < 3; ++i)
+    entry.scale[i] = static_cast<float>(by[i]);
+  entry.rings = static_cast<float>(by[3]);
+  entry.size = static_cast<float>(2.0 * damping / w);
+  entry.gone = seconds > 0.0 ? static_cast<float>(1.0 / seconds) : 0.0f;
 }
 
 struct KeysUniform {
@@ -126,6 +180,7 @@ enum Program {
   PlaceOnMesh,
   PlaceOnPoints,
   PlaceOnParticles,
+  PlaceAgain,
   Keys,
   Programs
 };
@@ -159,6 +214,7 @@ PhGpuComputePipeline *pipelineOf(PhGpuDevice &device, Program program) {
       {"exe://shader/mesh_copies_mesh.comp.spv", 5},
       {"exe://shader/mesh_copies_points.comp.spv", 4},
       {"exe://shader/mesh_copies_particles.comp.spv", 4},
+      {"exe://shader/mesh_copies_again.comp.spv", 4},
       {"exe://shader/mesh_copies_keys.comp.spv", 1}};
   PipelineCache &cache = pipelineCache();
   std::lock_guard lock(cache.mutex);
@@ -182,7 +238,7 @@ PhGpuComputePipeline *pipelineOf(PhGpuDevice &device, Program program) {
   desc.path = kShaders[program].path;
   desc.samplers = program == Keys ? 0 : PhMeshCopies::MaxPictures;
   desc.readOnlyStorageBuffers = kShaders[program].reads;
-  desc.readWriteStorageBuffers = 1;
+  desc.readWriteStorageBuffers = program == Keys ? 1 : 2;
   desc.uniformBuffers = 1;
   desc.threadsX = kThreads;
   if (!made->create(desc))
@@ -309,6 +365,24 @@ struct PhMeshCopies::Impl {
     bool operator==(const Placed &) const = default;
   };
   std::optional<Placed> placedFor;
+
+  // Where they were before any effector, and between one that evens them out
+  // and the last.
+  std::unique_ptr<PhGpuBuffer> rest;
+  std::unique_ptr<PhGpuBuffer> between[2];
+
+  // What springs remember, and of when.
+  struct Springs {
+    std::unique_ptr<PhGpuBuffer> states;
+    size_t count = 0;
+    size_t copies = 0; // that each has room for
+    std::optional<double> time;
+    double left = 0.0; // seconds until they are at rest
+    uint32_t stamp = 0;
+    bool known = false;
+    uint32_t oldest = 0, alive = 0; // particles
+  };
+  Springs springs;
   std::optional<KeysUniform> sortedFor;
 };
 
@@ -351,6 +425,8 @@ bool PhMeshCopies::place(const PhMatrix4f &node, uint32_t count,
       ++d.version;
     d.placedFor.reset();
     d.sortedFor.reset();
+    d.springs.known = false;
+    d.springs.left = 0.0;
     return true;
   }
 
@@ -367,9 +443,9 @@ bool PhMeshCopies::place(const PhMatrix4f &node, uint32_t count,
   u.counts[1] = source.count;
   u.counts[2] = std::max(source.stride, 1u);
   u.counts[3] = source.seed;
+  u.window[0] = d.first;
+  u.window[1] = d.round;
   if (source.kind == Source::Kind::Particles) {
-    u.window[0] = d.first;
-    u.window[1] = d.round;
     u.window[2] = source.oldest;
     u.window[3] = source.alive;
   }
@@ -378,7 +454,8 @@ bool PhMeshCopies::place(const PhMatrix4f &node, uint32_t count,
   u.how[0] = (source.colored ? 1 : 0) | (numbered ? 2 : 0) | (moved ? 4 : 0);
   u.how[1] = source.upright ? 1 : 0;
   u.how[2] = source.layout == PhPointLayout::Full ? 1 : 0;
-  size_t pictures = 0;
+  size_t pictures = 0, springs = 0;
+  double now = 0.0, settles = 0.0;
   for (const Effector &each :
        effectors.first(std::min(effectors.size(), MaxEffectors))) {
     EffectorEntry entry = entryOf(each);
@@ -394,12 +471,31 @@ bool PhMeshCopies::place(const PhMatrix4f &node, uint32_t count,
           (phHoldsLinearLight(each.texture->format()) ? 1.0f : 0.0f) +
           (each.premultiplied ? 2.0f : 0.0f);
       wanted.pictures[pictures++] = {each.texture, each.sampler, each.version};
+    } else if (each.effector.kind == PhCopyEffectorKind::Spring &&
+               springs < MaxSprings) {
+      entry.more[0] = static_cast<float>(springs++);
+      now = each.time;
+      settles = std::max(settles, each.effector.settles());
     }
     wanted.effectors.push_back(entry);
   }
   u.how[3] = static_cast<uint32_t>(wanted.effectors.size());
-  // Held still, they stay: a shadow of them need not be drawn again.
-  if (d.uploaded && d.placedFor == wanted)
+  // Held still, they stay: a shadow of them need not be drawn again. On springs
+  // only once those are at rest.
+  Impl::Springs &on = d.springs;
+  const bool same = d.uploaded && d.placedFor == wanted;
+  // Back in time, or from the start again, they begin at rest.
+  const double passed = on.time && springs > 0 ? now - *on.time : 0.0;
+  if (passed < 0.0 || springs != on.count)
+    on.known = false;
+  on.time = springs > 0 ? std::optional(now) : std::nullopt;
+  on.count = springs;
+  const bool settling =
+      (on.left > 0.0 && passed != 0.0) || (springs > 0 && !on.known);
+  if (!on.known)
+    settles = 0.0;
+  on.left = same && passed >= 0.0 ? std::max(on.left - passed, 0.0) : settles;
+  if (same && !settling)
     return true;
 
   d.placedFor.reset();
@@ -426,7 +522,24 @@ bool PhMeshCopies::place(const PhMatrix4f &node, uint32_t count,
       return false;
     d.uploaded = true;
   }
-  const auto &entries = wanted.effectors;
+  if (springs > 0) {
+    if (on.copies < d.copies.size())
+      on.known = false;
+    const size_t room = std::max(on.copies, d.copies.size());
+    const uint64_t bytes = springs * room * kSpringBytes;
+    if (!on.states || on.states->size() < bytes)
+      on.known = false;
+    if (!ensureStorage(*device, on.states, bytes))
+      return false;
+    on.copies = room;
+  } else if (!ensureStorage(*device, on.states, kSpringBytes)) {
+    return false;
+  }
+  auto entries = wanted.effectors;
+  for (EffectorEntry &entry : entries)
+    if (entry.kind == static_cast<float>(PhCopyEffectorKind::Spring) &&
+        entry.more[0] >= 0.0f)
+      springFor(entry, passed);
   // Something has to be there, though without effectors it is not read. Not one
   // of the others: a buffer bound twice is told twice what it is to be.
   const size_t bytes =
@@ -449,39 +562,90 @@ bool PhMeshCopies::place(const PhMatrix4f &node, uint32_t count,
                           : source.kind == Source::Kind::Particles
                               ? PlaceOnParticles
                               : PlaceAsTheyAre;
-  PhGpuComputePipeline *pipeline = pipelineOf(*device, program);
-  if (!pipeline || !ensureStorage(*device, d.placed,
-                                  uint64_t(count) * PhMeshPlacements::Stride))
+  // One that evens them out needs all of them as those before it left them: it
+  // begins a pass of its own.
+  std::vector<uint32_t> begins{0};
+  const auto many = static_cast<uint32_t>(entries.size());
+  for (uint32_t i = 0; i < many; ++i)
+    if (entries[i].kind == static_cast<float>(PhCopyEffectorKind::Smooth))
+      begins.push_back(i);
+  const bool evens = begins.size() > 1;
+  const uint64_t room = uint64_t(count) * PhMeshPlacements::Stride;
+  if (!pipelineOf(*device, program) ||
+      (evens && !pipelineOf(*device, PlaceAgain)) ||
+      !ensureStorage(*device, d.placed, room) ||
+      (evens && (!ensureStorage(*device, d.rest, room) ||
+                 !ensureStorage(*device, d.between[0], room))) ||
+      (begins.size() > 2 && !ensureStorage(*device, d.between[1], room)))
     return false;
   const auto [blank, blankSampler] = blankPicture(*device);
   if (!blank)
     return false;
   const auto commands = device->acquireCommandBuffer();
-  PhGpuBuffer *const written[] = {d.placed.get()};
-  if (!commands || !commands->beginComputePass(written, true))
+  if (!commands)
     return false;
-  std::vector<PhGpuBuffer *> read{d.given.get()};
-  if (program == PlaceOnMesh)
-    read.insert(read.end(), {source.vertices, source.triangles});
-  else if (program == PlaceOnPoints)
-    read.push_back(source.points);
-  else if (program == PlaceOnParticles)
-    read.push_back(source.particles);
-  read.push_back(d.effectors.get());
-  read.push_back(d.numbered.get());
-  commands->bindComputePipeline(*pipeline);
-  for (uint32_t i = 0; i < MaxPictures; ++i) {
-    const auto &picture = wanted.pictures[i];
-    commands->bindComputeSampler(i, picture.texture ? *picture.texture : *blank,
-                                 picture.texture ? *picture.sampler
-                                                 : *blankSampler);
+  ++on.stamp;
+  // From `from`, or from the beginning, into `to`.
+  const auto pass = [&](PhGpuBuffer *from, PhGpuBuffer &to, uint32_t begin,
+                        uint32_t end, bool isLast) {
+    PlaceUniform told = u;
+    if (!isLast)
+      told.how[0] &= ~4u;
+    told.part[0] = begin;
+    told.part[1] = end;
+    told.part[2] = on.stamp;
+    told.part[3] = on.known ? 0 : 1;
+    if (source.kind == Source::Kind::Particles) {
+      told.part[3] |= 2;
+      told.were[0] = on.oldest;
+      told.were[1] = (source.oldest + source.count - on.oldest) % source.count;
+      told.were[2] = on.alive;
+    }
+    told.were[3] = static_cast<uint32_t>(on.copies);
+    PhGpuBuffer *const written[] = {&to, on.states.get()};
+    // In place: what springs remember has to stay.
+    if (!commands->beginComputePass(written, true))
+      return false;
+    std::vector<PhGpuBuffer *> read{from ? from : d.given.get()};
+    if (from)
+      read.push_back(d.rest.get());
+    else if (program == PlaceOnMesh)
+      read.insert(read.end(), {source.vertices, source.triangles});
+    else if (program == PlaceOnPoints)
+      read.push_back(source.points);
+    else if (program == PlaceOnParticles)
+      read.push_back(source.particles);
+    read.push_back(d.effectors.get());
+    read.push_back(d.numbered.get());
+    commands->bindComputePipeline(
+        *pipelineOf(*device, from ? PlaceAgain : program));
+    for (uint32_t i = 0; i < MaxPictures; ++i) {
+      const auto &picture = wanted.pictures[i];
+      commands->bindComputeSampler(
+          i, picture.texture ? *picture.texture : *blank,
+          picture.texture ? *picture.sampler : *blankSampler);
+    }
+    commands->bindComputeStorageBuffers(0, read);
+    commands->pushComputeUniformData(0, bytesOf(told));
+    commands->dispatch((count + kThreads - 1) / kThreads);
+    commands->endComputePass();
+    return true;
+  };
+  if (evens && !pass(nullptr, *d.rest, 0, 0, false))
+    return false;
+  PhGpuBuffer *last = nullptr;
+  for (size_t i = 0; i < begins.size(); ++i) {
+    const bool isLast = i + 1 == begins.size();
+    PhGpuBuffer &to = isLast ? *d.placed : *d.between[i % 2];
+    if (!pass(last, to, begins[i], isLast ? many : begins[i + 1], isLast))
+      return false;
+    last = &to;
   }
-  commands->bindComputeStorageBuffers(0, read);
-  commands->pushComputeUniformData(0, bytesOf(u));
-  commands->dispatch((count + kThreads - 1) / kThreads);
-  commands->endComputePass();
   if (!commands->submit(false))
     return false;
+  on.known = springs > 0;
+  on.oldest = source.oldest;
+  on.alive = source.alive;
   d.count = count;
   d.placedFor = std::move(wanted);
   return true;
@@ -532,6 +696,7 @@ PhMeshPlacements PhMeshCopies::placements() const {
 }
 
 uint64_t PhMeshCopies::version() const { return _impl->version; }
+bool PhMeshCopies::isSettling() const { return _impl->springs.left > 0.0; }
 
 std::vector<PhMeshCopy> PhMeshCopies::read() const {
   std::vector<PhMeshCopy> copies;
@@ -550,6 +715,10 @@ void PhMeshCopies::release() {
   _impl->numbered.reset();
   _impl->effectors.reset();
   _impl->placed.reset();
+  _impl->rest.reset();
+  for (auto &each : _impl->between)
+    each.reset();
+  _impl->springs = {};
   _impl->order.reset();
   _impl->uploaded = false;
   _impl->placedFor.reset();

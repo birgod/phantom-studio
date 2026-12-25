@@ -539,6 +539,12 @@ TEST(PhCopyEffectorComponent, IsSavedAsItIsSet) {
   set("seed", &E::seed, 9);
   set("along", &E::along, PhCopyEffectorAlong::Direction);
   set("pictureSize", &E::pictureSize, PhVector2f(2.0f, 1.5f));
+  set("moveStep", &E::moveStep, PhVector3f(0.5f, 0.0f, 2.0f));
+  set("turnStep", &E::turnStep, PhVector3f(0.0f, 15.0f, 90.0f));
+  set("sizeStep", &E::sizeStep, 0.25f);
+  set("springStrength", &E::springStrength, 12.0f);
+  set("springDamping", &E::springDamping, 0.75f);
+  set("neighbors", &E::neighbors, 9);
   using H = PhCopyEffectorHearing;
   const auto hear = [&](const char *name, auto member, auto value) {
     ASSERT_TRUE(type->findProperty(name)) << name;
@@ -578,6 +584,12 @@ TEST(PhCopyEffectorComponent, IsSavedAsItIsSet) {
   EXPECT_EQ(b.seed, a.seed);
   EXPECT_EQ(b.along, a.along);
   EXPECT_EQ(b.pictureSize, a.pictureSize);
+  EXPECT_EQ(b.moveStep, a.moveStep);
+  EXPECT_EQ(b.turnStep, a.turnStep);
+  EXPECT_EQ(b.sizeStep, a.sizeStep);
+  EXPECT_EQ(b.springStrength, a.springStrength);
+  EXPECT_EQ(b.springDamping, a.springDamping);
+  EXPECT_EQ(b.neighbors, a.neighbors);
   const H &c = effector.hearing(), &d = read.hearing();
   EXPECT_EQ(d.bus, c.bus);
   EXPECT_EQ(d.sound, c.sound);
@@ -589,7 +601,7 @@ TEST(PhCopyEffectorComponent, IsSavedAsItIsSet) {
   EXPECT_EQ(d.falls, c.falls);
   EXPECT_EQ(d.seconds, c.seconds);
   // Every kind there is.
-  for (int kind = 0; kind <= int(PhCopyEffectorKind::Picture); ++kind) {
+  for (int kind = 0; kind <= int(PhCopyEffectorKind::Smooth); ++kind) {
     PhCopyEffectorComponent3d one, other;
     one.change(&E::kind, PhCopyEffectorKind(kind), "kind");
     other.change(&E::kind, PhCopyEffectorKind(kind == 0 ? 1 : 0), "kind");

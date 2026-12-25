@@ -5,17 +5,21 @@
 #include "reflection/PhApi.hpp"
 
 // What an effector does to the copies of a mesh it reaches
-// (PhMeshCopySettings). All but Aim and Hide move, turn, size and colour them,
-// each copy as much as the kind says.
+// (PhMeshCopySettings). The first four, Sound and Picture move, turn, size and
+// colour them, each copy as much as the kind says; the others work on what
+// those before them did.
 enum class PhCopyEffectorKind {
-  Move,    // all alike
-  Random,  // each its own, as far either way
-  Noise,   // those near one another nearly alike
-  Wave,    // to and fro
-  Aim,     // turns their front (+Z) to its middle
-  Hide,    // shrinks them to nothing
-  Sound,   // as loud as the band of a sound is that each goes by
-  Picture, // as bright as a picture is where each stands
+  Move,     // all alike
+  Random,   // each its own, as far either way
+  Noise,    // those near one another nearly alike
+  Wave,     // to and fro
+  Aim,      // turns their front (+Z) to its middle
+  Hide,     // shrinks them to nothing
+  Sound,    // as loud as the band of a sound is that each goes by
+  Picture,  // as bright as a picture is where each stands
+  Quantise, // puts them on steps
+  Spring,   // has them go after where they should be as if on springs
+  Smooth,   // evens out what was done to one and to those next to it
 };
 // Which of a sound's bands each copy goes by.
 enum class PhCopyEffectorAlong {
@@ -56,8 +60,22 @@ struct PH_API PhCopyEffector {
   // effector's front.
   PhVector2f pictureSize{4.0f, 4.0f};
 
+  // Quantise: from one step to the next along and about the effector's axes,
+  // and of their size; 0 for none.
+  PhVector3f moveStep{1.0f, 1.0f, 1.0f};
+  PhVector3f turnStep{0.0f, 0.0f, 0.0f}; // degrees
+  float sizeStep = 0.0f;
+  // Spring: how hard it pulls, per second squared, and how soon it comes to
+  // rest: 1 without going past, 0 never.
+  float springStrength = 60.0f;
+  float springDamping = 0.4f;
+  int neighbors = 4; // Smooth: how many on either side
+  static constexpr int MostNeighbors = 32;
+
   bool drives() const {
-    return kind != PhCopyEffectorKind::Aim && kind != PhCopyEffectorKind::Hide;
+    return kind < PhCopyEffectorKind::Aim ||
+           kind == PhCopyEffectorKind::Sound ||
+           kind == PhCopyEffectorKind::Picture;
   }
   // Whether it does something else as time goes on.
   bool isMoving() const {
@@ -70,4 +88,9 @@ struct PH_API PhCopyEffector {
   // How far it moves a copy at most, and how many times as large it makes one.
   float farthest() const;
   float largest() const;
+  // Of a spring: the seconds until nobody sees it move any more, without an end
+  // for one that is not damped; and how many times as far as it was pulled it
+  // may swing past.
+  double settles() const;
+  float overshoot() const;
 };
