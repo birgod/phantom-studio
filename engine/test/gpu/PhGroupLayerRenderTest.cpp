@@ -15,6 +15,8 @@
 #include <scene/composite/components/PhGlowLayerComponent.hpp>
 #include <scene/composite/components/PhGroupLayerComponent.hpp>
 #include <scene/composite/components/PhRendererLayerComponent.hpp>
+#include <scene/composite/components/PhShapeLayerComponent.hpp>
+#include <scene/composite/components/PhShapeModifierLayerComponents.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -297,6 +299,49 @@ TEST_F(PhGroupLayerRender, IsCutOutByItsMatte) {
   expect(Matte::InvertedLuma, 0.5f, 1.0f);
   // Without one it is a layer like the others.
   expect(Matte::None, 0.5f, 1.0f);
+}
+
+// Larger, smaller and out of focus: a matte is a layer, and has all that layers
+// have.
+TEST_F(PhGroupLayerRender, AMatteIsGrownAndFeathered) {
+  PhLayer *group = empty(*canvas);
+  rect(*group, 0, 64, kWhite);
+  PhLayer *matte = empty(*group);
+  matte->setSize({24.0f, 200.0f});
+  add<PhRendererLayerComponent>(*matte);
+  add<PhShapeLayerComponent>(*matte)->setKind(
+      PhShapeLayerComponent::Kind::Rectangle);
+  add<PhGroupLayerComponent>(*group)->setMatte(PhRef<PhLayer>(matte));
+  scene.load(); // its content is brought up to date from then on
+  scene.advanceContent(0.5);
+  auto pixels = row();
+  ASSERT_EQ(pixels.size(), kSize);
+  EXPECT_NEAR(pixels[17].r, 0.0f, kNear);
+  EXPECT_NEAR(pixels[22].r, 1.0f, kNear);
+
+  auto *grown = add<PhShapeOffsetLayerComponent>(*matte);
+  grown->setAmount(6.0f);
+  scene.advanceContent(1.0);
+  pixels = row();
+  ASSERT_EQ(pixels.size(), kSize);
+  EXPECT_NEAR(pixels[12].r, 0.0f, kNear);
+  EXPECT_NEAR(pixels[16].r, 1.0f, kNear);
+  grown->setAmount(-6.0f);
+  scene.advanceContent(2.0);
+  pixels = row();
+  ASSERT_EQ(pixels.size(), kSize);
+  EXPECT_NEAR(pixels[24].r, 0.0f, kNear);
+  EXPECT_NEAR(pixels[28].r, 1.0f, kNear);
+
+  grown->setAmount(0.0f);
+  add<PhBlurLayerComponent>(*matte)->setRadius(8.0f);
+  scene.advanceContent(3.0);
+  pixels = row();
+  ASSERT_EQ(pixels.size(), kSize);
+  EXPECT_NEAR((pixels[19].r + pixels[20].r) * 0.5f, 0.5f, 0.03f);
+  EXPECT_GT(pixels[17].r, 0.05f);
+  EXPECT_LT(pixels[22].r, 0.95f);
+  EXPECT_GT(pixels[32].r, 0.95f);
 }
 
 // One elsewhere is seen where it is as well, until it is hidden.
