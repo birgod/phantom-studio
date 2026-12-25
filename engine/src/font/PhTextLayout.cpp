@@ -57,6 +57,7 @@ PhTextLayout phLayoutText(const PhFontFace &font, const std::string &utf8,
   struct LineGlyph {
     char32_t cp;
     float x;
+    float advance;
   };
   std::vector<std::vector<LineGlyph>> lines;
   std::vector<float> widths;
@@ -79,8 +80,9 @@ PhTextLayout phLayoutText(const PhFontFace &font, const std::string &utf8,
     }
     if (prev != 0)
       pen += font.kerning(prev, cp);
-    current.push_back({cp, pen});
-    pen += font.glyphMetrics(cp).advance;
+    const float advance = font.glyphMetrics(cp).advance;
+    current.push_back({cp, pen, advance});
+    pen += advance;
     prev = cp;
   }
   flushLine();
@@ -97,7 +99,8 @@ PhTextLayout phLayoutText(const PhFontFace &font, const std::string &utf8,
     else if (align == PhTextAlign::Right)
       offX = maxWidth - widths[i];
     for (const LineGlyph &g : lines[i])
-      layout.glyphs.push_back({g.cp, g.x + offX, baseY});
+      layout.glyphs.push_back(
+          {g.cp, g.x + offX, baseY, g.advance, static_cast<int>(i)});
   }
 
   layout.width = maxWidth;

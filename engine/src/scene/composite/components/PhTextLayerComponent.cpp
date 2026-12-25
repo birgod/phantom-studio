@@ -1,16 +1,19 @@
 #include "scene/composite/components/PhTextLayerComponent.hpp"
 
 #include "reflection/PhReflection.hpp"
+#include "render/PhDrawing.hpp"
 #include "render/PhShape2d.hpp"
 #include "render/PhTextMaterial2d.hpp"
 #include "resource/font/PhFontResource.hpp"
 #include "scene/PhComponentRules.hpp"
 #include "scene/PhSceneMeta.hpp"
 #include "scene/composite/PhLayer.hpp"
+#include "scene/composite/components/PhTextAnimatorLayerComponent.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <vector>
 
 struct PhTextLayerComponent::Impl {
   PhLayer *connectedLayer = nullptr; // whose size changes are listened to
@@ -20,6 +23,7 @@ struct PhTextLayerComponent::Impl {
   float lineSpacing = 1.0f;
   PhTextLayout layout;
   PhVector2f contentSize{0.0f, 0.0f};
+  float capHeight = 0.0f; // of the font, for a size of 1
 
   PhRef<PhFontResource> font;
   // The face the layout and the glyphs are from: held, so a face chosen
@@ -27,8 +31,13 @@ struct PhTextLayerComponent::Impl {
   // out again in the new one.
   std::shared_ptr<const PhFontFace> laidOutWith;
   PhTextMaterial2d material; // holds the fill colour
+  // Where letters have colours of their own, which are then in the shape.
+  PhDrawingMaterial2d letterMaterial;
   PhShape2d shape; // glyph triangles normalized to the node [0,1] frame
   uint64_t revision = 0;
+
+  std::vector<const PhTextAnimatorLayerComponent *> animators;
+  std::vector<uint64_t> animated; // their revisions the shape is of
 
   PhSignal<PhPropertyChangeEvent>::ConnectionId nodeSizeConnection = 0;
   bool syncingLayerSize = false;
@@ -90,6 +99,9 @@ void PhTextLayerComponent::setColor(const PhColor &color) {
   if (_impl->material.color == color)
     return;
   _impl->material.color = color;
+  // Letters with colours of their own have it in the shape.
+  if (!_impl->animators.empty())
+    _impl->dirty = true;
   notifyPropertyChanged("color");
 }
 PhColor PhTextLayerComponent::color() const { return _impl->material.color; }
@@ -145,6 +157,8 @@ bool PhTextLayerComponent::updateLayout() {
     return false;
   _impl->layout =
       phLayoutText(*face, _impl->text, _impl->align, _impl->lineSpacing);
+  const float capital = face->glyphMetrics(U'H').bearingY;
+  _impl->capHeight = capital > 0.0f ? capital : face->metrics().ascent;
   _impl->laidOutWith = std::move(face);
   _impl->layoutDirty = false;
   updateContentSize();
@@ -223,32 +237,86 @@ void PhTextLayerComponent::rebuild() {
   // Normalize pixel-space glyph coords to the node [0,1] frame so the generic
   // renderer's getRenderMatrix (node.size == contentSize) reproduces the exact
   // pixel placement (pivot cancels; fontSize cancels — geometry is scale-free).
-  auto nX = [&](float px) { return px / cw; };
-  auto nY = [&](float py) { return py / ch + 1.0f - ascent / ch; };
-
+  // `places` takes a glyph's outline to pixels.
   auto &verts = _impl->shape.vertices;
   auto &indices = _impl->shape.indices;
-  for (const PhPositionedGlyph &pg : layout.glyphs) {
-    const PhGlyphMesh &mesh = font.glyphMesh(pg.codepoint);
+  bool coloured = false;
+  const auto put = [&](char32_t glyph, const PhVectorTransform &places,
+                       const PhColor &own) {
+    const PhGlyphMesh &mesh = font.glyphMesh(glyph);
     if (mesh.vertices.empty())
-      continue;
-    uint32_t base = static_cast<uint32_t>(verts.size() / 2);
+      return;
+    const float m[6] = {places[0] / cw, places[1] / ch,
+                        places[2] / cw, places[3] / ch,
+                        places[4] / cw, places[5] / ch + 1.0f - ascent / ch};
+    const size_t from = verts.size();
+    const size_t stride = _impl->shape.floatsPerVertex();
+    const uint32_t base = static_cast<uint32_t>(from / stride);
+    verts.resize(from + mesh.vertices.size() * stride);
+    float *to = verts.data() + from;
     for (const PhVector2f &v : mesh.vertices) {
-      verts.push_back(nX((pg.x + v.x()) * fs));
-      verts.push_back(nY((pg.y + v.y()) * fs));
+      const float x = v.x(), y = v.y();
+      *to++ = m[0] * x + m[2] * y + m[4];
+      *to++ = m[1] * x + m[3] * y + m[5];
+      if (coloured) {
+        *to++ = own.r;
+        *to++ = own.g;
+        *to++ = own.b;
+        *to++ = own.a;
+      }
     }
-    for (uint32_t idx : mesh.indices)
-      indices.push_back(base + idx);
+    const size_t first = indices.size();
+    indices.resize(first + mesh.indices.size());
+    for (size_t i = 0; i < mesh.indices.size(); ++i)
+      indices[first + i] = base + mesh.indices[i];
+  };
+
+  if (_impl->animators.empty()) {
+    for (const PhPositionedGlyph &pg : layout.glyphs)
+      put(pg.codepoint, {fs, 0.0f, 0.0f, fs, pg.x * fs, pg.y * fs}, color());
+  } else {
+    const auto letters = PhTextAnimatorLayerComponent::arranged(
+        {layout, _impl->align, fs, _impl->capHeight, color()},
+        _impl->animators);
+    coloured = std::ranges::any_of(
+        letters, [&](const auto &letter) { return letter.color != color(); });
+    if (coloured)
+      _impl->shape.layout = PhVertexLayout2d::PosPaint;
+    for (size_t i = 0; i < letters.size(); ++i) {
+      const auto &[places, own] = letters[i];
+      const bool seen = !coloured || own.a > 0.0f;
+      if (seen &&
+          std::ranges::all_of(places, [](float m) { return std::isfinite(m); }))
+        put(layout.glyphs[i].codepoint, places, own);
+    }
   }
   _impl->shape.revision = ++_impl->revision;
 }
 
 const PhShape2d *PhTextLayerComponent::shape() const { return &_impl->shape; }
 PhMaterial2d *PhTextLayerComponent::material() const {
+  if (_impl->shape.layout == PhVertexLayout2d::PosPaint)
+    return &_impl->letterMaterial;
   return &_impl->material;
 }
 
 void PhTextLayerComponent::onUpdateContent() {
+  _impl->animators.clear();
+  if (const PhLayer *on = layer())
+    for (auto *component : on->allComponents())
+      if (auto *animator =
+              dynamic_cast<PhTextAnimatorLayerComponent *>(component);
+          animator && animator->isEnabled()) {
+        animator->lookAround();
+        _impl->animators.push_back(animator);
+      }
+  if (!std::ranges::equal(_impl->animators, _impl->animated, {},
+                          &PhTextAnimatorLayerComponent::revision)) {
+    _impl->animated.clear();
+    for (const auto *animator : _impl->animators)
+      _impl->animated.push_back(animator->revision());
+    _impl->dirty = true;
+  }
   if (_impl->font && _impl->laidOutWith &&
       _impl->font->face() != _impl->laidOutWith) {
     _impl->layoutDirty = true;

@@ -1,0 +1,493 @@
+#include "font/PhFontFace.hpp"
+#include "reflection/PhTypeRegistry.hpp"
+#include "render/PhMaterial2d.hpp"
+#include "render/PhShape2d.hpp"
+#include "resource/font/PhFileFontResource.hpp"
+#include "scene/PhComponentRules.hpp"
+#include "scene/PhSceneNodeArchive.hpp"
+#include "scene/composite/PhLayer.hpp"
+#include "scene/composite/PhSceneComposite.hpp"
+#include "scene/composite/components/PhTextAnimatorLayerComponent.hpp"
+#include "scene/composite/components/PhTextLayerComponent.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <filesystem>
+#include <limits>
+#include <memory>
+#include <set>
+#include <string>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+// What moves the letters of a Text.
+namespace {
+
+using Animator = PhTextAnimatorLayerComponent;
+using Unit = Animator::Unit;
+using Order = Animator::Order;
+using Falloff = Animator::Falloff;
+using Selection = Animator::Selection;
+
+// Letters half as wide as they are high, a line below another by 1.
+PhTextLayout laidOut(const std::u32string &text) {
+  PhTextLayout layout;
+  int line = 0;
+  float x = 0.0f;
+  for (const char32_t c : text) {
+    if (c == U'\n') {
+      ++line;
+      x = 0.0f;
+      continue;
+    }
+    layout.glyphs.push_back({c, x, -static_cast<float>(line), 0.5f, line});
+    x += 0.5f;
+    layout.width = std::max(layout.width, x);
+  }
+  layout.lineCount = line + 1;
+  layout.height = static_cast<float>(line + 1);
+  return layout;
+}
+
+// In a size of 100: 50 pixels from one to the next, capitals 80 high.
+std::vector<Animator::Letter> arranged(const std::u32string &text,
+                                       std::vector<const Animator *> animators,
+                                       PhTextAlign align = PhTextAlign::Left) {
+  const PhTextLayout layout = laidOut(text);
+  return Animator::arranged(
+      {layout, align, 100.0f, 0.8f, PhColor(1.0f, 1.0f, 1.0f, 1.0f)},
+      animators);
+}
+float xOf(const Animator::Letter &letter) { return letter.places[4]; }
+float yOf(const Animator::Letter &letter) { return letter.places[5]; }
+std::vector<float> heights(const std::vector<Animator::Letter> &letters) {
+  std::vector<float> all;
+  for (const auto &letter : letters)
+    all.push_back(std::round(yOf(letter) * 100.0f) / 100.0f);
+  return all;
+}
+
+// A text on a layer, in whatever font this computer has.
+std::string findFont() {
+  for (const char *candidate :
+       {"/usr/share/fonts/TTF/DejaVuSans.ttf",
+        "/usr/share/fonts/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/Adwaita/AdwaitaSans-Regular.ttf",
+        "/usr/share/fonts/liberation/LiberationSans-Regular.ttf",
+        "/System/Library/Fonts/Supplemental/Arial.ttf",
+        "C:/Windows/Fonts/arial.ttf"})
+    if (std::filesystem::exists(candidate))
+      return candidate;
+  return {};
+}
+std::shared_ptr<PhTextLayerComponent> addText(PhLayer &layer,
+                                              const std::string &text) {
+  auto font = std::make_shared<PhFileFontResource>();
+  font->setSourcePath(findFont());
+  auto made = std::make_shared<PhTextLayerComponent>();
+  made->setFont(
+      PhRef<PhFontResource>(std::static_pointer_cast<PhFontResource>(font)));
+  made->setFontSize(100);
+  made->setText(text);
+  layer.addComponent(made);
+  return made;
+}
+std::shared_ptr<Animator> addAnimator(PhLayer &layer) {
+  auto made = std::make_shared<Animator>();
+  layer.addComponent(made);
+  return made;
+}
+
+} // namespace
+
+TEST(PhTextAnimatorTest, OneAfterTheOtherGetsToItsPlace) {
+  Animator animator;
+  animator.setPosition({0.0f, 100.0f});
+  animator.setEasing(PhTweenEasing::Linear);
+  animator.setOverlap(0.0f);
+  const auto at = [&](float progress) {
+    animator.setProgress(progress);
+    return heights(arranged(U"abcd", {&animator}));
+  };
+  EXPECT_EQ(at(0.0f), (std::vector<float>{100, 100, 100, 100}));
+  EXPECT_EQ(at(0.375f), (std::vector<float>{0, 50, 100, 100}));
+  EXPECT_EQ(at(1.0f), (std::vector<float>{0, 0, 0, 0}));
+  // Each begins when half of the one before is done.
+  animator.setOverlap(0.5f);
+  EXPECT_EQ(at(0.4f), (std::vector<float>{0, 50, 100, 100}));
+  EXPECT_EQ(at(1.0f), (std::vector<float>{0, 0, 0, 0}));
+  animator.setOverlap(1.0f);
+  EXPECT_EQ(at(0.25f), (std::vector<float>{75, 75, 75, 75}));
+  // Away from it, and past both ends of the progress.
+  animator.setLeaving(true);
+  EXPECT_EQ(at(0.25f), (std::vector<float>{25, 25, 25, 25}));
+  EXPECT_EQ(at(-1.0f), (std::vector<float>{0, 0, 0, 0}));
+  EXPECT_EQ(at(2.0f), (std::vector<float>{100, 100, 100, 100}));
+  // One letter alone takes all of the time.
+  animator.setProgress(0.25f);
+  EXPECT_EQ(heights(arranged(U"a", {&animator})), std::vector<float>{25});
+  EXPECT_TRUE(arranged(U"", {&animator}).empty());
+}
+
+TEST(PhTextAnimatorTest, AnEasingMayGoPastThePlace) {
+  Animator animator;
+  animator.setPosition({0.0f, 100.0f});
+  animator.setOpacity(0.0f);
+  animator.setOverlap(1.0f);
+  animator.setEasing(PhTweenEasing::EaseOutBack);
+  animator.setProgress(0.6f);
+  const auto letters = arranged(U"a", {&animator});
+  EXPECT_LT(yOf(letters[0]), -5.0f);
+  EXPECT_FLOAT_EQ(letters[0].color.a, 1.0f) << "but not more than opaque";
+}
+
+TEST(PhTextAnimatorTest, TheyBeginInAnOrder) {
+  Animator animator;
+  animator.setPosition({0.0f, 100.0f});
+  animator.setEasing(PhTweenEasing::Linear);
+  animator.setOverlap(0.0f);
+  const auto at = [&](Order order, float progress, const std::u32string &text) {
+    animator.setOrder(order);
+    animator.setProgress(progress);
+    return heights(arranged(text, {&animator}));
+  };
+  EXPECT_EQ(at(Order::Backward, 0.25f, U"abcd"),
+            (std::vector<float>{100, 100, 100, 0}));
+  EXPECT_EQ(at(Order::FromMiddle, 0.5f, U"abcd"),
+            (std::vector<float>{100, 0, 0, 100}));
+  EXPECT_EQ(at(Order::ToMiddle, 0.5f, U"abcd"),
+            (std::vector<float>{0, 100, 100, 0}));
+  EXPECT_EQ(at(Order::FromMiddle, 1.0f / 3.0f, U"abcde"),
+            (std::vector<float>{100, 100, 0, 100, 100}));
+  // By chance, but the same each time: one more is there at each turn.
+  std::set<std::vector<float>> seen;
+  for (int seed = 0; seed < 8; ++seed) {
+    animator.setSeed(seed);
+    const auto half = at(Order::Random, 0.5f, U"abcdefgh");
+    EXPECT_EQ(std::ranges::count(half, 0.0f), 4);
+    EXPECT_EQ(half, at(Order::Random, 0.5f, U"abcdefgh"));
+    seen.insert(half);
+  }
+  EXPECT_GT(seen.size(), 4u);
+}
+
+TEST(PhTextAnimatorTest, SpacesAreNotWaitedFor) {
+  Animator animator;
+  animator.setPosition({0.0f, 100.0f});
+  animator.setEasing(PhTweenEasing::Linear);
+  animator.setOverlap(0.0f);
+  animator.setProgress(0.5f);
+  EXPECT_EQ(heights(arranged(U"a  b", {&animator})),
+            (std::vector<float>{0, 0, 0, 100}));
+  // The wide one of Japanese too.
+  EXPECT_EQ(heights(arranged(U"\u3042\u3000\u3044", {&animator})),
+            (std::vector<float>{0, 0, 100}));
+  animator.setUnit(Unit::Words);
+  EXPECT_EQ(heights(arranged(U"ab cd", {&animator})),
+            (std::vector<float>{0, 0, 0, 100, 100}));
+  EXPECT_EQ(heights(arranged(U"ab\ncd", {&animator})),
+            (std::vector<float>{0, 0, 0, 0}))
+      << "another line is another word, 100 lower and 100 up";
+  animator.setUnit(Unit::Lines);
+  animator.setPosition({0.0f, 10.0f});
+  EXPECT_EQ(heights(arranged(U"a b\nc", {&animator})),
+            (std::vector<float>{0, 0, 0, -90}));
+}
+
+TEST(PhTextAnimatorTest, APieceTurnsAboutItsOwnAnchor) {
+  Animator animator;
+  animator.setScale({0.0f, 0.0f});
+  // A letter is 50 wide and 80 high.
+  auto letters = arranged(U"ab", {&animator});
+  EXPECT_NEAR(xOf(letters[1]), 75.0f, 1e-3f);
+  EXPECT_NEAR(yOf(letters[1]), 40.0f, 1e-3f);
+  animator.setUnit(Unit::Words);
+  letters = arranged(U"ab cd", {&animator});
+  EXPECT_NEAR(xOf(letters[0]), 50.0f, 1e-3f);
+  EXPECT_NEAR(xOf(letters[4]), 200.0f, 1e-3f);
+  animator.setAnchor({0.0f, 0.0f});
+  letters = arranged(U"ab cd", {&animator});
+  EXPECT_NEAR(xOf(letters[4]), 150.0f, 1e-3f);
+  EXPECT_NEAR(yOf(letters[4]), 0.0f, 1e-3f);
+  // Against the clock, about where the word begins.
+  animator.setScale({1.0f, 1.0f});
+  animator.setRotation(90.0f);
+  letters = arranged(U"ab", {&animator});
+  EXPECT_NEAR(xOf(letters[1]), 0.0f, 1e-3f);
+  EXPECT_NEAR(yOf(letters[1]), 50.0f, 1e-3f);
+}
+
+TEST(PhTextAnimatorTest, SeveralDoSoTogether) {
+  Animator away, turn, word;
+  away.setPosition({0.0f, 100.0f});
+  turn.setRotation(180.0f);
+  // Moved by one, a letter still turns about itself in another, and whichever
+  // is first.
+  for (const auto &both :
+       {std::vector<const Animator *>{&away, &turn}, {&turn, &away}}) {
+    const auto letters = arranged(U"ab", both);
+    EXPECT_NEAR(xOf(letters[1]), 100.0f, 1e-3f);
+    EXPECT_NEAR(yOf(letters[1]), 180.0f, 1e-3f);
+  }
+  // And with its word about that.
+  word.setUnit(Unit::Words);
+  word.setScale({2.0f, 2.0f});
+  word.setAnchor({0.0f, 0.0f});
+  const auto letters = arranged(U"ab", {&word, &away});
+  EXPECT_NEAR(xOf(letters[1]), 100.0f, 1e-3f);
+  EXPECT_NEAR(yOf(letters[1]), 200.0f, 1e-3f);
+  EXPECT_FLOAT_EQ(letters[1].places[0], 200.0f);
+}
+
+TEST(PhTextAnimatorTest, SpacingKeepsTheLineWhereItIsAligned) {
+  Animator animator;
+  animator.setLetterSpacing(10.0f);
+  const auto at = [&](PhTextAlign align) {
+    std::vector<float> all;
+    for (const auto &letter : arranged(U"a c\nb", {&animator}, align))
+      all.push_back(xOf(letter));
+    return all;
+  };
+  EXPECT_EQ(at(PhTextAlign::Left), (std::vector<float>{0, 60, 120, 0}));
+  EXPECT_EQ(at(PhTextAlign::Center), (std::vector<float>{-10, 50, 110, 0}));
+  EXPECT_EQ(at(PhTextAlign::Right), (std::vector<float>{-20, 40, 100, 0}));
+}
+
+TEST(PhTextAnimatorTest, ARangeIsAPartOfTheText) {
+  Animator animator;
+  animator.setSelection(Selection::Range);
+  animator.setPosition({0.0f, 100.0f});
+  const auto now = [&] { return heights(arranged(U"abcd", {&animator})); };
+  EXPECT_EQ(now(), (std::vector<float>{100, 100, 100, 100}));
+  animator.setEnd(0.375f);
+  EXPECT_EQ(now(), (std::vector<float>{100, 50, 0, 0}));
+  animator.setOffset(0.5f);
+  EXPECT_EQ(now(), (std::vector<float>{0, 0, 100, 50}));
+  // Either of them first.
+  animator.setStart(0.375f);
+  animator.setEnd(0.0f);
+  EXPECT_EQ(now(), (std::vector<float>{0, 0, 100, 50}));
+  animator.setOffset(0.0f);
+  animator.setStart(0.0f);
+  animator.setEnd(1.0f);
+  animator.setAmount(-1.0f);
+  animator.setFalloff(Falloff::RampUp);
+  EXPECT_EQ(now(), (std::vector<float>{-12.5f, -37.5f, -62.5f, -87.5f}));
+  animator.setAmount(1.0f);
+  animator.setFalloff(Falloff::RampDown);
+  EXPECT_EQ(now(), (std::vector<float>{87.5f, 62.5f, 37.5f, 12.5f}));
+  animator.setFalloff(Falloff::Triangle);
+  EXPECT_EQ(now(), (std::vector<float>{25, 75, 75, 25}));
+  for (const Falloff falloff : {Falloff::Round, Falloff::Smooth}) {
+    animator.setFalloff(falloff);
+    const auto all = now();
+    EXPECT_EQ(all[0], all[3]);
+    EXPECT_GT(all[1], all[0]);
+    EXPECT_LE(all[1], 100.0f);
+    animator.setOffset(2.0f);
+    EXPECT_EQ(now(), (std::vector<float>{0, 0, 0, 0})) << "nothing outside";
+    animator.setOffset(0.0f);
+  }
+  // A range of nothing.
+  animator.setEnd(0.0f);
+  for (const Falloff falloff :
+       {Falloff::Square, Falloff::RampUp, Falloff::Smooth}) {
+    animator.setFalloff(falloff);
+    for (const float y : now())
+      EXPECT_TRUE(std::isfinite(y));
+  }
+}
+
+TEST(PhTextAnimatorTest, ColoursAndOpacityAreOfEach) {
+  Animator animator;
+  animator.setSelection(Selection::Range);
+  animator.setEnd(0.5f);
+  animator.setColor(PhColor(1.0f, 0.0f, 0.0f, 1.0f));
+  animator.setOpacity(0.25f);
+  auto letters = arranged(U"ab", {&animator});
+  EXPECT_EQ(letters[0].color, PhColor(1.0f, 1.0f, 1.0f, 0.25f));
+  EXPECT_EQ(letters[1].color, PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+  animator.setRecolors(true);
+  animator.setAmount(0.5f);
+  letters = arranged(U"ab", {&animator});
+  EXPECT_EQ(letters[0].color, PhColor(1.0f, 0.5f, 0.5f, 0.625f));
+}
+
+TEST(PhTextAnimatorTest, AWiggleIsOfEachByItself) {
+  Animator animator;
+  animator.setPosition({100.0f, 100.0f});
+  animator.setWiggle(1.0f);
+  std::set<float> seen;
+  float most = 0.0f;
+  for (int i = 0; i < 50; ++i) {
+    animator.setWigglePhase(static_cast<float>(i) * 0.37f);
+    const auto letters = arranged(U"ab", {&animator});
+    const float a = xOf(letters[0]), b = xOf(letters[1]) - 50.0f;
+    EXPECT_LE(std::abs(a), 100.0f);
+    EXPECT_NE(a, b);
+    EXPECT_NE(a, yOf(letters[0])) << "not along one line";
+    seen.insert(a);
+    most = std::max(most, std::abs(a));
+  }
+  EXPECT_GT(seen.size(), 40u);
+  EXPECT_GT(most, 50.0f);
+}
+
+TEST(PhTextAnimatorTest, NumbersThatAreNoneAreNotTaken) {
+  constexpr float kNone = std::numeric_limits<float>::quiet_NaN();
+  constexpr float kEndless = std::numeric_limits<float>::infinity();
+  Animator animator;
+  const uint64_t before = animator.revision();
+  for (const float bad : {kNone, kEndless}) {
+    animator.setProgress(bad);
+    animator.setOverlap(kNone);
+    animator.setDuration(bad);
+    animator.setWiggle(kNone);
+    animator.setOpacity(kNone);
+    animator.setRotation(bad);
+    animator.setPosition({bad, 0.0f});
+    animator.setLetterSpacing(bad);
+  }
+  EXPECT_EQ(animator.revision(), before);
+  // What is too large to be anywhere is not drawn, and breaks nothing.
+  if (findFont().empty())
+    GTEST_SKIP() << "no TrueType font available on host";
+  PhLayer layer("Text");
+  auto text = addText(layer, "ab");
+  addAnimator(layer)->setPosition({3e38f, 3e38f});
+  addAnimator(layer)->setPosition({3e38f, 3e38f});
+  text->onUpdateContent();
+  EXPECT_TRUE(text->shape()->empty());
+}
+
+TEST(PhTextAnimatorTest, TheTextIsMadeOfWhatTheySay) {
+  if (findFont().empty())
+    GTEST_SKIP() << "no TrueType font available on host";
+  PhLayer layer("Text");
+  auto text = addText(layer, "Hello");
+  text->onUpdateContent();
+  const std::vector<float> still = text->shape()->vertices;
+  const PhVector2f size = layer.size();
+  ASSERT_FALSE(still.empty());
+
+  auto animator = addAnimator(layer);
+  text->onUpdateContent();
+  ASSERT_EQ(text->shape()->vertices.size(), still.size());
+  for (size_t i = 0; i < still.size(); ++i)
+    ASSERT_NEAR(text->shape()->vertices[i], still[i], 1e-5f)
+        << "one that does nothing changes nothing";
+
+  // In pixels of the layer, whose size stays.
+  animator->setPosition({0.0f, 50.0f});
+  text->onUpdateContent();
+  EXPECT_EQ(layer.size(), size);
+  EXPECT_NEAR(text->shape()->vertices[1], still[1] + 50.0f / size.y(), 1e-5f);
+  EXPECT_EQ(text->shape()->layout, PhVertexLayout2d::Pos);
+  const uint64_t revision = text->shape()->revision;
+  text->onUpdateContent();
+  EXPECT_EQ(text->shape()->revision, revision) << "only where it changed";
+
+  // With colours of their own, and none at all where nothing is seen.
+  animator->setRecolors(true);
+  animator->setColor(PhColor(1.0f, 0.0f, 0.0f, 1.0f));
+  text->onUpdateContent();
+  ASSERT_EQ(text->shape()->layout, PhVertexLayout2d::PosPaint);
+  EXPECT_STREQ(text->material()->shaderKey(), "drawing2d");
+  EXPECT_FLOAT_EQ(text->shape()->vertices[3], 0.0f);
+  animator->setOpacity(0.0f);
+  text->onUpdateContent();
+  EXPECT_TRUE(text->shape()->empty());
+  // The text's own colour is in them.
+  animator->setOpacity(0.5f);
+  animator->setRecolors(false);
+  text->onUpdateContent();
+  text->setColor(PhColor(0.0f, 1.0f, 0.0f, 1.0f));
+  text->onUpdateContent();
+  EXPECT_FLOAT_EQ(text->shape()->vertices[2], 0.0f);
+  EXPECT_FLOAT_EQ(text->shape()->vertices[3], 1.0f);
+  EXPECT_FLOAT_EQ(text->shape()->vertices[5], 0.5f);
+
+  // One that gives them the colour they have, until the text has another.
+  animator->setOpacity(1.0f);
+  animator->setRecolors(true);
+  animator->setColor(text->color());
+  text->onUpdateContent();
+  EXPECT_EQ(text->shape()->layout, PhVertexLayout2d::Pos);
+  text->setColor(PhColor(0.0f, 0.0f, 1.0f, 1.0f));
+  text->onUpdateContent();
+  ASSERT_EQ(text->shape()->layout, PhVertexLayout2d::PosPaint);
+  EXPECT_FLOAT_EQ(text->shape()->vertices[3], 1.0f);
+
+  animator->setEnabled(false);
+  text->onUpdateContent();
+  EXPECT_EQ(text->shape()->vertices, still);
+  EXPECT_STREQ(text->material()->shaderKey(), "text_poly");
+}
+
+TEST(PhTextAnimatorTest, GoesOnByItselfAndStartsOver) {
+  if (findFont().empty())
+    GTEST_SKIP() << "no TrueType font available on host";
+  PhSceneComposite scene;
+  PhLayer *layer = scene.rootLayer()->createChild("Text");
+  auto text = addText(*layer, "ab");
+  auto animator = addAnimator(*layer);
+  animator->setPosition({0.0f, 50.0f});
+  scene.load();
+  double now = 0.0;
+  const auto go = [&](int steps) {
+    for (int i = 0; i < steps; ++i)
+      scene.advanceContent(now += 0.1);
+    return text->shape()->vertices[1];
+  };
+  EXPECT_FALSE(animator->hasLiveContent());
+  const float before = go(2);
+  EXPECT_EQ(go(5), before);
+  animator->setDuration(1.0f);
+  EXPECT_TRUE(animator->hasLiveContent());
+  EXPECT_LT(go(4), before);
+  const float after = go(12);
+  EXPECT_NEAR(after, before - 50.0f / layer->size().y(), 1e-4f);
+  EXPECT_FALSE(animator->hasLiveContent()) << "once it has arrived";
+  const uint64_t revision = text->shape()->revision;
+  go(3);
+  EXPECT_EQ(text->shape()->revision, revision);
+  animator->onRewind();
+  EXPECT_TRUE(animator->hasLiveContent());
+  EXPECT_NEAR(go(1), before, 1e-4f) << "however long it stood still";
+  EXPECT_LT(go(4), before);
+}
+
+TEST(PhTextAnimatorTest, IsKeptInAFileAndIsForAText) {
+  auto *type = PhTypeRegistry::findType("TextAnimatorLayerComponent");
+  ASSERT_NE(type, nullptr);
+  PhLayer layer("Text");
+  EXPECT_EQ(phComponentMissingRequirement(type, phPresentComponentTypes(layer)),
+            "TextLayerComponent");
+  layer.addComponent(std::make_shared<PhTextLayerComponent>());
+  auto animator = addAnimator(layer);
+  animator->setUnit(Unit::Words);
+  animator->setOrder(Order::Random);
+  animator->setSelection(Selection::Range);
+  animator->setFalloff(Falloff::Smooth);
+  animator->setEasing(PhTweenEasing::EaseOutBack);
+  animator->setPosition({3.0f, 4.0f});
+  animator->setRecolors(true);
+  addAnimator(layer)->setSeed(7);
+  const auto node = PhSceneNodeArchive::instantiateNode(
+      PhSceneNodeArchive::saveNode(layer, PhSceneNodeArchive::resolver()),
+      [] { return std::make_unique<PhLayer>(); });
+  ASSERT_NE(node, nullptr);
+  const auto all =
+      static_cast<const PhLayer &>(*node).getComponents<Animator>();
+  ASSERT_EQ(all.size(), 2u);
+  EXPECT_EQ(all[0]->unit(), Unit::Words);
+  EXPECT_EQ(all[0]->order(), Order::Random);
+  EXPECT_EQ(all[0]->selection(), Selection::Range);
+  EXPECT_EQ(all[0]->falloff(), Falloff::Smooth);
+  EXPECT_EQ(all[0]->easing(), PhTweenEasing::EaseOutBack);
+  EXPECT_EQ(all[0]->position(), PhVector2f(3.0f, 4.0f));
+  EXPECT_TRUE(all[0]->recolors());
+  EXPECT_EQ(all[1]->seed(), 7);
+}

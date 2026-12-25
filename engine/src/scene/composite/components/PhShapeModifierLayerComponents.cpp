@@ -1,40 +1,19 @@
 #include "scene/composite/components/PhShapeModifierLayerComponents.hpp"
 
 #include "reflection/PhReflection.hpp"
-#include "scene/PhScene.hpp"
 #include "scene/PhSceneMeta.hpp"
 #include "scene/composite/PhLayer.hpp"
 #include "scene/composite/components/PhCanvasLayerComponent.hpp"
 #include "scene/composite/components/PhShapeLayerComponent.hpp"
 
 #include <algorithm>
-#include <atomic>
 #include <cmath>
 #include <format>
-#include <numbers>
 
 namespace {
 
 // How far a line in place of a curve may be off, in pixels of the layer.
 constexpr float kTolerance = 0.02f;
-
-float radians(float degrees) {
-  return degrees * std::numbers::pi_v<float> / 180.0f;
-}
-
-// Turned and scaled about `anchor`, which goes to `to`.
-PhVectorTransform placing(const PhVector2f &anchor, const PhVector2f &to,
-                          float degrees, const PhVector2f &scale) {
-  const float c = std::cos(radians(degrees)), s = std::sin(radians(degrees));
-  const float a = c * scale.x(), b = s * scale.x(), d = -s * scale.y(),
-              e = c * scale.y();
-  return {a,
-          b,
-          d,
-          e,
-          to.x() - a * anchor.x() - d * anchor.y(),
-          to.y() - b * anchor.x() - e * anchor.y()};
-}
 
 // The shape that is drawn on a layer, if any.
 PhShapeLayerComponent *shapeOn(const PhLayer &layer) {
@@ -46,24 +25,6 @@ bool isApart(const PhLayer &layer) {
 }
 
 } // namespace
-
-// ── What all have ────────────────────────────────────────────────────────────
-
-void PhShapeModifierLayerComponent::touch() {
-  static std::atomic<uint64_t> last{0};
-  _revision = ++last;
-}
-void PhShapeModifierLayerComponent::change(float &held, float value,
-                                           const char *property) {
-  if (std::isfinite(value))
-    change<float>(held, value, property);
-}
-void PhShapeModifierLayerComponent::change(PhVector2f &held,
-                                           const PhVector2f &value,
-                                           const char *property) {
-  if (std::isfinite(value.x()) && std::isfinite(value.y()))
-    change<PhVector2f>(held, value, property);
-}
 
 // ── Of the outline ───────────────────────────────────────────────────────────
 
@@ -99,30 +60,17 @@ void PhShapeWiggleLayerComponent::setSpeed(float speed) {
   notifyPropertyChanged("speed");
 }
 void PhShapeWiggleLayerComponent::onRewind() {
-  _lastStep.reset();
-  if (_gone == 0.0)
-    return;
-  _gone = 0.0;
-  touch();
+  if (_pace.rewind())
+    touch();
 }
 void PhShapeWiggleLayerComponent::lookAround() {
-  const PhScene *scene = layer() ? layer()->scene() : nullptr;
-  if (_speed == 0.0f || !scene) {
-    _lastStep.reset();
-    return;
-  }
-  const double now = scene->contentTime();
-  const double by = _lastStep ? (now - *_lastStep) * _speed : 0.0;
-  _lastStep = now;
-  if (by == 0.0)
-    return;
-  _gone += by;
-  if (_amount > 0.0f)
+  if (_pace.goOn(layer() ? layer()->scene() : nullptr, _speed) &&
+      _amount > 0.0f)
     touch();
 }
 void PhShapeWiggleLayerComponent::modify(Content &content) {
   content.path = PhPathEdits::restless(
-      content.path, {_amount, _spacing, _smooth, _seed, _gone + _phase});
+      content.path, {_amount, _spacing, _smooth, _seed, _pace.gone() + _phase});
 }
 
 // ── Several of it ────────────────────────────────────────────────────────────
@@ -149,9 +97,9 @@ void PhShapeRepeaterLayerComponent::repeat(std::vector<Copy> &copies,
   for (int i = 0; i < _copies; ++i) {
     const int which = _under ? _copies - 1 - i : i;
     const float steps = _offset + static_cast<float>(which);
-    const PhVectorTransform to =
-        placing(anchor, PhVector2f(anchor + _move * steps), _rotation * steps,
-                {std::pow(_scale.x(), steps), std::pow(_scale.y(), steps)});
+    const PhVectorTransform to = PhVectorTransforms::placing(
+        anchor, PhVector2f(anchor + _move * steps), _rotation * steps,
+        {std::pow(_scale.x(), steps), std::pow(_scale.y(), steps)});
     if (!std::ranges::all_of(to, [](float m) { return std::isfinite(m); }))
       continue;
     const float along = _copies > 1 ? static_cast<float>(which) /
@@ -194,10 +142,10 @@ void PhShapeMergeLayerComponent::collect(const PhLayer &under,
     if (!child || !child->isActiveInHierarchy() || isApart(*child))
       continue;
     // Its pivot is where it is, and where those under it go by.
-    const PhVectorTransform to =
-        PhVectorTransforms::joined(placing({0.0f, 0.0f}, child->position(),
-                                           child->rotation(), child->scale()),
-                                   places);
+    const PhVectorTransform to = PhVectorTransforms::joined(
+        PhVectorTransforms::placing({0.0f, 0.0f}, child->position(),
+                                    child->rotation(), child->scale()),
+        places);
     if (PhShapeLayerComponent *shape = shapeOn(*child)) {
       const PhVector2f &size = child->size(), &pivot = child->pivot();
       parts.push_back({shape->bringUpToDate(), child,

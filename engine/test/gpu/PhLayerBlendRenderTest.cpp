@@ -6,15 +6,20 @@
 #include <gpu/PhGpuServer.hpp>
 #include <gpu/PhGpuTexture.hpp>
 #include <render/PhEdgeBlend.hpp>
+#include <resource/font/PhFileFontResource.hpp>
 #include <scene/composite/PhLayer.hpp>
 #include <scene/composite/PhSceneComposite.hpp>
 #include <scene/composite/components/PhCanvasLayerComponent.hpp>
 #include <scene/composite/components/PhEdgeBlendLayerComponent.hpp>
 #include <scene/composite/components/PhRendererLayerComponent.hpp>
 #include <scene/composite/components/PhShapeLayerComponent.hpp>
+#include <scene/composite/components/PhTextAnimatorLayerComponent.hpp>
 #include <scene/composite/components/PhTextLayerComponent.hpp>
 
+#include <algorithm>
+#include <filesystem>
 #include <memory>
+#include <string>
 
 #include <gtest/gtest.h>
 
@@ -372,6 +377,69 @@ TEST_F(PhLayerBlendRender, ATextWithNoFontDrawsNothing) {
   // Left of where the other layer starts: only the text's layer is here.
   const PhColor where = image.getPixel(kCanvasSize / 8, kCanvasSize / 2);
   EXPECT_NEAR(where.r, 0.0f, 0.02f) << "the canvas shows through";
+}
+
+// Letters an animator gives a colour and an opacity of their own.
+TEST_F(PhLayerBlendRender, LettersHaveTheirOwnColours) {
+  std::string path;
+  for (const char *candidate :
+       {"/usr/share/fonts/TTF/DejaVuSans.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/liberation/LiberationSans-Regular.ttf",
+        "/System/Library/Fonts/Supplemental/Arial.ttf",
+        "C:/Windows/Fonts/arial.ttf"})
+    if (path.empty() && std::filesystem::exists(candidate))
+      path = candidate;
+  if (path.empty())
+    GTEST_SKIP() << "no TrueType font available on host";
+  OverlapFixture fixture;
+  fixture.leftNode->setOpacity(0.0f);
+  fixture.rightNode->setOpacity(0.0f);
+  auto *node =
+      fixture.canvas->layer()->addChild(std::make_unique<PhLayer>("Text"));
+  auto font = std::make_shared<PhFileFontResource>();
+  font->setSourcePath(path);
+  auto text = std::make_shared<PhTextLayerComponent>();
+  text->setFont(
+      PhRef<PhFontResource>(std::static_pointer_cast<PhFontResource>(font)));
+  text->setFontSize(40);
+  text->setText("HH");
+  text->setColor(PhColor(0.0f, 1.0f, 0.0f, 1.0f));
+  node->addComponent(text);
+  auto animator = std::make_shared<PhTextAnimatorLayerComponent>();
+  animator->setSelection(PhTextAnimatorLayerComponent::Selection::Range);
+  animator->setEnd(0.5f);
+  animator->setRecolors(true);
+  animator->setColor(PhColor(1.0f, 0.0f, 0.0f, 1.0f));
+  animator->setOpacity(0.5f);
+  node->addComponent(animator);
+  auto renderer = std::make_shared<PhRendererLayerComponent>();
+  node->addComponent(renderer);
+  text->onUpdateContent();
+  PhImage image;
+  ASSERT_TRUE(fixture.readBack(image));
+  // The most of red and green on either side.
+  const auto most = [&](int from, int to) {
+    PhColor all(0.0f, 0.0f, 0.0f, 1.0f);
+    for (int y = 0; y < kCanvasSize; ++y)
+      for (int x = from; x < to; ++x) {
+        const PhColor at = image.getPixel(x, y);
+        all.r = std::max(all.r, at.r);
+        all.g = std::max(all.g, at.g);
+      }
+    return all;
+  };
+  const PhColor left = most(0, 31), right = most(33, 64);
+  EXPECT_NEAR(left.r, 0.5f, 0.02f);
+  EXPECT_NEAR(left.g, 0.0f, 0.02f);
+  EXPECT_NEAR(right.r, 0.0f, 0.02f);
+  EXPECT_NEAR(right.g, 1.0f, 0.02f);
+  // The renderer's tint is over all of them.
+  renderer->setTint(PhColor(0.5f, 0.5f, 0.5f, 1.0f));
+  fixture.scene.beginRenderEpoch();
+  ASSERT_TRUE(fixture.readBack(image));
+  EXPECT_NEAR(most(0, 31).r, 0.25f, 0.02f);
+  EXPECT_NEAR(most(33, 64).g, 0.5f, 0.02f);
 }
 
 // A line around a shape is drawn over its fill, and without one alone: both by

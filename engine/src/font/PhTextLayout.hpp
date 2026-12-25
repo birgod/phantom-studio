@@ -17,6 +17,8 @@ struct PhPositionedGlyph {
   char32_t codepoint = 0;
   float x = 0.0f; // pen x at the glyph origin
   float y = 0.0f; // baseline y of the glyph's line
+  float advance = 0.0f;
+  int line = 0;
 };
 
 struct PhTextLayout {

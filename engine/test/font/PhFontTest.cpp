@@ -2,6 +2,8 @@
 #include <font/PhFontFace.hpp>
 #include <font/PhTextLayout.hpp>
 
+#include <algorithm>
+#include <cmath>
 #include <filesystem>
 
 #include <gtest/gtest.h>
@@ -83,6 +85,32 @@ TEST_F(PhFontTest, OutlineAndMesh) {
   EXPECT_EQ(mesh.indices.size() % 3, 0u);
   for (uint32_t i : mesh.indices)
     EXPECT_LT(i, mesh.vertices.size());
+}
+
+TEST_F(PhFontTest, CurvesAreRoundInLargeLetters) {
+  for (const char32_t letter : {U'O', U'o', U'C'}) {
+    float off = 0.0f;
+    size_t points = 0;
+    for (const auto &ring : _font.glyphContours(letter)) {
+      points += ring.size();
+      for (size_t i = 0; i < ring.size(); ++i) {
+        const PhVector2f a = ring[i];
+        const PhVector2f b = ring[(i + 1) % ring.size()];
+        const PhVector2f c = ring[(i + 2) % ring.size()];
+        const float ux = b.x() - a.x(), uy = b.y() - a.y();
+        const float vx = c.x() - b.x(), vy = c.y() - b.y();
+        const float turn =
+            std::abs(std::atan2(ux * vy - uy * vx, ux * vx + uy * vy));
+        // How far an arc that turns as much is from its chord; a corner is
+        // none.
+        if (turn < 0.5f)
+          off = std::max(off, std::max(std::hypot(ux, uy), std::hypot(vx, vy)) *
+                                  turn / 8.0f);
+      }
+    }
+    EXPECT_LT(off, 1.5e-4f) << "of the em";
+    EXPECT_LT(points, 1000u);
+  }
 }
 
 TEST_F(PhFontTest, ContourCacheIsStable) {

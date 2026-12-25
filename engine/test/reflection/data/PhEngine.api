@@ -7501,6 +7501,33 @@ type SceneComposite.SwitcherLayerComponent : LayerComponent
   property tiles: int
   property transition: Transition
   property transitioning: bool [readonly]
+type SceneComposite.TextAnimatorLayerComponent : LayerComponent
+  constructor()
+  property amount: float
+  property anchor: Vector2f
+  property color: Color
+  property duration: float [s]
+  property easing: TweenEasing
+  property end: float
+  property falloff: TextAnimatorFalloff
+  property leaving: bool
+  property letterSpacing: float [px]
+  property offset: float
+  property opacity: float
+  property order: TextAnimatorOrder
+  property overlap: float
+  property position: Vector2f [px]
+  property progress: float
+  property recolor: bool
+  property rotation: float [deg]
+  property scale: Vector2f
+  property seed: int
+  property selection: TextAnimatorSelection
+  property start: float
+  property unit: TextAnimatorUnit
+  property wiggle: float
+  property wigglePhase: float
+  property wiggleSpeed: float
 type SceneComposite.TextFieldLayerComponent : ControlLayerComponent
   constructor()
   property value: string
@@ -8109,6 +8136,10 @@ enum TensorLayout: NCHW=1 NHWC=2
 enum TestPatternArea: All=0 TopLeft=1 TopRight=2 BottomLeft=3 BottomRight=4
 enum TestPatternKind: Black=0 White=1 GrayCode=2 CircleGrid=3 Color=4 Crosshair=5
 enum TextAlign: Left=0 Center=1 Right=2
+enum TextAnimatorFalloff: Square=0 RampUp=1 RampDown=2 Triangle=3 Round=4 Smooth=5
+enum TextAnimatorOrder: Forward=0 Backward=1 FromMiddle=2 ToMiddle=3 Random=4
+enum TextAnimatorSelection: Sequence=0 Range=1
+enum TextAnimatorUnit: Letters=0 Words=1 Lines=2
 enum TextChange: Uppercase=0 Lowercase=1 Capitalize=2 Trim=3 Reverse=4
 enum TextCode: Characters=0 Bytes=1
 enum TextEncoding: None=0 Url=1 Json=2 Html=3

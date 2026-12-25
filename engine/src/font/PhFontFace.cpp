@@ -6,6 +6,7 @@
 
 #include FT_OUTLINE_H
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <map>
@@ -16,6 +17,16 @@
 #include <tesselator.h>
 
 namespace {
+
+// How many lines to draw a curve as: enough that none is off it by more than
+// this part of the em, a fifth of a pixel in a letter 2000 pixels high. A small
+// curve has a few more than that takes, for the sides of a solid letter.
+int stepsFor(double bend, int least) {
+  constexpr double kOff = 1e-4;
+  constexpr int kMost = 64;
+  const double steps = std::ceil(std::sqrt(bend / kOff));
+  return steps < kMost ? std::max(static_cast<int>(steps), least) : kMost;
+}
 
 // Extract glyph contours straight from a FreeType outline (FT_LOAD_NO_SCALE, so
 // coordinates are in font units) into em-normalized, Y-up polylines. Béziers
@@ -52,10 +63,13 @@ int outlineLineTo(const FT_Vector *to, void *user) {
 }
 int outlineConicTo(const FT_Vector *ctrl, const FT_Vector *to, void *user) {
   auto *s = static_cast<OutlineSink *>(user);
-  constexpr int kSteps = 10;
   double x0 = s->last.x, y0 = s->last.y;
-  for (int i = 1; i <= kSteps; ++i) {
-    double t = static_cast<double>(i) / kSteps, u = 1.0 - t;
+  const int steps = stepsFor(
+      std::hypot(x0 - 2.0 * ctrl->x + to->x, y0 - 2.0 * ctrl->y + to->y) /
+          s->em / 4.0,
+      10);
+  for (int i = 1; i <= steps; ++i) {
+    double t = static_cast<double>(i) / steps, u = 1.0 - t;
     double x = u * u * x0 + 2 * u * t * ctrl->x + t * t * to->x;
     double y = u * u * y0 + 2 * u * t * ctrl->y + t * t * to->y;
     s->current.emplace_back(static_cast<float>(x / s->em),
@@ -67,10 +81,13 @@ int outlineConicTo(const FT_Vector *ctrl, const FT_Vector *to, void *user) {
 int outlineCubicTo(const FT_Vector *c1, const FT_Vector *c2,
                    const FT_Vector *to, void *user) {
   auto *s = static_cast<OutlineSink *>(user);
-  constexpr int kSteps = 12;
   double x0 = s->last.x, y0 = s->last.y;
-  for (int i = 1; i <= kSteps; ++i) {
-    double t = static_cast<double>(i) / kSteps, u = 1.0 - t;
+  const double bend = std::max(
+      std::hypot(x0 - 2.0 * c1->x + c2->x, y0 - 2.0 * c1->y + c2->y),
+      std::hypot(c1->x - 2.0 * c2->x + to->x, c1->y - 2.0 * c2->y + to->y));
+  const int steps = stepsFor(bend / s->em * 0.75, 12);
+  for (int i = 1; i <= steps; ++i) {
+    double t = static_cast<double>(i) / steps, u = 1.0 - t;
     double x = u * u * u * x0 + 3 * u * u * t * c1->x + 3 * u * t * t * c2->x +
                t * t * t * to->x;
     double y = u * u * u * y0 + 3 * u * u * t * c1->y + 3 * u * t * t * c2->y +

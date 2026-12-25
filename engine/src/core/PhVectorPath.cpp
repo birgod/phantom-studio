@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <utility>
 
 namespace {
@@ -50,6 +51,22 @@ PhVectorTransforms::inverted(const PhVectorTransform &m) {
 
 float PhVectorTransforms::scaleOf(const PhVectorTransform &m) {
   return std::sqrt(std::abs(m[0] * m[3] - m[1] * m[2]));
+}
+
+PhVectorTransform PhVectorTransforms::placing(const PhVector2f &anchor,
+                                              const PhVector2f &to,
+                                              float degrees,
+                                              const PhVector2f &scale) {
+  const float turn = degrees * std::numbers::pi_v<float> / 180.0f;
+  const float c = std::cos(turn), s = std::sin(turn);
+  const float a = c * scale.x(), b = s * scale.x(), d = -s * scale.y(),
+              e = c * scale.y();
+  return {a,
+          b,
+          d,
+          e,
+          to.x() - a * anchor.x() - d * anchor.y(),
+          to.y() - b * anchor.x() - e * anchor.y()};
 }
 
 // ── Path ─────────────────────────────────────────────────────────────────────

@@ -6,12 +6,10 @@
 #include "core/PhVectorPath.hpp"
 #include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
-#include "scene/composite/PhLayerComponent.hpp"
+#include "scene/composite/components/PhLayerModifierComponent.hpp"
 #include "scene/composite/components/PhShapeProvider2d.hpp"
 
 #include <cstdint>
-#include <optional>
-#include <utility>
 #include <vector>
 
 class PhLayer;
@@ -21,7 +19,7 @@ class PhLayer;
 // listed. Several are done in the order they are listed in, each to what the
 // one before made of it. The shape keeps its own outline, asks them, and only
 // where something changed.
-class PH_API PhShapeModifierLayerComponent : public PhLayerComponent {
+class PH_API PhShapeModifierLayerComponent : public PhLayerModifierComponent {
 public:
   using Copy = PhShapeProvider2d::Copy;
   // The outline in pixels of its layer, from the lower left corner on, Y up.
@@ -31,35 +29,12 @@ public:
     PhVector2f size;    // of the layer
   };
 
-  PhShapeModifierLayerComponent() { touch(); }
-
-  // Asked first: looks at what it reads besides its settings.
-  virtual void lookAround() {}
-  // Another number each time it would do something else, and for each of them.
-  uint64_t revision() const { return _revision; }
-
   // Whether it is the outline that it changes, or how often that is drawn: then
   // it is asked for the copies, which are in pixels of the layer too.
   virtual bool isRepeating() const { return false; }
   virtual void modify(Content & /*content*/) {}
   virtual void repeat(std::vector<Copy> & /*copies*/,
                       const PhVector2f & /*size*/) const {}
-
-protected:
-  void touch();
-  template <typename T> void change(T &held, T value, const char *property) {
-    if (held == value)
-      return;
-    held = std::move(value);
-    touch();
-    notifyPropertyChanged(property);
-  }
-  // A number that is none is not taken.
-  void change(float &held, float value, const char *property);
-  void change(PhVector2f &held, const PhVector2f &value, const char *property);
-
-private:
-  uint64_t _revision = 0;
 };
 
 // Only a part of the outline.
@@ -145,8 +120,7 @@ private:
   float _amount = 10.0f, _spacing = 50.0f, _speed = 1.0f, _phase = 0.0f;
   bool _smooth = true;
   int _seed = 0;
-  double _gone = 0.0;
-  std::optional<double> _lastStep; // PhScene::contentTime
+  PhContentPace _pace;
 };
 
 // Draws all of the shape several times, each a step further on.

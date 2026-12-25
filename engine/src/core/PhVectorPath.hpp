@@ -26,6 +26,9 @@ PH_API PhVectorTransform joined(const PhVectorTransform &a,
 PH_API std::optional<PhVectorTransform> inverted(const PhVectorTransform &m);
 // How much larger things become, taken over both directions.
 PH_API float scaleOf(const PhVectorTransform &m);
+// Turned and scaled about `anchor`, which goes to `to`.
+PH_API PhVectorTransform placing(const PhVector2f &anchor, const PhVector2f &to,
+                                 float degrees, const PhVector2f &scale);
 
 } // namespace PhVectorTransforms
 
