@@ -37,6 +37,11 @@ PhGpuTextureFormat formatOf(Canvas::Terms terms) {
                                              : PhGpuTextureFormat::RGBA8;
 }
 
+// What a layer is put out of focus on, step by step. In 8 bits each step would
+// round, and the wider a blur the more of them there are: some renderers round
+// down, and it came out darker.
+constexpr PhGpuTextureFormat kBlurFormat = PhGpuTextureFormat::RGBA16F;
+
 // The stencil: how often a path goes round a place in the low bits, and
 // whether the place is clipped away in the highest.
 constexpr uint8_t kClipped = 0x80, kCount = 0x7f;
@@ -143,6 +148,8 @@ struct PipelinesKey {
   PhGpuSampleCount samples;
   auto operator<=>(const PipelinesKey &) const = default;
 };
+
+constexpr PipelinesKey kBlurKey{kBlurFormat, PhGpuSampleCount::Count1};
 
 // Of each PhBlendMode2d: what covers has all three, and the others the first.
 using Pipelines =
@@ -364,9 +371,10 @@ bool Shared::prepare(PhGpuServer &server, const PipelinesKey &key) {
     programs[i] = std::move(program);
   }
   for (size_t i = 0; i < PipeCount; ++i)
-    if (!makePipeline(device, key, static_cast<Pipe>(i), PhBlendMode2d::Normal))
+    if (i != Blur &&
+        !makePipeline(device, key, static_cast<Pipe>(i), PhBlendMode2d::Normal))
       return false;
-  return true;
+  return makePipeline(device, kBlurKey, Blur, PhBlendMode2d::Normal);
 }
 
 bool Shared::makePipeline(PhGpuDevice &device, const PipelinesKey &key,
@@ -509,6 +517,7 @@ public:
       : _all(all), _device(device), _commands(commands), _picture(picture),
         _corners(corners), _images(images), _target(target), _samples(samples),
         _over(over), _pipes(all.pipelines[{target.format(), samples}]),
+        _blurPipes(all.pipelines[kBlurKey]),
         _parts(picture.passCount()) {}
   ~Drawing() {
     for (Part &part : _parts)
@@ -603,18 +612,18 @@ private:
         _images[image.get()] = {image, send(_device, _commands, *image)};
   }
 
-  Pooled *takeFor(int width, int height) {
+  Pooled *takeFor(int width, int height, PhGpuTextureFormat format) {
     const int halved = _picture.halvings(width, height);
     const int round = (1 << halved) - 1;
     return _all.take(
         _device, static_cast<uint32_t>((_picture.width() + round) >> halved),
-        static_cast<uint32_t>((_picture.height() + round) >> halved),
-        _target.format());
+        static_cast<uint32_t>((_picture.height() + round) >> halved), format);
   }
 
   void bind(Pipe pipe, uint8_t reference,
             PhBlendMode2d blend = PhBlendMode2d::Normal) {
-    PhGpuPipeline *pipeline = _pipes[pipe][static_cast<size_t>(blend)].get();
+    const Pipelines &pipes = pipe == Blur ? _blurPipes : _pipes;
+    PhGpuPipeline *pipeline = pipes[pipe][static_cast<size_t>(blend)].get();
     if (_bound != pipeline)
       _commands.bindGraphicsPipeline(*pipeline);
     if (_bound != pipeline || _reference != reference)
@@ -670,7 +679,8 @@ private:
   bool fill(const Canvas::Pass &pass, Part &part, bool last) {
     PhGpuTexture *into = &_target;
     if (!last) {
-      part.on = takeFor(part.box.width(), part.box.height());
+      part.on =
+          takeFor(part.box.width(), part.box.height(), _target.format());
       if (!part.on)
         return false;
       into = part.on->texture.get();
@@ -849,7 +859,7 @@ private:
       to.texel = texel;
       const int width = (part.box.width() + texel[0] - 1) / texel[0];
       const int height = (part.box.height() + texel[1] - 1) / texel[1];
-      to.on = takeFor(width, height);
+      to.on = takeFor(width, height, kBlurFormat);
       const bool ok = to.on && blurStep(from, to, width, height, axis, reach);
       if (owned)
         from.on->used = false;
@@ -921,6 +931,7 @@ private:
   // What the last pass draws on, instead of all of the target.
   const PhGpuColorTargetInfo *_over;
   Pipelines &_pipes;
+  Pipelines &_blurPipes;
   std::vector<Part> _parts; // of each pass
   View _view;
   PhGpuPipeline *_bound = nullptr;
