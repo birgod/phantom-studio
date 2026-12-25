@@ -185,6 +185,19 @@ void PhShaderWriter::usesTime() {
     _source.program.offset.usesTime = true;
 }
 
+void PhShaderWriter::usesView() { _source.program.tellsView = true; }
+
+void PhShaderWriter::usesDepth() {
+  usesView();
+  if (_shader->reads.depth)
+    return;
+  if (!hasRoom())
+    return fail(std::format("A graph that reads the depth has at most {} "
+                            "textures",
+                            Program::maxTextures(_source.program.shading) - 1));
+  _shader->reads.depth = true;
+}
+
 bool PhShaderWriter::inOffset() const { return _shader == &_offset; }
 
 bool PhShaderWriter::hasPixels() const {
@@ -225,6 +238,10 @@ int PhShaderWriter::texture(const std::string &name,
              ? std::format("At most {} textures can be read at once: a Pass "
                            "node takes some of them together",
                            most)
+         : _shader->reads.depth
+             ? std::format("A graph that reads the depth has at most {} "
+                           "textures",
+                           most - 1)
              : std::format("A graph has at most {} textures", most));
     return -1;
   }
@@ -834,8 +851,14 @@ std::string PhShaderWriter::assemble(const Shader &shader,
   if (_offsetInput)
     code += "#define PH_GRAPH_OFFSET 1\n";
 
+  // For the functions of shader_graph_surface.hlsli that need them.
+  if (program.tellsView)
+    code += "#define PH_GRAPH_VIEW 1\n";
+  if (shader.reads.depth)
+    code += "#define PH_GRAPH_DEPTH 1\n";
+
   if (program.shading == Program::Shading::Pbr) {
-    size_t slot = textures;
+    size_t slot = textures + (shader.reads.depth ? 1 : 0);
     for (const char *name :
          {"IRRADIANCE", "REFLECTION", "SHADOW", "COOKIE", "OCCLUSION"}) {
       code += std::format("#define PH_{}_TEX_REG t{}\n", name, slot);
@@ -853,6 +876,8 @@ std::string PhShaderWriter::assemble(const Shader &shader,
   if (histories > 0)
     code += std::format("    float4 phHistories[{}];\n",
                         histories * PhShaderGraphHistory::Rows);
+  if (program.tellsView)
+    code += std::format("    float4 phView[{}];\n", Program::ViewRows);
   code += "};\n";
 
   size_t slot = 0;
@@ -875,6 +900,8 @@ std::string PhShaderWriter::assemble(const Shader &shader,
   for (size_t i = 0; i < histories; ++i)
     declare(std::format("phHistory{}", i), std::format("phHistorySampler{}", i),
             "Texture2DArray");
+  if (shader.reads.depth)
+    declare("phSceneDepth", "phSceneDepthSampler");
   if (histories > 0)
     code += std::format("#define PH_GRAPH_HISTORY_ROWS {}\n",
                         PhShaderGraphHistory::Rows);

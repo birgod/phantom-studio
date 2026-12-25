@@ -270,7 +270,9 @@ TEST_F(PhShaderCrossTest, EveryNodeCompiles) {
           drawing.wire(node, port->name().c_str(), surface, sinks[sink++]);
         // And moves the vertices, but for what cannot.
         if (name != "ShaderCameraNode" && name != "ShaderFresnelNode" &&
-            name != "ShaderNormalMapNode" && name != "ShaderPixelWidthNode")
+            name != "ShaderNormalMapNode" && name != "ShaderPixelWidthNode" &&
+            name != "ShaderScreenPositionNode" &&
+            name != "ShaderSceneDepthNode" && name != "ShaderDepthFadeNode")
           drawing.wire(node, node->outputs().front()->name().c_str(), surface,
                        "offset");
         std::string label =

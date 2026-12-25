@@ -59,6 +59,10 @@ public:
   // of shader_graph.hlsli; -1 when there is no room.
   int texture(const std::string &name, const std::string &description);
   void usesTime();
+  // For the functions of shader_graph_surface.hlsli that ask where in the
+  // picture the pixel is, and for those that ask how far what is behind it is.
+  void usesView();
+  void usesDepth();
   // That slot's texel at `uv`, an expression.
   std::string texel(int slot, const std::string &uv) const;
 

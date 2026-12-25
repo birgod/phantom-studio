@@ -27,6 +27,7 @@ struct PhGraphPoint
     float2 uv;
     float4 color; // the vertex's
     float3 drawn; // where it is seen
+    float2 pixel; // of the picture; a vertex has none
 };
 
 float phGraphTime() { return phCamera.w; }
@@ -67,6 +68,7 @@ float3 phSurfaceOffset(float3 position, float3 normal, float2 uv, float4 color)
     at.uv = uv;
     at.color = color;
     at.drawn = position;
+    at.pixel = 0.0;
     const float3 offset = phGraphOffset(at);
     // Never so for a surface.
     if (phTextures.w != 0)
@@ -86,6 +88,7 @@ struct PhGraphInput
 #ifdef PH_GRAPH_OFFSET
     float3 rest : TEXCOORD4;
 #endif
+    float4 pixel : SV_Position;
 };
 
 #ifdef PH_GRAPH_OFFSET
@@ -131,6 +134,7 @@ PhGraphPoint phGraphPoint(PhGraphInput input)
     at.uv = input.uv;
     at.color = input.color;
     at.drawn = input.position;
+    at.pixel = input.pixel.xy;
 #ifdef PH_GRAPH_OFFSET
     at.position = input.rest;
     at.normal = phGraphMovedNormal(at);
@@ -158,6 +162,48 @@ float3 phGraphNormalMap(PhGraphPoint at, float2 uv, float3 sampled,
     return phGraphNormalize(
         mul(tangentNormal, float3x3(T, B, at.normal)), at.normal);
 }
+
+#ifdef PH_GRAPH_VIEW
+// phView: PhShaderGraphProgram::tellsView.
+
+// Where in the picture the pixel is, 0 to 1 from its top left.
+float2 phGraphScreen(PhGraphPoint at)
+{
+    return (at.pixel - phView[1].xy) / phView[1].zw;
+}
+
+// Metres to a place, along the way the view looks.
+float phGraphAhead(float3 place)
+{
+    return dot(phView[0].xyz, place) + phView[0].w;
+}
+
+// The place so far ahead that is seen there in the picture.
+float3 phGraphSeen(float2 screen, float ahead)
+{
+    const float3 ray =
+        phView[2].xyz + screen.x * phView[3].xyz + screen.y * phView[4].xyz;
+    return phView[2].w > 0.5 ? ray + phView[0].xyz * ahead
+                             : phCamera.xyz + ray * ahead;
+}
+#endif
+
+#ifdef PH_GRAPH_DEPTH
+// With nothing there: further than anything is.
+static const float kPhGraphFar = 1e6;
+
+// Metres to the opaque thing seen there in the picture, along the way the view
+// looks. Beyond the picture it is as at its edge.
+float phGraphBehind(float2 screen)
+{
+    if (phView[3].w < 0.5)
+        return kPhGraphFar;
+    const float2 pixel = clamp(screen * phView[1].zw, 0.5, phView[1].zw - 0.5);
+    const float metres =
+        phSceneDepth.Load(int3(phView[1].xy + pixel, 0)).r;
+    return metres > 0.0 ? metres : kPhGraphFar;
+}
+#endif
 
 #endif // PH_GRAPH_VERTEX
 
