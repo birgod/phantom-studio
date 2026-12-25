@@ -170,9 +170,44 @@ template <typename Archive>
 void parts(Archive &archive, Ph3dDecodeAnimation &it) {
   all(archive, it.name, it.channels);
 }
+template <typename Archive>
+void parts(Archive &archive, Ph3dDecodePhysics::Body &it) {
+  all(archive, it.node, it.motion, it.mass, it.centerOfMass, it.inertiaDiagonal,
+      it.inertiaRotation, it.linearVelocity, it.angularVelocity, it.startAsleep,
+      it.passes);
+}
+template <typename Archive>
+void parts(Archive &archive, Ph3dDecodePhysics::Shape &it) {
+  all(archive, it.name, it.type, it.halfExtents, it.radius, it.height,
+      it.primitive, it.key);
+}
+template <typename Archive>
+void parts(Archive &archive, Ph3dDecodePhysics::Surface &it) {
+  all(archive, it.name, it.friction, it.restitution, it.density, it.key);
+}
+template <typename Archive>
+void parts(Archive &archive, Ph3dDecodePhysics::Collider &it) {
+  all(archive, it.node, it.shape, it.surface, it.position, it.rotation,
+      it.layer, it.mask);
+}
+template <typename Archive>
+void parts(Archive &archive, Ph3dDecodePhysics::Drive &it) {
+  all(archive, it.target, it.stiffness, it.damping, it.maxForce);
+}
+template <typename Archive>
+void parts(Archive &archive, Ph3dDecodePhysics::Joint &it) {
+  all(archive, it.name, it.body, it.to, it.type, it.anchor, it.axis,
+      it.lowerLimit, it.upperLimit, it.drive);
+}
+template <typename Archive>
+void parts(Archive &archive, Ph3dDecodePhysics &it) {
+  all(archive, it.bodies, it.shapes, it.surfaces, it.colliders, it.joints,
+      it.gravity);
+}
 template <typename Archive> void parts(Archive &archive, Ph3dDecodeResult &it) {
   all(archive, it.textures, it.materials, it.primitives, it.nodes, it.skins,
-      it.animations, it.cameras, it.lights, it.copies, it.variantSets);
+      it.animations, it.cameras, it.lights, it.copies, it.physics,
+      it.variantSets);
 }
 
 template <typename Archive> void one(Archive &archive, std::string &text) {
@@ -193,6 +228,17 @@ void one(Archive &archive, std::vector<T> &items) {
     for (T &item : items)
       all(archive, item);
   }
+}
+template <typename Archive, typename T>
+void one(Archive &archive, std::optional<T> &item) {
+  // As a list of one, or of none.
+  size_t size = item ? 1 : 0;
+  archive.count(size);
+  if constexpr (std::is_same_v<Archive, Reader>)
+    if (size > 0)
+      item.emplace();
+  if (item)
+    all(archive, *item);
 }
 template <typename Archive, typename T> void one(Archive &archive, T &item) {
   if constexpr (IsPlain<T>::value)
