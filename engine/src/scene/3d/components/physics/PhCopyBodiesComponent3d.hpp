@@ -43,6 +43,8 @@ public:
   struct Part {
     PhPhysicsColliderDesc collider;
     PhCollisionShapeDesc shape;
+    // Made here, of the copies that are this one of the shapes copied.
+    uint32_t copied = 0;
   };
   struct Told {
     std::vector<PhPhysicsBodyDesc> bodies;

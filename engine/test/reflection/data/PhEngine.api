@@ -6319,10 +6319,12 @@ type Scene3d.MeshCopiesComponent3d : Component3d
   property align: bool
   property arc: float [°]
   property castShadows: bool
+  property choice: MeshCopyChoice
   property copyCount: int [readonly]
   property count: int
   property effectorMask: unsigned int
   property gridCount: Vector3i
+  property hasShapes: bool [readonly] [transient]
   property hasSource: bool [readonly] [transient]
   property isCounted: bool [readonly] [transient]
   property isOnSource: bool [readonly] [transient]
@@ -6335,6 +6337,7 @@ type Scene3d.MeshCopiesComponent3d : Component3d
   property radius: float
   property randomRotation: Vector3f [°]
   property seed: int
+  property shapes: Ref<Node3d>
   property sizeRange: Vector2f
   property slide: float
   property source: Ref<Node3d>
@@ -8141,6 +8144,7 @@ enum MathOperation: Add=0 Subtract=1 Multiply=2 Divide=3 Modulo=4 Power=5 Min=6 
 enum MattingValues: Auto=0 Unit=1 Centered=2 ImageNet=3
 enum McpTransport: Stdio=0 Http=1
 enum MeshBooleanOperation: Union=0 Subtract=1 Intersect=2
+enum MeshCopyChoice: InTurn=0 Random=1
 enum MeshCopyLayout: Grid=0 Circle=1 Line=2 Surface=3 Points=4 Given=5 Spline=6
 enum MeshDeformAxis: X=0 Y=1 Z=2
 enum MeshDeformKind: Twist=0 Bend=1 Taper=2
@@ -9458,6 +9462,7 @@ node PlaceCopiesNode
   input positions: channels
   input rotations: channels
   input scales: channels
+  input shapes: channels
   input shown: channels
   input turn: channels
   input x: channels

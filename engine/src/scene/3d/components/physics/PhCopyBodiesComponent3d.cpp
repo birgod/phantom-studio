@@ -35,7 +35,8 @@ struct Pose {
 };
 
 struct Body {
-  std::string id; // empty: there is none
+  std::string id;      // empty: there is none
+  uint32_t copied = 0; // which of the shapes that are copied it is
   Pose before;
   Pose now;
   PhVector3f linear{0.0f, 0.0f, 0.0f};
@@ -105,7 +106,8 @@ bool isAlike(const Part &a, const Part &b) {
                       t.rotation().w(), t.rotation().x(), t.rotation().y(),
                       t.rotation().z());
   };
-  return x.colliderId == y.colliderId && x.materialId == y.materialId &&
+  return a.copied == b.copied && x.colliderId == y.colliderId &&
+         x.materialId == y.materialId &&
          place(x.localTransform) == place(y.localTransform) &&
          x.trigger == y.trigger && x.contactMargin == y.contactMargin &&
          x.surfaceLinearVelocity == y.surfaceLinearVelocity &&
@@ -156,7 +158,15 @@ struct PhCopyBodiesComponent3d::Impl {
     drawn.reset();
   }
 
-  std::vector<Part> ownParts(const PhCopyBodiesComponent3d &self) const;
+  // Several meshes of one shape as one, for a hull; kept while they are they.
+  struct Whole {
+    std::vector<std::pair<std::shared_ptr<const PhMesh3d>, PhMatrix4f>> of;
+    std::shared_ptr<const PhMesh3d> mesh;
+  };
+  std::vector<Whole> wholes;
+  const std::shared_ptr<const PhMesh3d> &
+  whole(size_t shape, const std::vector<PhMeshCopiesComponent3d::Part> &parts);
+  std::vector<Part> ownParts(const PhCopyBodiesComponent3d &self);
   std::shared_ptr<const PhMesh3d>
   sized(const std::shared_ptr<const PhMesh3d> &mesh, PhVector3f &size,
         bool isMirrored,
@@ -164,35 +174,96 @@ struct PhCopyBodiesComponent3d::Impl {
   void tellShapes();
 };
 
-// Round the mesh that is copied, when there is no Collider.
-std::vector<Part> PhCopyBodiesComponent3d::Impl::ownParts(
-    const PhCopyBodiesComponent3d &self) const {
+const std::shared_ptr<const PhMesh3d> &PhCopyBodiesComponent3d::Impl::whole(
+    size_t shape, const std::vector<PhMeshCopiesComponent3d::Part> &parts) {
+  if (wholes.size() <= shape)
+    wholes.resize(shape + 1);
+  Whole &whole = wholes[shape];
+  decltype(whole.of) of;
+  for (const auto &part : parts)
+    of.emplace_back(part.mesh->mesh(), part.own);
+  if (whole.mesh && whole.of == of)
+    return whole.mesh;
+  whole.of = std::move(of);
+  if (whole.of.size() == 1 && whole.of[0].second == PhMatrix4f::Identity()) {
+    whole.mesh = whole.of[0].first;
+    return whole.mesh;
+  }
+  // A hull is round the places of its vertices: nothing else is asked of them.
+  std::vector<PhMesh3d::Vertex> vertices;
+  std::vector<uint32_t> indices;
+  for (const auto &[mesh, own] : whole.of) {
+    if (!mesh)
+      continue;
+    const auto first = static_cast<uint32_t>(vertices.size());
+    const Eigen::Affine3f placed(own.toEigen());
+    for (PhMesh3d::Vertex vertex : mesh->vertices()) {
+      vertex.position =
+          PhVector3f(Eigen::Vector3f(placed * vertex.position.toEigen()));
+      vertices.push_back(vertex);
+    }
+    const auto *index =
+        reinterpret_cast<const uint32_t *>(mesh->indexData().data());
+    for (uint32_t i = 0; i < mesh->indexCount(); ++i)
+      indices.push_back(first + index[i]);
+  }
+  auto made = std::make_shared<PhMesh3d>();
+  made->setVertexData(
+      PhByteArray(reinterpret_cast<const uint8_t *>(vertices.data()),
+                  vertices.size() * sizeof(PhMesh3d::Vertex)),
+      static_cast<uint32_t>(vertices.size()));
+  made->setIndexData(
+      PhByteArray(reinterpret_cast<const uint8_t *>(indices.data()),
+                  indices.size() * sizeof(uint32_t)),
+      static_cast<uint32_t>(indices.size()));
+  whole.mesh = std::move(made);
+  return whole.mesh;
+}
+
+// Round what is copied, one for each shape, when there is no Collider.
+std::vector<Part>
+PhCopyBodiesComponent3d::Impl::ownParts(const PhCopyBodiesComponent3d &self) {
   const auto *copies =
       self.node() ? self.node()->getEnabledComponent<PhMeshCopiesComponent3d>()
                   : nullptr;
-  const auto mesh = copies ? copies->copiedMesh() : nullptr;
-  const PhAABB box = mesh ? mesh->localBounds() : PhAABB{};
-  if (!box.isValid())
-    return {};
-  const Eigen::Vector3f half =
-      ((box.max.toEigen() - box.min.toEigen()) * 0.5f)
-          .cwiseMax(Eigen::Vector3f::Constant(kThinnest));
-  Part part;
-  part.collider.colliderId = kOwnPart;
-  part.shape.shapeId = self.id() + "/own";
-  part.shape.halfExtents = PhVector3f(half);
-  part.shape.radius = half.maxCoeff();
-  if (shape == PhCopyBodyShape::Hull) {
-    part.shape.type = PhCollisionShapeType::ConvexHull;
-    part.shape.mesh = mesh->mesh();
-  } else {
-    part.shape.type = shape == PhCopyBodyShape::Sphere
-                          ? PhCollisionShapeType::Sphere
-                          : PhCollisionShapeType::Box;
-    part.collider.localTransform.setPosition(PhVector3f(
-        Eigen::Vector3f((box.min.toEigen() + box.max.toEigen()) * 0.5f)));
+  std::vector<Part> made;
+  if (!copies)
+    return made;
+  const auto shapes = copies->copiedShapes();
+  for (size_t i = 0; i < shapes.size(); ++i) {
+    PhAABB box;
+    for (const auto &part : shapes[i])
+      if (const PhAABB &own = part.mesh->localBounds(); own.isValid())
+        for (int corner = 0; corner < 8; ++corner)
+          box.expand(PhVector3f(Eigen::Vector3f(
+              Eigen::Affine3f(part.own.toEigen()) *
+              Eigen::Vector3f(corner & 1 ? own.max.x() : own.min.x(),
+                              corner & 2 ? own.max.y() : own.min.y(),
+                              corner & 4 ? own.max.z() : own.min.z()))));
+    if (!box.isValid())
+      continue;
+    const Eigen::Vector3f half =
+        ((box.max.toEigen() - box.min.toEigen()) * 0.5f)
+            .cwiseMax(Eigen::Vector3f::Constant(kThinnest));
+    Part &part = made.emplace_back();
+    part.copied = static_cast<uint32_t>(i);
+    part.collider.colliderId = kOwnPart;
+    part.shape.shapeId =
+        self.id() + "/own" + (i == 0 ? std::string() : std::to_string(i));
+    part.shape.halfExtents = PhVector3f(half);
+    part.shape.radius = half.maxCoeff();
+    if (shape == PhCopyBodyShape::Hull) {
+      part.shape.type = PhCollisionShapeType::ConvexHull;
+      part.shape.mesh = whole(i, shapes[i]);
+    } else {
+      part.shape.type = shape == PhCopyBodyShape::Sphere
+                            ? PhCollisionShapeType::Sphere
+                            : PhCollisionShapeType::Box;
+      part.collider.localTransform.setPosition(PhVector3f(
+          Eigen::Vector3f((box.min.toEigen() + box.max.toEigen()) * 0.5f)));
+    }
   }
-  return {part};
+  return made;
 }
 
 // A mesh of that size, or nearly: of each there is one, so that copies of all
@@ -236,6 +307,8 @@ void PhCopyBodiesComponent3d::Impl::tellShapes() {
     for (const Part &part : parts) {
       // The one made here is round the mesh as it is drawn.
       const bool isOwn = part.collider.colliderId == kOwnPart;
+      if (isOwn && part.copied != body.copied)
+        continue;
       PhVector3f scale = isOwn ? body.size : body.own;
       const bool isMirrored = isOwn && body.isMirrored;
       PhPhysicsColliderDesc collider = part.collider;
@@ -359,7 +432,11 @@ void PhCopyBodiesComponent3d::onUpdate(double deltaTime) {
       toNode.setIdentity();
     for (size_t i = 0; i < most; ++i) {
       Body &body = d.bodies[i];
+      const uint32_t copied = places.shapes.empty() ? 0 : places.shapes[i];
+      if (std::exchange(body.copied, copied) != copied)
+        d.areAsTold = false;
       Body held;
+      held.copied = copied;
       // Physics has it: only whether it is shown is of interest.
       const bool isFree = isDynamic && body.isThere();
       if (isFree
@@ -367,6 +444,7 @@ void PhCopyBodiesComponent3d::onUpdate(double deltaTime) {
               : !stand(held, places.copies[i], toNode)) {
         if (body.isThere()) {
           body = {};
+          body.copied = copied;
           d.areAsTold = false;
         }
         continue;

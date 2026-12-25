@@ -31,9 +31,10 @@ struct PlaceUniform {
   float source[16];
   uint32_t counts[4];
   uint32_t how[4];
+  float own[16];
   bool operator==(const PlaceUniform &) const = default;
 };
-static_assert(sizeof(PlaceUniform) == 160);
+static_assert(sizeof(PlaceUniform) == 224);
 
 // As shader/copy_effectors.hlsli reads it.
 struct EffectorEntry {
@@ -132,9 +133,9 @@ PhGpuComputePipeline *pipelineOf(PhGpuDevice &device, Program program) {
     uint32_t reads;
   };
   static constexpr Shader kShaders[Programs] = {
-      {"exe://shader/mesh_copies.comp.spv", 2},
-      {"exe://shader/mesh_copies_mesh.comp.spv", 4},
-      {"exe://shader/mesh_copies_points.comp.spv", 3},
+      {"exe://shader/mesh_copies.comp.spv", 3},
+      {"exe://shader/mesh_copies_mesh.comp.spv", 5},
+      {"exe://shader/mesh_copies_points.comp.spv", 4},
       {"exe://shader/mesh_copies_keys.comp.spv", 1}};
   PipelineCache &cache = pipelineCache();
   std::lock_guard lock(cache.mutex);
@@ -199,8 +200,10 @@ bool PhMeshCopies::Source::isReady() const {
 
 struct PhMeshCopies::Impl {
   std::vector<PhMeshCopy> copies;
+  std::vector<uint32_t> numbers;
   bool uploaded = false;
   std::unique_ptr<PhGpuBuffer> given;
+  std::unique_ptr<PhGpuBuffer> numbered;
   std::unique_ptr<PhGpuBuffer> effectors;
   std::unique_ptr<PhGpuBuffer> placed;
   std::unique_ptr<PhGpuBuffer> order;
@@ -223,20 +226,27 @@ struct PhMeshCopies::Impl {
 PhMeshCopies::PhMeshCopies() : _impl(std::make_unique<Impl>()) {}
 PhMeshCopies::~PhMeshCopies() = default;
 
-void PhMeshCopies::setCopies(std::vector<PhMeshCopy> copies) {
+void PhMeshCopies::setCopies(std::vector<PhMeshCopy> copies,
+                             std::vector<uint32_t> numbers) {
   _impl->copies = std::move(copies);
+  _impl->numbers = std::move(numbers);
   _impl->uploaded = false;
 }
 
 const std::vector<PhMeshCopy> &PhMeshCopies::copies() const {
   return _impl->copies;
 }
+const std::vector<uint32_t> &PhMeshCopies::numbers() const {
+  return _impl->numbers;
+}
 
 bool PhMeshCopies::place(const PhMatrix4f &node, uint32_t count,
                          const Source &source,
-                         std::span<const Effector> effectors) {
+                         std::span<const Effector> effectors,
+                         const PhMatrix4f &own) {
   Impl &d = *_impl;
   count = std::min(count, static_cast<uint32_t>(d.copies.size()));
+  const bool numbered = d.numbers.size() == d.copies.size();
   if (count == 0 || !source.isReady()) {
     if (std::exchange(d.count, 0) != 0)
       ++d.version;
@@ -257,7 +267,9 @@ bool PhMeshCopies::place(const PhMatrix4f &node, uint32_t count,
   u.counts[1] = source.count;
   u.counts[2] = std::max(source.stride, 1u);
   u.counts[3] = source.seed;
-  u.how[0] = source.colored ? 1 : 0;
+  std::memcpy(u.own, own.data(), sizeof(u.own));
+  const bool moved = own != PhMatrix4f::Identity();
+  u.how[0] = (source.colored ? 1 : 0) | (numbered ? 2 : 0) | (moved ? 4 : 0);
   u.how[1] = source.upright ? 1 : 0;
   u.how[2] = source.layout == PhPointLayout::Full ? 1 : 0;
   for (const Effector &each :
@@ -284,6 +296,12 @@ bool PhMeshCopies::place(const PhMatrix4f &node, uint32_t count,
             PhByteArray(reinterpret_cast<const uint8_t *>(d.copies.data()),
                         static_cast<size_t>(all))))
       return false;
+    const size_t bytes = d.numbers.size() * sizeof(uint32_t);
+    if (numbered &&
+        (!ensureStorage(*device, d.numbered, bytes) ||
+         !d.numbered->update(PhByteArray(
+             reinterpret_cast<const uint8_t *>(d.numbers.data()), bytes))))
+      return false;
     d.uploaded = true;
   }
   const auto &entries = wanted.effectors;
@@ -291,7 +309,8 @@ bool PhMeshCopies::place(const PhMatrix4f &node, uint32_t count,
   // of the others: a buffer bound twice is told twice what it is to be.
   const size_t bytes =
       std::max<size_t>(entries.size(), 1) * sizeof(EffectorEntry);
-  if (!ensureStorage(*device, d.effectors, bytes))
+  if (!ensureStorage(*device, d.effectors, bytes) ||
+      !ensureStorage(*device, d.numbered, sizeof(uint32_t)))
     return false;
   if (!entries.empty() &&
       !d.effectors->update(PhByteArray(
@@ -315,6 +334,7 @@ bool PhMeshCopies::place(const PhMatrix4f &node, uint32_t count,
   else if (program == PlaceOnPoints)
     read.push_back(source.points);
   read.push_back(d.effectors.get());
+  read.push_back(d.numbered.get());
   commands->bindComputePipeline(*pipeline);
   commands->bindComputeStorageBuffers(0, read);
   commands->pushComputeUniformData(0, bytesOf(u));
@@ -387,6 +407,7 @@ void PhMeshCopies::release() {
   if (std::exchange(_impl->count, 0) != 0)
     ++_impl->version;
   _impl->given.reset();
+  _impl->numbered.reset();
   _impl->effectors.reset();
   _impl->placed.reset();
   _impl->order.reset();

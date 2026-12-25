@@ -21,9 +21,11 @@ uint32_t pcg(uint32_t v) {
 
 struct Random {
   uint32_t state;
-  Random(uint32_t number, uint32_t seed)
-      // A stream of its own: where one stands on a surface is drawn from 0.
-      : state(pcg(number ^ pcg(seed ^ pcg(1)))) {}
+  // Streams of their own: where one stands on a surface is drawn from 0, and
+  // effectors draw from 2 and 3.
+  static constexpr uint32_t kStanding = 1, kShape = 4;
+  Random(uint32_t number, uint32_t seed, uint32_t stream = kStanding)
+      : state(pcg(number ^ pcg(seed ^ pcg(stream)))) {}
   // 0 up to, never at, 1.
   float next() {
     state = pcg(state);
@@ -51,8 +53,7 @@ std::optional<Eigen::Affine3f> placeOn(const PhSplinePath3d &path,
   const double share = (gone - std::floor(gone / count) * count) / gaps;
   if (!(share <= 1.0))
     return std::nullopt;
-  const PhSplinePlace3d at =
-      path.at(static_cast<float>(share * path.length()));
+  const PhSplinePlace3d at = path.at(static_cast<float>(share * path.length()));
   Eigen::Affine3f place = Eigen::Affine3f::Identity();
   place.translation() = at.position.toEigen();
   if (s.align) {
@@ -128,7 +129,7 @@ Eigen::Affine3f placeOf(const PhMeshCopySettings &s, uint32_t i,
 
 size_t PhMeshCopyData::count() const {
   return std::max({positions.size(), rotations.size(), scales.size(),
-                   colors.size(), shown.size()});
+                   colors.size(), shown.size(), shapes.size()});
 }
 
 uint32_t PhMeshCopySettings::pointStride(size_t points) const {
@@ -163,6 +164,24 @@ uint32_t PhMeshCopySettings::copies(size_t points, size_t given) const {
     break;
   }
   return static_cast<uint32_t>(std::min<uint64_t>(wanted, MostCopies));
+}
+
+uint32_t PhMeshCopySettings::shapeOf(uint32_t i, uint32_t shapes,
+                                     const PhMeshCopyData &data) const {
+  if (shapes < 2)
+    return 0;
+  if (!data.shapes.empty()) {
+    const int64_t of = shapes;
+    return static_cast<uint32_t>(
+        ((data.shapes[i % data.shapes.size()] % of) + of) % of);
+  }
+  if (choice == PhMeshCopyChoice::Random)
+    return std::min(
+        static_cast<uint32_t>(
+            Random(i, static_cast<uint32_t>(seed), Random::kShape).next() *
+            static_cast<float>(shapes)),
+        shapes - 1);
+  return i % shapes;
 }
 
 std::vector<PhMeshCopy>
@@ -237,4 +256,8 @@ PH_REGISTRATION {
       .value("Points", PhMeshCopyLayout::Points)
       .value("Given", PhMeshCopyLayout::Given)
       .value("Spline", PhMeshCopyLayout::Spline);
+  PhEnum<PhMeshCopyChoice>("MeshCopyChoice")
+      .module("Render")
+      .value("InTurn", PhMeshCopyChoice::InTurn)
+      .value("Random", PhMeshCopyChoice::Random);
 }

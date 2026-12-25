@@ -14,7 +14,6 @@
 #include <scene/3d/PhScene3dRenderer.hpp>
 #include <scene/3d/components/PhCameraComponent3d.hpp>
 #include <scene/3d/components/PhCopyEffectorComponent3d.hpp>
-#include <scene/3d/components/PhSplineComponent3d.hpp>
 #include <scene/3d/components/PhFogComponent3d.hpp>
 #include <scene/3d/components/PhLightComponent3d.hpp>
 #include <scene/3d/components/PhMeshComponent3d.hpp>
@@ -23,6 +22,7 @@
 #include <scene/3d/components/PhMeshRendererComponent3d.hpp>
 #include <scene/3d/components/PhMorphTargetsComponent3d.hpp>
 #include <scene/3d/components/PhPointCloudRendererComponent3d.hpp>
+#include <scene/3d/components/PhSplineComponent3d.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -291,6 +291,158 @@ TEST_F(PhMeshCopiesRender, AGridIsWhatANodeForEachIs) {
       copied.copies->setCastShadows(false);
       EXPECT_GT(differing(expected, copied.render()), 200) << what;
     }
+}
+
+namespace {
+
+// Three to choose from under a node that is switched off: a box, one that is
+// turned and sized, and one of two meshes. `under` for a place in the scene.
+struct Shapes {
+  std::shared_ptr<PhMesh3dResource> cube = box(0.6f, 0.6f, 0.6f),
+                                    slab = box(0.4f, 0.8f, 0.2f),
+                                    foot = box(0.7f, 0.2f, 0.7f),
+                                    post = box(0.2f, 0.8f, 0.2f);
+  std::shared_ptr<PhPbrMaterial3dResource> red = pbr({0.9f, 0.1f, 0.1f, 1.0f}),
+                                           green = pbr({0.1f, 0.8f, 0.2f, 1}),
+                                           blue = pbr({0.1f, 0.2f, 0.9f, 1});
+
+  static void turn(PhNode3d &node) {
+    node.transform().setRotation(PhQuaternionf(
+        PhVector3f(0.0f, 0.0f, 1.0f), std::numbers::pi_v<float> / 5.0f));
+    node.transform().setScale({1.5f, 1.0f, 2.0f});
+  }
+  PhNode3d *show(Stage &stage, int which, PhNode3d *under) const {
+    if (which == 0)
+      return stage.show(cube, red, under);
+    if (which == 1) {
+      auto *node = stage.show(slab, green, under);
+      turn(*node);
+      return node;
+    }
+    auto *model = stage.add("Model", under);
+    stage.show(foot, blue, model);
+    stage.show(post, red, model)->transform().setPosition({0.1f, 0.5f, 0.0f});
+    return model;
+  }
+  PhNode3d *group(Stage &stage) const {
+    auto *all = stage.add("Shapes");
+    for (int which = 0; which < 3; ++which)
+      // Side by side, to be seen: no matter to the copies.
+      show(stage, which, all)
+          ->transform()
+          .setPosition({float(which) * 3.0f, 9.0f, 0.0f});
+    all->setActive(false);
+    return all;
+  }
+};
+
+} // namespace
+
+// In turn, each in its own materials, with all the meshes it is made of.
+TEST_F(PhMeshCopiesRender, SeveralShapesAreWhatANodeForEachIs) {
+  const Shapes shapes;
+  Stage one, many;
+  one.set(&S::gridCount, PhVector3i(3, 1, 3));
+  one.set(&S::spacing, PhVector3f(1.3f, 1.0f, 1.3f));
+  one.copies->setShapes(PhRef<PhNode3d>(shapes.group(one)));
+  one.node->transform().setPosition({0.0f, 0.4f, 0.0f});
+  const PhImage copied = one.render();
+  EXPECT_EQ(one.copies->copyCount(), 9);
+  EXPECT_EQ(one.copies->status().severity, PhSeverity::Ok)
+      << one.copies->status().message;
+  for (int i = 0; i < 9; ++i) {
+    auto *place = many.add("Place");
+    place->transform().setPosition(
+        {float(i % 3 - 1) * 1.3f, 0.4f, float(i / 3 - 1) * 1.3f});
+    shapes.show(many, i % 3, place);
+  }
+  expectSame(many.render(), copied);
+  // They reach as far as the shapes there do: a box to the left, the one of two
+  // meshes to the right.
+  const PhAABB bounds = one.copies->worldBounds();
+  EXPECT_NEAR(bounds.min.x(), -1.3f - 0.3f, 1e-4f);
+  EXPECT_NEAR(bounds.max.x(), 1.3f + 0.35f, 1e-4f);
+  EXPECT_GT(bounds.max.y(), 0.4f + 0.9f - 1e-3f);
+
+  // One switched off is none of them; without any the node's own mesh is.
+  auto *group = one.copies->shapes().get();
+  for (int i = 1; i < 3; ++i)
+    group->getChild(i)->setActive(false);
+  Stage alone;
+  alone.set(&S::gridCount, PhVector3i(3, 1, 3));
+  alone.set(&S::spacing, PhVector3f(1.3f, 1.0f, 1.3f));
+  alone.node->transform().setPosition({0.0f, 0.4f, 0.0f});
+  alone.copy(shapes.cube, {shapes.red});
+  expectSame(alone.render(), one.render());
+  group->getChild(0)->setActive(false);
+  one.scene.advanceContent(0.1);
+  EXPECT_EQ(one.copies->copyCount(), 0);
+  EXPECT_EQ(one.copies->status().severity, PhSeverity::Warning);
+}
+
+// Which shape one is changes nothing about where it is and what it is given.
+TEST_F(PhMeshCopiesRender, EveryShapeStandsWhereItsNumberDoes) {
+  const Shapes shapes;
+  for (const Layout layout : {Layout::Grid, Layout::Surface, Layout::Points}) {
+    Stage one, several;
+    for (Stage *stage : {&one, &several}) {
+      stage->copy(shapes.cube, {shapes.red});
+      stage->set(&S::layout, layout);
+      stage->set(&S::count, 200);
+      stage->set(&S::gridCount, PhVector3i(10, 1, 20));
+      stage->set(&S::randomRotation, PhVector3f(90.0f, 90.0f, 90.0f));
+      stage->set(&S::choice, PhMeshCopyChoice::Random);
+      if (layout == Layout::Surface)
+        stage->copies->setSource(
+            PhRef<PhNode3d>(stage->show(box(2.0f, 1.0f, 2.0f), shapes.green)));
+      if (layout == Layout::Points) {
+        std::vector<PhPointCloud::Point> points;
+        for (int i = 0; i < 150; ++i)
+          points.push_back({{float(i) * 0.1f, 0.0f, 0.0f},
+                            PhColor(1.0f, float(i) / 150.0f, 0.0f, 1.0f),
+                            0.0f});
+        stage->copies->setSource(PhRef<PhNode3d>(stage->cloud(points)));
+      }
+      auto random = stage->affect(PhCopyEffectorKind::Random);
+      random->change(&PhCopyEffector::offset, PhVector3f(1.0f, 1.0f, 1.0f),
+                     "offset");
+    }
+    // As many of each as one mesh is, without its own turn.
+    auto *all = several.add("Shapes");
+    for (int i = 0; i < 4; ++i)
+      several.show(shapes.cube, shapes.red, all);
+    several.copies->setShapes(PhRef<PhNode3d>(all));
+    const auto expected = one.placed(), placed = several.placed();
+    ASSERT_EQ(expected.size(), layout == Layout::Points ? 150u : 200u);
+    ASSERT_EQ(placed.size(), expected.size());
+    EXPECT_EQ(several.copies->copyCount(), one.copies->copyCount());
+    for (size_t i = 0; i < placed.size(); ++i)
+      ASSERT_EQ(std::memcmp(&placed[i], &expected[i], sizeof(PhMeshCopy)), 0)
+          << int(layout) << " " << i;
+  }
+}
+
+TEST_F(PhMeshCopiesRender, AClickFindsWhichOfTheShapesItIs) {
+  const Shapes shapes;
+  Stage stage;
+  stage.set(&S::layout, Layout::Line);
+  stage.set(&S::count, 6);
+  stage.set(&S::align, false);
+  stage.set(&S::lineEnd, PhVector3f(10.0f, 0.0f, 0.0f));
+  stage.copies->setShapes(PhRef<PhNode3d>(shapes.group(stage)));
+  stage.scene.advanceContent(0.0);
+  const auto from = [&](float x, float y) {
+    return stage.copies->touch({{x, y, -5.0f}, {0.0f, 0.0f, 1.0f}});
+  };
+  for (int i = 0; i < 6; ++i) {
+    const PhTouch3d hit = from(float(i) * 2.0f, 0.0f);
+    EXPECT_EQ(hit.copy, i);
+    const float front = i % 3 == 0 ? 0.3f : i % 3 == 1 ? 0.2f : 0.35f;
+    EXPECT_NEAR(hit.t, 5.0f - front, 1e-4f) << i;
+  }
+  // The post of those of two meshes, where the others have nothing.
+  EXPECT_EQ(from(4.1f, 0.8f).copy, 2);
+  EXPECT_LT(from(0.1f, 0.8f).t, 0.0f);
 }
 
 // Moved, turned, sized, coloured and hidden, each by its own.

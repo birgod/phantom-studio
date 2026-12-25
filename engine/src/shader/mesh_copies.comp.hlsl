@@ -12,14 +12,19 @@ ByteAddressBuffer sourceVertices : register(t1, space0);
 ByteAddressBuffer sourceTriangles : register(t2, space0);
 #define PH_SURFACE_OF_MESH
 #define PH_EFFECTORS t3
+#define PH_NUMBERS t4
 #elif defined(PH_COPIES_ON_POINTS)
 // PhPointCloud::PackedPoint, or points.hlsli's.
 ByteAddressBuffer sourcePoints : register(t1, space0);
 #define PH_EFFECTORS t2
+#define PH_NUMBERS t3
 #else
 #define PH_EFFECTORS t1
+#define PH_NUMBERS t2
 #endif
 ByteAddressBuffer effectors : register(PH_EFFECTORS, space0);
+// Which each is of all there are, where these are not all of them.
+ByteAddressBuffer numbers : register(PH_NUMBERS, space0);
 #include "surface_points.hlsli"
 #include "points.hlsli"
 #include "copy_effectors.hlsli"
@@ -34,9 +39,12 @@ cbuffer Params : register(b0, space2)
     // x: how many; y: triangles, or points; z: every how manyth point has one;
     // w: the seed.
     uint4 counts;
-    // x: they take the colour of where they stand; y: upright on it; z: the
+    // x: a bit each, they take the colour of where they stand, they are
+    // numbered, the mesh is moved in them; y: upright on it; z: the
     // points are in full, turned and sized each; w: how many effectors there are.
     uint4 how;
+    // From the mesh to the copy it is a part of.
+    float4x4 own;
 };
 
 // What turns +Y towards `up` by the shortest way.
@@ -58,6 +66,7 @@ void main(uint3 id : SV_DispatchThreadID)
     if (i >= counts.x)
         return;
     const uint at = i * 64;
+    const uint number = (how.x & 2) != 0 ? numbers.Load(i * 4) : i;
     const float4x4 copy = float4x4(asfloat(copies.Load4(at)), asfloat(copies.Load4(at + 16)),
                                    asfloat(copies.Load4(at + 32)), float4(0, 0, 0, 1));
     float4 color = asfloat(copies.Load4(at + 48));
@@ -65,22 +74,22 @@ void main(uint3 id : SV_DispatchThreadID)
     bool there = true;
 #if defined(PH_COPIES_ON_MESH) || defined(PH_COPIES_ON_POINTS)
     float3 position;
-    float4 own;
+    float4 tinted;
     float3x3 turned = (float3x3)node;
 #if defined(PH_COPIES_ON_MESH)
-    Random random = randomOf(i, counts.w, 0);
+    Random random = randomOf(number, counts.w, 0);
     float3 normal;
-    surfacePointOf(random, counts.y, position, normal, own);
+    surfacePointOf(random, counts.y, position, normal, tinted);
     normal = turnNormal(source, normal);
     const float size = length(normal);
     if (how.y != 0 && size > 1e-20)
         turned = mul(standingOn(normal / size), turned);
 #else
-    const uint from = min(i * counts.z, counts.y - 1);
+    const uint from = min(number * counts.z, counts.y - 1);
     if (how.z != 0) {
         const Point on = loadPoint(sourcePoints, from);
         position = on.position;
-        own = on.color;
+        tinted = on.color;
         there = on.size > 0.0;
         // Turned as it is about itself, before the node's own turn.
         turned = mul(turned, transpose(float3x3(
@@ -89,15 +98,15 @@ void main(uint3 id : SV_DispatchThreadID)
             turnBy(on.rotation, float3(0, 0, 1)) * on.size)));
     } else {
         position = asfloat(sourcePoints.Load3(from * 20));
-        own = unpackColor(sourcePoints.Load(from * 20 + 12));
+        tinted = unpackColor(sourcePoints.Load(from * 20 + 12));
     }
 #endif
     const float3 center = mul(source, float4(position, 1.0)).xyz;
     place = float4x4(float4(turned[0], center.x), float4(turned[1], center.y),
                      float4(turned[2], center.z), float4(0, 0, 0, 1));
     // Authored for the display, kept as light.
-    if (how.x != 0)
-        color *= float4(pow(max(own.rgb, 0.0), 2.2), saturate(own.a));
+    if ((how.x & 1) != 0)
+        color *= float4(pow(max(tinted.rgb, 0.0), 2.2), saturate(tinted.a));
 #endif
     // One that is not shown stays all zero, by which the draws know it.
     float4x4 placed = mul(place, copy);
@@ -106,10 +115,12 @@ void main(uint3 id : SV_DispatchThreadID)
     // Left as they are, to the bit, where there are none.
     if (shown && how.w != 0) {
         Placed affected = placedOf(placed, color);
-        shown = affect(affected, i, how.w);
+        shown = affect(affected, number, how.w);
         placed = matrixOf(affected);
         color = affected.color;
     }
+    if ((how.x & 4) != 0)
+        placed = mul(placed, own);
     placements.Store4(at, shown ? asuint(placed[0]) : uint4(0, 0, 0, 0));
     placements.Store4(at + 16, shown ? asuint(placed[1]) : uint4(0, 0, 0, 0));
     placements.Store4(at + 32, shown ? asuint(placed[2]) : uint4(0, 0, 0, 0));

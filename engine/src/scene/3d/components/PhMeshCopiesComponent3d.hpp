@@ -15,11 +15,11 @@ class PhMesh3dResource;
 class PhNode3d;
 class PhSurfaceMaterial3dResource;
 
-// One mesh many times over, drawn at once: in a grid, a circle or a line, along
-// a spline (PhSplineComponent3d), all over what another node shows, or as data
-// from outside says (PhPlaceCopiesNode). Each can be moved, turned, sized,
-// coloured and hidden by that data in any of the layouts, and by the effectors
-// near it (PhCopyEffectorComponent3d).
+// One mesh, or several, many times over, drawn at once: in a grid, a circle or
+// a line, along a spline (PhSplineComponent3d), all over what another node
+// shows, or as data from outside says (PhPlaceCopiesNode). Each can be moved,
+// turned, sized, coloured and hidden by that data in any of the layouts, and by
+// the effectors near it (PhCopyEffectorComponent3d).
 class PH_API PhMeshCopiesComponent3d : public PhComponent3d {
 private:
   struct Impl;
@@ -40,6 +40,13 @@ public:
   std::vector<std::shared_ptr<PhSurfaceMaterial3dResource>> materials() const;
   void setMaterials(
       std::vector<std::shared_ptr<PhSurfaceMaterial3dResource>> materials);
+
+  // Several to copy in place of that: each child of this node with a mesh in or
+  // under it is one, all its meshes together, in the materials its own
+  // renderers have. A child that is switched off is left out; the node itself
+  // may be, not to be seen where it is. With no such child, its own mesh.
+  PhRef<PhNode3d> shapes() const;
+  void setShapes(PhRef<PhNode3d> shapes);
 
   const PhMeshCopySettings &settings() const;
   template <typename T>
@@ -81,16 +88,24 @@ public:
     // Not for those on a surface or on points, which only the GPU knows.
     bool areKnown = false;
     std::vector<PhMeshCopy> copies;
+    // Which each is of copiedShapes(); empty where all are the first.
+    std::vector<uint32_t> shapes;
     uint64_t version = 0; // another whenever they are others
   };
   const Places &places() const;
-  // What is copied; null for nothing.
-  std::shared_ptr<PhMesh3dResource> copiedMesh() const;
+  // What is copied: each of them a mesh or several, and what takes each into
+  // the copy. Empty for nothing.
+  struct Part {
+    std::shared_ptr<PhMesh3dResource> mesh;
+    PhMatrix4f own = PhMatrix4f::Identity();
+  };
+  std::vector<std::vector<Part>> copiedShapes() const;
 
   // How many are drawn.
   int copyCount() const;
   PhDiagnostic status() const;
-  // Those drawn, in the world. ⚠️ Waits for the GPU: for tests and diagnosis.
+  // Those drawn, in the world, by their number; of a shape of several meshes
+  // where the first is. ⚠️ Waits for the GPU: for tests and diagnosis.
   std::vector<PhMeshCopy> readCopies() const;
 
   bool hasLiveContent() const override;

@@ -125,8 +125,8 @@ TEST(PhMeshCopySettings, AlongASplineTheyAreEvenlyApartAndGoRound) {
   s.layout = Layout::Spline;
   s.count = 5;
   PhSplineShape3d shape;
-  shape.points = {{PhVector3f(0, 0, 0)}, {PhVector3f(1, 0, 0)},
-                  {PhVector3f(8, 0, 0)}};
+  shape.points = {
+      {PhVector3f(0, 0, 0)}, {PhVector3f(1, 0, 0)}, {PhVector3f(8, 0, 0)}};
   shape.points[2].size = 3.0f;
   const PhSplinePath3d path(shape);
   PhMatrix4f stand = PhMatrix4f::Identity();
@@ -161,8 +161,10 @@ TEST(PhMeshCopySettings, AlongASplineTheyAreEvenlyApartAndGoRound) {
   // A closed one has as many gaps as copies, and always all of them.
   s.slide = 0.25f;
   s.count = 4;
-  shape.points = {{PhVector3f(0, 0, 0)}, {PhVector3f(4, 0, 0)},
-                  {PhVector3f(4, 0, 4)}, {PhVector3f(0, 0, 4)}};
+  shape.points = {{PhVector3f(0, 0, 0)},
+                  {PhVector3f(4, 0, 0)},
+                  {PhVector3f(4, 0, 4)},
+                  {PhVector3f(0, 0, 4)}};
   for (auto &point : shape.points)
     point.corner = true;
   shape.closed = true;
@@ -240,6 +242,41 @@ TEST(PhMeshCopySettings, DataMovesEachAlongItsOwnAxesAndGoesRoundAgain) {
   EXPECT_NEAR(copies[0].color[3], 0.5f, 1e-5f);
 }
 
+TEST(PhMeshCopySettings, EachIsOneOfTheShapes) {
+  PhMeshCopySettings s;
+  PhMeshCopyData data;
+  for (uint32_t i = 0; i < 10; ++i) {
+    EXPECT_EQ(s.shapeOf(i, 0, data), 0u);
+    EXPECT_EQ(s.shapeOf(i, 1, data), 0u);
+    EXPECT_EQ(s.shapeOf(i, 3, data), i % 3);
+  }
+  s.choice = PhMeshCopyChoice::Random;
+  std::vector<int> times(4);
+  int alike = 0, asSized = 0;
+  PhMeshCopySettings other = s;
+  other.seed = 1;
+  s.sizeRange = PhVector2f(0.0f, 4.0f);
+  const auto placed = s.place(4000, data);
+  for (uint32_t i = 0; i < 4000; ++i) {
+    const uint32_t shape = s.shapeOf(i, 4, data);
+    ASSERT_LT(shape, 4u);
+    ++times[shape];
+    alike += shape == other.shapeOf(i, 4, data);
+    // Nor does it follow from how large it is.
+    asSized += shape == static_cast<uint32_t>(placed[i].rows[0]);
+  }
+  for (const int each : times)
+    EXPECT_NEAR(each, 1000, 120);
+  EXPECT_NEAR(alike, 1000, 120);
+  EXPECT_NEAR(asSized, 1000, 120);
+  // Data goes before that, and round where there are fewer shapes.
+  data.shapes = {2, 5, -1};
+  EXPECT_EQ(data.count(), 3u);
+  const uint32_t expected[] = {2, 1, 3, 2, 1, 3};
+  for (uint32_t i = 0; i < 6; ++i)
+    EXPECT_EQ(s.shapeOf(i, 4, data), expected[i]) << i;
+}
+
 TEST(PhMeshCopySettings, WhatIsNoNumberIsNotShown) {
   const float none = std::numeric_limits<float>::quiet_NaN();
   PhMeshCopySettings s;
@@ -298,6 +335,7 @@ TEST(PhMeshCopiesComponent, IsSavedAsItIsSetAndNotWhatAGraphSaid) {
   wanted.sizeRange = PhVector2f(0.25f, 0.75f);
   wanted.randomRotation = PhVector3f(10.0f, 20.0f, 30.0f);
   wanted.seed = 9;
+  wanted.choice = PhMeshCopyChoice::Random;
   wanted.tint = PhColor(0.5f, 0.25f, 1.0f, 0.75f);
   auto *type = copies.typeInfo();
   const auto set = [&](const char *name, auto member) {
@@ -316,6 +354,7 @@ TEST(PhMeshCopiesComponent, IsSavedAsItIsSetAndNotWhatAGraphSaid) {
   set("sizeRange", &S::sizeRange);
   set("randomRotation", &S::randomRotation);
   set("seed", &S::seed);
+  set("choice", &S::choice);
   set("tint", &S::tint);
   // One left out above, or not saved, is not as it was set below.
   EXPECT_EQ(copies.settings(), wanted);
@@ -434,6 +473,7 @@ TEST_F(PhPlaceCopiesNodeTest, GivesEachCopyItsOwnNumber) {
   give("turn", channels({90, 0}));
   give("colors", tensor({1, 3}, {1.0f, 0.5f, 0.25f}));
   give("shown", channels({1, 0}));
+  give("shapes", channels({2, 0.4, 1.9}));
   step();
   EXPECT_EQ(error(), "");
   EXPECT_EQ(node->findOutput("count")->value().toInt32(), 4);
@@ -451,6 +491,7 @@ TEST_F(PhPlaceCopiesNodeTest, GivesEachCopyItsOwnNumber) {
   EXPECT_NEAR(data->colors[0].b, 0.25f, 1e-6f);
   EXPECT_NEAR(data->colors[0].a, 1.0f, 1e-6f);
   EXPECT_EQ(data->shown, (std::vector<uint8_t>{1, 0}));
+  EXPECT_EQ(data->shapes, (std::vector<int32_t>{2, 0, 1}));
   // The same is not given again as something else.
   step();
   EXPECT_EQ(copies->data(), data);

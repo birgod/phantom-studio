@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cmath>
 #include <format>
 #include <numbers>
 #include <optional>
@@ -25,9 +26,9 @@ namespace {
 
 using Kind = PhNumericValue::Kind;
 
-constexpr std::array kInputs = {"positions", "x",         "y",
-                                "z",         "rotations", "turn",
-                                "scales",    "colors",    "shown"};
+constexpr std::array kInputs = {"positions", "x",     "y",      "z",
+                                "rotations", "turn",  "scales", "colors",
+                                "shown",     "shapes"};
 
 struct Reader {
   std::string error;
@@ -165,6 +166,11 @@ PhMeshCopyData dataOf(const PhGraphNode &node, std::string &error) {
 
   for (const double shown : reader.each(node, "shown"))
     data.shown.push_back(shown != 0.0 ? 1 : 0);
+  for (const double shape : reader.each(node, "shapes"))
+    data.shapes.push_back(
+        std::isfinite(shape)
+            ? static_cast<int32_t>(std::clamp(std::floor(shape), -1e9, 1e9))
+            : 0);
   error = std::move(reader.error);
   return data;
 }
@@ -284,6 +290,7 @@ PH_REGISTRATION {
           PhMeta::Description,
           "Moves, turns, sizes, colours and hides the copies of a Mesh Copies "
           "component, each by its own number: a channel, or a row of a tensor. "
+          "shapes says which of the component's Shapes it is, from 0. "
           "x, y and z add to positions, turn to rotations (degrees about the "
           "copy's own Y). Fewer numbers than copies go round again.")
       .property("targetId", &PhPlaceCopiesNode::targetId,

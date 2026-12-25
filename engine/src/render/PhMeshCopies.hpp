@@ -63,18 +63,25 @@ public:
   PhMeshCopies(const PhMeshCopies &) = delete;
   PhMeshCopies &operator=(const PhMeshCopies &) = delete;
 
-  void setCopies(std::vector<PhMeshCopy> copies);
+  // `numbers`: which each is of all there are, in rising order, where these are
+  // not all of them; its place on a source and what effectors draw for it go by
+  // that. Empty: the first is 0.
+  void setCopies(std::vector<PhMeshCopy> copies,
+                 std::vector<uint32_t> numbers = {});
   const std::vector<PhMeshCopy> &copies() const;
+  const std::vector<uint32_t> &numbers() const;
 
   // Works out the first `count` of them, turned and sized by `node`, and
   // without a source placed by it too; outside any render pass, and nothing
   // when they are where they were. The first MaxEffectors work on them, one
-  // after the other. False when the GPU would not.
+  // after the other. `own` takes the mesh into the copy it is a part of; the
+  // effectors see the copy. False when the GPU would not.
   bool place(const PhMatrix4f &node, uint32_t count) {
     return place(node, count, Source());
   }
   bool place(const PhMatrix4f &node, uint32_t count, const Source &source,
-             std::span<const Effector> effectors = {});
+             std::span<const Effector> effectors = {},
+             const PhMatrix4f &own = PhMatrix4f::Identity());
 
   // Puts them in order from the back for a view, for those one sees through;
   // the draws keep to it until they are placed or sorted anew.

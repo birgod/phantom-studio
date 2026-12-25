@@ -8,6 +8,7 @@
 #include <resource/3d/PhMesh3dResource.hpp>
 #include <scene/3d/PhNode3d.hpp>
 #include <scene/3d/PhScene3d.hpp>
+#include <scene/3d/components/PhMeshComponent3d.hpp>
 #include <scene/3d/components/PhMeshCopiesComponent3d.hpp>
 #include <scene/3d/components/physics/PhColliderComponent3d.hpp>
 #include <scene/3d/components/physics/PhCopyBodiesComponent3d.hpp>
@@ -208,6 +209,61 @@ TEST(PhCopyBodies, AHullIsAsLargeAsItsCopy) {
   expectNear(told.shapes[0].mesh->localBounds().max, {1.0f, 1.0f, 0.5f});
   // The same one the step after, or the solver would build it anew.
   EXPECT_EQ(stage.step().shapes[0].mesh, told.shapes[0].mesh);
+}
+
+// Each is as large as the one of the shapes that it is, all its meshes
+// together.
+TEST(PhCopyBodies, EachOfSeveralShapesHasItsOwn) {
+  Stage stage;
+  const auto show = [&](PhNode3d *on, const PhVector3f &size) {
+    auto mesh = std::make_shared<PhMeshComponent3d>();
+    mesh->setMesh(PhRef<PhMesh3dResource>(std::make_shared<PhMesh3dResource>(
+        PhPrimitiveMesh3d::makeBoxGeometry(size.x(), size.y(), size.z()))));
+    on->addComponent(mesh);
+  };
+  const auto add = [&](PhNode3d *under) {
+    return under->addChild(std::make_unique<PhNode3d>("One"));
+  };
+  PhNode3d *all = stage.scene->createNode("Shapes");
+  all->setActive(false);
+  PhNode3d *large = add(all);
+  show(large, {1.0f, 1.0f, 1.0f});
+  large->transform().setScale({2.0f, 1.0f, 1.0f});
+  PhNode3d *model = add(all);
+  show(add(model), {1.0f, 1.0f, 1.0f});
+  PhNode3d *top = add(model);
+  show(top, {1.0f, 1.0f, 1.0f});
+  top->transform().setPosition({0.0f, 2.0f, 0.0f});
+  stage.copies->setShapes(PhRef<PhNode3d>(all));
+  stage.scene->start();
+  auto told = stage.step();
+  ASSERT_EQ(told.bodies.size(), 3u);
+  ASSERT_EQ(told.colliders.size(), 3u);
+  ASSERT_EQ(told.shapes.size(), 2u);
+  EXPECT_EQ(told.colliders[0].shapeId, told.shapes[0].shapeId);
+  EXPECT_EQ(told.colliders[1].shapeId, told.shapes[1].shapeId);
+  EXPECT_EQ(told.colliders[2].shapeId, told.shapes[0].shapeId);
+  expectNear(told.shapes[0].halfExtents, {1.0f, 0.5f, 0.5f});
+  expectNear(told.shapes[1].halfExtents, {0.5f, 1.5f, 0.5f});
+  expectNear(told.colliders[1].localTransform.position(), {0.0f, 1.0f, 0.0f});
+
+  stage.bodies->setShape(PhCopyBodyShape::Hull);
+  told = stage.step();
+  ASSERT_EQ(told.shapes.size(), 2u);
+  ASSERT_TRUE(told.shapes[1].mesh);
+  const PhAABB box = told.shapes[1].mesh->localBounds();
+  expectNear(box.min, {-0.5f, -0.5f, -0.5f});
+  expectNear(box.max, {0.5f, 2.5f, 0.5f});
+  // Still the same mesh: it is not to be worked out anew.
+  EXPECT_EQ(stage.step().shapes[1].mesh, told.shapes[1].mesh);
+
+  // Told to be another it collides as that.
+  PhMeshCopyData data;
+  data.shapes = {1};
+  stage.give(data);
+  told = stage.step();
+  ASSERT_EQ(told.colliders.size(), 3u);
+  EXPECT_EQ(told.shapes.size(), 1u);
 }
 
 TEST(PhCopyBodies, TheAnswerMovesTheCopiesAndNotTheNode) {

@@ -23,6 +23,12 @@ enum class PhMeshCopyLayout {
   Spline,  // along one another node has (PhSplineComponent3d)
 };
 
+// Which of several meshes each copy is, while no data says.
+enum class PhMeshCopyChoice {
+  InTurn, // the first, the second... and from the first again
+  Random, // each draws its own, as often one as another
+};
+
 // A copy as it stands in its place, laid out as the GPU reads it: three rows of
 // the matrix that takes the mesh there, and the colour that multiplies its own,
 // as linear light. All of it zero is one that is not shown.
@@ -41,6 +47,8 @@ struct PH_API PhMeshCopyData {
   std::vector<PhVector3f> scales; // below 0 is 0
   std::vector<PhColor> colors;    // as seen on screen
   std::vector<uint8_t> shown;     // 0: not
+  // Which of the meshes it is, the first being 0; past the last they go round.
+  std::vector<int32_t> shapes;
 
   // How many copies it is for: as many as the longest list.
   size_t count() const;
@@ -73,6 +81,7 @@ struct PH_API PhMeshCopySettings {
   PhVector2f sizeRange{1.0f, 1.0f};
   PhVector3f randomRotation{0.0f, 0.0f, 0.0f};
   int seed = 0;
+  PhMeshCopyChoice choice = PhMeshCopyChoice::InTurn;
 
   PhColor tint{1.0f, 1.0f, 1.0f, 1.0f};
 
@@ -88,6 +97,10 @@ struct PH_API PhMeshCopySettings {
   // Every how manyth point of a cloud has one, so that they are within
   // maxCopies and spread over all of it.
   uint32_t pointStride(size_t points) const;
+
+  // Which of so many meshes the `i`th is.
+  uint32_t shapeOf(uint32_t i, uint32_t shapes,
+                   const PhMeshCopyData &data) const;
 
   // The first `count` of them: in the node's space, or on a source each in
   // its own place there. On a spline in the space `path` is in, each turned
