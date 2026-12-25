@@ -334,8 +334,9 @@ bool PhFbxCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
 
       Ph3dDecodePrimitive primitiveData;
       primitiveData.mesh.name = meshName;
-      if (part.index < fbxMesh->materials.count) {
-        const ufbx_material *material = fbxMesh->materials.data[part.index];
+      // The node's: another that draws the same mesh may have others.
+      if (part.index < node->materials.count) {
+        const ufbx_material *material = node->materials.data[part.index];
         if (auto it = materialIndices.find(material);
             it != materialIndices.end())
           primitiveData.material = it->second;
