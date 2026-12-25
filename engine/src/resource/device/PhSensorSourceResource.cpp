@@ -380,8 +380,9 @@ void PhSensorSourceResource::runDriver(std::stop_token stop) {
       name().empty() ? (typeInfo() ? typeInfo()->name() : "") : name();
 
   const auto close = [&] {
-    driver.reset();
+    // Said first: a device that is let go of is heard from no more.
     setStreaming(false);
+    driver.reset();
   };
   const auto fail = [&](const std::string &why) {
     if (why != failure)

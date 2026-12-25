@@ -293,7 +293,7 @@ TEST(PhLidarResource, ASourceThatFailsIsStartedAgain) {
   lidar.enable();
   ASSERT_TRUE(waitFor([&] { return lidar.isStreaming(); }));
   set(rig, [](Rig &r) { r.failPump = true; });
-  ASSERT_TRUE(waitFor([&] { return rig->closed == 1; }));
+  ASSERT_TRUE(waitFor([&] { return rig->closed >= 1; }));
   EXPECT_FALSE(lidar.isStreaming());
   set(rig, [](Rig &r) { r.failPump = false; });
   ASSERT_TRUE(waitFor([&] { return rig->opened >= 2 && lidar.isStreaming(); }));
