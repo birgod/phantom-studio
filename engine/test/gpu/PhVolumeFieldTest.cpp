@@ -578,7 +578,7 @@ TEST_F(PhVolumeField, GoesRoundCollidersAndWithForces) {
   field->stop();
   auto wind = std::make_shared<PhParticleForceComponent3d>();
   wind->change(&PhParticleForce::kind, PhParticleForceKind::Wind, "kind");
-  wind->change(&PhParticleForce::area, PhParticleForceArea::Everywhere, "area");
+  wind->change(&PhParticleForce::area, PhFalloffArea::Everywhere, "area");
   wind->change(&PhParticleForce::strength, 1.0f, "strength");
   auto *blower = add("Wind");
   blower->addComponent(wind);

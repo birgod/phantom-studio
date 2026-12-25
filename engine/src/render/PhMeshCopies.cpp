@@ -64,9 +64,10 @@ struct EffectorEntry {
   float size;
   float gone;
   float more[2];
+  PhFalloff::Curve curve;
   bool operator==(const EffectorEntry &) const = default;
 };
-static_assert(sizeof(EffectorEntry) == 160);
+static_assert(sizeof(EffectorEntry) == 416);
 
 // 0 of what is no number, too.
 float light(float signal) { return std::pow(std::max(0.0f, signal), 2.2f); }
@@ -85,9 +86,10 @@ EffectorEntry entryOf(const PhMeshCopies::Effector &placed) {
     entry.scale[i] = e.scale[i];
   }
   entry.kind = static_cast<float>(e.kind);
-  entry.area = static_cast<float>(e.area);
+  entry.area = e.areaCode();
   entry.falloff = std::clamp(e.falloff, 0.0f, 1.0f);
-  entry.outside = e.outside ? 1.0f : 0.0f;
+  entry.outside = e.howCode();
+  entry.curve = e.curve();
   entry.strength = e.strength;
   entry.colorAmount = e.colorAmount;
   entry.seed = static_cast<uint32_t>(e.seed);

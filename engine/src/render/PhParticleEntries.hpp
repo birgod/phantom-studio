@@ -42,8 +42,9 @@ struct PhForceEntry {
   float swirlSpeed;
   float field;
   float unused;
+  PhFalloff::Curve curve;
 };
-static_assert(sizeof(PhForceEntry) == 256);
+static_assert(sizeof(PhForceEntry) == 512);
 
 // Holds the fields of all of them, for phEntryOf().
 void phHoldFields(PhFieldBuffer &fields,

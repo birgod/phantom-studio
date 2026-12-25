@@ -3,6 +3,7 @@
 #include "core/PhColor.hpp"
 #include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
+#include "render/PhFalloff.hpp"
 
 // What an effector does to the copies of a mesh it reaches
 // (PhMeshCopySettings). The first four, Sound and Picture move, turn, size and
@@ -27,19 +28,13 @@ enum class PhCopyEffectorAlong {
   Distance,  // the lowest at the effector's middle, the highest `size` away
   Direction, // the same, along its front (+Z)
 };
-// Where it works.
-enum class PhCopyEffectorArea { Everywhere, Sphere, Box };
 
 // Lengths are metres in the effector's own frame; how it turns and sizes a copy
 // goes by that copy's own axes.
-struct PH_API PhCopyEffector {
+struct PH_API PhCopyEffector : PhFalloff {
   PhCopyEffectorKind kind = PhCopyEffectorKind::Move;
-  PhCopyEffectorArea area = PhCopyEffectorArea::Sphere;
   // How much of it is done. Below 0 it is done the other way round.
   float strength = 1.0f;
-  // As PhParticleForce's.
-  float falloff = 0.5f;
-  bool outside = false;
 
   PhVector3f offset{0.0f, 1.0f, 0.0f};
   PhVector3f rotation{0.0f, 0.0f, 0.0f}; // degrees

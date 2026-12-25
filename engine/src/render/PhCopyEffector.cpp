@@ -80,9 +80,4 @@ PH_REGISTRATION {
       .value("Number", PhCopyEffectorAlong::Number)
       .value("Distance", PhCopyEffectorAlong::Distance)
       .value("Direction", PhCopyEffectorAlong::Direction);
-  PhEnum<PhCopyEffectorArea>("CopyEffectorArea")
-      .module("Render")
-      .value("Everywhere", PhCopyEffectorArea::Everywhere)
-      .value("Sphere", PhCopyEffectorArea::Sphere)
-      .value("Box", PhCopyEffectorArea::Box);
 }

@@ -1,16 +1,17 @@
 // What the effectors about them do to the copies of a mesh
 // (PhMeshCopies::Effector). The one that includes this has particle_hash,
 // gradient_noise and points.hlsli before it, and declares the pictures, what
-// springs remember, which of the effectors work now, and `effectors`, 160 bytes
+// springs remember, which of the effectors work now, and `effectors`, 416 bytes
 // each: from the world to the effector's own frame, where a metre is a metre,
-// three rows; half its size and its kind; its area, falloff, whether it works
-// outside, and its strength; how far it moves them and how much of its colour
+// three rows; half its size and its kind; its area, falloff, how it
+// grows (areaShare), and its strength; how far it moves them and how much of its colour
 // they take; how it turns them, in radians, and its seed; how it sizes them and
 // whether its waves are rings; its colour, as light; and how large the noise or
 // a wave is and how far it has gone on. Of a sound the size is followed by how
 // its bands lie, which number its first is of those after the effectors, and how
 // many there are; of a picture there are how wide and high it is, which one, and
 // 1 where it holds linear light plus 2 where its colour is scaled by its alpha.
+// From byte 160 on there is its falloff's curve.
 
 #include "area_share.hlsli"
 
@@ -321,7 +322,7 @@ bool affect(inout Placed copy, uint number, uint which, uint place)
 {
     const uint count = how.w;
     for (uint i = part.x; i < part.y; ++i) {
-        const uint at = i * 160;
+        const uint at = i * 416;
         const float3x4 toFrame = float3x4(asfloat(effectors.Load4(at)),
                                           asfloat(effectors.Load4(at + 16)),
                                           asfloat(effectors.Load4(at + 32)));
@@ -331,7 +332,8 @@ bool affect(inout Placed copy, uint number, uint which, uint place)
         const uint area = (uint)how.x;
         const float3 p = mul(toFrame, float4(copy.position, 1.0));
         const float amount =
-            areaShare(areaOut(p, sizeKind.xyz, area), area, how.y, how.z > 0.5) * how.w;
+            areaShare(areaOut(p, sizeKind.xyz, area), area, how.y, (uint)how.z, effectors, at + 160) *
+            how.w;
         if (amount == 0.0)
             continue;
 
@@ -419,7 +421,7 @@ bool affect(inout Placed copy, uint number, uint which, uint place)
             drive.tint = wave * 0.5 + 0.5;
         } else if (kind == 6) { // Sound: as loud as its band
             const uint along = (uint)pace.y, many = (uint)pace.w;
-            const uint first = count * 160 + (uint)pace.z * 4;
+            const uint first = count * 416 + (uint)pace.z * 4;
             const float level =
                 along == 0 ? many == 0 ? 0.0 : asfloat(effectors.Load(first + number % many * 4))
                            : levelAt(first, many, (along == 1 ? length(p) : p.z) / pace.x);

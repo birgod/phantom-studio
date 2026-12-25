@@ -4,11 +4,13 @@
 #include "reflection/PhReflection.hpp"
 #include "render/PhParticleForce.hpp"
 #include "scene/PhComponent.hpp"
+#include "scene/PhFalloffProperties.hpp"
 #include "scene/PhSceneMeta.hpp"
 #include "scene/PhSceneNode.hpp"
 
 #include <algorithm>
 #include <cstdint>
+#include <type_traits>
 #include <vector>
 
 class PhScene;
@@ -31,12 +33,24 @@ public:
   ~PhParticleForceHost() override { PhParticleForceRoll::leave(this); }
 
   const PhParticleForce &force() const { return _force; }
-  template <typename V>
-  void change(V PhParticleForce::*member, V value, const char *property) {
+  // Of what is a falloff's, too.
+  template <typename V, typename Of>
+  void change(V Of::*member, std::type_identity_t<V> value,
+              const char *property) {
     if (_force.*member == value)
       return;
     _force.*member = value;
     this->notifyPropertyChanged(property);
+  }
+  const PhFalloff &falloff() const { return _force; }
+  void setFalloffCurve(const PhAnimationChannel &curve) {
+    if (_force.hasCurve(curve))
+      return;
+    _force.falloffCurve = curve;
+    this->notifyPropertyChanged("falloffCurve");
+  }
+  bool isLinear() const {
+    return _force.hasArea() && _force.area == PhFalloffArea::Linear;
   }
 
   // Bits: it moves the particles of the emitters that share one of them
@@ -92,11 +106,11 @@ template <typename T> void phRegisterParticleForce(PhType<T> &type) {
             "Volume Field, in 3D.")
       .property(
           "area", [](const T &f) { return f.force().area; },
-          [](T &f, PhParticleForceArea area) {
-            f.change(&F::area, area, "area");
-          })
+          [](T &f, PhFalloffArea area) { f.change(&F::area, area, "area"); })
       .meta(PhMeta::EditorVisibleWhen, "hasArea")
-      .meta(PhMeta::Description, "Where it works.")
+      .meta(PhMeta::Description,
+            "Where it works. Linear: more and more along an axis, and all of "
+            "it from there on.")
       .readOnlyProperty("hasArea",
                         [](const T &f) { return f.force().hasArea(); })
       .meta(PhMeta::Transient)
@@ -177,8 +191,9 @@ template <typename T> void phRegisterParticleForce(PhType<T> &type) {
       .meta(PhMeta::Max, 1)
       .meta(PhMeta::Description,
             "How softly it begins at the edge of its area: 0 all at once, 1 "
-            "growing all the way to the middle, or to the surface.")
-      .property(
+            "growing all the way to the middle, or to the surface.");
+  phRegisterFalloff(type, "isPushing");
+  type.property(
           "outside", [](const T &f) { return f.force().outside; },
           [](T &f, bool outside) { f.change(&F::outside, outside, "outside"); })
       .meta(PhMeta::Description,

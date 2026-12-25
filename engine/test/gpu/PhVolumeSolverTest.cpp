@@ -608,7 +608,7 @@ TEST_F(PhVolumeSolverTest, IsMovedByForces) {
   };
   Force wind;
   wind.force.kind = PhParticleForceKind::Wind;
-  wind.force.area = PhParticleForceArea::Everywhere;
+  wind.force.area = PhFalloffArea::Everywhere;
   wind.force.strength = 1.0f;
   wind.force.grip = 1000.0f;
   // Its own up is the box's +X.
@@ -633,7 +633,7 @@ TEST_F(PhVolumeSolverTest, IsMovedByForces) {
 
   Force kill;
   kill.force.kind = PhParticleForceKind::Kill;
-  kill.force.area = PhParticleForceArea::Box;
+  kill.force.area = PhFalloffArea::Box;
   kill.halfSize = {1.0f, 1.0f, 1.0f};
   kill.matrix = at(1.0f, 0.0f, 0.0f);
   const auto [away, half] = moved({kill});

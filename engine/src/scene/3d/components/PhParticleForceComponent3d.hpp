@@ -20,6 +20,9 @@ public:
   void setRadius(float radius);
   PhVector3f boxSize() const { return _boxSize; }
   void setBoxSize(const PhVector3f &size);
+  // Of a Linear area, from nothing to all of it.
+  float length() const { return _length; }
+  void setLength(float length);
 
   // Of a Surface: how far from it it works, 0 for any distance.
   float reach() const { return force().reach; }
@@ -47,4 +50,5 @@ private:
   mutable PhDistanceFieldBaker _baker;
   float _radius = 2.0f;
   PhVector3f _boxSize{4.0f, 4.0f, 4.0f};
+  float _length = 4.0f;
 };

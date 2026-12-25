@@ -217,7 +217,7 @@ TEST_F(PhParticleAirTest, EachFindsItsOwn) {
   second.setSettings(settings);
   Force wind;
   wind.force.kind = PhParticleForceKind::Wind;
-  wind.force.area = PhParticleForceArea::Everywhere;
+  wind.force.area = PhFalloffArea::Everywhere;
   wind.force.strength = 1.5f;
   wind.force.grip = 1000.0f;
   second.setForces({wind});

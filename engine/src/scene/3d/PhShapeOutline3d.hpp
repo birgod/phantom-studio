@@ -3,6 +3,7 @@
 #include "core/PhColor.hpp"
 #include "math/PhMatrix.hpp"
 #include "math/PhVector.hpp"
+#include "render/PhFalloff.hpp"
 #include "render/PhPrimitiveBatch.hpp"
 
 #include <array>
@@ -52,5 +53,30 @@ struct PhShapeOutline3d {
         to[axis] = -from[axis];
         line(from, to);
       }
+  }
+  // Where something works, `half` the way through it: one that grows along an
+  // axis is a wedge, its point where there is nothing of it yet.
+  void area(const PhFalloff &falloff, const PhVector3f &half) const {
+    const PhVector3f x = PhVector3f::UnitX() * half.x(),
+                     y = PhVector3f::UnitY() * half.y(),
+                     z = PhVector3f::UnitZ() * half.z();
+    if (falloff.area == PhFalloffArea::Sphere) {
+      ellipse(PhVector3f::Zero(), x, y);
+      ellipse(PhVector3f::Zero(), y, z);
+      ellipse(PhVector3f::Zero(), z, x);
+    } else if (falloff.area == PhFalloffArea::Box) {
+      box(half * 2.0f);
+    } else if (falloff.area == PhFalloffArea::Linear) {
+      const int axis = static_cast<int>(falloff.direction);
+      PhVector3f end = PhVector3f::Zero(), right = end, up = end;
+      end[axis] = falloff.outside ? -half[axis] : half[axis];
+      right[(axis + 1) % 3] = up[(axis + 2) % 3] = half[axis] * 0.25f;
+      const PhVector3f corners[] = {end + right + up, end - right + up,
+                                    end - right - up, end + right - up};
+      for (int i = 0; i < 4; ++i) {
+        line(corners[i], corners[(i + 1) % 4]);
+        line(-end, corners[i]);
+      }
+    }
   }
 };

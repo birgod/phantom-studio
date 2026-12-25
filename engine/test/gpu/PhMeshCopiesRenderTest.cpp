@@ -192,7 +192,7 @@ struct Stage {
   // One that works everywhere, all of it at once.
   std::shared_ptr<PhCopyEffectorComponent3d>
   affect(PhCopyEffectorKind kind,
-         PhCopyEffectorArea area = PhCopyEffectorArea::Everywhere) {
+         PhFalloffArea area = PhFalloffArea::Everywhere) {
     auto effector = std::make_shared<PhCopyEffectorComponent3d>();
     effector->change(&PhCopyEffector::kind, kind, "kind");
     effector->change(&PhCopyEffector::area, area, "area");
@@ -1196,7 +1196,7 @@ namespace {
 
 using E = PhCopyEffector;
 using Kind = PhCopyEffectorKind;
-using Area = PhCopyEffectorArea;
+using Area = PhFalloffArea;
 
 // A row of boxes a metre apart along X, `count` of them about the middle.
 void row(Stage &stage, int count) {
@@ -1205,8 +1205,8 @@ void row(Stage &stage, int count) {
   stage.set(&S::spacing, PhVector3f(1.0f, 1.0f, 1.0f));
 }
 
-template <typename T>
-void put(PhCopyEffectorComponent3d &effector, T E::*member, T value) {
+template <typename T, typename Of>
+void put(PhCopyEffectorComponent3d &effector, T Of::*member, T value) {
   effector.change(member, value, "strength");
 }
 
@@ -2286,4 +2286,53 @@ TEST_F(PhMeshCopiesRender, WhatIsDoneAlikeStaysSoWhenItIsEvenedOut) {
           ASSERT_NEAR(all[0][i].rows[n], all[1][i].rows[n], 2e-3f)
               << int(layout) << several << " " << i;
     }
+}
+
+TEST_F(PhMeshCopiesRender, AnEffectorGrowsAlongAnAxisAndByItsCurve) {
+  Stage stage;
+  row(stage, 13);
+  const auto rest = stage.placed();
+  auto effector = stage.affect(Kind::Move, Area::Linear);
+  put(*effector, &E::falloff, 1.0f);
+  effector->setLength(4.0f);
+  effector->node()->transform().setPosition({1.0f, 0.0f, 0.0f});
+  // `share` of how much of the way each has behind it, 0 to 1, along the row.
+  const auto expect = [&](const char *what, float half, auto share) {
+    const auto copies = stage.placed();
+    ASSERT_EQ(copies.size(), rest.size());
+    for (size_t i = 0; i < copies.size(); ++i) {
+      const float x = placeOf(rest[i]).x();
+      const float way = std::clamp((x - 1.0f) / half * 0.5f + 0.5f, 0.0f, 1.0f);
+      EXPECT_NEAR(placeOf(copies[i]).y(), share(way), 1e-3f) << what << x;
+    }
+  };
+  const auto softly = [](float t) { return t * t * (3.0f - 2.0f * t); };
+  expect("softly ", 2.0f, softly);
+  effector->node()->transform().setScale({2.0f, 1.0f, 1.0f});
+  expect("stretched ", 4.0f, softly);
+  effector->node()->transform().setScale({1.0f, 1.0f, 1.0f});
+  put(*effector, &E::outside, true);
+  expect("outside ", 2.0f, [&](float t) { return 1.0f - softly(t); });
+  put(*effector, &E::outside, false);
+
+  // By a curve, also one that is changed with all else held still.
+  PhAnimationChannel curve;
+  curve.insertKey({0.0, 0.0, PhKeyInterp::Linear});
+  curve.insertKey({1.0, 1.0, PhKeyInterp::Linear});
+  effector->setFalloffCurve(curve);
+  expect("evenly ", 2.0f, [](float t) { return t; });
+  curve.insertKey({1.0, 0.0, PhKeyInterp::Linear});
+  curve.insertKey({1.0 / 3.0, 5.0, PhKeyInterp::Linear}); // no more than all
+  effector->setFalloffCurve(curve);
+  const auto band = stage.placed();
+  EXPECT_NEAR(placeOf(band[6]).y(), 1.0f, 1e-3f);  // a quarter of the way
+  EXPECT_NEAR(placeOf(band[1]).y(), 0.0f, 1e-3f);  // before it
+  EXPECT_NEAR(placeOf(band[11]).y(), 0.0f, 1e-3f); // behind it
+  effector->setFalloffCurve({});
+
+  // Turned, its Z lies along the row.
+  put(*effector, &E::direction, PhFalloffAxis::Z);
+  effector->node()->transform().setRotation(PhQuaternionf::fromEulerYXZ(
+      PhVector3f(0.0f, std::numbers::pi_v<float> / 2.0f, 0.0f)));
+  expect("turned ", 2.0f, softly);
 }

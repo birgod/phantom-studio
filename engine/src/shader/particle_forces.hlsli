@@ -1,10 +1,11 @@
 // What the forces about them do to particles (PhParticleSystem::Force). The one
-// that includes this declares `forces`, 256 bytes each, and curl(): from the
+// that includes this declares `forces`, 512 bytes each, and curl(): from the
 // space the particles move in to the force's own frame, where a metre is a
 // metre, at the frame's start and at its end, the two ways back, three rows
 // each; then half its size and its kind, its axis and its area, its strength,
-// a wind's grip, its falloff, whether it works outside, a swirl's size and
-// speed, and where a surface's or the air's field begins. A surface's frame is that of its
+// a wind's grip, its falloff, how it grows (areaShare),
+// a swirl's size and speed, where a surface's or the air's field begins, and
+// from byte 256 on its falloff's curve. A surface's frame is that of its
 // mesh; the first of its size is how far from it it works, in metres, and the
 // second what a metre is where the particles move. It declares `fields`, too
 // (distance_field.hlsli).
@@ -39,7 +40,7 @@ Pull pullAt(float3 position, uint count, float part, float pace, float now)
     pull.blow = 0;
     pull.ends = false;
     for (uint i = 0; i < count; ++i) {
-        const uint at = i * 256;
+        const uint at = i * 512;
         const float3x4 before = forceRows(at);
         const float3x4 to = before + (forceRows(at + 48) - before) * part;
         const float3 p = mul(to, float4(position, 1.0));
@@ -59,13 +60,13 @@ Pull pullAt(float3 position, uint count, float part, float pace, float now)
             metres = length(toSurface) / sizeKind.y;
             far = metres / sizeKind.x;
         }
-        const bool outside = how.w > 0.5;
+        const uint grows = (uint)how.w;
         if (kind == 4) { // Kill
-            if (area == 0 || (far > 1.0) == outside)
+            if (area == 0 || (far > 1.0) == ((grows & 1) != 0))
                 pull.ends = true;
             continue;
         }
-        const float share = areaShare(far, area, how.z, outside);
+        const float share = areaShare(far, area, how.z, grows, forces, at + 256);
         if (share <= 0.0)
             continue;
 

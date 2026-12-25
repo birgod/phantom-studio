@@ -46,6 +46,14 @@ void PhParticleForceComponent3d::setBoxSize(const PhVector3f &size) {
   notifyPropertyChanged("boxSize");
 }
 
+void PhParticleForceComponent3d::setLength(float length) {
+  length = std::max(length, 0.0f);
+  if (_length == length)
+    return;
+  _length = length;
+  notifyPropertyChanged("length");
+}
+
 void PhParticleForceComponent3d::setReach(float reach) {
   change(&PhParticleForce::reach, std::max(reach, 0.0f), "reach");
 }
@@ -89,9 +97,11 @@ PhParticleSystem::Force PhParticleForceComponent3d::placed() const {
     return placed;
   }
   PhTransformf frame(node() ? node()->worldMatrix() : PhMatrix4f::Identity());
-  const PhVector3f half = force().area == PhParticleForceArea::Box
+  const float reach =
+      force().area == PhFalloffArea::Linear ? _length * 0.5f : _radius;
+  const PhVector3f half = force().area == PhFalloffArea::Box
                               ? PhVector3f(_boxSize * 0.5f)
-                              : PhVector3f(_radius, _radius, _radius);
+                              : PhVector3f(reach, reach, reach);
   placed.halfSize = half.cwiseProduct(PhVector3f(frame.scale().cwiseAbs()));
   frame.setScale({1.0f, 1.0f, 1.0f});
   placed.matrix = frame.toMatrix();
@@ -127,14 +137,7 @@ void PhParticleForceComponent3d::renderGizmo(
   const PhShapeOutline3d outline{context.batch, shown.matrix, color};
   const PhVector3f x = PhVector3f::UnitX(), y = PhVector3f::UnitY(),
                    z = PhVector3f::UnitZ();
-  const PhVector3f &half = shown.halfSize;
-  if (force().area == PhParticleForceArea::Sphere) {
-    outline.ellipse(PhVector3f::Zero(), x * half.x(), y * half.y());
-    outline.ellipse(PhVector3f::Zero(), y * half.y(), z * half.z());
-    outline.ellipse(PhVector3f::Zero(), z * half.z(), x * half.x());
-  } else if (force().area == PhParticleForceArea::Box) {
-    outline.box(half * 2.0f);
-  }
+  outline.area(force(), shown.halfSize);
 
   // An arrow along a wind, or round an axis: as large on the screen anywhere.
   const float size = 60.0f * pixel;
@@ -176,15 +179,14 @@ PH_REGISTRATION {
   phRegisterParticleForce(type);
   type.readOnlyProperty("hasRadius",
                         [](const C &c) {
-                          return c.force().area ==
-                                     PhParticleForceArea::Sphere &&
+                          return c.force().area == PhFalloffArea::Sphere &&
                                  c.force().hasArea();
                         })
       .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
       .readOnlyProperty("hasBox",
                         [](const C &c) {
-                          return c.force().area == PhParticleForceArea::Box &&
+                          return c.force().area == PhFalloffArea::Box &&
                                  c.force().hasArea();
                         })
       .meta(PhMeta::Transient)
@@ -205,6 +207,14 @@ PH_REGISTRATION {
       .meta(PhMeta::Step, 0.1)
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Description, "The box's, from side to side.")
+      .property("length", &C::length, &C::setLength)
+      .meta(PhMeta::EditorVisibleWhen, "isLinear")
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Step, 0.1)
+      .meta(PhMeta::Unit, "m")
+      .meta(PhMeta::Description,
+            "How far it is from where there is nothing of it to where there "
+            "is all of it, the node in the middle.")
       .property("target", &C::target, &C::setTarget)
       .meta(PhMeta::EditorVisibleWhen, "hasTarget")
       .meta(PhMeta::Description,

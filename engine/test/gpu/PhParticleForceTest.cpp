@@ -10,6 +10,7 @@
 #include <scene/composite/components/PhCanvasLayerComponent.hpp>
 #include <scene/composite/components/PhParticleForceLayerComponent.hpp>
 #include <scene/composite/components/PhParticleLayerComponent.hpp>
+#include <serialization/PhReflectionArchive.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -30,7 +31,7 @@ using Particle = PhParticleSystem::Particle;
 using Force = PhParticleSystem::Force;
 using F = PhParticleForce;
 using Kind = PhParticleForceKind;
-using Area = PhParticleForceArea;
+using Area = PhFalloffArea;
 
 constexpr double kFrame = 1.0 / 60.0;
 constexpr float kNaN = std::numeric_limits<float>::quiet_NaN();
@@ -119,13 +120,22 @@ std::vector<Particle> after(double seconds, const PhParticleSettings &settings,
 
 // How much of a force's strength there is at `world`, worked out apart from
 // the shader.
-float shareAt(const Force &f, const Eigen::Vector3f &world) {
+float outAt(const Force &f, const Eigen::Vector3f &world) {
   const Eigen::Vector3f p =
       (f.matrix.toEigen().inverse() * world.homogeneous()).head<3>();
-  const Eigen::Vector3f q = p.cwiseAbs().cwiseQuotient(f.halfSize.toEigen());
-  const float out = f.force.area == Area::Sphere ? q.norm() : q.maxCoeff();
+  const Eigen::Vector3f q = p.cwiseQuotient(f.halfSize.toEigen());
+  return f.force.area == Area::Sphere ? q.norm()
+         : f.force.area == Area::Linear
+             ? 0.5f - 0.5f * q[int(f.force.direction)]
+             : q.cwiseAbs().maxCoeff();
+}
+float shareAt(const Force &f, const Eigen::Vector3f &world) {
+  const float out = outAt(f, world);
   const float t = std::clamp((1.0f - out) / f.force.falloff, 0.0f, 1.0f);
-  const float share = t * t * (3.0f - 2.0f * t);
+  const float share =
+      f.force.falloffCurve.empty() ? t * t * (3.0f - 2.0f * t)
+      : out > 1.0f                 ? 0.0f
+                   : static_cast<float>(f.force.falloffCurve.evaluate(t));
   return f.force.outside ? 1.0f - share : share;
 }
 
@@ -225,17 +235,38 @@ TEST_F(PhParticleForceRender, WindsShareTheAirByTheirGrip) {
 TEST_F(PhParticleForceRender, ReachesAsFarAsItsAreaAndFadesToItsEdge) {
   const Eigen::Quaternionf turned(
       Eigen::AngleAxisf(0.7f, Eigen::Vector3f(1.0f, 2.0f, 3.0f).normalized()));
-  for (const Area area : {Area::Sphere, Area::Box})
+  // Up and halfway down again; the bend is on one of the samples.
+  PhAnimationChannel hill;
+  hill.insertKey({0.0, 0.2, PhKeyInterp::Linear});
+  hill.insertKey({1.0 / 3.0, 1.0, PhKeyInterp::Linear});
+  hill.insertKey({1.0, 0.4, PhKeyInterp::Linear});
+  struct Reach {
+    Area area;
+    PhFalloffAxis direction = PhFalloffAxis::X;
+    bool curved = false;
+  };
+  for (const auto &[area, direction, curved] :
+       {Reach{Area::Sphere}, Reach{Area::Box}, Reach{Area::Linear},
+        Reach{Area::Linear, PhFalloffAxis::Y},
+        Reach{Area::Linear, PhFalloffAxis::Z},
+        Reach{Area::Sphere, PhFalloffAxis::X, true},
+        Reach{Area::Linear, PhFalloffAxis::Z, true}})
     for (const float falloff : {0.001f, 0.4f, 1.0f})
       for (const bool outside : {false, true}) {
-        const std::string what = std::to_string(int(area)) + " " +
-                                 std::to_string(falloff) +
-                                 (outside ? " outside" : "");
+        if (curved && falloff < 0.01f)
+          continue;
+        const std::string what =
+            std::to_string(int(area)) + " " + std::to_string(int(direction)) +
+            " " + std::to_string(falloff) + (curved ? " curved" : "") +
+            (outside ? " outside" : "");
         Force f = force(Kind::Wind, 1.0f, area);
         // As good as at once: what a step leaves is what there is of it.
         f.force.grip = 1.0f;
         f.force.falloff = falloff;
         f.force.outside = outside;
+        f.force.direction = direction;
+        if (curved)
+          f.force.falloffCurve = hill;
         f.halfSize = PhVector3f(1.0f, 1.5f, 0.6f);
         f.matrix = placedAt({0.2f, -0.1f, 0.3f}, turned);
         PhParticleSystem::Emitter emitter;
@@ -254,6 +285,8 @@ TEST_F(PhParticleForceRender, ReachesAsFarAsItsAreaAndFadesToItsEdge) {
           const float expected = 1.0f - std::exp(-share * float(kFrame));
           // Right at a hard edge either may be.
           if (falloff < 0.01f && share > 0.0f && share < 1.0f)
+            continue;
+          if (curved && std::abs(outAt(f, at) - 1.0f) < 1e-4f)
             continue;
           ASSERT_NEAR(velocityOf(p).dot(along), expected, 2e-4f) << what;
           reached += share > 0.6f;
@@ -456,6 +489,37 @@ TEST_F(PhParticleForceRender, TheScenesForcesMoveTheEmittersOfTheirGroup) {
   EXPECT_NEAR(stage.after(1.0).y(), 0.0f, 1e-4f);
   stage.force->setBoxSize(PhVector3f(4.0f, 4.0f, 4.0f));
   EXPECT_NEAR(stage.after(1.0).y(), 1.0f, 0.02f);
+
+  // From half its length before the node on, stretched as well.
+  stage.force->change(&F::area, Area::Linear, "area");
+  stage.force->change(&F::direction, PhFalloffAxis::Z, "direction");
+  stage.force->setLength(2.0f);
+  EXPECT_NEAR(stage.after(1.0).y(), 0.0f, 1e-4f);
+  stage.force->setLength(4.0f);
+  EXPECT_NEAR(stage.after(1.0).y(), 1.0f, 0.02f);
+  stage.holder->transform().setPosition({0.0f, 0.0f, -300.0f});
+  EXPECT_NEAR(stage.after(1.0).y(), 1.0f, 0.02f);
+}
+
+TEST_F(PhParticleForceRender, ItsFalloffIsSavedAsItIsSet) {
+  PhAnimationChannel curve;
+  curve.insertKey({0.0, 0.25, PhKeyInterp::Linear});
+  curve.insertKey({0.75, 1.0});
+  PhParticleForceComponent3d force, read;
+  force.change(&F::area, Area::Linear, "area");
+  force.change(&F::direction, PhFalloffAxis::Z, "direction");
+  force.setLength(7.0f);
+  force.setFalloffCurve(curve);
+  EXPECT_TRUE(force.falloff().hasCurve(curve));
+  auto *type = force.typeInfo();
+  PhReflectionArchive::load(&read, type,
+                            PhReflectionArchive::save(&force, type));
+  EXPECT_EQ(read.force().area, Area::Linear);
+  EXPECT_EQ(read.force().direction, PhFalloffAxis::Z);
+  EXPECT_EQ(read.length(), 7.0f);
+  EXPECT_TRUE(read.falloff().hasCurve(curve));
+  read.setFalloffCurve({});
+  EXPECT_FALSE(read.falloff().hasCurve(curve));
 }
 
 TEST_F(PhParticleForceRender, OnlyThoseInTheSceneCount) {
@@ -580,6 +644,12 @@ TEST_F(PhParticleForceRender, OnACanvasTheLayersRectIsItsArea) {
   // Out of the top of it, 10 pixels up, and no further than that wind took it.
   EXPECT_NEAR(stage.after(0.5).y(), 0.5f, 0.02f);
   stage.holder->setPosition({0.0f, 11.0f});
+  EXPECT_NEAR(stage.after(0.5).y(), 0.0f, 1e-4f);
+  stage.holder->setPosition({19.0f, 9.0f});
+  EXPECT_NEAR(stage.after(0.5).y(), 0.5f, 0.02f);
+  // From its left edge on.
+  stage.force->change(&F::area, Area::Linear, "area");
+  stage.holder->setPosition({21.0f, 0.0f});
   EXPECT_NEAR(stage.after(0.5).y(), 0.0f, 1e-4f);
   stage.holder->setPosition({19.0f, 9.0f});
   EXPECT_NEAR(stage.after(0.5).y(), 0.5f, 0.02f);

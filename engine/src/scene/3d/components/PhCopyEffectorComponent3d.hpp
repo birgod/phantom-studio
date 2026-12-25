@@ -12,6 +12,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 class PhTextureResource;
@@ -44,13 +45,18 @@ public:
   ~PhCopyEffectorComponent3d() override;
 
   const PhCopyEffector &effector() const { return _effector; }
-  template <typename T>
-  void change(T PhCopyEffector::*member, const T &value, const char *property) {
+  // Of what is a falloff's, too.
+  template <typename T, typename Of>
+  void change(T Of::*member, const std::type_identity_t<T> &value,
+              const char *property) {
     if (_effector.*member == value)
       return;
     _effector.*member = value;
     notifyPropertyChanged(property);
   }
+  const PhFalloff &falloff() const { return _effector; }
+  void setFalloffCurve(const PhAnimationChannel &curve);
+  bool isLinear() const { return _effector.area == PhFalloffArea::Linear; }
 
   const PhCopyEffectorHearing &hearing() const { return _hearing; }
   template <typename T>
@@ -76,6 +82,9 @@ public:
   void setRadius(float radius);
   PhVector3f boxSize() const { return _boxSize; }
   void setBoxSize(const PhVector3f &size);
+  // Of a Linear area, from nothing to all of it.
+  float length() const { return _length; }
+  void setLength(float length);
   // Bits: it works on the copies that share one of them
   // (PhMeshCopiesComponent3d::effectorMask).
   uint32_t group() const { return _group; }
@@ -109,5 +118,6 @@ private:
   PhStatus _status;
   float _radius = 2.0f;
   PhVector3f _boxSize{4.0f, 4.0f, 4.0f};
+  float _length = 4.0f;
   uint32_t _group = 1;
 };

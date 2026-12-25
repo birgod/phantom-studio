@@ -75,15 +75,16 @@ std::optional<PhForceEntry> phEntryOf(const PhParticleSystem::Force &force,
     entry.axis[i] = force.axis[i];
   }
   entry.kind = static_cast<float>(f.kind);
-  entry.area = static_cast<float>(f.area);
+  entry.area = f.areaCode();
   entry.strength = f.strength;
   entry.grip = std::max(f.grip, 0.0f);
   entry.falloff = std::clamp(f.falloff, 0.0f, 1.0f);
-  entry.outside = f.outside ? 1.0f : 0.0f;
+  entry.outside = f.howCode();
+  entry.curve = f.curve();
   entry.swirlSize = std::max(f.turbulenceSize, 1e-3f);
   entry.swirlSpeed = f.turbulenceSpeed;
   if (isField) {
-    entry.area = static_cast<float>(PhParticleForceArea::Box);
+    entry.area = static_cast<float>(PhFalloffArea::Box);
     entry.strength = f.follow;
     entry.field = fields.at(force.flow);
   }
@@ -91,9 +92,8 @@ std::optional<PhForceEntry> phEntryOf(const PhParticleSystem::Force &force,
     // By how far it is from there, as if that were a ball's middle.
     entry.halfSize[0] = std::max(f.reach, 1e-4f);
     entry.halfSize[1] = std::max(force.metre, 1e-6f);
-    entry.area =
-        static_cast<float>(f.reach > 0.0f ? PhParticleForceArea::Sphere
-                                          : PhParticleForceArea::Everywhere);
+    entry.area = static_cast<float>(f.reach > 0.0f ? PhFalloffArea::Sphere
+                                                   : PhFalloffArea::Everywhere);
     entry.field = fields.at(force.field.get());
   }
   return entry;

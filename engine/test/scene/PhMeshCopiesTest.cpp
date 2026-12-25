@@ -524,10 +524,16 @@ TEST(PhCopyEffectorComponent, IsSavedAsItIsSet) {
     effector.change(member, value, name);
   };
   set("kind", &E::kind, PhCopyEffectorKind::Wave);
-  set("area", &E::area, PhCopyEffectorArea::Box);
+  set("area", &E::area, PhFalloffArea::Box);
   set("strength", &E::strength, -0.75f);
   set("falloff", &E::falloff, 0.25f);
   set("outside", &E::outside, true);
+  set("direction", &E::direction, PhFalloffAxis::Y);
+  PhAnimationChannel curve;
+  curve.insertKey({0.0, 0.5});
+  curve.insertKey({1.0, 0.75, PhKeyInterp::Linear});
+  effector.setFalloffCurve(curve);
+  effector.setLength(6.0f);
   set("offset", &E::offset, PhVector3f(1.0f, 2.0f, 3.0f));
   set("rotation", &E::rotation, PhVector3f(4.0f, 5.0f, 6.0f));
   set("scale", &E::scale, PhVector3f(0.5f, 2.0f, 3.0f));
@@ -573,6 +579,9 @@ TEST(PhCopyEffectorComponent, IsSavedAsItIsSet) {
   EXPECT_EQ(b.strength, a.strength);
   EXPECT_EQ(b.falloff, a.falloff);
   EXPECT_EQ(b.outside, a.outside);
+  EXPECT_EQ(b.direction, a.direction);
+  EXPECT_TRUE(b.hasCurve(curve));
+  EXPECT_EQ(read.length(), 6.0f);
   EXPECT_EQ(b.offset, a.offset);
   EXPECT_EQ(b.rotation, a.rotation);
   EXPECT_EQ(b.scale, a.scale);

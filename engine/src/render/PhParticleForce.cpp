@@ -12,10 +12,4 @@ PH_REGISTRATION {
       .value("Kill", PhParticleForceKind::Kill)
       .value("Surface", PhParticleForceKind::Surface)
       .value("Field", PhParticleForceKind::Field);
-
-  PhEnum<PhParticleForceArea>("ParticleForceArea")
-      .module("Render")
-      .value("Everywhere", PhParticleForceArea::Everywhere)
-      .value("Sphere", PhParticleForceArea::Sphere)
-      .value("Box", PhParticleForceArea::Box);
 }

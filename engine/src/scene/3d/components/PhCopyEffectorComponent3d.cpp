@@ -5,6 +5,7 @@
 #include "resource/texture/PhTextureResource.hpp"
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/PhShapeOutline3d.hpp"
+#include "scene/PhFalloffProperties.hpp"
 #include "scene/PhScene.hpp"
 #include "scene/PhSceneMeta.hpp"
 
@@ -207,6 +208,22 @@ void PhCopyEffectorComponent3d::setBoxSize(const PhVector3f &size) {
   notifyPropertyChanged("boxSize");
 }
 
+void PhCopyEffectorComponent3d::setLength(float length) {
+  length = std::max(length, 0.0f);
+  if (_length == length)
+    return;
+  _length = length;
+  notifyPropertyChanged("length");
+}
+
+void PhCopyEffectorComponent3d::setFalloffCurve(
+    const PhAnimationChannel &curve) {
+  if (_effector.hasCurve(curve))
+    return;
+  _effector.falloffCurve = curve;
+  notifyPropertyChanged("falloffCurve");
+}
+
 void PhCopyEffectorComponent3d::setGroup(uint32_t group) {
   if (_group == group)
     return;
@@ -224,9 +241,11 @@ PhCopyEffectorComponent3d::placed() const {
   PhMeshCopies::Effector placed;
   placed.effector = _effector;
   PhTransformf frame(world);
-  const PhVector3f half = _effector.area == PhCopyEffectorArea::Box
+  const float reach =
+      _effector.area == PhFalloffArea::Linear ? _length * 0.5f : _radius;
+  const PhVector3f half = _effector.area == PhFalloffArea::Box
                               ? PhVector3f(_boxSize * 0.5f)
-                              : PhVector3f(_radius, _radius, _radius);
+                              : PhVector3f(reach, reach, reach);
   placed.halfSize = half.cwiseProduct(PhVector3f(frame.scale().cwiseAbs()));
   if (!placed.halfSize.toEigen().allFinite())
     return std::nullopt;
@@ -281,14 +300,7 @@ void PhCopyEffectorComponent3d::renderGizmo(
   const PhShapeOutline3d outline{context.batch, shown->matrix, color};
   const PhVector3f x = PhVector3f::UnitX(), y = PhVector3f::UnitY(),
                    z = PhVector3f::UnitZ();
-  const PhVector3f &half = shown->halfSize;
-  if (_effector.area == PhCopyEffectorArea::Sphere) {
-    outline.ellipse(PhVector3f::Zero(), x * half.x(), y * half.y());
-    outline.ellipse(PhVector3f::Zero(), y * half.y(), z * half.z());
-    outline.ellipse(PhVector3f::Zero(), z * half.z(), x * half.x());
-  } else if (_effector.area == PhCopyEffectorArea::Box) {
-    outline.box(half * 2.0f);
-  }
+  outline.area(_effector, shown->halfSize);
   // How far it moves them, or which way a wave goes.
   if (_effector.drives())
     outline.line(PhVector3f::Zero(), _effector.offset * _effector.strength);
@@ -332,7 +344,7 @@ PH_REGISTRATION {
   using C = PhCopyEffectorComponent3d;
   using E = PhCopyEffector;
   using Kind = PhCopyEffectorKind;
-  using Area = PhCopyEffectorArea;
+  using Area = PhFalloffArea;
   using Along = PhCopyEffectorAlong;
   using Sound = PhCopyEffectorSound;
   using H = PhCopyEffectorHearing;
@@ -340,8 +352,8 @@ PH_REGISTRATION {
       .module("Scene3d")
       .value("Spectrum", Sound::Spectrum)
       .value("Wave", Sound::Wave);
-  PhType<C>("CopyEffectorComponent3d")
-      .module("Scene3d")
+  PhType<C> type("CopyEffectorComponent3d");
+  type.module("Scene3d")
       .constructor<>()
       .base<PhComponent3d>()
       .typeMeta(PhMeta::NodePreset, "Copy Effector")
@@ -374,7 +386,9 @@ PH_REGISTRATION {
       .meta(PhMeta::EditorVisibleWhen, "hasStatus")
       .meta(PhMeta::Description, "How the sound or the picture is doing.")
       .property("area", read<&E::area>(), write<&E::area>("area"))
-      .meta(PhMeta::Description, "Where it works.")
+      .meta(PhMeta::Description,
+            "Where it works. Linear: more and more along an axis, and all of "
+            "it from there on.")
       .property("radius", &C::radius, &C::setRadius)
       .meta(PhMeta::EditorVisibleWhen, "area")
       .meta(PhMeta::EditorVisibleEquals, Area::Sphere)
@@ -396,7 +410,16 @@ PH_REGISTRATION {
       .meta(PhMeta::Max, 1)
       .meta(PhMeta::Description,
             "How softly it begins at the edge of its area: 0 all at once, 1 "
-            "growing all the way to the middle.")
+            "growing all the way to the middle.");
+  phRegisterFalloff(type);
+  type.property("length", &C::length, &C::setLength)
+      .meta(PhMeta::EditorVisibleWhen, "isLinear")
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Step, 0.1)
+      .meta(PhMeta::Unit, "m")
+      .meta(PhMeta::Description,
+            "How far it is from where there is nothing of it to where there "
+            "is all of it, the node in the middle.")
       .property("outside", read<&E::outside>(), write<&E::outside>("outside"))
       .meta(PhMeta::Description, "Works all round its area in place of in it.")
       .property("strength", read<&E::strength>(),
