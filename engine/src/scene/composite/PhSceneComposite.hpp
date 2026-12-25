@@ -142,10 +142,10 @@ public:
   void addPriorityEventHandler(PhLayerComponent *handler);
   void removePriorityEventHandler(PhLayerComponent *handler);
 
-  // Picking: nodes whose bounds contain the canvas-space point, topmost
-  // (draw stacking order) first. Nodes carrying any excludeFlags bit are
-  // skipped; hidden/inactive and locked nodes never hit -- a lock is a person
-  // putting a finished thing out of the way, so the pick carries on to
+  // Picking: nodes seen at the canvas-space point (PhLayer::isShownAt),
+  // topmost (draw stacking order) first. Nodes carrying any excludeFlags bit
+  // are skipped; hidden/inactive and locked nodes never hit -- a lock is a
+  // person putting a finished thing out of the way, so the pick carries on to
   // whatever is behind it.
   PhLayer *pickLayer(const PhVector2f &canvasPos,
                      uint32_t excludeFlags = 0) const;

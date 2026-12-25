@@ -224,6 +224,25 @@ TEST(PhShapeModifiersTest, CopiesAreAStepFurtherEach) {
   EXPECT_FLOAT_EQ(copies[2].opacity, 1.0f);
 }
 
+TEST(PhShapeModifiersTest, ACopyIsFoundWhereItIs) {
+  PhSceneComposite scene;
+  Shape one({200.0f, 100.0f}, scene.rootLayer());
+  auto repeater = add<PhShapeRepeaterLayerComponent>(*one.layer);
+  repeater->setMove({300.0f, 0.0f});
+  one.shape->onUpdateContent();
+  EXPECT_EQ(scene.pickLayer({0.0f, 0.0f}), one.layer);
+  EXPECT_EQ(scene.pickLayer({650.0f, 40.0f}), one.layer);
+  EXPECT_EQ(scene.pickLayer({150.0f, 0.0f}), nullptr); // between them
+  EXPECT_EQ(scene.pickLayersInRect({590.0f, 10.0f}, {610.0f, 20.0f}).size(),
+            1u);
+  EXPECT_TRUE(scene.pickLayersInRect({140.0f, 10.0f}, {160.0f, 20.0f}).empty());
+  // What nobody sees is not there.
+  repeater->setEndOpacity(0.0f);
+  one.shape->onUpdateContent();
+  EXPECT_EQ(scene.pickLayer({650.0f, 40.0f}), nullptr);
+  EXPECT_EQ(scene.pickLayer({350.0f, 40.0f}), one.layer);
+}
+
 TEST(PhShapeModifiersTest, CopiesTurnInPixelsAboutTheAnchor) {
   Shape one;
   auto repeater = add<PhShapeRepeaterLayerComponent>(*one.layer);

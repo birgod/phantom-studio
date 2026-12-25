@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/PhVectorPath.hpp" // PhVectorTransform
 #include "math/PhMatrix.hpp"
 #include "math/PhRect.hpp"
 #include "math/PhVector.hpp"
@@ -57,6 +58,13 @@ public:
   // an authored aid like a guide is part of the document and has to be drawn
   // whenever the scene is shown, whether or not anyone clicked it.
   virtual bool drawsSceneOverlay() const { return false; }
+
+  // Where on its layer it shows something, where that is not the layer's
+  // rectangle: letters along a path, copies beside the first. Each takes
+  // (0, 0)-(1, 1), Y up, to a part of that rectangle, or to what is outside of
+  // it, in the same places. None: the rectangle. By this a click finds the
+  // layer (PhLayer::isShownAt).
+  virtual std::vector<PhVectorTransform> shownParts() const { return {}; }
 
   // --- Children -------------------------------------------------------------
 

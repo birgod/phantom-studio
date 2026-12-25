@@ -902,7 +902,7 @@ PhLayer *PhSceneComposite::pickLayer(const PhVector2f &canvasPos,
   std::vector<PhLayer *> nodes;
   collectRenderLayers(_impl->root.get(), nodes);
   for (auto it = nodes.rbegin(); it != nodes.rend(); ++it) {
-    if (pickable(**it, excludeFlags) && (*it)->containsPoint(canvasPos))
+    if (pickable(**it, excludeFlags) && (*it)->isShownAt(canvasPos))
       return pickedAs(*it, excludeFlags);
   }
   return nullptr;
@@ -915,7 +915,7 @@ PhSceneComposite::pickAllLayers(const PhVector2f &canvasPos,
   collectRenderLayers(_impl->root.get(), nodes);
   std::vector<PhLayer *> hits;
   for (auto it = nodes.rbegin(); it != nodes.rend(); ++it) {
-    if (pickable(**it, excludeFlags) && (*it)->containsPoint(canvasPos))
+    if (pickable(**it, excludeFlags) && (*it)->isShownAt(canvasPos))
       addPicked(hits, *it, excludeFlags);
   }
   return hits;
@@ -933,26 +933,19 @@ PhSceneComposite::pickLayersInRect(const PhVector2f &corner0,
     PhLayer *node = *it;
     if (!pickable(*node, excludeFlags))
       continue;
-    // The node's rectangle as it lies in the canvas, possibly rotated.
-    const PhRectf local = node->localBounds();
-    const PhMatrix4f world = node->worldMatrix();
-    std::array<PhVector2f, 4> quad;
-    const PhVector2f corners[4] = {local.min(),
-                                   {local.max().x(), local.y()},
-                                   local.max(),
-                                   {local.x(), local.max().y()}};
-    for (size_t i = 0; i < 4; ++i)
-      quad[i] = {world(0, 0) * corners[i].x() + world(0, 1) * corners[i].y() +
-                     world(0, 3),
-                 world(1, 0) * corners[i].x() + world(1, 1) * corners[i].y() +
-                     world(1, 3)};
-
-    const bool hit =
-        node->getComponent<PhCanvasLayerComponent>()
-            ? std::ranges::all_of(
-                  quad, [&](const auto &p) { return rect.contains(p); })
-            : overlapsRect(quad, rect);
-    if (hit)
+    const bool isCanvas = node->getComponent<PhCanvasLayerComponent>();
+    // Where it is seen, as it lies in the canvas, possibly rotated.
+    const auto isHit = [&](const PhVectorTransform &part) {
+      using PhVectorTransforms::moved;
+      const std::array<PhVector2f, 4> quad = {
+          moved(part, {0.0f, 0.0f}), moved(part, {1.0f, 0.0f}),
+          moved(part, {1.0f, 1.0f}), moved(part, {0.0f, 1.0f})};
+      return isCanvas
+                 ? std::ranges::all_of(
+                       quad, [&](const auto &p) { return rect.contains(p); })
+                 : overlapsRect(quad, rect);
+    };
+    if (std::ranges::any_of(node->shownParts(), isHit))
       addPicked(hits, node, excludeFlags);
   }
   return hits;

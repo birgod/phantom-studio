@@ -13,6 +13,7 @@
 #include <memory>
 #include <span>
 #include <string>
+#include <vector>
 
 class PhShape2d;
 class PhMaterial2d;
@@ -83,6 +84,9 @@ public:
   const PhShape2d *shape() const override;
   std::span<const Overlay> overlays() const override;
   PhMaterial2d *material() const override;
+
+  // Its letters, where something moves them.
+  std::vector<PhVectorTransform> shownParts() const override;
 
   void onUpdateContent() override;
   // It is as large as what is written.

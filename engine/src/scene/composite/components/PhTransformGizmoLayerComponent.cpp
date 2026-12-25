@@ -285,12 +285,16 @@ PhTransformGizmoLayerComponent::Impl::resolve(const PhLayer &leader,
 
 bool PhTransformGizmoLayerComponent::Impl::selectionContains(
     const PhLayer &leader, const PhVector2f &point) const {
-  if (leader.containsPoint(point))
+  // By its bounds, which the handles are around, or where it is seen.
+  const auto isOn = [&](const PhLayer &node) {
+    return node.containsPoint(point) || node.isShownAt(point);
+  };
+  if (isOn(leader))
     return true;
   for (const auto &id : selection)
-    if (auto *node = resolve(leader, id);
-        node && node != &leader && node->isShown() && !holdsStill(*node) &&
-        node->containsPoint(point))
+    if (auto *node = resolve(leader, id); node && node != &leader &&
+                                          node->isShown() &&
+                                          !holdsStill(*node) && isOn(*node))
       return true;
   return false;
 }

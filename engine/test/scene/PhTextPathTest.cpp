@@ -279,11 +279,26 @@ TEST_F(PhTextPathTest, TheTextIsDrawnThere) {
   path->setPosition({10.0f, 0.0f});
   words->onUpdateContent();
   EXPECT_NEAR(boxOf().second.x(), 10.0f, 0.05f);
+  // A click finds it there, and no more where it would be without the path.
+  const PhVector2f straight(0.0f, words->contentSize().y() * 0.3f);
+  EXPECT_TRUE(text->isShownAt({3.0f, 2.0f}));
+  EXPECT_FALSE(text->isShownAt({3.0f, -4.0f}));
+  EXPECT_FALSE(text->isShownAt({13.0f + words->contentSize().y(), 2.0f}));
+  EXPECT_TRUE(text->containsPoint(straight));
   // Without it, straight again.
   lead->setEnabled(false);
   words->onUpdateContent();
   std::tie(least, most) = boxOf();
   EXPECT_GT(most.y() - least.y(), most.x() - least.x());
+  EXPECT_TRUE(text->isShownAt(straight));
+  // Moved by an animator, it is found at both places.
+  auto *animator = add<Animator>(*text);
+  animator->setSelection(Animator::Selection::Range);
+  animator->setPosition({100.0f, 0.0f});
+  words->onUpdateContent();
+  EXPECT_TRUE(text->isShownAt(straight));
+  EXPECT_TRUE(text->isShownAt({100.0f, straight.y()}));
+  EXPECT_FALSE(text->isShownAt({50.0f, straight.y()}));
 }
 
 TEST_F(PhTextPathTest, IsKeptInAFileAndIsForAText) {

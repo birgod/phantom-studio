@@ -496,6 +496,13 @@ PhShapeLayerComponent::overlays() const {
 std::span<const PhShapeProvider2d::Copy> PhShapeLayerComponent::copies() const {
   return _impl->copies;
 }
+std::vector<PhVectorTransform> PhShapeLayerComponent::shownParts() const {
+  std::vector<PhVectorTransform> parts;
+  for (const Copy &copy : _impl->copies)
+    if (copy.opacity > 0.0f)
+      parts.push_back(copy.places);
+  return parts;
+}
 PhMaterial2d *PhShapeLayerComponent::material() const {
   return &_impl->fill.paint.material;
 }

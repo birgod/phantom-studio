@@ -276,6 +276,31 @@ bool PhLayer::containsPoint(const PhVector2f &canvasPos) const {
   return localBounds().contains(local);
 }
 
+std::vector<PhVectorTransform> PhLayer::shownParts() const {
+  std::vector<PhVectorTransform> parts;
+  for (const auto *component : allComponents())
+    if (component && component->isEnabled()) {
+      const auto own = component->shownParts();
+      parts.insert(parts.end(), own.begin(), own.end());
+    }
+  if (parts.empty())
+    parts.push_back(PhVectorTransforms::kIdentity);
+  const PhMatrix4f m = renderMatrix();
+  const PhVectorTransform toCanvas{m(0, 0), m(1, 0), m(0, 1),
+                                   m(1, 1), m(0, 3), m(1, 3)};
+  for (PhVectorTransform &part : parts)
+    part = PhVectorTransforms::joined(part, toCanvas);
+  return parts;
+}
+
+bool PhLayer::isShownAt(const PhVector2f &canvasPos) const {
+  return std::ranges::any_of(shownParts(), [&](const auto &part) {
+    const auto back = PhVectorTransforms::inverted(part);
+    return back && PhRectf(0.0f, 0.0f, 1.0f, 1.0f)
+                       .contains(PhVectorTransforms::moved(*back, canvasPos));
+  });
+}
+
 PhLayer *PhLayer::createChild(const std::string &name) {
   return addChild(std::make_unique<PhLayer>(name));
 }

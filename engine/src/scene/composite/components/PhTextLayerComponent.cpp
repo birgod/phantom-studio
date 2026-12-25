@@ -63,6 +63,7 @@ struct PhTextLayerComponent::Impl {
   PhDrawingMaterial2d letterMaterial;
   PhShape2d shape; // glyph triangles normalized to the node [0,1] frame
   uint64_t revision = 0;
+  std::vector<PhVectorTransform> parts; // of the layer, as shownParts() has it
 
   float outlineWidth = 0.0f;
   Join outlineJoin = Join::Round;
@@ -341,6 +342,7 @@ void PhTextLayerComponent::rebuild() {
     shape->layout = PhVertexLayout2d::Pos;
     shape->revision = ++_impl->revision;
   }
+  _impl->parts.clear();
   _impl->dirty = false;
 
   if (!updateLayout() || _impl->text.empty() || !_impl->font ||
@@ -361,13 +363,16 @@ void PhTextLayerComponent::rebuild() {
   // renderer's getRenderMatrix (node.size == contentSize) reproduces the exact
   // pixel placement (pivot cancels; fontSize cancels — geometry is scale-free).
   // `places` takes a glyph's outline to pixels.
+  const auto inLayer = [&](const PhVectorTransform &places) {
+    return PhVectorTransform{
+        places[0] / cw, places[1] / ch, places[2] / cw,
+        places[3] / ch, places[4] / cw, places[5] / ch + 1.0f - ascent / ch};
+  };
   const auto put = [&](PhShape2d &shape, const PhGlyphMesh &mesh,
                        const PhVectorTransform &places, const PhColor &own) {
     if (mesh.vertices.empty())
       return;
-    const float m[6] = {places[0] / cw, places[1] / ch,
-                        places[2] / cw, places[3] / ch,
-                        places[4] / cw, places[5] / ch + 1.0f - ascent / ch};
+    const PhVectorTransform m = inLayer(places);
     auto &verts = shape.vertices;
     auto &indices = shape.indices;
     const bool coloured = shape.layout == PhVertexLayout2d::PosPaint;
@@ -421,11 +426,19 @@ void PhTextLayerComponent::rebuild() {
         return letter.outlineColor != outlineColor();
       }))
     _impl->outline.layout = PhVertexLayout2d::PosPaint;
+  // Letters that only come and go are looked for where they belong as well.
+  if (!_impl->path)
+    _impl->parts.push_back(PhVectorTransforms::kIdentity);
+  const float descent = font.metrics().descent;
   for (size_t i = 0; i < letters.size(); ++i) {
     const auto &[places, own, line, middle] = letters[i];
     if (!std::ranges::all_of(places, [](float m) { return std::isfinite(m); }))
       continue;
     const char32_t letter = layout.glyphs[i].codepoint;
+    _impl->parts.push_back(inLayer(PhVectorTransforms::joined(
+        {layout.glyphs[i].advance, 0.0f, 0.0f, font.metrics().ascent - descent,
+         0.0f, descent},
+        places)));
     if (_impl->shape.layout == PhVertexLayout2d::Pos || own.a > 0.0f)
       put(_impl->shape, font.glyphMesh(letter), places, own);
     if (hasLine &&
@@ -435,6 +448,9 @@ void PhTextLayerComponent::rebuild() {
 }
 
 const PhShape2d *PhTextLayerComponent::shape() const { return &_impl->shape; }
+std::vector<PhVectorTransform> PhTextLayerComponent::shownParts() const {
+  return _impl->parts;
+}
 PhMaterial2d *PhTextLayerComponent::material() const {
   if (_impl->shape.layout == PhVertexLayout2d::PosPaint)
     return &_impl->letterMaterial;

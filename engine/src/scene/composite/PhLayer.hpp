@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/PhVectorPath.hpp" // PhVectorTransform
 #include "math/PhMatrix.hpp"
 #include "math/PhRect.hpp"
 #include "math/PhVector.hpp"
@@ -123,6 +124,12 @@ public:
   // True when the canvas-space point lies inside this node's bounds
   // (the size/pivot rect placed by the world frame).
   bool containsPoint(const PhVector2f &canvasPos) const;
+  // Where it is seen, which may be beside those bounds
+  // (PhLayerComponent::shownParts): each takes (0, 0)-(1, 1) to the canvas.
+  // The bounds where no component says otherwise.
+  std::vector<PhVectorTransform> shownParts() const;
+  // True when the canvas-space point lies in one of them.
+  bool isShownAt(const PhVector2f &canvasPos) const;
 
   PhLayer *createChild(const std::string &name = "Layer");
 
