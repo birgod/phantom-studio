@@ -293,6 +293,14 @@ struct Arrivals {
   }
 };
 
+// Whether a window is there, on the screen or not. Yes where the system does
+// not say.
+bool isOpen(CGWindowID window) {
+  NSArray *found = CFBridgingRelease(
+      CGWindowListCopyWindowInfo(kCGWindowListOptionIncludingWindow, window));
+  return !found || found.count > 0;
+}
+
 NSDictionary *aboutFrame(CMSampleBufferRef sample) {
   NSArray *all = (__bridge NSArray *)CMSampleBufferGetSampleAttachmentsArray(
       sample, false);
@@ -343,6 +351,8 @@ public:
     _receiver = [PhScreenReceiver new];
     _receiver->arrivals = _arrivals;
     SCContentFilter *filter = _grant->filter();
+    if (filter.style == SCShareableContentStyleWindow)
+      _window = filter.includedWindows.firstObject.windowID;
     _pixelsPerPoint = filter.pointPixelScale;
     _wide = std::lround(filter.contentRect.size.width * filter.pointPixelScale);
     _high =
@@ -392,6 +402,13 @@ public:
         _held = came;
         _pacing.holds();
         follow();
+        _lookNext = Clock::now() + kLookEvery;
+      } else if (_window && Clock::now() >= _lookNext) {
+        // ⚠️ macOS 26 may say nothing of a window that closed, and only send no
+        // more of it: as it does of one where nothing moves.
+        if (!isOpen(_window))
+          return State::Ended;
+        _lookNext = Clock::now() + kLookEvery;
       }
       if (_pacing.take())
         give();
@@ -406,6 +423,9 @@ public:
   void setMaxRate(double perSecond) override { _pacing.setMaxRate(perSecond); }
 
 private:
+  using Clock = std::chrono::steady_clock;
+  static constexpr std::chrono::milliseconds kLookEvery{500};
+
   SCStreamConfiguration *configuration() const {
     SCStreamConfiguration *made = [SCStreamConfiguration new];
     made.width = static_cast<size_t>(std::max(_wide, 1L));
@@ -516,7 +536,10 @@ private:
   PhScreenReceiver *_receiver = nil;
   SCStream *_stream = nil;
   double _pixelsPerPoint = 1.0;
-  long _wide = 0, _high = 0; // what the stream is asked for
+  long _wide = 0, _high = 0;            // what the stream is asked for
+  CGWindowID _window = kCGNullWindowID; // null of a screen
+  // When to see whether the window is still there, if none of it came.
+  Clock::time_point _lookNext = Clock::now() + kLookEvery;
 
   CMSampleBufferRef _held = nullptr;
   PhScreenPacing _pacing;
