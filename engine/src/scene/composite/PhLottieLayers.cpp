@@ -913,7 +913,8 @@ private:
         if (key.holds || key.numbers.size() != keys[i + 1].numbers.size()) {
           row.go(PhKeyInterp::Constant, to, what(i + 1));
         } else if (channel.value->goesAlongACurve(i)) {
-          fit(at, std::max(from, 0.0), to, fine, row, 0);
+          // Its end may be long after that of the whole.
+          fit(at, std::max(from, 0.0), std::min(to, _length), fine, row, 0);
         } else {
           auto ease = easeOf(key, channel.number);
           if (ease && from < 0.0)
