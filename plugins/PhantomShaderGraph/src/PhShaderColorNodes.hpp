@@ -1,6 +1,7 @@
 #pragma once
 
 #include <core/PhColor.hpp>
+#include <math/PhVector.hpp>
 #include "PhShaderNode.hpp"
 
 // A colour by its hue, saturation and value: changed by them, and read.
@@ -22,4 +23,73 @@ private:
   float _hue = 0.0f;
   float _saturation = 1.0f;
   float _value = 1.0f;
+};
+
+// Its numbers further from a middle one, or nearer to it.
+class PhShaderContrastNode : public PhShaderNode {
+public:
+  PhShaderContrastNode();
+  void write(PhShaderWriter &out) const override;
+  const PhColor &color() const { return _color; }
+  void setColor(const PhColor &v) { change(_color, v, "color"); }
+  float contrast() const { return _contrast; }
+  void setContrast(float v) { change(_contrast, v, "contrast"); }
+  float pivot() const { return _pivot; }
+  void setPivot(float v) { change(_pivot, v, "pivot"); }
+
+private:
+  PhColor _color = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
+  float _contrast = 1.0f;
+  float _pivot = 0.5f;
+};
+
+// Each channel of what comes out made of the three that go in.
+class PhShaderChannelMixerNode : public PhShaderNode {
+public:
+  PhShaderChannelMixerNode();
+  void write(PhShaderWriter &out) const override;
+  const PhColor &color() const { return _color; }
+  void setColor(const PhColor &v) { change(_color, v, "color"); }
+  const PhVector3f &red() const { return _red; }
+  void setRed(const PhVector3f &v) { change(_red, v, "red"); }
+  const PhVector3f &green() const { return _green; }
+  void setGreen(const PhVector3f &v) { change(_green, v, "green"); }
+  const PhVector3f &blue() const { return _blue; }
+  void setBlue(const PhVector3f &v) { change(_blue, v, "blue"); }
+
+private:
+  PhColor _color = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
+  PhVector3f _red = PhVector3f(1.0f, 0.0f, 0.0f);
+  PhVector3f _green = PhVector3f(0.0f, 1.0f, 0.0f);
+  PhVector3f _blue = PhVector3f(0.0f, 0.0f, 1.0f);
+};
+
+// As taken in another light.
+class PhShaderWhiteBalanceNode : public PhShaderNode {
+public:
+  PhShaderWhiteBalanceNode();
+  void write(PhShaderWriter &out) const override;
+  const PhColor &color() const { return _color; }
+  void setColor(const PhColor &v) { change(_color, v, "color"); }
+  float temperature() const { return _temperature; }
+  void setTemperature(float v) { change(_temperature, v, "temperature"); }
+  float tint() const { return _tint; }
+  void setTint(float v) { change(_tint, v, "tint"); }
+
+private:
+  PhColor _color = PhColor(1.0f, 1.0f, 1.0f, 1.0f);
+  float _temperature = 6500.0f;
+  float _tint = 0.0f;
+};
+
+// The colour of what glows.
+class PhShaderColorTemperatureNode : public PhShaderNode {
+public:
+  PhShaderColorTemperatureNode();
+  void write(PhShaderWriter &out) const override;
+  float temperature() const { return _temperature; }
+  void setTemperature(float v) { change(_temperature, v, "temperature"); }
+
+private:
+  float _temperature = 6500.0f;
 };

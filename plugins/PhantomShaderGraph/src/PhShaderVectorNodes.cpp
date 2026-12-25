@@ -44,6 +44,24 @@ void PhShaderNormalizeNode::write(PhShaderWriter &out) const {
   out.set("length", 1, std::format("length({})", in));
 }
 
+PhShaderTurnNode::PhShaderTurnNode() {
+  setName("Rotate About Axis");
+  addInput("in", "float3");
+  addInput("axis", "float3");
+  addInput("center", "float3");
+  addInput("angle", "float");
+  addOutput("out", "float3");
+}
+void PhShaderTurnNode::write(PhShaderWriter &out) const {
+  const std::string center = out.local("center");
+  out.line(
+      std::format("const float3 {} = {};", center, out.input("center", 3)));
+  out.set("out", 3,
+          std::format("{0} + phGraphTurn({1} - {0}, {2}, {3})", center,
+                      out.wired("in") ? out.input("in", 3) : "at.position",
+                      out.input("axis", 3), out.input("angle", 1)));
+}
+
 PhShaderSplitNode::PhShaderSplitNode() {
   setName("Split");
   addInput("in", kAny);
@@ -127,6 +145,25 @@ PH_REGISTRATION {
                 "A vector's direction, at length 1, and its length.")
       .property("in", &PhShaderNormalizeNode::in,
                 &PhShaderNormalizeNode::setIn);
+  PhType<PhShaderTurnNode>("ShaderTurnNode")
+      .module("ShaderGraph")
+      .constructor<>()
+      .base<PhShaderNode>()
+      .typeMeta(PhMeta::Category, "Vector")
+      .typeMeta(PhMeta::Description,
+                "Turns a direction, or a place about another, around an axis. "
+                "With nothing wired in, where the pixel or the particle is. "
+                "What comes out less what went in is how far it moved: an "
+                "offset that bends grass, or opens a page.")
+      .property("axis", &PhShaderTurnNode::axis, &PhShaderTurnNode::setAxis)
+      .meta(PhMeta::Description, "The way it points; its length is no matter.")
+      .property("center", &PhShaderTurnNode::center,
+                &PhShaderTurnNode::setCenter)
+      .meta(PhMeta::Description,
+            "A place the axis goes through. Leave it at 0 for a direction.")
+      .property("angle", &PhShaderTurnNode::angle, &PhShaderTurnNode::setAngle)
+      .meta(PhMeta::Unit, "deg")
+      .meta(PhMeta::Description, "As a rotation of the scene's nodes turns.");
   PhType<PhShaderSplitNode>("ShaderSplitNode")
       .module("ShaderGraph")
       .constructor<>()

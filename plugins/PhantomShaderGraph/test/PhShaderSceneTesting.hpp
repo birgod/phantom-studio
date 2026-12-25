@@ -18,11 +18,15 @@
 #include <scene/3d/components/PhMeshComponent3d.hpp>
 #include <scene/3d/components/PhMeshRendererComponent3d.hpp>
 #include "PhShaderGraphTesting.hpp"
+#include "PhShaderMathNodes.hpp"
+#include "PhShaderSurfaceNode.hpp"
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <initializer_list>
 #include <memory>
 #include <utility>
 
@@ -178,3 +182,57 @@ protected:
     EXPECT_LT(off.far, kSize * kSize / 250) << name;
   }
 };
+
+// A number from -1 to 1 as light that is never so dark that a picture's eight
+// bits tell the least of it.
+inline constexpr float kEach = 0.4f;
+inline constexpr float kNone = 0.6f;
+
+// Reads what a node of the graph gives off the picture.
+class PhShaderValueTest : public PhShaderSceneTest {
+protected:
+  PhNode3d *place(std::shared_ptr<PhMesh3d> mesh,
+                  const PhVector3f &at = {0.0f, 0.9f, 0.0f}) {
+    auto *node = show(resource(std::move(mesh)), material);
+    node->transform().setPosition(at);
+    return node;
+  }
+
+  // An output as what the pixel shines, by kEach and kNone.
+  void shine(Drawing &drawing, PhGraphNode *node, const char *output,
+             const char *offsetOf = nullptr, PhGraphNode *offset = nullptr) {
+    auto *surface = drawing.add<PhShaderSurfaceNode>();
+    surface->setShading(PhShaderSurfaceNode::Shading::Unlit);
+    auto *each = drawing.add<PhShaderMathNode>();
+    each->setB(kEach);
+    auto *more = drawing.add<PhShaderMathNode>();
+    more->setOperation(PhShaderMathNode::Operation::Add);
+    more->setB(kNone);
+    drawing.wire(node, output, each, "a");
+    drawing.wire(each, "out", more, "a");
+    drawing.wire(more, "out", surface, "baseColor");
+    if (offset)
+      drawing.wire(offset, offsetOf, surface, "offset");
+    compile(drawing);
+    for (PhGraphNode *one :
+         std::initializer_list<PhGraphNode *>{surface, each, more})
+      drawing.graph.removeNode(one);
+  }
+  // What an output is in the middle of the picture, on what lies at
+  // (0, 0.3, 0).
+  PhVector3f of(Drawing &drawing, PhGraphNode *node, const char *output) {
+    shine(drawing, node, output);
+    const PhImage drawn = picture();
+    if (!drawn.isValid())
+      return {};
+    const PhColor seen = drawn.getPixel(kSize / 2, kSize / 2);
+    const auto number = [](float value) {
+      return (std::pow(value, 2.2f) - kNone) / kEach;
+    };
+    return {number(seen.r), number(seen.g), number(seen.b)};
+  }
+};
+
+#define EXPECT_VECTOR_NEAR(a, b, off)                                          \
+  EXPECT_NEAR(((a) - PhVector3f(b)).norm(), 0.0f, off)                         \
+      << (a).x() << ", " << (a).y() << ", " << (a).z()

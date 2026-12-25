@@ -289,7 +289,7 @@ TEST_F(PhShaderCrossTest, EveryNodeCompiles) {
             name != "ShaderPanoramaNode" && name != "ShaderParallaxNode" &&
             name != "ShaderSceneColorNode" && name != "ShaderRefractionNode" &&
             name != "ShaderAmbientLightNode" && name != "ShaderSideNode" &&
-            name != "ShaderTangentNode")
+            name != "ShaderTangentNode" && name != "ShaderHeightNormalNode")
           drawing.wire(node, node->outputs().front()->name().c_str(), surface,
                        "offset");
         std::string label =

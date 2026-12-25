@@ -54,6 +54,37 @@ void PhShaderTangentNode::write(PhShaderWriter &out) const {
   out.set("bitangent", 3, ways + "[1]");
 }
 
+PhShaderBlendNormalsNode::PhShaderBlendNormalsNode() {
+  setName("Blend Normals");
+  addInput("base", "float3");
+  addInput("detail", "float3");
+  addOutput("normal", "float3");
+}
+void PhShaderBlendNormalsNode::write(PhShaderWriter &out) const {
+  const auto normal = [&](const char *name) -> std::string {
+    return out.wired(name) ? std::format("phGraphNormalize({}, at.normal)",
+                                         out.input(name, 3))
+                           : "at.normal";
+  };
+  out.set("normal", 3,
+          std::format("phGraphBlendNormals(at.normal, {}, {})", normal("base"),
+                      normal("detail")));
+}
+
+PhShaderHeightNormalNode::PhShaderHeightNormalNode() {
+  setName("Normal From Height");
+  addInput("height", "float");
+  addInput("strength", "float");
+  addOutput("normal", "float3");
+}
+void PhShaderHeightNormalNode::write(PhShaderWriter &out) const {
+  if (out.inOffset())
+    return out.failInOffset("the pixels beside the one it is at");
+  out.set("normal", 3,
+          std::format("phGraphHeightNormal(at, {} * {})",
+                      out.input("height", 1), out.input("strength", 1)));
+}
+
 PhShaderTransformNode::PhShaderTransformNode() {
   setName("Transform");
   addInput("in", "float3");
@@ -146,6 +177,36 @@ PH_REGISTRATION {
                 "to the right (tangent) and up (bitangent), as directions in "
                 "the world. For brushed metal, hair, or a normal made by "
                 "hand.");
+  PhType<PhShaderBlendNormalsNode>("ShaderBlendNormalsNode")
+      .module("ShaderGraph")
+      .constructor<>()
+      .base<PhShaderNode>()
+      .typeMeta(PhMeta::GraphFamily, PhShaderGraphResource::kFamily)
+      .typeMeta(PhMeta::Category, "Vector")
+      .typeMeta(PhMeta::Description,
+                "Puts the bumps of one normal on another: the pores of a skin "
+                "on its folds, scratches on dents. Each as steep as it was, "
+                "which a Mix of the two makes flatter.");
+  PhType<PhShaderHeightNormalNode>("ShaderHeightNormalNode")
+      .module("ShaderGraph")
+      .constructor<>()
+      .base<PhShaderNode>()
+      .typeMeta(PhMeta::GraphFamily, PhShaderGraphResource::kFamily)
+      .typeMeta(PhMeta::Category, "Vector")
+      .typeMeta(PhMeta::Description,
+                "Makes bumps of a height that is worked out in the graph: a "
+                "noise, a pattern, waves. It goes by how the height changes "
+                "from a pixel to the next, so what jumps gets an edge one "
+                "pixel wide, and a picture seen from near shows its texels: a "
+                "normal map is smoother there. The outline stays as it is; "
+                "the offset moves that.")
+      .property("height", &PhShaderHeightNormalNode::height,
+                &PhShaderHeightNormalNode::setHeight)
+      .property("strength", &PhShaderHeightNormalNode::strength,
+                &PhShaderHeightNormalNode::setStrength)
+      .meta(PhMeta::Step, 0.001)
+      .meta(PhMeta::Description,
+            "How many metres a height of 1 is; below 0 it goes in.");
   PhType<PhShaderTransformNode>("ShaderTransformNode")
       .module("ShaderGraph")
       .constructor<>()

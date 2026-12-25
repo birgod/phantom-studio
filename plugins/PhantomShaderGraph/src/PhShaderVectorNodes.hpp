@@ -34,6 +34,24 @@ private:
   PhVector3f _in = PhVector3f(0.0f, 1.0f, 0.0f);
 };
 
+// About an axis.
+class PhShaderTurnNode : public PhShaderNode {
+public:
+  PhShaderTurnNode();
+  void write(PhShaderWriter &out) const override;
+  const PhVector3f &axis() const { return _axis; }
+  void setAxis(const PhVector3f &v) { change(_axis, v, "axis"); }
+  const PhVector3f &center() const { return _center; }
+  void setCenter(const PhVector3f &v) { change(_center, v, "center"); }
+  float angle() const { return _angle; }
+  void setAngle(float v) { change(_angle, v, "angle"); }
+
+private:
+  PhVector3f _axis = PhVector3f(0.0f, 1.0f, 0.0f);
+  PhVector3f _center = PhVector3f::Zero();
+  float _angle = 0.0f;
+};
+
 class PhShaderSplitNode : public PhShaderNode {
 public:
   PhShaderSplitNode();

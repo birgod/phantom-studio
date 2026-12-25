@@ -32,6 +32,66 @@ void PhShaderHsvNode::write(PhShaderWriter &out) const {
   out.set("value", 1, hsv + ".z");
 }
 
+PhShaderContrastNode::PhShaderContrastNode() {
+  setName("Contrast");
+  addInput("color", "float4");
+  addInput("contrast", "float");
+  addInput("pivot", "float");
+  addOutput("color", "float4");
+}
+void PhShaderContrastNode::write(PhShaderWriter &out) const {
+  const std::string color = out.local("color");
+  out.line(std::format("float4 {} = {};", color, out.input("color", 4)));
+  out.set("color", 4,
+          std::format("float4(phGraphContrast({0}.rgb, {1}, {2}), {0}.a)",
+                      color, out.input("contrast", 1), out.input("pivot", 1)));
+}
+
+PhShaderChannelMixerNode::PhShaderChannelMixerNode() {
+  setName("Channel Mixer");
+  addInput("color", "float4");
+  addInput("red", "float3");
+  addInput("green", "float3");
+  addInput("blue", "float3");
+  addOutput("color", "float4");
+}
+void PhShaderChannelMixerNode::write(PhShaderWriter &out) const {
+  const std::string color = out.local("color");
+  out.line(std::format("float4 {} = {};", color, out.input("color", 4)));
+  out.set(
+      "color", 4,
+      std::format("float4(phGraphMixChannels({0}.rgb, {1}, {2}, {3}), {0}.a)",
+                  color, out.input("red", 3), out.input("green", 3),
+                  out.input("blue", 3)));
+}
+
+PhShaderWhiteBalanceNode::PhShaderWhiteBalanceNode() {
+  setName("White Balance");
+  addInput("color", "float4");
+  addInput("temperature", "float");
+  addInput("tint", "float");
+  addOutput("color", "float4");
+}
+void PhShaderWhiteBalanceNode::write(PhShaderWriter &out) const {
+  const std::string color = out.local("color");
+  out.line(std::format("float4 {} = {};", color, out.input("color", 4)));
+  out.set("color", 4,
+          std::format("float4(phGraphWhiteBalance({0}.rgb, {1}, {2}), {0}.a)",
+                      color, out.input("temperature", 1),
+                      out.input("tint", 1)));
+}
+
+PhShaderColorTemperatureNode::PhShaderColorTemperatureNode() {
+  setName("Color Temperature");
+  addInput("temperature", "float");
+  addOutput("color", "float3");
+}
+void PhShaderColorTemperatureNode::write(PhShaderWriter &out) const {
+  out.set("color", 3,
+          std::format("phGraphFromLight(phGraphGlowColor({}))",
+                      out.input("temperature", 1)));
+}
+
 PH_REGISTRATION {
   PhType<PhShaderHsvNode>("ShaderHsvNode")
       .module("ShaderGraph")
@@ -57,4 +117,91 @@ PH_REGISTRATION {
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Step, 0.01)
       .meta(PhMeta::Description, "Times the colour's own: 0 is black.");
+  PhType<PhShaderContrastNode>("ShaderContrastNode")
+      .module("ShaderGraph")
+      .constructor<>()
+      .base<PhShaderNode>()
+      .typeMeta(PhMeta::Category, "Color")
+      .typeMeta(PhMeta::Description,
+                "Makes what is bright brighter and what is dark darker, or "
+                "takes both back towards a grey.")
+      .property("color", &PhShaderContrastNode::color,
+                &PhShaderContrastNode::setColor)
+      .property("contrast", &PhShaderContrastNode::contrast,
+                &PhShaderContrastNode::setContrast)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Step, 0.01)
+      .meta(PhMeta::Description, "1 leaves the colour as it is, 0 is a grey.")
+      .property("pivot", &PhShaderContrastNode::pivot,
+                &PhShaderContrastNode::setPivot)
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 1.0)
+      .meta(PhMeta::Step, 0.01)
+      .meta(PhMeta::Description,
+            "The brightness that stays, as seen on screen.");
+  PhType<PhShaderChannelMixerNode>("ShaderChannelMixerNode")
+      .module("ShaderGraph")
+      .constructor<>()
+      .base<PhShaderNode>()
+      .typeMeta(PhMeta::Category, "Color")
+      .typeMeta(
+          PhMeta::Description,
+          "Makes each of the red, the green and the blue anew out of all "
+          "three: a black and white as through a red filter, channels swapped.")
+      .property("color", &PhShaderChannelMixerNode::color,
+                &PhShaderChannelMixerNode::setColor)
+      .property("red", &PhShaderChannelMixerNode::red,
+                &PhShaderChannelMixerNode::setRed)
+      .meta(PhMeta::Description,
+            "How much of the red, the green and the blue goes into the red.")
+      .property("green", &PhShaderChannelMixerNode::green,
+                &PhShaderChannelMixerNode::setGreen)
+      .meta(PhMeta::Description,
+            "How much of the red, the green and the blue goes into the green.")
+      .property("blue", &PhShaderChannelMixerNode::blue,
+                &PhShaderChannelMixerNode::setBlue)
+      .meta(PhMeta::Description,
+            "How much of the red, the green and the blue goes into the blue.");
+  PhType<PhShaderWhiteBalanceNode>("ShaderWhiteBalanceNode")
+      .module("ShaderGraph")
+      .constructor<>()
+      .base<PhShaderNode>()
+      .typeMeta(PhMeta::Category, "Color")
+      .typeMeta(PhMeta::Description,
+                "Takes the colour of the light a picture was taken in out of "
+                "it, so that white is white.")
+      .property("color", &PhShaderWhiteBalanceNode::color,
+                &PhShaderWhiteBalanceNode::setColor)
+      .property("temperature", &PhShaderWhiteBalanceNode::temperature,
+                &PhShaderWhiteBalanceNode::setTemperature)
+      .meta(PhMeta::Min, 1700.0)
+      .meta(PhMeta::Max, 25000.0)
+      .meta(PhMeta::Step, 50.0)
+      .meta(PhMeta::Description,
+            "The light it was taken in, in kelvin: a bulb is 2700, daylight "
+            "6500, which leaves it as it is, a blue sky 10000. The higher, the "
+            "warmer the picture gets.")
+      .property("tint", &PhShaderWhiteBalanceNode::tint,
+                &PhShaderWhiteBalanceNode::setTint)
+      .meta(PhMeta::Min, -1.0)
+      .meta(PhMeta::Max, 1.0)
+      .meta(PhMeta::Step, 0.01)
+      .meta(PhMeta::Description,
+            "How green that light was, as of some tubes: the higher, the more "
+            "magenta the picture gets.");
+  PhType<PhShaderColorTemperatureNode>("ShaderColorTemperatureNode")
+      .module("ShaderGraph")
+      .constructor<>()
+      .base<PhShaderNode>()
+      .typeMeta(PhMeta::Category, "Color")
+      .typeMeta(PhMeta::Description,
+                "The colour of what glows at a temperature: a flame, molten "
+                "metal, a lamp, a star.")
+      .property("temperature", &PhShaderColorTemperatureNode::temperature,
+                &PhShaderColorTemperatureNode::setTemperature)
+      .meta(PhMeta::Min, 1700.0)
+      .meta(PhMeta::Max, 25000.0)
+      .meta(PhMeta::Step, 50.0)
+      .meta(PhMeta::Description, "In kelvin: a candle is 1900, a bulb 2700, "
+                                 "the sun 5800. As bright whatever it is.");
 }

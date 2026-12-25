@@ -364,6 +364,28 @@ float2 phGraphRotate(float2 uv, float2 center, float degrees)
     return phGraphBack(float2(p.x * c + p.y * s, p.y * c - p.x * s), center);
 }
 
+// Turned that far in the middle and less and less out to `radius`, in heights.
+float2 phGraphTwirl(float2 uv, float2 center, float degrees, float radius)
+{
+    const float away = length(phGraphFrom(uv, center)) * 0.5;
+    const float left = saturate(1.0 - away / max(radius, 1e-5));
+    return phGraphRotate(uv, center, degrees * left * left);
+}
+
+// As seen on a ball of that radius, 1, or in a hollow one, -1.
+float2 phGraphSpherize(float2 uv, float2 center, float amount, float radius)
+{
+    const float2 p = phGraphFrom(uv, center);
+    const float away = length(p) * 0.5 / max(radius, 1e-5);
+    if (away < 1e-5 || away >= 1.0)
+        return uv;
+    const float quarter = kPhGraphTurn * 0.25;
+    const float bent =
+        amount > 0.0 ? asin(away) / quarter : sin(away * quarter);
+    return phGraphBack(p * lerp(1.0, bent / away, saturate(abs(amount))),
+                       center);
+}
+
 float2 phGraphToPolar(float2 uv, float2 center)
 {
     float2 p = phGraphFrom(uv, center);
@@ -381,6 +403,29 @@ float2 phGraphMosaic(float2 uv, float count)
 {
     float2 squares = max(count, 1e-3) * float2(phGraphAspect(), 1.0);
     return (floor(uv * squares) + 0.5) / squares;
+}
+
+// ── Directions ───────────────────────────────────────────────────────────────
+
+// About an axis, as the rotation of a node turns: about y, z goes to x.
+float3 phGraphTurn(float3 v, float3 axis, float degrees)
+{
+    axis = phGraphNormalize(axis, float3(0.0, 1.0, 0.0));
+    float s, c;
+    sincos(radians(degrees), s, c);
+    return v * c + cross(axis, v) * s + axis * (dot(axis, v) * (1.0 - c));
+}
+
+// `detail`, which leans away from `from`, leaning as much away from `base`.
+float3 phGraphBlendNormals(float3 from, float3 base, float3 detail)
+{
+    const float3 both = from + base;
+    const float size = 1.0 + dot(from, base);
+    if (size < 1e-4)
+        return base;
+    return phGraphNormalize(detail - both * (dot(both, detail) / size) +
+                                base * (2.0 * dot(from, detail)),
+                            base);
 }
 
 // ── Shapes ───────────────────────────────────────────────────────────────────
@@ -503,6 +548,90 @@ float3 phGraphChangeHsv(float3 hsv, float degrees, float saturation,
 {
     return float3(phGraphFraction(hsv.x + degrees / 360.0),
                   saturate(hsv.y * saturation), hsv.z * max(value, 0.0));
+}
+
+// ── Contrast, and the colour of light ────────────────────────────────────────
+
+// Each number so many times as far from `pivot`, as seen on screen.
+float3 phGraphContrast(float3 color, float contrast, float pivot)
+{
+    return phGraphFromSignal(
+        max((phGraphToSignal(color) - pivot) * max(contrast, 0.0) + pivot, 0.0));
+}
+
+// Each number anew out of all three, as seen on screen too.
+float3 phGraphMixChannels(float3 color, float3 red, float3 green, float3 blue)
+{
+    const float3 signal = phGraphToSignal(color);
+    return phGraphFromSignal(max(
+        float3(dot(signal, red), dot(signal, green), dot(signal, blue)), 0.0));
+}
+
+// Whatever a graph's colours are, light itself is what adds up.
+float3 phGraphToLight(float3 color)
+{
+    return pow(max(phGraphToSignal(color), 0.0), 2.2);
+}
+float3 phGraphFromLight(float3 light)
+{
+    return phGraphFromSignal(pow(max(light, 0.0), 1.0 / 2.2));
+}
+
+// What glows at so many kelvin, as CIE x and y (Kim et al., 2002).
+float2 phGraphGlow(float kelvin)
+{
+    const float t = 1000.0 / clamp(kelvin, 1667.0, 25000.0);
+    const float x =
+        t >= 0.25
+            ? ((-0.2661239 * t - 0.2343589) * t + 0.8776956) * t + 0.179910
+            : ((-3.0258469 * t + 2.1070379) * t + 0.2226347) * t + 0.240390;
+    float4 c = float4(3.0817580, -5.87338670, 3.75112997, -0.37001483);
+    if (t >= 1000.0 / 2222.0)
+        c = float4(-1.1063814, -1.34811020, 2.18555832, -0.20219683);
+    else if (t >= 0.25)
+        c = float4(-0.9549476, -1.37418593, 2.09137015, -0.16748867);
+    return float2(x, ((c.x * x + c.y) * x + c.z) * x + c.w);
+}
+float3 phGraphXyz(float2 xy)
+{
+    return float3(xy.x / xy.y, 1.0, (1.0 - xy.x - xy.y) / xy.y);
+}
+
+// As light, its brightest number 1.
+float3 phGraphGlowColor(float kelvin)
+{
+    const float3x3 toRgb = float3x3(3.2409699, -1.5373832, -0.4986108,
+                                    -0.9692436, 1.8759675, 0.0415551,
+                                    0.0556301, -0.2039770, 1.0569715);
+    const float3 light = max(mul(toRgb, phGraphXyz(phGraphGlow(kelvin))), 0.0);
+    return light / max(light.r, max(light.g, light.b));
+}
+
+// How strongly the three kinds of cone answer to a white (Bradford).
+float3 phGraphCones(float2 white)
+{
+    const float3x3 toCones = float3x3(0.8951, 0.2664, -0.1614,
+                                      -0.7502, 1.7135, 0.0367,
+                                      0.0389, -0.0685, 1.0296);
+    return mul(toCones, phGraphXyz(white));
+}
+
+// The colours as they would be had the light they were taken in, of so many
+// kelvin and as much greener, been one of 6500.
+float3 phGraphWhiteBalance(float3 color, float kelvin, float tint)
+{
+    const float3x3 toCones = float3x3(0.4226580, 0.4913566, 0.0273645,
+                                      0.0556908, 0.9615562, 0.0231894,
+                                      0.0213792, 0.0876439, 0.9807434);
+    const float3x3 toRgb = float3x3(2.5384480, -1.2934826, -0.0402432,
+                                    -0.1460004, 1.1166224, -0.0223285,
+                                    -0.0422884, -0.0715901, 1.0225073);
+    const float2 white =
+        phGraphGlow(kelvin) + float2(0.0, clamp(tint, -1.0, 1.0) * 0.05);
+    const float3 cones = mul(toCones, phGraphToLight(color)) *
+                         phGraphCones(phGraphGlow(6500.0)) /
+                         phGraphCones(white);
+    return phGraphFromLight(mul(toRgb, cones));
 }
 
 // ── One over another ─────────────────────────────────────────────────────────

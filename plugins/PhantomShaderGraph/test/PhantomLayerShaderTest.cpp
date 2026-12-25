@@ -88,11 +88,17 @@ TEST(PhLayerShaderNodes, AreThoseOfTheGraphsKind) {
   const LayerDrawing layer;
   const Drawing surface;
   for (const char *both :
-       {"ShaderColorNode", "ShaderNoiseNode", "ShaderTextureNode",
-        "ShaderMathNode", "ShaderGradientNode", "ShaderRotateUvNode",
-        "ShaderPolarNode", "ShaderMosaicNode", "ShaderHsvNode",
-        "ShaderCodeNode", "ShaderBlendNode", "ShaderChromaKeyNode",
-        "ShaderLumaKeyNode", "ShaderPixelWidthNode"}) {
+       {"ShaderColorNode",        "ShaderNoiseNode",
+        "ShaderTextureNode",      "ShaderMathNode",
+        "ShaderGradientNode",     "ShaderRotateUvNode",
+        "ShaderPolarNode",        "ShaderMosaicNode",
+        "ShaderHsvNode",          "ShaderCodeNode",
+        "ShaderBlendNode",        "ShaderChromaKeyNode",
+        "ShaderLumaKeyNode",      "ShaderPixelWidthNode",
+        "ShaderTwirlNode",        "ShaderSpherizeNode",
+        "ShaderContrastNode",     "ShaderChannelMixerNode",
+        "ShaderWhiteBalanceNode", "ShaderColorTemperatureNode",
+        "ShaderTurnNode"}) {
     EXPECT_TRUE(isOffered(layer.graph, both)) << both;
     EXPECT_TRUE(isOffered(surface.graph, both)) << both;
   }
@@ -920,6 +926,100 @@ TEST_F(PhLayerShaderRender, PolarCoordinatesAreRoundOnAWideLayer) {
   for (const auto &[x, y] : {std::pair{3, 4}, {50, 9}, {33, 30}})
     EXPECT_COLOR(again.getPixel(x, y), (x + 0.5f) / kSize,
                  (y + 0.5f) / (kSize / 2), 0.0f);
+}
+
+// Round on a layer twice as wide as high, and nothing beyond their reach.
+TEST_F(PhLayerShaderRender, TwirlsAndBulgesAreRoundOnAWideLayer) {
+  makeWide();
+  // The centre at 32, 16; a distance of 1 is the height, which is 32.
+  const auto expect = [&](const auto &source) {
+    const PhImage image = picture();
+    for (const auto &[x, y] : {std::pair{36, 18},
+                               {33, 9},
+                               {24, 16},
+                               {41, 24},
+                               {50, 16},
+                               {10, 5},
+                               {32, 1}}) {
+      const PhVector2f off((x + 0.5f - 32.0f) / 32.0f,
+                           (16.0f - y - 0.5f) / 32.0f);
+      const PhVector2f from = source(off);
+      SCOPED_TRACE(std::to_string(x) + ", " + std::to_string(y));
+      EXPECT_COLOR(image.getPixel(x, y), 0.5f + from.x() * 0.5f,
+                   0.5f - from.y(), 0.0f);
+    }
+  };
+  constexpr float kReach = 0.4f;
+  LayerDrawing drawing;
+  auto *twirl = drawing.add<PhShaderTwirlNode>();
+  twirl->setAngle(150.0f);
+  twirl->setRadius(kReach);
+  drawing.wire(twirl, "uv", drawing.output, "color");
+  show(drawing);
+  expect([](const PhVector2f &off) {
+    const float left = std::max(0.0f, 1.0f - off.norm() / kReach);
+    // What is seen there turned counterclockwise to come there.
+    const float turn = -150.0f * left * left * 3.14159265f / 180.0f;
+    return PhVector2f(off.x() * std::cos(turn) - off.y() * std::sin(turn),
+                      off.x() * std::sin(turn) + off.y() * std::cos(turn));
+  });
+
+  auto *ball = drawing.add<PhShaderSpherizeNode>();
+  ball->setRadius(kReach);
+  drawing.wire(ball, "uv", drawing.output, "color");
+  for (const float amount : {1.0f, 0.5f, 0.0f, -1.0f}) {
+    SCOPED_TRACE(amount);
+    ball->setAmount(amount);
+    show(drawing);
+    expect([amount](const PhVector2f &off) -> PhVector2f {
+      const float away = off.norm() / kReach;
+      if (away >= 1.0f)
+        return off;
+      const float quarter = 1.57079633f;
+      const float bent =
+          amount > 0.0f ? std::asin(away) / quarter : std::sin(away * quarter);
+      return off * (1.0f + (bent / away - 1.0f) * std::abs(amount));
+    });
+  }
+}
+
+// A layer's colours are as on screen, and light is worked out as light.
+TEST_F(PhLayerShaderRender, AColorIsChangedAsItIsSeen) {
+  LayerDrawing drawing;
+  auto *contrast = drawing.add<PhShaderContrastNode>();
+  contrast->setColor(PhColor(0.8f, 0.4f, 0.2f, 1.0f));
+  contrast->setContrast(1.5f);
+  drawing.wire(contrast, "color", drawing.output, "color");
+  show(drawing);
+  EXPECT_COLOR(center(), 0.95f, 0.35f, 0.05f);
+
+  auto *mixer = drawing.add<PhShaderChannelMixerNode>();
+  mixer->setColor(PhColor(0.8f, 0.4f, 0.2f, 1.0f));
+  mixer->setRed({0.0f, 0.0f, 1.0f});
+  mixer->setGreen({0.5f, 0.5f, 0.0f});
+  drawing.wire(mixer, "color", drawing.output, "color");
+  show(drawing);
+  EXPECT_COLOR(center(), 0.2f, 0.6f, 0.2f);
+
+  // As a surface has them (PhShaderToolsRender), seen on screen.
+  auto *glow = drawing.add<PhShaderColorTemperatureNode>();
+  glow->setTemperature(2700.0f);
+  drawing.wire(glow, "color", drawing.output, "color");
+  show(drawing);
+  EXPECT_COLOR(center(), 1.0f, std::pow(0.4172f, 1.0f / 2.2f),
+               std::pow(0.1f, 1.0f / 2.2f));
+  auto *dim = drawing.add<PhShaderMathNode>();
+  dim->setB(0.6f);
+  drawing.wire(glow, "color", dim, "a");
+  auto *balance = drawing.add<PhShaderWhiteBalanceNode>();
+  balance->setTemperature(2700.0f);
+  drawing.wire(dim, "out", balance, "color");
+  drawing.wire(balance, "color", drawing.output, "color");
+  show(drawing);
+  const PhColor seen = center();
+  EXPECT_GT(seen.r, 0.3f);
+  EXPECT_NEAR(seen.g / seen.r, std::pow(0.9434f, 1.0f / 2.2f), 0.02f);
+  EXPECT_NEAR(seen.b / seen.r, std::pow(0.9924f, 1.0f / 2.2f), 0.02f);
 }
 
 TEST_F(PhLayerShaderRender, AGradientGoesFromEdgeToEdge) {

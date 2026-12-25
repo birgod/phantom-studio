@@ -26,6 +26,28 @@ public:
   void write(PhShaderWriter &out) const override;
 };
 
+// One normal's lean on top of another's.
+class PhShaderBlendNormalsNode : public PhShaderNode {
+public:
+  PhShaderBlendNormalsNode();
+  void write(PhShaderWriter &out) const override;
+};
+
+// The normal of a surface that is higher here and lower there.
+class PhShaderHeightNormalNode : public PhShaderNode {
+public:
+  PhShaderHeightNormalNode();
+  void write(PhShaderWriter &out) const override;
+  float height() const { return _height; }
+  void setHeight(float v) { change(_height, v, "height"); }
+  float strength() const { return _strength; }
+  void setStrength(float v) { change(_strength, v, "strength"); }
+
+private:
+  float _height = 0.0f;
+  float _strength = 0.01f;
+};
+
 // Out of one space into another.
 class PhShaderTransformNode : public PhShaderNode {
 public:

@@ -296,6 +296,20 @@ float3x3 phGraphAlongTexture(PhGraphPoint at)
     return float3x3(right, dot(across, up) < 0.0 ? -across : across, normal);
 }
 
+// The way the surface would face were it so many metres higher at each pixel
+// (Mikkelsen, Bump Mapping Unparametrized Surfaces on the GPU).
+float3 phGraphHeightNormal(PhGraphPoint at, float height)
+{
+    const float3 x = ddx(at.drawn);
+    const float3 y = ddy(at.drawn);
+    const float3 across = cross(y, at.normal);
+    const float3 down = cross(at.normal, x);
+    const float area = dot(x, across);
+    const float3 rise = ddx(height) * across + ddy(height) * down;
+    return phGraphNormalize(
+        at.normal * abs(area) - (area < 0.0 ? -rise : rise), at.normal);
+}
+
 // phGraphAroundUv's from pixel to pixel, by how the direction changes: its own
 // jumps where the picture begins again, and from one side of a cube to another.
 float4 phGraphAroundWays(float3 direction, int layout)
