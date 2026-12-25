@@ -76,7 +76,12 @@ public:
   // picture the pixel is, and for those that ask how far what is behind it is.
   void usesView();
   void usesDepth();
-  // And for those that ask what that looks like.
+  // For code that reads at.object or at.front.
+  void usesObject();
+  // And that which side is seen, which a light cannot tell: false, and said so
+  // at the node, where there is none.
+  bool usesSide();
+  // For those that ask what is behind it looks like.
   void usesColor();
   // For code that reads the scene's light: false, and said so at the node,
   // where there is none. `what` it needs, for that.

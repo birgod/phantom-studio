@@ -24,6 +24,8 @@
 
 namespace {
 
+constexpr const char *kTellsObject = "#define PH_GRAPH_OBJECT 1\n";
+
 using Program = PhShaderGraphProgram;
 
 std::string typeOf(int width) {
@@ -302,6 +304,19 @@ void PhShaderWriter::usesTime() {
 }
 
 void PhShaderWriter::usesView() { _source.program.tellsView = true; }
+
+void PhShaderWriter::usesObject() { _source.program.tellsObject = true; }
+
+bool PhShaderWriter::usesSide() {
+  if (inOffset()) {
+    failInOffset("the side that is seen");
+    return false;
+  }
+  usesObject();
+  if (_shader == &_cutout)
+    _cutoutAsksMore = true;
+  return true;
+}
 
 bool PhShaderWriter::usesBehind(bool PhShaderGraphReads::*what) {
   usesView();
@@ -1004,15 +1019,21 @@ PhShaderGraphCompiler::Source PhShaderWriter::run() {
       writeAllKept();
     if (_source.issues.empty()) {
       _source.program.readsShape =
-          _shown && (_source.program.tellsView ||
-                     std::ranges::any_of(
-                         std::array{"at.position", "at.normal", "at.view",
-                                    "at.drawn", "at.color", "phCamera"},
-                         [&](const char *read) {
-                           return last.body.find(read) != std::string::npos ||
-                                  last.code.find(read) != std::string::npos;
-                         }));
+          _shown &&
+          (_source.program.tellsView || _source.program.tellsObject ||
+           std::ranges::any_of(
+               std::array{"at.position", "at.normal", "at.view", "at.drawn",
+                          "at.color", "phCamera", "phGraphAlongTexture"},
+               [&](const char *read) {
+                 return last.body.find(read) != std::string::npos ||
+                        last.code.find(read) != std::string::npos;
+               }));
       _source.program.reads = last.reads;
+      // Known now that all is written, and the same in all of them.
+      if (_source.program.tellsObject)
+        for (std::string *code : {&_source.offset.code, &_source.cutout.code})
+          if (!code->empty())
+            code->insert(0, kTellsObject);
       _source.code = assemble(last, nullptr);
       for (size_t i = 0; i < _passes.size(); ++i)
         _source.passes.push_back(
@@ -1141,6 +1162,8 @@ std::string PhShaderWriter::assemble(const Shader &shader,
   // For the functions of shader_graph_surface.hlsli that need them.
   if (program.tellsView)
     code += "#define PH_GRAPH_VIEW 1\n";
+  if (program.tellsObject)
+    code += kTellsObject;
   if (shader.reads.depth)
     code += "#define PH_GRAPH_DEPTH 1\n";
   if (shader.reads.color)
