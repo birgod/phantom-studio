@@ -6346,6 +6346,9 @@ type Scene3d.MeshCopiesComponent3d : Component3d
   property sourceColor: bool
   property spacing: Vector3f
   property status: Diagnostic [readonly]
+  property stepMove: Vector3f
+  property stepRotation: Vector3f [°]
+  property stepScale: float
   property tint: Color
 type Scene3d.MeshCutComponent3d : MeshModifierComponent3d
   constructor()
@@ -8148,7 +8151,7 @@ enum MattingValues: Auto=0 Unit=1 Centered=2 ImageNet=3
 enum McpTransport: Stdio=0 Http=1
 enum MeshBooleanOperation: Union=0 Subtract=1 Intersect=2
 enum MeshCopyChoice: InTurn=0 Random=1
-enum MeshCopyLayout: Grid=0 Circle=1 Line=2 Surface=3 Points=4 Given=5 Spline=6 Particles=7 Volume=8
+enum MeshCopyLayout: Grid=0 Circle=1 Line=2 Surface=3 Points=4 Given=5 Spline=6 Particles=7 Volume=8 Steps=9
 enum MeshDeformAxis: X=0 Y=1 Z=2
 enum MeshDeformKind: Twist=0 Bend=1 Taper=2
 enum MeshDisplaceSource: Noise=0 Picture=1

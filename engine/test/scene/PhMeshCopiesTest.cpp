@@ -199,6 +199,105 @@ TEST(PhMeshCopySettings, InAVolumeThereIsOneAtEachPlace) {
   EXPECT_EQ(s.copies(inside.size(), 0), 1u);
 }
 
+TEST(PhMeshCopySettings, EachIsTheSameStepOnFromTheOneBefore) {
+  PhMeshCopySettings s;
+  s.layout = Layout::Steps;
+  s.count = 4;
+  s.stepMove = {0.0f, 0.0f, 2.0f};
+  s.stepRotation = {0.0f, 90.0f, 0.0f};
+  Copies copies = all(s);
+  ASSERT_EQ(copies.size(), 4u);
+  EXPECT_TRUE(near(placeOf(copies[0]), {0, 0, 0}));
+  EXPECT_TRUE(near(axisOf(copies[0], 2), {0, 0, 1}));
+  EXPECT_TRUE(near(placeOf(copies[1]), {0, 0, 2}));
+  EXPECT_TRUE(near(axisOf(copies[1], 2), {1, 0, 0}));
+  EXPECT_TRUE(near(placeOf(copies[2]), {2, 0, 2}));
+  EXPECT_TRUE(near(placeOf(copies[3]), {2, 0, 0}));
+
+  // Half as large, it goes half as far.
+  s.stepScale = 0.5f;
+  copies = all(s);
+  EXPECT_TRUE(near(placeOf(copies[1]), {0, 0, 2}));
+  EXPECT_TRUE(near(axisOf(copies[1], 2), {0.5f, 0, 0}));
+  EXPECT_TRUE(near(placeOf(copies[2]), {1, 0, 2}));
+  EXPECT_TRUE(near(placeOf(copies[3]), {1, 0, 1.5f}));
+
+  // Not turned, they stand where they did.
+  s.align = false;
+  const Copies upright = all(s);
+  for (size_t i = 0; i < 4; ++i)
+    EXPECT_TRUE(near(placeOf(upright[i]), placeOf(copies[i])));
+  EXPECT_TRUE(near(axisOf(upright[1], 2), {0, 0, 0.5f}));
+
+  // One that is not shown is a step all the same.
+  s.align = true;
+  PhMeshCopyData data;
+  data.shown = {1, 0, 1, 1};
+  const Copies some = all(s, data);
+  EXPECT_FALSE(isShown(some[1]));
+  EXPECT_TRUE(near(placeOf(some[2]), placeOf(copies[2])));
+}
+
+TEST(PhMeshCopySettings, StepsGoOnAsTheyBeganHoweverManyThereAre) {
+  // Every step is the one before times the same step.
+  PhMeshCopySettings s;
+  s.layout = Layout::Steps;
+  s.count = 50;
+  s.stepMove = {0.3f, 0.2f, 0.5f};
+  s.stepRotation = {20.0f, 35.0f, -50.0f};
+  s.stepScale = 1.05f;
+  const Copies copies = all(s);
+  ASSERT_EQ(copies.size(), 50u);
+  Eigen::Affine3f step = Eigen::Affine3f::Identity();
+  step.translate(s.stepMove.toEigen());
+  step.rotate(PhQuaternionf::fromEulerYXZ(
+                  PhVector3f(s.stepRotation * (std::acos(-1.0f) / 180.0f)))
+                  .toEigen());
+  step.scale(s.stepScale);
+  Eigen::Affine3f at = Eigen::Affine3f::Identity();
+  for (const PhMeshCopy &copy : copies) {
+    const PhVector3f place(Eigen::Vector3f(at.translation()));
+    const PhVector3f front(Eigen::Vector3f(at.linear().col(2)));
+    EXPECT_TRUE(near(placeOf(copy), place, 1e-2f));
+    EXPECT_TRUE(near(axisOf(copy, 2), front, 1e-2f));
+    at = at * step;
+  }
+
+  // Round and round a circle, the last is where it was long before.
+  s.count = 360'001;
+  s.stepMove = {1.0f, 0.0f, 0.0f};
+  s.stepRotation = {0.0f, 1.0f, 0.0f};
+  s.stepScale = 1.0f;
+  const Copies round = all(s);
+  ASSERT_EQ(round.size(), 360'001u);
+  EXPECT_TRUE(near(placeOf(round[360'000]), {0, 0, 0}, 1e-3f));
+  EXPECT_TRUE(near(axisOf(round[360'000], 0), {1, 0, 0}, 1e-3f));
+}
+
+TEST(PhMeshCopySettings, StepsEndBeforeThereIsNothingToSee) {
+  PhMeshCopySettings s;
+  s.layout = Layout::Steps;
+  s.count = 1000;
+  EXPECT_EQ(s.copies(0, 0), 1000u);
+  for (const float scale : {10.0f, 0.1f, 1.5f, 0.9f}) {
+    s.stepScale = scale;
+    const Copies copies = all(s);
+    EXPECT_LT(copies.size(), 1000u);
+    EXPECT_GT(copies.size(), 5u);
+    for (const PhMeshCopy &copy : copies)
+      EXPECT_TRUE(isShown(copy));
+    const float last = axisOf(copies.back(), 0).norm();
+    EXPECT_LE(std::abs(std::log10(last)), 6.01f);
+    EXPECT_GT(std::abs(std::log10(last * scale)), 5.99f);
+  }
+  for (const float none : {0.0f, -1.0f, std::nanf("")}) {
+    s.stepScale = none;
+    EXPECT_EQ(s.copies(0, 0), 1u);
+  }
+  s.count = -1;
+  EXPECT_EQ(s.copies(0, 0), 0u);
+}
+
 TEST(PhMeshCopySettings, EachDrawsItsOwnSizeAndTurnFromTheSeed) {
   PhMeshCopySettings s;
   s.gridCount = PhVector3i(20, 1, 20);
@@ -341,7 +440,7 @@ TEST(PhMeshCopiesComponent, EveryLayoutIsSaved) {
   for (const Layout layout :
        {Layout::Grid, Layout::Circle, Layout::Line, Layout::Surface,
         Layout::Points, Layout::Given, Layout::Spline, Layout::Particles,
-        Layout::Volume}) {
+        Layout::Volume, Layout::Steps}) {
     PhMeshCopiesComponent3d saved, loaded;
     saved.change(&PhMeshCopySettings::layout, layout, "layout");
     // One that is not the one there is.

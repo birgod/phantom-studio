@@ -958,6 +958,12 @@ void PhMeshCopiesComponent3d::lateUpdateContent() {
     d.status.ok(std::format("{} copies, {:.2f} times as far apart: closer "
                             "there would be too many.",
                             count, d.filling.wider));
+  else if (d.settings.layout == PhMeshCopyLayout::Steps && !d.bodies &&
+           count < std::min(d.settings.count, d.settings.MostCopies))
+    d.status.warning(
+        std::format("{} {}: the next would be too {} to see.", count,
+                    count == 1 ? "copy" : "copies",
+                    d.settings.stepScale > 1.0f ? "large" : "small"));
   else if (count == 0 && d.settings.layout == PhMeshCopyLayout::Given)
     d.status.info("Waiting for a Place Copies node to say where they are.");
   else if (d.settings.layout == PhMeshCopyLayout::Particles)
@@ -1222,8 +1228,9 @@ PH_REGISTRATION {
       .typeMeta(
           PhMeta::Description,
           "Draws a mesh, or several, many times over: in a grid, a circle or a "
-          "line, along a spline, all over what another node shows or inside "
-          "of it, or where a graph says (Place Copies).")
+          "line, step by step, along a spline, all over what another node "
+          "shows "
+          "or inside of it, or where a graph says (Place Copies).")
       .property("mesh", &C::mesh, &C::setMesh)
       .meta(PhMeta::Description,
             "The mesh to copy. With none, what the Mesh or the Text 3D beside "
@@ -1257,13 +1264,15 @@ PH_REGISTRATION {
             "Copies node or the placement says. Spline: along the source's "
             "Spline, as large as its points are. Particles: on each particle "
             "the source sends out, as large and turned as that is. Volume: in "
-            "a grid that fills the source's mesh.")
+            "a grid that fills the source's mesh. Steps: each the same move, "
+            "turn and size on from the one before it, as in a spiral.")
       .readOnlyProperty("isCounted",
                         [](const C &c) {
                           const Layout layout = c.settings().layout;
                           return layout == Layout::Circle ||
                                  layout == Layout::Line ||
                                  layout == Layout::Surface ||
+                                 layout == Layout::Steps ||
                                  layout == Layout::Spline;
                         })
       .meta(PhMeta::Transient)
@@ -1344,6 +1353,30 @@ PH_REGISTRATION {
       .meta(PhMeta::Step, 0.1)
       .meta(PhMeta::Description,
             "Where the last one stands. The first is at the node.")
+      .property("stepMove", read<&S::stepMove>(),
+                write<&S::stepMove>("stepMove"))
+      .meta(PhMeta::EditorVisibleWhen, "layout")
+      .meta(PhMeta::EditorVisibleEquals, Layout::Steps)
+      .meta(PhMeta::Step, 0.05)
+      .meta(PhMeta::Description,
+            "From each to the next, along the axes of the one before, and as "
+            "much further as that is larger. The first is at the node.")
+      .property("stepRotation", read<&S::stepRotation>(),
+                write<&S::stepRotation>("stepRotation"))
+      .meta(PhMeta::EditorVisibleWhen, "layout")
+      .meta(PhMeta::EditorVisibleEquals, Layout::Steps)
+      .meta(PhMeta::Step, 1)
+      .meta(PhMeta::Unit, "°")
+      .meta(PhMeta::Description, "How far each is turned from the one before.")
+      .property("stepScale", read<&S::stepScale>(),
+                write<&S::stepScale>("stepScale"))
+      .meta(PhMeta::EditorVisibleWhen, "layout")
+      .meta(PhMeta::EditorVisibleEquals, Layout::Steps)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Step, 0.01)
+      .meta(PhMeta::Description,
+            "How many times as large each is as the one before. They end where "
+            "one would be a million times as large or as small as the first.")
       .property("maxCopies", read<&S::maxCopies>(),
                 write<&S::maxCopies>("maxCopies"))
       .meta(PhMeta::EditorVisibleWhen, "isLimited")
@@ -1368,7 +1401,8 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Turns each with its place: its front (+Z) outwards on a circle "
             "and along a line or a spline, upright (+Y) on a surface, as the "
-            "particle is on one, and as the mesh is that they fill.")
+            "particle is on one, as the mesh is that they fill, and step by "
+            "step. Their places are the same without.")
       .property("sizeRange", read<&S::sizeRange>(),
                 write<&S::sizeRange>("sizeRange"))
       .meta(PhMeta::Min, 0)

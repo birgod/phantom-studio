@@ -65,6 +65,43 @@ std::optional<Eigen::Affine3f> placeOn(const PhSplinePath3d &path,
   return place;
 }
 
+// Goes from the first of a chain to the next, and the next. Each turn and size
+// is worked out from the first, so that a long one does not drift.
+class Chain {
+public:
+  explicit Chain(const PhMeshCopySettings &s)
+      : _move(s.stepMove.toEigen().cast<double>()),
+        _scale(std::max(s.stepScale, 0.0f)), _align(s.align) {
+    const Eigen::Vector3d angles =
+        s.stepRotation.toEigen().cast<double>() * std::numbers::pi / 180.0;
+    // As PhQuaternion::fromEulerYXZ has it.
+    _turn = Eigen::Quaterniond(
+        Eigen::AngleAxisd(angles.y(), Eigen::Vector3d::UnitY()) *
+        Eigen::AngleAxisd(angles.x(), Eigen::Vector3d::UnitX()) *
+        Eigen::AngleAxisd(angles.z(), Eigen::Vector3d::UnitZ()));
+  }
+
+  Eigen::Affine3f next() {
+    const Eigen::Matrix3d turned =
+        Eigen::AngleAxisd(_turn.angle() * _steps, _turn.axis()).matrix();
+    const double size = std::pow(_scale, _steps);
+    Eigen::Affine3f place = Eigen::Affine3f::Identity();
+    place.translation() = _at.cast<float>();
+    if (_align)
+      place.linear() = turned.cast<float>();
+    place.linear() *= static_cast<float>(size);
+    _at += turned * _move * size;
+    _steps += 1.0;
+    return place;
+  }
+
+private:
+  Eigen::Vector3d _move, _at = Eigen::Vector3d::Zero();
+  Eigen::AngleAxisd _turn;
+  double _scale, _steps = 0.0;
+  bool _align;
+};
+
 // Where the `i`th of `count` stands, in the node's space.
 Eigen::Affine3f placeOf(const PhMeshCopySettings &s, uint32_t i,
                         uint32_t count) {
@@ -122,6 +159,7 @@ Eigen::Affine3f placeOf(const PhMeshCopySettings &s, uint32_t i,
   case PhMeshCopyLayout::Spline:
   case PhMeshCopyLayout::Particles:
   case PhMeshCopyLayout::Volume:
+  case PhMeshCopyLayout::Steps:
     break;
   }
   return place;
@@ -137,6 +175,14 @@ size_t PhMeshCopyData::count() const {
 uint32_t PhMeshCopySettings::pointStride(size_t points) const {
   const size_t most = std::clamp(maxCopies, 1, MostCopies);
   return static_cast<uint32_t>(std::max<size_t>((points + most - 1) / most, 1));
+}
+
+uint32_t PhMeshCopySettings::mostSteps() const {
+  if (!(stepScale > 0.0f))
+    return 1;
+  const double each = std::abs(std::log(static_cast<double>(stepScale)));
+  const double steps = std::log(1e6) / each; // endless while each is as large
+  return steps < MostCopies ? static_cast<uint32_t>(steps) + 1 : MostCopies;
 }
 
 uint32_t PhMeshCopySettings::copies(size_t points, size_t given) const {
@@ -164,6 +210,9 @@ uint32_t PhMeshCopySettings::copies(size_t points, size_t given) const {
   }
   case PhMeshCopyLayout::Volume:
     wanted = std::min<uint64_t>(points, std::max(maxCopies, 1));
+    break;
+  case PhMeshCopyLayout::Steps:
+    wanted = std::min<uint64_t>(std::max(count, 0), mostSteps());
     break;
   case PhMeshCopyLayout::Given:
     wanted = given;
@@ -203,7 +252,12 @@ PhMeshCopySettings::place(uint32_t count, const PhMeshCopyData &data,
   const PhQuaternionf straight;
   const bool turnsAny = !randomRotation.toEigen().isZero(0.0f);
   const PhColor lit(light(tint.r), light(tint.g), light(tint.b), tint.a);
+  const bool isChain = layout == PhMeshCopyLayout::Steps;
+  Chain chain(*this);
   for (uint32_t i = 0; i < count; ++i) {
+    // One that is not shown is still a step on the way to the next.
+    const Eigen::Affine3f step =
+        isChain ? chain.next() : Eigen::Affine3f::Identity();
     if (!data.shown.empty() && !data.shown[i % data.shown.size()])
       continue;
     Random random(i, static_cast<uint32_t>(seed));
@@ -223,6 +277,8 @@ PhMeshCopySettings::place(uint32_t count, const PhMeshCopyData &data,
         break;
       copy = Eigen::Translation3f((*inside)[i].toEigen());
       copy.linear() = stand.toEigen().topLeftCorner<3, 3>();
+    } else if (isChain) {
+      copy = step;
     } else {
       copy = placeOf(*this, i, count);
     }
@@ -269,7 +325,8 @@ PH_REGISTRATION {
       .value("Given", PhMeshCopyLayout::Given)
       .value("Spline", PhMeshCopyLayout::Spline)
       .value("Particles", PhMeshCopyLayout::Particles)
-      .value("Volume", PhMeshCopyLayout::Volume);
+      .value("Volume", PhMeshCopyLayout::Volume)
+      .value("Steps", PhMeshCopyLayout::Steps);
   PhEnum<PhMeshCopyChoice>("MeshCopyChoice")
       .module("Render")
       .value("InTurn", PhMeshCopyChoice::InTurn)

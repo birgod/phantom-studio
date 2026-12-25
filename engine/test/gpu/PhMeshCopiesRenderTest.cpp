@@ -965,6 +965,33 @@ TEST_F(PhMeshCopiesRender, FillingABoxTheyAreAGrid) {
   }
 }
 
+TEST_F(PhMeshCopiesRender, StepByStepTheyGoWithTheNode) {
+  Stage stage;
+  stage.copy(box(0.1f, 0.1f, 0.1f), {});
+  stage.set(&S::layout, Layout::Steps);
+  stage.set(&S::count, 3);
+  stage.set(&S::stepMove, PhVector3f(0.0f, 0.0f, 1.0f));
+  stage.set(&S::stepRotation, PhVector3f(0.0f, 90.0f, 0.0f));
+  stage.node->transform().setPosition({5.0f, 0.0f, 0.0f});
+  stage.node->transform().setScale({2.0f, 2.0f, 2.0f});
+  EXPECT_EQ(stage.placed().size(), 3u);
+  EXPECT_EQ(stage.copies->status().severity, PhSeverity::Ok);
+  const auto &places = stage.copies->places();
+  ASSERT_EQ(places.copies.size(), 3u);
+  EXPECT_LT((placeOf(places.copies[2]) - PhVector3f(7.0f, 0.0f, 2.0f)).norm(),
+            1e-4f);
+  const PhAABB bounds = stage.copies->worldBounds();
+  EXPECT_LE(bounds.min.x(), 4.9f);
+  EXPECT_GE(bounds.max.x(), 7.1f);
+  EXPECT_GE(bounds.max.z(), 2.1f);
+
+  // It says so where they end before they are as many as asked for.
+  stage.set(&S::count, 100);
+  stage.set(&S::stepScale, 0.5f);
+  EXPECT_EQ(stage.placed().size(), 20u);
+  EXPECT_EQ(stage.copies->status().severity, PhSeverity::Warning);
+}
+
 TEST_F(PhMeshCopiesRender, WhatTheyFillTakesThemAlong) {
   Stage stage;
   auto *block = stage.add("Block");

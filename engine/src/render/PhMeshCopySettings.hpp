@@ -23,6 +23,7 @@ enum class PhMeshCopyLayout {
   Spline,    // along one another node has (PhSplineComponent3d)
   Particles, // one on each particle another node sends out
   Volume,    // in a grid that fills a mesh another node shows
+  Steps,     // each the same step on from the one before it
 };
 
 // Which of several meshes each copy is, while no data says.
@@ -65,10 +66,15 @@ struct PH_API PhMeshCopySettings {
   PhMeshCopyLayout layout = PhMeshCopyLayout::Grid;
   PhVector3i gridCount{5, 1, 5};
   PhVector3f spacing{1.5f, 1.5f, 1.5f};
-  int count = 12; // Circle, Line, Surface, Spline
+  int count = 12; // Circle, Line, Surface, Spline, Steps
   float radius = 3.0f;
   float arc = 360.0f; // degrees
   PhVector3f lineEnd{10.0f, 0.0f, 0.0f};
+  // From each to the next, along the axes of the one before and as large as it
+  // is: moved, then turned (degrees), then sized. The first is at the node.
+  PhVector3f stepMove{1.0f, 0.25f, 0.0f};
+  PhVector3f stepRotation{0.0f, 30.0f, 0.0f};
+  float stepScale = 1.0f;
   int maxCopies = 10000; // Points, Particles, Volume
   // How far they have gone along the spline, as from each to the next: 1 has
   // each where the one after it was. One that goes over the end comes in again
@@ -98,6 +104,9 @@ struct PH_API PhMeshCopySettings {
   bool isOnSource() const {
     return layout == PhMeshCopyLayout::Surface || isOnEach();
   }
+  // How many steps there are before one is a million times as large or as small
+  // as the first: past them there is nothing to see, and soon no number for it.
+  uint32_t mostSteps() const;
   // How many there are, with `points` in the cloud, or room for so many
   // particles, or so many places inside, and `given` in the data.
   uint32_t copies(size_t points, size_t given) const;
