@@ -11,6 +11,7 @@
 #include <vector>
 
 class PhCopyPlaces3dResource;
+class PhMaterial3dResource;
 class PhMesh3dResource;
 class PhNode3d;
 class PhSurfaceMaterial3dResource;
@@ -100,6 +101,8 @@ public:
   struct Part {
     std::shared_ptr<PhMesh3dResource> mesh;
     PhMatrix4f own = PhMatrix4f::Identity();
+    // By its slots; a slot without one is drawn with the first.
+    std::vector<std::shared_ptr<PhMaterial3dResource>> materials;
   };
   std::vector<std::vector<Part>> copiedShapes() const;
 

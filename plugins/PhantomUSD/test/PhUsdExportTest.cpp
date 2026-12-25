@@ -374,6 +374,88 @@ TEST_F(PhUsdExport, CopiesKeepTheirColours) {
   EXPECT_NEAR(base.b * light(second.b), 0.25f, 1e-4f);
 }
 
+// Several shapes, one of two meshes: each copy is the one it was, in its own
+// materials, and the meshes are where they were in it.
+TEST_F(PhUsdExport, CopiesOfSeveralShapesAreEachTheirs) {
+  const auto red = std::make_shared<PhPbrMaterial3dResource>();
+  red->setName("Red");
+  red->setBaseColor({1.0f, 0.0f, 0.0f, 1.0f});
+  const auto blue = std::make_shared<PhPbrMaterial3dResource>();
+  blue->setName("Blue");
+  blue->setBaseColor({0.0f, 0.0f, 1.0f, 1.0f});
+  PhNode3d *group = _root.createChild("Shapes");
+  draws(*group, "One", mesh(), {red});
+  PhNode3d *two = draws(*group, "Two", mesh(), {blue});
+  two->transform().setPosition({50, 0, 0}); // which does not matter
+  two->transform().setScale({2, 2, 2});     // which does
+  draws(*two, "Top", mesh(true), {red, blue})
+      ->transform()
+      .setPosition({0, 1, 3});
+  group->setActive(false);
+
+  auto copies = std::make_shared<PhMeshCopiesComponent3d>();
+  copies->change(&PhMeshCopySettings::layout, PhMeshCopyLayout::Line, "layout");
+  copies->change(&PhMeshCopySettings::count, 5, "count");
+  copies->change(&PhMeshCopySettings::lineEnd, PhVector3f(8, 0, 4), "lineEnd");
+  copies->setShapes(PhRef<PhNode3d>(group));
+  const auto &placed = *copies;
+  PhNode3d *field = _root.createChild("Field");
+  field->addComponent(std::move(copies));
+  const auto places = placed.places();
+  ASSERT_EQ(places.copies.size(), 5u);
+  ASSERT_EQ(places.shapes, (std::vector<uint32_t>{0, 1, 0, 1, 0}));
+
+  const std::string path = write("a.usda");
+  EXPECT_TRUE(_result.leftOut.empty());
+  const Ph3dDecodeResult result = read(path);
+  const auto colorOf = [&](int primitive) {
+    const PhColor &color =
+        result.materials[result.primitives[primitive].material].baseColor;
+    return std::pair(color.r, color.b);
+  };
+  const std::pair kRed(1.0f, 0.0f), kBlue(0.0f, 1.0f);
+  int ones = 0, twos = 0, tops = 0;
+  for (const Ph3dDecodeNode &node : result.nodes) {
+    if (node.copies < 0)
+      continue;
+    const Ph3dDecodeCopies &are = result.copies[node.copies];
+    const bool isTop = node.primitives.size() == 2;
+    ASSERT_FALSE(node.primitives.empty());
+    const bool isOne = !isTop && colorOf(node.primitives[0]) == kRed;
+    ++(isTop ? tops : isOne ? ones : twos);
+    SCOPED_TRACE(isTop ? "Top" : isOne ? "One" : "Two");
+    if (isTop) {
+      EXPECT_EQ(colorOf(node.primitives[0]), kRed);
+      EXPECT_EQ(colorOf(node.primitives[1]), kBlue);
+    } else if (!isOne) {
+      EXPECT_EQ(colorOf(node.primitives[0]), kBlue);
+    }
+    std::vector<PhVector3f> expected;
+    for (size_t i = 0; i < places.copies.size(); ++i) {
+      if ((places.shapes[i] == 0) != isOne)
+        continue;
+      const float *rows = places.copies[i].rows;
+      // Of what is twice as large, twice as far from the copy's own place.
+      const PhVector3f in = isTop ? PhVector3f(0, 2, 6) : PhVector3f(0, 0, 0);
+      const auto along = [&](int row) {
+        const float *of = rows + row * 4;
+        return of[0] * in.x() + of[1] * in.y() + of[2] * in.z() + of[3];
+      };
+      expected.emplace_back(along(0), along(1), along(2));
+    }
+    ASSERT_EQ(are.positions.size(), expected.size());
+    for (size_t i = 0; i < expected.size(); ++i) {
+      // A stage turns copies in half precision.
+      expectNear(are.positions[i], expected[i], 1e-2f);
+      const float size = isOne ? 1.0f : 2.0f;
+      expectNear(are.scales[i], {size, size, size}, 1e-3f);
+    }
+  }
+  EXPECT_EQ(ones, 1);
+  EXPECT_EQ(twos, 1);
+  EXPECT_EQ(tops, 1);
+}
+
 // No preview surface adds its light to what is behind it.
 TEST_F(PhUsdExport, SaysThatAGlowIsNotWritten) {
   const auto glow = std::make_shared<PhPbrMaterial3dResource>();

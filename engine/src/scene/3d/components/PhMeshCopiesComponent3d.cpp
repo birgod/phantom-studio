@@ -807,7 +807,12 @@ PhMeshCopiesComponent3d::copiedShapes() const {
   std::vector<std::vector<Part>> shapes;
   for (Piece &piece : _impl->pieces()) {
     shapes.resize(piece.shape + 1);
-    shapes.back().push_back({std::move(piece.mesh), piece.own});
+    Part part{std::move(piece.mesh), piece.own, {}};
+    if (piece.renderer)
+      part.materials = piece.renderer->materials();
+    else
+      part.materials.assign(_impl->materials.begin(), _impl->materials.end());
+    shapes.back().push_back(std::move(part));
   }
   return shapes;
 }

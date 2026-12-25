@@ -418,23 +418,64 @@ private:
           UsdShadeTokens->materialBind, UsdGeomTokens->partition);
   }
 
+  // One of the meshes of what is copied, as it is written.
+  struct Copied {
+    std::shared_ptr<PhMesh3d> mesh;
+    Eigen::Matrix4f own; // from it to the copy, out of the engine's frame
+    std::vector<Part> parts;
+    std::vector<std::shared_ptr<PhMaterial3dResource>> materials;
+  };
+
+  std::vector<Copied>
+  copiedOf(const std::vector<PhMeshCopiesComponent3d::Part> &shape) {
+    std::vector<Copied> all;
+    for (const PhMeshCopiesComponent3d::Part &from : shape) {
+      auto mesh = from.mesh ? from.mesh->mesh() : nullptr;
+      if (!mesh || !mesh->isValid() ||
+          mesh->topology() != PhMesh3d::Topology::Triangles) {
+        ++_leftOut["mesh of lines, or of nothing"];
+        continue;
+      }
+      Copied to{std::move(mesh),
+                phUsdOutOf(Eigen::Matrix4f(from.own.toEigen())),
+                {},
+                from.materials};
+      cornersOf(*to.mesh, to.parts);
+      // A slot without one is drawn with the first.
+      if (!to.materials.empty())
+        for (const Part &part : to.parts) {
+          if (part.slot >= to.materials.size())
+            to.materials.resize(part.slot + 1);
+          if (!to.materials[part.slot])
+            to.materials[part.slot] = to.materials[0];
+        }
+      all.push_back(std::move(to));
+    }
+    return all;
+  }
+
   void addCopies(const PhNode3d &node, const PhMeshCopiesComponent3d &from,
                  const SdfPath &path) {
-    const auto source = from.copiedMesh();
-    const auto mesh = source ? source->mesh() : nullptr;
+    std::vector<std::vector<Copied>> shapes;
+    for (const auto &shape : from.copiedShapes())
+      shapes.push_back(copiedOf(shape));
     const PhMeshCopiesComponent3d::Places &places = from.places();
     const auto to = UsdGeomPointInstancer::Define(_stage, path);
-    if (!places.areKnown || !mesh || !mesh->isValid()) {
+    if (!places.areKnown) {
       ++_leftOut["copies whose places only the GPU knows"];
       return;
     }
+    if (std::ranges::all_of(shapes, &std::vector<Copied>::empty))
+      return;
     const Eigen::Matrix4f home = node.worldMatrix().toEigen().inverse();
+    VtIntArray which;
     VtVec3fArray positions;
     VtQuathArray turns;
     VtVec3fArray scales;
     VtVec3fArray colors;
     bool colored = false;
-    for (const PhMeshCopy &copy : places.copies) {
+    for (size_t i = 0; i < places.copies.size(); ++i) {
+      const PhMeshCopy &copy = places.copies[i];
       Eigen::Matrix4f at = Eigen::Matrix4f::Identity();
       at.topRows<3>() =
           Eigen::Map<const Eigen::Matrix<float, 3, 4, Eigen::RowMajor>>(
@@ -445,6 +486,8 @@ private:
       if (!phUsdPose(phUsdOutOf(Eigen::Matrix4f(home * at)).cast<double>(),
                      pose))
         ++_leftOut["shear of a copy"];
+      which.push_back(
+          i < places.shapes.size() ? static_cast<int>(places.shapes[i]) : 0);
       positions.push_back(
           GfVec3f(pose.position.x(), pose.position.y(), pose.position.z()));
       const PhQuaternionf &q = pose.rotation;
@@ -454,66 +497,83 @@ private:
       colors.push_back(GfVec3f(copy.color[0], copy.color[1], copy.color[2]));
       colored |= colors.back() != GfVec3f(1.0f);
     }
-    const auto slots = from.materials();
-    std::vector<std::shared_ptr<PhMaterial3dResource>> materials(slots.begin(),
-                                                                 slots.end());
-    // A slot without one is drawn with the first.
-    std::vector<Part> parts;
-    cornersOf(*mesh, parts);
-    if (!materials.empty())
-      for (const Part &part : parts) {
-        if (part.slot >= materials.size())
-          materials.resize(part.slot + 1);
-        if (!materials[part.slot])
-          materials[part.slot] = materials[0];
-      }
-    if (colored)
-      colored = tintCopies(*mesh, parts, materials, colors);
-    const SdfPath prototype = phUsdFreePath(_stage, path, "Prototype");
-    addMesh(mesh, materials, prototype, colored);
-    to.CreatePrototypesRel().SetTargets({prototype});
-    to.CreateProtoIndicesAttr().Set(VtIntArray(positions.size(), 0));
+    SdfPathVector prototypes;
+    bool anyColored = false;
+    for (size_t i = 0; i < shapes.size(); ++i) {
+      const bool tinted =
+          colored && tintCopies(shapes[i], which, static_cast<int>(i), colors);
+      anyColored |= tinted;
+      prototypes.push_back(addPrototype(shapes[i], path, tinted));
+    }
+    to.CreatePrototypesRel().SetTargets(prototypes);
+    to.CreateProtoIndicesAttr().Set(which);
     to.CreatePositionsAttr().Set(positions);
     to.CreateOrientationsAttr().Set(turns);
     to.CreateScalesAttr().Set(scales);
-    if (colored)
+    if (anyColored)
       UsdGeomPrimvarsAPI(to)
           .CreatePrimvar(UsdGeomTokens->primvarsDisplayColor,
                          SdfValueTypeNames->Color3fArray, UsdGeomTokens->vertex)
           .Set(colors);
   }
 
-  // Puts the colour of the material in that of each copy, which is all of the
-  // colour there. False when a stage has no place for the copies' colours.
-  bool tintCopies(
-      const PhMesh3d &mesh, const std::vector<Part> &parts,
-      const std::vector<std::shared_ptr<PhMaterial3dResource>> &materials,
-      VtVec3fArray &colors) {
+  // One mesh where the copy is, or several under one prim.
+  SdfPath addPrototype(const std::vector<Copied> &shape, const SdfPath &under,
+                       bool tinted) {
+    const SdfPath path = phUsdFreePath(_stage, under, "Prototype");
+    if (shape.size() == 1 && shape[0].own.isIdentity(0.0f)) {
+      addMesh(shape[0].mesh, shape[0].materials, path, tinted);
+      return path;
+    }
+    UsdGeomXform::Define(_stage, path);
+    for (const Copied &each : shape) {
+      const SdfPath at = phUsdFreePath(_stage, path, "Mesh");
+      addMesh(each.mesh, each.materials, at, tinted);
+      phUsdPlace(UsdGeomXformable(_stage->GetPrimAtPath(at)), each.own);
+    }
+    return path;
+  }
+
+  // Puts the colour of the shape's material in that of each copy of it, which
+  // is all of the colour there. False when a stage has no place for the copies'
+  // colours, which are white then.
+  bool tintCopies(const std::vector<Copied> &shape, const VtIntArray &which,
+                  int number, VtVec3fArray &colors) {
+    const auto each = [&](auto &&change) {
+      for (size_t i = 0; i < colors.size(); ++i)
+        if (which[i] == number)
+          change(colors[i]);
+    };
+    bool any = false;
+    each([&](const GfVec3f &color) { any |= color != GfVec3f(1.0f); });
     const auto leave = [&](const char *what) {
-      ++_leftOut[what];
+      if (any && what)
+        ++_leftOut[what];
+      each([](GfVec3f &color) { color = GfVec3f(1.0f); });
       return false;
     };
-    if (std::ranges::any_of(mesh.vertices(), [](const auto &vertex) {
-          const PhColor &color = vertex.color;
-          return color.r != 1.0f || color.g != 1.0f || color.b != 1.0f;
-        }))
-      return leave("colours of copies whose vertices have their own");
     std::vector<GfVec3f> tints;
-    for (const Part &part : parts) {
-      const auto material =
-          part.slot < materials.size() ? materials[part.slot] : nullptr;
-      if (PhUsdMaterialWriter::hasColorMap(material.get()))
-        return leave("colours of copies under a picture");
-      const PhColor tint = PhUsdMaterialWriter::tintOf(material.get());
-      tints.emplace_back(tint.r, tint.g, tint.b);
+    for (const Copied &of : shape) {
+      if (std::ranges::any_of(of.mesh->vertices(), [](const auto &vertex) {
+            const PhColor &color = vertex.color;
+            return color.r != 1.0f || color.g != 1.0f || color.b != 1.0f;
+          }))
+        return leave("colours of copies whose vertices have their own");
+      for (const Part &part : of.parts) {
+        const auto material =
+            part.slot < of.materials.size() ? of.materials[part.slot] : nullptr;
+        if (PhUsdMaterialWriter::hasColorMap(material.get()))
+          return leave("colours of copies under a picture");
+        const PhColor tint = PhUsdMaterialWriter::tintOf(material.get());
+        tints.emplace_back(tint.r, tint.g, tint.b);
+      }
     }
     if (tints.empty())
-      return false;
+      return leave(nullptr);
     if (std::ranges::any_of(
             tints, [&](const GfVec3f &tint) { return tint != tints[0]; }))
       return leave("colours of copies in more than one material");
-    for (GfVec3f &color : colors)
-      color = GfCompMult(color, tints[0]);
+    each([&](GfVec3f &color) { color = GfCompMult(color, tints[0]); });
     return true;
   }
 
