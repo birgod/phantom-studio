@@ -139,13 +139,16 @@ void triangulate(const std::vector<GfVec3f> &corners, const GfVec3f &normal,
 // than half full. With `points`, once for each point it is at.
 class Welder {
 public:
-  Welder(std::vector<Ph3dDecodeVertex> &vertices, std::vector<uint32_t> *points,
+  Welder(Ph3dDecodeMesh &mesh, bool hasSecond, std::vector<uint32_t> *points,
          size_t most)
-      : _vertices(vertices), _points(points),
+      : _vertices(mesh.vertices),
+        _second(hasSecond ? &mesh.secondTexCoords : nullptr), _points(points),
         _table(std::bit_ceil(most * 2 + 1), kFree) {}
 
-  uint32_t add(const Ph3dDecodeVertex &vertex, uint32_t point) {
-    const Words words = wordsOf(vertex);
+  // `second` is left out where the mesh has none.
+  uint32_t add(const Ph3dDecodeVertex &vertex, const PhVector2f &second,
+               uint32_t point) {
+    const Words words = wordsOf(vertex, second);
     uint64_t hash = 0xcbf29ce484222325ull ^ (_points ? point : 0u);
     for (const uint32_t word : words)
       hash = (std::rotl(hash, 23) ^ word) * 0x9e3779b97f4a7c15ull;
@@ -154,29 +157,34 @@ public:
       if (_table[at] == kFree) {
         _table[at] = static_cast<uint32_t>(_vertices.size());
         _vertices.push_back(vertex);
+        if (_second)
+          _second->push_back(second);
         if (_points)
           _points->push_back(point);
         return _table[at];
       }
       if ((!_points || (*_points)[_table[at]] == point) &&
-          wordsOf(_vertices[_table[at]]) == words)
+          wordsOf(_vertices[_table[at]],
+                  _second ? (*_second)[_table[at]] : second) == words)
         return _table[at];
     }
   }
 
 private:
-  using Words = std::array<uint32_t, 12>;
+  using Words = std::array<uint32_t, 14>;
   static constexpr uint32_t kFree = UINT32_MAX;
 
-  static Words wordsOf(const Ph3dDecodeVertex &v) {
-    const std::array<float, 12> numbers{
+  static Words wordsOf(const Ph3dDecodeVertex &v, const PhVector2f &second) {
+    const std::array<float, 14> numbers{
         v.position.x(), v.position.y(), v.position.z(), v.normal.x(),
         v.normal.y(),   v.normal.z(),   v.color.r,      v.color.g,
-        v.color.b,      v.color.a,      v.texCoord.x(), v.texCoord.y()};
+        v.color.b,      v.color.a,      v.texCoord.x(), v.texCoord.y(),
+        second.x(),     second.y()};
     return std::bit_cast<Words>(numbers);
   }
 
   std::vector<Ph3dDecodeVertex> &_vertices;
+  std::vector<PhVector2f> *_second;
   std::vector<uint32_t> *_points;
   std::vector<uint32_t> _table;
 };
@@ -207,6 +215,12 @@ UsdGeomPrimvar uvOf(const UsdPrim &prim, const TfToken &name) {
     }
   }
   return best;
+}
+
+// USD counts V up from the bottom; the engine down from the top.
+PhVector2f movedBy(const Eigen::Affine2f &transform, float u, float v) {
+  const Eigen::Vector2f moved = transform * Eigen::Vector2f(u, v);
+  return PhVector2f(moved.x(), 1.0f - moved.y());
 }
 
 } // namespace
@@ -313,7 +327,10 @@ Ph3dDecodeMesh PhUsdGeometry::part(const PhUsdLayout &layout,
   }
 
   const UsdGeomPrimvarsAPI primvars(_prim);
-  const auto uvs = valuesOf<GfVec2f>(uvOf(_prim, layout.uvSet), _time);
+  const auto uvs = valuesOf<GfVec2f>(uvOf(_prim, layout.uv.set), _time);
+  Laid<GfVec2f> secondUvs;
+  if (layout.secondUv)
+    secondUvs = valuesOf<GfVec2f>(uvOf(_prim, layout.secondUv->set), _time);
   Laid<GfVec3f> colors;
   if (!layout.colorSet.IsEmpty())
     colors = valuesOf<GfVec3f>(
@@ -332,7 +349,7 @@ Ph3dDecodeMesh PhUsdGeometry::part(const PhUsdLayout &layout,
                   : 0;
   else
     most = _indices.size();
-  Welder welder(made.vertices, points, most);
+  Welder welder(made, layout.secondUv.has_value(), points, most);
   std::vector<GfVec3f> corners;
   std::vector<std::array<int, 3>> triangles;
   const auto addFace = [&](size_t face) {
@@ -369,13 +386,13 @@ Ph3dDecodeMesh PhUsdGeometry::part(const PhUsdLayout &layout,
         if (const float *opacity = opacities.at(at))
           v.color.a = *opacity;
         v.texCoord = PhVector2f(0.0f, 0.0f);
-        if (const GfVec2f *uv = uvs.at(at)) {
-          const Eigen::Vector2f moved =
-              layout.uv * Eigen::Vector2f((*uv)[0], (*uv)[1]);
-          // USD counts V up from the bottom; the engine down from the top.
-          v.texCoord = PhVector2f(moved.x(), 1.0f - moved.y());
-        }
-        made.indices.push_back(welder.add(v, static_cast<uint32_t>(at.point)));
+        if (const GfVec2f *uv = uvs.at(at))
+          v.texCoord = movedBy(layout.uv.transform, (*uv)[0], (*uv)[1]);
+        PhVector2f second(0.0f, 0.0f);
+        if (const GfVec2f *uv = secondUvs.at(at))
+          second = movedBy(layout.secondUv->transform, (*uv)[0], (*uv)[1]);
+        made.indices.push_back(
+            welder.add(v, second, static_cast<uint32_t>(at.point)));
       }
   };
   if (!faces) {
@@ -464,10 +481,11 @@ Ph3dDecodeMesh PhUsdGeometry::shapePart(const PhUsdLayout &layout) const {
                              color.values[0][2], 1.0f);
     if (!layout.opacitySet.IsEmpty() && !opacity.values.empty())
       vertex.color.a = opacity.values[0];
-    const Eigen::Vector2f moved =
-        layout.uv *
-        Eigen::Vector2f(vertex.texCoord.x(), 1.0f - vertex.texCoord.y());
-    vertex.texCoord = PhVector2f(moved.x(), 1.0f - moved.y());
+    const float u = vertex.texCoord.x();
+    const float v = 1.0f - vertex.texCoord.y();
+    vertex.texCoord = movedBy(layout.uv.transform, u, v);
+    if (layout.secondUv)
+      made.secondTexCoords.push_back(movedBy(layout.secondUv->transform, u, v));
   }
   return made;
 }

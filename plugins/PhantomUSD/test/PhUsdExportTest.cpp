@@ -303,7 +303,7 @@ TEST_F(PhUsdExport, PicturesLieAsTheyDid) {
   EXPECT_EQ(steps, 2u);
 }
 
-TEST_F(PhUsdExport, SecondTextureCoordinatesAreWritten) {
+TEST_F(PhUsdExport, SecondTextureCoordinatesAreAsTheyWere) {
   using namespace pxr;
   const auto texture = std::make_shared<PhImageTextureResource>();
   texture->setName("Paint");
@@ -323,7 +323,7 @@ TEST_F(PhUsdExport, SecondTextureCoordinatesAreWritten) {
 
   const UsdStageRefPtr stage = UsdStage::Open(write("a.usda"));
   ASSERT_TRUE(stage);
-  std::set<std::string> read;
+  std::set<std::string> sets;
   size_t meshes = 0;
   for (const UsdPrim &prim : stage->Traverse()) {
     TfToken shader;
@@ -331,7 +331,7 @@ TEST_F(PhUsdExport, SecondTextureCoordinatesAreWritten) {
         id && id.Get(&shader) && shader == TfToken("UsdPrimvarReader_float2")) {
       std::string name;
       ASSERT_TRUE(prim.GetAttribute(TfToken("inputs:varname")).Get(&name));
-      read.insert(name);
+      sets.insert(name);
     }
     if (UsdAttribute at = prim.GetAttribute(TfToken("primvars:st1"))) {
       VtVec2fArray corners;
@@ -344,7 +344,26 @@ TEST_F(PhUsdExport, SecondTextureCoordinatesAreWritten) {
     }
   }
   EXPECT_EQ(meshes, 1u);
-  EXPECT_EQ(read, (std::set<std::string>{"st", "st1"}));
+  EXPECT_EQ(sets, (std::set<std::string>{"st", "st1"}));
+
+  const Ph3dDecodeResult back = read((_files.root() / "a.usda").string());
+  ASSERT_EQ(back.primitives.size(), 1u);
+  const Ph3dDecodeMesh &made = back.primitives[0].mesh;
+  ASSERT_EQ(made.secondTexCoords.size(), made.vertices.size());
+  for (size_t i = 0; i < made.vertices.size(); ++i) {
+    // Which corner it is, its place says.
+    const PhVector3f &at = made.vertices[i].position;
+    const PhVector2f &was =
+        shape->mesh()->secondTexCoords()[at.x() != 0.0f   ? 1
+                                         : at.y() != 0.0f ? 2
+                                         : at.z() != 0.0f ? 3
+                                                          : 0];
+    EXPECT_NEAR(made.secondTexCoords[i].x(), was.x(), 1e-5f);
+    EXPECT_NEAR(made.secondTexCoords[i].y(), was.y(), 1e-5f);
+  }
+  EXPECT_EQ(
+      back.materials.at(0).mapPlacements,
+      (std::vector<PhMapPlacement>{{PhPbrMap::GeometryOcclusion, second}}));
 }
 
 TEST_F(PhUsdExport, PicturesOfOneNameAreFilesOfTheirOwn) {

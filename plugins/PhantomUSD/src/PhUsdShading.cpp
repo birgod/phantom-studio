@@ -97,12 +97,12 @@ PhUsdTexture phUsdUvTexture(const UsdShadeShader &shader,
       texture.take(static_cast<int>(at));
   texture.wrapU = phUsdWrap(phUsdText(phUsdConstant(shader, "wrapS", time)));
   texture.wrapV = phUsdWrap(phUsdText(phUsdConstant(shader, "wrapT", time)));
-  phUsdUv(shader, "st", time, texture.uvSet, texture.uv);
+  phUsdUv(shader, "st", time, texture.uv);
   return texture;
 }
 
 bool phUsdUv(UsdShadeShader shader, const char *input, UsdTimeCode time,
-             TfToken &set, Eigen::Affine2f &transform) {
+             PhUsdCoordinates &uv) {
   constexpr float kDegree = std::numbers::pi_v<float> / 180.0f;
   // Longer chains than this are loops.
   for (int depth = 0; depth < 16; ++depth) {
@@ -119,7 +119,7 @@ bool phUsdUv(UsdShadeShader shader, const char *input, UsdTimeCode time,
                             .value_or(GfVec4f(fallback));
       return Eigen::Vector2f(v[0], v[1]);
     };
-    // What it does to the coordinates; `transform` is of what comes after.
+    // What it does to the coordinates; `uv` has that of what comes after.
     Eigen::Affine2f step = Eigen::Affine2f::Identity();
     input = "in";
     if (kind.starts_with("ND_"))
@@ -156,18 +156,18 @@ bool phUsdUv(UsdShadeShader shader, const char *input, UsdTimeCode time,
       input = "in1";
     } else if (is("texcoord")) {
       const int index = static_cast<int>(numbers("index", 0.0f).x());
-      set = TfToken(index == 0 ? "st" : "st" + std::to_string(index));
+      uv.set = TfToken(index == 0 ? "st" : "st" + std::to_string(index));
       return true;
     } else if (is("geompropvalue") || is("UsdPrimvarReader")) {
       if (const std::string name = phUsdText(phUsdConstant(
               shader, is("geompropvalue") ? "geomprop" : "varname", time));
           !name.empty())
-        set = TfToken(name);
+        uv.set = TfToken(name);
       return true;
     } else if (!is("dot")) {
       return false;
     }
-    transform = transform * step;
+    uv.transform = uv.transform * step;
   }
   return false;
 }

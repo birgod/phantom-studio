@@ -1,9 +1,11 @@
 #include "codec/3d/impl/PhFbxCodec.hpp"
 
 #include "codec/PhCodecs.hpp"
+#include "core/PhLog.hpp"
 #include "os/PhFilePath.hpp"
 #include <reflection/PhReflection.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstring>
@@ -131,13 +133,44 @@ PhColor mapColor(const ufbx_material_map &map, const PhColor &fallback) {
                  static_cast<float>(map.value_vec3.z), 1.0f);
 }
 
+// The texture coordinates a material's maps lie by: the names of up to two of
+// a mesh's sets, that of the engine's first set first. A name no mesh has ("",
+// "default") stands for a mesh's usual one, and is empty here.
+using UvSets = std::vector<std::string>;
+
+const ufbx_uv_set *uvSetOf(const ufbx_mesh &mesh, const std::string &name) {
+  for (const ufbx_uv_set &set : mesh.uv_sets)
+    if (toString(set.name) == name)
+      return &set;
+  return mesh.uv_sets.count ? &mesh.uv_sets.data[0] : nullptr;
+}
+
+bool isUvSet(const ufbx_scene &scene, const std::string &name) {
+  return std::ranges::any_of(scene.meshes, [&](const ufbx_mesh *mesh) {
+    return std::ranges::any_of(mesh->uv_sets, [&](const ufbx_uv_set &set) {
+      return toString(set.name) == name;
+    });
+  });
+}
+
+PhVector2f texCoordAt(const ufbx_uv_set *set, uint32_t index) {
+  if (!set || !set->vertex_uv.exists)
+    return PhVector2f(0.0f, 0.0f);
+  const ufbx_vec2 uv = ufbx_get_vertex_vec2(&set->vertex_uv, index);
+  // FBX and OBJ count V up from the bottom; the engine, like glTF, down from
+  // the top.
+  return PhVector2f(static_cast<float>(uv.x), 1.0f - static_cast<float>(uv.y));
+}
+
 // ufbx has already done the hard part: whatever the file was authored with --
 // Phong, Lambert, Standard Surface, Principled BSDF -- arrives normalised onto
 // one PBR parameter set. That set is very nearly OpenPBR's, so this is a
 // transcription rather than a conversion.
 Ph3dDecodeMaterial
-translateMaterial(const ufbx_material &material, Ph3dDecodeResult &out,
-                  std::unordered_map<const ufbx_texture *, int> &seen) {
+translateMaterial(const ufbx_scene &scene, const ufbx_material &material,
+                  Ph3dDecodeResult &out,
+                  std::unordered_map<const ufbx_texture *, int> &seen,
+                  UvSets &uvSets) {
   const ufbx_material_pbr_maps &pbr = material.pbr;
   Ph3dDecodeMaterial result;
   result.name = toString(material.name);
@@ -196,6 +229,36 @@ translateMaterial(const ufbx_material &material, Ph3dDecodeResult &out,
   if (pbr.metalness.texture && pbr.metalness.texture == pbr.roughness.texture)
     result.metalnessRoughnessMap = takeTexture(pbr.metalness, out, seen);
 
+  const auto lies = [&](PhPbrMap map, const ufbx_material_map &from,
+                        int taken) {
+    if (taken < 0)
+      return;
+    std::string name = toString(from.texture->uv_set);
+    if (!isUvSet(scene, name))
+      name.clear();
+    auto at = std::ranges::find(uvSets, name);
+    if (at == uvSets.end() && uvSets.size() == 2) {
+      PH_LOG_WARN("PhFbxCodec: '{}' has textures by more than two sets of "
+                  "texture coordinates; that by '{}' lies by the first",
+                  result.name, name);
+      return;
+    }
+    if (at == uvSets.end())
+      at = uvSets.insert(at, std::move(name));
+    if (at == uvSets.begin())
+      return;
+    PhUvPlacement second;
+    second.uvSet = 1;
+    result.mapPlacements.push_back({map, second});
+  };
+  lies(PhPbrMap::BaseColor, pbr.base_color, result.baseColorMap);
+  lies(PhPbrMap::Normal, pbr.normal_map, result.normalMap);
+  lies(PhPbrMap::MetalnessRoughness, pbr.metalness,
+       result.metalnessRoughnessMap);
+  lies(PhPbrMap::GeometryOcclusion, pbr.ambient_occlusion,
+       result.geometryOcclusionMap);
+  lies(PhPbrMap::EmissionColor, pbr.emission_color, result.emissionColorMap);
+
   return result;
 }
 
@@ -245,13 +308,15 @@ bool PhFbxCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
   // does not own them.
   std::unordered_map<const ufbx_texture *, int> textureIndices;
   std::unordered_map<const ufbx_material *, int> materialIndices;
+  std::vector<UvSets> uvSets; // of each
   out.materials.reserve(scene->materials.count);
   for (size_t i = 0; i < scene->materials.count; ++i) {
     const ufbx_material *material = scene->materials.data[i];
     if (!material)
       continue;
     materialIndices.emplace(material, static_cast<int>(out.materials.size()));
-    out.materials.push_back(translateMaterial(*material, out, textureIndices));
+    out.materials.push_back(translateMaterial(
+        *scene, *material, out, textureIndices, uvSets.emplace_back()));
   }
 
   // A node's mesh, one primitive per material, in the node's own space (the
@@ -342,7 +407,21 @@ bool PhFbxCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
           primitiveData.material = it->second;
       }
 
+      // By the names its material has for them. A second set no texture lies
+      // by comes along all the same.
+      const UvSets named = primitiveData.material >= 0
+                               ? uvSets[primitiveData.material]
+                               : UvSets();
+      const ufbx_uv_set *uvs =
+          uvSetOf(*fbxMesh, named.empty() ? std::string() : named[0]);
+      const ufbx_uv_set *secondUvs = nullptr;
+      if (named.size() > 1)
+        secondUvs = uvSetOf(*fbxMesh, named[1]);
+      else if (fbxMesh->uv_sets.count > 1)
+        secondUvs = &fbxMesh->uv_sets.data[uvs == &fbxMesh->uv_sets.data[0]];
+
       std::vector<Ph3dDecodeVertex> vertices;
+      std::vector<PhVector2f> secondTexCoords;
       std::vector<uint32_t> indices;
       std::vector<uint32_t> posIndices;
       std::vector<uint32_t> sourceVertex; // the mesh's vertex each one is
@@ -390,15 +469,9 @@ bool PhFbxCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
                   fbxMesh->vertex_position.indices.data[index]);
             }
 
-            if (fbxMesh->vertex_uv.exists) {
-              ufbx_vec2 uv = ufbx_get_vertex_vec2(&fbxMesh->vertex_uv, index);
-              // FBX and OBJ count V up from the bottom; the engine, like
-              // glTF, down from the top.
-              v.texCoord = PhVector2f(static_cast<float>(uv.x),
-                                      1.0f - static_cast<float>(uv.y));
-            } else {
-              v.texCoord = PhVector2f(0.0f, 0.0f);
-            }
+            v.texCoord = texCoordAt(uvs, index);
+            if (secondUvs)
+              secondTexCoords.push_back(texCoordAt(secondUvs, index));
 
             if (fbxMesh->vertex_color.exists) {
               ufbx_vec4 color =
@@ -513,6 +586,7 @@ bool PhFbxCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
       }
 
       primitiveData.mesh.vertices = std::move(vertices);
+      primitiveData.mesh.secondTexCoords = std::move(secondTexCoords);
       primitiveData.mesh.indices = std::move(indices);
       primitiveData.mesh.joints = std::move(jointsOf);
       primitiveData.mesh.weights = std::move(weightsOf);

@@ -19,6 +19,16 @@
 // it: values, and textures each of whose channels is one of a file's, scaled
 // and moved.
 
+// Which primvar something is laid out by, and how that is moved first.
+struct PhUsdCoordinates {
+  pxr::TfToken set;
+  Eigen::Affine2f transform = Eigen::Affine2f::Identity();
+
+  bool isAs(const PhUsdCoordinates &other) const {
+    return set == other.set && transform.isApprox(other.transform, 1e-5f);
+  }
+};
+
 struct PhUsdTexture {
   std::string path; // resolved; empty when there is none to read
   // By the channel it puts out: which of the file's that is, and what is done
@@ -30,8 +40,7 @@ struct PhUsdTexture {
   std::string colorSpace = "auto"; // or "sRGB" or "raw"
   PhTextureWrap wrapU = PhTextureWrap::Repeat;
   PhTextureWrap wrapV = PhTextureWrap::Repeat;
-  pxr::TfToken uvSet{"st"};
-  Eigen::Affine2f uv = Eigen::Affine2f::Identity();
+  PhUsdCoordinates uv{pxr::TfToken("st")};
 
   bool isPlain() const {
     return from == std::array{0, 1, 2, 3} && scale == pxr::GfVec4f(1.0f) &&
@@ -115,5 +124,4 @@ PhTextureWrap phUsdWrap(const std::string &name);
 // Which primvar a texture is laid out by, and how that is moved, from the input
 // that says so; false when a part of it was not read.
 bool phUsdUv(pxr::UsdShadeShader shader, const char *input,
-             pxr::UsdTimeCode time, pxr::TfToken &set,
-             Eigen::Affine2f &transform);
+             pxr::UsdTimeCode time, PhUsdCoordinates &uv);

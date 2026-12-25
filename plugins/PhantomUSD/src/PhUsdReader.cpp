@@ -685,8 +685,8 @@ private:
       return;
 
     PhUsdLayout layout;
-    layout.uvSet = surface.uvSet;
     layout.uv = surface.uv;
+    layout.secondUv = surface.secondUv;
     layout.colorSet = surface.colorSet;
     if (!material)
       layout.opacitySet = UsdGeomTokens->primvarsDisplayOpacity;

@@ -712,6 +712,132 @@ TEST(PhUsdRead, MovesCoordinatesAsTheMaterialSays) {
   EXPECT_TRUE(found);
 }
 
+// One way is the mesh's first coordinates, another its second; a third there is
+// no place for.
+TEST(PhUsdRead, TexturesLaidOutTwoWaysLieByTwoSets) {
+  PhUsdTestFiles files;
+  files.png("a.png", {1, 2, 3});
+  const auto by = [](std::string node, const std::string &coordinates) {
+    const std::string direct = "inputs:st.connect = </World/Looks/Paint/St.";
+    return node.replace(node.find(direct), direct.size(),
+                        "inputs:st.connect = </World/Looks/Paint/" +
+                            coordinates + ".");
+  };
+  std::string text = withMaterial(
+      from("color3f", "diffuseColor", "Tex", "rgb") +
+          from("float", "occlusion", "Dark", "r") +
+          from("color3f", "emissiveColor", "Glow", "rgb") +
+          from("float", "roughness", "Rough", "g"),
+      textureNode("Tex", "a.png") + by(textureNode("Dark", "a.png"), "St1") +
+          by(textureNode("Glow", "a.png"), "St1") +
+          by(textureNode("Rough", "a.png"), "Move") + R"(
+            def Shader "St1"
+            {
+                uniform token info:id = "UsdPrimvarReader_float2"
+                string inputs:varname = "st1"
+                float2 outputs:result
+            }
+            def Shader "Move"
+            {
+                uniform token info:id = "UsdTransform2d"
+                float2 inputs:in.connect = </World/Looks/Paint/St.outputs:result>
+                float2 inputs:scale = (2, 3)
+                float2 outputs:result
+            }
+)");
+  const auto lying = [&](const std::string &stage, size_t vertices) {
+    const auto result = read(files.usda("a.usda", stage));
+    ASSERT_EQ(result.primitives.size(), 1u);
+    const Ph3dDecodeMesh &mesh = result.primitives[0].mesh;
+    EXPECT_EQ(mesh.vertices.size(), vertices);
+    ASSERT_EQ(mesh.secondTexCoords.size(), mesh.vertices.size());
+    for (size_t i = 0; i < mesh.vertices.size(); ++i) {
+      const Ph3dDecodeVertex &v = mesh.vertices[i];
+      EXPECT_FLOAT_EQ(v.texCoord.x(), v.position.x());
+      EXPECT_FLOAT_EQ(v.texCoord.y(), 1.0f - v.position.y());
+      EXPECT_FLOAT_EQ(mesh.secondTexCoords[i].x(), 5.0f + v.position.y());
+      EXPECT_FLOAT_EQ(mesh.secondTexCoords[i].y(), 1.0f - 7.0f);
+    }
+    const auto &material = result.materials.at(0);
+    EXPECT_EQ(material.placement, PhUvPlacement());
+    // Which of two ways is the second, the order of the maps says.
+    PhUvPlacement second;
+    second.uvSet = 1;
+    ASSERT_FALSE(material.mapPlacements.empty());
+    for (const PhMapPlacement &one : material.mapPlacements)
+      EXPECT_EQ(one.placement, second);
+    EXPECT_TRUE(std::ranges::any_of(material.mapPlacements, [](const auto &m) {
+      return m.map == PhPbrMap::GeometryOcclusion;
+    }));
+    EXPECT_TRUE(std::ranges::any_of(material.mapPlacements, [](const auto &m) {
+      return m.map == PhPbrMap::EmissionColor;
+    }));
+    EXPECT_EQ(material.mapPlacements.size(), 2u);
+  };
+  const std::string st = "texCoord2f[] primvars:st = ";
+  std::string mesh = text;
+  mesh.insert(mesh.find(st),
+              R"(texCoord2f[] primvars:st1 = [(5, 7), (5, 7), (6, 7), (6, 7)] (
+            interpolation = "vertex"
+        )
+        )");
+  // The roughness is moved, which is one way too many here.
+  mesh.replace(mesh.find("inputs:roughness"), 16, "inputs:unheard_of");
+  lying(mesh, 4);
+
+  // Two triangles that lie apart by the second only are parted where they meet.
+  std::string parted = mesh;
+  parted.replace(parted.find("[4]"), 3, "[3, 3]");
+  parted.replace(parted.find("[0, 1, 2, 3]"), 12, "[0, 1, 2, 0, 2, 3]");
+  const auto apart = [&](const std::string &values) {
+    std::string stage = parted;
+    const size_t from = stage.find("[(5, 7)");
+    stage.replace(from, stage.find("\"vertex\"", from) + 8 - from,
+                  values + " (\n interpolation = \"faceVarying\"");
+    return stage;
+  };
+  lying(apart("[(5, 7), (5, 7), (6, 7), (5, 7), (6, 7), (6, 7)]"), 4);
+  const auto result = read(files.usda(
+      "b.usda", apart("[(5, 7), (5, 7), (6, 7), (0, 7), (1, 7), (1, 7)]")));
+  EXPECT_EQ(result.primitives.at(0).mesh.vertices.size(), 6u);
+
+  // Moved is a way of its own, of one set too; and a shape has no sets, but
+  // what it lies by can be moved.
+  for (const bool shape : {false, true}) {
+    std::string stage = withMaterial(
+        from("color3f", "diffuseColor", "Tex", "rgb") +
+            from("float", "roughness", "Rough", "g"),
+        text.substr(text.find("            def Shader \"Tex\""),
+                    text.rfind("        }\n    }\n}") -
+                        text.find("            def Shader \"Tex\"")));
+    if (shape)
+      stage.replace(stage.find("def Mesh"), 8, "def Cube");
+    const auto moved = read(files.usda("c.usda", stage));
+    const Ph3dDecodeMesh &on = moved.primitives.at(0).mesh;
+    ASSERT_EQ(on.secondTexCoords.size(), on.vertices.size());
+    for (size_t i = 0; i < on.vertices.size(); ++i) {
+      EXPECT_NEAR(on.secondTexCoords[i].x(), 2.0f * on.vertices[i].texCoord.x(),
+                  1e-5f);
+      EXPECT_NEAR(1.0f - on.secondTexCoords[i].y(),
+                  3.0f * (1.0f - on.vertices[i].texCoord.y()), 1e-5f);
+    }
+    ASSERT_EQ(moved.materials.at(0).mapPlacements.size(), 1u);
+    EXPECT_EQ(moved.materials[0].mapPlacements[0].map,
+              PhPbrMap::MetalnessRoughness);
+  }
+
+  // With all of them, the last asked for lies as the first does.
+  const auto many = read(files.usda("d.usda", text));
+  EXPECT_EQ(many.materials.at(0).mapPlacements.size(), 1u);
+
+  // Laid out one way, there is no second.
+  const auto one = read(files.usda(
+      "e.usda", withMaterial(from("color3f", "diffuseColor", "Tex", "rgb"),
+                             textureNode("Tex", "a.png"))));
+  EXPECT_TRUE(one.primitives.at(0).mesh.secondTexCoords.empty());
+  EXPECT_TRUE(one.materials.at(0).mapPlacements.empty());
+}
+
 TEST(PhUsdRead, ReadsAPackageWithItsTextures) {
   PhUsdTestFiles files;
   files.png("tex/color.png", {200, 100, 50});

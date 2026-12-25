@@ -6,12 +6,12 @@
 
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <tuple>
 #include <vector>
 
-#include <Eigen/Geometry>
 #include <pxr/base/tf/token.h>
 #include <pxr/usd/sdf/path.h>
 #include <pxr/usd/usd/timeCode.h>
@@ -19,9 +19,10 @@
 
 // A material, and what it reads of the mesh it is on.
 struct PhUsdSurface {
-  int material = -1;                                // in Ph3dDecodeResult
-  pxr::TfToken uvSet;                               // empty: it reads none
-  Eigen::Affine2f uv = Eigen::Affine2f::Identity(); // applied to it
+  int material = -1;   // in Ph3dDecodeResult
+  PhUsdCoordinates uv; // of no name: it reads none
+  // What the maps of PhUvPlacement::uvSet 1 lie by.
+  std::optional<PhUsdCoordinates> secondUv;
   // The primvar its colour is; empty when it has one of its own.
   pxr::TfToken colorSet;
 };

@@ -178,24 +178,6 @@ PhUsdSurface PhUsdMaterials::make(const UsdShadeMaterial &material,
       std::tie(shaded.color, shaded.opacity, shaded.metalness, shaded.roughness,
                shaded.normal, shaded.occlusion, shaded.emission);
 
-  // Laid out one way: a vertex has one set of coordinates.
-  for (const Input *input : {&color, &normal, &roughness, &metalness, &opacity,
-                             &occlusion, &emission}) {
-    if (!input->texture)
-      continue;
-    const Texture &texture = *input->texture;
-    if (surface.uvSet.IsEmpty()) {
-      surface.uvSet = texture.uvSet;
-      surface.uv = texture.uv;
-    } else if (surface.uvSet != texture.uvSet ||
-               !surface.uv.isApprox(texture.uv, 1e-5f)) {
-      PH_LOG_WARN("PhUsdReader: the textures of '{}' in '{}' are laid out "
-                  "differently; all are laid out as the first",
-                  material.GetPath().GetString(), _filepath);
-      break;
-    }
-  }
-
   made.baseColor = color.color({1.0f, 1.0f, 1.0f, 1.0f});
   if (!color.primvar.IsEmpty()) {
     surface.colorSet = color.primvar;
@@ -265,6 +247,45 @@ PhUsdSurface PhUsdMaterials::make(const UsdShadeMaterial &material,
   made.normalMap = normalMap(normal, made.key + ".normal");
   made.geometryOcclusion = occlusion.number(1.0f);
   made.geometryOcclusionMap = occlusionMap(occlusion, made.key + ".occlusion");
+
+  // Laid out two ways at most, for a vertex has two sets of coordinates; what
+  // is made into one map lies as the first of it.
+  bool isLost = false;
+  const auto lies = [&](PhPbrMap map, int taken,
+                        std::initializer_list<const Input *> inputs) {
+    const PhUsdCoordinates *uv = nullptr;
+    for (const Input *input : inputs)
+      if (taken >= 0 && input->texture) {
+        if (!uv)
+          uv = &input->texture->uv;
+        isLost |= !uv->isAs(input->texture->uv);
+      }
+    if (!uv)
+      return;
+    if (surface.uv.set.IsEmpty())
+      surface.uv = *uv;
+    if (surface.uv.isAs(*uv))
+      return;
+    if (!surface.secondUv)
+      surface.secondUv = *uv;
+    if (!surface.secondUv->isAs(*uv)) {
+      isLost = true;
+      return;
+    }
+    PhUvPlacement second;
+    second.uvSet = 1;
+    made.mapPlacements.push_back({map, second});
+  };
+  lies(PhPbrMap::BaseColor, made.baseColorMap, {&color, &opacity});
+  lies(PhPbrMap::Normal, made.normalMap, {&normal});
+  lies(PhPbrMap::MetalnessRoughness, made.metalnessRoughnessMap,
+       {&roughness, &metalness});
+  lies(PhPbrMap::GeometryOcclusion, made.geometryOcclusionMap, {&occlusion});
+  lies(PhPbrMap::EmissionColor, made.emissionColorMap, {&emission});
+  if (isLost)
+    PH_LOG_WARN("PhUsdReader: the textures of '{}' in '{}' are laid out in "
+                "more ways than are read; some are laid out as the first",
+                material.GetPath().GetString(), _filepath);
 
   surface.material = static_cast<int>(_out.materials.size());
   _out.materials.push_back(std::move(made));

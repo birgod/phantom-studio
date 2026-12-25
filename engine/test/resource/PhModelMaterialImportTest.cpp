@@ -594,6 +594,151 @@ TEST(PhModelMaterialImport, GltfSecondTextureCoordinatesReachTheMesh) {
             result.primitives[0].mesh.secondTexCoords);
 }
 
+// An FBX's textures name the set they lie by, and each mesh has its own by that
+// name or has not.
+TEST(PhModelMaterialImport, FbxTexturesLieByTheSetTheyName) {
+  ModelFixture fixture;
+  if (fixture.writePng("a.png").empty())
+    GTEST_SKIP() << "no PNG encoder available";
+  const auto uvs = [](int index, const std::string &name,
+                      const std::string &values) {
+    return "LayerElementUV: " + std::to_string(index) + " {\n Name: \"" + name +
+           "\"\n MappingInformationType: \"ByPolygonVertex\"\n"
+           " ReferenceInformationType: \"Direct\"\n UV: *6 {\n a: " +
+           values + "\n }\n}\n";
+  };
+  const auto layer = [](int index) {
+    const std::string n = std::to_string(index);
+    return "Layer: " + n +
+           " {\n LayerElement:  {\n Type: \"LayerElementUV\"\n"
+           " TypedIndex: " +
+           n + "\n }\n}\n";
+  };
+  const auto geometry = [](int id, const std::string &more) {
+    return "Geometry: " + std::to_string(id) + R"(, "Geometry::Tri", "Mesh" {
+  Vertices: *9 {
+   a: 0,0,0,1,0,0,0,1,0
+  }
+  PolygonVertexIndex: *3 {
+   a: 0,1,-3
+  }
+)" + more + "}\n";
+  };
+  const auto texture = [](int id, const std::string &set) {
+    return "Texture: " + std::to_string(id) + ", \"Texture::" + set +
+           "\", \"\" {\n RelativeFilename: \"a.png\"\n Properties70:  {\n"
+           "  P: \"UVSet\", \"KString\", \"\", \"\", \"" +
+           set + "\"\n }\n}\n";
+  };
+  const auto named = [](const std::string &kind, int id,
+                        const std::string &name, const std::string &as) {
+    return kind + ": " + std::to_string(id) + ", \"" + kind + "::" + name +
+           "\", \"" + as + "\" {\n}\n";
+  };
+  const auto put = [](int child, int parent, const std::string &on = {}) {
+    return std::string(on.empty() ? "C: \"OO\"," : "C: \"OP\",") +
+           std::to_string(child) + "," + std::to_string(parent) +
+           (on.empty() ? "" : ", \"" + on + "\"") + "\n";
+  };
+  const std::string own = "0,0,1,0,0,1";
+  const std::string light = "0.5,0.5,0.75,0.5,0.5,0.75";
+  const std::string path = fixture.write(
+      "sets.fbx",
+      R"(; FBX 7.4.0 project file
+FBXHeaderExtension:  {
+ FBXHeaderVersion: 1003
+ FBXVersion: 7400
+}
+GlobalSettings:  {
+ Version: 1000
+ Properties70:  {
+  P: "UpAxis", "int", "Integer", "",1
+  P: "UpAxisSign", "int", "Integer", "",1
+  P: "FrontAxis", "int", "Integer", "",2
+  P: "FrontAxisSign", "int", "Integer", "",1
+  P: "CoordAxis", "int", "Integer", "",0
+  P: "CoordAxisSign", "int", "Integer", "",1
+  P: "UnitScaleFactor", "double", "Number", "",100
+ }
+}
+Objects:  {
+)" +
+          geometry(10, uvs(0, "UVMap", own) + uvs(1, "Light", light) +
+                           layer(0) + layer(1)) +
+          geometry(11, uvs(0, "Other", own) + layer(0)) +
+          named("Model", 20, "Both", "Mesh") +
+          named("Model", 21, "One", "Mesh") +
+          named("Model", 22, "Turned", "Mesh") +
+          named("Model", 23, "Unasked", "Mesh") +
+          named("Material", 30, "Lit", "") +
+          named("Material", 31, "Turned", "") +
+          named("Material", 32, "Plain", "") + texture(40, "UVMap") +
+          texture(41, "Light") + texture(42, "default") +
+          "}\nConnections:  {\n" + put(20, 0) + put(21, 0) + put(22, 0) +
+          put(23, 0) + put(10, 20) + put(11, 21) + put(10, 22) + put(10, 23) +
+          put(30, 20) + put(30, 21) + put(31, 22) + put(32, 23) +
+          put(40, 30, "DiffuseColor") + put(41, 30, "EmissiveColor") +
+          put(41, 31, "DiffuseColor") + put(42, 32, "DiffuseColor") + "}\n");
+  Ph3dDecodeResult result;
+  ASSERT_TRUE(decode(path, "fbx", result));
+  const auto meshOf = [&](const std::string &name) -> const Ph3dDecodeMesh & {
+    for (const Ph3dDecodeNode &node : result.nodes)
+      if (node.name == name)
+        return result.primitives.at(node.primitives.at(0)).mesh;
+    ADD_FAILURE() << name;
+    return result.primitives.at(0).mesh;
+  };
+  const auto materialOf =
+      [&](const std::string &name) -> const Ph3dDecodeMaterial & {
+    for (const Ph3dDecodeMaterial &material : result.materials)
+      if (material.name == name)
+        return material;
+    ADD_FAILURE() << name;
+    return result.materials.at(0);
+  };
+  using Corners = std::vector<PhVector2f>;
+  const auto firstOf = [](const Ph3dDecodeMesh &mesh) {
+    Corners corners;
+    for (const Ph3dDecodeVertex &vertex : mesh.vertices)
+      corners.push_back(vertex.texCoord);
+    return corners;
+  };
+  // Up is down in the file. The winding may be turned: which corner is which,
+  // its place says.
+  const auto laid = [](const Ph3dDecodeMesh &mesh, float from, float size) {
+    Corners corners;
+    for (const Ph3dDecodeVertex &vertex : mesh.vertices)
+      corners.push_back({from + size * vertex.position.x(),
+                         1.0f - from - size * vertex.position.y()});
+    return corners;
+  };
+
+  const Ph3dDecodeMesh &both = meshOf("Both");
+  EXPECT_EQ(firstOf(both), laid(both, 0.0f, 1.0f));
+  EXPECT_EQ(both.secondTexCoords, laid(both, 0.5f, 0.25f));
+  PhUvPlacement second;
+  second.uvSet = 1;
+  EXPECT_EQ(materialOf("Lit").mapPlacements,
+            (std::vector<PhMapPlacement>{{PhPbrMap::EmissionColor, second}}));
+
+  // One that has neither has its one for both.
+  const Ph3dDecodeMesh &one = meshOf("One");
+  EXPECT_EQ(firstOf(one), laid(one, 0.0f, 1.0f));
+  EXPECT_EQ(one.secondTexCoords, firstOf(one));
+
+  // The set a material's first map names is the first here.
+  const Ph3dDecodeMesh &turned = meshOf("Turned");
+  EXPECT_EQ(firstOf(turned), laid(turned, 0.5f, 0.25f));
+  EXPECT_EQ(turned.secondTexCoords, laid(turned, 0.0f, 1.0f));
+  EXPECT_TRUE(materialOf("Turned").mapPlacements.empty());
+
+  // A name that is no set's is that of the usual one.
+  const Ph3dDecodeMesh &plain = meshOf("Unasked");
+  EXPECT_GE(materialOf("Plain").baseColorMap, 0);
+  EXPECT_EQ(firstOf(plain), laid(plain, 0.0f, 1.0f));
+  EXPECT_EQ(plain.secondTexCoords, laid(plain, 0.5f, 0.25f));
+}
+
 // A material that emits nothing must not be given a luminance. The strength
 // extension is a multiplier, so defaulting it to 1 for every material would
 // make the black emissive factor of an ordinary material meaningful.

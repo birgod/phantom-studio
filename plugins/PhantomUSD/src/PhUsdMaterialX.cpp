@@ -493,8 +493,8 @@ PhUsdInput PhUsdMaterialX::image(const UsdShadeShader &shader,
         step.scale(size).rotate(angle).translate(moved);
       step.translate(-pivot);
     }
-    texture.uv = step;
-    if (!phUsdUv(shader, "texcoord", _time, texture.uvSet, texture.uv))
+    texture.uv.transform = step;
+    if (!phUsdUv(shader, "texcoord", _time, texture.uv))
       lose("a layout of " + kind);
     if (id.starts_with("ND_image_float") ||
         id.starts_with("ND_tiledimage_float") ||

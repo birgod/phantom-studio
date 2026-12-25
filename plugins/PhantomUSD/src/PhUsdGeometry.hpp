@@ -1,13 +1,13 @@
 #pragma once
 
 #include "codec/3d/Ph3dCodec.hpp"
+#include "PhUsdShading.hpp"
 
 #include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
 
-#include <Eigen/Geometry>
 #include <pxr/base/gf/vec3f.h>
 #include <pxr/base/tf/token.h>
 #include <pxr/base/vt/array.h>
@@ -16,8 +16,10 @@
 
 // What the vertices of a part take from their prim's primvars.
 struct PhUsdLayout {
-  pxr::TfToken uvSet; // empty: the prim's usual one
-  Eigen::Affine2f uv = Eigen::Affine2f::Identity();
+  PhUsdCoordinates uv; // of no name: the prim's usual ones
+  // Ph3dDecodeMesh::secondTexCoords; none unless a material asks for them, for
+  // vertices are parted where they differ.
+  std::optional<PhUsdCoordinates> secondUv;
   pxr::TfToken colorSet; // empty: white
   pxr::TfToken opacitySet;
 };
