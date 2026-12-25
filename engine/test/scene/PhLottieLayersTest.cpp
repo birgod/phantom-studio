@@ -592,6 +592,42 @@ TEST(PhLottieLayers, SaysWhatIsLeftOutAndRefusesWhatIsNone) {
   EXPECT_TRUE(made(fileOf(many)).isTooMuch);
 }
 
+// Teeth in a mouth: the mouth's own colour is the last in its list, and so
+// under the teeth, while its line is over them.
+TEST(PhLottieLayers, APaintBelowAGroupIsUnderIt) {
+  const std::string white = R"({"ty":"fl","c":{"k":[1,1,1]},"o":{"k":100}})";
+  const std::string teeth = groupOf(kBox + "," + white, R"("p":{"k":[0,0]})");
+  auto all = made(fileOf(layerOf(
+      "Mouth", kMiddle, kBox + "," + kLine + "," + teeth + "," + kRed)));
+  ASSERT_EQ(all.layers.size(), 1u);
+  const PhLayer *mouth = all.layers[0].get();
+  ASSERT_EQ(mouth->childCount(), 3u);
+  const auto *lowest =
+      mouth->getChild(0)->getComponent<PhShapeLayerComponent>();
+  const auto *highest =
+      mouth->getChild(2)->getComponent<PhShapeLayerComponent>();
+  ASSERT_TRUE(lowest && highest);
+  EXPECT_EQ(lowest->fillColor(), PhColor(1.0f, 0.0f, 0.0f, 1.0f));
+  EXPECT_FLOAT_EQ(lowest->lineWidth(), 0.0f);
+  EXPECT_EQ(mouth->getChild(1)->name(), "Group");
+  EXPECT_FLOAT_EQ(highest->lineWidth(), 4.0f);
+  EXPECT_EQ(highest->fill(), PhShapeLayerComponent::Fill::None);
+
+  // With both below, or both above, it is one shape as ever.
+  for (const auto &[items, at] :
+       {std::pair{kBox + "," + teeth + "," + kLine + "," + kRed, size_t{0}},
+        std::pair{kBox + "," + kLine + "," + kRed + "," + teeth, size_t{1}}}) {
+    all = made(fileOf(layerOf("Mouth", kMiddle, items)));
+    ASSERT_EQ(all.layers.size(), 1u);
+    ASSERT_EQ(all.layers[0]->childCount(), 2u);
+    const auto *one =
+        all.layers[0]->getChild(at)->getComponent<PhShapeLayerComponent>();
+    ASSERT_TRUE(one);
+    EXPECT_EQ(one->fillColor(), PhColor(1.0f, 0.0f, 0.0f, 1.0f));
+    EXPECT_FLOAT_EQ(one->lineWidth(), 4.0f);
+  }
+}
+
 TEST(PhConvertToShapesCommand, ALottieGetsATimelineAndIsTakenBack) {
   PhSceneComposite scene;
   PhLayer *layer = scene.rootLayer()->createChild("Lottie");

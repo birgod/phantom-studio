@@ -2284,13 +2284,21 @@ private:
               const Clock &clock, int depth) {
     if (!items.isArray() || depth > kMostNested)
       return;
-    std::vector<Contour> run;
-    const auto end = [&] {
-      for (Contour &each : run)
-        each.baked = state.baked;
-      if (!run.empty())
-        outlines(run, state, place, run.front().name);
-      run.clear();
+    // What is drawn: outlines, or a group. As many of the paints and modifiers
+    // are for it as there are below it.
+    struct Step {
+      std::vector<Contour> run;
+      const PhArchive *group = nullptr;
+      size_t paints = 0, modifiers = 0;
+    };
+    std::vector<Step> steps;
+    bool isOpen = false; // outlines come to those of the last step
+    const auto run = [&]() -> std::vector<Contour> & {
+      if (!isOpen)
+        steps.push_back(
+            {{}, nullptr, state.paints.size(), state.modifiers.size()});
+      isOpen = true;
+      return steps.back().run;
     };
     for (size_t i = items.size(); i-- > 0;) {
       const PhArchive &item = items[i];
@@ -2298,28 +2306,61 @@ private:
       if (item["hd"].asBool() || !spend())
         continue;
       if (isOutline(type)) {
-        run.insert(run.begin(), contour(item, type, kIdentity, clock));
-      } else if (type == "gr") {
-        const PhArchive &inner = item["it"];
-        if (isOnlyOutlines(inner, 0)) {
-          gather(inner, kIdentity, clock, run, 0);
-          continue;
-        }
-        end();
-        subgroup(item, state, place, clock, depth);
+        auto &to = run();
+        to.insert(to.begin(), contour(item, type, kIdentity, clock));
+        continue;
+      }
+      if (type == "gr" && isOnlyOutlines(item["it"], 0)) {
+        gather(item["it"], kIdentity, clock, run(), 0);
+        continue;
+      }
+      if (type == "tr" || type.empty())
+        continue;
+      isOpen = false;
+      if (type == "gr") {
+        steps.push_back(
+            {{}, &item, state.paints.size(), state.modifiers.size()});
       } else if (isPaint(type)) {
-        end();
         state.paints.push_back(paint(item, type));
         state.paints.back().back = state.baked;
-      } else if (type != "tr" && !type.empty()) {
-        end();
-        if (auto made = modifier(item, type, clock)) {
-          made->back = state.baked;
-          state.modifiers.push_back(std::move(*made));
-        }
+      } else if (auto made = modifier(item, type, clock)) {
+        made->back = state.baked;
+        state.modifiers.push_back(std::move(*made));
       }
     }
-    end();
+
+    // With the paints from `first` on, up to the one before `end`.
+    const auto stateOf = [&](const Step &step, size_t first, size_t end) {
+      const auto paints = state.paints.begin();
+      const auto modifiers = state.modifiers.begin();
+      return State{
+          {paints + static_cast<std::ptrdiff_t>(first),
+           paints + static_cast<std::ptrdiff_t>(end)},
+          {modifiers, modifiers + static_cast<std::ptrdiff_t>(step.modifiers)},
+          state.baked};
+    };
+    const auto draw = [&](const Step &step, size_t first, size_t end) {
+      std::vector<Contour> outline = step.run;
+      for (Contour &each : outline)
+        each.baked = state.baked;
+      if (!outline.empty() && first < end)
+        outlines(outline, stateOf(step, first, end), place,
+                 outline.front().name);
+    };
+    // A paint lies where it is in the list. What is over a group is painted
+    // under it with those that are.
+    size_t done = 0;
+    for (size_t i = 0; i < steps.size() && !_made.isTooMuch; ++i) {
+      const Step &step = steps[i];
+      if (!step.group) {
+        draw(step, done, step.paints);
+        continue;
+      }
+      for (size_t over = i + 1; over < steps.size(); ++over)
+        draw(steps[over], done, step.paints);
+      done = step.paints;
+      subgroup(*step.group, stateOf(step, 0, step.paints), place, clock, depth);
+    }
   }
 
   void subgroup(const PhArchive &item, State state, const Place &place,
