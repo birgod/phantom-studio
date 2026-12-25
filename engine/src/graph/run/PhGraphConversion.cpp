@@ -162,7 +162,12 @@ std::shared_ptr<PhForEachNode> phForEachOf(const PhGroupNode &group,
       ends[slot.name] = inside;
   }
 
-  std::vector<std::pair<PhGraphPort *, PhGraphPort *>> wires;
+  struct Wire {
+    PhGraphPort *from;
+    PhGraphPort *to;
+    std::vector<PhVector2f> points;
+  };
+  std::vector<Wire> wires;
   for (const auto *wire : copy->container().connections()) {
     PhGraphPort *from = wire->fromPort();
     PhGraphPort *to = wire->toPort();
@@ -179,13 +184,14 @@ std::shared_ptr<PhForEachNode> phForEachOf(const PhGroupNode &group,
       to = end != ends.end() ? end->second : nullptr;
     }
     if (from && to)
-      wires.emplace_back(from, to);
+      wires.push_back({from, to, wire->points()});
   }
   for (auto *node : copy->container().nodes())
     if (!isEnd(node))
       each->addNode(copy->detachNode(node));
-  for (const auto &[from, to] : wires)
-    each->container().connect(from, to);
+  for (const auto &[from, to, points] : wires)
+    if (auto *wire = each->container().connect(from, to))
+      wire->setPoints(points);
   return each;
 }
 
@@ -193,15 +199,21 @@ namespace {
 
 // A Group is written as a Graph is already: what is in it, as it is.
 PhArchive extractGroup(PhGroupNode &part, PhGraph &graph) {
-  std::vector<std::pair<PhGraphPort *, PhGraphPort *>> wires;
+  struct Wire {
+    PhGraphPort *from;
+    PhGraphPort *to;
+    std::vector<PhVector2f> points;
+  };
+  std::vector<Wire> wires;
   for (const auto *wire : part.container().connections())
-    wires.emplace_back(wire->fromPort(), wire->toPort());
+    wires.push_back({wire->fromPort(), wire->toPort(), wire->points()});
   for (auto *node : part.container().nodes())
     if (!dynamic_cast<PhGraphInterfaceNode *>(node))
       graph.addNode(part.detachNode(node));
-  for (const auto &[from, to] : wires)
+  for (const auto &[from, to, points] : wires)
     if (from && to)
-      graph.connect(from, to);
+      if (auto *wire = graph.connect(from, to))
+        wire->setPoints(points);
   return PhGraphArchive::saveGraph(graph);
 }
 

@@ -642,6 +642,26 @@ TEST(PhGraphArchiveTest, NodeLayoutRoundTrips) {
   EXPECT_EQ(lb->previewPort(), "");
 }
 
+// The points a wire is led through, and nothing of a wire that has none.
+TEST(PhGraphArchiveTest, AWiresPointsRoundTrip) {
+  PhGraphScene scene;
+  auto *a = scene.graph().addNode(std::make_shared<PhGraphNode>("A"));
+  auto *b = scene.graph().addNode(std::make_shared<PhGraphNode>("B"));
+  auto *wire = scene.graph().connect(a->addOutput("out", "float"),
+                                     b->addInput("in", "float"));
+  EXPECT_EQ(scene.graph().dumpArchive().find("points"), std::string::npos);
+  wire->setPoints({{120.5f, 40.0f}, {-60.0f, 200.0f}});
+
+  PhGraphScene loaded;
+  ASSERT_TRUE(loaded.loadArchive(scene.saveArchive()));
+  ASSERT_EQ(loaded.graph().connections().size(), 1u);
+  const auto &points = loaded.graph().connections().front()->points();
+  ASSERT_EQ(points.size(), 2u);
+  EXPECT_FLOAT_EQ(points[0].x(), 120.5f);
+  EXPECT_FLOAT_EQ(points[1].x(), -60.0f);
+  EXPECT_FLOAT_EQ(points[1].y(), 200.0f);
+}
+
 namespace {
 std::shared_ptr<PhAudioBuffer> monoBlock(int frames, float value,
                                          int64_t ptsNs = 0) {

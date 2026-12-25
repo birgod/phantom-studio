@@ -18,6 +18,7 @@
 class PhConnectGraphCommand : public PhGraphEditCommand {
   std::string _fromId;
   std::string _toId;
+  std::vector<PhVector2f> _points;
   std::shared_ptr<PhGraphConnection> _conn;
   // Connections displaced from a single-value input (restored on undo).
   std::vector<std::shared_ptr<PhGraphConnection>> _replaced;
@@ -28,6 +29,11 @@ public:
       : PhGraphEditCommand(scene, std::move(groupId)),
         _fromId(from ? from->id() : std::string{}),
         _toId(to ? to->id() : std::string{}) {}
+
+  // Where the wire goes on its way, given before it is made.
+  void setPoints(std::vector<PhVector2f> points) {
+    _points = std::move(points);
+  }
 
   void execute() override {
     auto *s = _scene.get();
@@ -49,6 +55,7 @@ public:
           if (c->toPort() == to)
             _replaced.push_back(container->detachConnection(c));
       _conn = std::make_shared<PhGraphConnection>(from, to);
+      _conn->setPoints(_points);
     } else {
       for (auto &c : _replaced)
         container->detachConnection(c.get());

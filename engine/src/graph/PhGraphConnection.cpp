@@ -10,6 +10,7 @@ struct PhGraphConnection::Impl {
   // (e.g. loaded before the owning node) or destroyed.
   std::string fromId;
   std::string toId;
+  std::vector<PhVector2f> points;
 };
 
 PhGraphConnection::PhGraphConnection() : _impl(std::make_unique<Impl>()) {
@@ -55,6 +56,14 @@ void PhGraphConnection::setToPortId(const std::string &id) {
   _impl->to.reset();
 }
 
+const std::vector<PhVector2f> &PhGraphConnection::points() const {
+  return _impl->points;
+}
+void PhGraphConnection::setPoints(const std::vector<PhVector2f> &points) {
+  _impl->points = points;
+  notifyPropertyChanged("points");
+}
+
 bool PhGraphConnection::isValid() const {
   return _impl->from.isValid() && _impl->to.isValid();
 }
@@ -68,6 +77,10 @@ PH_REGISTRATION {
                 &PhGraphConnection::setFromPortId)
       .property("toPortId", &PhGraphConnection::toPortId,
                 &PhGraphConnection::setToPortId)
+      .property("points", &PhGraphConnection::points,
+                &PhGraphConnection::setPoints)
+      .meta(PhMeta::Description, "Where the wire goes on its way")
+      .meta(PhMeta::OmitWhen, "empty")
       .readOnlyProperty("fromPort", &PhGraphConnection::fromPort)
       .readOnlyProperty("toPort", &PhGraphConnection::toPort)
       .readOnlyProperty("valid", &PhGraphConnection::isValid);

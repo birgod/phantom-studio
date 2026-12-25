@@ -78,8 +78,11 @@ void PhSwapGraphNodeCommand::execute() {
       from = counterpart(*next, *from);
     if (to && to->node() == node)
       to = counterpart(*next, *to);
-    if (from && to)
-      _nextWires.push_back(std::make_shared<PhGraphConnection>(from, to));
+    if (from && to) {
+      auto nextWire = std::make_shared<PhGraphConnection>(from, to);
+      nextWire->setPoints(wire->points());
+      _nextWires.push_back(std::move(nextWire));
+    }
   }
   for (const auto *pin : node->inputs())
     if (auto *same = counterpart(*next, *pin);

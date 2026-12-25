@@ -58,7 +58,8 @@ inline constexpr PhMetaKey<std::string> PathMode{"pathMode"};
 inline constexpr PhMetaFlag Transient{"transient"};
 // Property-level. Names a readonly bool on the property's own type that says
 // the value is still unset; serialization then leaves it out. One that takes
-// anything (a PhVariant) is unset when it holds nothing.
+// anything (a PhVariant) is unset when it holds nothing, and a list or a map
+// says "empty" when nothing is in it.
 //
 // For a property every object carries whether or not it is used -- the script
 // slot -- where writing it regardless would put a table nobody filled into

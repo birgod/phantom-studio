@@ -177,9 +177,31 @@ PhArchive linksAmong(PhGraph &graph, const std::vector<PhGraphNode *> &nodes) {
       PhArchive link = PhArchive::object();
       link["from"] = PhArchive(from->id());
       link["to"] = PhArchive(to->id());
+      if (!connection->points().empty()) {
+        PhArchive points = PhArchive::array();
+        for (const PhVector2f &point : connection->points())
+          points.push(
+              PhArchive::arrayOf(std::vector<float>{point.x(), point.y()}));
+        link["points"] = std::move(points);
+      }
       links.push(std::move(link));
     }
   return links;
+}
+
+// Where a copied link goes on its way, moved by `offset`.
+std::vector<PhVector2f> pointsOf(const PhArchive &link,
+                                 const PhVector2f &offset) {
+  std::vector<PhVector2f> points;
+  const PhArchive *list = link.find("points");
+  if (!list || !list->isArray())
+    return points;
+  for (const PhArchive &point : list->elements())
+    if (point.isArray() && point.size() == 2)
+      points.emplace_back(
+          static_cast<float>(point.elements()[0].asDouble()) + offset.x(),
+          static_cast<float>(point.elements()[1].asDouble()) + offset.y());
+  return points;
 }
 
 // Adds the nodes of `doc` (ids already fresh) to the group `groupOf(i)` says,
@@ -209,11 +231,16 @@ addGraphCopies(PhGraph &graph, PhCommandServer *commands, const PhArchive &doc,
       if (!from || !to || !from->node())
         continue;
       const std::string &group = groupOfNode[from->node()->id()];
-      if (commands)
-        commands->execute(
-            std::make_unique<PhConnectGraphCommand>(&graph, from, to, group));
-      else if (auto *container = graph.containerForGroup(group))
-        container->connect(from, to);
+      const std::vector<PhVector2f> points = pointsOf(link, offset);
+      if (commands) {
+        auto connect =
+            std::make_unique<PhConnectGraphCommand>(&graph, from, to, group);
+        connect->setPoints(points);
+        commands->execute(std::move(connect));
+      } else if (auto *container = graph.containerForGroup(group)) {
+        if (auto *connection = container->connect(from, to))
+          connection->setPoints(points);
+      }
     }
   return ids;
 }

@@ -512,6 +512,8 @@ TEST_F(PhForEachTest, AGroupThatWasTriedOnOneIsTurnedIntoIt) {
   group.execute();
   auto *made = dynamic_cast<PhContainerNode *>(total->parent());
   ASSERT_NE(made, nullptr);
+  for (auto *wire : made->container().connections())
+    wire->setPoints({{30, 40}});
   const std::string before = scene.graph().dumpArchive();
 
   PhTurnIntoForEachCommand turn(made);
@@ -519,6 +521,9 @@ TEST_F(PhForEachTest, AGroupThatWasTriedOnOneIsTurnedIntoIt) {
   turn.execute();
   auto *each = dynamic_cast<PhForEachNode *>(turn.replacement());
   ASSERT_NE(each, nullptr);
+  ASSERT_FALSE(each->container().connections().empty());
+  for (const auto *wire : each->container().connections())
+    EXPECT_EQ(wire->points().size(), 1u) << "drawn as it was";
   auto run = runOnce(runServer(), scene, input, kNormal);
   EXPECT_EQ(outputOf(run, "result"),
             R"([{"name":"A","total":300},{"name":"B","total":40},)"
@@ -543,10 +548,12 @@ TEST_F(PhForEachTest, AGroupMadeAGraphKeepsItsWires) {
   b->setFormat("{{a}}b");
   wire(scene, a, "text", b, "a");
   PhGroupNodesCommand group(&scene.graph(), "", {a->id(), b->id()});
+  scene.graph().connections().front()->setPoints({{30, 40}});
   group.execute();
   PhGraphScene graph;
   ASSERT_TRUE(graph.loadArchive(phExtractGraph(*group.group())));
-  EXPECT_EQ(graph.graph().rootContainer().connections().size(), 1u);
+  ASSERT_EQ(graph.graph().rootContainer().connections().size(), 1u);
+  EXPECT_EQ(graph.graph().connections().front()->points().size(), 1u);
 }
 
 // ---------------------------------------------------------- Wait All, Fail

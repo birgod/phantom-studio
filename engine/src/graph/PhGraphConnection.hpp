@@ -2,10 +2,12 @@
 
 #include "core/PhObject.hpp"
 #include "core/PhRef.hpp"
+#include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
 
 #include <memory>
 #include <string>
+#include <vector>
 
 class PhGraphPort;
 
@@ -36,6 +38,11 @@ public:
   std::string toPortId() const;
   void setFromPortId(const std::string &id);
   void setToPortId(const std::string &id);
+
+  // Where it goes on its way over the canvas, from its output to its input, as
+  // the nodes' positions are given. Only how it is drawn.
+  const std::vector<PhVector2f> &points() const;
+  void setPoints(const std::vector<PhVector2f> &points);
 
   bool isValid() const;
 };

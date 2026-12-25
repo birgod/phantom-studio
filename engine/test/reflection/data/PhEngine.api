@@ -1309,6 +1309,7 @@ type Graph.GraphConnection : Object
   constructor()
   property fromPort: GraphPort [readonly]
   property fromPortId: string
+  property points: List<Vector2f>
   property toPort: GraphPort [readonly]
   property toPortId: string
   property valid: bool [readonly]

@@ -247,3 +247,20 @@ TEST(PhSceneEditsTest, AGraphPasteBringsItsLinks) {
   phPasteSceneObjects(other, nullptr, text, {});
   EXPECT_EQ(other.graph().connections().size(), 2u);
 }
+
+TEST(PhSceneEditsTest, ACopiedLinkGoesTheSameWayBesideIt) {
+  LinkedGraph g;
+  auto *link = g.graph.graph().connections()[0];
+  link->setPoints({{100, 50}, {140, 90}});
+  const PhVector2f at = g.value->position();
+  const Ids copies = phDuplicateSceneObjects(g.graph, &g.commands,
+                                             Ids{g.value->id(), g.log->id()});
+  ASSERT_EQ(copies.size(), 2u);
+  const PhVector2f moved =
+      g.graph.graph().findNodeRecursive(copies[0])->position();
+  const auto &points = g.graph.graph().connections().back()->points();
+  ASSERT_EQ(points.size(), 2u);
+  EXPECT_FLOAT_EQ(points[0].x(), 100 + moved.x() - at.x());
+  EXPECT_FLOAT_EQ(points[1].y(), 90 + moved.y() - at.y());
+  EXPECT_EQ(link->points().size(), 2u);
+}

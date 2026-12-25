@@ -204,6 +204,9 @@ void saveProperties(PhArchive &node, void *obj, PhTypeInfo *typeInfo,
                                   : PhVariant();
       if (unset.isValid() && unset.toBool())
         continue;
+      if (omit == "empty" && valueType && value && valueType->isContainer() &&
+          valueType->containerInfo()->getSize(value) == 0)
+        continue;
     }
     // Still empty where the file had an object no loaded plugin makes, or an
     // asset nothing opens: that, as it was. Anything put in its place since is
