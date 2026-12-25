@@ -2,16 +2,14 @@
 
 #include "core/PhMesh3d.hpp"
 #include "core/PhShowClock.hpp"
-#include "gpu/PhGpuBuffer.hpp"
-#include "gpu/PhGpuDevice.hpp"
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
-#include <cstring>
 #include <limits>
 #include <map>
 #include <numbers>
+#include <span>
 #include <thread>
 #include <unordered_map>
 #include <utility>
@@ -653,89 +651,4 @@ PhDistanceFieldBaker::of(const std::shared_ptr<const PhMesh3d> &mesh,
       take();
   }
   return _field;
-}
-
-// ── PhDistanceFieldBuffer ───────────────────────────────────────────────────
-
-namespace {
-
-// As distance_field.hlsli reads it; the values follow.
-struct Header {
-  float origin[3];
-  float cell;
-  uint32_t corners[3];
-  uint32_t unused;
-};
-static_assert(sizeof(Header) == 32);
-
-uint32_t stepsOf(const PhDistanceField &field) {
-  return uint32_t((sizeof(Header) + field.values.size() * sizeof(float) + 15) /
-                  16);
-}
-
-} // namespace
-
-PhDistanceFieldBuffer::PhDistanceFieldBuffer() = default;
-PhDistanceFieldBuffer::~PhDistanceFieldBuffer() = default;
-
-void PhDistanceFieldBuffer::hold(
-    std::vector<std::shared_ptr<const PhDistanceField>> fields) {
-  const auto isHeld = [this](const auto &field) {
-    return !field ||
-           std::ranges::find(_held, field, &Held::field) != _held.end();
-  };
-  if (std::ranges::all_of(fields, isHeld))
-    return;
-  _held.clear();
-  _size = 0;
-  for (auto &field : fields)
-    if (!isHeld(field)) {
-      const uint32_t steps = stepsOf(*field);
-      _held.push_back({std::move(field), _size});
-      _size += steps;
-    }
-  _stale = true;
-}
-
-float PhDistanceFieldBuffer::at(const PhDistanceField *field) const {
-  for (const Held &held : _held)
-    if (held.field.get() == field)
-      return float(held.at);
-  return 0.0f;
-}
-
-bool PhDistanceFieldBuffer::upload(PhGpuDevice &device) {
-  if (_buffer && !_stale)
-    return true;
-  const uint32_t bytes = std::max(_size, 2u) * 16;
-  if (!_buffer || _buffer->size() < bytes) {
-    auto made = device.newBuffer();
-    made->setType(PhGpuBufferType::Storage);
-    made->setUsage(PhGpuBufferUsage::Stream);
-    made->setSize(bytes);
-    if (!made->create())
-      return false;
-    _buffer = std::move(made);
-  }
-  std::vector<uint8_t> all(size_t{_size} * 16);
-  for (const Held &held : _held) {
-    const PhDistanceField &field = *held.field;
-    const Header header{{field.origin.x(), field.origin.y(), field.origin.z()},
-                        field.cell,
-                        {field.corners[0], field.corners[1], field.corners[2]},
-                        0};
-    uint8_t *const to = all.data() + size_t{held.at} * 16;
-    std::memcpy(to, &header, sizeof(header));
-    std::memcpy(to + sizeof(header), field.values.data(),
-                field.values.size() * sizeof(float));
-  }
-  if (!all.empty() && !_buffer->update(PhByteArray(all.data(), all.size())))
-    return false;
-  _stale = false;
-  return true;
-}
-
-void PhDistanceFieldBuffer::release() {
-  _buffer.reset();
-  _stale = true;
 }

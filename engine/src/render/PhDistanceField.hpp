@@ -8,11 +8,8 @@
 #include <cstdint>
 #include <future>
 #include <memory>
-#include <span>
 #include <vector>
 
-class PhGpuBuffer;
-class PhGpuDevice;
 class PhMesh3d;
 
 // How far it is from a mesh's surface, below 0 inside, at the corners of a
@@ -68,31 +65,4 @@ private:
   std::shared_ptr<const PhDistanceField> _field;
   std::future<std::shared_ptr<const PhDistanceField>> _next;
   std::atomic<bool> _stop = false;
-};
-
-// Several fields one after the other, as distance_field.hlsli reads them.
-class PhDistanceFieldBuffer {
-public:
-  PhDistanceFieldBuffer();
-  ~PhDistanceFieldBuffer();
-
-  // Those that at() is asked for next; the same ones again cost nothing.
-  void hold(std::vector<std::shared_ptr<const PhDistanceField>> fields);
-  // Where one of them begins, in steps of 16 bytes.
-  float at(const PhDistanceField *field) const;
-
-  // There is a buffer after it, whether or not it holds any.
-  bool upload(PhGpuDevice &device);
-  PhGpuBuffer *buffer() const { return _buffer.get(); }
-  void release();
-
-private:
-  struct Held {
-    std::shared_ptr<const PhDistanceField> field;
-    uint32_t at = 0;
-  };
-  std::vector<Held> _held;
-  uint32_t _size = 0; // in steps of 16 bytes
-  bool _stale = true;
-  std::unique_ptr<PhGpuBuffer> _buffer;
 };

@@ -233,6 +233,13 @@ PhDiagnostic PhVolumeFieldComponent3d::diagnostic(size_t sources) const {
   return playing;
 }
 
+PhVolumeFlow PhVolumeFieldComponent3d::air() const {
+  if (!_playback.smoke())
+    return {};
+  const auto &grid = solver().grid();
+  return {solver().flow(), grid.flow, grid.flowCell};
+}
+
 bool PhVolumeFieldComponent3d::drawsInPass(PhRender3dPass pass) const {
   return pass == PhRender3dPass::Transparent;
 }

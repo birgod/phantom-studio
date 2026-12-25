@@ -10,7 +10,8 @@ PH_REGISTRATION {
       .value("Wind", PhParticleForceKind::Wind)
       .value("Turbulence", PhParticleForceKind::Turbulence)
       .value("Kill", PhParticleForceKind::Kill)
-      .value("Surface", PhParticleForceKind::Surface);
+      .value("Surface", PhParticleForceKind::Surface)
+      .value("Field", PhParticleForceKind::Field);
 
   PhEnum<PhParticleForceArea>("ParticleForceArea")
       .module("Render")

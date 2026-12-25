@@ -157,9 +157,9 @@ public:
   // What pushes the air, and what it goes round, where they are as of the last
   // moveTo(), as particles have them (PhParticleSystem::Emitter) in the box's
   // frame. Those that move take the air along. A wind blows all of the air, the
-  // other forces push smoke and warm air; one that ends particles clears it.
-  // The first MaxForces and MaxColliders count; what is thinner than a cell of
-  // the flow may be missed.
+  // other forces push smoke and warm air; one that ends particles clears it,
+  // and a Field does nothing. The first MaxForces and MaxColliders count; what
+  // is thinner than a cell of the flow may be missed.
   void setForces(std::vector<PhParticleSystem::Force> forces);
   void setColliders(std::vector<PhParticleSystem::Collider> colliders);
 

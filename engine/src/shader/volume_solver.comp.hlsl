@@ -414,7 +414,7 @@ void main(uint3 cell : SV_DispatchThreadID)
         if (swirl > 0.0)
             speed += timeStep * turnedOn(place)[axis];
         if (forceCount > 0) {
-            const Pull pull = pullAt(metresAt(place), forceCount, part, now);
+            const Pull pull = pullAt(metresAt(place), forceCount, part, 0.0, now);
             speed += timeStep * hold * pull.push[axis];
             if (pull.grip > 0.0)
                 speed = lerp(speed, pull.blow[axis] / pull.grip,
@@ -434,7 +434,7 @@ void main(uint3 cell : SV_DispatchThreadID)
         for (uint i = 0; i < sourceCount; ++i)
             to.w += timeStep * sources[i].heat * shareOf(sources[i], place, cellSize);
         if (isSolid(int3(cell)) ||
-            (forceCount > 0 && pullAt(metresAt(place), forceCount, part, now).ends))
+            (forceCount > 0 && pullAt(metresAt(place), forceCount, part, 0.0, now).ends))
             to.w = 0.0;
     }
     flow[cell] = nearestHalf(to);
@@ -485,7 +485,7 @@ void main(uint3 cell : SV_DispatchThreadID)
     // By how far out of it this place is, as its cells are finer.
     if ((colliderCount > 0 &&
          solidMap.SampleLevel(solidSampler, place / float3(flowCells), 0).a < 0.0) ||
-        (forceCount > 0 && pullAt(metresAt(place), forceCount, part, now).ends))
+        (forceCount > 0 && pullAt(metresAt(place), forceCount, part, 0.0, now).ends))
         to = 0.0;
     smoke[cell] = nearestHalf(to);
 }

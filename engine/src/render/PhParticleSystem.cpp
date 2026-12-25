@@ -437,7 +437,7 @@ struct PhParticleSystem::Impl {
   std::unique_ptr<PhGpuBuffer> table;
   std::unique_ptr<PhGpuBuffer> colliders; // PhColliderEntry
   std::unique_ptr<PhGpuBuffer> forces;    // PhForceEntry
-  PhDistanceFieldBuffer fields;           // of the meshes among both
+  PhFieldBuffer fields;                   // of the meshes among both
   PhPointGrid grid;                       // of those alive before a step
   std::unique_ptr<PhGpuBuffer> order;     // PhGpuSort's pairs
   std::unique_ptr<PhGpuBuffer> placed;    // PhMeshPlacements
@@ -993,6 +993,8 @@ bool PhParticleSystem::prepare(const Source &source,
   const std::span<PhGpuBuffer *> gridded = std::span(read).subspan(grid, 2);
   const bool linear =
       kind == Kind::Texture && phHoldsLinearLight(source.texture->format());
+  if (!_impl->fields.write(*commands))
+    return false;
   uint64_t moved = 0;
   size_t taken = 0;
   for (; taken < _impl->pending.size() && taken < kMostSteps; ++taken) {

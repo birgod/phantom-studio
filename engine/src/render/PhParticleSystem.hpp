@@ -11,6 +11,7 @@
 #include "render/PhPointLinks.hpp"
 #include "render/PhPostProcessChain.hpp"
 #include "render/PhShaderGraphInputs.hpp"
+#include "render/PhVolumeFlow.hpp"
 
 #include <cstdint>
 #include <memory>
@@ -79,6 +80,10 @@ public:
     // then the mesh's own, and `metre` how long one is where they move.
     std::shared_ptr<const PhDistanceField> field;
     float metre = 1.0f;
+    // What a Field takes them along with: without one it does nothing. Its
+    // frame is the volume's, and `halfSize` half of its box. Whoever fills it
+    // holds the texture until prepare() is over.
+    PhVolumeFlow flow;
     // From its own frame, in metres, to the space the particles move in.
     PhMatrix4f matrix = PhMatrix4f::Identity();
   };

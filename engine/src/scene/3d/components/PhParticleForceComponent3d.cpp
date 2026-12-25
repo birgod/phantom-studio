@@ -5,6 +5,7 @@
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/PhShapeOutline3d.hpp"
 #include "scene/3d/components/PhMeshComponent3d.hpp"
+#include "scene/3d/components/PhVolumeFieldComponent3d.hpp"
 #include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
@@ -49,6 +50,10 @@ void PhParticleForceComponent3d::setReach(float reach) {
   change(&PhParticleForce::reach, std::max(reach, 0.0f), "reach");
 }
 
+void PhParticleForceComponent3d::setFollow(float follow) {
+  change(&PhParticleForce::follow, follow, "follow");
+}
+
 void PhParticleForceComponent3d::setTarget(PhRef<PhNode3d> target) {
   if (_target.get() == target.get())
     return;
@@ -68,11 +73,18 @@ PhParticleSystem::Force PhParticleForceComponent3d::placed() const {
   PhParticleSystem::Force placed;
   placed.id = std::hash<std::string>{}(id());
   placed.force = force();
-  if (force().kind == PhParticleForceKind::Surface) {
+  if (!force().hasArea()) {
     const PhNode3d *const shown = _target ? _target.get() : node();
-    if (shown && shown->isActiveInHierarchy()) {
+    if (!shown || !shown->isActiveInHierarchy())
+      return placed;
+    placed.matrix = shown->worldMatrix();
+    if (force().kind == PhParticleForceKind::Surface) {
       placed.field = field(*shown);
-      placed.matrix = shown->worldMatrix();
+    } else if (const auto *volume =
+                   shown->getComponent<PhVolumeFieldComponent3d>();
+               volume && volume->isEnabled()) {
+      placed.flow = volume->air();
+      placed.halfSize = PhVector3f(volume->settings().size * 0.5f);
     }
     return placed;
   }
@@ -96,10 +108,9 @@ void PhParticleForceComponent3d::renderGizmo(
 
   // Four darts round a dot, pointing the way it works.
   context.batch.addPoint(origin, 5.0f, color);
-  const bool isSurface = force().kind == PhParticleForceKind::Surface;
-  const bool inwards =
-      (force().kind == PhParticleForceKind::Attract || isSurface) &&
-      (force().strength >= 0.0f) != force().outside;
+  const bool inwards = (force().kind == PhParticleForceKind::Attract ||
+                        force().kind == PhParticleForceKind::Surface) &&
+                       (force().strength >= 0.0f) != force().outside;
   for (int i = 0; i < 4; ++i) {
     const float angle = (float(i) + 0.5f) * std::numbers::pi_v<float> / 2.0f;
     const PhVector3f out = context.cameraRight * std::cos(angle) +
@@ -109,7 +120,7 @@ void PhParticleForceComponent3d::renderGizmo(
     context.batch.addPoint(origin + out * ((inwards ? 6.0f : 14.0f) * pixel),
                            4.0f, color);
   }
-  if (!context.selected || isSurface)
+  if (!context.selected || !force().hasArea())
     return;
 
   const PhParticleSystem::Force shown = placed();
@@ -167,15 +178,19 @@ PH_REGISTRATION {
                         [](const C &c) {
                           return c.force().area ==
                                      PhParticleForceArea::Sphere &&
-                                 c.force().kind != PhParticleForceKind::Surface;
+                                 c.force().hasArea();
                         })
       .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
       .readOnlyProperty("hasBox",
                         [](const C &c) {
                           return c.force().area == PhParticleForceArea::Box &&
-                                 c.force().kind != PhParticleForceKind::Surface;
+                                 c.force().hasArea();
                         })
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::EditorVisible, false)
+      .readOnlyProperty("hasTarget",
+                        [](const C &c) { return !c.force().hasArea(); })
       .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
       .property("radius", &C::radius, &C::setRadius)
@@ -191,11 +206,16 @@ PH_REGISTRATION {
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Description, "The box's, from side to side.")
       .property("target", &C::target, &C::setTarget)
-      .meta(PhMeta::EditorVisibleWhen, "kind")
-      .meta(PhMeta::EditorVisibleEquals, PhParticleForceKind::Surface)
+      .meta(PhMeta::EditorVisibleWhen, "hasTarget")
       .meta(PhMeta::Description,
-            "The node whose mesh they are drawn to, or this one's for none. "
-            "One that is bent they follow a little behind.")
+            "Surface: the node whose mesh they are drawn to; one that is bent "
+            "they follow a little behind. Field: the node whose Volume Field "
+            "takes them along. This node's own for none.")
+      .property("follow", &C::follow, &C::setFollow)
+      .meta(PhMeta::EditorVisibleWhen, "kind")
+      .meta(PhMeta::EditorVisibleEquals, PhParticleForceKind::Field)
+      .meta(PhMeta::Step, 0.1)
+      .meta(PhMeta::Description, "How many times as fast as the air they go.")
       .property("reach", &C::reach, &C::setReach)
       .meta(PhMeta::EditorVisibleWhen, "kind")
       .meta(PhMeta::EditorVisibleEquals, PhParticleForceKind::Surface)

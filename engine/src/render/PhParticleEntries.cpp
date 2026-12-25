@@ -10,7 +10,7 @@ void putRows(float (&to)[12], const Eigen::Matrix4f &m) {
 
 } // namespace
 
-void phHoldFields(PhDistanceFieldBuffer &fields,
+void phHoldFields(PhFieldBuffer &fields,
                   std::span<const PhParticleSystem::Collider> colliders,
                   std::span<const PhParticleSystem::Force> forces) {
   std::vector<std::shared_ptr<const PhDistanceField>> needed;
@@ -20,12 +20,16 @@ void phHoldFields(PhDistanceFieldBuffer &fields,
   for (const auto &force : forces)
     if (force.force.kind == PhParticleForceKind::Surface)
       needed.push_back(force.field);
-  fields.hold(std::move(needed));
+  std::vector<PhVolumeFlow> flows;
+  for (const auto &force : forces)
+    if (force.force.kind == PhParticleForceKind::Field)
+      flows.push_back(force.flow);
+  fields.hold(std::move(needed), flows);
 }
 
 std::optional<PhColliderEntry>
 phEntryOf(const PhParticleSystem::Collider &collider,
-          const Eigen::Matrix4f &before, const PhDistanceFieldBuffer &fields) {
+          const Eigen::Matrix4f &before, const PhFieldBuffer &fields) {
   const bool isField =
       collider.shape == PhParticleSystem::Collider::Shape::Field;
   if (isField && !collider.field)
@@ -46,9 +50,10 @@ phEntryOf(const PhParticleSystem::Collider &collider,
 
 std::optional<PhForceEntry> phEntryOf(const PhParticleSystem::Force &force,
                                       const Eigen::Matrix4f &before,
-                                      const PhDistanceFieldBuffer &fields) {
+                                      const PhFieldBuffer &fields) {
   const bool isSurface = force.force.kind == PhParticleForceKind::Surface;
-  if (isSurface && !force.field)
+  const bool isField = force.force.kind == PhParticleForceKind::Field;
+  if ((isSurface && !force.field) || (isField && !force.flow.texture))
     return std::nullopt;
   const Eigen::Matrix4f after = force.matrix.toEigen();
   Eigen::Matrix4f toBefore = before.inverse(), toAfter = after.inverse();
@@ -77,6 +82,11 @@ std::optional<PhForceEntry> phEntryOf(const PhParticleSystem::Force &force,
   entry.outside = f.outside ? 1.0f : 0.0f;
   entry.swirlSize = std::max(f.turbulenceSize, 1e-3f);
   entry.swirlSpeed = f.turbulenceSpeed;
+  if (isField) {
+    entry.area = static_cast<float>(PhParticleForceArea::Box);
+    entry.strength = f.follow;
+    entry.field = fields.at(force.flow);
+  }
   if (isSurface) {
     // By how far it is from there, as if that were a ball's middle.
     entry.halfSize[0] = std::max(f.reach, 1e-4f);

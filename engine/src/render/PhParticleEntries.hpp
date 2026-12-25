@@ -1,6 +1,6 @@
 #pragma once
 
-#include "render/PhDistanceField.hpp"
+#include "render/PhFieldBuffer.hpp"
 #include "render/PhParticleSystem.hpp"
 
 #include <algorithm>
@@ -46,19 +46,20 @@ struct PhForceEntry {
 static_assert(sizeof(PhForceEntry) == 256);
 
 // Holds the fields of all of them, for phEntryOf().
-void phHoldFields(PhDistanceFieldBuffer &fields,
+void phHoldFields(PhFieldBuffer &fields,
                   std::span<const PhParticleSystem::Collider> colliders,
                   std::span<const PhParticleSystem::Force> forces);
 
 // On its way from `before` to where it is. Nothing for a Field without one.
 std::optional<PhColliderEntry>
 phEntryOf(const PhParticleSystem::Collider &collider,
-          const Eigen::Matrix4f &before, const PhDistanceFieldBuffer &fields);
+          const Eigen::Matrix4f &before, const PhFieldBuffer &fields);
 // Nothing where it is squashed flat: there is no way back, and what a particle
-// got from it would never leave it. Nor for a Surface without a field.
+// got from it would never leave it. Nor for a Surface without a field, or a
+// Field without its air.
 std::optional<PhForceEntry> phEntryOf(const PhParticleSystem::Force &force,
                                       const Eigen::Matrix4f &before,
-                                      const PhDistanceFieldBuffer &fields);
+                                      const PhFieldBuffer &fields);
 
 // Where one of a collider's or a force's id was; where it is, for a new one.
 template <typename T>

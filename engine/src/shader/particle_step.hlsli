@@ -305,6 +305,7 @@ bool homeOf(uint number, out float3 homeFrom, out float3 homeTo)
     return true;
 }
 
+#define PH_FORCES_OF_AIR
 #include "particle_forces.hlsli"
 #include "particle_flock.hlsli"
 
@@ -500,7 +501,7 @@ void main(uint3 id : SV_DispatchThreadID)
     float3 wind = air.xyz;
     if (pulled.x != 0) {
         const Pull pull = pullAt(position, pulled.x, meeting.x + meeting.y * timing.z * when,
-                                 timing.w + timing.z * when);
+                                 meeting.y, timing.w + timing.z * when);
         if (pull.ends) {
             particles.Store4(at, asuint(float4(position, max(age, life))));
             particles.Store3(at + 16, asuint(velocity));

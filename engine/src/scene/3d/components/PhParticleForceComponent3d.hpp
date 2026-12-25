@@ -21,10 +21,14 @@ public:
   PhVector3f boxSize() const { return _boxSize; }
   void setBoxSize(const PhVector3f &size);
 
-  // Of a Surface: how far from it it works, 0 for any distance, and the node
-  // whose mesh it is; its own for none.
+  // Of a Surface: how far from it it works, 0 for any distance.
   float reach() const { return force().reach; }
   void setReach(float reach);
+  // Of a Field: how many times as fast as its air.
+  float follow() const { return force().follow; }
+  void setFollow(float follow);
+  // The node whose mesh the Surface is, or whose Volume Field; its own for
+  // none.
   PhRef<PhNode3d> target() const { return _target; }
   void setTarget(PhRef<PhNode3d> target);
 

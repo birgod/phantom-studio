@@ -7,6 +7,7 @@
 #include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
 #include "render/PhVolumeDraw.hpp"
+#include "render/PhVolumeFlow.hpp"
 #include "render/PhVolumePlayback.hpp"
 #include "scene/3d/PhComponent3d.hpp"
 
@@ -76,6 +77,9 @@ public:
   double position() const { return _playback.position(); }
   PhDiagnostic status() const { return _status.get(); }
   const PhVolumeSolver &solver() const { return _playback.solver(); }
+  // Its air as it was last worked out, in its box's frame; none while it is
+  // stopped.
+  PhVolumeFlow air() const;
 
   PhTransport *transport() override { return &_playback; }
 

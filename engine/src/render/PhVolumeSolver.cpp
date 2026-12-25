@@ -308,7 +308,7 @@ struct PhVolumeSolver::Impl {
   double moment = 0.0;
   double lastMoment = 0.0;
   std::unique_ptr<PhGpuBuffer> forceBuffer, colliderBuffer;
-  PhDistanceFieldBuffer fields; // of the meshes among both
+  PhFieldBuffer fields; // of the meshes among both
   uint32_t forceCount = 0;
   uint32_t colliderCount = 0;
   // `solid` says there is nothing.
@@ -605,6 +605,10 @@ void PhVolumeSolver::clear() {
 }
 
 void PhVolumeSolver::setForces(std::vector<PhParticleSystem::Force> forces) {
+  // Air is not blown about by air.
+  std::erase_if(forces, [](const auto &force) {
+    return force.force.kind == PhParticleForceKind::Field;
+  });
   forces.resize(std::min(forces.size(), PhParticleSystem::MaxForces));
   _impl->forces = std::move(forces);
 }

@@ -4,13 +4,16 @@
 // metre, at the frame's start and at its end, the two ways back, three rows
 // each; then half its size and its kind, its axis and its area, its strength,
 // a wind's grip, its falloff, whether it works outside, a swirl's size and
-// speed, and where a surface's field begins. A surface's frame is that of its
+// speed, and where a surface's or the air's field begins. A surface's frame is that of its
 // mesh; the first of its size is how far from it it works, in metres, and the
 // second what a metre is where the particles move. It declares `fields`, too
 // (distance_field.hlsli).
 
 #include "area_share.hlsli"
 #include "distance_field.hlsli"
+#ifdef PH_FORCES_OF_AIR
+#include "air_field.hlsli"
+#endif
 
 float3x4 forceRows(uint at)
 {
@@ -26,8 +29,9 @@ struct Pull
     bool ends;
 };
 
-// `part`: how far between the frame's start and its end; `now`: in seconds.
-Pull pullAt(float3 position, uint count, float part, float now)
+// `part`: how far between the frame's start and its end; `pace`: how much of it
+// goes by a second; `now`: in seconds.
+Pull pullAt(float3 position, uint count, float part, float pace, float now)
 {
     Pull pull;
     pull.push = 0;
@@ -77,6 +81,16 @@ Pull pullAt(float3 position, uint count, float part, float now)
             pull.grip += how.y * share;
             continue;
         }
+
+#ifdef PH_FORCES_OF_AIR
+        if (kind == 6) { // Field; its box takes the air along as it moves
+            const float3 carried = mul(forceRows(at + 144) - backBefore, float4(p, 1.0)) * pace;
+            const float3 air = mul((float3x3)back, airAt(asfloat(forces.Load(at + 248)), p));
+            pull.grip += how.y * share;
+            pull.blow += (air * how.x + carried) * how.y * share;
+            continue;
+        }
+#endif
 
         const float3 axis = axisArea.xyz;
         float3 way;
