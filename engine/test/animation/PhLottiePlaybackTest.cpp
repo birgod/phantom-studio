@@ -111,6 +111,84 @@ TEST_F(PhLottiePlaybackTest, GoesBackwardsToo) {
   EXPECT_NEAR(playback.position(), 1.5, 1e-9);
 }
 
+// As a state machine has it played.
+TEST_F(PhLottiePlaybackTest, CountsItsRounds) {
+  const auto expectPlayed = [&](int rounds, bool isOver) {
+    const auto played = playback.takePlayed();
+    EXPECT_EQ(played.rounds, rounds);
+    EXPECT_EQ(played.isOver, isOver);
+  };
+  for (const double rate : {1.0, -1.0}) {
+    playback.take({.rate = rate, .rounds = 3}, true);
+    const auto way = [&] {
+      return rate < 0.0 ? 2.0 - playback.position() : playback.position();
+    };
+    EXPECT_DOUBLE_EQ(way(), 0.0);
+    playback.advance(0.0);
+    EXPECT_DOUBLE_EQ(way(), 0.0);
+    playback.advance(1.5);
+    expectPlayed(0, false);
+    playback.advance(1.0);
+    EXPECT_NEAR(way(), 0.5, 1e-9);
+    expectPlayed(1, false);
+    playback.advance(100.0);
+    EXPECT_DOUBLE_EQ(way(), 2.0);
+    EXPECT_EQ(playback.playbackState(), PhPlaybackState::Ended);
+    expectPlayed(2, true);
+
+    playback.take({.rate = rate, .rounds = 2, .isBouncing = true}, true);
+    playback.advance(1.5);
+    EXPECT_NEAR(way(), 1.5, 1e-9);
+    playback.advance(1.0);
+    EXPECT_NEAR(way(), 1.5, 1e-9);
+    playback.advance(1.0);
+    EXPECT_NEAR(way(), 0.5, 1e-9);
+    expectPlayed(0, false);
+    playback.advance(1.0);
+    EXPECT_NEAR(way(), 0.5, 1e-9);
+    expectPlayed(1, false);
+    playback.advance(3.6);
+    EXPECT_DOUBLE_EQ(way(), 0.0);
+    EXPECT_FALSE(playback.isPlaying());
+    expectPlayed(1, true);
+
+    playback.take({.rate = rate, .isLooping = false, .isBouncing = true}, true);
+    playback.advance(4.5);
+    expectPlayed(0, true);
+  }
+  playback.take({.isLooping = false}, true);
+  playback.advance(3.0);
+  expectPlayed(0, true);
+  expectPlayed(0, false);
+}
+
+TEST_F(PhLottiePlaybackTest, AnotherCourseGoesOnFromWhereItIs) {
+  using Part = PhLottiePlayback::Part;
+  playback.take({.isLooping = false}, true);
+  playback.advance(0.75);
+  playback.take({.rate = -1.0, .isLooping = false});
+  EXPECT_NEAR(playback.position(), 0.75, 1e-9);
+  playback.advance(1.0);
+  EXPECT_EQ(playback.playbackState(), PhPlaybackState::Ended);
+  // At its end already, it begins again; held, it stays there.
+  playback.take({.rate = -1.0, .isPlaying = false});
+  EXPECT_DOUBLE_EQ(playback.position(), 0.0);
+  playback.take({.rate = -1.0});
+  EXPECT_DOUBLE_EQ(playback.position(), 2.0);
+  // The moment is the animation's, whatever part of it that is in.
+  playback.seekFrame(45.0);
+  playback.take({.part = Part{1.0, 1.0}});
+  EXPECT_NEAR(playback.position(), 0.5, 1e-9);
+  EXPECT_FLOAT_EQ(playback.frame(), 45.0f);
+  playback.take({.part = Part{0.0, 1.0}});
+  EXPECT_DOUBLE_EQ(playback.position(), 0.0);
+  playback.take({.part = Part{1.0, 1.0}, .rate = -1.0});
+  EXPECT_DOUBLE_EQ(playback.position(), 1.0);
+  EXPECT_FLOAT_EQ(playback.firstFrame({.part = Part{0.5, 1.0}}), 15.0f);
+  EXPECT_NEAR(playback.firstFrame({.part = Part{0.5, 1.0}, .rate = -1.0}), 45.0,
+              0.02);
+}
+
 TEST_F(PhLottiePlaybackTest, AMomentAskedForIsShown) {
   playback.seek(1.0);
   EXPECT_EQ(playback.playbackState(), PhPlaybackState::Paused);

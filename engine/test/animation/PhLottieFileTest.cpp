@@ -496,3 +496,43 @@ TEST_F(PhLottieFileTest, AThemeIsInTheShapesItBecomes) {
     convert.undo();
   }
 }
+
+TEST_F(PhLottieFileTest, ItsStateMachinesAreRead) {
+  const std::string machine =
+      R"({"initial":"a","states":[{"type":"PlaybackState","name":"a",)"
+      R"("animation":"","transitions":[]}]})";
+  const auto of = [&](const std::string &manifest) {
+    return zipOf({{"manifest.json", R"({"version":"2","animations":[{"id":)"
+                                    R"("a"}],)" +
+                                        manifest + "}"},
+                  {"a/a.json", animation(100, 30)},
+                  {"s/one.json", machine},
+                  {"s/two.json", machine},
+                  {"s/bad.json", "{}"}});
+  };
+  const std::string list = R"("stateMachines":[{"id":"one","name":"The\none"},)"
+                           R"({"id":"two"},{"id":"two"}])";
+  auto resource = resourceOf(of(list));
+  EXPECT_EQ(resource->stateMachines(),
+            (std::vector<std::string>{"one", "two"}));
+  ASSERT_TRUE(resource->machine());
+  EXPECT_EQ(resource->machine()->id, "one");
+  EXPECT_EQ(resource->machine()->name, "The one");
+  EXPECT_EQ(resource->machine("two")->id, "two");
+  EXPECT_EQ(resource->machine("other")->id, "one");
+  EXPECT_FALSE(resource->machine(PhLottieResource::kNone));
+  EXPECT_EQ(resource->status().severity, PhSeverity::Ok);
+
+  resource = resourceOf(of(R"("initial":{"stateMachine":"two"},)" + list));
+  EXPECT_EQ(resource->machine()->id, "two");
+
+  resource = resourceOf(
+      of(R"("stateMachines":[{"id":"bad"},{"id":"gone"},{"id":"one"}])"));
+  EXPECT_EQ(resource->machine()->id, "one");
+  EXPECT_EQ(resource->status().message,
+            "The state machine gone cannot be read.");
+
+  resource = resourceOf(two());
+  EXPECT_FALSE(resource->machine());
+  EXPECT_TRUE(resource->stateMachines().empty());
+}

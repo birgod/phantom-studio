@@ -28,6 +28,8 @@ constexpr size_t kMostFonts = 32 << 20;
 constexpr size_t kMostAnimations = 256;
 constexpr size_t kMostThemes = 256;
 constexpr size_t kMostRules = 4 << 20; // bytes of all of them
+constexpr size_t kMostMachines = 256;
+constexpr size_t kMostMachineBytes = 4 << 20;
 constexpr std::string_view kManifest = "manifest.json";
 
 bool isZip(std::string_view bytes) { return bytes.starts_with("PK\x03\x04"); }
@@ -45,6 +47,18 @@ bool isFont(std::string_view path) { return isIn(path, "f/", "fonts/"); }
 
 bool isTheme(std::string_view path) {
   return isIn(path, "t/", "themes/") && path.ends_with(".json");
+}
+
+bool isMachine(std::string_view path) {
+  return path.starts_with("s/") && path.ends_with(".json");
+}
+
+// On a line of its own among others.
+std::string nameOf(const PhArchive &listed) {
+  std::string name = listed.value("name", "");
+  std::ranges::replace_if(
+      name, [](char c) { return static_cast<unsigned char>(c) < 32; }, ' ');
+  return name.empty() ? listed.value("id", "") : name;
 }
 
 PhArchive manifestOf(std::string_view archive) {
@@ -168,18 +182,41 @@ themesOf(const PhArchive &manifest, const Files &rules, const Files &pictures) {
         themes.size() == kMostThemes || !known.insert(theme->id).second)
       continue;
     most -= at->second.size();
-    theme->name = listed.value("name", "");
-    // On a line of its own among others.
-    std::ranges::replace_if(
-        theme->name, [](char c) { return static_cast<unsigned char>(c) < 32; },
-        ' ');
-    if (theme->name.empty())
-      theme->name = theme->id;
+    theme->name = nameOf(listed);
     theme->rules = PhArchive::fromJson(at->second);
     complete(*theme, pictures);
     themes.push_back(std::move(theme));
   }
   return themes;
+}
+
+void readMachines(PhLottieFile &file, const PhArchive &manifest,
+                  const Files &found) {
+  std::set<std::string> known;
+  size_t most = kMostMachineBytes;
+  if (!manifest["stateMachines"].isArray())
+    return;
+  const std::string first = manifest["initial"].value("stateMachine", "");
+  for (const PhArchive &listed : manifest["stateMachines"].elements()) {
+    const std::string id = listed.value("id", "");
+    if (file.machines.size() == kMostMachines || !known.insert(id).second)
+      continue;
+    const auto at = found.find("s/" + id + ".json");
+    std::shared_ptr<const PhLottieMachine> machine;
+    if (at != found.end() && at->second.size() <= most) {
+      most -= at->second.size();
+      machine = PhLottieMachine::read(id, nameOf(listed),
+                                      PhArchive::fromJson(at->second));
+    }
+    if (!machine) {
+      file.leftOut = std::format("The state machine {} cannot be read.",
+                                 nameOf(listed).substr(0, 80));
+      continue;
+    }
+    if (id == first || !file.machine)
+      file.machine = machine;
+    file.machines.push_back(std::move(machine));
+  }
 }
 
 } // namespace
@@ -199,23 +236,25 @@ PhLottieFile PhLottieFile::read(std::string bytes, const std::string &path) {
       bytes,
       [](std::string_view name) {
         return isAnimation(name) || isPicture(name) || isFont(name) ||
-               isTheme(name);
+               isTheme(name) || isMachine(name);
       },
       kMostUnpacked);
   if (!files)
     return file;
 
-  Files fonts, pictures, rules;
+  Files fonts, pictures, rules, machines;
   for (auto at = files->begin(); at != files->end();) {
     const auto next = std::next(at);
     if (!isAnimation(at->first))
-      (isFont(at->first)    ? fonts
-       : isTheme(at->first) ? rules
-                            : pictures)
+      (isFont(at->first)      ? fonts
+       : isTheme(at->first)   ? rules
+       : isMachine(at->first) ? machines
+                              : pictures)
           .insert(files->extract(at));
     at = next;
   }
   file.themes = themesOf(manifest, rules, pictures);
+  readMachines(file, manifest, machines);
   file.packed = std::make_shared<const Files>(std::move(pictures));
 
   // Version 2 says it in the one way, version 1 in the other.

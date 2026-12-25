@@ -102,6 +102,8 @@ struct PhLottieResource::Impl {
     std::vector<std::shared_ptr<const File>> all; // never none, nor invalid
     size_t first = 0;
     size_t bytes = 0;
+    Machines machines;
+    std::shared_ptr<const PhLottieMachine> machine;
   };
   PhSnapshot<Files> files;
   std::string sourcePath;
@@ -132,6 +134,30 @@ std::vector<std::string> PhLottieResource::themes() const {
   if (const auto first = file())
     for (const auto &theme : first->themes())
       ids.push_back(theme->id);
+  return ids;
+}
+
+PhLottieResource::Machines PhLottieResource::machines() const {
+  const auto files = _impl->files.get();
+  return files ? files->machines : Machines();
+}
+
+std::shared_ptr<const PhLottieMachine>
+PhLottieResource::machine(const std::string &name) const {
+  const auto files = _impl->files.get();
+  if (!files || name == kNone)
+    return nullptr;
+  if (!name.empty())
+    for (const auto &each : files->machines)
+      if (each->id == name)
+        return each;
+  return files->machine;
+}
+
+std::vector<std::string> PhLottieResource::stateMachines() const {
+  std::vector<std::string> ids;
+  for (const auto &each : machines())
+    ids.push_back(each->id);
   return ids;
 }
 
@@ -233,6 +259,13 @@ void PhLottieResource::onLoad() {
     for (const auto &theme : found.themes)
       if (less.empty())
         less = theme->leftOut;
+    if (less.empty())
+      less = found.leftOut;
+    for (const auto &machine : found.machines)
+      if (less.empty())
+        less = machine->leftOut;
+    read->machines = std::move(found.machines);
+    read->machine = std::move(found.machine);
     if (found.packed)
       for (const auto &[name, bytes] : *found.packed)
         read->bytes += bytes.size();
@@ -274,8 +307,8 @@ void PhLottieResource::onLoad() {
   }
   markDirty();
   incrementVersion();
-  for (const char *property :
-       {"size", "duration", "frameRate", "markers", "animations", "themes"})
+  for (const char *property : {"size", "duration", "frameRate", "markers",
+                               "animations", "themes", "stateMachines"})
     notifyPropertyChanged(property);
 }
 
@@ -354,6 +387,12 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The ids of the themes in a file (.lottie) that has some: a "
             "Lottie's Theme is one of them.")
+      .readOnlyProperty("stateMachines", &PhLottieResource::stateMachines)
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::Description,
+            "The ids of the state machines in a file (.lottie) that does "
+            "something when it is pointed at: a Lottie's State Machine is one "
+            "of them.")
       .readOnlyProperty("status", &PhLottieResource::status)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description,

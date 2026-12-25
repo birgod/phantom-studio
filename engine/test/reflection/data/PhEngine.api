@@ -4049,6 +4049,7 @@ type Resource.LottieResource : Resource
   property markers: List<string> [readonly] [transient]
   property size: Vector2f [readonly] [transient]
   property sourcePath: string
+  property stateMachines: List<string> [readonly] [transient]
   property status: Diagnostic [readonly] [transient]
   property themes: List<string> [readonly] [transient]
 type Resource.LtcReaderResource : ProcessorResource
@@ -7307,19 +7308,27 @@ type SceneComposite.ListLayerComponent : ControlLayerComponent
 type SceneComposite.LottieLayerComponent : LayerComponent
   constructor()
   method clipOptions() -> string
+  method fireInput(name: string) -> void
+  method input(name: string) -> Variant
   method markerOptions() -> string
   method pause() -> void
   method play() -> void
   method playMarker(marker: string) -> void
   method seek(seconds: double) -> void
+  method setInput(name: string, value: Variant) -> void
   method setValue(name: string, value: Variant) -> void
+  method stateMachineOptions() -> string
   method stop() -> void
   method themeOptions() -> string
   property animation: Ref<LottieResource>
   property clip: string
+  property customEvent: string [readonly] [transient]
   property duration: double [s] [readonly] [transient]
   property hasClips: bool [readonly] [transient]
+  property hasStateMachines: bool [readonly] [transient]
   property hasThemes: bool [readonly] [transient]
+  property inputParameters: Variant [readonly] [transient]
+  property inputs: Variant
   property loop: bool
   property marker: string
   property parameters: Variant [readonly] [transient]
@@ -7327,6 +7336,8 @@ type SceneComposite.LottieLayerComponent : LayerComponent
   property playbackRate: double
   property playing: bool [transient]
   property position: double [s] [transient]
+  property state: string [readonly] [transient]
+  property stateMachine: string
   property theme: string
   property values: Variant
 type SceneComposite.MatrixLayerComponent : ControlLayerComponent

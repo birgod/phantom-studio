@@ -1,5 +1,6 @@
 #pragma once
 
+#include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
 #include "reflection/PhVariant.hpp"
 #include "render/PhVectorCanvas2d.hpp"
@@ -9,6 +10,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -92,13 +94,28 @@ public:
   // What the two above are read from, for the engine: it outlives this.
   std::shared_ptr<const PhLottieContents> contents() const;
 
-  // Draws what is seen at `frame` over what is on the canvas; one before its
-  // start or after its end is the first or the last. `transform` leads from
+  // A frame; one before its start or after its end is the first or the last.
+  // Or what is part of the way (0 to 1) from there to another: each place, size
+  // and colour is that far between what it is in the two.
+  struct Moment {
+    float frame = 0.0f;
+    float to = 0.0f;
+    float way = 0.0f;
+    Moment(float frame = 0.0f) : frame(frame) {}
+    Moment(float from, float to, float way) : frame(from), to(to), way(way) {}
+    bool operator==(const Moment &) const = default;
+  };
+  // Draws what is seen then over what is on the canvas. `transform` leads from
   // its own units to the canvas. Cut to its own size.
-  void draw(float frame, PhVectorCanvas2d &canvas,
+  void draw(const Moment &moment, PhVectorCanvas2d &canvas,
             const PhVectorCanvas2d::Transform &transform);
   // The same, as large as the canvas.
-  void draw(float frame, PhVectorCanvas2d &canvas);
+  void draw(const Moment &moment, PhVectorCanvas2d &canvas);
+
+  // Which of the layers of these names have the point, in its own units, in
+  // the box around what is seen of them then, turned as they are.
+  std::set<std::string> layersAt(const Moment &moment, const PhVector2f &point,
+                                 const std::vector<std::string> &names);
 
   // The pictures it names that are not beside it: they are left out.
   std::vector<std::string> missingPictures() const;

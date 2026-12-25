@@ -34,8 +34,31 @@ public:
   // From its start, playing on if it did, also to its end.
   void restart();
 
+  // How it is played, all of it at once.
+  struct Course {
+    std::optional<Part> part;
+    double rate = 1.0; // below 0 backwards
+    bool isLooping = true;
+    int rounds = 0;          // of a loop, 0 for no end
+    bool isBouncing = false; // there and back is one round
+    bool isPlaying = true;
+  };
+  // From the moment of the animation it shows, if that is in the part and not
+  // where it would be over at once; or from where the course begins.
+  void take(const Course &course, bool fromStart = false);
+  // Goes to a frame of the animation, or as near to it as the part has.
+  void seekFrame(double frame);
+  // As seen where such a course begins.
+  float firstFrame(const Course &course) const;
+
   // `seconds` have passed for the owner. Nothing unless playing.
   void advance(double seconds);
+  // What was played to its end since the last time this was asked.
+  struct Played {
+    int rounds = 0; // of a loop
+    bool isOver = false;
+  };
+  Played takePlayed();
   // Which frame is shown, and those between two.
   float frame() const;
   // It is another one soon.
@@ -69,8 +92,12 @@ private:
     double clock = 0.0;
     double position = 0.0;
   };
+  float frameAt(const std::optional<Part> &part, double position) const;
   // Keeps to its length: round again, or over.
   void settle();
+  void bounce(double seconds);
+  // It came round so often. True if that was the last time.
+  bool isOverAfter(double rounds);
   void anchorHere();
 
   std::shared_ptr<PhLottie> _animation;
@@ -79,6 +106,11 @@ private:
   double _position = 0.0;
   double _rate = 1.0;
   bool _loop = true;
+  int _rounds = 0;
+  bool _isBouncing = false;
+  bool _isBack = false; // and on its way back
+  int _done = 0;        // rounds of them
+  Played _played;
   std::optional<Anchor> _anchor;
   std::optional<Anchor> _next; // from playAt(), until its moment has come
   bool _waits = false;         // nothing goes on until then

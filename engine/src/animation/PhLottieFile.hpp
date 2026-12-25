@@ -1,6 +1,7 @@
 #pragma once
 
 #include "animation/PhLottie.hpp"
+#include "animation/PhLottieMachine.hpp"
 #include "reflection/PhApi.hpp"
 #include "serialization/PhArchive.hpp"
 
@@ -16,8 +17,6 @@
  * One of them in a .json. One or more in a .lottie (dotLottie, versions 1 and
  * 2): a zip archive of them with their pictures and fonts, and a manifest that
  * lists them. Which of the two it is, its first bytes say and not its name.
- *
- * The state machines of an archive (what a click does) are left out.
  */
 struct PH_API PhLottieFile {
   // Other values for what the animations leave open: other colours, mostly.
@@ -40,6 +39,11 @@ struct PH_API PhLottieFile {
   std::vector<std::shared_ptr<const Theme>> themes;
   // The one of that id, or null.
   std::shared_ptr<const Theme> theme(const std::string &id) const;
+  // What a click does. Those that cannot be read are not among them.
+  std::vector<std::shared_ptr<const PhLottieMachine>> machines;
+  // The one to run if nobody chooses. Null if there is none.
+  std::shared_ptr<const PhLottieMachine> machine;
+  std::string leftOut; // what of the file is, as a sentence; mostly nothing
   // Where the pictures and fonts of a .json are; none are looked for beside an
   // archive.
   std::string folder;

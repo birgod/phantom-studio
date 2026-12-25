@@ -10,6 +10,8 @@
 #include <gpu/PhGpuTexture.hpp>
 #include <resource/texture/PhTextureResource.hpp>
 #include <resource/vector/PhLottieResource.hpp>
+#include <scene/PhControlBoard.hpp>
+#include <scene/PhPointerRouting.hpp>
 #include <scene/composite/PhLayer.hpp>
 #include <scene/composite/PhSceneComposite.hpp>
 #include <scene/composite/components/PhCanvasLayerComponent.hpp>
@@ -486,4 +488,189 @@ TEST_F(PhLottieLayerRender, AThemeHasGradientsAndPictures) {
   expectColour(8, 8, 1.0f, 0.0f, 0.0f);
   expectColour(24, 24, 0.0f, 0.0f, 0.0f);
   expectColour(198, 150, 1.0f, 0.0f, 0.0f);
+}
+
+namespace {
+
+// Of 100 x 100, two seconds. A white knob, 20 x 20, goes over red from its left
+// to its right; "far" is the last half second. Pressed, the knob goes there, or
+// back; "go" leads to where "far" begins within a second.
+const std::string kKnob =
+    R"({"v":"5.9.0","fr":30,"ip":0,"op":60,"w":100,"h":100,)"
+    R"("markers":[{"tm":45,"cm":"far","dr":15}],"layers":[)"
+    R"({"ty":4,"nm":"knob","ip":0,"op":60,"st":0,"sr":1,"ks":{"p":{"a":1,)"
+    R"("k":[{"t":0,"s":[10,50],"i":{"x":1,"y":1},"o":{"x":0,"y":0}},)"
+    R"({"t":60,"s":[90,50]}]}},"shapes":[{"ty":"gr","it":[{"ty":"rc",)"
+    R"("p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[20,20]},"r":{"a":0,"k":0}},)"
+    R"({"ty":"fl","c":{"a":0,"k":[1,1,1]},"o":{"a":0,"k":100}},)"
+    R"({"ty":"tr"}]}]},{"ty":4,"nm":"back","ip":0,"op":60,"st":0,"sr":1,)"
+    R"("ks":{},"shapes":[{"ty":"gr","it":[{"ty":"rc","p":{"a":0,)"
+    R"("k":[50,50]},"s":{"a":0,"k":[100,40]},"r":{"a":0,"k":0}},)"
+    R"({"ty":"fl","c":{"a":0,"k":[1,0,0]},"o":{"a":0,"k":100}},)"
+    R"({"ty":"tr"}]}]}]})";
+const std::string kKnobMachine =
+    R"({"initial":"idle","inputs":[{"type":"Boolean","name":"on",)"
+    R"("value":false},{"type":"Event","name":"go"}],"states":[)"
+    R"({"type":"PlaybackState","name":"idle","animation":"","transitions":[)"
+    R"({"type":"Transition","toState":"there","guards":[{"type":"Boolean",)"
+    R"("inputName":"on","conditionType":"Equal","compareTo":true}]},)"
+    R"({"type":"Tweened","toState":"far","duration":1,"easing":[0,0,1,1],)"
+    R"("guards":[{"type":"Event","inputName":"go"}]}]},)"
+    R"({"type":"PlaybackState","name":"there","animation":"a",)"
+    R"("autoplay":true,"transitions":[{"type":"Transition","toState":"back",)"
+    R"("guards":[{"type":"Boolean","inputName":"on","conditionType":"Equal",)"
+    R"("compareTo":false}]}]},)"
+    R"({"type":"PlaybackState","name":"back","animation":"","autoplay":true,)"
+    R"("mode":"Reverse","transitions":[{"type":"Transition",)"
+    R"("toState":"there","guards":[{"type":"Boolean","inputName":"on",)"
+    R"("conditionType":"Equal","compareTo":true}]}]},)"
+    R"({"type":"PlaybackState","name":"far","animation":"","segment":"far",)"
+    R"("backgroundColor":65535,"entryActions":[{"type":"FireCustomEvent",)"
+    R"("value":"arrived"}],"transitions":[]}],"interactions":[)"
+    R"({"type":"PointerDown","layerName":"knob","actions":[)"
+    R"({"type":"Toggle","inputName":"on"}]}]})";
+
+std::string knob() {
+  return zipOf({{"manifest.json", R"({"version":"2","animations":[{"id":"a"}],)"
+                                  R"("stateMachines":[{"id":"m"}]})"},
+                {"a/a.json", kKnob},
+                {"s/m.json", kKnobMachine}});
+}
+
+} // namespace
+
+TEST_F(PhLottieLayerRender, DoesWhatItsStateMachineSays) {
+  show(knob());
+  layer->setSize({kSize, kSize});
+  const auto press = [&](float x) {
+    PhScenePointer event;
+    event.layerId = layer->id();
+    event.uv = {x, 0.5f};
+    event.phase = PhScenePointer::Phase::Press;
+    scene.pointer(event);
+    event.phase = PhScenePointer::Phase::Release;
+    scene.pointer(event);
+  };
+  // The middle of the knob, 0 to 1.
+  const auto knobAt = [&](double seconds) {
+    scene.update(seconds);
+    draw(seconds);
+    float sum = 0.0f, moment = 0.0f;
+    for (int x = 0; x < kSize; ++x) {
+      const float white = image.getPixel(x, kSize / 2).g;
+      sum += white;
+      moment += white * (static_cast<float>(x) + 0.5f) / kSize;
+    }
+    return sum > 0.0f ? moment / sum : -1.0f;
+  };
+  draw();
+  EXPECT_TRUE(lottie->hasStateMachines());
+  EXPECT_EQ(lottie->stateMachineOptions(), "\tDefault (m)\n(none)\tNone\nm\tm");
+  // Only while the scene plays.
+  EXPECT_EQ(lottie->state(), "");
+  EXPECT_FALSE(lottie->takesPointer());
+  scene.start();
+  EXPECT_EQ(lottie->state(), "idle");
+  EXPECT_TRUE(lottie->takesPointer());
+  EXPECT_FALSE(lottie->takesHover());
+  EXPECT_NEAR(knobAt(0.5), 0.1f, 0.01f);
+  press(0.5f); // beside it
+  EXPECT_EQ(lottie->state(), "idle");
+  press(0.12f);
+  EXPECT_EQ(lottie->state(), "there");
+  EXPECT_TRUE(lottie->input("on").toBool());
+  EXPECT_NEAR(knobAt(0.5), 0.3f, 0.01f);
+  press(0.12f); // where it was
+  EXPECT_EQ(lottie->state(), "there");
+  press(0.3f);
+  EXPECT_EQ(lottie->state(), "back");
+  EXPECT_NEAR(knobAt(0.25), 0.2f, 0.01f);
+  EXPECT_NEAR(knobAt(2.0), 0.1f, 0.01f);
+  // From outside, as well.
+  lottie->setInput("on", PhVariant(true));
+  EXPECT_NEAR(knobAt(1.0), 0.5f, 0.01f);
+  // Held still it hears of nothing.
+  lottie->pause();
+  EXPECT_FALSE(lottie->isPlaying());
+  press(0.5f);
+  EXPECT_NEAR(knobAt(1.0), 0.5f, 0.01f);
+  EXPECT_EQ(lottie->state(), "there");
+  lottie->play();
+  EXPECT_NEAR(knobAt(0.5), 0.7f, 0.01f);
+  scene.stop();
+  EXPECT_EQ(lottie->state(), "");
+  draw();
+  EXPECT_NEAR(knobAt(0.0), 0.1f, 0.01f);
+
+  // Without it, it is played as it is set to.
+  lottie->setStateMachine(PhLottieResource::kNone);
+  scene.start();
+  EXPECT_FALSE(lottie->takesPointer());
+  EXPECT_NEAR(knobAt(1.0), 0.5f, 0.01f);
+  // And with it again from where that says.
+  lottie->setStateMachine("");
+  EXPECT_NEAR(knobAt(0.0), 0.1f, 0.01f);
+  EXPECT_EQ(lottie->state(), "idle");
+}
+
+TEST_F(PhLottieLayerRender, GoesFromOneStateToAnotherBySteps) {
+  show(knob());
+  layer->setSize({kSize, kSize});
+  lottie->setLoop(false);
+  draw();
+  scene.start();
+  scene.update(0.1);
+  draw();
+  lottie->fireInput("go");
+  scene.update(0.5);
+  draw(0.5);
+  // Half of the way from 10 to 70.
+  EXPECT_NEAR(image.getPixel(80, 100).g, 1.0f, 0.02f);
+  EXPECT_NEAR(image.getPixel(55, 100).g, 0.0f, 0.02f);
+  EXPECT_NEAR(image.getPixel(105, 100).g, 0.0f, 0.02f);
+  expectColour(100, 10, 0.0f, 0.0f, 0.0f);
+  EXPECT_EQ(lottie->state(), "idle");
+  EXPECT_EQ(lottie->customEvent(), "");
+  const auto told = PhControlBoard::find(layer->id());
+  ASSERT_TRUE(told);
+  EXPECT_EQ(told->reading().changes, 0u);
+  scene.update(0.6);
+  draw(0.6);
+  EXPECT_EQ(lottie->state(), "far");
+  EXPECT_EQ(lottie->customEvent(), "arrived");
+  EXPECT_EQ(told->reading().changes, 1u);
+  EXPECT_EQ(told->reading().value.toString(), "arrived");
+  EXPECT_NEAR(image.getPixel(140, 100).g, 1.0f, 0.02f);
+  expectColour(100, 10, 0.0f, 0.0f, 1.0f);
+  // What it did is over with it.
+  scene.stop();
+  draw();
+  expectColour(100, 10, 0.0f, 0.0f, 0.0f);
+  EXPECT_FALSE(lottie->loop());
+  EXPECT_DOUBLE_EQ(lottie->duration(), 2.0);
+}
+
+// A machine that waits in its global state plays nothing yet.
+TEST_F(PhLottieLayerRender, ItsStateMachineBeginsWithAPictureThatStands) {
+  show(zipOf(
+      {{"manifest.json", R"({"version":"2","animations":[{"id":"a"}],)"
+                         R"("stateMachines":[{"id":"m"}]})"},
+       {"a/a.json", kKnob},
+       {"s/m.json",
+        R"({"initial":"all","inputs":[{"type":"Event","name":"go"}],)"
+        R"("states":[{"type":"GlobalState","name":"all","transitions":[)"
+        R"({"type":"Transition","toState":"play","guards":[)"
+        R"({"type":"Event","inputName":"go"}]}]},{"type":"PlaybackState",)"
+        R"("name":"play","animation":"","autoplay":true,)"
+        R"("transitions":[]}]})"}}));
+  draw();
+  scene.start();
+  scene.update(0.5);
+  draw(0.5);
+  EXPECT_EQ(lottie->state(), "all");
+  EXPECT_DOUBLE_EQ(lottie->position(), 0.0);
+  lottie->fireInput("go");
+  scene.update(0.5);
+  EXPECT_EQ(lottie->state(), "play");
+  EXPECT_DOUBLE_EQ(lottie->position(), 0.5);
 }

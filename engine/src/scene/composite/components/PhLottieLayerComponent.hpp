@@ -32,6 +32,13 @@ class PhLottieResource;
  *
  * What its file leaves open (colours, texts, numbers) is set by `values`, and
  * one of the parts it names is all that is played with `marker`.
+ *
+ * A file that says what it does when it is pointed at (a state machine) does
+ * so while the scene plays, and then chooses itself what is played, how, and in
+ * which theme: `clip`, `theme`, `marker`, `loop` and `playbackRate` are for
+ * when none runs. Its `inputs` are how a panel, a sensor or a graph works it.
+ * What it has to tell in turn (a custom event) is `customEvent`, and heard by a
+ * graph's Control node, as it hears of a control on a panel.
  */
 class PH_API PhLottieLayerComponent : public PhLayerComponent,
                                       public PhTextureProvider2d,
@@ -77,6 +84,27 @@ public:
   void setMarker(const std::string &marker);
   std::string markerOptions() const;
 
+  // One of the file's state machines, by its id. The one it is meant to have if
+  // it is empty, or an id the file does not have; none runs with
+  // PhLottieResource::kNone.
+  const std::string &stateMachine() const;
+  void setStateMachine(const std::string &machine);
+  std::string stateMachineOptions() const;
+  bool hasStateMachines() const;
+  // What its inputs begin at, by their names: a number, a bool or a text. One
+  // left out begins at what the file says. Set while it runs, they are set.
+  const PhVariant &inputs() const;
+  void setInputs(const PhVariant &inputs);
+  PhVariant inputParameters() const; // what `inputs` can hold
+  // Only while it runs, and not kept.
+  void setInput(const std::string &name, const PhVariant &value);
+  void fireInput(const std::string &name); // one that is an event
+  // What it is at now. Null for none of that name.
+  PhVariant input(const std::string &name) const;
+  // The name of the state it is in. Empty while none runs.
+  std::string state() const;
+  const std::string &customEvent() const; // the last one it told
+
   bool isPlaying() const;
   void setPlaying(bool playing);
   bool loop() const;
@@ -103,6 +131,10 @@ public:
   PhRectf wholeRect() const override;
   PhVector2f preferredLayerSize() const override;
 
+  bool takesPointer() const override;
+  bool takesHover() const override;
+  void onPointer(const PhLayerPointer &pointer) override;
+
   bool hasLiveContent() const override;
   void onUpdateContent() override;
   void renderOffscreen2d(PhGpuCommandBuffer &cb) override;
@@ -114,7 +146,8 @@ public:
   void onUpdate(double deltaTime) override;
 
 private:
-  void applyMarker();
+  void tellOfFile();
+  void tellChanges();
 
   struct Impl;
   std::unique_ptr<Impl> _impl;

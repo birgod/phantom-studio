@@ -1,57 +1,288 @@
 #include "scene/composite/components/PhLottieLayerComponent.hpp"
 
 #include "animation/PhLottie.hpp"
+#include "animation/PhLottieMachineRun.hpp"
 #include "animation/PhLottiePlayback.hpp"
+#include "core/PhLog.hpp"
 #include "gpu/PhGpuTexture.hpp"
+#include "math/PhTween.hpp"
 #include "reflection/PhReflection.hpp"
 #include "render/PhVectorCanvas2d.hpp"
 #include "resource/vector/PhLottieResource.hpp"
 #include "scene/PhComponentRules.hpp"
+#include "scene/PhControlBoard.hpp"
+#include "scene/PhPointerRouting.hpp"
 #include "scene/PhScene.hpp"
 #include "scene/PhSceneMeta.hpp"
 #include "scene/composite/PhLayer.hpp"
 #include "scene/composite/PhLayerVectorPicture.hpp"
 #include "scene/composite/PhSceneComposite.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <map>
 #include <optional>
+#include <set>
 #include <utility>
 #include <vector>
 
 namespace {
 
 using Members = std::map<std::string, PhVariant>;
+using Machine = PhLottieMachine;
+using MachineRun = PhLottieMachineRun;
+using File = PhLottieResource::File;
+
+PhVariant membersOf(const PhVariant &given) {
+  const auto members = given.getAs<Members>();
+  return PhVariant(std::make_shared<Members>(members ? *members : Members()));
+}
+
+PhVariant variantOf(const Machine::Value &value) {
+  if (const auto *number = std::get_if<double>(&value))
+    return PhVariant(*number);
+  if (const auto *flag = std::get_if<bool>(&value))
+    return PhVariant(*flag);
+  if (const auto *text = std::get_if<std::string>(&value))
+    return PhVariant(*text);
+  return {};
+}
+
+// As one of the kind the input is. Nothing if it cannot be.
+Machine::Value valueOf(const PhVariant &from, const Machine::Value &like) {
+  const bool isNumber = from.isNumeric() || from.isBool();
+  if (std::holds_alternative<double>(like) && isNumber)
+    return from.toDouble();
+  if (std::holds_alternative<bool>(like) && isNumber)
+    return from.toDouble() != 0.0;
+  if (std::holds_alternative<std::string>(like) && from.isString())
+    return from.toString();
+  return {};
+}
+
+std::optional<PhLottiePlayback::Part> partOf(const File *file,
+                                             const std::string &marker) {
+  if (file && !marker.empty())
+    for (const PhLottie::Marker &each : file->markers())
+      if (each.name == marker)
+        return PhLottiePlayback::Part{each.start, each.duration};
+  return std::nullopt;
+}
 
 } // namespace
 
-struct PhLottieLayerComponent::Impl {
+struct PhLottieLayerComponent::Impl final : MachineRun::Stage {
   PhRef<PhLottieResource> animation;
   // What is played of it, held so that another is told from it.
-  std::shared_ptr<const PhLottieResource::File> file;
+  std::shared_ptr<const File> file;
   PhLottiePlayback playback;
-  std::string clip, theme, marker;
+  // As they are set. What is played is another matter while a machine runs.
+  std::string clip, theme, marker, stateMachine;
+  bool loop = true;
+  double rate = 1.0;
   PhArchive themed; // what the theme makes of the file
-  // Its values are never changed in place: whoever read them holds the same.
+  // Their values are never changed in place: whoever read them holds the same.
   PhVariant values{std::make_shared<Members>()};
-  bool valuesAreNew = false; // to the animation
+  PhVariant inputs{std::make_shared<Members>()};
+  bool themeIsNew = false, valuesAreNew = false; // to the animation
   bool playOnStart = true;
   std::optional<double> lastMoment; // PhScene::contentTime
 
+  // What is there only while a machine runs.
+  struct Led {
+    std::shared_ptr<const Machine> machine;
+    std::unique_ptr<MachineRun> run;
+    std::optional<std::string> clip, theme;
+    PhColor background{0.0f, 0.0f, 0.0f, 0.0f};
+    // Going back to one it had costs nothing.
+    std::map<std::shared_ptr<const File>, std::shared_ptr<PhLottie>> opened;
+    struct Blend {
+      PhLottie::Moment moment;
+      Machine::Transition by;
+      double gone = 0.0;
+    };
+    std::optional<Blend> blend;
+    std::shared_ptr<PhControlState> control =
+        std::make_shared<PhControlState>();
+    std::set<int> held; // the pointers that press it
+    bool isHeld = false;
+    bool isProblemTold = false;
+  };
+  std::unique_ptr<Led> led;
+  bool isWanted = false; // to run one, if there is one
+  // Told when it is done with what it is at.
+  std::vector<std::string> events;
+  std::string customEvent;
+  std::string stateTold;
+  bool fileIsNew = false;
+
   PhLayerVectorPicture picture;
   struct Drawn {
-    float frame = 0.0f;
+    PhLottie::Moment moment;
+    PhColor background{0.0f, 0.0f, 0.0f, 0.0f};
     PhLayerVectorPicture::Pixels pixels;
     bool operator==(const Drawn &) const = default;
   };
   std::optional<Drawn> drawn; // what the picture shows
 
-  void applyTheme() {
-    themed = file ? file->themed(theme) : PhArchive();
-    valuesAreNew = true;
-  }
-  // The one to be played, as far as it is there yet.
-  std::shared_ptr<const PhLottieResource::File> chosen() const {
+  // The one that is chosen, as far as it is there yet.
+  std::shared_ptr<const File> chosen() const {
     return animation ? animation->file(clip) : nullptr;
+  }
+  std::shared_ptr<const Machine> chosenMachine() const {
+    return animation ? animation->machine(stateMachine) : nullptr;
+  }
+  // One being read again keeps what there was until it is there.
+  bool isComing() const {
+    return animation && !animation->file() &&
+           animation->loadStatus() == PhResourceStatus::Loading;
+  }
+
+  PhLottiePlayback::Course course() const {
+    return {partOf(file.get(), marker), rate, loop, 0, false, false};
+  }
+  PhLottiePlayback::Course courseOf(const Machine::State &state) const {
+    return {partOf(file.get(), state.marker),
+            state.isBackwards ? -state.speed : state.speed,
+            state.isLooping,
+            state.rounds,
+            state.isBouncing,
+            state.isPlaying};
+  }
+
+  // The file that is to be shown now. True if it is another one.
+  bool takeFile() {
+    auto wanted =
+        led && led->clip && animation ? animation->file(*led->clip) : chosen();
+    if (wanted == file || isComing())
+      return false;
+    file = std::move(wanted);
+    std::shared_ptr<PhLottie> lottie;
+    if (file && led) {
+      auto &opened = led->opened[file];
+      lottie = opened = opened ? opened : file->open();
+    } else if (file) {
+      lottie = file->open();
+    }
+    playback.setAnimation(std::move(lottie));
+    if (!led)
+      playback.setPart(partOf(file.get(), marker));
+    themeIsNew = true;
+    fileIsNew = true;
+    drawn.reset();
+    return true;
+  }
+
+  // The animation, with the values it is to have by now.
+  PhLottie *current() {
+    PhLottie *lottie = playback.animation();
+    if (std::exchange(themeIsNew, false)) {
+      const bool isLed = led && led->theme && !led->theme->empty();
+      themed = file ? file->themed(isLed ? *led->theme : theme) : PhArchive();
+      valuesAreNew = true;
+    }
+    if (lottie && std::exchange(valuesAreNew, false) &&
+        lottie->setValues(*values.getAs<Members>(), themed))
+      drawn.reset();
+    return lottie;
+  }
+
+  PhLottie::Moment moment() const {
+    if (!led || !led->blend)
+      return playback.frame();
+    const auto &[moment, by, gone] = *led->blend;
+    return {moment.frame, moment.to,
+            static_cast<float>(
+                PhTween::bezier(gone / by.seconds, by.leave, by.arrive))};
+  }
+
+  // The machine that is to run now runs, and no other one.
+  void followMachine() {
+    if (isWanted && isComing())
+      return;
+    auto wanted = isWanted ? chosenMachine() : nullptr;
+    if (wanted == (led ? led->machine : nullptr))
+      return;
+    if (led) {
+      led.reset();
+      themeIsNew = true;
+      takeFile();
+      playback.take(course(), true);
+      playback.stop();
+      // Without one it goes on as it is set to.
+      if (isWanted && !wanted)
+        playback.play();
+    }
+    if (!wanted)
+      return;
+    led = std::make_unique<Led>();
+    led->machine = std::move(wanted);
+    // Until a state plays something its first picture is there.
+    playback.take({.isPlaying = false}, true);
+    std::map<std::string, Machine::Value> first;
+    for (const auto &[name, value] : *inputs.getAs<Members>())
+      if (const int at = led->machine->input(name); at >= 0)
+        first[name] =
+            valueOf(value, led->machine->inputs[static_cast<size_t>(at)].first);
+    led->run = std::make_unique<MachineRun>(*led->machine, *this, first);
+    led->control->begin(PhVariant(std::string()));
+  }
+
+  void advance(double seconds) {
+    if (!led)
+      return playback.advance(seconds);
+    if (led->isHeld)
+      return;
+    if (led->blend) {
+      led->blend->gone += seconds;
+      if (led->blend->gone >= led->blend->by.seconds) {
+        led->blend.reset();
+        led->run->blended();
+      }
+      return;
+    }
+    playback.advance(seconds);
+    if (const auto [rounds, isOver] = playback.takePlayed(); rounds || isOver)
+      led->run->played(rounds, isOver);
+  }
+
+  // ── MachineRun::Stage ─────────────────────────────────────────────────────
+
+  void show(const Machine::State &state, bool fromStart) override {
+    led->blend.reset();
+    if (!led->clip || isAnother(state.clip))
+      led->clip = isAnother(state.clip) ? state.clip : clip;
+    fromStart |= takeFile();
+    playback.take(courseOf(state), fromStart);
+    led->background = state.background;
+  }
+  bool blend(const Machine::State &state,
+             const Machine::Transition &by) override {
+    if (!file || isAnother(state.clip))
+      return false;
+    led->blend = Led::Blend{
+        {playback.frame(), playback.firstFrame(courseOf(state)), 0.0f}, by};
+    return true;
+  }
+  void setTheme(const std::string &id) override {
+    led->theme = id;
+    themeIsNew = true;
+  }
+  void setFrame(double frame) override { playback.seekFrame(frame); }
+  void setProgress(double progress) override {
+    playback.seek(std::clamp(progress, 0.0, 1.0) * playback.duration());
+  }
+  void tell(const std::string &event) override {
+    constexpr size_t kMost = 64; // at once
+    if (events.size() < kMost)
+      events.push_back(event);
+  }
+  // Whether the file has a clip of that name, and it is not the one shown.
+  bool isAnother(const std::string &named) const {
+    if (named.empty() || (file && file->name() == named))
+      return false;
+    const auto other = animation ? animation->file(named) : nullptr;
+    return other && other->name() == named;
   }
 };
 
@@ -68,8 +299,39 @@ void PhLottieLayerComponent::setAnimation(PhRef<PhLottieResource> animation) {
   _impl->animation = std::move(animation);
   notifyPropertyChanged("animation");
   // What there is to set comes from the file.
-  for (const char *property : {"parameters", "hasClips", "hasThemes"})
+  tellOfFile();
+}
+void PhLottieLayerComponent::tellOfFile() {
+  for (const char *property :
+       {"parameters", "duration", "hasClips", "hasThemes", "hasStateMachines",
+        "inputParameters"})
     notifyPropertyChanged(property);
+}
+
+// What changed while something was done is told after it: whoever hears of it
+// may do something in turn.
+void PhLottieLayerComponent::tellChanges() {
+  if (std::exchange(_impl->fileIsNew, false)) {
+    if (!_impl->file)
+      _impl->picture.clear();
+    // As long as nobody has chosen another.
+    if (auto *node = layer(); node && _impl->file)
+      node->setSizeIfUnauthored(_impl->file->size());
+    tellOfFile();
+  }
+  if (auto now = state(); now != _impl->stateTold) {
+    _impl->stateTold = std::move(now);
+    notifyPropertyChanged("state");
+  }
+  for (std::string &event : std::exchange(_impl->events, {})) {
+    if (_impl->led)
+      _impl->led->control->setValue(PhVariant(event));
+    _impl->customEvent = std::move(event);
+    notifyPropertyChanged("customEvent");
+  }
+  if (_impl->led && !_impl->led->run->problem().empty() &&
+      !std::exchange(_impl->led->isProblemTold, true))
+    PH_LOG_WARN("Lottie: {}", _impl->led->run->problem());
 }
 
 const std::string &PhLottieLayerComponent::clip() const { return _impl->clip; }
@@ -77,7 +339,8 @@ void PhLottieLayerComponent::setClip(const std::string &clip) {
   if (_impl->clip == clip)
     return;
   _impl->clip = clip;
-  _impl->playback.restart();
+  if (!_impl->led)
+    _impl->playback.restart();
   for (const char *property :
        {"clip", "parameters", "duration", "position", "hasThemes"})
     notifyPropertyChanged(property);
@@ -100,7 +363,7 @@ void PhLottieLayerComponent::setTheme(const std::string &theme) {
   if (_impl->theme == theme)
     return;
   _impl->theme = theme;
-  _impl->applyTheme();
+  _impl->themeIsNew = true;
   for (const char *property : {"theme", "parameters"})
     notifyPropertyChanged(property);
 }
@@ -110,7 +373,7 @@ std::string PhLottieLayerComponent::themeOptions() const {
   std::string options =
       meant ? "\tDefault (" + meant->name + ")" : std::string("\tNone");
   if (meant)
-    options += std::string("\n") + PhLottieResource::File::kNoTheme + "\tNone";
+    options += std::string("\n") + PhLottieResource::kNone + "\tNone";
   if (file)
     for (const auto &each : file->themes())
       options += "\n" + each->id + "\t" + each->name;
@@ -125,9 +388,7 @@ const PhVariant &PhLottieLayerComponent::values() const {
   return _impl->values;
 }
 void PhLottieLayerComponent::setValues(const PhVariant &values) {
-  const auto members = values.getAs<Members>();
-  _impl->values =
-      PhVariant(std::make_shared<Members>(members ? *members : Members()));
+  _impl->values = membersOf(values);
   _impl->valuesAreNew = true;
   notifyPropertyChanged("values");
 }
@@ -154,8 +415,10 @@ void PhLottieLayerComponent::setMarker(const std::string &marker) {
   if (_impl->marker == marker)
     return;
   _impl->marker = marker;
-  applyMarker();
-  _impl->playback.restart();
+  if (!_impl->led) {
+    _impl->playback.setPart(partOf(_impl->file.get(), marker));
+    _impl->playback.restart();
+  }
   for (const char *property : {"marker", "duration", "position"})
     notifyPropertyChanged(property);
 }
@@ -166,30 +429,168 @@ std::string PhLottieLayerComponent::markerOptions() const {
       options += "\n" + each.name;
   return options;
 }
-void PhLottieLayerComponent::applyMarker() {
-  std::optional<PhLottiePlayback::Part> part;
-  if (_impl->file && !_impl->marker.empty())
-    for (const PhLottie::Marker &each : _impl->file->markers())
-      if (each.name == _impl->marker)
-        part = {each.start, each.duration};
-  _impl->playback.setPart(part);
+
+// ── State machine ───────────────────────────────────────────────────────────
+
+const std::string &PhLottieLayerComponent::stateMachine() const {
+  return _impl->stateMachine;
+}
+void PhLottieLayerComponent::setStateMachine(const std::string &machine) {
+  if (_impl->stateMachine == machine)
+    return;
+  _impl->stateMachine = machine;
+  for (const char *property : {"stateMachine", "inputParameters"})
+    notifyPropertyChanged(property);
+}
+std::string PhLottieLayerComponent::stateMachineOptions() const {
+  const auto meant = _impl->animation ? _impl->animation->machine() : nullptr;
+  if (!meant)
+    return "\tNone";
+  std::string options =
+      "\tDefault (" + meant->name + ")\n" + PhLottieResource::kNone + "\tNone";
+  for (const auto &each : _impl->animation->machines())
+    options += "\n" + each->id + "\t" + each->name;
+  return options;
+}
+bool PhLottieLayerComponent::hasStateMachines() const {
+  return _impl->animation && _impl->animation->machine();
 }
 
-bool PhLottieLayerComponent::loop() const { return _impl->playback.loop(); }
-void PhLottieLayerComponent::setLoop(bool loop) {
-  if (_impl->playback.loop() == loop)
+const PhVariant &PhLottieLayerComponent::inputs() const {
+  return _impl->inputs;
+}
+void PhLottieLayerComponent::setInputs(const PhVariant &inputs) {
+  const auto before = _impl->inputs.getAs<Members>();
+  _impl->inputs = membersOf(inputs);
+  const auto now = _impl->inputs.getAs<Members>();
+  notifyPropertyChanged("inputs");
+  for (const auto &[name, value] : *now)
+    if (const auto at = before->find(name);
+        at == before->end() || !(at->second == value))
+      setInput(name, value);
+}
+void PhLottieLayerComponent::setInput(const std::string &name,
+                                      const PhVariant &value) {
+  if (!_impl->led)
     return;
-  _impl->playback.setLoop(loop);
+  MachineRun &run = *_impl->led->run;
+  run.setInput(name, valueOf(value, run.input(name)));
+  tellChanges();
+}
+void PhLottieLayerComponent::fireInput(const std::string &name) {
+  if (!_impl->led)
+    return;
+  _impl->led->run->fire(name);
+  tellChanges();
+}
+PhVariant PhLottieLayerComponent::input(const std::string &name) const {
+  if (_impl->led)
+    return variantOf(_impl->led->run->input(name));
+  const auto machine = _impl->chosenMachine();
+  const int at = machine ? machine->input(name) : -1;
+  if (at < 0)
+    return {};
+  const Machine::Value &first = machine->inputs[static_cast<size_t>(at)].first;
+  const auto given = _impl->inputs.getAs<Members>();
+  if (const auto set = given->find(name); set != given->end())
+    if (const auto value = valueOf(set->second, first); value.index() != 0)
+      return variantOf(value);
+  return variantOf(first);
+}
+PhVariant PhLottieLayerComponent::inputParameters() const {
+  auto list = std::make_shared<std::vector<PhVariant>>();
+  if (const auto machine = _impl->chosenMachine())
+    for (const Machine::Input &input : machine->inputs) {
+      if (input.isEvent())
+        continue;
+      auto item = std::make_shared<Members>();
+      (*item)["name"] = input.name;
+      (*item)["type"] =
+          std::string(std::holds_alternative<double>(input.first) ? "float"
+                      : std::holds_alternative<bool>(input.first) ? "bool"
+                                                                  : "text");
+      (*item)["description"] =
+          std::string("An input of the state machine, as it begins.");
+      (*item)["default"] = variantOf(input.first);
+      list->push_back(PhVariant(std::move(item)));
+    }
+  return PhVariant(std::move(list));
+}
+std::string PhLottieLayerComponent::state() const {
+  return _impl->led ? _impl->led->run->state().name : std::string();
+}
+const std::string &PhLottieLayerComponent::customEvent() const {
+  return _impl->customEvent;
+}
+
+bool PhLottieLayerComponent::takesPointer() const {
+  return _impl->led && _impl->led->machine->takesPointer;
+}
+bool PhLottieLayerComponent::takesHover() const {
+  return _impl->led && _impl->led->machine->takesHover;
+}
+void PhLottieLayerComponent::onPointer(const PhLayerPointer &pointer) {
+  using Phase = PhScenePointer::Phase;
+  if (!_impl->led || _impl->led->isHeld)
+    return;
+  Impl::Led &led = *_impl->led;
+  const PhVector2f part{pointer.at.x() / pointer.size.x(),
+                        pointer.at.y() / pointer.size.y()};
+  const auto isIn = [](float at) { return at >= 0.0f && at <= 1.0f; };
+  std::optional<MachineRun::Layers> under;
+  if (isIn(part.x()) && isIn(part.y()) && pointer.phase != Phase::Cancel) {
+    under.emplace();
+    if (PhLottie *lottie =
+            led.machine->layers.empty() ? nullptr : _impl->current())
+      under = lottie->layersAt(
+          _impl->moment(),
+          {part.x() * lottie->width(), part.y() * lottie->height()},
+          led.machine->layers);
+  }
+  const auto *over = under ? &*under : nullptr;
+  switch (pointer.phase) {
+  case Phase::Move:
+    led.run->move(pointer.pointer, over);
+    break;
+  case Phase::Press:
+    if (led.held.insert(pointer.pointer).second && led.held.size() == 1)
+      led.control->press();
+    led.run->press(pointer.pointer, over);
+    break;
+  case Phase::Release:
+  case Phase::Cancel:
+    if (pointer.phase == Phase::Release)
+      led.run->release(pointer.pointer, over);
+    else
+      led.run->leave(pointer.pointer);
+    if (led.held.erase(pointer.pointer) > 0 && led.held.empty())
+      led.control->release();
+    break;
+  case Phase::Scroll:
+    return;
+  }
+  tellChanges();
+}
+
+// ── Playing ─────────────────────────────────────────────────────────────────
+
+bool PhLottieLayerComponent::loop() const { return _impl->loop; }
+void PhLottieLayerComponent::setLoop(bool loop) {
+  if (_impl->loop == loop)
+    return;
+  _impl->loop = loop;
+  if (!_impl->led)
+    _impl->playback.setLoop(loop);
   notifyPropertyChanged("loop");
 }
 
-double PhLottieLayerComponent::playbackRate() const {
-  return _impl->playback.rate();
-}
+double PhLottieLayerComponent::playbackRate() const { return _impl->rate; }
 void PhLottieLayerComponent::setPlaybackRate(double rate) {
-  if (_impl->playback.rate() == rate)
+  if (_impl->rate == rate || !std::isfinite(rate))
     return;
-  _impl->playback.setRate(rate);
+  _impl->rate = rate;
+  if (!_impl->led)
+    _impl->playback.setRate(rate);
   notifyPropertyChanged("playbackRate");
 }
 
@@ -212,23 +613,36 @@ double PhLottieLayerComponent::duration() const {
 }
 
 bool PhLottieLayerComponent::isPlaying() const {
-  return _impl->playback.isPlaying();
+  return _impl->led ? !_impl->led->isHeld : _impl->playback.isPlaying();
 }
 void PhLottieLayerComponent::setPlaying(bool playing) {
   playing ? play() : pause();
 }
 void PhLottieLayerComponent::play() {
-  _impl->playback.play();
+  // A machine only runs with the scene.
+  _impl->isWanted |= isStarted();
+  if (_impl->led)
+    _impl->led->isHeld = false;
+  else
+    _impl->playback.play();
+  _impl->followMachine();
   notifyPropertyChanged("playing");
+  tellChanges();
 }
 void PhLottieLayerComponent::pause() {
-  _impl->playback.pause();
+  if (_impl->led)
+    _impl->led->isHeld = true;
+  else
+    _impl->playback.pause();
   notifyPropertyChanged("playing");
 }
 void PhLottieLayerComponent::stop() {
+  _impl->isWanted = false;
+  _impl->followMachine();
   _impl->playback.stop();
   notifyPropertyChanged("playing");
   notifyPropertyChanged("position");
+  tellChanges();
 }
 void PhLottieLayerComponent::seek(double seconds) {
   _impl->playback.seek(seconds);
@@ -237,6 +651,8 @@ void PhLottieLayerComponent::seek(double seconds) {
 
 void PhLottieLayerComponent::playMarker(const std::string &marker) {
   setMarker(marker);
+  if (_impl->led)
+    return;
   _impl->playback.restart();
   play();
   notifyPropertyChanged("position");
@@ -263,30 +679,19 @@ PhVector2f PhLottieLayerComponent::preferredLayerSize() const {
 }
 
 bool PhLottieLayerComponent::hasLiveContent() const {
+  if (_impl->led && (_impl->led->isHeld || _impl->led->blend))
+    return !_impl->led->isHeld;
   return _impl->playback.isLive();
 }
 
 void PhLottieLayerComponent::onUpdateContent() {
-  auto file = _impl->chosen();
-  // One being read again keeps what there was until it is there.
-  const bool isComing =
-      !file && _impl->animation &&
-      _impl->animation->loadStatus() == PhResourceStatus::Loading;
-  if (file != _impl->file && !isComing) {
-    _impl->file = std::move(file);
-    _impl->playback.setAnimation(_impl->file ? _impl->file->open() : nullptr);
-    applyMarker();
-    _impl->applyTheme();
-    _impl->drawn.reset();
-    if (!_impl->file)
-      _impl->picture.clear();
-    // As long as nobody has chosen another.
-    if (auto *node = layer(); node && _impl->file)
-      node->setSizeIfUnauthored(_impl->file->size());
-    for (const char *property :
-         {"parameters", "duration", "hasClips", "hasThemes"})
-      notifyPropertyChanged(property);
-  }
+  _impl->followMachine();
+  _impl->takeFile();
+  if (_impl->led)
+    for (const std::string &each : {id(), layer() ? layer()->id() : id()})
+      if (PhControlBoard::find(each) != _impl->led->control)
+        PhControlBoard::post(each, _impl->led->control);
+  tellChanges();
   const auto *node = layer();
   const PhScene *scene = node ? node->scene() : nullptr;
   if (!scene)
@@ -295,26 +700,30 @@ void PhLottieLayerComponent::onUpdateContent() {
   // A scene that plays says itself how much time passed (onUpdate), and none
   // does while it is paused.
   if (_impl->lastMoment && !isStarted())
-    _impl->playback.advance(now - *_impl->lastMoment);
+    _impl->advance(now - *_impl->lastMoment);
   _impl->lastMoment = now;
 }
 
 // Here rather than with the content: whatever scales the layer has done so by
 // now, and one nobody draws costs nothing.
 void PhLottieLayerComponent::renderOffscreen2d(PhGpuCommandBuffer &cb) {
-  PhLottie *lottie = _impl->playback.animation();
-  if (!layer() || !lottie)
+  PhLottie *lottie = layer() ? _impl->current() : nullptr;
+  if (!lottie)
     return;
-  if (std::exchange(_impl->valuesAreNew, false) &&
-      lottie->setValues(*_impl->values.getAs<Members>(), _impl->themed))
-    _impl->drawn.reset();
-  const Impl::Drawn now{_impl->playback.frame(),
+  const Impl::Drawn now{_impl->moment(),
+                        _impl->led ? _impl->led->background
+                                   : PhColor(0.0f, 0.0f, 0.0f, 0.0f),
                         PhLayerVectorPicture::pixelsOf(*layer())};
   if (now.pixels.empty() || _impl->drawn == now)
     return;
   _impl->drawn.reset();
   if (_impl->picture.draw(cb, now.pixels, [&](PhVectorCanvas2d &canvas) {
-        lottie->draw(now.frame, canvas);
+        if (now.background.a > 0.0f)
+          canvas.fill(PhVectorPath::rect(0.0f, 0.0f,
+                                         static_cast<float>(canvas.width()),
+                                         static_cast<float>(canvas.height())),
+                      PhVectorCanvas2d::kIdentity, now.background);
+        lottie->draw(now.moment, canvas);
       }))
     _impl->drawn = now;
 }
@@ -326,17 +735,18 @@ void PhLottieLayerComponent::onActiveInHierarchyChanged(bool active) {
 }
 
 void PhLottieLayerComponent::onRewind() {
-  const bool plays =
-      _impl->playback.playbackState() == PhPlaybackState::Playing ||
-      _impl->playback.playbackState() == PhPlaybackState::Ended;
-  if (_impl->playback.playbackState() == PhPlaybackState::Stopped)
+  const PhPlaybackState was = _impl->playback.playbackState();
+  if (was == PhPlaybackState::Stopped && !_impl->led)
     return;
+  const bool plays = _impl->led || was == PhPlaybackState::Playing ||
+                     was == PhPlaybackState::Ended;
   stop();
   if (plays)
     play();
 }
 
 void PhLottieLayerComponent::onUnload() {
+  _impl->led.reset();
   _impl->playback.setAnimation(nullptr);
   _impl->file.reset();
   _impl->drawn.reset();
@@ -358,7 +768,8 @@ void PhLottieLayerComponent::onStop() {
 
 void PhLottieLayerComponent::onUpdate(double deltaTime) {
   PhLayerComponent::onUpdate(deltaTime);
-  _impl->playback.advance(deltaTime);
+  _impl->advance(deltaTime);
+  tellChanges();
 }
 
 PH_REGISTRATION {
@@ -421,6 +832,49 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The values the file leaves open: a list of {name, type, "
             "description, default}.")
+      .method("stateMachineOptions", &Lottie::stateMachineOptions)
+      .property("stateMachine", &Lottie::stateMachine, &Lottie::setStateMachine)
+      .meta(PhMeta::Label, "State Machine")
+      .meta(PhMeta::OptionsMethod, "stateMachineOptions")
+      .meta(PhMeta::EditorVisibleWhen, "hasStateMachines")
+      .meta(
+          PhMeta::Description,
+          "What the file does when it is pointed at, by its id there; empty "
+          "is the one it is meant to have, and \"(none)\" is nothing. It runs "
+          "while the scene plays, and then chooses the clip, the theme, the "
+          "marker and how they are played.")
+      .readOnlyProperty("hasStateMachines", &Lottie::hasStateMachines)
+      .meta(PhMeta::EditorVisible, false)
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::Description, "Whether the file has any.")
+      .property("inputs", &Lottie::inputs, &Lottie::setInputs)
+      .meta(PhMeta::Widget, "parameters")
+      .meta(PhMeta::WidgetSource, "inputParameters")
+      .meta(PhMeta::EditorVisibleWhen, "hasStateMachines")
+      .meta(PhMeta::Description,
+            "What the state machine goes by, an object by the names the file "
+            "gives them: a number, a bool or a text. One left out begins at "
+            "what the file says. A change while it runs works it.")
+      .readOnlyProperty("inputParameters", &Lottie::inputParameters)
+      .meta(PhMeta::EditorVisible, false)
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::Description,
+            "The inputs of the state machine: a list of {name, type, "
+            "description, default}.")
+      .readOnlyProperty("state", &Lottie::state)
+      .meta(PhMeta::EditorVisibleWhen, "hasStateMachines")
+      .meta(PhMeta::Transient)
+      .meta(
+          PhMeta::Description,
+          "The name of the state the state machine is in; empty while it does "
+          "not run.")
+      .readOnlyProperty("customEvent", &Lottie::customEvent)
+      .meta(PhMeta::Label, "Custom Event")
+      .meta(PhMeta::EditorVisibleWhen, "hasStateMachines")
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::Description,
+            "What the state machine told last. A graph's Control node hears of "
+            "each, and of a press.")
       .property("playing", &Lottie::isPlaying, &Lottie::setPlaying)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description,
@@ -463,5 +917,17 @@ PH_REGISTRATION {
       .method("setValue", &Lottie::setValue)
       .params({"name", "value"})
       .meta(PhMeta::Description,
-            "Set one value; no value is the file's own again.");
+            "Set one value; no value is the file's own again.")
+      .method("setInput", &Lottie::setInput)
+      .params({"name", "value"})
+      .meta(PhMeta::Description,
+            "Set one input of the state machine while it runs.")
+      .method("fireInput", &Lottie::fireInput)
+      .params({"name"})
+      .meta(PhMeta::Description,
+            "Fire one of the state machine's events while it runs.")
+      .method("input", &Lottie::input)
+      .params({"name"})
+      .meta(PhMeta::Description,
+            "What an input of the state machine is at now.");
 }

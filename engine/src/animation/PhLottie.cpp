@@ -17,6 +17,7 @@
 #include <map>
 #include <mutex>
 #include <numbers>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -44,6 +45,17 @@ Canvas::Transform transformOf(const tvg::Matrix &m) {
 
 PhColor colorOf(uint8_t r, uint8_t g, uint8_t b, uint8_t a = 255) {
   return {r / 255.0f, g / 255.0f, b / 255.0f, a / 255.0f};
+}
+
+// Between two frames of which one has more points ThorVG makes as many as the
+// other has, and all the steps.
+bool isWhole(const tvg::RenderPath &path) {
+  size_t points = 0;
+  for (uint32_t i = 0; i < path.cmds.count; ++i)
+    points += path.cmds[i] == tvg::PathCommand::CubicTo ? 3
+              : path.cmds[i] == tvg::PathCommand::Close ? 0
+                                                        : 1;
+  return points <= path.pts.count;
 }
 
 Canvas::Path pathOf(const tvg::RenderPath &from) {
@@ -302,6 +314,10 @@ private:
 
   void clip(tvg::Shape *by, const tvg::Matrix &parent) {
     const auto &shape = tvg::to<tvg::ShapeImpl>(by)->rs;
+    if (!isWhole(shape.path)) {
+      _canvas.pushClip({}, transformOf(parent));
+      return;
+    }
     _canvas.pushClip(pathOf(shape.path), transformOf(parent * by->transform()),
                      ruleOf(shape));
   }
@@ -449,6 +465,8 @@ private:
     }
     if (!fills && !strokes)
       return;
+    if (!isWhole(shape.path))
+      return;
     tvg::RenderPath trimmed;
     if (shape.trimpath() && !shape.stroke->trim.trim(shape.path, trimmed))
       return;
@@ -498,6 +516,36 @@ private:
   Canvas &_canvas;
   ImageMap &_images;
 };
+
+// Whether the point is in the box around what a paint shows, turned with it.
+bool isAround(tvg::Paint *paint, const tvg::Point &point) {
+  tvg::Point box[4];
+  if (paint->bounds(box) != tvg::Result::Success)
+    return false;
+  const auto along = [&](const tvg::Point &corner) {
+    const tvg::Point edge = corner - box[0], to = point - box[0];
+    const float square = edge.x * edge.x + edge.y * edge.y;
+    const float at = (to.x * edge.x + to.y * edge.y) / square;
+    return square > 0.0f && at >= 0.0f && at <= 1.0f;
+  };
+  return along(box[1]) && along(box[3]);
+}
+
+using Named = std::unordered_map<uint32_t, const std::string *>;
+
+// Which of these layers, by what ThorVG calls them, the point is on.
+void findLayers(const tvg::Scene *scene, const tvg::Point &point,
+                const Named &named, std::set<std::string> &found) {
+  for (tvg::Paint *each : tvg::to<::SceneImpl>(scene)->paints) {
+    if (each->type() != tvg::Type::Scene || PAINT(each)->hidden)
+      continue;
+    if (const auto at = named.find(each->id); at != named.end() &&
+                                              !found.contains(*at->second) &&
+                                              isAround(each, point))
+      found.insert(*at->second);
+    findLayers(static_cast<const tvg::Scene *>(each), point, named, found);
+  }
+}
 
 // Whether a file may name this: something in its own folder.
 bool isInside(std::string_view path) {
@@ -618,6 +666,21 @@ struct PhLottie::Impl {
     return picture->vector && picture->vector->type() == tvg::Type::Scene
                ? static_cast<tvg::Scene *>(picture->vector)
                : nullptr;
+  }
+
+  // The same, as it is then. Left alone if that is what it shows already.
+  tvg::Scene *at(const Moment &moment) {
+    if (!animation || !std::isfinite(moment.frame) ||
+        !std::isfinite(moment.to) || !std::isfinite(moment.way))
+      return nullptr;
+    const float last = animation->totalFrame();
+    const float frame = std::clamp(moment.frame, 0.0f, last);
+    if (moment.way > 0.0f)
+      animation->tween(frame, std::clamp(moment.to, 0.0f, last),
+                       std::min(moment.way, 1.0f));
+    else
+      animation->frame(frame);
+    return root();
   }
 };
 
@@ -779,14 +842,24 @@ float PhLottie::frameRate() const {
   return seconds > 0.0 ? static_cast<float>(frameCount() / seconds) : 0.0f;
 }
 
-void PhLottie::draw(float frame, PhVectorCanvas2d &canvas,
+std::set<std::string>
+PhLottie::layersAt(const Moment &moment, const PhVector2f &point,
+                   const std::vector<std::string> &names) {
+  std::set<std::string> found;
+  Named named;
+  for (const std::string &name : names)
+    named.emplace(tvg::Accessor::id(name.c_str()), &name);
+  if (const tvg::Scene *root = named.empty() ? nullptr : _impl->at(moment))
+    findLayers(root, {point.x(), point.y()}, named, found);
+  return found;
+}
+
+void PhLottie::draw(const Moment &moment, PhVectorCanvas2d &canvas,
                     const PhVectorCanvas2d::Transform &transform) {
   Impl &all = *_impl;
-  if (!isLoaded() || !std::isfinite(frame))
+  if (!isLoaded())
     return;
-  // Left alone if it is the one it already shows.
-  all.animation->frame(std::clamp(frame, 0.0f, frameCount()));
-  if (tvg::Scene *root = all.root()) {
+  if (tvg::Scene *root = all.at(moment)) {
     const auto &t = transform;
     const tvg::Matrix m{t[0], t[2], t[4], t[1], t[3], t[5], 0.0f, 0.0f, 1.0f};
     Recorder(canvas, all.images).paint(root, m, 1.0f);
@@ -800,9 +873,9 @@ void PhLottie::draw(float frame, PhVectorCanvas2d &canvas,
   }
 }
 
-void PhLottie::draw(float frame, PhVectorCanvas2d &canvas) {
+void PhLottie::draw(const Moment &moment, PhVectorCanvas2d &canvas) {
   if (isLoaded())
-    draw(frame, canvas,
+    draw(moment, canvas,
          {static_cast<float>(canvas.width()) / width(), 0.0f, 0.0f,
           static_cast<float>(canvas.height()) / height(), 0.0f, 0.0f});
 }

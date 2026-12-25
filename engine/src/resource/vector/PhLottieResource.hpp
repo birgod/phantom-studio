@@ -25,6 +25,9 @@ public:
   PhLottieResource(const PhLottieResource &) = delete;
   PhLottieResource &operator=(const PhLottieResource &) = delete;
 
+  // The name of no theme, and of no state machine.
+  static constexpr const char *kNone = "(none)";
+
   // An animation of the file as it was read.
   class PH_API File {
   public:
@@ -44,7 +47,7 @@ public:
     // kNoTheme is its own look.
     using Themes = std::vector<std::shared_ptr<const PhLottieFile::Theme>>;
     const Themes &themes() const { return _themes; }
-    static constexpr const char *kNoTheme = "(none)";
+    static constexpr const char *kNoTheme = PhLottieResource::kNone;
     // Null for its own look.
     std::shared_ptr<const PhLottieFile::Theme>
     theme(const std::string &name) const;
@@ -83,6 +86,14 @@ public:
   std::vector<std::string> animations() const;
   // The ids of the themes of the one to be shown first.
   std::vector<std::string> themes() const;
+  // What it does when it is pointed at. One is named by its id; an empty name,
+  // or one it does not have, is the one to run if nobody chooses, and
+  // kNone is none.
+  using Machines = std::vector<std::shared_ptr<const PhLottieMachine>>;
+  Machines machines() const;
+  std::shared_ptr<const PhLottieMachine>
+  machine(const std::string &name = {}) const;
+  std::vector<std::string> stateMachines() const; // their ids
 
   // Whether the file at `path` is such a one (PhMeta::ClaimsFile).
   static bool claimsFile(const std::string &path);
