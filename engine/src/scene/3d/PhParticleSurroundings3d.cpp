@@ -1,11 +1,13 @@
 #include "scene/3d/PhParticleSurroundings3d.hpp"
 
+#include "render/PhDistanceField.hpp"
 #include "resource/3d/PhCollisionShapeResource.hpp"
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/components/PhParticleForceComponent3d.hpp"
 #include "scene/3d/components/physics/PhColliderComponent3d.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <functional>
 #include <span>
 #include <string>
@@ -58,6 +60,12 @@ void collectColliders(
       break;
     case PhCollisionShapeType::ConvexHull:
     case PhCollisionShapeType::TriangleMesh:
+      collider.shape = Shape::Field;
+      collider.field = given->distanceField();
+      if (!collider.field)
+        continue;
+      collider.size = collider.field->reach();
+      break;
     case PhCollisionShapeType::HeightField:
       continue;
     }
@@ -107,12 +115,15 @@ phForcesOn(const PhNode3d &node, uint32_t mask, const PhMatrix4f &space) {
   if (!mask)
     return found;
   const Eigen::Matrix4f toSpace = space.toEigen().inverse();
+  const float metre =
+      std::cbrt(std::abs(toSpace.topLeftCorner<3, 3>().determinant()));
   for (auto *each : PhParticleForceRoll::of(node.scene()))
     if (const auto *force = dynamic_cast<PhParticleForceComponent3d *>(each);
         force && force->reaches(mask)) {
       auto &placed = found.emplace_back(force->placed());
       placed.matrix.toEigen() =
           Eigen::Matrix4f(toSpace * placed.matrix.toEigen());
+      placed.metre = metre;
     }
   return found;
 }

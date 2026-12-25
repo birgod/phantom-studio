@@ -206,13 +206,13 @@ bool ensure(PipelineCache &cache) {
   };
   constexpr std::array<Made, StageCount> kMade = {{
       {"exe://shader/volume_clear.comp.spv", 0, 0, 3, 1},
-      {"exe://shader/volume_solid.comp.spv", 0, 1, 1, 1},
+      {"exe://shader/volume_solid.comp.spv", 0, 2, 1, 1},
       {"exe://shader/volume_spin.comp.spv", 1, 0, 1, 1},
-      {"exe://shader/volume_flow.comp.spv", 5, 1, 1, 2},
+      {"exe://shader/volume_flow.comp.spv", 5, 2, 1, 2},
       {"exe://shader/volume_gain.comp.spv", 2, 0, 1, 1},
       {"exe://shader/volume_pressure.comp.spv", 3, 0, 1, 1},
       {"exe://shader/volume_project.comp.spv", 3, 0, 1, 1},
-      {"exe://shader/volume_smoke.comp.spv", 4, 1, 1, 2},
+      {"exe://shader/volume_smoke.comp.spv", 4, 2, 1, 2},
       {"exe://shader/volume_flow_ahead.comp.spv", 1, 0, 1, 1},
       {"exe://shader/volume_smoke_ahead.comp.spv", 2, 0, 1, 1},
       {"exe://shader/volume_flow_in.comp.spv", 2, 1, 1, 2},
@@ -308,7 +308,9 @@ struct PhVolumeSolver::Impl {
   double moment = 0.0;
   double lastMoment = 0.0;
   std::unique_ptr<PhGpuBuffer> forceBuffer, colliderBuffer;
+  PhDistanceFieldBuffer fields; // of the meshes among both
   uint32_t forceCount = 0;
+  uint32_t colliderCount = 0;
   // `solid` says there is nothing.
   bool isSolidClear = false;
 
@@ -365,16 +367,21 @@ void leaveAt(std::vector<T> &last, std::vector<T> now, float part) {
 } // namespace
 
 bool PhVolumeSolver::Impl::upload(PhGpuDevice &device) {
+  phHoldFields(fields, colliders, forces);
   std::vector<PhForceEntry> pulls;
   for (const Force &force : forces)
-    if (const auto entry = phEntryOf(force, phPlaceBefore(lastForces, force)))
+    if (const auto entry =
+            phEntryOf(force, phPlaceBefore(lastForces, force), fields))
       pulls.push_back(*entry);
   std::vector<PhColliderEntry> meets;
   for (const Collider &collider : colliders)
-    meets.push_back(
-        phEntryOf(collider, phPlaceBefore(lastColliders, collider)));
+    if (const auto entry =
+            phEntryOf(collider, phPlaceBefore(lastColliders, collider), fields))
+      meets.push_back(*entry);
   forceCount = uint32_t(pulls.size());
-  return fill(device, forceBuffer, pulls, PhParticleSystem::MaxForces) &&
+  colliderCount = uint32_t(meets.size());
+  return fields.upload(device) &&
+         fill(device, forceBuffer, pulls, PhParticleSystem::MaxForces) &&
          fill(device, colliderBuffer, meets, PhParticleSystem::MaxColliders);
 }
 
@@ -515,7 +522,7 @@ VolumeUniform PhVolumeSolver::Impl::uniform(size_t sourceCount) const {
   u.heatKept = kept(settings.cooling);
   u.smokeKept = kept(settings.fading);
   u.forceCount = forceCount;
-  u.colliderCount = uint32_t(colliders.size());
+  u.colliderCount = colliderCount;
   const double passed = moment - lastMoment;
   u.pace = passed > 1e-9 ? float(1.0 / passed) : 0.0f;
   u.swirl = std::max(settings.swirl, 0.0f);
@@ -691,8 +698,13 @@ bool PhVolumeSolver::prepare(std::span<const Source> sources,
     for (PhGpuTexture *texture : read)
       commands->bindComputeSampler(slot++, *texture,
                                    isBetween ? *cache.between : *cache.exact);
-    if (buffer)
-      commands->bindComputeStorageBuffers(0, {&buffer, 1});
+    if (buffer) {
+      PhGpuBuffer *const buffers[] = {buffer, _impl->fields.buffer()};
+      const bool meetsMeshes =
+          stage == Solid || stage == Flow || stage == Smoke;
+      commands->bindComputeStorageBuffers(
+          0, std::span(buffers).first(meetsMeshes ? 2 : 1));
+    }
     commands->pushComputeUniformData(0, bytesOf(volume));
     if (!more.empty())
       commands->pushComputeUniformData(1, more);

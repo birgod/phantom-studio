@@ -6549,11 +6549,17 @@ type Scene3d.ParticleForceComponent3d : Component3d
   property falloff: float
   property grip: float
   property group: unsigned int
+  property hasArea: bool [readonly] [transient]
+  property hasBox: bool [readonly] [transient]
+  property hasGrip: bool [readonly] [transient]
+  property hasRadius: bool [readonly] [transient]
   property isPushing: bool [readonly] [transient]
   property kind: ParticleForceKind
   property outside: bool
   property radius: float [m]
+  property reach: float [m]
   property strength: float
+  property target: Ref<Node3d>
   property turbulenceSize: float [m]
   property turbulenceSpeed: float
 type Scene3d.PhysicsWorldComponent3d : Component3d
@@ -7327,6 +7333,8 @@ type SceneComposite.ParticleForceLayerComponent : LayerComponent
   property falloff: float
   property grip: float
   property group: unsigned int
+  property hasArea: bool [readonly] [transient]
+  property hasGrip: bool [readonly] [transient]
   property isPushing: bool [readonly] [transient]
   property kind: ParticleForceKind
   property outside: bool
@@ -8153,7 +8161,7 @@ enum ParticleBlend: Additive=0 Alpha=1
 enum ParticleCollision: None=0 Bounce=1 Die=2
 enum ParticleFacing: Billboard=0 Stretched=1 Ribbon=2
 enum ParticleForceArea: Everywhere=0 Sphere=1 Box=2
-enum ParticleForceKind: Attract=0 Vortex=1 Wind=2 Turbulence=3 Kill=4
+enum ParticleForceKind: Attract=0 Vortex=1 Wind=2 Turbulence=3 Kill=4 Surface=5
 enum ParticleShape: Point=0 Sphere=1 Box=2 Cone=3 Circle=4 Line=5
 enum ParticleSourceArea: Opaque=0 Bright=1
 enum ParticleSpace: World=0 Local=1

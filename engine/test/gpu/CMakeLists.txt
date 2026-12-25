@@ -286,6 +286,19 @@ set_target_properties(PhParticleReturnTest PROPERTIES
 # Holds its own GPU device: one render test at a time (see the top).
 ph_gtest_discover_tests(PhParticleReturnTest PROPERTIES ${PH_GPU_TEST})
 
+add_executable(PhDistanceFieldTest ${CMAKE_CURRENT_SOURCE_DIR}/PhDistanceFieldTest.cpp)
+
+target_link_libraries(PhDistanceFieldTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhDistanceFieldTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+# Holds its own GPU device: one render test at a time (see the top).
+ph_gtest_discover_tests(PhDistanceFieldTest PROPERTIES ${PH_GPU_TEST})
+
 add_executable(PhParticleRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhParticleRenderTest.cpp)
 
 target_link_libraries(PhParticleRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)

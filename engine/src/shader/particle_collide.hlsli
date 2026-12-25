@@ -2,7 +2,10 @@
 // The one that includes this declares `colliders`, 208 bytes each: from the
 // space the particles move in to the shape's own frame, where a metre is a
 // metre, at the frame's start and at its end, the two ways back, three rows
-// each; then the shape's size and its kind.
+// each; then the shape's size and its kind. It declares `fields`, too
+// (distance_field.hlsli).
+
+#include "distance_field.hlsli"
 
 // Nearer than this, in metres, is touching.
 static const float kTouch = 1e-4;
@@ -28,8 +31,8 @@ float3 along(float3 from, float3 to, float part)
     return at;
 }
 
-// xyz: the way out of a shape at `p`; w: how far out it is, below 0 inside.
-float4 outOf(uint kind, float3 size, float3 p)
+// As outOf(), of a shape that is worked out.
+float4 outOfShape(uint kind, float3 size, float3 p)
 {
     if (kind == 0) // Plane
         return float4(0, 1, 0, p.y);
@@ -68,6 +71,20 @@ float4 outOf(uint kind, float3 size, float3 p)
     return float4(b / slope, k * (k - 1.0) / slope);
 }
 
+// xyz: the way out of a shape at `p`; w: how far out it is, below 0 inside.
+// `least`: no nearer than that, where w is only near enough.
+float4 outOf(uint kind, float3 size, float3 p, out float least)
+{
+    if (kind == 5) { // Field: x is where it begins
+        const FieldPlace place = fieldAt(size.x, p);
+        least = place.least;
+        return float4(place.way, place.away);
+    }
+    const float4 surface = outOfShape(kind, size, p);
+    least = surface.w;
+    return surface;
+}
+
 struct Contact
 {
     float when;    // of the way; above 1 for none
@@ -86,7 +103,8 @@ Contact contactOf(uint kind, float3 size, float radius, float3 a, float3 b)
     const float far = length(way);
     float when = 0.0, before = 0.0;
     for (int i = 0; i <= kLooks + 1; ++i) {
-        float4 surface = outOf(kind, size, a + way * when);
+        float least;
+        float4 surface = outOf(kind, size, a + way * when, least);
         float gap = surface.w - radius;
         // One already inside comes out, whichever way it goes.
         if (gap < -kTouch || (gap <= kTouch && dot(surface.xyz, way) < -kInto)) {
@@ -95,12 +113,13 @@ Contact contactOf(uint kind, float3 size, float radius, float3 a, float3 b)
             if (i > 0) {
                 for (int halving = 0; halving < 10; ++halving) {
                     const float middle = 0.5 * (before + when);
-                    if (outOf(kind, size, a + way * middle).w > radius)
+                    float unused;
+                    if (outOf(kind, size, a + way * middle, unused).w > radius)
                         before = middle;
                     else
                         when = middle;
                 }
-                surface = outOf(kind, size, a + way * when);
+                surface = outOf(kind, size, a + way * when, least);
                 gap = surface.w - radius;
             }
             contact.when = when;
@@ -108,10 +127,11 @@ Contact contactOf(uint kind, float3 size, float radius, float3 a, float3 b)
             contact.normal = surface.xyz;
             return contact;
         }
-        if (when >= 1.0 || gap > far * (1.0 - when))
+        const float sure = least - radius;
+        if (when >= 1.0 || sure > far * (1.0 - when))
             return contact;
         before = when;
-        when = min(when + max(gap, far / kLooks) / far, 1.0);
+        when = min(when + max(sure, far / kLooks) / far, 1.0);
     }
     return contact;
 }

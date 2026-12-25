@@ -1,9 +1,11 @@
 #pragma once
 
+#include "render/PhDistanceField.hpp"
 #include "render/PhParticleSystem.hpp"
 
 #include <algorithm>
 #include <optional>
+#include <span>
 #include <vector>
 
 #include <Eigen/Dense>
@@ -38,17 +40,25 @@ struct PhForceEntry {
   float outside;
   float swirlSize;
   float swirlSpeed;
-  float unused[2];
+  float field;
+  float unused;
 };
 static_assert(sizeof(PhForceEntry) == 256);
 
-// On its way from `before` to where it is.
-PhColliderEntry phEntryOf(const PhParticleSystem::Collider &collider,
-                          const Eigen::Matrix4f &before);
+// Holds the fields of all of them, for phEntryOf().
+void phHoldFields(PhDistanceFieldBuffer &fields,
+                  std::span<const PhParticleSystem::Collider> colliders,
+                  std::span<const PhParticleSystem::Force> forces);
+
+// On its way from `before` to where it is. Nothing for a Field without one.
+std::optional<PhColliderEntry>
+phEntryOf(const PhParticleSystem::Collider &collider,
+          const Eigen::Matrix4f &before, const PhDistanceFieldBuffer &fields);
 // Nothing where it is squashed flat: there is no way back, and what a particle
-// got from it would never leave it.
+// got from it would never leave it. Nor for a Surface without a field.
 std::optional<PhForceEntry> phEntryOf(const PhParticleSystem::Force &force,
-                                      const Eigen::Matrix4f &before);
+                                      const Eigen::Matrix4f &before,
+                                      const PhDistanceFieldBuffer &fields);
 
 // Where one of a collider's or a force's id was; where it is, for a new one.
 template <typename T>

@@ -87,13 +87,26 @@ template <typename T> void phRegisterParticleForce(PhType<T> &type) {
           [](T &f, Kind kind) { f.change(&F::kind, kind, "kind"); })
       .meta(PhMeta::Description,
             "Attract: towards its middle. Vortex: round its axis. Wind: along "
-            "with it. Turbulence: in swirls. Kill: they end there.")
+            "with it. Turbulence: in swirls. Kill: they end there. Surface: "
+            "to the surface of a mesh, in 3D.")
       .property(
           "area", [](const T &f) { return f.force().area; },
           [](T &f, PhParticleForceArea area) {
             f.change(&F::area, area, "area");
           })
+      .meta(PhMeta::EditorVisibleWhen, "hasArea")
       .meta(PhMeta::Description, "Where it works.")
+      .readOnlyProperty(
+          "hasArea", [](const T &f) { return f.force().kind != Kind::Surface; })
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::EditorVisible, false)
+      .readOnlyProperty("hasGrip",
+                        [](const T &f) {
+                          return f.force().kind == Kind::Wind ||
+                                 f.force().kind == Kind::Surface;
+                        })
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::EditorVisible, false)
       .readOnlyProperty("isPushing",
                         [](const T &f) { return f.force().kind != Kind::Kill; })
       .meta(PhMeta::Transient)
@@ -108,19 +121,19 @@ template <typename T> void phRegisterParticleForce(PhType<T> &type) {
       .meta(PhMeta::Description,
             "How strong it is, in metres a second each second; a wind's is "
             "how fast it blows. Below 0 it works the other way: Attract "
-            "drives them off.")
+            "and Surface drive them off.")
       .property(
           "grip", [](const T &f) { return f.force().grip; },
           [](T &f, float grip) {
             f.change(&F::grip, std::max(grip, 0.0f), "grip");
           })
-      .meta(PhMeta::EditorVisibleWhen, "kind")
-      .meta(PhMeta::EditorVisibleEquals, Kind::Wind)
+      .meta(PhMeta::EditorVisibleWhen, "hasGrip")
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Step, 0.1)
       .meta(PhMeta::Description,
             "How fast the wind takes them along. With a strength of 0 it "
-            "slows them down.")
+            "slows them down. Surface: how fast it brakes them, for them to "
+            "come to rest there; 0 has them swing through it.")
       .property(
           "turbulenceSize", [](const T &f) { return f.force().turbulenceSize; },
           [](T &f, float size) {
@@ -154,7 +167,7 @@ template <typename T> void phRegisterParticleForce(PhType<T> &type) {
       .meta(PhMeta::Max, 1)
       .meta(PhMeta::Description,
             "How softly it begins at the edge of its area: 0 all at once, 1 "
-            "growing all the way to the middle.")
+            "growing all the way to the middle, or to the surface.")
       .property(
           "outside", [](const T &f) { return f.force().outside; },
           [](T &f, bool outside) { f.change(&F::outside, outside, "outside"); })

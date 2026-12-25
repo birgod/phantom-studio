@@ -1,8 +1,10 @@
 #include "scene/3d/components/PhParticleForceComponent3d.hpp"
 
 #include "reflection/PhReflection.hpp"
+#include "resource/3d/PhMesh3dResource.hpp"
 #include "scene/3d/PhNode3d.hpp"
 #include "scene/3d/PhShapeOutline3d.hpp"
+#include "scene/3d/components/PhMeshComponent3d.hpp"
 #include "scene/PhSceneMeta.hpp"
 
 #include <algorithm>
@@ -43,10 +45,37 @@ void PhParticleForceComponent3d::setBoxSize(const PhVector3f &size) {
   notifyPropertyChanged("boxSize");
 }
 
+void PhParticleForceComponent3d::setReach(float reach) {
+  change(&PhParticleForce::reach, std::max(reach, 0.0f), "reach");
+}
+
+void PhParticleForceComponent3d::setTarget(PhRef<PhNode3d> target) {
+  if (_target.get() == target.get())
+    return;
+  _target = std::move(target);
+  notifyPropertyChanged("target");
+}
+
+std::shared_ptr<const PhDistanceField>
+PhParticleForceComponent3d::field(const PhNode3d &shown) const {
+  const auto *component = shown.getComponent<PhMeshComponent3d>();
+  // As it is bent now.
+  auto *mesh = component ? component->drawnMesh() : nullptr;
+  return _baker.of(mesh ? mesh->mesh() : nullptr);
+}
+
 PhParticleSystem::Force PhParticleForceComponent3d::placed() const {
   PhParticleSystem::Force placed;
   placed.id = std::hash<std::string>{}(id());
   placed.force = force();
+  if (force().kind == PhParticleForceKind::Surface) {
+    const PhNode3d *const shown = _target ? _target.get() : node();
+    if (shown && shown->isActiveInHierarchy()) {
+      placed.field = field(*shown);
+      placed.matrix = shown->worldMatrix();
+    }
+    return placed;
+  }
   PhTransformf frame(node() ? node()->worldMatrix() : PhMatrix4f::Identity());
   const PhVector3f half = force().area == PhParticleForceArea::Box
                               ? PhVector3f(_boxSize * 0.5f)
@@ -62,14 +91,15 @@ void PhParticleForceComponent3d::renderGizmo(
   if (!node())
     return;
   const PhColor &color = context.selected ? kGizmoSelectedColor : kGizmoColor;
-  const PhParticleSystem::Force shown = placed();
-  const PhVector3f origin = originOf(shown.matrix);
+  const PhVector3f origin = originOf(node()->worldMatrix());
   const float pixel = context.worldPerPixel(origin);
 
   // Four darts round a dot, pointing the way it works.
   context.batch.addPoint(origin, 5.0f, color);
-  const bool inwards = force().kind == PhParticleForceKind::Attract &&
-                       (force().strength >= 0.0f) != force().outside;
+  const bool isSurface = force().kind == PhParticleForceKind::Surface;
+  const bool inwards =
+      (force().kind == PhParticleForceKind::Attract || isSurface) &&
+      (force().strength >= 0.0f) != force().outside;
   for (int i = 0; i < 4; ++i) {
     const float angle = (float(i) + 0.5f) * std::numbers::pi_v<float> / 2.0f;
     const PhVector3f out = context.cameraRight * std::cos(angle) +
@@ -79,9 +109,10 @@ void PhParticleForceComponent3d::renderGizmo(
     context.batch.addPoint(origin + out * ((inwards ? 6.0f : 14.0f) * pixel),
                            4.0f, color);
   }
-  if (!context.selected)
+  if (!context.selected || isSurface)
     return;
 
+  const PhParticleSystem::Force shown = placed();
   const PhShapeOutline3d outline{context.batch, shown.matrix, color};
   const PhVector3f x = PhVector3f::UnitX(), y = PhVector3f::UnitY(),
                    z = PhVector3f::UnitZ();
@@ -132,18 +163,45 @@ PH_REGISTRATION {
   type.module("Scene3d").constructor<>().base<PhComponent3d>().typeMeta(
       PhMeta::PresetCategory, "Rendering");
   phRegisterParticleForce(type);
-  type.property("radius", &C::radius, &C::setRadius)
-      .meta(PhMeta::EditorVisibleWhen, "area")
-      .meta(PhMeta::EditorVisibleEquals, PhParticleForceArea::Sphere)
+  type.readOnlyProperty("hasRadius",
+                        [](const C &c) {
+                          return c.force().area ==
+                                     PhParticleForceArea::Sphere &&
+                                 c.force().kind != PhParticleForceKind::Surface;
+                        })
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::EditorVisible, false)
+      .readOnlyProperty("hasBox",
+                        [](const C &c) {
+                          return c.force().area == PhParticleForceArea::Box &&
+                                 c.force().kind != PhParticleForceKind::Surface;
+                        })
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::EditorVisible, false)
+      .property("radius", &C::radius, &C::setRadius)
+      .meta(PhMeta::EditorVisibleWhen, "hasRadius")
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Step, 0.1)
       .meta(PhMeta::Unit, "m")
       .meta(PhMeta::Description, "The sphere's.")
       .property("boxSize", &C::boxSize, &C::setBoxSize)
-      .meta(PhMeta::EditorVisibleWhen, "area")
-      .meta(PhMeta::EditorVisibleEquals, PhParticleForceArea::Box)
+      .meta(PhMeta::EditorVisibleWhen, "hasBox")
       .meta(PhMeta::Min, 0)
       .meta(PhMeta::Step, 0.1)
       .meta(PhMeta::Unit, "m")
-      .meta(PhMeta::Description, "The box's, from side to side.");
+      .meta(PhMeta::Description, "The box's, from side to side.")
+      .property("target", &C::target, &C::setTarget)
+      .meta(PhMeta::EditorVisibleWhen, "kind")
+      .meta(PhMeta::EditorVisibleEquals, PhParticleForceKind::Surface)
+      .meta(PhMeta::Description,
+            "The node whose mesh they are drawn to, or this one's for none. "
+            "One that is bent they follow a little behind.")
+      .property("reach", &C::reach, &C::setReach)
+      .meta(PhMeta::EditorVisibleWhen, "kind")
+      .meta(PhMeta::EditorVisibleEquals, PhParticleForceKind::Surface)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Step, 0.1)
+      .meta(PhMeta::Unit, "m")
+      .meta(PhMeta::Description,
+            "How far from the surface it works. 0 is any distance.");
 }

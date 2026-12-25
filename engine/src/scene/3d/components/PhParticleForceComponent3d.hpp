@@ -1,6 +1,8 @@
 #pragma once
 
+#include "core/PhRef.hpp"
 #include "reflection/PhApi.hpp"
+#include "render/PhDistanceField.hpp"
 #include "render/PhParticleSystem.hpp"
 #include "scene/3d/PhComponent3d.hpp"
 #include "scene/PhParticleForceHost.hpp"
@@ -19,6 +21,13 @@ public:
   PhVector3f boxSize() const { return _boxSize; }
   void setBoxSize(const PhVector3f &size);
 
+  // Of a Surface: how far from it it works, 0 for any distance, and the node
+  // whose mesh it is; its own for none.
+  float reach() const { return force().reach; }
+  void setReach(float reach);
+  PhRef<PhNode3d> target() const { return _target; }
+  void setTarget(PhRef<PhNode3d> target);
+
   // As it is now, its matrix to the world.
   PhParticleSystem::Force placed() const;
 
@@ -27,6 +36,11 @@ public:
   bool pickRect(const PhRectPickContext &context) const override;
 
 private:
+  // What a Surface draws them to: the last one ready.
+  std::shared_ptr<const PhDistanceField> field(const PhNode3d &shown) const;
+
+  PhRef<PhNode3d> _target;
+  mutable PhDistanceFieldBaker _baker;
   float _radius = 2.0f;
   PhVector3f _boxSize{4.0f, 4.0f, 4.0f};
 };

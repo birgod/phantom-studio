@@ -3,10 +3,14 @@
 // space the particles move in to the force's own frame, where a metre is a
 // metre, at the frame's start and at its end, the two ways back, three rows
 // each; then half its size and its kind, its axis and its area, its strength,
-// a wind's grip, its falloff, whether it works outside, and a swirl's size and
-// speed.
+// a wind's grip, its falloff, whether it works outside, a swirl's size and
+// speed, and where a surface's field begins. A surface's frame is that of its
+// mesh; the first of its size is how far from it it works, in metres, and the
+// second what a metre is where the particles move. It declares `fields`, too
+// (distance_field.hlsli).
 
 #include "area_share.hlsli"
+#include "distance_field.hlsli"
 
 float3x4 forceRows(uint at)
 {
@@ -41,7 +45,16 @@ Pull pullAt(float3 position, uint count, float part, float now)
         const uint kind = (uint)sizeKind.w;
         const uint area = (uint)axisArea.w;
 
-        const float far = areaOut(p, sizeKind.xyz, area);
+        const float3x4 backBefore = forceRows(at + 96);
+        const float3x4 back = backBefore + (forceRows(at + 144) - backBefore) * part;
+        float far = areaOut(p, sizeKind.xyz, area);
+        float3 toSurface = 0;
+        float metres = 0.0;
+        if (kind == 5) { // Surface
+            toSurface = mul((float3x3)back, fieldAt(asfloat(forces.Load(at + 248)), p).nearest - p);
+            metres = length(toSurface) / sizeKind.y;
+            far = metres / sizeKind.x;
+        }
         const bool outside = how.w > 0.5;
         if (kind == 4) { // Kill
             if (area == 0 || (far > 1.0) == outside)
@@ -51,6 +64,19 @@ Pull pullAt(float3 position, uint count, float part, float now)
         const float share = areaShare(far, area, how.z, outside);
         if (share <= 0.0)
             continue;
+
+        if (kind == 5) {
+            // Less and less for the last of the way, so that the grip brings
+            // it to rest there and not past it.
+            const float strength = how.x * sizeKind.y;
+            const float most = area == 0 ? 0.25 : 0.25 * sizeKind.x;
+            const float last = how.x > 0.0 ? clamp(4.0 * how.x / max(how.y * how.y, 1e-6), 1e-3, max(most, 1e-3))
+                                           : 1e-3;
+            if (metres > 0.0)
+                pull.push += toSurface / (metres * sizeKind.y) * strength * min(metres / last, 1.0) * share;
+            pull.grip += how.y * share;
+            continue;
+        }
 
         const float3 axis = axisArea.xyz;
         float3 way;
@@ -65,8 +91,6 @@ Pull pullAt(float3 position, uint count, float part, float now)
             const float2 swirl = asfloat(forces.Load2(at + 240));
             way = curl(p / swirl.x, now * swirl.y);
         }
-        const float3x4 backBefore = forceRows(at + 96);
-        const float3x4 back = backBefore + (forceRows(at + 144) - backBefore) * part;
         way = mul((float3x3)back, way) * how.x;
         if (kind == 2) {
             pull.grip += how.y * share;

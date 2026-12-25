@@ -231,8 +231,10 @@ float shareOf(Source source, float3 place, float size)
 Texture3D<float4> spinMap : register(t3, space0);
 SamplerState spinSampler : register(s3, space0);
 ByteAddressBuffer forces : register(t5, space0);
+ByteAddressBuffer fields : register(t6, space0);
 #else
 ByteAddressBuffer forces : register(t4, space0);
+ByteAddressBuffer fields : register(t5, space0);
 #endif
 #include "gradient_noise.hlsli"
 #include "particle_forces.hlsli"
@@ -261,6 +263,7 @@ void main(uint3 cell : SV_DispatchThreadID)
 // one it is the deepest in.
 
 ByteAddressBuffer colliders : register(t0, space0);
+ByteAddressBuffer fields : register(t1, space0);
 #include "particle_collide.hlsli"
 
 [[vk::image_format("rgba16f")]] RWTexture3D<float4> solid : register(u0, space1);
@@ -277,7 +280,8 @@ void main(uint3 cell : SV_DispatchThreadID)
         const float3x4 before = rowsAt(at), after = rowsAt(at + 48);
         const float3 p = mul(before + (after - before) * part, metres);
         const float4 shape = asfloat(colliders.Load4(at + 192));
-        const float away = outOf((uint)shape.w, shape.xyz, p).w;
+        float least;
+        const float away = outOf((uint)shape.w, shape.xyz, p, least).w;
         if (away >= nearest.a)
             continue;
         const float3 moved = mul(rowsAt(at + 144), float4(p, 1.0)) -

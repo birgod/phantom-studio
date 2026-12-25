@@ -10,8 +10,26 @@ void putRows(float (&to)[12], const Eigen::Matrix4f &m) {
 
 } // namespace
 
-PhColliderEntry phEntryOf(const PhParticleSystem::Collider &collider,
-                          const Eigen::Matrix4f &before) {
+void phHoldFields(PhDistanceFieldBuffer &fields,
+                  std::span<const PhParticleSystem::Collider> colliders,
+                  std::span<const PhParticleSystem::Force> forces) {
+  std::vector<std::shared_ptr<const PhDistanceField>> needed;
+  for (const auto &collider : colliders)
+    if (collider.shape == PhParticleSystem::Collider::Shape::Field)
+      needed.push_back(collider.field);
+  for (const auto &force : forces)
+    if (force.force.kind == PhParticleForceKind::Surface)
+      needed.push_back(force.field);
+  fields.hold(std::move(needed));
+}
+
+std::optional<PhColliderEntry>
+phEntryOf(const PhParticleSystem::Collider &collider,
+          const Eigen::Matrix4f &before, const PhDistanceFieldBuffer &fields) {
+  const bool isField =
+      collider.shape == PhParticleSystem::Collider::Shape::Field;
+  if (isField && !collider.field)
+    return std::nullopt;
   const Eigen::Matrix4f after = collider.matrix.toEigen();
   PhColliderEntry entry;
   putRows(entry.toShapeBefore, before.inverse());
@@ -20,12 +38,18 @@ PhColliderEntry phEntryOf(const PhParticleSystem::Collider &collider,
   putRows(entry.backAfter, after);
   for (int i = 0; i < 3; ++i)
     entry.size[i] = std::max(collider.size[i], 1e-4f);
+  if (isField)
+    entry.size[0] = fields.at(collider.field.get());
   entry.shape = static_cast<float>(collider.shape);
   return entry;
 }
 
 std::optional<PhForceEntry> phEntryOf(const PhParticleSystem::Force &force,
-                                      const Eigen::Matrix4f &before) {
+                                      const Eigen::Matrix4f &before,
+                                      const PhDistanceFieldBuffer &fields) {
+  const bool isSurface = force.force.kind == PhParticleForceKind::Surface;
+  if (isSurface && !force.field)
+    return std::nullopt;
   const Eigen::Matrix4f after = force.matrix.toEigen();
   Eigen::Matrix4f toBefore = before.inverse(), toAfter = after.inverse();
   if (!before.allFinite() || !after.allFinite() || !toBefore.allFinite() ||
@@ -53,5 +77,14 @@ std::optional<PhForceEntry> phEntryOf(const PhParticleSystem::Force &force,
   entry.outside = f.outside ? 1.0f : 0.0f;
   entry.swirlSize = std::max(f.turbulenceSize, 1e-3f);
   entry.swirlSpeed = f.turbulenceSpeed;
+  if (isSurface) {
+    // By how far it is from there, as if that were a ball's middle.
+    entry.halfSize[0] = std::max(f.reach, 1e-4f);
+    entry.halfSize[1] = std::max(force.metre, 1e-6f);
+    entry.area =
+        static_cast<float>(f.reach > 0.0f ? PhParticleForceArea::Sphere
+                                          : PhParticleForceArea::Everywhere);
+    entry.field = fields.at(force.field.get());
+  }
   return entry;
 }

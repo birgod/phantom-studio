@@ -1146,7 +1146,7 @@ std::string PhShaderWriter::assembleParticles(
   code += "\n";
   // The picture they are born on comes after the graph's own.
   const auto buffers = [&](size_t first) {
-    for (size_t i = 0; i < 7; ++i)
+    for (size_t i = 0; i < 8; ++i)
       code += std::format("#define PH_STEP_BUFFER_{} t{}\n", i, first + i);
   };
   code += "#ifdef PH_PARTICLES_FROM_TEXTURE\n";

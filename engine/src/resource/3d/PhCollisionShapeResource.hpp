@@ -10,6 +10,7 @@
 
 class PhMesh3d;
 class PhMesh3dResource;
+struct PhDistanceField;
 
 class PH_API PhCollisionShapeResource : public PhResource {
 private:
@@ -50,4 +51,8 @@ public:
   // The geometry a backend collides with: the mesh, simplified as above.
   // Made once per mesh and kept. Null for a shape without a mesh.
   std::shared_ptr<const PhMesh3d> collisionMesh() const;
+
+  // What particles and smoke meet a mesh shape by, made in the background: the
+  // last one there is, and null before the first and for the other shapes.
+  std::shared_ptr<const PhDistanceField> distanceField() const;
 };

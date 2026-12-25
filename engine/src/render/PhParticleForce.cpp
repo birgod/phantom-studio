@@ -9,7 +9,8 @@ PH_REGISTRATION {
       .value("Vortex", PhParticleForceKind::Vortex)
       .value("Wind", PhParticleForceKind::Wind)
       .value("Turbulence", PhParticleForceKind::Turbulence)
-      .value("Kill", PhParticleForceKind::Kill);
+      .value("Kill", PhParticleForceKind::Kill)
+      .value("Surface", PhParticleForceKind::Surface);
 
   PhEnum<PhParticleForceArea>("ParticleForceArea")
       .module("Render")

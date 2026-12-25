@@ -5,6 +5,7 @@
 #include "core/PhMeshSimplify.hpp"
 #include "core/PhObjectMeta.hpp"
 #include "reflection/PhReflection.hpp"
+#include "render/PhDistanceField.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
 
 #include <algorithm>
@@ -24,6 +25,9 @@ struct PhCollisionShapeResource::Impl {
   mutable std::weak_ptr<const PhMesh3d> collisionSource;
   mutable float collisionError = 0.0f;
   mutable std::shared_ptr<const PhMesh3d> collisionMesh;
+
+  mutable std::mutex fieldMutex;
+  mutable PhDistanceFieldBaker field;
 };
 
 PhCollisionShapeResource::PhCollisionShapeResource()
@@ -129,6 +133,16 @@ PhCollisionShapeResource::collisionMesh() const {
   _impl->collisionError = error;
   _impl->collisionMesh = std::move(simplified);
   return _impl->collisionMesh;
+}
+
+std::shared_ptr<const PhDistanceField>
+PhCollisionShapeResource::distanceField() const {
+  const bool hull = _impl->shapeType == PhCollisionShapeType::ConvexHull;
+  if (!hull && _impl->shapeType != PhCollisionShapeType::TriangleMesh)
+    return nullptr;
+  auto mesh = collisionMesh();
+  std::lock_guard<std::mutex> lock(_impl->fieldMutex);
+  return _impl->field.of(mesh, hull);
 }
 
 PH_REGISTRATION {

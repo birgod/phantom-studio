@@ -26,6 +26,7 @@
 #define PH_STEP_BUFFER_2 t3
 #define PH_STEP_BUFFER_3 t4
 #define PH_STEP_BUFFER_4 t5
+#define PH_STEP_BUFFER_5 t6
 #else
 #define PH_STEP_BUFFER_0 t0
 #define PH_STEP_BUFFER_1 t1
@@ -34,6 +35,7 @@
 #define PH_STEP_BUFFER_4 t4
 #define PH_STEP_BUFFER_5 t5
 #define PH_STEP_BUFFER_6 t6
+#define PH_STEP_BUFFER_7 t7
 #endif
 #endif
 
@@ -54,22 +56,25 @@ ByteAddressBuffer sourcePoints : register(PH_STEP_BUFFER_1, space0);
 #define PH_PARTICLES_FROM_SOURCE
 #endif
 // After the others, what they run into and what moves them, then those alive by
-// where they are.
+// where they are, and the meshes among what they run into.
 #if defined(PH_PARTICLES_FROM_MESH)
 ByteAddressBuffer colliders : register(PH_STEP_BUFFER_3, space0);
 ByteAddressBuffer forces : register(PH_STEP_BUFFER_4, space0);
 #define PH_GRID_POINTS PH_STEP_BUFFER_5
 #define PH_GRID_PLACES PH_STEP_BUFFER_6
+ByteAddressBuffer fields : register(PH_STEP_BUFFER_7, space0);
 #elif defined(PH_PARTICLES_FROM_POINTS)
 ByteAddressBuffer colliders : register(PH_STEP_BUFFER_2, space0);
 ByteAddressBuffer forces : register(PH_STEP_BUFFER_3, space0);
 #define PH_GRID_POINTS PH_STEP_BUFFER_4
 #define PH_GRID_PLACES PH_STEP_BUFFER_5
+ByteAddressBuffer fields : register(PH_STEP_BUFFER_6, space0);
 #else
 ByteAddressBuffer colliders : register(PH_STEP_BUFFER_1, space0);
 ByteAddressBuffer forces : register(PH_STEP_BUFFER_2, space0);
 #define PH_GRID_POINTS PH_STEP_BUFFER_3
 #define PH_GRID_PLACES PH_STEP_BUFFER_4
+ByteAddressBuffer fields : register(PH_STEP_BUFFER_5, space0);
 #endif
 #include "point_grid.hlsli"
 #ifdef PH_PARTICLES_FROM_MESH

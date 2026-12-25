@@ -18,6 +18,7 @@
 #include <vector>
 
 class PhGpuBuffer;
+struct PhDistanceField;
 struct PhFogUniform;
 struct PhMeshPlacements;
 struct PhShaderGraphProgram;
@@ -50,11 +51,14 @@ public:
       Capsule,   // x: the radius; y: half the way between the ends' middles
       Cylinder,  // x: the radius; y: half the height
       Ellipsoid, // half of each axis
+      Field,     // a mesh's; `size` counts for nothing
     };
     // The same from one moment to the next: how it moved is how it meets them.
     uint64_t id = 0;
     Shape shape = Shape::Plane;
     PhVector3f size{0.5f, 0.5f, 0.5f};
+    // Without one a Field is not there.
+    std::shared_ptr<const PhDistanceField> field;
     // From its own frame, in metres, to the space the particles move in.
     PhMatrix4f matrix = PhMatrix4f::Identity();
   };
@@ -71,6 +75,10 @@ public:
     PhVector3f axis{0.0f, 1.0f, 0.0f};
     // Its own z counts for nothing: how far in front of a canvas they are.
     bool flat = false;
+    // What a Surface draws them to: without one it does nothing. Its frame is
+    // then the mesh's own, and `metre` how long one is where they move.
+    std::shared_ptr<const PhDistanceField> field;
+    float metre = 1.0f;
     // From its own frame, in metres, to the space the particles move in.
     PhMatrix4f matrix = PhMatrix4f::Identity();
   };
