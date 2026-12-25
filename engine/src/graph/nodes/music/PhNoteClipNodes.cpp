@@ -37,6 +37,8 @@ struct Score {
   struct Entry {
     double quarter = 0.0;
     PhAudioEvent event; // `note` is which of the score's it is
+    float chance = 1.0f;
+    float range = 0.0f;
   };
   std::vector<Entry> entries;
   double bars = 4.0; // how long it is to go round
@@ -59,7 +61,8 @@ std::shared_ptr<const Score> scoreOf(const PhNoteClip &clip, int track,
     event.number = static_cast<int16_t>(note.number);
     event.note = ++count;
     event.value = note.velocity;
-    score->entries.push_back({note.quarter, event});
+    score->entries.push_back(
+        {note.quarter, event, note.chance, note.velocityRange});
     event.type = PhAudioEventType::NoteOff;
     event.value = 0.0f;
     score->entries.push_back(
@@ -86,6 +89,16 @@ std::shared_ptr<const Score> scoreOf(const PhNoteClip &clip, int track,
            std::make_tuple(b.quarter, order(b));
   });
   return score;
+}
+
+// From 0 to 1, for one thing of one note in one time round: the same on every
+// machine of a show, and each time the music comes by there.
+double luck(int64_t round, uint32_t note, uint32_t what) {
+  uint64_t x = static_cast<uint64_t>(round) * 0x9e3779b97f4a7c15ull ^
+               (static_cast<uint64_t>(note) << 2 | what);
+  x = (x ^ x >> 30) * 0xbf58476d1ce4e5b9ull;
+  x = (x ^ x >> 27) * 0x94d049bb133111ebull;
+  return static_cast<double>((x ^ x >> 31) >> 11) * 0x1p-53;
 }
 
 class ClipProcessor : public PhAudioProcessor {
@@ -218,8 +231,21 @@ public:
                  return one.quarter < quarter;
                });
            entry != entries.end() && entry->quarter < until - pass - kHair;
-           ++entry)
-        play(entry->event, offsetOf(pass + entry->quarter), *out);
+           ++entry) {
+        PhAudioEvent event = entry->event;
+        if (event.type == PhAudioEventType::NoteOn) {
+          const auto round = std::llround(pass / _score->bars);
+          if (entry->chance < 1.0f &&
+              luck(round, event.note, 0) >= entry->chance)
+            continue;
+          if (entry->range != 0.0f)
+            event.value = std::clamp(
+                event.value + entry->range * static_cast<float>(
+                                                 luck(round, event.note, 1)),
+                0.01f, 1.0f);
+        }
+        play(event, offsetOf(pass + entry->quarter), *out);
+      }
       from = until;
     }
   }

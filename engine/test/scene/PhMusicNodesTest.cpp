@@ -720,6 +720,20 @@ TEST(PhNoteTextTest, WhatIsWrittenIsRead) {
   EXPECT_EQ(torn.notes[1].track, 0);
 }
 
+TEST(PhNoteTextTest, ANoteMayHaveAChanceAndARange) {
+  PhNoteClip clip;
+  clip.notes = {{0.0, 1.0, 60, 0.5f, 1, 0},
+                {1.0, 1.0, 62, 0.5f, 1, 0, 0.25f, -0.5f}};
+  const std::string text = phWriteNoteText(clip);
+  EXPECT_NE(text.find("note 0 1 60 0.5 1 1\n"), std::string::npos) << text;
+  const PhNoteClip read = phReadNoteText(text);
+  ASSERT_EQ(read.notes.size(), 2u);
+  EXPECT_EQ(read.notes[0].chance, 1.0f);
+  EXPECT_EQ(read.notes[0].velocityRange, 0.0f);
+  EXPECT_EQ(read.notes[1].chance, 0.25f);
+  EXPECT_EQ(read.notes[1].velocityRange, -0.5f);
+}
+
 TEST(PhNoteTextTest, AnAssetsOwnNotesStandInForTheFile) {
   const auto folder = std::filesystem::temp_directory_path() / "PhNoteTextTest";
   std::filesystem::create_directories(folder);
@@ -845,6 +859,51 @@ TEST(PhMusicNodesTest, AFileGoesRoundInWholeBars) {
   patch.compile();
   patch.play(512);
   EXPECT_EQ(leftOn(*heard->take), 0);
+}
+
+// Half the times round, louder by some or other amount; and each time the music
+// comes by there, the same.
+TEST(PhMusicNodesTest, ANoteMayBePlayedOrNot) {
+  std::vector<int64_t> before;
+  for (const int block : {480, 333}) {
+    Patch patch;
+    auto *player = patch.add<PhNoteClipPlayerNode>();
+    auto *heard = patch.add<Listener>();
+    patch.wire(player, "notes", heard, "notes");
+    PhNoteClip::Note perhaps{1.0, 0.5, 60, 0.5f, 1, 0, 0.5f, 0.25f};
+    PhNoteClip::Note never{2.0, 0.5, 62, 0.5f, 1, 0, 0.0f, 0.0f};
+    PhNoteClip::Note always{3.0, 0.5, 64, 0.5f, 1, 0};
+    player->setClip(
+        PhRef<PhNoteClipResource>(clipOf({perhaps, never, always}, 4.0)));
+    player->setLoop(true);
+    patch.play(Patch::kSixteenth * 16 * 60, block);
+    int played = 0;
+    float softest = 1.0f, loudest = 0.0f;
+    std::vector<int64_t> when;
+    for (const Played &p : *heard->take) {
+      if (p.event.type != Type::NoteOn)
+        continue;
+      EXPECT_NE(p.event.number, 62);
+      if (p.event.number == 64) {
+        EXPECT_EQ(p.event.value, 0.5f);
+        continue;
+      }
+      ++played;
+      when.push_back(p.frame);
+      softest = std::min(softest, p.event.value);
+      loudest = std::max(loudest, p.event.value);
+    }
+    EXPECT_GT(played, 15);
+    EXPECT_LT(played, 45);
+    EXPECT_GE(softest, 0.5f);
+    EXPECT_LT(softest, 0.6f);
+    EXPECT_LE(loudest, 0.75f);
+    EXPECT_GT(loudest, 0.65f);
+    EXPECT_EQ(leftOn(*heard->take), 0);
+    if (!before.empty())
+      EXPECT_EQ(when, before);
+    before = when;
+  }
 }
 
 TEST(PhMusicNodesTest, WhatIsPlayedIsRecorded) {

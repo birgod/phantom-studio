@@ -467,10 +467,14 @@ std::string phWriteNoteText(const PhNoteClip &clip) {
         name, [](char c) { return c == '\n' || c == '\r'; }, ' ');
     text += std::format("track {}\n", name);
   }
-  for (const PhNoteClip::Note &note : clip.notes)
+  for (const PhNoteClip::Note &note : clip.notes) {
     text +=
-        std::format("note {} {} {} {} {} {}\n", note.quarter, note.length,
+        std::format("note {} {} {} {} {} {}", note.quarter, note.length,
                     note.number, note.velocity, note.channel, note.track + 1);
+    if (note.chance != 1.0f || note.velocityRange != 0.0f)
+      text += std::format(" {} {}", note.chance, note.velocityRange);
+    text += '\n';
+  }
   for (const PhNoteClip::Change &change : clip.changes)
     for (const auto &[type, word] : kChangeWords)
       if (type == change.type)
@@ -501,11 +505,16 @@ PhNoteClip phReadNoteText(std::string_view text) {
       clip.length = std::max(0.0, n[0]);
     } else if (word == "tempo" && n.size() == 2 && n[1] > 0.0) {
       clip.tempos.push_back({std::max(0.0, n[0]), n[1]});
-    } else if (word == "note" && n.size() == 6) {
+    } else if (word == "note" && (n.size() == 6 || n.size() == 8)) {
       clip.notes.push_back({std::max(0.0, n[0]), std::max(0.0, n[1]),
                             within(n[2], 0, 127),
                             static_cast<float>(std::clamp(n[3], 0.0, 1.0)),
                             within(n[4], 1, 16), within(n[5], 1, 0xFFFF) - 1});
+      if (n.size() == 8) {
+        PhNoteClip::Note &note = clip.notes.back();
+        note.chance = static_cast<float>(std::clamp(n[6], 0.0, 1.0));
+        note.velocityRange = static_cast<float>(std::clamp(n[7], -1.0, 1.0));
+      }
     } else if (n.size() == 5) {
       for (const auto &[type, name] : kChangeWords)
         if (name == word)

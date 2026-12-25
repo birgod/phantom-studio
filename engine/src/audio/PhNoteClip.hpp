@@ -23,6 +23,10 @@ struct PH_API PhNoteClip {
     float velocity = 0.8f;
     int channel = 1;
     int track = 0;
+    // How likely it is played, each time round, and how much louder it may be,
+    // or softer when it is less than 0. A MIDI file has neither.
+    float chance = 1.0f;
+    float velocityRange = 0.0f;
   };
   // Anything else that is played: a knob, a bend, another sound.
   struct Change {
@@ -68,6 +72,8 @@ PH_API std::vector<uint8_t> phWriteMidiFile(const PhNoteClip &clip);
 //   track Bass
 //   note 0 0.5 36 0.8 1 1        quarter, length, number, velocity, channel,
 //   control 2 74 0.5 1 1         track; quarter, number, value, channel, track
+//
+// A note may have two more: its chance and its velocityRange.
 //
 // A line that says something else is passed over.
 PH_API std::string phWriteNoteText(const PhNoteClip &clip);
