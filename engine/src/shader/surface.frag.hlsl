@@ -41,6 +41,7 @@
 #include "environment.hlsli"
 #include "lighting.hlsli"
 #endif
+#include "normal_map.hlsli"
 #endif
 
 #ifdef PH_SURFACE_SHADED
@@ -160,27 +161,13 @@ float2 surfaceUv(Input input)
 #endif
 
 #ifdef PH_SURFACE_SHADED
-// Tangent frame derived from screen-space derivatives, so a mesh needs no
-// authored tangents to take a normal map.
 float3 surfaceNormal(Input input, float2 uv)
 {
     float3 N = normalize(input.worldNormal);
     if (flags.y == 0)
         return N;
-
-    float3 tangentNormal = normalMap.Sample(normalSmp, uv).xyz * 2.0 - 1.0;
-
-    float3 Q1 = ddx(input.worldPos);
-    float3 Q2 = ddy(input.worldPos);
-    float2 st1 = ddx(uv);
-    float2 st2 = ddy(uv);
-
-    float3 T = normalize(Q1 * st2.y - Q2 * st1.y);
-    float3 B = -normalize(cross(N, T));
-    // GLSL mat3(T,B,N) has columns T,B,N; HLSL float3x3(T,B,N) has rows T,B,N,
-    // so mul(tangentNormal, TBN) reproduces GLSL's TBN * tangentNormal.
-    float3x3 TBN = float3x3(T, B, N);
-    return normalize(mul(tangentNormal, TBN));
+    return phLeantNormal(N, input.worldPos, uv,
+                         normalMap.Sample(normalSmp, uv).xyz * 2.0 - 1.0);
 }
 
 float3 surfaceEmissive(float2 uv, float3 color, float strength, bool useMap)

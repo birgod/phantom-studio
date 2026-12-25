@@ -85,3 +85,20 @@ endfunction()
 ph_vrm_physics_test(jolt PhantomJolt PhJoltProvider)
 ph_vrm_physics_test(bullet PhantomBullet PhBulletProvider)
 ph_vrm_physics_test(mujoco PhantomMujoco PhMujocoProvider)
+
+# MToon as the engine makes it with the plugin loaded, drawn.
+add_executable(PhantomVRMRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhantomVRMRenderTest.cpp)
+
+target_include_directories(PhantomVRMRenderTest PRIVATE ${CMAKE_SOURCE_DIR}/engine/test/gpu)
+
+target_link_libraries(PhantomVRMRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhantomVRMRenderTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+add_dependencies(PhantomVRMRenderTest PhantomVRM)
+
+ph_gtest_discover_tests(PhantomVRMRenderTest PROPERTIES RESOURCE_LOCK gpu)

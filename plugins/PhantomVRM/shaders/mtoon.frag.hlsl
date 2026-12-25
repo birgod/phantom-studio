@@ -14,6 +14,7 @@
 #define PH_COOKIE_SMP_REG s11
 #include "environment.hlsli"
 #include "lighting.hlsli"
+#include "normal_map.hlsli"
 #define PH_FOG_REG b2
 #define PH_FOG_SPACE space3
 #include "fog.hlsli"
@@ -64,7 +65,7 @@ cbuffer MaterialBlock : register(b0, space3)
     float4 uvAnimation;   // x=scroll x, y=scroll y, z=rotation (turns), w=time
     float4 cameraPos;     // xyz=camera world position
     float4 alpha;         // x=cutoff (0: none), y=1 when blended
-    int4 maps;            // x: bit per map, in register order
+    int4 maps;            // x: bit per map, in register order; y=1 when mirrored
 };
 
 bool hasMap(int bit) { return ((maps.x >> bit) & 1) != 0; }
@@ -85,23 +86,17 @@ float2 surfaceUv(Input input)
     return uv;
 }
 
-// Tangent frame from screen-space derivatives, as the engine's surfaces do.
 float3 surfaceNormal(Input input, float2 uv)
 {
     float3 N = normalize(input.worldNormal);
-    if (!input.frontFace)
-        N = -N;
-    if (!hasMap(3))
-        return N;
-    float3 t = normalMap.Sample(normalSmp, uv).xyz * 2.0 - 1.0;
-    t.xy *= shading.w;
-    float3 Q1 = ddx(input.worldPos);
-    float3 Q2 = ddy(input.worldPos);
-    float2 st1 = ddx(uv);
-    float2 st2 = ddy(uv);
-    float3 T = normalize(Q1 * st2.y - Q2 * st1.y);
-    float3 B = -normalize(cross(N, T));
-    return normalize(mul(normalize(t), float3x3(T, B, N)));
+    if (hasMap(3))
+    {
+        float3 t = normalMap.Sample(normalSmp, uv).xyz * 2.0 - 1.0;
+        t.xy *= shading.w;
+        N = phLeantNormal(N, input.worldPos, uv, t);
+    }
+    // What is mirrored has its triangles the other way round.
+    return input.frontFace == (maps.y == 0) ? N : -N;
 }
 
 // The light from everywhere in a direction: the environment, or the flat

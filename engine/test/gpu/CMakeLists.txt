@@ -1042,3 +1042,16 @@ set_target_properties(PhGpuUploadsTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 ph_gtest_discover_tests(PhGpuUploadsTest PROPERTIES ${PH_GPU_TEST})
+
+add_executable(PhNormalMapRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhNormalMapRenderTest.cpp)
+
+target_link_libraries(PhNormalMapRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhNormalMapRenderTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
+# Holds its own GPU device: one render test at a time (see the top).
+ph_gtest_discover_tests(PhNormalMapRenderTest PROPERTIES ${PH_GPU_TEST})

@@ -212,6 +212,7 @@ void PhVrmMToonMaterial3dResource::bindFor(
   block.alpha[0] = alphaCutoff();
   block.alpha[1] = isTransparent() ? 1.0f : 0.0f;
   block.maps[0] = present;
+  block.maps[1] = ctx.mirrored ? 1 : 0;
   cb.pushFragmentUniformData(
       0, PhByteArray(reinterpret_cast<const uint8_t *>(&block), sizeof(block)));
 }

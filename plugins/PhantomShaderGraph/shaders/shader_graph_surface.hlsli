@@ -15,6 +15,7 @@ float3 phGraphToSignal(float3 color)
 float3 phGraphFromSignal(float3 signal) { return pow(max(signal, 0.0), 2.2); }
 
 #include "environment.hlsli"
+#include "normal_map.hlsli"
 #include "shader_graph.hlsli"
 
 // Where on the surface the pixel is, in world space.
@@ -247,23 +248,13 @@ PhGraphPoint phGraphPoint(PhGraphInput input)
     return at;
 }
 
-// A normal map's normal in world space, on a frame from screen-space
-// derivatives: a mesh needs no authored tangents (surface.frag.hlsl's
-// surfaceNormal).
+// A normal map's normal in world space.
 float3 phGraphNormalMap(PhGraphPoint at, float2 uv, float3 sampled,
                         float strength)
 {
-    float3 tangentNormal = sampled * 2.0 - 1.0;
-    tangentNormal.xy *= strength;
-    float3 Q1 = ddx(at.drawn);
-    float3 Q2 = ddy(at.drawn);
-    float2 st1 = ddx(uv);
-    float2 st2 = ddy(uv);
-    // The same everywhere on the pixel's surroundings: no direction to lean in.
-    float3 T = phGraphNormalize(Q1 * st2.y - Q2 * st1.y, (float3)0.0);
-    float3 B = -phGraphNormalize(cross(at.normal, T), (float3)0.0);
-    return phGraphNormalize(
-        mul(tangentNormal, float3x3(T, B, at.normal)), at.normal);
+    float3 lean = sampled * 2.0 - 1.0;
+    lean.xy *= strength;
+    return phLeantNormal(at.normal, at.drawn, uv, lean);
 }
 
 // Along the surface, normalized and at right angles: x the way the texture's

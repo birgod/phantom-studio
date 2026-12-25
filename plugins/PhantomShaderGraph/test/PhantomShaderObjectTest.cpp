@@ -1,4 +1,5 @@
 #include <core/PhMeshModify.hpp>
+#include <resource/texture/PhImageTextureResource.hpp>
 #include <scene/3d/components/PhMeshCopiesComponent3d.hpp>
 #include "PhShaderInputNodes.hpp"
 #include "PhShaderLogicNodes.hpp"
@@ -6,6 +7,7 @@
 #include "PhShaderObjectNodes.hpp"
 #include "PhShaderSceneTesting.hpp"
 #include "PhShaderSurfaceNode.hpp"
+#include "PhShaderTextureNodes.hpp"
 #include "PhShaderVectorNodes.hpp"
 
 #include <array>
@@ -34,6 +36,18 @@ std::shared_ptr<PhMesh3d> told(const PhMesh3d &mesh, const Of &of) {
     vertex.color = PhColor(value.x() * kEach + kNone, value.y() * kEach + kNone,
                            value.z() * kEach + kNone, 1.0f);
   }
+  auto made = std::make_shared<PhMesh3d>(mesh);
+  made->setVertexData(
+      PhByteArray(reinterpret_cast<const uint8_t *>(vertices.data()),
+                  vertices.size() * sizeof(Vertex)),
+      uint32_t(vertices.size()));
+  return made;
+}
+// The mesh with its picture the other way round.
+std::shared_ptr<PhMesh3d> mirroredPicture(const PhMesh3d &mesh) {
+  std::vector<Vertex> vertices(mesh.vertices().begin(), mesh.vertices().end());
+  for (Vertex &vertex : vertices)
+    vertex.texCoord.x() = 1.0f - vertex.texCoord.x();
   auto made = std::make_shared<PhMesh3d>(mesh);
   made->setVertexData(
       PhByteArray(reinterpret_cast<const uint8_t *>(vertices.data()),
@@ -320,15 +334,7 @@ TEST_F(PhShaderObjectRender, TellsWhichSideIsSeen) {
 // The picture on a plane goes right along -x and down along z.
 TEST_F(PhShaderObjectRender, TellsTheWaysOfTheTexture) {
   const auto plane = PhPrimitiveMesh3d::makePlaneGeometry(2.0f, 2.0f);
-  std::vector<Vertex> vertices(plane->vertices().begin(),
-                               plane->vertices().end());
-  for (Vertex &vertex : vertices)
-    vertex.texCoord.x() = 1.0f - vertex.texCoord.x();
-  auto mirrored = std::make_shared<PhMesh3d>(*plane);
-  mirrored->setVertexData(
-      PhByteArray(reinterpret_cast<const uint8_t *>(vertices.data()),
-                  vertices.size() * sizeof(Vertex)),
-      uint32_t(vertices.size()));
+  const auto mirrored = mirroredPicture(*plane);
 
   Drawing drawing;
   auto *tangent = drawing.add<PhShaderTangentNode>();
@@ -362,6 +368,42 @@ TEST_F(PhShaderObjectRender, TellsTheWaysOfTheTexture) {
       EXPECT_VECTOR_NEAR(of(drawing, back, "out"), way->value(), 0.02f);
       node->setActive(false);
     }
+}
+
+// A normal map leans it the way the picture goes, mirrored or not.
+TEST_F(PhShaderObjectRender, ANormalMapLeansTheWayOfTheTexture) {
+  const auto plane = PhPrimitiveMesh3d::makePlaneGeometry(2.0f, 2.0f);
+  const PhVector3f lean = PhVector3f(0.48f, 0.36f, 0.8f);
+  auto image = std::make_shared<PhImage>(8, 8, PhPixelFormat::RGBA8);
+  for (int y = 0; y < 8; ++y)
+    for (int x = 0; x < 8; ++x)
+      image->setPixel(x, y,
+                      PhColor(lean.x() * 0.5f + 0.5f, lean.y() * 0.5f + 0.5f,
+                              lean.z() * 0.5f + 0.5f, 1.0f));
+  auto texture = std::make_shared<PhImageTextureResource>();
+  texture->setImage(image);
+  texture->prepareGpuResources();
+  Drawing drawing;
+  auto *map = drawing.add<PhShaderNormalMapNode>();
+  map->setTexture("map");
+  material->setTexture("map", texture);
+  for (const bool other : {false, true})
+    for (const bool behind : {false, true})
+      for (const bool mirrored : {false, true}) {
+        SCOPED_TRACE(std::string(other ? "mirrored picture" : "plain") +
+                     (mirrored ? ", mirrored" : "") +
+                     (behind ? ", from behind" : ""));
+        auto *node =
+            place(other ? mirroredPicture(*plane) : plane, {0.0f, 0.3f, 0.0f});
+        pose(node, {{0.0f, 0.0f, behind ? 180.0f : 0.0f},
+                    {mirrored ? -1.0f : 1.0f, 1.0f, 1.0f}});
+        const float right = (other != behind) != mirrored ? 1.0f : -1.0f;
+        EXPECT_VECTOR_NEAR(of(drawing, map, "normal"),
+                           PhVector3f(right * lean.x(),
+                                      behind ? -lean.z() : lean.z(), -lean.y()),
+                           0.04f);
+        node->setActive(false);
+      }
 }
 
 // There and back again, whatever is asked for and however it stands.
