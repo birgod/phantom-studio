@@ -26,6 +26,7 @@
 #include "reflection/PhReflection.hpp"
 #include "reflection/PhTypeInfo.hpp"
 #include "reflection/PhTypeRegistry.hpp"
+#include "resource/graph/PhShaderFunctionResource.hpp"
 #include "serialization/PhArchive.hpp"
 
 #include <algorithm>
@@ -498,8 +499,14 @@ void PhGraph::setFamily(const std::string &family) { _impl->family = family; }
 
 bool PhGraph::takesNode(const std::string &family, const PhTypeInfo &type) {
   const std::string families = type.inheritedMeta(PhMeta::GraphFamily);
+  if (families == "*")
+    return true;
   if (families.empty() || family.empty())
     return families == family;
+  // Of shader nodes of every kind: which graph it goes into says what is out
+  // of place.
+  if (family == PhShaderFunctionResource::kFamily)
+    return !type.inheritedMeta(PhMeta::WholeGraph);
   std::istringstream words(families);
   return std::ranges::find(std::istream_iterator<std::string>(words),
                            std::istream_iterator<std::string>(),

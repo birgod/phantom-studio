@@ -22,5 +22,9 @@ public:
   const std::vector<std::string> &results() const;
   void setResults(const std::vector<std::string> &results);
 
+  void setGraph(PhGraph *graph) override;
   void process() override;
+
+private:
+  void syncPins();
 };

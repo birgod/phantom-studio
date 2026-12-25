@@ -11,6 +11,7 @@
 #include "core/PhString.hpp"
 #include "graph/PhGraphNode.hpp"
 #include "graph/nodes/graph/PhGraphPartNode.hpp"
+#include "graph/run/PhGraphLibrary.hpp"
 #include "media/PhMediaPlayback.hpp"
 #include "os/PhFilePath.hpp"
 #include "reflection/PhReflection.hpp"
@@ -22,6 +23,7 @@
 #include "resource/3d/PhPbrMaterial3dResource.hpp"
 #include "resource/3d/PhSceneContainer3dResource.hpp"
 #include "resource/PhResourceServer.hpp"
+#include "resource/graph/PhShaderFunctionResource.hpp"
 #include "resource/media/PhMovieResource.hpp"
 #include "resource/script/PhScriptResource.hpp"
 #include "resource/texture/PhImageTextureResource.hpp"
@@ -57,6 +59,13 @@
 #include <optional>
 
 namespace {
+
+// What a node of a graph can be: a graph that plays, or a part of shaders.
+bool isGraphPart(const std::string &typeName) {
+  return typeName == PhGraphLibrary::assetTypeFor({}) ||
+         typeName ==
+             PhGraphLibrary::assetTypeFor(PhShaderFunctionResource::kFamily);
+}
 
 // PhMeta::ShownBy of a type or of its bases.
 std::string shownByOf(const std::string &typeName) {
@@ -371,7 +380,7 @@ PhDropOutcome PhDropServer::resolve(PhDropTarget target,
   }
 
   case PhDropTarget::SceneGraph: {
-    if (payload.typeName == "GraphResource") {
+    if (isGraphPart(payload.typeName)) {
       const PhAsset *asset =
           assetServer() ? assetServer()->findByPath(payload.path) : nullptr;
       if (!asset)
@@ -559,7 +568,7 @@ bool PhDropServer::canAccept(PhDropTarget target, const PhDropPayload &payload,
                                          slot.acceptedTypeName);
 
   case PhDropTarget::SceneGraph:
-    return payload.typeName == "GraphResource" ||
+    return isGraphPart(payload.typeName) ||
            _impl->factoriesGraph.find(payload.typeName) != nullptr;
 
   case PhDropTarget::Component:

@@ -188,6 +188,10 @@ struct PhShaderGraphProgram {
   bool tellsFrame = false;
   // Its shader is told where in the picture it is. A surface's alone.
   bool tellsView = false;
+  // Goes by which way the surface faces, where it is or who looks at it, so it
+  // is seen on a thing and not on a flat picture. Of a preview alone
+  // (PhShaderGraphCompiler::Preview), and not kept.
+  bool readsShape = false;
   // Every shader of it has all of them.
   std::vector<PhShaderGraphParameter> values;
   std::vector<PhShaderGraphParameter> textures;
@@ -333,12 +337,18 @@ public:
     std::string error;
   };
 
+  static constexpr const char *Preview = "preview";
+
   // Changes when the same graph may come out differently (its headers, its
   // compiler): what was compiled by another is compiled again.
   virtual std::string version() const = 0;
   // `model` as PhGraphModelResource::model() has it, `family` as its
   // graphFamily(). Its nodes are made anew, under ids of their own: the graph
   // may be open. That of code (PhGlslShaderResource) has none.
+  //
+  // With a member Preview, the id of an output pin of one of its nodes, it is
+  // the shader that shows what is on that pin, whatever the graph ends in. Its
+  // own Graph Input, there when it is a part of others, gives what it declares.
   virtual Source generate(const PhArchive &model,
                           const std::string &family) const = 0;
   // `code` as someone wrote it. Reads and does not compile, so it is quick.

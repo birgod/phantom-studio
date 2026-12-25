@@ -20,6 +20,8 @@
 // edited, off the engine's thread, and kept in the project's .phantom folder.
 // With no such plugin -- an exported project -- what was compiled is used as it
 // is. While an edit does not compile, the last shader that did goes on drawing.
+// What it has as a part (PhShaderFunctionResource) is part of it: an edit there
+// is an edit here.
 class PH_API PhCompiledGraphResource : public PhGraphModelResource {
 private:
   struct Impl;
@@ -65,4 +67,8 @@ protected:
   explicit PhCompiledGraphResource(const Drawing &drawing);
 
   void modelChanged() override;
+
+private:
+  // One it has as a part may be another now.
+  void partsChanged();
 };

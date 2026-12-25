@@ -1,6 +1,7 @@
 #include "graph/nodes/graph/PhGraphOutputNode.hpp"
 
 #include "graph/PhContainerNode.hpp"
+#include "graph/PhGraphMeta.hpp"
 #include "graph/PhGraphPort.hpp"
 #include "graph/PhGraphRun.hpp"
 #include "graph/run/PhGraphParameterPorts.hpp"
@@ -30,16 +31,32 @@ void PhGraphOutputNode::setResults(const std::vector<std::string> &results) {
   if (_impl->results == results)
     return;
   _impl->results = results;
-  phSyncParameterPorts(*this, PhGraphPortDirection::Input,
-                       phGraphParameters(results), {"finish"});
+  syncPins();
   if (auto *group = parent())
     group->contentsDeclared();
   notifyPropertyChanged("results");
 }
 
+void PhGraphOutputNode::syncPins() {
+  phSyncParameterPorts(*this, PhGraphPortDirection::Input,
+                       phGraphParameters(_impl->results),
+                       isPlayed() ? std::vector<std::string_view>{"finish"}
+                                  : std::vector<std::string_view>{});
+}
+
+void PhGraphOutputNode::setGraph(PhGraph *graph) {
+  PhGraphNode::setGraph(graph);
+  // Nothing in a shader finishes, and numbers are what a shader calls them.
+  if (!isPlayed())
+    syncPins();
+}
+
 void PhGraphOutputNode::process() {
   // A pulse it passes out of a run apart is no end of it.
-  const uint64_t finishes = findInput("finish")->revision();
+  const auto *finish = findInput("finish");
+  if (!finish || !isPlayed())
+    return;
+  const uint64_t finishes = finish->revision();
   if (std::exchange(_impl->finishes, finishes) == finishes)
     return;
   const auto current = run();
@@ -58,6 +75,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base<PhGraphNode>()
       .typeMeta(PhMeta::Category, "Graph")
+      .typeMeta(PhMeta::GraphFamily, "*")
       .typeMeta(PhMeta::Label, "Graph Output")
       .typeMeta(PhMeta::Description,
                 "What the graph gives whoever uses it: all the while, or of a "

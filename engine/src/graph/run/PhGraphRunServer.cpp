@@ -444,7 +444,8 @@ PhDiagnostic replaceWithNew(PhGraphNode &node, const std::string &assetPath,
                             const PhArchive &graph) {
   if (const std::string why = phWhyNotCreateGraphAsset(assetPath); !why.empty())
     return PhDiagnostic::error(why);
-  const std::string asset = phCreateGraphAsset(assetPath, graph);
+  const std::string asset = phCreateGraphAsset(
+      assetPath, graph, node.graph() ? node.graph()->family() : std::string());
   if (asset.empty())
     return PhDiagnostic::error("could not write " + assetPath);
   phRunWhereOwned(&node, [&] {

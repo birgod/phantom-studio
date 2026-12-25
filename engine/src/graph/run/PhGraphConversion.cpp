@@ -16,7 +16,8 @@
 #include "graph/nodes/graph/PhGraphPartNode.hpp"
 #include "graph/run/PhGraphLibrary.hpp"
 #include "graph/run/PhGraphRunServer.hpp"
-#include "resource/graph/PhGraphResource.hpp"
+#include "resource/graph/PhGraphModelResource.hpp"
+#include "resource/graph/PhShaderFunctionResource.hpp"
 #include "serialization/PhArchiveFile.hpp"
 #include "serialization/PhIdRemap.hpp"
 
@@ -245,6 +246,8 @@ PhArchive phExtractGraph(const PhContainerNode &group) {
   const auto copy = std::dynamic_pointer_cast<PhContainerNode>(
       PhGraphArchive::instantiateNode(PhGraphArchive::saveNode(group)));
   PhGraph graph;
+  if (!group.isPlayed())
+    graph.setFamily(PhShaderFunctionResource::kFamily);
   if (!copy)
     return PhGraphArchive::saveGraph(graph);
   if (auto machine = std::dynamic_pointer_cast<PhStateMachineNode>(copy))
@@ -266,15 +269,17 @@ std::string phWhyNotCreateGraphAsset(const std::string &assetPath) {
 }
 
 std::string phCreateGraphAsset(const std::string &assetPath,
-                               const PhArchive &graph) {
+                               const PhArchive &graph,
+                               const std::string &family) {
   auto &engine = PhEngine::instance();
   auto *assets = engine.findSubsystem<PhAssetServer>();
-  if (!assets || !assets->createAsset("GraphResource", assetPath))
+  if (!assets ||
+      !assets->createAsset(PhGraphLibrary::assetTypeFor(family), assetPath))
     return {};
   const PhAsset *asset = assets->findByPath(assetPath);
   // The Graph writes its own file, and what was open on its empty one follows.
-  const auto model =
-      std::dynamic_pointer_cast<PhGraphResource>(assets->openAsset(assetPath));
+  const auto model = std::dynamic_pointer_cast<PhGraphModelResource>(
+      assets->openAsset(assetPath));
   if (!asset || !model)
     return {};
   model->setModel(graph);

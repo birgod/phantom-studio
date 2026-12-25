@@ -52,8 +52,9 @@ PhArchive::Format formatOf(const std::string &path) {
 // The files of a project that name others by an id or a path.
 bool namesOthers(const fs::path &path) {
   static const std::set<std::string> kinds = {
-      ".asset",       ".res",         ".prefab",        ".scene", ".graph",
-      ".shadergraph", ".layershader", ".particlegraph", ".anim",  ".timeline"};
+      ".asset",          ".res",         ".prefab",      ".scene",
+      ".graph",          ".shadergraph", ".layershader", ".particlegraph",
+      ".shaderfunction", ".anim",        ".timeline"};
   return kinds.contains(PhString::toLower(textOf(path.extension())));
 }
 

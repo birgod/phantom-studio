@@ -1,6 +1,7 @@
 #pragma once
 
 #include "reflection/PhApi.hpp"
+#include "render/PhToneMapping.hpp"
 
 #include <memory>
 
@@ -40,6 +41,12 @@ public:
   // Defaults to the sphere. The view is kept across a change of shape.
   void setShape(PhMaterialPreviewShape shape);
   PhMaterialPreviewShape shape() const;
+
+  // Rather a picture than a thing: the plane, facing the camera and filling the
+  // frame. For what is no material but numbers to look at.
+  void setFlat(bool flat);
+  // The renderer's own unless said otherwise.
+  void setToneMapping(PhToneMapping mode);
 
   // Turn the camera around the shape, radians (PhPreviewOrbit3d).
   void rotate(float yaw, float pitch);

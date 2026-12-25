@@ -7,6 +7,9 @@
 #include "core/PhProviderServer.hpp"
 #include "core/PhRef.hpp"
 #include "graph/PhShaderPlace.hpp"
+#include "graph/run/PhGraphLibrary.hpp"
+#include "graph/run/PhGraphParts.hpp"
+#include "graph/run/PhGraphRunServer.hpp"
 #include "network/PhWebhookSignature.hpp"
 #include "os/PhFile.hpp"
 #include "os/PhFilePath.hpp"
@@ -25,6 +28,7 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <unordered_map>
 #include <utility>
 
 namespace fs = std::filesystem;
@@ -361,7 +365,8 @@ struct PhCompiledGraphResource::Impl {
   // What to build, replaced by every edit: a build that finds another one when
   // it is done goes on with that, so edits that come faster than they compile
   // are skipped rather than queued.
-  PhArchive model;
+  PhArchive model; // with its parts written in place
+  std::unordered_map<std::string, PhInlinedGraph::Origin> origins;
   std::string family;
   Place place;
   std::string name; // to be told by, while it compiles
@@ -369,6 +374,19 @@ struct PhCompiledGraphResource::Impl {
   bool running = false;
   // loadSource on one that is not loaded yet.
   bool opening = false;
+
+  // The graphs it has as parts, and what they were as it was built last
+  // (PhGraphLibrary::stampOf).
+  std::vector<std::string> parts;
+  uint64_t stamp = 0;
+  PhSignal<PhGraphsChangedEvent>::ConnectionId partsChanged = 0;
+  // Of those: the mutex is held.
+  uint64_t stampOfParts(PhGraphLibrary &library) const {
+    uint64_t newest = 0;
+    for (const std::string &part : parts)
+      newest = std::max(newest, library.stampOf(part));
+    return newest;
+  }
 
   std::shared_ptr<const PhShaderGraphProgram> program;
   std::vector<PhShaderGraphIssue> issues;
@@ -508,6 +526,12 @@ PhCompiledGraphResource::Impl::Outcome PhCompiledGraphResource::Impl::compile(
   }
   record.program = std::move(source.program);
   record.nameShaders(place);
+  // Many share one folder, and each is quickly written again.
+  if (model.find(PhShaderGraphCompiler::Preview))
+    return {.program = std::make_shared<const PhShaderGraphProgram>(
+                std::move(record.program)),
+            .issues = {},
+            .status = PhDiagnostic::ok("Compiled")};
   if (!PhArchiveFile::write(PhFilePath::toUtf8(place.folder / kRecordFile),
                             record.toArchive(), PhArchive::Format::JSON))
     PH_LOG_WARN("Could not write {}: the shader is compiled again next time",
@@ -536,7 +560,12 @@ PhCompiledGraphResource::PhCompiledGraphResource(const Drawing &drawing)
   _impl->drawing = drawing;
 }
 
-PhCompiledGraphResource::~PhCompiledGraphResource() = default;
+PhCompiledGraphResource::~PhCompiledGraphResource() {
+  if (!_impl->partsChanged)
+    return;
+  if (auto *runs = PhEngine::instance().findSubsystem<PhGraphRunServer>())
+    runs->graphsChanged().disconnect(_impl->partsChanged);
+}
 
 std::shared_ptr<const PhShaderGraphProgram>
 PhCompiledGraphResource::program() const {
@@ -580,11 +609,31 @@ void PhCompiledGraphResource::build() {
   PhArchive asked = model();
   if (!asked.isObject())
     return;
+  PhInlinedGraph whole;
+  auto *runs = PhEngine::instance().findSubsystem<PhGraphRunServer>();
+  if (runs)
+    whole = phInlineParts(std::move(asked), runs->library());
+  else
+    whole.model = std::move(asked);
   {
     std::lock_guard lock(_impl->mutex);
-    _impl->model = std::move(asked);
+    _impl->model = std::move(whole.model);
+    _impl->origins = std::move(whole.origins);
+    _impl->parts = std::move(whole.parts);
+    if (!_impl->parts.empty()) {
+      _impl->stamp = _impl->stampOfParts(runs->library());
+      if (!_impl->partsChanged)
+        _impl->partsChanged = runs->graphsChanged().connect(
+            [self = PhRef<PhObject>(this)](const PhGraphsChangedEvent &) {
+              if (auto *graph =
+                      dynamic_cast<PhCompiledGraphResource *>(self.get()))
+                graph->partsChanged();
+            });
+    }
     _impl->family = graphFamily();
-    _impl->place = PhShaderPlace::of(id());
+    _impl->place = _impl->model.find(PhShaderGraphCompiler::Preview)
+                       ? PhShaderPlace::ofPreviews()
+                       : PhShaderPlace::of(id());
     _impl->name = name();
     _impl->wanted = true;
     if (_impl->running)
@@ -596,6 +645,7 @@ void PhCompiledGraphResource::build() {
     std::vector<std::string> replaced;
     for (;;) {
       PhArchive model;
+      std::unordered_map<std::string, PhInlinedGraph::Origin> origins;
       std::string family;
       Place place;
       std::string name;
@@ -605,6 +655,7 @@ void PhCompiledGraphResource::build() {
           break;
         impl->wanted = false;
         model = impl->model;
+        origins = impl->origins;
         family = impl->family;
         place = impl->place;
         name = impl->name;
@@ -622,6 +673,11 @@ void PhCompiledGraphResource::build() {
                    .issues = {{"", e.what()}},
                    .status = PhDiagnostic::error(e.what())};
       }
+      // The graph has the node that is the part, not what is in it.
+      for (PhShaderGraphIssue &issue : outcome.issues)
+        if (const auto from = origins.find(issue.node); from != origins.end())
+          issue = {from->second.node,
+                   from->second.where + ": " + issue.message};
       std::lock_guard lock(impl->mutex);
       if (outcome.program) {
         // Those it goes on drawing with are told apart once it does (below).
@@ -666,6 +722,17 @@ void PhCompiledGraphResource::build() {
     resources->runInBackground(std::move(run));
   else
     run();
+}
+
+void PhCompiledGraphResource::partsChanged() {
+  auto &library =
+      PhEngine::instance().getSubsystem<PhGraphRunServer>().library();
+  {
+    std::lock_guard lock(_impl->mutex);
+    if (_impl->stampOfParts(library) == _impl->stamp)
+      return;
+  }
+  build();
 }
 
 PhVariant PhCompiledGraphResource::parameters() const {

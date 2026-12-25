@@ -6,6 +6,7 @@
 #include "graph/PhGraphArchive.hpp"
 #include "graph/PhGraphExecutor.hpp"
 #include "graph/PhGraphInterfaceNode.hpp"
+#include "graph/PhGraphMeta.hpp"
 #include "graph/PhGraphRun.hpp"
 #include "graph/nodes/graph/PhGraphInputNode.hpp"
 #include "graph/nodes/graph/PhGraphOutputNode.hpp"
@@ -101,7 +102,7 @@ void PhGraphPartNode::setAsset(const std::string &graph) {
 PhGraphMode PhGraphPartNode::mode() const { return _impl->mode; }
 
 void PhGraphPartNode::setMode(PhGraphMode mode) {
-  if (_impl->mode == mode)
+  if (_impl->mode == mode || (mode == PhGraphMode::Started && !isPlayed()))
     return;
   _impl->mode = mode;
   _impl->built = false;
@@ -116,12 +117,13 @@ PhGraphPartNode::definition() const {
 }
 
 std::string PhGraphPartNode::graphOptions() const {
-  return PhGraphLibrary::choices();
+  return PhGraphLibrary::choices(graph() ? graph()->family() : std::string());
 }
 
 PhDiagnostic PhGraphPartNode::status() const {
   if (_impl->asset.empty())
-    return PhDiagnostic::info("Choose a graph.");
+    return PhDiagnostic::info(isPlayed() ? "Choose a graph."
+                                         : "Choose a shader function.");
   if (!_impl->error.empty())
     return PhDiagnostic::error(_impl->error);
   if (!_impl->absent.empty())
@@ -133,6 +135,8 @@ PhDiagnostic PhGraphPartNode::status() const {
 
 void PhGraphPartNode::setGraph(PhGraph *graph) {
   PhContainerNode::setGraph(graph);
+  if (!isPlayed())
+    _impl->mode = PhGraphMode::Always;
   // Out of a graph it was not brought up to date.
   auto *graphs = library();
   if (graph &&
@@ -208,6 +212,13 @@ void PhGraphPartNode::build() {
   // Gone for now, perhaps: the pins and what is wired to them stay.
   if (!_impl->error.empty())
     return;
+  if (definition.family.empty() != isPlayed()) {
+    _impl->error = "\"" + definition.name +
+                   (isPlayed() ? "\" is a part of shaders, and does not play."
+                               : "\" plays: a shader is made of shader "
+                                 "functions.");
+    return;
+  }
   if (isInsideItself(definition.assetId)) {
     _impl->error = "\"" + definition.name +
                    "\" has itself inside it, which would never end.";
@@ -310,18 +321,26 @@ PH_REGISTRATION {
       .constructor<>()
       .base<PhStartableNode>()
       .typeMeta(PhMeta::Category, "Graph")
+      .typeMeta(PhMeta::GraphFamily, "*")
       .typeMeta(PhMeta::Label, "Graph")
       .typeMeta(PhMeta::Description,
-                "A Graph of the project as one node: what its Graph Input and "
-                "Outputs declare are the pins. Every node that is that Graph "
-                "follows it as it is saved.")
+                "A Graph of the project as one node, or in a shader graph a "
+                "shader function: what its Graph Input and Outputs declare are "
+                "the pins. Every node that is it follows it as it is saved.")
       .method("graphOptions", &PhGraphPartNode::graphOptions)
       .meta(PhMeta::ReadOnly)
       .property("graph", &PhGraphPartNode::asset, &PhGraphPartNode::setAsset)
       .meta(PhMeta::OptionsMethod, "graphOptions")
       .meta(PhMeta::NewAsset, "GraphResource")
       .meta(PhMeta::Description, "The Graph this node is.")
+      .readOnlyProperty("isPlayed", &PhGraphPartNode::isPlayed)
+      .meta(PhMeta::EditorVisible, false)
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::Description,
+            "Whether its graph is one that plays, rather than one that is "
+            "made into a shader.")
       .property("mode", &PhGraphPartNode::mode, &PhGraphPartNode::setMode)
+      .meta(PhMeta::EditorVisibleWhen, "isPlayed")
       .meta(PhMeta::Description,
             "Started: `start` runs the Graph until its Graph Output "
             "finishes, stepped every frame meanwhile, and `cancel` ends it. "

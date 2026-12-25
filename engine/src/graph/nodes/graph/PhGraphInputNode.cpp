@@ -9,6 +9,12 @@
 
 #include <algorithm>
 #include <map>
+#include <string_view>
+
+namespace {
+// What it has beside what it declares, where a run may start.
+constexpr std::string_view kRunPins[] = {"started", "stopping", "input"};
+} // namespace
 
 struct PhGraphInputNode::Impl {
   std::string description;
@@ -48,13 +54,28 @@ void PhGraphInputNode::setParameters(
   if (_impl->parameters == parameters)
     return;
   _impl->parameters = parameters;
-  phSyncParameterPorts(*this, PhGraphPortDirection::Output,
-                       phGraphParameters(parameters),
-                       {"started", "stopping", "input"});
+  syncPins();
   giveDefaults();
   if (auto *group = parent())
     group->contentsDeclared();
   notifyPropertyChanged("parameters");
+}
+
+void PhGraphInputNode::syncPins() {
+  std::vector<std::string_view> fixed;
+  if (isPlayed())
+    fixed.assign(std::begin(kRunPins), std::end(kRunPins));
+  phSyncParameterPorts(*this, PhGraphPortDirection::Output,
+                       phGraphParameters(_impl->parameters), fixed);
+}
+
+void PhGraphInputNode::setGraph(PhGraph *graph) {
+  PhGraphNode::setGraph(graph);
+  // Those of a run go, and numbers are what a shader calls them.
+  if (isPlayed())
+    return;
+  syncPins();
+  giveDefaults();
 }
 
 double PhGraphInputNode::timeout() const { return _impl->timeout; }
@@ -119,13 +140,14 @@ void PhGraphInputNode::give(const PhVariant &input) {
   auto all = std::make_shared<Values>(given ? *given : Values{});
   for (const auto &parameter : phGraphParameters(_impl->parameters)) {
     auto *port = findOutput(parameter.name);
-    if (!port || port->isExec() || parameter.name == "input")
+    if (!port || port->isExec() || (parameter.name == "input" && isPlayed()))
       continue;
     const auto value = all->find(parameter.name);
     port->setValue(value != all->end() ? value->second : parameter.fallback);
     (*all)[parameter.name] = port->value();
   }
-  findOutput("input")->setValue(PhVariant(all));
+  if (auto *whole = findOutput("input"); whole && isPlayed())
+    whole->setValue(PhVariant(all));
 }
 
 void PhGraphInputNode::startRun(const PhVariant &event) {
@@ -145,6 +167,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base<PhGraphNode>()
       .typeMeta(PhMeta::Category, "Graph")
+      .typeMeta(PhMeta::GraphFamily, "*")
       .typeMeta(PhMeta::StartsRuns)
       .typeMeta(PhMeta::Label, "Graph Input")
       .typeMeta(PhMeta::Description,
@@ -160,15 +183,24 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "One per line: \"name\", \"name: what it is\" or \"name (type) = "
             "default: what it is\", a type being text, number, bool, list, "
-            "object, asset or pulse. Each comes out on a pin of that name, "
-            "and is an input of every node that is this graph.")
+            "object, asset or pulse; in a shader, float, float2, float3, "
+            "color or texture2d. Each comes out on a pin of that name, and is "
+            "an input of every node that is this graph.")
+      .readOnlyProperty("isPlayed", &PhGraphInputNode::isPlayed)
+      .meta(PhMeta::EditorVisible, false)
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::Description,
+            "Whether its graph is one that plays, rather than one that is "
+            "made into a shader.")
       .property("sample", &PhGraphInputNode::sample,
                 &PhGraphInputNode::setSample)
+      .meta(PhMeta::EditorVisibleWhen, "isPlayed")
       .meta(PhMeta::Widget, "multiline")
       .meta(PhMeta::Description,
             "The input to try it with, as JSON: {\"order\": 3}.")
       .property("timeout", &PhGraphInputNode::timeout,
                 &PhGraphInputNode::setTimeout)
+      .meta(PhMeta::EditorVisibleWhen, "isPlayed")
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Unit, "s")
       .meta(PhMeta::Description,
@@ -176,6 +208,7 @@ PH_REGISTRATION {
             "failed. 0 is no limit.")
       .property("stopTimeout", &PhGraphInputNode::stopTimeout,
                 &PhGraphInputNode::setStopTimeout)
+      .meta(PhMeta::EditorVisibleWhen, "isPlayed")
       .meta(PhMeta::Min, 0.0)
       .meta(PhMeta::Unit, "s")
       .meta(PhMeta::Description,
@@ -183,11 +216,13 @@ PH_REGISTRATION {
             "is wired there may take to put things in order.")
       .property("whenRunning", &PhGraphInputNode::whenRunning,
                 &PhGraphInputNode::setWhenRunning)
+      .meta(PhMeta::EditorVisibleWhen, "isPlayed")
       .meta(PhMeta::Description,
             "What starting a run that is going on does: Ignore it, or "
             "Restart once it has cleaned up.")
       .property("exclusive", &PhGraphInputNode::exclusive,
                 &PhGraphInputNode::setExclusive)
+      .meta(PhMeta::EditorVisibleWhen, "isPlayed")
       .meta(PhMeta::Description,
             "What no other run may use while this one goes on, one per line: "
             "an input that is an asset, or an asset's name. Another that "

@@ -418,7 +418,7 @@ size_t PhGraphArchive::reviveAbsentValues(PhGraph &graph) {
 PhArchive::Format PhGraphArchive::formatFor(const std::string &path) {
   if (path.ends_with(".graph") || path.ends_with(".shadergraph") ||
       path.ends_with(".layershader") || path.ends_with(".particlegraph") ||
-      path.ends_with(".prefab"))
+      path.ends_with(".shaderfunction") || path.ends_with(".prefab"))
     return PhArchive::Format::YAML;
   return PhArchive::inferFormat(path);
 }

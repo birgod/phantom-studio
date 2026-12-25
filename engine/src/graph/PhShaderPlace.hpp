@@ -17,6 +17,10 @@ struct PhShaderPlace {
   std::filesystem::path folder;
 
   static PhShaderPlace of(const std::string &id);
+  // Of those that show a pin of a graph (PhShaderGraphCompiler::Preview): one
+  // folder for all of them, that is this machine's and no project's. What
+  // nobody has compiled for a while goes, once a run.
+  static PhShaderPlace ofPreviews();
 
   // The file of a shader, in the platform's form of it.
   std::filesystem::path file(const std::string &key, Stage stage) const;

@@ -42,7 +42,9 @@ PH_API PhArchive phExtractGraph(const PhContainerNode &group);
 // Why no graph asset can be made there; empty when one can.
 PH_API std::string phWhyNotCreateGraphAsset(const std::string &assetPath);
 
-// Makes a node graph asset that holds `graph`; returns its id, empty when it
+// Makes a node graph asset that holds `graph`, one that can be a node of graphs
+// of this family (PhGraphLibrary::assetTypeFor); returns its id, empty when it
 // could not be written.
 PH_API std::string phCreateGraphAsset(const std::string &assetPath,
-                                      const PhArchive &graph);
+                                      const PhArchive &graph,
+                                      const std::string &family = {});

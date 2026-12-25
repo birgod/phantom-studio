@@ -304,6 +304,10 @@ std::shared_ptr<PhGraphRun> PhGraphNode::run() const {
   return _impl->graph ? _impl->graph->run() : nullptr;
 }
 
+bool PhGraphNode::isPlayed() const {
+  return !_impl->graph || _impl->graph->family().empty();
+}
+
 void PhGraphNode::setGraph(PhGraph *graph) {
   if (_impl->graph && _impl->graph != graph)
     for (const auto &port : _impl->ports)

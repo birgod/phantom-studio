@@ -7,7 +7,8 @@
 #include "os/PhFilePath.hpp"
 #include "reflection/PhTypeRegistry.hpp"
 #include "resource/PhResourceServer.hpp"
-#include "resource/graph/PhGraphResource.hpp"
+#include "resource/graph/PhGraphModelResource.hpp"
+#include "resource/graph/PhShaderFunctionResource.hpp"
 #include "serialization/PhArchiveFile.hpp"
 
 #include <algorithm>
@@ -39,9 +40,9 @@ fs::file_time_type timeOf(const std::string &file) {
 }
 
 // The Graph's model where one is open: what someone is editing, saved or not.
-std::shared_ptr<PhGraphResource> openModel(const std::string &assetId) {
+std::shared_ptr<PhGraphModelResource> openModel(const std::string &assetId) {
   auto *resources = PhEngine::instance().findSubsystem<PhResourceServer>();
-  auto model = resources ? std::dynamic_pointer_cast<PhGraphResource>(
+  auto model = resources ? std::dynamic_pointer_cast<PhGraphModelResource>(
                                resources->findById(assetId))
                          : nullptr;
   return model && model->isLoaded() ? model : nullptr;
@@ -59,7 +60,10 @@ Entry readGraph(const std::string &graph) {
   const PhAsset *asset = assets ? assets->findById(graph) : nullptr;
   if (assets && !asset)
     asset = assets->findByPath(graph);
-  if (!asset || asset->typeName != "GraphResource") {
+  const char *const function =
+      PhGraphLibrary::assetTypeFor(PhShaderFunctionResource::kFamily);
+  if (!asset ||
+      (asset->typeName != "GraphResource" && asset->typeName != function)) {
     definition.name = graph;
     definition.error = "there is no graph \"" + graph + "\"";
   } else {
@@ -76,7 +80,9 @@ Entry readGraph(const std::string &graph) {
           PhArchiveFile::read(entry.file, PhGraphArchive::formatFor(entry.file))
               .value_or(PhArchive());
     }
-    definition = phReadGraph(archive, fs::path(path).stem().string());
+    definition = phReadGraph(
+        archive, fs::path(path).stem().string(),
+        asset->typeName == function ? PhShaderFunctionResource::kFamily : "");
     // A Graph runs as whoever uses it says, whatever its file says.
     definition.execution = PhGraphExecution::Continuous;
     definition.isGraph = true;
@@ -231,12 +237,16 @@ std::string PhGraphLibrary::nameFor(const std::string &name,
   return name == unnamed || name == nameOf(former) ? nameOf(chosen) : name;
 }
 
-std::string PhGraphLibrary::choices() {
+const char *PhGraphLibrary::assetTypeFor(const std::string &family) {
+  return family.empty() ? "GraphResource" : "ShaderFunctionResource";
+}
+
+std::string PhGraphLibrary::choices(const std::string &family) {
   std::string choices = "\tNone";
   auto *assets = PhEngine::instance().findSubsystem<PhAssetServer>();
   if (!assets)
     return choices;
-  for (const auto &path : assets->assetPathsOfType("GraphResource"))
+  for (const auto &path : assets->assetPathsOfType(assetTypeFor(family)))
     if (const PhAsset *asset = assets->findByPath(path))
       choices += "\n" + asset->id + "\t" + fs::path(path).stem().string();
   return choices;

@@ -22,6 +22,10 @@ enum class PhAbsentPin {
   Keep,
 };
 
+// Makes a parameter's type that of a pin of the node: in a graph that is made
+// into a shader (PhGraph::family) numbers are told apart by how many they are.
+std::string phPinTypeIn(const PhGraphNode &node, const std::string &type);
+
 // Makes the node's pins of one side the parameters, beside the `fixed` ones it
 // has anyway: one whose name stays keeps its wires. Returns the names of the
 // absent ones kept.

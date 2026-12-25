@@ -18,7 +18,8 @@ enum class PhGraphWhenRunning {
 // (PhGraphParameter), and each comes out on a pin of that name; "input" is all
 // of it as one value. In a Graph, or a OneShot Graph Scene, it is where a run
 // starts: "started" fires once. "stopping" fires when a run is ended before it
-// finished: what is wired there puts things in order (PhGraphSession).
+// finished: what is wired there puts things in order (PhGraphSession). A graph
+// that is made into a shader has none of these three.
 class PH_API PhGraphInputNode : public PhGraphNode {
 private:
   struct Impl;
@@ -45,6 +46,7 @@ public:
   const std::string &sample() const;
   void setSample(const std::string &json);
 
+  void setGraph(PhGraph *graph) override;
   // Pressed in the open graph, it runs it with `sample`.
   void startRun(const PhVariant &event) override;
 
@@ -52,6 +54,7 @@ protected:
   void onStart() override;
 
 private:
+  void syncPins();
   void give(const PhVariant &input);
   void giveDefaults();
 };

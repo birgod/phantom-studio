@@ -116,6 +116,9 @@ public:
   // graph. Null in one that just plays.
   std::shared_ptr<PhGraphRun> run() const;
   virtual void setGraph(PhGraph *graph);
+  // Whether its graph is one that plays, rather than one that is made into a
+  // shader (PhGraph::family), in which nothing starts or ends.
+  bool isPlayed() const;
 
   // Owning group (null when the node lives directly in the graph root). Set by
   // the owning container; used for hierarchy navigation and breadcrumbs.

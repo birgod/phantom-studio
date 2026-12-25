@@ -39,6 +39,8 @@ public:
   const PhGraphSignature &signature() const override { return ownSignature(); }
   bool runsApart() const override;
   void process() override;
+  // In a graph that is made into a shader it is what is in it, Always.
+  void setGraph(PhGraph *graph) override;
   // Read back, its pins are the file's: the declarations only tie them inside.
   void rebindInterface() override;
   // Out of what it is being read from, a Graph Input says nothing yet.

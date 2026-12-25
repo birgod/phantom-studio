@@ -1,6 +1,7 @@
 #include "graph/nodes/graph/PhCommentNode.hpp"
 
 #include "core/PhObjectMeta.hpp"
+#include "graph/PhGraphMeta.hpp"
 #include "reflection/PhReflection.hpp"
 
 PhCommentNode::PhCommentNode() {
@@ -21,6 +22,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base<PhGraphNode>()
       .typeMeta(PhMeta::Category, "Graph")
+      .typeMeta(PhMeta::GraphFamily, "*")
       .typeMeta(PhMeta::Description,
                 "Words on the canvas, for whoever reads the graph. It does "
                 "nothing.")

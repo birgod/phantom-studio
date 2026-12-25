@@ -6,8 +6,10 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <format>
+#include <mutex>
 #include <string_view>
 #include <system_error>
 
@@ -41,6 +43,26 @@ PhShaderPlace PhShaderPlace::of(const std::string &id) {
   place.name = std::format("{}/shaders/{}/{}", root,
                            PhPluginManifest::platformTag(), id);
   place.folder = PhFilePath::resolve(place.name);
+  return place;
+}
+
+PhShaderPlace PhShaderPlace::ofPreviews() {
+  PhShaderPlace place;
+  place.name = std::format("cache://shader-previews/{}",
+                           PhPluginManifest::platformTag());
+  place.folder = PhFilePath::resolve(place.name);
+  static std::once_flag once;
+  std::call_once(once, [&] {
+    constexpr std::chrono::days kKept{14};
+    const auto now = fs::file_time_type::clock::now();
+    std::error_code error;
+    for (const auto &entry : fs::directory_iterator(place.folder, error)) {
+      std::error_code gone;
+      if (const auto written = fs::last_write_time(entry.path(), gone);
+          !gone && now - written > kKept)
+        fs::remove(entry.path(), gone);
+    }
+  });
   return place;
 }
 

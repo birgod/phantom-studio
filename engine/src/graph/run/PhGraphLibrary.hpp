@@ -9,8 +9,9 @@
 
 // The project's Graphs as their models have them -- an open one's with its
 // unsaved edits, the rest as their files say -- each read once for everything
-// that is one of it: the nodes in open graphs, the runs. A Graph is named by
-// its asset: its id, or its path.
+// that is one of it: the nodes in open graphs, the runs. So are the functions
+// shader graphs share (PhGraphDefinition::family). A Graph is named by its
+// asset: its id, or its path.
 class PH_API PhGraphLibrary {
 private:
   struct Impl;
@@ -44,6 +45,9 @@ public:
   std::string nameFor(const std::string &name, const std::string &unnamed,
                       const std::string &former, const std::string &chosen);
 
-  // The project's graphs as choices for a property: "id\tname" lines.
-  static std::string choices();
+  // The project's graphs that can be a node of one of this family
+  // (PhGraph::family) as choices for a property: "id\tname" lines.
+  static std::string choices(const std::string &family = {});
+  // The kind of asset they are: a Graph, or a part of shaders.
+  static const char *assetTypeFor(const std::string &family);
 };

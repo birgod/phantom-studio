@@ -2,6 +2,7 @@
 
 #include "core/PhImage.hpp"
 #include "core/PhPrimitiveMesh3d.hpp"
+#include "render/PhPostProcessChain.hpp"
 #include "resource/3d/PhMaterial3dResource.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
 #include "scene/3d/PhNode3d.hpp"
@@ -26,6 +27,7 @@ constexpr float kPi = std::numbers::pi_v<float>;
 // Every shape fits about this radius, so the view is framed once and stays put
 // when the shape changes.
 constexpr float kShapeRadius = 0.5f;
+constexpr float kPlaneSize = 0.9f;
 const PhVector3f kHomeDirection(0.25f, 0.2f, 1.0f);
 constexpr int kShapeCount =
     static_cast<int>(PhMaterialPreviewShape::Capsule) + 1;
@@ -43,7 +45,7 @@ std::shared_ptr<PhMesh3dResource> makeShapeMesh(PhMaterialPreviewShape shape) {
   case PhMaterialPreviewShape::Plane:
     // The upright quad, not the ground plane: it faces the camera's home view,
     // and its V runs down the picture, so a texture reads the right way up.
-    mesh = makeQuadGeometry(0.9f, 0.9f);
+    mesh = makeQuadGeometry(kPlaneSize, kPlaneSize);
     break;
   case PhMaterialPreviewShape::Cylinder:
     mesh = makeCylinderGeometry(0.4f, 0.8f, 48);
@@ -72,6 +74,7 @@ struct PhMaterial3dPreview::Impl {
   std::unique_ptr<PhScene3d> scene;
   std::array<std::shared_ptr<PhMesh3dResource>, kShapeCount> meshes;
   PhMaterialPreviewShape shape = PhMaterialPreviewShape::Sphere;
+  bool flat = false;
   PhNode3d *shapeNode = nullptr;
   PhNode3d *cameraNode = nullptr;
   PhMeshComponent3d *meshComponent = nullptr;
@@ -88,6 +91,17 @@ struct PhMaterial3dPreview::Impl {
     meshComponent->setMesh(PhRef<PhMesh3dResource>(mesh));
     shapeNode->transform().setRotation(shapeRotation(shape));
     return true;
+  }
+
+  void applyView() {
+    constexpr float halfAngle = kFovDegrees * (kPi / 180.0f) * 0.5f;
+    if (flat)
+      orbit.frame(PhVector3f::Zero(), kPlaneSize * 0.5f / std::tan(halfAngle),
+                  PhVector3f::UnitZ());
+    else
+      orbit.frame(PhVector3f::Zero(),
+                  kShapeRadius / std::sin(halfAngle) * 1.15f, kHomeDirection);
+    orbit.apply(*cameraNode);
   }
 
   bool ensureScene() {
@@ -112,11 +126,10 @@ struct PhMaterial3dPreview::Impl {
     camera->setPerspective(kFovDegrees, distance * 0.1f,
                            distance + kShapeRadius * 4.0f);
     builtScene->setRuntimeCamera(camera.get());
-    orbit.frame(PhVector3f::Zero(), distance, kHomeDirection);
-    orbit.apply(*builtCameraNode);
 
     shapeNode = node;
     cameraNode = builtCameraNode;
+    applyView();
     meshComponent = meshComp.get();
     meshRenderer = mr.get();
     scene = std::move(builtScene);
@@ -138,6 +151,20 @@ void PhMaterial3dPreview::setShape(PhMaterialPreviewShape shape) {
 
 PhMaterialPreviewShape PhMaterial3dPreview::shape() const {
   return _impl->shape;
+}
+
+void PhMaterial3dPreview::setFlat(bool flat) {
+  if (flat == _impl->flat)
+    return;
+  _impl->flat = flat;
+  if (flat)
+    setShape(PhMaterialPreviewShape::Plane);
+  if (_impl->scene)
+    _impl->applyView();
+}
+
+void PhMaterial3dPreview::setToneMapping(PhToneMapping mode) {
+  _impl->renderer.postProcess().setToneMapping(mode);
 }
 
 void PhMaterial3dPreview::rotate(float yaw, float pitch) {

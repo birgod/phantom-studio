@@ -30,6 +30,24 @@ phGraphParameters(const std::vector<std::string> &lines) {
   return parameters;
 }
 
+std::string phPinTypeIn(const PhGraphNode &node, const std::string &type) {
+  if (node.isPlayed() || type == "exec" || type.starts_with("float") ||
+      type == "texture2d")
+    return type;
+  if (type == "number" || type == "bool")
+    return "float";
+  if (type == "vec2")
+    return "float2";
+  if (type == "vec3")
+    return "float3";
+  if (type == "vec4" || type == "color")
+    return "float4";
+  if (type == "texture" || type == "image")
+    return "texture2d";
+  // As many as what is wired into it.
+  return "floatN";
+}
+
 std::vector<std::string>
 phSyncParameterPorts(PhGraphNode &node, PhGraphPortDirection direction,
                      const std::vector<PhGraphParameter> &parameters,
@@ -58,6 +76,7 @@ phSyncParameterPorts(PhGraphNode &node, PhGraphPortDirection direction,
   for (const auto &parameter : parameters) {
     if (isFixed(parameter.name))
       continue;
+    const std::string type = phPinTypeIn(node, parameter.type);
     auto *port = input ? node.findInput(parameter.name)
                        : node.findOutput(parameter.name);
     if (parameter.isExec()) {
@@ -65,11 +84,11 @@ phSyncParameterPorts(PhGraphNode &node, PhGraphPortDirection direction,
         input ? node.addExecInput(parameter.name)
               : node.addExecOutput(parameter.name);
     } else if (port) {
-      port->setDataType(parameter.type);
+      port->setDataType(type);
     } else if (input) {
-      node.addInput(parameter.name, parameter.type);
+      node.addInput(parameter.name, type);
     } else {
-      node.addOutput(parameter.name, parameter.type);
+      node.addOutput(parameter.name, type);
     }
   }
   return kept;

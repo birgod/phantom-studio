@@ -81,6 +81,9 @@ struct PhGraphDefinition {
   std::string assetPath;
   std::string assetId;
   PhArchive archive;
+  // What it is made of (PhGraph::family): empty for one that plays, else a part
+  // of graphs that are made into shaders.
+  std::string family;
   // A Graph: run from its Graph Input to its Graph Output's finish. Otherwise
   // an open Graph Scene's graph, run for an event when it is OneShot.
   bool isGraph = false;
@@ -103,7 +106,8 @@ struct PhGraphDefinition {
 };
 
 // The graph `archive` is. Any thread; leaves `keeper` out.
-PH_API PhGraphDefinition phReadGraph(PhArchive archive, std::string name);
+PH_API PhGraphDefinition phReadGraph(PhArchive archive, std::string name,
+                                     std::string family = {});
 
 // How a Graph node or a Group plays what is in it: whoever plays it decides.
 enum class PhGraphMode {

@@ -19,6 +19,10 @@ inline constexpr PhMetaFlag StartsRuns{"startsRuns"};
 // Type-level, on the type a family of node kinds derives from: the graphs its
 // nodes are for (PhGraph::family), which offer these and no others. Several
 // are separated by spaces; a node kind that says its own is for those alone.
-// Without it a node is for a graph that plays. Asked by PhGraph::takesNode.
+// Without it a node is for a graph that plays; "*" is for any graph. Asked by
+// PhGraph::takesNode.
 inline constexpr PhMetaKey<std::string> GraphFamily{"graphFamily"};
+// Type-level, on a node kind that says what a whole graph comes to: it has no
+// place in a graph that is a part of others (PhShaderFunctionResource).
+inline constexpr PhMetaFlag WholeGraph{"wholeGraph"};
 } // namespace PhMeta

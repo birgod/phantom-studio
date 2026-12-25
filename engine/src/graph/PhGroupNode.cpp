@@ -1,5 +1,6 @@
 #include "graph/PhGroupNode.hpp"
 
+#include "graph/PhGraphMeta.hpp"
 #include "reflection/PhReflection.hpp"
 
 struct PhGroupNode::Impl {
@@ -20,7 +21,8 @@ PhGroupNode::~PhGroupNode() = default;
 PhGraphMode PhGroupNode::mode() const { return _impl->mode; }
 
 void PhGroupNode::setMode(PhGraphMode mode) {
-  if (_impl->mode == mode || isGoing())
+  if (_impl->mode == mode || isGoing() ||
+      (mode == PhGraphMode::Started && !isPlayed()))
     return;
   _impl->mode = mode;
   setExecutionPolicy(mode == PhGraphMode::Started
@@ -29,6 +31,15 @@ void PhGroupNode::setMode(PhGraphMode mode) {
   declareOwnContents(PhAbsentPin::KeepWired);
   notifyPropertyChanged("mode");
   notifyPropertyChanged("status");
+}
+
+void PhGroupNode::setGraph(PhGraph *graph) {
+  PhStartableNode::setGraph(graph);
+  if (isPlayed())
+    return;
+  setMode(PhGraphMode::Always);
+  // Its pins are of the shader's types now.
+  declareOwnContents(PhAbsentPin::Keep);
 }
 
 bool PhGroupNode::runsApart() const {
@@ -66,6 +77,7 @@ PH_REGISTRATION {
       .constructor<>()
       .base<PhStartableNode>()
       .typeMeta(PhMeta::Category, "Graph")
+      .typeMeta(PhMeta::GraphFamily, "*")
       .typeMeta(PhMeta::Label, "Group")
       .typeMeta(PhMeta::Description,
                 "A graph written in place: what its Graph Input and Outputs "
@@ -74,7 +86,14 @@ PH_REGISTRATION {
                 "Input's `started` to its Graph Output's `finish`, and "
                 "`cancel` lets it clean up from `stopping` first. Extract as "
                 "Graph makes it a Graph of the project.")
+      .readOnlyProperty("isPlayed", &PhGroupNode::isPlayed)
+      .meta(PhMeta::EditorVisible, false)
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::Description,
+            "Whether its graph is one that plays, rather than one that is "
+            "made into a shader.")
       .property("mode", &PhGroupNode::mode, &PhGroupNode::setMode)
+      .meta(PhMeta::EditorVisibleWhen, "isPlayed")
       .meta(PhMeta::Description,
             "Always: it steps with this graph every frame, as if its nodes "
             "were here. Started: `start` runs it until its Graph Output "

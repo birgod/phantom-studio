@@ -286,9 +286,11 @@ const PhGraphParameter *PhGraphSignature::input(std::string_view name) const {
   return it != inputs.end() ? &*it : nullptr;
 }
 
-PhGraphDefinition phReadGraph(PhArchive archive, std::string name) {
+PhGraphDefinition phReadGraph(PhArchive archive, std::string name,
+                              std::string family) {
   PhGraphDefinition definition;
   definition.name = std::move(name);
+  definition.family = std::move(family);
   definition.archive = std::move(archive);
   if (!definition.archive.isObject()) {
     definition.error = "it is not a node graph";
@@ -298,7 +300,7 @@ PhGraphDefinition phReadGraph(PhArchive archive, std::string name) {
                              ? PhGraphExecution::OneShot
                              : PhGraphExecution::Continuous;
   readNodes(definition.archive, definition, true, false);
-  if (definition.error.empty()) {
+  if (definition.error.empty() && definition.family.empty()) {
     // A node that starts it has these whatever it declares.
     const auto refuse = [&](const auto &parameters, const auto &taken) {
       for (const auto &parameter : parameters)

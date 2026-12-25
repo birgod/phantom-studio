@@ -19,6 +19,10 @@ struct PhGraphParameter;
 // when the model changes. Many nodes may be one Graph, each with values of its
 // own. What is written in place is a Group (PhGroupNode).
 //
+// In a graph that is made into a shader it is a shader function of the project
+// (PhShaderFunctionResource), and what is in that is written in its place
+// (phInlineParts).
+//
 // How it plays the Graph is its mode. Started: "start" begins it, it steps
 // with this graph in nodes it has to itself until its Graph Output finishes
 // (PhGraphSession), and "cancel" ends it; every start begins with fresh nodes,

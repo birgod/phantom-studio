@@ -1316,6 +1316,7 @@ type Graph.GraphInputNode : GraphNode
   constructor()
   property description: string
   property exclusive: List<string>
+  property isPlayed: bool [readonly] [transient]
   property parameters: List<string>
   property sample: string
   property stopTimeout: double [s]
@@ -1360,6 +1361,7 @@ type Graph.GraphPartNode : StartableNode
   constructor()
   method graphOptions() -> string [reads]
   property graph: string
+  property isPlayed: bool [readonly] [transient]
   property mode: GraphMode
   property status: Diagnostic [readonly]
 type Graph.GraphPort : Object
@@ -1443,6 +1445,7 @@ type Graph.GrooveNode : GraphNode
   property velocity: float
 type Graph.GroupNode : StartableNode
   constructor()
+  property isPlayed: bool [readonly] [transient]
   property mode: GraphMode
   property status: Diagnostic [readonly]
 type Graph.HoldNode : GraphNode
@@ -4851,6 +4854,9 @@ type Resource.ServoResource : PinActuatorResource
   property minAngle: float [deg]
   property minPulse: float
   property pin: int
+type Resource.ShaderFunctionResource : GraphModelResource
+  constructor()
+  method newFile(variant: string) -> string [static]
 type Resource.ShaderGraphResource : CompiledGraphResource
   constructor()
   method newFile(variant: string) -> string [static]
