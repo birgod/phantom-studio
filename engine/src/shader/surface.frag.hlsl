@@ -15,18 +15,18 @@
 #define PH_SURFACE_SHADED 1
 // The shadow atlas, the cookie atlas and the view's occlusion are the last three
 // samplers each shaded variant declares, so where they land depends on how many maps come before
-// them. Lit has three, PBR has five plus the environment's two.
+// them. Lit has three, PBR has eight plus the environment's two.
 #ifdef PH_SURFACE_PBR
-#define PH_IRRADIANCE_TEX_REG t5
-#define PH_IRRADIANCE_SMP_REG s5
-#define PH_REFLECTION_TEX_REG t6
-#define PH_REFLECTION_SMP_REG s6
-#define PH_SHADOW_TEX_REG t7
-#define PH_SHADOW_SMP_REG s7
-#define PH_COOKIE_TEX_REG t8
-#define PH_COOKIE_SMP_REG s8
-#define PH_OCCLUSION_TEX_REG t9
-#define PH_OCCLUSION_SMP_REG s9
+#define PH_IRRADIANCE_TEX_REG t8
+#define PH_IRRADIANCE_SMP_REG s8
+#define PH_REFLECTION_TEX_REG t9
+#define PH_REFLECTION_SMP_REG s9
+#define PH_SHADOW_TEX_REG t10
+#define PH_SHADOW_SMP_REG s10
+#define PH_COOKIE_TEX_REG t11
+#define PH_COOKIE_SMP_REG s11
+#define PH_OCCLUSION_TEX_REG t12
+#define PH_OCCLUSION_SMP_REG s12
 #else
 #define PH_SHADOW_TEX_REG t3
 #define PH_SHADOW_SMP_REG s3
@@ -76,7 +76,7 @@ SamplerState normalSmp : register(s1, space2);
 Texture2D emissionColorMap : register(t2, space2);
 SamplerState emissionColorSmp : register(s2, space2);
 // The shadow atlas itself is declared by lighting.hlsli, at the register named
-// above -- t3 here, t7 once PBR's own maps and the environment are counted.
+// above -- t3 here, t10 once PBR's own maps and the environment are counted.
 #endif
 
 #ifdef PH_SURFACE_PBR
@@ -84,6 +84,12 @@ Texture2D metalnessRoughnessMap : register(t3, space2);
 SamplerState metalnessRoughnessSmp : register(s3, space2);
 Texture2D geometryOcclusionMap : register(t4, space2);
 SamplerState geometryOcclusionSmp : register(s4, space2);
+Texture2D anisotropyMap : register(t5, space2);
+SamplerState anisotropySmp : register(s5, space2);
+Texture2D fuzzColorMap : register(t6, space2);
+SamplerState fuzzColorSmp : register(s6, space2);
+Texture2D fuzzRoughnessMap : register(t7, space2);
+SamplerState fuzzRoughnessSmp : register(s7, space2);
 // The environment's two are pbr_surface.hlsli's, at the registers named above.
 #endif
 
@@ -132,6 +138,8 @@ cbuffer MaterialBlock : register(b0, space3)
     float4 fuzzColor;      // rgb=fuzz tint, w=fuzzWeight
     float4 detailParams;   // x=fuzzRoughness, y=specularRoughnessAnisotropy,
                            // zw=cosine and sine of the tangent's rotation
+    int4 flags3;           // x=useAnisotropyMap, y=useFuzzColorMap,
+                           // z=fuzz colour map is linear, w=useFuzzRoughnessMap
 };
 #endif
 
@@ -151,10 +159,15 @@ bool baseColorMapLinear()
 #endif
 }
 
-// A base colour sample as linear light.
+// What a map of colours says as linear light.
+float3 mapToLinear(float3 sampled, bool isLinear)
+{
+    return isLinear ? sampled : pow(max(sampled, 0.0), (float3)2.2);
+}
+
 float3 baseColorToLinear(float3 sampled)
 {
-    return baseColorMapLinear() ? sampled : pow(max(sampled, 0.0), (float3)2.2);
+    return mapToLinear(sampled, baseColorMapLinear());
 }
 
 #ifdef PH_SURFACE_UNLIT
@@ -296,13 +309,37 @@ float4 main(Input input) : SV_Target
     surface.fuzzWeight = fuzzColor.w;
     surface.fuzzColor = fuzzColor.rgb;
     surface.fuzzRoughness = detailParams.x;
+    if (flags3.y != 0)
+    {
+        const float3 fibres = mapToLinear(
+            fuzzColorMap.Sample(fuzzColorSmp, uv).rgb, flags3.z != 0);
+        const float3 tint = surface.fuzzColor * fibres;
+        // As dark as they are, so few: what is below shows then.
+        const float most = max(tint.r, max(tint.g, tint.b));
+        surface.fuzzWeight = min(surface.fuzzWeight * most, 1.0);
+        surface.fuzzColor = most > 0.0 ? tint / most : (float3)0.0;
+    }
+    if (flags3.w != 0)
+        surface.fuzzRoughness *=
+            fuzzRoughnessMap.Sample(fuzzRoughnessSmp, uv).a;
     surface.anisotropy = detailParams.y;
     surface.tangent = float3(1.0, 0.0, 0.0);
     if (detailParams.y > 0.0)
     {
+        float2 way = float2(1.0, 0.0);
+        if (flags3.x != 0)
+        {
+            const float3 drawn = anisotropyMap.Sample(anisotropySmp, uv).rgb;
+            surface.anisotropy *= drawn.b;
+            way = drawn.rg * 2.0 - 1.0;
+            // None at all, but for what eight bits leave of it.
+            if (dot(way, way) < 1e-3)
+                way = float2(1.0, 0.0);
+        }
+        way = float2(way.x * detailParams.z - way.y * detailParams.w,
+                     way.x * detailParams.w + way.y * detailParams.z);
         const float3x3 along = phAlongTexture(N, input.worldPos, uv);
-        surface.tangent =
-            along[0] * detailParams.z + along[1] * detailParams.w;
+        surface.tangent = along[0] * way.x + along[1] * way.y;
     }
     surface.occlusion = occlusion;
     surface.normal = N;

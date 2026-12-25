@@ -15,7 +15,7 @@
 
 namespace {
 
-constexpr std::string_view kMagic = "PHCMDL02";
+constexpr std::string_view kMagic = "PHCMDL03";
 
 // What is written and read as it is in memory: numbers side by side.
 template <typename T> struct IsPlain : std::false_type {};
@@ -132,7 +132,9 @@ void parts(Archive &archive, Ph3dDecodeMaterial &it) {
       it.fuzzRoughness, it.emissionColor, it.emissionLuminance,
       it.geometryOcclusion, it.doubleSided, it.transparent, it.alphaCutoff,
       it.baseColorMap, it.metalnessRoughnessMap, it.normalMap,
-      it.geometryOcclusionMap, it.emissionColorMap, it.key);
+      it.geometryOcclusionMap, it.emissionColorMap,
+      it.specularRoughnessAnisotropyMap, it.fuzzColorMap, it.fuzzRoughnessMap,
+      it.key);
 }
 template <typename Archive>
 void parts(Archive &archive, Ph3dDecodePrimitive &it) {
@@ -281,6 +283,9 @@ phModelPictureUses(const Ph3dDecodeResult &model) {
     use(material.normalMap, PhPictureUse::Normal);
     use(material.metalnessRoughnessMap, PhPictureUse::Data);
     use(material.geometryOcclusionMap, PhPictureUse::Data);
+    use(material.specularRoughnessAnisotropyMap, PhPictureUse::Data);
+    use(material.fuzzColorMap, PhPictureUse::Color);
+    use(material.fuzzRoughnessMap, PhPictureUse::Data);
   }
   return uses;
 }

@@ -133,15 +133,18 @@ struct Ph3dDecodeMaterial {
   // than the pixels themselves so a texture used by several materials is
   // decoded and stored once.
   //
-  // Which slot a texture lands in decides how it is read: the base colour and
-  // emission maps are display-encoded, the rest carry linear data (roughness is
-  // not a colour), and confusing the two is invisible until the shading is
-  // subtly wrong everywhere.
+  // Which slot a texture lands in decides how it is read: the base colour,
+  // emission and fuzz colour maps are display-encoded, the rest carry linear
+  // data (roughness is not a colour), and confusing the two is invisible until
+  // the shading is subtly wrong everywhere.
   int baseColorMap = -1;
   int metalnessRoughnessMap = -1;
   int normalMap = -1;
   int geometryOcclusionMap = -1;
   int emissionColorMap = -1;
+  int specularRoughnessAnisotropyMap = -1;
+  int fuzzColorMap = -1;
+  int fuzzRoughnessMap = -1;
 
   // What the file knows it by, see Ph3dDecodeResult.
   std::string key;

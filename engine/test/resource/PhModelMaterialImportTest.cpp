@@ -197,6 +197,200 @@ TEST(PhModelMaterialImport, GltfSheenAndAnisotropyReachTheDescription) {
   EXPECT_FLOAT_EQ(plain.specularRoughnessAnisotropy, 0.0f);
 }
 
+// Their textures too. The colour and the roughness of the sheen are as the file
+// has them; how much smoother a surface is one way goes by its roughness, so
+// for the anisotropy both are worked out for each pixel.
+TEST(PhModelMaterialImport, GltfSheenAndAnisotropyTexturesReachTheDescription) {
+  ModelFixture fixture;
+  // Two by two of the roughness, in green, and four by four of the anisotropy.
+  PhImage rough(2, 2, PhPixelFormat::RGB8);
+  const float roughnesses[] = {0.2f, 0.4f, 0.6f, 1.0f};
+  for (int i = 0; i < 4; ++i)
+    rough.setPixel(i % 2, i / 2, PhColor(0.6f, roughnesses[i], 0.8f, 1.0f));
+  PhImage ways(4, 4, PhPixelFormat::RGB8);
+  for (int y = 0; y < 4; ++y)
+    for (int x = 0; x < 4; ++x)
+      ways.setPixel(x, y, PhColor(0.0f, 0.4f, (y * 4 + x) / 15.0f, 1.0f));
+  if (!PhWriteImage((fixture.dir() / "rough.png").string(), rough) ||
+      !PhWriteImage((fixture.dir() / "ways.png").string(), ways) ||
+      fixture.writePng("sheen.png").empty())
+    GTEST_SKIP() << "no PNG encoder available";
+
+  const std::string path = fixture.write("mapped.gltf", gltfWithMaterials(
+                                                            R"([{
+    "name": "Velvet",
+    "extensions": {
+      "KHR_materials_sheen": {
+        "sheenColorFactor": [0.8, 0.4, 0], "sheenRoughnessFactor": 0.6,
+        "sheenColorTexture": {"index": 2}, "sheenRoughnessTexture": {"index": 2}
+      }
+    }
+  }, {
+    "name": "Both",
+    "pbrMetallicRoughness": {
+      "roughnessFactor": 0.9, "metallicFactor": 0.7,
+      "metallicRoughnessTexture": {"index": 0}
+    },
+    "occlusionTexture": {"index": 0},
+    "extensions": {
+      "KHR_materials_anisotropy": {
+        "anisotropyStrength": 0.8, "anisotropyRotation": 1.5707963,
+        "anisotropyTexture": {"index": 1}
+      }
+    }
+  }, {
+    "name": "Again",
+    "pbrMetallicRoughness": {
+      "roughnessFactor": 0.9, "metallicRoughnessTexture": {"index": 0}
+    },
+    "extensions": {
+      "KHR_materials_anisotropy": {
+        "anisotropyStrength": 0.8, "anisotropyTexture": {"index": 1}
+      }
+    }
+  }, {
+    "name": "Only its ways",
+    "pbrMetallicRoughness": {"roughnessFactor": 0.5},
+    "extensions": {
+      "KHR_materials_anisotropy": {
+        "anisotropyStrength": 1.0, "anisotropyTexture": {"index": 1}
+      }
+    }
+  }, {
+    "name": "Only its roughness",
+    "pbrMetallicRoughness": {
+      "metallicRoughnessTexture": {"index": 0}
+    },
+    "extensions": {"KHR_materials_anisotropy": {"anisotropyStrength": 0.5}}
+  }, {
+    "name": "Of nothing",
+    "pbrMetallicRoughness": {"roughnessFactor": 0.5},
+    "extensions": {
+      "KHR_materials_sheen": {
+        "sheenColorFactor": [1, 1, 1], "sheenColorTexture": {"index": 9}
+      },
+      "KHR_materials_anisotropy": {
+        "anisotropyStrength": 0.5, "anisotropyTexture": {"index": -3}
+      }
+    }
+  }])",
+                                                            R"(,
+  "samplers": [{"wrapS": 33071}],
+  "textures": [{"source": 0}, {"source": 1, "sampler": 0}, {"source": 2}],
+  "images": [{"uri": "rough.png"}, {"uri": "ways.png"}, {"uri": "sheen.png"}])"));
+
+  Ph3dDecodeResult result;
+  ASSERT_TRUE(decode(path, "gltf", result));
+  ASSERT_EQ(result.materials.size(), 6u);
+  const auto &velvet = result.materials[0];
+  EXPECT_EQ(velvet.fuzzColorMap, 2);
+  EXPECT_EQ(velvet.fuzzRoughnessMap, 2);
+  EXPECT_FLOAT_EQ(velvet.fuzzWeight, 0.8f);
+  EXPECT_FLOAT_EQ(velvet.fuzzRoughness, 0.6f);
+  EXPECT_EQ(velvet.specularRoughnessAnisotropyMap, -1);
+
+  // The squares of the roughnesses a material comes to at a pixel, along and
+  // across, by OpenPBR's rule.
+  const auto pixel = [&](int map, int x, int y) {
+    const Ph3dDecodeTexture &of = result.textures[map];
+    const uint8_t *at = of.data.data() + (y * of.width + x) * of.channels;
+    return PhColor(at[0] / 255.0f, at[1] / 255.0f, at[2] / 255.0f, 1.0f);
+  };
+  const auto expectAt = [&](const Ph3dDecodeMaterial &material, int x, int y,
+                            float roughness, float strength) {
+    SCOPED_TRACE(material.name + " at " + std::to_string(x) + ", " +
+                 std::to_string(y));
+    const float is = material.specularRoughness *
+                     pixel(material.metalnessRoughnessMap, x, y).g;
+    const float less =
+        1.0f - material.specularRoughnessAnisotropy *
+                   pixel(material.specularRoughnessAnisotropyMap, x, y).b;
+    const float along = is * is * std::sqrt(2.0f / (1.0f + less * less));
+    const float across = roughness * roughness;
+    EXPECT_NEAR(along, across + (1.0f - across) * strength * strength, 0.012f);
+    EXPECT_NEAR(along * less, across, 0.012f);
+  };
+
+  const auto &both = result.materials[1];
+  ASSERT_GE(both.metalnessRoughnessMap, 3);
+  ASSERT_GE(both.specularRoughnessAnisotropyMap, 3);
+  EXPECT_EQ(both.geometryOcclusionMap, 0);
+  EXPECT_FLOAT_EQ(both.baseMetalness, 0.7f);
+  EXPECT_NEAR(both.geometryTangentRotation, 90.0f, 1e-3f);
+  EXPECT_EQ(result.textures[both.metalnessRoughnessMap].wrapU,
+            PhTextureWrap::Repeat);
+  const Ph3dDecodeTexture &drawn =
+      result.textures[both.specularRoughnessAnisotropyMap];
+  EXPECT_EQ(drawn.wrapU, PhTextureWrap::ClampToEdge);
+  ASSERT_EQ(drawn.width, 4);
+  ASSERT_EQ(drawn.height, 4);
+  // Of one size: between the pixels of the smaller, over its edges as well.
+  const auto across = [&](int at, float one, float two) {
+    const float share[] = {0.75f, 0.75f, 0.25f, 0.25f};
+    return one * share[at] + two * (1.0f - share[at]);
+  };
+  for (int y = 0; y < 4; ++y)
+    for (int x = 0; x < 4; ++x) {
+      const float mixed =
+          across(y, across(x, 0.2f, 0.4f), across(x, 0.6f, 1.0f));
+      expectAt(both, x, y, 0.9f * mixed, 0.8f * (y * 4 + x) / 15.0f);
+      EXPECT_NEAR(pixel(both.metalnessRoughnessMap, x, y).b, 0.8f, 0.003f);
+      const PhColor way = pixel(both.specularRoughnessAnisotropyMap, x, y);
+      EXPECT_NEAR(way.r, 0.0f, 0.003f);
+      EXPECT_NEAR(way.g, 0.4f, 0.003f);
+    }
+  // Made once for all that are the same.
+  EXPECT_EQ(result.materials[2].metalnessRoughnessMap,
+            both.metalnessRoughnessMap);
+  EXPECT_EQ(result.materials[2].specularRoughnessAnisotropyMap,
+            both.specularRoughnessAnisotropyMap);
+
+  const auto &ways4 = result.materials[3];
+  ASSERT_GE(ways4.metalnessRoughnessMap, 3);
+  expectAt(ways4, 0, 0, 0.5f, 0.0f);
+  expectAt(ways4, 3, 3, 0.5f, 1.0f);
+  EXPECT_FLOAT_EQ(pixel(ways4.metalnessRoughnessMap, 1, 1).b, 1.0f);
+
+  const auto &uneven = result.materials[4];
+  ASSERT_GE(uneven.specularRoughnessAnisotropyMap, 3);
+  EXPECT_EQ(result.textures[uneven.metalnessRoughnessMap].width, 2);
+  for (int i = 0; i < 4; ++i) {
+    expectAt(uneven, i % 2, i / 2, roughnesses[i], 0.5f);
+    // To the right.
+    const PhColor way =
+        pixel(uneven.specularRoughnessAnisotropyMap, i % 2, i / 2);
+    EXPECT_NEAR(way.r, 1.0f, 0.003f);
+    EXPECT_NEAR(way.g, 0.5f, 0.003f);
+  }
+
+  // And the materials that are made of it have them.
+  PhSceneContainer3dResource model;
+  ASSERT_TRUE(model.loadSource(path));
+  const auto made = [&](int i) {
+    return std::dynamic_pointer_cast<PhPbrMaterial3dResource>(
+        model.findMaterial("materials/" + std::to_string(i)));
+  };
+  const auto textured = [&](int i) {
+    return model.findTexture("textures/" + std::to_string(i));
+  };
+  ASSERT_TRUE(made(0) && made(1));
+  ASSERT_TRUE(textured(2));
+  EXPECT_EQ(made(0)->fuzzColorMap().shared(), textured(2));
+  EXPECT_EQ(made(0)->fuzzRoughnessMap().shared(), textured(2));
+  EXPECT_EQ(made(0)->specularRoughnessAnisotropyMap().shared(), nullptr);
+  ASSERT_TRUE(textured(both.specularRoughnessAnisotropyMap));
+  EXPECT_EQ(made(1)->specularRoughnessAnisotropyMap().shared(),
+            textured(both.specularRoughnessAnisotropyMap));
+  EXPECT_EQ(made(1)->metalnessRoughnessMap().shared(),
+            textured(both.metalnessRoughnessMap));
+
+  // Names of textures that are not there are no textures.
+  const auto &nothing = result.materials[5];
+  EXPECT_EQ(nothing.fuzzColorMap, -1);
+  EXPECT_EQ(nothing.specularRoughnessAnisotropyMap, -1);
+  EXPECT_GT(nothing.specularRoughnessAnisotropy, 0.0f);
+}
+
 // A material that emits nothing must not be given a luminance. The strength
 // extension is a multiplier, so defaulting it to 1 for every material would
 // make the black emissive factor of an ordinary material meaningful.

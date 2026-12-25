@@ -767,6 +767,10 @@ bool PhSceneContainer3dResource::applyDecodeResult(Ph3dDecodeResult &&result) {
     material->setNormalMap(mapAt(src.normalMap));
     material->setGeometryOcclusionMap(mapAt(src.geometryOcclusionMap));
     material->setEmissionColorMap(mapAt(src.emissionColorMap));
+    material->setSpecularRoughnessAnisotropyMap(
+        mapAt(src.specularRoughnessAnisotropyMap));
+    material->setFuzzColorMap(mapAt(src.fuzzColorMap));
+    material->setFuzzRoughnessMap(mapAt(src.fuzzRoughnessMap));
     addMaterial(materialIds[i], name, material);
   }
 

@@ -10,13 +10,14 @@
 #include "resource/texture/PhTextureResource.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <numbers>
 
 // Fragment uniform block — must match surface.frag.hlsl MaterialBlock under
-// PH_SURFACE_PBR (std140, 192 bytes). Scene lighting is a separate per-frame
+// PH_SURFACE_PBR (std140, 208 bytes). Scene lighting is a separate per-frame
 // block at slot 1; this one is per-draw.
 struct PbrMaterialBlock {
   float baseColor[4];      // rgb=colour, a=opacity
@@ -35,9 +36,12 @@ struct PbrMaterialBlock {
   float fuzzColor[4];      // rgb=fuzz tint, a=fuzzWeight
   float detailParams[4];   // fuzzRoughness, specularRoughnessAnisotropy,
                            // cosine and sine of geometryTangentRotation
+  int32_t flags3[4];       // useSpecularRoughnessAnisotropy, useFuzzColor,
+                           // fuzz colour map holds linear light,
+                           // useFuzzRoughness
 };
-static_assert(sizeof(PbrMaterialBlock) == 192,
-              "PbrMaterialBlock must be 192 bytes");
+static_assert(sizeof(PbrMaterialBlock) == 208,
+              "PbrMaterialBlock must be 208 bytes");
 
 // What a draw reads, written by the setters on the engine's thread. ⚠️ A
 // setter that writes here calls publish(), or the change is never drawn.
@@ -74,6 +78,16 @@ struct PbrMaterialParams {
   PhRef<PhTextureResource> metalnessRoughnessMap;
   PhRef<PhTextureResource> geometryOcclusionMap;
   PhRef<PhTextureResource> emissionColorMap;
+  PhRef<PhTextureResource> specularRoughnessAnisotropyMap;
+  PhRef<PhTextureResource> fuzzColorMap;
+  PhRef<PhTextureResource> fuzzRoughnessMap;
+
+  std::array<const PhRef<PhTextureResource> *, 8> maps() const {
+    return {&baseColorMap,          &normalMap,
+            &metalnessRoughnessMap, &geometryOcclusionMap,
+            &emissionColorMap,      &specularRoughnessAnisotropyMap,
+            &fuzzColorMap,          &fuzzRoughnessMap};
+  }
 };
 
 struct PhPbrMaterial3dResource::Impl : PbrMaterialParams {
@@ -356,6 +370,28 @@ void PhPbrMaterial3dResource::setEmissionColorMap(PhRef<PhTextureResource> t) {
   _impl->publish();
   notifyPropertyChanged("emissionColorMap");
 }
+void PhPbrMaterial3dResource::setSpecularRoughnessAnisotropyMap(
+    PhRef<PhTextureResource> t) {
+  if (_impl->specularRoughnessAnisotropyMap.shared() == t.shared())
+    return;
+  _impl->specularRoughnessAnisotropyMap = t.shared();
+  _impl->publish();
+  notifyPropertyChanged("specularRoughnessAnisotropyMap");
+}
+void PhPbrMaterial3dResource::setFuzzColorMap(PhRef<PhTextureResource> t) {
+  if (_impl->fuzzColorMap.shared() == t.shared())
+    return;
+  _impl->fuzzColorMap = t.shared();
+  _impl->publish();
+  notifyPropertyChanged("fuzzColorMap");
+}
+void PhPbrMaterial3dResource::setFuzzRoughnessMap(PhRef<PhTextureResource> t) {
+  if (_impl->fuzzRoughnessMap.shared() == t.shared())
+    return;
+  _impl->fuzzRoughnessMap = t.shared();
+  _impl->publish();
+  notifyPropertyChanged("fuzzRoughnessMap");
+}
 
 PhRef<PhTextureResource> PhPbrMaterial3dResource::baseColorMap() const {
   return _impl->baseColorMap.shared();
@@ -373,6 +409,16 @@ PhRef<PhTextureResource> PhPbrMaterial3dResource::geometryOcclusionMap() const {
 PhRef<PhTextureResource> PhPbrMaterial3dResource::emissionColorMap() const {
   return _impl->emissionColorMap.shared();
 }
+PhRef<PhTextureResource>
+PhPbrMaterial3dResource::specularRoughnessAnisotropyMap() const {
+  return _impl->specularRoughnessAnisotropyMap.shared();
+}
+PhRef<PhTextureResource> PhPbrMaterial3dResource::fuzzColorMap() const {
+  return _impl->fuzzColorMap.shared();
+}
+PhRef<PhTextureResource> PhPbrMaterial3dResource::fuzzRoughnessMap() const {
+  return _impl->fuzzRoughnessMap.shared();
+}
 
 // ── Binding ──────────────────────────────────────────────────────────────────
 
@@ -384,6 +430,9 @@ void PhPbrMaterial3dResource::bindParameters(
   bindTexture(cb, 2, p->emissionColorMap.shared());
   bindTexture(cb, 3, p->metalnessRoughnessMap.shared());
   bindTexture(cb, 4, p->geometryOcclusionMap.shared());
+  bindTexture(cb, 5, p->specularRoughnessAnisotropyMap.shared());
+  bindTexture(cb, 6, p->fuzzColorMap.shared());
+  bindTexture(cb, 7, p->fuzzRoughnessMap.shared());
 
   PbrMaterialBlock mb{};
   mb.baseColor[0] = p->baseColor.r;
@@ -444,6 +493,11 @@ void PhPbrMaterial3dResource::bindParameters(
   mb.detailParams[1] = p->specularRoughnessAnisotropy;
   mb.detailParams[2] = std::cos(turn);
   mb.detailParams[3] = std::sin(turn);
+
+  mb.flags3[0] = p->specularRoughnessAnisotropyMap ? 1 : 0;
+  mb.flags3[1] = p->fuzzColorMap ? 1 : 0;
+  mb.flags3[2] = bindsLinearLight(p->fuzzColorMap.shared()) ? 1 : 0;
+  mb.flags3[3] = p->fuzzRoughnessMap ? 1 : 0;
 
   PhByteArray mbData(reinterpret_cast<const uint8_t *>(&mb), sizeof(mb));
   cb.pushFragmentUniformData(0, mbData);
@@ -515,9 +569,7 @@ void PhPbrMaterial3dResource::bindSubmesh(PhGpuCommandBuffer &cb) {
 
 bool PhPbrMaterial3dResource::hasLiveTexture() const {
   const auto p = _impl->drawn.get();
-  for (const auto *map :
-       {&p->baseColorMap, &p->normalMap, &p->metalnessRoughnessMap,
-        &p->geometryOcclusionMap, &p->emissionColorMap})
+  for (const auto *map : p->maps())
     if (*map && (*map)->isLive())
       return true;
   return false;
@@ -525,8 +577,7 @@ bool PhPbrMaterial3dResource::hasLiveTexture() const {
 
 void PhPbrMaterial3dResource::updateTextures() {
   const auto p = _impl->drawn.get();
-  for (auto *map : {&p->baseColorMap, &p->normalMap, &p->metalnessRoughnessMap,
-                    &p->geometryOcclusionMap, &p->emissionColorMap})
+  for (const auto *map : p->maps())
     if (*map)
       (*map)->update();
 }
@@ -627,5 +678,25 @@ PH_REGISTRATION {
       .meta(PhMeta::PictureUse, "Data")
       .property("emissionColorMap", &PhPbrMaterial3dResource::emissionColorMap,
                 &PhPbrMaterial3dResource::setEmissionColorMap)
-      .meta(PhMeta::PictureUse, "Color");
+      .meta(PhMeta::PictureUse, "Color")
+      .property("specularRoughnessAnisotropyMap",
+                &PhPbrMaterial3dResource::specularRoughnessAnisotropyMap,
+                &PhPbrMaterial3dResource::setSpecularRoughnessAnisotropyMap)
+      .meta(PhMeta::PictureUse, "Data")
+      .meta(PhMeta::Description,
+            "Red and green are which way highlights are drawn out, to the "
+            "right and up, with none at half; the rotation turns that. Blue "
+            "multiplies the anisotropy.")
+      .property("fuzzColorMap", &PhPbrMaterial3dResource::fuzzColorMap,
+                &PhPbrMaterial3dResource::setFuzzColorMap)
+      .meta(PhMeta::PictureUse, "Color")
+      .meta(PhMeta::Description,
+            "Multiplies the fuzz's colour. Where it is dark there are fewer "
+            "fibres, and where it is black there are none.")
+      .property("fuzzRoughnessMap", &PhPbrMaterial3dResource::fuzzRoughnessMap,
+                &PhPbrMaterial3dResource::setFuzzRoughnessMap)
+      .meta(PhMeta::PictureUse, "Data")
+      .meta(PhMeta::Description,
+            "Its opacity multiplies the fuzz's roughness; the picture of the "
+            "fuzz's colour may have it.");
 }

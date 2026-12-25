@@ -4432,7 +4432,9 @@ type Resource.PbrMaterial3dResource : SurfaceMaterial3dResource
   property emissionColorMap: Ref<TextureResource>
   property emissionLuminance: float
   property fuzzColor: Color
+  property fuzzColorMap: Ref<TextureResource>
   property fuzzRoughness: float
+  property fuzzRoughnessMap: Ref<TextureResource>
   property fuzzWeight: float
   property geometryOcclusion: float
   property geometryOcclusionMap: Ref<TextureResource>
@@ -4443,6 +4445,7 @@ type Resource.PbrMaterial3dResource : SurfaceMaterial3dResource
   property specularIor: float
   property specularRoughness: float
   property specularRoughnessAnisotropy: float
+  property specularRoughnessAnisotropyMap: Ref<TextureResource>
   property specularWeight: float
   property uvScale: Vector2f
 type Resource.PhotoReconstructionResource : ProcedureResource

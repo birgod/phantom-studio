@@ -134,7 +134,10 @@ Ph3dDecodeResult model() {
 } // namespace
 
 TEST(PhCookedModel, ComesBackWhole) {
-  const Ph3dDecodeResult was = model();
+  Ph3dDecodeResult was = model();
+  was.materials[1].specularRoughnessAnisotropyMap = 2;
+  was.materials[1].fuzzColorMap = 0;
+  was.materials[1].fuzzRoughnessMap = 1;
   const auto bytes = phWriteCookedModel(was);
   ASSERT_TRUE(phIsCookedModel(bytes.data(), bytes.size()));
   Ph3dDecodeResult is;
@@ -156,6 +159,9 @@ TEST(PhCookedModel, ComesBackWhole) {
   EXPECT_FLOAT_EQ(is.materials[1].fuzzWeight, 0.6f);
   EXPECT_FLOAT_EQ(is.materials[1].fuzzColor.g, 0.8f);
   EXPECT_FLOAT_EQ(is.materials[1].fuzzRoughness, 0.2f);
+  EXPECT_EQ(is.materials[1].specularRoughnessAnisotropyMap, 2);
+  EXPECT_EQ(is.materials[1].fuzzColorMap, 0);
+  EXPECT_EQ(is.materials[1].fuzzRoughnessMap, 1);
   ASSERT_EQ(is.primitives.size(), 1u);
   const Ph3dDecodeMesh &mesh = is.primitives[0].mesh;
   EXPECT_EQ(mesh.indices, (std::vector<uint32_t>{0, 1, 2}));
@@ -240,6 +246,26 @@ TEST(PhCookedModel, HasItsPicturesAsItsMaterialsTakeThem) {
   EXPECT_EQ(is.textures[1].picture->format(), PhPixelFormat::BC5_RG);
   EXPECT_EQ(is.textures[2].picture, nullptr);
   EXPECT_EQ(is.textures[2].data.size(), 8u * 8 * 3);
+}
+
+// The colour of a cloth's fibres and their roughness are often one picture,
+// whose colours are not to be mixed by its alpha then.
+TEST(PhCookedModel, HasThePicturesOfClothAndBrushedMetal) {
+  Ph3dDecodeResult made = model();
+  made.materials.resize(1);
+  made.materials[0] = {};
+  made.materials[0].fuzzColorMap = 0;
+  made.materials[0].fuzzRoughnessMap = 1;
+  made.materials[0].specularRoughnessAnisotropyMap = 2;
+  auto uses = phModelPictureUses(made);
+  ASSERT_EQ(uses.size(), 3u);
+  EXPECT_EQ(uses[0], PhPictureUse::Color);
+  EXPECT_EQ(uses[1], PhPictureUse::Data);
+  EXPECT_EQ(uses[2], PhPictureUse::Data);
+  made.materials[0].fuzzColorMap = 1;
+  uses = phModelPictureUses(made);
+  EXPECT_FALSE(uses[0].has_value());
+  EXPECT_EQ(uses[1], PhPictureUse::Data);
 }
 
 TEST(PhCookedModel, IsLoadedUnderTheNameOfItsFile) {

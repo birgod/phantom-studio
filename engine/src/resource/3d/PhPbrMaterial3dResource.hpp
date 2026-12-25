@@ -119,12 +119,25 @@ public:
   void setMetalnessRoughnessMap(PhRef<PhTextureResource> tex);
   void setGeometryOcclusionMap(PhRef<PhTextureResource> tex);
   void setEmissionColorMap(PhRef<PhTextureResource> tex);
+  // Which way the tangent goes in red and green, from -1 to 1 along the
+  // texture's right and up, before the rotation; blue multiplies the
+  // anisotropy. glTF's packing.
+  void setSpecularRoughnessAnisotropyMap(PhRef<PhTextureResource> tex);
+  // Multiplies the fuzz: its brightest channel how much of it there is, the
+  // others by that its colour.
+  void setFuzzColorMap(PhRef<PhTextureResource> tex);
+  // Its alpha multiplies the roughness, as glTF has it: one picture is often
+  // both.
+  void setFuzzRoughnessMap(PhRef<PhTextureResource> tex);
 
   PhRef<PhTextureResource> baseColorMap() const;
   PhRef<PhTextureResource> normalMap() const;
   PhRef<PhTextureResource> metalnessRoughnessMap() const;
   PhRef<PhTextureResource> geometryOcclusionMap() const;
   PhRef<PhTextureResource> emissionColorMap() const;
+  PhRef<PhTextureResource> specularRoughnessAnisotropyMap() const;
+  PhRef<PhTextureResource> fuzzColorMap() const;
+  PhRef<PhTextureResource> fuzzRoughnessMap() const;
 
   void bindSubmesh(PhGpuCommandBuffer &cb) override;
   bool hasLiveTexture() const override;
@@ -133,12 +146,12 @@ public:
 protected:
   std::optional<ShadowCutout> alphaSource() const override;
   const char *fragmentShaderName() const override { return "surface_pbr"; }
-  // 5 material maps, the environment's 2, the two atlases and the view's
+  // 8 material maps, the environment's 2, the two atlases and the view's
   // occlusion.
-  uint32_t fragmentSamplerCount() const override { return 10; }
+  uint32_t fragmentSamplerCount() const override { return 13; }
   bool usesLighting() const override { return true; }
   bool usesEnvironment() const override { return true; }
-  uint32_t environmentSamplerSlot() const override { return 5; }
+  uint32_t environmentSamplerSlot() const override { return 8; }
   // The simple view drops the microfacet model and the environment; what
   // survives is the base colour, the maps that describe it, and the lights.
   const char *simpleFragmentShaderName() const override {

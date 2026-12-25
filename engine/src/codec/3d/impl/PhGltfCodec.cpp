@@ -16,10 +16,12 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <map>
 #include <numbers>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -364,6 +366,9 @@ struct Decoding {
   Ph3dDecodeResult &out;
   std::unordered_map<int, int> textures;
   std::unordered_map<int, std::optional<PhImageDecodeResult>> images;
+  // The first of the two textures stretch() makes of an anisotropy's, a
+  // roughness's and the numbers with them.
+  std::map<std::tuple<int, int, float, float>, int> stretched;
 
   const PhImageDecodeResult *image(int index) {
     auto [it, inserted] = images.try_emplace(index);
@@ -464,6 +469,157 @@ PhColor extensionColor(const tg3_material &material, std::string_view extension,
   return PhColor(at(0), at(1), at(2), 1.0f);
 }
 
+// The texture an extension names, as Decoding::texture has it; -1 for none.
+int extensionTexture(const tg3_material &material, std::string_view extension,
+                     std::string_view field, Decoding &decoding) {
+  const tg3_value *value = extensionValue(material, extension, field);
+  if (!value || value->type != TG3_VALUE_OBJECT)
+    return -1;
+  for (uint32_t i = 0; i < value->object_count; ++i) {
+    const tg3_kv_pair &pair = value->object_data[i];
+    // Not checked by tinygltf, which does not know the extension.
+    if (view(pair.key) == "index" && pair.value.type == TG3_VALUE_INT &&
+        pair.value.int_val >= 0 &&
+        pair.value.int_val <
+            static_cast<int64_t>(decoding.model.textures_count))
+      return decoding.texture(static_cast<int>(pair.value.int_val));
+  }
+  return -1;
+}
+
+// Reads a decoded texture as the GPU would, between its pixels.
+class Pixels {
+public:
+  explicit Pixels(const Ph3dDecodeTexture &texture) : _of(texture) {}
+  // Red, green and blue at the middle of a pixel of a picture so large.
+  std::array<float, 3> at(int x, int y, int width, int height) const {
+    if (width == _of.width && height == _of.height)
+      return pixel(x, y);
+    const float u = (x + 0.5f) * _of.width / width - 0.5f;
+    const float v = (y + 0.5f) * _of.height / height - 0.5f;
+    const int left = static_cast<int>(std::floor(u));
+    const int top = static_cast<int>(std::floor(v));
+    std::array<float, 3> sum{};
+    for (const int down : {0, 1})
+      for (const int right : {0, 1}) {
+        const float share = (right ? u - left : 1.0f - (u - left)) *
+                            (down ? v - top : 1.0f - (v - top));
+        const auto one = pixel(wrapped(left + right, _of.width, _of.wrapU),
+                               wrapped(top + down, _of.height, _of.wrapV));
+        for (size_t i = 0; i < sum.size(); ++i)
+          sum[i] += one[i] * share;
+      }
+    return sum;
+  }
+
+private:
+  // At most one beyond the edge.
+  static int wrapped(int at, int size, PhTextureWrap wrap) {
+    return wrap == PhTextureWrap::Repeat ? (at + size) % size
+                                         : std::clamp(at, 0, size - 1);
+  }
+  std::array<float, 3> pixel(int x, int y) const {
+    const uint8_t *from =
+        _of.data.data() +
+        (static_cast<size_t>(y) * _of.width + static_cast<size_t>(x)) *
+            _of.channels;
+    const bool gray = _of.channels < 3;
+    return {from[0] / 255.0f, from[gray ? 0 : 1] / 255.0f,
+            from[gray ? 0 : 2] / 255.0f};
+  }
+  const Ph3dDecodeTexture &_of;
+};
+
+// glTF's anisotropy, whose strength takes the roughness one way towards 1 and
+// leaves it the other. How far apart the two are then goes by the roughness, so
+// where a texture has either for each pixel, both are worked out for each:
+// textures of what OpenPBR has for them take the place of the file's.
+// `map` is the file's of the anisotropy, or -1.
+void stretch(Ph3dDecodeMaterial &material, float strength, int map,
+             Decoding &decoding) {
+  const auto eachWay = [](float roughness, float much, Ph3dDecodeMaterial &to) {
+    // As smooth as pbr_surface.hlsli lets any be.
+    const float across = std::max(roughness * roughness, 0.0009f);
+    to.setRoughnessEachWay(std::lerp(across, 1.0f, much * much), across);
+  };
+  const auto pixelsOf = [&](int index) -> std::optional<Pixels> {
+    if (index < 0)
+      return std::nullopt;
+    const Ph3dDecodeTexture &texture = decoding.out.textures[index];
+    const size_t size =
+        static_cast<size_t>(texture.width) * texture.height * texture.channels;
+    return size > 0 && texture.data.size() >= size
+               ? std::optional<Pixels>(texture)
+               : std::nullopt;
+  };
+  const int rough = material.metalnessRoughnessMap;
+  const auto roughness = pixelsOf(rough);
+  const auto ways = pixelsOf(map);
+  if (!roughness && !ways) {
+    eachWay(material.specularRoughness, strength, material);
+    return;
+  }
+
+  const std::tuple key{ways ? map : -1, roughness ? rough : -1, strength,
+                       material.specularRoughness};
+  auto made = decoding.stretched.find(key);
+  if (made == decoding.stretched.end()) {
+    const auto start = [&](const Ph3dDecodeTexture &like, const char *what) {
+      Ph3dDecodeTexture texture;
+      texture.name = like.name.empty() ? what : like.name + " " + what;
+      texture.width = like.width;
+      texture.height = like.height;
+      texture.channels = 3;
+      texture.wrapU = like.wrapU;
+      texture.wrapV = like.wrapV;
+      texture.minFilter = like.minFilter;
+      texture.magFilter = like.magFilter;
+      return texture;
+    };
+    const auto &all = decoding.out.textures;
+    Ph3dDecodeTexture each[] = {
+        start(all[roughness ? rough : map], "Roughness"),
+        start(all[ways ? map : rough], "Anisotropy")};
+    const int width = std::max(each[0].width, each[1].width);
+    const int height = std::max(each[0].height, each[1].height);
+    for (Ph3dDecodeTexture &texture : each) {
+      texture.width = width;
+      texture.height = height;
+      texture.data.resize(static_cast<size_t>(width) * height * 3);
+    }
+    const auto byte = [](float value) {
+      return static_cast<uint8_t>(
+          std::lround(std::clamp(value, 0.0f, 1.0f) * 255.0f));
+    };
+    uint8_t *surface = each[0].data.data();
+    uint8_t *way = each[1].data.data();
+    Ph3dDecodeMaterial here;
+    for (int y = 0; y < height; ++y)
+      for (int x = 0; x < width; ++x, surface += 3, way += 3) {
+        // Without one: as rough as it is, and to the right.
+        const auto r = roughness ? roughness->at(x, y, width, height)
+                                 : std::array{1.0f, 1.0f, 1.0f};
+        const auto w =
+            ways ? ways->at(x, y, width, height) : std::array{1.0f, 0.5f, 1.0f};
+        eachWay(material.specularRoughness * r[1], strength * w[2], here);
+        surface[0] = byte(r[0]);
+        surface[1] = byte(here.specularRoughness);
+        surface[2] = byte(r[2]);
+        way[0] = byte(w[0]);
+        way[1] = byte(w[1]);
+        way[2] = byte(here.specularRoughnessAnisotropy);
+      }
+    const int first = static_cast<int>(decoding.out.textures.size());
+    for (Ph3dDecodeTexture &texture : each)
+      decoding.out.textures.push_back(std::move(texture));
+    made = decoding.stretched.emplace(key, first).first;
+  }
+  material.metalnessRoughnessMap = made->second;
+  material.specularRoughnessAnisotropyMap = made->second + 1;
+  material.specularRoughness = 1.0f;
+  material.specularRoughnessAnisotropy = 1.0f;
+}
+
 Ph3dDecodeMaterial translateMaterial(const tg3_material &material,
                                      Decoding &decoding) {
   Ph3dDecodeMaterial result;
@@ -518,35 +674,29 @@ Ph3dDecodeMaterial translateMaterial(const tg3_material &material,
         material, "KHR_materials_sheen", "sheenRoughnessFactor", 0.0));
   }
 
+  result.metalnessRoughnessMap =
+      decoding.texture(pbr.metallic_roughness_texture.index);
+  if (result.fuzzWeight > 0.0f) {
+    result.fuzzColorMap = extensionTexture(material, "KHR_materials_sheen",
+                                           "sheenColorTexture", decoding);
+    result.fuzzRoughnessMap = extensionTexture(
+        material, "KHR_materials_sheen", "sheenRoughnessTexture", decoding);
+  }
+
   const float strength = std::clamp(
       static_cast<float>(extensionNumber(material, "KHR_materials_anisotropy",
                                          "anisotropyStrength", 0.0)),
       0.0f, 1.0f);
   if (strength > 0.0f) {
-    const bool mapped = pbr.metallic_roughness_texture.index >= 0;
-    // It goes by the roughness, of which a texture has one for every pixel: the
-    // middle of what that can be stands for them.
-    const float factor = result.specularRoughness;
-    const float roughness = mapped ? factor * 0.5f : factor;
-    const float across = std::max(roughness * roughness, 0.0009f);
-    result.setRoughnessEachWay(std::lerp(across, 1.0f, strength * strength),
-                               across);
-    if (mapped)
-      result.specularRoughness = factor;
+    stretch(result, strength,
+            extensionTexture(material, "KHR_materials_anisotropy",
+                             "anisotropyTexture", decoding),
+            decoding);
     result.geometryTangentRotation =
         static_cast<float>(extensionNumber(material, "KHR_materials_anisotropy",
                                            "anisotropyRotation", 0.0) *
                            180.0 / std::numbers::pi);
   }
-
-  for (const auto &[extension, field] :
-       {std::pair{"KHR_materials_sheen", "sheenColorTexture"},
-        std::pair{"KHR_materials_sheen", "sheenRoughnessTexture"},
-        std::pair{"KHR_materials_anisotropy", "anisotropyTexture"}})
-    if (extensionValue(material, extension, field))
-      PH_LOG_WARN("glTF material '{}': its {} is not read, the numbers with it "
-                  "are",
-                  result.name, field);
 
   result.doubleSided = material.double_sided != 0;
   // MASK is a cutout, drawn opaque: blended, a cutout's layers (hair over a
@@ -557,8 +707,6 @@ Ph3dDecodeMaterial translateMaterial(const tg3_material &material,
     result.alphaCutoff = static_cast<float>(material.alpha_cutoff);
 
   result.baseColorMap = decoding.texture(pbr.base_color_texture.index);
-  result.metalnessRoughnessMap =
-      decoding.texture(pbr.metallic_roughness_texture.index);
   result.normalMap = decoding.texture(material.normal_texture.index);
   result.geometryOcclusionMap =
       decoding.texture(material.occlusion_texture.index);
@@ -916,7 +1064,7 @@ bool PhGltfCodec::decode(const std::string &filepath, Ph3dDecodeResult &out,
   // The file's materials, translated once. glTF already shares them by index,
   // so following that keeps one material one asset however many primitives
   // point at it.
-  Decoding decoding{model, dir, out, {}, {}};
+  Decoding decoding{model, dir, out, {}, {}, {}};
   // Every texture first, in the file's order, so one an extension names (a
   // VRM's shade map) is there too, found by the file's index.
   for (uint32_t i = 0; i < model.textures_count; ++i)

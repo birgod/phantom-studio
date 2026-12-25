@@ -181,6 +181,35 @@ std::shared_ptr<PhPbrMaterial3dResource> cloth(float roughness) {
   return material;
 }
 
+// Two colours, the left half's and the right half's; the camera, whose top is
+// towards +Z, sees the sheet's the other way round.
+PhRef<PhTextureResource> picture(const PhColor &left, const PhColor &right) {
+  auto image = std::make_shared<PhImage>(256, 4, PhPixelFormat::RGBA8);
+  for (int y = 0; y < 4; ++y)
+    for (int x = 0; x < 256; ++x)
+      image->setPixel(x, y, x < 128 ? left : right);
+  auto texture = std::make_shared<PhImageTextureResource>();
+  texture->setImage(image);
+  texture->prepareGpuResources();
+  return PhRef<PhTextureResource>(texture);
+}
+
+// Off the seam between the halves, and off the edges the picture is repeated
+// at.
+void expectSame(const Seen &is, const Seen &as, int from, int to) {
+  float most = 0.0f;
+  for (int y = 4; y < kSize; y += 8)
+    for (int x = from + 4; x < to; x += 8) {
+      const PhColor a = is(x, y);
+      const PhColor b = as(x, y);
+      EXPECT_NEAR(a.r, b.r, 0.01f) << "at " << x << ", " << y;
+      EXPECT_NEAR(a.g, b.g, 0.01f) << "at " << x << ", " << y;
+      EXPECT_NEAR(a.b, b.b, 0.01f) << "at " << x << ", " << y;
+      most = std::max({most, b.r, b.g, b.b});
+    }
+  EXPECT_GT(most, 0.05f);
+}
+
 } // namespace
 
 // The plane's picture goes to the right along x, which is to the side here.
@@ -325,4 +354,67 @@ TEST_F(PhPbrLobesRender, FibresShowAtTheEdges) {
   EXPECT_GT(edge.r - before.r, 1.5f * (edge.g - before.g));
   // Felt has them further in.
   EXPECT_GT(look(1.0f, 1.0f)(kMiddle, kMiddle).r, middle.r + 0.05f);
+}
+
+// A map says for each place what the numbers say for all of it.
+TEST_F(PhPbrLobesRender, AMapOfTheAnisotropyIsAsItsNumbers) {
+  const auto look = [](std::shared_ptr<PhPbrMaterial3dResource> material) {
+    Stage stage(sheet(), std::move(material));
+    stage.lamp(Type::Directional, {0.0f, 10.0f, 0.0f})->setIntensity(0.3f);
+    return stage.render();
+  };
+  const Seen round = look(metal(0.4f, 0.0f));
+  if (!round)
+    GTEST_SKIP() << "offscreen render unavailable";
+  // Upwards and half as much on the left, none on the right.
+  const float half = 128.0f / 255.0f;
+  const auto mapped = metal(0.4f, 0.9f, 30.0f);
+  mapped->setSpecularRoughnessAnisotropyMap(picture(
+      PhColor(half, 1.0f, half, 1.0f), PhColor(half, half, 0.0f, 1.0f)));
+  const Seen seen = look(mapped);
+  const Seen turned = look(metal(0.4f, 0.9f * half, 120.0f));
+  expectSame(seen, turned, kMiddle + 8, kSize);
+  expectSame(seen, round, 0, kMiddle - 8);
+  // Which are not the same thing.
+  EXPECT_GT(std::abs(turned.above(24) - round.above(24)), 0.02f);
+}
+
+TEST_F(PhPbrLobesRender, MapsOfTheFibresAreAsTheirNumbers) {
+  const auto look = [](std::shared_ptr<PhPbrMaterial3dResource> material) {
+    material->setBaseColor(PhColor(0.02f, 0.04f, 0.08f, 1.0f));
+    Stage stage(sheet(), std::move(material));
+    stage.lamp(Type::Directional, {10.0f, 4.0f, 0.0f})->setIntensity(12.0f);
+    return stage.render();
+  };
+  auto bare = cloth(0.8f);
+  bare->setFuzzWeight(0.0f);
+  const Seen without = look(bare);
+  if (!without)
+    GTEST_SKIP() << "offscreen render unavailable";
+  const float half = 128.0f / 255.0f;
+  const float seventh = 179.0f / 255.0f;
+  auto mapped = cloth(0.9f);
+  mapped->setFuzzWeight(0.9f);
+  mapped->setFuzzColor(PhColor(1.0f, 0.5f, 1.0f, 1.0f));
+  const auto both = picture(PhColor(seventh, 1.0f, half, seventh),
+                            PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+  mapped->setFuzzColorMap(both);
+  mapped->setFuzzRoughnessMap(both);
+  const Seen seen = look(mapped);
+
+  // Its colours are as seen on a screen, its alpha a number.
+  const auto light = [](float shown) { return std::pow(shown, 2.2f); };
+  const float brightest = std::max(light(seventh), 0.5f);
+  auto told = cloth(0.9f * seventh);
+  told->setFuzzWeight(0.9f * brightest);
+  told->setFuzzColor(PhColor(light(seventh) / brightest, 0.5f / brightest,
+                             light(half) / brightest, 1.0f));
+  const Seen numbers = look(told);
+  expectSame(seen, numbers, kMiddle + 8, kSize);
+  expectSame(seen, without, 0, kMiddle - 8);
+  // Each of the two is seen in it.
+  const auto at = [](const Seen &of) { return of(kSize - 20, kMiddle).r; };
+  EXPECT_GT(std::abs(at(numbers) - at(without)), 0.05f);
+  told->setFuzzRoughness(0.9f);
+  EXPECT_GT(std::abs(at(numbers) - at(look(told))), 0.02f);
 }
