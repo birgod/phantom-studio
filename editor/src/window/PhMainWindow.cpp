@@ -2494,6 +2494,16 @@ void showExportReport(QWidget *parent, const PhExportReport &report) {
   }
   for (const auto &file : report.copied)
     details << QObject::tr("Copies in %1").arg(QString::fromStdString(file));
+  // What anybody can still open is worth knowing to who had it encrypted.
+  const bool isEncrypted = report.encryption != PhExportEncryption::None;
+  if (isEncrypted)
+    for (const auto &file : report.loose)
+      details
+          << QObject::tr("Not encrypted: %1").arg(QString::fromStdString(file));
+  if (!report.keyFile.empty())
+    details << QObject::tr("Its key: %1")
+                   .arg(QDir::toNativeSeparators(
+                       QString::fromStdString(report.keyFile)));
   for (const auto &warning : report.warnings)
     details << QObject::tr("Warning: %1").arg(QString::fromStdString(warning));
   for (const auto &error : report.errors)
@@ -2507,12 +2517,23 @@ void showExportReport(QWidget *parent, const PhExportReport &report) {
     box.setText(QObject::tr("Exported with %n plugin(s), %1 MB.", nullptr,
                             static_cast<int>(report.plugins.size()))
                     .arg(report.bytes >> 20));
-    box.setInformativeText(
-        report.warnings.empty()
-            ? QObject::tr("Start %1 in the folder to run it.")
-                  .arg(QString::fromStdString(report.program))
-            : QObject::tr("%n warning(s): see the details.", nullptr,
-                          static_cast<int>(report.warnings.size())));
+    QStringList told;
+    told << (report.warnings.empty()
+                 ? QObject::tr("Start %1 in the folder to run it.")
+                       .arg(QString::fromStdString(report.program))
+                 : QObject::tr("%n warning(s): see the details.", nullptr,
+                               static_cast<int>(report.warnings.size())));
+    if (!report.keyFile.empty())
+      told << QObject::tr("It runs only with its key, %1, which is beside the "
+                          "folder: give that to the machines it is for, and "
+                          "keep it.")
+                  .arg(QFileInfo(QString::fromStdString(report.keyFile))
+                           .fileName());
+    if (isEncrypted && !report.loose.empty())
+      told << QObject::tr("%n file(s) are beside the pack and not encrypted: "
+                          "see the details.",
+                          nullptr, static_cast<int>(report.loose.size()));
+    box.setInformativeText(told.join(QStringLiteral("\n\n")));
   } else {
     box.setIcon(QMessageBox::Critical);
     box.setText(QObject::tr("The project was not exported."));

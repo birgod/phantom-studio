@@ -111,6 +111,9 @@ TEST_F(PhExportModelTest, IsKeptWithTheProject) {
   model.setIcon(path("project/assets/icon.png"));
   EXPECT_EQ(model.icon(), "assets://icon.png");
   model.setCarriesOutputs(false);
+  // Encrypted from the start, with nothing to hand on beside it.
+  EXPECT_EQ(model.encryption(), 1);
+  model.setEncryption(2);
   model.keep();
   auto &server = PhEngine::instance().getSubsystem<PhSettingsServer>();
   *PhSettingsServer::section<PhExportSettings>() = {};
@@ -118,6 +121,7 @@ TEST_F(PhExportModelTest, IsKeptWithTheProject) {
   EXPECT_EQ(model.name(), "Festival");
   EXPECT_EQ(model.icon(), "assets://icon.png");
   EXPECT_FALSE(model.carriesOutputs());
+  EXPECT_EQ(model.encryption(), 2);
 }
 
 TEST_F(PhExportModelTest, TheDialogStartsWhatWasChosen) {

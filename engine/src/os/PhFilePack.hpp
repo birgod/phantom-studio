@@ -10,6 +10,8 @@
 #include <string_view>
 #include <vector>
 
+struct PhPackKey;
+
 // Many files in one, each read as if it were there by itself: what an exported
 // project is shipped as (PhFileMounts puts it where the project was). Names
 // are relative, with '/', in UTF-8.
@@ -17,11 +19,18 @@
 // A file is stored in chunks that are compressed each on its own, where that
 // makes them smaller, so that a part of a long one can be had without the
 // rest. Read from any thread.
+//
+// One made with a key is encrypted, the names in it too, and opens only with
+// that key.
 class PH_API PhFilePack {
 public:
-  // Null, and why in `error`, when it is not there, none, or damaged.
+  // Null, and why in `error`, when it is not there, none, or damaged, or when
+  // `key` is not the one it needs. One that needs none opens with any.
   static std::shared_ptr<const PhFilePack>
-  open(const std::filesystem::path &file, std::string *error = nullptr);
+  open(const std::filesystem::path &file, std::string *error = nullptr,
+       const PhPackKey *key = nullptr);
+  // Whether it is one that needs a key.
+  static bool isEncrypted(const std::filesystem::path &file);
 
   ~PhFilePack();
   PhFilePack(const PhFilePack &) = delete;
@@ -48,7 +57,8 @@ private:
 // anything failed before.
 class PH_API PhFilePackWriter {
 public:
-  explicit PhFilePackWriter(std::filesystem::path file);
+  explicit PhFilePackWriter(std::filesystem::path file,
+                            const PhPackKey *key = nullptr);
   ~PhFilePackWriter();
   PhFilePackWriter(const PhFilePackWriter &) = delete;
   PhFilePackWriter &operator=(const PhFilePackWriter &) = delete;

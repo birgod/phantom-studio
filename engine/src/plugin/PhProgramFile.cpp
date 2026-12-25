@@ -5,13 +5,16 @@
 #include "core/PhImageOps.hpp"
 #include "os/PhFile.hpp"
 #include "os/PhFilePath.hpp"
+#include "os/PhProcess.hpp"
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <format>
 #include <functional>
+#include <thread>
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -98,6 +101,31 @@ PhImage squareOf(const PhImage &source, int size) {
           std::clamp(std::lround(alpha / (step * step)), 0L, 255L));
     }
   return icon;
+}
+
+// Changes the bytes of a program, all of them read at once. `change` says why
+// it cannot. A virus scanner may have a new program open for a moment.
+std::string
+rewrite(const std::string &path,
+        const std::function<std::string(std::vector<uint8_t> &)> &change) {
+  constexpr int kAttempts = 10;
+  constexpr auto kPause = std::chrono::milliseconds(200);
+  PhFile file(path);
+  if (!file.open(PhFile::ReadOnly))
+    return file.errorString();
+  std::vector<uint8_t> bytes = file.readAllBytes();
+  file.close();
+  if (std::string reason = change(bytes); !reason.empty())
+    return reason;
+  for (int attempt = 0; !file.open(path, PhFile::WriteOnly | PhFile::Truncate);
+       ++attempt) {
+    if (attempt == kAttempts)
+      return file.errorString();
+    std::this_thread::sleep_for(kPause);
+  }
+  if (!file.write(bytes.data(), bytes.size()))
+    return file.errorString();
+  return {};
 }
 
 #ifdef _WIN32
@@ -248,23 +276,17 @@ std::string writeResources(const std::wstring &file, const PhProgramLook &look,
 // In the header of a program is whether Windows opens a console for it.
 std::string withoutConsole(const std::string &path) {
   constexpr size_t kPeOffset = 0x3C, kSubsystem = 24 + 68;
-  PhFile file(path);
-  if (!file.open(PhFile::ReadOnly))
-    return file.errorString();
-  std::vector<uint8_t> bytes = file.readAllBytes();
-  file.close();
-  if (bytes.size() < kPeOffset + 4)
-    return "it is not a program";
-  const size_t header = little(bytes, kPeOffset, 4);
-  if (header + kSubsystem + 2 > bytes.size() ||
-      std::memcmp(bytes.data() + header, "PE\0\0", 4) != 0)
-    return "it is not a program";
-  bytes[header + kSubsystem] = IMAGE_SUBSYSTEM_WINDOWS_GUI;
-  bytes[header + kSubsystem + 1] = 0;
-  if (!file.open(path, PhFile::WriteOnly | PhFile::Truncate) ||
-      !file.write(bytes.data(), bytes.size()))
-    return file.errorString();
-  return {};
+  return rewrite(path, [](std::vector<uint8_t> &bytes) -> std::string {
+    if (bytes.size() < kPeOffset + 4)
+      return "it is not a program";
+    const size_t header = little(bytes, kPeOffset, 4);
+    if (header + kSubsystem + 2 > bytes.size() ||
+        std::memcmp(bytes.data() + header, "PE\0\0", 4) != 0)
+      return "it is not a program";
+    bytes[header + kSubsystem] = IMAGE_SUBSYSTEM_WINDOWS_GUI;
+    bytes[header + kSubsystem + 1] = 0;
+    return {};
+  });
 }
 
 #endif
@@ -331,4 +353,44 @@ std::string phDressProgram([[maybe_unused]] const std::string &file,
 #else
   return {};
 #endif
+}
+
+std::string phPutKeyInProgram(const std::string &file, const PhPackKey &key) {
+  const auto mask = PhPackKey::make();
+  const auto noise = PhPackKey::make();
+  if (!mask || !noise)
+    return "there are no random numbers";
+  PhProgramKeySlot filled;
+  std::copy_n(noise->bytes.begin(), std::size(filled.mark), filled.mark);
+  for (size_t i = 0; i < key.bytes.size(); ++i) {
+    filled.mask[i] = mask->bytes[i];
+    filled.key[i] = static_cast<uint8_t>(key.bytes[i] ^ mask->bytes[i]);
+  }
+  static_assert(sizeof(PhProgramKeySlot) == 80);
+  std::string reason =
+      rewrite(file, [&](std::vector<uint8_t> &bytes) -> std::string {
+        const PhProgramKeySlot empty;
+        const auto *from = reinterpret_cast<const uint8_t *>(&empty);
+        const auto slot =
+            std::search(bytes.begin(), bytes.end(), from, from + sizeof(empty));
+        if (slot == bytes.end())
+          return "it has no place for a key";
+        std::memcpy(&*slot, &filled, sizeof(filled));
+        return {};
+      });
+#ifdef __APPLE__
+  // What was changed no longer fits the signature the linker gave it, and
+  // macOS ends such a program as it starts.
+  if (reason.empty()) {
+    PhProcess codesign;
+    if (!codesign.start("/usr/bin/codesign", {"--force", "--sign", "-", file}))
+      return "codesign did not start";
+    codesign.closeStdin();
+    for (std::string line; codesign.readLine(line);)
+      ;
+    if (codesign.wait() != 0)
+      return "codesign could not sign it";
+  }
+#endif
+  return reason;
 }

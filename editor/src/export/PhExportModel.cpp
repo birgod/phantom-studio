@@ -68,6 +68,11 @@ bool PhExportModel::carriesOutputs() const {
 
 bool PhExportModel::packs() const { return settings() && settings()->packs; }
 
+int PhExportModel::encryption() const {
+  return static_cast<int>(settings() ? settings()->encryption
+                                     : PhExportEncryption::None);
+}
+
 bool PhExportModel::siteSetup() const {
   return settings() && settings()->siteSetup;
 }
@@ -146,6 +151,12 @@ void PhExportModel::setCarriesOutputs(bool carries) {
 void PhExportModel::setPacks(bool packs) {
   if (settings())
     settings()->packs = packs;
+  settle();
+}
+
+void PhExportModel::setEncryption(int encryption) {
+  if (settings())
+    settings()->encryption = static_cast<PhExportEncryption>(encryption);
   settle();
 }
 

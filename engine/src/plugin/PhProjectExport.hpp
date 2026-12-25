@@ -18,6 +18,9 @@
 //   <folder>/project.phpack     the project: its settings, scenes and assets
 //   <folder>/project/           what of it cannot be packed, if any
 //                               (PhProjectPack.hpp)
+//   <folder>/../<name>.phkey    not in the folder, as it is not to be handed
+//                               on with it: the key of the pack, when that is
+//                               kept in a file of its own
 //   <folder>/phantom-app.toml   what the application is (PhExportedApp)
 //   <folder>/phantom-defaults.toml
 //                               which hardware its outputs went to here
@@ -45,6 +48,18 @@ enum class PhExportForm {
   Folder,
 };
 
+// What is in the pack is encrypted with a key made for it. The application
+// needs that to run, so that where it is decides against whom it helps.
+enum class PhExportEncryption {
+  None,
+  // In the program, which runs anywhere as it is. Keeps out who looks into its
+  // files, not who takes the program apart.
+  KeyInProgram,
+  // In a file that is given only to the machines it is to run on. Without it
+  // nobody can read the pack, and the application does not start.
+  KeyInFile,
+};
+
 // What an export is made as and what goes with it. Project scope: the same
 // project ships the same from any machine.
 class PH_API PhExportSettings : public PhSettings {
@@ -61,6 +76,7 @@ public:
   bool carriesOutputs = true;
   // The project in one file, not as a folder anyone can look into.
   bool packs = true;
+  PhExportEncryption encryption = PhExportEncryption::KeyInProgram;
   // PhExportedApp::remoteManagement and siteSetup.
   bool remoteManagement = false;
   bool siteSetup = true;
@@ -106,6 +122,10 @@ struct PH_API PhExportReport {
   // Whether the project is to be packed, how many of its files then were, and
   // which stay beside the pack.
   bool packs = false;
+  PhExportEncryption encryption = PhExportEncryption::None; // of the pack
+  // The file its key is in, when that is one of its own. The same one again
+  // when it was there already, so that machines that have it go on.
+  std::string keyFile;
   int64_t packed = 0;
   std::vector<std::string> loose;
   std::vector<std::string> warnings;

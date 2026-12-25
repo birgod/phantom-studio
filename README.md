@@ -71,7 +71,15 @@ Options:
 - **Application**: a program of its own, with its own name, icon (on Windows) and settings folder. It runs its own project and no other, and closing its last window ends it. Give the whole folder to whoever runs it.
 - **Folder**: `PhantomRuntime` with the project beside it, and `export.toml` saying what was shipped and why.
 
-An application starts what the project opens at launch, and shows what its scenes send to an output. Its scenes, settings, pictures and fonts are in one file, `project.phpack`; movies, 3D models, scripts and other files that are opened by their path stay as they are in `project/`. The pack keeps the project together and out of sight, but it is not encrypted. Nothing is written to it: what changes where the application runs is kept in its settings folder, and removing that brings back what was shipped. Passwords and keys (**Settings > Credentials**) are never in it: give them where it runs, with `--secret <name>=<secret>` or the variable `PH_SECRET_<NAME>`.
+An application starts what the project opens at launch, and shows what its scenes send to an output. Its scenes, settings, pictures and fonts are in one file, `project.phpack`; movies, 3D models, scripts and other files that are opened by their path stay as they are in `project/`. Nothing is written to it: what changes where the application runs is kept in its settings folder, and removing that brings back what was shipped. Passwords and keys (**Settings > Credentials**) are never in it: give them where it runs, with `--secret <name>=<secret>` or the variable `PH_SECRET_<NAME>`.
+
+The pack is encrypted, and **Encryption** in the export dialog says where its key is:
+
+- **Key in the Application** (the default): the application runs anywhere as it is. This keeps out whoever looks into its files, not someone who takes the program apart: what a program can read by itself, a determined person can read too.
+- **Key in a File**: the key is written into `<name>.phkey` beside the exported folder. The application starts only where it is given that, as a file beside the program or in its settings folder, as the secret `project-key`, or as the variable `PH_SECRET_PROJECT_KEY`. Send the key by another way than the application, and keep it: a later export into the same place uses it again, so that machines that have it go on.
+- **None**: the pack keeps the project together and out of sight, no more.
+
+What stays beside the pack in `project/` is not encrypted; the export lists it.
 
 To hang an application in a new place, press **Ctrl+F10** on its window, or start it with `--setup`. A page opens in the browser of that machine to choose the screen or device of each output and the sound's, and to fit warps and edge blends to the projectors. Nothing else of the show can be changed there, and what is set stays when a new version of the application is put in its place. Turn it off with **Let its outputs be set up on site** in the export dialog.
 

@@ -38,6 +38,7 @@
 #include <fstream>
 #include <iterator>
 #include <map>
+#include <optional>
 #include <set>
 #include <sstream>
 
@@ -551,6 +552,8 @@ struct Planner {
             "application shows no window");
       icon(chosen.icon);
       report.packs = chosen.packs;
+      if (chosen.packs)
+        report.encryption = chosen.encryption;
       if (chosen.carriesOutputs)
         outputs();
     }
@@ -898,6 +901,35 @@ void copyProject(const fs::path &folder, PhExportReport &report) {
   bringReferencesIn(out / rel, root, report);
 }
 
+// The key of a file of its own beside the export: the one that is there, or a
+// new one.
+std::optional<PhPackKey> keyBeside(const fs::path &folder,
+                                   PhExportReport &report) {
+  const fs::path file =
+      folder.parent_path() /
+      PhFilePath::fromUtf8(report.app.name + PhExportedApp::kKeyExtension);
+  std::string problem;
+  auto key = PhExportedApp::readKey(file, problem);
+  if (std::error_code none; !key && problem.empty() && !fs::exists(file, none))
+    if ((key = PhPackKey::make())) {
+      std::ofstream out(file, std::ios::binary);
+      // Before it holds anything. Windows keeps a folder's own rules.
+      fs::permissions(file, fs::perms::owner_read | fs::perms::owner_write,
+                      none);
+      out << key->toText() << '\n';
+      out.close();
+      if (!out)
+        key.reset();
+    }
+  if (!key)
+    report.errors.push_back(
+        problem.empty() ? std::format("Could not write the key {}",
+                                      PhFilePath::toUtf8(file))
+                        : problem + ": move it away for a new one to be made");
+  report.keyFile = PhFilePath::toUtf8(file);
+  return key;
+}
+
 void packProject(const fs::path &folder, PhExportReport &report) {
   if (!report.packs)
     return;
@@ -908,9 +940,28 @@ void packProject(const fs::path &folder, PhExportReport &report) {
                               PhArchive::Format::TOML))
     if (const PhArchive *paths = doc->find("paths"))
       assets = paths->value("assets", assets);
+  std::optional<PhPackKey> key;
+  if (report.encryption == PhExportEncryption::KeyInFile) {
+    key = keyBeside(folder, report);
+    if (!key)
+      return;
+  } else if (report.encryption == PhExportEncryption::KeyInProgram) {
+    key = PhPackKey::make();
+    const std::string problem =
+        key ? phPutKeyInProgram(
+                  PhFilePath::toUtf8(folder /
+                                     PhFilePath::fromUtf8(report.program)),
+                  *key)
+            : "there are no random numbers";
+    if (!problem.empty()) {
+      report.errors.push_back(std::format("Could not put the key into {}: {}",
+                                          report.program, problem));
+      return;
+    }
+  }
   PhPackedProject made =
       phPackProject(project, project / PhFilePath::fromUtf8(assets),
-                    folder / PhExportedApp::kPack);
+                    folder / PhExportedApp::kPack, key ? &*key : nullptr);
   if (!made.error.empty())
     report.errors.push_back("Could not pack the project: " + made.error);
   report.packed = static_cast<int64_t>(made.files);
@@ -1003,6 +1054,12 @@ PH_REGISTRATION {
       .value("Application", PhExportForm::Application)
       .value("Folder", PhExportForm::Folder);
 
+  PhEnum<PhExportEncryption>("ExportEncryption")
+      .module("Plugin")
+      .value("None", PhExportEncryption::None)
+      .value("KeyInProgram", PhExportEncryption::KeyInProgram)
+      .value("KeyInFile", PhExportEncryption::KeyInFile);
+
   PhType<PhExportSettings>("ExportSettings")
       .module("Plugin")
       .base<PhSettings>()
@@ -1038,8 +1095,14 @@ PH_REGISTRATION {
       .property("packs", &PhExportSettings::packs)
       .meta(PhMeta::Description,
             "The application has its project in one file. Movies, models, "
-            "scripts and what is opened by its path stay beside it. What is "
-            "in the file is not encrypted.")
+            "scripts and what is opened by its path stay beside it.")
+      .property("encryption", &PhExportSettings::encryption)
+      .meta(PhMeta::Description,
+            "Whether that file is encrypted; what stays beside it is not. "
+            "KeyInProgram runs anywhere as it is, and keeps out who looks "
+            "into its files, not who takes the program apart. KeyInFile "
+            "writes the key into a .phkey file beside the exported folder: "
+            "the application runs only where it is given that.")
       .property("remoteManagement", &PhExportSettings::remoteManagement)
       .meta(PhMeta::Description,
             "Whether a machine that runs the application may have it looked "
@@ -1094,7 +1157,13 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "How many of the project's files are in its pack")
       .property("loose", &PhExportReport::loose)
-      .meta(PhMeta::Description, "Those that are beside it")
+      .meta(PhMeta::Description, "Those that are beside it, not encrypted")
+      .property("encryption", &PhExportReport::encryption)
+      .meta(PhMeta::Description, "Where the key of the pack is")
+      .property("keyFile", &PhExportReport::keyFile)
+      .meta(PhMeta::Description,
+            "The key to give to the machines it is to run on, when it is in a "
+            "file of its own")
       .property("warnings", &PhExportReport::warnings)
       .property("errors", &PhExportReport::errors)
       .property("bytes", &PhExportReport::bytes);

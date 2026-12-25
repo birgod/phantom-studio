@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <array>
 #include <format>
+#include <fstream>
 #include <string_view>
 
 namespace {
@@ -73,16 +74,57 @@ bool PhExportedApp::write(const std::filesystem::path &folder) const {
 
 bool PhExportedApp::mountProject(const std::filesystem::path &folder,
                                  const std::filesystem::path &userFolder,
-                                 std::string *error) {
+                                 std::string *error, const PhPackKey *key) {
   std::error_code none;
   if (!std::filesystem::exists(folder / kPack, none))
     return true;
-  auto pack = PhFilePack::open(folder / kPack, error);
+  auto pack = PhFilePack::open(folder / kPack, error, key);
   if (!pack)
     return false;
   PhFileMounts::mount(folder / kProject, std::move(pack),
                       userFolder / kProject);
   return true;
+}
+
+std::optional<PhPackKey>
+PhExportedApp::readKey(const std::filesystem::path &file, std::string &error) {
+  // Longer than any key with a line of its own around every digit.
+  constexpr size_t kLongest = 256;
+  std::ifstream in(file, std::ios::binary);
+  if (!in)
+    return std::nullopt;
+  std::string text(kLongest + 1, '\0');
+  in.read(text.data(), static_cast<std::streamsize>(text.size()));
+  text.resize(static_cast<size_t>(in.gcount()));
+  auto key = PhPackKey::fromText(text);
+  if (!key)
+    error = std::format("{} is not a key", PhFilePath::toUtf8(file));
+  return key;
+}
+
+std::optional<PhPackKey>
+PhExportedApp::findKey(const std::string &name, const PhEngineConfig &launch,
+                       const std::filesystem::path &folder,
+                       const std::filesystem::path &userFolder,
+                       std::string &error) {
+  error.clear();
+  if (const auto given = launch.secret(kKeySecret)) {
+    auto key = PhPackKey::fromText(*given);
+    if (!key)
+      error = std::format("The secret {} it was started with is not a key",
+                          kKeySecret);
+    return key;
+  }
+  const std::string file = name + kKeyExtension;
+  for (const std::filesystem::path &place : {userFolder, folder}) {
+    auto key = readKey(place / PhFilePath::fromUtf8(file), error);
+    if (key || !error.empty())
+      return key;
+  }
+  error = std::format("Its key is missing. Put the file {} beside the program "
+                      "or, to keep it when the program is replaced, into\n{}",
+                      file, PhFilePath::toUtf8(userFolder));
+  return std::nullopt;
 }
 
 std::string PhExportedApp::problemWithName(const std::string &name) {

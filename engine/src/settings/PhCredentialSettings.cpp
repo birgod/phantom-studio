@@ -12,12 +12,8 @@
 std::optional<std::string> phSecret(const std::string &name) {
   if (name.empty())
     return std::nullopt;
-  const auto &given = PhEngine::instance().config().secrets;
-  if (const auto found = given.find(name); found != given.end())
-    return found->second;
-  if (const auto found = given.find(PhEngineConfig::secretVariable(name));
-      found != given.end())
-    return found->second;
+  if (auto given = PhEngine::instance().config().secret(name))
+    return given;
   const auto *settings = PhSettingsServer::section<PhCredentialSettings>();
   if (!settings)
     return std::nullopt;

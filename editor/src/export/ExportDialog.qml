@@ -87,6 +87,28 @@ Rectangle {
                     checked: exporter.packs
                     onToggled: exporter.setPacks(checked)
                 }
+                PhComboField {
+                    visible: exporter.application && exporter.packs
+                    label: qsTr("Encryption"); labelWidth: root.labelWidth
+                    // PhExportEncryption
+                    model: [qsTr("None"), qsTr("Key in the Application"), qsTr("Key in a File")]
+                    currentIndex: exporter.encryption
+                    onActivated: index => exporter.setEncryption(index)
+                }
+                PhLabel {
+                    visible: exporter.application && exporter.packs
+                    Layout.fillWidth: true
+                    Layout.leftMargin: root.labelWidth
+                    text: [
+                        qsTr("Tools made for it can take the project out of the file."),
+                        qsTr("Runs anywhere as it is. Keeps out who looks into its files, not who takes the program apart."),
+                        qsTr("Runs only where it is given the .phkey file written beside the folder. Nobody can read the project without that.")
+                    ][exporter.encryption] + (exporter.encryption === 0 ? ""
+                        : " " + qsTr("Movies, 3D models and scripts stay as they are."))
+                    color: theme.color.textMuted
+                    font.pixelSize: theme.font.size.small
+                    wrapMode: Text.Wrap
+                }
                 PhCheckBox {
                     visible: exporter.application
                     Layout.leftMargin: root.labelWidth

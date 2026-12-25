@@ -20,6 +20,8 @@ class PH_EDITOR_API PhExportModel : public QObject {
   Q_PROPERTY(QString icon READ icon NOTIFY changed)
   Q_PROPERTY(bool carriesOutputs READ carriesOutputs NOTIFY changed)
   Q_PROPERTY(bool packs READ packs NOTIFY changed)
+  // PhExportEncryption, by its number.
+  Q_PROPERTY(int encryption READ encryption NOTIFY changed)
   Q_PROPERTY(bool siteSetup READ siteSetup NOTIFY changed)
   Q_PROPERTY(bool remoteManagement READ remoteManagement NOTIFY changed)
   Q_PROPERTY(QString folder READ folder NOTIFY changed)
@@ -40,6 +42,7 @@ public:
   QString icon() const;
   bool carriesOutputs() const;
   bool packs() const;
+  int encryption() const;
   bool siteSetup() const;
   bool remoteManagement() const;
   QString folder() const;
@@ -52,6 +55,7 @@ public:
   Q_INVOKABLE void setIcon(const QString &file);
   Q_INVOKABLE void setCarriesOutputs(bool carries);
   Q_INVOKABLE void setPacks(bool packs);
+  Q_INVOKABLE void setEncryption(int encryption);
   Q_INVOKABLE void setSiteSetup(bool allowed);
   Q_INVOKABLE void setRemoteManagement(bool allowed);
   // The export's own folder. One that holds something else gets a folder in

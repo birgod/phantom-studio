@@ -13,7 +13,9 @@
 #include <network/PhShowGroup.hpp>
 #include <network/PhTcpListener.hpp>
 #include <os/PhFile.hpp>
+#include <os/PhFilePack.hpp>
 #include <os/PhFilePath.hpp>
+#include <os/PhPackKey.hpp>
 #include <os/PhProcess.hpp>
 #include <output/PhMovieRenderServer.hpp>
 #include <plugin/PhPluginServer.hpp>
@@ -773,6 +775,11 @@ TEST_F(PhRuntimeTest, AnExportedApplicationIsAProgramOfItsOwn) {
     EXPECT_EQ(exitCode(process), 0) << seen;
   }
 
+  // Nobody reads the project but the application, which has the key.
+  EXPECT_TRUE(PhFilePack::isEncrypted(out / "project.phpack"));
+  EXPECT_FALSE(fs::exists(PhFilePath::fromUtf8(
+      PhFilePath::toUtf8(out.parent_path() / program.stem()) + ".phkey")));
+
   // One that did not arrive whole says so.
   fs::resize_file(out / "project.phpack",
                   fs::file_size(out / "project.phpack") / 2);
@@ -793,6 +800,72 @@ TEST_F(PhRuntimeTest, AnExportedApplicationIsAProgramOfItsOwn) {
   std::string seen;
   waitForLine(again, "Exported to", 300s, seen);
   EXPECT_EQ(exitCode(again), 0) << seen;
+}
+
+TEST_F(PhRuntimeTest, AnExportedApplicationMayNeedItsKeyFromOutside) {
+  makeProject(true);
+  auto *settings = PhSettingsServer::section<PhExportSettings>();
+  ASSERT_NE(settings, nullptr);
+  settings->name = "Guarded";
+  settings->encryption = PhExportEncryption::KeyInFile;
+  PhEngine::instance().getSubsystem<PhSettingsServer>().saveScope(
+      PhSettingsScope::Project);
+  *settings = {};
+
+  const fs::path out = root / "export";
+  const fs::path keyFile = root / "Guarded.phkey";
+  const auto exported = [&] {
+    PhProcess process;
+    ASSERT_TRUE(start(process, {PhFilePath::toUtf8(root / "project"),
+                                "--export", PhFilePath::toUtf8(out)}));
+    std::string seen;
+    waitForLine(process, "Exported to", 300s, seen);
+    ASSERT_EQ(exitCode(process), 0) << seen;
+    EXPECT_NE(seen.find("Guarded.phkey"), std::string::npos) << seen;
+  };
+  exported();
+  std::string problem;
+  const auto key = PhExportedApp::readKey(keyFile, problem);
+  ASSERT_TRUE(key) << problem;
+  // The key does not go along by itself.
+  EXPECT_FALSE(fs::exists(out / "Guarded.phkey"));
+
+  const auto runs = [&](std::vector<std::string> args, std::string &seen) {
+    args.insert(args.end(), {"--no-dialogs", "--user-dir",
+                             PhFilePath::toUtf8(root / "user")});
+    PhProcess process;
+    EXPECT_TRUE(process.start(
+        PhFilePath::toUtf8(
+            out / PhFilePath::fromUtf8(executable("Guarded")).filename()),
+        args,
+        {{"SDL_VIDEO_DRIVER", "offscreen"}, {"SDL_AUDIO_DRIVER", "dummy"}}));
+    if (!waitForLine(process, "PhantomRuntime: running", 120s, seen)) {
+      EXPECT_EQ(exitCode(process), 1) << seen;
+      return false;
+    }
+    EXPECT_TRUE(process.interrupt());
+    EXPECT_EQ(exitCode(process), 0) << seen;
+    return true;
+  };
+  std::string seen;
+  EXPECT_FALSE(runs({}, seen));
+  EXPECT_NE(seen.find("Its key is missing"), std::string::npos) << seen;
+  seen.clear();
+  EXPECT_FALSE(
+      runs({"--secret", "project-key=" + PhPackKey::make()->toText()}, seen));
+  EXPECT_NE(seen.find("does not open with this key"), std::string::npos)
+      << seen;
+  seen.clear();
+  EXPECT_TRUE(runs({"--secret", "project-key=" + key->toText()}, seen)) << seen;
+
+  // A machine that has the key goes on when a new version takes the place of
+  // the one it had.
+  fs::create_directories(root / "user");
+  fs::copy_file(keyFile, root / "user" / "Guarded.phkey");
+  exported();
+  EXPECT_EQ(PhExportedApp::readKey(keyFile, problem), key);
+  seen.clear();
+  EXPECT_TRUE(runs({}, seen)) << seen;
 }
 
 // The compiler of shader graphs stays behind: what goes is what it made, and

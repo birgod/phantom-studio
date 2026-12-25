@@ -53,6 +53,14 @@ bool PhEngineConfig::addSecret(std::string_view given) {
   return true;
 }
 
+std::optional<std::string>
+PhEngineConfig::secret(const std::string &name) const {
+  for (const std::string &key : {name, secretVariable(name)})
+    if (const auto found = secrets.find(key); found != secrets.end())
+      return found->second;
+  return std::nullopt;
+}
+
 PhEngineConfig PhEngineConfig::fromEnvironment() {
   PhEngineConfig config;
   config.userDir = variable("PH_USER_DIR");

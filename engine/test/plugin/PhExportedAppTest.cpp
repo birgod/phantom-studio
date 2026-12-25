@@ -6,12 +6,16 @@
 #include <core/PhImage.hpp>
 #include <os/PhFile.hpp>
 #include <os/PhFilePath.hpp>
+#include <os/PhPackKey.hpp>
 #include <os/PhProcess.hpp>
 #include <plugin/PhExportedApp.hpp>
 #include <plugin/PhProgramFile.hpp>
+#include <PhEngineConfig.hpp>
 
+#include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -83,6 +87,80 @@ TEST(PhExportedAppTest, IsWhatItsFileSays) {
   app.name.clear();
   ASSERT_TRUE(app.write(folder));
   EXPECT_FALSE(PhExportedApp::read(folder));
+}
+
+TEST(PhExportedAppTest, FindsTheKeyItIsGivenWhereItRuns) {
+  const fs::path root = phTestFile("key/x").parent_path();
+  fs::remove_all(root);
+  fs::create_directories(root / "app");
+  fs::create_directories(root / "user");
+  const auto atLaunch = PhPackKey::make(), ofUser = PhPackKey::make(),
+             beside = PhPackKey::make();
+  ASSERT_TRUE(atLaunch && ofUser && beside);
+  std::string error;
+  PhEngineConfig launch;
+  const auto find = [&] {
+    return PhExportedApp::findKey("Show", launch, root / "app", root / "user",
+                                  error);
+  };
+  EXPECT_FALSE(find());
+  EXPECT_NE(error.find("Show.phkey"), std::string::npos) << error;
+  EXPECT_NE(error.find("user"), std::string::npos) << error;
+  // As it may come out of a mail.
+  std::ofstream(root / "app" / "Show.phkey")
+      << "  " << beside->toText().substr(0, 20) << "\r\n"
+      << beside->toText().substr(20) << "\r\n\r\n";
+  EXPECT_EQ(find(), beside) << error;
+  std::ofstream(root / "user" / "Show.phkey") << ofUser->toText();
+  EXPECT_EQ(find(), ofUser) << error;
+  launch.secrets["PH_SECRET_PROJECT_KEY"] = atLaunch->toText();
+  EXPECT_EQ(find(), atLaunch) << error;
+  ASSERT_TRUE(launch.addSecret("project-key=" + beside->toText()));
+  EXPECT_EQ(find(), beside) << error;
+
+  // One that is none is told, not passed over.
+  launch.secrets["project-key"] = "open sesame";
+  EXPECT_FALSE(find());
+  EXPECT_NE(error.find("project-key"), std::string::npos) << error;
+  launch.secrets.clear();
+  std::ofstream(root / "user" / "Show.phkey") << ofUser->toText() << "0";
+  EXPECT_FALSE(find());
+  EXPECT_NE(error.find("Show.phkey is not a key"), std::string::npos) << error;
+}
+
+TEST(PhProgramFileTest, KeepsAKeyInTheProgram) {
+  const PhProgramKeySlot empty;
+  EXPECT_FALSE(empty.read());
+  const std::string slot(reinterpret_cast<const char *>(&empty), sizeof(empty));
+  const std::string before = "a program " + std::string(5000, 'p');
+  const fs::path file = phTestFile("program.bin");
+  const auto write = [&](const std::string &bytes) {
+    std::ofstream(file, std::ios::binary) << bytes;
+    return PhFilePath::toUtf8(file);
+  };
+  const auto key = PhPackKey::make();
+  ASSERT_TRUE(key);
+#ifndef __APPLE__ // which signs what it changed, and this is no program
+  ASSERT_EQ(phPutKeyInProgram(write(before + slot + "end"), *key), "");
+  std::string made;
+  {
+    std::ifstream in(file, std::ios::binary);
+    made.assign(std::istreambuf_iterator<char>(in), {});
+  }
+  ASSERT_EQ(made.size(), before.size() + slot.size() + 3);
+  EXPECT_EQ(made.substr(0, before.size()), before);
+  EXPECT_TRUE(made.ends_with("end"));
+  PhProgramKeySlot filled;
+  std::memcpy(&filled, made.data() + before.size(), sizeof(filled));
+  EXPECT_EQ(filled.read(), key);
+  // Not lying there to be found, nor where it is.
+  EXPECT_EQ(made.find(std::string(key->bytes.begin(), key->bytes.end())),
+            std::string::npos);
+  EXPECT_EQ(made.find(slot.substr(0, sizeof(empty.mark))), std::string::npos);
+  // It has its key.
+  EXPECT_NE(phPutKeyInProgram(PhFilePath::toUtf8(file), *key), "");
+#endif
+  EXPECT_NE(phPutKeyInProgram(write(before), *key), "");
 }
 
 TEST(PhProgramFileTest, MakesAnIconOfAPictureAtEverySizeItHas) {

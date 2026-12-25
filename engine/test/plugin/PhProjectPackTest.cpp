@@ -7,6 +7,7 @@
 #include <os/PhFileMounts.hpp>
 #include <os/PhFilePack.hpp>
 #include <os/PhFilePath.hpp>
+#include <os/PhPackKey.hpp>
 #include <plugin/PhProjectPack.hpp>
 #include <serialization/PhArchiveFile.hpp>
 
@@ -153,6 +154,78 @@ TEST_F(PhProjectPackTest, ADamagedPackIsToldAndNotRead) {
     if (const auto pack = PhFilePack::open(root / "b.phpack"))
       if (const auto text = pack->read("text"))
         EXPECT_EQ(*text, bytesOf(std::string(5000, 'x') + "end")) << at;
+  }
+}
+
+TEST_F(PhProjectPackTest, AnEncryptedPackOpensWithItsKeyOnly) {
+  std::vector<uint8_t> noise(600'001);
+  uint32_t state = 1;
+  for (uint8_t &byte : noise)
+    byte = static_cast<uint8_t>((state = state * 1664525 + 1013904223) >> 24);
+  const auto key = PhPackKey::make();
+  const auto other = PhPackKey::make();
+  ASSERT_TRUE(key && other);
+  EXPECT_NE(*key, *other);
+  const auto pack = [&](const char *name, const PhPackKey *with) {
+    PhFilePackWriter writer(root / name, with);
+    EXPECT_TRUE(writer.add("noise.bin", noise));
+    EXPECT_TRUE(writer.add("secret name.txt", bytesOf("a secret text")));
+    EXPECT_TRUE(writer.add("empty", std::vector<uint8_t>{}));
+    EXPECT_TRUE(writer.finish()) << writer.error();
+    return onDisk(name);
+  };
+  const std::string plain = pack("plain.phpack", nullptr);
+  const std::string hidden = pack("hidden.phpack", &*key);
+  EXPECT_FALSE(PhFilePack::isEncrypted(root / "plain.phpack"));
+  EXPECT_TRUE(PhFilePack::isEncrypted(root / "hidden.phpack"));
+  EXPECT_FALSE(PhFilePack::isEncrypted(root / "none.phpack"));
+
+  // Neither what is in it nor what that is called; noise has a part of itself
+  // to look for.
+  const std::string part(noise.begin() + 300'000, noise.begin() + 300'016);
+  EXPECT_NE(plain.find(part), std::string::npos);
+  EXPECT_NE(plain.find("a secret text"), std::string::npos);
+  EXPECT_EQ(hidden.find(part), std::string::npos);
+  EXPECT_EQ(hidden.find("secret"), std::string::npos);
+  // The same key again hides the same differently.
+  const std::string again = pack("again.phpack", &*key);
+  ASSERT_EQ(again.size(), hidden.size());
+  EXPECT_NE(again.substr(56, 1000), hidden.substr(56, 1000));
+
+  std::string error;
+  const auto open = [&](const char *name, const PhPackKey *with) {
+    return PhFilePack::open(root / name, &error, with);
+  };
+  const auto opened = open("hidden.phpack", &*key);
+  ASSERT_NE(opened, nullptr) << error;
+  EXPECT_EQ(opened->read("noise.bin"), noise);
+  EXPECT_EQ(opened->read("secret name.txt"), bytesOf("a secret text"));
+  EXPECT_EQ(opened->read("empty"), std::vector<uint8_t>{});
+  EXPECT_NE(open("again.phpack", &*key), nullptr) << error;
+  // One that needs none does not mind.
+  EXPECT_NE(open("plain.phpack", &*key), nullptr) << error;
+
+  EXPECT_EQ(open("hidden.phpack", nullptr), nullptr);
+  EXPECT_NE(error.find("its key is not here"), std::string::npos) << error;
+  EXPECT_EQ(open("hidden.phpack", &*other), nullptr);
+  EXPECT_NE(error.find("this key"), std::string::npos) << error;
+}
+
+TEST_F(PhProjectPackTest, NothingInAnEncryptedPackCanBeChanged) {
+  const auto key = PhPackKey::make();
+  ASSERT_TRUE(key);
+  {
+    PhFilePackWriter writer(root / "a.phpack", &*key);
+    ASSERT_TRUE(writer.add("text", bytesOf(std::string(5000, 'x') + "end")));
+    ASSERT_TRUE(writer.finish()) << writer.error();
+  }
+  const std::string whole = onDisk("a.phpack");
+  for (size_t at = 0; at < whole.size(); ++at) {
+    std::string torn = whole;
+    torn[at] = static_cast<char>(torn[at] ^ 1);
+    write("b.phpack", torn);
+    if (const auto pack = PhFilePack::open(root / "b.phpack", nullptr, &*key))
+      EXPECT_FALSE(pack->read("text")) << at;
   }
 }
 

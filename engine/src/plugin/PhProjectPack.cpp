@@ -132,7 +132,7 @@ private:
 } // namespace
 
 PhPackedProject phPackProject(const fs::path &project, const fs::path &assets,
-                              const fs::path &pack) {
+                              const fs::path &pack, const PhPackKey *key) {
   PhPackedProject result;
   std::map<std::string, fs::path> files; // by name in the project
   std::error_code error;
@@ -217,7 +217,7 @@ PhPackedProject phPackProject(const fs::path &project, const fs::path &assets,
   }
   packed.insert(sources.begin(), sources.end());
 
-  PhFilePackWriter writer(pack);
+  PhFilePackWriter writer(pack, key);
   for (const std::string &name : packed)
     if (!writer.add(name, files.at(name)))
       break;

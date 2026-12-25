@@ -6,6 +6,8 @@
 #include <string>
 #include <vector>
 
+struct PhPackKey;
+
 struct PH_API PhPackedProject {
   size_t files = 0;
   // What stays a file of its own, from the project and with '/'.
@@ -19,7 +21,9 @@ struct PH_API PhPackedProject {
 // it is, as does whatever such a file or a property names by its path: who
 // opens a path may not know of packs.
 //
-// `project` is the copy that is shipped, `assets` the folder in it.
+// `project` is the copy that is shipped, `assets` the folder in it. With a key
+// the pack is encrypted; what stays beside it is not.
 PH_API PhPackedProject phPackProject(const std::filesystem::path &project,
                                      const std::filesystem::path &assets,
-                                     const std::filesystem::path &pack);
+                                     const std::filesystem::path &pack,
+                                     const PhPackKey *key = nullptr);

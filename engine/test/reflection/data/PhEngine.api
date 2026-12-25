@@ -3270,10 +3270,12 @@ type Plugin.ExportReport
   constructor()
   property bytes: long
   property copied: List<string>
+  property encryption: ExportEncryption
   property errors: List<string>
   property files: List<string>
   property folder: string
   property form: ExportForm
+  property keyFile: string
   property leftOut: List<string>
   property loose: List<string>
   property packed: long
@@ -3286,6 +3288,7 @@ type Plugin.ExportSettings : Settings
   constructor()
   property carriesOutputs: bool
   property company: string
+  property encryption: ExportEncryption
   property exclude: List<string>
   property form: ExportForm
   property icon: string
@@ -7954,6 +7957,7 @@ enum EngineGpu: Required=0 Optional=1 Off=2
 enum EngineState: Stopped=0 Starting=1 Running=2 Quitting=3
 enum EnvironmentLayout: Equirectangular=0 CubemapCross=1 Domemaster=2
 enum EpipolarSide: First=0 Second=1
+enum ExportEncryption: None=0 KeyInProgram=1 KeyInFile=2
 enum ExportForm: Application=0 Folder=1
 enum FaceLandmarks: None=0 EyeCorners5=1 Points5=2 Ibug68=3
 enum FaceStage: Detect=0 Landmarks=1 Describe=2

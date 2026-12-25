@@ -76,6 +76,8 @@ struct PH_API PhEngineConfig {
   static PhEngineConfig fromEnvironment();
   // "name=secret", as --secret gives it. False when it has no '='.
   bool addSecret(std::string_view given);
+  // The one called `name`, a flag before a variable.
+  std::optional<std::string> secret(const std::string &name) const;
   // The variable that gives the secret called `name`: upper case, anything
   // but a letter or digit an underscore ("museum-db" -> PH_SECRET_MUSEUM_DB).
   static std::string secretVariable(std::string_view name);

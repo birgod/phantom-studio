@@ -2,6 +2,7 @@
 
 #include "core/PhString.hpp"
 #include "os/PhFilePath.hpp"
+#include "os/PhPackKey.hpp"
 
 #include <algorithm>
 #include <array>
@@ -23,16 +24,20 @@ namespace fs = std::filesystem;
 // compressed. Numbers are little endian.
 //
 //   header   "PHPACK" and the version (8 bytes), where the index is (8), its
-//            size there (8) and unpacked (8)
+//            size there (8) and unpacked (8), 1 when encrypted (8), the salt
+//            of the encryption (16)
 //   index    how many files (4), then of each: the length of its name (4), the
 //            name, its size (8), where its chunks begin (8), and what each of
 //            them takes there (4)
 //
-// A chunk that takes as much as it holds is stored as it is.
+// A chunk that takes as much as it holds is stored as it is. Encrypted, each
+// chunk and the index are sealed on their own (PhPackCipher), by where they
+// are in the file, and are followed by the overhead of that, which the sizes
+// here leave out; the index is sealed with the header.
 namespace {
 
-constexpr std::array<char, 8> kMagic{'P', 'H', 'P', 'A', 'C', 'K', '0', '1'};
-constexpr size_t kHeaderSize = 32;
+constexpr std::array<char, 8> kMagic{'P', 'H', 'P', 'A', 'C', 'K', '0', '2'};
+constexpr size_t kHeaderSize = 56;
 constexpr size_t kChunk = 256 * 1024;
 constexpr int kLevel = 6;
 // More than any index is; what a damaged file claims is not to fill the memory.
@@ -115,6 +120,9 @@ struct PhFilePack::Impl {
   std::set<std::string> folders;
   mutable std::mutex mutex;
   mutable std::ifstream file;
+  std::unique_ptr<PhPackCipher> cipher; // null: not encrypted
+
+  size_t overhead() const { return cipher ? PhPackCipher::kOverhead : 0; }
 
   const Entry *find(std::string_view name) const {
     const auto it = byKey.find(keyOf(name));
@@ -126,7 +134,8 @@ PhFilePack::PhFilePack(std::unique_ptr<Impl> impl) : _impl(std::move(impl)) {}
 PhFilePack::~PhFilePack() = default;
 
 std::shared_ptr<const PhFilePack> PhFilePack::open(const fs::path &file,
-                                                   std::string *error) {
+                                                   std::string *error,
+                                                   const PhPackKey *key) {
   const auto fail = [&](const char *why) {
     if (error)
       *error = std::format("{} {}", PhFilePath::toUtf8(file.filename()), why);
@@ -147,15 +156,37 @@ std::shared_ptr<const PhFilePack> PhFilePack::open(const fs::path &file,
   const auto indexAt = numbers.number<uint64_t>();
   const auto indexStored = numbers.number<uint64_t>();
   const auto indexSize = numbers.number<uint64_t>();
-  if (indexAt < kHeaderSize || indexAt > length ||
-      indexStored != length - indexAt || indexSize > kLargestIndex)
+  const auto encrypted = numbers.number<uint64_t>();
+  if (encrypted > 1)
     return fail("is damaged");
-  std::string stored(static_cast<size_t>(indexStored), '\0');
-  std::string index(static_cast<size_t>(indexSize), '\0');
+  if (encrypted != 0) {
+    if (!key)
+      return fail("is encrypted, and its key is not here");
+    impl->cipher =
+        PhPackCipher::make(*key, numbers.take(PhPackCipher::kSaltSize));
+    if (!impl->cipher)
+      return fail("could not be decrypted on this computer");
+  }
+  const size_t overhead = impl->overhead();
+  if (indexAt < kHeaderSize || indexAt > length ||
+      indexStored > length - indexAt ||
+      indexStored + overhead != length - indexAt || indexSize > kLargestIndex)
+    return fail("is damaged");
+  std::string stored(static_cast<size_t>(indexStored) + overhead, '\0');
   impl->file.seekg(static_cast<std::streamoff>(indexAt));
   if (!impl->file.read(stored.data(),
-                       static_cast<std::streamsize>(stored.size())) ||
-      ZSTD_decompress(index.data(), index.size(), stored.data(),
+                       static_cast<std::streamsize>(stored.size())))
+    return fail("is damaged");
+  if (impl->cipher) {
+    std::string opened(static_cast<size_t>(indexStored), '\0');
+    if (!impl->cipher->open(
+            indexAt, header, reinterpret_cast<const uint8_t *>(stored.data()),
+            opened.size(), reinterpret_cast<uint8_t *>(opened.data())))
+      return fail("does not open with this key, or is damaged");
+    stored = std::move(opened);
+  }
+  std::string index(static_cast<size_t>(indexSize), '\0');
+  if (ZSTD_decompress(index.data(), index.size(), stored.data(),
                       stored.size()) != index.size())
     return fail("is damaged");
 
@@ -176,21 +207,30 @@ std::shared_ptr<const PhFilePack> PhFilePack::open(const fs::path &file,
       entry.stored.push_back(in.number<uint32_t>());
       if (entry.stored.back() > chunkSize(entry.size, chunk))
         return fail("is damaged");
-      taken += entry.stored.back();
+      taken += entry.stored.back() + overhead;
     }
     if (entry.offset < kHeaderSize || entry.offset > indexAt ||
         taken > indexAt - entry.offset)
       return fail("is damaged");
-    const std::string key = keyOf(entry.name);
-    impl->byKey.emplace(key, impl->entries.size());
-    for (size_t slash = key.find('/'); slash != std::string::npos;
-         slash = key.find('/', slash + 1))
-      impl->folders.insert(key.substr(0, slash));
+    const std::string name = keyOf(entry.name);
+    impl->byKey.emplace(name, impl->entries.size());
+    for (size_t slash = name.find('/'); slash != std::string::npos;
+         slash = name.find('/', slash + 1))
+      impl->folders.insert(name.substr(0, slash));
     impl->entries.push_back(std::move(entry));
   }
   if (!in.fine || !in.rest.empty())
     return fail("is damaged");
   return std::shared_ptr<const PhFilePack>(new PhFilePack(std::move(impl)));
+}
+
+bool PhFilePack::isEncrypted(const fs::path &file) {
+  std::ifstream in(file, std::ios::binary);
+  std::string header(kHeaderSize, '\0');
+  constexpr size_t kFlag = 32;
+  return in.read(header.data(), kHeaderSize) &&
+         std::memcmp(header.data(), kMagic.data(), kMagic.size()) == 0 &&
+         header[kFlag] != 0;
 }
 
 bool PhFilePack::has(std::string_view name) const {
@@ -211,9 +251,10 @@ PhFilePack::read(std::string_view name) const {
   const Entry *entry = _impl->find(name);
   if (!entry)
     return std::nullopt;
+  const size_t overhead = _impl->overhead();
   size_t taken = 0;
   for (const uint32_t size : entry->stored)
-    taken += size;
+    taken += size + overhead;
   std::vector<uint8_t> stored(taken);
   {
     std::lock_guard lock(_impl->mutex);
@@ -226,15 +267,25 @@ PhFilePack::read(std::string_view name) const {
   }
   std::vector<uint8_t> out(static_cast<size_t>(entry->size));
   const uint8_t *from = stored.data();
+  uint64_t place = entry->offset;
+  std::vector<uint8_t> opened;
   for (size_t chunk = 0; chunk < entry->stored.size(); ++chunk) {
     uint8_t *to = out.data() + chunk * kChunk;
     const size_t size = chunkSize(entry->size, chunk);
     const size_t held = entry->stored[chunk];
+    const uint8_t *plain = from;
+    if (_impl->cipher) {
+      opened.resize(held);
+      if (!_impl->cipher->open(place, {}, from, held, opened.data()))
+        return std::nullopt;
+      plain = opened.data();
+    }
     if (held == size)
-      std::memcpy(to, from, size);
-    else if (ZSTD_decompress(to, size, from, held) != size)
+      std::memcpy(to, plain, size);
+    else if (ZSTD_decompress(to, size, plain, held) != size)
       return std::nullopt;
-    from += held;
+    from += held + overhead;
+    place += held + overhead;
   }
   return out;
 }
@@ -256,6 +307,9 @@ struct PhFilePackWriter::Impl {
   std::map<std::string, Entry> entries; // by key
   std::string error;
   bool finished = false;
+  std::string salt = std::string(PhPackCipher::kSaltSize, '\0');
+  std::unique_ptr<PhPackCipher> cipher; // null: not encrypted
+  std::vector<uint8_t> sealed;
   std::unique_ptr<ZSTD_CCtx, decltype(&ZSTD_freeCCtx)> context{
       ZSTD_createCCtx(), &ZSTD_freeCCtx};
 
@@ -263,6 +317,21 @@ struct PhFilePackWriter::Impl {
     if (error.empty())
       error = std::move(why);
     return false;
+  }
+
+  // What is written next, sealed for where it goes.
+  bool put(const uint8_t *bytes, size_t size, std::string_view known = {}) {
+    if (cipher) {
+      sealed.resize(size + PhPackCipher::kOverhead);
+      if (!cipher->seal(at, known, bytes, size, sealed.data()))
+        return fail("the pack could not be encrypted");
+      bytes = sealed.data();
+      size = sealed.size();
+    }
+    out.write(reinterpret_cast<const char *>(bytes),
+              static_cast<std::streamsize>(size));
+    at += size;
+    return true;
   }
 
   // `next` fills the buffer given with the bytes that follow, and is false
@@ -284,11 +353,9 @@ struct PhFilePackWriter::Impl {
                                          packed.size(), raw.data(), count);
       const bool smaller = !ZSTD_isError(made) && made < count;
       const size_t held = smaller ? made : count;
-      out.write(
-          reinterpret_cast<const char *>(smaller ? packed.data() : raw.data()),
-          static_cast<std::streamsize>(held));
+      if (!put(smaller ? packed.data() : raw.data(), held))
+        return false;
       entry.stored.push_back(static_cast<uint32_t>(held));
-      at += held;
     }
     if (!out)
       return fail("the pack could not be written");
@@ -298,7 +365,7 @@ struct PhFilePackWriter::Impl {
   }
 };
 
-PhFilePackWriter::PhFilePackWriter(fs::path file)
+PhFilePackWriter::PhFilePackWriter(fs::path file, const PhPackKey *key)
     : _impl(std::make_unique<Impl>()) {
   _impl->target = std::move(file);
   _impl->partial = _impl->target;
@@ -311,6 +378,12 @@ PhFilePackWriter::PhFilePackWriter(fs::path file)
   _impl->out.write(header.data(), kHeaderSize);
   if (!_impl->out)
     _impl->fail("the pack could not be written");
+  if (!key)
+    return;
+  _impl->salt = PhPackCipher::makeSalt();
+  _impl->cipher = PhPackCipher::make(*key, _impl->salt);
+  if (!_impl->cipher)
+    _impl->fail("the pack could not be encrypted");
 }
 
 PhFilePackWriter::~PhFilePackWriter() {
@@ -365,7 +438,11 @@ bool PhFilePackWriter::finish() {
   append(header, _impl->at);
   append(header, static_cast<uint64_t>(made));
   append(header, static_cast<uint64_t>(index.size()));
-  _impl->out.write(stored.data(), static_cast<std::streamsize>(made));
+  append(header, static_cast<uint64_t>(_impl->cipher ? 1 : 0));
+  header += _impl->salt;
+  if (!_impl->put(reinterpret_cast<const uint8_t *>(stored.data()), made,
+                  header))
+    return false;
   _impl->out.seekp(0);
   _impl->out.write(header.data(), static_cast<std::streamsize>(header.size()));
   _impl->out.close();

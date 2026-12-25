@@ -71,7 +71,9 @@
 // Under another name it is an application that was exported (PhExportedApp:
 // what it is, in a file beside it). It then runs the project beside it and no
 // other, exports nothing, keeps its settings under its own name, and says in a
-// window why it could not start, as nobody sees where it writes:
+// window why it could not start, as nobody sees where it writes. One whose key
+// is in a file of its own takes that from the secret project-key, from
+// <name>.phkey in its user folder, or from the one beside it:
 //
 //                  [--no-dialogs]          not in a window: for a machine with
 //                                          nobody at it
@@ -86,6 +88,7 @@
 #include <network/PhShowGroup.hpp>
 #include <network/PhShowGroupServer.hpp>
 #include <os/PhFile.hpp>
+#include <os/PhFilePack.hpp>
 #include <os/PhFilePath.hpp>
 #include <os/PhMessageBox.hpp>
 #include <os/PhProcess.hpp>
@@ -94,6 +97,7 @@
 #include <output/PhSiteSetup.hpp>
 #include <plugin/PhExportedApp.hpp>
 #include <plugin/PhPluginServer.hpp>
+#include <plugin/PhProgramFile.hpp>
 #include <plugin/PhProjectExport.hpp>
 #include <scene/PhLaunchSettings.hpp>
 #include <scene/PhSceneServer.hpp>
@@ -128,6 +132,9 @@ constexpr int kCouldNotStart = 1;
 constexpr int kNothingToRun = 2;
 constexpr int kUsage = 64;
 
+// Filled in the copy an export makes of this program.
+constinit const volatile PhProgramKeySlot g_keySlot{};
+
 struct Arguments {
   std::string project;
   std::vector<std::string> scenes;
@@ -137,6 +144,8 @@ struct Arguments {
   bool setup = false;
   std::vector<std::string> installs;
   bool logsSlowFrames = false;
+  // Why its project is not there, for an application.
+  std::string problem;
   PhMovieRenderSettings render; // when it has a file
   // What the engine is started with; the environment first, the flags over it.
   PhEngineConfig engine = PhEngineConfig::fromEnvironment();
@@ -336,15 +345,21 @@ bool parse(int argc, char *argv[], Arguments &out) {
   // where its settings are.
   const bool isApplication = !out.engine.application.empty();
   if (isApplication) {
-    std::string why;
-    if (!PhExportedApp::mountProject(
-            PhFilePath::exeRoot(),
-            out.engine.userDir.empty()
-                ? PhFilePath::userRoot()
-                : PhFilePath::fromUtf8(out.engine.userDir),
-            &why))
+    const fs::path folder = PhFilePath::exeRoot();
+    const fs::path userFolder = out.engine.userDir.empty()
+                                    ? PhFilePath::userRoot()
+                                    : PhFilePath::fromUtf8(out.engine.userDir);
+    std::optional<PhPackKey> key = g_keySlot.read();
+    bool isOpen = true;
+    if (!key && PhFilePack::isEncrypted(folder / PhExportedApp::kPack)) {
+      key = PhExportedApp::findKey(out.engine.application, out.engine, folder,
+                                   userFolder, out.problem);
+      isOpen = key.has_value();
+    }
+    if (!isOpen || !PhExportedApp::mountProject(
+                       folder, userFolder, &out.problem, key ? &*key : nullptr))
       std::fprintf(stderr, "%s: %s\n", out.engine.application.c_str(),
-                   why.c_str());
+                   out.problem.c_str());
   }
   // An export puts its project beside the runtime.
   const fs::path bundled = PhFilePath::exeRoot() / PhExportedApp::kProject;
@@ -441,8 +456,12 @@ int exportProject(PhPluginServer &plugins, const std::string &folder) {
     std::printf("  leaves out %s\n", ids.c_str());
   }
   if (report.packs)
-    std::printf("  packs %lld files, %zu stay beside them\n",
+    std::printf("  packs %s%lld files, %zu stay beside them as they are\n",
+                report.encryption == PhExportEncryption::None ? ""
+                                                              : "and encrypts ",
                 static_cast<long long>(report.packed), report.loose.size());
+  if (!report.keyFile.empty())
+    std::printf("  runs only with its key, %s\n", report.keyFile.c_str());
   for (const auto &file : report.loose)
     std::printf("        %s\n", file.c_str());
   for (const auto &file : report.copied)
@@ -524,12 +543,14 @@ int main(int argc, char *argv[]) {
     return kUsage;
   }
   // Why it does not start, to whoever double clicked it.
-  const auto tell = [&](const std::string &what) {
+  const auto tell = [&](std::string what, bool isLogged = true) {
     if (app && arguments.dialogs &&
-        arguments.engine.display != PhEngineDisplay::Off)
-      phShowError(app->name,
-                  what + "\n\nMore is in the log:\n" +
-                      PhFilePath::toUtf8(PhFilePath::localRoot() / "logs"));
+        arguments.engine.display != PhEngineDisplay::Off) {
+      if (isLogged)
+        what += "\n\nMore is in the log:\n" +
+                PhFilePath::toUtf8(PhFilePath::localRoot() / "logs");
+      phShowError(app->name, what);
+    }
   };
   if (!arguments.installs.empty()) {
     auto &engine = PhEngine::instance();
@@ -546,7 +567,10 @@ int main(int argc, char *argv[]) {
   if (projectFile.empty()) {
     std::fprintf(stderr, "PhantomRuntime: no project at '%s'\n",
                  arguments.project.c_str());
-    tell("Its files are damaged or not all there.");
+    // Before there is a log.
+    tell(arguments.problem.empty() ? "Its files are damaged or not all there."
+                                   : arguments.problem,
+         false);
     return kCouldNotStart;
   }
   // Made before the handlers go in, so none of them is the one to make it.

@@ -192,7 +192,13 @@ struct PhMovieRenderServer::Impl {
     PhProcess process;
     // What a script of the show starts goes with it.
     process.setProcessGroup(true);
-    if (!process.start(renderer, argumentsFor(entry)))
+    // What it was given at its launch: the variables go along by themselves.
+    std::vector<PhProcess::EnvVar> secrets;
+    for (const auto &[name, value] : PhEngine::instance().config().secrets)
+      if (const auto variable = PhEngineConfig::secretVariable(name);
+          variable != name)
+        secrets.emplace_back(variable, value);
+    if (!process.start(renderer, argumentsFor(entry), secrets))
       return PhDiagnostic::error("Cannot render: " + renderer +
                                  " did not start.");
 
