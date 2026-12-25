@@ -22,7 +22,7 @@ class PhantomEngineConan(ConanFile):
         self.requires("libpng/1.6.59")
         self.requires("libwebp/1.6.0")
         self.requires("openexr/3.5.5")
-        self.requires("libyuv/1997")
+        self.requires("libyuv/1999")
         self.requires("freetype/2.15.0")
         # Linux uses the system's (engine/CMakeLists.txt says why).
         if self.settings.os != "Linux":
