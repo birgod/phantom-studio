@@ -222,6 +222,14 @@ TEST_F(PhLottieLayersRender, Texts) {
                   R"(,{"t":20,"s":{"f":"F","fc":[0,0,1],"s":24,"j":2,)"
                   R"("t":"BC"}})"),
              fonts, 100);
+  // With a line over or under them.
+  for (const char *over : {"true", "false"})
+    expectSame(text(kTurning, R"("s":40,"j":2,"sc":[0,0.4,1],"sw":3,"of":)" +
+                                  std::string(over) + R"(,"t":"Rag")"),
+               fonts, 100);
+  expectSame(text(kMiddle + R"(,"o":)" + keys("100", "20"),
+                  R"("s":38.4,"j":2,"sc":[0,0.4,1],"sw":4,"t":"Bo")"),
+             fonts, 100);
 }
 
 TEST_F(PhLottieLayersRender, WhatFades) {

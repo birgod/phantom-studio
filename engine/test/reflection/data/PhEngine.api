@@ -7552,10 +7552,12 @@ type SceneComposite.TextAnimatorLayerComponent : LayerComponent
   property offset: float
   property opacity: float
   property order: TextAnimatorOrder
+  property outlineColor: Color
   property overlap: float
   property position: Vector2f [px]
   property progress: float
   property recolor: bool
+  property recolorOutline: bool
   property rotation: float [deg]
   property scale: Vector2f
   property seed: int
@@ -7578,6 +7580,10 @@ type SceneComposite.TextLayerComponent : LayerComponent
   property fontSize: int
   property letterSpacing: float
   property lineSpacing: float
+  property outlineBehind: bool
+  property outlineColor: Color
+  property outlineJoin: ShapeLineJoin
+  property outlineWidth: float
   property text: string
 type SceneComposite.TimelineLayerComponent : LayerComponent
   constructor()

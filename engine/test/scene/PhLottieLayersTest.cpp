@@ -337,12 +337,50 @@ TEST_F(PhLottieTexts, FontsComeWithTheFileOrAreTheNearest) {
   std::filesystem::remove_all(folder);
 }
 
+TEST_F(PhLottieTexts, OutlinesAreThoseOfTheText) {
+  const auto textIn = [](const PhLottieLayers::Made &all) {
+    return all.layers.empty()
+               ? nullptr
+               : all.layers[0]->getComponent<PhTextLayerComponent>();
+  };
+  const std::string line = R"(,"sc":[0,0,1],"sw":3)";
+  auto all = made(textFileOf(textOf(
+      kMiddle, always("Abc", line),
+      R"(,"a":[{"s":{},"a":{"sc":{"k":[1,0,0]},"so":{"k":50},"fo":{"k":0}}}])")));
+  EXPECT_TRUE(all.notes.empty()) << all.notes.front();
+  const auto *text = textIn(all);
+  ASSERT_TRUE(text);
+  EXPECT_NEAR(text->outlineWidth() * all.layers[0]->scale().x(), 3.0f, 1e-4f);
+  EXPECT_EQ(text->outlineColor(), PhColor(0.0f, 0.0f, 1.0f, 1.0f));
+  EXPECT_EQ(text->outlineJoin(), PhTextLayerComponent::Join::Round);
+  EXPECT_FALSE(text->outlineBehind()) << "over them, if nothing is said";
+  const auto *animator =
+      all.layers[0]->getComponent<PhTextAnimatorLayerComponent>();
+  ASSERT_TRUE(animator);
+  EXPECT_TRUE(animator->recolorsOutline());
+  EXPECT_EQ(animator->outlineColor(), PhColor(1.0f, 0.0f, 0.0f, 0.5f));
+  EXPECT_TRUE(animator->recolors());
+  EXPECT_FLOAT_EQ(animator->color().a, 0.0f);
+  EXPECT_EQ(animator->color().r, text->color().r);
+  EXPECT_FLOAT_EQ(animator->opacity(), 1.0f);
+
+  all =
+      made(textFileOf(textOf(kMiddle, always("Abc", line + R"(,"of":false)"))));
+  ASSERT_TRUE(textIn(all));
+  EXPECT_TRUE(textIn(all)->outlineBehind());
+  // One of no width is none.
+  all = made(
+      textFileOf(textOf(kMiddle, always("Abc", R"(,"sc":[0,0,1],"sw":0)"))));
+  ASSERT_TRUE(textIn(all));
+  EXPECT_FLOAT_EQ(textIn(all)->outlineWidth(), 0.0f);
+}
+
 TEST_F(PhLottieTexts, WhatATextCannotHaveIsSaid) {
   const auto all = made(textFileOf(textOf(
-      kMiddle, always("Abc", R"(,"sc":[0,0,1],"sw":2,"ca":2)"),
+      kMiddle, always("Abc", R"(,"ca":2)"),
       R"(,"p":{"m":0},"a":[{"s":{"t":1},"a":{}},{"s":{},"a":{"sk":{"k":9}}}])")));
   ASSERT_EQ(all.layers.size(), 1u);
-  EXPECT_EQ(all.notes.size(), 5u);
+  EXPECT_EQ(all.notes.size(), 4u);
   // Nor is anything made of what is no text.
   for (const char *document :
        {"[]", "{}", "3", R"([{"t":0}])", R"([{"t":0,"s":{"t":"a","s":-3}}])",

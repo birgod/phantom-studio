@@ -524,3 +524,119 @@ TEST(PhTextAnimatorTest, IsKeptInAFileAndIsForAText) {
   EXPECT_TRUE(all[0]->recolors());
   EXPECT_EQ(all[1]->seed(), 7);
 }
+
+// A line around each letter, in pixels, which leaves the text its size.
+TEST(PhTextOutlineTest, LiesAroundTheLetters) {
+  if (findFont().empty())
+    GTEST_SKIP() << "no TrueType font available on host";
+  PhLayer layer("Text");
+  auto text = addText(layer, "I");
+  text->onUpdateContent();
+  EXPECT_TRUE(text->overlays().empty());
+  const PhVector2f size = text->contentSize();
+  // The box of what is drawn, in pixels.
+  struct Box {
+    PhVector2f least{1e9f, 1e9f}, most{-1e9f, -1e9f};
+  };
+  const auto boxOf = [&](const PhShape2d &shape) {
+    Box box;
+    const size_t stride = shape.floatsPerVertex();
+    for (size_t i = 0; i + 1 < shape.vertices.size(); i += stride) {
+      const PhVector2f at(shape.vertices[i] * size.x(),
+                          shape.vertices[i + 1] * size.y());
+      box.least = {std::min(box.least.x(), at.x()),
+                   std::min(box.least.y(), at.y())};
+      box.most = {std::max(box.most.x(), at.x()),
+                  std::max(box.most.y(), at.y())};
+    }
+    return box;
+  };
+  const auto areaOf = [&](const PhShape2d &shape) {
+    const size_t stride = shape.floatsPerVertex();
+    const auto at = [&](size_t i) {
+      const float *v = &shape.vertices[shape.indices[i] * stride];
+      return PhVector2f(v[0] * size.x(), v[1] * size.y());
+    };
+    float area = 0.0f;
+    for (size_t i = 0; i + 2 < shape.indices.size(); i += 3) {
+      const PhVector2f a(at(i + 1) - at(i)), b(at(i + 2) - at(i));
+      area += std::abs(a.x() * b.y() - a.y() * b.x()) * 0.5f;
+    }
+    return area;
+  };
+  const Box letter = boxOf(*text->shape());
+
+  text->setOutlineWidth(6.0f);
+  text->setOutlineJoin(PhTextLayerComponent::Join::Miter);
+  text->onUpdateContent();
+  EXPECT_EQ(text->contentSize(), size);
+  ASSERT_EQ(text->overlays().size(), 1u);
+  EXPECT_TRUE(text->overlays()[0].under);
+  const Box line = boxOf(*text->overlays()[0].shape);
+  EXPECT_NEAR(line.least.x(), letter.least.x() - 3.0f, 0.05f);
+  EXPECT_NEAR(line.least.y(), letter.least.y() - 3.0f, 0.05f);
+  EXPECT_NEAR(line.most.x(), letter.most.x() + 3.0f, 0.05f);
+  EXPECT_NEAR(line.most.y(), letter.most.y() + 3.0f, 0.05f);
+  // An I is a bar, and what is further in than the line is left out of it.
+  const PhVector2f bar(letter.most - letter.least);
+  EXPECT_NEAR(areaOf(*text->overlays()[0].shape),
+              (bar.x() + 6.0f) * (bar.y() + 6.0f) -
+                  (bar.x() - 6.0f) * (bar.y() - 6.0f),
+              2.0f);
+  text->setOutlineBehind(false);
+  EXPECT_FALSE(text->overlays()[0].under);
+
+  // The same letters in another size have their line as wide.
+  text->setFontSize(50);
+  text->onUpdateContent();
+  const PhVector2f half = text->contentSize();
+  const auto &smaller = *text->overlays()[0].shape;
+  float least = 1e9f;
+  for (size_t i = 0; i + 1 < smaller.vertices.size();
+       i += smaller.floatsPerVertex())
+    least = std::min(least, smaller.vertices[i] * half.x());
+  EXPECT_NEAR(least, letter.least.x() * 0.5f - 3.0f, 0.05f);
+
+  text->setOutlineWidth(0.0f);
+  text->onUpdateContent();
+  EXPECT_TRUE(text->overlays().empty());
+  for (const float bad : {-3.0f, std::numeric_limits<float>::infinity(),
+                          std::numeric_limits<float>::quiet_NaN()})
+    text->setOutlineWidth(bad);
+  EXPECT_FLOAT_EQ(text->outlineWidth(), 0.0f);
+}
+
+TEST(PhTextOutlineTest, FadesAndIsColouredWithItsLetter) {
+  Animator animator;
+  animator.setSelection(Selection::Range);
+  animator.setEnd(0.5f);
+  animator.setOpacity(0.5f);
+  auto letters = arranged(U"ab", {&animator});
+  EXPECT_EQ(letters[0].outlineColor, PhColor(0.0f, 0.0f, 0.0f, 0.5f));
+  EXPECT_EQ(letters[1].outlineColor, PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+  animator.setRecolorsOutline(true);
+  animator.setOutlineColor(PhColor(1.0f, 0.0f, 0.0f, 1.0f));
+  letters = arranged(U"ab", {&animator});
+  EXPECT_EQ(letters[0].outlineColor, PhColor(1.0f, 0.0f, 0.0f, 0.5f));
+  EXPECT_EQ(letters[0].color, PhColor(1.0f, 1.0f, 1.0f, 0.5f));
+
+  if (findFont().empty())
+    GTEST_SKIP() << "no TrueType font available on host";
+  PhLayer layer("Text");
+  auto text = addText(layer, "ab");
+  text->setOutlineWidth(4.0f);
+  auto mover = addAnimator(layer);
+  mover->setSelection(Selection::Range);
+  mover->setOpacity(0.0f);
+  mover->setEnd(0.0f);
+  text->onUpdateContent();
+  ASSERT_EQ(text->overlays().size(), 1u);
+  const size_t both = text->overlays()[0].shape->indices.size();
+  EXPECT_EQ(text->overlays()[0].shape->layout, PhVertexLayout2d::Pos);
+  // One that cannot be seen is not drawn.
+  mover->setEnd(0.5f);
+  text->onUpdateContent();
+  ASSERT_EQ(text->overlays().size(), 1u);
+  EXPECT_EQ(text->overlays()[0].shape->layout, PhVertexLayout2d::PosPaint);
+  EXPECT_LT(text->overlays()[0].shape->indices.size(), both);
+}

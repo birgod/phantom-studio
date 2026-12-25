@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/PhColor.hpp"
+#include "core/PhOutlines.hpp"
 #include "core/PhRef.hpp"
 #include "font/PhTextLayout.hpp" // PhTextAlign
 #include "math/PhVector.hpp"     // PhVector2f
@@ -10,6 +11,7 @@
 #include "scene/composite/components/PhShapeProvider2d.hpp"
 
 #include <memory>
+#include <span>
 #include <string>
 
 class PhShape2d;
@@ -30,6 +32,8 @@ private:
   std::unique_ptr<Impl> _impl;
 
 public:
+  using Join = PhOutlines::Pen::Join;
+
   PhTextLayerComponent();
   ~PhTextLayerComponent() override;
 
@@ -55,6 +59,19 @@ public:
   void setLetterSpacing(float spacing);
   float letterSpacing() const;
 
+  // A line around each letter, in pixels of the layer: half of its width lies
+  // outside of them. None at 0.
+  void setOutlineWidth(float width);
+  float outlineWidth() const;
+  void setOutlineColor(const PhColor &color);
+  PhColor outlineColor() const;
+  void setOutlineJoin(Join join);
+  Join outlineJoin() const;
+  // Behind all letters, and else over them.
+  void setOutlineBehind(bool behind);
+  bool outlineBehind() const;
+
+  // Without the outline, which reaches past it.
   PhVector2f contentSize() const;
 
   // PhRef (not a bare shared_ptr) so reflection tags the property as a
@@ -64,6 +81,7 @@ public:
 
   // PhShapeProvider2d / PhMaterialProvider2d.
   const PhShape2d *shape() const override;
+  std::span<const Overlay> overlays() const override;
   PhMaterial2d *material() const override;
 
   void onUpdateContent() override;

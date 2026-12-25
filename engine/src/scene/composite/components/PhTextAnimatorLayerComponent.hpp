@@ -104,6 +104,15 @@ public:
   void setRecolors(bool recolors) { change(_recolors, recolors, "recolor"); }
   const PhColor &color() const { return _color; }
   void setColor(const PhColor &color) { change(_color, color, "color"); }
+  // Of the line around it, if the text has one.
+  bool recolorsOutline() const { return _recolorsOutline; }
+  void setRecolorsOutline(bool recolors) {
+    change(_recolorsOutline, recolors, "recolorOutline");
+  }
+  const PhColor &outlineColor() const { return _outlineColor; }
+  void setOutlineColor(const PhColor &color) {
+    change(_outlineColor, color, "outlineColor");
+  }
 
   bool hasLiveContent() const override;
   void onRewind() override;
@@ -115,11 +124,13 @@ public:
     float fontSize = 1.0f;
     float capHeight = 0.7f; // for a font size of 1
     PhColor color;
+    PhColor outlineColor{0.0f, 0.0f, 0.0f, 1.0f};
   };
   struct Letter {
     // From the glyph's own outline to pixels, the first line's baseline at 0.
     PhVectorTransform places;
-    PhColor color; // with its opacity
+    PhColor color; // with its opacity, as the other has it
+    PhColor outlineColor;
   };
   // One for each glyph of the layout, as all of them together have it.
   static std::vector<Letter>
@@ -128,7 +139,16 @@ public:
 
 private:
   // One of the things done, each of which wiggles by itself.
-  enum class Channel { X, Y, Rotation, Scale, Spacing, Opacity, Color };
+  enum class Channel {
+    X,
+    Y,
+    Rotation,
+    Scale,
+    Spacing,
+    Opacity,
+    Color,
+    OutlineColor
+  };
 
   bool isDone() const;
   // How much each of so many units has, before any chance.
@@ -155,5 +175,7 @@ private:
   float _opacity = 1.0f;
   bool _recolors = false;
   PhColor _color{1.0f, 0.5f, 0.0f, 1.0f};
+  bool _recolorsOutline = false;
+  PhColor _outlineColor{1.0f, 0.5f, 0.0f, 1.0f};
   PhContentPace _playing, _wiggling;
 };

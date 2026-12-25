@@ -1,5 +1,6 @@
 #include "scene/composite/components/PhTextLayerComponent.hpp"
 
+#include "os/PhParallel.hpp"
 #include "reflection/PhReflection.hpp"
 #include "render/PhDrawing.hpp"
 #include "render/PhShape2d.hpp"
@@ -13,7 +14,32 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <unordered_map>
+#include <utility>
 #include <vector>
+
+namespace {
+
+// All that is nearer than half of `width` to the edge of a letter, for a font
+// size of 1.
+PhGlyphMesh lineAround(const PhGlyphContours &contours, float width,
+                       PhOutlines::Pen::Join join) {
+  PhOutlines::Pen pen;
+  pen.join = join;
+  pen.tolerance = 2e-4f;
+  // Parts of a letter may overlap, and have no line where they do.
+  const auto edge = PhOutlines::enclosed(contours);
+  auto rings = PhOutlines::grown(edge, width * 0.5f, pen);
+  for (PhOutlines::Outline &inner :
+       PhOutlines::grown(edge, width * -0.5f, pen)) {
+    std::ranges::reverse(inner);
+    rings.push_back(std::move(inner));
+  }
+  auto [points, indices] = PhOutlines::triangles(rings, false);
+  return {std::move(points), std::move(indices)};
+}
+
+} // namespace
 
 struct PhTextLayerComponent::Impl {
   PhLayer *connectedLayer = nullptr; // whose size changes are listened to
@@ -37,6 +63,21 @@ struct PhTextLayerComponent::Impl {
   PhShape2d shape; // glyph triangles normalized to the node [0,1] frame
   uint64_t revision = 0;
 
+  float outlineWidth = 0.0f;
+  Join outlineJoin = Join::Round;
+  bool outlineBehind = true;
+  PhTextMaterial2d outlineMaterial; // holds its colour
+  PhShape2d outline;
+  Overlay overlay; // as it was last asked for
+  // Of each letter there was, for a font size of 1, and what they are made for.
+  struct Lines {
+    std::shared_ptr<const PhFontFace> face;
+    float width = 0.0f;
+    Join join = Join::Round;
+    std::unordered_map<char32_t, PhGlyphMesh> of;
+  } lines;
+  void makeLines(); // of all letters of the layout
+
   std::vector<const PhTextAnimatorLayerComponent *> animators;
   std::vector<uint64_t> animated; // their revisions the shape is of
 
@@ -46,8 +87,29 @@ struct PhTextLayerComponent::Impl {
   bool dirty = true;
 };
 
-PhTextLayerComponent::PhTextLayerComponent()
-    : _impl(std::make_unique<Impl>()) {}
+void PhTextLayerComponent::Impl::makeLines() {
+  const float width = outlineWidth / static_cast<float>(fontSize);
+  if (lines.face != laidOutWith || lines.width != width ||
+      lines.join != outlineJoin)
+    lines = {laidOutWith, width, outlineJoin, {}};
+  std::vector<std::pair<const PhGlyphContours *, PhGlyphMesh *>> missing;
+  for (const PhPositionedGlyph &glyph : layout.glyphs)
+    if (const auto [at, isNew] = lines.of.try_emplace(glyph.codepoint); isNew)
+      missing.emplace_back(&laidOutWith->glyphContours(glyph.codepoint),
+                           &at->second);
+  // Where the width moves that is all of them in every frame, and each takes
+  // as long as some ten thousands of pixels do.
+  constexpr int kPixelsOfALetter = 25000;
+  const int count = static_cast<int>(std::min<size_t>(missing.size(), 50000));
+  phParallelRows(kPixelsOfALetter, count, [&](int first, int last) {
+    for (int i = first; i < last; ++i)
+      *missing[i].second = lineAround(*missing[i].first, width, outlineJoin);
+  });
+}
+
+PhTextLayerComponent::PhTextLayerComponent() : _impl(std::make_unique<Impl>()) {
+  _impl->outlineMaterial.color = PhColor(0.0f, 0.0f, 0.0f, 1.0f);
+}
 PhTextLayerComponent::~PhTextLayerComponent() = default;
 
 void PhTextLayerComponent::onOwnerChanged() {
@@ -144,6 +206,49 @@ float PhTextLayerComponent::letterSpacing() const {
   return _impl->letterSpacing;
 }
 
+void PhTextLayerComponent::setOutlineWidth(float width) {
+  width = std::max(width, 0.0f);
+  if (!std::isfinite(width) || _impl->outlineWidth == width)
+    return;
+  _impl->outlineWidth = width;
+  _impl->dirty = true;
+  notifyPropertyChanged("outlineWidth");
+}
+float PhTextLayerComponent::outlineWidth() const { return _impl->outlineWidth; }
+
+void PhTextLayerComponent::setOutlineColor(const PhColor &color) {
+  if (_impl->outlineMaterial.color == color)
+    return;
+  _impl->outlineMaterial.color = color;
+  if (!_impl->animators.empty())
+    _impl->dirty = true;
+  notifyPropertyChanged("outlineColor");
+}
+PhColor PhTextLayerComponent::outlineColor() const {
+  return _impl->outlineMaterial.color;
+}
+
+void PhTextLayerComponent::setOutlineJoin(Join join) {
+  if (_impl->outlineJoin == join)
+    return;
+  _impl->outlineJoin = join;
+  _impl->dirty = true;
+  notifyPropertyChanged("outlineJoin");
+}
+PhTextLayerComponent::Join PhTextLayerComponent::outlineJoin() const {
+  return _impl->outlineJoin;
+}
+
+void PhTextLayerComponent::setOutlineBehind(bool behind) {
+  if (_impl->outlineBehind == behind)
+    return;
+  _impl->outlineBehind = behind;
+  notifyPropertyChanged("outlineBehind");
+}
+bool PhTextLayerComponent::outlineBehind() const {
+  return _impl->outlineBehind;
+}
+
 PhVector2f PhTextLayerComponent::contentSize() const {
   return _impl->contentSize;
 }
@@ -227,45 +332,44 @@ void PhTextLayerComponent::syncFontSizeToLayer() {
 }
 
 void PhTextLayerComponent::rebuild() {
-  _impl->shape.vertices.clear();
-  _impl->shape.indices.clear();
-  _impl->shape.layout = PhVertexLayout2d::Pos;
+  for (PhShape2d *shape : {&_impl->shape, &_impl->outline}) {
+    shape->vertices.clear();
+    shape->indices.clear();
+    shape->layout = PhVertexLayout2d::Pos;
+    shape->revision = ++_impl->revision;
+  }
   _impl->dirty = false;
 
   if (!updateLayout() || _impl->text.empty() || !_impl->font ||
-      _impl->layout.glyphs.empty()) {
-    _impl->shape.revision = ++_impl->revision;
+      _impl->layout.glyphs.empty())
     return;
-  }
 
   const float cw = _impl->contentSize.x();
   const float ch = _impl->contentSize.y();
-  if (cw <= 0.0f || ch <= 0.0f) {
-    _impl->shape.revision = ++_impl->revision;
+  if (cw <= 0.0f || ch <= 0.0f)
     return;
-  }
 
   const PhFontFace &font = *_impl->laidOutWith;
   const PhTextLayout &layout = _impl->layout;
   const float fs = static_cast<float>(_impl->fontSize);
   const float ascent = font.metrics().ascent * fs;
+  const bool hasLine = _impl->outlineWidth > 0.0f;
   // Normalize pixel-space glyph coords to the node [0,1] frame so the generic
   // renderer's getRenderMatrix (node.size == contentSize) reproduces the exact
   // pixel placement (pivot cancels; fontSize cancels — geometry is scale-free).
   // `places` takes a glyph's outline to pixels.
-  auto &verts = _impl->shape.vertices;
-  auto &indices = _impl->shape.indices;
-  bool coloured = false;
-  const auto put = [&](char32_t glyph, const PhVectorTransform &places,
-                       const PhColor &own) {
-    const PhGlyphMesh &mesh = font.glyphMesh(glyph);
+  const auto put = [&](PhShape2d &shape, const PhGlyphMesh &mesh,
+                       const PhVectorTransform &places, const PhColor &own) {
     if (mesh.vertices.empty())
       return;
     const float m[6] = {places[0] / cw, places[1] / ch,
                         places[2] / cw, places[3] / ch,
                         places[4] / cw, places[5] / ch + 1.0f - ascent / ch};
+    auto &verts = shape.vertices;
+    auto &indices = shape.indices;
+    const bool coloured = shape.layout == PhVertexLayout2d::PosPaint;
     const size_t from = verts.size();
-    const size_t stride = _impl->shape.floatsPerVertex();
+    const size_t stride = shape.floatsPerVertex();
     const uint32_t base = static_cast<uint32_t>(from / stride);
     verts.resize(from + mesh.vertices.size() * stride);
     float *to = verts.data() + from;
@@ -286,26 +390,40 @@ void PhTextLayerComponent::rebuild() {
       indices[first + i] = base + mesh.indices[i];
   };
 
+  if (hasLine)
+    _impl->makeLines();
   if (_impl->animators.empty()) {
-    for (const PhPositionedGlyph &pg : layout.glyphs)
-      put(pg.codepoint, {fs, 0.0f, 0.0f, fs, pg.x * fs, pg.y * fs}, color());
-  } else {
-    const auto letters = PhTextAnimatorLayerComponent::arranged(
-        {layout, _impl->align, fs, _impl->capHeight, color()},
-        _impl->animators);
-    coloured = std::ranges::any_of(
-        letters, [&](const auto &letter) { return letter.color != color(); });
-    if (coloured)
-      _impl->shape.layout = PhVertexLayout2d::PosPaint;
-    for (size_t i = 0; i < letters.size(); ++i) {
-      const auto &[places, own] = letters[i];
-      const bool seen = !coloured || own.a > 0.0f;
-      if (seen &&
-          std::ranges::all_of(places, [](float m) { return std::isfinite(m); }))
-        put(layout.glyphs[i].codepoint, places, own);
+    for (const PhPositionedGlyph &pg : layout.glyphs) {
+      const PhVectorTransform places{fs, 0.0f, 0.0f, fs, pg.x * fs, pg.y * fs};
+      put(_impl->shape, font.glyphMesh(pg.codepoint), places, color());
+      if (hasLine)
+        put(_impl->outline, _impl->lines.of.at(pg.codepoint), places,
+            outlineColor());
     }
+    return;
   }
-  _impl->shape.revision = ++_impl->revision;
+  const auto letters = PhTextAnimatorLayerComponent::arranged(
+      {layout, _impl->align, fs, _impl->capHeight, color(), outlineColor()},
+      _impl->animators);
+  // Those with colours of their own have them in the shape.
+  if (std::ranges::any_of(
+          letters, [&](const auto &letter) { return letter.color != color(); }))
+    _impl->shape.layout = PhVertexLayout2d::PosPaint;
+  if (std::ranges::any_of(letters, [&](const auto &letter) {
+        return letter.outlineColor != outlineColor();
+      }))
+    _impl->outline.layout = PhVertexLayout2d::PosPaint;
+  for (size_t i = 0; i < letters.size(); ++i) {
+    const auto &[places, own, line] = letters[i];
+    if (!std::ranges::all_of(places, [](float m) { return std::isfinite(m); }))
+      continue;
+    const char32_t letter = layout.glyphs[i].codepoint;
+    if (_impl->shape.layout == PhVertexLayout2d::Pos || own.a > 0.0f)
+      put(_impl->shape, font.glyphMesh(letter), places, own);
+    if (hasLine &&
+        (_impl->outline.layout == PhVertexLayout2d::Pos || line.a > 0.0f))
+      put(_impl->outline, _impl->lines.of.at(letter), places, line);
+  }
 }
 
 const PhShape2d *PhTextLayerComponent::shape() const { return &_impl->shape; }
@@ -313,6 +431,17 @@ PhMaterial2d *PhTextLayerComponent::material() const {
   if (_impl->shape.layout == PhVertexLayout2d::PosPaint)
     return &_impl->letterMaterial;
   return &_impl->material;
+}
+
+std::span<const PhShapeProvider2d::Overlay>
+PhTextLayerComponent::overlays() const {
+  if (_impl->outline.empty())
+    return {};
+  const PhMaterial2d *material = &_impl->outlineMaterial;
+  if (_impl->outline.layout == PhVertexLayout2d::PosPaint)
+    material = &_impl->letterMaterial;
+  _impl->overlay = {&_impl->outline, material, _impl->outlineBehind};
+  return {&_impl->overlay, 1};
 }
 
 void PhTextLayerComponent::onUpdateContent() {
@@ -384,6 +513,22 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Added between a letter and the next, as a part of the font size: "
             "0.1 is a tenth of it.")
+      .property("outlineWidth", &PhTextLayerComponent::outlineWidth,
+                &PhTextLayerComponent::setOutlineWidth)
+      .meta(PhMeta::Min, 0)
+      .meta(PhMeta::Description,
+            "Of a line around the letters, in pixels of the layer. Half of it "
+            "lies outside of them. 0 is none.")
+      .property("outlineColor", &PhTextLayerComponent::outlineColor,
+                &PhTextLayerComponent::setOutlineColor)
+      .property("outlineJoin", &PhTextLayerComponent::outlineJoin,
+                &PhTextLayerComponent::setOutlineJoin)
+      .meta(PhMeta::Description, "The corners of that line.")
+      .property("outlineBehind", &PhTextLayerComponent::outlineBehind,
+                &PhTextLayerComponent::setOutlineBehind)
+      .meta(PhMeta::Description,
+            "Has the line behind all of the letters, so that they stay as "
+            "bold as they are, and else over them.")
       .readOnlyProperty("contentSize", &PhTextLayerComponent::contentSize)
       .meta(PhMeta::EditorVisible, false)
       .meta(PhMeta::Transient);

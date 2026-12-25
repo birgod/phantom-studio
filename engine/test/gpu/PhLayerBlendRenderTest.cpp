@@ -440,6 +440,32 @@ TEST_F(PhLayerBlendRender, LettersHaveTheirOwnColours) {
   ASSERT_TRUE(fixture.readBack(image));
   EXPECT_NEAR(most(0, 31).r, 0.25f, 0.02f);
   EXPECT_NEAR(most(33, 64).g, 0.5f, 0.02f);
+
+  // A line around them fades with its letter, and may have its own colour too.
+  renderer->setTint(PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+  text->setOutlineWidth(4.0f);
+  text->setOutlineColor(PhColor(0.0f, 0.0f, 1.0f, 1.0f));
+  const auto mostBlue = [&](int from, int to) {
+    float blue = 0.0f;
+    for (int y = 0; y < kCanvasSize; ++y)
+      for (int x = from; x < to; ++x)
+        blue = std::max(blue, image.getPixel(x, y).b);
+    return blue;
+  };
+  const auto draw = [&] {
+    text->onUpdateContent();
+    fixture.scene.beginRenderEpoch();
+    return fixture.readBack(image);
+  };
+  ASSERT_TRUE(draw());
+  EXPECT_NEAR(mostBlue(0, 28), 0.5f, 0.02f);
+  EXPECT_NEAR(mostBlue(36, 64), 1.0f, 0.02f);
+  EXPECT_NEAR(most(36, 64).g, 1.0f, 0.02f) << "the letters are over it";
+  animator->setRecolorsOutline(true);
+  animator->setOutlineColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+  ASSERT_TRUE(draw());
+  EXPECT_NEAR(mostBlue(0, 28), 0.0f, 0.02f);
+  EXPECT_NEAR(mostBlue(36, 64), 1.0f, 0.02f);
 }
 
 // A line around a shape is drawn over its fill, and without one alone: both by

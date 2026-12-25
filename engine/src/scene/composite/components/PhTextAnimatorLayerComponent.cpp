@@ -275,7 +275,8 @@ Animator::arranged(const Text &text,
   for (size_t i = 0; i < count; ++i)
     letters[i] = {{text.fontSize, 0.0f, 0.0f, text.fontSize, along[i],
                    glyphs[i].y * text.fontSize},
-                  text.color};
+                  text.color,
+                  text.outlineColor};
 
   // Letters within their word, and that within its line. Those of one kind turn
   // about where they are in the text, wherever another has moved them.
@@ -323,19 +324,26 @@ Animator::arranged(const Text &text,
                 {1.0f + (animator._scale.x() - 1.0f) * larger,
                  1.0f + (animator._scale.y() - 1.0f) * larger}));
       }
-      if (animator._opacity == 1.0f && !animator._recolors)
+      if (animator._opacity == 1.0f && !animator._recolors &&
+          !animator._recolorsOutline)
         continue;
       for (size_t i = 0; i < count; ++i) {
         const int which = of.of[i];
         if (which < 0)
           continue;
-        PhColor &color = letters[i].color;
+        PhColor &color = letters[i].color, &line = letters[i].outlineColor;
         if (animator._recolors)
           color = mixed(color, animator._color,
                         std::clamp(part(which, Channel::Color), 0.0f, 1.0f));
-        color.a *=
+        if (animator._recolorsOutline)
+          line =
+              mixed(line, animator._outlineColor,
+                    std::clamp(part(which, Channel::OutlineColor), 0.0f, 1.0f));
+        const float opacity =
             std::lerp(1.0f, animator._opacity,
                       std::clamp(part(which, Channel::Opacity), 0.0f, 1.0f));
+        color.a *= opacity;
+        line.a *= opacity;
       }
     }
     for (size_t i = 0; i < count; ++i) {
@@ -491,6 +499,13 @@ PH_REGISTRATION {
       .property("recolor", &Animator::recolors, &Animator::setRecolors)
       .property("color", &Animator::color, &Animator::setColor)
       .meta(PhMeta::EditorVisibleWhen, "recolor")
+      .meta(PhMeta::EditorVisibleEquals, true)
+      .property("recolorOutline", &Animator::recolorsOutline,
+                &Animator::setRecolorsOutline)
+      .meta(PhMeta::Description, "If the text has an outline.")
+      .property("outlineColor", &Animator::outlineColor,
+                &Animator::setOutlineColor)
+      .meta(PhMeta::EditorVisibleWhen, "recolorOutline")
       .meta(PhMeta::EditorVisibleEquals, true)
       .property("wiggle", &Animator::wiggle, &Animator::setWiggle)
       .meta(PhMeta::Min, 0)

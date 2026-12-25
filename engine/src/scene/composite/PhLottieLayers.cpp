@@ -1746,7 +1746,15 @@ private:
     text->setText(phFromCodePoints(letters));
     text->setFontSize(pixels);
     text->setFont(PhRef<PhFontResource>(font.resource));
-    text->setColor(textColor(said));
+    const bool hasLine = hasOutline(said);
+    // Without a colour the letters are but their outlines.
+    const PhColor fill = textColor(said["fc"], hasLine);
+    text->setColor(fill);
+    if (hasLine) {
+      text->setOutlineWidth(static_cast<float>(said["sw"].asDouble() / larger));
+      text->setOutlineColor(textColor(said["sc"]));
+      text->setOutlineBehind(said.has("of") && !said["of"].asBool());
+    }
 
     // By its first line, which stays where it is however many there are.
     made->setPivot({along, 1.0f});
@@ -1763,7 +1771,8 @@ private:
     const double capital = font.face->glyphMetrics(U'H').bearingY;
     for (const PhArchive &animator : whole["a"].elements())
       moveLetters(*made, animator, whole["m"], letters, larger,
-                  (capital > 0.0 ? capital : metrics.ascent) * size, clock);
+                  (capital > 0.0 ? capital : metrics.ascent) * size, *text,
+                  clock);
   }
 
   // Of the letters of a font as the file has them: so its lines end where they
@@ -1791,12 +1800,13 @@ private:
         return ascent * 0.01;
     return otherwise;
   }
-  PhColor textColor(const PhArchive &said) {
-    const bool hasLine = said["sc"].size() >= 3 && said["sw"].asDouble() > 0.0;
-    if (hasLine)
-      note("The outlines of texts are left out.");
-    const PhArchive &color =
-        said["fc"].size() >= 3 || !hasLine ? said["fc"] : said["sc"];
+  static bool hasOutline(const PhArchive &said) {
+    const double width = said["sw"].asDouble();
+    return said["sc"].size() >= 3 && width > 0.0 && width < 1e5;
+  }
+  PhColor textColor(const PhArchive &color, bool isNoneWithout = false) const {
+    if (isNoneWithout && color.size() < 3)
+      return PhColor(0.0f, 0.0f, 0.0f, 0.0f);
     const auto part = [&](size_t i) {
       return static_cast<float>(std::clamp(color[i].asDouble(), 0.0, 1.0));
     };
@@ -1807,7 +1817,8 @@ private:
   // is how much larger they are than on their layer, and `capital` how high.
   void moveLetters(PhLayer &on, const PhArchive &from,
                    const PhArchive &grouping, const std::u32string &letters,
-                   double larger, double capital, const Clock &clock) {
+                   double larger, double capital,
+                   const PhTextLayerComponent &text, const Clock &clock) {
     using Animator = PhTextAnimatorLayerComponent;
     using Falloff = Animator::Falloff;
     using Unit = Animator::Unit;
@@ -1892,28 +1903,30 @@ private:
     if (style.has("t"))
       drive(*made, "letterSpacing",
             {of(number(style, "t"), &clock, 0, 1.0 / larger)}, kPixels);
-    // There are no lines to be faded apart from what they are around.
-    const bool isFaded = style.has("o"), isFillFaded = style.has("fo");
-    if (isFaded && isFillFaded) {
-      const Value *all = number(style, "o", 100.0),
-                  *fill = number(style, "fo", 100.0);
-      drive(*made, "opacity",
-            {by(
-                [all, fill, &clock](double seconds) {
-                  const double frame = clock.frameAt(seconds);
-                  return all->at(frame, 0) * fill->at(frame, 0) * 1e-4;
-                },
-                all->moves() || fill->moves())});
-    } else if (isFaded || isFillFaded) {
-      drive(*made, "opacity",
-            {of(number(style, isFaded ? "o" : "fo", 100.0), &clock, 0, 0.01)});
-    }
-    if (style.has("fc")) {
+    if (style.has("o"))
+      drive(*made, "opacity", {of(number(style, "o", 100.0), &clock, 0, 0.01)});
+    // The colours of the letters and of their outlines, with the opacity each
+    // has by itself.
+    const auto recolor = [&](const char *key, const char *opacity,
+                             const char *property, const PhColor &own) {
+      const bool isColored = style.has(key);
+      const Value *color = value(style[key], 3);
+      const auto part = [&](size_t i, float otherwise) {
+        return isColored ? of(color, &clock, i, tintOf(i)) : still(otherwise);
+      };
+      drive(*made, property,
+            {part(0, own.r), part(1, own.g), part(2, own.b),
+             of(number(style, opacity, 100.0), &clock, 0,
+                isColored ? 0.01 : own.a * 0.01)});
+    };
+    if (style.has("fc") || style.has("fo")) {
       made->setRecolors(true);
-      const Value *color = value(style["fc"], 3);
-      drive(*made, "color",
-            {of(color, &clock, 0, tintOf(0)), of(color, &clock, 1, tintOf(1)),
-             of(color, &clock, 2, tintOf(2)), still(1.0)});
+      recolor("fc", "fo", "color", text.color());
+    }
+    const bool hasLine = text.outlineWidth() > 0.0f;
+    if (hasLine && (style.has("sc") || style.has("so"))) {
+      made->setRecolorsOutline(true);
+      recolor("sc", "so", "outlineColor", text.outlineColor());
     }
     for (const char *key :
          {"fh", "fs", "fb", "sw", "ls", "sk", "rx", "ry", "bl"})
@@ -3149,7 +3162,8 @@ private:
       count += (shape->fill() != Fill::None) + (shape->lineWidth() > 0.0f) +
                layer.getComponents<PhShapePartLayerComponent>().size() +
                layer.getComponents<PhShapeRepeaterLayerComponent>().size();
-    count += layer.getComponent<PhTextLayerComponent>() ? 1 : 0;
+    if (const auto *text = layer.getComponent<PhTextLayerComponent>())
+      count += 1 + (text->outlineWidth() > 0.0f);
     if (!layer.getComponent<PhShapeMergeLayerComponent>())
       for (const PhLayer *each : layer.children())
         count += std::max<size_t>(paintsOf(*each), 1);
@@ -3271,8 +3285,11 @@ private:
           box.most.x() > page.most.x() + 0.5f ||
           box.most.y() > page.most.y() + 0.5f)
         return true;
-    } else if (layer.getComponent<PhTextLayerComponent>()) {
-      const Box box = moved(m, rectOf(layer));
+    } else if (const auto *text = layer.getComponent<PhTextLayerComponent>()) {
+      const Box own = rectOf(layer);
+      const PhVector2f half(text->outlineWidth() * 0.5f,
+                            text->outlineWidth() * 0.5f);
+      const Box box = moved(m, {own.least - half, own.most + half});
       if (layer.getComponent<PhTextAnimatorLayerComponent>() ||
           box.least.x() < page.least.x() - 0.5f ||
           box.least.y() < page.least.y() - 0.5f ||
