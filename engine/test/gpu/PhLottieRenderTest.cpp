@@ -7,6 +7,7 @@
 #include <gpu/PhGpuDevice.hpp>
 #include <gpu/PhGpuServer.hpp>
 #include <gpu/PhGpuTexture.hpp>
+#include <os/PhFile.hpp>
 #include <render/PhVectorCanvas2d.hpp>
 #include <render/PhVectorRenderer2d.hpp>
 
@@ -104,7 +105,7 @@ std::string text(const std::string &said, const std::string &font,
                       R"(}}]},"a":[]})");
 }
 
-std::string base64(const PhByteArray &bytes) {
+template <typename Bytes> std::string base64(const Bytes &bytes) {
   static constexpr char kLetters[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
                                      "abcdefghijklmnopqrstuvwxyz0123456789+/";
   std::string out;
@@ -294,6 +295,24 @@ TEST_F(PhLottieRender, TextFindsItsFontByFamilyAndStyle) {
     return render(file(layer, fonts)).covered();
   };
   EXPECT_GT(width("F1"), width("F2") * 1.2);
+}
+
+// ThorVG lets go of such a font only as the process ends: that this one ends as
+// it should is what is tested here, too.
+TEST_F(PhLottieRender, AFileMayBringItsFont) {
+  const auto info = PhFontSystem::find("", "Arial", "Regular");
+  if (!info)
+    GTEST_SKIP() << "no Arial";
+  PhFile font(info->file);
+  ASSERT_TRUE(font.open(PhFile::ReadOnly));
+  std::string layer = text("Hi", "Own");
+  layer.replace(layer.find(R"("ks":{})"), 7,
+                R"("ks":{"p":{"a":0,"k":[4,44]}})");
+  const std::string json =
+      file(layer, R"("fonts":{"list":[{"fName":"Own","fFamily":"Its Own",)"
+                  R"("fStyle":"Regular","fPath":"data:font/ttf;base64,)" +
+                      base64(font.readAllBytes()) + R"(","origin":3}]},)");
+  EXPECT_GT(render(json).covered(), 40.0);
 }
 
 TEST_F(PhLottieRender, EffectsChangeALayersColours) {

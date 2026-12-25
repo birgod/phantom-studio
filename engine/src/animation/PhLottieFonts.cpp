@@ -35,6 +35,7 @@ public:
       return nullptr;
     FT_Face made = nullptr;
     auto &library = PhFontLibrary::instance();
+    static const End end; // before the library, which is older
     std::lock_guard lock(library.mutex());
     if (FT_New_Memory_Face(library.handle(), bytes->data(),
                            static_cast<FT_Long>(bytes->size()), index,
@@ -47,6 +48,8 @@ public:
     return std::shared_ptr<Face>(new Face(std::move(bytes), made));
   }
   ~Face() {
+    if (_isOver)
+      return; // it is gone with the library
     std::lock_guard lock(PhFontLibrary::instance().mutex());
     FT_Done_Face(_face);
   }
@@ -64,6 +67,13 @@ private:
       : _bytes(std::move(bytes)), _face(face) {}
   std::shared_ptr<const Bytes> _bytes;
   FT_Face _face;
+
+  // ThorVG lets go of what a file brought along only as the process ends, when
+  // the library may be gone.
+  struct End {
+    ~End() { _isOver = true; }
+  };
+  static inline bool _isOver = false;
 };
 
 // Of the whole process, and until its end: ThorVG keeps what it has loaded.
