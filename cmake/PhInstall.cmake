@@ -98,8 +98,9 @@ function(ph_install_target TARGET_NAME)
     if(APPLE)
         get_target_property(TARGET_TYPE ${TARGET_NAME} TYPE)
         if(TARGET_TYPE STREQUAL "EXECUTABLE")
+            # Beside itself too: a project exported as a folder has it so.
             set_property(TARGET ${TARGET_NAME} PROPERTY INSTALL_RPATH
-                "@executable_path/../Frameworks")
+                "@executable_path/../Frameworks" "@loader_path")
         else()
             set_property(TARGET ${TARGET_NAME} PROPERTY INSTALL_RPATH
                 "@loader_path")

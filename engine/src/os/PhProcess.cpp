@@ -110,6 +110,26 @@ std::string PhProcess::currentProgram() {
 #endif
 }
 
+std::string PhProcess::run(const std::string &program,
+                           const std::vector<std::string> &args,
+                           const std::vector<EnvVar> &envSet,
+                           std::string *said) {
+  PhProcess process;
+  if (!process.start(program, args, envSet))
+    return program + " did not start";
+  process.closeStdin();
+  std::string all;
+  for (std::string line; process.readLine(line);)
+    if (!line.empty())
+      all += (all.empty() ? "" : " ") + line;
+  const int code = process.wait();
+  if (said)
+    *said = all;
+  if (code == 0)
+    return {};
+  return all.empty() ? program + " ended with " + std::to_string(code) : all;
+}
+
 bool PhProcess::writeLine(const std::string &line) {
   return write(line + "\n");
 }

@@ -69,6 +69,8 @@ struct PH_API PhEngineConfig {
   // closing ends it, and it has the plugins it came with and none that were
   // installed on this machine.
   std::string application;
+  // What the desktop knows its windows by (PhExportedApp::identifier).
+  std::string applicationId;
 
   // PH_USER_DIR, PH_SAFE_MODE=1, PH_DISABLE_PLUGINS=A,B, PH_DISPLAY=off,
   // PH_GPU=required|optional|off, PH_GPU_VALIDATION=1, PH_SCENE_THREADED=0,

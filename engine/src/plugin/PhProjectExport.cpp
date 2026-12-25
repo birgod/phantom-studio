@@ -14,8 +14,11 @@
 #include "ml/PhMlBackend.hpp"
 #include "os/PhFile.hpp"
 #include "os/PhFilePath.hpp"
+#include "os/PhProcess.hpp"
 #include "output/PhOutputBindings.hpp"
 #include "plugin/PhInstaller.hpp"
+#include "plugin/PhLinuxArchive.hpp"
+#include "plugin/PhMacApplication.hpp"
 #include "plugin/PhPluginManifest.hpp"
 #include "plugin/PhPluginServer.hpp"
 #include "plugin/PhPluginSettings.hpp"
@@ -559,22 +562,26 @@ struct Planner {
       }
       if (chosen.carriesOutputs)
         outputs();
-      forWindows(chosen);
+      package(chosen);
     }
-#ifdef _WIN32
+#if defined(_WIN32)
     program += ".exe";
+#elif defined(__APPLE__)
+    if (chosen.form == PhExportForm::Application)
+      program += ".app";
 #endif
     report.program = program;
   }
 
-  // An installer and a signature, and what this machine lacks for them.
-  void forWindows(const PhExportSettings &chosen) {
-#ifdef _WIN32
+  // One file to hand on and a signature, and what this machine lacks for them.
+  void package(const PhExportSettings &chosen) {
+    const auto *own = PhSettingsServer::section<PhSigningSettings>();
+    [[maybe_unused]] const PhSigningSettings signing =
+        own ? *own : PhSigningSettings{};
+#if defined(_WIN32)
     if (chosen.isSigned) {
-      const auto *settings = PhSettingsServer::section<PhSigningSettings>();
       std::string error;
-      report.signer = PhProgramSigner::of(
-          settings ? *settings : PhSigningSettings{}, error);
+      report.signer = PhProgramSigner::of(signing, error);
       if (!report.signer)
         report.errors.push_back(error);
     }
@@ -585,11 +592,27 @@ struct Planner {
             "An installer needs NSIS, which this computer does not have: get "
             "it from https://nsis.sourceforge.io");
     }
+#elif defined(__APPLE__)
+    if (chosen.isSigned) {
+      if (signing.certificate.empty())
+        report.errors.push_back(
+            "Signing needs a certificate: give the name of one in the "
+            "keychain (Developer ID Application: ...) in Settings > Signing");
+      report.macSigning = {signing.certificate, signing.notary};
+      if (signing.notary.empty())
+        report.warnings.push_back(
+            "It is signed but not notarized, so a Mac that downloads it asks "
+            "its owner to allow it: name the profile of notarytool in "
+            "Settings > Signing");
+    }
+    if (chosen.installer)
+      report.installerMaker = "hdiutil";
 #else
-    if (chosen.installer || chosen.isSigned)
+    if (chosen.isSigned)
       report.warnings.push_back(
-          "Installers and signatures are made only where the export is on "
-          "Windows");
+          "It is not signed: programs for Linux have no signature");
+    if (chosen.installer)
+      report.installerMaker = PhProcess::findProgram("tar");
 #endif
   }
 
@@ -597,7 +620,20 @@ struct Planner {
     if (file.empty())
       return;
     std::string error;
+#ifdef _WIN32
     report.icon = phReadProgramIcon(file, error);
+#else
+    report.icon = phReadProgramIcon(file, error, 1024);
+    // An .ico may hold others, which only Windows reads.
+    std::erase_if(report.icon, [](const PhProgramIcon &picture) {
+      constexpr uint8_t kPng[] = {0x89, 'P', 'N', 'G'};
+      return picture.bytes.size() < std::size(kPng) ||
+             !std::equal(std::begin(kPng), std::end(kPng),
+                         picture.bytes.begin());
+    });
+    if (report.icon.empty() && error.empty())
+      error = std::format("The icon {} holds no PNG: give a picture", file);
+#endif
     if (report.icon.empty())
       report.errors.push_back(error);
   }
@@ -685,6 +721,26 @@ int64_t copyTree(const fs::path &from, const fs::path &to,
   return bytes;
 }
 
+// Where the parts of an export go in its folder. An application of macOS is a
+// bundle, which has a place for each kind of them (PhMacApplication); anything
+// else is one folder.
+struct Places {
+  fs::path program;   // the file itself
+  fs::path libraries; // a folder, as is
+  fs::path files;     // what is exe:// to the program
+};
+Places placesIn(const fs::path &folder, const PhExportReport &report) {
+  const fs::path program = PhFilePath::fromUtf8(report.program);
+#ifdef __APPLE__
+  if (report.form == PhExportForm::Application) {
+    const fs::path contents = folder / program / "Contents";
+    return {contents / "MacOS" / PhFilePath::fromUtf8(report.app.name),
+            contents / "Frameworks", contents / "Resources"};
+  }
+#endif
+  return {folder / program, folder, folder};
+}
+
 // The folder is fine to write into: absent, empty, or an earlier export.
 bool prepareFolder(const fs::path &folder, const fs::path &project,
                    PhExportReport &report) {
@@ -708,8 +764,7 @@ bool prepareFolder(const fs::path &folder, const fs::path &project,
   }
   if (fs::is_empty(out, error))
     return true;
-  if (!fs::exists(out / kReportFile, error) &&
-      !fs::exists(out / PhExportedApp::kFile, error)) {
+  if (!fs::exists(out / kReportFile, error) && !PhExportedApp::isIn(out)) {
     report.errors.push_back(
         std::format("{} is not empty and is not an earlier export",
                     PhFilePath::toUtf8(out)));
@@ -737,28 +792,42 @@ void copyRuntime(const fs::path &folder, PhExportReport &report) {
     return;
   }
   const fs::path exe = PhFilePath::exeRoot();
+  const Places places = placesIn(folder, report);
   std::error_code error;
+  // Beside this program, or where its bundle has it.
+  const auto whereIs = [&](const fs::path &name) {
+#ifdef __APPLE__
+    for (const char *part : {"MacOS", "Frameworks"})
+      if (const fs::path file = exe.parent_path() / part / name;
+          exe.filename() == "Resources" && fs::exists(file, error))
+        return file;
+#endif
+    return exe / name;
+  };
   for (std::string line; std::getline(in, line);) {
     if (line.empty())
       continue;
     const bool isProgram = PhFilePath::fromUtf8(line).stem() ==
                            PhFilePath::fromUtf8(kRuntimeProgram);
-    const std::string &target = isProgram ? report.program : line;
-    const fs::path from = exe / PhFilePath::fromUtf8(line);
+    const fs::path name = PhFilePath::fromUtf8(line);
+    const fs::path from = whereIs(name);
     if (!fs::exists(from, error)) {
       report.warnings.push_back(
           std::format("{} is not beside this program", line));
       continue;
     }
     // An application called as something else that lies beside it.
-    if (!isProgram && line == report.program) {
+    if (!isProgram && places.files / name == places.program) {
       report.errors.push_back(std::format(
           "The application cannot be called {}, as one of its files is",
           report.app.name));
       return;
     }
-    report.bytes +=
-        copyTree(from, folder / PhFilePath::fromUtf8(target), error);
+    const fs::path target = isProgram ? places.program
+                            : name.extension() == ".dylib"
+                                ? places.libraries / name
+                                : places.files / name;
+    report.bytes += copyTree(from, target, error);
     if (error) {
       report.errors.push_back(
           std::format("Could not copy {}: {}", line, error.message()));
@@ -767,38 +836,74 @@ void copyRuntime(const fs::path &folder, PhExportReport &report) {
   }
 }
 
+bool writeFile(const fs::path &file, const auto &bytes) {
+  std::ofstream out(file, std::ios::binary);
+  out.write(reinterpret_cast<const char *>(bytes.data()),
+            static_cast<std::streamsize>(bytes.size()));
+  out.close();
+  return static_cast<bool>(out);
+}
+
+#ifdef __APPLE__
+// Beside its program, what the system asks a bundle for.
+void makeBundle(const Places &places, PhExportReport &report) {
+  const fs::path contents = places.files.parent_path();
+  std::string icon = "Icon";
+  std::error_code error;
+  if (const std::vector<uint8_t> icns = phMacIcon(report.icon); !icns.empty()) {
+    if (!writeFile(places.files / (icon + ".icns"), icns))
+      report.errors.push_back("Could not write its icon");
+  } else {
+    // This program's, as the runtime has on Windows; a build tree has none.
+    icon = "PhantomStudio";
+    const fs::path ours = PhFilePath::exeRoot() / (icon + ".icns");
+    if (fs::exists(ours, error))
+      report.bytes += copyTree(ours, places.files / ours.filename(), error);
+    else
+      icon.clear();
+  }
+  // It runs where this program does.
+  std::ifstream in(PhFilePath::exeRoot().parent_path() / "Info.plist",
+                   std::ios::binary);
+  const std::string info((std::istreambuf_iterator<char>(in)), {});
+  if (!writeFile(contents / "Info.plist",
+                 phMacInfo(report.app, icon, phMinimumSystemOf(info))))
+    report.errors.push_back("Could not write its Info.plist");
+}
+#endif
+
 // What makes the runtime copied an application of its own.
 void makeApplication(const fs::path &folder, PhExportReport &report) {
   if (report.form != PhExportForm::Application)
     return;
-  if (!report.app.write(folder))
+  const Places places = placesIn(folder, report);
+  if (!report.app.write(places.files))
     report.errors.push_back(
         std::format("Could not write {}", PhExportedApp::kFile));
-  if (!report.userDefaults.empty()) {
-    std::ofstream out(folder / PhExportedApp::kUserDefaults, std::ios::binary);
-    out << report.userDefaults;
-    out.close();
-    if (!out)
-      report.errors.push_back(
-          std::format("Could not write {}", PhExportedApp::kUserDefaults));
-  }
-  const std::string problem = phDressProgram(
-      PhFilePath::toUtf8(folder / PhFilePath::fromUtf8(report.program)),
-      {.name = report.app.name,
-       .company = report.app.company,
-       .version = report.app.version,
-       .icon = report.icon});
+  if (!report.userDefaults.empty() &&
+      !writeFile(places.files / PhExportedApp::kUserDefaults,
+                 report.userDefaults))
+    report.errors.push_back(
+        std::format("Could not write {}", PhExportedApp::kUserDefaults));
+#ifdef __APPLE__
+  makeBundle(places, report);
+#endif
+  const std::string problem = phDressProgram(PhFilePath::toUtf8(places.program),
+                                             {.name = report.app.name,
+                                              .company = report.app.company,
+                                              .version = report.app.version,
+                                              .icon = report.icon});
   if (!problem.empty())
     report.errors.push_back(std::format(
         "Could not make {} the application's: {}", report.program, problem));
 }
 
 void copyPlugins(const fs::path &folder, PhExportReport &report) {
+  const fs::path plugins = placesIn(folder, report).files / "plugins";
   std::error_code error;
   for (const auto &plugin : report.plugins) {
     const fs::path bundle = PhFilePath::fromUtf8(plugin.bundle);
-    report.bytes +=
-        copyTree(bundle, folder / "plugins" / bundle.filename(), error);
+    report.bytes += copyTree(bundle, plugins / bundle.filename(), error);
     if (error) {
       report.errors.push_back(std::format("Could not copy plugin {}: {}",
                                           plugin.id, error.message()));
@@ -809,14 +914,15 @@ void copyPlugins(const fs::path &folder, PhExportReport &report) {
 
 void copyPluginFiles(const fs::path &folder, PhExportReport &report) {
   const fs::path root = PhFilePath::fromUtf8(report.project);
+  const fs::path project =
+      placesIn(folder, report).files / PhExportedApp::kProject;
   std::vector<std::string> files = report.files;
   for (const auto &plugin : report.plugins)
     files.insert(files.end(), plugin.files.begin(), plugin.files.end());
   std::error_code error;
   for (const auto &file : files) {
     const fs::path relative = PhFilePath::fromUtf8(file);
-    report.bytes +=
-        copyTree(root / relative, folder / "project" / relative, error);
+    report.bytes += copyTree(root / relative, project / relative, error);
     if (error) {
       report.errors.push_back(
           std::format("Could not copy {}: {}", file, error.message()));
@@ -904,7 +1010,7 @@ void copyProject(const fs::path &folder, PhExportReport &report) {
     if (const PhArchive *paths = doc->find("paths"))
       if (const PhArchive *dir = paths->find("assets"); dir && dir->isString())
         assets = root / PhFilePath::fromUtf8(dir->asString());
-  const fs::path out = folder / "project";
+  const fs::path out = placesIn(folder, report).files / PhExportedApp::kProject;
   std::error_code error;
 
   for (const char *name : {"phantom.toml", "settings.toml"})
@@ -963,7 +1069,8 @@ std::optional<PhPackKey> keyBeside(const fs::path &folder,
 void packProject(const fs::path &folder, PhExportReport &report) {
   if (!report.packs)
     return;
-  const fs::path project = folder / PhExportedApp::kProject;
+  const Places places = placesIn(folder, report);
+  const fs::path project = places.files / PhExportedApp::kProject;
   std::string assets = "assets";
   if (const auto doc =
           PhArchiveFile::read(PhFilePath::toUtf8(project / "phantom.toml"),
@@ -978,10 +1085,7 @@ void packProject(const fs::path &folder, PhExportReport &report) {
   } else if (report.encryption == PhExportEncryption::KeyInProgram) {
     key = PhPackKey::make();
     const std::string problem =
-        key ? phPutKeyInProgram(
-                  PhFilePath::toUtf8(folder /
-                                     PhFilePath::fromUtf8(report.program)),
-                  *key)
+        key ? phPutKeyInProgram(PhFilePath::toUtf8(places.program), *key)
             : "there are no random numbers";
     if (!problem.empty()) {
       report.errors.push_back(std::format("Could not put the key into {}: {}",
@@ -991,7 +1095,7 @@ void packProject(const fs::path &folder, PhExportReport &report) {
   }
   PhPackedProject made =
       phPackProject(project, project / PhFilePath::fromUtf8(assets),
-                    folder / PhExportedApp::kPack, key ? &*key : nullptr,
+                    places.files / PhExportedApp::kPack, key ? &*key : nullptr,
                     report.compressTextures);
   if (!made.error.empty())
     report.errors.push_back("Could not pack the project: " + made.error);
@@ -1004,9 +1108,21 @@ void packProject(const fs::path &folder, PhExportReport &report) {
 // Last of all that is written into the folder: a signature is of what a program
 // is then.
 void signPrograms(const fs::path &folder, PhExportReport &report) {
-  if (!report.signer)
+  if (report.form != PhExportForm::Application)
     return;
-  const std::string problem = report.signer->sign(phUnsignedPrograms(folder));
+  std::string problem;
+#ifdef __APPLE__
+  // Always, if by nobody in particular: a Mac runs nothing without.
+  const fs::path bundle = folder / PhFilePath::fromUtf8(report.program);
+  problem = phSignMacApplication(bundle, report.macSigning);
+  // Else with the image it is in.
+  if (problem.empty() && !report.macSigning.notary.empty() &&
+      report.installerMaker.empty())
+    problem = phNotarize(bundle, report.macSigning);
+#else
+  if (report.signer)
+    problem = report.signer->sign(phUnsignedPrograms(folder));
+#endif
   if (!problem.empty())
     report.errors.push_back("Could not sign the application: " + problem);
 }
@@ -1014,6 +1130,7 @@ void signPrograms(const fs::path &folder, PhExportReport &report) {
 void makeInstaller(const fs::path &folder, PhExportReport &report) {
   if (report.installerMaker.empty())
     return;
+#if defined(_WIN32)
   const PhInstaller installer{
       .app = report.app,
       .program = report.program,
@@ -1022,27 +1139,49 @@ void makeInstaller(const fs::path &folder, PhExportReport &report) {
               PhFilePath::fromUtf8(phInstallerName(report.app)),
       .icon = report.icon,
       .signer = report.signer};
+  const fs::path &made = installer.file;
   const std::string problem = phMakeInstaller(installer, report.installerMaker);
+#elif defined(__APPLE__)
+  const fs::path made = folder.parent_path() /
+                        PhFilePath::fromUtf8(report.app.fileName() + ".dmg");
+  std::string problem =
+      phMakeDiskImage(folder, made, report.app.name, report.macSigning);
+  if (problem.empty() && !report.macSigning.notary.empty())
+    problem = phNotarize(made, report.macSigning);
+#else
+  const fs::path made = folder.parent_path() /
+                        PhFilePath::fromUtf8(report.app.fileName() + ".tar.gz");
+  std::string problem;
+  std::error_code error;
+  const fs::path script = folder / kPhInstallScript;
+  if ((!report.icon.empty() &&
+       !writeFile(folder / kPhInstallIcon, report.icon.back().bytes)) ||
+      !writeFile(script, phInstallScript(report.app, report.program,
+                                         !report.icon.empty())))
+    problem = "what installs it could not be written";
+  fs::permissions(script, fs::perms(0755), error);
+  if (problem.empty())
+    problem = phMakeArchive(folder, made, report.installerMaker);
+#endif
   if (!problem.empty())
     report.errors.push_back(
         "The application is in its folder, but its installer could not be "
         "made: " +
         problem);
   else
-    report.installer = PhFilePath::toUtf8(installer.file);
+    report.installer = PhFilePath::toUtf8(made);
 }
 
 // For whoever gets the folder: the licences of most of what is on asset sites
 // ask that its author is named there.
 void writeCredits(const fs::path &folder, PhExportReport &report) {
-  const std::string credits = phAssetCredits(folder / "project");
+  const std::string credits =
+      phAssetCredits(placesIn(folder, report).files / PhExportedApp::kProject);
   if (credits.empty())
     return;
-  std::ofstream out(folder / "credits.txt", std::ios::binary);
-  out << credits;
-  out.close();
-  if (!out)
-    report.errors.push_back("Could not write credits.txt");
+  if (!writeFile(folder / PhExportedApp::kCredits, credits))
+    report.errors.push_back(
+        std::format("Could not write {}", PhExportedApp::kCredits));
   report.bytes += static_cast<int64_t>(credits.size());
 }
 
@@ -1080,7 +1219,12 @@ PhExportReport phPlanExport() { return plan(); }
 PhExportReport phWriteExport(PhExportReport report,
                              const std::string &folderPath) {
   const PhActivity activity("Exporting the project");
-  const fs::path folder = fs::absolute(PhFilePath::fromUtf8(folderPath));
+  // Without a slash at its end, which would make what is to be beside it be in
+  // it: its key, for one.
+  fs::path folder =
+      fs::absolute(PhFilePath::fromUtf8(folderPath)).lexically_normal();
+  if (!folder.has_filename())
+    folder = folder.parent_path();
   report.folder = PhFilePath::toUtf8(folder);
   if (!report.errors.empty() ||
       !prepareFolder(folder, PhFilePath::fromUtf8(report.project), report)) {
@@ -1151,7 +1295,7 @@ PH_REGISTRATION {
       .meta(PhMeta::PathFilter, "Pictures (*.png *.jpg *.jpeg *.webp *.ico)")
       .meta(PhMeta::Description,
             "The application's icon: a picture, best 256 pixels wide or more "
-            "(assets://icon.png), or an .ico. On Windows.")
+            "(assets://icon.png), or an .ico.")
       .property("carriesOutputs", &PhExportSettings::carriesOutputs)
       .meta(PhMeta::Description,
             "The application begins with the hardware this machine has its "
@@ -1185,12 +1329,15 @@ PH_REGISTRATION {
             "a page that Ctrl+F10 on its window opens.")
       .property("installer", &PhExportSettings::installer)
       .meta(PhMeta::Description,
-            "Whether there is an installer of the application, in one file "
-            "beside its folder. On Windows, with NSIS on this machine.")
+            "Whether there is one file more, beside the folder, to hand the "
+            "application on in: an installer on Windows, with NSIS on this "
+            "machine; a disk image on macOS; an archive with a script that "
+            "installs it on Linux.")
       .property("isSigned", &PhExportSettings::isSigned)
       .meta(PhMeta::Description,
             "Whether the application and its installer are signed, with what "
-            "this machine has for that (SigningSettings). On Windows.")
+            "this machine has for that (SigningSettings). On Windows and "
+            "macOS.")
       .property("include", &PhExportSettings::include)
       .meta(PhMeta::Description,
             "Plugins the export ships even when the project's files do not "

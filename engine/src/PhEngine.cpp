@@ -217,6 +217,9 @@ bool PhEngine::initialize(const PhEngineConfig &config) {
   if (isApplication)
     SDL_SetAppMetadataProperty(SDL_PROP_APP_METADATA_NAME_STRING,
                                config.application.c_str());
+  if (!config.applicationId.empty())
+    SDL_SetAppMetadataProperty(SDL_PROP_APP_METADATA_IDENTIFIER_STRING,
+                               config.applicationId.c_str());
 
   // What an input method makes of the keys is drawn by the text field it is
   // typed into (PhTextFieldLayerComponent), not in a box over the show; its

@@ -19,8 +19,9 @@ target_link_libraries(PhantomRuntime PRIVATE PhEngine)
 set_target_properties(PhantomRuntime PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
     # Beside itself first, even in a build tree: an export copied out of one
-    # finds the engine it was copied with, not this tree's.
-    BUILD_RPATH "$<$<NOT:$<BOOL:${APPLE}>>:$ORIGIN>"
+    # finds the engine it was copied with, not this tree's. On macOS that is in
+    # the bundle's Frameworks when it is an application.
+    BUILD_RPATH "$<IF:$<BOOL:${APPLE}>,@loader_path;@executable_path/../Frameworks,$ORIGIN>"
 )
 
 ph_copy_runtime_dlls(PhantomRuntime)

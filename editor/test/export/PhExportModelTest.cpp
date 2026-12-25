@@ -89,6 +89,15 @@ TEST_F(PhExportModelTest, TheFolderFollowsTheNameUntilItIsChosen) {
   std::ofstream(_root / "earlier" / PhExportedApp::kFile) << "[app]\n";
   model.setFolder(path("earlier"));
   EXPECT_EQ(model.folder(), path("earlier"));
+  // One for macOS too, but not a folder of applications.
+  const fs::path resources = _root / "mac" / "Show.app/Contents/Resources";
+  fs::create_directories(resources);
+  std::ofstream(resources / PhExportedApp::kFile) << "[app]\n";
+  model.setFolder(path("mac"));
+  EXPECT_EQ(model.folder(), path("mac"));
+  fs::create_directories(_root / "mac" / "Letters.app");
+  model.setFolder(path("mac"));
+  EXPECT_EQ(model.folder(), path("mac/Other"));
 }
 
 TEST_F(PhExportModelTest, SaysWhatIsWrongWithAName) {

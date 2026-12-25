@@ -15,10 +15,11 @@ struct PhProgramIcon {
 };
 
 // The icon in `file`: an .ico as it is, any other picture the engine reads at
-// the sizes Windows asks for, fitted into a square. Empty with the reason in
-// `error` when it cannot be read.
+// the sizes systems ask for up to `largest`, fitted into a square. Empty with
+// the reason in `error` when it cannot be read. An .ico has none over 256.
 PH_API std::vector<PhProgramIcon> phReadProgramIcon(const std::string &file,
-                                                    std::string &error);
+                                                    std::string &error,
+                                                    int largest = 256);
 
 struct PhProgramLook {
   std::string name;

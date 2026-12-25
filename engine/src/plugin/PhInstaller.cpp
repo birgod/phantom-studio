@@ -144,13 +144,7 @@ Files filesIn(const fs::path &folder) {
 } // namespace
 
 std::string phInstallerName(const PhExportedApp &app) {
-  std::string version;
-  for (const char c : app.version)
-    version += PhString::isAsciiAlnum(static_cast<unsigned char>(c)) ||
-                       c == '.' || c == '-' || c == '+'
-                   ? c
-                   : '_';
-  return app.name + (version.empty() ? "" : "-" + version) + "-setup.exe";
+  return app.fileName() + "-setup.exe";
 }
 
 std::string phFindInstallerMaker() {

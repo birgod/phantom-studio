@@ -3440,6 +3440,7 @@ type Plugin.SigningSettings : Settings
   constructor()
   property arguments: List<string>
   property certificate: string
+  property notary: string
   property timestamp: string
   property tool: string
 type RFID.RfidSettings : Settings

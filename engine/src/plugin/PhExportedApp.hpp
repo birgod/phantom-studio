@@ -22,6 +22,8 @@ struct PH_API PhExportedApp {
   // read as if it were that folder too.
   static constexpr const char *kPack = "project.phpack";
   static constexpr const char *kProject = "project";
+  // Whose works are in it, for whoever gets it.
+  static constexpr const char *kCredits = "credits.txt";
   // The key of the pack, for one that does not have it in its program: the
   // secret it is given as at launch, and what the name of its file ends in.
   static constexpr const char *kKeySecret = "project-key";
@@ -37,9 +39,19 @@ struct PH_API PhExportedApp {
   // (PhSiteSetup).
   bool siteSetup = true;
 
+  // One name for it that no other has, in letters every system takes, by which
+  // a desktop keeps programs apart: "app.company.show".
+  std::string identifier() const;
+  // What files it is handed on in are called, before what they end in:
+  // "Show-1.2".
+  std::string fileName() const;
+
   // The one in `folder`; empty when there is none.
   static std::optional<PhExportedApp> read(const std::filesystem::path &folder);
   bool write(const std::filesystem::path &folder) const;
+  // Whether `folder` holds one and nothing else: with its program, or as a
+  // bundle of macOS.
+  static bool isIn(const std::filesystem::path &folder);
 
   // Puts the pack in `folder` in the place of the project (PhFileMounts), with
   // what is written to it kept under `userFolder`. True without a pack: the
@@ -51,7 +63,8 @@ struct PH_API PhExportedApp {
                            const PhPackKey *key = nullptr);
   // The key given to the application called `name` where it runs: with the
   // launch, as a file in `userFolder`, or as one beside its program, in
-  // `folder`. Nothing, and what to do about it in `error`, when there is none.
+  // `folder` or, for a bundle that is the resources of, beside that. Nothing,
+  // and what to do about it in `error`, when there is none.
   static std::optional<PhPackKey>
   findKey(const std::string &name, const PhEngineConfig &launch,
           const std::filesystem::path &folder,

@@ -470,7 +470,7 @@ int exportProject(PhPluginServer &plugins, const std::string &folder) {
     std::printf("  runs only with its key, %s\n", report.keyFile.c_str());
   for (const auto &file : report.loose)
     std::printf("        %s\n", file.c_str());
-  if (report.signer)
+  if (report.signer || report.macSigning.isForOthers())
     std::printf("  is signed\n");
   if (!report.installer.empty())
     std::printf("  is installed by %s\n", report.installer.c_str());
@@ -547,6 +547,7 @@ int main(int argc, char *argv[]) {
   if (app) {
     PhFilePath::setApplicationInfo(app->company, app->name);
     arguments.engine.application = app->name;
+    arguments.engine.applicationId = app->identifier();
   }
   if (!parse(argc, argv, arguments)) {
     printUsage();

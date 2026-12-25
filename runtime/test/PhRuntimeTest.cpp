@@ -68,6 +68,24 @@ std::string executable(const std::string &name) {
 #endif
 }
 
+// Where an exported application has its program, and what is exe:// to that.
+fs::path programOf(const fs::path &out, const std::string &name) {
+#ifdef __APPLE__
+  const fs::path bundle = PhFilePath::fromUtf8(name + ".app");
+  return out / bundle / "Contents" / "MacOS" / PhFilePath::fromUtf8(name);
+#else
+  return out / PhFilePath::fromUtf8(executable(name)).filename();
+#endif
+}
+fs::path filesOf(const fs::path &out,
+                 [[maybe_unused]] const std::string &name) {
+#ifdef __APPLE__
+  return out / PhFilePath::fromUtf8(name + ".app") / "Contents" / "Resources";
+#else
+  return out;
+#endif
+}
+
 class PhRuntimeTest : public ::testing::Test {
 protected:
   static void SetUpTestSuite() {
@@ -690,6 +708,10 @@ TEST_F(PhRuntimeTest, AnExportedApplicationIsAProgramOfItsOwn) {
   settings->name = "動き Show";
   settings->company = "Company";
   settings->icon = "assets://icon.png";
+  settings->version = "1.5";
+#ifndef _WIN32 // where it needs NSIS
+  settings->installer = true;
+#endif
   ASSERT_TRUE(PhWriteImage(
       PhFilePath::toUtf8(root / "project" / "assets" / "icon.png"),
       *PhImage::createSolid(256, 256, PhColor(1.0f, 0.0f, 0.0f, 1.0f))));
@@ -721,19 +743,28 @@ TEST_F(PhRuntimeTest, AnExportedApplicationIsAProgramOfItsOwn) {
     EXPECT_EQ(seen.find("assets://Show.asset is to open"), std::string::npos)
         << seen;
   }
-  const fs::path program =
-      out / PhFilePath::fromUtf8(executable("動き Show")).filename();
+  const fs::path program = programOf(out, "動き Show");
+  const fs::path files = filesOf(out, "動き Show");
   EXPECT_TRUE(fs::exists(program));
   EXPECT_FALSE(fs::exists(
-      out / PhFilePath::fromUtf8(executable("PhantomRuntime")).filename()));
+      program.parent_path() /
+      PhFilePath::fromUtf8(executable("PhantomRuntime")).filename()));
   // Its project is in one file, which says nothing to who looks into it.
-  EXPECT_TRUE(fs::exists(out / "project.phpack"));
-  EXPECT_FALSE(fs::exists(out / "project" / "phantom.toml"));
-  EXPECT_FALSE(fs::exists(out / "project" / "assets" / "Show.asset"));
+  EXPECT_TRUE(fs::exists(files / "project.phpack"));
+  EXPECT_FALSE(fs::exists(files / "project" / "phantom.toml"));
+  EXPECT_FALSE(fs::exists(files / "project" / "assets" / "Show.asset"));
+#if defined(__APPLE__)
+  EXPECT_TRUE(fs::exists(root / PhFilePath::fromUtf8("動き Show-1.5.dmg")));
+  EXPECT_FALSE(fs::is_symlink(out / "Applications"));
+  EXPECT_TRUE(fs::exists(files / "Icon.icns"));
+#elif !defined(_WIN32)
+  EXPECT_TRUE(fs::exists(root / PhFilePath::fromUtf8("動き Show-1.5.tar.gz")));
+  EXPECT_TRUE(fs::exists(out / "install.sh"));
+#endif
   // Where it was made is nobody's business.
   EXPECT_FALSE(fs::exists(out / "export.toml"));
   const auto defaults =
-      PhArchiveFile::read(PhFilePath::toUtf8(out / "phantom-defaults.toml"),
+      PhArchiveFile::read(PhFilePath::toUtf8(files / "phantom-defaults.toml"),
                           PhArchive::Format::TOML);
   ASSERT_TRUE(defaults);
   const PhArchive *bindings = defaults->find("OutputBindings");
@@ -766,7 +797,7 @@ TEST_F(PhRuntimeTest, AnExportedApplicationIsAProgramOfItsOwn) {
             std::to_string(20000 + std::random_device{}() % 20000) + "\n");
   {
     PhProcess process;
-    ASSERT_TRUE(run({PhFilePath::toUtf8(out / "project")}, process));
+    ASSERT_TRUE(run({PhFilePath::toUtf8(files / "project")}, process));
     std::string seen;
     ASSERT_TRUE(waitForLine(process, "PhantomRuntime: running", 120s, seen))
         << seen;
@@ -776,13 +807,13 @@ TEST_F(PhRuntimeTest, AnExportedApplicationIsAProgramOfItsOwn) {
   }
 
   // Nobody reads the project but the application, which has the key.
-  EXPECT_TRUE(PhFilePack::isEncrypted(out / "project.phpack"));
+  EXPECT_TRUE(PhFilePack::isEncrypted(files / "project.phpack"));
   EXPECT_FALSE(fs::exists(PhFilePath::fromUtf8(
       PhFilePath::toUtf8(out.parent_path() / program.stem()) + ".phkey")));
 
   // One that did not arrive whole says so.
-  fs::resize_file(out / "project.phpack",
-                  fs::file_size(out / "project.phpack") / 2);
+  fs::resize_file(files / "project.phpack",
+                  fs::file_size(files / "project.phpack") / 2);
   {
     PhProcess process;
     ASSERT_TRUE(run({}, process));
@@ -816,8 +847,9 @@ TEST_F(PhRuntimeTest, AnExportedApplicationMayNeedItsKeyFromOutside) {
   const fs::path keyFile = root / "Guarded.phkey";
   const auto exported = [&] {
     PhProcess process;
+    // With a slash, as a shell completes it: the key is beside it all the same.
     ASSERT_TRUE(start(process, {PhFilePath::toUtf8(root / "project"),
-                                "--export", PhFilePath::toUtf8(out)}));
+                                "--export", PhFilePath::toUtf8(out) + "/"}));
     std::string seen;
     waitForLine(process, "Exported to", 300s, seen);
     ASSERT_EQ(exitCode(process), 0) << seen;
@@ -829,15 +861,14 @@ TEST_F(PhRuntimeTest, AnExportedApplicationMayNeedItsKeyFromOutside) {
   ASSERT_TRUE(key) << problem;
   // The key does not go along by itself.
   EXPECT_FALSE(fs::exists(out / "Guarded.phkey"));
+  EXPECT_FALSE(fs::exists(filesOf(out, "Guarded") / "Guarded.phkey"));
 
   const auto runs = [&](std::vector<std::string> args, std::string &seen) {
     args.insert(args.end(), {"--no-dialogs", "--user-dir",
                              PhFilePath::toUtf8(root / "user")});
     PhProcess process;
     EXPECT_TRUE(process.start(
-        PhFilePath::toUtf8(
-            out / PhFilePath::fromUtf8(executable("Guarded")).filename()),
-        args,
+        PhFilePath::toUtf8(programOf(out, "Guarded")), args,
         {{"SDL_VIDEO_DRIVER", "offscreen"}, {"SDL_AUDIO_DRIVER", "dummy"}}));
     if (!waitForLine(process, "PhantomRuntime: running", 120s, seen)) {
       EXPECT_EQ(exitCode(process), 1) << seen;

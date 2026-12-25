@@ -118,6 +118,16 @@ TEST(PhExportedAppTest, FindsTheKeyItIsGivenWhereItRuns) {
   ASSERT_TRUE(launch.addSecret("project-key=" + beside->toText()));
   EXPECT_EQ(find(), beside) << error;
 
+  // Beside a bundle of macOS, as nothing may be put into one.
+  launch.secrets.clear();
+  const fs::path resources = root / "mac" / "Show.app" / "Contents/Resources";
+  fs::create_directories(resources);
+  std::ofstream(root / "mac" / "Show.phkey") << beside->toText();
+  EXPECT_EQ(
+      PhExportedApp::findKey("Show", launch, resources, root / "nobody", error),
+      beside)
+      << error;
+
   // One that is none is told, not passed over.
   launch.secrets["project-key"] = "open sesame";
   EXPECT_FALSE(find());
@@ -169,6 +179,13 @@ TEST(PhProgramFileTest, MakesAnIconOfAPictureAtEverySizeItHas) {
   EXPECT_EQ(sizesOf(phReadProgramIcon(made(*large, "large.png"), error)),
             (std::vector<int>{16, 24, 32, 48, 64, 128, 256}))
       << error;
+  // More for a system that takes them.
+  const auto huge = PhImage::createSolid(600, 600, PhColor(1.0f, 0.0f, 0.0f));
+  EXPECT_EQ(sizesOf(phReadProgramIcon(made(*huge, "huge.png"), error)).back(),
+            256);
+  EXPECT_EQ(
+      sizesOf(phReadProgramIcon(made(*huge, "huge.png"), error, 1024)).back(),
+      512);
   const auto small = PhImage::createSolid(40, 40, PhColor(1.0f, 0.0f, 0.0f));
   EXPECT_EQ(sizesOf(phReadProgramIcon(made(*small, "small.png"), error)),
             (std::vector<int>{16, 24, 32}));

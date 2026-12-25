@@ -8,14 +8,17 @@
 #include <string>
 #include <vector>
 
-// With what this machine signs the programs it exports, so that Windows says
-// whose they are. This machine's and never the project's: what is run here is
-// not for a project from somewhere else to say.
+// With what this machine signs the programs it exports, so that Windows and
+// macOS say whose they are. This machine's and never the project's: what is run
+// here is not for a project from somewhere else to say.
 class PH_API PhSigningSettings : public PhSettings {
 public:
   // The thumbprint of a certificate that Windows has, its key on a token or
-  // not.
+  // not. On macOS the name of one in the keychain.
   std::string certificate;
+  // On macOS: the profile of notarytool with which Apple is asked to look at
+  // it. The rest of these is for Windows.
+  std::string notary;
   // Asked for the time, which keeps the signature good after the certificate
   // has run out.
   std::string timestamp = "http://timestamp.digicert.com";

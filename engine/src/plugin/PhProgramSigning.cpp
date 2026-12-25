@@ -232,20 +232,28 @@ PH_REGISTRATION {
       .typeMeta(PhMeta::SettingsDomain, "Runtime")
       .typeMeta(PhMeta::Category, "Signing")
       .typeMeta(PhMeta::Description,
-                "With what this machine signs the applications it exports on "
-                "Windows, for exports that ask for it.")
+                "With what this machine signs the applications it exports, "
+                "for exports that ask for it.")
       .property("certificate", &PhSigningSettings::certificate)
       .meta(PhMeta::Description,
             "The thumbprint of a code signing certificate that Windows has "
-            "(certmgr.msc > Personal > Certificates > its details).")
+            "(certmgr.msc > Personal > Certificates > its details). On macOS "
+            "the name of one in the keychain: Developer ID Application: ...")
+      .property("notary", &PhSigningSettings::notary)
+      .meta(PhMeta::Description,
+            "On macOS, the profile with which Apple is asked to notarize it, "
+            "so that a Mac opens it without a warning: the name given to "
+            "xcrun notarytool store-credentials. Not notarized when empty.")
       .property("timestamp", &PhSigningSettings::timestamp)
       .meta(PhMeta::Description,
-            "The server asked for the time of the signature, which keeps it "
-            "good after the certificate has run out. None when empty.")
+            "The server asked for the time of the signature on Windows, which "
+            "keeps it good after the certificate has run out. None when "
+            "empty.")
       .property("tool", &PhSigningSettings::tool)
       .meta(PhMeta::Widget, "path")
       .meta(PhMeta::Description,
-            "The program that signs; signtool of the Windows SDK when empty.")
+            "The program that signs on Windows; signtool of the Windows SDK "
+            "when empty.")
       .property("arguments", &PhSigningSettings::arguments)
       .meta(PhMeta::Description,
             "What that is given, for a certificate in a file or with a "

@@ -25,8 +25,6 @@ class PH_EDITOR_API PhExportModel : public QObject {
   Q_PROPERTY(bool compressTextures READ compressTextures NOTIFY changed)
   Q_PROPERTY(bool siteSetup READ siteSetup NOTIFY changed)
   Q_PROPERTY(bool remoteManagement READ remoteManagement NOTIFY changed)
-  // These are only for Windows, as the editor is here.
-  Q_PROPERTY(bool isWindows READ isWindows CONSTANT)
   Q_PROPERTY(bool installer READ installer NOTIFY changed)
   Q_PROPERTY(bool isSigned READ isSigned NOTIFY changed)
   Q_PROPERTY(QString folder READ folder NOTIFY changed)
@@ -51,7 +49,6 @@ public:
   bool compressTextures() const;
   bool siteSetup() const;
   bool remoteManagement() const;
-  bool isWindows() const;
   bool installer() const;
   bool isSigned() const;
   QString folder() const;

@@ -64,12 +64,18 @@ expect() {
 
 # 2: it started, and the project runs nothing.
 expect 2 "$APP/PhantomRuntime$EXE" "$WORK/project" --headless --gpu off
-# Not on macOS, which the export does not handle yet (the bundle's layout).
-if [[ "$PLATFORM" != macos-* ]]; then
-    expect 0 "$APP/PhantomRuntime$EXE" "$WORK/project" --headless --gpu off \
-        --export "$WORK/export"
-    expect 2 "$WORK/export/PhantomRuntime$EXE" --headless --gpu off
+# Exported in both forms, each of which runs without what it was made with.
+expect 0 "$APP/PhantomRuntime$EXE" "$WORK/project" --headless --gpu off \
+    --export "$WORK/export" --as folder
+expect 2 "$WORK/export/PhantomRuntime$EXE" --headless --gpu off
+expect 0 "$APP/PhantomRuntime$EXE" "$WORK/project" --headless --gpu off \
+    --export "$WORK/application" --as application
+SMOKE="$WORK/application/Smoke$EXE"
+if [[ "$PLATFORM" == macos-* ]]; then
+    SMOKE="$WORK/application/Smoke.app/Contents/MacOS/Smoke"
+    codesign --verify --deep --strict "$WORK/application/Smoke.app"
 fi
+expect 2 "$SMOKE" --headless --gpu off
 
 # A plugin as a person adds one, none being in the package: its .phplugin
 # installed (running at once), then found again at the next start, and in the

@@ -132,14 +132,16 @@ Rectangle {
                 }
 
                 PhCheckBox {
-                    visible: exporter.application && exporter.isWindows
+                    visible: exporter.application
                     Layout.leftMargin: root.labelWidth
-                    text: qsTr("Make an installer (needs NSIS)")
+                    text: Qt.platform.os === "windows" ? qsTr("Make an installer (needs NSIS)")
+                        : Qt.platform.os === "osx" ? qsTr("Make a disk image (.dmg)")
+                        : qsTr("Make an archive that installs it (.tar.gz)")
                     checked: exporter.installer
                     onToggled: exporter.setInstaller(checked)
                 }
                 PhCheckBox {
-                    visible: exporter.application && exporter.isWindows
+                    visible: exporter.application && Qt.platform.os !== "linux"
                     Layout.leftMargin: root.labelWidth
                     text: qsTr("Sign it (Settings > Signing)")
                     checked: exporter.isSigned

@@ -49,6 +49,13 @@ public:
              const std::vector<std::string> &envUnset = {},
              const std::string &workingDirectory = {});
 
+  // Runs a tool to its end, told nothing. Empty when that was 0; else what it
+  // said, its lines in one. `said` is that whatever the end was.
+  static std::string run(const std::string &program,
+                         const std::vector<std::string> &args,
+                         const std::vector<EnvVar> &envSet = {},
+                         std::string *said = nullptr);
+
   bool isRunning() const;
   bool write(const std::string &data);     // verbatim, no newline appended
   bool writeLine(const std::string &line); // appends '\n'

@@ -36,7 +36,78 @@ bool isDevice(std::string_view name) {
          stem.back() >= '1' && stem.back() <= '9';
 }
 
+// `text` as a part of an identifier. What it loses of a name in other letters
+// it has in a number, so that two of those are not one.
+std::string identifierPart(std::string_view text) {
+  std::string part;
+  uint32_t number = 2166136261u; // FNV-1a
+  bool isWhole = true;
+  for (const unsigned char c : text) {
+    number = (number ^ c) * 16777619u;
+    if (PhString::isAsciiAlnum(c))
+      part += static_cast<char>(PhString::toAsciiLower(c));
+    else if (c >= 0x80)
+      isWhole = false;
+    else if (!part.empty() && part.back() != '-')
+      part += '-';
+  }
+  while (part.ends_with('-'))
+    part.pop_back();
+  if (isWhole && !part.empty())
+    return part;
+  return std::format("{}{}x{:08x}", part, part.empty() ? "" : "-", number);
+}
+
+// The folder a bundle is in that has these resources; empty when they are no
+// bundle's.
+std::filesystem::path besideBundle(const std::filesystem::path &resources) {
+  const std::filesystem::path contents = resources.parent_path();
+  const std::filesystem::path bundle = contents.parent_path();
+  return resources.filename() == "Resources" &&
+                 contents.filename() == "Contents" &&
+                 bundle.extension() == ".app"
+             ? bundle.parent_path()
+             : std::filesystem::path();
+}
+
 } // namespace
+
+std::string PhExportedApp::identifier() const {
+  return "app." + (company.empty() ? "" : identifierPart(company) + ".") +
+         identifierPart(name);
+}
+
+std::string PhExportedApp::fileName() const {
+  std::string file = name;
+  if (!version.empty())
+    file += '-';
+  for (const char c : version)
+    file += PhString::isAsciiAlnum(static_cast<unsigned char>(c)) || c == '.' ||
+                    c == '-' || c == '+'
+                ? c
+                : '_';
+  return file;
+}
+
+bool PhExportedApp::isIn(const std::filesystem::path &folder) {
+  std::error_code error;
+  if (std::filesystem::exists(folder / kFile, error))
+    return true;
+  // Only where there is nothing else: applications lie side by side in a
+  // folder that is no export.
+  bool isThere = false;
+  for (const auto &entry : std::filesystem::directory_iterator(folder, error)) {
+    const std::filesystem::path name = entry.path().filename();
+    if (name == ".DS_Store" || name == kCredits)
+      continue;
+    if (isThere || name.extension() != ".app" ||
+        !std::filesystem::exists(
+            entry.path() / "Contents" / "Resources" / kFile, error))
+      return false;
+    isThere = true;
+  }
+  return isThere;
+}
 
 std::optional<PhExportedApp>
 PhExportedApp::read(const std::filesystem::path &folder) {
@@ -116,7 +187,10 @@ PhExportedApp::findKey(const std::string &name, const PhEngineConfig &launch,
     return key;
   }
   const std::string file = name + kKeyExtension;
-  for (const std::filesystem::path &place : {userFolder, folder}) {
+  for (const std::filesystem::path &place :
+       {userFolder, folder, besideBundle(folder)}) {
+    if (place.empty())
+      continue;
     auto key = readKey(place / PhFilePath::fromUtf8(file), error);
     if (key || !error.empty())
       return key;

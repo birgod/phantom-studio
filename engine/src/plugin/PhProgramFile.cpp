@@ -25,7 +25,7 @@
 
 namespace {
 
-constexpr int kIconSizes[] = {16, 24, 32, 48, 64, 128, 256};
+constexpr int kIconSizes[] = {16, 24, 32, 48, 64, 128, 256, 512, 1024};
 
 template <typename T> void append(std::vector<uint8_t> &out, T value) {
   for (size_t i = 0; i < sizeof(T); ++i)
@@ -294,7 +294,7 @@ std::string withoutConsole(const std::string &path) {
 } // namespace
 
 std::vector<PhProgramIcon> phReadProgramIcon(const std::string &path,
-                                             std::string &error) {
+                                             std::string &error, int largest) {
   const std::string name =
       PhFilePath::toUtf8(PhFilePath::resolve(path).filename());
   PhFile file(path);
@@ -319,7 +319,7 @@ std::vector<PhProgramIcon> phReadProgramIcon(const std::string &path,
   const int side = std::max(pixels->width(), pixels->height());
   for (const int size : kIconSizes) {
     // Not larger than it is, which adds nothing.
-    if (size > side && !icons.empty())
+    if (size > largest || (size > side && !icons.empty()))
       break;
     PhProgramIcon icon;
     icon.size = size;
@@ -382,14 +382,10 @@ std::string phPutKeyInProgram(const std::string &file, const PhPackKey &key) {
   // What was changed no longer fits the signature the linker gave it, and
   // macOS ends such a program as it starts.
   if (reason.empty()) {
-    PhProcess codesign;
-    if (!codesign.start("/usr/bin/codesign", {"--force", "--sign", "-", file}))
-      return "codesign did not start";
-    codesign.closeStdin();
-    for (std::string line; codesign.readLine(line);)
-      ;
-    if (codesign.wait() != 0)
-      return "codesign could not sign it";
+    if (const std::string problem = PhProcess::run(
+            "/usr/bin/codesign", {"--force", "--sign", "-", file});
+        !problem.empty())
+      return "codesign: " + problem;
   }
 #endif
   return reason;

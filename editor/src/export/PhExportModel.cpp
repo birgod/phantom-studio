@@ -16,7 +16,7 @@ namespace {
 bool isFree(const QString &folder) {
   const QDir dir(folder);
   return !dir.exists() || dir.isEmpty() || dir.exists("export.toml") ||
-         dir.exists(PhExportedApp::kFile);
+         PhExportedApp::isIn(PhFilePath::fromUtf8(folder.toStdString()));
 }
 
 } // namespace
@@ -83,14 +83,6 @@ bool PhExportModel::siteSetup() const {
 
 bool PhExportModel::remoteManagement() const {
   return settings() && settings()->remoteManagement;
-}
-
-bool PhExportModel::isWindows() const {
-#ifdef Q_OS_WIN
-  return true;
-#else
-  return false;
-#endif
 }
 
 bool PhExportModel::installer() const {

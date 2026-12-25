@@ -1,6 +1,7 @@
 #pragma once
 
 #include "plugin/PhExportedApp.hpp"
+#include "plugin/PhMacApplication.hpp"
 #include "plugin/PhProgramFile.hpp"
 #include "plugin/PhProgramSigning.hpp"
 #include "reflection/PhApi.hpp"
@@ -23,13 +24,17 @@
 //   <folder>/../<name>.phkey    not in the folder, as it is not to be handed
 //                               on with it: the key of the pack, when that is
 //                               kept in a file of its own
-//   <folder>/../<name>-<version>-setup.exe
-//                               on Windows, when asked for: the folder in one
-//                               program that installs it (PhInstaller.hpp)
+//   <folder>/../<name>-<version>-setup.exe, .dmg or .tar.gz
+//                               when asked for: the folder in one file to hand
+//                               on, which installs it (PhInstaller.hpp,
+//                               PhMacApplication.hpp, PhLinuxArchive.hpp)
 //   <folder>/phantom-app.toml   what the application is (PhExportedApp)
 //   <folder>/phantom-defaults.toml
 //                               which hardware its outputs went to here
 //   <folder>/credits.txt        whose works from asset sites are in it, if any
+//
+// On macOS an application is a bundle, <folder>/<name>.app, and all but the
+// credits is in that (PhMacApplication.hpp).
 //
 // As a folder (PhExportForm::Folder), for a look at what is in it and for a
 // machine run from a terminal, the program is PhantomRuntime itself, the
@@ -89,7 +94,7 @@ public:
   bool remoteManagement = false;
   bool siteSetup = true;
 
-  // On Windows, of an application: whether there is an installer of it, and
+  // Of an application: whether there is one file more that installs it, and
   // whether it is signed (PhSigningSettings, which this machine has).
   bool installer = false;
   bool isSigned = false;
@@ -118,13 +123,14 @@ struct PH_API PhExportReport {
   std::string project;
   std::string folder;
   PhExportForm form = PhExportForm::Application;
-  // The file in the folder that is started.
+  // What in the folder is started: a file, or a bundle on macOS.
   std::string program;
   // Of an application.
   PhExportedApp app;
   std::vector<PhProgramIcon> icon;
   std::string userDefaults; // the text of that file; empty for none
   std::optional<PhProgramSigner> signer;
+  PhMacSigning macSigning;    // the same on macOS, where it always is
   std::string installerMaker; // what makes the installer; empty for none
   std::vector<PhExportPlugin> plugins;
   // Installed plugins that are not shipped.
