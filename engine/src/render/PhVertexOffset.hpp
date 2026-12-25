@@ -19,7 +19,12 @@ struct PhMeshPlacements;
 // offset), for whoever draws the shape of that mesh with a fragment shader of
 // their own: a light's depth, a projector. That one gets surface_vertex.hlsli's
 // outputs.
+//
+// With no parameters it moves nothing: surface.vert.hlsl, for those outputs
+// alone (kStill).
 struct PH_API PhVertexOffset {
+  static constexpr const char *kStill = "exe://shader/surface";
+
   // PhShaderGraphOffset::shader.
   std::string shader;
   // The vertex shader's block at slot 1.
@@ -48,7 +53,22 @@ struct PH_API PhVertexOffset {
     std::unique_ptr<PhGpuPipeline> pipeline;
   };
   PhGpuPipeline *pipeline(const std::string &name,
-                          const std::function<Made()> &make) const;
-  // Lets go of every pipeline made with a vertex shader that is replaced.
+                          const std::function<Made()> &make) const {
+    return pipelineOf(shader, name, make);
+  }
+  // The same for any shader of a graph.
+  static PhGpuPipeline *pipelineOf(const std::string &shader,
+                                   const std::string &name,
+                                   const std::function<Made()> &make);
+  // Lets go of every pipeline made with a shader that is replaced.
   static void drop(const std::string &shader);
+
+  // What is bound for a texture: white until it is there; null with no GPU.
+  static std::shared_ptr<PhTextureResource>
+  bound(const std::shared_ptr<PhTextureResource> &texture);
+  // What a shader reads, into a signature.
+  static void
+  combine(uint64_t &signature, const std::string &shader,
+          const std::vector<uint8_t> &parameters,
+          const std::vector<std::shared_ptr<PhTextureResource>> &textures);
 };

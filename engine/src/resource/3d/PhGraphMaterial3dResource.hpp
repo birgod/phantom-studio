@@ -60,6 +60,8 @@ public:
   std::unique_ptr<const PhVertexOffset>
   vertexOffset(double time) const override;
   float vertexReach() const override;
+  std::unique_ptr<const PhCutoutShader>
+  cutoutShader(double time) const override;
   bool readsSceneDepth() const override;
 
 protected:

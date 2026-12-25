@@ -77,7 +77,8 @@ struct Compiled {
 };
 std::vector<Compiled> compiledOf(Shading shading,
                                  const std::vector<std::string> &keys,
-                                 const std::string &offsetKey) {
+                                 const std::string &offsetKey,
+                                 const std::string &cutoutKey) {
   std::vector<Compiled> files;
   for (const std::string &key : keys)
     for (const Form &form : formsOf(shading))
@@ -85,6 +86,8 @@ std::vector<Compiled> compiledOf(Shading shading,
   if (!offsetKey.empty())
     for (const Form &form : offsetForms())
       files.push_back({offsetKey + form.end, Stage::Vertex});
+  if (!cutoutKey.empty())
+    files.push_back({cutoutKey, Stage::Fragment});
   return files;
 }
 
@@ -193,9 +196,11 @@ struct Record {
   // Of the program's shaders: the passes', then its own.
   std::vector<std::string> keys;
   std::vector<std::string> previousKeys;
-  // Of its offset; empty when there is none.
+  // Of its offset and its cutout; empty when there is none.
   std::string offsetKey;
   std::string previousOffsetKey;
+  std::string cutoutKey;
+  std::string previousCutoutKey;
   PhShaderGraphProgram program;
 
   void nameShaders(const Place &place) {
@@ -204,6 +209,8 @@ struct Record {
     program.shader = place.name + "/" + keys.back();
     program.offset.shader =
         offsetKey.empty() ? std::string() : place.name + "/" + offsetKey;
+    program.cutout.shader =
+        cutoutKey.empty() ? std::string() : place.name + "/" + cutoutKey;
   }
 
   PhArchive toArchive() const {
@@ -231,6 +238,8 @@ struct Record {
          {"previousKeys", PhArchive::arrayOf(previousKeys)},
          {"offsetKey", offsetKey},
          {"previousOffsetKey", previousOffsetKey},
+         {"cutoutKey", cutoutKey},
+         {"previousCutoutKey", previousCutoutKey},
          {"shading", nameOf(program.shading)},
          {"usesTime", program.usesTime},
          {"usesPicture", program.usesPicture},
@@ -245,7 +254,11 @@ struct Record {
           PhArchive::object(
               {{"textures", static_cast<int64_t>(program.offset.textures)},
                {"usesTime", program.offset.usesTime},
-               {"reach", program.offset.reach}})}});
+               {"reach", program.offset.reach}})},
+         {"cutout",
+          PhArchive::object(
+              {{"textures", static_cast<int64_t>(program.cutout.textures)},
+               {"usesTime", program.cutout.usesTime}})}});
   }
 };
 
@@ -282,6 +295,7 @@ bool isSound(const PhShaderGraphProgram &program) {
   };
   if (program.histories.size() > PhShaderGraphProgram::MaxHistories ||
       program.offset.textures > program.textures.size() ||
+      program.cutout.textures > program.textures.size() ||
       !std::isfinite(program.offset.reach))
     return false;
   for (const PhShaderGraphHistory &history : program.histories)
@@ -312,6 +326,8 @@ std::optional<Record> readRecord(const Place &place) {
   record.previousKeys = namesFrom(file["previousKeys"]);
   record.offsetKey = file.value("offsetKey", "");
   record.previousOffsetKey = file.value("previousOffsetKey", "");
+  record.cutoutKey = file.value("cutoutKey", "");
+  record.previousCutoutKey = file.value("previousCutoutKey", "");
   record.program.shading = shadingFrom(file.value("shading", ""));
   record.program.usesTime = file.value("usesTime", false);
   record.program.usesPicture = file.value("usesPicture", false);
@@ -342,12 +358,16 @@ std::optional<Record> readRecord(const Place &place) {
       static_cast<size_t>(offset.value("textures", int64_t(0)));
   record.program.offset.usesTime = offset.value("usesTime", false);
   record.program.offset.reach = static_cast<float>(offset.value("reach", 0.0));
+  const PhArchive &cutout = file["cutout"];
+  record.program.cutout.textures =
+      static_cast<size_t>(cutout.value("textures", int64_t(0)));
+  record.program.cutout.usesTime = cutout.value("usesTime", false);
   if (!isSound(record.program) ||
       record.keys.size() != record.program.passes.size() + 1)
     return std::nullopt;
   record.nameShaders(place);
-  for (const Compiled &shader :
-       compiledOf(record.program.shading, record.keys, record.offsetKey))
+  for (const Compiled &shader : compiledOf(record.program.shading, record.keys,
+                                           record.offsetKey, record.cutoutKey))
     if (!PhFile::exists(
             PhFilePath::toUtf8(place.file(shader.key, shader.stage))))
       return std::nullopt;
@@ -494,6 +514,8 @@ PhCompiledGraphResource::Impl::Outcome PhCompiledGraphResource::Impl::compile(
       shaders.push_back(
           {{form.line + source.offset.code, source.offset.key + form.end},
            Stage::Vertex});
+  if (!source.cutout.code.empty())
+    shaders.push_back({source.cutout, Stage::Fragment});
   // A few at a time: each is a program of its own that mostly waits for one
   // core, and an edit is seen when the last is done.
   constexpr size_t kAtOnce = 4;
@@ -518,11 +540,14 @@ PhCompiledGraphResource::Impl::Outcome PhCompiledGraphResource::Impl::compile(
   record.compiler = compiler.version();
   record.keys = std::move(keys);
   record.offsetKey = std::move(source.offset.key);
+  record.cutoutKey = std::move(source.cutout.key);
   if (kept) {
-    // An offset is part of the shader's own text, so they change together.
+    // An offset and an opacity are part of the shader's own text, so they
+    // change together.
     const bool same = kept->keys == record.keys;
     record.previousKeys = same ? kept->previousKeys : kept->keys;
     record.previousOffsetKey = same ? kept->previousOffsetKey : kept->offsetKey;
+    record.previousCutoutKey = same ? kept->previousCutoutKey : kept->cutoutKey;
   }
   record.program = std::move(source.program);
   record.nameShaders(place);
@@ -538,10 +563,11 @@ PhCompiledGraphResource::Impl::Outcome PhCompiledGraphResource::Impl::compile(
                 PhFilePath::toUtf8(place.folder / kRecordFile));
   // The one before stays: undo asks for it next.
   std::vector<Compiled> staying =
-      compiledOf(shading, record.keys, record.offsetKey);
-  std::ranges::move(
-      compiledOf(shading, record.previousKeys, record.previousOffsetKey),
-      std::back_inserter(staying));
+      compiledOf(shading, record.keys, record.offsetKey, record.cutoutKey);
+  std::ranges::move(compiledOf(shading, record.previousKeys,
+                               record.previousOffsetKey,
+                               record.previousCutoutKey),
+                    std::back_inserter(staying));
   for (const Stage stage : {Stage::Vertex, Stage::Fragment, Stage::Compute}) {
     std::vector<std::string> names;
     for (const Compiled &shader : staying)

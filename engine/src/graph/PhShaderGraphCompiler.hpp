@@ -114,6 +114,21 @@ struct PhShaderGraphOffset {
   bool operator==(const PhShaderGraphOffset &) const = default;
 };
 
+// The holes a surface's graph has in it, by its opacity, for what draws the
+// shape of a mesh and not its colours: a light's depth.
+struct PhShaderGraphCutout {
+  // As PhShaderGraphProgram::shader. Empty: it has none, or they go by who
+  // looks, which a light does not know.
+  std::string shader;
+  // How many of the program's textures, from the first on, it reads.
+  size_t textures = 0;
+  // PhShaderGraphProgram::usesTime, of this alone.
+  bool usesTime = false;
+
+  explicit operator bool() const { return !shader.empty(); }
+  bool operator==(const PhShaderGraphCutout &) const = default;
+};
+
 // A compiled shader graph: a fragment shader, or a particle graph's compute
 // shaders, and what to bind for it.
 //
@@ -142,6 +157,10 @@ struct PhShaderGraphOffset {
 // The vertex shaders of its offset (PhVertexOffset binds them for others) take
 // surface_vertex.hlsli's block at b0, the one above at b1, and at t0 the
 // textures the offset reads, then the placements.
+//
+// The fragment shader of its cutout (PhCutoutShader binds it) takes what those
+// give, or surface.vert.hlsl, the block above at b0 and the textures it reads
+// at t0. It draws nothing where the opacity is below the cutoff.
 //
 // A layer's (Layer), of which PhGraphMaterial2d and PhShapeRenderer2d bind:
 //
@@ -202,8 +221,9 @@ struct PhShaderGraphProgram {
   // Kept of them.
   std::vector<PhShaderGraphHistory> histories;
   PhShaderGraphOffset offset;
+  PhShaderGraphCutout cutout;
 
-  // Those of the passes, then its own, then the offset's.
+  // Those of the passes, then its own, then the offset's and the cutout's.
   std::vector<std::string> shaders() const {
     std::vector<std::string> all;
     for (const PhShaderGraphPass &pass : passes)
@@ -211,6 +231,8 @@ struct PhShaderGraphProgram {
     all.push_back(shader);
     if (offset)
       all.push_back(offset.shader);
+    if (cutout)
+      all.push_back(cutout.shader);
     return all;
   }
 
@@ -321,6 +343,8 @@ public:
     // that defines PH_INSTANCED or PH_PLACED. No code: it moves nothing. Those
     // of a particle graph are told apart the same way (ParticleForms).
     PassSource offset;
+    // Of program.cutout. No code: there is none.
+    PassSource cutout;
     // Not empty: there is no shader.
     std::vector<PhShaderGraphIssue> issues;
   };

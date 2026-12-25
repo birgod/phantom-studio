@@ -2,6 +2,7 @@
 
 #include "asset/PhAssetMeta.hpp"
 #include "reflection/PhReflection.hpp"
+#include "render/PhCutoutShader.hpp"
 #include "render/PhVertexOffset.hpp"
 
 struct PhMaterial3dResource::Impl {
@@ -19,6 +20,11 @@ void PhMaterial3dResource::setRenderOrder(int order) {
     return;
   _impl->renderOrder = order;
   notifyPropertyChanged("renderOrder");
+}
+
+std::unique_ptr<const PhCutoutShader>
+PhMaterial3dResource::cutoutShader(double /*time*/) const {
+  return nullptr;
 }
 
 std::unique_ptr<const PhVertexOffset>

@@ -16,6 +16,7 @@
 class PhGpuCommandBuffer;
 class PhTextureResource;
 struct PhFogUniform;
+struct PhCutoutShader;
 struct PhVertexOffset;
 
 // Per-draw render context passed to PhMaterial3dResource::bind()
@@ -102,6 +103,10 @@ public:
   virtual std::optional<ShadowCutout> shadowCutout() const {
     return std::nullopt;
   }
+  // Or where a shader of its own says there are holes, at this moment
+  // (PhScene::contentTime); it moves the vertices too, where vertexOffset does.
+  // Null: it has none.
+  virtual std::unique_ptr<const PhCutoutShader> cutoutShader(double time) const;
 
   // How it moves the vertices of the mesh it is on, at this moment
   // (PhScene::contentTime): what draws the shape of that mesh without the

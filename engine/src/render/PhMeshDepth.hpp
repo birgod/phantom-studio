@@ -13,7 +13,8 @@ struct PhMeshPlacements;
 
 // A mesh into a depth map -- a light's, a projector's -- in the pass that is
 // open: solid, or with the holes the material of each slot says
-// (PhMaterial3dResource::shadowCutout), and its vertices where that moves them
+// (PhMaterial3dResource::shadowCutout, cutoutShader), and its vertices where
+// that moves them
 // at `time` (vertexOffset). Lines occlude nothing. `opaqueOnly` leaves out what
 // is seen through.
 PH_API void phDrawMeshDepth(

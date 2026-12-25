@@ -4,6 +4,7 @@
 #include "core/PhByteArray.hpp"
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "reflection/PhReflection.hpp"
+#include "render/PhCutoutShader.hpp"
 #include "render/PhSceneDepth.hpp"
 #include "render/PhShaderGraphInputs.hpp"
 #include "render/PhVertexOffset.hpp"
@@ -276,6 +277,28 @@ PhGraphMaterial3dResource::vertexOffset(double time) const {
     offset->textures.push_back(given->texture(program->textures[slot].name));
   offset->reach = program->offset.reach;
   return offset;
+}
+
+std::unique_ptr<const PhCutoutShader>
+PhGraphMaterial3dResource::cutoutShader(double time) const {
+  // A blended surface casts a solid shadow, as those of the other materials do.
+  if (alphaCutoff() <= 0.0f || isTransparent())
+    return nullptr;
+  const auto given = _impl->inputs.given();
+  const auto program = given->program();
+  if (!program || !program->cutout)
+    return nullptr;
+  auto cutout = std::make_unique<PhCutoutShader>();
+  cutout->shader = program->cutout.shader;
+  if (const auto offset = vertexOffset(time))
+    cutout->vertices = *offset;
+  else
+    cutout->vertices.shader = PhVertexOffset::kStill;
+  cutout->parameters = blockOf(*program, *given, PhVector3f::Zero(),
+                               program->cutout.usesTime ? time : 0.0);
+  for (size_t slot = 0; slot < program->cutout.textures; ++slot)
+    cutout->textures.push_back(given->texture(program->textures[slot].name));
+  return cutout;
 }
 
 float PhGraphMaterial3dResource::vertexReach() const {

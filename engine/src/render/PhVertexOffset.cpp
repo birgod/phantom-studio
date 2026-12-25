@@ -23,7 +23,7 @@
 namespace {
 
 struct PipelineCache {
-  // By the vertex shader, then by what it draws.
+  // By the shader, then by what it draws.
   std::map<std::string, std::map<std::string, PhVertexOffset::Made>> made;
   // The server whose teardown this cache is hooked into; null once torn down.
   PhGpuServer *teardownServer = nullptr;
@@ -49,22 +49,19 @@ void push(PhGpuCommandBuffer &commands, uint32_t slot, const void *data,
 
 void bindParameters(PhGpuCommandBuffer &commands,
                     const PhVertexOffset &offset) {
-  push(commands, 1, offset.parameters.data(), offset.parameters.size());
-  for (size_t slot = 0; slot < offset.textures.size(); ++slot) {
-    auto texture = offset.textures[slot];
-    if (!texture || !texture->isGpuReady())
-      texture = PhSurfaceMaterial3dResource::whiteTexture();
-    if (texture && texture->gpuTexture() && texture->gpuSampler())
+  if (!offset.parameters.empty())
+    push(commands, 1, offset.parameters.data(), offset.parameters.size());
+  for (size_t slot = 0; slot < offset.textures.size(); ++slot)
+    if (const auto texture = PhVertexOffset::bound(offset.textures[slot]))
       commands.bindVertexSampler(static_cast<uint32_t>(slot),
                                  *texture->gpuTexture(),
                                  *texture->gpuSampler());
-  }
 }
 
 } // namespace
 
 bool PhVertexOffset::load(PhGpuShader &shader, bool placed) const {
-  shader.setVertexUniformBufferCount(2);
+  shader.setVertexUniformBufferCount(parameters.empty() ? 1 : 2);
   shader.setVertexSamplerCount(static_cast<uint32_t>(textures.size()));
   shader.setVertexStorageBufferCount(placed ? 2 : 0);
   return shader.loadVertexBytecodeFromFile(
@@ -95,9 +92,25 @@ void PhVertexOffset::bind(PhGpuCommandBuffer &commands,
   bindParameters(commands, *this);
 }
 
+std::shared_ptr<PhTextureResource>
+PhVertexOffset::bound(const std::shared_ptr<PhTextureResource> &texture) {
+  auto there = texture && texture->isGpuReady()
+                   ? texture
+                   : PhSurfaceMaterial3dResource::whiteTexture();
+  return there && there->gpuTexture() && there->gpuSampler() ? there : nullptr;
+}
+
 void PhVertexOffset::combine(uint64_t &signature) const {
+  PhHash::combineFloats(signature, &reach, 1);
+  combine(signature, shader, parameters, textures);
+}
+
+void PhVertexOffset::combine(
+    uint64_t &signature, const std::string &shader,
+    const std::vector<uint8_t> &parameters,
+    const std::vector<std::shared_ptr<PhTextureResource>> &textures) {
   PhHash::Stream stream;
-  stream << shader << reach
+  stream << shader
          << std::string_view(reinterpret_cast<const char *>(parameters.data()),
                              parameters.size());
   for (const auto &texture : textures) {
@@ -113,9 +126,9 @@ void PhVertexOffset::combine(uint64_t &signature) const {
   PhHash::combine(signature, stream.value());
 }
 
-PhGpuPipeline *
-PhVertexOffset::pipeline(const std::string &name,
-                         const std::function<Made()> &make) const {
+PhGpuPipeline *PhVertexOffset::pipelineOf(const std::string &shader,
+                                          const std::string &name,
+                                          const std::function<Made()> &make) {
   auto *server = PhEngine::instance().findSubsystem<PhGpuServer>();
   if (!server || !server->device())
     return nullptr;

@@ -10,6 +10,7 @@
 #include "gpu/PhGpuServer.hpp"
 #include "gpu/PhGpuShader.hpp"
 #include "gpu/PhGpuTexture.hpp"
+#include "render/PhCutoutShader.hpp"
 #include "render/PhMeshPlacements.hpp"
 #include "render/PhVertexOffset.hpp"
 #include "resource/3d/PhMaterial3dResource.hpp"
@@ -35,12 +36,13 @@ PipelineCache &pipelineCache() {
   return cache;
 }
 
+// What of a vertex the shader takes.
+enum class Takes { Position, Uv, All };
+
 // The rest of a pipeline into a depth map, for a shader that is there.
 PhVertexOffset::Made depthPipelineOf(std::unique_ptr<PhGpuShader> shader,
-                                     bool cutout, bool moved) {
+                                     Takes takes) {
   auto &device = *PhEngine::instance().getSubsystem<PhGpuServer>().device();
-  shader->setFragmentSamplerCount(cutout ? 1 : 0);
-  shader->setFragmentUniformBufferCount(cutout ? 1 : 0);
   if (!shader->create() || !shader->isValid())
     return {};
 
@@ -69,11 +71,11 @@ PhVertexOffset::Made depthPipelineOf(std::unique_ptr<PhGpuShader> shader,
     desc.vertexAttributes.push_back(attribute);
   };
   add(PhGpuVertexFormat::Float3, offsetof(PhMesh3d::Vertex, position));
-  if (moved) {
+  if (takes == Takes::All) {
     add(PhGpuVertexFormat::Float3, offsetof(PhMesh3d::Vertex, normal));
     add(PhGpuVertexFormat::Float4, offsetof(PhMesh3d::Vertex, color));
   }
-  if (cutout || moved)
+  if (takes != Takes::Position)
     add(PhGpuVertexFormat::Float2, offsetof(PhMesh3d::Vertex, texCoord));
 
   auto pipeline = device.newPipeline();
@@ -91,8 +93,21 @@ PhGpuPipeline *movedDepthPipeline(const PhVertexOffset &offset, bool placed) {
         !shader->loadFragmentBytecodeFromFile(
             "exe://shader/projector_depth.frag.spv"))
       return PhVertexOffset::Made();
-    return depthPipelineOf(std::move(shader), false, true);
+    return depthPipelineOf(std::move(shader), Takes::All);
   });
+}
+
+PhGpuPipeline *cutDepthPipeline(const PhCutoutShader &cutout, bool placed) {
+  return PhVertexOffset::pipelineOf(
+      cutout.shader, placed ? "depth placed" : "depth", [&] {
+        auto shader = PhEngine::instance()
+                          .getSubsystem<PhGpuServer>()
+                          .device()
+                          ->newShader();
+        return cutout.load(*shader, placed)
+                   ? depthPipelineOf(std::move(shader), Takes::All)
+                   : PhVertexOffset::Made();
+      });
 }
 
 PhGpuPipeline *depthPipeline(bool cutout, bool placed) {
@@ -122,7 +137,10 @@ PhGpuPipeline *depthPipeline(bool cutout, bool placed) {
     return nullptr;
   shader->setVertexUniformBufferCount(1);
   shader->setVertexStorageBufferCount(placed ? 1 : 0);
-  entry = depthPipelineOf(std::move(shader), cutout, false);
+  shader->setFragmentSamplerCount(cutout ? 1 : 0);
+  shader->setFragmentUniformBufferCount(cutout ? 1 : 0);
+  entry =
+      depthPipelineOf(std::move(shader), cutout ? Takes::Uv : Takes::Position);
   return entry.pipeline.get();
 }
 
@@ -142,7 +160,7 @@ void drawMeshDepth(
   commands.bindIndexBuffer(*indices, 0, false);
 
   const PhMatrix4f transform = model ? viewProjection * *model : viewProjection;
-  std::optional<bool> bound; // cut out or not; none after one that moves
+  std::optional<bool> bound; // cut out or not; none after a shader of its own
   const auto draw = [&](size_t slot, uint32_t indexCount, uint32_t firstIndex,
                         int32_t vertexOffset) {
     // Cut out by the slot's material where it says so and its texture is up;
@@ -154,15 +172,27 @@ void drawMeshDepth(
       commands.drawIndexed(indexCount, placements ? placements->count : 1,
                            firstIndex, vertexOffset, 0);
     };
+    const auto bindVertices = [&](const PhVertexOffset &vertices) {
+      if (placements)
+        vertices.bind(commands, viewProjection, *placements);
+      else
+        vertices.bind(commands, viewProjection, *model);
+    };
+    if (const auto cutout = material ? material->cutoutShader(time) : nullptr)
+      if (auto *pipeline = cutDepthPipeline(*cutout, placements != nullptr)) {
+        commands.bindGraphicsPipeline(*pipeline);
+        bindVertices(cutout->vertices);
+        cutout->bind(commands);
+        bound.reset();
+        drawIndexed();
+        return;
+      }
     if (const auto offset = material ? material->vertexOffset(time) : nullptr) {
       auto *pipeline = movedDepthPipeline(*offset, placements != nullptr);
       if (!pipeline)
         return;
       commands.bindGraphicsPipeline(*pipeline);
-      if (placements)
-        offset->bind(commands, viewProjection, *placements);
-      else
-        offset->bind(commands, viewProjection, *model);
+      bindVertices(*offset);
       bound.reset();
       drawIndexed();
       return;
@@ -235,6 +265,8 @@ void phDrawMeshDepth(
 
 void phCombineMeshDepth(uint64_t &signature,
                         const PhMaterial3dResource &material, double time) {
+  if (const auto cutout = material.cutoutShader(time))
+    return cutout->combine(signature);
   if (const auto offset = material.vertexOffset(time))
     offset->combine(signature);
   const auto cutout = material.shadowCutout();
