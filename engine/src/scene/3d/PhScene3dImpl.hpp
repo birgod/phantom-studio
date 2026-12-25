@@ -14,6 +14,7 @@
 #include "render/PhMotionBlur.hpp"
 #include "render/PhPanoramaRenderer.hpp"
 #include "render/PhPostEffects.hpp"
+#include "render/PhSceneColor.hpp"
 #include "render/PhSceneDepth.hpp"
 #include "render/PhSkyboxRenderer.hpp"
 #include "scene/3d/PhEditorOverlayRenderer.hpp"
@@ -145,6 +146,7 @@ struct PhScene3d::Impl {
   PhRender3dRequests frameRequests;
   // The view being drawn's.
   PhSceneDepth sceneDepth;
+  PhSceneColor sceneColor;
   PhFogRenderer fog;
   // Once a view asks for them.
   std::unique_ptr<PhAmbientOcclusion> ambientOcclusion;

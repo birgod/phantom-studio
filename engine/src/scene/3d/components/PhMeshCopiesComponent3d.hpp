@@ -99,6 +99,7 @@ public:
   bool drawsInPass(PhRender3dPass pass) const override;
   int transparentOrder() const override;
   bool readsSceneDepth() const override;
+  bool readsSceneColor() const override;
   void prepareView3d(const PhRender3dContext &context) override;
   void render3d(const PhRender3dContext &context) override;
   uint64_t depthSignature() const override;

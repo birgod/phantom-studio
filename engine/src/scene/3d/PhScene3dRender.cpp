@@ -937,6 +937,17 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
                                target.tile ? &*target.tile : nullptr))
       context.sceneDepth = _impl->sceneDepth.texture();
   };
+  const auto takeColor = [&] {
+    if (_impl->sceneColor.take(commandBuffer, *target.color,
+                               target.tile ? &*target.tile : nullptr))
+      context.sceneColor = _impl->sceneColor.texture();
+  };
+  const auto drawBackdrop = [&](PhGpuSampleCount samples) {
+    if (_impl->hasFrameEnvironment && _impl->frameEnvironment.showBackground)
+      _impl->skyboxRenderer.render(commandBuffer, _impl->frameEnvironment,
+                                   view.viewProjection, view.cameraPosition,
+                                   samples);
+  };
   // Over the opaque part; what blends over that fogs itself.
   const PhFogSettings *const fog =
       _impl->frameFog && view.shadingMode == PhShadingMode::Full
@@ -971,6 +982,8 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
       fog || std::ranges::any_of(transparent, [](const auto *c) {
         return c->readsSceneDepth();
       });
+  const bool colorRead = std::ranges::any_of(
+      transparent, [](const auto *c) { return c->readsSceneColor(); });
   const bool blurs = view.focus || view.motion;
 
   // Not a face of a panorama: each would end at its own edges.
@@ -994,42 +1007,61 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
 
   // SDL samples no multisampled texture, so the depth comes from the opaque
   // things drawn once more, by one sample: into the target the real pass
-  // resolves over.
-  if ((depthRead || blurs) && msaa) {
+  // resolves over. What they look like, likewise.
+  if ((depthRead || colorRead || blurs) && msaa) {
     if (!begin(target.color, nullptr, target.depth, target.clear, true))
       return false;
     PhRender3dContext single = context;
     single.sampleCount = PhGpuSampleCount::Count1;
+    if (colorRead)
+      drawBackdrop(single.sampleCount);
     drawOpaque(single);
     commandBuffer.endRenderPass();
     takeDepth();
     prepareFog();
+    if (colorRead && fog) {
+      if (!begin(target.color, nullptr, target.depth, false, true))
+        return false;
+      PhFogRenderer::View singleFog = fogView;
+      singleFog.sampleCount = single.sampleCount;
+      _impl->fog.draw(commandBuffer, *fog, singleFog);
+      commandBuffer.endRenderPass();
+    }
+    if (colorRead)
+      takeColor();
   }
 
-  const bool broken = depthRead && !msaa;
+  const bool broken = (depthRead || colorRead) && !msaa;
   PhGpuTexture *const color = msaa ? target.msaaColor : target.color;
   PhGpuTexture *const depth = msaa ? target.msaaDepth : target.depth;
   if (!begin(color, msaa ? target.color : nullptr, depth, target.clear,
              broken || ((target.keepsDepth || blurs) && !msaa)))
     return false;
   // The backdrop goes down first, with depth off, so the geometry covers it.
-  if (_impl->hasFrameEnvironment && _impl->frameEnvironment.showBackground)
-    _impl->skyboxRenderer.render(commandBuffer, _impl->frameEnvironment,
-                                 view.viewProjection, view.cameraPosition,
-                                 context.sampleCount);
+  drawBackdrop(context.sampleCount);
   context.requests = view.requests;
   drawOpaque(context);
   if (broken) {
     commandBuffer.endRenderPass();
-    takeDepth();
+    if (depthRead)
+      takeDepth();
     prepareFog();
+    // The air is in the picture that is taken, so it is drawn before.
+    if (colorRead && fog) {
+      if (!begin(color, nullptr, depth, false, true))
+        return false;
+      _impl->fog.draw(commandBuffer, *fog, fogView);
+      commandBuffer.endRenderPass();
+    }
+    if (colorRead)
+      takeColor();
     if (!begin(color, nullptr, depth, false, target.keepsDepth || blurs))
       return false;
   }
-  if (fog) {
+  if (fog && !(broken && colorRead))
     _impl->fog.draw(commandBuffer, *fog, fogView);
+  if (fog)
     context.fog = &air;
-  }
   for (auto *component : transparent) {
     PhStepProfile::Work work(*component, PhStepWork::Drawing);
     context.lighting = lightingOf(*component);
@@ -1067,6 +1099,7 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
     context.pass = PhRender3dPass::Overlay;
     context.projectors = nullptr;
     context.sceneDepth = nullptr;
+    context.sceneColor = nullptr;
     context.fog = nullptr;
     context.overlayFormat = PhPostProcessChain::HdrFormat;
     renderNode(rootNode(), context);

@@ -61,6 +61,7 @@ void phDrawPlacedMesh(
   drawn.mirrored = mirrored;
   drawn.viewport = context.viewport();
   drawn.sceneDepth = context.sceneDepth;
+  drawn.sceneColor = context.sceneColor;
 
   // What hides what is behind it needs no order.
   PhMeshPlacements placed = placements;

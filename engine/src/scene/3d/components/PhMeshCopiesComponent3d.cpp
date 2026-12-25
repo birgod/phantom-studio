@@ -631,6 +631,14 @@ bool PhMeshCopiesComponent3d::readsSceneDepth() const {
   return false;
 }
 
+bool PhMeshCopiesComponent3d::readsSceneColor() const {
+  for (size_t slot = 0; slot < _impl->slots(); ++slot)
+    if (const auto *material = _impl->materialAt(slot);
+        material->isTransparent() && material->readsSceneColor())
+      return true;
+  return false;
+}
+
 void PhMeshCopiesComponent3d::prepareView3d(const PhRender3dContext &context) {
   _impl->copies.sort(context.commandBuffer, context.viewProjection,
                      context.cameraPosition);

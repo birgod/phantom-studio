@@ -305,6 +305,11 @@ bool PhParticleComponent3d::readsSceneDepth() const {
   return shown->settings()->softness > 0.0f && (!mesh() || hasBands());
 }
 
+bool PhParticleComponent3d::readsSceneColor() const {
+  return particles() && liveCount() > 0 && mesh() &&
+         material()->isTransparent() && material()->readsSceneColor();
+}
+
 void PhParticleComponent3d::render3d(const PhRender3dContext &context) {
   const bool copies = mesh() != nullptr;
   if (context.pass == PhRender3dPass::Transparent && (!copies || hasBands())) {

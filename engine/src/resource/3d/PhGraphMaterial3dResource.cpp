@@ -5,6 +5,7 @@
 #include "gpu/PhGpuCommandBuffer.hpp"
 #include "reflection/PhReflection.hpp"
 #include "render/PhCutoutShader.hpp"
+#include "render/PhSceneColor.hpp"
 #include "render/PhSceneDepth.hpp"
 #include "render/PhShaderGraphInputs.hpp"
 #include "render/PhVertexOffset.hpp"
@@ -44,7 +45,8 @@ constexpr const char *kPlaceholderShader = "surface_unlit";
 using ViewRows = std::array<std::array<float, 4>, Program::ViewRows>;
 
 // Where the view looks, and what of it a pixel shows (Program::tellsView).
-ViewRows viewRowsOf(const PhMaterialRenderContext &ctx, bool hasDepth) {
+ViewRows viewRowsOf(const PhMaterialRenderContext &ctx, bool hasDepth,
+                    bool hasColor) {
   const Eigen::Matrix4d vp = ctx.viewProjection.toEigen().cast<double>();
   const Eigen::Matrix4d inverse = vp.inverse();
   const auto unproject = [&](double x, double y, double z) {
@@ -73,7 +75,7 @@ ViewRows viewRowsOf(const PhMaterialRenderContext &ctx, bool hasDepth) {
       {ctx.viewport.x(), ctx.viewport.y(), ctx.viewport.z(), ctx.viewport.w()},
       row(topLeft, flat ? 1.0 : 0.0),
       row(corner(1.0, 1.0) - topLeft, hasDepth ? 1.0 : 0.0),
-      row(corner(-1.0, -1.0) - topLeft, 0.0)};
+      row(corner(-1.0, -1.0) - topLeft, hasColor ? 1.0 : 0.0)};
 }
 
 } // namespace
@@ -167,14 +169,14 @@ uint32_t PhGraphMaterial3dResource::vertexSamplerCount() const {
 }
 
 bool PhGraphMaterial3dResource::usesLighting() const {
-  return _impl->program && _impl->program->shading == Program::Shading::Pbr;
+  return _impl->program && Program::isLit(_impl->program->shading);
 }
 
 uint32_t PhGraphMaterial3dResource::environmentSamplerSlot() const {
   if (!_impl->program)
     return 0;
-  return static_cast<uint32_t>(_impl->program->textures.size()) +
-         (_impl->program->reads.depth ? 1u : 0u);
+  return static_cast<uint32_t>(_impl->program->textures.size() +
+                               _impl->program->reads.behind());
 }
 
 uint32_t PhGraphMaterial3dResource::fragmentSamplerCount() const {
@@ -207,15 +209,24 @@ void PhGraphMaterial3dResource::bindParameters(
   PhGpuSampler *const depthSampler = program->reads.depth && ctx.sceneDepth
                                          ? PhSceneDepth::sampler()
                                          : nullptr;
-  if (program->reads.depth) {
-    const auto slot = static_cast<uint32_t>(program->textures.size());
-    if (depthSampler)
-      cb.bindFragmentSampler(slot, *ctx.sceneDepth, *depthSampler);
+  PhGpuSampler *const colorSampler = program->reads.color && ctx.sceneColor
+                                         ? PhSceneColor::sampler()
+                                         : nullptr;
+  auto slot = static_cast<uint32_t>(program->textures.size());
+  const auto bindBehind = [&](PhGpuTexture *there, PhGpuSampler *sampler) {
+    if (sampler)
+      cb.bindFragmentSampler(slot, *there, *sampler);
     else
       bindTexture(cb, slot, nullptr);
-  }
+    ++slot;
+  };
+  if (program->reads.depth)
+    bindBehind(ctx.sceneDepth, depthSampler);
+  if (program->reads.color)
+    bindBehind(ctx.sceneColor, colorSampler);
   if (program->tellsView) {
-    const ViewRows rows = viewRowsOf(ctx, depthSampler != nullptr);
+    const ViewRows rows =
+        viewRowsOf(ctx, depthSampler != nullptr, colorSampler != nullptr);
     const auto *bytes = reinterpret_cast<const uint8_t *>(rows.data());
     block.insert(block.end(), bytes, bytes + sizeof(rows));
   }
@@ -309,6 +320,11 @@ float PhGraphMaterial3dResource::vertexReach() const {
 bool PhGraphMaterial3dResource::readsSceneDepth() const {
   const auto program = _impl->inputs.given()->program();
   return program && program->reads.depth;
+}
+
+bool PhGraphMaterial3dResource::readsSceneColor() const {
+  const auto program = _impl->inputs.given()->program();
+  return program && program->reads.color;
 }
 
 void PhGraphMaterial3dResource::bindSubmesh(PhGpuCommandBuffer &cb) {

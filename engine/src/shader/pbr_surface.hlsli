@@ -25,6 +25,33 @@ SamplerState envIrradianceSmp : register(PH_IRRADIANCE_SMP_REG, space2);
 Texture2D envReflectionMap : register(PH_REFLECTION_TEX_REG, space2);
 SamplerState envReflectionSmp : register(PH_REFLECTION_SMP_REG, space2);
 
+// The light that comes from all round onto what faces along `N`. Without an
+// environment the flat ambient colour, whichever way that is.
+float3 phLightAround(float3 N)
+{
+    if (!phHasEnvironment())
+        return ambientColor.rgb;
+    const float2 uv =
+        phEnvEquirectangularUv(phEnvRotateAboutY(N, environmentParams.y));
+    return envIrradianceMap.SampleLevel(envIrradianceSmp, uv, 0).rgb *
+           environmentTint.rgb * environmentParams.x;
+}
+
+// What is all round as a surface at `worldPos` mirrors it along `way`; from as
+// wide about that as it is rough. Without an environment, as above.
+float3 phMirroredAround(float3 worldPos, float3 way, float roughness)
+{
+    if (!phHasEnvironment())
+        return ambientColor.rgb;
+    const float2 uv = phEnvEquirectangularUv(phEnvRotateAboutY(
+        phEnvironmentWay(worldPos, way), environmentParams.y));
+    // Roughness picks the mip: level 0 is the mirror, the last is fully
+    // diffuse. Trilinear filtering blends between them.
+    const float mip = roughness * max(environmentParams.z - 1.0, 0.0);
+    return envReflectionMap.SampleLevel(envReflectionSmp, uv, mip).rgb *
+           environmentTint.rgb * environmentParams.x;
+}
+
 struct PhPbrSurface
 {
     float3 baseColor; // linear
@@ -147,24 +174,9 @@ float3 phShadePbr(PhPbrSurface surface, float3 worldPos, float3 V)
     float3 ambient;
     if (phHasEnvironment())
     {
-        float rotation = environmentParams.y;
-        float3 envScale = environmentTint.rgb * environmentParams.x;
-
-        float2 irradianceUv =
-            phEnvEquirectangularUv(phEnvRotateAboutY(N, rotation));
-        float3 irradiance =
-            envIrradianceMap.SampleLevel(envIrradianceSmp, irradianceUv, 0).rgb *
-            envScale;
-
-        float3 R = phEnvironmentWay(worldPos, reflect(-V, N));
-        float2 reflectionUv =
-            phEnvEquirectangularUv(phEnvRotateAboutY(R, rotation));
-        // Roughness picks the mip: level 0 is the mirror, the last is fully
-        // diffuse. Trilinear filtering blends between them.
-        float mip = specularRoughness * max(environmentParams.z - 1.0, 0.0);
+        float3 irradiance = phLightAround(N);
         float3 prefiltered =
-            envReflectionMap.SampleLevel(envReflectionSmp, reflectionUv, mip).rgb *
-            envScale;
+            phMirroredAround(worldPos, reflect(-V, N), specularRoughness);
 
         // Split sum: the prefiltered radiance times the BRDF's response over
         // the hemisphere. Fresnel here uses the roughness-aware form, so a

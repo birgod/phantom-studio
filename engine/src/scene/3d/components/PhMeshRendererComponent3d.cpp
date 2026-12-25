@@ -595,6 +595,7 @@ void PhMeshRendererComponent3d::render3d(const PhRender3dContext &context) {
   ctx.mirrored = modelMatrix.determinant() < 0.0f;
   ctx.viewport = context.viewport();
   ctx.sceneDepth = context.sceneDepth;
+  ctx.sceneColor = context.sceneColor;
 
   auto *vb = view.vertexBuffer();
   auto *ib = view.indexBuffer();
@@ -763,6 +764,14 @@ bool PhMeshRendererComponent3d::readsSceneDepth() const {
   for (size_t slot = 0; slot < _impl->materials.size(); ++slot)
     if (auto *mat = _impl->drawnAt(slot);
         mat && mat->isTransparent() && mat->readsSceneDepth())
+      return true;
+  return false;
+}
+
+bool PhMeshRendererComponent3d::readsSceneColor() const {
+  for (size_t slot = 0; slot < _impl->materials.size(); ++slot)
+    if (auto *mat = _impl->drawnAt(slot);
+        mat && mat->isTransparent() && mat->readsSceneColor())
       return true;
   return false;
 }

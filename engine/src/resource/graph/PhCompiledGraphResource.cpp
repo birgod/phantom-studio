@@ -103,6 +103,7 @@ std::string digestOf(const PhArchive &model) {
 constexpr std::pair<Shading, const char *> kShadings[] = {
     {Shading::Unlit, "unlit"},
     {Shading::Pbr, "pbr"},
+    {Shading::Custom, "custom"},
     {Shading::Layer, "layer"},
     {Shading::Particles, "particles"}};
 
@@ -168,7 +169,8 @@ PhArchive toArchive(const PhShaderGraphReads &reads) {
                             {"passes", PhArchive::arrayOf(reads.passes)},
                             {"previous", PhArchive::arrayOf(reads.previous)},
                             {"histories", PhArchive::arrayOf(reads.histories)},
-                            {"depth", reads.depth}});
+                            {"depth", reads.depth},
+                            {"color", reads.color}});
 }
 
 std::vector<size_t> indexesFrom(const PhArchive &list) {
@@ -185,7 +187,8 @@ PhShaderGraphReads readsFrom(const PhArchive &file) {
           .passes = indexesFrom(file["passes"]),
           .previous = indexesFrom(file["previous"]),
           .histories = indexesFrom(file["histories"]),
-          .depth = file.value("depth", false)};
+          .depth = file.value("depth", false),
+          .color = file.value("color", false)};
 }
 
 // What was compiled, kept beside it: all that drawing with it takes, so that a
@@ -273,9 +276,7 @@ std::vector<std::string> namesFrom(const PhArchive &list) {
 // Whether what its shaders read is there, and drawn before them or kept from
 // the frame before: a file may say anything.
 bool isSound(const PhShaderGraphProgram &program) {
-  const bool surface =
-      program.shading == PhShaderGraphProgram::Shading::Unlit ||
-      program.shading == PhShaderGraphProgram::Shading::Pbr;
+  const bool surface = PhShaderGraphProgram::isSurface(program.shading);
   const auto sound = [&](const PhShaderGraphReads &reads, size_t before) {
     return std::ranges::all_of(
                reads.textures,
@@ -287,7 +288,7 @@ bool isSound(const PhShaderGraphProgram &program) {
                                  return index < program.passes.size() &&
                                         program.passes[index].kept;
                                }) &&
-           (!reads.depth || (surface && program.tellsView)) &&
+           (reads.behind() == 0 || (surface && program.tellsView)) &&
            reads.histories.size() <= PhShaderGraphProgram::MaxHistoriesRead &&
            std::ranges::all_of(reads.histories, [&](size_t index) {
              return index < program.histories.size();

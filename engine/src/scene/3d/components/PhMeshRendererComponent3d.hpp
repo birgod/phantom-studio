@@ -66,6 +66,7 @@ public:
   // Its transparent materials' lowest renderOrder.
   int transparentOrder() const override;
   bool readsSceneDepth() const override;
+  bool readsSceneColor() const override;
   // A material showing a live texture (a video, a canvas's render texture)
   // changes with no change to this scene, so the scene has to keep redrawing.
   bool hasLiveContent() const override;

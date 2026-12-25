@@ -39,6 +39,7 @@ public:
   void lateUpdateContent() override;
   void prepareView3d(const PhRender3dContext &context) override;
   bool readsSceneDepth() const override;
+  bool readsSceneColor() const override;
   void render3d(const PhRender3dContext &context) override;
   uint64_t depthSignature() const override;
   void renderDepth3d(const PhDepthRender3dContext &context) override;

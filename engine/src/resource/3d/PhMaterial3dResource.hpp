@@ -53,6 +53,8 @@ struct PhMaterialRenderContext {
   // How far what is behind it is; null unless it is there
   // (PhRender3dContext::sceneDepth).
   PhGpuTexture *sceneDepth = nullptr;
+  // And what that looks like (PhRender3dContext::sceneColor).
+  PhGpuTexture *sceneColor = nullptr;
 };
 
 class PH_API PhMaterial3dResource : public PhResource {
@@ -89,6 +91,8 @@ public:
   // It wants PhMaterialRenderContext::sceneDepth, which only what is drawn over
   // the opaque part of a view can have.
   virtual bool readsSceneDepth() const { return false; }
+  // Likewise PhMaterialRenderContext::sceneColor.
+  virtual bool readsSceneColor() const { return false; }
 
   // Where its shadow has holes: where `texture`'s alpha (read at
   // uv * scale + offset) times `alpha` falls below `cutoff` -- hair cards,

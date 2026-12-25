@@ -44,10 +44,14 @@ struct PhShaderGraphReads {
   std::vector<size_t> histories; // of PhShaderGraphProgram::histories
   // How far what is behind it is (PhSceneDepth). A surface's alone.
   bool depth = false;
+  // What that looks like (PhSceneColor). Likewise.
+  bool color = false;
 
+  // Of those two.
+  size_t behind() const { return (depth ? 1 : 0) + (color ? 1 : 0); }
   size_t count() const {
     return (picture ? 1 : 0) + textures.size() + passes.size() +
-           previous.size() + histories.size() + (depth ? 1 : 0);
+           previous.size() + histories.size() + behind();
   }
   bool operator==(const PhShaderGraphReads &) const = default;
 };
@@ -132,7 +136,8 @@ struct PhShaderGraphCutout {
 // A compiled shader graph: a fragment shader, or a particle graph's compute
 // shaders, and what to bind for it.
 //
-// A surface's (Unlit, Pbr), all of which PhGraphMaterial3dResource binds:
+// A surface's (Unlit, Pbr, Custom), all of which PhGraphMaterial3dResource
+// binds:
 //
 //   b0  float4 camera (xyz), time in seconds (w)
 //       float4 alpha cutoff (x)
@@ -147,10 +152,11 @@ struct PhShaderGraphCutout {
 //              it looks (xyz); 1 without perspective, when it is a place, none
 //              along it (w)
 //       float4 from there to its top right (xyz); 1 when the depth is there (w)
-//       float4 and to its bottom left (xyz)
-//   b1  the scene's lights (lighting.hlsli)              -- Pbr only
-//   t0  the textures, in the order of `textures`, the depth where it reads
-//       that, then                                       -- Pbr only:
+//       float4 and to its bottom left (xyz); 1 when what is behind it is
+//              there to be seen (w)
+//   b1  the scene's lights (lighting.hlsli)              -- isLit() only
+//   t0  the textures, in the order of `textures`, the depth and the colour of
+//       what is behind it where it reads those, then     -- isLit() only:
 //       irradiance, reflection, shadow atlas, cookie atlas, the view's
 //       occlusion
 //
@@ -193,7 +199,14 @@ struct PhShaderGraphCutout {
 //       float4 per value, in the order of `values`
 //   t0  the textures, in the order of `textures`, then what the step reads
 struct PhShaderGraphProgram {
-  enum class Shading { Unlit, Pbr, Layer, Particles };
+  // Custom: the graph says what becomes of each light.
+  enum class Shading { Unlit, Pbr, Layer, Particles, Custom };
+  static constexpr bool isLit(Shading shading) {
+    return shading == Shading::Pbr || shading == Shading::Custom;
+  }
+  static constexpr bool isSurface(Shading shading) {
+    return shading == Shading::Unlit || isLit(shading);
+  }
 
   // Its path without the stage or an extension.
   std::string shader;
@@ -250,7 +263,7 @@ struct PhShaderGraphProgram {
        {"_texture", "PH_PARTICLES_FROM_TEXTURE"}}};
 
   static constexpr size_t MaxValues = 64;
-  // A stage has 16 sampler slots. A Pbr surface's own take five, a layer's
+  // A stage has 16 sampler slots. A lit surface's own take five, a layer's
   // picture one, the passes it reads one each, and the picture particles are
   // born on one.
   static constexpr size_t MaxPasses = 32;
@@ -271,6 +284,7 @@ struct PhShaderGraphProgram {
     case Shading::Unlit:
       return 16;
     case Shading::Pbr:
+    case Shading::Custom:
       return 11;
     case Shading::Layer:
     case Shading::Particles:

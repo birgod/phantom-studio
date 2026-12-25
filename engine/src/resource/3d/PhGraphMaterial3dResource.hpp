@@ -63,6 +63,7 @@ public:
   std::unique_ptr<const PhCutoutShader>
   cutoutShader(double time) const override;
   bool readsSceneDepth() const override;
+  bool readsSceneColor() const override;
 
 protected:
   void beginDraw() override;

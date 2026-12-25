@@ -132,6 +132,8 @@ struct PhRender3dContext {
   // How far the opaque things behind are, in the Transparent pass, when
   // something in it reads that (readsSceneDepth); see PhSceneDepth.
   PhGpuTexture *sceneDepth = nullptr;
+  // And what they look like, likewise (readsSceneColor); see PhSceneColor.
+  PhGpuTexture *sceneColor = nullptr;
   // The air between, in the Transparent pass: what is drawn there fogs itself
   // (shader/fog.hlsli), as the opaque things have been. Null for none.
   const PhFogUniform *fog = nullptr;
@@ -261,6 +263,8 @@ public:
   // It wants PhRender3dContext::sceneDepth. ⚠️ It costs the view a break in its
   // pass, and a multisampled one its opaque geometry once more.
   virtual bool readsSceneDepth() const { return false; }
+  // Likewise PhRender3dContext::sceneColor. ⚠️ And a copy of the whole picture.
+  virtual bool readsSceneColor() const { return false; }
 
   // After every component's content update of the step, and before anything
   // is drawn: the pose is final -- animation (update), then IK and
