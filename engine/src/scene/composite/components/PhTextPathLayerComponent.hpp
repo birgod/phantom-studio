@@ -60,6 +60,8 @@ public:
 
   // Whether there is a path to run along.
   bool leads() const { return _along.length() > 0.0f; }
+  // Whether the path is in the layer of the text, and so goes where that does.
+  bool isCarried() const { return _carried; }
   // Puts the letters of the text on it. `corner`: where their (0, 0) is from
   // the pivot of the layer.
   void lead(std::span<PhTextAnimatorLayerComponent::Letter> letters,
@@ -79,5 +81,6 @@ private:
   uint64_t _outline = 0; // PhShapeLayerComponent::bringUpToDate
   std::optional<PhVectorTransform> _places;
   PhVector2f _pivot{0.0f, 0.0f};
+  bool _carried = false;
   PhStatus _status;
 };

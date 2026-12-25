@@ -64,6 +64,7 @@ struct PhTextLayerComponent::Impl {
   PhShape2d shape; // glyph triangles normalized to the node [0,1] frame
   uint64_t revision = 0;
   std::vector<PhVectorTransform> parts; // of the layer, as shownParts() has it
+  std::optional<PhLayerFrame> frame;    // around them, along a path
 
   float outlineWidth = 0.0f;
   Join outlineJoin = Join::Round;
@@ -343,6 +344,7 @@ void PhTextLayerComponent::rebuild() {
     shape->revision = ++_impl->revision;
   }
   _impl->parts.clear();
+  _impl->frame.reset();
   _impl->dirty = false;
 
   if (!updateLayout() || _impl->text.empty() || !_impl->font ||
@@ -445,11 +447,23 @@ void PhTextLayerComponent::rebuild() {
         (_impl->outline.layout == PhVertexLayout2d::Pos || line.a > 0.0f))
       put(_impl->outline, _impl->lines.of.at(letter), places, line);
   }
+  if (!_impl->path || _impl->parts.empty())
+    return;
+  PhRectf around(PhVectorTransforms::moved(_impl->parts[0], {0.0f, 0.0f}),
+                 {0.0f, 0.0f});
+  for (const PhVectorTransform &part : _impl->parts)
+    for (const float x : {0.0f, 1.0f})
+      for (const float y : {0.0f, 1.0f})
+        around.expand(PhVectorTransforms::moved(part, {x, y}));
+  _impl->frame = PhLayerFrame{around};
 }
 
 const PhShape2d *PhTextLayerComponent::shape() const { return &_impl->shape; }
 std::vector<PhVectorTransform> PhTextLayerComponent::shownParts() const {
   return _impl->parts;
+}
+std::optional<PhLayerFrame> PhTextLayerComponent::shownFrame() const {
+  return _impl->frame;
 }
 PhMaterial2d *PhTextLayerComponent::material() const {
   if (_impl->shape.layout == PhVertexLayout2d::PosPaint)
@@ -502,6 +516,8 @@ void PhTextLayerComponent::onUpdateContent() {
     updateLayout();
   if (_impl->dirty)
     rebuild();
+  if (_impl->frame && _impl->path)
+    _impl->frame->isCarried = _impl->path->isCarried();
 }
 
 void PhTextLayerComponent::onLoad() {

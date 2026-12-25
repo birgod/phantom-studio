@@ -67,6 +67,7 @@ private:
 
   struct HandlePositions {
     PhVector2f tl, tc, tr, ml, mr, bl, bc, br, rot;
+    bool turns = true; // or there is no knob
     bool valid = false;
   };
 

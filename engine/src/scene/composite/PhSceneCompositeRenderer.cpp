@@ -278,10 +278,9 @@ struct PhSceneCompositeRenderer::Impl {
 // Outline of the hover node's bounds (canvas space, world transform applied)
 static void addLayerOutline(PhPrimitiveBatch &batch, const PhLayer &node,
                             const PhColor &color) {
-  const auto &sz = node.size();
-  const auto &piv = node.pivot();
-  float l = -piv.x() * sz.x(), r = (1 - piv.x()) * sz.x();
-  float t = -piv.y() * sz.y(), b = (1 - piv.y()) * sz.y();
+  const PhRectf frame = node.frameRect();
+  const float l = frame.min().x(), r = frame.max().x();
+  const float t = frame.min().y(), b = frame.max().y();
 
   PhMatrix4f world = node.worldMatrix();
   auto xf = [&](float x, float y) -> PhVector3f {

@@ -6,6 +6,7 @@
 #include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
 #include "scene/PhSceneNode.hpp"
+#include "scene/composite/PhLayerFrame.hpp"
 
 #include <memory>
 #include <optional>
@@ -130,6 +131,15 @@ public:
   std::vector<PhVectorTransform> shownParts() const;
   // True when the canvas-space point lies in one of them.
   bool isShownAt(const PhVector2f &canvasPos) const;
+  // Axis-aligned canvas-space rect enclosing them.
+  PhRectf shownBounds() const;
+  // What an editor has its handles on where a component says so, in the places
+  // of localBounds(), which it is otherwise.
+  std::optional<PhLayerFrame> shownFrame() const;
+  // The one or the other.
+  PhRectf frameRect() const;
+  // Axis-aligned canvas-space rect enclosing that.
+  PhRectf worldFrame() const;
 
   PhLayer *createChild(const std::string &name = "Layer");
 

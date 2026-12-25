@@ -151,6 +151,7 @@ struct PhTransformGizmoLayerComponent::Impl {
 
   // Resize
   PhVector2f resizeDragFixedLocal;
+  PhVector2f resizeDragStartExtent; // from one side of the frame to the other
   PhVector2f resizeDragStartSize;
   PhVector2f resizeDragStartPos;
   float resizeDragStartRot = 0.0f;
@@ -268,6 +269,23 @@ PhMatrix4f parentWorldOf(const PhLayer &node) {
   return node.parent() ? node.parent()->worldMatrix() : PhMatrix4f::Identity();
 }
 
+// The sides of the frame of a layer from its position, before it is turned.
+struct Sides {
+  float l, r, t, b;
+};
+Sides sidesOf(const PhLayer &layer) {
+  const PhRectf frame = layer.frameRect();
+  const PhVector2f &scale = layer.scale();
+  return {frame.min().x() * scale.x(), frame.max().x() * scale.x(),
+          frame.min().y() * scale.y(), frame.max().y() * scale.y()};
+}
+
+// A layer that is seen elsewhere, which moving it does not change.
+bool isElsewhere(const PhLayer &layer) {
+  const auto frame = layer.shownFrame();
+  return frame && !frame->isCarried;
+}
+
 // A locked layer, one whose transform is locked, or one that a layout places is
 // not moved here.
 bool holdsStill(const PhLayer &layer) {
@@ -285,9 +303,11 @@ PhTransformGizmoLayerComponent::Impl::resolve(const PhLayer &leader,
 
 bool PhTransformGizmoLayerComponent::Impl::selectionContains(
     const PhLayer &leader, const PhVector2f &point) const {
-  // By its bounds, which the handles are around, or where it is seen.
+  // In the frame the handles are on, or where it is seen.
   const auto isOn = [&](const PhLayer &node) {
-    return node.containsPoint(point) || node.isShownAt(point);
+    return node.frameRect().contains(
+               transformPoint2d(node.worldMatrix().inverse(), point)) ||
+           node.isShownAt(point);
   };
   if (isOn(leader))
     return true;
@@ -383,7 +403,7 @@ std::optional<PhRectf> PhTransformGizmoLayerComponent::Impl::selectionBounds(
   std::optional<PhRectf> bounds;
   int count = 0;
   const auto add = [&](const PhLayer &node) {
-    const PhRectf b = node.worldBounds();
+    const PhRectf b = node.worldFrame();
     bounds = bounds ? bounds->merged(b) : b;
     ++count;
   };
@@ -398,9 +418,9 @@ std::optional<PhRectf> PhTransformGizmoLayerComponent::Impl::selectionBounds(
 
 PhRectf PhTransformGizmoLayerComponent::Impl::movingBounds(
     const PhLayer &leader) const {
-  PhRectf bounds = leader.worldBounds();
+  PhRectf bounds = leader.worldFrame();
   for (const auto *node : moving(leader))
-    bounds = bounds.merged(node->worldBounds());
+    bounds = bounds.merged(node->worldFrame());
   return bounds;
 }
 
@@ -511,13 +531,8 @@ PhTransformGizmoLayerComponent::computeHandlesLocal() const {
   }
 
   const auto &pos = node->position();
-  const auto &sz = node->size();
-  const auto &sc = node->scale();
-  const auto &piv = node->pivot();
   float rot = node->rotation();
-  float ex = sz.x() * sc.x(), ey = sz.y() * sc.y();
-  float l = -piv.x() * ex, r = (1 - piv.x()) * ex;
-  float t = -piv.y() * ey, b = (1 - piv.y()) * ey;
+  const auto [l, r, t, b] = sidesOf(*node);
   float mx = (l + r) * 0.5f, my = (t + b) * 0.5f;
 
   auto toLocal = [&](float lx, float ly) -> PhVector2f {
@@ -540,6 +555,7 @@ PhTransformGizmoLayerComponent::computeHandlesLocal() const {
   if (zoom <= 0.0f)
     zoom = 1.0f;
   h.rot = toLocal(mx, b + kRotHandleOffset / zoom);
+  h.turns = !isElsewhere(*node);
 
   h.valid = true;
   return h;
@@ -561,6 +577,7 @@ PhTransformGizmoLayerComponent::computeHandlesViewport() const {
   hv.bc = cvt(hc.bc);
   hv.br = cvt(hc.br);
   hv.rot = cvt(hc.rot);
+  hv.turns = hc.turns;
   hv.valid = true;
   return hv;
 }
@@ -581,7 +598,7 @@ PhTransformGizmoLayerComponent::hitTestGizmo(const PhVector2f &vpMouse) const {
   if (!hv.valid)
     return PhTransformGizmoLayerHandle::None;
 
-  if (hitHandle(vpMouse, hv.rot))
+  if (hv.turns && hitHandle(vpMouse, hv.rot))
     return PhTransformGizmoLayerHandle::RotateHandle;
   if (hitHandle(vpMouse, hv.tl))
     return PhTransformGizmoLayerHandle::TL;
@@ -603,6 +620,9 @@ PhTransformGizmoLayerComponent::hitTestGizmo(const PhVector2f &vpMouse) const {
   // The body is the whole selection's, front layers or not: a drag that starts
   // on it moves it rather than picking up whatever is drawn over it there (a
   // click without a drag still picks that, see PhSceneCompositeView).
+  // One that would not be seen to move has none.
+  if (!_impl->selectionBounds(*node) && isElsewhere(*node))
+    return PhTransformGizmoLayerHandle::None;
   if (_impl->selectionContains(*node,
                                viewportToCanvas(vpMouse.x(), vpMouse.y())))
     return PhTransformGizmoLayerHandle::Body;
@@ -731,43 +751,41 @@ bool PhTransformGizmoLayerComponent::onMouseButton(
     _impl->resizeDragStartRot = node->rotation();
 
     const auto &pos = node->position();
-    const auto &sz = node->size();
-    const auto &sc = node->scale();
-    const auto &piv = node->pivot();
-    float ex = sz.x() * sc.x(), ey = sz.y() * sc.y();
+    const auto [l, r, t, b] = sidesOf(*node);
+    _impl->resizeDragStartExtent = {r - l, b - t};
 
     float fixLx = 0, fixLy = 0;
     switch (hit) {
     case PhTransformGizmoLayerHandle::TL:
-      fixLx = (1 - piv.x()) * ex;
-      fixLy = (1 - piv.y()) * ey;
+      fixLx = r;
+      fixLy = b;
       break;
     case PhTransformGizmoLayerHandle::TR:
-      fixLx = -piv.x() * ex;
-      fixLy = (1 - piv.y()) * ey;
+      fixLx = l;
+      fixLy = b;
       break;
     case PhTransformGizmoLayerHandle::BL:
-      fixLx = (1 - piv.x()) * ex;
-      fixLy = -piv.y() * ey;
+      fixLx = r;
+      fixLy = t;
       break;
     case PhTransformGizmoLayerHandle::BR:
-      fixLx = -piv.x() * ex;
-      fixLy = -piv.y() * ey;
+      fixLx = l;
+      fixLy = t;
       break;
     case PhTransformGizmoLayerHandle::TC:
       fixLx = 0;
-      fixLy = (1 - piv.y()) * ey;
+      fixLy = b;
       break;
     case PhTransformGizmoLayerHandle::BC:
       fixLx = 0;
-      fixLy = -piv.y() * ey;
+      fixLy = t;
       break;
     case PhTransformGizmoLayerHandle::ML:
-      fixLx = (1 - piv.x()) * ex;
+      fixLx = r;
       fixLy = 0;
       break;
     case PhTransformGizmoLayerHandle::MR:
-      fixLx = -piv.x() * ex;
+      fixLx = l;
       fixLy = 0;
       break;
     default:
@@ -978,7 +996,7 @@ void PhTransformGizmoLayerComponent::snapMoveToLines() {
   auto *node = layer();
   if (!node)
     return;
-  const PhVector2f d = moveSnapDelta(node->worldBounds());
+  const PhVector2f d = moveSnapDelta(node->worldFrame());
   const float dx = d.x();
   const float dy = d.y();
   if (dx == 0.0f && dy == 0.0f)
@@ -1125,20 +1143,20 @@ void PhTransformGizmoLayerComponent::applyResize(float mx, float my,
     newEy = localH;
     break;
   case PhTransformGizmoLayerHandle::TC:
-    newEx = _impl->resizeDragStartSize.x() * sc.x();
+    newEx = _impl->resizeDragStartExtent.x();
     newEy = -localH;
     break;
   case PhTransformGizmoLayerHandle::BC:
-    newEx = _impl->resizeDragStartSize.x() * sc.x();
+    newEx = _impl->resizeDragStartExtent.x();
     newEy = localH;
     break;
   case PhTransformGizmoLayerHandle::ML:
     newEx = -localW;
-    newEy = _impl->resizeDragStartSize.y() * sc.y();
+    newEy = _impl->resizeDragStartExtent.y();
     break;
   case PhTransformGizmoLayerHandle::MR:
     newEx = localW;
-    newEy = _impl->resizeDragStartSize.y() * sc.y();
+    newEy = _impl->resizeDragStartExtent.y();
     break;
   default:
     return;
@@ -1149,8 +1167,8 @@ void PhTransformGizmoLayerComponent::applyResize(float mx, float my,
       _impl->resizeHandle == PhTransformGizmoLayerHandle::BL ||
       _impl->resizeHandle == PhTransformGizmoLayerHandle::BR;
   if (keepAspect && isCorner) {
-    float startEx = std::max(_impl->resizeDragStartSize.x() * sc.x(), 1e-3f);
-    float startEy = std::max(_impl->resizeDragStartSize.y() * sc.y(), 1e-3f);
+    float startEx = std::max(_impl->resizeDragStartExtent.x(), 1e-3f);
+    float startEy = std::max(_impl->resizeDragStartExtent.y(), 1e-3f);
     float factor = std::max(newEx / startEx, newEy / startEy);
 
     // Snap the corner onto a line by adjusting the uniform factor: plain point
@@ -1199,6 +1217,17 @@ void PhTransformGizmoLayerComponent::applyResize(float mx, float my,
 
     newEx = startEx * factor;
     newEy = startEy * factor;
+  }
+
+  // The layer is as much larger as the frame is pulled, and what is in that
+  // stays where it is.
+  if (node->shownFrame()) {
+    const PhVector2f &extent = _impl->resizeDragStartExtent;
+    const PhVector2f &start = _impl->resizeDragStartSize;
+    if (std::abs(extent.x()) > 1e-3f && std::abs(extent.y()) > 1e-3f)
+      node->setSize({std::max(1.0f, start.x() * newEx / extent.x()),
+                     std::max(1.0f, start.y() * newEy / extent.y())});
+    return;
   }
 
   float newSzX = std::max(1.0f, newEx / sc.x());
@@ -1321,13 +1350,8 @@ void PhTransformGizmoLayerComponent::renderOverlay(PhGpuCommandBuffer &cb,
     const PhVector2f canvasMin = canvasBounds->min();
     const PhVector2f canvasMax = canvasBounds->max();
     const auto &pos = node->position();
-    const auto &sz = node->size();
-    const auto &sc = node->scale();
-    const auto &piv = node->pivot();
     float rot = node->rotation();
-    float ex = sz.x() * sc.x(), ey = sz.y() * sc.y();
-    float l = -piv.x() * ex, r = (1 - piv.x()) * ex;
-    float t = -piv.y() * ey, b = (1 - piv.y()) * ey;
+    const auto [l, r, t, b] = sidesOf(*node);
 
     PhMatrix4f parentWorld = parentWorldMatrix();
     auto toCanvas = [&](const PhVector2f &lp) -> PhVector3f {
@@ -1390,8 +1414,9 @@ void PhTransformGizmoLayerComponent::renderOverlay(PhGpuCommandBuffer &cb,
                                  {hc.br.x(), hc.br.y(), 0},
                                  {hc.bl.x(), hc.bl.y(), 0}};
   outline.addPolyline(corners, 4, kOutlineThickness, kGizmoColor, true);
-  outline.addLine({hc.bc.x(), hc.bc.y(), 0}, {hc.rot.x(), hc.rot.y(), 0},
-                  kOutlineThickness, kGizmoColor);
+  if (hc.turns)
+    outline.addLine({hc.bc.x(), hc.bc.y(), 0}, {hc.rot.x(), hc.rot.y(), 0},
+                    kOutlineThickness, kGizmoColor);
 
   // ---- Handles (8 squares) + rotate knob (filled circle) ----
   auto &handles = _impl->handleBatch;
@@ -1404,8 +1429,9 @@ void PhTransformGizmoLayerComponent::renderOverlay(PhGpuCommandBuffer &cb,
     const uint16_t indices[6] = {0, 1, 2, 0, 2, 3};
     handles.addTriangles(quad, 4, indices, 6, kGizmoColor);
   }
-  handles.addPoint({hc.rot.x(), hc.rot.y(), 0}, kRotHandleRadius * 2.0f,
-                   kGizmoColor);
+  if (hc.turns)
+    handles.addPoint({hc.rot.x(), hc.rot.y(), 0}, kRotHandleRadius * 2.0f,
+                     kGizmoColor);
 
   // Stripes are pre-transformed to canvas space; handle geometry is in
   // parent-local space, so its parent frame folds into the projection.

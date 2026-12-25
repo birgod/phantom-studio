@@ -253,19 +253,28 @@ PhRectf PhLayer::localBounds() const {
   return PhRectf(-piv.x() * sz.x(), -piv.y() * sz.y(), sz.x(), sz.y());
 }
 
-PhRectf PhLayer::worldBounds() const {
-  const PhRectf local = localBounds();
-  const PhMatrix4f w = worldMatrix();
-  auto xf = [&](float x, float y) -> PhVector2f {
-    return {w(0, 0) * x + w(0, 1) * y + w(0, 3),
-            w(1, 0) * x + w(1, 1) * y + w(1, 3)};
+namespace {
+
+PhVectorTransform flat(const PhMatrix4f &m) {
+  return {m(0, 0), m(1, 0), m(0, 1), m(1, 1), m(0, 3), m(1, 3)};
+}
+
+PhRectf around(const PhRectf &rect, const PhVectorTransform &places) {
+  const auto at = [&](float x, float y) {
+    return PhVectorTransforms::moved(places, {x, y});
   };
-  const PhVector2f tl = local.min(), br = local.max();
-  PhRectf bounds(xf(tl.x(), tl.y()), PhVector2f(0.0f, 0.0f));
-  bounds.expand(xf(br.x(), tl.y()));
-  bounds.expand(xf(br.x(), br.y()));
-  bounds.expand(xf(tl.x(), br.y()));
+  const PhVector2f tl = rect.min(), br = rect.max();
+  PhRectf bounds(at(tl.x(), tl.y()), PhVector2f(0.0f, 0.0f));
+  bounds.expand(at(br.x(), tl.y()));
+  bounds.expand(at(br.x(), br.y()));
+  bounds.expand(at(tl.x(), br.y()));
   return bounds;
+}
+
+} // namespace
+
+PhRectf PhLayer::worldBounds() const {
+  return around(localBounds(), flat(worldMatrix()));
 }
 
 bool PhLayer::containsPoint(const PhVector2f &canvasPos) const {
@@ -285,9 +294,7 @@ std::vector<PhVectorTransform> PhLayer::shownParts() const {
     }
   if (parts.empty())
     parts.push_back(PhVectorTransforms::kIdentity);
-  const PhMatrix4f m = renderMatrix();
-  const PhVectorTransform toCanvas{m(0, 0), m(1, 0), m(0, 1),
-                                   m(1, 1), m(0, 3), m(1, 3)};
+  const PhVectorTransform toCanvas = flat(renderMatrix());
   for (PhVectorTransform &part : parts)
     part = PhVectorTransforms::joined(part, toCanvas);
   return parts;
@@ -299,6 +306,38 @@ bool PhLayer::isShownAt(const PhVector2f &canvasPos) const {
     return back && PhRectf(0.0f, 0.0f, 1.0f, 1.0f)
                        .contains(PhVectorTransforms::moved(*back, canvasPos));
   });
+}
+
+PhRectf PhLayer::shownBounds() const {
+  std::optional<PhRectf> bounds;
+  for (const PhVectorTransform &part : shownParts()) {
+    const PhRectf own = around({0.0f, 0.0f, 1.0f, 1.0f}, part);
+    bounds = bounds ? bounds->merged(own) : own;
+  }
+  return *bounds;
+}
+
+std::optional<PhLayerFrame> PhLayer::shownFrame() const {
+  for (const auto *component : allComponents())
+    if (component && component->isEnabled())
+      if (auto frame = component->shownFrame()) {
+        const PhVector2f &whole = size();
+        const PhRectf &rect = frame->rect;
+        frame->rect = {(rect.x() - _impl->pivot.x()) * whole.x(),
+                       (rect.y() - _impl->pivot.y()) * whole.y(),
+                       rect.width() * whole.x(), rect.height() * whole.y()};
+        return frame;
+      }
+  return std::nullopt;
+}
+
+PhRectf PhLayer::frameRect() const {
+  const auto frame = shownFrame();
+  return frame ? frame->rect : localBounds();
+}
+
+PhRectf PhLayer::worldFrame() const {
+  return around(frameRect(), flat(worldMatrix()));
 }
 
 PhLayer *PhLayer::createChild(const std::string &name) {

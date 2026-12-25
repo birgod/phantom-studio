@@ -6,8 +6,10 @@
 #include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
 #include "scene/PhComponent.hpp"
+#include "scene/composite/PhLayerFrame.hpp"
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -65,6 +67,11 @@ public:
   // it, in the same places. None: the rectangle. By this a click finds the
   // layer (PhLayer::isShownAt).
   virtual std::vector<PhVectorTransform> shownParts() const { return {}; }
+  // The frame around what it shows, in the same places, where the layer's
+  // rectangle has nothing to do with where that is.
+  virtual std::optional<PhLayerFrame> shownFrame() const {
+    return std::nullopt;
+  }
 
   // --- Children -------------------------------------------------------------
 

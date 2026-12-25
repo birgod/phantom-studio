@@ -11,6 +11,7 @@
 #include "scene/composite/components/PhShapeProvider2d.hpp"
 
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -87,6 +88,8 @@ public:
 
   // Its letters, where something moves them.
   std::vector<PhVectorTransform> shownParts() const override;
+  // Around the letters along a path.
+  std::optional<PhLayerFrame> shownFrame() const override;
 
   void onUpdateContent() override;
   // It is as large as what is written.

@@ -285,12 +285,29 @@ TEST_F(PhTextPathTest, TheTextIsDrawnThere) {
   EXPECT_FALSE(text->isShownAt({3.0f, -4.0f}));
   EXPECT_FALSE(text->isShownAt({13.0f + words->contentSize().y(), 2.0f}));
   EXPECT_TRUE(text->containsPoint(straight));
+  // The frame is around it there, and moves with a path that is in the layer.
+  auto frame = text->shownFrame();
+  ASSERT_TRUE(frame);
+  EXPECT_TRUE(frame->isCarried);
+  EXPECT_TRUE(frame->rect.contains({3.0f, 2.0f}));
+  EXPECT_FALSE(frame->rect.contains({3.0f, -4.0f}));
+  EXPECT_NEAR(frame->rect.height(), words->contentSize().x(), 0.05f);
+  EXPECT_EQ(text->frameRect(), frame->rect);
+  around.addChild(text->takeChild(path));
+  lead->setPath(PhRef<PhLayer>(path));
+  words->onUpdateContent();
+  frame = text->shownFrame();
+  ASSERT_TRUE(frame);
+  EXPECT_FALSE(frame->isCarried);
+  EXPECT_NE(lead->status().message.find("Move that layer"), std::string::npos);
   // Without it, straight again.
   lead->setEnabled(false);
   words->onUpdateContent();
   std::tie(least, most) = boxOf();
   EXPECT_GT(most.y() - least.y(), most.x() - least.x());
   EXPECT_TRUE(text->isShownAt(straight));
+  EXPECT_FALSE(text->shownFrame());
+  EXPECT_EQ(text->frameRect(), text->localBounds());
   // Moved by an animator, it is found at both places.
   auto *animator = add<Animator>(*text);
   animator->setSelection(Animator::Selection::Range);

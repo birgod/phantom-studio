@@ -30,7 +30,7 @@ bool contributes(const PhLayerComponent &component,
 
 void addLines(const PhLayer &node, bool edges, std::vector<float> &outX,
               std::vector<float> &outY) {
-  const PhRectf bounds = node.worldBounds();
+  const PhRectf bounds = node.worldFrame();
   outX.push_back(bounds.center().x());
   outY.push_back(bounds.center().y());
   if (!edges)

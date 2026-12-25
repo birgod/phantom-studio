@@ -460,6 +460,51 @@ TEST(PhTransformGizmoLayerComponentTest, ASelectionTurnsAboutItsMiddle) {
   EXPECT_NEAR(f.other->position().y(), -100.0f, 1e-2f);
 }
 
+// What is seen beside the layer has the handles around it.
+TEST(PhTransformGizmoLayerComponentTest, TheFrameIsWhereALayerIsSeen) {
+  class Beside : public PhLayerComponent {
+  public:
+    bool isCarried = false;
+    // World 100..200, 0..100 for the layer of 100 by 100.
+    std::optional<PhLayerFrame> shownFrame() const override {
+      return PhLayerFrame{{1.5f, 0.5f, 1.0f, 1.0f}, isCarried};
+    }
+  };
+  GizmoFixture f;
+  f.scene.setSnapEnabled(false);
+  auto beside = std::make_shared<Beside>();
+  f.node->addComponent(beside);
+  const auto press = [&](float x, float y) {
+    return f.gizmo->onEvent(
+        leftButton(PhMouseButtonEvent::Action::Press, x, y));
+  };
+  const auto move = [&](float x, float y) {
+    f.gizmo->onEvent(PhMouseMoveEvent{.x = x, .y = y, .dx = 0.0f, .dy = 0.0f});
+  };
+  // Moving or turning it would change nothing to be seen.
+  EXPECT_EQ(f.cursorAt(650.0f, 450.0f), PhCursorShape::Default);
+  EXPECT_EQ(f.cursorAt(650.0f, 370.0f), PhCursorShape::Default);
+  EXPECT_FALSE(press(650.0f, 450.0f));
+  EXPECT_FALSE(press(550.0f, 500.0f)) << "no handle of the layer's rectangle";
+
+  // As much larger as the corner is pulled, and it stays where it is.
+  EXPECT_EQ(f.cursorAt(700.0f, 400.0f), PhCursorShape::ResizeNESW);
+  ASSERT_TRUE(press(700.0f, 400.0f));
+  move(800.0f, 300.0f);
+  EXPECT_NEAR(f.node->size().x(), 200.0f, 1e-3f);
+  EXPECT_NEAR(f.node->size().y(), 200.0f, 1e-3f);
+  EXPECT_EQ(f.node->position(), PhVector2f(0.0f, 0.0f));
+  f.gizmo->onEvent(
+      leftButton(PhMouseButtonEvent::Action::Release, 800.0f, 300.0f));
+  f.node->setSize({100.0f, 100.0f});
+
+  beside->isCarried = true;
+  EXPECT_EQ(f.cursorAt(650.0f, 370.0f), PhCursorShape::Rotate);
+  ASSERT_TRUE(press(650.0f, 450.0f));
+  move(680.0f, 440.0f);
+  EXPECT_EQ(f.node->position(), PhVector2f(30.0f, 10.0f));
+}
+
 // Ctrl on a body is the editor's (it toggles the node in the selection), and
 // the editor can tell a press on the body from one on a handle after the fact.
 TEST(PhTransformGizmoLayerComponentTest, TheBodyIsTheEditorsUnderCtrl) {
