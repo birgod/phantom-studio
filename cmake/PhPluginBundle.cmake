@@ -100,6 +100,25 @@ function(ph_bundle_rpath LIBRARY)
         OUTPUT_QUIET ERROR_QUIET COMMAND_ERROR_IS_FATAL ANY)
 endfunction()
 
+# Whether the module finds a vendored library without help. On macOS it does
+# where it names the library by @rpath: its run path starts with the folder both
+# are in. Preloading such a library does harm there: dyld shows what was opened
+# on its own to nobody else, and a module that shares templates with it
+# (OpenUSD's singletons) is refused, "Expected as weak-def export from some
+# loaded dylib". One named by an absolute path is not on another machine, and is
+# still preloaded.
+function(ph_bundle_finds_itself LIBRARY OUTPUT_VARIABLE)
+    set(${OUTPUT_VARIABLE} OFF PARENT_SCOPE)
+    if(NOT CMAKE_HOST_APPLE)
+        return()
+    endif()
+    execute_process(COMMAND otool -D "${LIBRARY}"
+        OUTPUT_VARIABLE INSTALL_NAME RESULT_VARIABLE RESULT)
+    if(RESULT EQUAL 0 AND INSTALL_NAME MATCHES "\n@rpath/")
+        set(${OUTPUT_VARIABLE} ON PARENT_SCOPE)
+    endif()
+endfunction()
+
 set(PRELOAD_ENTRIES "")
 
 # Named by the plugin, so first: what is vendored may need them.
@@ -180,7 +199,10 @@ if(VENDOR_DEPS)
         endif()
         file(COPY "${DEPENDENCY}" DESTINATION "${BIN_DIR}" FOLLOW_SYMLINK_CHAIN)
         ph_bundle_rpath("${BIN_DIR}/${DEPENDENCY_NAME}")
-        list(APPEND PRELOAD_ENTRIES "  \"bin/${PLATFORM_TAG}/${DEPENDENCY_NAME}\",")
+        ph_bundle_finds_itself("${BIN_DIR}/${DEPENDENCY_NAME}" FINDS_ITSELF)
+        if(NOT FINDS_ITSELF)
+            list(APPEND PRELOAD_ENTRIES "  \"bin/${PLATFORM_TAG}/${DEPENDENCY_NAME}\",")
+        endif()
 
         ph_bundle_licence("${DEPENDENCY}")
     endforeach()
