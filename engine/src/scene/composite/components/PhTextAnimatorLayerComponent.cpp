@@ -276,7 +276,9 @@ Animator::arranged(const Text &text,
     letters[i] = {{text.fontSize, 0.0f, 0.0f, text.fontSize, along[i],
                    glyphs[i].y * text.fontSize},
                   text.color,
-                  text.outlineColor};
+                  text.outlineColor,
+                  {along[i] + glyphs[i].advance * text.fontSize * 0.5f,
+                   glyphs[i].y * text.fontSize}};
 
   // Letters within their word, and that within its line. Those of one kind turn
   // about where they are in the text, wherever another has moved them.

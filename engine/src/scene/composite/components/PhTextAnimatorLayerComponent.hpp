@@ -131,6 +131,8 @@ public:
     PhVectorTransform places;
     PhColor color; // with its opacity, as the other has it
     PhColor outlineColor;
+    // Where the middle of its foot is, wherever it is moved from there.
+    PhVector2f middle{0.0f, 0.0f};
   };
   // One for each glyph of the layout, as all of them together have it.
   static std::vector<Letter>

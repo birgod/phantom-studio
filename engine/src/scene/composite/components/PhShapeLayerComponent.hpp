@@ -138,6 +138,8 @@ public:
   // What is inside of the outline they made, and of its copies: in pixels of
   // the layer, from its lower left corner on. Empty for a line.
   PhVectorPath insides() const;
+  // The outline they made itself, and once, in the same places.
+  PhVectorPath madePath() const;
 
   // PhShapeProvider2d / PhMaterialProvider2d.
   const PhShape2d *shape() const override;

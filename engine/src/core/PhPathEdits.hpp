@@ -4,6 +4,7 @@
 #include "reflection/PhApi.hpp"
 
 #include <cstdint>
+#include <memory>
 #include <span>
 
 // Other paths made of a path: part of it, one with round corners, a larger one,
@@ -52,5 +53,26 @@ PH_API PhVectorPath combined(std::span<const PhVectorPath> paths,
 
 PH_API void append(PhVectorPath &to, const PhVectorPath &path,
                    const PhVectorTransform &places);
+
+// The way along the first of its outlines that has a length.
+class PH_API Along {
+public:
+  Along() = default;
+  explicit Along(const PhVectorPath &path);
+
+  float length() const; // 0 where there is none
+  bool isClosed() const;
+  struct Place {
+    PhVector2f at{0.0f, 0.0f};
+    PhVector2f way{1.0f, 0.0f}; // where it goes there, 1 long
+  };
+  // So far from its beginning. Before that and past its end a closed one goes
+  // around again, and any other straight on.
+  Place at(float far) const;
+
+private:
+  struct Road;
+  std::shared_ptr<const Road> _road;
+};
 
 } // namespace PhPathEdits

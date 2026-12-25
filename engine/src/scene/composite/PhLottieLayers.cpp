@@ -25,6 +25,7 @@
 #include "scene/composite/components/PhShapePartLayerComponents.hpp"
 #include "scene/composite/components/PhTextAnimatorLayerComponent.hpp"
 #include "scene/composite/components/PhTextLayerComponent.hpp"
+#include "scene/composite/components/PhTextPathLayerComponent.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -1673,22 +1674,26 @@ private:
       say(0.0, keys.has("s") && keys["s"].isObject() ? keys["s"] : keys);
     if (document["x"].isString())
       note("What an expression does is left out.");
-    if (text["p"]["m"].isNumber())
-      note("A text along a path is straight.");
 
     const std::string name = nameOf(from, "Text");
+    PhLayer *along = nullptr;
+    if (text["p"]["m"].isNumber()) {
+      along = textPath(from, within, clock);
+      if (!along)
+        note("A text along a path is straight: the file does not have it.");
+    }
     for (size_t i = 0; i < all.size() && spend(); ++i)
       textLayer(*all[i].what, all[i].text, text,
                 all.size() > 1 ? std::format("{} {}", name, i + 1) : name,
-                within, clock, all[i].at,
+                along, within, clock, all[i].at,
                 i + 1 < all.size() ? all[i + 1].at
                                    : std::numeric_limits<double>::infinity());
   }
 
   void textLayer(const PhArchive &said, const std::string &words,
                  const PhArchive &whole, const std::string &name,
-                 const Place &within, const Clock &clock, double from,
-                 double to) {
+                 PhLayer *along, const Place &within, const Clock &clock,
+                 double from, double to) {
     const double size = said["s"].asDouble();
     const int64_t capitals = said["ca"].asInt();
     std::u32string letters = lettersOf(words, capitals == 1 || capitals == 2);
@@ -1727,7 +1732,7 @@ private:
              "written there then.");
     }
     const int64_t side = said["j"].asInt();
-    const float along = side == 1 ? 1.0f : side == 2 ? 0.5f : 0.0f;
+    const float part = side == 1 ? 1.0f : side == 2 ? 0.5f : 0.0f;
     const PhFontMetrics &metrics = font.face->metrics();
     // Its size is a whole number, and the layer makes up for the rest.
     const int pixels = std::max(static_cast<int>(std::lround(size)), 1);
@@ -1757,7 +1762,7 @@ private:
     }
 
     // By its first line, which stays where it is however many there are.
-    made->setPivot({along, 1.0f});
+    made->setPivot({part, 1.0f});
     made->setScale({static_cast<float>(larger), static_cast<float>(larger)});
     double base = boxY - said["ls"].asDouble();
     if (boxHeight > 0.0)
@@ -1765,14 +1770,55 @@ private:
                        boxHeight);
     made->setPosition(
         within.from +
-        PhVector2f(static_cast<float>(boxX + boxWidth * along),
+        PhVector2f(static_cast<float>(boxX + boxWidth * part),
                    static_cast<float>(metrics.ascent * size - base)));
+
+    if (along)
+      goAlong(*made, *along, whole["p"], larger, said["ls"].asDouble(), clock);
 
     const double capital = font.face->glyphMetrics(U'H').bearingY;
     for (const PhArchive &animator : whole["a"].elements())
       moveLetters(*made, animator, whole["m"], letters, larger,
                   (capital > 0.0 ? capital : metrics.ascent) * size, *text,
                   clock);
+  }
+
+  // The mask a text runs along, as a shape that is not seen; none if there is
+  // no such mask.
+  PhLayer *textPath(const PhArchive &from, const Place &within,
+                    const Clock &clock) {
+    const int64_t which = from["t"]["p"]["m"].asInt(-1);
+    const auto &masks = from["masksProperties"].elements();
+    if (which < 0 || static_cast<size_t>(which) >= std::size(masks))
+      return nullptr;
+    const PhArchive &mask = from["masksProperties"][static_cast<size_t>(which)];
+    Contour contour;
+    contour.path = keep(Value::pathOf(openOr(mask["pt"])));
+    contour.clock = &clock;
+    contour.name = nameOf(mask, "Path");
+    return shape(contour, within, {}, {}, false, false).layer;
+  }
+  // `larger` is how much larger the letters are than on their layer.
+  void goAlong(PhLayer &on, PhLayer &path, const PhArchive &how, double larger,
+               double higher, const Clock &clock) {
+    auto *made = add<PhTextPathLayerComponent>(on);
+    made->setPath(PhRef<PhLayer>(&path));
+    _held.insert(&path);
+    _held.insert(&on);
+    drive(*made, "startMargin",
+          {of(value(how["f"], 1), &clock, 0, 1.0 / larger)}, kPixels);
+    drive(*made, "endMargin", {of(value(how["l"], 1), &clock, 0, 1.0 / larger)},
+          kPixels);
+    made->setDistance(static_cast<float>(higher / larger));
+    const auto is = [&](const char *key, double otherwise) {
+      const Value *at = value(how[key], 1, otherwise);
+      if (at->moves())
+        note("How a text lies along its path does not change.");
+      return at->at(0.0, 0) != 0.0;
+    };
+    made->setReversed(is("r", 0.0));
+    made->setPerpendicular(is("p", 1.0));
+    made->setJustified(is("a", 0.0));
   }
 
   // Of the letters of a font as the file has them: so its lines end where they
@@ -3279,11 +3325,15 @@ private:
         width += std::max(offset->amount(), 0.0f) * 2.0f;
       const PhVector2f half(width * 0.5f, width * 0.5f);
       box = moved(m, {box.least - half, box.most + half});
-      if (layer.getComponent<PhShapeRepeaterLayerComponent>() ||
-          box.least.x() < page.least.x() - 0.5f ||
-          box.least.y() < page.least.y() - 0.5f ||
-          box.most.x() > page.most.x() + 0.5f ||
-          box.most.y() > page.most.y() + 0.5f)
+      // What a text runs along is not seen itself.
+      const bool isSeen =
+          shape->fill() != Fill::None || width > 0.0f ||
+          !layer.getComponents<PhShapePartLayerComponent>().empty();
+      if (isSeen && (layer.getComponent<PhShapeRepeaterLayerComponent>() ||
+                     box.least.x() < page.least.x() - 0.5f ||
+                     box.least.y() < page.least.y() - 0.5f ||
+                     box.most.x() > page.most.x() + 0.5f ||
+                     box.most.y() > page.most.y() + 0.5f))
         return true;
     } else if (const auto *text = layer.getComponent<PhTextLayerComponent>()) {
       const Box own = rectOf(layer);
@@ -3291,6 +3341,7 @@ private:
                             text->outlineWidth() * 0.5f);
       const Box box = moved(m, {own.least - half, own.most + half});
       if (layer.getComponent<PhTextAnimatorLayerComponent>() ||
+          layer.getComponent<PhTextPathLayerComponent>() ||
           box.least.x() < page.least.x() - 0.5f ||
           box.least.y() < page.least.y() - 0.5f ||
           box.most.x() > page.most.x() + 0.5f ||

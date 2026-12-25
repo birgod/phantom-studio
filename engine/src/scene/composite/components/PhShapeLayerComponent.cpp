@@ -463,6 +463,10 @@ PhVectorPath PhShapeLayerComponent::insides() const {
   return made;
 }
 
+PhVectorPath PhShapeLayerComponent::madePath() const {
+  return stretched(_impl->outline.path(), _impl->outline.size());
+}
+
 const PhShape2d *PhShapeLayerComponent::shape() const {
   if (_impl->merged)
     return nullptr;

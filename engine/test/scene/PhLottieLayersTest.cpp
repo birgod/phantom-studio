@@ -17,6 +17,7 @@
 #include <scene/composite/components/PhShapePartLayerComponents.hpp>
 #include <scene/composite/components/PhTextAnimatorLayerComponent.hpp>
 #include <scene/composite/components/PhTextLayerComponent.hpp>
+#include <scene/composite/components/PhTextPathLayerComponent.hpp>
 #include <scene/composite/components/PhTimelineLayerComponent.hpp>
 
 #include <algorithm>
@@ -373,6 +374,41 @@ TEST_F(PhLottieTexts, OutlinesAreThoseOfTheText) {
       textFileOf(textOf(kMiddle, always("Abc", R"(,"sc":[0,0,1],"sw":0)"))));
   ASSERT_TRUE(textIn(all));
   EXPECT_FLOAT_EQ(textIn(all)->outlineWidth(), 0.0f);
+}
+
+TEST_F(PhLottieTexts, ATextRunsAlongAMaskOfItsLayer) {
+  std::string layer = textOf(
+      kMiddle, always("Along", R"(,"ls":4)"),
+      R"(,"p":{"m":0,"f":{"a":1,"k":[{"t":0,"s":[0]},{"t":10,"s":[30]}]},)"
+      R"("l":{"k":-5},"a":{"k":0},"p":{"k":0},"r":{"k":1}})");
+  layer.replace(layer.find(R"("ip":0)"), 0,
+                R"("masksProperties":[{"mode":"n","nm":"Way","pt":{"k":)"
+                R"({"c":false,"v":[[-40,0],[40,10]],"i":[[0,0],[0,0]],)"
+                R"("o":[[0,0],[0,0]]}},"o":{"k":100}}],)");
+  const auto all = made(textFileOf(layer));
+  EXPECT_TRUE(all.notes.empty()) << all.notes.front();
+  EXPECT_FALSE(all.page && all.layers.empty());
+  ASSERT_EQ(all.layers.size(), 1u);
+  const PhLayer &around = *all.layers[0];
+  ASSERT_EQ(around.childCount(), 2u);
+  const PhLayer &path = *around.getChild(0), &text = *around.getChild(1);
+  EXPECT_EQ(path.name(), "Way");
+  const auto *shape = path.getComponent<PhShapeLayerComponent>();
+  ASSERT_TRUE(shape);
+  EXPECT_EQ(shape->fill(), PhShapeLayerComponent::Fill::None);
+  EXPECT_FLOAT_EQ(shape->lineWidth(), 0.0f) << "it is not seen";
+  EXPECT_FALSE(shape->closed());
+  const auto *along = text.getComponent<PhTextPathLayerComponent>();
+  ASSERT_TRUE(along);
+  EXPECT_EQ(along->path().get(), &path);
+  EXPECT_TRUE(along->reversed());
+  EXPECT_FALSE(along->perpendicular());
+  EXPECT_FALSE(along->justified());
+  EXPECT_FLOAT_EQ(along->endMargin(), -5.0f);
+  EXPECT_FLOAT_EQ(along->distance(), 4.0f);
+  const auto *track = trackOf(all.timeline, *along, "startMargin");
+  ASSERT_TRUE(track);
+  EXPECT_NEAR(track->channels()[0].keys().back().value, 30.0, 1e-4);
 }
 
 TEST_F(PhLottieTexts, WhatATextCannotHaveIsSaid) {

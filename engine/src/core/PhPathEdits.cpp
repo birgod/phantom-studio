@@ -73,6 +73,20 @@ struct Side {
     const float part = high > low ? (far - low) / (high - low) : 0.0f;
     return (static_cast<float>(i - 1) + part) / kCuts;
   }
+  // The way it goes there, 1 long.
+  PhVector2f way(float t) const {
+    if (t <= 0.0f || !curve)
+      return leaves();
+    if (t >= 1.0f)
+      return arrives();
+    const float u = 1.0f - t;
+    const PhVector2f by((p[1] - p[0]) * (u * u) +
+                        (p[2] - p[1]) * (2.0f * u * t) +
+                        (p[3] - p[2]) * (t * t));
+    const float speed = by.norm();
+    // Where it turns back in one point.
+    return speed > length * 1e-4f ? PhVector2f(by * (1.0f / speed)) : leaves();
+  }
   Side part(float from, float to) const {
     Side made;
     made.curve = curve;
@@ -578,4 +592,51 @@ void PhPathEdits::append(PhVectorPath &to, const PhVectorPath &path,
   to.points.reserve(to.points.size() + path.points.size());
   for (const PhVector2f &point : path.points)
     to.points.push_back(PhVectorTransforms::moved(places, point));
+}
+
+struct PhPathEdits::Along::Road {
+  Way way;
+  std::vector<float> upTo; // what is behind at the end of each side
+};
+
+PhPathEdits::Along::Along(const PhVectorPath &path) {
+  std::vector<Way> ways = waysOf(path);
+  if (ways.empty())
+    return;
+  auto road = std::make_shared<Road>();
+  road->way = std::move(ways.front());
+  float behind = 0.0f;
+  for (const Side &side : road->way.sides)
+    road->upTo.push_back(behind += side.length);
+  if (std::isfinite(behind))
+    _road = std::move(road);
+}
+
+float PhPathEdits::Along::length() const {
+  return _road ? _road->upTo.back() : 0.0f;
+}
+bool PhPathEdits::Along::isClosed() const { return _road && _road->way.closed; }
+
+PhPathEdits::Along::Place PhPathEdits::Along::at(float far) const {
+  if (!_road || !std::isfinite(far))
+    return {};
+  const std::vector<Side> &sides = _road->way.sides;
+  const float whole = length();
+  if (isClosed()) {
+    far = std::fmod(far, whole);
+    if (far < 0.0f)
+      far += whole;
+  } else if (far < 0.0f) {
+    const PhVector2f way = sides.front().leaves();
+    return {PhVector2f(sides.front().p[0] + way * far), way};
+  } else if (far > whole) {
+    const PhVector2f way = sides.back().arrives();
+    return {PhVector2f(sides.back().p[3] + way * (far - whole)), way};
+  }
+  const auto next = std::ranges::upper_bound(_road->upTo, far);
+  const size_t i = std::min(static_cast<size_t>(next - _road->upTo.begin()),
+                            sides.size() - 1);
+  const Side &side = sides[i];
+  const float t = side.after(far - (i > 0 ? _road->upTo[i - 1] : 0.0f));
+  return {side.at(t), side.way(t)};
 }

@@ -7755,6 +7755,17 @@ type SceneComposite.TextLayerComponent : LayerComponent
   property outlineJoin: ShapeLineJoin
   property outlineWidth: float
   property text: string
+type SceneComposite.TextPathLayerComponent : LayerComponent
+  constructor()
+  property distance: float
+  property endMargin: float
+  property justified: bool
+  property offset: float
+  property path: Ref<Layer>
+  property perpendicular: bool
+  property reversed: bool
+  property startMargin: float
+  property status: Diagnostic [readonly] [transient]
 type SceneComposite.TimelineLayerComponent : LayerComponent
   constructor()
   method cue(time: double) -> void

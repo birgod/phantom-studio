@@ -326,3 +326,54 @@ TEST(PhPathEditsTest, WhatIsInsideMakesAHole) {
               1e-2f);
   EXPECT_TRUE(combined({}, Operation::Union, 0.01f).steps.empty());
 }
+
+TEST(PhPathEditsTest, SomebodyGoesAlongAnOpenPathAndStraightOn) {
+  PhVectorPath path;
+  path.moveTo({50.0f, 50.0f}).moveTo({0.0f, 0.0f}); // of no length
+  path.lineTo({10.0f, 0.0f})
+      .cubicTo({15.0f, 0.0f}, {20.0f, 5.0f}, {20.0f, 10.0f});
+  const Along along(path);
+  EXPECT_FALSE(along.isClosed());
+  EXPECT_NEAR(along.length(), lengthOf(path), 0.01f);
+  const auto expectAt = [&](float far, const PhVector2f &at,
+                            const PhVector2f &way) {
+    const auto place = along.at(far);
+    EXPECT_NEAR(PhVector2f(place.at - at).norm(), 0.0f, 1e-3f) << far;
+    EXPECT_NEAR(PhVector2f(place.way - way).norm(), 0.0f, 1e-3f) << far;
+  };
+  expectAt(4.0f, {4.0f, 0.0f}, {1.0f, 0.0f});
+  expectAt(-3.0f, {-3.0f, 0.0f}, {1.0f, 0.0f});
+  expectAt(along.length(), {20.0f, 10.0f}, {0.0f, 1.0f});
+  expectAt(along.length() + 5.0f, {20.0f, 15.0f}, {0.0f, 1.0f});
+  // Half of a curve that is the same from both ends, and 1 long on the way.
+  const float half = std::sqrt(0.5f);
+  expectAt((10.0f + along.length()) * 0.5f, {16.875f, 3.125f}, {half, half});
+  // As far on the way as it says, without a jump.
+  auto before = along.at(0.0f);
+  for (float far = 0.05f; far < along.length(); far += 0.05f) {
+    const auto place = along.at(far);
+    EXPECT_NEAR(PhVector2f(place.at - before.at).norm(), 0.05f, 1e-3f) << far;
+    EXPECT_NEAR(place.way.norm(), 1.0f, 1e-4f);
+    EXPECT_LT(PhVector2f(place.way - before.way).norm(), 0.02f) << far;
+    before = place;
+  }
+}
+
+TEST(PhPathEditsTest, SomebodyGoesAroundAClosedPathAgain) {
+  const Along along(PhVectorPath::rect(0.0f, 0.0f, 10.0f, 5.0f));
+  EXPECT_TRUE(along.isClosed());
+  EXPECT_FLOAT_EQ(along.length(), 30.0f);
+  for (const float far : {27.0f, -3.0f, 57.0f, -33.0f}) {
+    EXPECT_NEAR(along.at(far).at.x(), 0.0f, 1e-4f) << far;
+    EXPECT_NEAR(along.at(far).at.y(), 3.0f, 1e-4f) << far;
+    EXPECT_NEAR(along.at(far).way.y(), -1.0f, 1e-4f) << far;
+  }
+  const float none = std::numeric_limits<float>::quiet_NaN();
+  EXPECT_EQ(along.at(none).way, PhVector2f(1.0f, 0.0f));
+  for (const PhVectorPath &nothing :
+       {PhVectorPath(), PhVectorPath().moveTo({1.0f, 1.0f}).close(),
+        PhVectorPath().moveTo({none, 1.0f}).lineTo({none, none})}) {
+    EXPECT_EQ(Along(nothing).length(), 0.0f);
+    EXPECT_EQ(Along(nothing).at(3.0f).at, PhVector2f(0.0f, 0.0f));
+  }
+}

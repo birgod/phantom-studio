@@ -10,6 +10,7 @@
 #include "scene/PhSceneMeta.hpp"
 #include "scene/composite/PhLayer.hpp"
 #include "scene/composite/components/PhTextAnimatorLayerComponent.hpp"
+#include "scene/composite/components/PhTextPathLayerComponent.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -79,7 +80,9 @@ struct PhTextLayerComponent::Impl {
   void makeLines(); // of all letters of the layout
 
   std::vector<const PhTextAnimatorLayerComponent *> animators;
-  std::vector<uint64_t> animated; // their revisions the shape is of
+  const PhTextPathLayerComponent *path = nullptr; // with one to run along
+  // Of all of these, as the shape is of them.
+  std::vector<uint64_t> arranged;
 
   PhSignal<PhPropertyChangeEvent>::ConnectionId nodeSizeConnection = 0;
   bool syncingLayerSize = false;
@@ -392,7 +395,7 @@ void PhTextLayerComponent::rebuild() {
 
   if (hasLine)
     _impl->makeLines();
-  if (_impl->animators.empty()) {
+  if (_impl->animators.empty() && !_impl->path) {
     for (const PhPositionedGlyph &pg : layout.glyphs) {
       const PhVectorTransform places{fs, 0.0f, 0.0f, fs, pg.x * fs, pg.y * fs};
       put(_impl->shape, font.glyphMesh(pg.codepoint), places, color());
@@ -402,9 +405,14 @@ void PhTextLayerComponent::rebuild() {
     }
     return;
   }
-  const auto letters = PhTextAnimatorLayerComponent::arranged(
-      {layout, _impl->align, fs, _impl->capHeight, color(), outlineColor()},
-      _impl->animators);
+  const PhTextAnimatorLayerComponent::Text text{
+      layout, _impl->align, fs, _impl->capHeight, color(), outlineColor()};
+  auto letters = PhTextAnimatorLayerComponent::arranged(text, _impl->animators);
+  if (_impl->path) {
+    const PhVector2f &pivot = layer()->pivot();
+    _impl->path->lead(letters, text,
+                      {-pivot.x() * cw, (1.0f - pivot.y()) * ch - ascent});
+  }
   // Those with colours of their own have them in the shape.
   if (std::ranges::any_of(
           letters, [&](const auto &letter) { return letter.color != color(); }))
@@ -414,7 +422,7 @@ void PhTextLayerComponent::rebuild() {
       }))
     _impl->outline.layout = PhVertexLayout2d::PosPaint;
   for (size_t i = 0; i < letters.size(); ++i) {
-    const auto &[places, own, line] = letters[i];
+    const auto &[places, own, line, middle] = letters[i];
     if (!std::ranges::all_of(places, [](float m) { return std::isfinite(m); }))
       continue;
     const char32_t letter = layout.glyphs[i].codepoint;
@@ -446,19 +454,27 @@ PhTextLayerComponent::overlays() const {
 
 void PhTextLayerComponent::onUpdateContent() {
   _impl->animators.clear();
+  _impl->path = nullptr;
+  std::vector<uint64_t> arranged;
   if (const PhLayer *on = layer())
-    for (auto *component : on->allComponents())
+    for (auto *component : on->allComponents()) {
+      if (!component || !component->isEnabled())
+        continue;
       if (auto *animator =
-              dynamic_cast<PhTextAnimatorLayerComponent *>(component);
-          animator && animator->isEnabled()) {
+              dynamic_cast<PhTextAnimatorLayerComponent *>(component)) {
         animator->lookAround();
         _impl->animators.push_back(animator);
+        arranged.push_back(animator->revision());
+      } else if (auto *path =
+                     dynamic_cast<PhTextPathLayerComponent *>(component)) {
+        path->lookAround();
+        if (path->leads() && !_impl->path)
+          _impl->path = path;
+        arranged.push_back(path->revision());
       }
-  if (!std::ranges::equal(_impl->animators, _impl->animated, {},
-                          &PhTextAnimatorLayerComponent::revision)) {
-    _impl->animated.clear();
-    for (const auto *animator : _impl->animators)
-      _impl->animated.push_back(animator->revision());
+    }
+  if (arranged != _impl->arranged) {
+    _impl->arranged = std::move(arranged);
     _impl->dirty = true;
   }
   if (_impl->font && _impl->laidOutWith &&
