@@ -176,7 +176,10 @@ protected:
     EXPECT_TRUE(source.issues.empty()) << text(source.issues);
     EXPECT_TRUE(source.program.textures.empty());
     EXPECT_TRUE(source.program.values.empty());
-    // The pixel's shader as it is, with another main.
+    // The pixel's shader as it is, with another main. On Metal the buffer comes
+    // after what is left of the block, which SDL does not know: it is read
+    // whatever the graph makes of it (phTextures.w is never set). Nor does SDL
+    // tell the size of a buffer there, so how many there are is written in.
     std::string code = "#define PH_SOLID_DEPTH 1\n#define main phPixel\n" +
                        source.code +
                        "#undef main\n"
@@ -184,9 +187,9 @@ protected:
                        "register(u0, space1);\n"
                        "[numthreads(64, 1, 1)]\n"
                        "void main(uint3 id : SV_DispatchThreadID)\n{\n"
-                       "uint count, stride;\n"
-                       "probes.GetDimensions(count, stride);\n"
-                       "if (id.x >= count) return;\n"
+                       "if (id.x >= " +
+                       std::to_string(asked.size()) +
+                       " || phTextures.w != 0) return;\n"
                        "const float4 asked = probes[id.x];\n"
                        "float4 given = 0;\n" +
                        answer + "\nprobes[id.x] = given;\n}\n";
