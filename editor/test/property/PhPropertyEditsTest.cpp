@@ -69,6 +69,7 @@
 #include <scene/composite/components/PhMediaPlayerLayerComponent.hpp>
 #include <scene/composite/components/PhShaderGraphLayerComponent.hpp>
 #include <scene/composite/components/PhWarpLayerComponent.hpp>
+#include <scene/graph/PhGraphScene.hpp>
 #include <scene/graph/nodes/scene/PhCallMethodNode.hpp>
 #include <scene/graph/nodes/scene/PhSetPropertyNode.hpp>
 #include <scripting/PhScriptHost.hpp>
@@ -270,6 +271,9 @@ QVariantMap rowNamed(const QVariantList &rows, const QString &name);
 
 // A Transform card row of the panel's node: its value, and which of its
 // channels the selection disagrees on.
+QVariantMap transformRow(const PhPropertyModel &model, const QString &name) {
+  return rowNamed(model.transformRows(), name);
+}
 QVariantMap transformValue(const PhPropertyModel &model, const QString &name) {
   return rowNamed(model.transformRows(), name).value("value").toMap();
 }
@@ -849,6 +853,11 @@ TEST_F(PhPropertyEditsTest, WhatAComponentTellsIsFollowedWhileTheScenePlays) {
     // So is what can be set too but is not kept, as where a player is.
     EXPECT_GT(before.liveRows()["0:position"].toMap()["value"].toDouble(), 0.0);
     EXPECT_FALSE(before.liveRows().contains("0:kept"));
+    // One that is kept is told by itself.
+    EXPECT_TRUE(pumpUntil([&] {
+      return before.changedRow("0:kept").toMap()["value"].toDouble() > 0.0;
+    }));
+    EXPECT_FALSE(before.changedRow("0:ticks").isValid());
     EXPECT_EQ(rebuilt, 0);
 
     PhPropertyModel after;
@@ -858,6 +867,118 @@ TEST_F(PhPropertyEditsTest, WhatAComponentTellsIsFollowedWhileTheScenePlays) {
 
     onScene([&] { scene->stop(); });
     EXPECT_TRUE(pumpUntil([&] { return !after.scenePlaying(); }));
+  }
+  runtime->setThreaded(false);
+  scenes.unregisterScene(sceneName);
+}
+
+// What a script or an agent sets is no command: no history change says so.
+TEST_F(PhPropertyEditsTest, WhatIsSetFromElsewhereIsFollowed) {
+  auto &scenes = PhEngine::instance().getSubsystem<PhSceneServer>();
+  constexpr auto sceneName = "property-elsewhere-test";
+  auto scene = std::make_shared<PhSceneComposite>();
+  auto *a = scene->createLayerWithComponent("WarpLayerComponent", "A");
+  auto *b = scene->createLayerWithComponent("WarpLayerComponent", "B");
+  ASSERT_TRUE(a && b);
+  ASSERT_TRUE(scenes.registerScene(sceneName, scene));
+  auto runtime = scenes.findRuntimeForSceneId(scene->id());
+  ASSERT_NE(runtime, nullptr);
+  runtime->setThreaded(true);
+  const auto onScene = [&](auto &&act) {
+    runtime->runTaskSync([&](PhScene &) { act(); });
+  };
+  {
+    PhPropertyModel model;
+    model.setNodeId(scene->id(), a->id());
+    ASSERT_TRUE(pumpUntil([&] { return !model.components().isEmpty(); }));
+    int rebuilt = 0;
+    QStringList told;
+    QObject::connect(&model, &PhPropertyModel::nodeChanged, [&] { ++rebuilt; });
+    QObject::connect(&model, &PhPropertyModel::rowChanged,
+                     [&](const QString &key) { told.append(key); });
+    const auto opacity = [&] {
+      return model.changedRow("node:opacity").toMap().value("value");
+    };
+
+    // Of that row alone, for what is typed in another one to stay.
+    onScene([&] { a->setOpacity(0.25f); });
+    EXPECT_TRUE(pumpUntil([&] { return opacity().toDouble() == 0.25; }));
+    EXPECT_EQ(told, QStringList{"node:opacity"});
+    onScene([&] { a->setOpacity(1.0f); });
+    EXPECT_TRUE(pumpUntil([&] { return !opacity().isValid(); }))
+        << "as the panel was made";
+    EXPECT_EQ(told.size(), 2);
+    EXPECT_EQ(rebuilt, 0);
+
+    // Other rows are there: the panel is made again.
+    onScene([&] {
+      a->getComponent<PhWarpLayerComponent>()->setWarpMode(PhWarpMode::Warp);
+    });
+    EXPECT_TRUE(pumpUntil([&] {
+      return hasProperty(
+          model.components()[0].toMap().value("properties").toList(),
+          "interpolation");
+    }));
+    onScene([&] { a->setName("Renamed"); });
+    EXPECT_TRUE(pumpUntil([&] { return model.headerName() == "Renamed"; }));
+    const int made = rebuilt;
+    pumpUntil([] { return false; }, 400);
+    EXPECT_EQ(rebuilt, made) << "and then left alone";
+
+    // Not under the hand.
+    model.beginEdit();
+    onScene([&] { a->setOpacity(0.5f); });
+    pumpUntil([] { return false; }, 400);
+    EXPECT_FALSE(opacity().isValid());
+    model.endEdit();
+    EXPECT_TRUE(pumpUntil([&] {
+      return transformRow(model, "opacity").value("value").toDouble() == 0.5;
+    }));
+
+    // Of several nodes, whether they still have the same.
+    PhSelectionModel selection;
+    selection.pick(PhSelectionModel::Kind::Node, scene->id(),
+                   std::vector<std::string>{b->id(), a->id()},
+                   PhSelectOp::Replace);
+    onScene([&] { b->setOpacity(0.5f); });
+    model.setSelection(selection.current());
+    ASSERT_FALSE(transformRow(model, "opacity").value("mixed").toBool());
+    onScene([&] { b->setOpacity(0.75f); });
+    EXPECT_TRUE(pumpUntil([&] {
+      return model.changedRow("node:opacity").toMap().value("mixed").toBool();
+    }));
+  }
+  runtime->setThreaded(false);
+  scenes.unregisterScene(sceneName);
+}
+
+TEST_F(PhPropertyEditsTest, AGraphNodeSetFromElsewhereIsFollowed) {
+  auto &scenes = PhEngine::instance().getSubsystem<PhSceneServer>();
+  constexpr auto sceneName = "property-elsewhere-graph-test";
+  auto scene = std::make_shared<PhGraphScene>();
+  auto *lookup = dynamic_cast<PhLookupNode *>(
+      scene->graph().addNode(std::make_shared<PhLookupNode>()));
+  ASSERT_NE(lookup, nullptr);
+  ASSERT_TRUE(scenes.registerScene(sceneName, scene));
+  auto runtime = scenes.findRuntimeForSceneId(scene->id());
+  ASSERT_NE(runtime, nullptr);
+  runtime->setThreaded(true);
+  {
+    PhPropertyModel model;
+    model.setObjectId(scene->id(), lookup->id());
+    const auto fallback = [&] {
+      return rowNamed(model.objectProperties(), "fallback")
+          .value("value")
+          .toString();
+    };
+    ASSERT_TRUE(pumpUntil([&] { return !model.objectProperties().isEmpty(); }));
+    pumpUntil([] { return false; }, 300);
+    int told = 0;
+    QObject::connect(&model, &PhPropertyModel::objectChanged, [&] { ++told; });
+    pumpUntil([] { return false; }, 300);
+    EXPECT_EQ(told, 0) << "nothing changed";
+    runtime->runTaskSync([&](PhScene &) { lookup->setFallback("other"); });
+    EXPECT_TRUE(pumpUntil([&] { return fallback() == "other"; }));
   }
   runtime->setThreaded(false);
   scenes.unregisterScene(sceneName);

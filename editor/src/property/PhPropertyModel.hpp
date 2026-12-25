@@ -33,6 +33,7 @@ class PhAssetServer;
 class PhResourceServer;
 class PhCommandServer;
 struct PhSceneObjectDirectory;
+struct PhNodeSnapshot;
 class PhScene3dPreview;
 class PhMaterial3dPreview;
 class PhMediaDecoder;
@@ -330,6 +331,12 @@ public:
   bool sceneRunning() const;
   bool scenePlaying() const;
   QVariantMap liveRows() const;
+  // A row of the node as it is now, where something other than an edit here has
+  // changed it since the rows were made: a script, an agent. Nothing for the
+  // others. Keys are those of `liveRows`, and "node:<row name>" for the
+  // transform's. Told row by row (rowChanged), for the text that is being typed
+  // in another one to stay.
+  Q_INVOKABLE QVariant changedRow(const QString &key) const;
   bool scenePaused() const;
   Q_INVOKABLE void startScene();
   Q_INVOKABLE void stopScene();
@@ -602,6 +609,8 @@ signals:
   void holesDescribed(const QString &name, const QVariantMap &told);
   void scenePlayingChanged();
   void liveRowsChanged();
+  // changedRow() of this key is another, or none, by now.
+  void rowChanged(const QString &key);
   void headerChanged();
   void selectionCountChanged();
   void mixedChanged();
@@ -628,7 +637,10 @@ private:
   // Compare the panel's node with the rest of the selection (from `directory`,
   // or the live scene when there is none): mark what differs and keep only
   // the components every one of them has.
-  void mergeSelection(const PhSceneObjectDirectory *directory);
+  // Returns how many components were left out.
+  int mergeSelection(const PhSceneObjectDirectory *directory,
+                     QVariantList &transformRows,
+                     QVariantList &componentCards) const;
   void setHiddenComponentCount(int hidden);
   std::array<std::string, 2> activeIds() const;
   void refreshSelectionSnapshots();
@@ -686,6 +698,10 @@ private:
   // True when the scene started or stopped since it was last asked.
   bool readScenePlaying();
   void refreshLiveRows();
+  void showChangedRows(QVariantMap rows);
+  // Whether the panel would have the same cards and rows for it.
+  bool hasShapeOf(const PhNodeSnapshot &now) const;
+  void followObject(const PhSceneObjectDirectory &directory);
   void emitObjectChanged();
   void emitResourceChanged();
   void emitSceneChanged();
@@ -918,6 +934,8 @@ private:
   QTimer *_objectPortTimer = nullptr;
   QTimer *_liveRowTimer = nullptr; // runs while a node is inspected
   QVariantMap _liveRows;
+  QVariantMap _changedRows;
+  QVariantMap _followedObject; // the graph node, as the directory had it last
   // What is being learned (learnControl).
   struct Learning {
     QString target;

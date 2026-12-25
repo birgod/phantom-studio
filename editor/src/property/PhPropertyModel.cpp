@@ -163,6 +163,21 @@
 #include <sstream>
 #include <unordered_set>
 
+// What the panel shows of a node.
+struct PhNodeSnapshot {
+  QString name;
+  QString tag;
+  QString typeName; // the node's reflected type
+  bool active = false;
+  bool locked = false;     // effective (self or ancestor)
+  bool selfLocked = false; // this node's own lock flag
+  bool transformLocked = false;
+  QVariantList transformRows;
+  QVariantList components;
+  // Kept for plugins that are not loaded (absentComponentCard).
+  QVariantList absentComponents;
+};
+
 namespace {
 // What a row's name starts with when it is one member of a property that is an
 // object by the names of a graph's inputs or outputs (PhMeta::Widget
@@ -270,20 +285,6 @@ std::string scriptValueDisplayText(const PhVariant &value, int depth = 0) {
   return value.toString();
 }
 
-struct NodeSnapshot {
-  QString name;
-  QString tag;
-  QString typeName; // the node's reflected type
-  bool active = false;
-  bool locked = false;     // effective (self or ancestor)
-  bool selfLocked = false; // this node's own lock flag
-  bool transformLocked = false;
-  QVariantList transformRows;
-  QVariantList components;
-  // Kept for plugins that are not loaded (absentComponentCard).
-  QVariantList absentComponents;
-};
-
 struct ObjectSnapshot {
   QString name;
   QString typeName = QString("Object");
@@ -304,9 +305,46 @@ struct SceneSnapshot {
   QVariantList properties;
 };
 
+// The rows of a node and its components, by "node:<row name>" and "<component
+// index>:<row name>".
+QVariantMap rowsByKey(const QVariantList &transformRows,
+                      const QVariantList &components) {
+  QVariantMap rows;
+  const auto add = [&](const QString &prefix, const QVariantList &list) {
+    for (const QVariant &row : list)
+      rows.insert(prefix + row.toMap().value("name").toString(), row);
+  };
+  add("node:", transformRows);
+  for (const QVariant &component : components) {
+    const QVariantMap card = component.toMap();
+    add(card.value("index").toString() + ':',
+        card.value("properties").toList());
+  }
+  return rows;
+}
+
+QStringList namesOfRows(const QVariantList &rows) {
+  QStringList names;
+  for (const QVariant &row : rows)
+    names.append(row.toMap().value("name").toString());
+  return names;
+}
+
+// The cards without what their rows hold.
+QVariantList cardsWithNames(const QVariantList &components) {
+  QVariantList cards;
+  for (const QVariant &component : components) {
+    QVariantMap card = component.toMap();
+    card["properties"] = namesOfRows(card.value("properties").toList());
+    cards.append(card);
+  }
+  return cards;
+}
+
+QVariant phVariantToQVariant(const PhVariant &v);
 QVariantList phReflectedProperties(PhObject *object);
-NodeSnapshot buildNodeSnapshot(PhSceneNode *node);
-std::optional<NodeSnapshot>
+PhNodeSnapshot buildNodeSnapshot(PhSceneNode *node);
+std::optional<PhNodeSnapshot>
 buildNodeSnapshot(const PhSceneObjectDirectory &directory,
                   const std::string &nodeId);
 ObjectSnapshot buildObjectSnapshot(PhObject *object);
@@ -613,6 +651,8 @@ PhPropertyModel::PhPropertyModel(QObject *parent)
   // The first to hear it: the panel then finds no row of the node before.
   connect(this, &PhPropertyModel::nodeChanged, this,
           [this]() { restartLiveRows(); });
+  connect(this, &PhPropertyModel::objectChanged, this,
+          [this]() { restartLiveRows(); });
   // A plugin turned on gives a node back the components it kept for it, and a
   // graph its nodes (PhSceneServer), on the scene's thread and not as a
   // command: no history change says so.
@@ -647,7 +687,7 @@ void PhPropertyModel::emitNodeChanged() {
 }
 
 void PhPropertyModel::restartLiveRows() {
-  if (_nodeId.empty())
+  if (_nodeId.empty() && _objectId.empty())
     _liveRowTimer->stop();
   else if (!_liveRowTimer->isActive())
     _liveRowTimer->start();
@@ -657,6 +697,22 @@ void PhPropertyModel::restartLiveRows() {
     _liveRows.clear();
     emit liveRowsChanged();
   }
+  showChangedRows({});
+}
+
+void PhPropertyModel::showChangedRows(QVariantMap rows) {
+  const QVariantMap before = std::exchange(_changedRows, std::move(rows));
+  for (auto it = before.begin(); it != before.end(); ++it)
+    if (!_changedRows.contains(it.key()))
+      emit rowChanged(it.key());
+  const QVariantMap shown = _changedRows;
+  for (auto it = shown.begin(); it != shown.end(); ++it)
+    if (it.value() != before.value(it.key()))
+      emit rowChanged(it.key());
+}
+
+QVariant PhPropertyModel::changedRow(const QString &key) const {
+  return _changedRows.value(key);
 }
 
 bool PhPropertyModel::readScenePlaying() {
@@ -671,16 +727,39 @@ bool PhPropertyModel::readScenePlaying() {
 
 void PhPropertyModel::refreshLiveRows() {
   // What it stopped with.
-  if (readScenePlaying() && !_scenePlaying)
-    refreshFromLocalEdit();
-  // Of several nodes a row shows what they have in common.
-  auto runtime =
-      _selectionOthers.empty() ? runtimeForSceneId(_sceneId) : nullptr;
+  if (readScenePlaying() && !_scenePlaying) {
+    if (_nodeId.empty())
+      refreshObjectSnapshot(true);
+    else
+      refreshFromLocalEdit();
+  }
+  auto runtime = runtimeForSceneId(_sceneId);
   const auto directory = runtime ? runtime->latestObjectDirectory() : nullptr;
-  // What is linked follows the other end while nothing plays, too.
+  // What is linked follows the other end while nothing plays, too, and a
+  // script may set anything.
   if (!directory || (!_scenePlaying && directory == _liveDirectory))
     return;
   _liveDirectory = directory;
+  if (_nodeId.empty()) {
+    followObject(*directory);
+    return;
+  }
+  // Of several nodes a row shows what they have in common: too much to work out
+  // all the time.
+  if (_scenePlaying && !_selectionOthers.empty())
+    return;
+  auto now = buildNodeSnapshot(*directory, _nodeId);
+  if (!now)
+    return;
+  mergeSelection(directory.get(), now->transformRows, now->components);
+  if (!_selectionOthers.empty())
+    now->absentComponents.clear();
+  // Other rows, not other values: the panel is made again, as after a command.
+  // Not while it plays, when that could go on and on.
+  if (!_scenePlaying && !_editGestureActive && !hasShapeOf(*now)) {
+    refreshFromLocalEdit();
+    return;
+  }
   QVariantMap live;
   // ⚠️ Not under the hand: what a drag has just set would jump back to what
   // was published a moment before.
@@ -697,26 +776,63 @@ void PhPropertyModel::refreshLiveRows() {
                             }))
       live.insert(key, fields);
   };
-  for (const QVariant &component :
-       buildComponentSnapshot(*directory, _nodeId)) {
-    const QVariantMap card = component.toMap();
-    const QString prefix = card.value("index").toString() + ':';
-    for (const QVariant &row : card.value("properties").toList())
-      if (const QVariantMap fields = row.toMap();
-          fields.value("readonly").toBool() || fields.contains("moves") ||
-          fields.contains("expressions"))
-        show(prefix + fields.value("name").toString(), fields);
+  const QVariantMap current = rowsByKey(now->transformRows, now->components);
+  for (auto it = current.begin(); it != current.end(); ++it)
+    // Of the transform, what an expression moves.
+    if (const QVariantMap fields = it.value().toMap();
+        fields.contains("expressions") ||
+        (!it.key().startsWith("node:") &&
+         (fields.value("readonly").toBool() || fields.contains("moves"))))
+      show(it.key(), fields);
+  // Whoever set them, what has another value than the panel was made with.
+  if (!_editGestureActive) {
+    QVariantMap changed;
+    const QVariantMap made =
+        rowsByKey(_transformRowsSnapshot, _componentsSnapshot);
+    for (auto it = made.begin(); it != made.end(); ++it)
+      if (const auto at = current.find(it.key()); at != current.end() &&
+                                                  !live.contains(it.key()) &&
+                                                  at.value() != it.value())
+        changed.insert(it.key(), at.value());
+    showChangedRows(std::move(changed));
   }
-  // A transform an expression moves.
-  if (const auto node = buildNodeSnapshot(*directory, _nodeId))
-    for (const QVariant &row : node->transformRows)
-      if (const QVariantMap fields = row.toMap();
-          fields.contains("expressions"))
-        show("node:" + fields.value("name").toString(), fields);
   if (live == _liveRows)
     return;
   _liveRows = std::move(live);
   emit liveRowsChanged();
+}
+
+bool PhPropertyModel::hasShapeOf(const PhNodeSnapshot &now) const {
+  return now.name == _nodeNameSnapshot && now.tag == _nodeTagSnapshot &&
+         now.typeName == _nodeTypeNameSnapshot &&
+         now.active == _nodeActiveSnapshot &&
+         // What was just asked for is not in the directory at once.
+         (_nodeLockPending || (now.locked == _nodeLockedSnapshot &&
+                               now.selfLocked == _nodeSelfLockedSnapshot)) &&
+         now.transformLocked == _nodeTransformLockedSnapshot &&
+         now.absentComponents == _absentComponentsSnapshot &&
+         namesOfRows(now.transformRows) ==
+             namesOfRows(_transformRowsSnapshot) &&
+         cardsWithNames(now.components) == cardsWithNames(_componentsSnapshot);
+}
+
+// A graph node's rows are read from the node itself, on the scene's thread:
+// the directory only says when.
+void PhPropertyModel::followObject(const PhSceneObjectDirectory &directory) {
+  const auto *entry = directory.findObject(_objectId);
+  if (_scenePlaying || _editGestureActive || !entry)
+    return;
+  QVariantMap values{{"id", QString::fromStdString(entry->id)},
+                     {"name", QString::fromStdString(entry->name)},
+                     {"error", QString::fromStdString(entry->error)},
+                     {"locked", entry->locked},
+                     {"lockedInHierarchy", entry->lockedInHierarchy}};
+  for (const auto &[name, value] : entry->propertyValues)
+    values.insert("value:" + QString::fromStdString(name),
+                  phVariantToQVariant(value));
+  const QVariantMap before = std::exchange(_followedObject, values);
+  if (before.value("id") == values.value("id") && before != values)
+    refreshObjectSnapshot(true);
 }
 
 QVariantMap PhPropertyModel::liveRows() const { return _liveRows; }
@@ -1050,11 +1166,13 @@ void PhPropertyModel::setHiddenComponentCount(int hidden) {
   emit mixedChanged();
 }
 
-void PhPropertyModel::mergeSelection(const PhSceneObjectDirectory *directory) {
+int PhPropertyModel::mergeSelection(const PhSceneObjectDirectory *directory,
+                                    QVariantList &transformRows,
+                                    QVariantList &componentCards) const {
   std::vector<QVariantList> transforms;
   std::vector<QVariantList> components;
   for (const auto &id : _selectionOthers) {
-    std::optional<NodeSnapshot> other;
+    std::optional<PhNodeSnapshot> other;
     if (directory)
       other = buildNodeSnapshot(*directory, id);
     else if (auto *node = resolveNodeById(_sceneId, id))
@@ -1064,11 +1182,9 @@ void PhPropertyModel::mergeSelection(const PhSceneObjectDirectory *directory) {
     transforms.push_back(std::move(other->transformRows));
     components.push_back(std::move(other->components));
   }
-  markMixedRows(_transformRowsSnapshot, transforms);
-  setHiddenComponentCount(
-      components.empty()
-          ? 0
-          : keepCommonComponents(_componentsSnapshot, components));
+  markMixedRows(transformRows, transforms);
+  return components.empty() ? 0
+                            : keepCommonComponents(componentCards, components);
 }
 
 void PhPropertyModel::refreshNodeSnapshot(bool emitChanged) {
@@ -1089,7 +1205,7 @@ void PhPropertyModel::refreshNodeSnapshot(bool emitChanged) {
   }
 
   const std::string nodeId = _nodeId;
-  auto apply = [this](NodeSnapshot snapshot) {
+  auto apply = [this](PhNodeSnapshot snapshot) {
     _nodeNameSnapshot = std::move(snapshot.name);
     _nodeTagSnapshot = std::move(snapshot.tag);
     _nodeTypeNameSnapshot = std::move(snapshot.typeName);
@@ -1120,7 +1236,8 @@ void PhPropertyModel::refreshNodeSnapshot(bool emitChanged) {
     if (auto directory = runtime->latestObjectDirectory()) {
       if (auto snapshot = buildNodeSnapshot(*directory, nodeId)) {
         apply(std::move(*snapshot));
-        mergeSelection(directory.get());
+        setHiddenComponentCount(mergeSelection(
+            directory.get(), _transformRowsSnapshot, _componentsSnapshot));
         if (emitChanged)
           emitNodeChanged();
         return;
@@ -1137,7 +1254,8 @@ void PhPropertyModel::refreshNodeSnapshot(bool emitChanged) {
 
   // Non-threaded fallback: resolve synchronously inside a runtime task.
   apply(buildNodeSnapshot(resolveNodeById(_sceneId, nodeId)));
-  mergeSelection(nullptr);
+  setHiddenComponentCount(
+      mergeSelection(nullptr, _transformRowsSnapshot, _componentsSnapshot));
   if (emitChanged)
     emitNodeChanged();
 }
@@ -1148,7 +1266,7 @@ void PhPropertyModel::refreshNodeAfterQueuedTasks() {
     return;
   QPointer<PhPropertyModel> guard(this);
   runtime->postTask([guard, nodeId = _nodeId](PhScene &runtimeScene) {
-    NodeSnapshot snapshot =
+    PhNodeSnapshot snapshot =
         buildNodeSnapshot(findSceneNodeById<PhSceneNode>(runtimeScene, nodeId));
     if (!guard)
       return;
@@ -5731,8 +5849,8 @@ QVariantMap absentComponentCard(const std::string &typeName) {
   return card;
 }
 
-NodeSnapshot buildNodeSnapshot(PhSceneNode *node) {
-  NodeSnapshot snapshot;
+PhNodeSnapshot buildNodeSnapshot(PhSceneNode *node) {
+  PhNodeSnapshot snapshot;
   if (!node)
     return snapshot;
 
@@ -5759,14 +5877,14 @@ NodeSnapshot buildNodeSnapshot(PhSceneNode *node) {
   return snapshot;
 }
 
-std::optional<NodeSnapshot>
+std::optional<PhNodeSnapshot>
 buildNodeSnapshot(const PhSceneObjectDirectory &directory,
                   const std::string &nodeId) {
   auto *entry = directory.findObject(nodeId);
   if (!entry || entry->objectKind != PhSceneObjectKind::Node)
     return std::nullopt;
 
-  NodeSnapshot snapshot;
+  PhNodeSnapshot snapshot;
   snapshot.name = QString::fromStdString(entry->name);
   snapshot.tag = QString::fromStdString(entry->tag);
   snapshot.typeName = QString::fromStdString(entry->typeName);

@@ -879,10 +879,20 @@ Rectangle {
             Repeater {
                 model: propertyModel.hasNode ? propertyModel.transformRows : []
                 delegate: PropertyField {
+                    id: transformRow
+                    readonly property string key: "node:" + modelData.name
+                    property var changed: propertyModel.changedRow(key)
+                    Connections {
+                        target: propertyModel
+                        function onRowChanged(key) {
+                            if (key === transformRow.key)
+                                transformRow.changed = propertyModel.changedRow(key)
+                        }
+                    }
                     enabled: root.transformEditable && modelData.decided !== true
                     prop: (modelData.expressions !== undefined
-                           ? propertyModel.liveRows["node:" + modelData.name]
-                           : undefined) ?? modelData
+                           ? propertyModel.liveRows[key] : undefined)
+                          ?? changed ?? modelData
                     labelColumn: root.labels
                     revisionKey: propertyModel.revision
                     objectKey: propertyModel.nodeKey
@@ -1002,11 +1012,21 @@ Rectangle {
                     Repeater {
                         model: modelData.properties ?? []
                         delegate: PropertyField {
+                            id: componentRow
+                            readonly property string key: compDelegate.compIndex + ":" + modelData.name
+                            property var changed: propertyModel.changedRow(key)
+                            Connections {
+                                target: propertyModel
+                                function onRowChanged(key) {
+                                    if (key === componentRow.key)
+                                        componentRow.changed = propertyModel.changedRow(key)
+                                }
+                            }
                             enabled: compDelegate.editable
                             prop: (modelData.readonly === true || modelData.moves === true
                                    || modelData.expressions !== undefined
-                                   ? propertyModel.liveRows[compDelegate.compIndex + ":" + modelData.name]
-                                   : undefined) ?? modelData
+                                   ? propertyModel.liveRows[key] : undefined)
+                                  ?? changed ?? modelData
                             labelColumn: root.labels
                             revisionKey: propertyModel.revision
                             objectKey: propertyModel.nodeKey
