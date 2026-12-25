@@ -114,7 +114,8 @@ cbuffer MaterialBlock : register(b0, space3)
     float4 emissionColor; // rgb=emission
     int4 flags;           // x=useBaseColorMap, y=useNormalMap,
                           // z=useEmissionColorMap, w=base colour map is linear
-    float4 uvScaleOffset; // xy=scale, zw=offset
+    float4 uvAxes[3];     // see mapUv
+    float4 uvOffsets[2];
 };
 #endif
 
@@ -130,7 +131,6 @@ cbuffer MaterialBlock : register(b0, space3)
                            // w=useGeometryOcclusionMap
     float4 emissionColor;  // rgb=emission
     int4 flags2;           // x=useEmissionColorMap, y=base colour map is linear
-    float4 uvScaleOffset;  // xy=scale, zw=offset
     float4 specularParams; // x=specularWeight, y=specularIor,
                            // z=baseDiffuseRoughness, w=alphaCutoff (0: none)
     float4 specularColor;  // rgb=specular tint
@@ -140,6 +140,8 @@ cbuffer MaterialBlock : register(b0, space3)
                            // zw=cosine and sine of the tangent's rotation
     int4 flags3;           // x=useAnisotropyMap, y=useFuzzColorMap,
                            // z=fuzz colour map is linear, w=useFuzzRoughnessMap
+    float4 uvAxes[8];      // see mapUv
+    float4 uvOffsets[4];
 };
 #endif
 
@@ -170,19 +172,21 @@ float3 baseColorToLinear(float3 sampled)
     return mapToLinear(sampled, baseColorMapLinear());
 }
 
-#ifdef PH_SURFACE_UNLIT
-float2 surfaceUv(Input input) { return input.texCoord; }
-#else
-float2 surfaceUv(Input input)
-{
-    return input.texCoord * uvScaleOffset.xy + uvScaleOffset.zw;
-}
-#endif
-
 #ifdef PH_SURFACE_SHADED
-// The normal of the side that is seen.
-float3 surfaceNormal(Input input, float2 uv)
+// Where a map is read, by the register it is at: PhUvPlacement, the offsets two
+// to a vector.
+float2 mapUv(Input input, int map)
 {
+    const float2 uv = input.texCoord;
+    const float4 offsets = uvOffsets[map / 2];
+    return float2(dot(uvAxes[map].xy, uv), dot(uvAxes[map].zw, uv)) +
+           (map % 2 == 0 ? offsets.xy : offsets.zw);
+}
+
+// The normal of the side that is seen.
+float3 surfaceNormal(Input input)
+{
+    const float2 uv = mapUv(input, 1);
     float3 N = normalize(input.worldNormal);
     if (flags.y != 0)
         N = phLeantNormal(N, input.worldPos, uv,
@@ -191,11 +195,11 @@ float3 surfaceNormal(Input input, float2 uv)
     return input.frontFace == (cameraPos.w < 0.5) ? N : -N;
 }
 
-float3 surfaceEmissive(float2 uv, float3 color, float strength, bool useMap)
+float3 surfaceEmissive(Input input, float3 color, float strength, bool useMap)
 {
     float3 e = color * strength;
     if (useMap)
-        e *= emissionColorMap.Sample(emissionColorSmp, uv).rgb;
+        e *= emissionColorMap.Sample(emissionColorSmp, mapUv(input, 2)).rgb;
     return e;
 }
 
@@ -205,11 +209,9 @@ float3 surfaceEmissive(float2 uv, float3 color, float strength, bool useMap)
 
 float4 main(Input input) : SV_Target
 {
-    float2 uv = surfaceUv(input);
-
 #ifdef PH_SURFACE_UNLIT
     float4 texColor = (flags.x != 0)
-        ? baseColorMap.Sample(baseColorSmp, uv)
+        ? baseColorMap.Sample(baseColorSmp, input.texCoord)
         : (float4)1.0;
     float4 tinted = baseColor * input.vertexColor;
     float alpha = texColor.a * tinted.a;
@@ -230,7 +232,7 @@ float4 main(Input input) : SV_Target
 
     // The fallback white texture is bound wherever a map is absent, so the
     // base colour slot is always sampled.
-    float4 baseSample = baseColorMap.Sample(baseColorSmp, uv);
+    float4 baseSample = baseColorMap.Sample(baseColorSmp, mapUv(input, 0));
     float3 albedo = baseColorToLinear(baseSample.rgb) * baseColor.rgb *
                     input.vertexColor.rgb;
     float alpha = baseColor.a * baseSample.a * input.vertexColor.a;
@@ -243,7 +245,7 @@ float4 main(Input input) : SV_Target
     if (alphaCutoff > 0.0 && alpha < alphaCutoff)
         discard;
 
-    float3 N = surfaceNormal(input, uv);
+    float3 N = surfaceNormal(input);
     float3 V = normalize(cameraPos.xyz - input.worldPos);
 
 #ifdef PH_SURFACE_LIT
@@ -275,7 +277,7 @@ float4 main(Input input) : SV_Target
     }
 
     float3 ambient = ambientColor.rgb * albedo * open;
-    float3 emissive = surfaceEmissive(uv, emissionColor.rgb, litParams.z,
+    float3 emissive = surfaceEmissive(input, emissionColor.rgb, litParams.z,
                                       flags.z != 0);
     return float4(phFogged(ambient + Lo + emissive, input.worldPos), alpha);
 #endif
@@ -286,14 +288,16 @@ float4 main(Input input) : SV_Target
     if (flags.z != 0)
     {
         // glTF packing: green is roughness, blue is metalness.
-        float4 mr = metalnessRoughnessMap.Sample(metalnessRoughnessSmp, uv);
+        float4 mr = metalnessRoughnessMap.Sample(metalnessRoughnessSmp,
+                                                 mapUv(input, 3));
         metalness *= mr.b;
         specularRoughness *= mr.g;
     }
 
     float occlusion = surfaceParams.z;
     if (flags.w != 0)
-        occlusion *= geometryOcclusionMap.Sample(geometryOcclusionSmp, uv).r;
+        occlusion *= geometryOcclusionMap.Sample(geometryOcclusionSmp,
+                                                 mapUv(input, 4)).r;
 
     PhPbrSurface surface;
     surface.baseColor = albedo;
@@ -312,7 +316,7 @@ float4 main(Input input) : SV_Target
     if (flags3.y != 0)
     {
         const float3 fibres = mapToLinear(
-            fuzzColorMap.Sample(fuzzColorSmp, uv).rgb, flags3.z != 0);
+            fuzzColorMap.Sample(fuzzColorSmp, mapUv(input, 6)).rgb, flags3.z != 0);
         const float3 tint = surface.fuzzColor * fibres;
         // As dark as they are, so few: what is below shows then.
         const float most = max(tint.r, max(tint.g, tint.b));
@@ -321,7 +325,7 @@ float4 main(Input input) : SV_Target
     }
     if (flags3.w != 0)
         surface.fuzzRoughness *=
-            fuzzRoughnessMap.Sample(fuzzRoughnessSmp, uv).a;
+            fuzzRoughnessMap.Sample(fuzzRoughnessSmp, mapUv(input, 7)).a;
     surface.anisotropy = detailParams.y;
     surface.tangent = float3(1.0, 0.0, 0.0);
     if (detailParams.y > 0.0)
@@ -329,7 +333,8 @@ float4 main(Input input) : SV_Target
         float2 way = float2(1.0, 0.0);
         if (flags3.x != 0)
         {
-            const float3 drawn = anisotropyMap.Sample(anisotropySmp, uv).rgb;
+            const float3 drawn =
+                anisotropyMap.Sample(anisotropySmp, mapUv(input, 5)).rgb;
             surface.anisotropy *= drawn.b;
             way = drawn.rg * 2.0 - 1.0;
             // None at all, but for what eight bits leave of it.
@@ -338,13 +343,15 @@ float4 main(Input input) : SV_Target
         }
         way = float2(way.x * detailParams.z - way.y * detailParams.w,
                      way.x * detailParams.w + way.y * detailParams.z);
-        const float3x3 along = phAlongTexture(N, input.worldPos, uv);
+        // The mesh's own way, however the maps lie on it.
+        const float3x3 along =
+            phAlongTexture(N, input.worldPos, input.texCoord);
         surface.tangent = along[0] * way.x + along[1] * way.y;
     }
     surface.occlusion = occlusion;
     surface.normal = N;
-    surface.emission = surfaceEmissive(uv, emissionColor.rgb, surfaceParams.w,
-                                       flags2.x != 0);
+    surface.emission = surfaceEmissive(input, emissionColor.rgb,
+                                       surfaceParams.w, flags2.x != 0);
     return float4(phFogged(phShadePbr(surface, input.worldPos, V), input.worldPos),
                   alpha);
 #endif

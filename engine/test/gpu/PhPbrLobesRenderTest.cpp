@@ -1,7 +1,9 @@
 #include <PhEngine.hpp>
 #include <core/PhImage.hpp>
 #include <core/PhPrimitiveMesh3d.hpp>
+#include <core/PhUvPlacement.hpp>
 #include <render/PhPostProcessChain.hpp>
+#include <render/PhShadingMode.hpp>
 #include <resource/3d/PhMesh3dResource.hpp>
 #include <resource/3d/PhPbrMaterial3dResource.hpp>
 #include <resource/texture/PhImageTextureResource.hpp>
@@ -16,6 +18,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <utility>
@@ -133,8 +136,9 @@ struct Stage {
     lamp(Type::Directional, {0.0f, 10.0f, 0.0f})->setIntensity(0.0f);
   }
 
-  Seen render() {
+  Seen render(PhShadingMode mode = PhShadingMode::Full) {
     PhScene3dRenderer renderer;
+    renderer.setShadingMode(mode);
     renderer.setSize(kSize, kSize);
     renderer.setClearColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
     renderer.postProcess().setToneMapping(PhToneMapping::None);
@@ -417,4 +421,118 @@ TEST_F(PhPbrLobesRender, MapsOfTheFibresAreAsTheirNumbers) {
   EXPECT_GT(std::abs(at(numbers) - at(without)), 0.05f);
   told->setFuzzRoughness(0.9f);
   EXPECT_GT(std::abs(at(numbers) - at(look(told))), 0.02f);
+}
+
+// One map lies as it is told to and no other with it: as it is, its picture is
+// seen where it would be with the coordinates of the mesh so changed.
+TEST_F(PhPbrLobesRender, EachMapLiesAsItIsPlaced) {
+  const PhUvPlacement kLies{{5.0f, 3.0f}, {0.2f, 0.65f}, 35.0f};
+  // The same all over from one repetition to the next, and no two ways alike.
+  const auto waves = [] {
+    auto image = std::make_shared<PhImage>(64, 64, PhPixelFormat::RGBA8);
+    const auto wave = [](int at, float phase) {
+      return std::sin((at + 0.5f) / 64.0f * 6.2831853f + phase);
+    };
+    for (int y = 0; y < 64; ++y)
+      for (int x = 0; x < 64; ++x)
+        image->setPixel(
+            x, y,
+            PhColor(0.5f + 0.4f * wave(x, 0.0f),
+                    0.5f + 0.25f * wave(y, 1.0f) + 0.15f * wave(x, 2.0f),
+                    0.75f + 0.2f * wave(x + y, 0.5f),
+                    0.6f + 0.3f * wave(y, 0.0f)));
+    auto texture = std::make_shared<PhImageTextureResource>();
+    texture->setImage(image);
+    texture->prepareGpuResources();
+    return PhRef<PhTextureResource>(texture);
+  }();
+  using Set = void (PhPbrMaterial3dResource::*)(PhRef<PhTextureResource>);
+  const Set sets[] = {
+      &PhPbrMaterial3dResource::setBaseColorMap,
+      &PhPbrMaterial3dResource::setNormalMap,
+      &PhPbrMaterial3dResource::setEmissionColorMap,
+      &PhPbrMaterial3dResource::setMetalnessRoughnessMap,
+      &PhPbrMaterial3dResource::setGeometryOcclusionMap,
+      &PhPbrMaterial3dResource::setSpecularRoughnessAnisotropyMap,
+      &PhPbrMaterial3dResource::setFuzzColorMap,
+      &PhPbrMaterial3dResource::setFuzzRoughnessMap,
+  };
+  static_assert(std::size(sets) == kPhPbrMaps);
+  const auto materialWith = [&](size_t map) {
+    auto material = std::make_shared<PhPbrMaterial3dResource>();
+    material->setBaseColor(PhColor(0.6f, 0.6f, 0.6f, 1.0f));
+    material->setBaseMetalness(0.5f);
+    material->setSpecularRoughness(0.7f);
+    material->setSpecularRoughnessAnisotropy(
+        static_cast<PhPbrMap>(map) == PhPbrMap::SpecularRoughnessAnisotropy
+            ? 0.9f
+            : 0.0f);
+    material->setFuzzWeight(
+        map >= static_cast<size_t>(PhPbrMap::FuzzColor) ? 0.9f : 0.0f);
+    material->setFuzzRoughness(0.9f);
+    if (static_cast<PhPbrMap>(map) == PhPbrMap::EmissionColor) {
+      material->setEmissionColor(PhColor(0.5f, 0.5f, 0.5f, 1.0f));
+      material->setEmissionLuminance(1.0f);
+    }
+    (material.get()->*sets[map])(waves);
+    return material;
+  };
+  const auto look = [](std::shared_ptr<PhMesh3d> mesh,
+                       std::shared_ptr<PhPbrMaterial3dResource> material,
+                       PhShadingMode mode) {
+    Stage stage(std::move(mesh), std::move(material));
+    stage.surround(0.6f, 64, 0.0f);
+    stage.lamp(Type::Directional, {7.0f, 9.0f, 4.0f})->setIntensity(0.8f);
+    return stage.render(mode);
+  };
+  auto changed = sheet();
+  std::vector<PhMesh3d::Vertex> corners(changed->vertices().begin(),
+                                        changed->vertices().end());
+  for (PhMesh3d::Vertex &corner : corners)
+    corner.texCoord = kLies.at(corner.texCoord);
+  changed->setVertexData(
+      PhByteArray(reinterpret_cast<const uint8_t *>(corners.data()),
+                  corners.size() * sizeof(corners[0])),
+      static_cast<uint32_t>(corners.size()));
+
+  const auto farthest = [](const Seen &a, const Seen &b) {
+    float most = 0.0f;
+    for (size_t i = 0; i < a.pixels.size(); ++i)
+      most = std::max({most, std::abs(a.pixels[i].r - b.pixels[i].r),
+                       std::abs(a.pixels[i].g - b.pixels[i].g),
+                       std::abs(a.pixels[i].b - b.pixels[i].b)});
+    return most;
+  };
+  for (const PhShadingMode mode : {PhShadingMode::Full, PhShadingMode::Simple})
+    for (size_t map = 0; map < kPhPbrMaps; ++map) {
+      // The simple one has the first three.
+      if (mode == PhShadingMode::Simple && map > 2)
+        break;
+      SCOPED_TRACE("map " + std::to_string(map) +
+                   (mode == PhShadingMode::Simple ? ", simple" : ""));
+      auto told = materialWith(map);
+      // The way it goes is the mesh's, which is turned with its coordinates.
+      const float turn = kLies.rotation / 57.29578f;
+      told->setGeometryTangentRotation(
+          57.29578f * std::atan2(std::sin(turn) / kLies.scale.y(),
+                                 std::cos(turn) / kLies.scale.x()));
+      const Seen as = look(changed, told, mode);
+      if (!as)
+        GTEST_SKIP() << "offscreen render unavailable";
+
+      const auto whole = materialWith(map);
+      whole->setUvScale(kLies.scale);
+      whole->setUvOffset(kLies.offset);
+      whole->setUvRotation(kLies.rotation);
+      EXPECT_LT(farthest(look(sheet(), whole, mode), as), 0.02f);
+
+      // By itself, whatever the others do.
+      const auto own = materialWith(map);
+      own->setUvScale({11.0f, 2.0f});
+      own->setMapPlacements({{static_cast<PhPbrMap>(map), kLies}});
+      EXPECT_LT(farthest(look(sheet(), own, mode), as), 0.02f);
+      own->setMapPlacements(
+          {{static_cast<PhPbrMap>((map + 1) % kPhPbrMaps), kLies}});
+      EXPECT_GT(farthest(look(sheet(), own, mode), as), 0.05f);
+    }
 }

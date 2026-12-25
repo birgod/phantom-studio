@@ -2,11 +2,13 @@
 
 #include "core/PhColor.hpp"
 #include "core/PhRef.hpp"
+#include "core/PhUvPlacement.hpp"
 #include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
 #include "resource/3d/PhSurfaceMaterial3dResource.hpp"
 
 #include <memory>
+#include <vector>
 
 class PhTextureResource;
 
@@ -66,9 +68,9 @@ public:
   void setSpecularColor(const PhColor &color);
   // How much smoother the surface is across its tangent than along it, which
   // draws highlights out along it: the scratches of brushed metal go across.
-  // The tangent is the texture's way to the right, turned by the rotation
-  // (degrees, towards the texture's up). OpenPBR has a `geometry_tangent`
-  // there.
+  // The tangent is the way the mesh's texture coordinates go to the right,
+  // turned by the rotation (degrees, towards the texture's up); how the maps
+  // lie does not turn it. OpenPBR has a `geometry_tangent` there.
   float specularRoughnessAnisotropy() const;
   void setSpecularRoughnessAnisotropy(float v);
   float geometryTangentRotation() const;
@@ -105,10 +107,20 @@ public:
   float geometryOcclusion() const;
   void setGeometryOcclusion(float v);
 
-  // Texture coordinate transform. Not a shading parameter: it changes where the
-  // maps are sampled, not what the surface is.
+  // How the maps lie on the surface, PhUvPlacement's three. Not a shading
+  // parameter: it changes where the maps are sampled, not what the surface is.
   PhVector2f uvScale() const;
   void setUvScale(const PhVector2f &scale);
+  PhVector2f uvOffset() const;
+  void setUvOffset(const PhVector2f &offset);
+  float uvRotation() const;
+  void setUvRotation(float degrees);
+  // The maps that lie another way: each by what is said here alone, whatever
+  // the three above are.
+  std::vector<PhMapPlacement> mapPlacements() const;
+  void setMapPlacements(std::vector<PhMapPlacement> placements);
+  // How this one lies.
+  PhUvPlacement placementOf(PhPbrMap map) const;
 
   // Texture maps (all optional), each named for the parameter it drives. Held
   // as resource references (refType) so they serialize by id and edit as object

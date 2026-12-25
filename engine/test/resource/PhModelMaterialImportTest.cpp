@@ -4,12 +4,15 @@
 #include <codec/PhCodecs.hpp>
 #include <core/PhColor.hpp>
 #include <core/PhImage.hpp>
+#include <core/PhUvPlacement.hpp>
+#include <reflection/PhTypeRegistry.hpp>
 #include <resource/3d/PhMesh3dResource.hpp>
 #include <resource/3d/PhPbrMaterial3dResource.hpp>
 #include <resource/3d/PhSceneContainer3dResource.hpp>
 #include <resource/PhResourceServer.hpp>
 #include <resource/texture/PhImageTextureResource.hpp>
 #include <resource/texture/PhTextureResource.hpp>
+#include <serialization/PhSerializer.hpp>
 
 #include <chrono>
 #include <cmath>
@@ -389,6 +392,138 @@ TEST(PhModelMaterialImport, GltfSheenAndAnisotropyTexturesReachTheDescription) {
   EXPECT_EQ(nothing.fuzzColorMap, -1);
   EXPECT_EQ(nothing.specularRoughnessAnisotropyMap, -1);
   EXPECT_GT(nothing.specularRoughnessAnisotropy, 0.0f);
+}
+
+// Where a texture is to lie, each by itself.
+TEST(PhModelMaterialImport, GltfTextureTransformsReachTheDescription) {
+  ModelFixture fixture;
+  PhImage rough(2, 1, PhPixelFormat::RGB8);
+  rough.setPixel(0, 0, PhColor(1.0f, 0.4f, 1.0f, 1.0f));
+  rough.setPixel(1, 0, PhColor(1.0f, 0.8f, 1.0f, 1.0f));
+  PhImage ways(1, 2, PhPixelFormat::RGB8);
+  ways.setPixel(0, 0, PhColor(1.0f, 0.4f, 0.0f, 1.0f));
+  ways.setPixel(0, 1, PhColor(1.0f, 0.4f, 1.0f, 1.0f));
+  if (!PhWriteImage((fixture.dir() / "rough.png").string(), rough) ||
+      !PhWriteImage((fixture.dir() / "ways.png").string(), ways))
+    GTEST_SKIP() << "no PNG encoder available";
+  const std::string path = fixture.write("placed.gltf", gltfWithMaterials(
+                                                            R"([{
+    "name": "Cloth",
+    "pbrMetallicRoughness": {
+      "baseColorTexture": {"index": 0, "extensions": {
+        "KHR_texture_transform": {"scale": [30, -30], "offset": [0, 1]}}},
+      "metallicRoughnessTexture": {"index": 0}
+    },
+    "normalTexture": {"index": 0, "extensions": {
+      "KHR_texture_transform": {"scale": [30, -30], "offset": [0, 1]}}},
+    "extensions": {
+      "KHR_materials_sheen": {
+        "sheenColorFactor": [1, 1, 1],
+        "sheenColorTexture": {"index": 0, "extensions": {
+          "KHR_texture_transform": {
+            "rotation": 1.5707963267, "scale": [0.5, 0.5], "offset": [0, 1]}}}
+      }
+    }
+  }, {
+    "name": "Of another set",
+    "occlusionTexture": {"index": 0, "extensions": {
+      "KHR_texture_transform": {"texCoord": 1, "scale": [2, 3]}}}
+  }, {
+    "name": "Brushed one way",
+    "pbrMetallicRoughness": {
+      "metallicRoughnessTexture": {"index": 0, "extensions": {
+        "KHR_texture_transform": {"scale": [4, 4]}}}
+    },
+    "extensions": {
+      "KHR_materials_anisotropy": {
+        "anisotropyStrength": 1, "anisotropyTexture": {"index": 1}
+      }
+    }
+  }, {"name": "Without any"}])",
+                                                            R"(,
+  "extensionsRequired": ["KHR_texture_transform"],
+  "extensionsUsed": ["KHR_texture_transform"],
+  "textures": [{"source": 0}, {"source": 1}],
+  "images": [{"uri": "rough.png"}, {"uri": "ways.png"}])"));
+
+  Ph3dDecodeResult result;
+  ASSERT_TRUE(decode(path, "gltf", result));
+  ASSERT_EQ(result.materials.size(), 4u);
+  // The way most of them lie is the material's.
+  const auto &cloth = result.materials[0];
+  EXPECT_EQ(cloth.placement, (PhUvPlacement{{30.0f, -30.0f}, {0.0f, 1.0f}}));
+  ASSERT_EQ(cloth.mapPlacements.size(), 2u);
+  EXPECT_EQ(cloth.mapPlacements[0],
+            (PhMapPlacement{PhPbrMap::MetalnessRoughness, {}}));
+  EXPECT_EQ(cloth.mapPlacements[1].map, PhPbrMap::FuzzColor);
+  // The example the extension is explained with: the lower left quarter of the
+  // picture, turned clockwise.
+  const PhUvPlacement &quarter = cloth.mapPlacements[1].placement;
+  EXPECT_NEAR(quarter.rotation, 90.0f, 1e-3f);
+  const auto expectAt = [&](PhVector2f uv, float u, float v) {
+    const PhVector2f at = quarter.at(uv);
+    EXPECT_NEAR(at.x(), u, 1e-5f);
+    EXPECT_NEAR(at.y(), v, 1e-5f);
+  };
+  expectAt({0.0f, 0.0f}, 0.0f, 1.0f);
+  expectAt({1.0f, 0.0f}, 0.0f, 0.5f);
+  expectAt({1.0f, 1.0f}, 0.5f, 0.5f);
+
+  EXPECT_EQ(result.materials[1].placement,
+            (PhUvPlacement{{2.0f, 3.0f}, {0.0f, 0.0f}}));
+  EXPECT_TRUE(result.materials[1].mapPlacements.empty());
+  EXPECT_EQ(result.materials[3].placement, PhUvPlacement());
+
+  // Where the roughness and the anisotropy lie differently, no pixel of the
+  // one belongs to one of the other: each is as large as it was, and goes by
+  // what the other is on the whole.
+  const auto &brushed = result.materials[2];
+  ASSERT_GE(brushed.metalnessRoughnessMap, 2);
+  const Ph3dDecodeTexture &surface =
+      result.textures[brushed.metalnessRoughnessMap];
+  const Ph3dDecodeTexture &way =
+      result.textures[brushed.specularRoughnessAnisotropyMap];
+  EXPECT_EQ(surface.width, 2);
+  EXPECT_EQ(surface.height, 1);
+  EXPECT_EQ(way.width, 1);
+  EXPECT_EQ(way.height, 2);
+  const auto roughnessOf = [](float roughness, float strength) {
+    Ph3dDecodeMaterial of;
+    const float across = roughness * roughness;
+    of.setRoughnessEachWay(across + (1.0f - across) * strength * strength,
+                           across);
+    return of;
+  };
+  EXPECT_NEAR(surface.data[1] / 255.0f,
+              roughnessOf(0.4f, 0.5f).specularRoughness, 0.01f);
+  EXPECT_NEAR(surface.data[4] / 255.0f,
+              roughnessOf(0.8f, 0.5f).specularRoughness, 0.01f);
+  EXPECT_EQ(way.data[2], 0);
+  EXPECT_NEAR(way.data[5] / 255.0f,
+              roughnessOf(0.6f, 1.0f).specularRoughnessAnisotropy, 0.01f);
+  EXPECT_EQ(brushed.placement, (PhUvPlacement{{4.0f, 4.0f}}));
+  ASSERT_EQ(brushed.mapPlacements.size(), 1u);
+  EXPECT_EQ(brushed.mapPlacements[0],
+            (PhMapPlacement{PhPbrMap::SpecularRoughnessAnisotropy, {}}));
+
+  // And the material that is made of it has them, and keeps them when saved.
+  PhSceneContainer3dResource model;
+  ASSERT_TRUE(model.loadSource(path));
+  const auto made = std::dynamic_pointer_cast<PhPbrMaterial3dResource>(
+      model.findMaterial("materials/0"));
+  ASSERT_TRUE(made);
+  EXPECT_EQ(made->placementOf(PhPbrMap::BaseColor), cloth.placement);
+  EXPECT_EQ(made->placementOf(PhPbrMap::MetalnessRoughness), PhUvPlacement());
+  EXPECT_EQ(made->placementOf(PhPbrMap::FuzzColor), quarter);
+  PhPbrMaterial3dResource again;
+  auto *type = PhTypeRegistry::getType<PhPbrMaterial3dResource>();
+  ASSERT_TRUE(PhSerializer::deserializeFromString(
+      &again, type,
+      PhSerializer::serializeToString(made.get(), type,
+                                      PhSerializer::Format::TOML),
+      PhSerializer::Format::TOML));
+  EXPECT_EQ(again.placementOf(PhPbrMap::BaseColor), cloth.placement);
+  EXPECT_EQ(again.mapPlacements(), cloth.mapPlacements);
 }
 
 // A material that emits nothing must not be given a luminance. The strength

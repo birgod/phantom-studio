@@ -48,13 +48,13 @@ PhWebBrowserInputComponent3d::shown() const {
     return found;
   const auto chosen = _page.shared();
   const auto take = [&](std::shared_ptr<PhWebBrowserResource> page,
-                        const PhVector2f &scale) {
+                        const PhUvPlacement &placement) {
     if (!page || (chosen && page != chosen))
       return false;
-    found = {std::move(page), scale};
+    found = {std::move(page), placement};
     return true;
   };
-  const PhVector2f whole{1.0f, 1.0f};
+  const PhUvPlacement whole;
   if (const auto *player = on->getEnabledComponent<PhMediaPlayerComponent3d>();
       player && take(std::dynamic_pointer_cast<PhWebBrowserResource>(
                          player->source().shared()),
@@ -65,14 +65,16 @@ PhWebBrowserInputComponent3d::shown() const {
     for (const auto &material : renderer->materials()) {
       if (const auto *pbr =
               dynamic_cast<const PhPbrMaterial3dResource *>(material.get())) {
-        if (take(pageOf(pbr->baseColorMap()), pbr->uvScale()) ||
-            take(pageOf(pbr->emissionColorMap()), pbr->uvScale()))
+        if (take(pageOf(pbr->baseColorMap()),
+                 pbr->placementOf(PhPbrMap::BaseColor)) ||
+            take(pageOf(pbr->emissionColorMap()),
+                 pbr->placementOf(PhPbrMap::EmissionColor)))
           return found;
       } else if (const auto *lit =
                      dynamic_cast<const PhLitMaterial3dResource *>(
                          material.get())) {
-        if (take(pageOf(lit->baseColorMap()), lit->uvScale()) ||
-            take(pageOf(lit->emissionColorMap()), lit->uvScale()))
+        if (take(pageOf(lit->baseColorMap()), {lit->uvScale()}) ||
+            take(pageOf(lit->emissionColorMap()), {lit->uvScale()}))
           return found;
       } else if (const auto *unlit =
                      dynamic_cast<const PhUnlitMaterial3dResource *>(
@@ -115,8 +117,8 @@ PhWebBrowserInputComponent3d::pictureAt(const PhPointerEvent3d &event,
   const auto once = [](float at) {
     return at >= 0.0f && at <= 1.0f ? at : at - std::floor(at);
   };
-  return PhVector2f{once(nearest.uv.x() * shown.scale.x()),
-                    once(nearest.uv.y() * shown.scale.y())};
+  const PhVector2f at = shown.placement.at(nearest.uv);
+  return PhVector2f{once(at.x()), once(at.y())};
 }
 
 void PhWebBrowserInputComponent3d::tell(PhBrowserHand::Phase phase,

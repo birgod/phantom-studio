@@ -254,6 +254,38 @@ TEST_F(PhShadowRender, ACutoutsHolesLetTheLightThrough) {
   EXPECT_LT(shadowed.r, lit.r * 0.5f);
 }
 
+// The holes are where the picture is, however it lies on the surface.
+TEST_F(PhShadowRender, ACutoutsHolesAreWhereItsMapLies) {
+  ShadowSceneFixture fixture;
+  auto image = std::make_shared<PhImage>(2, 1, PhImage::Format::RGBA8);
+  image->setPixel(0, 0, PhColor(1.0f, 1.0f, 1.0f, 0.0f));
+  image->setPixel(1, 0, PhColor(1.0f, 1.0f, 1.0f, 1.0f));
+  auto texture = std::make_shared<PhImageTextureResource>();
+  texture->setImage(image);
+  texture->prepareGpuResources();
+  auto material = std::make_shared<PhPbrMaterial3dResource>();
+  material->setBaseColorMap(PhRef<PhTextureResource>(texture));
+  material->setAlphaCutoff(0.5f);
+  // All of the surface is within one of its two halves.
+  material->setUvScale({0.01f, 0.01f});
+  material->setUvOffset({0.25f, 0.0f});
+  fixture.blockerNode->getComponent<PhMeshRendererComponent3d>()->setMaterialAt(
+      0, material);
+  PhColor shadowed;
+  PhColor lit;
+  if (!sampleFloor(fixture.scene, shadowed, lit))
+    GTEST_SKIP() << "offscreen render unavailable";
+  EXPECT_GT(shadowed.r, lit.r * 0.8f);
+  material->setUvOffset({0.75f, 0.0f});
+  ASSERT_TRUE(sampleFloor(fixture.scene, shadowed, lit));
+  EXPECT_LT(shadowed.r, lit.r * 0.5f);
+  // Turned half way round, back to the first.
+  material->setMapPlacements(
+      {{PhPbrMap::BaseColor, {{0.01f, 0.01f}, {0.27f, 0.0f}, 180.0f}}});
+  ASSERT_TRUE(sampleFloor(fixture.scene, shadowed, lit));
+  EXPECT_GT(shadowed.r, lit.r * 0.8f);
+}
+
 // castShadows is what asks for any of this. With it off the light reaches
 // everything, which is how the engine behaved before shadows existed.
 TEST_F(PhShadowRender, CastShadowsOffLeavesTheFloorLit) {

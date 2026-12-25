@@ -1,6 +1,7 @@
 #include <codec/3d/Ph3dCodec.hpp>
 #include <core/PhMesh3d.hpp>
 #include <core/PhString.hpp>
+#include <core/PhUvPlacement.hpp>
 #include <resource/3d/PhCollisionShapeResource.hpp>
 #include <resource/3d/PhCopyPlaces3dResource.hpp>
 #include <resource/3d/PhMesh3dResource.hpp>
@@ -27,7 +28,9 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <fstream>
 #include <functional>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <set>
@@ -254,6 +257,46 @@ TEST_F(PhUsdExport, PicturesGoWithIt) {
   }
   EXPECT_TRUE(std::filesystem::exists(_files.root() / "a_textures/Paint.png"));
   EXPECT_FALSE(std::filesystem::exists(_files.root() / "b_textures"));
+}
+
+// Read back, the coordinates of the corners are where the picture lay.
+TEST_F(PhUsdExport, PicturesLieAsTheyDid) {
+  const auto texture = std::make_shared<PhImageTextureResource>();
+  texture->setName("Paint");
+  const uint8_t pixel[] = {200, 100, 50, 255};
+  texture->setImage(std::make_shared<PhImage>(PhByteArray(pixel, sizeof(pixel)),
+                                              1, 1, PhPixelFormat::RGBA8));
+  const auto material = std::make_shared<PhPbrMaterial3dResource>();
+  material->setBaseColorMap(PhRef<PhTextureResource>(texture));
+  material->setUvScale({2.0f, 3.0f});
+  material->setUvOffset({0.3f, 0.6f});
+  material->setUvRotation(30.0f);
+  draws(_root, "Wedge", mesh(), {material});
+  const PhUvPlacement lies = material->placementOf(PhPbrMap::BaseColor);
+  const auto check = [&](const std::string &path) {
+    const Ph3dDecodeResult result = read(path);
+    ASSERT_EQ(result.primitives.size(), 1u);
+    for (const Ph3dDecodeVertex &corner : result.primitives[0].mesh.vertices) {
+      const PhVector2f at = lies.at({corner.position.x(), 0.25f});
+      EXPECT_NEAR(corner.texCoord.x(), at.x(), 1e-5f);
+      EXPECT_NEAR(corner.texCoord.y(), at.y(), 1e-5f);
+    }
+  };
+  check(write("a.usda"));
+
+  // One that lies another way has a step of its own.
+  material->setNormalMap(PhRef<PhTextureResource>(texture));
+  material->setGeometryOcclusionMap(PhRef<PhTextureResource>(texture));
+  material->setMapPlacements({{PhPbrMap::Normal, {{5.0f, 5.0f}}}});
+  const std::string path = write("b.usda");
+  check(path);
+  std::ifstream file(path);
+  const std::string text((std::istreambuf_iterator<char>(file)), {});
+  size_t steps = 0;
+  for (size_t at = text.find("UsdTransform2d"); at != std::string::npos;
+       at = text.find("UsdTransform2d", at + 1))
+    ++steps;
+  EXPECT_EQ(steps, 2u);
 }
 
 TEST_F(PhUsdExport, PicturesOfOneNameAreFilesOfTheirOwn) {

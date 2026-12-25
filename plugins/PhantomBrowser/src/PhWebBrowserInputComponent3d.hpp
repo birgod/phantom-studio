@@ -1,6 +1,7 @@
 #pragma once
 
 #include <core/PhRef.hpp>
+#include <core/PhUvPlacement.hpp>
 #include <scene/3d/PhComponent3d.hpp>
 #include "PhBrowserHand.hpp"
 
@@ -41,7 +42,7 @@ private:
   // The page, and how its picture lies on the surface.
   struct Shown {
     std::shared_ptr<PhWebBrowserResource> page;
-    PhVector2f scale{1.0f, 1.0f};
+    PhUvPlacement placement;
   };
   Shown shown() const;
   // Where on the picture, 0..1 from its top left, the pointer's line meets it.

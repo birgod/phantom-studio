@@ -217,14 +217,11 @@ void drawMeshDepth(
     }
     if (cut) {
       commands.bindFragmentSampler(0, *texture, *sampler);
-      const float block[8] = {cutout->scale.x(),
-                              cutout->scale.y(),
-                              cutout->offset.x(),
-                              cutout->offset.y(),
-                              cutout->cutoff,
-                              cutout->alpha,
-                              0.0f,
-                              0.0f};
+      const auto axes = cutout->placement.axes();
+      const PhVector2f &offset = cutout->placement.offset;
+      const float block[8] = {axes[0],        axes[1],      axes[2],
+                              axes[3],        offset.x(),   offset.y(),
+                              cutout->cutoff, cutout->alpha};
       commands.pushFragmentUniformData(
           0,
           PhByteArray(reinterpret_cast<const uint8_t *>(block), sizeof(block)));
@@ -275,8 +272,9 @@ void phCombineMeshDepth(uint64_t &signature,
   PhHash::combine(signature,
                   reinterpret_cast<uintptr_t>(cutout->texture.get()));
   PhHash::combine(signature, cutout->texture && cutout->texture->isGpuReady());
-  const float values[6] = {cutout->cutoff,     cutout->alpha,
-                           cutout->scale.x(),  cutout->scale.y(),
-                           cutout->offset.x(), cutout->offset.y()};
-  PhHash::combineFloats(signature, values, 6);
+  const PhUvPlacement &lies = cutout->placement;
+  const float values[7] = {cutout->cutoff, cutout->alpha,   lies.scale.x(),
+                           lies.scale.y(), lies.offset.x(), lies.offset.y(),
+                           lies.rotation};
+  PhHash::combineFloats(signature, values, 7);
 }

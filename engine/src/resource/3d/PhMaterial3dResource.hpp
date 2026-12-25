@@ -2,6 +2,7 @@
 
 #include "core/PhColor.hpp"
 #include "core/PhMesh3d.hpp"
+#include "core/PhUvPlacement.hpp"
 #include "gpu/PhGpuTexture.hpp"
 #include "math/PhMatrix.hpp"
 #include "math/PhVector.hpp"
@@ -94,15 +95,14 @@ public:
   // Likewise PhMaterialRenderContext::sceneColor.
   virtual bool readsSceneColor() const { return false; }
 
-  // Where its shadow has holes: where `texture`'s alpha (read at
-  // uv * scale + offset) times `alpha` falls below `cutoff` -- hair cards,
+  // Where its shadow has holes: where `texture`'s alpha (read
+  // where `placement` has it) times `alpha` falls below `cutoff` -- hair cards,
   // leaves. None casts a solid shadow.
   struct ShadowCutout {
     std::shared_ptr<PhTextureResource> texture;
     float cutoff = 0.0f;
     float alpha = 1.0f;
-    PhVector2f scale = PhVector2f(1.0f, 1.0f);
-    PhVector2f offset = PhVector2f::Zero();
+    PhUvPlacement placement;
   };
   virtual std::optional<ShadowCutout> shadowCutout() const {
     return std::nullopt;

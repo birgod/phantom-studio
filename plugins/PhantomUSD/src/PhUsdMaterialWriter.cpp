@@ -4,6 +4,7 @@
 #include "core/PhImage.hpp"
 #include "core/PhImageOps.hpp"
 #include "core/PhString.hpp"
+#include "core/PhUvPlacement.hpp"
 #include "os/PhFilePath.hpp"
 #include "resource/3d/PhLitMaterial3dResource.hpp"
 #include "resource/3d/PhPbrMaterial3dResource.hpp"
@@ -12,7 +13,10 @@
 #include "PhUsdNames.hpp"
 
 #include <set>
+#include <string>
 #include <system_error>
+#include <utility>
+#include <vector>
 
 #include <pxr/usd/usdGeom/scope.h>
 #include <pxr/usd/usdShade/shader.h>
@@ -33,12 +37,16 @@ struct PhUsdMaterialWriter::Look {
   bool seeThrough = false;
   // Its light is added to what is behind, which no preview surface does.
   bool addsLight = false;
-  PhVector2f uvScale{1.0f, 1.0f};
   std::shared_ptr<PhTextureResource> colorMap;
   std::shared_ptr<PhTextureResource> surfaceMap; // G roughness, B metalness
   std::shared_ptr<PhTextureResource> normalMap;
   std::shared_ptr<PhTextureResource> occlusionMap;
   std::shared_ptr<PhTextureResource> emissionMap;
+  PhUvPlacement colorPlace;
+  PhUvPlacement surfacePlace;
+  PhUvPlacement normalPlace;
+  PhUvPlacement occlusionPlace;
+  PhUvPlacement emissionPlace;
   bool glowsOnly = false; // its colour is what it sends out
   bool isKnown = true;
 };
@@ -80,19 +88,23 @@ PhUsdMaterialWriter::lookOf(const PhMaterial3dResource &material) {
     look.coatRoughness = pbr->coatRoughness();
     look.emission = times(pbr->emissionColor(), pbr->emissionLuminance());
     look.occlusion = pbr->geometryOcclusion();
-    look.uvScale = pbr->uvScale();
     look.colorMap = pbr->baseColorMap().shared();
     look.surfaceMap = pbr->metalnessRoughnessMap().shared();
     look.normalMap = pbr->normalMap().shared();
     look.occlusionMap = pbr->geometryOcclusionMap().shared();
     look.emissionMap = pbr->emissionColorMap().shared();
+    look.colorPlace = pbr->placementOf(PhPbrMap::BaseColor);
+    look.surfacePlace = pbr->placementOf(PhPbrMap::MetalnessRoughness);
+    look.normalPlace = pbr->placementOf(PhPbrMap::Normal);
+    look.occlusionPlace = pbr->placementOf(PhPbrMap::GeometryOcclusion);
+    look.emissionPlace = pbr->placementOf(PhPbrMap::EmissionColor);
   } else if (const auto *lit =
                  dynamic_cast<const PhLitMaterial3dResource *>(&material)) {
     look.color = lit->baseColor();
     // What a highlight this tight is as a roughness.
     look.roughness = std::pow(2.0f / (lit->shininess() + 2.0f), 0.25f);
     look.emission = times(lit->emissionColor(), lit->emissionLuminance());
-    look.uvScale = lit->uvScale();
+    look.colorPlace = look.normalPlace = look.emissionPlace = {lit->uvScale()};
     look.colorMap = lit->baseColorMap().shared();
     look.normalMap = lit->normalMap().shared();
     look.emissionMap = lit->emissionColorMap().shared();
@@ -210,29 +222,42 @@ PhUsdMaterialWriter::write(const std::shared_ptr<PhMaterial3dResource> &from,
   material.CreateSurfaceOutput().ConnectToSource(
       surface.CreateOutput(TfToken("surface"), kToken));
 
-  // Where every picture is taken from the mesh.
-  UsdShadeShader place;
+  // Where the pictures are taken from the mesh: its coordinates, and a step
+  // for each way they lie on it.
+  UsdShadeShader coordinates;
+  std::vector<std::pair<PhUvPlacement, UsdShadeShader>> places;
+  const auto placeAt = [&](const PhUvPlacement &lies) {
+    if (!coordinates) {
+      coordinates = shaderAt("Coordinates", "UsdPrimvarReader_float2");
+      set(coordinates, "varname", SdfValueTypeNames->String, std::string("st"));
+    }
+    if (lies == PhUvPlacement())
+      return coordinates;
+    for (const auto &[made, shader] : places)
+      if (made == lies)
+        return shader;
+    UsdShadeShader step = shaderAt(
+        places.empty() ? "Tiling"
+                       : ("Tiling_" + std::to_string(places.size())).c_str(),
+        "UsdTransform2d");
+    feed(step, "in", kFloat2, coordinates, "result");
+    set(step, "scale", kFloat2, GfVec2f(lies.scale.x(), lies.scale.y()));
+    if (lies.rotation != 0.0f)
+      set(step, "rotation", kFloat, lies.rotation);
+    // The engine counts from the top, a stage from the bottom.
+    const PhVector2f bottom = lies.at(PhVector2f(0.0f, 1.0f));
+    set(step, "translation", kFloat2, GfVec2f(bottom.x(), 1.0f - bottom.y()));
+    places.emplace_back(lies, step);
+    return step;
+  };
   const auto textureAt = [&](const char *name,
                              const std::shared_ptr<PhTextureResource> &texture,
-                             bool data) {
+                             const PhUvPlacement &lies, bool data) {
     UsdShadeShader shader;
     const std::string file = fileOf(texture);
     if (file.empty())
       return shader;
-    if (!place) {
-      place = shaderAt("Coordinates", "UsdPrimvarReader_float2");
-      set(place, "varname", SdfValueTypeNames->String, std::string("st"));
-      if (look.uvScale.x() != 1.0f || look.uvScale.y() != 1.0f) {
-        UsdShadeShader scaled = shaderAt("Tiling", "UsdTransform2d");
-        feed(scaled, "in", kFloat2, place, "result");
-        set(scaled, "scale", kFloat2,
-            GfVec2f(look.uvScale.x(), look.uvScale.y()));
-        // The engine counts from the top, a stage from the bottom.
-        set(scaled, "translation", kFloat2,
-            GfVec2f(0.0f, 1.0f - look.uvScale.y()));
-        place = scaled;
-      }
-    }
+    UsdShadeShader place = placeAt(lies);
     shader = shaderAt(name, "UsdUVTexture");
     set(shader, "file", SdfValueTypeNames->Asset, SdfAssetPath(file));
     set(shader, "sourceColorSpace", kToken, TfToken(data ? "raw" : "sRGB"));
@@ -249,7 +274,7 @@ PhUsdMaterialWriter::write(const std::shared_ptr<PhMaterial3dResource> &from,
 
   const bool blends = look.seeThrough || look.cutoff > 0.0f;
   if (UsdShadeShader picture =
-          textureAt("ColorTexture", look.colorMap, false)) {
+          textureAt("ColorTexture", look.colorMap, look.colorPlace, false)) {
     set(picture, "scale", kFloat4,
         GfVec4f(look.color.r, look.color.g, look.color.b, look.color.a));
     feed(surface, "diffuseColor", kColor, picture, "rgb");
@@ -274,8 +299,8 @@ PhUsdMaterialWriter::write(const std::shared_ptr<PhMaterial3dResource> &from,
   if (look.cutoff > 0.0f)
     set(surface, "opacityThreshold", kFloat, look.cutoff);
 
-  if (UsdShadeShader picture =
-          textureAt("SurfaceTexture", look.surfaceMap, true)) {
+  if (UsdShadeShader picture = textureAt("SurfaceTexture", look.surfaceMap,
+                                         look.surfacePlace, true)) {
     set(picture, "scale", kFloat4,
         GfVec4f(1.0f, look.roughness, look.metalness, 1.0f));
     feed(surface, "roughness", kFloat, picture, "g");
@@ -285,18 +310,18 @@ PhUsdMaterialWriter::write(const std::shared_ptr<PhMaterial3dResource> &from,
     set(surface, "metallic", kFloat, look.metalness);
   }
   if (UsdShadeShader picture =
-          textureAt("NormalTexture", look.normalMap, true)) {
+          textureAt("NormalTexture", look.normalMap, look.normalPlace, true)) {
     set(picture, "scale", kFloat4, GfVec4f(2.0f, 2.0f, 2.0f, 1.0f));
     set(picture, "bias", kFloat4, GfVec4f(-1.0f, -1.0f, -1.0f, 0.0f));
     feed(surface, "normal", SdfValueTypeNames->Normal3f, picture, "rgb");
   }
-  if (UsdShadeShader picture =
-          textureAt("OcclusionTexture", look.occlusionMap, true))
+  if (UsdShadeShader picture = textureAt("OcclusionTexture", look.occlusionMap,
+                                         look.occlusionPlace, true))
     feed(surface, "occlusion", kFloat, picture, "r");
   else if (look.occlusion != 1.0f)
     set(surface, "occlusion", kFloat, look.occlusion);
-  if (UsdShadeShader picture =
-          textureAt("EmissionTexture", look.emissionMap, false)) {
+  if (UsdShadeShader picture = textureAt("EmissionTexture", look.emissionMap,
+                                         look.emissionPlace, false)) {
     set(picture, "scale", kFloat4,
         GfVec4f(look.emission.r, look.emission.g, look.emission.b, 1.0f));
     feed(surface, "emissiveColor", kColor, picture, "rgb");

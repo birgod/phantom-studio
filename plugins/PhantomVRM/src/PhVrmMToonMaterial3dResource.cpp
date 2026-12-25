@@ -150,8 +150,7 @@ PhVrmMToonMaterial3dResource::alphaSource() const {
   ShadowCutout out;
   out.texture = p->baseColorMap.shared();
   out.alpha = p->baseColor.a;
-  out.scale = p->uvScale;
-  out.offset = p->uvOffset;
+  out.placement = {p->uvScale, p->uvOffset};
   return out;
 }
 

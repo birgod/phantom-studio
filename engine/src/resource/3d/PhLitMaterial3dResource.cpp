@@ -12,7 +12,7 @@
 #include <cstring>
 
 // Fragment uniform block — must match surface.frag.hlsl MaterialBlock under
-// PH_SURFACE_LIT (std140, 96 bytes).
+// PH_SURFACE_LIT (std140, 160 bytes).
 struct LitMaterialBlock {
   float baseColor[4];     // rgb=colour, a=opacity
   float litParams[4];     // specular, shininess, emissionLuminance
@@ -20,10 +20,11 @@ struct LitMaterialBlock {
   float emissionColor[4]; // rgb=emissive
   int32_t flags[4];       // useBaseColor, useNormal, useEmissive,
                           // base colour map holds linear light
-  float uvScaleOffset[4]; // xy=scale, zw=offset
+  float uvAxes[3][4];     // PhUvPlacement::axes of each map
+  float uvOffsets[2][4];  // two to a vector
 };
-static_assert(sizeof(LitMaterialBlock) == 96,
-              "LitMaterialBlock must be 96 bytes");
+static_assert(sizeof(LitMaterialBlock) == 160,
+              "LitMaterialBlock must be 160 bytes");
 
 // What a draw reads, written by the setters on the engine's thread. ⚠️ A
 // setter that writes here calls publish(), or the change is never drawn.
@@ -183,8 +184,9 @@ void PhLitMaterial3dResource::bindParameters(
   mb.flags[2] = p->emissionColorMap ? 1 : 0;
   mb.flags[3] = bindsLinearLight(p->baseColorMap.shared()) ? 1 : 0;
 
-  mb.uvScaleOffset[0] = p->uvScale.x();
-  mb.uvScaleOffset[1] = p->uvScale.y();
+  const PhUvPlacement lies{p->uvScale};
+  for (auto &axes : mb.uvAxes)
+    std::ranges::copy(lies.axes(), axes);
 
   PhByteArray mbData(reinterpret_cast<const uint8_t *>(&mb), sizeof(mb));
   cb.pushFragmentUniformData(0, mbData);
@@ -216,6 +218,7 @@ PhLitMaterial3dResource::alphaSource() const {
   ShadowCutout out;
   out.texture = baseColorMap().shared();
   out.alpha = baseColor().a;
+  out.placement.scale = uvScale();
   return out;
 }
 

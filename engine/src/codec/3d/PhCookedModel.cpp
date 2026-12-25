@@ -15,7 +15,7 @@
 
 namespace {
 
-constexpr std::string_view kMagic = "PHCMDL03";
+constexpr std::string_view kMagic = "PHCMDL04";
 
 // What is written and read as it is in memory: numbers side by side.
 template <typename T> struct IsPlain : std::false_type {};
@@ -29,11 +29,14 @@ template <> struct IsPlain<PhQuaternionf> : std::true_type {};
 template <> struct IsPlain<PhMatrix4f> : std::true_type {};
 template <> struct IsPlain<PhColor> : std::true_type {};
 template <> struct IsPlain<Ph3dDecodeVertex> : std::true_type {};
+template <> struct IsPlain<PhUvPlacement> : std::true_type {};
+template <> struct IsPlain<PhMapPlacement> : std::true_type {};
 template <> struct IsPlain<std::array<uint16_t, 4>> : std::true_type {};
 static_assert(sizeof(PhVector2f) == 8 && sizeof(PhVector3f) == 12 &&
               sizeof(PhVector4f) == 16 && sizeof(PhQuaternionf) == 16 &&
               sizeof(PhMatrix4f) == 64 && sizeof(PhColor) == 16 &&
-              sizeof(Ph3dDecodeVertex) == 48);
+              sizeof(Ph3dDecodeVertex) == 48 && sizeof(PhUvPlacement) == 20 &&
+              sizeof(PhMapPlacement) == 24);
 
 class Writer {
 public:
@@ -134,7 +137,7 @@ void parts(Archive &archive, Ph3dDecodeMaterial &it) {
       it.baseColorMap, it.metalnessRoughnessMap, it.normalMap,
       it.geometryOcclusionMap, it.emissionColorMap,
       it.specularRoughnessAnisotropyMap, it.fuzzColorMap, it.fuzzRoughnessMap,
-      it.key);
+      it.placement, it.mapPlacements, it.key);
 }
 template <typename Archive>
 void parts(Archive &archive, Ph3dDecodePrimitive &it) {

@@ -104,6 +104,10 @@ toMaterial(const Ph3dDecodeMaterial &src,
   material->setNormalMap(mapAt(src.normalMap));
   material->setGeometryOcclusionMap(mapAt(src.geometryOcclusionMap));
   material->setEmissionColorMap(mapAt(src.emissionColorMap));
+  material->setUvScale(src.placement.scale);
+  material->setUvOffset(src.placement.offset);
+  material->setUvRotation(src.placement.rotation);
+  material->setMapPlacements(src.mapPlacements);
   return material;
 }
 

@@ -15,9 +15,11 @@
 #include <cstdint>
 #include <cstring>
 #include <numbers>
+#include <span>
+#include <utility>
 
 // Fragment uniform block — must match surface.frag.hlsl MaterialBlock under
-// PH_SURFACE_PBR (std140, 208 bytes). Scene lighting is a separate per-frame
+// PH_SURFACE_PBR (std140, 384 bytes). Scene lighting is a separate per-frame
 // block at slot 1; this one is per-draw.
 struct PbrMaterialBlock {
   float baseColor[4];      // rgb=colour, a=opacity
@@ -29,7 +31,6 @@ struct PbrMaterialBlock {
   float emissionColor[4];  // rgb=emission
   int32_t flags2[4];       // x=useEmissionColor, y=base colour map holds
                            // linear light
-  float uvScaleOffset[4];  // xy=scale, zw=offset
   float specularParams[4]; // specularWeight, specularIor, baseDiffuseRoughness
   float specularColor[4];  // rgb=specular tint
   float coatParams[4];     // coatWeight, coatRoughness, coatIor
@@ -39,9 +40,11 @@ struct PbrMaterialBlock {
   int32_t flags3[4];       // useSpecularRoughnessAnisotropy, useFuzzColor,
                            // fuzz colour map holds linear light,
                            // useFuzzRoughness
+  float uvAxes[kPhPbrMaps][4];        // PhUvPlacement::axes of each map
+  float uvOffsets[kPhPbrMaps / 2][4]; // two to a vector
 };
-static_assert(sizeof(PbrMaterialBlock) == 208,
-              "PbrMaterialBlock must be 208 bytes");
+static_assert(sizeof(PbrMaterialBlock) == 384,
+              "PbrMaterialBlock must be 384 bytes");
 
 // What a draw reads, written by the setters on the engine's thread. ⚠️ A
 // setter that writes here calls publish(), or the change is never drawn.
@@ -71,7 +74,8 @@ struct PbrMaterialParams {
   float emissionLuminance = 0.0f;
 
   float geometryOcclusion = 1.0f;
-  PhVector2f uvScale = PhVector2f::Ones();
+  PhUvPlacement placement;
+  std::vector<PhMapPlacement> mapPlacements;
 
   PhRef<PhTextureResource> baseColorMap;
   PhRef<PhTextureResource> normalMap;
@@ -82,11 +86,27 @@ struct PbrMaterialParams {
   PhRef<PhTextureResource> fuzzColorMap;
   PhRef<PhTextureResource> fuzzRoughnessMap;
 
-  std::array<const PhRef<PhTextureResource> *, 8> maps() const {
-    return {&baseColorMap,          &normalMap,
-            &metalnessRoughnessMap, &geometryOcclusionMap,
-            &emissionColorMap,      &specularRoughnessAnisotropyMap,
-            &fuzzColorMap,          &fuzzRoughnessMap};
+  // In PhPbrMap's order.
+  std::array<const PhRef<PhTextureResource> *, kPhPbrMaps> maps() const {
+    return {&baseColorMap,         &normalMap,
+            &emissionColorMap,     &metalnessRoughnessMap,
+            &geometryOcclusionMap, &specularRoughnessAnisotropyMap,
+            &fuzzColorMap,         &fuzzRoughnessMap};
+  }
+  const PhUvPlacement &placementOf(PhPbrMap map) const {
+    const auto own =
+        std::ranges::find(mapPlacements, map, &PhMapPlacement::map);
+    return own != mapPlacements.end() ? own->placement : placement;
+  }
+  // As a uniform block has them, as many maps as it holds.
+  void writePlacements(std::span<float[4]> axes,
+                       std::span<float[4]> offsets) const {
+    for (size_t i = 0; i < axes.size(); ++i) {
+      const PhUvPlacement &lies = placementOf(static_cast<PhPbrMap>(i));
+      std::ranges::copy(lies.axes(), axes[i]);
+      offsets[i / 2][i % 2 * 2] = lies.offset.x();
+      offsets[i / 2][i % 2 * 2 + 1] = lies.offset.y();
+    }
   }
 };
 
@@ -300,13 +320,52 @@ void PhPbrMaterial3dResource::setFuzzRoughness(float v) {
   notifyPropertyChanged("fuzzRoughness");
 }
 
-PhVector2f PhPbrMaterial3dResource::uvScale() const { return _impl->uvScale; }
+PhVector2f PhPbrMaterial3dResource::uvScale() const {
+  return _impl->placement.scale;
+}
 void PhPbrMaterial3dResource::setUvScale(const PhVector2f &s) {
-  if (_impl->uvScale == s)
+  if (_impl->placement.scale == s)
     return;
-  _impl->uvScale = s;
+  _impl->placement.scale = s;
   _impl->publish();
   notifyPropertyChanged("uvScale");
+}
+
+PhVector2f PhPbrMaterial3dResource::uvOffset() const {
+  return _impl->placement.offset;
+}
+void PhPbrMaterial3dResource::setUvOffset(const PhVector2f &v) {
+  if (_impl->placement.offset == v)
+    return;
+  _impl->placement.offset = v;
+  _impl->publish();
+  notifyPropertyChanged("uvOffset");
+}
+
+float PhPbrMaterial3dResource::uvRotation() const {
+  return _impl->placement.rotation;
+}
+void PhPbrMaterial3dResource::setUvRotation(float v) {
+  if (_impl->placement.rotation == v)
+    return;
+  _impl->placement.rotation = v;
+  _impl->publish();
+  notifyPropertyChanged("uvRotation");
+}
+
+std::vector<PhMapPlacement> PhPbrMaterial3dResource::mapPlacements() const {
+  return _impl->mapPlacements;
+}
+void PhPbrMaterial3dResource::setMapPlacements(std::vector<PhMapPlacement> v) {
+  if (_impl->mapPlacements == v)
+    return;
+  _impl->mapPlacements = std::move(v);
+  _impl->publish();
+  notifyPropertyChanged("mapPlacements");
+}
+
+PhUvPlacement PhPbrMaterial3dResource::placementOf(PhPbrMap map) const {
+  return _impl->placementOf(map);
 }
 
 PhColor PhPbrMaterial3dResource::emissionColor() const {
@@ -425,14 +484,9 @@ PhRef<PhTextureResource> PhPbrMaterial3dResource::fuzzRoughnessMap() const {
 void PhPbrMaterial3dResource::bindParameters(
     PhGpuCommandBuffer &cb, const PhMaterialRenderContext &ctx) {
   const auto p = _impl->drawn.get();
-  bindTexture(cb, 0, p->baseColorMap.shared());
-  bindTexture(cb, 1, p->normalMap.shared());
-  bindTexture(cb, 2, p->emissionColorMap.shared());
-  bindTexture(cb, 3, p->metalnessRoughnessMap.shared());
-  bindTexture(cb, 4, p->geometryOcclusionMap.shared());
-  bindTexture(cb, 5, p->specularRoughnessAnisotropyMap.shared());
-  bindTexture(cb, 6, p->fuzzColorMap.shared());
-  bindTexture(cb, 7, p->fuzzRoughnessMap.shared());
+  uint32_t slot = 0;
+  for (const auto *map : p->maps())
+    bindTexture(cb, slot++, map->shared());
 
   PbrMaterialBlock mb{};
   mb.baseColor[0] = p->baseColor.r;
@@ -465,9 +519,6 @@ void PhPbrMaterial3dResource::bindParameters(
   mb.flags2[0] = p->emissionColorMap ? 1 : 0;
   mb.flags2[1] = bindsLinearLight(p->baseColorMap.shared()) ? 1 : 0;
 
-  mb.uvScaleOffset[0] = p->uvScale.x();
-  mb.uvScaleOffset[1] = p->uvScale.y();
-
   mb.specularParams[0] = p->specularWeight;
   mb.specularParams[1] = p->specularIor;
   mb.specularParams[2] = p->baseDiffuseRoughness;
@@ -499,6 +550,8 @@ void PhPbrMaterial3dResource::bindParameters(
   mb.flags3[2] = bindsLinearLight(p->fuzzColorMap.shared()) ? 1 : 0;
   mb.flags3[3] = p->fuzzRoughnessMap ? 1 : 0;
 
+  p->writePlacements(mb.uvAxes, mb.uvOffsets);
+
   PhByteArray mbData(reinterpret_cast<const uint8_t *>(&mb), sizeof(mb));
   cb.pushFragmentUniformData(0, mbData);
 }
@@ -510,11 +563,12 @@ struct PbrAsLitBlock {
   float litParams[4]; // specular, shininess, emissionLuminance
   float cameraPos[4];
   float emissionColor[4];
-  int32_t flags[4];       // useBaseColor, useNormal, useEmission,
-                          // base colour map holds linear light
-  float uvScaleOffset[4]; // xy=scale, zw=offset
+  int32_t flags[4];      // useBaseColor, useNormal, useEmission,
+                         // base colour map holds linear light
+  float uvAxes[3][4];    // PhUvPlacement::axes of each map
+  float uvOffsets[2][4]; // two to a vector
 };
-static_assert(sizeof(PbrAsLitBlock) == 96, "PbrAsLitBlock must be 96 bytes");
+static_assert(sizeof(PbrAsLitBlock) == 160, "PbrAsLitBlock must be 160 bytes");
 
 void PhPbrMaterial3dResource::bindSimpleParameters(
     PhGpuCommandBuffer &cb, const PhMaterialRenderContext &ctx) {
@@ -555,8 +609,7 @@ void PhPbrMaterial3dResource::bindSimpleParameters(
   mb.flags[2] = p->emissionColorMap ? 1 : 0;
   mb.flags[3] = bindsLinearLight(p->baseColorMap.shared()) ? 1 : 0;
 
-  mb.uvScaleOffset[0] = p->uvScale.x();
-  mb.uvScaleOffset[1] = p->uvScale.y();
+  p->writePlacements(mb.uvAxes, mb.uvOffsets);
 
   PhByteArray data(reinterpret_cast<const uint8_t *>(&mb), sizeof(mb));
   cb.pushFragmentUniformData(0, data);
@@ -587,6 +640,7 @@ PhPbrMaterial3dResource::alphaSource() const {
   ShadowCutout out;
   out.texture = baseColorMap().shared();
   out.alpha = baseColor().a;
+  out.placement = placementOf(PhPbrMap::BaseColor);
   return out;
 }
 
@@ -629,8 +683,8 @@ PH_REGISTRATION {
                 &PhPbrMaterial3dResource::setGeometryTangentRotation)
       .meta(PhMeta::Unit, "deg")
       .meta(PhMeta::Description,
-            "Which way they are drawn out: at 0 the way the texture's picture "
-            "goes to the right, at 90 the way it goes up.")
+            "Which way they are drawn out: at 0 the way the mesh's texture "
+            "coordinates go to the right, at 90 the way they go up.")
       .property("coatWeight", &PhPbrMaterial3dResource::coatWeight,
                 &PhPbrMaterial3dResource::setCoatWeight)
       .property("coatRoughness", &PhPbrMaterial3dResource::coatRoughness,
@@ -657,6 +711,28 @@ PH_REGISTRATION {
             "rim of satin, high for felt.")
       .property("uvScale", &PhPbrMaterial3dResource::uvScale,
                 &PhPbrMaterial3dResource::setUvScale)
+      .meta(PhMeta::Description,
+            "How often the maps' pictures are there each way.")
+      .property("uvOffset", &PhPbrMaterial3dResource::uvOffset,
+                &PhPbrMaterial3dResource::setUvOffset)
+      .meta(PhMeta::Step, 0.01)
+      .meta(PhMeta::Description,
+            "Moves where on the pictures the surface begins, by parts of a "
+            "picture: they go to the left and up.")
+      .property("uvRotation", &PhPbrMaterial3dResource::uvRotation,
+                &PhPbrMaterial3dResource::setUvRotation)
+      .meta(PhMeta::Unit, "deg")
+      .meta(PhMeta::Description,
+            "Turns the pictures clockwise, about the corner the texture "
+            "coordinates begin at.")
+      .property("mapPlacements", &PhPbrMaterial3dResource::mapPlacements,
+                &PhPbrMaterial3dResource::setMapPlacements)
+      .meta(PhMeta::EditorVisible, false)
+      .meta(PhMeta::OmitWhen, "empty")
+      .meta(PhMeta::Description,
+            "The maps that lie another way than uvScale, uvOffset and "
+            "uvRotation say, each with its own of the three. A model's file "
+            "may have them.")
       .property("emissionColor", &PhPbrMaterial3dResource::emissionColor,
                 &PhPbrMaterial3dResource::setEmissionColor)
       .property("emissionLuminance",

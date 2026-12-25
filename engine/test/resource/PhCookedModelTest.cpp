@@ -138,6 +138,8 @@ TEST(PhCookedModel, ComesBackWhole) {
   was.materials[1].specularRoughnessAnisotropyMap = 2;
   was.materials[1].fuzzColorMap = 0;
   was.materials[1].fuzzRoughnessMap = 1;
+  was.materials[1].placement = {{2.0f, 3.0f}, {0.5f, 0.25f}, 90.0f};
+  was.materials[1].mapPlacements = {{PhPbrMap::FuzzColor, {{4.0f, 5.0f}}}};
   const auto bytes = phWriteCookedModel(was);
   ASSERT_TRUE(phIsCookedModel(bytes.data(), bytes.size()));
   Ph3dDecodeResult is;
@@ -162,6 +164,9 @@ TEST(PhCookedModel, ComesBackWhole) {
   EXPECT_EQ(is.materials[1].specularRoughnessAnisotropyMap, 2);
   EXPECT_EQ(is.materials[1].fuzzColorMap, 0);
   EXPECT_EQ(is.materials[1].fuzzRoughnessMap, 1);
+  EXPECT_EQ(is.materials[0].placement, PhUvPlacement());
+  EXPECT_EQ(is.materials[1].placement, was.materials[1].placement);
+  EXPECT_EQ(is.materials[1].mapPlacements, was.materials[1].mapPlacements);
   ASSERT_EQ(is.primitives.size(), 1u);
   const Ph3dDecodeMesh &mesh = is.primitives[0].mesh;
   EXPECT_EQ(mesh.indices, (std::vector<uint32_t>{0, 1, 2}));

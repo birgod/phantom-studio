@@ -3,6 +3,7 @@
 #include <core/PhByteArray.hpp>
 #include <core/PhColor.hpp>
 #include <core/PhTextureSampling.hpp>
+#include <core/PhUvPlacement.hpp>
 #include <math/PhMatrix.hpp>
 #include <math/PhQuaternion.hpp>
 #include <math/PhVector.hpp>
@@ -145,6 +146,10 @@ struct Ph3dDecodeMaterial {
   int specularRoughnessAnisotropyMap = -1;
   int fuzzColorMap = -1;
   int fuzzRoughnessMap = -1;
+
+  // How the maps lie on the surface, and those that lie another way.
+  PhUvPlacement placement;
+  std::vector<PhMapPlacement> mapPlacements;
 
   // What the file knows it by, see Ph3dDecodeResult.
   std::string key;
