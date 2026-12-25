@@ -107,12 +107,9 @@ std::string digestOf(const PhArchive &model) {
 }
 
 constexpr std::pair<Shading, const char *> kShadings[] = {
-    {Shading::Unlit, "unlit"},
-    {Shading::Pbr, "pbr"},
-    {Shading::Custom, "custom"},
-    {Shading::Layer, "layer"},
-    {Shading::Particles, "particles"},
-    {Shading::Solid, "solid"}};
+    {Shading::Unlit, "unlit"},         {Shading::Pbr, "pbr"},
+    {Shading::Custom, "custom"},       {Shading::Layer, "layer"},
+    {Shading::Particles, "particles"}, {Shading::Solid, "solid"}};
 
 std::string nameOf(Shading shading) {
   for (const auto &[each, name] : kShadings)
