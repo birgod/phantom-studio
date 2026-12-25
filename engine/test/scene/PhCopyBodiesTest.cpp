@@ -302,6 +302,35 @@ TEST(PhCopyBodies, TheAnswerMovesTheCopiesAndNotTheNode) {
   EXPECT_TRUE(stage.told().bodies.empty());
 }
 
+TEST(PhCopyBodies, ThoseThatFillAMeshFallApart) {
+  Stage stage;
+  // Not under the node: it is theirs, and not what they fill.
+  PhNode3d *block = stage.scene->createNode("Block");
+  auto mesh = std::make_shared<PhMeshComponent3d>();
+  mesh->setMesh(PhRef<PhMesh3dResource>(std::make_shared<PhMesh3dResource>(
+      PhPrimitiveMesh3d::makeBoxGeometry(2.0f, 4.0f, 1.0f))));
+  block->addComponent(mesh);
+  block->transform().setPosition({10.0f, 0.0f, 0.0f});
+  stage.copies->setSource(PhRef<PhNode3d>(block));
+  stage.copies->change(&S::layout, PhMeshCopyLayout::Volume, "layout");
+  stage.copies->change(&S::spacing, PhVector3f(1.0f, 2.0f, 1.0f), "spacing");
+  stage.addRigid(Motion::Dynamic);
+  stage.scene->start();
+  auto told = stage.step();
+  for (int i = 0; i < 400 && told.bodies.empty(); ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    told = stage.step();
+  }
+  ASSERT_EQ(told.bodies.size(), 4u);
+  for (int i = 0; i < 4; ++i)
+    expectNear(told.bodies[i].worldTransform.position(),
+               {9.5f + float(i % 2), float(i / 2) * 2.0f - 1.0f, 0.0f});
+  stage.answer(told, {0.0f, -1.0f, 0.0f});
+  ASSERT_TRUE(stage.bodies->drawn());
+  expectNear(placeOf((*stage.bodies->drawn())[3]), {10.5f, 0.0f, 0.0f});
+  stage.scene->stop();
+}
+
 TEST(PhCopyBodies, AMirroredOrSkewedCopyIsDrawnAsItWas) {
   Stage stage;
   stage.node->transform().setScale({-1.0f, 2.0f, 1.0f});

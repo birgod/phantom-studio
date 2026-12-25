@@ -1,5 +1,6 @@
 #pragma once
 
+#include "math/PhAABB.hpp"
 #include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
 
@@ -29,6 +30,16 @@ struct PH_API PhDistanceField {
   // Half of a box round the mesh and round its own (0, 0, 0).
   PhVector3f reach() const;
 
+  // The places of a grid that are inside, `apart` along each axis: along x
+  // first, then z, then y. It lies so that boxes as large as that fill
+  // `about`, where that is a whole number of them. Were there more than
+  // `most`, they are further apart, every way alike.
+  struct Inside {
+    std::vector<PhVector3f> places;
+    float wider = 1.0f; // how much further apart they are
+  };
+  Inside fill(const PhVector3f &apart, const PhAABB &about, size_t most) const;
+
   // Null for a mesh without a surface, and once `stop` is set. `hull`: of the
   // smallest convex shape round it, near enough.
   static std::shared_ptr<const PhDistanceField>
@@ -50,6 +61,8 @@ public:
   // is always this mesh's.
   std::shared_ptr<const PhDistanceField>
   of(const std::shared_ptr<const PhMesh3d> &mesh, bool hull = false);
+  // Whether it is at one: ask again for it.
+  bool isBusy() const { return _next.valid(); }
 
 private:
   struct Asked {

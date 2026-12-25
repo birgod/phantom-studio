@@ -178,6 +178,27 @@ TEST(PhMeshCopySettings, AlongASplineTheyAreEvenlyApartAndGoRound) {
     EXPECT_FALSE(isShown(copy));
 }
 
+TEST(PhMeshCopySettings, InAVolumeThereIsOneAtEachPlace) {
+  PhMeshCopySettings s;
+  s.layout = Layout::Volume;
+  const std::vector<PhVector3f> inside = {{1, 2, 3}, {4, 5, 6}};
+  PhMatrix4f stand = PhMatrix4f::Identity();
+  stand(0, 0) = 2.0f;
+  PhMeshCopyData data;
+  data.positions = {{1, 0, 0}};
+  EXPECT_EQ(s.copies(inside.size(), data.count()), 2u);
+  // One more than there are places is not shown.
+  const Copies copies = s.place(3, data, nullptr, stand, &inside);
+  ASSERT_EQ(copies.size(), 3u);
+  EXPECT_TRUE(near(placeOf(copies[0]), {3, 2, 3}));
+  EXPECT_TRUE(near(placeOf(copies[1]), {6, 5, 6}));
+  EXPECT_TRUE(near(axisOf(copies[1], 0), {2, 0, 0}));
+  EXPECT_FALSE(isShown(copies[2]));
+  EXPECT_FALSE(isShown(s.place(1, data)[0]));
+  s.maxCopies = 1;
+  EXPECT_EQ(s.copies(inside.size(), 0), 1u);
+}
+
 TEST(PhMeshCopySettings, EachDrawsItsOwnSizeAndTurnFromTheSeed) {
   PhMeshCopySettings s;
   s.gridCount = PhVector3i(20, 1, 20);
@@ -319,7 +340,8 @@ TEST(PhMeshCopySettings, ThereAreNeverMoreThanThereIsRoomFor) {
 TEST(PhMeshCopiesComponent, EveryLayoutIsSaved) {
   for (const Layout layout :
        {Layout::Grid, Layout::Circle, Layout::Line, Layout::Surface,
-        Layout::Points, Layout::Given, Layout::Spline, Layout::Particles}) {
+        Layout::Points, Layout::Given, Layout::Spline, Layout::Particles,
+        Layout::Volume}) {
     PhMeshCopiesComponent3d saved, loaded;
     saved.change(&PhMeshCopySettings::layout, layout, "layout");
     // One that is not the one there is.

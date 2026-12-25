@@ -22,6 +22,7 @@ enum class PhMeshCopyLayout {
   Given,     // all at the node: only what the data says moves them
   Spline,    // along one another node has (PhSplineComponent3d)
   Particles, // one on each particle another node sends out
+  Volume,    // in a grid that fills a mesh another node shows
 };
 
 // Which of several meshes each copy is, while no data says.
@@ -68,7 +69,7 @@ struct PH_API PhMeshCopySettings {
   float radius = 3.0f;
   float arc = 360.0f; // degrees
   PhVector3f lineEnd{10.0f, 0.0f, 0.0f};
-  int maxCopies = 10000; // Points, Particles
+  int maxCopies = 10000; // Points, Particles, Volume
   // How far they have gone along the spline, as from each to the next: 1 has
   // each where the one after it was. One that goes over the end comes in again
   // at the beginning.
@@ -98,7 +99,7 @@ struct PH_API PhMeshCopySettings {
     return layout == PhMeshCopyLayout::Surface || isOnEach();
   }
   // How many there are, with `points` in the cloud, or room for so many
-  // particles, and `given` in the data.
+  // particles, or so many places inside, and `given` in the data.
   uint32_t copies(size_t points, size_t given) const;
   // Every how manyth point of a cloud has one, so that they are within
   // maxCopies and spread over all of it.
@@ -110,9 +111,11 @@ struct PH_API PhMeshCopySettings {
 
   // The first `count` of them: in the node's space, or on a source each in
   // its own place there. On a spline in the space `path` is in, each turned
-  // and sized by `stand` where it is; without one there are none.
+  // and sized by `stand` where it is; without one there are none. In a volume
+  // the same, one at each of the places `inside`.
   std::vector<PhMeshCopy>
   place(uint32_t count, const PhMeshCopyData &data,
         const PhSplinePath3d *path = nullptr,
-        const PhMatrix4f &stand = PhMatrix4f::Identity()) const;
+        const PhMatrix4f &stand = PhMatrix4f::Identity(),
+        const std::vector<PhVector3f> *inside = nullptr) const;
 };

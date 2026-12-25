@@ -27,12 +27,14 @@
 #include <scene/3d/components/PhSplineComponent3d.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <limits>
 #include <memory>
 #include <numbers>
 #include <string>
+#include <thread>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -173,6 +175,15 @@ struct Stage {
   std::vector<PhMeshCopy> placed(double time = 0.0) {
     scene.advanceContent(time);
     return copies->readCopies();
+  }
+  // Again until what they fill is worked out.
+  std::vector<PhMeshCopy> filled(size_t count) {
+    auto copies = placed();
+    for (int i = 0; i < 400 && copies.size() != count; ++i) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+      copies = placed();
+    }
+    return copies;
   }
   // One that works everywhere, all of it at once.
   std::shared_ptr<PhCopyEffectorComponent3d>
@@ -907,6 +918,114 @@ TEST_F(PhMeshCopiesRender, WithoutParticlesThereAreNone) {
       PhRef<PhNode3d>(stage.show(box(1, 1, 1), pbr({1.0f, 1.0f, 1.0f, 1.0f}))));
   stage.scene.advanceContent(0.0);
   EXPECT_EQ(stage.copies->status().severity, PhSeverity::Warning);
+}
+
+TEST_F(PhMeshCopiesRender, FillingABoxTheyAreAGrid) {
+  // Mirrored too: neither is to be turned inside out.
+  for (const float mirror : {1.0f, -1.0f}) {
+    Stage grid, filling;
+    const auto brick = box(0.4f, 0.3f, 0.6f);
+    const auto red = pbr({0.9f, 0.3f, 0.2f, 1.0f});
+    auto *block = filling.add("Block");
+    auto shape = std::make_shared<PhMeshComponent3d>();
+    shape->setMesh(PhRef<PhMesh3dResource>(box(1.5f, 1.0f, 2.0f)));
+    block->addComponent(shape);
+    for (auto *each : {grid.node, block}) {
+      each->transform().setPosition({0.2f, 1.0f, 0.3f});
+      each->transform().setRotation(
+          PhQuaternionf::fromEulerYXZ(PhVector3f(0.2f, 0.5f, 0.1f)));
+      each->transform().setScale({mirror, 1.0f, 1.0f});
+    }
+    grid.copy(brick, {red});
+    grid.set(&S::gridCount, PhVector3i(3, 2, 2));
+    grid.set(&S::spacing, PhVector3f(0.5f, 0.5f, 1.0f));
+    filling.copy(brick, {red});
+    filling.set(&S::layout, Layout::Volume);
+    filling.set(&S::spacing, PhVector3f(0.5f, 0.5f, 1.0f));
+    filling.copies->setSource(PhRef<PhNode3d>(block));
+    // Where the node itself is does not matter.
+    filling.node->transform().setPosition({30.0f, 0.0f, 0.0f});
+    EXPECT_TRUE(filling.placed().empty());
+    EXPECT_TRUE(filling.copies->hasLiveContent());
+    const auto copies = filling.filled(12);
+    EXPECT_FALSE(filling.copies->hasLiveContent());
+    const auto expected = grid.placed();
+    ASSERT_EQ(copies.size(), expected.size());
+    for (size_t i = 0; i < copies.size(); ++i)
+      for (int k = 0; k < 12; ++k)
+        ASSERT_NEAR(copies[i].rows[k], expected[i].rows[k], 1e-4f) << i;
+    expectSame(grid.render(), filling.render(), std::to_string(mirror));
+    const PhAABB a = grid.copies->worldBounds();
+    const PhAABB b = filling.copies->worldBounds();
+    EXPECT_LT((a.min - b.min).norm() + (a.max - b.max).norm(), 1e-3f);
+    // A click finds them, unlike those only the GPU knows.
+    const PhPictureRay3d ray{{0.2f, 1.25f, -5.0f}, {0.0f, 0.0f, 1.0f}};
+    EXPECT_GE(filling.copies->touch(ray).copy, 0);
+    EXPECT_EQ(filling.copies->touch(ray).copy, grid.copies->touch(ray).copy);
+  }
+}
+
+TEST_F(PhMeshCopiesRender, WhatTheyFillTakesThemAlong) {
+  Stage stage;
+  auto *block = stage.add("Block");
+  auto shape = std::make_shared<PhMeshComponent3d>();
+  shape->setMesh(PhRef<PhMesh3dResource>(box(1.0f, 1.0f, 1.0f)));
+  block->addComponent(shape);
+  stage.copy(box(0.1f, 0.1f, 0.1f), {});
+  stage.set(&S::layout, Layout::Volume);
+  stage.set(&S::spacing, PhVector3f(0.5f, 0.5f, 0.5f));
+  EXPECT_TRUE(stage.placed().empty());
+  EXPECT_EQ(stage.copies->status().severity, PhSeverity::Info);
+  stage.copies->setSource(PhRef<PhNode3d>(stage.add("Empty")));
+  EXPECT_TRUE(stage.placed().empty());
+  EXPECT_EQ(stage.copies->status().severity, PhSeverity::Warning);
+  stage.copies->setSource(PhRef<PhNode3d>(block));
+  ASSERT_EQ(stage.filled(8).size(), 8u);
+
+  // As far apart as before in one that is larger: there are more.
+  block->transform().setScale({2.0f, 1.0f, 1.0f});
+  auto copies = stage.placed();
+  ASSERT_EQ(copies.size(), 16u);
+  EXPECT_LT((placeOf(copies[0]) - PhVector3f(-0.75f, -0.25f, -0.25f)).norm(),
+            1e-4f);
+  EXPECT_LT((placeOf(copies[1]) - PhVector3f(-0.25f, -0.25f, -0.25f)).norm(),
+            1e-4f);
+  EXPECT_NEAR(axisOf(copies[0], 0).norm(), 1.0f, 1e-4f); // no larger
+
+  // Turned with it, or their places alone, by the node's own size.
+  block->transform().setPosition({3.0f, 0.0f, 0.0f});
+  block->transform().setRotation(PhQuaternionf::fromEulerYXZ(
+      PhVector3f(0.0f, std::numbers::pi_v<float> / 2.0f, 0.0f)));
+  stage.node->transform().setScale({1.0f, 1.0f, 2.0f});
+  copies = stage.placed();
+  ASSERT_EQ(copies.size(), 16u);
+  EXPECT_LT((placeOf(copies[0]) - PhVector3f(2.75f, -0.25f, 0.75f)).norm(),
+            1e-4f);
+  EXPECT_LT((axisOf(copies[0], 2) - PhVector3f(2.0f, 0.0f, 0.0f)).norm(),
+            1e-4f);
+  stage.set(&S::align, false);
+  copies = stage.placed();
+  EXPECT_LT((placeOf(copies[0]) - PhVector3f(2.75f, -0.25f, 0.75f)).norm(),
+            1e-4f);
+  EXPECT_LT((axisOf(copies[0], 2) - PhVector3f(0.0f, 0.0f, 2.0f)).norm(),
+            1e-4f);
+
+  // No more than there may be.
+  stage.set(&S::maxCopies, 5);
+  copies = stage.placed();
+  EXPECT_LE(copies.size(), 5u);
+  EXPECT_GE(copies.size(), 1u);
+  EXPECT_NE(stage.copies->status().message.find("as far apart"),
+            std::string::npos);
+
+  // Nothing for one of no size, and all of them again after it.
+  block->transform().setScale({0.0f, 1.0f, 1.0f});
+  EXPECT_TRUE(stage.placed().empty());
+  stage.set(&S::maxCopies, 100);
+  block->transform().setScale({1.0f, 1.0f, 1.0f});
+  EXPECT_EQ(stage.placed().size(), 8u);
+  stage.set(&S::layout, Layout::Grid);
+  EXPECT_EQ(stage.placed().size(), 25u);
 }
 
 TEST_F(PhMeshCopiesRender, HeldStillTheyAreNotWorkedOutAgain) {

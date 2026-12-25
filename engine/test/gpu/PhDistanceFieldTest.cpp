@@ -236,6 +236,74 @@ TEST(PhDistanceFieldTest, AHullFillsWhatIsHollow) {
   EXPECT_FALSE(sheet->isSolid);
 }
 
+TEST(PhDistanceFieldTest, AGridFillsWhatIsInside) {
+  const auto boxOf = [](float x, float y, float z) {
+    PhAABB box;
+    box.expand({-0.5f * x, -0.5f * y, -0.5f * z});
+    box.expand({0.5f * x, 0.5f * y, 0.5f * z});
+    return box;
+  };
+  // Boxes fill a box, row by row, floor by floor.
+  const auto block =
+      PhDistanceField::bake(*Primitive::makeBoxGeometry(3.0f, 2.0f, 4.0f));
+  ASSERT_TRUE(block);
+  auto inside = block->fill({1.0f, 1.0f, 2.0f}, boxOf(3.0f, 2.0f, 4.0f), 100);
+  EXPECT_EQ(inside.wider, 1.0f);
+  ASSERT_EQ(inside.places.size(), 12u);
+  for (int i = 0; i < 12; ++i)
+    EXPECT_LT((inside.places[size_t(i)] -
+               PhVector3f(float(i % 3) - 1.0f, float(i / 6) - 0.5f,
+                          float(i / 3 % 2) * 2.0f - 1.0f))
+                  .norm(),
+              1e-4f)
+        << i;
+  // One that is wider than all of it stands in the middle.
+  inside = block->fill({50.0f, 1e30f, 9.0f}, boxOf(3.0f, 2.0f, 4.0f), 100);
+  ASSERT_EQ(inside.places.size(), 1u);
+  EXPECT_LT(inside.places[0].norm(), 1e-4f);
+
+  // No more than there may be, in all of it, however close they were to be.
+  for (const float apart : {0.1f, 0.001f, 0.0f, std::nanf("")}) {
+    inside = block->fill({apart, apart, apart}, boxOf(3.0f, 2.0f, 4.0f), 1000);
+    EXPECT_LE(inside.places.size(), 1000u) << apart;
+    EXPECT_GT(inside.places.size(), 600u) << apart;
+    EXPECT_GT(inside.wider, 1.0f) << apart;
+    PhAABB reached;
+    for (const PhVector3f &place : inside.places)
+      reached.expand(place);
+    EXPECT_GT(reached.max.x() - reached.min.x(), 2.4f) << apart;
+    EXPECT_GT(reached.max.y() - reached.min.y(), 1.4f) << apart;
+  }
+
+  // Round what is round, and not in the hole of a ring.
+  const auto ball = PhDistanceField::bake(*Primitive::makeSphereGeometry(1.0f));
+  inside = ball->fill({0.1f, 0.1f, 0.1f}, boxOf(2.0f, 2.0f, 2.0f), 100000);
+  EXPECT_NEAR(double(inside.places.size()),
+              4.0 / 3.0 * std::numbers::pi * 1000.0, 200.0);
+  for (const PhVector3f &place : inside.places)
+    ASSERT_LT(place.norm(), 1.02f);
+  const auto ring =
+      PhDistanceField::bake(*Primitive::makeTorusGeometry(1.0f, 0.25f));
+  inside = ring->fill({0.1f, 0.1f, 0.1f}, boxOf(2.5f, 0.5f, 2.5f), 100000);
+  EXPECT_GT(inside.places.size(), 500u);
+  for (const PhVector3f &place : inside.places)
+    ASSERT_GT(std::hypot(place.x(), place.z()), 0.7f);
+
+  // The same grid for a mesh that is bent, by what it was before.
+  const auto wide = PhDistanceField::bake(
+      *moved(Primitive::makeBoxGeometry(3.0f, 2.0f, 4.0f),
+             [](const V &p) { return V(p.x() * 1.4f + 0.3f, p.y(), p.z()); }));
+  inside = wide->fill({1.0f, 1.0f, 2.0f}, boxOf(3.0f, 2.0f, 4.0f), 100);
+  EXPECT_EQ(inside.places.size(), 16u); // -1, 0, 1 and 2 between -1.8 and 2.4
+  for (const PhVector3f &place : inside.places)
+    EXPECT_NEAR(place.x(), std::round(place.x()), 1e-4f);
+
+  EXPECT_TRUE(ball->fill({1.0f, 1.0f, 1.0f}, PhAABB(), 10).places.empty());
+  EXPECT_TRUE(PhDistanceField()
+                  .fill({1.0f, 1.0f, 1.0f}, boxOf(1.0f, 1.0f, 1.0f), 10)
+                  .places.empty());
+}
+
 TEST(PhDistanceFieldTest, IsMadeAgainForAnotherMesh) {
   PhDistanceFieldBaker baker;
   const auto wait = [&](const std::shared_ptr<const PhMesh3d> &mesh,

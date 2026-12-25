@@ -38,6 +38,8 @@ constexpr double kOpen = 0.05;
 // Of a cell, half of how thick a wall is made that is thinner: what lies
 // between the corners is seen however they lie about it, on the slant too.
 constexpr float kHalfWall = 0.6f;
+// Places of a grid that are looked at for whether they are inside.
+constexpr double kMostTried = 1 << 24;
 
 Surface surfaceOf(const PhMesh3d &mesh) {
   Surface surface;
@@ -500,6 +502,91 @@ PhVector3f PhDistanceField::reach() const {
       low + cell * V(float(corners[0]) - 1.0f, float(corners[1]) - 1.0f,
                      float(corners[2]) - 1.0f);
   return PhVector3f(V(low.cwiseAbs().cwiseMax(high.cwiseAbs())));
+}
+
+PhDistanceField::Inside PhDistanceField::fill(const PhVector3f &apart,
+                                              const PhAABB &about,
+                                              size_t most) const {
+  Inside inside;
+  if (values.empty() || !about.isValid() || most == 0)
+    return inside;
+  const D low = origin.toEigen().cast<double>();
+  const D size =
+      double(cell) * D(double(corners[0]) - 1.0, double(corners[1]) - 1.0,
+                       double(corners[2]) - 1.0);
+  const double longest = size.maxCoeff();
+  D step;
+  for (int axis = 0; axis < 3; ++axis) {
+    const double asked = std::abs(double(apart[axis]));
+    step[axis] = asked >= longest * 1e-4 ? std::min(asked, longest * 4.0)
+                                         : longest * 1e-4;
+  }
+
+  // Between its corners, as the shaders have it.
+  const auto valueAt = [&](const D &p) {
+    std::array<size_t, 3> first;
+    std::array<float, 3> along;
+    for (int axis = 0; axis < 3; ++axis) {
+      const double at = (p[axis] - low[axis]) / cell;
+      const double from =
+          std::clamp(std::floor(at), 0.0, double(corners[size_t(axis)]) - 2.0);
+      first[size_t(axis)] = size_t(from);
+      along[size_t(axis)] = float(at - from);
+    }
+    const size_t row = corners[0], slice = row * corners[1];
+    const float *at = &values[first[0] + first[1] * row + first[2] * slice];
+    const auto edge = [&](size_t from) {
+      return std::lerp(at[from], at[from + 1], along[0]);
+    };
+    return std::lerp(std::lerp(edge(0), edge(row), along[1]),
+                     std::lerp(edge(slice), edge(slice + row), along[1]),
+                     along[2]);
+  };
+
+  // By how much of it is inside, not to look at far too many first.
+  const double filled =
+      double(std::ranges::count_if(values, [](float v) { return v < 0.0f; })) *
+      std::pow(double(cell), 3.0);
+  const double times = filled / (step.prod() * double(most));
+  double wider = times > 1.2 ? std::cbrt(times) : 1.0;
+  while (true) {
+    const D by = step * wider;
+    D first;
+    std::array<int64_t, 3> lines;
+    double all = 1.0;
+    for (int axis = 0; axis < 3; ++axis) {
+      const double from = about.min[axis], to = about.max[axis];
+      const double fit =
+          std::max(std::floor((to - from) / by[axis] + 1e-3), 1.0);
+      const double one = (from + to) * 0.5 - (fit - 1.0) * 0.5 * by[axis];
+      first[axis] = one + std::ceil((low[axis] - one) / by[axis]) * by[axis];
+      const double count = std::max(
+          std::floor((low[axis] + size[axis] - first[axis]) / by[axis]) + 1.0,
+          0.0);
+      lines[size_t(axis)] = int64_t(count);
+      all *= count;
+    }
+    if (all > kMostTried) {
+      wider *= std::max(std::cbrt(all / kMostTried), 1.02);
+      continue;
+    }
+    inside.places.clear();
+    for (int64_t y = 0; y < lines[1]; ++y)
+      for (int64_t z = 0; z < lines[2]; ++z)
+        for (int64_t x = 0; x < lines[0]; ++x) {
+          const D p =
+              first + by.cwiseProduct(D(double(x), double(y), double(z)));
+          if (valueAt(p) < 0.0f)
+            inside.places.emplace_back(float(p.x()), float(p.y()),
+                                       float(p.z()));
+        }
+    if (inside.places.size() <= most)
+      break;
+    wider *=
+        std::max(std::cbrt(double(inside.places.size()) / double(most)), 1.02);
+  }
+  inside.wider = float(wider);
+  return inside;
 }
 
 std::shared_ptr<const PhDistanceField>

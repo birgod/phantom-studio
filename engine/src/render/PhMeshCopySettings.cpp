@@ -121,6 +121,7 @@ Eigen::Affine3f placeOf(const PhMeshCopySettings &s, uint32_t i,
   case PhMeshCopyLayout::Given:
   case PhMeshCopyLayout::Spline:
   case PhMeshCopyLayout::Particles:
+  case PhMeshCopyLayout::Volume:
     break;
   }
   return place;
@@ -161,6 +162,9 @@ uint32_t PhMeshCopySettings::copies(size_t points, size_t given) const {
     wanted = (points + stride - 1) / stride;
     break;
   }
+  case PhMeshCopyLayout::Volume:
+    wanted = std::min<uint64_t>(points, std::max(maxCopies, 1));
+    break;
   case PhMeshCopyLayout::Given:
     wanted = given;
     break;
@@ -188,11 +192,12 @@ uint32_t PhMeshCopySettings::shapeOf(uint32_t i, uint32_t shapes,
 
 std::vector<PhMeshCopy>
 PhMeshCopySettings::place(uint32_t count, const PhMeshCopyData &data,
-                          const PhSplinePath3d *path,
-                          const PhMatrix4f &stand) const {
+                          const PhSplinePath3d *path, const PhMatrix4f &stand,
+                          const std::vector<PhVector3f> *inside) const {
   std::vector<PhMeshCopy> copies(count);
   const bool onSpline = layout == PhMeshCopyLayout::Spline;
-  if (onSpline && !(path && path->isValid()))
+  const bool isWithin = layout == PhMeshCopyLayout::Volume;
+  if ((onSpline && !(path && path->isValid())) || (isWithin && !inside))
     return copies;
   const PhVector3f here(0.0f, 0.0f, 0.0f), whole(1.0f, 1.0f, 1.0f);
   const PhQuaternionf straight;
@@ -213,6 +218,11 @@ PhMeshCopySettings::place(uint32_t count, const PhMeshCopyData &data,
         continue;
       copy = *place;
       copy.linear() *= stand.toEigen().topLeftCorner<3, 3>();
+    } else if (isWithin) {
+      if (i >= inside->size())
+        break;
+      copy = Eigen::Translation3f((*inside)[i].toEigen());
+      copy.linear() = stand.toEigen().topLeftCorner<3, 3>();
     } else {
       copy = placeOf(*this, i, count);
     }
@@ -258,7 +268,8 @@ PH_REGISTRATION {
       .value("Points", PhMeshCopyLayout::Points)
       .value("Given", PhMeshCopyLayout::Given)
       .value("Spline", PhMeshCopyLayout::Spline)
-      .value("Particles", PhMeshCopyLayout::Particles);
+      .value("Particles", PhMeshCopyLayout::Particles)
+      .value("Volume", PhMeshCopyLayout::Volume);
   PhEnum<PhMeshCopyChoice>("MeshCopyChoice")
       .module("Render")
       .value("InTurn", PhMeshCopyChoice::InTurn)

@@ -2,6 +2,7 @@
 
 #include "core/PhHash.hpp"
 #include "reflection/PhReflection.hpp"
+#include "render/PhDistanceField.hpp"
 #include "render/PhMeshCopies.hpp"
 #include "render/PhMeshDepth.hpp"
 #include "render/PhMeshSurfaceTable.hpp"
@@ -170,6 +171,24 @@ struct PhMeshCopiesComponent3d::Impl {
   // and sized them there.
   std::shared_ptr<const PhSplinePath3d> path;
   PhMatrix4f stand = PhMatrix4f::Identity();
+  // What they fill, and where in it they stand.
+  struct Filling {
+    bool hasMesh = false;
+    std::shared_ptr<const PhDistanceField> field;
+    PhAABB about; // the mesh before anything bent it
+    PhVector3f spacing;
+    int most = 0;
+    // How large the source has its mesh, along each of its axes.
+    Eigen::Vector3f sizes = Eigen::Vector3f::Zero();
+    // Along those axes, as far apart as they are in the world.
+    std::shared_ptr<const std::vector<PhVector3f>> places;
+    float wider = 1.0f;
+    PhMatrix4f frame = PhMatrix4f::Identity(); // from there to the world
+  };
+  Filling filling;
+  PhDistanceFieldBaker baker;
+  // The places they were last put in.
+  std::shared_ptr<const std::vector<PhVector3f>> inside;
   // Where physics has them, in the world, when it does
   // (PhCopyBodiesComponent3d).
   std::shared_ptr<const std::vector<PhMeshCopy>> bodies;
@@ -180,6 +199,8 @@ struct PhMeshCopiesComponent3d::Impl {
     PhMeshCopySettings settings;
     std::shared_ptr<const PhMeshCopyData> data;
     std::shared_ptr<const PhSplinePath3d> path;
+    std::shared_ptr<const std::vector<PhVector3f>> inside;
+    PhMatrix4f stand = PhMatrix4f::Identity();
     PhMatrix4f world = PhMatrix4f::Identity();
     uint32_t count = 0;
     uint32_t shapes = 0;
@@ -248,6 +269,9 @@ struct PhMeshCopiesComponent3d::Impl {
   bool isOnSpline() const {
     return settings.layout == PhMeshCopyLayout::Spline;
   }
+  bool isInVolume() const {
+    return settings.layout == PhMeshCopyLayout::Volume;
+  }
   // What each has of its own; null for nothing.
   std::shared_ptr<const PhMeshCopyData> given() const {
     if (data || settings.layout != PhMeshCopyLayout::Given)
@@ -255,9 +279,15 @@ struct PhMeshCopiesComponent3d::Impl {
     const PhCopyPlaces3dResource *places = placement.get();
     return places ? places->data() : nullptr;
   }
+  // From the space the settings place them in to the world.
+  PhMatrix4f settingsFrame(const PhNode3d &node) const {
+    return isOnSpline()   ? PhMatrix4f::Identity()
+           : isInVolume() ? filling.frame
+                          : node.worldMatrix();
+  }
   // From the space `copies` are placed in to the world.
   PhMatrix4f frame(const PhNode3d &node) const {
-    return isOnSpline() || bodies ? PhMatrix4f::Identity() : node.worldMatrix();
+    return bodies ? PhMatrix4f::Identity() : settingsFrame(node);
   }
 
   // What is copied: the mesh chosen, or what the Mesh beside it draws, with all
@@ -330,12 +360,20 @@ struct PhMeshCopiesComponent3d::Impl {
     auto path = spline ? spline->path() : nullptr;
     return path && path->isValid() ? path : nullptr;
   }
-  // How the node turns and sizes them there: where it is does not matter.
-  static PhMatrix4f standOf(const PhNode3d &node) {
-    PhMatrix4f stand = node.worldMatrix();
-    stand.toEigen().topRightCorner<3, 1>().setZero();
+  // How the node turns and sizes them there, on a spline or in a volume: where
+  // it is does not matter.
+  PhMatrix4f standOf(const PhNode3d &node) const {
+    PhMatrix4f stand = PhMatrix4f::Identity();
+    if (!isOnSpline() && !isInVolume())
+      return stand;
+    auto turned = stand.toEigen().topLeftCorner<3, 3>();
+    turned = node.worldMatrix().toEigen().topLeftCorner<3, 3>();
+    // Not turned with what they fill, though their places are.
+    if (isInVolume() && !settings.align)
+      turned = (affine(filling.frame).linear().inverse() * turned).eval();
     return stand;
   }
+  void fill();
   std::optional<Ground> ground();
   void measure(const std::vector<Piece> &pieces);
   PhAABB boundsWith(const std::vector<PhMeshCopies::Effector> &effectors,
@@ -413,6 +451,59 @@ std::optional<Ground> PhMeshCopiesComponent3d::Impl::ground() {
   return ground;
 }
 
+// Finds the places inside of what the source shows; keeps those there are while
+// nothing about them is another.
+void PhMeshCopiesComponent3d::Impl::fill() {
+  const PhNode3d *owner = isInVolume() ? source.get() : nullptr;
+  const auto *shape =
+      owner ? owner->getComponent<PhMeshComponent3d>() : nullptr;
+  const PhMesh3dResource *drawn = shape ? shape->drawnMesh() : nullptr;
+  const auto field = baker.of(drawn ? drawn->mesh() : nullptr);
+  if (!field) {
+    filling = {};
+    filling.hasMesh = drawn != nullptr;
+    return;
+  }
+  Filling &f = filling;
+  f.hasMesh = true;
+  const auto world = affine(owner->worldMatrix());
+  Eigen::Vector3f sizes = world.linear().colwise().norm().transpose();
+  // Not others for each rounding.
+  if (sizes.isApprox(f.sizes, 1e-4f))
+    sizes = f.sizes;
+  if (!sizes.allFinite() || !(sizes.minCoeff() > 1e-6f)) {
+    f = {};
+    f.hasMesh = true;
+    return;
+  }
+  Eigen::Affine3f frame = world;
+  frame.linear() *= sizes.cwiseInverse().asDiagonal();
+  f.frame = PhMatrix4f(Eigen::Matrix4f(frame.matrix()));
+  // By the mesh before a skin or blend shapes move it: else the grid would
+  // go to and fro with every limb.
+  const PhMesh3dResource *rest = shape->mesh().get();
+  const PhAABB about = (rest ? rest : drawn)->localBounds();
+  const int most = std::clamp(settings.maxCopies, 1, settings.MostCopies);
+  if (f.places && f.field == field && f.sizes == sizes &&
+      f.spacing == settings.spacing && f.most == most &&
+      f.about.min == about.min && f.about.max == about.max)
+    return;
+  f.field = field;
+  f.sizes = sizes;
+  f.spacing = settings.spacing;
+  f.most = most;
+  f.about = about;
+  auto inside =
+      field->fill(PhVector3f(Eigen::Vector3f(
+                      settings.spacing.toEigen().cwiseQuotient(sizes))),
+                  about, static_cast<size_t>(most));
+  for (PhVector3f &place : inside.places)
+    place = place.cwiseProduct(PhVector3f(sizes));
+  f.places =
+      std::make_shared<const std::vector<PhVector3f>>(std::move(inside.places));
+  f.wider = inside.wider;
+}
+
 // Gives each piece the copies of its shape.
 void PhMeshCopiesComponent3d::Impl::share(std::vector<PhMeshCopy> all,
                                           uint32_t shapes,
@@ -488,7 +579,7 @@ PhAABB PhMeshCopiesComponent3d::Impl::boundsWith(
   const Eigen::Vector3f sizes = linear.jacobiSvd().singularValues();
   PhAABB places;
   float reach = extent.radius * larger * node;
-  if (ground || isOnSpline() || sizes.z() < sizes.x() * 0.999f)
+  if (ground || isOnSpline() || isInVolume() || sizes.z() < sizes.x() * 0.999f)
     reach *= std::numbers::sqrt3_v<float>;
   if (!ground) {
     if (extent.places.isValid())
@@ -619,13 +710,17 @@ const PhMeshCopiesComponent3d::Places &PhMeshCopiesComponent3d::places() const {
   static const PhMeshCopyData kNone;
   const auto given = d.given();
   const PhMeshCopyData &data = given ? *given : kNone;
-  Impl::From from{d.settings, given, d.along()};
+  d.fill();
+  Impl::From from{d.settings, given, d.along(), d.filling.places};
   const bool areKnown = owner && !d.settings.isOnSource();
-  if (owner)
-    from.world = owner->worldMatrix();
+  if (owner) {
+    from.world = d.settingsFrame(*owner);
+    from.stand = d.standOf(*owner);
+  }
   from.shapes = Impl::shapesIn(d.pieces());
   if (areKnown && from.shapes > 0 && (!d.isOnSpline() || from.path))
-    from.count = d.settings.copies(0, data.count());
+    from.count =
+        d.settings.copies(from.inside ? from.inside->size() : 0, data.count());
   if (d.places.version != 0 && d.places.areKnown == areKnown &&
       d.placesFrom == from)
     return d.places;
@@ -635,8 +730,7 @@ const PhMeshCopiesComponent3d::Places &PhMeshCopiesComponent3d::places() const {
   d.places.shapes.clear();
   if (from.count > 0) {
     d.places.copies = d.settings.place(from.count, data, from.path.get(),
-                                       d.isOnSpline() ? Impl::standOf(*owner)
-                                                      : PhMatrix4f::Identity());
+                                       from.stand, from.inside.get());
     if (from.shapes > 1)
       for (uint32_t i = 0; i < from.count; ++i)
         d.places.shapes.push_back(d.settings.shapeOf(i, from.shapes, data));
@@ -688,8 +782,10 @@ std::vector<PhMeshCopy> PhMeshCopiesComponent3d::readCopies() const {
 }
 
 bool PhMeshCopiesComponent3d::hasLiveContent() const {
-  return _impl->anyMaterial(
-      [](const auto &material) { return material.hasLiveTexture(); });
+  // Until what they fill is worked out, there is nothing to see of them.
+  return _impl->baker.isBusy() || _impl->anyMaterial([](const auto &material) {
+    return material.hasLiveTexture();
+  });
 }
 
 void PhMeshCopiesComponent3d::onUpdateContent() {
@@ -722,17 +818,21 @@ void PhMeshCopiesComponent3d::lateUpdateContent() {
   std::optional<Ground> ground;
   if (shapes > 0 && onSource)
     ground = d.ground();
-  d.mirrored = ground && ground->mirrored;
+  d.fill();
+  const auto &inside = d.filling.places;
+  d.mirrored = ground
+                   ? ground->mirrored
+                   : d.isInVolume() && d.settings.align &&
+                         affine(d.filling.frame).linear().determinant() < 0.0f;
   // Along a spline they are put in the world here, by the CPU.
   const bool onSpline = d.isOnSpline();
   const auto path = d.along();
-  if (onSpline) {
-    const PhMatrix4f stand = Impl::standOf(*owner);
-    if (d.path != path || d.stand != stand)
-      d.stale = true;
-    d.path = path;
-    d.stand = stand;
-  }
+  const PhMatrix4f stand = d.standOf(*owner);
+  if (d.path != path || d.stand != stand || d.inside != inside)
+    d.stale = true;
+  d.path = path;
+  d.stand = stand;
+  d.inside = inside;
   static const PhMeshCopyData kNone;
   auto given = d.given();
   const PhMeshCopyData &data = given ? *given : kNone;
@@ -748,9 +848,11 @@ void PhMeshCopiesComponent3d::lateUpdateContent() {
   }
   const uint32_t count =
       shapes == 0 || (onSource && !ground) || (onSpline && !path) ? 0
-      : d.bodies
-          ? static_cast<uint32_t>(d.bodies->size())
-          : d.settings.copies(ground ? ground->source.count : 0, data.count());
+      : d.bodies ? static_cast<uint32_t>(d.bodies->size())
+                 : d.settings.copies(ground   ? ground->source.count
+                                     : inside ? inside->size()
+                                              : 0,
+                                     data.count());
 
   // How one stands in its place on a source does not hang on how many there
   // are, so a cloud that grows and shrinks makes them anew only now and then.
@@ -763,7 +865,7 @@ void PhMeshCopiesComponent3d::lateUpdateContent() {
                           ? std::min<uint32_t>(std::bit_ceil(count),
                                                PhMeshCopySettings::MostCopies)
                           : count,
-                      data, path.get(), d.stand),
+                      data, path.get(), d.stand, inside.get()),
             shapes, data);
     d.stale = false;
     remade = true;
@@ -838,6 +940,24 @@ void PhMeshCopiesComponent3d::lateUpdateContent() {
   else if (onSpline && !path)
     d.status.warning(
         "The spline has fewer than two points in different places.");
+  else if (d.isInVolume() && !d.source)
+    d.status.info("Choose the node with the mesh to fill.");
+  else if (d.isInVolume() && !d.filling.hasMesh)
+    d.status.warning("The source shows no mesh to fill.");
+  else if (d.isInVolume() && !inside && d.baker.isBusy())
+    d.status.info("Working out what is inside of the mesh.");
+  else if (d.isInVolume() && !inside)
+    d.status.warning("The source shows no mesh with a surface.");
+  else if (d.isInVolume() && count == 0)
+    d.status.warning("None fits inside of the mesh: make the spacing smaller.");
+  else if (d.isInVolume() && !d.filling.field->isSolid)
+    d.status.warning(std::format("{} copies along the surface: the mesh is "
+                                 "open, and has no inside.",
+                                 count));
+  else if (d.isInVolume() && d.filling.wider > 1.0f)
+    d.status.ok(std::format("{} copies, {:.2f} times as far apart: closer "
+                            "there would be too many.",
+                            count, d.filling.wider));
   else if (count == 0 && d.settings.layout == PhMeshCopyLayout::Given)
     d.status.info("Waiting for a Place Copies node to say where they are.");
   else if (d.settings.layout == PhMeshCopyLayout::Particles)
@@ -1102,8 +1222,8 @@ PH_REGISTRATION {
       .typeMeta(
           PhMeta::Description,
           "Draws a mesh, or several, many times over: in a grid, a circle or a "
-          "line, along a spline, all over what another node shows, or "
-          "where a graph says (Place Copies).")
+          "line, along a spline, all over what another node shows or inside "
+          "of it, or where a graph says (Place Copies).")
       .property("mesh", &C::mesh, &C::setMesh)
       .meta(PhMeta::Description,
             "The mesh to copy. With none, what the Mesh or the Text 3D beside "
@@ -1136,7 +1256,8 @@ PH_REGISTRATION {
             "each point of the source's point cloud. Given: only where a Place "
             "Copies node or the placement says. Spline: along the source's "
             "Spline, as large as its points are. Particles: on each particle "
-            "the source sends out, as large and turned as that is.")
+            "the source sends out, as large and turned as that is. Volume: in "
+            "a grid that fills the source's mesh.")
       .readOnlyProperty("isCounted",
                         [](const C &c) {
                           const Layout layout = c.settings().layout;
@@ -1150,7 +1271,8 @@ PH_REGISTRATION {
       .readOnlyProperty("hasSource",
                         [](const C &c) {
                           return c.settings().isOnSource() ||
-                                 c.settings().layout == Layout::Spline;
+                                 c.settings().layout == Layout::Spline ||
+                                 c.settings().layout == Layout::Volume;
                         })
       .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
@@ -1158,8 +1280,18 @@ PH_REGISTRATION {
                         [](const C &c) { return c.settings().isOnSource(); })
       .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
-      .readOnlyProperty("isOnEach",
-                        [](const C &c) { return c.settings().isOnEach(); })
+      .readOnlyProperty("isLimited",
+                        [](const C &c) {
+                          return c.settings().isOnEach() ||
+                                 c.settings().layout == Layout::Volume;
+                        })
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::EditorVisible, false)
+      .readOnlyProperty("isSpaced",
+                        [](const C &c) {
+                          return c.settings().layout == Layout::Grid ||
+                                 c.settings().layout == Layout::Volume;
+                        })
       .meta(PhMeta::Transient)
       .meta(PhMeta::EditorVisible, false)
       .property("placement", &C::placement, &C::setPlacement)
@@ -1173,7 +1305,8 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The node they stand on: its mesh, bent as it is drawn, its point "
             "cloud, what its sensor measures, its Spline, or the particles it "
-            "sends out. Turn Drawn off there to see only the copies.")
+            "sends out. Turn Drawn off there to see only the copies. Or the "
+            "node whose mesh they fill; switch its renderer off to see them.")
       .property("gridCount", read<&S::gridCount>(),
                 write<&S::gridCount>("gridCount"))
       .meta(PhMeta::EditorVisibleWhen, "layout")
@@ -1182,8 +1315,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description, "How many along each axis. Counted along X, "
                                  "then Z, then Y.")
       .property("spacing", read<&S::spacing>(), write<&S::spacing>("spacing"))
-      .meta(PhMeta::EditorVisibleWhen, "layout")
-      .meta(PhMeta::EditorVisibleEquals, Layout::Grid)
+      .meta(PhMeta::EditorVisibleWhen, "isSpaced")
       .meta(PhMeta::Step, 0.1)
       .meta(PhMeta::Description, "From each to the next along each axis.")
       .property("count", read<&S::count>(), write<&S::count>("count"))
@@ -1214,12 +1346,13 @@ PH_REGISTRATION {
             "Where the last one stands. The first is at the node.")
       .property("maxCopies", read<&S::maxCopies>(),
                 write<&S::maxCopies>("maxCopies"))
-      .meta(PhMeta::EditorVisibleWhen, "isOnEach")
+      .meta(PhMeta::EditorVisibleWhen, "isLimited")
       .meta(PhMeta::Min, 1)
       .meta(PhMeta::Max, S::MostCopies)
       .meta(PhMeta::Description,
             "More points, or room for more particles, than this has a copy on "
-            "every second, third... of them.")
+            "every second, third... of them. A mesh that would take more to "
+            "fill has them further apart.")
       .property("slide", read<&S::slide>(), write<&S::slide>("slide"))
       .meta(PhMeta::EditorVisibleWhen, "layout")
       .meta(PhMeta::EditorVisibleEquals, Layout::Spline)
@@ -1235,7 +1368,7 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "Turns each with its place: its front (+Z) outwards on a circle "
             "and along a line or a spline, upright (+Y) on a surface, as the "
-            "particle is on one.")
+            "particle is on one, and as the mesh is that they fill.")
       .property("sizeRange", read<&S::sizeRange>(),
                 write<&S::sizeRange>("sizeRange"))
       .meta(PhMeta::Min, 0)
