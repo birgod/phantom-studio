@@ -308,6 +308,7 @@ QVariantList PhAudioMixModel::routes() const {
     row["output"] = QString::fromStdString(route.output);
     row["channel"] = route.channel + 1;
     row["gain"] = static_cast<double>(route.gain);
+    row["delay"] = static_cast<double>(route.delay);
     out.append(row);
   }
   return out;
@@ -570,6 +571,16 @@ void PhAudioMixModel::setRouteGain(int index, double gain) {
   if (!route || route->gain == static_cast<float>(gain))
     return;
   route->gain = static_cast<float>(gain);
+  commit();
+}
+
+void PhAudioMixModel::setRouteDelay(int index, double milliseconds) {
+  PhAudioRoute *route = routeAt(index);
+  const float delay = std::clamp(static_cast<float>(milliseconds), 0.0f,
+                                 PhAudioRoute::kMaxDelay);
+  if (!route || route->delay == delay)
+    return;
+  route->delay = delay;
   commit();
 }
 

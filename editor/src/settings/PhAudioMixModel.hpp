@@ -28,8 +28,8 @@ class PhAudioMixModel : public QObject {
   Q_PROPERTY(bool projectOpen READ projectOpen NOTIFY busesChanged)
 
   // The patch: which bus goes to which channels of which output.
-  // [{bus, output, channel, gain}] -- channels counted from 1, the way they are
-  // printed on the interface.
+  // [{bus, output, channel, gain, delay}] -- the delay in milliseconds,
+  // channels counted from 1, the way they are printed on the interface.
   Q_PROPERTY(QVariantList routes READ routes NOTIFY routesChanged)
   // What a route can name: "Master", then the buses; "Main", then the outputs.
   Q_PROPERTY(QStringList routeBuses READ routeBuses NOTIFY busesChanged)
@@ -111,6 +111,7 @@ public:
   // `channel` counts from 1.
   Q_INVOKABLE void setRouteChannel(int index, int channel);
   Q_INVOKABLE void setRouteGain(int index, double gain);
+  Q_INVOKABLE void setRouteDelay(int index, double milliseconds);
   // Where a route ends up on this machine: {note, ok}. "– 4" for one that
   // fits, and what is wrong for one that does not (its bus is gone, or it runs
   // past the device's last output). Asked for rather than carried in `routes`

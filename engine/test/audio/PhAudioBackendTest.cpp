@@ -547,6 +547,66 @@ TEST_F(PhAudioRouteTest, MetersShowWhatIsLeavingTheMachine) {
   EXPECT_LT(server.getBusLevels("Sub")[0], 0.001f);
 }
 
+// Speakers half way down the hall, and a screen that is behind the sound.
+TEST_F(PhAudioRouteTest, ARouteIsLateByWhatItSays) {
+  // Each sample is its own number, so that where it lands can be told.
+  struct Counter : PhAudioSource {
+    int64_t next = 1;
+    int read(float *out, int frames, int channels) override {
+      for (int f = 0; f < frames; ++f, ++next)
+        for (int c = 0; c < channels; ++c)
+          out[f * channels + c] = static_cast<float>(next) * 1e-5f;
+      return frames;
+    }
+  } source;
+  server.setBusLayout({{"Hall", 1, 1.0f, false}});
+  server.addSource(&source, "Hall");
+  server.setRoutes({{"Hall", 2, 1.0f}, {"Hall", 4, 0.5f, "", 10.0f}});
+  // The block it begins in fades over from no delay.
+  constexpr int kBlock = 100;
+  device->pump(kBlock);
+  int64_t frame = kBlock;
+  const auto expectLateBy = [&](int64_t late, int blocks) {
+    for (int b = 0; b < blocks; ++b) {
+      device->pump(kBlock);
+      const auto &buffer = device->buffer();
+      for (int f = 0; f < kBlock; ++f, ++frame) {
+        const float now = static_cast<float>(frame + 1) * 1e-5f;
+        const float then =
+            static_cast<float>(std::max<int64_t>(0, frame + 1 - late)) * 1e-5f;
+        ASSERT_NEAR(buffer[f * kOutputs + 2], now, 1e-6f) << "frame " << frame;
+        ASSERT_NEAR(buffer[f * kOutputs + 4], then * 0.5f, 1e-6f)
+            << "frame " << frame;
+      }
+    }
+  };
+  expectLateBy(480, 10);
+  // A sound that begins changes the mix, and not where this one is.
+  ConstantSource other(0.0f, 1 << 20);
+  server.addSource(&other);
+  expectLateBy(480, 4);
+
+  // Another delay is faded to: no step, and then it is there.
+  server.setRoutes({{"Hall", 2, 1.0f}, {"Hall", 4, 0.5f, "", 2.0f}});
+  float last = device->buffer()[(kBlock - 1) * kOutputs + 4];
+  device->pump(kBlock);
+  for (int f = 0; f < kBlock; ++f) {
+    const float heard = device->buffer()[f * kOutputs + 4];
+    EXPECT_NEAR(heard, last, 1e-4f) << "frame " << f;
+    last = heard;
+  }
+  frame += kBlock;
+  expectLateBy(96, 4);
+
+  // And none is none again.
+  server.setRoutes({{"Hall", 2, 1.0f}, {"Hall", 4, 0.5f}});
+  device->pump(kBlock);
+  frame += kBlock;
+  expectLateBy(0, 4);
+  server.removeSource(&source);
+  server.removeSource(&other);
+}
+
 // "Which speaker is channel 6?"
 TEST_F(PhAudioRouteTest, ATestToneIsOnOneChannelAndStopsByItself) {
   ConstantSource source(0.5f, 1 << 20);

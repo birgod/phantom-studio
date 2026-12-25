@@ -204,6 +204,7 @@ type Audio.AudioRoute
   constructor()
   property bus: string
   property channel: int
+  property delay: float [ms]
   property gain: float
   property output: string
 type Audio.AudioServer : Subsystem

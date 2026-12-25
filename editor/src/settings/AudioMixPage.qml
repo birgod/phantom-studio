@@ -297,6 +297,16 @@ ColumnLayout {
                     min: 0; max: 4; step: 0.01; decimals: 2
                     onCommit: v => audioMixModel.setRouteGain(route.index, v)
                 }
+                PhLabel { text: qsTr("late by"); color: theme.color.textMuted }
+                PhFloatField {
+                    objectName: "routeDelay"
+                    Layout.preferredWidth: root.channelsWidth
+                    Layout.fillWidth: false
+                    value: route.modelData.delay
+                    min: 0; max: 2000; step: 1; decimals: 1
+                    onCommit: v => audioMixModel.setRouteDelay(route.index, v)
+                }
+                PhLabel { text: qsTr("ms"); color: theme.color.textMuted }
                 PhToolButton {
                     Layout.preferredWidth: root.removeWidth
                     text: "×"; font.pixelSize: theme.font.size.normal
@@ -331,7 +341,9 @@ ColumnLayout {
                  + "order, starting at the one it names. The master mix is on "
                  + "the main output's first channels unless a route moves it. "
                  + "A bus that is routed and also sent to the master is heard "
-                 + "twice.")
+                 + "twice. A route may be late: until a slow screen shows the "
+                 + "picture, or for speakers further from the stage, by 3 ms "
+                 + "for each metre.")
     }
 
     // ── The outputs, and what each is on this machine ───────────────────────

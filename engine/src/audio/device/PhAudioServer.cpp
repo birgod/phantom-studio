@@ -21,6 +21,7 @@
 #include <cmath>
 #include <condition_variable>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -36,6 +37,41 @@ namespace {
 // cannot destroy the one the audio thread is running; the old snapshot is
 // released on the control thread when it is handed back.
 struct PhAudioMixGraph {
+  // The last of what a bus produced, for the routes that send it later. It
+  // goes on from mix to mix: a new one is published whenever a sound begins.
+  // Written and read by the audio thread only.
+  struct Past {
+    int channels = 0;
+    int sampleRate = 0;
+    size_t frames = 0;
+    std::vector<float> ring; // interleaved
+    uint64_t written = 0;
+
+    // Room for the longest delay behind the largest block.
+    Past(int width, int rate, int blockFrames)
+        : channels(width), sampleRate(rate),
+          frames(static_cast<size_t>(
+                     std::ceil(PhAudioRoute::kMaxDelay * 1e-3 * rate)) +
+                 static_cast<size_t>(blockFrames)),
+          ring(frames * static_cast<size_t>(width), 0.0f) {}
+
+    void write(const float *from, int count, int width) {
+      for (int f = 0; f < count; ++f) {
+        float *to = &ring[(written + f) % frames * channels];
+        for (int c = 0; c < channels; ++c)
+          to[c] = c < width ? from[static_cast<size_t>(f) * width + c] : 0.0f;
+      }
+      written += static_cast<uint64_t>(count);
+    }
+    // Frame `f` of the block of `count` that was written last, `delay` before.
+    // Silence, before there was anything.
+    float at(int f, int count, int delay, int channel) const {
+      const uint64_t back = static_cast<uint64_t>(count - f + delay);
+      return back > written || channel >= channels
+                 ? 0.0f
+                 : ring[(written - back) % frames * channels + channel];
+    }
+  };
   struct BusNode {
     float gain = 1.0f;
     bool toMaster = true;
@@ -48,13 +84,18 @@ struct PhAudioMixGraph {
     std::shared_ptr<PhAudioMeter> meter;
     std::vector<PhAudioSource *> sources;
     std::vector<PhAudioTap *> taps;
-    std::vector<float> mix; // this bus's own sum, interleaved
+    std::vector<float> mix;     // this bus's own sum, interleaved
+    std::shared_ptr<Past> past; // null when no route is late
   };
   // One bus placed on the output device, by index into `buses`.
   struct Route {
     size_t bus = 0;
     int channel = 0;
     float gain = 1.0f;
+    int delay = 0; // in frames
+    // What it was sent with last, the audio thread's: from there it fades.
+    // Null for one that is not late, and was not.
+    std::shared_ptr<int> lag;
   };
   // Master last: everything that reaches it has been rendered by then.
   std::vector<BusNode> buses;
@@ -261,6 +302,10 @@ struct PhAudioServer::Impl : public PhAudioCallback {
 
   // The project's patch: which bus goes to which channels of which output.
   std::vector<PhAudioRoute> routes;
+  // What the routes that are late need from one mix to the next: the past of
+  // their buses, by name, and how late each is sent, in the order of `routes`.
+  std::map<std::string, std::shared_ptr<PhAudioMixGraph::Past>> pasts;
+  std::vector<std::shared_ptr<int>> lags;
 
   // The outputs besides the main one. The project names them; this machine
   // says which device each is, and one it says nothing about is not opened --
@@ -593,13 +638,38 @@ struct PhAudioServer::Impl : public PhAudioCallback {
     // patched would be worse than the silence there. The same goes for an
     // output that is not open on this machine.
     bool masterRouted = false;
-    for (const PhAudioRoute &route : routes) {
+    lags.resize(routes.size());
+    std::map<std::string, std::shared_ptr<PhAudioMixGraph::Past>> needed;
+    for (size_t index = 0; index < routes.size(); ++index) {
+      const PhAudioRoute &route = routes[index];
       const PhAudioBus *bus = route.bus.empty() ? master() : findBus(route.bus);
       const auto at = std::find(order.begin(), order.end(), bus);
       if (!bus || at == order.end())
         continue;
-      const PhAudioMixGraph::Route placed{
-          static_cast<size_t>(at - order.begin()), route.channel, route.gain};
+      PhAudioMixGraph::Route placed{static_cast<size_t>(at - order.begin()),
+                                    route.channel, route.gain};
+      const double late =
+          std::clamp(std::isfinite(route.delay) ? route.delay : 0.0f, 0.0f,
+                     PhAudioRoute::kMaxDelay);
+      placed.delay =
+          static_cast<int>(std::lround(late * 1e-3 * next->sampleRate));
+      // One that was late a moment ago fades back.
+      if (placed.delay > 0 || lags[index]) {
+        if (!lags[index])
+          lags[index] = std::make_shared<int>(0);
+        placed.lag = lags[index];
+        PhAudioMixGraph::BusNode &node = next->buses[placed.bus];
+        const int width = node.channels > 0 ? node.channels : masterWidth;
+        auto &past = needed[bus->name()];
+        if (!past)
+          if (const auto had = pasts.find(bus->name()); had != pasts.end())
+            past = had->second;
+        if (!past || past->channels != width ||
+            past->sampleRate != next->sampleRate)
+          past = std::make_shared<PhAudioMixGraph::Past>(
+              width, next->sampleRate, blockFrames);
+        node.past = past;
+      }
       if (route.output.empty()) {
         masterRouted = masterRouted || bus == master();
         next->routes.push_back(placed);
@@ -617,6 +687,7 @@ struct PhAudioServer::Impl : public PhAudioCallback {
     // another output, must not be what takes the master away.
     if (!masterRouted && !order.empty())
       next->routes.push_back({order.size() - 1, 0, 1.0f});
+    pasts = std::move(needed);
 
     graph.publish(std::move(next));
   }
@@ -1395,6 +1466,8 @@ struct PhAudioServer::Impl : public PhAudioCallback {
       // programs and gain -- what a listener of this bus would hear.
       for (PhAudioTap *tap : node.taps)
         tap->write(busMix, frames, width);
+      if (node.past)
+        node.past->write(busMix, frames, width);
       if (node.meter)
         node.meter->measure(busMix, frames, width, mix.sampleRate);
     }
@@ -1409,16 +1482,35 @@ struct PhAudioServer::Impl : public PhAudioCallback {
     for (const PhAudioMixGraph::Route &route : routes) {
       const PhAudioMixGraph::BusNode &node = mix.buses[route.bus];
       const float *busMix = node.mix.data();
+      const PhAudioMixGraph::Past *past = node.past.get();
+      const bool isLate = past && route.lag;
+      const int before = isLate ? *route.lag : 0;
       for (int c = 0; c < node.width; ++c) {
         // Past either end of the device: patched for hardware that is not
         // this machine's, so there is nowhere for it to go.
         const int target = route.channel + c;
         if (target < 0 || target >= width)
           continue;
+        if (isLate) {
+          for (int f = 0; f < frames; ++f) {
+            float sample = past->at(f, frames, route.delay, c);
+            // Another delay is another place in the sound: over to it without
+            // a click.
+            if (before != route.delay) {
+              const float in = static_cast<float>(f + 1) / frames;
+              sample = sample * in + past->at(f, frames, before, c) * (1 - in);
+            }
+            into[static_cast<size_t>(f) * width + target] +=
+                sample * route.gain;
+          }
+          continue;
+        }
         for (int f = 0; f < frames; ++f)
           into[static_cast<size_t>(f) * width + target] +=
               busMix[static_cast<size_t>(f) * node.width + c] * route.gain;
       }
+      if (isLate)
+        *route.lag = route.delay;
     }
   }
 
@@ -1640,6 +1732,8 @@ void PhAudioServer::finalize() {
   _impl->players.clear();
   _impl->listeners.clear();
   _impl->routes.clear();
+  _impl->lags.clear();
+  _impl->pasts.clear();
   _impl->deviceChannels = 0;
   _impl->toneFramesLeft.store(0);
   _impl->graph.collect();
@@ -1936,6 +2030,13 @@ int PhAudioServer::busChannels(const std::string &name) const {
 
 void PhAudioServer::setRoutes(const std::vector<PhAudioRoute> &routes) {
   std::lock_guard lock(_impl->control);
+  // One that goes elsewhere now begins as it is, rather than fading from how
+  // late another was.
+  _impl->lags.resize(routes.size());
+  for (size_t i = 0; i < std::min(routes.size(), _impl->routes.size()); ++i)
+    if (routes[i].bus != _impl->routes[i].bus ||
+        routes[i].output != _impl->routes[i].output)
+      _impl->lags[i].reset();
   _impl->routes = routes;
   _impl->reapAndRepublish();
 }

@@ -43,7 +43,15 @@ PH_REGISTRATION {
       .property("gain", &PhAudioRoute::gain)
       .property("output", &PhAudioRoute::output)
       .meta(PhMeta::Description,
-            "Which output's device, by name. Empty is the main output.");
+            "Which output's device, by name. Empty is the main output.")
+      .property("delay", &PhAudioRoute::delay)
+      .meta(PhMeta::Description,
+            "How long it is held back: for a screen that shows the picture "
+            "late, or for speakers further from the stage than the others "
+            "(3 ms for each metre).")
+      .meta(PhMeta::Unit, "ms")
+      .meta(PhMeta::Min, 0.0)
+      .meta(PhMeta::Max, 2000.0);
 
   PhType<PhAudioMixSettings>("AudioMixSettings")
       .module("Audio")

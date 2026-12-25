@@ -105,9 +105,12 @@ struct PH_API PhAudioRoute {
   // The device channel the bus's first channel lands on, counted from 0.
   int channel = 0;
   float gain = 1.0f;
-  // Which output's device, by name. Empty is the main output. Last, because
-  // most routes go there and say nothing.
+  // Which output's device, by name. Empty is the main output.
   std::string output;
+  // Milliseconds it is held back: until the picture is there too, or until the
+  // sound of a speaker further in front has come as far as this one.
+  float delay = 0.0f;
+  static constexpr float kMaxDelay = 2000.0f;
 
   bool operator==(const PhAudioRoute &) const = default;
 };
