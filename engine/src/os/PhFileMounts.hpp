@@ -31,7 +31,8 @@ public:
   static std::filesystem::path toRead(const std::filesystem::path &path);
   // Where it is to be written.
   static std::filesystem::path toWrite(const std::filesystem::path &path);
-  // The other way about: a written file by the name it has in the folder.
+  // The other way about: a written file by the name it has in the folder, as
+  // the file system names that.
   static std::filesystem::path toFolder(const std::filesystem::path &path);
 
   struct Packed {

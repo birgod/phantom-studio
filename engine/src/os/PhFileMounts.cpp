@@ -14,10 +14,12 @@ namespace fs = std::filesystem;
 namespace {
 
 struct Mount {
-  // As it was given and as the file system names it: paths come as either.
+  // As it was given and, last, as the file system names it: paths come as
+  // either.
   std::vector<fs::path> spellings;
   std::shared_ptr<const PhFilePack> pack;
   fs::path written;
+  fs::path realWritten; // as the file system names it
 };
 
 std::shared_mutex g_mutex;
@@ -90,6 +92,9 @@ void PhFileMounts::mount(const fs::path &folder,
     mount.spellings.push_back(real);
   mount.pack = std::move(pack);
   mount.written = fs::absolute(written).lexically_normal();
+  mount.realWritten = fs::weakly_canonical(mount.written, failed);
+  if (failed)
+    mount.realWritten = mount.written;
   std::unique_lock lock(g_mutex);
   g_mounts.push_back(std::move(mount));
   g_any.store(true, std::memory_order_release);
@@ -127,9 +132,10 @@ fs::path PhFileMounts::toFolder(const fs::path &given) {
   const fs::path path = given.lexically_normal();
   std::shared_lock lock(g_mutex);
   for (const Mount &mount : g_mounts)
-    if (const fs::path rest = within(path, mount.written); !rest.empty())
-      return rest == "." ? mount.spellings.front()
-                         : mount.spellings.front() / rest;
+    for (const fs::path &folder : {mount.written, mount.realWritten})
+      if (const fs::path rest = within(path, folder); !rest.empty())
+        return rest == "." ? mount.spellings.back()
+                           : mount.spellings.back() / rest;
   return given;
 }
 

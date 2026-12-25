@@ -246,6 +246,23 @@ TEST_F(PhProjectPackTest, WhatIsWrittenLeavesItAsItWasShipped) {
   EXPECT_EQ(read("assets://d.txt"), "one");
 }
 
+// macOS keeps its temporary files behind one, and a person may keep theirs so.
+TEST_F(PhProjectPackTest, WhatIsWrittenBehindALinkHasItsNameToo) {
+  const fs::path whole = root;
+  fs::create_directories(whole / "real" / "project" / "assets");
+  std::error_code failed;
+  fs::create_directory_symlink(whole / "real", whole / "link", failed);
+  if (failed)
+    GTEST_SKIP() << "No links here: " << failed.message();
+  root = whole / "link";
+  mount({{"assets/a.txt", "one"}});
+  ASSERT_TRUE(phWriteFileAtomically("assets://a.txt", "two"));
+  EXPECT_EQ(read("assets://a.txt"), "two");
+  EXPECT_EQ(PhFilePath::shorten(PhFilePath::resolveString("assets://a.txt")),
+            "assets://a.txt");
+  root = whole;
+}
+
 TEST_F(PhProjectPackTest, OnlyWhatIsReadPackedIsPacked) {
   const auto asset = [&](const std::string &name, const std::string &type,
                          const std::string &source) {
