@@ -13,6 +13,7 @@
 #include <scene/PhSceneCapture.hpp>
 #include <scene/PhSceneRuntime.hpp>
 
+#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
@@ -232,8 +233,8 @@ public:
 
 } // namespace
 
-// The surface is drawn where it was measured, whole, in its colour, lit on the
-// face towards the camera that measured it; from behind it is in shadow.
+// The surface is drawn where it was measured, whole, in its colour, and lit on
+// the side that is seen: from behind as from where it was measured.
 TEST_F(PhSensorRender, ASurfaceFacesWhereItWasSeenFrom) {
   PhScene3d scene;
   auto source = std::make_shared<SurfaceSource>();
@@ -267,7 +268,9 @@ TEST_F(PhSensorRender, ASurfaceFacesWhereItWasSeenFrom) {
       reddish += p[0] > 60 && p[0] > p[1] + 30 && p[0] > p[2] + 30;
     }
   EXPECT_EQ(reddish, middle);
-  const uint8_t *front = at(seen, cx, cy);
+  // Kept, since the next picture takes the place of this one.
+  const uint8_t *first = at(seen, cx, cy);
+  const std::array<int, 3> front{first[0], first[1], first[2]};
 
   request.position = PhVector3f(0.0f, 0.0f, 4.5f);
   request.target = PhVector3f(0.0f, 0.0f, 0.0f);
@@ -277,8 +280,8 @@ TEST_F(PhSensorRender, ASurfaceFacesWhereItWasSeenFrom) {
     PhWriteImage((std::filesystem::path(dir) / "surface_back.png").string(),
                  *result.image);
   const uint8_t *back = at(*result.image, cx, cy);
-  EXPECT_LT(back[0] + back[1] + back[2], front[0] + front[1] + front[2])
-      << int(back[0]) << " vs " << int(front[0]);
+  for (int channel = 0; channel < 3; ++channel)
+    EXPECT_NEAR(back[channel], front[channel], 3) << channel;
   sensor->unloadNode();
 }
 
