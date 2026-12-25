@@ -6,6 +6,7 @@
 #include <core/PhColor.hpp>
 #include <core/PhGradient.hpp>
 #include <core/PhImage.hpp>
+#include <core/PhImageOps.hpp>
 #include <gpu/PhGpuCommandBuffer.hpp>
 #include <gpu/PhGpuDevice.hpp>
 #include <gpu/PhGpuServer.hpp>
@@ -563,6 +564,7 @@ TEST_F(PhLottieLayerRender, ItsPicturesAndGradientsAreSet) {
   EXPECT_FALSE(scene.hasLiveContent());
   EXPECT_TRUE(blue->isEnabled());
 
+  lottie->setPictureFit("logo", "Fill");
   // A file has them as plain data.
   auto *type = PhTypeRegistry::getType<PhLottieLayerComponent>();
   const PhArchive saved =
@@ -574,6 +576,10 @@ TEST_F(PhLottieLayerRender, ItsPicturesAndGradientsAreSet) {
   ASSERT_TRUE(values && values->contains("sky") && values->contains("logo"));
   EXPECT_EQ(PhGradient::fromPlain(values->at("sky")), sky);
   EXPECT_EQ(values->at("logo").toString(), blue->id());
+  const auto fits =
+      restored.pictureFits().getAs<std::map<std::string, PhVariant>>();
+  ASSERT_TRUE(fits && fits->contains("logo"));
+  EXPECT_EQ(fits->at("logo").toString(), "Fill");
 
   // An id of nothing leaves the file's own, as none does.
   lottie->setValue("logo", PhVariant("lottie-nothing"));
@@ -588,6 +594,89 @@ TEST_F(PhLottieLayerRender, ItsPicturesAndGradientsAreSet) {
   lottie->setValue("logo", {});
   draw();
   expectColour(40, 40, 1.0f, 0.0f, 0.0f);
+}
+
+// One picture, twice as wide as high, in two places as wide as high; one of
+// them is used by two layers.
+TEST_F(PhLottieLayerRender, APictureIsPutInOneOfThreeWays) {
+  using Names = std::vector<std::string>;
+  const auto place = [](const char *id, const char *name) {
+    return std::string(R"({"id":")") + id +
+           R"(","w":40,"h":40,"u":"","p":"no.png","e":0,"sid":")" + name +
+           R"("})";
+  };
+  const auto layerAt = [](const char *id, const char *at) {
+    return std::string(R"({"ty":2,"refId":")") + id +
+           R"(","ip":0,"op":60,"st":0,"sr":1,"ks":{"p":{"a":0,"k":)" + at +
+           "}}}";
+  };
+  show(R"({"v":"5.9.0","fr":30,"ip":0,"op":60,"w":100,"h":100,"assets":[)" +
+       place("p", "one") + "," + place("q", "two") + R"(],"layers":[)" +
+       layerAt("p", "[0,0]") + "," + layerAt("p", "[0,50]") + "," +
+       layerAt("q", "[50,0]") + "]}");
+  layer->setSize({kSize, kSize});
+  // A quarter of it green, one red, and half of it blue.
+  auto bands = PhImage::createSolid(80, 40, PhColor(0.0f, 0.0f, 1.0f, 1.0f));
+  for (int y = 0; y < 40; ++y)
+    for (int x = 0; x < 40; ++x)
+      bands->setPixel(
+          x, y,
+          PhColor(x < 20 ? 0.0f : 1.0f, x < 20 ? 1.0f : 0.0f, 0.0f, 1.0f));
+  const auto wide = texture("lottie-wide", PhColor(), 80, 40);
+  wide->setImage(std::move(bands));
+  const auto offered = [&] {
+    Names all;
+    const PhVariant list = lottie->pictureFitParameters();
+    for (const PhVariant &item : *list.getAs<std::vector<PhVariant>>())
+      all.push_back(item.getAs<std::map<std::string, PhVariant>>()
+                        ->at("name")
+                        .toString());
+    return all;
+  };
+  EXPECT_EQ(offered(), Names{});
+  lottie->setValue("one", PhVariant(wide->id()));
+  EXPECT_EQ(offered(), Names{"one"});
+  lottie->setValue("two", PhVariant(wide->id()));
+
+  // In the place at x, y, 80 x 80 on the canvas.
+  enum Way { Whole, Covers, Pulled };
+  const auto expectAt = [&](int x, int y, Way way) {
+    SCOPED_TRACE(way);
+    for (const int edge : {6, 74})
+      expectColour(x + 10, y + edge, way == Covers ? 1.0f : 0.0f,
+                   way == Pulled ? 1.0f : 0.0f, 0.0f);
+    expectColour(x + 10, y + 40, way == Covers ? 1.0f : 0.0f,
+                 way == Covers ? 0.0f : 1.0f, 0.0f);
+    expectColour(x + 30, y + 40, 1.0f, 0.0f, 0.0f);
+    expectColour(x + 60, y + 40, 0.0f, 0.0f, 1.0f);
+    // Nothing stands out.
+    expectColour(x + 90, y + 40, 0.0f, 0.0f, 0.0f);
+    expectColour(x + 40, y + 90, 0.0f, 0.0f, 0.0f);
+  };
+  const auto expect = [&](Way one, Way two) {
+    draw();
+    expectAt(0, 0, one);
+    expectAt(0, 100, one);
+    expectAt(100, 0, two);
+  };
+  expect(Whole, Whole);
+  // The same picture in another way beside it.
+  lottie->setPictureFit("one", "Fill");
+  expect(Covers, Whole);
+  lottie->setPictureFit("two", "Stretch");
+  expect(Covers, Pulled);
+  lottie->setPictureFit("two", "Fill");
+  expect(Covers, Covers);
+  // Another picture is put as the one before.
+  const auto next = texture("lottie-next", PhColor(), 80, 40);
+  next->setImage(
+      PhImageOps::convert(*wide->acquireImage(), PhPixelFormat::RGBA8));
+  lottie->setValue("one", PhVariant(next->id()));
+  expect(Covers, Covers);
+  lottie->setPictureFit("one", "nonsense");
+  expect(Whole, Covers);
+  lottie->setPictureFits({});
+  expect(Whole, Whole);
 }
 
 // A camera or a movie in a picture's place: each frame is seen, and none is

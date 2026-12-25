@@ -53,6 +53,17 @@ PhVariant plainMembersOf(const PhVariant &given) {
   return all;
 }
 
+PhLottie::Fit fitOf(const PhVariant &fits, const std::string &name) {
+  const auto members = fits.getAs<Members>();
+  const auto at = members->find(name);
+  const std::string how = at != members->end() && at->second.isString()
+                              ? at->second.toString()
+                              : std::string();
+  return how == "Fill"      ? PhLottie::Fit::Fill
+         : how == "Stretch" ? PhLottie::Fit::Stretch
+                            : PhLottie::Fit::Fit;
+}
+
 // None if there is no such texture, or it does not come up.
 PhLease<PhTextureResource> textureOf(const std::string &id) {
   std::string error;
@@ -116,6 +127,7 @@ struct PhLottieLayerComponent::Impl final : MachineRun::Stage {
   // Their values are never changed in place: whoever read them holds the same.
   PhVariant values{std::make_shared<Members>()};
   PhVariant inputs{std::make_shared<Members>()};
+  PhVariant fits{std::make_shared<Members>()};
   bool themeIsNew = false, valuesAreNew = false; // to the animation
   // The textures shown in place of the file's pictures, by the slots' names.
   struct Picture {
@@ -216,16 +228,21 @@ struct PhLottieLayerComponent::Impl final : MachineRun::Stage {
     return true;
   }
 
+  // The id of the texture that is set there.
+  std::string pictureAt(const std::string &name) const {
+    const auto given = values.getAs<Members>();
+    const auto value = given->find(name);
+    return value != given->end() && value->second.isString()
+               ? value->second.toString()
+               : std::string();
+  }
   void findPictures() {
     std::map<std::string, Picture> next;
-    const auto given = values.getAs<Members>();
     if (file)
       for (const std::string &name : file->openPictures()) {
-        const auto value = given->find(name);
-        if (value == given->end() || !value->second.isString() ||
-            value->second.toString().empty())
+        const std::string id = pictureAt(name);
+        if (id.empty())
           continue;
-        const std::string id = value->second.toString();
         Picture &one = next[name];
         if (const auto at = pictures.find(name);
             at != pictures.end() && at->second.id == id)
@@ -271,7 +288,7 @@ struct PhLottieLayerComponent::Impl final : MachineRun::Stage {
     if (lottie && std::exchange(valuesAreNew, false)) {
       PhLottie::Pictures shown;
       for (const auto &[name, one] : pictures)
-        shown[name] = one.image;
+        shown[name] = {one.image, fitOf(fits, name)};
       if (lottie->setValues(*values.getAs<Members>(), themed, shown))
         drawn.reset();
     }
@@ -394,8 +411,8 @@ void PhLottieLayerComponent::setAnimation(PhRef<PhLottieResource> animation) {
 }
 void PhLottieLayerComponent::tellOfFile() {
   for (const char *property :
-       {"parameters", "duration", "hasClips", "hasThemes", "hasStateMachines",
-        "inputParameters"})
+       {"parameters", "pictureFitParameters", "duration", "hasClips",
+        "hasThemes", "hasStateMachines", "inputParameters"})
     notifyPropertyChanged(property);
 }
 
@@ -432,8 +449,8 @@ void PhLottieLayerComponent::setClip(const std::string &clip) {
   _impl->clip = clip;
   if (!_impl->led)
     _impl->playback.restart();
-  for (const char *property :
-       {"clip", "parameters", "duration", "position", "hasThemes"})
+  for (const char *property : {"clip", "parameters", "pictureFitParameters",
+                               "duration", "position", "hasThemes"})
     notifyPropertyChanged(property);
 }
 std::string PhLottieLayerComponent::clipOptions() const {
@@ -483,6 +500,7 @@ void PhLottieLayerComponent::setValues(const PhVariant &values) {
   _impl->valuesAreNew = true;
   _impl->picturesAreNew = true;
   notifyPropertyChanged("values");
+  notifyPropertyChanged("pictureFitParameters");
 }
 void PhLottieLayerComponent::setValue(const std::string &name,
                                       const PhVariant &value) {
@@ -498,6 +516,46 @@ PhVariant PhLottieLayerComponent::parameters() const {
   if (const auto file = _impl->chosen())
     return file->parameters(_impl->theme);
   return PhVariant(std::make_shared<std::vector<PhVariant>>());
+}
+
+const PhVariant &PhLottieLayerComponent::pictureFits() const {
+  return _impl->fits;
+}
+void PhLottieLayerComponent::setPictureFits(const PhVariant &fits) {
+  _impl->fits = membersOf(fits);
+  _impl->valuesAreNew = true;
+  notifyPropertyChanged("pictureFits");
+}
+void PhLottieLayerComponent::setPictureFit(const std::string &name,
+                                           const std::string &fit) {
+  Members members = *_impl->fits.getAs<Members>();
+  if (fit.empty())
+    members.erase(name);
+  else
+    members[name] = fit;
+  setPictureFits(PhVariant(std::make_shared<Members>(std::move(members))));
+}
+PhVariant PhLottieLayerComponent::pictureFitParameters() const {
+  auto list = std::make_shared<std::vector<PhVariant>>();
+  if (const auto file = _impl->chosen())
+    for (const std::string &name : file->openPictures()) {
+      if (_impl->pictureAt(name).empty())
+        continue;
+      auto item = std::make_shared<Members>();
+      (*item)["name"] = name;
+      (*item)["label"] = name + " Fit";
+      (*item)["after"] = "values/" + name;
+      (*item)["type"] = std::string("choice");
+      (*item)["options"] = std::string("Fit\nFill\nStretch");
+      (*item)["default"] = std::string("Fit");
+      (*item)["description"] =
+          std::string("How a picture of another shape is put where the file "
+                      "has its own. Fit shows all of it, Fill covers the place "
+                      "and cuts off what stands out, Stretch pulls it to the "
+                      "same shape.");
+      list->push_back(PhVariant(std::move(item)));
+    }
+  return PhVariant(std::move(list));
 }
 
 const std::string &PhLottieLayerComponent::marker() const {
@@ -935,6 +993,22 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The values the file leaves open: a list of {name, type, "
             "description, default}.")
+      .property("pictureFits", &Lottie::pictureFits, &Lottie::setPictureFits)
+      .meta(PhMeta::Label, "Picture Fits")
+      .meta(PhMeta::Widget, "parameters")
+      .meta(PhMeta::WidgetSource, "pictureFitParameters")
+      .meta(
+          PhMeta::Description,
+          "How each picture in Values is put where the file has its own, an "
+          "object by the same names: \"Fit\" shows all of it, \"Fill\" covers "
+          "the place and cuts off what stands out, \"Stretch\" pulls it to "
+          "the same shape. One left out is Fit.")
+      .readOnlyProperty("pictureFitParameters", &Lottie::pictureFitParameters)
+      .meta(PhMeta::EditorVisible, false)
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::Description,
+            "The pictures that are set: a list of {name, type, description, "
+            "default, options}.")
       .method("stateMachineOptions", &Lottie::stateMachineOptions)
       .property("stateMachine", &Lottie::stateMachine, &Lottie::setStateMachine)
       .meta(PhMeta::Label, "State Machine")
@@ -1021,6 +1095,11 @@ PH_REGISTRATION {
       .params({"name", "value"})
       .meta(PhMeta::Description,
             "Set one value; no value is the file's own again.")
+      .method("setPictureFit", &Lottie::setPictureFit)
+      .params({"name", "fit"})
+      .meta(PhMeta::Description,
+            "Set how one picture is put: \"Fit\", \"Fill\" or \"Stretch\"; an "
+            "empty text is Fit.")
       .method("setInput", &Lottie::setInput)
       .params({"name", "value"})
       .meta(PhMeta::Description,

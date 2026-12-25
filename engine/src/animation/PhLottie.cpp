@@ -17,6 +17,7 @@
 #include <map>
 #include <mutex>
 #include <numbers>
+#include <optional>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -39,7 +40,7 @@ using ImagePtr = std::shared_ptr<const PhImage>;
 // Of ThorVG's paints, by where their pixels are.
 struct Shown {
   ImagePtr image;
-  bool isSet = false; // in place of the file's own
+  std::optional<PhLottie::Fit> fit; // of one in place of the file's own
 };
 using ImageMap = std::map<const void *, Shown>;
 
@@ -502,14 +503,25 @@ private:
     const auto [at, isNew] = _images.try_emplace(picture.bitmap->data);
     if (isNew)
       at->second.image = imageOf(*picture.bitmap);
-    const auto &[image, isSet] = at->second;
+    const auto &[image, fit] = at->second;
     const float w = picture.loader->w, h = picture.loader->h;
-    const float scale = std::min(picture.w / w, picture.h / h);
-    const float part = isSet ? 0.5f : 0.0f; // in the middle
-    const tvg::Matrix sized{scale, 0.0f,  part * (picture.w - w * scale),
-                            0.0f,  scale, part * (picture.h - h * scale),
-                            0.0f,  0.0f,  1.0f};
-    _canvas.drawImage(image, transformOf(m * moved * sized), opacity);
+    float x = picture.w / w, y = picture.h / h;
+    // Another shape alone stands out.
+    const bool isCut =
+        fit == PhLottie::Fit::Fill && std::abs(x - y) > 1e-4f * std::max(x, y);
+    if (fit != PhLottie::Fit::Stretch)
+      x = y = isCut ? std::max(x, y) : std::min(x, y);
+    const float part = fit ? 0.5f : 0.0f; // in the middle
+    const tvg::Matrix place = m * moved;
+    const tvg::Matrix sized{x,    0.0f, part * (picture.w - w * x),
+                            0.0f, y,    part * (picture.h - h * y),
+                            0.0f, 0.0f, 1.0f};
+    if (isCut)
+      _canvas.pushClip(PhVectorPath::rect(0.0f, 0.0f, picture.w, picture.h),
+                       transformOf(place));
+    _canvas.drawImage(image, transformOf(place * sized), opacity);
+    if (isCut)
+      _canvas.popClip();
   }
 
   void text(tvg::TextImpl &text, const tvg::Matrix &m, float opacity) {
@@ -583,7 +595,8 @@ struct PhLottie::Impl {
   bool areSetOld = false, areDecodedOld = false;
   struct Set {
     ImagePtr given, shown; // the same, or that as ThorVG takes it
-    std::string path;      // what it asks for it by
+    Fit fit = Fit::Fit;
+    std::string path; // what it asks for it by
   };
   std::map<std::string, Set> set; // by the slots' names
   uint64_t setCount = 0;          // so far, for the paths
@@ -649,7 +662,9 @@ struct PhLottie::Impl {
     const ImagePtr image = isSet ? given->second.shown : file(source);
     if (!image)
       return true;
-    images[image->data()] = {image, isSet};
+    Shown &shown = images[image->data()];
+    shown.image = image;
+    shown.fit = isSet ? std::optional(given->second.fit) : std::nullopt;
     static_cast<tvg::Picture *>(paint)->load(
         reinterpret_cast<const uint32_t *>(image->data()),
         static_cast<uint32_t>(image->width()),
@@ -684,18 +699,29 @@ struct PhLottie::Impl {
     return made;
   }
 
+  static ImagePtr copyOf(const PhImage &image) {
+    auto copy = std::make_shared<PhImage>(image.width(), image.height(),
+                                          image.format());
+    std::copy_n(image.data(), image.totalBytes(), copy->data());
+    copy->setColorSpace(image.colorSpace());
+    copy->setMipmaps(image.mipmaps());
+    return copy;
+  }
+
   // Takes the pictures that are to be set. What of them ThorVG can be asked to
   // show, by the names of their slots.
   std::map<std::string, PhLottieContents::Picture>
   take(const Pictures &pictures) {
     std::map<std::string, Set> next;
     std::map<std::string, PhLottieContents::Picture> taken;
-    for (const auto &[name, image] : pictures) {
+    for (const auto &[name, picture] : pictures) {
+      const auto &[image, fit] = picture;
       if (!image || !image->isValid())
         continue;
       Set one;
-      if (const auto at = set.find(name);
-          at != set.end() && at->second.given == image) {
+      if (const auto at = set.find(name); at != set.end() &&
+                                          at->second.given == image &&
+                                          at->second.fit == fit) {
         one = at->second;
       } else {
         const bool isPlain =
@@ -703,6 +729,15 @@ struct PhLottie::Impl {
         one.given = image;
         one.shown =
             isPlain ? image : PhImageOps::convert(*image, PhPixelFormat::RGBA8);
+        one.fit = fit;
+        one.path = "set:" + std::to_string(++setCount);
+      }
+      // A picture is told by where its pixels are: put in two ways it is two.
+      if (one.shown && std::ranges::any_of(next, [&](const auto &other) {
+            return other.second.shown == one.shown &&
+                   other.second.fit != one.fit;
+          })) {
+        one.shown = copyOf(*one.shown);
         one.path = "set:" + std::to_string(++setCount);
       }
       if (one.shown && one.shown->isValid())
@@ -721,8 +756,8 @@ struct PhLottie::Impl {
     if (!std::exchange(areSetOld, false) && !isDecoded)
       return;
     std::erase_if(images, [&](const auto &each) {
-      const auto &[image, isSet] = each.second;
-      if (isSet)
+      const auto &[image, fit] = each.second;
+      if (fit)
         return std::ranges::none_of(
             set, [&](const auto &one) { return one.second.shown == image; });
       return isDecoded && std::ranges::none_of(files, [&](const auto &one) {

@@ -34,8 +34,7 @@ PhVariant parametersOf(const std::vector<PhLottie::Slot> &slots) {
         slot.kind == Kind::Color
             ? "Left open in the file. How opaque it is, the file says."
         : slot.kind == Kind::Picture
-            ? "Left open in the file. All of the picture is seen, as large as "
-              "it fits where the file has its own."
+            ? "Left open in the file. A texture in place of the file's own."
             : "Left open in the file.");
     (*item)["default"] = slot.value;
     if (slot.kind == Kind::Picture)

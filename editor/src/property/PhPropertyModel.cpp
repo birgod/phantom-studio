@@ -4602,7 +4602,17 @@ void appendMemberRows(const PhPropertyInfo *property, const PhVariant &value,
           row["typeName"] = QStringLiteral("enum");
           row["enumValues"] = offered;
         }
-      rows.append(row);
+      // One that belongs to a member of another property goes under it.
+      qsizetype place = rows.size();
+      if (const std::string after = memberText(*parameter, "after");
+          !after.empty()) {
+        const QString above =
+            QString::fromStdString(std::string(kMemberRow) + after);
+        for (qsizetype i = 0; i < rows.size(); ++i)
+          if (rows[i].toMap().value("name").toString() == above)
+            place = i + 1;
+      }
+      rows.insert(place, row);
     }
     return;
   }

@@ -402,6 +402,10 @@ TEST_F(PhLottiePlaybackTest, GradientsAndPicturesAreLeftOpenToo) {
       PhImage::createSolid(4, 4, PhColor(1.0f, 0.0f, 0.0f, 1.0f));
   EXPECT_TRUE(lottie.setValues({}, {}, {{"logo", image}}));
   EXPECT_FALSE(lottie.setValues({}, {}, {{"logo", image}}));
-  EXPECT_TRUE(lottie.setValues({}, {}, {{"logo", nullptr}}));
+  EXPECT_TRUE(
+      lottie.setValues({}, {}, {{"logo", {image, PhLottie::Fit::Fill}}}));
+  EXPECT_FALSE(
+      lottie.setValues({}, {}, {{"logo", {image, PhLottie::Fit::Fill}}}));
+  EXPECT_TRUE(lottie.setValues({}, {}, {{"logo", PhLottie::Picture()}}));
   EXPECT_FALSE(lottie.setValues({}, {}, {{"sky", image}, {"nobody", image}}));
 }

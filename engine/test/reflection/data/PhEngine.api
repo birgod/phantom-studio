@@ -7319,6 +7319,7 @@ type SceneComposite.LottieLayerComponent : LayerComponent
   method playMarker(marker: string) -> void
   method seek(seconds: double) -> void
   method setInput(name: string, value: Variant) -> void
+  method setPictureFit(name: string, fit: string) -> void
   method setValue(name: string, value: Variant) -> void
   method stateMachineOptions() -> string
   method stop() -> void
@@ -7335,6 +7336,8 @@ type SceneComposite.LottieLayerComponent : LayerComponent
   property loop: bool
   property marker: string
   property parameters: Variant [readonly] [transient]
+  property pictureFitParameters: Variant [readonly] [transient]
+  property pictureFits: Variant
   property playOnStart: bool
   property playbackRate: double
   property playing: bool [transient]

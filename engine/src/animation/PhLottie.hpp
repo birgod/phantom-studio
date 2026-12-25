@@ -13,6 +13,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 class PhImage;
@@ -81,10 +82,21 @@ public:
   // is the file's own again, moving as it does there; one of a name or a kind
   // it does not have is left alone. True if anything is another than before.
   // With a `theme` (PhLottieContents::themed) its values are the file's own.
-  // Of a picture the value is not looked at, but what is in `pictures`: all of
-  // it is seen in the middle of where the file's own is. Nobody may change one
-  // that was given here.
-  using Pictures = std::map<std::string, std::shared_ptr<const PhImage>>;
+  // Of a picture the value is not looked at, but what is in `pictures`. Nobody
+  // may change one that was given here.
+  //
+  // How it is put where the file has its own, where that has another shape:
+  // all of it in the middle, as large as it is all over the place with what
+  // stands out cut off, or pulled to the same shape.
+  enum class Fit : uint8_t { Fit, Fill, Stretch };
+  struct Picture {
+    std::shared_ptr<const PhImage> image;
+    Fit fit = Fit::Fit;
+    Picture() = default;
+    Picture(std::shared_ptr<const PhImage> image, Fit fit = Fit::Fit)
+        : image(std::move(image)), fit(fit) {}
+  };
+  using Pictures = std::map<std::string, Picture>;
   bool setValues(const std::map<std::string, PhVariant> &values,
                  const PhArchive &theme = {}, const Pictures &pictures = {});
 

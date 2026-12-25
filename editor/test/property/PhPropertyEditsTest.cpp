@@ -1794,6 +1794,21 @@ TEST_F(PhPropertyEditsTest, ALottiesGradientsAndPicturesHaveRows) {
       phMakeRefEdit(&lottie, "member:values/logo", texture->id(), texture)));
   EXPECT_EQ(row("member:values/logo")["value"].toString(), "lottie-row");
   EXPECT_EQ(row("member:values/logo")["valueName"].toString(), "Photo");
+  // How it is put there is the next row, as long as there is one.
+  const auto rows = phReflectedPropertiesFor(
+      &lottie, PhTypeRegistry::getType<PhLottieLayerComponent>());
+  qsizetype logo = 0;
+  while (logo < rows.size() &&
+         rows[logo].toMap()["name"].toString() != "member:values/logo")
+    ++logo;
+  ASSERT_LT(logo + 1, rows.size());
+  const QVariantMap fit = rows[logo + 1].toMap();
+  EXPECT_EQ(fit["name"].toString(), "member:pictureFits/logo");
+  EXPECT_EQ(fit["value"].toString(), "Fit");
+  EXPECT_EQ(fit["options"].toList().size(), 3);
+  ASSERT_TRUE(
+      apply(phMakeValueEdit(&lottie, "member:pictureFits/logo", "Fill")));
+  EXPECT_EQ(row("member:pictureFits/logo")["value"].toString(), "Fill");
   // Nothing else goes there, nor a texture where no picture is.
   EXPECT_FALSE(
       phMakeRefEdit(&lottie, "member:values/logo", animation->id(), animation));
@@ -1801,6 +1816,7 @@ TEST_F(PhPropertyEditsTest, ALottiesGradientsAndPicturesHaveRows) {
       phMakeRefEdit(&lottie, "member:values/sky", texture->id(), texture));
   ASSERT_TRUE(apply(phMakeRefEdit(&lottie, "member:values/logo", "", nullptr)));
   EXPECT_EQ(row("member:values/logo")["value"].toString(), "");
+  EXPECT_TRUE(row("member:pictureFits/logo").isEmpty());
   server.destroy("lottie-row");
 }
 

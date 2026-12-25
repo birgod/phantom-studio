@@ -80,6 +80,13 @@ public:
   // What `values` can hold (PhLottieResource::File::parameters).
   PhVariant parameters() const;
 
+  // How each picture in `values` is put where the file has its own, by the same
+  // names: "Fit", "Fill" or "Stretch" (PhLottie::Fit). One left out is Fit.
+  const PhVariant &pictureFits() const;
+  void setPictureFits(const PhVariant &fits);
+  void setPictureFit(const std::string &name, const std::string &fit);
+  PhVariant pictureFitParameters() const; // what `pictureFits` can hold
+
   // Empty for all of it, as a name the file does not have is. Another one
   // begins at its start, and plays if this one did.
   const std::string &marker() const;
