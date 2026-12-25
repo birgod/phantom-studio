@@ -1022,7 +1022,8 @@ ph_gtest_discover_tests(PhVectorRenderer2dRenderTest PROPERTIES ${PH_GPU_TEST})
 
 add_executable(PhLottieRenderTest ${CMAKE_CURRENT_SOURCE_DIR}/PhLottieRenderTest.cpp)
 
-target_link_libraries(PhLottieRenderTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+# libwebp writes a picture ThorVG does not read.
+target_link_libraries(PhLottieRenderTest PRIVATE PhEngine WebP::webp GTest::gtest GTest::gtest_main)
 
 set_target_properties(PhLottieRenderTest PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"

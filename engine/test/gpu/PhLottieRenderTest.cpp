@@ -1,6 +1,7 @@
 #include <PhEngine.hpp>
 #include <animation/PhLottie.hpp>
 #include <codec/PhCodecs.hpp>
+#include <core/PhByteArray.hpp>
 #include <core/PhImage.hpp>
 #include <font/PhFontSystem.hpp>
 #include <gpu/PhGpuCommandBuffer.hpp>
@@ -10,6 +11,7 @@
 #include <os/PhFile.hpp>
 #include <render/PhVectorCanvas2d.hpp>
 #include <render/PhVectorRenderer2d.hpp>
+#include <serialization/PhArchive.hpp>
 
 #include <array>
 #include <cmath>
@@ -22,6 +24,7 @@
 #include <vector>
 
 #include <gtest/gtest.h>
+#include <webp/encode.h>
 
 // Lottie files as they are seen: shapes, pictures, texts and effects.
 namespace {
@@ -225,6 +228,61 @@ TEST_F(PhLottieRender, ShowsAPictureInTheFile) {
   EXPECT_TRUE(near(picture.at(20, 20), {0, 255, 0, 255}));
   EXPECT_TRUE(near(picture.at(44, 44), {0, 0, 128, 128}));
   EXPECT_NEAR(picture.covered(), 32.0 * 32.0 * 0.75, 4.0);
+}
+
+// ThorVG reads PNG and JPEG alone; the others are the engine's to read.
+TEST_F(PhLottieRender, ShowsAWebpInTheFile) {
+  const PhImage image = twoColors();
+  uint8_t *made = nullptr;
+  const size_t size = WebPEncodeLosslessRGBA(image.data(), 8, 8, 8 * 4, &made);
+  const std::string webp = base64(std::vector<uint8_t>(made, made + size));
+  WebPFree(made);
+  PhByteArray png;
+  ASSERT_TRUE(PhEncodeImage(image, "png", png));
+  const auto expectShown = [&](const std::string &how) {
+    const Picture picture = render();
+    EXPECT_TRUE(near(picture.at(20, 20), {0, 255, 0, 255})) << how;
+    EXPECT_TRUE(near(picture.at(44, 44), {0, 0, 128, 128})) << how;
+    EXPECT_NEAR(picture.covered(), 32.0 * 32.0 * 0.75, 4.0) << how;
+    EXPECT_TRUE(_lottie.missingPictures().empty()) << how;
+  };
+  for (const std::string &how :
+       {R"("u":"","e":1,"p":"data:image/webp;base64,)" + webp,
+        R"("e":1,"u":"images/","p":"data:image/webp;base64,)" + webp,
+        R"("u":"","e":1,"p":"data:image\/webp;base64,)" + webp,
+        R"("u":"","e":0,"p":"data:image/webp;base64,)" + webp,
+        // What it is not.
+        R"("u":"","e":1,"p":"data:image/png;base64,)" + webp,
+        // One of ThorVG's that is not said to be in the file.
+        R"("u":"","p":"data:image/png;base64,)" + base64(png)}) {
+    ASSERT_TRUE(_lottie.load(pictureFile(how + '"'))) << how;
+    expectShown(how);
+  }
+
+  // As the value of a slot, and as a theme's.
+  const auto slot = [&](const std::string &data) {
+    return R"({"logo":{"p":{"id":"l","w":16,"h":16,"u":"","e":1,"p":")" + data +
+           "\"}}}";
+  };
+  const std::string data = "data:image/webp;base64," + webp;
+  std::string file = pictureFile(R"("sid":"logo","u":"","e":0,"p":"no.png")");
+  file.insert(1, R"("slots":)" + slot(data) + ",");
+  ASSERT_TRUE(_lottie.load(file));
+  expectShown("a slot");
+  ASSERT_TRUE(
+      _lottie.load(pictureFile(R"("sid":"logo","u":"","e":0,"p":"no.png")")));
+  EXPECT_EQ(render().covered(), 0.0);
+  EXPECT_TRUE(_lottie.setValues({}, PhArchive::fromJson(slot(data))));
+  EXPECT_NEAR(render().covered(), 32.0 * 32.0 * 0.75, 4.0);
+  EXPECT_TRUE(_lottie.setValues({}));
+  EXPECT_EQ(render().covered(), 0.0);
+
+  // One nobody reads is told by a name one can read.
+  ASSERT_TRUE(_lottie.load(
+      pictureFile(R"("u":"","e":1,"p":"data:image/avif;base64,AAAAAAAA")")));
+  EXPECT_EQ(render().covered(), 0.0);
+  EXPECT_EQ(_lottie.missingPictures(),
+            std::vector<std::string>{"data:image/avif"});
 }
 
 // By whatever path the exporter gave it, and never from beside the archive.

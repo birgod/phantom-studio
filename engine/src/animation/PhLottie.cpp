@@ -4,6 +4,7 @@
 #include "animation/PhLottieFile.hpp"
 #include "animation/PhLottieFonts.hpp"
 #include "codec/PhCodecs.hpp"
+#include "core/PhBase64.hpp"
 #include "core/PhImage.hpp"
 #include "core/PhImageOps.hpp"
 #include "core/PhLog.hpp"
@@ -580,6 +581,71 @@ bool isInside(std::string_view path) {
   return true;
 }
 
+// ── Pictures within a file ───────────────────────────────────────────────────
+
+constexpr std::string_view kPictureData = "data:image/", kBase64 = "base64,";
+
+// Whether ThorVG reads it itself: it has a PNG and a JPEG reader. By its bytes,
+// as browsers go by them and not by what it is said to be.
+bool isOfThorVg(std::string_view data) {
+  const size_t at = data.substr(0, 64).find(kBase64);
+  if (at == std::string_view::npos)
+    return false;
+  data.remove_prefix(at + kBase64.size());
+  return data.starts_with("iVBOR") || data.starts_with("/9j/") ||
+         data.starts_with("\\/9j"); // as JSON may have it
+}
+
+// Lets ThorVG ask for the picture (Impl::resolve), as for one that is a file,
+// where it could not read it. Whether it is such a one.
+bool askFor(PhArchive &asset) {
+  if (!asset.isObject())
+    return false;
+  const std::string data = asset.value("p", "");
+  if (!data.starts_with(kPictureData) || isOfThorVg(data))
+    return false;
+  asset["u"] = PhArchive("");
+  asset["e"] = PhArchive(0);
+  return true;
+}
+bool askForSlots(PhArchive &slots) {
+  bool isAny = false;
+  if (slots.isObject())
+    for (auto &[name, slot] : slots.members())
+      if (slot.isObject() && std::as_const(slot)["p"].isObject())
+        isAny |= askFor(slot["p"]);
+  return isAny;
+}
+
+// The file with that done, or nothing where it is good as it is: nearly always,
+// which its text tells.
+std::string askingForPictures(std::string_view json) {
+  bool isAny = false;
+  for (size_t at = json.find("data:image"); at != std::string_view::npos;
+       at = json.find("data:image", at + 1))
+    isAny |= !isOfThorVg(json.substr(at));
+  if (!isAny)
+    return {};
+  PhArchive file = PhArchive::fromJson(json);
+  if (!file.isObject())
+    return {};
+  isAny = false;
+  if (std::as_const(file)["assets"].isArray())
+    for (PhArchive &asset : file["assets"].elements())
+      isAny |= askFor(asset);
+  if (std::as_const(file)["slots"].isObject())
+    isAny |= askForSlots(file["slots"]);
+  return isAny ? file.toJson() : std::string();
+}
+
+// What to call a picture that is not there.
+std::string nameOf(const std::string &source) {
+  return source.starts_with("data:")
+             ? source.substr(0,
+                             std::min<size_t>(source.find_first_of(";,"), 40))
+             : source;
+}
+
 } // namespace
 
 struct PhLottie::Impl {
@@ -675,6 +741,15 @@ struct PhLottie::Impl {
   }
 
   bool readPicture(std::string_view name, PhImage &read) const {
+    if (name.starts_with("data:")) {
+      const size_t at = name.substr(0, 64).find(kBase64);
+      const auto bytes = at == std::string_view::npos
+                             ? std::nullopt
+                             : phBase64Decode(name.substr(at + kBase64.size()));
+      return bytes &&
+             PhDecodeImage(reinterpret_cast<const uint8_t *>(bytes->data()),
+                           bytes->size(), read);
+    }
     if (packed)
       if (const std::string *bytes = find(*packed, name))
         return PhDecodeImage(
@@ -690,7 +765,8 @@ struct PhLottie::Impl {
     ImagePtr &made = files[std::string(name)];
     PhImage read;
     if (!readPicture(name, read)) {
-      PH_LOG_WARN("Lottie: the picture \"{}\" is not there", name);
+      PH_LOG_WARN("Lottie: the picture \"{}\" is not there or cannot be read",
+                  nameOf(std::string(name)));
       return made;
     }
     auto plain = PhImageOps::convert(read, PhPixelFormat::RGBA8);
@@ -832,7 +908,9 @@ bool PhLottie::load(std::string_view json, const std::string &folder,
                              paint, std::string_view(source));
       },
       _impl.get(), false);
-  if (picture->load(json.data(), static_cast<uint32_t>(json.size()), "lot",
+  const std::string asking = askingForPictures(json);
+  const std::string_view text = asking.empty() ? json : asking;
+  if (picture->load(text.data(), static_cast<uint32_t>(text.size()), "lot",
                     std::string(Impl::kFolder).c_str(),
                     true) != tvg::Result::Success ||
       picture->size(&all.width, &all.height) != tvg::Result::Success ||
@@ -885,13 +963,14 @@ bool PhLottie::setValues(const std::map<std::string, PhVariant> &values,
   Impl &all = *_impl;
   if (!isLoaded())
     return false;
-  const PhArchive shown = all.contents->pictures(all.take(pictures), theme);
+  PhArchive shown = all.contents->pictures(all.take(pictures), theme);
+  askForSlots(shown);
   std::string json = all.contents->slotJson(values, theme, shown);
   if (json == all.given)
     return false;
   all.areSetOld = true;
   std::string unset;
-  for (const auto &[name, slot] : shown.members()) {
+  for (const auto &[name, slot] : std::as_const(shown).members()) {
     const std::string path = slot["p"].value("p", "");
     unset += name + (path.starts_with("set:") ? "\n" : slot.toJson());
     // One within the theme is decoded anew each time.
@@ -940,7 +1019,7 @@ std::vector<std::string> PhLottie::missingPictures() const {
   std::vector<std::string> names;
   for (const auto &[name, image] : _impl->files)
     if (!image)
-      names.push_back(name);
+      names.push_back(nameOf(name));
   return names;
 }
 

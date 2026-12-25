@@ -9,6 +9,7 @@
 #include "os/PhFilePath.hpp"
 #include "reflection/PhReflection.hpp"
 
+#include <algorithm>
 #include <format>
 #include <map>
 #include <utility>
@@ -300,8 +301,21 @@ void PhLottieResource::onLoad() {
       missing.insert(missing.end(), each->missing().begin(),
                      each->missing().end());
     }
+    // Those within the file are called by their kind (missingPictures()).
+    const auto inside =
+        std::ranges::stable_partition(missing, [](const std::string &name) {
+          return !name.starts_with("data:");
+        });
+    const std::string kind =
+        inside.empty() ? std::string() : inside.front().substr(5);
+    missing.erase(inside.begin(), inside.end());
     const PhVector2f pixels = size();
-    if (!missing.empty())
+    if (missing.empty() && !kind.empty())
+      _impl->status.warning(std::format(
+          "A picture in it cannot be read: {}. Have it written as PNG, JPEG or "
+          "WebP.",
+          kind));
+    else if (!missing.empty())
       _impl->status.warning(std::format(
           "{}{} not there: {}", missing.front(),
           missing.size() == 1

@@ -278,6 +278,16 @@ TEST_F(PhLottiePlaybackTest, AFileIsReadForAnyNumberOfPlayers) {
   EXPECT_NE(resource.status().message.find("p.png"), std::string::npos)
       << resource.status().message;
 
+  // One within the file does not lie beside it.
+  std::string inside = kWithPicture;
+  inside.replace(inside.find("p.png"), 5, "data:image/avif;base64,AAAA");
+  std::ofstream(path) << inside;
+  resource.reload();
+  EXPECT_EQ(resource.status().severity, PhSeverity::Warning);
+  EXPECT_NE(resource.status().message.find("cannot be read: image/avif."),
+            std::string::npos)
+      << resource.status().message;
+
   std::ofstream(path) << R"({"layers": 3, "w": 1, "h": 1, "op": 1})";
   EXPECT_FALSE(PhLottieResource::claimsFile(path.string()));
   resource.reload();
