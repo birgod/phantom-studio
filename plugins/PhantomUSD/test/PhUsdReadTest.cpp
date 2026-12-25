@@ -604,6 +604,41 @@ TEST(PhUsdRead, ACoatIsAsUnevenAsWhatIsBelowIt) {
   EXPECT_EQ(bare.coatNormalMap, -1);
 }
 
+// Red is read for how much of a coat there is, green for how rough it is.
+TEST(PhUsdRead, ACoatHasTexturesOfItsOwn) {
+  PhUsdTestFiles files;
+  files.png("coat.png", {11, 22, 33});
+  files.png("rough.png", {40});
+  const auto of = [&](const std::string &inputs) {
+    return read(files.usda(
+        "a.usda", withMaterial(inputs, textureNode("Coat", "coat.png", kRaw) +
+                                           textureNode("Rough", "rough.png"))));
+  };
+  const auto packed = of(from("float", "clearcoat", "Coat", "r") +
+                         from("float", "clearcoatRoughness", "Coat", "g"));
+  const auto &both = packed.materials.at(0);
+  ASSERT_EQ(packed.textures.size(), 1u);
+  EXPECT_EQ(packed.textures[0].key, "coat.png");
+  EXPECT_EQ(both.coatWeightMap, 0);
+  EXPECT_EQ(both.coatRoughnessMap, 0);
+  EXPECT_FLOAT_EQ(both.coatWeight, 1.0f);
+  EXPECT_FLOAT_EQ(both.coatRoughness, 1.0f);
+
+  const auto grey = of("float inputs:clearcoat = 0.5\n" +
+                       from("float", "clearcoatRoughness", "Rough", "r"));
+  const auto &rough = grey.materials.at(0);
+  EXPECT_FLOAT_EQ(rough.coatWeight, 0.5f);
+  EXPECT_EQ(rough.coatWeightMap, -1);
+  ASSERT_GE(rough.coatRoughnessMap, 0);
+  ASSERT_EQ(grey.textures[rough.coatRoughnessMap].channels, 3);
+  EXPECT_EQ(grey.textures[rough.coatRoughnessMap].data.data()[1], 40);
+
+  // Without a coat its textures are nobody's.
+  const auto bare = of(from("float", "clearcoatRoughness", "Rough", "r"));
+  EXPECT_EQ(bare.materials.at(0).coatRoughnessMap, -1);
+  EXPECT_TRUE(bare.textures.empty());
+}
+
 TEST(PhUsdRead, TakesATextureAsItIsWhereTheEngineReadsItSo) {
   PhUsdTestFiles files;
   files.png("tex/color.png", {200, 100, 50});

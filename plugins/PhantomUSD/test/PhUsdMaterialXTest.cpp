@@ -285,6 +285,57 @@ TEST(PhUsdMaterialX, FlattensNormalsAsFarAsItIsTold) {
   EXPECT_NEAR(normal[2], 255, 1);
 }
 
+TEST(PhUsdMaterialX, ReadsTheTexturesOfEverySurfacesCoat) {
+  PhUsdTestFiles files;
+  files.png("coat.png", {100, 22, 33});
+  files.png("scratches.png", {128, 128, 255});
+  files.png("bumps.png", {120, 130, 255});
+  struct Names {
+    const char *id, *weight, *roughness, *coatNormal, *normal;
+  };
+  const std::string nodes =
+      shader("Half", "ND_multiply_float",
+             from("float", "in1", "Parts", "outr") +
+                 "        float inputs:in2 = 0.5\n") +
+      shader("Parts", "ND_separate3_vector3", from("float3", "in", "Coat")) +
+      shader("Coat", "ND_image_vector3", file("coat.png")) +
+      shader("Scratched", "ND_normalmap_float",
+             from("float3", "in", "Scratches")) +
+      shader("Scratches", "ND_image_vector3", file("scratches.png")) +
+      shader("Bumped", "ND_normalmap_float", from("float3", "in", "Bumps")) +
+      shader("Bumps", "ND_image_vector3", file("bumps.png"));
+  for (const Names &names :
+       {Names{kOpenPbr.c_str(), "coat_weight", "coat_roughness",
+              "geometry_coat_normal", "geometry_normal"},
+        Names{kStandard.c_str(), "coat", "coat_roughness", "coat_normal",
+              "normal"},
+        Names{"ND_gltf_pbr_surfaceshader", "clearcoat", "clearcoat_roughness",
+              "clearcoat_normal", "normal"},
+        Names{"ND_UsdPreviewSurface_surfaceshader", "clearcoat",
+              "clearcoatRoughness", nullptr, "normal"}}) {
+    SCOPED_TRACE(names.id);
+    const std::string inputs =
+        from("float", names.weight, "Half") +
+        from("float", names.roughness, "Parts", "outg") +
+        from("float3", names.normal, "Bumped") +
+        (names.coatNormal ? from("float3", names.coatNormal, "Scratched") : "");
+    const auto result = read(files, shader("Mtlx", names.id, inputs) + nodes);
+    const auto &material = result.materials[0];
+    const auto keyOf = [&](int map) {
+      return map < 0 ? std::string() : result.textures.at(map).key;
+    };
+    EXPECT_FLOAT_EQ(material.coatWeight, 1.0f);
+    EXPECT_FLOAT_EQ(material.coatRoughness, 1.0f);
+    ASSERT_EQ(keyOf(material.coatWeightMap), "Paint.coatWeight");
+    EXPECT_EQ(result.textures[material.coatWeightMap].data.data()[0], 50);
+    EXPECT_EQ(keyOf(material.coatRoughnessMap), "coat.png");
+    EXPECT_EQ(keyOf(material.normalMap), "bumps.png");
+    EXPECT_EQ(keyOf(material.coatNormalMap),
+              names.coatNormal ? "scratches.png" : "bumps.png")
+        << "one that has none of its own goes by what is below it";
+  }
+}
+
 // As MaterialX's place2d and tiledimage do it: about a pivot, and a scale that
 // makes the picture larger.
 TEST(PhUsdMaterialX, LaysTexturesOutAsItsNodesSay) {

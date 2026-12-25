@@ -69,6 +69,13 @@ public:
     return path.string();
   }
 
+  // One of a single channel.
+  std::string writeGreyPng(const std::string &name, uint8_t grey) {
+    const PhImage image(PhByteArray(&grey, 1), 1, 1, PhPixelFormat::R8);
+    const fs::path path = _dir / name;
+    return PhWriteImage(path.string(), image) ? path.string() : std::string();
+  }
+
   const fs::path &dir() const { return _dir; }
 
 private:
@@ -972,6 +979,110 @@ f 5 6 7
   EXPECT_GT(first.baseColor.g + second.baseColor.g, 0.9f);
   EXPECT_NE(first.baseColor.r > 0.5f, second.baseColor.r > 0.5f)
       << "both materials came back the same colour";
+}
+
+// A texture stands in the place of the number the file has beside it.
+TEST(PhModelMaterialImport, FbxCoatTexturesReachTheMaterial) {
+  ModelFixture fixture;
+  if (fixture.writePng("a.png").empty() ||
+      fixture.writeGreyPng("grey.png", 90).empty())
+    GTEST_SKIP() << "no PNG encoder available";
+  // 3ds Max's Physical Material, which is known by these.
+  const auto material =
+      [](int id, const std::string &name, const std::string &numbers) {
+        return "Material: " + std::to_string(id) + ", \"Material::" + name +
+               R"(", "" {
+ Properties70:  {
+  P: "3dsMax|ClassIDa", "int", "Integer", "",1030429932
+  P: "3dsMax|ClassIDb", "int", "Integer", "",-559038463
+)" + numbers + " }\n}\n";
+      };
+  const auto number = [](const std::string &name, const std::string &value) {
+    return "  P: \"3dsMax|Parameters|" + name + "\", \"Float\", \"\", \"A\"," +
+           value + "\n";
+  };
+  const auto texture = [](int id, const std::string &file) {
+    return "Texture: " + std::to_string(id) + ", \"Texture::" + file +
+           "\", \"\" {\n RelativeFilename: \"" + file + "\"\n}\n";
+  };
+  const auto put = [](int child, int parent, const std::string &on) {
+    return "C: \"OP\"," + std::to_string(child) + "," + std::to_string(parent) +
+           ", \"3dsMax|Parameters|" + on + "\"\n";
+  };
+  const std::string path = fixture.write(
+      "coat.fbx",
+      R"(; FBX 7.4.0 project file
+FBXHeaderExtension:  {
+ FBXHeaderVersion: 1003
+ FBXVersion: 7400
+}
+Objects:  {
+)" +
+          material(30, "All",
+                   number("coating", "0") + number("coat_roughness", "0.3")) +
+          material(31, "Bumpy",
+                   number("coating", "0.5") + number("coat_roughness", "0.3")) +
+          material(32, "Bare", number("coating", "0")) + texture(40, "a.png") +
+          texture(41, "grey.png") + "}\nConnections:  {\n" +
+          put(41, 30, "coating_map") + put(41, 30, "coat_roughness_map") +
+          put(40, 30, "coat_bump_map") + put(41, 31, "coat_bump_map") +
+          put(40, 32, "coat_bump_map") + "}\n");
+  Ph3dDecodeResult result;
+  ASSERT_TRUE(decode(path, "fbx", result));
+  ASSERT_EQ(result.materials.size(), 3u);
+  const auto &all = result.materials[0];
+  EXPECT_EQ(all.name, "All");
+  EXPECT_FLOAT_EQ(all.coatWeight, 1.0f);
+  EXPECT_FLOAT_EQ(all.coatRoughness, 1.0f);
+  ASSERT_GE(all.coatWeightMap, 0);
+  EXPECT_EQ(all.coatRoughnessMap, all.coatWeightMap);
+  EXPECT_GE(all.coatNormalMap, 0);
+  EXPECT_NE(all.coatNormalMap, all.coatWeightMap);
+  // Red is read for the one and green for the other.
+  const auto &grey = result.textures[all.coatWeightMap];
+  ASSERT_EQ(grey.channels, 3);
+  ASSERT_EQ(grey.data.size(), 3u);
+  EXPECT_EQ(grey.data.data()[0], 90);
+  EXPECT_EQ(grey.data.data()[1], 90);
+  // One of heights is no normal map.
+  EXPECT_FLOAT_EQ(result.materials[1].coatWeight, 0.5f);
+  EXPECT_FLOAT_EQ(result.materials[1].coatRoughness, 0.3f);
+  EXPECT_EQ(result.materials[1].coatNormalMap, -1);
+  // Without a coat its texture is nobody's.
+  const auto &bare = result.materials[2];
+  EXPECT_FLOAT_EQ(bare.coatWeight, 0.0f);
+  EXPECT_EQ(bare.coatNormalMap, -1);
+}
+
+// An OBJ's number multiplies its texture.
+TEST(PhModelMaterialImport, ObjCoatTexturesReachTheMaterial) {
+  ModelFixture fixture;
+  if (fixture.writePng("a.png").empty() ||
+      fixture.writeGreyPng("grey.png", 90).empty())
+    GTEST_SKIP() << "no PNG encoder available";
+  fixture.write("coat.mtl", R"(newmtl Paint
+Kd 1.0 0.0 0.0
+Pc 0.5
+map_Pc a.png
+map_Pcr grey.png
+)");
+  const std::string path = fixture.write("coat.obj", R"(mtllib coat.mtl
+v 0 0 0
+v 1 0 0
+v 1 1 0
+usemtl Paint
+f 1 2 3
+)");
+  Ph3dDecodeResult result;
+  ASSERT_TRUE(decode(path, "obj", result));
+  ASSERT_EQ(result.materials.size(), 1u);
+  const auto &paint = result.materials[0];
+  EXPECT_FLOAT_EQ(paint.coatWeight, 0.5f);
+  EXPECT_FLOAT_EQ(paint.coatRoughness, 1.0f);
+  ASSERT_GE(paint.coatWeightMap, 0);
+  ASSERT_GE(paint.coatRoughnessMap, 0);
+  EXPECT_NE(paint.coatWeightMap, paint.coatRoughnessMap);
+  EXPECT_EQ(result.textures[paint.coatRoughnessMap].channels, 3);
 }
 
 // A model's parts let go while nothing uses them are read back from its file

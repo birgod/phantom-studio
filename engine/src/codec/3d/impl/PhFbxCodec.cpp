@@ -121,6 +121,28 @@ int takeTexture(const ufbx_material_map &map, Ph3dDecodeResult &out,
   return index;
 }
 
+// A picture of numbers whichever of red, green and blue is read.
+void widenGrey(Ph3dDecodeTexture &texture) {
+  if (texture.channels != 1)
+    return;
+  const size_t count = texture.data.size();
+  PhByteArray wide;
+  wide.resize(count * 3);
+  for (size_t i = 0; i < count; ++i)
+    std::fill_n(wide.data() + i * 3, 3, texture.data.data()[i]);
+  texture.data = std::move(wide);
+  texture.channels = 3;
+}
+
+bool isGrey(const Ph3dDecodeTexture &texture) {
+  const uint8_t *data = texture.data.data();
+  const size_t step = static_cast<size_t>(texture.channels);
+  for (size_t i = 0; step >= 3 && i + step <= texture.data.size(); i += step)
+    if (data[i] != data[i + 1] || data[i] != data[i + 2])
+      return false;
+  return true;
+}
+
 float mapReal(const ufbx_material_map &map, float fallback) {
   return map.has_value ? static_cast<float>(map.value_real) : fallback;
 }
@@ -229,6 +251,33 @@ translateMaterial(const ufbx_scene &scene, const ufbx_material &material,
   if (pbr.metalness.texture && pbr.metalness.texture == pbr.roughness.texture)
     result.metalnessRoughnessMap = takeTexture(pbr.metalness, out, seen);
 
+  // These two multiply a number by its texture; with the others the texture
+  // stands in its place, and what the file has for it says nothing.
+  const bool multiplies = material.shader_type == UFBX_SHADER_GLTF_MATERIAL ||
+                          material.shader_type == UFBX_SHADER_WAVEFRONT_MTL;
+  const auto numberMap = [&](const ufbx_material_map &map, float &number) {
+    const int taken = takeTexture(map, out, seen);
+    if (taken >= 0)
+      number = multiplies ? mapReal(map, 1.0f) : 1.0f;
+    return taken;
+  };
+  result.coatWeightMap = numberMap(pbr.coat_factor, result.coatWeight);
+  if (result.coatWeight > 0.0f) {
+    result.coatRoughnessMap =
+        numberMap(pbr.coat_roughness, result.coatRoughness);
+    // Green is read of it.
+    if (result.coatRoughnessMap >= 0)
+      widenGrey(out.textures[result.coatRoughnessMap]);
+    if (pbr.coat_glossiness.texture)
+      PH_LOG_WARN("PhFbxCodec: '{}' has a texture of how glossy its coat is, "
+                  "which is not read; one of its roughness is",
+                  result.name);
+    // It may be one of heights, which is no normal map.
+    const int normals = takeTexture(pbr.coat_normal, out, seen);
+    if (normals >= 0 && !isGrey(out.textures[normals]))
+      result.coatNormalMap = normals;
+  }
+
   const auto lies = [&](PhPbrMap map, const ufbx_material_map &from,
                         int taken) {
     if (taken < 0)
@@ -258,6 +307,9 @@ translateMaterial(const ufbx_scene &scene, const ufbx_material &material,
   lies(PhPbrMap::GeometryOcclusion, pbr.ambient_occlusion,
        result.geometryOcclusionMap);
   lies(PhPbrMap::EmissionColor, pbr.emission_color, result.emissionColorMap);
+  lies(PhPbrMap::CoatWeight, pbr.coat_factor, result.coatWeightMap);
+  lies(PhPbrMap::CoatRoughness, pbr.coat_roughness, result.coatRoughnessMap);
+  lies(PhPbrMap::CoatNormal, pbr.coat_normal, result.coatNormalMap);
 
   return result;
 }

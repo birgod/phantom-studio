@@ -95,6 +95,19 @@ std::optional<PhUsdShaded> PhUsdMaterialX::read(const UsdShadeShader &shader) {
   };
 
   PhUsdShaded made;
+  const auto coat = [&](const char *weight, const char *roughness, float smooth,
+                        const char *normal) {
+    const auto part = [&](const char *name, float fallback) {
+      const PhUsdInput given = in(name, GfVec4f(fallback));
+      if (!given.isValue() && !given.texture)
+        _missing.push_back(std::string("a primvar for ") + name);
+      return given;
+    };
+    made.coatWeight = part(weight, 0.0f);
+    made.coatRoughness = part(roughness, smooth);
+    if (normal && (made.coatWeight.texture || made.coatWeight.number(0) > 0.0f))
+      made.coatNormal = in(normal, none);
+  };
   made.occlusion = valued(one);
   made.normal = in("normal", none);
   if (id.starts_with("ND_open_pbr_surface")) {
@@ -105,8 +118,7 @@ std::optional<PhUsdShaded> PhUsdMaterialX::read(const UsdShadeShader &shader) {
     made.specularWeight = number(shader, "specular_weight", 1.0f);
     made.specularColor = color(shader, "specular_color", white);
     made.ior = number(shader, "specular_ior", 1.5f);
-    made.coatWeight = number(shader, "coat_weight", 0.0f);
-    made.coatRoughness = number(shader, "coat_roughness", 0.0f);
+    coat("coat_weight", "coat_roughness", 0.0f, "geometry_coat_normal");
     made.coatIor = number(shader, "coat_ior", 1.6f);
     made.emission = in("emission_color", one);
     made.luminance = number(shader, "emission_luminance", 0.0f);
@@ -129,8 +141,7 @@ std::optional<PhUsdShaded> PhUsdMaterialX::read(const UsdShadeShader &shader) {
     made.specularWeight = number(shader, "specular", 1.0f);
     made.specularColor = color(shader, "specular_color", white);
     made.ior = number(shader, "specular_IOR", 1.5f);
-    made.coatWeight = number(shader, "coat", 0.0f);
-    made.coatRoughness = number(shader, "coat_roughness", 0.1f);
+    coat("coat", "coat_roughness", 0.1f, "coat_normal");
     made.coatIor = number(shader, "coat_IOR", 1.5f);
     made.emission = in("emission_color", one);
     made.luminance = number(shader, "emission", 0.0f);
@@ -158,8 +169,7 @@ std::optional<PhUsdShaded> PhUsdMaterialX::read(const UsdShadeShader &shader) {
     made.specularWeight = number(shader, "specular", 1.0f);
     made.specularColor = color(shader, "specular_color", white);
     made.ior = number(shader, "ior", 1.5f);
-    made.coatWeight = number(shader, "clearcoat", 0.0f);
-    made.coatRoughness = number(shader, "clearcoat_roughness", 0.0f);
+    coat("clearcoat", "clearcoat_roughness", 0.0f, "clearcoat_normal");
     made.emission = in("emissive", none);
     made.luminance = number(shader, "emissive_strength", 1.0f);
     // 0 opaque, 1 cut out, 2 seen through.
@@ -187,8 +197,8 @@ std::optional<PhUsdShaded> PhUsdMaterialX::read(const UsdShadeShader &shader) {
     made.cutoff = number(shader, "opacityThreshold", 0.0f);
     made.emission = in("emissiveColor", none);
     made.ior = number(shader, "ior", 1.5f);
-    made.coatWeight = number(shader, "clearcoat", 0.0f);
-    made.coatRoughness = number(shader, "clearcoatRoughness", 0.01f);
+    coat("clearcoat", "clearcoatRoughness", 0.01f, nullptr);
+    made.isCoatAsBelow = true;
     if (number(shader, "useSpecularWorkflow", 0.0f) != 0.0f)
       made.head = color(shader, "specularColor", {0.0f, 0.0f, 0.0f, 1.0f});
   } else {

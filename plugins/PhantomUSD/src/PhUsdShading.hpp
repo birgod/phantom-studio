@@ -87,8 +87,9 @@ struct PhUsdShaded {
   float ior = 1.5f;
   // What it reflects seen head on, where it says that instead of the index.
   std::optional<PhColor> head;
-  float coatWeight = 0.0f;
-  float coatRoughness = 0.0f;
+  PhUsdInput coatWeight;
+  PhUsdInput coatRoughness;
+  PhUsdInput coatNormal; // as `normal`
   float coatIor = 1.5f;
   // Whether the coat goes by `normal` as what is below it does.
   bool isCoatAsBelow = false;

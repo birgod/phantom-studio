@@ -64,7 +64,8 @@ private:
   int metalnessRoughnessMap(const Input &metalness, const Input &roughness,
                             const std::string &key);
   int normalMap(const Input &normal, const std::string &key);
-  int occlusionMap(const Input &occlusion, const std::string &key);
+  // One the engine reads a number from that channel of.
+  int numberMap(const Input &number, int channel, const std::string &key);
 
   int addFile(const Texture &texture, const Image &image);
   int addMade(const Texture &like, const std::vector<Channel> &channels,

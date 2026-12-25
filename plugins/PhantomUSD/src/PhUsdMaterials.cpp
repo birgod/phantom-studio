@@ -162,8 +162,10 @@ PhUsdShaded PhUsdMaterials::previewSurface(const UsdShadeShader &shader) {
   made.ior = inputOf(shader, "ior").number(1.5f);
   if (inputOf(shader, "useSpecularWorkflow").number(0.0f) != 0.0f)
     made.head = inputOf(shader, "specularColor").color(black);
-  made.coatWeight = inputOf(shader, "clearcoat").number(0.0f);
-  made.coatRoughness = inputOf(shader, "clearcoatRoughness").number(0.01f);
+  made.coatWeight = inputOf(shader, "clearcoat");
+  made.coatRoughness = inputOf(shader, "clearcoatRoughness");
+  if (made.coatRoughness.isValue() && !made.coatRoughness.value)
+    made.coatRoughness.value = GfVec4f(0.01f);
   made.isCoatAsBelow = true;
   return made;
 }
@@ -227,8 +229,17 @@ PhUsdSurface PhUsdMaterials::make(const UsdShadeMaterial &material,
             PhColor(head.r / most, head.g / most, head.b / most, 1.0f);
     }
   }
-  made.coatWeight = shaded.coatWeight;
-  made.coatRoughness = shaded.coatRoughness;
+  made.coatWeightMap =
+      numberMap(shaded.coatWeight, 0, made.key + ".coatWeight");
+  made.coatWeight =
+      made.coatWeightMap >= 0 ? 1.0f : shaded.coatWeight.number(0.0f);
+  made.coatRoughness = shaded.coatRoughness.number(0.0f);
+  if (made.coatWeight > 0.0f) {
+    made.coatRoughnessMap =
+        numberMap(shaded.coatRoughness, 1, made.key + ".coatRoughness");
+    if (made.coatRoughnessMap >= 0)
+      made.coatRoughness = 1.0f;
+  }
   made.coatIor = shaded.coatIor;
   made.fuzzWeight = shaded.fuzzWeight;
   made.fuzzColor = shaded.fuzzColor;
@@ -246,10 +257,14 @@ PhUsdSurface PhUsdMaterials::make(const UsdShadeMaterial &material,
       made.emissionLuminance = shaded.luminance;
   }
   made.normalMap = normalMap(normal, made.key + ".normal");
-  if (shaded.isCoatAsBelow && made.coatWeight > 0.0f)
-    made.coatNormalMap = made.normalMap;
+  const PhUsdInput &coatNormal =
+      shaded.isCoatAsBelow ? normal : shaded.coatNormal;
+  if (made.coatWeight > 0.0f)
+    made.coatNormalMap = shaded.isCoatAsBelow
+                             ? made.normalMap
+                             : normalMap(coatNormal, made.key + ".coatNormal");
   made.geometryOcclusion = occlusion.number(1.0f);
-  made.geometryOcclusionMap = occlusionMap(occlusion, made.key + ".occlusion");
+  made.geometryOcclusionMap = numberMap(occlusion, 0, made.key + ".occlusion");
 
   // Laid out two ways at most, for a vertex has two sets of coordinates; what
   // is made into one map lies as the first of it.
@@ -281,7 +296,9 @@ PhUsdSurface PhUsdMaterials::make(const UsdShadeMaterial &material,
   };
   lies(PhPbrMap::BaseColor, made.baseColorMap, {&color, &opacity});
   lies(PhPbrMap::Normal, made.normalMap, {&normal});
-  lies(PhPbrMap::CoatNormal, made.coatNormalMap, {&normal});
+  lies(PhPbrMap::CoatNormal, made.coatNormalMap, {&coatNormal});
+  lies(PhPbrMap::CoatWeight, made.coatWeightMap, {&shaded.coatWeight});
+  lies(PhPbrMap::CoatRoughness, made.coatRoughnessMap, {&shaded.coatRoughness});
   lies(PhPbrMap::MetalnessRoughness, made.metalnessRoughnessMap,
        {&roughness, &metalness});
   lies(PhPbrMap::GeometryOcclusion, made.geometryOcclusionMap, {&occlusion});
@@ -560,15 +577,15 @@ int PhUsdMaterials::normalMap(const Input &normal, const std::string &key) {
   return addMade(texture, channels, key);
 }
 
-int PhUsdMaterials::occlusionMap(const Input &occlusion,
-                                 const std::string &key) {
-  if (!occlusion.texture)
+int PhUsdMaterials::numberMap(const Input &number, int channel,
+                              const std::string &key) {
+  if (!number.texture)
     return -1;
-  const auto image = imageAt(occlusion.texture->path, true);
-  const Channel channel = channelOf(*occlusion.texture, 0, false);
-  if (image && channel.isPlain() && channel.component == 0)
-    return addFile(*occlusion.texture, *image);
-  return addMade(*occlusion.texture, {channel, channel, channel}, key);
+  const auto image = imageAt(number.texture->path, true);
+  const Channel from = channelOf(*number.texture, 0, false);
+  if (image && from.isPlain() && from.component == channel)
+    return addFile(*number.texture, *image);
+  return addMade(*number.texture, {from, from, from}, key);
 }
 
 int PhUsdMaterials::addFile(const Texture &texture, const Image &image) {
