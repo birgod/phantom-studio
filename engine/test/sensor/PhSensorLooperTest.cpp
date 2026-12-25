@@ -62,8 +62,12 @@ public:
 
 class PhSensorLooperTest : public testing::Test {
 protected:
+  // Of each test its own, for ctest runs several at once.
   std::string file = PhFilePath::toUtf8(
-      std::filesystem::path(testing::TempDir()) / "phantom looper.mcap");
+      std::filesystem::path(testing::TempDir()) /
+      (std::string("phantom looper ") +
+       testing::UnitTest::GetInstance()->current_test_info()->name() +
+       ".mcap"));
   std::shared_ptr<PhSensorLooperResource> looper =
       std::make_shared<PhSensorLooperResource>();
 
