@@ -10,6 +10,7 @@
 #include <command/component/PhAddComponentCommand.hpp>
 #include <command/component/PhDetachPrefabCommand.hpp>
 #include <command/graph/PhAddGraphNodeCommand.hpp>
+#include <command/node/PhConvertToShapesCommand.hpp>
 #include <command/node/PhInsertNodeCommand.hpp>
 #include <command/node/PhMoveNodeCommand.hpp>
 #include <command/property/PhSetPropertyCommand.hpp>
@@ -1059,6 +1060,41 @@ void PhOutlinerModel::changePrefab(const QModelIndex &index,
   refresh();
 }
 
+bool PhOutlinerModel::canConvertToShapes(const QModelIndex &index) const {
+  auto *item = itemFromIndex(index);
+  const auto runtime = item && item->kind == ItemKind::Node
+                           ? runtimeForSceneId(sceneIdForItem(item))
+                           : nullptr;
+  bool can = false;
+  if (runtime)
+    runtime->runTaskSync(
+        [&, id = item->objectId.toStdString()](PhScene &scene) {
+          const auto *node = findSceneNodeById<PhSceneNode>(scene, id);
+          can = node && PhConvertToShapesCommand::isFor(*node);
+        });
+  return can;
+}
+
+void PhOutlinerModel::convertToShapes(const QModelIndex &index) {
+  if (!canConvertToShapes(index))
+    return;
+  auto *item = itemFromIndex(index);
+  runSceneTask(
+      sceneIdForItem(item),
+      [cs = _cs, id = item->objectId.toStdString()](PhScene &scene) {
+        auto *node = findSceneNodeById<PhSceneNode>(scene, id);
+        if (!node)
+          return;
+        auto convert = std::make_unique<PhConvertToShapesCommand>(node);
+        if (cs)
+          cs->execute(std::move(convert));
+        else if (convert->whyNot().empty())
+          convert->execute();
+      },
+      true);
+  refresh();
+}
+
 void PhOutlinerModel::removeNode(const QModelIndex &index) {
   auto *item = itemFromIndex(index);
   if (!item || item->kind == ItemKind::Scene || item->objectId.isEmpty())
@@ -1902,6 +1938,13 @@ void PhOutlinerModel::showContextMenu(const QModelIndex &index) {
       if (auto row = rowNow())
         offerAsPart(*row);
     });
+  if (canConvertToShapes(index)) {
+    menu.addSeparator();
+    menu.addAction(tr("Convert to Shapes"), this, [this, rowNow] {
+      if (auto row = rowNow())
+        convertToShapes(*row);
+    });
+  }
   if (const QString state = prefabState(index); !state.isEmpty()) {
     menu.addSeparator();
     const auto offer = [&](const QString &text, const QString &action) {

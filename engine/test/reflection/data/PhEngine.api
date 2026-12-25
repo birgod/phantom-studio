@@ -405,6 +405,8 @@ type Command.CommandServer : Subsystem
   signal historyChanged(HistoryChangedEvent)
 type Command.ConnectGraphCommand : Command
   constructor(graph: Graph, from: GraphPort, to: GraphPort, groupId: string = default)
+type Command.ConvertToShapesCommand : Command
+  constructor(node: SceneNode)
 type Command.CreateFullBodyTargetsCommand : Command
   constructor(component: Object)
 type Command.CreateGraphNodeCommand : Command

@@ -188,6 +188,10 @@ public:
   // being edited.
   Q_INVOKABLE void changePrefab(const QModelIndex &index,
                                 const QString &action);
+  // Whether there is an SVG on the node, and what makes it Shape layers under
+  // it.
+  Q_INVOKABLE bool canConvertToShapes(const QModelIndex &index) const;
+  Q_INVOKABLE void convertToShapes(const QModelIndex &index);
   Q_INVOKABLE bool isGraphSceneItem(const QModelIndex &index) const;
 
   // Per-scene playback control for the outliner row buttons. The index may be a

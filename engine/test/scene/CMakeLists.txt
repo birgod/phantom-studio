@@ -223,6 +223,16 @@ set_target_properties(PhShapeModifiersTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
+add_executable(PhShapeLayersTest ${CMAKE_CURRENT_SOURCE_DIR}/PhShapeLayersTest.cpp)
+
+target_link_libraries(PhShapeLayersTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhShapeLayersTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
 add_executable(PhTextAnimatorTest ${CMAKE_CURRENT_SOURCE_DIR}/PhTextAnimatorTest.cpp)
 
 target_link_libraries(PhTextAnimatorTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
@@ -237,6 +247,7 @@ ph_gtest_discover_tests(PhTextAnimatorTest)
 ph_gtest_discover_tests(PhPathEditLayerTest)
 ph_gtest_discover_tests(PhShapeLayerTest)
 ph_gtest_discover_tests(PhShapeModifiersTest)
+ph_gtest_discover_tests(PhShapeLayersTest)
 ph_gtest_discover_tests(PhShapePartsTest)
 ph_gtest_discover_tests(PhSceneRuntimeTest)
 ph_gtest_discover_tests(PhPhysicsTest)
