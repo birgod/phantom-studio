@@ -1043,6 +1043,25 @@ TEST(PhantomBulletWorldTest, HonorsMutualLayerMasks) {
   EXPECT_LT(body->worldTransform.position().y(), -1.0f);
 }
 
+TEST(PhantomBulletWorldTest, ExcludedBodiesPassEachOther) {
+  auto snapshot = makeFallingBoxSnapshot();
+  addGround(snapshot);
+  // Stated on either of them.
+  snapshot.bodies[1].collisionExclusions = {snapshot.bodies[0].bodyId};
+
+  PhBulletProvider provider;
+  auto world = provider.createWorld(snapshot.world);
+  world->rebuild(snapshot);
+  for (int i = 0; i < 90; ++i)
+    world->step(1.0 / 60.0);
+
+  PhPhysicsWriteBack writeBack;
+  world->writeBack(writeBack);
+  const auto *body = findBody(writeBack, "box-body");
+  ASSERT_NE(body, nullptr);
+  EXPECT_LT(body->worldTransform.position().y(), -1.0f);
+}
+
 namespace {
 // A serial two-link arm: link "a" hinges to a distant static anchor, link "b"
 // hinges to "a" (offset in z so the boxes never touch). A joint coupling gears

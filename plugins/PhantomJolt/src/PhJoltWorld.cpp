@@ -260,6 +260,9 @@ uint64_t topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
            << ':' << body.buoyancyScale << ':' << body.bluntDrag << ':'
            << body.slenderDrag << ':' << body.angularDrag << ':'
            << body.kuttaLift << ':' << body.magnusLift << ';';
+  for (const auto &body : snapshot.bodies)
+    for (const std::string &other : body.collisionExclusions)
+      stream << 'x' << body.bodyId << ':' << other << ';';
   for (const auto &joint : snapshot.joints)
     stream << 'j' << joint.jointId << ':' << joint.bodyId << ':'
            << joint.connectedBodyId << ':' << static_cast<int>(joint.type)
@@ -535,7 +538,7 @@ struct PhJoltWorld::Impl {
     JPH::ValidateResult
     OnContactValidate(const JPH::Body &bodyA, const JPH::Body &bodyB,
                       JPH::RVec3Arg, const JPH::CollideShapeResult &) override {
-      return _owner.areJointConnected(bodyA.GetID(), bodyB.GetID())
+      return _owner.passEachOther(bodyA.GetID(), bodyB.GetID())
                  ? JPH::ValidateResult::RejectAllContactsForThisBodyPair
                  : JPH::ValidateResult::AcceptAllContactsForThisBodyPair;
     }
@@ -637,7 +640,7 @@ struct PhJoltWorld::Impl {
     bodyIdsByJolt.clear();
     spatialTendonActuators.clear();
     spatialTendonStates.clear();
-    jointConnectedBodyPairs.clear();
+    passingBodyPairs.clear();
     contactEvents.clear();
     tactileContacts.clear();
     tactileSensors.clear();
@@ -651,8 +654,8 @@ struct PhJoltWorld::Impl {
     return (static_cast<uint64_t>(a) << 32) | b;
   }
 
-  bool areJointConnected(JPH::BodyID bodyA, JPH::BodyID bodyB) const {
-    return jointConnectedBodyPairs.contains(bodyPairKey(bodyA, bodyB));
+  bool passEachOther(JPH::BodyID bodyA, JPH::BodyID bodyB) const {
+    return passingBodyPairs.contains(bodyPairKey(bodyA, bodyB));
   }
 
   static bool hasStretchElasticity(PhPhysicsDeformableElastic2d elasticity) {
@@ -3310,6 +3313,14 @@ struct PhJoltWorld::Impl {
     auto &bodyLock = physics.GetBodyLockInterfaceNoLock();
     // Jointed bodies pass through each other, except where the parent does not
     // move: a pendulum still hits the ground its pivot stands on.
+    for (const auto &body : snapshot.bodies)
+      for (const std::string &other : body.collisionExclusions) {
+        const auto one = bodiesById.find(body.bodyId);
+        const auto two = bodiesById.find(other);
+        if (one != bodiesById.end() && two != bodiesById.end())
+          passingBodyPairs.insert(
+              bodyPairKey(one->second.joltId, two->second.joltId));
+      }
     std::unordered_set<std::string> staticBodies;
     for (const auto &body : snapshot.bodies)
       if (body.motion == PhPhysicsBodyMotion::Static)
@@ -3330,7 +3341,7 @@ struct PhJoltWorld::Impl {
       if (compound && siblings.front() != &joint)
         continue;
       if (!staticBodies.contains(joint.connectedBodyId))
-        jointConnectedBodyPairs.insert(
+        passingBodyPairs.insert(
             bodyPairKey(childIt->second.joltId, parentIt->second.joltId));
 
       JPH::BodyLockWrite childLock(bodyLock, childIt->second.joltId);
@@ -4240,7 +4251,7 @@ struct PhJoltWorld::Impl {
   std::unordered_map<std::string, BodyRecord> bodiesById;
   std::unordered_map<std::string, DeformableRecord> deformablesById;
   std::unordered_map<JPH::BodyID, std::string> bodyIdsByJolt;
-  std::unordered_set<uint64_t> jointConnectedBodyPairs;
+  std::unordered_set<uint64_t> passingBodyPairs;
   std::vector<JPH::Ref<JPH::Constraint>> constraints;
   std::unordered_map<std::string, HingeRecord> hingesByJointId;
   // Hinge and slider constraints, keyed by joint id, for actuators that drive

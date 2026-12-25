@@ -316,6 +316,9 @@ uint64_t topologyOf(const PhPhysicsSceneSnapshot &snapshot) {
            << ':' << body.buoyancyScale << ':' << body.bluntDrag << ':'
            << body.slenderDrag << ':' << body.angularDrag << ':'
            << body.kuttaLift << ':' << body.magnusLift << ';';
+  for (const auto &body : snapshot.bodies)
+    for (const std::string &other : body.collisionExclusions)
+      stream << 'x' << body.bodyId << ':' << other << ';';
   for (const auto &joint : snapshot.joints)
     stream << 'j' << joint.jointId << ':' << joint.bodyId << ':'
            << joint.connectedBodyId << ':' << static_cast<int>(joint.type)
@@ -3149,6 +3152,14 @@ struct PhBulletWorld::Impl {
       bodiesByObject[object] = bodyDesc.bodyId;
       bodiesById[bodyDesc.bodyId] = std::move(record);
     }
+    for (const auto &body : snapshot.bodies)
+      for (const std::string &other : body.collisionExclusions) {
+        const auto one = bodiesById.find(body.bodyId);
+        const auto two = bodiesById.find(other);
+        if (one != bodiesById.end() && two != bodiesById.end())
+          one->second.body->setIgnoreCollisionCheck(two->second.body.get(),
+                                                    true);
+      }
     createDeformables(snapshot);
     createConstraints(snapshot);
     createTendons(snapshot);
