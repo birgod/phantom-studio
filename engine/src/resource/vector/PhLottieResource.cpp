@@ -42,11 +42,14 @@ PhVariant parametersOf(const std::vector<PhLottie::Slot> &slots) {
 }
 } // namespace
 
-PhLottieResource::File::File(std::string json, std::string folder)
-    : _json(std::move(json)), _folder(std::move(folder)),
+PhLottieResource::File::File(PhLottieFile::Animation animation,
+                             std::string folder,
+                             std::shared_ptr<const PhLottie::Packed> packed)
+    : _name(std::move(animation.name)), _json(std::move(animation.json)),
+      _folder(std::move(folder)), _packed(std::move(packed)),
       _parameters(parametersOf({})) {
   auto read = std::make_shared<PhLottie>();
-  if (!read->load(_json, _folder))
+  if (!read->load(_json, _folder, _packed))
     return;
   _size = {read->width(), read->height()};
   _duration = read->duration();
@@ -68,11 +71,16 @@ std::shared_ptr<PhLottie> PhLottieResource::File::open() const {
       return std::exchange(_first, nullptr);
   }
   auto another = std::make_shared<PhLottie>();
-  return another->load(_json, _folder) ? another : nullptr;
+  return another->load(_json, _folder, _packed) ? another : nullptr;
 }
 
 struct PhLottieResource::Impl {
-  PhSnapshot<File> file;
+  struct Files {
+    std::vector<std::shared_ptr<const File>> all; // never none, nor invalid
+    size_t first = 0;
+    size_t bytes = 0;
+  };
+  PhSnapshot<Files> files;
   std::string sourcePath;
   // The file last read: an edit reads again only when the path moved off it.
   std::string readPath;
@@ -84,14 +92,30 @@ PhLottieResource::PhLottieResource() : _impl(std::make_unique<Impl>()) {
 }
 PhLottieResource::~PhLottieResource() = default;
 
-std::shared_ptr<const PhLottieResource::File> PhLottieResource::file() const {
-  return _impl->file.get();
+std::shared_ptr<const PhLottieResource::File>
+PhLottieResource::file(const std::string &name) const {
+  const auto files = _impl->files.get();
+  if (!files)
+    return nullptr;
+  if (!name.empty())
+    for (const auto &each : files->all)
+      if (each->name() == name)
+        return each;
+  return files->all[files->first];
+}
+
+std::vector<std::string> PhLottieResource::animations() const {
+  std::vector<std::string> names;
+  if (const auto files = _impl->files.get(); files && files->all.size() > 1)
+    for (const auto &each : files->all)
+      names.push_back(each->name());
+  return names;
 }
 
 bool PhLottieResource::claimsFile(const std::string &path) {
   PhFile file(path);
   return file.open(PhFile::ReadOnly) && file.size() <= kLargestFile &&
-         PhLottie::isOne(file.readAll());
+         PhLottieFile::isOne(file.readAll());
 }
 
 void PhLottieResource::setSourcePath(const std::string &path) {
@@ -123,23 +147,23 @@ void PhLottieResource::sourceMoved(const std::string &newPath) {
 }
 
 PhVector2f PhLottieResource::size() const {
-  const auto file = _impl->file.get();
+  const auto file = this->file();
   return file ? file->size() : PhVector2f{0.0f, 0.0f};
 }
 
 double PhLottieResource::duration() const {
-  const auto file = _impl->file.get();
+  const auto file = this->file();
   return file ? file->duration() : 0.0;
 }
 
 float PhLottieResource::frameRate() const {
-  const auto file = _impl->file.get();
+  const auto file = this->file();
   return file ? file->frameRate() : 0.0f;
 }
 
 std::vector<std::string> PhLottieResource::markers() const {
   std::vector<std::string> names;
-  if (const auto file = _impl->file.get())
+  if (const auto file = this->file())
     for (const PhLottie::Marker &marker : file->markers())
       names.push_back(marker.name);
   return names;
@@ -150,8 +174,9 @@ PhDiagnostic PhLottieResource::status() const { return _impl->status.get(); }
 void PhLottieResource::onLoad() {
   _impl->readPath = _impl->sourcePath;
   const std::string &path = _impl->sourcePath;
-  std::shared_ptr<const File> read;
-  std::string error;
+  auto read = std::make_shared<Impl::Files>();
+  // What of it is not shown as it should be.
+  std::string error, less;
   if (path.empty()) {
     error = "Choose a file.";
   } else if (PhFile file(path); !file.open(PhFile::ReadOnly)) {
@@ -159,36 +184,67 @@ void PhLottieResource::onLoad() {
   } else if (file.size() > kLargestFile) {
     error = "The file is too large.";
   } else {
-    const auto slash = path.find_last_of("/\\");
-    read = std::make_shared<const File>(
-        file.readAll(),
-        slash == std::string::npos ? "." : path.substr(0, slash));
-    if (!read->isValid()) {
-      error = "The file is no Lottie animation.";
-      read.reset();
+    PhLottieFile found = PhLottieFile::read(file.readAll(), path);
+    for (size_t i = 0; i < found.animations.size(); ++i) {
+      const std::string theme = found.animations[i].theme;
+      auto each = std::make_shared<const File>(std::move(found.animations[i]),
+                                               found.folder, found.packed);
+      if (!each->isValid()) {
+        less = std::format("{} in it is no animation.", each->name());
+        continue;
+      }
+      if (i == found.first)
+        read->first = read->all.size();
+      if (less.empty() && !theme.empty())
+        less = std::format("The theme {} is not applied: Values can be set "
+                           "where it is shown.",
+                           theme);
+      read->bytes += each->bytes();
+      read->all.push_back(std::move(each));
     }
+    if (found.packed)
+      for (const auto &[name, bytes] : *found.packed)
+        read->bytes += bytes.size();
+    if (read->all.empty())
+      error = "The file is no Lottie animation.";
   }
-  _impl->file.set(read);
-  if (!read) {
+  if (!error.empty()) {
+    _impl->files.set(nullptr);
     if (!path.empty())
       PH_LOG_ERROR("{}: {}", path, error);
     _impl->status.error(error);
-  } else if (const auto &missing = read->missing(); !missing.empty()) {
-    _impl->status.warning(std::format(
-        "{}{} not there: the file's pictures have to lie beside it as they did "
-        "where it was made. Import the whole folder.",
-        missing.front(),
-        missing.size() == 1
-            ? " is"
-            : std::format(" and {} more are", missing.size() - 1)));
   } else {
-    _impl->status.ok(std::format("{:g} x {:g}, {:.1f} seconds.",
-                                 read->size().x(), read->size().y(),
-                                 read->duration()));
+    _impl->files.set(read);
+    std::vector<std::string> missing;
+    bool isArchive = false;
+    for (const auto &each : read->all) {
+      isArchive |= !each->name().empty();
+      missing.insert(missing.end(), each->missing().begin(),
+                     each->missing().end());
+    }
+    const PhVector2f size = this->size();
+    if (!missing.empty())
+      _impl->status.warning(std::format(
+          "{}{} not there: {}", missing.front(),
+          missing.size() == 1
+              ? " is"
+              : std::format(" and {} more are", missing.size() - 1),
+          isArchive ? "the file came without."
+                    : "the file's pictures have to lie beside it as they did "
+                      "where it was made. Import the whole folder."));
+    else if (!less.empty())
+      _impl->status.warning(less);
+    else
+      _impl->status.ok(std::format(
+          "{:g} x {:g}, {:.1f} seconds{}.", size.x(), size.y(), duration(),
+          read->all.size() > 1
+              ? std::format(", the first of {} animations", read->all.size())
+              : ""));
   }
   markDirty();
   incrementVersion();
-  for (const char *property : {"size", "duration", "frameRate", "markers"})
+  for (const char *property :
+       {"size", "duration", "frameRate", "markers", "animations"})
     notifyPropertyChanged(property);
 }
 
@@ -200,7 +256,7 @@ void PhLottieResource::onEdited() {
 }
 
 void PhLottieResource::onUnload() {
-  _impl->file.set(nullptr);
+  _impl->files.set(nullptr);
   _impl->status.notInUse();
 }
 
@@ -209,8 +265,8 @@ bool PhLottieResource::loadsInBackground() const {
 }
 
 size_t PhLottieResource::contentBytes() const {
-  const auto file = _impl->file.get();
-  return file ? file->bytes() : 0;
+  const auto files = _impl->files.get();
+  return files ? files->bytes : 0;
 }
 
 bool PhLottieResource::canReleaseContent() const {
@@ -223,7 +279,7 @@ PH_REGISTRATION {
       .typeMeta(PhMeta::Category, "Media")
       .constructor<>()
       .base<PhResource>()
-      .typeMeta(PhMeta::Extensions, "json")
+      .typeMeta(PhMeta::Extensions, "json lottie")
       .typeMeta(PhMeta::PacksSource, true)
       .typeMeta(PhMeta::ClaimsFile, "claimsFile")
       .typeMeta(PhMeta::OnlyClaimed)
@@ -239,7 +295,7 @@ PH_REGISTRATION {
       .property("sourcePath", &PhLottieResource::sourcePath,
                 &PhLottieResource::setSourcePath)
       .meta(PhMeta::Widget, "path")
-      .meta(PhMeta::PathFilter, "Lottie (*.json)")
+      .meta(PhMeta::PathFilter, "Lottie (*.json *.lottie)")
       .readOnlyProperty("size", &PhLottieResource::size)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description, "In pixels, as the file gives it.")
@@ -256,6 +312,12 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "The parts of it that have names: a Lottie's Marker is one of "
             "them.")
+      .readOnlyProperty("animations", &PhLottieResource::animations)
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::Description,
+            "The names of the animations in a file (.lottie) that has more "
+            "than one: a Lottie's Clip is one of them. Size, Duration and the "
+            "others are of the one it shows first.")
       .readOnlyProperty("status", &PhLottieResource::status)
       .meta(PhMeta::Transient)
       .meta(PhMeta::Description,

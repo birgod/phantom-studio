@@ -5,6 +5,7 @@
 #include "render/PhVectorCanvas2d.hpp"
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <string>
@@ -29,11 +30,20 @@ public:
   PhLottie(const PhLottie &) = delete;
   PhLottie &operator=(const PhLottie &) = delete;
 
+  // Files that came with an animation in an archive, by their paths in it.
+  using Packed = std::map<std::string, std::string, std::less<>>;
+  // The one an animation means by `source`: exporters do not agree on whether
+  // the folder is part of the name. Null if there is none.
+  static const std::string *find(const Packed &packed, std::string_view source);
+
   // Takes the text of a .json. Pictures and fonts that are files of their own
-  // are read from `folder` and those in it; nothing else is, nor anything from
-  // a network. False, and nothing loaded, if it is no animation.
-  bool load(std::string_view json, const std::string &folder = {});
-  // The same from a file; project:// paths work.
+  // are read from `folder` and those in it, or are the pictures in `packed`;
+  // nothing else is read, nor anything from a network. False, and nothing
+  // loaded, if it is no animation.
+  bool load(std::string_view json, const std::string &folder = {},
+            std::shared_ptr<const Packed> packed = {});
+  // The same from a file (PhLottieFile), of several in it the first to be
+  // shown; project:// paths work.
   bool open(const std::string &path);
   bool isLoaded() const;
 

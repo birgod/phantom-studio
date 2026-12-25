@@ -110,3 +110,31 @@ TEST_F(PhZipFileTest, WhatIsNoneGivesNothing) {
   write(broken);
   EXPECT_FALSE(phReadFromZip(path(), "a", 10000));
 }
+
+TEST_F(PhZipFileTest, OneInMemoryGivesWhatIsWantedOfIt) {
+  const std::string text(100000, 'x');
+  const std::string zip = zipOf("in/a.txt", text);
+  const auto all = [](std::string_view) { return true; };
+  auto files = phUnzip(zip, all, text.size() + 3);
+  ASSERT_TRUE(files);
+  ASSERT_EQ(files->size(), 2u);
+  EXPECT_EQ(files->at("first.txt"), "one");
+  EXPECT_EQ(files->at("in/a.txt"), text);
+  EXPECT_FALSE(phUnzip(zip, all, text.size() + 2)) << "too large together";
+
+  files = phUnzip(
+      zip, [](std::string_view name) { return !name.starts_with("in/"); }, 3);
+  ASSERT_TRUE(files) << "what is left out may be of any size";
+  EXPECT_EQ(files->size(), 1u);
+
+  EXPECT_FALSE(phUnzip("", all, 100));
+  EXPECT_FALSE(phUnzip("no archive", all, 100));
+  EXPECT_FALSE(phUnzip(zip.substr(0, zip.size() / 2), all, text.size() * 2));
+  // One broken inside is not there, and the other is.
+  std::string broken = zip;
+  broken[zip.find("one")] = 'O';
+  files = phUnzip(broken, all, text.size() * 2);
+  ASSERT_TRUE(files);
+  EXPECT_FALSE(files->contains("first.txt"));
+  EXPECT_EQ(files->at("in/a.txt"), text);
+}

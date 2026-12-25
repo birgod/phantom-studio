@@ -112,3 +112,30 @@ bool phExtractFromZip(const std::string &archive, const std::string &name,
   std::filesystem::remove(path, failed);
   return false;
 }
+
+std::optional<std::map<std::string, std::string, std::less<>>>
+phUnzip(std::string_view archive,
+        const std::function<bool(std::string_view name)> &wanted, size_t most) {
+  mz_zip_archive zip{};
+  if (!mz_zip_reader_init_mem(&zip, archive.data(), archive.size(), 0))
+    return std::nullopt;
+  std::optional<std::map<std::string, std::string, std::less<>>> files;
+  files.emplace();
+  const mz_uint count = mz_zip_reader_get_num_files(&zip);
+  for (mz_uint i = 0; i < count; ++i) {
+    mz_zip_archive_file_stat stat;
+    if (!mz_zip_reader_file_stat(&zip, i, &stat) || stat.m_is_directory ||
+        !wanted(stat.m_filename))
+      continue;
+    if (stat.m_uncomp_size > most) {
+      files.reset();
+      break;
+    }
+    most -= static_cast<size_t>(stat.m_uncomp_size);
+    std::string bytes(static_cast<size_t>(stat.m_uncomp_size), '\0');
+    if (mz_zip_reader_extract_to_mem(&zip, i, bytes.data(), bytes.size(), 0))
+      files->insert_or_assign(stat.m_filename, std::move(bytes));
+  }
+  mz_zip_reader_end(&zip);
+  return files;
+}

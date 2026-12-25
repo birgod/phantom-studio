@@ -1,6 +1,7 @@
 #include "animation/PhLottie.hpp"
 
 #include "animation/PhLottieContents.hpp"
+#include "animation/PhLottieFile.hpp"
 #include "animation/PhLottieFonts.hpp"
 #include "codec/PhCodecs.hpp"
 #include "core/PhImage.hpp"
@@ -523,6 +524,7 @@ struct PhLottie::Impl {
   ImageMap images;
   std::map<std::string, ImagePtr, std::less<>> files;
   std::string folder;
+  std::shared_ptr<const Packed> packed;
   PhLottieContents contents;
   std::string given; // the values set, as ThorVG was told
   uint32_t slot = 0; // what it calls them
@@ -542,6 +544,7 @@ struct PhLottie::Impl {
     images.clear();
     files.clear();
     folder.clear();
+    packed.reset();
     contents = {};
     given.clear();
     slot = 0;
@@ -580,13 +583,22 @@ struct PhLottie::Impl {
     return true;
   }
 
+  bool readPicture(std::string_view name, PhImage &read) const {
+    if (packed)
+      if (const std::string *bytes = find(*packed, name))
+        return PhDecodeImage(
+            reinterpret_cast<const uint8_t *>(bytes->data()), bytes->size(),
+            read, name.substr(std::min(name.rfind('.'), name.size())));
+    return !folder.empty() && isInside(name) &&
+           PhReadImage(folder + "/" + std::string(name), read);
+  }
+
   ImagePtr file(std::string_view name) {
     if (const auto at = files.find(name); at != files.end())
       return at->second;
     ImagePtr &made = files[std::string(name)];
     PhImage read;
-    if (folder.empty() || !isInside(name) ||
-        !PhReadImage(folder + "/" + std::string(name), read)) {
+    if (!readPicture(name, read)) {
       PH_LOG_WARN("Lottie: the picture \"{}\" is not there", name);
       return made;
     }
@@ -608,7 +620,25 @@ struct PhLottie::Impl {
 PhLottie::PhLottie() : _impl(std::make_unique<Impl>()) {}
 PhLottie::~PhLottie() { _impl->close(); }
 
-bool PhLottie::load(std::string_view json, const std::string &folder) {
+const std::string *PhLottie::find(const Packed &packed,
+                                  std::string_view source) {
+  if (source.starts_with('/'))
+    source.remove_prefix(1);
+  if (source.empty())
+    return nullptr;
+  if (const auto at = packed.find(source); at != packed.end())
+    return &at->second;
+  const auto nameOf = [](std::string_view path) {
+    return path.substr(path.rfind('/') + 1); // 0 without one
+  };
+  for (const auto &[path, bytes] : packed)
+    if (nameOf(path) == nameOf(source))
+      return &bytes;
+  return nullptr;
+}
+
+bool PhLottie::load(std::string_view json, const std::string &folder,
+                    std::shared_ptr<const Packed> packed) {
   Impl &all = *_impl;
   all.close();
   // Not only a first look: ThorVG takes whatever it is given for a Lottie file.
@@ -617,6 +647,7 @@ bool PhLottie::load(std::string_view json, const std::string &folder) {
     return false;
   Impl::start();
   all.folder = folder;
+  all.packed = std::move(packed);
   all.animation.reset(tvg::LottieAnimation::gen());
   auto *picture = all.animation->picture();
   picture->resolver(
@@ -692,9 +723,9 @@ bool PhLottie::open(const std::string &path) {
   PhFile file(path);
   if (!file.open(PhFile::ReadOnly))
     return false;
-  const auto slash = path.find_last_of("/\\");
-  return load(file.readAll(),
-              slash == std::string::npos ? "." : path.substr(0, slash));
+  const PhLottieFile read = PhLottieFile::read(file.readAll(), path);
+  return !read.animations.empty() &&
+         load(read.animations[read.first].json, read.folder, read.packed);
 }
 
 bool PhLottie::isOne(std::string_view json) {

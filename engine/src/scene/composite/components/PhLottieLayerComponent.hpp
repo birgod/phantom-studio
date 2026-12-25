@@ -24,6 +24,9 @@ class PhLottieResource;
  * its own buttons while the scene is stopped. Held still, whatever sets
  * `position` leads it: a fader, a sensor, a graph.
  *
+ * Of a file with several animations (a .lottie), `clip` is the one that is
+ * played.
+ *
  * What its file leaves open (colours, texts, numbers) is set by `values`, and
  * one of the parts it names is all that is played with `marker`.
  */
@@ -39,6 +42,14 @@ public:
 
   PhRef<PhLottieResource> animation() const;
   void setAnimation(PhRef<PhLottieResource> animation);
+
+  // The one of the file's animations that has this name; the one the file shows
+  // first if it is empty, or a name the file does not have. Another one begins
+  // at its start, and plays if this one did.
+  const std::string &clip() const;
+  void setClip(const std::string &clip);
+  std::string clipOptions() const;
+  bool hasClips() const; // to choose from
 
   // By the names the file gives them: a number, a list of them for a point or
   // a colour, or a text. One left out has the file's own, and one the file no

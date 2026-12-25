@@ -29,7 +29,7 @@ struct PhLottieLayerComponent::Impl {
   // What is played of it, held so that another is told from it.
   std::shared_ptr<const PhLottieResource::File> file;
   PhLottiePlayback playback;
-  std::string marker;
+  std::string clip, marker;
   // Its values are never changed in place: whoever read them holds the same.
   PhVariant values{std::make_shared<Members>()};
   bool valuesAreNew = false; // to the animation
@@ -43,6 +43,11 @@ struct PhLottieLayerComponent::Impl {
     bool operator==(const Drawn &) const = default;
   };
   std::optional<Drawn> drawn; // what the picture shows
+
+  // The one to be played, as far as it is there yet.
+  std::shared_ptr<const PhLottieResource::File> chosen() const {
+    return animation ? animation->file(clip) : nullptr;
+  }
 };
 
 PhLottieLayerComponent::PhLottieLayerComponent()
@@ -58,7 +63,28 @@ void PhLottieLayerComponent::setAnimation(PhRef<PhLottieResource> animation) {
   _impl->animation = std::move(animation);
   notifyPropertyChanged("animation");
   // What there is to set comes from the file.
-  notifyPropertyChanged("parameters");
+  for (const char *property : {"parameters", "hasClips"})
+    notifyPropertyChanged(property);
+}
+
+const std::string &PhLottieLayerComponent::clip() const { return _impl->clip; }
+void PhLottieLayerComponent::setClip(const std::string &clip) {
+  if (_impl->clip == clip)
+    return;
+  _impl->clip = clip;
+  _impl->playback.restart();
+  for (const char *property : {"clip", "parameters", "duration", "position"})
+    notifyPropertyChanged(property);
+}
+std::string PhLottieLayerComponent::clipOptions() const {
+  std::string options = "\tFirst";
+  if (_impl->animation)
+    for (const std::string &name : _impl->animation->animations())
+      options += "\n" + name;
+  return options;
+}
+bool PhLottieLayerComponent::hasClips() const {
+  return _impl->animation && !_impl->animation->animations().empty();
 }
 
 const PhVariant &PhLottieLayerComponent::values() const {
@@ -82,7 +108,7 @@ void PhLottieLayerComponent::setValue(const std::string &name,
 }
 
 PhVariant PhLottieLayerComponent::parameters() const {
-  if (const auto file = _impl->animation ? _impl->animation->file() : nullptr)
+  if (const auto file = _impl->chosen())
     return file->parameters();
   return PhVariant(std::make_shared<std::vector<PhVariant>>());
 }
@@ -101,9 +127,9 @@ void PhLottieLayerComponent::setMarker(const std::string &marker) {
 }
 std::string PhLottieLayerComponent::markerOptions() const {
   std::string options = "\tAll";
-  if (_impl->animation)
-    for (const std::string &name : _impl->animation->markers())
-      options += "\n" + name;
+  if (const auto file = _impl->chosen())
+    for (const PhLottie::Marker &each : file->markers())
+      options += "\n" + each.name;
   return options;
 }
 void PhLottieLayerComponent::applyMarker() {
@@ -147,7 +173,8 @@ double PhLottieLayerComponent::position() const {
 double PhLottieLayerComponent::duration() const {
   if (const double played = _impl->playback.duration(); played > 0.0)
     return played;
-  return _impl->animation ? _impl->animation->duration() : 0.0;
+  const auto file = _impl->chosen();
+  return file ? file->duration() : 0.0;
 }
 
 bool PhLottieLayerComponent::isPlaying() const {
@@ -197,7 +224,8 @@ PhRectf PhLottieLayerComponent::wholeRect() const {
 }
 
 PhVector2f PhLottieLayerComponent::preferredLayerSize() const {
-  return _impl->animation ? _impl->animation->size() : PhVector2f{0.0f, 0.0f};
+  const auto file = _impl->chosen();
+  return file ? file->size() : PhVector2f{0.0f, 0.0f};
 }
 
 bool PhLottieLayerComponent::hasLiveContent() const {
@@ -205,7 +233,7 @@ bool PhLottieLayerComponent::hasLiveContent() const {
 }
 
 void PhLottieLayerComponent::onUpdateContent() {
-  auto file = _impl->animation ? _impl->animation->file() : nullptr;
+  auto file = _impl->chosen();
   // One being read again keeps what there was until it is there.
   const bool isComing =
       !file && _impl->animation &&
@@ -221,7 +249,7 @@ void PhLottieLayerComponent::onUpdateContent() {
     // As long as nobody has chosen another.
     if (auto *node = layer(); node && _impl->file)
       node->setSizeIfUnauthored(_impl->file->size());
-    for (const char *property : {"parameters", "duration"})
+    for (const char *property : {"parameters", "duration", "hasClips"})
       notifyPropertyChanged(property);
   }
   const auto *node = layer();
@@ -314,6 +342,17 @@ PH_REGISTRATION {
                 phExclusiveRoles(PhTextureProvider2d::Role))
       .property("animation", &Lottie::animation, &Lottie::setAnimation)
       .meta(PhMeta::Description, "A Lottie file.")
+      .method("clipOptions", &Lottie::clipOptions)
+      .property("clip", &Lottie::clip, &Lottie::setClip)
+      .meta(PhMeta::OptionsMethod, "clipOptions")
+      .meta(PhMeta::EditorVisibleWhen, "hasClips")
+      .meta(PhMeta::Description,
+            "Which of the animations in the file is played, by its name "
+            "there; empty is the one the file shows first.")
+      .readOnlyProperty("hasClips", &Lottie::hasClips)
+      .meta(PhMeta::EditorVisible, false)
+      .meta(PhMeta::Transient)
+      .meta(PhMeta::Description, "Whether the file has more than one.")
       .method("markerOptions", &Lottie::markerOptions)
       .property("marker", &Lottie::marker, &Lottie::setMarker)
       .meta(PhMeta::OptionsMethod, "markerOptions")

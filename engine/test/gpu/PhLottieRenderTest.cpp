@@ -227,6 +227,31 @@ TEST_F(PhLottieRender, ShowsAPictureInTheFile) {
   EXPECT_NEAR(picture.covered(), 32.0 * 32.0 * 0.75, 4.0);
 }
 
+// By whatever path the exporter gave it, and never from beside the archive.
+TEST_F(PhLottieRender, ShowsAPictureOfItsArchive) {
+  PhByteArray png;
+  ASSERT_TRUE(PhEncodeImage(twoColors(), "png", png));
+  const auto packed = std::make_shared<const PhLottie::Packed>(PhLottie::Packed{
+      {"i/a.png",
+       std::string(reinterpret_cast<const char *>(png.data()), png.size())},
+      {"i/b.png", "none"}});
+  for (const char *names :
+       {R"("u":"/i/","e":0,"p":"a.png")", R"("u":"","e":0,"p":"i/a.png")",
+        R"("u":"","e":0,"p":"a.png")", R"("u":"images/","e":0,"p":"a.png")"}) {
+    ASSERT_TRUE(_lottie.load(pictureFile(names), "", packed)) << names;
+    const Picture picture = render();
+    EXPECT_TRUE(near(picture.at(20, 20), {0, 255, 0, 255})) << names;
+    EXPECT_TRUE(near(picture.at(44, 44), {0, 0, 128, 128})) << names;
+    EXPECT_TRUE(_lottie.missingPictures().empty()) << names;
+  }
+  for (const char *names :
+       {R"("u":"/i/","e":0,"p":"b.png")", R"("u":"/i/","e":0,"p":"c.png")"}) {
+    ASSERT_TRUE(_lottie.load(pictureFile(names), "", packed)) << names;
+    EXPECT_EQ(render().covered(), 0.0) << names;
+    EXPECT_EQ(_lottie.missingPictures().size(), 1u) << names;
+  }
+}
+
 // Only what is in the file's folder: anything else might be anybody's.
 TEST_F(PhLottieRender, ShowsAPictureBesideTheFileAndNoneFromElsewhere) {
   // A folder of a name only Unicode has.

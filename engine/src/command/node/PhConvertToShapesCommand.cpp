@@ -94,8 +94,9 @@ PhConvertToShapesCommand::sourceOf(const PhLayer &layer) {
   } else if (const auto *lottie =
                  layer.getComponent<PhLottieLayerComponent>()) {
     source.component = lottie;
-    const auto file =
-        lottie->animation() ? lottie->animation()->file() : nullptr;
+    const auto file = lottie->animation()
+                          ? lottie->animation()->file(lottie->clip())
+                          : nullptr;
     if (!file || !file->isValid()) {
       source.whyNot = "Its animation is not there, or not read yet.";
       return source;
@@ -186,9 +187,9 @@ PhConvertToShapesCommand::PhConvertToShapesCommand(PhSceneNode *node)
   if (!made.timeline.tracks().empty())
     if (const auto *lottie =
             dynamic_cast<const PhLottieLayerComponent *>(source.component))
-      _after.push_back(
-          timelineFor(std::move(made.timeline), *lottie,
-                      momentOf(*lottie, *lottie->animation()->file())));
+      _after.push_back(timelineFor(
+          std::move(made.timeline), *lottie,
+          momentOf(*lottie, *lottie->animation()->file(lottie->clip()))));
   for (auto &each : made.layers) {
     _madeRefs.emplace_back(each.get());
     _made.push_back(std::move(each));
