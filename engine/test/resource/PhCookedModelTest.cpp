@@ -138,6 +138,9 @@ TEST(PhCookedModel, ComesBackWhole) {
   was.materials[1].specularRoughnessAnisotropyMap = 2;
   was.materials[1].fuzzColorMap = 0;
   was.materials[1].fuzzRoughnessMap = 1;
+  was.materials[1].coatWeightMap = 2;
+  was.materials[1].coatRoughnessMap = 1;
+  was.materials[1].coatNormalMap = 0;
   was.primitives[0].mesh.secondTexCoords = {
       {0.1f, 0.2f}, {0.3f, 0.4f}, {0.5f, 0.6f}};
   was.materials[1].placement = {{2.0f, 3.0f}, {0.5f, 0.25f}, 90.0f, 1};
@@ -166,6 +169,9 @@ TEST(PhCookedModel, ComesBackWhole) {
   EXPECT_EQ(is.materials[1].specularRoughnessAnisotropyMap, 2);
   EXPECT_EQ(is.materials[1].fuzzColorMap, 0);
   EXPECT_EQ(is.materials[1].fuzzRoughnessMap, 1);
+  EXPECT_EQ(is.materials[1].coatWeightMap, 2);
+  EXPECT_EQ(is.materials[1].coatRoughnessMap, 1);
+  EXPECT_EQ(is.materials[1].coatNormalMap, 0);
   EXPECT_EQ(is.materials[0].placement, PhUvPlacement());
   EXPECT_EQ(is.materials[1].placement, was.materials[1].placement);
   EXPECT_EQ(is.materials[1].mapPlacements, was.materials[1].mapPlacements);
@@ -274,6 +280,16 @@ TEST(PhCookedModel, HasThePicturesOfClothAndBrushedMetal) {
   uses = phModelPictureUses(made);
   EXPECT_FALSE(uses[0].has_value());
   EXPECT_EQ(uses[1], PhPictureUse::Data);
+
+  // A coat's.
+  made.materials[0] = {};
+  made.materials[0].coatWeightMap = 0;
+  made.materials[0].coatRoughnessMap = 1;
+  made.materials[0].coatNormalMap = 2;
+  uses = phModelPictureUses(made);
+  EXPECT_EQ(uses[0], PhPictureUse::Data);
+  EXPECT_EQ(uses[1], PhPictureUse::Data);
+  EXPECT_EQ(uses[2], PhPictureUse::Normal);
 }
 
 TEST(PhCookedModel, IsLoadedUnderTheNameOfItsFile) {

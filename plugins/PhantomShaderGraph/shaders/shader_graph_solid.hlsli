@@ -415,6 +415,7 @@ float4 main(PhGraphInput input, out float depth : SV_Depth) : SV_Target
     // A normal goes by the inverse of what places go by, transposed.
     surface.normal =
         normalize(mul(phSolidNormal(met), (float3x3)phSolidFromWorld));
+    surface.coatNormal = surface.normal;
     surface.emission = solid.emission;
     const float3 world = mul(phSolidToWorld, float4(met, 1.0)).xyz;
     return float4(phFogged(phShadePbr(surface, world, -seenAlong), world),

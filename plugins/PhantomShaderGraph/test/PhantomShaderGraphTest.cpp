@@ -494,6 +494,25 @@ TEST_F(PhShaderGraphRender, APbrSurfaceHasAllThePbrMaterialHas) {
   EXPECT_GT(std::abs(center(pbr).g - turned.g), 0.01f) << "it is seen";
 }
 
+// Leant to where it mirrors the light, a surface that is only its coat shines.
+TEST_F(PhShaderGraphRender, ACoatFacesTheWayTheGraphSays) {
+  Drawing drawing;
+  auto *surface = drawing.add<PhShaderSurfaceNode>();
+  surface->setBaseColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+  surface->setSpecularWeight(0.0f);
+  surface->setCoatWeight(1.0f);
+  surface->setCoatRoughness(0.4f);
+  show(drawing);
+  ASSERT_TRUE(graph->program()) << graph->status().message;
+  const PhColor flat = center();
+  auto *leant = drawing.add<PhShaderVector3Node>();
+  leant->setValue(PhVector3f(0.436f, 1.873f, 0.218f));
+  drawing.wire(leant, "out", surface, "normal");
+  show(drawing);
+  ASSERT_TRUE(graph->program()) << graph->status().message;
+  EXPECT_GT(center().g, flat.g + 0.05f);
+}
+
 // Over a red plane, a green one that adds: what is behind stays, and fog dims
 // what is added but adds no light of its own again.
 TEST_F(PhShaderGraphRender, AnAdditiveSurfaceAddsItsLight) {

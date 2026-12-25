@@ -49,7 +49,10 @@ PH_REGISTRATION {
       .value("SpecularRoughnessAnisotropy",
              PhPbrMap::SpecularRoughnessAnisotropy)
       .value("FuzzColor", PhPbrMap::FuzzColor)
-      .value("FuzzRoughness", PhPbrMap::FuzzRoughness);
+      .value("FuzzRoughness", PhPbrMap::FuzzRoughness)
+      .value("CoatWeight", PhPbrMap::CoatWeight)
+      .value("CoatRoughness", PhPbrMap::CoatRoughness)
+      .value("CoatNormal", PhPbrMap::CoatNormal);
 
   PhType<PhMapPlacement>("MapPlacement")
       .module("Core")

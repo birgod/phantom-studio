@@ -584,6 +584,26 @@ TEST(PhUsdRead, ReadsAPreviewSurface) {
   EXPECT_FLOAT_EQ(cutout.materials[0].alphaCutoff, 0.3f);
 }
 
+// The one normal of a UsdPreviewSurface is its coat's too, whose own there is
+// none of here where it is left out.
+TEST(PhUsdRead, ACoatIsAsUnevenAsWhatIsBelowIt) {
+  PhUsdTestFiles files;
+  files.png("normal.png", {128, 128, 255});
+  const auto of = [&](const std::string &coat) {
+    return read(files.usda("a.usda",
+                           withMaterial(coat + from("normal3f", "normal",
+                                                    "Normal", "rgb"),
+                                        textureNode("Normal", "normal.png"))))
+        .materials.at(0);
+  };
+  const auto coated = of("float inputs:clearcoat = 1\n");
+  EXPECT_GE(coated.normalMap, 0);
+  EXPECT_EQ(coated.coatNormalMap, coated.normalMap);
+  const auto bare = of("");
+  EXPECT_GE(bare.normalMap, 0);
+  EXPECT_EQ(bare.coatNormalMap, -1);
+}
+
 TEST(PhUsdRead, TakesATextureAsItIsWhereTheEngineReadsItSo) {
   PhUsdTestFiles files;
   files.png("tex/color.png", {200, 100, 50});

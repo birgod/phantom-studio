@@ -98,6 +98,7 @@ struct PhPbrSurface
     float coatWeight;
     float coatRoughness;
     float coatIor;
+    float3 coatNormal; // as `normal`; the coat need not follow what it covers
     float fuzzWeight;
     float3 fuzzColor;
     float fuzzRoughness;
@@ -138,10 +139,13 @@ float3 phShadePbr(PhPbrSurface surface, float3 worldPos, float3 V)
     float coatRoughness = clamp(surface.coatRoughness, 0.03, 1.0);
     float coatAlpha = coatRoughness * coatRoughness;
     float coatF0 = phF0FromIor(max(surface.coatIor, 1.0));
-    // What the coat lets through, averaged over the hemisphere well enough for
-    // a real-time layer: everything below is attenuated by it.
-    float coatAttenuation =
-        1.0 - coatWeight * coatF0 * (1.0 - phEnvBRDFApprox(NdotV, coatRoughness).y);
+    const float3 coatN = surface.coatNormal;
+    const float coatNdotV = max(dot(coatN, V), 1e-4);
+    const float2 coatSize = phEnvBRDFApprox(coatNdotV, coatRoughness);
+    // What it mirrors of light that is the same all round; the rest it lets
+    // through, to what is below and out again.
+    const float coatMirrors = coatWeight * (coatF0 * coatSize.x + coatSize.y);
+    float coatAttenuation = 1.0 - coatMirrors;
 
     // On top of all, coat included: what it sends to the eye does not come from
     // below.
@@ -172,16 +176,45 @@ float3 phShadePbr(PhPbrSurface surface, float3 worldPos, float3 V)
             continue;
 
         float NdotL = phFalling(i, worldPos, N, light);
-        if (NdotL <= 0.0)
+        const float coatNdotL =
+            coatWeight > 0.0 ? phFalling(i, worldPos, coatN, light) : 0.0;
+        const float falling = max(NdotL, coatNdotL);
+        if (falling <= 0.0)
             continue;
 
-        float shadow = phShadowFactor(i, worldPos, NdotL, facet);
+        float shadow = phShadowFactor(i, worldPos, falling, facet);
         if (shadow <= 0.0)
             continue;
 
         float3 H = normalize(V + light.L);
         float NdotH = max(dot(N, H), 0.0);
         float VdotH = max(dot(V, H), 0.0);
+
+        if (coatNdotL > 0.0)
+        {
+            float3 shone;
+            if (phIsAreaLight(i))
+            {
+                const PhAreaLobe coat = phAreaLobe(coatNdotV, coatRoughness);
+                shone = light.shine *
+                        ((coatF0 * coat.size.x + coat.size.y) *
+                         phAreaMirrored(phAreaOf(i, worldPos), light.side,
+                                        coatN, V, coat));
+            }
+            else
+            {
+                const float coatF = coatF0 + (1.0 - coatF0) *
+                                    pow(clamp(1.0 - VdotH, 0.0, 1.0), 5.0);
+                const float coatD = phDistributionGGX(
+                    max(dot(coatN, H), 0.0), coatAlpha);
+                const float coatVis = phVisibilitySmithGGXCorrelated(
+                    coatNdotV, coatNdotL, coatAlpha);
+                shone = light.radiance * (coatD * coatVis * coatF * coatNdotL);
+            }
+            Lo += shone * (coatWeight * shadow * lamp);
+        }
+        if (NdotL <= 0.0)
+            continue;
 
         float3 F = phFresnelSchlick(VdotH, F0);
         float3 kD = ((float3)1.0 - F) * (1.0 - metalness);
@@ -202,12 +235,6 @@ float3 phShadePbr(PhPbrSurface surface, float3 worldPos, float3 V)
             float3 mirrored = (F0 * lobe.size.x + lobe.size.y) * energy *
                               phAreaMirrored(shape, light.side, N, V, lobe) *
                               coatAttenuation;
-            if (coatWeight > 0.0)
-            {
-                const PhAreaLobe coat = phAreaLobe(NdotV, coatRoughness);
-                mirrored += (coatF0 * coat.size.x + coat.size.y) * coatWeight *
-                            phAreaMirrored(shape, light.side, N, V, coat);
-            }
             Lo += (diffuse * light.radiance * (NdotL * coatAttenuation) +
                    mirrored * light.shine) *
                   (shadow * lamp);
@@ -232,16 +259,6 @@ float3 phShadePbr(PhPbrSurface surface, float3 worldPos, float3 V)
         }
         float3 specular = D * Vis * F * energy;
         float3 contribution = (diffuse + specular) * coatAttenuation;
-
-        if (coatWeight > 0.0)
-        {
-            float coatF = coatF0 + (1.0 - coatF0) *
-                          pow(clamp(1.0 - VdotH, 0.0, 1.0), 5.0);
-            float coatD = phDistributionGGX(NdotH, coatAlpha);
-            float coatVis =
-                phVisibilitySmithGGXCorrelated(NdotV, NdotL, coatAlpha);
-            contribution += (float3)(coatD * coatVis * coatF * coatWeight);
-        }
 
         Lo += contribution * light.radiance * (NdotL * shadow * lamp);
         if (fuzzy)
@@ -278,6 +295,10 @@ float3 phShadePbr(PhPbrSurface surface, float3 worldPos, float3 V)
         float3 diffuseIBL = kD_ibl * albedo * irradiance;
 
         ambient = (diffuseIBL + specularIBL) * occlusion * coatAttenuation;
+        if (coatWeight > 0.0)
+            ambient += phMirroredAround(worldPos, reflect(-V, coatN),
+                                        coatRoughness) *
+                       (coatMirrors * occlusion);
     }
     else
     {

@@ -15,18 +15,19 @@
 #define PH_SURFACE_SHADED 1
 // The shadow atlas, the cookie atlas and the view's occlusion are the last three
 // samplers each shaded variant declares, so where they land depends on how many maps come before
-// them. Lit has three, PBR has eight plus the environment's two.
+// them. Lit has three, PBR has eleven plus the environment's two.
 #ifdef PH_SURFACE_PBR
-#define PH_IRRADIANCE_TEX_REG t8
-#define PH_IRRADIANCE_SMP_REG s8
-#define PH_REFLECTION_TEX_REG t9
-#define PH_REFLECTION_SMP_REG s9
-#define PH_SHADOW_TEX_REG t10
-#define PH_SHADOW_SMP_REG s10
-#define PH_COOKIE_TEX_REG t11
-#define PH_COOKIE_SMP_REG s11
-#define PH_OCCLUSION_TEX_REG t12
-#define PH_OCCLUSION_SMP_REG s12
+#define PH_IRRADIANCE_TEX_REG t11
+#define PH_IRRADIANCE_SMP_REG s11
+#define PH_REFLECTION_TEX_REG t12
+#define PH_REFLECTION_SMP_REG s12
+#define PH_SHADOW_TEX_REG t13
+#define PH_SHADOW_SMP_REG s13
+#define PH_COOKIE_TEX_REG t14
+#define PH_COOKIE_SMP_REG s14
+// The last there is: a stage may have sixteen.
+#define PH_OCCLUSION_TEX_REG t15
+#define PH_OCCLUSION_SMP_REG s15
 #else
 #define PH_SHADOW_TEX_REG t3
 #define PH_SHADOW_SMP_REG s3
@@ -79,7 +80,7 @@ SamplerState normalSmp : register(s1, space2);
 Texture2D emissionColorMap : register(t2, space2);
 SamplerState emissionColorSmp : register(s2, space2);
 // The shadow atlas itself is declared by lighting.hlsli, at the register named
-// above -- t3 here, t10 once PBR's own maps and the environment are counted.
+// above -- t3 here, t13 once PBR's own maps and the environment are counted.
 #endif
 
 #ifdef PH_SURFACE_PBR
@@ -93,6 +94,12 @@ Texture2D fuzzColorMap : register(t6, space2);
 SamplerState fuzzColorSmp : register(s6, space2);
 Texture2D fuzzRoughnessMap : register(t7, space2);
 SamplerState fuzzRoughnessSmp : register(s7, space2);
+Texture2D coatWeightMap : register(t8, space2);
+SamplerState coatWeightSmp : register(s8, space2);
+Texture2D coatRoughnessMap : register(t9, space2);
+SamplerState coatRoughnessSmp : register(s9, space2);
+Texture2D coatNormalMap : register(t10, space2);
+SamplerState coatNormalSmp : register(s10, space2);
 // The environment's two are pbr_surface.hlsli's, at the registers named above.
 #endif
 
@@ -134,7 +141,9 @@ cbuffer MaterialBlock : register(b0, space3)
                            // w=useGeometryOcclusionMap
     float4 emissionColor;  // rgb=emission
     int4 flags2;           // x=useEmissionColorMap, y=base colour map is linear,
-                           // z=which maps lie by the second set
+                           // z=which maps lie by the second set, w=which of
+                           // the coat's there are: 1 weight, 2 roughness,
+                           // 4 normal
     float4 specularParams; // x=specularWeight, y=specularIor,
                            // z=baseDiffuseRoughness, w=alphaCutoff (0: none)
     float4 specularColor;  // rgb=specular tint
@@ -144,8 +153,8 @@ cbuffer MaterialBlock : register(b0, space3)
                            // zw=cosine and sine of the tangent's rotation
     int4 flags3;           // x=useAnisotropyMap, y=useFuzzColorMap,
                            // z=fuzz colour map is linear, w=useFuzzRoughnessMap
-    float4 uvAxes[8];      // see mapUv
-    float4 uvOffsets[4];
+    float4 uvAxes[11];     // see mapUv
+    float4 uvOffsets[6];
 };
 #endif
 
@@ -197,6 +206,12 @@ float2 mapUv(Input input, int map)
            (map % 2 == 0 ? offsets.xy : offsets.zw);
 }
 
+// What is mirrored has its triangles the other way round.
+float3 ofSeenSide(Input input, float3 normal)
+{
+    return input.frontFace == (cameraPos.w < 0.5) ? normal : -normal;
+}
+
 // The normal of the side that is seen.
 float3 surfaceNormal(Input input)
 {
@@ -205,9 +220,23 @@ float3 surfaceNormal(Input input)
     if (flags.y != 0)
         N = phLeantNormal(N, input.worldPos, uv,
                           phNormalOf(normalMap.Sample(normalSmp, uv).xyz));
-    // What is mirrored has its triangles the other way round.
-    return input.frontFace == (cameraPos.w < 0.5) ? N : -N;
+    return ofSeenSide(input, N);
 }
+
+#ifdef PH_SURFACE_PBR
+// The coat's: the mesh's own without a map of its own, for it fills what is
+// uneven below it.
+float3 coatNormal(Input input)
+{
+    const float2 uv = mapUv(input, 10);
+    float3 N = normalize(input.worldNormal);
+    if ((flags2.w & 4) != 0)
+        N = phLeantNormal(
+            N, input.worldPos, uv,
+            phNormalOf(coatNormalMap.Sample(coatNormalSmp, uv).xyz));
+    return ofSeenSide(input, N);
+}
+#endif
 
 float3 surfaceEmissive(Input input, float3 color, float strength, bool useMap)
 {
@@ -324,6 +353,17 @@ float4 main(Input input) : SV_Target
     surface.coatWeight = coatParams.x;
     surface.coatRoughness = coatParams.y;
     surface.coatIor = coatParams.z;
+    surface.coatNormal = N;
+    if (coatParams.x > 0.0)
+    {
+        if ((flags2.w & 1) != 0)
+            surface.coatWeight *=
+                coatWeightMap.Sample(coatWeightSmp, mapUv(input, 8)).r;
+        if ((flags2.w & 2) != 0)
+            surface.coatRoughness *=
+                coatRoughnessMap.Sample(coatRoughnessSmp, mapUv(input, 9)).g;
+        surface.coatNormal = coatNormal(input);
+    }
     surface.fuzzWeight = fuzzColor.w;
     surface.fuzzColor = fuzzColor.rgb;
     surface.fuzzRoughness = detailParams.x;

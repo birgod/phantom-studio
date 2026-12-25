@@ -109,6 +109,8 @@ void PhShaderSurfaceNode::write(PhShaderWriter &out) const {
                                           : "phGraphAlongTexture(at)[0]");
   field("occlusion", number("occlusion"));
   field("normal", normal);
+  // A graph has one normal for all of it.
+  field("coatNormal", "surface.normal");
   field("emission", emission);
   out.line("return float4(phFogged(phShadePbr(surface, at.drawn, at.view), "
            "at.drawn), alpha);");

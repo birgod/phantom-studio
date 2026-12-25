@@ -773,6 +773,9 @@ bool PhSceneContainer3dResource::applyDecodeResult(Ph3dDecodeResult &&result) {
         mapAt(src.specularRoughnessAnisotropyMap));
     material->setFuzzColorMap(mapAt(src.fuzzColorMap));
     material->setFuzzRoughnessMap(mapAt(src.fuzzRoughnessMap));
+    material->setCoatWeightMap(mapAt(src.coatWeightMap));
+    material->setCoatRoughnessMap(mapAt(src.coatRoughnessMap));
+    material->setCoatNormalMap(mapAt(src.coatNormalMap));
     material->setUvScale(src.placement.scale);
     material->setUvOffset(src.placement.offset);
     material->setUvRotation(src.placement.rotation);

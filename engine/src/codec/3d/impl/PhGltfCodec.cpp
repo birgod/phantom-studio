@@ -743,8 +743,9 @@ Ph3dDecodeMaterial translateMaterial(const tg3_material &material,
       extensionNumber(material, "KHR_materials_ior", "ior", 1.5));
   result.coatWeight = static_cast<float>(extensionNumber(
       material, "KHR_materials_clearcoat", "clearcoatFactor", 0.0));
-  result.coatRoughness = static_cast<float>(extensionNumber(
-      material, "KHR_materials_clearcoat", "clearcoatRoughnessFactor", 0.1));
+  if (result.coatWeight > 0.0f)
+    result.coatRoughness = static_cast<float>(extensionNumber(
+        material, "KHR_materials_clearcoat", "clearcoatRoughnessFactor", 0.0));
 
   // One colour there is a weight and a colour here. What the brightest channel
   // sends is kept from what is below, which is what the weight does.
@@ -776,6 +777,15 @@ Ph3dDecodeMaterial translateMaterial(const tg3_material &material,
                                            "sheenColorTexture", decoding);
     at(PhPbrMap::FuzzRoughness) = extensionMap(
         material, "KHR_materials_sheen", "sheenRoughnessTexture", decoding);
+  }
+  if (result.coatWeight > 0.0f) {
+    constexpr std::string_view kCoat = "KHR_materials_clearcoat";
+    at(PhPbrMap::CoatWeight) =
+        extensionMap(material, kCoat, "clearcoatTexture", decoding);
+    at(PhPbrMap::CoatRoughness) =
+        extensionMap(material, kCoat, "clearcoatRoughnessTexture", decoding);
+    at(PhPbrMap::CoatNormal) =
+        extensionMap(material, kCoat, "clearcoatNormalTexture", decoding);
   }
 
   const float strength = std::clamp(
@@ -810,6 +820,9 @@ Ph3dDecodeMaterial translateMaterial(const tg3_material &material,
       at(PhPbrMap::SpecularRoughnessAnisotropy).texture;
   result.fuzzColorMap = at(PhPbrMap::FuzzColor).texture;
   result.fuzzRoughnessMap = at(PhPbrMap::FuzzRoughness).texture;
+  result.coatWeightMap = at(PhPbrMap::CoatWeight).texture;
+  result.coatRoughnessMap = at(PhPbrMap::CoatRoughness).texture;
+  result.coatNormalMap = at(PhPbrMap::CoatNormal).texture;
 
   // The way most of them lie is the material's, the first such one's where
   // several are as many, and only the others have their own.

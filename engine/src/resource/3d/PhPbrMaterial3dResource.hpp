@@ -77,7 +77,9 @@ public:
   void setGeometryTangentRotation(float degrees);
 
   // Coat layer (OpenPBR coat_*): a second smooth lobe over everything else,
-  // attenuating what is below it. Car paint, lacquer, a wet surface.
+  // attenuating what is below it. Car paint, lacquer, a wet surface. It does
+  // not follow the normal map: with none of its own it is as smooth as the
+  // mesh.
   float coatWeight() const;
   void setCoatWeight(float v);
   float coatRoughness() const;
@@ -145,6 +147,12 @@ public:
   // Its alpha multiplies the roughness, as glTF has it: one picture is often
   // both.
   void setFuzzRoughnessMap(PhRef<PhTextureResource> tex);
+  // Red multiplies the coat's weight, green its roughness, as glTF has them:
+  // one picture may be both.
+  void setCoatWeightMap(PhRef<PhTextureResource> tex);
+  void setCoatRoughnessMap(PhRef<PhTextureResource> tex);
+  // The coat's own (OpenPBR geometry_coat_normal).
+  void setCoatNormalMap(PhRef<PhTextureResource> tex);
 
   PhRef<PhTextureResource> baseColorMap() const;
   PhRef<PhTextureResource> normalMap() const;
@@ -154,6 +162,9 @@ public:
   PhRef<PhTextureResource> specularRoughnessAnisotropyMap() const;
   PhRef<PhTextureResource> fuzzColorMap() const;
   PhRef<PhTextureResource> fuzzRoughnessMap() const;
+  PhRef<PhTextureResource> coatWeightMap() const;
+  PhRef<PhTextureResource> coatRoughnessMap() const;
+  PhRef<PhTextureResource> coatNormalMap() const;
 
   void bindSubmesh(PhGpuCommandBuffer &cb) override;
   bool hasLiveTexture() const override;
@@ -163,12 +174,12 @@ protected:
   std::optional<ShadowCutout> alphaSource() const override;
   bool readsSecondTexCoords() const override;
   const char *fragmentShaderName() const override { return "surface_pbr"; }
-  // 8 material maps, the environment's 2, the two atlases and the view's
-  // occlusion.
-  uint32_t fragmentSamplerCount() const override { return 13; }
+  // 11 material maps, the environment's 2, the two atlases and the view's
+  // occlusion: as many as a stage may have.
+  uint32_t fragmentSamplerCount() const override { return 16; }
   bool usesLighting() const override { return true; }
   bool usesEnvironment() const override { return true; }
-  uint32_t environmentSamplerSlot() const override { return 8; }
+  uint32_t environmentSamplerSlot() const override { return 11; }
   // The simple view drops the microfacet model and the environment; what
   // survives is the base colour, the maps that describe it, and the lights.
   const char *simpleFragmentShaderName() const override {

@@ -526,6 +526,68 @@ TEST(PhModelMaterialImport, GltfTextureTransformsReachTheDescription) {
   EXPECT_EQ(again.mapPlacements(), cloth.mapPlacements);
 }
 
+TEST(PhModelMaterialImport, GltfCoatTexturesReachTheMaterial) {
+  ModelFixture fixture;
+  if (fixture.writePng("a.png").empty())
+    GTEST_SKIP() << "no PNG encoder available";
+  const std::string path = fixture.write("coat.gltf", gltfWithMaterials(R"([{
+    "normalTexture": {"index": 0},
+    "extensions": {
+      "KHR_materials_clearcoat": {
+        "clearcoatFactor": 0.8, "clearcoatRoughnessFactor": 0.4,
+        "clearcoatTexture": {"index": 1},
+        "clearcoatRoughnessTexture": {"index": 1, "extensions": {
+          "KHR_texture_transform": {"scale": [2, 3]}}},
+        "clearcoatNormalTexture": {"index": 2, "texCoord": 1}
+      }
+    }
+  }, {
+    "extensions": {"KHR_materials_clearcoat": {"clearcoatFactor": 1}}
+  }, {
+    "extensions": {
+      "KHR_materials_clearcoat": {
+        "clearcoatTexture": {"index": 1}, "clearcoatNormalTexture": {"index": 2}
+      }
+    }
+  }])",
+                                                                        R"(,
+  "textures": [{"source": 0}, {"source": 0}, {"source": 0}],
+  "images": [{"uri": "a.png"}])"));
+  Ph3dDecodeResult result;
+  ASSERT_TRUE(decode(path, "gltf", result));
+  ASSERT_EQ(result.materials.size(), 3u);
+  const auto &all = result.materials[0];
+  EXPECT_FLOAT_EQ(all.coatWeight, 0.8f);
+  EXPECT_FLOAT_EQ(all.coatRoughness, 0.4f);
+  EXPECT_EQ(all.normalMap, 0);
+  EXPECT_EQ(all.coatWeightMap, 1);
+  EXPECT_EQ(all.coatRoughnessMap, 1);
+  EXPECT_EQ(all.coatNormalMap, 2);
+  EXPECT_EQ(all.placement, PhUvPlacement());
+  PhUvPlacement second;
+  second.uvSet = 1;
+  EXPECT_EQ(all.mapPlacements, (std::vector<PhMapPlacement>{
+                                   {PhPbrMap::CoatRoughness, {{2.0f, 3.0f}}},
+                                   {PhPbrMap::CoatNormal, second}}));
+  // One that says nothing of its roughness is smooth.
+  EXPECT_FLOAT_EQ(result.materials[1].coatRoughness, 0.0f);
+  EXPECT_EQ(result.materials[1].coatNormalMap, -1);
+  // Without a coat its textures are nobody's.
+  EXPECT_FLOAT_EQ(result.materials[2].coatWeight, 0.0f);
+  EXPECT_EQ(result.materials[2].coatWeightMap, -1);
+  EXPECT_EQ(result.materials[2].coatNormalMap, -1);
+
+  PhSceneContainer3dResource model;
+  ASSERT_TRUE(model.loadSource(path));
+  const auto made = std::dynamic_pointer_cast<PhPbrMaterial3dResource>(
+      model.findMaterial("materials/0"));
+  ASSERT_TRUE(made);
+  ASSERT_TRUE(model.findTexture("textures/2"));
+  EXPECT_EQ(made->coatWeightMap().shared(), model.findTexture("textures/1"));
+  EXPECT_EQ(made->coatRoughnessMap().shared(), model.findTexture("textures/1"));
+  EXPECT_EQ(made->coatNormalMap().shared(), model.findTexture("textures/2"));
+}
+
 // A mesh's second texture coordinates, and the maps that go by them.
 TEST(PhModelMaterialImport, GltfSecondTextureCoordinatesReachTheMesh) {
   ModelFixture fixture;

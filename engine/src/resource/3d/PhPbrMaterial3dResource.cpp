@@ -19,7 +19,7 @@
 #include <utility>
 
 // Fragment uniform block — must match surface.frag.hlsl MaterialBlock under
-// PH_SURFACE_PBR (std140, 384 bytes). Scene lighting is a separate per-frame
+// PH_SURFACE_PBR (std140, 464 bytes). Scene lighting is a separate per-frame
 // block at slot 1; this one is per-draw.
 struct PbrMaterialBlock {
   float baseColor[4];      // rgb=colour, a=opacity
@@ -30,7 +30,8 @@ struct PbrMaterialBlock {
                            // useMetalnessRoughness, useGeometryOcclusion
   float emissionColor[4];  // rgb=emission
   int32_t flags2[4];       // x=useEmissionColor, y=base colour map holds
-                           // linear light, z=bySecondSet
+                           // linear light, z=bySecondSet, w=which of the
+                           // coat's maps there are, a bit for each
   float specularParams[4]; // specularWeight, specularIor, baseDiffuseRoughness
   float specularColor[4];  // rgb=specular tint
   float coatParams[4];     // coatWeight, coatRoughness, coatIor
@@ -40,11 +41,11 @@ struct PbrMaterialBlock {
   int32_t flags3[4];       // useSpecularRoughnessAnisotropy, useFuzzColor,
                            // fuzz colour map holds linear light,
                            // useFuzzRoughness
-  float uvAxes[kPhPbrMaps][4];        // PhUvPlacement::axes of each map
-  float uvOffsets[kPhPbrMaps / 2][4]; // two to a vector
+  float uvAxes[kPhPbrMaps][4];              // PhUvPlacement::axes of each map
+  float uvOffsets[(kPhPbrMaps + 1) / 2][4]; // two to a vector
 };
-static_assert(sizeof(PbrMaterialBlock) == 384,
-              "PbrMaterialBlock must be 384 bytes");
+static_assert(sizeof(PbrMaterialBlock) == 464,
+              "PbrMaterialBlock must be 464 bytes");
 
 // What a draw reads, written by the setters on the engine's thread. ⚠️ A
 // setter that writes here calls publish(), or the change is never drawn.
@@ -85,13 +86,18 @@ struct PbrMaterialParams {
   PhRef<PhTextureResource> specularRoughnessAnisotropyMap;
   PhRef<PhTextureResource> fuzzColorMap;
   PhRef<PhTextureResource> fuzzRoughnessMap;
+  PhRef<PhTextureResource> coatWeightMap;
+  PhRef<PhTextureResource> coatRoughnessMap;
+  PhRef<PhTextureResource> coatNormalMap;
 
   // In PhPbrMap's order.
   std::array<const PhRef<PhTextureResource> *, kPhPbrMaps> maps() const {
     return {&baseColorMap,         &normalMap,
             &emissionColorMap,     &metalnessRoughnessMap,
             &geometryOcclusionMap, &specularRoughnessAnisotropyMap,
-            &fuzzColorMap,         &fuzzRoughnessMap};
+            &fuzzColorMap,         &fuzzRoughnessMap,
+            &coatWeightMap,        &coatRoughnessMap,
+            &coatNormalMap};
   }
   const PhUvPlacement &placementOf(PhPbrMap map) const {
     const auto own =
@@ -485,6 +491,28 @@ void PhPbrMaterial3dResource::setFuzzRoughnessMap(PhRef<PhTextureResource> t) {
   notifyPropertyChanged("fuzzRoughnessMap");
 }
 
+void PhPbrMaterial3dResource::setCoatWeightMap(PhRef<PhTextureResource> t) {
+  if (_impl->coatWeightMap.shared() == t.shared())
+    return;
+  _impl->coatWeightMap = t.shared();
+  _impl->publish();
+  notifyPropertyChanged("coatWeightMap");
+}
+void PhPbrMaterial3dResource::setCoatRoughnessMap(PhRef<PhTextureResource> t) {
+  if (_impl->coatRoughnessMap.shared() == t.shared())
+    return;
+  _impl->coatRoughnessMap = t.shared();
+  _impl->publish();
+  notifyPropertyChanged("coatRoughnessMap");
+}
+void PhPbrMaterial3dResource::setCoatNormalMap(PhRef<PhTextureResource> t) {
+  if (_impl->coatNormalMap.shared() == t.shared())
+    return;
+  _impl->coatNormalMap = t.shared();
+  _impl->publish();
+  notifyPropertyChanged("coatNormalMap");
+}
+
 PhRef<PhTextureResource> PhPbrMaterial3dResource::baseColorMap() const {
   return _impl->baseColorMap.shared();
 }
@@ -510,6 +538,15 @@ PhRef<PhTextureResource> PhPbrMaterial3dResource::fuzzColorMap() const {
 }
 PhRef<PhTextureResource> PhPbrMaterial3dResource::fuzzRoughnessMap() const {
   return _impl->fuzzRoughnessMap.shared();
+}
+PhRef<PhTextureResource> PhPbrMaterial3dResource::coatWeightMap() const {
+  return _impl->coatWeightMap.shared();
+}
+PhRef<PhTextureResource> PhPbrMaterial3dResource::coatRoughnessMap() const {
+  return _impl->coatRoughnessMap.shared();
+}
+PhRef<PhTextureResource> PhPbrMaterial3dResource::coatNormalMap() const {
+  return _impl->coatNormalMap.shared();
 }
 
 // ── Binding ──────────────────────────────────────────────────────────────────
@@ -555,6 +592,9 @@ void PhPbrMaterial3dResource::bindParameters(
   mb.flags2[0] = of(PhPbrMap::EmissionColor) ? 1 : 0;
   mb.flags2[1] = bindsLinearLight(of(PhPbrMap::BaseColor)) ? 1 : 0;
   mb.flags2[2] = p->bySecondSet();
+  mb.flags2[3] = (of(PhPbrMap::CoatWeight) ? 1 : 0) |
+                 (of(PhPbrMap::CoatRoughness) ? 2 : 0) |
+                 (of(PhPbrMap::CoatNormal) ? 4 : 0);
 
   mb.specularParams[0] = p->specularWeight;
   mb.specularParams[1] = p->specularIor;
@@ -824,5 +864,23 @@ PH_REGISTRATION {
       .meta(PhMeta::PictureUse, "Data")
       .meta(PhMeta::Description,
             "Its opacity multiplies the fuzz's roughness; the picture of the "
-            "fuzz's colour may have it.");
+            "fuzz's colour may have it.")
+      .property("coatWeightMap", &PhPbrMaterial3dResource::coatWeightMap,
+                &PhPbrMaterial3dResource::setCoatWeightMap)
+      .meta(PhMeta::PictureUse, "Data")
+      .meta(PhMeta::Description,
+            "Its red multiplies the coat's weight: where the coat is and where "
+            "it is worn off.")
+      .property("coatRoughnessMap", &PhPbrMaterial3dResource::coatRoughnessMap,
+                &PhPbrMaterial3dResource::setCoatRoughnessMap)
+      .meta(PhMeta::PictureUse, "Data")
+      .meta(PhMeta::Description,
+            "Its green multiplies the coat's roughness; the picture of the "
+            "coat's weight may have it.")
+      .property("coatNormalMap", &PhPbrMaterial3dResource::coatNormalMap,
+                &PhPbrMaterial3dResource::setCoatNormalMap)
+      .meta(PhMeta::PictureUse, "Normal")
+      .meta(PhMeta::Description,
+            "The unevenness of the coat itself. Without one it is as smooth as "
+            "the mesh, whatever the normal map does below it.");
 }

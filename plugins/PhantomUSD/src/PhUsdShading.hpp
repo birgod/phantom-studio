@@ -90,6 +90,8 @@ struct PhUsdShaded {
   float coatWeight = 0.0f;
   float coatRoughness = 0.0f;
   float coatIor = 1.5f;
+  // Whether the coat goes by `normal` as what is below it does.
+  bool isCoatAsBelow = false;
   float fuzzWeight = 0.0f;
   PhColor fuzzColor{1.0f, 1.0f, 1.0f, 1.0f};
   float fuzzRoughness = 0.5f;

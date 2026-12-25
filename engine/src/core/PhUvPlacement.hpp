@@ -34,8 +34,11 @@ enum class PhPbrMap {
   SpecularRoughnessAnisotropy,
   FuzzColor,
   FuzzRoughness,
+  CoatWeight,
+  CoatRoughness,
+  CoatNormal,
 };
-inline constexpr size_t kPhPbrMaps = 8;
+inline constexpr size_t kPhPbrMaps = 11;
 
 // One of them that lies another way than the rest of the material's.
 struct PhMapPlacement {

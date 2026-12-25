@@ -185,6 +185,16 @@ std::shared_ptr<PhPbrMaterial3dResource> cloth(float roughness) {
   return material;
 }
 
+// Black but for its coat.
+std::shared_ptr<PhPbrMaterial3dResource> lacquer(float roughness) {
+  auto material = std::make_shared<PhPbrMaterial3dResource>();
+  material->setBaseColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
+  material->setSpecularWeight(0.0f);
+  material->setCoatWeight(1.0f);
+  material->setCoatRoughness(roughness);
+  return material;
+}
+
 // Two colours, the left half's and the right half's; the camera, whose top is
 // towards +Z, sees the sheet's the other way round.
 PhRef<PhTextureResource> picture(const PhColor &left, const PhColor &right) {
@@ -254,11 +264,13 @@ TEST_F(PhPbrLobesRender, ASmallAreaLightIsAsALampWithoutASize) {
       materials{{"round", metal(0.5f, 0.0f)},
                 {"stretched", metal(0.5f, 0.7f)},
                 {"turned", metal(0.5f, 0.7f, 35.0f)},
+                {"coated", lacquer(0.5f)},
                 {"thin fibres", cloth(0.5f)},
                 {"thick fibres", cloth(0.9f)}};
   for (const auto &[name, material] : materials) {
     SCOPED_TRACE(name);
-    const float bright = material->fuzzWeight() <= 0.0f     ? 90.0f
+    const float bright = material->coatWeight() > 0.0f      ? 2000.0f
+                         : material->fuzzWeight() <= 0.0f   ? 90.0f
                          : material->fuzzRoughness() < 0.7f ? 8000.0f
                                                             : 1500.0f;
     const auto look = [&](Type type) {
@@ -320,6 +332,11 @@ TEST_F(PhPbrLobesRender, NeitherMakesLightNorLosesIt) {
   if (!round)
     GTEST_SKIP() << "offscreen render unavailable";
   const Seen stretched = look(metal(0.4f, 0.9f));
+  const auto painted = metal(0.4f, 0.0f);
+  painted->setCoatWeight(1.0f);
+  painted->setCoatRoughness(0.2f);
+  painted->setCoatIor(2.0f);
+  const Seen coated = look(painted);
   const Seen felt = look(cloth(0.8f));
   const auto velvet = cloth(0.3f);
   const Seen thin = look(velvet);
@@ -329,6 +346,7 @@ TEST_F(PhPbrLobesRender, NeitherMakesLightNorLosesIt) {
   for (const int off : {0, 15, 30, 36}) {
     SCOPED_TRACE(off);
     EXPECT_NEAR(stretched.side(off), round.side(off), 0.02f);
+    EXPECT_NEAR(coated.side(off), round.side(off), around * 0.05f);
     EXPECT_NEAR(felt.side(off), around, around * 0.12f);
     EXPECT_NEAR(thin.side(off), around, around * 0.12f);
   }
@@ -423,6 +441,76 @@ TEST_F(PhPbrLobesRender, MapsOfTheFibresAreAsTheirNumbers) {
   EXPECT_GT(std::abs(at(numbers) - at(look(told))), 0.02f);
 }
 
+TEST_F(PhPbrLobesRender, MapsOfTheCoatAreAsTheirNumbers) {
+  const auto look = [](std::shared_ptr<PhPbrMaterial3dResource> material) {
+    material->setBaseColor(PhColor(0.02f, 0.04f, 0.08f, 1.0f));
+    Stage stage(sheet(), std::move(material));
+    stage.surround(1.0f, 20, 0.2f);
+    stage.lamp(Type::Directional, {0.0f, 10.0f, 0.0f})->setIntensity(4.0f);
+    return stage.render();
+  };
+  auto bare = lacquer(0.5f);
+  bare->setCoatWeight(0.0f);
+  const Seen without = look(bare);
+  if (!without)
+    GTEST_SKIP() << "offscreen render unavailable";
+  const float half = 128.0f / 255.0f;
+  const float seventh = 179.0f / 255.0f;
+  const auto coat = [](float weight, float roughness) {
+    auto material = lacquer(roughness);
+    material->setCoatWeight(weight);
+    material->setCoatIor(2.0f);
+    return material;
+  };
+  // One picture is both, and what else is in it does not matter.
+  const auto mapped = coat(0.9f, 0.9f);
+  const auto both = picture(PhColor(seventh, half, 0.0f, 0.3f),
+                            PhColor(0.0f, 1.0f, 1.0f, 1.0f));
+  mapped->setCoatWeightMap(both);
+  mapped->setCoatRoughnessMap(both);
+  const Seen seen = look(mapped);
+  const Seen numbers = look(coat(0.9f * seventh, 0.9f * half));
+  expectSame(seen, numbers, kMiddle + 8, kSize);
+  expectSame(seen, without, 0, kMiddle - 8);
+  // Each of the two is seen in it.
+  EXPECT_GT(numbers.side(8), without.side(8) + 0.05f);
+  EXPECT_GT(numbers.side(8), look(coat(0.9f * seventh, 0.9f)).side(8) + 0.05f);
+}
+
+// A coat fills what is uneven below it, unless it is uneven itself.
+TEST_F(PhPbrLobesRender, ACoatFacesItsOwnWay) {
+  const auto look = [](std::shared_ptr<PhPbrMaterial3dResource> material) {
+    Stage stage(sheet(), std::move(material));
+    stage.surround(0.8f, 12, 0.0f);
+    stage.lamp(Type::Directional, {0.0f, 10.0f, 0.0f})->setIntensity(4.0f);
+    return stage.render();
+  };
+  // Leant the same way all over.
+  const PhColor way(0.5f + 0.5f * 0.2588f, 0.5f, 0.5f + 0.5f * 0.9659f, 1.0f);
+  const auto leant = picture(way, way);
+  const Seen even = look(lacquer(0.4f));
+  if (!even)
+    GTEST_SKIP() << "offscreen render unavailable";
+  const auto over = lacquer(0.4f);
+  over->setNormalMap(leant);
+  expectSame(look(over), even, 0, kSize);
+
+  const auto uneven = lacquer(0.4f);
+  uneven->setCoatNormalMap(leant);
+  const Seen seen = look(uneven);
+  // As a surface without a coat that is so uneven and as smooth.
+  auto below = lacquer(0.0f);
+  below->setCoatWeight(0.0f);
+  below->setSpecularWeight(1.0f);
+  below->setSpecularRoughness(0.4f);
+  below->setNormalMap(leant);
+  expectSame(seen, look(below), 0, kSize);
+  float most = 0.0f;
+  for (size_t i = 0; i < seen.pixels.size(); ++i)
+    most = std::max(most, std::abs(seen.pixels[i].g - even.pixels[i].g));
+  EXPECT_GT(most, 0.05f);
+}
+
 // One map lies as it is told to and no other with it: as it is, its picture is
 // seen where it would be with the coordinates of the mesh so changed.
 TEST_F(PhPbrLobesRender, EachMapLiesAsItIsPlaced) {
@@ -456,6 +544,9 @@ TEST_F(PhPbrLobesRender, EachMapLiesAsItIsPlaced) {
       &PhPbrMaterial3dResource::setSpecularRoughnessAnisotropyMap,
       &PhPbrMaterial3dResource::setFuzzColorMap,
       &PhPbrMaterial3dResource::setFuzzRoughnessMap,
+      &PhPbrMaterial3dResource::setCoatWeightMap,
+      &PhPbrMaterial3dResource::setCoatRoughnessMap,
+      &PhPbrMaterial3dResource::setCoatNormalMap,
   };
   static_assert(std::size(sets) == kPhPbrMaps);
   const auto materialWith = [&](size_t map) {
@@ -467,9 +558,17 @@ TEST_F(PhPbrLobesRender, EachMapLiesAsItIsPlaced) {
         static_cast<PhPbrMap>(map) == PhPbrMap::SpecularRoughnessAnisotropy
             ? 0.9f
             : 0.0f);
+    const auto isOneOf = [&](PhPbrMap first, PhPbrMap last) {
+      return map >= static_cast<size_t>(first) &&
+             map <= static_cast<size_t>(last);
+    };
     material->setFuzzWeight(
-        map >= static_cast<size_t>(PhPbrMap::FuzzColor) ? 0.9f : 0.0f);
+        isOneOf(PhPbrMap::FuzzColor, PhPbrMap::FuzzRoughness) ? 0.9f : 0.0f);
     material->setFuzzRoughness(0.9f);
+    material->setCoatWeight(
+        isOneOf(PhPbrMap::CoatWeight, PhPbrMap::CoatNormal) ? 1.0f : 0.0f);
+    material->setCoatRoughness(0.5f);
+    material->setCoatIor(3.0f);
     if (static_cast<PhPbrMap>(map) == PhPbrMap::EmissionColor) {
       material->setEmissionColor(PhColor(0.5f, 0.5f, 0.5f, 1.0f));
       material->setEmissionLuminance(1.0f);

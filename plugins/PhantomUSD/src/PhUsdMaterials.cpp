@@ -164,6 +164,7 @@ PhUsdShaded PhUsdMaterials::previewSurface(const UsdShadeShader &shader) {
     made.head = inputOf(shader, "specularColor").color(black);
   made.coatWeight = inputOf(shader, "clearcoat").number(0.0f);
   made.coatRoughness = inputOf(shader, "clearcoatRoughness").number(0.01f);
+  made.isCoatAsBelow = true;
   return made;
 }
 
@@ -245,6 +246,8 @@ PhUsdSurface PhUsdMaterials::make(const UsdShadeMaterial &material,
       made.emissionLuminance = shaded.luminance;
   }
   made.normalMap = normalMap(normal, made.key + ".normal");
+  if (shaded.isCoatAsBelow && made.coatWeight > 0.0f)
+    made.coatNormalMap = made.normalMap;
   made.geometryOcclusion = occlusion.number(1.0f);
   made.geometryOcclusionMap = occlusionMap(occlusion, made.key + ".occlusion");
 
@@ -278,6 +281,7 @@ PhUsdSurface PhUsdMaterials::make(const UsdShadeMaterial &material,
   };
   lies(PhPbrMap::BaseColor, made.baseColorMap, {&color, &opacity});
   lies(PhPbrMap::Normal, made.normalMap, {&normal});
+  lies(PhPbrMap::CoatNormal, made.coatNormalMap, {&normal});
   lies(PhPbrMap::MetalnessRoughness, made.metalnessRoughnessMap,
        {&roughness, &metalness});
   lies(PhPbrMap::GeometryOcclusion, made.geometryOcclusionMap, {&occlusion});

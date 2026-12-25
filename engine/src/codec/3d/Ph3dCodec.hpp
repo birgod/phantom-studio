@@ -148,6 +148,9 @@ struct Ph3dDecodeMaterial {
   int specularRoughnessAnisotropyMap = -1;
   int fuzzColorMap = -1;
   int fuzzRoughnessMap = -1;
+  int coatWeightMap = -1;
+  int coatRoughnessMap = -1;
+  int coatNormalMap = -1;
 
   // How the maps lie on the surface, and those that lie another way.
   PhUvPlacement placement;
