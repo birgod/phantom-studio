@@ -1047,7 +1047,12 @@ struct PhMediaPlayer::Impl {
     videoEnded.store(false);
     audioEnded.store(false);
     const double start = rangeStart.load();
-    decoder.seek(start, nullptr);
+    // A decoder gives no picture from before where it is sent, and the one seen
+    // at the start may have begun before it: without that, the last of this lap
+    // would stay until the next one. The sound from before is let go.
+    const double reach =
+        info.hasVideo && info.frameRate > 0.0 ? 1.5 / info.frameRate : 0.0;
+    decoder.seek(std::max(0.0, start - reach), nullptr);
     lapOffset += rangeEnd.load() - start;
     lapped.store(true);
     if (soundSource)
