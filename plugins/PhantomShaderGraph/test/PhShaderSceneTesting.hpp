@@ -89,6 +89,7 @@ protected:
   PhScene3d scene;
   std::shared_ptr<PhShaderGraphResource> graph;
   std::shared_ptr<PhGraphMaterial3dResource> material;
+  bool smoothEdges = true; // of the pictures, by FXAA
 
   // A floor under a low sun, seen from above and the front.
   void SetUp() override {
@@ -155,6 +156,7 @@ protected:
     view.setSize(kSize, kSize);
     view.setClearColor(PhColor(0.0f, 0.0f, 0.0f, 1.0f));
     view.postProcess().setToneMapping(PhToneMapping::None);
+    view.postProcess().setFxaaEnabled(smoothEdges);
     if (!view.render(scene) || !view.image())
       return {};
     const PhImage &drawn = *view.image();
@@ -188,9 +190,13 @@ protected:
 inline constexpr float kEach = 0.4f;
 inline constexpr float kNone = 0.6f;
 
-// Reads what a node of the graph gives off the picture.
+// Reads what a node of the graph gives off the picture. ⚠️ Edges are left as
+// they are drawn: whether FXAA moves a pixel there can hang on the least of
+// eight bits, and what it then gives is several off, and no value of the graph.
 class PhShaderValueTest : public PhShaderSceneTest {
 protected:
+  PhShaderValueTest() { smoothEdges = false; }
+
   PhNode3d *place(std::shared_ptr<PhMesh3d> mesh,
                   const PhVector3f &at = {0.0f, 0.9f, 0.0f}) {
     auto *node = show(resource(std::move(mesh)), material);
