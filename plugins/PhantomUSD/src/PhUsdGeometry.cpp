@@ -183,17 +183,30 @@ private:
 
 // The set a material asks for. A name nothing answers to is common -- "st" of
 // a mesh that has only a "UVMap" -- and its one set is then what was meant.
+// Without a name, for a material that has no picture yet, it is the mesh's
+// usual one.
 UsdGeomPrimvar uvOf(const UsdPrim &prim, const TfToken &name) {
   const UsdGeomPrimvarsAPI api(prim);
-  if (UsdGeomPrimvar primvar = api.FindPrimvarWithInheritance(name);
-      primvar && primvar.HasValue())
-    return primvar;
-  for (const UsdGeomPrimvar &primvar : api.GetPrimvarsWithValues())
-    if (const SdfValueTypeName type = primvar.GetTypeName().GetScalarType();
-        type.GetRole() == SdfValueRoleNames->TextureCoordinate ||
-        type == SdfValueTypeNames->Float2)
+  if (!name.IsEmpty())
+    if (UsdGeomPrimvar primvar = api.FindPrimvarWithInheritance(name);
+        primvar && primvar.HasValue())
       return primvar;
-  return {};
+  UsdGeomPrimvar best;
+  int most = 0;
+  for (const UsdGeomPrimvar &primvar : api.GetPrimvarsWithValues()) {
+    const SdfValueTypeName type = primvar.GetTypeName().GetScalarType();
+    const bool isMeant = type.GetRole() == SdfValueRoleNames->TextureCoordinate;
+    // One value for all of it lays nothing out.
+    if ((!isMeant && type != SdfValueTypeNames->Float2) ||
+        primvar.GetInterpolation() == UsdGeomTokens->constant)
+      continue;
+    const int fits = primvar.GetPrimvarName() == "st" ? 3 : isMeant ? 2 : 1;
+    if (fits > most) {
+      most = fits;
+      best = primvar;
+    }
+  }
+  return best;
 }
 
 } // namespace
@@ -300,9 +313,7 @@ Ph3dDecodeMesh PhUsdGeometry::part(const PhUsdLayout &layout,
   }
 
   const UsdGeomPrimvarsAPI primvars(_prim);
-  Laid<GfVec2f> uvs;
-  if (!layout.uvSet.IsEmpty())
-    uvs = valuesOf<GfVec2f>(uvOf(_prim, layout.uvSet), _time);
+  const auto uvs = valuesOf<GfVec2f>(uvOf(_prim, layout.uvSet), _time);
   Laid<GfVec3f> colors;
   if (!layout.colorSet.IsEmpty())
     colors = valuesOf<GfVec3f>(

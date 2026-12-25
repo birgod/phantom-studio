@@ -16,7 +16,7 @@
 
 // What the vertices of a part take from their prim's primvars.
 struct PhUsdLayout {
-  pxr::TfToken uvSet; // empty: none
+  pxr::TfToken uvSet; // empty: the prim's usual one
   Eigen::Affine2f uv = Eigen::Affine2f::Identity();
   pxr::TfToken colorSet; // empty: white
   pxr::TfToken opacitySet;

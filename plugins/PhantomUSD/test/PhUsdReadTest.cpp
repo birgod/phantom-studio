@@ -201,8 +201,7 @@ TEST(PhUsdRead, CountsVFromTheTop) {
   const auto result = read(files.usda(
       "a.usda", withMaterial(from("color3f", "diffuseColor", "Tex", "rgb"),
                              textureNode("Tex", "a.png"))));
-  // No picture, so no map -- and then no coordinates either.
-  EXPECT_TRUE(result.textures.empty());
+  EXPECT_TRUE(result.textures.empty()); // for there is no picture
   files.png("a.png", {10, 20, 30});
   const auto textured = read((files.root() / "a.usda").generic_string());
   ASSERT_EQ(textured.primitives.size(), 1u);
@@ -214,6 +213,42 @@ TEST(PhUsdRead, CountsVFromTheTop) {
       EXPECT_FLOAT_EQ(vertex.texCoord.y(), 1.0f);
     }
   EXPECT_TRUE(found);
+}
+
+TEST(PhUsdRead, KeepsCoordinatesNoPictureIsLaidOutBy) {
+  const auto expectLaidOut = [](const Ph3dDecodeResult &result, float u,
+                                float v) {
+    ASSERT_EQ(result.primitives.size(), 1u);
+    ASSERT_EQ(result.primitives[0].mesh.vertices.size(), 4u);
+    for (const auto &vertex : result.primitives[0].mesh.vertices) {
+      EXPECT_FLOAT_EQ(vertex.texCoord.x(), u * vertex.position.x());
+      EXPECT_FLOAT_EQ(vertex.texCoord.y(), 1.0f - v * vertex.position.y());
+    }
+  };
+  PhUsdTestFiles files;
+  expectLaidOut(read(files.usda(
+                    "plain.usda",
+                    withMaterial("color3f inputs:diffuseColor = (1, 0.5, 0)"))),
+                1.0f, 1.0f);
+
+  // Without a material, and from a set of another name: neither the pair of
+  // numbers nor the one value for all of it is what lays it out.
+  std::string square = kSquare;
+  square.replace(square.find("primvars:st"), 11, "primvars:UVMap");
+  square.replace(square.find("(1, 0), (1, 1), (0, 1)]"), 23,
+                 "(2, 0), (2, 3), (0, 3)]");
+  expectLaidOut(read(files.usda("bare.usda", kMetres + R"(
+def Mesh "Square"
+{)" + square + R"(
+    float2[] primvars:Mask = [(7, 7), (7, 7), (7, 7), (7, 7)] (
+        interpolation = "vertex"
+    )
+    texCoord2f[] primvars:Origin = [(9, 9)] (
+        interpolation = "constant"
+    )
+}
+)")),
+                2.0f, 3.0f);
 }
 
 TEST(PhUsdRead, DrawsInstancesWithOneSetOfPrimitives) {
