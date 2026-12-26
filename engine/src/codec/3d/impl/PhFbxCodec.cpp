@@ -205,6 +205,26 @@ float roughnessOf(const ufbx_material_map &roughness,
                               : mapReal(roughness, fallback);
 }
 
+// The older materials, and an OBJ's "map_Ns", have a texture of how sharp their
+// highlights are, which ufbx takes for one of roughness.
+bool isRoughness(const ufbx_material &material, const ufbx_material_map &map) {
+  switch (material.shader_type) {
+  case UFBX_SHADER_UNKNOWN:
+  case UFBX_SHADER_FBX_LAMBERT:
+  case UFBX_SHADER_FBX_PHONG:
+    return false;
+  case UFBX_SHADER_WAVEFRONT_MTL:
+    return map.texture != material.fbx.specular_exponent.texture;
+  default:
+    return true;
+  }
+}
+
+bool isSameImage(const ufbx_texture &one, const ufbx_texture &other) {
+  return &one == &other ||
+         (one.has_file && other.has_file && one.file_index == other.file_index);
+}
+
 PhColor mapColor(const ufbx_material_map &map, const PhColor &fallback) {
   if (!map.has_value)
     return fallback;
@@ -304,12 +324,6 @@ translateMaterial(const ufbx_scene &scene, const ufbx_material &material,
   result.normalMap = takeTexture(pbr.normal_map, out, seen);
   result.geometryOcclusionMap = takeTexture(pbr.ambient_occlusion, out, seen);
   result.emissionColorMap = takeTexture(pbr.emission_color, out, seen);
-  // FBX carries metalness and roughness as separate maps; the engine samples
-  // one texture with roughness in G and metalness in B (glTF's packing). Only
-  // a source that already packs them that way can be used as is, which is the
-  // case when both point at the same image.
-  if (pbr.metalness.texture && pbr.metalness.texture == pbr.roughness.texture)
-    result.metalnessRoughnessMap = takeTexture(pbr.metalness, out, seen);
 
   // These two multiply a number by its texture; with the others the texture
   // stands in its place, and what the file has for it says nothing.
@@ -321,6 +335,44 @@ translateMaterial(const ufbx_scene &scene, const ufbx_material &material,
       number = multiplies ? mapReal(map, 1.0f) : 1.0f;
     return taken;
   };
+  const auto warnApart = [&](const ufbx_material_map &one, int first,
+                             const ufbx_material_map &other, int second) {
+    if (first >= 0 && second >= 0 &&
+        toString(one.texture->uv_set) != toString(other.texture->uv_set))
+      PH_LOG_WARN("PhFbxCodec: '{}' has textures by several sets of texture "
+                  "coordinates that are one here; both lie by the first",
+                  result.name);
+  };
+
+  const int metal = numberMap(pbr.metalness, result.baseMetalness);
+  const ufbx_material_map &baseRoughFrom =
+      pbr.glossiness.texture ? pbr.glossiness : pbr.roughness;
+  int baseRough = -1;
+  if (isRoughness(material, baseRoughFrom)) {
+    baseRough = numberMap(baseRoughFrom, result.specularRoughness);
+    // An OBJ's older number is not that of this texture.
+    if (baseRough >= 0 && material.shader_type == UFBX_SHADER_WAVEFRONT_MTL &&
+        !ufbx_find_prop(&material.props, "Pr"))
+      result.specularRoughness = 1.0f;
+  }
+  warnApart(baseRoughFrom, baseRough, pbr.metalness, metal);
+  // Green is read as the one and blue as the other. An image that is there for
+  // both has them so, as glTF does; of two, each is a grey one.
+  const bool isOne =
+      baseRough >= 0 && metal >= 0 &&
+      isSameImage(*baseRoughFrom.texture, *pbr.metalness.texture);
+  const bool isGlossy = baseRough >= 0 && pbr.glossiness.texture;
+  if (isOne && !isGlossy)
+    widenGrey(out.textures[result.metalnessRoughnessMap = metal]);
+  else if (baseRough >= 0 || metal >= 0)
+    result.metalnessRoughnessMap = makeTexture<3>(
+        out, made, "Metalness Roughness", isOne ? metal : baseRough, metal,
+        isGlossy ? -1.0f : 1.0f,
+        [&](const auto &one, const auto &other) -> std::array<float, 3> {
+          const float value = one[isOne ? 1 : 0];
+          return {1.0f, isGlossy ? 1.0f - value : value, other[isOne ? 2 : 0]};
+        });
+
   result.coatWeightMap = numberMap(pbr.coat_factor, result.coatWeight);
   const ufbx_material_map &coatRough =
       pbr.coat_glossiness.texture ? pbr.coat_glossiness : pbr.coat_roughness;
@@ -361,14 +413,6 @@ translateMaterial(const ufbx_scene &scene, const ufbx_material &material,
     result.fuzzWeight = std::min(most, 1.0f);
     color = PhColor(color.r / most, color.g / most, color.b / most, 1.0f);
   }
-  const auto warnApart = [&](const ufbx_material_map &one, int first,
-                             const ufbx_material_map &other, int second) {
-    if (first >= 0 && second >= 0 &&
-        toString(one.texture->uv_set) != toString(other.texture->uv_set))
-      PH_LOG_WARN("PhFbxCodec: '{}' has textures by several sets of texture "
-                  "coordinates that are one here; both lie by the first",
-                  result.name);
-  };
   warnApart(pbr.sheen_color, tint, pbr.sheen_factor, fibres);
   if (fibres >= 0)
     result.fuzzColorMap = makeTexture<3>(
@@ -441,7 +485,8 @@ translateMaterial(const ufbx_scene &scene, const ufbx_material &material,
   };
   lies(PhPbrMap::BaseColor, pbr.base_color, result.baseColorMap);
   lies(PhPbrMap::Normal, pbr.normal_map, result.normalMap);
-  lies(PhPbrMap::MetalnessRoughness, pbr.metalness,
+  lies(PhPbrMap::MetalnessRoughness,
+       baseRough >= 0 ? baseRoughFrom : pbr.metalness,
        result.metalnessRoughnessMap);
   lies(PhPbrMap::GeometryOcclusion, pbr.ambient_occlusion,
        result.geometryOcclusionMap);

@@ -62,8 +62,9 @@ public:
 
   // A real image file, so the texture path is exercised the way a model's own
   // texture would be rather than through a hand-made byte array.
-  std::string writePng(const std::string &name) {
-    auto image = PhImage::createSolid(2, 2, PhColor(1.0f, 0.0f, 0.0f, 1.0f));
+  std::string writePng(const std::string &name,
+                       const PhColor &color = {1.0f, 0.0f, 0.0f, 1.0f}) {
+    auto image = PhImage::createSolid(2, 2, color);
     const fs::path path = _dir / name;
     if (!image || !PhWriteImage(path.string(), *image))
       return {};
@@ -1231,6 +1232,139 @@ Objects:  {
   EXPECT_NEAR(result.materials[1].specularRoughness, 0.2f, 1e-6f);
   EXPECT_NEAR(result.materials[2].specularRoughness, 0.3f, 1e-6f);
   EXPECT_NEAR(result.materials[3].specularRoughness, 0.7f, 1e-6f);
+}
+
+// Roughness is green and metalness blue of one texture here, which most
+// programs have a grey one each for.
+TEST(PhModelMaterialImport, FbxRoughnessAndMetalnessTexturesBecomeOne) {
+  ModelFixture fixture;
+  if (fixture.writePng("both.png", {0.2f, 0.4f, 0.8f, 1.0f}).empty() ||
+      fixture.writeGreyPng("rough.png", 90).empty() ||
+      fixture.writeGreyPng("metal.png", 200).empty())
+    GTEST_SKIP() << "no PNG encoder available";
+  const auto number = [](const std::string &name, const std::string &value) {
+    return "  P: \"3dsMax|Parameters|" + name + "\", \"Float\", \"\", \"A\"," +
+           value + "\n";
+  };
+  const auto material = [&](int id, const std::string &rest) {
+    return "Material: " + std::to_string(id) + R"(, "Material::M", "" {
+ Properties70:  {
+  P: "3dsMax|ClassIDa", "int", "Integer", "",1030429932
+  P: "3dsMax|ClassIDb", "int", "Integer", "",-559038463
+)" + number("roughness", "0.3") +
+           number("metalness", "0.25") + rest + " }\n}\n";
+  };
+  const auto texture = [](int id, const std::string &file) {
+    return "Texture: " + std::to_string(id) + ", \"Texture::" + file +
+           "\", \"\" {\n RelativeFilename: \"" + file + "\"\n}\n";
+  };
+  const auto put = [](int child, int parent, const std::string &on) {
+    return "C: \"OP\"," + std::to_string(child) + "," + std::to_string(parent) +
+           ", \"" + on + "\"\n";
+  };
+  const std::string rough = "3dsMax|Parameters|roughness_map";
+  const std::string metal = "3dsMax|Parameters|metalness_map";
+  const std::string glossy = number("roughness_inv", "1");
+  const std::string path = fixture.write(
+      "rough.fbx",
+      R"(; FBX 7.4.0 project file
+FBXHeaderExtension:  {
+ FBXHeaderVersion: 1003
+ FBXVersion: 7400
+}
+Objects:  {
+)" + material(30, "") +
+          material(31, glossy) + material(32, "") + material(33, "") +
+          material(34, "") + material(35, glossy) + material(36, "") + R"(
+Material: 37, "Material::Old", "" {
+ ShadingModel: "phong"
+ Properties70:  {
+  P: "ShininessExponent", "Number", "", "A",25
+ }
+}
+)" + texture(40, "rough.png") +
+          texture(41, "metal.png") + texture(42, "both.png") +
+          texture(43, "both.png") + "}\nConnections:  {\n" +
+          put(40, 30, rough) + put(41, 30, metal) + put(40, 31, rough) +
+          put(41, 31, metal) + put(40, 32, rough) + put(41, 33, metal) +
+          put(42, 34, rough) + put(43, 34, metal) + put(42, 35, rough) +
+          put(42, 35, metal) + put(40, 36, rough) + put(41, 36, metal) +
+          put(40, 37, "ShininessExponent") + "}\n");
+  Ph3dDecodeResult result;
+  ASSERT_TRUE(decode(path, "fbx", result));
+  ASSERT_EQ(result.materials.size(), 8u);
+  const auto check = [&](int index, float roughness, float metalness, int green,
+                         int blue) {
+    SCOPED_TRACE(index);
+    const auto &one = result.materials[index];
+    EXPECT_FLOAT_EQ(one.specularRoughness, roughness);
+    EXPECT_FLOAT_EQ(one.baseMetalness, metalness);
+    ASSERT_GE(one.metalnessRoughnessMap, 0);
+    const auto &map = result.textures[one.metalnessRoughnessMap];
+    ASSERT_GE(map.channels, 3);
+    EXPECT_NEAR(map.data.data()[1], green, 1);
+    EXPECT_NEAR(map.data.data()[2], blue, 1);
+  };
+  check(0, 1.0f, 1.0f, 90, 200);
+  check(1, 1.0f, 1.0f, 255 - 90, 200);
+  // With one of them, the number of the other goes on as it is.
+  check(2, 1.0f, 0.25f, 90, 255);
+  check(3, 0.3f, 1.0f, 255, 200);
+  // One image for both has them where glTF has.
+  check(4, 1.0f, 1.0f, 102, 204);
+  check(5, 1.0f, 1.0f, 255 - 102, 204);
+  EXPECT_EQ(result.materials[6].metalnessRoughnessMap,
+            result.materials[0].metalnessRoughnessMap)
+      << "made once";
+  // How sharp highlights are is not how rough.
+  EXPECT_FLOAT_EQ(result.materials[7].specularRoughness, 0.5f);
+  EXPECT_EQ(result.materials[7].metalnessRoughnessMap, -1);
+}
+
+TEST(PhModelMaterialImport, ObjRoughnessAndMetalnessTexturesBecomeOne) {
+  ModelFixture fixture;
+  if (fixture.writeGreyPng("rough.png", 90).empty() ||
+      fixture.writeGreyPng("metal.png", 200).empty())
+    GTEST_SKIP() << "no PNG encoder available";
+  fixture.write("rough.mtl", R"(newmtl Both
+Ns 25
+Pm 0.5
+map_Pr rough.png
+map_Pm metal.png
+newmtl Number
+Pr 0.4
+map_Pr rough.png
+newmtl Old
+Ns 25
+map_Ns rough.png
+)");
+  const std::string path = fixture.write("rough.obj", R"(mtllib rough.mtl
+v 0 0 0
+v 1 0 0
+v 1 1 0
+usemtl Both
+f 1 2 3
+usemtl Number
+f 1 2 3
+usemtl Old
+f 1 2 3
+)");
+  Ph3dDecodeResult result;
+  ASSERT_TRUE(decode(path, "obj", result));
+  ASSERT_EQ(result.materials.size(), 3u);
+  const auto &both = result.materials[0];
+  EXPECT_FLOAT_EQ(both.specularRoughness, 1.0f);
+  EXPECT_FLOAT_EQ(both.baseMetalness, 0.5f);
+  ASSERT_GE(both.metalnessRoughnessMap, 0);
+  const auto &map = result.textures[both.metalnessRoughnessMap];
+  ASSERT_EQ(map.channels, 3);
+  EXPECT_EQ(map.data.data()[1], 90);
+  EXPECT_EQ(map.data.data()[2], 200);
+  EXPECT_FLOAT_EQ(result.materials[1].specularRoughness, 0.4f);
+  EXPECT_FLOAT_EQ(result.materials[1].baseMetalness, 0.0f);
+  EXPECT_GE(result.materials[1].metalnessRoughnessMap, 0);
+  EXPECT_FLOAT_EQ(result.materials[2].specularRoughness, 0.5f);
+  EXPECT_EQ(result.materials[2].metalnessRoughnessMap, -1);
 }
 
 // Cloth and brushed metal, which other programs have a texture for each number
