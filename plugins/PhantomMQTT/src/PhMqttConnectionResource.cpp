@@ -54,11 +54,18 @@ std::string madeUpClientId() {
 struct PhMqttFilter {
   std::string filter;
   int qos = 0;
-  // The topics it had a message of on this connection. Subscribing again for
-  // another listener brings the retained ones again, to all: these are not
-  // news here. Only the connection's thread touches it.
-  std::shared_ptr<std::unordered_set<std::string>> seen =
-      std::make_shared<std::unordered_set<std::string>>();
+  // On this connection.
+  struct State {
+    bool asked = false; // the broker, for this listener: under the lock
+    // The rest only the connection's thread touches. Before the answer a
+    // message may be there for an earlier listener's sake, and the retained
+    // one is still to come.
+    bool answered = false;
+    // The topics it had a message of. Subscribing again for another listener
+    // brings the retained ones again, to all: these are not news here.
+    std::unordered_set<std::string> seen;
+  };
+  std::shared_ptr<State> state = std::make_shared<State>();
 };
 
 struct PhMqttConnectionResource::Impl {
@@ -97,6 +104,8 @@ struct PhMqttConnectionResource::Impl {
 
   bool connected = false;
   uint64_t connections = 0; // made so far
+  uint64_t reconnects = 0;  // asked for
+  uint64_t reconnected = 0; // of these, what the connection was made after
   std::string ownWillTopic; // keepPresence(), while the settings have none
   std::deque<PhMqttMessage> queue;
   std::deque<Unanswered> unanswered;
@@ -109,9 +118,12 @@ struct PhMqttConnectionResource::Impl {
   int lostOver = 0;
 
   bool listenersChanged = false;
-  std::set<std::string> newFilters; // of listeners to be told what is retained
   std::map<std::string, int> subscribed;
-  std::map<uint16_t, std::vector<std::string>> subscribing; // not answered yet
+  struct Subscribing {
+    std::vector<std::string> filters;
+    std::vector<std::shared_ptr<PhMqttFilter::State>> listeners;
+  };
+  std::map<uint16_t, Subscribing> subscribing; // not answered yet
   std::set<std::string> refused;
 
   // Under the lock, as all below.
@@ -155,12 +167,15 @@ struct PhMqttConnectionResource::Impl {
   // The packets that make the broker's subscriptions what is wanted.
   std::string subscriptionPackets() {
     const auto wanted = wantedFilters();
+    const auto listeners = inboxes.filters();
     PhMqttSubscriptions add;
     for (const auto &[filter, qos] : wanted) {
       const auto has = subscribed.find(filter);
-      const bool isNew =
-          std::any_of(newFilters.begin(), newFilters.end(),
-                      [&](const auto &f) { return phMqttCovers(filter, f); });
+      // One that came since is to be told what is retained.
+      const bool isNew = std::any_of(
+          listeners.begin(), listeners.end(), [&](const PhMqttFilter &f) {
+            return !f.state->asked && phMqttCovers(filter, f.filter);
+          });
       if (isNew || has == subscribed.end() || has->second != qos)
         add.emplace_back(filter, qos);
     }
@@ -171,9 +186,15 @@ struct PhMqttConnectionResource::Impl {
     std::string out;
     if (!add.empty()) {
       const uint16_t id = nextId();
+      Subscribing &asked = subscribing[id];
       for (const auto &[filter, qos] : add) {
-        subscribing[id].push_back(filter);
+        asked.filters.push_back(filter);
         refused.erase(filter);
+        for (const PhMqttFilter &f : listeners)
+          if (phMqttCovers(filter, f.filter)) {
+            f.state->asked = true;
+            asked.listeners.push_back(f.state);
+          }
       }
       out += phMqttSubscribe(id, add);
     }
@@ -183,7 +204,6 @@ struct PhMqttConnectionResource::Impl {
       out += phMqttUnsubscribe(nextId(), remove);
     }
     subscribed = wanted;
-    newFilters.clear();
     listenersChanged = false;
     return out;
   }
@@ -314,7 +334,7 @@ public:
       _impl->refused.clear();
       _impl->listenersChanged = true;
       for (const auto &filter : _impl->inboxes.filters())
-        filter.seen->clear();
+        *filter.state = {};
       _impl->sessionKept = sessionKept;
       for (auto &u : _impl->unanswered)
         u.sent = false;
@@ -451,11 +471,14 @@ private:
                            [&](const PhMqttFilter &f, const auto &) {
                              if (!phMqttCovers(f.filter, item->topic))
                                return false;
-                             if (item->retain && f.seen->contains(item->topic))
+                             auto &seen = f.state->seen;
+                             if (item->retain && seen.contains(item->topic))
                                return false;
-                             if (f.seen->size() >= kMostTopics)
-                               f.seen->clear();
-                             f.seen->insert(item->topic);
+                             if (!item->retain && !f.state->answered)
+                               return true;
+                             if (seen.size() >= kMostTopics)
+                               seen.clear();
+                             seen.insert(item->topic);
                              return true;
                            });
   }
@@ -467,7 +490,9 @@ private:
       const auto asked = _impl->subscribing.extract(phMqttReadId(packet));
       if (asked.empty())
         return;
-      const auto &filters = asked.mapped();
+      const auto &filters = asked.mapped().filters;
+      for (const auto &listener : asked.mapped().listeners)
+        listener->answered = true;
       for (size_t i = 0; i < filters.size() && i + 2 < packet.body.size(); ++i)
         if (static_cast<uint8_t>(packet.body[i + 2]) == 0x80) {
           _impl->refused.insert(filters[i]);
@@ -556,7 +581,6 @@ PhMqttListener::PhMqttListener(
     : _impl(std::move(impl)),
       _inbox(_impl->inboxes.open({filter, std::clamp(qos, 0, 1)})) {
   std::lock_guard lock(_impl->mutex);
-  _impl->newFilters.insert(filter);
   _impl->listenersChanged = true;
   _impl->wake.notify_all();
 }
@@ -628,6 +652,7 @@ PhMqttConnectionResource::openDriver(std::string &why) {
   {
     std::lock_guard lock(_impl->mutex);
     s = _impl->settings;
+    _impl->reconnected = _impl->reconnects;
     if (s.willTopic.empty() && !_impl->ownWillTopic.empty()) {
       const Impl::Settings usual;
       s.willTopic = _impl->ownWillTopic;
@@ -747,6 +772,11 @@ uint64_t PhMqttConnectionResource::connectionNumber() const {
   return _impl->connected ? _impl->connections : 0;
 }
 
+bool PhMqttConnectionResource::isReconnecting() const {
+  std::lock_guard lock(_impl->mutex);
+  return _impl->reconnected != _impl->reconnects;
+}
+
 PhMqttConnectionResource::Presence
 PhMqttConnectionResource::keepPresence(const std::string &topic) {
   {
@@ -772,6 +802,10 @@ std::chrono::milliseconds PhMqttConnectionResource::retryInterval() const {
 }
 
 void PhMqttConnectionResource::reconnect() {
+  {
+    std::lock_guard lock(_impl->mutex);
+    ++_impl->reconnects;
+  }
   _impl->attempts = 0;
   restartDriver();
 }

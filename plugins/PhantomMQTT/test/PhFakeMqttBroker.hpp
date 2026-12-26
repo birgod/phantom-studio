@@ -16,6 +16,7 @@
 #include <set>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 // A broker for tests, on the loopback: any number of clients, retained
@@ -82,6 +83,11 @@ public:
   void setAcknowledges(bool acknowledges) {
     std::lock_guard lock(_mutex);
     _acknowledges = acknowledges;
+  }
+  // What another client publishes just before the next subscription comes.
+  void publishBeforeSubscribe(const PhMqttMessage &message) {
+    std::lock_guard lock(_mutex);
+    _beforeSubscribe = message;
   }
 
   std::vector<PhMqttMessage> published() const {
@@ -246,6 +252,8 @@ private:
       return true;
     }
     case PhMqttPacketType::Subscribe: {
+      if (const auto message = std::exchange(_beforeSubscribe, std::nullopt))
+        route(*message);
       std::string answer = {static_cast<char>(0x90), 0, body.at(0), body.at(1)};
       std::vector<std::string> taken;
       for (size_t at = 2; at < body.size();) {
@@ -287,6 +295,7 @@ private:
   std::list<Client> _clients;
   bool _silent = false;
   bool _acknowledges = true;
+  std::optional<PhMqttMessage> _beforeSubscribe;
   std::map<std::string, PhMqttMessage> _retained;
   std::vector<PhMqttMessage> _published;
   std::vector<std::string> _subscribes;

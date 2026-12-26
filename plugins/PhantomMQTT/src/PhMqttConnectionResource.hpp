@@ -74,6 +74,9 @@ public:
   // Rises with each connection that is made; 0 while there is none. What was
   // retained may be gone with another: a broker need not keep it for good.
   uint64_t connectionNumber() const;
+  // Whether it is about to be made again, by a setting or reconnect(): what is
+  // asked of the broker now may never be answered.
+  bool isReconnecting() const;
   // Where others can tell whether this program is connected, for one that has
   // something there of its own to be told of: willTopic, or `topic` (which the
   // first to ask decides, and which connects again) when none is given. No

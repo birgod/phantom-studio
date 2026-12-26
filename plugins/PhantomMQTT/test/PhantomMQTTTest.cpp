@@ -274,6 +274,23 @@ TEST_F(MqttFixture, WhoComesLaterIsToldWhatWasRetained) {
   EXPECT_EQ(payloads(*first, 1), Texts{"2"});
 }
 
+// The broker still sends it for the first one's sake, as the second is there
+// but not yet subscribed.
+TEST_F(MqttFixture, WhatComesBeforeTheAnswerHidesNothingRetained) {
+  connect();
+  auto first = connection->listen("state", 0);
+  ASSERT_TRUE(hasSubscribed("state"));
+  broker.publishBeforeSubscribe({"state", "1", 0, true});
+  auto second = connection->listen("state", 0);
+  bool wasRetained = false;
+  EXPECT_TRUE(eventually([&] {
+    for (const auto &message : second->take())
+      wasRetained |= message->retain;
+    return wasRetained;
+  }));
+  EXPECT_EQ(payloads(*first, 1), Texts{"1"}) << "it was told already";
+}
+
 TEST_F(MqttFixture, ALostConnectionIsMadeAgain) {
   connect();
   auto listener = connection->listen("a", 0);
@@ -894,6 +911,16 @@ TEST_F(HomeDeviceFixture, AVariableThatIsGoneIsTakenBack) {
   EXPECT_TRUE(last.has(keyOf("live", "number")));
 }
 
+// The device's own will needs another connection. On the first the answer to
+// what an earlier run had may not come any more.
+TEST_F(HomeDeviceFixture, NothingIsToldOnAConnectionThatIsMadeAgain) {
+  connect();
+  ASSERT_EQ(connection->connectionNumber(), 1u);
+  play();
+  EXPECT_EQ(connection->connectionNumber(), 2u);
+  EXPECT_EQ(broker.publishedTo(config).size(), 1u);
+}
+
 // The broker remembers what this program does not.
 TEST_F(HomeDeviceFixture, WhatAnEarlierRunHadIsTakenBack) {
   connect();
@@ -903,8 +930,12 @@ TEST_F(HomeDeviceFixture, WhatAnEarlierRunHadIsTakenBack) {
   makeNode();
   node->startNode();
   EXPECT_TRUE(until([&] {
-    return kept("available") == "online" && components().size() == 1 &&
-           kept(keyOf("scene", "text")).empty();
+    // All of one moment: it is taken back in several messages.
+    const auto all = broker.retained();
+    return all.contains(config) && all.contains("phantom/stage/available") &&
+           all.at("phantom/stage/available") == "online" &&
+           json(all.at(config))["components"].size() == 1 &&
+           !all.contains("phantom/stage/" + keyOf("scene", "text"));
   }));
   const auto count = broker.publishedTo(config).size();
   std::this_thread::sleep_for(100ms);

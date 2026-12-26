@@ -458,7 +458,9 @@ void PhMqttHomeDevice::step() {
     }
   }
   take();
-  if (connection == 0 || !describe())
+  // What an earlier run had is lost by describing this one, so not where the
+  // answer to that may not come any more.
+  if (connection == 0 || _connection->isReconnecting() || !describe())
     return;
   tellValues();
   if (!_isOnline)
