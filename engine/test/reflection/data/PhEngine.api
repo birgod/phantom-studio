@@ -7116,6 +7116,7 @@ type Scene3d.TextComponent3d : MeshModifierComponent3d
   property text: string
   property uprightDigits: int
   property vertical: bool
+  property wrapAtPhrases: bool
   property wrapLength: float [m]
 type Scene3d.TimelineComponent3d : Component3d
   constructor()
@@ -7950,7 +7951,6 @@ type SceneComposite.TextLayerComponent : LayerComponent
   property contentSize: Vector2f [readonly] [transient]
   property font: Ref<FontResource>
   property fontSize: int
-  property isMovedByPhrase: bool [readonly] [transient]
   property letterSpacing: float
   property lineSpacing: float
   property outlineBehind: bool
@@ -7959,7 +7959,9 @@ type SceneComposite.TextLayerComponent : LayerComponent
   property outlineWidth: float
   property text: string
   property uprightDigits: int
+  property usesPhrases: bool [readonly] [transient]
   property vertical: bool
+  property wrapAtPhrases: bool
   property wrapLength: float
 type SceneComposite.TextPathLayerComponent : LayerComponent
   constructor()

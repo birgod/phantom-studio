@@ -48,6 +48,9 @@ public:
   // long as it is.
   float wrapLength() const { return _wrapLength; }
   void setWrapLength(float metres);
+  // Has a Japanese text go on in the next line with a whole phrase.
+  bool wrapsAtPhrases() const { return _wrapsAtPhrases; }
+  void setWrapsAtPhrases(bool wraps);
   // Lines that go down, from right to left.
   bool isVertical() const { return _isVertical; }
   void setVertical(bool vertical);
@@ -108,6 +111,7 @@ private:
   PhTextAlign _align = PhTextAlign::Center;
   float _lineSpacing = 1.0f;
   float _wrapLength = 0.0f;
+  bool _wrapsAtPhrases = false;
   bool _isVertical = false;
   int _uprightDigits = 2;
 
@@ -127,7 +131,7 @@ private:
           wrapLength = 0.0f;
     int bevelSteps = 0, uprightDigits = 0;
     PhTextAlign align = PhTextAlign::Center;
-    bool ownSides = false, isVertical = false;
+    bool ownSides = false, wrapsAtPhrases = false, isVertical = false;
     bool operator==(const From &) const = default;
   };
   From _apartFrom;

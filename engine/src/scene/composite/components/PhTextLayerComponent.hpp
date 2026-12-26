@@ -67,6 +67,9 @@ public:
   // or narrower has its lines broken anew. Not along a path.
   void setWrapLength(float length);
   float wrapLength() const;
+  // Has a Japanese text go on in the next line with a whole phrase.
+  void setWrapsAtPhrases(bool wraps);
+  bool wrapsAtPhrases() const;
   // Lines that go down, from right to left. Not along a path.
   void setVertical(bool vertical);
   bool isVertical() const;
@@ -86,9 +89,12 @@ public:
   void setOutlineBehind(bool behind);
   bool outlineBehind() const;
 
-  // Whether something on the layer moves it phrase by phrase, so that where
-  // they are parted is to be seen.
-  bool isMovedByPhrase() const;
+  // Whether it is wrapped at its phrases, or something on the layer moves them,
+  // so that where they are parted is to be seen.
+  bool usesPhrases() const;
+
+  // Lines with anything in them, as they are wrapped, all of the text there.
+  int lineCount() const;
 
   // Without the outline, which reaches past it.
   PhVector2f contentSize() const;

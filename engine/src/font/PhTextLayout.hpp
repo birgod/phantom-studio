@@ -5,6 +5,8 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -21,6 +23,9 @@ struct PhTextSettings {
   // most letters of Chinese and Japanese, and within a word that is too long by
   // itself. The spaces there are left out.
   float wrapLength = 0.0f;
+  // With them (phPhraseStarts of the text), lines of Japanese are only broken
+  // between two phrases, but for one that is too long by itself.
+  std::optional<std::span<const uint32_t>> phrases;
   // The lines go down, from right to left. Latin letters lie on their side.
   bool isVertical = false;
   // Numbers of so many digits at most stand upright in those, side by side.

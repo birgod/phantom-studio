@@ -1,5 +1,6 @@
 #include "font/PhTextLayout.hpp"
 
+#include "font/PhTextPhrases.hpp"
 #include "font/PhVerticalOrientation.hpp"
 
 #include <algorithm>
@@ -356,11 +357,38 @@ std::vector<bool> breaksIn(std::span<const char32_t> text) {
   return breaks;
 }
 
+// Those of `breaks` that do not part a phrase, where `phrases` begin with these
+// of the characters.
+std::vector<bool> breaksBetween(std::span<const char32_t> text,
+                                std::vector<bool> breaks,
+                                std::span<const uint32_t> phrases,
+                                size_t from) {
+  // Only of Japanese they are known, which has kana.
+  if (std::ranges::none_of(text, [](char32_t c) {
+        return (c >= 0x3041 && c <= 0x30FF) || (c >= 0xFF66 && c <= 0xFF9D);
+      }))
+    return breaks;
+  const auto isWide = [](char32_t c) {
+    return (c >= 0x3001 && c <= 0x9FFF) || (c >= 0xF900 && c <= 0xFAFF) ||
+           (c >= 0xFF00 && c <= 0xFFEF) || (c >= 0x20000 && c <= 0x3FFFF);
+  };
+  for (size_t i = 0; i + 1 < text.size(); ++i)
+    // A word of Latin letters is broken as ever.
+    breaks[i] =
+        breaks[i] && (isSpace(text[i]) || text[i] == kPhZeroWidthSpace ||
+                      (!isWide(text[i]) && !isWide(text[i + 1])) ||
+                      std::ranges::binary_search(
+                          phrases, static_cast<uint32_t>(from + i + 1)));
+  return breaks;
+}
+
 // From which character to which each line goes that is no longer than
 // `longest`, without the spaces it is broken at. `placed` is all of the text.
+// Broken after one of `better` where there is any, and else of `breaks`.
 std::vector<std::pair<size_t, size_t>>
 linesOf(std::span<const char32_t> text, const std::vector<Placed> &placed,
-        float longest, float letterSpacing) {
+        float longest, float letterSpacing, const std::vector<bool> &better,
+        const std::vector<bool> &breaks) {
   const size_t count = text.size();
   // A letter with all that is one with it is not taken apart.
   std::vector<float> wide(count, 0.0f);
@@ -370,13 +398,12 @@ linesOf(std::span<const char32_t> text, const std::vector<Placed> &placed,
     wide[each.glyph.cluster] += each.glyph.advance;
     begins[each.glyph.cluster] = true;
   }
-  const std::vector<bool> breaks = breaksIn(text);
   longest += 1e-4f;
 
   std::vector<std::pair<size_t, size_t>> lines;
   size_t from = 0;
   do {
-    size_t to = count, good = from;
+    size_t to = count, good = from, fair = from;
     float width = 0.0f;
     bool isBlank = true; // so far: there is nothing to go on after
     for (size_t at = from, next; at < count; at = next) {
@@ -385,13 +412,15 @@ linesOf(std::span<const char32_t> text, const std::vector<Placed> &placed,
       width += wide[at] + (at > from ? letterSpacing : 0.0f);
       if (!isSpace(text[at])) {
         if (width > longest && !isBlank) {
-          to = good > from ? good : at;
+          to = good > from ? good : fair > from ? fair : at;
           break;
         }
         isBlank = false;
       }
-      if (breaks[next - 1] && !isBlank)
+      if (better[next - 1] && !isBlank)
         good = next;
+      if (breaks[next - 1] && !isBlank)
+        fair = next;
     }
     size_t shown = to;
     if (to < count || width > longest)
@@ -468,10 +497,16 @@ PhTextLayout phLayoutText(const PhFontFace &font, const std::string &utf8,
     const Paragraph paragraph({text.data() + from, to - from});
     const std::vector<Placed> all = place(paragraph, 0, to - from);
     const bool wraps = settings.wrapLength > 0.0f && !all.empty();
-    const auto lines =
-        wraps ? linesOf(paragraph.text(), all, settings.wrapLength,
-                        settings.letterSpacing)
-              : std::vector<std::pair<size_t, size_t>>{{0, to - from}};
+    std::vector<std::pair<size_t, size_t>> lines{{0, to - from}};
+    if (wraps) {
+      const std::vector<bool> breaks = breaksIn(paragraph.text());
+      lines = linesOf(paragraph.text(), all, settings.wrapLength,
+                      settings.letterSpacing,
+                      settings.phrases ? breaksBetween(paragraph.text(), breaks,
+                                                       *settings.phrases, from)
+                                       : breaks,
+                      breaks);
+    }
     if (lines.size() == 1 && lines[0].second == to - from)
       addLine(all, paragraph, from);
     else

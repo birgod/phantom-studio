@@ -315,14 +315,19 @@ TEST(PhTextAnimatorTest, PhrasesTakeTheirTurnWithoutSpaces) {
             (std::vector<float>{0, 0, 100}));
 }
 
-TEST(PhTextAnimatorTest, ATextTellsWhetherItIsMovedByPhrase) {
+TEST(PhTextAnimatorTest, ATextTellsWhetherItGoesByItsPhrases) {
   PhLayer layer("Text");
   auto text = addText(layer, "AB");
-  EXPECT_FALSE(text->isMovedByPhrase());
+  EXPECT_FALSE(text->usesPhrases());
   auto animator = addAnimator(layer);
-  EXPECT_FALSE(text->isMovedByPhrase());
+  EXPECT_FALSE(text->usesPhrases());
   animator->setUnit(Unit::Phrases);
-  EXPECT_TRUE(text->isMovedByPhrase());
+  EXPECT_TRUE(text->usesPhrases());
+  animator->setUnit(Unit::Letters);
+  text->setWrapsAtPhrases(true);
+  EXPECT_FALSE(text->usesPhrases()) << "it is not wrapped";
+  text->setWrapLength(100.0f);
+  EXPECT_TRUE(text->usesPhrases());
 }
 
 TEST(PhTextAnimatorTest, UnitsAreCountedWithoutAFont) {
@@ -670,6 +675,43 @@ TEST(PhTextWrapTest, TheLayerIsAsWideAsItsLinesMayBe) {
   EXPECT_FLOAT_EQ(text->wrapLength(), 0.0f);
 }
 
+// Whatever its font has: a letter it does not is as wide as any other.
+TEST(PhTextWrapTest, MayBeAtItsPhrases) {
+  if (findFont().empty())
+    GTEST_SKIP() << "no TrueType font available on host";
+  PhLayer layer("Text");
+  // Two phrases, of three letters and four.
+  auto text = addText(layer, "\u60F3\u3044\u3092\u304B\u305F\u3061\u306B");
+  EXPECT_EQ(text->lineCount(), 1);
+  text->setWrapLength(layer.size().x() * 0.8f);
+  EXPECT_EQ(text->lineCount(), 2);
+  auto animator = addAnimator(layer);
+  animator->setUnit(Unit::Lines);
+  animator->setEasing(PhTweenEasing::Linear);
+  animator->setOverlap(0.0f);
+  animator->setOpacity(0.0f);
+  animator->setProgress(0.5f);
+  const auto inFirstLine = [&] {
+    text->onUpdateContent();
+    size_t seen = 0;
+    const auto &vertices = text->shape()->vertices;
+    for (size_t i = 1; i < vertices.size();
+         i += text->shape()->floatsPerVertex())
+      seen += vertices[i] > 0.5f ? 1 : 0;
+    return seen;
+  };
+  const size_t five = inFirstLine();
+  text->setWrapsAtPhrases(true);
+  EXPECT_EQ(text->lineCount(), 2);
+  EXPECT_EQ(inFirstLine() * 5, five * 3);
+
+  text->setText("a\n\nb");
+  EXPECT_EQ(text->lineCount(), 2) << "an empty one is none";
+  PhTextLayerComponent bare;
+  bare.setText("a\nb");
+  EXPECT_EQ(bare.lineCount(), 2) << "without a font too";
+}
+
 TEST(PhTextWrapTest, LinesThatGoDownAreWithinTheLayer) {
   if (findFont().empty())
     GTEST_SKIP() << "no TrueType font available on host";
@@ -713,6 +755,7 @@ TEST(PhTextWrapTest, LinesThatGoDownAreWithinTheLayer) {
 TEST(PhTextWrapTest, IsKeptInAFile) {
   PhTextLayerComponent text;
   text.setWrapLength(320.0f);
+  text.setWrapsAtPhrases(true);
   text.setVertical(true);
   text.setUprightDigits(9);
   EXPECT_EQ(text.uprightDigits(), 4);
@@ -722,6 +765,7 @@ TEST(PhTextWrapTest, IsKeptInAFile) {
   PhReflectionArchive::load(&read, type,
                             PhReflectionArchive::save(&text, type));
   EXPECT_FLOAT_EQ(read.wrapLength(), 320.0f);
+  EXPECT_TRUE(read.wrapsAtPhrases());
   EXPECT_TRUE(read.isVertical());
   EXPECT_EQ(read.uprightDigits(), 3);
 }

@@ -1,6 +1,7 @@
 #include "scene/3d/components/PhTextComponent3d.hpp"
 
 #include "font/PhFontFace.hpp"
+#include "font/PhTextPhrases.hpp"
 #include "os/PhThread.hpp"
 #include "reflection/PhReflection.hpp"
 #include "render/PhPanelPainter.hpp"
@@ -59,6 +60,9 @@ void PhTextComponent3d::setLineSpacing(float lines) {
 void PhTextComponent3d::setWrapLength(float metres) {
   change(_wrapLength, std::max(metres, 0.0f), "wrapLength");
 }
+void PhTextComponent3d::setWrapsAtPhrases(bool wraps) {
+  change(_wrapsAtPhrases, wraps, "wrapAtPhrases");
+}
 void PhTextComponent3d::setVertical(bool vertical) {
   change(_isVertical, vertical, "vertical");
 }
@@ -73,6 +77,11 @@ PhTextLayout PhTextComponent3d::layoutOf() const {
   settings.wrapLength = _wrapLength / _size;
   settings.isVertical = _isVertical;
   settings.uprightDigits = _uprightDigits;
+  std::vector<uint32_t> phrases;
+  if (_wrapsAtPhrases && _wrapLength > 0.0f) {
+    const std::vector<char32_t> points = phDecodeUtf8(_text);
+    settings.phrases = phrases = phPhraseStarts({points.data(), points.size()});
+  }
   return phLayoutText(*_face, _text, settings);
 }
 
@@ -153,9 +162,9 @@ std::shared_ptr<const PhMeshModifierComponent3d::Pieces>
 PhTextComponent3d::pieces() {
   if (!_face || !_face->isReady())
     return nullptr;
-  From from{_text,          _face,        _size,       _depth,
-            _bevel,         _lineSpacing, _wrapLength, _bevelSteps,
-            _uprightDigits, _align,       _ownSides,   _isVertical};
+  From from{_text,        _face,           _size,       _depth,         _bevel,
+            _lineSpacing, _wrapLength,     _bevelSteps, _uprightDigits, _align,
+            _ownSides,    _wrapsAtPhrases, _isVertical};
   if (from == _apartFrom)
     return _apart;
   _apartFrom = std::move(from);
@@ -292,7 +301,8 @@ PH_REGISTRATION {
       .typeMeta(PhMeta::Unique)
       .typeMeta(PhMeta::Label, "Text 3D")
       .property("text", &Text::text, &Text::setText)
-      .meta(PhMeta::Widget, "multiline")
+      .meta(PhMeta::Widget, "phrases")
+      .meta(PhMeta::WidgetSource, "wrapAtPhrases")
       .property("font", &Text::font, &Text::setFont)
       .meta(PhMeta::Description,
             "With none, one that the machine has, which on another machine may "
@@ -343,6 +353,11 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "How long a line may be before it goes on in the next. 0 is as "
             "long as it is.")
+      .property("wrapAtPhrases", &Text::wrapsAtPhrases,
+                &Text::setWrapsAtPhrases)
+      .meta(PhMeta::Description,
+            "Lines of Japanese end with a whole phrase, as in a title. Click "
+            "between two letters under the text to part one elsewhere.")
       .property("vertical", &Text::isVertical, &Text::setVertical)
       .meta(PhMeta::Description,
             "Lines go down, and from right to left. Aligned left they begin at "

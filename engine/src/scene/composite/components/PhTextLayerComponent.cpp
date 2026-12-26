@@ -53,9 +53,11 @@ struct PhTextLayerComponent::Impl {
   float lineSpacing = 1.0f;
   float letterSpacing = 0.0f;
   float wrapLength = 0.0f;
+  bool wrapsAtPhrases = false;
   bool isVertical = false;
   int uprightDigits = 2;
   PhTextLayout layout;
+  int lineCount = 0; // of the text as it is written
   // Of what is laid out, where that is something else than the text.
   std::optional<PhTextCounterLayerComponent::Counted> counted;
   uint64_t countedRevision = 0; // of what counted; 0 where nothing does
@@ -64,6 +66,14 @@ struct PhTextLayerComponent::Impl {
   // Where its phrases begin, once anything has asked: it takes longer than all
   // else that is done to it in a frame.
   std::optional<std::vector<uint32_t>> phrases;
+  // Those of what is laid out.
+  std::vector<uint32_t> shownPhrases() {
+    if (!phrases) {
+      const std::vector<char32_t> points = phDecodeUtf8(text);
+      phrases = phPhraseStarts({points.data(), points.size()});
+    }
+    return counted ? counted->moved(*phrases) : *phrases;
+  }
 
   PhRef<PhFontResource> font;
   // The face the layout and the glyphs are from: held, so a face chosen
@@ -241,6 +251,19 @@ void PhTextLayerComponent::setWrapLength(float length) {
 }
 float PhTextLayerComponent::wrapLength() const { return _impl->wrapLength; }
 
+void PhTextLayerComponent::setWrapsAtPhrases(bool wraps) {
+  if (_impl->wrapsAtPhrases == wraps)
+    return;
+  _impl->wrapsAtPhrases = wraps;
+  _impl->layoutDirty = true;
+  _impl->dirty = true;
+  updateLayout();
+  notifyPropertyChanged("wrapAtPhrases");
+}
+bool PhTextLayerComponent::wrapsAtPhrases() const {
+  return _impl->wrapsAtPhrases;
+}
+
 void PhTextLayerComponent::setVertical(bool vertical) {
   if (_impl->isVertical == vertical)
     return;
@@ -346,11 +369,22 @@ bool PhTextLayerComponent::updateLayout() {
   const auto *counter =
       on ? on->getEnabledComponent<PhTextCounterLayerComponent>() : nullptr;
   settings.evenDigits = counter && counter->evenDigits();
-  _impl->layout = phLayoutText(*face, _impl->text, settings);
   _impl->counted.reset();
+  std::vector<uint32_t> phrases;
+  const bool wrapsAtPhrases = _impl->wraps() && _impl->wrapsAtPhrases;
+  if (wrapsAtPhrases)
+    settings.phrases = phrases = _impl->shownPhrases();
+  _impl->layout = phLayoutText(*face, _impl->text, settings);
+  _impl->lineCount = 0;
+  int line = -1;
+  for (const PhPositionedGlyph &glyph : _impl->layout.glyphs)
+    if (std::exchange(line, glyph.line) != glyph.line)
+      ++_impl->lineCount;
   if (counter && counter->progress() != 1.0f) {
     const std::vector<char32_t> points = phDecodeUtf8(_impl->text);
     _impl->counted = counter->counted({points.data(), points.size()});
+    if (wrapsAtPhrases)
+      settings.phrases = phrases = _impl->shownPhrases();
     showCounted(*face, settings);
   }
   const float capital = face->glyphMetrics(U'H').bearingY;
@@ -522,18 +556,11 @@ void PhTextLayerComponent::rebuild() {
     }
     return;
   }
-  if (!_impl->phrases &&
-      std::ranges::any_of(_impl->animators, [](const auto *animator) {
-        return animator->unit() == PhTextAnimatorLayerComponent::Unit::Phrases;
-      })) {
-    const std::vector<char32_t> points = phDecodeUtf8(_impl->text);
-    _impl->phrases = phPhraseStarts({points.data(), points.size()});
-  }
-  // Those of the text as it is written, so that they stay the same.
   std::vector<uint32_t> phrases;
-  if (_impl->phrases)
-    phrases = _impl->counted ? _impl->counted->moved(*_impl->phrases)
-                             : *_impl->phrases;
+  if (std::ranges::any_of(_impl->animators, [](const auto *animator) {
+        return animator->unit() == PhTextAnimatorLayerComponent::Unit::Phrases;
+      }))
+    phrases = _impl->shownPhrases();
   const PhTextAnimatorLayerComponent::Text text{.layout = layout,
                                                 .align = _impl->align,
                                                 .fontSize = fs,
@@ -599,7 +626,16 @@ void PhTextLayerComponent::rebuild() {
   _impl->frame = PhLayerFrame{around, {}};
 }
 
-bool PhTextLayerComponent::isMovedByPhrase() const {
+int PhTextLayerComponent::lineCount() const {
+  return _impl->laidOutWith
+             ? _impl->lineCount
+             : PhTextAnimatorLayerComponent::countOf(
+                   _impl->text, PhTextAnimatorLayerComponent::Unit::Lines);
+}
+
+bool PhTextLayerComponent::usesPhrases() const {
+  if (_impl->wraps() && _impl->wrapsAtPhrases)
+    return true;
   const PhLayer *on = layer();
   return on && std::ranges::any_of(on->allComponents(), [](auto *component) {
            const auto *animator =
@@ -712,9 +748,8 @@ PH_REGISTRATION {
       .property("text", &PhTextLayerComponent::text,
                 &PhTextLayerComponent::setText)
       .meta(PhMeta::Widget, "phrases")
-      .meta(PhMeta::WidgetSource, "isMovedByPhrase")
-      .readOnlyProperty("isMovedByPhrase",
-                        &PhTextLayerComponent::isMovedByPhrase)
+      .meta(PhMeta::WidgetSource, "usesPhrases")
+      .readOnlyProperty("usesPhrases", &PhTextLayerComponent::usesPhrases)
       .meta(PhMeta::EditorVisible, false)
       .meta(PhMeta::Transient)
       // Stored as a resource reference (id), resolved on load.
@@ -740,6 +775,11 @@ PH_REGISTRATION {
       .meta(PhMeta::Description,
             "How long a line may be, in pixels of the layer, before it goes on "
             "in the next. 0 is as long as it is. Not for a text along a path.")
+      .property("wrapAtPhrases", &PhTextLayerComponent::wrapsAtPhrases,
+                &PhTextLayerComponent::setWrapsAtPhrases)
+      .meta(PhMeta::Description,
+            "Lines of Japanese end with a whole phrase, as in a title. Click "
+            "between two letters under the text to part one elsewhere.")
       .property("vertical", &PhTextLayerComponent::isVertical,
                 &PhTextLayerComponent::setVertical)
       .meta(PhMeta::Description,

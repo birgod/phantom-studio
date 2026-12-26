@@ -1,6 +1,8 @@
+#include <core/PhCodePoints.hpp>
 #include <core/PhImage.hpp>
 #include <font/PhFontFace.hpp>
 #include <font/PhTextLayout.hpp>
+#include <font/PhTextPhrases.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -316,6 +318,44 @@ TEST_F(PhFontTest, WhatIsTooLongByItselfIsTakenApart) {
   PhTextSettings apart = wrapped(m * 2.2f);
   apart.letterSpacing = m * 0.5f;
   EXPECT_EQ(phLayoutText(_font, "mm", apart).lineCount, 2);
+}
+
+// Whatever its font has: a letter it does not is as wide as any other.
+TEST_F(PhFontTest, JapaneseMayGoOnWithAWholePhrase) {
+  const auto lines = [&](std::u32string_view text, float letters,
+                         bool isWhole = true) {
+    const std::string utf8 = phFromCodePoints(text);
+    const std::vector<uint32_t> phrases = phPhraseStarts(text);
+    PhTextSettings settings =
+        wrapped(phLayoutText(_font, "\u3042").width * letters);
+    if (isWhole)
+      settings.phrases = phrases;
+    return linesOf(phLayoutText(_font, utf8, settings));
+  };
+  const std::u32string_view text = U"あなたの毎日を、もっと楽しく。";
+  EXPECT_EQ(lines(text, 6.5f, false),
+            (Lines{U"あなたの毎日", U"を、もっと楽", U"しく。"}));
+  EXPECT_EQ(lines(text, 6.5f),
+            (Lines{U"あなたの", U"毎日を、", U"もっと", U"楽しく。"}));
+  EXPECT_EQ(lines(text, 7.5f),
+            (Lines{U"あなたの", U"毎日を、もっと", U"楽しく。"}));
+  // One that is too long by itself is broken as ever, and the next one begins
+  // a line where it can.
+  EXPECT_EQ(lines(U"ご応募お待ちしております想いを", 5.5f).front(),
+            U"ご応募お待");
+  EXPECT_EQ(lines(text, 3.5f), (Lines{U"あなた", U"の", U"毎日", U"を、",
+                                      U"もっと", U"楽し", U"く。"}));
+  // Of each paragraph by itself, wherever that is in the text.
+  EXPECT_EQ(lines(U"想いをかたちに\n想いをかたちに", 5.5f),
+            (Lines{U"想いを", U"かたちに", U"想いを", U"かたちに"}));
+  // Parted by hand.
+  EXPECT_EQ(lines(U"想いをかたちに", 2.5f).front(), U"想い");
+  EXPECT_EQ(lines(U"想\u200Bいをかたちに", 2.5f).front(), U"想\u200B");
+  // Nothing is known of these.
+  EXPECT_EQ(lines(U"今天天气很好", 4.5f), (Lines{U"今天天气", U"很好"}));
+  const std::u32string_view latin = U"one two-three four";
+  for (const float letters : {4.0f, 6.0f, 9.0f})
+    EXPECT_EQ(lines(latin, letters), lines(latin, letters, false));
 }
 
 TEST_F(PhTextShapingTest, EachLineGoesTheWayItIsReadByItself) {

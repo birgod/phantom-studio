@@ -187,6 +187,10 @@ TEST_F(PhTextComponent3dTest, GoesOnInTheNextLineAndDown) {
   const PhAABB two = drawn()->localBounds();
   EXPECT_LE(two.max.x() - two.min.x(), wide * 0.7f);
   EXPECT_GT(two.max.y() - two.min.y(), high * 1.5f);
+  // At its phrases, of which these are none.
+  text->setWrapsAtPhrases(true);
+  EXPECT_FLOAT_EQ(drawn()->localBounds().max.x(), two.max.x());
+  text->setWrapsAtPhrases(false);
   text->setWrapLength(0.0f);
 
   text->setVertical(true);
