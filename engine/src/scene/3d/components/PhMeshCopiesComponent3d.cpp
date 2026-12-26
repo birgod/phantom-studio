@@ -5,6 +5,7 @@
 #include "render/PhDistanceField.hpp"
 #include "render/PhMeshCopies.hpp"
 #include "render/PhMeshDepth.hpp"
+#include "render/PhMeshMotion.hpp"
 #include "render/PhMeshSurfaceTable.hpp"
 #include "render/PhPrimitiveBatch.hpp"
 #include "resource/3d/PhCopyPlaces3dResource.hpp"
@@ -158,6 +159,8 @@ struct PhMeshCopiesComponent3d::Impl {
   struct Drawn {
     uint32_t shape = 0;
     PhMeshCopies copies;
+    PhPlacementTrack motion;
+    bool isMoving = false;
   };
   std::vector<std::unique_ptr<Drawn>> drawn;
   uint64_t drawnAnew = 0; // how often those were others
@@ -1157,6 +1160,27 @@ void PhMeshCopiesComponent3d::renderDepth3d(
         _impl->drawn[i]->copies.placements(),
         [&](size_t slot) { return _impl->materialAt(pieces[i], slot); },
         context.time, context.forView);
+}
+
+bool PhMeshCopiesComponent3d::takeMotion3d(PhGpuCommandBuffer &commandBuffer,
+                                           double time, double previousTime) {
+  bool isAny = false;
+  for (const auto &each : _impl->drawn) {
+    each->isMoving =
+        each->motion.step(commandBuffer, time, previousTime,
+                          each->copies.placements(), each->copies.version());
+    isAny = isAny || each->isMoving;
+  }
+  return isAny;
+}
+
+void PhMeshCopiesComponent3d::renderMotion3d(PhGpuCommandBuffer &commandBuffer,
+                                             const PhMotionView &view) {
+  const auto pieces = _impl->placedPieces();
+  for (size_t i = 0; i < pieces.size(); ++i)
+    if (const Impl::Drawn &each = *_impl->drawn[i]; each.isMoving)
+      phDrawMeshMotion(commandBuffer, pieces[i].mesh->view(), view,
+                       each.copies.placements(), each.motion);
 }
 
 PhAABB PhMeshCopiesComponent3d::worldBounds() const {

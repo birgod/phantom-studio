@@ -90,6 +90,7 @@ ph_compile_shaders(PhEngineShaders
         "projector_moved.frag|projector.frag.hlsl|PH_ON_MOVED"
         "projector_depth.vert|projector_depth.vert.hlsl|"
         "mesh_motion.vert|mesh_motion.vert.hlsl|"
+        "mesh_motion_placed.vert|mesh_motion.vert.hlsl|PH_PLACED"
         "mesh_motion.frag|mesh_motion.frag.hlsl|"
         "projector_depth.frag|projector_depth.frag.hlsl|"
         "projector_depth_cutout.vert|projector_depth.vert.hlsl|PH_CUTOUT"

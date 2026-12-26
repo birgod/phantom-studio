@@ -317,10 +317,10 @@ constexpr float kCutCosine = 0.7f;
 constexpr double kLongestStep = 0.5;
 
 // How `camera` moved up to `time`, for a view of it drawn with
-// `viewProjection`, and nothing when it did not. ⚠️ A step is drawn several
-// times, for its views and its outputs: each sees the movement since the step
-// before, not since the last drawing.
-std::optional<PhViewMotion>
+// `viewProjection`. ⚠️ A step is drawn several times, for its views and its
+// outputs: each sees the movement since the step before, not since the last
+// drawing.
+PhViewMotion
 motionOf(const PhMotionBlurSettings &settings,
          std::unordered_map<std::string, PhScene3dCameraTrack> &tracks,
          const PhCameraComponent3d &camera, double time, double frameSeconds,
@@ -341,8 +341,10 @@ motionOf(const PhMotionBlurSettings &settings,
   }
   track.time = time;
   track.viewProjection = now;
+  PhViewMotion unknown;
+  unknown.isKnown = false;
   if (!track.moving)
-    return std::nullopt;
+    return unknown;
 
   const auto ahead = [](const PhMatrix4f &matrix) {
     const Eigen::Vector3f along = matrix.toEigen().row(3).head<3>();
@@ -354,14 +356,14 @@ motionOf(const PhMotionBlurSettings &settings,
                                                               .normalized());
   };
   if (ahead(now).dot(ahead(track.previous)) < kCutCosine)
-    return std::nullopt;
+    return unknown;
 
   // This view is the camera's own picture cropped or widened, by the same now
   // as then.
   const Eigen::Matrix4d shown = viewProjection.toEigen().cast<double>() *
                                 now.toEigen().cast<double>().inverse();
   if (!shown.allFinite())
-    return std::nullopt;
+    return unknown;
   PhViewMotion motion;
   motion.viewProjection = viewProjection;
   motion.eye = eye;
@@ -1065,10 +1067,13 @@ bool PhScene3d::renderSceneViewLocked(PhGpuCommandBuffer &commandBuffer,
     PhRender3dContext solid = context;
     solid.pass = PhRender3dPass::Opaque;
     for (auto *component : drawnComponents(rootNode(), solid, view.without))
-      if (component->takeMotion3d(context.time, view.motion->previousTime))
+      if (component->takeMotion3d(commandBuffer, context.time,
+                                  view.motion->previousTime) &&
+          view.motion->isKnown)
         moved.push_back(component);
   }
-  const bool moves = view.motion && (view.motion->isCameras || !moved.empty());
+  const bool moves = view.motion && view.motion->isKnown &&
+                     (view.motion->isCameras || !moved.empty());
   const bool blurs = view.focus || moves;
 
   // Not a face of a panorama: each would end at its own edges.

@@ -28,6 +28,7 @@
 #include <scene/3d/components/PhEnvironmentComponent3d.hpp>
 #include <scene/3d/components/PhLensEffectsComponent3d.hpp>
 #include <scene/3d/components/PhMeshComponent3d.hpp>
+#include <scene/3d/components/PhMeshCopiesComponent3d.hpp>
 #include <scene/3d/components/PhMeshRendererComponent3d.hpp>
 #include <scene/3d/components/PhMotionBlurComponent3d.hpp>
 #include <scene/3d/components/PhPanoramicCameraComponent3d.hpp>
@@ -49,6 +50,7 @@
 #include <mutex>
 #include <numbers>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -103,14 +105,16 @@ struct Stage {
     effects = scene.rootNode()->addChild(std::make_unique<PhNode3d>("Effects"));
   }
 
-  void ball(const PhVector3f &at, float radius, const PhColor &color) {
+  PhNode3d *ball(const PhVector3f &at, float radius, const PhColor &color,
+                 PhNode3d *under = nullptr) {
     auto mesh = std::make_shared<PhMesh3dResource>(
         PhPrimitiveMesh3d::makeSphereGeometry(radius, 24, 16));
     auto material = std::make_shared<PhUnlitMaterial3dResource>();
     material->setBaseColor(color);
     keep.push_back(mesh);
     keep.push_back(material);
-    auto *node = scene.rootNode()->addChild(std::make_unique<PhNode3d>("Ball"));
+    auto *node = (under ? under : scene.rootNode())
+                     ->addChild(std::make_unique<PhNode3d>("Ball"));
     node->transform().setPosition(at);
     auto meshComponent = std::make_shared<PhMeshComponent3d>();
     meshComponent->setMesh(PhRef<PhMesh3dResource>(mesh));
@@ -118,6 +122,7 @@ struct Stage {
     auto renderer = std::make_shared<PhMeshRendererComponent3d>();
     renderer->setMaterialAt(0, material);
     node->addComponent(std::move(renderer));
+    return node;
   }
 
   // One colour from edge to edge: the inside of a ball round the camera would
@@ -1055,9 +1060,8 @@ TEST_F(PhPostEffectsRender, MotionBlurIsAsLongAsTheMovement) {
 // So is one that moves before a camera that does not.
 TEST_F(PhPostEffectsRender, MotionBlurOfWhatMovesByItself) {
   MovingStage stage;
-  stage.ball({0.0f, 0.0f, 10.0f}, 0.2f, PhColor(1.0f, 1.0f, 1.0f, 1.0f));
-  PhNode3d *const ball = stage.scene.rootNode()->getChild(
-      stage.scene.rootNode()->childCount() - 1);
+  PhNode3d *const ball =
+      stage.ball({0.0f, 0.0f, 10.0f}, 0.2f, PhColor(1.0f, 1.0f, 1.0f, 1.0f));
   const PhImage sharp = stage.drawAt(0.5);
   if (!sharp.isValid())
     GTEST_SKIP() << "offscreen render unavailable";
@@ -1086,11 +1090,58 @@ TEST_F(PhPostEffectsRender, MotionBlurOfWhatMovesByItself) {
 }
 
 // A camera that goes along with it sees it sharp, and all else drawn out.
+// Copies are blurred as a node for each is, some of them hidden, and stand
+// still where they do.
+TEST_F(PhPostEffectsRender, MotionBlurOfCopiesIsThatOfANodeForEach) {
+  const PhColor white(1.0f, 1.0f, 1.0f, 1.0f);
+  const float apart = 1.6f;
+  MovingStage nodes, copied;
+  auto *group =
+      nodes.scene.rootNode()->addChild(std::make_unique<PhNode3d>("Group"));
+  for (const float at : {-apart, apart})
+    nodes.ball({at, 0.0f, 0.0f}, 0.3f, white, group);
+  auto *node =
+      copied.scene.rootNode()->addChild(std::make_unique<PhNode3d>("Copies"));
+  auto copies = std::make_shared<PhMeshCopiesComponent3d>();
+  copies->setMesh(PhRef<PhMesh3dResource>(std::make_shared<PhMesh3dResource>(
+      PhPrimitiveMesh3d::makeSphereGeometry(0.3f, 24, 16))));
+  auto material = std::make_shared<PhUnlitMaterial3dResource>();
+  material->setBaseColor(white);
+  copies->setMaterials({material});
+  copies->change(&PhMeshCopySettings::gridCount, PhVector3i(3, 1, 1), "layout");
+  copies->change(&PhMeshCopySettings::spacing, PhVector3f(apart, 1.0f, 1.0f),
+                 "layout");
+  auto data = std::make_shared<PhMeshCopyData>();
+  data->shown = {1, 0, 1}; // not the one in the middle
+  copies->setData(data);
+  node->addComponent(copies);
+
+  const auto drawAt = [&](double time, float x, float turned) {
+    std::pair<PhImage, PhImage> both;
+    for (auto [stage, moved, into] :
+         {std::tuple(&nodes, group, &both.first),
+          std::tuple(&copied, node, &both.second)}) {
+      moved->transform().setPosition({x, 0.0f, 8.0f});
+      moved->transform().setRotation(
+          PhQuaternionf(PhVector3f(0.0f, 0.0f, 1.0f), turned));
+      *into = stage->drawAt(time);
+    }
+    return both;
+  };
+  const auto [sharp, sharpCopies] = drawAt(1.0, -0.5f, 0.0f);
+  if (!sharp.isValid())
+    GTEST_SKIP() << "offscreen render unavailable";
+  EXPECT_LE(difference(sharp, sharpCopies), 3);
+  const auto [blurred, blurredCopies] = drawAt(1.0 + 1.0 / 60.0, 0.3f, 0.2f);
+  EXPECT_LE(difference(blurred, blurredCopies), 3);
+  const auto [rested, restedCopies] = drawAt(1.0 + 2.0 / 60.0, 0.3f, 0.2f);
+  EXPECT_LE(difference(rested, restedCopies), 3);
+  EXPECT_GT(difference(blurred, rested), 60);
+}
 TEST_F(PhPostEffectsRender, MotionBlurSparesWhatTheCameraFollows) {
   MovingStage stage;
-  stage.ball({0.0f, 0.0f, 10.0f}, 0.2f, PhColor(1.0f, 1.0f, 1.0f, 1.0f));
-  PhNode3d *const ball = stage.scene.rootNode()->getChild(
-      stage.scene.rootNode()->childCount() - 1);
+  PhNode3d *const ball =
+      stage.ball({0.0f, 0.0f, 10.0f}, 0.2f, PhColor(1.0f, 1.0f, 1.0f, 1.0f));
   const PhImage sharp = stage.drawAt(0.5);
   if (!sharp.isValid())
     GTEST_SKIP() << "offscreen render unavailable";

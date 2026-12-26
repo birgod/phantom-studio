@@ -124,6 +124,10 @@ public:
   void render3d(const PhRender3dContext &context) override;
   uint64_t depthSignature() const override;
   void renderDepth3d(const PhDepthRender3dContext &context) override;
+  bool takeMotion3d(PhGpuCommandBuffer &commandBuffer, double time,
+                    double previousTime) override;
+  void renderMotion3d(PhGpuCommandBuffer &commandBuffer,
+                      const PhMotionView &view) override;
   PhAABB worldBounds() const override;
   void renderGizmo(const PhEditorDrawContext &context) override;
   float pick(const PhPickContext &context) const override;

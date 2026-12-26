@@ -36,10 +36,11 @@ PH_REGISTRATION {
       .typeMeta(PhMeta::Unique)
       .typeMeta(PhMeta::Description,
                 "Blurs the pictures of the scene's cameras along the way the "
-                "camera moves, turns or zooms, and meshes along the way they "
-                "move by themselves; the editor's own view stays sharp. How a "
-                "mesh bends is not blurred, nor are shadows. The first one in "
-                "the scene is used.")
+                "camera moves, turns or zooms, and meshes, their copies, "
+                "particles that are meshes and Solids along the way they move "
+                "by themselves; the editor's own view stays sharp. How a shape "
+                "changes is not blurred, nor are shadows. The first one in the "
+                "scene is used.")
       .property("shutterAngle", &PhMotionBlurComponent3d::shutterAngle,
                 &PhMotionBlurComponent3d::setShutterAngle)
       .meta(PhMeta::Min, 0)

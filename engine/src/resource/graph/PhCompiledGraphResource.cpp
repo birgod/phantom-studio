@@ -35,7 +35,7 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr int64_t kRecordVersion = 8;
+constexpr int64_t kRecordVersion = 9;
 constexpr const char *kRecordFile = "shader.json";
 
 using Place = PhShaderPlace;

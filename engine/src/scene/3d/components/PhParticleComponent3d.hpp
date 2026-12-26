@@ -1,6 +1,7 @@
 #pragma once
 
 #include "reflection/PhApi.hpp"
+#include "render/PhMeshMotion.hpp"
 #include "render/PhMeshSurfaceTable.hpp"
 #include "scene/3d/PhComponent3d.hpp"
 #include "scene/PhParticleHost.hpp"
@@ -61,6 +62,10 @@ public:
   void render3d(const PhRender3dContext &context) override;
   uint64_t depthSignature() const override;
   void renderDepth3d(const PhDepthRender3dContext &context) override;
+  bool takeMotion3d(PhGpuCommandBuffer &commandBuffer, double time,
+                    double previousTime) override;
+  void renderMotion3d(PhGpuCommandBuffer &commandBuffer,
+                      const PhMotionView &view) override;
   void renderGizmo(const PhEditorDrawContext &context) override;
   float pick(const PhPickContext &context) const override;
   bool pickRect(const PhRectPickContext &context) const override;
@@ -91,6 +96,7 @@ private:
   PhParticleSystem::View viewOf(const PhRender3dContext &context) const;
 
   PhMeshSurfaceTable _surface;
+  PhPlacementTrack _motion; // of those that are copies of a mesh
   std::shared_ptr<PhPbrMaterial3dResource> _plain;
   bool _castShadows = true;
   bool _drawn = true;

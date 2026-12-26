@@ -237,6 +237,25 @@ bool PhGpuCommandBuffer::beginRenderPass(
   return true;
 }
 
+bool PhGpuCommandBuffer::copyBuffer(const PhGpuBuffer &src, PhGpuBuffer &dst,
+                                    uint32_t bytes) {
+  if (!_impl->commandBuffer || _impl->renderPass || _impl->computePass ||
+      !src.isValid() || !dst.isValid() || bytes == 0 || bytes > src.size() ||
+      bytes > dst.size())
+    return false;
+  SDL_GPUCopyPass *pass = SDL_BeginGPUCopyPass(_impl->commandBuffer);
+  if (!pass)
+    return false;
+  SDL_GPUBufferLocation from{};
+  from.buffer = static_cast<SDL_GPUBuffer *>(src.nativeBuffer());
+  SDL_GPUBufferLocation to{};
+  to.buffer = static_cast<SDL_GPUBuffer *>(dst.nativeBuffer());
+  // What was in it may still be read by what was drawn before.
+  SDL_CopyGPUBufferToBuffer(pass, &from, &to, bytes, true);
+  SDL_EndGPUCopyPass(pass);
+  return true;
+}
+
 void PhGpuCommandBuffer::generateMipmaps(PhGpuTexture &texture) {
   if (!_impl->commandBuffer || _impl->renderPass)
     return;

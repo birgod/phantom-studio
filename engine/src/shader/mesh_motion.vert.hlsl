@@ -1,16 +1,27 @@
 // A mesh that moved, for how far each point of it did in the picture
-// (PhMeshMotion).
+// (PhMeshMotion). With PH_PLACED all the copies of it a compute shader placed.
+
+#ifdef PH_PLACED
+#include "placements.hlsli"
+ByteAddressBuffer placedBefore : register(t1, space0);
+#endif
 
 cbuffer MotionBlock : register(b0, space1)
 {
-    float4x4 now;    // from the mesh to the picture
-    float4x4 before; // from the mesh to the picture, both where they were
-    float4 metres;   // from the mesh to how far along the view it is
+    // From the mesh, or with PH_PLACED from the world.
+    float4x4 now;    // to the picture
+    float4x4 before; // to the picture, both where they were
+    float4 metres;   // to how far along the view it is
+    uint4 copies;    // x: how many were before the first one of now, y: of how
+                     // many
 };
 
 struct Input
 {
     float3 position : TEXCOORD0;
+#ifdef PH_PLACED
+    uint instanceId : SV_InstanceID;
+#endif
 };
 
 struct Output
@@ -23,11 +34,35 @@ struct Output
 
 Output main(Input input)
 {
-    const float4 at = float4(input.position, 1.0);
+    float4 at = float4(input.position, 1.0);
+    float4 was = at;
     Output output;
+#ifdef PH_PLACED
+    const Placement placement = placementOf(input.instanceId);
+    if (!placement.shown)
+    {
+        output.isAt = output.wasAt = (float3)1.0;
+        output.metres = 0.0;
+        output.position = kNowhere;
+        return output;
+    }
+    at = mul(placement.model, at);
+    // One that was not there, or not shown, comes from nowhere: it is still.
+    was = at;
+    const uint index = input.instanceId + copies.x;
+    if (index < copies.y)
+    {
+        const float4 x = asfloat(placedBefore.Load4(index * 64));
+        const float4 y = asfloat(placedBefore.Load4(index * 64 + 16));
+        const float4 z = asfloat(placedBefore.Load4(index * 64 + 32));
+        const float4 from = float4(input.position, 1.0);
+        if (any(x.xyz != 0.0) || any(y.xyz != 0.0) || any(z.xyz != 0.0))
+            was = float4(dot(x, from), dot(y, from), dot(z, from), 1.0);
+    }
+#endif
     output.position = mul(now, at);
     output.isAt = output.position.xyw;
-    output.wasAt = mul(before, at).xyw;
+    output.wasAt = mul(before, was).xyw;
     output.metres = dot(metres, at);
     return output;
 }

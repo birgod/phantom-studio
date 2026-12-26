@@ -20,6 +20,9 @@ struct PhViewMotion {
   // The furthest a point is drawn out to either side, in pixels.
   float maxRadius = 0.0f;
   bool multisampled = false; // the picture, unlike its depth
+  // Without a step before to go by, at the first one or a cut, nothing is
+  // blurred: where things are is only noted for the next.
+  bool isKnown = true;
   // Whether the camera moved, or only what it sees may have.
   bool isCameras = true;
   // The moment before, for what is seen (PhMotionTrack).

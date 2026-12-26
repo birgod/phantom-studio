@@ -24,6 +24,7 @@
 #include <cstring>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <string_view>
 #include <utility>
 
@@ -67,8 +68,9 @@ struct DepthPipeline {
 };
 
 struct PipelineCache {
-  // By the graph's shader; [the cube's faces are turned over]
-  std::map<std::string, std::array<DepthPipeline, 2>> made;
+  // By the graph's shader; [the cube's faces are turned over, and 2 more for
+  // motion]
+  std::map<std::string, std::array<std::optional<DepthPipeline>, 4>> made;
   std::map<std::string, std::unique_ptr<PhGpuComputePipeline>> fields;
   // The server whose teardown this cache is hooked into; null once torn down.
   PhGpuServer *teardownServer = nullptr;
@@ -80,7 +82,7 @@ PipelineCache &pipelineCache() {
 }
 
 DepthPipeline makeDepthPipeline(PhGpuDevice &device, const Program &program,
-                                bool turned) {
+                                bool turned, bool motion) {
   DepthPipeline made;
   made.shader = device.newShader();
   if (!made.shader->loadVertexBytecodeFromFile(
@@ -91,7 +93,7 @@ DepthPipeline makeDepthPipeline(PhGpuDevice &device, const Program &program,
   made.shader->setVertexUniformBufferCount(1);
   made.shader->setFragmentSamplerCount(
       static_cast<uint32_t>(program.textures.size()));
-  made.shader->setFragmentUniformBufferCount(1);
+  made.shader->setFragmentUniformBufferCount(2);
   if (!made.shader->create() || !made.shader->isValid())
     return {};
 
@@ -100,7 +102,8 @@ DepthPipeline makeDepthPipeline(PhGpuDevice &device, const Program &program,
   PhGpuGraphicsPipelineDesc desc;
   desc.shader = made.shader.get();
   desc.topology = PhGpuPrimitiveTopology::TriangleList;
-  desc.colorAttachmentFormats.push_back(PhGpuTextureFormat::R8);
+  desc.colorAttachmentFormats.push_back(motion ? PhMotionFormat
+                                               : PhGpuTextureFormat::R8);
   desc.sampleCount = PhGpuSampleCount::Count1;
   desc.cullMode = turned ? PhGpuCullMode::Back : PhGpuCullMode::Front;
   desc.depthTestEnable = true;
@@ -150,17 +153,16 @@ PipelineCache *cacheOf(PhGpuServer *server) {
   return &cache;
 }
 
-PhGpuPipeline *depthPipeline(const Program &program, bool turned) {
+PhGpuPipeline *depthPipeline(const Program &program, bool turned, bool motion) {
   auto *server = PhEngine::instance().findSubsystem<PhGpuServer>();
   PipelineCache *const cache = cacheOf(server);
   if (!cache)
     return nullptr;
   // One that would not is kept too, not to be tried every frame.
-  const auto [found, isNew] = cache->made.try_emplace(program.shader);
-  if (isNew)
-    for (const bool each : {false, true})
-      found->second[each] = makeDepthPipeline(*server->device(), program, each);
-  return found->second[turned].pipeline.get();
+  auto &made = cache->made[program.shader][(turned ? 1 : 0) + (motion ? 2 : 0)];
+  if (!made)
+    made = makeDepthPipeline(*server->device(), program, turned, motion);
+  return made->pipeline.get();
 }
 
 constexpr uint32_t kGridThreads = 4; // each way
@@ -246,14 +248,30 @@ void PhSolidSurface3d::bindParameters(PhGpuCommandBuffer &commands,
 bool PhSolidSurface3d::bindDepth(PhGpuCommandBuffer &commands,
                                  const PhMatrix4f &viewProjection,
                                  double time) {
+  PhMotionView view;
+  view.viewProjection = view.previous = viewProjection;
+  return bindRays(commands, view, place.world, time, false);
+}
+
+bool PhSolidSurface3d::bindMotion(PhGpuCommandBuffer &commands,
+                                  const PhMotionView &view,
+                                  const PhMatrix4f &previousWorld,
+                                  double time) {
+  return bindRays(commands, view, previousWorld, time, true);
+}
+
+bool PhSolidSurface3d::bindRays(PhGpuCommandBuffer &commands,
+                                const PhMotionView &view,
+                                const PhMatrix4f &previousWorld, double time,
+                                bool motion) {
   const auto given = inputs.given();
   const auto program = programOf(*given);
   if (!program)
     return false;
   const PhMatrix4f box = place.box();
-  const PhMatrix4f mvp = viewProjection * box;
+  const PhMatrix4f mvp = view.viewProjection * box;
   // By both: a view may be mirrored, too.
-  auto *pipeline = depthPipeline(*program, mvp.determinant() < 0.0f);
+  auto *pipeline = depthPipeline(*program, mvp.determinant() < 0.0f, motion);
   if (!pipeline)
     return false;
   commands.bindGraphicsPipeline(*pipeline);
@@ -276,8 +294,20 @@ bool PhSolidSurface3d::bindDepth(PhGpuCommandBuffer &commands,
   // A view's camera, and not a light: what the graph reads of it would have a
   // shadow unlike what casts it.
   const auto block =
-      blockOf(*program, *given, viewProjection, PhVector3f::Zero(), time);
+      blockOf(*program, *given, view.viewProjection, PhVector3f::Zero(), time);
   commands.pushFragmentUniformData(0, PhByteArray(block.data(), block.size()));
+
+  // shader_graph_solid.hlsli's PhSolidWas.
+  float moved[20];
+  const PhMatrix4f before = view.previous * previousWorld;
+  std::memcpy(moved, before.data(), 16 * sizeof(float));
+  const Eigen::Vector3f ahead = view.ahead.toEigen();
+  Eigen::RowVector4f metres;
+  metres << ahead.transpose(), -ahead.dot(view.eye.toEigen());
+  metres = metres * place.world.toEigen();
+  std::memcpy(moved + 16, metres.data(), 4 * sizeof(float));
+  commands.pushFragmentUniformData(
+      1, PhByteArray(reinterpret_cast<const uint8_t *>(moved), sizeof(moved)));
   return true;
 }
 

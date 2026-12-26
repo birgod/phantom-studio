@@ -6,7 +6,8 @@
 // along the ray of each pixel by it, no further at once than the nearest thing
 // is, until something is there. Its colours are linear light.
 //
-// With PH_SOLID_DEPTH only the depth comes of it, and nothing is lit. With
+// With PH_SOLID_DEPTH the depth comes of it, and how far it moved, and nothing
+// is lit. With
 // PH_SOLID_FIELD no ray is gone along: it is asked at the corners of a grid.
 
 // There is no picture it is wrapped in.
@@ -379,12 +380,22 @@ float3 phSolidMet(PhGraphInput input, out float3 seenAlong, out float depth)
 
 #ifdef PH_SOLID_DEPTH
 
-// The colour is of no use, but there is a target for one.
+cbuffer PhSolidWas : register(b1, space3)
+{
+    float4x4 phSolidToClipBefore; // both where they were
+    float4 phSolidMetresAway;     // to how far along the view it is
+};
+
+// How far it came in the picture, as mesh_motion.frag.hlsl. Where only the
+// depth is wanted the colour is of no use, but there is a target for one.
 float4 main(PhGraphInput input, out float depth : SV_Depth) : SV_Target
 {
     float3 seenAlong;
-    phSolidMet(input, seenAlong, depth);
-    return (float4)1.0;
+    const float4 met = float4(phSolidMet(input, seenAlong, depth), 1.0);
+    const float4 now = mul(phSolidToClip, met);
+    const float4 before = mul(phSolidToClipBefore, met);
+    return float4(now.xy / now.w - before.xy / max(before.w, 1e-3),
+                  dot(phSolidMetresAway, met), 1.0);
 }
 
 #else

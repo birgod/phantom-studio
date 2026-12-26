@@ -4,8 +4,13 @@
 #include "math/PhMatrix.hpp"
 #include "math/PhVector.hpp"
 #include "reflection/PhApi.hpp"
+#include "render/PhMeshPlacements.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
 
+#include <cstdint>
+#include <memory>
+
+class PhGpuBuffer;
 class PhGpuCommandBuffer;
 
 // Where a thing was at the last two moments it was drawn at.
@@ -23,6 +28,30 @@ private:
   PhMatrix4f _previous = PhMatrix4f::Identity();
   bool _isKnown = false;
   bool _hasPrevious = false;
+};
+
+// The same of the copies of a mesh. ⚠️ It keeps them on the GPU, twice.
+class PH_API PhPlacementTrack {
+public:
+  PhPlacementTrack();
+  ~PhPlacementTrack();
+
+  PhPlacementTrack(const PhPlacementTrack &) = delete;
+  PhPlacementTrack &operator=(const PhPlacementTrack &) = delete;
+
+  // As PhMotionTrack's, outside of any pass. `version` is another whenever
+  // `now` may be. `gone` counts on, of `ring`, with each one that goes from the
+  // front of them (PhParticleSystem::slots); neither where none does.
+  bool step(PhGpuCommandBuffer &commands, double time, double before,
+            const PhMeshPlacements &now, uint64_t version, uint32_t gone = 0,
+            uint32_t ring = 0);
+  // Where they were, and which of those the first of them now is.
+  PhMeshPlacements previous() const;
+  uint32_t shift() const;
+
+private:
+  struct Impl;
+  std::unique_ptr<Impl> _impl;
 };
 
 // A view and what it was before.
@@ -44,3 +73,9 @@ PH_API void phDrawMeshMotion(PhGpuCommandBuffer &commands,
                              const PhMesh3dResource::View &mesh,
                              const PhMotionView &view, const PhMatrix4f &model,
                              const PhMatrix4f &previousModel);
+// All the copies `placements` says at once.
+PH_API void phDrawMeshMotion(PhGpuCommandBuffer &commands,
+                             const PhMesh3dResource::View &mesh,
+                             const PhMotionView &view,
+                             const PhMeshPlacements &placements,
+                             const PhPlacementTrack &track);

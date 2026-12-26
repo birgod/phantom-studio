@@ -16,6 +16,7 @@
 #include <scene/3d/components/PhLightComponent3d.hpp>
 #include <scene/3d/components/PhMeshComponent3d.hpp>
 #include <scene/3d/components/PhMeshRendererComponent3d.hpp>
+#include <scene/3d/components/PhMotionBlurComponent3d.hpp>
 #include <scene/3d/components/PhSolidComponent3d.hpp>
 #include "PhShaderGraphTesting.hpp"
 #include "PhShaderInputNodes.hpp"
@@ -362,4 +363,35 @@ TEST_F(PhSolidRender, IsPickedByItsBox) {
   EXPECT_NEAR(solidOf(node).pick(context), 4.0f, 1e-4f);
   context.rayOrigin = PhVector3f(1.5f, 0.8f, -5.0f);
   EXPECT_LT(solidOf(node).pick(context), 0.0f);
+}
+
+// By how its node moves, as a mesh is.
+TEST_F(PhSolidRender, IsBlurredAsTheMeshIs) {
+  compileBall();
+  auto blur = std::make_shared<PhMotionBlurComponent3d>();
+  blur->setShutterAngle(360.0f);
+  blur->setMaxBlur(0.2f);
+  add("Blur")->addComponent(blur);
+  double time = 1.0;
+  const auto swing = [&](PhNode3d &node) {
+    node.transform().setScale({1.5f, 1.5f, 1.5f});
+    node.transform().setPosition({-0.5f, 1.1f, 0.0f});
+    scene.advanceContent(time);
+    picture();
+    node.transform().setPosition({0.4f, 1.3f, 0.1f});
+    scene.advanceContent(time += 1.0 / 60.0);
+    PhImage moving = picture();
+    scene.advanceContent(time += 1.0 / 60.0);
+    PhImage resting = picture();
+    time += 1.0;
+    node.setActive(false);
+    return std::pair(std::move(moving), std::move(resting));
+  };
+  const auto [mesh, meshAtRest] = swing(*show(ball()));
+  const auto [solid, solidAtRest] = swing(*showSolid());
+  EXPECT_GT(between(mesh, meshAtRest).far, 500);
+  const auto moving = between(mesh, solid);
+  EXPECT_LT(moving.mean, 1.0f);
+  EXPECT_LT(moving.far, kSize * kSize / 250);
+  EXPECT_LT(between(meshAtRest, solidAtRest).far, kSize * kSize / 250);
 }

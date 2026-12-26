@@ -216,7 +216,9 @@ struct PhShaderGraphCutout {
 //                solid's space to the view's clip space
 //       float4 per value, in the order of `values`
 //   b1  the scene's lights, t0 the textures and what a Pbr surface has after
-//       them; the one for depth has b0 and the textures alone
+//       them; the one for depth has b0 and the textures alone, and in b1
+//       float4x4 to where it was in the view's clip space before, then float4
+//       to how far away it is
 //
 // And a compute shader, SolidField, that works out how far the corners of a
 // grid are from it (PhSolidFieldBaker): the same b0, but for the first corner
@@ -291,7 +293,7 @@ struct PhShaderGraphProgram {
        {"_mesh", "PH_PARTICLES_FROM_MESH"},
        {"_points", "PH_PARTICLES_FROM_POINTS"},
        {"_texture", "PH_PARTICLES_FROM_TEXTURE"}}};
-  // A solid as it is seen, and its depth alone.
+  // A solid as it is seen, and its depth alone, with how far it moved.
   static constexpr std::array<Form, 2> SolidForms = {
       {{"", ""}, {"_depth", "PH_SOLID_DEPTH"}}};
   static constexpr Form SolidField = {"_field", "PH_SOLID_FIELD"};

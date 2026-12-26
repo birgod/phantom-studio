@@ -54,6 +54,7 @@ struct PhSolidComponent3d::Impl {
       PhPrimitiveMesh3d::makeBoxGeometry(1.0f, 1.0f, 1.0f));
   bool castShadows = true;
   uint32_t collisionLayer = 0;
+  PhMotionTrack motion;
   PhSolidFieldBaker baker;
   PhVector3f scale{1.0f, 1.0f, 1.0f}; // the last one it was measured with
 
@@ -250,6 +251,22 @@ void PhSolidComponent3d::renderDepth3d(const PhDepthRender3dContext &context) {
   _impl->draw(context.commandBuffer, [&] {
     return _impl->surface->bindDepth(context.commandBuffer,
                                      context.viewProjection, context.time);
+  });
+}
+
+bool PhSolidComponent3d::takeMotion3d(PhGpuCommandBuffer &, double time,
+                                      double previousTime) {
+  return node() &&
+         _impl->motion.step(time, previousTime, node()->worldMatrix());
+}
+
+void PhSolidComponent3d::renderMotion3d(PhGpuCommandBuffer &commandBuffer,
+                                        const PhMotionView &view) {
+  if (!_impl->settle(node()))
+    return;
+  _impl->draw(commandBuffer, [&] {
+    return _impl->surface->bindMotion(commandBuffer, view,
+                                      _impl->motion.previous(), contentTime());
   });
 }
 

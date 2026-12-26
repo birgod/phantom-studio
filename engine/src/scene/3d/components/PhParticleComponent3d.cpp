@@ -423,6 +423,22 @@ PhParticleComponent3d::viewOf(const PhRender3dContext &context) const {
   return view;
 }
 
+bool PhParticleComponent3d::takeMotion3d(PhGpuCommandBuffer &commandBuffer,
+                                         double time, double previousTime) {
+  if (!mesh())
+    return false;
+  const PhParticleSystem::Slots slots = system().slots();
+  return _motion.step(commandBuffer, time, previousTime, system().placements(),
+                      system().placementsVersion(), slots.oldest, slots.count);
+}
+
+void PhParticleComponent3d::renderMotion3d(PhGpuCommandBuffer &commandBuffer,
+                                           const PhMotionView &view) {
+  if (const auto resource = mesh())
+    phDrawMeshMotion(commandBuffer, resource->view(), view,
+                     system().placements(), _motion);
+}
+
 void PhParticleComponent3d::renderGizmo(const PhEditorDrawContext &context) {
   if (!node())
     return;

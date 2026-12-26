@@ -18,11 +18,13 @@
 #include <scene/3d/components/PhLightComponent3d.hpp>
 #include <scene/3d/components/PhMeshComponent3d.hpp>
 #include <scene/3d/components/PhMeshRendererComponent3d.hpp>
+#include <scene/3d/components/PhMotionBlurComponent3d.hpp>
 #include <scene/3d/components/PhParticleComponent3d.hpp>
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <map>
 #include <memory>
 #include <string>
 #include <utility>
@@ -422,4 +424,81 @@ TEST_F(PhParticleMeshRender, TheyMayHaveTrailsToo) {
   EXPECT_GT(behind, 50);
   EXPECT_LT(behind, 1000);
   EXPECT_EQ(without.getPixel(kSize / 2, 40).r, with.getPixel(kSize / 2, 40).r);
+}
+
+// Each from where that same one was, though others were born and died since.
+TEST_F(PhParticleMeshRender, MotionBlurIsThatOfANodeForEach) {
+  Stage flying, placed;
+  for (Stage *stage : {&flying, &placed}) {
+    auto blur = std::make_shared<PhMotionBlurComponent3d>();
+    blur->setShutterAngle(360.0f);
+    blur->setMaxBlur(0.2f);
+    stage->add("Blur")->addComponent(blur);
+  }
+  const auto drawAt = [](Stage &stage, double time) {
+    stage.scene.advanceContent(time);
+    PhScene3dRenderer renderer;
+    renderer.setSize(kSize, kSize);
+    renderer.setClearColor(stage.scene.clearColor());
+    renderer.postProcess().setToneMapping(PhToneMapping::None);
+    renderer.postProcess().setFxaaEnabled(false);
+    if (!renderer.render(stage.scene) || !renderer.image())
+      return PhImage();
+    const PhImage &drawn = *renderer.image();
+    PhImage image(drawn.width(), drawn.height(), PhPixelFormat::RGBA8);
+    std::memcpy(image.data(), drawn.data(),
+                static_cast<size_t>(drawn.width()) * drawn.height() * 4);
+    return image;
+  };
+  const auto mesh = box(0.3f, 0.3f, 0.3f);
+  const auto white = unlit({1.0f, 1.0f, 1.0f, 1.0f});
+  PhParticleSettings s = still();
+  s.burst = 0;
+  s.rate = 90.0f;
+  s.lifetime = PhVector2f(0.1f, 0.2f);
+  s.speed = PhVector2f(9.0f, 9.0f);
+  s.spread = 60.0f;
+  flying.asset->setSettings(s);
+  flying.asset->setMesh(PhRef<PhMesh3dResource>(mesh));
+  flying.asset->setMaterial(PhRef<PhSurfaceMaterial3dResource>(white));
+  flying.emitterNode->transform().setPosition({0.0f, 0.4f, 0.0f});
+
+  flying.emitter->play();
+
+  std::map<uint32_t, PhNode3d *> nodes; // by slot
+  int stayed = 0, born = 0, gone = 0;
+  PhImage drawn, expected;
+  for (int step = 0; step <= 30; ++step) {
+    const double time = 1.0 + step / 60.0;
+    drawn = drawAt(flying, time);
+    ASSERT_TRUE(drawn.isValid());
+    const auto &system = flying.emitter->system();
+    const std::vector<float> rows = placementsOf(system);
+    const auto slots = system.slots();
+    std::map<uint32_t, PhNode3d *> now;
+    for (size_t i = 0; i * 16 < rows.size(); ++i) {
+      const float *row = rows.data() + i * 16;
+      if (row[0] == 0.0f)
+        continue;
+      const uint32_t slot = (slots.oldest + uint32_t(i)) % slots.count;
+      const auto found = nodes.find(slot);
+      stayed += found != nodes.end();
+      born += found == nodes.end();
+      auto *node =
+          found != nodes.end() ? found->second : placed.show(mesh, white);
+      node->transform().setPosition({row[3], row[7], row[11]});
+      now[slot] = node;
+    }
+    for (const auto &[slot, node] : nodes)
+      if (!now.contains(slot)) {
+        node->setActive(false);
+        ++gone;
+      }
+    nodes = std::move(now);
+    expected = drawAt(placed, time);
+    EXPECT_LE(differing(drawn, expected, 4), kEdges) << step;
+  }
+  EXPECT_GT(stayed, 100);
+  EXPECT_GT(born, 20);
+  EXPECT_GT(gone, 20);
 }

@@ -2,6 +2,7 @@
 
 #include "math/PhMatrix.hpp"
 #include "math/PhVector.hpp"
+#include "render/PhMeshMotion.hpp"
 #include "render/PhShaderGraphInputs.hpp"
 #include "resource/3d/PhSurfaceMaterial3dResource.hpp"
 
@@ -45,6 +46,11 @@ public:
   // False when there is nothing to draw with.
   bool bindDepth(PhGpuCommandBuffer &commands, const PhMatrix4f &viewProjection,
                  double time);
+  // The same into what phDrawMeshMotion draws into: how far each point of it
+  // came from where it was in `previousWorld`. That its shape changes is not
+  // in it.
+  bool bindMotion(PhGpuCommandBuffer &commands, const PhMotionView &view,
+                  const PhMatrix4f &previousWorld, double time);
   // Of all that bindDepth draws with; 0 when it draws nothing.
   uint64_t depthSignature(double time) const;
 
@@ -79,6 +85,8 @@ protected:
                       const PhMaterialRenderContext &context) override;
 
 private:
+  bool bindRays(PhGpuCommandBuffer &commands, const PhMotionView &view,
+                const PhMatrix4f &previousWorld, double time, bool motion);
   uint64_t signatureOf(const PhShaderGraphProgram &program,
                        const PhShaderGraphInputs::Given &given,
                        const std::vector<uint8_t> &block) const;

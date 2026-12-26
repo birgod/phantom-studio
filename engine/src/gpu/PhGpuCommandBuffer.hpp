@@ -180,6 +180,9 @@ public:
   // pass; the texture needs Sampler|ColorTarget usage and mipLevels > 1.
   void generateMipmaps(PhGpuTexture &texture);
 
+  // The first `bytes` of one buffer into another. Outside of any pass.
+  bool copyBuffer(const PhGpuBuffer &src, PhGpuBuffer &dst, uint32_t bytes);
+
   // Viewport and scissor
   void setViewport(const PhGpuViewport &viewport);
   void setScissor(const PhGpuScissor &scissor);
