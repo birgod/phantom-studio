@@ -281,12 +281,56 @@ TEST(PhClaudeCodeAgent, SaysWhyItEnded) {
                    "error: unknown option '--new'"});
   EXPECT_EQ(errorsOf(writeEndingClaude("", 0)),
             Errors{"Claude Code exited without completing the turn"});
-  // As it answers when the conversation to resume is gone.
+  // As it answers when it did not get as far as the message.
   EXPECT_EQ(errorsOf(writeEndingClaude(
                 R"({"type":"result","subtype":"error_during_execution",)"
-                R"("is_error":true,"errors":["No conversation found"]})",
+                R"("is_error":true,"errors":["Not signed in"]})",
                 1)),
-            Errors{"No conversation found"});
+            Errors{"Not signed in"});
+}
+
+TEST(PhClaudeCodeAgent, ForgetsAConversationThatIsGone) {
+  const char *text = "No conversation found with session ID: s-7";
+  // As a version that names the reason answers, one that does not, and one
+  // that only prints it.
+  const std::string result =
+      R"({"type":"result","subtype":"error_during_execution",)"
+      R"("is_error":true,"session_id":"s-7","errors":[")";
+  for (const std::string &said :
+       {result + R"(gone"],"startup_failure_reason":)"
+                 R"("resume_target_not_found"})",
+        result + text + R"("]})", std::string(text)}) {
+    PhClaudeCodeAgent agent;
+    agent.setProgram(writeEndingClaude(said, 1));
+    agent.restoreState(PhArchive::object({{"sessionId", "s-7"}}));
+    std::vector<std::string> errors;
+    const auto note = [&](const PhAgentEvent &e) {
+      if (e.type == PhAgentEvent::Type::Error)
+        errors.push_back(e.text);
+    };
+    agent.runTurn("hi", note);
+    ASSERT_EQ(errors.size(), 1u) << said;
+    EXPECT_NE(errors[0].find("starts a new one"), std::string::npos)
+        << errors[0];
+    EXPECT_TRUE(agent.saveState().isNull()) << said;
+
+    // The next one does.
+    errors.clear();
+    const std::string program = writeStreamingClaude();
+    agent.setProgram(program);
+    agent.runTurn("hi again", note);
+    EXPECT_TRUE(errors.empty()) << errors[0];
+    const auto args = readLines(program + ".args");
+    EXPECT_EQ(std::find(args.begin(), args.end(), "--resume"), args.end());
+    EXPECT_EQ(agent.saveState().value("sessionId", std::string()), "s-42");
+  }
+
+  // Any other failure leaves it as it is.
+  PhClaudeCodeAgent agent;
+  agent.setProgram(writeEndingClaude("out of memory", 3));
+  agent.restoreState(PhArchive::object({{"sessionId", "s-7"}}));
+  agent.runTurn("hi", nullptr);
+  EXPECT_EQ(agent.saveState().value("sessionId", std::string()), "s-7");
 }
 
 TEST(PhClaudeCodeAgent, ParsesStreamJsonTurn) {

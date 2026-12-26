@@ -38,6 +38,17 @@ std::string failureText(const Json &result) {
   return text.empty() ? "Claude Code error" : text;
 }
 
+// Whether that is because the conversation to resume is gone. Not every
+// version names the reason; all say it.
+bool isGone(const std::string &reason, const std::string &text) {
+  return reason == "resume_target_not_found" ||
+         text.find("No conversation found with session ID") !=
+             std::string::npos;
+}
+constexpr const char *kGoneText = "Claude Code no longer has this "
+                                  "conversation; the next message starts a "
+                                  "new one.";
+
 // What --permission-prompt-tool calls before any tool that is not allowed
 // outright: Phantom's own and Claude Code's (Bash, Edit) alike. The answer is
 // Claude Code's decision object, as text.
@@ -264,6 +275,7 @@ void PhClaudeCodeAgent::runTurn(const PhAgentTurn &turn,
   // and its exit code then say why.
   proc->writeLine(envelope.toJson());
 
+  const bool resuming = !_sessionId.empty();
   // With partial messages the text arrives twice: as deltas, then inside the
   // finished message. Deltas win; the message only contributes tool uses.
   bool streamedText = false;
@@ -344,8 +356,15 @@ void PhClaudeCodeAgent::runTurn(const PhAgentTurn &turn,
     } else if (type == "result") {
       const bool isError = j.value("is_error", false) ||
                            j.value("subtype", std::string()) != "success";
-      if (isError)
-        emit(PhAgentEvent::error(failureText(j)));
+      if (isError) {
+        std::string why = failureText(j);
+        if (resuming &&
+            isGone(j.value("startup_failure_reason", std::string()), why)) {
+          reset();
+          why = kGoneText;
+        }
+        emit(PhAgentEvent::error(why));
+      }
       PhAgentEvent usage;
       usage.type = PhAgentEvent::Type::Usage;
       usage.contextTokens = contextTokens;
@@ -362,10 +381,16 @@ void PhClaudeCodeAgent::runTurn(const PhAgentTurn &turn,
   proc->closeStdin(); // nothing more to wait for
   const int exitCode = proc->wait();
   stopProcess();
-  if (!cancelled())
+  if (cancelled())
+    return;
+  if (resuming && exitCode != 0 && isGone({}, diagnostics)) {
+    reset();
+    emit(PhAgentEvent::error(kGoneText));
+  } else {
     emit(PhAgentEvent::error(
         "Claude Code " +
         (exitCode != 0 ? "exited with code " + std::to_string(exitCode)
                        : std::string("exited without completing the turn")) +
         (diagnostics.empty() ? "" : ": " + diagnostics)));
+  }
 }
