@@ -408,8 +408,9 @@ TEST(PhMeshRebuild, WhatIsBrokenIsAllThereInClosedPieces) {
     }
     EXPECT_NEAR(volume, volumeOf(mesh), volumeOf(mesh) * 1e-4);
 
-    // The same again, wherever it runs, and otherwise by another number.
-    PhMeshRebuild::Break again{.slot = 1};
+    // The same again, wherever it runs and by however many, and otherwise by
+    // another number.
+    PhMeshRebuild::Break again{.slot = 1, .threads = 4};
     const auto twice = PhMeshRebuild::fracture(
         mesh, PhMeshRebuild::scatter(mesh, 40, 7), again);
     ASSERT_EQ(twice.size(), pieces.size());
@@ -460,7 +461,7 @@ TEST(PhMeshRebuild, PartsThatDoNotHangTogetherAreSeveral) {
 // Fine and into many, there is still none that a cut leaves open.
 TEST(PhMeshRebuild, ManySmallPiecesAreClosedToo) {
   const Mesh ball = PhPrimitiveMesh3d::makeSphereGeometry(0.5f, 128, 64);
-  PhMeshRebuild::Break how;
+  PhMeshRebuild::Break how{.threads = 4};
   const auto pieces =
       PhMeshRebuild::fracture(ball, PhMeshRebuild::scatter(ball, 1000, 1), how);
   EXPECT_EQ(how.left, 0);

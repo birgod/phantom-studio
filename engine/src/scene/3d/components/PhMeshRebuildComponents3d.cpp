@@ -3,6 +3,7 @@
 #include "core/PhMesh3d.hpp"
 #include "core/PhMeshBoolean.hpp"
 #include "core/PhMeshRebuild.hpp"
+#include "os/PhThread.hpp"
 #include "reflection/PhReflection.hpp"
 #include "resource/3d/PhMesh3dResource.hpp"
 #include "scene/3d/PhNode3d.hpp"
@@ -108,8 +109,10 @@ PhMeshFractureComponent3d::modify(const Mesh &mesh) {
     report(noLines());
     return mesh;
   }
-  PhMeshRebuild::Break how{.gap = _gap,
-                           .slot = static_cast<uint32_t>(_faceSlot)};
+  PhMeshRebuild::Break how{
+      .gap = _gap,
+      .slot = static_cast<uint32_t>(_faceSlot),
+      .threads = static_cast<int>(PhThread::backgroundComputeThreads())};
   const auto seeds =
       PhMeshRebuild::scatter(mesh, _count, static_cast<uint32_t>(_seed));
   _pieces = PhMeshRebuild::fracture(mesh, seeds, how);

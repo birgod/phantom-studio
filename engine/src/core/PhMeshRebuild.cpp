@@ -2,7 +2,6 @@
 
 #include "core/PhMeshParts.hpp"
 #include "core/PhPrimitiveMesh3d.hpp"
-#include "os/PhThread.hpp"
 
 #include <algorithm>
 #include <array>
@@ -718,8 +717,7 @@ std::vector<Mesh> fracture(const Mesh &mesh, std::span<const PhVector3f> seeds,
   for (size_t v = 0; v < about.soup.vertices.size(); ++v)
     about.soup.vertices[v].position =
         PhVector3f(about.points.at[about.points.of[v]]);
-  const int threads =
-      std::max(static_cast<int>(PhThread::backgroundComputeThreads()), 1);
+  const int threads = std::max(how.threads, 1);
   std::vector<Cell> cells(seeds.size());
   {
     std::atomic<size_t> next{0};

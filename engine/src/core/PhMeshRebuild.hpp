@@ -39,6 +39,7 @@ struct PH_API Break {
   // How far the pieces are cut apart, in units.
   float gap = 0.0f;
   uint32_t slot = 0; // of the faces inside
+  int threads = 1;   // to spread the work over; the pieces are the same
   // How many cuts were left open, since the mesh is open there itself.
   int left = 0;
 };
