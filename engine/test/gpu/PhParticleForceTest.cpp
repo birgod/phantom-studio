@@ -134,7 +134,7 @@ float shareAt(const Force &f, const Eigen::Vector3f &world) {
   const float t = std::clamp((1.0f - out) / f.force.falloff, 0.0f, 1.0f);
   const float share =
       f.force.falloffCurve.empty() ? t * t * (3.0f - 2.0f * t)
-      : out > 1.0f                 ? 0.0f
+      : out > 1.0f ? 0.0f
                    : static_cast<float>(f.force.falloffCurve.evaluate(t));
   return f.force.outside ? 1.0f - share : share;
 }

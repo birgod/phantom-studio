@@ -59,9 +59,8 @@ void PhAddSplinePointCommand::execute() {
       _node->transform().setRotation(last.rotation());
       _node->transform().setScale(last.scale());
       const auto children = parent->children();
-      _index = static_cast<size_t>(
-                   std::ranges::find(children, points[after]) -
-                   children.begin()) +
+      _index = static_cast<size_t>(std::ranges::find(children, points[after]) -
+                                   children.begin()) +
                1;
     }
     _node->addComponent(std::make_shared<PhSplinePointComponent3d>());

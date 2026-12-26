@@ -24,8 +24,7 @@ struct End {
   // How far the slant takes it along, in radii.
   float slant() const {
     const float straight = std::max(cut.dot(place.front.toEigen()), 1e-3f);
-    const float across =
-        std::sqrt(std::max(1.0f - straight * straight, 0.0f));
+    const float across = std::sqrt(std::max(1.0f - straight * straight, 0.0f));
     return std::min(across / straight, kMostMitre);
   }
 };
@@ -49,8 +48,8 @@ struct Tube {
     const float radius = shape.radius * end.place.size;
     const Vector3f front = end.place.front.toEigen();
     const float straight = std::max(end.cut.dot(front), 1e-3f);
-    const float along = std::clamp(-out.dot(end.cut) / straight, -kMostMitre,
-                                   kMostMitre);
+    const float along =
+        std::clamp(-out.dot(end.cut) / straight, -kMostMitre, kMostMitre);
     return end.place.position.toEigen() + (out + front * along) * radius;
   }
   void add(const Vector3f &at, const Vector3f &normal, float u, float v) {
@@ -114,8 +113,7 @@ struct Tube {
     }
     for (int side = 0; side < sides; ++side) {
       const uint32_t a = middle + 1 + static_cast<uint32_t>(side);
-      const uint32_t b =
-          middle + 1 + static_cast<uint32_t>((side + 1) % sides);
+      const uint32_t b = middle + 1 + static_cast<uint32_t>((side + 1) % sides);
       if (atEnd)
         indices.insert(indices.end(), {middle, a, b});
       else

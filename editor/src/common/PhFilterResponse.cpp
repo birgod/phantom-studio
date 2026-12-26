@@ -24,9 +24,8 @@ QVariantList PhFilterResponse::decibels(const QVariantList &bands, double from,
     fields["__type"] = "FilterBand";
     typed.append(fields);
   }
-  const QByteArray json =
-      QJsonDocument(QJsonObject{{"bands", typed}})
-          .toJson(QJsonDocument::Compact);
+  const QByteArray json = QJsonDocument(QJsonObject{{"bands", typed}})
+                              .toJson(QJsonDocument::Compact);
   PhReflectionArchive::load(&curve,
                             PhTypeRegistry::getType<PhAudioFilterCurve>(),
                             PhArchive::fromJson(json.toStdString()));

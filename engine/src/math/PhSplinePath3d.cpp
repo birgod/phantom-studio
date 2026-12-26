@@ -83,8 +83,7 @@ float shareOf(float share, float gap, float span, float from, float to) {
   };
   const float a = slope(from), b = slope(to);
   const float s2 = share * share, s3 = s2 * share;
-  return a * (s3 - 2.0f * s2 + share) + (3.0f * s2 - 2.0f * s3) +
-         b * (s3 - s2);
+  return a * (s3 - 2.0f * s2 + share) + (3.0f * s2 - 2.0f * s3) + b * (s3 - s2);
 }
 
 } // namespace
@@ -185,8 +184,8 @@ PhSplinePath3d::PhSplinePath3d(PhSplineShape3d shape)
 
   for (int i = closed ? 0 : 1; i < segments; ++i) {
     const Sample &on = _samples[size_t(i) * (kSteps + 1)];
-    const Sample &in = i > 0 ? _samples[size_t(i) * (kSteps + 1) - 1]
-                             : _samples.back();
+    const Sample &in =
+        i > 0 ? _samples[size_t(i) * (kSteps + 1) - 1] : _samples.back();
     if (on.front.dot(in.front) < 0.9999f)
       _corners.push_back(on.distance);
   }
@@ -222,10 +221,10 @@ void PhSplinePath3d::stand() {
       std::atan2(ended.cross(began).dot(first), ended.dot(began));
   const float whole = length();
   for (Sample &sample : _samples)
-    sample.up = PhVector3f(Vector3f(
-        Eigen::AngleAxisf(angle * sample.distance / whole,
-                          sample.front.toEigen()) *
-        sample.up.toEigen()));
+    sample.up =
+        PhVector3f(Vector3f(Eigen::AngleAxisf(angle * sample.distance / whole,
+                                              sample.front.toEigen()) *
+                            sample.up.toEigen()));
 }
 
 PhSplinePlace3d PhSplinePath3d::at(float distance, bool before) const {
@@ -235,20 +234,19 @@ PhSplinePlace3d PhSplinePath3d::at(float distance, bool before) const {
   distance = std::clamp(distance, 0.0f, length());
   // Between two of the same segment: at the end of one and the beginning of the
   // next there is a sample of each.
-  auto next = before ? std::ranges::lower_bound(_samples, distance, {},
-                                                &Sample::distance)
-                     : std::ranges::upper_bound(_samples, distance, {},
-                                                &Sample::distance);
+  auto next =
+      before
+          ? std::ranges::lower_bound(_samples, distance, {}, &Sample::distance)
+          : std::ranges::upper_bound(_samples, distance, {}, &Sample::distance);
   if (next == _samples.begin())
     ++next;
   if (next == _samples.end())
     --next;
   const Sample &a = *(next - 1), &b = *next;
   const float gap = b.distance - a.distance;
-  const float share =
-      gap > 0.0f ? shareOf((distance - a.distance) / gap, gap, b.t - a.t,
-                           a.speed, b.speed)
-                 : 0.0f;
+  const float share = gap > 0.0f ? shareOf((distance - a.distance) / gap, gap,
+                                           b.t - a.t, a.speed, b.speed)
+                                 : 0.0f;
   const float t = std::lerp(a.t, b.t, share);
 
   const auto [here, way] = alongOf(_segments[a.segment], t);
@@ -256,8 +254,8 @@ PhSplinePlace3d PhSplinePath3d::at(float distance, bool before) const {
       a.front.toEigen() * (1.0f - share) + b.front.toEigen() * share;
   const float speed = way.head<3>().norm();
   const bool moves = speed > 1e-4f * (b.position - a.position).norm() * kSteps;
-  const Vector3f front = moves ? Vector3f(way.head<3>() / speed)
-                               : Vector3f(between.normalized());
+  const Vector3f front =
+      moves ? Vector3f(way.head<3>() / speed) : Vector3f(between.normalized());
   const Vector3f up =
       anyUp(a.up.toEigen() * (1.0f - share) + b.up.toEigen() * share, front);
   place.position = PhVector3f(Vector3f(here.head<3>()));

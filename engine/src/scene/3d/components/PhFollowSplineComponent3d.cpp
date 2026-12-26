@@ -176,9 +176,8 @@ void PhFollowSplineComponent3d::onUpdateContent() {
   frame.col(0) = place.right.toEigen();
   frame.col(1) = place.up.toEigen();
   frame.col(2) = place.front.toEigen();
-  const Vector3f at =
-      parent.inverse() *
-      Vector3f(place.position.toEigen() + frame * d.offset.toEigen());
+  const Vector3f at = parent.inverse() * Vector3f(place.position.toEigen() +
+                                                  frame * d.offset.toEigen());
   PhQuaternionf rotation = d.pose.under(*owner);
   if (d.turns) {
     const Eigen::Quaternionf above =

@@ -255,7 +255,7 @@ void PhSignalChooseNode::setChannels(const std::string &channels) {
 std::vector<int> PhSignalChooseNode::chosen() const {
   std::vector<int> chosen;
   int number = -1;
-  int from = -1; // of a range whose end is being read
+  int from = -1;      // of a range whose end is being read
   bool apart = false; // whether a space came after the number
   const auto take = [&] {
     if (number < 0)

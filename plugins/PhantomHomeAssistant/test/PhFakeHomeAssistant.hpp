@@ -139,9 +139,9 @@ private:
   struct Client {
     PhWebSocket socket;
     int lastId = 0;
-    int entities = 0;    // the id of its subscription
+    int entities = 0;                  // the id of its subscription
     std::map<int, std::string> events; // by the same, the type
-    std::jthread thread; // last: it uses the others
+    std::jthread thread;               // last: it uses the others
   };
 
   int count(const int &of) const {

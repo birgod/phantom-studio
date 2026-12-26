@@ -116,7 +116,7 @@ void PhMorphPresetsNode::process() {
       const auto amount =
           PhNumericValue::from(findInput(weightPin(i))->value());
       amounts.push_back(amount && amount->count() == 1 ? amount->numbers[0]
-                                                     : 0.0);
+                                                       : 0.0);
     }
   }
   std::vector<PhVariablesPresetResource::Share> shares;

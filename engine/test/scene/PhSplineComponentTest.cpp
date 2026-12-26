@@ -409,8 +409,8 @@ TEST(PhSplineComponent, IsClickedOnItsLineAndItsPointsThemselves) {
   EXPECT_EQ(pick(middle + PhVector2f(0, 4)), line.node);
   EXPECT_EQ(pick(middle + PhVector2f(0, 12)), nullptr);
   EXPECT_EQ(pick(screen({-2, 0, 0})), first);
-  const auto inRect = line.scene.pickNodesInRect(
-      middle - PhVector2f(3, 3), middle + PhVector2f(3, 3), *camera, side, side,
-      0);
+  const auto inRect = line.scene.pickNodesInRect(middle - PhVector2f(3, 3),
+                                                 middle + PhVector2f(3, 3),
+                                                 *camera, side, side, 0);
   EXPECT_EQ(inRect, std::vector<PhNode3d *>{line.node});
 }

@@ -17,7 +17,6 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
-
 #include <timeapi.h>
 #endif
 

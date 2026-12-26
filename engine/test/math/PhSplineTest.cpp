@@ -251,10 +251,10 @@ float volumeOf(const PhMesh3d &mesh) {
       reinterpret_cast<const uint32_t *>(mesh.indexData().data());
   float volume = 0.0f;
   for (uint32_t i = 0; i + 2 < mesh.indexCount(); i += 3)
-    volume += vertices[index[i]].position.dot(
-                  vertices[index[i + 1]].position.cross(
-                      vertices[index[i + 2]].position)) /
-              6.0f;
+    volume +=
+        vertices[index[i]].position.dot(vertices[index[i + 1]].position.cross(
+            vertices[index[i + 2]].position)) /
+        6.0f;
   return volume;
 }
 // Whether each edge has a triangle on both sides, by where it is.
@@ -354,9 +354,9 @@ TEST(PhSplinePath3d, IsStraightWhereItsPointsAre) {
 TEST(PhSplinePath3d, AClosedOneComesRoundToHowItBegan) {
   for (const bool upright : {true, false}) {
     // Up and down on the way, so that a frame carried along is turned by it.
-    const PhSplinePath3d path(through(
-        {{2, 0, 0}, {0, 1, 2}, {-2, 0, 0}, {0, 2, -2}, {1, 3, -1}}, true,
-        upright));
+    const PhSplinePath3d path(
+        through({{2, 0, 0}, {0, 1, 2}, {-2, 0, 0}, {0, 2, -2}, {1, 3, -1}},
+                true, upright));
     const auto first = path.at(0.0f), last = path.at(path.length(), true);
     EXPECT_LT(apart(first.position, last.position), 1e-4f);
     EXPECT_LT(apart(first.front, last.front), 1e-3f);
@@ -464,18 +464,18 @@ TEST(PhTubeMesh3d, IsCutOnTheSlantAtACorner) {
   EXPECT_NEAR(open->localBounds().max.z(), 3.2f, 1e-3f);
   EXPECT_NEAR(open->localBounds().min.x(), -0.2f, 1e-3f);
 
-  const auto frame = phTubeMesh(
-      PhSplinePath3d(cornered(
-          through({{0, 0, 0}, {0, 0, 2}, {2, 0, 2}, {2, 0, 0}}, true))),
-      tube);
+  const auto frame =
+      phTubeMesh(PhSplinePath3d(cornered(through(
+                     {{0, 0, 0}, {0, 0, 2}, {2, 0, 2}, {2, 0, 0}}, true))),
+                 tube);
   EXPECT_TRUE(isShut(*frame));
   EXPECT_NEAR(volumeOf(*frame), areaOf(0.2f, 16) * 8.0f, 3e-3f);
 }
 
 TEST(PhTubeMesh3d, IsJoinedWhereItsPathIsClosed) {
   for (const bool upright : {true, false}) {
-    const PhSplinePath3d path(through(
-        {{2, 0, 0}, {0, 1, 2}, {-2, 0, 0}, {0, 2, -2}}, true, upright));
+    const PhSplinePath3d path(
+        through({{2, 0, 0}, {0, 1, 2}, {-2, 0, 0}, {0, 2, -2}}, true, upright));
     const PhTubeShape3d tube{.radius = 0.1f, .sides = 12, .step = 0.05f};
     const auto mesh = phTubeMesh(path, tube);
     EXPECT_TRUE(isShut(*mesh)) << upright;
@@ -533,9 +533,9 @@ TEST(PhTubeMesh3d, IsTwistedAsItsPointsAre) {
   EXPECT_LT(apart(mesh->vertices()[0].position, {1, 0, 0}), 1e-3f);
   bool found = false;
   for (const auto &vertex : mesh->vertices())
-    found = found || (vertex.texCoord.y() > 3.99f &&
-                      vertex.texCoord.x() == 0.0f &&
-                      apart(vertex.position, {0, -1, 4}) < 1e-3f);
+    found =
+        found || (vertex.texCoord.y() > 3.99f && vertex.texCoord.x() == 0.0f &&
+                  apart(vertex.position, {0, -1, 4}) < 1e-3f);
   EXPECT_TRUE(found);
 }
 TEST(PhTubeMesh3d, GrowsAlongItsPathAndItsPictureStays) {

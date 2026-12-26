@@ -1,7 +1,7 @@
 #include "PhClaudeProtocol.hpp"
 
-#include "PhClaudeModelNodes.hpp"
 #include <reflection/PhTypeRegistry.hpp>
+#include "PhClaudeModelNodes.hpp"
 
 #include <algorithm>
 #include <string>
@@ -93,11 +93,9 @@ TEST(PhClaudeProtocol, AsksForUpdatesOfTheModelsThatWriteThem) {
 }
 
 TEST(PhClaudeProtocol, ReplaysAToolTurnAsItCame) {
-  const Json content =
-      Json::array({block("thinking", "thinking", ""),
-                   block("text", "text", "Looking."),
-                   block("thinking", "thinking", "Found it, reading on."),
-                   toolUse()});
+  const Json content = Json::array(
+      {block("thinking", "thinking", ""), block("text", "text", "Looking."),
+       block("thinking", "thinking", "Found it, reading on."), toolUse()});
   const PhAiResponse said =
       PhClaudeProtocol::readResponse(reply("tool_use", content));
   ASSERT_TRUE(said.ok) << said.errorMessage;

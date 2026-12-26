@@ -30,9 +30,8 @@ std::optional<PhVector2f> onScreen(const PhPickContext &context,
                     PhVector4f(point.x(), point.y(), point.z(), 1.0f);
   if (!(clip(3) > 1e-6f))
     return std::nullopt;
-  return PhVector2f(
-      (clip(0) / clip(3) * 0.5f + 0.5f) * context.viewportWidth,
-      (0.5f - clip(1) / clip(3) * 0.5f) * context.viewportHeight);
+  return PhVector2f((clip(0) / clip(3) * 0.5f + 0.5f) * context.viewportWidth,
+                    (0.5f - clip(1) / clip(3) * 0.5f) * context.viewportHeight);
 }
 
 } // namespace
@@ -122,8 +121,7 @@ PhSplineShape3d PhSplineComponent3d::shape(const PhMatrix4f &to) const {
       continue;
     const Eigen::Matrix3f linear = place.topLeftCorner<3, 3>();
     PhSplinePoint3d point;
-    point.position =
-        PhVector3f(Eigen::Vector3f(place.topRightCorner<3, 1>()));
+    point.position = PhVector3f(Eigen::Vector3f(place.topRightCorner<3, 1>()));
     if (const Eigen::Vector3f up = linear.col(1); up.norm() > 1e-9f)
       point.up = PhVector3f(Eigen::Vector3f(up.normalized()));
     point.size = linear.colwise().norm().mean();
