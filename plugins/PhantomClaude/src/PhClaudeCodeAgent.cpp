@@ -202,6 +202,8 @@ bool PhClaudeCodeAgent::ensureProcess() {
                              systemPrompt()});
   if (!_sessionId.empty())
     args.insert(args.end(), {"--resume", _sessionId});
+  if (isCompletion())
+    args.push_back("--no-session-persistence");
 
   // Without the key Claude Code uses its own login.
   return startProcess(args, {}, {"ANTHROPIC_API_KEY"});

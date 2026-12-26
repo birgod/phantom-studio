@@ -312,6 +312,44 @@ TEST(PhClaudeCodeAgent, SendsAttachmentsWithTheMessage) {
   EXPECT_EQ(content[2]["source"]["media_type"], "application/pdf");
 }
 
+// What an LLM node asks: its prompt and the whole conversation, with nothing
+// left in Claude Code's list of sessions.
+TEST(PhClaudeCodeAgent, CompletesAConversationWithItsPrompt) {
+  PhAiRequest request;
+  request.model = "haiku";
+  request.messages = {{PhAiRole::System, "Be brief."},
+                      {PhAiRole::User, "One?"},
+                      {PhAiRole::Assistant, "Two."},
+                      {PhAiRole::User, "Three?"}};
+  const std::string streaming = writeStreamingClaude();
+  PhClaudeCodeAgent agent;
+  agent.setProgram(streaming);
+  std::string streamed;
+  const auto reply =
+      agent.complete(request, [&](const std::string &t) { streamed += t; });
+  ASSERT_TRUE(reply.ok) << reply.errorMessage;
+  EXPECT_EQ(reply.message.content, "Hello");
+  EXPECT_EQ(streamed, "Hello");
+  const auto args = readLines(streaming + ".args");
+  const auto follows = [&](const std::string &option) {
+    const auto it = std::find(args.begin(), args.end(), option);
+    return it == args.end() || std::next(it) == args.end() ? std::string()
+                                                           : *std::next(it);
+  };
+  EXPECT_EQ(follows("--append-system-prompt"), "Be brief.");
+  EXPECT_EQ(follows("--model"), "haiku");
+  EXPECT_NE(std::find(args.begin(), args.end(), "--no-session-persistence"),
+            args.end());
+
+  const std::string recording = writeRecordingClaude();
+  PhClaudeCodeAgent recorded;
+  recorded.setProgram(recording);
+  recorded.complete(request);
+  const auto sent = PhArchive::fromJson(readLines(recording + ".input").at(0));
+  EXPECT_EQ(sent["message"]["content"][0]["text"],
+            "user: One?\n\nassistant: Two.\n\nuser: Three?");
+}
+
 // Claude Code asks its --permission-prompt-tool before a tool runs. That tool
 // is the agent's own: listed only for its requests, it reads straight through
 // and asks the panel about edits, and answers in Claude Code's decision shape.

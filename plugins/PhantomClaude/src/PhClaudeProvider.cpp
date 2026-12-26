@@ -31,28 +31,6 @@ std::string configuredModel() {
 
 using Json = PhArchive;
 
-// The last thing the person said, as one Claude Code turn: its text, and its
-// pictures as pictures (what a Vision node asks about).
-PhAgentTurn lastUserTurn(const PhAiRequest &request) {
-  PhAgentTurn turn;
-  for (auto it = request.messages.rbegin(); it != request.messages.rend();
-       ++it) {
-    if (it->role != PhAiRole::User)
-      continue;
-    turn.message = it->content;
-    for (size_t i = 0; i < it->images.size(); ++i) {
-      PhAgentAttachment picture;
-      picture.kind = PhAgentAttachment::Kind::Image;
-      picture.name = "image" + std::to_string(i + 1);
-      picture.mimeType = it->images[i].mimeType;
-      picture.base64 = it->images[i].base64;
-      turn.attachments.push_back(std::move(picture));
-    }
-    break;
-  }
-  return turn;
-}
-
 } // namespace
 
 std::string PhClaudeProvider::defaultModel() const { return configuredModel(); }
@@ -104,8 +82,8 @@ PhAiResponse PhClaudeProvider::complete(const PhAiRequest &request) {
         "/v1/messages", body.toJson(), "application/json",
         {{"x-api-key", key},
          {"anthropic-version", PhClaudeProtocol::kApiVersion},
-         {"anthropic-beta", PhClaudeProtocol::betaHeader(
-                                body.value("model", std::string()))}});
+         {"anthropic-beta",
+          PhClaudeProtocol::betaHeader(body.value("model", std::string()))}});
 
     if (resp.status != 200) {
       out.errorMessage = "HTTP " + std::to_string(resp.status) +
@@ -152,7 +130,5 @@ PhAiResponse PhClaudeCodeProvider::complete(const PhAiRequest &request) {
 
 PhAiResponse PhClaudeCodeProvider::complete(const PhAiRequest &request,
                                             const TokenCallback &onToken) {
-  PhClaudeCodeAgent agent;
-  agent.setModel(request.model);
-  return agent.completeTurn(lastUserTurn(request), onToken);
+  return PhClaudeCodeAgent().complete(request, onToken);
 }
