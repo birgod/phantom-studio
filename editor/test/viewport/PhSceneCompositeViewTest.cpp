@@ -10,6 +10,7 @@
 #include <scene/composite/PhLayer.hpp>
 #include <scene/composite/PhSceneComposite.hpp>
 #include <scene/composite/components/PhCropEditLayerComponent.hpp>
+#include <scene/composite/components/PhGradientEditLayerComponent.hpp>
 #include <scene/composite/components/PhPenLayerComponent.hpp>
 #include <scene/composite/components/PhShapeLayerComponent.hpp>
 #include <scene/composite/components/PhSpriteLayerComponent.hpp>
@@ -416,6 +417,80 @@ TEST_P(PhSceneCompositeViewCropTest, CropModeFollowsTheSelectedPicture) {
     attached = node->getComponent<PhCropEditLayerComponent>() != nullptr;
   });
   EXPECT_FALSE(attached) << "the crop tool left with the mode";
+
+  selection.clear();
+  runtime->setThreaded(false);
+  runtime->flush();
+  view.clearScene();
+}
+
+// Gradient is there for a layer that has one, stays for another one with it,
+// and gives way to Select once there is none.
+TEST_P(PhSceneCompositeViewCropTest, GradientModeFollowsTheSelectedGradient) {
+  auto scene = std::make_shared<PhSceneComposite>();
+  const auto add = [&](const char *name, PhShapeLayerComponent::Fill fill) {
+    auto *node = scene->rootLayer()->createChild(name);
+    node->setSize({200.0f, 100.0f});
+    auto shape = std::make_shared<PhShapeLayerComponent>();
+    shape->setFill(fill);
+    node->addComponent(shape);
+    return node;
+  };
+  using Fill = PhShapeLayerComponent::Fill;
+  auto *plain = add("Plain", Fill::Solid);
+  auto *first = add("First", Fill::Linear);
+  auto *second = add("Second", Fill::Radial);
+  auto runtime = std::make_shared<PhSceneRuntime>(scene);
+  runtime->setThreaded(GetParam());
+  PhSelectionModel selection;
+  PhSceneCompositeView view;
+  view.setSceneId(scene->id());
+  view.setRuntime(runtime);
+  view.setSelectionModel(&selection);
+  const auto select = [&](PhLayer *node) {
+    selection.selectObjectId(PhSelectionModel::Kind::Node, node->id(),
+                             scene->id());
+  };
+  const auto toolOn = [&](PhLayer *node) {
+    PhGradientEditLayerComponent *tool = nullptr;
+    runtime->runTaskSync([&](PhScene &) {
+      tool = node->getComponent<PhGradientEditLayerComponent>();
+    });
+    return tool;
+  };
+  // Asked for where there is none: Select.
+  select(plain);
+  view.setToolMode(PhSceneCompositeView::Gradient);
+  EXPECT_TRUE(waitUntil(
+      [&] { return view.toolMode() == PhSceneCompositeView::Select; }));
+  EXPECT_FALSE(view.selectionHasGradient());
+
+  // The switch follows the fill of the layer that is selected.
+  auto *shape = plain->getComponent<PhShapeLayerComponent>();
+  runtime->runTaskSync([&](PhScene &) { shape->setFill(Fill::Angular); });
+  EXPECT_TRUE(waitUntil([&] { return view.selectionHasGradient(); }));
+  runtime->runTaskSync([&](PhScene &) { shape->setEnabled(false); });
+  EXPECT_TRUE(waitUntil([&] { return !view.selectionHasGradient(); }));
+  runtime->runTaskSync([&](PhScene &) { shape->setEnabled(true); });
+  EXPECT_TRUE(waitUntil([&] { return view.selectionHasGradient(); }));
+
+  view.setToolMode(PhSceneCompositeView::Gradient);
+  EXPECT_TRUE(waitUntil([&] { return toolOn(plain) != nullptr; }));
+  select(first);
+  EXPECT_TRUE(waitUntil([&] { return toolOn(first) != nullptr; }));
+  EXPECT_FALSE(toolOn(plain)) << "one tool, on the layer selected";
+  select(second);
+  EXPECT_TRUE(waitUntil([&] { return toolOn(second) != nullptr; }));
+  EXPECT_EQ(view.toolMode(), PhSceneCompositeView::Gradient);
+
+  runtime->runTaskSync([&](PhScene &) {
+    second->getComponent<PhShapeLayerComponent>()->setFill(Fill::Solid);
+  });
+  EXPECT_TRUE(waitUntil([&] {
+    return !view.selectionHasGradient() &&
+           view.toolMode() == PhSceneCompositeView::Select;
+  }));
+  EXPECT_FALSE(toolOn(second));
 
   selection.clear();
   runtime->setThreaded(false);

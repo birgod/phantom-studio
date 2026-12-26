@@ -6,6 +6,7 @@
 #include <math/PhVector.hpp>
 #include <scene/composite/components/PhCanvasControllerLayerComponent.hpp>
 #include <scene/composite/components/PhCropEditLayerComponent.hpp>
+#include <scene/composite/components/PhGradientEditLayerComponent.hpp>
 #include <scene/composite/components/PhPenLayerComponent.hpp>
 #include <scene/composite/components/PhShapeEditLayerComponent.hpp>
 #include <scene/composite/components/PhTransformGizmoLayerComponent.hpp>
@@ -29,7 +30,8 @@ class PH_EDITOR_API PhSceneCompositeView : public PhSceneView {
   // Which editor that is comes from the shape provider's PhMeta::EditComponent,
   // never from the tool -- a node carries at most one (PhComponentRules).
   // Crop swaps it for the crop tool, on a node whose picture can be cropped.
-  // Its own mode rather than part of Edit: a warped picture has both.
+  // Its own mode rather than part of Edit: a warped picture has both. So is
+  // Gradient, which has the handles of a shape's gradients.
   // Pen is on no node: it draws paths on the canvas, each a new Shape layer.
   Q_PROPERTY(
       ToolMode toolMode READ toolMode WRITE setToolMode NOTIFY toolModeChanged)
@@ -40,6 +42,9 @@ class PH_EDITOR_API PhSceneCompositeView : public PhSceneView {
   // The same for Crop: whether the selected node's source can be cropped.
   Q_PROPERTY(bool selectionCroppable READ selectionCroppable NOTIFY
                  selectionCroppableChanged)
+  // And for Gradient: whether something of the selected node has one.
+  Q_PROPERTY(bool selectionHasGradient READ selectionHasGradient NOTIFY
+                 selectionHasGradientChanged)
   // Whether drags are pulled onto canvas/layer centres, canvas edges and
   // guide lines. One switch for the whole 2D editor: the scene holds it, every
   // drag reads it there, so Select and Edit cannot disagree about it.
@@ -47,7 +52,7 @@ class PH_EDITOR_API PhSceneCompositeView : public PhSceneView {
                  snapEnabledChanged)
 
 public:
-  enum ToolMode { Select, Edit, Crop, Pen };
+  enum ToolMode { Select, Edit, Crop, Pen, Gradient };
   Q_ENUM(ToolMode)
 
   explicit PhSceneCompositeView(QQuickItem *parent = nullptr);
@@ -63,6 +68,7 @@ public:
   void setToolMode(ToolMode mode);
   bool selectionEditable() const { return _selectionEditable; }
   bool selectionCroppable() const { return _selectionCroppable; }
+  bool selectionHasGradient() const { return _selectionHasGradient; }
   bool snapEnabled() const { return _snapEnabled; }
   void setSnapEnabled(bool enabled);
 
@@ -95,6 +101,7 @@ signals:
   void toolModeChanged();
   void selectionEditableChanged();
   void selectionCroppableChanged();
+  void selectionHasGradientChanged();
   void snapEnabledChanged();
 
 protected:
@@ -157,10 +164,12 @@ private:
   void updateRuntimeRenderRequest();
 
   // Overlay attachment: the gizmo in Select mode, the node's shape editor in
-  // Edit mode, the crop tool in Crop mode. Detach always removes all of them,
-  // so a mode or selection change never leaves a stale overlay behind.
+  // Edit mode, the tool of Crop and Gradient mode. Detach always removes all of
+  // them, so a mode or selection change never leaves a stale overlay behind.
   void detachOverlays();
   void attachOverlay(const std::string &nodeId);
+  // The tool of a mode that has one of its own, made when it is first needed.
+  std::shared_ptr<PhShapeEditLayerComponent> modeTool();
   // The pen on the scene, and off it, done with what it was drawing.
   void attachPen();
   void detachPen();
@@ -173,6 +182,7 @@ private:
                                           const std::string &nodeId);
   void setSelectionEditable(bool editable);
   void setSelectionCroppable(bool croppable);
+  void setSelectionHasGradient(bool has);
   // Push the snap switch onto the scene, which is where every drag reads it.
   // Also called when a scene is attached, so a switched-off toggle survives
   // opening another scene.
@@ -205,6 +215,7 @@ private:
   ToolMode _toolMode = Select;
   bool _selectionEditable = false;
   bool _selectionCroppable = false;
+  bool _selectionHasGradient = false;
   bool _snapEnabled = true;
 
   std::shared_ptr<PhTransformGizmoLayerComponent> _gizmoComponent;
@@ -214,6 +225,7 @@ private:
   std::shared_ptr<PhShapeEditLayerComponent> _editComponent;
   // One for the view, moved to whichever node is cropped, as the gizmo is.
   std::shared_ptr<PhCropEditLayerComponent> _cropComponent;
+  std::shared_ptr<PhGradientEditLayerComponent> _gradientComponent;
   std::shared_ptr<PhPenLayerComponent> _penComponent;
   std::shared_ptr<PhCanvasControllerLayerComponent> _canvasController;
 };

@@ -7298,6 +7298,8 @@ type SceneComposite.GlowLayerComponent : LayerComponent
   property softKnee: float
   property threshold: float
   property tint: Color
+type SceneComposite.GradientEditLayerComponent : LayerComponent
+  constructor()
 type SceneComposite.GraphLayerComponent : LayerComponent
   constructor()
   method cancel() -> void

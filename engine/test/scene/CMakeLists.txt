@@ -193,6 +193,16 @@ set_target_properties(PhPathEditLayerTest PROPERTIES
     PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
 )
 
+add_executable(PhGradientEditLayerTest ${CMAKE_CURRENT_SOURCE_DIR}/PhGradientEditLayerTest.cpp)
+
+target_link_libraries(PhGradientEditLayerTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
+
+set_target_properties(PhGradientEditLayerTest PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    RUNTIME_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+    PDB_OUTPUT_DIRECTORY "${PH_BIN_DIR}"
+)
+
 add_executable(PhPenLayerTest ${CMAKE_CURRENT_SOURCE_DIR}/PhPenLayerTest.cpp)
 
 target_link_libraries(PhPenLayerTest PRIVATE PhEngine GTest::gtest GTest::gtest_main)
@@ -277,6 +287,7 @@ set_target_properties(PhTextPathTest PROPERTIES
 
 ph_gtest_discover_tests(PhTextPathTest)
 ph_gtest_discover_tests(PhPathEditLayerTest)
+ph_gtest_discover_tests(PhGradientEditLayerTest)
 ph_gtest_discover_tests(PhPenLayerTest)
 ph_gtest_discover_tests(PhShapeLayerTest)
 ph_gtest_discover_tests(PhShapeModifiersTest)

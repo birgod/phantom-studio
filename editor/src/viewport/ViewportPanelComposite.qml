@@ -18,8 +18,10 @@ Rectangle {
             // Taken by the scene: every key is its input, none an edit.
             if (sceneCompositeView.inputCaptured)
                 return
-            // Esc or Enter finishes cropping, as clicking off the picture does.
-            if (sceneCompositeView.toolMode === PhSceneCompositeView.Crop
+            // Esc or Enter finishes cropping, as clicking off the picture does,
+            // and puts the gradient's handles away.
+            if ((sceneCompositeView.toolMode === PhSceneCompositeView.Crop
+                 || sceneCompositeView.toolMode === PhSceneCompositeView.Gradient)
                     && (event.key === Qt.Key_Escape || event.key === Qt.Key_Return
                         || event.key === Qt.Key_Enter)) {
                 sceneCompositeView.toolMode = PhSceneCompositeView.Select
@@ -66,6 +68,15 @@ Rectangle {
 
             if (event.key === Qt.Key_P && event.modifiers === Qt.NoModifier) {
                 sceneCompositeView.toolMode = PhSceneCompositeView.Pen
+                event.accepted = true
+                return
+            }
+
+            if (event.key === Qt.Key_G && event.modifiers === Qt.NoModifier
+                    && sceneCompositeView.selectionHasGradient) {
+                sceneCompositeView.toolMode =
+                    sceneCompositeView.toolMode === PhSceneCompositeView.Gradient
+                    ? PhSceneCompositeView.Select : PhSceneCompositeView.Gradient
                 event.accepted = true
                 return
             }
@@ -184,7 +195,8 @@ Rectangle {
     // Tool mode (top-left). Select transforms the node; Edit edits whatever
     // shape it carries -- the viewport does not name warp or vector shape, the
     // node's own component decides which editor appears. Crop trims the
-    // picture of an image or movie layer. Pen draws new shapes.
+    // picture of an image or movie layer. Gradient has the handles of a
+    // shape's gradients. Pen draws new shapes.
     ViewportButtonGroup {
         anchors.top: parent.top
         anchors.left: parent.left
@@ -217,6 +229,17 @@ Rectangle {
             onTapped: sceneCompositeView.toolMode =
                       sceneCompositeView.toolMode === PhSceneCompositeView.Crop
                       ? PhSceneCompositeView.Select : PhSceneCompositeView.Crop
+        }
+        ViewportToolButton {
+            icon: "gradient"
+            label: sceneCompositeView.selectionHasGradient
+                   ? qsTr("Gradient (G) — drag where it starts and ends, click again for the one below")
+                   : qsTr("Only a shape with a gradient has one to move")
+            active: sceneCompositeView.selectionHasGradient
+            checked: sceneCompositeView.toolMode === PhSceneCompositeView.Gradient
+            onTapped: sceneCompositeView.toolMode =
+                      sceneCompositeView.toolMode === PhSceneCompositeView.Gradient
+                      ? PhSceneCompositeView.Select : PhSceneCompositeView.Gradient
         }
         ViewportToolButton {
             icon: "vector-spline"

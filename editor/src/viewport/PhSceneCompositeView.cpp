@@ -107,6 +107,7 @@ void PhSceneCompositeView::setSceneId(std::string sceneId) {
     _editComponent.reset();
     setSelectionEditable(false);
     setSelectionCroppable(false);
+    setSelectionHasGradient(false);
     _viewZoom = 1.0f;
     _viewOffset = QPointF(0.0, 0.0);
   }
@@ -176,14 +177,18 @@ void PhSceneCompositeView::detachOverlays() {
   auto gizmo = _gizmoComponent;
   auto editor = _editComponent;
   auto crop = _cropComponent;
-  runSceneTask([gizmo, editor, crop](PhScene &scene) {
+  auto gradient = _gradientComponent;
+  runSceneTask([gizmo, editor, crop, gradient](PhScene &scene) {
     if (scene.sceneType() != PhScene::SceneType::SceneComposite)
       return;
     auto &sceneComposite = static_cast<PhSceneComposite &>(scene);
+    if (gradient)
+      gradient->finish();
     for (PhLayerComponent *overlay :
          {static_cast<PhLayerComponent *>(gizmo.get()),
           static_cast<PhLayerComponent *>(editor.get()),
-          static_cast<PhLayerComponent *>(crop.get())}) {
+          static_cast<PhLayerComponent *>(crop.get()),
+          static_cast<PhLayerComponent *>(gradient.get())}) {
       if (!overlay)
         continue;
       sceneComposite.removePriorityEventHandler(overlay);
@@ -281,6 +286,20 @@ bool PhSceneCompositeView::event(QEvent *e) {
   return PhSceneView::event(e);
 }
 
+std::shared_ptr<PhShapeEditLayerComponent> PhSceneCompositeView::modeTool() {
+  if (_toolMode == Crop) {
+    if (!_cropComponent)
+      _cropComponent = std::make_shared<PhCropEditLayerComponent>();
+    return _cropComponent;
+  }
+  if (_toolMode == Gradient) {
+    if (!_gradientComponent)
+      _gradientComponent = std::make_shared<PhGradientEditLayerComponent>();
+    return _gradientComponent;
+  }
+  return nullptr;
+}
+
 void PhSceneCompositeView::attachOverlay(const std::string &nodeId) {
   if (_toolMode == Pen)
     runPen([nodeId](PhPenLayerComponent &pen, PhSceneComposite &) {
@@ -341,31 +360,30 @@ void PhSceneCompositeView::attachOverlay(const std::string &nodeId) {
     return;
   }
 
-  if (_toolMode == Crop) {
-    if (!_cropComponent)
-      _cropComponent = std::make_shared<PhCropEditLayerComponent>();
+  if (auto tool = modeTool()) {
     QPointer<PhSceneCompositeView> view(this);
     const std::string sceneId = baseSceneId();
-    runSceneTask([view, sceneId, nodeId,
-                  crop = _cropComponent](PhScene &scene) {
+    runSceneTask([view, sceneId, nodeId, tool,
+                  mode = _toolMode](PhScene &scene) {
       if (scene.sceneType() != PhScene::SceneType::SceneComposite)
         return;
       auto &sceneComposite = static_cast<PhSceneComposite &>(scene);
       auto *node = findLayerById(&sceneComposite, nodeId);
       if (node) {
-        node->addComponent(crop);
-        sceneComposite.addPriorityEventHandler(crop.get());
+        node->addComponent(tool);
+        sceneComposite.addPriorityEventHandler(tool.get());
       }
-      const bool cropping = node && crop->hasTarget();
-      if (cropping || !view)
+      const bool inUse = node && tool->hasTarget();
+      if (inUse || !view)
         return;
-      // Selected something with no picture to crop (from the outliner, say):
-      // back to Select, as Edit does, rather than an overlay with nothing on.
+      // Selected something with no picture to crop, or no gradient (from the
+      // outliner, say): back to Select, as Edit does, rather than an overlay
+      // with nothing on.
       QMetaObject::invokeMethod(
           view,
-          [view, sceneId, nodeId] {
+          [view, sceneId, nodeId, mode] {
             if (view && view->baseSceneId() == sceneId &&
-                view->_selectedObjectId == nodeId && view->_toolMode == Crop)
+                view->_selectedObjectId == nodeId && view->_toolMode == mode)
               view->setToolMode(Select);
           },
           Qt::QueuedConnection);
@@ -398,6 +416,13 @@ void PhSceneCompositeView::setSelectionCroppable(bool croppable) {
     return;
   _selectionCroppable = croppable;
   emit selectionCroppableChanged();
+}
+
+void PhSceneCompositeView::setSelectionHasGradient(bool has) {
+  if (_selectionHasGradient == has)
+    return;
+  _selectionHasGradient = has;
+  emit selectionHasGradientChanged();
 }
 
 void PhSceneCompositeView::setSnapEnabled(bool enabled) {
@@ -590,14 +615,14 @@ void PhSceneCompositeView::onHoverMoved(float x, float y) {
 
   // Exactly one overlay is attached per mode, so every branch feeds the same
   // busy / cursor logic -- Select asks the gizmo, Edit asks whichever shape
-  // editor the node resolved to, Crop the crop tool (a shape editor too, as
-  // far as this goes).
+  // editor the node resolved to, Crop and Gradient their tools (shape editors
+  // too, as far as this goes).
   auto gizmo = _toolMode == Select ? _gizmoComponent : nullptr;
   std::shared_ptr<PhShapeEditLayerComponent> editor;
   if (_toolMode == Edit)
     editor = _editComponent;
-  else if (_toolMode == Crop)
-    editor = _cropComponent;
+  else
+    editor = modeTool();
   const std::string selectedId = _selectedObjectId;
   const std::string sceneId = baseSceneId();
   QPointer<PhSceneCompositeView> view(this);
@@ -853,21 +878,31 @@ void PhSceneCompositeView::onRuntimeChanged() {
 
 void PhSceneCompositeView::onObjectDirectoryChanged(
     const PhSceneObjectDirectory &directory) {
+  const auto showsGradient = [](const PhSceneObjectDirectoryEntry &component) {
+    const auto has = component.propertyValues.find("hasGradient");
+    return component.active && has != component.propertyValues.end() &&
+           has->second.toBool();
+  };
   bool editable = false;
   bool croppable = false;
+  bool hasGradient = false;
   if (!_selectedObjectId.empty()) {
     for (const auto *component : directory.childObjects(
              _selectedObjectId, PhSceneObjectKind::Component)) {
       PhTypeInfo *type = PhTypeRegistry::findType(component->typeName);
       editable = editable || !phEditComponentFor(type).empty();
       croppable = croppable || phIsCroppableLayer(type);
+      hasGradient = hasGradient || showsGradient(*component);
     }
   }
   setSelectionEditable(editable);
   setSelectionCroppable(croppable);
+  setSelectionHasGradient(hasGradient);
   if (!editable && _toolMode == Edit)
     setToolMode(Select);
   if (!croppable && _toolMode == Crop)
+    setToolMode(Select);
+  if (!hasGradient && _toolMode == Gradient)
     setToolMode(Select);
 }
 
